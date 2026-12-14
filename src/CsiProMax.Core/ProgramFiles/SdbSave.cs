@@ -50,8 +50,50 @@ public static partial class SdbSave
         ColumnRebar(opened, target, now);
         OffsetsWithLength(was, now);
         NoOrphanCompanions(now);
+        CurvedFramesNoDesignRows(now);
         var codes = CodeLoads(target, was, now);
-        return Save(file, Path.GetFileNameWithoutExtension(source), was, now, output, codes, shapes);
+        foreach (var why in UnwrittenRebar(opened, target, now)) codes.Add((why, null, why));
+        var foundations = target.DefinitionTables?.GetValueOrDefault(SapFoundations.PropertyTable);
+        if (foundations is not null) codes.AddRange(FoundationSteps(SapFoundations.Properties(opened), foundations));
+        return Save(file, Path.GetFileNameWithoutExtension(source), was, now, output, codes, shapes, foundations);
+    }
+
+    /// <summary>Define > Foundation Properties: SAP2000's text file has no rows of them, so the Engine's own table is
+    /// compared with the file's records (SdbEdits.Foundations): a property the Engine no longer has is deleted, a new one
+    /// added; one changed is refused, as no SAP2000 26.3 save shows a property changed (part 3 only adds them).</summary>
+    internal static List<(string What, Action<SdbEdits>? Step, string? Refusal)> FoundationSteps(List<Dictionary<string, string>> file, List<Dictionary<string, string>> engine)
+    {
+        var steps = new List<(string, Action<SdbEdits>?, string?)>();
+        static string Name(Dictionary<string, string> r) => r.GetValueOrDefault("Name") ?? "";
+        foreach (var r in file.Where(r => !engine.Exists(e => Name(e) == Name(r))))
+        {
+            var name = Name(r);
+            steps.Add(($"delete foundation property {name}", e => e.DeleteFoundationProperty(name), null));
+        }
+        foreach (var r in engine)
+        {
+            var name = Name(r);
+            var what = $"foundation property {name}";
+            if (file.Find(f => Name(f) == name) is { } had)
+            {
+                if (!SdbEdits.SameFoundation(had, r)) steps.Add((what, null, $"changing {what}: no SAP2000 26.3 save shows a foundation property changed (sap2000-objects part 3 only adds them); delete it and add it again"));
+                continue;
+            }
+            if (SdbEdits.FoundationRefusal(r) is { } why) { steps.Add((what, null, why)); continue; }
+            var row = new Dictionary<string, string>(r, StringComparer.Ordinal);
+            steps.Add(($"add {what} ({r.GetValueOrDefault("Type")})", e => e.AddFoundationProperty(row), null));
+        }
+        return steps;
+    }
+
+    /// <summary>A curved frame has no design procedure or load transfer row in SAP2000's export (11-extras CURVED1,
+    /// sap-kinds-am V01 frame 1002): the rows the Engine kept from the file for a frame it made curved go, as SAP2000 drops them.</summary>
+    public static void CurvedFramesNoDesignRows(Dictionary<string, List<Dictionary<string, string>>> now)
+    {
+        var curved = (now.GetValueOrDefault("CONNECTIVITY - FRAME") ?? []).Where(r => Yes(r, "IsCurved")).Select(r => S(r, "Frame")).ToHashSet(StringComparer.Ordinal);
+        if (curved.Count == 0) return;
+        foreach (var t in new[] { "FRAME DESIGN PROCEDURES", "FRAME LOAD TRANSFER OPTIONS" })
+            now.GetValueOrDefault(t)?.RemoveAll(r => curved.Contains(S(r, "Frame")));
     }
 
     /// <summary>SAP2000's rows that go with a section and nothing else (its time-dependent row), and the section's own table.</summary>
@@ -201,6 +243,28 @@ public static partial class SdbSave
         }
     }
 
+    /// <summary>A section's rebar the Engine changed that has no row of SAP2000's concrete column table to go on (a beam,
+    /// or a section the file keeps no column rebar for), named instead of lost: define_frame_rebar on D19011's
+    /// B1200X800PT changed the Engine's model and the save said the file "already holds the model" (silent drop,
+    /// SAP2000 every-command rerun 2026-12-14; Ahmed: a change is written or refused by name). A new section's rebar goes
+    /// with the section's own rows and is not looked at here.</summary>
+    public static List<string> UnwrittenRebar(StructuralModel opened, StructuralModel target, Dictionary<string, List<Dictionary<string, string>>> now)
+    {
+        var columns = (now.GetValueOrDefault(ConcreteColumn) ?? []).Select(r => S(r, "SectionName")).ToHashSet(StringComparer.Ordinal);
+        var list = new List<string>();
+        foreach (var fs in target.FrameSections)
+        {
+            if (DefineTables.Rebar(target, fs.Name) is not { } b || !opened.FrameSections.Exists(x => x.Name == fs.Name)) continue;
+            var a = DefineTables.Rebar(opened, fs.Name);
+            var changed = b.Keys.Where(k => b[k] != a?.GetValueOrDefault(k)).ToList();
+            if (changed.Count == 0) continue;
+            if (columns.Contains(fs.Name) && a?.GetValueOrDefault("TYPE") == "Column" && b.GetValueOrDefault("TYPE") == "Column") continue;
+            list.Add($"the rebar of frame section {fs.Name} ({string.Join(", ", changed.Select(k => k + " " + b[k]))}) is not written into the .SDB by the Engine yet: " +
+                "only a concrete column's rebar is (FRAME SECTION PROPERTIES 02 - CONCRETE COLUMN). Change it in SAP2000 (Define > Section Properties > Frame Sections, Modify/Show Property > Concrete Reinforcement)");
+        }
+        return list;
+    }
+
     /// <summary>A new Engine joint at a free joint the file has (within the rounding SourceTables matches by, 1e-5) takes
     /// that joint's name, and the file's row of it is kept as well: two rows of one joint, the second "not written"
     /// (add_walls on D19011, wall corner 12942 at Y -2.7e-11 / 0, every-command test 2026-12-06). One joint is one row:
@@ -244,7 +308,7 @@ public static partial class SdbSave
     }
 
     static Result Save(ProgramFile file, string title, Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> now, string output,
-        List<(string What, Action<SdbEdits>? Step, string? Refusal)>? codes = null, byte[]? shapes = null)
+        List<(string What, Action<SdbEdits>? Step, string? Refusal)>? codes = null, byte[]? shapes = null, List<Dictionary<string, string>>? foundations = null)
     {
         var refused = new List<string>();
         var edits = new List<string>();
@@ -283,6 +347,15 @@ public static partial class SdbSave
         var differ = Differences(Tables(back), NewAsSaved(was, Tables(back), AsExported(Tables(back), now, readBack: true)), addedPatterns);
         // From SAP2000's own tables (no Engine model), the read-back is checked on SAP2000's tables too.
         if (differ.Count > 0) { var text = Differences(CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(bytes)).Text), now, addedPatterns); if (text.Count < differ.Count) differ = text; }
+        // The foundation properties, which the tables do not carry, read back as the Engine has them.
+        if (foundations is not null)
+        {
+            var got = SapFoundations.Properties(back);
+            foreach (var r in foundations)
+                if (got.Find(g => g.GetValueOrDefault("Name") == r.GetValueOrDefault("Name")) is not { } g || !SdbEdits.SameFoundation(g, r)) differ.Add($"foundation property {r.GetValueOrDefault("Name")} is not the Engine's");
+            foreach (var g in got)
+                if (!foundations.Exists(r => r.GetValueOrDefault("Name") == g.GetValueOrDefault("Name"))) differ.Add($"foundation property {g.GetValueOrDefault("Name")} is still in the file");
+        }
         if (differ.Count > 0) return new Result(false, edits, differ.Select(d => "read back: " + d).Take(12).ToList());
         var temp = output + ".writing";
         File.WriteAllBytes(temp, bytes);
@@ -750,9 +823,11 @@ public static partial class SdbSave
         var nowFrames = ByKey(now, "CONNECTIVITY - FRAME", "Frame");
         var wasSections = ByKey(was, "FRAME SECTION ASSIGNMENTS", "Frame");
         var nowSections = ByKey(now, "FRAME SECTION ASSIGNMENTS", "Frame");
+        var curvedDone = Curves(was, now, wasFrames, nowFrames, Do, No, Handled);
         foreach (var (name, r) in nowFrames)
         {
             Handled("CONNECTIVITY - FRAME", r);
+            if (curvedDone.Contains(name)) continue;
             var section = nowSections.TryGetValue(name, out var s) ? S(s, "AnalSect") : "";
             if (s is not null) Handled("FRAME SECTION ASSIGNMENTS", s);
             if (!wasFrames.TryGetValue(name, out var old))

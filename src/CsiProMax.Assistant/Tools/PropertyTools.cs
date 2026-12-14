@@ -762,11 +762,10 @@ public static class PropertyTools
         JsonNode List(StructuralModel m) => new JsonObject { ["properties"] = new JsonArray(SapFoundations.Properties(m).Select(r => (JsonNode)new JsonObject(r.Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)JsonValue.Create(kv.Value))))).ToArray()) };
         var del = a.Text("delete");
         if (!a.TryGetProperty("set", out var set) && del.Length == 0) return List(link.Model);
-        // A model opened from a .SDB is saved straight into it, and the Engine keeps these properties only in its own
-        // model file: in the .SDB they were lost with no word (0.4.115 every-command test, silent drop on P01 and
-        // D19011). No SAP2000 26.3 save shows a foundation property's records yet, so the change is refused, named.
-        if (link.Model.OpenedFrom?.Path is { } opened && System.IO.Path.GetExtension(opened).Equals(".sdb", StringComparison.OrdinalIgnoreCase))
-            throw new ToolInputException($"A foundation property is not written into {System.IO.Path.GetFileName(opened)} by the Engine yet: no SAP2000 26.3 save shows its records. Define it in SAP2000 (Define > Foundation Properties), or give the footing's sizes to draw_sap_foundation itself.");
+        // A model opened from a .SDB is saved straight into it (in 0.4.115 these properties were lost there with no word,
+        // the every-command test on P01 and D19011). The save writes a new property and a delete as SAP2000 26.3 saved
+        // them (SdbEdits.Foundations, sap2000-objects part 3); what those saves do not show is refused here, named.
+        var sdb = link.Model.OpenedFrom?.Path is { } opened && System.IO.Path.GetExtension(opened).Equals(".sdb", StringComparison.OrdinalIgnoreCase) ? System.IO.Path.GetFileName(opened) : null;
         return Core(() => link.Edit(m =>
         {
             var rows = (m.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase)).TryGetValue(SapFoundations.PropertyTable, out var have) ? have : m.DefinitionTables[SapFoundations.PropertyTable] = [];
@@ -797,6 +796,11 @@ public static class PropertyTools
             var was = a.Text("was", name);
             var at = rows.FindIndex(r => r.GetValueOrDefault("Name") == was);
             if (was != name && rows.Any(r => r.GetValueOrDefault("Name") == name)) throw new ToolInputException($"There is a foundation property '{name}' already.");
+            if (sdb is not null)
+            {
+                if (at >= 0) throw new ToolInputException($"Foundation property '{was}' is not changed in {sdb}: no SAP2000 26.3 save shows a foundation property changed (sap2000-objects part 3 only adds them). Delete it and add it again, or change it in SAP2000.");
+                if (CsiProMax.ProgramFiles.SdbEdits.FoundationRefusal(row) is { } why) throw new ToolInputException($"Not written into {sdb}: {why}. Define it in SAP2000 (Define > Foundation Properties), or give the footing's sizes to draw_sap_foundation itself.");
+            }
             if (at >= 0) rows[at] = row; else rows.Add(row);
             return List(m);
         }));

@@ -57,10 +57,25 @@ public static class SdbModel
     public static readonly IReadOnlyList<string> TablesNotWritten = [];
 
     /// <summary>The model in the file, as SAP2000's text file of it gives it.</summary>
-    public static StructuralModel Read(ProgramFile file, string title = "Model") => S2kReader.Read(S2k(file).Text, title).Model;
+    public static StructuralModel Read(ProgramFile file, string title = "Model")
+    {
+        var section = Section(file);
+        var model = S2kReader.Read(S2k(section, file.Program, file.Version).Text, title).Model;
+        // Define > Foundation Properties: SAP2000's text file has no rows of them, so the Engine's own table is filled from
+        // the records (SdbEdits.Foundations, sap2000-objects part 3, 2026-12-04), and a save writes back what changed.
+        if (SdbEdits.FoundationRows(section) is { } foundations)
+            (model.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase))[SapFoundations.PropertyTable] = foundations;
+        return model;
+    }
 
     /// <summary>The file's model as SAP2000's table text.</summary>
     public static Result S2k(ProgramFile file)
+    {
+        var section = Section(file);
+        return S2k(section, file.Program, file.Version);
+    }
+
+    static Value Section(ProgramFile file)
     {
         if (!file.Program.Equals("SAP2000", StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException($"This is a {file.Program} file, not a SAP2000 one.");
@@ -69,7 +84,7 @@ public static class SdbModel
         if (file.Sections is not null)
             throw new InvalidDataException($"A SAP2000 file with a section table (format {file.Version2}) is not read yet; files saved by SAP2000 up to 26 are.");
         var reader = new RecordReader(file.Data, RecordLayouts.Shipped(file.Program), RecordCoverage.FormatVersion(file));
-        return S2k(reader.ReadSection(1, 51, file.Data.Length), file.Program, file.Version);
+        return reader.ReadSection(1, 51, file.Data.Length);
     }
 
     /// <summary>The table text of a model section already read by the SAP2000 layouts.</summary>
@@ -178,6 +193,9 @@ public static class SdbModel
             shells = List(model, "ShellSections");
             patterns = List(model, "LoadPatterns");
             cases = List(model, "LoadCases");
+            // Link objects are read (sap2000-objects part 3, 2026-12-04) but their fields are not learnt as tables yet: they
+            // stay in the file as they are, and are named here.
+            if (List(model, "Links").Count is var links and > 0) notes.Add($"The file's {links} link object(s) are not written as tables yet; they stay in the file as they are.");
 
             ProgramControl();
             ActiveDegrees();
@@ -1233,6 +1251,7 @@ public static class SdbModel
                 var curved = At(f, 42).Number != 0;
                 Add(row, "IsCurved", curved ? "Yes" : "No", from + ".43");
                 Add(row, "GUID", f.Field("Guid")!.Text, from + ".Guid");
+                if (curved) FrameCurve(f, from, name);
 
                 var mesh = Row("FRAME AUTO MESH ASSIGNMENTS");
                 var meshBytes = At(f, 28).Bytes;
@@ -1332,6 +1351,25 @@ public static class SdbModel
         /// <summary>A cable's tables (sap-kinds-am C02, SAP2000 26.3, 2026-12-06: CableObj.AddByCoord, CAB1, 5 m): its
         /// joints, its section (the frame's section number is the cable section's place), its output stations and its
         /// shape (the type's code, the tensions and sags SAP2000 worked out, the undeformed length and its ratio).</summary>
+        /// <summary>A curved frame's row of FRAME CURVE DATA, as SAP2000 26.3 saved and exported it (sap-kinds-am V01, Ahmed's
+        /// PC 2026-12-06: frame 1002 of the pile model made a Circular Arc - 3rd Point Coords through (26.25, 28.805, 20) with
+        /// 10 segments in Edit > Edit Lines > Edit Curved Frame Geometry). The curve type is the whole number in the first 8
+        /// bytes of the curve data (2 for that type, the only one a save shows), the third point its next three numbers, and
+        /// the segments one less than the curve's point count (field 43: 11 for 10 segments). Radius is left out, as the
+        /// export left it for that type.</summary>
+        void FrameCurve(Value f, string from, string name)
+        {
+            var r = Row("FRAME CURVE DATA");
+            Add(r, "Frame", name, from + ".Name");
+            var data = f.Field("Curve")?.Items;
+            if (data is not { Count: >= 4 }) { notes.Add($"Frame {name}'s curve data is not where the saves had it; left out."); return; }
+            Add(r, "CurveType", Word($"Frame {name} curve type", BitConverter.DoubleToInt64Bits(data[0].Double), (2, "Circular Arc - 3rd Point Coords")), from + ".Curve.0");
+            Add(r, "NumSegs", (At(f, 43).Number - 1).ToString(CultureInfo.InvariantCulture), from + ".43 less 1");
+            Add(r, "XGlobal", N(data[1].Double), from + ".Curve.1");
+            Add(r, "YGlobal", N(data[2].Double), from + ".Curve.2");
+            Add(r, "ZGlobal", N(data[3].Double), from + ".Curve.3");
+        }
+
         void Cable(Value f, string from, string name)
         {
             var c = Row("CONNECTIVITY - CABLE");

@@ -145,6 +145,7 @@ public static class S2kWriter
         var frames = Physical.Frames(m).ToList();
         var frameNames = new Dictionary<(string Label, string Story), string>();
         var connect = new List<IReadOnlyList<(string, string)>>();
+        var curves = new List<IReadOnlyList<(string, string)>>();
         var frameSections = new List<IReadOnlyList<(string, string)>>();
         var lengths = new Dictionary<string, double>(StringComparer.Ordinal);
         foreach (var f in frames)
@@ -152,7 +153,12 @@ public static class S2kWriter
             var name = Name(f.Label, f.Story);
             frameNames[(f.Label, f.Story)] = name;
             lengths[name] = f.Length;
-            connect.Add(Row(("Frame", name), ("JointI", Joint(f.I)), ("JointJ", Joint(f.J)), ("IsCurved", "No")));
+            // A SAP2000 curved frame (set_curve, Circular Arc - 3rd Point Coords; sap-kinds-am V01): IsCurved and its curve row.
+            var sapCurve = m.Curves?.Find(c => c.Kind == "line" && c.Label == f.Label && c.Story == f.Story && c.Type == SapCurve.CircularArc3rdPoint && c.Points.Count >= 3);
+            connect.Add(Row(("Frame", name), ("JointI", Joint(f.I)), ("JointJ", Joint(f.J)), ("IsCurved", sapCurve is null ? "No" : "Yes")));
+            if (sapCurve is not null)
+                curves.Add(Row(("Frame", name), ("CurveType", SapCurve.CircularArc3rdPoint), ("NumSegs", SapCurve.Segments(sapCurve).ToString(CultureInfo.InvariantCulture)),
+                    ("XGlobal", N(sapCurve.Points[2][0])), ("YGlobal", N(sapCurve.Points[2][1])), ("ZGlobal", N(sapCurve.Points[2][2]))));
             Group(f.Story, "Frame", name);
             if (f.Section is { Length: > 0 } section && shapes.TryGetValue(section, out var shape))
                 frameSections.Add(Row(("Frame", name), ("SectionType", shape), ("AutoSelect", "N.A."), ("AnalSect", section), ("MatProp", "Default")));
@@ -464,6 +470,7 @@ public static class S2kWriter
 
         Add(tables, "JOINT COORDINATES", jointRows.Select((r, i) => !loose.Contains((i + 1).ToString(CultureInfo.InvariantCulture)) ? r : r.Select(f => f.Item1 == "SpecialJt" ? (f.Item1, "Yes") : f).ToList()).ToList());
         Add(tables, "CONNECTIVITY - FRAME", connect);
+        if (curves.Count > 0) Add(tables, "FRAME CURVE DATA", curves);
         Add(tables, "CONNECTIVITY - AREA", areaConnect);
         Add(tables, "FRAME SECTION ASSIGNMENTS", frameSections);
         Add(tables, "AREA SECTION ASSIGNMENTS", areaSections);
@@ -664,8 +671,9 @@ public static class S2kWriter
         LoadCases(m, tables, notes, patternTypes);
         Combinations(m, tables, notes);
         // Tendon sections (Define > Section Properties > Tendon Sections), as SAP2000 26.3 saves one made by
-        // PropTendon.SetProp with option 1 (strand area): pc-captures/sdb-buttons-2/Q12 (2026-12-05).
-        var tendonRows = SlabDefs.TendonSectionList(m).Select(t => Row(("TendonSect", t.Name), ("ModelOpt", "Loads"), ("PreType", "Post Tension"), ("Material", t.Material),
+        // PropTendon.SetProp with option 1 (strand area): pc-captures/sdb-buttons-2/Q12 (2026-12-05). The Engine's own only:
+        // the ones the file had are SAP2000's own table rows (SlabDefs.SapTendonTable), written as they were below.
+        var tendonRows = SlabDefs.OwnTendonSections(m).Select(t => Row(("TendonSect", t.Name), ("ModelOpt", "Loads"), ("PreType", "Post Tension"), ("Material", t.Material),
             ("Specify", "Area"), ("Diameter", N(Math.Sqrt(4 * t.StrandArea / Math.PI))), ("Area", N(t.StrandArea)), ("Color", "Gray8Dark"),
             ("AMod", "1"), ("A2Mod", "1"), ("A3Mod", "1"), ("JMod", "1"), ("I2Mod", "1"), ("I3Mod", "1"), ("MMod", "1"), ("WMod", "1"))).ToList();
         if (tendonRows.Count > 0) Add(tables, "TENDON SECTION DEFINITIONS", tendonRows);

@@ -89,8 +89,35 @@ public static class SlabDefs
 
     public sealed record TendonSection(string Name, string Material, double StrandArea);
 
-    public static List<TendonSection> TendonSectionList(StructuralModel m) =>
+    /// <summary>SAP2000's own table of tendon sections (Define > Section Properties > Tendon Sections), where a SAP2000
+    /// model read from its .SDB or .s2k keeps the ones the file has.</summary>
+    public const string SapTendonTable = "Tendon Section Definitions";
+
+    /// <summary>Every tendon section of the model: the Engine's own and, in a SAP2000 model, the ones SAP2000's table
+    /// holds. A section the Engine made and saved into the .SDB comes back in that table when the model is read again, so
+    /// the next step that named it said "There is no tendon section 'CPM-T15'" (SAP2000 every-command test on P01 and
+    /// D19011, 2026-12-14: define_tendon_section, save, then draw_tendon or a delete of it).</summary>
+    public static List<TendonSection> TendonSectionList(StructuralModel m)
+    {
+        var own = OwnTendonSections(m);
+        foreach (var r in m.DefinitionTables?.GetValueOrDefault(SapTendonTable) ?? [])
+            if (r.GetValueOrDefault("TendonSect") is { Length: > 0 } name && !own.Exists(t => t.Name == name))
+                own.Add(new TendonSection(name, r.GetValueOrDefault("Material") ?? "", double.TryParse(r.GetValueOrDefault("Area"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var a) ? a : 0));
+        return own;
+    }
+
+    /// <summary>The tendon sections the Engine itself holds (its TENDON SECTIONS lines), which the .s2k writer writes;
+    /// SAP2000's own rows go back as the file had them.</summary>
+    public static List<TendonSection> OwnTendonSections(StructuralModel m) =>
         Rows(m, TendonSections, "TENDONSECTION").Select(t => new TendonSection(Unquote(t[1]), Value(t, "MATERIAL") ?? "", D(t, "STRANDAREA"))).ToList();
+
+    /// <summary>Takes a tendon section's row out of SAP2000's own table (it is redefined by the Engine, or deleted).</summary>
+    private static void RemoveSapTendonRow(StructuralModel m, string name)
+    {
+        if (m.DefinitionTables?.GetValueOrDefault(SapTendonTable) is not { } rows) return;
+        rows.RemoveAll(r => r.GetValueOrDefault("TendonSect") == name);
+        if (rows.Count == 0) m.DefinitionTables!.Remove(SapTendonTable);
+    }
 
     public static TendonSection SetTendonSection(StructuralModel m, string name, string material, double strandArea)
     {
@@ -99,6 +126,7 @@ public static class SlabDefs
         if (!mat.Type.Equals("Tendon", StringComparison.OrdinalIgnoreCase)) throw new ArgumentException($"'{material}' is a {mat.Type} material; a tendon section takes a Tendon material.");
         if (!(strandArea > 0) || !double.IsFinite(strandArea)) throw new ArgumentException("The strand area is more than 0.");
         RemoveRows(m, TendonSections, t => t[0] == "TENDONSECTION" && Unquote(t[1]) == name);
+        RemoveSapTendonRow(m, name);
         Section(m, TendonSections).Lines.Add(Line(["TENDONSECTION", Quote(name), "MATERIAL", Quote(material), "STRANDAREA", N(strandArea)]));
         return new TendonSection(name, material, strandArea);
     }
@@ -108,7 +136,12 @@ public static class SlabDefs
         if (!TendonSectionList(m).Exists(s => s.Name == name)) throw new ArgumentException($"There is no tendon section '{name}'.");
         var user = Tendons(m).FirstOrDefault(t => t.Section == name);
         if (user is not null) throw new ArgumentException($"The tendon section '{name}' is used by tendon {user.Name}; change that first.");
+        // A SAP2000 tendon (its own Tendon Section Assignments row) that uses it, the same way.
+        var (assigned, field, _, _) = SapOtherObjects.Property("tendon");
+        if (SapOtherObjects.Kept(m, assigned).FirstOrDefault(r => r.GetValueOrDefault(field) == name) is { } sapUser)
+            throw new ArgumentException($"The tendon section '{name}' is used by tendon {sapUser.GetValueOrDefault("Tendon")}; change that first.");
         RemoveRows(m, TendonSections, t => t[0] == "TENDONSECTION" && Unquote(t[1]) == name);
+        RemoveSapTendonRow(m, name);
     }
 
     // ---- tendons ----

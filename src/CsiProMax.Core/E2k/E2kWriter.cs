@@ -25,6 +25,9 @@ public static class E2kWriter
         // The Modeler's auto hinges go as ETABS writes them (it reads no other form).
         var passthrough = model.Passthrough.Except(log).Select(r => r.Heading == PropertyDefs.HingeHeading
             ? new RawSection { Heading = r.Heading, After = r.After, Lines = EtabsHinges.ToEtabs(model, r.Lines) } : r).ToList();
+        // A nonlinear link's effective stiffness and damping as ETABS reads them (PropertyDefs.LinksForEtabs).
+        passthrough = passthrough.Select(r => r.Heading != PropertyDefs.LinkHeading ? r
+            : new RawSection { Heading = r.Heading, After = r.After, Lines = PropertyDefs.LinksForEtabs(r.Lines) }).ToList();
         // Tendons as ETABS of this version reads them (ETABS 23 drops the whole file for a tendon with no support points).
         passthrough = SlabDefs.ForEtabs(model, passthrough);
         // ETABS 23 cannot read a group's colour line ("Error reading line 348. Line Ignored. GROUP "CPM-G" COLOR "Blue"",

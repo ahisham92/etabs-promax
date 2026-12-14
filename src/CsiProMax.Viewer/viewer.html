@@ -7586,7 +7586,7 @@ function hmDefineMenu() {
   // Section Properties submenu), item for item. An item the Engine has no form for yet is shown greyed, where SAP2000 has it.
   // The items the Engine keeps as SAP2000's own table rows open the form of those rows (hmDefineTable).
   const tab = (label, ...tables) => [label, "m:dt:" + tables.join("|")];
-  if (program === "sap2000") return [["Materials...", "m:materials"],
+  if (program === "sap2000") return [["Materials...", "m:materials"], 0,
     ["Section Properties", [["Frame Sections...", "m:frameSections"], ["Tendon Sections...", "m:ex:tendonsections"], tab("Cable Sections...", "Cable Section Definitions"), 0, ["Area Sections...", "m:shellSections"], 0, tab("Solid Properties...", "Solid Property Definitions"), 0,
       ["Reinforcement Bar Sizes...", "m:rebarSizes"], 0, ["Link/Support Properties...", "m:links"], ["Frequency Dep. Link Props...", "m:sapFreqLinks"], 0, ["Hinge Properties...", "m:sapHinges"]]], 0,
     ["Foundation Properties...", "m:sapFoundProps"], tab("Foundation Assemblies...", "Foundation Assemblies 1 - Definitions", "Foundation Assemblies 2 - Connection Points"), 0, ["Mass Source...", "m:mass"], 0, ["Coordinate Systems/Grids...", "m:grids"], 0,
@@ -12040,7 +12040,7 @@ function hmSapFrameHingeOverwrites() {
       const T = "Frame Hinge Assigns 09 - Hinge Overwrites", got = await sapObjRows(names); if (!got) return false;
       return sapSetEach("assign_frame_data", names, n => {
         const row = {...(((got.by[n] || {})[T] || [])[0] || {})};
-        if (q(d, "#hoA").checked) Object.assign(row, {AutoDivide: q(d, "#hoD").checked ? "Yes" : "No", RelLength: q(d, "#hoD").checked ? q(d, "#hoL").value.trim() || "0.02" : "0", UseHngLenOW: q(d, "#hoU").checked ? "Yes" : "No"});
+        if (q(d, "#hoA").checked) Object.assign(row, {AutoDivide: q(d, "#hoD").checked ? "Yes" : "No", RelLength: q(d, "#hoD").checked ? q(d, "#hoL").value.trim() || "0.2" : "0", UseHngLenOW: q(d, "#hoU").checked ? "Yes" : "No"});
         if (q(d, "#hoB").checked) Object.assign(row, {NoLoadDrop: q(d, "#hoN").checked ? "Yes" : "No", LimNegStiff: q(d, "#hoN").checked ? "0" : q(d, "#hoS").value.trim() || "0.1"});
         return {[T]: Object.keys(row).length ? [row] : []};
       });
@@ -12048,7 +12048,7 @@ function hmSapFrameHingeOverwrites() {
   const sync = () => {
     const a = q(d, "#hoA").checked, b = q(d, "#hoB").checked, div = q(d, "#hoD").checked, nd = q(d, "#hoN").checked;
     q(d, "#hoAF").classList.toggle("dis", !a); q(d, "#hoBF").classList.toggle("dis", !b);
-    q(d, "#hoD").disabled = !a; q(d, "#hoL").disabled = !a || !div; if (q(d, "#hoL").disabled) q(d, "#hoL").value = ""; else if (!q(d, "#hoL").value) q(d, "#hoL").value = "0.02";
+    q(d, "#hoD").disabled = !a; q(d, "#hoL").disabled = !a || !div; if (q(d, "#hoL").disabled) q(d, "#hoL").value = ""; else if (!q(d, "#hoL").value) q(d, "#hoL").value = "0.2";
     q(d, "#hoU").disabled = !a || !div; q(d, "#hoN").disabled = !b; q(d, "#hoS").disabled = !b || nd; if (q(d, "#hoS").disabled) q(d, "#hoS").value = ""; else if (!q(d, "#hoS").value) q(d, "#hoS").value = "0.1";
   };
   ["#hoA", "#hoB", "#hoD", "#hoN"].forEach(i => q(d, i).onchange = sync);
@@ -16400,10 +16400,10 @@ async function hmFrameImport(after) {
   return d;
 }
 // The property modifiers of a section or a selection: one row per factor, 1 where not changed.
-function hmModifiers(keys, now, done, title) {
+function hmModifiers(keys, now, done, title, words) {
   const label = {AMOD: "Cross-section (axial) Area", A2MOD: "Shear Area in 2 direction", A3MOD: "Shear Area in 3 direction", JMOD: "Torsional Constant", I2MOD: "Moment of Inertia about 2 axis", I3MOD: "Moment of Inertia about 3 axis", MMOD: "Mass", WMOD: "Weight",
     F11MOD: "Membrane f11 direction", F22MOD: "Membrane f22 direction", F12MOD: "Membrane f12 direction", M11MOD: "Bending m11 direction", M22MOD: "Bending m22 direction", M12MOD: "Bending m12 direction", V13MOD: "Shear v13 direction", V23MOD: "Shear v23 direction"};
-  const d = dialog("Property/Stiffness Modification Factors", `<fieldset><legend>Property/Stiffness Modifiers for Analysis</legend><div class="g2" id="pmV">${keys.map(k => `<span>${esc(label[k] || k)}</span><input data-k="${k}" type="number" step="any" value="${now && now[k] != null ? now[k] : 1}">`).join("")}</div></fieldset>`,
+  const d = dialog("Property/Stiffness Modification Factors", `<fieldset><legend>Property/Stiffness Modifiers for Analysis</legend><div class="g2" id="pmV">${keys.map(k => `<span>${esc((words && words[k]) || label[k] || k)}</span><input data-k="${k}" type="number" step="any" value="${now && now[k] != null ? now[k] : 1}">`).join("")}</div></fieldset>`,
     [["OK", d => { const o = {}; d.querySelectorAll("#pmV [data-k]").forEach(x => { const v = parseFloat(x.value); if (isFinite(v)) o[x.dataset.k] = v; }); done(o); }], ["Cancel"]], {width: 380});
   if (title) q(d, ".dt b").textContent = title;
   return d;
@@ -17554,12 +17554,12 @@ function hmSectionDesigner(name, extras, cur, pd) {
 // A button whose section the Engine cannot hold yet is greyed.
 const sapFrameTiles = {
   "Steel": [["I / Wide Flange", "Steel I/Wide Flange"], ["Channel", "Steel Channel"], ["Tee", "Steel Tee"], ["Angle", "Steel Angle"], ["Double Angle", "Steel Double Angle"], ["Double Channel", "Steel Double Channel"],
-    ["Pipe", "Steel Pipe"], ["Tube", "Steel Tube"], ["Rectangular", ""], ["Circular", "Steel Rod"], null, ["Steel Joist", ""]],
+    ["Pipe", "Steel Pipe"], ["Tube", "Steel Tube"], ["Rectangular", "Sap Rectangular"], ["Circular", "Steel Rod"], null, ["Steel Joist", ""]],
   "Built-Up Steel": [["Hybrid I", ""], ["Hybrid U", ""]],
-  "Concrete": [["Rectangular", "Concrete Rectangular"], ["Circular", "Concrete Circle"], ["Pipe", ""], ["Tube", ""], ["Trapezoidal", ""], ["Precast I", ""], ["Precast U", ""], ["Precast Super-T", ""], ["Precast Box", ""]],
+  "Concrete": [["Rectangular", "Concrete Rectangular"], ["Circular", "Concrete Circle"], ["Pipe", "Sap Pipe"], ["Tube", ""], ["Trapezoidal", ""], ["Precast I", ""], ["Precast U", ""], ["Precast Super-T", ""], ["Precast Box", ""]],
   "Aluminum": [["I Section", ""], ["Channel", ""], ["Tee", ""], ["Angle", ""], ["Pipe", "Steel Pipe"], ["Tube", ""]],
   "Cold Formed": [["C Section", ""], ["Z Section", ""], ["Hat Section", ""], ["I Section", ""], ["Tee Section", ""], ["Angle Section", ""], ["Box section", ""], ["Pipe section", ""]],
-  "Other": [["General", ""], ["Section Designer", ""]]};
+  "Other": [["General", "Sap General"], ["Section Designer", ""]]};
 // The line pictures on SAP2000's section buttons.
 function sapTileIcon(label) {
   const p = {"I / Wide Flange": "M10 6h20M10 34h20M20 6v28", "I Section": "M12 6h16M12 34h16M20 6v28", "Hybrid I": "M12 6h16M8 34h24M20 6v28", "Channel": "M28 6H14v28h14", "C Section": "M26 6H14v28h12M26 6v3M26 34v-3",
@@ -17596,7 +17596,7 @@ async function hmSapFrameSections() {
   const find = n => defs.frame_sections.find(s => s.name === n), all = defs.frame_sections.map(s => s.name);
   const acts = [["Import New Property...", () => hmFrameImport(again)], ["Add New Property...", () => hmSapFrameAdd(again)],
     ["Add Copy of Property...", n => n && hmSapFrameSection(find(n), again, true)], ["Modify/Show Property...", n => n && hmSapFrameSection(find(n), again)],
-    ["Delete Property", n => n && hmRun("delete_definition", {kind: "frame_section", name: n}).then(j => j.ok ? again() : hmSay(j.error, true))]];
+    ["Delete Property", async n => { if (!n) return; const j = await (await sapFrameRow(n) ? hmRun("define_table_rows", {table: sapFrameRowT, name: n, rows: []}, true) : hmRun("delete_definition", {kind: "frame_section", name: n})); if (j.ok) again(); else hmSay(j.error, true); }]];
   const d = dialog("Frame Properties", `<div style="display:flex;gap:10px"><fieldset style="flex:1;margin:0"><legend>Properties</legend><span>Find this property:</span><input id="fpF" style="width:100%;box-sizing:border-box;margin:2px 0 4px">
       <select id="hmList" size="10" style="width:100%;height:auto"></select></fieldset>
       <fieldset style="width:190px;margin:0"><legend>Click to:</legend><div style="display:flex;flex-direction:column;gap:6px">${acts.map((x, i) => `<button data-a="${i}">${esc(x[0])}</button>`).join("")}</div></fieldset></div>`,
@@ -17618,7 +17618,7 @@ function hmSapFrameAdd(after, type) {
       ${tiles.map((t, i) => t ? `<button data-t="${i}" ${t[1] ? "" : 'disabled title="Not in the Engine yet"'} style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;height:62px;padding:2px">${sapTileIcon(t[0])}<span style="font-size:10px">${esc(t[0])}</span></button>` : "<span></span>").join("")}</div></fieldset>`,
     [["Cancel"]], {width: 420});
   q(d, "#afT").onchange = e => { d.close(); hmSapFrameAdd(after, e.target.value); };
-  d.querySelectorAll("[data-t]").forEach(b => b.onclick = () => { const t = tiles[+b.dataset.t]; d.close(); hmSapFrameSection(null, after, false, t[1], type); });
+  d.querySelectorAll("[data-t]").forEach(b => b.onclick = () => { const t = tiles[+b.dataset.t]; d.close(); if (/^Sap /.test(t[1])) hmSapRowSection(null, after, false, t[1].slice(4)); else hmSapFrameSection(null, after, false, t[1], type); });
   return d;
 }
 async function hmSapFrameSection(s, after, copy, newShape, family) {
@@ -17626,6 +17626,9 @@ async function hmSapFrameSection(s, after, copy, newShape, family) {
   const dd = (await hmRun("definition_data", {}, true)).result || {section_rebar: {}, rebar_sizes: []};
   const cur = s && pd ? pd.frame_sections.find(x => x.name === s.name) : null, was = s && !copy ? s.name : null;
   const shape = cur ? cur.shape : newShape;
+  // A section SAP2000 keeps as its own row (steel rectangle, concrete pipe, General) opens that shape's own form.
+  const row = s ? await sapFrameRow(s.name) : null;
+  if (row && sapRowShapes[row.Shape]) return hmSapRowSection(row, after, copy, row.Shape);
   if (!sapShapeForms[shape]) return dialog("Frame Section Property Data", `<p class="kv" style="max-width:360px">${esc(cur ? cur.name : "")} is a ${esc(shape || "")} section. The Engine keeps it as the file has it and draws with it; Edit > Model Text changes it.</p>`, [["OK"]], {width: 400});
   const [title, rows] = sapShapeForms[shape], concrete = /^Concrete/.test(shape), mm = uLen[u.l] || 1;
   const extras = {...((cur && cur.extras) || {})}, fields = (pd && pd.frame_extra_fields && pd.frame_extra_fields[shape]) || ["Color", "Notes"];
@@ -17633,6 +17636,7 @@ async function hmSapFrameSection(s, after, copy, newShape, family) {
   const mats = (pd ? pd.materials : defs.materials).filter(m => concrete ? /concrete/i.test(m.type) : family === "Aluminum" || (cur && /alum/i.test((pd.materials.find(x => x.name === cur.material) || {}).type || "")) ? /alum/i.test(m.type) : /steel|coldformed/i.test(m.type)).map(m => m.name);
   const n = defs.frame_sections.length + 1;
   if (!extras.Color) extras.Color = matColors[n % matColors.length];
+  if (!s && extras.Notes == null) extras.Notes = sapAddedNote();
   const name0 = s ? (copy ? s.name + " copy" : s.name) : "FSEC" + n;
   // SAP2000 shows the bottom flange as the top's when it is the same.
   const val = k => { if (/Rad$/.test(k)) return extras[k] || "0"; const v = cur ? cur.dims[k] ?? cur.dims[{BBOTTOM: "B", TFBOTTOM: "TF"}[k]] : (sapShapeDefaults[shape] || {})[k] * mm; return v == null || !isFinite(v) ? "" : sapFmt(v); };
@@ -17684,6 +17688,94 @@ async function hmSapFrameSection(s, after, copy, newShape, family) {
   q(d, "#sMod").onclick = () => hmModifiers(pd.frame_modifiers, mods || (cur && cur.modifiers), o => { mods = o; }, "Frame Property/Stiffness Modification Factors");
   if (concrete) q(d, "#sRebar").onclick = () => hmSapReinforcement(shape, rebar, dd.rebar_sizes || [], (pd ? pd.materials : defs.materials).filter(m => /rebar/i.test(m.type)).map(m => m.name), r => { rebar = r; });
   if (!mats.length) formError(d, concrete ? "Define a concrete material first (the + beside Material)." : "Define a steel material first (the + beside Material).");
+  redraw(); swatch();
+  return d;
+}
+// SAP2000 starts a new section's notes with when it was added ("Added 11/27/2026 7:14:22 PM", Frame Section Property Notes).
+function sapAddedNote(t) {
+  t = t || new Date(); const h = t.getHours(), p2 = x => String(x).padStart(2, "0");
+  return `Added ${t.getMonth() + 1}/${t.getDate()}/${t.getFullYear()} ${h % 12 || 12}:${p2(t.getMinutes())}:${p2(t.getSeconds())} ${h < 12 ? "AM" : "PM"}`;
+}
+// Frame sections SAP2000 has a shape for and the Engine keeps as SAP2000's own "Frame Section Properties 01 - General"
+// row (DefineTables.SapFrameGeneral; the Engine draws and analyses a General section of the same name): the steel
+// Rectangular, the concrete Pipe and the General section, each with its own form as SAP2000 26.3 shows it (pictured
+// 2026-11-27: Frame Sections Steel Rectangular, Concrete Pipe, Other General Section, Other General - Property Data).
+// The shape words and fields are SAP2000's own (live-bridge/program-tables/sap26-editable-fields.txt).
+const sapFrameRowT = "Frame Section Properties 01 - General";
+async function sapFrameRow(name) { const dd = (await hmRun("definition_data", {}, true)).result || {tables: {}}; return (((dd.tables || {})[sapFrameRowT] || {}).rows || []).find(r => r.SectionName === name) || null; }
+// Each shape: the form's title, its dimensions [field, label, SAP2000's starting value in metres], how its properties are
+// worked out (an Engine shape of the same geometry) and the materials its Material list offers.
+const sapRowShapes = {
+  "Rectangular": {title: "Rectangular Section", dims: [["t3", "Depth  ( t3 )", 0.0254], ["t2", "Width  ( t2 )", 0.3048]], calc: ["Concrete Rectangular", {t3: "D", t2: "B"}], mat: m => !/concrete/i.test(m.type) && !/rebar|tendon/i.test(m.type), color: "Blue"},
+  "Pipe": {title: "Pipe Section", dims: [["t3", "Outside diameter  ( t3 )", 0.1524], ["tw", "Wall thickness  ( tw )", 6.35e-3]], calc: ["Steel Pipe", {t3: "D", tw: "TW"}], mat: m => /concrete/i.test(m.type), color: "Red"},
+  "General": {title: "General Section", dims: [["t3", "Depth  ( t3 )", 0.4572], ["t2", "Width  ( t2 )", 0.254]], mat: m => !/rebar|tendon/i.test(m.type), color: "Cyan", general: true}};
+// The General section's Property Data, in SAP2000's order: [field, label, starting value]; the right column after the left.
+const sapGeneralProps = [[["Area", "Cross-section (axial) area", 1], ["I33", "Moment of Inertia about 3 axis", 1], ["I22", "Moment of Inertia about 2 axis", 1], ["I23", "Product of Inertia about 2-3", 0], ["TorsConst", "Torsional constant", 1],
+    ["AS2", "Shear area in 2 direction", 1], ["AS3", "Shear area in 3 direction", 1], ["CGOffset3", "CG offset in 3 direction", 0], ["CGOffset2", "CG offset in 2 direction", 0], ["EccV2", "Shear Center Offset (x3)", 0], ["EccV3", "Shear Center Offset (x2)*", 0]],
+  [["S33Top", "Section modulus about 3 axis (top)", 1], ["S33Bot", "Section modulus about 3 axis (bottom)", 1], ["S22Left", "Section modulus about 2 axis (left)", 1], ["S22Right", "Section modulus about 2 axis (right)", 1], ["Cw", "Warping Constant (Cw)", 0],
+    ["Z33", "Plastic modulus about 3 axis", 1], ["Z22", "Plastic modulus about 2 axis", 1], ["R33", "Radius of Gyration about 3 axis", 1], ["R22", "Radius of Gyration about 2 axis", 1]]];
+const sapRowMods = {AMOD: "AMod", A2MOD: "A2Mod", A3MOD: "A3Mod", JMOD: "JMod", I2MOD: "I2Mod", I3MOD: "I3Mod", MMOD: "MMod", WMOD: "WMod"};
+const sapPt = v => { const t = sapFmt(v); return /^-?\d+$/.test(t) ? t + "." : t; };
+async function hmSapRowSection(row, after, copy, kind) {
+  const spec = sapRowShapes[kind], defs = await hmDefs(), pd = (await hmRun("property_definitions", {}, true)).result, mm = uLen[hmU().l] || 1;
+  const r = {...(row || {})}, was = row && !copy ? row.SectionName : null;
+  const allMats = (pd ? pd.materials : defs.materials), mats = allMats.filter(spec.mat).map(m => m.name);
+  const name0 = row ? (copy ? row.SectionName + " copy" : row.SectionName) : "FSEC" + (defs.frame_sections.length + 1);
+  const color0 = r.Color || spec.color; let color = color0, notes = row ? r.Notes || "" : sapAddedNote();
+  let mods = Object.fromEntries(Object.entries(sapRowMods).filter(([, f]) => r[f] != null).map(([k, f]) => [k, parseFloat(r[f])]));
+  const props = {}; for (const [f, , v] of [...sapGeneralProps[0], ...sapGeneralProps[1]]) props[f] = r[f] ?? v;
+  const dim = (f, v0) => r[f] != null ? sapFmt(r[f]) : sapFmt(v0 * mm);
+  const d = dialog(spec.title, `<div class="sapFs"><style>.sapFs fieldset{margin:0 0 8px}.sapFs .g2{grid-template-columns:minmax(170px,auto) auto}</style>
+    <fieldset><div style="display:grid;grid-template-columns:110px 1fr auto 30px;gap:6px 10px;align-items:center"><b>Section Name</b><input id="sN" value="${esc(name0)}"><span>Display Color</span><button id="sCol" style="width:18px;height:16px;padding:0"></button>
+      <span>Section Notes</span><button id="sNotes">Modify/Show Notes...</button><span></span><span></span></div></fieldset>
+    <div style="display:grid;grid-template-columns:1fr 215px;gap:8px">
+      <fieldset style="margin:0"><legend>Dimensions</legend><div class="g2" id="sDims">${spec.dims.map(([f, l, v]) => `<span>${esc(l)}</span><input data-k="${f}" value="${esc(dim(f, v))}" style="width:90px">`).join("")}</div>
+        ${spec.general ? `<label style="display:block;margin-top:90px"><input type="checkbox" id="sSC" ${r.IncludeSCAn === "No" ? "" : "checked"}> Include Shear Center Offset in Analysis</label>` : ""}</fieldset>
+      <div><fieldset><legend>Section</legend><div id="sP" style="display:flex;justify-content:center;background:#fff"></div></fieldset>
+        <fieldset><legend>Properties</legend><div style="display:flex;flex-direction:column;gap:6px"><button id="sProps">Section Properties...</button><button id="sTime" disabled title="SAP2000 keeps this in its Frame Section Properties 13 - Time Dependent table, which the Engine does not hold yet">Time Dependent Properties...</button></div></fieldset></div>
+      <fieldset style="margin:0"><legend>Material</legend><div style="display:flex;gap:4px"><button id="sMplus" title="Define a material" style="width:22px;padding:0">+</button><select id="sM" style="flex:1">${opts(mats, mats.includes(r.Material) ? r.Material : mats[0])}</select></div></fieldset>
+      <fieldset style="margin:0"><legend>Property Modifiers</legend><button id="sMod" style="width:100%">Set Modifiers...</button></fieldset></div></div>`,
+    [["OK", d => {
+      const name = q(d, "#sN").value.trim(), material = q(d, "#sM").value, v = dimsNow();
+      formError(d, "");
+      if (!name) return formError(d, "Give the section a name."), false;
+      if (!material) return formError(d, "Define a material first (the + beside Material)."), false;
+      for (const [f, l] of spec.dims) if (!(v[f] > 0)) return formError(d, l.replace(/\s+\(.*$/, "") + " needs a number above 0."), false;
+      if (kind === "Pipe" && 2 * v.tw >= v.t3) return formError(d, "The pipe wall is thicker than the radius."), false;
+      (async () => {
+        const out = {Material: material, Shape: kind, ...Object.fromEntries(Object.entries(v).map(([k, x]) => [k, String(x)])), Color: color, Notes: notes};
+        if (spec.general) { Object.assign(out, Object.fromEntries(Object.entries(props).map(([k, x]) => [k, String(x)]))); out.IncludeSCAn = q(d, "#sSC").checked ? "Yes" : "No"; }
+        else {
+          const [shape, map] = spec.calc, j = await hmRun("section_properties", {shape, dims: Object.fromEntries(Object.entries(v).map(([k, x]) => [map[k], x]))}, true); if (!j.ok) return formError(d, j.error);
+          const p = j.result; Object.assign(out, {Area: p.A, TorsConst: p.J, I33: p.I33, I22: p.I22, I23: p.I23, AS2: p.As2, AS3: p.As3, S33Top: p.S33Top, S33Bot: p.S33Bot, S22Left: p.S22Left, S22Right: p.S22Right, Z33: p.Z33, Z22: p.Z22, R33: p.R33, R22: p.R22});
+          for (const k of Object.keys(out)) if (typeof out[k] === "number") out[k] = String(out[k]);
+        }
+        for (const [k, f] of Object.entries(sapRowMods)) if (mods[k] != null && isFinite(mods[k])) out[f] = String(mods[k]);
+        const k = await hmRun("define_table_rows", {table: sapFrameRowT, name, rows: [out]}, true); if (!k.ok) return formError(d, k.error);
+        if (was && was !== name) { const x = await hmRun("define_table_rows", {table: sapFrameRowT, name: was, rows: []}, true); if (!x.ok) return formError(d, x.error); }
+        d.close(); hmSay("Done. Edit > Undo steps back."); if (after) after(k);
+      })();
+      return false;
+    }, true], ["Cancel"]], {width: 600});
+  const dimsNow = () => { const o = {}; d.querySelectorAll("#sDims [data-k]").forEach(x => { const v = parseFloat(x.value); if (isFinite(v)) o[x.dataset.k] = v; }); return o; };
+  const redraw = () => { const v = dimsNow(); q(d, "#sP").innerHTML = spec.general ? `<svg width="160" height="150"><ellipse cx="80" cy="75" rx="${Math.max(4, 60 * Math.min(1, (v.t2 || 1) / (v.t3 || 1)))}" ry="${Math.max(4, 60 * Math.min(1, (v.t3 || 1) / (v.t2 || 1)))}" fill="#c0c0c0" stroke="#333"/></svg>` : shapeSvg(spec.calc[0], Object.fromEntries(Object.entries(v).map(([k, x]) => [spec.calc[1][k], x]))); };
+  const swatch = () => q(d, "#sCol").style.background = matColorCss(color);
+  d.querySelectorAll("#sDims [data-k]").forEach(x => x.oninput = redraw);
+  q(d, "#sCol").onclick = () => hmColor(color, c => { color = c; swatch(); });
+  q(d, "#sNotes").onclick = () => dialog("Frame Section Property Notes", `<textarea id="nT" rows="5" maxlength="255" style="width:100%;box-sizing:border-box">${esc(notes)}</textarea><p class="kv" style="margin:4px 0 0">Note: Notes are limited to 255 characters maximum.</p>`, [["OK", n => { notes = q(n, "#nT").value; }], ["Cancel"]], {width: 420});
+  q(d, "#sMplus").onclick = () => hmSapMaterials();
+  q(d, "#sMod").onclick = () => hmModifiers(Object.keys(sapRowMods), mods, o => { mods = o; }, "Frame Property/Stiffness Modification Factors");
+  // A General section's properties are typed in (SAP2000's editable Property Data); the others' are worked out from the dimensions.
+  q(d, "#sProps").onclick = () => {
+    if (!spec.general) { const [shape, map] = spec.calc; return hmSapSectionProps(q(d, "#sN").value, shape, Object.fromEntries(Object.entries(dimsNow()).map(([k, x]) => [map[k], x]))); }
+    const cell = ([f, l]) => `<span>${esc(l)}</span><input data-p="${f}" style="width:80px;text-align:right" value="${esc(sapPt(props[f]))}">`;
+    const [L, R] = sapGeneralProps;
+    const x = dialog("Property Data", `<div class="g2" style="margin:0 0 8px 40px;grid-template-columns:120px 1fr"><span>Section Name</span><input class="grey" readonly value="${esc(q(d, "#sN").value)}"></div>
+      <fieldset><legend>Properties</legend><div style="display:grid;grid-template-columns:auto auto auto auto;gap:6px 12px;align-items:center">${L.map((p, i) => cell(p) + (R[i] ? cell(R[i]) : i === 10 ? `<span style="grid-column:3/5">* Value is not used in analysis</span>` : "<span></span><span></span>")).join("")}</div></fieldset>`,
+      [["OK", x => { for (const i of x.querySelectorAll("[data-p]")) { const v = parseFloat(i.value); if (!isFinite(v)) { formError(x, "Each property needs a number."); return false; } } x.querySelectorAll("[data-p]").forEach(i => props[i.dataset.p] = parseFloat(i.value)); }], ["Cancel"]], {width: 620});
+    return x;
+  };
+  if (!mats.length) formError(d, "Define a material first (the + beside Material).");
   redraw(); swatch();
   return d;
 }
@@ -17751,20 +17843,70 @@ function hmSapReinforcement(shape, now, sizes, rebars, done) {
 // Area Sections: the Sections list, Select Section Type To Add (Shell, Plane, Asolid) and Click to:. Shell Section Data:
 // Section Name, Notes, Display Color; Type (the six shell types, Modify/Show Layer Definition for Layered); Thickness
 // (Membrane, Bending); Material (+, Material Angle); Time Dependent Properties; Concrete Shell Section Design Parameters;
-// Stiffness Modifiers; Temp Dependent Properties. Plane and Asolid sections are not in the Engine yet: their type is greyed.
+// Stiffness Modifiers; Temp Dependent Properties. Plane and Asolid sections (and the Plate types) are kept as SAP2000's own
+// "Area Section Properties" row (DefineTables.SapAreaSections), with its fields and words (sap26-editable-fields.txt).
+const sapAreaRowT = "Area Section Properties";
+async function sapAreaRow(name) { const dd = (await hmRun("definition_data", {}, true)).result || {tables: {}}; return (((dd.tables || {})[sapAreaRowT] || {}).rows || []).find(r => r.Section === name) || null; }
 async function hmSapAreaSections() {
   const defs = await hmDefs();
   const again = () => { document.querySelectorAll(".dlg").forEach(x => x.close && x.close()); hmSapAreaSections(); };
   const find = n => defs.shell_sections.find(s => s.name === n), names = defs.shell_sections.filter(s => s.kind !== "deck").map(s => s.name);
-  const acts = [["Add New Section...", () => hmSapShellSection(null, again)], ["Add Copy of Section...", n => n && hmSapShellSection(find(n), again, true)],
-    ["Modify/Show Section...", n => n && hmSapShellSection(find(n), again)], ["Delete Section", n => n && hmRun("delete_definition", {kind: "shell_section", name: n}).then(j => j.ok ? again() : hmSay(j.error, true))]];
+  // A Plane or Asolid section opens its own form; a shell (Plate types included) the Shell Section Data.
+  const open = async (n, copy) => { const r = await sapAreaRow(n); return r && /^(Plane|Asolid)$/i.test(r.AreaType || "") ? hmSapPlaneSection(r, again, copy, /^Asolid$/i.test(r.AreaType) ? "Asolid" : "Plane") : hmSapShellSection(find(n), again, copy); };
+  const acts = [["Add New Section...", (n, d) => { const t = q(d, "#asT").value; return t === "Shell" ? hmSapShellSection(null, again) : hmSapPlaneSection(null, again, false, t); }], ["Add Copy of Section...", n => n && open(n, true)],
+    ["Modify/Show Section...", n => n && open(n)], ["Delete Section", async n => { if (!n) return; const j = await (await sapAreaRow(n) ? hmRun("define_table_rows", {table: sapAreaRowT, name: n, rows: []}, true) : hmRun("delete_definition", {kind: "shell_section", name: n})); if (j.ok) again(); else hmSay(j.error, true); }]];
   const d = dialog("Area Sections", `<div style="display:flex;gap:10px"><fieldset style="flex:1;margin:0"><legend>Sections</legend><select id="hmList" size="10" style="width:100%;height:auto">${(names.length ? names : ["None"]).map(n => `<option value="${names.length ? esc(n) : ""}">${esc(n)}</option>`).join("")}</select></fieldset>
-      <div style="width:190px"><fieldset style="margin:0 0 6px"><legend>Select Section Type To Add</legend><select id="asT" style="width:100%"><option>Shell</option><option disabled>Plane</option><option disabled>Asolid</option></select></fieldset>
+      <div style="width:190px"><fieldset style="margin:0 0 6px"><legend>Select Section Type To Add</legend><select id="asT" style="width:100%"><option>Shell</option><option>Plane</option><option>Asolid</option></select></fieldset>
       <fieldset style="margin:0"><legend>Click to:</legend><div style="display:flex;flex-direction:column;gap:6px">${acts.map((x, i) => `<button data-a="${i}">${esc(x[0])}</button>`).join("")}</div></fieldset></div></div>`,
     [["OK"], ["Cancel"]], {width: 430});
   const list = q(d, "#hmList"); list.selectedIndex = 0;
   d.querySelectorAll("[data-a]").forEach(b => { b.disabled = +b.dataset.a > 0 && !names.length; b.onclick = () => acts[+b.dataset.a][1](list.value, d); });
-  list.ondblclick = () => list.value && hmSapShellSection(find(list.value), again);
+  list.ondblclick = () => list.value && open(list.value);
+  return d;
+}
+// Plane Section Data and Axisymmetric Solid (Asolid) Section Data, as SAP2000 26.3 has them (pictured 2026-11-27, Area
+// Sections 3 and 4): name, notes, colour; Type (Plane-Stress / Plane-Strain, Incompatible Modes); Material and its angle;
+// Plane: Thickness; Asolid: the coordinate system it is symmetric about Z in and its Arc. Stiffness Modifiers and Temp
+// Dependent Properties are greyed for these types in SAP2000 too.
+async function hmSapPlaneSection(row, after, copy, kind) {
+  const defs = await hmDefs(), pd = (await hmRun("property_definitions", {}, true)).result, mm = uLen[hmU().l] || 1, asolid = kind === "Asolid";
+  const r = {...(row || {})}, was = row && !copy ? row.Section : null, mats = (pd ? pd.materials : defs.materials).map(m => m.name);
+  const name0 = row ? (copy ? row.Section + " copy" : row.Section) : "ASEC" + (defs.shell_sections.length + 1);
+  let color = r.Color || (asolid ? "Magenta" : "Red"), notes = r.Notes || "";
+  const csys = asolid ? await sapCsys() : [];
+  const line = (l, box) => `<span>${l}</span>${box}`;
+  const d = dialog(asolid ? "Axisymmetric Solid (Asolid) Section Data" : "Plane Section Data", `<div class="sapPl"><style>.sapPl fieldset{margin:0 0 8px}.sapPl .g2{grid-template-columns:120px 1fr}</style>
+    <fieldset><div class="g2" style="align-items:center"><b>Section Name</b><input id="pN" value="${esc(name0)}"><span>Section Notes</span><button id="pNotes" style="width:120px">Modify/Show...</button>
+      <span></span><span style="display:flex;justify-content:flex-end;gap:10px;align-items:center">Display Color<button id="pCol" style="width:18px;height:16px;padding:0"></button></span></div></fieldset>
+    <fieldset><legend>Type</legend>${asolid ? "" : `<label style="display:block"><input type="radio" name="pT" value="Plane-Stress" ${r.Type === "Plane-Strain" ? "" : "checked"}> Plane-Stress</label><label style="display:block"><input type="radio" name="pT" value="Plane-Strain" ${r.Type === "Plane-Strain" ? "checked" : ""}> Plane-Strain</label>`}
+      <label style="display:block"><input type="checkbox" id="pInc" ${r.InComp === "No" ? "" : "checked"}> Incompatible Modes</label></fieldset>
+    <fieldset><legend>Material</legend><div class="g2">${line("Material Name", `<span style="display:flex;gap:4px"><button id="pMplus" style="width:22px;padding:0">+</button><select id="pM" style="flex:1;min-width:0">${opts(mats, mats.includes(r.Material) ? r.Material : mats.find(m => /psi|^C\d|concrete/i.test(m)) || mats[0])}</select></span>`)}${line("Material Angle", `<input id="pMA" value="${esc(r.MatAngle || "0.")}">`)}</div></fieldset>
+    ${asolid ? `<fieldset><legend>Symmetric about Z in this Coordinate System</legend><div class="g2">${line("Coordinate System", `<select id="pCS">${opts(csys, r.CoordSys || "GLOBAL")}</select>`)}</div></fieldset>
+      <fieldset><legend>Thickness</legend><div class="g2">${line("Arc  (Degrees)", `<input id="pArc" value="${esc(r.Arc || "0.")}">`)}</div><p class="kv" style="margin:4px 0 0">Note: A value of 0 for Arc means 1 radian</p></fieldset>`
+      : `<fieldset><legend>Thickness</legend><div class="g2">${line("Thickness", `<input id="pTh" value="${esc(r.Thickness != null ? sapFmt(r.Thickness) : sapFmt(0.25 * mm))}">`)}</div></fieldset>`}
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px"><fieldset style="margin:0"><legend>Stiffness Modifiers</legend><button disabled style="width:100%">Set Modifiers...</button></fieldset>
+      <fieldset style="margin:0"><legend>Temp Dependent Properties</legend><button disabled style="width:100%">Thermal Properties...</button></fieldset></div></div>`,
+    [["OK", d => {
+      const name = q(d, "#pN").value.trim(), num = id => parseFloat(q(d, id).value);
+      formError(d, "");
+      if (!name) return formError(d, "Give the section a name."), false;
+      if (!q(d, "#pM").value) return formError(d, "Define a material first (the + beside Material Name)."), false;
+      if (!isFinite(num("#pMA"))) return formError(d, "Material Angle needs a number."), false;
+      if (asolid ? !isFinite(num("#pArc")) || num("#pArc") < 0 : !(num("#pTh") > 0)) return formError(d, asolid ? "Arc needs a number of 0 or more." : "Thickness needs a number above 0."), false;
+      const out = {Material: q(d, "#pM").value, MatAngle: String(num("#pMA")), AreaType: kind, InComp: q(d, "#pInc").checked ? "Yes" : "No", Color: color, Notes: notes};
+      if (asolid) Object.assign(out, {CoordSys: q(d, "#pCS").value, Arc: String(num("#pArc"))}); else Object.assign(out, {Type: q(d, "input[name=pT]:checked").value, Thickness: String(num("#pTh"))});
+      (async () => {
+        const j = await hmRun("define_table_rows", {table: sapAreaRowT, name, rows: [out]}, true); if (!j.ok) return formError(d, j.error);
+        if (was && was !== name) { const x = await hmRun("define_table_rows", {table: sapAreaRowT, name: was, rows: []}, true); if (!x.ok) return formError(d, x.error); }
+        d.close(); hmSay("Done. Edit > Undo steps back."); if (after) after(j);
+      })();
+      return false;
+    }, true], ["Cancel"]], {width: 400});
+  const swatch = () => q(d, "#pCol").style.background = matColorCss(color);
+  q(d, "#pCol").onclick = () => hmColor(color, c => { color = c; swatch(); });
+  q(d, "#pNotes").onclick = () => dialog("Area Section Property Notes", `<textarea id="nT" rows="5" maxlength="255" style="width:100%;box-sizing:border-box">${esc(notes)}</textarea><p class="kv" style="margin:4px 0 0">Note: Notes are limited to 255 characters maximum.</p>`, [["OK", n => { notes = q(n, "#nT").value; }], ["Cancel"]], {width: 420});
+  q(d, "#pMplus").onclick = () => hmSapMaterials();
+  swatch();
   return d;
 }
 document.head.insertAdjacentHTML("beforeend", `<style>.sapx-l{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:4px 0}.sapx-b{display:inline-flex;align-items:center;gap:4px}.sapx-u{min-width:64px;font-size:12px}
@@ -17839,11 +17981,11 @@ async function sapXEach(names, tool, argsOf) {
 // Assign > Area > Sections... ("Assign Area Sections": the list of names, Define Area Sections...).
 async function hmSapAreaSectionsAssign() {
   const names = sapXPick("area"); if (!names.length) return;
-  const defs = await hmDefs(), list = defs.shell_sections.map(s => s.name);
+  const defs = await hmDefs(), list = ["None", ...defs.shell_sections.map(s => s.name)];
   const now = (objOf([...sel].find(id => (objOf(id) || {}).type === "a")) || {}).section;
-  const d = sapXForm("Assign Area Sections", `<fieldset style="margin:0"><legend>Name</legend><select id="sxS" size="12" style="width:100%;height:auto;min-width:240px">${opts(list, now || list[0] || "")}</select></fieldset>
+  const d = sapXForm("Assign Area Sections", `<select id="sxS" size="16" style="width:100%;height:330px;min-width:240px">${opts(list, now || list[1] || "None")}</select>
     <div style="text-align:center;margin-top:8px"><button id="sxDef" type="button">Define Area Sections...</button></div>`,
-    d => q(d, "#sxS").value ? sapXRun("set_section", {areas: names, section: q(d, "#sxS").value}) : "Pick a section.", {width: 300});
+    d => { const s = q(d, "#sxS").value; return !s ? "Pick a section." : s === "None" ? "SAP2000's None leaves an area with no section; the Engine keeps each area's section. Pick a section." : sapXRun("set_section", {areas: names, section: s}); }, {width: 300});
   q(d, "#sxDef").onclick = () => hmSapAreaSections();
   return d;
 }
@@ -18407,17 +18549,88 @@ Object.assign(hmSapAssignForms, {cSections: () => hmSapCableProperties(), cModif
   lSections: () => hmSapLinkProperties(), lFreq: () => hmSapLinkFreq(), lModifiers: () => hmSapLinkModifier(), lAxes: () => hmSapLinkAxes(), lReverse: () => hmSapLinkReverse()});
 
 const sapShellTypes = [["ShellThin", "Shell - Thin"], ["ShellThick", "Shell - Thick"], ["PlateThin", "Plate - Thin"], ["PlateThick", "Plate Thick"], ["Membrane", "Membrane"], ["Layered", "Shell - Layered/Nonlinear"]];
+// SAP2000's Type words in its "Area Section Properties" row, and its modifier fields there.
+const sapShellWords = {ShellThin: "Shell-Thin", ShellThick: "Shell-Thick", PlateThin: "Plate-Thin", PlateThick: "Plate-Thick", Membrane: "Membrane"};
+const sapShellRowMods = {F11MOD: "F11Mod", F22MOD: "F22Mod", F12MOD: "F12Mod", M11MOD: "M11Mod", M22MOD: "M22Mod", M12MOD: "M12Mod", V13MOD: "V13Mod", V23MOD: "V23Mod", MMOD: "MMod", WMOD: "WMod"};
+// SAP2000's own words on its shell section's Property/Stiffness Modification Factors (pictured: Area Sections 2e).
+const sapShellModLabels = {F11MOD: "Membrane f11 Modifier", F22MOD: "Membrane f22 Modifier", F12MOD: "Membrane f12 Modifier", M11MOD: "Bending  m11 Modifier", M22MOD: "Bending  m22 Modifier", M12MOD: "Bending  m12 Modifier",
+  V13MOD: "Shear  v13 Modifier", V23MOD: "Shear  v23 Modifier", MMOD: "Mass Modifier", WMOD: "Weight Modifier"};
+// SAP2000's Shell Section Layer Definition (pictured: Area Sections 2b): the edit row over the layer list (Layer Name,
+// Distance, Thickness, Type, Num Int. Points, Material with "+", Material Angle, Material Component Behavior Type, S11,
+// S22, S12), Quick Start, Add / Insert / Modify / Delete; Highlight Selected Layer, Transparency Control, the section
+// picture and Distance; Section Name; Order Layers By Distance; Calculated Layer Information. The layers are kept as the
+// model's layer rows, which the .s2k writer puts in SAP2000's "Area Section Property Layers".
+function hmSapLayers(name, now, pd, dd, u, mat, thick, done) {
+  const mats = pd.materials.map(m => m.name);
+  let rows = now.length ? now.map(r => ({...r})) : [{LayerName: "1", Distance: "0", Thickness: String(thick), ModelType: "Shell", NumIntPts: "2", Material: mat || mats[0], MatAng: "0", Behavior: "Directional", S11: "Linear", S22: "Linear", S12: "Linear"}], sel = 0;
+  const cols = [["LayerName", "Layer Name", "t", 86], ["Distance", "Distance", "n", 82], ["Thickness", "Thickness", "n", 82], ["ModelType", "Type", ["Shell", "Membrane", "Plate"], 76],
+    ["NumIntPts", "Num Int.<br>Points", ["1", "2", "3", "4", "5", "6", "7"], 52], ["Material", "Material", mats, 110], ["MatAng", "Material<br>Angle", "n", 66],
+    ["Behavior", "Type", ["Directional", "Coupled"], 90], ["S11", "S11", ["Linear", "Nonlinear", "Inactive"], 82], ["S22", "S22", ["Linear", "Nonlinear", "Inactive"], 82], ["S12", "S12", ["Linear", "Nonlinear", "Inactive"], 82]];
+  const cg = `<colgroup>${cols.map(c => `<col style="width:${c[3]}px">`).join("")}</colgroup>`;
+  const head = cols.map((c, i) => `<th style="font-weight:normal;overflow:visible;white-space:nowrap">${i === 8 ? `<span style="display:block;margin-left:-60px">Material Component Behavior</span>` : i === 7 || i === 9 || i === 10 ? `<span style="display:block">&nbsp;</span>` : ""}${c[1]}${c[0] === "Material" ? ' <button id="slMp" style="width:18px;padding:0">+</button>' : ""}</th>`).join("");
+  const edit = cols.map(c => `<td>${Array.isArray(c[2]) ? `<select data-e="${c[0]}" style="width:100%">${opts(c[2], c[2][0])}</select>` : `<input data-e="${c[0]}" style="width:100%;box-sizing:border-box">`}</td>`).join("");
+  const d = dialog("Shell Section Layer Definition", `<fieldset><legend>Layer Definition Data</legend>
+      <table class="grid" style="width:100%;border-collapse:collapse;table-layout:fixed">${cg}<thead><tr>${head}</tr><tr>${edit}</tr></thead></table>
+      <div style="height:180px;overflow:auto;border:1px solid #333;background:#999"><table class="grid" id="slG" style="width:100%;border-collapse:collapse;table-layout:fixed">${cg}<tbody></tbody></table></div>
+      <div style="display:flex;gap:8px;margin-top:6px;align-items:center"><button id="slQ" style="width:90px">Quick Start</button><span style="flex:1"></span>
+        <button id="slA" style="width:90px">Add</button><button id="slI" style="width:90px">Insert</button><button id="slM" style="width:90px">Modify</button><button id="slD" style="width:90px">Delete</button><span style="flex:.4"></span>
+        <button id="slH" disabled title="Not in the Engine yet" style="width:230px">Modify/Show Hinge Layer Data...</button></div></fieldset>
+    <div style="display:grid;grid-template-columns:200px 270px 1fr;gap:10px;margin-top:8px;align-items:start">
+      <fieldset style="margin:0"><label><input type="checkbox" id="slHl"> Highlight Selected Layer</label><div style="margin:6px 0;white-space:nowrap">Transparency Control <input type="range" id="slTr" min="0" max="100" value="0" style="width:60px;vertical-align:middle"></div>
+        <svg id="slX" width="180" height="130" style="background:#fff;border:1px solid #999"></svg><div style="display:flex;gap:6px;margin-top:4px;align-items:center"><span>Distance</span><input id="slDz" class="grey" readonly style="width:100px"></div></fieldset>
+      <div><fieldset style="margin:0 0 6px"><legend>Section Name</legend><input class="grey" readonly value="${esc(name)}" style="width:160px"></fieldset>
+        <fieldset style="margin:0 0 6px"><legend>Order Layers By Distance</legend><div style="display:flex;gap:10px"><button id="slOa">Order Ascending</button><button id="slOd">Order Descending</button></div></fieldset>
+        <fieldset style="margin:0"><legend>Calculated Layer Information</legend><div class="g2" id="slInfo" style="grid-template-columns:170px 80px"></div></fieldset></div><div></div></div>`,
+    [["OK", x => { if (!rows.length) return formError(x, "A layered section needs at least one layer."), false; done(rows.map((r, i) => ({...r, LayerName: r.LayerName || String(i + 1)}))); }], ["Cancel"]], {width: 1000});
+  const body = q(d, "#slG tbody"), nm = x => +(+x).toPrecision(6), num = v => v === "" || !isFinite(+v) ? null : +v;
+  const fill = () => { const r = rows[sel] || {}; d.querySelectorAll("[data-e]").forEach(x => { x.value = r[x.dataset.e] ?? (x.tagName === "SELECT" ? x.options[0].value : ""); }); };
+  const read = () => { const o = {}; d.querySelectorAll("[data-e]").forEach(x => o[x.dataset.e] = x.value.trim()); return o; };
+  const check = o => { if (!o.LayerName) return "Layer Name is needed."; if (num(o.Distance) === null) return "Distance needs a number."; if (!(num(o.Thickness) > 0)) return "Thickness needs a number above 0."; if (num(o.MatAng) === null) return "Material Angle needs a number."; return ""; };
+  const span = () => rows.map(r => [(+r.Distance || 0) - (+r.Thickness || 0) / 2, (+r.Distance || 0) + (+r.Thickness || 0) / 2]).sort((a, b) => a[0] - b[0]);
+  const draw = () => {
+    const sp = span(), svg = q(d, "#slX"); if (!sp.length) { svg.innerHTML = ""; return; }
+    const lo = Math.min(...sp.map(x => x[0]), 0), hi = Math.max(...sp.map(x => x[1]), 0), h = Math.max(hi - lo, 1e-9), y = z => 120 - (z - lo) / h * 110, op = 1 - +q(d, "#slTr").value / 100 * 0.8;
+    svg.innerHTML = rows.map((r, i) => { const a = (+r.Distance || 0) + (+r.Thickness || 0) / 2, b = a - (+r.Thickness || 0), hl = q(d, "#slHl").checked && i === sel;
+      return `<rect x="20" y="${y(a)}" width="140" height="${Math.max(y(b) - y(a), 1)}" fill="${hl ? "#ffd200" : "#ff7f7f"}" fill-opacity="${op}"/>`; }).join("") + `<path d="M0 ${y(0)}H180" stroke="#c00000"/>`;
+    q(d, "#slDz").value = rows[sel] ? rows[sel].Distance : "";
+  };
+  const paint = () => {
+    body.innerHTML = rows.map((r, i) => `<tr data-r="${i}" style="${i === sel ? "background:#000;color:#fff" : "background:#fff"}">${cols.map(c => `<td style="text-align:center;overflow:hidden">${esc(r[c[0]] ?? "")}</td>`).join("")}</tr>`).join("");
+    body.querySelectorAll("tr").forEach(t => t.onclick = () => { sel = +t.dataset.r; fill(); paint(); });
+    q(d, "#slD").disabled = rows.length < 2 || sel < 0; q(d, "#slM").disabled = q(d, "#slI").disabled = sel < 0;
+    const sp = span(); let over = 0, gaps = 0, end = sp.length ? sp[0][1] : 0;
+    for (let i = 1; i < sp.length; i++) { const [a, b] = sp[i]; if (a < end) over += Math.min(b, end) - a; else gaps += a - end; end = Math.max(end, b); }
+    const total = sp.length ? Math.max(...sp.map(x => x[1])) - Math.min(...sp.map(x => x[0])) : 0;
+    q(d, "#slInfo").innerHTML = [["Number of Layers", rows.length], ["Total Section Thickness", nm(total)], ["Sum of Layer Overlaps", nm(over)], ["Sum of Gaps Between Layers", nm(gaps)]].map(([l, v]) => `<span>${l}</span><input class="grey" readonly value="${v}">`).join("");
+    draw();
+  };
+  const put = at => { const o = read(), e = check(o); if (e) return formError(d, e); if (rows.some((r, i) => r.LayerName === o.LayerName && i !== (at === "m" ? sel : -1))) return formError(d, `Layer Name ${o.LayerName} is already used.`); formError(d, "");
+    if (at === "m") rows[sel] = o; else if (at === "i") rows.splice(Math.max(sel, 0), 0, o); else { rows.push(o); sel = rows.length - 1; } paint(); };
+  q(d, "#slA").onclick = () => put("a"); q(d, "#slI").onclick = () => put("i"); q(d, "#slM").onclick = () => put("m");
+  q(d, "#slD").onclick = () => { if (rows.length < 2) return; rows.splice(sel, 1); sel = Math.min(sel, rows.length - 1); fill(); paint(); };
+  q(d, "#slOa").onclick = () => { rows.sort((a, b) => (+a.Distance || 0) - (+b.Distance || 0)); paint(); };
+  q(d, "#slOd").onclick = () => { rows.sort((a, b) => (+b.Distance || 0) - (+a.Distance || 0)); paint(); };
+  q(d, "#slQ").onclick = () => hmQuickLayers(pd, dd, u, out => { if (out.length) { rows = out; sel = 0; fill(); paint(); } });
+  q(d, "#slMp").onclick = () => hmSapMaterials();
+  ["#slHl", "#slTr"].forEach(x => q(d, x).oninput = draw);
+  fill(); paint();
+  return d;
+}
 async function hmSapShellSection(s, after, copy) {
   const defs = await hmDefs(), u = hmU(), pd = (await hmRun("property_definitions", {}, true)).result, dd = (await hmRun("definition_data", {}, true)).result || {tables: {}};
   const cur = s && pd ? pd.shell_sections.find(x => x.name === s.name) : null, was = s && !copy ? s.name : null, kind = s ? s.kind : "slab";
-  const ex = {...((cur && cur.extras) || {})}, modeling = (pd && pd.modeling_types) || ["ShellThin", "ShellThick", "Membrane", "Layered"];
+  const ex = {...((cur && cur.extras) || {})}, modeling = [...((pd && pd.modeling_types) || ["ShellThin", "ShellThick", "Membrane", "Layered"]), "PlateThin", "PlateThick"];
   let mods = cur ? {...cur.modifiers} : null;
+  // A section SAP2000 keeps as its own row (a Plate - Thin or Plate Thick shell, or one read so from the model) is saved as that row.
+  const arow = s ? await sapAreaRow(s.name) : null;
+  if (arow) { mods = Object.fromEntries(Object.entries(sapShellRowMods).filter(([, f]) => arow[f] != null).map(([k, f]) => [k, parseFloat(arow[f])])); ex.Color = arow.Color || ex.Color; ex.Notes = arow.Notes ?? ex.Notes; ex.MatAngle = arow.MatAngle || ex.MatAngle; ex.BendThick = arow.BendThick || ex.BendThick; }
   if (!ex.Color) ex.Color = "Cyan";
   const th = s && s.thickness != null ? s.thickness : 0.25 * (uLen[u.l] || 1), name0 = s ? (copy ? s.name + " copy" : s.name) : "ASEC" + (defs.shell_sections.length + 1);
   const rowOf = t => { const x = dd.tables && dd.tables[t]; return (x && s && x.rows.find(r => r.Section === s.name)) || {}; };
   let design = {...rowOf("Area Section Property Design Parameters")}, timeDep = {...rowOf("Area Section Property - Time Dependent")};
-  const was0 = JSON.stringify([design, timeDep]);
-  const mats = (pd ? pd.materials : defs.materials).map(m => m.name), now = cur && cur.modeling || "ShellThin";
+  const was0 = JSON.stringify([design, timeDep]), layT = shLayerT(kind === "wall"), lay0 = s ? ((dd.tables && dd.tables[layT] && dd.tables[layT].rows) || []).filter(r => r.Name === s.name).map(r => ({...r})) : [];
+  let layers = lay0.map(r => ({...r}));
+  const mats = (pd ? pd.materials : defs.materials).map(m => m.name), now = arow ? (Object.entries(sapShellWords).find(([, w]) => w === arow.Type) || ["ShellThin"])[0] : cur && cur.modeling || "ShellThin";
   const d = dialog("Shell Section Data", `<div class="sapSh"><style>.sapSh fieldset{margin:0 0 8px}.sapSh .g2{grid-template-columns:110px 1fr}</style>
     <fieldset><div style="display:grid;grid-template-columns:90px 160px 1fr auto 26px;gap:6px 10px;align-items:center"><b>Section Name</b><input id="aN" value="${esc(name0)}"><span></span><span>Display Color</span><button id="aCol" style="width:18px;height:16px;padding:0"></button>
       <span>Section Notes</span><button id="aNotes">Modify/Show...</button><span></span><span></span><span></span></div></fieldset>
@@ -18436,8 +18649,26 @@ async function hmSapShellSection(s, after, copy) {
       const e = {Color: ex.Color, Notes: ex.Notes || "", MatAngle: /^0\.?0*$/.test(q(d, "#aMA").value.trim()) ? "" : q(d, "#aMA").value.trim(), BendThick: Math.abs(fnum(d, "#aBT") - fnum(d, "#aT")) > 1e-12 ? q(d, "#aBT").value.trim() : ""};
       for (const f of ["NotSizeType", "NotAutoFact", "NotUserSize", "RigidZone"]) if (ex[f] && (f !== "RigidZone" || kind === "wall")) e[f] = ex[f];
       formError(d, "");
+      const asRow = !!arow || /^Plate/.test(g);
+      if (asRow && g === "Layered") return formError(d, "This section is kept as SAP2000's own row: make a new section for Shell - Layered/Nonlinear."), false;
+      if (asRow && !(fnum(d, "#aT") > 0)) return formError(d, "Membrane thickness needs a number above 0."), false;
+      if (g === "Layered" && !layers.length) return formError(d, "A layered section needs its layers: Modify/Show Layer Definition..."), false;
       (async () => {
-        const j = await hmRun("define_shell_type", {name, was, kind, thickness: fnum(d, "#aT"), material: q(d, "#aM").value, modeling: g, modifiers: mods || undefined, extras: e}, true); if (!j.ok) return formError(d, j.error);
+        let j;
+        if (asRow) {
+          const out = {Material: q(d, "#aM").value, AreaType: "Shell", Type: sapShellWords[g], Thickness: q(d, "#aT").value.trim(), BendThick: q(d, "#aBT").value.trim() || q(d, "#aT").value.trim(), MatAngle: q(d, "#aMA").value.trim() || "0", Color: ex.Color, Notes: ex.Notes || ""};
+          for (const [k, f] of Object.entries(sapShellRowMods)) if (mods && mods[k] != null && isFinite(mods[k])) out[f] = String(mods[k]);
+          j = await hmRun("define_table_rows", {table: sapAreaRowT, name, rows: [out]}, true); if (!j.ok) return formError(d, j.error);
+          if (was && was !== name) { const x = await hmRun("define_table_rows", {table: sapAreaRowT, name: was, rows: []}, true); if (!x.ok) return formError(d, x.error); }
+        } else {
+          // Shell - Layered/Nonlinear takes its thickness from its layers and its material from the first one; the layers
+          // follow the section (none when it is no longer layered) and a renamed section's old layers go.
+          const lay = g === "Layered", sp = layers.map(r => [(+r.Distance || 0) - (+r.Thickness || 0) / 2, (+r.Distance || 0) + (+r.Thickness || 0) / 2]);
+          const total = sp.length ? Math.max(...sp.map(x => x[1])) - Math.min(...sp.map(x => x[0])) : 0;
+          j = await hmRun("define_shell_type", {name, was, kind, thickness: lay ? total : fnum(d, "#aT"), material: lay ? layers[0].Material : q(d, "#aM").value, modeling: g, modifiers: mods || undefined, extras: e}, true); if (!j.ok) return formError(d, j.error);
+          if (was && was !== name && lay0.length) { const x = await hmRun("define_table_rows", {table: layT, name: was, rows: []}, true); if (!x.ok) return formError(d, x.error); }
+          if (lay || lay0.length) { const x = await hmRun("define_table_rows", {table: layT, name, rows: lay ? layers.map(r => { const o = {...r}; delete o.Name; return o; }) : []}, true); if (!x.ok) return formError(d, x.error); }
+        }
         // The sub-forms' rows go in only when changed (or the section is new or renamed), so OK alone adds no step to Undo.
         if (JSON.stringify([design, timeDep]) !== was0 || name !== was) for (const [t, r] of [["Area Section Property Design Parameters", design], ["Area Section Property - Time Dependent", timeDep]]) {
           const rows = Object.values(r).some(v => v !== "" && v != null) ? [Object.fromEntries(Object.entries(r).filter(([k, v]) => k !== "Section" && v !== "" && v != null))] : [];
@@ -18457,8 +18688,8 @@ async function hmSapShellSection(s, after, copy) {
   q(d, "#aCol").onclick = () => hmColor(ex.Color, c => { ex.Color = c; swatch(); });
   q(d, "#aNotes").onclick = () => dialog("Area Section Property Notes", `<textarea id="nT" rows="5" maxlength="255" style="width:100%;box-sizing:border-box">${esc(ex.Notes || "")}</textarea><p class="kv" style="margin:4px 0 0">Note: Notes are limited to 255 characters maximum.</p>`, [["OK", n => { ex.Notes = q(n, "#nT").value; }], ["Cancel"]], {width: 420});
   q(d, "#aMplus").onclick = () => hmSapMaterials();
-  q(d, "#aLay").onclick = () => hmDefineTable((kind === "wall" ? "Wall" : "Slab") + " Property Definitions - Layers");
-  q(d, "#aMod").onclick = () => hmModifiers((pd && pd.shell_modifiers) || [], mods, o => { mods = o; });
+  q(d, "#aLay").onclick = () => hmSapLayers(q(d, "#aN").value.trim(), layers, pd || defs, dd, u, q(d, "#aM").value, q(d, "#aT").value.trim() || sapFmt(th), out => { layers = out; });
+  q(d, "#aMod").onclick = () => hmModifiers((pd && pd.shell_modifiers) || [], mods, o => { mods = o; }, null, sapShellModLabels);
   // Concrete Shell Section Design Parameters: Rebar Material, Rebar Layout Options and the Cover to Centroid of Steel.
   q(d, "#aDes").onclick = () => {
     const rebars = ["None", ...(pd ? pd.materials : defs.materials).filter(m => /rebar/i.test(m.type)).map(m => m.name)], opt = design.RebarOpt || "Default";
@@ -19079,7 +19310,10 @@ async function hmSapLinks() {
     const type = () => q(d, "#lT").value;
     const paint = () => {
       const t = type(), lin = t === "Linear";
-      q(d, "#lDir").innerHTML = `<div style="display:flex;gap:14px"><div style="flex:1">${["U1", "U2", "U3"].map(x => dofRow(x)).join("")}</div><div style="flex:1">${["R1", "R2", "R3"].map(x => dofRow(x)).join("")}</div></div>`;
+      // SAP2000's Directional Properties (Link-Support Properties 2 and 5): Direction, Fixed, NonLinear and Properties over each
+      // side; for Linear the left side has no NonLinear column and its Properties column holds Modify/Show for All...
+      const head = (nlWord, noNl) => `<div style="display:grid;grid-template-columns:46px 40px 40px 1fr;gap:2px;color:#333;font-size:12px"><span>Direction</span><span style="text-align:center">Fixed</span><span style="text-align:center">${noNl ? "" : nlWord}</span><span style="text-align:center">Properties</span></div>`;
+      q(d, "#lDir").innerHTML = `<div style="display:flex;gap:14px"><div style="flex:1;position:relative">${head("NonLinear", lin)}${["U1", "U2", "U3"].map(x => dofRow(x)).join("")}${lin ? `<div id="lAllC" style="position:absolute;left:150px;right:0;top:22px;text-align:center"><button id="lAll">Modify/Show for All...</button></div>` : ""}</div><div style="flex:1">${head(lin ? "Nonlinear" : "NonLinear")}${["R1", "R2", "R3"].map(x => dofRow(x)).join("")}</div></div>`;
             d.querySelectorAll("#lDir [data-on]").forEach(b => { const dk = b.dataset.on, s = st.dofs[dk];
         b.checked = !!(s && s.on); const fx = q(d, `[data-fx="${dk}"]`), nl = q(d, `[data-nl="${dk}"]`), ms = q(d, `[data-ms="${dk}"]`);
         fx.checked = !!(s && s.fixed); fx.disabled = !b.checked; nl.checked = !!(s && s.nl); nl.disabled = !b.checked || fx.checked || lin; nl.style.visibility = lin ? "hidden" : "";
@@ -19088,7 +19322,7 @@ async function hmSapLinks() {
         fx.onchange = () => { st.dofs[dk].fixed = fx.checked; paint(); };
         nl.onchange = () => { st.dofs[dk].nl = nl.checked; paint(); };
         ms.onclick = () => hmSapLinkDir(st, q(d, "#lN").value, t, dk, ((dd.tables[sapLinkTable(t)] || {}).fields || []).map(f => f[0])); });
-      if (lin) { const all = document.createElement("div"); all.style.cssText = "text-align:center;margin:4px 0"; all.innerHTML = `<button id="lAll">Modify/Show for All...</button>`; q(d, "#lDir").appendChild(all);
+      if (lin) {
         const any = sapLinkDofs.some(x => st.dofs[x] && st.dofs[x].on && !st.dofs[x].fixed); q(d, "#lAll").disabled = !any; q(d, "#lAll").onclick = () => hmSapLinkLinear(st, q(d, "#lN").value, paint); }
       const anyNl = !lin && sapLinkDofs.some(x => st.dofs[x] && st.dofs[x].on && !st.dofs[x].fixed && st.dofs[x].nl);
       const L = ["Effective Stiffness", "Effective Stiffness from Zero, Else Nonlinear", "Nonlinear Stiffness"], D = ["Effective Stiffness", "Initial Stiffness", "Tangent Stiffness"];
@@ -20269,7 +20503,7 @@ function hmSapConstraints(xd, again) {
   };
   const find = n => xd.constraints.find(c => c.name === n);
   const extra = `<div style="margin-bottom:8px"><div style="color:var(--legend,#1a50b0);font-size:12px">Choose Constraint Type to Add</div><select id="kType" style="width:100%">${opts(types, "Body")}</select></div>`;
-  const d = listForm("Define Constraints", "Constraints", xd.constraints.map(c => c.name), [["Add New Constraint...", (n, d) => one(null, q(d, "#kType").value)], ["Modify/Show Constraint...", n => n && find(n) && one(find(n))], ["Delete Constraint", n => n && hmRun("define_constraint", {name: n, delete: true}, true).then(j => j.ok ? again() : hmSay(j.error, true))]], n => find(n) && one(find(n)));
+  const d = listForm("Define Constraints", "Constraints", xd.constraints.length ? xd.constraints.map(c => c.name) : ["NULL"], [["Add New Constraint...", (n, d) => one(null, q(d, "#kType").value)], ["Modify/Show Constraint...", n => n && find(n) && one(find(n))], ["Delete Constraint", n => n && find(n) && hmRun("define_constraint", {name: n, delete: true}, true).then(j => j.ok ? again() : hmSay(j.error, true))]], n => find(n) && one(find(n)));
   // SAP2000 puts the type box above Click to:.
   const box = d.querySelectorAll("fieldset")[1]; box.insertAdjacentHTML("beforebegin", `<div style="width:190px;display:flex;flex-direction:column">${extra}</div>`);
   const wrap = box.previousElementSibling; wrap.appendChild(box);
@@ -28399,14 +28633,17 @@ async function nmBuild(d, plan, quick, form, use) {
 }
 // SAP2000 26.3's File > New Model, read on Ahmed's PC: New Model Initialization, Project Information and Select Template.
 const sapTemplates = ["Blank", "Grid Only", "Beam", "2D Trusses", "3D Trusses", "2D Frames", "3D Frames", "Wall", "Flat Slab", "Shells", "Staircases", "Storage Structures", "Underground Concrete", "Solid Models", "Pipes and Plates"];
+// "Save Options as Default" (SAP2000 26.3: a check box, ticked): the units and materials picked become the next New Model's.
+function sapNewDefaults() { try { return JSON.parse(localStorage.getItem("cpm.sapNewModel") || "null") || {}; } catch (e) { return {}; } }
 function hmNewSap() {
+  const sd = sapNewDefaults();
   const d = dialog("New Model", `<fieldset><legend>New Model Initialization</legend>
       <label class="dis" style="display:block"><input type="radio" name="si" value="saved" disabled>Initialize Model from Saved Settings</label>
       <label style="display:block"><input type="radio" name="si" value="file">Initialize Model from an Existing File</label>
       <label style="display:block"><input type="radio" name="si" value="default" checked>Initialize Model from Default Settings</label>
-      <div class="nmf nmin"><span>Default Units</span><select id="siU">${opts([["KN, m, C", "KN, m, C"], ["Kip, ft, F", "Kip, ft, F"], ["Kip, in, F", "Kip, in, F"], ["lb, ft, F", "lb, ft, F"], ["lb, in, F", "lb, in, F"], ["N, mm, C", "N, mm, C"], ["N, m, C", "N, m, C"], ["KN, mm, C", "KN, mm, C"], ["Kgf, mm, C", "Kgf, mm, C"], ["Kgf, m, C", "Kgf, m, C"], ["Tonf, mm, C", "Tonf, mm, C"], ["Tonf, m, C", "Tonf, m, C"]], "KN, m, C")}</select><span></span>
-      <span>Default Materials</span><select id="siM">${opts(nmLists.region, "United States")}</select><span></span></div>
-      <button type="button" disabled>Save Options as Default</button></fieldset>
+      <div class="nmf nmin"><span>Default Units</span><select id="siU">${opts([["KN, m, C", "KN, m, C"], ["Kip, ft, F", "Kip, ft, F"], ["Kip, in, F", "Kip, in, F"], ["lb, ft, F", "lb, ft, F"], ["lb, in, F", "lb, in, F"], ["N, mm, C", "N, mm, C"], ["N, m, C", "N, m, C"], ["KN, mm, C", "KN, mm, C"], ["Kgf, mm, C", "Kgf, mm, C"], ["Kgf, m, C", "Kgf, m, C"], ["Tonf, mm, C", "Tonf, mm, C"], ["Tonf, m, C", "Tonf, m, C"]], sd.units || "KN, m, C")}</select><span></span>
+      <span>Default Materials</span><select id="siM">${opts(nmLists.region, sd.region || "United States")}</select><span></span></div>
+      <label style="display:block;margin-left:22px"><input type="checkbox" id="siSave" ${sd.save === false ? "" : "checked"}> Save Options as Default</label></fieldset>
     <fieldset><legend>Project Information</legend><button type="button" id="siP">Modify/Show Information...</button></fieldset>
     <fieldset><legend>Select Template</legend><div class="nmobj">${sapTemplates.map(t => `<button type="button" data-s="${esc(t)}">${nmIcon(t === "Blank" ? "blank" : t === "Grid Only" ? "grid_only" : t === "Flat Slab" ? "flat_slab" : "steel_deck")}<span>${esc(t)}</span></button>`).join("")}</div></fieldset>`,
     [["Cancel"]], {width: 760});
@@ -28414,6 +28651,7 @@ function hmNewSap() {
     dialog("Project Information", `<div class="g2"><span>Model Name</span><input id="piN" value="${esc(t)}"></div>`, [["OK", p => { if (P && P.manifest) P.manifest.model = q(p, "#piN").value.trim() || t; }], ["Cancel"]], {width: 380}); };
   const units = () => { const [f, l, t] = q(d, "#siU").value.split(", "); return {force: f === "KN" ? "kN" : f === "Kgf" ? "kgf" : f, length: l, temp: t, l: {m: 1, mm: 0.001, ft: 0.3048, in: 0.0254}[l], L: l}; };
   d.querySelectorAll("[data-s]").forEach(b => b.onclick = () => {
+    try { localStorage.setItem("cpm.sapNewModel", JSON.stringify(q(d, "#siSave").checked ? {units: q(d, "#siU").value, region: q(d, "#siM").value, save: true} : {...sd, save: false})); } catch (e) {}
     const t = b.dataset.s, u = units();
     if (t === "Blank" || t === "Grid Only") return sapGrid(d, t, u);
     if (t === "Beam") return sapBeam(d, u);
@@ -28568,9 +28806,9 @@ function sapGrid(d, t, u) {
 }
 function sapBeam(d, u) {
   const b = dialog("Beam", `<div class="nmcols"><fieldset><legend>Beam Dimensions</legend><div class="nmf"><span>Number of Spans</span><input id="bN" type="number" value="2"><span></span><span>Span Length</span><input id="bL" type="number" step="any" value="${u.L === "m" ? 6 : +(6 / u.l).toFixed(3)}"><span>${u.L}</span></div>
-      <label style="display:block"><input type="checkbox" id="bC">Use Custom Grid Spacing and Locate Origin</label><button type="button" disabled>Edit Grid...</button></fieldset>
+      <label style="display:block"><input type="checkbox" id="bC">Use Custom Grid Spacing and Locate</label><button type="button" disabled>Edit Grid...</button></fieldset>
     <fieldset><legend>Section Properties</legend><div class="nmf"><span>Beams</span><select><option>Default</option></select><button type="button" disabled>+</button></div></fieldset></div>
-    <fieldset><legend>Restraints</legend><label><input type="checkbox" id="bR" checked>Restraints</label></fieldset>`,
+    <label style="display:block;margin-top:8px"><input type="checkbox" id="bR" checked>Restraints</label>`,
     [["OK", b => { const n = Math.max(1, parseInt(q(b, "#bN").value) || 1), L = fnum(b, "#bL"); if (!(L > 0)) return formError(b, "The span length must be above 0."), false;
       nmBuild(d, {init: {}, kind: "beam", grids: {x: Array.from({length: n + 1}, (_, i) => ({id: String(i + 1), at: i * L, visible: true})), y: [{id: "1", at: 0, visible: true}]}, stories: [{name: "Story1", height: 3 / u.l}], u},
         {restraints: q(b, "#bR").checked ? "pinned" : "none"}, b); return false; }, true], ["Cancel"]], {width: 520});

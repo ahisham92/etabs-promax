@@ -110,6 +110,12 @@ public static class ToolPrograms
         // The sections of ETABS's .e2k the Engine's Define forms keep (auto construction sequence, walking vibrations,
         // named sets and modifiers): a SAP2000 model's .SDB has no place for them (0.4.115 every-command test, silent drop).
         ["define_e2k_item"] = new([Etabs, Safe], "ETABS .e2k sections", new Dictionary<string, string> { [Sap] = "these items are sections of ETABS's .e2k, which a SAP2000 model does not have" }), // ETABS itself
+        // Deck sections (Define > Section Properties > Deck Sections) are ETABS's: SAP2000's area sections are Shell, Plane
+        // and Asolid only ("Area Section Properties" AreaType in every SAP2000 table dump, dumps/sap2000-tables; no deck
+        // table in any of them), and the .s2k writer already leaves decks out as having no SAP2000 equal. define_deck on
+        // P01 and D19011 changed the Engine's model and nothing reached the .SDB (4 silent drops, every-command test
+        // 2026-12-14). SAFE keeps the tool as before.
+        ["define_deck"] = new([Etabs, Safe], "deck sections", new Dictionary<string, string> { [Sap] = "its area sections are Shell, Plane and Asolid (Define > Section Properties > Area Sections): give the slab a shell section of its own thickness (define_shell_type) instead" }),
     };
 
     /// <summary>The tools listed here, for tests.</summary>

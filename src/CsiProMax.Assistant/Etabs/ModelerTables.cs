@@ -41,6 +41,16 @@ public static class ModelerTables
         return ([.. done0, .. carriedDone, .. runDone], [.. refused0, .. carriedRefused, .. runRefused]);
     }
 
+    /// <summary>
+    /// The order the Modeler's definition tables go in: soil profiles and column footings first (the point springs name
+    /// them), a link's acceptance criteria last. A link's own row replaces the link, and its acceptance criteria with it:
+    /// ETABS 20.0.0 kept CPM-LLIN's Acceptance Criteria - Force row until the Linear row of CPM-LLIN went in after it, and
+    /// then had none (field test and probe on Ehab's PC, 2026-12-14; by name alone "Acceptance" comes before "Linear").
+    /// </summary>
+    internal static int DefinitionOrder(string table) =>
+        table.Equals(DefineTables.SoilProfiles, StringComparison.OrdinalIgnoreCase) || table.Equals(DefineTables.ColumnFootings, StringComparison.OrdinalIgnoreCase) ? 0
+        : table.Equals(EtabsLinkTables.AcceptForce, StringComparison.OrdinalIgnoreCase) || table.Equals(EtabsLinkTables.AcceptDispl, StringComparison.OrdinalIgnoreCase) ? 2 : 1;
+
     private static (List<string> Done, List<string> Refused) ApplyEtabs(ICsiLink e, StructuralModel model)
     {
         var done = new List<string>(); var refused = new List<string>();
@@ -67,7 +77,7 @@ public static class ModelerTables
         // The definitions the .e2k has no keyword for (generalized displacements, hinges, layers, ...), by name.
         // Soil profiles and column footings go in ahead of the point springs that name them.
         foreach (var (table, rows) in (model.DefinitionTables ?? []).Where(t => ProgramOptions.HasDefinitionTable(ProgramOptions.Etabs, t.Key) && !EtabsDetailingTables.IsEngineOnly(t.Key))
-                     .OrderBy(t => t.Key.Equals(DefineTables.SoilProfiles, StringComparison.OrdinalIgnoreCase) || t.Key.Equals(DefineTables.ColumnFootings, StringComparison.OrdinalIgnoreCase) ? 0 : 1).ThenBy(t => t.Key, StringComparer.Ordinal))
+                     .OrderBy(t => DefinitionOrder(t.Key)).ThenBy(t => t.Key, StringComparer.Ordinal))
         {
             try
             {
@@ -95,8 +105,17 @@ public static class ModelerTables
         }
         // A frame section's other fields (colour, notes, notional size, fillet radius, ...), in its shape's table by name.
         // The shapes the .e2k has no line for go in whole (FrameTableShapes): every row with its name, material and modifiers.
+        // ETABS older than 23.2 takes a concrete trapezoid by its API, not its table (EtabsTrapezoid).
+        var trapezoidByApi = EtabsTrapezoid.ByApi(e);
         foreach (var g in model.FrameSections.Where(x => PropertyDefs.FrameExtras(x).Count > 0 || (FrameTableShapes.Is(x.Shape) && !FrameTableShapes.AsRead(x))).GroupBy(x => x.Shape))
         {
+            if (trapezoidByApi && g.Key.Equals(EtabsTrapezoid.Shape, StringComparison.OrdinalIgnoreCase))
+            {
+                foreach (var x in g)
+                    try { EtabsTrapezoid.Set(e, x); done.Add($"{EtabsTrapezoid.Shape} {x.Name}: by {e.Program.Name}'s PropFrame.SetTrapezoidal"); }
+                    catch (EtabsException ex) { refused.Add($"{EtabsTrapezoid.Shape} {x.Name}: {ex.Message}"); }
+                continue;
+            }
             if (FrameTableShapes.Table(g.Key) is not { } table) continue;
             // A section made a Section Designer section here goes to ETABS as the section it was (its shapes are drawn there).
             if (g.Key == "SD Section" && g.All(x => FrameTableShapes.SdSource(x) is not null)) continue;
