@@ -142,6 +142,7 @@ public static partial class EdbModel
             }
         }
 
+        bool OwnPoint(long oneBased) => oneBased >= 1 && oneBased <= pointNames.Count && I(pointNames[(int)oneBased - 1], 11) != 0;
         string PointName(long oneBased) => oneBased >= 1 && oneBased <= pointNames.Count ? pointNames[(int)oneBased - 1].Field("Name")!.Text : "#" + oneBased;
         string Story(long oneBased) => Name(stories, oneBased);
 
@@ -258,6 +259,12 @@ public static partial class EdbModel
                 // 0.4.113 run bug 16, Ehab 2026-12-07).
                 var jointDiaphragm = j.Items[28].Kind == Kind.Double ? BitConverter.ToInt32(j.Items[28].Bytes, 0) : 0;
                 if (!inMesh && fixedDofs.Count == 0 && spring <= 0 && jointDiaphragm <= 0 && !(I(j, 15) != 0 && OnTendon(j))) continue;
+                // A joint on one of the program's own points (byte 11, which POINT COORDINATES leaves out) has no line either:
+                // the run copy's diaphragm joints 41, 396, 399... (DIAPH "D-RF-01" USERJOINT) are not in ETABS 23.2's own
+                // text of the same file (R00-resave-unchanged: 4501 POINTASSIGN lines, the Engine had 16 more). Read in,
+                // they named points the model has not got, and every save after a step that touched them was refused
+                // (0.4.115 every-command test: set_lateral_load, check_model, save_model_as, import_tables_excel).
+                if (OwnPoint(j.Field("Number")!.Number)) continue;
                 var (p, s) = Where(j);
                 var words = new List<string> { "POINTASSIGN", Q(p), Q(s) };
                 if (fixedDofs.Count > 0) words.AddRange(["RESTRAINT", Q(string.Join(" ", fixedDofs))]);
