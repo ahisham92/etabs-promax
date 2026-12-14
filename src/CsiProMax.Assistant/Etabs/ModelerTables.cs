@@ -41,6 +41,16 @@ public static class ModelerTables
         return ([.. done0, .. carriedDone, .. runDone], [.. refused0, .. carriedRefused, .. runRefused]);
     }
 
+    /// <summary>
+    /// The order the Modeler's definition tables go in: soil profiles and column footings first (the point springs name
+    /// them), a link's acceptance criteria last. A link's own row replaces the link, and its acceptance criteria with it:
+    /// ETABS 20.0.0 kept CPM-LLIN's Acceptance Criteria - Force row until the Linear row of CPM-LLIN went in after it, and
+    /// then had none (field test and probe on Ehab's PC, 2026-12-14; by name alone "Acceptance" comes before "Linear").
+    /// </summary>
+    internal static int DefinitionOrder(string table) =>
+        table.Equals(DefineTables.SoilProfiles, StringComparison.OrdinalIgnoreCase) || table.Equals(DefineTables.ColumnFootings, StringComparison.OrdinalIgnoreCase) ? 0
+        : table.Equals(EtabsLinkTables.AcceptForce, StringComparison.OrdinalIgnoreCase) || table.Equals(EtabsLinkTables.AcceptDispl, StringComparison.OrdinalIgnoreCase) ? 2 : 1;
+
     private static (List<string> Done, List<string> Refused) ApplyEtabs(ICsiLink e, StructuralModel model)
     {
         var done = new List<string>(); var refused = new List<string>();
@@ -67,7 +77,7 @@ public static class ModelerTables
         // The definitions the .e2k has no keyword for (generalized displacements, hinges, layers, ...), by name.
         // Soil profiles and column footings go in ahead of the point springs that name them.
         foreach (var (table, rows) in (model.DefinitionTables ?? []).Where(t => ProgramOptions.HasDefinitionTable(ProgramOptions.Etabs, t.Key) && !EtabsDetailingTables.IsEngineOnly(t.Key))
-                     .OrderBy(t => t.Key.Equals(DefineTables.SoilProfiles, StringComparison.OrdinalIgnoreCase) || t.Key.Equals(DefineTables.ColumnFootings, StringComparison.OrdinalIgnoreCase) ? 0 : 1).ThenBy(t => t.Key, StringComparer.Ordinal))
+                     .OrderBy(t => DefinitionOrder(t.Key)).ThenBy(t => t.Key, StringComparer.Ordinal))
         {
             try
             {
