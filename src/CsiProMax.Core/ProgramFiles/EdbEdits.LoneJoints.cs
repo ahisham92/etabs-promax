@@ -9,14 +9,6 @@ namespace CsiProMax.ProgramFiles;
 /// </summary>
 public sealed partial class EdbEdits
 {
-    const int LinkList = 3;
-
-    /// <summary>The joint numbers the link objects stand on (list 3 of section 4).</summary>
-    List<Value> LinkJoints() =>
-        Model.Section(ObjectsSection).Items is { Count: > LinkList } lists && lists[LinkList].Items is { } links
-            ? links.Where(l => l.Class == "Link").SelectMany(l => l.Field("Joints")?.Items ?? []).ToList()
-            : [];
-
     /// <summary>Takes out the joint of this unique name, which no frame, area, link or strip may use, and its plan point
     /// when no other joint or bay uses it.</summary>
     public void RemoveLoneJoint(string unique)

@@ -1347,9 +1347,14 @@ public static partial class EdbModel
             foreach (var m in sources)
             {
                 var name = Q(m.Field("Name")!.Text);
-                Line("MASSSOURCE", name, "INCLUDEELEMENTS", YesNo(I(m, 2)), "INCLUDEADDEDMASS", YesNo(I(m, 3)), "INCLUDELOADS", YesNo(I(m, 4)),
-                    "INCLUDEMOVE", YesNo(I(m, 12)), "INCLUDELATERALMASS", YesNo(I(m, 8)), "INCLUDEVERTICALMASS", YesNo(I(m, 9)),
-                    "LUMPATSTORIES", YesNo(I(m, 10)), "ISDEFAULT", YesNo(I(m, 11)));
+                // A moved mass centroid gives its two ratios (fields 13 and 14), and only the default one says ISDEFAULT, as
+                // ETABS 23.2's own text of tonight's E1-E5 (2026-12-14: CPM-MS3 MOVERATIOX 0.031 MOVERATIOY 0.047; E4's
+                // MsSrc2 made default, MsSrc1 then without the word).
+                var words = new List<string> { "MASSSOURCE", name, "INCLUDEELEMENTS", YesNo(I(m, 2)), "INCLUDEADDEDMASS", YesNo(I(m, 3)), "INCLUDELOADS", YesNo(I(m, 4)), "INCLUDEMOVE", YesNo(I(m, 12)) };
+                if (I(m, 12) != 0) words.AddRange(["MOVERATIOX", N(D(m, 13)), "MOVERATIOY", N(D(m, 14))]);
+                words.AddRange(["INCLUDELATERALMASS", YesNo(I(m, 8)), "INCLUDEVERTICALMASS", YesNo(I(m, 9)), "LUMPATSTORIES", YesNo(I(m, 10))]);
+                if (I(m, 11) != 0) words.AddRange(["ISDEFAULT", YesNo(1)]);
+                Line([.. words]);
                 if (I(m, 4) == 0) continue;
                 var which = List(m, 6);
                 var factors = List(m, 7);
