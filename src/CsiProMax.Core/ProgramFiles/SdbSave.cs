@@ -1270,7 +1270,7 @@ public static partial class SdbSave
         }
 
         // New loads on joints and frames (point and temperature), in any pattern.
-        foreach (var table in new[] { "JOINT LOADS - FORCE", "FRAME LOADS - POINT", "FRAME LOADS - TEMPERATURE" })
+        foreach (var table in new[] { "JOINT LOADS - FORCE", "FRAME LOADS - POINT", "FRAME LOADS - TEMPERATURE", "JOINT LOADS - GROUND DISPLACEMENT", "FRAME LOADS - GRAVITY" })
         {
             var (gone, added) = Diff(T(was, table), T(now, table));
             // A joint force of the file changed or taken away (a code's story forces given again, set_lateral_load on D19011,
@@ -1312,6 +1312,18 @@ public static partial class SdbSave
                         if (S(r, "Type") is not ("Force" or "Moment") || S(r, "DistType") != "RelDist" || !S(r, "CoordSys").Equals("GLOBAL", StringComparison.OrdinalIgnoreCase) || !Directions.TryGetValue(S(r, "Dir"), out var dir) || dir is not (4 or 5 or 6 or 10)) { No($"frame point load {Row(r)} (Assign > Frame Loads > Point: only a force or moment along global X, Y, Z or gravity at a relative distance is derived from the saves)"); break; }
                         var f = S(r, "Frame"); var isMoment = S(r, "Type") == "Moment"; var (at, force) = (D(r, "RelDist"), D(r, isMoment && S(r, "Moment").Length > 0 ? "Moment" : "Force"));
                         Do($"frame {f}: point {(isMoment ? "moment" : "force")} {N(force)} at {N(at)} in {pattern}", e => e.AddFramePointForce(f, pattern, at, force, dir, isMoment));
+                        break;
+                    case "JOINT LOADS - GROUND DISPLACEMENT":
+                        // P1 (pc-captures/tonight, 2026-12-14): PointObj.SetLoadDispl in GLOBAL (SdbEdits.AddJointGroundDisplacement).
+                        if (!S(r, "CoordSys").Equals("GLOBAL", StringComparison.OrdinalIgnoreCase)) { No($"ground displacement {Row(r)} (only the global system is in the saves)"); break; }
+                        var gj = S(r, "Joint"); var gv = Values(r, "U1", "U2", "U3", "R1", "R2", "R3");
+                        Do($"joint {gj}: ground displacement {string.Join(" ", gv.Select(N))} in {pattern}", e => e.AddJointGroundDisplacement(gj, pattern, gv));
+                        break;
+                    case "FRAME LOADS - GRAVITY":
+                        // P1: FrameObj.SetLoadGravity in GLOBAL (SdbEdits.AddFrameGravity).
+                        if (!S(r, "CoordSys").Equals("GLOBAL", StringComparison.OrdinalIgnoreCase)) { No($"frame gravity load {Row(r)} (only the global system is in the saves)"); break; }
+                        var gf = S(r, "Frame"); var (mx, my, mz) = (D(r, "MultiplierX"), D(r, "MultiplierY"), D(r, "MultiplierZ"));
+                        Do($"frame {gf}: gravity {N(mx)} {N(my)} {N(mz)} in {pattern}", e => e.AddFrameGravity(gf, pattern, mx, my, mz));
                         break;
                     default:
                         if (S(r, "Type") != "Temperature" || S(r, "JtPattern") is { Length: > 0 } jp && jp != "None") { No($"frame temperature load {Row(r)}"); break; }
@@ -1913,9 +1925,7 @@ public static partial class SdbSave
     [
         ("frame hinge property", "Define > Section Properties > Hinge Properties", "HingeName", ["HINGES DEF "]),
         ("frequency dependent link property", "Define > Section Properties > Frequency Dependent Links", "Link", ["LINK FREQUENCY DEPENDENT PROPERTIES"]),
-        // assign_sap_loads on P01 and D19011 (0.4.113 SAP2000 report bug 3): no save shows these loads' records.
-        ("ground displacement on joint", "Assign > Joint Loads > Displacements", "Joint", ["JOINT LOADS - GROUND DISPLACEMENT"]),
-        ("gravity load on frame", "Assign > Frame Loads > Gravity", "Frame", ["FRAME LOADS - GRAVITY"]),
+        // Ground displacements and frame gravity loads were here until the P1 save (2026-12-14) showed their records.
     ];
 
     /// <summary>Each object of <see cref="UncapturedObjects"/> that differs between the file's tables and the Engine's: the
