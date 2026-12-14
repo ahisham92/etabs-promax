@@ -1235,6 +1235,23 @@ public static partial class SdbSave
             owned.Add(("Constraint", name));
             Delete($"delete diaphragm {name}", e => e.DeleteConstraint(name));
         }
+        // Body constraints in GLOBAL, as SAP2000 26.3's P1 save shows them (SdbEdits.AddBody, 2026-12-14).
+        foreach (var (name, r) in ByKey(now, "CONSTRAINT DEFINITIONS - BODY", "Name"))
+        {
+            Handled("CONSTRAINT DEFINITIONS - BODY", r);
+            if (ByKey(was, "CONSTRAINT DEFINITIONS - BODY", "Name").TryGetValue(name, out var old)) { Handled("CONSTRAINT DEFINITIONS - BODY", old); if (Row(old) != Row(r)) No($"a change to body constraint {name}"); continue; }
+            if (S(r, "CoordSys") is { Length: > 0 } cs && !cs.Equals("GLOBAL", StringComparison.OrdinalIgnoreCase)) { No($"body constraint {name} in {cs} (the save had GLOBAL)"); continue; }
+            var bodyDofs = new[] { "UX", "UY", "UZ", "RX", "RY", "RZ" }.Select(k => Yes(r, k)).ToArray();
+            owned.Add(("Name", name));
+            Do($"add body constraint {name}", e => e.AddBody(name, bodyDofs));
+        }
+        foreach (var (name, r) in ByKey(was, "CONSTRAINT DEFINITIONS - BODY", "Name"))
+        {
+            Handled("CONSTRAINT DEFINITIONS - BODY", r);
+            if (ByKey(now, "CONSTRAINT DEFINITIONS - BODY", "Name").ContainsKey(name)) continue;
+            owned.Add(("Constraint", name));
+            Delete($"delete body constraint {name}", e => e.DeleteConstraint(name));
+        }
         // A joint may be in several constraints: one row per joint and constraint, so rows are matched whole.
         {
             var (gone, added) = Diff(T(was, "JOINT CONSTRAINT ASSIGNMENTS"), T(now, "JOINT CONSTRAINT ASSIGNMENTS"));
