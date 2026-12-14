@@ -240,6 +240,13 @@ static class ExtrasTests
             // ETABS has no Material Grade box in Material Property Data: the grade comes from Add New Material Property.
             Check(!html.Contains("<span>Material Grade</span>"), "Material Property Data shows a Material Grade box ETABS does not have");
         });
+        yield return ("extras: Section Designer's Moment-Curvature Curve opens ETABS 23.2's Moment Curvature Plot (SD 124-127) and shows no Engine values", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            foreach (var part in new[] { "dialog(\"Moment Curvature Plot\"", "Axial Force, P&nbsp; (Tension Positive)", "<button id=\"mcT\">Show Table...</button>", "dialog(\"Moment Curvature Data\"", "() => sdMomentCurvatureForm(sd, u), \"\", () => !hasArea()" })
+                Check(html.Contains(part), "Moment-Curvature lacks " + part);
+            Check(!html.Contains("notYet(\"Moment-Curvature Curve\")"), "Moment-Curvature is still a not-yet item");
+        });
         yield return ("extras: Load Cases has ETABS 23.2's up and down arrows (LC 1), and order_load_cases puts the cases in the order given", () =>
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
