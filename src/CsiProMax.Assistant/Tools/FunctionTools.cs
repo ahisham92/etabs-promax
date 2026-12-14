@@ -284,8 +284,36 @@ public static class FunctionTools
             for (var i = 0; i < data.Fields.Count && i < first.Length; i++) if (first[i].Length > 0) row[data.Fields[i]] = first[i];
             made["table"] = table.Key;
             made["table_row"] = row;
+            // The points as the program's own table holds them win over Func.GetValues when the two disagree: ETABS 20.0.0
+            // gives one point more through the API than its table holds (a (0, 0) in front: 3 user points read back 4, a
+            // 17-point sine 18; its own table had 3 and 17, Ehab's PC, 0.4.114 rerun 2026-12-13).
+            if (TablePoints(data, name) is { Count: > 0 } own && (made["points"] is not JsonValue v || !v.TryGetValue<int>(out var api) || api != own.Count))
+            {
+                if (made["points"] is JsonValue { } was && was.TryGetValue<int>(out var n)) made["api_points"] = n;
+                made["points"] = own.Count;
+                made["first"] = new JsonArray(own[0].X, own[0].Y);
+                made["last"] = new JsonArray(own[^1].X, own[^1].Y);
+                if (kind == "spectrum") made["peak"] = own.Max(p => p.Y);
+            }
         }
         catch (Exception ex) when (ex is EtabsException or ToolInputException) { }
+    }
+
+    /// <summary>A function's points as rows of the program's own table (Period or Time, and Value), in order.</summary>
+    internal static List<(double X, double Y)> TablePoints(TableData data, string name)
+    {
+        var fields = data.Fields.ToList();
+        int at = fields.FindIndex(f => f.Equals("Name", StringComparison.OrdinalIgnoreCase));
+        int xi = fields.FindIndex(f => f.Equals("Period", StringComparison.OrdinalIgnoreCase) || f.Equals("Time", StringComparison.OrdinalIgnoreCase) || f.Equals("Frequency", StringComparison.OrdinalIgnoreCase));
+        int yi = fields.FindIndex(f => f.Equals("Value", StringComparison.OrdinalIgnoreCase));
+        var list = new List<(double, double)>();
+        if (at < 0 || xi < 0 || yi < 0) return list;
+        foreach (var r in data.Rows)
+            if (at < r.Length && xi < r.Length && yi < r.Length && r[at].Equals(name, StringComparison.OrdinalIgnoreCase)
+                && double.TryParse(r[xi], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var x)
+                && double.TryParse(r[yi], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var y))
+                list.Add((x, y));
+        return list;
     }
 
     private static void Rename(JsonElement a, ICsiLink e, string name)
