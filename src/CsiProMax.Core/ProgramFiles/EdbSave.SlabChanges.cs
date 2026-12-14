@@ -18,6 +18,19 @@ public static partial class EdbSave
         string[] changeable = ["MATERIAL", "MODELINGTYPE", "SLABTYPE", "SLABTHICKNESS", "ONEWAYLOADDIST", .. AreaModifierKeys];
         foreach (var sp in now.ShellSections)
         {
+            // A slab made a wall of one thickness (EdbEdits.SetSlabToWall, tonight's E2 CPM-S2W), then its material and
+            // modifiers as for a slab.
+            if (was.ShellSections.Find(w => w.Name == sp.Name) is { } slab && slab.Get("PROPTYPE") == "Slab" && sp.Get("PROPTYPE") == "Wall"
+                && slab.Get("SLABTYPE") is "Slab" or "Drop" && sp.Get("MODELINGTYPE") is "ShellThin" or "ShellThick" && sp.Number("WALLTHICKNESS") is { } wt && wt > 0
+                && WithoutKeys(sp.Lines, ["PROPTYPE", "MATERIAL", "MODELINGTYPE", "WALLTHICKNESS", .. AreaModifierKeys]).Length == 0)
+            {
+                var (wn, wm) = (sp.Name, sp.Get("MODELINGTYPE")!);
+                Do($"slab property {wn} made a wall ({wm}, {N(wt)})", e => e.SetSlabToWall(wn, wm, wt));
+                if (sp.Material is { } wmat && wmat != slab.Material) Do($"wall property {wn} material {wmat}", e => e.SetSectionMaterial(wn, wmat, frame: false));
+                var wmods = AreaModifiers(sp.Lines);
+                if (!wmods.SequenceEqual(AreaModifiers(slab.Lines))) Do($"wall property {wn} modifiers", e => e.SetShellPropertyModifiers(wn, wmods));
+                continue;
+            }
             if (was.ShellSections.Find(w => w.Name == sp.Name) is not { } old || old.Get("PROPTYPE") != "Slab" || sp.Get("PROPTYPE") != "Slab") continue;
             if (old.Get("SLABTYPE") is not ("Slab" or "Drop") || sp.Get("SLABTYPE") is not ("Slab" or "Drop")) continue;
             if (old.Get("MODELINGTYPE") is not ("ShellThin" or "ShellThick") || sp.Get("MODELINGTYPE") is not ("ShellThin" or "ShellThick")) continue;

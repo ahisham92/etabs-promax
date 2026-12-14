@@ -777,8 +777,12 @@ public sealed partial class EdbEdits
         var local = pts.Select(p => (X: p.X - ox, Y: p.Y - oy)).ToArray();
         var shape = Polygon(local);
         shape = (shape.Area, shape.Perimeter, shape.X + ox, shape.Y + oy, shape.Polar);
-        if (shape.Area == 0 || shape.Area < 0 && !three) throw Refused("an area whose joints are not counter-clockwise");
+        // Four corners clockwise in plan are kept in their order, as three are (tonight's E5, Ahmed 2026-12-14: CPM-FCW by
+        // AddByCoord from (-5, 0) up to (-5, 3), (-2, 3) and (-2, 0) m): axes 1 and 3 turned over, and the area, polar
+        // moment and the area each corner carries positive.
+        if (shape.Area == 0 || shape.Area < 0 && many) throw Refused("an area whose joints are not counter-clockwise");
         var clockwise = shape.Area < 0;
+        if (clockwise && !three && IsSafe20) throw Refused("an area whose joints are not counter-clockwise");
         var propertyIndex = ShellPropertyIndex(property);
         // SAFE 20.1 names a new object by the lowest free number (its own saves 02 and 03: joints 54 to 58, area 2).
         name ??= IsSafe20 ? FirstFreeNumber(shells, SName) : NextNumber(shells, SName);
@@ -825,7 +829,7 @@ public sealed partial class EdbEdits
         }
         var edges = f[SCurves].Items ?? throw NoTemplate("the edges of a floor");
         for (var e = 0; e < Math.Max(4, n); e++) StraightCurve(edges[e], pts[e % n].X, pts[e % n].Y, z, pts[(e + 1) % n].X, pts[(e + 1) % n].Y, z);
-        var tributary = three ? [Math.Abs(shape.Area) / 3, Math.Abs(shape.Area) / 3, Math.Abs(shape.Area) / 3, 0] : many ? new double[4] : Tributary(local);
+        var tributary = three ? [Math.Abs(shape.Area) / 3, Math.Abs(shape.Area) / 3, Math.Abs(shape.Area) / 3, 0] : many ? new double[4] : Tributary(local).Select(Math.Abs).ToArray();
         for (var e = 0; e < 4; e++) SetDouble(f[STributary].Items![e], tributary[e]);
         if (three)
         {
@@ -964,7 +968,12 @@ public sealed partial class EdbEdits
         // A wall over a wall bay the file has (the same wall a story up or down: a wall stack) stands on that bay, as the
         // walls of one label on several stories of Ahmed's run copy share theirs, and keeps the bay's label (0.4.115
         // every-option test: add_wall_stack was refused). One drawn the other way along it is not known.
-        var shared = opening || piece || sloped ? -1 : bays.Items.FindIndex(b => Is(b, "AreaBay", 1) && b.Items![5].Items is { Count: 4 } bp && b.Items[6].Items is { Count: 4 } bd
+        // A piece of a wall divided for its opening stands on its piece's bay the same way, one story up or down: the
+        // pieces below and above the opening of tonight's wall stack CPM-WS11..14 and CPM-WS21..24 share bays W7 and W8
+        // (E1, Ahmed 2026-12-14), the same plan points and story offsets in the same order.
+        var shared = opening || sloped ? -1 : piece ? bays.Items.FindIndex(b => Is(b, "AreaBay", 1) && b.Items![5].Items is { Count: 4 } bp && b.Items[6].Items is { Count: 4 } bd
+            && Enumerable.Range(0, 4).All(k => bp[k].Number == c[k].Point && bd[k].Number == c[k].Story - c[2].Story))
+            : bays.Items.FindIndex(b => Is(b, "AreaBay", 1) && b.Items![5].Items is { Count: 4 } bp && b.Items[6].Items is { Count: 4 } bd
             && bp[0].Number == c[0].Point && bp[1].Number == c[1].Point && bp[2].Number == c[1].Point && bp[3].Number == c[0].Point
             && bd[0].Number == 1 && bd[1].Number == 1 && bd[2].Number == 0 && bd[3].Number == 0);
         if (shared < 0 && !opening && !piece && bays.Items.Any(b => Is(b, "AreaBay", 1) && b.Items![5].Items!.Select(v => v.Number).ToHashSet().SetEquals([c[0].Point, c[1].Point])))
@@ -2903,14 +2912,15 @@ public sealed partial class EdbEdits
         Changed();
     }
 
-    /// <summary>Adds a uniform temperature change on a frame (37 of series 2: 20 degrees on beam 31 in Dead). Only one
-    /// temperature load on a frame that had none is proven.</summary>
+    /// <summary>Adds a uniform temperature change on a frame (37 of series 2: 20 degrees on beam 31 in Dead). A frame that
+    /// has one already gets a second record after it, of the same pattern too, as ETABS 23.2 keeps both (tonight's E2,
+    /// 2026-12-14: B5 at Story2 with 20 in Dead, then 7 added in Dead with Add, holds two records 20 and 7; the 0.4.115
+    /// every-option test refused assign_object_loads how=add "a second temperature load").</summary>
     public void AddFrameTemperatureLoad(string frame, string pattern, double temperature)
     {
         var record = FindFrame(frame);
         var loads = record.Field("TemperatureLoads") ?? throw NoTemplate("a frame's list of temperature loads");
         if (loads.Kind is not (Kind.List or Kind.ListNoFlag)) throw NoTemplate("a frame's list of temperature loads");
-        if (loads.Items?.Count > 0) throw Refused($"a second temperature load on frame {frame}; the series added one to a frame with none");
         var load = Blank("TemperatureLoad", 2);
         var f = load.Items!;
         f[0].Number = 1;
@@ -2918,7 +2928,7 @@ public sealed partial class EdbEdits
         f[4].Number = 1;
         SetDouble(load.Field("T")!, temperature);
         SetText(load.Field("Guid")!, Guid.NewGuid().ToString("D"));
-        loads.Items = [load];
+        if (loads.Items is { Count: > 0 } have) have.Add(load); else loads.Items = [load];
         Changed();
     }
 
@@ -2959,7 +2969,7 @@ public sealed partial class EdbEdits
         }
         var frames = List(ObjectsSection, FrameList, "frames");
         var shells = List(ObjectsSection, ShellList, "areas");
-        var references = frames.Select(f => f.Items![FJoints]).Concat(shells.Select(a => a.Items![SJoints])).SelectMany(l => l.Items ?? []).Concat(StripJoints()).ToList();
+        var references = frames.Select(f => f.Items![FJoints]).Concat(shells.Select(a => a.Items![SJoints])).SelectMany(l => l.Items ?? []).Concat(StripJoints()).Concat(LinkJoints()).ToList();
         if (references.Any(r => r.Number == number)) throw new InvalidDataException($"Joint {name} has no objects connected, yet an object names it.");
         var groups = Model.Section(GroupsSection).All("Group").Where(g => g.Field("IsAll")?.Number == 0).ToList();
         foreach (var group in groups)

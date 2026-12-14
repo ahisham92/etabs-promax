@@ -100,6 +100,7 @@ public static partial class EdbSave
         CutWords(target);
         SpliceWords(target);
         OptionWords(target);
+        LlrfWords(target);
         LayerLines(target);
         TrapezoidLines(before, target);
         PipeWalls(target);
@@ -1597,6 +1598,7 @@ public static partial class EdbSave
             if (names.Frames.TryGetValue((a.Label, a.Story), out var u)) Do($"delete frame {a.Label} at {a.Story}", e => e.DeleteFrame(u));
         foreach (var a in was.AreaAssigns.Where(a => !now.AreaAssigns.Any(b => b.Label == a.Label && b.Story == a.Story)))
             if (names.Areas.TryGetValue((a.Label, a.Story), out var u)) Do($"delete area {a.Label} at {a.Story}", e => e.DeleteArea(u));
+        LoneJointRemovals(was, now, names, Do);
 
         // Frames: section, angle and modifiers on frames the file has.
         var wasLines = was.LineAssigns.GroupBy(a => (a.Label, a.Story)).ToDictionary(g => g.Key, g => g.First());
@@ -1959,20 +1961,30 @@ public static partial class EdbSave
             Do($"P-Delta {pdNow.Method}", e => e.SetPDelta(method, pdLoads, tol));
         }
 
-        // The mass source (Define > Mass Source): its switches and its load patterns.
-        var (msWas, msNow) = (MassSource.Of(was), MassSource.Of(now));
-        if (msWas != msNow && !(msWas.Name == msNow.Name && msWas.Elements == msNow.Elements && msWas.AddedMass == msNow.AddedMass && msWas.Loads.SequenceEqual(msNow.Loads)
-                                && msWas.Lateral == msNow.Lateral && msWas.Vertical == msNow.Vertical && msWas.Lump == msNow.Lump && msWas.Move == msNow.Move))
+        // The mass sources (Define > Mass Source): each one's switches, load patterns and moved centroid, which is the
+        // default, new ones and deleted ones, as ETABS 23.2 saved tonight's E1-E5 (2026-12-14; EdbEdits.MassSources). One
+        // renamed (the only one, same place) keeps its record (0.4.113 run bug 9, Ehab 2026-12-07).
         {
-            // Moving the mass centroid has no save of ETABS's own (INCLUDEMOVE is "No" in every one), so it is said by name.
-            // A new name is the record's own Name (S_MassSource@4 field 0; 0.4.113 run bug 9, Ehab 2026-12-07).
-            if (msNow.Move || msWas.Move) No($"mass source {msNow.Name} with its mass moved (Adjust Diaphragm Lateral Mass to Move Mass Centroid)");
-            else
+            var (msWas, msNow) = (MassSource.All(was), MassSource.All(now));
+            if (msWas.Count == 0) msWas = [MassSource.Of(was)];
+            if (msNow.Count == 0) msNow = [MassSource.Of(now)];
+            static bool SameSource(MassSource a, MassSource b) => a.Name == b.Name && a.Elements == b.Elements && a.AddedMass == b.AddedMass && a.Loads.SequenceEqual(b.Loads)
+                && a.Lateral == b.Lateral && a.Vertical == b.Vertical && a.Lump == b.Lump && a.Move == b.Move && (!a.Move || a.MoveX == b.MoveX && a.MoveY == b.MoveY) && a.IsDefault == b.IsDefault;
+            if (msWas.Count == 1 && msNow.Count == 1 && msWas[0].Name != msNow[0].Name)
             {
-                var ms = msNow;
-                var rename = msWas.Name != msNow.Name ? msNow.Name : null;
-                Do($"mass source {ms.Name}{(rename is null ? "" : $" (was {msWas.Name})")}: elements {ms.Elements}, added mass {ms.AddedMass}, {ms.Loads.Count} pattern(s)",
-                    e => e.SetMassSource(ms.Elements, ms.AddedMass, ms.Loads, ms.Lateral, ms.Vertical, ms.Lump, rename));
+                var (ms, from) = (msNow[0], msWas[0].Name);
+                Do($"mass source {ms.Name} (was {from})", e => e.SetMassSource(ms.Elements, ms.AddedMass, ms.Loads, ms.Lateral, ms.Vertical, ms.Lump, ms.Name));
+                msWas = [msWas[0] with { Name = ms.Name }];
+            }
+            foreach (var gone in msWas.Where(w => !msNow.Exists(n => n.Name == w.Name)).ToList())
+                Do($"mass source {gone.Name} deleted", e => e.RemoveMassSource(gone.Name));
+            foreach (var ms in msNow)
+            {
+                var before = msWas.Find(w => w.Name == ms.Name);
+                if (before is not null && SameSource(before, ms)) continue;
+                if (before is null) Do($"add mass source {ms.Name}", e => e.AddMassSource(ms.Name));
+                Do($"mass source {ms.Name}: elements {ms.Elements}, added mass {ms.AddedMass}, {ms.Loads.Count} pattern(s){(ms.Move ? $", centroid moved {N(ms.MoveX)} {N(ms.MoveY)}" : "")}{(ms.IsDefault ? ", default" : "")}",
+                    e => e.SetMassSourceNamed(ms.Name, ms.Elements, ms.AddedMass, ms.Loads, ms.Lateral, ms.Vertical, ms.Lump, ms.Move, ms.MoveX, ms.MoveY, ms.IsDefault));
             }
         }
 
@@ -2151,6 +2163,7 @@ public static partial class EdbSave
         LabelDeletePlan(was, now, lineDiffs, takenLines, afterLabels, No);
         // Active degrees of freedom and the merge tolerance (EdbSave.Options2.cs).
         OptionPlan(was, now, lineDiffs, takenLines, Do);
+        LlrfPlan(was, now, lineDiffs, takenLines, Do, No);
         foreach (var (text, w) in engineOnly)
         {
             if (w.Count < 2 || takenLines.Contains(text)) continue;
@@ -2363,7 +2376,17 @@ public static partial class EdbSave
         var covered = new HashSet<string>(StringComparer.Ordinal) { "FUNCTION", "SECTIONCUT", "FLOORVIBRATIONEXCITATIONSET", "STEELPREFERENCE", "WALKINGVIBRATION", "WALKINGVIBRATIONPOINT", "DBTABLESET", "DBTABLESETTABLEKEY", "DBTABLESETLOADPATTERN", "DBTABLESETLOADCASE", "DBTABLESETCOMBO", "AUTOCONSTRUCTIONCASE", "REBARDEFINITION", "TENDONSECTION", "TENDON", "TENDONHL", "TENDONSP", "TENDONVP", "TENDONASSIGN", "TENDONLOAD", "LINKPROP", "LOADPATTERN", "COMBO", "LINEASSIGN", "AREAASSIGN", "POINTASSIGN", "LINELOAD", "SHELLUNIFORMLOAD", "SHELLUNIFORMLOADSET", "AREALOAD", "POINTLOAD",
             "MATERIAL", "FRAMESECTION", "CONCRETESECTION", "SHELLPROP", "STORY", "LOADCASE", "LINE", "AREA", "POINT", "GRID", "GRIDSYSTEM", "PDELTA", "MASSSOURCE", "MASSSOURCELOAD" };
         // Developed elevations, dimension lines, reference geometry and link objects: written or named by their plan (Ehab 2026-12-07).
-        RefGeometryPlan(was, now, Do, No);
+        // A link's ends: joints the file has, or ones this save adds, as a strip's (tonight's E2, 2026-12-14).
+        RefGeometryPlan(was, now, Do, No, (e, point, story) =>
+        {
+            if (names.Joints.TryGetValue((point, story), out var u) || newJoints.TryGetValue((point, story), out u)) return u;
+            if (now.Point(point) is not { } p || StoryIndex(story) is not (var k and >= 0)) return null;
+            if (e.JointAt(p.X, p.Y, now.Elevation(k), p.Below) is { } there) return there;
+            e.NewPointName = was.Point(point) is null ? point : null;
+            var made = newJoints[(point, story)] = e.AddJoint(p.X, p.Y, now.Elevation(k), dz: p.Below);
+            e.NewPointName = null;
+            return made;
+        });
         covered.UnionWith(RefGeometryWords);
         covered.UnionWith(GeometryWords); // named object by object by GeometryRefusals
         // An auto seismic or wind load whose top or bottom story is deleted follows it to the nearest story kept (S04):
@@ -2804,6 +2827,8 @@ public static partial class EdbSave
             // A wall auto select list sent Cyan is kept Gray8Dark (L13, 2026-12-05); another colour is not captured.
             if (table.Equals("Wall Property Definitions - Auto Select List", StringComparison.OrdinalIgnoreCase))
                 shown = shown.Where(r => !(r.GetValueOrDefault("Color") == "Cyan" && said1.Any(t => Holds(t, new Dictionary<string, string>(r) { ["Color"] = "Gray8Dark" })))).ToList();
+            // The mass sources' move ratios are in their MASSSOURCE lines now, written with the rest (tonight's E1).
+            if (table.Equals(CsiProMax.Lateral.MassSource.Table, StringComparison.OrdinalIgnoreCase)) continue;
             if (table.Equals(StructureExtras.CutTable, StringComparison.OrdinalIgnoreCase)) shown = shown.Where(r => !CutRowSaid(target, r) && !CutNamedByPlan(before, target, r)).ToList();
             // Story splice and colour, a multistory spandrel: named one by one with why (EdbSave.Stories.cs, EdbSave.Labels.cs).
             if ((StoryRowRefusals(table, was, now) ?? SpandrelRowRefusals(table, before, target, was, now)) is { } named) { said.AddRange(named); continue; }
@@ -2880,7 +2905,18 @@ public static partial class EdbSave
         {
             var (k0, k1) = (before.Kept?.GetValueOrDefault(key) ?? [], target.Kept?.GetValueOrDefault(key) ?? []);
             static string Rows(List<Dictionary<string, string>> rows) => string.Join("\n", rows.Select(r => string.Join("|", r.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => kv.Key + "=" + kv.Value))));
-            if (Rows(k0) != Rows(k1)) said.Add($"a change to {what} is not written into the .EDB by the Engine yet: no save of ETABS's own shows that form's record for it");
+            if (Rows(k0) == Rows(k1)) continue;
+            // The live load reduction's method and values are written from their RLLF lines (EdbSave.Llrf, tonight's E1-E5);
+            // only its Application to Columns choice is in no save (2026-12-14).
+            if (key == LlrfKept)
+            {
+                if (!k1.Any(r => r.GetValueOrDefault("Row") == "Form"))
+                    said.Add($"a change to {what} is not written into the .EDB by the Engine: its rows hold no form row to write");
+                else if (k1.Any(r => r.GetValueOrDefault("Row") == "Form" && r.GetValueOrDefault("Columns") is { Length: > 0 } c && c != "Axial Load Only"))
+                    said.Add($"{what}' Application to Columns \"All Forces/Components\" is not written into the .EDB by the Engine yet: no save of ETABS's own shows it");
+                continue;
+            }
+            said.Add($"a change to {what} is not written into the .EDB by the Engine yet: no save of ETABS's own shows that form's record for it");
         }
         return said;
 
