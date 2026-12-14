@@ -28,5 +28,12 @@ some record besides the edited one to differ from the base too:
     strip-ov-ignorept  Ignore PT?         No -> Yes
     strip-ov-llrf      LLRF               1 -> 0.5
 
+A strip that nothing crosses (Ahmed's ask on #784), also through the tables. This pair has its own base:
+
+- strip-nocross-base.FDB: the base with the four layer B strips (CSB5 to CSB8) deleted through the Strip Object
+                          Connectivity table, then saved. Only CSA5 to CSA8 are left, all layer A and parallel.
+- strip-nocross-type.FDB: strip-nocross-base opened, CSA5's Strip Design Type changed Column Strip -> Middle Strip
+                          in the overwrites table, saved. Compare it with strip-nocross-base, not with the first base.
+
 No .f2k beside them: not made tonight (the PC screen was locked).
 SAFE 20.1's API has no group ChangeName and no design-strip overwrite call, hence the table edits above.
