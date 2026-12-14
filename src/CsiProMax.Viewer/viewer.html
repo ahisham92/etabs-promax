@@ -30126,7 +30126,8 @@ function hmNewSap() {
     if (t === "Blank" || t === "Grid Only") return sapGrid(d, t, u);
     if (t === "Beam") return sapBeam(d, u);
     if (sapTpls[t]) return sapTplForm(d, t, u);
-    formError(d, t === "Solid Models" ? "The Solid Models template needs SAP2000's solid objects, which come with their own update: start from Grid Only and draw it." : `The ${t} template comes with the next update: start from Grid Only and draw it.`);
+    if (t === "Solid Models") return sapSolidForm(d);
+    formError(d, `The ${t} template comes with the next update: start from Grid Only and draw it.`);
   });
 }
 // SAP2000's template forms past Beam (2026-12-04). The trusses' and towers' defaults are those SAP2000 26.3's own forms
@@ -30202,6 +30203,39 @@ const sapTpls = {
     "Bottom Section": {f: [...ugPlan, ...ugBox, ugT.bottom, ugT.wall, ugT.k, ...ugSoil], s: [], holes: true},
     "3-Sided Bridge": {f: [["opening_axis_y", "Opening Axis", "xy", 0], ...ugPlan, ...ugBox, ugT.top, ugT.wall, sapL("haunch", "Haunch Size", 0), ...ugSoil], s: [], trucks: true}}},
 };
+// SAP2000 26.3's Solid Models template (pictured 2026-12-14: File/Solid Models - Thick Arch, Variable Arch, Prism 1, Block
+// and type list): Solid Model Type with its picture and Parametric Definition (not for Block), "<type> Dimensions" two to a
+// row with Locate Origin..., Section Properties Solids with "+", Restraints and Gridlines. The numbers are the pictured
+// ones. OK is refused by name: how SAP2000 meshes each solid and where it puts the origin has not been captured yet.
+const sapSolidTypes = {
+  "Thick Arch": [["Height, H", "20."], ["Thickness, W", "2."], ["Start Angle, T1", "45"], ["End Angle, T2", "135"], ["Outer Radius, R", "20."], ["Num. of Divisions, Radial", "3"], ["Num. of Divisions, Angular", "20"], ["Num. of Divisions, Z", "10"]],
+  "Variable Arch": [["Bottom Height, H1", "20."], ["Top Height, H2", "10."], ["Bottom Thickness, W1", "12."], ["Top Thickness, W2", "4."], ["Start Angle, T1", "45"], ["End Angle, T2", "135"], ["Outer Radius, R", "40."], ["Num. of Divisions, Radial", "3"],
+    ["Num. of Divisions, Angular", "20"], ["Num. of Divisions, Bot. Z", "10"], ["Num. of Divisions, Top Z", "5"]],
+  "Prism 1": [["Bottom Length, X", "20."], ["Bottom Length, Y", "30."], ["Top Length, X", "15."], ["Top Length, Y", "15."], ["Top Offset, dX", "3."], ["Top Offset, dY", "3."], ["Height, H", "20."], ["Number of Divisions, Z", "4"], ["Number of Divisions, X", "3"], ["Number of Divisions, Y", "5"]],
+  "Block": [["Bottom Length, X", "40."], ["Bottom Length, Y", "40."], ["Height", "50."], ["Number of Divisions, Z", "10"], ["Number of Divisions, X", "5"], ["Number of Divisions, Y", "8"]]};
+async function sapSolidForm(parent) {
+  const solids = ["Default", ...(await sapXDefRows("Solid Property Definitions", "SolidProp")).filter(n => n !== "Default")];
+  const f = dialog("Solid Models", `<div style="display:grid;grid-template-columns:200px 1fr;gap:10px">
+    <div><fieldset><legend>Solid Model Type</legend><select id="smT" style="width:100%">${opts(Object.keys(sapSolidTypes), "Thick Arch")}</select></fieldset>
+      <canvas id="smPic" width="160" height="100" style="display:block;margin:6px auto;background:#000"></canvas>
+      <button id="smPar" style="width:100%">Parametric Definition</button>
+      <div style="margin-top:60px"><label style="display:block"><input type="checkbox" id="smR" checked> Restraints</label><label style="display:block"><input type="checkbox" id="smG" checked> Gridlines</label></div></div>
+    <div><fieldset><legend id="smL"></legend><div id="smD" style="display:grid;grid-template-columns:1fr 70px 1fr 70px;gap:6px 8px;align-items:center;text-align:right"></div>
+      <button id="smO" style="margin-top:10px">Locate Origin...</button></fieldset>
+      <fieldset><legend>Section Properties</legend><div style="text-align:center">Solids <select id="smS" style="width:150px">${opts(solids, "Default")}</select> <button id="smP" style="width:22px;padding:0">+</button></div></fieldset></div></div>`,
+    [["OK", f => { formError(f, `The ${q(f, "#smT").value} solid model is not built: how SAP2000 meshes it and where it puts the origin has not been captured yet. Start from Grid Only and draw the solids, or build it in SAP2000 itself.`); return false; }, true], ["Cancel"]], {width: 700});
+  const show = () => { const t = q(f, "#smT").value; q(f, "#smL").textContent = t + " Dimensions"; q(f, "#smPar").hidden = t === "Block";
+    q(f, "#smD").innerHTML = sapSolidTypes[t].map(([l, v]) => `<span>${esc(l)}</span><input value="${esc(v)}">`).join("");
+    const c = q(f, "#smPic").getContext("2d"); c.fillStyle = "#000"; c.fillRect(0, 0, 160, 100); c.strokeStyle = "#888"; c.strokeRect(45, 8, 70, 84); c.fillStyle = "#ddd"; c.beginPath();
+    if (t === "Block") { c.moveTo(62, 22); c.lineTo(92, 16); c.lineTo(100, 74); c.lineTo(70, 84); } else if (t === "Prism 1") { c.moveTo(58, 30); c.lineTo(82, 14); c.lineTo(104, 66); c.lineTo(74, 86); }
+    else { c.moveTo(60, 20); c.quadraticCurveTo(96, 24, 104, 70); c.lineTo(94, 74); c.quadraticCurveTo(88, 36, 60, 32); }
+    c.closePath(); c.fill(); };
+  q(f, "#smT").onchange = show;
+  q(f, "#smO").onclick = () => formError(f, "Locate Origin comes with the solid model build.");
+  q(f, "#smPar").onclick = () => formError(f, "Parametric Definition comes with the solid model build.");
+  q(f, "#smP").onclick = () => formError(f, "Define > Section Properties > Solid Properties defines a solid property.");
+  show();
+}
 function sapTplForm(parent, name, u) {
   const tpl = sapTpls[name], types = Object.keys(tpl.types);
   const frames = ["Default", "SteelBm", "SteelCol", "ConcBm", "ConcCol", "ConcBm1", "ConcCol1"], shells = ["Default", "Slab1", "Wall1", "Drop1", "Plank1"];

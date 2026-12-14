@@ -306,6 +306,16 @@ static class SapTemplateTests
             }
         });
 
+        // SAP2000 26.3's Solid Models form (pictured 2026-12-14, File/Solid Models - *): its four types with their boxes, and
+        // OK refused by name until SAP2000's own solid model is captured (no mesh or origin from memory).
+        yield return ("sap2000 templates: Solid Models opens SAP2000's form with its four types and refuses to build by name", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            foreach (var w in new[] { "\"Thick Arch\": [[\"Height, H\", \"20.\"]", "\"Variable Arch\": [[\"Bottom Height, H1\"", "\"Prism 1\": [[\"Bottom Length, X\", \"20.\"]", "\"Block\": [[\"Bottom Length, X\", \"40.\"]",
+                "[\"Num. of Divisions, Top Z\", \"5\"]", "Locate Origin...", "Parametric Definition", "if (t === \"Solid Models\") return sapSolidForm(d);", "solid model is not built: how SAP2000 meshes it" })
+                Check(html.Contains(w), "the Solid Models form lacks " + w);
+        });
+
         yield return ("sap2000 templates: wrong numbers and unknown sections are refused", () =>
         {
             var link = new OfflineEtabs(ModelEdit.New("x"));
