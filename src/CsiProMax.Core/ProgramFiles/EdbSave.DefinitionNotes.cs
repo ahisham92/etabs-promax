@@ -47,7 +47,7 @@ public static partial class EdbSave
     }
 
     /// <summary>The notes and colours that differ from the file's, as steps after the definitions are written.</summary>
-    static void NotesPlan(StructuralModel target, ProgramFile file, List<(string What, Action<EdbEdits> Step)> plan, List<string> edits)
+    static void NotesPlan(StructuralModel target, ProgramFile file, List<(string What, Action<EdbEdits> Step)> plan, List<string> edits, List<string> refused)
     {
         var (notes, colours) = RowNotes(target);
         var fillets = RowFillets(target);
@@ -56,9 +56,9 @@ public static partial class EdbSave
         foreach (var (name, (d, b, tf, tw, r)) in fillets.OrderBy(x => x.Key, StringComparer.Ordinal))
         {
             if (EdbEdits.FilletOf(opened, name) == r) continue;
-            var what = $"frame section {name}: fillet radius {N(r)} (J and shear areas not yet ETABS's own, Ahmed 2026-12-06)";
-            plan.Add((what, e => e.SetSteelFillet(name, d, b, tf, tw, r)));
-            edits.Add(what);
+            // Refused by name (Ahmed 2026-12-14 22:48 UTC, every gap accepted as "not exact" must be identical): the
+            // outline properties are ETABS's to 1e-13 on U03, but its J and shear areas with a fillet are not known exactly.
+            refused.Add($"frame section {name}: {EdbEdits.FilletRefusal} (radius {N(r)})");
         }
         foreach (var ((kind, name), text) in notes.OrderBy(x => x.Key.Kind, StringComparer.Ordinal).ThenBy(x => x.Key.Name, StringComparer.Ordinal))
         {

@@ -55,14 +55,15 @@ public static partial class SdbSave
         var codes = CodeLoads(target, was, now);
         foreach (var why in UnwrittenRebar(opened, target, now)) codes.Add((why, null, why));
         var foundations = target.DefinitionTables?.GetValueOrDefault(SapFoundations.PropertyTable);
-        if (foundations is not null) codes.AddRange(FoundationSteps(SapFoundations.Properties(opened), foundations));
+        if (foundations is not null) codes.AddRange(FoundationSteps(SapFoundations.Properties(opened), foundations,
+            was.GetValueOrDefault("MATERIAL PROPERTIES 01 - GENERAL") is { Count: > 1 } mats ? mats[1].GetValueOrDefault("Material") : null));
         return Save(file, Path.GetFileNameWithoutExtension(source), was, now, output, codes, shapes, foundations);
     }
 
     /// <summary>Define > Foundation Properties: SAP2000's text file has no rows of them, so the Engine's own table is
     /// compared with the file's records (SdbEdits.Foundations): a property the Engine no longer has is deleted, a new one
     /// added; one changed is refused, as no SAP2000 26.3 save shows a property changed (part 3 only adds them).</summary>
-    internal static List<(string What, Action<SdbEdits>? Step, string? Refusal)> FoundationSteps(List<Dictionary<string, string>> file, List<Dictionary<string, string>> engine)
+    internal static List<(string What, Action<SdbEdits>? Step, string? Refusal)> FoundationSteps(List<Dictionary<string, string>> file, List<Dictionary<string, string>> engine, string? secondMaterial = null)
     {
         var steps = new List<(string, Action<SdbEdits>?, string?)>();
         static string Name(Dictionary<string, string> r) => r.GetValueOrDefault("Name") ?? "";
@@ -80,7 +81,7 @@ public static partial class SdbSave
                 if (!SdbEdits.SameFoundation(had, r)) steps.Add((what, null, $"changing {what}: no SAP2000 26.3 save shows a foundation property changed (sap2000-objects part 3 only adds them); delete it and add it again"));
                 continue;
             }
-            if (SdbEdits.FoundationRefusal(r) is { } why) { steps.Add((what, null, why)); continue; }
+            if (SdbEdits.FoundationRefusal(r, secondMaterial) is { } why) { steps.Add((what, null, why)); continue; }
             var row = new Dictionary<string, string>(r, StringComparer.Ordinal);
             steps.Add(($"add {what} ({r.GetValueOrDefault("Type")})", e => e.AddFoundationProperty(row), null));
         }
@@ -136,20 +137,25 @@ public static partial class SdbSave
         return f;
     }
 
+    /// <summary>An angle's torsion constant as SAP2000 26.3 makes it, also with legs of two thicknesses (Roark's L).</summary>
+    public static double AngleTorsion(double d, double b, double tf, double tw) =>
+        b * tf * tf * tf * (1.0 / 3 - 0.21 * tf / b) + (d - tf) * tw * tw * tw * (1.0 / 3 - 0.105 * tw / (d - tf)) + 0.07 * Math.Min(tf, tw) * Math.Pow(Math.Max(tf, tw), 3);
+
     /// <summary>A steel channel (2), tee (3) or angle (4) section's record fields, as SAP2000 26.3 saved CPM-CHN, CPM-TEE and
     /// CPM-ANG (P4, 2026-12-14). Area, I, S, Z, r, the shear areas (d tw; b tf, 2 b tf for a channel, 5/6 b tf for a tee),
     /// the centroid (fields 39, 40), centre of gravity offsets (22, 23), shear centre eccentricities (24, 25; a channel's
     /// also from the web's back, 62), an angle's I23 and principal values (47 to 49, 54) and the warping constant of the
     /// angle and tee and their torsion constants are SAP2000's own to the last digits (P4 and P5, unequal legs too); the
-    /// tee's Z33 is within 1e-6. A channel and an angle with two leg thicknesses are refused (null): their warping
-    /// constants are not learnt. "Notional" is twice the area over the outline (time-dependent row).</summary>
+    /// tee's Z33 is within 1e-6. A channel's warping constant is SAP2000's own too (its API's 30 channels, 2026-12-14).
+    /// An angle with legs of two thicknesses is refused (null): its warping constant is not learnt. "Notional" is twice the
+    /// area over the outline (time-dependent row).</summary>
     static Dictionary<string, double>? OpenShapeFields(long code, double d, double b, double tf, double tw)
     {
         if (d <= 0 || b <= 0 || tf <= 0 || tw <= 0 || tw >= b || (code == 2 ? 2 * tf : tf) >= d) return null;
-        // Only what is SAP2000's own to the last digits goes in (Ahmed 2026-12-14: "keep refused until exact"): a channel's
-        // warping constant (0.2 to 0.4% off on CPM-CHN, C2, C3) and an angle with legs of two thicknesses (its warping
-        // constant, P5 CPM-L3) are not learnt yet, so those stay refused.
-        if (code == 2 || (code == 4 && tf != tw)) return null;
+        // Only what is SAP2000's own to the last digits goes in (Ahmed 2026-12-14: "keep refused until exact"): an angle with
+        // legs of two thicknesses has its torsion constant learnt but not its warping constant (P5 CPM-L3, the API's 30
+        // angles of pc-captures/tonight/sap-sectprops.csv), so it stays refused.
+        if (code == 4 && tf != tw) return null;
         var word = code switch { 2 => "Channel", 3 => "Tee", _ => "Angle" };
         var dims = new Dictionary<string, double> { ["D"] = d, ["B"] = b, ["TF"] = tf, ["TW"] = tw };
         if (CsiProMax.S2k.S2kWriter.PropsOf("steel " + word.ToLowerInvariant(), dims) is not { } p) return null;
@@ -167,7 +173,12 @@ public static partial class SdbSave
             f["J"] = 2 * Plate(b, tf, 0.21) + Plate(d - 2 * tf, tw, 0.21);
             f["As3"] = 2 * b * tf;
             f["22"] = b / 2 - xb; f["24"] = xb - tw / 2 + e; f["39"] = xb; f["62"] = e - tw / 2;
-            f["Cw"] = tf * b1 * b1 * b1 * h * h / 12 * (3 * b1 * tf + 2 * h * tw) / (6 * b1 * tf + h * tw);
+            // Warping: the flanges' sectorial area about the web's middle (tf h² b1³ / 6), moved to the thin-wall shear centre
+            // e with the whole section's I33, not the thin-wall one: Cw = tf h² b1³/6 - 2 e Q + e² I33, Q = tf h² b1² / 4.
+            // SAP2000 26.3's own to 2e-15 on the 30 channels of its API (sap-sectprops.csv, 2026-12-14); the textbook
+            // thin-wall formula was 0.1 to 6% under.
+            double q = tf * h * h * b1 * b1 / 4;
+            f["Cw"] = tf * h * h * b1 * b1 * b1 / 6 - 2 * e * q + e * e * p.I33;
             f["Notional"] = 2 * a / (2 * d + 4 * b - 2 * tw);
         }
         else if (code == 3)
@@ -197,8 +208,8 @@ public static partial class SdbSave
             var theta = 0.5 * Math.Atan2(-2 * i23, p.I33 - p.I22);
             if (theta < 0) theta += Math.PI;
             // Roark's L: horizontal leg b tf³ (1/3 - 0.21 tf/b), the rest of the vertical (d - tf) tw³ (1/3 - 0.105 tw/(d - tf)),
-            // and 0.07 tw⁴ for the corner (CPM-ANG, L2 to the last digits).
-            f["J"] = Plate(b, tf, 0.21) + Plate(d - tf, tw, 0.105) + 0.07 * Math.Pow(tw, 4);
+            // and 0.07 tmin tmax³ for the corner (CPM-ANG, L2; with two thicknesses the API's 30 angles, to the last digits).
+            f["J"] = AngleTorsion(d, b, tf, tw);
             f["As3"] = b * tf;
             f["22"] = b / 2 - xb; f["23"] = yb - d / 2; f["24"] = xb - xsc; f["25"] = ysc - yb; f["39"] = xb; f["40"] = yb;
             f["47"] = i23; f["48"] = mid + rad; f["49"] = mid - rad; f["54"] = theta;
@@ -517,6 +528,13 @@ public static partial class SdbSave
                 c["RigidFactor"] = r.TryGetValue("RigidFactor", out var rf) ? rf : S(r, "RZ") is { Length: > 0 } rz ? rz : "0";
                 return c;
             }).ToList();
+        // A user hinge's rows as SAP2000 exports them (P12): the distribution row says only User Defined, and the hinge row
+        // has no generated hinge, actual distance or absolute distance (SAP2000's own, or unused at a relative distance).
+        foreach (var (t, keep) in new[] { ("FRAME HINGE ASSIGNS 00 - HINGE DISTRIBUTION TYPE", new[] { "Frame", "HgeDistrTyp" }),
+            ("FRAME HINGE ASSIGNS 02 - USER DEFINED PROPERTIES", new[] { "Frame", "HgeDistrTyp", "AssignProp", "SaveFibResp", "DistType", "RelDist", "LenOWType" }) })
+            if (engine.TryGetValue(t, out var hr))
+                engine[t] = hr.Select(r => S(r, "HgeDistrTyp") != "User Defined" ? r : r.Where(kv => keep.Contains(kv.Key, StringComparer.OrdinalIgnoreCase)
+                    || !(kv.Value is "" or "0" or "No" || kv.Key is "GenHinge" or "ActualRDist" or "ActualDist")).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase)).ToList();
         // A design limit-state entry (AUTO COMBINATION OPTION DATA 02) of a load case the Engine no longer has goes with the
         // case, as SAP2000 drops it (SdbEdits.DeleteLoadCase): the Engine kept CPM-WIND's entries, read back from an earlier
         // save, after renaming the pattern CPM-W (P01 define_load_pattern, every-command test 2026-12-06).
@@ -1295,6 +1313,17 @@ public static partial class SdbSave
             if (!int.TryParse(S(r, "CardinalPt").Split(' ')[0], out var c) || Yes(r, "Mirror2") || Yes(r, "Mirror3")) return Row(r); // SetFrameInsertionPoint sets Transform itself; the read-back checks it
             var f = S(r, "Frame"); Do($"frame {f}: insertion point {c}", e => e.SetFrameInsertionPoint(f, c)); return null;
         });
+        // Assign > Frame > Hinges, User Defined at a relative distance (P12, SdbEdits.AssignUserHinge); the distribution row
+        // (table 00) says only "User Defined", as SAP2000 exports it, and goes with it. Done after the hinge properties.
+        var hingeAssigns = new List<(string, Action<SdbEdits>)>();
+        Each("FRAME HINGE ASSIGNS 00 - HINGE DISTRIBUTION TYPE", "Frame", r =>
+            S(r, "HgeDistrTyp") == "User Defined" && ByKey(now, "FRAME HINGE ASSIGNS 02 - USER DEFINED PROPERTIES", "Frame").ContainsKey(S(r, "Frame")) ? null : Row(r));
+        Each("FRAME HINGE ASSIGNS 02 - USER DEFINED PROPERTIES", "Frame", r =>
+        {
+            if (S(r, "HgeDistrTyp") != "User Defined" || S(r, "DistType") != "RelDist" || !Yes(r, "SaveFibResp") || S(r, "LenOWType") is not ("None" or "")) return Row(r);
+            var f = S(r, "Frame"); var h = S(r, "AssignProp"); var d = D(r, "RelDist");
+            hingeAssigns.Add(($"frame {f}: hinge {h} at relative distance {N(d)}", e => e.AssignUserHinge(f, h, d))); return null;
+        });
         Each("FRAME OFFSET ALONG LENGTH ASSIGNMENTS", "Frame", r =>
         {
             var f = S(r, "Frame"); var (i, j, k) = (D(r, "LengthI"), D(r, "LengthJ"), r.ContainsKey("RigidFactor") ? D(r, "RigidFactor") : 0);
@@ -1594,7 +1623,7 @@ public static partial class SdbSave
             if (like is not null && ShapeCode(shape) is { } code)
             {
                 var fields = ShapedFields(code, r);
-                if (fields is null) { No($"frame section {name} ({shape}: {(D(r, "FilletRadius") > 0 ? "a fillet radius, whose properties are not learnt" : shape == "Channel" ? "a channel's warping constant is not learnt to SAP2000's own digits yet" : shape == "Angle" && D(r, "tf") != D(r, "tw") ? "an angle with legs of two thicknesses: its warping constant is not learnt yet" : "sizes not complete")})"); continue; }
+                if (fields is null) { No($"frame section {name} ({shape}: {(D(r, "FilletRadius") > 0 ? "a fillet radius, whose properties are not learnt" : shape == "Angle" && D(r, "tf") != D(r, "tw") ? "an angle with legs of two thicknesses: its warping constant is not learnt yet" : "sizes not complete")})"); continue; }
                 var (from2, colour2) = (S(like, "SectionName"), S(r, "Color"));
                 DoSection($"add {shape} section {name} like {from2}{(material is null ? "" : " in " + material)}", e => e.AddShapedSection(name, from2, code, fields, colour2.Length > 0 ? Color(colour2) : null, material));
                 continue;
@@ -2042,6 +2071,7 @@ public static partial class SdbSave
             }
             No(what);
         }
+        foreach (var (what, step) in hingeAssigns) Do(what, step);
 
         // Any other changed value of a row both have, where SAP2000's own save showed that field changed alone.
         foreach (var (table, proven) in SdbEdits.ProvenFields)
@@ -2140,7 +2170,7 @@ public static partial class SdbSave
 
     /// <summary>The rows of a Moment M3 hinge with SAP2000's Steel defaults, as P9's .\$2k gives CPM-H9 (pc-captures/sap-forms,
     /// 2026-12-14), in SAP2000's words; the overview row is the Engine's own (SAP2000 exports none).</summary>
-    internal static readonly (string Table, (string Key, string Value)[][] Rows)[] DefaultHingeM3Rows =
+    public static readonly (string Table, (string Key, string Value)[][] Rows)[] DefaultHingeM3Rows =
     [
         ("HINGES DEF 01 - OVERVIEW", [[("AssignHinge", "No"), ("DOFType", "Moment M3"), ("Behavior", "Deformation Controlled")]]),
         ("HINGES DEF 02 - NONINTERACTING - DEFORM CONTROL - GENERAL", [[("DOFType", "Moment M3"), ("Symmetric", "Yes"), ("BeyondE", "To Zero"), ("FDType", "Moment-Rot"), ("UseYldForce", "Yes"), ("UseYldDispl", "Yes"), ("LengthType", "Absolute"), ("SSAbsLen", "1"), ("HysType", "Isotropic")]]),

@@ -53,14 +53,40 @@ public sealed partial class SdbEdits
         ["Eurocode1 2005"] = (17, "EUROCODE1 2005", 1),
         ["IS875-1987"] = (13, "IS875 1987", 1),
         ["IS 875-2015"] = (26, "IS 875-2015", 1),
+        // ASCE 7-22: P12's record at the defaults (case 13, Create All Cases), P14b's from the window (SetAutoWind722).
+        ["ASCE 7-22"] = (36, "ASCE 7-22", 1),
     };
+
+    /// <summary>ASCE 7-22 wind in SAP2000 26.3's words (P14b, 2026-12-14, Define > Load Patterns > Modify Lateral Load on
+    /// CPM-W11, against P12's defaults): the speed (mph) at byte 155 of the exposure block and the exposure (B 1, C 2) at 163
+    /// as in ASCE 7-16; Ke at 167, Kzt at 183, the gust factor and Kd at 191 and 199 (both 0.85, then both 0.9: which is
+    /// which is not shown, so only equal values are written); the case at 215 (Create All Cases 13, 2x(+e1) 3) with e1 and
+    /// e2 at 219 and 227; the along-wind Cps at 63 and 71 of the general block, the across-wind ones at 79 and 87.</summary>
+    public sealed record SdbWind722(double Angle, double SpeedMph, string Exposure, double Ke, double Kzt, double GustAndKd,
+        int SapCase, double E1, double E2, double CpwAlong, double CplAlong, double CpwAcross = 0.8, double CplAcross = 0.5);
+
+    public void SetAutoWind722(string pattern, SdbWind722 v)
+    {
+        if (v.SapCase is not (3 or 13)) throw Refused($"the ASCE 7-22 case of {pattern}; P12 and P14b showed Create All Cases and 2x(+e1) only");
+        var exposure = v.Exposure.Trim().ToUpperInvariant() switch { "B" => 1, "C" => 2, _ => 0 };
+        if (exposure == 0) throw Refused($"the exposure {v.Exposure} of {pattern}'s ASCE 7-22 wind; P12 and P14b showed B and C only");
+        AddAutoWind(pattern, SdbWindAsce7.Defaults("ASCE 7-22"), (g, ex) =>
+        {
+            BinaryPrimitives.WriteDoubleLittleEndian(g.AsSpan(10), v.Angle);
+            foreach (var (at, value) in new[] { (63, v.CpwAlong), (71, v.CplAlong), (79, v.CpwAcross), (87, v.CplAcross) }) BinaryPrimitives.WriteDoubleLittleEndian(g.AsSpan(at), value);
+            BinaryPrimitives.WriteDoubleLittleEndian(ex.AsSpan(155), v.SpeedMph);
+            BinaryPrimitives.WriteInt32LittleEndian(ex.AsSpan(163), exposure);
+            foreach (var (at, value) in new[] { (167, v.Ke), (183, v.Kzt), (191, v.GustAndKd), (199, v.GustAndKd), (219, v.E1), (227, v.E2) }) BinaryPrimitives.WriteDoubleLittleEndian(ex.AsSpan(at), value);
+            BinaryPrimitives.WriteInt32LittleEndian(ex.AsSpan(215), v.SapCase);
+        });
+    }
 
     /// <summary>The Eurocode 1 2005 or IS 875 wind of a pattern in SAP2000 26.3's words (table "Auto Wind - ..."): its
     /// angle, windward and leeward Cp and the code's own values. Eurocode: speed (m/s), terrain II or III, orography, air
     /// density and structural factor (turbulence 1, SAP2000's default; the Engine has none). IS 875: speed (m/s), terrain
     /// category 2 or 3, k1 and k3 (IS 875-2015's importance factor stays SAP2000's 1.15).</summary>
     public sealed record SdbWindOther(string Code, double Angle, double Cpw, double Cpl, double Speed, int Terrain,
-        double K1 = 1, double K3 = 1, double Orography = 1, double Density = 1.25, double Structural = 1);
+        double K1 = 1, double K3 = 1, double Orography = 1, double Density = 1.25, double Structural = 1, int ImportanceClass = 2);
 
     /// <summary>Gives a Wind pattern a Eurocode 1 2005 or IS 875 auto wind load: P12's record at the code's defaults, with
     /// the values P14 moved (P14 against P12, the same patterns, Tonf and m): the angle at byte 10 and the Cps at 47 and 55
@@ -95,6 +121,8 @@ public sealed partial class SdbEdits
                 BinaryPrimitives.WriteDoubleLittleEndian(ex.AsSpan(385), v.K1);
                 BinaryPrimitives.WriteInt32LittleEndian(ex.AsSpan(393), v.Terrain);
                 BinaryPrimitives.WriteDoubleLittleEndian(ex.AsSpan(409), v.K3);
+                // IS 875-2015's importance factor by its place in SAP2000's list (1.00, 1.15, 1.30): 2 in P12, 3 for 1.30 in P14b.
+                BinaryPrimitives.WriteInt32LittleEndian(ex.AsSpan(397), v.ImportanceClass);
             }
         });
     }

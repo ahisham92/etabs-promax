@@ -197,6 +197,27 @@ static class SdbCommandFixTests
             finally { File.Delete(work); }
         });
 
+        // The first foundation property of a model with none, as SAP2000 26.3 saved CPM-FOOT in P7 (pc-captures/sap-forms
+        // 2026-12-14: Isolated Footing Lx 2, Ly 2, T 0.6 on P01, Tonf, m; material 35/45, Ks 1835.46 and 3670.92).
+        yield return ($"sdb commands: the first foundation property of a model is P7's CPM-FOOT on {Path.GetFileName(model)}", () =>
+        {
+            var file = ProgramFile.Read(model);
+            if (SapFoundations.Properties(SdbModel.Read(file)) is { Count: > 0 }) return;
+            var target = SdbSave.Open(model);
+            ((target.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase))[SapFoundations.PropertyTable] = []).Add(new Dictionary<string, string>(StringComparer.Ordinal) { ["Name"] = "CPM-FOOT", ["Type"] = "Isolated Footing", ["Material"] = "35/45",
+                ["Lx"] = "2", ["Ly"] = "2", ["T"] = "0.6", ["MeshSize"] = "1", ["SoilCover"] = "1", ["Layers"] = "2,1835.46,0.1;2,3670.92,0.1" });
+            var output = Path.Combine(Path.GetTempPath(), "cpm-firstfoot-" + Guid.NewGuid().ToString("N")[..8] + ".sdb");
+            try
+            {
+                var r = SdbSave.Save(model, target, output);
+                Check(r.Written, "refused: " + string.Join(" | ", r.Refused.Take(4)));
+                var back = SapFoundations.Properties(SdbModel.Read(ProgramFile.Read(output)));
+                Check(back.Count == 1 && back[0]["Name"] == "CPM-FOOT" && back[0]["Lx"] == "2" && back[0]["Ly"] == "2" && back[0]["T"] == "0.6" && back[0]["Material"] == "35/45",
+                    "read back: " + string.Join(" / ", back.Select(b => string.Join(", ", b))));
+            }
+            finally { File.Delete(output); }
+        });
+
         // An existing concrete rectangle given an I shape keeps its place and name, as SAP2000 26.3 saved TRANSVERSE BEAMS
         // in P7 (pc-captures/sap-forms 2026-12-14: I 0.5/0.2/0.016/0.01 of A992Fy50, I3 modifier 0.9; area 0.01108,
         // I33 0.00046036549333333335, J 6.725082133333335E-07).
@@ -229,7 +250,7 @@ static class SdbCommandFixTests
 
         // A steel channel, tee and angle written into the .SDB as SAP2000 26.3 saved CPM-CHN, CPM-TEE and CPM-ANG (P4,
         // 2026-12-14): every number field of those records, the known gaps (Ahmed's card, 2026-12-14) within their size.
-        yield return ($"sdb commands: a tee and angle made from their rows are SAP2000's own P4 records (a channel refused) on {Path.GetFileName(model)}, and one from the form is saved and read back", () =>
+        yield return ($"sdb commands: a tee and angle made from their rows are SAP2000's own P4 records, a channel the API's, on {Path.GetFileName(model)}, and one from the form is saved and read back", () =>
         {
             var p4 = new (string Name, string Shape, double D, double B, double Tf, double Tw, (int At, double Value, double Gap)[] Want, double Notional)[]
             {
@@ -251,8 +272,26 @@ static class SdbCommandFixTests
                 var x = SdbSave.ShapedFields(SdbSave.ShapeCode(shape)!.Value, new() { ["t3"] = d.ToString("R", CultureInfo.InvariantCulture), ["t2"] = b.ToString("R", CultureInfo.InvariantCulture), ["tf"] = tf.ToString("R", CultureInfo.InvariantCulture), ["tw"] = tw.ToString("R", CultureInfo.InvariantCulture) })!;
                 Check(Math.Abs(x["J"] - j) <= 1e-12 * j, $"{shape} {d}x{b}: J SAP2000 {j:R}, made {x["J"]:R}");
             }
-            Check(SdbSave.ShapedFields(2, new() { ["t3"] = "0.2", ["t2"] = "0.075", ["tf"] = "0.01", ["tw"] = "0.006" }) is null, "a channel is written");
-            Check(SdbSave.ShapedFields(4, new() { ["t3"] = "0.08", ["t2"] = "0.12", ["tf"] = "0.008", ["tw"] = "0.012" }) is null, "an angle of two thicknesses is written");
+            // Channels and angles of two thicknesses as SAP2000 26.3's API gave them (pc-captures/tonight/sap-sectprops.csv,
+            // 2026-12-14): a channel's area, I33, torsion and warping constants to the last digits; an angle's torsion constant
+            // with two thicknesses is learnt, its warping constant is not, so it stays refused.
+            foreach (var (name, d, b, tf, tw, area, i33, j, cw) in new[] {
+                ("CPM-ZC0", 0.215, 0.1097, 0.0149, 0.0046, 0.004120980000000001, 3.521878228659998E-05, 2.2713504118199998E-07, 3.9141805133761195E-08),
+                ("CPM-ZC1", 0.3415, 0.0668, 0.018, 0.0043, 0.00371845, 7.31988025427083E-05, 2.2365314801233328E-07, 3.19065420854035E-08),
+                ("CPM-ZC10", 0.3802, 0.0768, 0.018, 0.0145, 0.0077557, 0.00014002654996433323, 5.950043252083334E-07, 7.417057423360451E-08),
+                ("CPM-ZC11", 0.224, 0.1085, 0.0087, 0.0134, 0.00465634, 3.173711912753335E-05, 2.0415513251533336E-07, 3.6512010813996756E-08),
+                ("CPM-ZC12", 0.3876, 0.0659, 0.0121, 0.0072, 0.00421126, 8.502981878113331E-05, 1.1347593035533331E-07, 3.652642767904804E-08) })
+            {
+                var x = SdbSave.ShapedFields(2, new() { ["t3"] = d.ToString("R", CultureInfo.InvariantCulture), ["t2"] = b.ToString("R", CultureInfo.InvariantCulture), ["tf"] = tf.ToString("R", CultureInfo.InvariantCulture), ["tw"] = tw.ToString("R", CultureInfo.InvariantCulture) });
+                Check(x is not null, name + " is refused");
+                foreach (var (k, want) in new[] { ("Area", area), ("I33", i33), ("J", j), ("Cw", cw) })
+                    Check(x is not null && Math.Abs(x[k] - want) <= 1e-12 * want, $"{name} {k}: SAP2000 {want:R}, made {(x is null ? double.NaN : x[k]):R}");
+            }
+            foreach (var (d, b, tf, tw, j) in new[] { (0.1233, 0.1852, 0.0049, 0.024, 5.226341561123334E-07), (0.1994, 0.1631, 0.0077, 0.014, 1.968688995723333E-07), (0.0812, 0.1491, 0.0175, 0.012, 2.8568102937500004E-07) })
+            {
+                Check(Math.Abs(SdbSave.AngleTorsion(d, b, tf, tw) - j) <= 1e-12 * j, $"angle {d}x{b} tf {tf} tw {tw}: J SAP2000 {j:R}, made {SdbSave.AngleTorsion(d, b, tf, tw):R}");
+                Check(SdbSave.ShapedFields(4, new() { ["t3"] = d.ToString("R", CultureInfo.InvariantCulture), ["t2"] = b.ToString("R", CultureInfo.InvariantCulture), ["tf"] = tf.ToString("R", CultureInfo.InvariantCulture), ["tw"] = tw.ToString("R", CultureInfo.InvariantCulture) }) is null, $"an angle of two thicknesses {d}x{b} is written");
+            }
             var file = ProgramFile.Read(model);
             var rows = CsiTableText.Parse(SdbModel.S2k(file).Text)["FRAME SECTION PROPERTIES 01 - GENERAL"];
             var steel = rows.FirstOrDefault(r => r.GetValueOrDefault("Shape") is "I/Wide Flange" or "Box/Tube" or "Pipe" && r.GetValueOrDefault("FromFile") != "Yes");

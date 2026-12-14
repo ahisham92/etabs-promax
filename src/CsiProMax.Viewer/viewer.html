@@ -18867,8 +18867,8 @@ async function hmSapJoist(row, after, copy) {
 // Super-T, Concrete Precast Box). Each keeps its own row as SAP2000 saved it ("12 - Hybrid Steel U Section",
 // "17 - PCC Super-T", "18 - PCC Box Girder") and a "01 - General" row with Shape "Hybrid U Girder", "PC Conc Super-T
 // Girder" or "PC Conc Box Girder". The Hybrid U and Box outlines match SAP2000's own P10 values exactly (area, I33, I22,
-// centroid, so the section moduli and radii too); their J, shear areas and plastic moduli are not SAP2000's yet, and the
-// Super-T outline is only a reading of the picture, so OK refuses all three by name until they are exact (sapGirderRefused).
+// centroid, so the section moduli and radii too), and so does the open Super-T's (sapGirderShape); their J and shear areas
+// are not SAP2000's yet, so OK refuses all three by name until they are exact (sapGirderRefused).
 const sapGirderRefused = true;
 const sapGirders = {
   "Hybrid U Girder": {title: "Built Up Hybrid U-Section", table: "Frame Section Properties 12 - Hybrid Steel U Section", color: "Cyan", steel: true,
@@ -18892,11 +18892,25 @@ function sapGirderShape(kind, v, closed) {
     const B = v.B / 2, D = v.D / 2, c = v.Chamfer || 0, x0 = -B + v.tw, x1 = B - v.twr, y0 = -D + v.tfb, y1 = D - v.tf;
     return [{pts: [[-B, -D], [B, -D], [B, D], [-B, D]]}, {hole: true, pts: [[x0 + c, y0], [x1 - c, y0], [x1, y0 + c], [x1, y1 - c], [x1 - c, y1], [x0 + c, y1], [x0, y1 - c], [x0, y0 + c]]}];
   }
-  const yF = -v.T2 - v.D4, wt = [v.B1 / 2, yF], wb = [v.B2 / 2, -v.D1], c1 = v.C1 || 0;
-  const outer = [[-v.BL, 0], [v.BR, 0], [v.BR, -v.T2], [wt[0] + v.B4, yF], wt, [wb[0], -v.D1 + c1], [wb[0] - c1, -v.D1], [-wb[0] + c1, -v.D1], [-wb[0], -v.D1 + c1], [-wt[0], yF], [-wt[0] - v.B4, yF], [-v.BL, -v.T2]];
-  const dx = wt[0] - wb[0], dy = wt[1] - wb[1], L = Math.hypot(dx, dy), ox = -dy / L * v.T1 * -1, oy = dx / L * v.T1 * -1;
-  const xr = y => wb[0] - ox + dx * (y - (wb[1] - oy)) / dy, yb = -v.D1 + v.D2, yc = yb - v.D3, ytop = closed ? -v.T2 : 0;
-  return [{pts: outer}, {hole: true, pts: [[xr(yb), yb], [0, yc], [-xr(yb), yb], [-xr(ytop), ytop], [xr(ytop), ytop]]}];
+  // Super-T as SAP2000 26.3 builds it (matched to the P10 save CPM-PCST: area, I33, I22, centroid and Z22 to 1e-15).
+  // The inner web face runs from (B1/2, top) to (B3/2, D2 + D3 above the bottom); the outer face is parallel to it
+  // through the bottom corner (B2/2), so T1 does not change an open flange. The void bottom is a vee from the web foot
+  // down to D2 above the soffit on the middle line. The flange is T2 thick at the tip with chamfer C2 under it, its
+  // underside runs in to B4 from the web and drops to the web at T2 + D4. C1 chamfers the bottom corners.
+  const s = (v.B1 - v.B3) / 2 / (v.D1 - v.D2 - v.D3), ox = y => v.B2 / 2 + s * (y + v.D1), yh = -v.T2 - v.D4, yv = -v.D1 + v.D2 + v.D3, c1 = v.C1 || 0, c2 = v.C2 || 0;
+  const side = (B, k) => [[k * B, 0], [k * B, -v.T2 + c2], [k * (B - c2), -v.T2], [k * (ox(yh) + v.B4), -v.T2], [k * ox(yh), yh], [k * v.B2 / 2, -v.D1 + c1], [k * (v.B2 / 2 - c1), -v.D1]];
+  const outer = [...side(v.BR, 1), ...side(v.BL, -1).reverse(), [-v.B1 / 2, 0], [-v.B3 / 2, yv], [0, -v.D1 + v.D2], [v.B3 / 2, yv], [v.B1 / 2, 0]];
+  if (!closed) return [{pts: outer}];
+  // Closed flange: not yet learnt from SAP2000 (sapSuperTUnknown refuses it); drawn with a T2 top slab between the webs.
+  return [{pts: outer}, {pts: [[-v.B1 / 2, 0], [v.B1 / 2, 0], [v.B1 / 2, -v.T2], [-v.B1 / 2, -v.T2]]}];
+}
+// What of a Super-T the Engine has not yet matched to SAP2000 (only the open, chamfered outline with B5, B6 and D5 at 0
+// and no BLmax/BRmax was saved in P10). Empty when the outline is SAP2000's own.
+function sapSuperTUnknown(v, closed, corner, max) {
+  const out = [];
+  if (closed) out.push("Closed Flange"); if (corner === "Radius") out.push("Radius corners"); if (max) out.push("BLmax and BRmax");
+  for (const f of ["B5", "B6", "D5"]) if (v[f]) out.push(f + " other than 0");
+  return out;
 }
 // Area, centroid, I, S, R and Z of polygons; J and the shear areas from the plates (estimates).
 function sapGirderProps(kind, v, closed) {
@@ -18925,6 +18939,10 @@ function sapGirderSvg(p) {
   const pts = p.polys.flatMap(x => x.pts), xs = pts.map(x => x[0]), ys = pts.map(x => x[1]), lo = Math.min(...xs), hi = Math.max(...ys), k = 130 / Math.max(p.t2, p.t3) || 1;
   const path = p.polys.map(({pts}) => "M" + pts.map(([x, y]) => `${(15 + (x - lo) * k).toFixed(1)} ${(10 + (hi - y) * k).toFixed(1)}`).join("L") + "z").join("");
   return `<svg width="160" height="150"><path d="${path}" fill="#c0c0c0" fill-rule="evenodd" stroke="#333"/></svg>`;
+}
+function superTOff(d) {
+  const o = {}; d.querySelectorAll("[data-k]").forEach(x => { const z = parseFloat(x.value); o[x.dataset.k] = isFinite(z) ? z : NaN; });
+  return sapSuperTUnknown(o, !!(q(d, "#sClosed") || {}).checked, (q(d, "input[name=sCorner]:checked") || {}).value, !!(q(d, "#sMax") || {}).checked);
 }
 async function hmSapGirder(row, after, copy, kind) {
   const spec = sapGirders[kind], defs = await hmDefs(), pd = (await hmRun("property_definitions", {}, true)).result, mm = uLen[hmU().l] || 1;
@@ -18968,7 +18986,7 @@ async function hmSapGirder(row, after, copy, kind) {
       if (!(p.A > 0) || !(p.I33 > 0) || !(p.I22 > 0)) return formError(d, "These dimensions do not make a section."), false;
       // Exact or refused (Ahmed 2026-12-14): SAP2000 keeps every property in its General row, and the Engine does not yet
       // have SAP2000's own torsion constant, shear areas and plastic moduli for these girders (nor the Super-T outline).
-      if (sapGirderRefused) return formError(d, `${name} is not written: the Engine does not yet have SAP2000's exact ${kind === "PC Conc Super-T Girder" ? "Super-T outline and properties" : "torsion constant, shear areas and plastic moduli"} for a ${kind}. Define it in SAP2000 itself for now.`), false;
+      if (sapGirderRefused) return formError(d, `${name} is not written: the Engine does not yet have SAP2000's exact torsion constant and shear areas for a ${kind}${kind === "PC Conc Super-T Girder" && superTOff(d).length ? " (nor its outline with " + superTOff(d).join(", ") + ")" : ""}. Define it in SAP2000 itself for now.`), false;
       (async () => {
         const S = x => String(x), material = spec.groups ? matOf("mWebMat") : matOf("sM");
         const ownRow = spec.groups ? {WebMat: matOf("mWebMat"), TFMat: matOf("mTFMat"), BFMat: matOf("mBFMat")} : spec.dims ? {} : {OpenFlange: closed ? "No" : "Yes"};
@@ -18997,7 +19015,9 @@ async function hmSapGirder(row, after, copy, kind) {
   q(d, "#sNotes").onclick = () => dialog("Frame Section Property Notes", `<textarea id="nT" rows="5" maxlength="255" style="width:100%;box-sizing:border-box">${esc(notes)}</textarea><p class="kv" style="margin:4px 0 0">Note: Notes are limited to 255 characters maximum.</p>`, [["OK", n => { notes = q(n, "#nT").value; }], ["Cancel"]], {width: 420});
   q(d, "#sMod").onclick = () => hmModifiers(Object.keys(sapRowMods), mods, o => { mods = o; }, "Frame Property/Stiffness Modification Factors");
   if (!spec.steel) q(d, "#sTime").onclick = () => sapFrameTimeForm(td, null, o => { td = o; });
-  if (kind === "PC Conc Super-T Girder") q(d, "#sProps").disabled = true;
+  // The Super-T's properties are SAP2000's own only for the outline P10 proved (sapSuperTUnknown).
+  const superTOn = () => { if (kind === "PC Conc Super-T Girder") q(d, "#sProps").disabled = superTOff(d).length > 0; };
+  if (spec.left) { d.querySelectorAll("[data-k], #sClosed, #sMax, input[name=sCorner]").forEach(x => x.addEventListener("input", superTOn)); d.querySelectorAll("#sClosed, #sMax, input[name=sCorner]").forEach(x => x.addEventListener("change", superTOn)); superTOn(); }
   // Only the properties that match SAP2000's own (P10): area, I, section moduli and radii of gyration.
   q(d, "#sProps").onclick = () => { const p = sapGirderProps(kind, dimsNow(), !!(q(d, "#sClosed") || {}).checked), L = [["Area", "Cross-section (axial) area", p.A], ["I33", "Moment of Inertia about 3 axis", p.I33], ["I22", "Moment of Inertia about 2 axis", p.I22],
       ["S33", "Section modulus about 3 axis", Math.min(p.S33Top, p.S33Bot)], ["S22", "Section modulus about 2 axis", Math.min(p.S22Left, p.S22Right)], ["R33", "Radius of Gyration about 3 axis", p.R33], ["R22", "Radius of Gyration about 2 axis", p.R22]];

@@ -41,6 +41,11 @@ public static partial class SdbSave
                 list.Add((what + ", as SAP2000's own auto wind load", e => e.SetAutoWindAsce7(p.Name, wind), null));
                 continue;
             }
+            if (kind == "wind" && d.Code == "ASCE 7-22" && Wind722(d, why) is { } w722)
+            {
+                list.Add((what + ", as SAP2000's own auto wind load", e => e.SetAutoWind722(p.Name, w722), null));
+                continue;
+            }
             if (kind == "wind" && sap is "Eurocode1 2005" or "IS875-1987" or "IS 875-2015" && OtherWind(d, sap, why) is { } other)
             {
                 list.Add((what + ", as SAP2000's own auto wind load", e => e.SetAutoWindOther(p.Name, other), null));
@@ -101,6 +106,26 @@ public static partial class SdbSave
         return values;
     }
 
+    /// <summary>ASCE 7-22 wind in SAP2000's words (P12, P14b), or null with each value those saves did not place named.
+    /// The Engine's case 5 is SAP2000's Create All Cases; its case 2 at angle 0 with a positive e1 is SAP2000's 2x(+e1),
+    /// which keeps e2 0. SAP2000's across-wind Cps keep their 0.8 and 0.5 (the Engine has none).</summary>
+    static SdbEdits.SdbWind722? Wind722(LateralDef d, List<string> why)
+    {
+        double Need(string key) { if (Number(d, key) is { } v) return v; why.Add($"{key} {Value(d, key)} (not a number)"); return 0; }
+        if (Value(d, "Width").Length > 0) why.Add($"the exposure width {Value(d, "Width")} (the saves kept SAP2000's width from the diaphragms)");
+        foreach (var key in new[] { "TopStory", "BottomStory" }) if (Value(d, key).Length > 0) why.Add($"{key} {Value(d, key)} (the saves kept SAP2000's own top and bottom)");
+        var speed = Number(d, "Speed");
+        double? mph = speed is not { } s ? null : Value(d, "SpeedUnit").ToLowerInvariant() switch { "mph" => s, "m/s" => s / 0.44704, "km/h" => s / 1.609344, _ => null };
+        if (mph is null) why.Add($"the wind speed {Value(d, "Speed")} {Value(d, "SpeedUnit")}");
+        double angle = Need("Angle"), cpw = Need("Cpw"), cpl = Need("Cpl"), ke = Need("Ke"), kzt = Need("Kzt"), g = Need("G"), kd = Need("Kd"), e1 = Need("ASCEe1"), e2 = Need("ASCEe2");
+        if (Math.Abs(g - kd) > 1e-12) why.Add($"G {Value(d, "G")} and Kd {Value(d, "Kd")} apart (P14b changed both alike, so which place is which is not shown)");
+        var @case = Value(d, "ASCECase").Trim();
+        var sapCase = @case == "5" ? 13 : @case == "2" && angle == 0 && e1 > 0 ? 3 : 0;
+        if (sapCase == 0) why.Add($"ASCE case {@case} at angle {Value(d, "Angle")} (the saves showed Create All Cases and 2x(+e1) only)");
+        if (sapCase == 3) e2 = 0;
+        return why.Count > 0 ? null : new(angle, mph!.Value, Value(d, "Exposure"), ke, kzt, g, sapCase, e1, e2, cpw, cpl);
+    }
+
     /// <summary>Eurocode 1 2005 or IS 875 wind in SAP2000's words (P12 and P14, 2026-12-14), or null with each value those
     /// saves did not place named in <paramref name="why"/>. SAP2000 keeps the speed in m/s.</summary>
     static SdbEdits.SdbWindOther? OtherWind(LateralDef d, string sap, List<string> why)
@@ -123,8 +148,15 @@ public static partial class SdbSave
         if (category == 0) why.Add($"terrain category {Value(d, "Category")} (P14 showed 2 and 3: a save with another category is missing)");
         double k1 = Need("k1"), k3 = Need("k3");
         // IS 875-2015's importance factor (k4) kept SAP2000's 1.15 in P12 and P14; its place is not shown. IS875-1987 has none.
-        if (sap == "IS 875-2015" && Number(d, "k4") is var k4 && (k4 is null || Math.Abs(k4.Value - 1.15) > 1e-9)) why.Add($"k4 {Value(d, "k4")} (SAP2000's importance factor: the saves kept 1.15, a save with another is missing)");
-        return why.Count > 0 ? null : new(sap, angle, cpw, cpl, ms!.Value, category, K1: k1, K3: k3);
+        // IS 875-2015's importance factor (k4): SAP2000's list 1.00, 1.15, 1.30 kept by place, 1.15 (P12) and 1.30 (P14b) seen.
+        var importance = 2;
+        if (sap == "IS 875-2015")
+        {
+            var k4 = Number(d, "k4");
+            importance = k4 is { } k && Math.Abs(k - 1.15) < 1e-9 ? 2 : k4 is { } k2 && Math.Abs(k2 - 1.3) < 1e-9 ? 3 : 0;
+            if (importance == 0) why.Add($"k4 {Value(d, "k4")} (SAP2000's importance factor list is 1.00, 1.15, 1.30; the saves showed 1.15 and 1.30)");
+        }
+        return why.Count > 0 ? null : new(sap, angle, cpw, cpl, ms!.Value, category, K1: k1, K3: k3, ImportanceClass: importance);
     }
 
     /// <summary>ASCE 7-16 seismic in SAP2000's words, or null with each value no save shows named. Every save (sap-cmd2
