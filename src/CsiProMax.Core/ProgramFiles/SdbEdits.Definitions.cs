@@ -323,7 +323,7 @@ public sealed partial class SdbEdits
     {
         if (!Is(link, "NLLINKPROPARRAY", 5)) return false;
         var t = LinkTemplate();
-        foreach (var f in new[] { 3, 6, 10, 12 }) if (!link.Items![f].Bytes.AsSpan().SequenceEqual(t.Items![f].Bytes)) return false;
+        foreach (var f in new[] { 3, 6, 10, 12 }) if (!Written(link.Items![f]).AsSpan().SequenceEqual(Written(t.Items![f]))) return false;
         if (link.Field("Fixed")!.Items!.Any(v => v.Number != 0) || link.Field("Nonlinear")!.Items!.Any(v => v.Number != 0)) return false;
         int[] diagonal = [0, 2, 5, 9, 14, 20];
         for (var i = 0; i < 21; i++)
@@ -347,7 +347,28 @@ public sealed partial class SdbEdits
         {
             Kind = Kind.Record, Class = "NLLINKPROPARRAY", Format = 5,
             Items = [Text("Name"), Text("Guid"), Text("Notes"), Raw(LinkA), Doubles("Stiffness", 21), Doubles("Damping", 21), Raw(LinkB),
-                Bytes("Dofs"), Bytes("Fixed"), Bytes("Nonlinear"), Raw(LinkC), new Value { Kind = Kind.Int32, Name = "Color", Number = 8421504 }, Raw(LinkD)],
+                Bytes("Dofs"), Bytes("Fixed"), Bytes("Nonlinear"), LinkCGroup(), new Value { Kind = Kind.Int32, Name = "Color", Number = 8421504 }, Raw(LinkD)],
+        };
+    }
+
+    /// <summary>A value's bytes as the file holds them.</summary>
+    static byte[] Written(Value v)
+    {
+        using var s = new MemoryStream();
+        RecordReader.Write(v, s);
+        return s.ToArray();
+    }
+
+    /// <summary>LinkC's 2075 bytes as the layout reads them: 2068 bytes, a list of bytes (one 0 in z004; none in the link
+    /// of sap2000-objects part 3, 2026-12-04, which is why it is read as a list) and one byte.</summary>
+    static Value LinkCGroup()
+    {
+        var all = new byte[LinkC.Size];
+        foreach (var (at, hex) in LinkC.Runs) Convert.FromHexString(hex).CopyTo(all, at);
+        return new Value
+        {
+            Kind = Kind.Group,
+            Items = [new Value { Kind = Kind.Raw, Bytes = all[..2068] }, new Value { Kind = Kind.List, Rows = 1, Columns = 1, Items = [new Value { Kind = Kind.Byte, Number = 0 }] }, new Value { Kind = Kind.Raw, Bytes = all[2074..] }],
         };
     }
 

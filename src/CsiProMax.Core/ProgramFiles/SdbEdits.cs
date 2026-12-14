@@ -2899,6 +2899,10 @@ public sealed partial class SdbEdits
         // gone (0.4.115 every-command test on P01: D1_CPM-Roof's joints after the template's objects were deleted).
         if ((root.Field("ConstraintJoints")?.Items ?? []).Any(x => x.Field("Point")?.Number == place))
             throw Refused($"deleting joint {points[place - 1].Items![JName].Text}, which is in a constraint, with its objects; no SAP2000 26.3 save shows a constrained joint deleted");
+        // Link objects name their joints by place (sap2000-objects part 3, read since 2026-12-14); no save shows them
+        // renumbered when a joint goes, so a model with links keeps every joint.
+        if (root.Field("Links")?.Items is { Count: > 0 })
+            throw Refused($"deleting joint {points[place - 1].Items![JName].Text} in a model with link objects; no SAP2000 26.3 save shows the links' joints renumbered");
         points.RemoveAt(place - 1);
         Recount("Points");
         void Down(Value? v) { if (v is not null && v.Number > place) v.Number--; }

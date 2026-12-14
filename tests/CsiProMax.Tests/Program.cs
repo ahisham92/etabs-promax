@@ -999,6 +999,7 @@ foreach (var (name, body) in RunMonitorTests.All()) Test(name, body);
 foreach (var (name, body) in CsiToolsTests.All()) Test(name, body);
 foreach (var (name, body) in ToolProgramsTests.All()) Test(name, body);
 foreach (var (name, body) in SdbCommandFixTests.All()) Test(name, body);
+foreach (var (name, body) in SdbSilentDropTests.All()) Test(name, body);
 foreach (var (name, body) in DesktopMcpTests.All()) Test(name, body);
 foreach (var (name, body) in CsiFieldStepsTests.All()) Test(name, body);
 foreach (var (name, body) in TesterBugTests.All()) Test(name, body);
@@ -1264,7 +1265,9 @@ foreach (var (name, body) in SdbModelTests.All()) Test(name, body);
 foreach (var (name, body) in SdbEditsTests.All()) Test(name, body);
 foreach (var (name, body) in SdbCommandCaptureTests.All()) Test(name, body);
 foreach (var (name, body) in SdbSolidTests.All()) Test(name, body);
+foreach (var (name, body) in SdbFoundationTests.All()) Test(name, body);
 foreach (var (name, body) in SdbKindCaptureTests.All()) Test(name, body);
+foreach (var (name, body) in SdbCurveTests.All()) Test(name, body);
 
 var failed = 0;
 // ---- SAP2000 ----
