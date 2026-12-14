@@ -23,6 +23,23 @@ static class EdbStripsTests
             Check(!s.Design && !s.IgnorePT, $"design {s.Design}, ignore PT {s.IgnorePT}");
         });
 
+        // S1 (2026-12-14): ETABS 23.2's own lines for CPM-SA (No Design) and CPM-SB (Column, Design Yes, Ignore PT Yes).
+        const string S1Sa = "SLABSTRIPDESIGNOVERWRITES \"CPM-SA\" \"Story2\" LAYER \"A\" RLLF 1 DESIGN \"No\" REBARMAT \"A615Gr60\" COVERTYPE \"Preferences\"";
+        const string S1Sb = "SLABSTRIPDESIGNOVERWRITES \"CPM-SB\" \"Story2\" LAYER \"A\" DESIGNTYPE \"Column\" RLLF 1 DESIGN \"Yes\" IGNOREPT \"Yes\" REBARMAT \"A615Gr60\" COVERTYPE \"Preferences\"";
+
+        yield return ("strips: No Design and Ignore PT Yes written as ETABS 23.2 wrote CPM-SA and CPM-SB (S1), and read back", () =>
+        {
+            var m = Model();
+            m.Materials.Add(new Material { Name = "A615Gr60" });
+            SlabDefs.SetStrip(m, "CPM-SA", "Story2", "A", [[0, 0], [12000, 0]], 1000, 1000, "No Design", true, true, "A615Gr60", 1);
+            SlabDefs.SetStrip(m, "CPM-SB", "Story2", "A", [[0, 6000], [12000, 6000]], 1000, 1000, "Column", true, true, "A615Gr60", 1);
+            var lines = OverwriteLines(m);
+            Check(lines.SequenceEqual([S1Sa, S1Sb]), string.Join(" | ", lines));
+            var (sa, sb) = (SlabDefs.Strips(m)[0], SlabDefs.Strips(m)[1]);
+            Check(sa.DesignType == "No Design" && !sa.Design && !sa.IgnorePT, $"CPM-SA {sa.DesignType} {sa.Design} {sa.IgnorePT}");
+            Check(sb.DesignType == "Column" && sb.Design && sb.IgnorePT, $"CPM-SB {sb.DesignType} {sb.Design} {sb.IgnorePT}");
+        });
+
         yield return ("strips: a strip defined again keeps its place, its lines and its overwrites line", () =>
         {
             var m = Model();
@@ -37,6 +54,7 @@ static class EdbStripsTests
         });
 
         var base0 = Path.Combine(Tonight, "bases", "00-base.EDB");
+        foreach (var t in S1(base0)) yield return t;
         var e2 = Path.Combine(Tonight, "results", "E2", "E2.e2k");
         var e4 = Path.Combine(Tonight, "results", "E4", "E4.e2k");
         if (!File.Exists(base0) || !File.Exists(e2) || !File.Exists(e4)) yield break;
@@ -84,6 +102,33 @@ static class EdbStripsTests
             // E4: CPM-SA3/SB3 keep standing with nothing; CPM-SA4 43/4 -> 43/3, CPM-SA5 43/5 -> 43/4 (here ST4 and ST5 are 2 and 3).
             var got = string.Join(" ", joints.Select(Links));
             Check(got == "1:43/1 1:43/1 0:none/none 0:none/none 1:43/2 1:43/2 1:43/3 1:43/3", got);
+        });
+    }
+
+    /// <summary>S1's two strips made by the writer on 00-base (CPM-SA No Design, CPM-SB Ignore PT Yes) read back as
+    /// ETABS 23.2's own S1 text export, and S1's .EDB itself read as the same lines.</summary>
+    static IEnumerable<(string, Action)> S1(string base0)
+    {
+        var s1 = Path.Combine(Tonight, "results", "S1", "S1-strips-nodesign-ignorept");
+        if (!File.Exists(base0) || !File.Exists(s1 + ".EDB") || !File.Exists(s1 + ".e2k")) yield break;
+        List<string> Etabs() => OverwriteLines(File.ReadAllLines(s1 + ".e2k")).Where(l => l.Contains("\"CPM-S")).ToList();
+
+        yield return ("edb edits: strip No Design and Ignore PT Yes read back as ETABS 23.2 wrote them (S1)", () =>
+        {
+            var model = ProgramModel.Open(base0);
+            var e = new EdbEdits(model);
+            foreach (var (name, y) in new[] { ("CPM-SA", 5000.0), ("CPM-SB", 7000.0) })
+                e.AddStrip(name, e.AddJoint(0, y, 6000), e.AddJoint(12000, y, 6000), 1000, 1000);
+            e.SetStripOverwrites("CPM-SA", false, 1, "A615Gr60", "No Design", false);
+            e.SetStripOverwrites("CPM-SB", false, 1, "A615Gr60", "Column", true, true);
+            var ours = ReadBack(model, out _);
+            Check(ours.SequenceEqual(Etabs()), "ours: " + string.Join(" | ", ours) + " / ETABS: " + string.Join(" | ", Etabs()));
+        });
+
+        yield return ("edb reader: S1's strips No Design and Ignore PT Yes give ETABS 23.2's own lines", () =>
+        {
+            var ours = OverwriteLines(EdbModel.E2k(ProgramFile.Read(s1 + ".EDB")).Split('\n')).Where(l => l.Contains("\"CPM-S")).ToList();
+            Check(ours.SequenceEqual(Etabs()), "ours: " + string.Join(" | ", ours) + " / ETABS: " + string.Join(" | ", Etabs()));
         });
     }
 

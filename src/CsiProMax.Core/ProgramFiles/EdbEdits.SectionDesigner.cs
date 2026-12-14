@@ -391,7 +391,7 @@ public sealed partial class EdbEdits
     /// 23.2 saved it (0.064 m) is its layer A twin's (0.048 m) plus the preferences' bar (16 mm).</summary>
     public void SetStripOverwrites(string name, bool layerB, double llrf, string rebarMaterial) => SetStripOverwrites(name, layerB, llrf, rebarMaterial, "Column", true);
 
-    public void SetStripOverwrites(string name, bool layerB, double llrf, string rebarMaterial, string designType, bool design)
+    public void SetStripOverwrites(string name, bool layerB, double llrf, string rebarMaterial, string designType, bool design, bool ignorePT = false)
     {
         var strips = List(ObjectsSection, StripList, "strips");
         var strip = strips.FirstOrDefault(s => s.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The file has no strip {name}.");
@@ -413,7 +413,7 @@ public sealed partial class EdbEdits
         }
         SetDouble(f[37], llrf);
         f[14].Number = at + 1;
-        SetStripDesign(f, name, designType, design);
+        SetStripDesign(f, name, designType, design, ignorePT);
         Changed();
     }
 
