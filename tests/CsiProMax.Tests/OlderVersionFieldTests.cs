@@ -33,6 +33,25 @@ static class OlderVersionFieldTests
             Check(rows!.All(r => !r.ContainsKey("")), "a nameless field is not carried");
         });
 
+        yield return ("older programs: Program Control is never carried, and its current units are not a model difference (safe-PT-SL, Ehab 2026-12-13)", () =>
+        {
+            // SAFE 20.1 gave the model as "lb, in, F" and the Engine's copy as "kip, in, F"; carrying the row back made
+            // SAFE set every concrete frame design preference to its defaults (147 differences).
+            TableCarry.Table Control(string units) => new(["ProgramName", "Version", "CurrUnits", "ConcFrmCode"], [["SAFE", "20.1.0", units, "ACI 318-19"]]);
+            var carried = TableCarry.Measure("safe", new Dictionary<string, TableCarry.Table> { ["Program Control"] = Control("lb, in, F") },
+                new Dictionary<string, TableCarry.Table> { ["Program Control"] = Control("kip, in, F") });
+            Check(carried.Count == 0, "nothing of Program Control is carried: " + string.Join(", ", carried.Rows.Keys));
+            TableData D(string units) => new(["ProgramName", "CurrUnits"], [["SAFE", units]]);
+            var off = RealModelField.Compare(new(StringComparer.OrdinalIgnoreCase) { ["Program Control"] = D("lb, in, F") }, new(StringComparer.OrdinalIgnoreCase) { ["Program Control"] = D("kip, in, F") }, model: true);
+            Check(off.Count == 0, "the program's current units are not compared: " + string.Join(" | ", off));
+        });
+
+        yield return ("older programs: a definitions table with Summary in its name is the model's, not a result (gap F12, Ehab 2026-12-13)", () =>
+        {
+            Check(!RealModelField.IsResult("Frame Section Property Definitions - Summary"), "SAFE's frame section summary is a model table");
+            Check(RealModelField.IsResult("Base Reactions") && RealModelField.IsResult("Story Drifts"), "result tables are still results");
+        });
+
         yield return ("older programs: SAP2000's own ALL group and DEFAULT pattern match its All and Default after the open", () =>
         {
             TableData T(string f, params string[] v) => new([f, "Color"], v.Select(x => new[] { x, "Red" }).ToList());
@@ -126,7 +145,7 @@ static class OlderVersionFieldTests
             var rebuild = File.ReadAllText(Path.Combine(root, "src/CsiProMax.Assistant/Safe/F2kRebuild.cs"));
             Check(story.Contains("public static string Datum(dynamic m, double level)") && story.Contains("\"modeldatum\"") && story.Contains("\"griddefinitionsgeneral\""), "SafeStory.Datum sets the grid's Model Datum, the table taken from the program's list");
             Check(scratch.Contains("SafeStory.Datum(m, level.Value)"), "the blank SAFE model takes the datum after its story");
-            Check(rebuild.Contains("one_by_one_refused") && rebuild.Contains("staged.Add((have.Key, fields, rows.Count, data))"), "a refused one apply goes again table by table");
+            Check(rebuild.Contains("one_by_one_refused") && rebuild.Contains("staged.Add(new Staged(have.Key, fields, rows.Count, data))") && rebuild.Contains("ApplyInParts(e, \"import the file's tables\", staged, before, wholeRefused: true"), "a refused one apply goes again in parts");
             Check(scratch.Contains("F2kRebuild.ImportVerdict(tables)"), "the floor failure carries the import's verdict, not the table list");
             var tables = new System.Text.Json.Nodes.JsonObject
             {

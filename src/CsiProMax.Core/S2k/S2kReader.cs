@@ -39,6 +39,20 @@ public static partial class S2kReader
         t.TryGetValue(name, out var rows) ? rows : [];
 
     private static string S(Dictionary<string, string> row, string key, string fallback = "") => row.TryGetValue(key, out var v) ? v : fallback;
+
+    /// <summary>
+    /// The constraint type of a row of Joint Constraint Assignments: its Type field when the file has one (CSI ProMax
+    /// wrote it up to 0.4.115), else the type whose Constraint Definitions table names the constraint. SAP2000 24's own
+    /// export has no Type field and SAP2000 24 refuses a row that has one (gap S8 of the 0.4.114 rerun, Ehab 2026-12-13).
+    /// </summary>
+    private static Func<Dictionary<string, string>, string> ConstraintTypeOf(Func<string, List<Dictionary<string, string>>> use)
+    {
+        var byName = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var type in ExtrasDefs.ConstraintTypes)
+            foreach (var r in use("CONSTRAINT DEFINITIONS - " + type.ToUpperInvariant()))
+                byName.TryAdd(S(r, "Name"), type);
+        return r => S(r, "Type") is { Length: > 0 } t ? t : byName.GetValueOrDefault(S(r, "Constraint"), "");
+    }
     private static double D(Dictionary<string, string> row, string key, double fallback = 0) =>
         row.TryGetValue(key, out var v) && double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : fallback;
     private static bool Yes(Dictionary<string, string> row, string key) => S(row, key).Equals("Yes", StringComparison.OrdinalIgnoreCase);
@@ -579,7 +593,8 @@ public static partial class S2kReader
         Dictionary<string, (string Label, string Story)> areaAt, Dictionary<string, List<string>> areaJoints, List<string> stories,
         Func<string, PointAssign> pointOf, List<string> notes)
     {
-        var members = use("JOINT CONSTRAINT ASSIGNMENTS").Where(r => S(r, "Type").Equals("Diaphragm", StringComparison.OrdinalIgnoreCase))
+        var typeOf = ConstraintTypeOf(use);
+        var members = use("JOINT CONSTRAINT ASSIGNMENTS").Where(r => typeOf(r).Equals("Diaphragm", StringComparison.OrdinalIgnoreCase))
             .GroupBy(r => S(r, "Constraint")).ToDictionary(g => g.Key, g => g.Select(r => S(r, "Joint")).Where(joints.ContainsKey).ToHashSet(StringComparer.OrdinalIgnoreCase), StringComparer.Ordinal);
         use("CONSTRAINT DEFINITIONS - DIAPHRAGM");
         var byJoint = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
