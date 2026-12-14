@@ -4207,6 +4207,26 @@ public sealed partial class EdbEdits
     }
 
     /// <summary>A straight CurveData from one end to the other: its X, Y and Z lists hold the two ends.</summary>
+    /// <summary>A straight frame made a circular arc through (x, y, z), as F1's CPM-CB1 (ETABS 23.2 Ultimate, 2026-12-14):
+    /// its CurveData's type 0 -> 1, point count 2 -> 3, the arc's point after the two ends; nothing else in the record.</summary>
+    public void SetFrameCircularCurve(string frame, double x, double y, double z)
+    {
+        var f = Find(List(ObjectsSection, FrameList, "frames"), FName, frame, "frame", "Frame", 17).Items!;
+        var curve = f[FCurve];
+        if (!Is(curve, "CurveData", 1) || curve.Items![0].Number != 0 || curve.Items[3].Number != 2 || curve.Items[4].Items?.Count != 2)
+            throw Refused($"a curve on frame {frame}, which is not a straight frame of two points");
+        curve.Items[0].Number = 1;
+        curve.Items[3].Number = 3;
+        foreach (var (k, v) in new[] { (4, x), (5, y), (6, z) })
+        {
+            var list = curve.Items[k].Items!;
+            var p = list[^1].Clone();
+            SetDouble(p, v);
+            list.Add(p);
+        }
+        Changed();
+    }
+
     static void StraightCurve(Value curve, double x1, double y1, double z1, double x2, double y2, double z2)
     {
         if (!Is(curve, "CurveData", 1) || curve.Items![4].Items?.Count != 2 || curve.Items[5].Items?.Count != 2 || curve.Items[6].Items?.Count != 2)

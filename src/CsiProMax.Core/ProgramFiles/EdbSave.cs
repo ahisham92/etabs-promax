@@ -2206,6 +2206,7 @@ public static partial class EdbSave
         // Active degrees of freedom and the merge tolerance (EdbSave.Options2.cs).
         OptionPlan(was, now, lineDiffs, takenLines, Do);
         LlrfPlan(was, now, lineDiffs, takenLines, Do, No);
+        CurvePlan(was, now, (l, st) => names.Frames.GetValueOrDefault((l, st)) ?? newFrames.GetValueOrDefault((l, st)), Do);
         foreach (var (text, w) in engineOnly)
         {
             if (w.Count < 2 || takenLines.Contains(text)) continue;

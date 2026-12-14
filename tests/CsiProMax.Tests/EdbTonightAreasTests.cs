@@ -106,6 +106,29 @@ static class EdbTonightAreasTests
                 }
                 finally { foreach (var f in new[] { copy, copy + ".1.EDB", copy + ".2.EDB" }) File.Delete(f); }
             });
+        if (Environment.GetEnvironmentVariable("CPM_EDB_SAMPLES") is { Length: > 0 } samples3 && File.Exists(Path.Combine(root, "F1", "F1.EDB")))
+            yield return ("edb save: a beam made a circular arc through a third point is F1's CPM-CB1 (curve type 1, three points; ETABS 23.2 Ultimate)", () =>
+            {
+                var copy = Path.Combine(Path.GetTempPath(), "cpm-cb-" + Guid.NewGuid().ToString("N") + ".EDB");
+                File.Copy(Path.Combine(samples3, "edits", "00-base.EDB"), copy);
+                try
+                {
+                    var m = EdbSave.Open(copy);
+                    var z = m.Elevation(m.StoryIndex("Story2"));
+                    var beam = m.AddFrame(new(40000, 0, z), new(46000, 0, z), "ConcBm");
+                    var r = EdbSave.Save(copy, m, copy + ".1.EDB");
+                    if (!r.Written) throw new Exception("beam not written: " + string.Join(" | ", r.Refused));
+                    var m2 = EdbSave.Open(copy + ".1.EDB");
+                    (m2.Curves ??= []).Add(new CurveData { Kind = "line", Label = beam.Label, Story = "Story2", Type = "Circular Curve", Points = [[40000, 0, z], [46000, 0, z], [43000, 1000, z]] });
+                    var r2 = EdbSave.Save(copy + ".1.EDB", m2, copy + ".2.EDB");
+                    if (!r2.Written) throw new Exception("curve not written: " + string.Join(" | ", r2.Refused));
+                    Value Curve(string f, Func<Value, bool> which) => ProgramModel.ReadOnly(ProgramFile.Read(f)).Section(4).Items![1].Items!.Single(which).Field("Curve")!;
+                    var ours = Curve(copy + ".2.EDB", x => x.Field("Curve")!.Items![0].Number == 1);
+                    var theirs = Curve(Path.Combine(root, "F1", "F1.EDB"), x => x.Items![1].Text == "CPM-CB1");
+                    if (Full(ours) != Full(theirs)) throw new Exception($"curve {Full(ours)} / ETABS's {Full(theirs)}");
+                }
+                finally { foreach (var f in new[] { copy, copy + ".1.EDB", copy + ".2.EDB" }) File.Delete(f); }
+            });
     }
 
     static string Show(Value v) => v.Items is { } l ? "[" + string.Join(",", l.Take(12).Select(Show)) + (l.Count > 12 ? ",.." : "") + "]" : v.Kind is RecordLayouts.Kind.Double or RecordLayouts.Kind.Single ? v.Double.ToString("R") : v.Kind == RecordLayouts.Kind.Text ? v.Text : v.Number.ToString();

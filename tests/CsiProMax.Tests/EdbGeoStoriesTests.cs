@@ -201,7 +201,9 @@ static class EdbGeoStoriesTests
             File.Delete(output);
             var said = Joined(r.Refused);
             Check(!r.Written, "written");
-            Check(said.Contains("curving beam B1 at Story2 (Circular Curve through 3 points)", StringComparison.Ordinal), said);
+            // A level beam's circular arc is written since F1 (ETABS 23.2 Ultimate, 2026-12-14: CurveData type 1), so it is no
+            // longer named; the floor edge's curve and the user mesh still are.
+            Check(!said.Contains("curving beam B1 at Story2", StringComparison.Ordinal), said);
             Check(said.Contains("curving edge 1 of floor F1 at Story2", StringComparison.Ordinal), said);
             Check(said.Contains("a user mesh on floor F1 at Story2 (4 points, 1 quads", StringComparison.Ordinal), said);
             Check(!said.Contains("LINECURVEDATA", StringComparison.Ordinal) && !said.Contains("AREAUSERMESH", StringComparison.Ordinal), "lines listed instead: " + said);

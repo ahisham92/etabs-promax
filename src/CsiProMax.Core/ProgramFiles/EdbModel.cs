@@ -165,6 +165,7 @@ public static partial class EdbModel
             SectionCuts();
             PointAssigns();
             LineAssigns();
+            LineCurves();
             FrameHinges();
             AreaAssigns();
             LinkAssigns();

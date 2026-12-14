@@ -16,6 +16,28 @@ public static partial class EdbSave
     /// GeometryRefusals.</summary>
     static readonly string[] GeometryWords = ["LINECURVEDATA", "AREACURVEDATA", "AREAUSERMESH"];
 
+    /// <summary>A beam made a circular arc through a third point (Edit > Edit Frames > Modify/Show Frame Type), as ETABS
+    /// 23.2 Ultimate kept F1's CPM-CB1 (2026-12-14): only the frame's CurveData changes, type 1 with the I end, the J end
+    /// and the arc's point (EdbEdits.SetFrameCircularCurve). A level beam that had no curve; other kinds are named.</summary>
+    static bool WritableCurve(StructuralModel now, CurveData c)
+    {
+        if (c.Kind != "line" || c.Type != "Circular Curve" || c.Points.Count != 3 || c.Extra.Count > 0) return false;
+        if (now.Lines.Find(l => l.Label == c.Label) is not { Kind: LineKind.Beam } line || now.Point(line.PointI) is not { } i || now.Point(line.PointJ) is not { } j) return false;
+        static bool At(double[] p, double x, double y) => Math.Abs(p[0] - x) <= 1e-6 && Math.Abs(p[1] - y) <= 1e-6;
+        return At(c.Points[0], i.X, i.Y) && At(c.Points[1], j.X, j.Y) && c.Points.All(p => Math.Abs(p[2] - c.Points[0][2]) <= 1e-6);
+    }
+
+    static void CurvePlan(StructuralModel was, StructuralModel now, Func<string, string, string?> frame, Action<string, Action<EdbEdits>> Do)
+    {
+        var had = (was.Curves ?? []).Where(c => c.Kind == "line").Select(c => (c.Label, c.Story)).ToHashSet();
+        foreach (var c in (now.Curves ?? []).Where(c => c.Kind == "line" && !had.Contains((c.Label, c.Story)) && WritableCurve(now, c)))
+        {
+            var (label, story, p) = (c.Label, c.Story, c.Points[2]);
+            Do($"beam {label} at {story}: circular curve through ({string.Join(", ", p.Select(E2kText.Number))})",
+                e => e.SetFrameCircularCurve(frame(label, story) ?? throw new NotSupportedException($"a curve on {label} at {story}, a frame the file does not have"), p[0], p[1], p[2]));
+        }
+    }
+
     public static List<string> GeometryRefusals(StructuralModel was, StructuralModel now)
     {
         var said = new List<string>();
@@ -31,6 +53,7 @@ public static partial class EdbSave
         foreach (var (key, c) in b)
         {
             if (a.TryGetValue(key, out var old) && Text(old) == Text(c)) continue;
+            if (!a.ContainsKey(key) && WritableCurve(now, c)) continue; // CurvePlan writes it
             var what = c.Kind == "line" ? $"{Kind("line", c.Label)} {c.Label} at {c.Story}" : $"edge {c.Edge} of {Kind("area", c.Label)} {c.Label} at {c.Story}";
             said.Add($"{(a.ContainsKey(key) ? "changing the curve of" : "curving")} {what} ({c.Type} through {c.Points.Count} points) is not written into the .EDB by the Engine yet: {noCurve}");
         }
