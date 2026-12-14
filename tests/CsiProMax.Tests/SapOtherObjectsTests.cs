@@ -80,7 +80,16 @@ static class SapOtherObjectsTests
             Says(HandTools.All, "define_work_plane", new { name = "WP1", points = new[] { new[] { 0.0, 0, 0 }, new[] { 6.0, 0, 0 }, new[] { 0.0, 6, 3 } } }, "SAP2000 has no work planes");
             Says(EditTools.All, "relabel_objects", new { }, "Edit > Change Labels");
             Says(EtabsObjectTools.All, "add_links", new { links = new[] { new[] { 0.0, 0, 6, 0 } }, stories = new[] { beam.Story } }, "draw_sap_object");
-            Says(EtabsObjectTools.All, "set_curve", new { @object = beam.Label + "@" + beam.Story, type = "Circular Curve", through = new[] { new[] { 3.0, 0.3 } } }, "Draw Curved Frame");
+            // SAP2000's curved frames are Circular Arc - 3rd Point Coords (sap-kinds-am V01): ETABS's types, floor edges and
+            // spline tension are not SAP2000's, and its two other types have no save yet.
+            Says(EtabsObjectTools.All, "set_curve", new { @object = beam.Label + "@" + beam.Story, type = "Circular Curve", through = new[] { new[] { 3.0, 0.3 } } }, "SAP2000 has no 'Circular Curve' curve type");
+            foreach (var t in new[] { "Straight Line", "Multilinear Curve", "Spline Curve", "Bezier Curve" })
+                Says(EtabsObjectTools.All, "set_curve", new { @object = beam.Label + "@" + beam.Story, type = t }, "SAP2000 has no");
+            Says(EtabsObjectTools.All, "set_curve", new { @object = beam.Label + "@" + beam.Story, type = "Circular Arc - 3rd Point Coords", through = new[] { new[] { 3.0, 0.3, 3.2 } }, edge = 1 }, "SAP2000 has no floor edge curves");
+            Says(EtabsObjectTools.All, "set_curve", new { @object = beam.Label + "@" + beam.Story, type = "Circular Arc - 3rd Point Coords", through = new[] { new[] { 3.0, 0.3, 3.2 } }, tension = 1 }, "SAP2000 has no spline tension");
+            Says(EtabsObjectTools.All, "set_curve", new { @object = beam.Label + "@" + beam.Story, type = "Parabolic Arc - 3rd Point Coords", through = new[] { new[] { 3.0, 0.3, 3.2 } } }, "no SAP2000 26.3 save shows");
+            Says(EtabsObjectTools.All, "set_curve", new { @object = beam.Label + "@" + beam.Story, type = "Circular Arc - Planar Point & Radius", through = new[] { new[] { 3.0, 0.3, 3.2 } } }, "no SAP2000 26.3 save shows");
+            Says(EtabsObjectTools.All, "set_curve", new { @object = beam.Label + "@" + beam.Story, type = "Circular Arc - 3rd Point Coords", through = new[] { new[] { 3.0, 0.3 } } }, "one 'through' point [x, y, z]");
             var etabs = new OfflineEtabs(Templates.ConcreteFrame("Etabs", [6, 5], [4], 2, 3.2));
             HandTools.All.Single(x => x.Name == "define_work_plane").Invoke(JsonDocument.Parse("""{"name":"WP1","points":[[0,0,0],[6,0,0],[0,6,3]]}""").RootElement, etabs);
             Check(etabs.Model.WorkPlanes?.Exists(w => w.Name == "WP1") == true, "an ETABS model lost its work plane");
