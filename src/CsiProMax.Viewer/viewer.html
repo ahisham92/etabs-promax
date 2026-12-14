@@ -7544,11 +7544,133 @@ async function hmOverwrites(kind) {
   const table = t.length > 1 ? t.find(x => (col ? /Column/ : /Beam/).test(x)) || t[0] : t[0];
   return hmAssignTable(table, slab ? "Area" : "Frame", `${table.replace(/ - .*$/, "").replace(/^Overwrites$/, d.name + " Overwrites")} for ${d.code || table.replace(/^.* - /, "")}`);
 }
+// ETABS 23.2's own Analyze option forms, as pictured in field/reference-forms/etabs/Analyze/03-06 and 14-30 (forms recount
+// 2026-12-14): Active Degrees of Freedom (Full 3D, XZ Plane, YZ Plane, No Z Rotation pictures and UX..RZ), Advanced SAPFire
+// Options, Design and Response Recovery Options, Automatic Mesh Options (for Floors), Automatic Rectangular Mesh Options
+// (for Walls) and Analysis Model for Nonlinear Hinges. Each keeps the program's table fields (forms-etabs.txt) and sends
+// only what changed through set_program_form. A count "Program Determined" is 0, as CSI's API takes 0 or less for it.
+// Value words no capture has shown yet (hinge damping K0 and Mixed, memory-mapped files back to Program Determined) are
+// refused by name at OK, never guessed.
+function etnOptionForm(f, was) {
+  const t = f.table, L = hmU().l, send = (d, values, label) => {
+    Object.keys(values).forEach(k => { if (String(values[k]) === String(was[k] ?? "")) delete values[k]; });
+    if (!Object.keys(values).length) return;
+    return submit(d, "set_program_form", {table: t, values}, () => hmSay(label + ": set."));
+  };
+  const note = text => `<fieldset><legend>Important Note</legend><div style="padding:4px 6px">${text}</div></fieldset>`;
+  const info = tip => `<span title="${esc(tip)}" style="display:inline-block;width:16px;height:16px;border-radius:8px;background:#4a6fa5;color:#fff;font:bold 11px serif;text-align:center;line-height:16px;cursor:help">i</span>`;
+  const cores = navigator.hardwareConcurrency || 4;
+  if (/Active Degrees of Freedom/i.test(t)) {
+    const dofs = ["UX", "UY", "UZ", "RX", "RY", "RZ"], yes = v => !/^(no|false|0)$/i.test(v || "yes");
+    const pic = (three) => `<svg width="74" height="58" viewBox="0 0 74 58"><g stroke="#333" fill="none" stroke-width="1.3">${three
+      ? `<path d="M6 50V14h40v36M26 50V14M6 14l18-10h40v36l-18 10M46 14l18-10M64 40V4M26 14l18-10M24 32h40M6 32h40l18-10"/>`
+      : `<path d="M10 50V10h54v40M37 50V10M10 30h54"/>`}<path d="M4 54h66" stroke-width="0.8"/></g></svg>`;
+    const fast = [["Full 3D", dofs, true], ["XZ Plane", ["UX", "UZ", "RY"], false], ["YZ Plane", ["UY", "UZ", "RX"], false], ["No Z Rotation", ["UX", "UY", "UZ", "RX", "RY"], true]];
+    const d = dialog("Active Degrees of Freedom", `<fieldset><legend>Building Active Degrees of Freedom</legend>
+      <div style="display:flex;justify-content:space-around;text-align:center">${fast.map(([n, on, three], i) => `<div><div>${n}</div><button type="button" data-fast="${i}" style="padding:4px;background:#eee">${pic(three)}</button></div>`).join("")}</div>
+      <div style="display:flex;justify-content:space-around;margin-top:10px">${dofs.map(k => `<label><input type="checkbox" data-d="${k}" ${yes(was[k]) ? "checked" : ""}> ${k}</label>`).join("")}</div></fieldset>`,
+      [["OK", d => { const v = {}; d.querySelectorAll("[data-d]").forEach(b => v[b.dataset.d] = b.checked ? "Yes" : "No"); Object.keys(v).forEach(k => { if (v[k] === (yes(was[k]) ? "Yes" : "No")) delete v[k]; }); if (!Object.keys(v).length) return; return submit(d, "set_program_form", {table: t, values: v}, () => hmSay("Active Degrees of Freedom: set.")); }], ["Cancel"]], {width: 420});
+    d.querySelectorAll("[data-fast]").forEach(b => b.onclick = () => { const on = fast[+b.dataset.fast][1]; d.querySelectorAll("[data-d]").forEach(c => c.checked = on.includes(c.dataset.d)); });
+    return true;
+  }
+  // Program Determined / User Specified / Machine Override, as both thread forms have it.
+  const pdus = (id, legend, field, shown, kind) => {
+    const v = was[field] ?? "", user = kind === "yn" ? /^(yes|no)$/i.test(v) : +v > 0;
+    const box = kind === "yn" ? `<select id="${id}V" ${user ? "" : "disabled"}>${opts(["Yes", "No"], user ? (/^no$/i.test(v) ? "No" : "Yes") : "Yes")}</select>` : `<input id="${id}V" type="number" min="1" value="${user ? esc(v) : ""}" ${user ? "" : "disabled"}>`;
+    return `<fieldset><legend>${legend}</legend><div style="display:grid;grid-template-columns:1fr 120px 20px;gap:5px 8px;align-items:center">
+      <label><input type="radio" name="${id}" value="p" ${user ? "" : "checked"}> Program Determined</label><input class="off" readonly value="${user ? "" : esc(shown)}"><span></span>
+      <label><input type="radio" name="${id}" value="u" ${user ? "checked" : ""}> User Specified</label>${box}<span></span>
+      <span style="padding-left:22px">Machine Override</span><input class="off" readonly value="None"><span>${info("A value set for this machine alone overrides the model's value; this machine sets none.")}</span></div></fieldset>`;
+  };
+  const wirePdus = (d, id) => d.querySelectorAll(`[name=${id}]`).forEach(r => r.onchange = () => { const u = q(d, `[name=${id}]:checked`).value === "u", b = q(d, "#" + id + "V"); b.disabled = !u; if (u && !b.value && b.tagName === "INPUT") b.value = cores; });
+  const readPdus = (d, id) => q(d, `[name=${id}]:checked`).value === "u" ? q(d, "#" + id + "V").value : "0";
+  if (/SAPFire/i.test(t)) {
+    const sv = was.SolverOpt || "Advanced", ap = was.AnalysisPro || "Auto";
+    const d = dialog("Advanced SAPFire Options", `<div style="display:flex;gap:10px"><fieldset style="flex:1;margin:0"><legend>Solver Options</legend>${[["Standard", "Standard Solver"], ["Advanced", "Advanced Solver"], ["Multithreaded", "Multi-threaded Solver"]].map(([k, n]) => `<label style="display:block;margin:4px"><input type="radio" name="sfS" value="${k}" ${k === sv ? "checked" : ""}> ${n}</label>`).join("")}</fieldset>
+        <fieldset style="flex:1;margin:0"><legend>Analysis Process Options</legend>${["Auto", "GUI Process", "Separate Process"].map(k => `<label style="display:block;margin:4px"><input type="radio" name="sfP" value="${k}" ${k === ap ? "checked" : ""}> ${k}</label>`).join("")}</fieldset></div>
+      <fieldset id="sfPar"><legend>Parallel Load Case Options</legend><div style="display:grid;grid-template-columns:1fr 120px;gap:5px 8px;align-items:center">
+        <label style="grid-column:1/3"><input type="checkbox" id="sfPC" ${+was.NumParallel > 1 ? "checked" : ""}> Run Load Cases in Parallel (Limited to 16 by license)</label>
+        <label style="padding-left:18px"><input type="radio" name="sfPA" value="all" ${+was.NumParallel > 1 ? "" : "checked"}> Use up to All Physical Cores</label><input class="off" readonly value="${cores}">
+        <label style="padding-left:18px"><input type="radio" name="sfPA" value="n" ${+was.NumParallel > 1 ? "checked" : ""}> Use up to a Fixed Number of Cores</label><input id="sfPN" type="number" min="1" max="16" value="${+was.NumParallel > 1 ? esc(was.NumParallel) : ""}">
+        <span style="padding-left:40px">Effective Number of Cores</span><input class="off" readonly id="sfPE" value="${cores}"></div></fieldset>
+      ${pdus("sfT", "Number of (Internal) Threads for Analysis", "NumAThreads", cores)}${pdus("sfF", "Maximum Size for Response Files (MB)", "MaxFileSize", 102399)}`,
+      [["OK", d => {
+        const v = {SolverOpt: q(d, "[name=sfS]:checked").value, AnalysisPro: q(d, "[name=sfP]:checked").value, NumAThreads: readPdus(d, "sfT"), MaxFileSize: readPdus(d, "sfF")};
+        if (v.SolverOpt === "Multithreaded" && v.AnalysisPro === "Separate Process") v.NumParallel = q(d, "#sfPC").checked ? (q(d, "[name=sfPA]:checked").value === "n" ? q(d, "#sfPN").value || "1" : String(Math.min(16, cores))) : "1";
+        return send(d, v, "Advanced SAPFire Options");
+      }], ["Cancel"]], {width: 520});
+    const par = () => { const on = q(d, "[name=sfS]:checked").value === "Multithreaded" && q(d, "[name=sfP]:checked").value === "Separate Process"; q(d, "#sfPar").disabled = !on; q(d, "#sfPar").style.opacity = on ? "" : ".55"; };
+    d.querySelectorAll("[name=sfS],[name=sfP]").forEach(r => r.addEventListener("change", par)); par(); wirePdus(d, "sfT"); wirePdus(d, "sfF");
+    return true;
+  }
+  if (/Design and Response Recovery/i.test(t)) {
+    const d = dialog("Design and Response Recovery Options", `${pdus("drD", "Number of Threads for Design", "NumDThreads", Math.max(1, Math.floor(cores / 2)))}${pdus("drR", "Number of Threads for Response Recovery", "NumRThreads", Math.max(1, Math.floor(cores / 2)))}
+      ${pdus("drM", "Use Memory-mapped Files for Design and Recovery", "UseMMFiles", "Yes", "yn")}
+      <fieldset><legend>Allow Model Differences When Merging Results</legend><div style="display:grid;grid-template-columns:1fr 120px 20px;gap:5px 8px;align-items:center"><label style="grid-column:1/4"><input type="checkbox" id="drA" ${/^yes$/i.test(was.AllowDiff || "") ? "checked" : ""}> Allow Model Differences</label>
+        <span style="padding-left:22px">Machine Override</span><input class="off" readonly value="None"><span>${info("A value set for this machine alone overrides the model's value; this machine sets none.")}</span></div></fieldset>`,
+      [["OK", d => {
+        const mm = q(d, "[name=drM]:checked").value === "u" ? q(d, "#drMV").value : null;
+        if (mm === null && /^(yes|no)$/i.test(was.UseMMFiles || "")) { formError(d, "Memory-mapped files back to Program Determined: the word ETABS 23.2 keeps for it is being captured; keep User Specified for now."); return false; }
+        const v = {NumDThreads: readPdus(d, "drD"), NumRThreads: readPdus(d, "drR"), AllowDiff: q(d, "#drA").checked ? "Yes" : "No"}; if (mm !== null) v.UseMMFiles = mm;
+        if (!was.AllowDiff && v.AllowDiff === "No") delete v.AllowDiff;
+        return send(d, v, "Design and Response Recovery Options");
+      }], ["Cancel"]], {width: 420});
+    ["drD", "drR", "drM"].forEach(id => wirePdus(d, id));
+    return true;
+  }
+  if (/Mesh Settings for Floors/i.test(t)) {
+    const rect = /^rect/i.test(was.MeshOpt || ""), yes = v => !/^no$/i.test(v || "Yes");
+    const d = dialog("Automatic Mesh Options (for Floors)", `<fieldset><legend>Mesh Options for Slabs</legend>
+        <label style="display:block;margin:4px"><input type="radio" name="mfO" value="General" ${rect ? "" : "checked"}> General Mesh</label>
+        <label style="display:block;margin:4px"><input type="radio" name="mfO" value="Rectangular" ${rect ? "checked" : ""}> Rectangular Mesh</label>
+        <label style="display:block;margin:4px 4px 4px 28px"><input type="checkbox" id="mfL" ${yes(was.Localized) ? "checked" : ""}> Use Localized Meshing</label>
+        <label style="display:block;margin:4px 4px 4px 28px"><input type="checkbox" id="mfM" ${yes(was.MergeJoints) ? "checked" : ""}> Merge Joints Where Possible</label>
+        <div class="gu" style="margin-top:10px"><span>Approximate Maximum Mesh Size</span><input id="mfS" type="number" step="any" value="${esc(was.MaxMeshSize || "")}"><span class="un">${L}</span></div></fieldset>
+      ${note("These settings apply to all slab-type shell objects in the model that use auto meshing.")}<div style="text-align:center"><button id="mfR" style="width:120px">Reset Defaults</button></div>`,
+      [["OK", d => { const r = q(d, "[name=mfO]:checked").value === "Rectangular", v = {MeshOpt: r ? "Rectangular" : "General", MaxMeshSize: q(d, "#mfS").value};
+        if (r) { v.Localized = q(d, "#mfL").checked ? "Yes" : "No"; v.MergeJoints = q(d, "#mfM").checked ? "Yes" : "No"; }
+        if (!(+v.MaxMeshSize > 0)) { formError(d, "The mesh size must be above 0."); return false; } return send(d, v, "Automatic Mesh Options (for Floors)"); }], ["Cancel"]], {width: 400});
+    const sync = () => { const r = q(d, "[name=mfO]:checked").value === "Rectangular"; ["#mfL", "#mfM"].forEach(x => { q(d, x).disabled = !r; if (!r) q(d, x).checked = true; }); };
+    d.querySelectorAll("[name=mfO]").forEach(r => r.onchange = sync); sync();
+    q(d, "#mfR").onclick = () => { q(d, "[name=mfO][value=General]").checked = true; sync(); q(d, "#mfS").value = +sapConv(4, {f: "kip", l: "ft"}, hmU(), 0, 1, 0).toPrecision(6); };
+    return true;
+  }
+  if (/Mesh Options for Walls/i.test(t)) {
+    const d = dialog("Automatic Rectangular Mesh Options (for Walls)", `<fieldset><legend>Mesh Size</legend><div class="gu"><span>Approximate Maximum Mesh Size</span><input id="mwS" type="number" step="any" value="${esc(was.MaxMeshSize || "")}"><span class="un">${L}</span></div></fieldset>
+      ${note("This setting applies to all wall-type shell objects in the model that use auto rectangular meshing.")}<div style="text-align:center"><button id="mwR" style="width:120px">Reset Defaults</button></div>`,
+      [["OK", d => { const v = {MaxMeshSize: q(d, "#mwS").value}; if (!(+v.MaxMeshSize > 0)) { formError(d, "The mesh size must be above 0."); return false; } return send(d, v, "Automatic Rectangular Mesh Options (for Walls)"); }], ["Cancel"]], {width: 400});
+    q(d, "#mwR").onclick = () => { q(d, "#mwS").value = +sapConv(4, {f: "kip", l: "ft"}, hmU(), 0, 1, 0).toPrecision(6); };
+    return true;
+  }
+  if (/Nonlinear Hinges/i.test(t)) {
+    const sep = /separate/i.test(was.ModelOpt || ""), damp = /initial/i.test(was.PropDampOpt || "") ? "K0" : /mixed/i.test(was.PropDampOpt || "") ? "M" : "KT";
+    const d = dialog("Analysis Model for Nonlinear Hinges", `<fieldset><legend></legend><label style="display:block;margin:6px"><input type="radio" name="nhM" value="WithinElements" ${sep ? "" : "checked"}> Model Hinges Within Elements</label>
+        <label style="display:block;margin:6px"><input type="radio" name="nhM" value="SeparateLink" ${sep ? "checked" : ""}> Model Hinges as Separate Link Elements  (Permits FNA)</label></fieldset>
+      <fieldset id="nhD"><legend>Stiffness-proportional Damping for Hinges in Link Elements</legend>
+        <label style="display:block;margin:5px"><input type="radio" name="nhK" value="K0" ${damp === "K0" ? "checked" : ""}> Proportional to Initial Stiffness  (K0)</label>
+        <label style="display:block;margin:5px"><input type="radio" name="nhK" value="KT" ${damp === "KT" ? "checked" : ""}> Proportional to Tangent Stiffness  (KT)</label>
+        <label style="display:block;margin:5px"><input type="radio" name="nhK" value="M" ${damp === "M" ? "checked" : ""}> Mixed: F0 * K0 + (1 – F0) * KT</label>
+        <div style="display:grid;grid-template-columns:1fr 120px;margin-left:26px;align-items:center"><span>Fraction of Initial Stiffness, F0</span><input id="nhF" type="number" step="any" min="0" max="1" value="${esc(was.DampingFraction || "0")}"></div></fieldset>`,
+      [["OK", d => {
+        const s = q(d, "[name=nhM]:checked").value, k = q(d, "[name=nhK]:checked").value, v = {ModelOpt: s};
+        if (s === "SeparateLink") {
+          if (k !== damp && k !== "KT") { formError(d, "K0 and Mixed damping: the words ETABS 23.2's table keeps for them are being captured; Proportional to Tangent Stiffness (KT) is written today."); return false; }
+          if (k === "KT") v.PropDampOpt = "TangentStiff"; if (k === "M") v.DampingFraction = q(d, "#nhF").value;
+        }
+        return send(d, v, "Analysis Model for Nonlinear Hinges");
+      }], ["Cancel"]], {width: 440});
+    const sync = () => { const on = q(d, "[name=nhM]:checked").value === "SeparateLink"; q(d, "#nhD").disabled = !on; q(d, "#nhD").style.opacity = on ? "" : ".55"; q(d, "#nhF").disabled = !on || q(d, "[name=nhK]:checked").value !== "M"; };
+    d.querySelectorAll("[name=nhM],[name=nhK]").forEach(r => r.onchange = sync); sync();
+    return true;
+  }
+  return false;
+}
 async function hmProgForm(i, list) {
   const f = ((hm.forms || {})[list || "analysis"] || [])[i]; if (!f) return;
   const j = await hmPost({tool: "program_forms", args: {table: f.table}});
   if (!j.ok) return hmSay(j.error, true);
   const items = j.result.items, dof = /Degrees of Freedom/i.test(f.table), colors = /Colors/i.test(f.table), was = Object.fromEntries(items.map(it => [it.field, it.value]));
+  if (program === "etabs" && etnOptionForm(f, was)) return;
   const yes = v => !/^(no|false|0)$/i.test(v || "yes");
   // A colour's swatch fills its 40-pixel column: on its own a colour box is 50 pixels wide, which pushed the list
   // 10 pixels past its edge and gave the colour forms a sideways scroll bar however wide the window was.
@@ -13475,7 +13597,7 @@ function etaDisplayMenu(has) {
 }
 function etaDisplay(k) {
   if (["joint", "frame", "shell"].includes(k)) return etaShowLoads(k);
-  if (k === "energy") return dialogs.forces ? dialogs.forces() : null;
+  if (k === "energy") return dialogs.energy ? dialogs.energy() : etrEnergyDialog();
   if (k === "save") return etaNamedDisplays();
   if (k === "show") return etaShowNamed();
 }
