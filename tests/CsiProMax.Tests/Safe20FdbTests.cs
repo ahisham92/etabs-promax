@@ -37,7 +37,10 @@ static class Safe20FdbTests
             Check(EdbSave.Safe20Writes("add load pattern SDL (Super Dead)") && EdbSave.Safe20Writes("add linear add combination U1") && EdbSave.Safe20Writes("add linear static case C1")
                 && EdbSave.Safe20Writes("joint 12 at Story1: pinned") && EdbSave.Safe20Writes("joint 12 at Story1: force in LL"), "a step SAFE 20.1 opened is refused");
             Check(EdbSave.Safe20Writes("add point spring PS1") && EdbSave.Safe20Writes("add area spring AS1"), "springs, as SAFE 20.1 saves them, are refused");
-            Check(!EdbSave.Safe20Writes("add envelope combination E1") && !EdbSave.Safe20Writes("new brace D1 at Story1: COL")
+            // Envelope, absolute add and SRSS: SAFE 20.1's own saves of one of each differ from its linear add in the type only
+            // (RespCombo.Add 0 to 3 on Ehab's PC, 2026-12-14), and the writer now writes that record.
+            Check(EdbSave.Safe20Writes("add envelope combination E1") && EdbSave.Safe20Writes("add absolute add combination A1") && EdbSave.Safe20Writes("add SRSS combination Q1"), "the combination types SAFE 20.1 saved are refused");
+            Check(!EdbSave.Safe20Writes("new brace D1 at Story1: COL")
                 && !EdbSave.Safe20Writes("frame B1 at Story1: UNIFF X in LL"), "a step SAFE 20.1 closed on, or never saw, is let through");
             // The object edits matched to SAFE 20.1's own one-change saves (Ehab 2026-12-06).
             foreach (var step in new[] { "add concrete CPM-C40", "add frame section CPM-B1 23.6 x 11.8", "section CPM-B1: rebar", "add slab property S1 11.8",

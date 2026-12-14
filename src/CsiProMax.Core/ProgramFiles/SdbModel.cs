@@ -1871,6 +1871,17 @@ public static class SdbModel
                 var c = all[i];
                 var from = $"Constraints[{i}]";
                 var name = c.Field("Name")!.Text;
+                // A body constraint in GLOBAL, as SAP2000 26.3's P1 save shows it (SdbEdits.BodyDofs, 2026-12-14).
+                if (SdbEdits.BodyDofs(c) is { } dofs)
+                {
+                    known.Add(i + 1);
+                    var body = Row("CONSTRAINT DEFINITIONS - BODY");
+                    Add(body, "Name", name, from + ".Name");
+                    Add(body, "CoordSys", "GLOBAL", from + ".4 (P1)");
+                    string[] keys = ["UX", "UY", "UZ", "RX", "RY", "RZ"];
+                    for (var k = 0; k < 6; k++) Add(body, keys[k], dofs[k] ? "Yes" : "No", from + ".3-4 (P1)");
+                    continue;
+                }
                 if (c.Field("Type")?.Number != 2 || c.Field("Axis")?.Number != 3 || c.Items is not { Count: > 4 } || !c.Items[4].Bytes.AsSpan().SequenceEqual(SdbEdits.DiaphragmZ))
                 {
                     notes.Add($"Constraint {name} is of a kind not learnt yet (only a diaphragm about global Z is); left out.");

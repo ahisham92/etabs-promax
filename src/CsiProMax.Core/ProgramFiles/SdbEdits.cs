@@ -176,7 +176,14 @@ public sealed partial class SdbEdits
         ["ANALYSIS OPTIONS"] = ["Solver", "SolverProc", "NumAThreads", "MaxFileSize", "NumDThreads", "NumRThreads", "UseMMFiles", "AllowDiff"], // v001, v002, v003, v008, v009, v010, v011, v012, v013
         ["AREA DESIGN PROCEDURES"] = ["DesignProc"], // v020
         ["AREA SECTION ASSIGNMENTS"] = ["MatProp"], // v052
-        ["AREA SECTION PROPERTIES"] = ["Type", "Thickness", "BendThick"], // v025; sap-cmd C08 (membrane alone, SetShell_1); BendThick: its own field, set with Thickness in x006/x007
+        ["AREA SECTION PROPERTIES"] = ["Type", "Thickness", "BendThick", // v025; sap-cmd C08 (membrane alone, SetShell_1); BendThick: its own field, set with Thickness in x006/x007
+            // Tonight's saves (2026-12-14): P2 changed CPM-PLATE's colour alone (Yellow to Cyan: the record's Color, bytes
+            // 84-86, nothing else); P1 changed SLAB 350 MM's modifiers alone (PropArea.SetModifiers: one double of the
+            // Modifiers list, nothing else).
+            // The material: the section record's one Material place, the same AddShellSection writes for a new section in
+            // another material (SetMaterialOf).
+            // The notes: the record's one Notes text (the Engine's forms note a change there).
+            "Material", "Notes", "Color", "F11Mod", "F22Mod", "F12Mod", "M11Mod", "M22Mod", "M12Mod", "V13Mod", "V23Mod", "MMod", "WMod"],
         ["AREA SECTION PROPERTY - TIME DEPENDENT"] = ["TypeSize", "UserValSize", "AutoSFSize"], // v026, v026b
         ["AREA SECTION PROPERTY DESIGN PARAMETERS"] = ["RebarMat"], // v021
         ["CASE - MODAL 1 - GENERAL"] = ["ModeType"], // v066
@@ -357,6 +364,8 @@ public sealed partial class SdbEdits
     static IEnumerable<long> Codes(string text)
     {
         if (long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var whole)) { yield return whole; yield break; }
+        // A colour by its word, as SAP2000's tables give it (SdbModel.Colors: P2's CPM-PLATE Cyan, 2026-12-14).
+        if (SdbModel.Colors.FirstOrDefault(kv => kv.Value.Equals(text, StringComparison.OrdinalIgnoreCase)) is { Value: not null } colour) { yield return colour.Key; yield break; }
         if (text == "Yes") { yield return 1; yield return -1; yield break; }
         if (text == "No") { yield return 0; yield break; }
         for (long n = -2; n <= 64; n++) yield return n;
@@ -3218,6 +3227,49 @@ public sealed partial class SdbEdits
         if (color is { } c) section.Field("Color")!.Number = c;
         sections.Add(section);
         Recount("FrameSections");
+    }
+
+    /// <summary>Adds an I/Wide Flange (1), Box/Tube (6), Pipe (7) or General (10) section like one of the same shape in the
+    /// file (its record copied, as the rectangles are): the sizes and properties given go in, the library link, GUID and
+    /// note go. The properties are the caller's (S2kWriter.PropsOf for the steel shapes, the row's own for a General); on
+    /// the real files they are SAP2000's own: TUBE 500x500x30 (D19011) to the last bit, STEEL PIPE (pile) but the shear
+    /// areas (0.03% under), FSEC1 (pile) with <see cref="SapITorsion"/>. A section with a fillet radius is refused: its
+    /// properties are not learnt.</summary>
+    public void AddShapedSection(string name, string like, long shape, IReadOnlyDictionary<string, double> fields, long? color = null, string? material = null)
+    {
+        Unlocked();
+        var sections = List("FrameSections");
+        if (sections.Any(s => s.Field("Name")?.Text == name)) throw Refused($"a second frame section named {name}");
+        var sibling = sections.FirstOrDefault(s => s.Field("Name")?.Text == like) ?? throw new InvalidDataException($"The model has no frame section {like}.");
+        if (!Is(sibling, "SECTIONARRAY", 7) || sibling.Field("Shape")!.Number != shape || shape is not (1 or 6 or 7 or 10))
+            throw Refused($"a section like {like} of shape {shape}");
+        var section = Clone(sibling);
+        var f = section.Items!;
+        SetText(section.Field("Name")!, name);
+        SetText(f[1], "");
+        SetText(section.Field("Notes")!, "");
+        SetText(section.Field("LibraryFile")!, "");
+        SetText(section.Field("FileSection")!, "");
+        SetMaterialOf(section, material);
+        if (shape is 1 or 6 && f[18].Kind == Kind.Double) SetDouble(f[18], 0);
+        foreach (var (field, value) in fields)
+        {
+            if (int.TryParse(field, NumberStyles.Integer, CultureInfo.InvariantCulture, out var at)) { if (f[at].Kind != Kind.Double) throw NoTemplate($"a number at field {at}"); SetDouble(f[at], value); }
+            else SetDouble(section.Field(field) ?? throw NoTemplate($"a section's {field}"), value);
+        }
+        // An I section's centre height (field 40): FSEC1 keeps d/2.
+        if (shape == 1 && fields.TryGetValue("T3", out var d) && f[40].Kind == Kind.Double && f[40].Double != 0) SetDouble(f[40], d / 2);
+        if (color is { } c) section.Field("Color")!.Number = c;
+        sections.Add(section);
+        Recount("FrameSections");
+    }
+
+    /// <summary>An I section's torsion constant as SAP2000 keeps it: each plate L t³ (1/3 - 0.21 t/L), the web between the
+    /// flanges (FSEC1 on the pile model, 9.651176780539531E-08, to the last bit).</summary>
+    public static double SapITorsion(double d, double b, double tf, double tw, double bb, double tfb)
+    {
+        static double Plate(double l, double t) => l * t * t * t * (1.0 / 3 - 0.21 * t / l);
+        return Plate(b, tf) + Plate(bb, tfb) + Plate(d - tf - tfb, tw);
     }
 
     /// <summary>One span of a steel joist's capacity table (SAP2000's table 11).</summary>

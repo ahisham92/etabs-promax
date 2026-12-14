@@ -72,3 +72,5 @@ MaterialPropertyRebar@4: d:Fy d:Fu d:Fye d:Fue i i o:Hysteresis b d d d s s o:Ac
 Standards@1: i s s b d   # a material's standards: two texts and a byte where ETABS's line has three bytes
 ShellProperty@8: s:Name s:Guid s:Notes i:Type i b i i d:MembraneThickness d:BendingThickness d d i:Color d d L(d):Modifiers b i d d d d d d b b o:Deck d:SlabThickness d*5 i d d d b i d d b b i b o:TimeDependent b   # the notes, as ETABS's format 10 has them
 AreaSpringProperty@6: s:Name s:Guid s:Notes i:Color b i b d:U1 d:U2 d:U3 i i i d d d i i d d d d   # soil supports: the notes, as the line springs above
+S_AnalysisModelInfo.19.16@4: b s s i i i i i b i b i b b i b b   # SAFE 20.1 keeps the mass source count inside the analysis model info, as before #804 (its Section.19.16@1 reads no count list): safe20-RC-PN-asis.FDB stopped at byte 21,436 of section 1 (Ehab 2026-12-14)
+S_AnalysisModelInfo.19.16@3: b s s i i i i i b i b i b b i b b   # the same for format 3
