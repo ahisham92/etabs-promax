@@ -58,7 +58,7 @@ static class EdbNewColumnRestraintTests
             var refused = false;
             try { e.SetRestraint(joint, new HashSet<string> { "UX" }); } catch (InvalidDataException) { refused = true; }
             Check(refused && EdbEdits.RestraintCode(new HashSet<string> { "UX", "RZ" }) is null, "UX only is written");
-            e.SetRestraint(joint, new HashSet<string>());
+            e.RemoveRestraint(joint);
             Check(Joints(ProgramModel.Open(ProgramFile.Read(m.Write()))).First(j => j.Items![0].Text == joint).Items![35].Class is null, "the restraint is still on");
         });
 

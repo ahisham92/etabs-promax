@@ -23,7 +23,7 @@ public sealed partial class EdbEdits
 
     /// <summary>One method of the form with its values, in the model's length unit.</summary>
     public sealed record LlrfSpec(int Method, int Code, double Rate, double MinArea, bool DefaultMin, double Single, double Multiple,
-        IReadOnlyList<(double DlLl, IReadOnlyList<(double Area, double Factor)> Points)> Curves, IReadOnlyList<(int Stories, double Factor)> Stories);
+        IReadOnlyList<(double DlLl, IReadOnlyList<(double Area, double Factor)> Points)> Curves, IReadOnlyList<(int Stories, double Factor)> Stories, bool AllForces = false);
 
     /// <summary>Writes the live load reduction method and its values.</summary>
     public void SetLlrf(LlrfSpec s)
@@ -32,6 +32,10 @@ public sealed partial class EdbEdits
         if (llrf is null || !Is(llrf, "LLRFPreferences", 1) || llrf.Items is not { Count: >= 18 } f) throw NoTemplate("the live load reduction preferences");
         if (s.Method is < 0 or > 4) throw Refused($"live load reduction method {s.Method}");
         f[1].Number = s.Method;
+        // Application to Columns: field 10, 1 for "Apply to All Forces/Components" (F1, ETABS 23.2 Ultimate 2026-12-14:
+        // ASCE7-10 code with All Forces, 1; E1-E5 Axial Load Only, 0). Shown with a code only; the others' is not seen.
+        if (s.AllForces && s.Method is not (1 or 2 or 3)) throw Refused($"live load reduction method {s.Method} applied to all column forces; the saves show it with a code");
+        f[10].Number = s.AllForces ? 1 : 0;
         // A new model's code is 0 until the form's OK, which puts the program's default there (00-base 0, E1 3).
         if (f[2].Number == 0) f[2].Number = 3;
         if (s.Method is 1 or 2 or 3)
@@ -84,4 +88,21 @@ public sealed partial class EdbEdits
         }
         Changed();
     }
+
+    /// <summary>Design > Steel Connection Design > Preferences, Beam-Beam Partial Depth "Bolt Spacing, S", as ETABS 23.2
+    /// Ultimate saved U2 from U1 (2026-12-14, 75 -> 80 mm): item 851 of section 10's AutoDeskModel@13, in the model's length
+    /// unit. The form's OK also stores the lengths it shows rounded to 0.1 (31.25 -> 31.3, 9.375 -> 9.4 at the items
+    /// below in U2); the same is done here. No other preference is in a save yet.</summary>
+    public void SetBeamBeamBoltSpacing(double value)
+    {
+        var model = Model.Section(10).Field("AutoDB")?.Field("Model");
+        if (model is null || !Is(model, "AutoDeskModel", 13) || model.Items is not { Count: > 878 } f || f[851].Kind != Kind.Double) throw NoTemplate("the steel connection preferences (AutoDeskModel 13)");
+        if (!(value > 0)) throw Refused($"a bolt spacing of {N(value)}");
+        foreach (var k in RoundedOnOk)
+            if (f[k].Kind == Kind.Double) SetDouble(f[k], Math.Round(f[k].Double, 1, MidpointRounding.AwayFromZero));
+        SetDouble(f[851], value);
+        Changed();
+    }
+
+    static readonly int[] RoundedOnOk = [457, 501, 544, 587, 709, 724, 751, 766, 793, 808, 835, 850];
 }

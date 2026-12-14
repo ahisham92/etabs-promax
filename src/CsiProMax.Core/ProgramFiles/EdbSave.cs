@@ -59,7 +59,9 @@ public static partial class EdbSave
     }
 
     /// <summary>The link lines the Engine's linear values make: its type, an active direction, a stiffness or damping.</summary>
-    static readonly Regex LinkWords = new(@"^LINKPROP ""[^""]*"" (TYPE ""[^""]*""|DOF ""[UR][123]""|[UR][123](STIFF|DAMP) \S+( [UR][123](STIFF|DAMP) \S+)*)$", RegexOptions.CultureInvariant);
+    // A nonlinear link's effective stiffness and damping are on its direction's line as ETABS writes it, DOF "U1" KE 10000
+    // CE 2 (PropertyDefs.LinksForEtabs, PR 787 of 2026-12-14; a friction isolator's U1 adds NONLIN "Yes" K): the same values, so the same link.
+    static readonly Regex LinkWords = new(@"^LINKPROP ""[^""]*"" (TYPE ""[^""]*""|DOF ""[UR][123]""( KE \S+)?( CE \S+)?( NONLIN ""Yes"" K \S+)?|[UR][123](STIFF|DAMP) \S+( [UR][123](STIFF|DAMP) \S+)*)$", RegexOptions.CultureInvariant);
 
     static readonly string[] LinkDofNames = ["U1", "U2", "U3", "R1", "R2", "R3"];
 
@@ -674,11 +676,16 @@ public static partial class EdbSave
         var notes = m.Combos.Where(c => c.Notes is { Length: > 0 } && c.Lines.All(l => E2kText.Value(l, "NOTES") is null)).ToDictionary(c => E2kText.Quote(c.Name), c => c.Notes!);
         string WithNotes(string raw) => notes.Count > 0 && raw.StartsWith("COMBO ", StringComparison.Ordinal) && E2kText.Tokenize(raw) is { Count: 4 } ct && ct[2] == "TYPE" && notes.TryGetValue(ct[1], out var cn)
             ? raw + " NOTES " + E2kText.Quote(cn) : raw;
+        // An area that is only ever an opening is one whatever its type word: ETABS 23.2 keeps a floor made an opening as
+        // AREA "A2" AREA ... with no property (F1, 2026-12-14), its own export writes openings as FLOOR (Ahmed's real model).
+        var openings = m.AreaAssigns.GroupBy(x => x.Label).Where(g => g.All(SlabDefs.IsOpening)).Select(g => E2kText.Quote(g.Key)).ToHashSet(StringComparer.Ordinal);
         foreach (var raw in JoinTimeValues(E2kWriter.Write(m).Split('\n').Select(l => WithNotes(Regex.Replace(l.Trim(), @"\s+", " ")))))
         {
             var line = raw;
             if (line.Length == 0 || line.StartsWith('$') || line.StartsWith("PROGRAM ", StringComparison.Ordinal)) continue;
             line = Normal(line);
+            if (openings.Count > 0 && line.StartsWith("AREA ", StringComparison.Ordinal) && E2kText.Tokenize(line) is { Count: > 3 } at && at[2] == "FLOOR" && openings.Contains(at[1]))
+                line = "AREA " + at[1] + " AREA " + string.Join(" ", at.Skip(3));
             line = TendonNormal(line);
             // A slab/wall property's stiffness modifiers: 1 is the value the file holds when none is set, and the reader
             // leaves it unsaid (CPM-DROP of the every-button run 2026-12-06: the Engine said all ten, the file M11 and M22).
@@ -712,8 +719,10 @@ public static partial class EdbSave
             }
             count[line] = count.GetValueOrDefault(line) + 1;
         }
-        foreach (var (key, pairs) in assigns)
+        foreach (var (key, all) in assigns)
         {
+            // An opening holds nothing but its flag: ETABS drops a floor's property and mesh when it is made one (F1).
+            var pairs = key.StartsWith("AREAASSIGN ", StringComparison.Ordinal) && all.Contains("OPENING \"Yes\"") ? ["OPENING \"Yes\""] : all;
             pairs.Sort(StringComparer.Ordinal);
             var line = key + " " + string.Join(" ", pairs);
             count[line] = count.GetValueOrDefault(line) + 1;
@@ -764,6 +773,8 @@ public static partial class EdbSave
         return string.Join(" ", words);
     }
 
+    static double Polygon2(IReadOnlyList<(double X, double Y)> c) => Enumerable.Range(0, c.Count).Sum(i => c[i].X * c[(i + 1) % c.Count].Y - c[(i + 1) % c.Count].X * c[i].Y);
+
     static string Normal(string line) =>
         string.Join(" ", E2kText.Tokenize(Regex.Replace(line.Trim(), @"\s+", " ")).Select(t => !t.StartsWith('"') && double.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? E2kText.Number(v) : t));
 
@@ -796,10 +807,10 @@ public static partial class EdbSave
     /// and analysed. New beams and floors, their deletes, groups and slab properties came from its one-change saves.</summary>
     public static bool Safe20Writes(string what) => Safe20ProvenStep.IsMatch(what);
     static readonly System.Text.RegularExpressions.Regex Safe20ProvenStep = new(
-        @"^(add concrete |add frame section |section .+: rebar$|add load pattern |add (linear add|envelope|absolute add|SRSS) combination |add linear static case |add modal eigen case |add point spring |add area spring |add line spring |add tendon section |add slab property |add group |delete frame |delete area )"
+        @"^(add concrete |add frame section |section .+: rebar$|add load pattern |add (linear add|envelope|absolute add|SRSS) combination |add linear static case |add modal eigen case |add point spring |add area spring |add line spring |add tendon section |add slab property |add group |delete group |delete frame |delete area )"
         + @"|^joint .+: (pinned|fixed)$|: force in |^area .+: property |^frame .+: section |^area .+: -?[0-9][0-9.eE+-]* in |^frame .+: (-?[0-9][0-9.eE+-]*|(UNIFF|TRAPF) GRAV) in "
         + @"|^new beam .+ at .+: [^()]+( \(with its new joints\))?$|^new area .+ at .+: floor [^()]+ \(with its new corner joints\)$"
-        + @"|^add strip |^move point .+, beam .+ relabelled |^move column .+ top at .+, now brace |^relabel [0-9]+ frames and [0-9]+ areas$|^remove the loads in pattern |^delete load (pattern|case) |^new frame .+: (release|modifiers) |^area .+: area spring |^joint .+: point spring |^(area|frame) .+: modifiers |^frame .+: release |^area .+: temperature |^delete combination |^slab property .+ thickness "
+        + @"|^add strip |^strip .+: design overwrites \(|^move point .+, beam .+ relabelled |^move column .+ top at .+, now brace |^relabel [0-9]+ frames and [0-9]+ areas$|^remove the loads in pattern |^delete load (pattern|case) |^new frame .+: (release|modifiers) |^area .+: area spring |^joint .+: point spring |^(area|frame) .+: modifiers |^frame .+: release |^area .+: temperature |^delete combination |^slab property .+ thickness "
         + @"|^new column |^add wall property |^add (drop|footing|mat) slab property |^new area .+ at .+: (wall [^()]+ \(with its new corner joints\)|opening)$|^frame .+: (UNIFF|TRAPF) [123] in |^frame .+: point load ",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
@@ -847,9 +858,8 @@ public static partial class EdbSave
             var r = now.PointAssigns.Find(x => x.Point == point && x.Story == story)?.Restraint ?? "";
             var set = r.Split(' ', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.OrdinalIgnoreCase);
             if (set.Count == 0) e.RemoveRestraint(joint);
-            else if (set.SetEquals(["UX", "UY", "UZ", "RX", "RY", "RZ"])) e.SetRestraint(joint, false);
-            else if (EdbEdits.RestraintCode(set) is not null && !set.SetEquals(["UX", "UY", "UZ"])) e.SetRestraint(joint, set); // UZ only (G07b)
-            else if (!set.SetEquals(["UX", "UY", "UZ"])) throw new NotSupportedException($"restraint {r} on a new base joint is not written into the .EDB by the Engine yet");
+            else if (EdbEdits.RestraintCode(set) is null) throw new NotSupportedException($"restraint {r} on a new base joint is not written into the .EDB by the Engine yet");
+            else e.SetRestraint(joint, set);
         }
 
         // Load patterns: new ones of a type the model has.
@@ -1379,9 +1389,8 @@ public static partial class EdbSave
                     {
                         var set = baseRestraint.Split(' ', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.OrdinalIgnoreCase);
                         if (set.Count == 0) e.RemoveRestraint(bj);
-                        else if (set.SetEquals(["UX", "UY", "UZ", "RX", "RY", "RZ"])) e.SetRestraint(bj, false);
-                        else if (EdbEdits.RestraintCode(set) is not null && !set.SetEquals(["UX", "UY", "UZ"])) e.SetRestraint(bj, set); // UZ only (G07b)
-                        else if (!set.SetEquals(["UX", "UY", "UZ"])) throw new NotSupportedException($"restraint {baseRestraint} on a new column's base joint is not written into the .EDB by the Engine yet");
+                        else if (EdbEdits.RestraintCode(set) is null) throw new NotSupportedException($"restraint {baseRestraint} on a new column's base joint is not written into the .EDB by the Engine yet");
+                        else if (!set.SetEquals(["UX", "UY", "UZ"])) e.SetRestraint(bj, set); // pinned: the copied base joint's own (G07: fixed, UZ)
                     }
                 });
                 continue;
@@ -1735,6 +1744,28 @@ public static partial class EdbSave
             if (!wasAreas.TryGetValue((a.Label, a.Story), out var old)) continue;
             if (!names.Areas.TryGetValue((a.Label, a.Story), out var unique)) { No($"area {a.Label} at {a.Story} (not found in the file)"); continue; }
             var label = $"area {a.Label} at {a.Story}";
+            // A floor made an opening (assign_shell_data opening): ETABS 23.2's SetOpening turns it into a null opening area
+            // on the same corners with no property (F1, 2026-12-14: CPM-OP1's F3 became AREA "A2" AREA, OPENING "Yes"). Written
+            // as the floor deleted and the opening drawn on its corners, under the Engine's label (ETABS's own label rule
+            // gave A2 there and is not learnt). Only a flat four-corner floor of one story whose plan points no other object uses.
+            if (!SlabDefs.IsOpening(old) && SlabDefs.IsOpening(a))
+            {
+                var fl = now.Areas.Find(x => x.Label == a.Label);
+                var others = now.AreaAssigns.Count(x => x.Label == a.Label);
+                var sharedPoints = fl is null ? [] : fl.PointNames.Where(pn => now.Areas.Any(o => o.Label != a.Label && o.PointNames.Contains(pn))
+                    || now.Lines.Any(l => l.PointI == pn || l.PointJ == pn)).ToList();
+                if (fl is { Kind: AreaKind.Floor, PointNames.Count: 4 } && fl.StoriesBelow.All(b => b == 0) && others == 1 && sharedPoints.Count == 0
+                    && StoryIndex(a.Story) is var osi and > 0)
+                {
+                    var corners = fl.PointNames.Select(pn => now.Point(pn)!).Select(p => (p.X, p.Y)).ToList();
+                    var onames = fl.PointNames.Select(pn => (string?)pn).ToList();
+                    var (olab, oz) = (a.Label, now.Elevation(osi));
+                    if (Polygon2(corners) < 0) { corners.Reverse(); onames.Reverse(); }
+                    Do($"{label}: made an opening", e => { e.NewLabel = olab; e.FloorToOpening(unique, corners, oz, onames); e.NewLabel = null; });
+                }
+                else No($"{label}: made an opening ({(fl?.Kind == AreaKind.Floor ? sharedPoints.Count > 0 ? "its corners are other objects' too" : "not a flat four-corner floor of one story" : $"a {fl?.Kind}")})");
+                continue;
+            }
             if (a.Section != old.Section && a.Section is { Length: > 0 } section) Do($"{label}: property {section}", e => e.SetAreaProperty(unique, section));
             if (a.Diaphragm != old.Diaphragm)
             {
@@ -1801,7 +1832,8 @@ public static partial class EdbSave
                         u = newJoints[(pname, pst)] = e.AddJoint(jx, jy, jz, dz: jdz);
                         e.NewPointName = null;
                     }
-                    e.SetRestraint(u, nset);
+                    if (nset.Count == 0) e.RemoveRestraint(u);
+                    else e.SetRestraint(u, nset);
                     if (nuser) e.SetSafe20UserJoint(u);
                 });
                 continue;
@@ -2225,6 +2257,11 @@ public static partial class EdbSave
         // Active degrees of freedom and the merge tolerance (EdbSave.Options2.cs).
         OptionPlan(was, now, lineDiffs, takenLines, Do);
         LlrfPlan(was, now, lineDiffs, takenLines, Do, No);
+        ConnectionPlan(was, now, Do);
+        CurvePlan(was, now, (l, st) => names.Frames.GetValueOrDefault((l, st)) ?? newFrames.GetValueOrDefault((l, st)), Do);
+        ReshapePlan(was, now, names, Do);
+        AreaCurvePlan(was, now, (l, st) => names.Areas.GetValueOrDefault((l, st)) ?? newAreas.GetValueOrDefault((l, st)), Do);
+        MeshPlan(was, now, (l, st) => names.Areas.GetValueOrDefault((l, st)) ?? newAreas.GetValueOrDefault((l, st)), Do);
         foreach (var (text, w) in engineOnly)
         {
             if (w.Count < 2 || takenLines.Contains(text)) continue;
@@ -2362,6 +2399,16 @@ public static partial class EdbSave
             if (taken.Count == 0) continue;
             Do($"group {gname}: {taken.Count} member(s) taken out", e => e.RemoveFromGroup(gname, gj, gf, ga));
             takenLines.UnionWith(taken);
+        }
+        // A group the file has and the Engine no longer has: deleted, its objects kept (SAFE 20.1's own group-delete.FDB,
+        // Ehab 2026-12-14; EdbEdits.DeleteGroup refuses what that save does not show). Its member lines go with it.
+        foreach (var gone in lineDiffs.Where(d => d.StartsWith("only in the file: GROUP ", StringComparison.Ordinal)).Select(d => (Text: d, Words: E2kText.Tokenize(d["only in the file: ".Length..])))
+                     .Where(x => x.Words.Count == 2 && !nowGroups.Contains(x.Words[1])).ToList())
+        {
+            var gname = Uq(gone.Words[1]);
+            Delete(0, $"delete group {gname}", e => e.DeleteGroup(gname)); // first, so a group renamed (taken off, then made again with its members) frees the last place
+            takenLines.Add(gone.Text);
+            takenLines.UnionWith(lineDiffs.Where(d => d.StartsWith("only in the file: GROUP ", StringComparison.Ordinal) && E2kText.Tokenize(d["only in the file: ".Length..]) is { Count: > 2 } t && t[1] == gone.Words[1]));
         }
         // A new design strip of one span, the same width either side at each end, with the design values ETABS gives one.
         foreach (var head in engineOnly.Where(x => x.Words.Count > 2 && x.Words[0] == "STRIP" && E2kText.Value(x.Words, "NUMSEGS") == "1" && !FileHas("STRIP", x.Words[1])).ToList())
@@ -2986,10 +3033,13 @@ public static partial class EdbSave
             {
                 if (!k1.Any(r => r.GetValueOrDefault("Row") == "Form"))
                     said.Add($"a change to {what} is not written into the .EDB by the Engine: its rows hold no form row to write");
-                else if (k1.Any(r => r.GetValueOrDefault("Row") == "Form" && r.GetValueOrDefault("Columns") is { Length: > 0 } c && c != "Axial Load Only"))
-                    said.Add($"{what}' Application to Columns \"All Forces/Components\" is not written into the .EDB by the Engine yet: no save of ETABS's own shows it");
+                else if (k1.Any(r => r.GetValueOrDefault("Row") == "Form" && r.GetValueOrDefault("Columns") is { Length: > 0 } c && c != "Axial Load Only"
+                    && r.GetValueOrDefault("Method") is not ("Code" or "User" or "Curves")))
+                    said.Add($"{what}' Application to Columns \"All Forces/Components\" with no code, user or curve method is not written into the .EDB by the Engine yet: only F1's (with a code) is seen");
                 continue;
             }
+            // Beam-Beam Partial Depth's bolt spacing alone is written (U2, EdbSave.Llrf ConnectionPlan).
+            if (key == ConnectionKept && BoltSpacingOnly(before, target) is not null) continue;
             said.Add($"a change to {what} is not written into the .EDB by the Engine yet: no save of ETABS's own shows that form's record for it");
         }
         return said;

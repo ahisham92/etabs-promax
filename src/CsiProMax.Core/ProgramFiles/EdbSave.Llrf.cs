@@ -27,6 +27,8 @@ public static partial class EdbSave
         double Num(Dictionary<string, string> r, string key, double or) => E2kText.TryNumber(r.GetValueOrDefault(key), out var v) ? v : or;
         var defaultMin = form.GetValueOrDefault("DefaultMin") == "Yes";
         string[] mins = defaultMin ? ["USEDEFAULTMIN", E2kText.Quote("YES")] : ["USEDEFAULTMIN", E2kText.Quote("NO"), "MINSINGLE", N(Num(form, "Single", 0.5)), "MINMULTI", N(Num(form, "Multiple", 0.4))];
+        // Application to Columns "Apply to All Forces/Components": COLUMNALLFORCES "YES" after the minimums (F1, 2026-12-14).
+        if (form.GetValueOrDefault("Columns") is { Length: > 0 } cols && cols != "Axial Load Only") mins = [.. mins, "COLUMNALLFORCES", E2kText.Quote("YES")];
         var lines = new List<string[]>();
         switch (form.GetValueOrDefault("Method"))
         {
@@ -54,7 +56,9 @@ public static partial class EdbSave
             default: return;
         }
         foreach (var list in LinesUnder(target, E2kSections.Controls)) list.RemoveAll(IsRllf);
-        target.Controls.AddRange(lines.Select(w => "  " + E2kText.Line(w)));
+        // Spaced as ETABS writes its .e2k: RLLF  METHOD "ASCE7-10"  USEDEFAULTMIN "YES" (the Engine's form check reads it so).
+        static string Spaced(string[] w) => "  " + w[0] + "  " + string.Concat(Enumerable.Range(0, (w.Length - 1) / 2).Select(i => w[1 + 2 * i] + " " + w[2 + 2 * i] + "  "));
+        target.Controls.AddRange(lines.Select(Spaced));
     }
 
     /// <summary>Changed RLLF lines, written; their line differences are taken. What the saves do not show is named.</summary>
@@ -87,7 +91,29 @@ public static partial class EdbSave
                 Points: (IReadOnlyList<(double, double)>)g.OrderBy(w => Num(w, "CURVEPOINT", 0)).Select(w => (Num(w, "TRIBAREA", 0), Num(w, "REDFACTOR", 1))).ToList())).ToList();
         var stories = b.Where(w => w.Contains("NUMSTORY")).Select(w => ((int)Num(w, "NUMSTORY", 1), Num(w, "REDFACTOR", 1))).ToList();
         var spec = new EdbEdits.LlrfSpec(method, code, Num(head, "USERR", 0), Num(head, "USERAMIN", 0), defaultMin, Num(head, "MINSINGLE", 0.5), Num(head, "MINMULTI", 0.4),
-            [.. curves.Select(c => (c.DlLl, c.Points))], stories);
+            [.. curves.Select(c => (c.DlLl, c.Points))], stories, string.Equals(Word(head, "COLUMNALLFORCES"), "YES", StringComparison.OrdinalIgnoreCase));
         Do($"live load reduction {methodWord}", e => e.SetLlrf(spec));
+    }
+
+    const string ConnectionKept = "model|STEEL CONNECTION PREFERENCES";
+    const string BoltSpacingGroup = "Beam-Beam|Partial Depth", BoltSpacingItem = "Bolt Spacing, S";
+
+    /// <summary>The kept connection preference rows changed only in Beam-Beam Partial Depth's bolt spacing (inches, as the
+    /// Engine's form keeps them): the spacing in the model's length unit, the one change a save of ETABS's own shows (U2).</summary>
+    static double? BoltSpacingOnly(StructuralModel was, StructuralModel now)
+    {
+        static Dictionary<string, string> Map(StructuralModel m) => (m.Kept?.GetValueOrDefault(ConnectionKept) ?? []).GroupBy(r => r.GetValueOrDefault("Group") + "|" + r.GetValueOrDefault("Item"))
+            .ToDictionary(g => g.Key, g => g.Last().GetValueOrDefault("Value") ?? "", StringComparer.Ordinal);
+        var (a, b) = (Map(was), Map(now));
+        var changed = a.Keys.Union(b.Keys).Where(k => a.GetValueOrDefault(k) != b.GetValueOrDefault(k)).ToList();
+        if (changed is not [var only] || only != BoltSpacingGroup + "|" + BoltSpacingItem) return null;
+        if (!E2kText.TryNumber(b.GetValueOrDefault(only), out var inches) || !(inches > 0) || ModelUnits.LengthM(now.Units.Length) is not { } m || !(m > 0)) return null;
+        return Math.Round(inches * 0.0254 / m, 9); // 80 mm typed as 3.1496... in comes back as 80, not 79.99999999999999
+    }
+
+    static void ConnectionPlan(StructuralModel was, StructuralModel now, Action<string, Action<EdbEdits>> Do)
+    {
+        if (BoltSpacingOnly(was, now) is { } spacing)
+            Do($"steel connection preferences: {BoltSpacingGroup} {BoltSpacingItem} {E2kText.Number(spacing)}", e => e.SetBeamBeamBoltSpacing(spacing));
     }
 }

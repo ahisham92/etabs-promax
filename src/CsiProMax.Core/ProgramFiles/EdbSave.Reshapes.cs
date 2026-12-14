@@ -19,6 +19,7 @@ public static partial class EdbSave
             if (was.Areas.Find(x => x.Label == a.Label) is not { } w || w.Kind != a.Kind) continue;
             var stories = now.AreaAssigns.Where(x => x.Label == a.Label && names.Areas.ContainsKey((a.Label, x.Story))).Select(x => x.Story).ToList();
             if (stories.Count == 0 || w.PointNames.SequenceEqual(a.PointNames) && w.StoriesBelow.SequenceEqual(a.StoriesBelow)) continue;
+            if (ReshapedCorner(was, now, a) is not null) continue; // ReshapePlan writes it (G01r)
             var on = string.Join(", ", stories);
             var reversed = w.PointNames.Count == a.PointNames.Count && w.PointNames.Order(StringComparer.Ordinal).SequenceEqual(a.PointNames.Order(StringComparer.Ordinal));
             said.Add(reversed
@@ -26,5 +27,30 @@ public static partial class EdbSave
                 : $"reshaping {(a.Kind == AreaKind.Wall ? "wall" : "area")} {a.Label} at {on} (its corners {string.Join(" ", w.PointNames)} now {string.Join(" ", a.PointNames)}) is not written into the .EDB by the Engine yet: no save of the program's own shows an area's corner or a wall's end moved");
         }
         return said;
+    }
+
+    /// <summary>A flat four-corner floor of one story whose one corner went to a new plan point that nothing else uses,
+    /// while its old point is still used by another object: the reshape G01r shows (EdbEdits.ReshapeFloorCorner).</summary>
+    static (string Story, int Corner, double X, double Y, string Name)? ReshapedCorner(StructuralModel was, StructuralModel now, AreaObject a)
+    {
+        if (a.Kind != AreaKind.Floor || a.PointNames.Count != 4 || a.StoriesBelow.Any(b => b != 0)) return null;
+        if (was.Areas.Find(x => x.Label == a.Label) is not { Kind: AreaKind.Floor } w || w.PointNames.Count != 4 || w.StoriesBelow.Any(b => b != 0)) return null;
+        var changed = Enumerable.Range(0, 4).Where(k => w.PointNames[k] != a.PointNames[k]).ToList();
+        if (changed is not [var k]) return null;
+        var stories = now.AreaAssigns.Where(x => x.Label == a.Label).Select(x => x.Story).ToList();
+        if (stories is not [var story] || !was.AreaAssigns.Any(x => x.Label == a.Label && x.Story == story)) return null;
+        var (oldName, newName) = (w.PointNames[k], a.PointNames[k]);
+        if (was.Point(newName) is not null || now.Point(newName) is not { } p) return null;
+        bool UsedElsewhere(string pn, string exceptLabel) => now.Areas.Any(o => o.Label != exceptLabel && o.PointNames.Contains(pn) && now.AreaAssigns.Any(x => x.Label == o.Label && x.Story == story))
+            || now.Lines.Any(l => (l.PointI == pn || l.PointJ == pn) && now.LineAssigns.Any(x => x.Label == l.Label && x.Story == story));
+        if (UsedElsewhere(newName, a.Label) || !UsedElsewhere(oldName, a.Label)) return null;
+        return (story, k, p.X, p.Y, newName);
+    }
+
+    static void ReshapePlan(StructuralModel was, StructuralModel now, EdbModel.ObjectNames names, Action<string, Action<EdbEdits>> Do)
+    {
+        foreach (var a in now.Areas)
+            if (ReshapedCorner(was, now, a) is { } r && names.Areas.TryGetValue((a.Label, r.Story), out var unique))
+                Do($"reshape floor {a.Label} at {r.Story}: corner {r.Corner + 1} to {r.Name}", e => e.ReshapeFloorCorner(unique, r.Corner, r.X, r.Y, r.Name));
     }
 }
