@@ -41,6 +41,46 @@ public sealed partial class EdbEdits
         Changed();
     }
 
+    /// <summary>Makes <paramref name="story"/> a splice story at <paramref name="height"/> above it, or not (Story Data's
+    /// Splice Story; every-option test, E1 of 2026-12-14: ETABS 23.2 saved Story1 splice Yes at 1500 mm). E1 against 00-base
+    /// shows two places and nothing else in the record: the flag is byte 1 of field 22 (the bytes that end with the
+    /// colour), and the height is a double in the nine bytes the layout reads as fields 5, 6 and 7 (a byte, then two whole
+    /// numbers): bytes 0-7 of them, whose last byte is the master story flag (SetStoryMaster). A story no longer spliced
+    /// gets 0 back in both, as every story of 00-base and the run copy has.</summary>
+    public void SetStorySplice(string story, bool splice, double height)
+    {
+        var record = StoryRecord(story);
+        var f = record.Items!;
+        if (f[5].Kind != Kind.Byte || f[6].Kind != Kind.Int32 || f[7].Kind != Kind.Int32) throw NoTemplate("a story's splice height (a byte and two whole numbers in fields 5-7, as in E1)");
+        if (f.Count < 23 || f[22].Bytes is not { Length: 10 } bytes) throw NoTemplate("a story's splice flag (ten bytes in field 22, as in E1)");
+        if (splice && !(height >= 0)) throw Refused($"story {story}: a splice height of {N(height)}");
+        var raw = SpliceBytes(record);
+        BitConverter.GetBytes(splice ? height : 0.0).CopyTo(raw, 0);
+        f[5].Number = raw[0];
+        f[6].Number = BitConverter.ToInt32(raw, 1);
+        f[7].Number = BitConverter.ToInt32(raw, 5);
+        bytes[1] = (byte)(splice ? 1 : 0);
+        Changed();
+    }
+
+    /// <summary>A story's splice as the file holds it (E1): the flag, byte 1 of field 22, and the height in fields 5-7.</summary>
+    public static (bool Splice, double Height)? StorySplice(Value record)
+    {
+        if (record.Items is not { Count: > 22 } f || f[22].Bytes is not { Length: 10 } flag || f[5].Kind != Kind.Byte || f[6].Kind != Kind.Int32 || f[7].Kind != Kind.Int32) return null;
+        return (flag[1] != 0, BitConverter.ToDouble(SpliceBytes(record), 0));
+    }
+
+    // Fields 5, 6 and 7 as the nine bytes the file has: the splice height (0-7) and the master story flag (8).
+    static byte[] SpliceBytes(Value record)
+    {
+        var f = record.Items!;
+        var raw = new byte[9];
+        raw[0] = (byte)f[5].Number;
+        BitConverter.GetBytes((int)f[6].Number).CopyTo(raw, 1);
+        BitConverter.GetBytes((int)f[7].Number).CopyTo(raw, 5);
+        return raw;
+    }
+
     /// <summary>Gives <paramref name="story"/> its colour (Story Data's Story Color; Ehab 2026-12-07): the whole number
     /// in bytes 6 to 9 of the record's last field, red in the low byte. ETABS 23.2 put its yellow for a new story there
     /// (S01, S02: FF FF 00), and the run copy's ten stories hold the program's colour cycle there (Red, Yellow, Green,

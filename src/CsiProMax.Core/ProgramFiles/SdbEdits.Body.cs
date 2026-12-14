@@ -1,0 +1,49 @@
+using static CsiProMax.ProgramFiles.RecordLayouts;
+namespace CsiProMax.ProgramFiles;
+
+public sealed partial class SdbEdits
+{
+    /// <summary>The bytes of a body constraint's record after its six degrees of freedom, as SAP2000 26.3 saved CPM-BODY in
+    /// its P1 save of 2026-12-14 (pc-captures/tonight/results/P1: Define > Joint Constraints, Body, GLOBAL, UX UY RZ).
+    /// The record is CONSTRAINTARRAY@2 with Type 1 and Axis 0; the six degrees of freedom UX to RZ are six whole numbers
+    /// (1 yes, 0 no) over the list's six bytes and the first 18 of the bytes after it (P1: 1 1 0 0 0 1).</summary>
+    internal static readonly byte[] BodyRest = Convert.FromHexString("0100000000000000000000000001000000000000000000000000000000000000000000000000000000000000000000000000000000000000");
+
+    /// <summary>Adds a body constraint in GLOBAL with the degrees of freedom UX, UY, UZ, RX, RY, RZ given, as P1 shows it.</summary>
+    public void AddBody(string name, bool[] dofs)
+    {
+        Unlocked();
+        if (dofs.Length != 6) throw new ArgumentException("A body constraint has six degrees of freedom.");
+        var list = List("Constraints", create: true);
+        if (list.Any(c => c.Field("Name")?.Text.Equals(name, StringComparison.OrdinalIgnoreCase) == true)) throw new InvalidDataException($"The model already has a constraint {name}.");
+        var c = Blank("CONSTRAINTARRAY", 2);
+        SetText(c.Field("Name")!, name);
+        c.Field("Type")!.Number = 1;
+        c.Field("Axis")!.Number = 0;
+        var ints = new byte[24];
+        for (var i = 0; i < 6; i++) ints[i * 4] = dofs[i] ? (byte)1 : (byte)0;
+        var switches = c.Items![3];
+        switches.Items = ints.Take(6).Select(b => new Value { Kind = Kind.Byte, Number = b }).ToList();
+        switches.Rows = 1; switches.Columns = 6;
+        SetBytes(c.Items[4], 0, [.. ints.Skip(6), .. BodyRest]);
+        list.Add(c);
+        Recount("Constraints");
+    }
+
+    /// <summary>A body constraint's six degrees of freedom, or null when the record is not one as P1 shows it.</summary>
+    internal static bool[]? BodyDofs(Value c)
+    {
+        if (c.Field("Type")?.Number != 1 || c.Field("Axis")?.Number != 0 || c.Items is not { Count: > 4 } || c.Items[3].Items is not { Count: 6 } six) return null;
+        var rest = c.Items[4].Bytes;
+        if (rest.Length != 18 + BodyRest.Length || !rest.AsSpan(18).SequenceEqual(BodyRest)) return null;
+        var ints = six.Select(v => (byte)v.Number).Concat(rest.Take(18)).ToArray();
+        var dofs = new bool[6];
+        for (var i = 0; i < 6; i++)
+        {
+            var n = BitConverter.ToInt32(ints, i * 4);
+            if (n is not (0 or 1)) return null;
+            dofs[i] = n == 1;
+        }
+        return dofs;
+    }
+}
