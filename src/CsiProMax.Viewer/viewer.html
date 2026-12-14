@@ -28719,6 +28719,7 @@ async function hmEtabsCases() {
   const shown = c => /^Modal - /.test(c.form) ? c.form : /^Time History - /.test(c.form) ? (c.form.includes("Direct") ? (c.form.includes("Nonlinear") ? "Nonlinear Direct Integration History" : "Linear Direct Integration History") : c.form.includes("Nonlinear") ? "Nonlinear Modal History (FNA)" : "Linear Modal History") : c.form;
   const d = dialog("Load Cases", `<div style="display:flex;gap:12px"><fieldset style="flex:1;margin:0"><legend>Load Cases</legend>
       <div class="scroll" style="height:300px"><table class="list hmgrid"><thead><tr><th>Load Case Name</th><th>Load Case Type</th></tr></thead><tbody id="kL"></tbody></table></div></fieldset>
+    <div style="display:flex;flex-direction:column;justify-content:center;gap:16px"><button id="kUp" title="Move up" style="min-width:0;width:24px;padding:2px 0">&#8679;</button><button id="kDn" title="Move down" style="min-width:0;width:24px;padding:2px 0">&#8681;</button></div>
     <div id="kR" style="width:200px"><fieldset style="margin:0"><legend>Click to:</legend><div style="display:flex;flex-direction:column;gap:6px">
       <button data-k="add">Add New Case...</button><button data-k="copy">Add Copy of Case...</button><button data-k="mod">Modify/Show Case...</button><button data-k="del">Delete Case</button>
       <button data-k="tree">Show Load Case Tree...</button></div></fieldset></div></div>`, [["OK"], ["Cancel"]], {width: 640});
@@ -28737,6 +28738,18 @@ async function hmEtabsCases() {
     tree: () => hmEtabsCaseTree(list(), shown, c => hmEtabsCase(c, c.form, refresh)),
   };
   d.querySelectorAll("[data-k]").forEach(b => b.onclick = () => go[b.dataset.k]());
+  // The arrows between the list and Click to: (LC 1) move the picked case up or down one place; the model and its
+  // file take the new order (order_load_cases; ETABS's own save of it is E6 of 2026-12-14). A case kept only in the
+  // program's tables keeps its place.
+  const move = async by => {
+    const all = list(), c = all[pick], to = pick + by; if (!c || to < 0 || to >= all.length) return;
+    const names = all.filter(x => a.load_cases.some(m => m.name === x.name)).map(x => x.name), i = names.indexOf(c.name), j = names.indexOf(all[to].name);
+    if (i < 0 || j < 0) return formError(d, `${c.name} is kept in the program's own tables and keeps its place.`);
+    [names[i], names[j]] = [names[j], names[i]];
+    const k = await hmRun("order_load_cases", {order: names}, true); if (!k.ok) return formError(d, k.error);
+    formError(d, ""); pick = to; await refresh();
+  };
+  q(d, "#kUp").onclick = () => move(-1); q(d, "#kDn").onclick = () => move(1);
   paint();
   return d;
 }

@@ -240,6 +240,20 @@ static class ExtrasTests
             // ETABS has no Material Grade box in Material Property Data: the grade comes from Add New Material Property.
             Check(!html.Contains("<span>Material Grade</span>"), "Material Property Data shows a Material Grade box ETABS does not have");
         });
+        yield return ("extras: Load Cases has ETABS 23.2's up and down arrows (LC 1), and order_load_cases puts the cases in the order given", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            foreach (var part in new[] { "<button id=\"kUp\" title=\"Move up\"", "<button id=\"kDn\" title=\"Move down\"", "hmRun(\"order_load_cases\", {order: names}, true)" })
+                Check(html.Contains(part), "Load Cases lacks " + part);
+            var link = Frame();
+            var names = ((JsonArray)Run(link, "analysis_definitions", new { })["load_cases"]!).Select(c => c!["name"]!.GetValue<string>()).ToList();
+            Check(names.Count >= 2, "the model has two cases to move");
+            var order = new List<string> { names[^1] }; order.AddRange(names.Take(names.Count - 1));
+            Run(link, "order_load_cases", new { order });
+            var now = ((JsonArray)Run(link, "analysis_definitions", new { })["load_cases"]!).Select(c => c!["name"]!.GetValue<string>()).ToList();
+            Check(now.SequenceEqual(order), "the cases are in the order given: " + string.Join(", ", now));
+            Refused(link, "order_load_cases", new { order = new[] { "NO SUCH CASE" } }, "no load case");
+        });
         yield return ("extras: Import New Properties is ETABS 23.2's as pictured (Define/Frame 40, 41, 41a-c): the shape step in import mode, then Frame Section Property Import Data reading the program's own Property Libraries files", () =>
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));

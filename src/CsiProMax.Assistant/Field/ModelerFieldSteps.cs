@@ -702,6 +702,13 @@ public static class ModelerFieldSteps
         // Analyze > Set Load Cases to Run: the buckling case left out, then every case runs again.
         ctx.Tool("set_load_cases_to_run", """{"not_run":["CPM-BUCK"]}""", _ => FieldContext.Expect(!CsiProMax.Model.RunCases.Runs(modeler.Model, "CPM-BUCK") && CsiProMax.Model.RunCases.NotRun(modeler.Model).Count == 1, "CPM-BUCK is still set to run"), "tool set_load_cases_to_run leaves the buckling case out");
         ctx.Tool("set_load_cases_to_run", """{"all":true}""", _ => FieldContext.Expect(CsiProMax.Model.RunCases.NotRun(modeler.Model).Count == 0, "a case is still set not to run"), "tool set_load_cases_to_run runs every case again");
+        // Define > Load Cases' arrows: CPM-BUCK to the top and back to the end (the order ETABS 23.2's E6 save keeps).
+        {
+            var names = modeler.Model.LoadCases.Select(c => c.Name).ToList();
+            var top = new List<string> { "CPM-BUCK" }; top.AddRange(names.Where(n => n != "CPM-BUCK"));
+            ctx.Tool("order_load_cases", System.Text.Json.JsonSerializer.Serialize(new { order = top }), _ => FieldContext.Expect(modeler.Model.LoadCases[0].Name == "CPM-BUCK", "CPM-BUCK is not first"), "tool order_load_cases moves the buckling case to the top");
+            ctx.Tool("order_load_cases", System.Text.Json.JsonSerializer.Serialize(new { order = names }), _ => FieldContext.Expect(modeler.Model.LoadCases.Select(c => c.Name).SequenceEqual(names), "the cases are not back in order"), "tool order_load_cases puts the cases back");
+        }
         var beam = modeler.Model.LineAssigns.FirstOrDefault(x => modeler.Model.Line(x.Label)?.Kind == CsiProMax.Model.LineKind.Beam);
         if (beam is not null)
         {

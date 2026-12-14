@@ -54,6 +54,8 @@ public static class ToolPrograms
         // General Reference Line table (run copy dump), so an ETABS model takes none (0.4.113 run bug 4, Ehab 2026-12-07).
         ["general_reference_line"] = new([Sap], "general reference lines", new Dictionary<string, string> { [Etabs] = "use set_reference_geometry for ETABS's reference points and planes, or grids", [Safe] = "use grids" }), // ETABS itself
         ["set_developed_elevation"] = new([Etabs], "developed elevations"),
+        // The Load Cases arrows (LC 1) and their .EDB order are read from ETABS 23.2's own save (E6, 2026-12-14) only.
+        ["order_load_cases"] = new([Etabs], "load case order arrows in Define > Load Cases"),
         // File > Project Information and Comments and Log as ETABS 23.2 keeps them (its .e2k's PROJECTINFO and LOG, its
         // Project Information table; pictures 30-33, 2026-12-14). SAP2000 and SAFE keep theirs in their own tables.
         ["project_information"] = new([Etabs], "File > Project Information in this form"),

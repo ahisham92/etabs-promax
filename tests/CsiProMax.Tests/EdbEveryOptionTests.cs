@@ -54,6 +54,8 @@ static class EdbEveryOptionTests
         // From another method first, so "none" changes the model whatever the model had (the small sample has none already).
         ("define_pdelta none", """define_pdelta|{"method":"non-iterative"};;SAVE;;define_pdelta|{"method":"none"}"""),
         ("define_pdelta non-iterative", """define_pdelta|{"method":"non-iterative"}"""),
+        // Define > Load Cases' arrows (E6 of 2026-12-14): two new cases swapped, every place that names them moving too.
+        ("order_load_cases", """add_load_pattern|{"name":"CPM-O1","type":"Dead","self_weight":0};;add_load_pattern|{"name":"CPM-O2","type":"Live","self_weight":0};;SAVE;;order_load_cases|{"order":["CPM-O2","CPM-O1"]}"""),
         ("define_pdelta iterative", """define_pdelta|{"method":"iterative","loads":[{"pattern":"Dead","factor":1.2}],"iterations":5,"tolerance":0.001}"""),
         ("define_pier_spandrel spandrel", """define_pier_spandrel|{"kind":"spandrel","name":"CPM-SP1"}"""),
         ("define_pier_spandrel multistory spandrel", """define_pier_spandrel|{"kind":"spandrel","name":"CPM-SP2","multistory":true}"""),
