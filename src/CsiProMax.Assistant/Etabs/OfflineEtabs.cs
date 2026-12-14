@@ -529,6 +529,17 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
         // compares like with like (every-command test, run copy 2026-12-05: add_concrete, then add_section).
         if (!sap && saved is not null && SavedUnits is null)
         {
+            // The rows of the program's own tables a definition keeps (a material's damping and notes) stay the model's:
+            // the file read back has them in its records, not as rows (every-command test on 00-base, 2026-12-14:
+            // CPM-S355 lost its table rows on the save after define_material_data).
+            static void KeepTables<T>(List<T> mine, List<T> theirs) where T : Definition
+            {
+                foreach (var d in theirs)
+                    if (d.Tables is null && mine.Find(x => x.Name == d.Name) is { Tables: not null } old) d.Tables = old.Tables;
+            }
+            KeepTables(Model.Materials, saved.Materials);
+            KeepTables(Model.FrameSections, saved.FrameSections);
+            KeepTables(Model.ShellSections, saved.ShellSections);
             Model.Materials = saved.Materials;
             Model.FrameSections = saved.FrameSections;
             Model.ShellSections = saved.ShellSections;

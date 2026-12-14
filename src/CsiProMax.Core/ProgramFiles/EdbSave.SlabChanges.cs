@@ -31,6 +31,22 @@ public static partial class EdbSave
                 if (!wmods.SequenceEqual(AreaModifiers(slab.Lines))) Do($"wall property {wn} modifiers", e => e.SetShellPropertyModifiers(wn, wmods));
                 continue;
             }
+            // A wall made a plain slab or drop panel again (EdbEdits.SetWallToSlab), then its type, one-way load
+            // distribution, material and modifiers as for a slab.
+            if (was.ShellSections.Find(w => w.Name == sp.Name) is { } wall && wall.Get("PROPTYPE") == "Wall" && sp.Get("PROPTYPE") == "Slab"
+                && wall.Get("MODELINGTYPE") is "ShellThin" or "ShellThick" && sp.Get("SLABTYPE") is "Slab" or "Drop" && sp.Get("MODELINGTYPE") is "ShellThin" or "ShellThick"
+                && sp.Number("SLABTHICKNESS") is { } st && st > 0
+                && WithoutKeys(sp.Lines, ["PROPTYPE", "MATERIAL", "MODELINGTYPE", "SLABTYPE", "SLABTHICKNESS", "ONEWAYLOADDIST", .. AreaModifierKeys]).Length == 0)
+            {
+                var (sn, sm, stype) = (sp.Name, sp.Get("MODELINGTYPE")!, sp.Get("SLABTYPE")!);
+                Do($"wall property {sn} made a slab ({sm}, {N(st)})", e => e.SetWallToSlab(sn, sm, st));
+                if (stype == "Drop") Do($"slab property {sn} slab type Drop", e => e.SetSlabType(sn, "Drop"));
+                if (sp.Get("ONEWAYLOADDIST") == "Yes") Do($"slab property {sn} one-way load distribution on", e => e.SetSlabOneWay(sn, true));
+                if (sp.Material is { } smat && smat != wall.Material) Do($"slab property {sn} material {smat}", e => e.SetSectionMaterial(sn, smat, frame: false));
+                var smods = AreaModifiers(sp.Lines);
+                if (!smods.SequenceEqual(AreaModifiers(wall.Lines))) Do($"slab property {sn} modifiers", e => e.SetShellPropertyModifiers(sn, smods));
+                continue;
+            }
             if (was.ShellSections.Find(w => w.Name == sp.Name) is not { } old || old.Get("PROPTYPE") != "Slab" || sp.Get("PROPTYPE") != "Slab") continue;
             if (old.Get("SLABTYPE") is not ("Slab" or "Drop") || sp.Get("SLABTYPE") is not ("Slab" or "Drop")) continue;
             if (old.Get("MODELINGTYPE") is not ("ShellThin" or "ShellThick") || sp.Get("MODELINGTYPE") is not ("ShellThin" or "ShellThick")) continue;
