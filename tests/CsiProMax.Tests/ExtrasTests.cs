@@ -861,5 +861,17 @@ static class ExtrasTests
                 "const set = program === \"etabs\" && (etDuKept() || {}).items, it = set && set[etDuItem[kind]];" })
                 Check(html.Contains(part, StringComparison.Ordinal), "Display Units lacks " + part);
         });
+
+        yield return ("extras: ETABS Draw > Snap Options as pictured (four columns, Arch. Layer, increments as lists, OK/Close/Apply, its defaults)", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            foreach (var part in new[] { "${cb(\"joints\", \"Joints\")}${cb(\"lines\", \"Lines and Frames\")}${cb(\"mesh\", \"User Mesh Joints\")}${cb(\"ext\", \"Extensions\")}",
+                "${cb(\"grid\", \"Grid Intersections\")}${cb(\"perp\", \"Perpendicular Projections\")}${cb(\"fine\", \"Fine Grid\")}${cb(\"smart\", \"Intelligent Snaps\")}",
+                "(Imperial in Inches) Snap at length increments of", "(Metric in mm) Snap at length increments of", "(Degree) Snap at angle increments",
+                "incIn: true, lenIn: \"12; 6; 1; 0.25;\", incMm: true, lenMm: \"500; 100; 25; 5;\", incDeg: true, deg: \"1;\"", "selTol: 5, snapTol: 5",
+                "[[\"OK\", t => applySnap(t) !== false], [\"Close\"], [\"Apply\"," })
+                Check(html.Contains(part, StringComparison.Ordinal), "Snap Options lacks " + part);
+            Check(!html.Contains("Move Draft Helper Controls with Mouse", StringComparison.Ordinal), "Snap Options still has an item ETABS lacks");
+        });
     }
 }

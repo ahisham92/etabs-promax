@@ -32014,8 +32014,9 @@ function jointsOnSimilar(p, names) {
 // first kind in ETABS's order that finds something within the snap tolerance: joints and grid intersections, line ends
 // and midpoints, intersections, perpendicular projections, lines and edges (then their extensions), and the fine grid.
 // With none, a line drawn from a point takes the length and angle increments.
-const snapDef = {joints: true, ends: true, grid: true, lines: true, edges: true, perp: true, inter: true, fine: false, ext: false, par: false, smart: false, arch: false,
-  incIn: false, lenIn: "", incMm: false, lenMm: "", incDeg: false, deg: "", fineM: 0.3048, nudgeM: 0.3048, selTol: 3, snapTol: 12, scale: false, follow: false};
+// The defaults are ETABS 23.2's (picture Draw/Snap Options): Joints and Grid Intersections, the three increments on.
+const snapDef = {joints: true, ends: false, grid: true, lines: false, edges: false, perp: false, inter: false, fine: false, ext: false, par: false, smart: false, arch: false, mesh: false,
+  incIn: true, lenIn: "12; 6; 1; 0.25;", incMm: true, lenMm: "500; 100; 25; 5;", incDeg: true, deg: "1;", fineM: 0.3048, nudgeM: 0.3048, selTol: 5, snapTol: 5, scale: false, scaleV: "1/16\" = 1 ft", follow: false};
 let snapOpt = {...snapDef};
 try { Object.assign(snapOpt, JSON.parse(localStorage.getItem("cpm-snap") || "{}")); } catch (e) {}
 // The left strip's snap buttons, as ETABS's: each turns its Snap Options items on or off together, and shows pressed
@@ -32154,7 +32155,7 @@ function snapAt(p, x, y) {
   // From the last point: lengths at the increments, angles at the increment.
   if (last && (snapOpt.incIn || snapOpt.incMm || snapOpt.incDeg)) {
     const v = sub2(raw, last); let len = Math.hypot(v[0], v[1]), ang = Math.atan2(v[1], v[0]);
-    const step = +snapOpt.deg; if (snapOpt.incDeg && step > 0) ang = Math.round(ang * 180 / Math.PI / step) * step * Math.PI / 180;
+    const step = parseFloat(String(snapOpt.deg)); if (snapOpt.incDeg && step > 0) ang = Math.round(ang * 180 / Math.PI / step) * step * Math.PI / 180;
     const incs = [...(snapOpt.incIn ? String(snapOpt.lenIn).split(";").map(n => +n / 39.37008 * perM()) : []), ...(snapOpt.incMm ? String(snapOpt.lenMm).split(";").map(n => +n / 1000 * perM()) : [])].filter(n => n > 0);
     if (incs.length) len = incs.map(n => Math.round(len / n) * n).reduce((a, b) => Math.abs(b - len) < Math.abs(a - len) ? b : a);
     if (len > 0) return round({q: [last[0] + Math.cos(ang) * len, last[1] + Math.sin(ang) * len], what: "increment"});
@@ -32162,28 +32163,34 @@ function snapAt(p, x, y) {
   // Nothing to snap to: the point under the pointer, in plan (M.back gives it in space, with its depth).
   return round({q: [raw[0], raw[1]], what: ""});
 }
-// The form: Snap To (Select All, Deselect All), Snap Increments and Settings; Apply keeps it open, as ETABS's does. The
-// items the Modeler doesn't do yet (Parallels, Intelligent Snaps, Arch Layer, Drawing Scale) are greyed.
+// The form as ETABS 23.2 has it (picture Draw/Snap Options): Snap to in four columns with Select All, Deselect All and
+// Arch. Layer; Snap Increments (inches, mm, degrees, each a list); Settings in the length the picture shows (in);
+// Drawing Scale's list and button greyed until it is ticked; OK, Close, Apply. User Mesh Joints, Parallels, Intelligent
+// Snaps, Arch. Layer and Drawing Scale are kept with the others; the Engine's pointer does not snap by them yet.
 function snapOptionsForm() {
-  const o = snapOpt, ul = String(modelU().length || "m"), lenOf = m => +(+m * perM()).toPrecision(6), dis = ' disabled title="Not in the Modeler yet"';
-  const cb = (k, l, off) => `<label${off ? ' class="dis"' : ""}><input type="checkbox" data-s="${k}" ${o[k] ? "checked" : ""}${off ? dis : ""}>${l}</label>`;
-  const d = dialog("Snap Options", `<fieldset><legend>Snap To</legend><div style="display:grid;grid-template-columns:1fr 1fr;gap:2px 16px">
-      ${cb("joints", "Joints")}${cb("inter", "Intersections")}${cb("ends", "Line Ends and Midpoints")}${cb("fine", "Fine Grid")}${cb("grid", "Grid Intersections")}${cb("ext", "Extensions")}
-      ${cb("lines", "Lines and Frames")}${cb("par", "Parallels", true)}${cb("edges", "Edges")}${cb("smart", "Intelligent Snaps", true)}${cb("perp", "Perpendicular Projections")}${cb("arch", "Arch Layer", true)}</div>
-      <div class="row" style="margin-top:6px"><button id="snAll">Select All</button><button id="snNone">Deselect All</button></div></fieldset>
-    <fieldset><legend>Snap Increments</legend><div class="g2">
-      <label><input type="checkbox" data-s="incIn" ${o.incIn ? "checked" : ""}>Imperial (in): Snap at length increments of</label><input id="snIn" value="${esc(o.lenIn)}" placeholder="6;12">
-      <label><input type="checkbox" data-s="incMm" ${o.incMm ? "checked" : ""}>Metric (mm): Snap at length increments of</label><input id="snMm" value="${esc(o.lenMm)}" placeholder="100;250;500">
-      <label><input type="checkbox" data-s="incDeg" ${o.incDeg ? "checked" : ""}>Degree: Snap at angle increments of</label><input id="snDeg" type="number" step="any" value="${esc(o.deg)}" placeholder="15"></div></fieldset>
-    <fieldset><legend>Settings</legend><div class="g2">
-      <span>Plan Fine Grid Spacing (${esc(ul)})</span><input id="snFine" type="number" step="any" value="${lenOf(o.fineM)}">
-      <span>Plan Nudge Value (${esc(ul)})</span><input id="snNudge" type="number" step="any" value="${lenOf(o.nudgeM)}">
-      <span>Screen Selection Tolerance (pixels)</span><input id="snSel" type="number" min="1" step="1" value="${o.selTol}">
-      <span>Screen Snap To Tolerance (pixels)</span><input id="snTol" type="number" min="1" step="1" value="${o.snapTol}"></div>
-      ${cb("scale", "Drawing Scale", true)}${cb("follow", "Move Draft Helper Controls with Mouse")}</fieldset>`,
-    [["Apply", t => { applySnap(t); return false; }, true], ["Close"]], {width: 520, float: true});
-  q(d, "#snAll").onclick = () => d.querySelectorAll("[data-s]:not([disabled])").forEach(x => { if (!x.dataset.s.startsWith("inc")) x.checked = true; });
-  q(d, "#snNone").onclick = () => d.querySelectorAll("[data-s]:not([disabled])").forEach(x => { if (!x.dataset.s.startsWith("inc")) x.checked = false; });
+  const o = snapOpt, DL = etDU("secLen"), lenOf = m => +DL.show(+m * perM()).toPrecision(6);
+  const cb = (k, l) => `<label><input type="checkbox" data-s="${k}" ${o[k] ? "checked" : ""}> ${l}</label>`;
+  const d = dialog("Snap Options", `<fieldset><legend>Snap to</legend><div style="display:grid;grid-template-columns:repeat(4,auto);gap:4px 18px">
+      ${cb("joints", "Joints")}${cb("lines", "Lines and Frames")}${cb("mesh", "User Mesh Joints")}${cb("ext", "Extensions")}
+      ${cb("ends", "Line Ends and Midpoints")}${cb("edges", "Edges")}${cb("inter", "Intersections")}${cb("par", "Parallels")}
+      ${cb("grid", "Grid Intersections")}${cb("perp", "Perpendicular Projections")}${cb("fine", "Fine Grid")}${cb("smart", "Intelligent Snaps")}
+      <span></span><button id="snAll" style="justify-self:center">Select All</button><button id="snNone" style="justify-self:center">Deselect All</button>${cb("arch", "Arch. Layer")}</div></fieldset>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><fieldset><legend>Snap Increments</legend>
+      <label><input type="checkbox" data-s="incIn" ${o.incIn ? "checked" : ""}> (Imperial in Inches) Snap at length increments of</label><input id="snIn" value="${esc(o.lenIn)}" style="width:100%">
+      <label><input type="checkbox" data-s="incMm" ${o.incMm ? "checked" : ""}> (Metric in mm) Snap at length increments of</label><input id="snMm" value="${esc(o.lenMm)}" style="width:100%">
+      <label><input type="checkbox" data-s="incDeg" ${o.incDeg ? "checked" : ""}> (Degree) Snap at angle increments</label><input id="snDeg" value="${esc(o.deg)}" style="width:100%"></fieldset>
+    <fieldset><legend>Settings</legend><div style="display:grid;grid-template-columns:1fr 90px auto;gap:4px 6px;align-items:center">
+      <span>Plan Fine Grid Spacing</span><input id="snFine" value="${lenOf(o.fineM)}"><span>${DL.label}</span>
+      <span>Plan Nudge Value</span><input id="snNudge" value="${lenOf(o.nudgeM)}"><span>${DL.label}</span>
+      <span>Screen Selection Tolerance</span><input id="snSel" value="${o.selTol}"><span>pixels</span>
+      <span>Screen Snap To Tolerance</span><input id="snTol" value="${o.snapTol}"><span>pixels</span>
+      <label><input type="checkbox" data-s="scale" ${o.scale ? "checked" : ""}> Drawing Scale</label><select id="snScale">${opts(["1/16\" = 1 ft", "1/8\" = 1 ft", "1/4\" = 1 ft", "1/2\" = 1 ft", "1\" = 1 ft"], o.scaleV)}</select><button id="snScaleB">...</button></div></fieldset></div>`,
+    [["OK", t => applySnap(t) !== false], ["Close"], ["Apply", t => { applySnap(t); return false; }, true]], {width: 660});
+  const sync = () => { const on = q(d, '[data-s="scale"]').checked; q(d, "#snScale").disabled = q(d, "#snScaleB").disabled = !on; };
+  q(d, '[data-s="scale"]').onchange = sync; sync();
+  q(d, "#snScaleB").onclick = () => hmSay("Drawing Scale: pick the scale in the list.");
+  q(d, "#snAll").onclick = () => d.querySelectorAll("[data-s]").forEach(x => { if (!/^inc|^scale$/.test(x.dataset.s)) x.checked = true; });
+  q(d, "#snNone").onclick = () => d.querySelectorAll("[data-s]").forEach(x => { if (!/^inc|^scale$/.test(x.dataset.s)) x.checked = false; });
 }
 // ETABS's nudge: in a plan view, Ctrl and an arrow key move the selection by Snap Options' Plan Nudge Value along
 // global X or Y (never Z), as Edit > Move does; the selection stays, to nudge again.
@@ -32197,11 +32204,12 @@ function nudge(k) {
   });
 }
 function applySnap(d) {
-  const n = (id, min) => { const v = parseFloat(q(d, id).value); return isFinite(v) && v >= min ? v : null; };
+  const n = (id, min) => { const v = parseFloat(q(d, id).value); return isFinite(v) && v >= min ? v : null; }, DL = etDU("secLen");
   d.querySelectorAll("[data-s]:not([disabled])").forEach(x => snapOpt[x.dataset.s] = x.checked);
+  if (q(d, "#snScale")) snapOpt.scaleV = q(d, "#snScale").value;
   snapOpt.lenIn = q(d, "#snIn").value.trim(); snapOpt.lenMm = q(d, "#snMm").value.trim(); snapOpt.deg = q(d, "#snDeg").value.trim();
   const fine = n("#snFine", 0), step = n("#snNudge", 0), selPx = n("#snSel", 1), snapPx = n("#snTol", 1);
-  if (fine !== null) snapOpt.fineM = fine / perM(); if (step !== null) snapOpt.nudgeM = step / perM(); if (selPx !== null) snapOpt.selTol = Math.round(selPx); if (snapPx !== null) snapOpt.snapTol = Math.round(snapPx);
+  if (fine !== null) snapOpt.fineM = DL.back(fine) / perM(); if (step !== null) snapOpt.nudgeM = DL.back(step) / perM(); if (selPx !== null) snapOpt.selTol = Math.round(selPx); if (snapPx !== null) snapOpt.snapTol = Math.round(snapPx);
   try { localStorage.setItem("cpm-snap", JSON.stringify(snapOpt)); } catch (e) {}
   $("hint").textContent = "Snap Options applied."; draw();
 }
