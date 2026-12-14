@@ -1008,10 +1008,13 @@ public static class SdbModel
                 Add(row, "SectionName", name, from + ".Name");
                 Add(row, "Material", Name(materials, j.Field("Material")!.Number, $"Joist {name}'s material"), from + ".Material -> Materials");
                 Add(row, "Color", Color($"Joist {name}", j.Field("Color")!.Number), from + ".Color");
-                Add(row, "JoistType", Word($"Joist {name} type", j.Field("JoistType")!.Number, (1, "Standard")), from + ".JoistType");
+                // 2: Envelope (P4 CPM-JENV, 2026-12-14), with its capacities and spans in this row and no table 11 rows.
+                var envelope = j.Field("JoistType")!.Number == 2;
+                Add(row, "JoistType", Word($"Joist {name} type", j.Field("JoistType")!.Number, (1, "Standard"), (2, "Envelope")), from + ".JoistType");
                 Add(row, "Depth", N(j.Field("Depth")!.Double), from + ".Depth");
                 Add(row, "UnitWt", N(j.Field("UnitWt")!.Double), from + ".UnitWt");
                 Add(row, "AnalysisI33", N(j.Field("AnalysisI33")!.Double), from + ".AnalysisI33");
+                if (envelope) foreach (var f in new[] { "MomCap", "ShearCap", "MinSpan", "MaxSpan" }) Add(row, f, N(j.Field(f)!.Double), $"{from}.{f}");
                 var caps = List(j, "Capacities");
                 for (var k = 0; k < caps.Count; k++)
                 {

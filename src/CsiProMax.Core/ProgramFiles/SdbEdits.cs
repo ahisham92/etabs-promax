@@ -3326,13 +3326,15 @@ public sealed partial class SdbEdits
     /// record in the joist list (material, type 1 Standard, depth, unit weight, analysis I33, colour, the shortest and longest
     /// span and the capacity per span). The section record keeps the copied section's material place, as JST1 kept FSEC1's;
     /// the joist record holds the joist's own.</summary>
-    public void AddJoistSection(string name, string material, double depth, double unitWeight, double analysisI33, IReadOnlyList<JoistCapacity> capacities, long color = 16776960)
+    public void AddJoistSection(string name, string material, double depth, double unitWeight, double analysisI33, IReadOnlyList<JoistCapacity> capacities, long color = 16776960,
+        (double MomCap, double ShearCap, double MinSpan, double MaxSpan)? envelope = null)
     {
         Unlocked();
         var sections = List("FrameSections");
         if (sections.Any(s => s.Field("Name")?.Text == name)) throw Refused($"a second frame section named {name}");
         if (depth <= 0 || unitWeight < 0 || analysisI33 <= 0) throw Refused($"a joist {N(depth)} deep of unit weight {N(unitWeight)} and I33 {N(analysisI33)}");
-        if (capacities.Count == 0 || capacities.Any(c => c.SpanLength <= 0)) throw Refused($"joist {name} with no span in its capacity table");
+        if (envelope is null && (capacities.Count == 0 || capacities.Any(c => c.SpanLength <= 0))) throw Refused($"joist {name} with no span in its capacity table");
+        if (envelope is { } ev && (ev.MinSpan <= 0 || ev.MaxSpan < ev.MinSpan)) throw Refused($"envelope joist {name} with spans {N(ev.MinSpan)} to {N(ev.MaxSpan)}");
         var mat = List("Materials").FindIndex(m => m.Field("Name")?.Text == material);
         if (mat < 0) throw new InvalidDataException($"The model has no material {material}.");
         if (Model.Layouts.Of("JOISTDATAARRAY", 1, Model.Version) is null || Model.Layouts.Of("JOISTCAPACITYARRAY", 1, Model.Version) is null)
@@ -3369,12 +3371,26 @@ public sealed partial class SdbEdits
         var j = joist.Items!;
         SetText(joist.Field("Name")!, name);
         joist.Field("Material")!.Number = mat + 1;
-        joist.Field("JoistType")!.Number = 1;
+        // Envelope (P4 CPM-JENV): type 2, its capacities and spans, no capacity list (NumCapacities 0).
+        joist.Field("JoistType")!.Number = envelope is null ? 1 : 2;
         SetDouble(joist.Field("Depth")!, depth);
         SetDouble(joist.Field("UnitWt")!, unitWeight);
         j[6].Number = 1;
         joist.Field("Color")!.Number = color;
         SetDouble(joist.Field("AnalysisI33")!, analysisI33);
+        if (envelope is { } env)
+        {
+            SetDouble(joist.Field("MinSpan")!, env.MinSpan);
+            SetDouble(joist.Field("MaxSpan")!, env.MaxSpan);
+            SetDouble(joist.Field("MomCap")!, env.MomCap);
+            SetDouble(joist.Field("ShearCap")!, env.ShearCap);
+            j[^1].Number = 1;
+            sections.Add(section);
+            Recount("FrameSections");
+            List("Joists", create: true).Add(joist);
+            Recount("Joists");
+            return;
+        }
         SetDouble(joist.Field("MinSpan")!, capacities.Min(c => c.SpanLength));
         SetDouble(joist.Field("MaxSpan")!, capacities.Max(c => c.SpanLength));
         joist.Field("NumCapacities")!.Number = capacities.Count;

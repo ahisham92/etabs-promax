@@ -1463,12 +1463,14 @@ public static partial class SdbSave
             {
                 var g = T(now, "FRAME SECTION PROPERTIES 10 - STEEL JOIST GENERAL").FirstOrDefault(x => S(x, "SectionName") == name);
                 if (g is null) { No($"steel joist {name} (no 'Frame Section Properties 10 - Steel Joist General' row)"); continue; }
-                if (S(g, "JoistType") is not ("" or "Standard")) { No($"steel joist {name} of type {S(g, "JoistType")} (only Standard is in a SAP2000 26.3 save)"); continue; }
+                var jt = S(g, "JoistType");
+                if (jt is not ("" or "Standard" or "Envelope")) { No($"steel joist {name} of type {jt}"); continue; }
+                (double, double, double, double)? env = jt == "Envelope" ? (D(g, "MomCap"), D(g, "ShearCap"), D(g, "MinSpan"), D(g, "MaxSpan")) : null;
                 var caps = T(now, "FRAME SECTION PROPERTIES 11 - STEEL JOIST DATA").Where(x => S(x, "SectionName") == name)
                     .Select(x => new SdbEdits.JoistCapacity(D(x, "SpanLength"), D(x, "TLCap"), D(x, "LLDeflCap"), D(x, "I33"))).ToList();
                 var (jm, depth, wt, i33) = (S(g, "Material"), D(g, "Depth"), D(g, "UnitWt"), D(g, "AnalysisI33"));
                 var jc = S(g, "Color") is { Length: > 0 } jcw ? Color(jcw) : 16776960;
-                DoSection($"add steel joist {name} {N(depth)} deep of {jm}", e => e.AddJoistSection(name, jm, depth, wt, i33, caps, jc));
+                DoSection($"add steel joist {name} {N(depth)} deep of {jm}", e => e.AddJoistSection(name, jm, depth, wt, i33, caps, jc, env));
                 continue;
             }
             // The writer makes a circle from a rectangular concrete section of the same material (SdbEdits.AddCircleSection).
