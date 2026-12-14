@@ -48,14 +48,65 @@ public sealed partial class SdbEdits
         // number, as ASCE 7-10's is (CPM-W09, number 19). Its other codes differ in more than that (ASCE 7-22's case
         // field 13, the others' exposure), so they stay refused.
         ["ASCE 7-05"] = (14, "ASCE7-05", 1),
+        // P12's table imports at the defaults (pc-captures/sap-forms, 2026-12-14), each ASCE 7-16's record but for its number
+        // and word and, as every code but ASCE's, exposure 2 and case 1 in the ASCE fields; P14 then moved their own values.
+        ["Eurocode1 2005"] = (17, "EUROCODE1 2005", 1),
+        ["IS875-1987"] = (13, "IS875 1987", 1),
+        ["IS 875-2015"] = (26, "IS 875-2015", 1),
     };
+
+    /// <summary>The Eurocode 1 2005 or IS 875 wind of a pattern in SAP2000 26.3's words (table "Auto Wind - ..."): its
+    /// angle, windward and leeward Cp and the code's own values. Eurocode: speed (m/s), terrain II or III, orography, air
+    /// density and structural factor (turbulence 1, SAP2000's default; the Engine has none). IS 875: speed (m/s), terrain
+    /// category 2 or 3, k1 and k3 (IS 875-2015's importance factor stays SAP2000's 1.15).</summary>
+    public sealed record SdbWindOther(string Code, double Angle, double Cpw, double Cpl, double Speed, int Terrain,
+        double K1 = 1, double K3 = 1, double Orography = 1, double Density = 1.25, double Structural = 1);
+
+    /// <summary>Gives a Wind pattern a Eurocode 1 2005 or IS 875 auto wind load: P12's record at the code's defaults, with
+    /// the values P14 moved (P14 against P12, the same patterns, Tonf and m): the angle at byte 10 and the Cps at 47 and 55
+    /// of the general block; in the exposure block Eurocode's air density at 441, speed 449, terrain 457 (II 2, III 3),
+    /// orography 461, turbulence 469, structural factor 477; IS 875's speed at 377, k1 385, terrain 393 (2, 3), k3 409.
+    /// Only a model in Tonf and m (P12 and P14's) and only the terrains P14 showed.</summary>
+    public void SetAutoWindOther(string pattern, SdbWindOther v)
+    {
+        var euro = v.Code == "Eurocode1 2005";
+        if (!euro && v.Code is not ("IS875-1987" or "IS 875-2015")) throw Refused($"an auto wind load of the code {v.Code} on {pattern}; P12 and P14 showed Eurocode1 2005, IS875-1987 and IS 875-2015");
+        if (root.Field("StartUp")?.Items?[0].Number != 12) throw Refused($"a {v.Code} wind in a model not in Tonf and m; P12 and P14 were in Tonf, m");
+        if (v.Terrain is not (2 or 3)) throw Refused($"the terrain {v.Terrain} of {pattern}'s {v.Code} wind; P14 showed {(euro ? "II and III" : "2 and 3")} only");
+        AddAutoWind(pattern, SdbWindAsce7.Defaults(v.Code), (g, ex) =>
+        {
+            BinaryPrimitives.WriteDoubleLittleEndian(g.AsSpan(10), v.Angle);
+            BinaryPrimitives.WriteDoubleLittleEndian(g.AsSpan(47), v.Cpw);
+            BinaryPrimitives.WriteDoubleLittleEndian(g.AsSpan(55), v.Cpl);
+            BinaryPrimitives.WriteInt32LittleEndian(ex.AsSpan(163), 2);
+            BinaryPrimitives.WriteInt32LittleEndian(ex.AsSpan(215), 1);
+            if (euro)
+            {
+                BinaryPrimitives.WriteDoubleLittleEndian(ex.AsSpan(441), v.Density);
+                BinaryPrimitives.WriteDoubleLittleEndian(ex.AsSpan(449), v.Speed);
+                BinaryPrimitives.WriteInt32LittleEndian(ex.AsSpan(457), v.Terrain);
+                BinaryPrimitives.WriteDoubleLittleEndian(ex.AsSpan(461), v.Orography);
+                BinaryPrimitives.WriteDoubleLittleEndian(ex.AsSpan(469), 1);
+                BinaryPrimitives.WriteDoubleLittleEndian(ex.AsSpan(477), v.Structural);
+            }
+            else
+            {
+                BinaryPrimitives.WriteDoubleLittleEndian(ex.AsSpan(377), v.Speed);
+                BinaryPrimitives.WriteDoubleLittleEndian(ex.AsSpan(385), v.K1);
+                BinaryPrimitives.WriteInt32LittleEndian(ex.AsSpan(393), v.Terrain);
+                BinaryPrimitives.WriteDoubleLittleEndian(ex.AsSpan(409), v.K3);
+            }
+        });
+    }
 
     /// <summary>Gives a Wind pattern an ASCE 7 auto wind load as SAP2000 26.3 saves it (see the bytes above). SAP2000 adds
     /// one record to the model's auto wind list and puts its place (1-based) in the second whole number of the pattern's
     /// field 5 (x004: WIND1 1, WIND2 2; D05: 1 to 12), where an auto seismic load has its own in the first. ASCE 7-10's
     /// record is ASCE 7-16's with its own code number and word (x007 against x001), so its values go where 7-16's do. A model in units
     /// other than kN or Tonf and m, and a model with an auto seismic load (no save had both).</summary>
-    public void SetAutoWindAsce7(string pattern, SdbWindAsce7 values)
+    public void SetAutoWindAsce7(string pattern, SdbWindAsce7 values) => AddAutoWind(pattern, values, null);
+
+    void AddAutoWind(string pattern, SdbWindAsce7 values, Action<byte[], byte[]>? other)
     {
         Unlocked();
         if (!WindEditions.TryGetValue(values.Code, out var edition)) throw Refused($"an auto wind load of the code {values.Code} on {pattern}; only ASCE 7-16, 7-10 and 7-05 were in the saves");
@@ -95,6 +146,7 @@ public sealed partial class SdbEdits
         BinaryPrimitives.WriteDoubleLittleEndian(ex.AsSpan(219), values.Case is 2 or 4 or 5 ? values.E1 : 0);
         BinaryPrimitives.WriteDoubleLittleEndian(ex.AsSpan(227), values.Case is 4 or 5 ? values.E2 : 0);
         BinaryPrimitives.WriteDoubleLittleEndian(ex.AsSpan(586), pressure);
+        other?.Invoke(general, ex);
         f[3] = new Value { Kind = Kind.Record, Name = "Exposure", Class = "AutoExposure", Format = 1, Items = [new Value { Kind = Kind.Raw, Bytes = ex }] };
         f[4] = new Value { Kind = Kind.Record, Name = "BridgeAngles", Class = "S_WindBridgeAngles", Format = 2, Items = [new Value { Kind = Kind.Raw, Bytes = (byte[])WindBridgeAngles.Clone() }] };
         loads.Add(record);
