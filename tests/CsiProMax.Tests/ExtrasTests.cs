@@ -827,5 +827,20 @@ static class ExtrasTests
             ModelTextTools.All.Single(x => x.Name == "edit_model_text").Run(JsonDocument.Parse(JsonSerializer.Serialize(new { section = "LOAD PATTERNS", text = text["text"]!.GetValue<string>() })).RootElement, link);
             Check(link.Model.Extras?.Constraints.Single().Name == "C2", "Model Text kept the constraint");
         });
+
+        yield return ("extras: ETABS forms show their numbers in ETABS's Display Units (U.S. set, Options > Display Units pictures, 2026-12-14)", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            foreach (var unit in new[] { "mass: [\"lb\", \"ft\", 1, -1, \"lb-s²/ft\"", "massLen: [\"lb\", \"ft\", 1, -2, \"lb-s²/ft²\"", "massArea: [\"lb\", \"ft\", 1, -3, \"lb-s²/ft³\"",
+                "massVol: [\"lb\", \"ft\", 1, -4, \"lb-s²/ft⁴\"", "weightArea: [\"lb\", \"ft\", 1, -2, \"lb/ft²\"", "weightVol: [\"lb\", \"ft\", 1, -3, \"lb/ft³\"",
+                "rotInertia: [\"kip\", \"ft\", 1, 1, \"kip-ft-s²\"", "displ: [\"lb\", \"in\", 0, 1, \"in\"", "stress: [\"lb\", \"in\", 1, -2, \"lb/in²\"",
+                "transStiff: [\"kip\", \"in\", 1, -1, \"kip/in\"", "rotStiff: [\"kip\", \"in\", 1, 1, \"kip-in/rad\"", "stiffLen: [\"kip\", \"in\", 1, -2, \"kip/in/in\"" })
+                Check(html.Contains(unit, StringComparison.Ordinal), "the display units lack " + unit);
+            foreach (var use in new[] { "const DW = etDU(\"weightVol\"), DS = etDU(\"stress\")", "etDU(id === \"dk7\" ? \"weightArea\" : id === \"dk10\" ? \"stress\" : \"secLen\")",
+                "const DU = [etDU(\"mass\"), etDU(\"mass\"), etDU(\"rotInertia\")", "etDU(\"displ\").back(+v[i])", "etDU(/^[PV]/.test(r) ? \"transStiff\" : \"rotStiff\")",
+                "const DL = etDU(\"secLen\")", "const DM = etDU(shell ? \"massArea\" : \"massLen\")", "etDU(\"stiffLen\")", "<legend>${shell ? \"Shell Mass/Area\" : \"Frame Mass/Length\"}</legend>" })
+                Check(html.Contains(use, StringComparison.Ordinal), "a form does not use the display units: " + use);
+            Check(html.Contains("const us = program === \"etabs\" && F[u.f] && L[u.l];", StringComparison.Ordinal), "the U.S. display units are not kept to ETABS models in U.S. units");
+        });
     }
 }

@@ -12626,6 +12626,28 @@ function hmEtabsAssign(key) {
   hmSay("ETABS's form for this item is being rebuilt from ETABS 23.2's own form.", true);
 }
 // ETABS's units as its forms print them: mass force-s²/length, mass moment of inertia force-length-s².
+// ETABS's Display Units (Options > Display Units, pictured on Ahmed's PC 2026-12-14, the U.S. set): each kind of number
+// is shown in its own force and length unit whatever the model's units are, as the forms show them (masses in
+// lb-s²/ft, weights in lb/ft³, section sizes and displacements in in, stresses in lb/in², stiffnesses in kip/in).
+// [force, length, force power, length power, ETABS's label, the label in the model's units]. Only for an ETABS model in
+// U.S. units (kip or lb, ft or in): the metric set has no picture yet, so a metric model keeps its own units.
+const etDUs = {
+  mass: ["lb", "ft", 1, -1, "lb-s²/ft", "F-s²/L"], massLen: ["lb", "ft", 1, -2, "lb-s²/ft²", "F-s²/L²"], massArea: ["lb", "ft", 1, -3, "lb-s²/ft³", "F-s²/L³"],
+  massVol: ["lb", "ft", 1, -4, "lb-s²/ft⁴", "F-s²/L⁴"], weightArea: ["lb", "ft", 1, -2, "lb/ft²", "F/L²"], weightVol: ["lb", "ft", 1, -3, "lb/ft³", "F/L³"],
+  rotInertia: ["kip", "ft", 1, 1, "kip-ft-s²", "F-L-s²"], displ: ["lb", "in", 0, 1, "in", "L"], secLen: ["lb", "in", 0, 1, "in", "L"], secArea: ["lb", "in", 0, 2, "in²", "L²"],
+  stress: ["lb", "in", 1, -2, "lb/in²", "F/L²"], transStiff: ["kip", "in", 1, -1, "kip/in", "F/L"], rotStiff: ["kip", "in", 1, 1, "kip-in/rad", "F-L/rad"],
+  stiffLen: ["kip", "in", 1, -2, "kip/in/in", "F/L/L"],
+};
+// The display unit of one kind: label, length, show(model value) and back(shown value) to the model's units.
+function etDU(kind) {
+  const u = hmU(), F = {kip: 1000, lb: 1}, L = {ft: 12, in: 1}, d = etDUs[kind];
+  const us = program === "etabs" && F[u.f] && L[u.l];
+  const k = us ? Math.pow(F[u.f] / F[d[0]], d[2]) * Math.pow(L[u.l] / L[d[1]], d[3]) : 1;
+  const r = v => { const n = typeof v === "number" ? v : parseFloat(v); return v === "" || v == null || !isFinite(n) ? v : +n.toPrecision(10); };
+  return {label: us ? d[4] : d[5].replace(/F/g, u.f).replace(/L/g, u.l), l: us ? d[1] : u.l, k,
+    show: v => { const n = typeof v === "number" ? v : parseFloat(v); return v === "" || v == null || !isFinite(n) ? v ?? "" : r(n * k); },
+    back: v => { const n = typeof v === "number" ? v : parseFloat(v); return v === "" || v == null || !isFinite(n) ? v : r(n / k); }};
+}
 function etaUnits() { const u = hmU(); return {f: u.f, l: u.l, mass: `${u.f}-s²/${u.l}`, mmi: `${u.f}-${u.l}-s²`, fl: `${u.f}-${u.l}`, temp: (hm.defs && hm.defs.units && hm.defs.units.temperature) || (u.f === "kip" || u.f === "lb" ? "F" : "C")}; }
 const etaCss = `<style>.etaF fieldset{margin:0 0 8px}.etaF legend{color:#1f3fbf}.etaF label{display:block;margin:4px 0}.etaF .g3{display:grid;grid-template-columns:1fr 120px 70px;gap:5px 8px;align-items:center}.etaF .g3 input{width:120px}.etaF .mid{display:block;margin:8px auto 0}</style>`;
 const etaRow = (label, id, v, unit, dis) => `<span>${label}</span><input id="${id}" value="${esc(String(v ?? 0))}" ${dis ? "disabled" : ""}><span class="u">${esc(unit || "")}</span>`;
@@ -12691,9 +12713,11 @@ async function etaJointPanelZone() {
 // Assign > Joint > Additional Mass: Masses and Mass Moment of Inertia in Global Directions; Add to, Replace or Delete Existing Masses.
 async function etaJointMass() {
   const u = etaUnits(), T = "Joint Assignments - Additional Mass", F = ["MassXY", "MassZ", "MMIX", "MMIY", "MMIZ"];
+  // Masses in lb-s²/ft and inertias in kip-ft-s², ETABS's display units (picture Joint Additional Mass), kept in the model's.
+  const DU = [etDU("mass"), etDU("mass"), etDU("rotInertia"), etDU("rotInertia"), etDU("rotInertia")];
   const d = dialog("Joint Assignment - Additional Mass", `${etaCss}<div class="etaF">
-    <fieldset><legend>Masses in Global Directions</legend><div class="g3">${etaRow("Direction&nbsp; X, Y", "jm0", 0, u.mass)}${etaRow("Direction&nbsp; Z", "jm1", 0, u.mass)}</div></fieldset>
-    <fieldset><legend>Mass Moment of Inertia in Global Directions</legend><div class="g3">${etaRow("Rotation about&nbsp; X", "jm2", 0, u.mmi)}${etaRow("Rotation about&nbsp; Y", "jm3", 0, u.mmi)}${etaRow("Rotation about&nbsp; Z", "jm4", 0, u.mmi)}</div></fieldset>
+    <fieldset><legend>Masses in Global Directions</legend><div class="g3">${etaRow("Direction&nbsp; X, Y", "jm0", 0, DU[0].label)}${etaRow("Direction&nbsp; Z", "jm1", 0, DU[0].label)}</div></fieldset>
+    <fieldset><legend>Mass Moment of Inertia in Global Directions</legend><div class="g3">${etaRow("Rotation about&nbsp; X", "jm2", 0, DU[2].label)}${etaRow("Rotation about&nbsp; Y", "jm3", 0, DU[2].label)}${etaRow("Rotation about&nbsp; Z", "jm4", 0, DU[2].label)}</div></fieldset>
     <fieldset><legend>Options</legend><label><input type="radio" name="jmO" value="add"> Add to Existing Masses</label><label><input type="radio" name="jmO" value="replace" checked> Replace Existing Masses</label><label><input type="radio" name="jmO" value="delete"> Delete Existing Masses</label></fieldset></div>`,
     sapOkCloseApply(async d => {
       const n = hmJoints(); if (!etaNeed(n, "joints")) return false;
@@ -12703,7 +12727,7 @@ async function etaJointMass() {
       return sapSetEach("assign_joint_data", n, j => {
         if (how === "delete") return {[T]: []};
         const h = ((got.by[j] || {})[T] || [])[0] || {}, row = {};
-        F.forEach((k, i) => { const x = +v[i] + (how === "add" ? +h[k] || 0 : 0); row[k] = String(+x.toPrecision(12)); });
+        F.forEach((k, i) => { const x = DU[i].back(+v[i]) + (how === "add" ? +h[k] || 0 : 0); row[k] = String(+x.toPrecision(12)); });
         return {[T]: F.some(k => +row[k]) ? [row] : []};
       });
     }), {width: 340});
@@ -12738,7 +12762,7 @@ async function etaJointLoad(kind) {
   if (!defs.load_patterns.length) return hmSay("Define a load pattern first (Define > Load Patterns).", true);
   const spec = {
     force: {title: "Force", legend: "Loads", keys: ["fx", "fy", "fz", "mx", "my", "mz"], labels: ["Force Global X", "Force Global Y", "Force Global Z", "Moment Global XX", "Moment Global YY", "Moment Global ZZ"], units: [u.f, u.f, u.f, u.fl, u.fl, u.fl], word: "Loads"},
-    displacement: {title: "Ground Displacement", legend: "Displacements", keys: ["ux", "uy", "uz", "rx", "ry", "rz"], labels: ["Translation X", "Translation Y", "Translation Z", "Rotation about XX", "Rotation about YY", "Rotation about ZZ"], units: [u.l, u.l, u.l, "rad", "rad", "rad"], word: "Loads"},
+    displacement: {title: "Ground Displacement", legend: "Displacements", keys: ["ux", "uy", "uz", "rx", "ry", "rz"], labels: ["Translation X", "Translation Y", "Translation Z", "Rotation about XX", "Rotation about YY", "Rotation about ZZ"], units: [etDU("displ").label, etDU("displ").label, etDU("displ").label, "rad", "rad", "rad"], word: "Loads"},
     temperature: {title: "Temperature", legend: "Temperature", keys: ["temperature"], labels: ["Temperature"], units: [u.temp], word: "Values"},
   }[kind];
   const T = "Joint Loads Assignments - Force";
@@ -12752,7 +12776,8 @@ async function etaJointLoad(kind) {
       const pat = hm.pattern = q(d, "#jlP").value, how = q(d, "[name=jlO]:checked").value, lk = "joint_" + kind;
       const v = spec.keys.map((k, i) => q(d, "#jl" + i).value.trim() || "0");
       if (v.some(x => !isFinite(+x))) { formError(d, "Each value is a number."); return false; }
-      const vals = Object.fromEntries(spec.keys.map((k, i) => [k, +v[i]]).filter(([k, x]) => x || kind === "temperature"));
+      // Ground displacements are typed in ETABS's display unit (in, picture Joint Ground Displacement) and sent in the model's.
+      const vals = Object.fromEntries(spec.keys.map((k, i) => [k, /^u[xyz]$/.test(k) ? etDU("displ").back(+v[i]) : +v[i]]).filter(([k, x]) => x || kind === "temperature"));
       const j = how === "replace" && !Object.keys(vals).length ? await hmRun("assign_object_loads", {kind: lk, pattern: pat, objects: n, how: "delete"}, true)
         : await hmRun("assign_object_loads", {kind: lk, pattern: pat, objects: n, how, values: how === "delete" ? {} : vals}, true);
       if (!j.ok) { hmSay(j.error, true); return false; }
@@ -13138,17 +13163,18 @@ async function etaFrameModifiers() {
 async function etaFrameReleases() {
   const f = await etaFirst("f"), u = hmU(), pf = f.o.partial_fixity || {}, ri = f.o.release_i || [], rj = f.o.release_j || [];
   const rel = [["P", "Axial Load"], ["V2", "Shear Force 2 (Major)"], ["V3", "Shear Force 3 (Minor)"], ["T", "Torsion"], ["M2", "Moment 22 (Minor)"], ["M3", "Moment 33 (Major)"]];
-  const unit = r => /^[PV]/.test(r) ? `${u.f}/${u.l}` : `${u.f}-${u.l}/rad`;
+  // Springs in ETABS's display units (kip/in and kip-in/rad, pictures Frame Releases Partial Fixity 1-2), kept in the model's.
+  const du = r => etDU(/^[PV]/.test(r) ? "transStiff" : "rotStiff"), unit = r => du(r).label;
   const d = dialog("Frame Assignment - Releases/Partial Fixity", `${etaCss}<div class="etaF"><fieldset><legend>Frame Releases</legend>
     <div style="display:grid;grid-template-columns:150px 34px 34px 110px 110px 1fr;gap:6px 6px;align-items:center;text-align:center"><span></span><span style="grid-column:span 2">Release<br>Start&nbsp;&nbsp; End</span><span style="grid-column:span 2">Frame Partial Fixity Springs<br>Start&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; End</span><span></span>
-    ${rel.map(([k, l]) => `<span style="text-align:left">${l}</span><input type="checkbox" data-i="${k}" ${ri.includes(k) ? "checked" : ""}><input type="checkbox" data-j="${k}" ${rj.includes(k) ? "checked" : ""}><input data-si="${k}" value="${pf[k + "I"] || 0}"><input data-sj="${k}" value="${pf[k + "J"] || 0}"><span style="text-align:left">${unit(k)}</span>`).join("")}</div>
-    <label style="margin-top:10px"><input type="checkbox" id="rN"> No Releases</label></fieldset></div>`,
+    ${rel.map(([k, l]) => `<span style="text-align:left">${l}</span><input type="checkbox" data-i="${k}" ${ri.includes(k) ? "checked" : ""}><input type="checkbox" data-j="${k}" ${rj.includes(k) ? "checked" : ""}><input data-si="${k}" value="${du(k).show(pf[k + "I"] || 0)}"><input data-sj="${k}" value="${du(k).show(pf[k + "J"] || 0)}"><span style="text-align:left">${unit(k)}</span>`).join("")}</div>
+    <label style="margin-top:10px"><input type="checkbox" id="rN" ${ri.length || rj.length ? "" : "checked"}> No Releases</label></fieldset></div>`,
     sapOkCloseApply(async d => {
       const n = etaFrames(); if (!etaNeed(n, "frames")) return false;
       const i = [...d.querySelectorAll("[data-i]:checked")].map(x => x.dataset.i), j = [...d.querySelectorAll("[data-j]:checked")].map(x => x.dataset.j);
       // A frame released at both ends in the same direction is unstable for P, V2, V3 and T, as ETABS says.
       const both = i.filter(k => j.includes(k) && ["P", "V2", "V3", "T"].includes(k)); if (both.length) { formError(d, `${both.join(", ")} released at both ends makes the frame unstable.`); return false; }
-      const p = {}; for (const [k] of rel) for (const e of ["I", "J"]) { const on = (e === "I" ? i : j).includes(k), x = q(d, `[data-s${e.toLowerCase()}="${k}"]`).value.trim() || "0"; if (!isFinite(+x) || +x < 0) { formError(d, "A spring stiffness is a number, 0 or more."); return false; } p[k + e] = on ? +x : 0; }
+      const p = {}; for (const [k] of rel) for (const e of ["I", "J"]) { const on = (e === "I" ? i : j).includes(k), x = q(d, `[data-s${e.toLowerCase()}="${k}"]`).value.trim() || "0"; if (!isFinite(+x) || +x < 0) { formError(d, "A spring stiffness is a number, 0 or more."); return false; } p[k + e] = on ? du(k).back(+x) : 0; }
       return etaDone(await hmRun("assign_frame_data", {objects: n, release_i: i, release_j: j, partial_fixity: p}));
     }), {width: 560});
   const sync = () => {
@@ -13247,15 +13273,18 @@ async function etaFrameAxes() {
 // Frame Assignment - Output Stations: Max Station Spacing or Min Number Stations.
 async function etaFrameStations() {
   const f = await etaFirst("f"), T = "Frame Assignments - Output Stations", r = (f.t[T] || [])[0] || {}, sp = /spac/i.test(r.StationOpt || ""), u = hmU();
+  // The spacing in ETABS's display unit (in, default 24, pictures Frame Output Stations 1-2), kept in the model's.
+  const DL = etDU("secLen");
   const d = dialog("Frame Assignment - Output Stations", `${etaCss}<div class="etaF"><fieldset style="padding:10px"><div style="display:grid;grid-template-columns:1fr 90px 24px;gap:8px;align-items:center">
-    <label><input type="radio" name="sO" value="s" ${sp ? "checked" : ""}> Max Station Spacing</label><input id="sS" value="${esc(r.MaxSpacing || "")}"><span>${u.l}</span>
-    <label><input type="radio" name="sO" value="n" ${sp ? "" : "checked"}> Min Number Stations</label><input id="sN" value="${esc(r.MinStations || "3")}"><span></span></div></fieldset></div>`,
+    <label><input type="radio" name="sO" value="s" ${sp ? "checked" : ""}> Max Station Spacing</label><input id="sS" value="${esc(DL.show(r.MaxSpacing || ""))}"><span>${DL.label}</span>
+    <label><input type="radio" name="sO" value="n" ${sp ? "" : "checked"}> Min Number Stations</label><input id="sN" value="${esc(sp ? "" : r.MinStations || "3")}"><span></span></div></fieldset></div>`,
     etaTableApply("assign_frame_data", etaFrames, T, d => {
       const s = q(d, "[name=sO]:checked").value === "s", v = q(d, s ? "#sS" : "#sN").value.trim();
       if (!(+v > 0) || (!s && !Number.isInteger(+v))) { formError(d, s ? "The spacing is a length over 0." : "The number of stations is a whole number over 0."); return false; }
-      return [s ? {StationOpt: "Max Spacing", MaxSpacing: String(+v), MinStations: ""} : {StationOpt: "Min Stations", MinStations: String(+v), MaxSpacing: ""}];
+      return [s ? {StationOpt: "Max Spacing", MaxSpacing: String(DL.back(+v)), MinStations: ""} : {StationOpt: "Min Stations", MinStations: String(+v), MaxSpacing: ""}];
     }), {width: 330});
-  const sync = () => { const s = q(d, "[name=sO]:checked").value === "s"; q(d, "#sS").disabled = !s; q(d, "#sN").disabled = s; if (s && !q(d, "#sS").value) q(d, "#sS").value = String(+(hmU().l === "ft" ? 2 : 0.5)); };
+  // ETABS blanks the box not in use, and fills 24 in (2 ft) and 3 stations when one is picked.
+  const sync = () => { const s = q(d, "[name=sO]:checked").value === "s"; q(d, "#sS").disabled = !s; q(d, "#sN").disabled = s; if (s) { q(d, "#sN").value = ""; if (!q(d, "#sS").value) q(d, "#sS").value = String(DL.show(hmU().l === "ft" ? 2 : hmU().l === "in" ? 24 : 0.5)); } else { q(d, "#sS").value = ""; if (!q(d, "#sN").value) q(d, "#sN").value = "3"; } };
   d.querySelectorAll("[name=sO]").forEach(x => x.onchange = sync); sync();
   return d;
 }
@@ -13283,11 +13312,13 @@ async function etaFrameSprings() {
 // Frame and Shell Assignment - Additional Mass: mass per length (area); Add to, Replace or Delete Existing Masses.
 async function etaAddedMass(shell) {
   const u = hmU(), T = shell ? "Area Assignments - Additional Mass" : "Frame Assignments - Additional Mass", sel_ = () => hmSelected(shell ? "a" : "f");
-  const d = dialog((shell ? "Shell" : "Frame") + " Assignment - Additional Mass", `${etaCss}<div class="etaF"><fieldset><legend>${shell ? "Mass/Area" : "Frame Mass/Length"}</legend><div style="display:grid;grid-template-columns:100px 1fr;gap:6px;align-items:center;margin:4px 14px"><input id="mV" value="0"><span>${u.f}-s²/${u.l}${shell ? "³" : "²"}</span></div></fieldset>
+  // The mass in ETABS's display units (lb-s²/ft² per length, lb-s²/ft³ per area, pictures Frame and Shell Additional Mass).
+  const DM = etDU(shell ? "massArea" : "massLen");
+  const d = dialog((shell ? "Shell" : "Frame") + " Assignment - Additional Mass", `${etaCss}<div class="etaF"><fieldset><legend>${shell ? "Shell Mass/Area" : "Frame Mass/Length"}</legend><div style="display:grid;grid-template-columns:100px 1fr;gap:6px;align-items:center;margin:4px 14px"><input id="mV" value="0"><span>${DM.label}</span></div></fieldset>
     <fieldset><legend>Options</legend><label><input type="radio" name="mO" value="add"> Add to Existing Masses</label><label><input type="radio" name="mO" value="replace" checked> Replace Existing Masses</label><label><input type="radio" name="mO" value="delete"> Delete Existing Masses</label></fieldset></div>`,
     sapOkCloseApply(async d => {
       const n = sel_(); if (!etaNeed(n, shell ? "shells" : "frames")) return false;
-      const how = q(d, "[name=mO]:checked").value, v = +(q(d, "#mV").value.trim() || 0); if (!isFinite(v) || v < 0) { formError(d, "The mass is a number, 0 or more."); return false; }
+      const how = q(d, "[name=mO]:checked").value, v = DM.back(+(q(d, "#mV").value.trim() || 0)); if (!isFinite(v) || v < 0) { formError(d, "The mass is a number, 0 or more."); return false; }
       const got = await sapObjRows(n); if (!got) return false;
       return sapSetEach(shell ? "assign_shell_data" : "assign_frame_data", n, o => {
         if (how === "delete") return {[T]: []};
@@ -13825,7 +13856,10 @@ async function etaShellThickness() {
 async function etaShellEdgeReleases() {
   const T = "Area Assignments - Edge Releases", u = hmU(), n0 = etaShells(), c0 = etaCorners(n0[0] || ""), ne = Math.max(c0.length, 1);
   const kinds = [["InShear", "In-plane Shear Force Along Edge (1)"], ["DirForce", "In-plane Direct Force Normal to&nbsp; Edge (2)"], ["OutShear", "Out-of-plane Shear Force Along the Edge (3)"], ["Bending", "Bending Moment About Edge (1)"], ["Twisting", "Twisting Moment Along Edge (2)"]];
-  const unit = k => /Shear|DirForce/.test(k) ? `${u.f}/${u.l}/${u.l}` : `${u.f}-${u.l}/${u.l}/rad`;
+  // The force springs in ETABS's display unit (kip/in/in, picture Edge Releases 2), kept in the model's. The moment
+  // springs' unit is not in a picture yet, so they stay in the model's units.
+  const du = k => /Shear|DirForce/.test(k) ? etDU("stiffLen") : {label: `${u.f}-${u.l}/${u.l}/rad`, show: v => v, back: v => v};
+  const unit = k => du(k).label;
   const blank = () => Object.fromEntries(kinds.map(([k]) => [k, {r: false, s: 0}]));
   const f = await etaFirst("a"), have = f.t[T] || [], edges = [...Array(ne)].map((_, i) => { const r = have.find(x => +x.EdgeNumber === i + 1), e = blank(); if (r) kinds.forEach(([k]) => e[k] = {r: etaYes(r["R" + k]), s: +(r["S" + k] || 0)}); return e; });
   let cur = 0, single = blank();
@@ -13850,10 +13884,10 @@ async function etaShellEdgeReleases() {
       });
     }), {width: 620});
   const now = () => q(d, "[name=erO]:checked").value === "e" ? edges[cur] : single;
-  const save = () => { const e = now(); kinds.forEach(([k]) => e[k] = {r: q(d, `[data-r="${k}"]`).checked, s: +q(d, `[data-s="${k}"]`).value || 0}); };
+  const save = () => { const e = now(); kinds.forEach(([k]) => e[k] = {r: q(d, `[data-r="${k}"]`).checked, s: du(k).back(+q(d, `[data-s="${k}"]`).value || 0)}); };
   const paint = () => { const o = q(d, "[name=erO]:checked").value, e = now(); q(d, "#erN").value = o === "e" ? String(cur + 1) : ""; q(d, "#erL").value = o === "e" ? (c0.length ? c0[cur] + ";" + c0[(cur + 1) % c0.length] : "") : "Multiple";
     d.querySelectorAll("[data-nv]").forEach(b => b.disabled = o !== "e"); const off = o === "n";
-    kinds.forEach(([k]) => { const r = q(d, `[data-r="${k}"]`), s = q(d, `[data-s="${k}"]`); r.checked = !off && e[k].r; r.disabled = off; s.disabled = off || !r.checked; s.value = !off && r.checked ? String(e[k].s) : ""; }); };
+    kinds.forEach(([k]) => { const r = q(d, `[data-r="${k}"]`), s = q(d, `[data-s="${k}"]`); r.checked = !off && e[k].r; r.disabled = off; s.disabled = off || !r.checked; s.value = !off && r.checked ? String(du(k).show(e[k].s)) : ""; }); };
   d.querySelectorAll("[name=erO]").forEach(x => x.onchange = () => { paint(); });
   kinds.forEach(([k]) => q(d, `[data-r="${k}"]`).onchange = () => { save(); paint(); });
   d.querySelectorAll("[data-s]").forEach(x => x.onchange = save);
@@ -15907,6 +15941,9 @@ async function hmMaterial(m, after, copy, preset) {
   const stress = `${u.f}/${u.l}²`, g = {m: 9.80665, mm: 9806.65, cm: 980.665, in: 386.0886, ft: 32.174}[u.l] || 9.80665;
   const gen = row("General"), basic = row("Basic Mechanical Properties"), conc = row("Concrete Data");
   const V = st.values, un = t => `<span class="un">${t}</span>`, type0 = cur.type || "Concrete";
+  // Weight, mass and stresses in ETABS's display units (lb/ft³, lb-s²/ft⁴, lb/in², picture Materials 11b), the
+  // values kept in the model's units; the mass is the weight over g in the shown length unit.
+  const DW = etDU("weightVol"), DS = etDU("stress"), gD = {m: 9.80665, mm: 9806.65, cm: 980.665, in: 386.0886, ft: 32.174}[DW.l] || g;
   const order = ["Steel", "Concrete", "Aluminum", "ColdFormed", "Rebar", "Tendon", "Masonry", "Other"], have = pd.material_types || [type0];
   const types = [...order.filter(t => have.includes(t)), ...have.filter(t => !order.includes(t) && t !== "NoDesign")];
   if (!gen.Color) setRow("General", {...gen, Color: type0 === "Concrete" ? "Gray8Dark" : /Rebar|Tendon/.test(type0) ? "Green" : "Blue"});
@@ -15919,30 +15956,30 @@ async function hmMaterial(m, after, copy, preset) {
       <span>Material Notes</span><button id="mNotes" class="w2">Modify/Show Notes...</button><span></span></div><input id="mC" type="hidden" value="${esc(row("General").Color || "")}"></fieldset>
     <fieldset><legend>Material Weight and Mass</legend>
       <div class="rowr"><label><input type="radio" name="mDen" value="Weight" ${basic.DensityType !== "Mass" ? "checked" : ""}> Specify Weight Density</label><label><input type="radio" name="mDen" value="Mass" ${basic.DensityType === "Mass" ? "checked" : ""}> Specify Mass Density</label></div>
-      <div class="ex"><span>Weight per Unit Volume</span><input id="mW" type="number" step="any" value="${V.WEIGHTPERVOLUME ?? ""}">${un(`${u.f}/${u.l}³`)}
-      <span>Mass per Unit Volume</span><input id="mM" type="number" step="any">${un(`${u.f}-s²/${u.l}⁴`)}</div></fieldset>
+      <div class="ex"><span>Weight per Unit Volume</span><input id="mW" type="number" step="any" value="${DW.show(V.WEIGHTPERVOLUME)}">${un(DW.label)}
+      <span>Mass per Unit Volume</span><input id="mM" type="number" step="any">${un(etDU("massVol").label)}</div></fieldset>
     <fieldset><legend>Mechanical Property Data</legend><div class="ex" id="mIso">
-      <span>Modulus of Elasticity, E</span><input id="mE" type="number" step="any" value="${V.E ?? ""}">${un(stress)}
+      <span>Modulus of Elasticity, E</span><input id="mE" type="number" step="any" value="${DS.show(V.E)}">${un(DS.label)}
       <span data-r="U">Poisson's Ratio, U</span><input data-r="U" id="mU" type="number" step="any" value="${V.U ?? ""}"><span data-r="U"></span>
       <span>Coefficient of Thermal Expansion, A</span><input id="mA" type="number" step="any" value="${V.A ?? ""}">${un("1/" + tempUnit(u))}
-      <span data-r="U">Shear Modulus, G</span><input data-r="U" id="mGm" class="grey" readonly><span data-r="U" class="un">${stress}</span></div>
+      <span data-r="U">Shear Modulus, G</span><input data-r="U" id="mGm" class="grey" readonly><span data-r="U" class="un">${DS.label}</span></div>
       <div class="cbtn" id="mOrtho" hidden><button id="mMech">Modify/Show Mechanical Property Data...</button></div></fieldset>
     <fieldset><legend>Design Property Data</legend><div class="cbtn"><button id="mDes">Modify/Show Material Property Design Data...</button></div></fieldset>
     <fieldset><legend>Advanced Material Property Data</legend><div class="cbtn"><button id="mNl">Nonlinear Material Data...</button><button id="mDamp">Material Damping Properties...</button></div>
       <div class="cbtn"><button id="mTime">Time Dependent Properties...</button></div></fieldset>
     <fieldset id="mRupF"><legend>Modulus of Rupture for Cracked Deflections</legend><div class="ex">
       <label style="grid-column:1/-1"><input type="radio" name="mRup" value="No" ${conc.IsUserFr !== "Yes" ? "checked" : ""}> Program Default (Based on Concrete Slab Design Code)</label>
-      <label><input type="radio" name="mRup" value="Yes" ${conc.IsUserFr === "Yes" ? "checked" : ""}> User Specified</label><input id="mFr" type="number" step="any" value="${conc.UserFr || ""}">${un(stress)}</div></fieldset>`,
+      <label><input type="radio" name="mRup" value="Yes" ${conc.IsUserFr === "Yes" ? "checked" : ""}> User Specified</label><input id="mFr" type="number" step="any" value="${DS.show(conc.UserFr || "")}">${un(DS.label)}</div></fieldset>`,
     [["OK", d => {
       const type = q(d, "#mT").value, num = id => { const v = parseFloat(q(d, id).value); return isFinite(v) ? v : undefined; };
-      Object.assign(V, {WEIGHTPERVOLUME: num("#mW"), E: num("#mE"), A: num("#mA")}); if (!/Rebar|Tendon/.test(type)) V.U = num("#mU"); else delete V.U;
+      Object.assign(V, {WEIGHTPERVOLUME: DW.back(num("#mW")), E: DS.back(num("#mE")), A: num("#mA")}); if (!/Rebar|Tendon/.test(type)) V.U = num("#mU"); else delete V.U;
       for (const k in V) if (V[k] === undefined) delete V[k];
       const sym = q(d, "#mSym") ? q(d, "#mSym").value : "";
       setRow("General", {...row("General"), Color: q(d, "#mC").value, SymType: sym === "Orthotropic" ? sym : ""});
       const ortho = sym === "Orthotropic" ? Object.fromEntries(Object.entries(row("Basic Mechanical Properties")).filter(([k]) => /^(E|G|U|A)\d/.test(k))) : {};
       const b0 = Object.fromEntries(Object.entries(row("Basic Mechanical Properties")).filter(([k]) => !/^(E|G|U|A)\d/.test(k)));
       setRow("Basic Mechanical Properties", {...b0, ...ortho, DensityType: q(d, "input[name=mDen]:checked").value === "Mass" ? "Mass" : ""});
-      if (type === "Concrete") setRow("Concrete Data", {...row("Concrete Data"), IsUserFr: q(d, "input[name=mRup]:checked").value === "Yes" ? "Yes" : "", UserFr: q(d, "input[name=mRup]:checked").value === "Yes" ? q(d, "#mFr").value : ""});
+      if (type === "Concrete") setRow("Concrete Data", {...row("Concrete Data"), IsUserFr: q(d, "input[name=mRup]:checked").value === "Yes" ? "Yes" : "", UserFr: q(d, "input[name=mRup]:checked").value === "Yes" ? String(DS.back(q(d, "#mFr").value)) : ""});
       // Only the tables this type has go: a table of another type the material once was is taken off.
       const tables = {}; for (const t in st.tables) tables[t] = matTableFits(t, type) ? st.tables[t] : [];
       const nameNow = q(d, "#mN").value.trim();
@@ -15967,8 +16004,8 @@ async function hmMaterial(m, after, copy, preset) {
     q(d, "#mGm").value = isFinite(e) && isFinite(nu) ? +(e / (2 * (1 + nu))).toPrecision(9) : "";
   };
   const density = () => { const mass = q(d, "input[name=mDen]:checked").value === "Mass"; q(d, "#mW").readOnly = mass; q(d, "#mM").readOnly = !mass; q(d, "#mW").classList.toggle("grey", mass); q(d, "#mM").classList.toggle("grey", !mass); };
-  const w2m = () => { const w = parseFloat(q(d, "#mW").value); q(d, "#mM").value = isFinite(w) ? +(w / g).toPrecision(6) : ""; };
-  const m2w = () => { const v = parseFloat(q(d, "#mM").value); if (isFinite(v)) q(d, "#mW").value = +(v * g).toPrecision(8); };
+  const w2m = () => { const w = parseFloat(q(d, "#mW").value); q(d, "#mM").value = isFinite(w) ? +(w / gD).toPrecision(6) : ""; };
+  const m2w = () => { const v = parseFloat(q(d, "#mM").value); if (isFinite(v)) q(d, "#mW").value = +(v * gD).toPrecision(8); };
   const swatch = () => q(d, "#mSw").style.background = matColorCss(q(d, "#mC").value);
   q(d, "#mE").oninput = show; q(d, "#mU").oninput = show; q(d, "#mT").onchange = show;
   d.querySelectorAll("input[name=mRup]").forEach(r => r.onchange = show);
@@ -15986,7 +16023,7 @@ async function hmMaterial(m, after, copy, preset) {
     const grid = (head, ks, unit) => `<fieldset><legend>${head}</legend><div class="ex3">${ks.map(k => `<span>${k}</span>${n(k)}`).join("")}<span class="un" style="grid-column:1/-1;text-align:right">${unit}</span></div></fieldset>`;
     dialog("Mechanical Property Data", `<fieldset><legend>Material Name and Type</legend><div class="ex"><span>Material Name</span><input class="grey w2" readonly value="${esc(name())}"><span></span><span>Material Type</span><input class="grey w2" readonly value="${esc(type())}, Orthotropic"><span></span></div></fieldset>
       ${grid("Modulus of Elasticity", ["E1", "E2", "E3"], stress)}${grid("Poisson's Ratio", ["U12", "U13", "U23"], "")}${grid("Coefficient of Thermal Expansion", ["A1", "A2", "A3"], "1/" + tempUnit(u))}${grid("Shear Modulus", ["G12", "G13", "G23"], stress)}`,
-      [["OK", f => { const o = {...row("Basic Mechanical Properties")}; f.querySelectorAll("[data-k]").forEach(x => o[x.dataset.k] = x.value.trim()); setRow("Basic Mechanical Properties", o); const e1 = parseFloat(o.E1); if (isFinite(e1)) { V.E = e1; q(d, "#mE").value = e1; } }], ["Cancel"]], {width: 470});
+      [["OK", f => { const o = {...row("Basic Mechanical Properties")}; f.querySelectorAll("[data-k]").forEach(x => o[x.dataset.k] = x.value.trim()); setRow("Basic Mechanical Properties", o); const e1 = parseFloat(o.E1); if (isFinite(e1)) { V.E = e1; q(d, "#mE").value = DS.show(e1); } }], ["Cancel"]], {width: 470});
   };
   q(d, "#mDes").onclick = () => hmMaterialDesign(type(), st, V, row, setRow, stress, name(), symLabel());
   q(d, "#mNl").onclick = () => hmMaterialNonlinear(type(), st, V, row, setRow, pd, name(), symLabel());
@@ -18893,7 +18930,9 @@ function hmDeck(s, pd, after, copy) {
   const used = new Set(pd.shell_sections.map(z => z.name));
   let n0 = s ? (copy ? s.name + " copy" : s.name) : null; for (let i = 1; !n0; i++) if (!used.has("Deck" + i)) n0 = "Deck" + i;
   const pa = `${u.f}/${u.l}²`;
-  const row = (id, label, val, unit, kind) => `<span data-k="${kind}">${label}</span><input data-k="${kind}" id="${id}" type="number" step="any" value="${val}"><span data-k="${kind}" class="un">${unit}</span>`;
+  // Each number in ETABS's display units (picture Deck 2: sizes in in, Deck Unit Weight lb/ft², Fu lb/in²), kept in the model's.
+  const dkU = id => etDU(id === "dk7" ? "weightArea" : id === "dk10" ? "stress" : "secLen");
+  const row = (id, label, val, unit, kind) => `<span data-k="${kind}">${label}</span><input data-k="${kind}" id="${id}" type="number" step="any" value="${dkU(id).show(val)}"><span data-k="${kind}" class="un">${dkU(id).label}</span>`;
   const pic = t => { const filled = t === "Filled", solid = t === "Solid Slab";
     return `<svg width="240" height="120" viewBox="0 0 240 120" style="background:#fff"><rect x="8" y="8" width="224" height="104" rx="6" fill="#e8eef6" stroke="#999"/>
       ${solid ? '<rect x="20" y="40" width="200" height="30" fill="#9aa"/>' : `<path d="M20 ${filled ? 44 : 56}h40l8 22h40l8-22h60l8 22h30" fill="none" stroke="#335" stroke-width="3"/>${filled ? '<path d="M20 30h196v16l-8-2-8 22h-40l-8-22h-60l-8 22h-40l-8-22h-16z" fill="#9aa" opacity=".8"/>' : ""}`}
@@ -18917,7 +18956,7 @@ function hmDeck(s, pd, after, copy) {
       const args = {name, was: s && !copy && s.name !== name ? s.name : undefined, deck_type: t, slab_material: sm ? sm.value : undefined, deck_material: dm ? dm.value : undefined,
         modifiers: mods, extras: {Color: color, Notes: notes}};
       const keys = {dk1: "slab_depth", dk2: "rib_depth", dk3: "rib_width_top", dk4: "rib_width_bottom", dk5: "rib_spacing", dk6: "shear_thickness", dk7: "unit_weight", dk8: "stud_diameter", dk9: "stud_height", dk10: "stud_fu"};
-      for (const [id, key] of Object.entries(keys)) { const i = q(d, "#" + id); if (!i.hidden && i.value !== "") args[key] = +i.value; }
+      for (const [id, key] of Object.entries(keys)) { const i = q(d, "#" + id); if (!i.hidden && i.value !== "") args[key] = dkU(id).back(+i.value); }
       return submit(d, "define_deck", args, after);
     }, true], ["Cancel"]], {width: 470});
   const na = `<input class="grey" readonly value="Not Applicable">`;
