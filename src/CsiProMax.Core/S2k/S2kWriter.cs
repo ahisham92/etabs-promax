@@ -883,7 +883,16 @@ public static class S2kWriter
         Add(tables, "LINK PROPERTY DEFINITIONS 01 - GENERAL", linkRows);
         // "02 - Linear" takes only linear links (SAP2000 26 skipped a rubber isolator's rows there, 0.4.39): the other
         // types' stiffness goes in their own table, not known yet, so it is said in a note.
-        foreach (var l in links.Where(l => LinkType(l.Type) != "Linear" && l.Dofs.Count > 0 && !sapLinks.Contains(l.Name)))
+        // A rubber isolator's effective stiffness and damping go in its own table, "07 - Rubber Isolator", with NonLinear=No,
+        // as SAP2000 26.3 saved CPM-SLRUB's U1 (P1, pc-captures/tonight 2026-12-14); DJ on U2 and U3 as the .SDB reader gives it.
+        var rubberRows = links.Where(l => LinkType(l.Type) == "Rubber Isolator" && !sapLinks.Contains(l.Name)).SelectMany(l => l.Dofs.Select(d =>
+        {
+            var r = new List<(string, string)> { ("Link", l.Name), ("DOF", d.Key), ("Fixed", "No"), ("NonLinear", "No"), (d.Key[0] == 'U' ? "TransKE" : "RotKE", N(d.Value.Stiff)), (d.Key[0] == 'U' ? "TransCE" : "RotCE", N(d.Value.Damp)) };
+            if (d.Key is "U2" or "U3") r.Add(("DJ", "0"));
+            return (IReadOnlyList<(string, string)>)r;
+        })).ToList();
+        if (rubberRows.Count > 0) Add(tables, "LINK PROPERTY DEFINITIONS 07 - RUBBER ISOLATOR", rubberRows);
+        foreach (var l in links.Where(l => LinkType(l.Type) is not ("Linear" or "Rubber Isolator") && l.Dofs.Count > 0 && !sapLinks.Contains(l.Name)))
             notes.Add($"Link property {l.Name} ({LinkType(l.Type)}) goes across with its type only: set its stiffness and damping in SAP2000 (Define > Section Properties > Link/Support Properties).");
         var linearRows = links.Where(l => LinkType(l.Type) == "Linear" && !sapLinks.Contains(l.Name)).SelectMany(l => l.Dofs.Select(d => Row(("Link", l.Name), ("DOF", d.Key), ("Fixed", "No"),
             (d.Key[0] == 'U' ? "TransKE" : "RotKE", N(d.Value.Stiff)), (d.Key[0] == 'U' ? "TransCE" : "RotCE", N(d.Value.Damp))))).ToList();
