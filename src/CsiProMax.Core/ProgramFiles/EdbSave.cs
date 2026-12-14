@@ -1943,20 +1943,30 @@ public static partial class EdbSave
             Do($"P-Delta {pdNow.Method}", e => e.SetPDelta(method, pdLoads, tol));
         }
 
-        // The mass source (Define > Mass Source): its switches and its load patterns.
-        var (msWas, msNow) = (MassSource.Of(was), MassSource.Of(now));
-        if (msWas != msNow && !(msWas.Name == msNow.Name && msWas.Elements == msNow.Elements && msWas.AddedMass == msNow.AddedMass && msWas.Loads.SequenceEqual(msNow.Loads)
-                                && msWas.Lateral == msNow.Lateral && msWas.Vertical == msNow.Vertical && msWas.Lump == msNow.Lump && msWas.Move == msNow.Move))
+        // The mass sources (Define > Mass Source): each one's switches, load patterns and moved centroid, which is the
+        // default, new ones and deleted ones, as ETABS 23.2 saved tonight's E1-E5 (2026-12-14; EdbEdits.MassSources). One
+        // renamed (the only one, same place) keeps its record (0.4.113 run bug 9, Ehab 2026-12-07).
         {
-            // Moving the mass centroid has no save of ETABS's own (INCLUDEMOVE is "No" in every one), so it is said by name.
-            // A new name is the record's own Name (S_MassSource@4 field 0; 0.4.113 run bug 9, Ehab 2026-12-07).
-            if (msNow.Move || msWas.Move) No($"mass source {msNow.Name} with its mass moved (Adjust Diaphragm Lateral Mass to Move Mass Centroid)");
-            else
+            var (msWas, msNow) = (MassSource.All(was), MassSource.All(now));
+            if (msWas.Count == 0) msWas = [MassSource.Of(was)];
+            if (msNow.Count == 0) msNow = [MassSource.Of(now)];
+            static bool SameSource(MassSource a, MassSource b) => a.Name == b.Name && a.Elements == b.Elements && a.AddedMass == b.AddedMass && a.Loads.SequenceEqual(b.Loads)
+                && a.Lateral == b.Lateral && a.Vertical == b.Vertical && a.Lump == b.Lump && a.Move == b.Move && (!a.Move || a.MoveX == b.MoveX && a.MoveY == b.MoveY) && a.IsDefault == b.IsDefault;
+            if (msWas.Count == 1 && msNow.Count == 1 && msWas[0].Name != msNow[0].Name)
             {
-                var ms = msNow;
-                var rename = msWas.Name != msNow.Name ? msNow.Name : null;
-                Do($"mass source {ms.Name}{(rename is null ? "" : $" (was {msWas.Name})")}: elements {ms.Elements}, added mass {ms.AddedMass}, {ms.Loads.Count} pattern(s)",
-                    e => e.SetMassSource(ms.Elements, ms.AddedMass, ms.Loads, ms.Lateral, ms.Vertical, ms.Lump, rename));
+                var (ms, from) = (msNow[0], msWas[0].Name);
+                Do($"mass source {ms.Name} (was {from})", e => e.SetMassSource(ms.Elements, ms.AddedMass, ms.Loads, ms.Lateral, ms.Vertical, ms.Lump, ms.Name));
+                msWas = [msWas[0] with { Name = ms.Name }];
+            }
+            foreach (var gone in msWas.Where(w => !msNow.Exists(n => n.Name == w.Name)).ToList())
+                Do($"mass source {gone.Name} deleted", e => e.RemoveMassSource(gone.Name));
+            foreach (var ms in msNow)
+            {
+                var before = msWas.Find(w => w.Name == ms.Name);
+                if (before is not null && SameSource(before, ms)) continue;
+                if (before is null) Do($"add mass source {ms.Name}", e => e.AddMassSource(ms.Name));
+                Do($"mass source {ms.Name}: elements {ms.Elements}, added mass {ms.AddedMass}, {ms.Loads.Count} pattern(s){(ms.Move ? $", centroid moved {N(ms.MoveX)} {N(ms.MoveY)}" : "")}{(ms.IsDefault ? ", default" : "")}",
+                    e => e.SetMassSourceNamed(ms.Name, ms.Elements, ms.AddedMass, ms.Loads, ms.Lateral, ms.Vertical, ms.Lump, ms.Move, ms.MoveX, ms.MoveY, ms.IsDefault));
             }
         }
 
@@ -2797,6 +2807,8 @@ public static partial class EdbSave
             // A wall auto select list sent Cyan is kept Gray8Dark (L13, 2026-12-05); another colour is not captured.
             if (table.Equals("Wall Property Definitions - Auto Select List", StringComparison.OrdinalIgnoreCase))
                 shown = shown.Where(r => !(r.GetValueOrDefault("Color") == "Cyan" && said1.Any(t => Holds(t, new Dictionary<string, string>(r) { ["Color"] = "Gray8Dark" })))).ToList();
+            // The mass sources' move ratios are in their MASSSOURCE lines now, written with the rest (tonight's E1).
+            if (table.Equals(CsiProMax.Lateral.MassSource.Table, StringComparison.OrdinalIgnoreCase)) continue;
             if (table.Equals(StructureExtras.CutTable, StringComparison.OrdinalIgnoreCase)) shown = shown.Where(r => !CutRowSaid(target, r) && !CutNamedByPlan(before, target, r)).ToList();
             // Story splice and colour, a multistory spandrel: named one by one with why (EdbSave.Stories.cs, EdbSave.Labels.cs).
             if ((StoryRowRefusals(table, was, now) ?? SpandrelRowRefusals(table, before, target, was, now)) is { } named) { said.AddRange(named); continue; }
