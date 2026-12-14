@@ -82,6 +82,11 @@ public static class DefineTables
         // SAP2000's Shell Section Data sub-forms, kept the same way: Concrete Shell Section Design Parameters and Time Dependent Properties.
         ["Area Section Property Design Parameters"] = ["Section", "RebarMat", "RebarOpt", "CoverTop1", "CoverTop2", "CoverBot1", "CoverBot2"],
         ["Area Section Property - Time Dependent"] = ["Section", "TypeSize", "AutoSFSize", "UserValSize"],
+        // A frame section's Time Dependent Properties (Notional Size, h: Auto with its factor, User-defined, None), for every
+        // shape as SAP2000 26.3 has the button (pictured Define/Frame Sections Time Dependent Properties, 2026-11-27). The
+        // words are SAP2000's own saves': TypeSize Auto, User or None (pc-captures sap-vars v122, x008; AutoValSize, the
+        // worked-out size, in y005).
+        [SapFrameTimeDependent] = ["SectionName", "TypeSize", "AutoValSize", "AutoSFSize", "UserValSize"],
         // SAP2000 26.3 Define items the Engine keeps as its own table rows (Define menu read on Ahmed's PC 2026-11-27), every field.
         // Tendon Section Data's SAP2000 fields (modeling option, diameter or area, colour, notes); the Engine's own tendon
         // section (name, material, strand area) is kept as for ETABS and SAFE.
@@ -188,6 +193,9 @@ public static class DefineTables
 
     public const string SapFrameGeneral = "Frame Section Properties 01 - General", SapAreaSections = "Area Section Properties";
 
+    /// <summary>SAP2000's table of a frame section's time-dependent (notional) size, one row per section.</summary>
+    public const string SapFrameTimeDependent = "Frame Section Properties 13 - Time Dependent";
+
     /// <summary>After SAP2000's own row of a frame or area section changes: the Engine's section of that name follows it (a
     /// General frame section with the row's depth, width, area and inertias; a shell section for Plane, Asolid and the
     /// plates), so the members and areas keep their section. No row: the Engine's section goes, unless objects use it.</summary>
@@ -201,6 +209,8 @@ public static class DefineTables
             {
                 if (m.LineAssigns.Exists(x => x.Section == name)) throw new ArgumentException($"Frame section {name} is used by members: give them another section first.");
                 m.FrameSections.RemoveAll(x => x.Name == name);
+                // Its time-dependent row goes with it, so the .s2k names no section it no longer has.
+                if (HasRow(m, SapFrameTimeDependent, name)) Set(m, SapFrameTimeDependent, name, []);
                 return;
             }
             var material = row.GetValueOrDefault("Material") ?? "";

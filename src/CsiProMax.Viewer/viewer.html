@@ -17617,6 +17617,35 @@ function hmSapFrameAdd(after, type) {
   d.querySelectorAll("[data-t]").forEach(b => b.onclick = () => { const t = tiles[+b.dataset.t]; d.close(); if (/^Sap /.test(t[1])) hmSapRowSection(null, after, false, t[1].slice(4)); else hmSapFrameSection(null, after, false, t[1], type); });
   return d;
 }
+// SAP2000's Time Dependent Properties of a frame section (pictured Define/Frame Sections Time Dependent Properties,
+// 2026-11-27): Notional Size, h: Auto (2 x area / perimeter, shown greyed) with its Factor, User-defined with its size,
+// or None. SAP2000 has the button on every frame section, steel too, and keeps the choice in its "Frame Section
+// Properties 13 - Time Dependent" table (TypeSize Auto, User or None: its saves sap-vars v122, x008), one row a section.
+const sapFrameTimeT = "Frame Section Properties 13 - Time Dependent";
+function sapFrameTimeRow(dd, name) { const t = ((dd && dd.tables) || {})[sapFrameTimeT]; const r = name && t ? (t.rows || []).find(x => x.SectionName === name) : null; if (!r) return {}; const o = {...r}; delete o.SectionName; return o; }
+function sapFrameTimeForm(td, auto, done) {
+  const t = td.TypeSize || "Auto", a = auto == null || !isFinite(auto) ? "" : sapFmt(auto);
+  return dialog("Time Dependent Properties", `<fieldset><legend>Notional Size, h</legend><div style="display:grid;grid-template-columns:auto 90px auto 70px;gap:6px 10px;align-items:center">
+    <label><input type="radio" name="nsT" value="Auto" ${t === "Auto" ? "checked" : ""}> Auto</label><input class="grey" readonly value="${esc(a)}"><span>Factor</span><input id="nsF" value="${esc(td.AutoSFSize || "1.")}">
+    <label><input type="radio" name="nsT" value="User" ${t === "User" ? "checked" : ""}> User-defined</label><input id="nsU" value="${esc(td.UserValSize || a)}"><span></span><span></span>
+    <label><input type="radio" name="nsT" value="None" ${t === "None" ? "checked" : ""}> None</label></div></fieldset>`,
+    [["OK", x => {
+      const k = q(x, "input[name=nsT]:checked").value, f = q(x, "#nsF").value.trim(), u = q(x, "#nsU").value.trim();
+      if (k !== "None" && !(parseFloat(f) > 0)) { formError(x, "The factor needs a number above 0."); return false; }
+      if (k === "User" && !(parseFloat(u) > 0)) { formError(x, "The user-defined size needs a number above 0."); return false; }
+      // SAP2000 keeps the factor with a user-defined size too (v122: TypeSize=User AutoSFSize=1 UserValSize=0.15).
+      done(k === "None" ? {TypeSize: "None"} : k === "User" ? {TypeSize: "User", AutoSFSize: f, UserValSize: u} : {TypeSize: "Auto", AutoSFSize: f});
+    }], ["Cancel"]], {width: 400});
+}
+// The row goes in only when the form changed it, or the section is new or renamed with a row (so OK alone adds no step
+// to Undo); a renamed section's old row goes.
+async function sapFrameTimeSave(name, was, td, td0) {
+  const has = r => Object.values(r).some(v => v !== "" && v != null);
+  if (JSON.stringify(td) === JSON.stringify(td0) && (name === was || !has(td))) return {ok: true};
+  if (was && was !== name && has(td0)) { const x = await hmRun("define_table_rows", {table: sapFrameTimeT, name: was, rows: []}, true); if (!x.ok) return x; }
+  const row = Object.fromEntries(Object.entries(td).filter(([k, v]) => k !== "SectionName" && k !== "AutoValSize" && v !== "" && v != null));
+  return hmRun("define_table_rows", {table: sapFrameTimeT, name, rows: Object.keys(row).length ? [row] : []}, true);
+}
 async function hmSapFrameSection(s, after, copy, newShape, family) {
   const defs = await hmDefs(), u = hmU(), pd = (await hmRun("property_definitions", {}, true)).result;
   const dd = (await hmRun("definition_data", {}, true)).result || {section_rebar: {}, rebar_sizes: []};
@@ -17629,6 +17658,7 @@ async function hmSapFrameSection(s, after, copy, newShape, family) {
   const [title, rows] = sapShapeForms[shape], concrete = /^Concrete/.test(shape), mm = uLen[u.l] || 1;
   const extras = {...((cur && cur.extras) || {})}, fields = (pd && pd.frame_extra_fields && pd.frame_extra_fields[shape]) || ["Color", "Notes"];
   let mods = cur ? {...cur.modifiers} : null, rebar = s ? (dd.section_rebar[s.name] ? {...dd.section_rebar[s.name]} : null) : null;
+  const td0 = sapFrameTimeRow(dd, s && s.name); let td = {...td0};
   const mats = (pd ? pd.materials : defs.materials).filter(m => concrete ? /concrete/i.test(m.type) : family === "Aluminum" || (cur && /alum/i.test((pd.materials.find(x => x.name === cur.material) || {}).type || "")) ? /alum/i.test(m.type) : /steel|coldformed/i.test(m.type)).map(m => m.name);
   const n = defs.frame_sections.length + 1;
   if (!extras.Color) extras.Color = matColors[n % matColors.length];
@@ -17659,6 +17689,7 @@ async function hmSapFrameSection(s, after, copy, newShape, family) {
         if (shape === "Concrete Rectangular") { const j = await hmRun("define_frame_section", {name, was, kind, depth: dims.D, width: dims.B, material}, true); if (!j.ok) return formError(d, j.error); }
         const k = await hmRun("define_frame_shape", {name, was: shape === "Concrete Rectangular" ? name : was, shape, material, dims, modifiers: mods || undefined, extras: ex}, true); if (!k.ok) return formError(d, k.error);
         if (concrete && rebar) { const r = await hmRun("define_frame_rebar", {section: name, values: rebar}, true); if (!r.ok) return formError(d, r.error); }
+        const t = await sapFrameTimeSave(name, was, td, td0); if (!t.ok) return formError(d, t.error);
         d.close(); hmSay("Done. Edit > Undo steps back."); if (after) after(k);
       })();
       return false;
@@ -17671,15 +17702,11 @@ async function hmSapFrameSection(s, after, copy, newShape, family) {
   q(d, "#sNotes").onclick = () => dialog("Frame Section Property Notes", `<textarea id="nT" rows="5" maxlength="255" style="width:100%;box-sizing:border-box">${esc(extras.Notes || "")}</textarea><p class="kv" style="margin:4px 0 0">Note: Notes are limited to 255 characters maximum.</p>`, [["OK", n => { extras.Notes = q(n, "#nT").value; }], ["Cancel"]], {width: 420});
   q(d, "#sMplus").onclick = () => hmSapMaterials();
   q(d, "#sProps").onclick = () => hmSapSectionProps(q(d, "#sN").value, shape, dimsNow());
-  // Time Dependent Properties: the notional size h, Auto (2 x area / perimeter, times the factor) or User-defined.
-  q(d, "#sTime").disabled = !fields.includes("NotSizeType"); if (q(d, "#sTime").disabled) q(d, "#sTime").title = "SAP2000 keeps a notional size for concrete sections";
+  // Time Dependent Properties: SAP2000's own row, for every shape; Auto shows 2 x area / perimeter where the shape is a
+  // plain rectangle or circle.
   q(d, "#sTime").onclick = () => {
-    const v = dimsNow(), auto = shape === "Concrete Circle" ? (v.D || 0) / 2 : 2 * (v.D || 0) * (v.B || 0) / (2 * ((v.D || 0) + (v.B || 0)) || 1), t = extras.NotSizeType || "Auto";
-    dialog("Time Dependent Properties", `<fieldset><legend>Notional Size, h</legend><div style="display:grid;grid-template-columns:auto 90px auto 70px;gap:6px 10px;align-items:center">
-      <label><input type="radio" name="nsT" value="Auto" ${t !== "User" ? "checked" : ""}> Auto</label><input class="grey" readonly value="${sapFmt(auto)}"><span>Factor</span><input id="nsF" value="${esc(extras.NotAutoFact || "1")}">
-      <label><input type="radio" name="nsT" value="User" ${t === "User" ? "checked" : ""}> User-defined</label><input id="nsU" value="${esc(extras.NotUserSize || sapFmt(auto))}"><span></span><span></span>
-      <label><input type="radio" name="nsT" value="None" disabled title="The Engine keeps Auto or User-defined"> None</label></div></fieldset>`,
-      [["OK", x => { const user = q(x, "input[name=nsT]:checked").value === "User"; extras.NotSizeType = user ? "User" : "Auto"; extras.NotAutoFact = user ? "" : q(x, "#nsF").value; extras.NotUserSize = user ? q(x, "#nsU").value : ""; }], ["Cancel"]], {width: 400});
+    const v = dimsNow(), auto = /Rectangular$/.test(shape) && v.D > 0 && v.B > 0 ? v.D * v.B / (v.D + v.B) : /Circle$/.test(shape) && v.D > 0 ? v.D / 2 : null;
+    sapFrameTimeForm(td, auto, o => { td = o; });
   };
   q(d, "#sMod").onclick = () => hmModifiers(pd.frame_modifiers, mods || (cur && cur.modifiers), o => { mods = o; }, "Frame Property/Stiffness Modification Factors");
   if (concrete) q(d, "#sRebar").onclick = () => hmSapReinforcement(shape, rebar, dd.rebar_sizes || [], (pd ? pd.materials : defs.materials).filter(m => /rebar/i.test(m.type)).map(m => m.name), r => { rebar = r; });
@@ -17715,6 +17742,7 @@ const sapPt = v => { const t = sapFmt(v); return /^-?\d+$/.test(t) ? t + "." : t
 async function hmSapRowSection(row, after, copy, kind) {
   const spec = sapRowShapes[kind], defs = await hmDefs(), pd = (await hmRun("property_definitions", {}, true)).result, mm = uLen[hmU().l] || 1;
   const r = {...(row || {})}, was = row && !copy ? row.SectionName : null;
+  const td0 = row ? sapFrameTimeRow((await hmRun("definition_data", {}, true)).result, row.SectionName) : {}; let td = {...td0};
   const allMats = (pd ? pd.materials : defs.materials), mats = allMats.filter(spec.mat).map(m => m.name);
   const name0 = row ? (copy ? row.SectionName + " copy" : row.SectionName) : "FSEC" + (defs.frame_sections.length + 1);
   const color0 = r.Color || spec.color; let color = color0, notes = row ? r.Notes || "" : sapAddedNote();
@@ -17728,7 +17756,7 @@ async function hmSapRowSection(row, after, copy, kind) {
       <fieldset style="margin:0"><legend>Dimensions</legend><div class="g2" id="sDims">${spec.dims.map(([f, l, v]) => `<span>${esc(l)}</span><input data-k="${f}" value="${esc(dim(f, v))}" style="width:90px">`).join("")}</div>
         ${spec.general ? `<label style="display:block;margin-top:90px"><input type="checkbox" id="sSC" ${r.IncludeSCAn === "No" ? "" : "checked"}> Include Shear Center Offset in Analysis</label>` : ""}</fieldset>
       <div><fieldset><legend>Section</legend><div id="sP" style="display:flex;justify-content:center;background:#fff"></div></fieldset>
-        <fieldset><legend>Properties</legend><div style="display:flex;flex-direction:column;gap:6px"><button id="sProps">Section Properties...</button><button id="sTime" disabled title="SAP2000 keeps this in its Frame Section Properties 13 - Time Dependent table, which the Engine does not hold yet">Time Dependent Properties...</button></div></fieldset></div>
+        <fieldset><legend>Properties</legend><div style="display:flex;flex-direction:column;gap:6px"><button id="sProps">Section Properties...</button><button id="sTime">Time Dependent Properties...</button></div></fieldset></div>
       <fieldset style="margin:0"><legend>Material</legend><div style="display:flex;gap:4px"><button id="sMplus" title="Define a material" style="width:22px;padding:0">+</button><select id="sM" style="flex:1">${opts(mats, mats.includes(r.Material) ? r.Material : mats[0])}</select></div></fieldset>
       <fieldset style="margin:0"><legend>Property Modifiers</legend><button id="sMod" style="width:100%">Set Modifiers...</button></fieldset></div></div>`,
     [["OK", d => {
@@ -17749,6 +17777,7 @@ async function hmSapRowSection(row, after, copy, kind) {
         for (const [k, f] of Object.entries(sapRowMods)) if (mods[k] != null && isFinite(mods[k])) out[f] = String(mods[k]);
         const k = await hmRun("define_table_rows", {table: sapFrameRowT, name, rows: [out]}, true); if (!k.ok) return formError(d, k.error);
         if (was && was !== name) { const x = await hmRun("define_table_rows", {table: sapFrameRowT, name: was, rows: []}, true); if (!x.ok) return formError(d, x.error); }
+        const t = await sapFrameTimeSave(name, was, td, td0); if (!t.ok) return formError(d, t.error);
         d.close(); hmSay("Done. Edit > Undo steps back."); if (after) after(k);
       })();
       return false;
@@ -17761,6 +17790,7 @@ async function hmSapRowSection(row, after, copy, kind) {
   q(d, "#sNotes").onclick = () => dialog("Frame Section Property Notes", `<textarea id="nT" rows="5" maxlength="255" style="width:100%;box-sizing:border-box">${esc(notes)}</textarea><p class="kv" style="margin:4px 0 0">Note: Notes are limited to 255 characters maximum.</p>`, [["OK", n => { notes = q(n, "#nT").value; }], ["Cancel"]], {width: 420});
   q(d, "#sMplus").onclick = () => hmSapMaterials();
   q(d, "#sMod").onclick = () => hmModifiers(Object.keys(sapRowMods), mods, o => { mods = o; }, "Frame Property/Stiffness Modification Factors");
+  q(d, "#sTime").onclick = () => { const v = dimsNow(); sapFrameTimeForm(td, kind === "Rectangular" && v.t3 > 0 && v.t2 > 0 ? v.t3 * v.t2 / (v.t3 + v.t2) : null, o => { td = o; }); };
   // A General section's properties are typed in (SAP2000's editable Property Data); the others' are worked out from the dimensions.
   q(d, "#sProps").onclick = () => {
     if (!spec.general) { const [shape, map] = spec.calc; return hmSapSectionProps(q(d, "#sN").value, shape, Object.fromEntries(Object.entries(dimsNow()).map(([k, x]) => [map[k], x]))); }
@@ -27623,7 +27653,7 @@ async function etabsCaseLists(a, name) {
     "@nonlinear-cases": a.load_cases.filter(c => /^Nonlinear/.test(c.type) && c.name !== name).map(c => c.name),
     "@functions-rs": a.functions.filter(f => f.kind === "spectrum").map(f => f.name), "@functions-th": a.functions.filter(f => f.kind === "history").map(f => f.name),
     "@functions-psd": a.functions.filter(f => /psd|power/i.test(f.kind)).map(f => f.name), "@functions-ss": a.functions.filter(f => /steady/i.test(f.kind)).map(f => f.name),
-    "@groups": ["All", ...((sd.groups || []).map(g => g.name).filter(n => n !== "All"))], "@mass-sources": [a.mass_source.name || "MsSrc1"], "@stories": etabsStories(defs).slice(0, -1),
+    "@groups": ["All", ...((sd.groups || []).map(g => g.name).filter(n => n !== "All"))], "@mass-sources": a.mass_sources && a.mass_sources.length ? a.mass_sources.map(x => x.name) : [a.mass_source.name || "MsSrc1"], "@stories": etabsStories(defs).slice(0, -1),
     "@diaphragms": (sd.diaphragms || []).map(x => x.name), "@joints": [...(typeof pointXyz !== "undefined" ? pointXyz.keys() : [])].slice(0, 2000), "@links": (defs.link_properties || []).map(x => x.name || x),
     "@generalized-displacements": ((((await etabsLoadRows())["Generalized Displacement Definitions"] || {}).rows) || []).map(r => r.Name).filter((n, i, l) => n && l.indexOf(n) === i)};
 }
@@ -28063,8 +28093,8 @@ async function hmMass() {
   if (program === "safe" && safeVia !== "massSource") return hmSafe("massSource", hmMass);
   const a = await hmAnalysis(), ms = a.mass_source;
   const again = () => { const x = document.querySelector(".dlg:last-of-type"); if (x) x.close(); hmMass(); };
-  // SAP2000 26.3's "Mass Source" (read on Ahmed's PC): Click to: without Make Default, and a Default Mass Source box below it.
-  const sap = program === "sap2000", one = sap || program === "etabs"; // ETABS 23.2 has the same list (pictured MassSource 1)
+  if (program === "sap2000") return hmSapMass(a, again);
+  const one = program === "etabs"; // ETABS 23.2 has the same list (pictured MassSource 1)
   const d = listForm(one ? "Mass Source" : "Mass Sources", "Mass Sources", [ms.name], [
     ["Add New Mass Source...", () => hmSay("The model keeps one mass source, the default: Modify/Show changes it.", true)],
     ["Add Copy of Mass Source...", () => hmSay("The model keeps one mass source, the default: Modify/Show changes it.", true)],
@@ -28074,8 +28104,27 @@ async function hmMass() {
   ], () => hmMassData(again), one ? `<fieldset style="margin:8px 0 0"><legend>Default Mass Source</legend><select style="width:100%"><option>${esc(ms.name)}</option></select></fieldset>` : "");
   d.querySelectorAll("[data-a]").forEach(b => { if (!/Modify/.test(b.textContent)) b.disabled = !/Default/.test(b.textContent) || false; });
 }
-async function hmMassData(after) {
-  const a = await hmAnalysis(), defs = await hmDefs(), ms = a.mass_source, sap = program === "sap2000";
+// SAP2000 26.3's "Mass Source" (pictured Define/Mass Source 1, 2 Add New, 2026-11-27): the Mass Sources list; Click to:
+// Add New Mass Source (named MSSSRC2, MSSSRC3 ...), Add Copy, Modify/Show, Delete (greyed on the default); and the
+// Default Mass Source box below. The model keeps every one by name (SAP2000's "Mass Source" table).
+function hmSapMass(a, again) {
+  const all = (a.mass_sources && a.mass_sources.length ? a.mass_sources : [{...a.mass_source, is_default: true}]).map(x => ({...x}));
+  const names = all.map(x => x.name), def = (all.find(x => x.is_default) || all[0]).name, find = n => all.find(x => x.name === n);
+  const free = base => { for (let i = 1; ; i++) { const n = base + i; if (!names.some(x => x.toLowerCase() === n.toLowerCase())) return n; } };
+  const d = listForm("Mass Source", "Mass Sources", names, [
+    ["Add New Mass Source...", () => hmMassData(again, {name: free("MSSSRC"), elements: true, added_mass: true, loads: []}, "add")],
+    ["Add Copy of Mass Source...", n => n && hmMassData(again, {...find(n), name: free(n + "-")}, "add")],
+    ["Modify/Show Mass Source...", n => n && hmMassData(again, find(n), "change")],
+    ["Delete Mass Source", n => n && hmRun("delete_definition", {kind: "mass_source", name: n}).then(j => j.ok && again())],
+  ], n => hmMassData(again, find(n), "change"), `<fieldset style="margin:8px 0 0"><legend>Default Mass Source</legend><select id="msDef" style="width:100%">${opts(names, def)}</select></fieldset>`);
+  const list = q(d, "#hmList"), del = [...d.querySelectorAll("[data-a]")].find(b => /Delete/.test(b.textContent));
+  const paint = () => del.disabled = !list.value || list.value === def; // SAP2000 greys Delete on the default
+  list.onchange = paint; paint();
+  q(d, "#msDef").onchange = e => { const x = find(e.target.value); hmRun("define_mass_source", {was: x.name, name: x.name, elements: x.elements, added_mass: x.added_mass, loads: x.loads, default: true}).then(j => j.ok && again()); };
+}
+// SAP2000 passes the source to show and how OK keeps it: "add" a new one (Add New, Add Copy), "change" the one shown.
+async function hmMassData(after, pick, how) {
+  const a = await hmAnalysis(), defs = await hmDefs(), ms = pick || a.mass_source, sap = program === "sap2000";
   let loads = ms.loads.map(l => ({...l})), at = -1;
   const pats = defs.load_patterns.map(p => [p.name, p.name]);
   const d = dialog("Mass Source Data", `<div class="g2"><span>Mass Source Name</span><input id="mN" value="${esc(ms.name)}"></div>
@@ -28096,6 +28145,8 @@ async function hmMassData(after) {
       const chk = s => !!(q(d, s) && q(d, s).checked), self = chk("#mE"), args = {name: q(d, "#mN").value.trim() || ms.name, elements: self, added_mass: sap ? self : chk("#mA"),
         loads: chk("#mL") ? loads.map(l => ({pattern: l.pattern, factor: +l.factor})) : []};
       if (!sap) Object.assign(args, {move: chk("#mM"), move_x: fnum(d, "#mX"), move_y: fnum(d, "#mY"), lateral: chk("#mLat"), vertical: chk("#mVer"), lump: chk("#mLump")});
+      else if (how === "add") args.add = true;
+      else if (how === "change") args.was = ms.name;
       return submit(d, "define_mass_source", args, after);
     }], ["Cancel"]], {width: 500});
   const sync = () => {

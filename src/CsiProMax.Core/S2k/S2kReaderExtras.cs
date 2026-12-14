@@ -70,14 +70,20 @@ public static partial class S2kReader
             catch (ArgumentException ex) { notes.Add($"Bar size {S(r, "RebarID")}: {ex.Message}"); }
     }
 
+    /// <summary>SAP2000's mass sources, every one by name with its loads (its first row has the options, the next rows
+    /// only the pattern and multiplier: sap-writer x032), the default as the file says.</summary>
     private static void MassSourceOf(StructuralModel m, List<Dictionary<string, string>> rows)
     {
         if (rows.Count == 0) return;
-        var name = rows.FirstOrDefault(r => Yes(r, "IsDefault")) is { } d ? S(d, "MassSource") : S(rows[0], "MassSource");
-        var mine = rows.Where(r => S(r, "MassSource") == name).ToList();
-        var loads = mine.Where(r => Yes(r, "Loads") && S(r, "LoadPat").Length > 0).Select(r => (S(r, "LoadPat"), D(r, "Multiplier", 1))).ToList();
-        new Lateral.MassSource(name.Length > 0 ? name : "MsSrc1", !mine.Exists(r => S(r, "Elements").Equals("No", StringComparison.OrdinalIgnoreCase)),
-            !mine.Exists(r => S(r, "Masses").Equals("No", StringComparison.OrdinalIgnoreCase)), loads).WriteTo(m);
+        var named = rows.GroupBy(r => S(r, "MassSource")).ToList();
+        var chosen = rows.FirstOrDefault(r => Yes(r, "IsDefault")) is { } d ? S(d, "MassSource") : S(rows[0], "MassSource");
+        Lateral.MassSource.WriteAll(m, named.Select(g =>
+        {
+            var mine = g.ToList();
+            var loads = mine.Exists(r => Yes(r, "Loads")) ? mine.Where(r => S(r, "LoadPat").Length > 0).Select(r => (S(r, "LoadPat"), D(r, "Multiplier", 1))).ToList() : [];
+            return new Lateral.MassSource(g.Key.Length > 0 ? g.Key : "MsSrc1", !mine.Exists(r => S(r, "Elements").Equals("No", StringComparison.OrdinalIgnoreCase)),
+                !mine.Exists(r => S(r, "Masses").Equals("No", StringComparison.OrdinalIgnoreCase)), loads) { IsDefault = g.Key == chosen };
+        }).ToList());
     }
 
     private static readonly string[] GroupColors = ["Red", "Green", "Blue", "Yellow", "Cyan", "Magenta", "Gray", "White", "Black", "Orange"];
