@@ -368,7 +368,7 @@ public static class CaseTools
         if (link.Model.Target == "sap2000") return link.Edit(m => SapMassSource(m, a, elements, loads));
         // ETABS 23.2 keeps several mass sources too (its .EDB list, PR 809, 2026-12-14): Add New, Add Copy, Modify/Show,
         // Delete and the Default Mass Source go the same way, each with ETABS's own mass options.
-        if (a.Flag("add", false) || a.Text("was", "").Length > 0 || a.TryGetProperty("default", out _) || MassSource.All(link.Model).Count > 1)
+        if (link.Model.Target != "safe" && (a.Flag("add", false) || a.Text("was", "").Length > 0 || a.TryGetProperty("default", out _) || MassSource.All(link.Model).Count > 1))
             return link.Edit(m => SapMassSource(m, a, elements, loads, options: true));
         return link.Edit(m =>
         {
