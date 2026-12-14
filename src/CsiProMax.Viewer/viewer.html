@@ -17951,6 +17951,28 @@ function sdPMData(sd, u, base, mode) {
   }
   return {curves, Pmax, fU: u.f, mU: u.f + "-" + ({in: "ft", mm: "m", cm: "m"}[u.l] || u.l)};
 }
+// Display > Moment-Curvature Curve, laid out as ETABS 23.2's "Moment Curvature Plot" (SD 124-127): the plot, Settings
+// (Axial Force, P (Tension Positive) and Angle), Show Table... and Done. ETABS works the curve out inside this form and
+// keeps it in no file or table (capture 2026-12-14, E7 FSec1), and its API gives no call for it, so the Engine shows no
+// values of its own: results come from the program (Ahmed chose "Ask ETABS when it is open", 2026-12-14). The note
+// under the plot says where ETABS shows the curve.
+function sdMomentCurvatureForm(sd, u) {
+  const f = (u && u.f) || "kN", lu = (u && u.l) || "m";
+  const d = dialog("Moment Curvature Plot", `<div style="border:1px solid #ccc;padding:10px;background:#fff">
+      <svg id="mcPl" width="660" height="330" style="background:#fff"></svg>
+      <div id="mcS" style="min-height:14px;border:1px solid #ccc;margin-top:6px;padding:2px 4px;font-size:12px"></div></div>
+    <div style="display:grid;grid-template-columns:350px 1fr;gap:10px;margin-top:8px"><fieldset><legend>Settings</legend>
+      <div style="display:grid;grid-template-columns:190px 90px 40px;gap:6px;align-items:center"><span>Axial Force, P&nbsp; (Tension Positive)</span><input id="mcP" type="number" value="0"><span>${esc(f)}</span>
+      <span>Angle</span><input id="mcA" type="number" value="0"><span>deg</span></div></fieldset>
+      <div style="display:flex;flex-direction:column;align-items:center;gap:8px;justify-content:center"><button id="mcT">Show Table...</button></div></div>`, [["Done"]], {width: 720});
+  const W = 660, H = 330, x0 = 70, y0 = 20, w = W - 110, h = H - 70;
+  q(d, "#mcPl").innerHTML = `<rect x="${x0}" y="${y0}" width="${w}" height="${h}" fill="none" stroke="#999"/>` + [1, 2, 3, 4, 5, 6, 7, 8, 9].map(i => `<path d="M${x0 + i * w / 10} ${y0}V${y0 + h}" stroke="#e4e4e4"/>`).join("") + [1, 2, 3, 4, 5, 6, 7, 8, 9].map(i => `<path d="M${x0} ${y0 + i * h / 10}H${x0 + w}" stroke="#e4e4e4"/>`).join("")
+    + `<text x="18" y="${y0 + h / 2}" font-size="12" transform="rotate(-90 18 ${y0 + h / 2})" text-anchor="middle">Moment (${esc(f)}-${esc(lu)})</text><text x="${x0 + w / 2}" y="${H - 12}" font-size="12" text-anchor="middle">Curvature (rad/${esc(lu)})</text>`;
+  const why = sd && sd.name ? sd.name + ": " : "";
+  q(d, "#mcS").textContent = why + progLabel(typeof program === "string" ? program : "etabs") + " works this curve out in its own Section Designer (Display > Moment-Curvature Curve) and gives it through no table or API call, so open it there; the Engine computes no results of its own.";
+  q(d, "#mcT").onclick = () => dialog("Moment Curvature Data", `<table class="grid" style="width:100%"><tr><th>Point</th><th>Moment<br>${esc(f)}-${esc(lu)}</th><th>Curvature<br>rad/${esc(lu)}</th></tr></table><p class="note">No points: ${esc(progLabel(typeof program === "string" ? program : "etabs"))} keeps this curve inside its own form.</p>`, [["Done"]], {width: 420});
+  return d;
+}
 function sdInteractionForm(sd, base, u, bars) {
   sdPMData.bars = bars;
   let mode = 0, fiber = false, cur = 0, plan = 315, elev = 35, data = sdPMData(sd, u, base, mode);
@@ -18028,9 +18050,9 @@ function hmSdWindow(lines, base, mats, rmats, bars, u, done, smats) {
       ["Reference Line", ["Point", "Line", "Circle"].map(n => [n, () => notYet("Reference " + n)])], 0,
       ["Snap To", ["Points and Guideline Intersections", "Line Ends and Midpoints", "Line Intersections", "Perpendicular Projections", "Lines and Edges", "Fine Grids"].map(n => [n, () => { snapTo = n; }, "", false, () => snapTo === n])], 0, ["Settings...", () => sdDrawingOptions(u, draw)]],
     Select: [["Pointer/Window", () => { mode = "select"; }], ["Intersecting Line", () => { mode = "select"; }], ["All", () => { sel = new Set(sd.shapes.map((_, i) => i)); draw(); }, "Ctrl+A"], 0, ["Deselect Intersecting Line"], ["Deselect Window"], ["Clear Selection", () => { prevSel = [...sel]; sel.clear(); draw(); }], 0, ["Get Previous Selection", () => { sel = new Set(prevSel); draw(); }, "Ctrl+J"]],
-    Display: [["Section Properties...", () => sdPropsForm(sd, base, u), "", () => !hasArea()], 0, ["Interaction Surface...", () => sdInteractionForm(sd, base, u, bars), "", () => !hasArea()], ["Moment-Curvature Curve...", () => notYet("Moment-Curvature Curve"), "", () => !hasArea()]]};
+    Display: [["Section Properties...", () => sdPropsForm(sd, base, u), "", () => !hasArea()], 0, ["Interaction Surface...", () => sdInteractionForm(sd, base, u, bars), "", () => !hasArea()], ["Moment-Curvature Curve...", () => sdMomentCurvatureForm(sd, u), "", () => !hasArea()]]};
   let snapTo = "Points and Guideline Intersections";
-  const tools = [["undo", "Undo", () => step(undo, redo)], ["redo", "Redo", () => step(redo, undo)], ["pen", "Refresh Window", () => draw()], ["zr", "Rubberband Zoom", () => { mode = "zoom"; }], ["zf", "Restore Full View", () => { fit(); draw(); }], ["zp", "Previous Zoom", () => { if (prevView.length) { view = prevView.pop(); draw(); } }], ["zi", "Zoom In One Step", () => zoom(1.25)], ["zo", "Zoom Out One Step", () => zoom(0.8)], ["pan", "Pan", () => { mode = "pan"; }], ["sp", "Section Properties...", () => sdPropsForm(sd, base, u)], ["is", "Interaction Surface...", () => hasArea() && sdInteractionForm(sd, base, u, bars)], ["mc", "Moment-Curvature Curve...", () => notYet("Moment-Curvature Curve")]];
+  const tools = [["undo", "Undo", () => step(undo, redo)], ["redo", "Redo", () => step(redo, undo)], ["pen", "Refresh Window", () => draw()], ["zr", "Rubberband Zoom", () => { mode = "zoom"; }], ["zf", "Restore Full View", () => { fit(); draw(); }], ["zp", "Previous Zoom", () => { if (prevView.length) { view = prevView.pop(); draw(); } }], ["zi", "Zoom In One Step", () => zoom(1.25)], ["zo", "Zoom Out One Step", () => zoom(0.8)], ["pan", "Pan", () => { mode = "pan"; }], ["sp", "Section Properties...", () => sdPropsForm(sd, base, u)], ["is", "Interaction Surface...", () => hasArea() && sdInteractionForm(sd, base, u, bars)], ["mc", "Moment-Curvature Curve...", () => hasArea() && sdMomentCurvatureForm(sd, u)]];
   const side = [["Select Mode", () => { mode = "select"; }], ["Reshape Mode", () => { mode = "select"; }], 0, ["Draw Steel Shape ▾", () => setMode("isec", "Click where the I section's center goes")], ["Draw Concrete Shape ▾", () => { mode = "rect"; status("Click where the rectangle's center goes"); }], ["Draw Rebar Shape ▾", () => setMode("bar", "Click where the bar goes")], ["Draw Reference Line ▾", () => notYet("reference lines")], 0,
     ["all", () => { sel = new Set(sd.shapes.map((_, i) => i)); draw(); }], ["ps", () => { sel = new Set(prevSel); draw(); }], ["clr", () => { prevSel = [...sel]; sel.clear(); draw(); }], 0, ...["Points and Guideline Intersections", "Line Ends and Midpoints", "Line Intersections", "Perpendicular Projections", "Lines and Edges", "Fine Grids"].map(n => [n, () => { snapTo = n; }])];
   const d = dialog("Section Designer", `<div class="sdw"><div class="sdm">${Object.keys(menu).map(k => `<button data-m="${k}">${k}</button>`).join("")}</div>
