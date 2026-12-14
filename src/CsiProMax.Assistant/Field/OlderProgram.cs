@@ -59,6 +59,9 @@ public static class OlderProgram
         // ETABS 20.0.0's own tables in the 0.4.114 rerun (Ehab's PC, 2026-12-13, docs/test-reports/0.4.114/RERUN-2026-12-13.md):
         ("Independent", "Independent of P"),                // Hinge Definitions - Parametric - Steel PM2M3, DefOption
         ("Create All Sets", "Create All"),                  // Load Pattern Definitions - Auto Wind - ASCE 7-16, ASCECase
+        // ETABS 20.0.0 shows a fiber's default stress-strain curve blank in Hinge Definitions - Fiber PM3 / PM2M3, and SSC1
+        // in the same table read for editing (0.4.114 rerun on Ehab's PC, 2026-12-13, edits 80 and 81).
+        ("SSC1", ""),                                       // Hinge Definitions - Fiber PM3 / PM2M3, SSCurve
     ];
 
     /// <summary>

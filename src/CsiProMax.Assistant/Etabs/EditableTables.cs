@@ -50,6 +50,10 @@ public static class EditableTables
         log ??= "";
         if (log.Contains("record skipped", StringComparison.OrdinalIgnoreCase) || log.Contains("fatal", StringComparison.OrdinalIgnoreCase)) return false;
         var ignored = System.Text.RegularExpressions.Regex.Matches(log, "field ignored", System.Text.RegularExpressions.RegexOptions.IgnoreCase).Count;
+        // ETABS 20.0.0 counts a fiber's stress-strain curve SSC1 as an error ("Field name: MATERIAL STRESS-STRAIN CURVE
+        // Record: 1 Item SSC1 not recognized; default value assumed") and keeps SSC1, its default: the fiber hinge forms'
+        // rows were taken as refused although ETABS held them (0.4.114 rerun on Ehab's PC, 2026-12-13, edits 80 and 81).
+        ignored += System.Text.RegularExpressions.Regex.Matches(log, @"Field name:\s*MATERIAL STRESS-STRAIN CURVE\s+Record:\s*\d+\s+Item SSC1 not recognized; default value assumed", System.Text.RegularExpressions.RegexOptions.IgnoreCase).Count;
         return errors > 0 && ignored >= errors;
     }
 
