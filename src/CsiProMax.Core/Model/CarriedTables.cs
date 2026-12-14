@@ -34,6 +34,14 @@ public static class TableCarry
     /// <summary>Fields that only number or tag an object for the program's own bookkeeping: never carried, never keys.</summary>
     private static readonly HashSet<string> Bookkeeping = new(StringComparer.OrdinalIgnoreCase) { "GUID", "ObjGUID", "UniqueName", "UniqueNameI", "UniqueNameJ" };
 
+    /// <summary>
+    /// Tables never carried. Program Control holds the program's current units (the units it shows, not the model's) and
+    /// its design codes; putting its row back through the tables made SAFE 20.1 set every concrete frame design preference
+    /// to its own defaults (safe-PT-SL on Ehab's PC, 0.4.114 rerun 2026-12-13: "Ignore Beneficial Pu" No and seismic
+    /// category B came back Yes and D in all 21 codes' tables, 147 differences). The text file carries the units and codes.
+    /// </summary>
+    private static readonly HashSet<string> NotCarried = new(StringComparer.OrdinalIgnoreCase) { "Program Control" };
+
     /// <summary>The field that names what a row is about, first match wins: an object by story and label, else a
     /// definition by name, else by what the table is about.</summary>
     private static readonly string[][] Identities =
@@ -82,6 +90,7 @@ public static class TableCarry
         var auto = AutoPoints(before); var autoAfter = AutoPoints(after);
         foreach (var (key, a0) in before)
         {
+            if (NotCarried.Contains(key)) continue;
             var a = WithoutInternal(WithoutAutoPoints(a0, auto));
             if (a.Rows.Count == 0) continue;
             if (after.TryGetValue(key, out var listed) && SameLists(key, a, WithoutInternal(listed))) continue;
