@@ -6,7 +6,7 @@ namespace CsiProMax.Host;
 /// <summary>
 /// File > Open, Save As, Import and Export in the Engine's window open Windows' own file and folder pickers straight
 /// away, as ETABS, SAP2000 and SAFE do (Ahmed 2026-11-27: "open the select file directly", no typed path). The page
-/// asks with {"kind":"open"|"save"|"folder","title","filter","name","folder","ext"}; the answer is {"ok":true,"path"}
+/// asks with {"kind":"open"|"save"|"folder","title","filter","name","folder","ext","index"}; the answer is {"ok":true,"path"}
 /// or {"ok":true,"cancelled":true}. The picker belongs to the Engine's window, on its thread.
 /// </summary>
 internal static class FilePicker
@@ -75,12 +75,14 @@ internal static class FilePicker
                     Title = title ?? "Save As", Filter = Filter(request), InitialDirectory = folder, FileName = request?["name"]?.GetValue<string>() ?? "",
                     DefaultExt = ext, AddExtension = ext.Length > 0, OverwritePrompt = true,
                 };
+                // The type shown first, when it is not the list's first (Capture Picture's "All Picture Files", 2026-12-14).
+                if (request?["index"]?.GetValue<int>() is int index && index > 0) d.FilterIndex = index;
                 path = (owner is null ? d.ShowDialog() : d.ShowDialog(owner)) == true ? d.FileName : null;
                 break;
             }
             default:
             {
-                var d = new Microsoft.Win32.OpenFileDialog { Title = title ?? "Open", Filter = Filter(request), FilterIndex = FilterIndex(request), InitialDirectory = folder, CheckFileExists = true, Multiselect = false };
+                var d = new Microsoft.Win32.OpenFileDialog { Title = title ?? "Open", Filter = Filter(request), FilterIndex = FilterIndex(request), InitialDirectory = folder, CheckFileExists = true, Multiselect = false, FileName = request?["name"]?.GetValue<string>() ?? "" };
                 path = (owner is null ? d.ShowDialog() : d.ShowDialog(owner)) == true ? d.FileName : null;
                 break;
             }

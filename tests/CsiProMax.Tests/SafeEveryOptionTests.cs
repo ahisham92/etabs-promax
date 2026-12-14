@@ -43,7 +43,7 @@ static class SafeEveryOptionTests
     {
         ["new_model"] = "puts a new model in place of the file's", ["open_model_file"] = "opens another file", ["save_model"] = "the save itself",
         ["save_model_as"] = "a save to another file", ["export_e2k"] = "an export", ["export_tables_excel"] = "an export", ["export_tables_file"] = "an export",
-        ["write_export_file"] = "an export", ["import_tables_excel"] = "brings another model's tables in", ["import_tables_file"] = "brings another model's tables in", ["set_model_program"] = "makes the model another program's",
+        ["write_export_file"] = "an export", ["write_picture_file"] = "a picture of the window", ["import_tables_excel"] = "brings another model's tables in", ["import_tables_file"] = "brings another model's tables in", ["set_model_program"] = "makes the model another program's",
         // Detailing is left out of the every-command tests (Ahmed 2026-12-06): the Engine's own detailing tables.
         ["set_detailing_rules"] = "detailing, left out as in the ETABS and SAP2000 tests",
     };

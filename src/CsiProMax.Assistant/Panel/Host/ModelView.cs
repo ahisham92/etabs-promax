@@ -28,7 +28,7 @@ internal static class ModelView
     /// so the two never change the model at once.
     /// </summary>
     internal static Task<(byte[] Body, string ContentType)?> PostAsync(string path, byte[] body) =>
-        path == "chat" ? ChatAsync(body) : path == "edit" ? EditAsync(body) : path == "check" ? CheckAsync(body) : path == "run" ? RunAsync(body) : path == "app" ? AppAsync(body) : path == "pick" ? PickAsync(body) : Task.FromResult<(byte[] Body, string ContentType)?>(null);
+        path == "chat" ? ChatAsync(body) : path == "edit" ? EditAsync(body) : path == "check" ? CheckAsync(body) : path == "run" ? RunAsync(body) : path == "app" ? AppAsync(body) : path == "pick" ? PickAsync(body) : path == "capture" ? CaptureAsync(body) : Task.FromResult<(byte[] Body, string ContentType)?>(null);
 
     /// <summary>
     /// CSI ProMax Engine's Analyze > Run (EngineRun): the Run form's {"analyse","kinds","selected"} (or {"design":bool}) starts it, on the window's thread for the model;
@@ -179,6 +179,35 @@ internal static class ModelView
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     private static async Task<(byte[] Body, string ContentType)?> PickAsync(byte[] body) =>
         (Encoding.UTF8.GetBytes((await FilePicker.ShowAsync(body).ConfigureAwait(false)).ToJsonString()), "application/json");
+
+    /// <summary>
+    /// File > Capture Picture > Entire Screen and Main Window (ETABS 23.2 picture BL, 2026-12-14): {"what":"screen"} or
+    /// {"what":"window"} gives {"ok":true,"png":base64} of every screen or of the Engine's window, title bar included,
+    /// taken before the page asks where to save it. Windows only, as the window itself is.
+    /// </summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static async Task<(byte[] Body, string ContentType)?> CaptureAsync(byte[] body)
+    {
+        JsonObject answer;
+        string what = "";
+        try { what = JsonNode.Parse(body.Length == 0 ? "{}"u8.ToArray() : body)?["what"]?.GetValue<string>() ?? ""; }
+        catch (Exception ex) when (ex is System.Text.Json.JsonException or InvalidOperationException or FormatException) { }
+        if (!OperatingSystem.IsWindows() || System.Windows.Application.Current is not { } app) answer = new JsonObject { ["ok"] = false, ["error"] = "Only the Engine's own window on Windows takes this picture." };
+        else
+            try
+            {
+                var png = await app.Dispatcher.InvokeAsync(() =>
+                {
+                    if (what == "screen") return CsiProMax.Tools.ScreenGrab.ScreenPng();
+                    var w = app.Windows.OfType<WebWindow>().FirstOrDefault(x => x.IsActive) ?? app.Windows.OfType<WebWindow>().FirstOrDefault()
+                        ?? throw new InvalidOperationException("The Engine's window was not found.");
+                    return CsiProMax.Tools.ScreenGrab.WindowPng(new System.Windows.Interop.WindowInteropHelper(w).Handle);
+                });
+                answer = new JsonObject { ["ok"] = true, ["png"] = Convert.ToBase64String(png) };
+            }
+            catch (InvalidOperationException ex) { answer = new JsonObject { ["ok"] = false, ["error"] = ex.Message }; }
+        return (Encoding.UTF8.GetBytes(answer.ToJsonString()), "application/json");
+    }
 
     private static Task<(byte[] Body, string ContentType)?> AppAsync(byte[] body)
     {

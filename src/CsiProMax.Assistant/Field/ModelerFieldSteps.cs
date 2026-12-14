@@ -1055,6 +1055,21 @@ public static class ModelerFieldSteps
         ctx.Tool("write_export_file", $$"""{"path":{{Q(obj)}},"text":"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n"}""", a =>
             FieldContext.Expect(File.Exists(obj) && File.ReadAllText(obj).Contains("f 1 2 3", StringComparison.Ordinal), "the .obj was not written: " + a.ToJsonString()), "tool write_export_file writes the page's geometry file");
         ctx.Refused("write_export_file", $$"""{"path":{{Q(Path.Combine(ctx.Folder, "CPM export check.exe"))}},"text":"x"}""", "writes only", "tool write_export_file says no to a file type it does not write");
+        // File > Capture Picture, Project Information, Comments and Log, Show Input/Output Text Files (ETABS 23.2 pictures
+        // 30-35, BL-BQ, 2026-12-14): the picture written as given, the project information and log kept with the model and
+        // read back, put back as they were, and the model's text file shown.
+        var bmp = Path.Combine(ctx.Folder, "CPM capture check.bmp");
+        ctx.Tool("write_picture_file", $$"""{"path":{{Q(bmp)}},"base64":"Qk0AAA=="}""", a =>
+            FieldContext.Expect(File.Exists(bmp) && File.ReadAllBytes(bmp).Length == 4, "the picture was not written: " + a.ToJsonString()), "tool write_picture_file writes the captured picture");
+        ctx.Refused("write_picture_file", $$"""{"path":{{Q(Path.Combine(ctx.Folder, "CPM capture check.exe"))}},"base64":"AA=="}""", "writes only", "tool write_picture_file says no to a file type it does not write");
+        var info = ProjectInformation.Read(modeler.Model); var log = ProjectInformation.Log(modeler.Model);
+        ctx.Tool("set_project_information", """{"fields":{"Client Name":"CPM client","CompanyName":"CPM company"}}""", _ => { });
+        ctx.Tool("project_information", "{}", a => FieldContext.Expect(a["fields"]!.AsArray().Any(f => f!["key"]!.GetValue<string>() == "ClientName" && f["value"]!.GetValue<string>() == "CPM client")
+            && CsiProMax.E2k.E2kWriter.Write(modeler.Model).Contains("COMPANYNAME  \"CPM company\"", StringComparison.Ordinal), "the project information did not read back: " + a.ToJsonString()), "tool project_information reads back what set_project_information wrote");
+        ctx.Tool("set_comments_and_log", """{"text":"CPM log check"}""", a => FieldContext.Expect(a["log"]?.GetValue<string>() == "CPM log check", "the log did not read back: " + a.ToJsonString()), "tool set_comments_and_log keeps the log with the model");
+        ctx.Tool("set_project_information", $$$"""{"fields":{"ClientName":{{{Q(info["ClientName"])}}},"CompanyName":{{{Q(info["CompanyName"])}}}}}""", _ => { }, "tool set_project_information puts the fields back");
+        ctx.Tool("set_comments_and_log", $$"""{"text":{{Q(log)}}}""", _ => { }, "tool set_comments_and_log puts the log back");
+        ctx.Tool("read_text_file", $$"""{"path":{{Q(e2k)}}}""", a => FieldContext.Expect(a["text"]!.GetValue<string>().Contains("$ END OF MODEL FILE", StringComparison.Ordinal), "the .e2k text was not given"), "tool read_text_file shows the model's text file");
     }
 
     private static void Tables(FieldContext ctx, OfflineEtabs modeler)

@@ -54,6 +54,11 @@ public static class ToolPrograms
         // General Reference Line table (run copy dump), so an ETABS model takes none (0.4.113 run bug 4, Ehab 2026-12-07).
         ["general_reference_line"] = new([Sap], "general reference lines", new Dictionary<string, string> { [Etabs] = "use set_reference_geometry for ETABS's reference points and planes, or grids", [Safe] = "use grids" }), // ETABS itself
         ["set_developed_elevation"] = new([Etabs], "developed elevations"),
+        // File > Project Information and Comments and Log as ETABS 23.2 keeps them (its .e2k's PROJECTINFO and LOG, its
+        // Project Information table; pictures 30-33, 2026-12-14). SAP2000 and SAFE keep theirs in their own tables.
+        ["project_information"] = new([Etabs], "File > Project Information in this form"),
+        ["set_project_information"] = new([Etabs], "File > Project Information in this form"),
+        ["set_comments_and_log"] = new([Etabs], "File > Comments and Log in this form"),
         ["wall_stack_shapes"] = new([Etabs], "Draw Wall Stacks"),
         ["add_wall_stack"] = new([Etabs], "Draw Wall Stacks"),
         ["auto_draw_cladding"] = new([Etabs], "Auto Draw Cladding"),

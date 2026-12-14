@@ -54,6 +54,17 @@ public static class ModelerCheck
       // (as if picked, with no picker); Print runs from the menu with the printer dialog stubbed, and the window it
       // prints must be drawn.
       const FOLDER = __FOLDER__;
+      const etfCaptureCheck = async (item, what) => {
+        const real = window.fetch; let asked = null;
+        window.fetch = (url, o) => { if (url === "capture") { asked = JSON.parse(o.body).what; return Promise.resolve(new Response(JSON.stringify({ok: true, png: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg=="}), {headers: {"Content-Type": "application/json"}})); } return real(url, o); };
+        try {
+          act(item); await wait(600);
+          const d = [...document.querySelectorAll(".dlg")].pop(), title = d ? d.querySelector(".dt b").textContent : "";
+          closeDialogs(); await wait(150);
+          if (asked !== what) return {fail: "the Engine's window was not asked for the picture (" + asked + ")"};
+          return title === "Save Picture As" ? {ok: "the picture is taken by the Engine's window, then Save Picture As"} : {fail: "the save box is " + title};
+        } finally { window.fetch = real; }
+      };
       const formOk = label => { const forms = document.querySelectorAll(".dlg"), f = forms[forms.length - 1]; const b = f && [...f.querySelectorAll(".df button")].find(x => x.textContent === label); if (!b) throw new Error("the form has no " + label + " button"); b.click(); };
       const formErr = () => { const e = document.querySelector(".dlg .ferr:not([hidden])"); return e ? e.textContent : ""; };
       // The Engine's results on the model: a small pack of the open model with one result table, read as a dropped file
@@ -168,6 +179,10 @@ public static class ModelerCheck
             return closed ? {fail: "Cancel still closed the window"} : {ok: "asks to save first; Cancel keeps the window open"};
           } finally { window.close = real; }
         },
+        // File > Capture Picture > Entire Screen and Main Window are taken by the Engine's own window (Windows only): the
+        // page asks it for the picture first, then shows "Save Picture As" (the program's pictures BL, BM; 2026-12-14).
+        "m:etf:c:screen": async () => etfCaptureCheck("m:etf:c:screen", "screen"),
+        "m:etf:c:main": async () => etfCaptureCheck("m:etf:c:main", "window"),
         "m:etf:print": async () => {
           const real = window.print; let asked = 0;
           window.print = () => { asked++; };
@@ -176,7 +191,10 @@ public static class ModelerCheck
             const d = [...document.querySelectorAll(".dlg")].pop();
             if (!d || !d.querySelector("#pgView .etfPg")) return {fail: "Print Graphics opened no page"};
             const tips = ["#pgPrint", "#pgSetup", "#pgPage", "#pgImg"].map(x => (d.querySelector(x) || {}).title).join(", ");
-            if (tips !== "Print, Printer Setup, Page Setup, Add Image") return {fail: "its toolbar is " + tips};
+            if (tips !== "Print..., Printer Setup..., Page Setup..., Add Image") return {fail: "its toolbar is " + tips};
+            const zooms = [...d.querySelectorAll("#pgZ option")].map(o => o.textContent).join(", ");
+            if (zooms !== "500%, 200%, 100%, 75%, 50%, 25%, 10%") return {fail: "its Zoom list is " + zooms};
+            if (!d.querySelector("#pgView .pgRH") || !d.querySelector("#pgView .pgRV")) return {fail: "the page has no rulers"};
             if (!d.querySelector("#pgView img")) return {fail: "the page has no drawing of the active window"};
             d.querySelector("#pgPrint").click(); await wait(200);
             return asked === 1 ? {ok: "the program's Print Graphics window with the page; Print asked for the printer once"} : {fail: `Print asked for the printer ${asked} times`};

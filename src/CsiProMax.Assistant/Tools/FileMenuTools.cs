@@ -14,6 +14,8 @@ namespace CsiProMax.Assistant.Tools;
 /// ETABS). Each writes a copy: the model open in the Engine keeps its own file, name and units.
 /// - export_e2k: File > Export > ETABS .e2k Text File, in the units of ETABS's Consistent Units form.
 /// - export_tables_file: File > Export > ETABS Database Tables to Text / XML.
+/// - write_picture_file, project_information, set_project_information, set_comments_and_log, read_text_file:
+///   File > Capture Picture, Project Information, Comments and Log and Show Input/Output Text Files (2026-12-14).
 /// - write_export_file: the geometry files the Engine's page makes of the model it draws (.dxf, .igs, .stl, .obj,
 ///   .ifc, .sdnf, .html), written where Windows' Save As picker said.
 /// </summary>
@@ -39,6 +41,26 @@ public static class FileMenuTools
             "Writes a file the Engine's page made of the model (File > Export: .dxf, .igs, .stl, .obj, .ifc, .sdnf, .html) at 'path'. Only those file types.",
             """{"type":"object","required":["path","text"],"properties":{"path":{"type":"string"},"text":{"type":"string"}}}""",
             Ask.Always, WriteExport, a => $"Write {Path.GetFileName(a.Text("path"))}"),
+        new("write_picture_file",
+            "Writes a picture the Engine's page took (File > Capture Picture: the screen, the Engine's window or its current view) at 'path', from 'base64' (the file's bytes, already in the file's format: .bmp, .dib, .jpg, .jpeg, .jpe, .jfif, .gif, .tif, .tiff, .png, .emf, .pdf; a .dxf comes as 'text'). Only those file types.",
+            """{"type":"object","required":["path"],"properties":{"path":{"type":"string"},"base64":{"type":"string"},"text":{"type":"string"}}}""",
+            Ask.Always, WritePicture, a => $"Write {Path.GetFileName(a.Text("path"))}"),
+        new("project_information",
+            "Reads the model's File > Project Information (every field by the program's table field key: ClientName, ProjectName, ProjectNum, CompanyName, CompanyLogo, Engineer, Checker, Supervisor, ModelGUID, ModelName, ModelDesc, RevisionNum, IssueNum; each with the label the form shows) and its File > Comments and Log text.",
+            """{"type":"object","properties":{}}""",
+            Ask.Never, ReadProjectInfo),
+        new("set_project_information",
+            "Sets fields of the model's File > Project Information: 'fields' maps a field key (ClientName, ProjectName, ProjectNum, CompanyName, CompanyLogo, Engineer, Checker, Supervisor, ModelName, ModelDesc, RevisionNum, IssueNum) or the label the form shows (\"Client Name\", \"Project Name\") to its text. Fields not given keep their values; Model GUID is the program's own and is not set.",
+            """{"type":"object","required":["fields"],"properties":{"fields":{"type":"object","additionalProperties":{"type":"string"}}}}""",
+            Ask.Changes, SetProjectInfo, a => "Change the model's project information"),
+        new("set_comments_and_log",
+            "Puts 'text' as the model's File > Comments and Log (one line per line; empty lines are left out). A line starting with $, or ENDCOMMENTS or END alone, is refused: the model's text file would read it as something else.",
+            """{"type":"object","required":["text"],"properties":{"text":{"type":"string"}}}""",
+            Ask.Changes, SetLog, a => "Change the model's comments and log"),
+        new("read_text_file",
+            "Reads a text file of the model (File > Show Input/Output Text Files: its .$et, .e2k, .LOG, .OUT, .txt and the like) at 'path' and gives its text. A file that is not text, or larger than 8 MB, is refused.",
+            """{"type":"object","required":["path"],"properties":{"path":{"type":"string"}}}""",
+            Ask.Never, ReadTextFile),
     ];
 
     /// <summary>The Choose Tables form's options that pick rows (Load Patterns (Model Def.), Selection Only) and its
@@ -109,6 +131,84 @@ public static class FileMenuTools
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or FileNotFoundException)
         { return "not opened: " + ex.Message; }
+    }
+
+    /// <summary>The files write_picture_file may write: File > Capture Picture's types, nothing else.</summary>
+    public static readonly string[] PictureExtensions = [".bmp", ".dib", ".jpg", ".jpeg", ".jpe", ".jfif", ".gif", ".tif", ".tiff", ".png", ".emf", ".pdf", ".dxf"];
+
+    private static JsonNode WritePicture(JsonElement a, ICsiLink e)
+    {
+        Offline(e);
+        var path = FilePath(a, "");
+        var ext = Path.GetExtension(path).ToLowerInvariant();
+        if (!PictureExtensions.Contains(ext)) throw new ToolInputException($"write_picture_file writes only {string.Join(", ", PictureExtensions)} files, not {(ext.Length > 0 ? ext : "a file with no extension")}.");
+        byte[] bytes;
+        var b64 = a.Text("base64");
+        if (b64.Length > 0)
+        {
+            var comma = b64.IndexOf(',');
+            if (b64.StartsWith("data:", StringComparison.OrdinalIgnoreCase) && comma > 0) b64 = b64[(comma + 1)..];
+            try { bytes = Convert.FromBase64String(b64); }
+            catch (FormatException) { throw new ToolInputException("'base64' is not base64 text."); }
+        }
+        else bytes = Encoding.ASCII.GetBytes(a.Need("text"));
+        if (bytes.Length == 0) throw new ToolInputException("The picture is empty.");
+        Write(path, p => File.WriteAllBytes(p, bytes));
+        return new JsonObject { ["saved"] = path, ["bytes"] = bytes.Length };
+    }
+
+    private static JsonNode ReadProjectInfo(JsonElement a, ICsiLink e)
+    {
+        var m = Offline(e).Model;
+        var values = ProjectInformation.Read(m);
+        return new JsonObject
+        {
+            ["fields"] = new JsonArray(ProjectInformation.Fields.Select(f => (JsonNode)new JsonObject
+            {
+                ["group"] = f.Group, ["label"] = f.Label, ["key"] = f.Key, ["value"] = values[f.Key],
+            }).ToArray()),
+            ["log"] = ProjectInformation.Log(m),
+        };
+    }
+
+    private static JsonNode SetProjectInfo(JsonElement a, ICsiLink e)
+    {
+        var o = Offline(e);
+        if (!a.TryGetProperty("fields", out var f) || f.ValueKind != JsonValueKind.Object) throw new ToolInputException("'fields' is an object of field and text.");
+        var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var p in f.EnumerateObject())
+        {
+            if (ProjectInformation.KeyOf(p.Name) is null) throw new ToolInputException($"'{p.Name}' is not a Project Information field. The fields: {string.Join(", ", ProjectInformation.Fields.Select(x => x.Key))}.");
+            values[p.Name] = p.Value.ValueKind == JsonValueKind.String ? p.Value.GetString() ?? "" : p.Value.ToString();
+        }
+        o.Edit(m => { ProjectInformation.Set(m, values); return 0; });
+        return ReadProjectInfo(a, e);
+    }
+
+    private static JsonNode SetLog(JsonElement a, ICsiLink e)
+    {
+        var o = Offline(e);
+        if (!a.TryGetProperty("text", out var t) || t.ValueKind != JsonValueKind.String) throw new ToolInputException("'text' is the comments and log text.");
+        try { ProjectInformation.SetLog(new StructuralModel(), t.GetString() ?? ""); }
+        catch (ArgumentException ex) { throw new ToolInputException(ex.Message); }
+        o.Edit(m => { ProjectInformation.SetLog(m, t.GetString() ?? ""); return 0; });
+        return new JsonObject { ["log"] = ProjectInformation.Log(o.Model) };
+    }
+
+    /// <summary>The largest file read_text_file reads.</summary>
+    public const long TextFileLimit = 8 * 1024 * 1024;
+
+    private static JsonNode ReadTextFile(JsonElement a, ICsiLink e)
+    {
+        var path = FilePath(a, "");
+        if (!File.Exists(path)) throw new ToolInputException($"There is no file at {path}.");
+        var size = new FileInfo(path).Length;
+        if (size > TextFileLimit) throw new ToolInputException($"{Path.GetFileName(path)} is {size / 1048576.0:0.#} MB; only text files up to 8 MB are shown.");
+        byte[] bytes;
+        try { bytes = File.ReadAllBytes(path); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { throw new EtabsException($"{path} could not be read: {ex.Message}"); }
+        if (bytes.Take(8192).Contains((byte)0)) throw new ToolInputException($"{Path.GetFileName(path)} is not a text file.");
+        return new JsonObject { ["path"] = path, ["text"] = Encoding.UTF8.GetString(bytes), ["bytes"] = bytes.Length };
     }
 
     private static string FilePath(JsonElement a, string ext)

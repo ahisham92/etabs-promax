@@ -29956,14 +29956,335 @@ async function etfSdnf() {
 async function etfReport(kind) { hmSay("File > Create Report: this ETABS form is not in the Engine yet (" + kind + ").", true); }
 
 // ==== etf block: Capture Picture (pictures BL-BQ) ====
-async function etfCapture(kind) { hmSay("File > Capture Picture: this ETABS form is not in the Engine yet (" + kind + ").", true); }
+// File > Capture Picture, as ETABS 23.2 has it (pictures BL-BQ, as pictured on Ahmed's PC, 2026-11-28): Entire Screen,
+// Main Window, Current Window w/ and w/o Titlebar go to Windows' "Save Picture As" with ETABS's picture types, "All
+// Picture Files" shown first and the model's name .bmp in the model's folder; Current Window as Enhanced Metafile,
+// DXF/DWG and PDF each to their own save box with their one type. The picture is taken when the item is clicked,
+// before the save box opens. Entire Screen and Main Window are taken by the Engine's own window (Windows only); the
+// current window is the active view, its caption drawn above it for "w/ Titlebar".
+const etfPicTypes = [["Bitmap Files (*.bmp,*.dib)", "*.bmp;*.dib"], ["JPEG (*.jpg,*.jpeg,*.jpe,*.jfif)", "*.jpg;*.jpeg;*.jpe;*.jfif"], ["GIF (*.gif)", "*.gif"],
+  ["TIFF (*.tif,*.tiff)", "*.tif;*.tiff"], ["PNG (*.png)", "*.png"],
+  // ETABS's own words: "gif" without "*." in the label (pictures BM and BN); the filter itself lists *.gif.
+  ["All Picture Files (*.bmp;*.dib;*.jpg;*.jpeg;*.jpe;*.jfif;gif;*.tif;*.tiff;*.png)", "*.bmp;*.dib;*.jpg;*.jpeg;*.jpe;*.jfif;*.gif;*.tif;*.tiff;*.png"], ["All Files (*.*)", "*.*"]];
+// Each item's save box: title, types, the default name's extension (as ETABS writes it), the type shown first (1-based).
+const etfCaptureBoxes = {
+  pic: ["Save Picture As", etfPicTypes, "bmp", 6],
+  emf: ["Save Enhanced Metafile As", [["Enhanced Metafile Files (*.emf)", "*.emf"]], "emf", 1],
+  dxf: ["Save AutoCAD .DXF/DWG File As", [["AutoCAD .DXF Files (*.DXF)", "*.DXF"]], "DXF", 1],
+  pdf: ["Save PDF File As", [["PDF Files (*.PDF)", "*.PDF"]], "PDF", 1],
+};
+async function etfCapture(kind) {
+  const box = etfCaptureBoxes[kind === "emf" || kind === "dxf" || kind === "pdf" ? kind : "pic"];
+  let canvas = null;
+  if (kind === "screen" || kind === "main") {
+    canvas = await etfHostPicture(kind === "screen" ? "screen" : "window");
+    if (!canvas) return;
+  } else if (kind !== "dxf") {
+    canvas = etfPaneCanvas(kind === "win");
+    if (!canvas) return hmSay("There is no view window to capture.", true);
+  }
+  const p = panes[active];
+  if (kind === "dxf" && !p) return hmSay("There is no view window to capture.", true);
+  const path = await etfCaptureSave(box);
+  if (!path) return;
+  const ext = (path.match(/\.([^.\\/]+)$/) || [, ""])[1].toLowerCase();
+  let args;
+  if (kind === "dxf") args = {path, text: etfViewDxf(p)};
+  else if (kind === "emf") args = {path, base64: etfB64(etfEmf(canvas))};
+  else if (kind === "pdf") args = {path, base64: etfB64(etfPdf(canvas))};
+  else args = {path, base64: etfPictureBytes(canvas, ext)};
+  const j = await hmRun("write_picture_file", args);
+  if (j.ok) hmSay("Saved " + ((j.result && j.result.saved) || path));
+  else hmSay(j.error || "The picture was not written.", true);
+}
+// Windows' save box with the item's title and types, or in a plain browser (and the field check) a box of the same
+// fields where the full path is typed. Resolves the path, or null when cancelled.
+async function etfCaptureSave(box) {
+  const [title, types, ext, index] = box, name = etfModelName() + "." + ext, folder = modelFolder();
+  const p = await hostPick({kind: "save", title, ext, filter: types.map(t => t[0] + "|" + t[1]).join("|"), folder, name, index});
+  if (p) return p.cancelled ? null : p.path;
+  return new Promise(done => {
+    let answered = false; const end = v => { if (!answered) { answered = true; done(v); } };
+    const d = dialog(title, `<div class="g2"><span>File name:</span><input id="ecN" style="min-width:420px" value="${esc(folder ? folder + "\\" + name : name)}">
+      <span>Save as type:</span><select id="ecT">${types.map((t, i) => `<option value="${i}"${i === index - 1 ? " selected" : ""}>${esc(t[0])}</option>`).join("")}</select></div>`,
+      [["Save", f => {
+        let v = q(f, "#ecN").value.trim().replace(/^"|"$/g, "");
+        if (!/^([a-z]:[\\/]|\\\\|\/)/i.test(v)) { formError(f, "Type the file's full path, as C:\\Folder\\" + name); return false; }
+        if (!/\.[^.\\/]+$/.test(v)) { const first = types[+q(f, "#ecT").value][1].split(";")[0].replace("*.", ""); v += "." + (first === "*" ? ext : first); }
+        end(v);
+      }], ["Cancel", () => end(null)]], {width: 600});
+    d.querySelector(".dt .x").addEventListener("click", () => end(null));
+  });
+}
+// Entire Screen or the Engine's window, as Windows shows it, from the Engine's own window; null (said) where there is none.
+async function etfHostPicture(what) {
+  let j = null;
+  try {
+    const r = await fetch("capture", {method: "POST", headers: {"Content-Type": "application/json", "X-CPM-View": "1"}, body: JSON.stringify({what}), cache: "no-store"});
+    if (r.ok) j = await r.json();
+  } catch (e) { j = null; }
+  if (!j || !j.ok || !j.png) { hmSay((j && j.error) || "Entire Screen and Main Window are taken by the Engine's own window on Windows; in a browser, use Current Window.", true); return null; }
+  const img = new Image(); img.src = "data:image/png;base64," + j.png;
+  try { await img.decode(); } catch (e) { hmSay("The picture could not be read.", true); return null; }
+  const c = document.createElement("canvas"); c.width = img.naturalWidth; c.height = img.naturalHeight;
+  c.getContext("2d").drawImage(img, 0, 0);
+  return c;
+}
+// The active view window as a picture: its drawing, on its own background, and with "w/ Titlebar" its caption above.
+function etfPaneCanvas(withTitle) {
+  const p = panes[active];
+  if (!p || !p.cv || !p.cv.width) return null;
+  const src = p.cv, k = src.width / Math.max(1, src.clientWidth), t = withTitle && p.title ? Math.round(p.title.offsetHeight * k) : 0;
+  const c = document.createElement("canvas"); c.width = src.width; c.height = src.height + t;
+  const g = c.getContext("2d");
+  const bg = getComputedStyle(p.hold).backgroundColor;
+  g.fillStyle = bg && bg !== "rgba(0, 0, 0, 0)" && bg !== "transparent" ? bg : "#fff"; g.fillRect(0, 0, c.width, c.height);
+  if (t) {
+    const cs = getComputedStyle(p.title), span = p.title.querySelector("span");
+    g.fillStyle = cs.backgroundColor || "#ddd"; g.fillRect(0, 0, c.width, t);
+    g.fillStyle = cs.color || "#000"; g.font = `${Math.round(parseFloat(cs.fontSize || "12") * k)}px ${cs.fontFamily || "Segoe UI, Arial"}`; g.textBaseline = "middle";
+    g.fillText((span ? span.textContent : p.title.textContent) || "", Math.round(20 * k), t / 2);
+  }
+  g.drawImage(src, 0, t);
+  return c;
+}
+const etfB64 = bytes => { let s = ""; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(s); };
+// The picture in the file's type, by its extension: PNG and JPEG as the page draws them, BMP, GIF and TIFF written here.
+function etfPictureBytes(canvas, ext) {
+  if (/^(jpg|jpeg|jpe|jfif)$/.test(ext)) return etfJpeg(canvas).b64;
+  if (ext === "png") return canvas.toDataURL("image/png").split(",")[1];
+  const img = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height);
+  if (ext === "gif") return etfB64(etfGif(img));
+  if (ext === "tif" || ext === "tiff") return etfB64(etfTiff(img));
+  return etfB64(etfBmp(img));
+}
+function etfJpeg(canvas) {
+  // JPEG has no transparency: the picture on white.
+  const c = document.createElement("canvas"); c.width = canvas.width; c.height = canvas.height;
+  const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(canvas, 0, 0);
+  const b64 = c.toDataURL("image/jpeg", 0.92).split(",")[1], s = atob(b64), bytes = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) bytes[i] = s.charCodeAt(i);
+  return {b64, bytes};
+}
+// A 24-bit Windows bitmap (BITMAPFILEHEADER, BITMAPINFOHEADER, rows bottom up, each padded to 4 bytes), 96 dpi.
+function etfBmp(img) {
+  const w = img.width, h = img.height, row = (w * 3 + 3) & ~3, size = 54 + row * h, b = new Uint8Array(size), v = new DataView(b.buffer), px = img.data;
+  b[0] = 66; b[1] = 77; v.setUint32(2, size, true); v.setUint32(10, 54, true);
+  v.setUint32(14, 40, true); v.setInt32(18, w, true); v.setInt32(22, h, true); v.setUint16(26, 1, true); v.setUint16(28, 24, true);
+  v.setUint32(34, row * h, true); v.setInt32(38, 3780, true); v.setInt32(42, 3780, true);
+  for (let y = 0; y < h; y++) {
+    const o = 54 + (h - 1 - y) * row;
+    for (let x = 0; x < w; x++) { const i = (y * w + x) * 4, a = px[i + 3] / 255, m = c => Math.round(c * a + 255 * (1 - a)); b[o + x * 3] = m(px[i + 2]); b[o + x * 3 + 1] = m(px[i + 1]); b[o + x * 3 + 2] = m(px[i]); }
+  }
+  return b;
+}
+// Baseline TIFF: one strip of uncompressed 8-bit RGB, 96 dpi.
+function etfTiff(img) {
+  const w = img.width, h = img.height, n = 12, ifd = 8, extra = ifd + 2 + n * 12 + 4, data = extra + 6 + 16, b = new Uint8Array(data + w * h * 3), v = new DataView(b.buffer);
+  b[0] = 73; b[1] = 73; v.setUint16(2, 42, true); v.setUint32(4, ifd, true); v.setUint16(ifd, n, true);
+  const tags = [[256, 4, 1, w], [257, 4, 1, h], [258, 3, 3, extra], [259, 3, 1, 1], [262, 3, 1, 2], [273, 4, 1, data], [277, 3, 1, 3], [278, 4, 1, h],
+    [279, 4, 1, w * h * 3], [282, 5, 1, extra + 6], [283, 5, 1, extra + 14], [296, 3, 1, 2]];
+  tags.forEach(([tag, type, count, value], i) => {
+    const o = ifd + 2 + i * 12; v.setUint16(o, tag, true); v.setUint16(o + 2, type, true); v.setUint32(o + 4, count, true);
+    if (type === 3 && count === 1) v.setUint16(o + 8, value, true); else v.setUint32(o + 8, value, true);
+  });
+  v.setUint32(ifd + 2 + n * 12, 0, true);
+  v.setUint16(extra, 8, true); v.setUint16(extra + 2, 8, true); v.setUint16(extra + 4, 8, true);
+  v.setUint32(extra + 6, 96, true); v.setUint32(extra + 10, 1, true); v.setUint32(extra + 14, 96, true); v.setUint32(extra + 18, 1, true);
+  const px = img.data;
+  for (let i = 0, o = data; i < w * h; i++, o += 3) { const a = px[i * 4 + 3] / 255, m = c => Math.round(c * a + 255 * (1 - a)); b[o] = m(px[i * 4]); b[o + 1] = m(px[i * 4 + 1]); b[o + 2] = m(px[i * 4 + 2]); }
+  return b;
+}
+// GIF89a: the picture's own colours when it has 256 or fewer (a view's drawing has few), else a 6x6x6 colour cube; LZW.
+function etfGif(img) {
+  const w = img.width, h = img.height, px = img.data, idx = new Uint8Array(w * h), map = new Map(), pal = [];
+  const rgb = i => { const a = px[i + 3] / 255, m = c => Math.round(c * a + 255 * (1 - a)); return [m(px[i]), m(px[i + 1]), m(px[i + 2])]; };
+  let exact = true;
+  for (let i = 0; i < w * h; i++) {
+    const c = rgb(i * 4), key = (c[0] << 16) | (c[1] << 8) | c[2];
+    let k = map.get(key);
+    if (k === undefined) { if (pal.length >= 256) { exact = false; break; } k = pal.length; map.set(key, k); pal.push(c); }
+    idx[i] = k;
+  }
+  if (!exact) {
+    pal.length = 0;
+    for (let r = 0; r < 6; r++) for (let g = 0; g < 6; g++) for (let bl = 0; bl < 6; bl++) pal.push([r * 51, g * 51, bl * 51]);
+    for (let i = 0; i < w * h; i++) { const c = rgb(i * 4); idx[i] = Math.round(c[0] / 51) * 36 + Math.round(c[1] / 51) * 6 + Math.round(c[2] / 51); }
+  }
+  while (pal.length < 256) pal.push([0, 0, 0]);
+  const out = [71, 73, 70, 56, 57, 97, w & 255, w >> 8, h & 255, h >> 8, 0xF7, 0, 0];
+  for (const c of pal) out.push(c[0], c[1], c[2]);
+  out.push(0x2C, 0, 0, 0, 0, w & 255, w >> 8, h & 255, h >> 8, 0, 8);
+  const lzw = etfLzw(idx, 8);
+  for (let i = 0; i < lzw.length; i += 255) { const part = lzw.slice(i, i + 255); out.push(part.length, ...part); }
+  out.push(0, 0x3B);
+  return new Uint8Array(out);
+}
+function etfLzw(idx, min) {
+  const clear = 1 << min, eoi = clear + 1, out = [];
+  let size = min + 1, next = eoi + 1, table = new Map(), cur = 0, bits = 0;
+  const emit = c => { cur |= c << bits; bits += size; while (bits >= 8) { out.push(cur & 255); cur >>>= 8; bits -= 8; } };
+  emit(clear);
+  let prefix = idx[0];
+  for (let i = 1; i < idx.length; i++) {
+    const k = idx[i], key = (prefix << 8) | k, found = table.get(key);
+    if (found !== undefined) { prefix = found; continue; }
+    emit(prefix);
+    if (next === 4096) { emit(clear); next = eoi + 1; size = min + 1; table = new Map(); }
+    else { if (next >= (1 << size)) size++; table.set(key, next++); }
+    prefix = k;
+  }
+  emit(prefix); emit(eoi);
+  if (bits > 0) out.push(cur & 255);
+  return out;
+}
+// Enhanced Metafile: its header, the picture as one StretchDIBits record (a 24-bit DIB), and the end record; the frame
+// in hundredths of a millimetre at 96 dpi.
+function etfEmf(canvas) {
+  const img = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height), w = img.width, h = img.height;
+  const dib = etfBmp(img).subarray(14), bmi = 40, bits = dib.length - bmi, recSize = 80 + dib.length, total = 108 + recSize + 20;
+  const b = new Uint8Array(total), v = new DataView(b.buffer), I = (o, x) => v.setInt32(o, x, true);
+  I(0, 1); I(4, 108); I(8, 0); I(12, 0); I(16, w - 1); I(20, h - 1);
+  I(24, 0); I(28, 0); I(32, Math.round(w * 2540 / 96) - 1); I(36, Math.round(h * 2540 / 96) - 1);
+  v.setUint32(40, 0x464D4520, true); v.setUint32(44, 0x10000, true); v.setUint32(48, total, true); v.setUint32(52, 3, true);
+  v.setUint16(56, 1, true); v.setUint16(58, 0, true); I(60, 0); I(64, 0); I(68, 0);
+  I(72, 1920); I(76, 1080); I(80, 508); I(84, 286); I(88, 0); I(92, 0); I(96, 0); I(100, 508000); I(104, 285750);
+  const r = 108;
+  I(r, 81); I(r + 4, recSize); I(r + 8, 0); I(r + 12, 0); I(r + 16, w - 1); I(r + 20, h - 1);
+  I(r + 24, 0); I(r + 28, 0); I(r + 32, 0); I(r + 36, 0); I(r + 40, w); I(r + 44, h);
+  I(r + 48, 80); I(r + 52, bmi); I(r + 56, 80 + bmi); I(r + 60, bits); I(r + 64, 0); v.setUint32(r + 68, 0x00CC0020, true); I(r + 72, w); I(r + 76, h);
+  b.set(dib, r + 80);
+  const e = r + recSize;
+  I(e, 14); I(e + 4, 20); I(e + 8, 0); I(e + 12, 16); I(e + 16, 20);
+  return b;
+}
+// PDF: one page the picture's size (a point for each 96-dpi pixel's 0.75), the picture as JPEG.
+function etfPdf(canvas) {
+  const jpg = etfJpeg(canvas).bytes, w = canvas.width, h = canvas.height, W = etfNum(w * 0.75), H = etfNum(h * 0.75);
+  const parts = [], offsets = []; let length = 0;
+  const add = x => { const bytes = typeof x === "string" ? new TextEncoder().encode(x) : x; parts.push(bytes); length += bytes.length; };
+  const obj = (n, body) => { offsets[n] = length; add(`${n} 0 obj\n${body}\nendobj\n`); };
+  add("%PDF-1.4\n"); add(new Uint8Array([0x25, 0xE2, 0xE3, 0xCF, 0xD3, 0x0A]));
+  obj(1, "<< /Type /Catalog /Pages 2 0 R >>");
+  obj(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
+  obj(3, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${H}] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>`);
+  offsets[4] = length;
+  add(`4 0 obj\n<< /Type /XObject /Subtype /Image /Width ${w} /Height ${h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpg.length} >>\nstream\n`);
+  add(jpg); add("\nendstream\nendobj\n");
+  const content = `q ${W} 0 0 ${H} 0 0 cm /Im0 Do Q`;
+  obj(5, `<< /Length ${content.length} >>\nstream\n${content}\nendstream`);
+  const xref = length;
+  add(`xref\n0 6\n0000000000 65535 f \n${[1, 2, 3, 4, 5].map(n => String(offsets[n]).padStart(10, "0") + " 00000 n \n").join("")}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+  const b = new Uint8Array(length); let at = 0; for (const x of parts) { b.set(x, at); at += x.length; }
+  return b;
+}
+// Current Window as DXF: what the active window draws, flat in its own plane: each frame a LINE, each floor and wall
+// its edges, on the layers of File > Export > DXF (Columns, Beams, Braces, Floors, Walls), in the model's length unit
+// (a perspective 3-D view in the window's pixels, as it has no one scale).
+function etfViewDxf(p) {
+  visOf(p);
+  const M = matrices(p, p.cv.clientWidth || p.cv.width, p.cv.clientHeight || p.cv.height), t = p.cam.target;
+  const at = q => M.persp ? (s => [s[0], (p.cv.clientHeight || p.cv.height) - s[1]])(M.to(q)) : [dot(sub(q, t), M.right), dot(sub(q, t), M.up)];
+  const out = ["0", "SECTION", "2", "HEADER", "9", "$INSUNITS", "70", M.persp ? "0" : String({in: 1, inch: 1, ft: 2, mm: 4, cm: 5, m: 6}[String(modelU().length).toLowerCase()] || 0), "0", "ENDSEC",
+    "0", "SECTION", "2", "TABLES", "0", "TABLE", "2", "LAYER", "70", "6"];
+  for (const [l, c] of [["Columns", 1], ["Beams", 5], ["Braces", 3], ["Floors", 8], ["Walls", 4], ["Other", 7]]) out.push("0", "LAYER", "2", l, "70", "0", "62", String(c), "6", "CONTINUOUS");
+  out.push("0", "ENDTAB", "0", "ENDSEC", "0", "SECTION", "2", "ENTITIES");
+  const line = (a, b, layer) => { const A = at(a), B = at(b); out.push("0", "LINE", "8", layer, "10", etfNum(A[0]), "20", etfNum(A[1]), "30", "0", "11", etfNum(B[0]), "21", etfNum(B[1]), "31", "0"); };
+  for (const f of frames) if (p.vis && p.vis[f.id]) line(f.a, f.b, etfLayer(f));
+  for (const a of areas) if (p.vis && p.vis[a.id] && (a.pts || []).length > 1) a.pts.forEach((q0, i) => line(q0, a.pts[(i + 1) % a.pts.length], etfLayer(a)));
+  out.push("0", "ENDSEC", "0", "EOF");
+  return out.join("\r\n") + "\r\n";
+}
 
 // ==== etf block: Project Information, Comments and Log, Show Input/Output Text Files (pictures 30-35) ====
-async function etfProjectInfo() { hmSay("File > Project Information: this ETABS form is not in the Engine yet.", true); }
+// File > Project Information (pictures 30-32, as pictured on Ahmed's PC, 2026-11-28): one grid of three groups,
+// Project Information, Company Information and Model Information, each row its label and its value; a star marks what
+// goes on the report's cover page ("* Item is used on Report cover page"); OK and Cancel in the middle. Company Logo
+// opens the "Company Logo" chooser with ETABS's graphic types; Model GUID is the program's own and only shown. The
+// values are the model's (tools project_information and set_project_information, ProjectInformation in the core).
+const etfLogoTypes = "All Graphic Files (*.bmp);(*.emf);(*.gif);(*.jpg);(*.wmf)|*.bmp;*.emf;*.gif;*.jpg;*.wmf|Bitmap (*.bmp)|*.bmp|Enhanced Metafile (*.emf)|*.emf|GIF (*.gif)|*.gif|JPEG (*.jpg)|*.jpg|Windows Metafile (*.wmf)|*.wmf|All files (*.*)|*.*";
+async function etfProjectInfo() {
+  const j = await hmPost({tool: "project_information", args: {}}).catch(() => null);
+  if (!j || !j.ok) return hmSay((j && j.error) || "The Engine is not answering.", true);
+  const fields = j.result.fields, cell = "border:1px solid #c8c8c8;padding:1px 6px;height:17px";
+  let rows = "", group = "";
+  for (const f of fields) {
+    if (f.group !== group) { group = f.group; rows += `<tr><td style="${cell};font-weight:700">${esc(group)}</td><td style="${cell}"></td></tr>`; }
+    const ro = f.key === "ModelGUID" || f.key === "CompanyLogo";
+    rows += `<tr><td style="${cell};padding-left:10px;width:150px">${esc(f.label)}</td><td style="${cell};padding:0;width:170px"><input data-k="${esc(f.key)}" value="${esc(f.value)}"${ro ? " readonly" : ""} style="width:100%;box-sizing:border-box;border:0;background:#fff;padding:1px 4px;text-overflow:ellipsis${f.key === "CompanyLogo" ? ";cursor:pointer" : ""}"></td></tr>`;
+  }
+  const d = dialog("Project Information", `<table class="etfPI" style="border-collapse:collapse;margin:6px 8px;font-size:12px">${rows}</table>
+      <p style="margin:2px 8px 6px;font-size:12px">* &nbsp;Item is used on Report cover page</p>`,
+    [["OK", f => {
+      const was = Object.fromEntries(fields.map(x => [x.key, x.value])), now = {};
+      f.querySelectorAll("[data-k]").forEach(i => { if (i.dataset.k !== "ModelGUID" && i.value !== was[i.dataset.k]) now[i.dataset.k] = i.value; });
+      if (!Object.keys(now).length) return true;
+      return submit(f, "set_project_information", {fields: now});
+    }], ["Cancel"]], {width: 380});
+  d.classList.add("etfInfo");
+  q(d, ".df").style.justifyContent = "center";
+  const logo = q(d, "[data-k=CompanyLogo]");
+  logo.onclick = async () => { const p = await etfLogoPick(logo.value); if (p != null) logo.value = p; };
+}
+// The Company Logo chooser (pictures 31, 32): Windows' Open box, or in a plain browser a box where the path is typed.
+async function etfLogoPick(was) {
+  const p = await hostPick({kind: "open", title: "Company Logo", filter: etfLogoTypes, folder: modelFolder()});
+  if (p) return p.cancelled ? null : p.path;
+  return new Promise(done => {
+    let answered = false; const end = v => { if (!answered) { answered = true; done(v); } };
+    const types = etfLogoTypes.split("|").filter((_, i) => i % 2 === 0);
+    const d = dialog("Company Logo", `<div class="g2"><span>File name:</span><input id="elN" style="min-width:360px" value="${esc(was || "")}">
+      <span></span><select id="elT">${types.map(t => `<option>${esc(t)}</option>`).join("")}</select></div>`,
+      [["Open", f => { const v = q(f, "#elN").value.trim().replace(/^"|"$/g, ""); end(v); }], ["Cancel", () => end(null)]], {width: 520});
+    d.querySelector(".dt .x").addEventListener("click", () => end(null));
+  });
+}
 
-async function etfCommentsLog() { hmSay("File > Comments and Log: this ETABS form is not in the Engine yet.", true); }
+// File > Comments and Log (picture 33): the "Log" window, the model's log and comments one line each, no buttons:
+// what is typed is kept with the model when the window is closed (tool set_comments_and_log).
+async function etfCommentsLog() {
+  const j = await hmPost({tool: "project_information", args: {}}).catch(() => null);
+  if (!j || !j.ok) return hmSay((j && j.error) || "The Engine is not answering.", true);
+  const was = j.result.log || "";
+  const d = dialog("Log", `<textarea id="elogT" wrap="off" spellcheck="false" style="width:100%;box-sizing:border-box;height:300px;resize:both;border:0;font:12px 'Segoe UI',Arial;white-space:pre;overflow:auto">${esc(was)}</textarea>`, [], {width: 268});
+  d.classList.add("etfLog");
+  const text = q(d, "#elogT"), close = d.close;
+  let done = false;
+  const finish = async () => {
+    if (done) return; done = true;
+    const now = text.value;
+    close();
+    if (now.replace(/\r\n/g, "\n").trim() === was.replace(/\r\n/g, "\n").trim()) return;
+    const r = await hmRun("set_comments_and_log", {text: now});
+    if (r.ok) hmSay("The model's comments and log were kept. Edit > Undo steps back.");
+  };
+  d.close = finish;
+  q(d, ".dt .x").onclick = finish;
+  text.addEventListener("keydown", e => { if (e.key === "Escape") { e.stopPropagation(); finish(); } });
+}
 
-async function etfShowIO() { hmSay("File > Show Input/Output Text Files: this ETABS form is not in the Engine yet.", true); }
+// File > Show Input/Output Text Files (pictures 34, 35): Windows' "Display Text File" Open box in the model's folder,
+// the model's name .$et in File name and ETABS's one type, "DXF Files (*.DXF)", as pictured; the file picked is then
+// shown in a text window.
+async function etfShowIO() {
+  const name = etfModelName() + ".$et", folder = modelFolder();
+  let path = null;
+  const p = await hostPick({kind: "open", title: "Display Text File", filter: "DXF Files (*.DXF)|*.DXF", folder, name});
+  if (p) { if (p.cancelled) return; path = p.path; }
+  else path = await new Promise(done => {
+    let answered = false; const end = v => { if (!answered) { answered = true; done(v); } };
+    const d = dialog("Display Text File", `<div class="g2"><span>File name:</span><input id="eioN" style="min-width:380px" value="${esc(folder ? folder + "\\" + name : name)}">
+      <span></span><select id="eioT"><option>DXF Files (*.DXF)</option></select></div>`,
+      [["Open", f => { const v = q(f, "#eioN").value.trim().replace(/^"|"$/g, ""); if (!/^([a-z]:[\\/]|\\\\|\/)/i.test(v)) { formError(f, "Type the file's full path."); return false; } end(v); }], ["Cancel", () => end(null)]], {width: 560});
+    d.querySelector(".dt .x").addEventListener("click", () => end(null));
+  });
+  if (!path) return;
+  const j = await hmPost({tool: "read_text_file", args: {path}}).catch(() => null);
+  if (!j || !j.ok) return hmSay((j && j.error) || "The file could not be read.", true);
+  const d = dialog(path.split(/[\\/]/).pop(), `<textarea readonly wrap="off" spellcheck="false" style="width:100%;box-sizing:border-box;height:480px;resize:both;font:12px Consolas,'Courier New',monospace;white-space:pre;overflow:auto">${esc(j.result.text)}</textarea>`,
+    [["Close"]], {width: 780});
+  d.classList.add("etfText");
+}
 
 // ==== etf blocks end ====
 
@@ -30200,46 +30521,152 @@ function etfIfc(solids, name, path, o) {
     ...L.map((s, i) => `#${i + 1}=${s};`), "ENDSEC;", "END-ISO-10303-21;"].join("\r\n") + "\r\n";
 }
 
-// ---- File > Print Graphics: ETABS's Print Graphics window. Its toolbar: Print, Printer Setup, Page Setup, Add Image,
-// Preview..., the DXF button; Drawing Scale (its scale list on only when ticked) and Zoom. The page: "ETABS 23.2.0" and
-// the date at the top, the active window's drawing in a frame under them. ----
-const etfPage = {landscape: false, margin: 0.75, images: []};
+// ---- File > Print Graphics: ETABS 23.2's Print Graphics window (pictures 20-27, as pictured on Ahmed's PC,
+// 2026-11-28). Its toolbar: Print..., Printer Setup..., Page Setup..., Add Image, the "A" button, Preview..., the DXF
+// button; Drawing Scale (its scale list on only when ticked) and Zoom (500, 200, 100, 75, 50, 25, 10%). Rulers in
+// inches above and left of the page, the margins in blue. The page: "ETABS 23.2.0" and the date at the top of the
+// printable area, the active window's drawing in a frame under them, a footer line under the frame. Page Setup is
+// ETABS's (A4, Portrait, margins Left 0.96, Right 0.72, Top 0.48, Bottom 0.48 inches). ----
+const etfPapers = {"Letter": [8.5, 11], "Legal": [8.5, 14], "A3": [11.69, 16.54], "A4": [8.27, 11.69], "A5": [5.83, 8.27], "Tabloid": [11, 17]};
+const etfPage = {paper: "A4", landscape: false, margins: {left: 0.96, right: 0.72, top: 0.48, bottom: 0.48}, images: []};
+const etfPaperSize = () => { const s = etfPapers[etfPage.paper] || etfPapers.A4; return etfPage.landscape ? [s[1], s[0]] : [s[0], s[1]]; };
+// The page at k pixels an inch (96 is the printed inch).
+function etfPageHtml(k, img, foot) {
+  const [w, h] = etfPaperSize(), m = etfPage.margins, date = new Date().toLocaleDateString("en-US"), f = Math.max(4, 0.125 * k);
+  return `<div class="etfPg" style="position:relative;box-sizing:border-box;background:#fff;color:#000;width:${w * k}px;height:${h * k}px;padding:${m.top * k}px ${m.right * k}px ${m.bottom * k}px ${m.left * k}px;box-shadow:0 0 0 1px #bbb;display:flex;flex-direction:column;font-family:Arial">
+      <div style="display:flex;justify-content:space-between;font-size:${f}px;line-height:1.3"><span>ETABS 23.2.0</span><span>${esc(date)}</span></div>
+      <div class="etfPgFrame" style="position:relative;flex:1;min-height:0;border:${Math.max(1, k / 96)}px solid #000;margin-top:${0.04 * k}px;display:flex;align-items:center;justify-content:center;overflow:hidden">${img ? `<img src="${img}" style="max-width:100%;max-height:100%">` : ""}
+        ${etfPage.images.map((s, i) => `<img class="etfPgAdd" src="${s}" style="position:absolute;left:${i * 0.25 * k}px;top:${i * 0.25 * k}px;max-width:100%;max-height:100%">`).join("")}</div>
+      <div style="display:flex;gap:${0.6 * k}px;font-size:${f * 0.8}px;line-height:1.3;margin-top:${0.03 * k}px"><span>${esc(foot[0])}</span><span>${esc(foot[1])}</span></div></div>`;
+}
+// A ruler in inches from the margin's edge, the margins blue (picture 20): across the page's width, or down its height.
+function etfRuler(canvas, k, across) {
+  const [w, h] = etfPaperSize(), m = etfPage.margins, len = (across ? w : h) * k, a = (across ? m.left : m.top) * k, b = len - (across ? m.right : m.bottom) * k;
+  const dpr = window.devicePixelRatio || 1, th = 20;
+  canvas.width = (across ? len : th) * dpr; canvas.height = (across ? th : len) * dpr;
+  canvas.style.width = (across ? len : th) + "px"; canvas.style.height = (across ? th : len) + "px";
+  const g = canvas.getContext("2d"); g.scale(dpr, dpr);
+  const R = (s, e, c) => { g.fillStyle = c; if (across) g.fillRect(s, 0, e - s, th); else g.fillRect(0, s, th, e - s); };
+  R(0, a, "#7f7fff"); R(a, b, "#fff"); R(b, len, "#7f7fff");
+  g.strokeStyle = g.fillStyle = "#00008b"; g.lineWidth = 1; g.font = "bold 10px Arial"; g.textAlign = "center"; g.textBaseline = "middle";
+  const step = k / 8;
+  for (let i = -Math.floor(a / step); a + i * step <= len; i++) {
+    const at = Math.round(a + i * step) + 0.5, big = i % 8 === 0, mid = i % 4 === 0, l = big ? 9 : mid ? 6 : 4;
+    // Too close to read at a small zoom: only the half and whole inches.
+    if (!mid && step < 4) continue;
+    if (i > 0 && big) { if (across) g.fillText(String(i / 8), at + 5, th / 2); else g.fillText(String(i / 8), th / 2 + 3, at + 6); }
+    g.beginPath(); if (across) { g.moveTo(at, th - l); g.lineTo(at, th); } else { g.moveTo(th - l, at); g.lineTo(th, at); } g.stroke();
+  }
+}
 function etfPrintGraphics() {
   const p = panes[active], c = p && p.hold && p.hold.querySelector("canvas");
-  const img = c ? c.toDataURL("image/png") : "";
-  const date = new Date().toLocaleDateString("en-US");
+  const img = c ? c.toDataURL("image/png") : "", foot = [(hm.state && hm.state.file ? hm.state.file.split(/[\\/]/).pop() : etfModelName()), p ? paneTitle(p) : ""];
   const scales = ["1/16\" = 1'", "1/8\" = 1'", "3/16\" = 1'", "1/4\" = 1'", "3/8\" = 1'", "1/2\" = 1'", "3/4\" = 1'", "1\" = 1'"];
-  const zooms = ["Whole Page", "Page Width", "500%", "200%", "150%", "100%", "75%", "50%", "25%", "10%"];
-  const page = () => `<div class="etfPg" style="background:#fff;color:#000;margin:12px auto;padding:${etfPage.margin * 64}px;width:${etfPage.landscape ? 704 : 544}px;box-shadow:0 0 0 1px #bbb">
-      <div style="display:flex;justify-content:space-between;font:13px Arial">${"<span>ETABS 23.2.0</span>"}<span>${esc(date)}</span></div>
-      <div style="border:1px solid #000;margin-top:4px;aspect-ratio:${etfPage.landscape ? "11/7" : "8.5/9.5"};display:flex;align-items:center;justify-content:center;overflow:hidden">${img ? `<img src="${img}" style="max-width:100%;max-height:100%">` : ""}</div>
-      ${etfPage.images.map(s => `<img src="${s}" style="max-width:100%;margin-top:6px">`).join("")}</div>`;
-  const d = dialog("Print Graphics", `<div class="etfPG" style="width:760px">
-      <div style="display:flex;align-items:center;gap:6px;padding:4px 6px;border:1px solid var(--line2)">
-        <button id="pgPrint" title="Print">&#128438;</button><button id="pgSetup" title="Printer Setup">&#128424;</button><button id="pgPage" title="Page Setup">&#128459;</button><button id="pgImg" title="Add Image">&#128444;</button>
-        <button id="pgPrev">Preview...</button><button id="pgDxf" title="DXF">DXF</button>
-        <span style="margin-left:auto"></span><label><input type="checkbox" id="pgScl"> <b>Drawing Scale</b></label><select id="pgSc" disabled>${scales.map(s => `<option>${esc(s)}</option>`).join("")}</select>
-        <b>Zoom</b><select id="pgZ">${zooms.map(z => `<option${z === "100%" ? " selected" : ""}>${z}</option>`).join("")}</select></div>
-      <div id="pgView" style="height:440px;overflow:auto;background:#e6e6e6">${page()}</div></div>`, [], {width: 800});
-  const view = q(d, "#pgView"), redraw = () => { view.innerHTML = page(); zoom(); };
-  const zoom = () => { const z = q(d, "#pgZ").value, pg = view.querySelector(".etfPg"); if (!pg) return; const k = /%$/.test(z) ? parseFloat(z) / 100 : z === "Page Width" ? (view.clientWidth - 30) / pg.offsetWidth : Math.min((view.clientWidth - 30) / pg.offsetWidth, (view.clientHeight - 30) / pg.offsetHeight); pg.style.zoom = k; };
-  q(d, "#pgZ").onchange = zoom;
+  const zooms = ["500%", "200%", "100%", "75%", "50%", "25%", "10%"];
+  const ib = "width:26px;height:26px;padding:0;font-size:16px;line-height:24px";
+  const d = dialog("Print Graphics", `<div class="etfPG" style="width:860px">
+      <div style="display:flex;align-items:center;gap:4px;padding:4px 6px;border:1px solid var(--line2)">
+        <button id="pgPrint" title="Print..." style="${ib}">&#128438;</button><button id="pgSetup" title="Printer Setup..." style="${ib}">&#128424;</button><button id="pgPage" title="Page Setup..." style="${ib}">&#128459;</button><button id="pgImg" title="Add Image" style="${ib}">&#128444;</button><button id="pgA" style="${ib};color:#1f5fbf;font:italic 700 17px 'Times New Roman',serif">A</button>
+        <button id="pgPrev" style="margin-left:4px;font-weight:700;min-width:96px">Preview...</button><button id="pgDxf" style="${ib};font-size:9px;font-weight:700">DXF</button>
+        <span style="margin-left:auto"></span><label><input type="checkbox" id="pgScl"> <b>Drawing Scale</b></label><select id="pgSc" disabled style="width:76px">${scales.map(s => `<option>${esc(s)}</option>`).join("")}</select>
+        <b style="margin-left:10px">Zoom</b><select id="pgZ" style="width:90px">${zooms.map(z => `<option${z === "100%" ? " selected" : ""}>${z}</option>`).join("")}</select></div>
+      <div id="pgView" style="height:460px;overflow:auto;background:#f0f0f0"></div></div>`, [], {width: 900});
+  const view = q(d, "#pgView");
+  const redraw = () => {
+    const k = 96 * parseFloat(q(d, "#pgZ").value) / 100;
+    view.innerHTML = `<div style="display:grid;grid-template-columns:20px auto;column-gap:10px;row-gap:10px;width:max-content;margin:4px auto 12px">
+        <div style="position:sticky;top:0;left:0;z-index:2;background:#f0f0f0"></div><canvas class="pgRH" style="position:sticky;top:0;z-index:1"></canvas>
+        <canvas class="pgRV" style="position:sticky;left:0;z-index:1"></canvas><div>${etfPageHtml(k, img, foot)}</div></div>`;
+    etfRuler(q(view, ".pgRH"), k, true); etfRuler(q(view, ".pgRV"), k, false);
+  };
+  q(d, "#pgZ").onchange = redraw;
   q(d, "#pgScl").onchange = e => { q(d, "#pgSc").disabled = !e.target.checked; };
-  q(d, "#pgPrint").onclick = q(d, "#pgSetup").onclick = () => etfPrintNow(page());
-  q(d, "#pgPage").onclick = () => dialog("Page Setup", `<fieldset><legend>Orientation</legend><label><input type="radio" name="pgO" value="p" ${etfPage.landscape ? "" : "checked"}> Portrait</label> <label><input type="radio" name="pgO" value="l" ${etfPage.landscape ? "checked" : ""}> Landscape</label></fieldset>
-      <fieldset><legend>Margins (inches)</legend><div class="g2"><span>Left, Right, Top, Bottom</span><input id="pgM" type="number" step="0.05" min="0" value="${etfPage.margin}"></div></fieldset>`,
-    [["OK", f => { etfPage.landscape = q(f, "[name=pgO]:checked").value === "l"; etfPage.margin = Math.max(0, +q(f, "#pgM").value || 0); redraw(); }], ["Cancel"]], {width: 320});
+  q(d, "#pgPrint").onclick = () => etfPrintNow(etfPageHtml(96, img, foot));
+  q(d, "#pgSetup").onclick = () => etfPrinterSetup(redraw);
+  q(d, "#pgPage").onclick = () => etfPageSetup(redraw);
   q(d, "#pgImg").onclick = () => { const i = document.createElement("input"); i.type = "file"; i.accept = "image/*"; i.onchange = () => { const r = new FileReader(); r.onload = () => { etfPage.images.push(String(r.result)); redraw(); }; if (i.files[0]) r.readAsDataURL(i.files[0]); }; i.click(); };
-  q(d, "#pgPrev").onclick = () => dialog("Print Preview", `<div style="max-height:620px;overflow:auto;background:#e6e6e6">${page()}</div>`, [["Print", () => etfPrintNow(page())], ["Close"]], {width: 820});
+  q(d, "#pgPrev").onclick = () => etfPrintPreview(img, foot);
   q(d, "#pgDxf").onclick = () => etfExportGeometry("dxf");
-  setTimeout(zoom, 0);
+  redraw();
 }
-// Prints the page alone: the window's own print, with only the page shown while it prints.
+// Page Setup (picture 26): the page drawn small at the top; Paper Size and Source (Source greyed); Orientation
+// Portrait / Landscape; Margins (inches) Left, Right, Top, Bottom; Help on the left, OK and Cancel on the right.
+function etfPageSetup(after) {
+  const m = etfPage.margins, sizes = Object.keys(etfPapers);
+  const d = dialog("Page Setup", `<div class="etfPS" style="width:270px;font-size:12px">
+      <div id="psPrev" style="height:112px;display:flex;align-items:center;justify-content:center"></div>
+      <fieldset style="margin:4px 0"><legend>Paper</legend><div style="display:grid;grid-template-columns:46px 1fr;gap:6px;align-items:center">
+        <span>Size:</span><select id="psSize">${sizes.map(s => `<option${s === etfPage.paper ? " selected" : ""}>${s}</option>`).join("")}</select>
+        <span style="color:#999">Source:</span><select id="psSrc" disabled></select></div></fieldset>
+      <div style="display:flex;gap:6px"><fieldset style="margin:0;width:70px"><legend>Orientation</legend>
+        <label style="display:block;margin:6px 0"><input type="radio" name="psO" value="p"${etfPage.landscape ? "" : " checked"}> Portrait</label>
+        <label style="display:block;margin:6px 0"><input type="radio" name="psO" value="l"${etfPage.landscape ? " checked" : ""}> Landscape</label></fieldset>
+        <fieldset style="margin:0;flex:1"><legend>Margins (inches)</legend><div style="display:grid;grid-template-columns:auto 38px auto 38px;gap:6px 3px;align-items:center">
+          <span>Left:</span><input id="psL" value="${m.left}"><span>Right:</span><input id="psR" value="${m.right}">
+          <span>Top:</span><input id="psT" value="${m.top}"><span>Bottom:</span><input id="psB" value="${m.bottom}"></div></fieldset></div></div>`,
+    [["OK", f => {
+      const v = ["#psL", "#psR", "#psT", "#psB"].map(x => +q(f, x).value);
+      if (v.some(x => !isFinite(x) || x < 0)) { formError(f, "Each margin is a number of inches, 0 or more."); return false; }
+      etfPage.paper = q(f, "#psSize").value; etfPage.landscape = q(f, "[name=psO]:checked").value === "l";
+      [m.left, m.right, m.top, m.bottom] = v; if (after) after();
+    }], ["Cancel"]], {width: 304});
+  const help = document.createElement("button"); help.textContent = "Help"; help.style.marginRight = "auto";
+  help.onclick = () => hmSay("Page Setup: the paper, its orientation and the margins of the printed page, in inches.");
+  q(d, ".df").prepend(help);
+  const draw = () => {
+    const s = etfPapers[q(d, "#psSize").value] || etfPapers.A4, land = q(d, "[name=psO]:checked").value === "l", [w, h] = land ? [s[1], s[0]] : s, k = 92 / Math.max(w, h);
+    q(d, "#psPrev").innerHTML = `<div style="width:${w * k}px;height:${h * k}px;background:#fff;box-shadow:2px 2px 0 #888;border:1px solid #888;box-sizing:border-box;padding:${0.6 * k}px">
+      <div style="height:100%;border:1px dotted #555;background:repeating-linear-gradient(#fff 0 3px,#9ab 3px 4px)"></div></div>`;
+  };
+  d.querySelectorAll("#psSize, [name=psO]").forEach(x => x.onchange = draw);
+  draw();
+}
+// Printer Setup: the printer's paper and orientation, kept with Page Setup's (no picture shows this box; the browser's
+// own print box chooses the printer).
+function etfPrinterSetup(after) {
+  const sizes = Object.keys(etfPapers);
+  dialog("Print Setup", `<div style="width:300px;font-size:12px">
+      <fieldset style="margin:0 0 6px"><legend>Printer</legend><div class="g2"><span>Name:</span><select id="prN"><option>Default printer</option></select></div></fieldset>
+      <div style="display:flex;gap:6px"><fieldset style="margin:0;flex:1"><legend>Paper</legend><div class="g2"><span>Size:</span><select id="prS">${sizes.map(s => `<option${s === etfPage.paper ? " selected" : ""}>${s}</option>`).join("")}</select>
+        <span style="color:#999">Source:</span><select disabled></select></div></fieldset>
+        <fieldset style="margin:0;width:90px"><legend>Orientation</legend><label style="display:block"><input type="radio" name="prO" value="p"${etfPage.landscape ? "" : " checked"}> Portrait</label><label style="display:block"><input type="radio" name="prO" value="l"${etfPage.landscape ? " checked" : ""}> Landscape</label></fieldset></div></div>`,
+    [["OK", f => { etfPage.paper = q(f, "#prS").value; etfPage.landscape = q(f, "[name=prO]:checked").value === "l"; if (after) after(); }], ["Cancel"]], {width: 330});
+}
+// Print preview (picture 27): print, zoom and the 1, 2, 3, 4 and 6 page layouts, Close, and Page with its spinner at
+// the right; the page on grey.
+function etfPrintPreview(img, foot) {
+  let zoom = "Auto";
+  const tb = "width:26px;height:24px;padding:0;border:0;background:none;font-size:15px";
+  const lay = n => `<button class="ppL" data-n="${n}" title="${n === 1 ? "One page" : n === 2 ? "Two pages" : n === 3 ? "Three pages" : n === 4 ? "Four pages" : "Six pages"}" style="${tb};color:#2b7a78;font-weight:700;font-size:11px">${n === 1 ? "&#9635;" : n === 2 ? "&#9633;&#9633;" : n === 3 ? "&#8943;" : n === 4 ? "&#8759;" : "&#10303;"}</button>`;
+  const d = dialog("Print preview", `<div class="etfPP" style="width:640px">
+      <div style="display:flex;align-items:center;gap:2px;padding:2px 4px;border-bottom:1px solid var(--line2)">
+        <button id="ppPrint" title="Print" style="${tb}">&#128438;</button><button id="ppZoom" title="Zoom" style="${tb};width:34px">&#128269;&#9662;</button>
+        <span style="width:1px;height:20px;background:#bbb;margin:0 4px"></span>${[1, 2, 3, 4, 6].map(lay).join("")}<span style="width:1px;height:20px;background:#bbb;margin:0 4px"></span>
+        <button id="ppClose" style="padding:1px 8px">Close</button>
+        <span style="margin-left:auto">Page</span><input id="ppPage" type="number" min="1" max="1" value="1" style="width:44px;text-align:right"></div>
+      <div id="ppView" style="height:520px;overflow:auto;background:#a0a0a0;display:flex;align-items:flex-start;justify-content:center;padding:14px 0"></div></div>`, [], {width: 680});
+  const view = q(d, "#ppView");
+  const redraw = () => {
+    const [w, h] = etfPaperSize(), k = zoom === "Auto" ? Math.min((view.clientWidth - 30) / w, (view.clientHeight - 30) / h) : 96 * parseFloat(zoom) / 100;
+    view.innerHTML = `<div style="box-shadow:3px 3px 0 #555">${etfPageHtml(k, img, foot)}</div>`;
+  };
+  q(d, "#ppPrint").onclick = () => etfPrintNow(etfPageHtml(96, img, foot));
+  q(d, "#ppZoom").onclick = e => ddMenu(e.currentTarget, ["Auto", "500%", "250%", "150%", "100%", "75%", "50%", "25%", "10%"].map(z => [z, () => { zoom = z; redraw(); }]));
+  // The model prints on one page, so each layout shows that page.
+  d.querySelectorAll(".ppL").forEach(b => b.onclick = redraw);
+  q(d, "#ppClose").onclick = () => d.close();
+  setTimeout(redraw, 0);
+}
+// Prints the page alone: the window's own print, with only the page shown while it prints, on the paper and in the
+// orientation of Page Setup.
 function etfPrintNow(html) {
   let box = document.getElementById("etfPrintArea");
   if (!box) { box = document.createElement("div"); box.id = "etfPrintArea"; document.body.appendChild(box); }
   box.innerHTML = html; document.body.classList.add("etfPrinting");
-  if (!document.getElementById("etfPrintCss")) { const s = document.createElement("style"); s.id = "etfPrintCss"; s.textContent = "#etfPrintArea{display:none}@media print{body.etfPrinting>*:not(#etfPrintArea){display:none!important}body.etfPrinting #etfPrintArea{display:block!important}body.etfPrinting #etfPrintArea .etfPg{box-shadow:none!important;margin:0!important}}" + `@page{size:${etfPage.landscape ? "landscape" : "portrait"}}`; document.head.appendChild(s); }
+  let s = document.getElementById("etfPrintCss");
+  if (!s) { s = document.createElement("style"); s.id = "etfPrintCss"; document.head.appendChild(s); }
+  const [w, h] = etfPaperSize();
+  s.textContent = "#etfPrintArea{display:none}@media print{body.etfPrinting>*:not(#etfPrintArea){display:none!important}body.etfPrinting #etfPrintArea{display:block!important}body.etfPrinting #etfPrintArea .etfPg{box-shadow:none!important;margin:0!important}}" + `@page{size:${w}in ${h}in;margin:0}`;
   try { window.print(); } finally { setTimeout(() => document.body.classList.remove("etfPrinting"), 500); }
 }
 
