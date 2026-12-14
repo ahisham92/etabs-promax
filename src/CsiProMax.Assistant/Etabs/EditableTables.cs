@@ -55,6 +55,27 @@ public static class EditableTables
             .ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase)).ToList();
     }
 
+    /// <summary>
+    /// The rows with each object's UniqueName as the program gives it, where the table has Story, Label and UniqueName and
+    /// a row names its object by a story and a label: the name the program finds for them replaces a blank one or the
+    /// Modeler's own. A row the program finds no object for is left as it is (the import then names the row it skipped).
+    /// </summary>
+    internal static IReadOnlyList<IReadOnlyDictionary<string, string>> WithProgramUniqueName(IReadOnlyList<string> fields, IReadOnlyList<IReadOnlyDictionary<string, string>> rows, Func<string, string, string?> lookup)
+    {
+        bool Has(string f) => fields.Contains(f, StringComparer.OrdinalIgnoreCase);
+        static string Get(IReadOnlyDictionary<string, string> r, string k) => r.FirstOrDefault(kv => kv.Key.Equals(k, StringComparison.OrdinalIgnoreCase)).Value ?? "";
+        if (!Has("UniqueName") || !Has("Story") || !Has("Label")) return rows;
+        return rows.Select(r =>
+        {
+            var (story, label) = (Get(r, "Story").Trim(), Get(r, "Label").Trim());
+            if (story.Length == 0 || label.Length == 0) return r;
+            if (lookup(label, story) is not { Length: > 0 } unique || unique == Get(r, "UniqueName").Trim()) return r;
+            var o = r.Where(kv => !kv.Key.Equals("UniqueName", StringComparison.OrdinalIgnoreCase)).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase);
+            o["UniqueName"] = unique;
+            return (IReadOnlyDictionary<string, string>)o;
+        }).ToList();
+    }
+
     /// <summary>How <see cref="Put"/>'s answer starts when it left out fields an older program does not have.</summary>
     public const string LeftOutWords = "Left out, not in this version of the program";
 
@@ -163,6 +184,13 @@ public static class EditableTables
             // for a point of that name and skipped the row ("Field name: UNIQUENAME Record: 1 Point object is not
             // defined; record skipped", 0.4.114 rerun on Ehab's PC, 2026-12-13).
             rows = WithoutUniqueName(fields, rows);
+
+            // A table that has Story, Label and UniqueName (ETABS 20.0.0's Design Optimization - Lateral Displacement Targets,
+            // by GetAllFieldsInTable while it is empty) takes a row given by story and label only under the unique name the
+            // program itself gives that object. With no UniqueName column ETABS 20 skipped the table ("The UniqueName field
+            // was not found; table skipped"), with a blank one or the Modeler's own number it skipped the row ("Point object
+            // is not defined; record skipped"); with the program's own name it took it (Ehab's PC, ETABS 20 probe, 2026-12-14).
+            rows = WithProgramUniqueName(fields, rows, (label, story) => (string?)UniqueNameOf(m, key, label, story));
 
             // The rows as read, to put back when the apply is refused and takes rows with it (SAP2000 26, 0.4.22 field test).
             var readFields = fields.ToArray();
@@ -312,7 +340,8 @@ public static class EditableTables
     {
         if (label.Trim().Length == 0) return null;
         var t = table.ToLowerInvariant();
-        string[] order = t.Contains("joint") || t.Contains("point") ? ["point", "frame", "area"]
+        // A lateral displacement target is set on a point (Design > Set Lateral Displacement Targets).
+        string[] order = t.Contains("joint") || t.Contains("point") || t.Contains("displacement target") ? ["point", "frame", "area"]
             : t.Contains("slab") || t.Contains("area") || t.Contains("shell") || t.Contains("wall") ? ["area", "frame", "point"]
             : ["frame", "area", "point"];
         foreach (var kind in order)
