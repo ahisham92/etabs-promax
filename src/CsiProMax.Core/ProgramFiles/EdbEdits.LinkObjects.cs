@@ -15,7 +15,7 @@ namespace CsiProMax.ProgramFiles;
 ///   by the angle about axis 1; ETABS keeps the -0 of an unturned axis 2), and a last number 5 for a level link and 2 for
 ///   a sloped one (the frame kinds of a beam and a brace).
 /// Deleting the last link (E3) takes its record, its bay and the joints and plan points nothing else uses. What no save
-/// shows is refused: an upright link, a one-joint link, deleting a link before others (their numbers), reversing one.
+/// shows is refused: a one-joint link, a sloped link drawn downwards, deleting a link before others (their numbers).
 /// </summary>
 public sealed partial class EdbEdits
 {
@@ -61,12 +61,15 @@ public sealed partial class EdbEdits
         double dx = fb[JX].Double - fa[JX].Double, dy = fb[JY].Double - fa[JY].Double, dz = fb[JZ].Double - fa[JZ].Double;
         var length = Math.Sqrt(dx * dx + dy * dy + dz * dz);
         // An upright link (F1 of 2026-12-14: CPM-K6 from Story1 to Story2 on one plan point) is ETABS's kind 1 with axis 1
-        // up, axis 2 along X and axis 3 along Y; one turned by an angle is in no save.
+        // along it, axis 2 along X and axis 3 = axis 1 x axis 2 (G08b: drawn downwards, axis 3 along -Y; G08c: turned by
+        // 30 about axis 1 as a sloped link is).
         var upright = Math.Sqrt(dx * dx + dy * dy) <= 1e-9 * Math.Max(1, length);
-        if (upright && (dz <= 0 || angle != 0)) throw Refused($"an upright link {name} {(dz <= 0 ? "drawn downwards" : $"turned by {N(angle)}")}; the save F1 shows one upwards at 0 only");
-        // The J end is not below the I end (K3: Story1 to Story2); the bay counts the stories between them.
-        var delta = fa[JStory].Number - fb[JStory].Number;
-        if (delta < 0) throw Refused($"a link {name} whose J end is below its I end; no save shows one");
+        if (upright && dz == 0) throw Refused($"a link {name} of no length");
+        // The bay counts the stories the I end is below the J end (K3: Story1 to Story2, 1) and the link keeps the story
+        // of its upper end: an upright link drawn downwards (G08b: Story2 to Story1) has 0 and its I end's story. A
+        // sloped link drawn downwards is in no save.
+        var delta = Math.Max(0, fa[JStory].Number - fb[JStory].Number);
+        if (fa[JStory].Number < fb[JStory].Number && !upright) throw Refused($"a sloped link {name} whose J end is below its I end; no save shows one");
 
         if (LinkBaysAt < 0) throw Refused("a link in a file with no list of link bays");
         // A joint with nothing on it yet (one this save adds) gets its lists of connected objects as a brace's joint does,
@@ -84,6 +87,9 @@ public sealed partial class EdbEdits
                 // CPM-K3's top one) and 0 on the others (CPM-K3's joint on Story1).
                 if (joint.Items[20].Items is not { Count: > 0 } flags) throw NoTemplate("a joint's flags");
                 flags[0].Number = joint.Items[JStory].Number == 1 ? 1 : 0;
+                // The other flags but the second are 0 on a link's new joint, whatever joint it copied (G08b and G08c: the
+                // Story1 joint copied one with a column, whose flags 2 to 9 are 1).
+                for (var k = 2; k < flags.Count; k++) flags[k].Number = 0;
             }
         var bays = Model.Section(BaysSection).Items![LinkBayList];
         bays.Items ??= [];
@@ -104,7 +110,7 @@ public sealed partial class EdbEdits
         var f = link.Items!;
         SetText(f[KName], name);
         f[KBay].Number = bays.Items.Count;
-        f[KStory].Number = fb[JStory].Number;
+        f[KStory].Number = Math.Min(fa[JStory].Number, fb[JStory].Number);
         f[3].Number = 1;
         SetText(f[4], Guid.NewGuid().ToString("D"));
         f[KJoints].Items = [Int(joints.IndexOf(a) + 1), Int(joints.IndexOf(b) + 1), Int(0)];
@@ -127,13 +133,13 @@ public sealed partial class EdbEdits
     /// about axis 1 when it is not 0 (E2: CPM-K1 at 45 and CPM-K3 at 30, to the last digit).</summary>
     void SetAxes(List<Value> f, double x1, double y1, double z1, double angle)
     {
-        // axis 1 x Z; an upright link's axis 2 is X and axis 3 is Y (F1: CPM-K6's table 0 1 0 / 0 0 1 / 1 0 0)
+        // axis 1 x Z; an upright link's axis 2 is X and axis 3 is axis 1 x X: Y going up (F1: CPM-K6's table 0 1 0 / 0 0 1 /
+        // 1 0 0), -Y going down (G08b: CPM-K8B)
         double cx = y1 * 1 - z1 * 0, cy = z1 * 0 - x1 * 1, cz = x1 * 0 - y1 * 0;
         var n = Math.Sqrt(cx * cx + cy * cy + cz * cz);
         var up = n < 1e-9;
-        double[] e3 = up ? [0, 1, 0] : [cx / n, cy / n, cz / n];
+        double[] e3 = up ? [0, z1 > 0 ? 1 : -1, 0] : [cx / n, cy / n, cz / n];
         double[] e2 = up ? [1, 0, 0] : [e3[1] * z1 - e3[2] * y1, e3[2] * x1 - e3[0] * z1, e3[0] * y1 - e3[1] * x1];
-        if (up && angle != 0) throw Refused("an upright link turned by an angle; no save shows one");
         if (angle != 0)
         {
             var r = angle * Math.PI / 180;
