@@ -56,7 +56,9 @@ internal static class ConnectionProbe
 #if NETFRAMEWORK
         ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
 #endif
-        var handler = new HttpClientHandler { UseProxy = true, UseDefaultCredentials = true, DefaultProxyCredentials = CredentialCache.DefaultCredentials };
+        // The PC's Windows sign-in goes to the company proxy only, as the browser's does; never to the chat's service
+        // itself, which asks for none (Ahmed 2026-12-14: CSI ProMax must never be a source of failed Windows sign-ins).
+        var handler = new HttpClientHandler { UseProxy = true, UseDefaultCredentials = false, DefaultProxyCredentials = CredentialCache.DefaultCredentials };
         return new HttpClient(handler) { Timeout = Limit };
     }
 }

@@ -1149,6 +1149,7 @@ Test("results: a large Engine run reads its result tables for at most 6 minutes,
     Check(!CsiProMax.Assistant.Tools.Pack.PastBudget(), "the budget is left set after a pack");
 });
 foreach (var (name, body) in CdtSdkTests.All()) Test(name, body);
+foreach (var (name, body) in NoLockTests.All()) Test(name, body);
 foreach (var (name, body) in HandModelTests.All()) Test(name, body);
 foreach (var (name, body) in AiModeTests.All()) Test(name, body);
 foreach (var (name, body) in WebWindowTests.All()) Test(name, body);
