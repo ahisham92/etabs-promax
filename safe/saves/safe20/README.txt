@@ -14,6 +14,19 @@ by SAFE 20.1 with no change. Each other file is the base plus one API call, then
                     Area 98.7, color -1).
 - group-delete.FDB: GroupDef.Delete("PunchingCheck"), the base's only group besides All.
 
+Made through SAFE's interactive database tables (DatabaseTables.GetTableForEditingCSVString, SetTableForEditingCSVString,
+ApplyEditedTables, then File.Save). These files are about 178 KB where the API saves above are about 195 KB, so expect
+some record besides the edited one to differ from the base too:
+
+- group-rename.FDB:  Group Definitions row "PunchingCheck,Red,No,No,No,<GUID>" changed to "CPM-GR,..." (same GUID).
+                     SAFE's import log says "Group PunchingCheck was deleted": through the table this is a delete plus
+                     an add, not a rename, so check what happened to the group's assignments.
+- strip-ov-*.FDB:    table "Concrete Slab Design Overwrites - Strip Based", row CSA5 (was
+                     "CSA5,A,Column Strip,Yes,No,A615Gr60,From Preferences,,,1"), one field changed per file:
+    strip-ov-type      Strip Design Type  Column Strip -> Middle Strip
+    strip-ov-design    Design?            Yes -> No   (SAFE then shows Ignore PT? blank)
+    strip-ov-ignorept  Ignore PT?         No -> Yes
+    strip-ov-llrf      LLRF               1 -> 0.5
+
 No .f2k beside them: not made tonight (the PC screen was locked).
-Not made: a group rename (SAFE 20.1's wGroup has no ChangeName) and strip overwrites (SAFE 20.1's API has no
-design-strip overwrite call; its only Set call on cDesignStrip is SetGUID).
+SAFE 20.1's API has no group ChangeName and no design-strip overwrite call, hence the table edits above.
