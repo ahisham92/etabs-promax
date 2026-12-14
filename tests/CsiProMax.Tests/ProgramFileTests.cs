@@ -393,5 +393,38 @@ static class ProgramFileTests
             RecordReader.Write(section, written);
             Check(written.ToArray().AsSpan().SequenceEqual(data), "written back byte for byte");
         });
+
+        yield return ("an ETABS 20.0 point spring with notes and its stiffness inline is read and written back (CPM-PS, Ehab 2026-12-13)", () =>
+        {
+            // ETABS 20.0 saves on Ehab's PC (0.4.114 rerun): the notes are a text ("field test"), and a spring with no links
+            // writes 0, then its 21 stiffness terms and ten values inline, as SAFE 20.1 does.
+            static void Text(MemoryStream m, string t) { m.WriteByte((byte)t.Length); m.Write(Encoding.ASCII.GetBytes(t)); }
+            var body = new MemoryStream();
+            Text(body, "CPM-PS"); Text(body, "1d926faa"); Text(body, "field test");
+            body.Write(BitConverter.GetBytes(0x00FF0000)); body.WriteByte(1); body.WriteByte(0);
+            body.WriteByte(0); body.WriteByte(1); body.Write(BitConverter.GetBytes(21));
+            for (var k = 0; k < 21; k++) body.Write(BitConverter.GetBytes(k == 0 || k == 6 ? 1000.0 : 0.0));
+            body.Write(BitConverter.GetBytes(0)); body.Write(BitConverter.GetBytes(1)); body.Write(BitConverter.GetBytes(0.0)); body.Write(BitConverter.GetBytes(0.1));
+            body.Write(BitConverter.GetBytes(0)); foreach (var _ in new[] { 1, 2, 3, 4 }) body.Write(BitConverter.GetBytes(1.0)); body.Write(BitConverter.GetBytes(0));
+            var data = Record("PointSpringProperty", 4, body.ToArray());
+            var layouts = RecordLayouts.Parse("Section@1: o\n" + System.IO.File.ReadAllLines(Path.Combine(SourceText.Root(), "src/CsiProMax.Core/Seeds/layouts-etabs.txt")).Single(l => l.StartsWith("PointSpringProperty@4:", StringComparison.Ordinal)));
+            var section = new RecordReader(data, layouts).ReadSection(1, 0, data.Length);
+            var spring = section.Items![0];
+            Check(Encoding.ASCII.GetString(spring.Field("Notes")!.Bytes!) == "field test", "the notes read as a text");
+            Check(spring.Items!.Any(v => v.Kind == RecordLayouts.Kind.Otherwise && v.Items is not null && v.Items[0].Items!.Count == 21), "the 21 stiffness terms read inline");
+            var written = new MemoryStream();
+            RecordReader.Write(section, written);
+            Check(written.ToArray().AsSpan().SequenceEqual(data), "written back byte for byte");
+        });
+
+        yield return ("an ETABS 20.0 line (Class.19.14@n) is used for ETABS 20.0 files only (gap E14, Ehab 2026-12-13)", () =>
+        {
+            var shipped = RecordLayouts.Shipped("ETABS"); // ETABS itself
+            var older = shipped.Of("SteelPreferences", 12, 1914)!;
+            var newer = shipped.Of("SteelPreferences", 12, 2305)!;
+            Check(older[^1].Kind == RecordLayouts.Kind.Byte && older[^2].Kind == RecordLayouts.Kind.Byte, "ETABS 20.0 ends with two bytes"); // ETABS itself
+            Check(newer[^2].Kind == RecordLayouts.Kind.Int32, "newer files keep the number before the last byte");
+            Check(shipped.OfSection(8, 1914)!.Count != shipped.OfSection(8, 2305)!.Count, "section 8 has its own line for ETABS 20.0"); // ETABS itself
+        });
     }
 }
