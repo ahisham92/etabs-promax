@@ -533,8 +533,20 @@ public static class CsiFieldSteps
                 foreach (var code in codes)
                     // SAP2000 26: by its own Set call, or, for a code its API has none for, by the patterns' table and
                     // the code's table in one import (0.4.40 and 0.4.42 field tests, and the probe on Ahmed's PC).
-                    T("set_lateral_load", $$"""{"name":"{{pattern}}","kind":"{{kind}}","code":{{Q(code)}}}""", a =>
-                        FieldContext.Expect(a["read_back"] is JsonObject { Count: > 0 }, $"{code} was not read back from its table: " + a.ToJsonString()), $"tool set_lateral_load, {kind} {code}");
+                    // A code an older program lists but does not read (ETABS 20.0.0's AS/NZS 1170.2:2021) is not tested,
+                    // with the reason (LateralTools, OlderProgram).
+                    if (live && OlderProgram.IsOlder(link))
+                        ctx.Step($"tool set_lateral_load, {kind} {code}", () =>
+                        {
+                            JsonNode a;
+                            try { a = ctx.Call("set_lateral_load", $$"""{"name":"{{pattern}}","kind":"{{kind}}","code":{{Q(code)}}}"""); }
+                            catch (EtabsException ex) when (ex.Message.Contains(OlderProgram.Marker, StringComparison.Ordinal)) { throw new FieldSkipException(ex.Message); }
+                            FieldContext.Expect(a["read_back"] is JsonObject { Count: > 0 }, $"{code} was not read back from its table: " + a.ToJsonString());
+                            return a;
+                        });
+                    else
+                        T("set_lateral_load", $$"""{"name":"{{pattern}}","kind":"{{kind}}","code":{{Q(code)}}}""", a =>
+                            FieldContext.Expect(a["read_back"] is JsonObject { Count: > 0 }, $"{code} was not read back from its table: " + a.ToJsonString()), $"tool set_lateral_load, {kind} {code}");
                 if (codes.Count > 0)
                     T("set_lateral_load", $$"""{"name":"{{pattern}}","kind":"{{kind}}","code":"None"}""", null, $"tool set_lateral_load takes the {kind} code off {pattern}");
             }

@@ -378,7 +378,13 @@ public static class LateralTools
                     if (names.Length > 0) row["Diaphragm"] = names[0];
                 }
             }
-            EditableTables.Put(e, table.Key, key, [row], $"give {name} its {table.Code} inputs");
+            var putLog = EditableTables.Put(e, table.Key, key, [row], $"give {name} its {table.Code} inputs");
+            // ETABS 20.0.0 lists 'Load Pattern Definitions - Auto Wind - AS and NZS 1170 2 2021' with its fields, but its
+            // import reads nothing from it (no "records successfully read" line, no error) and the pattern keeps no code,
+            // while the 2011 table beside it takes its row (ETABS 20 probe on Ehab's PC, 2026-12-14): on an older ETABS
+            // that is a code this version does not have.
+            if (ReadNothing(putLog, table.Name) && OlderProgram.IsOlder(e) && EditableTables.Read(e, table.Key, key, name) is null)
+                throw new EtabsException(OlderProgram.Why(e, $"the {kind.ToLowerInvariant()} code {table.Code}") + $": it lists the table '{table.Name}', but its import reads no record from it.");
         }
         var back = EditableTables.Read(e, table.Key, key, name)
             ?? throw new EtabsException($"{e.Program.Name} took {table.Code} for {name}, but its table '{table.Name}' has no row for {name} when read back.");
@@ -392,6 +398,12 @@ public static class LateralTools
             ["note"] = $"{e.Program.Name} computes the story forces when the analysis runs. They show in its Load Patterns > Modify Lateral Load, and in the table '{table.Name}'.",
         };
     }
+
+    /// <summary>True when an import log names no record read from the table (its summary has no "records successfully
+    /// read" line for it) and no error: the program took the import and read nothing.</summary>
+    internal static bool ReadNothing(string log, string tableName) =>
+        !System.Text.RegularExpressions.Regex.IsMatch(log ?? "", System.Text.RegularExpressions.Regex.Escape(tableName) + @"\s+Table:\s*\d+\s+of\s+\d+\s+records", System.Text.RegularExpressions.RegexOptions.IgnoreCase)
+        && !System.Text.RegularExpressions.Regex.IsMatch(log ?? "", @"Number of errors:\s*[1-9]", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
 
     private static bool Same(string a, string b)
     {
