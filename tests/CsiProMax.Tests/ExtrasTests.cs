@@ -276,7 +276,7 @@ static class ExtrasTests
         yield return ("extras: Story Data, Grid System Data, diaphragms, pier and spandrel labels, groups and section cuts match ETABS 23.2 and SAP2000 26.3 field by field (Ahmed 2026-11-27)", () =>
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
-            foreach (var part in new[] { "<th>Master Story</th><th>Similar To</th><th>Splice Story</th><th>Splice Height (${u.l})</th><th>Story Color</th>", "<button id=\"stColor\">Reset to Default Color</button>",
+            foreach (var part in new[] { "<th>Master<br>Story</th><th>Similar To</th><th>Splice<br>Story</th><th>Splice Height<br>${u.l}</th><th>Story Color</th>", "Note:  Right Click on Grid for Options", "dialog(\"Add Story - Keep Existing Story Heights\"", "dialog(\"Add Story - Keep Existing Story Elevations\"", "[\"Set Story Names to Default\", ",
                 "sapG ? \"Define Grid System Data\" : \"Grid System Data\"", "<legend>Story Range Option</legend>", "Display Grid Data as", "Quick Start New Rectangular Grids", "sapG ? \"Bubble Loc\" : \"Bubble Location\"",
                 "<legend>Rigidity</legend>", "<button id=\"zRen\">Change Name</button>", "Multi-Story Spandrel", "sapX ? \"Use Group For\" : \"Group Design Usage\"", "[\"Composite\", \"Composite Beam Design\"]", "[\"MassWeight\", \"Mass and Weight\"]",
                 "<legend>Define Section Cut By</legend>", "Design (P, V2, V3, T, M2, M3)", "<legend>Section Cut Force Location</legend>", "<legend>Rotation of Section Cut Local Axes</legend>" })
@@ -300,7 +300,7 @@ static class ExtrasTests
         yield return ("extras: Define is each program's own menu in its order and words (Section Properties, Spring Properties, Group Definitions / Groups, Coordinate Systems/Grids in SAP2000), stories and grids from ETABS's Edit menu, strips, tendons and slab rebar under Draw (Ahmed 2026-11-27)", () =>
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
-            foreach (var part in new[] { "m.Define = hmDefineMenu();", "[\"Edit Stories and Grid Systems...\", \"m:storyGrid\"]", "dialog(\"Edit Story and Grid System Data\"", "[\"Coordinate Systems/Grids...\", \"m:grids\"]",
+            foreach (var part in new[] { "m.Define = hmDefineMenu();", "[\"Edit Stories and Grid Systems...\", \"m:storyGrid\"]", "dialog(\"Edit Story and Grid System Data\"", "<legend>Story Data</legend>", "<button id=\"sgQA\">Quick Add Story</button>", "function etabsObjBox(box, kind, s)", "<span>Moment Releases</span>", "<span>Plan Offset Normal, ${L}</span>", "<span>Draw Object Using</span>", "<span>Type of Area</span>", "<span>Auto Pier/Spandrel IDs?</span>", "<span>X Dimension (if no drag), ${L}</span>", "[\"Y\", \"Parallel to Y or R\"]", "async function pobjAfter(names)", "function etnOptionForm(f, was)", "[\"Add 2D Structure...\", \"m:ete:tpl2d\"]", "[\"Floor Vibrations...\", [[\"Excitation Sets...\"", "[\"Performance Checks...\", \"m:etdPerf\", \"\", true]", "[\"Assign Pier Sections...\", [[", "[\"Panel Zones\", [\"Joint Assignments - Panel Zone\"]]", "noun: \"Releases\"}", "id=\"frNo\" ${rel.length ? \"\" : \"checked\"}", "shell ? \"2.5E-03\" : \"0.01\"", "Assign Floor Cracking Option to ${shell ? \"Floor\" : \"Beam\"} Objects", "<button id=\"rcTree\">Show Load Case Tree...</button>", "<legend>Show Messages after Run</legend>", "<legend>Analysis Monitor Options</legend>", "Calculate Diaphragm Centers of Rigidity", "Modify/Show Automatic Tabular Output Data...", "<button id=\"rcNow\" style=\"font-weight:bold\">Run Now</button>", "dialog(\"Active Degrees of Freedom\"", "<legend>Building Active Degrees of Freedom</legend>", "dialog(\"Advanced SAPFire Options\"", "Run Load Cases in Parallel (Limited to 16 by license)", "dialog(\"Design and Response Recovery Options\"", "dialog(\"Automatic Mesh Options (for Floors)\"", "dialog(\"Automatic Rectangular Mesh Options (for Walls)\"", "dialog(\"Analysis Model for Nonlinear Hinges\"", "Model Hinges as Separate Link Elements  (Permits FNA)", "if (k === \"energy\") return dialogs.energy ? dialogs.energy() : etrEnergyDialog();", "<button id=\"sgSN\">Set Story Names to Default</button>", "<button id=\"sgRV\" style=\"width:90px\">Refresh View</button>", "[\"Coordinate Systems/Grids...\", \"m:grids\"]",
                 "[\"Group Definitions...\", \"m:st:group\"]", "[\"Soil Subgrade Properties...\", \"m:spr:area\"]", "dt(\"Shell Uniform Load Sets...\")", "only([\"etabs\", \"safe\"], [\"Design Strips...\", \"m:ex:strips\"]), [\"Tendons...\", \"m:ex:tendons\"]" })
                 Check(html.Contains(part), "viewer.html lost " + part);
         });
@@ -826,6 +826,131 @@ static class ExtrasTests
             var text = (JsonObject)ModelTextTools.All.Single(x => x.Name == "model_text").Run(JsonDocument.Parse("""{"section":"LOAD PATTERNS"}""").RootElement, link);
             ModelTextTools.All.Single(x => x.Name == "edit_model_text").Run(JsonDocument.Parse(JsonSerializer.Serialize(new { section = "LOAD PATTERNS", text = text["text"]!.GetValue<string>() })).RootElement, link);
             Check(link.Model.Extras?.Constraints.Single().Name == "C2", "Model Text kept the constraint");
+        });
+
+        yield return ("extras: ETABS forms show their numbers in ETABS's Display Units (U.S. set, Options > Display Units pictures, 2026-12-14)", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            foreach (var unit in new[] { "mass: [\"lb\", \"ft\", 1, -1, \"lb-s²/ft\"", "massLen: [\"lb\", \"ft\", 1, -2, \"lb-s²/ft²\"", "massArea: [\"lb\", \"ft\", 1, -3, \"lb-s²/ft³\"",
+                "massVol: [\"lb\", \"ft\", 1, -4, \"lb-s²/ft⁴\"", "weightArea: [\"lb\", \"ft\", 1, -2, \"lb/ft²\"", "weightVol: [\"lb\", \"ft\", 1, -3, \"lb/ft³\"",
+                "rotInertia: [\"kip\", \"ft\", 1, 1, \"kip-ft-s²\"", "displ: [\"lb\", \"in\", 0, 1, \"in\"", "stress: [\"lb\", \"in\", 1, -2, \"lb/in²\"",
+                "transStiff: [\"kip\", \"in\", 1, -1, \"kip/in\"", "rotStiff: [\"kip\", \"in\", 1, 1, \"kip-in/rad\"", "stiffLen: [\"kip\", \"in\", 1, -2, \"kip/in/in\"" })
+                Check(html.Contains(unit, StringComparison.Ordinal), "the display units lack " + unit);
+            foreach (var use in new[] { "const DW = etDU(\"weightVol\"), DS = etDU(\"stress\")", "etDU(id === \"dk7\" ? \"weightArea\" : id === \"dk10\" ? \"stress\" : \"secLen\")",
+                "const DU = [etDU(\"mass\"), etDU(\"mass\"), etDU(\"rotInertia\")", "etDU(\"displ\").back(+v[i])", "etDU(/^[PV]/.test(r) ? \"transStiff\" : \"rotStiff\")",
+                "const DL = etDU(\"secLen\")", "const DM = etDU(shell ? \"massArea\" : \"massLen\")", "etDU(\"stiffLen\")", "<legend>${shell ? \"Shell Mass/Area\" : \"Frame Mass/Length\"}</legend>" })
+                Check(html.Contains(use, StringComparison.Ordinal), "a form does not use the display units: " + use);
+            Check(html.Contains("const us = program === \"etabs\" && F[u.f] && L[u.l];", StringComparison.Ordinal), "the U.S. display units are not kept to ETABS models in U.S. units");
+        });
+
+        yield return ("extras: ETABS Select and Deselect have Poly, Intersecting Poly and Coordinate Specification as pictured (Select 01, 02, 05)", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            foreach (var part in new[] { "[\"Pointer/Window\", \"t:select\"], [\"Poly\", t(\"poly\"), de ? \"\" : \"Shift+Ctrl+O\"], [\"Intersecting Poly\", t(\"ipoly\"), de ? \"\" : \"Shift+Ctrl+P\"], [\"Intersecting Line\"",
+                "[\"Coordinate Specification\", [[\"Click Joint in XY Plane\", t(\"cxy\")], [\"Click Joint in XZ Plane\", t(\"cxz\")], [\"Click Joint in YZ Plane\", t(\"cyz\")]]]",
+                "function etsPolyEnd(p)", "function etsCoordClick(p, x, y)", "if (d.act === \"spoly\") { if (!d.moved) etsPolyClick(p, x, y); return; }" })
+                Check(html.Contains(part, StringComparison.Ordinal), "the Select menu lacks " + part);
+        });
+
+        yield return ("extras: ETABS Display forms follow the recount (plugins, named displays, pattern order, force values, shell load directions)", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            foreach (var part in new[] { "[\"#epMod\", \"#epDel\"].forEach(s => { q(d, s).disabled = none || !picked; });", "q(d, \"#ndC\").disabled = q(d, \"#ndD\").disabled = !list.length;",
+                "pats.slice().sort((a, b) => a.localeCompare(b))", "res.values = res.fValues = q(d, \"#dVals\").checked;", "d.querySelectorAll(\"[data-dir]\").forEach(s => {" })
+                Check(html.Contains(part, StringComparison.Ordinal), "a Display form lacks " + part);
+        });
+
+        yield return ("extras: ETABS Automatic Tabular Output forms as pictured (Analyze 10-13) and written after a run", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            foreach (var part in new[] { "dialog(\"Automatic Tabular Output After Analysis Is Complete\",", "${rb(\"none\", \"No Output\")}${rb(\"xml\", \"XML Output File\")}${rb(\"excel\", \"Microsoft Excel Output File\")}${rb(\"access\", \"Microsoft Access Output File\")}",
+                "<legend>Files To Be Saved After Analysis</legend>", "<button id=\"atAdd\">Add New File...</button><button id=\"atMod\">Modify/Show File...</button><button id=\"atDel\">Delete</button>",
+                "dialog(\"Data For Automatic Tabular Output After Analysis Is Complete\",", "<button id=\"afD\">Set to Default</button>", "opts([\"None\", ...sets], f ? f.set : \"None\")",
+                "q(d, \"#rcTab\").onclick = () => etnAutoTab(", "if (!(mon.report && !mon.report.ok)) etnAutoTabWrite();" })
+                Check(html.Contains(part, StringComparison.Ordinal), "Automatic Tabular Output lacks " + part);
+        });
+
+        yield return ("extras: ETABS Edit > Interactive Database as pictured (Choose Tables for Interactive Editing, the editing window and its menus, Import Options - Interactive Editing)", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            foreach (var part in new[] { "if (ed) q(d, \".dt b\").textContent = \"Choose Tables for Interactive Editing\";", "Show All Fields</label><label><input type=\"checkbox\" id=\"ctExp\">Expose All Input Tables</label>", "Click the OK button to interactively edit the selected tables",
+                "[\"Select Load Patterns...\", pickPats], 0, [\"Show Named Set...\"", "\"Interactive Database Editing - \" + cur.name", "<button id=\"idUndo\" style=\"min-width:110px\">Undo Last Apply</button><button id=\"idApply\" style=\"min-width:110px\">Apply to Model</button><button id=\"idDone\" style=\"min-width:110px\">Done</button>",
+                "[\"Apply to Model\", cmd.apply", "[\"Done (Close and Return to Model)\", cmd.done, true, null, \"Ctrl+Q\"]", "[\"Send Table to Excel\", cmd.send, true, null, \"Ctrl+E\"]", "[\"Retrieve Table from Excel\", cmd.retrieve, !!cur.excel, null, \"Ctrl+L\"]", "[\"Cancel Table in Excel\", cmd.cancelXl, !!cur.excel]",
+                "\"Can't Undo\"", "[\"Paste Append\", cmd.pasteAppend, true, null, \"Ctrl+J\"]", "[\"Delete Row\", cmd.delRow, true, null, \"Ctrl+U\"]", "[\"Insert Blank Rows\", cmd.insRows, true, null, \"Ctrl+I\"]", "[\"Append Blank Rows\", cmd.appRows, true, null, \"Ctrl+P\"]", "[\"Move Row Up\", cmd.up]", "[\"Replace...\", cmd.replace, true, null, \"Ctrl+R\"]",
+                "[\"Maximize (Toggle)\", cmd.max, true, null, \"Ctrl+M\"]", "[\"Goto Specified Row\", cmd.row, true, null, \"Ctrl+S\"]", "[\"Hide Selected Column\", cmd.hide, true, null, \"Ctrl+N\"]", "[\"Autofit Column\", cmd.autofit]", "[\"Field Description...\", cmd.field, true, null, \"Ctrl+D\"]", "[\"Drop Down List\", () => {}, false, null, \"Ctrl+W\"]",
+                "[\"Overwrite Mode\", cmd.overwrite, true, () => eteIdbOpt.overwrite, \"Insert\"]", "[\"Highlight Table Changes\", cmd.highlight, true, () => eteIdbOpt.highlight, \"Ctrl+H\"]", "[\"Always Display Log After Import\", cmd.log, true, () => eteIdbOpt.log, \"Ctrl+G\"]", "[\"Advanced Import Options...\", cmd.adv, true, null, \"Ctrl+O\"]",
+                "q(d, \".dt b\").textContent = \"Tabular Database Import Options - Interactive Editing\";", "<button data-pg=\"del\">Items Deleted from Database</button>", "Delete from model when model is unlocked", "Do not delete from model",
+                "const j = await hmRun(\"import_tables_file\", args, true);", "hmPost({tool: \"model_tables\", args: {rows: names}})", "function eteIdb() { if (program === \"etabs\" && P) return eteIdbChoose();" })
+                Check(html.Contains(part, StringComparison.Ordinal), "Interactive Database lacks " + part);
+        });
+
+        yield return ("extras: ETABS Design Select Design Groups and Design Load Combinations Selection as pictured (Design 14-16)", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            foreach (var part in new[] { "const groupsAll = [\"All\",", "dialog(what === \"groups\" ? name.replace(/ Design$/, \"\") : `Design Load Combinations Selection - ${name}`", "[[\"Design Combinations\", \"Strength\"], [\"Deflection Combinations\", \"Deflection\"]]",
+                "\"Choose Groups\" : \"Choose Combinations\"", "\"List of Groups\" : \"List of Combinations\"", "<button type=\"button\" data-show=\"${i}\" disabled>Show...</button>" })
+                Check(html.Contains(part, StringComparison.Ordinal), "the design selection forms lack " + part);
+        });
+
+        yield return ("extras: ETABS Shear Wall Design greys as pictured (Design 06, 08) and LLRF User Parameters unticks the default minimum factors (picture 92)", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            foreach (var part in new[] { "[\"Define General Pier Sections...\", \"m:etg:pierSections:shear_wall\", \"\", !piers]", "[\"View/Revise Pier Overwrites...\", a(\"pierOver\"), \"\", !walls]", "[\"Reset All Overwrites...\", a(\"resetOver\"), \"\", !piers]",
+                "s.single = 0.6; s.multiple = 0.4; s.defMin = false; q(d, \"#llDef\").checked = false;" })
+                Check(html.Contains(part, StringComparison.Ordinal), "viewer.html lacks " + part);
+        });
+
+        yield return ("extras: ETABS Staged Construction Tree's Tree Navigator is its own window and steps through operations (pictures LC 4e-4g)", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            foreach (var part in new[] { "nw = dialog(\"Tree Navigator\", `<div id=\"nvB\"></div>`, [], {width: 760, float: true});", "<span style=\"text-align:right\">Operation</span><input id=\"nvO\"",
+                "nw.querySelectorAll(\"[data-o]\").forEach(b => b.onclick", "let shut = new Set(), nav = false, at = 0, op = 0, nw = null;" })
+                Check(html.Contains(part, StringComparison.Ordinal), "the staged construction tree lacks " + part);
+        });
+
+        yield return ("extras: ETABS Options > Display Units is ETABS's grid as pictured (Display Units 1-9, Named Units Sets), and the forms follow it", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            foreach (var part in new[] { "if (program === \"etabs\") return etDisplayUnits();", "const d = dialog(\"Display Units\",", "<th>Item</th><th>Length<br>Unit</th><th>Force<br>Unit</th><th>Temperature<br>Unit</th><th>Units Label</th><th>Decimal<br>Places</th><th>Minimum<br>Significant Figures</th><th>Zero Tolerance</th>",
+                "[\"Mass\", \"ft\", \"lb\", \"\", \"F-s2/L\", 2, 1, \"5E-05\"]", "[\"Stress Input\", \"in\", \"lb\", \"\", \"F/L2\", 2, 1, \"5E-05\"]", "[\"Unitless Percent\", \"\", \"\", \"\", \"%\", 2, 1, \"5E-05\"]",
+                "[\"Consistent Units\",", "[\"US Defaults\",", "[\"Metric SI Defaults\",", "[\"Metric MKS Defaults\",", "dialog(\"Named Units Sets\",", "> Expand Form</label>", "> Use Architectural Dimensioning</label>",
+                "const set = program === \"etabs\" && (etDuKept() || {}).items, it = set && set[etDuItem[kind]];" })
+                Check(html.Contains(part, StringComparison.Ordinal), "Display Units lacks " + part);
+        });
+
+        yield return ("extras: ETABS Draw > Snap Options as pictured (four columns, Arch. Layer, increments as lists, OK/Close/Apply, its defaults)", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            foreach (var part in new[] { "${cb(\"joints\", \"Joints\")}${cb(\"lines\", \"Lines and Frames\")}${cb(\"mesh\", \"User Mesh Joints\")}${cb(\"ext\", \"Extensions\")}",
+                "${cb(\"grid\", \"Grid Intersections\")}${cb(\"perp\", \"Perpendicular Projections\")}${cb(\"fine\", \"Fine Grid\")}${cb(\"smart\", \"Intelligent Snaps\")}",
+                "(Imperial in Inches) Snap at length increments of", "(Metric in mm) Snap at length increments of", "(Degree) Snap at angle increments",
+                "incIn: true, lenIn: \"12; 6; 1; 0.25;\", incMm: true, lenMm: \"500; 100; 25; 5;\", incDeg: true, deg: \"1;\"", "selTol: 5, snapTol: 5",
+                "[[\"OK\", t => applySnap(t) !== false], [\"Close\"], [\"Apply\"," })
+                Check(html.Contains(part, StringComparison.Ordinal), "Snap Options lacks " + part);
+            Check(!html.Contains("Move Draft Helper Controls with Mouse", StringComparison.Ordinal), "Snap Options still has an item ETABS lacks");
+        });
+
+        yield return ("extras: ETABS Draw > Working Planes is ETABS's form as pictured (list, Click to:, Working Plane Data with Origin/Axis1/3rd Pt. and Pick)", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            foreach (var part in new[] { "[\"Working Planes...\", \"m:etwp\"]", "case \"etwp\": return etWorkingPlanes();", "const d = dialog(\"Working Planes\",", "<button id=\"wkA\">Add New Working Plane</button><button id=\"wkM\">Modify Selected Working Plane</button><button id=\"wkD\">Delete Selected Working Plane</button>",
+                "const rows = [[\"Origin\", [1, 0, 0]], [\"Axis1\", [0, 1, 0]], [\"3rd Pt.\", [0, 0, 1]]];", "<button id=\"wkP\">Pick three points for plane...</button>", "if (k === \"row\") return wpRowPicked(s.q);" })
+                Check(html.Contains(part, StringComparison.Ordinal), "Working Planes lacks " + part);
+        });
+
+        yield return ("extras: ETABS Draw > Draw Grids draws a grid line with its Properties of Object box (Grid System, Plan Offset Normal) as pictured", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            foreach (var part in new[] { "[\"Draw Grids\", \"d:grid\"]", "else if (k === \"grid\") rows = grid + row(`Plan Offset Normal, ${U}`, \"exO\", edxS.gridOff);", "return hmRun(\"add_grids\", {grids: [{label, direction: dir, coordinate: +at.toPrecision(12)}]});" })
+                Check(html.Contains(part, StringComparison.Ordinal), "Draw Grids lacks " + part);
+        });
+
+        yield return ("extras: ETABS Draw > Draw Wall Openings is a draw mode with Width, Height, Bottom and Left Distance and their locks, as pictured", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            foreach (var part in new[] { "[\"Draw Wall Openings (Plan, Elev, 3D)\", \"d:wopen\"]", "[[\"W\", \"Width\"], [\"H\", \"Height\"], [\"B\", \"Bottom Distance\"], [\"L\", \"Left Distance\"]]",
+                "return hmRun(\"add_wall_openings\", {openings: [{wall: fullName(wall), from: +from.toPrecision(12), sill: +sill.toPrecision(12), width: v.W, height: v.H}]});" })
+                Check(html.Contains(part, StringComparison.Ordinal), "Draw Wall Openings lacks " + part);
         });
     }
 }

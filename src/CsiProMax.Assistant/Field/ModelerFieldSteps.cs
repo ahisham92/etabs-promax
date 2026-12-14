@@ -1055,6 +1055,30 @@ public static class ModelerFieldSteps
         ctx.Tool("write_export_file", $$"""{"path":{{Q(obj)}},"text":"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n"}""", a =>
             FieldContext.Expect(File.Exists(obj) && File.ReadAllText(obj).Contains("f 1 2 3", StringComparison.Ordinal), "the .obj was not written: " + a.ToJsonString()), "tool write_export_file writes the page's geometry file");
         ctx.Refused("write_export_file", $$"""{"path":{{Q(Path.Combine(ctx.Folder, "CPM export check.exe"))}},"text":"x"}""", "writes only", "tool write_export_file says no to a file type it does not write");
+        // File > Capture Picture, Project Information, Comments and Log, Show Input/Output Text Files (ETABS 23.2 pictures
+        // 30-35, BL-BQ, 2026-12-14): the picture written as given, the project information and log kept with the model and
+        // read back, put back as they were, and the model's text file shown.
+        var bmp = Path.Combine(ctx.Folder, "CPM capture check.bmp");
+        ctx.Tool("write_picture_file", $$"""{"path":{{Q(bmp)}},"base64":"Qk0AAA=="}""", a =>
+            FieldContext.Expect(File.Exists(bmp) && File.ReadAllBytes(bmp).Length == 4, "the picture was not written: " + a.ToJsonString()), "tool write_picture_file writes the captured picture");
+        ctx.Refused("write_picture_file", $$"""{"path":{{Q(Path.Combine(ctx.Folder, "CPM capture check.exe"))}},"base64":"AA=="}""", "writes only", "tool write_picture_file says no to a file type it does not write");
+        var info = ProjectInformation.Read(modeler.Model); var log = ProjectInformation.Log(modeler.Model);
+        ctx.Tool("set_project_information", """{"fields":{"Client Name":"CPM client","CompanyName":"CPM company"}}""", _ => { });
+        ctx.Tool("project_information", "{}", a => FieldContext.Expect(a["fields"]!.AsArray().Any(f => f!["key"]!.GetValue<string>() == "ClientName" && f["value"]!.GetValue<string>() == "CPM client")
+            && CsiProMax.E2k.E2kWriter.Write(modeler.Model).Contains("COMPANYNAME  \"CPM company\"", StringComparison.Ordinal), "the project information did not read back: " + a.ToJsonString()), "tool project_information reads back what set_project_information wrote");
+        ctx.Tool("set_comments_and_log", """{"text":"CPM log check"}""", a => FieldContext.Expect(a["log"]?.GetValue<string>() == "CPM log check", "the log did not read back: " + a.ToJsonString()), "tool set_comments_and_log keeps the log with the model");
+        ctx.Tool("set_project_information", $$$"""{"fields":{"ClientName":{{{Q(info["ClientName"])}}},"CompanyName":{{{Q(info["CompanyName"])}}}}}""", _ => { }, "tool set_project_information puts the fields back");
+        ctx.Tool("set_comments_and_log", $$"""{"text":{{Q(log)}}}""", _ => { }, "tool set_comments_and_log puts the log back");
+        ctx.Tool("read_text_file", $$"""{"path":{{Q(e2k)}}}""", a => FieldContext.Expect(a["text"]!.GetValue<string>().Contains("$ END OF MODEL FILE", StringComparison.Ordinal), "the .e2k text was not given"), "tool read_text_file shows the model's text file");
+        // File > Create Report: Export Report to Word, and the report's XML contents file written and read back.
+        var docx = Path.Combine(ctx.Folder, "CPM export check report.docx");
+        ctx.Tool("write_report_file", $$"""{"path":{{Q(docx)}},"format":"word","title":"Project Report","content":"# 1 Structure Data\n\n| Story | Height |\n| --- | --- |\n| Story1 | 3 |"}""", a =>
+            FieldContext.Expect(File.Exists(docx) && new FileInfo(docx).Length > 1000, "the Word file was not written: " + a.ToJsonString()), "tool write_report_file writes the report to Word");
+        var contents = Path.Combine(ctx.Folder, "CPM export check report.xml");
+        ctx.Tool("write_report_file", $$"""{"path":{{Q(contents)}},"format":"xml","content":"<ReportContents Name=\"User Report 1\"><Item Name=\"Definitions/Loads/Load Patterns\" Include=\"Yes\"/></ReportContents>"}""", a =>
+            FieldContext.Expect(File.Exists(contents), "the contents file was not written: " + a.ToJsonString()), "tool write_report_file writes the report's XML contents file");
+        ctx.Tool("read_report_contents", $$"""{"path":{{Q(contents)}}}""", a =>
+            FieldContext.Expect((a["text"]?.GetValue<string>() ?? "").Contains("User Report 1", StringComparison.Ordinal), "the contents file did not read back: " + a.ToJsonString()), "tool read_report_contents reads the contents file back");
     }
 
     private static void Tables(FieldContext ctx, OfflineEtabs modeler)
@@ -1085,6 +1109,16 @@ public static class ModelerFieldSteps
                 while (line < Math.Min(b.Length, f.Length) && b[line] == f[line]) line++;
                 FieldContext.Expect(after == before, $"the workbook read back did not give the same model: {b.ElementAtOrDefault(line)} became {f.ElementAtOrDefault(line)}, near {string.Join(" ", b.Skip(Math.Max(0, line - 8)).Take(8))}");
             }, "tool import_tables_excel reads the workbook back into the same model");
+        // File > Import > Database Tables in Excel through the Import Tabular Database form (Add to Existing Model): with
+        // the Import Options set to keep what the model has, the model's own tables change nothing (pictures 40-45).
+        if (saved is not null)
+        {
+            var kept = CsiProMax.Model.ModelFile.ToJson(modeler.Model);
+            ctx.Tool("import_tables_file", $$$"""{"path":{{{Q(saved)}}},"mode":"add","options":{"objects_same_name":"ignore","other_same_name":"ignore","joints_same_location":"ignore","objects_same_location":"ignore"}}""", a =>
+                FieldContext.Expect(a["mode"]?.GetValue<string>() == "Add to Existing Model" && CsiProMax.Model.ModelFile.ToJson(modeler.Model) == kept,
+                    "adding the model's own tables, ignoring what it has, changed the model: " + a.ToJsonString()),
+                "tool import_tables_file adds the model's own tables to it and, ignoring what it has, changes nothing");
+        }
         ctx.Tool("export_tables_excel", $$"""{"name":"CPM field test SAP2000 tables","folder":{{Q(ctx.Folder)}},"format":"sap2000"}""", a =>
         {
             var path = a["saved"]?.GetValue<string>();

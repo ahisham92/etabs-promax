@@ -54,8 +54,8 @@ public static class HandTools
             """{"type":"object","required":["name"],"properties":{"name":{"type":"string"},"was":{"type":"string"},"points":{"type":"array","items":{"type":"array","items":{"type":"number"}},"description":"Three [x, y, z] points."},"frames":{"type":"array","items":{"type":"string"},"description":"Two frame names."},"frame":{"type":"string","description":"A frame's name, with 'point'."},"point":{"type":"array","items":{"type":"number"},"description":"[x, y, z], off the frame's line, with 'frame'."},"area":{"type":"string","description":"An area's name."}}}""",
             Ask.Changes, DefineWorkPlane, a => $"Define the work plane {Text(a, "name")}"),
         new("delete_definition",
-            "Deletes a material, frame section, slab or wall section, load pattern (with its loads and case), load case, function, combination or work plane. One still in use is not deleted, and the answer says what uses it.",
-            """{"type":"object","required":["kind","name"],"properties":{"kind":{"type":"string","enum":["material","frame_section","shell_section","load_pattern","load_case","function","combination","work_plane"]},"name":{"type":"string"}}}""",
+            "Deletes a material, frame section, slab or wall section, load pattern (with its loads and case), load case, function, combination, work plane or (SAP2000) a mass source other than the default. One still in use is not deleted, and the answer says what uses it.",
+            """{"type":"object","required":["kind","name"],"properties":{"kind":{"type":"string","enum":["material","frame_section","shell_section","load_pattern","load_case","function","combination","work_plane","mass_source"]},"name":{"type":"string"}}}""",
             Ask.Changes, DeleteDefinition, a => $"Delete {Text(a, "kind").Replace('_', ' ')} {Text(a, "name")}"),
         new("model_definitions",
             "Everything the Define forms show: stories, grids, materials, frame and slab/wall sections, load patterns, load cases and combinations with their cases and factors.",
@@ -624,6 +624,17 @@ public static class HandTools
                     EtabsLoadTables.Drop(m, "pattern", name); EtabsLoadTables.Drop(m, "case", name);
                     m.LineLoads.RemoveAll(l => l.Pattern == name); m.AreaLoads.RemoveAll(l => l.Pattern == name); m.PointLoads.RemoveAll(l => l.Pattern == name);
                     break;
+                case "mass_source":
+                {
+                    // SAP2000's Mass Source form deletes any but the Default Mass Source (pictured Define/Mass Source 1: Delete
+                    // greyed on the default); one a load case names stays.
+                    var sources = CsiProMax.Lateral.MassSource.All(m);
+                    var gone = sources.Find(x => x.Name == name) ?? throw new ToolInputException($"There is no mass source named '{name}'.");
+                    if (gone.IsDefault) throw new ToolInputException($"'{name}' is the default mass source: make another the default first.");
+                    InUse((m.DefinitionTables?.GetValueOrDefault("Load Case Definitions") ?? []).Count(r => r.GetValueOrDefault("MassSource") == name), "load cases");
+                    CsiProMax.Lateral.MassSource.WriteAll(m, sources.Where(x => x.Name != name).ToList());
+                    break;
+                }
                 case "combination":
                     // SAP2000 deletes a combination other combinations use and takes it out of them (its writer does the
                     // same: SdbEdits.DeleteCombination, PR 542); a combination read from SAP2000 names another as LOADCASE

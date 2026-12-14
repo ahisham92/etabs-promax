@@ -14,8 +14,12 @@ namespace CsiProMax.Assistant.Tools;
 /// ETABS). Each writes a copy: the model open in the Engine keeps its own file, name and units.
 /// - export_e2k: File > Export > ETABS .e2k Text File, in the units of ETABS's Consistent Units form.
 /// - export_tables_file: File > Export > ETABS Database Tables to Text / XML.
+/// - write_picture_file, project_information, set_project_information, set_comments_and_log, read_text_file:
+///   File > Capture Picture, Project Information, Comments and Log and Show Input/Output Text Files (2026-12-14).
 /// - write_export_file: the geometry files the Engine's page makes of the model it draws (.dxf, .igs, .stl, .obj,
 ///   .ifc, .sdnf, .html), written where Windows' Save As picker said.
+/// - write_report_file, read_report_contents: File > Create Report's Export Report to Word and the report's XML
+///   contents file, written and read back.
 /// </summary>
 public static class FileMenuTools
 {
@@ -32,14 +36,190 @@ public static class FileMenuTools
             """{"type":"object","required":["path"],"properties":{"path":{"type":"string"},"length":{"type":"string"},"force":{"type":"string"},"temperature":{"type":"string","enum":["F","C"]}}}""",
             Ask.Always, ExportE2k, a => $"Export the model to {Path.GetFileName(a.Text("path"))}"),
         new("export_tables_file",
-            "Writes the model's database tables to a file at 'path', as ETABS's File > Export > ETABS Database Tables to Text (format text: each table as TABLE: \"name\" then one line of Field=Value pairs per row) or to XML (format xml). 'tables' picks some by name (default every table with rows).", // ETABS itself
-            """{"type":"object","required":["path","format"],"properties":{"path":{"type":"string"},"format":{"type":"string","enum":["text","xml"]},"tables":{"type":"array","items":{"type":"string"}}}}""",
+            "Writes the model's database tables to a file at 'path', as ETABS's File > Export > ETABS Database Tables to Text (format text: each table as TABLE: \"name\" then one line of Field=Value pairs per row) or to XML (format xml). 'tables' picks some by name (default every table with rows). " + RowOptions, // ETABS itself
+            """{"type":"object","required":["path","format"],"properties":{"path":{"type":"string"},"format":{"type":"string","enum":["text","xml"]},"tables":{"type":"array","items":{"type":"string"}},""" + RowSchema + "}}",
             Ask.Always, ExportTables, a => $"Export the model's tables to {Path.GetFileName(a.Text("path"))}"),
         new("write_export_file",
             "Writes a file the Engine's page made of the model (File > Export: .dxf, .igs, .stl, .obj, .ifc, .sdnf, .html) at 'path'. Only those file types.",
             """{"type":"object","required":["path","text"],"properties":{"path":{"type":"string"},"text":{"type":"string"}}}""",
             Ask.Always, WriteExport, a => $"Write {Path.GetFileName(a.Text("path"))}"),
+        new("write_picture_file",
+            "Writes a picture the Engine's page took (File > Capture Picture: the screen, the Engine's window or its current view) at 'path', from 'base64' (the file's bytes, already in the file's format: .bmp, .dib, .jpg, .jpeg, .jpe, .jfif, .gif, .tif, .tiff, .png, .emf, .pdf; a .dxf comes as 'text'). Only those file types.",
+            """{"type":"object","required":["path"],"properties":{"path":{"type":"string"},"base64":{"type":"string"},"text":{"type":"string"}}}""",
+            Ask.Always, WritePicture, a => $"Write {Path.GetFileName(a.Text("path"))}"),
+        new("project_information",
+            "Reads the model's File > Project Information (every field by the program's table field key: ClientName, ProjectName, ProjectNum, CompanyName, CompanyLogo, Engineer, Checker, Supervisor, ModelGUID, ModelName, ModelDesc, RevisionNum, IssueNum; each with the label the form shows) and its File > Comments and Log text.",
+            """{"type":"object","properties":{}}""",
+            Ask.Never, ReadProjectInfo),
+        new("set_project_information",
+            "Sets fields of the model's File > Project Information: 'fields' maps a field key (ClientName, ProjectName, ProjectNum, CompanyName, CompanyLogo, Engineer, Checker, Supervisor, ModelName, ModelDesc, RevisionNum, IssueNum) or the label the form shows (\"Client Name\", \"Project Name\") to its text. Fields not given keep their values; Model GUID is the program's own and is not set.",
+            """{"type":"object","required":["fields"],"properties":{"fields":{"type":"object","additionalProperties":{"type":"string"}}}}""",
+            Ask.Changes, SetProjectInfo, a => "Change the model's project information"),
+        new("set_comments_and_log",
+            "Puts 'text' as the model's File > Comments and Log (one line per line; empty lines are left out). A line starting with $, or ENDCOMMENTS or END alone, is refused: the model's text file would read it as something else.",
+            """{"type":"object","required":["text"],"properties":{"text":{"type":"string"}}}""",
+            Ask.Changes, SetLog, a => "Change the model's comments and log"),
+        new("read_text_file",
+            "Reads a text file of the model (File > Show Input/Output Text Files: its .$et, .e2k, .LOG, .OUT, .txt and the like) at 'path' and gives its text. A file that is not text, or larger than 8 MB, is refused.",
+            """{"type":"object","required":["path"],"properties":{"path":{"type":"string"}}}""",
+            Ask.Never, ReadTextFile),
+        new("write_report_file",
+            "Writes a report the Engine's Report Viewer shows (File > Create Report) at 'path': format word, a Word file (.docx) of 'content' in Markdown under 'title' and 'subtitle' (Export Report to Word); format xml, the report's XML contents file (Create XML Contents File), 'content' the XML the page made, whose root is ReportContents.",
+            """{"type":"object","required":["path","format","content"],"properties":{"path":{"type":"string"},"format":{"type":"string","enum":["word","xml"]},"title":{"type":"string"},"subtitle":{"type":"string"},"content":{"type":"string"}}}""",
+            Ask.Always, WriteReport, a => $"Write the report to {Path.GetFileName(a.Text("path"))}"),
+        new("read_report_contents",
+            "Reads a report XML contents file (.xml) the Engine wrote (File > Create Report > Advanced > Add New From XML Contents File): gives its text when its root is ReportContents.",
+            """{"type":"object","required":["path"],"properties":{"path":{"type":"string"}}}""",
+            Ask.Never, ReadReportContents),
     ];
+
+    /// <summary>The Choose Tables form's options that pick rows (Load Patterns (Model Def.), Selection Only) and its
+    /// Open File After Export, as export_tables_file and export_tables_excel take them.</summary>
+    internal const string RowOptions =
+        "'load_patterns' keeps only the rows of those load patterns in the tables that are by load pattern (as the form's Load Patterns (Model Def.) pick); 'objects' (label@story, or a joint's label) keeps only the rows of those objects in the tables of objects (Selection Only), the definitions whole; 'open' opens the file after it is written (true, or \"word\" for Microsoft Word).";
+    internal const string RowSchema =
+        "\"load_patterns\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"objects\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"open\":{\"type\":[\"boolean\",\"string\"]}";
+
+    /// <summary>
+    /// The rows the Choose Tables form keeps (Ahmed 2026-12-14, pictures 70-73): with 'load_patterns', a table by load
+    /// pattern (a LoadPattern field, and Load Pattern Definitions by its Name) keeps the rows of those patterns only;
+    /// with 'objects' (Selection Only), a table of objects keeps the rows of those objects only: by label and story where
+    /// it has both, by label where it has only that (connectivity), with the points of the frames and areas kept.
+    /// Definitions stay whole. Without either, the tables are as they were.
+    /// </summary>
+    internal static List<ModelTable> Only(List<ModelTable> tables, JsonElement a)
+    {
+        var hasPatterns = a.ValueKind == JsonValueKind.Object && a.TryGetProperty("load_patterns", out var lp) && lp.ValueKind == JsonValueKind.Array;
+        var patterns = a.Texts("load_patterns").ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var hasObjects = a.ValueKind == JsonValueKind.Object && a.TryGetProperty("objects", out var ob) && ob.ValueKind == JsonValueKind.Array;
+        var objects = a.Texts("objects").Where(x => x.Length > 0).ToList();
+        if (!hasPatterns && !hasObjects) return tables;
+        var both = objects.Where(x => x.LastIndexOf('@') > 0).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var bare = objects.Where(x => x.LastIndexOf('@') <= 0).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var labels = objects.Select(x => x.LastIndexOf('@') is var at && at > 0 ? x[..at] : x).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        static string Cell(List<string> row, int i) => i >= 0 && i < row.Count ? row[i] : "";
+        // The points of the frames and areas kept go with them, as the Point Object Connectivity rows they stand on.
+        var points = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (hasObjects)
+            foreach (var t in tables)
+            {
+                int label = t.Field("Label"), i = t.Field("PointI"), j = t.Field("PointJ"), list = t.Field("Points");
+                if (label < 0 || t.Field("Story") >= 0 || (i < 0 && list < 0)) continue;
+                foreach (var row in t.Rows.Where(r => labels.Contains(Cell(r, label))))
+                {
+                    if (i >= 0) { points.Add(Cell(row, i)); points.Add(Cell(row, j)); }
+                    if (list >= 0) foreach (var p in Cell(row, list).Split(' ', StringSplitOptions.RemoveEmptyEntries)) points.Add(p);
+                }
+            }
+        return tables.Select(t =>
+        {
+            var rows = t.Rows;
+            var pattern = t.Field("LoadPattern") is var lpi && lpi >= 0 ? lpi : t.Name == ModelTables.Patterns ? t.Field("Name") : -1;
+            if (hasPatterns && pattern >= 0) rows = rows.Where(r => patterns.Contains(Cell(r, pattern))).ToList();
+            int story = t.Field("Story"), label = t.Field("Label");
+            if (hasObjects && label >= 0)
+                rows = story >= 0
+                    ? rows.Where(r => both.Contains(Cell(r, label) + "@" + Cell(r, story)) || bare.Contains(Cell(r, label))).ToList()
+                    : rows.Where(r => labels.Contains(Cell(r, label)) || (t.Name == ModelTables.Points && points.Contains(Cell(r, label)))).ToList();
+            return ReferenceEquals(rows, t.Rows) ? t : t with { Rows = rows };
+        }).ToList();
+    }
+
+    /// <summary>Open File After Export: the file in the program Windows opens it with, or in Microsoft Word ('open'
+    /// "word", the Text form's Use Microsoft Word). Says whether it was opened.</summary>
+    internal static JsonNode? Open(string path, JsonElement a)
+    {
+        if (a.ValueKind != JsonValueKind.Object || !a.TryGetProperty("open", out var o)) return null;
+        var word = o.ValueKind == JsonValueKind.String && o.GetString()!.Equals("word", StringComparison.OrdinalIgnoreCase);
+        if (!word && o.ValueKind != JsonValueKind.True && !(o.ValueKind == JsonValueKind.String && o.GetString()!.Length > 0 && !o.GetString()!.Equals("false", StringComparison.OrdinalIgnoreCase))) return null;
+        if (!OperatingSystem.IsWindows()) return "not opened: this is not Windows";
+        try
+        {
+            System.Diagnostics.Process.Start(word ? new System.Diagnostics.ProcessStartInfo("winword.exe", $"\"{path}\"") { UseShellExecute = true }
+                : new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true })?.Dispose();
+            return word ? "opened in Microsoft Word" : "opened";
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or FileNotFoundException)
+        { return "not opened: " + ex.Message; }
+    }
+
+    /// <summary>The files write_picture_file may write: File > Capture Picture's types, nothing else.</summary>
+    public static readonly string[] PictureExtensions = [".bmp", ".dib", ".jpg", ".jpeg", ".jpe", ".jfif", ".gif", ".tif", ".tiff", ".png", ".emf", ".pdf", ".dxf"];
+
+    private static JsonNode WritePicture(JsonElement a, ICsiLink e)
+    {
+        Offline(e);
+        var path = FilePath(a, "");
+        var ext = Path.GetExtension(path).ToLowerInvariant();
+        if (!PictureExtensions.Contains(ext)) throw new ToolInputException($"write_picture_file writes only {string.Join(", ", PictureExtensions)} files, not {(ext.Length > 0 ? ext : "a file with no extension")}.");
+        byte[] bytes;
+        var b64 = a.Text("base64");
+        if (b64.Length > 0)
+        {
+            var comma = b64.IndexOf(',');
+            if (b64.StartsWith("data:", StringComparison.OrdinalIgnoreCase) && comma > 0) b64 = b64[(comma + 1)..];
+            try { bytes = Convert.FromBase64String(b64); }
+            catch (FormatException) { throw new ToolInputException("'base64' is not base64 text."); }
+        }
+        else bytes = Encoding.ASCII.GetBytes(a.Need("text"));
+        if (bytes.Length == 0) throw new ToolInputException("The picture is empty.");
+        Write(path, p => File.WriteAllBytes(p, bytes));
+        return new JsonObject { ["saved"] = path, ["bytes"] = bytes.Length };
+    }
+
+    private static JsonNode ReadProjectInfo(JsonElement a, ICsiLink e)
+    {
+        var m = Offline(e).Model;
+        var values = ProjectInformation.Read(m);
+        return new JsonObject
+        {
+            ["fields"] = new JsonArray(ProjectInformation.Fields.Select(f => (JsonNode)new JsonObject
+            {
+                ["group"] = f.Group, ["label"] = f.Label, ["key"] = f.Key, ["value"] = values[f.Key],
+            }).ToArray()),
+            ["log"] = ProjectInformation.Log(m),
+        };
+    }
+
+    private static JsonNode SetProjectInfo(JsonElement a, ICsiLink e)
+    {
+        var o = Offline(e);
+        if (!a.TryGetProperty("fields", out var f) || f.ValueKind != JsonValueKind.Object) throw new ToolInputException("'fields' is an object of field and text.");
+        var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var p in f.EnumerateObject())
+        {
+            if (ProjectInformation.KeyOf(p.Name) is null) throw new ToolInputException($"'{p.Name}' is not a Project Information field. The fields: {string.Join(", ", ProjectInformation.Fields.Select(x => x.Key))}.");
+            values[p.Name] = p.Value.ValueKind == JsonValueKind.String ? p.Value.GetString() ?? "" : p.Value.ToString();
+        }
+        o.Edit(m => { ProjectInformation.Set(m, values); return 0; });
+        return ReadProjectInfo(a, e);
+    }
+
+    private static JsonNode SetLog(JsonElement a, ICsiLink e)
+    {
+        var o = Offline(e);
+        if (!a.TryGetProperty("text", out var t) || t.ValueKind != JsonValueKind.String) throw new ToolInputException("'text' is the comments and log text.");
+        try { ProjectInformation.SetLog(new StructuralModel(), t.GetString() ?? ""); }
+        catch (ArgumentException ex) { throw new ToolInputException(ex.Message); }
+        o.Edit(m => { ProjectInformation.SetLog(m, t.GetString() ?? ""); return 0; });
+        return new JsonObject { ["log"] = ProjectInformation.Log(o.Model) };
+    }
+
+    /// <summary>The largest file read_text_file reads.</summary>
+    public const long TextFileLimit = 8 * 1024 * 1024;
+
+    private static JsonNode ReadTextFile(JsonElement a, ICsiLink e)
+    {
+        var path = FilePath(a, "");
+        if (!File.Exists(path)) throw new ToolInputException($"There is no file at {path}.");
+        var size = new FileInfo(path).Length;
+        if (size > TextFileLimit) throw new ToolInputException($"{Path.GetFileName(path)} is {size / 1048576.0:0.#} MB; only text files up to 8 MB are shown.");
+        byte[] bytes;
+        try { bytes = File.ReadAllBytes(path); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { throw new EtabsException($"{path} could not be read: {ex.Message}"); }
+        if (bytes.Take(8192).Contains((byte)0)) throw new ToolInputException($"{Path.GetFileName(path)} is not a text file.");
+        return new JsonObject { ["path"] = path, ["text"] = Encoding.UTF8.GetString(bytes), ["bytes"] = bytes.Length };
+    }
 
     private static string FilePath(JsonElement a, string ext)
     {
@@ -98,9 +278,11 @@ public static class FileMenuTools
         var o = Offline(e);
         var xml = a.Text("format").Equals("xml", StringComparison.OrdinalIgnoreCase);
         var path = FilePath(a, xml ? ".xml" : ".txt");
-        var tables = Tables(o.ForSave, a);
+        var tables = Only(Tables(o.ForSave, a), a);
         Write(path, p => File.WriteAllText(p, xml ? Xml(o.Model.Title, tables) : Text(Path.GetFileName(path), tables), new UTF8Encoding(false)));
-        return new JsonObject { ["saved"] = path, ["tables"] = new JsonArray(tables.Select(x => (JsonNode)new JsonObject { ["name"] = x.Name, ["rows"] = x.Rows.Count }).ToArray()) };
+        var answer = new JsonObject { ["saved"] = path, ["tables"] = new JsonArray(tables.Select(x => (JsonNode)new JsonObject { ["name"] = x.Name, ["rows"] = x.Rows.Count }).ToArray()) };
+        if (Open(path, a) is { } opened) answer["opened"] = opened;
+        return answer;
     }
 
     /// <summary>CSI's text table layout (as in .$et and .s2k files): TABLE: "name", then one line per row of Field=Value.</summary>
@@ -150,7 +332,90 @@ public static class FileMenuTools
         var ext = Path.GetExtension(path).ToLowerInvariant();
         if (!GeometryExtensions.Contains(ext)) throw new ToolInputException($"write_export_file writes only {string.Join(", ", GeometryExtensions)} files, not {(ext.Length > 0 ? ext : "a file with no extension")}.");
         var text = a.Need("text");
-        Write(path, p => File.WriteAllText(p, text, new UTF8Encoding(false)));
+        // A .dwg is binary: the page gives the drawing as DXF text (ETABS's Drawing Generator writes .DXF or .DWG), and
+        // ACadSharp writes it out as a DWG.
+        if (ext == ".dwg") Write(path, p => DxfToDwg(text, p));
+        else Write(path, p => File.WriteAllText(p, text, new UTF8Encoding(false)));
         return new JsonObject { ["saved"] = path, ["bytes"] = new FileInfo(path).Length };
+    }
+
+    /// <summary>Writes DXF text as a DWG file (AutoCAD 2004 format).</summary>
+    public static void DxfToDwg(string dxf, string path)
+    {
+        ACadSharp.CadDocument doc;
+        try
+        {
+            using var ms = new MemoryStream(Encoding.UTF8.GetBytes(dxf));
+            using var reader = new ACadSharp.IO.DxfReader(ms);
+            doc = reader.Read();
+        }
+        catch (Exception ex)
+        { throw new ToolInputException("The drawing for the .dwg is not DXF text that can be read: " + ex.Message); }
+        // The page's DXF is R12 (no styles or block records); a new document carries AutoCAD's defaults, and the page's
+        // entities (lines, texts, points, 3D faces) are copied into it on their layers.
+        var dwg = new ACadSharp.CadDocument(ACadSharp.ACadVersion.AC1018);
+        ACadSharp.Tables.Layer LayerOf(string name)
+        {
+            if (dwg.Layers.TryGetValue(name, out var have)) return have;
+            var made = new ACadSharp.Tables.Layer(name);
+            dwg.Layers.Add(made);
+            return made;
+        }
+        foreach (var e in doc.Entities)
+        {
+            ACadSharp.Entities.Entity? copy = e switch
+            {
+                ACadSharp.Entities.Line l => new ACadSharp.Entities.Line { StartPoint = l.StartPoint, EndPoint = l.EndPoint },
+                ACadSharp.Entities.TextEntity t => new ACadSharp.Entities.TextEntity { InsertPoint = t.InsertPoint, AlignmentPoint = t.AlignmentPoint, Height = t.Height, Value = t.Value, Rotation = t.Rotation, HorizontalAlignment = t.HorizontalAlignment },
+                ACadSharp.Entities.Point pt => new ACadSharp.Entities.Point { Location = pt.Location },
+                ACadSharp.Entities.Face3D f => new ACadSharp.Entities.Face3D { FirstCorner = f.FirstCorner, SecondCorner = f.SecondCorner, ThirdCorner = f.ThirdCorner, FourthCorner = f.FourthCorner },
+                _ => null,
+            };
+            if (copy is null) continue;
+            copy.Layer = LayerOf(e.Layer?.Name ?? "0");
+            dwg.Entities.Add(copy);
+        }
+        using var writer = new ACadSharp.IO.DwgWriter(path, dwg);
+        writer.Write();
+    }
+
+    /// <summary>The root element of the report contents file the Engine writes and reads back.</summary>
+    public const string ReportContentsRoot = "ReportContents";
+
+    /// <summary>File > Create Report: Export Report to Word (.docx from the report's Markdown) and Create XML Contents
+    /// File (.xml, the report's items, checked to be XML with the Engine's root before it is written).</summary>
+    private static JsonNode WriteReport(JsonElement a, ICsiLink e)
+    {
+        Offline(e);
+        var word = a.Need("format").Equals("word", StringComparison.OrdinalIgnoreCase);
+        if (!word && !a.Need("format").Equals("xml", StringComparison.OrdinalIgnoreCase)) throw new ToolInputException("'format' is word or xml.");
+        var path = FilePath(a, word ? ".docx" : ".xml");
+        var content = a.Need("content");
+        if (word) Write(path, p => CsiProMax.Tools.OfficeDocx.Write(p, a.Text("title"), a.Text("subtitle"), content, false));
+        else
+        {
+            System.Xml.Linq.XDocument doc;
+            try { doc = System.Xml.Linq.XDocument.Parse(content); }
+            catch (XmlException ex) { throw new ToolInputException("The report contents are not XML: " + ex.Message); }
+            if (doc.Root?.Name.LocalName != ReportContentsRoot) throw new ToolInputException($"The report contents' root is {ReportContentsRoot}.");
+            Write(path, p => File.WriteAllText(p, content, new UTF8Encoding(false)));
+        }
+        return new JsonObject { ["saved"] = path, ["bytes"] = new FileInfo(path).Length };
+    }
+
+    private static JsonNode ReadReportContents(JsonElement a, ICsiLink e)
+    {
+        Offline(e);
+        var path = FilePath(a, "");
+        if (!File.Exists(path)) throw new ToolInputException($"{path} was not found.");
+        string text;
+        try { text = File.ReadAllText(path); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { throw new EtabsException($"{path} could not be read: {ex.Message}"); }
+        System.Xml.Linq.XDocument doc;
+        try { doc = System.Xml.Linq.XDocument.Parse(text); }
+        catch (XmlException ex) { throw new ToolInputException($"{Path.GetFileName(path)} is not XML: {ex.Message}"); }
+        if (doc.Root?.Name.LocalName != ReportContentsRoot)
+            throw new ToolInputException($"{Path.GetFileName(path)} is not a report contents file the Engine wrote (its root is {doc.Root?.Name.LocalName}, not {ReportContentsRoot}).");
+        return new JsonObject { ["path"] = path, ["text"] = text };
     }
 }

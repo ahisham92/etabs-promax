@@ -215,7 +215,10 @@ static class FileTypeTests
             })
                 Check(html.Contains(part, StringComparison.Ordinal), "viewer.html lacks: " + part);
             var filter = html[html.IndexOf("function modelFilter", StringComparison.Ordinal)..html.IndexOf("const modelFolder", StringComparison.Ordinal)];
-            Check(!filter.Contains("All files", StringComparison.Ordinal) && !filter.Contains("Object.values(progText)", StringComparison.Ordinal), "File > Open offers other programs' files (Ahmed: only that program's files)");
+            // ETABS 23.2's own Open Model File has "All files (*.*)" (pictures 11 and 12, Ahmed 2026-12-14: identical to ETABS);
+            // the first entry still shows only the program's own files, and SAP2000 and SAFE keep theirs.
+            Check(!filter[filter.LastIndexOf("return `", StringComparison.Ordinal)..].Contains("All files", StringComparison.Ordinal) && filter.Contains("if (k === \"etabs\") return `${L} Model Files (*.${progFile[k]})|${extList(own)}|All files (*.*)|*.*`;", StringComparison.Ordinal)
+                && !filter.Contains("Object.values(progText)", StringComparison.Ordinal), "File > Open offers other programs' files (Ahmed: only that program's files; ETABS's All files as pictured)");
             var open = html[html.IndexOf("async function hmOpenFile", StringComparison.Ordinal)..html.IndexOf("function hmOpenTyped", StringComparison.Ordinal)];
             Check(!open.Contains("alert(", StringComparison.Ordinal) && !open.Contains("confirm(", StringComparison.Ordinal), "a browser alert or confirm asks");
             Check(open.Contains("dialog(\"Open Model\"", StringComparison.Ordinal), "the question is not in the page's own form");
