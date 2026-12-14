@@ -31,9 +31,10 @@ public sealed partial class EdbEdits
     /// <summary>
     /// A SAFE 20.1 strip's design overwrites (S_PTStressCheckData of 39 fields): Design in field 29, Ignore PT in 30 and
     /// the LLRF in 31, as SAFE 20.1 saved CSA5 of its RC-PN example (Ehab's table saves strip-ov-design, -ignorept and
-    /// -llrf, 2026-12-14: one field each, nothing else of the record changed). Its design type change also moved station
-    /// marks of the strips crossing it (strip-ov-type: four stations 7 to 6), which no save explains yet, so a new design
-    /// type, layer or rebar material is refused by name.
+    /// -llrf, 2026-12-14: one field each, nothing else of the record changed). Column to Middle or back is field 3 alone
+    /// when no strip of the other layer is in the file (strip-nocross pair); with one, SAFE also moved station marks of
+    /// the strips crossing it (strip-ov-type: four stations 7 to 6), which no save explains yet, so that, No Design, a
+    /// new layer and a new rebar material are refused by name.
     /// </summary>
     void SetSafe20StripOverwrites(List<Value> f, string name, bool layerB, double llrf, string rebarMaterial, string designType, bool design, bool ignorePT)
     {
@@ -45,8 +46,13 @@ public sealed partial class EdbEdits
         if (f[14].Number < 1 || f[14].Number > materials.Count || materials[(int)f[14].Number - 1].Field("Name")?.Text != rebarMaterial)
             throw Refused($"strip {name} given rebar material {rebarMaterial} in SAFE 20.1's own file (no save shows it yet)");
         var type = designType switch { "No Design" => 0, "Column" => 1, "Middle" => 2, _ => -1 };
-        if (type != f[StripDesignType].Number)
-            throw Refused($"strip {name} made {designType} in SAFE 20.1's own file (SAFE 20.1 also moves the crossing strips' station marks, which no save explains yet)");
+        // A new design type with no strip of the other layer in the file (nothing crosses it) is field 3 alone, as Ehab's
+        // strip-nocross-base/-type pair showed (CSA5 Column to Middle, 2026-12-14). With strips of the other layer, SAFE
+        // 20.1 also moved station marks of the strips crossing it (strip-ov-type), which no save explains yet.
+        var otherLayer = List(ObjectsSection, StripList, "strips").Any(x => x.Items is { Count: > StripLayer } g && g[StripLayer].Number is (1 or 2) && g[StripLayer].Number != f[StripLayer].Number);
+        if (type != f[StripDesignType].Number && (type < 1 || f[StripDesignType].Number < 1 || otherLayer))
+            throw Refused($"strip {name} made {designType} in SAFE 20.1's own file{(otherLayer ? " (SAFE 20.1 also moves the station marks of the strips crossing it, which no save explains yet)" : " (no save shows it yet)")}");
+        f[StripDesignType].Number = type;
         if (type == 0 && design) throw Refused($"strip design type No Design with Design Yes; no save of the program's own shows it yet");
         f[Design].Number = design ? 1 : 0;
         f[IgnorePT].Number = design && ignorePT ? 1 : 0;

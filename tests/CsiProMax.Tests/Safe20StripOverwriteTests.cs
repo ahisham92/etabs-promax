@@ -53,7 +53,24 @@ static class Safe20StripOverwriteTests
                 finally { File.Delete(output); }
             });
 
-        yield return ("safe20 strip overwrites: a new design type is refused by name (SAFE 20.1 also moves crossing strips' marks)", () =>
+        yield return ("safe20 strip overwrites: CSA5 made a Middle Strip with nothing crossing it, as SAFE 20.1 saved strip-nocross-type", () =>
+        {
+            var (from, theirs) = (Path.Combine(folder, "strip-nocross-base.FDB"), Path.Combine(folder, "strip-nocross-type.FDB"));
+            if (!File.Exists(from) || !File.Exists(theirs)) return;
+            var text = E2kWriter.Write(EdbSave.Open(from));
+            Check(text.Contains(Base, StringComparison.Ordinal), "CSA5 does not read as Column in strip-nocross-base");
+            var output = Path.Combine(Path.GetTempPath(), "cpm-safe20-strip-nocross-type.FDB");
+            try
+            {
+                var r = EdbSave.Save(from, E2kReader.Read(text.Replace(Base, Base.Replace("\"Column\"", "\"Middle\""))), output);
+                Check(r.Written, "not written: " + string.Join(" | ", r.Refused));
+                var diffs = ProgramFileDiff.Of(ProgramModel.Open(output), ProgramModel.Open(theirs), new HashSet<int> { 9, 10, 11 });
+                Check(diffs.Count == 0, string.Join(" | ", diffs.Take(6).Select(d => $"{d.Section} {d.Path}: {d.Ours} / {d.Theirs}")));
+            }
+            finally { File.Delete(output); }
+        });
+
+        yield return ("safe20 strip overwrites: a new design type with crossing strips is refused by name (SAFE 20.1 also moves their marks)", () =>
         {
             var text = E2kWriter.Write(EdbSave.Open(start)).Replace(Base, Base.Replace("\"Column\"", "\"Middle\""));
             var output = Path.Combine(Path.GetTempPath(), "cpm-safe20-strip-ov-type.FDB");
