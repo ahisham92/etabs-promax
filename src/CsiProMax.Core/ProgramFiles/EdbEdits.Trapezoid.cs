@@ -11,6 +11,10 @@ public sealed partial class EdbEdits
 {
     const int TrapezoidShape = 62;
 
+    /// <summary>Trapezoids are refused until their J and As3 are the program's own (Ahmed 2026-12-14). Only
+    /// tests turn it off, to measure the fit against the program's saves.</summary>
+    public static bool TrapezoidRefused { get; set; } = true;
+
     /// <summary>
     /// Adds a concrete trapezoid (depth, top width, bottom width) as a copy of a concrete column rectangle with an outline
     /// and bars (COL400 in the samples): shape 62, the bottom width in field 17, field 62 at 0 and 93 at 1, the outline's four
@@ -20,7 +24,7 @@ public sealed partial class EdbEdits
     /// away, which moves Z33 in the 9th digit); shear areas as I² over 50 equal strips of Q at the strip's centre squared
     /// times its height over its mean width (matches all of K04 to the 15th digit, the definitions thread 2026-12-05).
     /// The torsion constant is NOT ETABS's: its mesh for a trapezoid is not known, so the warping function on a mapped
-    /// mesh of about 470 four-node elements is used, within 8e-5 of ETABS on K04 (Ahmed accepted the gap, 2026-12-05).
+    /// mesh of about 470 four-node elements is used, within 8e-5 of ETABS on K04 (accepted 2026-12-05, withdrawn 2026-12-14: refused until exact).
     /// A wider bottom: everything matches K05 (W1-W6) but J (within 4e-3, W6 narrowest top worst) and As3 when the top is over half the bottom, where ETABS's value is
     /// up to 0.27% below the strip rule's (W1, W2, W3, W5, K04's T4; its rule is not known; written with the strip rule,
     /// 2026-12-05). A section stronger about axis 2
@@ -28,6 +32,9 @@ public sealed partial class EdbEdits
     /// </summary>
     public void AddTrapezoidSection(string name, string like, double depth, double top, double bottom)
     {
+        // Refused until the torsion constant and the wider-bottom As3 are the program's own (Ahmed 2026-12-14 22:48 UTC: "we
+        // need everything to be identical"; the gap accepted 2026-12-05 is withdrawn).
+        if (TrapezoidRefused) throw Refused($"trapezoid {name}, whose torsion constant (and As3 with a wider bottom) is not yet the program's own");
         var sections = Model.Section(PropertiesSection).Field("FrameSections")?.Items ?? throw NoTemplate("the frame section list");
         if (sections.Any(s => s.Field("Name")?.Text == name)) throw Refused($"a second frame section named {name}");
         var sibling = sections.FirstOrDefault(s => s.Field("Name")?.Text == like) ?? throw new InvalidDataException($"The model has no frame section {like}.");
