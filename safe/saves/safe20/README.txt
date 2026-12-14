@@ -16,4 +16,4 @@ by SAFE 20.1 with no change. Each other file is the base plus one API call, then
 
 No .f2k beside them: not made tonight (the PC screen was locked).
 Not made: a group rename (SAFE 20.1's wGroup has no ChangeName) and strip overwrites (SAFE 20.1's API has no
-design-strip overwrite call; cDesignStrip has only SetGUID).
+design-strip overwrite call; its only Set call on cDesignStrip is SetGUID).
