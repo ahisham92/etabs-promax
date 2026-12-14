@@ -341,7 +341,7 @@ public static partial class EdbModel
         // A spline whose other fields are not 0 (its tension unlearnt) and other types are not written out.
         void LineCurves()
         {
-            static string? Type(Value c) => c.Items![0].Number switch { 1 => "Circular Curve", 2 => "Multilinear Curve", 4 when c.Items[1].Number == 0 && c.Items[2].Number == 0 => "Spline Curve", _ => null };
+            static string? Type(Value c) => c.Items![0].Number switch { 1 => "Circular Curve", 2 => "Multilinear Curve", 3 when c.Items[1].Number == 0 && c.Items[2].Number == 0 => "Bezier Curve", 4 when c.Items[1].Number == 0 && c.Items[2].Number == 0 => "Spline Curve", _ => null };
             var curved = frames.Where(f => f.Field("Curve") is { Items: { Count: > 6 } c } cv && Type(cv) is not null && c[3].Number >= 3 && c[4].Items?.Count == c[3].Number).ToList();
             if (curved.Count == 0) return;
             Heading("LINE CURVE DATA");
@@ -451,7 +451,7 @@ public static partial class EdbModel
         // to k + 1), then the curve's type and points as a frame's (LineCurves).
         void AreaCurves()
         {
-            static string? Type(Value c) => c.Items![0].Number switch { 1 => "Circular Curve", 2 => "Multilinear Curve", 4 when c.Items[1].Number == 0 && c.Items[2].Number == 0 => "Spline Curve", _ => null };
+            static string? Type(Value c) => c.Items![0].Number switch { 1 => "Circular Curve", 2 => "Multilinear Curve", 3 when c.Items[1].Number == 0 && c.Items[2].Number == 0 => "Bezier Curve", 4 when c.Items[1].Number == 0 && c.Items[2].Number == 0 => "Spline Curve", _ => null };
             var any = false;
             foreach (var s in shells4)
             {

@@ -185,7 +185,9 @@ public static class PropertyDefs
         var def = Shape(shape) ?? throw new ArgumentException($"There is no section shape '{shape}'. Shapes: {string.Join(", ", Shapes.Select(s => s.Name))}.");
         Name(name, "frame section");
         var mat = m.Materials.Find(x => x.Name == material) ?? throw new ArgumentException($"There is no material '{material}'.");
-        if (def.Concrete != mat.IsConcrete && !(def.Name == "Steel Rod" || def.Name == "Steel Pipe" && mat.Type == "Aluminum"))
+        // SAP2000's concrete Tube is its Box/Tube shape in a concrete material (P10 CPM-CTUBE, 2026-12-14).
+        var sapConcreteTube = def.Name == "Steel Tube" && mat.IsConcrete && string.Equals(m.Source?.Program, "sap2000", StringComparison.OrdinalIgnoreCase);
+        if (def.Concrete != mat.IsConcrete && !(def.Name == "Steel Rod" || def.Name == "Steel Pipe" && mat.Type == "Aluminum" || sapConcreteTube))
             throw new ArgumentException($"{def.Name} is a {(def.Concrete ? "concrete" : "steel")} shape; {material} is {mat.Type}.");
         var old = m.FrameSections.Find(x => x.Name == (was ?? name));
         if (was is not null && old is null) throw new ArgumentException($"There is no frame section '{was}'.");

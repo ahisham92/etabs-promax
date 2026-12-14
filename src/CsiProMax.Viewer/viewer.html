@@ -11513,7 +11513,8 @@ function hmSapAssignMenu() {
     it("Assign to Group...", "group", "Ctrl+Shift+G"), 0,
     [...it("Update All Generated Hinge Properties", "updateHinges"), true], 0,
     it("Clear Display of Assigns", "clearDisplay"), 0,
-    it("Copy Assigns", "copy"), ["Paste Assigns", "m:sapa:paste", "", !hm.copiedAssigns]];
+    it("Copy Assigns", "copy"), ["Paste Assigns", [[...it("Joint...", "pasteJ"), !sapCopied("j")], [...it("Frame/Cable/Tendon...", "pasteF"), !sapCopied("f")], [...it("Area...", "pasteA"), !sapCopied("a")],
+      [...it("Solid...", "pasteS"), true], [...it("Link...", "pasteL"), true]], "", !hm.copiedAssigns]];
 }
 // Its last items, from Joint Patterns to Paste Assigns.
 const hmSapAssignTail = () => { const all = hmSapAssignMenu(); return all.slice(all.findIndex(x => x && x[1] === "m:sapa:jPatterns")); };
@@ -13036,7 +13037,72 @@ async function hmSapPasteAssigns() {
   else j = await hmRun("assign_joint_data", {objects: to, restraint: String(o.restraint || "").split(/[\s,]+/).filter(Boolean), spring: o.spring || "", tables}, true);
   sapDone(j);
 }
-Object.assign(hmSapAssignForms, {jPatterns: () => hmSapAssignJointPatterns(), group: () => hmSapAssignGroups(), clearDisplay: () => hmSapClearAssignDisplay(), copy: () => hmSapCopyAssigns(), paste: () => hmSapPasteAssigns()});
+// SAP2000 26.3's Assign > Paste Assigns submenu (pictured 2026-12-14: Assign/Paste Assigns submenu): Joint, Frame/Cable/
+// Tendon, Area, Solid and Link, only the copied object's kind on. Frame/Cable/Tendon opens "Frame Assigns Paste Options
+// (Copied From Frame ...)" (Assign/Frame Assigns Paste Options): Frame Assigns, Frame/Cable/Tnd Loads, Selected Load
+// Patterns and Groups, every box unticked and OK greyed until one is ticked. Each box pastes the fields or SAP2000's own
+// tables it names; loads go in the load patterns picked under Select Load.
+const sapCopied = k => !!(hm.copiedAssigns && hm.copiedAssigns.kind === k);
+const sapPasteFrame = {
+  assigns: [["Sections", ["section"]], ["Property Modifiers", ["modifiers"]], ["Releases", ["release_i", "release_j", "partial_fixity"]], ["Local Axes", ["angle", /^Frame Local Axes Assignments/]],
+    ["Cardinal Point/Mirror", ["cardinal", /^Frame Insertion Point/]], ["Joint Offsets", [/^Frame Insertion Point/]], ["Offsets (Length)", ["offset_i", "offset_j", "rigid_zone", /^Frame Offset Along Length/]], ["End Skews", [/^Frame End Skew/]],
+    ["Load Transfer Options", [/^Frame Load Transfer/]], ["Output Stations", [/^Frame Output Station/]], ["P-Delta Force", [/^Frame P-Delta Force/]], ["T/C Limits", [/^Frame Tension And Compression|^Frame T\/C/i]],
+    ["NL Hinges", ["hinges", /^Frame Hinge Assigns/]], ["Springs", ["spring", /^Frame Spring Assignments/]], ["Added Mass", [/^Frame Added Mass/]], ["Subdivision", [/^Frame Auto Mesh/]], ["Material Temps", [/^Frame Material Temperatures/]], ["Fireproofing", [/^Frame Fireproofing/]]],
+  loads: [["Gravity", [/^Frame Loads - Gravity/]], ["Point", ["load:POINTF", "load:POINTM"]], ["Distributed", ["load:UNIFF", "load:UNIFM", "load:TRAPF", "load:TRAPM"]], ["Temperature", ["load:TEMP"]], ["Strain", [/^Frame Loads - Strain/]],
+    ["Deformation", [/^Frame Loads - Deformation/]], ["Target Force", [/^Frame Loads - Target Force/]], ["Tendon Loads", [/^Tendon Loads/]], ["Wave Parameter", [/Auto Wave Loads - Frame/]], ["Open Struct Wind", [/^Frame Loads - Open Structure Wind|Auto Wind Loads - Frame/]], ["Veh Resp Comp", [/Vehicle Response Comp/i]]]};
+async function hmSapPasteFrame() {
+  const c = sapCopied("f") ? hm.copiedAssigns : null;
+  if (!c) return hmSay("Copy the assignments of one frame first (Assign > Copy Assigns).", true);
+  const defs = await hmDefs(), pats = (defs.load_patterns || []).map(p => p.name || p), groups = (((await hmRun("structure_definitions", {}, true)).result || {}).groups || []).map(g => g.name).filter(n => n !== "ALL");
+  let picked = [...pats], gpick = [];
+  const col = (items, g) => items.map(([l], i) => `<label style="display:block;margin:3px 0"><input type="checkbox" data-p="${g}.${i}"> ${esc(l)}</label>`).join("");
+  const half = Math.ceil(sapPasteFrame.assigns.length / 2);
+  const d = dialog(`Frame Assigns Paste Options (Copied From Frame ${c.from})`, `<div style="display:grid;grid-template-columns:auto auto auto;gap:10px;align-items:stretch">
+    <fieldset style="margin:0"><legend>Frame Assigns</legend><div style="display:grid;grid-template-columns:auto auto;gap:0 24px">${[0, 1].map(h => `<div>${sapPasteFrame.assigns.slice(h * half, (h + 1) * half).map(([l], i) => `<label style="display:block;margin:3px 0"><input type="checkbox" data-p="a.${h * half + i}"> ${esc(l)}</label>`).join("")}</div>`).join("")}</div>
+      <div style="text-align:center;margin-top:20px"><button data-all="a">Check/Uncheck All</button></div></fieldset>
+    <fieldset style="margin:0"><legend>Frame/Cable/Tnd Loads</legend>${col(sapPasteFrame.loads, "l")}<div style="text-align:center;margin-top:8px"><button data-all="l">Check/Uncheck All</button></div></fieldset>
+    <div style="display:flex;flex-direction:column;gap:8px"><fieldset style="margin:0;flex:1"><legend>Selected Load Patterns</legend><button id="pLoad" style="width:100%">Select Load</button><div id="pLN" style="margin:4px 0 80px"></div><button id="pLAll" style="width:100%">Select All</button></fieldset>
+      <fieldset style="margin:0"><legend>Groups</legend><label><input type="checkbox" id="pG"> Group Assigns</label><button id="pGs" style="width:100%;margin-top:4px" disabled>Select Groups...</button><div id="pGN" class="kv"></div></fieldset></div></div>
+    <div style="text-align:right;margin-top:8px"><button id="pAll">Check/Uncheck All</button></div>`,
+    [["OK", d => { sapDoPasteFrame(c, d, picked, gpick); return true; }, true], ["Cancel"]], {width: 680});
+  const ok = () => [...d.querySelectorAll("button")].find(b => b.textContent === "OK");
+  const count = () => { q(d, "#pLN").textContent = `${picked.length} of ${pats.length} Selected`; q(d, "#pGN").textContent = `${gpick.length} of ${groups.length} Selected`; q(d, "#pGs").disabled = !q(d, "#pG").checked;
+    const b = ok(); if (b) b.disabled = !d.querySelector("[data-p]:checked") && !(q(d, "#pG").checked && gpick.length); };
+  const flip = sel => { const xs = [...d.querySelectorAll(sel)], on = !xs.every(x => x.checked); xs.forEach(x => x.checked = on); count(); };
+  d.querySelectorAll("[data-p]").forEach(x => x.onchange = count); q(d, "#pG").onchange = count;
+  d.querySelectorAll("[data-all]").forEach(b => b.onclick = () => flip(`[data-p^="${b.dataset.all}."]`));
+  q(d, "#pAll").onclick = () => flip("[data-p]");
+  const pickList = (title, all, now, done) => dialog(title, `<select id="pL" multiple size="14" style="width:100%">${all.map(n => `<option ${now.includes(n) ? "selected" : ""}>${esc(n)}</option>`).join("")}</select>`,
+    [["OK", x => { done([...q(x, "#pL").selectedOptions].map(o => o.value)); count(); }], ["Cancel"]], {width: 300});
+  q(d, "#pLoad").onclick = () => pickList("Select Load Patterns", pats, picked, v => picked = v);
+  q(d, "#pLAll").onclick = () => { picked = [...pats]; count(); };
+  q(d, "#pGs").onclick = () => pickList("Select Groups", groups, gpick, v => gpick = v);
+  count();
+  return d;
+}
+async function sapDoPasteFrame(c, d, picked, gpick) {
+  const to = hmSelected("f"), o = c.o;
+  if (!to.length) return hmSay("Select the frames to paste on first.", true);
+  const keys = [...d.querySelectorAll("[data-p]:checked")].flatMap(x => { const [g, i] = x.dataset.p.split("."); return (g === "a" ? sapPasteFrame.assigns : sapPasteFrame.loads)[+i][1]; });
+  const has = k => keys.includes(k), res = keys.filter(k => k instanceof RegExp), allPats = picked.length === ((await hmDefs()).load_patterns || []).length;
+  const tables = {};
+  for (const [t, rows] of Object.entries(o.tables || {})) if (res.some(r => r.test(t))) tables[t] = (rows || []).filter(r => r.LoadPat == null || picked.includes(r.LoadPat));
+  const args = {objects: to, tables};
+  if (has("release_i")) Object.assign(args, {release_i: o.release_i || [], release_j: o.release_j || [], partial_fixity: o.partial_fixity || {}});
+  if (has("offset_i")) Object.assign(args, {offset_i: o.offset_i || 0, offset_j: o.offset_j || 0, rigid_zone: o.rigid_zone || 0});
+  if (has("cardinal")) args.cardinal = o.cardinal || 10; if (has("angle")) args.angle = o.angle || 0; if (has("modifiers")) args.modifiers = o.modifiers || {};
+  if (has("spring")) args.spring = o.spring || ""; if (has("hinges")) args.hinges = o.hinges || [];
+  const types = keys.filter(k => typeof k === "string" && k.startsWith("load:")).map(k => k.slice(5));
+  if (types.length && !allPats) return hmSay("Point, Distributed and Temperature loads are pasted in every load pattern: Select All under Selected Load Patterns, or untick them.", true);
+  let j = {ok: true};
+  if (has("section") && o.section) { j = await hmRun("set_section", {frames: to, section: o.section}, true); if (!j.ok) return hmSay(j.error, true); }
+  if (Object.keys(args).length > 2 || Object.keys(tables).length) { j = await hmRun("assign_frame_data", args, true); if (!j.ok) return sapDone(j); }
+  if (types.length) { j = await hmRun("paste_object_loads", {from: c.from, objects: to, types}, true); if (!j.ok) return sapDone(j); }
+  if (q(d, "#pG").checked) for (const g of gpick) { j = await hmRun("assign_group_data", {group: g, objects: to, joints: []}, true); if (!j.ok) return sapDone(j); }
+  sapDone(j);
+}
+Object.assign(hmSapAssignForms, {jPatterns: () => hmSapAssignJointPatterns(), group: () => hmSapAssignGroups(), clearDisplay: () => hmSapClearAssignDisplay(), copy: () => hmSapCopyAssigns(), paste: () => hmSapPasteAssigns(),
+  pasteJ: () => hmSapPasteAssigns(), pasteA: () => hmSapPasteAssigns(), pasteF: () => hmSapPasteFrame()});
 
 // ---- ETABS 23.2's own Assign menu and forms (Ahmed 2026-11-27: every form identical to ETABS, every option there and
 // working). The menu is item for item ETABS's (pictures field/reference-forms/etabs/Assign/00 *.jpg and each submenu's
@@ -18429,10 +18495,12 @@ function hmSectionDesigner(name, extras, cur, pd) {
 const sapFrameTiles = {
   "Steel": [["I / Wide Flange", "Steel I/Wide Flange"], ["Channel", "Steel Channel"], ["Tee", "Steel Tee"], ["Angle", "Steel Angle"], ["Double Angle", "Steel Double Angle"], ["Double Channel", "Steel Double Channel"],
     ["Pipe", "Steel Pipe"], ["Tube", "Steel Tube"], ["Rectangular", "Sap Rectangular"], ["Circular", "Steel Rod"], null, ["Steel Joist", "Sap Joist"]],
-  "Built-Up Steel": [["Hybrid I", ""], ["Hybrid U", ""]],
-  "Concrete": [["Rectangular", "Concrete Rectangular"], ["Circular", "Concrete Circle"], ["Pipe", "Sap Pipe"], ["Tube", ""], ["Trapezoidal", "Sap Trapezoidal"], ["Precast I", ""], ["Precast U", ""], ["Precast Super-T", ""], ["Precast Box", ""]],
-  "Aluminum": [["I Section", ""], ["Channel", ""], ["Tee", ""], ["Angle", ""], ["Pipe", "Steel Pipe"], ["Tube", ""]],
-  "Cold Formed": [["C Section", ""], ["Z Section", ""], ["Hat Section", ""], ["I Section", ""], ["Tee Section", ""], ["Angle Section", ""], ["Box section", ""], ["Pipe section", ""]],
+  "Built-Up Steel": [["Hybrid I", ""], ["Hybrid U", "Sap Hybrid U Girder"]],
+  "Concrete": [["Rectangular", "Concrete Rectangular"], ["Circular", "Concrete Circle"], ["Pipe", "Sap Pipe"], ["Tube", "Steel Tube"], ["Trapezoidal", "Sap Trapezoidal"], ["Precast I", ""], ["Precast U", ""], ["Precast Super-T", "Sap PC Conc Super-T Girder"], ["Precast Box", "Sap PC Conc Box Girder"]],
+  // Aluminum's and the concrete Tube's tiles open the steel shape's form with that family's materials, as SAP2000 26.3
+  // does (P10 2026-12-14: CPM-ALI is Shape "I/Wide Flange" of 6061T6 in I/Wide Flange Section; CPM-CTUBE Box/Tube of 35/45).
+  "Aluminum": [["I Section", "Steel I/Wide Flange"], ["Channel", "Steel Channel"], ["Tee", "Steel Tee"], ["Angle", "Steel Angle"], ["Pipe", "Steel Pipe"], ["Tube", "Steel Tube"]],
+  "Cold Formed": [["C Section", ""], ["Z Section", ""], ["Hat Section", ""], ["I Section", "Sap Cold Formed I"], ["Tee Section", "Sap Cold Formed T"], ["Angle Section", "Sap Cold Formed L"], ["Box section", "Sap Cold Formed Box"], ["Pipe section", "Sap Cold Formed Pipe"]],
   "Other": [["General", "Sap General"], ["Section Designer", ""]]};
 // The line pictures on SAP2000's section buttons.
 function sapTileIcon(label) {
@@ -18531,13 +18599,15 @@ async function hmSapFrameSection(s, after, copy, newShape, family) {
   const shape = cur ? cur.shape : newShape;
   // A section SAP2000 keeps as its own row (steel rectangle, concrete pipe, General) opens that shape's own form.
   const row = s ? await sapFrameRow(s.name) : null;
-  if (row && (sapRowShapes[row.Shape] || row.Shape === "Joist")) return hmSapRowSection(row, after, copy, row.Shape);
+  if (row && (sapRowShapes[row.Shape] || sapGirders[row.Shape] || row.Shape === "Joist")) return hmSapRowSection(row, after, copy, row.Shape);
   if (!sapShapeForms[shape]) return dialog("Frame Section Property Data", `<p class="kv" style="max-width:360px">${esc(cur ? cur.name : "")} is a ${esc(shape || "")} section. The Engine keeps it as the file has it and draws with it; Edit > Model Text changes it.</p>`, [["OK"]], {width: 400});
   const [title, rows] = sapShapeForms[shape], concrete = /^Concrete/.test(shape), mm = uLen[u.l] || 1;
   const extras = {...((cur && cur.extras) || {})}, fields = (pd && pd.frame_extra_fields && pd.frame_extra_fields[shape]) || ["Color", "Notes"];
   let mods = cur ? {...cur.modifiers} : null, rebar = s ? (dd.section_rebar[s.name] ? {...dd.section_rebar[s.name]} : null) : null;
   const td0 = sapFrameTimeRow(dd, s && s.name); let td = {...td0};
-  const mats = (pd ? pd.materials : defs.materials).filter(m => concrete ? /concrete/i.test(m.type) : family === "Aluminum" || (cur && /alum/i.test((pd.materials.find(x => x.name === cur.material) || {}).type || "")) ? /alum/i.test(m.type) : /steel|coldformed/i.test(m.type)).map(m => m.name);
+  const curType = cur && pd ? (pd.materials.find(x => x.name === cur.material) || {}).type || "" : "";
+  const concMats = concrete || family === "Concrete" || /concrete/i.test(curType);
+  const mats = (pd ? pd.materials : defs.materials).filter(m => concMats ? /concrete/i.test(m.type) : family === "Aluminum" || /alum/i.test(curType) ? /alum/i.test(m.type) : /steel|coldformed/i.test(m.type)).map(m => m.name);
   const n = defs.frame_sections.length + 1;
   if (!extras.Color) extras.Color = matColors[n % matColors.length];
   if (!s && extras.Notes == null) extras.Notes = sapAddedNote();
@@ -18588,7 +18658,7 @@ async function hmSapFrameSection(s, after, copy, newShape, family) {
   };
   q(d, "#sMod").onclick = () => hmModifiers(pd.frame_modifiers, mods || (cur && cur.modifiers), o => { mods = o; }, "Frame Property/Stiffness Modification Factors");
   if (concrete) q(d, "#sRebar").onclick = () => hmSapReinforcement(shape, rebar, dd.rebar_sizes || [], (pd ? pd.materials : defs.materials).filter(m => /rebar/i.test(m.type)).map(m => m.name), r => { rebar = r; });
-  if (!mats.length) formError(d, concrete ? "Define a concrete material first (the + beside Material)." : "Define a steel material first (the + beside Material).");
+  if (!mats.length) formError(d, concMats ? "Define a concrete material first (the + beside Material)." : family === "Aluminum" ? "Define an aluminum material first (the + beside Material)." : "Define a steel material first (the + beside Material).");
   redraw(); swatch();
   return d;
 }
@@ -18612,6 +18682,25 @@ const sapRowShapes = {
   "General": {title: "General Section", dims: [["t3", "Depth  ( t3 )", 0.4572], ["t2", "Width  ( t2 )", 0.254]], mat: m => !/rebar|tendon/i.test(m.type), color: "Cyan", general: true},
   // SAP2000's concrete Trapezoidal (pictured Frame Sections Concrete Trapezoidal; its row as SAP2000 26.3 saved FSEC2, P1
   // 2026-12-14: Shape=Trapezoidal t3 t2 t2b, the centroid's offset in CGOffset2), with its Concrete Reinforcement.
+  // SAP2000's Cold Formed Pipe and Box (pictured P10 2026-12-14, "Frame Sections Cold Formed Pipe/Box Section"; rows as
+  // SAP2000 26.3 saved CPM-CFPIPE and CPM-CFBOX: Shape "Cold Formed Pipe" t3 tw, "Cold Formed Box" t3 t2 tw Radius). The
+  // pipe's properties are the steel pipe's (CPM-CFPIPE's area to the last digit); the box's are worked out without its
+  // corner radius, and SAP2000 works them out again from the sizes when it reads the .s2k. Time Dependent is greyed, as
+  // pictured. A .SDB model refuses them by name (their records are not learnt).
+  "Cold Formed Pipe": {title: "Cold Formed Pipe Section", dims: [["t3", "Outside Diameter (D)", 0.2286], ["tw", "Thickness (t)", 1.524e-3]], calc: ["Steel Pipe", {t3: "D", tw: "TW"}], mat: m => /cold/i.test(m.type), color: "Blue", noTime: true},
+  "Cold Formed Box": {title: "Cold Formed Box Section", dims: [["t3", "Outside Height (A)", 0.2286], ["t2", "Outside Width (B)", 0.0762], ["tw", "Thickness (t)", 1.524e-3], ["Radius", "Radius (R)", 6.35e-3]],
+    calc: ["Steel Tube", {}], dimsOf: v => ({D: v.t3, B: v.t2, TF: v.tw, TW: v.tw}), mat: m => /cold/i.test(m.type), color: "Blue", noTime: true},
+  // SAP2000's Cold Formed I, T and L (pictured P10 2026-12-14; rows as SAP2000 26.3 saved CPM-CFI "Cold Formed I" t3 t2 tw
+  // t2b Radius, CPM-CFT "Cold Formed T" t3 t2 tw Radius, CPM-CFL "Cold Formed L" t3 tw Radius LipDepth). B and C are half
+  // widths, as the form says. The Engine's properties are the nearest steel shape's without the corner radii (I: two
+  // back-to-back webs; L: no lips), within about 2% of SAP2000's, which works them out again from the sizes when it reads
+  // the .s2k; a .SDB model refuses these sections by name (their records are not learnt).
+  "Cold Formed I": {title: "Cold Formed I Section", dims: [["t3", "Outside Height (A)", 0.2286], ["t2", "Half Top Flange Width (B)", 0.0762], ["t2b", "Half Bottom Flange Width (C)", 0.0762], ["tw", "Thickness (t)", 1.524e-3], ["Radius", "Radius (R)", 6.35e-3]],
+    calc: ["Steel I/Wide Flange", {}], dimsOf: v => ({D: v.t3, B: 2 * v.t2, BBOTTOM: 2 * v.t2b, TF: v.tw, TFBOTTOM: v.tw, TW: 2 * v.tw}), mat: m => /cold/i.test(m.type), color: "Blue", noTime: true},
+  "Cold Formed T": {title: "Cold Formed T Section", dims: [["t3", "Outside Height (A)", 0.2286], ["t2", "Half Flange Width (B)", 0.0762], ["tw", "Thickness (t)", 1.524e-3], ["Radius", "Radius (R)", 6.35e-3]],
+    calc: ["Steel Tee", {}], dimsOf: v => ({D: v.t3, B: 2 * v.t2, TF: v.tw, TW: 2 * v.tw}), mat: m => /cold/i.test(m.type), color: "Blue", noTime: true},
+  "Cold Formed L": {title: "Cold Formed L Section", dims: [["t3", "Outside Length (A)", 0.1016], ["tw", "Thickness (t)", 1.524e-3], ["Radius", "Radius (R)", 6.35e-3], ["LipDepth", "Lip Depth (d)", 0.0127]],
+    calc: ["Steel Angle", {}], dimsOf: v => ({D: v.t3, B: v.t3, TF: v.tw, TW: v.tw}), mat: m => /cold/i.test(m.type), color: "Blue", noTime: true},
   "Trapezoidal": {title: "Trapezoidal Section", dims: [["t3", "Depth  ( t3 )", 0.4572], ["t2", "Top Width  ( t2 )", 0.4064], ["t2b", "Bottom Width  ( t2b )", 0.3048]], calc: ["Concrete Trapezoid", {t3: "D", t2: "B", t2b: "t2b"}], mat: m => /concrete/i.test(m.type), color: "Yellow", rebar: true}};
 // The General section's Property Data, in SAP2000's order: [field, label, starting value]; the right column after the left.
 const sapGeneralProps = [[["Area", "Cross-section (axial) area", 1], ["I33", "Moment of Inertia about 3 axis", 1], ["I22", "Moment of Inertia about 2 axis", 1], ["I23", "Product of Inertia about 2-3", 0], ["TorsConst", "Torsional constant", 1],
@@ -18622,6 +18711,7 @@ const sapRowMods = {AMOD: "AMod", A2MOD: "A2Mod", A3MOD: "A3Mod", JMOD: "JMod", 
 const sapPt = v => { const t = sapFmt(v); return /^-?\d+$/.test(t) ? t + "." : t; };
 async function hmSapRowSection(row, after, copy, kind) {
   if (kind === "Joist") return hmSapJoist(row, after, copy);
+  if (sapGirders[kind]) return hmSapGirder(row, after, copy, kind);
   const spec = sapRowShapes[kind], defs = await hmDefs(), pd = (await hmRun("property_definitions", {}, true)).result, mm = uLen[hmU().l] || 1;
   const r = {...(row || {})}, was = row && !copy ? row.SectionName : null;
   const dd = (await hmRun("definition_data", {}, true)).result || {section_rebar: {}, rebar_sizes: []};
@@ -18640,7 +18730,7 @@ async function hmSapRowSection(row, after, copy, kind) {
       <fieldset style="margin:0"><legend>Dimensions</legend><div class="g2" id="sDims">${spec.dims.map(([f, l, v]) => `<span>${esc(l)}</span><input data-k="${f}" value="${esc(dim(f, v))}" style="width:90px">`).join("")}</div>
         ${spec.general ? `<label style="display:block;margin-top:90px"><input type="checkbox" id="sSC" ${r.IncludeSCAn === "No" ? "" : "checked"}> Include Shear Center Offset in Analysis</label>` : ""}</fieldset>
       <div><fieldset><legend>Section</legend><div id="sP" style="display:flex;justify-content:center;background:#fff"></div></fieldset>
-        <fieldset><legend>Properties</legend><div style="display:flex;flex-direction:column;gap:6px"><button id="sProps">Section Properties...</button><button id="sTime">Time Dependent Properties...</button></div></fieldset></div>
+        <fieldset><legend>Properties</legend><div style="display:flex;flex-direction:column;gap:6px"><button id="sProps">Section Properties...</button><button id="sTime" ${spec.noTime ? "disabled" : ""}>Time Dependent Properties...</button></div></fieldset></div>
       <fieldset style="margin:0"><legend>Material</legend><div style="display:flex;gap:4px"><button id="sMplus" title="Define a material" style="width:22px;padding:0">+</button><select id="sM" style="flex:1">${opts(mats, mats.includes(r.Material) ? r.Material : mats[0])}</select></div></fieldset>
       <fieldset style="margin:0"><legend>Property Modifiers</legend><button id="sMod" style="width:100%">Set Modifiers...</button></fieldset></div>
     ${spec.rebar ? `<div style="text-align:center;margin-top:10px"><button id="sRebar" style="width:180px">Concrete Reinforcement...</button></div>` : ""}</div>`,
@@ -18649,14 +18739,16 @@ async function hmSapRowSection(row, after, copy, kind) {
       formError(d, "");
       if (!name) return formError(d, "Give the section a name."), false;
       if (!material) return formError(d, "Define a material first (the + beside Material)."), false;
-      for (const [f, l] of spec.dims) if (!(v[f] > 0)) return formError(d, l.replace(/\s+\(.*$/, "") + " needs a number above 0."), false;
+      for (const [f, l] of spec.dims) if (f === "Radius" ? !(v[f] >= 0) : !(v[f] > 0)) return formError(d, l.replace(/\s+\(.*$/, "") + (f === "Radius" ? " needs a number, 0 or more." : " needs a number above 0.")), false;
       if (kind === "Pipe" && 2 * v.tw >= v.t3) return formError(d, "The pipe wall is thicker than the radius."), false;
+      // Exact or refused (Ahmed 2026-12-14): a cold formed shape's properties come from an Engine shape near it, not SAP2000's own.
+      if (spec.dimsOf) return formError(d, `${name} is not written: the Engine does not yet have SAP2000's exact properties for a ${spec.title}. Define it in SAP2000 itself for now.`), false;
       if (kind === "Trapezoidal" && Math.max(v.t2, v.t2b) / Math.min(v.t2, v.t2b) > 1e3) return formError(d, "The top and bottom widths are too far apart."), false;
       (async () => {
         const out = {Material: material, Shape: kind, ...Object.fromEntries(Object.entries(v).map(([k, x]) => [k, String(x)])), Color: color, Notes: notes};
         if (spec.general) { Object.assign(out, Object.fromEntries(Object.entries(props).map(([k, x]) => [k, String(x)]))); out.IncludeSCAn = q(d, "#sSC").checked ? "Yes" : "No"; }
         else {
-          const [shape, map] = spec.calc, j = await hmRun("section_properties", {shape, dims: Object.fromEntries(Object.entries(v).map(([k, x]) => [map[k], x]))}, true); if (!j.ok) return formError(d, j.error);
+          const [shape, map] = spec.calc, j = await hmRun("section_properties", {shape, dims: spec.dimsOf ? spec.dimsOf(v) : Object.fromEntries(Object.entries(v).map(([k, x]) => [map[k], x]))}, true); if (!j.ok) return formError(d, j.error);
           const p = j.result; Object.assign(out, {Area: p.A, TorsConst: p.J, I33: p.I33, I22: p.I22, I23: p.I23, AS2: p.As2, AS3: p.As3, S33Top: p.S33Top, S33Bot: p.S33Bot, S22Left: p.S22Left, S22Right: p.S22Right, Z33: p.Z33, Z22: p.Z22, R33: p.R33, R22: p.R22});
           // The trapezoid's centroid sits above mid-depth by d(t2 - t2b) / 6(t2 + t2b) when the top is wider (FSEC2's CGOffset2).
           if (kind === "Trapezoidal") Object.assign(out, {CGOffset3: 0, CGOffset2: v.t3 * (v.t2b + 2 * v.t2) / (3 * (v.t2 + v.t2b)) - v.t3 / 2});
@@ -18673,7 +18765,7 @@ async function hmSapRowSection(row, after, copy, kind) {
     }, true], ["Cancel"]], {width: 600});
   const dimsNow = () => { const o = {}; d.querySelectorAll("#sDims [data-k]").forEach(x => { const v = parseFloat(x.value); if (isFinite(v)) o[x.dataset.k] = v; }); return o; };
   if (spec.rebar) q(d, "#sRebar").onclick = () => hmSapReinforcement("Concrete Rectangular", rebar, dd.rebar_sizes || [], allMats.filter(m => /rebar/i.test(m.type)).map(m => m.name), r => { rebar = r; });
-  const redraw = () => { const v = dimsNow(); q(d, "#sP").innerHTML = spec.general ? `<svg width="160" height="150"><ellipse cx="80" cy="75" rx="${Math.max(4, 60 * Math.min(1, (v.t2 || 1) / (v.t3 || 1)))}" ry="${Math.max(4, 60 * Math.min(1, (v.t3 || 1) / (v.t2 || 1)))}" fill="#c0c0c0" stroke="#333"/></svg>` : shapeSvg(spec.calc[0], Object.fromEntries(Object.entries(v).map(([k, x]) => [spec.calc[1][k], x]))); };
+  const redraw = () => { const v = dimsNow(); q(d, "#sP").innerHTML = spec.general ? `<svg width="160" height="150"><ellipse cx="80" cy="75" rx="${Math.max(4, 60 * Math.min(1, (v.t2 || 1) / (v.t3 || 1)))}" ry="${Math.max(4, 60 * Math.min(1, (v.t3 || 1) / (v.t2 || 1)))}" fill="#c0c0c0" stroke="#333"/></svg>` : shapeSvg(spec.calc[0], spec.dimsOf ? spec.dimsOf(v) : Object.fromEntries(Object.entries(v).map(([k, x]) => [spec.calc[1][k], x]))); };
   const swatch = () => q(d, "#sCol").style.background = matColorCss(color);
   d.querySelectorAll("#sDims [data-k]").forEach(x => x.oninput = redraw);
   q(d, "#sCol").onclick = () => hmColor(color, c => { color = c; swatch(); });
@@ -18769,6 +18861,149 @@ async function hmSapJoist(row, after, copy) {
   const kind = () => { const env = q(d, "input[name=jT]:checked").value === "Envelope"; q(d, "#jEnv").style.display = env ? "" : "none"; q(d, "#jStd").style.display = env ? "none" : ""; };
   d.querySelectorAll("input[name=jT]").forEach(x => x.onchange = kind); kind();
   if (!mats.length) formError(d, "Define a steel material first (the + beside Material).");
+  return d;
+}
+// SAP2000 26.3's girder sections (pictured P10 2026-12-14: Frame Sections Built-Up Steel Hybrid U, Concrete Precast
+// Super-T, Concrete Precast Box). Each keeps its own row as SAP2000 saved it ("12 - Hybrid Steel U Section",
+// "17 - PCC Super-T", "18 - PCC Box Girder") and a "01 - General" row with Shape "Hybrid U Girder", "PC Conc Super-T
+// Girder" or "PC Conc Box Girder". The Hybrid U and Box outlines match SAP2000's own P10 values exactly (area, I33, I22,
+// centroid, so the section moduli and radii too); their J, shear areas and plastic moduli are not SAP2000's yet, and the
+// Super-T outline is only a reading of the picture, so OK refuses all three by name until they are exact (sapGirderRefused).
+const sapGirderRefused = true;
+const sapGirders = {
+  "Hybrid U Girder": {title: "Built Up Hybrid U-Section", table: "Frame Section Properties 12 - Hybrid Steel U Section", color: "Cyan", steel: true,
+    groups: [["Web Data", "WebMat", "Material (Base)", [["D1", "Vertical Clear Depth", 1.2192], ["tw", "Thickness", 0.0254], ["B1", "Web Spacing at Top (CL to CL)", 1.6256]]],
+      ["Top Flange Data", "TFMat", "Material", [["B3", "Width (Per Each)", 0.381], ["tf", "Thickness", 0.0508]]],
+      ["Bottom Flange Data", "BFMat", "Material", [["B2", "Width", 1.2192], ["tfb", "Thickness", 0.0508], ["B4", "Lip (Web CL to Flange Edge)", 0.0381]]]]},
+  "PC Conc Box Girder": {title: "Precast Concrete Box Girder", table: "Frame Section Properties 18 - PCC Box Girder", color: "Red",
+    dims: [["B", "Width (B)", 1.2192], ["D", "Depth (D)", 1.0668], ["tf", "Top Flange Thickness (tf)", 0.1524], ["tfb", "Bottom Flange Thickness (tfb)", 0.1524],
+      ["tw", "Left Web Thickness (tw)", 0.1524], ["twr", "Right Web Thickness (twr)", 0.1524], ["Chamfer", "Chamfer", 0.0762]]},
+  "PC Conc Super-T Girder": {title: "Precast Concrete Super-T Girder", table: "Frame Section Properties 17 - PCC Super-T", color: "Gray8Dark",
+    left: [["B1", 0.84], ["B2", 0.814], ["B3", 0.674], ["B4", 0.1], ["B5", 0], ["B6", 0], ["BL", 0.995], ["BR", 0.995]],
+    right: [["D1", 1.225], ["D2", 0.26], ["D3", 0.064], ["D4", 0.075], ["D5", 0], ["T1", 0.1], ["T2", 0.1]], corner: [["C1", 0.02], ["C2", 0.02]], max: [["BLmax", 0], ["BRmax", 0]]}};
+// The outline of each girder as polygons {pts, hole}, its local 2 axis up.
+function sapGirderShape(kind, v, closed) {
+  if (kind === "Hybrid U Girder") {
+    const xt = v.B1 / 2, xb = v.B2 / 2 - v.B4, yb = v.tfb, yt = v.tfb + v.D1, h = v.tw * Math.hypot(xt - xb, v.D1) / v.D1 / 2, f = v.B3 / 2, w = v.B2 / 2;
+    return [{pts: [[-w, 0], [w, 0], [w, yb], [-w, yb]]}, {pts: [[xt - f, yt], [xt + f, yt], [xt + f, yt + v.tf], [xt - f, yt + v.tf]]}, {pts: [[-xt - f, yt], [-xt + f, yt], [-xt + f, yt + v.tf], [-xt - f, yt + v.tf]]},
+      {pts: [[xb - h, yb], [xb + h, yb], [xt + h, yt], [xt - h, yt]]}, {pts: [[-xb - h, yb], [-xb + h, yb], [-xt + h, yt], [-xt - h, yt]]}];
+  }
+  if (kind === "PC Conc Box Girder") {
+    const B = v.B / 2, D = v.D / 2, c = v.Chamfer || 0, x0 = -B + v.tw, x1 = B - v.twr, y0 = -D + v.tfb, y1 = D - v.tf;
+    return [{pts: [[-B, -D], [B, -D], [B, D], [-B, D]]}, {hole: true, pts: [[x0 + c, y0], [x1 - c, y0], [x1, y0 + c], [x1, y1 - c], [x1 - c, y1], [x0 + c, y1], [x0, y1 - c], [x0, y0 + c]]}];
+  }
+  const yF = -v.T2 - v.D4, wt = [v.B1 / 2, yF], wb = [v.B2 / 2, -v.D1], c1 = v.C1 || 0;
+  const outer = [[-v.BL, 0], [v.BR, 0], [v.BR, -v.T2], [wt[0] + v.B4, yF], wt, [wb[0], -v.D1 + c1], [wb[0] - c1, -v.D1], [-wb[0] + c1, -v.D1], [-wb[0], -v.D1 + c1], [-wt[0], yF], [-wt[0] - v.B4, yF], [-v.BL, -v.T2]];
+  const dx = wt[0] - wb[0], dy = wt[1] - wb[1], L = Math.hypot(dx, dy), ox = -dy / L * v.T1 * -1, oy = dx / L * v.T1 * -1;
+  const xr = y => wb[0] - ox + dx * (y - (wb[1] - oy)) / dy, yb = -v.D1 + v.D2, yc = yb - v.D3, ytop = closed ? -v.T2 : 0;
+  return [{pts: outer}, {hole: true, pts: [[xr(yb), yb], [0, yc], [-xr(yb), yb], [-xr(ytop), ytop], [xr(ytop), ytop]]}];
+}
+// Area, centroid, I, S, R and Z of polygons; J and the shear areas from the plates (estimates).
+function sapGirderProps(kind, v, closed) {
+  const polys = sapGirderShape(kind, v, closed);
+  let A = 0, Sx = 0, Sy = 0, Ixx = 0, Iyy = 0, xs = [], ys = [];
+  for (const {pts, hole} of polys) {
+    let a = 0, sx = 0, sy = 0, ixx = 0, iyy = 0;
+    pts.forEach(([x0, y0], i) => { const [x1, y1] = pts[(i + 1) % pts.length], c = x0 * y1 - x1 * y0; a += c / 2; sx += (x0 + x1) * c / 6; sy += (y0 + y1) * c / 6; ixx += (y0 * y0 + y0 * y1 + y1 * y1) * c / 12; iyy += (x0 * x0 + x0 * x1 + x1 * x1) * c / 12; xs.push(x0); ys.push(y0); });
+    const s = (a < 0 ? -1 : 1) * (hole ? -1 : 1); A += s * a; Sx += s * sx; Sy += s * sy; Ixx += s * ixx; Iyy += s * iyy;
+  }
+  const xc = Sx / A, yc = Sy / A, I33 = Ixx - A * yc * yc, I22 = Iyy - A * xc * xc;
+  const lo = Math.min(...ys), hi = Math.max(...ys), le = Math.min(...xs), ri = Math.max(...xs);
+  // Chord of all polygons across a line (y = t, or x = t when across is false), holes taken away.
+  const chord = (t, across) => polys.reduce((sum, {pts, hole}) => { const cut = []; pts.forEach((p, i) => { const q = pts[(i + 1) % pts.length], a = across ? 1 : 0, b = across ? 0 : 1;
+    if ((p[a] <= t) !== (q[a] <= t)) cut.push(p[b] + (q[b] - p[b]) * (t - p[a]) / (q[a] - p[a])); }); cut.sort((x, y) => x - y); let w = 0; for (let i = 0; i + 1 < cut.length; i += 2) w += cut[i + 1] - cut[i]; return sum + (hole ? -w : w); }, 0);
+  const plastic = (a0, a1, across) => { const n = 800, h = (a1 - a0) / n, st = []; for (let i = 0; i < n; i++) { const t = a0 + (i + .5) * h; st.push([t, chord(t, across) * h]); }
+    const tot = st.reduce((s, x) => s + x[1], 0); let c = 0, p = a0; for (const [t, w] of st) { if (c + w >= tot / 2) { p = t; break; } c += w; } return st.reduce((s, [t, w]) => s + Math.abs(t - p) * w, 0); };
+  let J, As2, As3;
+  if (kind === "Hybrid U Girder") { const L = Math.hypot(v.B1 / 2 - v.B2 / 2 + v.B4, v.D1); J = (2 * v.B3 * v.tf ** 3 + v.B2 * v.tfb ** 3 + 2 * L * v.tw ** 3) / 3; As2 = 2 * L * v.tw; As3 = 2 * v.B3 * v.tf + v.B2 * v.tfb; }
+  else if (kind === "PC Conc Box Girder") { const b = v.B - (v.tw + v.twr) / 2, d = v.D - (v.tf + v.tfb) / 2; J = 4 * (b * d) ** 2 / (b / v.tf + b / v.tfb + d / v.tw + d / v.twr); As2 = v.D * (v.tw + v.twr); As3 = v.B * (v.tf + v.tfb); }
+  else { const b = (v.B1 + v.B2) / 2 - v.T1, d = v.D1 - (v.T2 + v.D2) / 2; J = closed ? 4 * (b * d) ** 2 / (b / v.T2 + b / v.D2 + 2 * d / v.T1) : ((v.BL + v.BR) * v.T2 ** 3 + v.B2 * v.D2 ** 3 + 2 * v.D1 * v.T1 ** 3) / 3; As2 = 2 * v.D1 * v.T1; As3 = (v.BL + v.BR) * v.T2 + v.B2 * v.D2; }
+  return {polys, t3: hi - lo, t2: ri - le, A, J, I33, I22, As2, As3, S33Top: I33 / (hi - yc), S33Bot: I33 / (yc - lo), S22Left: I22 / (xc - le), S22Right: I22 / (ri - xc),
+    Z33: plastic(lo, hi, true), Z22: plastic(le, ri, false), R33: Math.sqrt(I33 / A), R22: Math.sqrt(I22 / A), CG2: yc - (lo + hi) / 2, CG3: xc - (le + ri) / 2};
+}
+function sapGirderSvg(p) {
+  const pts = p.polys.flatMap(x => x.pts), xs = pts.map(x => x[0]), ys = pts.map(x => x[1]), lo = Math.min(...xs), hi = Math.max(...ys), k = 130 / Math.max(p.t2, p.t3) || 1;
+  const path = p.polys.map(({pts}) => "M" + pts.map(([x, y]) => `${(15 + (x - lo) * k).toFixed(1)} ${(10 + (hi - y) * k).toFixed(1)}`).join("L") + "z").join("");
+  return `<svg width="160" height="150"><path d="${path}" fill="#c0c0c0" fill-rule="evenodd" stroke="#333"/></svg>`;
+}
+async function hmSapGirder(row, after, copy, kind) {
+  const spec = sapGirders[kind], defs = await hmDefs(), pd = (await hmRun("property_definitions", {}, true)).result, mm = uLen[hmU().l] || 1;
+  const dd = (await hmRun("definition_data", {}, true)).result || {tables: {}}, rowsOf = t => ((dd.tables || {})[t] || {}).rows || [];
+  const r = {...(row || {})}, was = row && !copy ? row.SectionName : null, own = {...(rowsOf(spec.table).find(x => x.SectionName === r.SectionName) || {})};
+  const td0 = row ? sapFrameTimeRow(dd, row.SectionName) : {}; let td = {...td0};
+  const allMats = pd ? pd.materials : defs.materials, mats = allMats.filter(m => spec.steel ? /steel/i.test(m.type) : /concrete/i.test(m.type)).map(m => m.name);
+  const name0 = row ? (copy ? r.SectionName + " copy" : r.SectionName) : "FSEC" + (defs.frame_sections.length + 1);
+  let color = r.Color || spec.color, notes = row ? r.Notes || "" : sapAddedNote();
+  let mods = Object.fromEntries(Object.entries(sapRowMods).filter(([, f]) => r[f] != null).map(([k, f]) => [k, parseFloat(r[f])]));
+  const val = (f, v0) => own[f] != null && own[f] !== "" ? sapPt(own[f]) : sapPt(v0 * mm);
+  const box = (f, v0, w = 90) => `<input data-k="${f}" value="${esc(val(f, v0))}" style="width:${w}px">`;
+  const matSel = (id, cur) => `<div style="display:flex;gap:4px"><button data-mp title="Define a material" style="width:22px;padding:0">+</button><select id="${id}" style="flex:1">${opts(mats, mats.includes(cur) ? cur : mats[0])}</select></div>`;
+  const head = `<fieldset><div style="display:grid;grid-template-columns:110px 1fr auto 30px;gap:6px 10px;align-items:center"><b>Section Name</b><input id="sN" value="${esc(name0)}"><span>Display Color</span><button id="sCol" style="width:18px;height:16px;padding:0"></button>
+      <span>Section Notes</span><button id="sNotes">Modify/Show Notes...</button><span></span><span></span>
+      ${spec.steel ? "" : `<span class="kv">Source:  User Defined</span><span></span><button disabled style="grid-column:3/5">Convert to User Defined</button>`}</div></fieldset>`;
+  const side = `<div><fieldset><legend>Section</legend><div id="sP" style="display:flex;justify-content:center;background:#fff"></div></fieldset>
+      <fieldset><legend>Properties</legend><div style="display:flex;flex-direction:column;gap:6px">${spec.steel ? "" : matSel("sM", r.Material)}<button id="sProps">Section Properties...</button><button id="sTime" ${spec.steel ? "disabled" : ""}>Time Dependent Properties...</button></div></fieldset>
+      ${spec.steel ? `<fieldset><legend>Property Modifiers</legend><button id="sMod" style="width:100%">Set Modifiers...</button></fieldset>` : `<button id="sMod" style="width:100%">Set Modifiers...</button>`}</div>`;
+  let body;
+  if (spec.groups) body = spec.groups.map(([leg, mk, ml, dims]) => `<fieldset><legend>${esc(leg)}</legend><div class="g2" style="grid-template-columns:minmax(200px,auto) auto"><span>${esc(ml)}</span>${matSel("m" + mk, own[mk] || r.Material)}
+      ${dims.map(([f, l, v0]) => `<span>${esc(l)}</span>${box(f, v0)}`).join("")}</div></fieldset>`).join("");
+  else if (spec.dims) body = `<fieldset><legend>Section Dimensions</legend><div class="g2" style="grid-template-columns:minmax(180px,auto) auto">${spec.dims.map(([f, l, v0]) => `<span>${esc(l)}</span>${box(f, v0)}`).join("")}</div></fieldset>`;
+  else body = `<fieldset><legend>Section Dimensions</legend><div style="display:grid;grid-template-columns:auto auto;gap:10px">
+      <div><div style="display:grid;grid-template-columns:30px auto;gap:6px 8px;align-items:center">${spec.left.map(([f, v0]) => `<span>${f}</span>${box(f, v0)}`).join("")}</div></div>
+      <div><label style="display:block"><input type="checkbox" id="sClosed" ${own.OpenFlange === "No" ? "checked" : ""}> Closed Flange</label>
+        <label><input type="radio" name="sCorner" value="Chamfer" ${own.CornerType === "Radius" ? "" : "checked"}> Chamfer</label> <label><input type="radio" name="sCorner" value="Radius" ${own.CornerType === "Radius" ? "checked" : ""}> Radius</label>
+        <div style="display:grid;grid-template-columns:50px auto;gap:6px 8px;align-items:center;margin:4px 0">${spec.corner.map(([f, v0]) => `<span>${f}</span>${box(f, v0, 80)}`).join("")}</div>
+        <label style="display:block"><input type="checkbox" id="sMax" ${own.BLBRMax === "Yes" ? "checked" : ""}> Define BLmax and BRmax</label>
+        <div style="display:grid;grid-template-columns:50px auto;gap:6px 8px;align-items:center;margin:4px 0">${spec.max.map(([f, v0]) => `<span>${f}</span>${box(f, v0, 80)}`).join("")}</div>
+        <div style="display:grid;grid-template-columns:30px auto;gap:6px 8px;align-items:center">${spec.right.map(([f, v0]) => `<span>${f}</span>${box(f, v0)}`).join("")}</div></div></div></fieldset>`;
+  const d = dialog(spec.title, `<div class="sapFs"><style>.sapFs fieldset{margin:0 0 8px}</style>${head}<div style="display:grid;grid-template-columns:1fr 215px;gap:8px"><div>${body}</div>${side}</div></div>`,
+    [["OK", d => {
+      const name = q(d, "#sN").value.trim(), v = dimsNow(), closed = !!(q(d, "#sClosed") || {}).checked;
+      const matOf = id => (q(d, "#" + id) || {}).value || "";
+      formError(d, "");
+      if (!name) return formError(d, "Give the section a name."), false;
+      if (!(spec.groups ? matOf("mWebMat") : matOf("sM"))) return formError(d, `Define a ${spec.steel ? "steel" : "concrete"} material first (the + beside Material).`), false;
+      for (const x of d.querySelectorAll("[data-k]")) { if (x.disabled) continue; const z = v[x.dataset.k]; if (!(z >= 0)) return formError(d, x.dataset.k + " needs a number, 0 or more."), false; }
+      const p = sapGirderProps(kind, v, closed);
+      if (!(p.A > 0) || !(p.I33 > 0) || !(p.I22 > 0)) return formError(d, "These dimensions do not make a section."), false;
+      // Exact or refused (Ahmed 2026-12-14): SAP2000 keeps every property in its General row, and the Engine does not yet
+      // have SAP2000's own torsion constant, shear areas and plastic moduli for these girders (nor the Super-T outline).
+      if (sapGirderRefused) return formError(d, `${name} is not written: the Engine does not yet have SAP2000's exact ${kind === "PC Conc Super-T Girder" ? "Super-T outline and properties" : "torsion constant, shear areas and plastic moduli"} for a ${kind}. Define it in SAP2000 itself for now.`), false;
+      (async () => {
+        const S = x => String(x), material = spec.groups ? matOf("mWebMat") : matOf("sM");
+        const ownRow = spec.groups ? {WebMat: matOf("mWebMat"), TFMat: matOf("mTFMat"), BFMat: matOf("mBFMat")} : spec.dims ? {} : {OpenFlange: closed ? "No" : "Yes"};
+        for (const [f, x] of Object.entries(v)) if (!spec.max || !["BLmax", "BRmax"].includes(f) || q(d, "#sMax").checked) ownRow[f] = S(x);
+        if (spec.left) Object.assign(ownRow, {BLBRMax: q(d, "#sMax").checked ? "Yes" : "No", CornerType: q(d, "input[name=sCorner]:checked").value});
+        const out = {Material: material, Shape: kind, t3: S(p.t3), t2: S(p.t2), Area: S(p.A), TorsConst: S(p.J), I33: S(p.I33), I22: S(p.I22), I23: "0", AS2: S(p.As2), AS3: S(p.As3),
+          S33Top: S(p.S33Top), S33Bot: S(p.S33Bot), S22Left: S(p.S22Left), S22Right: S(p.S22Right), Z33: S(p.Z33), Z22: S(p.Z22), R33: S(p.R33), R22: S(p.R22), CGOffset3: S(p.CG3), CGOffset2: S(p.CG2), Color: color, Notes: notes};
+        for (const [k, f] of Object.entries(sapRowMods)) if (mods[k] != null && isFinite(mods[k])) out[f] = String(mods[k]);
+        const run = (table, nm, rows) => hmRun("define_table_rows", {table, name: nm, rows}, true);
+        let k = await run(sapFrameRowT, name, [out]); if (!k.ok) return formError(d, k.error);
+        k = await run(spec.table, name, [ownRow]); if (!k.ok) return formError(d, k.error);
+        if (was && was !== name) for (const t of [spec.table, sapFrameRowT]) { const x = await run(t, was, []); if (!x.ok) return formError(d, x.error); }
+        if (!spec.steel) { const t = await sapFrameTimeSave(name, was, td, td0); if (!t.ok) return formError(d, t.error); }
+        d.close(); hmSay("Done. Edit > Undo steps back."); if (after) after(k);
+      })();
+      return false;
+    }, true], ["Cancel"]], {width: spec.left ? 720 : 620});
+  const dimsNow = () => { const o = {}; d.querySelectorAll("[data-k]").forEach(x => { const z = parseFloat(x.value); o[x.dataset.k] = isFinite(z) ? z : NaN; }); return o; };
+  const redraw = () => { const p = sapGirderProps(kind, dimsNow(), !!(q(d, "#sClosed") || {}).checked); q(d, "#sP").innerHTML = p.A > 0 && isFinite(p.A) ? sapGirderSvg(p) : ""; };
+  const maxOn = () => { if (spec.max) for (const [f] of spec.max) q(d, `[data-k="${f}"]`).disabled = !q(d, "#sMax").checked; };
+  if (spec.max) { q(d, "#sMax").onchange = maxOn; q(d, "#sClosed").onchange = redraw; maxOn(); }
+  const swatch = () => q(d, "#sCol").style.background = matColorCss(color);
+  d.querySelectorAll("[data-k]").forEach(x => x.oninput = redraw);
+  d.querySelectorAll("[data-mp]").forEach(b => b.onclick = () => hmSapMaterials());
+  q(d, "#sCol").onclick = () => hmColor(color, c => { color = c; swatch(); });
+  q(d, "#sNotes").onclick = () => dialog("Frame Section Property Notes", `<textarea id="nT" rows="5" maxlength="255" style="width:100%;box-sizing:border-box">${esc(notes)}</textarea><p class="kv" style="margin:4px 0 0">Note: Notes are limited to 255 characters maximum.</p>`, [["OK", n => { notes = q(n, "#nT").value; }], ["Cancel"]], {width: 420});
+  q(d, "#sMod").onclick = () => hmModifiers(Object.keys(sapRowMods), mods, o => { mods = o; }, "Frame Property/Stiffness Modification Factors");
+  if (!spec.steel) q(d, "#sTime").onclick = () => sapFrameTimeForm(td, null, o => { td = o; });
+  if (kind === "PC Conc Super-T Girder") q(d, "#sProps").disabled = true;
+  // Only the properties that match SAP2000's own (P10): area, I, section moduli and radii of gyration.
+  q(d, "#sProps").onclick = () => { const p = sapGirderProps(kind, dimsNow(), !!(q(d, "#sClosed") || {}).checked), L = [["Area", "Cross-section (axial) area", p.A], ["I33", "Moment of Inertia about 3 axis", p.I33], ["I22", "Moment of Inertia about 2 axis", p.I22],
+      ["S33", "Section modulus about 3 axis", Math.min(p.S33Top, p.S33Bot)], ["S22", "Section modulus about 2 axis", Math.min(p.S22Left, p.S22Right)], ["R33", "Radius of Gyration about 3 axis", p.R33], ["R22", "Radius of Gyration about 2 axis", p.R22]];
+    dialog("Property Data", `<div class="g2" style="grid-template-columns:auto 100px">${L.map(([, l, x]) => `<span>${esc(l)}</span><input class="grey" readonly value="${esc(sapFmt(x))}">`).join("")}</div>`, [["OK"]], {width: 420}); };
+  if (!mats.length) formError(d, `Define a ${spec.steel ? "steel" : "concrete"} material first (the + beside Material).`);
+  redraw(); swatch();
   return d;
 }
 // SAP2000's Property Data window of a frame section: two columns of its properties.

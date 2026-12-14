@@ -81,8 +81,8 @@ public static partial class EdbSave
         }
 
         // Link objects, written as tonight's E1-E3 saves showed them (2026-12-14, EdbEdits.LinkObjects): a two-joint link
-        // added, its property and angle changed, the last one deleted. What no save shows stays named: a link moved or
-        // reversed, a one-joint link, words the writer does not know, a link deleted before others.
+        // added, its property and angle changed, the last one deleted, reversed (F2), an end moved in plan (G08a). What no
+        // save shows stays named: a link moved to other stories, a one-joint link, words the writer does not know, a link deleted before others.
         static string Link(LinkObject k) =>
             $"{k.Label} from {k.PointI} at {k.StoryI} to {k.PointJ} at {k.StoryJ}, property {k.Property ?? "none"}, angle {E2k.E2kText.Number(k.Angle)}"
             + string.Concat(k.Extra.Concat(k.AssignExtra.SelectMany(x => x)).Select(x => " " + x));
@@ -106,7 +106,18 @@ public static partial class EdbSave
             {
                 // Reversed (reverse_objects kind link): its ends swapped, as F2 (EdbEdits.ReverseLink).
                 var reversed = (old.PointI, old.StoryI, old.PointJ, old.StoryJ) == (k.PointJ, k.StoryJ, k.PointI, k.StoryI) && (k.PointI, k.StoryI) != (k.PointJ, k.StoryJ) && !OddLink(old);
-                if (!reversed && ((old.PointI, old.StoryI, old.PointJ, old.StoryJ) != (k.PointI, k.StoryI, k.PointJ, k.StoryJ) || OddLink(old))) { No($"moving link {Link(old)} to {Link(k)} ({linkWhy})"); continue; }
+                // One or both ends moved in plan on their stories (G08a: CPM-K5's J joint moved, EdbEdits.MoveLinkEnd).
+                var moved = !reversed && !OddLink(old) && (old.StoryI, old.StoryJ) == (k.StoryI, k.StoryJ) && (old.PointI != k.PointI || old.PointJ != k.PointJ)
+                    && new[] { (old.PointI, k.PointI), (old.PointJ, k.PointJ) }.All(e => e.Item1 == e.Item2 || now.Point(e.Item2) is { Below: 0 });
+                if (!reversed && !moved && ((old.PointI, old.StoryI, old.PointJ, old.StoryJ) != (k.PointI, k.StoryI, k.PointJ, k.StoryJ) || OddLink(old))) { No($"moving link {Link(old)} to {Link(k)} ({linkWhy})"); continue; }
+                if (moved)
+                    foreach (var (end, from, to) in new[] { (0, old.PointI, k.PointI), (1, old.PointJ, k.PointJ) }.Where(e => e.Item2 != e.Item3))
+                    {
+                        var p = now.Point(to)!;
+                        var named = was.Point(to) is null ? to : null;
+                        Do($"move link {l}'s {(end == 0 ? "I" : "J")} end from point {from} to {to}", x => { x.NewPointName = named; x.MoveLinkEnd(l, end, p.X, p.Y); x.NewPointName = null; });
+                    }
+                if (moved && old.Property == k.Property && old.Angle == k.Angle) continue;
                 if (reversed) Do($"reverse link {l}", x => x.ReverseLink(l));
                 if (reversed && old.Property == k.Property && old.Angle == k.Angle) continue;
                 var (prop, ang) = (k.Property, k.Angle);
