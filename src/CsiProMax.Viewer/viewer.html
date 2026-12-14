@@ -3663,6 +3663,11 @@ function wire(p) {
     if (!d.moved && d.button === 2 && tool.startsWith("d:") && hm.chain.length) { if (!edxEnter(p)) drawEnd(p); return; } // ends the line as Esc does
     if (!d.moved) {
       if (d.button === 2) return rightClick(p, x, y, e.shiftKey, e.clientX, e.clientY);
+      if (d.button === 0 && tool === "pick:linkrev") { // Assign > Link/Support > Reverse Connectivity's picking mode
+        const o = objOf(pickAt(p, x, y, 5).id);
+        if (o && o.other === "link") sapXRun("reverse_objects", {kind: "link", objects: [o.name]}).then(err => hmSay(err || `NLLink Reverse Connectivity: ${o.name} reversed. Click another, or Esc to end.`, !!err));
+        return;
+      }
       if (d.button === 0 && (d.act === "box" || d.act === "orbit" || d.act === "pan")) {
         if (d.list && selectionList(p, x, y)) return;
         const {j, id} = pickAt(p, x, y, 5), js = j ? jointsOnSimilar(p, [j]) : [], ids = id ? onSimilar(p, [id]) : [];
@@ -3726,7 +3731,7 @@ function tipText(o) {
   if ((res.mode === "contour" || res.mode === "deformed") && disp.has(res.case)) { const idx = o.type === "f" ? [o.ia, o.ib] : o.idx; const ds = idx.filter(i => i >= 0).map(i => disp.get(res.case).get(String(points[i][0]))).filter(Boolean); if (ds.length) { const c = ["UX", "UY", "UZ"], best = ds.reduce((m, d) => Math.max(m, Math.hypot(...d)), 0); lines.push(`Largest movement ${fmt(best)}${unit ? " " + unit : ""} (${res.case})`); } }
   return lines.join("\n");
 }
-const hintText = () => tool.startsWith("wp:") ? wpHint() : tool.startsWith("d:") ? drawHint() : tool === "zoom" ? "Drag a box to zoom into it." : tool === "pan" ? "Drag to pan. Wheel zooms." : tool === "orbit" ? "Drag to turn the 3-D view. Wheel zooms." : tool === "iline" ? "Drag a line across the objects to select every one it crosses." : "Ready";
+const hintText = () => tool === "pick:linkrev" ? "NLLink Reverse Connectivity: click a link/support object to reverse it. Esc ends." : tool.startsWith("wp:") ? wpHint() : tool.startsWith("d:") ? drawHint() : tool === "zoom" ? "Drag a box to zoom into it." : tool === "pan" ? "Drag to pan. Wheel zooms." : tool === "orbit" ? "Drag to turn the 3-D view. Wheel zooms." : tool === "iline" ? "Drag a line across the objects to select every one it crosses." : "Ready";
 
 // ---- toolbars ----
 const I = {
@@ -18559,7 +18564,9 @@ async function hmSapLinkAxes() { return sapXAxes("link"); }
 // picked (selected) change ends at once.
 async function hmSapLinkReverse() {
   const names = sapXPick("link");
-  if (!names.length) return hmSay("NLLink Reverse Connectivity: no link/support objects are selected, so none was reversed.");
+  // SAP2000 26.3 (pictured Link Reverse Connectivity): with no link selected it starts a picking mode, the view titled
+  // "NLLink Reverse Connectivity"; each link clicked is reversed, Esc ends it.
+  if (!names.length) { tool = "pick:linkrev"; syncTools(); $("hint").textContent = hintText(); draw(); return; }
   const err = await sapXRun("reverse_objects", {kind: "link", objects: names});
   hmSay(err || `NLLink Reverse Connectivity: ${names.length} link${names.length === 1 ? "" : "s"} reversed. Edit > Undo steps back.`, !!err);
 }
