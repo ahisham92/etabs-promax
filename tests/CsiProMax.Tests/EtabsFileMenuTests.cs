@@ -133,6 +133,28 @@ static class EtabsFileMenuTests
             }
         });
 
+        yield return ("ETABS File > Export: Partial .edb, Options for Export to SAFE, Select Load Cases, Revit .exr, IGES/STL/OBJ and Web Graphics as pictured on Ahmed's PC, 2026-11-28 (pictures 74-79, AJ-AM)", () =>
+        {
+            var v = Viewer();
+            foreach (var part in new[] {
+                "dialog(\"Export Partial ETABS .edb File\", `<fieldset><legend>Export Options</legend>", "value=\"story\" checked> Export Story</label><select id=\"epS\">", "value=\"sel\" ${hasSel ? \"\" : \"disabled\"}> Export Selected Objects</label>",
+                "The Engine cannot write a part of the model as an .edb file",
+                "dialog(\"Options for Export to SAFE\", `<fieldset><legend>Story to Export</legend>", "<span>Story</span><select id=\"xs\">${opts(names, names[names.length - 1])}</select>",
+                "<legend>Loads to Export</legend>", "value=\"floor\" checked> Export Floor Loads Only</label>", "value=\"above\" disabled> Export Floor Loads and Loads from Above</label>", "value=\"distort\" disabled> Export Floor Loads plus Column and Wall Distortions</label>",
+                "<legend>Load Cases and Load Combinations to Export</legend>", "<button id=\"xsC\">Select Load Cases...</button>", "<button id=\"xsK\" ${combos.length ? \"\" : \"disabled\"}>Select Load Combinations...</button>",
+                "`${pickC.size} of ${cases.length} Cases Selected`", "\"No Combos Available\"", "submit(f, \"save_safe_file\", {story, name: x.name, folder: x.folder}",
+                "if (etnOn()) return etfSafeExport();",
+                "etfSafeCases(\"Select Load Cases to Export to SAFE\", \"Load Cases\"", "<option value=\"*all\">---(All)---</option><option value=\"*none\" ${none ? \"selected\" : \"\"}>---(None)---</option>",
+                "dialog(\"Export to Revit EXR File\", `<fieldset><legend>File Name</legend>", "<button id=\"erB\">Browse...</button>", "> Selected Objects Only</label><label><input type=\"checkbox\" id=\"erOld\"> Export to Revit 2019 and Earlier</label>",
+                "The Engine cannot write Revit's .exr file",
+                "iges: [\"Save IGES .igs File As\", [[\"IGES .igs Files (*.igs)\", \"igs\"]]]", "stl: [\"Save STL .stl File As\", [[\"STL .stl Files (*.stl)\", \"stl\"]]]", "obj: [\"Save OBJ .obj File As\", [[\"OBJ .obj Files (*.obj)\", \"obj\"]]]",
+                "etfSaveAs(\"Save .html File As\", [[\"Web Files (*.html)\", \"html\"]], etfModelName())", "hmRun(\"write_export_file\", {path, text: etfWebHtml(etfSolids(), etfModelName())})" })
+                Check(v.Contains(part, StringComparison.Ordinal), "the Export forms lack " + part);
+            // The web page is written inside the Viewer's own script: its script end is escaped, and its names are its own.
+            var web = v[v.IndexOf("function etfWebHtml(", StringComparison.Ordinal)..v.IndexOf("// ==== etf block: Export > CIS/2", StringComparison.Ordinal)];
+            Check(web.Contains("<\\/script><\\/body><\\/html>", StringComparison.Ordinal) && !web.Contains("</script>", StringComparison.Ordinal) && !web.Contains("</body>", StringComparison.Ordinal), "the web page's script or body end would end the Viewer's own");
+        });
+
         yield return ("ETABS File > Export > Database Tables: the Load Patterns pick and Selection Only keep only their rows, in the text and in Excel", () =>
         {
             var folder = Folder();
