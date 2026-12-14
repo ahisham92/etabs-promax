@@ -292,6 +292,32 @@ static class SdbCommandFixTests
             finally { File.Delete(work); }
         });
 
+        // SAP2000's Cold Formed Pipe and Box tiles (P10, 2026-12-14): their rows are SAP2000's own words; a .SDB model
+        // refuses them by name (records not learnt) and keeps the file unchanged.
+        yield return ($"sdb commands: a Cold Formed Pipe and Box row keep SAP2000's words and {Path.GetFileName(model)} refuses them by name", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            Check(html.Contains("[\"Box section\", \"Sap Cold Formed Box\"], [\"Pipe section\", \"Sap Cold Formed Pipe\"]") && html.Contains("title: \"Cold Formed Pipe Section\"") && html.Contains("\"Outside Diameter (D)\""), "the Cold Formed Pipe and Box tiles are not open");
+            var work = Path.Combine(Path.GetTempPath(), "cpm-cf-" + Guid.NewGuid().ToString("N")[..8] + ".sdb");
+            File.Copy(model, work);
+            try
+            {
+                var engine = new OfflineEtabs();
+                engine.Replace((ProgramModelOpen.ReadItself(work) ?? throw new Exception("not read")).Model, "");
+                var mat = engine.Model.Materials.First(m => !m.IsConcrete).Name;
+                HandModel.Tools["define_table_rows"].Invoke(JsonDocument.Parse(JsonSerializer.Serialize(new { table = DefineTables.SapFrameGeneral, name = "CPM-CFPIPE", rows = new[] { new Dictionary<string, object> {
+                    ["Material"] = mat, ["Shape"] = "Cold Formed Pipe", ["t3"] = "0.2286", ["tw"] = "0.001524", ["Area"] = "0.001087191567151591", ["TorsConst"] = "1.4014853250301456E-05", ["I33"] = "7.007426625150728E-06", ["I22"] = "7.007426625150728E-06" } } })).RootElement, engine);
+                var text = CsiProMax.S2k.S2kWriter.Write(engine.Model).Text;
+                Check(text.Contains("SectionName=CPM-CFPIPE") && text.Contains("Shape=\"Cold Formed Pipe\""), "the .s2k has no Cold Formed Pipe row");
+                var before = File.ReadAllBytes(work);
+                string said;
+                try { said = engine.SaveIntoOpenedFile() ?? ""; } catch (Exception e) { said = e.Message; }
+                Check(!said.StartsWith("Saved", StringComparison.Ordinal) && said.Contains("CPM-CFPIPE") && said.Contains("Cold Formed Pipe"), "not refused by name: " + said);
+                Check(File.ReadAllBytes(work).SequenceEqual(before), "the .SDB changed after a refusal");
+            }
+            finally { File.Delete(work); }
+        });
+
         // SAP2000's None section (Assign > Frame Sections / Area Sections) written into the .SDB as SAP2000 26.3 saved frame
         // 1011 and area 62 (P1 beside P01, 2026-12-14): place 0; the frame's design procedure No Design.
         yield return ($"sdb commands: SAP2000's None section on a frame and an area is written into {Path.GetFileName(model)} and read back as SAP2000 saved it", () =>

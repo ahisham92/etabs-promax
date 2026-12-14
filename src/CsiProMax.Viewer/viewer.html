@@ -18431,7 +18431,7 @@ const sapFrameTiles = {
   // Aluminum's and the concrete Tube's tiles open the steel shape's form with that family's materials, as SAP2000 26.3
   // does (P10 2026-12-14: CPM-ALI is Shape "I/Wide Flange" of 6061T6 in I/Wide Flange Section; CPM-CTUBE Box/Tube of 35/45).
   "Aluminum": [["I Section", "Steel I/Wide Flange"], ["Channel", "Steel Channel"], ["Tee", "Steel Tee"], ["Angle", "Steel Angle"], ["Pipe", "Steel Pipe"], ["Tube", "Steel Tube"]],
-  "Cold Formed": [["C Section", ""], ["Z Section", ""], ["Hat Section", ""], ["I Section", ""], ["Tee Section", ""], ["Angle Section", ""], ["Box section", ""], ["Pipe section", ""]],
+  "Cold Formed": [["C Section", ""], ["Z Section", ""], ["Hat Section", ""], ["I Section", ""], ["Tee Section", ""], ["Angle Section", ""], ["Box section", "Sap Cold Formed Box"], ["Pipe section", "Sap Cold Formed Pipe"]],
   "Other": [["General", "Sap General"], ["Section Designer", ""]]};
 // The line pictures on SAP2000's section buttons.
 function sapTileIcon(label) {
@@ -18613,6 +18613,14 @@ const sapRowShapes = {
   "General": {title: "General Section", dims: [["t3", "Depth  ( t3 )", 0.4572], ["t2", "Width  ( t2 )", 0.254]], mat: m => !/rebar|tendon/i.test(m.type), color: "Cyan", general: true},
   // SAP2000's concrete Trapezoidal (pictured Frame Sections Concrete Trapezoidal; its row as SAP2000 26.3 saved FSEC2, P1
   // 2026-12-14: Shape=Trapezoidal t3 t2 t2b, the centroid's offset in CGOffset2), with its Concrete Reinforcement.
+  // SAP2000's Cold Formed Pipe and Box (pictured P10 2026-12-14, "Frame Sections Cold Formed Pipe/Box Section"; rows as
+  // SAP2000 26.3 saved CPM-CFPIPE and CPM-CFBOX: Shape "Cold Formed Pipe" t3 tw, "Cold Formed Box" t3 t2 tw Radius). The
+  // pipe's properties are the steel pipe's (CPM-CFPIPE's area to the last digit); the box's are worked out without its
+  // corner radius, and SAP2000 works them out again from the sizes when it reads the .s2k. Time Dependent is greyed, as
+  // pictured. A .SDB model refuses them by name (their records are not learnt).
+  "Cold Formed Pipe": {title: "Cold Formed Pipe Section", dims: [["t3", "Outside Diameter (D)", 0.2286], ["tw", "Thickness (t)", 1.524e-3]], calc: ["Steel Pipe", {t3: "D", tw: "TW"}], mat: m => /cold/i.test(m.type), color: "Blue", noTime: true},
+  "Cold Formed Box": {title: "Cold Formed Box Section", dims: [["t3", "Outside Height (A)", 0.2286], ["t2", "Outside Width (B)", 0.0762], ["tw", "Thickness (t)", 1.524e-3], ["Radius", "Radius (R)", 6.35e-3]],
+    calc: ["Steel Tube", {}], dimsOf: v => ({D: v.t3, B: v.t2, TF: v.tw, TW: v.tw}), mat: m => /cold/i.test(m.type), color: "Blue", noTime: true},
   "Trapezoidal": {title: "Trapezoidal Section", dims: [["t3", "Depth  ( t3 )", 0.4572], ["t2", "Top Width  ( t2 )", 0.4064], ["t2b", "Bottom Width  ( t2b )", 0.3048]], calc: ["Concrete Trapezoid", {t3: "D", t2: "B", t2b: "t2b"}], mat: m => /concrete/i.test(m.type), color: "Yellow", rebar: true}};
 // The General section's Property Data, in SAP2000's order: [field, label, starting value]; the right column after the left.
 const sapGeneralProps = [[["Area", "Cross-section (axial) area", 1], ["I33", "Moment of Inertia about 3 axis", 1], ["I22", "Moment of Inertia about 2 axis", 1], ["I23", "Product of Inertia about 2-3", 0], ["TorsConst", "Torsional constant", 1],
@@ -18641,7 +18649,7 @@ async function hmSapRowSection(row, after, copy, kind) {
       <fieldset style="margin:0"><legend>Dimensions</legend><div class="g2" id="sDims">${spec.dims.map(([f, l, v]) => `<span>${esc(l)}</span><input data-k="${f}" value="${esc(dim(f, v))}" style="width:90px">`).join("")}</div>
         ${spec.general ? `<label style="display:block;margin-top:90px"><input type="checkbox" id="sSC" ${r.IncludeSCAn === "No" ? "" : "checked"}> Include Shear Center Offset in Analysis</label>` : ""}</fieldset>
       <div><fieldset><legend>Section</legend><div id="sP" style="display:flex;justify-content:center;background:#fff"></div></fieldset>
-        <fieldset><legend>Properties</legend><div style="display:flex;flex-direction:column;gap:6px"><button id="sProps">Section Properties...</button><button id="sTime">Time Dependent Properties...</button></div></fieldset></div>
+        <fieldset><legend>Properties</legend><div style="display:flex;flex-direction:column;gap:6px"><button id="sProps">Section Properties...</button><button id="sTime" ${spec.noTime ? "disabled" : ""}>Time Dependent Properties...</button></div></fieldset></div>
       <fieldset style="margin:0"><legend>Material</legend><div style="display:flex;gap:4px"><button id="sMplus" title="Define a material" style="width:22px;padding:0">+</button><select id="sM" style="flex:1">${opts(mats, mats.includes(r.Material) ? r.Material : mats[0])}</select></div></fieldset>
       <fieldset style="margin:0"><legend>Property Modifiers</legend><button id="sMod" style="width:100%">Set Modifiers...</button></fieldset></div>
     ${spec.rebar ? `<div style="text-align:center;margin-top:10px"><button id="sRebar" style="width:180px">Concrete Reinforcement...</button></div>` : ""}</div>`,
@@ -18650,14 +18658,14 @@ async function hmSapRowSection(row, after, copy, kind) {
       formError(d, "");
       if (!name) return formError(d, "Give the section a name."), false;
       if (!material) return formError(d, "Define a material first (the + beside Material)."), false;
-      for (const [f, l] of spec.dims) if (!(v[f] > 0)) return formError(d, l.replace(/\s+\(.*$/, "") + " needs a number above 0."), false;
+      for (const [f, l] of spec.dims) if (f === "Radius" ? !(v[f] >= 0) : !(v[f] > 0)) return formError(d, l.replace(/\s+\(.*$/, "") + (f === "Radius" ? " needs a number, 0 or more." : " needs a number above 0.")), false;
       if (kind === "Pipe" && 2 * v.tw >= v.t3) return formError(d, "The pipe wall is thicker than the radius."), false;
       if (kind === "Trapezoidal" && Math.max(v.t2, v.t2b) / Math.min(v.t2, v.t2b) > 1e3) return formError(d, "The top and bottom widths are too far apart."), false;
       (async () => {
         const out = {Material: material, Shape: kind, ...Object.fromEntries(Object.entries(v).map(([k, x]) => [k, String(x)])), Color: color, Notes: notes};
         if (spec.general) { Object.assign(out, Object.fromEntries(Object.entries(props).map(([k, x]) => [k, String(x)]))); out.IncludeSCAn = q(d, "#sSC").checked ? "Yes" : "No"; }
         else {
-          const [shape, map] = spec.calc, j = await hmRun("section_properties", {shape, dims: Object.fromEntries(Object.entries(v).map(([k, x]) => [map[k], x]))}, true); if (!j.ok) return formError(d, j.error);
+          const [shape, map] = spec.calc, j = await hmRun("section_properties", {shape, dims: spec.dimsOf ? spec.dimsOf(v) : Object.fromEntries(Object.entries(v).map(([k, x]) => [map[k], x]))}, true); if (!j.ok) return formError(d, j.error);
           const p = j.result; Object.assign(out, {Area: p.A, TorsConst: p.J, I33: p.I33, I22: p.I22, I23: p.I23, AS2: p.As2, AS3: p.As3, S33Top: p.S33Top, S33Bot: p.S33Bot, S22Left: p.S22Left, S22Right: p.S22Right, Z33: p.Z33, Z22: p.Z22, R33: p.R33, R22: p.R22});
           // The trapezoid's centroid sits above mid-depth by d(t2 - t2b) / 6(t2 + t2b) when the top is wider (FSEC2's CGOffset2).
           if (kind === "Trapezoidal") Object.assign(out, {CGOffset3: 0, CGOffset2: v.t3 * (v.t2b + 2 * v.t2) / (3 * (v.t2 + v.t2b)) - v.t3 / 2});
@@ -18674,7 +18682,7 @@ async function hmSapRowSection(row, after, copy, kind) {
     }, true], ["Cancel"]], {width: 600});
   const dimsNow = () => { const o = {}; d.querySelectorAll("#sDims [data-k]").forEach(x => { const v = parseFloat(x.value); if (isFinite(v)) o[x.dataset.k] = v; }); return o; };
   if (spec.rebar) q(d, "#sRebar").onclick = () => hmSapReinforcement("Concrete Rectangular", rebar, dd.rebar_sizes || [], allMats.filter(m => /rebar/i.test(m.type)).map(m => m.name), r => { rebar = r; });
-  const redraw = () => { const v = dimsNow(); q(d, "#sP").innerHTML = spec.general ? `<svg width="160" height="150"><ellipse cx="80" cy="75" rx="${Math.max(4, 60 * Math.min(1, (v.t2 || 1) / (v.t3 || 1)))}" ry="${Math.max(4, 60 * Math.min(1, (v.t3 || 1) / (v.t2 || 1)))}" fill="#c0c0c0" stroke="#333"/></svg>` : shapeSvg(spec.calc[0], Object.fromEntries(Object.entries(v).map(([k, x]) => [spec.calc[1][k], x]))); };
+  const redraw = () => { const v = dimsNow(); q(d, "#sP").innerHTML = spec.general ? `<svg width="160" height="150"><ellipse cx="80" cy="75" rx="${Math.max(4, 60 * Math.min(1, (v.t2 || 1) / (v.t3 || 1)))}" ry="${Math.max(4, 60 * Math.min(1, (v.t3 || 1) / (v.t2 || 1)))}" fill="#c0c0c0" stroke="#333"/></svg>` : shapeSvg(spec.calc[0], spec.dimsOf ? spec.dimsOf(v) : Object.fromEntries(Object.entries(v).map(([k, x]) => [spec.calc[1][k], x]))); };
   const swatch = () => q(d, "#sCol").style.background = matColorCss(color);
   d.querySelectorAll("#sDims [data-k]").forEach(x => x.oninput = redraw);
   q(d, "#sCol").onclick = () => hmColor(color, c => { color = c; swatch(); });
