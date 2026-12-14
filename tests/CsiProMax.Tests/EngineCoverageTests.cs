@@ -387,7 +387,7 @@ static class EngineCoverageTests
         var ctx = new FieldContext(CsiProgram.Safe, folderRun, new MemoryEtabs());
         var started = false;
         var reloadBeforeNext = false;
-        string[] exports = ["export_e2k", "export_tables_file", "export_tables_excel", "write_export_file", "export_pack", "save_model_s2k", "save_safe_file"];
+        string[] exports = ["export_e2k", "export_tables_file", "export_tables_excel", "write_export_file", "write_report_file", "export_pack", "save_model_s2k", "save_safe_file"];
         ctx.BeforeTool = _ => { if (reloadBeforeNext) { reloadBeforeNext = false; Reload(); } };
         ctx.AfterTool = (name, tool) =>
         {

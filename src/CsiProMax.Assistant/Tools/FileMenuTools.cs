@@ -18,6 +18,8 @@ namespace CsiProMax.Assistant.Tools;
 ///   File > Capture Picture, Project Information, Comments and Log and Show Input/Output Text Files (2026-12-14).
 /// - write_export_file: the geometry files the Engine's page makes of the model it draws (.dxf, .igs, .stl, .obj,
 ///   .ifc, .sdnf, .html), written where Windows' Save As picker said.
+/// - write_report_file, read_report_contents: File > Create Report's Export Report to Word and the report's XML
+///   contents file, written and read back.
 /// </summary>
 public static class FileMenuTools
 {
@@ -61,6 +63,14 @@ public static class FileMenuTools
             "Reads a text file of the model (File > Show Input/Output Text Files: its .$et, .e2k, .LOG, .OUT, .txt and the like) at 'path' and gives its text. A file that is not text, or larger than 8 MB, is refused.",
             """{"type":"object","required":["path"],"properties":{"path":{"type":"string"}}}""",
             Ask.Never, ReadTextFile),
+        new("write_report_file",
+            "Writes a report the Engine's Report Viewer shows (File > Create Report) at 'path': format word, a Word file (.docx) of 'content' in Markdown under 'title' and 'subtitle' (Export Report to Word); format xml, the report's XML contents file (Create XML Contents File), 'content' the XML the page made, whose root is ReportContents.",
+            """{"type":"object","required":["path","format","content"],"properties":{"path":{"type":"string"},"format":{"type":"string","enum":["word","xml"]},"title":{"type":"string"},"subtitle":{"type":"string"},"content":{"type":"string"}}}""",
+            Ask.Always, WriteReport, a => $"Write the report to {Path.GetFileName(a.Text("path"))}"),
+        new("read_report_contents",
+            "Reads a report XML contents file (.xml) the Engine wrote (File > Create Report > Advanced > Add New From XML Contents File): gives its text when its root is ReportContents.",
+            """{"type":"object","required":["path"],"properties":{"path":{"type":"string"}}}""",
+            Ask.Never, ReadReportContents),
     ];
 
     /// <summary>The Choose Tables form's options that pick rows (Load Patterns (Model Def.), Selection Only) and its
@@ -367,5 +377,45 @@ public static class FileMenuTools
         }
         using var writer = new ACadSharp.IO.DwgWriter(path, dwg);
         writer.Write();
+    }
+
+    /// <summary>The root element of the report contents file the Engine writes and reads back.</summary>
+    public const string ReportContentsRoot = "ReportContents";
+
+    /// <summary>File > Create Report: Export Report to Word (.docx from the report's Markdown) and Create XML Contents
+    /// File (.xml, the report's items, checked to be XML with the Engine's root before it is written).</summary>
+    private static JsonNode WriteReport(JsonElement a, ICsiLink e)
+    {
+        Offline(e);
+        var word = a.Need("format").Equals("word", StringComparison.OrdinalIgnoreCase);
+        if (!word && !a.Need("format").Equals("xml", StringComparison.OrdinalIgnoreCase)) throw new ToolInputException("'format' is word or xml.");
+        var path = FilePath(a, word ? ".docx" : ".xml");
+        var content = a.Need("content");
+        if (word) Write(path, p => CsiProMax.Tools.OfficeDocx.Write(p, a.Text("title"), a.Text("subtitle"), content, false));
+        else
+        {
+            System.Xml.Linq.XDocument doc;
+            try { doc = System.Xml.Linq.XDocument.Parse(content); }
+            catch (XmlException ex) { throw new ToolInputException("The report contents are not XML: " + ex.Message); }
+            if (doc.Root?.Name.LocalName != ReportContentsRoot) throw new ToolInputException($"The report contents' root is {ReportContentsRoot}.");
+            Write(path, p => File.WriteAllText(p, content, new UTF8Encoding(false)));
+        }
+        return new JsonObject { ["saved"] = path, ["bytes"] = new FileInfo(path).Length };
+    }
+
+    private static JsonNode ReadReportContents(JsonElement a, ICsiLink e)
+    {
+        Offline(e);
+        var path = FilePath(a, "");
+        if (!File.Exists(path)) throw new ToolInputException($"{path} was not found.");
+        string text;
+        try { text = File.ReadAllText(path); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { throw new EtabsException($"{path} could not be read: {ex.Message}"); }
+        System.Xml.Linq.XDocument doc;
+        try { doc = System.Xml.Linq.XDocument.Parse(text); }
+        catch (XmlException ex) { throw new ToolInputException($"{Path.GetFileName(path)} is not XML: {ex.Message}"); }
+        if (doc.Root?.Name.LocalName != ReportContentsRoot)
+            throw new ToolInputException($"{Path.GetFileName(path)} is not a report contents file the Engine wrote (its root is {doc.Root?.Name.LocalName}, not {ReportContentsRoot}).");
+        return new JsonObject { ["path"] = path, ["text"] = text };
     }
 }

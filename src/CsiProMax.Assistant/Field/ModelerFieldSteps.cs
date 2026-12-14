@@ -1070,6 +1070,15 @@ public static class ModelerFieldSteps
         ctx.Tool("set_project_information", $$$"""{"fields":{"ClientName":{{{Q(info["ClientName"])}}},"CompanyName":{{{Q(info["CompanyName"])}}}}}""", _ => { }, "tool set_project_information puts the fields back");
         ctx.Tool("set_comments_and_log", $$"""{"text":{{Q(log)}}}""", _ => { }, "tool set_comments_and_log puts the log back");
         ctx.Tool("read_text_file", $$"""{"path":{{Q(e2k)}}}""", a => FieldContext.Expect(a["text"]!.GetValue<string>().Contains("$ END OF MODEL FILE", StringComparison.Ordinal), "the .e2k text was not given"), "tool read_text_file shows the model's text file");
+        // File > Create Report: Export Report to Word, and the report's XML contents file written and read back.
+        var docx = Path.Combine(ctx.Folder, "CPM export check report.docx");
+        ctx.Tool("write_report_file", $$"""{"path":{{Q(docx)}},"format":"word","title":"Project Report","content":"# 1 Structure Data\n\n| Story | Height |\n| --- | --- |\n| Story1 | 3 |"}""", a =>
+            FieldContext.Expect(File.Exists(docx) && new FileInfo(docx).Length > 1000, "the Word file was not written: " + a.ToJsonString()), "tool write_report_file writes the report to Word");
+        var contents = Path.Combine(ctx.Folder, "CPM export check report.xml");
+        ctx.Tool("write_report_file", $$"""{"path":{{Q(contents)}},"format":"xml","content":"<ReportContents Name=\"User Report 1\"><Item Name=\"Definitions/Loads/Load Patterns\" Include=\"Yes\"/></ReportContents>"}""", a =>
+            FieldContext.Expect(File.Exists(contents), "the contents file was not written: " + a.ToJsonString()), "tool write_report_file writes the report's XML contents file");
+        ctx.Tool("read_report_contents", $$"""{"path":{{Q(contents)}}}""", a =>
+            FieldContext.Expect((a["text"]?.GetValue<string>() ?? "").Contains("User Report 1", StringComparison.Ordinal), "the contents file did not read back: " + a.ToJsonString()), "tool read_report_contents reads the contents file back");
     }
 
     private static void Tables(FieldContext ctx, OfflineEtabs modeler)

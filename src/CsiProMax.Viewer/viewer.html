@@ -6031,7 +6031,9 @@ function buildTree() {
       node("combos", "Load Combinations", (m.combinations || []).length, plain(m.combinations || []))) +
     node("named", "Named Output Items", cuts.length, cuts.length ? cuts.map(c => `<div class="leaf go" data-table="Section Cut Definitions">Section Cut ${esc(c)}</div>`).join("") : `<div class="leaf kv">none</div>`) +
     node("plots", "Named Plots", null, `<div class="leaf go" data-act="dlg:storyPlot">Story Response Plots</div><div class="leaf go" data-act="xy:history">Plot Functions</div>`), true);
-  // Display: what the Display menu shows, one click each. Tables: by ETABS's three kinds. Reports: the summaries.
+  // Display: what the Display menu shows, one click each. Tables: by ETABS's three kinds. Reports: ETABS's Reports
+  // tree (File > Create Report, its block below), the Engine's own summaries under Engine Extras; the summaries alone in
+  // SAP2000 and SAFE.
   const flat = list => list.flatMap(i => !i ? [] : Array.isArray(i[1]) ? flat(i[1]) : [i]);
   const display = flat(viewerMenus().Display).filter(i => i[1] && !i[3]).map(i => `<div class="leaf go" data-act="${esc(i[1])}">${esc(i[0].replace(/\.\.\.$/, ""))}</div>`).join("");
   const kindOf = name => { const t = P.tables[name]; return famOf(name) !== null || /design|punch/.test(norm(name)) ? "design" : t.from === "input" || /definition|assign|propert|load(pattern|case|combo)|grid|story|material|section|^model|quantit|loads-/.test(norm(name)) ? "model" : "results"; };
@@ -6042,7 +6044,7 @@ function buildTree() {
     <div class="xpage" data-x="model" ${xTab === "model" ? "" : "hidden"}>${model}</div>
     <div class="xpage" data-x="display" ${xTab === "display" ? "" : "hidden"}>${display || `<div class="leaf kv">nothing to display</div>`}</div>
     <div class="xpage" data-x="tables" ${xTab === "tables" ? "" : "hidden"}>${node("tabs", "Tables", all.length, tablesHtml, true)}</div>
-    <div class="xpage" data-x="reports" ${xTab === "reports" ? "" : "hidden"}>${reports.map(([a, t]) => `<div class="leaf go" data-act="${esc(a)}">${esc(t)}</div>`).join("")}</div>`;
+    <div class="xpage" data-x="reports" ${xTab === "reports" ? "" : "hidden"}>${etnOn() ? etfRTree(reports) : reports.map(([a, t]) => `<div class="leaf go" data-act="${esc(a)}">${esc(t)}</div>`).join("")}</div>`;
   $("tree").querySelectorAll(".xtabs button").forEach(b => b.onclick = () => { xTab = b.dataset.x; $("tree").querySelectorAll(".xtabs button").forEach(x => x.classList.toggle("on", x === b)); $("tree").querySelectorAll(".xpage").forEach(x => x.hidden = x.dataset.x !== xTab); });
   $("tree").querySelectorAll("[data-story]").forEach(el => el.onclick = () => setStory(el.dataset.story));
   $("tree").querySelectorAll("[data-line]").forEach(el => el.onclick = () => act("line:" + el.dataset.line));
@@ -6050,6 +6052,7 @@ function buildTree() {
   $("tree").querySelectorAll("[data-act]").forEach(el => el.onclick = () => { const a = el.dataset.act; if (a.startsWith("table:")) { showTables(true); pickTable(a.slice(6)); } else act(a); });
   $("tree").querySelectorAll("[data-hide]").forEach(el => { el.onclick = e => e.stopPropagation(); el.onchange = () => { const set = hidden[el.dataset.hide]; el.checked ? set.delete(el.dataset.v) : set.add(el.dataset.v); hiddenVersion++; draw(); }; });
   $("tree").querySelectorAll("[data-sec]").forEach(el => el.onclick = () => { const same = lit && lit.type === el.dataset.sec && lit.name === el.dataset.v; lit = same ? null : {type: el.dataset.sec, name: el.dataset.v}; markTree(); panes.forEach(p => p.sig = ""); draw(); });
+  if (etnOn()) etfRWire($("tree")); // ETABS's Reports tree (File > Create Report) and its right-click menus
   markTree();
 }
 const jointsCount = () => { const k = new Set(); for (const o of frames.concat(areas)) for (const q of o.type === "f" ? [o.a, o.b] : o.pts) k.add(key(q[0], q[1], q[2])); for (const s of supports) k.add(key(...s.p)); return k.size; };
@@ -29953,7 +29956,575 @@ async function etfSdnf() {
 }
 
 // ==== etf block: Create Report (pictures B0-BK) ====
-async function etfReport(kind) { hmSay("File > Create Report: this ETABS form is not in the Engine yet (" + kind + ").", true); }
+// ETABS 23.2's File > Create Report, as pictured on Ahmed's PC (field/reference-forms/etabs/File 02, 03, B0-BK,
+// 2026-11-28): Show Project Report and Show Summary Report in the Report Viewer tab beside the view (B0, BI, BJ), its
+// toolbar (B1: first, previous, next and last page, the Page list "1 of N" (BD), the Zoom list 10% to Fit Page (BC),
+// Print, Word and the contents file), the User Report form's six tabs (B4-B9, BF, its Sort By list BA), Modify Cover
+// Page Data's Project Information form (BB), the Report XML Contents File form (BG) and the Reports tree in the Model
+// Explorer with its right-click menus (B2, B3, BE, BH). A report is made of the model's own tables as the Engine
+// shows them (Display > Show Tables): results only where the Engine already read them from the program, none worked
+// out here. Reports are kept with the model in this window and the browser's storage, as Named Displays are.
+// What no picture shows is marked UNVERIFIED where it is made.
+const etfRCss = `<style>
+.etfRF{background:#f0f0f0;color:#000;padding:10px 12px 0;font-size:12.5px}.etfRF .itabs{margin:0;border-bottom:1px solid #d6d6d6}.etfRF .itabs button{color:#000}
+.etfRF .etfRPgs{background:#fafafa;border:1px solid #d6d6d6;border-top:0;padding:12px 14px;height:560px;box-sizing:border-box}
+.etfRF fieldset{border:1px solid #d6d6d6;border-radius:0;margin:0;padding:6px 10px 8px;background:#f8f8f8}.etfRF legend{color:#1a2fa0;padding:0 3px}
+.etfRF fieldset.off legend{color:#8a8a8a}.etfRF label{display:flex;align-items:center;gap:6px;margin:0;line-height:28px;white-space:nowrap}.etfRF label.off{color:#9a9a9a}
+.etfRF select option:checked{background:#0078d7 linear-gradient(#0078d7,#0078d7);color:#fff}.etfRF select:disabled option{color:#9a9a9a}.etfRF .g4{display:grid;grid-template-columns:repeat(4,1fr);gap:16px 16px}.etfRF select[multiple]{width:100%;height:196px;background:#fff}
+.etfRF .etfRBtm{display:flex;align-items:center;justify-content:center;gap:54px;padding:14px 0 12px;position:relative}.etfRF .etfRBtm button{min-width:82px}
+.etfRF .etfRSel{position:absolute;left:6px}.etfRF .etfRGrid{display:grid;gap:0 18px}
+.etfRF .etfRDes label{line-height:30px}.etfRF .etfRDes button{display:block;margin:4px auto 0;min-width:140px}
+.etfRV{position:absolute;inset:0;z-index:6;display:flex;flex-direction:column;background:#a0a0a0;overflow:hidden}
+.etfRV .etfRVb{display:flex;align-items:center;gap:4px;padding:2px 6px;background:var(--chrome,#f0f0f0);border-bottom:1px solid #c8c8c8;font-size:12.5px;color:var(--ink,#000);overflow:hidden;white-space:nowrap;flex:none}.etfRV .etfRVb>*{flex:none}
+.etfRV .etfRVb button{min-width:22px;width:auto;height:20px;padding:0 3px;border:1px solid transparent;background:none;font-size:11px;line-height:18px}.etfRV .etfRVb button:hover{border-color:#3399ff;background:#e5f1fb}
+.etfRV .etfRVb i{width:1px;height:16px;background:#c0c0c0;margin:0 3px}.etfRV .etfRVb select{height:21px}
+.etfRV .etfRVs{flex:1;overflow:auto;padding:10px 0}
+.etfRPg{background:#fff;color:#000;width:816px;height:1056px;box-sizing:border-box;margin:0 auto 12px;padding:56px 64px 40px;position:relative;font:11px Arial,Helvetica,sans-serif;box-shadow:0 0 0 1px #888;transform-origin:top left;overflow:hidden}
+.etfRPg .hd,.etfRPg .ft{position:absolute;left:64px;right:64px;display:flex;justify-content:space-between;font-size:9px;font-weight:700}.etfRPg .hd{top:40px}.etfRPg .ft{bottom:40px}
+.etfRPg h1{font-size:15px;margin:22px 0 8px}.etfRPg h2{font-size:12px;margin:12px 0 6px}.etfRPg p{margin:0 0 8px;line-height:1.35}
+.etfRPg .cap{text-align:center;font-weight:700;font-size:9px;margin:6px 0 4px}
+.etfRPg table{border-collapse:collapse;margin:0 auto 10px;font-size:8.5px}.etfRPg th{background:#d9e5ee;border:1px solid #fff;padding:2px 5px;font-weight:700;text-align:center}
+.etfRPg td{border:1px solid #fff;padding:1px 6px;text-align:center;white-space:nowrap}.etfRPg tr.o td{background:#e4ebf5}
+.etfRPg .toc div{display:flex;gap:4px;line-height:17px}.etfRPg .toc div span:nth-child(2){flex:1;border-bottom:1px dotted #777;margin-bottom:5px}
+.etfRPg .logo{position:absolute;right:76px;top:96px;font:italic 900 86px/1 "Arial Black",Arial,sans-serif;letter-spacing:2px;color:#13202c}
+.etfRPg .rule{position:absolute;left:104px;right:68px;top:206px;border-top:1px solid #000}
+.etfRPg .pic{position:absolute;left:96px;right:96px;top:260px;height:460px;display:flex;align-items:center;justify-content:center}.etfRPg .pic img{max-width:100%;max-height:100%}
+.etfRPg .ttl{position:absolute;right:84px;bottom:136px;text-align:right}.etfRPg .ttl b{display:block;font-size:22px;margin-bottom:14px}.etfRPg .ttl span{display:block;font-size:8px;line-height:12px}
+#tree .etfRT summary,#tree .etfRT .leaf{white-space:nowrap}#tree .etfRT .on>summary,#tree .etfRT .leaf.on{background:#3399ff;color:#fff}
+.pane .ptitle>span.etfRvOff{background:var(--captab);font-weight:400;box-shadow:none}.pane .ptitle>span.etfRvTab{cursor:default;flex:none}
+@media print{.etfRPg{box-shadow:none;margin:0;transform:none!important;break-after:page;page-break-after:always}}
+</style>`;
+// The User Report form's check boxes, tab by tab and box by box as pictured (B5-B8): [label, ticked at first, the
+// tables it puts in the report (their names, lower case), greyed in the picture]. An item greyed there is on only
+// when the model has a table of it with rows ("Show Only if Used in Model"); one that is on there stays on.
+const etfRItems = {
+  Definitions: [
+    ["Structure Data", [["Program Control", 0, /^program control/], ["Active Degrees of Freedom", 0, /^active degrees of freedom/], ["Story Data", 1, /^(story definitions|tower and base story)/],
+      ["Grid Systems", 1, /^grid definitions/], ["Point Coordinates", 1, /^(point object connectivity|joint coordinates|point coordinates)/], ["Point Connectivity", 0, /^point connectivity/],
+      ["Line Connectivity", 1, /^(beam|column|brace|line|frame) object connectivity/], ["Area Connectivity", 1, /^(floor|wall|ramp|null area|area) object connectivity/],
+      ["Link Connectivity", 0, /^link object connectivity/, 1], ["Strip Connectivity", 0, /^strip object connectivity/, 1], ["Tendon Connectivity", 0, /^tendon object connectivity/, 1],
+      ["Slab Panel Connectivity", 0, /^slab panel/], ["Support Line Connectivity", 0, /^support line/], ["Mass", 1, /^mass source/], ["Groups", 1, /^group definitions/],
+      ["Section Cuts", 0, /^section cut definitions/, 1], ["Revit Unique Ids", 0, /revit/]]],
+    ["Properties", [["Materials Summary", 1, /^material properties - (summary|general)/], ["Materials Details", 0, /^material properties - (?!summary|general)/],
+      ["Frame Sections Summary", 1, /^frame section property definitions - summary/], ["Frame Sections Details", 0, /^frame section property definitions - (?!summary)/],
+      ["Shell Sections Summary", 1, /^(area section property definitions - summary|slab and wall property definitions|(slab|wall|deck) property definitions - summary)/],
+      ["Shell Sections Details", 0, /^(slab|wall|deck) property definitions - (?!summary)/], ["Reinforcement Sizes", 1, /^reinforcing bar sizes/],
+      ["Links Summary", 1, /^link property definitions - summary/], ["Links Details", 0, /^link property definitions - (?!summary)/], ["Tendon Sections", 1, /^tendon section/],
+      ["Springs", 0, /^(point|line|area) spring property/, 1], ["Diaphragms", 1, /^diaphragm definitions/]]],
+    ["Loads", [["Load Patterns", 1, /^load pattern definitions$/], ["Load Sets", 0, /^shell uniform load sets/, 1], ["Auto Wind Loads", 0, /^load pattern definitions - auto wind/],
+      ["Auto Wind Calculations", 1, /^auto wind|wind load calculation/], ["Auto Seismic Loads", 0, /^load pattern definitions - auto seismic/], ["Auto Seismic Calculations", 1, /^auto seismic|seismic load calculation/],
+      ["Response Spectrum Functions", 1, /^functions - response spectrum/], ["Time History Functions", 1, /^functions - time history/], ["Load Cases Summary", 1, /^load case definitions - summary/],
+      ["Load Cases Details", 0, /^load case definitions - (?!summary)/], ["Load Combinations", 0, /^load combination definitions/, 1]]]],
+  Assignments: [
+    ["Joints", [["Summary", 0, /^joint assignments - summary/, 1], ["Diaphragm", 0, /^joint assignments - diaphragm/, 1], ["Restraints", 0, /^joint assignments - restraints/, 1],
+      ["Springs", 0, /^joint assignments - springs/, 1], ["Additional Mass", 0, /^joint assignments - additional mass/, 1], ["Mesh Options", 0, /^joint assignments - floor mesh/, 1],
+      ["Panel Zones", 0, /^joint assignments - panel zone/, 1], ["Joint Forces", 1, /^joint loads - force/], ["Joint Displacements", 0, /^joint loads - ground displacement/, 1], ["Joint Temperatures", 0, /^joint loads - temperature/, 1]]],
+    ["Frames", [["Summary", 1, /^frame assignments - summary/], ["Frame Sections", 0, /^frame assignments - section properties/], ["Releases", 0, /^frame assignments - releases/, 1],
+      ["Offsets", 0, /^frame assignments - end length offsets/], ["Insertion Points", 0, /^frame assignments - insertion point/], ["Output Stations", 0, /^frame assignments - output stations/],
+      ["Local Axes", 0, /^frame assignments - local axes/, 1], ["Property Modifiers", 0, /^frame assignments - property modifiers/, 1], ["Piers/Spandrels", 0, /^frame assignments - (pier|spandrel)/, 1],
+      ["Springs", 0, /^frame assignments - springs/, 1], ["Additional Mass", 0, /^frame assignments - additional mass/, 1], ["Mesh Options", 0, /^frame assignments - (frame auto mesh|mesh)/],
+      ["T/C Limits", 0, /^frame assignments - tension/, 1], ["Hinges", 0, /^frame assignments - hinges/, 1], ["Hinge Overwrites", 0, /^frame assignments - hinge overwrites/, 1],
+      ["Moment Frame Beams", 0, /^frame assignments - moment frame beam/, 1], ["Point Loads", 0, /^frame loads - point/, 1], ["Distributed Loads", 1, /^frame loads - distributed/], ["Temperature Loads", 1, /^frame loads - temperature/]], 2, 10],
+    ["Shells", [["Summary", 1, /^(area|shell) assignments - summary/], ["Shell Sections", 0, /^(area|shell) assignments - section properties/], ["Diaphragms", 0, /^(area|shell) assignments - diaphragms/, 1],
+      ["Local Axes", 0, /^(area|shell) assignments - local axes/, 1], ["Property Modifiers", 0, /^(area|shell) assignments - (stiffness|property) modifiers/, 1], ["Piers/Spandrels", 0, /^(area|shell) assignments - (pier|spandrel)/, 1],
+      ["Springs", 0, /^(area|shell) assignments - springs/, 1], ["Additional Mass", 0, /^(area|shell) assignments - additional mass/, 1], ["Wall Hinges", 0, /wall hinge/, 1],
+      ["Mesh Options", 0, /^(area|shell) assignments - (floor auto mesh|wall auto mesh|mesh)/], ["Distributed Loads", 1, /^(area|shell) loads - uniform/], ["Temperature Loads", 0, /^(area|shell) loads - temperature/, 1],
+      ["Thickness Overwrites", 0, /thickness overwrite/, 1], ["Insertion Point", 0, /^(area|shell) assignments - insertion point/], ["Edge Releases", 0, /edge release/, 1]]],
+    ["Tendons", [["Tendon Sections", 0, /^tendon assignments - section/, 1], ["Loads", 0, /^tendon loads/, 1], ["Losses", 0, /tendon (assignments - )?losses/, 1]]],
+    ["Links", [["Summary", 0, /^link assignments - summary/, 1], ["Properties", 0, /^link assignments - (link )?properties/, 1], ["Local Axes", 0, /^link assignments - local axes/, 1]], 2, 2]],
+  Output: [
+    ["Structure", [["Base Reactions", 0, /^base reactions/, 1], ["Centers of Rigidity", 0, /^centers of mass and rigidity/, 1], ["Diaphragm CM Displacements", 0, /^diaphragm center of mass displacements/, 1],
+      ["Diaphragm Drifts", 0, /^diaphragm (max\/avg )?drifts/, 1], ["Diaphragm Accelerations", 0, /^diaphragm accelerations/, 1], ["Section Cut Forces", 0, /^section cut forces/, 1],
+      ["RS Modal Amplitudes", 0, /^response spectrum modal/, 1], ["RS Accelerations", 0, /^response spectrum accelerations/, 1], ["Buckling Factors", 0, /^buckling factors/, 1],
+      ["Energy Envelopes", 0, /energy/, 1], ["Walking Vibration", 0, /walking vibration/, 1]]],
+    ["Story", [["Displacements", 0, /^story (max\/avg )?displacements/, 1], ["Drifts", 0, /^story drifts/, 1], ["Shears", 0, /^story forces/, 1], ["Stiffness", 0, /^story stiffness/, 1],
+      ["Accelerations", 0, /^story accelerations/, 1], ["Max/Avg Drifts", 0, /^story max\/avg drifts/, 1]]],
+    ["Lines", [["Column Forces", 0, /^element forces - columns/, 1], ["Beam Forces", 0, /^element forces - beams/, 1], ["Brace Forces", 0, /^element forces - braces/, 1],
+      ["Pier Forces", 0, /^pier forces/, 1], ["Spandrel Forces", 0, /^spandrel forces/, 1], ["Element Joint Forces", 0, /^element joint forces - frames/, 1]]],
+    ["Modal", [["Periods/Frequencies", 0, /^modal periods and frequencies/, 1], ["Participating Mass Ratios", 0, /^modal participating mass ratios/, 1], ["Participation Factors", 0, /^modal participation factors/, 1],
+      ["Load Participation Ratios", 0, /^modal load participation ratios/, 1], ["Direction Factors", 0, /^modal direction factors/, 1]]],
+    ["Points", [["Reactions", 0, /^joint reactions/, 1], ["Displacements", 0, /^joint displacements/, 1], ["Drifts", 0, /^joint drifts/, 1], ["Velocities", 0, /^joint velocities/, 1],
+      ["Accelerations", 0, /^joint accelerations/, 1], ["Panel Zone Forces", 0, /^panel zone forces/, 1], ["Panel Zone Deformations", 0, /^panel zone deformations/, 1]]],
+    ["Areas", [["Forces", 0, /^(element forces - area shells|shell forces)/, 1], ["Stresses", 0, /^element stresses - area shells/, 1], ["Strains", 0, /^element strains - area shells/, 1],
+      ["Layer Stresses", 0, /layer stresses/, 1], ["Layer Strains", 0, /layer strains/, 1], ["Element Joint Forces", 0, /^element joint forces - area/, 1]]],
+    ["Links", [["Link Forces", 0, /^(link forces|element forces - links)/, 1], ["Link Deformations", 0, /^link deformations/, 1], ["Element Joint Forces", 0, /^element joint forces - links/, 1]]],
+    ["Hinges", [["Hinge States", 0, /^(frame )?hinge states/, 1], ["Fiber Hinge Fiber States", 0, /fiber hinge/, 1]]],
+    ["Strips", [["Summary Forces", 0, /^strip forces - summary/, 1], ["Enveloping Forces", 0, /^strip (forces - )?envelop/, 1], ["Forces", 0, /^strip forces$/, 1]]]],
+  Design: [],
+};
+// Design (B8): eight boxes, each its items as pictured (greyed ones need that design's results in the Engine) and
+// its Select Groups (Shear Wall: Select Piers, Select Spandrels) button, greyed as pictured until there are results.
+[["Steel Frame", "steel frame", "PO:EG SG CG"], ["Composite Beam", "composite beam", "P:OG EG SG CG"], ["Composite Column", "composite column", "P:OG SG CG"], ["Steel Joist", "steel joist", "PO:S C"],
+  ["Concrete Frame", "concrete frame", "PO:EG SG CG"], ["Shear Wall", "(shear wall|pier|spandrel)", "P:OG SG CG"], ["Concrete Slab", "(concrete slab|slab|punching)", "PO:SG DG CG"], ["Concrete Shell", "concrete shell", "PO:E CG"]]
+  .forEach(([box, k, code]) => {
+    const words = {P: "Preferences", O: "Overwrites", E: "Envelope Results", S: "Summary Results", D: "Detailed Results", C: "Calculations"};
+    const pat = {P: "design preferences", O: "design overwrites", E: "design.*envelope", S: "design.*summary", D: "design.*detail", C: "design.*(calc|detail)"};
+    const [on, rest] = code.split(":"), list = [...on].map(c => [c, false]).concat(rest.split(" ").filter(Boolean).map(w => [w[0], w[1] === "G"]));
+    etfRItems.Design.push([box, list.map(([c, g]) => [words[c], 0, new RegExp("^" + k + " " + pat[c]), g ? 1 : 0])]);
+  });
+const etfRNamedBoxes = ["Story Response Plots", "Plot Functions", "Named Displays", "Response Spectrum Curves", "Pushover Curves", "Quick Hysteresis Plots"];
+const etfRSorts = ["Default", "Story", "Object", "Load"];
+const etfRZooms = ["10%", "25%", "50%", "75%", "100%", "150%", "200%", "400%", "Fit Width", "Fit Page"];
+// A new user report: User Report 1, 2... with the boxes as pictured (BF), the lists on ---{All}--- (Load Cases on
+// ---{All Except Modal Cases}---), Envelopes, All Modes 1 to 1 and Sort By Default.
+function etfRNew(name) {
+  const items = {};
+  for (const [tab, boxes] of Object.entries(etfRItems)) for (const [box, list] of boxes) for (const it of list) items[tab + "/" + box + "/" + it[0]] = !!it[1];
+  return {name, cover: true, toc: true, lof: true, lot: true, selOnly: false, used: true, unformatted: false, multi: "Envelopes", allModes: true, modeFrom: 1, modeTo: 1, sort: "Default",
+    patterns: "---{All}---", cases: "---{All Except Modal Cases}---", combos: "---{All}---", groups: ["All"], named: Object.fromEntries(etfRNamedBoxes.map(b => [b, "---{All}---"])), items};
+}
+const etfRKey = () => "cpm-reports:" + ((P && P.manifest && (P.manifest.model || P.manifest.name)) || "model");
+const etfR = {list: null, shown: null, page: 0, zoom: "Fit Page", open: new Set(), pick: "", outline: new Map(), info: null};
+// The model's reports: the Project Report first (as ETABS starts every model with it, B2), then the user reports.
+function etfRList() {
+  if (etfR.list && etfR.list.key === etfRKey()) return etfR.list.items;
+  let items = null; try { items = JSON.parse(localStorage.getItem(etfRKey()) || "null"); } catch (e) { items = null; }
+  if (!Array.isArray(items) || !items.length) items = [etfRNew("Project Report")];
+  for (const r of items) { const d = etfRNew(r.name); for (const k of Object.keys(d)) if (r[k] === undefined) r[k] = d[k]; for (const k of Object.keys(d.items)) if (r.items[k] === undefined) r.items[k] = d.items[k]; }
+  etfR.list = {key: etfRKey(), items};
+  return items;
+}
+function etfRSave() { try { localStorage.setItem(etfRKey(), JSON.stringify(etfRList())); } catch (e) { } etfR.outline.clear(); if (P) buildTree(); }
+// The tables as the Engine has them (the model's own, and the results it read from the program), lower-case names.
+function etfRTables() { const all = etrAllTables(); return Object.keys(all).sort().map(n => ({n, low: n.toLowerCase(), t: all[n]})).filter(x => x.t && x.t.fields && x.t.rows && x.t.rows.length); }
+const etfRUsed = (list, re) => list.filter(x => re.test(x.low));
+// Load cases that are modal: the Load Case Definitions - Summary table's Type says so; a model without it, by name.
+function etfRModal() {
+  const t = (etrAllTables() || {})["Load Case Definitions - Summary"], set = new Set();
+  if (t && t.fields) { const n = col(t.fields, "Name", "Case"), ty = col(t.fields, "Type", "CaseType"); if (n >= 0 && ty >= 0) t.rows.forEach(r => { if (/modal/i.test(String(r[ty]))) set.add(String(r[n])); }); }
+  for (const c of (P.model.load_cases || [])) if (/^modal/i.test(String(c))) set.add(String(c));
+  return set;
+}
+const etfRPats = () => (P.model.load_patterns || []).map(p => typeof p === "string" ? p : p.name).filter(Boolean);
+const etfRCases = () => (P.model.load_cases || []).map(String);
+const etfRCombos = () => (P.model.combinations || []).map(String);
+function etfRGroups() { const t = (etrAllTables() || {})["Group Definitions"]; return [...new Set([...(P.model.groups || []).map(g => typeof g === "string" ? g : g.name), ...(t && t.rows ? t.rows.map(r => String(r[0])) : [])])].filter(g => g && g !== "All"); }
+function etfRNamedList(box) { return box === "Named Displays" ? etaNamed().map(x => x.name) : []; }
+// The rows of a table as the report's General tab says: its load patterns, cases and combinations, the selection,
+// the multi-step rows and modes, and its order.
+function etfRRows(t, r) {
+  let rows = t.rows.slice();
+  const lp = col(t.fields, "LoadPattern", "Load Pattern", "LoadPat", "Pattern"), cc = caseCol(t.fields), combos = new Set(etfRCombos()), modal = etfRModal();
+  const pick = (v, x) => v === "---{None}---" ? false : v === "---{All}---" ? true : v === "---{All Except Modal Cases}---" ? !modal.has(x) : v === x;
+  if (lp >= 0 && r.patterns !== "---{All}---") rows = rows.filter(x => pick(r.patterns, String(x[lp])));
+  if (cc >= 0) rows = rows.filter(x => { const v = casePart(String(x[cc])).base; return combos.has(v) ? pick(r.combos, v) : pick(r.cases, v); });
+  if (r.selOnly) { const nc = nameCol(t), names = new Set([...sel].map(objOf).filter(Boolean).map(o => o.name)); if (nc >= 0) rows = rows.filter(x => names.has(String(x[nc]))); }
+  const st = stepCol(t.fields), sn = col(t.fields, "StepNum", "Step Num", "StepNumber");
+  if (st >= 0) {
+    const env = x => /^(max|min)$/i.test(String(x[st]).trim());
+    if (r.multi === "Envelopes") rows = rows.filter(x => env(x) || !String(x[st]).trim());
+    else rows = rows.filter(x => !env(x));
+    if (r.multi === "Last Step" && sn >= 0) { const last = {}; for (const x of rows) { const k = cc >= 0 ? String(x[cc]) : ""; last[k] = Math.max(last[k] ?? -Infinity, parseFloat(x[sn]) || 0); } rows = rows.filter(x => (parseFloat(x[sn]) || 0) === last[cc >= 0 ? String(x[cc]) : ""]); }
+  }
+  const mc = col(t.fields, "Mode");
+  if (!r.allModes && mc >= 0) { const a = Math.min(+r.modeFrom || 1, +r.modeTo || 1), b = Math.max(+r.modeFrom || 1, +r.modeTo || 1); rows = rows.filter(x => { const m = parseFloat(x[mc]); return !(m >= 1) || m >= a && m <= b; }); }
+  const by = r.sort === "Story" ? col(t.fields, "Story") : r.sort === "Object" ? nameCol(t) : r.sort === "Load" ? (cc >= 0 ? cc : lp) : -1;
+  if (by >= 0) {
+    const rank = r.sort === "Story" ? Object.fromEntries(stories.map((s, i) => [s.name, -i])) : null;
+    rows.sort((x, y) => rank ? (rank[x[by]] ?? 1) - (rank[y[by]] ?? 1) : String(x[by]).localeCompare(String(y[by]), undefined, {numeric: true}));
+  }
+  return rows;
+}
+// A field's units under its name, as the report's tables show them ("Height" over "ft", BK): from the field's kind and
+// the model's units.
+function etfRUnit(field) {
+  const d = resultDims[String(field).toLowerCase()], u = showU(); if (!d) return "";
+  const F = u.force || "", Ln = u.length || "";
+  return d[0] === 0 && d[1] === 1 ? Ln : d[0] === 1 && d[1] === 0 ? F : d[0] === 1 && d[1] === 1 ? F + "-" + Ln : d[0] === 1 && d[1] === -1 ? F + "/" + Ln : d[0] === 1 && d[1] === -2 ? F + "/" + Ln + "²" : d[0] === 0 && d[1] === 2 ? Ln + "²" : "";
+}
+const etfRCell = (v, r) => r.unformatted || !isNum(v) ? String(v ?? "") : num(parseFloat(v));
+// The report's outline: chapters, their sections and tables, from the report's items and the tables the model has.
+// Definitions are chapters 1 Structure Data, 2 Properties, 3 Loads (B2, BI); the Assignments tab's load items go in
+// Loads and its others in Structure Data, the Output tab in Analysis Results, the Design tab in Design and the Named
+// Displays in Figures (B2 has 4 Figures). UNVERIFIED: where ETABS puts assignments, output and design (not pictured).
+function etfROutline(r) {
+  const key = JSON.stringify(r) + "|" + (P ? Object.keys(P.tables).length + ":" + (hm.state ? hm.state.rev : "") : "");
+  const kept = etfR.outline.get(r.name); if (kept && kept.key === key) return kept.o;
+  const list = etfRTables(), ch = new Map(), add = (c, sec, tabs, calc) => { if (!tabs.length) return; if (!ch.has(c)) ch.set(c, []); ch.get(c).push({title: sec, tables: tabs, calc: !!calc}); };
+  const on = (tab, box, it) => r.items[tab + "/" + box + "/" + it[0]] && (!it[3] || !r.used || etfRUsed(list, it[2]).length);
+  if (r.summary) {
+    add("Structure Data", "Story Data", etfRUsed(list, /^story definitions/));
+    add("Loads", "Load Patterns", etfRUsed(list, /^load pattern definitions$/));
+    add("Loads", "Auto Wind Loading", etfRUsed(list, /^auto wind|wind load calculation/), true);
+    add("Loads", "Load Cases", etfRUsed(list, /^load case definitions - summary/));
+  } else {
+    const order = ["Structure Data", "Properties", "Loads"];
+    for (const [box, items] of etfRItems.Definitions) for (const it of items) if (on("Definitions", box, it)) add(box, it[0], etfRUsed(list, it[2]), /Calculations$/.test(it[0]));
+    for (const [box, items] of etfRItems.Assignments) for (const it of items) if (on("Assignments", box, it)) add(/Loads|Forces|Displacements|Temperatures/.test(it[0]) ? "Loads" : "Structure Data", box + " - " + it[0], etfRUsed(list, it[2]));
+    for (const [box, items] of etfRItems.Output) for (const it of items) if (on("Output", box, it)) add("Analysis Results", box + " - " + it[0], etfRUsed(list, it[2]));
+    for (const [box, items] of etfRItems.Design) for (const it of items) if (on("Design", box, it)) add("Design", box + " - " + it[0], etfRUsed(list, it[2]));
+    const named = etfRNamedList("Named Displays"), pickN = r.named["Named Displays"];
+    const figs = pickN === "---{None}---" ? [] : pickN === "---{All}---" ? named : named.filter(n => n === pickN);
+    if (figs.length) { if (!ch.has("Figures")) ch.set("Figures", []); ch.get("Figures").push(...figs.map(f => ({title: f, figure: f, tables: []}))); }
+    const sorted = new Map([...ch.entries()].sort((a, b) => { const i = x => { const k = [...order, "Analysis Results", "Design", "Figures"].indexOf(x); return k < 0 ? 99 : k; }; return i(a[0]) - i(b[0]); }));
+    ch.clear(); for (const [k, v] of sorted) ch.set(k, v);
+  }
+  const o = [...ch.entries()].map(([title, secs], ci) => { let tn = 0; return {n: ci + 1, title, secs: secs.map((s, si) => ({...s, n: `${ci + 1}.${si + 1}`, tables: s.tables.map(x => ({...x, n: s.calc ? "" : `${ci + 1}.${++tn}`}))}))}; });
+  etfR.outline.set(r.name, {key, o});
+  return o;
+}
+// The Summary Report (BI): the cover, Story Data, Load Patterns, Auto Wind Loading and Load Cases; no contents pages.
+const etfRSummary = () => ({...etfRNew("Summary Report"), summary: true, toc: false, lof: false, lot: false});
+// The project information on the cover (BB's starred items: Project Name, Model Name, Revision Number), read from the
+// model's PROJECT INFORMATION as File > Project Information keeps it.
+const etfRInfoKeys = [["Project Information"], ["Client Name", "CLIENTNAME"], ["Project Name*", "PROJECTNAME"], ["Project Number", "PROJECTNUMBER"], ["Company Information"], ["Company Name", "COMPANYNAME"],
+  ["Company Logo", "COMPANYLOGO"], ["Engineer", "ENGINEER"], ["Checker", "CHECKER"], ["Supervisor", "SUPERVISOR"], ["Model Information"], ["Model GUID", "MODELGUID"], ["Model Name*", "MODELNAME"],
+  ["Model Description", "MODELDESCRIPTION"], ["Revision Number*", "REVISIONNUMBER"], ["Issue Number", "ISSUENUMBER"]];
+function etfRInfoParse(text) {
+  const o = {}, re = /([A-Z]+)\s+"((?:[^"]|"")*)"/g;
+  for (const line of String(text || "").split(/\r?\n/)) { if (!/^\s*PROJECTINFO\b/.test(line)) continue; let m; while ((m = re.exec(line))) o[m[1]] = m[2].replace(/""/g, '"'); }
+  return o;
+}
+async function etfRInfo() {
+  const j = await hmPost({tool: "model_text", args: {section: "PROJECT INFORMATION"}}).catch(() => null);
+  const o = j && j.ok && j.result ? etfRInfoParse(j.result.text) : {};
+  if (!o.MODELNAME) o.MODELNAME = etfModelName();
+  etfR.info = o; return o;
+}
+// The picture on the cover: a 3-D view window as it is drawn (the program's drawing and the window's own marks).
+function etfRShot() {
+  const p = panes.find(x => x.mode === "3d" && !x.pop) || panes[active]; if (!p || !p.hold) return "";
+  try {
+    const r = p.hold.getBoundingClientRect(), c = document.createElement("canvas"); c.width = Math.max(1, Math.round(r.width)); c.height = Math.max(1, Math.round(r.height));
+    const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
+    if (gl && glc && !p.pop) { const vr = $("views").getBoundingClientRect(), k = glc.width / Math.max(1, vr.width); g.drawImage(glc, (r.left - vr.left) * k, (r.top - vr.top) * k, r.width * k, r.height * k, 0, 0, c.width, c.height); }
+    if (p.cv) g.drawImage(p.cv, 0, 0, c.width, c.height);
+    return c.toDataURL("image/png");
+  } catch (e) { return ""; }
+}
+// The figures: each named display picked, shown in the active window as Select Named Display shows it, drawn, taken,
+// and the window put back as it was.
+async function etfRFigures(names) {
+  const out = {}, p = panes[active]; if (!names.length || !p) return out;
+  const was = etaSnap("was"), frameDone = () => new Promise(k => requestAnimationFrame(() => requestAnimationFrame(k)));
+  const show = x => { if (x.pane && x.pane.cam) { if (x.pane.mode && x.pane.mode !== p.mode) setMode(p, x.pane.mode); Object.assign(p.cam, x.pane.cam); } Object.assign(res, x.res); if (x.colour) $("colour").value = x.colour; if (res.mode === "loads") buildLoadsView(); colourDirty = true; syncResults(); panes.forEach(q2 => q2.diagSig = null); syncTools(); draw(); };
+  try { for (const n of names) { const x = etaNamed().find(y => y.name === n); if (!x) continue; show(x); await frameDone(); out[n] = etfRShot(); } }
+  finally { show(was); }
+  return out;
+}
+// The pages: the cover, the contents and list of tables, then each chapter from a new page, its tables split over as
+// many pages as they need with their heads again. Heights in the page's pixels (816 x 1056, Letter at 96 a inch).
+async function etfRPages(r) {
+  const o = etfROutline(r), info = etfR.info || await etfRInfo(), date = new Date().toLocaleDateString("en-US"), H = 900;
+  const figNames = o.flatMap(c => c.secs.filter(s => s.figure).map(s => s.figure)), figs = await etfRFigures(figNames);
+  const body = [];
+  let cur = null, used = 0, figN = 0;
+  const page = ch => { cur = {ch, html: "", marks: []}; body.push(cur); used = 0; };
+  const put = (h, html, mark) => { if (used + h > H && used > 0) page(cur.ch); if (mark) cur.marks.push(mark); cur.html += html; used += h; };
+  const intro = {"Structure Data": "This chapter provides model geometry information, including items such as story levels, point coordinates, and element connectivity."};
+  for (const c of o) {
+    page(c.title);
+    put(40, `<h1>${c.n} ${esc(c.title)}</h1>`, "c" + c.n);
+    if (intro[c.title]) put(36, `<p>${esc(intro[c.title])}</p>`);
+    for (const s of c.secs) {
+      put(26, `<h2>${s.n} ${esc(s.title)}</h2>`, "s" + s.n);
+      if (s.figure) { figN++; put(380, `<div style="text-align:center">${figs[s.figure] ? `<img src="${figs[s.figure]}" style="max-width:100%;max-height:330px;border:1px solid #ccc">` : ""}<div class="cap">Figure ${c.n}.${figN} - ${esc(s.figure)}</div></div>`, "f" + s.figure); continue; }
+      for (const x of s.tables) {
+        const t = x.t, rows = etfRRows(t, r), units = t.fields.map(etfRUnit), hasU = units.some(Boolean);
+        const head = `<tr>${t.fields.map((f, i) => `<th>${esc(r.unformatted ? f : String(f).replace(/([a-z])([A-Z])/g, "$1 $2"))}${hasU ? `<br>${esc(units[i])}` : ""}</th>`).join("")}</tr>`;
+        let at = 0, first = true;
+        do {
+          const room = Math.max(1, Math.floor((H - used - 60) / 14));
+          if (room < 3 && used > 0) { page(c.title); continue; }
+          const part = rows.slice(at, at + room);
+          put(48 + part.length * 14, `<div class="cap">${x.n ? `Table ${x.n} - ` : ""}${esc(t.name)}${first ? "" : " (continued)"}</div><table>${head}${part.map((row, k) => `<tr class="${k % 2 ? "o" : ""}">${t.fields.map((_, i) => `<td>${esc(etfRCell(row[i], r))}</td>`).join("")}</tr>`).join("")}</table>`, first ? "t" + (x.n || t.name) : "");
+          at += part.length; first = false;
+        } while (at < rows.length);
+      }
+    }
+  }
+  // The front pages, and their numbers once the body's are known.
+  const front = [{ch: "", cover: true, marks: ["cover"]}];
+  const tocLines = o.flatMap(c => [{l: `${c.n} ${c.title}`, k: "c" + c.n}, ...c.secs.map(s => ({l: `${s.n} ${s.title}`, k: s.figure ? "f" + s.figure : "s" + s.n, sub: true}))]);
+  const lotLines = o.flatMap(c => c.secs.flatMap(s => s.tables.filter(x => x.n).map(x => ({l: `Table ${x.n} ${x.t.name}`, k: "t" + x.n}))));
+  const per = 50, nToc = r.toc ? Math.max(1, Math.ceil(tocLines.length / per)) : 0, nLot = r.lot && lotLines.length ? Math.ceil(lotLines.length / per) : 0;
+  for (let i = 0; i < nToc; i++) front.push({ch: "Table of Contents", toc: tocLines.slice(i * per, (i + 1) * per), title: i ? "" : "Table of Contents", marks: i ? [] : ["toc"]});
+  for (let i = 0; i < nLot; i++) front.push({ch: "List of Tables", toc: lotLines.slice(i * per, (i + 1) * per), title: i ? "" : "List of Tables", marks: i ? [] : ["lot"]});
+  if (!r.cover) front.shift();
+  const pages = [...front, ...body], where = {};
+  pages.forEach((p, i) => p.marks.forEach(m => { if (!(m in where)) where[m] = i; }));
+  const N = pages.length, name = etfModelName(), rev = info.REVISIONNUMBER || "0", shot = r.cover ? etfRShot() : "";
+  const html = pages.map((p, i) => p.cover
+    ? `<div class="etfRPg" data-pg="${i}"><div class="logo">ETABS<sup style="font-size:14px;vertical-align:top">&reg;</sup></div><div class="rule"></div><div class="pic">${shot ? `<img src="${shot}">` : ""}</div>
+        <div class="ttl"><b>${esc(r.name)}</b><span>Model File: ${esc(info.MODELNAME || name)}, Revision ${esc(rev)}</span><span>${esc(date)}</span></div></div>`
+    : `<div class="etfRPg" data-pg="${i}"><div class="hd"><span>${esc(p.ch)}</span><span>${esc(date)}</span></div>${p.toc ? `${p.title ? `<h1>${esc(p.title)}</h1>` : ""}<div class="toc">${p.toc.map(x => `<div style="${x.sub ? "padding-left:16px" : "font-weight:700"}"><span>${esc(x.l)}</span><span></span><span>${where[x.k] != null ? where[x.k] + 1 : ""}</span></div>`).join("")}</div>` : p.html}
+        <div class="ft"><span>ETABS v23.2.0</span><span>Page ${i + 1} of ${N}</span></div></div>`);
+  return {r, o, html, where, N, date, info};
+}
+// The Reports tree in the Model Explorer (B2, BI): Reports, the Summary Report and each report, their Cover Page,
+// Table of Contents, List of Tables, chapters, sections and tables; closed at first as B0 has it.
+function etfRCssOn() { if (document.getElementById("etfRCss")) return; const t = document.createElement("template"); t.innerHTML = etfRCss; const st = t.content.querySelector("style"); st.id = "etfRCss"; document.head.appendChild(st); }
+function etfRTree(extras) {
+  etfRCssOn();
+  const reps = [etfRSummary(), ...etfRList()];
+  const det = (k, label, kids, cls) => `<details data-rk="${esc(k)}" class="${cls || ""}" ${etfR.open.has(k) ? "open" : ""}><summary data-rn="${esc(k)}">${esc(label)}</summary>${kids}</details>`;
+  const leaf = (k, label, cls) => `<div class="leaf go ${cls || ""}" data-rn="${esc(k)}">${esc(label)}</div>`;
+  const one = r => {
+    const o = etfROutline(r), id = r.summary ? "S" : "U:" + r.name, m = id + "|";
+    const kids = (r.cover ? leaf(m + "cover", "Cover Page") : "") + (r.toc ? leaf(m + "toc", "Table of Contents") : "") + (r.lot && o.some(c => c.secs.some(s => s.tables.some(x => x.n))) ? leaf(m + "lot", "List of Tables") : "")
+      + o.map(c => det(m + "c" + c.n, `${c.n} ${c.title}`, c.secs.map(s => s.figure ? leaf(m + "f" + s.figure, s.figure) : det(m + "s" + s.n, `${s.n} ${s.title}`, s.tables.map(x => leaf(m + "t" + (x.n || x.t.name), x.n ? `Table ${x.n} ${x.t.name}` : x.t.name)).join(""))).join(""))).join("");
+    return det(id, r.name, kids, "etfRRep");
+  };
+  const ext = extras && extras.length ? `<details data-rk="extras" ${etfR.open.has("extras") ? "open" : ""}><summary>Engine Extras</summary>${extras.map(([a, t]) => `<div class="leaf go" data-act="${esc(a)}">${esc(t)}</div>`).join("")}</details>` : "";
+  return `<div class="etfRT">${det("root", "Reports", reps.map(one).join(""), "etfRRoot")}${ext}</div>`;
+}
+function etfRWire(root) {
+  const box = root.querySelector(".etfRT"); if (!box) return;
+  box.querySelectorAll("details[data-rk]").forEach(d => d.addEventListener("toggle", () => { d.open ? etfR.open.add(d.dataset.rk) : etfR.open.delete(d.dataset.rk); }));
+  const mark = k => { etfR.pick = k; box.querySelectorAll(".on").forEach(x => x.classList.remove("on")); const el = box.querySelector(`[data-rn="${CSS.escape(k)}"]`); if (el) (el.tagName === "SUMMARY" ? el.parentElement : el).classList.add("on"); };
+  if (etfR.pick) mark(etfR.pick);
+  const repOf = id => id === "S" ? etfRSummary() : etfRList().find(r => "U:" + r.name === id);
+  box.querySelectorAll("[data-rn]").forEach(el => {
+    const k = el.dataset.rn, [id, part] = k.split("|");
+    el.addEventListener("click", e => { mark(k); if (part !== undefined) { const r = repOf(id); if (r) etfRShow(r, part); } });
+    el.addEventListener("contextmenu", e => {
+      e.preventDefault(); mark(k);
+      const shownHere = etfR.shown && (etfR.shown.r.summary ? "S" : "U:" + etfR.shown.r.name) === id;
+      const items = k === "root" ? [["Add New User Report...", () => etfRUser()], ["Add New From XML Contents File...", () => etfRXmlIn()]]
+        : part !== undefined ? null
+        : id === "S" ? [["Show/Refresh Report", () => etfRShow(etfRSummary())], null, ["Print Report...", () => etfRPrint(), shownHere], ["Export Report to Word...", () => etfRWord(), shownHere], ["Create XML Contents File...", () => etfRXmlOut(etfRSummary())]]
+        : [["Show/Refresh Report", () => etfRShow(repOf(id))], ["Modify Report...", () => etfRUser(repOf(id))], ["Add Copy of Report...", () => etfRUser(repOf(id), true)], null,
+          ["Print Report...", () => etfRPrint(), shownHere], ["Export Report to Word...", () => etfRWord(), shownHere], ["Create XML Contents File...", () => etfRXmlOut(repOf(id))]];
+      if (!items) return;
+      const m = popMenu(el, items.map(x => x && [x[0], x[1], x[2] === undefined ? true : x[2]]));
+      m.style.left = e.clientX + "px"; m.style.top = e.clientY + "px";
+    });
+  });
+}
+// The Report Viewer: a tab beside the active view window's own (B0), the view kept under it; its caption's tab
+// shows the view again, and the window's X closes the Report Viewer first, as ETABS closes the tab shown.
+async function etfRShow(r, part) {
+  if (!r || !P) return;
+  const same = etfR.shown && etfR.shown.r.name === r.name && !!etfR.shown.r.summary === !!r.summary && etfR.shown.el && etfR.shown.el.isConnected;
+  if (!same || part === undefined) {
+    hmSay("Making " + r.name + "...");
+    etfR.info = null;
+    const built = await etfRPages(r);
+    const p = (etfR.shown && etfR.shown.pane && panes.includes(etfR.shown.pane)) ? etfR.shown.pane : panes[active]; if (!p) return;
+    etfRMount(p, built);
+    hmSay(r.name + ": " + built.N + " page" + (built.N === 1 ? "" : "s") + ".");
+  }
+  etfRFront(true);
+  if (part !== undefined && etfR.shown && etfR.shown.where[part] != null) etfRGo(etfR.shown.where[part]);
+  // The Model Explorer turns to its Reports tab with the report open in it, as B0 and BI show after Show Report.
+  etfR.open.add("root"); etfR.open.add(r.summary ? "S" : "U:" + r.name); xTab = "reports";
+  if (P) buildTree();
+}
+function etfRMount(p, built) {
+  etfRCssOn();
+  if (etfR.shown && etfR.shown.el) { etfR.shown.el.remove(); if (etfR.shown.tab) etfR.shown.tab.remove(); }
+  const el = document.createElement("div"); el.className = "etfRV";
+  el.innerHTML = `<div class="etfRVb"><button data-g="first" title="Go to first page">|&#9664;</button><button data-g="prev" title="Go to previous page">&#9664;</button><i></i><button data-g="next" title="Go to next page">&#9654;</button><button data-g="last" title="Go to last page">&#9654;|</button><i></i>
+    <span>Page</span><select id="etfRP" title="Select Page" style="width:96px">${Array.from({length: built.N}, (_, i) => `<option value="${i}">${i + 1} of ${built.N}</option>`).join("")}</select><i></i>
+    <span>Zoom</span><select id="etfRZ" title="Select Zoom" style="width:84px">${etfRZooms.map(z => `<option ${z === etfR.zoom ? "selected" : ""}>${z}</option>`).join("")}</select><i></i>
+    <button data-g="print" title="Print">&#128438;</button><i></i><button data-g="word" title="Export Report to Word" style="color:#fff;background:#2b579a;font-weight:700">W</button><i></i><button data-g="xml" title="Create XML Contents File">&#128462;</button></div>
+    <div class="etfRVs">${built.html.map((_, i) => `<div class="etfRPg" data-pg="${i}" data-e="1"></div>`).join("")}</div>`;
+  p.hold.appendChild(el);
+  const tab = document.createElement("span"); tab.className = "etfRvTab"; tab.textContent = "Report Viewer";
+  p.title.insertBefore(tab, p.title.children[1] || null);
+  etfR.shown = {...built, el, tab, pane: p};
+  tab.onclick = e => { e.stopPropagation(); etfRFront(true); };
+  if (!p.etfRWired) {
+    p.etfRWired = true;
+    p.title.firstChild.addEventListener("click", () => { if (etfR.shown && etfR.shown.pane === p) etfRFront(false); });
+    // The window's X closes the Report Viewer while it is the tab shown (heard before the window's own X).
+    p.title.addEventListener("click", e => { if (e.target.closest(".x") && etfR.shown && etfR.shown.pane === p && !etfR.shown.el.hidden) { e.stopPropagation(); e.preventDefault(); etfRClose(); } }, true);
+  }
+  const s = el.querySelector(".etfRVs");
+  el.querySelectorAll("[data-g]").forEach(b => b.onclick = () => {
+    const g = b.dataset.g, n = built.N, i = etfR.page;
+    if (g === "first") etfRGo(0); else if (g === "prev") etfRGo(Math.max(0, i - 1)); else if (g === "next") etfRGo(Math.min(n - 1, i + 1)); else if (g === "last") etfRGo(n - 1);
+    else if (g === "print") etfRPrint(); else if (g === "word") etfRWord(); else if (g === "xml") etfRXmlOut(built.r);
+  });
+  q(el, "#etfRP").onchange = e => etfRGo(+e.target.value);
+  q(el, "#etfRZ").onchange = e => { etfR.zoom = e.target.value; etfRZoom(); };
+  // Only the pages in sight and those next to them are made (a report of every result can run to thousands of pages).
+  let filling = false;
+  etfR.fill = () => { if (filling) return; filling = true; requestAnimationFrame(() => { filling = false; etfRFill(); }); };
+  s.addEventListener("scroll", etfR.fill);
+  s.addEventListener("scroll", () => { const top = s.getBoundingClientRect().top + 20; let k = 0; s.querySelectorAll(".etfRPg").forEach((x, j) => { if (x.getBoundingClientRect().top <= top) k = j; }); if (s.scrollTop >= s.scrollHeight - s.clientHeight - 2 && etfR.want > k) k = etfR.want; etfR.page = k; q(el, "#etfRP").value = String(k); });
+  el.addEventListener("pointerdown", e => e.stopPropagation()); el.addEventListener("wheel", e => e.stopPropagation(), {passive: true});
+  new ResizeObserver(() => etfRZoom()).observe(s);
+  etfR.page = 0; etfRZoom();
+}
+// Zoom (BC): a share of the page's own size, Fit Width (the page as wide as the room) or Fit Page (a whole page seen).
+function etfRZoom() {
+  const v = etfR.shown; if (!v || !v.el) return; const s = v.el.querySelector(".etfRVs"), W = Math.max(50, s.clientWidth - 24), Hh = Math.max(50, s.clientHeight - 20);
+  const k = etfR.zoom === "Fit Width" ? W / 816 : etfR.zoom === "Fit Page" ? Math.min(W / 816, Hh / 1056) : parseFloat(etfR.zoom) / 100;
+  s.querySelectorAll(".etfRPg").forEach(pg => { pg.style.zoom = String(k); });
+  etfRGo(etfR.page);
+}
+function etfRFill() {
+  const v = etfR.shown; if (!v || !v.el || !v.el.isConnected) return;
+  const s = v.el.querySelector(".etfRVs"), box = s.getBoundingClientRect(), H = box.height + 1200;
+  s.querySelectorAll(".etfRPg").forEach(pg => {
+    const r = pg.getBoundingClientRect(), near = r.bottom > box.top - H / 2 && r.top < box.bottom + H / 2;
+    if (near && pg.dataset.e === "1") { const t = document.createElement("template"); t.innerHTML = v.html[+pg.dataset.pg]; pg.innerHTML = t.content.firstElementChild.innerHTML; pg.dataset.e = "0"; }
+    else if (!near && pg.dataset.e === "0") { pg.innerHTML = ""; pg.dataset.e = "1"; }
+  });
+}
+function etfRGo(i) { const v = etfR.shown; if (!v || !v.el) return; const s = v.el.querySelector(".etfRVs"), pg = s.querySelectorAll(".etfRPg")[i]; if (!pg) return; etfR.page = etfR.want = i; q(v.el, "#etfRP").value = String(i); s.scrollTop += pg.getBoundingClientRect().top - s.getBoundingClientRect().top - 10; etfRFill(); }
+function etfRFront(on) { const v = etfR.shown; if (!v || !v.el || !v.el.isConnected) return; v.el.hidden = !on; v.tab.classList.toggle("etfRvOff", !on); v.pane.title.firstChild.classList.toggle("etfRvOff", on); }
+function etfRClose() { const v = etfR.shown; if (!v) return; if (v.el) v.el.remove(); if (v.tab) v.tab.remove(); if (v.pane && v.pane.title) v.pane.title.firstChild.classList.remove("etfRvOff"); etfR.shown = null; draw(); }
+// Print Report: the pages alone, through the window's own print (as Print Graphics prints).
+function etfRPrint() { const v = etfR.shown; if (!v) return hmSay("Show the report first (Show/Refresh Report).", true); etfPrintNow(etfRCss + v.html.join("")); }
+// Export Report to Word: the report as it is shown, in Word (.docx), at the place Windows' Save As picker says.
+async function etfRWord() {
+  const v = etfR.shown; if (!v) return hmSay("Show the report first (Show/Refresh Report).", true);
+  const path = await etfSaveAs("Export Report to Word", [["Word Files (*.docx)", "docx"]], v.r.name); if (!path) return;
+  const cell = x => String(x ?? "").replace(/\|/g, "\\|").replace(/\r?\n/g, " ");
+  const md = [];
+  if (v.r.toc) { md.push("# Table of Contents"); for (const c of v.o) { md.push(`- ${c.n} ${c.title}`); for (const s of c.secs) md.push(`  - ${s.n} ${s.title}`); } md.push("[page break]"); }
+  v.o.forEach((c, ci) => {
+    md.push(`# ${c.n} ${c.title}`);
+    if (c.title === "Structure Data") md.push("This chapter provides model geometry information, including items such as story levels, point coordinates, and element connectivity.");
+    for (const s of c.secs) {
+      md.push(`## ${s.n} ${s.title}`);
+      for (const x of s.tables) { const rows = etfRRows(x.t, v.r); md.push(x.n ? `**Table ${x.n} - ${x.t.name}**` : `**${x.t.name}**`, "", "| " + x.t.fields.map(cell).join(" | ") + " |", "| " + x.t.fields.map(() => "---").join(" | ") + " |", ...rows.map(r0 => "| " + x.t.fields.map((_, i) => cell(etfRCell(r0[i], v.r))).join(" | ") + " |"), ""); }
+    }
+    if (ci < v.o.length - 1) md.push("[page break]");
+  });
+  const j = await hmRun("write_report_file", {path, format: "word", title: v.r.name, subtitle: `Model File: ${v.info.MODELNAME || etfModelName()}, Revision ${v.info.REVISIONNUMBER || "0"}    ${v.date}`, content: md.join("\n\n")}, true);
+  if (j.ok) hmSay("Exported " + ((j.result && j.result.saved) || path)); else hmSay(j.error || "The report could not be written.", true);
+}
+// The report's XML contents file: its name and every setting and item of the User Report form, by the form's words.
+// UNVERIFIED: ETABS's own contents file layout is not pictured; the Engine reads back the files it writes.
+function etfRXmlText(r) {
+  const a = s => String(s ?? "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+  const items = Object.entries(r.items).map(([k, v]) => `  <Item Name="${a(k)}" Include="${v ? "Yes" : "No"}"/>`).join("\n");
+  const named = Object.entries(r.named).map(([k, v]) => `  <Named Box="${a(k)}" Pick="${a(v)}"/>`).join("\n");
+  return `<?xml version="1.0" encoding="utf-8"?>\n<ReportContents Name="${a(r.name)}" Summary="${r.summary ? "Yes" : "No"}" CoverPage="${r.cover ? "Yes" : "No"}" TableOfContents="${r.toc ? "Yes" : "No"}" ListOfFigures="${r.lof ? "Yes" : "No"}" ListOfTables="${r.lot ? "Yes" : "No"}" SelectionOnly="${r.selOnly ? "Yes" : "No"}" OnlyIfUsed="${r.used ? "Yes" : "No"}" Unformatted="${r.unformatted ? "Yes" : "No"}" MultiStep="${a(r.multi)}" AllModes="${r.allModes ? "Yes" : "No"}" ModeFrom="${a(r.modeFrom)}" ModeTo="${a(r.modeTo)}" SortBy="${a(r.sort)}" LoadPatterns="${a(r.patterns)}" LoadCases="${a(r.cases)}" LoadCombinations="${a(r.combos)}" Groups="${a(r.groups.join(";"))}">\n${items}\n${named}\n</ReportContents>\n`;
+}
+function etfRXmlRead(text) {
+  const doc = new DOMParser().parseFromString(text, "application/xml"), root = doc.documentElement;
+  if (!root || root.nodeName !== "ReportContents") return null;
+  const g = k => root.getAttribute(k), yes = k => g(k) === "Yes", r = etfRNew(g("Name") || "User Report");
+  Object.assign(r, {cover: yes("CoverPage"), toc: yes("TableOfContents"), lof: yes("ListOfFigures"), lot: yes("ListOfTables"), selOnly: yes("SelectionOnly"), used: yes("OnlyIfUsed"), unformatted: yes("Unformatted"),
+    multi: g("MultiStep") || r.multi, allModes: yes("AllModes"), modeFrom: +g("ModeFrom") || 1, modeTo: +g("ModeTo") || 1, sort: g("SortBy") || "Default", patterns: g("LoadPatterns") || r.patterns, cases: g("LoadCases") || r.cases,
+    combos: g("LoadCombinations") || r.combos, groups: (g("Groups") || "All").split(";").filter(Boolean)});
+  for (const it of root.getElementsByTagName("Item")) { const k = it.getAttribute("Name"); if (k in r.items) r.items[k] = it.getAttribute("Include") === "Yes"; }
+  for (const it of root.getElementsByTagName("Named")) { const k = it.getAttribute("Box"); if (k in r.named) r.named[k] = it.getAttribute("Pick"); }
+  return r;
+}
+async function etfRXmlOut(r) {
+  if (!r) return;
+  const path = await etfSaveAs("Create XML Contents File", [["XML Files (*.xml)", "xml"]], r.name); if (!path) return;
+  const j = await hmRun("write_report_file", {path, format: "xml", content: etfRXmlText(r)}, true);
+  if (j.ok) hmSay("Saved " + ((j.result && j.result.saved) || path)); else hmSay(j.error || "The file could not be written.", true);
+}
+// Advanced > Add New From XML Contents File (BG): the Report XML Contents File form, its Report Contents File box
+// with ETABS's own path and Browse...; OK reads the file and adds its report.
+function etfRXmlIn() {
+  const d = dialog("Report XML Contents File", `${etfRCss}<div class="etfRF" style="padding:6px 8px 0"><fieldset><legend>Report Contents File</legend><div style="display:flex;gap:12px;align-items:center;padding:4px 0">
+      <input id="etfRXp" style="flex:1" value="C:\\Program Files\\Computers and Structures\\ETABS 23\\\\ETABSReportContents.xml"><button id="etfRXb" style="min-width:90px">Browse...</button></div></fieldset></div>`,
+    [["OK", d0 => {
+      const path = q(d0, "#etfRXp").value.trim(); if (!path) { formError(d0, "Give the report contents file."); return false; }
+      hmPost({tool: "read_report_contents", args: {path}}).catch(e => ({ok: false, error: String(e && e.message || e)})).then(j => {
+        if (!j || !j.ok) return formError(d0, (j && j.error) || "The Engine is not answering.");
+        const r = etfRXmlRead(j.result.text); if (!r) return formError(d0, "That file holds no report contents.");
+        const list = etfRList(); let name = r.name, k = 1; while (list.some(x => x.name === name)) name = r.name + " " + (++k);
+        r.name = name; list.push(r); etfRSave(); d0.close(); etfRShow(r);
+      });
+      return false;
+    }], ["Cancel"]], {width: 570});
+  q(d, "#etfRXb").onclick = async () => { const p = await hostPick({kind: "open", title: "Report XML Contents File", filter: "XML Files (*.xml)|*.xml", folder: modelFolder()}); if (p && !p.cancelled && p.path) q(d, "#etfRXp").value = p.path; };
+  return d;
+}
+// The User Report form (B4-B9, BF): Add New User Report, Modify Report and Add Copy of Report. Create keeps the
+// report in the Reports tree and shows it.
+function etfRUser(base, copy) {
+  const list = etfRList();
+  const next = () => { let i = 1; while (list.some(x => x.name === "User Report " + i)) i++; return "User Report " + i; };
+  const r = base ? JSON.parse(JSON.stringify(base)) : etfRNew(next());
+  if (copy || !base) r.name = copy ? next() : r.name;
+  const tables = etfRTables(), used = it => !it[3] || etfRUsed(tables, it[2]).length > 0, byKey = {};
+  for (const [tab, boxes] of Object.entries(etfRItems)) for (const [bx, items] of boxes) for (const it of items) byKey[tab + "/" + bx + "/" + it[0]] = it;
+  const box = (tab, [title, items, cols, rows], style) => {
+    const any = items.some(used);
+    const inner = items.map(it => { const k = tab + "/" + title + "/" + it[0], en = used(it); return `<label class="${en ? "" : "off"}" data-u="${it[3] ? 1 : 0}"><input type="checkbox" data-k="${esc(k)}" ${r.items[k] ? "checked" : ""} ${en ? "" : "disabled"}>${esc(it[0])}</label>`; }).join("");
+    return `<fieldset style="${style || ""}" class="${tab === "Design" ? "etfRDes" : ""}"><legend>${esc(title)}</legend>${cols ? `<div class="etfRGrid" style="grid-template-columns:repeat(${cols},1fr);grid-template-rows:repeat(${rows},auto);grid-auto-flow:column">${inner}</div>` : inner}${tab === "Design" ? (title === "Shear Wall" ? `<button disabled data-dg="${esc(title)}">Select Piers</button><button disabled data-dg="${esc(title)}">Select Spandrels</button>` : `<button disabled data-dg="${esc(title)}">Select Groups</button>`) : ""}</fieldset>`;
+  };
+  const B = (tab, name) => etfRItems[tab].find(b => b[0] === name);
+  const lb = (id, list, v) => `<select id="${id}" size="12" style="width:100%;height:196px;background:#fff">${list.map(x => `<option ${x === v ? "selected" : ""}>${esc(x)}</option>`).join("")}</select>`;
+  const pats = ["---{All}---", "---{None}---", ...etfRPats()], cases = ["---{All Except Modal Cases}---", "---{All}---", "---{None}---", ...etfRCases()], combos = ["---{All}---", "---{None}---", ...etfRCombos()];
+  const general = `<div style="display:grid;grid-template-columns:260px 260px 260px 260px;grid-template-rows:252px 154px 82px;gap:18px 16px">
+    <fieldset style="grid-column:1/3;grid-row:1"><legend>Settings</legend><div style="display:flex;align-items:center;gap:16px;margin:8px 0 4px"><span style="color:#1a2fa0">Report Name</span><input id="erN" value="${esc(r.name)}" style="flex:1"></div>
+      <div style="display:flex;justify-content:space-between"><div><label><input type="checkbox" id="erCov" ${r.cover ? "checked" : ""}>Include Cover Page</label><label><input type="checkbox" id="erToc" ${r.toc ? "checked" : ""}>Include Table of Contents</label><label><input type="checkbox" id="erLof" ${r.lof ? "checked" : ""}>Include List of Figures</label><label><input type="checkbox" id="erLot" ${r.lot ? "checked" : ""}>Include List of Tables</label></div>
+      <div><button id="erCP" style="min-width:200px;margin-top:2px">Modify Cover Page Data...</button></div></div></fieldset>
+    <fieldset style="grid-column:3;grid-row:1"><legend>Load Patterns</legend>${lb("erLP", pats, r.patterns)}</fieldset>
+    <fieldset style="grid-column:4;grid-row:1"><legend>Load Cases</legend>${lb("erLC", cases, r.cases)}</fieldset>
+    <fieldset style="grid-column:1;grid-row:2"><legend>Content Settings</legend><label class="${sel.size ? "" : "off"}"><input type="checkbox" id="erSel" ${r.selOnly && sel.size ? "checked" : ""} ${sel.size ? "" : "disabled"}>Show Selection Only</label><label><input type="checkbox" id="erUsed" ${r.used ? "checked" : ""}>Show Only if Used in Model</label><label><input type="checkbox" id="erUnf" ${r.unformatted ? "checked" : ""}>Show Numbers Unformatted</label></fieldset>
+    <fieldset style="grid-column:2;grid-row:2"><legend>Multi-step Output</legend>${["Envelopes", "Step-by-Step", "Last Step"].map(m => `<label><input type="radio" name="erMS" value="${m}" ${r.multi === m ? "checked" : ""}>${m}</label>`).join("")}</fieldset>
+    <fieldset style="grid-column:3;grid-row:2/4"><legend>Load Combinations</legend>${lb("erCo", combos, r.combos)}</fieldset>
+    <fieldset style="grid-column:4;grid-row:2/4"><legend>Groups</legend><select id="erG" size="12" multiple style="width:100%;height:196px;background:#fff">${["All", ...etfRGroups()].map(g => `<option ${r.groups.includes(g) && !(g === "All") ? "selected" : ""}>${esc(g)}</option>`).join("")}</select></fieldset>
+    <fieldset style="grid-column:1;grid-row:3"><legend>Sort By</legend><select id="erSort" style="width:200px;margin-top:6px">${etfRSorts.map(s => `<option ${s === r.sort ? "selected" : ""}>${s}</option>`).join("")}</select></fieldset>
+    <fieldset style="grid-column:2;grid-row:3"><legend>Modes</legend><label><input type="checkbox" id="erAM" ${r.allModes ? "checked" : ""}>All Modes</label><div style="display:flex;align-items:center;gap:8px;color:#888"><span id="erML">Modes</span><input id="erM1" value="${esc(r.modeFrom)}" style="width:56px"><span>to</span><input id="erM2" value="${esc(r.modeTo)}" style="width:56px"></div></fieldset></div>`;
+  const defs = `<div class="g4" style="grid-template-rows:auto">${etfRItems.Definitions.map(b => box("Definitions", b)).join("")}</div>`;
+  const asg = `<div style="display:grid;grid-template-columns:260px 532px 260px;grid-template-rows:392px 112px;gap:16px 12px">${box("Assignments", B("Assignments", "Joints"), "grid-column:1;grid-row:1")}${box("Assignments", B("Assignments", "Frames"), "grid-column:2;grid-row:1")}
+    ${box("Assignments", B("Assignments", "Shells"), "grid-column:3;grid-row:1/3")}${box("Assignments", B("Assignments", "Tendons"), "grid-column:1;grid-row:2")}${box("Assignments", B("Assignments", "Links"), "grid-column:2;grid-row:2")}</div>`;
+  const out = `<div style="display:grid;grid-template-columns:repeat(4,260px);gap:16px 12px;align-items:start"><div>${box("Output", B("Output", "Structure"), "height:520px")}</div>
+    <div style="display:grid;gap:16px">${box("Output", B("Output", "Story"), "height:252px")}${box("Output", B("Output", "Points"), "height:252px")}</div><div style="display:grid;gap:16px">${box("Output", B("Output", "Lines"), "height:252px")}${box("Output", B("Output", "Areas"), "height:252px")}</div>
+    <div style="display:grid;gap:12px">${["Modal", "Links", "Hinges", "Strips"].map(n => box("Output", B("Output", n))).join("")}</div></div>`;
+  const des = `<div class="g4" style="grid-template-columns:repeat(4,240px)">${etfRItems.Design.map(b => box("Design", b, "height:252px")).join("")}</div>`;
+  const named = `<div class="g4" style="grid-template-columns:repeat(3,260px);grid-template-rows:252px 252px">${etfRNamedBoxes.map(b => { const l = etfRNamedList(b); return `<fieldset class="${l.length ? "" : "off"}"><legend>${esc(b)}</legend><select data-nb="${esc(b)}" size="12" ${l.length ? "" : "disabled"} style="width:100%;height:200px;background:#fff">${["---{All}---", "---{None}---", ...l].map(x => `<option ${x === r.named[b] ? "selected" : ""}>${esc(x)}</option>`).join("")}</select></fieldset>`; }).join("")}</div>`;
+  const tabs = [["General", general], ["Definitions", defs], ["Assignments", asg], ["Output", out], ["Design", des], ["Named Items", named]];
+  const d = dialog("User Report", `${etfRCss}<div class="etfRF"><div class="itabs">${tabs.map(([t], i) => `<button data-page="${t}" class="${i ? "" : "on"}">${t}</button>`).join("")}</div>
+      <div class="etfRPgs">${tabs.map(([t, h], i) => `<div class="ipage ${i ? "" : "on"}" data-page="${t}">${h}</div>`).join("")}</div>
+      <div class="etfRBtm"><button class="etfRSel" id="erSA" hidden>Select/Deselect All</button><button id="erCr">Create</button><button id="erCa">Cancel</button></div></div>`, [], {width: 1140});
+  // Select/Deselect All is on the Definitions, Assignments, Output and Design tabs (B5-B8), not General or Named Items.
+  const tabNow = () => (d.querySelector(".itabs button.on") || {}).dataset.page;
+  const syncSA = () => { q(d, "#erSA").hidden = !["Definitions", "Assignments", "Output", "Design"].includes(tabNow()); };
+  d.querySelectorAll(".itabs button").forEach(b => b.addEventListener("click", syncSA)); syncSA();
+  q(d, "#erSA").onclick = () => { const boxes = [...d.querySelectorAll(`.ipage[data-page="${tabNow()}"] input[data-k]:not(:disabled)`)]; const all = boxes.every(x => x.checked); boxes.forEach(x => x.checked = !all); };
+  // Show Only if Used in Model: off, every item can be picked; on, only those the model has.
+  q(d, "#erUsed").onchange = e => d.querySelectorAll('label[data-u="1"]').forEach(l => { const k = l.querySelector("input"), on = !e.target.checked || used(byKey[k.dataset.k]); k.disabled = !on; l.classList.toggle("off", !on); });
+  const modes = () => { const on = !q(d, "#erAM").checked; ["#erM1", "#erM2"].forEach(s => { q(d, s).disabled = !on; }); q(d, "#erML").style.color = q(d, "#erM1").parentElement.style.color = on ? "#000" : "#888"; };
+  q(d, "#erAM").onchange = modes; modes();
+  q(d, "#erCP").onclick = () => etfRCover();
+  q(d, "#erCa").onclick = () => d.close();
+  q(d, "#erCr").onclick = () => {
+    const name = q(d, "#erN").value.trim(); if (!name) return formError(d, "Give the report a name.");
+    if (name === "Summary Report" || list.some(x => x.name === name && (copy || !base || x !== base))) return formError(d, "There is a report named " + name + ".");
+    const nr = {...r, name, cover: q(d, "#erCov").checked, toc: q(d, "#erToc").checked, lof: q(d, "#erLof").checked, lot: q(d, "#erLot").checked, selOnly: q(d, "#erSel").checked, used: q(d, "#erUsed").checked,
+      unformatted: q(d, "#erUnf").checked, multi: (q(d, "[name=erMS]:checked") || {}).value || "Envelopes", allModes: q(d, "#erAM").checked, modeFrom: parseInt(q(d, "#erM1").value) || 1, modeTo: parseInt(q(d, "#erM2").value) || 1,
+      sort: q(d, "#erSort").value, patterns: q(d, "#erLP").value || "---{All}---", cases: q(d, "#erLC").value || "---{All Except Modal Cases}---", combos: q(d, "#erCo").value || "---{All}---",
+      groups: [...q(d, "#erG").selectedOptions].map(o => o.value).concat("All").filter((g, i, a) => a.indexOf(g) === i), items: {...r.items}, named: {...r.named}};
+    d.querySelectorAll("input[data-k]").forEach(x => { nr.items[x.dataset.k] = x.checked; });
+    d.querySelectorAll("select[data-nb]").forEach(x => { if (!x.disabled) nr.named[x.dataset.nb] = x.value; });
+    const at = base && !copy ? list.indexOf(base) : -1;
+    if (at >= 0) list[at] = nr; else list.push(nr);
+    if (etfR.shown && base && !copy && etfR.shown.r.name === base.name) etfR.shown.r = nr;
+    etfRSave(); d.close(); etfRShow(nr);
+  };
+  return d;
+}
+// Modify Cover Page Data (BB): ETABS's Project Information form, its three heads and items in a grid, the starred
+// ones used on the cover; OK keeps them in the model's PROJECT INFORMATION (the model's own text file, read back).
+// Model GUID is the program's own and is not typed (UNVERIFIED: whether ETABS lets it be typed is not pictured).
+async function etfRCover() {
+  const info = await etfRInfo();
+  const row = ([label, key]) => key ? `<tr><td style="padding:3px 6px 3px 12px">${esc(label)}</td><td style="padding:0"><input data-pi="${key}" value="${esc(info[key] ?? (key === "REVISIONNUMBER" ? "0" : ""))}" ${key === "MODELGUID" ? "readonly" : ""} style="width:100%;border:0;background:#fff;box-sizing:border-box;padding:4px 6px"></td></tr>`
+    : `<tr style="background:#f0f0f0"><td style="padding:4px 6px;font-weight:700">${esc(label)}</td><td></td></tr>`;
+  const d = dialog("Project Information", `<style>.etfRPI{border-collapse:collapse;width:482px;background:#fff;color:#000;font-size:12.5px;border:2px solid #909090}.etfRPI td{border:1px solid #a0a0a0;height:24px}.etfRPI td:first-child{width:236px}</style>
+      <table class="etfRPI">${etfRInfoKeys.map(row).join("")}</table><p style="margin:8px 0 0 4px">*&nbsp; Item is used on Report cover page</p>`,
+    [["OK", d0 => {
+      const now = {...info}; d0.querySelectorAll("[data-pi]").forEach(x => { now[x.dataset.pi] = x.value; });
+      const quote = s => '"' + String(s).replace(/"/g, '""') + '"';
+      // The items in ETABS's order, each only when it has a value, so a model with only its company and model name writes
+      // what it wrote before. UNVERIFIED: the keywords beyond COMPANYNAME and MODELNAME (the ones in ETABS's .e2k seen).
+      const words = etfRInfoKeys.filter(x => x[1] && x[1] !== "MODELGUID").map(x => x[1]).filter(k => String(now[k] ?? "").trim() !== "" && !(k === "REVISIONNUMBER" && String(now[k]).trim() === "0" && !info.REVISIONNUMBER));
+      const text = words.length ? "   PROJECTINFO    " + words.map(k => k + " " + quote(now[k])).join("    ") : "";
+      hmRun("edit_model_text", {section: "PROJECT INFORMATION", text}, true).then(j => { if (j.ok) { etfR.info = null; d0.close(); hmSay("The project information was kept."); } else formError(d0, j.error); });
+      return false;
+    }], ["Cancel"]], {width: 520});
+  return d;
+}
+async function etfReport(kind) {
+  if (kind === "project") return etfRShow(etfRList()[0]);
+  if (kind === "summary") return etfRShow(etfRSummary());
+  if (kind === "user") return etfRUser();
+  if (kind === "xml") return etfRXmlIn();
+}
 
 // ==== etf block: Capture Picture (pictures BL-BQ) ====
 // File > Capture Picture, as ETABS 23.2 has it (pictures BL-BQ, as pictured on Ahmed's PC, 2026-11-28): Entire Screen,
