@@ -1338,9 +1338,11 @@ public static partial class EdbSave
                 // new beam 8, top centre: every-command test 2026-12-06), as on the beams ETABS drew on the run copy.
                 var beamCardinal = Number(a.Extra, "CARDINALPT");
                 var beamOffsets = UserOffsets(a);
+                var beamSpacing = Number(a.Extra, "MAXSTASPC");
                 Do($"{label}: {section}", e =>
                 {
                     e.NewLabel = lab; var made = newFrames[(lab, story)] = e.AddFrame(ji, jj, section); e.NewLabel = null;
+                    NewFrameSpacing(e, made, beamSpacing);
                     if (beamAngle != 0) e.SetFrameAngle(made, beamAngle);
                     if (beamCardinal is { } cp && e.CardinalPointOf(made) != (int)cp) e.SetDrawnCardinalPoint(made, (int)cp);
                     if (beamOffsets is var (oi, oj, rz)) e.SetEndOffsets(made, oi, oj, rz);
@@ -1354,6 +1356,7 @@ public static partial class EdbSave
                 var z = now.Elevation(si);
                 var newCardinal = Number(a.Extra, "CARDINALPT");
                 var newOffsets = UserOffsets(a);
+                var newSpacing = Number(a.Extra, "MAXSTASPC");
                 Do($"{label}: {section} (with its new joints)", e =>
                 {
                     string End(PlanPoint p)
@@ -1367,6 +1370,7 @@ public static partial class EdbSave
                     }
                     var (a1, a2) = (End(pi), End(pj));
                     e.NewLabel = lab; var made = newFrames[(lab, story)] = e.AddFrame(a1, a2, section); e.NewLabel = null;
+                    NewFrameSpacing(e, made, newSpacing);
                     if (newCardinal is { } cp && e.CardinalPointOf(made) != (int)cp) e.SetDrawnCardinalPoint(made, (int)cp);
                     if (newOffsets is var (oi, oj, rz)) e.SetEndOffsets(made, oi, oj, rz);
                 });
@@ -3039,6 +3043,14 @@ public static partial class EdbSave
     static (double I, double J, double Rigid)? UserOffsets(LineAssign a) =>
         Number(a.Extra, "LENGTHOFFI") is null && Number(a.Extra, "LENGTHOFFJ") is null && Number(a.Extra, "RIGIDZONE") is null ? null
             : (Number(a.Extra, "LENGTHOFFI") ?? 0, Number(a.Extra, "LENGTHOFFJ") ?? 0, Number(a.Extra, "RIGIDZONE") ?? 0);
+
+    /// <summary>A new frame's output station spacing as the Engine's assignment gives it (MAXSTASPC, in the model's length
+    /// unit, which is the file's), when the frame copied had another spacing.</summary>
+    static void NewFrameSpacing(EdbEdits e, string frame, double? spacing)
+    {
+        if (spacing is not { } s || e.MaxStationSpacingOf(frame) is not { } now) return;
+        if (Math.Abs(now - s) > 1e-6 * Math.Max(1, Math.Abs(s))) e.SetNewFrameStationSpacing(frame, s);
+    }
 
     static double? Number(List<List<string>> extra, string key) => E2kText.Value(extra.SelectMany(l => l).ToList(), key) is { } v && E2kText.TryNumber(v, out var d) ? d : null;
     static double? Number(List<string> tokens, string key) => E2kText.Value(tokens, key) is { } v && E2kText.TryNumber(v, out var d) ? d : null;
