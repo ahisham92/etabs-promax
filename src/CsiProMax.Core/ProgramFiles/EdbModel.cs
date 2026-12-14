@@ -202,10 +202,37 @@ public static partial class EdbModel
             if (Text(info.Field("Title2")) is { } title2) Line("TITLE2", Q(title2));
             Line("PREFERENCE", "MERGETOL", N(D(Record(s1, 7), 1)));
             var llrf = Record(s1, 31);
-            // 0 is a new model's preference not set yet (00-base, 23.2): the program writes its default, ASCE7-10.
-            var method = I(llrf, 2) switch { 0 or 3 => "ASCE7-10", 12 => "UBC97", var m => "Method" + m };
-            if (I(llrf, 11) == 1) Line("RLLF", "METHOD", Q(method), "USEDEFAULTMIN", Q("YES"));
-            else Line("RLLF", "METHOD", Q(method), "USEDEFAULTMIN", Q("NO"), "MINSINGLE", N(D(llrf, 5)), "MINMULTI", N(D(llrf, 6)));
+            // Field 1 is the method and each method has its own words, as ETABS 23.2's .e2k of tonight's E1-E5 shows them
+            // (2026-12-14): E1 None, E2 User (USERUBC97), E3 Curves, E4 Stories, E5 Code (EdbEdits.Llrf).
+            // 0 is a new model's code not set yet (00-base, 23.2): the program writes its default, ASCE7-10.
+            var code = I(llrf, 2) switch { 0 or 3 => "ASCE7-10", 6 => "Eurocode 1991:2002", 12 => "UBC97", var m => "Method" + m };
+            string[] Mins() => I(llrf, 11) == 1 ? ["USEDEFAULTMIN", Q("YES")] : ["USEDEFAULTMIN", Q("NO"), "MINSINGLE", N(D(llrf, 5)), "MINMULTI", N(D(llrf, 6))];
+            switch (I(llrf, 1))
+            {
+                case 0: Line("RLLF", "METHOD", Q("NONE")); break;
+                case 2: Line(["RLLF", "METHOD", Q("USERUBC97"), "USERR", N(D(llrf, 3)), "USERAMIN", N(D(llrf, 4)), .. Mins()]); break;
+                case 3:
+                    Line(["RLLF", "METHOD", Q("USERCURVES"), .. Mins()]);
+                    var curves = List(llrf, 14);
+                    for (var c = 0; c < Math.Min(I(llrf, 12), curves.Count); c++)
+                    {
+                        var curve = curves[c];
+                        var (areas, factors) = (curve.Items![1].Items ?? [], curve.Items[2].Items ?? []);
+                        for (var p = 0; p < Math.Min(areas.Count, factors.Count); p++)
+                        {
+                            string[] w = ["RLLF", "CURVE", (c + 1).ToString(CultureInfo.InvariantCulture), "CURVEPOINT", (p + 1).ToString(CultureInfo.InvariantCulture), "TRIBAREA", N(areas[p].Double), "REDFACTOR", N(factors[p].Double)];
+                            Line(p == 0 ? [.. w, "DLOVERLL", N(D(curve, 3))] : w);
+                        }
+                    }
+                    break;
+                case 4:
+                    Line("RLLF", "METHOD", Q("USERSTORIES"));
+                    if (llrf.Items![16].Items is [var counts, var reductions])
+                        for (var r = 0; r < Math.Min(I(llrf, 15), Math.Min(counts.Items?.Count ?? 0, reductions.Items?.Count ?? 0)); r++)
+                            Line("RLLF", "NUMSTORY", counts.Items![r].Number.ToString(CultureInfo.InvariantCulture), "REDFACTOR", N(reductions.Items![r].Double));
+                    break;
+                default: Line(["RLLF", "METHOD", Q(code), .. Mins()]); break;
+            }
         }
 
         /// <summary>The stories of the first tower, top first. A story's similar-to is its 1-based place in that list;

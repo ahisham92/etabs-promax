@@ -1,0 +1,90 @@
+using System.Globalization;
+using CsiProMax.E2k;
+using CsiProMax.Model;
+
+namespace CsiProMax.ProgramFiles;
+
+/// <summary>
+/// Design > Live Load Reduction Factors (set_live_load_reduction, every-option test of 0.4.115: None, Code, User, Curves,
+/// Stories refused on the run copy and 00-base). The Engine keeps the form's rows with the model; here they become the
+/// RLLF lines ETABS 23.2 writes for each method (tonight's E1-E5 .e2k, 2026-12-14), the lines are written into the
+/// record (EdbEdits.SetLlrf) and proven by the read-back of the same lines. The form's rate is per m² and its areas in
+/// m²; the file holds them in the model's length unit (E2: 7.5E-07 per mm², 15000000 mm²).
+/// </summary>
+public static partial class EdbSave
+{
+    const string LlrfKept = "model|LIVE LOAD REDUCTION";
+
+    static bool IsRllf(string line) => E2kText.Tokenize(line) is { Count: > 0 } t && t[0].Equals("RLLF", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The kept form rows as ETABS's RLLF lines, in place of the model's own RLLF lines.</summary>
+    static void LlrfWords(StructuralModel target)
+    {
+        if (target.Kept?.GetValueOrDefault(LlrfKept) is not { } rows || rows.FirstOrDefault(r => r.GetValueOrDefault("Row") == "Form") is not { } form) return;
+        if (ModelUnits.LengthM(target.Units.Length) is not { } m || !(m > 0)) return;
+        static string N(double v) => E2kText.Number(v);
+        static string I(int v) => v.ToString(CultureInfo.InvariantCulture);
+        double Num(Dictionary<string, string> r, string key, double or) => E2kText.TryNumber(r.GetValueOrDefault(key), out var v) ? v : or;
+        var defaultMin = form.GetValueOrDefault("DefaultMin") == "Yes";
+        string[] mins = defaultMin ? ["USEDEFAULTMIN", E2kText.Quote("YES")] : ["USEDEFAULTMIN", E2kText.Quote("NO"), "MINSINGLE", N(Num(form, "Single", 0.5)), "MINMULTI", N(Num(form, "Multiple", 0.4))];
+        var lines = new List<string[]>();
+        switch (form.GetValueOrDefault("Method"))
+        {
+            case "None": lines.Add(["RLLF", "METHOD", E2kText.Quote("NONE")]); break;
+            case "Code": lines.Add(["RLLF", "METHOD", E2kText.Quote(form.GetValueOrDefault("Code") is { Length: > 0 } c ? c : "ASCE7-10"), .. mins]); break;
+            case "User": lines.Add(["RLLF", "METHOD", E2kText.Quote("USERUBC97"), "USERR", N(Num(form, "Rate", 0.08) * m * m), "USERAMIN", N(Num(form, "MinArea", 0) / (m * m)), .. mins]); break;
+            case "Curves":
+                lines.Add(["RLLF", "METHOD", E2kText.Quote("USERCURVES"), .. mins]);
+                foreach (var g in rows.Where(r => r.GetValueOrDefault("Row") == "Curve").GroupBy(r => r.GetValueOrDefault("Curve") ?? "1"))
+                {
+                    var p = 0;
+                    foreach (var r in g)
+                    {
+                        p++;
+                        string[] w = ["RLLF", "CURVE", g.Key, "CURVEPOINT", I(p), "TRIBAREA", N(Num(r, "Area", 0) / (m * m)), "REDFACTOR", N(Num(r, "Factor", 1))];
+                        lines.Add(p == 1 ? [.. w, "DLOVERLL", N(Num(r, "DLLL", 1))] : w);
+                    }
+                }
+                break;
+            case "Stories":
+                lines.Add(["RLLF", "METHOD", E2kText.Quote("USERSTORIES")]);
+                foreach (var r in rows.Where(r => r.GetValueOrDefault("Row") == "Stories"))
+                    lines.Add(["RLLF", "NUMSTORY", I((int)Math.Round(Num(r, "Number", 1))), "REDFACTOR", N(Num(r, "Reduction", 1))]);
+                break;
+            default: return;
+        }
+        foreach (var list in LinesUnder(target, E2kSections.Controls)) list.RemoveAll(IsRllf);
+        target.Controls.AddRange(lines.Select(w => "  " + E2kText.Line(w)));
+    }
+
+    /// <summary>Changed RLLF lines, written; their line differences are taken. What the saves do not show is named.</summary>
+    static void LlrfPlan(StructuralModel was, StructuralModel now, List<string> lineDiffs, HashSet<string> taken, Action<string, Action<EdbEdits>> Do, Action<string> No)
+    {
+        static List<List<string>> Lines(StructuralModel m) => LinesUnder(m, E2kSections.Controls).SelectMany(l => l).Where(IsRllf).Select(l => E2kText.Tokenize(l)).ToList();
+        var (a, b) = (Lines(was), Lines(now));
+        if (a.Select(w => string.Join(" ", w)).Order(StringComparer.Ordinal).SequenceEqual(b.Select(w => string.Join(" ", w)).Order(StringComparer.Ordinal))) return;
+        var diffs = lineDiffs.Where(d => d.StartsWith("only in the file: RLLF ", StringComparison.Ordinal) || d.StartsWith("only in the Engine: RLLF ", StringComparison.Ordinal)).ToList();
+        if (diffs.Count == 0) return;
+        taken.UnionWith(diffs);
+        static double Num(List<string> w, string key, double or) => w.IndexOf(key) is var i && i >= 0 && i + 1 < w.Count && E2kText.TryNumber(w[i + 1], out var v) ? v : or;
+        static string? Word(List<string> w, string key) => w.IndexOf(key) is var i && i >= 0 && i + 1 < w.Count ? E2kText.Unquote(w[i + 1]) : null;
+        var head = b.FirstOrDefault(w => w.Contains("METHOD"));
+        if (head is null) { No("removing the live load reduction method (Design > Live Load Reduction Factors): the file always holds one"); return; }
+        var methodWord = Word(head, "METHOD") ?? "";
+        var method = methodWord.ToUpperInvariant() switch { "NONE" => 0, "USERUBC97" => 2, "USERCURVES" => 3, "USERSTORIES" => 4, _ => 1 };
+        var code = 0;
+        if (method == 1 && !EdbEdits.LlrfCodeNumbers.TryGetValue(methodWord, out code))
+        {
+            No($"live load reduction by the code {methodWord} (Design > Live Load Reduction Factors): the saves show the code's number only for {string.Join(", ", EdbEdits.LlrfCodeNumbers.Keys)}");
+            return;
+        }
+        var defaultMin = !string.Equals(Word(head, "USEDEFAULTMIN"), "NO", StringComparison.OrdinalIgnoreCase);
+        var curves = b.Where(w => w.Contains("CURVE")).GroupBy(w => (int)Num(w, "CURVE", 1)).OrderBy(g => g.Key)
+            .Select(g => (DlLl: g.Select(w => Num(w, "DLOVERLL", double.NaN)).FirstOrDefault(d => !double.IsNaN(d), 1),
+                Points: (IReadOnlyList<(double, double)>)g.OrderBy(w => Num(w, "CURVEPOINT", 0)).Select(w => (Num(w, "TRIBAREA", 0), Num(w, "REDFACTOR", 1))).ToList())).ToList();
+        var stories = b.Where(w => w.Contains("NUMSTORY")).Select(w => ((int)Num(w, "NUMSTORY", 1), Num(w, "REDFACTOR", 1))).ToList();
+        var spec = new EdbEdits.LlrfSpec(method, code, Num(head, "USERR", 0), Num(head, "USERAMIN", 0), defaultMin, Num(head, "MINSINGLE", 0.5), Num(head, "MINMULTI", 0.4),
+            [.. curves.Select(c => (c.DlLl, c.Points))], stories);
+        Do($"live load reduction {methodWord}", e => e.SetLlrf(spec));
+    }
+}

@@ -99,6 +99,7 @@ public static partial class EdbSave
         CodeFunctions(target);
         CutWords(target);
         OptionWords(target);
+        LlrfWords(target);
         LayerLines(target);
         TrapezoidLines(before, target);
         PipeWalls(target);
@@ -2156,6 +2157,7 @@ public static partial class EdbSave
         LabelDeletePlan(was, now, lineDiffs, takenLines, afterLabels, No);
         // Active degrees of freedom and the merge tolerance (EdbSave.Options2.cs).
         OptionPlan(was, now, lineDiffs, takenLines, Do);
+        LlrfPlan(was, now, lineDiffs, takenLines, Do, No);
         foreach (var (text, w) in engineOnly)
         {
             if (w.Count < 2 || takenLines.Contains(text)) continue;
@@ -2896,7 +2898,18 @@ public static partial class EdbSave
         {
             var (k0, k1) = (before.Kept?.GetValueOrDefault(key) ?? [], target.Kept?.GetValueOrDefault(key) ?? []);
             static string Rows(List<Dictionary<string, string>> rows) => string.Join("\n", rows.Select(r => string.Join("|", r.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => kv.Key + "=" + kv.Value))));
-            if (Rows(k0) != Rows(k1)) said.Add($"a change to {what} is not written into the .EDB by the Engine yet: no save of ETABS's own shows that form's record for it");
+            if (Rows(k0) == Rows(k1)) continue;
+            // The live load reduction's method and values are written from their RLLF lines (EdbSave.Llrf, tonight's E1-E5);
+            // only its Application to Columns choice is in no save (2026-12-14).
+            if (key == LlrfKept)
+            {
+                if (!k1.Any(r => r.GetValueOrDefault("Row") == "Form"))
+                    said.Add($"a change to {what} is not written into the .EDB by the Engine: its rows hold no form row to write");
+                else if (k1.Any(r => r.GetValueOrDefault("Row") == "Form" && r.GetValueOrDefault("Columns") is { Length: > 0 } c && c != "Axial Load Only"))
+                    said.Add($"{what}' Application to Columns \"All Forces/Components\" is not written into the .EDB by the Engine yet: no save of ETABS's own shows it");
+                continue;
+            }
+            said.Add($"a change to {what} is not written into the .EDB by the Engine yet: no save of ETABS's own shows that form's record for it");
         }
         return said;
 
