@@ -77,7 +77,7 @@ static class EdbRefGeometryTests
             Check(m.Section(EdbDimensionLines.Section).Items![EdbDimensionLines.ListIndex].Items is null, "no list after the last");
         });
 
-        yield return ("edb save plan: developed elevations of two points written; dimension lines, reference geometry and links refused by name with the save that would teach them", () =>
+        yield return ("edb save plan: developed elevations of two points written; dimension lines and reference planes and points written; links refused by name with the save that would teach them", () =>
         {
             var p = Plan(m => (m.DevelopedElevations ??= []).Add(new DevelopedElevation { Name = "CPM-DEV2", Points = [[0, 0], [10000, 0]] }));
             Check(p.Done.SequenceEqual(["add developed elevation CPM-DEV2"]) && p.Named.Count == 0, "two points: " + string.Join("; ", p.Named));
@@ -96,8 +96,11 @@ static class EdbRefGeometryTests
             (done, named) = (new List<string>(), new List<string>());
             EdbSave.RefGeometryPlan(withDim, new StructuralModel(), (what, _) => done.Add(what), named.Add);
             Check(done.SequenceEqual(["delete dimension line 0 0 10000 0 0 1000 10000 1000"]) && named.Count == 0, "dimension line delete");
-            Named(Plan(m => (m.ReferencePlanes ??= []).Add(new ReferencePlane { System = "G1", Z = 5000, Label = "CPM-PL" })), "reference plane G1 CPM-PL at 5000 (", "a reference plane");
-            Named(Plan(m => (m.ReferencePoints ??= []).Add(new ReferencePoint { System = "G1", X = 1000, Y = 2000 })), "reference point G1 1000,2000 (", "a reference point");
+            // Reference planes and points are written since E4 of 2026-12-14 (EdbSmallSampleTests checks the records).
+            p = Plan(m => (m.ReferencePlanes ??= []).Add(new ReferencePlane { System = "G1", Z = 5000, Label = "CPM-PL" }));
+            Check(p.Done.SequenceEqual(["add reference plane CPM-PL of G1 at 5000"]) && p.Named.Count == 0, "a reference plane: " + string.Join("; ", p.Named));
+            p = Plan(m => (m.ReferencePoints ??= []).Add(new ReferencePoint { System = "G1", X = 1000, Y = 2000 }));
+            Check(p.Done.SequenceEqual(["add reference point of G1 at 1000,2000"]) && p.Named.Count == 0, "a reference point: " + string.Join("; ", p.Named));
             Named(Plan(m => (m.Links ??= []).Add(new LinkObject { Label = "K1", StoryI = "Story2", PointI = "1", StoryJ = "Story2", PointJ = "2", Property = "Link1", Angle = 30 })),
                 "link K1 from 1 at Story2 to 2 at Story2, property Link1, angle 30 (", "a link");
             Named(Plan(m => (m.Links ??= []).Add(new LinkObject { Label = "K1", StoryI = "Story2", PointI = "1", StoryJ = "Story2", PointJ = "2" })), "Draw > Draw Links", "the save that would teach links");

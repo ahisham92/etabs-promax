@@ -92,6 +92,10 @@ public static class CaseTools
             "Analyze > Set Load Cases to Run: which load cases the next run runs. run lists the cases to run, not_run the cases to leave out; all true runs every case, all false none. A case not named keeps its choice. The run sets the program's own run flags before it starts (SAP2000's file gets RunCase=No).",
             """{"type":"object","properties":{"run":{"type":"array","items":{"type":"string"}},"not_run":{"type":"array","items":{"type":"string"}},"all":{"type":"boolean"}}}""",
             Ask.Changes, SetCasesToRun, a => "Set the load cases to run"),
+        new("order_load_cases",
+            "Define > Load Cases, its up and down arrows: puts the model's load cases in the order given (every case's name, first to last); the program's own list and file take that order. Cases not named keep their places.",
+            """{"type":"object","required":["order"],"properties":{"order":{"type":"array","items":{"type":"string"}}}}""",
+            Ask.Changes, OrderCases, a => "Change the order of the load cases"),
         new("analysis_definitions",
             "What the analysis Define forms show: the functions with their points, every load case with its type, loads and options, the mass source and the P-Delta option.",
             """{"type":"object","properties":{}}""", Ask.Never, (_, e) => Definitions(Offline(e).Model)),
@@ -636,6 +640,26 @@ public static class CaseTools
                 ["done"] = $"{count} of {cases.Count} load case{(cases.Count == 1 ? "" : "s")} set to run.",
                 ["not_run"] = new JsonArray(cases.Where(c => off.Contains(c.Name)).Select(c => (JsonNode)c.Name).ToArray()),
             };
+        }));
+    }
+
+    /// <summary>The load cases in a new order (ETABS's Load Cases arrows, E6 of 2026-12-14): the named cases fill the places
+    /// the named cases had, in the order given; the rest keep theirs. Only for a model of the program whose saves of this
+    /// were read; another program's model is refused by name.</summary>
+    private static JsonNode OrderCases(JsonElement a, ICsiLink e)
+    {
+        var order = a.TryGetProperty("order", out var o) && o.ValueKind == JsonValueKind.Array ? o.EnumerateArray().Select(x => x.GetString() ?? "").Where(x => x.Length > 0).ToList() : [];
+        if (order.Count == 0) throw new ToolInputException("Give the load cases in their new order.");
+        if (order.Distinct(StringComparer.Ordinal).Count() != order.Count) throw new ToolInputException("A load case is named twice.");
+        var link = Offline(e);
+        if (link.Model.Target is not ("etabs" or "")) throw new ToolInputException("The load case order is changed only in an etabs model: its file's order is the one read from the program's own save.");
+        return link.Edit(m => Core(() =>
+        {
+            if (order.FirstOrDefault(n => !m.LoadCases.Exists(c => c.Name == n)) is { } bad) throw new ArgumentException($"The model has no load case {bad}.");
+            var places = m.LoadCases.Select((c, i) => (c, i)).Where(x => order.Contains(x.c.Name)).Select(x => x.i).ToList();
+            var cases = order.Select(n => m.LoadCases.Find(c => c.Name == n)!).ToList();
+            for (var k = 0; k < places.Count; k++) m.LoadCases[places[k]] = cases[k];
+            return (JsonNode)new JsonObject { ["order"] = new JsonArray(m.LoadCases.Select(c => (JsonNode)c.Name).ToArray()) };
         }));
     }
 
