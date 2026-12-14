@@ -840,7 +840,13 @@ public static class ModelerFieldSteps
             a => FieldContext.Expect((string?)a["released"] == "shear left, moment left", "not the release asked for: " + a.ToJsonString()), "tool set_slab_line_release, on a null line it draws");
         ctx.Refused("set_slab_line_release", """{"name":"CPM-LR"}""", "at least one", "tool set_slab_line_release says no to a release of nothing");
         // 0.4.58 full field test: a null line drawn on the beam at x = 6 made ETABS stop opening the .e2k on its "Log".
-        ctx.Refused("set_slab_line_release", """{"name":"CPM-LR3","story":""" + Q(slabStory) + ""","points":[[6,0],[6,5]],"shear_left":true}""", "on top of another", "tool set_slab_line_release says no to a null line on top of a beam");
+        // On a beam the model has at that story: the scratch model's beam at x = 6, or the real model's own (every-command
+        // test on 00-base, 2026-12-14: nothing was at x = 6 there, so the line went through).
+        var beamUnder = modeler.Model.LineAssigns.Where(x => x.Story == slabStory).Select(x => modeler.Model.Lines.Find(l => l.Label == x.Label))
+            .Select(l => l is null ? ((CsiProMax.Model.PlanPoint? I, CsiProMax.Model.PlanPoint? J)?)null : (modeler.Model.Point(l.PointI), modeler.Model.Point(l.PointJ)))
+            .FirstOrDefault(e => e is { I: { Below: 0 } pi, J: { Below: 0 } pj } && (Math.Abs(pi.X - pj.X) + Math.Abs(pi.Y - pj.Y)) > 1e-6);
+        if (beamUnder is { I: { } bi, J: { } bj })
+            ctx.Refused("set_slab_line_release", $$"""{"name":"CPM-LR3","story":{{Q(slabStory)}},"points":[[{{bi.X.ToString(System.Globalization.CultureInfo.InvariantCulture)}},{{bi.Y.ToString(System.Globalization.CultureInfo.InvariantCulture)}}],[{{bj.X.ToString(System.Globalization.CultureInfo.InvariantCulture)}},{{bj.Y.ToString(System.Globalization.CultureInfo.InvariantCulture)}}]],"shear_left":true}""", "on top of another", "tool set_slab_line_release says no to a null line on top of a beam");
         ctx.Tool("define_material_data", """{"name":"CPM-REBAR","type":"Rebar","values":{"E":200000000,"FY":420000,"FU":620000}}""", null, "tool define_material_data, a rebar material");
         var bar = CsiProMax.Model.DefineTables.RebarSizes(modeler.Model).Select(x => x.Name).FirstOrDefault() ?? "16";
         ctx.Tool("draw_slab_rebar", """{"name":"CPM-SR","story":""" + Q(slabStory) + ""","from":[1,1.5],"to":[5,1.5],"width_left":0.5,"width_right":0.5,"vertical_offset":0.03,"layer":"A","bar_size":""" + Q(bar) + ""","material":"CPM-REBAR","total_bars":6}""",
