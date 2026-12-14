@@ -367,7 +367,7 @@ public sealed partial class EdbEdits
         foreach (var sh in shells) if (!Is(sh, "Shell", 30)) throw Refused($"area {sh.Items![SName].Text} of format {sh.Format}");
         // The joints left on it once its objects are gone (a joint drawn on its own, as joint 4772 of the run copy) go
         // with it, as ETABS's Delete Existing Structure took them (S04: 4641 joints).
-        var used = frames.SelectMany(f => f.Items![FJoints].Items ?? []).Concat(shells.SelectMany(a => a.Items![SJoints].Items ?? [])).Select(v => (int)v.Number).ToHashSet();
+        var used = frames.SelectMany(f => f.Items![FJoints].Items ?? []).Concat(shells.SelectMany(a => a.Items![SJoints].Items ?? [])).Concat(StripJoints()).Select(v => (int)v.Number).ToHashSet();
         var lone = Enumerable.Range(1, joints.Count).Where(n => joints[n - 1].Items![JStory].Number == number && (k == 0 || !used.Contains(n))).ToList();
         if (lone.FirstOrDefault(n => used.Contains(n)) is > 0 and var held) throw Refused($"deleting story {name} while joint {joints[held - 1].Items![JName].Text} is still used on it");
         // A lower story (S05, LVL 02-TOC of the run copy, 2026-12-05): the stories above come down by its height. A joint

@@ -37,7 +37,7 @@ public sealed partial class EdbEdits
 
         // Its ends that nothing else uses (another frame or an area) go with it, when they carry nothing of their own.
         var ends = f[FJoints].Items!.Select(e => (int)e.Number).Distinct().ToList();
-        var used = frames.Where(o => o != frame).SelectMany(o => o.Items![FJoints].Items ?? []).Concat(shells.SelectMany(a => a.Items![SJoints].Items ?? []))
+        var used = frames.Where(o => o != frame).SelectMany(o => o.Items![FJoints].Items ?? []).Concat(shells.SelectMany(a => a.Items![SJoints].Items ?? [])).Concat(StripJoints())
             .Select(v => (int)v.Number).ToHashSet();
         var orphans = new List<int>();
         foreach (var end in ends.Where(e => !used.Contains(e)))
@@ -93,7 +93,7 @@ public sealed partial class EdbEdits
         foreach (var g in groups) if (!Is(g, "Group", GroupFormat)) throw Refused($"group {g.Field("Name")?.Text} of format {g.Format}");
 
         var corners = (a[SJoints].Items ?? []).Select(e => (int)e.Number).Distinct().ToList();
-        var used = shells.Where(o => o != shell).SelectMany(o => o.Items![SJoints].Items ?? []).Concat(frames.SelectMany(f => f.Items![FJoints].Items ?? []))
+        var used = shells.Where(o => o != shell).SelectMany(o => o.Items![SJoints].Items ?? []).Concat(frames.SelectMany(f => f.Items![FJoints].Items ?? [])).Concat(StripJoints())
             .Select(v => (int)v.Number).ToHashSet();
         var orphans = new List<int>();
         foreach (var c in corners.Where(c => !used.Contains(c)))
@@ -260,10 +260,23 @@ public sealed partial class EdbEdits
             }
     }
 
+    /// <summary>
+    /// The joint numbers the design strips stand on (field 6 of each strip: places in the joint list). A strip's joints
+    /// are numbered like a frame's: when a joint before them goes, theirs go down one, and a joint a strip stands on is no
+    /// orphan. Before this, deleting a beam or a slab of SAFE 20.1's RC-PN (or anything that took a joint out) left the
+    /// strips on the old numbers, and strips CSA5 to CSA10 no longer read back (every-option test, Ehab 2026-12-14).
+    /// </summary>
+    List<Value> StripJoints() =>
+        Model.Section(ObjectsSection).Items is { Count: > StripList } items && items[StripList].Items is { } strips
+            ? strips.Where(s => s.Items is { Count: > 6 }).SelectMany(s => s.Items![6].Items ?? []).ToList()
+            : [];
+
     /// <summary>Takes joint <paramref name="number"/> out and renumbers every joint number after it, as R10 shows.</summary>
     void RemoveJoint(int number, List<Value> joints, List<Value> frames, List<Value> shells, List<Value> groups)
     {
         RefuseWithTargets("removing a joint");
+        if (StripJoints().Any(v => v.Number == number))
+            throw Refused($"removing joint {joints[number - 1].Items![JName].Text}, which a design strip stands on");
         // A load case's monitored joint (field 20) keeps pointing at the same joint: later numbers go down one (R39,
         // 2026-12-06: two joints of column C350 removed, the cases' monitored joint 527 became 525).
         var monitors = List(LoadsSection, LoadCaseList, "load cases").Where(c => c.Class == "LoadCase" && c.Items!.Count > 20)
@@ -273,7 +286,7 @@ public sealed partial class EdbEdits
         foreach (var p in monitors) if (p.Number > number) p.Number--;
         orphanPoints.Add((int)joints[number - 1].Items![JNumber].Number);
         joints.RemoveAt(number - 1);
-        foreach (var r in frames.SelectMany(o => o.Items![FJoints].Items ?? []).Concat(shells.SelectMany(a => a.Items![SJoints].Items ?? [])))
+        foreach (var r in frames.SelectMany(o => o.Items![FJoints].Items ?? []).Concat(shells.SelectMany(a => a.Items![SJoints].Items ?? [])).Concat(StripJoints()))
             if (r.Number > number) r.Number--;
         RenumberInGroups(groups, "NPoints", number);
 
