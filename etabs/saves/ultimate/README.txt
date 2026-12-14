@@ -5,7 +5,7 @@ How each was made: ETABS 20 started through its API, File.OpenFile on etabs/save
 0 errors, the row read back), then File.Save. A fresh import for each file. Point 23 is label 5 at Story2 there.
 
 U1a-connection-type.EDB  Frame Assignments - Moment Frame Beam Connection Type: beam B1 at Story1 (unique name 10,
-                         section BM300x500): Type Standard (default) -> Reduced Beam Section, ConnLoc I-End Only,
+                         section BM300x500): a row added (the table had none): Type Reduced Beam Section, ConnLoc I-End Only,
                          RBSOption Program Default.
 U2a-punching-edge.EDB    Concrete Slab Design Overwrites - Punching Shear - General, point 23: LocationType Auto -> Edge 1.
 U2b-punching-user.EDB    Same table, point 23: Perimeter Auto -> Specified Perimeter, with 4 rows in
