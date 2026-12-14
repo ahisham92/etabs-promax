@@ -18551,6 +18551,67 @@ const sapShellRowMods = {F11MOD: "F11Mod", F22MOD: "F22Mod", F12MOD: "F12Mod", M
 // SAP2000's own words on its shell section's Property/Stiffness Modification Factors (pictured: Area Sections 2e).
 const sapShellModLabels = {F11MOD: "Membrane f11 Modifier", F22MOD: "Membrane f22 Modifier", F12MOD: "Membrane f12 Modifier", M11MOD: "Bending  m11 Modifier", M22MOD: "Bending  m22 Modifier", M12MOD: "Bending  m12 Modifier",
   V13MOD: "Shear  v13 Modifier", V23MOD: "Shear  v23 Modifier", MMOD: "Mass Modifier", WMOD: "Weight Modifier"};
+// SAP2000's Shell Section Layer Definition (pictured: Area Sections 2b): the edit row over the layer list (Layer Name,
+// Distance, Thickness, Type, Num Int. Points, Material with "+", Material Angle, Material Component Behavior Type, S11,
+// S22, S12), Quick Start, Add / Insert / Modify / Delete; Highlight Selected Layer, Transparency Control, the section
+// picture and Distance; Section Name; Order Layers By Distance; Calculated Layer Information. The layers are kept as the
+// model's layer rows, which the .s2k writer puts in SAP2000's "Area Section Property Layers".
+function hmSapLayers(name, now, pd, dd, u, mat, thick, done) {
+  const mats = pd.materials.map(m => m.name);
+  let rows = now.length ? now.map(r => ({...r})) : [{LayerName: "1", Distance: "0", Thickness: String(thick), ModelType: "Shell", NumIntPts: "2", Material: mat || mats[0], MatAng: "0", Behavior: "Directional", S11: "Linear", S22: "Linear", S12: "Linear"}], sel = 0;
+  const cols = [["LayerName", "Layer Name", "t", 86], ["Distance", "Distance", "n", 82], ["Thickness", "Thickness", "n", 82], ["ModelType", "Type", ["Shell", "Membrane", "Plate"], 76],
+    ["NumIntPts", "Num Int.<br>Points", ["1", "2", "3", "4", "5", "6", "7"], 52], ["Material", "Material", mats, 110], ["MatAng", "Material<br>Angle", "n", 66],
+    ["Behavior", "Type", ["Directional", "Coupled"], 90], ["S11", "S11", ["Linear", "Nonlinear", "Inactive"], 82], ["S22", "S22", ["Linear", "Nonlinear", "Inactive"], 82], ["S12", "S12", ["Linear", "Nonlinear", "Inactive"], 82]];
+  const cg = `<colgroup>${cols.map(c => `<col style="width:${c[3]}px">`).join("")}</colgroup>`;
+  const head = cols.map((c, i) => `<th style="font-weight:normal;overflow:visible;white-space:nowrap">${i === 8 ? `<span style="display:block;margin-left:-60px">Material Component Behavior</span>` : i === 7 || i === 9 || i === 10 ? `<span style="display:block">&nbsp;</span>` : ""}${c[1]}${c[0] === "Material" ? ' <button id="slMp" style="width:18px;padding:0">+</button>' : ""}</th>`).join("");
+  const edit = cols.map(c => `<td>${Array.isArray(c[2]) ? `<select data-e="${c[0]}" style="width:100%">${opts(c[2], c[2][0])}</select>` : `<input data-e="${c[0]}" style="width:100%;box-sizing:border-box">`}</td>`).join("");
+  const d = dialog("Shell Section Layer Definition", `<fieldset><legend>Layer Definition Data</legend>
+      <table class="grid" style="width:100%;border-collapse:collapse;table-layout:fixed">${cg}<thead><tr>${head}</tr><tr>${edit}</tr></thead></table>
+      <div style="height:180px;overflow:auto;border:1px solid #333;background:#999"><table class="grid" id="slG" style="width:100%;border-collapse:collapse;table-layout:fixed">${cg}<tbody></tbody></table></div>
+      <div style="display:flex;gap:8px;margin-top:6px;align-items:center"><button id="slQ" style="width:90px">Quick Start</button><span style="flex:1"></span>
+        <button id="slA" style="width:90px">Add</button><button id="slI" style="width:90px">Insert</button><button id="slM" style="width:90px">Modify</button><button id="slD" style="width:90px">Delete</button><span style="flex:.4"></span>
+        <button id="slH" disabled title="Not in the Engine yet" style="width:230px">Modify/Show Hinge Layer Data...</button></div></fieldset>
+    <div style="display:grid;grid-template-columns:200px 270px 1fr;gap:10px;margin-top:8px;align-items:start">
+      <fieldset style="margin:0"><label><input type="checkbox" id="slHl"> Highlight Selected Layer</label><div style="margin:6px 0;white-space:nowrap">Transparency Control <input type="range" id="slTr" min="0" max="100" value="0" style="width:60px;vertical-align:middle"></div>
+        <svg id="slX" width="180" height="130" style="background:#fff;border:1px solid #999"></svg><div style="display:flex;gap:6px;margin-top:4px;align-items:center"><span>Distance</span><input id="slDz" class="grey" readonly style="width:100px"></div></fieldset>
+      <div><fieldset style="margin:0 0 6px"><legend>Section Name</legend><input class="grey" readonly value="${esc(name)}" style="width:160px"></fieldset>
+        <fieldset style="margin:0 0 6px"><legend>Order Layers By Distance</legend><div style="display:flex;gap:10px"><button id="slOa">Order Ascending</button><button id="slOd">Order Descending</button></div></fieldset>
+        <fieldset style="margin:0"><legend>Calculated Layer Information</legend><div class="g2" id="slInfo" style="grid-template-columns:170px 80px"></div></fieldset></div><div></div></div>`,
+    [["OK", x => { if (!rows.length) return formError(x, "A layered section needs at least one layer."), false; done(rows.map((r, i) => ({...r, LayerName: r.LayerName || String(i + 1)}))); }], ["Cancel"]], {width: 1000});
+  const body = q(d, "#slG tbody"), nm = x => +(+x).toPrecision(6), num = v => v === "" || !isFinite(+v) ? null : +v;
+  const fill = () => { const r = rows[sel] || {}; d.querySelectorAll("[data-e]").forEach(x => { x.value = r[x.dataset.e] ?? (x.tagName === "SELECT" ? x.options[0].value : ""); }); };
+  const read = () => { const o = {}; d.querySelectorAll("[data-e]").forEach(x => o[x.dataset.e] = x.value.trim()); return o; };
+  const check = o => { if (!o.LayerName) return "Layer Name is needed."; if (num(o.Distance) === null) return "Distance needs a number."; if (!(num(o.Thickness) > 0)) return "Thickness needs a number above 0."; if (num(o.MatAng) === null) return "Material Angle needs a number."; return ""; };
+  const span = () => rows.map(r => [(+r.Distance || 0) - (+r.Thickness || 0) / 2, (+r.Distance || 0) + (+r.Thickness || 0) / 2]).sort((a, b) => a[0] - b[0]);
+  const draw = () => {
+    const sp = span(), svg = q(d, "#slX"); if (!sp.length) { svg.innerHTML = ""; return; }
+    const lo = Math.min(...sp.map(x => x[0]), 0), hi = Math.max(...sp.map(x => x[1]), 0), h = Math.max(hi - lo, 1e-9), y = z => 120 - (z - lo) / h * 110, op = 1 - +q(d, "#slTr").value / 100 * 0.8;
+    svg.innerHTML = rows.map((r, i) => { const a = (+r.Distance || 0) + (+r.Thickness || 0) / 2, b = a - (+r.Thickness || 0), hl = q(d, "#slHl").checked && i === sel;
+      return `<rect x="20" y="${y(a)}" width="140" height="${Math.max(y(b) - y(a), 1)}" fill="${hl ? "#ffd200" : "#ff7f7f"}" fill-opacity="${op}"/>`; }).join("") + `<path d="M0 ${y(0)}H180" stroke="#c00000"/>`;
+    q(d, "#slDz").value = rows[sel] ? rows[sel].Distance : "";
+  };
+  const paint = () => {
+    body.innerHTML = rows.map((r, i) => `<tr data-r="${i}" style="${i === sel ? "background:#000;color:#fff" : "background:#fff"}">${cols.map(c => `<td style="text-align:center;overflow:hidden">${esc(r[c[0]] ?? "")}</td>`).join("")}</tr>`).join("");
+    body.querySelectorAll("tr").forEach(t => t.onclick = () => { sel = +t.dataset.r; fill(); paint(); });
+    q(d, "#slD").disabled = rows.length < 2 || sel < 0; q(d, "#slM").disabled = q(d, "#slI").disabled = sel < 0;
+    const sp = span(); let over = 0, gaps = 0, end = sp.length ? sp[0][1] : 0;
+    for (let i = 1; i < sp.length; i++) { const [a, b] = sp[i]; if (a < end) over += Math.min(b, end) - a; else gaps += a - end; end = Math.max(end, b); }
+    const total = sp.length ? Math.max(...sp.map(x => x[1])) - Math.min(...sp.map(x => x[0])) : 0;
+    q(d, "#slInfo").innerHTML = [["Number of Layers", rows.length], ["Total Section Thickness", nm(total)], ["Sum of Layer Overlaps", nm(over)], ["Sum of Gaps Between Layers", nm(gaps)]].map(([l, v]) => `<span>${l}</span><input class="grey" readonly value="${v}">`).join("");
+    draw();
+  };
+  const put = at => { const o = read(), e = check(o); if (e) return formError(d, e); if (rows.some((r, i) => r.LayerName === o.LayerName && i !== (at === "m" ? sel : -1))) return formError(d, `Layer Name ${o.LayerName} is already used.`); formError(d, "");
+    if (at === "m") rows[sel] = o; else if (at === "i") rows.splice(Math.max(sel, 0), 0, o); else { rows.push(o); sel = rows.length - 1; } paint(); };
+  q(d, "#slA").onclick = () => put("a"); q(d, "#slI").onclick = () => put("i"); q(d, "#slM").onclick = () => put("m");
+  q(d, "#slD").onclick = () => { if (rows.length < 2) return; rows.splice(sel, 1); sel = Math.min(sel, rows.length - 1); fill(); paint(); };
+  q(d, "#slOa").onclick = () => { rows.sort((a, b) => (+a.Distance || 0) - (+b.Distance || 0)); paint(); };
+  q(d, "#slOd").onclick = () => { rows.sort((a, b) => (+b.Distance || 0) - (+a.Distance || 0)); paint(); };
+  q(d, "#slQ").onclick = () => hmQuickLayers(pd, dd, u, out => { if (out.length) { rows = out; sel = 0; fill(); paint(); } });
+  q(d, "#slMp").onclick = () => hmSapMaterials();
+  ["#slHl", "#slTr"].forEach(x => q(d, x).oninput = draw);
+  fill(); paint();
+  return d;
+}
 async function hmSapShellSection(s, after, copy) {
   const defs = await hmDefs(), u = hmU(), pd = (await hmRun("property_definitions", {}, true)).result, dd = (await hmRun("definition_data", {}, true)).result || {tables: {}};
   const cur = s && pd ? pd.shell_sections.find(x => x.name === s.name) : null, was = s && !copy ? s.name : null, kind = s ? s.kind : "slab";
@@ -18563,7 +18624,8 @@ async function hmSapShellSection(s, after, copy) {
   const th = s && s.thickness != null ? s.thickness : 0.25 * (uLen[u.l] || 1), name0 = s ? (copy ? s.name + " copy" : s.name) : "ASEC" + (defs.shell_sections.length + 1);
   const rowOf = t => { const x = dd.tables && dd.tables[t]; return (x && s && x.rows.find(r => r.Section === s.name)) || {}; };
   let design = {...rowOf("Area Section Property Design Parameters")}, timeDep = {...rowOf("Area Section Property - Time Dependent")};
-  const was0 = JSON.stringify([design, timeDep]);
+  const was0 = JSON.stringify([design, timeDep]), layT = shLayerT(kind === "wall"), lay0 = s ? ((dd.tables && dd.tables[layT] && dd.tables[layT].rows) || []).filter(r => r.Name === s.name).map(r => ({...r})) : [];
+  let layers = lay0.map(r => ({...r}));
   const mats = (pd ? pd.materials : defs.materials).map(m => m.name), now = arow ? (Object.entries(sapShellWords).find(([, w]) => w === arow.Type) || ["ShellThin"])[0] : cur && cur.modeling || "ShellThin";
   const d = dialog("Shell Section Data", `<div class="sapSh"><style>.sapSh fieldset{margin:0 0 8px}.sapSh .g2{grid-template-columns:110px 1fr}</style>
     <fieldset><div style="display:grid;grid-template-columns:90px 160px 1fr auto 26px;gap:6px 10px;align-items:center"><b>Section Name</b><input id="aN" value="${esc(name0)}"><span></span><span>Display Color</span><button id="aCol" style="width:18px;height:16px;padding:0"></button>
@@ -18586,6 +18648,7 @@ async function hmSapShellSection(s, after, copy) {
       const asRow = !!arow || /^Plate/.test(g);
       if (asRow && g === "Layered") return formError(d, "This section is kept as SAP2000's own row: make a new section for Shell - Layered/Nonlinear."), false;
       if (asRow && !(fnum(d, "#aT") > 0)) return formError(d, "Membrane thickness needs a number above 0."), false;
+      if (g === "Layered" && !layers.length) return formError(d, "A layered section needs its layers: Modify/Show Layer Definition..."), false;
       (async () => {
         let j;
         if (asRow) {
@@ -18593,7 +18656,15 @@ async function hmSapShellSection(s, after, copy) {
           for (const [k, f] of Object.entries(sapShellRowMods)) if (mods && mods[k] != null && isFinite(mods[k])) out[f] = String(mods[k]);
           j = await hmRun("define_table_rows", {table: sapAreaRowT, name, rows: [out]}, true); if (!j.ok) return formError(d, j.error);
           if (was && was !== name) { const x = await hmRun("define_table_rows", {table: sapAreaRowT, name: was, rows: []}, true); if (!x.ok) return formError(d, x.error); }
-        } else { j = await hmRun("define_shell_type", {name, was, kind, thickness: fnum(d, "#aT"), material: q(d, "#aM").value, modeling: g, modifiers: mods || undefined, extras: e}, true); if (!j.ok) return formError(d, j.error); }
+        } else {
+          // Shell - Layered/Nonlinear takes its thickness from its layers and its material from the first one; the layers
+          // follow the section (none when it is no longer layered) and a renamed section's old layers go.
+          const lay = g === "Layered", sp = layers.map(r => [(+r.Distance || 0) - (+r.Thickness || 0) / 2, (+r.Distance || 0) + (+r.Thickness || 0) / 2]);
+          const total = sp.length ? Math.max(...sp.map(x => x[1])) - Math.min(...sp.map(x => x[0])) : 0;
+          j = await hmRun("define_shell_type", {name, was, kind, thickness: lay ? total : fnum(d, "#aT"), material: lay ? layers[0].Material : q(d, "#aM").value, modeling: g, modifiers: mods || undefined, extras: e}, true); if (!j.ok) return formError(d, j.error);
+          if (was && was !== name && lay0.length) { const x = await hmRun("define_table_rows", {table: layT, name: was, rows: []}, true); if (!x.ok) return formError(d, x.error); }
+          if (lay || lay0.length) { const x = await hmRun("define_table_rows", {table: layT, name, rows: lay ? layers.map(r => { const o = {...r}; delete o.Name; return o; }) : []}, true); if (!x.ok) return formError(d, x.error); }
+        }
         // The sub-forms' rows go in only when changed (or the section is new or renamed), so OK alone adds no step to Undo.
         if (JSON.stringify([design, timeDep]) !== was0 || name !== was) for (const [t, r] of [["Area Section Property Design Parameters", design], ["Area Section Property - Time Dependent", timeDep]]) {
           const rows = Object.values(r).some(v => v !== "" && v != null) ? [Object.fromEntries(Object.entries(r).filter(([k, v]) => k !== "Section" && v !== "" && v != null))] : [];
@@ -18613,7 +18684,7 @@ async function hmSapShellSection(s, after, copy) {
   q(d, "#aCol").onclick = () => hmColor(ex.Color, c => { ex.Color = c; swatch(); });
   q(d, "#aNotes").onclick = () => dialog("Area Section Property Notes", `<textarea id="nT" rows="5" maxlength="255" style="width:100%;box-sizing:border-box">${esc(ex.Notes || "")}</textarea><p class="kv" style="margin:4px 0 0">Note: Notes are limited to 255 characters maximum.</p>`, [["OK", n => { ex.Notes = q(n, "#nT").value; }], ["Cancel"]], {width: 420});
   q(d, "#aMplus").onclick = () => hmSapMaterials();
-  q(d, "#aLay").onclick = () => hmDefineTable((kind === "wall" ? "Wall" : "Slab") + " Property Definitions - Layers");
+  q(d, "#aLay").onclick = () => hmSapLayers(q(d, "#aN").value.trim(), layers, pd || defs, dd, u, q(d, "#aM").value, q(d, "#aT").value.trim() || sapFmt(th), out => { layers = out; });
   q(d, "#aMod").onclick = () => hmModifiers((pd && pd.shell_modifiers) || [], mods, o => { mods = o; }, null, sapShellModLabels);
   // Concrete Shell Section Design Parameters: Rebar Material, Rebar Layout Options and the Cover to Centroid of Steel.
   q(d, "#aDes").onclick = () => {

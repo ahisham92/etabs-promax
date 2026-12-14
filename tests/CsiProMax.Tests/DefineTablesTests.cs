@@ -390,6 +390,23 @@ static class DefineTablesTests
             Check(html.Contains("<option>Shell</option><option>Plane</option><option>Asolid</option>") && html.Contains("async function hmSapPlaneSection(") && html.Contains("[\"Rectangular\", \"Sap Rectangular\"]") && html.Contains("[\"Pipe\", \"Sap Pipe\"]") && html.Contains("[\"General\", \"Sap General\"]"),
                 "the forms offer Plane, Asolid, the steel rectangle, the concrete pipe and the General section");
         });
+        yield return ("sap2000: the Shell Section Layer Definition form's layers go into SAP2000's Area Section Property Layers with the layered shell", () =>
+        {
+            // SAP2000 26.3's Shell Section Layer Definition pictured 2026-11-27 (Area Sections 2b); field words from SAP2000's own table list.
+            var link = Frame();
+            var m = link.Model;
+            m.Target = "sap2000";
+            var conc = m.Materials.First(x => x.IsConcrete).Name;
+            Run(link, "define_shell_type", new { name = "LAY1", kind = "slab", thickness = 0.3, material = conc, modeling = "Layered" });
+            Run(link, "define_table_rows", new { table = "Slab Property Definitions - Layers", name = "LAY1", rows = new[] {
+                new Dictionary<string, object> { ["LayerName"] = "1", ["Distance"] = "0", ["Thickness"] = "0.2", ["ModelType"] = "Shell", ["NumIntPts"] = "2", ["Material"] = conc, ["MatAng"] = "0", ["Behavior"] = "Directional", ["S11"] = "Linear", ["S22"] = "Linear", ["S12"] = "Linear" },
+                new Dictionary<string, object> { ["LayerName"] = "2", ["Distance"] = "0.15", ["Thickness"] = "0.1", ["ModelType"] = "Membrane", ["NumIntPts"] = "1", ["Material"] = conc, ["MatAng"] = "30", ["Behavior"] = "Directional", ["S11"] = "Nonlinear", ["S22"] = "Linear", ["S12"] = "Inactive" } } });
+            var text = CsiProMax.S2k.S2kWriter.Write(m, "a.s2k").Text;
+            Check(System.Text.RegularExpressions.Regex.IsMatch(text, @"Section=LAY1\s.*Type=Shell-Layered/Nonlinear"), "the section is SAP2000's layered shell");
+            Check(System.Text.RegularExpressions.Regex.IsMatch(text, @"Section=LAY1\s+LayerName=2\s+Distance=0.15\s+Thickness=0.1\s+Type=Membrane\s+NumIntPts=1\s+Material=\S+\s+MatAngle=30\s+MatBehave=Directional\s+S11Opt=Nonlinear\s+S22Opt=Linear\s+S12Opt=Inactive"), "each layer with SAP2000's own field words");
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            Check(html.Contains("function hmSapLayers(") && html.Contains("dialog(\"Shell Section Layer Definition\"") && html.Contains("q(d, \"#aLay\").onclick = () => hmSapLayers("), "Modify/Show Layer Definition... opens SAP2000's own layer form");
+        });
         yield return ("sap2000: shell edge releases and joint panel zones go into SAP2000's own tables (releases before any edge constraint), from SAP2000's forms or from ETABS's", () =>
         {
             var link = Frame();
