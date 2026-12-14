@@ -9,6 +9,11 @@ by SAFE 20.1 with no change. Each other file is the base plus one API call, then
 - case-hyper.FDB:   LoadCases.HyperStatic.SetCase + SetBaseCase. SAFE writes HYPERSTATICSUPPORT field 16 = 0
                     ("Support0000000000000000"), where the Engine's model asks for Springs (1).
 
+- line-spring2.FDB: PropLineSpring.SetLineSpringProp("CPM-LS2", U1 1001, U2 2002, U3 5710, R1 3003, 0, 0, color -1).
+- tendon-prop.FDB:  PropTendon.SetProp("CPM-T1", "A416Gr270" (the base's own tendon material), ModelingOption 1,
+                    Area 98.7, color -1).
+- group-delete.FDB: GroupDef.Delete("PunchingCheck"), the base's only group besides All.
+
 No .f2k beside them: not made tonight (the PC screen was locked).
-Not made: a tendon property (the probe called PropMaterial.GetNameList with the wrong argument count) and a group
-rename (SAFE 20.1's wGroup has no ChangeName). Group delete wasn't tried.
+Not made: a group rename (SAFE 20.1's wGroup has no ChangeName) and strip overwrites (SAFE 20.1's API has no
+design-strip overwrite call; cDesignStrip has only SetGUID).
