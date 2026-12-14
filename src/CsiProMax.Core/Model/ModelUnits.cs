@@ -129,6 +129,9 @@ public static partial class ModelUnits
         ["UnitWeight"] = Dim.UnitWeight, ["UnitWt"] = Dim.UnitWeight, ["WeightPerVolume"] = Dim.UnitWeight, ["UnitMass"] = Dim.MassPerVol,
         ["DeckUnitWt"] = Dim.Stress, ["FOverL"] = Dim.PerLen, ["UnifLoad"] = Dim.Stress, ["Force"] = Dim.Force, ["Moment"] = Dim.Moment,
         ["Weight"] = Dim.Force, ["Mass"] = Dim.Mass, ["A1"] = Dim.PerTemp,
+        // A splice story's height (Story Definitions; Column Splice Overwrites' SpliceHt is a height too) and a section cut's
+        // quadrilateral corners (Section Cut Definitions): every-option test of 2026-12-14, 1.5 m kept 1.5 in a model in mm.
+        ["SpliceHt"] = Dim.Len, ["QuadX"] = Dim.Len, ["QuadY"] = Dim.Len, ["QuadZ"] = Dim.Len,
     };
 
     /// <summary>The kind of a program table field, or none.</summary>

@@ -154,6 +154,13 @@ public static class LateralTools
                 return (JsonNode)new JsonObject { ["pattern"] = name, ["code"] = "None", ["done"] = $"{name} has no code load now; its story forces are taken off." };
             });
         }
+        // On a SAP2000 model a left-out input is SAP2000's own default (LateralCodes.SapDefaults), so the Engine's story
+        // forces are worked out from the values SAP2000 will keep.
+        if (link.Model.Target == "sap2000" && LateralCodes.Find(kind, code, "sap2000") is { } sapCode)
+            foreach (var param in LateralCodes.Params(sapCode, "sap2000"))
+                if (!values.Keys.Any(k => k.Equals(param.Key, StringComparison.OrdinalIgnoreCase))
+                    && sapCode.Params.FirstOrDefault(x => x.Key == param.Key)?.Default is { } engine && engine != param.Default && param.Key != "Period")
+                    values[param.Key] = param.Default;
         var def = new LateralDef { Kind = kind, Code = code, Values = values };
         try { LateralLoads.Check(link.Model, def); }
         catch (ArgumentException ex) { throw new ToolInputException(ex.Message); }

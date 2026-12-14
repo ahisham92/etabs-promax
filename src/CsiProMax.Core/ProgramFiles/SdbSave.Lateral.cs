@@ -46,6 +46,11 @@ public static partial class SdbSave
                 list.Add((what + ", as SAP2000's own auto seismic load", e => e.SetAutoSeismicAsce716(p.Name, seismic), null));
                 continue;
             }
+            if (kind == "seismic" && SdbEdits.SeismicCodesSaved.Contains(sap) && SavedSeismic(d, why) is { } ecc)
+            {
+                list.Add((what + ", as SAP2000's own auto seismic load", e => e.SetAutoSeismicSaved(p.Name, sap, sap == "User Loads" ? null : ecc), null));
+                continue;
+            }
             list.Add((what, null, why.Count > 0
                 ? $"{what} is not written into the .SDB: SAP2000 26.3's saves of its auto {kind} record ({sap}) showed no place for {string.Join(", ", why)}"
                 : $"{what} is not written into the .SDB: no SAP2000 26.3 save has shown its auto {kind} record ({sap}) yet"));
@@ -107,16 +112,69 @@ public static partial class SdbSave
         var system = Value(d, "System");
         var ct = Number(d, "Ct"); var x = Number(d, "x");
         var steel = system.Equals("Steel moment frame", StringComparison.OrdinalIgnoreCase);
-        if (!steel && (ct is null || x is null) || ct is { } ctv && Math.Abs(ctv - 0.0724) > 1e-4 || x is { } xv && Math.Abs(xv - 0.8) > 1e-9)
-            why.Add($"Ct and x of {(ct is null ? system : $"{Value(d, "Ct")} and {Value(d, "x")}")} (every save had 0.028ft, 0.8, a steel moment frame: a save with another Ct is missing)");
-        if (!Value(d, "SiteClass").Equals(c.SiteClass, StringComparison.OrdinalIgnoreCase)) why.Add($"site class {Value(d, "SiteClass")} (every save had B: a save with another site class is missing)");
+        // P1 (2026-12-14) adds SAP2000's "0.016ft, 0.9", ASCE 7-16 Table 12.8-2's concrete moment frame: Ct 0.0466 in metres.
+        var concrete = system.Equals("Concrete moment frame", StringComparison.OrdinalIgnoreCase);
+        string? ctAndX = ct is null && x is null ? (steel ? "0.028ft, 0.8" : concrete ? "0.016ft, 0.9" : null)
+            : ct is { } ctv && x is { } xv ? (Math.Abs(ctv - 0.0724) <= 1e-4 && Math.Abs(xv - 0.8) <= 1e-9 ? "0.028ft, 0.8" : Math.Abs(ctv - 0.0466) <= 1e-4 && Math.Abs(xv - 0.9) <= 1e-9 ? "0.016ft, 0.9" : null) : null;
+        if (ctAndX is null)
+            why.Add($"Ct and x of {(ct is null ? system : $"{Value(d, "Ct")} and {Value(d, "x")}")} (the saves had 0.028ft, 0.8, a steel moment frame, and 0.016ft, 0.9, a concrete one: a save with another Ct is missing)");
+        var site = Value(d, "SiteClass").Trim().ToUpperInvariant();
+        if (site is not ("B" or "D")) why.Add($"site class {Value(d, "SiteClass")} (the saves had B and D: a save with another site class is missing)");
         foreach (var key in new[] { "SDS", "SD1", "TopStory", "BottomStory" }) if (Value(d, key).Length > 0) why.Add($"{key} {Value(d, key)} (the saves kept SAP2000's own)");
         double Need(string key) { if (Number(d, key) is { } v) return v; why.Add($"{key} {Value(d, key)} (not a number)"); return 0; }
         double ecc = Need("Ecc"), r = Need("R"), omega = Need("Omega"), cd = Need("Cd"), i = Need("I"), ss = Need("Ss"), s1 = Need("S1"), tl = Need("TL");
-        // Blank Fa and Fv: site class B's, 0.9 and 0.8 at any Ss and S1 (ASCE 7-16 Tables 11.4-1 and 11.4-2), as D04 kept.
-        var fa = Value(d, "Fa").Length == 0 ? 0.9 : Need("Fa");
-        var fv = Value(d, "Fv").Length == 0 ? 0.8 : Need("Fv");
+        // Blank Fa and Fv: the site class's from ASCE 7-16 Tables 11.4-1 and 11.4-2, as SAP2000's form works them out (D04
+        // B: 0.9 and 0.8; P1 D at Ss 2.29, S1 0.869: 1 and 1.7).
+        double Table(Func<double> look, string key) { try { return look(); } catch (ArgumentException ex) { why.Add($"{key}: {ex.Message}"); return 0; } }
+        var fa = Value(d, "Fa").Length == 0 ? Table(() => SiteCoefficients.Fa("ASCE 7-16", site, ss), "Fa") : Need("Fa");
+        var fv = Value(d, "Fv").Length == 0 ? Table(() => SiteCoefficients.Fv("ASCE 7-16", site, s1), "Fv") : Need("Fv");
         if (why.Count > 0) return null;
-        return c with { PercentEcc = ecc, R = r, Omega = omega, Cd = cd, I = i, Ss = ss, S1 = s1, TL = tl, Fa = fa, Fv = fv };
+        return c with { PercentEcc = ecc, R = r, Omega = omega, Cd = cd, I = i, Ss = ss, S1 = s1, TL = tl, Fa = fa, Fv = fv, CtAndX = ctAndX!, SiteClass = site };
+    }
+
+    // The period SAP2000 kept in every P1 record: its own (Prog Calc) with the steel moment frame's Ct and x it shows.
+    static readonly (string, string)[] Period = [("Dir", "X"), ("Period", "Program Calc"), ("System", "Steel moment frame"), ("Ct", ""), ("x", ""), ("UserT", "")];
+    static readonly (string, string)[] Ibc = [.. Period, ("R", "8"), ("Omega", "3"), ("Cd", "5.5"), ("I", "1"), ("Ss", "2.29"), ("S1", "0.869"), ("TL", "8"), ("SiteClass", "B"), ("Fa", "1|"), ("Fv", "1|"), ("SDS", ""), ("SD1", "")];
+    static readonly (string, string)[] Nbcc = [("Dir", "X"), ("Period", "Program Calc"), ("System", "Steel moment frame"), ("Ct", ""), ("x", ""), ("UserT", ""),
+        ("Sa02", "1"), ("Sa05", "0.68"), ("Sa10", "0.34"), ("Sa20", "0.18"), ("IE", "1"), ("Mv", "1"), ("Rd", "5"), ("Ro", "1.5")];
+    static readonly (string, string)[] Is1893 = [("Dir", "X"), ("Period", "Program Calc"), ("Ct", ""), ("x", ""), ("UserT", ""), ("Z", "0.36"), ("Soil", "II"), ("I", "1"), ("R", "5")];
+
+    /// <summary>The values SAP2000 26.3 kept in its P1 save of each code (pc-captures/tonight/results/P1, its own table rows
+    /// "Auto Seismic - ...", 2026-12-14), by the Engine's input: "" an input SAP2000 works out itself (blank in the Engine
+    /// too), "a|" blank or a. These are the codes' defaults in SAP2000's form, and the Engine's defaults on a SAP2000 model
+    /// (LateralCodes.SapDefaults). The eccentricity ratio has its place (SdbEdits.SetAutoSeismicSaved); any other value
+    /// than P1's is refused by name, as no save shows where it goes.</summary>
+    static readonly Dictionary<string, (string Key, string Saved)[]> SeismicSavedValues = new(StringComparer.Ordinal)
+    {
+        ["User Coefficient"] = [("Dir", "X"), ("C", "0.1"), ("K", "1")],
+        ["User Loads"] = [("Loads", "")],
+        ["IBC 2006"] = Ibc, ["IBC 2009"] = Ibc, ["IBC 2012"] = Ibc,
+        ["KBC 2016"] = [.. Period, ("R", "8"), ("Omega", "3"), ("Cd", "5.5"), ("I", "1"), ("Ss", "2.29"), ("S1", "0.869"), ("SiteClass", "B"), ("Fa", "1|"), ("Fv", "1|"), ("SDS", ""), ("SD1", "")],
+        ["UBC 97"] = [("Dir", "X"), ("Period", "Program Calc"), ("Ct", ""), ("x", ""), ("UserT", ""), ("Z", "0.4"), ("SoilType", "SC"), ("Ca", "0.4|"), ("Cv", "0.56|"), ("Na", "1"), ("Nv", "1"), ("R", "8.5"), ("I", "1")],
+        ["Eurocode 8 2004"] = [("Dir", "X"), ("Period", "Program Calc"), ("Ct", ""), ("x", ""), ("UserT", ""), ("ag", "0.4"), ("Ground", "B"), ("SpectrumType", "1"), ("q", "2"), ("Beta", "0.2"),
+            ("Lambda", "1|"), ("S", "1.2|"), ("TB", "0.15|"), ("TC", "0.5|"), ("TD", "2|")],
+        ["NBCC 2020"] = [.. Nbcc, ("Sa50", "0.1"), ("Sa100", "0.1")],
+        ["NBCC 2015"] = [.. Nbcc, ("Sa50", "0.1"), ("Sa100", "0.1")],
+        ["NBCC 2010"] = Nbcc, ["NBCC 2005"] = Nbcc,
+        ["IS 1893:2016"] = Is1893, ["IS 1893:2002"] = Is1893,
+    };
+
+    /// <summary>The eccentricity ratio of a code P1 shows, or null with each value P1 did not keep named in <paramref name="why"/>.</summary>
+    static double? SavedSeismic(LateralDef d, List<string> why)
+    {
+        if (!SeismicSavedValues.TryGetValue(d.Code, out var values)) { why.Add("its values (no P1 row)"); return null; }
+        foreach (var key in new[] { "TopStory", "BottomStory" }) if (Value(d, key).Length > 0) why.Add($"{key} {Value(d, key)} (SAP2000 keeps its own top and bottom)");
+        foreach (var (key, saved) in values)
+        {
+            var v = Value(d, key).Trim();
+            var options = saved.Split('|');
+            bool Same(string s) => s.Length == 0 ? v.Length == 0
+                : double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var a) && double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var b) ? Math.Abs(a - b) < 1e-9
+                : s.Equals(v, StringComparison.OrdinalIgnoreCase);
+            if (!options.Any(Same)) why.Add($"{key} {(v.Length == 0 ? "blank" : v)} (SAP2000's P1 save kept {(options[0].Length == 0 ? "its own" : options[0])})");
+        }
+        var ecc = Number(d, "Ecc");
+        if (ecc is null) why.Add($"Ecc {Value(d, "Ecc")} (not a number)");
+        return why.Count > 0 ? null : ecc;
     }
 }
