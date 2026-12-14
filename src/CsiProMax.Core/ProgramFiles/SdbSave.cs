@@ -1831,7 +1831,9 @@ public static partial class SdbSave
             for (var i = 0; i < a.Count; i++)
             {
                 if (Row(a[i]) == Row(b[i])) continue;
-                var changed = b[i].Where(kv => S(a[i], kv.Key) != kv.Value).Select(kv => kv.Key).Concat(a[i].Keys.Where(k => !b[i].ContainsKey(k))).Distinct().ToList();
+                // Notes the Engine's row leaves out are the file's, kept (a form that changes a section keeps its notes).
+                var changed = b[i].Where(kv => S(a[i], kv.Key) != kv.Value && !(kv.Value.Length == 0 && kv.Key.Equals("Notes", StringComparison.OrdinalIgnoreCase))).Select(kv => kv.Key)
+                    .Concat(a[i].Keys.Where(k => !b[i].ContainsKey(k) && !k.Equals("Notes", StringComparison.OrdinalIgnoreCase))).Distinct().ToList();
                 if (changed.Count == 0 || !changed.All(c => proven.Contains(c, StringComparer.OrdinalIgnoreCase))) continue;
                 if (handled.Contains(table + "|" + Row(b[i]))) continue;
                 Handled(table, a[i]); Handled(table, b[i]);

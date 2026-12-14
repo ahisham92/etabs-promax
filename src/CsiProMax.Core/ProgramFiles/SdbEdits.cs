@@ -176,7 +176,14 @@ public sealed partial class SdbEdits
         ["ANALYSIS OPTIONS"] = ["Solver", "SolverProc", "NumAThreads", "MaxFileSize", "NumDThreads", "NumRThreads", "UseMMFiles", "AllowDiff"], // v001, v002, v003, v008, v009, v010, v011, v012, v013
         ["AREA DESIGN PROCEDURES"] = ["DesignProc"], // v020
         ["AREA SECTION ASSIGNMENTS"] = ["MatProp"], // v052
-        ["AREA SECTION PROPERTIES"] = ["Type", "Thickness", "BendThick"], // v025; sap-cmd C08 (membrane alone, SetShell_1); BendThick: its own field, set with Thickness in x006/x007
+        ["AREA SECTION PROPERTIES"] = ["Type", "Thickness", "BendThick", // v025; sap-cmd C08 (membrane alone, SetShell_1); BendThick: its own field, set with Thickness in x006/x007
+            // Tonight's saves (2026-12-14): P2 changed CPM-PLATE's colour alone (Yellow to Cyan: the record's Color, bytes
+            // 84-86, nothing else); P1 changed SLAB 350 MM's modifiers alone (PropArea.SetModifiers: one double of the
+            // Modifiers list, nothing else).
+            // The material: the section record's one Material place, the same AddShellSection writes for a new section in
+            // another material (SetMaterialOf).
+            // The notes: the record's one Notes text (the Engine's forms note a change there).
+            "Material", "Notes", "Color", "F11Mod", "F22Mod", "F12Mod", "M11Mod", "M22Mod", "M12Mod", "V13Mod", "V23Mod", "MMod", "WMod"],
         ["AREA SECTION PROPERTY - TIME DEPENDENT"] = ["TypeSize", "UserValSize", "AutoSFSize"], // v026, v026b
         ["AREA SECTION PROPERTY DESIGN PARAMETERS"] = ["RebarMat"], // v021
         ["CASE - MODAL 1 - GENERAL"] = ["ModeType"], // v066
@@ -357,6 +364,8 @@ public sealed partial class SdbEdits
     static IEnumerable<long> Codes(string text)
     {
         if (long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var whole)) { yield return whole; yield break; }
+        // A colour by its word, as SAP2000's tables give it (SdbModel.Colors: P2's CPM-PLATE Cyan, 2026-12-14).
+        if (SdbModel.Colors.FirstOrDefault(kv => kv.Value.Equals(text, StringComparison.OrdinalIgnoreCase)) is { Value: not null } colour) { yield return colour.Key; yield break; }
         if (text == "Yes") { yield return 1; yield return -1; yield break; }
         if (text == "No") { yield return 0; yield break; }
         for (long n = -2; n <= 64; n++) yield return n;
