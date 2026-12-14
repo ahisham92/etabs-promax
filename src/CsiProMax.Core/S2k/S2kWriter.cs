@@ -754,15 +754,28 @@ public static class S2kWriter
                 "concrete" => "Concrete", "steel" => "Steel", "rebar" => "Rebar", "tendon" => "Tendon", "aluminum" => "Aluminum", "coldformed" => "ColdFormed", _ => "NoDesign",
             };
             var uniaxial = type is "Rebar" or "Tendon";
+            // Orthotropic, from SAP2000's Material Property Options (forms recount 2026-12-14): its E2 E3, G13 G23, U13 U23
+            // and A2 A3 go in Basic Mechanical Properties beside E1, G12, U12 and A1. Anisotropic's couplings have no
+            // table words known yet (asked of tonight's PC saves), so such a material goes across isotropic, noted.
+            var symWanted = Of("General")?.GetValueOrDefault("SymType") ?? "";
+            var orthotropic = !uniaxial && symWanted.Equals("Orthotropic", StringComparison.OrdinalIgnoreCase);
+            if (!uniaxial && symWanted.Equals("Anisotropic", StringComparison.OrdinalIgnoreCase))
+                notes.Add($"Material {mat.Name} is anisotropic in the Engine; SAP2000's table words for its couplings are not known yet, so it goes across isotropic.");
             // SAP2000 26's General table has the Grade (field/table-keys, sap2000-26.3), as ETABS's material has.
-            general.Add(ProgramTables.With(Row([("Material", mat.Name), ("Type", type), .. (mat.Get("GRADE") is { Length: > 0 } grade ? new[] { ("Grade", E2kText.Unquote(grade)) } : []), ("SymType", uniaxial ? "Uniaxial" : "Isotropic"), ("TempDepend", "No"), ("Color", type == "Concrete" ? "Gray8Dark" : "Blue")]),
+            general.Add(ProgramTables.With(Row([("Material", mat.Name), ("Type", type), .. (mat.Get("GRADE") is { Length: > 0 } grade ? new[] { ("Grade", E2kText.Unquote(grade)) } : []), ("SymType", uniaxial ? "Uniaxial" : orthotropic ? "Orthotropic" : "Isotropic"), ("TempDepend", "No"), ("Color", type == "Concrete" ? "Gray8Dark" : "Blue")]),
                 Of("General") is { } gen ? gen.Where(kv => kv.Key is "Color" or "Notes").ToDictionary() : null));
             var weight = mat.Number("WEIGHTPERVOLUME") ?? 0;
             var e = mat.Number("E") ?? 0;
             var u = mat.Number("U") ?? 0.2;
             var a = mat.Number("A") ?? 0;
+            var bm = Of("Basic Mechanical Properties");
+            string Dir(string f, double fallback) => bm?.GetValueOrDefault(f) is { Length: > 0 } v && double.TryParse(v, System.Globalization.NumberStyles.Float, CultureInfo.InvariantCulture, out var x) ? N(x) : N(fallback);
             basic.Add(uniaxial
                 ? Row(("Material", mat.Name), ("UnitWeight", N(weight)), ("UnitMass", N(weight / g)), ("E1", N(e)), ("A1", N(a)))
+                : orthotropic
+                ? Row(("Material", mat.Name), ("UnitWeight", N(weight)), ("UnitMass", N(weight / g)), ("E1", N(e)), ("E2", Dir("E2", e)), ("E3", Dir("E3", e)),
+                    ("G12", Dir("G12", e / (2 * (1 + u)))), ("G13", Dir("G13", e / (2 * (1 + u)))), ("G23", Dir("G23", e / (2 * (1 + u)))),
+                    ("U12", N(u)), ("U13", Dir("U13", u)), ("U23", Dir("U23", u)), ("A1", N(a)), ("A2", Dir("A2", a)), ("A3", Dir("A3", a)))
                 : Row(("Material", mat.Name), ("UnitWeight", N(weight)), ("UnitMass", N(weight / g)), ("E1", N(e)), ("G12", N(e / (2 * (1 + u)))), ("U12", N(u)), ("A1", N(a))));
             switch (type)
             {
