@@ -400,6 +400,7 @@ footer #fbFilter{display:flex;align-items:center;gap:4px;border:0;border-left:1p
 .dlg .nmrow{display:flex;gap:18px;align-items:center;margin:4px 0}
 .dlg .nmdots{padding:0 6px}
 .dlg .nmcol{display:inline-block;width:40px;height:16px;background:#7f7f7f;border:1px solid var(--line)}
+.dlg .nmt td.nmrs{width:14px;text-align:center;background:var(--form)}
 .dlg.objinfo fieldset{margin:0 0 6px}.dlg.objinfo .oid .g2{grid-template-columns:90px 1fr}.dlg.objinfo .oid input{width:100%}.dlg.objinfo input.pgg,.dlg.objinfo input[readonly]{background:var(--form);color:var(--mute)}
 .dlg .pgwrap{height:300px;overflow:auto;border:1px solid var(--line);background:var(--field)}
 .rmon .rmHead{display:flex;justify-content:space-between;gap:8px;margin-bottom:4px}.rmon .rmBar{height:14px;border:1px solid var(--line);background:var(--field);overflow:hidden}
@@ -28050,7 +28051,7 @@ function nmDefaults(u) {
     two_way_or_ribbed_slab: {...base, ...load, ...edges(us ? 0.5 : 0.15), slab_thickness: us ? 4 : 100, column_size: us ? 12 : 300, stiff_at_columns: false, ribbed: true,
       rib_depth: us ? 15 : 350, rib_width_top: us ? 6 : 125, rib_width_bottom: us ? 5 : 120, rib_spacing: us ? 2.9167 : 0.8, rib_direction: "X", beam_x_depth: us ? 24 : 600, beam_x_width: us ? 12 : 300},
     steel_deck: {...base, ...zero, ...edges(us ? 0.5 : 0.15), secondary_beams: true, secondary_direction: "X", secondary_max_spacing: us ? 8 : 3, moment_frame: "intersecting", special_moment_beams: false},
-    staggered_truss: {...base, ...zero, ...edges(0), vierendeel_width: us ? +(2 / 0.3048).toFixed(4) : 2, panels_before: 3, panels_after: 3, first_bay_truss_at_top: true},
+    staggered_truss: {...base, ...zero, ...edges(0), vierendeel_width: us ? 7 : 2, panels_before: 3, panels_after: 3, first_bay_truss_at_top: true},
   };
 }
 const nmIcon = k => {
@@ -28115,14 +28116,14 @@ function nmQuick(init) {
       <label class="nmhead"><input type="radio" name="sU" value="simple" checked>Simple Story Data</label>
       <div class="nmf"><span>Number of Stories</span>${num("qSn", df.ns)}<span>Typical Story Height</span>${num("qH", df.h, u.L)}<span>Bottom Story Height</span>${num("qHb", df.hb, u.L)}</div>
       <label class="nmhead"><input type="radio" name="sU" value="custom">Custom Story Data</label>
-      <div class="nmf"><span class="dis">Specify Custom Story Data</span><button id="qStory" type="button" disabled>Edit Story Data...</button><span></span></div></fieldset></div>
+      <div class="nmf"><span class="nmkeep">Specify Custom Story Data</span><button id="qStory" type="button" disabled>Edit Story Data...</button><span></span></div></fieldset></div>
     <fieldset><legend>Add Structural Objects</legend><div class="nmobj">${nmTemplates.map(([k, l]) => `<button type="button" data-t="${k}" class="${k === st.kind ? "on" : ""}">${nmIcon(k)}<span>${esc(l)}</span></button>`).join("")}</div></fieldset>`,
     [["OK", d => { nmQuickOk(d, init, st); return false; }, true], ["Cancel"]], {width: 860});
   const grey = () => {
     const gu = q(d, "[name=gU]:checked").value === "uniform", su = q(d, "[name=sU]:checked").value === "simple";
     ["#qXn", "#qYn", "#qXs", "#qYs", "#qLab"].forEach(s => q(d, s).disabled = !gu); q(d, "#qGrid").disabled = gu;
     ["#qSn", "#qH", "#qHb"].forEach(s => q(d, s).disabled = !su); q(d, "#qStory").disabled = su;
-    d.querySelectorAll(".nmtop fieldset").forEach((f, n) => f.querySelectorAll(".nmf").forEach((x, j) => x.querySelectorAll("span").forEach(s => s.classList.toggle("dis", (j === 0) !== (n === 0 ? gu : su)))));
+    d.querySelectorAll(".nmtop fieldset").forEach((f, n) => f.querySelectorAll(".nmf").forEach((x, j) => x.querySelectorAll("span:not(.nmkeep)").forEach(s => s.classList.toggle("dis", (j === 0) !== (n === 0 ? gu : su)))));
   };
   d.querySelectorAll("[name=gU],[name=sU]").forEach(r => r.onchange = grey); grey();
   d.querySelectorAll("[data-t]").forEach(b => b.onclick = () => { st.kind = b.dataset.t; d.querySelectorAll("[data-t]").forEach(x => x.classList.toggle("on", x === b)); });
@@ -28151,53 +28152,126 @@ function nmUniformStories(d, u) {
 }
 function nmLabels(st) {
   const l = st.labels;
-  dialog("Grid Labeling Options", `<div style="display:flex;gap:10px"><fieldset style="flex:1"><legend>X Grid</legend><div class="g2"><span>Beginning X ID</span><input id="lX" value="${esc(l.x)}"></div>
+  dialog("Grid Labeling Options", `<div><fieldset><legend>X Grid</legend><div class="g2" style="grid-template-columns:auto 90px"><span>Beginning X ID</span><input id="lX" value="${esc(l.x)}"></div>
       <label style="display:block;margin-top:6px"><input type="radio" name="lXd" value="lr" ${l.xDir === "lr" ? "checked" : ""}>Label Left to Right</label><label style="display:block"><input type="radio" name="lXd" value="rl" ${l.xDir === "rl" ? "checked" : ""}>Label Right to Left</label></fieldset>
-    <fieldset style="flex:1"><legend>Y Grid</legend><div class="g2"><span>Beginning Y ID</span><input id="lY" value="${esc(l.y)}"></div>
+    <fieldset><legend>Y Grid</legend><div class="g2" style="grid-template-columns:auto 90px"><span>Beginning Y ID</span><input id="lY" value="${esc(l.y)}"></div>
       <label style="display:block;margin-top:6px"><input type="radio" name="lYd" value="bt" ${l.yDir === "bt" ? "checked" : ""}>Label Bottom to Top</label><label style="display:block"><input type="radio" name="lYd" value="tb" ${l.yDir === "tb" ? "checked" : ""}>Label Top to Bottom</label></fieldset></div>`,
-    [["OK", d => { st.labels = {x: q(d, "#lX").value.trim() || "A", xDir: q(d, "[name=lXd]:checked").value, y: q(d, "#lY").value.trim() || "1", yDir: q(d, "[name=lYd]:checked").value}; }], ["Cancel"]], {width: 470});
+    [["OK", d => { st.labels = {x: q(d, "#lX").value.trim() || "A", xDir: q(d, "[name=lXd]:checked").value, y: q(d, "#lY").value.trim() || "1", yDir: q(d, "[name=lYd]:checked").value}; }], ["Cancel"]], {width: 320});
 }
+// Grid System Data as File > New Model > Edit Grid Data... shows it in ETABS 23.2 (picture New Model 4, 2026-11-27):
+// Grid System Name and System Origin (greyed, ft/deg), Story Range Option (all greyed), Click to Modify/Show with
+// Reference Points... and Reference Planes..., Options, the grid picture, then Rectangular Grids with Quick Start New
+// Rectangular Grids... and the X and Y Grid Data tables (headers with their unit, Visible as Yes/No).
 function nmGridData(st, u) {
   const g = st.grids;
-  const table = (k, axis, bub) => `<fieldset><legend>${axis} Grid Data</legend><table class="nmt" data-ax="${k}"><thead><tr><th></th><th>Grid ID</th><th>${axis} <span class="nmord">Ordinate</span></th><th>Visible</th><th>Bubble Loc</th></tr></thead><tbody>${g[k].map((r, i) => nmGridRow(r, i, bub)).join("")}</tbody></table>
-    <div class="nmbtn"><button type="button" data-add="${k}">Add</button><button type="button" data-del="${k}">Delete</button><button type="button" data-sort="${k}">Sort</button></div></fieldset>`;
-  const d = dialog("Grid System Data", `<div class="nmtop"><div><div class="g2"><span>Grid System Name</span><input id="gN" value="${esc(g.name)}"></div>
-      <fieldset><legend>System Origin</legend><div class="g2"><span class="dis">Global X</span><input disabled value="0"><span class="dis">Global Y</span><input disabled value="0"><span class="dis">Rotation, deg</span><input disabled value="0"></div></fieldset>
-      <fieldset><legend>Story Range Option</legend><label class="dis" style="display:block"><input type="radio" disabled checked>Default - All Stories</label><label class="dis" style="display:block"><input type="radio" disabled>User Specified</label>
-        <div class="g2"><span class="dis">Top Story</span><select disabled></select><span class="dis">Bottom Story</span><select disabled></select></div></fieldset></div>
-    <div><fieldset><legend>Click to Modify/Show:</legend><button type="button" disabled>Reference Points...</button> <button type="button" disabled>Reference Planes...</button></fieldset>
-      <fieldset><legend>Options</legend><div class="g2"><span>Bubble Size</span><span><input id="gB" type="number" step="any" value="${g.bubbleSize}" style="width:80px"> ${u.S}</span><span>Grid Color</span><span class="nmcol"></span></div></fieldset>
-      <fieldset><legend>Rectangular Grids</legend><label style="display:block"><input type="radio" name="gD" value="ord" checked>Display Grid Data as Ordinates</label><label style="display:block"><input type="radio" name="gD" value="sp">Display Grid Data as Spacing</label>
-        <button type="button" disabled>Quick Start New Rectangular Grids...</button></fieldset></div></div>
-    ${table("x", "X", "End")}${table("y", "Y", "Start")}`,
-    [["OK", d => { const r = nmReadGrids(d, g); if (r) return formError(d, r), false; g.name = q(d, "#gN").value.trim() || "G1"; g.bubbleSize = fnum(d, "#gB") || g.bubbleSize; }], ["Cancel"]], {width: 640});
+  g.refPts = g.refPts || []; g.refPlanes = g.refPlanes || [];
+  const table = (k, axis) => `<fieldset style="flex:1;margin:0"><legend>${axis} Grid Data</legend><div style="display:flex;gap:10px"><div class="scroll" style="flex:1;height:150px;border:1px solid var(--line);background:var(--field)"><table class="nmt" data-ax="${k}" style="table-layout:fixed"><colgroup><col style="width:22%"><col style="width:32%"><col style="width:22%"><col style="width:24%"></colgroup><thead><tr><th>Grid ID</th><th>${axis} <span class="nmord">Ordinate</span> (${u.L})</th><th>Visible</th><th>Bubble Loc</th></tr></thead><tbody></tbody></table></div>
+    <div style="display:flex;flex-direction:column;gap:6px;width:64px"><button type="button" data-add="${k}">Add</button><button type="button" data-del="${k}">Delete</button><button type="button" data-sort="${k}" style="margin-top:18px">Sort</button></div></div></fieldset>`;
+  const d = dialog("Grid System Data", `<div class="nmgs" style="display:grid;grid-template-columns:210px 220px 230px 1fr;gap:8px;align-items:stretch">
+      <div><fieldset style="margin:0 0 6px"><legend>Grid System Name</legend><input id="gN" value="${esc(g.name)}" style="width:100%;box-sizing:border-box"></fieldset>
+        <fieldset style="margin:0"><legend class="dis">System Origin</legend><div style="display:grid;grid-template-columns:1fr 80px 24px;gap:4px;align-items:center"><span class="dis">Global X</span><input disabled value="0"><span class="dis">${u.L}</span><span class="dis">Global Y</span><input disabled value="0"><span class="dis">${u.L}</span><span class="dis">Rotation</span><input disabled value="0"><span class="dis">deg</span></div></fieldset></div>
+      <fieldset style="margin:0"><legend class="dis">Story Range Option</legend><label class="dis" style="display:block"><input type="radio" name="gR" disabled>Default</label><label class="dis" style="display:block"><input type="radio" name="gR" disabled>User Specified</label>
+        <div style="margin-left:22px"><span class="dis">Top Story</span><select disabled style="width:100%"></select><span class="dis">Bottom Story</span><select disabled style="width:100%"></select></div></fieldset>
+      <div><fieldset style="margin:0 0 6px"><legend>Click to Modify/Show:</legend><div style="display:flex;flex-direction:column;gap:4px;align-items:center"><button type="button" id="gRp" style="width:130px">Reference Points...</button><button type="button" id="gRl" style="width:130px">Reference Planes...</button></div></fieldset>
+        <fieldset style="margin:0"><legend>Options</legend><div style="display:grid;grid-template-columns:auto 80px 20px;gap:4px;align-items:center"><span>Bubble Size</span><input id="gB" type="number" step="any" value="${g.bubbleSize}"><span>${u.S}</span><span>Grid Color</span><span class="nmcol" style="width:80px"></span><span></span></div></fieldset></div>
+      <div id="gPic" style="border:1px solid var(--line);background:#fff"></div></div>
+    <fieldset style="margin-top:6px"><legend>Rectangular Grids</legend><div style="display:flex;gap:24px;align-items:center;margin-bottom:4px"><label><input type="radio" name="gD" value="ord" checked>Display Grid Data as Ordinates</label><label><input type="radio" name="gD" value="sp">Display Grid Data as Spacing</label>
+        <button type="button" id="gQs" style="margin-left:auto">Quick Start New Rectangular Grids...</button></div>
+      <div style="display:flex;gap:10px">${table("x", "X")}${table("y", "Y")}</div></fieldset>`,
+    [["OK", d => { const r = nmReadGrids(d, g); if (r) return formError(d, r), false; g.name = q(d, "#gN").value.trim() || "G1"; g.bubbleSize = fnum(d, "#gB") || g.bubbleSize; }], ["Cancel"]], {width: 920});
   const asSpacing = () => q(d, "[name=gD]:checked").value === "sp";
-  const refill = () => d.querySelectorAll(".nmt").forEach(t => { const k = t.dataset.ax; t.tBodies[0].innerHTML = g[k].map((r, i) => nmGridRow(r, i, k === "x" ? "End" : "Start", asSpacing() ? (i + 1 < g[k].length ? +(g[k][i + 1].at - r.at).toFixed(6) : 0) : r.at)).join(""); d.querySelectorAll(".nmord").forEach(o => o.textContent = asSpacing() ? "Spacing" : "Ordinate"); });
+  const refill = () => { d.querySelectorAll(".nmt").forEach(t => { const k = t.dataset.ax; t.tBodies[0].innerHTML = g[k].map((r, i) => nmGridRow(r, i, k === "x" ? "End" : "Start", asSpacing() ? (i + 1 < g[k].length ? +(g[k][i + 1].at - r.at).toFixed(6) : 0) : r.at)).join(""); d.querySelectorAll(".nmord").forEach(o => o.textContent = asSpacing() ? "Spacing" : "Ordinate"); });
+    q(d, "#gPic").innerHTML = nmGridPicture(g); };
   d.querySelectorAll("[name=gD]").forEach(r => r.onchange = () => { const wasSp = !asSpacing(); if (nmReadGrids(d, g, wasSp)) return; refill(); });
   d.querySelectorAll("[data-add]").forEach(b => b.onclick = () => { nmReadGrids(d, g, asSpacing()); const k = b.dataset.add, a = g[k], last = a[a.length - 1];
     a.push({id: last ? nmLabel(last.id, 1) : (k === "x" ? "A" : "1"), at: last ? +(last.at + (a.length > 1 ? last.at - a[a.length - 2].at : 1)).toFixed(6) : 0, visible: true, bubble: k === "x" ? "End" : "Start"}); refill(); });
   d.querySelectorAll("[data-del]").forEach(b => b.onclick = () => { nmReadGrids(d, g, asSpacing()); const k = b.dataset.del, t = d.querySelector(`.nmt[data-ax="${k}"]`), pick = [...t.querySelectorAll("tbody tr")].findIndex(tr => tr.classList.contains("sel")); g[k].splice(pick >= 0 ? pick : g[k].length - 1, 1); refill(); });
   d.querySelectorAll("[data-sort]").forEach(b => b.onclick = () => { nmReadGrids(d, g, asSpacing()); g[b.dataset.sort].sort((a, c) => a.at - c.at); refill(); });
   d.addEventListener("click", e => { const tr = e.target.closest(".nmt tbody tr"); if (tr) { tr.parentNode.querySelectorAll("tr").forEach(x => x.classList.toggle("sel", x === tr)); } });
+  d.addEventListener("change", e => { if (e.target.closest(".nmt") && !nmReadGrids(d, g, asSpacing())) q(d, "#gPic").innerHTML = nmGridPicture(g); });
+  q(d, "#gRp").onclick = () => nmRefPoints(g, u);
+  q(d, "#gRl").onclick = () => nmRefPlanes(g, u);
+  q(d, "#gQs").onclick = () => { nmReadGrids(d, g, asSpacing()); nmQuickGrids(g, u, refill); };
+  refill();
 }
-const nmGridRow = (r, i, bub, shown) => `<tr><td>${i + 1}</td><td><input data-c="id" value="${esc(r.id)}"></td><td><input data-c="at" type="number" step="any" value="${shown === undefined ? r.at : shown}"></td><td><input data-c="vis" type="checkbox" ${r.visible ? "checked" : ""}></td><td><select data-c="bub">${opts(bub === "End" ? ["End", "Start"] : ["Start", "End"], r.bubble || bub)}</select></td></tr>`;
+const nmGridRow = (r, i, bub, shown) => `<tr${i === 0 ? ' class="sel"' : ""}><td><input data-c="id" value="${esc(r.id)}"></td><td><input data-c="at" type="number" step="any" value="${shown === undefined ? r.at : shown}"></td><td><select data-c="vis">${opts(["Yes", "No"], r.visible ? "Yes" : "No")}</select></td><td><select data-c="bub">${opts(bub === "End" ? ["End", "Start"] : ["Start", "End"], r.bubble || bub)}</select></td></tr>`;
 function nmReadGrids(d, g, spacing) {
   if (spacing === undefined) spacing = q(d, "[name=gD]:checked").value === "sp";
   for (const t of d.querySelectorAll(".nmt")) {
-    const rows = [...t.querySelectorAll("tbody tr")].map(tr => ({id: q(tr, "[data-c=id]").value.trim(), v: parseFloat(q(tr, "[data-c=at]").value), visible: q(tr, "[data-c=vis]").checked, bubble: q(tr, "[data-c=bub]").value}));
+    const rows = [...t.querySelectorAll("tbody tr")].map(tr => ({id: q(tr, "[data-c=id]").value.trim(), v: parseFloat(q(tr, "[data-c=at]").value), visible: q(tr, "[data-c=vis]").value === "Yes", bubble: q(tr, "[data-c=bub]").value}));
     if (rows.some(r => !r.id || !isFinite(r.v))) return "Every grid line needs an ID and a number.";
     let at = 0; g[t.dataset.ax] = rows.map(r => { const o = {id: r.id, at: spacing ? at : r.v, visible: r.visible, bubble: r.bubble}; at += spacing ? r.v : 0; return o; });
   }
   return "";
 }
+// The grid picture at the top right of Grid System Data: the visible lines with their bubbles, X bubbles at the top
+// (End) or bottom (Start), Y bubbles at the left (Start) or right (End), as ETABS draws it.
+function nmGridPicture(g) {
+  const xs = g.x.filter(r => r.visible), ys = g.y.filter(r => r.visible), W = 170, H = 150, m = 26;
+  const span = a => { const v = a.map(r => r.at); return v.length ? [Math.min(...v), Math.max(...v)] : [0, 0]; };
+  const [x0, x1] = span(xs), [y0, y1] = span(ys), s = Math.min((W - 2 * m) / (x1 - x0 || 1), (H - 2 * m) / (y1 - y0 || 1));
+  const X = v => m + (v - x0) * s, Y = v => H - m - (v - y0) * s, top = Y(y1), bot = Y(y0), left = X(x0), right = X(x1), r = 6;
+  const bubble = (cx, cy, t) => `<circle cx="${cx}" cy="${cy}" r="${r}" fill="#fff" stroke="#888"/><text x="${cx}" y="${cy + 3}" font-size="8" text-anchor="middle" fill="#555">${esc(t)}</text>`;
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" height="100%">${xs.map(l => { const at = l.bubble === "Start" ? bot + 10 : top - 10;
+      return `<path d="M${X(l.at)} ${top - 3}V${bot + 3}" stroke="#777"/>${bubble(X(l.at), at + (l.bubble === "Start" ? r - 3 : 3 - r), l.id)}`; }).join("")}
+    ${ys.map(l => { const at = l.bubble === "End" ? right + 10 : left - 10;
+      return `<path d="M${left - 3} ${Y(l.at)}H${right + 3}" stroke="#777"/>${bubble(at + (l.bubble === "End" ? r - 3 : 3 - r), Y(l.at), l.id)}`; }).join("")}</svg>`;
+}
+// Grid System Data > Reference Points... and Reference Planes..., as ETABS 23.2 shows them (pictures Edit/Stories and
+// Grids/Reference Points.jpg and Reference Planes.jpg, 2026-11-27). The new model gets them with set_reference_geometry.
+function nmRefTable(title, legend, heads, rows, blank, sorts, u, done) {
+  const list = rows.map(r => ({...r}));
+  let pick = 0;
+  const paint = () => { q(d, "tbody").innerHTML = list.map((r, i) => `<tr data-i="${i}"${i === pick ? ' class="sel"' : ""}>${heads.map(([k]) => `<td>${k === "vis" ? `<select data-c="vis">${opts(["Yes", "No"], r.vis ? "Yes" : "No")}</select>` : `<input data-c="${k}"${k === "label" ? "" : ' type="number" step="any"'} value="${esc(String(r[k]))}">`}</td>`).join("")}</tr>`).join(""); };
+  const read = () => { d.querySelectorAll("tbody tr").forEach(tr => { const r = list[+tr.dataset.i]; heads.forEach(([k]) => { const x = q(tr, `[data-c="${k}"]`); r[k] = k === "vis" ? x.value === "Yes" : k === "label" ? x.value.trim() : parseFloat(x.value); }); }); };
+  const d = dialog(title, `<fieldset><legend>${legend}</legend><div style="display:flex;gap:12px"><div class="scroll" style="flex:1;height:110px;border:1px solid var(--line);background:var(--field)"><table class="nmt"><thead><tr>${heads.map(([k, h, un]) => `<th>${h}${un ? "<br>" + u.L : ""}</th>`).join("")}</tr></thead><tbody></tbody></table></div>
+      <div style="display:flex;flex-direction:column;gap:4px;width:70px"><button type="button" data-o="add">Add</button><button type="button" data-o="del">Delete</button>${sorts.map(([l], i) => `<button type="button" data-s="${i}"${i === 0 ? ' style="margin-top:14px"' : ""}>${l}</button>`).join("")}</div></div></fieldset>`,
+    [["OK", d => { read(); if (list.some(r => heads.some(([k]) => k !== "vis" && k !== "label" && !isFinite(r[k])))) return formError(d, "Give a number in every box."), false; done(list); }], ["Cancel"]], {width: 400});
+  d.addEventListener("click", e => { const tr = e.target.closest("tbody tr"); if (tr) { pick = +tr.dataset.i; d.querySelectorAll("tbody tr").forEach(x => x.classList.toggle("sel", x === tr)); } });
+  q(d, "[data-o=add]").onclick = () => { read(); list.push(blank(list)); pick = list.length - 1; paint(); };
+  q(d, "[data-o=del]").onclick = () => { read(); if (list.length) list.splice(pick, 1); pick = Math.max(0, Math.min(pick, list.length - 1)); paint(); };
+  d.querySelectorAll("[data-s]").forEach(b => b.onclick = () => { read(); const k = sorts[+b.dataset.s][1]; list.sort((a, c) => a[k] - c[k]); paint(); });
+  paint();
+  return d;
+}
+const nmRefPoints = (g, u) => nmRefTable("Reference Points", "Location of Reference Point (Relative to Grid System Origin)", [["x", "X Ordinate", 1], ["y", "Y Ordinate", 1], ["vis", "Visible"]], g.refPts,
+  () => ({x: 0, y: 0, vis: true}), [["Sort by X", "x"], ["Sort by Y", "y"]], u, list => { g.refPts = list; });
+const nmRefPlanes = (g, u) => nmRefTable("Reference Planes", "Location of Reference Plane  (Horizontal)", [["z", "Z Ordinate", 1], ["vis", "Visible"], ["label", "ID"]], g.refPlanes,
+  list => { const used = new Set(list.map(r => r.label)); let n = list.length + 1; while (used.has("RP" + n)) n++; return {z: 0, vis: true, label: "RP" + n}; }, [["Sort", "z"]], u, list => { g.refPlanes = list; });
+// Grid System Data > Quick Start New Rectangular Grids...: ETABS 23.2's Quick Cartesian Grids (picture Edit/Stories and
+// Grids/Quick Cartesian Grids.jpg): it replaces the X and Y grid lines.
+function nmQuickGrids(g, u, done) {
+  const sp = a => a.length > 1 ? +(a[1].at - a[0].at).toFixed(6) : 0, row = (l, h) => `<span>${l}</span>${h}`;
+  const num = (id, v, un) => `<span style="display:flex;gap:6px;align-items:center"><input id="${id}" type="number" step="any" value="${v}" style="width:90px"><span style="width:20px">${un || ""}</span></span>`;
+  const grid2 = s => `<div style="display:grid;grid-template-columns:1fr auto;gap:4px 10px;align-items:center;margin-left:10px">${s}</div>`;
+  const d = dialog("Quick Cartesian Grids", `<fieldset><legend>Grid Dimensions (Plan)</legend>${grid2(row("Number of Grid Lines in X Direction", num("qcXn", g.x.length)) + row("Number of Grid Lines in Y Direction", num("qcYn", g.y.length))
+      + row("Spacing of Grids in X Direction", num("qcXs", sp(g.x), u.L)) + row("Spacing of Grids in Y Direction", num("qcYs", sp(g.y), u.L)))}</fieldset>
+    <fieldset><legend>X Grid Labeling</legend>${grid2(row("First Grid Label", `<input id="qcXl" value="${esc((g.x[0] || {}).id || "A")}" style="width:90px;margin-right:26px">`) + row("Labeling Direction", `<select id="qcXd" style="width:116px">${opts([["lr", "Left to Right"], ["rl", "Right to Left"]], "lr")}</select>`))}</fieldset>
+    <fieldset><legend>Y Grid Labeling</legend>${grid2(row("First Grid Label", `<input id="qcYl" value="${esc((g.y[0] || {}).id || "1")}" style="width:90px;margin-right:26px">`) + row("Labeling Direction", `<select id="qcYd" style="width:116px">${opts([["bt", "Bottom to Top"], ["tb", "Top to Bottom"]], "bt")}</select>`))}</fieldset>`,
+    [["OK", d => {
+      const nx = parseInt(q(d, "#qcXn").value), ny = parseInt(q(d, "#qcYn").value), sx = fnum(d, "#qcXs"), sy = fnum(d, "#qcYs");
+      if (!(nx >= 1 && ny >= 1)) return formError(d, "Give at least one grid line each way."), false;
+      if (!(sx > 0 && sy > 0)) return formError(d, "The grid spacing must be above 0."), false;
+      const xl = q(d, "#qcXl").value.trim() || "A", yl = q(d, "#qcYl").value.trim() || "1", xr = q(d, "#qcXd").value === "rl", yr = q(d, "#qcYd").value === "tb";
+      g.x = Array.from({length: nx}, (_, i) => ({id: nmLabel(xl, xr ? nx - 1 - i : i), at: +(i * sx).toFixed(6), visible: true, bubble: "End"}));
+      g.y = Array.from({length: ny}, (_, i) => ({id: nmLabel(yl, yr ? ny - 1 - i : i), at: +(i * sy).toFixed(6), visible: true, bubble: "Start"}));
+      done();
+    }], ["Cancel"]], {width: 400});
+  return d;
+}
+// Story Data as ETABS 23.2 shows it from New Model Quick Templates (picture New Model 5, 2026-11-27): a row selector
+// column, each story's own colour (Story1 yellow, Story2 magenta, Story3 red, Story4 cyan as pictured) and the note.
+const nmStoryColors = ["#ffff00", "#ff00ff", "#ff0000", "#00ffff"];
 function nmStoryData(st, u) {
   const s = st.stories, names = () => s.map(r => r.name);
+  let cur = s.length - 1;
   const body = () => { let el = s.reduce((a, r) => a + r.height, 0); const rows = [];
-    for (let i = s.length - 1; i >= 0; i--) { const r = s[i]; rows.push(`<tr data-i="${i}"><td><input data-c="name" value="${esc(r.name)}"></td><td><input data-c="height" type="number" step="any" value="${r.height}"></td><td class="ro">${+el.toFixed(4)}</td><td><select data-c="master">${opts([["Yes", "Yes"], ["No", "No"]], r.master ? "Yes" : "No")}</select></td><td><select data-c="similar">${opts(["None"].concat(names().filter(n => n !== r.name)), r.similar || "None")}</select></td><td><select data-c="splice">${opts([["No", "No"], ["Yes", "Yes"]], r.splice ? "Yes" : "No")}</select></td><td><input data-c="sh" type="number" step="any" value="${r.spliceHeight || 0}"></td><td><input data-c="color" type="color" value="${r.color || "#a0c4ff"}"></td></tr>`); el -= r.height; }
-    rows.push(`<tr><td class="ro">Base</td><td class="ro"></td><td class="ro">0</td><td></td><td></td><td></td><td></td><td></td></tr>`); return rows.join(""); };
-  const d = dialog("Story Data", `<table class="nmt nmst"><thead><tr><th>Story</th><th>Height<br>${u.L}</th><th>Elevation<br>${u.L}</th><th>Master Story</th><th>Similar To</th><th>Splice Story</th><th>Splice Height<br>${u.L}</th><th>Story Color</th></tr></thead><tbody>${body()}</tbody></table>
-    <p class="kv">Right Click on Grid for Options</p>`,
+    for (let i = s.length - 1; i >= 0; i--) { const r = s[i]; rows.push(`<tr data-i="${i}"><td class="nmrs">${i === cur ? "&#9656;" : ""}</td><td><input data-c="name" value="${esc(r.name)}"></td><td><input data-c="height" type="number" step="any" value="${r.height}"></td><td class="ro">${+el.toFixed(4)}</td><td><select data-c="master">${opts([["Yes", "Yes"], ["No", "No"]], r.master ? "Yes" : "No")}</select></td><td><select data-c="similar">${opts(["None"].concat(names().filter(n => n !== r.name)), r.similar || "None")}</select></td><td><select data-c="splice">${opts([["No", "No"], ["Yes", "Yes"]], r.splice ? "Yes" : "No")}</select></td><td><input data-c="sh" type="number" step="any" value="${r.spliceHeight || 0}"></td><td><input data-c="color" type="color" value="${r.color || nmStoryColors[i] || "#a0c4ff"}"></td></tr>`); el -= r.height; }
+    rows.push(`<tr><td class="nmrs"></td><td class="ro">Base</td><td class="ro"></td><td class="ro">0</td><td></td><td></td><td></td><td></td><td style="background:#fff"></td></tr>`); return rows.join(""); };
+  const d = dialog("Story Data", `<table class="nmt nmst"><thead><tr><th style="width:18px"></th><th>Story</th><th>Height<br>${u.L}</th><th>Elevation<br>${u.L}</th><th>Master Story</th><th>Similar To</th><th>Splice Story</th><th>Splice Height<br>${u.L}</th><th>Story Color</th></tr></thead><tbody>${body()}</tbody></table>
+    <p class="kv">Note:  Right Click on Grid for Options</p>`,
     [["OK", d => { const r = read(d); if (r) return formError(d, r), false; }], ["Cancel"]], {width: 720});
+  d.addEventListener("click", e => { const tr = e.target.closest("tr[data-i]"); if (!tr || +tr.dataset.i === cur) return; cur = +tr.dataset.i; d.querySelectorAll("td.nmrs").forEach(x => x.innerHTML = ""); q(tr, "td.nmrs").innerHTML = "&#9656;"; });
   const read = d => {
     const rows = [...d.querySelectorAll("tbody tr[data-i]")];
     for (const tr of rows) { const h = parseFloat(q(tr, "[data-c=height]").value), n = q(tr, "[data-c=name]").value.trim(); if (!n || !(h > 0)) return "Every story needs a name and a height above 0.";
@@ -28209,7 +28283,7 @@ function nmStoryData(st, u) {
   d.addEventListener("contextmenu", e => { const tr = e.target.closest("tr[data-i]"); if (!tr) return; e.preventDefault(); read(d); const i = +tr.dataset.i;
     const m = dialog("Story Data", `<button type="button" data-o="above">Add Story Above</button> <button type="button" data-o="below">Add Story Below</button> <button type="button" data-o="del">Delete Story</button>`, [["Close"]], {width: 380});
     m.querySelectorAll("[data-o]").forEach(b => b.onclick = () => { const o = b.dataset.o, n = "Story" + (Math.max(0, ...s.map(r => parseInt(r.name.replace(/\D/g, "")) || 0)) + 1);
-      if (o === "del") { if (s.length > 1) s.splice(i, 1); } else s.splice(o === "above" ? i + 1 : i, 0, {name: n, height: s[i].height, master: false, similar: "None", splice: false, spliceHeight: 0, color: ""});
+      if (o === "del") { if (s.length > 1) s.splice(i, 1); cur = Math.min(cur, s.length - 1); } else s.splice(o === "above" ? i + 1 : i, 0, {name: n, height: s[i].height, master: false, similar: "None", splice: false, spliceHeight: 0, color: ""});
       q(d, "tbody").innerHTML = body(); m.close(); }); });
 }
 function nmQuickOk(d, init, st) {
@@ -28240,7 +28314,9 @@ function nmTemplateForm(parent, plan) {
   const dia = `<fieldset><legend>Floor Diaphragm Rigidity</legend><div class="nmrow">${radios("diaphragm", [["rigid", "Rigid"], ["semi-rigid", "Semi-Rigid"], ["none", "No Diaphragm"]])}</div></fieldset>`;
   const ribs = (dir) => `<fieldset><legend>Rib Dimensions</legend><div class="nmf"><span>Depth (Includes Slab)</span>${num("rib_depth", u.S)}<span>Width Top</span>${num("rib_width_top", u.S)}<span>Width Bottom</span>${num("rib_width_bottom", u.S)}<span>Spacing</span>${num("rib_spacing", u.L)}</div>${dir ? `<div class="nmrow">${radios("rib_direction", [["X", "X Direction"], ["Y", "Y Direction"]])}</div>` : ""}</fieldset>`;
   const sec = (k, l, list, val) => `<span>${l}</span><select data-k="${k}">${opts(list, val)}</select><button type="button" class="nmdots" title="Define > Section Properties, once the model is made">...</button>`;
-  const deckSecs = ["A-LatCol", "A-LatBm", "A-GravCol", "A-GravBm", "A-CompBm", "Deck1"], trussSecs = ["A-TrChdW10", "A-TrWebW10", "A-LatCol", "A-LatBm", "Plank1"];
+  // SteelCol and SteelBm are the sections every new ETABS 23.2 model has (the Engine's seed has them too); ETABS's Steel Deck
+  // and Staggered Truss forms take them as their defaults (pictures New Model 7 and 8, 2026-11-27).
+  const deckSecs = ["A-LatCol", "A-LatBm", "A-GravCol", "A-GravBm", "A-CompBm", "SteelCol", "SteelBm", "Deck1"], trussSecs = ["A-TrChdW10", "A-TrWebW10", "SteelCol", "A-LatCol", "A-LatBm", "Plank1"];
   let left = "", right = "";
   if (kind === "flat_slab") {
     left = overhangs() + system() + dia;
@@ -28257,12 +28333,12 @@ function nmTemplateForm(parent, plan) {
       <span><label><input type="radio" name="secN" value="max" checked>Max Spacing</label></span>${num("secondary_max_spacing", u.L)}<span><label><input type="radio" name="secN" value="num">Number</label></span><input data-k="secondary_number" type="number" step="1" disabled><span></span></div></fieldset>
       <fieldset><legend>Moment Frame Type</legend><div class="nmrow">${radios("moment_frame", [["none", "None"], ["perimeter", "Perimeter"], ["intersecting", "Intersecting"]])}</div>
       <div class="nmrow">${chk("special_moment_beams", "Special Moment Beams")}<button type="button" id="tSpec" disabled>Specify Type...</button></div></fieldset>`;
-    right = `<fieldset><legend>Structural System Properties</legend><div class="nmf">${sec("s_latcol", "Lateral Column", deckSecs, "A-LatCol")}${sec("s_latbm", "Lateral Beam", deckSecs, "A-LatBm")}${sec("s_gravcol", "Gravity Column", deckSecs, "A-GravCol")}${sec("s_gravbm", "Gravity Beam", deckSecs, "A-GravBm")}${sec("s_secbm", "Secondary Beam", deckSecs, "A-CompBm")}${sec("s_deck", "Deck/Floor", deckSecs, "Deck1")}</div></fieldset>` + load + restr + dia;
+    right = `<fieldset><legend>Structural System Properties</legend><div class="nmf">${sec("s_latcol", "Lateral Column", deckSecs, "A-LatCol")}${sec("s_latbm", "Lateral Beam", deckSecs, "A-LatBm")}${sec("s_gravcol", "Gravity Column", deckSecs, "SteelCol")}${sec("s_gravbm", "Gravity Beam", deckSecs, "SteelBm")}${sec("s_secbm", "Secondary Beam", deckSecs, "A-CompBm")}${sec("s_deck", "Deck/Floor", deckSecs, "Deck1")}</div></fieldset>` + load + restr + dia;
   } else if (kind === "staggered_truss") {
     left = `<fieldset><legend>Truss Location</legend><div class="nmf"><span>Vierendeel Panel Width</span>${num("vierendeel_width", u.L)}<span>No. of Panels Before Vierendeel</span>${num("panels_before")}<span>No. of Panels After Vierendeel</span>${num("panels_after")}</div>
       ${chk("first_bay_truss_at_top", "First Bay has Truss at Top Level")}</fieldset>` + overhangs("Deck Overhangs") + restr + dia;
-    right = `<fieldset><legend>Structural System Properties</legend><div class="nmf">${sec("t1", "Top Truss Chord Typical", trussSecs, "A-TrChdW10")}${sec("t2", "Top Chord at Vierendeel", trussSecs, "A-TrChdW10")}${sec("t3", "Bot Truss Chord Typical", trussSecs, "A-TrChdW10")}${sec("t4", "Bot Chord at Vierendeel", trussSecs, "A-TrChdW10")}
-      ${sec("t5", "Truss Diagonals", trussSecs, "A-TrWebW10")}${sec("t6", "Truss Verticals", trussSecs, "A-TrWebW10")}${sec("t7", "Truss  Hangers", trussSecs, "A-TrWebW10")}${sec("t8", "Truss  Posts", trussSecs, "A-TrWebW10")}${sec("t9", "Truss Knee Braces at Bot", trussSecs, "A-TrWebW10")}
+    right = `<fieldset><legend>Structural System Properties</legend><div class="nmf">${sec("t1", "Top Truss Chord Typical", trussSecs, "SteelCol")}${sec("t2", "Top Chord at Vierendeel", trussSecs, "SteelCol")}${sec("t3", "Bot Truss Chord Typical", trussSecs, "SteelCol")}${sec("t4", "Bot Chord at Vierendeel", trussSecs, "SteelCol")}
+      ${sec("t5", "Truss Diagonals", trussSecs, "SteelCol")}${sec("t6", "Truss Verticals", trussSecs, "SteelCol")}${sec("t7", "Truss  Hangers", trussSecs, "SteelCol")}${sec("t8", "Truss  Posts", trussSecs, "SteelCol")}${sec("t9", "Truss Knee Braces at Bot", trussSecs, "SteelCol")}
       ${sec("t10", "Columns", trussSecs, "A-LatCol")}${sec("t11", "Spandrels", trussSecs, "A-LatBm")}${sec("t12", "Decks/Planks", trussSecs, "Plank1")}</div></fieldset>` + load;
   }
   const f = dialog("Structural Geometry and Properties for " + label, `<fieldset class="nmouter"><legend>${kind === "two_way_or_ribbed_slab" ? "Ribbed Slab" : esc(label)}</legend><div class="nmcols"><div>${left}</div><div>${right}</div></div></fieldset>`,
@@ -28279,13 +28355,17 @@ function nmTemplateForm(parent, plan) {
   };
   f.addEventListener("change", sync); sync();
 }
+// The sections the Steel Deck and Staggered Truss templates make themselves (QuickTemplates.cs), and the build's key for
+// each pick of the form.
+const nmTemplateOwn = ["A-LatCol", "A-LatBm", "A-GravCol", "A-GravBm", "A-CompBm", "Deck1", "A-TrChdW10", "A-TrWebW10", "Plank1"];
+const nmUseKey = {s_latcol: "lat_col", s_latbm: "lat_bm", s_gravcol: "grav_col", s_gravbm: "grav_bm", s_secbm: "sec_bm", s_deck: "deck"};
 function nmTemplateOk(f, parent, plan) {
   formError(f, "");
-  const {u} = plan, quick = {};
+  const {u} = plan, quick = {}, use = {};
   const lengthL = ["left_edge", "right_edge", "top_edge", "bottom_edge", "drop_size", "rib_spacing", "secondary_max_spacing", "vierendeel_width"];
   const lengthS = ["slab_thickness", "column_size", "drop_thickness", "beam_x_depth", "beam_x_width", "beam_y_depth", "beam_y_width", "rib_depth", "rib_width_top", "rib_width_bottom"];
   for (const x of f.querySelectorAll("[data-k]")) {
-    const k = x.dataset.k; if (/^(s_|t\d)/.test(k)) continue;
+    const k = x.dataset.k; if (/^(s_|t\d)/.test(k)) { if (!nmTemplateOwn.includes(x.value)) use[nmUseKey[k] || k] = x.value; continue; }
     if (x.type === "checkbox") { quick[k] = x.checked; continue; }
     if (x.tagName === "SELECT") { quick[k] = x.value; continue; }
     if (x.disabled) continue;
@@ -28294,16 +28374,19 @@ function nmTemplateOk(f, parent, plan) {
   }
   for (const k of ["restraints", "diaphragm", "rib_direction", "moment_frame"]) { const r = q(f, `[name=${k}]:checked`); if (r) quick[k] = r.value; }
   if (q(f, "[name=secN]:checked") && q(f, "[name=secN]:checked").value === "num") delete quick.secondary_max_spacing; else delete quick.secondary_number;
-  nmBuild(parent, plan, quick, f);
+  nmBuild(parent, plan, quick, f, use);
 }
-async function nmBuild(d, plan, quick, form) {
+async function nmBuild(d, plan, quick, form, use) {
   const {init, kind, grids, stories, u} = plan, err = t => formError(form || d, t);
   const title = (P && P.manifest && P.manifest.model) || "Model";
   const args = {title, program, template: kind,
     x_grids: grids.x.map(g => ({label: g.id, at: +(g.at * u.l).toFixed(9), visible: g.visible, bubble: g.bubble})),
     y_grids: grids.y.map(g => ({label: g.id, at: +(g.at * u.l).toFixed(9), visible: g.visible, bubble: g.bubble})),
-    story_data: stories.map(s => ({name: s.name, height: +(s.height * u.l).toFixed(9)})), quick};
+    story_data: stories.map(s => ({name: s.name, height: +(s.height * u.l).toFixed(9)})), quick, use: use && Object.keys(use).length ? use : undefined};
   let j = await hmRun("new_model", args, true); if (!j.ok) return err(j.error);
+  // Grid System Data's Reference Points... and Reference Planes..., in m as the new model is.
+  const rp = grids.refPts || [], rl = grids.refPlanes || [];
+  if (rp.length || rl.length) { j = await hmRun("set_reference_geometry", {points: rp.map(r => ({x: +(r.x * u.l).toFixed(9), y: +(r.y * u.l).toFixed(9), visible: r.vis})), planes: rl.map(r => ({z: +(r.z * u.l).toFixed(9), label: r.label, visible: r.vis}))}, true); if (!j.ok) return err(j.error); }
   j = await hmRun("set_display_units", {force: u.force, length: u.length, temperature: u.temp}, true); if (!j.ok) return err(j.error);
   const notIn = [];
   for (const [design, code] of [["steel", init.steel], ["concrete", init.conc]]) { if (!code) continue; const r = await hmRun("set_program_form", {design, code}, true); if (!r.ok) notIn.push(code); }

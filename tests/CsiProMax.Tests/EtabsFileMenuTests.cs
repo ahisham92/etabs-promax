@@ -19,8 +19,117 @@ static class EtabsFileMenuTests
 
     static string Viewer() => File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
 
+    static string Part(string v, string from, string to)
+    {
+        var a = v.IndexOf(from, StringComparison.Ordinal);
+        Check(a >= 0, "viewer.html has no " + from);
+        var b = v.IndexOf(to, a + from.Length, StringComparison.Ordinal);
+        Check(b > a, "viewer.html has no " + to + " after " + from);
+        return v[a..b];
+    }
+
+    static JsonObject Modeler(ICsiLink link, string tool, object args) =>
+        (JsonObject)ModelerTools.All.Concat(EtabsObjectTools.All).Single(x => x.Name == tool).Run(JsonDocument.Parse(JsonSerializer.Serialize(args)).RootElement, link);
+
     public static IEnumerable<(string Name, Action Body)> All()
     {
+        yield return ("ETABS File > New Model > Quick Templates and Grid Labeling Options as pictured (New Model 2 and 3, Ahmed's PC 2026-11-27)", () =>
+        {
+            var v = Viewer();
+            var quick = Part(v, "function nmQuick(init)", "function nmLabel(");
+            // ETABS greys only the Edit Story Data... button while Simple Story Data is on; its label stays black.
+            Check(quick.Contains("<span class=\"nmkeep\">Specify Custom Story Data</span><button id=\"qStory\" type=\"button\" disabled>Edit Story Data...</button>", StringComparison.Ordinal)
+                && quick.Contains("querySelectorAll(\"span:not(.nmkeep)\")", StringComparison.Ordinal), "Specify Custom Story Data is greyed with its button");
+            Check(quick.Contains("<span class=\"dis\">Specify Data for Grid Lines</span>", StringComparison.Ordinal), "Specify Data for Grid Lines is not greyed as ETABS greys it");
+            var labels = Part(v, "function nmLabels(st)", "\n}\n");
+            Check(!labels.Contains("display:flex", StringComparison.Ordinal) && labels.IndexOf("<legend>X Grid</legend>", StringComparison.Ordinal) < labels.IndexOf("<legend>Y Grid</legend>", StringComparison.Ordinal),
+                "X Grid and Y Grid are not stacked, X above Y");
+            foreach (var t in new[] { "Beginning X ID", "Label Left to Right", "Label Right to Left", "Beginning Y ID", "Label Bottom to Top", "Label Top to Bottom" })
+                Check(labels.Contains(t, StringComparison.Ordinal), "Grid Labeling Options lacks " + t);
+        });
+
+        yield return ("ETABS File > New Model > Edit Grid Data... > Grid System Data as pictured (New Model 4), with Reference Points, Reference Planes and Quick Cartesian Grids (Edit/Stories and Grids pictures, 2026-11-27)", () =>
+        {
+            var v = Viewer();
+            var g = Part(v, "function nmGridData(st, u)", "const nmGridRow");
+            var order = new[] { "<legend>Grid System Name</legend>", "<legend class=\"dis\">System Origin</legend>", "Global X", "Global Y", "Rotation</span>", ">deg</span>",
+                "<legend class=\"dis\">Story Range Option</legend>", "disabled>Default</label>", "disabled>User Specified</label>", "Top Story", "Bottom Story",
+                "<legend>Click to Modify/Show:</legend>", "Reference Points...</button>", "Reference Planes...</button>", "<legend>Options</legend>", "Bubble Size", "${u.S}", "Grid Color", "id=\"gPic\"",
+                "<legend>Rectangular Grids</legend>", "Display Grid Data as Ordinates", "Display Grid Data as Spacing", "Quick Start New Rectangular Grids...</button>" };
+            var last = -1;
+            foreach (var item in order)
+            {
+                var i = g.IndexOf(item, StringComparison.Ordinal);
+                Check(i > last, "Grid System Data: " + item + (i < 0 ? " is missing" : " is out of ETABS's order"));
+                last = i;
+            }
+            Check(!g.Contains("Default - All Stories", StringComparison.Ordinal) && !g.Contains("Rotation, deg", StringComparison.Ordinal), "Grid System Data keeps the Engine's own words");
+            Check(!g.Contains("button\" disabled>Reference", StringComparison.Ordinal) && !g.Contains("disabled>Quick Start", StringComparison.Ordinal), "Reference Points/Planes or Quick Start are greyed (ETABS has them on)");
+            Check(g.Contains("Global X</span><input disabled value=\"0\"><span class=\"dis\">${u.L}</span>", StringComparison.Ordinal), "System Origin has no length unit");
+            Check(g.Contains("<th>Grid ID</th><th>${axis} <span class=\"nmord\">Ordinate</span> (${u.L})</th><th>Visible</th><th>Bubble Loc</th>", StringComparison.Ordinal), "the grid table headers are not ETABS's (X Ordinate (ft))");
+            var row = Part(v, "const nmGridRow", "\n");
+            Check(row.Contains("opts([\"Yes\", \"No\"]", StringComparison.Ordinal) && !row.Contains("checkbox", StringComparison.Ordinal) && !row.Contains("${i + 1}", StringComparison.Ordinal),
+                "Visible is not Yes/No, or the rows have a number column");
+            Check(v.Contains("function nmGridPicture(g)", StringComparison.Ordinal) && g.Contains("nmGridPicture(g)", StringComparison.Ordinal), "no grid picture");
+            Check(v.Contains("nmRefTable(\"Reference Points\", \"Location of Reference Point (Relative to Grid System Origin)\", [[\"x\", \"X Ordinate\", 1], [\"y\", \"Y Ordinate\", 1], [\"vis\", \"Visible\"]]", StringComparison.Ordinal)
+                && v.Contains("[[\"Sort by X\", \"x\"], [\"Sort by Y\", \"y\"]]", StringComparison.Ordinal), "Reference Points is not ETABS's");
+            Check(v.Contains("nmRefTable(\"Reference Planes\", \"Location of Reference Plane  (Horizontal)\", [[\"z\", \"Z Ordinate\", 1], [\"vis\", \"Visible\"], [\"label\", \"ID\"]]", StringComparison.Ordinal), "Reference Planes is not ETABS's");
+            var qc = Part(v, "function nmQuickGrids(", "\n}\n");
+            foreach (var t in new[] { "\"Quick Cartesian Grids\"", "Grid Dimensions (Plan)", "Number of Grid Lines in X Direction", "Number of Grid Lines in Y Direction", "Spacing of Grids in X Direction",
+                "Spacing of Grids in Y Direction", "X Grid Labeling", "First Grid Label", "Labeling Direction", "Left to Right", "Y Grid Labeling", "Bottom to Top" })
+                Check(qc.Contains(t, StringComparison.Ordinal), "Quick Cartesian Grids lacks " + t);
+            var build = Part(v, "async function nmBuild(", "\n}\n");
+            Check(build.Contains("hmRun(\"set_reference_geometry\"", StringComparison.Ordinal), "the reference points and planes do not reach the new model");
+        });
+
+        yield return ("ETABS File > New Model > Edit Story Data... > Story Data as pictured (New Model 5, 2026-11-27)", () =>
+        {
+            var v = Viewer();
+            var s = Part(v, "function nmStoryData(st, u)", "function nmQuickOk(");
+            Check(s.Contains("Note:  Right Click on Grid for Options", StringComparison.Ordinal), "the note lacks Note:");
+            Check(v.Contains("const nmStoryColors = [\"#ffff00\", \"#ff00ff\", \"#ff0000\", \"#00ffff\"];", StringComparison.Ordinal) && s.Contains("r.color || nmStoryColors[i]", StringComparison.Ordinal),
+                "the stories do not take ETABS's own colours (Story1 yellow, Story2 magenta, Story3 red, Story4 cyan)");
+            Check(s.Contains("<td class=\"nmrs\">", StringComparison.Ordinal) && s.Contains("<th style=\"width:18px\"></th><th>Story</th>", StringComparison.Ordinal), "no row selector column");
+            foreach (var t in new[] { "<th>Story</th>", "<th>Height<br>${u.L}</th>", "<th>Elevation<br>${u.L}</th>", "<th>Master Story</th>", "<th>Similar To</th>", "<th>Splice Story</th>", "<th>Splice Height<br>${u.L}</th>", "<th>Story Color</th>" })
+                Check(s.Contains(t, StringComparison.Ordinal), "Story Data lacks " + t);
+        });
+
+        yield return ("ETABS File > New Model > Steel Deck and Staggered Truss: SteelCol and SteelBm as ETABS's defaults (New Model 7 and 8), and the build uses them", () =>
+        {
+            var v = Viewer();
+            var form = Part(v, "function nmTemplateForm(", "\n}\n");
+            Check(form.Contains("sec(\"s_gravcol\", \"Gravity Column\", deckSecs, \"SteelCol\")", StringComparison.Ordinal) && form.Contains("sec(\"s_gravbm\", \"Gravity Beam\", deckSecs, \"SteelBm\")", StringComparison.Ordinal),
+                "Steel Deck's gravity column and beam are not SteelCol and SteelBm");
+            Check(form.Contains("\"SteelCol\", \"SteelBm\", \"Deck1\"]", StringComparison.Ordinal) && form.Contains("\"A-TrWebW10\", \"SteelCol\",", StringComparison.Ordinal), "SteelCol/SteelBm are not in the lists");
+            foreach (var (k, l) in new[] { ("t1", "Top Truss Chord Typical"), ("t2", "Top Chord at Vierendeel"), ("t3", "Bot Truss Chord Typical"), ("t4", "Bot Chord at Vierendeel"), ("t5", "Truss Diagonals"),
+                         ("t6", "Truss Verticals"), ("t7", "Truss  Hangers"), ("t8", "Truss  Posts"), ("t9", "Truss Knee Braces at Bot") })
+                Check(form.Contains($"sec(\"{k}\", \"{l}\", trussSecs, \"SteelCol\")", StringComparison.Ordinal), l + " does not default to SteelCol");
+            Check(v.Contains("vierendeel_width: us ? 7 : 2,", StringComparison.Ordinal), "Vierendeel Panel Width is not 7 ft");
+            Check(v.Contains("use[nmUseKey[k] || k] = x.value", StringComparison.Ordinal) && v.Contains("nmBuild(parent, plan, quick, f, use);", StringComparison.Ordinal), "the form's section picks do not reach the build");
+
+            object Grids(string first, int n, double step) => Enumerable.Range(0, n).Select(i => new { label = first == "A" ? ((char)('A' + i)).ToString() : (i + 1).ToString(), at = i * step }).ToArray();
+            var stories = new[] { new { name = "Story1", height = 3.0 }, new { name = "Story2", height = 3.0 } };
+            var deck = new OfflineEtabs();
+            Modeler(deck, "new_model", new { title = "D", template = "steel_deck", x_grids = Grids("A", 3, 8), y_grids = Grids("1", 3, 8), story_data = stories,
+                quick = new { moment_frame = "perimeter", secondary_beams = false }, use = new { grav_col = "SteelCol", grav_bm = "SteelBm" } });
+            var m = deck.Model;
+            Check(m.FrameSections.Exists(f => f.Name == "SteelCol") && m.FrameSections.Exists(f => f.Name == "SteelBm"), "the new model has no SteelCol or SteelBm");
+            Check(m.LineAssigns.Count(a => a.Section == "SteelCol") == 2 && m.LineAssigns.Count(a => a.Section == "A-LatCol") == 16, "the inner column is not SteelCol on each story");
+            Check(m.LineAssigns.Exists(a => a.Section == "SteelBm") && m.LineAssigns.Exists(a => a.Section == "A-LatBm") && !m.FrameSections.Exists(f => f.Name == "A-GravCol"), "the gravity beams are not SteelBm");
+            var truss = new OfflineEtabs();
+            Modeler(truss, "new_model", new { title = "T", template = "staggered_truss", x_grids = Grids("A", 2, 8), y_grids = Grids("1", 2, 20), story_data = stories,
+                quick = new { vierendeel_width = 7 * 0.3048 }, use = new { t1 = "SteelCol", t2 = "SteelCol", t3 = "SteelCol", t4 = "SteelCol", t5 = "SteelCol", t6 = "SteelCol" } });
+            Check(truss.Model.LineAssigns.Exists(a => a.Section == "SteelCol" && truss.Model.Line(a.Label)!.Kind == LineKind.Brace) && !truss.Model.LineAssigns.Exists(a => a.Section is "A-TrChdW10" or "A-TrWebW10"),
+                "the truss members are not SteelCol");
+            var refused = "";
+            try { Modeler(new OfflineEtabs(), "new_model", new { title = "X", template = "steel_deck", x_grids = Grids("A", 2, 8), y_grids = Grids("1", 2, 8), story_data = stories, use = new { grav_col = "NoSuch" } }); }
+            catch (Exception e) { refused = e.Message; }
+            Check(refused.Contains("NoSuch", StringComparison.Ordinal), "a pick of a section the model lacks is not refused: " + refused);
+            // Reference Points... and Reference Planes... of Grid System Data go into the new model.
+            Modeler(deck, "set_reference_geometry", new { points = new[] { new { x = 4.0, y = 4.0, visible = true } }, planes = new[] { new { z = 1.5, label = "RP1", visible = false } } });
+            Check(deck.Model.ReferencePoints is { Count: 1 } && deck.Model.ReferencePlanes is { Count: 1 }, "the reference points and planes are not in the model");
+        });
+
         yield return ("ETABS File menu: its items in ETABS 23.2's order, with its shortcuts", () =>
         {
             var v = Viewer();
