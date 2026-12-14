@@ -8496,6 +8496,7 @@ async function etnMonitor(ask, what, prog) {
       if (run.win && run.win.isConnected) { run.win.close(); }
       run.win = null; etnRunWindow(run);
       engineFinish(st, ask, what);
+      if (!(mon.report && !mon.report.ok)) etnAutoTabWrite();
       const msgs = etn.runs[etn.runs.length - 1].messages, how = etnRunOpts().messages, failed = mon.report && !mon.report.ok;
       if (how === "always" || failed || msgs.some(m => m.kind === "Error") || (how === "warnings" && msgs.some(m => m.kind === "Warning"))) etnMessages();
       return;
@@ -24471,6 +24472,55 @@ async function hmAssignLoad(t) {
     [["OK", d => { hm.pattern = q(d, "#lP").value; const o = q(d, "[name=lO]:checked").value; return submit(d, "set_loads", {[t === "f" ? "frames" : "areas"]: names, pattern: hm.pattern, value: o === "delete" ? 0 : fnum(d, "#lV"), add: o === "add"}); }, true], ["Cancel"]], {width: 400});
 }
 
+// Analyze > Set Load Cases to Run > Modify/Show Automatic Tabular Output Data... as ETABS 23.2 shows it (pictures
+// field/reference-forms/etabs/Analyze/10-13): Output File Type (No Output, XML, Microsoft Excel, Microsoft Access), Files To
+// Be Saved After Analysis, Add New File..., Modify/Show File... and Delete (greyed until a file is picked), OK, Cancel.
+// Each file is Filename (Set to Default: the model's name), Table Named Set (None and the model's sets) and Group (All and
+// the model's groups). The list is kept with the run options; after each run the Engine writes the files (etnAutoTabWrite).
+function etnAutoTab(after) {
+  const ro = etnRunOpts(); let list = (ro.files || []).map(f => ({...f})), at = -1;
+  const rb = (v, t) => `<label style="flex:1"><input type="radio" name="atK" value="${v}" ${(ro.tabKind || "none") === v ? "checked" : ""}> ${t}</label>`;
+  const d = dialog("Automatic Tabular Output After Analysis Is Complete", `<fieldset><legend>Output File Type</legend><div style="display:flex;gap:8px;padding:4px 10px">${rb("none", "No Output")}${rb("xml", "XML Output File")}${rb("excel", "Microsoft Excel Output File")}${rb("access", "Microsoft Access Output File")}</div></fieldset>
+    <div style="display:flex;gap:10px"><fieldset style="flex:1;margin:0"><legend>Files To Be Saved After Analysis</legend><div id="atL" class="scroll" style="height:150px;border:1px solid #888;background:#fff"></div></fieldset>
+      <div style="width:230px;display:flex;flex-direction:column;gap:8px"><fieldset style="margin:0"><legend>Click to:</legend><div style="display:flex;flex-direction:column;gap:6px;padding:4px 18px"><button id="atAdd">Add New File...</button><button id="atMod">Modify/Show File...</button><button id="atDel">Delete</button></div></fieldset></div></div>`,
+    [["OK", () => { etnRunOpts({tabKind: q(d, "[name=atK]:checked").value, files: list}); if (after) after(); }], ["Cancel"]], {width: 1080});
+  const paint = () => { q(d, "#atL").innerHTML = list.map((f, i) => `<div data-i="${i}" style="padding:1px 4px;cursor:default${i === at ? ";background:#0078d7;color:#fff" : ""}">${esc(f.name)}</div>`).join(""); q(d, "#atMod").disabled = q(d, "#atDel").disabled = at < 0; d.querySelectorAll("#atL [data-i]").forEach(x => x.onclick = () => { at = +x.dataset.i; paint(); }); };
+  q(d, "#atAdd").onclick = () => etnAutoTabFile(null, f => { list.push(f); at = list.length - 1; paint(); });
+  q(d, "#atMod").onclick = () => { if (at >= 0) etnAutoTabFile(list[at], f => { list[at] = f; paint(); }); };
+  q(d, "#atDel").onclick = () => { if (at < 0) return; list.splice(at, 1); at = -1; paint(); };
+  paint();
+  return d;
+}
+async function etnAutoTabFile(f, done) {
+  const sets = [...etdByName((await etdItems("DATABASE TABLE NAMED SETS")).lines).keys()];
+  const sd = (await hmRun("structure_definitions", {}, true)).result || {groups: []}, groups = ["All", ...(sd.groups || []).map(g => g.name).filter(n => !/^all$/i.test(n))];
+  const d = dialog("Data For Automatic Tabular Output After Analysis Is Complete", `<fieldset><div style="display:grid;grid-template-columns:150px 1fr 150px 1fr auto;gap:8px 12px;align-items:center;padding:8px 12px">
+      <span>Filename</span><input id="afN" style="grid-column:span 3" value="${esc(f ? f.name : etfModelName())}"><button id="afD">Set to Default</button>
+      <span>Table Named Set</span><select id="afS">${opts(["None", ...sets], f ? f.set : "None")}</select><span style="padding-left:40px">Group</span><select id="afG">${opts(groups, f ? f.group : "All")}</select><span></span></div></fieldset>`,
+    [["OK", d => { const name = q(d, "#afN").value.trim(); if (!name) { formError(d, "Give the file's name."); return false; } done({name, set: q(d, "#afS").value, group: q(d, "#afG").value}); }], ["Cancel"]], {width: 1080});
+  q(d, "#afD").onclick = () => q(d, "#afN").value = etfModelName();
+  return d;
+}
+// After a run: each file of Automatic Tabular Output written in the model's folder by the Engine's own table export
+// (XML: export_tables_file; Excel: export_tables_excel), the named set's tables and load patterns (every table for None),
+// and only the group's objects (every object for All). Access has no writer in the Engine: the run says so by name.
+async function etnAutoTabWrite() {
+  const ro = etnRunOpts(), kind = ro.tabKind || "none", files = ro.files || [];
+  if (program !== "etabs" || kind === "none" || !files.length) return;
+  if (kind === "access") return hmSay("Automatic Tabular Output: the Engine cannot write a Microsoft Access file, so " + files.map(f => f.name).join(", ") + " was not written.", true);
+  const file = (hm.state && hm.state.file) || "", folder = file.replace(/[\\/][^\\/]*$/, "");
+  if (!file) return hmSay("Automatic Tabular Output: save the model first; its files are written in the model's folder.", true);
+  const sets = etdByName((await etdItems("DATABASE TABLE NAMED SETS")).lines), info = files.some(f => f.group !== "All") ? await etsInfo() : null, done = [], bad = [];
+  for (const f of files) {
+    const args = {}, lines = f.set && f.set !== "None" ? sets.get(f.set) : null;
+    if (lines) { args.tables = lines.filter(t => t[0] === "DBTABLESETTABLEKEY").map(t => e2u(t[2])); const pats = lines.filter(t => t[0] === "DBTABLESETLOADPATTERN").map(t => e2u(t[2])); if (pats.length) args.load_patterns = pats; }
+    if (f.group !== "All" && info) args.objects = [...info.values()].filter(x => (x.groups || []).includes(f.group)).map(x => x.object);
+    const j = kind === "excel" ? await hmRun("export_tables_excel", {...args, name: f.name, folder, format: "model"}, true) : await hmRun("export_tables_file", {...args, path: folder + "/" + f.name + ".xml", format: "xml"}, true);
+    (j.ok ? done : bad).push(f.name + (j.ok ? "" : " (" + j.error + ")"));
+  }
+  hmSay("Automatic Tabular Output: " + (done.length ? "wrote " + done.join(", ") : "") + (bad.length ? (done.length ? "; " : "") + "not written: " + bad.join(", ") : "") + ".", !!bad.length);
+}
+
 // Analyze > Set Load Cases to Run as ETABS 23.2, SAP2000 26.3 and SAFE show it: Case, Type, Status and Action for every
 // load case; Run/Do Not Run Case flips the selected cases, Run/Do Not Run All all of them. The Engine's Run sets the
 // program's own run flags from it before it analyses.
@@ -24493,14 +24543,14 @@ async function hmRunCases() {
       <div style="display:flex;gap:10px"><fieldset style="flex:1;margin:0"><legend>Analysis Monitor Options</legend>${rb("rcM", "always", "Always Show", ro.monitor === "always")}${rb("rcM", "never", "Never Show", ro.monitor === "never")}<label style="display:block;margin:3px 6px"><input type="radio" name="rcM" value="after" ${ro.monitor === "after" ? "checked" : ""}> Show After <input id="rcMs" type="number" min="0" style="width:40px" value="${ro.monitor === "after" ? ro.after : ""}"> seconds</label></fieldset>
         <fieldset style="flex:1;margin:0"><legend>Show Messages after Run</legend>${rb("rcS", "errors", "Only if Errors", ro.messages === "errors")}${rb("rcS", "warnings", "If Errors or Warnings", ro.messages === "warnings")}${rb("rcS", "always", "Always", ro.messages === "always")}</fieldset></div>
       <div style="display:flex;gap:10px"><fieldset style="flex:1;margin:0"><legend>Diaphragm Centers of Rigidity</legend><label style="margin:3px 6px;display:block"><input type="checkbox" id="rcC" ${ro.rigidity ? "checked" : ""}> Calculate Diaphragm Centers of Rigidity</label></fieldset>
-        <fieldset style="flex:1;margin:0"><legend>Automatic Tabular Output After Analysis is Complete</legend><div style="text-align:center"><button id="rcTab">Modify/Show Automatic Tabular Output Data...</button><div style="margin-top:4px">${ro.files.length ? ro.files.length + " file" + (ro.files.length === 1 ? "" : "s") + " specified for automatic tabular output" : "No files specified for automatic tabular output"}</div></div></fieldset></div></div>
+        <fieldset style="flex:1;margin:0"><legend>Automatic Tabular Output After Analysis is Complete</legend><div style="text-align:center"><button id="rcTab">Modify/Show Automatic Tabular Output Data...</button><div id="rcTabN" style="margin-top:4px">${ro.files.length ? ro.files.length + " file" + (ro.files.length === 1 ? "" : "s") + " specified for automatic tabular output" : "No files specified for automatic tabular output"}</div></div></fieldset></div></div>
       <div style="width:200px;display:flex;flex-direction:column;justify-content:center"><button id="rcNow" style="font-weight:bold">Run Now</button></div></div>`,
     [["OK", d => { keepOpts(d); return submit(d, "set_load_cases_to_run", {run: list.filter(c => c.run).map(c => c.name), not_run: list.filter(c => !c.run).map(c => c.name)}); }, true], ["Cancel"]], {width: 860});
   const keepOpts = d => { const m = q(d, "[name=rcM]:checked").value; etnRunOpts({monitor: m, after: m === "after" ? Math.max(0, parseInt(q(d, "#rcMs").value) || 0) : 0, messages: q(d, "[name=rcS]:checked").value, rigidity: q(d, "#rcC").checked}); };
   q(d, "#rcTree").onclick = () => hmEtabsCaseTree(list.map(c => ({name: c.name, type: c.type, form: c.type})), c => c.type, () => hmEtabsCases());
   q(d, "#rcDelAll").onclick = () => { if (engine.res) engineClear(); else hmSay("There are no analysis results to delete.", true); };
   q(d, "#rcDel").onclick = () => hmSay("The Engine keeps a run's results as one set: Delete All Results takes them off.", true);
-  q(d, "#rcTab").onclick = () => hmSay("Automatic Tabular Output: its form comes in the next change.", true);
+  q(d, "#rcTab").onclick = () => etnAutoTab(() => { const n = etnRunOpts().files.length; q(d, "#rcTabN").textContent = n ? n + " file" + (n === 1 ? "" : "s") + " specified for automatic tabular output" : "No files specified for automatic tabular output"; });
   q(d, "#rcNow").onclick = async () => { keepOpts(d); const j = await hmRun("set_load_cases_to_run", {run: list.filter(c => c.run).map(c => c.name), not_run: list.filter(c => !c.run).map(c => c.name)}, true); if (!j.ok) return formError(d, j.error); d.close(); act("eng:run"); };
   const body = q(d, "#rcT tbody"), count = () => {};
   const paint = () => { body.innerHTML = rows(); count(); };

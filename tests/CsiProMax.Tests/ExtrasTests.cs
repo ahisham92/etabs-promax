@@ -860,6 +860,16 @@ static class ExtrasTests
                 Check(html.Contains(part, StringComparison.Ordinal), "a Display form lacks " + part);
         });
 
+        yield return ("extras: ETABS Automatic Tabular Output forms as pictured (Analyze 10-13) and written after a run", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            foreach (var part in new[] { "dialog(\"Automatic Tabular Output After Analysis Is Complete\",", "${rb(\"none\", \"No Output\")}${rb(\"xml\", \"XML Output File\")}${rb(\"excel\", \"Microsoft Excel Output File\")}${rb(\"access\", \"Microsoft Access Output File\")}",
+                "<legend>Files To Be Saved After Analysis</legend>", "<button id=\"atAdd\">Add New File...</button><button id=\"atMod\">Modify/Show File...</button><button id=\"atDel\">Delete</button>",
+                "dialog(\"Data For Automatic Tabular Output After Analysis Is Complete\",", "<button id=\"afD\">Set to Default</button>", "opts([\"None\", ...sets], f ? f.set : \"None\")",
+                "q(d, \"#rcTab\").onclick = () => etnAutoTab(", "if (!(mon.report && !mon.report.ok)) etnAutoTabWrite();" })
+                Check(html.Contains(part, StringComparison.Ordinal), "Automatic Tabular Output lacks " + part);
+        });
+
         yield return ("extras: ETABS Options > Display Units is ETABS's grid as pictured (Display Units 1-9, Named Units Sets), and the forms follow it", () =>
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
