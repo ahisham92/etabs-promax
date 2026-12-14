@@ -44,8 +44,9 @@ static class EdbFormRowsTests
                 var copy = System.Text.Json.JsonSerializer.Deserialize<CsiProMax.Model.StructuralModel>(System.Text.Json.JsonSerializer.Serialize(engine.Model))!;
                 var refused = EdbSave.Save(work, copy, trial).Refused.ToList();
                 File.Delete(trial);
-                // Notes, colour (request 17, EdbSave.DefinitionNotes.cs) and CPM-W's fillet radius (with its accepted gap) are written.
-                var unproven = Array.Empty<string>();
+                // Notes and colour (request 17, EdbSave.DefinitionNotes.cs) are written; CPM-W's fillet radius is refused by name
+                // (Ahmed 2026-12-14: ETABS's J and shear areas with a fillet are not known exactly).
+                var unproven = new[] { EdbEdits.FilletRefusal };
                 Check(!refused.Any(r => r.Contains("Damping Parameters") || r.Contains("CPM-LLIN")), "refused: " + string.Join(" | ", refused));
                 Check(unproven.All(u => refused.Any(r => r.Contains(u))) && refused.Where(r => !unproven.Any(r.Contains)).ToList() is [], "refused: " + string.Join(" | ", refused));
                 // Without the rows no ETABS save proves, the run copy saves them all and reads the damping and link back.
