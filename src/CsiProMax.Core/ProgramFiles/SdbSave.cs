@@ -51,7 +51,37 @@ public static partial class SdbSave
         OffsetsWithLength(was, now);
         NoOrphanCompanions(now);
         var codes = CodeLoads(target, was, now);
-        return Save(file, Path.GetFileNameWithoutExtension(source), was, now, output, codes, shapes);
+        var foundations = target.DefinitionTables?.GetValueOrDefault(SapFoundations.PropertyTable);
+        if (foundations is not null) codes.AddRange(FoundationSteps(SapFoundations.Properties(opened), foundations));
+        return Save(file, Path.GetFileNameWithoutExtension(source), was, now, output, codes, shapes, foundations);
+    }
+
+    /// <summary>Define > Foundation Properties: SAP2000's text file has no rows of them, so the Engine's own table is
+    /// compared with the file's records (SdbEdits.Foundations): a property the Engine no longer has is deleted, a new one
+    /// added; one changed is refused, as no SAP2000 26.3 save shows a property changed (part 3 only adds them).</summary>
+    internal static List<(string What, Action<SdbEdits>? Step, string? Refusal)> FoundationSteps(List<Dictionary<string, string>> file, List<Dictionary<string, string>> engine)
+    {
+        var steps = new List<(string, Action<SdbEdits>?, string?)>();
+        static string Name(Dictionary<string, string> r) => r.GetValueOrDefault("Name") ?? "";
+        foreach (var r in file.Where(r => !engine.Exists(e => Name(e) == Name(r))))
+        {
+            var name = Name(r);
+            steps.Add(($"delete foundation property {name}", e => e.DeleteFoundationProperty(name), null));
+        }
+        foreach (var r in engine)
+        {
+            var name = Name(r);
+            var what = $"foundation property {name}";
+            if (file.Find(f => Name(f) == name) is { } had)
+            {
+                if (!SdbEdits.SameFoundation(had, r)) steps.Add((what, null, $"changing {what}: no SAP2000 26.3 save shows a foundation property changed (sap2000-objects part 3 only adds them); delete it and add it again"));
+                continue;
+            }
+            if (SdbEdits.FoundationRefusal(r) is { } why) { steps.Add((what, null, why)); continue; }
+            var row = new Dictionary<string, string>(r, StringComparer.Ordinal);
+            steps.Add(($"add {what} ({r.GetValueOrDefault("Type")})", e => e.AddFoundationProperty(row), null));
+        }
+        return steps;
     }
 
     /// <summary>SAP2000's rows that go with a section and nothing else (its time-dependent row), and the section's own table.</summary>
@@ -244,7 +274,7 @@ public static partial class SdbSave
     }
 
     static Result Save(ProgramFile file, string title, Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> now, string output,
-        List<(string What, Action<SdbEdits>? Step, string? Refusal)>? codes = null, byte[]? shapes = null)
+        List<(string What, Action<SdbEdits>? Step, string? Refusal)>? codes = null, byte[]? shapes = null, List<Dictionary<string, string>>? foundations = null)
     {
         var refused = new List<string>();
         var edits = new List<string>();
@@ -283,6 +313,15 @@ public static partial class SdbSave
         var differ = Differences(Tables(back), NewAsSaved(was, Tables(back), AsExported(Tables(back), now, readBack: true)), addedPatterns);
         // From SAP2000's own tables (no Engine model), the read-back is checked on SAP2000's tables too.
         if (differ.Count > 0) { var text = Differences(CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(bytes)).Text), now, addedPatterns); if (text.Count < differ.Count) differ = text; }
+        // The foundation properties, which the tables do not carry, read back as the Engine has them.
+        if (foundations is not null)
+        {
+            var got = SapFoundations.Properties(back);
+            foreach (var r in foundations)
+                if (got.Find(g => g.GetValueOrDefault("Name") == r.GetValueOrDefault("Name")) is not { } g || !SdbEdits.SameFoundation(g, r)) differ.Add($"foundation property {r.GetValueOrDefault("Name")} is not the Engine's");
+            foreach (var g in got)
+                if (!foundations.Exists(r => r.GetValueOrDefault("Name") == g.GetValueOrDefault("Name"))) differ.Add($"foundation property {g.GetValueOrDefault("Name")} is still in the file");
+        }
         if (differ.Count > 0) return new Result(false, edits, differ.Select(d => "read back: " + d).Take(12).ToList());
         var temp = output + ".writing";
         File.WriteAllBytes(temp, bytes);

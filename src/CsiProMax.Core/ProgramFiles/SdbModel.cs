@@ -57,10 +57,25 @@ public static class SdbModel
     public static readonly IReadOnlyList<string> TablesNotWritten = [];
 
     /// <summary>The model in the file, as SAP2000's text file of it gives it.</summary>
-    public static StructuralModel Read(ProgramFile file, string title = "Model") => S2kReader.Read(S2k(file).Text, title).Model;
+    public static StructuralModel Read(ProgramFile file, string title = "Model")
+    {
+        var section = Section(file);
+        var model = S2kReader.Read(S2k(section, file.Program, file.Version).Text, title).Model;
+        // Define > Foundation Properties: SAP2000's text file has no rows of them, so the Engine's own table is filled from
+        // the records (SdbEdits.Foundations, sap2000-objects part 3, 2026-12-04), and a save writes back what changed.
+        if (SdbEdits.FoundationRows(section) is { } foundations)
+            (model.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase))[SapFoundations.PropertyTable] = foundations;
+        return model;
+    }
 
     /// <summary>The file's model as SAP2000's table text.</summary>
     public static Result S2k(ProgramFile file)
+    {
+        var section = Section(file);
+        return S2k(section, file.Program, file.Version);
+    }
+
+    static Value Section(ProgramFile file)
     {
         if (!file.Program.Equals("SAP2000", StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException($"This is a {file.Program} file, not a SAP2000 one.");
@@ -69,7 +84,7 @@ public static class SdbModel
         if (file.Sections is not null)
             throw new InvalidDataException($"A SAP2000 file with a section table (format {file.Version2}) is not read yet; files saved by SAP2000 up to 26 are.");
         var reader = new RecordReader(file.Data, RecordLayouts.Shipped(file.Program), RecordCoverage.FormatVersion(file));
-        return S2k(reader.ReadSection(1, 51, file.Data.Length), file.Program, file.Version);
+        return reader.ReadSection(1, 51, file.Data.Length);
     }
 
     /// <summary>The table text of a model section already read by the SAP2000 layouts.</summary>
@@ -178,6 +193,9 @@ public static class SdbModel
             shells = List(model, "ShellSections");
             patterns = List(model, "LoadPatterns");
             cases = List(model, "LoadCases");
+            // Link objects are read (sap2000-objects part 3, 2026-12-04) but their fields are not learnt as tables yet: they
+            // stay in the file as they are, and are named here.
+            if (List(model, "Links").Count is var links and > 0) notes.Add($"The file's {links} link object(s) are not written as tables yet; they stay in the file as they are.");
 
             ProgramControl();
             ActiveDegrees();
