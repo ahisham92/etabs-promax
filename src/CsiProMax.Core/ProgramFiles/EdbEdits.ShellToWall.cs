@@ -23,4 +23,25 @@ public sealed partial class EdbEdits
         SetText(p.Field("Guid")!, Guid.NewGuid().ToString("D"));
         Changed();
     }
+
+    /// <summary>A wall property made a plain slab of one thickness, the other way round from <see cref="SetSlabToWall"/>:
+    /// field 4 from 3 to 1, the modelling type at field 6, the membrane, bending and slab thicknesses (8, 9 and 27) the
+    /// slab's, the wall thickness (41) the one the model's slabs keep (250 in 00-base and tonight's E1-E2, where a slab and
+    /// a wall differ in these fields only), and a new GUID as ETABS gave the other way. The 0.4.115 every-option test on
+    /// 00-base refused define_shell_type one_way and rib_spacing_2 after kind=wall had made SLAB200 a wall.</summary>
+    public void SetWallToSlab(string name, string modeling, double thickness)
+    {
+        var p = SlabRecord(name);
+        if (p.Items![4].Number != 3) throw NoTemplate($"the wall kind field of {name}");
+        if (thickness <= 0) throw Refused($"a slab thickness of {N(thickness)}");
+        var shells = Model.Section(PropertiesSection).Field("Shells")!.Items!;
+        var slab = shells.FirstOrDefault(s => s != p && Is(s, "ShellProperty", 10) && s.Items![4].Number == 1)
+            ?? throw Refused($"making {name} a slab in a model with no slab property to take the slabs' wall thickness from");
+        p.Items[4].Number = 1;
+        p.Items[6].Number = modeling switch { "ShellThin" => 1, "ShellThick" => 2, _ => throw Refused($"a slab of modelling type {modeling}; the proven ones are ShellThin and ShellThick") };
+        foreach (var k in new[] { 8, 9, 27 }) SetDouble(p.Items[k], thickness);
+        SetDouble(p.Items[WallThickness], slab.Items![WallThickness].Double);
+        SetText(p.Field("Guid")!, Guid.NewGuid().ToString("D"));
+        Changed();
+    }
 }

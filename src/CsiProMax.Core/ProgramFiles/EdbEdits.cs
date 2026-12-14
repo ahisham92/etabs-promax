@@ -70,6 +70,7 @@ public sealed partial class EdbEdits
     const int SName = 1, SBay = 2, SStory = 3, SNumPoints = 5, SJoints = 6, SCurves = 7, SKind = 11, STributary = 21, SArea = 22, SPerimeter = 23, SCentreX = 24,
         SCentreY = 25, SPolar = 26, SProperty = 27, SProperty2 = 29, SUniformLoads = 79;
     const int FloorKind = 3;
+    internal const int ShellCurvesField = SCurves;
 
     // ---------------------------------------------------------------- joints
 
@@ -1127,7 +1128,29 @@ public sealed partial class EdbEdits
     /// opening bay, and the shell copied from a floor with no property, the opening flag, no slab design record, no
     /// modifiers or loads, its edges, area, perimeter, centroid, polar moment and the area each corner carries.</summary>
     /// <returns>The area's name.</returns>
-    public string AddOpening(IReadOnlyList<(double X, double Y)> corners, double z, string? name = null, IReadOnlyList<string?>? pointNames = null)
+    /// <summary>A flat floor made an opening (assign_shell_data opening), as ETABS 23.2's SetOpening left F1's CPM-OP1
+    /// (2026-12-14): the floor goes and a null opening is drawn on its corners. Its corner joints are the new joints'
+    /// pattern (the story may have no other joint with one object on it).</summary>
+    public string FloorToOpening(string area, IReadOnlyList<(double X, double Y)> corners, double z, IReadOnlyList<string?> pointNames)
+    {
+        var joints = List(ObjectsSection, JointList, "joints");
+        var shell = Find(List(ObjectsSection, ShellList, "areas"), SName, area, "area", "Shell", ShellFormat);
+        var first = (int)(shell.Items![SJoints].Items ?? []).First().Number;
+        var pattern = Fresh(joints[first - 1]);
+        // ETABS keeps the floor's slab design holder on the opening (F1's CPM-OP1, field 178), where a drawn opening has none.
+        var design = shell.Field("SlabDesign") is { Items: not null } d ? Fresh(d) : null;
+        DeleteArea(area);
+        var made = AddOpening(corners, z, null, pointNames, pattern);
+        if (design is not null)
+        {
+            var g = List(ObjectsSection, ShellList, "areas")[^1].Items!;
+            var at = g.FindIndex(v => v.Name == "SlabDesign");
+            if (at >= 0) g[at] = design;
+        }
+        return made;
+    }
+
+    public string AddOpening(IReadOnlyList<(double X, double Y)> corners, double z, string? name = null, IReadOnlyList<string?>? pointNames = null, Value? jointPattern = null)
     {
         if (corners.Count != 4) throw Refused($"an opening of {corners.Count} corners; the series added one of four");
         var shape = Polygon(corners);
@@ -1144,7 +1167,9 @@ public sealed partial class EdbEdits
         var safe20 = IsSafe20;
         var template = shells.LastOrDefault(s => Is(s, "Shell", ShellFormat) && s.Items![SKind].Number == FloorKind && s.Items[SNumPoints].Number == 4 && s.Items[SOpening].Number == 0)
             ?? throw NoTemplate("a four-joint floor");
-        var jointTemplate = OnStoryOrNear(joints, story, (j, st) => Is(j, "Joint", 8) && j.Items![JStory].Number == st && j.Items[JRestraint].Class is null && j.Items[JForces].Items is null
+        var jointTemplate = jointPattern is { } given && Is(given, "Joint", 8) && given.Items![JRestraint].Class is null && given.Items[JForces].Items is null && given.Items[JConnected].Number == 1
+            && Connections(given).Types.Items?.Count == 1 ? given
+            : OnStoryOrNear(joints, story, (j, st) => Is(j, "Joint", 8) && j.Items![JStory].Number == st && j.Items[JRestraint].Class is null && j.Items[JForces].Items is null
             && j.Items[JConnected].Number == 1 && Connections(j).Types.Items?.Count == 1) ?? throw NoTemplate($"a joint with one object connected at z = {N(z)}");
 
         var planPoints = new List<long>();
@@ -1455,6 +1480,22 @@ public sealed partial class EdbEdits
         for (var k = 0; k < 6; k++) dofs[k].Number = k < 3 || !pinned ? 1 : 0;
         restraint.Items[3].Number = pinned ? 33 : 32;
         Changed();
+    }
+
+    /// <summary>The restraint record's code for a set of restrained directions, as ETABS 23.2 saves them: fixed 32, pinned
+    /// 33 (series), UZ alone 35 (G07b, Ultimate 2026-12-14: a roller under a new column). Null for a set no save shows.</summary>
+    public static long? RestraintCode(IReadOnlySet<string> dofs) =>
+        dofs.SetEquals(["UX", "UY", "UZ", "RX", "RY", "RZ"]) ? 32 : dofs.SetEquals(["UX", "UY", "UZ"]) ? 33 : dofs.SetEquals(["UZ"]) ? 35 : null;
+
+    /// <summary>A joint restrained in the given directions (UX..RZ), for a set RestraintCode knows.</summary>
+    public void SetRestraint(string joint, IReadOnlySet<string> dofs)
+    {
+        var code = RestraintCode(dofs) ?? throw Refused($"restraint {string.Join(" ", dofs)} on joint {joint}; the saves show fixed, pinned and UZ alone");
+        SetRestraint(joint, code == 33);
+        var restraint = Find(List(ObjectsSection, JointList, "joints"), JName, joint, "joint", "Joint", 8).Items![JRestraint];
+        string[] order = ["UX", "UY", "UZ", "RX", "RY", "RZ"];
+        for (var k = 0; k < 6; k++) restraint.Items![2].Items![k].Number = dofs.Contains(order[k]) ? 1 : 0;
+        restraint.Items![3].Number = code;
     }
 
     /// <summary>Takes a joint's restraint away: its record becomes "no record", as an unrestrained joint has it.</summary>
@@ -4187,6 +4228,64 @@ public sealed partial class EdbEdits
     }
 
     /// <summary>A straight CurveData from one end to the other: its X, Y and Z lists hold the two ends.</summary>
+    /// <summary>A straight frame made a circular arc through (x, y, z), as F1's CPM-CB1 (ETABS 23.2 Ultimate, 2026-12-14):
+    /// its CurveData's type 0 -> 1, point count 2 -> 3, the arc's point after the two ends; nothing else in the record.</summary>
+    public void SetFrameCircularCurve(string frame, double x, double y, double z)
+    {
+        var ends = FrameCurveEnds(frame);
+        SetFrameCurve(frame, 1, [ends[0], ends[1], [x, y, z]]);
+    }
+
+    /// <summary>The CurveData type numbers ETABS 23.2 saves (F1 circular 1; G06a multilinear 2, G06b spline 4 with tension 0).</summary>
+    public static readonly Dictionary<string, int> CurveTypes = new() { ["Circular Curve"] = 1, ["Multilinear Curve"] = 2, ["Spline Curve"] = 4 };
+
+    double[][] FrameCurveEnds(string frame)
+    {
+        var c = Find(List(ObjectsSection, FrameList, "frames"), FName, frame, "frame", "Frame", 17).Items![FCurve];
+        if (!Is(c, "CurveData", 1) || c.Items![4].Items?.Count != 2) throw Refused($"a curve on frame {frame}, which is not a straight frame of two points");
+        return [.. Enumerable.Range(0, 2).Select(i => new[] { c.Items[4].Items![i].Double, c.Items[5].Items![i].Double, c.Items[6].Items![i].Double })];
+    }
+
+    /// <summary>A straight frame made a curve of a type CurveTypes names, its points as the record keeps them: for a circular
+    /// arc the I end, the J end and the arc's point (F1); for a multilinear or spline curve I, the inner points, J (G06a,
+    /// G06b: B1 through (3000, 500)). Type, point count and the three lists of x, y and z change; nothing else.</summary>
+    public void SetFrameCurve(string frame, int type, IReadOnlyList<double[]> points)
+    {
+        var f = Find(List(ObjectsSection, FrameList, "frames"), FName, frame, "frame", "Frame", 17).Items!;
+        var curve = f[FCurve];
+        if (!Is(curve, "CurveData", 1) || curve.Items![0].Number != 0 || curve.Items[3].Number != 2 || curve.Items[4].Items?.Count != 2)
+            throw Refused($"a curve on frame {frame}, which is not a straight frame of two points");
+        if (type is not (1 or 2 or 4) || points.Count < 3 || type == 1 && points.Count != 3) throw Refused($"a curve of type {type} through {points.Count} points on frame {frame}");
+        PutCurve(curve, type, points);
+        Changed();
+    }
+
+    /// <summary>A floor's edge (1 from corner 1 to 2, ...) made a curve, as ETABS 23.2 Ultimate saved G05 (2026-12-14: F1's
+    /// edge 1 a circular arc through (3000, -1000), the point's z as given, 0): the edge's CurveData as a frame's.</summary>
+    public void SetAreaEdgeCurve(string area, int edge, int type, IReadOnlyList<double[]> points)
+    {
+        var f = FindArea(area).Items!;
+        if (f[SCurves].Items is not { } edges || edge < 1 || edge > Math.Min(edges.Count, f[SNumPoints].Number)) throw Refused($"edge {edge} of area {area}");
+        var curve = edges[edge - 1];
+        if (!Is(curve, "CurveData", 1) || curve.Items![0].Number != 0 || curve.Items[3].Number != 2) throw Refused($"edge {edge} of area {area}, which is not straight");
+        if (type is not (1 or 2 or 4) || points.Count < 3 || type == 1 && points.Count != 3) throw Refused($"a curve of type {type} through {points.Count} points on edge {edge} of area {area}");
+        PutCurve(curve, type, points);
+        Changed();
+    }
+
+    static void PutCurve(Value curve, int type, IReadOnlyList<double[]> points)
+    {
+        curve.Items![0].Number = type;
+        curve.Items[3].Number = points.Count;
+        for (var axis = 0; axis < 3; axis++)
+        {
+            var list = curve.Items[4 + axis].Items!;
+            var template = list[0];
+            list.Clear();
+            foreach (var p in points) { var v = template.Clone(); SetDouble(v, p[axis]); list.Add(v); }
+        }
+    }
+
     static void StraightCurve(Value curve, double x1, double y1, double z1, double x2, double y2, double z2)
     {
         if (!Is(curve, "CurveData", 1) || curve.Items![4].Items?.Count != 2 || curve.Items[5].Items?.Count != 2 || curve.Items[6].Items?.Count != 2)

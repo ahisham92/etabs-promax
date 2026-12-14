@@ -336,6 +336,28 @@ public static partial class EdbModel
             foreach (var l in lines) Line(l);
         }
 
+        // A frame's curve, as ETABS 23.2 writes it under $ LINE CURVE DATA: type 1 a circular arc through I, J and a third
+        // point (F1's B13), 2 multilinear and 4 spline (tension 0) through I, the inner points, J (G06a, G06b; 2026-12-14).
+        // A spline whose other fields are not 0 (its tension unlearnt) and other types are not written out.
+        void LineCurves()
+        {
+            static string? Type(Value c) => c.Items![0].Number switch { 1 => "Circular Curve", 2 => "Multilinear Curve", 4 when c.Items[1].Number == 0 && c.Items[2].Number == 0 => "Spline Curve", _ => null };
+            var curved = frames.Where(f => f.Field("Curve") is { Items: { Count: > 6 } c } cv && Type(cv) is not null && c[3].Number >= 3 && c[4].Items?.Count == c[3].Number).ToList();
+            if (curved.Count == 0) return;
+            Heading("LINE CURVE DATA");
+            foreach (var f in curved)
+            {
+                var cv = f.Field("Curve")!;
+                var c = cv.Items!;
+                var n = (int)c[3].Number;
+                string[] head = ["LINECURVEDATA", Q(LineName(f)), Q(Story(f.Field("Story")!.Number))];
+                var type = Type(cv)!;
+                Line([.. head, "CURVETYPE", Q(type), "NUMCURVEPTS", n.ToString(System.Globalization.CultureInfo.InvariantCulture), .. type == "Spline Curve" ? new[] { "TENSION", "0" } : []]);
+                for (var p = 0; p < n; p++)
+                    Line([.. head, "POINT", (p + 1).ToString(System.Globalization.CultureInfo.InvariantCulture), "GLOBALX", N(c[4].Items![p].Double), "GLOBALY", N(c[5].Items![p].Double), "GLOBALZ", N(c[6].Items![p].Double)]);
+            }
+        }
+
         void LineAssigns()
         {
             Heading("LINE ASSIGNS");
@@ -424,6 +446,50 @@ public static partial class EdbModel
         List<string> SpringNames(string list) => s2.Field(list)?.Items?.Select(x => x.Field("Name")?.Text ?? "").ToList() ?? [];
 
         static readonly string[] AreaModifierWords = ["PROPMODF11", "PROPMODF22", "PROPMODF12", "PROPMODM11", "PROPMODM22", "PROPMODM12", "PROPMODV13", "PROPMODV23", "PROPMODM", "PROPMODW"];
+
+        // A floor edge's curve, as ETABS 23.2 writes it under $ AREA CURVE DATA (G05, 2026-12-14): EDGENUM k (from corner k
+        // to k + 1), then the curve's type and points as a frame's (LineCurves).
+        void AreaCurves()
+        {
+            static string? Type(Value c) => c.Items![0].Number switch { 1 => "Circular Curve", 2 => "Multilinear Curve", 4 when c.Items[1].Number == 0 && c.Items[2].Number == 0 => "Spline Curve", _ => null };
+            var any = false;
+            foreach (var s in shells4)
+            {
+                var edges = s.Field("Curves")?.Items ?? s.Items![EdbEdits.ShellCurvesField].Items ?? [];
+                for (var e = 0; e < Math.Min(edges.Count, s.Field("NumPoints")!.Number); e++)
+                {
+                    var cv = edges[e];
+                    if (cv.Items is not { Count: > 6 } c || c[0].Number == 0 || Type(cv) is not { } type || c[3].Number < 3 || c[4].Items?.Count != c[3].Number) continue;
+                    if (!any) { Heading("AREA CURVE DATA"); any = true; }
+                    var n = (int)c[3].Number;
+                    string[] head = ["AREACURVEDATA", Q(AreaName(s)), Q(Story(s.Field("Story")!.Number)), "EDGENUM", (e + 1).ToString(System.Globalization.CultureInfo.InvariantCulture)];
+                    Line([.. head, "CURVETYPE", Q(type), "NUMCURVEPTS", n.ToString(System.Globalization.CultureInfo.InvariantCulture), .. type == "Spline Curve" ? new[] { "TENSION", "0" } : []]);
+                    for (var p = 0; p < n; p++)
+                        Line([.. head, "POINT", (p + 1).ToString(System.Globalization.CultureInfo.InvariantCulture), "GLOBALX", N(c[4].Items![p].Double), "GLOBALY", N(c[5].Items![p].Double), "GLOBALZ", N(c[6].Items![p].Double)]);
+                }
+            }
+        }
+
+        // A floor's user mesh (its field before NumMeshPoints 1, then the points and quads), as ETABS 23.2 writes it under
+        // $ AREA USER MESH (G04, Ultimate 2026-12-14): NUMPOINTS/NUMQUADS, then POINT k x y z and QUAD k a b c d.
+        void AreaUserMeshes()
+        {
+            var meshed = shells4.Where(s => s.Items!.FindIndex(v => v.Name == "NumMeshPoints") is var c && c > 0 && s.Items[c - 1].Number == 1 && s.Items[c + 1].Items is { Count: > 0 }).ToList();
+            if (meshed.Count == 0) return;
+            Heading("AREA USER MESH");
+            static string W(long n) => n.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            foreach (var s in meshed)
+            {
+                var c = s.Items!.FindIndex(v => v.Name == "NumMeshPoints");
+                var (pts, quads) = (s.Items[c + 1].Items!, s.Items[c + 3].Items ?? []);
+                string[] head = ["AREAUSERMESH", Q(AreaName(s)), Q(Story(s.Field("Story")!.Number))];
+                Line([.. head, "NUMPOINTS", W(pts.Count), "NUMQUADS", W(quads.Count)]);
+                for (var k = 0; k < pts.Count; k++)
+                    Line([.. head, "POINT", W(k + 1), N(pts[k].Items![0].Double), N(pts[k].Items![1].Double), N(pts[k].Items![2].Double)]);
+                for (var k = 0; k < quads.Count; k++)
+                    Line([.. head, "QUAD", W(k + 1), .. quads[k].Items!.Select(q => W(q.Number))]);
+            }
+        }
 
         void AreaAssigns()
         {

@@ -104,7 +104,11 @@ public static partial class EdbSave
             if (OddLink(k) || k.Property is null) { No($"link {Link(k)} ({linkWhy})"); continue; }
             if (old is not null)
             {
-                if ((old.PointI, old.StoryI, old.PointJ, old.StoryJ) != (k.PointI, k.StoryI, k.PointJ, k.StoryJ) || OddLink(old)) { No($"moving or reversing link {Link(old)} to {Link(k)} ({linkWhy})"); continue; }
+                // Reversed (reverse_objects kind link): its ends swapped, as F2 (EdbEdits.ReverseLink).
+                var reversed = (old.PointI, old.StoryI, old.PointJ, old.StoryJ) == (k.PointJ, k.StoryJ, k.PointI, k.StoryI) && (k.PointI, k.StoryI) != (k.PointJ, k.StoryJ) && !OddLink(old);
+                if (!reversed && ((old.PointI, old.StoryI, old.PointJ, old.StoryJ) != (k.PointI, k.StoryI, k.PointJ, k.StoryJ) || OddLink(old))) { No($"moving link {Link(old)} to {Link(k)} ({linkWhy})"); continue; }
+                if (reversed) Do($"reverse link {l}", x => x.ReverseLink(l));
+                if (reversed && old.Property == k.Property && old.Angle == k.Angle) continue;
                 var (prop, ang) = (k.Property, k.Angle);
                 Do($"link {l}: property {prop}, angle {E2k.E2kText.Number(ang)}", x => x.SetLinkAssign(l, prop, ang));
                 continue;
