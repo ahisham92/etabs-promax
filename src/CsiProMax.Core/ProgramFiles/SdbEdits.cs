@@ -1146,6 +1146,8 @@ public sealed partial class SdbEdits
     {
         Unlocked();
         var a = Find(List("Areas"), AName, area, "area", "S_AREAOBJECTS", 8);
+        // SAP2000's None (P1 2026-12-14, area 62 beside P01): place 0, nothing else changed.
+        if (section.Equals("None", StringComparison.OrdinalIgnoreCase)) { a.Items![ASection].Number = 0; return; }
         var place = List("ShellSections").FindIndex(x => x.Field("Name")?.Text == section);
         if (place < 0) throw new InvalidDataException($"The model has no area section {section}.");
         a.Items![ASection].Number = place + 1;
@@ -2819,6 +2821,14 @@ public sealed partial class SdbEdits
     {
         Unlocked();
         var record = Find(List("Frames"), FName, frame, "frame", "S_LINEOBJECTS", 4);
+        // SAP2000's None (P1 2026-12-14, frame 1011 beside P01): place 0, the design procedure 9 (No Design) and field 53 0.
+        if (section.Equals("None", StringComparison.OrdinalIgnoreCase))
+        {
+            record.Items![FSection].Number = 0;
+            record.Items[52].Number = 9;
+            record.Items[53].Number = 0;
+            return;
+        }
         record.Items![FSection].Number = SectionPlace(section);
     }
 
@@ -3160,6 +3170,135 @@ public sealed partial class SdbEdits
         if (color is { } c) section.Field("Color")!.Number = c;
         sections.Add(section);
         Recount("FrameSections");
+    }
+
+    /// <summary>Adds a concrete trapezoid section, as Define > Frame Sections > Trapezoidal saved FSEC2 in SAP2000 26.3 (P1,
+    /// 2026-12-14, beside the rectangle TRANSVERSE BEAMS): a copy of a rectangular concrete section with shape 28, the depth
+    /// in T3, the top width in T2 and the bottom width in T2b, the centre of gravity's offset along 2 in field 23 and its
+    /// height from the bottom in field 40, fields 77 to 79 0, and the notional size 2A over the perimeter. Area, inertias,
+    /// section and plastic moduli are SAP2000's to the last bits; the torsion constant and shear areas are worked out the
+    /// way <see cref="EdbEdits.TrapezoidTorsion"/> does (FSEC2: J 0.0036 as SAP2000's, shear areas within 7%; SAP2000's
+    /// own method is not learnt).</summary>
+    public void AddTrapezoidSection(string name, string like, double depth, double top, double bottom, long? color = null, string? material = null)
+    {
+        Unlocked();
+        var sections = List("FrameSections");
+        if (sections.Any(s => s.Field("Name")?.Text == name)) throw Refused($"a second frame section named {name}");
+        var sibling = sections.FirstOrDefault(s => s.Field("Name")?.Text == like) ?? throw new InvalidDataException($"The model has no frame section {like}.");
+        if (!Is(sibling, "SECTIONARRAY", 7) || sibling.Field("Shape")!.Number != 8 || sibling.Field("Concrete")?.Class is null)
+            throw Refused($"a section like {like}, which is not a rectangular concrete section");
+        if (depth <= 0 || top <= 0 || bottom <= 0) throw Refused($"a trapezoid {N(depth)} deep, {N(top)} at the top and {N(bottom)} at the bottom");
+        var section = Clone(sibling);
+        SetText(section.Field("Name")!, name);
+        SetMaterialOf(section, material);
+        NewSectionDefaults(section);
+        section.Field("Shape")!.Number = 28;
+        var p = CsiProMax.S2k.S2kWriter.Trapezoid(depth, top, bottom);
+        // The centre's height from the bottom as the rectangle on the bottom width plus the side triangles: FSEC2's own bits
+        // (0.2394857142857143; d(b2 + 2b)/3(b + b2) is 1 ulp lower).
+        var yc = (bottom * depth * depth / 2 + (top - bottom) * depth / 2 * (2 * depth / 3)) / p.A;
+        // A form's section has no GUID or note from the API, and FSEC2's bridge flags are all 0.
+        SetText(section.Items![1], "");
+        SetText(section.Field("Notes")!, "");
+        foreach (var flag in section.Field("Bridge")?.Items ?? []) if (flag.Kind is Kind.Int32 or Kind.Int16 or Kind.Byte) flag.Number = 0;
+        foreach (var (field, value) in new (string, double)[]
+        {
+            ("T3", depth), ("T2", top), ("T2b", bottom), ("Area", p.A), ("J", p.J), ("I33", p.I33), ("I22", p.I22), ("As2", p.As2), ("As3", p.As3),
+            ("Z33", p.Z33), ("Z22", p.Z22), ("R33", Math.Sqrt(p.I33 / p.A)), ("R22", Math.Sqrt(p.I22 / p.A)),
+            ("S33Top", p.S33Top), ("S33Bot", p.S33Bot), ("S22Left", p.S22Left), ("S22Right", p.S22Right),
+        })
+            SetDouble(section.Field(field)!, value);
+        var f = section.Items!;
+        SetDouble(f[23], yc - depth / 2);
+        SetDouble(f[40], yc);
+        for (var at = 77; at <= 79 && at < f.Count; at++) if (f[at].Kind is Kind.Int32 or Kind.Int16 or Kind.Byte) f[at].Number = 0;
+        var time = section.Field("TimeDependent") ?? throw NoTemplate("a section's time-dependent record");
+        if (time.Items is not { Count: > 1 } || time.Items[1].Kind != Kind.Double) throw NoTemplate("a section's notional size");
+        SetDouble(time.Items[1], 2 * p.A / (top + bottom + 2 * Math.Sqrt(depth * depth + Math.Pow((top - bottom) / 2, 2))));
+        if (color is { } c) section.Field("Color")!.Number = c;
+        sections.Add(section);
+        Recount("FrameSections");
+    }
+
+    /// <summary>One span of a steel joist's capacity table (SAP2000's table 11).</summary>
+    public readonly record struct JoistCapacity(double SpanLength, double TLCap, double LLDeflCap, double I33);
+
+    /// <summary>Adds a Standard steel joist, as Define > Frame Sections > Steel Joist saved JST1 in SAP2000 26.3 (P1,
+    /// 2026-12-14, beside the steel I FSEC1). Two records: a section record (a copy of a steel section with shape 15, field 6
+    /// 1, the depth in T3, every other dimension and property 0 but I33 = the analysis I33 and J = I22 = a thousandth of it,
+    /// the centre field 40 0, the bridge flags, field 74 and fields 77 to 79 0, no tendon layout, notional size 1) and a joist
+    /// record in the joist list (material, type 1 Standard, depth, unit weight, analysis I33, colour, the shortest and longest
+    /// span and the capacity per span). The section record keeps the copied section's material place, as JST1 kept FSEC1's;
+    /// the joist record holds the joist's own.</summary>
+    public void AddJoistSection(string name, string material, double depth, double unitWeight, double analysisI33, IReadOnlyList<JoistCapacity> capacities, long color = 16776960)
+    {
+        Unlocked();
+        var sections = List("FrameSections");
+        if (sections.Any(s => s.Field("Name")?.Text == name)) throw Refused($"a second frame section named {name}");
+        if (depth <= 0 || unitWeight < 0 || analysisI33 <= 0) throw Refused($"a joist {N(depth)} deep of unit weight {N(unitWeight)} and I33 {N(analysisI33)}");
+        if (capacities.Count == 0 || capacities.Any(c => c.SpanLength <= 0)) throw Refused($"joist {name} with no span in its capacity table");
+        var mat = List("Materials").FindIndex(m => m.Field("Name")?.Text == material);
+        if (mat < 0) throw new InvalidDataException($"The model has no material {material}.");
+        if (Model.Layouts.Of("JOISTDATAARRAY", 1, Model.Version) is null || Model.Layouts.Of("JOISTCAPACITYARRAY", 1, Model.Version) is null)
+            throw NoTemplate("a steel joist record");
+        var sibling = sections.FirstOrDefault(s => Is(s, "SECTIONARRAY", 7) && s.Field("Concrete")?.Class is null && s.Field("Shape")!.Number is 1 or 6 or 7)
+            ?? throw Refused($"steel joist {name} in a model with no steel I, tube or pipe section to copy the section record from (no SAP2000 26.3 save shows a joist made otherwise)");
+        var section = Clone(sibling);
+        var f = section.Items!;
+        SetText(section.Field("Name")!, name);
+        SetText(f[1], "");
+        SetText(section.Field("Notes")!, "");
+        SetText(section.Field("LibraryFile")!, "");
+        SetText(section.Field("FileSection")!, "");
+        f[6].Number = 1;
+        section.Field("Shape")!.Number = 15;
+        // T2 stays the copied section's (JST1 kept FSEC1's 0.127); every other size and property is 0.
+        for (var at = 11; at <= 54; at++) if (at != 12 && f[at].Kind == Kind.Double) SetDouble(f[at], 0);
+        SetDouble(section.Field("T3")!, depth);
+        SetDouble(section.Field("I33")!, analysisI33);
+        SetDouble(section.Field("J")!, analysisI33 / 1000);
+        SetDouble(section.Field("I22")!, analysisI33 / 1000);
+        SetDouble(section.Field("Cw")!, 0);
+        foreach (var m in section.Field("Modifiers")?.Items ?? []) if (m.Kind == Kind.Double) SetDouble(m, 1);
+        foreach (var b in section.Field("Bridge")?.Items ?? []) if (b.Kind is Kind.Int32 or Kind.Int16 or Kind.Byte) b.Number = 0;
+        var time = section.Field("TimeDependent") ?? throw NoTemplate("a section's time-dependent record");
+        if (time.Items is not { Count: 4 } t || t[1].Kind != Kind.Double) throw NoTemplate("a section's notional size");
+        t[0].Number = 0; SetDouble(t[1], 1); SetDouble(t[2], 1); SetDouble(t[3], 1);
+        if (f.Count > 74 && f[74].Kind is Kind.Int32 or Kind.Int16 or Kind.Byte) f[74].Number = 0;
+        if (section.Field("Tendons") is { } tendons) { tendons.Items = null; tendons.Rows = 0; tendons.Columns = 0; }
+        for (var at = 77; at <= 79 && at < f.Count; at++) if (f[at].Kind is Kind.Int32 or Kind.Int16 or Kind.Byte) f[at].Number = 0;
+        section.Field("Color")!.Number = color;
+
+        var joist = Blank("JOISTDATAARRAY", 1);
+        var j = joist.Items!;
+        SetText(joist.Field("Name")!, name);
+        joist.Field("Material")!.Number = mat + 1;
+        joist.Field("JoistType")!.Number = 1;
+        SetDouble(joist.Field("Depth")!, depth);
+        SetDouble(joist.Field("UnitWt")!, unitWeight);
+        j[6].Number = 1;
+        joist.Field("Color")!.Number = color;
+        SetDouble(joist.Field("AnalysisI33")!, analysisI33);
+        SetDouble(joist.Field("MinSpan")!, capacities.Min(c => c.SpanLength));
+        SetDouble(joist.Field("MaxSpan")!, capacities.Max(c => c.SpanLength));
+        joist.Field("NumCapacities")!.Number = capacities.Count;
+        var list = joist.Field("Capacities")!;
+        list.Items = [];
+        foreach (var c in capacities)
+        {
+            var cap = Blank("JOISTCAPACITYARRAY", 1);
+            SetDouble(cap.Field("SpanLength")!, c.SpanLength);
+            SetDouble(cap.Field("TLCap")!, c.TLCap);
+            SetDouble(cap.Field("LLDeflCap")!, c.LLDeflCap);
+            SetDouble(cap.Field("I33")!, c.I33);
+            list.Items.Add(cap);
+        }
+        Count(list);
+        j[^1].Number = 1;
+        sections.Add(section);
+        Recount("FrameSections");
+        List("Joists", create: true).Add(joist);
+        Recount("Joists");
     }
 
     /// <summary>A solid circle's properties as SAP2000 keeps them (x019): shear areas are 0.9 of the area.</summary>

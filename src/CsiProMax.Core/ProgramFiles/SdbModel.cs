@@ -212,6 +212,7 @@ public static class SdbModel
             RebarSizes();
             Links();
             FrameSections();
+            Joists();
             AreaSections();
             Solids();
             Joints();
@@ -908,8 +909,17 @@ public static class SdbModel
                     Add(row, "Color", Color($"Section {name}", s.Field("Color")!.Number), from + ".Color");
                     continue;
                 }
+                // A steel joist (shape 15) gives only its name, shape and GUID in this table; its material, depth, unit weight
+                // and capacities are in tables 10 and 11, from the joist list (SAP2000 26.3 save P1, JST1, 2026-12-14).
+                if (shape == 15)
+                {
+                    Add(row, "Shape", "Joist", from + ".Shape (15)");
+                    if (At(s, 1).Text is { Length: > 0 } joistGuid) Add(row, "GUID", joistGuid, from + ".1");
+                    continue;
+                }
                 Add(row, "Material", Name(materials, s.Field("Material")!.Number, $"Section {name}'s material"), from + ".Material -> Materials");
-                Add(row, "Shape", Word($"Section {name} shape", shape, (1, "I/Wide Flange"), (6, "Box/Tube"), (7, "Pipe"), (8, "Rectangular"), (9, "Circle"), (10, "General")), from + ".Shape"); // 6: big test D19011
+                // 28: the Trapezoidal FSEC2 of the SAP2000 26.3 save P1 (2026-12-14).
+                Add(row, "Shape", Word($"Section {name} shape", shape, (1, "I/Wide Flange"), (6, "Box/Tube"), (7, "Pipe"), (8, "Rectangular"), (9, "Circle"), (10, "General"), (28, "Trapezoidal")), from + ".Shape"); // 6: big test D19011
                 // The dimensions each shape's row gives, as the export writes them.
                 string[] dims = shape switch
                 {
@@ -919,6 +929,7 @@ public static class SdbModel
                     8 => ["T3", "T2"],
                     9 => ["T3"],
                     10 => ["T3", "T2"],
+                    28 => ["T3", "T2", "T2b"],
                     _ => [],
                 };
                 foreach (var d in dims) Add(row, d.ToLowerInvariant(), N(s.Field(d)!.Double), $"{from}.{d}");
@@ -978,6 +989,36 @@ public static class SdbModel
                     // A General section has no notional size: the export says None where the record keeps 0 (sap-vars x008).
                     if (shape == 10) Add(r, "TypeSize", "None", from + ".TimeDependent.TypeSize (None for a General section)");
                     else TimeDependent(r, td, from + ".TimeDependent");
+                }
+            }
+        }
+
+        /// <summary>The steel joists' own tables, 10 (general) and 11 (capacity per span), from the joist list, in the words
+        /// SAP2000 26.3 exported JST1 (P1, 2026-12-14): JoistType 1 is Standard.</summary>
+        void Joists()
+        {
+            var joists = List(model, "Joists");
+            for (var i = 0; i < joists.Count; i++)
+            {
+                var j = joists[i];
+                var from = $"Joists[{i}]";
+                var name = j.Field("Name")!.Text;
+                var row = Row("FRAME SECTION PROPERTIES 10 - STEEL JOIST GENERAL");
+                Add(row, "SectionName", name, from + ".Name");
+                Add(row, "Material", Name(materials, j.Field("Material")!.Number, $"Joist {name}'s material"), from + ".Material -> Materials");
+                Add(row, "Color", Color($"Joist {name}", j.Field("Color")!.Number), from + ".Color");
+                Add(row, "JoistType", Word($"Joist {name} type", j.Field("JoistType")!.Number, (1, "Standard")), from + ".JoistType");
+                Add(row, "Depth", N(j.Field("Depth")!.Double), from + ".Depth");
+                Add(row, "UnitWt", N(j.Field("UnitWt")!.Double), from + ".UnitWt");
+                Add(row, "AnalysisI33", N(j.Field("AnalysisI33")!.Double), from + ".AnalysisI33");
+                var caps = List(j, "Capacities");
+                for (var k = 0; k < caps.Count; k++)
+                {
+                    var c = caps[k];
+                    var cf = $"{from}.Capacities[{k}]";
+                    var r = Row("FRAME SECTION PROPERTIES 11 - STEEL JOIST DATA");
+                    Add(r, "SectionName", name, from + ".Name");
+                    foreach (var f in new[] { "SpanLength", "TLCap", "LLDeflCap", "I33" }) Add(r, f, N(c.Field(f)!.Double), $"{cf}.{f}");
                 }
             }
         }
@@ -1278,14 +1319,16 @@ public static class SdbModel
                 Add(a, "Frame", name, from + ".Name");
                 // The auto select list: the whole number in the first bytes of field 9, the list's place in the sections, 0
                 // for none (sap-vars w014: AUTO1, the sixth section, on frame 1).
+                // Place 0 is SAP2000's None, no section: its row is the frame and "AnalSect=None" alone (P1 2026-12-14: frame 1011).
+                var place = f.Field("Section")!.Number;
                 var auto = BitConverter.ToInt32(At(f, 9).Bytes, 0);
-                Add(a, "AutoSelect", auto == 0 ? "N.A." : Name(sections, auto, $"Frame {name}'s auto select list"), from + ".9 bytes 0-3 -> FrameSections");
-                Add(a, "AnalSect", Name(sections, f.Field("Section")!.Number, $"Frame {name}'s section"), from + ".Section -> FrameSections");
+                if (place != 0) Add(a, "AutoSelect", auto == 0 ? "N.A." : Name(sections, auto, $"Frame {name}'s auto select list"), from + ".9 bytes 0-3 -> FrameSections");
+                Add(a, "AnalSect", place == 0 ? "None" : Name(sections, place, $"Frame {name}'s section"), from + ".Section -> FrameSections (0 None)");
                 // The material overwrite is the material's number, 0 for none (11-extras: C40 on frame 1, "Default" on the rest).
                 // It is the whole number in the last four bytes of field 11 (the layout keeps the field numbers the .sdb
                 // writer uses).
                 var overwrite = BitConverter.ToInt32(At(f, 11).Bytes, 4);
-                Add(a, "MatProp", overwrite == 0 ? "Default" : Name(materials, overwrite, $"Frame {name}'s material overwrite"), from + ".11 bytes 4-7 -> Materials");
+                if (place != 0) Add(a, "MatProp", overwrite == 0 ? "Default" : Name(materials, overwrite, $"Frame {name}'s material overwrite"), from + ".11 bytes 4-7 -> Materials");
 
                 // Releases: one whole number per force (P, V2, V3, T, M2, M3), 1 at end I, 3 at both ends (sap-writer x045:
                 // M3 both ends; D19011: T, M2, M3 at I), so bit 0 is end I and bit 1 end J. A frame with none has no row.
@@ -1425,7 +1468,9 @@ public static class SdbModel
 
                 var s = Row("AREA SECTION ASSIGNMENTS");
                 Add(s, "Area", name, from + ".Name");
-                Add(s, "Section", Name(shells, a.Field("Section")!.Number, $"Area {name}'s section"), from + ".Section -> ShellSections");
+                // Place 0 is SAP2000's None, no section (P1 2026-12-14: area 62).
+                var shellPlace = a.Field("Section")!.Number;
+                Add(s, "Section", shellPlace == 0 ? "None" : Name(shells, shellPlace, $"Area {name}'s section"), from + ".Section -> ShellSections (0 None)");
                 // The material overwrite: the material's number after the section, 0 for none (sap-vars v052).
                 var mat = At(a, 8).Number;
                 Add(s, "MatProp", mat == 0 ? "Default" : Name(materials, mat, $"Area {name}'s material overwrite"), from + ".8 -> Materials");

@@ -51,6 +51,7 @@ public static partial class SdbSave
         OffsetsWithLength(was, now);
         NoOrphanCompanions(now);
         CurvedFramesNoDesignRows(now);
+        NoneFramesNoDesign(now);
         var codes = CodeLoads(target, was, now);
         foreach (var why in UnwrittenRebar(opened, target, now)) codes.Add((why, null, why));
         var foundations = target.DefinitionTables?.GetValueOrDefault(SapFoundations.PropertyTable);
@@ -94,6 +95,15 @@ public static partial class SdbSave
         if (curved.Count == 0) return;
         foreach (var t in new[] { "FRAME DESIGN PROCEDURES", "FRAME LOAD TRANSFER OPTIONS" })
             now.GetValueOrDefault(t)?.RemoveAll(r => curved.Contains(S(r, "Frame")));
+    }
+
+    /// <summary>A frame given SAP2000's None section has no design: SAP2000 sets its design procedure to No Design (P1
+    /// 2026-12-14, frame 1011), so the row the Engine kept from the file says so too.</summary>
+    public static void NoneFramesNoDesign(Dictionary<string, List<Dictionary<string, string>>> now)
+    {
+        var none = (now.GetValueOrDefault("FRAME SECTION ASSIGNMENTS") ?? []).Where(r => S(r, "AnalSect").Equals("None", StringComparison.OrdinalIgnoreCase)).Select(r => S(r, "Frame")).ToHashSet(StringComparer.Ordinal);
+        if (none.Count == 0) return;
+        foreach (var r in now.GetValueOrDefault("FRAME DESIGN PROCEDURES") ?? []) if (none.Contains(S(r, "Frame"))) r["DesignProc"] = "No Design";
     }
 
     /// <summary>SAP2000's rows that go with a section and nothing else (its time-dependent row), and the section's own table.</summary>
@@ -854,11 +864,16 @@ public static partial class SdbSave
             if (wasSections.TryGetValue(name, out var olds)) Handled("FRAME SECTION ASSIGNMENTS", olds);
             if (olds is not null && s is not null && Row(olds) != Row(s))
             {
-                // SAP2000's None (no section, P1 2026-12-14): its place in the .sdb's frame record is not known yet (P1.sdb does
-                // not read yet), so it is refused by name; the .s2k carries it.
-                if (section.Equals("None", StringComparison.OrdinalIgnoreCase)) No($"frame {name}: SAP2000's None section (no section); save as .s2k for it");
-                else if (S(olds, "AutoSelect") != S(s, "AutoSelect") || S(olds, "MatProp") != S(s, "MatProp") || section.Length == 0) No($"frame {name}: section assignment {Row(s)}");
-                else Do($"frame {name}: section {section}", e => e.SetFrameSection(name, section));
+                // SAP2000's None row has no AutoSelect or MatProp (P1: "Frame=1011   AnalSect=None").
+                var none = section.Equals("None", StringComparison.OrdinalIgnoreCase) && !s.ContainsKey("AutoSelect") && !s.ContainsKey("MatProp") && S(olds, "MatProp") is "" or "Default";
+                if (!none && (S(olds, "AutoSelect") != S(s, "AutoSelect") || S(olds, "MatProp") != S(s, "MatProp") || section.Length == 0)) No($"frame {name}: section assignment {Row(s)}");
+                else
+                {
+                    Do($"frame {name}: section {section}", e => e.SetFrameSection(name, section));
+                    // None also makes its design procedure No Design, in the same step (NoneFramesNoDesign).
+                    if (section.Equals("None", StringComparison.OrdinalIgnoreCase))
+                        foreach (var t in new[] { was, now }) foreach (var d in T(t, "FRAME DESIGN PROCEDURES").Where(x => S(x, "Frame") == name)) Handled("FRAME DESIGN PROCEDURES", d);
+                }
             }
         }
         foreach (var name in wasFrames.Keys.Where(n => !nowFrames.ContainsKey(n)).OrderByDescending(n => n, Numeric))
@@ -905,8 +920,7 @@ public static partial class SdbSave
             if (wasAreaSections.TryGetValue(name, out var olds)) Handled("AREA SECTION ASSIGNMENTS", olds);
             if (olds is not null && s is not null && Row(olds) != Row(s))
             {
-                if (section.Equals("None", StringComparison.OrdinalIgnoreCase)) No($"area {name}: SAP2000's None section (no section); save as .s2k for it");
-                else if (S(olds, "MatProp") != S(s, "MatProp") || section.Length == 0) No($"area {name}: section assignment {Row(s)}");
+                if (S(olds, "MatProp") != S(s, "MatProp") || section.Length == 0) No($"area {name}: section assignment {Row(s)}");
                 else Do($"area {name}: section {section}", e => e.SetAreaSection(name, section));
             }
         }
@@ -1377,18 +1391,32 @@ public static partial class SdbSave
         {
             owned.Add(("SectionName", name));
             var shape = S(r, "Shape");
+            // A Standard steel joist: its own rows 10 and 11 hold what it is (SdbEdits.AddJoistSection, P1 JST1 2026-12-14).
+            if (shape == "Joist")
+            {
+                var g = T(now, "FRAME SECTION PROPERTIES 10 - STEEL JOIST GENERAL").FirstOrDefault(x => S(x, "SectionName") == name);
+                if (g is null) { No($"steel joist {name} (no 'Frame Section Properties 10 - Steel Joist General' row)"); continue; }
+                if (S(g, "JoistType") is not ("" or "Standard")) { No($"steel joist {name} of type {S(g, "JoistType")} (only Standard is in a SAP2000 26.3 save)"); continue; }
+                var caps = T(now, "FRAME SECTION PROPERTIES 11 - STEEL JOIST DATA").Where(x => S(x, "SectionName") == name)
+                    .Select(x => new SdbEdits.JoistCapacity(D(x, "SpanLength"), D(x, "TLCap"), D(x, "LLDeflCap"), D(x, "I33"))).ToList();
+                var (jm, depth, wt, i33) = (S(g, "Material"), D(g, "Depth"), D(g, "UnitWt"), D(g, "AnalysisI33"));
+                var jc = S(g, "Color") is { Length: > 0 } jcw ? Color(jcw) : 16776960;
+                DoSection($"add steel joist {name} {N(depth)} deep of {jm}", e => e.AddJoistSection(name, jm, depth, wt, i33, caps, jc));
+                continue;
+            }
             // The writer makes a circle from a rectangular concrete section of the same material (SdbEdits.AddCircleSection).
             // Like a section of the same material; else of the same shape in another material, which the writer then sets
             // (D19011: a 4000Psi rectangle with no 4000Psi section to copy; SAP2000's saves sdb-buttons-2 Q09, Q10).
             Dictionary<string, string>? Like(bool sameMaterial) =>
-                (shape == "Circle" ? wasFrameSections.Values.FirstOrDefault(o => S(o, "Shape") == "Rectangular" && (!sameMaterial || S(o, "Material") == S(r, "Material")) && S(o, "FromFile") != "Yes") : null)
+                (shape is "Circle" or "Trapezoidal" ? wasFrameSections.Values.FirstOrDefault(o => S(o, "Shape") == "Rectangular" && (!sameMaterial || S(o, "Material") == S(r, "Material")) && S(o, "FromFile") != "Yes") : null)
                 ?? wasFrameSections.Values.FirstOrDefault(o => S(o, "Shape") == shape && (!sameMaterial || S(o, "Material") == S(r, "Material")) && S(o, "ConcCol") == S(r, "ConcCol") && S(o, "ConcBeam") == S(r, "ConcBeam") && S(o, "FromFile") != "Yes");
             var like = Like(true);
             var material = like is null ? S(r, "Material") : null;
             like ??= Like(false);
-            if (like is null || shape is not ("Rectangular" or "Circle")) { No($"frame section {name} ({shape})"); continue; }
+            if (like is null || shape is not ("Rectangular" or "Circle" or "Trapezoidal")) { No($"frame section {name} ({shape})"); continue; }
             var from = S(like, "SectionName"); var colour = S(r, "Color");
-            if (shape == "Rectangular") { var (d, b) = (D(r, "t3"), D(r, "t2")); DoSection($"add frame section {name} {N(d)} x {N(b)} like {from}{(material is null ? "" : " in " + material)}", e => e.AddFrameSection(name, from, d, b, Color(colour), material)); }
+            if (shape == "Trapezoidal") { var (d, b, bb) = (D(r, "t3"), D(r, "t2"), D(r, "t2b")); DoSection($"add trapezoid section {name} {N(d)} x {N(b)} / {N(bb)} like {from}{(material is null ? "" : " in " + material)}", e => e.AddTrapezoidSection(name, from, d, b, bb, Color(colour), material)); }
+            else if (shape == "Rectangular") { var (d, b) = (D(r, "t3"), D(r, "t2")); DoSection($"add frame section {name} {N(d)} x {N(b)} like {from}{(material is null ? "" : " in " + material)}", e => e.AddFrameSection(name, from, d, b, Color(colour), material)); }
             else { var d = D(r, "t3"); DoSection($"add frame section {name} diameter {N(d)} like {from}{(material is null ? "" : " in " + material)}", e => e.AddCircleSection(name, from, d, Color(colour), material)); }
         }
         foreach (var name in wasFrameSections.Keys.Where(n => !nowFrameSections.ContainsKey(n))) { owned.Add(("SectionName", name)); Delete($"delete frame section {name}", e => e.DeleteFrameSection(name)); }
