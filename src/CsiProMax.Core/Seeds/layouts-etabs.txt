@@ -273,7 +273,7 @@ ConcretePreferences@14: s i*5 d*2 i*5 d*9 i d*30 i*4 d*8 i*2 d*33 i*2 d*2 i*3 d*
 ConcretePreferences@11: s:Code i*5 d*2 i*5 d*9 i d*30 i*4 d*7 i*2 d*33 i*2 d*2 i*3 d*3 i*5 d i d i*2 d*11 i*2 b*3
 ConcreteOverwrite@9: s:Guid i*14 d*12 i*3 d*6 i*12 d*9 i d*2 i*3 d*8 i*9 d i*7 b*2
 ConcreteEnvelope@2: s:Guid i i b*5 i:StationCount L(o:ConcreteEnvelopeData) d*20
-ConcreteEnvelopeData@9: i*4 b*4 d i*4 b d*7 i*4 b i*9 b d i*14 b d i*23 d i*17 d i*4 b d*5 i*4 b d*5 i*4 b d*2 i*8 d*2 i*17 d i*6 b i*18 b*2 d*4 i*3 b*2 i:CheckCount L(o:S_PTStressCheck)
+ConcreteEnvelopeData@9: i*4 b*4 d i*4 b d*7 i*4 b i*9 b d i*14 b d i*23 d i*17 d i*4 b d*5 i*4 b d*5 i*4 b d*2 i*8 d*2 i*17 d i*6 b i*18 b*2 d*4 s i*3 b i:CheckCount L(o:S_PTStressCheck)   # a text before the last numbers: one byte when empty, "~NothingString~" in a station with no design (WSP-0001, ETABS 20.0, Ehab 2026-12-14)
 S_PTStressCheck@1: b b o o o o b
 S_PTStressCheckData@1: i*6 b
 S_RebarSelectionRules@1: s*30 i*14 d*6 s*33 i*16 d*6 s*3 i*3 s*3 d*2 s*3 i*3 s*3 d*2 s*3 d*2 s*3 d*2 s*4 d*2 s*4 d*2 s*3 d*2 i s*3 d*2 i s*4 d*2 s*4 d*2 s d*2 s*2 i d*4 s*4 b d*4 s d s i s i b s d s i d
