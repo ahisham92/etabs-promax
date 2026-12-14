@@ -461,6 +461,10 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
         LastSave = notInFile is null ? "" : $"{notInFile} The model was saved as its text file: {saved}";
     }
 
+    /// <summary>True when the model's stamp now differs from the one taken when its file was read or last saved, so a save
+    /// that wrote nothing has dropped a change. An unknown stamp (empty) proves nothing.</summary>
+    internal static bool UnwrittenChange(string atRead, string now) => atRead.Length > 0 && now.Length > 0 && atRead != now;
+
     /// <summary>What the last save into the program's own file did, for the Engine's message line.</summary>
     public string LastSave { get; private set; } = "";
 
@@ -500,6 +504,12 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
         { throw new EtabsException($"The model could not be saved into {name}: {ex.Message}."); }
         if (!written && refused.Count > 0)
             throw new EtabsException($"Not saved into {name}: {string.Join("; ", refused.Take(6))}{(refused.Count > 6 ? $" and {refused.Count - 6} more" : "")}.");
+        // A change the writer has no step for and does not see (a work plane, rows put in through define_table_rows, slab
+        // rebar on a SAFE model) left the file as it was and was said as "already holds the model": a silent drop
+        // (0.4.115 SAFE every-option test on main, Ehab 2026-12-14). The model's own stamp says it changed since it was read;
+        // a model shown in other units is left out, as its stamp then changes with every number.
+        if (!written && refused.Count == 0 && SavedUnits is null && UnwrittenChange(from.Stamp, ModelFile.Stamp(Model)))
+            throw new EtabsException($"Not saved into {name}: the model changed since {name} was read, but the change is not one the Engine writes into {program}'s own file yet, so nothing was written.");
         // What the program adds of itself with a change is the model's from now on (the load case of a new load pattern, a
         // gravity pattern in the P-Delta set: the read-back differs from the model only by those, so the file's cases
         // and its text kept word for word are taken as they are).
