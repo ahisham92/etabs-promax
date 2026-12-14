@@ -248,6 +248,26 @@ static class HandModelTests
             Check(Error(m, "define_grids", """{"grids":[{"label":"A","direction":"X","coordinate":0},{"label":"A","direction":"Y","coordinate":0}]}""").Contains("Two grid"), "labels are unique");
         });
 
+        yield return ("hand model: Edit Stories and Grid Systems lists every grid system and each line's system, and its Add New / Copy / Delete / Modify buttons go through define_grid_system (E4, E7 2026-12-14)", () =>
+        {
+            var m = Grid();
+            var g1 = m.Model.GridSystem;
+            Ok(m, "define_grid_system", """{"name":"G2","type":"Cylindrical","grids":[{"label":"A","direction":"R","coordinate":0},{"label":"B","direction":"R","coordinate":6},{"label":"1","direction":"T","coordinate":0},{"label":"2","direction":"T","coordinate":30}]}""");
+            Ok(m, "define_grid_system", $$"""{"name":"G3","copy_of":"{{g1}}"}""");
+            var d = Ok(m, "model_definitions", "{}")["result"]!;
+            var names = d["grid_systems"]!.AsArray().Select(n => n!.GetValue<string>()).ToList();
+            Check(names.SequenceEqual(new[] { g1, "G2", "G3" }), "the grid systems listed: " + string.Join(", ", names));
+            var g2 = d["grids"]!.AsArray().Where(g => g!["system"]!.GetValue<string>() == "G2").ToList();
+            Equal(4, g2.Count, "G2's lines with their system");
+            Check(g2.Count(g => g!["direction"]!.GetValue<string>() == "T") == 2, "G2 keeps its T lines");
+            Ok(m, "define_grid_system", """{"name":"G2","grids":[{"label":"A","direction":"R","coordinate":0},{"label":"1","direction":"T","coordinate":0}]}""");
+            Equal(2, Ok(m, "model_definitions", "{}")["result"]!["grids"]!.AsArray().Count(g => g!["system"]!.GetValue<string>() == "G2"), "Modify/Show Grid System replaced G2's lines");
+            Ok(m, "define_grid_system", """{"name":"G3","delete":true}""");
+            Check(!Ok(m, "model_definitions", "{}")["result"]!["grid_systems"]!.AsArray().Any(n => n!.GetValue<string>() == "G3"), "Delete Grid System took G3 out");
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            foreach (var part in new[] { "<button id=\"sgGA\">Add New Grid System...</button>", "id=\"sgGD\"", "id=\"sgGC\"", "hmRun(\"define_grid_system\", {name: n, delete: true})", "q(d, \"#sgG\").onclick = () => hmGrids(q(d, \"#sgL\").value);", "submit(d, \"define_grid_system\", {name: sys" })
+                Check(html.Contains(part), "Edit Stories and Grid Systems lacks " + part);
+        });
         yield return ("hand model: define_grid_system adds, copies, places and deletes a grid system as ETABS's E4 save wrote them (2026-12-14)", () =>
         {
             var m = Grid();
