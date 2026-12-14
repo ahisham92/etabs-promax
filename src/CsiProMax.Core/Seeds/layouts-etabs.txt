@@ -126,6 +126,7 @@ MaterialHeatTransfer@1: d L(d) L(d) d L(d)
 Standards@1: i b b b d
 RebarProperty@1: s:Guid s:Name b d:Area d:Diameter
 FrameSection@19: s:Name s:ImportName s s:Guid s s:FileSection i:ShapeType o:Concrete i:Shape i s:LibraryFile s:Library d:T3 d:T2 d*19 d:Area d d:J d:I33 d:I22 d:I23 d:As2 d:As3 d:S33_1 d:S33_2 d:S22_1 d:S22_2 d:Z33 d:Z22 d:R33 d:R22 d d:IMajor d:IMinor d:PrincipalAngle d d d L(d):Modifiers i i i L(i):AutoSelectList b i i:Color b i b i d s i s d*10 b b b b b i i L(o):Polygons i L(o):Rebars b b i i i L(d) b i g i o:CoreBraceBRB o:TimeDependent d d o:CompositeWall
+FrameSection@15: s:Name s:ImportName s s:Guid s s:FileSection i:ShapeType o:Concrete i:Shape i s:LibraryFile s:Library d:T3 d:T2 d:Tf d:Tw d*18 d:Area d d:J d:I33 d:I22 d:I23 d:As2 d:As3 d:S33_1 d:S33_2 d:S22_1 d:S22_2 d:Z33 d:Z22 d:R33 d:R22 d d:IMajor d:IMinor d:PrincipalAngle d d d L(d):Modifiers i i i L(i):AutoSelectList b i i:Color b i b i d d*11 b b b i L(o):Polygons i L(o):Rebars b b i i i b i g i o:CoreBraceBRB o:TimeDependent d d   # format 14 and two numbers more (Laheq models saved by ETABS 21.2, format 21.20, Ehab 2026-12-14)
 FrameSection@14: s:Name s:ImportName s s:Guid s s:FileSection i:ShapeType o:Concrete i:Shape i s:LibraryFile s:Library d:T3 d:T2 d:Tf d:Tw d*18 d:Area d d:J d:I33 d:I22 d:I23 d:As2 d:As3 d:S33_1 d:S33_2 d:S22_1 d:S22_2 d:Z33 d:Z22 d:R33 d:R22 d d:IMajor d:IMinor d:PrincipalAngle d d d L(d):Modifiers i i i L(i):AutoSelectList b i i:Color b i b i d d*11 b b b i L(o):Polygons i L(o):Rebars b b i i i b i g i o:CoreBraceBRB o:TimeDependent
 FrameSection.19.14@14: s:Name s:ImportName s s:Guid s s:FileSection i:ShapeType o:Concrete i:Shape i s:LibraryFile s:Library d:T3 d:T2 d:Tf d:Tw d*18 d:Area d d:J d:I33 d:I22 d:I23 d:As2 d:As3 d:S33_1 d:S33_2 d:S22_1 d:S22_2 d:Z33 d:Z22 d:R33 d:R22 d d:IMajor d:IMinor d:PrincipalAngle d d d L(d):Modifiers i i i L(i):AutoSelectList b i i:Color b i b i d s i s d*10 b*5 i L(o):Polygons i L(o):Rebars b b i i i b i g i o:CoreBraceBRB o:TimeDependent   # ETABS 20.0: two texts with a number between them after the first number of the section designer part, one byte each when empty (Example 15a7 writes ~NothingString~ in both, Ehab 2026-12-14)
 # A nonprismatic section's segments, in Section 2's list after the frame sections (ETABS 23.2, V02/V02b of the big test,
@@ -263,7 +264,7 @@ SteelPreferences@15: s:Guid s:Code i*5 d i*2 d:ImportanceFactor d:SystemRho d:Sy
 TimeOptimization@2: s:Guid i:ModalCase i:Mode d:TargetPeriod b:Active   # I09: case 3 (Modal), mode 1, 0.75, active
 DisplacementOptimization@2: s:Guid i i:LoadCase i:Joint d:MaxDisplacement b:Active   # J04: ~NothingString~, 0, case 1 (Dead, place from 1), joint 19 (place from 1), 50 mm, active
 SteelPreferences@14: s*2 i*5 d i*2 d*9 i*2 d*2 i d*2 i*7 d*14 i*3 d*19 i*2 d*5 i d*13 i d*20 i*4 d*3 i*2 d*4 i*4 d i*6 d*10 i d*5 i d i d i
-SteelPreferences@13: s*2 i*5 d i*2 d*9 i*2 d*2 i d*2 i*7 d*14 i*3 d*19 i*2 d*5 i d*13 i d*16 i*4 d*3 i*2 d*4 i*4 d i*6 d*10 i d*5 i d i d i b
+SteelPreferences@13: s*2 i*5 d i*2 d*9 i*2 d*2 i d*2 i*7 d*14 i*3 d*19 i*2 d*5 i d*13 i d*16 i*4 d*3 i*2 d*4 i*4 d i*6 d*10 i d*5 i d i d i W2103(b)   # the last byte is not there from ETABS 21 on (Laheq models saved by ETABS 21.2, format 21.20, Ehab 2026-12-14)
 SteelPreferences@12: s:Guid s:Code i*5 d i*2 d*9 i*2 d*2 i d*2 i*7 d*14 i*3 d*19 i*2 d*5 i d*13 i d*12 i*4 d*3 i*2 d*4 i*4 d i*6 d*10 i d*5 i d i d i b
 SteelJoistPreferences@4: s*2 i b d*2 b*3
 SteelJoistPreferences@1: s*2 i b*3
@@ -280,13 +281,15 @@ S_RebarSelectionRules@1: s*30 i*14 d*6 s*33 i*16 d*6 s*3 i*3 s*3 d*2 s*3 i*3 s*3
 CompositePreferences@26: s:Code d:PhiB d:PhiBCNE d:PhiBCNP d:PhiBCPP d:PhiV d d d d i i i d d d d d b:Shored d:MiddleRange d:SRLimit b d i d:MinLongSpacing d:MaxLongSpacing d:MinTransSpacing i:MaxStudsPerRow i i b d:DLLimit d:SLLimit d:LLLimit d:TLLimit d:CreepFactor d:DLCamber d:MinDepthForCamber d:MinWebThickForCamber d:MinSpanForCamber d:CamberIgnore d:CamberElMin d:CamberAbsMax d:CamberRelMax d:CamberInterval b:CamberRoundDown d d d d d d d:VibLL b:ConsiderFreq d:MinFreq b:ConsiderDamp d:InherentDamp i:VibrationCriterion i:OccupancyCategory d:DampingRatio d:P0 d:Q d:WalkingAccelerationLimit i:RhythmicActivity i:AffectedOccupancyCategory d:RhythmicAccelerationLimit d:UpperStepFrequency d:LowerStepFrequency i:NumberFrequencies i:EquipmentCategory d:VibVelocityLimit i:WalkingSpeed d:SensVibFL d:SensVibFU d:SensVibFStep d:SensVibGamma b:OptimizePrice d:SteelPrice d:ConnectorPrice d:CamberPrice d d d d d d b b b b b b d d b*13
 CompositePreferences@25: s d*9 i*3 d*5 b d*3 i b*2 i b d*2 b*2 d i*6 b*2 i*6 b*3 d*9 i b*5 d*6 i b*2 i d i*2 d*4 i*2 d*3 i*2 d i d*4 i b*2 i*4 b*3 d*6 b i*2 b*2 i*6
 CompositePreferences@18: s:Code d*9 i*4 d*6 b d*3 i b*2 i b d*2 b*2 d i*5 d*13 i b*5 d*7 i b*2 i d i*2 d*2 i*2 d*3 i*2 d i d*4 i b*2 i*4 b*3 d*6 i d i b*2 i*7 b
+CompositePreferences@20: s d*9 i*4 d*6 b d*3 b d i d*3 i*5 d*13 b d*7 b d b d i*2 d*2 i*2 d*3 i*2 d i d*4 b d*9 b*6 d*2 i b*2   # AISC 360-16, 643 bytes in WSP-0070 (Laheq models saved by ETABS 21.2, format 21.20, Ehab 2026-12-14)
 CompositePreferences@19: s d*9 i*4 d*6 b d*3 i b*2 i*7 b i*8 b*3 i*4 b*3 d*9 i b*5 d*7 i b*2 i d i*2 d*2 i*2 d*3 i*2 d i d*4 i b*2 i*2 b*3 d*7 b i*2 b*2 i*4 b
 CompositePreferences.19.14@19: s d*9 i*4 d*6 b d*3 i b*2 i*7 b i*8 b*3 i*4 b*3 d*9 i b*5 d*7 i b*2 i d i*2 d*2 i*2 d*3 i*2 d i d*4 i b*2 i*2 b*3 d*7 b i*2 b*2 i*4   # ETABS 20.0: the byte that ends format 19 elsewhere is the flag of the composite overwrites list after it (Section.19.14@8)
 CompositeOverwrite@16: s:Guid x932   # kept byte for byte: 1,719 in HC1 MICE R135, each 993 bytes from one name to the next (Ehab 2026-12-14)
 SpandrelOverwrite@3: s:Name i i:StoryNumber i:SpandrelNumber b i:Colour x220   # kept byte for byte after the colour: 27 in HC1 MICE R135 (Ehab 2026-12-14)
 CompositeColumnPreferences@4: s*2 i*4 d i*2 d*6 i*5 d*2 i*4 d*14 i*2 o:Eurocode4
+CompositeColumnPreferences@2: s*2 i*4 d i*2 d*6 i*5 d*2 i*4 d*14 i*2 o:Eurocode4   # as format 4 (Laheq models saved by ETABS 21.2, format 21.20, Ehab 2026-12-14)
 CompositeColumnPreferences@1: s*2 i*4 d i*2 d*6 i*5 d*2 i*4 d*14 i*3 d i d
-S_CompositeColumnPreferencesEurocode4@1: i*4 d*2 i d*8 i d i d*7
+S_CompositeColumnPreferencesEurocode4@1: i*4 d*2 i d*8 i d i d V2240(d*6)   # 175 bytes from the name in 21.x files, 48 more (six numbers) from ETABS 22.4 on (Laheq models saved by ETABS 21.2, format 21.20, Ehab 2026-12-14)
 WallPier@3: s:Guid s:Name b b
 WallSpandrel@3: s:Guid s:Name b i
 WallPreferences@11: s:Guid s:Code i*4 d:ImportanceFactor d:Rho d:SDS d:R d:Omega0 d:Cd d*3 i*4 d*8 i d*4 i d*4 i*2 d*4 i d*18 i*5 d*10 i*2 d*6 i d*24 i d*2 i*3 d*3 i d*2 i*3 d*4 i:NumCurves i:NumPoints d:PTMax d:PCMax d:IPMax d:IPMin d:UFLimit
@@ -300,6 +303,7 @@ WallOverwrite@5: s:Name i i:StoryNumber i:PierNumber b i:Colour d*5 i i d d i d 
 ChineseSpecialData@4: s i b i i b i*2 b*3 d i*6 d i*6 b
 ChineseStoryModifyData@2: i*5 L(i) i*5
 ConcreteSlabPreferences@16: s d*3 i d*3 i*2 d*3 i d*7 i*22 d i*6 d*8 i*3 d*16 i d*36 i d*3 i d*2 i*2 d*2 i*2 b*2 i*2 b*3 d*7 i*3 b i*2 b*2
+ConcreteSlabPreferences@14: s d*3 i d*3 i*2 d*3 i d*7 i*22 d i*6 d*8 i*3 d*16 i d*36 i d*3 i d*2 i*2 d*2 i*2 b*2 i*2 b*3 d*7 i*3 b i b*2   # the middle of format 16, the end of format 13 (Laheq models saved by ETABS 21.2, format 21.20, Ehab 2026-12-14)
 ConcreteSlabPreferences@13: s d*3 i d*3 i*2 d*3 i d*7 i*22 d i*6 d*3 i*3 d*16 i d*36 i d*3 i d*2 i*2 d*2 i*2 b*2 i*2 b*3 d*7 i*3 b i b*2
 ConcreteSlabPreferences@8: s:Code d*3 i d*3 i*2 d*3 i d*7 i*22 d i*6 d*3 i*3 d*15 i d*35 i d*3 i d*2 i*2 d*2 i*2 b*2 i*2 b*3 d*7 i*11 b*3
 SelectedStoryList.23.05@1: i L(o:SelectedStory) d b*5   # ETABS 23.2: a count, then the stories when some are chosen (A36 saved by 23.2); the byte after it is section 8's floor vibration list (Q02)
@@ -368,7 +372,7 @@ AAreabject@1: s:Name b i L(i) b b L(b) L(b) L(b) i s:Layer b i i L(o:CurveData) 
 ATextObject@1: b s:Name b s:Text L(i) L(i) b*65 d b*9 o:Extended o:Extended b b i b*10 b i b i b*5 s s:Layer o:Extended i i   # SAFE's text objects (105 in RA00-B2, 2026-12-04)
 Display@2: i d:X d:Y d:Z b*20 s s b i i b*28
 Snap XYZ@1: d:X d:Y d:Z s:Layer i i
-Section@3: L(o) L(o) L(o) L(o) L(o) L(o) L(o) L(o) L(o)
+Section@3: L(o) L(o) L(o) L(o) L(o) L(o) L(o) L(o) V2240(L(o))   # the ninth list is written from ETABS 22.4 on; 21.x files have eight (Laheq models saved by ETABS 21.2, format 21.20, Ehab 2026-12-14)
 Section.20.01@3: L(o) L(o) L(o) L(o) L(o) L(o) L(o) L(o)
 Section.19.04@3: L(o) L(o) L(o) L(o) L(o) L(o) L(o) L(o)
 PointName@1: s:Guid s:Name b b:Selected d:X d:Y d:DZ b b b b b
@@ -410,6 +414,7 @@ HingeOverwrite@3: b d b b d
 HingeOverwrite@2: b d b d
 HingeProperty.23.05@10: d d d:0.1 d:1.0 i i d:0.1 d:1.0 o:ASCE4123 o:ASCE4117 o:ASCE4113 o:Caltrans d*5 o:BRB b d o:Degrading b d d b   # a hinge assigned to a frame ends here (edits4/410), its frame hinge record keeps the rest; ETABS 23.2 files: one byte fewer, the owner frame or area keeps it after its own fields (edits2/36)
 HingeProperty@10: d d d:0.1 d:1.0 i i d:0.1 d:1.0 o:ASCE4123 o:ASCE4117 o:ASCE4113 o:Caltrans d*5 o:BRB b d o:Degrading b d d b d d b i i d i b b
+HingeProperty@9: d d d:0.1 d:1.0 i i d:0.1 d:1.0 o:ASCE4117 o:ASCE4113 o:Caltrans d*5 o:BRB b d o:Degrading b d d b d d b i i d i b b   # format 10 without the ASCE 41-23 part (Laheq models saved by ETABS 21.2, format 21.20, Ehab 2026-12-14)
 HingeASCE4123@1: i*2 d*9 i d*7 i d i d i d i d i b*2 d*4 b d*3 i b d i b*3 i*3 b*2 d b*3
 HingeASCE4117@5: i*2 d*7 i d*3 i d*2 i*2 b d*5 i d*4 i d*2 i b d i d b d
 HingeASCE4113@3: i*2 d*6 i d*4 i d*2 i b i d i*3 b d i d b
@@ -440,6 +445,7 @@ ShellEdgeRelease@1: b Z(N(b) L(b) d d d d b b b) Y(b)
 ShellTemperatureLoad@2: b i:Shell i:LoadPattern i i i i d:T d d s:Guid
 ShellNonUniformLoad@2: b i:Shell i:LoadPattern i i d:A d:B d:C d:D i:Dir i:Restriction s:Guid
 Shell@30: s:Guid s:Name i:AreaBay i:Story i i:NumPoints L(i) L(o) b b b i:Kind i:BayList i d d b i:Opening d:Angle i M(d) L(d) d*5 i:Section i i d i i i:Diaphragm i i:Pier i i i i i b*4 d i i i:WallMesh i i b*6 L(i) b*4 L(i) L(b) L(b) i i i o:Modifiers o:Mass o:RebarRatio b o:Hinge b o:WallHinge b:LoadSet b b b L(o) b L(o) L(o) b*13 i i:NumMeshPoints L(o) i:NumMeshElements L(o) o:WallReinforcement o:Legs o:LegMaterials V2001(i) L(d):LegMaterialValues i:InsertionTop i L(o) b L(o) d*6 b b b L(o):SlabDesignData b*57 g:SlabDesign
+G_62d90d52_de5c_423a_a7b1_ed30a2599826@1: (i i i s:Guid s:Guid)*2   # a frame's auto mesh record: two items of three numbers and two GUIDs (one per frame in L04-A05 CHP-0014 and Boutique WSP-0003) (Laheq models saved by ETABS 21.2, format 21.20, Ehab 2026-12-14)
 G_45fd7830_79d6_4613_8ba5_bbc84ba41b9b@1: i s:Guid b g
 G_19f8b16d_8238_4c68_9c16_2ab5e4ecb4e3@1: i s:Guid i i i d d d d i i b
 Shell@29: s:Guid s:Name i:AreaBay i:Story i i:NumPoints L(i) L(o) b b b i:Kind i:BayList i d d b i:Opening d:Angle i M(d) L(d) d*5 i:Section i i d i i i:Diaphragm i i:Pier i i i i i b*4 d i i i:WallMesh i i b*6 L(i) b*4 L(i) L(b) L(b) i i i o:Modifiers o:Mass o:RebarRatio b o:Hinge o:WallHinge b:LoadSet b b b L(o) b L(o) L(o) b*13 i i:NumMeshPoints L(o) i:NumMeshElements L(o) o:WallReinforcement o:Legs o:LegMaterials V2001(i) L(d):LegMaterialValues i:InsertionTop i L(o) b L(o) d*6 b b b L(o):SlabDesignData b*57
