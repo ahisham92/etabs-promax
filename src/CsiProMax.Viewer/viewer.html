@@ -16583,7 +16583,7 @@ async function hmSapMaterial(m, after, copy, preset, options) {
           <div style="display:flex;gap:8px"><fieldset style="margin:0;flex:1"><legend>Material Type</legend><input class="grey" readonly value="${esc(sapMatTypeName(st.type))}"></fieldset><fieldset style="margin:0;flex:1"><legend>Symmetry Type</legend><input class="grey" readonly value="${sym}"></fieldset></div>
           <div style="display:flex;gap:8px">${weight}${unitsBox}</div>${otherBox}
           <fieldset style="margin:0"><legend>Advanced Material Property Data</legend><div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">
-            <button id="mNl">Uniaxial Nonlinear Data...</button><button id="mDamp">Material Damping Properties...</button><button id="mCoup" disabled title="Not yet read from SAP2000">Coupled Nonlinear Data...</button><button id="mTime">Time Dependent Properties...</button></div></fieldset></div></div>`,
+            <button id="mNl">Uniaxial Nonlinear Data...</button><button id="mDamp">Material Damping Properties...</button><button id="mCoup">Coupled Nonlinear Data...</button><button id="mTime">Time Dependent Properties...</button></div></fieldset></div></div>`,
       [["OK", okFn], ["Cancel"]], {width: 640})
     : dialog("Material Property Data", `<fieldset><legend>General Data</legend><div class="g2">
         <span>Material Name and Display Color</span><span style="display:flex;gap:6px"><input id="mN" style="flex:1" value="${esc(st.name)}"><button id="mCol" title="Display Color" style="width:22px;padding:0"></button></span>
@@ -16611,6 +16611,23 @@ async function hmSapMaterial(m, after, copy, preset, options) {
     q(d, "#mNl").onclick = () => hmMaterialNonlinear(st.type, st, V, row, setRow, pd, st.name);
     q(d, "#mDamp").onclick = () => hmTableForm("Material Damping Properties", "Damping Parameters", [["ModalRatio", "Modal Damping Ratio", "num", "Modal Damping"], ["VisMass", "Mass Coefficient", "num", "Viscous Proportional Damping"], ["VisStiff", "Stiffness Coefficient", "num", "Viscous Proportional Damping"]], row, setRow, "", st.name);
     q(d, "#mTime").disabled = st.type !== "Concrete"; q(d, "#mTime").onclick = () => hmMaterialTime(st, row, setRow, pd, st.name);
+    // Coupled Nonlinear Material Data (SAP2000 26.3, P4 2026-12-14, pictured): concrete "Modified Darwin-Pecknold Concrete" or
+    // None, steel "Von Mises" or None, kept as CoupModType in the type's data row as P4 saved CPM-COUP and CPM-TD. None's word
+    // is not in a save yet, so it is refused by name.
+    const coupT = st.type === "Concrete" ? "Concrete Data" : st.type === "Steel" ? "Steel Data" : null;
+    q(d, "#mCoup").disabled = !coupT;
+    q(d, "#mCoup").onclick = () => {
+      const word = st.type === "Concrete" ? "Modified Darwin-Pecknold" : "Von Mises", label = st.type === "Concrete" ? "Modified Darwin-Pecknold Concrete" : "Von Mises";
+      const c = dialog("Coupled Nonlinear Material Data", `<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+        <fieldset style="margin:0"><legend>Material Name</legend><input class="grey" readonly value="${esc(st.name)}"></fieldset><fieldset style="margin:0"><legend>Material Type</legend><input class="grey" readonly value="${esc(st.type)}"></fieldset>
+        <fieldset style="margin:0"><legend>Coupled Modeling Type</legend><label style="display:block"><input type="radio" name="cpT" value="1" checked> ${esc(label)}</label><label style="display:block"><input type="radio" name="cpT" value="0"> None</label></fieldset>
+        <fieldset style="margin:0"><legend>Units</legend><input class="grey" readonly value="${esc(Object.values(hmU()).join(", "))}"></fieldset></div>`,
+        [["OK", c => {
+          if (q(c, "input[name=cpT]:checked").value === "0") return formError(c, "SAP2000's word for None in CoupModType is not in a SAP2000 save yet: keep " + label + " for now."), false;
+          setRow(coupT, {...row(coupT), CoupModType: word});
+        }], ["Cancel"]], {width: 520});
+      return c;
+    };
   }
   st.row = row; st.setRow = setRow; st.notes = notes; st.pd = pd; st.done = done; d._st = st;
   return d;

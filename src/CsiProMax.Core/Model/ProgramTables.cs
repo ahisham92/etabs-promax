@@ -20,7 +20,7 @@ public static class ProgramTables
         ["Aluminum Data"] = ["AlumType", "Alloy", "Fcy", "Fty", "Ftu", "Fsu", "SSHysType"],
         ["Basic Mechanical Properties"] = ["DensityType", "UnitWeight", "UnitMass", "E1", "E2", "E3", "G12", "G13", "G23", "U12", "U13", "U23", "U14", "U24", "U34", "U15", "U25", "U35", "U45", "U16", "U26", "U36", "U46", "U56", "A1", "A2", "A3", "A12", "A13", "A23"], // the couplings: SAP2000 26.3 CPM-ANI (P4 2026-12-14),
         ["Coldformed Data"] = ["Fy", "Fu", "SSHysType"],
-        ["Concrete Data"] = ["Fc", "eFc", "LtWtConc", "LtWtFact", "IsUserFr", "UserFr", "SSCurveOpt", "SSHysType", "SFc", "SCap", "FinalSlope", "FAngle", "DAngle", "TimeType", "TimeE", "EFact", "TimeCreep", "CreepFact", "TimeShrink", "ShrinkFact", "CreepType", "CreepTerms"],
+        ["Concrete Data"] = ["Fc", "eFc", "LtWtConc", "LtWtFact", "IsUserFr", "UserFr", "SSCurveOpt", "SSHysType", "SFc", "SCap", "FinalSlope", "FAngle", "DAngle", "TimeType", "TimeE", "EFact", "TimeCreep", "CreepFact", "TimeShrink", "ShrinkFact", "CreepType", "CreepTerms", "CoupModType"], // CoupModType: SAP2000 26.3 P4 CPM-COUP (2026-12-14)
         ["Damping Parameters"] = ["ModalRatio", "VisMass", "VisStiff"],
         ["General"] = ["Type", "SymType", "Grade", "Color", "GUID", "Notes"],
         ["Hysteresis Parameters - BRB Hardening"] = ["IsSymmetric", "TensHardFac", "TensMaxPDef", "TensAccPDef", "TensProAcc", "CompHardFac", "CompMaxPDef", "CompAccPDef", "CompProAcc"],
@@ -30,7 +30,7 @@ public static class ProgramTables
         ["Masonry Data"] = ["Fm", "SSCurveOpt", "SSHysType", "SFm", "SCap", "FinalSlope", "FAngle", "DAngle"],
         ["Other Data"] = ["SSHysType", "FAngle", "DAngle"],
         ["Rebar Data"] = ["Fy", "Fu", "Fye", "Fue", "SSCurveOpt", "SSHysType", "SHard", "SCap", "FinalSlope"],
-        ["Steel Data"] = ["Fy", "Fu", "Fye", "Fue", "SSCurveOpt", "SSHysType", "SHard", "SMax", "SRup", "FinalSlope"],
+        ["Steel Data"] = ["Fy", "Fu", "Fye", "Fue", "SSCurveOpt", "SSHysType", "SHard", "SMax", "SRup", "FinalSlope", "CoupModType"], // CoupModType: P4 CPM-TD
         ["Tendon Data"] = ["Fy", "Fu", "SSCurveOpt", "SSHysType", "FinalSlope"],
         ["Time Dependence - ACI 209R-92"] = ["RelHumid", "ShrinkStart", "A", "Beta", "CuringType", "Slump", "FineAgg", "AirContent", "CementCont"],
         ["Time Dependence - AS 3600-2009"] = ["CompFactA", "CompFactB", "CreepCoeff", "Environment", "DryShrink"],
@@ -47,7 +47,7 @@ public static class ProgramTables
     };
 
     /// <summary>Fields only SAP2000's table has (its Expected Concrete Compressive Strength): ETABS and SAFE are not given them.</summary>
-    public static readonly IReadOnlyDictionary<string, string[]> SapOnlyFields = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase) { ["Concrete Data"] = ["eFc"] };
+    public static readonly IReadOnlyDictionary<string, string[]> SapOnlyFields = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase) { ["Concrete Data"] = ["eFc", "CoupModType"], ["Steel Data"] = ["CoupModType"] };
 
     /// <summary>A material table row without the fields only SAP2000 has.</summary>
     public static Dictionary<string, string> WithoutSapOnly(string table, IReadOnlyDictionary<string, string> row)

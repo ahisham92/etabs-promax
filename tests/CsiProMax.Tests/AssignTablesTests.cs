@@ -265,6 +265,21 @@ static class AssignTablesTests
             var write2 = S2kWriter.Write(back, "ortho2.s2k").Text;
             Check(write2.Contains("SymType=Orthotropic") && write2.Contains("E3=10000000") && write2.Contains("A3=0.00003"), "read back and written again, still orthotropic with its values");
         });
+        yield return ("SAP2000 Coupled Nonlinear Material Data: the coupled modeling type goes into the .s2k as P4 saved it (CPM-COUP concrete Modified Darwin-Pecknold, CPM-TD steel Von Mises, 2026-12-14)", () =>
+        {
+            var link = Frame();
+            var m = link.Model;
+            m.Target = "sap2000";
+            Run(link, "define_material_data", new { name = "CPM-COUP", type = "Concrete", values = new Dictionary<string, object> { ["WEIGHTPERVOLUME"] = 25, ["E"] = 30000000, ["U"] = 0.2, ["A"] = 1e-5, ["FC"] = 30000 },
+                tables = new Dictionary<string, object> { ["Concrete Data"] = new[] { new Dictionary<string, string> { ["CoupModType"] = "Modified Darwin-Pecknold" } } } });
+            Run(link, "define_material_data", new { name = "CPM-VM", type = "Steel", values = new Dictionary<string, object> { ["WEIGHTPERVOLUME"] = 77, ["E"] = 200000000, ["U"] = 0.3, ["A"] = 1.17e-5, ["FY"] = 345000, ["FU"] = 450000 },
+                tables = new Dictionary<string, object> { ["Steel Data"] = new[] { new Dictionary<string, string> { ["CoupModType"] = "Von Mises" } } } });
+            var text = S2kWriter.Write(m, "coup.s2k").Text.Replace(" _\n", " ");
+            Check(System.Text.RegularExpressions.Regex.IsMatch(text, @"Material=CPM-COUP\s+Fc=[^\n]*CoupModType=""Modified Darwin-Pecknold"""), "concrete: " + text.Split('\n').FirstOrDefault(l => l.Contains("Material=CPM-COUP   Fc")));
+            Check(System.Text.RegularExpressions.Regex.IsMatch(text, @"Material=CPM-VM\s+Fy=[^\n]*CoupModType=""Von Mises"""), "steel: " + text.Split('\n').FirstOrDefault(l => l.Contains("Material=CPM-VM   Fy")));
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            Check(html.Contains("dialog(\"Coupled Nonlinear Material Data\"") && !html.Contains("id=\"mCoup\" disabled"), "the Coupled Nonlinear Data button opens SAP2000's form");
+        });
         yield return ("SAP2000 Material Property Options: an anisotropic material goes into the .s2k as SAP2000 26.3 saved CPM-ANI (P4 2026-12-14), every coupling in its order", () =>
         {
             var link = Frame();
