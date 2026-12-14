@@ -21112,20 +21112,24 @@ async function hmSapGridSystems() {
     return d;
   };
   // Define Grid System Data for one system.
-  const gridData = (sys, fresh) => {
+  const gridData = (sys, fresh, cylNow) => {
     const u = hmU(), global = sys === "GLOBAL";
+    // A cylindrical system (Quick Grid Lines' Cylindrical tab): R and T lines (T in degrees) in place of X and Y, kept as
+    // SAP2000's Grid Lines rows with AxisDir R / T and the system's Type Cylindrical (words to confirm on tonight's saves).
+    let cyl = !global && (cylNow !== undefined ? cylNow : /cyl/i.test((find(sys) || {}).Type || ""));
+    const ax = dir => cyl ? ({X: "R", Y: "T"}[dir] || dir) : dir;
     const mk = (id, at, extra) => Object.assign({id: String(id), at: +at, type: "Primary", visible: true, bubble: "End", color: "Gray8Dark"}, extra || {});
     const T = {X: [], Y: [], Z: []};
     if (global) {
       defs.grids.filter(g => g.direction === "X" || g.direction === "Y").sort((a, b) => a.coordinate - b.coordinate).forEach(g => T[g.direction].push(mk(g.label, g.coordinate, {visible: g.visible !== false, bubble: g.bubble || (g.direction === "Y" ? "Start" : "End")})));
       let z = (defs.base || {}).elevation || 0; T.Z.push(mk((defs.base || {}).name || "Base", z, {was: (defs.base || {}).name, base: true}));
       (defs.stories || []).forEach(st => { z += +st.height; T.Z.push(mk(st.name, +z.toFixed(6), {was: st.name})); });
-    } else gl.filter(r => r.CoordSys === sys).forEach(r => { const dir = (r.AxisDir || "X").toUpperCase(); if (T[dir]) T[dir].push(mk(r.GridID, r.XRYZCoord, {type: r.LineType || "Primary", visible: !/^no/i.test(r.Visible || ""), bubble: r.BubbleLoc || "End", color: r.LineColor || "Gray8Dark"})); });
+    } else gl.filter(r => r.CoordSys === sys).forEach(r => { const dir = ({R: "X", T: "Y"})[(r.AxisDir || "X").toUpperCase()] || (r.AxisDir || "X").toUpperCase(); if (T[dir]) T[dir].push(mk(r.GridID, r.XRYZCoord, {type: r.LineType || "Primary", visible: !/^no/i.test(r.Visible || ""), bubble: r.BubbleLoc || "End", color: r.LineColor || "Gray8Dark"})); });
     if (!global && fresh && !T.X.length) { [0, 1, 2, 3].forEach(i => { T.X.push(mk(String.fromCharCode(65 + i), i * 6)); T.Y.push(mk(i + 1, i * 6, {bubble: "Start"})); }); [0, 1, 2, 3, 4].forEach(i => T.Z.push(mk("Z" + (i + 1), i * 3))); }
     const was = JSON.stringify(T);
     let spacing = false, pick = {X: -1, Y: -1, Z: -1};
     const gs = defs.grid_system || {};
-    const table = dir => `<fieldset style="margin:0 0 6px"><legend>${dir} Grid Data</legend><div style="display:flex;gap:10px;align-items:flex-start"><div style="flex:1;height:120px;overflow:auto;border:1px solid #888;background:#fff"><table class="list hmgrid" id="sg${dir}" style="width:100%"></table></div>
+    const table = dir => `<fieldset style="margin:0 0 6px"><legend id="sgL${dir}">${ax(dir)} Grid Data</legend><div style="display:flex;gap:10px;align-items:flex-start"><div style="flex:1;height:120px;overflow:auto;border:1px solid #888;background:#fff"><table class="list hmgrid" id="sg${dir}" style="width:100%"></table></div>
       <div style="display:flex;flex-direction:column;gap:6px;margin-top:20px"><button data-add="${dir}" style="width:60px">Add</button><button data-del="${dir}" style="width:60px">Delete</button></div></div></fieldset>`;
     const d = dialog("Define Grid System Data", `<div style="display:flex;gap:12px"><div style="flex:1">
         <div style="display:flex;justify-content:space-between;align-items:center;padding:4px 10px 8px"><b>System Name</b><input value="${esc(sys)}" disabled style="width:220px"></div>
@@ -21148,12 +21152,16 @@ async function hmSapGridSystems() {
             if (!j2.ok) { formError(d, j2.error); return false; }
           }
         } else {
-          const rows = ["X", "Y", "Z"].flatMap(dir => T[dir].map(g => ({CoordSys: sys, AxisDir: dir, GridID: g.id.trim(), XRYZCoord: String(g.at), LineType: g.type, LineColor: g.color, Visible: g.visible ? "Yes" : "No", BubbleLoc: g.bubble, AllVisible: q(d, "#sgH").checked ? "No" : "Yes", BubbleSize: String(bubble || "")})));
+          if (cyl !== /cyl/i.test((find(sys) || {}).Type || "")) {
+            const was = find(sys) || {Name: sys, X: "0", Y: "0", Z: "0", AboutZ: "0", AboutY: "0", AboutX: "0"}, r = {...was, Type: cyl ? "Cylindrical" : "Cartesian"};
+            const jc = await hmRun("define_table_rows", {table: "Coordinate Systems", name: sys, rows: [r]}, true); if (!jc.ok) { formError(d, jc.error); return false; }
+          }
+          const rows = ["X", "Y", "Z"].flatMap(dir => T[dir].map(g => ({CoordSys: sys, AxisDir: ax(dir), GridID: g.id.trim(), XRYZCoord: String(g.at), LineType: g.type, LineColor: g.color, Visible: g.visible ? "Yes" : "No", BubbleLoc: g.bubble, AllVisible: q(d, "#sgH").checked ? "No" : "Yes", BubbleSize: String(bubble || "")})));
           const j = await hmRun("define_table_rows", {table: "Grid Lines", name: sys, rows}, true); if (!j.ok) { formError(d, j.error); return false; }
         }
         again();
       }, true], ["Cancel"]], {width: 860});
-    const cols = dir => `<tr><th>Grid ID</th><th>${spacing ? "Spacing" : "Ordinate"} (${u.l})</th><th>Line Type</th><th>Visible</th><th>Bubble Loc</th>${dir === "Z" ? "" : "<th>Grid Color</th>"}</tr>`;
+    const cols = dir => `<tr><th>Grid ID</th><th>${spacing ? "Spacing" : "Ordinate"} (${cyl && dir === "Y" ? "deg" : u.l})</th><th>Line Type</th><th>Visible</th><th>Bubble Loc</th>${dir === "Z" ? "" : "<th>Grid Color</th>"}</tr>`;
     const paint = dir => {
       const L = T[dir];
       q(d, "#sg" + dir).innerHTML = cols(dir) + L.map((g, i) => `<tr data-i="${i}" class="${i === pick[dir] ? "on" : ""}"><td><input data-k="id" value="${esc(g.id)}"></td><td><input data-k="at" type="number" step="any" value="${spacing ? (i + 1 < L.length ? +(L[i + 1].at - g.at).toFixed(6) : 0) : g.at}"></td>
@@ -21171,6 +21179,12 @@ async function hmSapGridSystems() {
     const read = () => {};
     const draw = () => {
       const c = q(d, "#sgP"), x = c.getContext("2d"); x.clearRect(0, 0, c.width, c.height);
+      if (cyl) { // rings at the radii, rays at the angles
+        const rm = Math.max(...T.X.map(g => g.at), 1e-9), sc = 65 / rm; x.strokeStyle = "#888";
+        T.X.forEach(g => { x.beginPath(); x.arc(80, 75, Math.max(g.at * sc, 0.5), 0, 2 * Math.PI); x.stroke(); });
+        T.Y.forEach(g => { const t = g.at * Math.PI / 180; x.beginPath(); x.moveTo(80, 75); x.lineTo(80 + 65 * Math.cos(t), 75 - 65 * Math.sin(t)); x.stroke(); });
+        return;
+      }
       const xs = T.X.map(g => g.at), ys = T.Y.map(g => g.at); if (!xs.length || !ys.length) return;
       const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), sc = Math.min(130 / ((x1 - x0) || 1), 120 / ((y1 - y0) || 1));
       x.strokeStyle = "#888"; x.lineWidth = 1;
@@ -21184,7 +21198,7 @@ async function hmSapGridSystems() {
     d.querySelectorAll("[data-del]").forEach(b => b.onclick = () => { const dir = b.dataset.del; if (pick[dir] < 0) return; T[dir].splice(pick[dir], 1); pick[dir] = -1; paint(dir); draw(); });
     q(d, "#sgC").onclick = () => { ["X", "Y", "Z"].forEach(dir => T[dir].forEach(g => g.color = "Gray8Dark")); ["X", "Y", "Z"].forEach(paint); };
     q(d, "#sgR").onclick = () => { ["X", "Y", "Z"].forEach(dir => T[dir].sort((a, b) => a.at - b.at)); ["X", "Y", "Z"].forEach(paint); draw(); };
-    q(d, "#sgQ").onclick = () => quick(sys, T, () => { ["X", "Y", "Z"].forEach(paint); draw(); });
+    q(d, "#sgQ").onclick = () => quick(sys, T, c => { if (c !== undefined) { cyl = c; ["X", "Y"].forEach(dir => q(d, "#sgL" + dir).textContent = ax(dir) + " Grid Data"); } ["X", "Y", "Z"].forEach(paint); draw(); });
     ["X", "Y", "Z"].forEach(paint); draw();
     return d;
   };
@@ -21199,11 +21213,17 @@ async function hmSapGridSystems() {
       [["OK", d => {
         const n = id => Math.max(1, Math.min(200, parseInt(q(d, id).value) || 1)), f = id => parseFloat(q(d, id).value) || 0;
         const line = (dir, i, at) => ({id: dir === "X" ? String.fromCharCode(65 + i % 26) + (i >= 26 ? Math.floor(i / 26) : "") : dir === "Y" ? String(i + 1) : "Z" + (i + 1), at: +at.toFixed(6), type: "Primary", visible: true, bubble: dir === "Y" ? "Start" : "End", color: "Gray8Dark"});
-        if (q(d, "#qgY").style.display !== "none") { formError(d, "The model's grids are Cartesian: a cylindrical grid is kept only in SAP2000 itself for now."); return false; }
+        if (q(d, "#qgY").style.display !== "none") {
+          // GLOBAL's X and Y lines are the Engine's own grid (its plans and objects work on them), which is Cartesian.
+          if (sys === "GLOBAL") { formError(d, "GLOBAL's grid lines are the model's plan grid, which the Engine keeps Cartesian: add a new system (Add New System...) for a cylindrical grid."); return false; }
+          const cl = (k, i, at) => ({id: k + (i + 1), at: +at.toFixed(6), type: "Primary", visible: true, bubble: "End", color: "Gray8Dark"});
+          T.X = Array.from({length: n("#qrN")}, (_, i) => cl("R", i, f("#qr0") + i * f("#qrS"))); T.Y = Array.from({length: n("#qtN")}, (_, i) => cl("T", i, f("#qt0") + i * f("#qtS")));
+          T.Z = Array.from({length: n("#qzzN")}, (_, i) => cl("Z", i, f("#qzz0") + i * f("#qzzS"))); done(true); return;
+        }
         T.X = Array.from({length: n("#qxN")}, (_, i) => line("X", i, f("#qx0") + i * f("#qxS"))); T.Y = Array.from({length: n("#qyN")}, (_, i) => line("Y", i, f("#qy0") + i * f("#qyS")));
         const zs = Array.from({length: n("#qzN")}, (_, i) => line("Z", i, f("#qz0") + i * f("#qzS")));
         if (sys === "GLOBAL") zs.forEach((z, i) => { if (T.Z[i]) { z.id = T.Z[i].id; z.was = T.Z[i].was; z.base = T.Z[i].base; } });
-        T.Z = zs; done();
+        T.Z = zs; done(sys === "GLOBAL" ? undefined : false);
       }], ["Cancel"]], {width: 300});
     d.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => { d.querySelectorAll("[data-tab]").forEach(x => x.classList.toggle("on", x === b)); q(d, "#qgC").style.display = b.dataset.tab === "c" ? "" : "none"; q(d, "#qgY").style.display = b.dataset.tab === "y" ? "" : "none"; });
     return d;
