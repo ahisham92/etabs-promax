@@ -209,7 +209,7 @@ Section@7: L(o) L(o):SectionCuts   # the section cuts after the groups (I08 of b
 SectionCut@1: s:Guid s:Name b i b i i d d b i d*6 b*5 o o M(d) d*6 b b b   # I08: CPM-SC, defined by group, for analysis, default location; the fields are not named yet
 Group@7: s:Name b:IsAll i:Color b b i:SteelDesign i:ConcreteDesign i i i i i b b i:NPoints L(i) i:NLines L(i) i:NAreas L(i) (i L(i))*9 s:Guid b*28
 Group@6: s:Name b:IsAll i:Color b b i:SteelDesign i:ConcreteDesign i i i i i b b i:NPoints L(i) i:NLines L(i) i:NAreas L(i) (i L(i))*9 s:Guid b*24
-Group@5: s:Name b:IsAll i:Color b b i:SteelDesign i:ConcreteDesign i i i i i b b i:NPoints L(i) i:NLines L(i) i:NAreas L(i) (i L(i))*9 s:Guid b*20
+Group@5: s:Name b:IsAll i:Color b b i:SteelDesign i:ConcreteDesign i i i i i b b i:NPoints L(i) i:NLines L(i) i:NAreas L(i) (i L(i))*9 s:Guid s b*19   # a text after the GUID ("~NothingString~" in a SAFE 20.1 model), one byte when empty as the 20 bytes before (the real SAFE 20.1 model on Ehab's PC, 20140721_KT_Level B1M Zone A4, 2026-12-14)
 Section@6: L(o) L(o) o L(o) o L(o) L(o) L(o) L(o) L(o) b L(o)
 WalkingVibration@3: b s:Name s:Guid b i:Color i i:Story i:ModesPerStep L(d):X L(d):Y d:Weight d:LoadFactor d:Frequency d:Speed d:Duration i d:UserThreshold b:ProgramModal i i:ModalCase i d:Damping d i   # Define > Walking Vibrations, one sample (H17 of batch H 2026-12-05)
 LoadPattern@4: s:Name s:Guid b i:Type i i i i i:AutoSeismic i:AutoWind i i i d b d d:SelfWeight d:PDeltaFactor i:NUserLateral L(i) b b b b b i
@@ -363,7 +363,7 @@ ConnFooting@0: &ConnHead i i b s:Grade i s:Concrete i d*13 b d*4 i
 ConnBeamBeam@0: &ConnHead &ConnPlateTail i
 ConnPlate@0: &ConnHead &ConnPlateTail i
 ConnPlateLast@0: &ConnHead &ConnPlateTail
-Section@11: s:SaveLog i:Footer h
+Section@11: s:SaveLog i:Footer s:Messages s:MessagesTime   # the analysis messages and their time after the footer: two empty texts (the two bytes read before as h) until the program writes some (the real SAFE 20.1 model on Ehab's PC, 20140721_KT_Level B1M Zone A4, 2026-12-14)
 ALayer@1: s:Name i:Colour b
 APointObject@1: s:Name b d:X d:Y d:Z i b b b L(b) L(b) i s:Layer o:Extended i i
 AExtendedData@1: b*20 L(s):Keys b b b L(d):Values b   # 26 bytes when empty; the i that was read here is its owner's (a SAFE text holds two of these side by side, RA00-B2 2026-12-04)

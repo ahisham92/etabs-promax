@@ -1012,6 +1012,7 @@ foreach (var (name, body) in Etabs20TargetTests.All()) Test(name, body);
 foreach (var (name, body) in Etabs20UniqueNameTests.All()) Test(name, body);
 foreach (var (name, body) in Etabs21DesignLayoutTests.All()) Test(name, body);
 foreach (var (name, body) in FieldNewerModelTests.All()) Test(name, body);
+foreach (var (name, body) in Safe20RealModelLayoutTests.All()) Test(name, body);
 foreach (var (name, body) in Etabs20TrapezoidTests.All()) Test(name, body);
 foreach (var (name, body) in LargeModelTests.All()) Test(name, body);
 foreach (var (name, body) in Etabs20FieldsTests.All()) Test(name, body);
