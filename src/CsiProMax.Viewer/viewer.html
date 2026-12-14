@@ -463,6 +463,7 @@ footer select{font-size:11.5px}
 #chatsend:hover:not(:disabled){background:var(--c-accent2)}
 @media (max-width:1000px){#explorer{display:none}#right{width:250px}#strip{display:none}}
 @media (max-width:700px){main{flex-direction:column}#right{width:auto;max-width:none;border-left:0;border-top:1px solid var(--line);height:36%}#tlist{display:none}}
+.idbT{border-collapse:collapse;background:#fff;font-size:12px}.idbT th,.idbT td{border:1px solid #c8c8c8;padding:1px 5px;white-space:nowrap}.idbT thead th{background:#f0f0f0;font-weight:normal;position:sticky;top:0}.idbT th[data-rh]{background:#f0f0f0;text-align:right;min-width:34px;cursor:default}.idbT th.on{background:#cfe3ff}.idbBar{display:flex;align-items:center;gap:2px;margin:4px 0}.idbBar button{min-width:26px;padding:1px 3px}
 </style>
 </head>
 <body data-prog="etabs">
@@ -4814,21 +4815,26 @@ function etrTablePlace(name, t) {
 let etrPicked = new Set(), etrPatSel = null, etrCaseSel = null, etrFormatFile = null;
 const etrFmt = {}; // per table: field order, visible, alignment, repeat at split, force split after, filter and sort
 function etrAllTables() { if (!tables || !Object.keys(tables).length) fillTables(); return tables; }
-function etrChooseTables() {
-  const all = etrAllTables(), names = Object.keys(all).sort();
+// ed: Edit > Interactive Database's Choose Tables for Interactive Editing (pictures Interactive Database/Choose Tables
+// for Interactive Editing, Choose Tables Edit menu): the model's editable tables, Selection Only, Show All Fields,
+// Expose All Input Tables (tables with no rows shown too), Show Named Set..., and OK opens Interactive Database Editing.
+function etrChooseTables(ed) {
+  const PK = ed ? eteIdbPicked : etrPicked;
+  const all = ed ? Object.fromEntries(ed.names.map(n => [n, {name: n, rows: new Array(ed.counts.get(n) || 0)}])) : etrAllTables(), names = Object.keys(all).sort();
   const pats = (P.model.load_patterns || []).map(p => typeof p === "string" ? p : p.name).filter(Boolean);
   const cases = [...new Set(Object.values(P.tables).flatMap(t => tableCases(t).map(c => casePart(c).base)))].sort();
   if (!etrPatSel) etrPatSel = new Set(pats); if (!etrCaseSel) etrCaseSel = new Set(cases);
-  const hasRes = Object.values(P.tables).some(t => t.from !== "input" && t.rows && t.rows.length);
+  const hasRes = !ed && Object.values(P.tables).some(t => t.from !== "input" && t.rows && t.rows.length);
   const d = dialog("Choose Tables for Display", `<div class="etrCT"><div class="etrMenu"><button data-m="edit">Edit</button></div>
     <div class="etrCTb"><div class="etrTree" id="ctT"></div>
       <div class="etrCTr"><fieldset><legend>Load Patterns (Model Def.)</legend><button id="ctP">Select Load Patterns...</button><div id="ctPn"></div></fieldset>
         ${hasRes ? `<fieldset><legend>Load Cases (Results)</legend><button id="ctC">Select Load Cases...</button><div id="ctCn"></div></fieldset>` : ""}
-        <fieldset><legend>Options</legend><label><input type="checkbox" id="ctSel" ${sel.size || selJ.size ? "" : "disabled"}>Selection Only</label><label><input type="checkbox" id="ctUsed">Show if Used in Model</label><label><input type="checkbox" id="ctUnf">Show Unformatted</label></fieldset>
-        <fieldset><legend>Named Sets</legend><button id="ctNS" disabled>Show Named Set...</button></fieldset>
+        <fieldset><legend>Options</legend><label><input type="checkbox" id="ctSel" ${sel.size || selJ.size ? "" : "disabled"}>Selection Only</label>${ed ? `<label><input type="checkbox" id="ctAll" disabled>Show All Fields</label><label><input type="checkbox" id="ctExp">Expose All Input Tables</label>` : `<label><input type="checkbox" id="ctUsed">Show if Used in Model</label><label><input type="checkbox" id="ctUnf">Show Unformatted</label>`}</fieldset>
+        <fieldset><legend>Named Sets</legend><button id="ctNS" ${ed ? "" : "disabled"}>Show Named Set...</button></fieldset>
         <span></span><div class="etrOkC"><button id="ctOK" class="primary" disabled>OK</button><button id="ctCa">Cancel</button></div></div></div>
-    <div class="etrCTf"><button id="ctFF">Table Format File...</button><span id="ctFn">Current Table Format File:  ${esc(etrFormatFile ? etrFormatFile.name : "None - Program Default")}</span></div></div>`, [], {width: 760});
-  const used = () => q(d, "#ctUsed").checked;
+    ${ed ? `<div class="etrCTf"><span>Click the OK button to interactively edit the selected tables</span></div>` : `<div class="etrCTf"><button id="ctFF">Table Format File...</button><span id="ctFn">Current Table Format File:  ${esc(etrFormatFile ? etrFormatFile.name : "None - Program Default")}</span></div>`}</div>`, [], {width: 760});
+  if (ed) q(d, ".dt b").textContent = "Choose Tables for Interactive Editing";
+  const used = () => ed ? !q(d, "#ctExp").checked : q(d, "#ctUsed").checked;
   const tree = () => {
     const top = new Map();
     for (const n of names) { const t = all[n]; if (used() && !(t.rows && t.rows.length)) continue; const [a, b, c] = etrTablePlace(n, t);
@@ -4836,31 +4842,38 @@ function etrChooseTables() {
     // ETABS's own order of the branches (the rules' order), not the alphabet.
     const rank = (lvl, name) => { const i = etrTreeRules.findIndex(r => r[lvl] === name); return i < 0 ? 999 : i; };
     for (const [a, A] of top) { const As = new Map([...A.entries()].sort((x, y) => rank(1, x[0]) - rank(1, y[0]))); for (const [b, B] of As) As.set(b, new Map([...B.entries()].sort((x, y) => rank(2, x[0]) - rank(2, y[0])))); top.set(a, As); }
-    const box = (key, kids) => { const on = kids.filter(k => etrPicked.has(k)).length; return `<input type="checkbox" data-node="${esc(key)}" ${on && on === kids.length ? "checked" : ""} data-part="${on && on < kids.length ? 1 : 0}">`; };
+    const box = (key, kids) => { const on = kids.filter(k => PK.has(k)).length; return `<input type="checkbox" data-node="${esc(key)}" ${on && on === kids.length ? "checked" : ""} data-part="${on && on < kids.length ? 1 : 0}">`; };
     const leaves = m => m instanceof Map ? [...m.values()].flatMap(leaves) : m;
     // Drawn again at each tick: a branch the engineer opened or closed stays so, and the list keeps its place.
     const T = q(d, "#ctT"), was = new Map([...T.querySelectorAll("details")].map(x => [x.dataset.k, x.open])), scroll = T.scrollTop;
     const det = (k, open) => `<details data-k="${esc(k)}" ${(was.has(k) ? was.get(k) : open) ? "open" : ""}>`;
     T.innerHTML = etrTopOrder.filter(a => top.has(a)).map(a => { const A = top.get(a);
-      return `${det(a, true)}<summary>${box(a, leaves(A))}${a}</summary>${[...A.entries()].map(([b, B]) => `${det(a + "/" + b, true)}<summary>${box(a + "/" + b, leaves(B))}${esc(b)}</summary>${[...B.entries()].map(([c, list]) =>
-        `${det(a + "/" + b + "/" + c, false)}<summary class="blue">${box(a + "/" + b + "/" + c, list)}${esc(c)}</summary>${list.map(n => `<div class="leaf"><input type="checkbox" data-t="${esc(n)}" ${etrPicked.has(n) ? "checked" : ""}><span class="blue" data-tn="${esc(n)}">${esc(n)}</span></div>`).join("")}</details>`).join("")}</details>`).join("")}</details>`; }).join("");
+      return `${det(a, true)}<summary>${box(a, leaves(A))}${a}</summary>${[...A.entries()].map(([b, B]) => `${det(a + "/" + b, !ed)}<summary>${box(a + "/" + b, leaves(B))}${esc(b)}</summary>${[...B.entries()].map(([c, list]) =>
+        `${det(a + "/" + b + "/" + c, false)}<summary class="blue">${box(a + "/" + b + "/" + c, list)}${esc(c)}</summary>${list.map(n => `<div class="leaf"><input type="checkbox" data-t="${esc(n)}" ${PK.has(n) ? "checked" : ""}><span class="blue" data-tn="${esc(n)}">${esc(n)}</span></div>`).join("")}</details>`).join("")}</details>`).join("")}</details>`; }).join("");
     T.scrollTop = scroll;
     q(d, "#ctT").querySelectorAll("[data-part='1']").forEach(x => x.indeterminate = true);
-    q(d, "#ctT").querySelectorAll("summary input").forEach(x => { x.onclick = e => e.stopPropagation(); x.onchange = () => { const det = x.closest("details"); det.querySelectorAll("[data-t]").forEach(l => x.checked ? etrPicked.add(l.dataset.t) : etrPicked.delete(l.dataset.t)); tree(); }; });
-    q(d, "#ctT").querySelectorAll("[data-t]").forEach(x => x.onchange = () => { x.checked ? etrPicked.add(x.dataset.t) : etrPicked.delete(x.dataset.t); tree(); });
+    q(d, "#ctT").querySelectorAll("summary input").forEach(x => { x.onclick = e => e.stopPropagation(); x.onchange = () => { const det = x.closest("details"); det.querySelectorAll("[data-t]").forEach(l => x.checked ? PK.add(l.dataset.t) : PK.delete(l.dataset.t)); tree(); }; });
+    q(d, "#ctT").querySelectorAll("[data-t]").forEach(x => x.onchange = () => { x.checked ? PK.add(x.dataset.t) : PK.delete(x.dataset.t); tree(); });
     q(d, "#ctT").querySelectorAll("[data-tn]").forEach(x => x.onclick = () => { const c = x.previousElementSibling; c.checked = !c.checked; c.onchange(); });
-    q(d, "#ctOK").disabled = !etrPicked.size;
+    q(d, "#ctOK").disabled = !PK.size;
   };
   const counts = () => { q(d, "#ctPn").textContent = `${[...etrPatSel].filter(p => pats.includes(p)).length} of ${pats.length} Selected`; if (q(d, "#ctCn")) q(d, "#ctCn").textContent = `${[...etrCaseSel].filter(c => cases.includes(c)).length} of ${cases.length} Selected`; };
   // ETABS lists the patterns alphabetically (pictures Show Tables 4-5).
   const pickPats = () => etrSelectList("Select Load Patterns", pats.slice().sort((a, b) => a.localeCompare(b)), etrPatSel, s => { etrPatSel = s; counts(); });
   q(d, "#ctP").onclick = pickPats; if (q(d, "#ctC")) q(d, "#ctC").onclick = () => etrSelectList("Select Load Cases", cases, etrCaseSel, s => { etrCaseSel = s; counts(); });
-  q(d, "#ctUsed").onchange = tree;
+  if (ed) {
+    // Show All Fields is greyed until Expose All Input Tables is ticked (as pictured); Show Named Set... ticks a set's tables.
+    q(d, "#ctExp").onchange = () => { q(d, "#ctAll").disabled = !q(d, "#ctExp").checked; if (q(d, "#ctAll").disabled) q(d, "#ctAll").checked = false; tree(); };
+    const named = async at => { const sets = etdByName((await etdItems("DATABASE TABLE NAMED SETS")).lines); if (!sets.size) return hmSay("The model has no table named sets (Define > Table Named Sets).", true);
+      popMenu(at, [...sets.keys()].map(n => [n, () => { PK.clear(); for (const t of sets.get(n).filter(t => t[0] === "DBTABLESETTABLEKEY")) { const k = names.find(x => x.toLowerCase() === e2u(t[2]).toLowerCase()); if (k) PK.add(k); } tree(); }])); };
+    q(d, "#ctNS").onclick = e => named(e.target);
+    q(d, "[data-m=edit]").onclick = e => popMenu(e.target, [["Select Load Patterns...", pickPats], 0, ["Show Named Set...", () => named(q(d, "#ctNS"))]]);
+  } else q(d, "#ctUsed").onchange = tree;
   const pickFile = () => { const inp = document.createElement("input"); inp.type = "file"; inp.onchange = () => { const f = inp.files[0]; if (!f) return; f.text().then(txt => { try { const j = JSON.parse(txt); Object.assign(etrFmt, j.formats || {}); etrFormatFile = {name: f.name}; q(d, "#ctFn").textContent = "Current Table Format File:  " + f.name; } catch (e) { $("hint").textContent = f.name + " is not a table formats file."; } }); }; inp.click(); };
-  q(d, "#ctFF").onclick = pickFile;
-  q(d, "[data-m=edit]").onclick = e => popMenu(e.target, [["Select Load Patterns...", pickPats], ["Set Table Formats File...", pickFile]]);
+  if (!ed) { q(d, "#ctFF").onclick = pickFile;
+  q(d, "[data-m=edit]").onclick = e => popMenu(e.target, [["Select Load Patterns...", pickPats], ["Set Table Formats File...", pickFile]]); }
   q(d, "#ctCa").onclick = () => d.close();
-  q(d, "#ctOK").onclick = () => { const list = names.filter(n => etrPicked.has(n)); d.close(); etrTableViewer(list, {selOnly: q(d, "#ctSel").checked, unformatted: q(d, "#ctUnf").checked}); };
+  q(d, "#ctOK").onclick = () => { const list = names.filter(n => PK.has(n)); d.close(); if (ed) return eteIdbEditor(list, {selOnly: q(d, "#ctSel").checked, allFields: q(d, "#ctAll").checked}); etrTableViewer(list, {selOnly: q(d, "#ctSel").checked, unformatted: q(d, "#ctUnf").checked}); };
   counts(); tree();
   return d;
 }
@@ -10878,7 +10891,187 @@ function eteTpl3dForm(chooser, t, kind, closeChooser) {
   }
   return f;
 }
-function eteIdb() { if (typeof etrChooseTables === "function" && P) return etrChooseTables(); return act("tables"); }
+function eteIdb() { if (program === "etabs" && P) return eteIdbChoose(); if (typeof etrChooseTables === "function" && P) return etrChooseTables(); return act("tables"); }
+// ---- Edit > Interactive Database (Ctrl+E) as ETABS 23.2 shows it (pictures reference-forms/etabs/Edit/Interactive
+// Database): Choose Tables for Interactive Editing, then Interactive Database Editing - <table> with its File, Excel, Edit,
+// View and Options menus, the toolbar, the table list, the grid, Undo Last Apply, Apply to Model and Done. The tables
+// are the model's own (model_tables with rows); Apply to Model writes them back with import_tables_file (edit: the
+// tables replace the model's own, so deleted rows are deleted; with "Do not delete from model" rows are added and
+// replaced by name instead). Rows a load pattern or Selection Only hides are kept and written back as they were.
+let eteIdbPicked = new Set();
+const eteIdbOpt = {overwrite: false, highlight: true, log: false};
+async function eteIdbChoose() {
+  const j = await hmPost({tool: "model_tables", args: {}}).catch(() => null);
+  if (!j || !j.ok) return hmSay("The model's tables could not be read: " + ((j && j.error) || "no answer"), true);
+  const list = [...(j.result.tables || []), ...(j.result.others || [])];
+  return etrChooseTables({names: list.map(t => t.name), counts: new Map(list.map(t => [t.name, t.rows || 0]))});
+}
+// The model's tables whole, for the grid: the rows a load pattern pick or Selection Only hides are kept aside.
+async function eteIdbLoad(names, opt) {
+  const j = await hmPost({tool: "model_tables", args: {rows: names}}).catch(() => null);
+  if (!j || !j.ok) { hmSay("The tables could not be read: " + ((j && j.error) || "no answer"), true); return null; }
+  const picked = new Set((opt.selOnly ? engineSelected() : []).map(String));
+  return (j.result.tables || []).map(t => {
+    const col = re => t.fields.findIndex(f => re.test(f)), pc = col(/^(LoadPat|Load Pattern|LoadPattern|Pattern)$/i), lc = col(/^(Label|UniqueName|Unique Name)$/i), sc = col(/^Story$/i);
+    const show = r => (pc < 0 || !etrPatSel || etrPatSel.has(r[pc])) && (!opt.selOnly || lc < 0 || picked.has(r[lc]) || (sc >= 0 && picked.has(r[lc] + "@" + r[sc])));
+    const rows = [], hidden = []; for (const r of t.rows) (show(r) ? rows : hidden).push(r.slice());
+    return {name: t.name, fields: t.fields, units: t.units, rows, hidden, orig: rows.map(r => r.slice()), base: t.rows.map(r => r.slice()), off: new Set(), align: {}, auto: {}, dirty: false, undo: [], redo: [], obj: lc >= 0 && sc >= 0};
+  });
+}
+const eteIdbObjTables = /^(Point|Frame|Area|Link|Tendon|Wall|Floor|Beam|Column|Brace|Null)\b.*(Connectivity|Assignments)|^Joint Assignments|^(Frame|Area|Joint) Loads/i;
+async function eteIdbEditor(names, opt) {
+  if (!names.length) return;
+  let T = await eteIdbLoad(names, opt); if (!T || !T.length) return;
+  let cur = T[0], at = {r: 0, c: 0}, rowsSel = new Set(), lastApply = null, clip = "", max = false;
+  const d = dialog("Interactive Database Editing - " + cur.name, `<div class="idb">
+    <div class="etrMenu"><button data-m="file">File</button><button data-m="excel">Excel</button><button data-m="edit">Edit</button><button data-m="view">View</button><button data-m="opt">Options</button></div>
+    <div class="idbBar"><span id="idTools"></span><select id="idT" style="margin-left:auto;min-width:240px">${opts(T.map(t => t.name), cur.name)}</select></div>
+    <div id="idG" class="scroll" style="height:420px;background:#a0a0a0;border:1px solid #888"></div>
+    <div style="display:flex;justify-content:flex-end;gap:2px;margin-top:6px"><button id="idUndo" style="min-width:110px">Undo Last Apply</button><button id="idApply" style="min-width:110px">Apply to Model</button><button id="idDone" style="min-width:110px">Done</button></div></div>`, [], {width: 1000});
+  const title = () => q(d, ".dt b").textContent = "Interactive Database Editing - " + cur.name;
+  const snap = () => { cur.undo.push(cur.rows.map(r => r.slice())); cur.redo = []; };
+  const changed = () => { cur.dirty = true; paint(); };
+  const cellOf = (r, c) => q(d, `#idG td[data-r="${r}"][data-c="${c}"]`);
+  const paint = () => {
+    const vis = cur.fields.map((_, i) => i).filter(i => !cur.off.has(i)), hl = eteIdbOpt.highlight;
+    q(d, "#idG").innerHTML = `<table class="idbT"><thead><tr><th></th>${vis.map(i => `<th data-h="${i}" style="${cur.auto[i] ? "" : "min-width:70px"}">${esc(cur.fields[i])}${cur.units[i] ? `<br><small>${esc(cur.units[i])}</small>` : ""}</th>`).join("")}</tr></thead><tbody>${cur.rows.map((r, ri) =>
+      `<tr><th data-rh="${ri}" class="${rowsSel.has(ri) ? "on" : ""}">${ri === at.r ? "&#9656; " : ""}${ri + 1}</th>${vis.map(i => { const o = cur.orig[ri], ch = hl && (!o || String(o[i] ?? "") !== String(r[i] ?? ""));
+        return `<td contenteditable="true" data-r="${ri}" data-c="${i}" style="text-align:${(cur.align[i] || "left").toLowerCase()}${ch ? ";background:#ffff9e" : ""}${ri === at.r && i === at.c ? ";outline:2px solid #0078d7" : ""}">${esc(r[i] ?? "")}</td>`; }).join("")}</tr>`).join("")}</tbody></table>`;
+    q(d, "#idApply").disabled = !T.some(t => t.dirty); q(d, "#idUndo").disabled = !lastApply;
+    d.querySelectorAll("#idG td[data-r]").forEach(td => {
+      td.onfocus = () => { at = {r: +td.dataset.r, c: +td.dataset.c}; td._was = td.textContent; d.querySelectorAll("#idG th[data-rh]").forEach(h => h.innerHTML = (+h.dataset.rh === at.r ? "&#9656; " : "") + (+h.dataset.rh + 1)); if (eteIdbOpt.overwrite) { const g = document.createRange(); g.selectNodeContents(td); const s0 = getSelection(); s0.removeAllRanges(); s0.addRange(g); } };
+      td.onblur = () => { if (td.textContent !== td._was) { snap(); cur.undo[cur.undo.length - 1][+td.dataset.r][+td.dataset.c] = td._was; cur.rows[+td.dataset.r][+td.dataset.c] = td.textContent; cur.dirty = true; q(d, "#idApply").disabled = false; if (eteIdbOpt.highlight) { const o = cur.orig[+td.dataset.r]; td.style.background = !o || String(o[+td.dataset.c] ?? "") !== td.textContent ? "#ffff9e" : ""; } } };
+      td.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); td.blur(); const n = cellOf(+td.dataset.r + 1, +td.dataset.c); if (n) n.focus(); } };
+    });
+    d.querySelectorAll("#idG th[data-rh]").forEach(h => h.onclick = e => { const i = +h.dataset.rh; if (!(e.ctrlKey || e.metaKey)) rowsSel.clear(); rowsSel.has(i) ? rowsSel.delete(i) : rowsSel.add(i); at.r = i; paint(); });
+    d.querySelectorAll("#idG th[data-h]").forEach(h => h.onclick = () => { at.c = +h.dataset.h; paint(); });
+  };
+  const blank = () => cur.fields.map(() => "");
+  const selRows = () => rowsSel.size ? [...rowsSel].sort((a, b) => a - b) : [at.r];
+  const tsv = rows => rows.map(r => r.join("\t")).join("\n");
+  const readClip = async () => { try { return await navigator.clipboard.readText(); } catch (e) { return clip; } };
+  const parse = text => text.replace(/\r/g, "").split("\n").filter(l => l.length).map(l => { const v = l.split("\t"); return cur.fields.map((_, i) => v[i] ?? ""); });
+  const copy = () => { const text = rowsSel.size ? tsv(selRows().map(i => cur.rows[i])) : String((cur.rows[at.r] || [])[at.c] ?? ""); clip = text; try { navigator.clipboard.writeText(text); } catch (e) {} };
+  const cmd = {
+    apply: () => apply(), undoApply: () => undoApply(), done: () => done(),
+    send: () => sendExcel(), retrieve: () => retrieveExcel(), cancelXl: () => { cur.excel = null; hmSay("The table in Excel is no longer linked to the grid."); },
+    undo: () => { if (!cur.undo.length) return; cur.redo.push(cur.rows.map(r => r.slice())); cur.rows = cur.undo.pop(); changed(); },
+    redo: () => { if (!cur.redo.length) return; cur.undo.push(cur.rows.map(r => r.slice())); cur.rows = cur.redo.pop(); changed(); },
+    cut: () => { copy(); snap(); if (rowsSel.size) { cur.rows = cur.rows.filter((_, i) => !rowsSel.has(i)); rowsSel.clear(); } else if (cur.rows[at.r]) cur.rows[at.r][at.c] = ""; changed(); },
+    copy,
+    paste: async () => { const rows = parse(await readClip()); if (!rows.length) return; snap(); if (rows.length === 1 && rows[0].filter(Boolean).length <= 1 && !rowsSel.size) { if (cur.rows[at.r]) cur.rows[at.r][at.c] = (await readClip()).replace(/[\r\n]+$/, ""); } else rows.forEach((r, k) => { cur.rows[at.r + k] = r; }); changed(); },
+    pasteInsert: async () => { const rows = parse(await readClip()); if (!rows.length) return; snap(); cur.rows.splice(at.r, 0, ...rows); cur.orig.splice(at.r, 0, ...rows.map(() => null)); changed(); },
+    pasteAppend: async () => { const rows = parse(await readClip()); if (!rows.length) return; snap(); cur.rows.push(...rows); changed(); },
+    del: () => { snap(); for (const i of selRows()) if (rowsSel.size) cur.rows[i] = blank(); else if (cur.rows[i]) cur.rows[i][at.c] = ""; changed(); },
+    delRow: () => { if (!cur.rows.length) return; snap(); const s = new Set(selRows()); cur.rows = cur.rows.filter((_, i) => !s.has(i)); cur.orig = cur.orig.filter((_, i) => !s.has(i)); rowsSel.clear(); at.r = Math.min(at.r, Math.max(0, cur.rows.length - 1)); changed(); },
+    insRows: () => { snap(); const n = Math.max(1, selRows().length); cur.rows.splice(at.r, 0, ...Array.from({length: n}, blank)); cur.orig.splice(at.r, 0, ...Array.from({length: n}, () => null)); changed(); },
+    appRows: () => { snap(); const n = Math.max(1, rowsSel.size); for (let i = 0; i < n; i++) cur.rows.push(blank()); changed(); },
+    up: () => { const i = at.r; if (i < 1) return; snap(); [cur.rows[i - 1], cur.rows[i]] = [cur.rows[i], cur.rows[i - 1]]; [cur.orig[i - 1], cur.orig[i]] = [cur.orig[i], cur.orig[i - 1]]; at.r--; rowsSel.clear(); changed(); },
+    down: () => { const i = at.r; if (i >= cur.rows.length - 1) return; snap(); [cur.rows[i + 1], cur.rows[i]] = [cur.rows[i], cur.rows[i + 1]]; [cur.orig[i + 1], cur.orig[i]] = [cur.orig[i], cur.orig[i + 1]]; at.r++; rowsSel.clear(); changed(); },
+    find: () => findForm(false), replace: () => findForm(true),
+    align: a => { cur.align[at.c] = a; paint(); },
+    max: () => { max = !max; d.style.width = max ? "calc(100vw - 20px)" : ""; d.style.left = max ? "10px" : ""; d.style.top = max ? "10px" : ""; q(d, "#idG").style.height = max ? "calc(100vh - 190px)" : "420px"; },
+    top: () => go(0), bottom: () => go(cur.rows.length - 1),
+    row: () => { const g = dialog("Goto Specified Row", `<div class="g2"><span>Row Number</span><input id="grN" type="number" min="1" max="${cur.rows.length}" value="${at.r + 1}"></div>`, [["OK", g => { const n = parseInt(q(g, "#grN").value); if (!(n >= 1 && n <= cur.rows.length)) { formError(g, "Give a row from 1 to " + cur.rows.length + "."); return false; } go(n - 1); }], ["Cancel"]], {width: 260}); },
+    hide: () => { if (cur.fields.length - cur.off.size <= 1) return; cur.off.add(at.c); at.c = cur.fields.findIndex((_, i) => !cur.off.has(i)); paint(); },
+    showAll: () => { cur.off.clear(); paint(); },
+    autofit: () => { cur.auto[at.c] = true; paint(); },
+    field: () => dialog("Field Description", `<div class="g2"><span>Table</span><b>${esc(cur.name)}</b><span>Field</span><b>${esc(cur.fields[at.c] || "")}</b><span>Units</span><b>${esc(cur.units[at.c] || "None")}</b></div>`, [["OK"]], {width: 380}),
+    objInfo: () => { const r = cur.rows[at.r] || [], lc = cur.fields.findIndex(f => /^(Label|UniqueName|Unique Name)$/i.test(f)), sc = cur.fields.findIndex(f => /^Story$/i.test(f)), name = lc >= 0 ? r[lc] + (sc >= 0 ? "@" + r[sc] : "") : "";
+      const o = [...frames, ...areas].find(x => x && (x.name === name || x.name === r[lc])); if (!o) return hmSay("There is no object " + name + " in the model.", true); hmSay("Object " + o.name + ": " + (o.section || "") + (o.story ? ", story " + o.story : "") + "."); },
+    calc: () => { const v = (cur.rows[at.r] || [])[at.c]; const g = dialog("Calculator", `<div class="g2"><span>Expression</span><input id="caE" value="${esc(v ?? "")}" style="width:220px"></div>`, [["OK", g => { const e = q(g, "#caE").value.trim(); if (!/^[-+*/().\d\s eE^]+$/.test(e)) { formError(g, "Type numbers and + - * / ^ ( ) only."); return false; } let x; try { x = Function("return (" + e.replace(/\^/g, "**") + ")")(); } catch (er) { x = NaN; } if (!isFinite(x)) { formError(g, "The expression gives no number."); return false; } snap(); cur.rows[at.r][at.c] = String(+x.toPrecision(12)); changed(); }], ["Cancel"]], {width: 320}); },
+    overwrite: () => { eteIdbOpt.overwrite = !eteIdbOpt.overwrite; },
+    highlight: () => { eteIdbOpt.highlight = !eteIdbOpt.highlight; paint(); },
+    log: () => { eteIdbOpt.log = !eteIdbOpt.log; },
+    adv: () => etiTabOptions(true),
+  };
+  const isNumCell = () => isNum((cur.rows[at.r] || [])[at.c]);
+  const isObj = () => eteIdbObjTables.test(cur.name) && cur.obj;
+  const menus = {
+    file: () => [["Apply to Model", cmd.apply, T.some(t => t.dirty), null, "Ctrl+A"], 0, ["Undo Last Apply", cmd.undoApply, !!lastApply], 0, ["Done (Close and Return to Model)", cmd.done, true, null, "Ctrl+Q"]],
+    excel: () => [["Send Table to Excel", cmd.send, true, null, "Ctrl+E"], 0, ["Retrieve Table from Excel", cmd.retrieve, !!cur.excel, null, "Ctrl+L"], ["Cancel Table in Excel", cmd.cancelXl, !!cur.excel]],
+    edit: () => [[cur.undo.length ? "Undo" : "Can't Undo", cmd.undo, !!cur.undo.length, null, "Ctrl+Z"], [cur.redo.length ? "Redo" : "Can't Redo", cmd.redo, !!cur.redo.length, null, "Ctrl+Y"], 0,
+      ["Cut", cmd.cut, true, null, "Ctrl+X"], ["Copy", cmd.copy, true, null, "Ctrl+C"], ["Paste", cmd.paste, true, null, "Ctrl+V"], ["Paste Insert", cmd.pasteInsert], ["Paste Append", cmd.pasteAppend, true, null, "Ctrl+J"], ["Delete", cmd.del, true, null, "Del"], ["Delete Row", cmd.delRow, true, null, "Ctrl+U"], 0,
+      ["Insert Blank Rows", cmd.insRows, true, null, "Ctrl+I"], ["Append Blank Rows", cmd.appRows, true, null, "Ctrl+P"], 0, ["Move Row Up", cmd.up], ["Move Row Down", cmd.down], 0, ["Find...", cmd.find, true, null, "Ctrl+F"], ["Replace...", cmd.replace, true, null, "Ctrl+R"], 0,
+      ["Align", [["Left", () => cmd.align("Left")], ["Center", () => cmd.align("Center")], ["Right", () => cmd.align("Right")]]]],
+    view: () => [["Maximize (Toggle)", cmd.max, true, null, "Ctrl+M"], 0, ["Goto Top Row", cmd.top, true, null, "Ctrl+T"], ["Goto Specified Row", cmd.row, true, null, "Ctrl+S"], ["Goto Bottom Row", cmd.bottom, true, null, "Ctrl+B"], 0,
+      ["Hide Selected Column", cmd.hide, true, null, "Ctrl+N"], ["Show All Columns", cmd.showAll, true, null, "Ctrl+L"], 0, ["Autofit Column", cmd.autofit], 0, ["Field Description...", cmd.field, true, null, "Ctrl+D"], ["Object Information...", cmd.objInfo, isObj(), null, "Ctrl+K"], 0,
+      ["Calculator...", cmd.calc, isNumCell()], ["Drop Down List", () => {}, false, null, "Ctrl+W"]],
+    opt: () => [["Overwrite Mode", cmd.overwrite, true, () => eteIdbOpt.overwrite, "Insert"], 0, ["Highlight Table Changes", cmd.highlight, true, () => eteIdbOpt.highlight, "Ctrl+H"], ["Always Display Log After Import", cmd.log, true, () => eteIdbOpt.log, "Ctrl+G"], 0, ["Advanced Import Options...", cmd.adv, true, null, "Ctrl+O"]],
+  };
+  d.querySelectorAll("[data-m]").forEach(b => b.onclick = e => { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); popMenu(e.target, menus[b.dataset.m]()); });
+  // The toolbar as pictured: Send to Excel, Copy, Paste, Paste Insert, Paste Append, Insert and Append Blank Rows, Find,
+  // Replace, then Retrieve from and Cancel in Excel.
+  q(d, "#idTools").innerHTML = [["send", "Send Table to Excel", "&#128209;"], ["copy", "Copy", "&#128203;"], ["paste", "Paste", "&#128196;"], ["pasteInsert", "Paste Insert", "&#8689;"], ["pasteAppend", "Paste Append", "&#8690;"], 0,
+    ["insRows", "Insert Blank Rows", "&#8862;"], ["appRows", "Append Blank Rows", "&#8863;"], 0, ["find", "Find", "&#128269;"], ["replace", "Replace", "&#7580;&#7495;"], 0, ["delRow", "Delete Row", "&#10007;"], ["retrieve", "Retrieve Table from Excel", "&#10006;&#8592;"], ["cancelXl", "Cancel Table in Excel", "&#10006;&#739;"]]
+    .map(b => b ? `<button data-tb="${b[0]}" title="${b[1]}">${b[2]}</button>` : `<span style="width:8px;display:inline-block"></span>`).join("");
+  d.querySelectorAll("[data-tb]").forEach(b => b.onclick = () => { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); if ((b.dataset.tb === "retrieve" || b.dataset.tb === "cancelXl") && !cur.excel) return; cmd[b.dataset.tb](); });
+  const go = r => { at.r = Math.max(0, Math.min(r, cur.rows.length - 1)); paint(); const c = cellOf(at.r, at.c) || q(d, `#idG td[data-r="${at.r}"]`); if (c) { c.scrollIntoView({block: "nearest"}); c.focus(); } };
+  const findForm = rep => {
+    const g = dialog(rep ? "Replace" : "Find", `<div class="g2"><span>Find What</span><input id="fdW">${rep ? `<span>Replace With</span><input id="fdR">` : ""}</div><label><input type="checkbox" id="fdC"> Match Case</label>`,
+      [["Find Next", g => { next(g); return false; }], ...(rep ? [["Replace", g => { const w = q(g, "#fdW").value, c = cur.rows[at.r]; if (c && w && String(c[at.c]).includes(w)) { snap(); c[at.c] = String(c[at.c]).split(w).join(q(g, "#fdR").value); changed(); } next(g); return false; }],
+        ["Replace All", g => { const w = q(g, "#fdW").value; if (!w) return false; snap(); let n = 0; cur.rows.forEach(r => r.forEach((v, i) => { if (!cur.off.has(i) && String(v).includes(w)) { r[i] = String(v).split(w).join(q(g, "#fdR").value); n++; } })); changed(); hmSay(n + " cells replaced."); return false; }]] : []), ["Close"]], {width: 340, float: true});
+    const next = g => { const w = q(g, "#fdW").value, mc = q(g, "#fdC").checked, has = v => mc ? String(v).includes(w) : String(v).toLowerCase().includes(w.toLowerCase()); if (!w) return;
+      const n = cur.rows.length, F = cur.fields.length; for (let k = 1; k <= n * F; k++) { const p = at.r * F + at.c + k, r = Math.floor(p / F) % n, c = p % F; if (!cur.off.has(c) && has(cur.rows[r][c] ?? "")) { at = {r, c}; paint(); const td = cellOf(r, c); if (td) td.scrollIntoView({block: "nearest"}); return; } } hmSay(w + " was not found.", true); };
+  };
+  const full = t => [...t.rows.filter(r => r.some(v => String(v ?? "").trim() !== "")), ...t.hidden];
+  const text = (list, rowsOf) => list.map(t => `TABLE:  "${t.name}"\n` + rowsOf(t).map(r => "   " + t.fields.map((f, i) => (/[ \t]/.test(f) ? `"${f}"` : f) + "=" + (String(r[i] ?? "") === "" ? '""' : /[ ,="\t]/.test(String(r[i])) ? '"' + String(r[i]).replace(/"/g, '""') + '"' : String(r[i]))).join("   ")).join("\n")).join("\n\n") + "\n\nEND TABLE DATA\n";
+  const b64 = s => btoa(unescape(encodeURIComponent(s)));
+  // Joints and structural objects follow the Items Deleted tab's first choice, the other tables its second.
+  const send = async (list, rowsOf) => {
+    const o = {...etiEditDefaults(), ...(hm.etiEdit || {})}, keep = t => (eteIdbObjTables.test(t.name) ? o.delObj : o.delOther) === "keep", out = [];
+    for (const [mode, part] of [["edit", list.filter(t => !keep(t))], ["add", list.filter(keep)]]) {
+      if (!part.length) continue;
+      const args = {mode, data: b64(text(part, rowsOf)), file_name: "Interactive Database Editing.txt"};
+      if (mode === "add") args.options = {same_in_table: o.inTable, objects_same_name: "replace", other_same_name: "replace", joints_same_location: o.jointLoc, objects_same_location: o.objLoc, links_same_location: o.linkLoc, abort_errors: o.errAbort === "never" ? 0 : +o.errN, abort_warnings: o.warnAbort === "never" ? 0 : +o.warnN};
+      const j = await hmRun("import_tables_file", args, true); if (!j.ok) return {ok: false, error: j.error}; out.push(j.result || {});
+    }
+    return {ok: true, notes: out.flatMap(r => r.notes || []), checks: out.flatMap(r => r.checks || []), read: out.flatMap(r => r.read || [])};
+  };
+  const showLog = (r, title) => { const o = {...etiEditDefaults(), ...(hm.etiEdit || {})}, lines = [...(o.showWarn ? r.notes : []), ...(o.showInfo ? ["Tables read: " + r.read.join(", "), ...r.checks] : [])];
+    if (eteIdbOpt.log || (o.showWarn && r.notes.length)) dialog(title, `<textarea readonly style="width:100%;height:240px;font-family:Consolas,monospace;font-size:12px">${esc(lines.join("\n") || "The tables were imported with no messages.")}</textarea>`, [["OK"]], {width: 620}); };
+  const reload = async list => { const fresh = await eteIdbLoad(list.map(t => t.name), opt); if (!fresh) return; for (const f of fresh) { const t = T.find(x => x.name === f.name); Object.assign(t, {rows: f.rows, hidden: f.hidden, orig: f.orig, base: f.base, dirty: false, undo: [], redo: []}); } rowsSel.clear(); paint(); };
+  const apply = async () => {
+    const list = T.filter(t => t.dirty); if (!list.length) return;
+    const before = list.map(t => ({name: t.name, fields: t.fields, base: t.base}));
+    const r = await send(list, full); if (!r.ok) { formError(d, r.error); return; }
+    lastApply = before; showLog(r, "Interactive Database Import Log"); await reload(list); hmSay("The edited tables were applied to the model.");
+  };
+  const undoApply = async () => {
+    if (!lastApply) return; const list = lastApply.map(x => ({...T.find(t => t.name === x.name), base: x.base}));
+    const r = await send(list, t => t.base); if (!r.ok) { formError(d, r.error); return; }
+    lastApply = null; await reload(list); hmSay("The last apply was undone: the tables are as they were before it.");
+  };
+  const sendExcel = async () => {
+    const file = (hm.state && hm.state.file) || "", name = (etfModelName() + " " + cur.name).replace(/[\\/:*?"<>|]/g, " ").trim();
+    const j = await hmRun("export_tables_excel", {tables: [cur.name], name, folder: file ? file.replace(/[\\/][^\\/]*$/, "") : undefined, format: "model", open: true}, true);
+    if (!j.ok) return formError(d, j.error); cur.excel = (j.result || {}).saved || name + ".xlsx"; hmSay("The table is in Excel (" + cur.excel + "): edit it there, save, then Excel > Retrieve Table from Excel.");
+  };
+  const retrieveExcel = async () => {
+    if (!cur.excel) return; const before = [{name: cur.name, fields: cur.fields, base: cur.base}];
+    const j = await hmRun("import_tables_excel", {path: cur.excel}, true); if (!j.ok) return formError(d, j.error);
+    lastApply = before; cur.excel = null; await reload([cur]); hmSay("The table came back from Excel and was applied to the model.");
+  };
+  const done = () => {
+    if (!T.some(t => t.dirty)) return d.close();
+    dialog("ETABS", `<p>The tables have changes not applied to the model. Apply them before closing?</p>`, [["Yes", async () => { await apply(); if (!T.some(t => t.dirty)) d.close(); }], ["No", () => d.close()], ["Cancel"]], {width: 380}); // ETABS itself
+  };
+  q(d, "#idT").onchange = () => { cur = T.find(t => t.name === q(d, "#idT").value); at = {r: 0, c: 0}; rowsSel.clear(); title(); paint(); };
+  q(d, "#idApply").onclick = cmd.apply; q(d, "#idUndo").onclick = cmd.undoApply; q(d, "#idDone").onclick = cmd.done;
+  d.addEventListener("keydown", e => {
+    if (e.target.closest && e.target.closest(".dlg") !== d) return;
+    if (e.key === "Insert") { cmd.overwrite(); e.preventDefault(); return; }
+    if (e.key === "Delete" && rowsSel.size) { cmd.del(); e.preventDefault(); return; }
+    if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+    const k = e.key.toLowerCase(), inCell = e.target.isContentEditable;
+    if (inCell && "xcv".includes(k) && !rowsSel.size) return; // the cell's own cut, copy and paste of its text
+    const map = {a: "apply", q: "done", e: "send", z: "undo", y: "redo", x: "cut", c: "copy", v: "paste", j: "pasteAppend", u: "delRow", i: "insRows", p: "appRows", f: "find", r: "replace", m: "max", t: "top", s: "row", b: "bottom", n: "hide", d: "field", h: "highlight", g: "log", o: "adv"};
+    let c = k === "l" ? (cur.excel ? "retrieve" : "showAll") : k === "k" ? (isObj() ? "objInfo" : null) : map[k];
+    if (!c) return; e.preventDefault(); if (document.activeElement && document.activeElement.blur && !["copy"].includes(c)) document.activeElement.blur(); cmd[c]();
+  });
+  paint();
+  return d;
+}
 function eteFrameType() {
   const o = [...sel].map(objOf).find(x => x && x.type === "f" && !x.other); if (!o) return hmSay("Select a frame first.", true);
   if (o.kind !== "beam") return hmSay("ETABS curves beams: select a beam (Modify/Show Frame Type).", true);
@@ -29682,12 +29875,18 @@ function etiTabular(kind) {
   q(d, "#itAdv").onclick = () => etiTabOptions();
   return d;
 }
-function etiTabOptions() {
-  const o = {...etiTabDefaults(), ...(hm.etiTab || {})}, L = esc(modelU().length || "m");
-  const rb = (k, v, text, w) => `<label${w ? ` style="width:${w}px"` : ""}><input type="radio" name="io_${k}" value="${v}"${o[k] === v ? " checked" : ""}>${text}</label>`;
+// edit: Edit > Interactive Database > Options > Advanced Import Options... (Interactive Database pictures Import
+// Options 1-4): "- Interactive Editing", the Items Deleted from Database tab in place of Coordinate Transformation, and
+// items with a name the model has are replaced (Ignore and Add with new name greyed, as ETABS greys them there).
+const etiEditDefaults = () => ({...etiTabDefaults(), objName: "replace", otherName: "replace", delObj: "delete", delOther: "delete"});
+function etiTabOptions(edit) {
+  const o = edit ? {...etiEditDefaults(), ...(hm.etiEdit || {})} : {...etiTabDefaults(), ...(hm.etiTab || {})}, L = esc(modelU().length || "m");
+  const pages = edit ? {msg: etiTabPages.msg, name: etiTabPages.name, loc: etiTabPages.loc, del: ["delObj", "delOther"]} : etiTabPages;
+  const grey = (k, v) => edit && (k === "objName" || k === "otherName") && v !== "replace";
+  const rb = (k, v, text, w) => `<label${w ? ` style="width:${w}px"` : ""}><input type="radio" name="io_${k}" value="${v}"${o[k] === v ? " checked" : ""}${grey(k, v) ? " disabled" : ""}>${text}</label>`;
   const num = (k, v) => `<input class="num" data-io="${k}" value="${esc(String(v))}">`;
-  const d = dialog("Tabular Database Import Options - Add to Existing Model", `<div class="eti">
-    <div class="etiTabs"><div data-row="a"><button data-pg="xf">Coordinate Transformation</button></div>
+  const d = dialog("Tabular Database Import Options - " + (edit ? "Interactive Editing" : "Add to Existing Model"), `<div class="eti">
+    <div class="etiTabs"><div data-row="a">${edit ? `<button data-pg="del">Items Deleted from Database</button>` : `<button data-pg="xf">Coordinate Transformation</button>`}</div>
       <div data-row="b"><button data-pg="msg" class="on">Message Control</button><button data-pg="name">Items with Same Name</button><button data-pg="loc">Items in Same Location</button></div></div>
     <div class="etiPg on" data-pg="msg">
       <fieldset><legend>Message Control</legend><label><input type="checkbox" data-io="showErr"${o.showErr ? " checked" : ""}>Display error messages</label>
@@ -29703,18 +29902,22 @@ function etiTabOptions() {
       <fieldset><legend>Joints</legend>${rb("jointLoc", "allow", "Allow duplicates in the same location")}${rb("jointLoc", "replace", "Replace old one")}${rb("jointLoc", "ignore", "Ignore new one")}${rb("jointLoc", "merge", "Ignore new one except merge force loads &amp; masses")}</fieldset>
       <fieldset class="clip"><legend>Structural Objects (Except Links)</legend>${rb("objLoc", "allow", "Allow duplicates in the same location")}${rb("objLoc", "replace", "Replace old one")}${rb("objLoc", "ignore", "Ignore new one")}${rb("objLoc", "merge", "Ignore new one except merge line object span loads and line obje")}</fieldset>
       <fieldset><legend>Links</legend>${rb("linkLoc", "allow", "Allow duplicates in the same location")}${rb("linkLoc", "replace", "Replace old one")}${rb("linkLoc", "ignore", "Ignore new one")}</fieldset></div>
-    <div class="etiPg" data-pg="xf">
+    ${edit ? `<div class="etiPg" data-pg="del">
+      <fieldset><legend>Joints and Structural Objects</legend>${rb("delObj", "delete", "Delete from model when model is unlocked")}${rb("delObj", "keep", "Do not delete from model")}</fieldset>
+      <fieldset><legend>Other Items</legend>${rb("delOther", "delete", "Delete from model when model is unlocked")}${rb("delOther", "keep", "Do not delete from model")}</fieldset></div>` : ""}
+    <div class="etiPg" data-pg="xf"${edit ? " hidden" : ""}>
       <fieldset><legend>Rotation about Global Origin</legend><div class="row"><span style="flex:1">Rotation about Global Z</span>${num("rot", o.rot)}<span style="width:24px">deg</span></div>
         <p class="note">Note:&nbsp; Rotation about global origin is applied before<br>coordinate offsets are applied</p></fieldset>
       <fieldset><legend>Global Coordinate Offsets</legend>${["X", "Y", "Z"].map(a => `<div class="row"><span style="flex:1">Global&nbsp; ${a} Coord Offset</span>${num("d" + a.toLowerCase(), o["d" + a.toLowerCase()])}<span style="width:24px">${L}</span></div>`).join("")}</fieldset></div>
     <div style="display:flex;justify-content:center;gap:40px;margin-top:8px"><button id="ioTab" style="min-width:105px">Reset Tab Defaults</button><button id="ioAll" style="min-width:105px">Reset All Defaults</button></div></div>`,
     [["OK", f => {
       const v = {};
-      for (const k of Object.values(etiTabPages).flat()) {
+      for (const k of Object.values(pages).flat()) {
         const c = f.querySelector(`[data-io="${k}"]`), r = f.querySelector(`[name="io_${k}"]:checked`);
         v[k] = r ? r.value : c.type === "checkbox" ? c.checked : c.value.trim();
       }
       for (const k of ["errN", "warnN"]) if (!/^\d+$/.test(v[k])) { formError(f, "The number of errors and warnings is a whole number."); return false; }
+      if (edit) { hm.etiEdit = v; return; }
       for (const k of ["rot", "dx", "dy", "dz"]) if (!isFinite(+v[k]) || v[k] === "") { formError(f, "The rotation and the offsets are numbers."); return false; }
       hm.etiTab = v;
     }], ["Cancel"]], {width: 380});
@@ -29726,9 +29929,10 @@ function etiTabOptions() {
     const tabs = q(d, ".etiTabs"), row = q(d, `.etiTabs button[data-pg="${pg}"]`).parentElement; tabs.appendChild(row);
   };
   d.querySelectorAll(".etiTabs button").forEach(b => b.onclick = () => show(b.dataset.pg));
-  const reset = keys => { const z = etiTabDefaults(); for (const k of keys) { const c = d.querySelector(`[data-io="${k}"]`); if (c) { if (c.type === "checkbox") c.checked = z[k]; else c.value = z[k]; } d.querySelectorAll(`[name="io_${k}"]`).forEach(r => r.checked = r.value === z[k]); } };
-  q(d, "#ioTab").onclick = () => reset(etiTabPages[q(d, ".etiTabs button.on").dataset.pg]);
-  q(d, "#ioAll").onclick = () => reset(Object.values(etiTabPages).flat());
+  if (edit) show("msg");
+  const reset = keys => { const z = edit ? etiEditDefaults() : etiTabDefaults(); for (const k of keys) { const c = d.querySelector(`[data-io="${k}"]`); if (c) { if (c.type === "checkbox") c.checked = z[k]; else c.value = z[k]; } d.querySelectorAll(`[name="io_${k}"]`).forEach(r => r.checked = r.value === z[k]); } };
+  q(d, "#ioTab").onclick = () => reset(pages[q(d, ".etiTabs button.on").dataset.pg]);
+  q(d, "#ioAll").onclick = () => reset(Object.values(pages).flat());
   return d;
 }
 // The options as import_tables_file takes them (abort 0: never).

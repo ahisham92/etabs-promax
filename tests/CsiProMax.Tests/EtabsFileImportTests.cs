@@ -106,6 +106,25 @@ static class EtabsFileImportTests
             Check(CsiProMax.Host.FilePicker.FilterIndex(JsonNode.Parse($$"""{"filter":"{{filter}}"}""")) == 1, "no index is 1");
         });
 
+        yield return ("Interactive Database: model_tables gives the tables picked whole, and import_tables_file edit replaces them (a grid line left out is deleted)", () =>
+        {
+            var m = Frame();
+            var link = new OfflineEtabs(Frame());
+            var got = (JsonObject)TableTools.All.Single(x => x.Name == "model_tables").Run(JsonDocument.Parse("""{"rows":["Grid Definitions - Grid Lines","Story Definitions"]}""").RootElement, link);
+            var tables = got["tables"]!.AsArray();
+            Check(tables.Count == 2, $"{tables.Count} tables, not 2");
+            var grids = tables.Single(t => t!["name"]!.GetValue<string>() == ModelTables.Grids)!;
+            Check(grids["rows"]!.AsArray().Count == m.Grids.Count && grids["fields"]!.AsArray().Count > 0, "the grid lines whole");
+            Check(((JsonObject)TableTools.All.Single(x => x.Name == "model_tables").Run(JsonDocument.Parse("{}").RootElement, link))["others"] is JsonArray, "the list names the program's own tables too");
+            var t0 = ModelTables.Export(m, [ModelTables.Grids])[0];
+            var cut = t0 with { Rows = t0.Rows.Take(t0.Rows.Count - 1).ToList() };
+            var text = FileMenuTools.Text("t.txt", [cut]);
+            var r = Run(link, new { mode = "edit", data = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(text)), file_name = "Interactive Database Editing.txt" });
+            Check(r["mode"]!.GetValue<string>() == "Interactive Database", "mode");
+            Check(link.Model.Grids.Count == m.Grids.Count - 1, $"{link.Model.Grids.Count} grid lines, not {m.Grids.Count - 1}");
+            Check(link.Model.Lines.Count == m.Lines.Count && link.Model.Stories.Count == m.Stories.Count, "tables not in the file stay as they are");
+        });
+
         yield return ("import_tables_file: New Model from the tables in a text file gives the same model back", () =>
         {
             var m = Frame();

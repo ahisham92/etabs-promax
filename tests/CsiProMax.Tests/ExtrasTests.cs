@@ -870,6 +870,20 @@ static class ExtrasTests
                 Check(html.Contains(part, StringComparison.Ordinal), "Automatic Tabular Output lacks " + part);
         });
 
+        yield return ("extras: ETABS Edit > Interactive Database as pictured (Choose Tables for Interactive Editing, the editing window and its menus, Import Options - Interactive Editing)", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            foreach (var part in new[] { "if (ed) q(d, \".dt b\").textContent = \"Choose Tables for Interactive Editing\";", "Show All Fields</label><label><input type=\"checkbox\" id=\"ctExp\">Expose All Input Tables</label>", "Click the OK button to interactively edit the selected tables",
+                "[\"Select Load Patterns...\", pickPats], 0, [\"Show Named Set...\"", "\"Interactive Database Editing - \" + cur.name", "<button id=\"idUndo\" style=\"min-width:110px\">Undo Last Apply</button><button id=\"idApply\" style=\"min-width:110px\">Apply to Model</button><button id=\"idDone\" style=\"min-width:110px\">Done</button>",
+                "[\"Apply to Model\", cmd.apply", "[\"Done (Close and Return to Model)\", cmd.done, true, null, \"Ctrl+Q\"]", "[\"Send Table to Excel\", cmd.send, true, null, \"Ctrl+E\"]", "[\"Retrieve Table from Excel\", cmd.retrieve, !!cur.excel, null, \"Ctrl+L\"]", "[\"Cancel Table in Excel\", cmd.cancelXl, !!cur.excel]",
+                "\"Can't Undo\"", "[\"Paste Append\", cmd.pasteAppend, true, null, \"Ctrl+J\"]", "[\"Delete Row\", cmd.delRow, true, null, \"Ctrl+U\"]", "[\"Insert Blank Rows\", cmd.insRows, true, null, \"Ctrl+I\"]", "[\"Append Blank Rows\", cmd.appRows, true, null, \"Ctrl+P\"]", "[\"Move Row Up\", cmd.up]", "[\"Replace...\", cmd.replace, true, null, \"Ctrl+R\"]",
+                "[\"Maximize (Toggle)\", cmd.max, true, null, \"Ctrl+M\"]", "[\"Goto Specified Row\", cmd.row, true, null, \"Ctrl+S\"]", "[\"Hide Selected Column\", cmd.hide, true, null, \"Ctrl+N\"]", "[\"Autofit Column\", cmd.autofit]", "[\"Field Description...\", cmd.field, true, null, \"Ctrl+D\"]", "[\"Drop Down List\", () => {}, false, null, \"Ctrl+W\"]",
+                "[\"Overwrite Mode\", cmd.overwrite, true, () => eteIdbOpt.overwrite, \"Insert\"]", "[\"Highlight Table Changes\", cmd.highlight, true, () => eteIdbOpt.highlight, \"Ctrl+H\"]", "[\"Always Display Log After Import\", cmd.log, true, () => eteIdbOpt.log, \"Ctrl+G\"]", "[\"Advanced Import Options...\", cmd.adv, true, null, \"Ctrl+O\"]",
+                "\"Tabular Database Import Options - \" + (edit ? \"Interactive Editing\" : \"Add to Existing Model\")", "<button data-pg=\"del\">Items Deleted from Database</button>", "Delete from model when model is unlocked", "Do not delete from model",
+                "const j = await hmRun(\"import_tables_file\", args, true);", "hmPost({tool: \"model_tables\", args: {rows: names}})", "function eteIdb() { if (program === \"etabs\" && P) return eteIdbChoose();" })
+                Check(html.Contains(part, StringComparison.Ordinal), "Interactive Database lacks " + part);
+        });
+
         yield return ("extras: ETABS Options > Display Units is ETABS's grid as pictured (Display Units 1-9, Named Units Sets), and the forms follow it", () =>
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));

@@ -21,11 +21,11 @@ public static class FileImportTools
     public static IReadOnlyList<Tool> All { get; } =
     [
         new("import_tables_file",
-            "Imports database tables from a file, as the program's File > Import > Database Tables in Excel (.xlsx), Text File (.txt, .$et) or XML File (.xml) does with its Import Tabular Database form. 'mode' new: a new model is made from the tables alone (the model open is replaced). 'mode' add (Add to Existing Model): the file's rows are added to the model's by 'options', the Tabular Database Import Options form: same_in_table overwrite|ignore; objects_same_name and other_same_name replace|ignore|rename; joints_same_location and objects_same_location allow|replace|ignore|merge; rotation_z (deg), dx, dy, dz (the model's length unit); abort_warnings (0 never aborts). Text files carry no units: their values are in the model's units. Give 'path', or 'data' (the file as base64) with 'file_name'. Nothing changes if a table can't be read.",
-            """{"type":"object","required":["mode"],"properties":{"path":{"type":"string"},"data":{"type":"string"},"file_name":{"type":"string"},"mode":{"type":"string","enum":["new","add"]},"options":{"type":"object","properties":{"same_in_table":{"type":"string","enum":["overwrite","ignore"]},"objects_same_name":{"type":"string","enum":["replace","ignore","rename"]},"other_same_name":{"type":"string","enum":["replace","ignore","rename"]},"joints_same_location":{"type":"string","enum":["allow","replace","ignore","merge"]},"objects_same_location":{"type":"string","enum":["allow","replace","ignore","merge"]},"links_same_location":{"type":"string","enum":["allow","replace","ignore"]},"rotation_z":{"type":"number"},"dx":{"type":"number"},"dy":{"type":"number"},"dz":{"type":"number"},"abort_errors":{"type":"integer"},"abort_warnings":{"type":"integer"}}}}}""",
+            "Imports database tables from a file, as the program's File > Import > Database Tables in Excel (.xlsx), Text File (.txt, .$et) or XML File (.xml) does with its Import Tabular Database form. 'mode' new: a new model is made from the tables alone (the model open is replaced). Interactive Database editing uses 'mode' edit: each table in the file replaces the same table in the model, so rows left out are deleted; tables not in the file stay as they are. 'mode' add (Add to Existing Model): the file's rows are added to the model's by 'options', the Tabular Database Import Options form: same_in_table overwrite|ignore; objects_same_name and other_same_name replace|ignore|rename; joints_same_location and objects_same_location allow|replace|ignore|merge; rotation_z (deg), dx, dy, dz (the model's length unit); abort_warnings (0 never aborts). Text files carry no units: their values are in the model's units. Give 'path', or 'data' (the file as base64) with 'file_name'. Nothing changes if a table can't be read.",
+            """{"type":"object","required":["mode"],"properties":{"path":{"type":"string"},"data":{"type":"string"},"file_name":{"type":"string"},"mode":{"type":"string","enum":["new","add","edit"]},"options":{"type":"object","properties":{"same_in_table":{"type":"string","enum":["overwrite","ignore"]},"objects_same_name":{"type":"string","enum":["replace","ignore","rename"]},"other_same_name":{"type":"string","enum":["replace","ignore","rename"]},"joints_same_location":{"type":"string","enum":["allow","replace","ignore","merge"]},"objects_same_location":{"type":"string","enum":["allow","replace","ignore","merge"]},"links_same_location":{"type":"string","enum":["allow","replace","ignore"]},"rotation_z":{"type":"number"},"dx":{"type":"number"},"dy":{"type":"number"},"dz":{"type":"number"},"abort_errors":{"type":"integer"},"abort_warnings":{"type":"integer"}}}}}""",
             Ask.Always, Import, a => a.Text("mode") == "new"
                 ? $"Make a new model from the tables in {Name(a)} (replaces the model open)"
-                : $"Add the tables in {Name(a)} to the model"),
+                : a.Text("mode") == "edit" ? "Apply the edited tables to the model (they replace the model's own)" : $"Add the tables in {Name(a)} to the model"),
     ];
 
     private static string Name(JsonElement a) => a.Text("file_name").Length > 0 ? a.Text("file_name") : a.Text("path").Length > 0 ? Path.GetFileName(a.Text("path")) : "the file";
@@ -73,7 +73,7 @@ public static class FileImportTools
     {
         var offline = Offline(e);
         var mode = a.Need("mode").ToLowerInvariant();
-        if (mode is not ("new" or "add")) throw new ToolInputException("'mode' is new (New Model) or add (Add to Existing Model).");
+        if (mode is not ("new" or "add" or "edit")) throw new ToolInputException("'mode' is new (New Model), add (Add to Existing Model) or edit (Interactive Database).");
         var path = a.Text("path").Trim().Trim('"');
         var data = a.Text("data");
         string? temp = null;
@@ -104,6 +104,12 @@ public static class FileImportTools
                 if (!ModelUnits.Same(copy.Units, units)) copy = ModelUnits.Convert(copy, units);
                 copy.Target = offline.Model.Target;
             }
+            else if (mode == "edit")
+            {
+                // Edit > Interactive Database (Ahmed 2026-12-14): the tables as edited replace the model's own, so rows
+                // left out are deleted, as ETABS's Apply to Model does.
+                copy = ModelFile.FromJson(ModelFile.ToJson(offline.Model));
+            }
             else
             {
                 copy = ModelFile.FromJson(ModelFile.ToJson(offline.Model));
@@ -120,7 +126,7 @@ public static class FileImportTools
             offline.Restore(copy, mode == "new" ? "" : offline.Path);
             return new JsonObject
             {
-                ["mode"] = mode == "new" ? "New Model" : "Add to Existing Model",
+                ["mode"] = mode == "new" ? "New Model" : mode == "edit" ? "Interactive Database" : "Add to Existing Model",
                 ["read"] = new JsonArray(result.Read.Select(x => (JsonNode)x).ToArray()),
                 ["notes"] = new JsonArray(warnings.Take(60).Select(x => (JsonNode)x).ToArray()),
                 ["checks"] = new JsonArray(CsiProMax.Checks.ModelChecks.Run(copy).Take(20).Select(f => (JsonNode)$"{f.Severity}: {f.Message}").ToArray()),

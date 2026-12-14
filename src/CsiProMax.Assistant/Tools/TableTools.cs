@@ -23,9 +23,9 @@ public static class TableTools
     public static IReadOnlyList<Tool> All { get; } =
     [
         new("model_tables",
-            "The model's interactive database tables that export to Excel and import back (stories, grids, materials, sections, load patterns, combinations, points, frames, areas, assignments, supports and loads), each with its row count.",
-            """{"type":"object","properties":{}}""",
-            Ask.Never, (_, e) => List(Offline(e).Model)),
+            "The model's interactive database tables that export to Excel and import back (stories, grids, materials, sections, load patterns, combinations, points, frames, areas, assignments, supports and loads), each with its row count; 'others' lists the program's own tables the model keeps rows of. 'rows' names tables to give whole (fields, units and rows), as Edit > Interactive Database shows them for editing.",
+            """{"type":"object","properties":{"rows":{"type":"array","items":{"type":"string"}}}}""",
+            Ask.Never, (a, e) => List(Offline(e).Model, a)),
         new("export_tables_excel",
             "Exports the model's tables to an Excel workbook (.xlsx) the way SAP2000 does: one sheet per table with the TABLE title, field names, units and data rows. 'tables' picks some by name (default all). 'format' sap2000 writes SAP2000's own tables of the model (joints, frames, areas, as in the .s2k) instead, for SAP2000's File > Import > Excel. Default folder: the model's own folder. " + FileMenuTools.RowOptions,
             """{"type":"object","properties":{"name":{"type":"string","description":"File name without extension. Default: the model's title and 'tables'."},"folder":{"type":"string"},"tables":{"type":"array","items":{"type":"string"}},"format":{"type":"string","enum":["model","sap2000"]},""" + FileMenuTools.RowSchema + "}}",
@@ -36,11 +36,26 @@ public static class TableTools
             Ask.Always, Import, a => $"Import the model's tables from {(a.Text("file_name").Length > 0 ? a.Text("file_name") : a.Text("path").Length > 0 ? Path.GetFileName(a.Text("path")) : "Excel")} (replaces the tables it holds)"),
     ];
 
-    private static JsonObject List(StructuralModel m)
+    private static JsonObject List(StructuralModel m, JsonElement a = default)
     {
+        // Edit > Interactive Database (Ahmed 2026-12-14): the tables picked, whole, for the editing window.
+        if (a.ValueKind == JsonValueKind.Object && a.TryGetProperty("rows", out var want) && want.ValueKind == JsonValueKind.Array)
+        {
+            var names = want.EnumerateArray().Select(x => x.GetString() ?? "").Where(x => x.Length > 0).ToList();
+            List<ModelTable> whole = names.Count == 0 ? new() : ModelTables.Export(m, names);
+            return new JsonObject
+            {
+                ["tables"] = new JsonArray(whole.Select(t => (JsonNode)new JsonObject
+                {
+                    ["name"] = t.Name, ["fields"] = new JsonArray(t.Fields.Select(f => (JsonNode)f).ToArray()), ["units"] = new JsonArray(t.Units.Select(u => (JsonNode)u).ToArray()),
+                    ["rows"] = new JsonArray(t.Rows.Select(r => (JsonNode)new JsonArray(r.Select(v => (JsonNode)v).ToArray())).ToArray()),
+                }).ToArray()),
+            };
+        }
         var counts = ModelTables.Counts(m);
         return new JsonObject
         {
+            ["others"] = new JsonArray(counts.Where(kv => !ModelTables.Names.Contains(kv.Key) && kv.Value > 0).Select(kv => (JsonNode)new JsonObject { ["name"] = kv.Key, ["rows"] = kv.Value }).ToArray()),
             ["tables"] = new JsonArray(ModelTables.Names.Select(n => (JsonNode)new JsonObject { ["name"] = n, ["rows"] = counts.GetValueOrDefault(n) }).ToArray()),
             ["units"] = new JsonObject { ["force"] = ModelTables.UnitText(m, "F"), ["length"] = ModelTables.UnitText(m, "L") },
         };
