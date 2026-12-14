@@ -306,8 +306,9 @@ public sealed partial class SdbEdits
         foreach (var v in k.Concat(c)) SetDouble(v, 0);
         for (var i = 0; i < 6; i++)
         {
-            SetDouble(k[diagonal[i]], dofs[i] ? stiffness[i] : 0);
-            SetDouble(c[diagonal[i]], dofs[i] ? damping[i] : 0);
+            // A nonlinear type keeps its effective stiffness and damping in its own two lists after the notes, not here (P1).
+            SetDouble(k[diagonal[i]], dofs[i] && type == 1 ? stiffness[i] : 0);
+            SetDouble(c[diagonal[i]], dofs[i] && type == 1 ? damping[i] : 0);
             link.Field("Dofs")!.Items![i].Number = dofs[i] ? 1 : 0;
             link.Field("Fixed")!.Items![i].Number = 0;
             link.Field("Nonlinear")!.Items![i].Number = 0;
@@ -321,6 +322,12 @@ public sealed partial class SdbEdits
             raw[0] = type;
             BitConverter.TryWriteBytes(raw.AsSpan(LinkMassAt), mass);
             BitConverter.TryWriteBytes(raw.AsSpan(LinkWeightAt), weight);
+            if (type != 1)
+                for (var i = 0; i < 6; i++)
+                {
+                    BitConverter.TryWriteBytes(raw.AsSpan(LinkEffectiveKAt + 8 * i), dofs[i] ? stiffness[i] : 0);
+                    BitConverter.TryWriteBytes(raw.AsSpan(LinkEffectiveCAt + 8 * i), dofs[i] ? damping[i] : 0);
+                }
             link.Items[3].Bytes = raw;
         }
         list.Add(link);
@@ -336,6 +343,13 @@ public sealed partial class SdbEdits
     public static (double Mass, double Weight) LinkMassWeight(Value link) => Written(link.Items![3]) is { Length: >= LinkWeightAt + 8 } b
         ? (BitConverter.ToDouble(b, LinkMassAt), BitConverter.ToDouble(b, LinkWeightAt)) : (0, 0);
 
+    /// <summary>A nonlinear type's effective stiffness and damping, U1 to R3, in the bytes after the notes (P1: CPM-SLRUB
+    /// 1111, 222, 223 and 0, 0.011, 0.012; CPM-SLDMP 777 and 5.5), each a list of six (01 06000000) starting 5 bytes before.</summary>
+    internal const int LinkEffectiveKAt = 70, LinkEffectiveCAt = 123;
+
+    public static (double K, double C) LinkEffective(Value link, int dof) => Written(link.Items![3]) is { Length: > LinkEffectiveCAt + 48 } b
+        ? (BitConverter.ToDouble(b, LinkEffectiveKAt + 8 * dof), BitConverter.ToDouble(b, LinkEffectiveCAt + 8 * dof)) : (0, 0);
+
     /// <summary>A plain link's type byte: 1 Linear, 6 Rubber Isolator with only linear DOFs (P1).</summary>
     public static int LinkTypeByte(Value link) => Written(link.Items![3]) is { Length: > 0 } b ? b[0] : 0;
 
@@ -346,7 +360,13 @@ public sealed partial class SdbEdits
         foreach (var f in new[] { 3, 6, 10, 12 })
         {
             var mine = Written(link.Items![f]).ToArray();
-            if (f == 3 && mine.Length > 0 && mine[0] == 6) mine[0] = Written(t.Items![f])[0]; // a Rubber Isolator with linear DOFs only (P1)
+            if (f == 3 && mine.Length > LinkEffectiveCAt + 48 && mine[0] == 6)
+            {
+                // A Rubber Isolator with linear DOFs only (P1): its type and its effective stiffness and damping lists.
+                mine[0] = Written(t.Items![f])[0];
+                Array.Clear(mine, LinkEffectiveKAt, 48);
+                Array.Clear(mine, LinkEffectiveCAt, 48);
+            }
             if (f == 3 && mine.Length >= LinkWeightAt + 8) { Array.Clear(mine, LinkMassAt, 8); Array.Clear(mine, LinkWeightAt, 8); } // mass and weight are read on their own
             if (!mine.AsSpan().SequenceEqual(Written(t.Items![f]))) return false;
         }

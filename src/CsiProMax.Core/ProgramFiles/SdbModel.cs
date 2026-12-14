@@ -887,8 +887,9 @@ public static class SdbModel
                     Add(r, "Fixed", "No", from + ".Fixed");
                     if (rubber) Add(r, "NonLinear", "No", from + ".Nonlinear");
                     var t = d < 3 ? "Trans" : "Rot";
-                    Add(r, t + "KE", N(k[diagonal[d]].Double), $"{from}.Stiffness[{diagonal[d]}]");
-                    Add(r, t + "CE", N(c[diagonal[d]].Double), $"{from}.Damping[{diagonal[d]}]");
+                    var (ke, ce) = rubber ? SdbEdits.LinkEffective(l, d) : (k[diagonal[d]].Double, c[diagonal[d]].Double);
+                    Add(r, t + "KE", N(ke), rubber ? $"{from}.3 effective stiffness [{d}] (P1)" : $"{from}.Stiffness[{diagonal[d]}]");
+                    Add(r, t + "CE", N(ce), rubber ? $"{from}.3 effective damping [{d}] (P1)" : $"{from}.Damping[{diagonal[d]}]");
                     if (d is 1 or 2) Add(r, "DJ", "0", "fixed (plain linear link)");
                 }
             }
