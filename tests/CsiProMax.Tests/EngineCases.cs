@@ -158,10 +158,13 @@ static class EngineCases
                 }
             }
             var now = Text();
-            if (now == before && ReadsOnly(steps)) return "answered (a command that reads the model or writes a file of it)";
+            // A command that only reads, shows (display units) or writes a file of the model has nothing to save, even when
+            // the Engine's own note of the model moved (its units shown, the file it was saved as): 0.4.115 every-command
+            // test, set_display_units and save_model_as counted as silent drops.
+            if (ReadsOnly(steps)) return "answered (a command that reads the model or writes a file of it)";
             if (now == before) return refused ? "refused as it should be, nothing changed" : throw new Exception("not tested: the case changed nothing in the Engine model");
             var said = engine.SaveIntoOpenedFile() ?? "";
-            if (said.Contains("already holds", StringComparison.Ordinal)) throw new Exception("silent drop: the Engine model changed but nothing was written: " + said);
+            if (said.Contains("already holds", StringComparison.Ordinal)) throw new Exception("silent drop: the Engine model changed but nothing was written: " + said + "; changed: " + Changed(before, now));
             return said;
         }
         finally
@@ -169,6 +172,15 @@ static class EngineCases
             File.Delete(work);
             Directory.Delete(folder, true);
         }
+    }
+
+    /// <summary>The first lines of the Engine model's text that differ, so a silent drop says what was dropped.</summary>
+    static string Changed(string was, string now)
+    {
+        var a = was.Split('\n'); var b = now.Split('\n');
+        var at = 0;
+        while (at < a.Length && at < b.Length && a[at] == b[at]) at++;
+        return string.Join(" / ", b.Skip(Math.Max(0, at - 6)).Take(14).Select(l => l.Trim()));
     }
 
     /// <summary>

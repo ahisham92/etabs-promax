@@ -16,6 +16,27 @@ internal sealed class ConnectionWatch
     public const string NoInternet = "no internet connection", NoNetwork = "the company network isn't reachable (VPN off?)";
 
     private int _internetFails, _networkFails;
+    private int _failedRounds, _waited;
+
+    /// <summary>
+    /// The longest wait between probes once they keep failing: 20 ticks of 30 s, 10 minutes. A probe goes out with the
+    /// PC's own Windows sign-in (the proxy's, the company share's); when that sign-in has gone stale every failed probe
+    /// counts as a failed sign-in, and a probe every 30 s could lock the Windows account out (Ahmed 2026-12-14, after
+    /// Ehab's PC was locked out). Spaced out like this it stays far below any lockout limit.
+    /// </summary>
+    public const int MostTicksBetween = 20;
+
+    /// <summary>Ticks to let pass before the next probe after <paramref name="failedRounds"/> failed rounds in a row:
+    /// none for the first two (the pause needs them), then 1, 3, 7, 15 and at most <see cref="MostTicksBetween"/> - 1.</summary>
+    public static int TicksToWait(int failedRounds) => failedRounds < FailsToPause ? 0 : Math.Min(1 << (failedRounds - 1), MostTicksBetween) - 1;
+
+    /// <summary>Whether this 30 s tick should probe; false while probes that kept failing are spaced out.</summary>
+    public bool ProbeNow()
+    {
+        if (_waited < TicksToWait(_failedRounds)) { _waited++; return false; }
+        _waited = 0;
+        return true;
+    }
 
     /// <summary>A probe of this kind has worked at least once this session.</summary>
     public bool InternetSeen { get; private set; }
@@ -30,6 +51,7 @@ internal sealed class ConnectionWatch
     /// </summary>
     public string Record(bool internet, bool? network)
     {
+        _failedRounds = !internet || network == false ? _failedRounds + 1 : 0;
         if (internet) { InternetSeen = true; _internetFails = 0; }
         else if (InternetSeen) _internetFails++;
         if (network == true) { NetworkSeen = true; _networkFails = 0; }

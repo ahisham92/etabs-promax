@@ -178,6 +178,14 @@ public static class CaseTools
         var kind = a.Need("kind").ToLowerInvariant();
         var from = a.Text("from", "points").ToLowerInvariant();
         if (kind is not ("spectrum" or "history" or "psd" or "steady")) throw new ToolInputException("kind is spectrum, history, psd or steady.");
+        // A field the function's own form has not got is refused, not kept unseen: the form of a function from a code or
+        // from points has no ramp or maximum time, a spectrum or history no frequency units, and SAP2000's own points go
+        // with its table only (0.4.115 every-option test: these were kept on the Engine's function and nothing could
+        // carry them into the .EDB).
+        if (a.TryGetProperty("ramp_time", out _) && from is not ("ramp" or "sawtooth")) throw new ToolInputException("ramp_time is a field of a ramp or sawtooth function only.");
+        if (a.TryGetProperty("max_time", out _) && from != "ramp") throw new ToolInputException("max_time is a field of a ramp function only.");
+        if (a.Text("units").Length > 0 && kind is not ("psd" or "steady")) throw new ToolInputException("units (Hz or RPM) is a field of a power spectral density or steady state function only.");
+        if (a.TryGetProperty("sap_points", out _) && a.Text("sap_table").Trim().Length == 0) throw new ToolInputException("sap_points go with a SAP2000 function table (sap_table).");
         // SAP2000's own table for the function (its code or type and every parameter, written back to the .s2k as they are).
         var sapTable = a.Text("sap_table").Trim();
         if (sapTable.Length > 0)
@@ -435,6 +443,10 @@ public static class CaseTools
                 var (label, story) = (o[..at], o[(at + 1)..]);
                 bool Same(ObjectLoad l) => l.Object == label && l.Story == story && l.Pattern == pattern && E2kText.Value(l.Tokens, "TYPE") == type;
                 var mine = tokens;
+                // A load replaced goes in where the first one it replaces was, so a replacement with the same values leaves the
+                // model as it was (0.4.115 every-option test: how=replace with the same temperature moved the line to the end,
+                // and the save found a change with nothing to write).
+                var place = kind.StartsWith("joint") ? m.PointLoads.FindIndex(l => Same(l)) : kind.StartsWith("frame") ? m.LineLoads.FindIndex(l => Same(l)) : m.AreaLoads.FindIndex(l => Same(l));
                 // ETABS's Add to Existing Loads on a joint adds the values to the joint's load of that kind in the pattern.
                 if (how == "add" && kind.StartsWith("joint") && m.PointLoads.Find(l => Same(l)) is { } had)
                 {
@@ -455,9 +467,12 @@ public static class CaseTools
                     if (kind.StartsWith("joint")) m.PointLoads.RemoveAll(Same); else if (kind.StartsWith("frame")) m.LineLoads.RemoveAll(Same); else m.AreaLoads.RemoveAll(Same);
                 }
                 if (how == "delete") continue;
-                if (kind.StartsWith("joint")) m.PointLoads.Add(new PointLoad { Object = label, Story = story, Tokens = [.. mine] });
-                else if (kind.StartsWith("frame")) m.LineLoads.Add(new LineLoad { Object = label, Story = story, Tokens = [.. mine] });
-                else m.AreaLoads.Add(new AreaLoad { Object = label, Story = story, Tokens = [.. mine] });
+                static void Put<T>(List<T> list, int at, T item) { if (at >= 0 && at <= list.Count) list.Insert(at, item); else list.Add(item); }
+                var removed = replace || how == "add" && kind.StartsWith("joint");
+                var where = removed ? place : -1;
+                if (kind.StartsWith("joint")) Put(m.PointLoads, where, new PointLoad { Object = label, Story = story, Tokens = [.. mine] });
+                else if (kind.StartsWith("frame")) Put(m.LineLoads, where, new LineLoad { Object = label, Story = story, Tokens = [.. mine] });
+                else Put(m.AreaLoads, where, new AreaLoad { Object = label, Story = story, Tokens = [.. mine] });
             }
             return (JsonNode)new JsonObject { ["done"] = $"{kind.Replace('_', ' ')} loads in {pattern} on {objects.Count} object{(objects.Count == 1 ? "" : "s")}.", ["objects"] = objects.Count };
         });

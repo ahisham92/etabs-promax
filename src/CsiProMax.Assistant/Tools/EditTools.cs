@@ -343,6 +343,9 @@ public static class EditTools
         return Core(() => link.Edit(m =>
         {
             var n = ModelOps.AlignJoints(m, joints, mode == "x" ? v.GetDouble() : null, mode == "y" ? v.GetDouble() : null);
+            // Nothing aligned is said, as mode 'nearest' says it (0.4.115 every-command test: a joint the model has not got
+            // was taken as aligned).
+            if (n == 0) throw new ArgumentException("No selected joint moved: each is on that ordinate already, or the model has no joint there.");
             return (JsonNode)new JsonObject { ["aligned"] = n };
         }));
     }
