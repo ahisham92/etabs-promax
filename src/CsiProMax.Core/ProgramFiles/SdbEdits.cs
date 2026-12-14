@@ -189,7 +189,10 @@ public sealed partial class SdbEdits
         ["CASE - MODAL 1 - GENERAL"] = ["ModeType"], // v066
         ["COMBINATION DEFINITIONS"] = ["ScaleFactor"], // x030
         ["FRAME AUTO MESH ASSIGNMENTS"] = ["AutoMesh", "AtJoints", "AtFrames", "NumSegments", "MaxLength", "MaxDegrees"], // v040, v041, v042, v043
-        ["FRAME SECTION PROPERTIES 01 - GENERAL"] = ["I2Mod", "I3Mod"], // x020
+        // IncludeSCAn: a channel's "Include Shear Center Offset in Analysis" is the record's field 76 alone, 1 ticked, 0 not
+        // (P5, pc-captures/sap-forms 2026-12-14: CPM-C4 unticked by the form differs from CPM-C2 of the same sizes there and
+        // in its colour only).
+        ["FRAME SECTION PROPERTIES 01 - GENERAL"] = ["I2Mod", "I3Mod", "IncludeSCAn"], // x020; P5
         ["FRAME SECTION PROPERTIES 13 - TIME DEPENDENT"] = ["TypeSize", "UserValSize", "AutoSFSize"], // v122, v122b
         ["LOAD CASE DEFINITIONS"] = ["RunCase", "DesTypeOpt", "DesignType", "DesActOpt", "DesignAct"], // v060, v061, w004
         ["LOAD PATTERN DEFINITIONS"] = ["SelfWtMult"], // x022
