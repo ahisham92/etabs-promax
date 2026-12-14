@@ -881,5 +881,12 @@ static class ExtrasTests
                 "const rows = [[\"Origin\", [1, 0, 0]], [\"Axis1\", [0, 1, 0]], [\"3rd Pt.\", [0, 0, 1]]];", "<button id=\"wkP\">Pick three points for plane...</button>", "if (k === \"row\") return wpRowPicked(s.q);" })
                 Check(html.Contains(part, StringComparison.Ordinal), "Working Planes lacks " + part);
         });
+
+        yield return ("extras: ETABS Draw > Draw Grids draws a grid line with its Properties of Object box (Grid System, Plan Offset Normal) as pictured", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            foreach (var part in new[] { "[\"Draw Grids\", \"d:grid\"]", "else if (k === \"grid\") rows = grid + row(`Plan Offset Normal, ${U}`, \"exO\", edxS.gridOff);", "return hmRun(\"add_grids\", {grids: [{label, direction: dir, coordinate: +at.toPrecision(12)}]});" })
+                Check(html.Contains(part, StringComparison.Ordinal), "Draw Grids lacks " + part);
+        });
     }
 }

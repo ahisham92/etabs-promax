@@ -8553,7 +8553,7 @@ function etnDrawMenu() {
     ["Draw Beam/Column/Brace Objects", [["Draw Beam/Column/Brace (Plan, Elev, 3D)", "d:beam"], ["Quick Draw Beams/Columns (Plan, Elev, 3D)", "d:qbeam"], ["Quick Draw Columns (Plan, 3D)", "d:column"], ["Quick Draw Secondary Beams (Plan, 3D)", "d:qsec"], ["Quick Draw Braces (Plan, Elev, 3D)", "d:qbrace"]]],
     ["Draw Floor/Wall Objects", [["Draw Floor/Wall (Plan, Elev, 3D)", "d:floor"], ["Draw Rectangular Floor/Wall (Plan, Elev)", "d:rect"], ["Quick Draw Floor/Wall (Plan, Elev, 3D)", "d:qfloor"], ["Quick Draw Area Around Point (Plan)", "d:qarea"], ["Draw Walls (Plan)", "d:wall"], ["Quick Draw Walls (Plan)", "d:qwall"], ["Draw Wall Openings (Plan, Elev, 3D)", "m:ete:drawWallOpening"]]], 0,
     ["Draw Links", "d:link"], 0,
-    ["Draw Grids", "m:storyGrid"], ["Draw Dimension Lines", "d:dim"], ["Draw Reference Points", "d:refpt"], ["Draw Reference Planes", "d:refpl"], 0,
+    ["Draw Grids", "d:grid"], ["Draw Dimension Lines", "d:dim"], ["Draw Reference Points", "d:refpt"], ["Draw Reference Planes", "d:refpl"], 0,
     ["Draw Section Cut...", "m:st:cut", "", !engine.res], 0,
     ["Draw Developed Elevation Definition...", "m:edx:devel"], 0,
     ["Draw Wall Stacks (Plan, Elev, 3D)...", "m:edx:stack"], ["Auto Draw Cladding...", "m:edx:clad"], 0,
@@ -31958,7 +31958,7 @@ function hmImportReport(r) {
 
 // ---- Draw: clicks in a plan view, snapped to grid crossings, joints and grid lines ----
 const drawKinds = {reshape: "reshape", qsec: "beam", circ: "slab", column: "column", beam: "beam", qbeam: "beam", wall: "wall", qwall: "wall", floor: "slab", rect: "slab", qfloor: "slab", brace: "brace", qbrace: "brace", joint: "joint",
-  link: "link", dim: "dim", refpt: "refpt", refpl: "refpl", devel: "devel", stack: "stack", qarea: "slab"};
+  link: "link", dim: "dim", grid: "grid", refpt: "refpt", refpl: "refpl", devel: "devel", stack: "stack", qarea: "slab"};
 const drawing = () => tool.startsWith("d:");
 const drawKind = () => tool.slice(2);
 function drawHint() {
@@ -33167,8 +33167,8 @@ async function draw3dClick(p, x, y, dbl) {
 // menus and forms (pictures in field/reference-forms/etabs/Draw and Edit). ETABS mode only. ----
 const edx = {curves: [], refPts: [], refPlanes: [], dims: [], devs: [], umesh: [], devName: "", stack: null, stackShapes: null, linkProps: null};
 // What the Properties of Object box keeps for these draw commands, in the model's length unit.
-const edxS = {linkProp: "", linkOff: 0, dimOff: 0, rpX: 0, rpY: 0, rpZ: 0, rplZ: 0, qaProp: "", qaAng: 0, qaX: 0, qaY: 0, stackAng: 0, stackTop: "", stackBot: ""};
-const edxKinds = ["link", "dim", "refpt", "refpl", "devel", "stack", "qarea"];
+const edxS = {linkProp: "", linkOff: 0, dimOff: 0, gridOff: 0, rpX: 0, rpY: 0, rpZ: 0, rplZ: 0, qaProp: "", qaAng: 0, qaX: 0, qaY: 0, stackAng: 0, stackTop: "", stackBot: ""};
+const edxKinds = ["link", "dim", "grid", "refpt", "refpl", "devel", "stack", "qarea"];
 const edxCurveTypes = ["Straight Line", "Circular Curve", "Multilinear Curve", "Spline Curve", "Bezier Curve"];
 // Draw Beam's Line Drawing Type as ETABS 23.2 lists it (pc-captures/etabs-objects/misc, 2026-12-04), and the curve each makes.
 const edxLineTypes = ["Arc (3 Points)", "Arc (Center & 2 Points)", "Bezier", "Multilinear", "Spline", "Straight Line"];
@@ -33272,6 +33272,7 @@ function edxHint(p) {
   const k = drawKind(), where = p && p.mode === "plan" ? storiesWhere(p.story) : "";
   if (k === "link") return hm.chain.length ? "Click the link's second joint." : `Click the link's first joint, then its second, in a plan view ${where} or by points in an elevation or the 3-D view.`;
   if (k === "dim") return ["Click the first point the dimension line measures.", "Click the second point.", "Click where the dimension line is drawn (its offset from the two points)."][Math.min(2, hm.chain.length)];
+  if (k === "grid") return hm.chain.length ? "Click the grid line's second point (along X or Y)." : "Click the grid line's first point in a plan view, then its second: an X or Y grid line goes there, moved by the Plan Offset Normal.";
   if (k === "refpt") return "Click a point in a plan view: a reference point goes there (with the Plan Offsets of Properties of Object).";
   if (k === "refpl") return "Click a story level in a plan or an elevation view: a reference plane goes at its height plus the Vertical Offset Z.";
   if (k === "devel") return `Click the points of developed elevation ${edx.devName} in order in a plan view; Enter, a right click or a double click ends it.`;
@@ -33309,6 +33310,20 @@ async function edxClick(p, x, y, dbl) {
     const L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 1e-9) return hmSay("The two points measured are at one place.", true);
     const off = ((b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0])) / L + edxS.dimOff;
     return hmRun("add_dimension_lines", {lines: [[a[0], a[1], b[0], b[1]]], offset: +off.toPrecision(10)});
+  }
+  // Draw Grids (picture Draw/Properties of Object/Draw Grids): two points along X or Y make a grid line of the grid
+  // system, moved by the Plan Offset Normal; its label follows the last of that direction (C after B, 5 after 4).
+  if (k === "grid") {
+    if (!hm.chain.length) { hm.chain = [q]; draw(); $("hint").textContent = edxHint(p); return; }
+    const a = hm.chain[0]; hm.chain = []; $("hint").textContent = edxHint(p);
+    const dx = q[0] - a[0], dy = q[1] - a[1], L = Math.hypot(dx, dy), tol = 1e-6 * Math.max(1, L);
+    if (L < 1e-9) return hmSay("Click a second point away from the first.", true);
+    if (Math.abs(dx) > tol && Math.abs(dy) > tol) return hmSay("A grid line drawn at an angle is a general grid line, which the Engine does not add yet: draw it along X or Y.", true);
+    const dir = Math.abs(dx) <= tol ? "X" : "Y", off = edxS.gridOff * (dir === "X" ? -Math.sign(dy) : Math.sign(dx)), at = (dir === "X" ? a[0] : a[1]) + off;
+    const list = grids[dir] || [], labels = list.map(g => String(g.label)), last = labels[labels.length - 1] || (dir === "X" ? "@" : "0");
+    let label = /^\d+$/.test(last) ? String(+last + 1) : /^[A-Z]$/.test(last) ? String.fromCharCode(last.charCodeAt(0) + 1) : last + "'";
+    while (labels.includes(label)) label += "'";
+    return hmRun("add_grids", {grids: [{label, direction: dir, coordinate: +at.toPrecision(12)}]});
   }
   if (k === "refpt") {
     const pts = edx.refPts.map(r => ({x: r.x, y: r.y, visible: r.vis})).concat([{x: q[0] + edxS.rpX, y: q[1] + edxS.rpY, visible: true}]);
@@ -33394,6 +33409,7 @@ async function edxBox(box) {
   let rows = "";
   if (k === "link") { await edxLinkProp(); rows = ro("Type of Line", "Link") + `<span>Property</span><select id="exP">${edx.linkProps.length ? opts(edx.linkProps, edxS.linkProp) : `<option value="">(define one first)</option>`}</select>` + row(`Plan Offset Normal, ${U}`, "exO", edxS.linkOff) + stories; }
   else if (k === "dim") rows = ro("Type of Line", "Dimension") + row(`Plan Offset Normal, ${U}`, "exO", edxS.dimOff);
+  else if (k === "grid") rows = grid + row(`Plan Offset Normal, ${U}`, "exO", edxS.gridOff);
   else if (k === "refpt") rows = row(`Plan Offset X, ${U}`, "exX", edxS.rpX) + row(`Plan Offset Y, ${U}`, "exY", edxS.rpY) + row(`Plan Offset Z, ${U}`, "exZ", edxS.rpZ) + grid;
   else if (k === "refpl") rows = row(`Vertical Offset Z, ${U}`, "exZ", edxS.rplZ) + grid;
   else if (k === "devel") rows = ro("Developed Elevation", edx.devName || "Elev1");
@@ -33409,7 +33425,7 @@ async function edxBox(box) {
   box.innerHTML = `<div class="dt"><b>Properties of Object</b><button class="x" title="Close">&#10005;</button></div><div class="g2" style="padding:6px 8px">${rows}</div>`;
   const numIn = (id, set) => { const e = q(box, id); if (e) e.onchange = () => { const v = parseFloat(e.value); if (isFinite(v)) set(v); else e.value = 0; $("hint").textContent = hintText(); draw(); }; };
   if (q(box, "#exP")) q(box, "#exP").onchange = e => { if (k === "link") edxS.linkProp = e.target.value; else edxS.qaProp = hm.sec.slab = e.target.value; };
-  if (k === "link" || k === "dim") numIn("#exO", v => k === "link" ? edxS.linkOff = v : edxS.dimOff = v);
+  if (k === "link" || k === "dim" || k === "grid") numIn("#exO", v => k === "link" ? edxS.linkOff = v : k === "grid" ? edxS.gridOff = v : edxS.dimOff = v);
   if (k === "refpt") { numIn("#exX", v => edxS.rpX = v); numIn("#exY", v => edxS.rpY = v); numIn("#exZ", v => edxS.rpZ = v); }
   if (k === "refpl") numIn("#exZ", v => edxS.rplZ = v);
   if (k === "stack") { numIn("#exA", v => edxS.stackAng = v); q(box, "#exT").onchange = e => edxS.stackTop = e.target.value; q(box, "#exB").onchange = e => edxS.stackBot = e.target.value; }
