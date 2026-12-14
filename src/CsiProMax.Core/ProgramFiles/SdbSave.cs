@@ -97,6 +97,44 @@ public static partial class SdbSave
             now.GetValueOrDefault(t)?.RemoveAll(r => curved.Contains(S(r, "Frame")));
     }
 
+    public static long? ShapeCode(string shape) => shape switch { "I/Wide Flange" => 1, "Box/Tube" => 6, "Pipe" => 7, "General" => 10, _ => null };
+
+    /// <summary>The record fields of a new I, tube, pipe or General section from its row (SdbEdits.AddShapedSection): the
+    /// steel shapes' properties worked out from their sizes, a General's taken as the row gives them. Null when the sizes
+    /// are not all there, or a steel shape has a fillet radius.</summary>
+    public static Dictionary<string, double>? ShapedFields(long code, Dictionary<string, string> r)
+    {
+        double V(string k) => r.TryGetValue(k, out var v) && double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var x) ? x : 0;
+        var f = new Dictionary<string, double>(StringComparer.Ordinal);
+        if (code == 10)
+        {
+            foreach (var (k, field) in new[] { ("t3", "T3"), ("t2", "T2"), ("Area", "Area"), ("TorsConst", "J"), ("I33", "I33"), ("I22", "I22"), ("AS2", "As2"), ("AS3", "As3"),
+                ("S33Top", "S33Top"), ("S33Bot", "S33Bot"), ("S22Left", "S22Left"), ("S22Right", "S22Right"), ("Z33", "Z33"), ("Z22", "Z22"), ("R33", "R33"), ("R22", "R22"), ("Cw", "Cw"),
+                ("I23", "47"), ("CGOffset3", "22"), ("CGOffset2", "23"), ("EccV2", "24"), ("EccV3", "25") })
+                f[field] = V(k);
+            return f["Area"] > 0 ? f : null;
+        }
+        if (V("FilletRadius") > 0) return null;
+        double d = V("t3"), b = V("t2"), tf = V("tf"), tw = V("tw"), bb = V("t2b") > 0 ? V("t2b") : b, tfb = V("tfb") > 0 ? V("tfb") : tf;
+        var word = code switch { 1 => "I/Wide Flange", 6 => "Box/Tube", _ => "Pipe" };
+        var dims = new Dictionary<string, double> { ["D"] = d, ["B"] = b, ["TF"] = tf, ["TW"] = tw, ["BBOTTOM"] = bb, ["TFBOTTOM"] = tfb };
+        if (CsiProMax.S2k.S2kWriter.PropsOf(word, dims) is not { } p) return null;
+        f["T3"] = d;
+        if (code != 7) { f["T2"] = b; f["Tf"] = tf; }
+        f["Tw"] = tw;
+        if (code == 1) { f["T2b"] = bb; f["Tfb"] = tfb; }
+        var (top, bot, left, right) = (p.S33Top > 0 ? p.S33Top : p.S33, p.S33Bot > 0 ? p.S33Bot : p.S33, p.S22Left > 0 ? p.S22Left : p.S22, p.S22Right > 0 ? p.S22Right : p.S22);
+        foreach (var (k, v) in new[] { ("Area", p.A), ("J", code == 1 ? SdbEdits.SapITorsion(d, b, tf, tw, bb, tfb) : p.J), ("I33", p.I33), ("I22", p.I22), ("As2", p.As2), ("As3", p.As3),
+            ("S33Top", top), ("S33Bot", bot), ("S22Left", left), ("S22Right", right), ("Z33", p.Z33), ("Z22", p.Z22), ("R33", Math.Sqrt(p.I33 / p.A)), ("R22", Math.Sqrt(p.I22 / p.A)) })
+            f[k] = v;
+        // A pipe's shear areas: I·2t / Q, Q the first moment of half the ring, (2/3)(ro³ - ri³) (the pile's five pipes, to 1 ulp).
+        if (code == 7) { double ro = d / 2, ri = ro - tw; f["As2"] = f["As3"] = p.I33 * 2 * tw / (2.0 / 3 * (ro * ro * ro - ri * ri * ri)); }
+        // An I section's warping constant: h² (tf b³)(tfb bb³) / 12 (tf b³ + tfb bb³), h between the flanges' middles (FSEC1:
+        // tf b³ h² / 24, SAP2000's 7.176e-8).
+        if (code == 1) { double top3 = tf * b * b * b, bot3 = tfb * bb * bb * bb, h = d - (tf + tfb) / 2; f["Cw"] = h * h * top3 * bot3 / (12 * (top3 + bot3)); }
+        return f;
+    }
+
     /// <summary>A frame given SAP2000's None section has no design: SAP2000 sets its design procedure to No Design (P1
     /// 2026-12-14, frame 1011), so the row the Engine kept from the file says so too.</summary>
     public static void NoneFramesNoDesign(Dictionary<string, List<Dictionary<string, string>>> now)
@@ -1413,7 +1451,15 @@ public static partial class SdbSave
             var like = Like(true);
             var material = like is null ? S(r, "Material") : null;
             like ??= Like(false);
-            if (like is null || shape is not ("Rectangular" or "Circle" or "Trapezoidal")) { No($"frame section {name} ({shape})"); continue; }
+            if (like is not null && ShapeCode(shape) is { } code)
+            {
+                var fields = ShapedFields(code, r);
+                if (fields is null) { No($"frame section {name} ({shape}: {(D(r, "FilletRadius") > 0 ? "a fillet radius, whose properties are not learnt" : "sizes not complete")})"); continue; }
+                var (from2, colour2) = (S(like, "SectionName"), S(r, "Color"));
+                DoSection($"add {shape} section {name} like {from2}{(material is null ? "" : " in " + material)}", e => e.AddShapedSection(name, from2, code, fields, colour2.Length > 0 ? Color(colour2) : null, material));
+                continue;
+            }
+            if (like is null || shape is not ("Rectangular" or "Circle" or "Trapezoidal")) { No($"frame section {name} ({shape}{(like is null ? ": the file has no section of that shape to copy" : "")})"); continue; }
             var from = S(like, "SectionName"); var colour = S(r, "Color");
             if (shape == "Trapezoidal") { var (d, b, bb) = (D(r, "t3"), D(r, "t2"), D(r, "t2b")); DoSection($"add trapezoid section {name} {N(d)} x {N(b)} / {N(bb)} like {from}{(material is null ? "" : " in " + material)}", e => e.AddTrapezoidSection(name, from, d, b, bb, Color(colour), material)); }
             else if (shape == "Rectangular") { var (d, b) = (D(r, "t3"), D(r, "t2")); DoSection($"add frame section {name} {N(d)} x {N(b)} like {from}{(material is null ? "" : " in " + material)}", e => e.AddFrameSection(name, from, d, b, Color(colour), material)); }

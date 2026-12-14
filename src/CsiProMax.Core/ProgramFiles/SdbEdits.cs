@@ -3220,6 +3220,49 @@ public sealed partial class SdbEdits
         Recount("FrameSections");
     }
 
+    /// <summary>Adds an I/Wide Flange (1), Box/Tube (6), Pipe (7) or General (10) section like one of the same shape in the
+    /// file (its record copied, as the rectangles are): the sizes and properties given go in, the library link, GUID and
+    /// note go. The properties are the caller's (S2kWriter.PropsOf for the steel shapes, the row's own for a General); on
+    /// the real files they are SAP2000's own: TUBE 500x500x30 (D19011) to the last bit, STEEL PIPE (pile) but the shear
+    /// areas (0.03% under), FSEC1 (pile) with <see cref="SapITorsion"/>. A section with a fillet radius is refused: its
+    /// properties are not learnt.</summary>
+    public void AddShapedSection(string name, string like, long shape, IReadOnlyDictionary<string, double> fields, long? color = null, string? material = null)
+    {
+        Unlocked();
+        var sections = List("FrameSections");
+        if (sections.Any(s => s.Field("Name")?.Text == name)) throw Refused($"a second frame section named {name}");
+        var sibling = sections.FirstOrDefault(s => s.Field("Name")?.Text == like) ?? throw new InvalidDataException($"The model has no frame section {like}.");
+        if (!Is(sibling, "SECTIONARRAY", 7) || sibling.Field("Shape")!.Number != shape || shape is not (1 or 6 or 7 or 10))
+            throw Refused($"a section like {like} of shape {shape}");
+        var section = Clone(sibling);
+        var f = section.Items!;
+        SetText(section.Field("Name")!, name);
+        SetText(f[1], "");
+        SetText(section.Field("Notes")!, "");
+        SetText(section.Field("LibraryFile")!, "");
+        SetText(section.Field("FileSection")!, "");
+        SetMaterialOf(section, material);
+        if (shape is 1 or 6 && f[18].Kind == Kind.Double) SetDouble(f[18], 0);
+        foreach (var (field, value) in fields)
+        {
+            if (int.TryParse(field, NumberStyles.Integer, CultureInfo.InvariantCulture, out var at)) { if (f[at].Kind != Kind.Double) throw NoTemplate($"a number at field {at}"); SetDouble(f[at], value); }
+            else SetDouble(section.Field(field) ?? throw NoTemplate($"a section's {field}"), value);
+        }
+        // An I section's centre height (field 40): FSEC1 keeps d/2.
+        if (shape == 1 && fields.TryGetValue("T3", out var d) && f[40].Kind == Kind.Double && f[40].Double != 0) SetDouble(f[40], d / 2);
+        if (color is { } c) section.Field("Color")!.Number = c;
+        sections.Add(section);
+        Recount("FrameSections");
+    }
+
+    /// <summary>An I section's torsion constant as SAP2000 keeps it: each plate L t³ (1/3 - 0.21 t/L), the web between the
+    /// flanges (FSEC1 on the pile model, 9.651176780539531E-08, to the last bit).</summary>
+    public static double SapITorsion(double d, double b, double tf, double tw, double bb, double tfb)
+    {
+        static double Plate(double l, double t) => l * t * t * t * (1.0 / 3 - 0.21 * t / l);
+        return Plate(b, tf) + Plate(bb, tfb) + Plate(d - tf - tfb, tw);
+    }
+
     /// <summary>One span of a steel joist's capacity table (SAP2000's table 11).</summary>
     public readonly record struct JoistCapacity(double SpanLength, double TLCap, double LLDeflCap, double I33);
 
