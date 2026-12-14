@@ -1434,7 +1434,7 @@ public static partial class SdbSave
             {
                 var g = T(now, "FRAME SECTION PROPERTIES 10 - STEEL JOIST GENERAL").FirstOrDefault(x => S(x, "SectionName") == name);
                 if (g is null) { No($"steel joist {name} (no 'Frame Section Properties 10 - Steel Joist General' row)"); continue; }
-                if (S(g, "JoistType") is not ("" or "Standard")) { No($"steel joist {name} of type {S(g, "JoistType")} (only Standard is in a SAP2000 26.3 save)"); continue; }
+                if (S(g, "JoistType") is not ("" or "Standard")) { No($"steel joist {name} of type {S(g, "JoistType")} (its .SDB record is not learnt yet; save as .s2k for it)"); continue; }
                 var caps = T(now, "FRAME SECTION PROPERTIES 11 - STEEL JOIST DATA").Where(x => S(x, "SectionName") == name)
                     .Select(x => new SdbEdits.JoistCapacity(D(x, "SpanLength"), D(x, "TLCap"), D(x, "LLDeflCap"), D(x, "I33"))).ToList();
                 var (jm, depth, wt, i33) = (S(g, "Material"), D(g, "Depth"), D(g, "UnitWt"), D(g, "AnalysisI33"));

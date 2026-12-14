@@ -18,7 +18,7 @@ public static class ProgramTables
         // IgnoreTens: Nonlinear Material Data's "Ignore Tension Acceptance Criteria" (concrete); no ETABS 23.2 table field, kept in the .cpm.
         ["Acceptance Criteria"] = ["IOTens", "LSTens", "CPTens", "IOComp", "LSComp", "CPComp", "IgnoreTens"],
         ["Aluminum Data"] = ["AlumType", "Alloy", "Fcy", "Fty", "Ftu", "Fsu", "SSHysType"],
-        ["Basic Mechanical Properties"] = ["DensityType", "UnitWeight", "UnitMass", "E1", "E2", "E3", "G12", "G13", "G23", "U12", "U13", "U23", "A1", "A2", "A3"],
+        ["Basic Mechanical Properties"] = ["DensityType", "UnitWeight", "UnitMass", "E1", "E2", "E3", "G12", "G13", "G23", "U12", "U13", "U23", "U14", "U24", "U34", "U15", "U25", "U35", "U45", "U16", "U26", "U36", "U46", "U56", "A1", "A2", "A3", "A12", "A13", "A23"], // the couplings: SAP2000 26.3 CPM-ANI (P4 2026-12-14),
         ["Coldformed Data"] = ["Fy", "Fu", "SSHysType"],
         ["Concrete Data"] = ["Fc", "eFc", "LtWtConc", "LtWtFact", "IsUserFr", "UserFr", "SSCurveOpt", "SSHysType", "SFc", "SCap", "FinalSlope", "FAngle", "DAngle", "TimeType", "TimeE", "EFact", "TimeCreep", "CreepFact", "TimeShrink", "ShrinkFact", "CreepType", "CreepTerms"],
         ["Damping Parameters"] = ["ModalRatio", "VisMass", "VisStiff"],

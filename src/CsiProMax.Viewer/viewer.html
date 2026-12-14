@@ -18501,7 +18501,8 @@ async function hmSapRowSection(row, after, copy, kind) {
 // Unit Mass, Analysis I33). Kept as SAP2000 26.3 saved JST1 (P1, 2026-12-14): "01 - General" SectionName Shape=Joist,
 // "10 - Steel Joist General" Material Color JoistType=Standard Depth UnitWt AnalysisI33 (UnitWt is the weight per length,
 // the form's mass times g), and one "11 - Steel Joist Data" row per capacity line (SpanLength TLCap LLDeflCap I33).
-// Envelope's word in JoistType and its rows are not in a save yet, so it is refused by name on OK.
+// Envelope (P4, 2026-12-14, pictured): Joist Capacity is Moment Capacity, Shear Capacity, Minimum and Maximum Span, kept in
+// "10" as JoistType=Envelope MomCap ShearCap MinSpan MaxSpan, with no "11" rows.
 const sapJoistGT = "Frame Section Properties 10 - Steel Joist General", sapJoistDT = "Frame Section Properties 11 - Steel Joist Data";
 async function hmSapJoist(row, after, copy) {
   const defs = await hmDefs(), pd = (await hmRun("property_definitions", {}, true)).result, u = hmU(), mm = uLen[u.l] || 1, g = 9.80665 * mm;
@@ -18521,7 +18522,10 @@ async function hmSapJoist(row, after, copy) {
         <label style="display:block"><input type="radio" name="jT" value="Envelope" ${G.JoistType && G.JoistType !== "Standard" ? "checked" : ""}> Envelope  (Like the KCS Series Joists)</label></fieldset>
       <div><fieldset style="margin:0 0 6px"><legend>Material</legend><div style="display:flex;gap:4px"><button id="jMp" title="Define a material" style="width:22px;padding:0">+</button><select id="jM" style="flex:1">${opts(mats, mats.includes(G.Material) ? G.Material : mats[0])}</select></div></fieldset>
         <fieldset style="margin:0"><legend>Display Color</legend><button id="jCol" style="width:100%;height:16px;padding:0"></button></fieldset></div></div>
-    <fieldset><legend>Joist Capacity</legend><div style="display:grid;grid-template-columns:1fr auto;gap:12px;align-items:start">
+    <fieldset id="jEnv" style="display:none"><legend>Joist Capacity</legend><div class="g2" style="grid-template-columns:auto 100px">
+      <span>Moment Capacity</span><input id="jMc" value="${esc(n("MomCap", 19.4 * (uForce[u.f] || 1) * mm))}"><span>Shear Capacity  (${esc(u.f)})</span><input id="jSc" value="${esc(n("ShearCap", 8.8 * (uForce[u.f] || 1)))}">
+      <span>Minimum Span  (${esc(u.l)})</span><input id="jS1" value="${esc(n("MinSpan", 2.438 * mm))}"><span>Maximum Span  (${esc(u.l)})</span><input id="jS2" value="${esc(n("MaxSpan", 4.876 * mm))}"></div></fieldset>
+    <fieldset id="jStd"><legend>Joist Capacity</legend><div style="display:grid;grid-template-columns:1fr auto;gap:12px;align-items:start">
       <div><div style="display:grid;grid-template-columns:repeat(4,1fr);text-align:center;font-size:11px;align-items:end"><span>Span<br>${esc(u.l)}</span><span>Total Load<br>Capacity<br>${esc(fpl)}</span><span>Live Load for<br>L/360<br>${esc(fpl)}</span><span>Moment of<br>Inertia<br>${esc(l4)}</span></div>
         <div style="display:grid;grid-template-columns:repeat(4,1fr)" id="jIn">${[0, 1, 2, 3].map(i => `<input data-c="${i}" style="width:100%;box-sizing:border-box">`).join("")}</div>
         <select id="jList" size="6" style="width:100%;font-family:monospace"></select></div>
@@ -18535,13 +18539,15 @@ async function hmSapJoist(row, after, copy) {
       formError(d, "");
       if (!name) return formError(d, "Give the joist a name."), false;
       if (!material) return formError(d, "Define a steel material first (the + beside Material)."), false;
-      if (type !== "Standard") return formError(d, "SAP2000's Envelope joist is not in a SAP2000 save yet, so its words are not known: use Standard for now."), false;
+      const env = type === "Envelope", E = ["#jMc", "#jSc", "#jS1", "#jS2"].map(k => parseFloat(q(d, k).value));
+      if (env && (!E.every(x => x > 0) || E[3] < E[2])) return formError(d, "Moment and Shear Capacity and both spans need numbers above 0, the maximum span not below the minimum."), false;
       if (!(depth > 0) || !(m > 0) || !(i33 > 0)) return formError(d, "Depth, Unit Mass and Analysis I33 each need a number above 0."), false;
-      if (!caps.length) return formError(d, "Add at least one Joist Capacity line (Span, loads and moment of inertia)."), false;
+      if (!env && !caps.length) return formError(d, "Add at least one Joist Capacity line (Span, loads and moment of inertia)."), false;
       (async () => {
         const run = (table, nm, rows) => hmRun("define_table_rows", {table, name: nm, rows}, true);
-        let k = await run(sapJoistGT, name, [{Material: material, Color: color, JoistType: type, Depth: String(depth), UnitWt: String(m * g), AnalysisI33: String(i33)}]); if (!k.ok) return formError(d, k.error);
-        k = await run(sapJoistDT, name, caps.map(c => ({SpanLength: String(c[0]), TLCap: String(c[1]), LLDeflCap: String(c[2]), I33: String(c[3])}))); if (!k.ok) return formError(d, k.error);
+        let k = await run(sapJoistGT, name, [{Material: material, Color: color, JoistType: type, Depth: String(depth), UnitWt: String(m * g), AnalysisI33: String(i33),
+          ...(env ? {MomCap: String(E[0]), ShearCap: String(E[1]), MinSpan: String(E[2]), MaxSpan: String(E[3])} : {})}]); if (!k.ok) return formError(d, k.error);
+        k = await run(sapJoistDT, name, env ? [] : caps.map(c => ({SpanLength: String(c[0]), TLCap: String(c[1]), LLDeflCap: String(c[2]), I33: String(c[3])}))); if (!k.ok) return formError(d, k.error);
         k = await run(sapFrameRowT, name, [{Shape: "Joist"}]); if (!k.ok) return formError(d, k.error);
         if (was && was !== name) { const x = await run(sapFrameRowT, was, []); if (!x.ok) return formError(d, x.error); }
         d.close(); hmSay("Done. Edit > Undo steps back."); if (after) after(k);
@@ -18560,6 +18566,8 @@ async function hmSapJoist(row, after, copy) {
   q(d, "#jMp").onclick = () => hmSapMaterials();
   if (caps.length) { ins.forEach((x, i) => x.value = sapFmt(caps[0][i])); } else { const f = (uForce[u.f] || 1) / mm; [2.438 * mm, 8.02 * f, 8.02 * f, 8.2e-6 * mm ** 4].forEach((v, i) => ins[i].value = sapFmt(v)); }
   fill(); swatch();
+  const kind = () => { const env = q(d, "input[name=jT]:checked").value === "Envelope"; q(d, "#jEnv").style.display = env ? "" : "none"; q(d, "#jStd").style.display = env ? "none" : ""; };
+  d.querySelectorAll("input[name=jT]").forEach(x => x.onchange = kind); kind();
   if (!mats.length) formError(d, "Define a steel material first (the + beside Material).");
   return d;
 }
@@ -22001,7 +22009,7 @@ async function hmSapGridSystems() {
   const gridData = (sys, fresh, cylNow) => {
     const u = hmU(), global = sys === "GLOBAL";
     // A cylindrical system (Quick Grid Lines' Cylindrical tab): R and T lines (T in degrees) in place of X and Y, kept as
-    // SAP2000's Grid Lines rows with AxisDir R / T and the system's Type Cylindrical (words to confirm on tonight's saves).
+    // SAP2000's Grid Lines rows with AxisDir R / T (T's angle as TAngle) and the system's Type Cylindrical (P4, 2026-12-14).
     let cyl = !global && (cylNow !== undefined ? cylNow : /cyl/i.test((find(sys) || {}).Type || ""));
     const ax = dir => cyl ? ({X: "R", Y: "T"}[dir] || dir) : dir;
     const mk = (id, at, extra) => Object.assign({id: String(id), at: +at, type: "Primary", visible: true, bubble: "End", color: "Gray8Dark"}, extra || {});
@@ -22010,7 +22018,7 @@ async function hmSapGridSystems() {
       defs.grids.filter(g => g.direction === "X" || g.direction === "Y").sort((a, b) => a.coordinate - b.coordinate).forEach(g => T[g.direction].push(mk(g.label, g.coordinate, {visible: g.visible !== false, bubble: g.bubble || (g.direction === "Y" ? "Start" : "End")})));
       let z = (defs.base || {}).elevation || 0; T.Z.push(mk((defs.base || {}).name || "Base", z, {was: (defs.base || {}).name, base: true}));
       (defs.stories || []).forEach(st => { z += +st.height; T.Z.push(mk(st.name, +z.toFixed(6), {was: st.name})); });
-    } else gl.filter(r => r.CoordSys === sys).forEach(r => { const dir = ({R: "X", T: "Y"})[(r.AxisDir || "X").toUpperCase()] || (r.AxisDir || "X").toUpperCase(); if (T[dir]) T[dir].push(mk(r.GridID, r.XRYZCoord, {type: r.LineType || "Primary", visible: !/^no/i.test(r.Visible || ""), bubble: r.BubbleLoc || "End", color: r.LineColor || "Gray8Dark"})); });
+    } else gl.filter(r => r.CoordSys === sys).forEach(r => { const dir = ({R: "X", T: "Y"})[(r.AxisDir || "X").toUpperCase()] || (r.AxisDir || "X").toUpperCase(); if (T[dir]) T[dir].push(mk(r.GridID, r.XRYZCoord ?? r.TAngle, {type: r.LineType || "Primary", visible: !/^no/i.test(r.Visible || ""), bubble: r.BubbleLoc || "End", color: r.LineColor || "Gray8Dark"})); });
     if (!global && fresh && !T.X.length) { [0, 1, 2, 3].forEach(i => { T.X.push(mk(String.fromCharCode(65 + i), i * 6)); T.Y.push(mk(i + 1, i * 6, {bubble: "Start"})); }); [0, 1, 2, 3, 4].forEach(i => T.Z.push(mk("Z" + (i + 1), i * 3))); }
     const was = JSON.stringify(T);
     let spacing = false, pick = {X: -1, Y: -1, Z: -1};
@@ -22042,7 +22050,8 @@ async function hmSapGridSystems() {
             const was = find(sys) || {Name: sys, X: "0", Y: "0", Z: "0", AboutZ: "0", AboutY: "0", AboutX: "0"}, r = {...was, Type: cyl ? "Cylindrical" : "Cartesian"};
             const jc = await hmRun("define_table_rows", {table: "Coordinate Systems", name: sys, rows: [r]}, true); if (!jc.ok) { formError(d, jc.error); return false; }
           }
-          const rows = ["X", "Y", "Z"].flatMap(dir => T[dir].map(g => ({CoordSys: sys, AxisDir: ax(dir), GridID: g.id.trim(), XRYZCoord: String(g.at), LineType: g.type, LineColor: g.color, Visible: g.visible ? "Yes" : "No", BubbleLoc: g.bubble, AllVisible: q(d, "#sgH").checked ? "No" : "Yes", BubbleSize: String(bubble || "")})));
+          // A cylindrical system's T lines give their angle as TAngle, not XRYZCoord (P4 CPM-CYL, SAP2000 26.3, 2026-12-14).
+          const rows = ["X", "Y", "Z"].flatMap(dir => T[dir].map(g => ({CoordSys: sys, AxisDir: ax(dir), GridID: g.id.trim(), ...(cyl && dir === "Y" ? {TAngle: String(g.at)} : {XRYZCoord: String(g.at)}), LineType: g.type, LineColor: g.color, Visible: g.visible ? "Yes" : "No", BubbleLoc: g.bubble, AllVisible: q(d, "#sgH").checked ? "No" : "Yes", BubbleSize: String(bubble || "")})));
           const j = await hmRun("define_table_rows", {table: "Grid Lines", name: sys, rows}, true); if (!j.ok) { formError(d, j.error); return false; }
         }
         again();
