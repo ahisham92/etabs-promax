@@ -22561,7 +22561,11 @@ async function hmSapGridSystems() {
   const find = n => cs.find(r => r.Name === n);
   const d = listForm("Coordinate/Grid Systems", "Systems", names, [["Add New System...", () => location(null)], ["Add Copy of System...", n => n && location(find(n) || {Name: n, Type: "Cartesian"}, true)], ["Modify/Show System...", n => n && gridData(n)],
     ["Delete System", n => n && n !== "GLOBAL" && hmRun("define_table_rows", {table: "Grid Lines", name: n, rows: []}, true).then(() => hmRun("define_table_rows", {table: "Coordinate Systems", name: n, rows: []})).then(j => j.ok && again())]], n => gridData(n),
-    `<label style="display:block;margin-top:10px;color:#888"><input type="checkbox" disabled> Convert to General Grid</label>`);
+    `<label style="display:block;margin-top:10px"><input type="checkbox" id="sgGen"> Convert to General Grid</label>`);
+  // SAP2000 26.3 (P13, 2026-12-14): ticking it turns GLOBAL into Type General, its X and Y lines into General Grids rows
+  // (Straight, end to end over the other lines) and empties Grid Lines. The Engine's plan grid is Cartesian and its
+  // .SDB writer has no General Grids record yet, so it is refused by name and nothing changes.
+  q(d, "#sgGen").onchange = e => { e.target.checked = false; formError(d, "Convert to General Grid is not done: the Engine's grid is Cartesian and it cannot yet write SAP2000's General Grids. Convert it in SAP2000 itself for now."); };
   const L = q(d, "#hmList"), delB = d.querySelectorAll("[data-a]")[3], st = () => { delB.disabled = !L.value || L.value === "GLOBAL"; };
   L.addEventListener("change", st); st();
   return d;

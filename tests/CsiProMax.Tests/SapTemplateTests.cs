@@ -316,6 +316,13 @@ static class SapTemplateTests
                 Check(html.Contains(w), "the Solid Models form lacks " + w);
         });
 
+        // SAP2000's Coordinate/Grid Systems "Convert to General Grid" (P13 save, 2026-12-14): the box is there and refuses by name.
+        yield return ("sap2000 forms: Convert to General Grid is SAP2000's box and is refused by name, the grid unchanged", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            Check(html.Contains("<input type=\"checkbox\" id=\"sgGen\"> Convert to General Grid") && html.Contains("e.target.checked = false; formError(d, \"Convert to General Grid is not done"), "Convert to General Grid is not SAP2000's box refused by name");
+        });
+
         yield return ("sap2000 templates: wrong numbers and unknown sections are refused", () =>
         {
             var link = new OfflineEtabs(ModelEdit.New("x"));
