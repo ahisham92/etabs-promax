@@ -884,6 +884,14 @@ static class ExtrasTests
                 Check(html.Contains(part, StringComparison.Ordinal), "Interactive Database lacks " + part);
         });
 
+        yield return ("extras: ETABS Design Select Design Groups and Design Load Combinations Selection as pictured (Design 14-16)", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            foreach (var part in new[] { "const groupsAll = [\"All\",", "dialog(what === \"groups\" ? name.replace(/ Design$/, \"\") : `Design Load Combinations Selection - ${name}`", "[[\"Design Combinations\", \"Strength\"], [\"Deflection Combinations\", \"Deflection\"]]",
+                "\"Choose Groups\" : \"Choose Combinations\"", "\"List of Groups\" : \"List of Combinations\"", "<button type=\"button\" data-show=\"${i}\" disabled>Show...</button>" })
+                Check(html.Contains(part, StringComparison.Ordinal), "the design selection forms lack " + part);
+        });
+
         yield return ("extras: ETABS Options > Display Units is ETABS's grid as pictured (Display Units 1-9, Named Units Sets), and the forms follow it", () =>
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));

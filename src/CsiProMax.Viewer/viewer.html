@@ -7518,18 +7518,33 @@ async function etgAct(s) {
         [["OK", x => { const t = q(x, "input[name=egB]:checked").value, v = t ? [t, q(x, "#egBd").value.trim(), q(x, "#egBf").value].join("|") : ""; hmRun("set_program_form", {design: "bracing", items: Object.fromEntries(names.map(n => ["kept:" + n, v]))}).then(r => { if (r.ok) hmSay(`Lateral bracing of ${names.length} frame(s): ${t || "Program Determined"}.`); }); }], ["Cancel"]], {width: 420});
     }
     case "groups": case "combos": {
+      // ETABS 23.2 as pictured (Design 14-16): Select Design Groups is titled by the family ("Steel Frame") with Choose
+      // Groups / List of Groups (All among them); Select Design Combinations is "Design Load Combinations Selection -
+      // <family> Design" with Strength and Deflection tabs (steel frame), Choose Combinations, List of Combinations,
+      // Design Combinations, », « and Show... (greyed until a combination is picked).
       await hmDefs();
-      const all = what === "groups" ? ((hm.defs || {}).groups || (P && P.model.groups) || []).map(g => g.name || g) : ((hm.defs || {}).combinations || []).map(c => c.name || c);
+      const groupsAll = ["All", ...((hm.defs || {}).groups || (P && P.model.groups) || []).map(g => g.name || g).filter(g => !/^all$/i.test(g))];
+      const combos = ((hm.defs || {}).combinations || []).map(c => c.name || c);
       const j = await hmPost({tool: "program_forms", args: {design: kind}}).catch(() => null), kept = j && j.ok ? j.result.kept || {} : {};
-      const label = what === "groups" ? "Design Groups" : "Design Combinations", chosen = new Set(String(kept[label] || "").split(";").filter(Boolean));
-      const list = (id, xs) => `<select id="${id}" multiple size="12" style="width:100%">${xs.map(x => `<option>${esc(x)}</option>`).join("")}</select>`;
-      const dl = dialog(what === "groups" ? `Select Design Groups` : `Design Load Combinations Selection`, `<div style="display:grid;grid-template-columns:1fr auto 1fr;gap:8px;align-items:center">
-        <fieldset><legend>${what === "groups" ? "Groups" : "List of Load Combinations"}</legend>${list("eL", all.filter(x => !chosen.has(x)))}</fieldset>
-        <div style="display:grid;gap:6px"><button type="button" id="eAdd">Add &gt;&gt;</button><button type="button" id="eRem">&lt;&lt; Remove</button></div>
-        <fieldset><legend>${what === "groups" ? "Design Groups" : "Design Load Combinations"}</legend>${list("eR", [...chosen])}</fieldset></div>`,
-        [["OK", x => { const v = [...q(x, "#eR").options].map(o => o.value).join(";"); hmRun("set_program_form", {design: kind, items: {["kept:" + label]: v}}).then(r => { if (r.ok) hmSay(`${name}: ${label} set.`); }); }], ["Cancel"]], {width: 560});
+      const tabs = what === "groups" ? [["Design Groups", ""]] : kind === "steel" ? [["Design Combinations", "Strength"], ["Deflection Combinations", "Deflection"]] : [["Design Combinations", "Strength"]];
+      const chosen = tabs.map(([label]) => new Set(String(kept[label] || "").split(";").filter(Boolean)));
+      const all = what === "groups" ? groupsAll : combos;
+      const list = (id, xs) => `<select id="${id}" multiple size="13" style="width:100%">${xs.map(x => `<option>${esc(x)}</option>`).join("")}</select>`;
+      const page = i => `<div class="etdPg" data-pg="${i}" ${i ? "hidden" : ""}><fieldset><legend>${what === "groups" ? "Choose Groups" : "Choose Combinations"}</legend><div style="display:grid;grid-template-columns:1fr 90px 1fr;gap:8px;align-items:center;padding:4px 14px">
+        <div><div>${what === "groups" ? "List of Groups" : "List of Combinations"}</div>${list("eL" + i, all.filter(x => !chosen[i].has(x)))}</div>
+        <div style="display:grid;gap:8px">${what === "groups" ? `<button type="button" data-add="${i}">Add -&gt;</button><button type="button" data-rem="${i}">&lt;- Remove</button>` : `<button type="button" data-add="${i}">&raquo;</button><button type="button" data-rem="${i}">&laquo;</button><button type="button" data-show="${i}" disabled>Show...</button>`}</div>
+        <div><div>${what === "groups" ? "Design Groups" : "Design Combinations"}</div>${list("eR" + i, all.filter(x => chosen[i].has(x)))}</div></div></fieldset></div>`;
+      const dl = dialog(what === "groups" ? name.replace(/ Design$/, "") : `Design Load Combinations Selection - ${name}`, `${tabs.length > 1 ? `<div class="etdTabs" style="display:flex;gap:2px;margin-bottom:4px">${tabs.map(([, t], i) => `<button type="button" data-tab="${i}" class="${i ? "" : "on"}">${t}</button>`).join("")}</div>` : ""}${tabs.map((_, i) => page(i)).join("")}`,
+        [["OK", x => { const items = Object.fromEntries(tabs.map(([label], i) => ["kept:" + label, [...q(x, "#eR" + i).options].map(o => o.value).join(";")])); hmRun("set_program_form", {design: kind, items}).then(r => { if (r.ok) hmSay(`${name}: ${tabs.map(t => t[0]).join(" and ")} set.`); }); }], ["Cancel"]], {width: 620});
+      dl.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => { dl.querySelectorAll("[data-tab]").forEach(x => x.classList.toggle("on", x === b)); dl.querySelectorAll(".etdPg").forEach(p => p.hidden = p.dataset.pg !== b.dataset.tab); });
       const mv = (a, b) => [...q(dl, a).selectedOptions].forEach(o => q(dl, b).appendChild(o));
-      q(dl, "#eAdd").onclick = () => mv("#eL", "#eR"); q(dl, "#eRem").onclick = () => mv("#eR", "#eL");
+      dl.querySelectorAll("[data-add]").forEach(b => b.onclick = () => mv("#eL" + b.dataset.add, "#eR" + b.dataset.add));
+      dl.querySelectorAll("[data-rem]").forEach(b => b.onclick = () => mv("#eR" + b.dataset.rem, "#eL" + b.dataset.rem));
+      dl.querySelectorAll("[data-show]").forEach(b => {
+        const i = b.dataset.show, pick = () => [...q(dl, "#eL" + i).selectedOptions, ...q(dl, "#eR" + i).selectedOptions][0];
+        ["#eL" + i, "#eR" + i].forEach(id => q(dl, id).addEventListener("change", () => { b.disabled = !pick(); }));
+        b.onclick = async () => { const o = pick(); if (!o) return; const c = ((await hmDefs()).combinations || []).find(x => x.name === o.value); if (c) hmEtabsCombo(c, () => {}); };
+      });
       return dl;
     }
     case "interactive": case "info": case "beam": return act("des:" + fam);
