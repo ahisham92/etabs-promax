@@ -519,6 +519,18 @@ public static partial class SdbSave
             foreach (var t in engine.Keys.Where(t => t.StartsWith("AUTO COMBINATION OPTION DATA", StringComparison.OrdinalIgnoreCase)).ToList())
                 engine[t] = engine[t].Where(r => !r.TryGetValue("LCName", out var c) || cases.Contains(c)).ToList();
         }
+        // SAP2000 26.3 makes a vehicle class of each new vehicle's name holding it at scale 1 (P1, pc-captures/tonight
+        // 2026-12-14); the Engine's define_vehicle makes none, so the Engine's side gets it as the file will.
+        if (engine.TryGetValue("VEHICLES 1 - STANDARD VEHICLES", out var vehicleRows) && vehicleRows.Count > 0)
+        {
+            var classRows = (engine.GetValueOrDefault("VEHICLES 4 - VEHICLE CLASSES") ?? []).ToList();
+            var fileClasses = (file.GetValueOrDefault("VEHICLES 4 - VEHICLE CLASSES") ?? []).Select(r => S(r, "VehClass")).ToHashSet(StringComparer.Ordinal);
+            var fileVehicles = (file.GetValueOrDefault("VEHICLES 1 - STANDARD VEHICLES") ?? []).Select(r => S(r, "VehName")).ToHashSet(StringComparer.Ordinal);
+            foreach (var v in vehicleRows.Select(r => S(r, "VehName")))
+                if (!classRows.Any(r => S(r, "VehClass") == v) && (!fileVehicles.Contains(v) || fileClasses.Contains(v)))
+                    classRows.Add(new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["VehClass"] = v, ["VehName"] = v, ["ScaleFactor"] = "1" });
+            engine["VEHICLES 4 - VEHICLE CLASSES"] = classRows;
+        }
         // SAP2000's joint pattern Default is in every model and is never deleted: a model the Engine took from other tables
         // (import_tables_excel on P01, every-command test 2026-12-06) has no joint pattern table, which read as deleting it.
         if ((file.GetValueOrDefault("JOINT PATTERN DEFINITIONS") ?? []).FirstOrDefault(r => S(r, "Pattern").Equals("Default", StringComparison.OrdinalIgnoreCase)) is { } dflt
@@ -1661,6 +1673,38 @@ public static partial class SdbSave
         }
         foreach (var (name, rows) in wasLanes.Where(kv => !Groups(now, "LANE DEFINITION DATA", "Lane").ContainsKey(kv.Key))) { rows.ForEach(x => Handled("LANE DEFINITION DATA", x)); No($"deleting lane {name}"); }
 
+        // Standard vehicles (P1, pc-captures/tonight 2026-12-14: HL-93K at scale 1): SAP2000 makes a class of the vehicle's
+        // name with it at scale 1, which AsExported adds to the Engine's side; any other vehicle or class change is refused.
+        {
+            const string vt = "VEHICLES 1 - STANDARD VEHICLES", ct = "VEHICLES 4 - VEHICLE CLASSES";
+            var (goneV, addedV) = Diff(T(was, vt), T(now, vt));
+            var nowNames = T(now, vt).Select(r => S(r, "VehName")).ToHashSet(StringComparer.Ordinal);
+            var goneVehicles = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var r in goneV)
+            {
+                Handled(vt, r);
+                var vn = S(r, "VehName");
+                if (nowNames.Contains(vn)) { No($"changing vehicle {vn}"); continue; }
+                goneVehicles.Add(vn);
+                Do($"delete vehicle {vn}", e => e.DeleteVehicle(vn));
+            }
+            var newVehicles = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var r in addedV)
+            {
+                Handled(vt, r);
+                var vn = S(r, "VehName"); var type = S(r, "Type"); var scale = r.ContainsKey("ScaleFactor") ? D(r, "ScaleFactor") : 1;
+                newVehicles.Add(vn);
+                Do($"add vehicle {vn} ({type})", e => e.AddStandardVehicle(vn, type, scale));
+            }
+            var (goneC, addedC) = Diff(T(was, ct), T(now, ct));
+            foreach (var r in goneC) { Handled(ct, r); if (!(goneVehicles.Contains(S(r, "VehClass")) && S(r, "VehName") == S(r, "VehClass"))) No($"deleting or changing vehicle class {S(r, "VehClass")}"); }
+            foreach (var r in addedC)
+            {
+                Handled(ct, r);
+                if (!(newVehicles.Contains(S(r, "VehClass")) && S(r, "VehName") == S(r, "VehClass") && D(r, "ScaleFactor") == 1)) No($"vehicle class {S(r, "VehClass")}");
+            }
+        }
+
 
         // New materials: SAP2000's own defaults for the type (PropMaterial.SetMaterial), then the Engine's values where
         // they differ from those defaults.
@@ -1814,13 +1858,16 @@ public static partial class SdbSave
                 // in the saves (PropLink.SetLinear, sap-writer-z z004/z005): another type, or a mass or weight, is refused by
                 // name, once, with every row of it (define_table_rows CPM-SLRUB, CPM-SLDMP, CPM-SLLIN on P01 and D19011, 0.4.113
                 // SAP2000 report bug 2, Ehab 2026-12-07).
-                if (S(r, "LinkType") != "Linear")
+                // A Rubber Isolator whose DOFs are all linear is a linear link with type byte 6 (P1, pc-captures/tonight 2026-12-14).
+                var rubberRows = typeRows.Where(x => x.Key.Equals("LINK PROPERTY DEFINITIONS 07 - RUBBER ISOLATOR", StringComparison.OrdinalIgnoreCase)).Select(x => x.x).ToList();
+                var linearRubber = S(r, "LinkType") == "Rubber Isolator" && typeRows.Count == rubberRows.Count && rubberRows.All(x => !Yes(x, "NonLinear"));
+                if (S(r, "LinkType") != "Linear" && !linearRubber)
                 {
                     foreach (var (t, x) in typeRows) Handled(t, x);
                     No($"link property {name} ({S(r, "LinkType")}; Define > Section Properties > Link/Support Properties: no SAP2000 26.3 save shows a {S(r, "LinkType")} link's .SDB records yet)");
                     continue;
                 }
-                var notDefault = new[] { ("Mass", 0.0), ("Weight", 0), ("RotInert1", 0), ("RotInert2", 0), ("RotInert3", 0), ("PDM2I", 0), ("PDM2J", 0), ("PDM3I", 0), ("PDM3J", 0), ("DefLength", 1), ("DefArea", 1) }
+                var notDefault = new[] { ("RotInert1", 0.0), ("RotInert2", 0), ("RotInert3", 0), ("PDM2I", 0), ("PDM2J", 0), ("PDM3I", 0), ("PDM3J", 0), ("DefLength", 1), ("DefArea", 1) }
                     .Where(f => r.ContainsKey(f.Item1) && S(r, f.Item1).Length > 0 && (!double.TryParse(S(r, f.Item1), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) || v != f.Item2)).Select(f => $"{f.Item1} {S(r, f.Item1)}").ToList();
                 if (notDefault.Count > 0)
                 {
@@ -1828,8 +1875,8 @@ public static partial class SdbSave
                     No($"link property {name}'s {string.Join(", ", notDefault)} (Link/Support Property Data, Total Mass and Weight, P-Delta Parameters, Factors for Line and Area Springs: no SAP2000 26.3 save shows them set, only PropLink.SetLinear's defaults)");
                     continue;
                 }
-                var linkDofs = lin.GetValueOrDefault(name) ?? [];
-                foreach (var d in linkDofs) Handled("LINK PROPERTY DEFINITIONS 02 - LINEAR", d);
+                var linkDofs = linearRubber ? rubberRows : lin.GetValueOrDefault(name) ?? [];
+                foreach (var d in linkDofs) Handled(linearRubber ? "LINK PROPERTY DEFINITIONS 07 - RUBBER ISOLATOR" : "LINK PROPERTY DEFINITIONS 02 - LINEAR", d);
                 var names = new[] { "U1", "U2", "U3", "R1", "R2", "R3" };
                 var on = names.Select(n => linkDofs.Exists(d => S(d, "DOF") == n)).ToArray();
                 var fixedDof = names.Select(n => linkDofs.Exists(d => S(d, "DOF") == n && Yes(d, "Fixed"))).ToArray();
@@ -1837,9 +1884,19 @@ public static partial class SdbSave
                 var ce = names.Select(n => linkDofs.Find(d => S(d, "DOF") == n) is { } d && d.ContainsKey("TransCE") ? D(d, "TransCE") : linkDofs.Find(d => S(d, "DOF") == n) is { } d2 && d2.ContainsKey("RotCE") ? D(d2, "RotCE") : 0).ToArray();
                 var general = r;
                 owned.Add(("Link", name));
-                Do($"add linear link property {name}", e => e.AddLinearLink(name, on, fixedDof, ke, ce, S(general, "Color") is { Length: > 0 } lc ? Color(lc) : 8421504));
+                byte linkType = linearRubber ? (byte)6 : (byte)1;
+                // Total mass and weight (P1: CPM-SLLIN 0.5 and 4.9, SdbEdits.LinkMassWeight).
+                double Num(string k) => S(general, k) is { Length: > 0 } v && double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var x) ? x : 0;
+                var (linkMass, linkWeight) = (Num("Mass"), Num("Weight"));
+                Do($"add {(linearRubber ? "rubber isolator" : "linear")} link property {name}", e => e.AddLinearLink(name, on, fixedDof, ke, ce, S(general, "Color") is { Length: > 0 } lc ? Color(lc) : 8421504, linkType, linkMass, linkWeight));
             }
-            foreach (var (name, old) in a.Where(kv => !ByKey(now, "LINK PROPERTY DEFINITIONS 01 - GENERAL", "Link").ContainsKey(kv.Key))) { Handled("LINK PROPERTY DEFINITIONS 01 - GENERAL", old); No($"deleting link property {name}"); }
+            foreach (var (name, old) in a.Where(kv => !ByKey(now, "LINK PROPERTY DEFINITIONS 01 - GENERAL", "Link").ContainsKey(kv.Key)))
+            {
+                Handled("LINK PROPERTY DEFINITIONS 01 - GENERAL", old);
+                foreach (var (t, rows) in was.Where(kv => kv.Key.StartsWith("LINK PROPERTY DEFINITIONS", StringComparison.OrdinalIgnoreCase)))
+                    foreach (var x in rows.Where(x => S(x, "Link") == name)) Handled(t, x);
+                Delete($"delete link property {name}", e => e.DeleteLinkProperty(name));
+            }
         }
 
         // A column's rebar (ColumnRebar above), as PropFrame.SetRebarColumn does (sap-writer x018); SdbEdits refuses what

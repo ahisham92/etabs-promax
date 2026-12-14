@@ -10,7 +10,7 @@ namespace CsiProMax.ProgramFiles;
 /// (fields 6-9, N12 the start's left 1.2); and its design overwrites line. Before this a strip the Engine wrote did not
 /// read back (every-button test 2026-12-06: CPM-STRIP). Only what the captures showed is read: a strip of one segment,
 /// and the overwrites line only for the design values every capture held (Column, RLLF, design Yes, PT ignored No, cover
-/// from the preferences, layer A, no auto widen), which are the ones the writer gives a new strip (EdbEdits.AddStrip).
+/// from the preferences, layer A, no auto widen; tonight's E2 added Middle Strip and Design No, S1 No Design and Ignore PT Yes), which are the ones the writer gives a new strip (EdbEdits.AddStrip).
 /// </summary>
 public static partial class EdbModel
 {
@@ -55,11 +55,17 @@ public static partial class EdbModel
                 // The design values of every captured strip (N07-N12 and the strip series): fields 2, 3, 4, 7, 9-12, 31 and
                 // 35 at 1, field 8 at 0. Another value's word is not known yet, so such a strip has no line here.
                 // Field 2 is the layer, 1 A or 2 B (A36's 114 layer B strips as ETABS 23.2 saved them).
-                if (new[] { 3, 4, 7, 9, 10, 11, 12, 31, 35 }.Any(k => f[k].Number != 1) || f[2].Number is not (1 or 2) || f[8].Number != 0) continue;
+                // Field 3 is the design type (1 Column, 2 Middle: tonight's E2 CPM-ST2) and field 35 the design (0 No: E2
+                // CPM-ST3, whose line has no IGNOREPT word).
+                // Field 3 at 0 is No Design, saved with field 35 at 0 and written with no DESIGNTYPE word; field 36 is Ignore PT
+                // (1 Yes), written only on a designed strip (S1, 2026-12-14: CPM-SA No Design, CPM-SB IGNOREPT "Yes").
+                if (new[] { 4, 7, 9, 10, 11, 12, 31 }.Any(k => f[k].Number != 1) || f[3].Number is not (0 or 1 or 2) || f[35].Number is not (0 or 1) || f[2].Number is not (1 or 2) || f[8].Number != 0) continue;
+                var design = f[35].Number == 1;
+                if ((f[3].Number == 0 && design) || (design && f[36].Number is not (0 or 1))) continue;
                 var bar = f[14].Number;
                 if (bar < 1 || bar > materials.Count) continue;
-                lines.Add(["SLABSTRIPDESIGNOVERWRITES", Q(strip.Name), Q(strip.Story), "LAYER", Q(f[2].Number == 2 ? "B" : "A"), "DESIGNTYPE", Q("Column"), "RLLF", N(D(s, 37)),
-                    "DESIGN", Q("Yes"), "IGNOREPT", Q("No"), "REBARMAT", Q(materials[(int)bar - 1]), "COVERTYPE", Q("Preferences")]);
+                lines.Add(["SLABSTRIPDESIGNOVERWRITES", Q(strip.Name), Q(strip.Story), "LAYER", Q(f[2].Number == 2 ? "B" : "A"), .. f[3].Number == 0 ? [] : new[] { "DESIGNTYPE", Q(f[3].Number == 2 ? "Middle" : "Column") }, "RLLF", N(D(s, 37)),
+                    "DESIGN", Q(design ? "Yes" : "No"), .. design ? new[] { "IGNOREPT", Q(f[36].Number == 1 ? "Yes" : "No") } : [], "REBARMAT", Q(materials[(int)bar - 1]), "COVERTYPE", Q("Preferences")]);
             }
             if (lines.Count == 0) return;
             Heading("CONCRETE SLAB DESIGN OVERWRITES - STRIP BASED");

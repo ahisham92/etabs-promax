@@ -1,0 +1,25 @@
+using CsiProMax.E2k;
+
+namespace CsiProMax.ProgramFiles;
+
+public static partial class EdbSave
+{
+    /// <summary>A strip overwrites line's design type, design and Ignore PT, as ETABS 23.2 saved them: tonight's E2
+    /// (2026-12-14), CPM-ST2 Middle Strip, field 3 = 2; CPM-ST3 Design No, field 35 = 0, its line DESIGN "No" with no
+    /// IGNOREPT word. S1 (2026-12-14): CPM-SA No Design, field 3 = 0 and 35 = 0, its line with no DESIGNTYPE word and
+    /// DESIGN "No"; CPM-SB Column, Design Yes, Ignore PT Yes, field 36 = 1, its line IGNOREPT "Yes". Null for a line
+    /// no save showed (No Design with Design Yes, an IGNOREPT word on a strip not designed); such a line stays unwritten
+    /// and the read back names it.</summary>
+    static (string Type, bool Design, bool IgnorePT)? StripDesign(IReadOnlyList<string> w)
+    {
+        var type = E2kText.Value(w, "DESIGNTYPE");
+        return (type, E2kText.Value(w, "DESIGN"), E2kText.Value(w, "IGNOREPT")) switch
+        {
+            (null, "No", null) => ("No Design", false, false),
+            ("Column" or "Middle", "Yes", "No") => (type!, true, false),
+            ("Column" or "Middle", "Yes", "Yes") => (type!, true, true),
+            ("Column" or "Middle", "No", null) => (type!, false, false),
+            _ => null,
+        };
+    }
+}

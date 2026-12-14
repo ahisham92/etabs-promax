@@ -62,7 +62,7 @@ public static partial class EdbModel
         new("SHELL OBJECT LOADS", "AREALOAD", "UNIFF", "ShellUniformLoad", "LoadPattern, Dir, Load", "Dir 6 GRAV"),
         new("SHELL OBJECT LOADS", "AREALOAD", "NONUNIF", "ShellNonUniformLoad", "LoadPattern, A, B, C, D, Dir, Restriction", "Restriction 0 All, 1 Zero Negative"),
         new("DEVELOPED ELEVATIONS", "ELEVATION", "name PTCOORDS", "DevelopedElevation", "Name, fields 6 and 7", "x and y lists, written as singles"),
-        new("PROJECT INFORMATION", "PROJECTINFO", "COMPANYNAME MODELNAME", "ProjectInformation", "Title1, Title2", "the same fields as TITLE1 and TITLE2"),
+        new("PROJECT INFORMATION", "PROJECTINFO", "CLIENTNAME PROJECTNAME COMPANYNAME ENGINEER MODELNAME MODELDESCRIPTION", "ProjectInformation", "1, 2, Title1, 6, Title2, 10", "the same fields as TITLE1 and TITLE2"),
         new("LOG", "STARTCOMMENTS", "the lines", "section 11", "its first text", "one line each"),
         new("GROUPS", "GROUP", "POINT LINE AREA", "Group", "the three lists after NPoints, NLines, NAreas", "1-based places in the joints, frames and shells"),
     ];
@@ -432,7 +432,10 @@ public static partial class EdbModel
             {
                 var words = new List<string> { "AREAASSIGN", Q(AreaName(s)), Q(Story(s.Field("Story")!.Number)) };
                 if (s.Field("Opening")!.Number != 0) { Line([.. words, "OPENING", Q("Yes")]); continue; }
-                words.AddRange(["SECTION", Q(Name(shells, s.Field("Section")!.Number))]);
+                // A null area with no section (Auto Draw Cladding's panels): SECTION "None" and no mesh or restraint words, as
+                // ETABS 23.2 writes A1 to A11 in E1's .e2k (pc-captures/tonight, 2026-12-14).
+                var none = s.Field("BayList")!.Number == 4 && s.Field("Section")!.Number == 0;
+                words.AddRange(["SECTION", Q(none ? "None" : Name(shells, s.Field("Section")!.Number))]);
                 // Stiffness modifiers (ShellModifier "Values": f11 f22 f12 m11 m22 m12 v13 v23 mass weight), those not 1.
                 if (s.Field("Modifiers") is { Class: "ShellModifier" } modifier && modifier.Field("Values")?.Items is { } mods)
                     for (var i = 0; i < mods.Count && i < AreaModifierWords.Length; i++)
@@ -454,7 +457,8 @@ public static partial class EdbModel
                 // tables and .e2k, and its 23.2 save sets the byte to 1 on every floor).
                 string Whole(int field) => I(s, field).ToString(CultureInfo.InvariantCulture);
                 var wallMesh = s.Field("WallMesh")!.Number;
-                if (wallMesh == -2) words.AddRange(["OBJMESHTYPE", Q("AUTOMESH")]);
+                if (none) { }
+                else if (wallMesh == -2) words.AddRange(["OBJMESHTYPE", Q("AUTOMESH")]);
                 else if (wall && wallMesh == -1) words.AddRange(["OBJMESHTYPE", Q("AUTOMESH"), "MESHVERT", Whole(50), "MESHHORIZ", Whole(49)]);
                 else if (wall) words.AddRange(["OBJMESHTYPE", Q("DEFAULT")]);
                 else switch (I(s, 40))
@@ -469,7 +473,7 @@ public static partial class EdbModel
                         if (I(s, 44) != 0) words.AddRange(["MAXMESHSIZE", N(D(s, 45))]);
                         break;
                 }
-                words.AddRange(["ADDRESTRAINT", Q(wall || s.Format < 28 || I(s, 52) != 0 ? "Yes" : "No")]);
+                if (!none) words.AddRange(["ADDRESTRAINT", Q(wall || s.Format < 28 || I(s, 52) != 0 ? "Yes" : "No")]);
                 // A wall's user rebar ratio for creep: ShellRebarRatio field 6 is 1, the ratio the first of field 31
                 // (REBARRATIOUSER 0.004 after ADDRESTRAINT in ETABS 23.2's .e2k, wall 240 of the big test, 2026-12-05).
                 if (s.Field("RebarRatio") is { Class: "ShellRebarRatio" } wallRatio && I(wallRatio, 6) == 1 && List(wallRatio, 31) is { Count: > 0 } wr)
@@ -596,8 +600,10 @@ public static partial class EdbModel
             Heading("PROJECT INFORMATION");
             var info = Record(s1, 2);
             var words = new List<string> { "PROJECTINFO" };
-            if (Text(info.Field("Title1")) is { } company) words.AddRange(["COMPANYNAME", Q(company)]);
-            if (Text(info.Field("Title2")) is { } model) words.AddRange(["MODELNAME", Q(model)]);
+            // The fields in the order of ETABS 23.2's E8-1 export (2026-12-14): 1 Client Name, 2 Project Name, Title1
+            // Company Name, 6 Engineer, Title2 Model Name, 10 Model Description; each only when it has a value.
+            foreach (var (place, word) in new[] { ("1", "CLIENTNAME"), ("2", "PROJECTNAME"), ("Title1", "COMPANYNAME"), ("6", "ENGINEER"), ("Title2", "MODELNAME"), ("10", "MODELDESCRIPTION") })
+                if (Text(place.Length > 2 ? info.Field(place) : info.Items is { } items && int.Parse(place) < items.Count ? items[int.Parse(place)] : null) is { } value) words.AddRange([word, Q(value)]);
             if (words.Count > 1) Line([.. words]);
             if (S11?.Items is [{ Kind: Kind.Text } log, ..] && log.Bytes.Length > 0)
             {

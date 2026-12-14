@@ -397,12 +397,12 @@ static class EtabsFileMenuTests
             var read = Run(link, "project_information", new { })["fields"]!.AsArray().ToDictionary(f => f!["key"]!.GetValue<string>(), f => f!["value"]!.GetValue<string>());
             foreach (var (k, want) in new[] { ("ClientName", "Client A"), ("ProjectName", "Tower 1"), ("CompanyName", "ACME \"Ltd\""), ("ModelName", "M-01"), ("Engineer", "E. One"), ("RevisionNum", "3"), ("ModelDesc", "Trial"), ("Checker", "") })
                 Check(read[k] == want, $"{k} reads back '{read[k]}', not '{want}'");
-            // The text file carries Company Name and Model Name on its own line, as the program writes it.
+            // The text file carries the six fields it has words for on its own line, in ETABS 23.2's order (E8-1, 2026-12-14).
             var text = CsiProMax.E2k.E2kWriter.Write(link.Model);
-            Check(text.Contains("PROJECTINFO  COMPANYNAME  \"ACME \"\"Ltd\"\"\"  MODELNAME  \"M-01\"", StringComparison.Ordinal), "the .e2k line: " + text.Split('\n').FirstOrDefault(l => l.Contains("PROJECTINFO")));
+            Check(text.Contains("PROJECTINFO  CLIENTNAME  \"Client A\"  PROJECTNAME  \"Tower 1\"  COMPANYNAME  \"ACME \"\"Ltd\"\"\"  ENGINEER  \"E. One\"  MODELNAME  \"M-01\"  MODELDESCRIPTION  \"Trial\"", StringComparison.Ordinal), "the .e2k line: " + text.Split('\n').FirstOrDefault(l => l.Contains("PROJECTINFO")));
             var back = CsiProMax.E2k.E2kReader.Read(text);
             var info = ProjectInformation.Read(back);
-            Check(info["CompanyName"] == "ACME \"Ltd\"" && info["ModelName"] == "M-01", "the .e2k read back gives " + info["CompanyName"] + " / " + info["ModelName"]);
+            Check(info["CompanyName"] == "ACME \"Ltd\"" && info["ModelName"] == "M-01" && info["ClientName"] == "Client A" && info["ModelDesc"] == "Trial", "the .e2k read back gives " + info["CompanyName"] + " / " + info["ModelName"]);
             // The rest goes with the Engine's own model file and into the program's Project Information table.
             var again = ProjectInformation.Read(ModelFile.FromJson(ModelFile.ToJson(link.Model)));
             Check(again["ClientName"] == "Client A" && again["RevisionNum"] == "3" && again["ModelDesc"] == "Trial", "the Engine's model file loses the fields the .e2k has no word for");

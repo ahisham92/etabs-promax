@@ -8002,7 +8002,8 @@ function hmStoryGrid() {
   q(d, "#sgGA").onclick = () => etGridSystemQuick(systems(), (j, name) => after(j, name));
   q(d, "#sgGD").onclick = async () => { const n = q(d, "#sgL").value; if (!n || n === systems()[0]) return; after(await hmRun("define_grid_system", {name: n, delete: true}), systems()[0]); };
   q(d, "#sgGC").onclick = () => etGridSystemCopy(systems(), (j, name) => after(j, name));
-  q(d, "#sgDA").onclick = () => act("m:etf:i:dxfGrids"); q(d, "#sgDN").onclick = () => act("m:etf:i:dxfGrids");
+  q(d, "#sgDA").onclick = async () => { const f = await etiOpen("Import DXF/DWG File", [["DXF Files (*.DXF)", "*.DXF"]]); if (f) etDxfGrids(f.path, q(d, "#sgL").value); };
+  q(d, "#sgDN").onclick = () => act("m:etf:i:dxfGrids");
   paintG(gs);
   paint();
 }
@@ -10448,7 +10449,7 @@ async function eteMerge() {
 }
 function eteDivide() {
   const d = dialog("Divide Selected Frames", `<fieldset><label style="display:block;margin:4px 0"><input type="radio" name="dvO" value="n" checked> Divide into <input id="dvN" value="2" style="width:70px"> Frame Objects</label>
-    <label style="display:block;margin:4px 0"><input type="radio" name="dvO" value="sel"> Break at Intersections with Selected Frames and Joints</label><label style="display:block;margin:4px 0"><input type="radio" name="dvO" value="grid"> Break at Intersections with Visible Grid Lines</label><label style="display:block;margin:4px 0"><input type="radio" name="dvO" value="lv"> Break at Intersections with Story Levels</label></fieldset>`,
+    <label style="display:block;margin:4px 0"><input type="radio" name="dvO" value="sel"> Break at Intersections with Selected Frames and Joints</label><label style="display:block;margin:4px 0"><input type="radio" name="dvO" value="grid"> Break at Intersections with Visible Grid Lines</label></fieldset>`,
     [["OK", d => { go(d, true); return false; }], ["Close"], ["Apply", d => { go(d, false); return false; }, true]], {width: 380});
   d.querySelectorAll("[name=dvO]").forEach(r => r.onchange = () => { q(d, "#dvN").disabled = q(d, "[name=dvO]:checked").value !== "n"; });
   async function go(d, close) {
@@ -10648,7 +10649,7 @@ function eteDivShells() {
     <label style="display:block;margin:4px 0"><input type="radio" name="dsO" value="n" checked> Divide Quadrilaterals/Triangles into <input id="dsN1" value="2" style="width:70px"> by <input id="dsN2" value="2" style="width:70px"> Areas</label>
     <label style="display:block;margin:4px 0"><input type="radio" name="dsO" value="at"> Divide Quadrilaterals/Triangles at</label>
     <div style="margin-left:24px"><label style="display:block"><input type="checkbox" id="dsG" disabled> Intersections with Visible Grids</label><label style="display:block"><input type="checkbox" id="dsJ" disabled> Selected Joint Objects on Edges</label><label style="display:block"><input type="checkbox" id="dsF" disabled> Intersections with Selected Frame Objects</label></div>
-    <label style="display:block;margin:4px 0"><input type="radio" name="dsO" value="lv"> Divide Walls and Ramps at Story Levels</label></fieldset>`,
+    </fieldset>`,
     [["OK", d => { go(d, true); return false; }], ["Close"], ["Apply", d => { go(d, false); return false; }, true]], {width: 520});
   const sync = () => { const v = q(d, "[name=dsO]:checked").value; q(d, "#dsExt").disabled = v !== "frames"; q(d, "#dsAng").disabled = v !== "joints"; q(d, "#dsN1").disabled = q(d, "#dsN2").disabled = v !== "n"; ["#dsG", "#dsJ", "#dsF"].forEach(s => q(d, s).disabled = v !== "at"); };
   d.querySelectorAll("[name=dsO]").forEach(r => r.onchange = sync);
@@ -17624,6 +17625,13 @@ const sdX = {
   "CONC PIPE": {k: "Concrete Pipe", n: "ConcPipe", geo: [["Diameter", "D"], ["Thickness", "T"]], pipe: 1, def: {D: 30, T: 8}},
   "CONC CROSS": {k: "Cross", rot: "ROT", geo: [["Height", "D"], ["Width", "B"], ["Leg Dir2 Thickness", "TW"], ["Leg Dir3 Thickness", "TF"]], groups: [["Rebar Dir2 Leg", "WEB"], ["Flange Rebar", "FLANGE"]], def: {D: 30, B: 30, TW: 8, TF: 8}},
   "WALL STRAIGHT": {k: "Straight Wall", n: "StraightWall", rot: "ROT", geo: [["Length", "B"], ["Width", "T"]], wall: 1, def: {B: 144, T: 12}},
+  // Arc and the reference shapes: ETABS 23.2's E9 save of 2026-12-14 (SHAPETYPE "ARC" R T SA ROTN XC YC; "REF POINT" XC YC;
+  // "REF LINE" X1 Y1 X2 Y2; "REF CIRCLE" D XC YC), their defaults as drawn there in an N-mm model (Arc R 300 T 25 SA 120
+  // ROTN 90 in A992Fy50; RefCircle D 600). A reference shape has no material and no area: it is drawn in red only.
+  "ARC": {k: "Arc", steel: 1, rot: "ROTN", geo: [["Radius", "R"], ["Thickness", "T"], ["Subtended Angle", "SA", {unit: "deg"}]], def: {R: 300 / 25.4, T: 25 / 25.4, SA: 120, ROTN: 90}},
+  "REF POINT": {k: "ReferencePoint", n: "RefPoint", ref: 1, geo: [], def: {}},
+  "REF LINE": {k: "ReferenceLine", n: "RefLine", ref: 1, line: 1, geo: [], def: {}},
+  "REF CIRCLE": {k: "ReferenceCircle", n: "RefCircle", ref: 1, geo: [["Diameter", "D"]], def: {D: 600 / 25.4}},
   "SECTOR": {k: "Pie", rot: "ROTN", geo: [["Radius", "R"], ["Subtended Angle", "SA", {unit: "deg"}]], def: {R: 12, SA: 120, ROTN: 90}},
   "RECT REBAR": {k: "RectBar", bar: 1, rot: "ROT", geo: [["Height", "D", {bar: 1}], ["Width", "B", {bar: 1}]], cage: 1, def: {D: 23, B: 23}},
   "CIRCULAR REBAR": {k: "CircleBar", bar: 1, geo: [["Diameter", "D", {bar: 1}]], ring: 1, def: {D: 23}},
@@ -17692,18 +17700,22 @@ function sdExtOutline(s) {
     case "STEEL ROD": return [circ(h)];
     case "CONC CROSS": { const a = TW / 2, b = TF / 2; return [[[a, h], [-a, h], [-a, b], [-w, b], [-w, -b], [-a, -b], [-a, -h], [a, -h], [a, -b], [w, -b], [w, b], [a, b]]]; }
     case "WALL STRAIGHT": return [rect(-T / 2, -w, T / 2, w)];
+    // The arc's Radius is taken to its middle, Thickness across it (E9's picture only shows its look, not which edge R is).
+    case "ARC": { const R = g("R"), SA = g("SA"), st = +sdOpt.disc || 11.25, n = Math.max(1, Math.ceil(SA / st)), o = [], i2 = [];
+      for (let i = 0; i <= n; i++) { const a = (-SA / 2 + SA * i / n) * Math.PI / 180; o.push([(R + T / 2) * Math.cos(a), (R + T / 2) * Math.sin(a)]); i2.unshift([(R - T / 2) * Math.cos(a), (R - T / 2) * Math.sin(a)]); }
+      return [o.concat(i2)]; }
     case "SECTOR": { const R = g("R"), SA = g("SA"), st = +sdOpt.disc || 11.25, n = Math.max(1, Math.ceil(SA / st)), o = [[0, 0]]; for (let i = 0; i <= n; i++) { const a = (-SA / 2 + SA * i / n) * Math.PI / 180; o.push([R * Math.cos(a), R * Math.sin(a)]); } return [o]; }
     default: return [];
   }
 }
 // A new shape as ETABS 23.2 writes it when drawn (its values from ETABS's own defaults).
 function sdExtNew(type, mat, rmat, xc, yc, u) {
-  const x = sdX[type], main = ["MATERIAL", sdQ(mat)];
-  if (!x.steel && !x.bar) main.push("REBARMATERIAL", sdQ(rmat));
+  const x = sdX[type], main = x.ref ? [] : ["MATERIAL", sdQ(mat)];
+  if (!x.steel && !x.bar && !x.ref) main.push("REBARMATERIAL", sdQ(rmat));
   main.push("SHAPETYPE", sdQ(type));
   for (const [k, v] of Object.entries(x.def)) main.push(k, sdN(k === "SA" || k === "ROTN" ? v : inTo(v, u)));
   if (x.arc) main.splice(main.indexOf("ROTN") + 2, 0, "BARSIZE", sdQ("#8"), "SPACING", sdN(inTo(6, u)), "ENDBAR", sdQ("NO"));
-  main.push("XC", sdN(xc), "YC", sdN(yc));
+  if (x.line) main.push("X1", sdN(xc[0]), "Y1", sdN(xc[1]), "X2", sdN(yc[0]), "Y2", sdN(yc[1])); else main.push("XC", sdN(xc), "YC", sdN(yc));
   const subs = x.cage ? [1, 2, 3, 4].map(i => ["EDGE", String(i), "EDGEBARSIZE", sdQ("#8"), "EDGEBARSPACING", sdN(inTo(6, u))]).concat([1, 2, 3, 4].map(i => ["CORNER", String(i), "CORNERBARSIZE", sdQ("#8")]), [["TIEBARSIZE", sdQ("#4")]])
     : x.ring ? [["EDGE", "1", "EDGEBARSIZE", sdQ("#8"), "NBARS", "8", "STARTANGLE", "0"], ["TIEBARSIZE", sdQ("#4")]] : [];
   return {known: true, ext: true, type, main, subs, raw: [], edges: [], corners: [], poly: []};
@@ -17739,6 +17751,7 @@ function sdExtJ(s) {
     case "STEEL TUBE": case "CONC BOX": { const a = (B - TW) * (D - TF); return 4 * a * a / (2 * (B - TW) / TF + 2 * (D - TF) / TW); }
     case "STEEL PIPE": case "CONC PIPE": return Math.PI * (D ** 4 - (D - 2 * T) ** 4) / 32;
     case "STEEL ROD": return Math.PI * D ** 4 / 32;
+    case "ARC": return g("R") * g("SA") * Math.PI / 180 * T ** 3 / 3;
     case "SECTOR": { const R = g("R"), a = g("SA") * Math.PI / 180, A = R * R * a / 2, Ip = R ** 4 * a / 4; return A ** 4 / (40 * Ip); }
     default: return 0;
   }
@@ -17756,6 +17769,15 @@ function sdExtForm(s, mats, rmats, bars, u, done, smats) {
     return {c, rows: [barRow("Tie Bar", `st|${P}TIEBARSIZE`, tie), ...[1, 2, 3, 4].map(i => barRow("Corner Bar " + i, `sq|${P}CORNER|${i}|CORNERBARSIZE`, sz(P + "CORNER", i, "CORNERBARSIZE"))), ...[1, 2, 3, 4].map(i => edgeRows(P + "EDGE", i, c, dia(tie), clear))]}; };
   const rows = () => {
     const out = [pr("Name", "", [pr("Shape Name", o.name, null, {key: "name", type: "text"}), ro("Shape Type", x.k)], null, {head: true})];
+    // A reference shape (E9 pictures): Name, Location and, for the circle, its Diameter. A line shows its centre, rotation
+    // and length from its two ends, then X1, X2, Y1, Y2.
+    if (x.ref) {
+      if (x.line) { const g = k => sdNum(o.main, k), dx = g("X2") - g("X1"), dy = g("Y2") - g("Y1");
+        out.push(pr("Location", "", [ro("X Center", sdN((g("X1") + g("X2")) / 2), L), ro("Y Center", sdN((g("Y1") + g("Y2")) / 2), L), ro("Rotation", sdN(Math.atan2(dy, dx) * 180 / Math.PI), "deg"), ro("Length", sdN(Math.hypot(dx, dy)), L), num("X1", "X1"), num("X2", "X2"), num("Y1", "Y1"), num("Y2", "Y2")], null, {head: true})); }
+      else out.push(pr("Location", "", [num("X Center", "XC"), num("Y Center", "YC")], null, {head: true}));
+      if (x.geo.length) out.push(pr("Geometry", "", x.geo.map(([n, k]) => num(n, k)), null, {head: true}));
+      return out;
+    }
     out.push(pr("General", "", (x.bar ? [] : [pr("Color", "DimGray")]).concat([pr("Material", sdUnq(sdGet(o.main, "MATERIAL")), null, {key: "mq|MATERIAL", type: "select", options: x.bar ? rmats : x.steel ? (smats && smats.length ? smats : mats) : mats})]), null, {head: true}));
     out.push(pr("Location", "", [num("X Center", "XC"), num("Y Center", "YC")].concat(x.rot ? [num("Rotation", x.rot, "deg")] : x.ring ? [ro("Rotation", "0", "deg")] : [], (x.mir || []).map(m => pr("Mirror about " + m, (x.mirYes || []).includes(m) ? "Yes" : "No"))), null, {head: true}));
     const cd = x.cage ? dia(sz("CORNER", 1, "CORNERBARSIZE")) : x.ring ? dia(sz("EDGE", 1, "EDGEBARSIZE")) : 0;
@@ -17898,6 +17920,7 @@ function sdOutline(s) {
   return [];
 }
 function sdBox(s) { const pts = sdOutline(s).flat(); if (s.ext && !pts.length) sdExtBars(s, () => 0).forEach(b => pts.push([b.x, b.y])); if (s.type === "REBAR") pts.push([s.XC, s.YC]); if (s.type === "LINE REBAR") pts.push([s.X1, s.Y1], [s.X2, s.Y2]);
+  if (s.ext && sdX[s.type].ref) { const g = k => sdNum(s.main, k); if (s.type === "REF LINE") pts.push([g("X1"), g("Y1")], [g("X2"), g("Y2")]); else { const r = s.type === "REF CIRCLE" ? g("D") / 2 : 0; pts.push([g("XC") - r, g("YC") - r], [g("XC") + r, g("YC") + r]); } }
   return pts.length ? pts.reduce((b, [x, y]) => [Math.min(b[0], x), Math.max(b[1], x), Math.min(b[2], y), Math.max(b[3], y)], [Infinity, -Infinity, Infinity, -Infinity]) : null; }
 // Section Properties (SD 26, 27): the gross section of the area shapes about their centre of gravity.
 function sdProps(sd, angle) {
@@ -18048,6 +18071,15 @@ function sdPMData(sd, u, base, mode) {
   }
   return {curves, Pmax, fU: u.f, mU: u.f + "-" + ({in: "ft", mm: "m", cm: "m"}[u.l] || u.l)};
 }
+// Draw > Steel > Defined Section: ETABS 23.2's "Defined Steel Section" pick (E9 picture): the model's I sections, the first
+// picked as ETABS shows SteelBm; OK then one click draws it.
+async function sdDefinedPick(go) {
+  const defs = await hmDefs(), list = ((defs && defs.frame_sections) || []).filter(f => /I\/Wide Flange/i.test(f.shape || ""));
+  if (!list.length) { hmSay("The model has no steel I section to draw."); return; }
+  const d = dialog("Defined Steel Section", `<fieldset><legend>Select Defined Steel Section To Draw</legend><select id="dsS" style="width:100%">${opts(list.map(f => f.name), list[0].name)}</select></fieldset>`,
+    [["OK", d => { const f = list.find(x => x.name === q(d, "#dsS").value); if (f) go(f); }], ["Cancel"]], {width: 380});
+  return d;
+}
 // Display > Moment-Curvature Curve, laid out as ETABS 23.2's "Moment Curvature Plot" (SD 124-127): the plot, Settings
 // (Axial Force, P (Tension Positive) and Angle), Show Table... and Done. ETABS works the curve out inside this form and
 // keeps it in no file or table (capture 2026-12-14, E7 FSec1), and its API gives no call for it, so the Engine shows no
@@ -18141,16 +18173,16 @@ function hmSdWindow(lines, base, mats, rmats, bars, u, done, smats) {
     View: [["Rubberband Zoom", () => { mode = "zoom"; }], ["Restore Full View", () => { prevView.push({...view}); fit(); draw(); }], ["Previous Zoom", () => { if (prevView.length) { view = prevView.pop(); draw(); } }], ["Zoom In One Step", () => zoom(1.25)], ["Zoom Out One Step", () => zoom(0.8)], 0,
       ["Pan", () => { mode = "pan"; }], 0, ["Show Guidelines", () => { show.guides = !show.guides; draw(); }, "", false, () => show.guides], ["Show Axes", () => { show.axes = !show.axes; draw(); }, "", false, () => show.axes], 0, ["Refresh Window", () => draw()]],
     Draw: [["Select Mode", () => { mode = "select"; }], ["Reshape Mode", () => { mode = "select"; }], 0,
-      ["Steel", [["I/Wide Flange", () => setMode("isec", "Click where the I section's center goes")], ["Channel", "STEEL CHANNEL"], ["Tee", "STEEL TEE"], 0, ["Angle", "STEEL ANGLE"], 0, ["Tube", "STEEL TUBE"], ["Pipe", "STEEL PIPE"], 0, ["Plate", "PLATE"], "Arc", 0, ["Rod", "STEEL ROD"], 0, "Defined Section"].map(n => Array.isArray(n) ? (typeof n[1] === "string" ? [n[0], () => setMode("x:" + n[1], `Click where the ${n[0].toLowerCase()}'s center goes`)] : n) : n && [n, () => notYet(n)])],
+      ["Steel", [["I/Wide Flange", () => setMode("isec", "Click where the I section's center goes")], ["Channel", "STEEL CHANNEL"], ["Tee", "STEEL TEE"], 0, ["Angle", "STEEL ANGLE"], 0, ["Tube", "STEEL TUBE"], ["Pipe", "STEEL PIPE"], 0, ["Plate", "PLATE"], ["Arc", "ARC"], 0, ["Rod", "STEEL ROD"], 0, ["Defined Section", () => sdDefinedPick(sec => { defSec = sec; setMode("defsec", "Left click once to draw DefinedSection. Center of object is at click location."); })]].map(n => Array.isArray(n) ? (typeof n[1] === "string" ? [n[0], () => setMode("x:" + n[1], `Click where the ${n[0].toLowerCase()}'s center goes`)] : n) : n && [n, () => notYet(n)])],
       ["Concrete Shape", [["Rectangle", () => { mode = "rect"; status("Click where the rectangle's center goes"); }], ["Circle", () => setMode("circle", "Click where the circle's center goes")], ["Polygon", () => setMode("poly", "Click the polygon's corners; click the first corner again or press Enter to close it")], 0, ...[["Tee", "CONC TEE"], ["L Shape", "CONC L"], ["Box", "CONC BOX"], ["Pipe", "CONC PIPE"], ["Cross", "CONC CROSS"], 0, ["Straight Wall", "WALL STRAIGHT"], "Flanged Wall", "Curved Wall", 0, "Pie Arc", ["Pie", "SECTOR"]].map(n => Array.isArray(n) ? [n[0], () => setMode("x:" + n[1], `Click where the ${n[0].toLowerCase()}'s center goes`)] : n && [n, () => notYet(n)])]],
       ["Rebar Shape", [["Single Bar", () => setMode("bar", "Click where the bar goes")], 0, ["Line Bar", () => setMode("line", "Click the line bar's start, then its end")], ...[["Rectangle Bar", "RECT REBAR"], ["Circle Bar", "CIRCULAR REBAR"], ["Circular Arc Bar", "CIRCULAR ARC REBAR"]].map(n => [n[0], () => setMode("x:" + n[1], `Click where the ${n[0].toLowerCase()}'s center goes`)])]], 0,
-      ["Reference Line", ["Point", "Line", "Circle"].map(n => [n, () => notYet("Reference " + n)])], 0,
+      ["Reference Line", [["Point", () => setMode("x:REF POINT", "Left click once to draw ReferencePoint.")], ["Line", () => setMode("refline", "Click the reference line's start, then its end")], ["Circle", () => setMode("x:REF CIRCLE", "Left click once to draw ReferenceCircle. Center of object is at click location.")]]], 0,
       ["Snap To", ["Points and Guideline Intersections", "Line Ends and Midpoints", "Line Intersections", "Perpendicular Projections", "Lines and Edges", "Fine Grids"].map(n => [n, () => { snapTo = n; }, "", false, () => snapTo === n])], 0, ["Settings...", () => sdDrawingOptions(u, draw)]],
     Select: [["Pointer/Window", () => { mode = "select"; }], ["Intersecting Line", () => { mode = "select"; }], ["All", () => { sel = new Set(sd.shapes.map((_, i) => i)); draw(); }, "Ctrl+A"], 0, ["Deselect Intersecting Line"], ["Deselect Window"], ["Clear Selection", () => { prevSel = [...sel]; sel.clear(); draw(); }], 0, ["Get Previous Selection", () => { sel = new Set(prevSel); draw(); }, "Ctrl+J"]],
     Display: [["Section Properties...", () => sdPropsForm(sd, base, u), "", () => !hasArea()], 0, ["Interaction Surface...", () => sdInteractionForm(sd, base, u, bars), "", () => !hasArea()], ["Moment-Curvature Curve...", () => sdMomentCurvatureForm(sd, u), "", () => !hasArea()]]};
-  let snapTo = "Points and Guideline Intersections";
+  let snapTo = "Points and Guideline Intersections", defSec = null;
   const tools = [["undo", "Undo", () => step(undo, redo)], ["redo", "Redo", () => step(redo, undo)], ["pen", "Refresh Window", () => draw()], ["zr", "Rubberband Zoom", () => { mode = "zoom"; }], ["zf", "Restore Full View", () => { fit(); draw(); }], ["zp", "Previous Zoom", () => { if (prevView.length) { view = prevView.pop(); draw(); } }], ["zi", "Zoom In One Step", () => zoom(1.25)], ["zo", "Zoom Out One Step", () => zoom(0.8)], ["pan", "Pan", () => { mode = "pan"; }], ["sp", "Section Properties...", () => sdPropsForm(sd, base, u)], ["is", "Interaction Surface...", () => hasArea() && sdInteractionForm(sd, base, u, bars)], ["mc", "Moment-Curvature Curve...", () => hasArea() && sdMomentCurvatureForm(sd, u)]];
-  const side = [["Select Mode", () => { mode = "select"; }], ["Reshape Mode", () => { mode = "select"; }], 0, ["Draw Steel Shape ▾", () => setMode("isec", "Click where the I section's center goes")], ["Draw Concrete Shape ▾", () => { mode = "rect"; status("Click where the rectangle's center goes"); }], ["Draw Rebar Shape ▾", () => setMode("bar", "Click where the bar goes")], ["Draw Reference Line ▾", () => notYet("reference lines")], 0,
+  const side = [["Select Mode", () => { mode = "select"; }], ["Reshape Mode", () => { mode = "select"; }], 0, ["Draw Steel Shape ▾", () => setMode("isec", "Click where the I section's center goes")], ["Draw Concrete Shape ▾", () => { mode = "rect"; status("Click where the rectangle's center goes"); }], ["Draw Rebar Shape ▾", () => setMode("bar", "Click where the bar goes")], ["Draw Reference Line ▾", () => setMode("refline", "Click the reference line's start, then its end")], 0,
     ["all", () => { sel = new Set(sd.shapes.map((_, i) => i)); draw(); }], ["ps", () => { sel = new Set(prevSel); draw(); }], ["clr", () => { prevSel = [...sel]; sel.clear(); draw(); }], 0, ...["Points and Guideline Intersections", "Line Ends and Midpoints", "Line Intersections", "Perpendicular Projections", "Lines and Edges", "Fine Grids"].map(n => [n, () => { snapTo = n; }])];
   const d = dialog("Section Designer", `<div class="sdw"><div class="sdm">${Object.keys(menu).map(k => `<button data-m="${k}">${k}</button>`).join("")}</div>
     <div class="sdt">${tools.map(([k, t]) => `<button data-t="${k}" title="${esc(t)}">${sdIcon(k)}</button>`).join("")}</div>
@@ -18176,6 +18208,10 @@ function hmSdWindow(lines, base, mats, rmats, bars, u, done, smats) {
       const fill = steel ? "#d3d3d3" : sdOpt.transp ? "rgba(105,105,105,.25)" : "#696969";
       if (steel || sdOutline(s).some(p => p.hole)) h += `<path data-i="${i}" fill-rule="evenodd" d="${sdOutline(s).map(p => "M" + p.map(([x, y]) => X(x) + " " + Y(y)).join("L") + "Z").join("")}" fill="${fill}" ${st}/>`;
       else sdOutline(s).forEach(p => h += `<polygon data-i="${i}" points="${p.map(([x, y]) => X(x) + "," + Y(y)).join(" ")}" fill="${fill}" ${st}/>`);
+      if (s.ext && sdX[s.type].ref) { const g = k => sdNum(s.main, k), c = on ? "#d00" : "#e00000", w = on ? 2 : 1;
+        if (s.type === "REF LINE") h += `<path data-i="${i}" d="M${X(g("X1"))} ${Y(g("Y1"))}L${X(g("X2"))} ${Y(g("Y2"))}" stroke="${c}" stroke-width="${w}"/>`;
+        else if (s.type === "REF CIRCLE") h += `<circle data-i="${i}" cx="${X(g("XC"))}" cy="${Y(g("YC"))}" r="${g("D") / 2 * view.s}" fill="none" stroke="${c}" stroke-width="${w}"/>`;
+        else h += `<circle data-i="${i}" cx="${X(g("XC"))}" cy="${Y(g("YC"))}" r="3" fill="${c}"/><path d="M${X(g("XC")) - 7} ${Y(g("YC"))}h14M${X(g("XC"))} ${Y(g("YC")) - 7}v14" stroke="${c}"/>`; }
       if (s.type === "LINE REBAR") h += `<path d="M${X(s.X1)} ${Y(s.Y1)}L${X(s.X2)} ${Y(s.Y2)}" stroke="${on ? "#d00" : "#555"}" stroke-dasharray="4 3"/>`;
       // A bar cage, ring or arc is drawn as the dotted line its bars sit on.
       if (s.ext && sdX[s.type].bar) { const g = k => sdNum(s.main, k), x2 = sdX[s.type], pts = x2.cage ? [[g("B") / 2, g("D") / 2], [-g("B") / 2, g("D") / 2], [-g("B") / 2, -g("D") / 2], [g("B") / 2, -g("D") / 2], [g("B") / 2, g("D") / 2]]
@@ -18225,6 +18261,12 @@ function hmSdWindow(lines, base, mats, rmats, bars, u, done, smats) {
     if (mode === "isec") { const [sx, sy] = snapPt(x, y), st = (smats || []).includes(base) ? base : (smats || [])[0] || mats[0]; return add({type: "STEEL I/WIDE FLANGE", material: st, D: inTo(24, u), B: inTo(12, u), TF: inTo(1, u), TW: inTo(0.5, u), BB: null, TFB: null, FR: 0, XC: sx, YC: sy}); }
     if (mode.startsWith("x:")) { const [sx, sy] = snapPt(x, y), t = mode.slice(2), x2 = sdX[t], st = (smats || []).includes(base) ? base : (smats || [])[0] || mats[0], o = sdExtNew(t, x2.bar ? rmats[0] || "" : x2.steel ? st : conc, rmats[0] || "", sx, sy, u), k = (x2.n || x2.k).replace(/[\s-]/g, "");
       push(); let n = 1; while (sd.shapes.some(s2 => s2.name === k + n)) n++; o.name = k + n; sd.shapes.push(o); mode = "select"; status("Ready"); draw(); return; }
+    if (mode === "defsec" && defSec) { const [sx, sy] = snapPt(x, y), st = (smats || []).includes(defSec.material) ? defSec.material : (smats || []).includes(base) ? base : (smats || [])[0] || mats[0];
+      // ETABS 23.2 keeps a defined section as a plain I shape named after the section (E9: SteelBm as SHAPETYPE "STEEL I/WIDE FLANGE").
+      push(); sd.shapes.push({known: true, name: defSec.name, type: "STEEL I/WIDE FLANGE", material: st, D: +defSec.depth || 0, B: +defSec.width || 0, TF: +defSec.tf || 0, TW: +defSec.tw || 0, BB: null, TFB: null, FR: 0, XC: sx, YC: sy, ROT: 0, reinf: false, edges: [], corners: [], poly: [], raw: []});
+      mode = "select"; status("Ready"); draw(); return; }
+    if (mode === "refline") { const p = snapPt(x, y); if (!poly.length) { poly = [p]; status("Click the reference line's end"); draw(); return; } const [a0] = poly; poly = [];
+      const o = sdExtNew("REF LINE", "", "", a0, p, u); push(); let n = 1; while (sd.shapes.some(s2 => s2.name === "RefLine" + n)) n++; o.name = "RefLine" + n; sd.shapes.push(o); mode = "select"; status("Ready"); draw(); return; }
     if (mode === "bar") { const [sx, sy] = snapPt(x, y); return add({type: "REBAR", material: rmats[0] || "", barSize: b8, XC: sx, YC: sy}); }
     if (mode === "line") { const p = snapPt(x, y); if (!poly.length) { poly = [p]; status("Click the line bar's end"); draw(); return; } const [a0] = poly; poly = []; return add({type: "LINE REBAR", material: rmats[0] || "", barSize: b8, spacing: inTo(6, u), endBar: false, X1: a0[0], Y1: a0[1], X2: p[0], Y2: p[1]}); }
     if (mode === "poly") { const p = snapPt(x, y); if (poly.length > 2 && Math.hypot(p[0] - poly[0][0], p[1] - poly[0][1]) * view.s < 6) return closePoly(); poly.push(p); draw(); return; }
@@ -29175,7 +29217,9 @@ async function hmMass() {
   if (program === "safe" && safeVia !== "massSource") return hmSafe("massSource", hmMass);
   const a = await hmAnalysis(), ms = a.mass_source;
   const again = () => { const x = document.querySelector(".dlg:last-of-type"); if (x) x.close(); hmMass(); };
-  if (program === "sap2000") return hmSapMass(a, again);
+  // ETABS 23.2 keeps several mass sources as SAP2000 does (its .EDB list, PR 809), so both use the list as pictured
+  // (MassSource 1: Add New, Add Copy, Modify/Show, Delete greyed on the default, and the Default Mass Source box).
+  if (program === "sap2000" || program === "etabs") return hmSapMass(a, again);
   const one = program === "etabs"; // ETABS 23.2 has the same list (pictured MassSource 1)
   const d = listForm(one ? "Mass Source" : "Mass Sources", "Mass Sources", [ms.name], [
     ["Add New Mass Source...", () => hmSay("The model keeps one mass source, the default: Modify/Show changes it.", true)],
@@ -29194,7 +29238,8 @@ function hmSapMass(a, again) {
   const names = all.map(x => x.name), def = (all.find(x => x.is_default) || all[0]).name, find = n => all.find(x => x.name === n);
   const free = base => { for (let i = 1; ; i++) { const n = base + i; if (!names.some(x => x.toLowerCase() === n.toLowerCase())) return n; } };
   const d = listForm("Mass Source", "Mass Sources", names, [
-    ["Add New Mass Source...", () => hmMassData(again, {name: free("MSSSRC"), elements: true, added_mass: true, loads: []}, "add")],
+    // A new one is named as the program names its first (SAP2000 MSSSRC1; ETABS MsSrc1), with the next free number.
+    ["Add New Mass Source...", () => hmMassData(again, {name: free(program === "etabs" ? "MsSrc" : "MSSSRC"), elements: true, added_mass: true, loads: []}, "add")],
     ["Add Copy of Mass Source...", n => n && hmMassData(again, {...find(n), name: free(n + "-")}, "add")],
     ["Modify/Show Mass Source...", n => n && hmMassData(again, find(n), "change")],
     ["Delete Mass Source", n => n && hmRun("delete_definition", {kind: "mass_source", name: n}).then(j => j.ok && again())],
@@ -29227,7 +29272,7 @@ async function hmMassData(after, pick, how) {
       const chk = s => !!(q(d, s) && q(d, s).checked), self = chk("#mE"), args = {name: q(d, "#mN").value.trim() || ms.name, elements: self, added_mass: sap ? self : chk("#mA"),
         loads: chk("#mL") ? loads.map(l => ({pattern: l.pattern, factor: +l.factor})) : []};
       if (!sap) Object.assign(args, {move: chk("#mM"), move_x: fnum(d, "#mX"), move_y: fnum(d, "#mY"), lateral: chk("#mLat"), vertical: chk("#mVer"), lump: chk("#mLump")});
-      else if (how === "add") args.add = true;
+      if (how === "add") args.add = true;
       else if (how === "change") args.was = ms.name;
       return submit(d, "define_mass_source", args, after);
     }], ["Cancel"]], {width: 500});
@@ -30323,6 +30368,60 @@ const etiTypes = types => types.map(t => `${t[0]}|${t[1]}`).join("|");
 // An ETABS file chooser: Windows' own Open picker with ETABS's title and type list (the Engine's window), or, in a
 // plain browser, a form of the same title where the path is typed (and, where the Engine can take the file's bytes,
 // a file chosen). Gives {path}, {file} or null.
+// File > Import > .DXF File of Architectural Grids (and Edit Stories and Grid Systems' Add from .dxf File): ETABS 23.2's
+// "DXF Import - Architectural Grid" form (E9 picture, 2026-12-14): Grid System, DXF File Units, Select Layers for Grids,
+// Select Blocks (greyed there), Global Up Direction (greyed there) and Ignore Lines Shorter Than. Each LINE (and each
+// LWPOLYLINE segment) of the layers picked, as long as the limit or longer, becomes a grid line of the system: one along
+// Y an X grid at its x, one along X a Y grid at its y. A slanted line is a general grid line, which the Engine does not
+// write yet, so it is named and left out.
+function etDxfParse(text) {
+  const t = String(text).replace(/\r/g, "").split("\n").map(x => x.trim()), lines = [], layers = new Set();
+  let ent = null, poly = null;
+  const flush = () => { if (ent && ent.type === "LINE" && ent[10] != null && ent[11] != null) lines.push({layer: ent[8] || "0", x1: +ent[10], y1: +ent[20], x2: +ent[11], y2: +ent[21]});
+    if (poly && poly.pts.length > 1) for (let i = 1; i < poly.pts.length + (poly.closed ? 1 : 0); i++) { const a = poly.pts[i - 1], b = poly.pts[i % poly.pts.length]; lines.push({layer: poly.layer, x1: a[0], y1: a[1], x2: b[0], y2: b[1]}); }
+    ent = null; poly = null; };
+  let inEnt = false;
+  for (let i = 0; i + 1 < t.length; i += 2) { const c = +t[i], v = t[i + 1];
+    if (c === 2 && t[i - 1] === "SECTION") { /* section name */ }
+    if (c === 0 && v === "SECTION") { flush(); continue; }
+    if (c === 2 && (v === "ENTITIES" || v === "TABLES")) inEnt = v === "ENTITIES";
+    if (c === 0 && t[i + 3] === "LAYER" && false) continue;
+    if (c === 0) { flush(); if (!inEnt) { ent = v === "LAYER" ? {type: "LAYERDEF"} : null; continue; } if (v === "LINE") ent = {type: "LINE"}; else if (v === "LWPOLYLINE") poly = {layer: "0", pts: [], closed: false}; continue; }
+    if (ent && ent.type === "LAYERDEF" && c === 2) { layers.add(v); continue; }
+    if (ent && ent.type === "LINE") { if (c === 8) { ent[8] = v; layers.add(v); } else if ([10, 20, 11, 21].includes(c)) ent[c] = +v; continue; }
+    if (poly) { if (c === 8) { poly.layer = v; layers.add(v); } else if (c === 70) poly.closed = (+v & 1) === 1; else if (c === 10) poly.pts.push([+v, 0]); else if (c === 20 && poly.pts.length) poly.pts[poly.pts.length - 1][1] = +v; } }
+  flush();
+  return {lines, layers: [...layers].sort((a, b) => a.localeCompare(b, "en", {numeric: true}))};
+}
+async function etDxfGrids(path, system) {
+  const j = await hmPost({tool: "read_text_file", args: {path}}).catch(e => ({ok: false, error: String(e && e.message || e)}));
+  if (!j || !j.ok || !j.result || typeof j.result.text !== "string") { hmSay(`${path} could not be read${j && j.error ? ": " + j.error : ""}.`); return; }
+  const dx = etDxfParse(j.result.text), defs = await hmDefs(), u = hmU(), systems = (defs && defs.grid_systems) || [((defs && defs.grid_system) || {}).name || "G1"];
+  const lens = ["in", "ft", "mm", "cm", "m"], lu = (u.l || "m").toLowerCase();
+  const d = dialog("DXF Import - Architectural Grid", `<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+      <fieldset><div class="g2"><span>Grid System</span><select id="dgS">${opts(systems, system || systems[0])}</select></div></fieldset>
+      <fieldset><div class="g2"><span>DXF File Units</span><select id="dgU">${opts(lens, lens.includes(lu) ? lu : "m")}</select></div></fieldset>
+      <fieldset><legend>Select Layers for Grids</legend><select id="dgL" multiple size="9" style="width:100%">${dx.layers.map(l => `<option>${esc(l)}</option>`).join("")}</select></fieldset>
+      <fieldset disabled><legend>Select Blocks</legend><select multiple size="9" style="width:100%"></select></fieldset>
+      <fieldset><div class="g2"><span>Global Up Direction</span><select disabled><option></option></select></div></fieldset><span></span>
+      <fieldset><div class="g2"><span>Ignore Lines Shorter Than</span><span><input id="dgM" type="number" step="any" value="0" style="width:70px"> lUnits</span></div></fieldset></div>`,
+    [["OK", d => {
+      const picked = [...q(d, "#dgL").selectedOptions].map(o => o.value), sys = q(d, "#dgS").value, k = (uLen[lu] || 1) / (uLen[q(d, "#dgU").value] || 1), min = +q(d, "#dgM").value || 0;
+      if (!picked.length) { formError(d, "Select the layers that hold the grid lines."); return false; }
+      const near = (a, b) => Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(a), Math.abs(b)), xs = [], ys = []; let slanted = 0;
+      dx.lines.filter(l => picked.includes(l.layer)).forEach(l => { const x1 = l.x1 * k, y1 = l.y1 * k, x2 = l.x2 * k, y2 = l.y2 * k; if (Math.hypot(x2 - x1, y2 - y1) < min) return;
+        if (near(x1, x2)) { if (!xs.some(v => near(v, x1))) xs.push(x1); } else if (near(y1, y2)) { if (!ys.some(v => near(v, y1))) ys.push(y1); } else slanted++; });
+      if (!xs.length && !ys.length) { formError(d, "The layers picked have no lines along X or Y" + (slanted ? ` (${slanted} slanted lines are general grid lines, which are not written yet)` : "") + "."); return false; }
+      const first = sys === systems[0], have = (defs.grids || []).filter(g => (g.system || systems[0]) === sys), used = have.map(g => g.label);
+      const next = (dir, start) => { let v = start; while (used.includes(v)) v = dir === "X" ? etGridLabels(v, 2)[1] : String(+v + 1 || v + "1"); used.push(v); return v; };
+      const add = xs.filter(x => !have.some(g => g.direction === "X" && near(g.coordinate, x))).sort((a, b) => a - b).map(x => ({label: next("X", "A"), direction: "X", coordinate: x}))
+        .concat(ys.filter(y => !have.some(g => g.direction === "Y" && near(g.coordinate, y))).sort((a, b) => a - b).map(y => ({label: next("Y", "1"), direction: "Y", coordinate: y})));
+      const grids = have.map(g => ({label: g.label, direction: g.direction, coordinate: g.coordinate, visible: g.visible !== false, bubble: g.bubble})).concat(add);
+      hmRun(first ? "define_grids" : "define_grid_system", first ? {system_name: sys, grids} : {name: sys, grids}, true).then(r => { if (!r.ok) return formError(d, r.error); d.close();
+        hmSay(`Added ${add.length} grid lines from ${path.split(/[\\/]/).pop()} to ${sys}` + (slanted ? `; ${slanted} slanted lines are general grid lines, which are not written yet` : "") + "."); });
+      return false; }], ["Cancel"]], {width: 560});
+  return d;
+}
 async function etiOpen(title, types, o) {
   o = o || {};
   const p = await hostPick({kind: "open", title, filter: etiTypes(types), folder: modelFolder(), index: o.index || 1});
@@ -30352,8 +30451,9 @@ async function etfImport(kind) {
     case "p3d": return etiPerform3D();
     case "exr": if (await etiOpen("Import EXR File", [["EXR Files (*.exr)", "*.exr"]])) etiNot("Revit .exr File", "Revit .exr files"); return;
     case "dxfPlan": if (await etiOpen("Import DXF/DWG File", [...dxf, ["DWG Files (*.DWG)", "*.DWG"]])) etiNot(".DXF/.DWG File of Architectural Plan", "architectural plans from .DXF/.DWG"); return;
-    case "dxfGrids": case "dxfFloor": case "dxf3d":
-      if (await etiOpen("Import DXF File", dxf)) etiNot({dxfGrids: ".DXF File of Architectural Grids", dxfFloor: ".DXF File of Floor Plan", dxf3d: ".DXF File of 3D Model"}[kind], ".DXF files");
+    case "dxfGrids": { const f = await etiOpen("Import DXF File", dxf); if (f) etDxfGrids(f.path); return; }
+    case "dxfFloor": case "dxf3d":
+      if (await etiOpen("Import DXF File", dxf)) etiNot({dxfFloor: ".DXF File of Floor Plan", dxf3d: ".DXF File of 3D Model"}[kind], ".DXF files");
       return;
     case "cis2": if (await etiOpen("Open CIS/2 STEP File", [["CIS/2 STEP Files (*.STP)", "*.STP"]])) etiNot("CIS/2 STEP File", "CIS/2 STEP files"); return;
     case "sdnf": if (await etiOpen("Open Steel Detailing Neutral File", [["Steel Detailing Neutral File (*.sdn)", "*.sdn"]])) etiNot("Steel Detailing Neutral File", "Steel Detailing Neutral files"); return;

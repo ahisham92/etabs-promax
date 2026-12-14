@@ -278,6 +278,11 @@ public static class ExtrasDefs
     public static void DeleteMoving(StructuralModel m, string kind, string name)
     {
         var x = m.Extras ?? throw new ArgumentException($"There is no {kind} '{name}'.");
+        // SAP2000 26.3 makes a class of each vehicle's name holding only it (P1, pc-captures/tonight 2026-12-14): that class
+        // goes with its vehicle when no moving load case uses it.
+        if (kind == "vehicle" && x.VehicleClasses.FirstOrDefault(c => c.Name == name && c.Vehicles is [{ } only] && only.Vehicle == name) is { } own
+            && !x.MovingCases.Any(c => c.Assignments.Any(a => a.Class == name)))
+            x.VehicleClasses.Remove(own);
         string? user = kind switch
         {
             "lane" => x.MovingCases.FirstOrDefault(c => c.Assignments.Any(a => a.Lanes.Contains(name)))?.Name,
