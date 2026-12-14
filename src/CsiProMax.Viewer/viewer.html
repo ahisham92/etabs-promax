@@ -28686,23 +28686,42 @@ async function hmExport(kind) {
 // as there; pictures in field/reference-forms/etabs/File). etf* = ETABS File. The Engine's own file items that ETABS
 // has not got (Model for ETABS, the review pack's results, SAP2000 .s2k) sit under Engine Extras at the end. ----
 function etfFileMenu() {
-  const recent = etfRecent();
-  return [["New Model...", "m:new", "Ctrl+N"], ["Open...", "m:open", "Ctrl+O"], ["Close...", "m:etf:close", "Shift+Ctrl+E"], 0,
-    ["Save", "m:save", "Ctrl+S"], ["Save As...", "m:saveAs", "Shift+Ctrl+S"], 0,
-    ["Import", [["Tables from Excel (.xlsx)...", "m:xlsxIn"]]],
+  const recent = etfRecent(), no = etfNone();
+  // With no model open (after File > Close) ETABS greys Close, Save, Save As, Export, Print Graphics, Create Report,
+  // Capture Picture, Project Information, Comments and Log and Show Input/Output; Import stays on (pictures 00, 05).
+  return [["New Model...", "m:new", "Ctrl+N"], ["Open...", "m:open", "Ctrl+O"], ["Close...", "m:etf:close", "Shift+Ctrl+E", no], 0,
+    ["Save", "m:save", "Ctrl+S", no], ["Save As...", "m:saveAs", "Shift+Ctrl+S", no], 0,
+    ["Import", [["ETABS .e2k Text File...", "m:etf:i:e2k"], 0,
+      ["ETABS Database Tables in Excel...", "m:etf:i:xlsx"], ["ETABS Database Tables in Access...", "m:etf:i:mdb"], ["ETABS Database Tables in Text File...", "m:etf:i:txt"], ["ETABS Database Tables in XML File...", "m:etf:i:xml"], 0,
+      ["SAFE .fdb File...", "m:etf:i:fdb"], ["Perform3D Structure File...", "m:etf:i:p3d"], 0,
+      ["Revit .exr File...", "m:etf:i:exr"], 0,
+      [".DXF/.DWG File of Architectural Plan...", "m:etf:i:dxfPlan"], 0,
+      [".DXF File of Architectural Grids...", "m:etf:i:dxfGrids"], [".DXF File of Floor Plan...", "m:etf:i:dxfFloor"], [".DXF File of 3D Model...", "m:etf:i:dxf3d"], 0,
+      ["CIS/2 STEP File...", "m:etf:i:cis2"], ["Steel Detailing Neutral File...", "m:etf:i:sdnf"], ["IFC File...", "m:etf:i:ifc"], ["IGES .igs File...", "m:etf:i:iges"], ["STAAD/STRUDL .std/.gti File...", "m:etf:i:std"]]],
     ["Export", [["ETABS .e2k Text File...", "m:etf:xE2k"], 0,
-      ["ETABS Database Tables to Excel...", "m:xlsxOut"], ["ETABS Database Tables to Text...", "m:etf:xTxt"], ["ETABS Database Tables to XML...", "m:etf:xXml"], 0,
+      ["ETABS Database Tables to Excel...", "m:xlsxOut"], ["ETABS Database Tables to Access...", "m:etf:x:mdb"], ["ETABS Database Tables to Text...", "m:etf:xTxt"], ["ETABS Database Tables to XML...", "m:etf:xXml"], 0,
+      ["Partial ETABS .edb File...", "m:etf:x:partial"], 0,
       ["Story as SAFE V12 .f2k File...", "m:f2k"], 0,
+      ["Revit .exr File...", "m:etf:x:exr"], 0,
       [".DXF/.DWG File...", "m:etf:xDxf"], 0,
-      ["IFC File...", "m:etf:xIfc"], ["IGES .igs File...", "m:etf:xIges"], ["3D Printing .stl File...", "m:etf:xStl"], ["3D Image .obj File...", "m:etf:xObj"], 0,
-      ["Perform3D Text File...", "m:etf:p3dTxt", "", true], ["Perform3D Structure File...", "m:etf:p3dStr", "", true]]], 0,
+      ["CIS/2 STEP File...", "m:etf:x:cis2"], ["Steel Detailing Neutral File...", "m:etf:x:sdnf"], ["IFC File...", "m:etf:xIfc"], ["IGES .igs File...", "m:etf:xIges"], ["3D Printing .stl File...", "m:etf:xStl"], ["3D Image .obj File...", "m:etf:xObj"],
+      ["Export Web Graphics...", "m:etf:x:web"],
+      ["Perform3D Text File...", "m:etf:p3dTxt", "", true], ["Perform3D Structure File...", "m:etf:p3dStr", "", true]], "", no], 0,
     // ETABS greys Create Video until the model has a run to animate (pictured greyed on a model with no results).
     ["Create Video...", [], "", true], 0,
-    ["Print Graphics...", "m:etf:print", "Ctrl+P"], 0,
+    ["Print Graphics...", "m:etf:print", "Ctrl+P", no], 0,
+    ["Create Report", [["Show Project Report", "m:etf:r:project"], ["Show Summary Report", "m:etf:r:summary"], ["Add New User Report...", "m:etf:r:user"],
+      ["Advanced", [["Add New From XML Contents File...", "m:etf:r:xml"]]]], "", no], 0,
+    ["Capture Picture", [["Entire Screen...", "m:etf:c:screen", "Shift+Ctrl+5"], ["Main Window...", "m:etf:c:main", "Shift+Ctrl+6"], ["Current Window w/ Titlebar...", "m:etf:c:win", "Shift+Ctrl+7"], ["Current Window w/o Titlebar...", "m:etf:c:winNo", "Shift+Ctrl+8"], 0,
+      ["Current Window as Enhanced Metafile...", "m:etf:c:emf", "Shift+Ctrl+9"], ["Current Window as DXF/DWG...", "m:etf:c:dxf"], ["Current Window as PDF...", "m:etf:c:pdf"]], "", no], 0,
+    ["Project Information...", "m:etf:info", "", no], ["Comments and Log...", "m:etf:log", "Shift+Ctrl+C", no], ["Show Input/Output Text Files...", "m:etf:io", "Shift+Ctrl+F", no], 0,
     ...recent.map((p, i) => [`${i + 1} ${etfShort(p)}`, "m:etf:recent:" + i]), ...(recent.length ? [0] : []),
     ["Exit", "m:etf:exit"], 0,
     ["Engine Extras", [["Model for ETABS (change)...", "m:program"], ["Results from a Review Pack (.cpmx)...", "eng:import"], ["SAP2000 .s2k Text File...", "m:s2k"]]]];
 }
+// No model open: File > Close leaves the window empty, as ETABS does, until New Model or Open gives it a model (any
+// change of the model's revision).
+function etfNone() { return hm.etfClosedAt != null && !!hm.state && hm.state.rev === hm.etfClosedAt; }
 // ETABS's recent files: the last six opened or saved, newest first, shortened as ETABS shows them (C:\...\name.EDB).
 const etfRecentKey = "cpm.recent." + "etabs";
 function etfRecent() { try { const a = JSON.parse(localStorage.getItem(etfRecentKey) || "[]"); return Array.isArray(a) ? a.filter(x => typeof x === "string").slice(0, 6) : []; } catch (e) { return []; } }
@@ -28719,7 +28738,16 @@ function etfShort(p) {
 function etfAct(a) { etfDo(a).catch(e => hmSay(String(e && e.message || e), true)); }
 async function etfDo(a) {
   if (a.startsWith("recent:")) { const p = etfRecent()[+a.slice(7)]; if (!p) return; if (await etfSaveFirst()) { const j = await hmOpenFile(p); if (!j || !j.ok) hmSay(`${p} could not be opened: ${(j && j.error) || "no answer"}`, true); } return; }
+  // Each part of the menu has its own block below: Import (i:), the newer Export items (x:), Create Report (r:),
+  // Capture Picture (c:), and Project Information, Comments and Log, Show Input/Output.
+  if (a.startsWith("i:")) return etfImport(a.slice(2));
+  if (a.startsWith("x:")) return etfExportMore(a.slice(2));
+  if (a.startsWith("r:")) return etfReport(a.slice(2));
+  if (a.startsWith("c:")) return etfCapture(a.slice(2));
   switch (a) {
+    case "info": return etfProjectInfo();
+    case "log": return etfCommentsLog();
+    case "io": return etfShowIO();
     case "close": return etfClose();
     case "exit": return etfExit();
     case "print": return etfPrintGraphics();
@@ -28749,13 +28777,37 @@ function etfSaveFirst() {
 async function etfClose() {
   if (!(await etfSaveFirst())) return;
   const j = await hmRun("new_model", {title: "Untitled", template: "empty", program: "etabs"});
-  if (j.ok) hmSay("The model was closed.");
+  if (j.ok) { hm.etfClosedAt = hm.state && hm.state.rev; hmSay("The model was closed."); }
 }
 async function etfExit() {
   if (!(await etfSaveFirst())) return;
   window.close();
   setTimeout(() => hmSay("Close the window with its X at the top right."), 400);
 }
+
+// ---- File menu parts made from ETABS 23.2's pictures (field/reference-forms/etabs/File), one block each so they can be
+// worked on apart. Each block replaces only its own stub below and keeps the marker line above it. ----
+
+// ==== etf block: Import (pictures 01, 40-69b) ====
+async function etfImport(kind) { if (kind === "xlsx") return hmTablesIn(); hmSay("File > Import: this ETABS form is not in the Engine yet (" + kind + ").", true); }
+
+// ==== etf block: Export, the items ETABS 23.2 has beyond the first ones (pictures 73-79, A0-AE, AM, AN) ====
+async function etfExportMore(kind) { hmSay("File > Export: this ETABS form is not in the Engine yet (" + kind + ").", true); }
+
+// ==== etf block: Create Report (pictures B0-BK) ====
+async function etfReport(kind) { hmSay("File > Create Report: this ETABS form is not in the Engine yet (" + kind + ").", true); }
+
+// ==== etf block: Capture Picture (pictures BL-BQ) ====
+async function etfCapture(kind) { hmSay("File > Capture Picture: this ETABS form is not in the Engine yet (" + kind + ").", true); }
+
+// ==== etf block: Project Information, Comments and Log, Show Input/Output Text Files (pictures 30-35) ====
+async function etfProjectInfo() { hmSay("File > Project Information: this ETABS form is not in the Engine yet.", true); }
+
+async function etfCommentsLog() { hmSay("File > Comments and Log: this ETABS form is not in the Engine yet.", true); }
+
+async function etfShowIO() { hmSay("File > Show Input/Output Text Files: this ETABS form is not in the Engine yet.", true); }
+
+// ==== etf blocks end ====
 
 // ---- File > Export ----
 // A Save As picker for an export: Windows' own (the Engine's window), or, in a plain browser or the field check, a

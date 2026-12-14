@@ -197,6 +197,7 @@ public static class ModelerCheck
           if (frames.length !== count) return {fail: `the opened model has ${frames.length} frames, not ${count}`};
           return {ok: "opened " + file.split(/[\\/]/).pop() + ` (${count} frames)`};
         },
+        "m:etf:i:xlsx": async it => OTHER_WAY["m:xlsxIn"](it),
         "m:xlsxIn": async () => {
           const made = await hmRun("export_tables_excel", {name: "CPM import check", folder: FOLDER}, true);
           if (!made.ok || !made.result.saved) return {fail: "the check could not write a workbook: " + made.error};
