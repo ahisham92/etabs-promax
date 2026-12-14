@@ -176,7 +176,14 @@ public sealed partial class SdbEdits
         ["ANALYSIS OPTIONS"] = ["Solver", "SolverProc", "NumAThreads", "MaxFileSize", "NumDThreads", "NumRThreads", "UseMMFiles", "AllowDiff"], // v001, v002, v003, v008, v009, v010, v011, v012, v013
         ["AREA DESIGN PROCEDURES"] = ["DesignProc"], // v020
         ["AREA SECTION ASSIGNMENTS"] = ["MatProp"], // v052
-        ["AREA SECTION PROPERTIES"] = ["Type", "Thickness", "BendThick"], // v025; sap-cmd C08 (membrane alone, SetShell_1); BendThick: its own field, set with Thickness in x006/x007
+        ["AREA SECTION PROPERTIES"] = ["Type", "Thickness", "BendThick", // v025; sap-cmd C08 (membrane alone, SetShell_1); BendThick: its own field, set with Thickness in x006/x007
+            // Tonight's saves (2026-12-14): P2 changed CPM-PLATE's colour alone (Yellow to Cyan: the record's Color, bytes
+            // 84-86, nothing else); P1 changed SLAB 350 MM's modifiers alone (PropArea.SetModifiers: one double of the
+            // Modifiers list, nothing else).
+            // The material: the section record's one Material place, the same AddShellSection writes for a new section in
+            // another material (SetMaterialOf).
+            // The notes: the record's one Notes text (the Engine's forms note a change there).
+            "Material", "Notes", "Color", "F11Mod", "F22Mod", "F12Mod", "M11Mod", "M22Mod", "M12Mod", "V13Mod", "V23Mod", "MMod", "WMod"],
         ["AREA SECTION PROPERTY - TIME DEPENDENT"] = ["TypeSize", "UserValSize", "AutoSFSize"], // v026, v026b
         ["AREA SECTION PROPERTY DESIGN PARAMETERS"] = ["RebarMat"], // v021
         ["CASE - MODAL 1 - GENERAL"] = ["ModeType"], // v066
@@ -357,6 +364,8 @@ public sealed partial class SdbEdits
     static IEnumerable<long> Codes(string text)
     {
         if (long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var whole)) { yield return whole; yield break; }
+        // A colour by its word, as SAP2000's tables give it (SdbModel.Colors: P2's CPM-PLATE Cyan, 2026-12-14).
+        if (SdbModel.Colors.FirstOrDefault(kv => kv.Value.Equals(text, StringComparison.OrdinalIgnoreCase)) is { Value: not null } colour) { yield return colour.Key; yield break; }
         if (text == "Yes") { yield return 1; yield return -1; yield break; }
         if (text == "No") { yield return 0; yield break; }
         for (long n = -2; n <= 64; n++) yield return n;
@@ -764,13 +773,20 @@ public sealed partial class SdbEdits
 
     /// <summary>Sets an isotropic material's E, Poisson's ratio and thermal coefficient, as PropMaterial.SetMPIsotropic
     /// does (n001 steel, n006 concrete, n010 library 4000Psi): SAP2000 writes the first direction's E and A only and
-    /// leaves G as it was. Every save kept the ratio it had, so a new ratio is refused (what G would get is not shown).</summary>
+    /// leaves G as it was. A new ratio writes U and G = E / (2 (1 + U)) (P1, 2026-12-14).</summary>
     public void SetMaterialIsotropic(string name, double e, double u, double a)
     {
         var m = MaterialNamed(name);
         if (m.Field("Type")?.Number is not (1 or 2)) throw Refused($"SetMPIsotropic on a material of type {m.Field("Type")?.Number}; the saves had steel and concrete");
         var t0 = MaterialTemperature(m);
-        if (t0.Field("U")!.Items![0].Double != u) throw Refused($"a new Poisson's ratio for {name}; the saves kept the ratio, so what G becomes is not known");
+        // A new ratio: tonight's P1 save (2026-12-14) made CPM-C40 with SetMPIsotropic E 3100000, U 0.25 and SAP2000 kept
+        // G12 1240000, E / (2 (1 + U)) exactly; so U and G are written together.
+        if (t0.Field("U")!.Items![0].Double != u)
+        {
+            if (!(u > -1 && u < 0.5)) throw new ArgumentException($"Poisson's ratio {u} of {name} is not between -1 and 0.5.");
+            SetDouble(t0.Field("U")!.Items![0], u);
+            SetDouble(t0.Field("G")!.Items![0], e / (2 * (1 + u)));
+        }
         SetDouble(t0.Field("E")!.Items![0], e);
         SetDouble(t0.Field("A")!.Items![0], a);
     }
@@ -1979,6 +1995,39 @@ public sealed partial class SdbEdits
         Append("JointForceLoads", r, "Point", place, "a joint force", atEnd: true);
     }
 
+    /// <summary>A joint ground displacement in the global system, as PointObj.SetLoadDispl does (P1, pc-captures/tonight
+    /// 2026-12-14: joint 52 DEAD U3 -0.01): the six values, and the eight bytes after them as the save had them.</summary>
+    public void AddJointGroundDisplacement(string joint, string pattern, double[] values)
+    {
+        if (values.Length != 6) throw new ArgumentException("A ground displacement is six values: U1 U2 U3 R1 R2 R3.");
+        Unlocked();
+        var r = Blank("TYJGDLoad", 1);
+        r.Items![0].Number = 1;
+        var place = PointPlace(joint);
+        r.Field("Point")!.Number = place;
+        r.Field("Pattern")!.Number = PatternPlace1(pattern);
+        SetDoubles(r.Field("Values")!, values);
+        r.Items[^1].Bytes = [1, 0, 0, 0, 0, 0, 0, 0];
+        Append("JointGroundDisplacements", r, "Point", place, "a joint ground displacement");
+    }
+
+    /// <summary>A frame gravity load in the global system, as FrameObj.SetLoadGravity does (P1: frame 213 DEAD,
+    /// MultiplierZ -1): the system field 1 and the next int 0, as the save had them.</summary>
+    public void AddFrameGravity(string frame, string pattern, double x, double y, double z)
+    {
+        Unlocked();
+        var r = Blank("TYGLoad", 1);
+        r.Items![0].Number = 1;
+        var place = FramePlace(frame);
+        r.Field("Frame")!.Number = place;
+        r.Field("Pattern")!.Number = PatternPlace1(pattern);
+        r.Field("CoordSys")!.Number = 1;
+        SetDouble(r.Field("X")!, x);
+        SetDouble(r.Field("Y")!, y);
+        SetDouble(r.Field("Z")!, z);
+        Append("FrameGravityLoads", r, "Frame", place, "a frame gravity load");
+    }
+
     /// <summary>The joint force record of a joint in a pattern, in the global system, with these six values (as the file's
     /// table gives them), or a refusal naming it.</summary>
     Value JointForce(string joint, string pattern, double[] was)
@@ -2842,6 +2891,9 @@ public sealed partial class SdbEdits
         var frames = List("Frames");
         var frame = Find(frames, FName, name, "frame", "S_LINEOBJECTS", 4);
         var place = frames.IndexOf(frame) + 1;
+        // Gravity loads name their frame by place; no save shows one renumbered or deleted with its frame.
+        if ((root.Field("FrameGravityLoads")?.Items ?? []).Any(r => r.Field("Frame")?.Number >= place))
+            throw Refused($"deleting frame {name} at or before a frame with a gravity load; no SAP2000 26.3 save shows those renumbered");
         var hinges = HingeList();
         if (hinges.Count != frames.Count) throw NoTemplate("a hinge assignment for every frame");
         var ends = new[] { frame.Items![FJointI].Number, frame.Items[FJointJ].Number };
@@ -2926,6 +2978,7 @@ public sealed partial class SdbEdits
             if (restraints.Count == 0) { rl.Items = null; rl.Rows = rl.Columns = 0; } else Count(rl);
         }
         foreach (var r in root.Field("JointForceLoads")?.Items ?? []) Down(r.Field("Point"));
+        foreach (var r in root.Field("JointGroundDisplacements")?.Items ?? []) Down(r.Field("Point"));
         foreach (var g in root.Field("Groups")?.Items ?? [])
             if (g.Items?[GroupObjects(JointObject)].Items is [var n, { Items: { } l } holder])
             {
@@ -3432,7 +3485,7 @@ public sealed partial class SdbEdits
             }
         }
         foreach (var list in new[] { "LoadCases", "FrameDistributedLoads", "AreaUniformLoads" }) if (root.Field(list) is { } l) Collect(l);
-        foreach (var l in root.Field("JointForceLoads")?.Items ?? [])
+        foreach (var l in new[] { "JointForceLoads", "JointGroundDisplacements", "FrameGravityLoads" }.SelectMany(n => root.Field(n)?.Items ?? []))
             if (l.Field("Pattern") is { Kind: Kind.Int32 } f) places.Add(f);
         foreach (var (list, at) in new[] { ("FramePointLoads", 1), ("FrameTemperatureLoads", 2) })
             foreach (var l in root.Field(list)?.Items ?? [])
@@ -3491,7 +3544,7 @@ public sealed partial class SdbEdits
         }
         foreach (var list in new[] { "LoadCases", "FrameDistributedLoads", "AreaUniformLoads" }) if (root.Field(list) is { } l) Renumber(l);
         // Joint forces name their pattern in "Pattern"; frame point loads in their 2nd field, temperature loads in their 3rd.
-        foreach (var l in root.Field("JointForceLoads")?.Items ?? [])
+        foreach (var l in new[] { "JointForceLoads", "JointGroundDisplacements", "FrameGravityLoads" }.SelectMany(n => root.Field(n)?.Items ?? []))
             if (l.Field("Pattern") is { Kind: Kind.Int32 } f && f.Number >= 2) f.Number++;
         foreach (var (list, at) in new[] { ("FramePointLoads", 1), ("FrameTemperatureLoads", 2) })
             foreach (var l in root.Field(list)?.Items ?? [])

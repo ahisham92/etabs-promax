@@ -35,6 +35,7 @@ public sealed record MassSource(string Name, bool Elements, bool AddedMass, IRea
         var order = new List<string>();
         var flags = new Dictionary<string, (bool Elements, bool Added, bool Loads, bool Lateral, bool Vertical, bool Lump, bool Move, bool? Default)>(StringComparer.Ordinal);
         var loads = new Dictionary<string, List<(string, double)>>(StringComparer.Ordinal);
+        var moveRatios = new Dictionary<string, (double X, double Y)>(StringComparer.Ordinal);
         List<(string, double)> LoadsOf(string n) => loads.TryGetValue(n, out var l) ? l : loads[n] = [];
         foreach (var raw in lines)
         {
@@ -63,6 +64,9 @@ public sealed record MassSource(string Name, bool Elements, bool AddedMass, IRea
             if (E2kText.Value(rest, "LUMPATSTORIES") is { } ls) o.Lump = Yes(ls);
             if (E2kText.Value(rest, "INCLUDEMOVE") is { } mv) o.Move = Yes(mv);
             if (E2kText.Value(rest, "ISDEFAULT") is { } d) o.Default = Yes(d);
+            // ETABS 23.2's own text gives the move ratios after INCLUDEMOVE (tonight's E1, 2026-12-14: MOVERATIOX 0.031
+            // MOVERATIOY 0.047).
+            if (E2kText.TryNumber(E2kText.Value(rest, "MOVERATIOX"), out var mx)) moveRatios[here] = (mx, E2kText.TryNumber(E2kText.Value(rest, "MOVERATIOY"), out var my) ? my : 0);
             if (E2kText.Value(rest, "LOADPAT") is { } p && E2kText.TryNumber(E2kText.Value(rest, "SF"), out var sf)) LoadsOf(here).Add((p, sf));
             flags[here] = o;
         }
@@ -73,7 +77,8 @@ public sealed record MassSource(string Name, bool Elements, bool AddedMass, IRea
         {
             var o = flags[name];
             double rx = 0, ry = 0;
-            if (o.Move && m.DefinitionTables?.GetValueOrDefault(Table)?.Find(r => r.GetValueOrDefault("Name") == name) is { } row)
+            if (o.Move && moveRatios.TryGetValue(name, out var ratios)) (rx, ry) = ratios;
+            else if (o.Move && m.DefinitionTables?.GetValueOrDefault(Table)?.Find(r => r.GetValueOrDefault("Name") == name) is { } row)
             {
                 E2kText.TryNumber(row.GetValueOrDefault("RatioX"), out rx);
                 E2kText.TryNumber(row.GetValueOrDefault("RatioY"), out ry);
@@ -99,8 +104,13 @@ public sealed record MassSource(string Name, bool Elements, bool AddedMass, IRea
         var lines = new List<string>();
         foreach (var s in sources)
         {
-            lines.Add(E2kText.Line(["MASSSOURCE", E2kText.Quote(s.Name), "INCLUDEELEMENTS", YesNo(s.Elements), "INCLUDEADDEDMASS", YesNo(s.AddedMass), "INCLUDELOADS", YesNo(s.Loads.Count > 0),
-                "INCLUDEMOVE", YesNo(s.Move), "INCLUDELATERALMASS", YesNo(s.Lateral), "INCLUDEVERTICALMASS", YesNo(s.Vertical), "LUMPATSTORIES", YesNo(s.Lump), "ISDEFAULT", YesNo(ReferenceEquals(s, chosen))]));
+            // As ETABS 23.2 writes it (tonight's E1-E5, 2026-12-14): the move ratios right after INCLUDEMOVE, and ISDEFAULT on
+            // the default one only.
+            var words = new List<string> { "MASSSOURCE", E2kText.Quote(s.Name), "INCLUDEELEMENTS", YesNo(s.Elements), "INCLUDEADDEDMASS", YesNo(s.AddedMass), "INCLUDELOADS", YesNo(s.Loads.Count > 0), "INCLUDEMOVE", YesNo(s.Move) };
+            if (s.Move) words.AddRange(["MOVERATIOX", E2kText.Number(s.MoveX), "MOVERATIOY", E2kText.Number(s.MoveY)]);
+            words.AddRange(["INCLUDELATERALMASS", YesNo(s.Lateral), "INCLUDEVERTICALMASS", YesNo(s.Vertical), "LUMPATSTORIES", YesNo(s.Lump)]);
+            if (ReferenceEquals(s, chosen)) words.AddRange(["ISDEFAULT", YesNo(true)]);
+            lines.Add(E2kText.Line(words));
             foreach (var (pattern, factor) in s.Loads)
                 lines.Add(E2kText.Line(["MASSSOURCELOAD", E2kText.Quote(s.Name), E2kText.Quote(pattern), E2kText.Number(factor)]));
         }

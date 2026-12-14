@@ -226,7 +226,17 @@ public sealed class RecordLayouts
             using var stream = typeof(RecordLayouts).Assembly.GetManifestResourceStream("layouts-" + name + ".txt")
                 ?? throw new InvalidDataException($"No record layouts come with CSI ProMax for {program} files yet.");
             using var reader = new StreamReader(stream, Encoding.UTF8);
-            return reader.ReadToEnd();
+            var text = new StringBuilder(reader.ReadToEnd());
+            // Lines kept in files of their own beside the main one (layouts-etabs.links.txt, tonight's E1-E3, 2026-12-14),
+            // read with it: a class and format given in both is refused as given twice.
+            var assembly = typeof(RecordLayouts).Assembly;
+            foreach (var extra in assembly.GetManifestResourceNames().Where(r => r.StartsWith("layouts-" + name + ".", StringComparison.Ordinal) && r.EndsWith(".txt", StringComparison.Ordinal)
+                         && r != "layouts-" + name + ".txt").Order(StringComparer.Ordinal))
+            {
+                using var more = new StreamReader(assembly.GetManifestResourceStream(extra)!, Encoding.UTF8);
+                text.Append('\n').Append(more.ReadToEnd());
+            }
+            return text.ToString();
         }
     }
 }

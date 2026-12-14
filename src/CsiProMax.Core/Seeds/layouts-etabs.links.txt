@@ -1,0 +1,3 @@
+# Link objects (Draw > Draw Links) in ETABS 23.2's .EDB, kept beside layouts-etabs.txt and read with it (RecordLayouts.Shipped):
+# learnt from tonight's E1-E3 on Ahmed's PC (2026-12-14, pc-captures/tonight/results) against ETABS's own .e2k of each.
+Link@3: s:Name i:Bay i:Story i s:Guid L(i):Joints i:Property i d:Length b b L(b) L(b) d:Angle x5 o:Vector1 o:Vector2 M(d):Axes x41 i:Kind   # ETABS 23.2 (tonight E1-E3, 2026-12-14: CPM-K1, K3 at 30 degrees, K4): format 2 with one more number after the name; Bay its place in section 3's sixth list, Property its place in the link properties, Axes the local axes by rows (x, y, z of axes 1, 2, 3), Kind 5 level and 2 sloped as a frame's

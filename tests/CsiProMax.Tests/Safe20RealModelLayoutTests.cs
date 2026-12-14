@@ -21,6 +21,8 @@ static class Safe20RealModelLayoutTests
             Check(s11.Count == 4 && s11.Skip(2).All(f => f.Kind == RecordLayouts.Kind.Text), "section 11: the log, the footer, the messages and their time (two bytes when empty, as the h before)");
             var grid = safe.Of("GridSystem", 2, 1916)!;
             Check(grid != etabs.Of("GridSystem", 2) && grid.Count(f => f.Kind == RecordLayouts.Kind.Table) == 1 && grid.Count(f => f.Kind == RecordLayouts.Kind.List) == 7, "SAFE 20.1's grid system: a count before each guide list");
+            // #804 moved ETABS's mass source count out of the analysis model info; SAFE 20.1's section 1 still reads it there.
+            Check(safe.Of("S_AnalysisModelInfo", 4, 1916)!.Count == 17 && safe.OfSection(1, 1916)!.Count(f => f.Kind == RecordLayouts.Kind.ListNoFlag) == 0, "SAFE 20.1's analysis model info keeps its last four bytes");
             var auto = safe.Of("AutoDeskModel", 12, 1916)!;
             Check(auto.Count(f => f.Kind == RecordLayouts.Kind.List) == 5, "the drawing's five lists (five bytes when there is no drawing)");
         });

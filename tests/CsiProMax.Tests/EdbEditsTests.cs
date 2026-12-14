@@ -580,7 +580,8 @@ static partial class EdbEditsTests
             Check(Numbers(shell[7].Items![1].Items![4]) == "12000 12000" && Numbers(shell[7].Items![1].Items![5]) == "0 6000", "the second edge");
             Check(Connected(List(back, 4, 0)[1]) == ("2 2 2 3 3", "1 2 6 1 2"), "joint 2 lists both areas");
             Refused(() => new EdbEdits(back).AddArea(["2", "3", "6", "5"], "SLAB200"), "exists already", "a second slab on the same bay");
-            Refused(() => new EdbEdits(back).AddArea(["2", "5", "6", "3"], "SLAB200"), "counter-clockwise", "clockwise joints");
+            // Clockwise corners are kept since tonight's E5 (CPM-FCW): over the same bay they are refused as a second slab.
+            Refused(() => new EdbEdits(back).AddArea(["2", "5", "6", "3"], "SLAB200"), "exists already", "clockwise joints on the same bay");
             Refused(() => new EdbEdits(back).AddArea(["1", "2", "5"], "SLAB200"), "four edge releases", "a triangle on a model whose floors keep no fourth edge release (R13 proved three corners on one that does)");
         });
 
@@ -961,7 +962,7 @@ static partial class EdbEditsTests
             new EdbEdits(back).AddSectionCut("CPM-SC", "All");
             back = Open(back.Write());
             var cut = back.Section(7).Field("SectionCuts")!.Items!.Single();
-            Check(cut.Items![1].Text == "CPM-SC" && string.Join("", cut.Items.Skip(2).Take(5).Select(x => x.Number)) == "11011" && cut.Items[10].Number == 1 && EdbSectionCuts.Proven(cut), "I08's flags");
+            Check(cut.Items![1].Text == "CPM-SC" && string.Join("", cut.Items.Skip(2).Take(5).Select(x => x.Number)) == "11011" && cut.Items[11].Number == 1 && EdbSectionCuts.Read(cut, ["All"]) is not null, "I08's flags");
             Refused(() => new EdbEdits(back).AddSectionCut("CPM-SC2", "G1"), "group G1", "another group refused");
         });
 
