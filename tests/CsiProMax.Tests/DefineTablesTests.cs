@@ -405,14 +405,15 @@ static class DefineTablesTests
             m.Target = "sap2000";
             var conc = m.Materials.First(x => x.IsConcrete).Name;
             const string steel = "CPM-STL";
-            PropertyDefs.SetMaterial(m, steel, null, "Steel", null, new Dictionary<string, double> { ["WEIGHTPERVOLUME"] = 7.849 });
+            PropertyDefs.SetMaterial(m, steel, null, "Steel", null, new Dictionary<string, double> { ["E"] = 2e8, ["WEIGHTPERVOLUME"] = 7.849, ["FY"] = 345000, ["FU"] = 450000 });
             Run(link, "define_table_rows", new { table = DefineTables.SapFrameGeneral, name = "FSEC2", rows = new[] { new Dictionary<string, object> { ["Material"] = conc, ["Shape"] = "Trapezoidal", ["t3"] = "0.4572", ["t2"] = "0.4064", ["t2b"] = "0.3048", ["Area"] = "0.16258032", ["I33"] = "0.0028127730509403424", ["CGOffset2"] = "0.010885714285714249" } } });
             Refused(link, "define_table_rows", new { table = DefineTables.SapFrameGeneral, name = "JST9", rows = new[] { new Dictionary<string, object> { ["Shape"] = "Joist" } } }, "has no 'Frame Section Properties 10 - Steel Joist General' row");
+            m = link.Model; // a refused edit puts the model back as it was
             Run(link, "define_table_rows", new { table = DefineTables.SapJoistGeneral, name = "JST1", rows = new[] { new Dictionary<string, object> { ["Material"] = steel, ["Color"] = "Cyan", ["JoistType"] = "Standard", ["Depth"] = "0.254", ["UnitWt"] = "0.0074", ["AnalysisI33"] = "1.2E-05" } } });
             Run(link, "define_table_rows", new { table = DefineTables.SapJoistData, name = "JST1", rows = new[] { new Dictionary<string, object> { ["SpanLength"] = "2.438", ["TLCap"] = "0.8178", ["LLDeflCap"] = "0.8178", ["I33"] = "8.2E-06" } } });
             Run(link, "define_table_rows", new { table = DefineTables.SapFrameGeneral, name = "JST1", rows = new[] { new Dictionary<string, object> { ["Shape"] = "Joist" } } });
             var joist = m.FrameSections.Find(x => x.Name == "JST1");
-            Check(joist is not null && joist.Material == steel && Math.Abs((joist.Number("I33") ?? 0) - 1.2e-5) < 1e-12, "the Engine keeps a stand-in of the joist with its material and analysis I33");
+            Check(joist is not null && joist.Material == steel && Math.Abs((joist.Number("I33") ?? 0) - 1.2e-5) < 1e-12, "the Engine keeps a stand-in of the joist with its material and analysis I33: " + (joist is null ? "none" : string.Join(" ", joist.Lines.SelectMany(l => l))));
             var text = CsiProMax.S2k.S2kWriter.Write(m, "a.s2k").Text;
             Check(System.Text.RegularExpressions.Regex.IsMatch(text, @"SectionName=FSEC2\s+Material=\S+\s+Shape=Trapezoidal\s+t3=0.4572\s+t2=0.4064\s+t2b=0.3048"), "the trapezoid goes to SAP2000 as its Trapezoidal row");
             Check(System.Text.RegularExpressions.Regex.IsMatch(text, @"SectionName=JST1\s+Shape=Joist") && System.Text.RegularExpressions.Regex.IsMatch(text, @"SectionName=JST1\s+Material=\S+\s+Color=Cyan\s+JoistType=Standard\s+Depth=0.254\s+UnitWt=0.0074\s+AnalysisI33=")
