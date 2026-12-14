@@ -961,26 +961,41 @@ public sealed partial class EdbEdits
             ?? throw NoTemplate("a four-joint floor");
         var bays = Model.Section(BaysSection).Items![safe20 ? (opening ? NullAreaBayList - 1 : WallBayList - 1) : opening ? NullAreaBayList : WallBayList];
         bays.Items ??= [];
-        if (!opening && !piece && bays.Items.Any(b => Is(b, "AreaBay", 1) && b.Items![5].Items!.Select(v => v.Number).ToHashSet().SetEquals([c[0].Point, c[1].Point])))
-            throw Refused("a wall over a wall bay that exists already");
+        // A wall over a wall bay the file has (the same wall a story up or down: a wall stack) stands on that bay, as the
+        // walls of one label on several stories of Ahmed's run copy share theirs, and keeps the bay's label (0.4.115
+        // every-option test: add_wall_stack was refused). One drawn the other way along it is not known.
+        var shared = opening || piece || sloped ? -1 : bays.Items.FindIndex(b => Is(b, "AreaBay", 1) && b.Items![5].Items is { Count: 4 } bp && b.Items[6].Items is { Count: 4 } bd
+            && bp[0].Number == c[0].Point && bp[1].Number == c[1].Point && bp[2].Number == c[1].Point && bp[3].Number == c[0].Point
+            && bd[0].Number == 1 && bd[1].Number == 1 && bd[2].Number == 0 && bd[3].Number == 0);
+        if (shared < 0 && !opening && !piece && bays.Items.Any(b => Is(b, "AreaBay", 1) && b.Items![5].Items!.Select(v => v.Number).ToHashSet().SetEquals([c[0].Point, c[1].Point])))
+            throw Refused("a wall drawn the other way over a wall bay that exists already");
+        if (shared >= 0)
+        {
+            var label = bays.Items[shared].Items![1].Text;
+            if (NewLabel is { Length: > 0 } asked && asked != label) throw Refused($"label {asked} on wall bay {label}");
+            NewLabel = null;
+        }
 
-        var bay = Blank("AreaBay", 1);
-        var b = bay.Items!;
-        SetText(b[0], Guid.NewGuid().ToString("D"));
-        SetText(b[1], BayLabel(bays.Items, opening ? "A" : "W"));
-        b[2].Number = 1;
-        bay.Field("Selected")!.Number = 1;
-        bay.Field("NumPoints")!.Number = 4;
-        b[5].Items = (opening || piece || sloped ? c.Select(x => x.Point) : new[] { c[0].Point, c[1].Point, c[1].Point, c[0].Point }).Select(n => new Value { Kind = Kind.Int32, Number = n }).ToList();
-        b[6].Items = (opening ? new long[] { 0, 0, 0, 0 } : piece ? c.Select(x => x.Story - c[2].Story).ToArray() : new long[] { 1, 1, 0, 0 }).Select(n => new Value { Kind = Kind.Int32, Number = n }).ToList();
-        bay.Field("PanelPointI")!.Number = opening ? 0 : c[0].Point;
-        bay.Field("PanelPointJ")!.Number = opening ? 0 : c[1].Point;
-        bays.Items.Add(bay);
+        var bay = shared >= 0 ? bays.Items[shared] : Blank("AreaBay", 1);
+        if (shared < 0)
+        {
+            var b = bay.Items!;
+            SetText(b[0], Guid.NewGuid().ToString("D"));
+            SetText(b[1], BayLabel(bays.Items, opening ? "A" : "W"));
+            b[2].Number = 1;
+            bay.Field("Selected")!.Number = 1;
+            bay.Field("NumPoints")!.Number = 4;
+            b[5].Items = (opening || piece || sloped ? c.Select(x => x.Point) : new[] { c[0].Point, c[1].Point, c[1].Point, c[0].Point }).Select(n => new Value { Kind = Kind.Int32, Number = n }).ToList();
+            b[6].Items = (opening ? new long[] { 0, 0, 0, 0 } : piece ? c.Select(x => x.Story - c[2].Story).ToArray() : new long[] { 1, 1, 0, 0 }).Select(n => new Value { Kind = Kind.Int32, Number = n }).ToList();
+            bay.Field("PanelPointI")!.Number = opening ? 0 : c[0].Point;
+            bay.Field("PanelPointJ")!.Number = opening ? 0 : c[1].Point;
+            bays.Items.Add(bay);
+        }
 
         var shell = Fresh(template);
         var f = shell.Items!;
         SetText(f[SName], name);
-        f[SBay].Number = bays.Items.Count;
+        f[SBay].Number = shared >= 0 ? shared + 1 : bays.Items.Count;
         f[SStory].Number = c[2].Story;
         f[SKind].Number = WallKind;
         f[SBayList].Number = opening ? NullAreaBayKind : WallBayKind;
@@ -1462,7 +1477,10 @@ public sealed partial class EdbEdits
         var record = Find(joints, JName, joint, "joint", "Joint", 8);
         var loads = record.Items![JForces];
         if (loads.Kind is not (Kind.List or Kind.ListNoFlag)) throw NoTemplate("a joint's list of forces");
-        if (loads.Items?.Count > 0) throw Refused($"a second force at joint {joint}; the series added one to a joint with none");
+        // More forces in other patterns are records side by side in pattern order, as the run copy's joints 11, 15 and
+        // 29 hold them (six and nine, patterns 111 to 151); a second force in the same pattern is not known.
+        var pi = PatternIndex(pattern);
+        if (loads.Items?.Any(l => l.Class != "JointForceLoad" || l.Items?[2].Number == pi) == true) throw Refused($"a second force at joint {joint} in {pattern}; the program's files hold one force a pattern");
         var load = Blank("JointForceLoad", 1);
         var f = load.Items!;
         f[0].Number = 1;
@@ -1471,7 +1489,8 @@ public sealed partial class EdbEdits
         f[4].Items = new[] { fx, fy, fz, mx, my, mz }.Select(d => DoubleValue(d)).ToList();
         f[6].Bytes = [1, 0, 0, 0, 0, 0, 0, 0]; // as the program wrote it (series 2, 12)
         SetText(f[9], Guid.NewGuid().ToString("D"));
-        loads.Items = [load];
+        loads.Items ??= [];
+        loads.Items.Insert(loads.Items.Count(l => l.Items![2].Number < pi), load);
         Changed();
     }
 

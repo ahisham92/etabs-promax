@@ -136,8 +136,11 @@ static class EdbEveryOptionTests
                     // The whole Engine model, as the Engine saves it (every table it holds), detailing rules aside.
                     var kept = engine.Model.Kept; List<Dictionary<string, string>>? rules = null;
                     if (kept is not null && kept.Remove(CsiProMax.Assistant.Tools.DetailingTools.KeptName, out var r)) rules = r;
+                    // Kept tables that held the detailing rules only are no tables (0.4.115 test: set_detailing_rules form=slab
+                    // read as a silent drop of "kept": {}).
+                    if (kept is { Count: 0 }) engine.Model.Kept = null;
                     try { return CsiProMax.Model.ModelFile.ToJson(engine.Model).Replace("},", "},\n"); }
-                    finally { if (rules is not null) kept![CsiProMax.Assistant.Tools.DetailingTools.KeptName] = rules; }
+                    finally { engine.Model.Kept = kept; if (rules is not null) kept![CsiProMax.Assistant.Tools.DetailingTools.KeptName] = rules; }
                 }
         var folder = Path.Combine(Path.GetTempPath(), "cpm-every-option-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
@@ -214,7 +217,7 @@ static class EdbEveryOptionTests
                 if (now == before) { Row(name, "FAILED", $"not tested: the input changed nothing in the Engine model ({watch.Elapsed.TotalSeconds:0.0} s)"); continue; }
                 if (dry) { Row(name, "CHANGED", ""); continue; }
                 var said = engine.SaveIntoOpenedFile() ?? "";
-                if (said.Contains("already holds")) Row(name, "FAILED", $"silent drop: the Engine model changed but nothing was written into the .EDB ({watch.Elapsed.TotalSeconds:0.0} s)");
+                if (said.Contains("already holds")) Row(name, "FAILED", $"silent drop: the Engine model changed but nothing was written into the .EDB: {Changed(before, now)} ({watch.Elapsed.TotalSeconds:0.0} s)");
                 else Row(name, "WRITTEN", $"{said} ({watch.Elapsed.TotalSeconds:0.0} s)");
             }
             catch (Exception ex)
@@ -231,6 +234,13 @@ static class EdbEveryOptionTests
         File.WriteAllText(Path.Combine(report, "every-option.md"), md.ToString());
         Directory.Delete(folder, true);
         File.Delete(work);
+    }
+
+    // The first lines that differ, so a silent drop says what was dropped.
+    private static string Changed(string was, string now)
+    {
+        var before = was.Split('\n').ToHashSet();
+        return string.Join(" / ", now.Split('\n').Where(l => !before.Contains(l)).Take(3).Select(l => l.Trim()));
     }
 
     // The objects a tool made, from its answer: the first list of names in it (names, frames, floors, links, joints...).

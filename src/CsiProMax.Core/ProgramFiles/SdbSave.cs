@@ -407,6 +407,10 @@ public static partial class SdbSave
                         foreach (var k in new[] { "Color", "StiffDFact", "DJ" })
                             if (!r.ContainsKey(k) && had.TryGetValue(k, out var v)) r[k] = v;
             var fields = file.TryGetValue(table, out var f) && f.Count > 0 ? f.SelectMany(r => r.Keys).ToHashSet(StringComparer.OrdinalIgnoreCase) : null;
+            // Fields SAP2000's export has only when a row uses them: a mass source from loads names its patterns and factors
+            // (SdbModel.MassSource, x032), which a file whose mass sources take no loads has not got. Dropping them took the
+            // Engine's patterns away and the change was not written (define_mass_source, 0.4.115 every-command test).
+            if (fields is not null && OnlyWhenUsed.TryGetValue(table, out var extra)) fields.UnionWith(extra);
             o[table] = rows.Where(r => !r.Any(kv => gone.Contains((kv.Key, kv.Value))))
                 .Select(r => fields is null ? r : r.Where(kv => fields.Contains(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase)).ToList();
         }
@@ -610,6 +614,9 @@ public static partial class SdbSave
     static string S(Dictionary<string, string> r, string key) => r.TryGetValue(key, out var v) ? v : "";
     static double D(Dictionary<string, string> r, string key) =>
         double.TryParse(S(r, key), NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : throw new InvalidDataException($"{key} is not a number ({S(r, key)})");
+    /// <summary>A table's fields SAP2000 exports only on a row that uses them.</summary>
+    static readonly Dictionary<string, string[]> OnlyWhenUsed = new(StringComparer.OrdinalIgnoreCase) { ["MASS SOURCE"] = ["LoadPat", "Multiplier"] };
+
     static bool Yes(Dictionary<string, string> r, string key) => S(r, key).Equals("Yes", StringComparison.OrdinalIgnoreCase);
     static string N(double v) => v.ToString("R", CultureInfo.InvariantCulture);
 
@@ -1214,7 +1221,15 @@ public static partial class SdbSave
             {
                 // The file's own mass source, no longer the default once the Engine adds a new default: SAP2000 does that.
                 if (had.Count == rows.Count && had.Zip(rows).All(p => Row(p.First.Where(kv => kv.Key != "IsDefault").ToDictionary()) == Row(p.Second.Where(kv => kv.Key != "IsDefault").ToDictionary())))
-                    { had.ForEach(x => Handled("MASS SOURCE", x)); rows.ForEach(x => Handled("MASS SOURCE", x)); }
+                    { had.ForEach(x => Handled("MASS SOURCE", x)); rows.ForEach(x => Handled("MASS SOURCE", x)); continue; }
+                // A mass source the file has, changed (its elements, added mass or load patterns): changed in place as
+                // SourceMass.SetMassSource does with a name the model has, proven byte for byte against SAP2000's own save
+                // (sap-writer-z z007). Before, the change was left unwritten and the save refused: define_mass_source on P01
+                // and D19011, 8 checks of the 0.4.115 every-command test.
+                had.ForEach(x => Handled("MASS SOURCE", x)); rows.ForEach(x => Handled("MASS SOURCE", x));
+                var cr = rows[0];
+                var changedLoads = Yes(cr, "Loads") ? rows.Where(x => S(x, "LoadPat").Length > 0).Select(x => (S(x, "LoadPat"), D(x, "Multiplier"))).ToList() : [];
+                Do($"change mass source {name}", e => e.SetMassSource(name, Yes(cr, "Elements"), Yes(cr, "Masses"), changedLoads, Yes(cr, "IsDefault")));
                 continue;
             }
             rows.ForEach(x => Handled("MASS SOURCE", x));

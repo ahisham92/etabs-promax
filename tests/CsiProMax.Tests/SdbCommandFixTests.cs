@@ -1,0 +1,99 @@
+using System.Text.Json;
+using CsiProMax.Assistant;
+using CsiProMax.Assistant.Etabs;
+using CsiProMax.Assistant.Tools;
+using CsiProMax.Model;
+using CsiProMax.ProgramFiles;
+using CsiProMax.CsiTables;
+
+/// <summary>
+/// Fixes for the SAP2000 failures of the 0.4.115 every-command test on the pile model P01 and D19011 (Ahmed 2026-12-14
+/// "Yes"): ETABS's and SAFE's slab objects hidden on a SAP2000 model, a changed mass source written into the .SDB, a
+/// foundation property refused by name instead of lost, and align_joints no longer making a point where no joint was.
+/// The .SDB tests run on the real model named by CPM_SAP_BUTTONS (first file), and are skipped without it.
+/// </summary>
+static class SdbCommandFixTests
+{
+    static void Check(bool condition, string what) { if (!condition) throw new Exception(what); }
+
+    static OfflineEtabs Sap()
+    {
+        var m = ModelEdit.New("t");
+        m.AddStory("Story1", 3);
+        m.Target = ProgramOptions.Sap2000;
+        return new OfflineEtabs(m);
+    }
+
+    static string Refusal(ICsiLink link, string tool, string args)
+    {
+        try { HandModel.Tools[tool].Invoke(JsonDocument.Parse(args).RootElement, link); }
+        catch (ToolInputException ex) { return ex.Message; }
+        catch (EtabsException ex) { return ex.Message; }
+        throw new Exception($"{tool} went through");
+    }
+
+    public static IEnumerable<(string Name, Action Body)> All()
+    {
+        yield return ("sdb commands: strips, punching overwrites, slab line releases, slab openings, slab rebar and ETABS .e2k items are hidden on a SAP2000 model, kept on ETABS and SAFE", () =>
+        {
+            foreach (var t in new[] { "define_strip", "set_punching_overwrite", "set_slab_line_release", "draw_opening", "draw_slab_rebar", "define_e2k_item" })
+            {
+                Check(!ToolPrograms.Has(ProgramOptions.Sap2000, t), t + " is offered on SAP2000");
+                Check(ToolPrograms.Has(ProgramOptions.Etabs, t) && ToolPrograms.Has(ProgramOptions.Safe, t), t + " is not on ETABS and SAFE");
+                var before = ModelFile.ToJson(Sap().Model);
+                var link = Sap();
+                var why = Refusal(link, t, "{}");
+                Check(why.StartsWith("SAP2000 has no ", StringComparison.Ordinal), $"{t}: {why}");
+                Check(ModelFile.ToJson(link.Model) == before, t + " changed the SAP2000 model while it refused");
+            }
+        });
+
+        yield return ("sdb commands: a foundation property on a model opened from a .SDB is refused by name, not kept where the .SDB loses it", () =>
+        {
+            var link = Sap();
+            link.Model.OpenedFrom = new OpenedFromFile { Path = Path.Combine(Path.GetTempPath(), "cpm-none.sdb"), WrittenUtc = DateTime.UtcNow };
+            var why = Refusal(link, "sap_foundation_properties", """{"set":{"name":"F1","type":"Isolated Footing","lx":2,"ly":2,"t":0.6}}""");
+            Check(why.Contains("not written into cpm-none.sdb", StringComparison.Ordinal), why);
+            Check(SapFoundations.Properties(link.Model).Count == 0, "the property was kept in the Engine's model");
+            // Listing them still answers, and a model not from a .SDB keeps them as before.
+            HandModel.Tools["sap_foundation_properties"].Invoke(JsonDocument.Parse("{}").RootElement, link);
+            var plain = Sap();
+            HandModel.Tools["sap_foundation_properties"].Invoke(JsonDocument.Parse("""{"set":{"name":"F1","type":"Isolated Footing","lx":2,"ly":2,"t":0.6}}""").RootElement, plain);
+            Check(SapFoundations.Properties(plain.Model).Count == 1, "a model not from a .SDB lost its property");
+        });
+
+        yield return ("sdb commands: align_joints at a place with no joint changes nothing and says so (it made a lone point, a silent drop in the .SDB)", () =>
+        {
+            var link = Sap();
+            var points = link.Model.Points.Count;
+            var before = ModelFile.ToJson(link.Model);
+            try { HandModel.Tools["align_joints"].Invoke(JsonDocument.Parse("""{"mode":"x","joints":[[6,-60,"Story1"]],"value":6.5}""").RootElement, link); throw new Exception("went through"); }
+            catch (ToolInputException ex) { Check(ex.Message.Contains("No selected joint moved", StringComparison.Ordinal), ex.Message); }
+            Check(link.Model.Points.Count == points && ModelFile.ToJson(link.Model) == before, "the model changed");
+        });
+
+        // On the real model: the file's mass source given load patterns is written, and the file read back holds them
+        // (SdbEdits.SetMassSource, proven against SAP2000's own save z007). Before, the pattern fields were dropped as
+        // fields the file's table had not got, and the save was refused (8 checks of the 0.4.115 test).
+        var model = (Environment.GetEnvironmentVariable("CPM_SAP_BUTTONS") ?? "").Split('|', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
+        if (model is null || !File.Exists(model)) yield break;
+        yield return ($"sdb commands: a mass source changed to take load patterns is written into {Path.GetFileName(model)} and read back", () =>
+        {
+            var work = Path.Combine(Path.GetTempPath(), "cpm-mass-" + Guid.NewGuid().ToString("N")[..8] + ".sdb");
+            File.Copy(model, work);
+            try
+            {
+                var engine = new OfflineEtabs();
+                engine.Replace((ProgramModelOpen.ReadItself(work) ?? throw new Exception("not read")).Model, "");
+                var pattern = engine.Model.LoadPatterns[0].Name;
+                HandModel.Tools["define_mass_source"].Invoke(JsonDocument.Parse($$"""{"elements":true,"loads":[{"pattern":"{{pattern}}","factor":0.25}]}""").RootElement, engine);
+                var said = engine.SaveIntoOpenedFile() ?? "";
+                Check(said.StartsWith("Saved", StringComparison.Ordinal), said);
+                var back = CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(work)).Text)["MASS SOURCE"];
+                Check(back.Any(r => r.GetValueOrDefault("Loads") is "Yes" or "YES" && r.GetValueOrDefault("LoadPat") == pattern && r.GetValueOrDefault("Multiplier") == "0.25"),
+                    "read back: " + string.Join("; ", back.Select(r => string.Join(" ", r.Select(kv => kv.Key + "=" + kv.Value)))));
+            }
+            finally { File.Delete(work); }
+        });
+    }
+}

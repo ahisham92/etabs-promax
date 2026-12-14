@@ -275,8 +275,9 @@ static class EdbSaveTests
                     if (kept is not null && kept.Remove(CsiProMax.Assistant.Tools.DetailingTools.KeptName, out var r)) rules = r;
                     var (planes, target, extras, source, opened) = (m.WorkPlanes, m.Target, m.Extras, m.Source, m.OpenedFrom);
                     (m.WorkPlanes, m.Target, m.Extras, m.Source, m.OpenedFrom) = (null, "etabs", null, null, null);
+                    if (kept is { Count: 0 }) m.Kept = null; // kept tables that held the detailing rules only are no tables
                     try { return CsiProMax.Model.ModelFile.ToJson(m).Replace("},", "},\n"); }
-                    finally { (m.WorkPlanes, m.Target, m.Extras, m.Source, m.OpenedFrom) = (planes, target, extras, source, opened); if (rules is not null) kept![CsiProMax.Assistant.Tools.DetailingTools.KeptName] = rules; }
+                    finally { m.Kept = kept; (m.WorkPlanes, m.Target, m.Extras, m.Source, m.OpenedFrom) = (planes, target, extras, source, opened); if (rules is not null) kept![CsiProMax.Assistant.Tools.DetailingTools.KeptName] = rules; }
                 }
                 string Other() => System.Text.Json.JsonSerializer.Serialize(new { engine.Model.WorkPlanes, engine.Model.Target, engine.Model.Extras });
                 string? lastOther = null;
@@ -290,7 +291,9 @@ static class EdbSaveTests
                     var into = engine.Model;
                     foreach (var p in typeof(CsiProMax.Model.StructuralModel).GetProperties().Where(p => p.CanRead && p.CanWrite && p.GetIndexParameters().Length == 0))
                         p.SetValue(into, p.GetValue(read));
-                    engine.Replace(into, ""); lastText = Text(); lastOther = Other();
+                    // The path is kept: a snapshot is filed under the model's file name, and a reload after a refused save filed the next
+                    // ones elsewhere (0.4.115 test on 00-base: compare_snapshots found no cpm-before).
+                    engine.Replace(into, engine.Path); lastText = Text(); lastOther = Other();
                 }
                 var folderRun = Path.Combine(Path.GetTempPath(), "cpm-commands-" + Guid.NewGuid().ToString("N"));
                 Directory.CreateDirectory(folderRun);
@@ -349,6 +352,10 @@ static class EdbSaveTests
                         if (now == was) Row(name, "FAILED", $"not tested: the test's input changed nothing in the Engine model ({watch.Elapsed.TotalSeconds:0.0} s)");
                         else if (!wrote) Row(name, "FAILED", $"silent drop: the Engine model changed but nothing was written into the .EDB: {Changed(was, now)} ({watch.Elapsed.TotalSeconds:0.0} s)");
                         else Row(name, "WRITTEN", $"{said} ({watch.Elapsed.TotalSeconds:0.0} s)");
+                        // A save may put the Engine's words as the program's (a notional pattern's rows, EdbSave.NotionalWords):
+                        // the next command's change is told from the model as saved (0.4.115 test: define_table_rows' notional
+                        // and response spectrum rows read as silent drops of what the save had put in).
+                        lastText = Text();
                     }
                     catch (Exception ex)
                     {
