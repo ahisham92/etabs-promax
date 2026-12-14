@@ -854,7 +854,10 @@ public static partial class SdbSave
             if (wasSections.TryGetValue(name, out var olds)) Handled("FRAME SECTION ASSIGNMENTS", olds);
             if (olds is not null && s is not null && Row(olds) != Row(s))
             {
-                if (S(olds, "AutoSelect") != S(s, "AutoSelect") || S(olds, "MatProp") != S(s, "MatProp") || section.Length == 0) No($"frame {name}: section assignment {Row(s)}");
+                // SAP2000's None (no section, P1 2026-12-14): its place in the .sdb's frame record is not known yet (P1.sdb does
+                // not read yet), so it is refused by name; the .s2k carries it.
+                if (section.Equals("None", StringComparison.OrdinalIgnoreCase)) No($"frame {name}: SAP2000's None section (no section); save as .s2k for it");
+                else if (S(olds, "AutoSelect") != S(s, "AutoSelect") || S(olds, "MatProp") != S(s, "MatProp") || section.Length == 0) No($"frame {name}: section assignment {Row(s)}");
                 else Do($"frame {name}: section {section}", e => e.SetFrameSection(name, section));
             }
         }
@@ -902,7 +905,8 @@ public static partial class SdbSave
             if (wasAreaSections.TryGetValue(name, out var olds)) Handled("AREA SECTION ASSIGNMENTS", olds);
             if (olds is not null && s is not null && Row(olds) != Row(s))
             {
-                if (S(olds, "MatProp") != S(s, "MatProp") || section.Length == 0) No($"area {name}: section assignment {Row(s)}");
+                if (section.Equals("None", StringComparison.OrdinalIgnoreCase)) No($"area {name}: SAP2000's None section (no section); save as .s2k for it");
+                else if (S(olds, "MatProp") != S(s, "MatProp") || section.Length == 0) No($"area {name}: section assignment {Row(s)}");
                 else Do($"area {name}: section {section}", e => e.SetAreaSection(name, section));
             }
         }

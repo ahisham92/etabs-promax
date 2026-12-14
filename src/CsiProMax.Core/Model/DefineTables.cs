@@ -196,6 +196,10 @@ public static class DefineTables
     /// <summary>SAP2000's table of a frame section's time-dependent (notional) size, one row per section.</summary>
     public const string SapFrameTimeDependent = "Frame Section Properties 13 - Time Dependent";
 
+    /// <summary>SAP2000's steel joist tables (Joist Properties - User): the joist's material, type, depth, unit weight and
+    /// analysis I33, and its capacity rows (span, total load, live load for L/360, moment of inertia).</summary>
+    public const string SapJoistGeneral = "Frame Section Properties 10 - Steel Joist General", SapJoistData = "Frame Section Properties 11 - Steel Joist Data";
+
     /// <summary>After SAP2000's own row of a frame or area section changes: the Engine's section of that name follows it (a
     /// General frame section with the row's depth, width, area and inertias; a shell section for Plane, Asolid and the
     /// plates), so the members and areas keep their section. No row: the Engine's section goes, unless objects use it.</summary>
@@ -211,13 +215,33 @@ public static class DefineTables
                 m.FrameSections.RemoveAll(x => x.Name == name);
                 // Its time-dependent row goes with it, so the .s2k names no section it no longer has.
                 if (HasRow(m, SapFrameTimeDependent, name)) Set(m, SapFrameTimeDependent, name, []);
+                // And a steel joist's own rows, so the .s2k names no joist it no longer has.
+                if (HasRow(m, SapJoistGeneral, name)) Set(m, SapJoistGeneral, name, []);
+                if (HasRow(m, SapJoistData, name)) Set(m, SapJoistData, name, []);
                 return;
             }
-            var material = row.GetValueOrDefault("Material") ?? "";
-            if (!m.Materials.Exists(x => x.Name == material)) throw new ArgumentException($"There is no material '{material}'.");
+            // A steel joist's General row has only its name and Shape=Joist (SAP2000 26.3's own save, P1 JST1 2026-12-14): its
+            // material, depth and analysis I33 are in "10 - Steel Joist General", its area from the unit weight over the
+            // material's weight per volume, so the Engine's stand-in carries the joist's own stiffness and weight.
+            var joist = string.Equals(row.GetValueOrDefault("Shape"), "Joist", StringComparison.OrdinalIgnoreCase)
+                ? m.DefinitionTables?.GetValueOrDefault(SapJoistGeneral)?.Find(r => r.GetValueOrDefault("SectionName") == name) : null;
+            double J(string k) => joist is not null && double.TryParse(joist.GetValueOrDefault(k), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : 0;
+            if (string.Equals(row.GetValueOrDefault("Shape"), "Joist", StringComparison.OrdinalIgnoreCase) && joist is null)
+                throw new ArgumentException($"Steel joist {name} has no '{SapJoistGeneral}' row: give that row first (its material, depth, unit weight and analysis I33), as SAP2000's Joist Properties form does.");
+            var material = joist?.GetValueOrDefault("Material") ?? row.GetValueOrDefault("Material") ?? "";
+            if (m.Materials.Find(x => x.Name == material) is not { } mat) throw new ArgumentException($"There is no material '{material}'.");
             var sec = m.FrameSections.Find(x => x.Name == name);
             if (sec is null) m.FrameSections.Add(sec = new FrameSection { Name = name });
             var mods = sec.Lines.Where(l => l.Count > 0 && PropertyDefs.FrameModifiers.Contains(l[0])).ToList();
+            if (joist is not null)
+            {
+                var gamma = mat.Number("WEIGHTPERVOLUME") ?? 0;
+                var area = gamma > 0 && J("UnitWt") > 0 ? J("UnitWt") / gamma : 1e-4;
+                var i33 = J("AnalysisI33") > 0 ? J("AnalysisI33") : 1e-6;
+                sec.Lines = [["MATERIAL", E2kText.Quote(material), "SHAPE", E2kText.Quote("General"), "D", E2kText.Number(J("Depth") > 0 ? J("Depth") : 1), "B", E2kText.Number(J("Depth") > 0 ? J("Depth") / 4 : 1),
+                    "AREA", E2kText.Number(area), "AS2", E2kText.Number(area), "AS3", E2kText.Number(area), "I33", E2kText.Number(i33), "I22", E2kText.Number(i33 / 100), "J", E2kText.Number(i33 / 1000)], .. mods];
+                return;
+            }
             sec.Lines = [["MATERIAL", E2kText.Quote(material), "SHAPE", E2kText.Quote("General"), "D", E2kText.Number(D("t3") > 0 ? D("t3") : 1), "B", E2kText.Number(D("t2") > 0 ? D("t2") : 1),
                 "AREA", E2kText.Number(D("Area")), "AS2", E2kText.Number(D("AS2")), "AS3", E2kText.Number(D("AS3")), "I33", E2kText.Number(D("I33")), "I22", E2kText.Number(D("I22")), "J", E2kText.Number(D("TorsConst"))], .. mods];
         }

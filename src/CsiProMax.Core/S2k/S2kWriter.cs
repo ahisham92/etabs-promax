@@ -162,6 +162,9 @@ public static class S2kWriter
             Group(f.Story, "Frame", name);
             if (f.Section is { Length: > 0 } section && shapes.TryGetValue(section, out var shape))
                 frameSections.Add(Row(("Frame", name), ("SectionType", shape), ("AutoSelect", "N.A."), ("AnalSect", section), ("MatProp", "Default")));
+            // SAP2000's None (Assign > Frame > Frame Sections): the frame has no section, as SAP2000 26.3 saved frame 1011
+            // (P1 2026-12-14: "Frame=1011   AnalSect=None", nothing else on the row).
+            else if (IsNone(f.Section) && !shapes.ContainsKey("None")) frameSections.Add(Row(("Frame", name), ("AnalSect", "None")));
             else notes.Add($"Frame {name} has no section that went across ({f.Section ?? "none"}); SAP2000 gives it its default.");
         }
 
@@ -181,6 +184,8 @@ public static class S2kWriter
             Group(a.Story, "Area", name);
             if (a.Section is { Length: > 0 } section && shells.Contains(section))
                 areaSections.Add(Row(("Area", name), ("Section", section), ("MatProp", m.AreaAssigns.Find(y => y.Label == a.Label && y.Story == a.Story) is { } amoA && AssignTables.Row(amoA, "Area Assignments - Material Overwrites").GetValueOrDefault("Material") is { Length: > 0 } amo ? amo : "Default")));
+            // SAP2000's None (Assign > Area > Sections): P1's area 62, "Area=62   Section=None   MatProp=Default".
+            else if (IsNone(a.Section) && !shells.Contains("None")) areaSections.Add(Row(("Area", name), ("Section", "None"), ("MatProp", "Default")));
             else notes.Add($"Area {name} has no section that went across ({a.Section ?? "none"}); SAP2000 gives it its default.");
             // A slab on a rigid diaphragm: its corners join that story's diaphragm constraint.
             var assign = m.AreaAssigns.Find(x => x.Label == a.Label && x.Story == a.Story);
@@ -1103,7 +1108,30 @@ public static class S2kWriter
         if (s.Contains("i/wide flange") && d > 0 && b > 0 && tf > 0 && tw > 0 && tf + tfb < d) return ISection(d, b, tf, tw, bb, tfb);
         if (s.Contains("tube") && d > 2 * tf && b > 2 * tw && tf > 0 && tw > 0) return Tube(d, b, tf, tw);
         if (s.Contains("pipe") && d > 2 * tw && tw > 0) return Pipe(d, tw);
+        if (s.Contains("trapezoid") && d > 0 && b > 0 && (V("T2B") > 0 ? V("T2B") : V("BB")) is var tb && tb > 0) return Trapezoid(d, b, tb);
         return OpenName(s) is { } open && OpenShape(open, d, b, tf, tw, V("DIS")) is { } parts ? Composite(parts) : null;
+    }
+
+    /// <summary>SAP2000's concrete Trapezoidal section: depth t3, top width t2, bottom width t2b. Area, inertia, section
+    /// and plastic moduli and radii are exact, and match the FSEC2 that SAP2000 26.3 saved (P1, 2026-12-14) to the 11th
+    /// digit. The shear areas and torsion constant are worked out as for ETABS's Concrete Trapezoid
+    /// (EdbEdits.TrapezoidShearAreas, TrapezoidTorsion). SAP2000's own differ (FSEC2: AS2 0.1451 against 0.1354): SAP2000
+    /// works them out again from t3, t2 and t2b when it opens the file.</summary>
+    public static Props Trapezoid(double d, double b, double bb)
+    {
+        double area = d * (b + bb) / 2, yc = d * (bb + 2 * b) / (3 * (b + bb)), slope = (b - bb) / d;
+        double i33 = d * d * d * (b * b + 4 * b * bb + bb * bb) / (36 * (b + bb)), i22 = d * (b + bb) * (b * b + bb * bb) / 48;
+        // Plastic neutral axis about 3: the height y0 (from the bottom) with half the area below: bb·y + slope·y²/2 = A/2.
+        var y0 = Math.Abs(slope) < 1e-15 ? d / 2 : (-bb + Math.Sqrt(bb * bb + slope * area)) / slope;
+        double F(double y) => bb * (y * y / 2 - y0 * y) + slope * (y * y * y / 3 - y0 * y * y / 2);
+        var z33 = F(d) - F(y0) - (F(y0) - F(0));
+        // About 2: twice the first moment of one half, the height d across the narrower face, falling to 0 at the wider one's end.
+        double w = Math.Max(b, bb), m = Math.Min(b, bb), c = (w - m) / 2;
+        double G(double x) => d / c * (w / 2 * x * x / 2 - x * x * x / 3);
+        var z22 = 2 * (d * m * m / 8 + (c > 0 ? G(w / 2) - G(m / 2) : 0));
+        var (as2, as3) = CsiProMax.ProgramFiles.EdbEdits.TrapezoidShearAreas(d, b, bb, i33, i22);
+        return new Props(area, CsiProMax.ProgramFiles.EdbEdits.TrapezoidTorsion(d, b, bb), i33, i22, as2, as3, i33 / Math.Max(yc, d - yc), i22 / (w / 2), z33, z22)
+        { S33Top = i33 / (d - yc), S33Bot = i33 / yc, S22Left = i22 / (w / 2), S22Right = i22 / (w / 2) };
     }
 
     /// <summary>A section made of rectangles (x along local 3, the width; y along local 2, the depth), as SAP2000's
@@ -1265,6 +1293,8 @@ public static class S2kWriter
         E2kText.Value(g.Extra, key) is { } v && E2kText.Unquote(v) is { Length: > 0 } w ? w : fallback;
 
     private static string YesNo(bool v) => v ? "Yes" : "No";
+    /// <summary>SAP2000's None section of a frame or area (no section at all).</summary>
+    private static bool IsNone(string? section) => string.Equals(section, "None", StringComparison.OrdinalIgnoreCase);
     private static IReadOnlyList<(string, string)> Row(params (string, string)[] pairs) => pairs;
 
     /// <summary>SAP2000's own rows of a section table (DefineTables.SapHinges) put over the rows the writer made: a
