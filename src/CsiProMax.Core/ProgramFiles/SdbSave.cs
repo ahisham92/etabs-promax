@@ -136,20 +136,25 @@ public static partial class SdbSave
         return f;
     }
 
+    /// <summary>An angle's torsion constant as SAP2000 26.3 makes it, also with legs of two thicknesses (Roark's L).</summary>
+    public static double AngleTorsion(double d, double b, double tf, double tw) =>
+        b * tf * tf * tf * (1.0 / 3 - 0.21 * tf / b) + (d - tf) * tw * tw * tw * (1.0 / 3 - 0.105 * tw / (d - tf)) + 0.07 * Math.Min(tf, tw) * Math.Pow(Math.Max(tf, tw), 3);
+
     /// <summary>A steel channel (2), tee (3) or angle (4) section's record fields, as SAP2000 26.3 saved CPM-CHN, CPM-TEE and
     /// CPM-ANG (P4, 2026-12-14). Area, I, S, Z, r, the shear areas (d tw; b tf, 2 b tf for a channel, 5/6 b tf for a tee),
     /// the centroid (fields 39, 40), centre of gravity offsets (22, 23), shear centre eccentricities (24, 25; a channel's
     /// also from the web's back, 62), an angle's I23 and principal values (47 to 49, 54) and the warping constant of the
     /// angle and tee and their torsion constants are SAP2000's own to the last digits (P4 and P5, unequal legs too); the
-    /// tee's Z33 is within 1e-6. A channel and an angle with two leg thicknesses are refused (null): their warping
-    /// constants are not learnt. "Notional" is twice the area over the outline (time-dependent row).</summary>
+    /// tee's Z33 is within 1e-6. A channel's warping constant is SAP2000's own too (its API's 30 channels, 2026-12-14).
+    /// An angle with legs of two thicknesses is refused (null): its warping constant is not learnt. "Notional" is twice the
+    /// area over the outline (time-dependent row).</summary>
     static Dictionary<string, double>? OpenShapeFields(long code, double d, double b, double tf, double tw)
     {
         if (d <= 0 || b <= 0 || tf <= 0 || tw <= 0 || tw >= b || (code == 2 ? 2 * tf : tf) >= d) return null;
-        // Only what is SAP2000's own to the last digits goes in (Ahmed 2026-12-14: "keep refused until exact"): a channel's
-        // warping constant (0.2 to 0.4% off on CPM-CHN, C2, C3) and an angle with legs of two thicknesses (its warping
-        // constant, P5 CPM-L3) are not learnt yet, so those stay refused.
-        if (code == 2 || (code == 4 && tf != tw)) return null;
+        // Only what is SAP2000's own to the last digits goes in (Ahmed 2026-12-14: "keep refused until exact"): an angle with
+        // legs of two thicknesses has its torsion constant learnt but not its warping constant (P5 CPM-L3, the API's 30
+        // angles of pc-captures/tonight/sap-sectprops.csv), so it stays refused.
+        if (code == 4 && tf != tw) return null;
         var word = code switch { 2 => "Channel", 3 => "Tee", _ => "Angle" };
         var dims = new Dictionary<string, double> { ["D"] = d, ["B"] = b, ["TF"] = tf, ["TW"] = tw };
         if (CsiProMax.S2k.S2kWriter.PropsOf("steel " + word.ToLowerInvariant(), dims) is not { } p) return null;
@@ -167,7 +172,12 @@ public static partial class SdbSave
             f["J"] = 2 * Plate(b, tf, 0.21) + Plate(d - 2 * tf, tw, 0.21);
             f["As3"] = 2 * b * tf;
             f["22"] = b / 2 - xb; f["24"] = xb - tw / 2 + e; f["39"] = xb; f["62"] = e - tw / 2;
-            f["Cw"] = tf * b1 * b1 * b1 * h * h / 12 * (3 * b1 * tf + 2 * h * tw) / (6 * b1 * tf + h * tw);
+            // Warping: the flanges' sectorial area about the web's middle (tf h² b1³ / 6), moved to the thin-wall shear centre
+            // e with the whole section's I33, not the thin-wall one: Cw = tf h² b1³/6 - 2 e Q + e² I33, Q = tf h² b1² / 4.
+            // SAP2000 26.3's own to 2e-15 on the 30 channels of its API (sap-sectprops.csv, 2026-12-14); the textbook
+            // thin-wall formula was 0.1 to 6% under.
+            double q = tf * h * h * b1 * b1 / 4;
+            f["Cw"] = tf * h * h * b1 * b1 * b1 / 6 - 2 * e * q + e * e * p.I33;
             f["Notional"] = 2 * a / (2 * d + 4 * b - 2 * tw);
         }
         else if (code == 3)
@@ -197,8 +207,8 @@ public static partial class SdbSave
             var theta = 0.5 * Math.Atan2(-2 * i23, p.I33 - p.I22);
             if (theta < 0) theta += Math.PI;
             // Roark's L: horizontal leg b tf³ (1/3 - 0.21 tf/b), the rest of the vertical (d - tf) tw³ (1/3 - 0.105 tw/(d - tf)),
-            // and 0.07 tw⁴ for the corner (CPM-ANG, L2 to the last digits).
-            f["J"] = Plate(b, tf, 0.21) + Plate(d - tf, tw, 0.105) + 0.07 * Math.Pow(tw, 4);
+            // and 0.07 tmin tmax³ for the corner (CPM-ANG, L2; with two thicknesses the API's 30 angles, to the last digits).
+            f["J"] = AngleTorsion(d, b, tf, tw);
             f["As3"] = b * tf;
             f["22"] = b / 2 - xb; f["23"] = yb - d / 2; f["24"] = xb - xsc; f["25"] = ysc - yb; f["39"] = xb; f["40"] = yb;
             f["47"] = i23; f["48"] = mid + rad; f["49"] = mid - rad; f["54"] = theta;
@@ -1594,7 +1604,7 @@ public static partial class SdbSave
             if (like is not null && ShapeCode(shape) is { } code)
             {
                 var fields = ShapedFields(code, r);
-                if (fields is null) { No($"frame section {name} ({shape}: {(D(r, "FilletRadius") > 0 ? "a fillet radius, whose properties are not learnt" : shape == "Channel" ? "a channel's warping constant is not learnt to SAP2000's own digits yet" : shape == "Angle" && D(r, "tf") != D(r, "tw") ? "an angle with legs of two thicknesses: its warping constant is not learnt yet" : "sizes not complete")})"); continue; }
+                if (fields is null) { No($"frame section {name} ({shape}: {(D(r, "FilletRadius") > 0 ? "a fillet radius, whose properties are not learnt" : shape == "Angle" && D(r, "tf") != D(r, "tw") ? "an angle with legs of two thicknesses: its warping constant is not learnt yet" : "sizes not complete")})"); continue; }
                 var (from2, colour2) = (S(like, "SectionName"), S(r, "Color"));
                 DoSection($"add {shape} section {name} like {from2}{(material is null ? "" : " in " + material)}", e => e.AddShapedSection(name, from2, code, fields, colour2.Length > 0 ? Color(colour2) : null, material));
                 continue;
