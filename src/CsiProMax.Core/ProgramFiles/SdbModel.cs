@@ -868,31 +868,55 @@ public static class SdbModel
                 var g = Row("LINK PROPERTY DEFINITIONS 01 - GENERAL");
                 Add(g, "Link", name, from + ".Name");
                 var rubber = SdbEdits.LinkTypeByte(l) == 6;
-                Add(g, "LinkType", rubber ? "Rubber Isolator" : "Linear", from + ".3 (type byte: 1 Linear, 6 Rubber Isolator, P1)");
+                var damper = SdbEdits.LinkTypeByte(l) == 2;
+                Add(g, "LinkType", rubber ? "Rubber Isolator" : damper ? "Damper - Exponential" : "Linear", from + ".3 (type byte: 1 Linear, 2 Damper - Exponential, 6 Rubber Isolator, P1, P9)");
                 var (lm, lw) = SdbEdits.LinkMassWeight(l);
                 Add(g, "Mass", N(lm), from + ".3 bytes 4-11 (P1)");
                 Add(g, "Weight", N(lw), from + ".3 bytes 41-48 (P1)");
                 foreach (var f in new[] { "RotInert1", "RotInert2", "RotInert3" }) Add(g, f, "0", "fixed (plain linear link)");
                 Add(g, "DefLength", "1", "fixed (plain linear link)");
                 Add(g, "DefArea", "1", "fixed (plain linear link)");
-                foreach (var f in new[] { "PDM2I", "PDM2J", "PDM3I", "PDM3J" }) Add(g, f, "0", "fixed (plain linear link)");
-                if (rubber) { Add(g, "StiffLOpt", "Effective from Zero", "P1's (same bytes as a linear link)"); Add(g, "StiffDOpt", "Initial", "P1's (same bytes as a linear link)"); }
+                var pdm = SdbEdits.LinkPDelta(l);
+                var pdmNames = new[] { "PDM2I", "PDM2J", "PDM3I", "PDM3J" };
+                for (var q = 0; q < 4; q++) Add(g, pdmNames[q], N(pdm[q]), $"{from}.6 bytes {250 + 8 * q} (P7, P9)");
+                if (rubber || damper) { Add(g, "StiffLOpt", "Effective from Zero", "P1's (same bytes as a linear link)"); Add(g, "StiffDOpt", "Initial", "P1's (same bytes as a linear link)"); }
                 Add(g, "StiffDFact", "1", "fixed (plain linear link)");
                 Add(g, "Color", Color($"Link {name}", l.Field("Color")!.Number), from + ".Color");
                 var k = l.Field("Stiffness")!.Items!; var c = l.Field("Damping")!.Items!;
                 for (var d = 0; d < 6; d++)
                 {
                     if (l.Field("Dofs")!.Items![d].Number == 0) continue;
-                    var r = Row(rubber ? "LINK PROPERTY DEFINITIONS 07 - RUBBER ISOLATOR" : "LINK PROPERTY DEFINITIONS 02 - LINEAR");
+                    var r = Row(rubber ? "LINK PROPERTY DEFINITIONS 07 - RUBBER ISOLATOR" : damper ? "LINK PROPERTY DEFINITIONS 04 - DAMPER" : "LINK PROPERTY DEFINITIONS 02 - LINEAR");
                     Add(r, "Link", name, from + ".Name");
                     Add(r, "DOF", dofs[d], from + ".Dofs");
                     Add(r, "Fixed", "No", from + ".Fixed");
-                    if (rubber) Add(r, "NonLinear", "No", from + ".Nonlinear");
+                    var nl = SdbEdits.RubberNonlinear(l, d);
+                    var dn = SdbEdits.DamperNonlinear(l, d);
+                    if (damper) Add(r, "NonLinear", dn is null ? "No" : "Yes", from + ".Fixed (the list after the DOFs used: nonlinear DOFs, P9)");
+                    if (rubber) Add(r, "NonLinear", nl is null ? "No" : "Yes", from + ".Fixed (the list after the DOFs used: nonlinear U2/U3, P7)");
                     var t = d < 3 ? "Trans" : "Rot";
-                    var (ke, ce) = rubber ? SdbEdits.LinkEffective(l, d) : (k[diagonal[d]].Double, c[diagonal[d]].Double);
-                    Add(r, t + "KE", N(ke), rubber ? $"{from}.3 effective stiffness [{d}] (P1)" : $"{from}.Stiffness[{diagonal[d]}]");
-                    Add(r, t + "CE", N(ce), rubber ? $"{from}.3 effective damping [{d}] (P1)" : $"{from}.Damping[{diagonal[d]}]");
+                    var (ke, ce) = rubber || damper ? SdbEdits.LinkEffective(l, d) : (k[diagonal[d]].Double, c[diagonal[d]].Double);
+                    Add(r, t + "KE", N(ke), rubber || damper ? $"{from}.3 effective stiffness [{d}] (P1)" : $"{from}.Stiffness[{diagonal[d]}]");
+                    Add(r, t + "CE", N(ce), rubber || damper ? $"{from}.3 effective damping [{d}] (P1)" : $"{from}.Damping[{diagonal[d]}]");
                     if (d is 1 or 2) Add(r, "DJ", "0", "fixed (plain linear link)");
+                    if (dn is { } dd)
+                    {
+                        Add(r, "TransK", N(dd.K), $"{from}.3 nonlinear stiffness [{d}] (P9)");
+                        Add(r, "TransC", N(dd.C), $"{from}.6 list of 30 [{d}] (P9)");
+                        Add(r, "CExp", N(dd.Exp), $"{from}.6 list of 30 [{6 + d}] (P9)");
+                        if (d == 0)
+                        {
+                            var fl = SdbEdits.FluidDamper(l);
+                            Add(r, "FLDamper", fl ? "Yes" : "No", $"{from}.6 list of 30 [12] (P7 2, P9 1)");
+                            if (fl) { Add(r, "FLDLength", "2", "P7's"); Add(r, "FLDModulus", N(20394323.84444841), "P7's"); Add(r, "FLDArea", N(0.00065), "P7's"); }
+                        }
+                    }
+                    if (nl is { } n)
+                    {
+                        Add(r, "TransK", N(n.K), $"{from}.3 nonlinear stiffness [{d}] (P7)");
+                        Add(r, "TransYield", N(n.Yield), $"{from}.6 list of 30 [{d - 1}] (P7)");
+                        Add(r, "Ratio", N(n.Ratio), $"{from}.6 list of 30 [{d + 1}] (P7)");
+                    }
                 }
             }
         }
@@ -928,12 +952,12 @@ public static class SdbModel
                 }
                 Add(row, "Material", Name(materials, s.Field("Material")!.Number, $"Section {name}'s material"), from + ".Material -> Materials");
                 // 28: the Trapezoidal FSEC2 of the SAP2000 26.3 save P1 (2026-12-14).
-                Add(row, "Shape", Word($"Section {name} shape", shape, (1, "I/Wide Flange"), (6, "Box/Tube"), (7, "Pipe"), (8, "Rectangular"), (9, "Circle"), (10, "General"), (28, "Trapezoidal")), from + ".Shape"); // 6: big test D19011
+                Add(row, "Shape", Word($"Section {name} shape", shape, (1, "I/Wide Flange"), (2, "Channel"), (3, "Tee"), (4, "Angle"), (6, "Box/Tube"), (7, "Pipe"), (8, "Rectangular"), (9, "Circle"), (10, "General"), (28, "Trapezoidal")), from + ".Shape"); // 6: big test D19011; 2 to 4: P4 2026-12-14
                 // The dimensions each shape's row gives, as the export writes them.
                 string[] dims = shape switch
                 {
                     1 => ["T3", "T2", "Tf", "Tw", "T2b", "Tfb"],
-                    6 => ["T3", "T2", "Tf", "Tw"],
+                    2 or 3 or 4 or 6 => ["T3", "T2", "Tf", "Tw"],
                     7 => ["T3", "Tw"],
                     8 => ["T3", "T2"],
                     9 => ["T3"],
@@ -942,7 +966,7 @@ public static class SdbModel
                     _ => [],
                 };
                 foreach (var d in dims) Add(row, d.ToLowerInvariant(), N(s.Field(d)!.Double), $"{from}.{d}");
-                if (shape is 1 or 6) Add(row, "FilletRadius", N(At(s, 18).Double), from + ".18 (sap-vars v120; a box's: 0 on D19011)");
+                if (shape is 1 or 2 or 3 or 4 or 6) Add(row, "FilletRadius", N(At(s, 18).Double), from + ".18 (sap-vars v120; a box's: 0 on D19011; channel, tee, angle: P4)");
                 foreach (var (k, f) in new[] { ("Area", "Area"), ("TorsConst", "J"), ("I33", "I33"), ("I22", "I22"), ("AS2", "As2"), ("AS3", "As3"), ("S33Top", "S33Top"), ("S33Bot", "S33Bot"),
                     ("S22Left", "S22Left"), ("S22Right", "S22Right"), ("Z33", "Z33"), ("Z22", "Z22"), ("R33", "R33"), ("R22", "R22"), ("Cw", "Cw") })
                     Add(row, k, N(s.Field(f)!.Double), $"{from}.{f}");
@@ -950,6 +974,8 @@ public static class SdbModel
                 // section with I23 0.001 and the four 0.01 to 0.04, set by table).
                 foreach (var (k, at) in new[] { ("I23", 47), ("CGOffset3", 22), ("CGOffset2", 23), ("EccV2", 24), ("EccV3", 25) })
                     Add(row, k, N(At(s, at).Double), $"{from}.{at}");
+                // A channel's Include Shear Center Offset in Analysis: field 76, 1 Yes (P5 CPM-C2 Yes, CPM-C4 No, 2026-12-14).
+                if (shape == 2) Add(row, "IncludeSCAn", At(s, 76).Number != 0 ? "Yes" : "No", from + ".76 (P5 CPM-C2/C4)");
                 Add(row, "Color", Color($"Section {name}", s.Field("Color")!.Number), from + ".Color");
                 var file = s.Field("LibraryFile")!.Text;
                 Add(row, "FromFile", file.Length > 0 ? "Yes" : "No", from + ".LibraryFile");

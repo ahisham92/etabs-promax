@@ -37,9 +37,9 @@ static class SdbRowsTests
             steps.AddRange(group.Select(f => ("define_table_rows", Table(f.Table, f.Name, JsonSerializer.Serialize(f.Rows)))));
             string? refusal = group.Key switch
             {
-                var k when k.Contains("(Linear)") => "link property CPM-SLLIN's Mass 0.5, Weight 4.9",
-                var k when k.Contains("Rubber Isolator") => "link property CPM-SLRUB (Rubber Isolator",
-                var k when k.Contains("Damper") => "link property CPM-SLDMP (Damper - Exponential",
+                // A linear link's mass and weight are written since P1 (SdbEdits.LinkMassWeight).
+                // A Rubber Isolator, nonlinear U2/U3 too, is written since P7 (pc-captures/sap-forms 2026-12-14).
+                // A Damper - Exponential is written since P9 (pc-captures/sap-forms 2026-12-14).
                 var k when k.StartsWith("Frame Hinge") => "frame hinge property CPM-FH1 (Define > Section Properties > Hinge Properties",
                 var k when k.StartsWith("Frequency Dependent") => "frequency dependent link property CPM-FD1 (Define > Section Properties > Frequency Dependent Links",
                 var k when k.Contains("Plate - Thick") => "shell section CPM-PLATE (Shell, Plate-Thick",
@@ -80,6 +80,17 @@ static class SdbRowsTests
         yield return ("a linear link with mass and weight", [
             ("define_table_rows", Table("Link Property Definitions 01 - General", "CPM-SLLIN", Rows([("LinkType", "Linear"), ("Mass", "0.5"), ("Weight", "4.9"), ("RotInert1", "0"), ("RotInert2", "0"), ("RotInert3", "0"), ("DefLength", "1"), ("DefArea", "1"), ("PDM2I", "0"), ("PDM2J", "0"), ("PDM3I", "0"), ("PDM3J", "0")]))),
             ("define_table_rows", Table("Link Property Definitions 02 - Linear", "CPM-SLLIN", Rows([("DOF", "U1"), ("Fixed", "No"), ("TransKE", "1234"), ("TransCE", "0")])))], null);
+        // A Rubber Isolator with nonlinear U2, as P7 saved CPM-SLRUB2 (pc-captures/sap-forms 2026-12-14).
+        yield return ("a rubber isolator with nonlinear U2", [
+            ("define_table_rows", Table("Link Property Definitions 01 - General", "CPM-SLRUBN", Rows([("LinkType", "Rubber Isolator"), ("Mass", "0"), ("Weight", "0"), ("RotInert1", "0"), ("RotInert2", "0"), ("RotInert3", "0"), ("DefLength", "1"), ("DefArea", "1"), ("PDM2I", "0"), ("PDM2J", "0"), ("PDM3I", "0"), ("PDM3J", "0")]))),
+            ("define_table_rows", Table("Link Property Definitions 07 - Rubber Isolator", "CPM-SLRUBN", Rows([("DOF", "U1"), ("Fixed", "No"), ("NonLinear", "No"), ("TransKE", "10197.16"), ("TransCE", "0")], [("DOF", "U2"), ("Fixed", "No"), ("NonLinear", "Yes"), ("TransKE", "122.37"), ("TransCE", "0"), ("DJ", "0"), ("TransK", "1223.66"), ("TransYield", "15.3"), ("Ratio", "0.1")])))], null);
+        // Dampers with nonlinear U1 (no fluid damper) and U2, and P-delta 0.3, as P9 saved CPM-DMP8 and CPM-DMP9 (pc-captures/sap-forms 2026-12-14).
+        yield return ("a damper with nonlinear U1 and P-delta", [
+            ("define_table_rows", Table("Link Property Definitions 01 - General", "CPM-DMP8", Rows([("LinkType", "Damper - Exponential"), ("Mass", "0"), ("Weight", "0"), ("RotInert1", "0"), ("RotInert2", "0"), ("RotInert3", "0"), ("DefLength", "1"), ("DefArea", "1"), ("PDM2I", "0.3"), ("PDM2J", "0.3"), ("PDM3I", "0.3"), ("PDM3J", "0.3")]))),
+            ("define_table_rows", Table("Link Property Definitions 04 - Damper", "CPM-DMP8", Rows([("DOF", "U1"), ("Fixed", "No"), ("NonLinear", "Yes"), ("TransKE", "0"), ("TransCE", "0"), ("TransK", "305.9"), ("TransC", "2.04"), ("CExp", "0.4"), ("FLDamper", "No")])))], null);
+        yield return ("a damper with nonlinear U2", [
+            ("define_table_rows", Table("Link Property Definitions 01 - General", "CPM-DMP9", Rows([("LinkType", "Damper - Exponential"), ("Mass", "0"), ("Weight", "0"), ("RotInert1", "0"), ("RotInert2", "0"), ("RotInert3", "0"), ("DefLength", "1"), ("DefArea", "1"), ("PDM2I", "0.3"), ("PDM2J", "0.3"), ("PDM3I", "0.3"), ("PDM3J", "0.3")]))),
+            ("define_table_rows", Table("Link Property Definitions 04 - Damper", "CPM-DMP9", Rows([("DOF", "U2"), ("Fixed", "No"), ("NonLinear", "Yes"), ("TransKE", "0"), ("TransCE", "0"), ("DJ", "0"), ("TransK", "407.9"), ("TransC", "2.55"), ("CExp", "0.6")])))], null);
         // Bug 13: SAP2000's Quick Draw Area is a plain area, written as any other.
         var shell = m.AreaAssigns.FirstOrDefault(x => x.Section is not null)?.Section;
         if (shell is not null)

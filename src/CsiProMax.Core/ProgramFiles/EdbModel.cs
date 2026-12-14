@@ -166,8 +166,11 @@ public static partial class EdbModel
             SectionCuts();
             PointAssigns();
             LineAssigns();
+            LineCurves();
             FrameHinges();
             AreaAssigns();
+            AreaCurves();
+            AreaUserMeshes();
             LinkAssigns();
             TendonAssigns();
             Functions();
@@ -207,7 +210,9 @@ public static partial class EdbModel
             // (2026-12-14): E1 None, E2 User (USERUBC97), E3 Curves, E4 Stories, E5 Code (EdbEdits.Llrf).
             // 0 is a new model's code not set yet (00-base, 23.2): the program writes its default, ASCE7-10.
             var code = I(llrf, 2) switch { 0 or 3 => "ASCE7-10", 6 => "Eurocode 1991:2002", 12 => "UBC97", var m => "Method" + m };
-            string[] Mins() => I(llrf, 11) == 1 ? ["USEDEFAULTMIN", Q("YES")] : ["USEDEFAULTMIN", Q("NO"), "MINSINGLE", N(D(llrf, 5)), "MINMULTI", N(D(llrf, 6))];
+            // Field 10 is Application to Columns, 1 All Forces/Components: COLUMNALLFORCES "YES" after the minimums (F1, 2026-12-14).
+            string[] Mins() => [.. I(llrf, 11) == 1 ? ["USEDEFAULTMIN", Q("YES")] : new[] { "USEDEFAULTMIN", Q("NO"), "MINSINGLE", N(D(llrf, 5)), "MINMULTI", N(D(llrf, 6)) },
+                .. I(llrf, 10) == 1 ? new[] { "COLUMNALLFORCES", Q("YES") } : []];
             switch (I(llrf, 1))
             {
                 case 0: Line("RLLF", "METHOD", Q("NONE")); break;
@@ -814,18 +819,18 @@ public static partial class EdbModel
             }
         }
 
-        /// <summary>Line spring properties (section 2's eighth list) with a U3 stiffness alone, as SAFE 20.1 saved its own
-        /// CPM-LS1 (U3 in field 10, Ehab's line-spring.FDB, 2026-12-14). A record whose other stiffness fields are set is
-        /// left out as before: which of them is U1, U2 or R1 no save shows yet.</summary>
+        /// <summary>Line spring properties (section 2's eighth list): U1, U2, U3 and R1 other than 0, as SAFE 20.1 saved its
+        /// own CPM-LS1 and CPM-LS2 (fields 8 to 11, Ehab's line-spring.FDB and line-spring2.FDB, 2026-12-14).</summary>
         void LineSprings()
         {
-            var all = Records(s2, 11).Where(r => r.Class == "LineSpringProperty" && r.Format == 3 && D(r, 7) == 0 && D(r, 9) == 0 && D(r, 11) == 0).ToList();
+            var all = Records(s2, 11).Where(r => r.Class == "LineSpringProperty" && r.Format == 3).ToList();
             if (all.Count == 0) return;
             Heading("LINE SPRING PROPERTIES");
             foreach (var r in all)
             {
                 var words = new List<string> { "LINESPRING", Q(r.Field("Name")!.Text) };
-                if (D(r, 10) != 0) words.AddRange(["U3", N(D(r, 10))]);
+                foreach (var u in new[] { "U1", "U2", "U3", "R1" })
+                    if (r.Field(u)!.Double != 0) words.AddRange([u, N(r.Field(u)!.Double)]);
                 Line([.. words]);
             }
         }

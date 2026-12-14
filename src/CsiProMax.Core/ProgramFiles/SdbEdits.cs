@@ -3285,7 +3285,9 @@ public sealed partial class SdbEdits
         var sections = List("FrameSections");
         if (sections.Any(s => s.Field("Name")?.Text == name)) throw Refused($"a second frame section named {name}");
         var sibling = sections.FirstOrDefault(s => s.Field("Name")?.Text == like) ?? throw new InvalidDataException($"The model has no frame section {like}.");
-        if (!Is(sibling, "SECTIONARRAY", 7) || sibling.Field("Shape")!.Number != shape || shape is not (1 or 6 or 7 or 10))
+        var open = shape is 2 or 3 or 4;
+        if (!Is(sibling, "SECTIONARRAY", 7) || (open ? sibling.Field("Concrete")?.Class is not null || sibling.Field("Shape")!.Number is not (1 or 6 or 7) : sibling.Field("Shape")!.Number != shape)
+            || shape is not (1 or 2 or 3 or 4 or 6 or 7 or 10))
             throw Refused($"a section like {like} of shape {shape}");
         var section = Clone(sibling);
         var f = section.Items!;
@@ -3296,8 +3298,21 @@ public sealed partial class SdbEdits
         SetText(section.Field("FileSection")!, "");
         SetMaterialOf(section, material);
         if (shape is 1 or 6 && f[18].Kind == Kind.Double) SetDouble(f[18], 0);
+        // A channel, tee or angle (P4, 2026-12-14): a steel I, tube or pipe record with the shape set, every size and derived
+        // field the copy had cleared (T2b, Tfb, the fillet, 17 to 26, 37 to 54, 62, 63) and the new ones put in.
+        if (open)
+        {
+            section.Field("Shape")!.Number = shape;
+            foreach (var at in Enumerable.Range(11, 16).Concat(Enumerable.Range(37, 18)).Append(62).Append(63)) if (f[at].Kind == Kind.Double) SetDouble(f[at], 0);
+        }
         foreach (var (field, value) in fields)
         {
+            if (field == "Notional")
+            {
+                var time = section.Field("TimeDependent") is { Items: { Count: > 1 } ti } ? ti : throw NoTemplate("a section's time-dependent record");
+                SetDouble(time[1], value);
+                continue;
+            }
             if (int.TryParse(field, NumberStyles.Integer, CultureInfo.InvariantCulture, out var at)) { if (f[at].Kind != Kind.Double) throw NoTemplate($"a number at field {at}"); SetDouble(f[at], value); }
             else SetDouble(section.Field(field) ?? throw NoTemplate($"a section's {field}"), value);
         }

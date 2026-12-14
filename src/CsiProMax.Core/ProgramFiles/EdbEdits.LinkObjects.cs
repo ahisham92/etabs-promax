@@ -60,7 +60,10 @@ public sealed partial class EdbEdits
         var (fa, fb) = (a.Items!, b.Items!);
         double dx = fb[JX].Double - fa[JX].Double, dy = fb[JY].Double - fa[JY].Double, dz = fb[JZ].Double - fa[JZ].Double;
         var length = Math.Sqrt(dx * dx + dy * dy + dz * dz);
-        if (Math.Sqrt(dx * dx + dy * dy) <= 1e-9 * Math.Max(1, length)) throw Refused($"an upright link {name}; no save shows one's axes");
+        // An upright link (F1 of 2026-12-14: CPM-K6 from Story1 to Story2 on one plan point) is ETABS's kind 1 with axis 1
+        // up, axis 2 along X and axis 3 along Y; one turned by an angle is in no save.
+        var upright = Math.Sqrt(dx * dx + dy * dy) <= 1e-9 * Math.Max(1, length);
+        if (upright && (dz <= 0 || angle != 0)) throw Refused($"an upright link {name} {(dz <= 0 ? "drawn downwards" : $"turned by {N(angle)}")}; the save F1 shows one upwards at 0 only");
         // The J end is not below the I end (K3: Story1 to Story2); the bay counts the stories between them.
         var delta = fa[JStory].Number - fb[JStory].Number;
         if (delta < 0) throw Refused($"a link {name} whose J end is below its I end; no save shows one");
@@ -112,7 +115,7 @@ public sealed partial class EdbEdits
         f[12].Items = Enumerable.Range(0, 10).Select(i => new Value { Kind = Kind.Byte, Number = i < 2 ? 1 : 0 }).ToList();
         f[15] = Named(Blank("VectorSpecification", 1), f[15].Name);
         f[16] = Named(Blank("VectorSpecification", 1), f[16].Name);
-        f[KKind].Number = Math.Abs(dz) <= 1e-9 * Math.Max(1, length) ? BeamKind : 2;
+        f[KKind].Number = upright ? 1 : Math.Abs(dz) <= 1e-9 * Math.Max(1, length) ? BeamKind : 2;
         SetAxes(f, dx / length, dy / length, dz / length, angle);
         links.Add(link);
         Connect(a, LinkObject, links.Count);
@@ -124,11 +127,13 @@ public sealed partial class EdbEdits
     /// about axis 1 when it is not 0 (E2: CPM-K1 at 45 and CPM-K3 at 30, to the last digit).</summary>
     void SetAxes(List<Value> f, double x1, double y1, double z1, double angle)
     {
-        // axis 1 x Z
+        // axis 1 x Z; an upright link's axis 2 is X and axis 3 is Y (F1: CPM-K6's table 0 1 0 / 0 0 1 / 1 0 0)
         double cx = y1 * 1 - z1 * 0, cy = z1 * 0 - x1 * 1, cz = x1 * 0 - y1 * 0;
         var n = Math.Sqrt(cx * cx + cy * cy + cz * cz);
-        double[] e3 = [cx / n, cy / n, cz / n];
-        double[] e2 = [e3[1] * z1 - e3[2] * y1, e3[2] * x1 - e3[0] * z1, e3[0] * y1 - e3[1] * x1];
+        var up = n < 1e-9;
+        double[] e3 = up ? [0, 1, 0] : [cx / n, cy / n, cz / n];
+        double[] e2 = up ? [1, 0, 0] : [e3[1] * z1 - e3[2] * y1, e3[2] * x1 - e3[0] * z1, e3[0] * y1 - e3[1] * x1];
+        if (up && angle != 0) throw Refused("an upright link turned by an angle; no save shows one");
         if (angle != 0)
         {
             var r = angle * Math.PI / 180;
@@ -145,6 +150,22 @@ public sealed partial class EdbEdits
     }
 
     /// <summary>A link's property and angle (E2: CPM-K1 to CPM-LNK2 at 45).</summary>
+/// <summary>Edit > Edit Links > Reverse Link Connectivity, as ETABS 23.2 Ultimate saved F2 from F1 (2026-12-14, CPM-K5 at
+    /// 30 degrees): the two joints swap and axes 1 and 2 turn round (their entries negated, zeros left as they are), axis 3
+    /// and everything else (bay, angle, property) kept.</summary>
+    public void ReverseLink(string name)
+    {
+        var link = LinkObjects().FirstOrDefault(k => k.Items?[KName].Text == name) ?? throw new InvalidDataException($"The file has no link {name}.");
+        var f = link.Items!;
+        var ends = f[KJoints].Items!;
+        if (ends.Count < 2 || ends[0].Number == ends[1].Number) throw Refused($"reversing link {name}, which has no two joints");
+        (ends[0].Number, ends[1].Number) = (ends[1].Number, ends[0].Number);
+        var axes = f.Find(v => v.Name == "Axes") ?? throw NoTemplate("a link's local axes");
+        if (axes.Items is not { Count: 9 } t) throw NoTemplate("a link's 3 x 3 local axes");
+        for (var i = 0; i < 6; i++) if (t[i].Double != 0) SetDouble(t[i], -t[i].Double);
+        Changed();
+    }
+
     public void SetLinkAssign(string name, string property, double angle)
     {
         var link = LinkObjects().FirstOrDefault(k => k.Items?[KName].Text == name) ?? throw new InvalidDataException($"The file has no link {name}.");

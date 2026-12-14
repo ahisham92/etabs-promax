@@ -840,7 +840,13 @@ public static class ModelerFieldSteps
             a => FieldContext.Expect((string?)a["released"] == "shear left, moment left", "not the release asked for: " + a.ToJsonString()), "tool set_slab_line_release, on a null line it draws");
         ctx.Refused("set_slab_line_release", """{"name":"CPM-LR"}""", "at least one", "tool set_slab_line_release says no to a release of nothing");
         // 0.4.58 full field test: a null line drawn on the beam at x = 6 made ETABS stop opening the .e2k on its "Log".
-        ctx.Refused("set_slab_line_release", """{"name":"CPM-LR3","story":""" + Q(slabStory) + ""","points":[[6,0],[6,5]],"shear_left":true}""", "on top of another", "tool set_slab_line_release says no to a null line on top of a beam");
+        // On a beam the model has at that story: the scratch model's beam at x = 6, or the real model's own (every-command
+        // test on 00-base, 2026-12-14: nothing was at x = 6 there, so the line went through).
+        var beamUnder = modeler.Model.LineAssigns.Where(x => x.Story == slabStory).Select(x => modeler.Model.Lines.Find(l => l.Label == x.Label))
+            .Select(l => l is null ? ((CsiProMax.Model.PlanPoint? I, CsiProMax.Model.PlanPoint? J)?)null : (modeler.Model.Point(l.PointI), modeler.Model.Point(l.PointJ)))
+            .FirstOrDefault(e => e is { I: { Below: 0 } pi, J: { Below: 0 } pj } && (Math.Abs(pi.X - pj.X) + Math.Abs(pi.Y - pj.Y)) > 1e-6);
+        if (beamUnder is { I: { } bi, J: { } bj })
+            ctx.Refused("set_slab_line_release", $$"""{"name":"CPM-LR3","story":{{Q(slabStory)}},"points":[[{{bi.X.ToString(System.Globalization.CultureInfo.InvariantCulture)}},{{bi.Y.ToString(System.Globalization.CultureInfo.InvariantCulture)}}],[{{bj.X.ToString(System.Globalization.CultureInfo.InvariantCulture)}},{{bj.Y.ToString(System.Globalization.CultureInfo.InvariantCulture)}}]],"shear_left":true}""", "on top of another", "tool set_slab_line_release says no to a null line on top of a beam");
         ctx.Tool("define_material_data", """{"name":"CPM-REBAR","type":"Rebar","values":{"E":200000000,"FY":420000,"FU":620000}}""", null, "tool define_material_data, a rebar material");
         var bar = CsiProMax.Model.DefineTables.RebarSizes(modeler.Model).Select(x => x.Name).FirstOrDefault() ?? "16";
         ctx.Tool("draw_slab_rebar", """{"name":"CPM-SR","story":""" + Q(slabStory) + ""","from":[1,1.5],"to":[5,1.5],"width_left":0.5,"width_right":0.5,"vertical_offset":0.03,"layer":"A","bar_size":""" + Q(bar) + ""","material":"CPM-REBAR","total_bars":6}""",
@@ -993,13 +999,15 @@ public static class ModelerFieldSteps
                 && CsiProMax.Model.ProgramForms.OverwriteTables("etabs", "shear_wall", wCode).FirstOrDefault() is { } pierTable
                 && PierOnWall(modeler.Model) is var (pierName, pierStory) && !string.IsNullOrEmpty(pierName))
                 ctx.Tool("define_table_rows", """{"table":""" + Q(pierTable) + ""","name":""" + Q(pierName) + ""","rows":[{"Story":""" + Q(pierStory) + ""","LLRF":"0.9"}]}""", null, "tool define_table_rows, a pier's shear wall design overwrite (View/Revise Pier Overwrites)");
-            ctx.Tool("assign_frame_data", """{"objects":[""" + obj + """],"hinges":[{"at":0.05,"dof":"M3"},{"at":0.95,"dof":"M3"},{"at":0.5,"dof":"V2"}]}""", null, "tool assign_frame_data, auto hinges at both ends and a shear hinge");
+            ctx.Tool("assign_frame_data", """{"objects":[""" + obj + """],"hinges":[{"at":0.05,"dof":"M3"},{"at":0.95,"dof":"M3"},{"at":0.5,"dof":""" + Q(modeler.Model.Target is "sap2000" or "safe" ? "V2" : "M3") + """}]}""", null, "tool assign_frame_data, auto hinges at both ends and a third at midspan (M3 in ETABS, whose ASCE 41-17 beam table has no V2)"); // ETABS itself
             ctx.Refused("assign_frame_data", """{"objects":[""" + obj + """],"hinges":[{"at":1.5,"dof":"M3"}]}""", "0 to 1", "tool assign_frame_data says no to a hinge beyond the member");
             ctx.Tool("property_definitions", """{"objects":[""" + obj + """]}""", a =>
                 FieldContext.Expect(a["objects"]![0]!["hinges"]!.AsArray().Count == 3, "the beam does not show its 3 hinges: " + a["objects"]!.ToJsonString()), "tool property_definitions, the beam's hinges");
             // Assign > Frame items the .e2k has no keyword for, as rows of ETABS's own tables (Ahmed 2026-11-26: every button).
             ctx.Tool("assign_frame_data", """{"objects":[""" + obj + """],"tables":{"Frame Assignments - Additional Mass":[{"AddedMass":"0.05"}],"Frame Assignments - Output Stations":[{"StationOpt":"Min Stations","MinStations":"7"}]}}""",
-                _ => FieldContext.Expect(CsiProMax.Model.AssignTables.Row(beam, "Frame Assignments - Additional Mass").GetValueOrDefault("AddedMass") == "0.05", "the beam's added mass is not kept"),
+                // The beam as the model holds it now: a save into the program's own file takes the file's assignments in place of
+                // the ones the step began with (every-command test on 00-base, 2026-12-14).
+                _ => FieldContext.Expect(CsiProMax.Model.AssignTables.Row(modeler.Model.LineAssigns.Find(x => x.Label == beam.Label && x.Story == beam.Story) ?? beam, "Frame Assignments - Additional Mass").GetValueOrDefault("AddedMass") == "0.05", "the beam's added mass is not kept"),
                 "tool assign_frame_data, added mass and output stations by the program's assignment tables");
             ctx.Refused("assign_frame_data", """{"objects":[""" + obj + """],"tables":{"Frame Assignments - Additional Mass":[{"Mass":"1"}]}}""", "no field", "tool assign_frame_data says no to a field the table does not have");
         }
