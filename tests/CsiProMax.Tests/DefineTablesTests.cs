@@ -365,6 +365,31 @@ static class DefineTablesTests
             m.Target = "etabs";
             Check(!ProgramOptions.HasDefinitionTable("etabs", "Hinges Def 01 - Overview"), "ETABS is not given SAP2000's hinge tables");
         });
+        yield return ("sap2000: the Frame and Area Sections forms' own-row shapes (steel Rectangular, concrete Pipe, General, Plane, Asolid, Plate) go in as SAP2000's rows and into the .s2k", () =>
+        {
+            // SAP2000 26.3's forms pictured 2026-11-27 (Frame Sections Steel Rectangular, Concrete Pipe, Other General Section;
+            // Area Sections 3 Plane, 4 Asolid, 2 Shell Section Data); shape and type words from SAP2000's own table fields.
+            var link = Frame();
+            var m = link.Model;
+            m.Target = "sap2000";
+            var conc = m.Materials.First(x => x.IsConcrete).Name;
+            Run(link, "define_table_rows", new { table = DefineTables.SapFrameGeneral, name = "FR1", rows = new[] { new Dictionary<string, object> { ["Material"] = conc, ["Shape"] = "Pipe", ["t3"] = "0.6", ["tw"] = "0.1", ["Area"] = "0.157" } } });
+            Run(link, "define_table_rows", new { table = DefineTables.SapFrameGeneral, name = "FG1", rows = new[] { new Dictionary<string, object> { ["Material"] = conc, ["Shape"] = "General", ["t3"] = "0.5", ["t2"] = "0.3", ["Area"] = "0.15", ["I33"] = "0.003", ["IncludeSCAn"] = "No" } } });
+            Run(link, "define_table_rows", new { table = DefineTables.SapAreaSections, name = "AP1", rows = new[] { new Dictionary<string, object> { ["Material"] = conc, ["AreaType"] = "Plane", ["Type"] = "Plane-Strain", ["InComp"] = "Yes", ["Thickness"] = "0.25" } } });
+            Run(link, "define_table_rows", new { table = DefineTables.SapAreaSections, name = "AS1", rows = new[] { new Dictionary<string, object> { ["Material"] = conc, ["AreaType"] = "Asolid", ["InComp"] = "No", ["CoordSys"] = "GLOBAL", ["Arc"] = "0" } } });
+            Run(link, "define_table_rows", new { table = DefineTables.SapAreaSections, name = "PT1", rows = new[] { new Dictionary<string, object> { ["Material"] = conc, ["AreaType"] = "Shell", ["Type"] = "Plate-Thin", ["Thickness"] = "0.2", ["BendThick"] = "0.2" } } });
+            Check(m.FrameSections.Exists(x => x.Name == "FR1") && m.FrameSections.Exists(x => x.Name == "FG1"), "the Engine keeps a section of each frame row, so members can take it");
+            Check(new[] { "AP1", "AS1", "PT1" }.All(n => m.ShellSections.Exists(x => x.Name == n)), "and of each area row");
+            var text = CsiProMax.S2k.S2kWriter.Write(m, "a.s2k").Text;
+            Check(System.Text.RegularExpressions.Regex.IsMatch(text, @"SectionName=FR1\s+Material=\S+\s+Shape=Pipe\s+t3=0.6\s+tw=0.1"), "the concrete pipe goes to SAP2000 as its Pipe row");
+            Check(System.Text.RegularExpressions.Regex.IsMatch(text, @"SectionName=FG1\s.*Shape=General.*IncludeSCAn=No"), "the General section with its shear centre option");
+            Check(System.Text.RegularExpressions.Regex.IsMatch(text, @"Section=AP1\s+Material=\S+\s+AreaType=Plane\s+Type=Plane-Strain") && System.Text.RegularExpressions.Regex.IsMatch(text, @"Section=AS1\s.*AreaType=Asolid.*CoordSys=GLOBAL") && System.Text.RegularExpressions.Regex.IsMatch(text, @"Section=PT1\s.*Type=Plate-Thin"), "the plane, asolid and plate rows");
+            Run(link, "define_table_rows", new { table = DefineTables.SapAreaSections, name = "AS1", rows = Array.Empty<object>() });
+            Check(!m.ShellSections.Exists(x => x.Name == "AS1"), "Delete Section takes the unused asolid section away");
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            Check(html.Contains("<option>Shell</option><option>Plane</option><option>Asolid</option>") && html.Contains("async function hmSapPlaneSection(") && html.Contains("[\"Rectangular\", \"Sap Rectangular\"]") && html.Contains("[\"Pipe\", \"Sap Pipe\"]") && html.Contains("[\"General\", \"Sap General\"]"),
+                "the forms offer Plane, Asolid, the steel rectangle, the concrete pipe and the General section");
+        });
         yield return ("sap2000: shell edge releases and joint panel zones go into SAP2000's own tables (releases before any edge constraint), from SAP2000's forms or from ETABS's", () =>
         {
             var link = Frame();
