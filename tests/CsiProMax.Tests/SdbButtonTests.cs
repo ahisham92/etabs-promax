@@ -340,7 +340,7 @@ static class SdbButtonTests
             // ETABS's link, curve and relabel items answer in SAP2000's own words on its .SDB: links are drawn with
             // draw_sap_object, and no SAP2000 26.3 save shows a curved frame or relabelled objects (0.4.113 SAP2000 report
             // bugs 7 and 13, Ehab 2026-12-07).
-            if (failed && tool is "add_links" or "set_curve" or "relabel_objects" && text.Contains("SAP2000", StringComparison.Ordinal) && !text.Contains("ETABS", StringComparison.Ordinal)) return; // ETABS itself
+            if (failed && tool is "add_links" or "relabel_objects" && text.Contains("SAP2000", StringComparison.Ordinal) && !text.Contains("ETABS", StringComparison.Ordinal)) return; // ETABS itself
             if (failed) throw new Exception("the command failed: " + text[..Math.Min(400, text.Length)]);
             // The input must really change the model (Ahmed 2026-12-06: "nothing to write" is no pass), and the change must
             // reach the .SDB: a save that finds the file already holding it dropped the change.
@@ -512,7 +512,14 @@ static class SdbButtonTests
         calls.Add(("draw_sap_object", $$$"""{"kind":"solid","points":[[{{{N(x)}}},{{{N(y)}}},{{{N(zTop)}}}],[{{{N(x + 1)}}},{{{N(y)}}},{{{N(zTop)}}}],[{{{N(x)}}},{{{N(y + 1)}}},{{{N(zTop)}}}],[{{{N(x + 1)}}},{{{N(y + 1)}}},{{{N(zTop)}}}],[{{{N(x)}}},{{{N(y)}}},{{{N(zTop + 1)}}}],[{{{N(x + 1)}}},{{{N(y)}}},{{{N(zTop + 1)}}}],[{{{N(x)}}},{{{N(y + 1)}}},{{{N(zTop + 1)}}}],[{{{N(x + 1)}}},{{{N(y + 1)}}},{{{N(zTop + 1)}}}]]}"""));
         calls.Add(("general_reference_line", $$$"""{"name":"BTN REF","points":[[{{{N(x)}}},{{{N(y)}}}],[{{{N(x + 5)}}},{{{N(y)}}}]]}"""));
         calls.Add(("quick_area_around_point", $$$"""{"at":[{{{N(x + 1)}}},{{{N(y + 1)}}}],"x":1,"y":1,"stories":["{{{top}}}"],"section":"{{{shell}}}"}"""));
-        calls.Add(("set_curve", $$$"""{"object":{{{beam}}},"type":"Circular Curve","through":[[{{{N(x + 0.3)}}},{{{N(y + 0.3)}}}]]}"""));
+        // SAP2000's own curved frame, as sap-kinds-am V01 made it: a level frame through its midpoint moved a tenth of its
+        // length aside in plan, 10 segments.
+        if (flat.FirstOrDefault(q => Dir(q) != (0, 0)) is { } bow)
+        {
+            var len = Math.Sqrt(Math.Pow(bow.J.X - bow.I.X, 2) + Math.Pow(bow.J.Y - bow.I.Y, 2));
+            var (ux, uy) = Dir(bow);
+            calls.Add(("set_curve", $$$"""{"object":"{{{bow.Label}}}@{{{bow.Story}}}","type":"Circular Arc - 3rd Point Coords","through":[[{{{N((bow.I.X + bow.J.X) / 2 - uy * 0.1 * len)}}},{{{N((bow.I.Y + bow.J.Y) / 2 + ux * 0.1 * len)}}},{{{N(bow.I.Z)}}}]],"segments":10}"""));
+        }
         calls.Add(("set_developed_elevation", $$$"""{"name":"BTN DEV","points":[[{{{N(x)}}},{{{N(y)}}}],[{{{N(x + 5)}}},{{{N(y)}}}]]}"""));
         calls.Add(("add_dimension_lines", $$$"""{"lines":[[{{{N(x)}}},{{{N(y)}}},{{{N(x + 3)}}},{{{N(y)}}}]],"offset":0.5}"""));
         calls.Add(("set_connection_preferences", """{"code":"AISC 360-16"}"""));

@@ -1233,6 +1233,7 @@ public static class SdbModel
                 var curved = At(f, 42).Number != 0;
                 Add(row, "IsCurved", curved ? "Yes" : "No", from + ".43");
                 Add(row, "GUID", f.Field("Guid")!.Text, from + ".Guid");
+                if (curved) FrameCurve(f, from, name);
 
                 var mesh = Row("FRAME AUTO MESH ASSIGNMENTS");
                 var meshBytes = At(f, 28).Bytes;
@@ -1332,6 +1333,25 @@ public static class SdbModel
         /// <summary>A cable's tables (sap-kinds-am C02, SAP2000 26.3, 2026-12-06: CableObj.AddByCoord, CAB1, 5 m): its
         /// joints, its section (the frame's section number is the cable section's place), its output stations and its
         /// shape (the type's code, the tensions and sags SAP2000 worked out, the undeformed length and its ratio).</summary>
+        /// <summary>A curved frame's row of FRAME CURVE DATA, as SAP2000 26.3 saved and exported it (sap-kinds-am V01, Ahmed's
+        /// PC 2026-12-06: frame 1002 of the pile model made a Circular Arc - 3rd Point Coords through (26.25, 28.805, 20) with
+        /// 10 segments in Edit > Edit Lines > Edit Curved Frame Geometry). The curve type is the whole number in the first 8
+        /// bytes of the curve data (2 for that type, the only one a save shows), the third point its next three numbers, and
+        /// the segments one less than the curve's point count (field 43: 11 for 10 segments). Radius is left out, as the
+        /// export left it for that type.</summary>
+        void FrameCurve(Value f, string from, string name)
+        {
+            var r = Row("FRAME CURVE DATA");
+            Add(r, "Frame", name, from + ".Name");
+            var data = f.Field("Curve")?.Items;
+            if (data is not { Count: >= 4 }) { notes.Add($"Frame {name}'s curve data is not where the saves had it; left out."); return; }
+            Add(r, "CurveType", Word($"Frame {name} curve type", BitConverter.DoubleToInt64Bits(data[0].Double), (2, "Circular Arc - 3rd Point Coords")), from + ".Curve.0");
+            Add(r, "NumSegs", (At(f, 43).Number - 1).ToString(CultureInfo.InvariantCulture), from + ".43 less 1");
+            Add(r, "XGlobal", N(data[1].Double), from + ".Curve.1");
+            Add(r, "YGlobal", N(data[2].Double), from + ".Curve.2");
+            Add(r, "ZGlobal", N(data[3].Double), from + ".Curve.3");
+        }
+
         void Cable(Value f, string from, string name)
         {
             var c = Row("CONNECTIVITY - CABLE");

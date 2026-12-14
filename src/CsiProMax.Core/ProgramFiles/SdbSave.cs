@@ -50,8 +50,19 @@ public static partial class SdbSave
         ColumnRebar(opened, target, now);
         OffsetsWithLength(was, now);
         NoOrphanCompanions(now);
+        CurvedFramesNoDesignRows(now);
         var codes = CodeLoads(target, was, now);
         return Save(file, Path.GetFileNameWithoutExtension(source), was, now, output, codes, shapes);
+    }
+
+    /// <summary>A curved frame has no design procedure or load transfer row in SAP2000's export (11-extras CURVED1,
+    /// sap-kinds-am V01 frame 1002): the rows the Engine kept from the file for a frame it made curved go, as SAP2000 drops them.</summary>
+    public static void CurvedFramesNoDesignRows(Dictionary<string, List<Dictionary<string, string>>> now)
+    {
+        var curved = (now.GetValueOrDefault("CONNECTIVITY - FRAME") ?? []).Where(r => Yes(r, "IsCurved")).Select(r => S(r, "Frame")).ToHashSet(StringComparer.Ordinal);
+        if (curved.Count == 0) return;
+        foreach (var t in new[] { "FRAME DESIGN PROCEDURES", "FRAME LOAD TRANSFER OPTIONS" })
+            now.GetValueOrDefault(t)?.RemoveAll(r => curved.Contains(S(r, "Frame")));
     }
 
     /// <summary>SAP2000's rows that go with a section and nothing else (its time-dependent row), and the section's own table.</summary>
@@ -750,9 +761,11 @@ public static partial class SdbSave
         var nowFrames = ByKey(now, "CONNECTIVITY - FRAME", "Frame");
         var wasSections = ByKey(was, "FRAME SECTION ASSIGNMENTS", "Frame");
         var nowSections = ByKey(now, "FRAME SECTION ASSIGNMENTS", "Frame");
+        var curvedDone = Curves(was, now, wasFrames, nowFrames, Do, No, Handled);
         foreach (var (name, r) in nowFrames)
         {
             Handled("CONNECTIVITY - FRAME", r);
+            if (curvedDone.Contains(name)) continue;
             var section = nowSections.TryGetValue(name, out var s) ? S(s, "AnalSect") : "";
             if (s is not null) Handled("FRAME SECTION ASSIGNMENTS", s);
             if (!wasFrames.TryGetValue(name, out var old))

@@ -348,12 +348,16 @@ set_cable_tendon_shape added_weight	set_cable_tendon_shape|{"kind":"cable","obje
 set_cable_tendon_shape projected_load	set_cable_tendon_shape|{"kind":"cable","objects":["{POINT}"],"cable_type":"Undeformed Relative Length","value":1.01,"projected_load":1}
 set_cable_tendon_shape max_disc_length	set_cable_tendon_shape|{"kind":"cable","objects":["{POINT}"],"cable_type":"Undeformed Relative Length","value":1.01,"max_disc_length":1}
 set_cable_tendon_shape load_group	set_cable_tendon_shape|{"kind":"cable","objects":["{POINT}"],"cable_type":"Undeformed Relative Length","value":1.01,"load_group":"ALL"}
-set_curve edge	set_curve|{"object":"{BEAM}","type":"Straight Line","edge":1}
-set_curve type=Straight Line	set_curve|{"object":"{BEAM}","type":"Straight Line"}
-set_curve type=Multilinear Curve	set_curve|{"object":"{BEAM}","type":"Multilinear Curve"}
-set_curve type=Spline Curve	set_curve|{"object":"{BEAM}","type":"Spline Curve"}
-set_curve type=Bezier Curve	set_curve|{"object":"{BEAM}","type":"Bezier Curve"}
-set_curve tension	set_curve|{"object":"{BEAM}","type":"Straight Line","tension":1}
+set_curve type=Circular Arc - 3rd Point Coords	set_curve|{"object":"{BEAM}","type":"Circular Arc - 3rd Point Coords","through":[[{X+1},{Y+1},{Z}]],"segments":10}
+set_curve type=Circular Arc - Planar Point & Radius	REFUSED|set_curve|{"object":"{BEAM}","type":"Circular Arc - Planar Point & Radius","through":[[{X+1},{Y+1},{Z}]]}|no SAP2000 26.3 save shows
+set_curve type=Parabolic Arc - 3rd Point Coords	REFUSED|set_curve|{"object":"{BEAM}","type":"Parabolic Arc - 3rd Point Coords","through":[[{X+1},{Y+1},{Z}]]}|no SAP2000 26.3 save shows
+set_curve type=Circular Curve	REFUSED|set_curve|{"object":"{BEAM}","type":"Circular Curve","through":[[{X+1},{Y+1},{Z}]]}|SAP2000 has no
+set_curve edge	REFUSED|set_curve|{"object":"{BEAM}","type":"Circular Arc - 3rd Point Coords","through":[[{X+1},{Y+1},{Z}]],"edge":1}|SAP2000 has no
+set_curve type=Straight Line	REFUSED|set_curve|{"object":"{BEAM}","type":"Straight Line"}|SAP2000 has no
+set_curve type=Multilinear Curve	REFUSED|set_curve|{"object":"{BEAM}","type":"Multilinear Curve"}|SAP2000 has no
+set_curve type=Spline Curve	REFUSED|set_curve|{"object":"{BEAM}","type":"Spline Curve"}|SAP2000 has no
+set_curve type=Bezier Curve	REFUSED|set_curve|{"object":"{BEAM}","type":"Bezier Curve"}|SAP2000 has no
+set_curve tension	REFUSED|set_curve|{"object":"{BEAM}","type":"Circular Arc - 3rd Point Coords","through":[[{X+1},{Y+1},{Z}]],"tension":1}|SAP2000 has no
 set_display_units temperature=F	set_display_units|{"force":"N","length":"mm","temperature":"F"}
 set_load_cases_to_run run	set_load_cases_to_run|{"not_run":["{CASE}"],"run":["CPM-OPT556"]}
 set_punching_overwrite check	set_punching_overwrite|{"point":"{POINT}","story":"{TOP}","location":"Edge","perimeter":[[-0.3,-0.3],[0.3,-0.3],[0.3,0.3],[-0.3,0.3]],"reinforcement":{"type":"Stud Rails","pattern":"Radial","fy":420000,"diameter":0.01,"spacing":0.08},"check":"Program Determined"}

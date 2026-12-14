@@ -22,7 +22,7 @@ public static class EtabsObjectTools
         // another program's objects (add_links, set_curve, quick_area_around_point on P01 and D19011, 0.4.113 SAP2000 report
         // bug 13, Ehab 2026-12-07). A quick area is a plain area, which the .SDB save writes as any other.
         if (o.Model.Target == ProgramOptions.Sap2000 && SapWords(tool) is { } why) throw new ToolInputException(why);
-        if (o.Model.Target == ProgramOptions.Sap2000 && tool == "quick_area_around_point") return o;
+        if (o.Model.Target == ProgramOptions.Sap2000 && tool is "quick_area_around_point" or "set_curve") return o;
         // These are one program's own objects (its .e2k has them); SAP2000's and SAFE's models have their own tools.
         if (o.Model.Target is "sap2000" or "safe")
             throw new ToolInputException($"These objects are {StructuralModel.TargetName("etabs")}'s own; this model is a {StructuralModel.TargetName(o.Model.Target)} model: use its own Draw and Assign items.");
@@ -36,7 +36,6 @@ public static class EtabsObjectTools
         return tool switch
         {
             "add_links" or "assign_links" or "edit_links" => $"{sap} draws its links with Draw > Draw 2 Joint Link and Draw 1 Joint Link: use draw_sap_object (kind link, with a link property from define_link), and assign_sap_object_data or reverse_objects (kind link) to change them.",
-            "set_curve" => $"{sap}'s curved frames (Draw > Draw Curved Frame/Cable/Tendon) are not made by the Engine yet: no {sap} 26.3 save shows a curved frame's records. Draw it in {sap}, or as straight frames (divide_frames) along the curve.",
             _ => null,
         };
     }
@@ -76,8 +75,8 @@ public static class EtabsObjectTools
             "{\"type\":\"object\",\"required\":[\"links\",\"action\"],\"properties\":{" + Links + ",\"action\":{\"type\":\"string\",\"enum\":[\"reverse\",\"divide\",\"delete\"]},\"parts\":{\"type\":\"integer\"}}}",
             Ask.Changes, EditLinks, a => $"{a.Text("action")} {a.Texts("links").Count} links"),
         new("set_curve",
-            "Draw Beam (Line Drawing Type), Assign > Frame > Modify/Show Frame Type, Assign > Shell > Modify/Show Slab Edge Type: makes a beam ('object' label@story), a wall (Wall Object Curve Data: its plan line, top and bottom) or a floor's edge ('edge' n, from corner n to n + 1) curved, as ETABS: 'type' Straight Line, Circular Curve (one 'through' point on the arc), Multilinear Curve, Spline Curve or Bezier Curve ('through' points in order from I to J), in plan at the level.", // ETABS itself
-            """{"type":"object","required":["object","type"],"properties":{"object":{"type":"string"},"edge":{"type":"integer"},"type":{"type":"string","enum":["Straight Line","Circular Curve","Multilinear Curve","Spline Curve","Bezier Curve"]},"through":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"tension":{"type":"number"}}}""",
+            "Draw Beam (Line Drawing Type), Assign > Frame > Modify/Show Frame Type, Assign > Shell > Modify/Show Slab Edge Type: makes a beam ('object' label@story), a wall (Wall Object Curve Data: its plan line, top and bottom) or a floor's edge ('edge' n, from corner n to n + 1) curved, as ETABS: 'type' Straight Line, Circular Curve (one 'through' point on the arc), Multilinear Curve, Spline Curve or Bezier Curve ('through' points in order from I to J), in plan at the level. On a SAP2000 model (Edit > Edit Lines > Edit Curved Frame Geometry): any frame, 'type' Circular Arc - 3rd Point Coords, one 'through' point [x, y, z] in global coordinates, 'segments' straight segments (10, SAP2000's default).", // ETABS itself
+            """{"type":"object","required":["object","type"],"properties":{"object":{"type":"string"},"edge":{"type":"integer"},"type":{"type":"string","enum":["Straight Line","Circular Curve","Multilinear Curve","Spline Curve","Bezier Curve","Circular Arc - 3rd Point Coords","Circular Arc - Planar Point & Radius","Parabolic Arc - 3rd Point Coords"]},"through":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"tension":{"type":"number"},"segments":{"type":"integer","description":"SAP2000 only: the curve's straight segments."}}}""",
             Ask.Changes, SetCurve, a => $"Make {a.Text("object")} a {a.Text("type")}"),
         new("set_reference_geometry",
             "Draw > Draw Reference Points and Draw Reference Planes, and their Modify/Show forms: the model's whole list of reference 'points' ({x, y, visible}) and/or 'planes' ({z, label, visible}). A list given replaces the one there.",
@@ -253,9 +252,45 @@ public static class EtabsObjectTools
         return at > 0 ? (name[..at], name[(at + 1)..]) : throw new ToolInputException($"'{name}' is not label@story.");
     }
 
+    /// <summary>set_curve on a SAP2000 model: a frame made a Circular Arc - 3rd Point Coords curve through one point in
+    /// space, the one curve type a SAP2000 26.3 save shows (sap-kinds-am V01, Ahmed's PC 2026-12-06), so the .SDB save
+    /// writes it. SAP2000's two other types are refused until a save shows them; ETABS's types, floor edges and spline
+    /// tension are refused in SAP2000's words.</summary>
+    private static JsonNode SetSapCurve(JsonElement a, OfflineEtabs link)
+    {
+        var sap = StructuralModel.TargetName(ProgramOptions.Sap2000);
+        var type = a.Need("type").Trim();
+        if (a.TryGetProperty("edge", out _)) throw new ToolInputException($"{sap} has no floor edge curves ('edge'): it curves frames (Edit > Edit Lines > Edit Curved Frame Geometry).");
+        if (a.TryGetProperty("tension", out _)) throw new ToolInputException($"{sap} has no spline tension: its curved frames are circular or parabolic arcs.");
+        if (SapCurve.NotSaved.FirstOrDefault(t => t.Equals(type, StringComparison.OrdinalIgnoreCase)) is { } notSaved)
+            throw new ToolInputException($"{sap}'s {notSaved} curve is not made by the Engine yet: no {sap} 26.3 save shows its records. Use {SapCurve.CircularArc3rdPoint}, or draw it in {sap}.");
+        if (!type.Equals(SapCurve.CircularArc3rdPoint, StringComparison.OrdinalIgnoreCase))
+            throw new ToolInputException($"{sap} has no '{type}' curve type: its curved frames (Edit > Edit Lines > Edit Curved Frame Geometry) are {SapCurve.CircularArc3rdPoint}, {string.Join(" and ", SapCurve.NotSaved)}.");
+        var through = (a.TryGetProperty("through", out _) ? a.Items("through") : []).Select(Nums).ToList();
+        if (through.Count != 1 || through[0].Length != 3 || !Finite(through)) throw new ToolInputException($"A {SapCurve.CircularArc3rdPoint} curve takes one 'through' point [x, y, z], in global coordinates.");
+        var segments = Int(a, "segments", SapCurve.DefaultSegments);
+        if (segments < 1 || a.TryGetProperty("segments", out var sg) && (sg.ValueKind != JsonValueKind.Number || !sg.TryGetInt32(out _))) throw new ToolInputException("'segments' is a whole number of 1 or more.");
+        var (label, story) = LabelAt(a.Need("object"));
+        return Core(() => link.Edit(m =>
+        {
+            var f = Physical.Frames(m).FirstOrDefault(x => x.Label == label && x.Story == story) ?? throw new ArgumentException($"There is no frame {label}@{story}.");
+            double[] i = [f.I.X, f.I.Y, f.I.Z], j = [f.J.X, f.J.Y, f.J.Z];
+            var points = SapCurve.Points(i, through[0], j, segments);
+            var c = new CurveData { Kind = "line", Label = label, Story = story, Type = SapCurve.CircularArc3rdPoint, Points = [i, j, through[0]], Extra = ["NUMSEGS", segments.ToString(System.Globalization.CultureInfo.InvariantCulture)] };
+            m.Curves?.RemoveAll(x => x.Kind == "line" && x.Label == label && x.Story == story);
+            (m.Curves ??= []).Add(c);
+            return (JsonNode)new JsonObject { ["object"] = label + "@" + story, ["type"] = c.Type, ["segments"] = segments, ["length"] = Math.Round(SapCurve.Length(points), 6) };
+        }));
+    }
+
     private static JsonNode SetCurve(JsonElement a, ICsiLink e)
     {
         var link = Offline(e, "set_curve");
+        if (link.Model.Target == ProgramOptions.Sap2000) return SetSapCurve(a, link);
+        // SAP2000's own curve types and its segment count are not this program's (its types start with the same word).
+        if (a.Need("type").Trim() is var sapType && (sapType.Equals(SapCurve.CircularArc3rdPoint, StringComparison.OrdinalIgnoreCase) || SapCurve.NotSaved.Contains(sapType, StringComparer.OrdinalIgnoreCase)))
+            throw new ToolInputException($"'{sapType}' is a {StructuralModel.TargetName(ProgramOptions.Sap2000)} curve type; this model's are Straight Line, {string.Join(", ", CurveData.Types)}.");
+        if (a.TryGetProperty("segments", out _)) throw new ToolInputException($"'segments' is a {StructuralModel.TargetName(ProgramOptions.Sap2000)} curved frame's; this model's circular curves take only their 'through' point.");
         var (label, story) = LabelAt(a.Need("object"));
         var edge = Int(a, "edge", 0);
         var through = (a.TryGetProperty("through", out _) ? a.Items("through") : []).Select(Nums).ToList();
