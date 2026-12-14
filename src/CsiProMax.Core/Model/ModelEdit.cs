@@ -196,14 +196,15 @@ public static class ModelEdit
         : ["MINNUMSTA", "3", "AUTOMESH", "\"YES\"", "MESHATINTERSECTIONS", "\"YES\""];
 
     /// <summary>
-    /// What the model's program writes on a new slab's or wall's assignment. SAFE 20.1 meshes a new floor automatically
-    /// (OBJMESHTYPE "AUTOMESH", where ETABS writes "DEFAULT"): the save's read back refused add_slabs, add_areas_by_points
-    /// and reshape_object on SAFE 20.1's RC-PN for it (every-option test, Ehab 2026-12-14).
+    /// What the model's program writes on a new slab's or wall's assignment. SAFE 20.1 meshes a new floor and a new wall
+    /// automatically (OBJMESHTYPE "AUTOMESH", where ETABS writes "DEFAULT"): the save's read back refused add_slabs,
+    /// add_areas_by_points and reshape_object on SAFE 20.1's RC-PN for it, and the writer refused add_walls ("wall 2's mesh
+    /// DEFAULT on a copy of an auto meshed wall", every-option test, Ehab 2026-12-14).
     /// </summary>
     public static List<string> AreaAssignDefaults(AreaKind kind, string target)
     {
         var words = AreaAssignDefaults(kind);
-        if (target == "safe" && kind != AreaKind.Wall && words.IndexOf("OBJMESHTYPE") is var at and >= 0) words[at + 1] = "\"AUTOMESH\"";
+        if (target == "safe" && words.IndexOf("OBJMESHTYPE") is var at and >= 0) words[at + 1] = "\"AUTOMESH\"";
         return words;
     }
 

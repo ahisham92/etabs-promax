@@ -1,7 +1,7 @@
 using CsiProMax.Model;
 
 /// <summary>
-/// A new floor in a SAFE model takes SAFE's own automatic mesh (OBJMESHTYPE "AUTOMESH"), as SAFE 20.1 writes it on its new
+/// A new floor or wall in a SAFE model takes SAFE's own automatic mesh (OBJMESHTYPE "AUTOMESH"), as SAFE 20.1 writes it on its new
 /// slab; ETABS's new floor keeps "DEFAULT" (every-option test on SAFE 20.1's RC-PN, Ehab 2026-12-14).
 /// </summary>
 static class SafeNewFloorTests
@@ -17,7 +17,7 @@ static class SafeNewFloorTests
 
     public static IEnumerable<(string, Action)> All()
     {
-        yield return ("SAFE model: a new floor meshes automatically, as SAFE 20.1 writes it; ETABS's keeps its default", () =>
+        yield return ("SAFE model: a new floor or wall meshes automatically, as SAFE 20.1 writes it; ETABS's keeps its default", () =>
         {
             foreach (var (target, want) in new[] { ("safe", "\"AUTOMESH\""), ("etabs", "\"DEFAULT\"") })
             {
@@ -26,7 +26,8 @@ static class SafeNewFloorTests
                 var slab = m.AddSlab([(0, 0), (3, 0), (3, 2.5), (0, 2.5)], m.Stories[^1].Name, m.ShellSections.First().Name);
                 Check(Mesh(slab) == want, $"{target}: a new floor's mesh is {Mesh(slab)}, not {want}");
             }
-            Check(Mesh(new AreaAssign { Extra = [ModelEdit.AreaAssignDefaults(AreaKind.Wall, "safe")] }) == "\"DEFAULT\"", "a SAFE wall keeps the default mesh");
+            Check(Mesh(new AreaAssign { Extra = [ModelEdit.AreaAssignDefaults(AreaKind.Wall, "safe")] }) == "\"AUTOMESH\"", "a SAFE wall meshes automatically too");
+            Check(Mesh(new AreaAssign { Extra = [ModelEdit.AreaAssignDefaults(AreaKind.Wall, "etabs")] }) == "\"DEFAULT\"", "an ETABS wall keeps the default mesh");
         });
     }
 }
