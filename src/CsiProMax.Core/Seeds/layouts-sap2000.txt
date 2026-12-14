@@ -238,12 +238,13 @@ S_HingeOverwrites@3: b d b b d
 S_HingeProp@3: s:Name x7410   # P9 (2026-12-14): SAP2000's Moment M3 hinge with the Steel defaults (CPM-H9) and the one it generated for frame 213 (213H1), the same size
 G_d20bcf9b_e828_4e18_b851_65ab553d76c2@1: i s:Guid b g
 G_ebe18b27_f0c9_478c_aa38_282c25d14c14@1: i s:Guid x52 g x16
-S_FrameHingeAssign@2: x10 o:Overwrites o:Hinge   # SAP2000 26: a frame's hinge, its overwrites and its property
+S_FrameHingeAssign@2: i:DistType i:Generated L(o):Hinges L(o):Results o:Overwrites o:Hinge x38   # SAP2000 26: a frame's hinge, its overwrites and its property; P12 (2026-12-14): a user-defined hinge (DistType 5) is one S_Hinge in Hinges and one S_FrameHingeResult, Generated 1 once SAP2000 made its hinge (0 when it could not, concrete frames)
 S_Hinge@8: x56 o:ASCE4117 o:ASCE4113 o:FEMA356 o:Caltrans
 HingeASCE4117@1: x242
 HingeASCE4113@1: x162
 S_HingeFEMA356@1: x125
-S_HingeCaltrans@2: x126
+S_FrameHingeResult@3: x32   # P12 (2026-12-14): all 0 in a model not run
+S_HingeCaltrans@2: x88   # P12: 88 bytes in a frame's user hinge; the 38 after it in the frame's own S_Hinge are S_FrameHingeAssign's
 S_ConcreteShellPreferencesACI@1: x28   # SAP2000 26: new, after the Eurocode 2 shell preferences
 S_GeomCntrlDataSet@1: x13   # SAP2000 26: new, where the 24 file has a null record
 # SAP2000 26.3 assignment, load and constraint records, each from one save of the writer batch (sap-writer, 2026-12-04).

@@ -1,3 +1,5 @@
+using System.Buffers.Binary;
+using static CsiProMax.ProgramFiles.RecordLayouts;
 namespace CsiProMax.ProgramFiles;
 
 /// <summary>Frame hinge properties (Define > Section Properties > Hinge Properties), from SAP2000 26.3's own save P9
@@ -140,5 +142,98 @@ public sealed partial class SdbEdits
         if (p != list.Count - 1 || !IsSeedHingeM3(list[p])) throw Refused($"deleting hinge property {name}; only the last one, as AddDefaultHingeM3 makes it, can be taken out (no save shows hinges renumbered)");
         list.RemoveAt(p);
         Count(root.Field("BR")!.Field("HingeProperties")!);
+    }
+
+    /// <summary>Assigns a hinge property as SAP2000's Assign > Frame > Hinges does with User Defined and a relative distance
+    /// (P12, pc-captures/sap-forms 2026-12-14: CPM-H10 at 0.05 on the steel I frames CPM-F1 to CPM-F9 of P01). SAP2000 adds
+    /// one S_Hinge to the frame's hinge record, with the hinge it generates for the frame, and generates that hinge at the
+    /// end of the list of hinge properties: the property's record named frame + "H1", its yield moment and rotation used
+    /// (bytes 37 and 38 of the record 0) and given, and three whole numbers at its end (the assigned property's place, 2 and the frame's place, all 1-based; CPM-H10 was 1).
+    /// The generated values fit all 9 P12 frames to the last bit: moment SF = EffFy Z33 (the material's expected yield
+    /// stress, 1.1 Fy for A992), rotation SF = M L / (6 (E I33)), L the frame's length, the same on both sides.
+    /// Only P12's kind is written: SAP2000's default Moment M3 hinge (AddDefaultHingeM3) on a straight steel I frame with
+    /// no hinge yet; SAP2000 itself refused the concrete frames of P12.</summary>
+    public void AssignUserHinge(string frame, string hinge, double relativeDistance)
+    {
+        Unlocked();
+        var frames = List("Frames");
+        var record = Find(frames, FName, frame, "frame", "S_LINEOBJECTS", 4);
+        var place = frames.IndexOf(record) + 1;
+        var f = record.Items!;
+        if (relativeDistance is < 0 or > 1) throw Refused($"a hinge at relative distance {relativeDistance} on frame {frame}");
+        var props = HingeProperties();
+        var prop = props.FirstOrDefault(h => h.Field("Name")?.Text == hinge) ?? throw new InvalidDataException($"The model has no hinge property {hinge}.");
+        if (!IsSeedHingeM3(prop)) throw Refused($"hinge {hinge} on frame {frame}: only SAP2000's default Moment M3 hinge (P9's CPM-H9) was assigned in a save (P12)");
+        if (f[FCurved].Number != 0) throw Refused($"a hinge on the curved frame {frame}; P12's frames were straight");
+        var hinges = HingeList();
+        if (hinges.Count != frames.Count) throw NoTemplate("a hinge assignment for every frame");
+        var assign = hinges[place - 1];
+        if (!Is(assign, "S_FrameHingeAssign", 2) || assign.Field("DistType")!.Number is not (0 or 1) || assign.Field("Hinges")!.Items is { Count: > 0 })
+            throw Refused($"a hinge on frame {frame}, which has one already; P12 assigned frames with none");
+        var sections = List("FrameSections");
+        var sp = (int)f[FSection].Number;
+        if (sp < 1 || sp > sections.Count) throw Refused($"a hinge on frame {frame}, which has no section");
+        var section = sections[sp - 1];
+        if (section.Field("Shape")?.Number != 1) throw Refused($"a hinge on frame {frame} of section {section.Field("Name")?.Text}: P12's generated hinges were on steel I sections only");
+        var materials = List("Materials");
+        var mp = (int)section.Field("Material")!.Number;
+        if (mp < 1 || mp > materials.Count) throw NoTemplate("the section's material");
+        var material = materials[mp - 1];
+        var steel = material.Field("Steel");
+        var temps = material.Field("Temperatures")?.Items;
+        if (steel?.Items is null || temps is not { Count: 1 }) throw Refused($"a hinge on frame {frame}: its section's material {material.Field("Name")?.Text} is not a steel of one temperature");
+        var fye = steel.Field("EffFy")!.Double;
+        var e = temps[0].Field("E")!.Items![0].Double;
+        double z = section.Field("Z33")!.Double, i33 = section.Field("I33")!.Double, length = f[FLength].Double;
+        if (fye <= 0 || e <= 0 || z <= 0 || i33 <= 0 || length <= 0) throw Refused($"a hinge on frame {frame}: its yield values come out 0");
+        var moment = fye * z;
+        // E I first, as SAP2000 works it out: (6 E) I misses P12's CPM-F7H1 by the last bit.
+        var rotation = moment * length / (6 * (e * i33));
+
+        // The generated hinge: the property's record, renamed, its yield values given.
+        var generated = Clone(prop);
+        var name = frame + "H1";
+        if (props.Any(h => h.Field("Name")?.Text == name)) throw Refused($"a hinge on frame {frame}: the model has a hinge property {name} already");
+        SetText(generated.Field("Name")!, name);
+        var g = generated.Items![^1].Bytes;
+        g[37] = 0; g[38] = 0;
+        foreach (var (at, v) in new[] { (39, moment), (47, rotation), (55, moment), (63, rotation) }) BinaryPrimitives.WriteDoubleLittleEndian(g.AsSpan(at), v);
+        BinaryPrimitives.WriteInt32LittleEndian(g.AsSpan(7391), props.IndexOf(prop) + 1);
+        BinaryPrimitives.WriteInt32LittleEndian(g.AsSpan(7395), 2);
+        BinaryPrimitives.WriteInt32LittleEndian(g.AsSpan(7399), place);
+        props.Add(generated);
+        Count(root.Field("BR")!.Field("HingeProperties")!);
+
+        // The frame's record: user defined (5), generated (1), one S_Hinge (P12's, with the generated hinge's place and the
+        // distance) and one S_FrameHingeResult of 0s.
+        var item = Model.Layouts.ReadRecord(UserHingeBytes(), Model.Version);
+        var x = item.Items![0].Bytes;
+        if (!Is(item, "S_Hinge", 8) || x.Length != 56) throw NoTemplate("the user hinge record's 56 bytes");
+        BinaryPrimitives.WriteInt32LittleEndian(x.AsSpan(4), props.Count);
+        BinaryPrimitives.WriteDoubleLittleEndian(x.AsSpan(16), relativeDistance);
+        assign.Field("DistType")!.Number = 5;
+        assign.Field("Generated")!.Number = 1;
+        SetList(assign.Field("Hinges")!, [item]);
+        var result = Blank("S_FrameHingeResult", 3);
+        SetList(assign.Field("Results")!, [result]);
+    }
+
+    // The S_Hinge SAP2000 put in CPM-F1's hinge record in P12 (765 bytes from its 01 and class name), by its non-zero runs:
+    // 1, the hinge's place (2, CPM-F1H1), M3 (6), relative distance 0.05 at byte 29, then 1, 1, 0.1 and 0.3 and its ASCE 41,
+    // FEMA 356 and Caltrans parts. Only the place and the distance change from frame to frame (CPM-F1 to CPM-F9).
+    static readonly (int At, string Hex)[] UserHingeRuns = [(0, "0107535f48696e676508000000010000000200000006"), (29, "9a9999999999a93f"), (45, "01000000010000009a9999999999b93f333333333333d33f010d48696e67654153434534313137010000000300000002"), (162, "59c0"), (170, "5940"), (178, "5940"), (184, "9a9999999999b93f"), (201, "01"), (209, "7b14ae47e17a843f"), (247, "59c0"), (259, "5940"), (267, "59409a9999999999c93f9a9999999999c93f"), (295, "e03f010000000100000001"), (310, "9a9999999999b93f"), (328, "1040010d48696e67654153434534313133010000000300000002"), (423, "59c0"), (431, "5940"), (439, "5940"), (445, "9a9999999999b93f"), (462, "01"), (470, "7b14ae47e17a843f010000000100000001"), (491, "9a9999999999b93f"), (509, "1040010e535f48696e676546454d413335360100000003"), (539, "02"), (609, "59c0"), (617, "5940"), (625, "5940"), (631, "9a9999999999b93f00100000000b"), (656, "010f535f48696e676543616c7472616e7302"), (687, "f03f01"), (729, "100000000b00000001"), (764, "01")];
+
+    static byte[] UserHingeBytes()
+    {
+        var b = new byte[765];
+        foreach (var (at, hex) in UserHingeRuns) Convert.FromHexString(hex).CopyTo(b, at);
+        return b;
+    }
+
+    static void SetList(Value list, List<Value> items)
+    {
+        list.Items = items;
+        list.Rows = 1;
+        list.Columns = items.Count;
     }
 }

@@ -222,6 +222,7 @@ public static class SdbModel
             Lanes();
             Vehicles();
             HingeProperties();
+            FrameHinges();
             Areas();
             SolidObjects();
             ObjectModifiers();
@@ -1263,6 +1264,8 @@ public static class SdbModel
             {
                 var h = hinges[i];
                 var name = h.Field("Name")!.Text;
+                // A hinge SAP2000 generated for a frame (P12: kind 2 at byte 7395 of the record) is its own, not input.
+                if (h.Items?[^1].Bytes is { Length: 7410 } gb && BitConverter.ToInt32(gb, 7395) == 2) continue;
                 if (!SdbEdits.IsSeedHingeM3(h)) { notes.Add($"Hinge property {name} is not SAP2000's default Moment M3 hinge; its fields are not learnt yet, so it is left out."); continue; }
                 foreach (var (table, rows) in SdbSave.DefaultHingeM3Rows)
                     foreach (var fields in rows)
@@ -1272,6 +1275,46 @@ public static class SdbModel
                         if (fields[0].Key != "AssignHinge") Add(r, "AssignHinge", "No", "the Engine's tables' column (a hinge not made by Assign)");
                         foreach (var (k, v) in fields) Add(r, k, v, $"BR.HingeProperties[{i}] as P9's CPM-H9");
                     }
+            }
+        }
+
+        // Frames with a user-defined hinge (P12, 2026-12-14): Assign > Frame > Hinges' rows, the property assigned being the
+        // one the generated hinge came from (its record's whole number at byte 7391, 1-based) or the hinge itself.
+        void FrameHinges()
+        {
+            var br = model.Field("BR");
+            var assigns = (br?.Field("FrameHinges") ?? br?.Items?.Where(v => v.Kind == Kind.Present).Select(v => v.Field("FrameHinges")).FirstOrDefault(v => v is not null))?.Items ?? [];
+            var frames = model.Field("Frames")?.Items ?? [];
+            var props = br?.Field("HingeProperties")?.Items ?? [];
+            for (var i = 0; i < assigns.Count && i < frames.Count; i++)
+            {
+                var a = assigns[i];
+                if (a.Field("DistType") is not { } dt || dt.Number is 0 or 1) continue; // 1 none, 0 a new frame of an analysed model (B01)
+                var frame = frames[i].Field("Name")!.Text;
+                var held = a.Field("Hinges")?.Items ?? [];
+                if (dt.Number != 5 || held.Count != 1 || held[0].Items?[0].Bytes is not { Length: 56 } x || BitConverter.ToInt32(x, 8) != 6)
+                { notes.Add($"Frame {frame}'s hinges are not one user-defined Moment M3 hinge; they are not learnt yet, so they are left out."); continue; }
+                var k = BitConverter.ToInt32(x, 4);
+                if (k < 1 || k > props.Count) { notes.Add($"Frame {frame}'s hinge names no hinge property; left out."); continue; }
+                var p = props[k - 1];
+                if (p.Items?[^1].Bytes is { Length: 7410 } pb && BitConverter.ToInt32(pb, 7395) == 2)
+                {
+                    var src = BitConverter.ToInt32(pb, 7391);
+                    if (src < 1 || src > props.Count) { notes.Add($"Frame {frame}'s generated hinge names no hinge property; left out."); continue; }
+                    p = props[src - 1];
+                }
+                var from = $"BR.FrameHinges[{i}]";
+                var r0 = Row("FRAME HINGE ASSIGNS 00 - HINGE DISTRIBUTION TYPE");
+                Add(r0, "Frame", frame, $"Frames[{i}].Name");
+                Add(r0, "HgeDistrTyp", "User Defined", from + ".DistType 5");
+                var r = Row("FRAME HINGE ASSIGNS 02 - USER DEFINED PROPERTIES");
+                Add(r, "Frame", frame, $"Frames[{i}].Name");
+                Add(r, "HgeDistrTyp", "User Defined", from + ".DistType 5");
+                Add(r, "AssignProp", p.Field("Name")!.Text, from + ".Hinges[0] byte 4 (the hinge property's place)");
+                Add(r, "SaveFibResp", "Yes", "P12");
+                Add(r, "DistType", "RelDist", "P12");
+                Add(r, "RelDist", N(BitConverter.ToDouble(x, 16)), from + ".Hinges[0] byte 16");
+                Add(r, "LenOWType", "None", "P12");
             }
         }
 
