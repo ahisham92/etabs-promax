@@ -16,6 +16,7 @@ ExternalMode@1: b*20 d d L(d) L(d) L(d) L(d)
 # int ETABS writes from 20.01 on, and section 3 holds the eight lists of ETABS 19.04.
 Section.19.16@1: o*32 L(o) L(o) i L(o) M(i)*11 i
 Section.19.16@3: L(o) L(o) L(o) L(o) L(o) L(o) L(o) L(o)
+GridSystem.19.16@2: s:Name b s:Guid i i i i L(o) L(o) L(o) x48 d:Bubble i:Colour i i i d d d b M(d) i L(o) i L(o) L(b) x22 L(o) i i b   # SAFE 20.1: each guide list after the axes has its count before it, and no five bytes there (the real SAFE 20.1 model on Ehab's PC, 20140721_KT_Level B1M Zone A4, 2026-12-14)
 # SAFE 20.1's concrete frame design preferences (ACI 318-19): format 11 with an eighth number after the i*4 (1.2, as
 # format 14 has it) and two bytes at the end, not three. The second byte, when 1, is followed by one more byte: a real
 # SAFE 20.1 model with concrete frame overwrites has 1 1 1 there, the field test's models 0 0 (0.4.114 report gap F2,
@@ -54,7 +55,7 @@ S_TendonLossDetailed@1: d*10 b i d
 S_FrameAutoMesh.19.16@1: b b b b b i d i d d b   # SAFE 20.1 writes it as ETABS 19.04 does, with no design record after
 # SAFE 20.1's detailing model (format 12): 351 bytes after the program's name and version, the components, then two
 # JSON texts (the components and the floor models) and eight bytes.
-AutoDeskModel.19.16@12: b*52 s:Program s:ProgramVersion b*351 &Components s:ComponentsJson s:FloorModelsJson b*8
+AutoDeskModel.19.16@12: b*52 s:Program s:ProgramVersion b*346 L(o:Layer) L(o:Point) L(o:Line) L(o:Area) L(o:Text) &Components s:ComponentsJson s:FloorModelsJson b*8   # 346 bytes, then an imported drawing's layers, points, lines, areas and texts (five empty lists, the 351 bytes before, when there is none) (the real SAFE 20.1 model on Ehab's PC, 20140721_KT_Level B1M Zone A4, 2026-12-14)
 PointSpringProperty@4: s:Name s:Guid s:Notes i:Color b b Z(N(o):Links) Y(L(d):Stiffness i i d d i d d d d i)   # SAFE 20.1: either links (as ETABS's L(o)) or one spring inline, as format 5 without its last int (CPM-PILE)
 # A SAFE 20.1 design combination keeps a text after its notes ("DConS1"), where ETABS writes an empty one (0, the same byte).
 Combo@8: s:Name s:Guid s:Notes s:DesignName i:Type i:NLoads L(o) b*8 i*9 i i i i b b i i b b b b b b i b b b i b b b b b b i i b b b b i i i i i:Index b
