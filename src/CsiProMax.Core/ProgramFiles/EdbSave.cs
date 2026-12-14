@@ -1346,11 +1346,13 @@ public static partial class EdbSave
                 // The Engine's cardinal point where the beam copied holds another (00-base's beams hold none, the Engine's
                 // new beam 8, top centre: every-command test 2026-12-06), as on the beams ETABS drew on the run copy.
                 var beamCardinal = Number(a.Extra, "CARDINALPT");
+                var beamOffsets = UserOffsets(a);
                 Do($"{label}: {section}", e =>
                 {
                     e.NewLabel = lab; var made = newFrames[(lab, story)] = e.AddFrame(ji, jj, section); e.NewLabel = null;
                     if (beamAngle != 0) e.SetFrameAngle(made, beamAngle);
                     if (beamCardinal is { } cp && e.CardinalPointOf(made) != (int)cp) e.SetDrawnCardinalPoint(made, (int)cp);
+                    if (beamOffsets is var (oi, oj, rz)) e.SetEndOffsets(made, oi, oj, rz);
                 });
                 continue;
             }
@@ -1360,6 +1362,7 @@ public static partial class EdbSave
             {
                 var z = now.Elevation(si);
                 var newCardinal = Number(a.Extra, "CARDINALPT");
+                var newOffsets = UserOffsets(a);
                 Do($"{label}: {section} (with its new joints)", e =>
                 {
                     string End(PlanPoint p)
@@ -1374,6 +1377,7 @@ public static partial class EdbSave
                     var (a1, a2) = (End(pi), End(pj));
                     e.NewLabel = lab; var made = newFrames[(lab, story)] = e.AddFrame(a1, a2, section); e.NewLabel = null;
                     if (newCardinal is { } cp && e.CardinalPointOf(made) != (int)cp) e.SetDrawnCardinalPoint(made, (int)cp);
+                    if (newOffsets is var (oi, oj, rz)) e.SetEndOffsets(made, oi, oj, rz);
                 });
                 continue;
             }
@@ -1629,7 +1633,11 @@ public static partial class EdbSave
             {
                 if (offIWas is null && Number(old.Extra, "LENGTHOFFJ") is null && Number(old.Extra, "RIGIDZONE") is null)
                     Do($"{label}: end offsets {N(offINow ?? 0)} {N(offJNow ?? 0)} {N(rigidNow ?? 0)}", e => e.SetEndOffsets(unique, offINow ?? 0, offJNow ?? 0, rigidNow ?? 0));
-                else No($"{label}: changing end offsets it has already");
+                // Offsets of the user's it has already, given other values: the same three doubles after the automatic flag
+                // (133 of series 3), so they are set over (0.4.115 every-option test: offset_j and rigid_zone after offset_i).
+                else if (offINow is not null || offJNow is not null || rigidNow is not null)
+                    Do($"{label}: end offsets {N(offINow ?? 0)} {N(offJNow ?? 0)} {N(rigidNow ?? 0)}", e => e.SetEndOffsets(unique, offINow ?? 0, offJNow ?? 0, rigidNow ?? 0));
+                else No($"{label}: end offsets back to automatic");
             }
             // Output stations (Assign > Frame > Output Stations; A05 of request 18): a least number is written.
             var (staWas, staNow) = (Text(old.Extra, "MINNUMSTA") + "|" + Text(old.Extra, "MAXSTASPC"), Text(a.Extra, "MINNUMSTA") + "|" + Text(a.Extra, "MAXSTASPC"));
@@ -1749,10 +1757,26 @@ public static partial class EdbSave
         {
             var a = wasLoads.Select(Key).GroupBy(k => k).ToDictionary(g => g.Key, g => g.Count());
             var b = nowLoads.Select(Key).GroupBy(k => k).ToDictionary(g => g.Key, g => g.Count());
+            var nowCount = new Dictionary<string, int>(b);
+            // A deleted object's loads go with it (ETABS keeps them in the object's own record).
+            var gone = (kind == "frame" ? was.LineAssigns.Where(x => !now.LineAssigns.Any(y => y.Label == x.Label && y.Story == x.Story)).Select(x => $"{x.Label}|{x.Story}|")
+                : was.AreaAssigns.Where(x => !now.AreaAssigns.Any(y => y.Label == x.Label && y.Story == x.Story)).Select(x => $"{x.Label}|{x.Story}|")).ToList();
+            // Loads taken off or changed (a changed load is the old one off and the new one on): their records come out
+            // of the object's list first, so a replacement in the same pattern goes on a list with none (EdbEdits.LoadRemoves).
+            foreach (var l in wasLoads.GroupBy(Key).Select(g => g.First()).ToList())
+            {
+                var key = Key(l);
+                var extra = a[key] - b.GetValueOrDefault(key);
+                if (extra <= 0 || gone.Any(g => key.StartsWith(g, StringComparison.Ordinal)) || goneLoadPatterns.Any(g => key.Contains(g, StringComparison.Ordinal))) continue;
+                if (!(kind == "frame" ? names.Frames : names.Areas).TryGetValue((l.Object, l.Story), out var holder)) continue;
+                if (LoadOff(kind, l, holder) is not { } off) continue;
+                for (var i = 0; i < extra; i++) Do($"{kind} {l.Object} at {l.Story}: load off ({string.Join(" ", l.Tokens)})", off);
+                b[key] = a[key];
+            }
             foreach (var l in nowLoads)
             {
                 var key = Key(l);
-                if (a.GetValueOrDefault(key) >= b[key]) continue;
+                if (a.GetValueOrDefault(key) >= nowCount[key]) continue;
                 a[key] = a.GetValueOrDefault(key) + 1;
                 var label = $"{kind} {l.Object} at {l.Story}";
                 var (obj, ost) = (l.Object, l.Story);
@@ -1803,9 +1827,6 @@ public static partial class EdbSave
                 }
                 else No($"{label}: load {string.Join(" ", l.Tokens)}");
             }
-            // A deleted object's loads go with it (ETABS keeps them in the object's own record).
-            var gone = (kind == "frame" ? was.LineAssigns.Where(x => !now.LineAssigns.Any(y => y.Label == x.Label && y.Story == x.Story)).Select(x => $"{x.Label}|{x.Story}|")
-                : was.AreaAssigns.Where(x => !now.AreaAssigns.Any(y => y.Label == x.Label && y.Story == x.Story)).Select(x => $"{x.Label}|{x.Story}|")).ToList();
             foreach (var (key, n) in a)
             {
                 if (b.GetValueOrDefault(key) >= n || gone.Any(g => key.StartsWith(g, StringComparison.Ordinal)) || goneLoadPatterns.Any(g => key.Contains(g, StringComparison.Ordinal))) continue;
@@ -1821,10 +1842,49 @@ public static partial class EdbSave
             }
         }
         static string Key(ObjectLoad l) => l.Object + "|" + l.Story + "|" + string.Join(" ", l.Tokens);
+        // The step that takes one of the file's loads off its object, read back from the tokens the reader gave it; null
+        // for a kind the writer does not take off (it stays refused by name below).
+        static Action<EdbEdits>? LoadOff(string kind, ObjectLoad l, string holder)
+        {
+            var (type, dir, pattern) = (E2kText.Value(l.Tokens, "TYPE"), E2kText.Value(l.Tokens, "DIR"), l.Pattern);
+            if (type == "TEMP" && Number(l.Tokens, "T") is { } t && l.Tokens.Count == 6)
+                return kind == "frame" ? e => e.RemoveFrameTemperatureLoad(holder, pattern, t) : e => e.RemoveAreaTemperatureLoad(holder, pattern, t);
+            long? code = dir switch { "1" => 1, "2" => 2, "3" => 3, "Y" => 5, "GRAV" => 6, _ => null };
+            if (code is not { } c) return null;
+            if (kind == "area") return type == "UNIFF" && Number(l.Tokens, "FVAL") is { } fv && l.Tokens.Count == 8 ? e => e.RemoveAreaUniformLoad(holder, pattern, c, fv) : null;
+            if (type is "UNIFF" or "UNIFM" or "TRAPF" or "TRAPM")
+            {
+                var (moment, uniform) = (type[^1] == 'M', type.StartsWith("UNIF", StringComparison.Ordinal));
+                var (vk, sk, ek) = moment ? ("MVAL", "MSTART", "MEND") : ("FVAL", "FSTART", "FEND");
+                var (s0, s1) = uniform ? (Number(l.Tokens, vk), Number(l.Tokens, vk)) : (Number(l.Tokens, sk), Number(l.Tokens, ek));
+                var (r0, r1) = uniform ? (0.0, 1.0) : (Number(l.Tokens, "RDSTART") ?? double.NaN, Number(l.Tokens, "RDEND") ?? double.NaN);
+                if (s0 is not { } a0 || s1 is not { } a1 || double.IsNaN(r0) || double.IsNaN(r1)) return null;
+                return e => e.RemoveFrameDistributedLoad(holder, pattern, moment, c, r0, r1, a0, a1, uniform);
+            }
+            if (type is "POINTF" or "POINTM" && Number(l.Tokens, type == "POINTM" ? "MVAL" : "FVAL") is { } f && Number(l.Tokens, "RDIST") is { } rd)
+                return e => e.RemoveFramePointLoad(holder, pattern, rd, f, type == "POINTM", c);
+            return null;
+        }
 
         // Joint forces, one new load where the joint had none in that pattern.
+        var removedJointLoads = new HashSet<string>(StringComparer.Ordinal);
         {
             var a = was.PointLoads.Select(Key).GroupBy(k => k).ToDictionary(g => g.Key, g => g.Count());
+            // A joint force taken off or changed: its record out of the joint's list first (EdbEdits.LoadRemoves).
+            {
+                var left = new Dictionary<string, int>(a);
+                foreach (var l in now.PointLoads) if (left.GetValueOrDefault(Key(l)) > 0) left[Key(l)]--;
+                foreach (var l in was.PointLoads.GroupBy(Key).Select(g => g.First()).ToList())
+                {
+                    var key = Key(l);
+                    if (left.GetValueOrDefault(key) <= 0 || autos.ContainsKey(l.Pattern) || goneLoadPatterns.Any(g => key.Contains(g, StringComparison.Ordinal))) continue;
+                    if (E2kText.Value(l.Tokens, "TYPE") != "FORCE" || Joint(l.Object, l.Story) is not { } holder || now.Stories.All(st => st.Name != l.Story) || now.Point(l.Object) is null) continue;
+                    var (fv, pattern) = (new[] { "FX", "FY", "FZ", "MX", "MY", "MZ" }.Select(k => Number(l.Tokens, k) ?? 0).ToArray(), l.Pattern);
+                    for (var i = 0; i < left[key]; i++) Do($"joint {l.Object} at {l.Story}: force off in {pattern}", e => e.RemoveJointForce(holder, pattern, fv));
+                    a[key] -= left[key];
+                    removedJointLoads.Add(key);
+                }
+            }
             foreach (var l in now.PointLoads)
             {
                 if (autos.ContainsKey(l.Pattern)) continue;
@@ -1859,7 +1919,7 @@ public static partial class EdbSave
             }
             // A joint load on a story deleted goes with the story's joints (S04).
             var goneStories = was.Stories.Where(w => now.Stories.All(st => st.Name != w.Name)).Select(w => w.Name).ToHashSet(StringComparer.Ordinal);
-            foreach (var (key, n) in a) if (n > 0 && !goneStories.Contains(key.Split('|')[1]) && !goneLoadPatterns.Any(g => key.Contains(g, StringComparison.Ordinal))) No($"deleting or changing a joint load ({key})");
+            foreach (var (key, n) in a) if (n > 0 && !removedJointLoads.Contains(key) && !goneStories.Contains(key.Split('|')[1]) && !goneLoadPatterns.Any(g => key.Contains(g, StringComparison.Ordinal))) No($"deleting or changing a joint load ({key})");
         }
 
         // New rebar sizes (Define > Reinforcing Bar Sizes): a name, an area and a diameter.
@@ -2145,7 +2205,9 @@ public static partial class EdbSave
             var late = lateJoints.Count + lateFrames.Count + lateAreas.Count;
             Do($"add group {gname} ({gj.Count + lateJoints.Count} joints, {gf.Count + lateFrames.Count} frames, {ga.Count + lateAreas.Count} areas)", e =>
             {
-                if (late > 0 && !e.IsSafe20) throw new NotSupportedException($"group {gname} with objects added in the same save is not written into the .EDB by the Engine yet");
+                // Members made by this save are put in by the names their steps gave them, as members made by this save are
+                // put into a group the file has (AddToGroup below, every-button test 2026-12-06): the group's lists hold the
+                // objects' places, which those steps have made by now (0.4.115 every-option test: add_wall_stack's group).
                 string Made<T>(Dictionary<(string, string), T> made, (string, string) key) => made.TryGetValue(key, out var v) && v?.ToString() is { } n ? n
                     : throw new NotSupportedException($"group {gname}: {key.Item1} at {key.Item2} was not made in this save");
                 e.AddGroup(gname, [.. gj, .. lateJoints.Select(k => Made(newJoints, k))], [.. gf, .. lateFrames.Select(k => Made(newFrames, k))],
@@ -2956,6 +3018,12 @@ public static partial class EdbSave
     static List<double> AreaModifiers(List<List<string>> extra) => AreaModifierKeys.Select(k => Number(extra, k) ?? 1).ToList();
 
     static List<double> FrameModifiers(List<List<string>> extra) => FrameModifierKeys.Select(k => Number(extra, k) ?? 1).ToList();
+
+    /// <summary>A new beam's end offsets of the user's (a copy of a beam that has them: Replicate, 0.4.115 every-option
+    /// test), set as on a beam the file has (SetEndOffsets, 133 of series 3); null when it keeps the automatic ones.</summary>
+    static (double I, double J, double Rigid)? UserOffsets(LineAssign a) =>
+        Number(a.Extra, "LENGTHOFFI") is null && Number(a.Extra, "LENGTHOFFJ") is null && Number(a.Extra, "RIGIDZONE") is null ? null
+            : (Number(a.Extra, "LENGTHOFFI") ?? 0, Number(a.Extra, "LENGTHOFFJ") ?? 0, Number(a.Extra, "RIGIDZONE") ?? 0);
 
     static double? Number(List<List<string>> extra, string key) => E2kText.Value(extra.SelectMany(l => l).ToList(), key) is { } v && E2kText.TryNumber(v, out var d) ? d : null;
     static double? Number(List<string> tokens, string key) => E2kText.Value(tokens, key) is { } v && E2kText.TryNumber(v, out var d) ? d : null;

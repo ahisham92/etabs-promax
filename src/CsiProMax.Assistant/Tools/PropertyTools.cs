@@ -433,6 +433,13 @@ public static class PropertyTools
                 if (oi is { } a1) PropertyDefs.Put(x.Extra, "LENGTHOFFI", E2k.E2kText.Number(a1));
                 if (oj is { } a2) PropertyDefs.Put(x.Extra, "LENGTHOFFJ", E2k.E2kText.Number(a2));
                 if (rz is { } r) PropertyDefs.Put(x.Extra, "RIGIDZONE", E2k.E2kText.Number(r));
+                // User end offsets are both ends at once in the program (Assign > Frame > End Length Offsets, its User
+                // Defined Lengths): one end or the rigid zone factor given, the other end is kept as it was or 0, as the
+                // program's own text then says LENGTHOFFI 1 LENGTHOFFJ 0 (0.4.115 every-option test: offset_i, offset_j and
+                // rigid_zone read back with the other end's 0 and were refused).
+                if ((oi ?? oj ?? rz) is not null)
+                    foreach (var w in new[] { "LENGTHOFFI", "LENGTHOFFJ" })
+                        if (PropertyDefs.Value(x.Extra, w) is null) PropertyDefs.Put(x.Extra, w, "0");
                 // SAP2000's own end offset row kept from the file is written in place of the one made from the model
                 // (SapObjectTables.AlsoNative): an end offset assigned here goes in the model's row, so the kept one goes
                 // (assign_frame_data on D19011 frame 41 wrote nothing, every-command test 2026-12-06).
