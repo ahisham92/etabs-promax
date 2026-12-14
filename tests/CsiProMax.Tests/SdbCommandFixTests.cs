@@ -318,6 +318,35 @@ static class SdbCommandFixTests
             finally { File.Delete(work); }
         });
 
+        // SAP2000's girder tiles (P10 2026-12-14 pictures): Hybrid U, Precast Super-T and Precast Box keep their own rows
+        // ("12 - Hybrid Steel U Section", "17 - PCC Super-T", "18 - PCC Box Girder") beside the General row, in SAP2000's words.
+        yield return ($"sdb commands: the Hybrid U, Super-T and Box girder rows keep SAP2000's words and {Path.GetFileName(model)} refuses them by name", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            Check(html.Contains("[\"Hybrid U\", \"Sap Hybrid U Girder\"]") && html.Contains("[\"Precast Super-T\", \"Sap PC Conc Super-T Girder\"], [\"Precast Box\", \"Sap PC Conc Box Girder\"]")
+                && html.Contains("\"Web Spacing at Top (CL to CL)\"") && html.Contains("\"Lip (Web CL to Flange Edge)\"") && html.Contains("\"Right Web Thickness (twr)\"") && html.Contains("Define BLmax and BRmax"), "the girder tiles are not open");
+            var work = Path.Combine(Path.GetTempPath(), "cpm-gird-" + Guid.NewGuid().ToString("N")[..8] + ".sdb");
+            File.Copy(model, work);
+            try
+            {
+                var engine = new OfflineEtabs();
+                engine.Replace((ProgramModelOpen.ReadItself(work) ?? throw new Exception("not read")).Model, "");
+                var steel = engine.Model.Materials.First(m => !m.IsConcrete).Name;
+                void Rows(string table, string name, Dictionary<string, object> row) =>
+                    HandModel.Tools["define_table_rows"].Invoke(JsonDocument.Parse(JsonSerializer.Serialize(new { table, name, rows = new[] { row } })).RootElement, engine);
+                Rows(DefineTables.SapFrameGeneral, "CPM-HYU", new() { ["Material"] = steel, ["Shape"] = "Hybrid U Girder", ["t3"] = "1.3208", ["t2"] = "2.0066", ["Area"] = "0.16378170336684744", ["TorsConst"] = "9.793597065137193E-05", ["I33"] = "0.047096928927525344", ["I22"] = "0.06427039463950059" });
+                Rows("Frame Section Properties 12 - Hybrid Steel U Section", "CPM-HYU", new() { ["WebMat"] = steel, ["TFMat"] = steel, ["BFMat"] = steel, ["D1"] = "1.2192", ["B1"] = "1.6256", ["B2"] = "1.2192", ["B3"] = "0.381", ["B4"] = "0.0381", ["tw"] = "0.0254", ["tf"] = "0.0508", ["tfb"] = "0.0508" });
+                var text = CsiProMax.S2k.S2kWriter.Write(engine.Model).Text;
+                Check(text.Contains("Shape=\"Hybrid U Girder\"") && text.Contains("SectionName=CPM-HYU   WebMat=" + steel), "the .s2k has no Hybrid U rows");
+                var before = File.ReadAllBytes(work);
+                string said;
+                try { said = engine.SaveIntoOpenedFile() ?? ""; } catch (Exception e) { said = e.Message; }
+                Check(!said.StartsWith("Saved", StringComparison.Ordinal) && said.Contains("CPM-HYU"), "not refused by name: " + said);
+                Check(File.ReadAllBytes(work).SequenceEqual(before), "the .SDB changed after a refusal");
+            }
+            finally { File.Delete(work); }
+        });
+
         // SAP2000's None section (Assign > Frame Sections / Area Sections) written into the .SDB as SAP2000 26.3 saved frame
         // 1011 and area 62 (P1 beside P01, 2026-12-14): place 0; the frame's design procedure No Design.
         yield return ($"sdb commands: SAP2000's None section on a frame and an area is written into {Path.GetFileName(model)} and read back as SAP2000 saved it", () =>
