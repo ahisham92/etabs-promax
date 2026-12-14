@@ -30,8 +30,8 @@ public static class HandTools
             """{"type":"object","required":["grids"],"properties":{"grids":{"type":"array","items":{"type":"object","required":["label","direction","coordinate"],"properties":{"label":{"type":"string"},"direction":{"type":"string","enum":["X","Y"]},"coordinate":{"type":"number"},"visible":{"type":"boolean","description":"Default true."},"bubble":{"type":"string","enum":["End","Start"],"description":"Bubble Location; default End for X lines, Start for Y lines."}}}},"system_name":{"type":"string","description":"The grid system's name."},"bubble_size":{"type":"number"}}}""",
             Ask.Changes, DefineGrids, a => "Change the grid data"),
         new("define_grid_system",
-            "Adds, copies, changes or deletes a grid system as Define > Grid System Data does (Add New, Add Copy, Modify, Delete): a cartesian system with its origin (origin_x, origin_y in the model's length), rotation (degrees, counterclockwise), bubble size and the stories it shows on (top_story and bottom_story; both left out or null: all stories). 'copy_of' copies another system's settings and grid lines. 'grids' sets the system's lines as define_grids does; 'reference_planes' and 'reference_points' set its reference planes (z, label) and points (x, y). The model's first grid system cannot be deleted; its lines are also define_grids'.",
-            """{"type":"object","required":["name"],"properties":{"name":{"type":"string"},"type":{"type":"string","enum":["Cartesian"],"description":"Cartesian only: no saved model holds a cylindrical system yet."},"copy_of":{"type":"string","description":"Add Copy: the system to copy (settings and grid lines)."},"delete":{"type":"boolean"},"origin_x":{"type":"number"},"origin_y":{"type":"number"},"rotation":{"type":"number","description":"Degrees, counterclockwise."},"bubble_size":{"type":"number"},"top_story":{"type":["string","null"]},"bottom_story":{"type":["string","null"]},"grids":{"type":"array","items":{"type":"object","required":["label","direction","coordinate"],"properties":{"label":{"type":"string"},"direction":{"type":"string","enum":["X","Y"]},"coordinate":{"type":"number"},"visible":{"type":"boolean","description":"Default true."},"bubble":{"type":"string","enum":["End","Start"],"description":"Default End for X lines, Start for Y lines."}}}},"reference_planes":{"type":"array","items":{"type":"object","required":["z"],"properties":{"z":{"type":"number"},"label":{"type":"string"},"visible":{"type":"boolean"}}}},"reference_points":{"type":"array","items":{"type":"object","required":["x","y"],"properties":{"x":{"type":"number"},"y":{"type":"number"},"visible":{"type":"boolean"}}}}}}""",
+            "Adds, copies, changes or deletes a grid system as Define > Grid System Data does (Add New, Add Copy, Modify, Delete): a cartesian or cylindrical system with its origin (origin_x, origin_y in the model's length), rotation (degrees, counterclockwise), bubble size and the stories it shows on (top_story and bottom_story; both left out or null: all stories). 'copy_of' copies another system's settings and grid lines. 'grids' sets the system's lines as define_grids does; 'reference_planes' and 'reference_points' set its reference planes (z, label) and points (x, y). The model's first grid system cannot be deleted; its lines are also define_grids'.",
+            """{"type":"object","required":["name"],"properties":{"name":{"type":"string"},"type":{"type":"string","enum":["Cartesian","Cylindrical"],"description":"For a new system; default Cartesian. A cylindrical system's lines are R (radius) and T (angle, degrees)."},"copy_of":{"type":"string","description":"Add Copy: the system to copy (settings and grid lines)."},"delete":{"type":"boolean"},"origin_x":{"type":"number"},"origin_y":{"type":"number"},"rotation":{"type":"number","description":"Degrees, counterclockwise."},"bubble_size":{"type":"number"},"top_story":{"type":["string","null"]},"bottom_story":{"type":["string","null"]},"grids":{"type":"array","items":{"type":"object","required":["label","direction","coordinate"],"properties":{"label":{"type":"string"},"direction":{"type":"string","enum":["X","Y","R","T"],"description":"X and Y in a cartesian system; R (radius) and T (angle in degrees) in a cylindrical one."},"coordinate":{"type":"number"},"visible":{"type":"boolean","description":"Default true."},"bubble":{"type":"string","enum":["End","Start"],"description":"Default Start for Y lines, End for the others."}}}},"reference_planes":{"type":"array","items":{"type":"object","required":["z"],"properties":{"z":{"type":"number"},"label":{"type":"string"},"visible":{"type":"boolean"}}}},"reference_points":{"type":"array","items":{"type":"object","required":["x","y"],"properties":{"x":{"type":"number"},"y":{"type":"number"},"visible":{"type":"boolean"}}}}}}""",
             Ask.Changes, DefineGridSystem, a => a.TryGetProperty("delete", out var d) && d.ValueKind == JsonValueKind.True ? $"Delete the grid system {Text(a, "name")}" : $"Define the grid system {Text(a, "name")}"),
         new("define_material",
             "Adds a concrete material, or changes one ('was': its name now): fc, modulus of elasticity, unit weight and Poisson's ratio in the model's units.",
@@ -300,8 +300,8 @@ public static class HandTools
             throw new ToolInputException("Grid systems with an origin, rotation and story range are ETABS's (Define > Grid System Data)."); // ETABS itself
         var name = Need(a, "name");
         if (name.Contains('"')) throw new ToolInputException("A grid system's name cannot hold a double quote.");
-        if (Opt(a, "type") is { } type && !type.Equals("Cartesian", StringComparison.OrdinalIgnoreCase))
-            throw new ToolInputException($"A {type} grid system is not written yet: no saved model holds one. Cartesian only.");
+        var wanted = Opt(a, "type")?.ToUpperInvariant();
+        if (wanted is not (null or "CARTESIAN" or "CYLINDRICAL")) throw new ToolInputException($"A grid system is Cartesian or Cylindrical, not {Opt(a, "type")}.");
         var delete = a.TryGetProperty("delete", out var del) && del.ValueKind == JsonValueKind.True;
         return link.Edit(m =>
         {
@@ -330,7 +330,11 @@ public static class HandTools
                         m.Grids.Add(new GridLine { Label = g.Label, Direction = g.Direction, Coordinate = g.Coordinate, System = name, Extra = [.. g.Extra] });
                 }
                 def = new GridSystemDef { Name = name, Extra = [.. from] };
-                if (Opt(a, "copy_of") is null) foreach (var k in new[] { "UX", "UY", "RZ", "TOPSTORY", "BOTTOMSTORY" }) StoryGridOptions.Set(def.Extra, k, null);
+                if (Opt(a, "copy_of") is null)
+                {
+                    foreach (var k in new[] { "UX", "UY", "RZ", "TOPSTORY", "BOTTOMSTORY" }) StoryGridOptions.Set(def.Extra, k, null);
+                    StoryGridOptions.Set(def.Extra, "TYPE", wanted ?? "CARTESIAN");
+                }
                 m.MoreGridSystems.Add(def);
                 extra = def.Extra;
             }
@@ -348,7 +352,9 @@ public static class HandTools
                 if (t < u) throw new ToolInputException($"The top story {top} is below the bottom story {bottom}.");
                 if (t == stories.Count - 1 && u == 0) top = bottom = null;
             }
-            var typeWords = StoryGridOptions.Get(extra, "TYPE") ?? "CARTESIAN";
+            var typeWords = (StoryGridOptions.Get(extra, "TYPE") ?? "CARTESIAN").ToUpperInvariant();
+            if (wanted is not null && wanted != typeWords) throw new ToolInputException($"{name} is {typeWords.ToLowerInvariant()}: a system keeps its type, so add a new one.");
+            var cylindrical = typeWords == "CYLINDRICAL";
             var words = new List<string> { "TYPE", E2kText.Quote(typeWords) };
             if (ux != 0 || uy != 0 || rz != 0) words.AddRange(["UX", N(ux), "UY", N(uy), "RZ", N(rz)]);
             if (bubble > 0) words.AddRange(["BUBBLESIZE", N(bubble)]);
@@ -359,11 +365,12 @@ public static class HandTools
             {
                 var rows = gridsEl.EnumerateArray().Select(g => (Label: Need(g, "label"), Dir: Need(g, "direction").ToUpperInvariant(), At: NeedNum(g, "coordinate"),
                     Visible: g.TryGetProperty("visible", out var v) && v.ValueKind is JsonValueKind.True or JsonValueKind.False ? v.GetBoolean() : true, Bubble: Opt(g, "bubble"))).ToList();
-                if (rows.FirstOrDefault(r => r.Dir is not ("X" or "Y")) is { Label.Length: > 0 } bad) throw new ToolInputException($"Grid {bad.Label}: the direction is X or Y.");
+                if (rows.FirstOrDefault(r => cylindrical ? r.Dir is not ("R" or "T") : r.Dir is not ("X" or "Y")) is { Label.Length: > 0 } bad)
+                    throw new ToolInputException($"Grid {bad.Label}: the direction is {(cylindrical ? "R or T in a cylindrical" : "X or Y in a cartesian")} system.");
                 if (rows.GroupBy(r => r.Label + "|" + r.Dir, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1) is { } twice) throw new ToolInputException($"Two grid lines are labelled '{twice.Key.Split('|')[0]}'.");
                 if (rows.FirstOrDefault(r => r.Label.Contains('"')) is { Label.Length: > 0 } quoted) throw new ToolInputException($"Grid {quoted.Label}: a grid label cannot hold a double quote.");
                 m.Grids.RemoveAll(g => first ? IsFirstSystem(m, g) : g.System == name);
-                foreach (var r in rows.OrderBy(r => r.Dir, StringComparer.Ordinal))
+                foreach (var r in rows.OrderBy(r => r.Dir is "X" or "R" ? 0 : 1))
                 {
                     var line = new GridLine { Label = r.Label, Direction = r.Dir, Coordinate = r.At, System = first ? null : name };
                     StoryGridOptions.SetGrid(line, r.Visible, r.Bubble ?? (r.Dir == "Y" ? "Start" : "End"));

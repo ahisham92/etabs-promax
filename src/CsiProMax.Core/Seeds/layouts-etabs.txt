@@ -32,7 +32,7 @@ Guide@2: s:Name s x72 i:Colour x20
 Tower@3: s:Guid s:Name b i:Colour b L(b) i i L(o) i L(o)
 StoryDiaphragm@1: i b L(i)
 Story@3: s:Guid s:Name i d:Height d:Elevation b i i L(i) L(i) L(d)*11 L(o) x10
-GridSystem@2: s:Name b s:Guid i i i i L(o) L(o) L(o) x48 d:Bubble i:Colour i i i d d d b M(d) x5 i L(o) L(b) i i i:PlaneCount L(o):ReferencePlanes i:PointCount L(o):ReferencePoints i L(o) i i b   # planes and points: E4 of 2026-12-14 (G1: CPM-PL at Z 5000, point 1000,2000)
+GridSystem@2: s:Name b s:Guid i i i i L(o) L(o) L(o) x48 d:Bubble i:Colour i i i d d d b M(d) i:GeneralCount L(o):GeneralGuides i L(o) L(b) i i i:PlaneCount L(o):ReferencePlanes i:PointCount L(o):ReferencePoints i L(o) i i b   # planes and points: E4 of 2026-12-14 (G1: CPM-PL at Z 5000, point 1000,2000); general grid lines (GENGRID) after the turn: E7 (G2: GG1)
 GridLine@3: s:Name i i i i i d i i i i:Colour d*8 b b
 GridPoint@1: s s i*6 d*5 b
 GridArea@1: s i*5 L(d) L(d) L(d) L(i) L(d) L(d) b

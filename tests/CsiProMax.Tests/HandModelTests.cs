@@ -267,7 +267,12 @@ static class HandModelTests
             Ok(m, "define_grid_system", """{"name":"G3","delete":true}""");
             Check(m.Model.MoreGridSystems.All(g => g.Name != "G3") && m.Model.Grids.All(g => g.System != "G3"), "G3 deleted with its lines");
             Check(Error(m, "define_grid_system", $$"""{"name":"{{g1}}","delete":true}""").Contains("first grid system"), "the first system stays");
-            Check(Error(m, "define_grid_system", """{"name":"G4","type":"Cylindrical"}""").Contains("Cartesian only"), "cylindrical refused");
+            // A cylindrical system as E7's G4: R lines and T lines in degrees, bubbles at the end.
+            Ok(m, "define_grid_system", """{"name":"G4","type":"Cylindrical","grids":[{"label":"A","direction":"R","coordinate":0},{"label":"B","direction":"R","coordinate":6},{"label":"4","direction":"T","coordinate":0},{"label":"3","direction":"T","coordinate":30}]}""");
+            Equal("TYPE \"CYLINDRICAL\"", string.Join(" ", m.Model.MoreGridSystems.Single(g => g.Name == "G4").Extra.Take(2)), "G4 cylindrical");
+            Equal("A:R:End,B:R:End,4:T:End,3:T:End", string.Join(",", m.Model.Grids.Where(g => g.System == "G4").Select(g => $"{g.Label}:{g.Direction}:{StoryGridOptions.Bubble(g)}")), "G4's lines");
+            Check(Error(m, "define_grid_system", """{"name":"G5","type":"Cylindrical","grids":[{"label":"A","direction":"X","coordinate":0}]}""").Contains("R or T"), "X lines refused in a cylindrical system");
+            Check(Error(m, "define_grid_system", """{"name":"G4","type":"Cartesian"}""").Contains("keeps its type"), "a system keeps its type");
         });
 
         yield return ("hand model: materials and sections are added, changed, renamed and deleted the way SAP2000's forms do", () =>

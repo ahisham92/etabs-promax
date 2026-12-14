@@ -50,12 +50,30 @@ static class EdbSmallSampleTests
             var theirs = new RecordReader(f4.Data, RecordLayouts.Shipped("ETABS"), RecordCoverage.FormatVersion(f4)).ReadSection(1, (int)f4.Sections![0], (int)f4.Sections[1]).Items![35].Items!;
             static string D(Value v) => v.Name is "Guid" || v.Kind == Kind.Text && Guid.TryParse(v.Text, out _) ? "" : $"{v.Kind}:{v.Number}:{Convert.ToHexString(v.Bytes)}[{string.Join(",", (v.Items ?? []).Select(D))}]";
             Check(ours.Count == 3, "three systems");
-            // Fields 22, 23 and 32 are what ETABS draws, rebuilt by it (left as they were for a moved line, series 3's 166).
+            // Fields 23, 24 and 33 are what ETABS draws, rebuilt by it (left as they were for a moved line, series 3's 166).
             for (var s = 0; s < 3; s++)
                 for (var i = 0; i < theirs[s].Items!.Count; i++)
-                    if (i is not (22 or 23 or 32)) Check(D(ours[s].Items![i]) == D(theirs[s].Items![i]), $"G{s + 1} field {i} differs from ETABS's E4");
+                    if (i is not (23 or 24 or 33)) Check(D(ours[s].Items![i]) == D(theirs[s].Items![i]), $"G{s + 1} field {i} differs from ETABS's E4");
             var lines = EdbModel.E2k(back).Split('\n').Select(l => string.Join(" ", l.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))).ToList();
             foreach (var want in File.ReadAllLines(Path.Combine(samples, "grid-systems", "E4.e2k")).SkipWhile(l => !l.StartsWith("$ GRIDS")).Skip(1).TakeWhile(l => l.Trim().Length > 0))
+                Check(lines.Contains(string.Join(" ", want.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))), "not read back as ETABS wrote it: " + want.Trim());
+        });
+        if (File.Exists(Path.Combine(samples, "grid-systems", "E7.EDB")))
+        yield return ("edb edits: a cylindrical grid system with R and T lines is ETABS's own G4 of E7 (2026-12-14)", () =>
+        {
+            var m = Open(Path.Combine(samples, "grid-systems", "00-base.EDB"));
+            var e = new EdbEdits(m);
+            e.AddGridSystem("G4", null, cylindrical: true);
+            foreach (var (d, l, c) in new[] { ("R", "A", 0.0), ("R", "B", 6000), ("R", "C", 12000), ("R", "D", 18000), ("T", "4", 0), ("T", "3", 30), ("T", "2", 60), ("T", "1", 90) }) e.AddGridLine("G4", d, l, c, true, true);
+            var back = ProgramFile.Read(m.Write());
+            var ours = ProgramModel.Open(back).Section(1).Items![35].Items!.Single(g => g.Field("Name")!.Text == "G4");
+            var f7 = ProgramFile.Read(File.ReadAllBytes(Path.Combine(samples, "grid-systems", "E7.EDB")));
+            var theirs = new RecordReader(f7.Data, RecordLayouts.Shipped("ETABS"), RecordCoverage.FormatVersion(f7)).ReadSection(1, (int)f7.Sections![0], (int)f7.Sections[1]).Items![35].Items!.Single(g => g.Field("Name")!.Text == "G4");
+            static string D(Value v) => v.Name is "Guid" || v.Kind == Kind.Text && Guid.TryParse(v.Text, out _) ? "" : $"{v.Kind}:{v.Number}:{Convert.ToHexString(v.Bytes)}[{string.Join(",", (v.Items ?? []).Select(D))}]";
+            for (var i = 0; i < theirs.Items!.Count; i++)
+                if (i is not (23 or 24 or 33)) Check(D(ours.Items![i]) == D(theirs.Items![i]), $"G4 field {i} differs from ETABS's E7");
+            var lines = EdbModel.E2k(back).Split('\n').Select(l => string.Join(" ", l.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))).ToList();
+            foreach (var want in File.ReadAllLines(Path.Combine(samples, "grid-systems", "E7.e2k")).Where(l => l.Contains("\"G4\"")))
                 Check(lines.Contains(string.Join(" ", want.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))), "not read back as ETABS wrote it: " + want.Trim());
         });
         if (File.Exists(Path.Combine(samples, "joint-moves", "M03-beam-end-reconnected.EDB")))

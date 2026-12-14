@@ -4,7 +4,8 @@ using CsiProMax.Model;
 namespace CsiProMax.ProgramFiles;
 
 /// <summary>
-/// Grid systems in the .EDB (forms thread 2026-12-14, Define > Grid System Data): a new system, a copy of one, a system
+/// Grid systems in the .EDB (forms thread 2026-12-14, Define > Grid System Data): a new system (cartesian, or cylindrical
+/// as E7's G4), a copy of one, a system
 /// deleted, and a system's origin, rotation, bubble size and story range (GRIDSYSTEM UX, UY, RZ, BUBBLESIZE, TOPSTORY,
 /// BOTTOMSTORY, as ETABS's E4 .e2k of 2026-12-14 wrote them), written by EdbEdits.Grids. The lines of a new system are
 /// added after it by GridPlan, unless the system is a copy of one the file has (the same lines): then the copy brings them.
@@ -41,15 +42,17 @@ public static partial class EdbSave
         {
             var unknown = extra.Where((t, i) => i % 2 == 0 && !GridSystemWords.Contains(t.ToUpperInvariant())).ToList();
             if (unknown.Count > 0 || extra.Count % 2 != 0) { No($"grid system {name} words {string.Join(" ", extra)}"); continue; }
-            if (!string.Equals(Word(extra, "TYPE") ?? "CARTESIAN", "CARTESIAN", StringComparison.OrdinalIgnoreCase)) { No($"grid system {name} of type {Word(extra, "TYPE")} (no save holds a cylindrical one)"); continue; }
+            var type = (Word(extra, "TYPE") ?? "CARTESIAN").ToUpperInvariant();
+            if (type is not ("CARTESIAN" or "CYLINDRICAL")) { No($"grid system {name} of type {type}"); continue; }
             var old = a.FirstOrDefault(x => x.Name == name);
+            if (old.Name is not null && (Word(old.Extra, "TYPE") ?? "CARTESIAN").ToUpperInvariant() != type) { No($"grid system {name} made {type.ToLowerInvariant()} (ETABS keeps a system's type; add a new one)"); continue; }
             if (old.Name is null)
             {
                 // A copy: the same lines as a system the file has (ETABS's Add Copy, G3 of E4).
                 var lines = GridLinesKey(now, name, false);
                 var like = a.Select((x, i) => (x.Name, i)).FirstOrDefault(x => lines.Length > 0 && GridLinesKey(was, x.Name, x.i == 0) == lines).Name;
                 if (like is not null) { Do($"add grid system {name} as a copy of {like}", e => e.AddGridSystem(name, like)); handled.Add(name); }
-                else Do($"add grid system {name}", e => e.AddGridSystem(name));
+                else Do($"add {type.ToLowerInvariant()} grid system {name}", e => e.AddGridSystem(name, null, type == "CYLINDRICAL"));
                 old = (name, like is null ? [] : a.First(x => x.Name == like).Extra);
             }
             olds[name] = old.Extra;

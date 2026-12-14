@@ -2695,7 +2695,7 @@ public static partial class EdbSave
             var name = $"grid line {label} ({dir}{(system.Length > 0 ? " of " + system : "")})";
             if (!after.Add(key)) { No($"a second {name}"); continue; }
             var (end, visible, known) = Bubble(g);
-            if (!known || dir is not ("X" or "Y")) { No(name); continue; }
+            if (!known || dir is not ("X" or "Y" or "R" or "T")) { No(name); continue; }
             var sys = system.Length > 0 ? system : null;
             var at = g.Coordinate;
             if (!before.TryGetValue(key, out var old))

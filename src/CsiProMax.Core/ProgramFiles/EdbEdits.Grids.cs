@@ -30,11 +30,13 @@ public sealed partial class EdbEdits
         return systems.FirstOrDefault(g => g.Field("Name")!.Text == system) ?? throw new InvalidDataException($"The model has no grid system {system}.");
     }
 
+    // A cylindrical system keeps its R lines (radii) where a cartesian one has X and its T lines (angles, degrees) where
+    // it has Y (G4 of E7, 2026-12-14).
     static (int List, int Count) GridListOf(string direction) => direction.ToUpperInvariant() switch
     {
-        "X" => (GridXList, GridXCount),
-        "Y" => (GridYList, GridYCount),
-        _ => throw Refused($"a grid line of direction {direction}; only X and Y lines of a cartesian system are written"),
+        "X" or "R" => (GridXList, GridXCount),
+        "Y" or "T" => (GridYList, GridYCount),
+        _ => throw Refused($"a grid line of direction {direction}; X and Y lines of a cartesian system and R and T lines of a cylindrical one are written"),
     };
 
     /// <summary>The grid lines of the model's one grid system, X lines then Y lines, each with the place of its count
@@ -51,6 +53,9 @@ public sealed partial class EdbEdits
     {
         var g = GridSystem(system);
         var (list, count) = GridListOf(direction);
+        var cylindrical = g.Items![GridSystemType].Number == 2;
+        if (cylindrical != direction.ToUpperInvariant() is "R" or "T")
+            throw Refused($"a {direction} grid line in {(cylindrical ? "cylindrical" : "cartesian")} grid system {g.Field("Name")!.Text}");
         var lines = g.Items![list].Items ?? [];
         return (g, lines, count);
     }
@@ -108,7 +113,8 @@ public sealed partial class EdbEdits
             ?? throw NoTemplate($"a grid line of {g.Field("Name")!.Text}");
         // A line of the other direction, or the system's own guide, has its bubble where that kind has it: the X lines'
         // at the end and the Y lines' at the start, as ETABS gave them (00-base).
-        bubbleAtEnd ??= lines.Contains(template) ? null : direction.Equals("X", StringComparison.OrdinalIgnoreCase);
+        // A cylindrical system's R and T lines both have theirs at the end (E7's G4).
+        bubbleAtEnd ??= lines.Contains(template) ? null : !direction.Equals("Y", StringComparison.OrdinalIgnoreCase);
         AppendGuide(g, lines, count, template, id, ordinate, bubbleAtEnd, visible);
     }
 
@@ -486,23 +492,23 @@ public sealed partial class EdbEdits
 /// </summary>
 public sealed partial class EdbEdits
 {
-    const int GridSystemPlace = 10, GridSystemTurn = 20, GridSystemDrawnCount = 22, GridSystemDrawn = 23, GridSystemDrawing = 32;
+    const int GridSystemPlace = 10, GridSystemTurn = 20, GridSystemGeneralCount = 21, GridSystemGeneral = 22, GridSystemDrawnCount = 23, GridSystemDrawn = 24, GridSystemDrawing = 33, GridSystemType = 3;
 
     /// <summary>Adds a cartesian grid system: a copy of <paramref name="copyOf"/> with all its lines (ETABS's Add Copy, G3),
     /// or, for null, an empty one (Quick Start's G2 before its lines, which AddGridLine then gives it). Its origin and
     /// rotation are set after (SetGridSystemPlace); a copy keeps the original's.</summary>
-    public void AddGridSystem(string name, string? copyOf = null)
+    public void AddGridSystem(string name, string? copyOf = null, bool cylindrical = false)
     {
         var systems = GridSystems();
         if (systems.Any(g => g.Field("Name")!.Text == name)) throw Refused($"a second grid system {name}");
         var from = copyOf is null ? systems[0] : GridSystem(copyOf);
-        if (I(from, 3) != 1) throw Refused($"a copy of grid system {from.Field("Name")!.Text}, which is not cartesian (no save holds a cylindrical one)");
+        if (I(from, GridSystemType) is not (1 or 2)) throw Refused($"a copy of grid system {from.Field("Name")!.Text}, of type {I(from, GridSystemType)} (1 cartesian and 2 cylindrical are known)");
         var copy = from.Clone();
         SetText(copy.Items![0], name);
         SetText(copy.Field("Guid")!, Guid.NewGuid().ToString("D"));
         // Each line keeps one GUID in both its lists (field 7 or 8 and the drawn copy in 23), as ETABS's G3 had new ones.
         var guids = new Dictionary<string, string>();
-        foreach (var list in new[] { GridXList, GridYList, GridOtherList, GridSystemDrawn })
+        foreach (var list in new[] { GridXList, GridYList, GridOtherList, GridSystemGeneral, GridSystemDrawn })
             foreach (var guide in copy.Items[list].Items ?? [])
                 if (IsGuide(guide))
                 {
@@ -518,8 +524,12 @@ public sealed partial class EdbEdits
         foreach (var point in copy.Items[GridSystemDrawing].All("GridPoint")) if (point.Items is { Count: > 2 } f) f[2].Number = number;
         if (copyOf is null)
         {
-            // A new system, as G2: no lines, planes or points yet, field 1 and fields 13, 14, 16 and 17 zero, all stories.
+            // A new system, as G2 (cartesian) and G4 (cylindrical, E7): no lines, planes or points yet, field 1 and fields
+            // 13, 14, 16 and 17 zero, all stories; field 3 its type, 2 for cylindrical.
             copy.Items[1].Number = 0;
+            copy.Items[GridSystemType].Number = cylindrical ? 2 : 1;
+            copy.Items[GridSystemGeneralCount].Number = 0;
+            copy.Items[GridSystemGeneral].Items = null;
             foreach (var (list, count) in new[] { (GridXList, GridXCount), (GridYList, GridYCount) }) { copy.Items[list].Items = null; copy.Items[count].Number = 0; }
             copy.Items[GridSystemDrawnCount].Number = 0;
             copy.Items[GridSystemDrawn].Items = null;
