@@ -299,6 +299,7 @@ static class SdbCommandFixTests
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
             Check(html.Contains("[\"I Section\", \"Sap Cold Formed I\"], [\"Tee Section\", \"Sap Cold Formed T\"], [\"Angle Section\", \"Sap Cold Formed L\"], [\"Box section\", \"Sap Cold Formed Box\"], [\"Pipe section\", \"Sap Cold Formed Pipe\"]") && html.Contains("\"Half Top Flange Width (B)\"") && html.Contains("\"Lip Depth (d)\"") && html.Contains("title: \"Cold Formed Pipe Section\"") && html.Contains("\"Outside Diameter (D)\""), "the Cold Formed Pipe and Box tiles are not open");
+            Check(html.Contains("if (spec.dimsOf) return formError(d, `${name} is not written"), "the Cold Formed forms write estimated properties (exact or refused)");
             var work = Path.Combine(Path.GetTempPath(), "cpm-cf-" + Guid.NewGuid().ToString("N")[..8] + ".sdb");
             File.Copy(model, work);
             try
@@ -326,6 +327,7 @@ static class SdbCommandFixTests
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
             Check(html.Contains("[\"Hybrid U\", \"Sap Hybrid U Girder\"]") && html.Contains("[\"Precast Super-T\", \"Sap PC Conc Super-T Girder\"], [\"Precast Box\", \"Sap PC Conc Box Girder\"]")
                 && html.Contains("\"Web Spacing at Top (CL to CL)\"") && html.Contains("\"Lip (Web CL to Flange Edge)\"") && html.Contains("\"Right Web Thickness (twr)\"") && html.Contains("Define BLmax and BRmax"), "the girder tiles are not open");
+            Check(html.Contains("const sapGirderRefused = true;") && html.Contains("if (sapGirderRefused) return formError(d, `${name} is not written"), "the girder forms write estimated properties (exact or refused)");
             var work = Path.Combine(Path.GetTempPath(), "cpm-gird-" + Guid.NewGuid().ToString("N")[..8] + ".sdb");
             File.Copy(model, work);
             try

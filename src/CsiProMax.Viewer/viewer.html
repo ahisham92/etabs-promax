@@ -18738,6 +18738,8 @@ async function hmSapRowSection(row, after, copy, kind) {
       if (!material) return formError(d, "Define a material first (the + beside Material)."), false;
       for (const [f, l] of spec.dims) if (f === "Radius" ? !(v[f] >= 0) : !(v[f] > 0)) return formError(d, l.replace(/\s+\(.*$/, "") + (f === "Radius" ? " needs a number, 0 or more." : " needs a number above 0.")), false;
       if (kind === "Pipe" && 2 * v.tw >= v.t3) return formError(d, "The pipe wall is thicker than the radius."), false;
+      // Exact or refused (Ahmed 2026-12-14): a cold formed shape's properties come from an Engine shape near it, not SAP2000's own.
+      if (spec.dimsOf) return formError(d, `${name} is not written: the Engine does not yet have SAP2000's exact properties for a ${spec.title}. Define it in SAP2000 itself for now.`), false;
       if (kind === "Trapezoidal" && Math.max(v.t2, v.t2b) / Math.min(v.t2, v.t2b) > 1e3) return formError(d, "The top and bottom widths are too far apart."), false;
       (async () => {
         const out = {Material: material, Shape: kind, ...Object.fromEntries(Object.entries(v).map(([k, x]) => [k, String(x)])), Color: color, Notes: notes};
@@ -18862,8 +18864,9 @@ async function hmSapJoist(row, after, copy) {
 // Super-T, Concrete Precast Box). Each keeps its own row as SAP2000 saved it ("12 - Hybrid Steel U Section",
 // "17 - PCC Super-T", "18 - PCC Box Girder") and a "01 - General" row with Shape "Hybrid U Girder", "PC Conc Super-T
 // Girder" or "PC Conc Box Girder". The Hybrid U and Box outlines match SAP2000's own P10 values exactly (area, I33, I22,
-// centroid, so the section moduli and radii too); their J, shear areas and plastic moduli are the Engine's estimates,
-// and the Super-T outline is the Engine's reading of the picture (area 3%, I33 11% from P10): estimates the program may recompute.
+// centroid, so the section moduli and radii too); their J, shear areas and plastic moduli are not SAP2000's yet, and the
+// Super-T outline is only a reading of the picture, so OK refuses all three by name until they are exact (sapGirderRefused).
+const sapGirderRefused = true;
 const sapGirders = {
   "Hybrid U Girder": {title: "Built Up Hybrid U-Section", table: "Frame Section Properties 12 - Hybrid Steel U Section", color: "Cyan", steel: true,
     groups: [["Web Data", "WebMat", "Material (Base)", [["D1", "Vertical Clear Depth", 1.2192], ["tw", "Thickness", 0.0254], ["B1", "Web Spacing at Top (CL to CL)", 1.6256]]],
@@ -18960,6 +18963,9 @@ async function hmSapGirder(row, after, copy, kind) {
       for (const x of d.querySelectorAll("[data-k]")) { if (x.disabled) continue; const z = v[x.dataset.k]; if (!(z >= 0)) return formError(d, x.dataset.k + " needs a number, 0 or more."), false; }
       const p = sapGirderProps(kind, v, closed);
       if (!(p.A > 0) || !(p.I33 > 0) || !(p.I22 > 0)) return formError(d, "These dimensions do not make a section."), false;
+      // Exact or refused (Ahmed 2026-12-14): SAP2000 keeps every property in its General row, and the Engine does not yet
+      // have SAP2000's own torsion constant, shear areas and plastic moduli for these girders (nor the Super-T outline).
+      if (sapGirderRefused) return formError(d, `${name} is not written: the Engine does not yet have SAP2000's exact ${kind === "PC Conc Super-T Girder" ? "Super-T outline and properties" : "torsion constant, shear areas and plastic moduli"} for a ${kind}. Define it in SAP2000 itself for now.`), false;
       (async () => {
         const S = x => String(x), material = spec.groups ? matOf("mWebMat") : matOf("sM");
         const ownRow = spec.groups ? {WebMat: matOf("mWebMat"), TFMat: matOf("mTFMat"), BFMat: matOf("mBFMat")} : spec.dims ? {} : {OpenFlange: closed ? "No" : "Yes"};
@@ -18988,9 +18994,10 @@ async function hmSapGirder(row, after, copy, kind) {
   q(d, "#sNotes").onclick = () => dialog("Frame Section Property Notes", `<textarea id="nT" rows="5" maxlength="255" style="width:100%;box-sizing:border-box">${esc(notes)}</textarea><p class="kv" style="margin:4px 0 0">Note: Notes are limited to 255 characters maximum.</p>`, [["OK", n => { notes = q(n, "#nT").value; }], ["Cancel"]], {width: 420});
   q(d, "#sMod").onclick = () => hmModifiers(Object.keys(sapRowMods), mods, o => { mods = o; }, "Frame Property/Stiffness Modification Factors");
   if (!spec.steel) q(d, "#sTime").onclick = () => sapFrameTimeForm(td, null, o => { td = o; });
-  q(d, "#sProps").onclick = () => { const p = sapGirderProps(kind, dimsNow(), !!(q(d, "#sClosed") || {}).checked), L = [["Area", "Cross-section (axial) area", p.A], ["J", "Torsional constant", p.J], ["I33", "Moment of Inertia about 3 axis", p.I33], ["I22", "Moment of Inertia about 2 axis", p.I22],
-      ["As2", "Shear area in 2 direction", p.As2], ["As3", "Shear area in 3 direction", p.As3], ["S33", "Section modulus about 3 axis", Math.min(p.S33Top, p.S33Bot)], ["S22", "Section modulus about 2 axis", Math.min(p.S22Left, p.S22Right)],
-      ["Z33", "Plastic modulus about 3 axis", p.Z33], ["Z22", "Plastic modulus about 2 axis", p.Z22], ["R33", "Radius of Gyration about 3 axis", p.R33], ["R22", "Radius of Gyration about 2 axis", p.R22]];
+  if (kind === "PC Conc Super-T Girder") q(d, "#sProps").disabled = true;
+  // Only the properties that match SAP2000's own (P10): area, I, section moduli and radii of gyration.
+  q(d, "#sProps").onclick = () => { const p = sapGirderProps(kind, dimsNow(), !!(q(d, "#sClosed") || {}).checked), L = [["Area", "Cross-section (axial) area", p.A], ["I33", "Moment of Inertia about 3 axis", p.I33], ["I22", "Moment of Inertia about 2 axis", p.I22],
+      ["S33", "Section modulus about 3 axis", Math.min(p.S33Top, p.S33Bot)], ["S22", "Section modulus about 2 axis", Math.min(p.S22Left, p.S22Right)], ["R33", "Radius of Gyration about 3 axis", p.R33], ["R22", "Radius of Gyration about 2 axis", p.R22]];
     dialog("Property Data", `<div class="g2" style="grid-template-columns:auto 100px">${L.map(([, l, x]) => `<span>${esc(l)}</span><input class="grey" readonly value="${esc(sapFmt(x))}">`).join("")}</div>`, [["OK"]], {width: 420}); };
   if (!mats.length) formError(d, `Define a ${spec.steel ? "steel" : "concrete"} material first (the + beside Material).`);
   redraw(); swatch();
