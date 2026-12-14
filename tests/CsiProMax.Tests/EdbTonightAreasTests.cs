@@ -151,6 +151,30 @@ static class EdbTonightAreasTests
                     }
                     finally { File.Delete(copy); File.Delete(copy + ".1.EDB"); }
                 });
+        if (File.Exists(Path.Combine(root, "G04", "G04a.EDB")) && File.Exists(Path.Combine(root, "G04", "G04.EDB")))
+            yield return ("edb save: four floors merged into one with a user mesh is G04's floor (8 corners, 9 points, 4 quads; ETABS 23.2 Ultimate 2026-12-14)", () =>
+            {
+                var copy = Path.Combine(Path.GetTempPath(), "cpm-um-" + Guid.NewGuid().ToString("N") + ".EDB");
+                File.Copy(Path.Combine(root, "G04", "G04a.EDB"), copy);
+                try
+                {
+                    var m = EdbSave.Open(copy);
+                    var pieces = m.AreaAssigns.Where(a => a.Story == "Story2" && a.Label is "F2" or "F3" or "F4" or "F5").Select(a => (a.Label, a.Story)).OrderBy(x => x.Label).ToList();
+                    var made = UserMeshes.Merge(m, pieces);
+                    var r = EdbSave.Save(copy, m, copy + ".1.EDB");
+                    if (!r.Written) throw new Exception("not written: " + string.Join(" | ", r.Refused));
+                    var shells = ProgramModel.ReadOnly(ProgramFile.Read(copy + ".1.EDB")).Section(4).Items![2].Items!;
+                    var ours = shells.Single(x => x.Field("NumMeshPoints")!.Number > 0).Items!;
+                    var theirs = Save("G04").Section(4).Items![2].Items!.Single(x => x.Field("NumMeshPoints")!.Number > 0).Items!;
+                    var d = new List<string>();
+                    foreach (var name in new[] { "NumPoints", "NumMeshPoints", "NumMeshElements", "InsertionTop" })
+                        if (Full(ours.First(v => v.Name == name)) != Full(theirs.First(v => v.Name == name))) d.Add(name);
+                    var c = ours.FindIndex(v => v.Name == "NumMeshPoints");
+                    foreach (var k in new[] { c - 1, c + 1, c + 3 }) if (Full(ours[k]) != Full(theirs[k])) d.Add($"field {k}: {Show(ours[k])} / {Show(theirs[k])}");
+                    if (d.Count > 0) throw new Exception("differs from ETABS's: " + string.Join(", ", d));
+                }
+                finally { File.Delete(copy); File.Delete(copy + ".1.EDB"); }
+            });
     }
 
     static string Show(Value v) => v.Items is { } l ? "[" + string.Join(",", l.Take(12).Select(Show)) + (l.Count > 12 ? ",.." : "") + "]" : v.Kind is RecordLayouts.Kind.Double or RecordLayouts.Kind.Single ? v.Double.ToString("R") : v.Kind == RecordLayouts.Kind.Text ? v.Text : v.Number.ToString();

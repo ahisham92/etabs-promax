@@ -38,6 +38,22 @@ public static partial class EdbSave
         }
     }
 
+    /// <summary>A user mesh on a floor this save makes (merge_shells: the Engine's merge gives a new floor its label), of
+    /// quads only, as G04 shows one (EdbEdits.SetUserMesh).</summary>
+    static bool WritableMesh(StructuralModel was, StructuralModel now, UserMesh u) =>
+        !was.AreaAssigns.Any(a => a.Label == u.Label && a.Story == u.Story) && now.Areas.Find(a => a.Label == u.Label) is { Kind: AreaKind.Floor }
+        && u.Quads.All(q => q.Length == 4 && q.Distinct().Count() == 4) && u.Points.All(p => p.Length == 3);
+
+    static void MeshPlan(StructuralModel was, StructuralModel now, Func<string, string, string?> area, Action<string, Action<EdbEdits>> Do)
+    {
+        foreach (var u in (now.UserMeshes ?? []).Where(u => WritableMesh(was, now, u) && !(was.UserMeshes ?? []).Any(o => o.Label == u.Label && o.Story == u.Story)))
+        {
+            var (label, story, pts, quads) = (u.Label, u.Story, u.Points, u.Quads);
+            Do($"floor {label} at {story}: user mesh of {pts.Count} points, {quads.Count} quads",
+                e => e.SetUserMesh(area(label, story) ?? throw new NotSupportedException($"a user mesh on {label} at {story}, an area the file does not have"), pts, quads));
+        }
+    }
+
     public static List<string> GeometryRefusals(StructuralModel was, StructuralModel now)
     {
         var said = new List<string>();
@@ -67,6 +83,7 @@ public static partial class EdbSave
         foreach (var (key, u) in mb)
         {
             if (ma.TryGetValue(key, out var old) && MeshText(old) == MeshText(u)) continue;
+            if (old is null && WritableMesh(was, now, u)) continue; // MeshPlan writes it
             said.Add($"a user mesh on {Kind("area", u.Label)} {u.Label} at {u.Story} ({u.Points.Count} points, {u.Quads.Count} quads; Merge Shells to Create User Mesh) is not written into the .EDB by the Engine yet: {noMesh}");
         }
         foreach (var (key, u) in ma.Where(x => !mb.ContainsKey(x.Key)))

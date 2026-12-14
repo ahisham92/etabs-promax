@@ -674,4 +674,26 @@ public sealed partial class EdbEdits
         if (l.Count == 0) g.Field(list)!.Items = null;
         Changed();
     }
+
+    /// <summary>A floor's user mesh (Edit > Edit Shells > Merge Shells to Create User Mesh), as ETABS 23.2 Ultimate saved
+    /// G04 (2026-12-14: four pieces of a 2 x 2 divide merged into one floor of 8 corners): field 96 = 1, the mesh points
+    /// (Internal Mesh Point x, y, z) and its quads (Internal Mesh, four 1-based point numbers) after their counts.</summary>
+    public void SetUserMesh(string area, IReadOnlyList<double[]> points, IReadOnlyList<int[]> quads)
+    {
+        var shell = Find(List(ObjectsSection, ShellList, "areas"), SName, area, "area", "Shell", ShellFormat).Items!;
+        var count = shell.FindIndex(v => v.Name == "NumMeshPoints");
+        if (count < 1 || shell[count - 1].Kind != Kind.Int32 || shell[count + 2].Name != "NumMeshElements") throw NoTemplate("an area's user mesh fields");
+        if (quads.Any(q => q.Length != 4 || q.Any(n => n < 1 || n > points.Count))) throw Refused("a user mesh element that is not four of its points");
+        shell[count - 1].Number = 1;
+        shell[count].Number = points.Count;
+        shell[count + 1].Items = points.Select(p => new Value { Kind = Kind.Record, Class = "Internal Mesh Point", Format = 1, Items =
+            [
+                new() { Kind = Kind.Double, Name = "X", Bytes = BitConverter.GetBytes(p[0]) },
+                new() { Kind = Kind.Double, Name = "Y", Bytes = BitConverter.GetBytes(p[1]) },
+                new() { Kind = Kind.Double, Name = "Z", Bytes = BitConverter.GetBytes(p[2]) },
+            ] }).ToList();
+        shell[count + 2].Number = quads.Count;
+        shell[count + 3].Items = quads.Select(q => new Value { Kind = Kind.Record, Class = "Internal Mesh", Format = 1, Items = q.Select(n => new Value { Kind = Kind.Int32, Number = n }).ToList() }).ToList();
+        Changed();
+    }
 }

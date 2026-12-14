@@ -442,6 +442,27 @@ public static partial class EdbModel
 
         static readonly string[] AreaModifierWords = ["PROPMODF11", "PROPMODF22", "PROPMODF12", "PROPMODM11", "PROPMODM22", "PROPMODM12", "PROPMODV13", "PROPMODV23", "PROPMODM", "PROPMODW"];
 
+        // A floor's user mesh (its field before NumMeshPoints 1, then the points and quads), as ETABS 23.2 writes it under
+        // $ AREA USER MESH (G04, Ultimate 2026-12-14): NUMPOINTS/NUMQUADS, then POINT k x y z and QUAD k a b c d.
+        void AreaUserMeshes()
+        {
+            var meshed = shells4.Where(s => s.Items!.FindIndex(v => v.Name == "NumMeshPoints") is var c && c > 0 && s.Items[c - 1].Number == 1 && s.Items[c + 1].Items is { Count: > 0 }).ToList();
+            if (meshed.Count == 0) return;
+            Heading("AREA USER MESH");
+            static string W(long n) => n.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            foreach (var s in meshed)
+            {
+                var c = s.Items!.FindIndex(v => v.Name == "NumMeshPoints");
+                var (pts, quads) = (s.Items[c + 1].Items!, s.Items[c + 3].Items ?? []);
+                string[] head = ["AREAUSERMESH", Q(AreaName(s)), Q(Story(s.Field("Story")!.Number))];
+                Line([.. head, "NUMPOINTS", W(pts.Count), "NUMQUADS", W(quads.Count)]);
+                for (var k = 0; k < pts.Count; k++)
+                    Line([.. head, "POINT", W(k + 1), N(pts[k].Items![0].Double), N(pts[k].Items![1].Double), N(pts[k].Items![2].Double)]);
+                for (var k = 0; k < quads.Count; k++)
+                    Line([.. head, "QUAD", W(k + 1), .. quads[k].Items!.Select(q => W(q.Number))]);
+            }
+        }
+
         void AreaAssigns()
         {
             Heading("AREA ASSIGNS");

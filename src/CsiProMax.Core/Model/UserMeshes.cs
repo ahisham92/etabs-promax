@@ -69,6 +69,9 @@ public static class UserMeshes
         var area = new AreaObject { Label = ModelEdit.NextName(m.Areas.Select(a => a.Label), "F"), Kind = AreaKind.Floor, PointNames = names, StoriesBelow = names.Select(_ => 0).ToList() };
         m.Areas.Add(area);
         var assign = Clone(first); assign.Label = area.Label;
+        // The merged floor is a new object at the top insertion point, whatever its pieces had (G04, ETABS 23.2 Ultimate
+        // 2026-12-14: four MIDDLE pieces merged into a TOP floor).
+        if (PropertyDefs.Value(assign.Extra, "CARDINALPOINT") is not null) PropertyDefs.Put(assign.Extra, "CARDINALPOINT", "\"TOP\"");
         m.AreaAssigns.Add(assign);
         foreach (var l in m.AreaLoads.Where(l => l.Object == parts[0].Label && l.Story == story).ToList()) { var c = Clone(l); c.Object = area.Label; m.AreaLoads.Add(c); }
         foreach (var p in parts) ModelOps.Remove(m, new ModelOps.Obj(false, p.Label, story));
