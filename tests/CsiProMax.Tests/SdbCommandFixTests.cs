@@ -197,6 +197,27 @@ static class SdbCommandFixTests
             finally { File.Delete(work); }
         });
 
+        // The first foundation property of a model with none, as SAP2000 26.3 saved CPM-FOOT in P7 (pc-captures/sap-forms
+        // 2026-12-14: Isolated Footing Lx 2, Ly 2, T 0.6 on P01, Tonf, m; material 35/45, Ks 1835.46 and 3670.92).
+        yield return ($"sdb commands: the first foundation property of a model is P7's CPM-FOOT on {Path.GetFileName(model)}", () =>
+        {
+            var file = ProgramFile.Read(model);
+            if (SapFoundations.Properties(SdbModel.Read(file)) is { Count: > 0 }) return;
+            var target = SdbSave.Open(model);
+            ((target.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase))[SapFoundations.PropertyTable] = []).Add(new Dictionary<string, string>(StringComparer.Ordinal) { ["Name"] = "CPM-FOOT", ["Type"] = "Isolated Footing", ["Material"] = "35/45",
+                ["Lx"] = "2", ["Ly"] = "2", ["T"] = "0.6", ["MeshSize"] = "1", ["SoilCover"] = "1", ["Layers"] = "2,1835.46,0.1;2,3670.92,0.1" });
+            var output = Path.Combine(Path.GetTempPath(), "cpm-firstfoot-" + Guid.NewGuid().ToString("N")[..8] + ".sdb");
+            try
+            {
+                var r = SdbSave.Save(model, target, output);
+                Check(r.Written, "refused: " + string.Join(" | ", r.Refused.Take(4)));
+                var back = SapFoundations.Properties(SdbModel.Read(ProgramFile.Read(output)));
+                Check(back.Count == 1 && back[0]["Name"] == "CPM-FOOT" && back[0]["Lx"] == "2" && back[0]["Ly"] == "2" && back[0]["T"] == "0.6" && back[0]["Material"] == "35/45",
+                    "read back: " + string.Join(" / ", back.Select(b => string.Join(", ", b))));
+            }
+            finally { File.Delete(output); }
+        });
+
         // An existing concrete rectangle given an I shape keeps its place and name, as SAP2000 26.3 saved TRANSVERSE BEAMS
         // in P7 (pc-captures/sap-forms 2026-12-14: I 0.5/0.2/0.016/0.01 of A992Fy50, I3 modifier 0.9; area 0.01108,
         // I33 0.00046036549333333335, J 6.725082133333335E-07).
