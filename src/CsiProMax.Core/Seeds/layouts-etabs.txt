@@ -4,7 +4,7 @@
 # on every sample file; the notes on what each field means are kept with the project's findings, not here.
 
 # Section 1: project, units, options, diaphragms, towers, stories, grids
-Section@1: o*32 L(o) L(o) i L(o) M(i)*11 V2001(i)
+Section@1: o*5 L(o:MassSource):MassSources o*26 L(o) L(o) i L(o) M(i)*11 V2001(i)   # item 5 is the mass sources as a list, which ends S_AnalysisModelInfo@4 (tonight E1-E4, 2026-12-14: 2 and 3 mass sources; one read as a record of its own only by chance)
 UsageInfo@1: b b s
 ProjectStartup@1: s:Guid i i i i O i O
 CSI.CSICommon.cDisplayUnitSet@3: i i s:Guid b i s:DictType N(O) b
@@ -13,7 +13,7 @@ CSI.CSICommon.cUnits@1: i s:Guid i i i i i i d d
 CSI.CSICommon.cDisplayUnitSetCollection@1: i s:Name i i i s:Guid b i i i b i b
 ProjectInformation@6: s:Guid s s s s:Title1 s s s s s:Title2 s s s s i i*9 b L(o)
 RunArray@11: s L(i):ActiveDOF i b i:Solver b i i b i b i i:MeshType i i i i d:FloorMeshSize d:WallMeshSize d b:MergeJoints b d:PDeltaTolerance b:PDeltaMethod i i i i b s b b s i b:HingesInLinks i i i i i d i d d:CrackingMinTension i i i i b i:DesignThreads i i b b b b b b   # split by edits3/101-111 (Ahmed 2026-12-04): each named field is the one ETABS changed for that option; the two texts are ~NothingString~ and an .xml in a model first made in ETABS 2016
-S_AnalysisModelInfo@4: b s s i i i i i b i b i b b i b b
+S_AnalysisModelInfo@4: b s s i i i i i b i b i b b b   # then a byte and the mass sources list, read as section 1's item 5 so the items after keep their places (as ETABS 20's line below)
 S_AnalysisModelInfo.19.14@4: b s s i i i i i b i b i b b b L(o:MassSource):MassSources   # ETABS 20.0: a byte, then the mass sources as a list (7 in WSP-0051 and 1 in most models; format 4 elsewhere reads the one mass source as a record of its own, Ehab 2026-12-14)
 S_MassSource@4: s:Name b b b b i:Count L(i) L(d) b b b b b d d s:Guid
 ProjectEnvironment@1: s s

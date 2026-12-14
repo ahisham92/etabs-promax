@@ -86,7 +86,8 @@ static class EdbEditsTests
         sections[0].Items![32].Items = [d1];
         var mass = Rec("S_MassSource", 4);
         Txt(mass.Items![0], "MsSrc1"); mass.Items[1].Number = 1; mass.Items[2].Number = 1; Txt(mass.Items[^1], G());
-        sections[0].Items![5] = new Value { Kind = Kind.Record, Name = sections[0].Items![5].Name, Class = mass.Class, Format = mass.Format, Items = mass.Items };
+        // Section 1's item 5 is the list of mass sources (tonight's E1-E4, 2026-12-14).
+        sections[0].Items![5].Items = [new Value { Kind = Kind.Record, Class = mass.Class, Format = mass.Format, Items = mass.Items }];
 
         // Frame sections, slab properties.
         var frameSections = sections[1].Field("FrameSections")!;
