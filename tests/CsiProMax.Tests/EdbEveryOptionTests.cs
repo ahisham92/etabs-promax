@@ -65,7 +65,7 @@ static class EdbEveryOptionTests
         ("define_section_cut design at a user location", """define_group|{"name":"CPM-SCG2","color":"Red"};;assign_group_data|{"group":"CPM-SCG2","objects":["{BEAM:LVL 03-TOC}"]};;define_section_cut|{"name":"CPM-SC2","group":"CPM-SCG2","result_type":"Design","user_location":true,"x":1,"y":2,"z":3,"rot_z":30}"""),
         ("define_section_cut delete", """define_group|{"name":"CPM-SCG3","color":"Red"};;assign_group_data|{"group":"CPM-SCG3","objects":["{BEAM:LVL 03-TOC}"]};;define_section_cut|{"name":"CPM-SC3","group":"CPM-SCG3"};;SAVE;;define_section_cut|{"name":"CPM-SC3","delete":true}"""),
         // One option a case (Ehab 2026-12-07): the rename (S03) and master and similar stories (00-base's fields) are
-        // written; a splice story and a story's colour have no save of the program's own and are named.
+        // written; a splice story (E1 of 2026-12-14) and a story's colour (S01) are written too.
         ("define_stories rename", "STORIES:rename"),
         ("define_stories master and similar", "STORIES:master"),
         ("define_stories splice", "STORIES:splice"),
