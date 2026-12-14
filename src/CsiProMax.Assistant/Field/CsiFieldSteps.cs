@@ -140,7 +140,22 @@ public static class CsiFieldSteps
                     }
                     var wrong = new List<string>();
                     try { var v = Value(Read("Frame Section Property Definitions - Concrete Trapezoid"), "CPM-TRAP", "t2b"); if (!double.TryParse(v, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var b) || Math.Abs(b - 0.3) > 1e-6) wrong.Add($"CPM-TRAP's bottom width is '{v}', not 0.3"); }
-                    catch (EtabsException ex) { wrong.Add("CPM-TRAP: " + ex.Message); }
+                    catch (EtabsException ex)
+                    {
+                        // ETABS 20.0.0 gives no rows from its trapezoid table at all, even with trapezoids in the model (ETABS 20
+                        // probe, 2026-12-14): there the section summary says the shape, and its area (0.6 deep, 0.4 and 0.3 wide) the widths.
+                        if (!EtabsTrapezoid.ByApi(link)) wrong.Add("CPM-TRAP: " + ex.Message);
+                        else
+                            try
+                            {
+                                var summary = Read("Frame Section Property Definitions - Summary");
+                                var shape = Value(summary, "CPM-TRAP", "Shape");
+                                var area = Value(summary, "CPM-TRAP", "Area");
+                                if (!shape.Equals(EtabsTrapezoid.Shape, StringComparison.OrdinalIgnoreCase)) wrong.Add($"CPM-TRAP is a {shape}, not a {EtabsTrapezoid.Shape}");
+                                else if (!double.TryParse(area, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var a) || Math.Abs(a - 0.21) > 0.0021) wrong.Add($"CPM-TRAP's area is '{area}', not 0.21 (0.6 deep, 0.4 and 0.3 wide)");
+                            }
+                            catch (EtabsException ex2) { wrong.Add("CPM-TRAP: " + ex2.Message); }
+                    }
                     try { var t = Read("Frame Section Property Definitions - Nonprismatic"); var n = t.Fields.ToList().IndexOf("Name"); var rows = t.Rows.Count(r => n >= 0 && n < r.Length && r[n] == "CPM-NP"); if (rows != 2) wrong.Add($"CPM-NP has {rows} segments, not 2"); }
                     catch (EtabsException ex) { wrong.Add("CPM-NP: " + ex.Message); }
                     FieldContext.Expect(wrong.Count == 0, string.Join(" | ", wrong));

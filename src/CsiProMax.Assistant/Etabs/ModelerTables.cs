@@ -95,8 +95,17 @@ public static class ModelerTables
         }
         // A frame section's other fields (colour, notes, notional size, fillet radius, ...), in its shape's table by name.
         // The shapes the .e2k has no line for go in whole (FrameTableShapes): every row with its name, material and modifiers.
+        // ETABS older than 23.2 takes a concrete trapezoid by its API, not its table (EtabsTrapezoid).
+        var trapezoidByApi = EtabsTrapezoid.ByApi(e);
         foreach (var g in model.FrameSections.Where(x => PropertyDefs.FrameExtras(x).Count > 0 || (FrameTableShapes.Is(x.Shape) && !FrameTableShapes.AsRead(x))).GroupBy(x => x.Shape))
         {
+            if (trapezoidByApi && g.Key.Equals(EtabsTrapezoid.Shape, StringComparison.OrdinalIgnoreCase))
+            {
+                foreach (var x in g)
+                    try { EtabsTrapezoid.Set(e, x); done.Add($"{EtabsTrapezoid.Shape} {x.Name}: by {e.Program.Name}'s PropFrame.SetTrapezoidal"); }
+                    catch (EtabsException ex) { refused.Add($"{EtabsTrapezoid.Shape} {x.Name}: {ex.Message}"); }
+                continue;
+            }
             if (FrameTableShapes.Table(g.Key) is not { } table) continue;
             // A section made a Section Designer section here goes to ETABS as the section it was (its shapes are drawn there).
             if (g.Key == "SD Section" && g.All(x => FrameTableShapes.SdSource(x) is not null)) continue;
