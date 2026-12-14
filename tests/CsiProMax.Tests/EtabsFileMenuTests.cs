@@ -103,6 +103,41 @@ static class EtabsFileMenuTests
             finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
         });
 
+        yield return ("ETABS File > Export > Database Tables: the Load Patterns pick and Selection Only keep only their rows, in the text and in Excel", () =>
+        {
+            var folder = Folder();
+            try
+            {
+                var link = new OfflineEtabs(Templates.ConcreteFrame("Frame", [6, 5], [4], 2, 3.2));
+                var all = CsiProMax.CsiTables.ModelTables.Export(link.Model);
+                var loads = all.Where(t => t.Field("LoadPattern") >= 0 && t.Rows.Count > 0).ToList();
+                Check(loads.Count > 0, "the model has no loads to filter");
+                var pattern = loads[0].Rows[0][loads[0].Field("LoadPattern")];
+                var txt = Path.Combine(folder, "p.txt");
+                var r = Run(link, "export_tables_file", new { path = txt, format = "text", tables = new[] { CsiProMax.CsiTables.ModelTables.Patterns, loads[0].Name }, load_patterns = new[] { pattern } });
+                var back = CsiProMax.CsiTables.CsiTableText.Parse(File.ReadAllText(txt));
+                var rows = r["tables"]!.AsArray().ToDictionary(t => t!["name"]!.GetValue<string>(), t => t!["rows"]!.GetValue<int>());
+                Check(rows[CsiProMax.CsiTables.ModelTables.Patterns] == 1, "Load Pattern Definitions kept " + rows[CsiProMax.CsiTables.ModelTables.Patterns] + " rows, not the one picked");
+                Check(rows[loads[0].Name] == loads[0].Rows.Count(x => x[loads[0].Field("LoadPattern")] == pattern), loads[0].Name + " kept rows of other patterns");
+                Check(back.Count == 2, "the text file holds " + back.Count + " tables");
+                // Selection Only: one beam, its connectivity and its two points; the definitions whole.
+                var assign = link.Model.LineAssigns[0];
+                var xml = Path.Combine(folder, "s.xml");
+                var s = Run(link, "export_tables_file", new { path = xml, format = "xml", tables = new[] { CsiProMax.CsiTables.ModelTables.Stories, CsiProMax.CsiTables.ModelTables.Points, CsiProMax.CsiTables.ModelTables.Frames, CsiProMax.CsiTables.ModelTables.FrameSections }, objects = new[] { assign.Label + "@" + assign.Story } });
+                var got = s["tables"]!.AsArray().ToDictionary(t => t!["name"]!.GetValue<string>(), t => t!["rows"]!.GetValue<int>());
+                var frame = all.First(t => t.Name == CsiProMax.CsiTables.ModelTables.Frames);
+                var line = frame.Rows.First(r => r[frame.Field("Label")] == assign.Label);
+                var ends = new[] { line[frame.Field("PointI")], line[frame.Field("PointJ")] }.Distinct().Count(); // a column's two ends are one point label
+                Check(got[CsiProMax.CsiTables.ModelTables.FrameSections] == 1 && got[CsiProMax.CsiTables.ModelTables.Frames] == 1 && got[CsiProMax.CsiTables.ModelTables.Points] == ends, "Selection Only kept " + s["tables"]!.ToJsonString());
+                Check(got[CsiProMax.CsiTables.ModelTables.Stories] == all.First(t => t.Name == CsiProMax.CsiTables.ModelTables.Stories).Rows.Count, "Selection Only cut the story definitions");
+                // Excel: the same pick through export_tables_excel.
+                var x = (JsonObject)TableTools.All.Single(t => t.Name == "export_tables_excel").Run(JsonDocument.Parse(JsonSerializer.Serialize(new { name = "x", folder, tables = new[] { loads[0].Name }, load_patterns = new[] { pattern } })).RootElement, link);
+                var sheet = TableTools.Read(x["saved"]!.GetValue<string>()).Single(t => t.Name == loads[0].Name);
+                Check(sheet.Rows.Count == rows[loads[0].Name] && sheet.Rows.All(row => row[sheet.Field("LoadPattern")] == pattern), "the workbook kept rows of other patterns");
+            }
+            finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
+        });
+
         yield return ("ETABS File > Export geometry: only the export file types are written", () =>
         {
             var folder = Folder();

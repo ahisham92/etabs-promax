@@ -32,14 +32,84 @@ public static class FileMenuTools
             """{"type":"object","required":["path"],"properties":{"path":{"type":"string"},"length":{"type":"string"},"force":{"type":"string"},"temperature":{"type":"string","enum":["F","C"]}}}""",
             Ask.Always, ExportE2k, a => $"Export the model to {Path.GetFileName(a.Text("path"))}"),
         new("export_tables_file",
-            "Writes the model's database tables to a file at 'path', as ETABS's File > Export > ETABS Database Tables to Text (format text: each table as TABLE: \"name\" then one line of Field=Value pairs per row) or to XML (format xml). 'tables' picks some by name (default every table with rows).", // ETABS itself
-            """{"type":"object","required":["path","format"],"properties":{"path":{"type":"string"},"format":{"type":"string","enum":["text","xml"]},"tables":{"type":"array","items":{"type":"string"}}}}""",
+            "Writes the model's database tables to a file at 'path', as ETABS's File > Export > ETABS Database Tables to Text (format text: each table as TABLE: \"name\" then one line of Field=Value pairs per row) or to XML (format xml). 'tables' picks some by name (default every table with rows). " + RowOptions, // ETABS itself
+            """{"type":"object","required":["path","format"],"properties":{"path":{"type":"string"},"format":{"type":"string","enum":["text","xml"]},"tables":{"type":"array","items":{"type":"string"}},""" + RowSchema + "}}",
             Ask.Always, ExportTables, a => $"Export the model's tables to {Path.GetFileName(a.Text("path"))}"),
         new("write_export_file",
             "Writes a file the Engine's page made of the model (File > Export: .dxf, .igs, .stl, .obj, .ifc, .sdnf, .html) at 'path'. Only those file types.",
             """{"type":"object","required":["path","text"],"properties":{"path":{"type":"string"},"text":{"type":"string"}}}""",
             Ask.Always, WriteExport, a => $"Write {Path.GetFileName(a.Text("path"))}"),
     ];
+
+    /// <summary>The Choose Tables form's options that pick rows (Load Patterns (Model Def.), Selection Only) and its
+    /// Open File After Export, as export_tables_file and export_tables_excel take them.</summary>
+    internal const string RowOptions =
+        "'load_patterns' keeps only the rows of those load patterns in the tables that are by load pattern (as the form's Load Patterns (Model Def.) pick); 'objects' (label@story, or a joint's label) keeps only the rows of those objects in the tables of objects (Selection Only), the definitions whole; 'open' opens the file after it is written (true, or \"word\" for Microsoft Word).";
+    internal const string RowSchema =
+        "\"load_patterns\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"objects\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"open\":{\"type\":[\"boolean\",\"string\"]}";
+
+    /// <summary>
+    /// The rows the Choose Tables form keeps (Ahmed 2026-12-14, pictures 70-73): with 'load_patterns', a table by load
+    /// pattern (a LoadPattern field, and Load Pattern Definitions by its Name) keeps the rows of those patterns only;
+    /// with 'objects' (Selection Only), a table of objects keeps the rows of those objects only: by label and story where
+    /// it has both, by label where it has only that (connectivity), with the points of the frames and areas kept.
+    /// Definitions stay whole. Without either, the tables are as they were.
+    /// </summary>
+    internal static List<ModelTable> Only(List<ModelTable> tables, JsonElement a)
+    {
+        var hasPatterns = a.ValueKind == JsonValueKind.Object && a.TryGetProperty("load_patterns", out var lp) && lp.ValueKind == JsonValueKind.Array;
+        var patterns = a.Texts("load_patterns").ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var hasObjects = a.ValueKind == JsonValueKind.Object && a.TryGetProperty("objects", out var ob) && ob.ValueKind == JsonValueKind.Array;
+        var objects = a.Texts("objects").Where(x => x.Length > 0).ToList();
+        if (!hasPatterns && !hasObjects) return tables;
+        var both = objects.Where(x => x.LastIndexOf('@') > 0).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var bare = objects.Where(x => x.LastIndexOf('@') <= 0).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var labels = objects.Select(x => x.LastIndexOf('@') is var at && at > 0 ? x[..at] : x).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        static string Cell(List<string> row, int i) => i >= 0 && i < row.Count ? row[i] : "";
+        // The points of the frames and areas kept go with them, as the Point Object Connectivity rows they stand on.
+        var points = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (hasObjects)
+            foreach (var t in tables)
+            {
+                int label = t.Field("Label"), i = t.Field("PointI"), j = t.Field("PointJ"), list = t.Field("Points");
+                if (label < 0 || t.Field("Story") >= 0 || (i < 0 && list < 0)) continue;
+                foreach (var row in t.Rows.Where(r => labels.Contains(Cell(r, label))))
+                {
+                    if (i >= 0) { points.Add(Cell(row, i)); points.Add(Cell(row, j)); }
+                    if (list >= 0) foreach (var p in Cell(row, list).Split(' ', StringSplitOptions.RemoveEmptyEntries)) points.Add(p);
+                }
+            }
+        return tables.Select(t =>
+        {
+            var rows = t.Rows;
+            var pattern = t.Field("LoadPattern") is var lpi && lpi >= 0 ? lpi : t.Name == ModelTables.Patterns ? t.Field("Name") : -1;
+            if (hasPatterns && pattern >= 0) rows = rows.Where(r => patterns.Contains(Cell(r, pattern))).ToList();
+            int story = t.Field("Story"), label = t.Field("Label");
+            if (hasObjects && label >= 0)
+                rows = story >= 0
+                    ? rows.Where(r => both.Contains(Cell(r, label) + "@" + Cell(r, story)) || bare.Contains(Cell(r, label))).ToList()
+                    : rows.Where(r => labels.Contains(Cell(r, label)) || (t.Name == ModelTables.Points && points.Contains(Cell(r, label)))).ToList();
+            return ReferenceEquals(rows, t.Rows) ? t : t with { Rows = rows };
+        }).ToList();
+    }
+
+    /// <summary>Open File After Export: the file in the program Windows opens it with, or in Microsoft Word ('open'
+    /// "word", the Text form's Use Microsoft Word). Says whether it was opened.</summary>
+    internal static JsonNode? Open(string path, JsonElement a)
+    {
+        if (a.ValueKind != JsonValueKind.Object || !a.TryGetProperty("open", out var o)) return null;
+        var word = o.ValueKind == JsonValueKind.String && o.GetString()!.Equals("word", StringComparison.OrdinalIgnoreCase);
+        if (!word && o.ValueKind != JsonValueKind.True && !(o.ValueKind == JsonValueKind.String && o.GetString()!.Length > 0 && !o.GetString()!.Equals("false", StringComparison.OrdinalIgnoreCase))) return null;
+        if (!OperatingSystem.IsWindows()) return "not opened: this is not Windows";
+        try
+        {
+            System.Diagnostics.Process.Start(word ? new System.Diagnostics.ProcessStartInfo("winword.exe", $"\"{path}\"") { UseShellExecute = true }
+                : new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true })?.Dispose();
+            return word ? "opened in Microsoft Word" : "opened";
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or FileNotFoundException)
+        { return "not opened: " + ex.Message; }
+    }
 
     private static string FilePath(JsonElement a, string ext)
     {
@@ -98,9 +168,11 @@ public static class FileMenuTools
         var o = Offline(e);
         var xml = a.Text("format").Equals("xml", StringComparison.OrdinalIgnoreCase);
         var path = FilePath(a, xml ? ".xml" : ".txt");
-        var tables = Tables(o.ForSave, a);
+        var tables = Only(Tables(o.ForSave, a), a);
         Write(path, p => File.WriteAllText(p, xml ? Xml(o.Model.Title, tables) : Text(Path.GetFileName(path), tables), new UTF8Encoding(false)));
-        return new JsonObject { ["saved"] = path, ["tables"] = new JsonArray(tables.Select(x => (JsonNode)new JsonObject { ["name"] = x.Name, ["rows"] = x.Rows.Count }).ToArray()) };
+        var answer = new JsonObject { ["saved"] = path, ["tables"] = new JsonArray(tables.Select(x => (JsonNode)new JsonObject { ["name"] = x.Name, ["rows"] = x.Rows.Count }).ToArray()) };
+        if (Open(path, a) is { } opened) answer["opened"] = opened;
+        return answer;
     }
 
     /// <summary>CSI's text table layout (as in .$et and .s2k files): TABLE: "name", then one line per row of Field=Value.</summary>
