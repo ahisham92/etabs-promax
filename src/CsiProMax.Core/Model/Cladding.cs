@@ -54,7 +54,9 @@ public static class Cladding
                 var p = m.PointAt(a.X, a.Y).Name; var q = m.PointAt(b.X, b.Y).Name;
                 var names = new List<string> { p, p, q, q }; var below = new List<int> { 1, 0, 0, 1 };
                 var area = m.Areas.Find(x => x.Kind == AreaKind.Null && x.PointNames.SequenceEqual(names) && x.StoriesBelow.SequenceEqual(below));
-                if (area is null) m.Areas.Add(area = new AreaObject { Label = ModelEdit.NextName(m.Areas.Select(x => x.Label), "A"), Kind = AreaKind.Null, PointNames = names, StoriesBelow = below });
+                // A new label is free of every area's, the openings the model keeps as assignments only included (A3 and A4
+                // of Ahmed's run copy: the panels took their labels, every-option test 2026-12-14).
+                if (area is null) m.Areas.Add(area = new AreaObject { Label = ModelEdit.NextName(m.Areas.Select(x => x.Label).Concat(m.AreaAssigns.Select(x => x.Label)), "A"), Kind = AreaKind.Null, PointNames = names, StoriesBelow = below });
                 m.AreaAssigns.Add(new AreaAssign { Label = area.Label, Story = story, Section = "None", Extra = [["CARDINALPOINT", "\"MIDDLE\"", "TRANSFORMSTIFFNESSFOROFFSETS", "\"No\""]] });
                 made.Add((area.Label, story));
             }
