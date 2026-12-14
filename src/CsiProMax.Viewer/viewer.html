@@ -28802,14 +28802,25 @@ function sapGrid(d, t, u) {
       nmBuild(d, {init: {}, kind: "grid_only", grids: {x: Array.from({length: nx}, (_, i) => ({id: String(i + 1), at: i * sx, visible: true})), y: Array.from({length: ny}, (_, i) => ({id: String(i + 1), at: i * sy, visible: true}))},
         stories: Array.from({length: nz - 1}, (_, i) => ({name: "Z" + (i + 2), height: sz})), u}, {}, g); return false; }, true], ["Cancel"]], {width: 420});
 }
+// SAP2000 26.3's Beam (pictured New Model - Beam): the beam's picture on the left; Beam Dimensions with Number of Spans
+// and Span Length side by side (no unit labels), Use Custom Grid Spacing and Locate with Edit Grid... (greyed); Section
+// Properties (Beams, Default, "+"); a plain Restraints box at the foot, beside OK and Cancel.
 function sapBeam(d, u) {
-  const b = dialog("Beam", `<div class="nmcols"><fieldset><legend>Beam Dimensions</legend><div class="nmf"><span>Number of Spans</span><input id="bN" type="number" value="2"><span></span><span>Span Length</span><input id="bL" type="number" step="any" value="${u.L === "m" ? 6 : +(6 / u.l).toFixed(3)}"><span>${u.L}</span></div>
-      <label style="display:block"><input type="checkbox" id="bC">Use Custom Grid Spacing and Locate</label><button type="button" disabled>Edit Grid...</button></fieldset>
-    <fieldset><legend>Section Properties</legend><div class="nmf"><span>Beams</span><select><option>Default</option></select><button type="button" disabled>+</button></div></fieldset></div>
-    <label style="display:block;margin-top:8px"><input type="checkbox" id="bR" checked>Restraints</label>`,
+  const b = dialog("Beam", `<div style="display:grid;grid-template-columns:100px 1fr;gap:12px;align-items:start">
+      <canvas id="bPic" width="96" height="48" style="display:block;margin-top:4px"></canvas>
+      <div><fieldset style="margin:0 0 8px"><legend>Beam Dimensions</legend><div style="display:grid;grid-template-columns:auto 70px auto 70px;gap:8px 10px;align-items:center">
+          <span style="text-align:right">Number of Spans</span><input id="bN" type="number" value="2"><span style="text-align:right">Span Length</span><input id="bL" type="number" step="any" value="${u.L === "m" ? 6 : +(6 / u.l).toFixed(3)}"></div>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px"><label><input type="checkbox" id="bC"> Use Custom Grid Spacing and Locate</label><button type="button" disabled style="width:110px">Edit Grid...</button></div></fieldset>
+      <fieldset style="margin:0"><legend>Section Properties</legend><div style="display:grid;grid-template-columns:auto 1fr auto;gap:8px;align-items:center"><span style="text-align:right;min-width:70px">Beams</span><select><option>Default</option></select><button type="button" disabled style="width:22px;padding:0">+</button></div></fieldset></div></div>
+    <label style="display:block;margin-top:8px"><input type="checkbox" id="bR" checked> Restraints</label>`,
     [["OK", b => { const n = Math.max(1, parseInt(q(b, "#bN").value) || 1), L = fnum(b, "#bL"); if (!(L > 0)) return formError(b, "The span length must be above 0."), false;
       nmBuild(d, {init: {}, kind: "beam", grids: {x: Array.from({length: n + 1}, (_, i) => ({id: String(i + 1), at: i * L, visible: true})), y: [{id: "1", at: 0, visible: true}]}, stories: [{name: "Story1", height: 3 / u.l}], u},
-        {restraints: q(b, "#bR").checked ? "pinned" : "none"}, b); return false; }, true], ["Cancel"]], {width: 520});
+        {restraints: q(b, "#bR").checked ? "pinned" : "none"}, b); return false; }, true], ["Cancel"]], {width: 600});
+  // The beam in white on black, its supports marked, as SAP2000 draws it.
+  const c = q(b, "#bPic"), x = c.getContext("2d"); x.fillStyle = "#000"; x.fillRect(0, 0, c.width, c.height);
+  x.strokeStyle = "#888"; x.strokeRect(24, 4, 48, 40); x.strokeStyle = "#fff"; x.beginPath(); x.moveTo(28, 24); x.lineTo(68, 24); x.stroke();
+  x.fillStyle = "#fff"; [28, 48, 68].forEach(p => { x.beginPath(); x.moveTo(p, 25); x.lineTo(p - 3, 29); x.lineTo(p + 3, 29); x.fill(); });
+  return b;
 }
 // File > Model for...: the program the model is made for, changed later (nothing in the model is removed).
 function hmProgram() {
