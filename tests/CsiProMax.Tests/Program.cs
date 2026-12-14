@@ -1235,6 +1235,7 @@ foreach (var (name, body) in EdbSaveFormRowsTests.All()) Test(name, body);
 foreach (var (name, body) in EdbTrapezoidTests.All()) Test(name, body);
 foreach (var (name, body) in EdbLayeredTests.All()) Test(name, body);
 foreach (var (name, body) in EdbSmallSampleTests.All()) Test(name, body);
+foreach (var (name, body) in EdbSpandrelTests.All()) Test(name, body);
 foreach (var (name, body) in EdbLoadRemoveTests.All()) Test(name, body);
 foreach (var (name, body) in EdbOwnPointsTests.All()) Test(name, body);
 foreach (var (name, body) in EdbWallStackTests.All()) Test(name, body);

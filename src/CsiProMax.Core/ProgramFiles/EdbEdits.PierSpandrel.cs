@@ -48,6 +48,23 @@ public sealed partial class EdbEdits
         Changed();
     }
 
+    /// <summary>Makes spandrel label <paramref name="name"/> multistory or not (Define > Spandrel Labels; every-option
+    /// test, E1 of 2026-12-14: ETABS 23.2 saved CPM-SP2 made multistory as field 3 of its record, -1, the program's True;
+    /// every label not multistory in 00-base, SP1, R33 and 165 has 0). Nothing else in the file changed for it.</summary>
+    public void SetSpandrelMultistory(string name, bool multistory)
+    {
+        var record = LabelList(SpandrelList, "WallSpandrel", "spandrel").Find(p => p.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no spandrel label {name}.");
+        if (record.Items is not { Count: 4 } f || f[3].Kind != Kind.Int32) throw NoTemplate("a spandrel label's multistory switch (a whole number in field 3, as in E1)");
+        f[3].Number = multistory ? -1 : 0;
+        Changed();
+    }
+
+    /// <summary>The spandrel labels whose field 3 is not 0 (multistory, E1), from section 8.</summary>
+    public static IEnumerable<string> MultistorySpandrels(Value designSection) =>
+        designSection.Items is { Count: > SpandrelList } design && design[SpandrelList].Items is { } list
+            ? list.Where(p => Is(p, "WallSpandrel", 3) && p.Items is { Count: 4 } f && f[3].Kind == Kind.Int32 && f[3].Number != 0).Select(p => p.Field("Name")!.Text)
+            : [];
+
     List<Value> LabelList(int at, string cls, string kind) =>
         Model.Section(DesignSection).Items is { Count: > SpandrelList } design && design[at].Items is { } list && list.All(p => Is(p, cls, 3))
             ? list : throw NoTemplate($"the {kind} label list of format 3");
