@@ -755,6 +755,11 @@ public static class PropertyTools
         JsonNode List(StructuralModel m) => new JsonObject { ["properties"] = new JsonArray(SapFoundations.Properties(m).Select(r => (JsonNode)new JsonObject(r.Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)JsonValue.Create(kv.Value))))).ToArray()) };
         var del = a.Text("delete");
         if (!a.TryGetProperty("set", out var set) && del.Length == 0) return List(link.Model);
+        // A model opened from a .SDB is saved straight into it, and the Engine keeps these properties only in its own
+        // model file: in the .SDB they were lost with no word (0.4.115 every-command test, silent drop on P01 and
+        // D19011). No SAP2000 26.3 save shows a foundation property's records yet, so the change is refused, named.
+        if (link.Model.OpenedFrom?.Path is { } opened && System.IO.Path.GetExtension(opened).Equals(".sdb", StringComparison.OrdinalIgnoreCase))
+            throw new ToolInputException($"A foundation property is not written into {System.IO.Path.GetFileName(opened)} by the Engine yet: no SAP2000 26.3 save shows its records. Define it in SAP2000 (Define > Foundation Properties), or give the footing's sizes to draw_sap_foundation itself.");
         return Core(() => link.Edit(m =>
         {
             var rows = (m.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase)).TryGetValue(SapFoundations.PropertyTable, out var have) ? have : m.DefinitionTables[SapFoundations.PropertyTable] = [];
