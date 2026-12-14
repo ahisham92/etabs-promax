@@ -2,7 +2,7 @@ using CsiProMax.E2k;
 using CsiProMax.ProgramFiles;
 
 /// <summary>Strip-based design overwrites in SAFE 20.1's own file, as SAFE 20.1 saved CSA5 of its RC-PN example (Ehab's
-/// table saves strip-ov-design, strip-ov-ignorept, strip-ov-llrf and strip-ov-type, branch ehab/safe20-own-saves,
+/// table saves strip-ov-design, -ignorept, -llrf, -type, -type-a6, -type-b5, strip-nocross-*, base-tablesave, branch ehab/safe20-own-saves,
 /// 2026-12-14; he handed strip overwrites to us on issue 784). Needs CPM_SAFE20_OWN = the saves folder.</summary>
 static class Safe20StripOverwriteTests
 {
@@ -53,31 +53,46 @@ static class Safe20StripOverwriteTests
                 finally { File.Delete(output); }
             });
 
-        yield return ("safe20 strip overwrites: CSA5 made a Middle Strip with nothing crossing it, as SAFE 20.1 saved strip-nocross-type", () =>
+        // A whole file written from one save and compared with SAFE 20.1's own, results aside (sections 9-11).
+        void Whole(string fromFile, string savedFile, string strip, string from, string to)
         {
-            var (from, theirs) = (Path.Combine(folder, "strip-nocross-base.FDB"), Path.Combine(folder, "strip-nocross-type.FDB"));
-            if (!File.Exists(from) || !File.Exists(theirs)) return;
-            var text = E2kWriter.Write(EdbSave.Open(from));
-            Check(text.Contains(Base, StringComparison.Ordinal), "CSA5 does not read as Column in strip-nocross-base");
-            var output = Path.Combine(Path.GetTempPath(), "cpm-safe20-strip-nocross-type.FDB");
+            var (start2, theirs) = (Path.Combine(folder, fromFile + ".FDB"), Path.Combine(folder, savedFile + ".FDB"));
+            if (!File.Exists(start2) || !File.Exists(theirs)) return;
+            var text = E2kWriter.Write(EdbSave.Open(start2));
+            var line = text.Split('\n').Select(l => l.TrimEnd('\r')).FirstOrDefault(l => l.TrimStart().StartsWith($"SLABSTRIPDESIGNOVERWRITES  \"{strip}\"", StringComparison.Ordinal) && l.Contains(from, StringComparison.Ordinal))
+                ?? throw new Exception($"{strip} does not read with {from} in {fromFile}");
+            var output = Path.Combine(Path.GetTempPath(), $"cpm-safe20-{savedFile}.FDB");
             try
             {
-                var r = EdbSave.Save(from, E2kReader.Read(text.Replace(Base, Base.Replace("\"Column\"", "\"Middle\""))), output);
+                var r = EdbSave.Save(start2, E2kReader.Read(text.Replace(line, line.Replace(from, to))), output);
                 Check(r.Written, "not written: " + string.Join(" | ", r.Refused));
-                var diffs = ProgramFileDiff.Of(ProgramModel.Open(output), ProgramModel.Open(theirs), new HashSet<int> { 9, 10, 11 });
+                var diffs = ProgramFileDiff.Of(ProgramModel.Open(output), ProgramModel.Open(theirs), new HashSet<int> { 9, 10, 11 })
+                    .Where(d => !d.Path.Contains("/S_StripStationCutDesign@", StringComparison.Ordinal)).ToList();
                 Check(diffs.Count == 0, string.Join(" | ", diffs.Take(6).Select(d => $"{d.Section} {d.Path}: {d.Ours} / {d.Theirs}")));
             }
             finally { File.Delete(output); }
-        });
+        }
 
-        yield return ("safe20 strip overwrites: a new design type with crossing strips is refused by name (SAFE 20.1 also moves their marks)", () =>
+        yield return ("safe20 strip overwrites: CSA5 made a Middle Strip with nothing crossing it, as SAFE 20.1 saved strip-nocross-type", () =>
+            Whole("strip-nocross-base", "strip-nocross-type", "CSA5", "\"Column\"", "\"Middle\""));
+        // SAFE 20.1 calls No Design "None" and keeps Design at 1 (field 3 alone, 1 to 0).
+        yield return ("safe20 strip overwrites: CSA5 made None with nothing crossing it, as SAFE 20.1 saved strip-nocross-nodesign", () =>
+            Whole("strip-nocross-base", "strip-nocross-nodesign", "CSA5", "DESIGNTYPE  \"Column\"  ", ""));
+        foreach (var (save, strip) in new[] { ("strip-ov-type", "CSA5"), ("strip-ov-type-a6", "CSA6"), ("strip-ov-type-b5", "CSB5") })
+            yield return ($"safe20 strip overwrites: {strip} made a Middle Strip with strips crossing it, as SAFE 20.1 saved {save}", () =>
+                Whole("base-tablesave", save, strip, "\"Column\"", "\"Middle\""));
+        // And back: SAFE 20.1's own Middle CSA5 made Column again is base-tablesave.
+        yield return ("safe20 strip overwrites: strip-ov-type's CSA5 made Column again is base-tablesave", () =>
+            Whole("strip-ov-type", "base-tablesave", "CSA5", "\"Middle\"", "\"Column\""));
+
+        yield return ("safe20 strip overwrites: None with strips crossing it is refused by name (no save shows it yet)", () =>
         {
-            var text = E2kWriter.Write(EdbSave.Open(start)).Replace(Base, Base.Replace("\"Column\"", "\"Middle\""));
-            var output = Path.Combine(Path.GetTempPath(), "cpm-safe20-strip-ov-type.FDB");
+            var text = E2kWriter.Write(EdbSave.Open(start)).Replace(Base, Base.Replace("DESIGNTYPE  \"Column\"  ", ""));
+            var output = Path.Combine(Path.GetTempPath(), "cpm-safe20-strip-none-crossed.FDB");
             try
             {
                 var r = EdbSave.Save(start, E2kReader.Read(text), output);
-                Check(!r.Written && r.Refused.Any(x => x.Contains("CSA5", StringComparison.Ordinal)), "Middle not refused: " + string.Join(" | ", r.Refused));
+                Check(!r.Written && r.Refused.Any(x => x.Contains("CSA5", StringComparison.Ordinal)), "None not refused: " + string.Join(" | ", r.Refused));
             }
             finally { File.Delete(output); }
         });

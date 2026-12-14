@@ -66,7 +66,9 @@ public static partial class EdbModel
                 var (doDesign, ignorePT, llrf) = safe20 ? (29, 30, 31) : (35, 36, 37);
                 if (new[] { 4, 7, 9, 10, 11, 12 }.Concat(safe20 ? [] : new[] { 31 }).Any(k => f[k].Number != 1) || f[3].Number is not (0 or 1 or 2) || f[doDesign].Number is not (0 or 1) || f[2].Number is not (1 or 2) || f[8].Number != 0) continue;
                 var design = f[doDesign].Number == 1;
-                if ((f[3].Number == 0 && design) || (design && f[ignorePT].Number is not (0 or 1))) continue;
+                // SAFE 20.1 keeps Design at 1 on a strip made None (Ehab's strip-nocross-nodesign, 2026-12-14): its line has no
+                // DESIGNTYPE word and DESIGN "Yes".
+                if ((f[3].Number == 0 && design && !safe20) || (design && f[ignorePT].Number is not (0 or 1))) continue;
                 var bar = f[14].Number;
                 if (bar < 1 || bar > materials.Count) continue;
                 lines.Add(["SLABSTRIPDESIGNOVERWRITES", Q(strip.Name), Q(strip.Story), "LAYER", Q(f[2].Number == 2 ? "B" : "A"), .. f[3].Number == 0 ? [] : new[] { "DESIGNTYPE", Q(f[3].Number == 2 ? "Middle" : "Column") }, "RLLF", N(D(s, llrf)),

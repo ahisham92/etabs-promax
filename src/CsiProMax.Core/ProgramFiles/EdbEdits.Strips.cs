@@ -31,10 +31,9 @@ public sealed partial class EdbEdits
     /// <summary>
     /// A SAFE 20.1 strip's design overwrites (S_PTStressCheckData of 39 fields): Design in field 29, Ignore PT in 30 and
     /// the LLRF in 31, as SAFE 20.1 saved CSA5 of its RC-PN example (Ehab's table saves strip-ov-design, -ignorept and
-    /// -llrf, 2026-12-14: one field each, nothing else of the record changed). Column to Middle or back is field 3 alone
-    /// when no strip of the other layer is in the file (strip-nocross pair); with one, SAFE also moved station marks of
-    /// the strips crossing it (strip-ov-type: four stations 7 to 6), which no save explains yet, so that, No Design, a
-    /// new layer and a new rebar material are refused by name.
+    /// -llrf, 2026-12-14: one field each, nothing else of the record changed). The design type is field 3 (0 None, 1
+    /// Column, 2 Middle); crossing strips' station marks move with it (MoveCrossingMarks). None with crossing strips, a
+    /// new layer and a new rebar material are refused by name: no save shows them yet.
     /// </summary>
     void SetSafe20StripOverwrites(List<Value> f, string name, bool layerB, double llrf, string rebarMaterial, string designType, bool design, bool ignorePT)
     {
@@ -46,18 +45,51 @@ public sealed partial class EdbEdits
         if (f[14].Number < 1 || f[14].Number > materials.Count || materials[(int)f[14].Number - 1].Field("Name")?.Text != rebarMaterial)
             throw Refused($"strip {name} given rebar material {rebarMaterial} in SAFE 20.1's own file (no save shows it yet)");
         var type = designType switch { "No Design" => 0, "Column" => 1, "Middle" => 2, _ => -1 };
+        if (type < 0) throw Refused($"strip {name} made {designType} in SAFE 20.1's own file (no save shows it yet)");
         // A new design type with no strip of the other layer in the file (nothing crosses it) is field 3 alone, as Ehab's
-        // strip-nocross-base/-type pair showed (CSA5 Column to Middle, 2026-12-14). With strips of the other layer, SAFE
-        // 20.1 also moved station marks of the strips crossing it (strip-ov-type), which no save explains yet.
+        // strip-nocross saves showed (CSA5 Column to Middle, strip-nocross-type; Column to None, strip-nocross-nodesign,
+        // which kept Design at 1: SAFE 20.1 calls No Design "None"). With strips of the other layer, Column to Middle
+        // also moves the mark of the station where each of them crosses it, 7 to 6 (MoveCrossingMarks).
         var otherLayer = List(ObjectsSection, StripList, "strips").Any(x => x.Items is { Count: > StripLayer } g && g[StripLayer].Number is (1 or 2) && g[StripLayer].Number != f[StripLayer].Number);
-        if (type != f[StripDesignType].Number && (type < 1 || f[StripDesignType].Number < 1 || otherLayer))
-            throw Refused($"strip {name} made {designType} in SAFE 20.1's own file{(otherLayer ? " (SAFE 20.1 also moves the station marks of the strips crossing it, which no save explains yet)" : " (no save shows it yet)")}");
+        var was = (int)f[StripDesignType].Number;
+        if (type != was && otherLayer)
+        {
+            if (type == 0 || was == 0) throw Refused($"strip {name} made {designType} in SAFE 20.1's own file with strips crossing it (no save shows None with crossing strips yet)");
+            MoveCrossingMarks(f, name, was, type);
+        }
         f[StripDesignType].Number = type;
-        if (type == 0 && design) throw Refused($"strip design type No Design with Design Yes; no save of the program's own shows it yet");
         f[Design].Number = design ? 1 : 0;
         f[IgnorePT].Number = design && ignorePT ? 1 : 0;
         SetDouble(f[Llrf], llrf);
         Changed();
+    }
+
+    /// <summary>The stations of a SAFE 20.1 strip record (S_PTStressCheckData field 5, the segments; each segment's
+    /// stations in its field 11).</summary>
+    static IEnumerable<List<Value>> StripStationsOf(List<Value> f) =>
+        (f[5].Items ?? []).SelectMany(g => g.Items is { Count: > 11 } gf ? gf[11].Items ?? [] : []).Select(st => st.Items!).Where(st => st is { Count: > 7 });
+
+    /// <summary>
+    /// A strip made Column or Middle in SAFE 20.1 with strips of the other layer crossing it: on each of those, the station
+    /// where it meets this strip (the same X and Y as a crossing station of this strip, mark 6 or 7) carries the crossing
+    /// strip's type in field 7, 7 for Column and 6 for Middle. Ehab's table saves against base-tablesave (2026-12-14):
+    /// CSA5 Middle moved station 41 of CSB1-CSB4 (X 0..864, Y 864), CSA6 station 28 (Y 576), CSB5 station 2 of
+    /// CSA1-CSA4 (X 0), each 7 to 6 and nothing else. Refused when a crossing of this strip has no such station.
+    /// </summary>
+    void MoveCrossingMarks(List<Value> f, string name, int from, int to)
+    {
+        static int Mark(int type) => type == 1 ? 7 : 6;
+        static bool Same(double a, double b) => Math.Abs(a - b) <= 1e-6 * Math.Max(1, Math.Abs(a));
+        var own = StripStationsOf(f).Where(st => st[7].Number is 6 or 7).Select(st => (X: st[1].Double, Y: st[2].Double)).ToList();
+        var hits = new List<List<Value>>();
+        foreach (var other in List(ObjectsSection, StripList, "strips"))
+        {
+            if (other.Items is not { Count: > StripLayer } g || g[StripLayer].Number is not (1 or 2) || g[StripLayer].Number == f[StripLayer].Number) continue;
+            hits.AddRange(StripStationsOf(g).Where(st => st[7].Number == Mark(from) && own.Any(p => Same(p.X, st[1].Double) && Same(p.Y, st[2].Double))));
+        }
+        if (own.Count == 0 || hits.Count != own.Count)
+            throw Refused($"strip {name} made {(to == 1 ? "Column" : "Middle")} in SAFE 20.1's own file: {own.Count} crossings of its own but {hits.Count} crossing stations of other strips marked {Mark(from)} (the saves showed one each)");
+        foreach (var st in hits) st[7].Number = Mark(to);
     }
 
     /// <summary>A joint's link to strip number <paramref name="number"/> taken off; a joint left with nothing has no lists
