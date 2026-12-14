@@ -18427,8 +18427,10 @@ const sapFrameTiles = {
   "Steel": [["I / Wide Flange", "Steel I/Wide Flange"], ["Channel", "Steel Channel"], ["Tee", "Steel Tee"], ["Angle", "Steel Angle"], ["Double Angle", "Steel Double Angle"], ["Double Channel", "Steel Double Channel"],
     ["Pipe", "Steel Pipe"], ["Tube", "Steel Tube"], ["Rectangular", "Sap Rectangular"], ["Circular", "Steel Rod"], null, ["Steel Joist", "Sap Joist"]],
   "Built-Up Steel": [["Hybrid I", ""], ["Hybrid U", ""]],
-  "Concrete": [["Rectangular", "Concrete Rectangular"], ["Circular", "Concrete Circle"], ["Pipe", "Sap Pipe"], ["Tube", ""], ["Trapezoidal", "Sap Trapezoidal"], ["Precast I", ""], ["Precast U", ""], ["Precast Super-T", ""], ["Precast Box", ""]],
-  "Aluminum": [["I Section", ""], ["Channel", ""], ["Tee", ""], ["Angle", ""], ["Pipe", "Steel Pipe"], ["Tube", ""]],
+  "Concrete": [["Rectangular", "Concrete Rectangular"], ["Circular", "Concrete Circle"], ["Pipe", "Sap Pipe"], ["Tube", "Steel Tube"], ["Trapezoidal", "Sap Trapezoidal"], ["Precast I", ""], ["Precast U", ""], ["Precast Super-T", ""], ["Precast Box", ""]],
+  // Aluminum's and the concrete Tube's tiles open the steel shape's form with that family's materials, as SAP2000 26.3
+  // does (P10 2026-12-14: CPM-ALI is Shape "I/Wide Flange" of 6061T6 in I/Wide Flange Section; CPM-CTUBE Box/Tube of 35/45).
+  "Aluminum": [["I Section", "Steel I/Wide Flange"], ["Channel", "Steel Channel"], ["Tee", "Steel Tee"], ["Angle", "Steel Angle"], ["Pipe", "Steel Pipe"], ["Tube", "Steel Tube"]],
   "Cold Formed": [["C Section", ""], ["Z Section", ""], ["Hat Section", ""], ["I Section", ""], ["Tee Section", ""], ["Angle Section", ""], ["Box section", ""], ["Pipe section", ""]],
   "Other": [["General", "Sap General"], ["Section Designer", ""]]};
 // The line pictures on SAP2000's section buttons.
@@ -18534,7 +18536,9 @@ async function hmSapFrameSection(s, after, copy, newShape, family) {
   const extras = {...((cur && cur.extras) || {})}, fields = (pd && pd.frame_extra_fields && pd.frame_extra_fields[shape]) || ["Color", "Notes"];
   let mods = cur ? {...cur.modifiers} : null, rebar = s ? (dd.section_rebar[s.name] ? {...dd.section_rebar[s.name]} : null) : null;
   const td0 = sapFrameTimeRow(dd, s && s.name); let td = {...td0};
-  const mats = (pd ? pd.materials : defs.materials).filter(m => concrete ? /concrete/i.test(m.type) : family === "Aluminum" || (cur && /alum/i.test((pd.materials.find(x => x.name === cur.material) || {}).type || "")) ? /alum/i.test(m.type) : /steel|coldformed/i.test(m.type)).map(m => m.name);
+  const curType = cur && pd ? (pd.materials.find(x => x.name === cur.material) || {}).type || "" : "";
+  const concMats = concrete || family === "Concrete" || /concrete/i.test(curType);
+  const mats = (pd ? pd.materials : defs.materials).filter(m => concMats ? /concrete/i.test(m.type) : family === "Aluminum" || /alum/i.test(curType) ? /alum/i.test(m.type) : /steel|coldformed/i.test(m.type)).map(m => m.name);
   const n = defs.frame_sections.length + 1;
   if (!extras.Color) extras.Color = matColors[n % matColors.length];
   if (!s && extras.Notes == null) extras.Notes = sapAddedNote();
@@ -18585,7 +18589,7 @@ async function hmSapFrameSection(s, after, copy, newShape, family) {
   };
   q(d, "#sMod").onclick = () => hmModifiers(pd.frame_modifiers, mods || (cur && cur.modifiers), o => { mods = o; }, "Frame Property/Stiffness Modification Factors");
   if (concrete) q(d, "#sRebar").onclick = () => hmSapReinforcement(shape, rebar, dd.rebar_sizes || [], (pd ? pd.materials : defs.materials).filter(m => /rebar/i.test(m.type)).map(m => m.name), r => { rebar = r; });
-  if (!mats.length) formError(d, concrete ? "Define a concrete material first (the + beside Material)." : "Define a steel material first (the + beside Material).");
+  if (!mats.length) formError(d, concMats ? "Define a concrete material first (the + beside Material)." : family === "Aluminum" ? "Define an aluminum material first (the + beside Material)." : "Define a steel material first (the + beside Material).");
   redraw(); swatch();
   return d;
 }

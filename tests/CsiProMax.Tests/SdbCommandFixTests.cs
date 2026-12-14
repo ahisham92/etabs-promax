@@ -263,6 +263,35 @@ static class SdbCommandFixTests
             finally { File.Delete(work); }
         });
 
+        // Aluminum's tiles and the concrete Tube open the steel shape's form with that family's materials, and the section is
+        // the steel shape's record in that material, as SAP2000 26.3 saved CPM-ALI and CPM-CTUBE (P10, 2026-12-14).
+        yield return ($"sdb commands: a concrete Tube from its tile is written into {Path.GetFileName(model)} as SAP2000's Box/Tube record of that material, and the Aluminum and concrete Tube tiles are open", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            Check(html.Contains("\"Aluminum\": [[\"I Section\", \"Steel I/Wide Flange\"], [\"Channel\", \"Steel Channel\"], [\"Tee\", \"Steel Tee\"], [\"Angle\", \"Steel Angle\"], [\"Pipe\", \"Steel Pipe\"], [\"Tube\", \"Steel Tube\"]]")
+                && html.Contains("[\"Tube\", \"Steel Tube\"], [\"Trapezoidal\"") && html.Contains("family === \"Concrete\""), "the Aluminum and concrete Tube tiles are not open");
+            var rows = CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(model)).Text);
+            var conc = rows["MATERIAL PROPERTIES 01 - GENERAL"].FirstOrDefault(r => r.GetValueOrDefault("Type") == "Concrete")?["Material"];
+            if (conc is null || !rows["FRAME SECTION PROPERTIES 01 - GENERAL"].Any(r => r.GetValueOrDefault("Shape") == "Box/Tube" && r.GetValueOrDefault("FromFile") != "Yes")) return;
+            var work = Path.Combine(Path.GetTempPath(), "cpm-ctube-" + Guid.NewGuid().ToString("N")[..8] + ".sdb");
+            File.Copy(model, work);
+            try
+            {
+                var engine = new OfflineEtabs();
+                engine.Replace((ProgramModelOpen.ReadItself(work) ?? throw new Exception("not read")).Model, "");
+                var j = HandModel.Tools["define_frame_shape"].Invoke(JsonDocument.Parse(JsonSerializer.Serialize(new { name = "CPM-CTUBE", shape = "Steel Tube", material = conc,
+                    dims = new Dictionary<string, double> { ["D"] = 0.1524, ["B"] = 0.1016, ["TF"] = 0.00635, ["TW"] = 0.00635 } })).RootElement, engine);
+                var said = engine.SaveIntoOpenedFile() ?? "";
+                Check(said.StartsWith("Saved", StringComparison.Ordinal), said);
+                var back = CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(work)).Text)["FRAME SECTION PROPERTIES 01 - GENERAL"].FirstOrDefault(r => r["SectionName"] == "CPM-CTUBE");
+                Check(back is not null && back["Shape"] == "Box/Tube" && back["Material"] == conc && back["t3"] == "0.1524" && back["tf"] == "0.00635", "CPM-CTUBE read back: " + (back is null ? "none" : string.Join(" ", back.Select(kv => kv.Key + "=" + kv.Value))));
+                // SAP2000's own numbers for this tube (P10 CPM-CTUBE).
+                foreach (var (k, v) in new[] { ("Area", 0.0030645100000000003), ("TorsConst", 1.0185432860205594E-05), ("I33", 9.770599141558331E-06), ("I22", 5.140024531758334E-06), ("AS2", 0.00193548), ("AS3", 0.00129032) })
+                    Check(Math.Abs(double.Parse(back![k], CultureInfo.InvariantCulture) - v) <= 1e-9 * v, $"CPM-CTUBE {k}: SAP2000 {v:R}, written {back[k]}");
+            }
+            finally { File.Delete(work); }
+        });
+
         // SAP2000's None section (Assign > Frame Sections / Area Sections) written into the .SDB as SAP2000 26.3 saved frame
         // 1011 and area 62 (P1 beside P01, 2026-12-14): place 0; the frame's design procedure No Design.
         yield return ($"sdb commands: SAP2000's None section on a frame and an area is written into {Path.GetFileName(model)} and read back as SAP2000 saved it", () =>
