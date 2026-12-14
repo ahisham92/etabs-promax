@@ -39,6 +39,42 @@ static class EdbTonightAreasTests
                 if (!Same(o[k], t[k])) throw new Exception($"field {k} ({o[k].Name}) differs from ETABS's");
             }
         });
+        yield return ("edb tonight: a wall property made a slab again is ETABS's own slab record (E2 -> E1's CPM-S2W)", () =>
+        {
+            var (e2, e1) = (Save("E2"), Save("E1"));
+            new EdbEdits(e2).SetWallToSlab("CPM-S2W", "ShellThin", 175);
+            var ours = e2.Section(2).Field("Shells")!.Items!;
+            var theirs = e1.Section(2).Field("Shells")!.Items!;
+            var at = ours.FindIndex(s => s.Field("Name")?.Text == "CPM-S2W");
+            if (at < 0 || theirs[at].Field("Name")?.Text != "CPM-S2W") throw new Exception("CPM-S2W not at the same place");
+            var o = ours[at].Items!; var t = theirs[at].Items!;
+            for (var k = 0; k < o.Count; k++)
+            {
+                if (o[k].Name is "Guid" or "Color" || k == 12) continue;
+                if (!Same(o[k], t[k])) throw new Exception($"field {k} ({o[k].Name}) differs from ETABS's");
+            }
+        });
+        if (Environment.GetEnvironmentVariable("CPM_EDB_SAMPLES") is { Length: > 0 } samples)
+            yield return ("edb save: SLAB200 made a wall, then a one-way ShellThick drop panel of 300 again (00-base, every-option kind=wall then one_way)", () =>
+            {
+                var copy = Path.Combine(Path.GetTempPath(), "cpm-w2s-" + Guid.NewGuid().ToString("N") + ".EDB");
+                File.Copy(Path.Combine(samples, "edits", "00-base.EDB"), copy);
+                try
+                {
+                    var m = EdbSave.Open(copy);
+                    var sp = m.ShellSections.Find(x => x.Name == "SLAB200")!;
+                    var mods = sp.Lines.Where(l => l.Count > 0 && l[0].EndsWith("MOD", StringComparison.Ordinal)).ToList();
+                    sp.Lines = [["PROPTYPE", "\"Wall\"", "MATERIAL", "\"4000Psi\"", "MODELINGTYPE", "\"ShellThick\"", "WALLTHICKNESS", "300"], .. mods];
+                    var r = EdbSave.Save(copy, m, copy + ".1.EDB");
+                    if (!r.Written) throw new Exception("wall not written: " + string.Join(" | ", r.Refused));
+                    var m2 = EdbSave.Open(copy + ".1.EDB");
+                    var sp2 = m2.ShellSections.Find(x => x.Name == "SLAB200")!;
+                    sp2.Lines = [["PROPTYPE", "\"Slab\"", "MATERIAL", "\"4000Psi\"", "MODELINGTYPE", "\"ShellThick\"", "ONEWAYLOADDIST", "\"Yes\"", "SLABTYPE", "\"Drop\"", "SLABTHICKNESS", "300"], .. mods];
+                    var r2 = EdbSave.Save(copy + ".1.EDB", m2, copy + ".2.EDB");
+                    if (!r2.Written) throw new Exception("slab not written: " + string.Join(" | ", r2.Refused));
+                }
+                finally { foreach (var f in new[] { copy, copy + ".1.EDB", copy + ".2.EDB" }) File.Delete(f); }
+            });
     }
 
     static bool Same(Value a, Value b) =>
