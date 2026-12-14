@@ -94,4 +94,26 @@ public static partial class EdbSave
             [.. curves.Select(c => (c.DlLl, c.Points))], stories, string.Equals(Word(head, "COLUMNALLFORCES"), "YES", StringComparison.OrdinalIgnoreCase));
         Do($"live load reduction {methodWord}", e => e.SetLlrf(spec));
     }
+
+    const string ConnectionKept = "model|STEEL CONNECTION PREFERENCES";
+    const string BoltSpacingGroup = "Beam-Beam|Partial Depth", BoltSpacingItem = "Bolt Spacing, S";
+
+    /// <summary>The kept connection preference rows changed only in Beam-Beam Partial Depth's bolt spacing (inches, as the
+    /// Engine's form keeps them): the spacing in the model's length unit, the one change a save of ETABS's own shows (U2).</summary>
+    static double? BoltSpacingOnly(StructuralModel was, StructuralModel now)
+    {
+        static Dictionary<string, string> Map(StructuralModel m) => (m.Kept?.GetValueOrDefault(ConnectionKept) ?? []).GroupBy(r => r.GetValueOrDefault("Group") + "|" + r.GetValueOrDefault("Item"))
+            .ToDictionary(g => g.Key, g => g.Last().GetValueOrDefault("Value") ?? "", StringComparer.Ordinal);
+        var (a, b) = (Map(was), Map(now));
+        var changed = a.Keys.Union(b.Keys).Where(k => a.GetValueOrDefault(k) != b.GetValueOrDefault(k)).ToList();
+        if (changed is not [var only] || only != BoltSpacingGroup + "|" + BoltSpacingItem) return null;
+        if (!E2kText.TryNumber(b.GetValueOrDefault(only), out var inches) || !(inches > 0) || ModelUnits.LengthM(now.Units.Length) is not { } m || !(m > 0)) return null;
+        return Math.Round(inches * 0.0254 / m, 9); // 80 mm typed as 3.1496... in comes back as 80, not 79.99999999999999
+    }
+
+    static void ConnectionPlan(StructuralModel was, StructuralModel now, Action<string, Action<EdbEdits>> Do)
+    {
+        if (BoltSpacingOnly(was, now) is { } spacing)
+            Do($"steel connection preferences: {BoltSpacingGroup} {BoltSpacingItem} {E2kText.Number(spacing)}", e => e.SetBeamBeamBoltSpacing(spacing));
+    }
 }

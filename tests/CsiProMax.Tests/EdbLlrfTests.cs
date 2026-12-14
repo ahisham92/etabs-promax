@@ -79,5 +79,25 @@ static class EdbLlrfTests
                 }
                 finally { File.Delete(from); File.Delete(from + ".1.EDB"); }
             });
+        if (File.Exists(Path.Combine(tonight, "U1", "U1.EDB")) && File.Exists(Path.Combine(tonight, "U2", "U2.EDB")))
+            yield return ("edb save: steel connection Beam-Beam Partial Depth bolt spacing 75 -> 80 mm is U2's record (ETABS 23.2 Ultimate, 2026-12-14)", () =>
+            {
+                var from = Path.Combine(Path.GetTempPath(), "cpm-conn-" + Guid.NewGuid().ToString("N") + ".EDB");
+                File.Copy(Path.Combine(tonight, "U1", "U1.EDB"), from);
+                try
+                {
+                    var model = EdbSave.Open(from);
+                    model.Kept ??= new(StringComparer.OrdinalIgnoreCase);
+                    model.Kept["model|STEEL CONNECTION PREFERENCES"] = [Row(("Group", "Beam-Beam|Partial Depth"), ("Item", "Bolt Spacing, S"), ("Value", (80 / 25.4).ToString("R", System.Globalization.CultureInfo.InvariantCulture)))];
+                    var r = EdbSave.Save(from, model, from + ".1.EDB");
+                    if (!r.Written) throw new Exception("not written: " + string.Join(" | ", r.Refused));
+                    Value Prefs(string f) => ProgramModel.ReadOnly(ProgramFile.Read(f)).Section(10).Field("AutoDB")!.Field("Model")!;
+                    var (ours, theirs) = (Prefs(from + ".1.EDB").Items!, Prefs(Path.Combine(tonight, "U2", "U2.EDB")).Items!);
+                    // Up to 878, the connection designer's JSON (its DateCreated is the save's time); GUIDs aside.
+                    for (var k = 0; k < 878; k++)
+                        if (ours[k].Name?.EndsWith("Guid", StringComparison.Ordinal) != true && !ours[k].Bytes.AsSpan().SequenceEqual(theirs[k].Bytes)) throw new Exception($"item {k} ({ours[k].Kind} {ours[k].Name}): {Convert.ToHexString(ours[k].Bytes)} / ETABS's {Convert.ToHexString(theirs[k].Bytes)}");
+                }
+                finally { File.Delete(from); File.Delete(from + ".1.EDB"); }
+            });
     }
 }

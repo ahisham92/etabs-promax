@@ -2206,6 +2206,7 @@ public static partial class EdbSave
         // Active degrees of freedom and the merge tolerance (EdbSave.Options2.cs).
         OptionPlan(was, now, lineDiffs, takenLines, Do);
         LlrfPlan(was, now, lineDiffs, takenLines, Do, No);
+        ConnectionPlan(was, now, Do);
         CurvePlan(was, now, (l, st) => names.Frames.GetValueOrDefault((l, st)) ?? newFrames.GetValueOrDefault((l, st)), Do);
         foreach (var (text, w) in engineOnly)
         {
@@ -2960,6 +2961,8 @@ public static partial class EdbSave
                     said.Add($"{what}' Application to Columns \"All Forces/Components\" with no code, user or curve method is not written into the .EDB by the Engine yet: only F1's (with a code) is seen");
                 continue;
             }
+            // Beam-Beam Partial Depth's bolt spacing alone is written (U2, EdbSave.Llrf ConnectionPlan).
+            if (key == ConnectionKept && BoltSpacingOnly(before, target) is not null) continue;
             said.Add($"a change to {what} is not written into the .EDB by the Engine yet: no save of ETABS's own shows that form's record for it");
         }
         return said;
