@@ -206,7 +206,8 @@ Section@5: L(o) L(o) b
 Constraint@1: s:Guid s:Name i:Type i:Axis L(b) d d d b b b b b b b b
 ConstraintJoint@1: s:Guid b i:Point i:Constraint
 Section@7: L(o) L(o):SectionCuts   # the section cuts after the groups (I08 of batch I: CPM-SC by group All); none is one 0
-SectionCut@1: s:Guid s:Name b i b i i d d b i d*6 b*5 o o M(d) d*6 b b b   # I08: CPM-SC, defined by group, for analysis, default location; the fields are not named yet
+SectionCut@1: s:Guid s:Name b i:DefinedBy b i:Group i:ResultType i d:DesignAngle i:Side L(o:SectionCutQuad):Quads b:DefaultPlace d:X d:Y d:Z d*4 o o M(d):Axes d*6 b b b   # I08 and Q01: by a group, for analysis, at the default place; E1 of 2026-12-14: Wall Design at a user place (X Y Z) at angle 30 (result type 2, the axes local 1 Z, 2 at the angle); E2: by one quadrilateral (DefinedBy 257, Side 1), the corners in SectionCutQuad
+SectionCutQuad@1: L(d):X L(d):Y L(d):Z   # E2 of 2026-12-14: the four corners of a quadrilateral cut, x, y and z lists
 Group@7: s:Name b:IsAll i:Color b b i:SteelDesign i:ConcreteDesign i i i i i b b i:NPoints L(i) i:NLines L(i) i:NAreas L(i) (i L(i))*9 s:Guid b*28
 Group@6: s:Name b:IsAll i:Color b b i:SteelDesign i:ConcreteDesign i i i i i b b i:NPoints L(i) i:NLines L(i) i:NAreas L(i) (i L(i))*9 s:Guid b*24
 Group@5: s:Name b:IsAll i:Color b b i:SteelDesign i:ConcreteDesign i i i i i b b i:NPoints L(i) i:NLines L(i) i:NAreas L(i) (i L(i))*9 s:Guid s b*19   # a text after the GUID ("~NothingString~" in a SAFE 20.1 model), one byte when empty as the 20 bytes before (the real SAFE 20.1 model on Ehab's PC, 20140721_KT_Level B1M Zone A4, 2026-12-14)

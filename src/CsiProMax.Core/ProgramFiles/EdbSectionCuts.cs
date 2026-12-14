@@ -6,77 +6,166 @@ using static CsiProMax.ProgramFiles.RecordLayouts;
 namespace CsiProMax.ProgramFiles;
 
 /// <summary>
-/// Section cuts in the .EDB (I08 of batch I, 2026-12-05): section 7's list after the groups. ETABS 23.2 saved CPM-SC, a
-/// cut by group All for analysis at the default place with no rotation, as a SectionCut@1 record with fields 2-6 =
-/// 1 1 0 1 1, field 10 = 1 and every other value 0, and its .e2k says SECTIONCUT "CPM-SC" DEFINEDBY "Group" GROUP "All"
-/// CUTFOR "Analysis" ROTABOUTZ 0 ROTABOUTYY 0 ROTABOUTXXX 0. Q01 of batch Q (2026-12-06) saved the same cut by group CPM-G,
-/// the second group in the list: the record is the same but field 5, which is the group's place in the group list from 1
-/// (All 1, CPM-G 2). Ahmed 2026-12-06: the every-button test's cut on CPM-G must save. Only that shape is read and
-/// written; the fields of any other (quadrilaterals, design cuts, a rotation) are not known yet and are named.
+/// Section cuts in the .EDB: section 7's list after the groups, one SectionCut@1 record each. Three shapes are proven by
+/// ETABS 23.2's own saves, field for field:
+/// - by a group, for analysis, at the default place, no rotation (I08 of batch I by All, Q01 of batch Q by CPM-G, the
+///   second group: field Group is the group's place in the group list from 1): SECTIONCUT "CPM-SC" DEFINEDBY "Group"
+///   GROUP "All" CUTFOR "Analysis" ROTABOUTZ 0 ROTABOUTYY 0 ROTABOUTXXX 0.
+/// - by a group, Wall Design, at a user place, at an angle (E1 of 2026-12-14, CPM-SC2 Design, Wall axes, angle 30 at
+///   1000, 2000, 3000 mm): ResultType 2, DesignAngle 30, DefaultPlace 0 and X Y Z, and the axes (local 1 up Z, local 2
+///   at the angle from X): SECTIONCUT "CPM-SC2" DEFINEDBY "Group" GROUP "CPM-SCG2" CUTFOR "Wall Design" X 1000 Y 2000
+///   Z 3000 DESIGNANGLE 30 CUTSIDE "Top".
+/// - by one quadrilateral, for analysis, at the default place (E2 of 2026-12-14, CPM-SC on group CPM-G): DefinedBy 257,
+///   Side 1, one SectionCutQuad of the four corners: SECTIONCUT ... DEFINEDBY "Quads" ... CUTSIDE "Positive 3 Axis",
+///   then a QUADPOINT line a corner.
+/// Before E1 the layout read fields 7-21 as d d b i d*6 b*5 (all 0 but one in I08), which E1's doubles and E2's list
+/// showed wrong; the bytes of I08 and Q01 read the same in the new layout. Any other shape (a rotated analysis cut, a
+/// Spandrel or Slab design cut, another side, more quadrilaterals) is not known and is named.
 /// </summary>
 public static class EdbSectionCuts
 {
     public const string Heading = "SECTION CUTS";
 
-    /// <summary>ETABS's own line for a cut of the one proven shape.</summary>
-    public static string Line(string name, string group = "All") => $"SECTIONCUT {E2kText.Quote(name)} DEFINEDBY \"Group\" GROUP {E2kText.Quote(group)} CUTFOR \"Analysis\" ROTABOUTZ 0 ROTABOUTYY 0 ROTABOUTXXX 0";
+    /// <summary>A cut of one of the proven shapes. Quad: the four corners (x, y, z) of a quadrilateral cut, else null.
+    /// At: the user place of a design cut, null for the default place.</summary>
+    public sealed record Cut(string Name, string Group, bool Design = false, double Angle = 0, (double X, double Y, double Z)? At = null, double[][]? Quad = null);
 
-    // Fields 2 to 6; field 5 (the group's place) is checked by Proven against the group list.
-    static readonly long[] Flags = [1, 1, 0, -1, 1];
+    /// <summary>ETABS's own line for a cut by a group for analysis at the default place.</summary>
+    public static string Line(string name, string group = "All") => Lines(new Cut(name, group))[0];
 
-    /// <summary>The record is a cut of the proven shape (its group's place, field 5, is 1 or more).</summary>
-    public static bool Proven(Value cut)
+    static string N(double v) => E2kText.Number(v);
+
+    /// <summary>ETABS's own lines for a cut, as its .e2k export of I08, E1 and E2 has them.</summary>
+    public static List<string> Lines(Cut c)
     {
-        if (cut.Items is not { Count: 34 } f) return false;
-        for (var i = 0; i < 5; i++) if (Flags[i] >= 0 && f[2 + i].Number != Flags[i]) return false;
-        if (f[5].Number < 1) return false;
-        if (f[10].Number != 1 || f[9].Number != 0) return false;
-        for (var i = 7; i < 34; i++)
-        {
-            if (i is 9 or 10) continue;
-            var x = f[i];
-            if (x.Kind == Kind.Double && x.Double != 0 || x.Kind == Kind.Byte && x.Number != 0 || x.Items is not null && x.Items.Any(y => y.Double != 0)) return false;
-        }
-        return true;
+        var head = $"SECTIONCUT {E2kText.Quote(c.Name)} DEFINEDBY \"{(c.Quad is null ? "Group" : "Quads")}\" GROUP {E2kText.Quote(c.Group)}";
+        if (c.Design)
+            return [head + " CUTFOR \"Wall Design\"" + (c.At is { } at ? $" X {N(at.X)} Y {N(at.Y)} Z {N(at.Z)}" : "") + $" DESIGNANGLE {N(c.Angle)} CUTSIDE \"Top\""];
+        if (c.Quad is null) return [head + " CUTFOR \"Analysis\" ROTABOUTZ 0 ROTABOUTYY 0 ROTABOUTXXX 0"];
+        var lines = new List<string> { head + " CUTFOR \"Analysis\" ROTABOUTZ 0 ROTABOUTYY 0 ROTABOUTXXX 0 CUTSIDE \"Positive 3 Axis\"" };
+        for (var i = 0; i < 4; i++) lines.Add($"SECTIONCUT {E2kText.Quote(c.Name)} QUADPOINT {i + 1} QUADX {N(c.Quad[i][0])} QUADY {N(c.Quad[i][1])} QUADZ {N(c.Quad[i][2])}");
+        return lines;
     }
+
+    /// <summary>The cut a record holds when it is of a proven shape, else null. Groups: the group names in the file's
+    /// order (All first).</summary>
+    public static Cut? Read(Value cut, IReadOnlyList<string> groups)
+    {
+        if (cut.Items is not { Count: 31 } f || f[1].Kind != Kind.Text) return null;
+        if (f[2].Number != 1 || f[4].Number != 0 || f[7].Number != 0) return null;
+        var place = f[5].Number;
+        if (place < 1 || place > groups.Count) return null;
+        var group = groups[(int)place - 1];
+        // Fields 19 on: two blank vectors, the axes, six doubles and three bytes, all 0 but the axes of a design cut.
+        static bool Zero(Value x) => x.Kind == Kind.Double ? x.Double == 0 : x.Items is null ? x.Number == 0 && (x.Bytes is not { Length: > 0 } b || b.All(y => y == 0)) : x.Items.All(Zero);
+        if (!Zero(f[19]) || !Zero(f[20]) || Enumerable.Range(22, 9).Any(i => !Zero(f[i]))) return null;
+        if (Enumerable.Range(15, 4).Any(i => f[i].Double != 0)) return null;
+        var (definedBy, type, angle, side, quads, byDefault) = (f[3].Number, f[6].Number, f[8].Double, f[9].Number, f[10].Items, f[11].Number);
+        (double, double, double) at = (f[12].Double, f[13].Double, f[14].Double);
+        if (definedBy == 1 && type == 1 && angle == 0 && side == 0 && quads is null && byDefault == 1 && at == (0, 0, 0) && Zero(f[21]))
+            return new Cut(f[1].Text, group);
+        if (definedBy == 1 && type == 2 && side == 0 && quads is null && f[21].Items is { Count: 9 } axes && Same(axes, Axes(angle)) && (byDefault == 1 ? at == (0, 0, 0) : byDefault == 0))
+            return new Cut(f[1].Text, group, true, angle, byDefault == 0 ? at : null);
+        if (definedBy == 257 && type == 1 && angle == 0 && side == 1 && quads is [{ Class: "SectionCutQuad", Items: [{ Items: { Count: 4 } x }, { Items: { Count: 4 } y }, { Items: { Count: 4 } z }] }]
+            && byDefault == 1 && at == (0, 0, 0) && Zero(f[21]))
+            return new Cut(f[1].Text, group, Quad: Enumerable.Range(0, 4).Select(i => new[] { x[i].Double, y[i].Double, z[i].Double }).ToArray());
+        return null;
+    }
+
+    static bool Same(List<Value> values, double[] want) => values.Select(v => v.Double).SequenceEqual(want);
+
+    /// <summary>A design cut's axes, as E1 holds them by rows: local 1 up Z, local 2 at the angle from X, local 3 across
+    /// (angle 30: 0 0.866 -0.5 / 0 0.5 0.866 / 1 0 0).</summary>
+    internal static double[] Axes(double angle)
+    {
+        var r = angle * Math.PI / 180;
+        var (c, s) = (Math.Cos(r), Math.Sin(r));
+        return [0, c, -s, 0, s, c, 1, 0, 0];
+    }
+
+    /// <summary>The cut the Engine's lines for one cut say, when they are ETABS's words of a proven shape.</summary>
+    public static Cut? Parse(string name, IReadOnlyList<string> lines)
+    {
+        if (lines.Count == 0) return null;
+        var t = E2kText.Tokenize(lines[0]);
+        if (E2kText.Value(t, "GROUP") is not { } g) return null;
+        var group = E2kText.Unquote(g);
+        double Num(IReadOnlyList<string> w, string k) => E2kText.TryNumber(E2kText.Value(w, k), out var v) ? v : double.NaN;
+        Cut? cut = null;
+        if (E2kText.Value(t, "DEFINEDBY") == "Quads" && lines.Count == 5)
+        {
+            var quad = lines.Skip(1).Select(E2kText.Tokenize).Select(w => new[] { Num(w, "QUADX"), Num(w, "QUADY"), Num(w, "QUADZ") }).ToArray();
+            if (quad.All(p => p.All(double.IsFinite))) cut = new Cut(name, group, Quad: quad);
+        }
+        else if (E2kText.Value(t, "CUTFOR") == "Wall Design" && lines.Count == 1)
+        {
+            var at = E2kText.Value(t, "X") is null ? ((double, double, double)?)null : (Num(t, "X"), Num(t, "Y"), Num(t, "Z"));
+            cut = new Cut(name, group, true, Num(t, "DESIGNANGLE"), at);
+        }
+        else if (lines.Count == 1) cut = new Cut(name, group);
+        // Only lines that are exactly what ETABS writes for that cut.
+        return cut is not null && Lines(cut).Select(Words).SequenceEqual(lines.Select(Words)) ? cut : null;
+    }
+
+    static string Words(string line) => string.Join(" ", E2kText.Tokenize(line));
 }
 
 public sealed partial class EdbEdits
 {
     /// <summary>Adds a section cut by a group, for analysis, at the default place (I08 of batch I by All, Q01 of batch Q by
     /// CPM-G): the group by its place in the group list from 1.</summary>
-    public void AddSectionCut(string name, string group)
+    public void AddSectionCut(string name, string group) => AddSectionCut(new EdbSectionCuts.Cut(name, group));
+
+    /// <summary>Adds a section cut of a proven shape (EdbSectionCuts): I08's and Q01's, E1's Wall Design cut or E2's cut by
+    /// one quadrilateral.</summary>
+    public void AddSectionCut(EdbSectionCuts.Cut c)
     {
+        var groups = List(GroupsSection, 0, "groups").Select(g => g.Field("Name")?.Text ?? "").ToList();
         // All, the group of everything, is the first in every save (I08 gave it 1).
-        var place = group == "All" ? 1 : List(GroupsSection, 0, "groups").FindIndex(g => g.Field("Name")?.Text == group) + 1;
-        if (place < 1) throw Refused($"a section cut on group {group}, which the file does not have");
+        var place = c.Group == "All" ? 1 : groups.FindIndex(g => g == c.Group) + 1;
+        if (place < 1) throw Refused($"a section cut on group {c.Group}, which the file does not have");
         var list = Model.Section(GroupsSection).Field("SectionCuts") ?? throw NoTemplate("the section cut list");
         list.Items ??= [];
-        if (list.Items.Any(c => c.Items?[1].Text == name)) throw Refused($"a second section cut named {name}");
+        if (list.Items.Any(x => x.Items?[1].Text == c.Name)) throw Refused($"a second section cut named {c.Name}");
         var fields = Model.Layouts.Of("SectionCut", 1, Model.Version) ?? throw NoTemplate("the section cut layout");
         var cut = new Value { Kind = Kind.Record, Class = "SectionCut", Format = 1, Items = BlankFields(fields) };
         var f = cut.Items!;
+        if (f.Count != 31) throw NoTemplate("a section cut of 31 fields (the layout of I08, E1 and E2)");
         SetText(f[0], Guid.NewGuid().ToString("D"));
-        SetText(f[1], name);
-        (f[2].Number, f[3].Number, f[4].Number, f[5].Number, f[6].Number, f[10].Number) = (1, 1, 0, place, 1, 1);
+        SetText(f[1], c.Name);
+        (f[2].Number, f[3].Number, f[4].Number, f[5].Number, f[6].Number) = (1, c.Quad is null ? 1 : 257, 0, place, c.Design ? 2 : 1);
+        SetDouble(f[8], c.Design ? c.Angle : 0);
+        f[9].Number = c.Quad is null ? 0 : 1;
+        f[11].Number = c.At is null ? 1 : 0;
+        if (c.At is { } at) { SetDouble(f[12], at.X); SetDouble(f[13], at.Y); SetDouble(f[14], at.Z); }
+        if (c.Quad is { Length: 4 } q)
+        {
+            var corners = Model.Layouts.Of("SectionCutQuad", 1, Model.Version) ?? throw NoTemplate("the quadrilateral layout");
+            var quad = new Value { Kind = Kind.Record, Class = "SectionCutQuad", Format = 1, Items = BlankFields(corners) };
+            for (var k = 0; k < 3; k++) quad.Items![k].Items = q.Select(p => DoubleValue(p[k])).ToList();
+            f[10].Items = [quad];
+        }
+        else if (c.Quad is not null) throw Refused($"section cut {c.Name} by {c.Quad.Length} corners (E2 shows one quadrilateral of four)");
         var vector = Model.Layouts.Of("VectorSpecification", 1, Model.Version) ?? throw NoTemplate("the vector layout");
-        foreach (var k in new[] { 22, 23 }) f[k] = new Value { Kind = Kind.Record, Name = f[k].Name, Class = "VectorSpecification", Format = 1, Items = BlankFields(vector) };
-        f[24].Rows = 3; f[24].Columns = 3; f[24].Items = Enumerable.Range(0, 9).Select(_ => DoubleValue(0)).ToList();
-        if (!EdbSectionCuts.Proven(cut)) throw NoTemplate("a section cut of I08's and Q01's shape");
+        foreach (var k in new[] { 19, 20 }) f[k] = new Value { Kind = Kind.Record, Name = f[k].Name, Class = "VectorSpecification", Format = 1, Items = BlankFields(vector) };
+        f[21].Rows = 3; f[21].Columns = 3;
+        f[21].Items = (c.Design ? EdbSectionCuts.Axes(c.Angle) : new double[9]).Select(DoubleValue).ToList();
+        if (EdbSectionCuts.Read(cut, groups) is null) throw NoTemplate($"a section cut of the shapes ETABS saved (I08, Q01, E1, E2) for {c.Name}");
         list.Items.Add(cut);
         Changed();
     }
 
-    /// <summary>Takes a section cut of the proven shape away (define_section_cut delete; 0.4.113 every-option test, bug 10,
+    /// <summary>Takes a section cut of a proven shape away (define_section_cut delete; 0.4.113 every-option test, bug 10,
     /// Ehab 2026-12-07): the opposite of AddSectionCut, which ETABS 23.2's own saves prove both ways (Q00-resave has no cut
     /// and its section cut list is "none"; Q01 has the one record and nothing else in section 7 but its group). Nothing
     /// else holds a cut by its place. The list left empty goes back to "none", as Q00 has it. A cut of another shape
-    /// (quadrilaterals, design, a user location or rotation) may hold more than no save shows, so it is named.</summary>
+    /// may hold more than no save shows, so it is named.</summary>
     public void RemoveSectionCut(string name)
     {
         var list = Model.Section(GroupsSection).Field("SectionCuts") ?? throw NoTemplate("the section cut list");
         var cut = list.Items?.Find(c => c.Items?[1].Text == name) ?? throw new InvalidDataException($"The model has no section cut {name}.");
-        if (!EdbSectionCuts.Proven(cut)) throw Refused($"deleting section cut {name}, which is not a cut by a group for analysis at the default place (the only kind ETABS's saves I08 and Q01 show)");
+        var groups = List(GroupsSection, 0, "groups").Select(g => g.Field("Name")?.Text ?? "").ToList();
+        if (EdbSectionCuts.Read(cut, groups) is null) throw Refused($"deleting section cut {name}, which is not of a shape ETABS's saves I08, Q01, E1 and E2 show");
         list.Items!.Remove(cut);
         if (list.Items.Count == 0) { list.Items = null; list.Rows = list.Columns = 0; }
         Changed();
@@ -85,8 +174,45 @@ public sealed partial class EdbEdits
 
 public static partial class EdbSave
 {
-    /// <summary>The Engine's own cut lines (SECTIONCUT "name" GROUP "group") put in ETABS's words when its rows, if any,
-    /// say what I08 and Q01 show: defined by that group, analysis, default place, no rotation.</summary>
+    static bool Is(Dictionary<string, string> x, string k, params string[] ok) => ok.Contains(x.GetValueOrDefault(k) ?? "");
+    static bool Zeros(Dictionary<string, string> r, params string[] keys) => keys.All(k => Is(r, k, "", "0"));
+
+    /// <summary>The cut the Engine's SECTIONCUT "name" GROUP "group" line and its Section Cut Definitions row say, when it is
+    /// of a proven shape (EdbSectionCuts), else null.</summary>
+    static EdbSectionCuts.Cut? CutOf(string name, string group, Dictionary<string, string>? r)
+    {
+        if (r is null) return new(name, group);
+        // AdvanceAxes, and ElemSide on a cut by a group for analysis, are SAP2000's own (StructureExtras.SapOnly) and were
+        // written as I08's cut before E1; they stay so.
+        if (!Is(r, "Group", "", group)) return null;
+        var user = Is(r, "ResultLoc", "User");
+        if (!user && !Is(r, "ResultLoc", "", "Default")) return null;
+        double V(string k) => E2kText.TryNumber(r.GetValueOrDefault(k), out var v) ? v : 0;
+        var quads = Is(r, "DefinedBy", "Quadrilateral", "Quads");
+        if (!quads && !Is(r, "DefinedBy", "", "Group")) return null;
+        // NumQuads, QuadNum, PointNum, QuadX-Z: the program's own read-back of a cut; the Engine keeps Quads.
+        if (!new[] { "AxisAngle", "ElementSide", "NumQuads", "QuadNum", "PointNum", "QuadX", "QuadY", "QuadZ" }.All(k => Is(r, k, ""))) return null;
+        if (Is(r, "ResultType", "Design"))
+        {
+            // E1: Wall axes, the Top side, the angle (DesignAngle, or the rotation about Z it was given as); no other turn.
+            if (quads || !Is(r, "DesignType", "", "Wall") || !Is(r, "ElemSide", "", "Top") || !Zeros(r, "RotAboutY", "RotAboutX")) return null;
+            var angle = r.ContainsKey("DesignAngle") ? V("DesignAngle") : V("RotAboutZ");
+            if (r.ContainsKey("DesignAngle") && !Zeros(r, "RotAboutZ") && V("RotAboutZ") != angle) return null;
+            return new(name, group, true, angle, user ? (V("LocX"), V("LocY"), V("LocZ")) : null);
+        }
+        if (!Is(r, "ResultType", "", "Analysis") || r.ContainsKey("DesignType") || r.ContainsKey("DesignAngle") || user && !Zeros(r, "LocX", "LocY", "LocZ")) return null;
+        if (!Zeros(r, "RotAboutZ", "RotAboutY", "RotAboutX", "LocX", "LocY", "LocZ")) return null;
+        if (!quads) return new(name, group);
+        // E2: one quadrilateral of four corners, the positive side.
+        if (!Is(r, "ElemSide", "", "Positive", "Positive 3 Axis")) return null;
+        var corners = (r.GetValueOrDefault("Quads") ?? "").Split('|');
+        if (corners.Length != 1) return null;
+        var points = corners[0].Split(';').Select(p => p.Split(',').Select(x => E2kText.TryNumber(x, out var v) ? v : double.NaN).ToArray()).ToArray();
+        return points.Length == 4 && points.All(p => p.Length == 3 && p.All(double.IsFinite)) ? new(name, group, Quad: points) : null;
+    }
+
+    /// <summary>The Engine's own cut lines (SECTIONCUT "name" GROUP "group") put in ETABS's words when the line and its row
+    /// say a cut of a proven shape (I08, Q01, E1, E2).</summary>
     static void CutWords(StructuralModel m)
     {
         var s = m.Passthrough.Find(x => x.Heading == EdbSectionCuts.Heading);
@@ -98,37 +224,36 @@ public static partial class EdbSave
             if (t.Count != 4 || t[0] != "SECTIONCUT" || t[2] != "GROUP") continue;
             var (name, group) = (E2kText.Unquote(t[1]), E2kText.Unquote(t[3]));
             var r = rows.Where(x => x.GetValueOrDefault("Name") == name).ToList();
-            static bool Is(Dictionary<string, string> x, string k, params string[] ok) => ok.Contains(x.GetValueOrDefault(k) ?? "");
-            if (r.Count > 1 || r.Count == 1 && !(Is(r[0], "DefinedBy", "", "Group") && Is(r[0], "Group", "", group) && Is(r[0], "ResultType", "", "Analysis") && Is(r[0], "ResultLoc", "", "Default")
-                && new[] { "RotAboutZ", "RotAboutY", "RotAboutX" }.All(k => Is(r[0], k, "", "0"))
-                // define_section_cut keeps 0 for the place when it is the default one; ETABS's read-back (Q01) leaves it blank.
-                && new[] { "LocX", "LocY", "LocZ" }.All(k => Is(r[0], k, "", "0"))
-                && new[] { "AxisAngle", "ElementSide", "NumQuads", "QuadNum", "PointNum", "QuadX", "QuadY", "QuadZ" }.All(k => Is(r[0], k, ""))))
-                continue;
-            s.Lines[i] = "  " + EdbSectionCuts.Line(name, group);
+            if (r.Count > 1 || CutOf(name, group, r.FirstOrDefault()) is not { } cut) continue;
+            var lines = EdbSectionCuts.Lines(cut);
+            s.Lines.RemoveAt(i);
+            s.Lines.InsertRange(i, lines.Select(l => "  " + l));
+            i += lines.Count - 1;
         }
     }
 
-    /// <summary>New cuts of the proven shape are added; any other new, changed or deleted cut is named.</summary>
+    /// <summary>Each cut's lines by its name.</summary>
+    static Dictionary<string, List<string>> CutLines(StructuralModel m) => m.Passthrough.Where(x => x.Heading == EdbSectionCuts.Heading).SelectMany(x => x.Lines)
+        .Select(l => (Line: l.Trim(), T: E2kText.Tokenize(l))).Where(x => x.T.Count > 1 && x.T[0] == "SECTIONCUT").GroupBy(x => E2kText.Unquote(x.T[1]))
+        .ToDictionary(g => g.Key, g => g.Select(x => x.Line).ToList());
+
+    /// <summary>New cuts of a proven shape are added; any other new or changed cut is named.</summary>
     static void CutPlan(StructuralModel was, StructuralModel now, Action<string, Action<EdbEdits>> Do, Action<string> No)
     {
-        static Dictionary<string, string> Cuts(StructuralModel m) => m.Passthrough.Where(x => x.Heading == EdbSectionCuts.Heading).SelectMany(x => x.Lines)
-            .Select(l => (Line: l.Trim(), T: E2kText.Tokenize(l))).Where(x => x.T.Count > 1 && x.T[0] == "SECTIONCUT").GroupBy(x => E2kText.Unquote(x.T[1]))
-            .ToDictionary(g => g.Key, g => string.Join("\n", g.Select(x => x.Line)));
-        var (a, b) = (Cuts(was), Cuts(now));
-        foreach (var (name, line) in b)
+        var (a, b) = (CutLines(was), CutLines(now));
+        foreach (var (name, lines) in b)
         {
-            if (a.TryGetValue(name, out var old)) { if (old != line) No($"changing section cut {name}"); continue; }
-            var t = E2kText.Tokenize(line);
-            var group = t.Count > 5 && t[4] == "GROUP" ? E2kText.Unquote(t[5]) : E2kText.Value(t, "GROUP") is { } g ? E2kText.Unquote(g) : null;
-            if (group is not null && string.Join(" ", t) == string.Join(" ", E2kText.Tokenize(EdbSectionCuts.Line(name, group)))) Do($"add section cut {name} by group {group}", e => e.AddSectionCut(name, group));
-            else No($"section cut {name} ({CutWhat(now, name, group)}; ETABS's own saves I08 of batch I and Q01 of batch Q show a cut by a group for analysis at the default place only, so its other fields are not known)");
+            if (a.TryGetValue(name, out var old)) { if (string.Join("\n", old) != string.Join("\n", lines)) No($"changing section cut {name}"); continue; }
+            var t = E2kText.Tokenize(lines[0]);
+            var group = E2kText.Value(t, "GROUP") is { } g ? E2kText.Unquote(g) : null;
+            if (EdbSectionCuts.Parse(name, lines) is { } cut) Do($"add section cut {name} by {(cut.Quad is null ? "group " + cut.Group : "a quadrilateral")}{(cut.Design ? $", Wall Design at {E2kText.Number(cut.Angle)} degrees" : "")}", e => e.AddSectionCut(cut));
+            else No($"section cut {name} ({CutWhat(now, name, group)}; ETABS's own saves I08, Q01, E1 and E2 show a cut by a group for analysis at the default place, a Wall Design cut by a group and a cut by one quadrilateral for analysis, so its other fields are not known)");
         }
         // A cut taken away (define_section_cut delete): RemoveSectionCut, which names a cut of a shape no save shows.
         foreach (var name in a.Keys.Where(n => !b.ContainsKey(n))) Do($"delete section cut {name}", e => e.RemoveSectionCut(name));
     }
 
-    /// <summary>What a new cut has beyond the proven shape, in the form's words, from its Section Cut Definitions row.</summary>
+    /// <summary>What a new cut has beyond the proven shapes, in the form's words, from its Section Cut Definitions row.</summary>
     static string CutWhat(StructuralModel m, string name, string? group)
     {
         var r = (m.DefinitionTables?.GetValueOrDefault(StructureExtras.CutTable) ?? []).Find(x => x.GetValueOrDefault("Name") == name) ?? [];
@@ -136,6 +261,8 @@ public static partial class EdbSave
         var said = new List<string> { group is null ? "not by a group" : "group " + group };
         if (V("DefinedBy") is { Length: > 0 } by && by != "Group") said.Add("defined by " + by);
         if (V("ResultType") is { Length: > 0 } type && type != "Analysis") said.Add("result type " + type);
+        if (V("DesignType") is { Length: > 0 } dt) said.Add("design axes " + dt);
+        if (V("ElemSide") is { Length: > 0 } side) said.Add("side " + side);
         if (V("ResultLoc") is { Length: > 0 } loc && loc != "Default") said.Add($"forces at a user location x {V("LocX")} y {V("LocY")} z {V("LocZ")}");
         foreach (var (k, axis) in new[] { ("RotAboutZ", "Z"), ("RotAboutY", "Y"), ("RotAboutX", "X") })
             if (V(k) is { Length: > 0 } turn && turn != "0") said.Add($"rotated {turn} about {axis}");
@@ -144,13 +271,10 @@ public static partial class EdbSave
 
     /// <summary>A new cut CutPlan names already (not in ETABS's words): its rows are not said a second time.</summary>
     static bool CutNamedByPlan(StructuralModel was, StructuralModel target, Dictionary<string, string> row) =>
-        row.GetValueOrDefault("Name") is { Length: > 0 } name
-        && !was.Passthrough.Where(x => x.Heading == EdbSectionCuts.Heading).SelectMany(x => x.Lines).Any(l => E2kText.Tokenize(l) is { Count: > 1 } t && t[0] == "SECTIONCUT" && E2kText.Unquote(t[1]) == name)
-        && target.Passthrough.Where(x => x.Heading == EdbSectionCuts.Heading).SelectMany(x => x.Lines).Any(l => E2kText.Tokenize(l) is { Count: > 1 } t && t[0] == "SECTIONCUT" && E2kText.Unquote(t[1]) == name);
+        row.GetValueOrDefault("Name") is { Length: > 0 } name && !CutLines(was).ContainsKey(name) && CutLines(target).ContainsKey(name);
 
     /// <summary>The cut rows a cut in ETABS's words says (CutWords checked them).</summary>
     static bool CutRowSaid(StructuralModel target, Dictionary<string, string> row) =>
-        target.Passthrough.Where(x => x.Heading == EdbSectionCuts.Heading).SelectMany(x => x.Lines)
-            .Select(l => (Line: l.Trim(), T: E2kText.Tokenize(l))).Any(x => x.T.Count > 5 && x.T[4] == "GROUP" && (row.GetValueOrDefault("Group") is not { Length: > 0 } g || g == E2kText.Unquote(x.T[5]))
-                && x.Line == EdbSectionCuts.Line(row.GetValueOrDefault("Name") ?? "\u0001", E2kText.Unquote(x.T[5])));
+        row.GetValueOrDefault("Name") is { Length: > 0 } name && CutLines(target).TryGetValue(name, out var lines) && EdbSectionCuts.Parse(name, lines) is { } cut
+        && (row.GetValueOrDefault("Group") is not { Length: > 0 } g || g == cut.Group);
 }
