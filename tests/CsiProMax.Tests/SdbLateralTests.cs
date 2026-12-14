@@ -40,6 +40,15 @@ static class SdbLateralTests
         {
             yield return ("sdb lateral: Eurocode 1 2005 wind at P14's values is P14's record but its turbulence (CPM_SAP_P14)", () => P12Wind(p01b, p14, "Eurocode 1 2005", "EUROCODE1 2005",
                 """{"Angle":"30","Cpw":"0.9","Cpl":"0.6","Speed":"40","SpeedUnit":"m/s","Terrain":"III","Co":"1.1","CsCd":"0.95","Rho":"1.2"}""", 114 + 18 + 469 - 18));
+            // P14b: the window's ASCE 7-22 (2x(+e1)) and IS 875-2015 importance 1.30. The Engine has no across-wind Cps (P14b's
+            // 0.7 and 0.4, general block bytes 79 to 94) and the window, not the table, cleared byte 191 of an IS record.
+            if (Environment.GetEnvironmentVariable("CPM_SAP_P14B") is { Length: > 0 } p14b && File.Exists(p14b))
+            {
+                yield return ("sdb lateral: ASCE 7-22 wind at P14b's values is P14b's record but its across-wind Cps (CPM_SAP_P14B)", () => P12Wind(p01b, p14b, "ASCE 7-22", "ASCE 7-22",
+                    """{"Angle":"0","Cpw":"0.9","Cpl":"0.6","Speed":"120","SpeedUnit":"mph","Exposure":"C","Ke":"0.95","Kzt":"1.1","G":"0.9","Kd":"0.9","ASCECase":"2","ASCEe1":"0.2","ASCEe2":"0.15"}""", 79, 16));
+                yield return ("sdb lateral: IS 875:2015 wind with importance 1.30 is P14b's record but byte 191 the window cleared (CPM_SAP_P14B)", () => P12Wind(p01b, p14b, "IS 875:2015", "IS 875-2015",
+                    """{"Angle":"30","Cpw":"0.9","Cpl":"0.6","Speed":"44","SpeedUnit":"m/s","Category":"3","k1":"1.07","k3":"1.1","k4":"1.3"}""", 96 + 18 + 191));
+            }
             foreach (var (code, word) in new[] { ("IS 875:1987", "IS875 1987"), ("IS 875:2015", "IS 875-2015") })
                 yield return ($"sdb lateral: {code} wind at P14's values is P14's record (CPM_SAP_P14)", () => P12Wind(p01b, p14, code, word,
                     """{"Angle":"30","Cpw":"0.9","Cpl":"0.6","Speed":"44","SpeedUnit":"m/s","Category":"3","k1":"1.07","k3":"1.1"}"""));
@@ -263,7 +272,7 @@ static class SdbLateralTests
         finally { File.Delete(work); }
     }
 
-    static void P12Wind(string p01, string p12, string code, string word, string values = """{"Speed":"70","SpeedUnit":"mph","Exposure":"B","ASCECase":"5"}""", int skip = -1)
+    static void P12Wind(string p01, string p12, string code, string word, string values = """{"Speed":"70","SpeedUnit":"mph","Exposure":"B","ASCECase":"5"}""", int skip = -1, int skipLength = 8)
     {
         var engine = Fresh(p01, out var work);
         try
@@ -285,7 +294,7 @@ static class SdbLateralTests
             foreach (var r2 in mine.Skip(3)) { x.Add(1); x.Add((byte)r2.Class!.Length); x.AddRange(System.Text.Encoding.ASCII.GetBytes(r2.Class)); x.AddRange(BitConverter.GetBytes((int)r2.Format)); x.AddRange(Bytes(r2)); }
             var y = data.AsSpan(at + head.Count, x.Count).ToArray();
             for (var i = 0; i < x.Count; i++)
-                if (x[i] != y[i] && i is not (>= 2 and <= 5) && !(i == 22 && code == "ASCE 7-16") && !(skip >= 0 && i >= skip && i < skip + 8))
+                if (x[i] != y[i] && i is not (>= 2 and <= 5) && !(i == 22 && code == "ASCE 7-16") && !(skip >= 0 && i >= skip && i < skip + skipLength))
                     throw new Exception($"byte {i} after the word: {x[i]:X2} (P12 had {y[i]:X2})");
         }
         finally { File.Delete(work); }
