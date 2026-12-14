@@ -87,9 +87,11 @@ static class EngineCases
             ["GROUP"] = "ALL",
         };
         var text = map.Aggregate(steps, (t, kv) => t.Replace("{" + kv.Key + "}", kv.Value.Replace("\"", "\\\"")));
-        return System.Text.RegularExpressions.Regex.Replace(text, @"\{(X|Y|Z|ZTOP)([+-][0-9.]+)?\}", x =>
+        text = text.Replace("\"{ALLSTORIES}\"", Whole(m, "ALLSTORIES")).Replace("\"{ALLGRIDS}\"", Whole(m, "ALLGRIDS"));
+        return System.Text.RegularExpressions.Regex.Replace(text, @"\{(X|Y|Z|ZTOP|ZBOT|ZDOWN)([+-][0-9.]+)?\}", x =>
         {
-            var at = x.Groups[1].Value switch { "X" => pt.X, "Y" => pt.Y, "Z" => z, _ => zTop };
+            // ZBOT: the base level; ZDOWN: from the top level down to the base (a move or copy by whole levels).
+            var at = x.Groups[1].Value switch { "X" => pt.X, "Y" => pt.Y, "Z" => z, "ZBOT" => m.Stories[0].Elevation, "ZDOWN" => m.Stories[0].Elevation - zTop, _ => zTop };
             return N(at + (x.Groups[2].Success ? double.Parse(x.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture) : 0));
         });
     }
@@ -135,9 +137,18 @@ static class EngineCases
             string Text() => ModelFile.ToJson(engine.Model);
             var before = Text();
             var refused = false;
-            foreach (var raw in filled.Split(";;"))
+            var all = filled.Split(";;");
+            foreach (var raw in all)
             {
                 var step = raw.Trim();
+                // NOTIN|tool|json|words|why: an option the program has not; a case of such steps alone is the other program's.
+                if (step.StartsWith("NOTIN|", StringComparison.Ordinal))
+                {
+                    var parts = step.Split('|');
+                    var why = NotIn(() => ctx.Call(parts[1], MergeSame(Vars(parts[2], vars))), Text, parts[3], parts[4]);
+                    if (raw == all[^1] && Text() == before) return Outcome(why) switch { "WRITTEN" => "answered: ", "SKIPPED" => "", _ => "not in this program: " } + why;
+                    continue;
+                }
                 if (step.StartsWith("REFUSED|", StringComparison.Ordinal))
                 {
                     var parts = step.Split('|');
@@ -145,11 +156,13 @@ static class EngineCases
                     catch (Exception ex) when (ex.Message.Contains(parts[3], StringComparison.Ordinal)) { refused = true; continue; }
                     throw new Exception($"{parts[1]} was not refused with '{parts[3]}'");
                 }
-                if (step == "SAVE") { engine.SaveIntoOpenedFile(); before = Text(); continue; }
+                if (step == "SAVE") { if (Environment.GetEnvironmentVariable("CPM_CASES_DRY") != "1") engine.SaveIntoOpenedFile(); before = Text(); continue; }
                 var keep = step.LastIndexOf("}=>", StringComparison.Ordinal) is var k and > 0 ? step[(k + 3)..] : null;
                 if (keep is not null) step = step[..(step.Length - keep.Length - 2)];
                 var bar = step.IndexOf('|');
-                var answer = ctx.Call(step[..bar], Vars(step[(bar + 1)..], vars));
+                var answer = ctx.Call(step[..bar], MergeSame(Vars(step[(bar + 1)..], vars)));
+                // A new model or another file in place of this one: nothing of it goes into this file (the engine new file test saves it).
+                if (raw == all[^1] && Replaces(step)) return "another model made or opened in the Engine";
                 if (keep is not null)
                 {
                     var names = Made(answer);
@@ -163,6 +176,9 @@ static class EngineCases
             // test, set_display_units and save_model_as counted as silent drops.
             if (ReadsOnly(steps)) return "answered (a command that reads the model or writes a file of it)";
             if (now == before) return refused ? "refused as it should be, nothing changed" : throw new Exception("not tested: the case changed nothing in the Engine model");
+            // CPM_CASES_DRY=1: the steps only, no save (minutes, not hours): what the case list itself gets wrong, before a run that
+            // saves, as CPM_COMMANDS_NOSAVE does for ETABS (Ahmed 2026-12-14 "Make Test for everything").
+            if (Environment.GetEnvironmentVariable("CPM_CASES_DRY") == "1") return "CHANGED";
             var said = engine.SaveIntoOpenedFile() ?? "";
             if (said.Contains("already holds", StringComparison.Ordinal)) throw new Exception("silent drop: the Engine model changed but nothing was written: " + said + "; changed: " + Changed(before, now));
             return said;
@@ -195,7 +211,85 @@ static class EngineCases
         || tool.StartsWith("open_", StringComparison.Ordinal) || tool.StartsWith("import_", StringComparison.Ordinal) || tool.StartsWith("make_", StringComparison.Ordinal)
         || tool.StartsWith("write_", StringComparison.Ordinal) || tool.StartsWith("read_", StringComparison.Ordinal) || tool.StartsWith("list_", StringComparison.Ordinal);
 
-    static string Vars(string json, Dictionary<string, string> vars) => vars.Aggregate(json, (t, kv) => t.Replace("{" + kv.Key + "}", kv.Value));
+    /// <summary>
+    /// A step of an option the program has not (NOTIN|tool|json|words|why): the tool must refuse it with those words, or,
+    /// with words "-", take it and change nothing (an option the Engine keeps for another program only). Returns why the
+    /// program has not that option, with the tool's own answer; throws when the step changed the model or was refused for
+    /// another reason.
+    /// </summary>
+    public static string NotIn(Action call, Func<string> text, string words, string why)
+    {
+        var before = text();
+        try { call(); }
+        catch (Exception ex) when (words != "-")
+        {
+            if (!ex.Message.Contains(words, StringComparison.Ordinal)) throw new Exception("refused for another reason: " + ex.Message);
+            return $"{why} (the Engine: {ex.Message})";
+        }
+        if (words != "-") throw new Exception($"went through, not refused with '{words}'");
+        if (text() != before) throw new Exception("changed the model: " + why + " is not so");
+        return why + " (the Engine takes it and changes nothing)";
+    }
+
+    /// <summary>What a NOTIN case counts as, by its why: "reads only: ..." an answer (WRITTEN), "skipped: ..." left out by
+    /// rule (SKIPPED), anything else the other program's (OTHER PROGRAM).</summary>
+    public static string Outcome(string why) => why.StartsWith("reads only", StringComparison.Ordinal) ? "WRITTEN" : why.StartsWith("skipped", StringComparison.Ordinal) ? "SKIPPED" : "OTHER PROGRAM";
+
+    /// <summary>True when a case's steps put another model in place of the file's (new_model, open_model_file).</summary>
+    public static bool Replaces(string steps) => steps.Split(";;").Any(s => s.Trim().StartsWith("new_model|", StringComparison.Ordinal) || s.Trim().StartsWith("open_model_file|", StringComparison.Ordinal));
+
+    /// <summary>
+    /// Objects of one list that name the same thing ("was", else "label" and "direction") are made one, the later's fields
+    /// over the earlier's: a case gives the model's whole story or grid list ({ALLSTORIES}, {ALLGRIDS}) and then one entry
+    /// with the option it tries.
+    /// </summary>
+    public static string MergeSame(string json)
+    {
+        if (!json.Contains("{ALL", StringComparison.Ordinal) && !json.Contains("\"was\"", StringComparison.Ordinal) && !json.Contains("\"label\"", StringComparison.Ordinal)) return json;
+        // A model with no grid line in its first system gives {ALLGRIDS} nothing: the list starts with the case's own entry.
+        json = json.Replace("[,", "[").Replace(",]", "]");
+        JsonNode? root;
+        try { root = JsonNode.Parse(json); } catch { return json; }
+        static string? Key(JsonNode? n) => n is JsonObject o ? (o["was"]?.ToString() is { } w ? "was:" + w : o["label"]?.ToString() is { } l && o["direction"]?.ToString() is { } d ? $"grid:{l}:{d}" : null) : null;
+        var changed = false;
+        void Walk(JsonNode? n)
+        {
+            switch (n)
+            {
+                case JsonObject o: foreach (var (_, v) in o.ToList()) Walk(v); break;
+                case JsonArray a:
+                    var seen = new Dictionary<string, JsonObject>();
+                    foreach (var item in a.ToList())
+                    {
+                        Walk(item);
+                        if (Key(item) is not { } key) continue;
+                        if (!seen.TryGetValue(key, out var first)) { seen[key] = (JsonObject)item!; continue; }
+                        foreach (var (k, v) in ((JsonObject)item!).ToList()) first[k] = v?.DeepClone();
+                        a.Remove(item);
+                        changed = true;
+                    }
+                    break;
+            }
+        }
+        Walk(root);
+        return changed ? root!.ToJsonString() : json;
+    }
+
+    /// <summary>
+    /// The model's whole story list ({ALLSTORIES}: name, height, was; the base left out, as define_stories takes it) or its
+    /// first grid system's grid lines ({ALLGRIDS}: label, direction, coordinate), as JSON objects separated by commas, to
+    /// stand in a list.
+    /// </summary>
+    public static string Whole(StructuralModel m, string key) => key == "ALLSTORIES"
+        ? string.Join(",", m.Stories.Skip(1).Select(s => new JsonObject { ["name"] = s.Name, ["height"] = s.Height, ["was"] = s.Name }.ToJsonString()))
+        : string.Join(",", m.Grids.Where(g => g.System is null && !string.IsNullOrEmpty(g.Label)).Select(g => new JsonObject { ["label"] = g.Label, ["direction"] = g.Direction, ["coordinate"] = g.Coordinate }.ToJsonString()));
+
+    static string Vars(string json, Dictionary<string, string> vars) => Base(VarsOnly(json, vars));
+
+    /// <summary>{BASE:path}: the bytes of a file an earlier step of the case wrote, base64 (import_tables_excel's data).</summary>
+    static string Base(string json) => System.Text.RegularExpressions.Regex.Replace(json, @"\{BASE:([^}]*)\}", x => Convert.ToBase64String(File.ReadAllBytes(x.Groups[1].Value)));
+
+    static string VarsOnly(string json, Dictionary<string, string> vars) => vars.Aggregate(json, (t, kv) => t.Replace("{" + kv.Key + "}", kv.Value));
 
     /// <summary>One test per case of <paramref name="program"/>'s file, on each of the files named (separated by '|').</summary>
     public static IEnumerable<(string, Action)> Tests(string program, string? files, string prefix)

@@ -100,14 +100,14 @@ static class SdbButtonTests
             ("assign_sap_object_data", """{"kind":"cable","objects":["BTN CAB"],"tables":{"Cable Output Station Assignments":[{"StationType":"MinNumSta","MinNumSta":4}]}}""")]);
         yield return ("a tendon drawn, then its profile set", [
             ("define_tendon_section", $$"""{"name":"BTN TENDON","material":"{{m.Materials.FirstOrDefault(q => q.Type.Equals("Tendon", StringComparison.OrdinalIgnoreCase))?.Name ?? m.Materials[0].Name}}","strand_area":0.0001}"""),
-            ("draw_sap_object", $$"""{"kind":"tendon","name":"BTN TEN","points":[{{P(x, y, z)}},{{P(x + 3, y, z)}}]}"""),
+            ("draw_sap_object", $$"""{"kind":"tendon","name":"BTN TEN","property":"BTN TENDON","points":[{{P(x, y, z)}},{{P(x + 3, y, z)}}]}"""),
             // A profile is its points and a segment type for each (0.4.113 SAP2000 report: the call lacked seg_types).
             ("set_cable_tendon_shape", $$"""{"kind":"tendon","objects":["BTN TEN"],"points":[{{P(x, y, z)}},{{P(x + 1.5, y, z - 0.2)}},{{P(x + 3, y, z)}}],"seg_types":["Start of Tendon","Parabola Intermediate Point","Parabola End Point"]}""")]);
         yield return ("a solid drawn, then two faces switched", [
             ("draw_sap_object", $$"""{"kind":"solid","name":"BTN S1","points":[{{P(x, y, z)}},{{P(x + 1, y, z)}},{{P(x, y + 1, z)}},{{P(x + 1, y + 1, z)}},{{P(x, y, z + 1)}},{{P(x + 1, y, z + 1)}},{{P(x, y + 1, z + 1)}},{{P(x + 1, y + 1, z + 1)}}]}"""),
             ("switch_solid_faces", """{"objects":["BTN S1"],"face":1,"with":2}""")]);
         yield return ("two floors side by side merged to one with a user mesh", [
-            ("add_slabs", $$"""{"outlines":[[[{{N(x)}},{{N(y)}}],[{{N(x + 1)}},{{N(y)}}],[{{N(x + 1)}},{{N(y + 1)}}],[{{N(x)}},{{N(y + 1)}}]],[[{{N(x + 1)}},{{N(y)}}],[{{N(x + 2)}},{{N(y)}}],[{{N(x + 2)}},{{N(y + 1)}}],[{{N(x + 1)}},{{N(y + 1)}}]]],"stories":["{{top}}"]}"""),
+            ("add_slabs", $$"""{"outlines":[[[{{N(x)}},{{N(y)}}],[{{N(x + 1)}},{{N(y)}}],[{{N(x + 1)}},{{N(y + 1)}}],[{{N(x)}},{{N(y + 1)}}]],[[{{N(x + 1)}},{{N(y)}}],[{{N(x + 2)}},{{N(y)}}],[{{N(x + 2)}},{{N(y + 1)}}],[{{N(x + 1)}},{{N(y + 1)}}]]],"stories":["{{top}}"],"section":"{{m.ShellSections.FirstOrDefault()?.Name}}"}"""),
             ("user_mesh", """{"action":"merge","objects":["__NEW_FLOORS__"]}""")]);
         var lines = m.LineAssigns.Where(q => q.Section is not null && m.Lines.FirstOrDefault(l => l.Label == q.Label) is { Kind: not CsiProMax.Model.LineKind.Column }).Take(2).Select(q => $"\"{q.Label}@{q.Story}\"").ToList();
         if (lines.Count == 2)
