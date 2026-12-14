@@ -2209,6 +2209,7 @@ public static partial class EdbSave
         ConnectionPlan(was, now, Do);
         CurvePlan(was, now, (l, st) => names.Frames.GetValueOrDefault((l, st)) ?? newFrames.GetValueOrDefault((l, st)), Do);
         ReshapePlan(was, now, names, Do);
+        AreaCurvePlan(was, now, (l, st) => names.Areas.GetValueOrDefault((l, st)) ?? newAreas.GetValueOrDefault((l, st)), Do);
         MeshPlan(was, now, (l, st) => names.Areas.GetValueOrDefault((l, st)) ?? newAreas.GetValueOrDefault((l, st)), Do);
         foreach (var (text, w) in engineOnly)
         {

@@ -70,6 +70,7 @@ public sealed partial class EdbEdits
     const int SName = 1, SBay = 2, SStory = 3, SNumPoints = 5, SJoints = 6, SCurves = 7, SKind = 11, STributary = 21, SArea = 22, SPerimeter = 23, SCentreX = 24,
         SCentreY = 25, SPolar = 26, SProperty = 27, SProperty2 = 29, SUniformLoads = 79;
     const int FloorKind = 3;
+    internal const int ShellCurvesField = SCurves;
 
     // ---------------------------------------------------------------- joints
 
@@ -4251,7 +4252,26 @@ public sealed partial class EdbEdits
         if (!Is(curve, "CurveData", 1) || curve.Items![0].Number != 0 || curve.Items[3].Number != 2 || curve.Items[4].Items?.Count != 2)
             throw Refused($"a curve on frame {frame}, which is not a straight frame of two points");
         if (type is not (1 or 2 or 4) || points.Count < 3 || type == 1 && points.Count != 3) throw Refused($"a curve of type {type} through {points.Count} points on frame {frame}");
-        curve.Items[0].Number = type;
+        PutCurve(curve, type, points);
+        Changed();
+    }
+
+    /// <summary>A floor's edge (1 from corner 1 to 2, ...) made a curve, as ETABS 23.2 Ultimate saved G05 (2026-12-14: F1's
+    /// edge 1 a circular arc through (3000, -1000), the point's z as given, 0): the edge's CurveData as a frame's.</summary>
+    public void SetAreaEdgeCurve(string area, int edge, int type, IReadOnlyList<double[]> points)
+    {
+        var f = FindArea(area).Items!;
+        if (f[SCurves].Items is not { } edges || edge < 1 || edge > Math.Min(edges.Count, f[SNumPoints].Number)) throw Refused($"edge {edge} of area {area}");
+        var curve = edges[edge - 1];
+        if (!Is(curve, "CurveData", 1) || curve.Items![0].Number != 0 || curve.Items[3].Number != 2) throw Refused($"edge {edge} of area {area}, which is not straight");
+        if (type is not (1 or 2 or 4) || points.Count < 3 || type == 1 && points.Count != 3) throw Refused($"a curve of type {type} through {points.Count} points on edge {edge} of area {area}");
+        PutCurve(curve, type, points);
+        Changed();
+    }
+
+    static void PutCurve(Value curve, int type, IReadOnlyList<double[]> points)
+    {
+        curve.Items![0].Number = type;
         curve.Items[3].Number = points.Count;
         for (var axis = 0; axis < 3; axis++)
         {
@@ -4260,7 +4280,6 @@ public sealed partial class EdbEdits
             list.Clear();
             foreach (var p in points) { var v = template.Clone(); SetDouble(v, p[axis]); list.Add(v); }
         }
-        Changed();
     }
 
     static void StraightCurve(Value curve, double x1, double y1, double z1, double x2, double y2, double z2)

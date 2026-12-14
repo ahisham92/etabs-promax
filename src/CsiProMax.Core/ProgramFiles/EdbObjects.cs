@@ -447,6 +447,29 @@ public static partial class EdbModel
 
         static readonly string[] AreaModifierWords = ["PROPMODF11", "PROPMODF22", "PROPMODF12", "PROPMODM11", "PROPMODM22", "PROPMODM12", "PROPMODV13", "PROPMODV23", "PROPMODM", "PROPMODW"];
 
+        // A floor edge's curve, as ETABS 23.2 writes it under $ AREA CURVE DATA (G05, 2026-12-14): EDGENUM k (from corner k
+        // to k + 1), then the curve's type and points as a frame's (LineCurves).
+        void AreaCurves()
+        {
+            static string? Type(Value c) => c.Items![0].Number switch { 1 => "Circular Curve", 2 => "Multilinear Curve", 4 when c.Items[1].Number == 0 && c.Items[2].Number == 0 => "Spline Curve", _ => null };
+            var any = false;
+            foreach (var s in shells4)
+            {
+                var edges = s.Field("Curves")?.Items ?? s.Items![EdbEdits.ShellCurvesField].Items ?? [];
+                for (var e = 0; e < Math.Min(edges.Count, s.Field("NumPoints")!.Number); e++)
+                {
+                    var cv = edges[e];
+                    if (cv.Items is not { Count: > 6 } c || c[0].Number == 0 || Type(cv) is not { } type || c[3].Number < 3 || c[4].Items?.Count != c[3].Number) continue;
+                    if (!any) { Heading("AREA CURVE DATA"); any = true; }
+                    var n = (int)c[3].Number;
+                    string[] head = ["AREACURVEDATA", Q(AreaName(s)), Q(Story(s.Field("Story")!.Number)), "EDGENUM", (e + 1).ToString(System.Globalization.CultureInfo.InvariantCulture)];
+                    Line([.. head, "CURVETYPE", Q(type), "NUMCURVEPTS", n.ToString(System.Globalization.CultureInfo.InvariantCulture), .. type == "Spline Curve" ? new[] { "TENSION", "0" } : []]);
+                    for (var p = 0; p < n; p++)
+                        Line([.. head, "POINT", (p + 1).ToString(System.Globalization.CultureInfo.InvariantCulture), "GLOBALX", N(c[4].Items![p].Double), "GLOBALY", N(c[5].Items![p].Double), "GLOBALZ", N(c[6].Items![p].Double)]);
+                }
+            }
+        }
+
         // A floor's user mesh (its field before NumMeshPoints 1, then the points and quads), as ETABS 23.2 writes it under
         // $ AREA USER MESH (G04, Ultimate 2026-12-14): NUMPOINTS/NUMQUADS, then POINT k x y z and QUAD k a b c d.
         void AreaUserMeshes()

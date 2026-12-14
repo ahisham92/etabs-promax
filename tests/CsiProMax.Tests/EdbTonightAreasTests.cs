@@ -227,6 +227,24 @@ static class EdbTonightAreasTests
                     }
                     finally { File.Delete(copy); File.Delete(copy + ".1.EDB"); }
                 });
+        var vd02c = Path.Combine(root, "..", "verify", "demcbl", "VD02-spandrel.EDB");
+        if (File.Exists(vd02c) && File.Exists(Path.Combine(root, "G05", "G05.EDB")))
+            yield return ("edb save: floor F1's edge 1 made a circular arc through (3000, -1000) is G05's record (ETABS 23.2 Ultimate, 2026-12-14)", () =>
+            {
+                var copy = Path.Combine(Path.GetTempPath(), "cpm-ac-" + Guid.NewGuid().ToString("N") + ".EDB");
+                File.Copy(vd02c, copy);
+                try
+                {
+                    var m = EdbSave.Open(copy);
+                    (m.Curves ??= []).Add(new CurveData { Kind = "area", Label = "F1", Story = "Story2", Edge = 1, Type = "Circular Curve", Points = [[0, 0, 6000], [6000, 0, 6000], [3000, -1000, 0]] });
+                    var r = EdbSave.Save(copy, m, copy + ".1.EDB");
+                    if (!r.Written) throw new Exception("not written: " + string.Join(" | ", r.Refused));
+                    Value Edge(string f) => ProgramModel.ReadOnly(ProgramFile.Read(f)).Section(4).Items![2].Items![0].Items![7].Items![0];
+                    var (ours, theirs) = (Edge(copy + ".1.EDB"), Edge(Path.Combine(root, "G05", "G05.EDB")));
+                    if (Full(ours) != Full(theirs)) throw new Exception($"edge {Full(ours)} / ETABS's {Full(theirs)}");
+                }
+                finally { File.Delete(copy); File.Delete(copy + ".1.EDB"); }
+            });
     }
 
     static string Show(Value v) => v.Items is { } l ? "[" + string.Join(",", l.Take(12).Select(Show)) + (l.Count > 12 ? ",.." : "") + "]" : v.Kind is RecordLayouts.Kind.Double or RecordLayouts.Kind.Single ? v.Double.ToString("R") : v.Kind == RecordLayouts.Kind.Text ? v.Text : v.Number.ToString();

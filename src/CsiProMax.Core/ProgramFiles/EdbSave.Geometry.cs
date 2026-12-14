@@ -30,6 +30,30 @@ public static partial class EdbSave
         return At(first, i.X, i.Y) && At(last, j.X, j.Y) && c.Points.All(p => Math.Abs(p[2] - c.Points[0][2]) <= 1e-6);
     }
 
+    /// <summary>A floor's edge made a curve (Edit > Edit Shells > Modify/Show Slab Edge Type), as G05: the edge from corner
+    /// k to k + 1, a circular arc (its ends then the arc's point) or a multilinear or spline curve (ends first and last).</summary>
+    static bool WritableAreaCurve(StructuralModel now, CurveData c)
+    {
+        if (c.Kind != "area" || !EdbEdits.CurveTypes.ContainsKey(c.Type) || c.Points.Count < 3) return false;
+        if (c.Type == "Circular Curve" ? c.Points.Count != 3 || c.Extra.Count > 0 : c.Type == "Spline Curve" ? !(c.Extra is ["TENSION", "0"]) : c.Extra.Count > 0) return false;
+        if (now.Areas.Find(a => a.Label == c.Label) is not { Kind: AreaKind.Floor } area || c.Edge < 1 || c.Edge > area.PointNames.Count || area.StoriesBelow.Any(b => b != 0)) return false;
+        if (now.Point(area.PointNames[c.Edge - 1]) is not { } i || now.Point(area.PointNames[c.Edge % area.PointNames.Count]) is not { } j) return false;
+        static bool At(double[] p, double x, double y) => Math.Abs(p[0] - x) <= 1e-6 && Math.Abs(p[1] - y) <= 1e-6;
+        var (first, last) = c.Type == "Circular Curve" ? (c.Points[0], c.Points[1]) : (c.Points[0], c.Points[^1]);
+        return At(first, i.X, i.Y) && At(last, j.X, j.Y);
+    }
+
+    static void AreaCurvePlan(StructuralModel was, StructuralModel now, Func<string, string, string?> area, Action<string, Action<EdbEdits>> Do)
+    {
+        var had = (was.Curves ?? []).Where(c => c.Kind == "area").Select(c => (c.Label, c.Story, c.Edge)).ToHashSet();
+        foreach (var c in (now.Curves ?? []).Where(c => c.Kind == "area" && !had.Contains((c.Label, c.Story, c.Edge)) && WritableAreaCurve(now, c)))
+        {
+            var (label, story, edge, type, pts) = (c.Label, c.Story, c.Edge, EdbEdits.CurveTypes[c.Type], c.Points.Select(p => p.ToArray()).ToList());
+            Do($"edge {edge} of floor {label} at {story}: {c.Type} through {pts.Count} points",
+                e => e.SetAreaEdgeCurve(area(label, story) ?? throw new NotSupportedException($"a curve on {label} at {story}, an area the file does not have"), edge, type, pts));
+        }
+    }
+
     static void CurvePlan(StructuralModel was, StructuralModel now, Func<string, string, string?> frame, Action<string, Action<EdbEdits>> Do)
     {
         var had = (was.Curves ?? []).Where(c => c.Kind == "line").Select(c => (c.Label, c.Story)).ToHashSet();
@@ -72,7 +96,7 @@ public static partial class EdbSave
         foreach (var (key, c) in b)
         {
             if (a.TryGetValue(key, out var old) && Text(old) == Text(c)) continue;
-            if (!a.ContainsKey(key) && WritableCurve(now, c)) continue; // CurvePlan writes it
+            if (!a.ContainsKey(key) && (WritableCurve(now, c) || WritableAreaCurve(now, c))) continue; // CurvePlan / AreaCurvePlan write it
             var what = c.Kind == "line" ? $"{Kind("line", c.Label)} {c.Label} at {c.Story}" : $"edge {c.Edge} of {Kind("area", c.Label)} {c.Label} at {c.Story}";
             said.Add($"{(a.ContainsKey(key) ? "changing the curve of" : "curving")} {what} ({c.Type} through {c.Points.Count} points) is not written into the .EDB by the Engine yet: {noCurve}");
         }
