@@ -57,8 +57,8 @@ public static class CaseTools
               "steps":{"type":"integer"},"step_size":{"type":"number"},"geometric":{"type":"string","enum":["None","P-Delta","P-Delta and Large Displacements"]}}}
             """, Ask.Changes, DefineCase, a => $"Define the load case {a.Text("name")}"),
         new("define_mass_source",
-            "Sets a mass source (Define > Mass Source): its name, the elements' own mass, the added mass, and load patterns with their factors (e.g. Dead 1, SDL 1, Live 0.25), and the mass options (lateral, vertical, lumped at the stories, centroid moved by a ratio of the diaphragm width). The seismic loads by code are worked out from the default one again. A SAP2000 model keeps several by name: add makes a new one, was names the one to change, default makes it the Default Mass Source; delete_definition kind mass_source takes one out.",
-            """{"type":"object","properties":{"elements":{"type":"boolean","description":"Default true."},"added_mass":{"type":"boolean","description":"Default true."},"name":{"type":"string","description":"Mass Source Name; default the current one."},"was":{"type":"string","description":"SAP2000: the mass source to change (renamed to name); left out, the one called name, else the default."},"add":{"type":"boolean","description":"SAP2000: add name as a new mass source (Add New / Add Copy of Mass Source)."},"default":{"type":"boolean","description":"SAP2000: make it the Default Mass Source."},"lateral":{"type":"boolean","description":"Include Lateral Mass; default true."},"vertical":{"type":"boolean","description":"Include Vertical Mass; default false."},"lump":{"type":"boolean","description":"Lump Lateral Mass at Story Levels; default true."},"move":{"type":"boolean","description":"Adjust Diaphragm Lateral Mass to Move Mass Centroid by move_x and move_y (ratios of the diaphragm width)."},"move_x":{"type":"number"},"move_y":{"type":"number"},"loads":{"type":"array","items":{"type":"object","required":["pattern","factor"],"properties":{"pattern":{"type":"string"},"factor":{"type":"number"}}}}}}""",
+            "Sets a mass source (Define > Mass Source): its name, the elements' own mass, the added mass, and load patterns with their factors (e.g. Dead 1, SDL 1, Live 0.25), and the mass options (lateral, vertical, lumped at the stories, centroid moved by a ratio of the diaphragm width). The seismic loads by code are worked out from the default one again. A model keeps several by name: add makes a new one, was names the one to change, default makes it the Default Mass Source; delete_definition kind mass_source takes one out.",
+            """{"type":"object","properties":{"elements":{"type":"boolean","description":"Default true."},"added_mass":{"type":"boolean","description":"Default true."},"name":{"type":"string","description":"Mass Source Name; default the current one."},"was":{"type":"string","description":"the mass source to change (renamed to name); left out, the one called name, else the default."},"add":{"type":"boolean","description":"add name as a new mass source (Add New / Add Copy of Mass Source)."},"default":{"type":"boolean","description":"make it the Default Mass Source."},"lateral":{"type":"boolean","description":"Include Lateral Mass; default true."},"vertical":{"type":"boolean","description":"Include Vertical Mass; default false."},"lump":{"type":"boolean","description":"Lump Lateral Mass at Story Levels; default true."},"move":{"type":"boolean","description":"Adjust Diaphragm Lateral Mass to Move Mass Centroid by move_x and move_y (ratios of the diaphragm width)."},"move_x":{"type":"number"},"move_y":{"type":"number"},"loads":{"type":"array","items":{"type":"object","required":["pattern","factor"],"properties":{"pattern":{"type":"string"},"factor":{"type":"number"}}}}}}""",
             Ask.Changes, DefineMassSource, a => "Set the mass source"),
         new("define_pdelta",
             "Sets the P-Delta option (Define > P-Delta Options): none, non-iterative based on the mass, or iterative based on load patterns with factors (e.g. Dead 1.2, Live 0.5), with the iterations and tolerance.",
@@ -366,6 +366,10 @@ public static class CaseTools
         var elements = a.Flag("elements", true);
         if (!elements && loads.Count == 0 && !a.Flag("added_mass", true)) throw new ToolInputException("A mass source with nothing in it gives the model no mass.");
         if (link.Model.Target == "sap2000") return link.Edit(m => SapMassSource(m, a, elements, loads));
+        // ETABS 23.2 keeps several mass sources too (its .EDB list, PR 809, 2026-12-14): Add New, Add Copy, Modify/Show,
+        // Delete and the Default Mass Source go the same way, each with ETABS's own mass options.
+        if (link.Model.Target != "safe" && (a.Flag("add", false) || a.Text("was", "").Length > 0 || a.TryGetProperty("default", out _) || MassSource.All(link.Model).Count > 1))
+            return link.Edit(m => SapMassSource(m, a, elements, loads, options: true));
         return link.Edit(m =>
         {
             var now = MassSource.Of(m);
@@ -381,7 +385,7 @@ public static class CaseTools
     /// <summary>SAP2000's Mass Source form (pictured Define/Mass Source 1-3, 2026-11-27): several mass sources by name,
     /// Add New, Add Copy, Modify/Show, Delete and the Default Mass Source. Without add or was, the call changes the source
     /// called name, else the default one (renamed to name), as the tool did when the model kept one.</summary>
-    private static JsonNode SapMassSource(StructuralModel m, JsonElement a, bool elements, List<(string, double)> loads)
+    private static JsonNode SapMassSource(StructuralModel m, JsonElement a, bool elements, List<(string, double)> loads, bool options = false)
     {
         var all = MassSource.All(m);
         if (all.Count == 0) all.Add(MassSource.Of(m));
@@ -402,7 +406,12 @@ public static class CaseTools
         if (all.Where((s, k) => k != at).Any(s => s.Name.Equals(name, StringComparison.OrdinalIgnoreCase))) throw new ToolInputException($"A mass source is already named '{name}'.");
         // The default stays where it was unless this one is made the default; the only one is the default.
         var makeDefault = a.Flag("default", at >= 0 && all[at].IsDefault);
-        var source = new MassSource(name, elements, a.Flag("added_mass", true), loads) { IsDefault = makeDefault };
+        var like = at >= 0 ? all[at] : now;
+        var move = options && a.Flag("move", like.Move);
+        var source = (options
+            ? new MassSource(name, elements, a.Flag("added_mass", true), loads, a.Flag("lateral", like.Lateral), a.Flag("vertical", like.Vertical), a.Flag("lump", like.Lump),
+                move, move ? a.Number("move_x", like.MoveX) : 0, move ? a.Number("move_y", like.MoveY) : 0)
+            : new MassSource(name, elements, a.Flag("added_mass", true), loads)) with { IsDefault = makeDefault };
         var list = all.Select((s, k) => k == at ? source : makeDefault ? s with { IsDefault = false } : s).ToList();
         if (at < 0) list.Add(source);
         if (!list.Exists(s => s.IsDefault)) list[0] = list[0] with { IsDefault = true };
@@ -714,10 +723,11 @@ public static class CaseTools
                 ["lateral"] = ms.Lateral, ["vertical"] = ms.Vertical, ["lump"] = ms.Lump, ["move"] = ms.Move, ["move_x"] = ms.MoveX, ["move_y"] = ms.MoveY,
                 ["loads"] = new JsonArray(ms.Loads.Select(l => (JsonNode)new JsonObject { ["pattern"] = l.Pattern, ["factor"] = l.Factor }).ToArray()),
             },
-            // Every mass source the model keeps (SAP2000 keeps several by name), the default one marked.
+            // Every mass source the model keeps (SAP2000 and ETABS keep several by name), the default one marked.
             ["mass_sources"] = new JsonArray(MassSource.All(m).DefaultIfEmpty(ms).Select(s => (JsonNode)new JsonObject
             {
                 ["name"] = s.Name, ["elements"] = s.Elements, ["added_mass"] = s.AddedMass, ["is_default"] = s.IsDefault,
+                ["lateral"] = s.Lateral, ["vertical"] = s.Vertical, ["lump"] = s.Lump, ["move"] = s.Move, ["move_x"] = s.MoveX, ["move_y"] = s.MoveY,
                 ["loads"] = new JsonArray(s.Loads.Select(l => (JsonNode)new JsonObject { ["pattern"] = l.Pattern, ["factor"] = l.Factor }).ToArray()),
             }).ToArray()),
             ["pdelta"] = new JsonObject

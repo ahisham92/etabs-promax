@@ -29217,7 +29217,9 @@ async function hmMass() {
   if (program === "safe" && safeVia !== "massSource") return hmSafe("massSource", hmMass);
   const a = await hmAnalysis(), ms = a.mass_source;
   const again = () => { const x = document.querySelector(".dlg:last-of-type"); if (x) x.close(); hmMass(); };
-  if (program === "sap2000") return hmSapMass(a, again);
+  // ETABS 23.2 keeps several mass sources as SAP2000 does (its .EDB list, PR 809), so both use the list as pictured
+  // (MassSource 1: Add New, Add Copy, Modify/Show, Delete greyed on the default, and the Default Mass Source box).
+  if (program === "sap2000" || program === "etabs") return hmSapMass(a, again);
   const one = program === "etabs"; // ETABS 23.2 has the same list (pictured MassSource 1)
   const d = listForm(one ? "Mass Source" : "Mass Sources", "Mass Sources", [ms.name], [
     ["Add New Mass Source...", () => hmSay("The model keeps one mass source, the default: Modify/Show changes it.", true)],
@@ -29236,7 +29238,8 @@ function hmSapMass(a, again) {
   const names = all.map(x => x.name), def = (all.find(x => x.is_default) || all[0]).name, find = n => all.find(x => x.name === n);
   const free = base => { for (let i = 1; ; i++) { const n = base + i; if (!names.some(x => x.toLowerCase() === n.toLowerCase())) return n; } };
   const d = listForm("Mass Source", "Mass Sources", names, [
-    ["Add New Mass Source...", () => hmMassData(again, {name: free("MSSSRC"), elements: true, added_mass: true, loads: []}, "add")],
+    // A new one is named as the program names its first (SAP2000 MSSSRC1; ETABS MsSrc1), with the next free number.
+    ["Add New Mass Source...", () => hmMassData(again, {name: free(program === "etabs" ? "MsSrc" : "MSSSRC"), elements: true, added_mass: true, loads: []}, "add")],
     ["Add Copy of Mass Source...", n => n && hmMassData(again, {...find(n), name: free(n + "-")}, "add")],
     ["Modify/Show Mass Source...", n => n && hmMassData(again, find(n), "change")],
     ["Delete Mass Source", n => n && hmRun("delete_definition", {kind: "mass_source", name: n}).then(j => j.ok && again())],
@@ -29269,7 +29272,7 @@ async function hmMassData(after, pick, how) {
       const chk = s => !!(q(d, s) && q(d, s).checked), self = chk("#mE"), args = {name: q(d, "#mN").value.trim() || ms.name, elements: self, added_mass: sap ? self : chk("#mA"),
         loads: chk("#mL") ? loads.map(l => ({pattern: l.pattern, factor: +l.factor})) : []};
       if (!sap) Object.assign(args, {move: chk("#mM"), move_x: fnum(d, "#mX"), move_y: fnum(d, "#mY"), lateral: chk("#mLat"), vertical: chk("#mVer"), lump: chk("#mLump")});
-      else if (how === "add") args.add = true;
+      if (how === "add") args.add = true;
       else if (how === "change") args.was = ms.name;
       return submit(d, "define_mass_source", args, after);
     }], ["Cancel"]], {width: 500});

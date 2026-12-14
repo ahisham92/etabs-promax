@@ -248,6 +248,24 @@ static class HandModelTests
             Check(Error(m, "define_grids", """{"grids":[{"label":"A","direction":"X","coordinate":0},{"label":"A","direction":"Y","coordinate":0}]}""").Contains("Two grid"), "labels are unique");
         });
 
+        yield return ("hand model: an ETABS model keeps several mass sources from the Mass Source list: Add New, Modify/Show, Default Mass Source and Delete, each with ETABS's mass options (PR 809, 2026-12-14)", () =>
+        {
+            var m = Grid();
+            Ok(m, "define_mass_source", """{"add":true,"name":"MsSrc2","elements":false,"added_mass":true,"loads":[{"pattern":"Dead","factor":1}],"move":true,"move_x":0.05,"move_y":0.03,"lump":false,"default":true}""");
+            var all = CsiProMax.Lateral.MassSource.All(m.Model);
+            Check(all.Count == 2 && all.Single(s => s.IsDefault).Name == "MsSrc2", "two sources, MsSrc2 the default: " + string.Join(", ", all.Select(s => s.Name + (s.IsDefault ? "*" : ""))));
+            var two = all.Single(s => s.Name == "MsSrc2");
+            Check(two.Move && two.MoveX == 0.05 && two.MoveY == 0.03 && !two.Lump && !two.Elements, "MsSrc2 keeps the ETABS options it was given");
+            var first = all.Single(s => s.Name != "MsSrc2").Name;
+            Ok(m, "define_mass_source", $$"""{"was":"{{first}}","name":"{{first}}","elements":true,"added_mass":true,"loads":[],"default":true}""");
+            Check(CsiProMax.Lateral.MassSource.All(m.Model).Single(s => s.IsDefault).Name == first, "the Default Mass Source box moved the default back");
+            var sources = Ok(m, "analysis_definitions", "{}")["result"]!["mass_sources"]!.AsArray();
+            Check(sources.Count == 2 && sources.Any(x => x!["name"]!.GetValue<string>() == "MsSrc2" && x["move"]!.GetValue<bool>()), "the list the form reads gives each source's options");
+            Ok(m, "delete_definition", """{"kind":"mass_source","name":"MsSrc2"}""");
+            Check(CsiProMax.Lateral.MassSource.All(m.Model).Count <= 1, "Delete Mass Source took MsSrc2 out");
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            Check(html.Contains("if (program === \"sap2000\" || program === \"etabs\") return hmSapMass(a, again);") && html.Contains("free(program === \"etabs\" ? \"MsSrc\" : \"MSSSRC\")"), "the ETABS Mass Source list is not the several-sources one");
+        });
         yield return ("hand model: Edit Stories and Grid Systems lists every grid system and each line's system, and its Add New / Copy / Delete / Modify buttons go through define_grid_system (E4, E7 2026-12-14)", () =>
         {
             var m = Grid();
