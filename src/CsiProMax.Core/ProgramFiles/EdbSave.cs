@@ -228,6 +228,9 @@ public static partial class EdbSave
                 before = WithTables(E2kReader.Read(movedText), before);
             }
         }
+        // A story's joint moved with the wall corner, beams and column top on it (G02b, ETABS 23.2 Ultimate 2026-12-14).
+        var storyJointMoves = new List<StoryJointMove>();
+        if (!file.Program.StartsWith("SAFE", StringComparison.Ordinal)) (before, storyJointMoves) = StoryJointMoves(before, planned, names);
         // Beams reversed (reverse_frames, Edit > Edit Frames > Reverse Frame Connectivity): the file's own model is read as
         // after the reverse, and the reverses go first (EdbEdits.ReverseFrame, ETABS 23.2's saves X01 and X02).
         var reverses = Reverses(file, before, planned, names, refused);
@@ -332,6 +335,13 @@ public static partial class EdbSave
             var what = $"move point {from} to {N(x)} {N(y)} as {to}, beam {beam} relabelled {newBeam}";
             Action<EdbEdits> move = e => { e.Safe20MovePoint(from, to, x, y); e.RenameLabels(new Dictionary<string, string> { [beam] = newBeam }, new Dictionary<string, string>()); };
             plan.Insert(0, (what, move));
+            edits.Insert(0, what);
+        }
+        foreach (var m in Enumerable.Reverse(storyJointMoves))
+        {
+            var what = $"move joint {m.From} at {m.Story} to {N(m.X)} {N(m.Y)} as point {m.To} with {string.Join(", ", m.Frames.Select(f => f.Key + " -> " + f.Value).Concat(m.Walls))}";
+            var labels = m.Frames.ToDictionary(f => names.Frames[(f.Value, m.Story)], f => f.Value);
+            plan.Insert(0, (what, e => e.MoveStoryJoint(m.Joint, m.X, m.Y, m.To, labels, m.Walls[0])));
             edits.Insert(0, what);
         }
         foreach (var (label, end, point, stories) in Enumerable.Reverse(endMoves))
