@@ -127,6 +127,7 @@ Standards@1: i b b b d
 RebarProperty@1: s:Guid s:Name b d:Area d:Diameter
 FrameSection@19: s:Name s:ImportName s s:Guid s s:FileSection i:ShapeType o:Concrete i:Shape i s:LibraryFile s:Library d:T3 d:T2 d*19 d:Area d d:J d:I33 d:I22 d:I23 d:As2 d:As3 d:S33_1 d:S33_2 d:S22_1 d:S22_2 d:Z33 d:Z22 d:R33 d:R22 d d:IMajor d:IMinor d:PrincipalAngle d d d L(d):Modifiers i i i L(i):AutoSelectList b i i:Color b i b i d s i s d*10 b b b b b i i L(o):Polygons i L(o):Rebars b b i i i L(d) b i g i o:CoreBraceBRB o:TimeDependent d d o:CompositeWall
 FrameSection@14: s:Name s:ImportName s s:Guid s s:FileSection i:ShapeType o:Concrete i:Shape i s:LibraryFile s:Library d:T3 d:T2 d:Tf d:Tw d*18 d:Area d d:J d:I33 d:I22 d:I23 d:As2 d:As3 d:S33_1 d:S33_2 d:S22_1 d:S22_2 d:Z33 d:Z22 d:R33 d:R22 d d:IMajor d:IMinor d:PrincipalAngle d d d L(d):Modifiers i i i L(i):AutoSelectList b i i:Color b i b i d d*11 b b b i L(o):Polygons i L(o):Rebars b b i i i b i g i o:CoreBraceBRB o:TimeDependent
+FrameSection.19.14@14: s:Name s:ImportName s s:Guid s s:FileSection i:ShapeType o:Concrete i:Shape i s:LibraryFile s:Library d:T3 d:T2 d:Tf d:Tw d*18 d:Area d d:J d:I33 d:I22 d:I23 d:As2 d:As3 d:S33_1 d:S33_2 d:S22_1 d:S22_2 d:Z33 d:Z22 d:R33 d:R22 d d:IMajor d:IMinor d:PrincipalAngle d d d L(d):Modifiers i i i L(i):AutoSelectList b i i:Color b i b i d s i s d*10 b*5 i L(o):Polygons i L(o):Rebars b b i i i b i g i o:CoreBraceBRB o:TimeDependent   # ETABS 20.0: two texts with a number between them after the first number of the section designer part, one byte each when empty (Example 15a7 writes ~NothingString~ in both, Ehab 2026-12-14)
 # A nonprismatic section's segments, in Section 2's list after the frame sections (ETABS 23.2, V02/V02b of the big test,
 # every-button test 2026-12-06): the segment's own GUID, the section's place in the frame section list (from 1), the
 # start and end sections' places, the length, its type (1 variable, 2 absolute) and EI33, EI22 (1 linear, 2 parabolic, 3 cubic).
@@ -292,7 +293,7 @@ WallPreferences@7: s*2 i*4 d*9 i*3 d*8 i d*4 i d*4 i d*4 i d*18 i*5 d*10 i*2 d*6
 WallPreferences@6: s:Guid s:Code i*4 d*9 i*3 d*8 i d*4 i d*4 i d*4 i d*18 i*4 d*10 i*2 d*6 i d*24 i d*2 i*3 d*3 i d*2 i*4 d*5
 WallSection@3: s:Guid b b L(b) i i i i i L(i) L(i) L(d)*7 L(i) L(d) d M(d) L(d) L(d) i i d i i o:Acceptance
 WallSection@2: s:Guid b b L(b) i i i i i L(i) L(i) L(d)*7 L(i) L(d) d M(d) L(d) L(d) i i d d o:Acceptance
-S_WallPierAcceptance@1: i b L(L(d)) b d d d d V2001(i)
+S_WallPierAcceptance@1: i b L(L(d)) Z(N(d) b) d d d d V2001(i)   # the byte after the lists is 0 in most models; when it is 1, a list of numbers and a byte follow (Example 15a7, Ehab 2026-12-14)
 WallOverwrite@10: s:Name i i:StoryNumber i:PierNumber b i:Colour d*5 i i d d i d d i i i i i d i i d i i i i L(i) L(i) L(d)*12 i L(d)*8 d d d*4 d d d*4 i d d i i d:EdgeSpacing d:ClearCover i d i d d i i i i d d d i i d d d i i L(o:CompositeWallData) i i i d d d d d
 WallOverwrite@5: s:Name i i:StoryNumber i:PierNumber b i:Colour d*5 i i d d i d d i i i i i d i i d i i i i L(i) L(i) L(d)*12 i L(d)*8 d d d*4 d d d*4 i d d i i d:EdgeSpacing d:ClearCover i d i d d i i i i d d d i i
 ChineseSpecialData@4: s i b i i b i*2 b*3 d i*6 d i*6 b
