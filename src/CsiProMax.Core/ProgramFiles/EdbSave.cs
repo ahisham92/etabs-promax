@@ -1106,7 +1106,7 @@ public static partial class EdbSave
                 continue;
             }
             // A steel I with equal flanges or a steel pipe, built on a copy of the last frame section of the file
-            // (EdbEdits.AddSteelSection; shear areas accepted not ETABS's own, Ahmed 2026-12-06 06:58 UTC).
+            // (EdbEdits.AddSteelSection), now refused by name: Ahmed 2026-12-14 22:48 UTC withdrew the gap accepted 2026-12-06.
             if (f.Shape is "Steel I/Wide Flange" or "Steel Pipe" && (was.FrameSections.LastOrDefault(Rect) ?? was.FrameSections.LastOrDefault()) is { } anyLike)
             {
                 var sp = f.Shape == "Steel Pipe";
@@ -1116,7 +1116,8 @@ public static partial class EdbSave
                 var unequal = !sp && (f.Get("BB") is not null || f.Get("TFB") is not null);
                 if (sd is not { } dd || sb is not { } bb || stw is not { } tww || double.IsNaN(stf) || unequal) { No($"frame section {f.Name} ({f.Shape})"); continue; }
                 var smods = FrameModifiers(f.Lines);
-                Do($"add {f.Shape} {f.Name}", e => { e.AddSteelSection(f.Name, anyLike.Name, f.Material, sp, dd, bb, stf, tww); e.SetFrameSectionModifiers(f.Name, smods); });
+                // Refused by name: ETABS's shear areas (I) and torsion constant (pipe) are not known exactly (Ahmed 2026-12-14).
+                refused.Add($"frame section {f.Name}: {(sp ? EdbEdits.PipeTorsionRefusal : EdbEdits.SteelIShearRefusal)}");
                 continue;
             }
             // From a rectangle of the same material and the same kind of rebar (beam or column), so the copy's other values are
