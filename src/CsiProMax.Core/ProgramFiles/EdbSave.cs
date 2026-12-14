@@ -1538,6 +1538,29 @@ public static partial class EdbSave
                 });
                 continue;
             }
+            // A cladding panel (auto_draw_cladding), as ETABS 23.2 saved E1 (EdbEdits.Cladding.cs): its joints, the ones the
+            // file has not got yet added at their own story's level on the Engine's plan points, as a new wall's are.
+            if (area is { Kind: AreaKind.Null } && a.Section == "None" && EdbEdits.IsCladding(area.PointNames, area.StoriesBelow) && StoryIndex(a.Story) is var csi and >= 1
+                && area.PointNames.All(n => now.Point(n) is not null))
+            {
+                var (clab, cst) = (a.Label, a.Story);
+                var corners = area.PointNames.Select((n, k) => (P: now.Point(n)!, Story: now.Stories[csi - area.StoriesBelow[k]].Name, Z: now.Elevation(csi - area.StoriesBelow[k]))).ToList();
+                planned.Add(("area", clab, cst));
+                Do($"{label}: cladding", e =>
+                {
+                    var list = corners.Select(c =>
+                    {
+                        if ((Joint(c.P.Name, c.Story) ?? e.JointAt(c.P.X, c.P.Y, c.Z, c.P.Below)) is { } j) return j;
+                        e.NewPointName = was.Point(c.P.Name) is null ? c.P.Name : null;
+                        j = e.AddJoint(c.P.X, c.P.Y, c.Z, dz: c.P.Below);
+                        e.NewPointName = null;
+                        EngineBaseRestraint(e, j, c.P.Name, c.Story);
+                        return newJoints[(c.P.Name, c.Story)] = j;
+                    }).ToList();
+                    e.NewLabel = clab; newAreas[(clab, cst)] = e.AddCladding(list); e.NewLabel = null;
+                });
+                continue;
+            }
             if (area is null || a.Section is not { Length: > 0 } prop) { No(label); continue; }
             var si = StoryIndex(a.Story);
             var (lab, astory) = (a.Label, a.Story);
