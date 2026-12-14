@@ -86,7 +86,7 @@ static class EdbEditsTests
         sections[0].Items![32].Items = [d1];
         var mass = Rec("S_MassSource", 4);
         Txt(mass.Items![0], "MsSrc1"); mass.Items[1].Number = 1; mass.Items[2].Number = 1; Txt(mass.Items[^1], G());
-        sections[0].Items![5] = new Value { Kind = Kind.Record, Name = sections[0].Items![5].Name, Class = mass.Class, Format = mass.Format, Items = mass.Items };
+        sections[0].Items![5].Items = [mass]; // the mass sources after their count (E1-E5 of 2026-12-14 held two)
 
         // Frame sections, slab properties.
         var frameSections = sections[1].Field("FrameSections")!;
