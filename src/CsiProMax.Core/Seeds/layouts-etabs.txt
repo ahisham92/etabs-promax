@@ -507,7 +507,6 @@ S_SDSection@4: s:Name b i i i:NumShapes L(o):Shapes d d b i b b i L(d) d d i i i
 S_FrameAutoMesh.19.14@1: b b b b b i d i d d b
 S_TendonObject.19.14@3: s:Name b i:Story i b L(b) L(b) b d:Length i:Section i:Strands i:Bonding i:NumPoints L(i):Joints L(o):Curves b i:NumSupports L(o):Supports L(o):Spans i:NumDrawing L(o):Drawing o:Load i b d:MinRadius   # format 4 without its last two lists
 Link@2: s:Name i i s:Guid L(i):Joints i i d b b L(b) L(b) x13 o:Vector1 o:Vector2 L(i) x109   # a link object (the field test's K1, two joints)
-Link@3: s:Name i i i s:Guid L(i):Joints i i d b b L(b) L(b) x13 o:Vector1 o:Vector2 L(i) x109   # ETABS 23.2 link (tonight E1 CPM-K1): one more whole number before the GUID
 Frame.19.14@14: s:Guid s:Name i:LineBay i:Story i L(i) o:Curve i:Kind i:Kind2 b b i d d d d b d:Angle i M(d) d:Length i:Section d d d i i b:StationBySpacing d:MaxStaSpacing i:MinNumSta b:AutoOffset b*8 d:OffsetJ b*12 i:CardinalPoint b b b L(d) b*59 b b L(b) L(b) i L(b) L(b) i i:One i:Number i:ColumnSplice d:ColumnSpliceHeight o:Modifier o:Offset o:Mass o:Fixity o:RebarRatio b b b o:Hinge L(o):PointLoads L(o):DistributedLoads L(o):TemperatureLoads o:Wind o:CoreBraceBRB o:AutoMesh   # 20.0 writes the three load lists in format 14
 FrameHingeAssign.19.14@1: s:Guid i L(o):Hinges o:Overwrite   # the hinges on the frame, then the overwrite; no byte after it
 HingeProperty@7: x884   # a hinge on a frame (its ASCE 41-17, 41-13, Caltrans, BRB and degrading parts): 903 bytes apart in every one of the 245 saves with hinges
