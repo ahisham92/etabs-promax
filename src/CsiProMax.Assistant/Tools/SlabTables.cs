@@ -11,8 +11,10 @@ namespace CsiProMax.Assistant.Tools;
 /// </summary>
 public static class SlabTables
 {
-    /// <summary>What ETABS Plus 23.2 answers to every slab rebar object, said with the refusal.</summary>
-    public const string RebarRefused = "ETABS Plus 23.2 refuses every slab rebar object (Ahmed's PC, 2026-11-26: both tables answered 1 with an empty log and no licence message); ETABS Ultimate and SAFE take them."; // ETABS itself
+    /// <summary>What ETABS answers to every slab rebar object put in through its tables, said with the refusal. Both an
+    /// ETABS Plus 23.2 (Ahmed's PC, 2026-11-26) and an ETABS Ultimate C 20.0.0 (Ehab's PC, 2026-12-14, by GetProgramInfo)
+    /// answered 1 with an empty log, so it is not the Plus licence alone.</summary>
+    public const string RebarRefused = "ETABS took no slab rebar object through its tables: ETABS Plus 23.2 (Ahmed's PC, 2026-11-26) and ETABS Ultimate C 20.0.0 (Ehab's PC, 2026-12-14) both answered 1 with an empty log and no licence message; SAFE takes them."; // ETABS itself
 
     /// <summary>Whether the model has anything only the program's tables take.</summary>
     public static bool Any(StructuralModel m) => SlabDefs.LineReleases(m).Count + SlabDefs.SlabRebars(m).Count > 0;
