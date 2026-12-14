@@ -7282,13 +7282,17 @@ function etgDesignMenu() {
   };
   const wall = (() => {
     const has = etgHas("pier"), a = s => "m:etg:" + s + ":shear_wall";
-    return [["View/Revise Preferences...", a("pref")], 0, ["Define General Pier Sections...", "m:etg:pierSections:shear_wall"],
-      ["Assign Pier Sections...", [["Uniform Reinforcing Pier Sections...", "m:etg:pierUniform:shear_wall", "", !hmSelected("a").length], ["General Reinforcing Pier Sections...", "m:etg:pierGeneral:shear_wall", "", !hmSelected("a").length]]], 0,
-      ["View/Revise Pier Overwrites...", a("pierOver")], ["View/Revise Spandrel Overwrites...", a("spandrelOver")], 0,
-      ["Select Design Combinations...", a("combos")], 0,
+    // As pictured (Design 06, 08): with no walls only View/Revise Preferences is on; with walls but no pier labels the two
+    // Overwrites are on too; pier sections, combinations, design and Reset All Overwrites wait for piers.
+    const ass = typeof assign !== "undefined" ? assign : {f: {}, a: {}}, walls = (typeof areas !== "undefined" ? areas : []).some(x => x.kind === "wall");
+    const piers = walls && [...Object.values(ass.a || {}), ...Object.values(ass.f || {})].some(x => x && x.pier);
+    return [["View/Revise Preferences...", a("pref")], 0, ["Define General Pier Sections...", "m:etg:pierSections:shear_wall", "", !piers],
+      ["Assign Pier Sections...", [["Uniform Reinforcing Pier Sections...", "m:etg:pierUniform:shear_wall", "", !hmSelected("a").length], ["General Reinforcing Pier Sections...", "m:etg:pierGeneral:shear_wall", "", !hmSelected("a").length]], "", !piers], 0,
+      ["View/Revise Pier Overwrites...", a("pierOver"), "", !walls], ["View/Revise Spandrel Overwrites...", a("spandrelOver"), "", !walls], 0,
+      ["Select Design Combinations...", a("combos"), "", !piers], 0,
       ["Start Design/Check", "eng:design", "Shift+F10", !live || !ran], ["Interactive Design", a("interactive"), "", !has], 0,
       ["Display Design Info...", a("info"), "Shift+Ctrl+F10", !has], 0, ["Make Auto Select Section Null...", a("null"), "", !has], 0,
-      ["Verify Analysis vs Design Section...", a("verify"), "", !has], 0, ["Reset All Overwrites...", a("resetOver")], ["Delete Design Results...", a("delete"), "", !has]];
+      ["Verify Analysis vs Design Section...", a("verify"), "", !has], 0, ["Reset All Overwrites...", a("resetOver"), "", !piers], ["Delete Design Results...", a("delete"), "", !has]];
   })();
   const etcOn = typeof etcConnectionMenu === "function";
   const conn = etcOn ? etcConnectionMenu() : [["View/Revise Preferences...", "m:etc:pref"], 0, ["Select Design Combinations...", "m:etc:combos"], 0, ["Start Design/Check", "eng:design", "Shift+F9", !live || !ran], ["Interactive Design", "m:etc:interactive", "", !etgHas("connection")], 0,
@@ -8228,7 +8232,8 @@ async function etcLiveLoadReduction() {
     for (const [id, v] of [["#llS", s.single], ["#llMu", s.multiple]]) { const e = q(d, id); e.disabled = !mins || def.checked; e.value = mins ? v : ""; }
     q(d, "#llS").closest("fieldset").style.color = mins ? "" : "#888";
   };
-  d.querySelectorAll("input[name=llM]").forEach(r => r.onchange = () => { if (r.value === "User" && s.defMin) { s.single = 0.6; s.multiple = 0.4; } sync(); });
+  // User Parameters unticks "Use default minimum factors" and turns 0.6 / 0.4 on (picture 92).
+  d.querySelectorAll("input[name=llM]").forEach(r => r.onchange = () => { if (r.value === "User" && (s.defMin || q(d, "#llDef").checked)) { s.single = 0.6; s.multiple = 0.4; s.defMin = false; q(d, "#llDef").checked = false; q(d, "#llDef").dataset.touched = "1"; } sync(); });
   q(d, "#llDef").onchange = e => { e.target.dataset.touched = "1"; s.defMin = e.target.checked; if (e.target.checked) { s.single = 0.5; s.multiple = 0.4; } sync(); };
   q(d, "#llS").onchange = e => s.single = Number(e.target.value); q(d, "#llMu").onchange = e => s.multiple = Number(e.target.value);
   q(d, "#llR").onchange = e => s.rate = Number(e.target.value) * b2; q(d, "#llA").onchange = e => s.minA = Number(e.target.value) * s2;

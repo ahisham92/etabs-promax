@@ -892,6 +892,14 @@ static class ExtrasTests
                 Check(html.Contains(part, StringComparison.Ordinal), "the design selection forms lack " + part);
         });
 
+        yield return ("extras: ETABS Shear Wall Design greys as pictured (Design 06, 08) and LLRF User Parameters unticks the default minimum factors (picture 92)", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            foreach (var part in new[] { "[\"Define General Pier Sections...\", \"m:etg:pierSections:shear_wall\", \"\", !piers]", "[\"View/Revise Pier Overwrites...\", a(\"pierOver\"), \"\", !walls]", "[\"Reset All Overwrites...\", a(\"resetOver\"), \"\", !piers]",
+                "s.single = 0.6; s.multiple = 0.4; s.defMin = false; q(d, \"#llDef\").checked = false;" })
+                Check(html.Contains(part, StringComparison.Ordinal), "viewer.html lacks " + part);
+        });
+
         yield return ("extras: ETABS Options > Display Units is ETABS's grid as pictured (Display Units 1-9, Named Units Sets), and the forms follow it", () =>
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
