@@ -72,7 +72,7 @@ public static class ScratchDialogs
         {
             if (MayClose(title) && Button(window, "OK") is { } ok && IsWindowEnabled(ok) && PostMessageW(ok, 0x00F5 /* BM_CLICK */, IntPtr.Zero, IntPtr.Zero)) closed.Add(title);
             else if (program is not null && IsProgramBox(title, program) && IsDialog(window) && Button(window, "No") is { } no && IsWindowEnabled(no)
-                     && LongWords(window).ToList() is var asked && (IsReiterateQuestion(asked) || IsBridgeDataQuestion(asked))
+                     && LongWords(window).ToList() is var asked && (IsReiterateQuestion(asked) || IsBridgeDataQuestion(asked) || IsOldFileWebPage(asked))
                      && PostMessageW(no, 0x00F5 /* BM_CLICK */, IntPtr.Zero, IntPtr.Zero))
                 // ETABS 23's steel design by the Direct Analysis Method asks whether to analyse and design again when the
                 // stiffness reduction factors changed; it held the 0.4.59 full test 10 minutes. The test's own design is
@@ -80,7 +80,12 @@ public static class ScratchDialogs
                 // SAP2000 26.3 Plus, opening the .sdb it had just made from the Modeler's .s2k, asks whether to save the file
                 // under a new name after removing its bridge data; it held the 0.4.61 full test's SAP2000 part 25 minutes.
                 // The scratch file is the test's own: No, and the open goes on.
-                closed.Add(IsBridgeDataQuestion(asked) ? $"{title}: asked whether to save the file with its bridge data removed under a new name (No)" : $"{title}: asked whether to reiterate the analysis and design (No)");
+                // SAP2000 24, given a model of SAP2000 v16 or older (a real v14 model on Ehab's PC, 0.4.114 rerun
+                // 2026-12-13), offers a web page on how to open such files and waits there for 90 minutes: No, and the
+                // open fails with the reason said.
+                closed.Add(IsBridgeDataQuestion(asked) ? $"{title}: asked whether to save the file with its bridge data removed under a new name (No)"
+                    : IsOldFileWebPage(asked) ? $"{title}: the model is of a version this {program.Name} does not open (v16 and older); it offered a web page on how to open it (No)"
+                    : $"{title}: asked whether to reiterate the analysis and design (No)");
             else if (program is not null && IsProgramBox(title, program) && IsDialog(window) && LongWords(window).ToList() is var limit && IsImportErrorLimit(limit)
                      && ImportLimitAnswer(processId, window) is { } answer)
                 // ETABS 20 and SAP2000 24 stop an import after 20 errors and ask whether to abort it ("The specified maximum
@@ -141,6 +146,13 @@ public static class ScratchDialogs
         }
         return closed;
     }
+
+    /// <summary>
+    /// True for SAP2000's question on a model of v16 or older: "Please refer to the CSI Knowledge Base page ... for
+    /// details on how to open SAP2000 v16 and older model files. Do you want to open this web page now?"
+    /// </summary>
+    public static bool IsOldFileWebPage(IEnumerable<string> words) =>
+        words.Any(w => w.Contains("open this web page", StringComparison.OrdinalIgnoreCase) && w.Contains("older model files", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
     /// True for the box a CSI program shows when a table import has reached its limit of errors and asks whether to
