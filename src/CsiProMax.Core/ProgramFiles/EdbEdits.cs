@@ -1860,16 +1860,23 @@ public sealed partial class EdbEdits
         var record = FindArea(area);
         var loads = record.Items![ShellField(record, SUniformLoads)];
         if (loads.Kind is not (Kind.List or Kind.ListNoFlag)) throw NoTemplate("an area's list of uniform loads");
-        if (loads.Items?.Count > 0) throw Refused($"a second uniform load on area {area}; the series added one to an area with none");
+        var patternIndex = PatternIndex(pattern);
+        // SAFE 20.1 keeps a slab's uniform loads of several patterns in one list of ShellUniformLoad@1 records (its own
+        // RC-PN, F1 in Dead and Live): a load in another pattern goes after them. A load already there in the same pattern
+        // is still refused, and on ETABS only a first load is proven. set_loads and assign_object_loads on RC-PN took the
+        // Dead load off and could not put the new one on beside the Live one (every-option test, Ehab 2026-12-14).
+        var others = loads.Items ?? [];
+        if (others.Count > 0 && !(IsSafe20 && others.All(l => Is(l, "ShellUniformLoad", 1) && l.Items![3].Number != patternIndex)))
+            throw Refused($"a second uniform load on area {area}; the series added one to an area with none");
         var load = Blank("ShellUniformLoad", 1);
         var f = load.Items!;
         f[0].Number = 1;
         f[1].Number = 1;
-        f[3].Number = PatternIndex(pattern);
+        f[3].Number = patternIndex;
         f[5].Number = 6;
         SetDouble(f[6], -value);
         SetText(f[^1], Guid.NewGuid().ToString("D"));
-        loads.Items = [load];
+        loads.Items = [.. others, load];
         Changed();
     }
 
