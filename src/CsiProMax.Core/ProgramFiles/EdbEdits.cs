@@ -964,7 +964,12 @@ public sealed partial class EdbEdits
         // A wall over a wall bay the file has (the same wall a story up or down: a wall stack) stands on that bay, as the
         // walls of one label on several stories of Ahmed's run copy share theirs, and keeps the bay's label (0.4.115
         // every-option test: add_wall_stack was refused). One drawn the other way along it is not known.
-        var shared = opening || piece || sloped ? -1 : bays.Items.FindIndex(b => Is(b, "AreaBay", 1) && b.Items![5].Items is { Count: 4 } bp && b.Items[6].Items is { Count: 4 } bd
+        // A piece of a wall divided for its opening stands on its piece's bay the same way, one story up or down: the
+        // pieces below and above the opening of tonight's wall stack CPM-WS11..14 and CPM-WS21..24 share bays W7 and W8
+        // (E1, Ahmed 2026-12-14), the same plan points and story offsets in the same order.
+        var shared = opening || sloped ? -1 : piece ? bays.Items.FindIndex(b => Is(b, "AreaBay", 1) && b.Items![5].Items is { Count: 4 } bp && b.Items[6].Items is { Count: 4 } bd
+            && Enumerable.Range(0, 4).All(k => bp[k].Number == c[k].Point && bd[k].Number == c[k].Story - c[2].Story))
+            : bays.Items.FindIndex(b => Is(b, "AreaBay", 1) && b.Items![5].Items is { Count: 4 } bp && b.Items[6].Items is { Count: 4 } bd
             && bp[0].Number == c[0].Point && bp[1].Number == c[1].Point && bp[2].Number == c[1].Point && bp[3].Number == c[0].Point
             && bd[0].Number == 1 && bd[1].Number == 1 && bd[2].Number == 0 && bd[3].Number == 0);
         if (shared < 0 && !opening && !piece && bays.Items.Any(b => Is(b, "AreaBay", 1) && b.Items![5].Items!.Select(v => v.Number).ToHashSet().SetEquals([c[0].Point, c[1].Point])))
