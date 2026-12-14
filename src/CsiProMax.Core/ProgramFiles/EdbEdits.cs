@@ -1860,16 +1860,23 @@ public sealed partial class EdbEdits
         var record = FindArea(area);
         var loads = record.Items![ShellField(record, SUniformLoads)];
         if (loads.Kind is not (Kind.List or Kind.ListNoFlag)) throw NoTemplate("an area's list of uniform loads");
-        if (loads.Items?.Count > 0) throw Refused($"a second uniform load on area {area}; the series added one to an area with none");
+        var patternIndex = PatternIndex(pattern);
+        // SAFE 20.1 keeps a slab's uniform loads of several patterns in one list of ShellUniformLoad@1 records (its own
+        // RC-PN, F1 in Dead and Live): a load in another pattern goes after them. A load already there in the same pattern
+        // is still refused, and on ETABS only a first load is proven. set_loads and assign_object_loads on RC-PN took the
+        // Dead load off and could not put the new one on beside the Live one (every-option test, Ehab 2026-12-14).
+        var others = loads.Items ?? [];
+        if (others.Count > 0 && !(IsSafe20 && others.All(l => Is(l, "ShellUniformLoad", 1) && l.Items![3].Number != patternIndex)))
+            throw Refused($"a second uniform load on area {area}; the series added one to an area with none");
         var load = Blank("ShellUniformLoad", 1);
         var f = load.Items!;
         f[0].Number = 1;
         f[1].Number = 1;
-        f[3].Number = PatternIndex(pattern);
+        f[3].Number = patternIndex;
         f[5].Number = 6;
         SetDouble(f[6], -value);
         SetText(f[^1], Guid.NewGuid().ToString("D"));
-        loads.Items = [load];
+        loads.Items = [.. others, load];
         Changed();
     }
 
@@ -2952,7 +2959,7 @@ public sealed partial class EdbEdits
         }
         var frames = List(ObjectsSection, FrameList, "frames");
         var shells = List(ObjectsSection, ShellList, "areas");
-        var references = frames.Select(f => f.Items![FJoints]).Concat(shells.Select(a => a.Items![SJoints])).SelectMany(l => l.Items ?? []).ToList();
+        var references = frames.Select(f => f.Items![FJoints]).Concat(shells.Select(a => a.Items![SJoints])).SelectMany(l => l.Items ?? []).Concat(StripJoints()).ToList();
         if (references.Any(r => r.Number == number)) throw new InvalidDataException($"Joint {name} has no objects connected, yet an object names it.");
         var groups = Model.Section(GroupsSection).All("Group").Where(g => g.Field("IsAll")?.Number == 0).ToList();
         foreach (var group in groups)
@@ -3632,6 +3639,32 @@ public sealed partial class EdbEdits
         if (height <= 0) throw Refused($"a splice height of {N(height)}");
         record.Field("ColumnSplice")!.Number = 3;
         SetDouble(record.Field("ColumnSpliceHeight")!, height);
+        Changed();
+    }
+
+    /// <summary>A frame's maximum output station spacing, in the file's length unit (null when it has its stations by a least
+    /// number instead).</summary>
+    public double? MaxStationSpacingOf(string frame)
+    {
+        var f = FindFrame(frame).Items!;
+        return f[FStationsByLength].Number == 1 ? f[FMaxStation].Double : null;
+    }
+
+    /// <summary>
+    /// A new frame's output stations at a maximum spacing, with their count worked out as <see cref="AddFrame"/> does for
+    /// the spacing of the frame it copied (SAFE 20.1 counts whole spacings only, its saves of beams, Ehab 2026-12-06).
+    /// SAFE 20.1's new beam copies a beam of 24 in, and the Engine's beam asks 0.5 m (19.685 in), so the save's read back
+    /// found MAXSTASPC 24 in the file and 19.685 in the Engine (every-option test on SAFE 20.1's RC-PN, Ehab 2026-12-14).
+    /// </summary>
+    public void SetNewFrameStationSpacing(string frame, double spacing)
+    {
+        if (!(spacing > 0) || !double.IsFinite(spacing)) throw Refused($"an output station spacing of {N(spacing)}");
+        var record = FindFrame(frame);
+        var f = record.Items!;
+        f[FStationsByLength].Number = 1;
+        SetDouble(f[FMaxStation], spacing);
+        var length = f[FLength].Double;
+        f[FStations].Number = Math.Max((long)(record.Format == Safe20Frame ? Math.Floor(length / spacing + 1e-9) : Math.Ceiling(length / spacing)) + 2, f[FMinStations].Number);
         Changed();
     }
 

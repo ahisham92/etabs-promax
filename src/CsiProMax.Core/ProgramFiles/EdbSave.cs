@@ -808,7 +808,11 @@ public static partial class EdbSave
     static readonly System.Text.RegularExpressions.Regex Safe20DerivedStep = new(
         @"^add (stiff|ribbed|waffle) slab property |^add rebar size |^add diaphragm |^add section cut |^add function |^mass source |^delete (shell property|material) "
         + @"|^add (nonlinear static|hyperstatic) case |^convert combination |^load case .+: (do not run|run)$|^joint [^ ]+ at [^:]+$|^new area .+ at .+: wall opening in |^new null line |^slab line release on "
-        + @"|^add grid line |^add story |^rename story |^joint .+: free$|^frame .+: (angle|cardinal point|end offsets|temperature) |^group .+: [0-9]+ member\(s\) (added|taken out)$|^joint .+: ground displacement in ",
+        + @"|^add grid line |^add story |^rename story |^joint .+: free$|^frame .+: (angle|cardinal point|end offsets|temperature) |^group .+: [0-9]+ member\(s\) (added|taken out)$|^joint .+: ground displacement in "
+        // A load taken off an object: its record out of the object's own list, the exact undoing of a load SAFE 20.1 put
+        // on (EdbEdits.LoadRemoves). set_loads, assign_object_loads (delete existing) and paste_object_loads on SAFE 20.1's
+        // RC-PN were refused for it (every-option test, Ehab 2026-12-14).
+        + @"|^(area|frame) .+ at .+: load off \(",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     static List<(string What, Action<EdbEdits> Step)> Plan(StructuralModel was, StructuralModel now, EdbModel.ObjectNames names, List<string> refused, List<string> edits, Dictionary<string, string> autos, Func<string, bool> outlined)
@@ -1338,9 +1342,11 @@ public static partial class EdbSave
                 // new beam 8, top centre: every-command test 2026-12-06), as on the beams ETABS drew on the run copy.
                 var beamCardinal = Number(a.Extra, "CARDINALPT");
                 var beamOffsets = UserOffsets(a);
+                var beamSpacing = Number(a.Extra, "MAXSTASPC");
                 Do($"{label}: {section}", e =>
                 {
                     e.NewLabel = lab; var made = newFrames[(lab, story)] = e.AddFrame(ji, jj, section); e.NewLabel = null;
+                    NewFrameSpacing(e, made, beamSpacing);
                     if (beamAngle != 0) e.SetFrameAngle(made, beamAngle);
                     if (beamCardinal is { } cp && e.CardinalPointOf(made) != (int)cp) e.SetDrawnCardinalPoint(made, (int)cp);
                     if (beamOffsets is var (oi, oj, rz)) e.SetEndOffsets(made, oi, oj, rz);
@@ -1354,6 +1360,7 @@ public static partial class EdbSave
                 var z = now.Elevation(si);
                 var newCardinal = Number(a.Extra, "CARDINALPT");
                 var newOffsets = UserOffsets(a);
+                var newSpacing = Number(a.Extra, "MAXSTASPC");
                 Do($"{label}: {section} (with its new joints)", e =>
                 {
                     string End(PlanPoint p)
@@ -1367,6 +1374,7 @@ public static partial class EdbSave
                     }
                     var (a1, a2) = (End(pi), End(pj));
                     e.NewLabel = lab; var made = newFrames[(lab, story)] = e.AddFrame(a1, a2, section); e.NewLabel = null;
+                    NewFrameSpacing(e, made, newSpacing);
                     if (newCardinal is { } cp && e.CardinalPointOf(made) != (int)cp) e.SetDrawnCardinalPoint(made, (int)cp);
                     if (newOffsets is var (oi, oj, rz)) e.SetEndOffsets(made, oi, oj, rz);
                 });
@@ -3039,6 +3047,14 @@ public static partial class EdbSave
     static (double I, double J, double Rigid)? UserOffsets(LineAssign a) =>
         Number(a.Extra, "LENGTHOFFI") is null && Number(a.Extra, "LENGTHOFFJ") is null && Number(a.Extra, "RIGIDZONE") is null ? null
             : (Number(a.Extra, "LENGTHOFFI") ?? 0, Number(a.Extra, "LENGTHOFFJ") ?? 0, Number(a.Extra, "RIGIDZONE") ?? 0);
+
+    /// <summary>A new frame's output station spacing as the Engine's assignment gives it (MAXSTASPC, in the model's length
+    /// unit, which is the file's), when the frame copied had another spacing.</summary>
+    static void NewFrameSpacing(EdbEdits e, string frame, double? spacing)
+    {
+        if (spacing is not { } s || e.MaxStationSpacingOf(frame) is not { } now) return;
+        if (Math.Abs(now - s) > 1e-6 * Math.Max(1, Math.Abs(s))) e.SetNewFrameStationSpacing(frame, s);
+    }
 
     static double? Number(List<List<string>> extra, string key) => E2kText.Value(extra.SelectMany(l => l).ToList(), key) is { } v && E2kText.TryNumber(v, out var d) ? d : null;
     static double? Number(List<string> tokens, string key) => E2kText.Value(tokens, key) is { } v && E2kText.TryNumber(v, out var d) ? d : null;

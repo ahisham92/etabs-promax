@@ -282,6 +282,24 @@ public static class EtabsObjects
         }
         foreach (var raw in m.Passthrough.Where(r => Groups(r.Heading) || Overwrites(r.Heading))) Follow(raw.Lines, Groups(raw.Heading));
         foreach (var (heading, lines) in m.UnparsedLines.Where(kv => Groups(kv.Key) || Overwrites(kv.Key))) Follow(lines, Groups(heading));
+        // A design strip names its story too (STRIP "CSA5" STORY "Story1" NUMSEGS 1 POINT ...): on SAFE 20.1's RC-PN the
+        // strips kept the old name after define_stories renamed the story, and the save's read back refused the rename
+        // (every-option test, Ehab 2026-12-14).
+        static bool Strips(string heading) => heading.Trim() == SlabDefs.StripGeometry;
+        void FollowStrips(List<string> lines)
+        {
+            for (var i = 0; i < lines.Count; i++)
+            {
+                var t = E2k.E2kText.Tokenize(lines[i]);
+                if (t.Count < 4 || t[0] != "STRIP") continue;
+                var at = t.IndexOf("STORY");
+                if (at < 0 || at + 1 >= t.Count || !renamed.TryGetValue(E2k.E2kText.Unquote(t[at + 1]), out var to)) continue;
+                t[at + 1] = E2k.E2kText.Quote(to);
+                lines[i] = "  " + E2k.E2kText.Line(t);
+            }
+        }
+        foreach (var raw in m.Passthrough.Where(r => Strips(r.Heading))) FollowStrips(raw.Lines);
+        foreach (var (heading, lines) in m.UnparsedLines.Where(kv => Strips(kv.Key))) FollowStrips(lines);
     }
 
     /// <summary>After story heights change: a curve's points (in global coordinates, as ETABS keeps them) go to its story's
