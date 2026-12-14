@@ -1,0 +1,43 @@
+using CsiProMax.E2k;
+using CsiProMax.Model;
+
+namespace CsiProMax.ProgramFiles;
+
+public static partial class EdbSave
+{
+    /// <summary>A plain or drop slab property the file has, changed in place: its thickness (every-button test 2026-12-06:
+    /// CPM-S170 0.18 -> 0.19), its slab type between Slab and Drop (H12: the deck record's field 19, 0 and 1), its modelling
+    /// type between ShellThin and ShellThick, its material, its one-way load
+    /// distribution and its modifiers (define_shell_type on D600 and SLAB200, 0.4.115 every-option test, refused as "a
+    /// change the Engine has no step for"). Each field is one ETABS 23.2's own saves showed: the thicknesses as a slab
+    /// of that thickness has them (19 of series 2; a drop panel keeps every thickness the drop's, H12), the modelling type
+    /// at field 6 (H13: 1 ShellThin, 2 ShellThick), the material and modifiers as on a new property. A change of property
+    /// type (slab to wall), to a ribbed slab or to another modelling type is left to the read-back comparison, which names it.</summary>
+    static void SlabPropertyChanges(StructuralModel was, StructuralModel now, Action<string, Action<EdbEdits>> Do)
+    {
+        string[] changeable = ["MATERIAL", "MODELINGTYPE", "SLABTYPE", "SLABTHICKNESS", "ONEWAYLOADDIST", .. AreaModifierKeys];
+        foreach (var sp in now.ShellSections)
+        {
+            if (was.ShellSections.Find(w => w.Name == sp.Name) is not { } old || old.Get("PROPTYPE") != "Slab" || sp.Get("PROPTYPE") != "Slab") continue;
+            if (old.Get("SLABTYPE") is not ("Slab" or "Drop") || sp.Get("SLABTYPE") is not ("Slab" or "Drop")) continue;
+            if (old.Get("MODELINGTYPE") is not ("ShellThin" or "ShellThick") || sp.Get("MODELINGTYPE") is not ("ShellThin" or "ShellThick")) continue;
+            if (WithoutKeys(sp.Lines, changeable) != WithoutKeys(old.Lines, changeable)) continue;
+            if (sp.Number("SLABTHICKNESS") is not { } t || old.Number("SLABTHICKNESS") is not { } t0 || t <= 0) continue;
+            var spn = sp.Name;
+            if (t != t0) Do($"slab property {spn} thickness {N(t)}", e => e.SetSlabThickness(spn, t));
+            if (sp.Get("SLABTYPE") is { } slabType && slabType != old.Get("SLABTYPE"))
+                Do($"slab property {spn} slab type {slabType}", e => e.SetSlabType(spn, slabType));
+            if (sp.Get("MODELINGTYPE") is { } modeling && modeling != old.Get("MODELINGTYPE"))
+                Do($"slab property {spn} modelling type {modeling}", e => e.SetSlabModeling(spn, modeling));
+            var oneWay = sp.Get("ONEWAYLOADDIST") == "Yes";
+            if (oneWay != (old.Get("ONEWAYLOADDIST") == "Yes")) Do($"slab property {spn} one-way load distribution {(oneWay ? "on" : "off")}", e => e.SetSlabOneWay(spn, oneWay));
+            if (sp.Material is { } material && material != old.Material) Do($"slab property {spn} material {material}", e => e.SetSectionMaterial(spn, material, frame: false));
+            var mods = AreaModifiers(sp.Lines);
+            if (!mods.SequenceEqual(AreaModifiers(old.Lines))) Do($"slab property {spn} modifiers", e => e.SetShellPropertyModifiers(spn, mods));
+        }
+    }
+
+    /// <summary>A property's text lines with the given keys and their values left out, to compare what else is there.</summary>
+    static string WithoutKeys(List<List<string>> lines, IReadOnlyCollection<string> keys) =>
+        string.Join("\n", lines.Select(l => string.Join(" ", l.Where((_, i) => !(keys.Contains(l[i]) || i > 0 && keys.Contains(l[i - 1]))))).Where(l => l.Length > 0));
+}
