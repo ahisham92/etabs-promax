@@ -51,6 +51,7 @@ public static partial class SdbSave
         OffsetsWithLength(was, now);
         NoOrphanCompanions(now);
         CurvedFramesNoDesignRows(now);
+        NoneFramesNoDesign(now);
         var codes = CodeLoads(target, was, now);
         foreach (var why in UnwrittenRebar(opened, target, now)) codes.Add((why, null, why));
         var foundations = target.DefinitionTables?.GetValueOrDefault(SapFoundations.PropertyTable);
@@ -94,6 +95,15 @@ public static partial class SdbSave
         if (curved.Count == 0) return;
         foreach (var t in new[] { "FRAME DESIGN PROCEDURES", "FRAME LOAD TRANSFER OPTIONS" })
             now.GetValueOrDefault(t)?.RemoveAll(r => curved.Contains(S(r, "Frame")));
+    }
+
+    /// <summary>A frame given SAP2000's None section has no design: SAP2000 sets its design procedure to No Design (P1
+    /// 2026-12-14, frame 1011), so the row the Engine kept from the file says so too.</summary>
+    public static void NoneFramesNoDesign(Dictionary<string, List<Dictionary<string, string>>> now)
+    {
+        var none = (now.GetValueOrDefault("FRAME SECTION ASSIGNMENTS") ?? []).Where(r => S(r, "AnalSect").Equals("None", StringComparison.OrdinalIgnoreCase)).Select(r => S(r, "Frame")).ToHashSet(StringComparer.Ordinal);
+        if (none.Count == 0) return;
+        foreach (var r in now.GetValueOrDefault("FRAME DESIGN PROCEDURES") ?? []) if (none.Contains(S(r, "Frame"))) r["DesignProc"] = "No Design";
     }
 
     /// <summary>SAP2000's rows that go with a section and nothing else (its time-dependent row), and the section's own table.</summary>
@@ -854,11 +864,16 @@ public static partial class SdbSave
             if (wasSections.TryGetValue(name, out var olds)) Handled("FRAME SECTION ASSIGNMENTS", olds);
             if (olds is not null && s is not null && Row(olds) != Row(s))
             {
-                // SAP2000's None (no section, P1 2026-12-14): its place in the .sdb's frame record is not known yet (P1.sdb does
-                // not read yet), so it is refused by name; the .s2k carries it.
-                if (section.Equals("None", StringComparison.OrdinalIgnoreCase)) No($"frame {name}: SAP2000's None section (no section); save as .s2k for it");
-                else if (S(olds, "AutoSelect") != S(s, "AutoSelect") || S(olds, "MatProp") != S(s, "MatProp") || section.Length == 0) No($"frame {name}: section assignment {Row(s)}");
-                else Do($"frame {name}: section {section}", e => e.SetFrameSection(name, section));
+                // SAP2000's None row has no AutoSelect or MatProp (P1: "Frame=1011   AnalSect=None").
+                var none = section.Equals("None", StringComparison.OrdinalIgnoreCase) && !s.ContainsKey("AutoSelect") && !s.ContainsKey("MatProp") && S(olds, "MatProp") is "" or "Default";
+                if (!none && (S(olds, "AutoSelect") != S(s, "AutoSelect") || S(olds, "MatProp") != S(s, "MatProp") || section.Length == 0)) No($"frame {name}: section assignment {Row(s)}");
+                else
+                {
+                    Do($"frame {name}: section {section}", e => e.SetFrameSection(name, section));
+                    // None also makes its design procedure No Design, in the same step (NoneFramesNoDesign).
+                    if (section.Equals("None", StringComparison.OrdinalIgnoreCase))
+                        foreach (var t in new[] { was, now }) foreach (var d in T(t, "FRAME DESIGN PROCEDURES").Where(x => S(x, "Frame") == name)) Handled("FRAME DESIGN PROCEDURES", d);
+                }
             }
         }
         foreach (var name in wasFrames.Keys.Where(n => !nowFrames.ContainsKey(n)).OrderByDescending(n => n, Numeric))
@@ -905,8 +920,7 @@ public static partial class SdbSave
             if (wasAreaSections.TryGetValue(name, out var olds)) Handled("AREA SECTION ASSIGNMENTS", olds);
             if (olds is not null && s is not null && Row(olds) != Row(s))
             {
-                if (section.Equals("None", StringComparison.OrdinalIgnoreCase)) No($"area {name}: SAP2000's None section (no section); save as .s2k for it");
-                else if (S(olds, "MatProp") != S(s, "MatProp") || section.Length == 0) No($"area {name}: section assignment {Row(s)}");
+                if (S(olds, "MatProp") != S(s, "MatProp") || section.Length == 0) No($"area {name}: section assignment {Row(s)}");
                 else Do($"area {name}: section {section}", e => e.SetAreaSection(name, section));
             }
         }

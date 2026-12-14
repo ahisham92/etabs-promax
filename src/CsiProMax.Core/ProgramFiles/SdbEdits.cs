@@ -1146,6 +1146,8 @@ public sealed partial class SdbEdits
     {
         Unlocked();
         var a = Find(List("Areas"), AName, area, "area", "S_AREAOBJECTS", 8);
+        // SAP2000's None (P1 2026-12-14, area 62 beside P01): place 0, nothing else changed.
+        if (section.Equals("None", StringComparison.OrdinalIgnoreCase)) { a.Items![ASection].Number = 0; return; }
         var place = List("ShellSections").FindIndex(x => x.Field("Name")?.Text == section);
         if (place < 0) throw new InvalidDataException($"The model has no area section {section}.");
         a.Items![ASection].Number = place + 1;
@@ -2819,6 +2821,14 @@ public sealed partial class SdbEdits
     {
         Unlocked();
         var record = Find(List("Frames"), FName, frame, "frame", "S_LINEOBJECTS", 4);
+        // SAP2000's None (P1 2026-12-14, frame 1011 beside P01): place 0, the design procedure 9 (No Design) and field 53 0.
+        if (section.Equals("None", StringComparison.OrdinalIgnoreCase))
+        {
+            record.Items![FSection].Number = 0;
+            record.Items[52].Number = 9;
+            record.Items[53].Number = 0;
+            return;
+        }
         record.Items![FSection].Number = SectionPlace(section);
     }
 

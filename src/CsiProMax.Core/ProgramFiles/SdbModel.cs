@@ -1319,14 +1319,16 @@ public static class SdbModel
                 Add(a, "Frame", name, from + ".Name");
                 // The auto select list: the whole number in the first bytes of field 9, the list's place in the sections, 0
                 // for none (sap-vars w014: AUTO1, the sixth section, on frame 1).
+                // Place 0 is SAP2000's None, no section: its row is the frame and "AnalSect=None" alone (P1 2026-12-14: frame 1011).
+                var place = f.Field("Section")!.Number;
                 var auto = BitConverter.ToInt32(At(f, 9).Bytes, 0);
-                Add(a, "AutoSelect", auto == 0 ? "N.A." : Name(sections, auto, $"Frame {name}'s auto select list"), from + ".9 bytes 0-3 -> FrameSections");
-                Add(a, "AnalSect", Name(sections, f.Field("Section")!.Number, $"Frame {name}'s section"), from + ".Section -> FrameSections");
+                if (place != 0) Add(a, "AutoSelect", auto == 0 ? "N.A." : Name(sections, auto, $"Frame {name}'s auto select list"), from + ".9 bytes 0-3 -> FrameSections");
+                Add(a, "AnalSect", place == 0 ? "None" : Name(sections, place, $"Frame {name}'s section"), from + ".Section -> FrameSections (0 None)");
                 // The material overwrite is the material's number, 0 for none (11-extras: C40 on frame 1, "Default" on the rest).
                 // It is the whole number in the last four bytes of field 11 (the layout keeps the field numbers the .sdb
                 // writer uses).
                 var overwrite = BitConverter.ToInt32(At(f, 11).Bytes, 4);
-                Add(a, "MatProp", overwrite == 0 ? "Default" : Name(materials, overwrite, $"Frame {name}'s material overwrite"), from + ".11 bytes 4-7 -> Materials");
+                if (place != 0) Add(a, "MatProp", overwrite == 0 ? "Default" : Name(materials, overwrite, $"Frame {name}'s material overwrite"), from + ".11 bytes 4-7 -> Materials");
 
                 // Releases: one whole number per force (P, V2, V3, T, M2, M3), 1 at end I, 3 at both ends (sap-writer x045:
                 // M3 both ends; D19011: T, M2, M3 at I), so bit 0 is end I and bit 1 end J. A frame with none has no row.
@@ -1466,7 +1468,9 @@ public static class SdbModel
 
                 var s = Row("AREA SECTION ASSIGNMENTS");
                 Add(s, "Area", name, from + ".Name");
-                Add(s, "Section", Name(shells, a.Field("Section")!.Number, $"Area {name}'s section"), from + ".Section -> ShellSections");
+                // Place 0 is SAP2000's None, no section (P1 2026-12-14: area 62).
+                var shellPlace = a.Field("Section")!.Number;
+                Add(s, "Section", shellPlace == 0 ? "None" : Name(shells, shellPlace, $"Area {name}'s section"), from + ".Section -> ShellSections (0 None)");
                 // The material overwrite: the material's number after the section, 0 for none (sap-vars v052).
                 var mat = At(a, 8).Number;
                 Add(s, "MatProp", mat == 0 ? "Default" : Name(materials, mat, $"Area {name}'s material overwrite"), from + ".8 -> Materials");

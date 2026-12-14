@@ -144,5 +144,33 @@ static class SdbCommandFixTests
             }
             finally { File.Delete(work); }
         });
+
+        // SAP2000's None section (Assign > Frame Sections / Area Sections) written into the .SDB as SAP2000 26.3 saved frame
+        // 1011 and area 62 (P1 beside P01, 2026-12-14): place 0; the frame's design procedure No Design.
+        yield return ($"sdb commands: SAP2000's None section on a frame and an area is written into {Path.GetFileName(model)} and read back as SAP2000 saved it", () =>
+        {
+            var work = Path.Combine(Path.GetTempPath(), "cpm-none-" + Guid.NewGuid().ToString("N")[..8] + ".sdb");
+            File.Copy(model, work);
+            try
+            {
+                var engine = new OfflineEtabs();
+                engine.Replace((ProgramModelOpen.ReadItself(work) ?? throw new Exception("not read")).Model, "");
+                var was = CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(work)).Text);
+                var frame = was["FRAME SECTION ASSIGNMENTS"].First(r => r.GetValueOrDefault("AutoSelect") is null or "N.A." && was.GetValueOrDefault("FRAME DESIGN PROCEDURES", []).Any(d => d["Frame"] == r["Frame"]))["Frame"];
+                var area = was["AREA SECTION ASSIGNMENTS"].First(r => r.GetValueOrDefault("MatProp") == "Default")["Area"];
+                // The Engine names an object of a model without stories by its label and level (frame 213 is "213@...").
+                var frameName = engine.Frames().Select(f => f.Name).First(n => n == frame || n.StartsWith(frame + "@", StringComparison.Ordinal));
+                var areaName = engine.Areas().Select(x => x.Name).First(n => n == area || n.StartsWith(area + "@", StringComparison.Ordinal));
+                var set = HandModel.Tools["set_section"].Invoke(JsonDocument.Parse(JsonSerializer.Serialize(new { frames = new[] { frameName }, areas = new[] { areaName }, section = "None" })).RootElement, engine);
+                var said = engine.SaveIntoOpenedFile() ?? "";
+                Check(said.StartsWith("Saved", StringComparison.Ordinal), said + " (set_section: " + set.ToJsonString() + ")");
+                var back = CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(work)).Text);
+                string Row(string t, string k, string n) => string.Join("; ", back.GetValueOrDefault(t, []).Where(r => r.GetValueOrDefault(k) == n).Select(r => string.Join(" ", r.Select(kv => kv.Key + "=" + kv.Value))));
+                Check(Row("FRAME SECTION ASSIGNMENTS", "Frame", frame).Contains("AnalSect=None", StringComparison.Ordinal), "frame read back: " + Row("FRAME SECTION ASSIGNMENTS", "Frame", frame));
+                Check(Row("FRAME DESIGN PROCEDURES", "Frame", frame) == $"Frame={frame} DesignProc=No Design", "frame design read back: " + Row("FRAME DESIGN PROCEDURES", "Frame", frame));
+                Check(Row("AREA SECTION ASSIGNMENTS", "Area", area) == $"Area={area} Section=None MatProp=Default", "area read back: " + Row("AREA SECTION ASSIGNMENTS", "Area", area));
+            }
+            finally { File.Delete(work); }
+        });
     }
 }
