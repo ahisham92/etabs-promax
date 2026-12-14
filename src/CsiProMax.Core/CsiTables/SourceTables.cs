@@ -48,7 +48,28 @@ public static class SourceTables
         var baseMap = Names(original, baseTables, names);
         var moved = MovedJoints(baseTables, baseMap);
         Translate(baseTables, baseMap, filed);
-        Translate(now, Names(original, now, names, moved), filed);
+        // The file's joints that a table written as the file had it still names (a cable's, tendon's, solid's or link's own
+        // connectivity): such a joint is that object's, even when no frame or area the writer writes ends there any more.
+        // It is not a free joint for a new one to take, and it is not deleted (extrude_areas_to_solids with delete_source on
+        // P01: the area's corner 138 was moved up to the new solid's joint D1 above it, and the solid, kept as filed, still
+        // named D1: "The model has no joint D1", SAP2000 every-command test 2026-12-14).
+        var pinned = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var t in now.Where(t => filed.Contains(t.Name)))
+            foreach (var r in t.Rows)
+                foreach (var (k, v) in r.Pairs)
+                    if (v.Length > 0 && KindOf(t.Name, k, r) == Kind.Joint) pinned.Add(v);
+        Translate(now, Names(original, now, names, moved, pinned), filed);
+        if (pinned.Count > 0 && RowsOf(baseTables, "JOINT COORDINATES") is { Count: > 0 } baseJoints)
+        {
+            var nowJoints = now.Find(t => t.Name.Equals("JOINT COORDINATES", StringComparison.OrdinalIgnoreCase));
+            var have = (nowJoints?.Rows ?? []).Select(r => r.Get("Joint") ?? "").ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var keep = baseJoints.Where(r => r.Get("Joint") is { } j && pinned.Contains(j) && !have.Contains(j)).ToList();
+            if (keep.Count > 0)
+            {
+                if (nowJoints is null) now.Add(nowJoints = new Table("JOINT COORDINATES", "", []));
+                nowJoints.Rows.AddRange(keep);
+            }
+        }
 
         var o = original.ToDictionary(t => t.Name, StringComparer.OrdinalIgnoreCase);
         var b = baseTables.ToDictionary(t => t.Name, StringComparer.OrdinalIgnoreCase);
@@ -376,7 +397,7 @@ public static class SourceTables
         return ends;
     }
 
-    private static Dictionary<Kind, Dictionary<string, string>> Names(List<Table> original, List<Table> written, NewNames fresh, Dictionary<(string Object, string End), string>? moved = null)
+    private static Dictionary<Kind, Dictionary<string, string>> Names(List<Table> original, List<Table> written, NewNames fresh, Dictionary<(string Object, string End), string>? moved = null, HashSet<string>? pinned = null)
     {
         var map = Enum.GetValues<Kind>().ToDictionary(k => k, _ => new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase));
         var joints = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -422,7 +443,7 @@ public static class SourceTables
             // A joint on no object (a loaded joint, a diaphragm's) moved up or down only: the one file joint left over at
             // the same plan place, when it is the only one there and so is the written joint.
             static string Plan(string at) => string.Join("|", at.Split('|').Take(2));
-            var freeFile = RowsOf(original, "JOINT COORDINATES").Select(r => (Name: r.Get("Joint") ?? "", At: At(r))).Where(x => x.Name.Length > 0 && x.At is not null && !taken.Contains(x.Name))
+            var freeFile = RowsOf(original, "JOINT COORDINATES").Select(r => (Name: r.Get("Joint") ?? "", At: At(r))).Where(x => x.Name.Length > 0 && x.At is not null && !taken.Contains(x.Name) && pinned?.Contains(x.Name) != true)
                 .GroupBy(x => Plan(x.At!)).Where(g => g.Count() == 1).ToDictionary(g => g.Key, g => g.Single().Name);
             var left = unplaced.Where(u => map[Kind.Joint][u.Name].Length == 0).ToList();
             foreach (var g in left.GroupBy(u => Plan(u.At)).Where(g => g.Count() == 1))
