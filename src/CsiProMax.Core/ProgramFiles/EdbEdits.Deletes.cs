@@ -37,7 +37,7 @@ public sealed partial class EdbEdits
 
         // Its ends that nothing else uses (another frame or an area) go with it, when they carry nothing of their own.
         var ends = f[FJoints].Items!.Select(e => (int)e.Number).Distinct().ToList();
-        var used = frames.Where(o => o != frame).SelectMany(o => o.Items![FJoints].Items ?? []).Concat(shells.SelectMany(a => a.Items![SJoints].Items ?? [])).Concat(StripJoints())
+        var used = frames.Where(o => o != frame).SelectMany(o => o.Items![FJoints].Items ?? []).Concat(shells.SelectMany(a => a.Items![SJoints].Items ?? [])).Concat(StripJoints()).Concat(LinkJoints())
             .Select(v => (int)v.Number).ToHashSet();
         var orphans = new List<int>();
         foreach (var end in ends.Where(e => !used.Contains(e)))
@@ -93,7 +93,7 @@ public sealed partial class EdbEdits
         foreach (var g in groups) if (!Is(g, "Group", GroupFormat)) throw Refused($"group {g.Field("Name")?.Text} of format {g.Format}");
 
         var corners = (a[SJoints].Items ?? []).Select(e => (int)e.Number).Distinct().ToList();
-        var used = shells.Where(o => o != shell).SelectMany(o => o.Items![SJoints].Items ?? []).Concat(frames.SelectMany(f => f.Items![FJoints].Items ?? [])).Concat(StripJoints())
+        var used = shells.Where(o => o != shell).SelectMany(o => o.Items![SJoints].Items ?? []).Concat(frames.SelectMany(f => f.Items![FJoints].Items ?? [])).Concat(StripJoints()).Concat(LinkJoints())
             .Select(v => (int)v.Number).ToHashSet();
         var orphans = new List<int>();
         foreach (var c in corners.Where(c => !used.Contains(c)))
@@ -156,7 +156,9 @@ public sealed partial class EdbEdits
     void DropOrphanPoints(List<Value> joints)
     {
         var points = List(BaysSection, PointNameList, "plan points");
-        var bayLists = Model.Section(BaysSection).Items!.Where(l => l.Items is not null).SelectMany(l => l.Items!).ToList();
+        // A link's bay neither holds a plan point nor follows one that goes (tonight's E2 and E3, 2026-12-14: point 13
+        // and CPM-K4's I end went, links CPM-K1's and CPM-K3's bays kept their numbers).
+        var bayLists = Model.Section(BaysSection).Items!.Where((l, i) => l.Items is not null && i != LinkBaysAt).SelectMany(l => l.Items!).ToList();
         var bayRefs = bayLists.Where(b => Is(b, "LineBay", 1)).SelectMany(b => new[] { b.Field("PointI")!, b.Field("PointJ")! })
             .Concat(bayLists.Where(b => Is(b, "AreaBay", 1)).SelectMany(b => (b.Items![5].Items ?? []).Concat([b.Field("PanelPointI")!, b.Field("PanelPointJ")!]))).ToList();
         var pointsUsed = joints.Select(j => (int)j.Items![JNumber].Number).Concat(bayRefs.Select(r => (int)r.Number)).ToHashSet();
@@ -220,7 +222,7 @@ public sealed partial class EdbEdits
         while (next is not null && !points.Contains(next)) next = droppedPoints.GetValueOrDefault(next);
         var index = next is null ? points.Count : points.IndexOf(next);
         var number = index + 1;
-        var bayLists = Model.Section(BaysSection).Items!.Where(l => l.Items is not null).SelectMany(l => l.Items!).ToList();
+        var bayLists = Model.Section(BaysSection).Items!.Where((l, i) => l.Items is not null && i != LinkBaysAt).SelectMany(l => l.Items!).ToList(); // as DropOrphanPoints
         var bayRefs = bayLists.Where(b => Is(b, "LineBay", 1)).SelectMany(b => new[] { b.Field("PointI")!, b.Field("PointJ")! })
             .Concat(bayLists.Where(b => Is(b, "AreaBay", 1)).SelectMany(b => (b.Items![5].Items ?? []).Concat([b.Field("PanelPointI")!, b.Field("PanelPointJ")!])));
         foreach (var j in joints) if (j.Items![JNumber].Number >= number) j.Items[JNumber].Number++;
@@ -286,7 +288,9 @@ public sealed partial class EdbEdits
         foreach (var p in monitors) if (p.Number > number) p.Number--;
         orphanPoints.Add((int)joints[number - 1].Items![JNumber].Number);
         joints.RemoveAt(number - 1);
-        foreach (var r in frames.SelectMany(o => o.Items![FJoints].Items ?? []).Concat(shells.SelectMany(a => a.Items![SJoints].Items ?? [])).Concat(StripJoints()))
+        // A link's joints are numbered as a frame's (tonight's E3, 2026-12-14: joints after CPM-K4's went down two, and
+        // so did the strips' and the links').
+        foreach (var r in frames.SelectMany(o => o.Items![FJoints].Items ?? []).Concat(shells.SelectMany(a => a.Items![SJoints].Items ?? [])).Concat(StripJoints()).Concat(LinkJoints()))
             if (r.Number > number) r.Number--;
         RenumberInGroups(groups, "NPoints", number);
 

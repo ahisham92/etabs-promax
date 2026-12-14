@@ -2346,7 +2346,17 @@ public static partial class EdbSave
         var covered = new HashSet<string>(StringComparer.Ordinal) { "FUNCTION", "SECTIONCUT", "FLOORVIBRATIONEXCITATIONSET", "STEELPREFERENCE", "WALKINGVIBRATION", "WALKINGVIBRATIONPOINT", "DBTABLESET", "DBTABLESETTABLEKEY", "DBTABLESETLOADPATTERN", "DBTABLESETLOADCASE", "DBTABLESETCOMBO", "AUTOCONSTRUCTIONCASE", "REBARDEFINITION", "TENDONSECTION", "TENDON", "TENDONHL", "TENDONSP", "TENDONVP", "TENDONASSIGN", "TENDONLOAD", "LINKPROP", "LOADPATTERN", "COMBO", "LINEASSIGN", "AREAASSIGN", "POINTASSIGN", "LINELOAD", "SHELLUNIFORMLOAD", "SHELLUNIFORMLOADSET", "AREALOAD", "POINTLOAD",
             "MATERIAL", "FRAMESECTION", "CONCRETESECTION", "SHELLPROP", "STORY", "LOADCASE", "LINE", "AREA", "POINT", "GRID", "PDELTA", "MASSSOURCE", "MASSSOURCELOAD" };
         // Developed elevations, dimension lines, reference geometry and link objects: written or named by their plan (Ehab 2026-12-07).
-        RefGeometryPlan(was, now, Do, No);
+        // A link's ends: joints the file has, or ones this save adds, as a strip's (tonight's E2, 2026-12-14).
+        RefGeometryPlan(was, now, Do, No, (e, point, story) =>
+        {
+            if (names.Joints.TryGetValue((point, story), out var u) || newJoints.TryGetValue((point, story), out u)) return u;
+            if (now.Point(point) is not { } p || StoryIndex(story) is not (var k and >= 0)) return null;
+            if (e.JointAt(p.X, p.Y, now.Elevation(k), p.Below) is { } there) return there;
+            e.NewPointName = was.Point(point) is null ? point : null;
+            var made = newJoints[(point, story)] = e.AddJoint(p.X, p.Y, now.Elevation(k), dz: p.Below);
+            e.NewPointName = null;
+            return made;
+        });
         covered.UnionWith(RefGeometryWords);
         covered.UnionWith(GeometryWords); // named object by object by GeometryRefusals
         // An auto seismic or wind load whose top or bottom story is deleted follows it to the nearest story kept (S04):

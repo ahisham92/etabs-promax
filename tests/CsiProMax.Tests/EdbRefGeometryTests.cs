@@ -3,7 +3,7 @@ using CsiProMax.ProgramFiles;
 using static CsiProMax.ProgramFiles.RecordLayouts;
 
 /// <summary>
-/// Developed elevations written into the .EDB, and dimension lines, reference points and planes and link objects refused
+/// Developed elevations and link objects written into the .EDB, and dimension lines, reference points and planes refused
 /// by name (ETABS bugs 2, 3 and 4 of the 0.4.113 every-command report, Ehab 2026-12-07). The record is A36's, as ETABS
 /// 23.2 saved it in edits4 a36 424 (CPM_EDB_SAMPLES, not in the public repo); the plain tests run on the test model.
 /// </summary>
@@ -32,6 +32,8 @@ static class EdbRefGeometryTests
 
     public static IEnumerable<(string Name, Action Body)> All()
     {
+        // The link objects against tonight's saves (CPM_TONIGHT), run with these.
+        foreach (var t in EdbLinkObjectsTests.All()) yield return t;
         yield return ("EDB edits: a developed elevation of two points is A36's record; added, moved and deleted, the list goes with the last", () =>
         {
             var m = Open(EdbEditsTests.Model());
@@ -109,7 +111,7 @@ static class EdbRefGeometryTests
         if (Environment.GetEnvironmentVariable("CPM_EDB_SAMPLES") is not { Length: > 0 } samples) yield break;
         var small = Path.Combine(samples, "edits", "00-base.EDB");
         if (File.Exists(small))
-            yield return ("edb save: a developed elevation into the small sample reads back; a link is refused by name (edits 00-base)", () =>
+            yield return ("edb save: a developed elevation into the small sample reads back, and a link (edits 00-base)", () =>
             {
                 var output = Path.Combine(Path.GetTempPath(), "cpm-refgeom-small.EDB");
                 var model = EdbSave.Open(small);
@@ -129,7 +131,9 @@ static class EdbRefGeometryTests
                 model = EdbSave.Open(small);
                 (model.Links ??= []).Add(new LinkObject { Label = "K1", StoryI = "Story2", PointI = "1", StoryJ = "Story2", PointJ = "2", Property = "Link1" });
                 r = EdbSave.Save(small, model, output);
-                Check(!r.Written && r.Refused.Any(x => x.Contains("link K1 from 1 at Story2", StringComparison.Ordinal)) && !r.Refused.Any(x => x.Contains("the Engine's line LINK", StringComparison.Ordinal)), "link: " + string.Join("; ", r.Refused));
+                // Since tonight's E1-E3 (2026-12-14) a two-joint link is written (EdbEdits.LinkObjects) and reads back.
+                Check(r.Written, "link refused: " + string.Join("; ", r.Refused));
+                Check(EdbSave.Open(output).Links?.SingleOrDefault() is { Label: "K1", PointI: "1", PointJ: "2", StoryI: "Story2", StoryJ: "Story2", Property: "Link1", Angle: 0 }, "link read back");
                 if (File.Exists(output)) File.Delete(output);
             });
         var a36 = Path.Combine(samples, "edits4", "a36", "424-SECOND-plus05.EDB");
