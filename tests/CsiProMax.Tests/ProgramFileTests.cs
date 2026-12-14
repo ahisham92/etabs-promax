@@ -446,7 +446,7 @@ static class ProgramFileTests
             var shipped = RecordLayouts.Shipped("ETABS"); // ETABS itself
             var older = shipped.Of("SteelPreferences", 12, 1914)!;
             var newer = shipped.Of("SteelPreferences", 12, 2305)!;
-            Check(older[^1].Kind == RecordLayouts.Kind.Byte && older[^2].Kind == RecordLayouts.Kind.Byte, "ETABS 20.0 ends with two bytes"); // ETABS itself
+            Check(older[^2].Kind == RecordLayouts.Kind.Present && older[^1].Kind == RecordLayouts.Kind.Otherwise, "ETABS 20.0 ends with its two bytes as Z(...) Y(...), the first of them saying whether design envelopes follow (Ehab 2026-12-14)"); // ETABS itself
             Check(newer[^2].Kind == RecordLayouts.Kind.Int32, "newer files keep the number before the last byte");
             Check(shipped.OfSection(8, 1914)!.Count != shipped.OfSection(8, 2305)!.Count, "section 8 has its own line for ETABS 20.0"); // ETABS itself
         });
