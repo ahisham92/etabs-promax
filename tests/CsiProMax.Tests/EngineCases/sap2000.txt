@@ -271,7 +271,7 @@ find_instabilities most	find_instabilities|{"most":1}
 general_reference_line coord_sys	general_reference_line|{"name":"CPM-GRL","points":[[0,0],[6,0]],"coord_sys":"CPM-OPT503"}
 general_reference_line max_segment_length	general_reference_line|{"name":"CPM-GRL","points":[[0,0],[6,0]],"max_segment_length":1}
 general_reference_line max_angle	general_reference_line|{"name":"CPM-GRL","points":[[0,0],[6,0]],"max_angle":1}
-general_reference_line color	general_reference_line|{"name":"CPM-GRL","points":[[0,0],[6,0]],"color":"CPM-OPT506"}
+general_reference_line color	general_reference_line|{"name":"CPM-GRL","points":[[0,0],[6,0]],"color":"Green"}
 general_reference_line visible	general_reference_line|{"name":"CPM-GRL","points":[[0,0],[6,0]],"visible":true}
 general_reference_line delete	general_reference_line|{"name":"CPM-GRL","points":[[{X},{Y}],[{X+6},{Y}]]};;SAVE;;general_reference_line|{"name":"CPM-GRL","delete":true}
 import_tables_excel data	export_tables_excel|{"name":"CPM import","folder":"/tmp/cpm-cases","tables":["Story Definitions"]};;import_tables_excel|{"data":"{BASE:/tmp/cpm-cases/CPM import.xlsx}","file_name":"CPM import.xlsx"}
