@@ -1085,6 +1085,16 @@ public static class ModelerFieldSteps
                 while (line < Math.Min(b.Length, f.Length) && b[line] == f[line]) line++;
                 FieldContext.Expect(after == before, $"the workbook read back did not give the same model: {b.ElementAtOrDefault(line)} became {f.ElementAtOrDefault(line)}, near {string.Join(" ", b.Skip(Math.Max(0, line - 8)).Take(8))}");
             }, "tool import_tables_excel reads the workbook back into the same model");
+        // File > Import > Database Tables in Excel through the Import Tabular Database form (Add to Existing Model): with
+        // the Import Options set to keep what the model has, the model's own tables change nothing (pictures 40-45).
+        if (saved is not null)
+        {
+            var kept = CsiProMax.Model.ModelFile.ToJson(modeler.Model);
+            ctx.Tool("import_tables_file", $$$"""{"path":{{{Q(saved)}}},"mode":"add","options":{"objects_same_name":"ignore","other_same_name":"ignore","joints_same_location":"ignore","objects_same_location":"ignore"}}""", a =>
+                FieldContext.Expect(a["mode"]?.GetValue<string>() == "Add to Existing Model" && CsiProMax.Model.ModelFile.ToJson(modeler.Model) == kept,
+                    "adding the model's own tables, ignoring what it has, changed the model: " + a.ToJsonString()),
+                "tool import_tables_file adds the model's own tables to it and, ignoring what it has, changes nothing");
+        }
         ctx.Tool("export_tables_excel", $$"""{"name":"CPM field test SAP2000 tables","folder":{{Q(ctx.Folder)}},"format":"sap2000"}""", a =>
         {
             var path = a["saved"]?.GetValue<string>();
