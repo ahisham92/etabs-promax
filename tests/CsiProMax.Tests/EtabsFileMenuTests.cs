@@ -130,6 +130,16 @@ static class EtabsFileMenuTests
             Check(deck.Model.ReferencePoints is { Count: 1 } && deck.Model.ReferencePlanes is { Count: 1 }, "the reference points and planes are not in the model");
         });
 
+        yield return ("ETABS File > Open and Save As: the type lists ETABS shows (pictures 12 and 14, 2026-11-28), the Engine's own files still open", () =>
+        {
+            var v = Viewer();
+            var filter = Part(v, "function modelFilter", "const modelFolder");
+            Check(filter.Contains("if (k === \"etabs\") return `${L} Model Files (*.${progFile[k]})|${extList(own)}|All files (*.*)|*.*`;", StringComparison.Ordinal), "Open Model File's list is not ETABS's");
+            var save = Part(v, "async function hmSave", "async function hmExport");
+            Check(save.Contains("k === \"etabs\" ? `${progLabel(k)} Model Files (*.${own.toLowerCase()})|*.${own}|All files (*.*)|*.*`", StringComparison.Ordinal), "Save Model File As's list is not ETABS's");
+            Check(save.Contains("{file: p.path.replace(/\\.[^.\\\\/]*$/, \"\") + \".\" + text}", StringComparison.Ordinal), "a name typed with another extension no longer saves the text file");
+        });
+
         yield return ("ETABS File menu: its items in ETABS 23.2's order, with its shortcuts", () =>
         {
             var v = Viewer();

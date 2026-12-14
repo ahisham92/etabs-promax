@@ -28608,6 +28608,9 @@ const progFile = {etabs: "EDB", sap2000: "SDB", safe: "FDB"};
 const extList = xs => xs.map(x => "*." + x).join(";");
 function modelFilter(prog) {
   const k = progExt[prog] ? prog : "etabs", L = progLabel(k), own = [progFile[k], progExt[k], ...progText[k], "cpm"];
+  // ETABS 23.2's Open Model File lists "ETABS Model Files (*.EDB)" and "All files (*.*)" (pictures 11 and 12, 2026-11-28).
+  // The first keeps the Engine's own and text files in view too, so a .cpme or .e2k still opens as before.
+  if (k === "etabs") return `${L} Model Files (*.${progFile[k]})|${extList(own)}|All files (*.*)|*.*`;
   return `${L} models (${extList(own)})|${extList(own)}|${L} model file (*.${progFile[k]})|*.${progFile[k]}|${L} text file (${extList(progText[k])})|${extList(progText[k])}|CSI ProMax model (*.${progExt[k]};*.cpm)|*.${progExt[k]};*.cpm`;
 }
 const modelFolder = () => { const f = (hm.state && hm.state.file) || ""; return f ? f.replace(/[\\/][^\\/]*$/, "") : ""; };
@@ -28731,7 +28734,9 @@ async function hmSave(as) {
   // file (.e2k, .s2k, .f2k, with the Engine's own .cpme/.cpms/.cpmf beside it).
   const k = progExt[program] ? program : "etabs", own = progFile[k], text = progText[k][0];
   const p = await hostPick({kind: "save", title: "Save Model As".replace("Model", k === "etabs" ? "Model File" : "Model"), ext: own, folder: modelFolder(), name: file ? pickParts(file).name : ((P && P.manifest && P.manifest.model) || "Model"),
-    filter: `${progLabel(k)} model file (*.${own})|*.${own}|${progLabel(k)} text file (*.${text})|*.${text}`});
+    // ETABS 23.2's Save Model File As lists "ETABS Model Files (*.edb)" and "All files (*.*)" (pictures 13 and 14, 2026-11-28);
+    // a name typed with .e2k under All files still saves the text file.
+    filter: k === "etabs" ? `${progLabel(k)} Model Files (*.${own.toLowerCase()})|*.${own}|All files (*.*)|*.*` : `${progLabel(k)} model file (*.${own})|*.${own}|${progLabel(k)} text file (*.${text})|*.${text}`});
   if (p) {
     if (p.cancelled) return;
     const asOwn = p.path.toLowerCase().endsWith("." + own.toLowerCase());
