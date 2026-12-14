@@ -313,6 +313,7 @@ public static partial class EdbSave
         FrameRowPlan(planned, file, names, plan, edits);
         PanelEdgePlan(before, planned, file, names, plan, edits, refused);
         NotesPlan(planned, file, plan, edits);
+        SpandrelMultistoryPlan(before, target, plan, edits);
         if (lineLabels.Count + areaLabels.Count > 0) { plan.Insert(0, ($"relabel {lineLabels.Count} frames and {areaLabels.Count} areas", e => e.RenameLabels(lineLabels, areaLabels))); edits.Insert(0, $"relabel {lineLabels.Count} frames and {areaLabels.Count} areas"); }
         // The renames go last: every other step names the stories as the file still does (a story renamed and given
         // another height, a new model saved into the program's own generic file: Story1 3 m to L1 3.5 m, Ehab 2026-12-07).
@@ -792,7 +793,7 @@ public static partial class EdbSave
     /// and analysed. New beams and floors, their deletes, groups and slab properties came from its one-change saves.</summary>
     public static bool Safe20Writes(string what) => Safe20ProvenStep.IsMatch(what);
     static readonly System.Text.RegularExpressions.Regex Safe20ProvenStep = new(
-        @"^(add concrete |add frame section |section .+: rebar$|add load pattern |add (linear add|envelope|absolute add|SRSS) combination |add linear static case |add point spring |add area spring |add slab property |add group |delete frame |delete area )"
+        @"^(add concrete |add frame section |section .+: rebar$|add load pattern |add (linear add|envelope|absolute add|SRSS) combination |add linear static case |add modal eigen case |add point spring |add area spring |add slab property |add group |delete frame |delete area )"
         + @"|^joint .+: (pinned|fixed)$|: force in |^area .+: property |^frame .+: section |^area .+: -?[0-9][0-9.eE+-]* in |^frame .+: (-?[0-9][0-9.eE+-]*|(UNIFF|TRAPF) GRAV) in "
         + @"|^new beam .+ at .+: [^()]+( \(with its new joints\))?$|^new area .+ at .+: floor [^()]+ \(with its new corner joints\)$"
         + @"|^add strip |^move point .+, beam .+ relabelled |^move column .+ top at .+, now brace |^relabel [0-9]+ frames and [0-9]+ areas$|^remove the loads in pattern |^delete load (pattern|case) |^new frame .+: (release|modifiers) |^area .+: area spring |^joint .+: point spring |^(area|frame) .+: modifiers |^frame .+: release |^area .+: temperature |^delete combination |^slab property .+ thickness "
@@ -1151,8 +1152,17 @@ public static partial class EdbSave
         }
         // Copy to SD Section on a steel angle, I or pipe, as ETABS 23.2 saved it (V03, V03b of the big test, 2026-12-06).
         foreach (var (sdName, sdSource, sdMods) in sdCopies)
-            Do($"copy frame section {sdSource} to section designer section {sdName}", e => { e.CopyToSdSection(sdName, sdSource); e.SetFrameSectionModifiers(sdName, sdMods); });
+            if (was.FrameSections.Find(w => w.Name == sdSource)?.Shape == "Concrete Rectangular")
+                Do($"copy frame section {sdSource} to section designer section {sdName}", e => { e.CopyConcreteToSdSection(sdName, sdSource); e.SetFrameSectionModifiers(sdName, sdMods); });
+            else
+                Do($"copy frame section {sdSource} to section designer section {sdName}", e => { e.CopyToSdSection(sdName, sdSource); e.SetFrameSectionModifiers(sdName, sdMods); });
         var sdWritten = sdCopies.Select(c => E2kText.Quote(c.Name)).ToHashSet(StringComparer.Ordinal);
+        // Convert to SD Section of a concrete rectangle with beam rebar, as ETABS 23.2 saved E2 (EdbEdits.SdConcrete.cs).
+        foreach (var sdConvert in SdConcreteConverts(was, now))
+        {
+            Do($"convert frame section {sdConvert} to a section designer section", e => e.ConvertConcreteToSdSection(sdConvert));
+            sdWritten.Add(E2kText.Quote(sdConvert));
+        }
         foreach (var f in Enumerable.Reverse(was.FrameSections).Where(f => now.FrameSections.All(w => w.Name != f.Name))) Delete(4, $"delete frame section {f.Name}", e => e.DeleteFrameSection(f.Name));
 
         // Slab and wall properties: a new one of a kind the file has, with its own thickness.
@@ -1282,6 +1292,24 @@ public static partial class EdbSave
             {
                 var order = now.LoadCases.Select(c => c.Name).ToList();
                 Do($"load case order {string.Join(", ", order)}", e => e.OrderLoadCases(order));
+            }
+        }
+        // File > Project Information and Comments and Log (E8 of 2026-12-14). The fields whose place ETABS's own save
+        // showed are written; any other field changed is refused by name.
+        {
+            var infoWas = ProjectInformation.Read(was); var infoNow = ProjectInformation.Read(now);
+            var changedInfo = infoNow.Where(kv => kv.Key != ProjectInformation.GuidKey && infoWas.GetValueOrDefault(kv.Key) != kv.Value).ToDictionary(kv => kv.Key, kv => kv.Value);
+            foreach (var key in changedInfo.Keys.Where(k => !EdbEdits.ProjectInfoPlaces.ContainsKey(k)).ToList())
+            {
+                No($"the Project Information field {ProjectInformation.Fields.First(f => f.Key == key).Label.TrimEnd('*')}");
+                changedInfo.Remove(key);
+            }
+            if (changedInfo.Count > 0) Do("project information " + string.Join(", ", changedInfo.Keys), e => e.SetProjectInformation(changedInfo));
+            var logNow = ProjectInformation.Log(now);
+            if (logNow != ProjectInformation.Log(was))
+            {
+                var lines = logNow.Replace("\r\n", "\n").Split('\n').Where(l => l.Trim().Length > 0).ToList();
+                Do("comments and log", e => e.SetLog(lines));
             }
         }
 
@@ -1508,6 +1536,29 @@ public static partial class EdbSave
                     }).ToList();
                     // Bottom, bottom, top, top, as the Engine draws them and ETABS keeps them (R35); AddWallOpening refuses others.
                     e.NewLabel = wlab; newAreas[(wlab, wst)] = e.AddWallOpening(list, wprop); e.NewLabel = null;
+                });
+                continue;
+            }
+            // A cladding panel (auto_draw_cladding), as ETABS 23.2 saved E1 (EdbEdits.Cladding.cs): its joints, the ones the
+            // file has not got yet added at their own story's level on the Engine's plan points, as a new wall's are.
+            if (area is { Kind: AreaKind.Null } && a.Section == "None" && EdbEdits.IsCladding(area.PointNames, area.StoriesBelow) && StoryIndex(a.Story) is var csi and >= 1
+                && area.PointNames.All(n => now.Point(n) is not null))
+            {
+                var (clab, cst) = (a.Label, a.Story);
+                var corners = area.PointNames.Select((n, k) => (P: now.Point(n)!, Story: now.Stories[csi - area.StoriesBelow[k]].Name, Z: now.Elevation(csi - area.StoriesBelow[k]))).ToList();
+                planned.Add(("area", clab, cst));
+                Do($"{label}: cladding", e =>
+                {
+                    var list = corners.Select(c =>
+                    {
+                        if ((Joint(c.P.Name, c.Story) ?? e.JointAt(c.P.X, c.P.Y, c.Z, c.P.Below)) is { } j) return j;
+                        e.NewPointName = was.Point(c.P.Name) is null ? c.P.Name : null;
+                        j = e.AddJoint(c.P.X, c.P.Y, c.Z, dz: c.P.Below);
+                        e.NewPointName = null;
+                        EngineBaseRestraint(e, j, c.P.Name, c.Story);
+                        return newJoints[(c.P.Name, c.Story)] = j;
+                    }).ToList();
+                    e.NewLabel = clab; newAreas[(clab, cst)] = e.AddCladding(list); e.NewLabel = null;
                 });
                 continue;
             }
@@ -2157,6 +2208,12 @@ public static partial class EdbSave
         var lineKeys = Lines(was);
         var engineOnly = lineDiffs.Where(d => d.StartsWith("only in the Engine: ", StringComparison.Ordinal)).Select(d => (Text: d, Words: E2kText.Tokenize(d["only in the Engine: ".Length..]))).ToList();
         var takenLines = new HashSet<string>(StringComparer.Ordinal);
+        // Project Information and the log are written above (SetProjectInformation, SetLog); the read-back checks them.
+        {
+            var logLines = ProjectInformation.Log(was).Split('\n').Concat(ProjectInformation.Log(now).Split('\n')).Select(l => Normal(l.Trim())).Where(l => l.Length > 0).ToHashSet(StringComparer.Ordinal);
+            foreach (var d in lineDiffs)
+                if (d.Split(": ", 2)[1] is var line && (line.StartsWith("PROJECTINFO ", StringComparison.Ordinal) || line.StartsWith("TITLE1 ", StringComparison.Ordinal) || logLines.Contains(line))) takenLines.Add(d);
+        }
         bool FileHas(string word, string name) => lineKeys.Keys.Any(l => l == word + " " + name || l.StartsWith(word + " " + name + " ", StringComparison.Ordinal));
         static string Uq(string t) => E2kText.Unquote(t);
         // Pier and spandrel labels taken away (EdbSave.Labels.cs).
@@ -2338,11 +2395,10 @@ public static partial class EdbSave
         foreach (var ow in engineOnly.Where(x => x.Words.Count > 2 && x.Words[0] == "SLABSTRIPDESIGNOVERWRITES").ToList())
         {
             var w = ow.Words;
-            if (E2kText.Value(w, "DESIGNTYPE") is not "Column" || E2kText.Value(w, "DESIGN") is not "Yes" || E2kText.Value(w, "IGNOREPT") is not "No"
-                || E2kText.Value(w, "COVERTYPE") is not "Preferences" || E2kText.Value(w, "LAYER") is not ("A" or "B")
+            if (StripDesign(w) is not { } sd || E2kText.Value(w, "COVERTYPE") is not "Preferences" || E2kText.Value(w, "LAYER") is not ("A" or "B")
                 || Number(w, "RLLF") is not { } rllf || E2kText.Value(w, "REBARMAT") is not { } mat) continue;
             var (sname, layerB, material) = (Uq(w[1]), E2kText.Value(w, "LAYER") == "B", mat);
-            Do($"strip {sname}: design overwrites (layer {(layerB ? "B" : "A")}, LLRF {N(rllf)}, rebar {material})", e => e.SetStripOverwrites(sname, layerB, rllf, material));
+            Do($"strip {sname}: design overwrites (layer {(layerB ? "B" : "A")}, {sd.Type}, design {(sd.Design ? "Yes" : "No")}, LLRF {N(rllf)}, rebar {material})", e => e.SetStripOverwrites(sname, layerB, rllf, material, sd.Type, sd.Design));
             takenLines.Add(ow.Text);
             foreach (var old in lineDiffs.Where(d => d.StartsWith("only in the file: ", StringComparison.Ordinal) && E2kText.Tokenize(d["only in the file: ".Length..]) is [ "SLABSTRIPDESIGNOVERWRITES", var n, .. ] && n == w[1])) takenLines.Add(old);
         }
@@ -2568,6 +2624,13 @@ public static partial class EdbSave
         var d = AnalysisDefs.ReadCase(c);
         var name = c.Name;
         var what = $"{d.Type} case {name}";
+        if (d.Type == "Modal - Eigen" && d.InitialCase is null)
+        {
+            var (max, min) = (d.MaxModes, d.MinModes);
+            var preset = c.Lines.Any(l => E2kText.Value(l, "INITCOND") is "PRESET");
+            Do($"add modal eigen case {name} ({max} to {min} modes)", e => e.AddModalEigenCase(name, max, min, preset));
+            return;
+        }
         if (!CaseKinds.Contains(d.Type)) { No(what); return; }
         if (d.Type == "Hyperstatic")
         {
@@ -2951,6 +3014,7 @@ public static partial class EdbSave
     static string? SdCopySource(StructuralModel m, FrameSection f)
     {
         if (f.Shape != "SD Section" || SectionDesigner.Lines(m, f.Name) is not [var header, var shape]) return null;
+        if (SameWords(header, FrameTableShapes.SdConcreteHeader)) return SdConcreteSource(m, f, shape);
         if (!SameWords(header, FrameTableShapes.SdHeader)) return null;
         var color = PropertyDefs.FrameExtras(f).GetValueOrDefault("Color");
         return m.FrameSections.Where(c => c.Shape != "SD Section" && c.Material == f.Material && FrameTableShapes.SdShapeLine(c) is { } line && SameWords(line, shape))

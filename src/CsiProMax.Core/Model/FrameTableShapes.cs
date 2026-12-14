@@ -249,6 +249,32 @@ public static class FrameTableShapes
         // A copy of a steel angle, I or pipe is what ETABS saved in V03 and V03b: a Section Designer section holding that
         // one shape (its SDSECTION lines, as ETABS's .e2k has them), the frame record the source's own, so its colour and
         // modifiers too. The .EDB writer and reader take exactly that (EdbEdits.CopyToSdSection, every-button test 2026-12-06).
+        // A concrete rectangle with beam rebar: ETABS 23.2 copied ConcBm (500 x 375) to FSec1 and converted BM300x600 in
+        // tonight's E1 and E2 (pc-captures/tonight, 2026-12-14) into a section of one CONCRETE RECTANGULAR shape (the
+        // column's own bars of BM300x600 became a second, rebar, shape, which is not written here). Convert keeps the
+        // section's name, its members and record; its rebar line goes, as E2's .e2k shows (EdbEdits.ConcreteToSdSection).
+        if (SdConcreteLine(m, s) is { } concreteLine)
+        {
+            var sdLines = new List<string> { "MATERIAL", Quote(s.Material), "SHAPE", Quote("SD Section") };
+            var kept = s.Lines.Where(l => l.Count > 0 && PropertyDefs.FrameModifiers.Contains(l[0])).Select(l => l.ToList()).ToList();
+            var color = PropertyDefs.FrameExtras(s).GetValueOrDefault("Color");
+            FrameSection made;
+            if (convert)
+            {
+                made = s;
+                s.Lines = [sdLines, .. kept];
+                s.Tables = null;
+                m.Passthrough.Find(x => x.Heading == "CONCRETE SECTIONS")?.Lines.RemoveAll(l => Tokenize(l) is { Count: > 1 } t && t[0] == "CONCRETESECTION" && Unquote(t[1]) == name);
+            }
+            else
+            {
+                made = new FrameSection { Name = target, Lines = [sdLines, .. kept] };
+                m.FrameSections.Add(made);
+            }
+            if (color is { Length: > 0 }) made.Tables = new(StringComparer.OrdinalIgnoreCase) { ["SD Section"] = [new() { ["Color"] = color }] };
+            SectionDesigner.Set(m, target, [SdConcreteHeader, concreteLine]);
+            return made;
+        }
         if (!convert && SdShapeLine(s) is { } shapeLine)
         {
             var copy = new FrameSection
@@ -278,6 +304,24 @@ public static class FrameTableShapes
 
     /// <summary>The header line of a steel Section Designer section of one shape, as ETABS 23.2 wrote FSec1-FSec3 (V03b).</summary>
     public static readonly List<string> SdHeader = ["TYPE", Quote("FRAME"), "DESIGNTYPE", Quote("STEEL"), "NUMSHAPES", "1", "ANGLE", "90"];
+
+    /// <summary>The header line of a concrete Section Designer section, as ETABS 23.2 wrote FSec1 and BM300x600 (E1, E2).</summary>
+    public static readonly List<string> SdConcreteHeader = ["TYPE", Quote("FRAME"), "DESIGNTYPE", Quote("CONCRETE"), "DESIGNCHECK", Quote("DESIGN"), "NUMSHAPES", "1", "ANGLE", "90"];
+
+    /// <summary>
+    /// The Section Designer shape line of a concrete rectangle with beam rebar made a Section Designer section, as ETABS
+    /// 23.2's .e2k wrote FSec1 (E1, Copy of ConcBm 500 x 375): CONCRETE RECTANGULAR D B at XC 0 YC 0. Null for any other
+    /// section: a column's bars (a rebar shape), other tables, or a section wider than deep, which no save showed.
+    /// </summary>
+    public static List<string>? SdConcreteLine(StructuralModel m, FrameSection s)
+    {
+        if (s.Shape != "Concrete Rectangular" || s.Material.Length == 0 || s.Lines.FirstOrDefault(l => l.Contains("SHAPE")) is not { } line) return null;
+        if (m.Materials.Find(x => x.Name == s.Material) is not { IsConcrete: true }) return null;
+        if (s.Tables?.Keys.Any(k => !k.Equals(s.Shape, StringComparison.OrdinalIgnoreCase)) == true) return null;
+        if (DefineTables.Rebar(m, s.Name) is not { } bars || bars.GetValueOrDefault("TYPE") != "Beam") return null;
+        if (Value(line, "D") is not { } dv || !TryNumber(dv, out var d) || Value(line, "B") is not { } bv || !TryNumber(bv, out var b) || !(d > 0) || !(b > 0) || b > d) return null;
+        return ["SHAPE", "1", "MATERIAL", Quote(s.Material), "SHAPETYPE", Quote("CONCRETE RECTANGULAR"), "D", Number(d), "B", Number(b), "XC", "0", "YC", "0"];
+    }
 
     /// <summary>
     /// The Section Designer shape line of a copy of a steel section, as ETABS 23.2's .e2k wrote FSec1-FSec3 (V03b, the

@@ -8,11 +8,11 @@ namespace CsiProMax.Model;
 /// Create Report's cover page and the chat all take the same values.
 ///
 /// Where each value is kept:
-/// - Company Name and Model Name: the text file's own line, PROJECTINFO COMPANYNAME "xx" MODELNAME "name" under
-///   "$ PROJECT INFORMATION" (the only two words seen in a real .e2k: ETABS 23.2's own export of cpm-forms-scratch,
-///   field/reference-forms/etabs/e2k, 2026-11-27).
-/// - The other fields (Client Name, Project Name, Project Number, Company Logo, Engineer, Checker, Supervisor, Model
-///   Description, Revision Number, Issue Number): no .e2k word for them has been seen, so none is made up. They are
+/// - Client Name, Project Name, Company Name, Engineer, Model Name and Model Description: the text file's own line,
+///   PROJECTINFO CLIENTNAME "xx" ... under "$ PROJECT INFORMATION" (ETABS 23.2's own exports: cpm-forms-scratch,
+///   field/reference-forms/etabs/e2k, 2026-11-27, and E8-1 of pc-captures/tonight, 2026-12-14).
+/// - The other fields (Project Number, Company Logo, Checker, Supervisor, Revision Number, Issue Number): no .e2k word
+///   for them has been seen, so none is made up. They are
 ///   kept as the one row of the program's own "Project Information" table, by its field keys (ETABS 23.2's editable
 ///   table dump of 2026-12-04, EtabsTableRows), among the rows put into the program after its text file
 ///   (<see cref="StructuralModel.Carried"/>), and saved in the Engine's own model file.
@@ -43,11 +43,15 @@ public static class ProjectInformation
         ("Model Information", "Issue Number", "IssueNum"),
     ];
 
-    /// <summary>The two fields the text file's PROJECTINFO line carries, by its words.</summary>
-    public static readonly IReadOnlyDictionary<string, string> TextWords = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-    {
-        ["CompanyName"] = "COMPANYNAME", ["ModelName"] = "MODELNAME",
-    };
+    /// <summary>The fields the text file's PROJECTINFO line carries, by its words, in the form's order (ETABS 23.2's
+    /// E8-1 export of 2026-12-14: CLIENTNAME, PROJECTNAME, ENGINEER and MODELDESCRIPTION, beside COMPANYNAME and MODELNAME).</summary>
+    public static readonly IReadOnlyList<KeyValuePair<string, string>> TextWords =
+    [
+        new("ClientName", "CLIENTNAME"), new("ProjectName", "PROJECTNAME"), new("CompanyName", "COMPANYNAME"),
+        new("Engineer", "ENGINEER"), new("ModelName", "MODELNAME"), new("ModelDesc", "MODELDESCRIPTION"),
+    ];
+
+    static bool InText(string key) => TextWords.Any(w => w.Key.Equals(key, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>The program shows the model's GUID and makes it itself: read, never written.</summary>
     public const string GuidKey = "ModelGUID";
@@ -68,15 +72,15 @@ public static class ProjectInformation
         d["RevisionNum"] = "0";
         if (Carried(m, create: false) is { } row)
             foreach (var (k, v) in row)
-                if (KeyOf(k) is { } key && !TextWords.ContainsKey(key)) d[key] = v;
+                if (KeyOf(k) is { } key && !InText(key)) d[key] = v;
         foreach (var w in Words(m))
             foreach (var (key, word) in TextWords)
                 if (E2kText.Value(w, word) is { } v) d[key] = E2kText.Unquote(v);
         return d;
     }
 
-    /// <summary>Sets the fields given (by field key or by the form's label); the others keep their values. Company Name and
-    /// Model Name go on the text file's PROJECTINFO line, the rest into the program's table row the model carries.</summary>
+    /// <summary>Sets the fields given (by field key or by the form's label); the others keep their values. The fields of
+    /// <see cref="TextWords"/> go on the text file's PROJECTINFO line, the rest into the program's table row the model carries.</summary>
     public static void Set(StructuralModel m, IReadOnlyDictionary<string, string> values)
     {
         var now = Read(m);
@@ -87,7 +91,7 @@ public static class ProjectInformation
             if ((value ?? "").Contains('\n') || (value ?? "").Contains('\r')) throw new ArgumentException($"{key} is one line of text.");
             now[key] = (value ?? "").Trim();
         }
-        // The text file's line: COMPANYNAME then MODELNAME, each only when it has a value, as the program writes them.
+        // The text file's line: its words in the form's order, each only when it has a value, as the program writes them.
         var words = new List<string> { "PROJECTINFO" };
         foreach (var (key, word) in TextWords)
             if (now[key].Length > 0) words.AddRange([word, E2kText.Quote(now[key])]);
@@ -103,14 +107,25 @@ public static class ProjectInformation
             var other = section.Lines.Where(l => E2kText.Tokenize(l) is not ["PROJECTINFO", ..]).ToList();
             section.Lines = words.Count > 1 ? [E2kText.Line(words), .. other] : other;
         }
+        // Company Name and Model Name are the program's TITLE1 and TITLE2 too (one field each in its own file: the .EDB's
+        // Title1 and Title2), so those lines follow (the run copy's TITLE1 "Dar" beside COMPANYNAME "Dar", 2026-12-14).
+        if (values.Keys.Any(k => KeyOf(k) == "CompanyName"))
+            foreach (var lines in m.Passthrough.Select(r => r.Lines).Append(m.Controls).Concat(m.UnparsedLines.Values))
+                for (var i = lines.Count - 1; i >= 0; i--)
+                    if (E2kText.Tokenize(lines[i]) is ["TITLE1", ..])
+                    {
+                        if (now["CompanyName"].Length == 0) lines.RemoveAt(i);
+                        else lines[i] = E2kText.Line(["TITLE1", E2kText.Quote(now["CompanyName"])]);
+                    }
+        if (values.Keys.Any(k => KeyOf(k) == "ModelName") && now["ModelName"].Length > 0) m.Title = now["ModelName"];
         // The other fields: the program's own table row, by its field keys. A field at its default is not put.
-        var rest = Fields.Where(f => !TextWords.ContainsKey(f.Key) && f.Key != GuidKey).ToDictionary(f => f.Key, f => now[f.Key], StringComparer.OrdinalIgnoreCase);
+        var rest = Fields.Where(f => !InText(f.Key) && f.Key != GuidKey).ToDictionary(f => f.Key, f => now[f.Key], StringComparer.OrdinalIgnoreCase);
         var had = Carried(m, create: false);
         var changed = rest.Where(kv => kv.Value != (kv.Key == "RevisionNum" ? "0" : "") || had?.ContainsKey(kv.Key) == true).ToList();
         if (changed.Count == 0) return;
         var row = Carried(m, create: true) ?? throw new ArgumentException(
-            $"This model carries the tables of {m.Carried!.Program}, so the fields beyond Company Name and Model Name have no place in it. Set them in the program itself.");
-        foreach (var k in TextWords.Keys) row.Remove(k);
+            $"This model carries the tables of {m.Carried!.Program}, so the fields beyond {string.Join(", ", TextWords.Select(w => Fields.First(f => f.Key == w.Key).Label.TrimEnd('*')))} have no place in it. Set them in the program itself.");
+        foreach (var k in TextWords.Select(w => w.Key)) row.Remove(k);
         foreach (var (k, v) in rest) row[k] = v;
     }
 

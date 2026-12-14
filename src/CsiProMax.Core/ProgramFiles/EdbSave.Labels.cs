@@ -9,8 +9,8 @@ namespace CsiProMax.ProgramFiles;
 /// 2026-12-07: "the file's line PIERNAME "CPM-P9" is not written"). A label renamed keeps its place in the list, so the
 /// plan sees the Engine's model under the file's label names (as for a story renamed) and the rename goes first; a label
 /// deleted is taken away after everything else (EdbEdits.DeletePierLabel names one still in use). A spandrel label's
-/// MultiStory switch has no save of the program's own (SP1, R33 and 165 add labels with MultiStory false), and a wall's
-/// spandrel is kept in a field no save shows, so a multistory spandrel and a spandrel deleted are named.
+/// MultiStory switch is field 3 of its record (E1 of 2026-12-14). A wall's spandrel is kept in a field no save shows, so
+/// a spandrel deleted is named.
 /// </summary>
 public static partial class EdbSave
 {
@@ -71,21 +71,26 @@ public static partial class EdbSave
         }
     }
 
-    /// <summary>The Spandrel Label Definitions rows (MultiStory) that changed, named label by label; null for another
-    /// table. A row that only followed its label's rename is no change.</summary>
-    static List<string>? SpandrelRowRefusals(string table, StructuralModel before, StructuralModel target, List<Dictionary<string, string>> was, List<Dictionary<string, string>> now)
+    /// <summary>The Spandrel Label Definitions rows (MultiStory): written by SpandrelMultistoryPlan, so none is named
+    /// here; null for another table.</summary>
+    static List<string>? SpandrelRowRefusals(string table, StructuralModel before, StructuralModel target, List<Dictionary<string, string>> was, List<Dictionary<string, string>> now) =>
+        table.Equals(StructureExtras.SpandrelTable, StringComparison.OrdinalIgnoreCase) ? [] : null;
+
+    /// <summary>Each spandrel label whose MultiStory changed (by the Engine's name: the renames go first in the plan, the
+    /// new labels before this), written as ETABS saved E1 (EdbEdits.SetSpandrelMultistory).</summary>
+    static void SpandrelMultistoryPlan(StructuralModel before, StructuralModel target, List<(string What, Action<EdbEdits> Step)> plan, List<string> edits)
     {
-        if (!table.Equals(StructureExtras.SpandrelTable, StringComparison.OrdinalIgnoreCase)) return null;
-        var renames = PierSpandrelRenames(before, target).Where(r => r.Kind == "spandrel").ToDictionary(r => r.From, r => r.To);
-        static bool Multi(Dictionary<string, string>? r) => r?.GetValueOrDefault("MultiStory") is { } v && (v.Equals("Yes", StringComparison.OrdinalIgnoreCase) || v == "1" || v.Equals("True", StringComparison.OrdinalIgnoreCase));
-        var said = new List<string>();
+        var renames = PierSpandrelRenames(before, target).Where(r => r.Kind == "spandrel").ToDictionary(r => r.To, r => r.From);
+        static bool Multi(StructuralModel m, string name) => StructureExtras.Yes(StructureExtras.Get(m, StructureExtras.SpandrelTable, name), "MultiStory", false);
         foreach (var name in LabelLists(target).Spandrels)
         {
-            var old = renames.FirstOrDefault(r => r.Value == name).Key ?? name;
-            var (a, b) = (Multi(was.Find(r => r.GetValueOrDefault("Name") == old)), Multi(now.Find(r => r.GetValueOrDefault("Name") == name)));
+            var old = renames.GetValueOrDefault(name) ?? name;
+            var (a, b) = (LabelLists(before).Spandrels.Contains(old) && Multi(before, old), Multi(target, name));
             if (a == b) continue;
-            said.Add($"spandrel label {name} {(b ? "made multistory" : "no longer multistory")} is not written into the .EDB by the Engine yet: the program's own saves (SP1, R33, 165) add spandrel labels that are not multistory only, so the field that holds it is not known");
+            var (n, multi) = (name, b);
+            var what = $"spandrel label {n}: {(multi ? "multistory" : "not multistory")}";
+            plan.Add((what, e => e.SetSpandrelMultistory(n, multi)));
+            edits.Add(what);
         }
-        return said;
     }
 }
