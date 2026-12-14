@@ -4005,6 +4005,8 @@ function act(name) {
   if (name === "eng:clear") return engineClear();
   if (name === "eng:run" || name === "eng:runDesign" || name === "eng:design") return engineRun(name === "eng:run" ? "analysis" : name === "eng:design" ? "design" : "both");
   if (name.startsWith("wp:")) { tool = name; wpPick.got = []; wpPick.frame = null; wpPick.hover = null; hm.chain = []; syncTools(); $("hint").textContent = hintText(); draw(); return; }
+  // A Working Planes Pick left by Esc or another tool: the form comes back.
+  if ((name.startsWith("t:") || name.startsWith("d:")) && name !== "t:wp:row" && typeof wpPick !== "undefined" && wpPick.row) { wpPick.row.d.style.display = ""; wpPick.row = null; }
   if (name.startsWith("t:") || name.startsWith("d:")) { tool = name.startsWith("t:") ? name.slice(2) : name; panes.forEach(v => { v.spoly = null; v.spolyNext = null; }); hm.chain = []; hm.reshape = null; hm.hover = null; syncTools(); showObjBox(); draw(); return; }
   if (name.startsWith("v:")) return setMode(p, name.slice(2));
   if (name.startsWith("cam:")) { if (p) setView3d(p, name.slice(4)); return; }
@@ -8556,7 +8558,7 @@ function etnDrawMenu() {
     ["Draw Developed Elevation Definition...", "m:edx:devel"], 0,
     ["Draw Wall Stacks (Plan, Elev, 3D)...", "m:edx:stack"], ["Auto Draw Cladding...", "m:edx:clad"], 0,
     ["Snap Options...", "m:snapOpts"], ["Draw Using Snap Only", "m:etn:snapOnly"], 0,
-    ["Working Planes...", "m:workPlanes"], 0,
+    ["Working Planes...", "m:etwp"], 0,
     ["Engine Extras", [["Draw Circular Floors (centre, then edge)", "d:circ"], 0, ["Design Strips...", "m:ex:strips"], ["Tendons...", "m:ex:tendons"], ["Slab Rebar...", "m:ex:slabrebar"]]]];
 }
 // ---- SAP2000 26.3's Draw menu and its cables, tendons, links and solids (Ahmed 2026-12-04: "the modelling itself and
@@ -10960,6 +10962,7 @@ async function modelAct(a) {
     case "open": return hmOpen();
     case "materials": return hmMaterials();
     case "workPlanes": return hmWorkPlanes();
+    case "etwp": return etWorkingPlanes();
     case "sapHinges": return hmSapHingeProps();
     case "etHinges": return hmEtHinges();
     case "sapFreqLinks": return hmSapFreqLinks();
@@ -33637,6 +33640,49 @@ async function edxCurveForm(o, kind) {
 // ---- Define > Engine Extras > Work Planes ----
 // Add a plane by picking, in any view: three points; two frames; a frame and a point off it; or an area. Rename and
 // Delete; Draw on It makes it the plane the 3-D view draws on. The planes are saved with the model, in the Modeler's file.
+// Draw > Working Planes, as ETABS 23.2 has it (picture Draw/Working Planes): the Working Planes list; Click to: Add New
+// Working Plane, Modify Selected Working Plane, Delete Selected Working Plane; Working Plane Data with its Name and the
+// Origin, Axis1 and 3rd Pt. rows (X, Y, Z in the display unit, a Pick button each, which takes a point clicked in a
+// view), Pick three points for plane...; OK, Close, Apply. A plane goes to the model by define_work_plane.
+async function etWorkingPlanes() {
+  const DL = etDU("secLen"), list = () => workPlanes().map(w => w.name);
+  const rows = [["Origin", [1, 0, 0]], ["Axis1", [0, 1, 0]], ["3rd Pt.", [0, 0, 1]]];
+  const next = () => { const have = new Set(list()); let i = 1; while (have.has("W" + i)) i++; return "W" + i; };
+  const d = dialog("Working Planes", `<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+      <fieldset><legend>Working Planes</legend><select id="wkL" size="7" style="width:100%"></select></fieldset>
+      <fieldset><legend><b>Click to:</b></legend><div style="display:flex;flex-direction:column;gap:4px"><button id="wkA">Add New Working Plane</button><button id="wkM">Modify Selected Working Plane</button><button id="wkD">Delete Selected Working Plane</button></div></fieldset></div>
+    <fieldset><legend>Working Plane Data</legend><div style="margin:4px 0"><span>Name</span> <input id="wkN" value="${esc(next())}" style="width:110px"></div>
+      <table class="list" style="width:100%"><tr><th>X (${DL.label})</th><th>Y (${DL.label})</th><th>Z (${DL.label})</th><th>Pick</th></tr>${rows.map((r, i) => `<tr>${r[1].map((v, k) => `<td><input data-r="${i}" data-k="${k}" value="${v}" style="width:100%"></td>`).join("")}<td><button data-p="${i}" style="width:100%">${r[0]}</button></td></tr>`).join("")}</table>
+      <div style="text-align:center;margin-top:6px"><button id="wkP">Pick three points for plane...</button></div></fieldset>`,
+    [["OK", x => apply(x) !== false], ["Close"], ["Apply", x => { apply(x); return false; }, true]], {width: 470});
+  let mode = "add", was = "";
+  const pts = () => [0, 1, 2].map(i => [0, 1, 2].map(k => DL.back(parseFloat(q(d, `[data-r="${i}"][data-k="${k}"]`).value))));
+  const fill = w => { (w ? w.points : rows.map(r => r[1].map(v => DL.back(v)))).forEach((p, i) => p.forEach((v, k) => q(d, `[data-r="${i}"][data-k="${k}"]`).value = DL.show(v))); };
+  const paint = () => { const l = q(d, "#wkL"), now = l.value; l.innerHTML = opts(list()); if (list().includes(now)) l.value = now; const on = !!l.value; q(d, "#wkM").disabled = q(d, "#wkD").disabled = !on; };
+  const apply = async x => {
+    const name = q(x, "#wkN").value.trim(), p = pts();
+    if (!name) { formError(x, "Give the working plane a name."); return false; }
+    if (p.flat().some(v => !isFinite(v))) { formError(x, "Each coordinate is a number."); return false; }
+    const j = await hmRun("define_work_plane", mode === "modify" && was ? {name, was, points: p} : {name, points: p});
+    if (!j.ok) { formError(x, j.error || "The working plane was not made."); return false; }
+    await hmDefs(); wpSync(); mode = "modify"; was = name; paint(); q(d, "#wkL").value = name; paint();
+  };
+  q(d, "#wkL").onchange = paint;
+  q(d, "#wkA").onclick = () => { mode = "add"; was = ""; q(d, "#wkN").value = next(); fill(null); };
+  q(d, "#wkM").onclick = () => { const n = q(d, "#wkL").value, w = wpOf(n); if (!w) return; mode = "modify"; was = n; q(d, "#wkN").value = n; fill(w); };
+  q(d, "#wkD").onclick = async () => { const n = q(d, "#wkL").value; if (!n) return; const j = await hmRun("delete_definition", {kind: "work_plane", name: n}); if (j.ok) { await hmDefs(); wpSync(); if (was === n) { mode = "add"; was = ""; } paint(); } };
+  // Pick: the form steps aside, a point clicked in a view fills that row, and the form comes back.
+  d.querySelectorAll("[data-p]").forEach(b => b.onclick = () => { d.style.display = "none"; wpPick.row = {d, i: +b.dataset.p, DL}; act("t:wp:row"); });
+  q(d, "#wkP").onclick = () => { d.style.display = "none"; wpPick.row = {d, i: 0, DL, all: true}; act("t:wp:row"); };
+  paint();
+  return d;
+}
+function wpRowPicked(q3) {
+  const r = wpPick.row; if (!r) return;
+  [0, 1, 2].forEach(k => q(r.d, `[data-r="${r.i}"][data-k="${k}"]`).value = r.DL.show(q3[k]));
+  if (r.all && r.i < 2) { r.i++; $("hint").textContent = `Working plane: click point ${r.i + 1} of 3. Esc cancels.`; return; }
+  wpPick.row = null; act("t:select"); r.d.style.display = "";
+}
 async function hmWorkPlanes() {
   const defs = await hmDefs(), names = (defs.work_planes || []).map(w => w.name);
   const again = () => { const x = document.querySelector(".dlg:last-of-type"); if (x) x.close(); hmWorkPlanes(); };
@@ -33667,7 +33713,7 @@ function wpHint() {
   return {points: `Work plane: click point ${n + 1} of 3 (grid crossings and joints, in any view). Esc cancels.`,
     frames: `Work plane: click frame ${n + 1} of 2 (the two lie in one plane). Esc cancels.`,
     pointframe: wpPick.frame ? `Work plane: frame ${wpPick.frame} taken; now click a point off its line. Esc cancels.` : "Work plane: click the frame, then a point off its line. Esc cancels.",
-    area: "Work plane: click a floor or wall: the plane it lies in. Esc cancels."}[k] || "";
+    area: "Work plane: click a floor or wall: the plane it lies in. Esc cancels.", row: "Working plane: click the point (grid crossings and joints, in any view). Esc cancels."}[k] || "";
 }
 // In a plan, only its story's points; in an elevation, only its grid line's; in 3-D, all.
 function wpOnly(p) {
@@ -33677,15 +33723,16 @@ function wpOnly(p) {
   return null;
 }
 function wpPickMove(p, x, y) {
-  const k = tool.slice(3), wantPoint = k === "points" || (k === "pointframe" && wpPick.frame);
+  const k = tool.slice(3), wantPoint = k === "points" || k === "row" || (k === "pointframe" && wpPick.frame);
   if (!wantPoint) { if (wpPick.hover) { wpPick.hover = null; draw(); } return; }
   const was = hm.wp; hm.wp = ""; wpPick.hover = snap3d(p, x, y, wpOnly(p)); hm.wp = was; draw();
 }
 function wpPickClick(p, x, y) {
   const k = tool.slice(3), done = args => { const n = workPlanes().length + 1; act("t:select"); wpName("New Work Plane", "WP" + n, name => hmRun("define_work_plane", {name, ...args}).then(j => { if (j.ok) { wpSet(name); hmSay(`Work plane ${name} added. Drawing in the 3-D view is on it now (the plane box in the status bar, next to Units..., changes that).`); } })); };
-  if (k === "points" || (k === "pointframe" && wpPick.frame)) {
+  if (k === "points" || k === "row" || (k === "pointframe" && wpPick.frame)) {
     const was = hm.wp; hm.wp = ""; const s = snap3d(p, x, y, wpOnly(p)); hm.wp = was;
     if (!s) return hmSay("Click a grid crossing or a joint.", true);
+    if (k === "row") return wpRowPicked(s.q);
     if (k === "pointframe") return done({frame: wpPick.frame, point: s.q});
     wpPick.got.push(s.q); $("hint").textContent = hintText(); draw();
     if (wpPick.got.length === 3) done({points: wpPick.got.slice()});

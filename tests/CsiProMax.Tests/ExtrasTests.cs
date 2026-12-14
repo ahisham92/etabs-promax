@@ -873,5 +873,13 @@ static class ExtrasTests
                 Check(html.Contains(part, StringComparison.Ordinal), "Snap Options lacks " + part);
             Check(!html.Contains("Move Draft Helper Controls with Mouse", StringComparison.Ordinal), "Snap Options still has an item ETABS lacks");
         });
+
+        yield return ("extras: ETABS Draw > Working Planes is ETABS's form as pictured (list, Click to:, Working Plane Data with Origin/Axis1/3rd Pt. and Pick)", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            foreach (var part in new[] { "[\"Working Planes...\", \"m:etwp\"]", "case \"etwp\": return etWorkingPlanes();", "const d = dialog(\"Working Planes\",", "<button id=\"wkA\">Add New Working Plane</button><button id=\"wkM\">Modify Selected Working Plane</button><button id=\"wkD\">Delete Selected Working Plane</button>",
+                "const rows = [[\"Origin\", [1, 0, 0]], [\"Axis1\", [0, 1, 0]], [\"3rd Pt.\", [0, 0, 1]]];", "<button id=\"wkP\">Pick three points for plane...</button>", "if (k === \"row\") return wpRowPicked(s.q);" })
+                Check(html.Contains(part, StringComparison.Ordinal), "Working Planes lacks " + part);
+        });
     }
 }
