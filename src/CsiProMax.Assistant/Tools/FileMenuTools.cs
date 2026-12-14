@@ -150,7 +150,50 @@ public static class FileMenuTools
         var ext = Path.GetExtension(path).ToLowerInvariant();
         if (!GeometryExtensions.Contains(ext)) throw new ToolInputException($"write_export_file writes only {string.Join(", ", GeometryExtensions)} files, not {(ext.Length > 0 ? ext : "a file with no extension")}.");
         var text = a.Need("text");
-        Write(path, p => File.WriteAllText(p, text, new UTF8Encoding(false)));
+        // A .dwg is binary: the page gives the drawing as DXF text (ETABS's Drawing Generator writes .DXF or .DWG), and
+        // ACadSharp writes it out as a DWG.
+        if (ext == ".dwg") Write(path, p => DxfToDwg(text, p));
+        else Write(path, p => File.WriteAllText(p, text, new UTF8Encoding(false)));
         return new JsonObject { ["saved"] = path, ["bytes"] = new FileInfo(path).Length };
+    }
+
+    /// <summary>Writes DXF text as a DWG file (AutoCAD 2004 format).</summary>
+    public static void DxfToDwg(string dxf, string path)
+    {
+        ACadSharp.CadDocument doc;
+        try
+        {
+            using var ms = new MemoryStream(Encoding.UTF8.GetBytes(dxf));
+            using var reader = new ACadSharp.IO.DxfReader(ms);
+            doc = reader.Read();
+        }
+        catch (Exception ex)
+        { throw new ToolInputException("The drawing for the .dwg is not DXF text that can be read: " + ex.Message); }
+        // The page's DXF is R12 (no styles or block records); a new document carries AutoCAD's defaults, and the page's
+        // entities (lines, texts, points, 3D faces) are copied into it on their layers.
+        var dwg = new ACadSharp.CadDocument(ACadSharp.ACadVersion.AC1018);
+        ACadSharp.Tables.Layer LayerOf(string name)
+        {
+            if (dwg.Layers.TryGetValue(name, out var have)) return have;
+            var made = new ACadSharp.Tables.Layer(name);
+            dwg.Layers.Add(made);
+            return made;
+        }
+        foreach (var e in doc.Entities)
+        {
+            ACadSharp.Entities.Entity? copy = e switch
+            {
+                ACadSharp.Entities.Line l => new ACadSharp.Entities.Line { StartPoint = l.StartPoint, EndPoint = l.EndPoint },
+                ACadSharp.Entities.TextEntity t => new ACadSharp.Entities.TextEntity { InsertPoint = t.InsertPoint, AlignmentPoint = t.AlignmentPoint, Height = t.Height, Value = t.Value, Rotation = t.Rotation, HorizontalAlignment = t.HorizontalAlignment },
+                ACadSharp.Entities.Point pt => new ACadSharp.Entities.Point { Location = pt.Location },
+                ACadSharp.Entities.Face3D f => new ACadSharp.Entities.Face3D { FirstCorner = f.FirstCorner, SecondCorner = f.SecondCorner, ThirdCorner = f.ThirdCorner, FourthCorner = f.FourthCorner },
+                _ => null,
+            };
+            if (copy is null) continue;
+            copy.Layer = LayerOf(e.Layer?.Name ?? "0");
+            dwg.Entities.Add(copy);
+        }
+        using var writer = new ACadSharp.IO.DwgWriter(path, dwg);
+        writer.Write();
     }
 }
