@@ -560,7 +560,7 @@ public sealed partial class SdbEdits
         m.Field("Color")!.Number = color;
         SetText(m.Field("Grade")!, grade);
         var temps = m.Field("Temperatures")!.Items;
-        if (temps is not [{ } t0]) throw Refused("a material with more than one temperature");
+        if (temps is not [{ } t0] || MoreTemperatures(m)) throw Refused("a material with more than one temperature");
         var e = D("modulusOfElasticity") * units.Stress;
         var u = D("poissonsRatio");
         var a = units.Fahrenheit ? D("coefficientOfThermalExpansion") / (double)(5f / 9f) : D("coefficientOfThermalExpansion");
@@ -732,7 +732,7 @@ public sealed partial class SdbEdits
         mat.Field("Color")!.Number = color;
         if (mat.Items![31].Kind != Kind.Double) throw Refused("a material record of a shape not seen");
         SetDouble(mat.Items[31], 0);
-        if (mat.Field("Temperatures")!.Items is not [{ } t0]) throw Refused("a material with more than one temperature");
+        if (mat.Field("Temperatures")!.Items is not [{ } t0] || MoreTemperatures(mat)) throw Refused("a material with more than one temperature");
         SetDouble(t0.Field("UnitMass")!, d.Mass / f);
         SetDouble(t0.Field("UnitWeight")!, d.Weight / f);
         var e = d.E.Select(v => v / f).ToArray();
@@ -768,9 +768,13 @@ public sealed partial class SdbEdits
         var m = List("Materials").FirstOrDefault(v => v.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no material {name}.");
         if (!Is(m, "S_Material", 2)) throw Refused($"material {name}, a {m.Class} of format {m.Format}");
         if (type is { } t && m.Field("Type")?.Number != t) throw Refused($"material {name} as type {t}; it is type {m.Field("Type")?.Number}");
-        if (m.Field("Temperatures")!.Items is not [_]) throw Refused("a material with more than one temperature");
+        if (m.Field("Temperatures")!.Items is not [_] || MoreTemperatures(m)) throw Refused("a material with more than one temperature");
         return m;
     }
+
+    /// <summary>A temperature-dependent material: its other temperatures' blocks follow the first (P4 save, 2026-12-14).
+    /// Kept byte for byte, never edited: only the first temperature would change.</summary>
+    static bool MoreTemperatures(Value m) => m.Field("MoreTemperatures")?.Items is { Count: > 0 };
 
     Value MaterialTemperature(Value m) => m.Field("Temperatures")!.Items![0];
 

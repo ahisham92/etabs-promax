@@ -681,7 +681,7 @@ public static class SdbModel
 
                 // One temperature only: a temperature-dependent material is not learnt yet.
                 var temps = List(m, "Temperatures");
-                if (temps.Count != 1) { notes.Add($"Material {name} has {temps.Count} temperatures; its mechanical properties are left out."); continue; }
+                if (temps.Count != 1 || m.Field("MoreTemperatures")?.Items is { Count: > 0 }) { notes.Add($"Material {name} has {Math.Max(temps.Count, 1 + (m.Field("MoreTemperatures")?.Items?.Count ?? 0))} temperatures; its mechanical properties are left out."); continue; }
                 var t = temps[0];
                 var at = from + ".Temperatures[0]";
                 var mech = Row("MATERIAL PROPERTIES 02 - BASIC MECHANICAL PROPERTIES");
