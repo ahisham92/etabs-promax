@@ -50,13 +50,20 @@ static class Safe20OwnSavesTests
             finally { File.Delete(output); }
         });
 
-        yield return ("safe20 own saves: a line spring with U1, U2 or R1 is refused by name (SAFE 20.1's save shows U3 only)", () =>
+        yield return ("safe20 own saves: a line spring with U1, U2, U3 and R1 written into SAFE 20.1's RC-PN as SAFE 20.1 saved CPM-LS2", () =>
         {
-            var output = Path.Combine(Path.GetTempPath(), "cpm-safe20-line-spring-u1.FDB");
+            if (!File.Exists(Path.Combine(folder, "line-spring2.FDB"))) return;
+            var output = Path.Combine(Path.GetTempPath(), "cpm-safe20-line-spring2.FDB");
             try
             {
-                var r = EdbSave.Save(start, With("LINE SPRING PROPERTIES", "LINESPRING \"CPM-LS2\" U1 10 U3 5710"), output);
-                Check(!r.Written && r.Refused.Any(x => x.Contains("CPM-LS2", StringComparison.Ordinal)), "U1 not refused: " + string.Join(" | ", r.Refused));
+                var r = EdbSave.Save(start, With("LINE SPRING PROPERTIES", "LINESPRING \"CPM-LS2\" U1 1001 U2 2002 U3 5710 R1 3003"), output);
+                Check(r.Written && r.Edits.Contains("add line spring CPM-LS2"), "not written: " + string.Join(" | ", r.Refused));
+                var (ours, theirs) = (Dump(output, 2, "/Unknown8/"), Dump(Path.Combine(folder, "line-spring2.FDB"), 2, "/Unknown8/"));
+                Check(theirs.Any(l => l.EndsWith("/U1: 1001", StringComparison.Ordinal)) && theirs.Any(l => l.EndsWith("/R1: 3003", StringComparison.Ordinal)), "SAFE 20.1's CPM-LS2 does not read as U1 1001, R1 3003");
+                var differ = ours.Zip(theirs).Where(x => x.First != x.Second).Select(x => x.First + " / SAFE " + x.Second).ToList();
+                Check(ours.Count == theirs.Count && differ.Count == 0, $"{ours.Count} / {theirs.Count} values; " + string.Join(" | ", differ.Take(6)));
+                var text = E2kWriter.Write(EdbModel.Read(ProgramFile.Read(Path.Combine(folder, "line-spring2.FDB"))));
+                Check(text.Contains("LINESPRING  \"CPM-LS2\"  U1  1001  U2  2002  U3  5710  R1  3003", StringComparison.Ordinal), "CPM-LS2 is not read with its four stiffnesses");
             }
             finally { File.Delete(output); }
         });
