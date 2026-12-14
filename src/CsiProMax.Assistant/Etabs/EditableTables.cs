@@ -45,6 +45,9 @@ public static class EditableTables
     /// ("Error reading field TL; field ignored and default values will be used", ETABS 23 KDS table, 0.4.55 and main
     /// 3cdc64d runs): the rows were taken. A record skipped is never this.
     /// </summary>
+    /// <summary>How <see cref="Put"/>'s answer starts when it left out fields an older program does not have.</summary>
+    public const string LeftOutWords = "Left out, not in this version of the program";
+
     public static bool OnlyFieldsIgnored(string log, int errors)
     {
         log ??= "";
@@ -93,17 +96,21 @@ public static class EditableTables
         // and putting them back is refused too (0.4.22 and 0.4.34 field tests): it is never written here.
         if (e.Program.Key == CsiProgram.Sap2000.Key && string.Equals(key, "Load Pattern Definitions", StringComparison.OrdinalIgnoreCase))
             throw new EtabsException($"{program} does not take its 'Load Pattern Definitions' table back (every import is refused and leaves no load patterns), so it cannot {what}. Use add_load_pattern, or Define > Load Patterns in {program}.");
+        // Worked out before the program's thread is entered: an older version leaves out fields it does not have.
+        var version = OlderProgram.VersionOf(e);
+        // ETABS only: the forms were copied from ETABS 23.2, and SAP2000 and SAFE have versions of their own.
+        var older = e.Program.Key == CsiProgram.Etabs.Key && OlderProgram.IsOlder(version);
         return (string)e.Raw(what, m =>
         {
-            int version = 0, records = 0;
+            int tableVersion = 0, records = 0;
             string[] fields = [], data = [];
             ShowEveryPattern(m);
-            int read = Convert.ToInt32(m.DatabaseTables.GetTableForEditingArray(key, "", ref version, ref fields, ref records, ref data));
+            int read = Convert.ToInt32(m.DatabaseTables.GetTableForEditingArray(key, "", ref tableVersion, ref fields, ref records, ref data));
             fields ??= []; data ??= [];
             if (fields.Length == 0)
             {
                 int n = 0; string[] keys = [], names = [], about = [], units = []; bool[] importable = [];
-                if (Convert.ToInt32(m.DatabaseTables.GetAllFieldsInTable(key, ref version, ref n, ref keys, ref names, ref about, ref units, ref importable)) == 0) fields = keys ?? [];
+                if (Convert.ToInt32(m.DatabaseTables.GetAllFieldsInTable(key, ref tableVersion, ref n, ref keys, ref names, ref about, ref units, ref importable)) == 0) fields = keys ?? [];
                 records = 0; data = [];
             }
             if (fields.Length == 0) throw new EtabsException($"{program} gave no fields for the table '{key}' (answer {read}), so it cannot {what}.");
@@ -141,19 +148,32 @@ public static class EditableTables
             if (rows.SelectMany(r => r.Keys).Any(k => !fields.Contains(k, StringComparer.OrdinalIgnoreCase)))
             {
                 int n = 0; string[] keys = [], names = [], about = [], units = []; bool[] importable = [];
-                m.DatabaseTables.GetAllFieldsInTable(key, ref version, ref n, ref keys, ref names, ref about, ref units, ref importable);
+                m.DatabaseTables.GetAllFieldsInTable(key, ref tableVersion, ref n, ref keys, ref names, ref about, ref units, ref importable);
                 rows = ByKey(rows, keys ?? [], names ?? []);
                 keyField = string.Join("|", keyField.Split('|').Select(k => ByKey([new Dictionary<string, string> { [k] = "" }], keys ?? [], names ?? [])[0].Keys.First()));
             }
 
+            var leftOut = new List<string>();
             // A field the editing read leaves out (ETABS 23 leaves out AutoLoad of "Load Pattern Definitions") is added as a column.
             var missing = rows.SelectMany(r => r.Keys).Distinct(StringComparer.OrdinalIgnoreCase)
                 .Where(k => !fields.Contains(k, StringComparer.OrdinalIgnoreCase)).ToList();
             if (missing.Count > 0)
             {
                 int n = 0; string[] keys = [], names = [], about = [], units = []; bool[] importable = [];
-                m.DatabaseTables.GetAllFieldsInTable(key, ref version, ref n, ref keys, ref names, ref about, ref units, ref importable);
+                m.DatabaseTables.GetAllFieldsInTable(key, ref tableVersion, ref n, ref keys, ref names, ref about, ref units, ref importable);
                 var known = (keys ?? []).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                // A field the program does not know at all, on a version older than the one the Engine's forms were copied
+                // from (ETABS 23.2), is left out and named, not a refusal of the whole row: ETABS 20.0.0 has no FLDamper in
+                // Link Property Definitions - Damper - Exponential and no AMod in Frame Section Property Definitions -
+                // Nonprismatic, and refused those rows whole (0.4.114 rerun on Ehab's PC, 2026-12-13). On 23.2 and newer a
+                // missing field is still a refusal: there it is a form that does not match.
+                var unknown = missing.Where(k => !known.Contains(k)).ToList();
+                if (unknown.Count > 0 && known.Count > 0 && older)
+                {
+                    rows = rows.Select(r => (IReadOnlyDictionary<string, string>)r.Where(kv => !unknown.Contains(kv.Key, StringComparer.OrdinalIgnoreCase))
+                        .ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase)).ToList();
+                    leftOut.AddRange(unknown);
+                }
                 var add = missing.Where(known.Contains).ToArray();
                 if (add.Length > 0)
                 {
@@ -236,7 +256,7 @@ public static class EditableTables
             try
             {
                 try { m.DatabaseTables.CancelTableEditing(); } catch { /* nothing staged */ } // a table left staged by an earlier call would be applied instead (SAP2000, 2026-11-26)
-                if (Convert.ToInt32(m.DatabaseTables.SetTableForEditingArray(key, ref version, ref f2, kept.Count, ref all)) != 0)
+                if (Convert.ToInt32(m.DatabaseTables.SetTableForEditingArray(key, ref tableVersion, ref f2, kept.Count, ref all)) != 0)
                     throw new EtabsException($"{program} did not take the rows for '{key}', so it cannot {what}.");
                 int fatal = 0, errors = 0, warnings = 0, info = 0; string log = "";
                 var units = PresentUnits(m);
@@ -250,7 +270,7 @@ public static class EditableTables
                     string restored = Tools.CsiTools.RestoreRows(m, key, readFields, readRows);
                     throw new EtabsException($"{program} did not apply '{key}' ({fatal} fatal, {errors} errors), so it cannot {what}. {restored} Its import log: {LogCut(log)}" + About(m, key, rows));
                 }
-                return log;
+                return leftOut.Count == 0 ? log : $"{LeftOutWords} ({program} {version}): {string.Join(", ", leftOut)}. " + log;
             }
             catch
             {
