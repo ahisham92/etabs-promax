@@ -77,7 +77,7 @@ public sealed partial class SdbEdits
 
     /// <summary>Why a foundation property row cannot be written as SAP2000 26.3 saves it, or null when it can: only the
     /// fields the part 3 saves changed may differ from the form's defaults.</summary>
-    public static string? FoundationRefusal(IReadOnlyDictionary<string, string> row)
+    public static string? FoundationRefusal(IReadOnlyDictionary<string, string> row, string? secondMaterial = null)
     {
         var name = row.GetValueOrDefault("Name") ?? "";
         var type = row.GetValueOrDefault("Type") ?? "";
@@ -90,8 +90,11 @@ public sealed partial class SdbEdits
         foreach (var (f, words) in new[] { ("MeshSize", "Max Mesh Size"), ("SoilCover", "Soil Cover"), ("L1", "Left Cantilever L1"), ("L2", "Right Cantilever L2") })
             if (dflt.TryGetValue(f, out var d) && !Same(Num(row.GetValueOrDefault(f) ?? d), Num(d)))
                 return Need($"{words} {row.GetValueOrDefault(f)} (default {d})");
-        // The material: the saves' footings are of the model's second material (4000Psi in part 3, 35/45 in P7), which
-        // AddFoundationProperty checks against the model.
+        // The material: part 3's default (4000Psi), or the model's second material, the place every save's footing had
+        // (4000Psi in part 3, 35/45 in P7), when the caller knows it; AddFoundationProperty checks it against the model.
+        if (row.GetValueOrDefault("Material") is { Length: > 0 } mat && !mat.Equals(dflt["Material"], StringComparison.OrdinalIgnoreCase)
+            && !(secondMaterial is not null && mat.Equals(secondMaterial, StringComparison.OrdinalIgnoreCase)))
+            return Need($"material {mat} (default {dflt["Material"]})");
         var layers = Layers(row.GetValueOrDefault("Layers") ?? dflt["Layers"]);
         var given = Layers(dflt["Layers"]);
         if (layers.Count != given.Count) return Need($"{layers.Count} soil layers (default {given.Count})");
@@ -124,7 +127,8 @@ public sealed partial class SdbEdits
     public void AddFoundationProperty(IReadOnlyDictionary<string, string> row)
     {
         Unlocked();
-        if (FoundationRefusal(row) is { } why) throw Refused(why);
+        var second = List("Materials") is { Count: > 1 } mats ? mats[1].Field("Name")?.Text : null;
+        if (FoundationRefusal(row, second) is { } why) throw Refused(why);
         var name = row["Name"].Trim();
         var holder = root.Field("BridgeMisc") is { } misc && Is(misc, "S_BridgeMiscParameters", 4) ? misc.Field("FoundationProperties") : null;
         // The first property of a model with none (P7, pc-captures/sap-forms 2026-12-14: CPM-FOOT, Isolated Footing Lx 2,
