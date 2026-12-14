@@ -1127,7 +1127,29 @@ public sealed partial class EdbEdits
     /// opening bay, and the shell copied from a floor with no property, the opening flag, no slab design record, no
     /// modifiers or loads, its edges, area, perimeter, centroid, polar moment and the area each corner carries.</summary>
     /// <returns>The area's name.</returns>
-    public string AddOpening(IReadOnlyList<(double X, double Y)> corners, double z, string? name = null, IReadOnlyList<string?>? pointNames = null)
+    /// <summary>A flat floor made an opening (assign_shell_data opening), as ETABS 23.2's SetOpening left F1's CPM-OP1
+    /// (2026-12-14): the floor goes and a null opening is drawn on its corners. Its corner joints are the new joints'
+    /// pattern (the story may have no other joint with one object on it).</summary>
+    public string FloorToOpening(string area, IReadOnlyList<(double X, double Y)> corners, double z, IReadOnlyList<string?> pointNames)
+    {
+        var joints = List(ObjectsSection, JointList, "joints");
+        var shell = Find(List(ObjectsSection, ShellList, "areas"), SName, area, "area", "Shell", ShellFormat);
+        var first = (int)(shell.Items![SJoints].Items ?? []).First().Number;
+        var pattern = Fresh(joints[first - 1]);
+        // ETABS keeps the floor's slab design holder on the opening (F1's CPM-OP1, field 178), where a drawn opening has none.
+        var design = shell.Field("SlabDesign") is { Items: not null } d ? Fresh(d) : null;
+        DeleteArea(area);
+        var made = AddOpening(corners, z, null, pointNames, pattern);
+        if (design is not null)
+        {
+            var g = List(ObjectsSection, ShellList, "areas")[^1].Items!;
+            var at = g.FindIndex(v => v.Name == "SlabDesign");
+            if (at >= 0) g[at] = design;
+        }
+        return made;
+    }
+
+    public string AddOpening(IReadOnlyList<(double X, double Y)> corners, double z, string? name = null, IReadOnlyList<string?>? pointNames = null, Value? jointPattern = null)
     {
         if (corners.Count != 4) throw Refused($"an opening of {corners.Count} corners; the series added one of four");
         var shape = Polygon(corners);
@@ -1144,7 +1166,9 @@ public sealed partial class EdbEdits
         var safe20 = IsSafe20;
         var template = shells.LastOrDefault(s => Is(s, "Shell", ShellFormat) && s.Items![SKind].Number == FloorKind && s.Items[SNumPoints].Number == 4 && s.Items[SOpening].Number == 0)
             ?? throw NoTemplate("a four-joint floor");
-        var jointTemplate = OnStoryOrNear(joints, story, (j, st) => Is(j, "Joint", 8) && j.Items![JStory].Number == st && j.Items[JRestraint].Class is null && j.Items[JForces].Items is null
+        var jointTemplate = jointPattern is { } given && Is(given, "Joint", 8) && given.Items![JRestraint].Class is null && given.Items[JForces].Items is null && given.Items[JConnected].Number == 1
+            && Connections(given).Types.Items?.Count == 1 ? given
+            : OnStoryOrNear(joints, story, (j, st) => Is(j, "Joint", 8) && j.Items![JStory].Number == st && j.Items[JRestraint].Class is null && j.Items[JForces].Items is null
             && j.Items[JConnected].Number == 1 && Connections(j).Types.Items?.Count == 1) ?? throw NoTemplate($"a joint with one object connected at z = {N(z)}");
 
         var planPoints = new List<long>();

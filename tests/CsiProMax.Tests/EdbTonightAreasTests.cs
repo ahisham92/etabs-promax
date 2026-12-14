@@ -1,4 +1,5 @@
 using CsiProMax.ProgramFiles;
+using CsiProMax.Model;
 
 /// <summary>Changes learnt from tonight's ETABS 23.2 saves (pc-captures/tonight/results E1-E5, 2026-12-14, Ahmed's PC):
 /// each is made on the save before with the Engine's writer and compared with the program's own save, record by
@@ -75,7 +76,43 @@ static class EdbTonightAreasTests
                 }
                 finally { foreach (var f in new[] { copy, copy + ".1.EDB", copy + ".2.EDB" }) File.Delete(f); }
             });
+        if (Environment.GetEnvironmentVariable("CPM_EDB_SAMPLES") is { Length: > 0 } samples2 && File.Exists(Path.Combine(root, "F1", "F1.EDB")))
+            yield return ("edb save: a floor made an opening is ETABS's own null opening on its corners, as F1's CPM-OP1 (00-base, F3 -> A2)", () =>
+            {
+                var copy = Path.Combine(Path.GetTempPath(), "cpm-op-" + Guid.NewGuid().ToString("N") + ".EDB");
+                File.Copy(Path.Combine(samples2, "edits", "00-base.EDB"), copy);
+                try
+                {
+                    var m = EdbSave.Open(copy);
+                    var z = m.Elevation(m.StoryIndex("Story2"));
+                    var floor = m.AddArea([new(30000, 0, z), new(33000, 0, z), new(33000, 3000, z), new(30000, 3000, z)], "SLAB200");
+                    var r = EdbSave.Save(copy, m, copy + ".1.EDB");
+                    if (!r.Written) throw new Exception("floor not written: " + string.Join(" | ", r.Refused));
+                    var m2 = EdbSave.Open(copy + ".1.EDB");
+                    var a = m2.AreaAssigns.Single(x => x.Label == floor.Label && x.Story == "Story2");
+                    a.Extra.Add(["OPENING", "\"Yes\""]);
+                    var r2 = EdbSave.Save(copy + ".1.EDB", m2, copy + ".2.EDB");
+                    if (!r2.Written) throw new Exception("opening not written: " + string.Join(" | ", r2.Refused));
+                    var ours = ProgramModel.ReadOnly(ProgramFile.Read(copy + ".2.EDB")).Section(4).Items![2].Items!.Last().Items!;
+                    var theirs = Save("F1").Section(4).Items![2].Items!.Single(x => x.Items![1].Text == "CPM-OP1").Items!;
+                    var d = new List<string>();
+                    for (var k = 0; k < ours.Count; k++)
+                        if (k != 1 && ours[k].Name is not ("Guid" or "Hinge" or "WallHinge" or "SlabDesign") && !(k == 21 && Near(ours[k], theirs[k])) && !Same(ours[k], theirs[k])) d.Add($"field {k} ({ours[k].Name}) {Show(ours[k])} / {Show(theirs[k])}");
+                    // The hinge holders (72, 74) and the slab design holder ETABS keeps from the floor (178) differ only in their
+                    // GUIDs; the corners' tributary areas (21) in the last digit.
+                    static string NoGuids(Value v) => System.Text.RegularExpressions.Regex.Replace(Full(v), "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", "g");
+                    foreach (var k in new[] { 72, 74, 178 }) if (NoGuids(ours[k]) != NoGuids(theirs[k])) d.Add($"field {k}: {Show(ours[k])} / {Show(theirs[k])}");
+                    if (d.Count > 0) throw new Exception("differs from ETABS's: " + string.Join(", ", d));
+                }
+                finally { foreach (var f in new[] { copy, copy + ".1.EDB", copy + ".2.EDB" }) File.Delete(f); }
+            });
     }
+
+    static string Show(Value v) => v.Items is { } l ? "[" + string.Join(",", l.Take(12).Select(Show)) + (l.Count > 12 ? ",.." : "") + "]" : v.Kind is RecordLayouts.Kind.Double or RecordLayouts.Kind.Single ? v.Double.ToString("R") : v.Kind == RecordLayouts.Kind.Text ? v.Text : v.Number.ToString();
+
+    static string Full(Value v) => v.Items is { } l ? "[" + string.Join(",", l.Select(Full)) + "]" : v.Kind is RecordLayouts.Kind.Double or RecordLayouts.Kind.Single ? v.Double.ToString("R") : v.Kind == RecordLayouts.Kind.Text ? v.Text : v.Number.ToString();
+
+    static bool Near(Value a, Value b) => a.Items is { } x && b.Items is { } y && x.Count == y.Count && x.Zip(y).All(p => Math.Abs(p.First.Double - p.Second.Double) <= 1e-12 * Math.Max(1, Math.Abs(p.Second.Double)));
 
     static bool Same(Value a, Value b) =>
         a.Bytes.AsSpan().SequenceEqual(b.Bytes) && (a.Items?.Count ?? -1) == (b.Items?.Count ?? -1) && (a.Items is null || a.Items.Zip(b.Items!).All(p => Same(p.First, p.Second)));
