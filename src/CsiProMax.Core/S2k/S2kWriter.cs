@@ -681,18 +681,36 @@ public static class S2kWriter
         // Engine never reached SAP2000 (the audit of 2026-12-04; Ahmed: no modelling gap).
         var barSizes = (m.Passthrough.Find(x => x.Heading == "REBAR DEFINITIONS")?.Lines ?? []).Select(E2kText.Tokenize).Where(t => t.Count >= 2 && t[0] == "REBARDEFINITION").ToList();
         Add(tables, "REBAR SIZES", barSizes.Select(t => Row(("RebarID", E2kText.Unquote(t[1])), ("Area", E2kText.Unquote(E2kText.Value(t, "AREA") ?? "0")), ("Diameter", E2kText.Unquote(E2kText.Value(t, "DIA") ?? "0")))));
-        var source = CsiProMax.Lateral.MassSource.Of(m);
-        // The mass source keeps its own name; the Modeler's default (ETABS's MsSrc1) is SAP2000's default MSSSRC1.
-        var massName = source.Name.Equals("MsSrc1", StringComparison.OrdinalIgnoreCase) ? "MSSSRC1" : source.Name;
-        Add(tables, "MASS SOURCE", source.Loads.Count == 0
-            ? [Row(("MassSource", massName), ("Elements", source.Elements ? "Yes" : "No"), ("Masses", source.AddedMass ? "Yes" : "No"), ("Loads", "No"), ("IsDefault", "Yes"))]
-            : source.Loads.Select(l => Row(("MassSource", massName), ("Elements", source.Elements ? "Yes" : "No"), ("Masses", source.AddedMass ? "Yes" : "No"), ("Loads", "Yes"), ("IsDefault", "Yes"), ("LoadPat", l.Pattern), ("Multiplier", N(l.Factor)))).ToList());
+        // Every mass source, as SAP2000 saves them (sap-writer x032): the options and the first pattern on a source's
+        // first row, each further pattern on a row of its own with only the source, pattern and multiplier.
+        var massRows = new List<IReadOnlyList<(string, string)>>();
+        foreach (var source in CsiProMax.Lateral.MassSource.All(m).DefaultIfEmpty(CsiProMax.Lateral.MassSource.Of(m)))
+        {
+            // The mass source keeps its own name; the Modeler's default (ETABS's MsSrc1) is SAP2000's default MSSSRC1.
+            var massName = source.Name.Equals("MsSrc1", StringComparison.OrdinalIgnoreCase) ? "MSSSRC1" : source.Name;
+            var head = new List<(string, string)> { ("MassSource", massName), ("Elements", YesNo(source.Elements)), ("Masses", YesNo(source.AddedMass)), ("Loads", YesNo(source.Loads.Count > 0)), ("IsDefault", YesNo(source.IsDefault)) };
+            if (source.Loads.Count == 0) { massRows.Add(head); continue; }
+            for (var i = 0; i < source.Loads.Count; i++)
+                massRows.Add([.. i == 0 ? head : [("MassSource", massName)], ("LoadPat", source.Loads[i].Pattern), ("Multiplier", N(source.Loads[i].Factor))]);
+        }
+        Add(tables, "MASS SOURCE", massRows);
 
 
         // The tables of a SAP2000 file the Modeler opened that it has no form for, as the file had them.
         // SAP2000's own hinge definitions, kept as its table rows.
         foreach (var (t, rows) in (m.DefinitionTables ?? []).Where(x => DefineTables.SapHinges.ContainsKey(x.Key) && !DefineTables.IsGridTable(x.Key)).OrderBy(x => x.Key, StringComparer.Ordinal))
-            Add(tables, t.ToUpperInvariant(), rows.Select(r => (IReadOnlyList<(string, string)>)DefineTables.SapHinges[t].Where(r.ContainsKey).Select(f => (f, r[f])).ToList()));
+        {
+            var sapOwnRows = rows.Select(r => (IReadOnlyList<(string, string)>)DefineTables.SapHinges[t].Where(r.ContainsKey).Select(f => (f, r[f])).ToList()).ToList();
+            // A frame section's time-dependent rows a model kept from its file as they were (before the Engine held them
+            // as its own) stay for the sections the Engine has no row for: one table, one row a section, never two tables.
+            if (t.Equals(DefineTables.SapFrameTimeDependent, StringComparison.OrdinalIgnoreCase)
+                && m.Kept?.GetValueOrDefault("sap2000|" + t.ToUpperInvariant()) is { Count: > 0 } kept)
+            {
+                var named = rows.Select(r => r.GetValueOrDefault("SectionName") ?? "").ToHashSet(StringComparer.Ordinal);
+                sapOwnRows.InsertRange(0, kept.Where(r => !named.Contains(r.GetValueOrDefault("SectionName") ?? "")).Select(r => (IReadOnlyList<(string, string)>)r.Select(kv => (kv.Key, kv.Value)).ToList()));
+            }
+            Add(tables, t.ToUpperInvariant(), sapOwnRows);
+        }
         // The preference and analysis option forms (ProgramForms), as SAP2000's own tables.
         foreach (var (t, rows) in (m.DefinitionTables ?? []).Where(x => ProgramForms.HasForm(ProgramOptions.Sap2000, x.Key) && !x.Key.Equals("Active Degrees of Freedom", StringComparison.OrdinalIgnoreCase)).OrderBy(x => x.Key, StringComparer.Ordinal))
             Add(tables, t.ToUpperInvariant(), rows.Take(1).Select(r => (IReadOnlyList<(string, string)>)ProgramForms.Fields(ProgramOptions.Sap2000, t).Where(f => r.ContainsKey(f.Key)).Select(f => (f.Key, r[f.Key])).ToList()).Where(r => r.Count > 0));
