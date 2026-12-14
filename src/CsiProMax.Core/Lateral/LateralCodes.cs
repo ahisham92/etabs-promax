@@ -381,6 +381,8 @@ public static class LateralCodes
         ["Seismic|NBCC 2015"] = Kv(("System", "Steel moment frame"), ("Sa02", "1"), ("Sa05", "0.68"), ("Sa10", "0.34"), ("Sa20", "0.18"), ("Sa50", "0.1"), ("Sa100", "0.1"), ("Rd", "5"), ("Ro", "1.5")),
         ["Seismic|NBCC 2010"] = Kv(("System", "Steel moment frame"), ("Sa02", "1"), ("Sa05", "0.68"), ("Sa10", "0.34"), ("Sa20", "0.18"), ("Rd", "5"), ("Ro", "1.5")),
         ["Seismic|NBCC 2005"] = Kv(("System", "Steel moment frame"), ("Sa02", "1"), ("Sa05", "0.68"), ("Sa10", "0.34"), ("Sa20", "0.18"), ("Rd", "5"), ("Ro", "1.5")),
+        // IS 875-2015 wind: SAP2000's importance factor 1.15 (P12, P14 2026-12-14: "Auto Wind - IS 875-2015" ImportanceFac).
+        ["Wind|IS 875:2015"] = Kv(("k4", "1.15")),
         ["Seismic|IS 1893:2016"] = Kv(("Z", "0.36")),
         ["Seismic|IS 1893:2002"] = Kv(("Z", "0.36")),
     };

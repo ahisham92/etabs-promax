@@ -33,6 +33,17 @@ static class SdbLateralTests
             && Environment.GetEnvironmentVariable("CPM_SAP_P01") is { Length: > 0 } p01 && File.Exists(p01))
             foreach (var (code, word) in new[] { ("ASCE 7-05", "ASCE7-05"), ("ASCE 7-10", "ASCE7-10"), ("ASCE 7-16", "ASCE 7-16") })
                 yield return ($"sdb lateral: {code} wind at SAP2000's defaults is P12's record (CPM_SAP_P12)", () => P12Wind(p01, p12, code, word));
+        // P14 (2026-12-14): P12 with each code's own values moved (Tonf, m). The Engine has no Eurocode turbulence factor
+        // (SAP2000's 1 is written; P14 has 0.95): its 8 bytes are not compared.
+        if (Environment.GetEnvironmentVariable("CPM_SAP_P14") is { Length: > 0 } p14 && File.Exists(p14)
+            && Environment.GetEnvironmentVariable("CPM_SAP_P01") is { Length: > 0 } p01b && File.Exists(p01b))
+        {
+            yield return ("sdb lateral: Eurocode 1 2005 wind at P14's values is P14's record but its turbulence (CPM_SAP_P14)", () => P12Wind(p01b, p14, "Eurocode 1 2005", "EUROCODE1 2005",
+                """{"Angle":"30","Cpw":"0.9","Cpl":"0.6","Speed":"40","SpeedUnit":"m/s","Terrain":"III","Co":"1.1","CsCd":"0.95","Rho":"1.2"}""", 114 + 18 + 469 - 18));
+            foreach (var (code, word) in new[] { ("IS 875:1987", "IS875 1987"), ("IS 875:2015", "IS 875-2015") })
+                yield return ($"sdb lateral: {code} wind at P14's values is P14's record (CPM_SAP_P14)", () => P12Wind(p01b, p14, code, word,
+                    """{"Angle":"30","Cpw":"0.9","Cpl":"0.6","Speed":"44","SpeedUnit":"m/s","Category":"3","k1":"1.07","k3":"1.1"}"""));
+        }
         if (Environment.GetEnvironmentVariable("CPM_SAP_VARS") is { Length: > 0 } vars && Directory.Exists(vars)
             && Environment.GetEnvironmentVariable("CPM_SAP_BASE") is { Length: > 0 } sapBase && File.Exists(sapBase))
         {
@@ -252,12 +263,12 @@ static class SdbLateralTests
         finally { File.Delete(work); }
     }
 
-    static void P12Wind(string p01, string p12, string code, string word)
+    static void P12Wind(string p01, string p12, string code, string word, string values = """{"Speed":"70","SpeedUnit":"mph","Exposure":"B","ASCECase":"5"}""", int skip = -1)
     {
         var engine = Fresh(p01, out var work);
         try
         {
-            var result = Call(engine, "set_lateral_load", $$$"""{"name":"CPM-W","kind":"wind","code":"{{{code}}}","values":{"Speed":"70","SpeedUnit":"mph","Exposure":"B","ASCECase":"5"}}""");
+            var result = Call(engine, "set_lateral_load", $$$"""{"name":"CPM-W","kind":"wind","code":"{{{code}}}","values":{{{values}}}}""");
             Check(!result.IsError, result.Text);
             var r = SdbSave.Save(work, engine.Model, work);
             Check(r.Written, "not written: " + string.Join("; ", r.Refused));
@@ -274,7 +285,7 @@ static class SdbLateralTests
             foreach (var r2 in mine.Skip(3)) { x.Add(1); x.Add((byte)r2.Class!.Length); x.AddRange(System.Text.Encoding.ASCII.GetBytes(r2.Class)); x.AddRange(BitConverter.GetBytes((int)r2.Format)); x.AddRange(Bytes(r2)); }
             var y = data.AsSpan(at + head.Count, x.Count).ToArray();
             for (var i = 0; i < x.Count; i++)
-                if (x[i] != y[i] && i is not (>= 2 and <= 5) && !(i == 22 && code == "ASCE 7-16"))
+                if (x[i] != y[i] && i is not (>= 2 and <= 5) && !(i == 22 && code == "ASCE 7-16") && !(skip >= 0 && i >= skip && i < skip + 8))
                     throw new Exception($"byte {i} after the word: {x[i]:X2} (P12 had {y[i]:X2})");
         }
         finally { File.Delete(work); }
