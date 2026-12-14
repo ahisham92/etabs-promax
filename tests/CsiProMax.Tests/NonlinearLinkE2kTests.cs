@@ -18,7 +18,7 @@ static class NonlinearLinkE2kTests
             PropertyDefs.SetLink(m, "CPM-LLIN", "LINEAR", new Dictionary<string, (double, double)> { ["U1"] = (1000, 5) });
             var raw = m.Passthrough.Single(r => r.Heading == PropertyDefs.LinkHeading).Lines;
             var etabs = PropertyDefs.LinksForEtabs(raw).Select(l => string.Join(" ", CsiProMax.E2k.E2kText.Tokenize(l))).ToList();
-            Check(etabs.Contains("LINKPROP \"CPM-LFRI\" DOF \"U1\" KE 10000"), "U1 on its DOF line: " + string.Join(" | ", etabs));
+            Check(etabs.Contains("LINKPROP \"CPM-LFRI\" DOF \"U1\" KE 10000 NONLIN \"Yes\" K 10000"), "U1 on its DOF line, nonlinear as a friction isolator needs: " + string.Join(" | ", etabs));
             Check(etabs.Contains("LINKPROP \"CPM-LFRI\" DOF \"U2\" KE 50 CE 2"), "U2 with its damping: " + string.Join(" | ", etabs));
             Check(!etabs.Any(l => l.Contains("CPM-LFRI") && l.Contains("STIFF")), "no STIFF line left for the isolator");
             Check(etabs.Contains("LINKPROP \"CPM-LLIN\" U1STIFF 1000") && etabs.Contains("LINKPROP \"CPM-LLIN\" U1DAMP 5"), "the linear link as before");

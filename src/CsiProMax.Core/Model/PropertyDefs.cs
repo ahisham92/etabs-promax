@@ -720,6 +720,11 @@ public static class PropertyDefs
             var words = new List<string> { "LINKPROP", Quote(name), "DOF", Quote(dof) };
             if (ke is not null) words.AddRange(["KE", ke]);
             if (ce is not null) words.AddRange(["CE", ce]);
+            // A friction isolator's U1 must be nonlinear for ETABS to build the analysis model: with U1 linear, ETABS 20.0.0
+            // answered 1 to CreateAnalysisModel, with NONLIN "Yes" K (its axial stiffness) it built (probe on Ehab's PC,
+            // 2026-12-14). The Engine holds only the effective stiffness, so that is the axial stiffness too.
+            if (dof == "U1" && ke is not null && !rest.Contains("NONLIN") && types.GetValueOrDefault(name, "").Equals("FRICTION ISOLATOR", StringComparison.OrdinalIgnoreCase))
+                words.AddRange(["NONLIN", Quote("Yes"), "K", ke]);
             return "  " + Line([.. words, .. rest]);
         }
     }
