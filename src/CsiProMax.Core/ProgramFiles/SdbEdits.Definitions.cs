@@ -333,6 +333,20 @@ public sealed partial class SdbEdits
 
     /// <summary>True for a link record whose bytes other than name, stiffness, damping, DOFs used and colour are those of
     /// SAP2000's own new linear link (z004), with no fixed or nonlinear DOF and no coupling.</summary>
+    /// <summary>Takes a link property out of the file's list. Link objects and frequency dependent links name properties by
+    /// place, and no save shows those renumbered, so a model with link objects, or a property before another one that is
+    /// not a plain linear link, is refused.</summary>
+    public void DeleteLinkProperty(string name)
+    {
+        Unlocked();
+        var list = List("LinkProperties");
+        var p = list.FindIndex(l => l.Field("Name")?.Text == name);
+        if (p < 0) throw new InvalidDataException($"The file has no link property {name}.");
+        if (root.Field("Links")?.Items is { Count: > 0 }) throw Refused($"deleting link property {name} in a model with link objects; no save shows their properties renumbered");
+        list.RemoveAt(p);
+        Recount("LinkProperties");
+    }
+
     /// <summary>A nonlinear type's effective stiffness and damping, U1 to R3, in the bytes after the notes (P1: CPM-SLRUB
     /// 1111, 222, 223 and 0, 0.011, 0.012; CPM-SLDMP 777 and 5.5), each a list of six (01 06000000) starting 5 bytes before.</summary>
     internal const int LinkEffectiveKAt = 70, LinkEffectiveCAt = 123;

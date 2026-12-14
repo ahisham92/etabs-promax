@@ -121,6 +121,9 @@ static class SdbCommandFixTests
                 Rows(DefineTables.SapJoistGeneral, "JST1", new Dictionary<string, object> { ["Material"] = steel, ["Color"] = "Cyan", ["JoistType"] = "Standard", ["Depth"] = "0.254", ["UnitWt"] = "0.0074", ["AnalysisI33"] = "1.2E-05" });
                 Rows(DefineTables.SapJoistData, "JST1", new Dictionary<string, object> { ["SpanLength"] = "2.438", ["TLCap"] = "0.8178123861623813", ["LLDeflCap"] = "0.8178123861623813", ["I33"] = "8.2E-06" });
                 Rows(DefineTables.SapFrameGeneral, "JST1", new Dictionary<string, object> { ["Shape"] = "Joist" });
+                // Envelope, as P4 saved CPM-JENV (2026-12-14): capacities and spans in table 10, no table 11 rows.
+                Rows(DefineTables.SapJoistGeneral, "CPM-JENV", new Dictionary<string, object> { ["Material"] = steel, ["Color"] = "Green", ["JoistType"] = "Envelope", ["Depth"] = "0.254", ["UnitWt"] = "0.0074", ["AnalysisI33"] = "1.2E-05", ["MomCap"] = "1.9782494129114956", ["ShearCap"] = "0.8973502491557301", ["MinSpan"] = "2.438", ["MaxSpan"] = "4.876" });
+                Rows(DefineTables.SapFrameGeneral, "CPM-JENV", new Dictionary<string, object> { ["Shape"] = "Joist" });
                 var said = engine.SaveIntoOpenedFile() ?? "";
                 Check(said.StartsWith("Saved", StringComparison.Ordinal), said);
                 var back = CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(work)).Text);
@@ -141,6 +144,9 @@ static class SdbCommandFixTests
                 Check(Show("FRAME SECTION PROPERTIES 11 - STEEL JOIST DATA", "JST1") == "SectionName=JST1 SpanLength=2.438 TLCap=0.8178123861623813 LLDeflCap=0.8178123861623813 I33=8.2E-06",
                     "JST1's capacity row: " + Show("FRAME SECTION PROPERTIES 11 - STEEL JOIST DATA", "JST1"));
                 Check(!back.ContainsKey("FRAME SECTION PROPERTIES 13 - TIME DEPENDENT") || Show("FRAME SECTION PROPERTIES 13 - TIME DEPENDENT", "JST1") == "", "a joist has no time-dependent row, as JST1");
+                Check(Show("FRAME SECTION PROPERTIES 10 - STEEL JOIST GENERAL", "CPM-JENV") == $"SectionName=CPM-JENV Material={steel} Color=Green JoistType=Envelope Depth=0.254 UnitWt=0.0074 AnalysisI33=1.2E-05 MomCap=1.9782494129114956 ShearCap=0.8973502491557301 MinSpan=2.438 MaxSpan=4.876",
+                    "CPM-JENV's joist row: " + Show("FRAME SECTION PROPERTIES 10 - STEEL JOIST GENERAL", "CPM-JENV"));
+                Check(Show("FRAME SECTION PROPERTIES 11 - STEEL JOIST DATA", "CPM-JENV") == "", "an envelope joist has no capacity rows");
             }
             finally { File.Delete(work); }
         });

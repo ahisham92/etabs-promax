@@ -95,13 +95,21 @@ public static partial class EdbSave
             var got = names.Areas.TryGetValue((a.Label, a.Story), out var unique) ? EdbEdits.EdgeMomentReleasesOf(file, unique) : [];
             if (!want.SequenceEqual(got)) said.Add($"area {a.Label} at {a.Story}: edge releases read back on edges {string.Join(" ", got)}, the Engine has {string.Join(" ", want)}");
         }
-        const string fileOnly = "only in the file: ";
-        bool Own(string d)
+        const string fileOnly = "only in the file: ", engineOnly = "only in the Engine: ";
+        // The file says the panel zone on the joint's POINTASSIGN line, beside its other words (INCLUDEINANALYSISMESH on
+        // the run copy's joint 546): that line without PANELZONE "PZone2" is the Engine's line, or nothing when it is alone.
+        var kept = new List<string>(differ);
+        foreach (var d in differ.Where(d => d.StartsWith(fileOnly, StringComparison.Ordinal)))
         {
-            if (!d.StartsWith(fileOnly, StringComparison.Ordinal)) return false;
             var t = E2kText.Tokenize(d[fileOnly.Length..]);
-            return t.Count >= 2 && (t[0] == "PANELZONE" && own.Contains("PANELZONE " + t[1]) || t.Count >= 5 && own.Contains(string.Join(" ", t.Take(5))));
+            if (t.Count >= 2 && t[0] == "PANELZONE" && own.Contains("PANELZONE " + t[1])) { kept.Remove(d); continue; }
+            var at = t.IndexOf("PANELZONE");
+            if (t.Count < 5 || t[0] != "POINTASSIGN" || at < 3 || at + 1 >= t.Count || !own.Contains($"POINTASSIGN {t[1]} {t[2]} PANELZONE {t[at + 1]}")) continue;
+            var rest = t.Take(at).Concat(t.Skip(at + 2)).ToList();
+            if (rest.Count == 3) { kept.Remove(d); continue; }
+            var twin = kept.FirstOrDefault(x => x.StartsWith(engineOnly, StringComparison.Ordinal) && E2kText.Tokenize(x[engineOnly.Length..]).SequenceEqual(rest));
+            if (twin is not null) { kept.Remove(d); kept.Remove(twin); }
         }
-        return [.. differ.Where(d => !Own(d)), .. said];
+        return [.. kept, .. said];
     }
 }

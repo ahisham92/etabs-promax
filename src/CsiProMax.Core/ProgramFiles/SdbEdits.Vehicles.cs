@@ -1,0 +1,65 @@
+using static CsiProMax.ProgramFiles.RecordLayouts;
+
+namespace CsiProMax.ProgramFiles;
+
+/// <summary>Standard vehicles (Define > Bridge Loads > Vehicles), from SAP2000 26.3's own save P1 (pc-captures/tonight,
+/// 2026-12-14: P1b added HL-93K "CPM-HL93", scale 1, through the "Vehicles 1 - Standard" table on P01). SAP2000 kept the
+/// vehicle (S_Vehicle, its axles in the model's units) and made a vehicle class of the same name with it at scale 1.</summary>
+public sealed partial class SdbEdits
+{
+    static readonly byte[] VehicleSeed = Convert.FromHexString("0109535F56656869636C65050000000843504D2D484C393306484C2D39334B0008000000000000000000000000000000010101000000000000000000000000000000000100000001000000000000000000F03F000000000000F03F0000010400000001040000000104535F57440100000001000000A6E850F7437AEE3FA3B4ED6AA8070D400300000002000000FCA9F1D24D620840FCCBEEC9C342FD3F000000000000000000000000000000000104535F57440100000003000000A6E850F7437AEE3FA3B4ED6AA8072D400300000002000000FCA9F1D24D620840FCCBEEC9C342FD3FFDF675E09C111140FDF675E09C1111400104535F57440100000004000000A6E850F7437AEE3FA3B4ED6AA8072D400300000002000000FCA9F1D24D620840FCCBEEC9C342FD3FFDF675E09C1111407D3F355EBA4922400104535F57440100000002000000A6E850F7437AEE3F00000000000000000300000002000000FCA9F1D24D620840FCCBEEC9C342FD3F0000000000000000000000000000000000000000000000000108535F43757276654D010000000000000000000108535F43757276654D0100000000000000000000000000000000F03FFD87F4DBD781D33FFD87F4DBD781E33F0000000000000F50726F6772616D2044656661756C74000000000000F03F000000000000F03F000000000000F03F01000000010000000000000000000000000000000000000000000000F03F00000000000000000000000000003440000000000000F03F000000000000000001000000010000000101000000000000000000D03F01010000000000000000000000000000000000D03F000000000000D03F000000000000000009000000");
+    static readonly byte[] VehicleClassSeed = Convert.FromHexString("0108535F56436C617373010000000843504D2D484C393300010100000001010000000104535F56430100000001000000000000000000F03F");
+
+    /// <summary>P1's units (StartUp field 0): 12 is Tonf, m, C. The axle loads and spacings are kept in the model's units,
+    /// and no save shows them in another unit, so a model in other units is refused.</summary>
+    const long VehicleUnits = 12;
+
+    /// <summary>Whether a vehicle record's bytes after its name and type are P1's HL-93K at scale 1 (the seed's header,
+    /// name and type take its first 31 bytes).</summary>
+    internal static bool IsSeedVehicle(Value v) => v.Field("Type")?.Text == "HL-93K" && v.Items?[^1].Bytes is { } b && b.AsSpan().SequenceEqual(VehicleSeed.AsSpan(31));
+
+    /// <summary>Adds standard vehicle HL-93K at scale 1 and SAP2000's class of the same name holding it (P1).</summary>
+    public void AddStandardVehicle(string name, string type, double scale)
+    {
+        Unlocked();
+        if (type != "HL-93K" || Math.Abs(scale - 1) > 1e-12) throw Refused($"vehicle {name}: {type} at scale {scale}; only HL-93K at scale 1 is in the saves (P1)");
+        if (root.Field("StartUp")?.Items?[0].Number != VehicleUnits) throw Refused($"vehicle {name} in a model whose units are not Tonf, m (the save's), since its axle loads are kept in the model's units");
+        var misc = root.Field("BridgeMisc");
+        var vehicles = misc?.Field("Vehicles") ?? throw NoTemplate("the vehicles' place");
+        var classes = misc.Field("VehicleClasses") ?? throw NoTemplate("the vehicle classes' place");
+        vehicles.Items ??= [];
+        classes.Items ??= [];
+        if (vehicles.Items.Any(v => v.Field("Name")?.Text == name) || classes.Items.Any(c => c.Field("Name")?.Text == name))
+            throw new InvalidDataException($"The model already has a vehicle or vehicle class {name}.");
+        var v = Model.Layouts.ReadRecord(VehicleSeed, Model.Version);
+        SetText(v.Field("Name")!, name);
+        vehicles.Items.Add(v);
+        Count(vehicles);
+        var c = Model.Layouts.ReadRecord(VehicleClassSeed, Model.Version);
+        SetText(c.Field("Name")!, name);
+        c.Field("Vehicles")!.Items![0].Field("Vehicle")!.Number = vehicles.Items.Count;
+        classes.Items.Add(c);
+        Count(classes);
+    }
+
+    /// <summary>Deletes a vehicle with the class of its name that holds only it (as AddStandardVehicle made them). Classes
+    /// and moving cases name them by place, and no save shows those renumbered, so only the last vehicle and the last
+    /// class are taken out; any other is refused.</summary>
+    public void DeleteVehicle(string name)
+    {
+        Unlocked();
+        var misc = root.Field("BridgeMisc");
+        var vehicles = misc?.Field("Vehicles")?.Items ?? throw new InvalidDataException($"The file has no vehicle {name}.");
+        var classes = misc!.Field("VehicleClasses")?.Items ?? [];
+        if (vehicles.Count == 0 || vehicles[^1].Field("Name")?.Text != name) throw Refused($"deleting vehicle {name}, which is not the last vehicle; no save shows the classes' vehicle places renumbered");
+        if (classes.Count == 0 || classes[^1].Field("Name")?.Text != name || classes[^1].Field("Vehicles")?.Items is not { Count: 1 }
+            || classes.Take(classes.Count - 1).Any(c => (c.Field("Vehicles")?.Items ?? []).Any(v => v.Field("Vehicle")?.Number == vehicles.Count)))
+            throw Refused($"deleting vehicle {name}, which another vehicle class holds");
+        if ((root.Field("LoadCases")?.Items ?? []).Count > 0 && References(root.Field("LoadCases")!, classes.Count, "VehicleClass"))
+            throw Refused($"deleting vehicle {name}, whose class a moving load case uses");
+        vehicles.RemoveAt(vehicles.Count - 1);
+        Count(misc.Field("Vehicles")!);
+        classes.RemoveAt(classes.Count - 1);
+        Count(misc.Field("VehicleClasses")!);
+    }
+}

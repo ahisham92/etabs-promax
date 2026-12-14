@@ -773,13 +773,20 @@ public sealed partial class SdbEdits
 
     /// <summary>Sets an isotropic material's E, Poisson's ratio and thermal coefficient, as PropMaterial.SetMPIsotropic
     /// does (n001 steel, n006 concrete, n010 library 4000Psi): SAP2000 writes the first direction's E and A only and
-    /// leaves G as it was. Every save kept the ratio it had, so a new ratio is refused (what G would get is not shown).</summary>
+    /// leaves G as it was. A new ratio writes U and G = E / (2 (1 + U)) (P1, 2026-12-14).</summary>
     public void SetMaterialIsotropic(string name, double e, double u, double a)
     {
         var m = MaterialNamed(name);
         if (m.Field("Type")?.Number is not (1 or 2)) throw Refused($"SetMPIsotropic on a material of type {m.Field("Type")?.Number}; the saves had steel and concrete");
         var t0 = MaterialTemperature(m);
-        if (t0.Field("U")!.Items![0].Double != u) throw Refused($"a new Poisson's ratio for {name}; the saves kept the ratio, so what G becomes is not known");
+        // A new ratio: tonight's P1 save (2026-12-14) made CPM-C40 with SetMPIsotropic E 3100000, U 0.25 and SAP2000 kept
+        // G12 1240000, E / (2 (1 + U)) exactly; so U and G are written together.
+        if (t0.Field("U")!.Items![0].Double != u)
+        {
+            if (!(u > -1 && u < 0.5)) throw new ArgumentException($"Poisson's ratio {u} of {name} is not between -1 and 0.5.");
+            SetDouble(t0.Field("U")!.Items![0], u);
+            SetDouble(t0.Field("G")!.Items![0], e / (2 * (1 + u)));
+        }
         SetDouble(t0.Field("E")!.Items![0], e);
         SetDouble(t0.Field("A")!.Items![0], a);
     }
@@ -1988,6 +1995,39 @@ public sealed partial class SdbEdits
         Append("JointForceLoads", r, "Point", place, "a joint force", atEnd: true);
     }
 
+    /// <summary>A joint ground displacement in the global system, as PointObj.SetLoadDispl does (P1, pc-captures/tonight
+    /// 2026-12-14: joint 52 DEAD U3 -0.01): the six values, and the eight bytes after them as the save had them.</summary>
+    public void AddJointGroundDisplacement(string joint, string pattern, double[] values)
+    {
+        if (values.Length != 6) throw new ArgumentException("A ground displacement is six values: U1 U2 U3 R1 R2 R3.");
+        Unlocked();
+        var r = Blank("TYJGDLoad", 1);
+        r.Items![0].Number = 1;
+        var place = PointPlace(joint);
+        r.Field("Point")!.Number = place;
+        r.Field("Pattern")!.Number = PatternPlace1(pattern);
+        SetDoubles(r.Field("Values")!, values);
+        r.Items[^1].Bytes = [1, 0, 0, 0, 0, 0, 0, 0];
+        Append("JointGroundDisplacements", r, "Point", place, "a joint ground displacement");
+    }
+
+    /// <summary>A frame gravity load in the global system, as FrameObj.SetLoadGravity does (P1: frame 213 DEAD,
+    /// MultiplierZ -1): the system field 1 and the next int 0, as the save had them.</summary>
+    public void AddFrameGravity(string frame, string pattern, double x, double y, double z)
+    {
+        Unlocked();
+        var r = Blank("TYGLoad", 1);
+        r.Items![0].Number = 1;
+        var place = FramePlace(frame);
+        r.Field("Frame")!.Number = place;
+        r.Field("Pattern")!.Number = PatternPlace1(pattern);
+        r.Field("CoordSys")!.Number = 1;
+        SetDouble(r.Field("X")!, x);
+        SetDouble(r.Field("Y")!, y);
+        SetDouble(r.Field("Z")!, z);
+        Append("FrameGravityLoads", r, "Frame", place, "a frame gravity load");
+    }
+
     /// <summary>The joint force record of a joint in a pattern, in the global system, with these six values (as the file's
     /// table gives them), or a refusal naming it.</summary>
     Value JointForce(string joint, string pattern, double[] was)
@@ -2851,6 +2891,9 @@ public sealed partial class SdbEdits
         var frames = List("Frames");
         var frame = Find(frames, FName, name, "frame", "S_LINEOBJECTS", 4);
         var place = frames.IndexOf(frame) + 1;
+        // Gravity loads name their frame by place; no save shows one renumbered or deleted with its frame.
+        if ((root.Field("FrameGravityLoads")?.Items ?? []).Any(r => r.Field("Frame")?.Number >= place))
+            throw Refused($"deleting frame {name} at or before a frame with a gravity load; no SAP2000 26.3 save shows those renumbered");
         var hinges = HingeList();
         if (hinges.Count != frames.Count) throw NoTemplate("a hinge assignment for every frame");
         var ends = new[] { frame.Items![FJointI].Number, frame.Items[FJointJ].Number };
@@ -2935,6 +2978,7 @@ public sealed partial class SdbEdits
             if (restraints.Count == 0) { rl.Items = null; rl.Rows = rl.Columns = 0; } else Count(rl);
         }
         foreach (var r in root.Field("JointForceLoads")?.Items ?? []) Down(r.Field("Point"));
+        foreach (var r in root.Field("JointGroundDisplacements")?.Items ?? []) Down(r.Field("Point"));
         foreach (var g in root.Field("Groups")?.Items ?? [])
             if (g.Items?[GroupObjects(JointObject)].Items is [var n, { Items: { } l } holder])
             {
@@ -3282,13 +3326,15 @@ public sealed partial class SdbEdits
     /// record in the joist list (material, type 1 Standard, depth, unit weight, analysis I33, colour, the shortest and longest
     /// span and the capacity per span). The section record keeps the copied section's material place, as JST1 kept FSEC1's;
     /// the joist record holds the joist's own.</summary>
-    public void AddJoistSection(string name, string material, double depth, double unitWeight, double analysisI33, IReadOnlyList<JoistCapacity> capacities, long color = 16776960)
+    public void AddJoistSection(string name, string material, double depth, double unitWeight, double analysisI33, IReadOnlyList<JoistCapacity> capacities, long color = 16776960,
+        (double MomCap, double ShearCap, double MinSpan, double MaxSpan)? envelope = null)
     {
         Unlocked();
         var sections = List("FrameSections");
         if (sections.Any(s => s.Field("Name")?.Text == name)) throw Refused($"a second frame section named {name}");
         if (depth <= 0 || unitWeight < 0 || analysisI33 <= 0) throw Refused($"a joist {N(depth)} deep of unit weight {N(unitWeight)} and I33 {N(analysisI33)}");
-        if (capacities.Count == 0 || capacities.Any(c => c.SpanLength <= 0)) throw Refused($"joist {name} with no span in its capacity table");
+        if (envelope is null && (capacities.Count == 0 || capacities.Any(c => c.SpanLength <= 0))) throw Refused($"joist {name} with no span in its capacity table");
+        if (envelope is { } ev && (ev.MinSpan <= 0 || ev.MaxSpan < ev.MinSpan)) throw Refused($"envelope joist {name} with spans {N(ev.MinSpan)} to {N(ev.MaxSpan)}");
         var mat = List("Materials").FindIndex(m => m.Field("Name")?.Text == material);
         if (mat < 0) throw new InvalidDataException($"The model has no material {material}.");
         if (Model.Layouts.Of("JOISTDATAARRAY", 1, Model.Version) is null || Model.Layouts.Of("JOISTCAPACITYARRAY", 1, Model.Version) is null)
@@ -3325,12 +3371,26 @@ public sealed partial class SdbEdits
         var j = joist.Items!;
         SetText(joist.Field("Name")!, name);
         joist.Field("Material")!.Number = mat + 1;
-        joist.Field("JoistType")!.Number = 1;
+        // Envelope (P4 CPM-JENV): type 2, its capacities and spans, no capacity list (NumCapacities 0).
+        joist.Field("JoistType")!.Number = envelope is null ? 1 : 2;
         SetDouble(joist.Field("Depth")!, depth);
         SetDouble(joist.Field("UnitWt")!, unitWeight);
         j[6].Number = 1;
         joist.Field("Color")!.Number = color;
         SetDouble(joist.Field("AnalysisI33")!, analysisI33);
+        if (envelope is { } env)
+        {
+            SetDouble(joist.Field("MinSpan")!, env.MinSpan);
+            SetDouble(joist.Field("MaxSpan")!, env.MaxSpan);
+            SetDouble(joist.Field("MomCap")!, env.MomCap);
+            SetDouble(joist.Field("ShearCap")!, env.ShearCap);
+            j[^1].Number = 1;
+            sections.Add(section);
+            Recount("FrameSections");
+            List("Joists", create: true).Add(joist);
+            Recount("Joists");
+            return;
+        }
         SetDouble(joist.Field("MinSpan")!, capacities.Min(c => c.SpanLength));
         SetDouble(joist.Field("MaxSpan")!, capacities.Max(c => c.SpanLength));
         joist.Field("NumCapacities")!.Number = capacities.Count;
@@ -3425,7 +3485,7 @@ public sealed partial class SdbEdits
             }
         }
         foreach (var list in new[] { "LoadCases", "FrameDistributedLoads", "AreaUniformLoads" }) if (root.Field(list) is { } l) Collect(l);
-        foreach (var l in root.Field("JointForceLoads")?.Items ?? [])
+        foreach (var l in new[] { "JointForceLoads", "JointGroundDisplacements", "FrameGravityLoads" }.SelectMany(n => root.Field(n)?.Items ?? []))
             if (l.Field("Pattern") is { Kind: Kind.Int32 } f) places.Add(f);
         foreach (var (list, at) in new[] { ("FramePointLoads", 1), ("FrameTemperatureLoads", 2) })
             foreach (var l in root.Field(list)?.Items ?? [])
@@ -3484,7 +3544,7 @@ public sealed partial class SdbEdits
         }
         foreach (var list in new[] { "LoadCases", "FrameDistributedLoads", "AreaUniformLoads" }) if (root.Field(list) is { } l) Renumber(l);
         // Joint forces name their pattern in "Pattern"; frame point loads in their 2nd field, temperature loads in their 3rd.
-        foreach (var l in root.Field("JointForceLoads")?.Items ?? [])
+        foreach (var l in new[] { "JointForceLoads", "JointGroundDisplacements", "FrameGravityLoads" }.SelectMany(n => root.Field(n)?.Items ?? []))
             if (l.Field("Pattern") is { Kind: Kind.Int32 } f && f.Number >= 2) f.Number++;
         foreach (var (list, at) in new[] { ("FramePointLoads", 1), ("FrameTemperatureLoads", 2) })
             foreach (var l in root.Field(list)?.Items ?? [])

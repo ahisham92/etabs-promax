@@ -739,6 +739,14 @@ public static class PropertyDefs
         foreach (var r in m.Passthrough.Where(r => r.Heading == LinkHeading))
             r.Lines.RemoveAll(l => Tokenize(l) is { Count: >= 2 } t && t[0] == "LINKPROP" && Unquote(t[1]) == name);
         m.Passthrough.RemoveAll(r => r.Heading == LinkHeading && r.Lines.Count == 0);
+        // A link read from SAP2000's own rows (a .SDB or .s2k model) goes from those rows too: left there, a deleted link
+        // stayed in the tables and was never deleted from the file (define_link delete on P01, 0.4.115 rerun 2026-12-14).
+        if (m.DefinitionTables is { } t)
+            foreach (var key in t.Keys.Where(k => k.StartsWith("Link Property Definitions ", StringComparison.OrdinalIgnoreCase)).ToList())
+            {
+                t[key].RemoveAll(r => r.GetValueOrDefault("Link") == name);
+                if (t[key].Count == 0) t.Remove(key);
+            }
     }
 
     // ---- frame hinges ----

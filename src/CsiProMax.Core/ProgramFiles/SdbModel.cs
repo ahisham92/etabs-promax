@@ -220,6 +220,7 @@ public static class SdbModel
             TendonSections();
             CableSections();
             Lanes();
+            Vehicles();
             Areas();
             SolidObjects();
             ObjectModifiers();
@@ -229,6 +230,7 @@ public static class SdbModel
             ComboOptions();
             MassSource();
             JointLoads();
+            GroundDisplacementsAndGravity();
             FrameLoads();
             FramePointAndTemperatureLoads();
             AreaLoads();
@@ -1011,10 +1013,13 @@ public static class SdbModel
                 Add(row, "SectionName", name, from + ".Name");
                 Add(row, "Material", Name(materials, j.Field("Material")!.Number, $"Joist {name}'s material"), from + ".Material -> Materials");
                 Add(row, "Color", Color($"Joist {name}", j.Field("Color")!.Number), from + ".Color");
-                Add(row, "JoistType", Word($"Joist {name} type", j.Field("JoistType")!.Number, (1, "Standard")), from + ".JoistType");
+                // 2: Envelope (P4 CPM-JENV, 2026-12-14), with its capacities and spans in this row and no table 11 rows.
+                var envelope = j.Field("JoistType")!.Number == 2;
+                Add(row, "JoistType", Word($"Joist {name} type", j.Field("JoistType")!.Number, (1, "Standard"), (2, "Envelope")), from + ".JoistType");
                 Add(row, "Depth", N(j.Field("Depth")!.Double), from + ".Depth");
                 Add(row, "UnitWt", N(j.Field("UnitWt")!.Double), from + ".UnitWt");
                 Add(row, "AnalysisI33", N(j.Field("AnalysisI33")!.Double), from + ".AnalysisI33");
+                if (envelope) foreach (var f in new[] { "MomCap", "ShearCap", "MinSpan", "MaxSpan" }) Add(row, f, N(j.Field(f)!.Double), $"{from}.{f}");
                 var caps = List(j, "Capacities");
                 for (var k = 0; k < caps.Count; k++)
                 {
@@ -1213,6 +1218,38 @@ public static class SdbModel
                 for (var k = 0; k < keys.Length && k < mods.Count; k++) Add(row, keys[k], N(mods[k].Double), $"{from}.Modifiers[{k}]");
                 if (c.Field("Guid")!.Text is { Length: > 0 } guid) Add(row, "GUID", guid, from + ".Guid");
                 if (c.Field("Notes")!.Text is { Length: > 0 } note && note != "~NothingString~") Add(row, "Notes", note, from + ".Notes");
+            }
+        }
+
+        /// <summary>Vehicles and vehicle classes (P1, pc-captures/tonight 2026-12-14): a standard vehicle by its type, with
+        /// scale 1 when its record is the save's HL-93K; a class lists its vehicles by place, each with its scale.</summary>
+        void Vehicles()
+        {
+            var misc = model.Field("BridgeMisc");
+            var vehicles = misc?.Field("Vehicles")?.Items ?? [];
+            for (var i = 0; i < vehicles.Count; i++)
+            {
+                var v = vehicles[i];
+                var type = v.Field("Type")!.Text;
+                if (type == "GEN") continue; // a general vehicle's axles are not read yet (P2 holds one)
+                var row = Row("VEHICLES 1 - STANDARD VEHICLES");
+                Add(row, "VehName", v.Field("Name")!.Text, $"BridgeMisc.Vehicles[{i}].Name");
+                Add(row, "Type", type, $"BridgeMisc.Vehicles[{i}].Type");
+                if (SdbEdits.IsSeedVehicle(v)) Add(row, "ScaleFactor", "1", $"BridgeMisc.Vehicles[{i}] as P1's HL-93K");
+            }
+            var classes = misc?.Field("VehicleClasses")?.Items ?? [];
+            for (var i = 0; i < classes.Count; i++)
+            {
+                var items = classes[i].Field("Vehicles")?.Items ?? [];
+                for (var k = 0; k < items.Count; k++)
+                {
+                    var from = $"BridgeMisc.VehicleClasses[{i}].Vehicles[{k}]";
+                    var place = items[k].Field("Vehicle")!.Number;
+                    var row = Row("VEHICLES 4 - VEHICLE CLASSES");
+                    Add(row, "VehClass", classes[i].Field("Name")!.Text, $"BridgeMisc.VehicleClasses[{i}].Name");
+                    Add(row, "VehName", place >= 1 && place <= vehicles.Count ? vehicles[(int)place - 1].Field("Name")!.Text : throw new InvalidDataException($"A vehicle class names vehicle {place}, which is not in the file."), from + ".Vehicle -> Vehicles");
+                    Add(row, "ScaleFactor", N(items[k].Field("Scale")!.Double), from + ".Scale");
+                }
             }
         }
 
@@ -1697,6 +1734,38 @@ public static class SdbModel
                 var values = List(l, "Values");
                 for (var k = 0; k < keys.Length && k < values.Count; k++) Add(row, keys[k], N(values[k].Double), $"{from}.Values[{k}]");
                 Add(row, "GUID", l.Field("Guid")!.Text, from + ".Guid");
+            }
+        }
+
+        /// <summary>Joint ground displacements (TYJGDLoad) and frame gravity loads (TYGLoad), as SAP2000 26.3 saved them in
+        /// P1 (pc-captures/tonight, 2026-12-14: joint 52 DEAD U3 -0.01; frame 213 DEAD MultiplierZ -1), both in GLOBAL.</summary>
+        void GroundDisplacementsAndGravity()
+        {
+            var disps = List(model, "JointGroundDisplacements");
+            string[] keys = ["U1", "U2", "U3", "R1", "R2", "R3"];
+            for (var i = 0; i < disps.Count; i++)
+            {
+                var l = disps[i];
+                var from = $"JointGroundDisplacements[{i}]";
+                var row = Row("JOINT LOADS - GROUND DISPLACEMENT");
+                Add(row, "Joint", Object(points, l.Field("Point")!.Number, "A ground displacement's joint"), from + ".Point -> Points");
+                Add(row, "LoadPat", Name(patterns, l.Field("Pattern")!.Number, "A ground displacement's pattern"), from + ".Pattern -> LoadPatterns");
+                Add(row, "CoordSys", Word("Ground displacement system", l.Field("CoordSys")!.Number, (0, "GLOBAL")), from + ".CoordSys");
+                var values = List(l, "Values");
+                for (var k = 0; k < keys.Length && k < values.Count; k++) Add(row, keys[k], N(values[k].Double), $"{from}.Values[{k}]");
+            }
+            var gravity = List(model, "FrameGravityLoads");
+            for (var i = 0; i < gravity.Count; i++)
+            {
+                var l = gravity[i];
+                var from = $"FrameGravityLoads[{i}]";
+                var row = Row("FRAME LOADS - GRAVITY");
+                Add(row, "Frame", Object(frames, l.Field("Frame")!.Number, "A gravity load's frame"), from + ".Frame -> Frames");
+                Add(row, "LoadPat", Name(patterns, l.Field("Pattern")!.Number, "A gravity load's pattern"), from + ".Pattern -> LoadPatterns");
+                Add(row, "CoordSys", Word("Gravity load system", l.Field("CoordSys")!.Number, (1, "GLOBAL")), from + ".CoordSys");
+                Add(row, "MultiplierX", N(l.Field("X")!.Double), from + ".X");
+                Add(row, "MultiplierY", N(l.Field("Y")!.Double), from + ".Y");
+                Add(row, "MultiplierZ", N(l.Field("Z")!.Double), from + ".Z");
             }
         }
 

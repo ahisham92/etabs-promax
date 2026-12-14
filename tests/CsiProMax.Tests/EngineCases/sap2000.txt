@@ -132,7 +132,7 @@ define_mass_source lump	define_mass_source|{"elements":true,"loads":[{"pattern":
 define_mass_source move	NOTIN|define_mass_source|{"elements":true,"loads":[{"pattern":"{PATTERN}","factor":0.25}],"move":true}|SAP2000's mass source has no|SAP2000's mass source has no vertical or moved-mass options (Define > Mass Source in SAP2000 26.3 has elements, added mass and load patterns only)
 define_mass_source move_x	define_mass_source|{"elements":true,"loads":[{"pattern":"{PATTERN}","factor":0.25}],"move_x":1}
 define_mass_source move_y	define_mass_source|{"elements":true,"loads":[{"pattern":"{PATTERN}","factor":0.25}],"move_y":1}
-define_material poisson	define_material|{"name":"CPM-C40","fc":40000,"elastic_modulus":35000000,"poisson":1}
+define_material poisson	define_material|{"name":"CPM-C40","fc":40000,"elastic_modulus":35000000,"poisson":0.25}
 define_material_data was	define_material_data|{"name":"CPM-MW1","type":"Steel","grade":"CPM-MW1","values":{"WEIGHTPERVOLUME":77,"E":210000000,"U":0.3,"FY":355000,"FU":510000}};;SAVE;;define_material_data|{"name":"CPM-MW2","type":"Steel","grade":"CPM-MW1","values":{"WEIGHTPERVOLUME":77,"E":210000000,"U":0.3,"FY":355000,"FU":510000},"was":"CPM-MW1"}
 define_moving_case assignments[].scale	define_lane|{"name":"CPM-LANE","frames":["{BEAM}"],"offset":0,"width":3};;define_vehicle|{"name":"CPM-HL","standard":"HL-93K"};;define_vehicle_class|{"name":"CPM-CLASS","vehicles":[{"vehicle":"CPM-HL"}]};;define_moving_case|{"name":"CPM-MOVE","assignments":[{"class":"CPM-CLASS","lanes":["CPM-LANE"],"scale":1.2}]}
 define_moving_case assignments[].min_loaded	define_lane|{"name":"CPM-LANE","frames":["{BEAM}"],"offset":0,"width":3};;define_vehicle|{"name":"CPM-HL","standard":"HL-93K"};;define_vehicle_class|{"name":"CPM-CLASS","vehicles":[{"vehicle":"CPM-HL"}]};;define_moving_case|{"name":"CPM-MOVE","assignments":[{"class":"CPM-CLASS","lanes":["CPM-LANE"],"min_loaded":1}]}
@@ -271,7 +271,7 @@ find_instabilities most	find_instabilities|{"most":1}
 general_reference_line coord_sys	general_reference_line|{"name":"CPM-GRL","points":[[0,0],[6,0]],"coord_sys":"CPM-OPT503"}
 general_reference_line max_segment_length	general_reference_line|{"name":"CPM-GRL","points":[[0,0],[6,0]],"max_segment_length":1}
 general_reference_line max_angle	general_reference_line|{"name":"CPM-GRL","points":[[0,0],[6,0]],"max_angle":1}
-general_reference_line color	general_reference_line|{"name":"CPM-GRL","points":[[0,0],[6,0]],"color":"CPM-OPT506"}
+general_reference_line color	general_reference_line|{"name":"CPM-GRL","points":[[0,0],[6,0]],"color":"Green"}
 general_reference_line visible	general_reference_line|{"name":"CPM-GRL","points":[[0,0],[6,0]],"visible":true}
 general_reference_line delete	general_reference_line|{"name":"CPM-GRL","points":[[{X},{Y}],[{X+6},{Y}]]};;SAVE;;general_reference_line|{"name":"CPM-GRL","delete":true}
 import_tables_excel data	export_tables_excel|{"name":"CPM import","folder":"/tmp/cpm-cases","tables":["Story Definitions"]};;import_tables_excel|{"data":"{BASE:/tmp/cpm-cases/CPM import.xlsx}","file_name":"CPM import.xlsx"}
