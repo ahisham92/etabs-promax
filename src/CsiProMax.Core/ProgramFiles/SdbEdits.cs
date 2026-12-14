@@ -157,7 +157,8 @@ public sealed partial class SdbEdits
         foreach (var m in List("Materials"))
         {
             if (m.Field("Type")?.Number is not (6 or 7) || m.Field("Temperatures")?.Items is not { } temps) continue;
-            foreach (var t in temps)
+            // A temperature-dependent material's other temperatures, each in its own block (P4 save, 2026-12-14).
+            foreach (var t in temps.Concat((m.Field("MoreTemperatures")?.Items ?? []).Select(b => b.Field("MT")!)))
                 foreach (var (field, from) in new[] { ("E", 1), ("A", 1), ("G", 0), ("U", 0) })
                     if (t.Field(field)?.Items is { Count: >= 3 } list)
                         for (var i = from; i < 3; i++) SetDouble(list[i], 0);

@@ -676,16 +676,30 @@ public static class SdbModel
                 Add(row, "Color", Color($"Material {name}", m.Field("Color")!.Number), from + ".Color");
                 if (m.Field("Guid")!.Text is { Length: > 0 } guid) Add(row, "GUID", guid, from + ".Guid");
                 if (m.Field("Notes")!.Text is { Length: > 0 } note) Add(row, "Notes", note, from + ".Notes");
-                // The coupled model, for the type's table: 1 none, 2 von Mises, 3 modified Darwin-Pecknold (sap-vars v110 to v112).
-                var coupled = Word($"Material {name} coupled model", At(m, 22).Number, (1, "None"), (2, "Von Mises"), (3, "Modified Darwin-Pecknold"));
-
-                // One temperature only: a temperature-dependent material is not learnt yet.
+                // A temperature-dependent material (P4 save, 2026-12-14) keeps its whole block of properties once per
+                // temperature: the first in the record itself, the others in MoreTemperatures (S_Material@2's F/E). SAP2000
+                // lists the temperatures in table 01T and gives each block's rows with Temp, in the same order.
                 var temps = List(m, "Temperatures");
-                if (temps.Count != 1 || m.Field("MoreTemperatures")?.Items is { Count: > 0 }) { notes.Add($"Material {name} has {Math.Max(temps.Count, 1 + (m.Field("MoreTemperatures")?.Items?.Count ?? 0))} temperatures; its mechanical properties are left out."); continue; }
-                var t = temps[0];
-                var at = from + ".Temperatures[0]";
+                var more = m.Field("MoreTemperatures")?.Items ?? [];
+                if (temps.Count != 1) { notes.Add($"Material {name} has {temps.Count} temperatures in its first list; its mechanical properties are left out."); continue; }
+                var blocks = new List<(Value H, int Off, string HFrom, Value T, string At)> { (m, 0, from, temps[0], from + ".Temperatures[0]") };
+                for (var k = 0; k < more.Count; k++) blocks.Add((more[k], 10, $"{from}.MoreTemperatures[{k}]", more[k].Field("MT")!, $"{from}.MoreTemperatures[{k}].MT"));
+                var byTemp = m.Field("TempDepend")!.Number != 0;
+                if (byTemp)
+                    foreach (var bl in blocks)
+                    {
+                        var r = Row("MATERIAL PROPERTIES 01T - MATERIAL TEMPERATURES");
+                        Add(r, "Material", name, from + ".Name");
+                        Add(r, "Temp", N(bl.T.Field("Temperature")!.Double), bl.At + ".Temperature");
+                    }
+                foreach (var (h, off, hf, t, at) in blocks)
+                {
+                // The coupled model, for the type's table: 1 none, 2 von Mises, 3 modified Darwin-Pecknold (sap-vars v110 to v112).
+                var coupled = Word($"Material {name} coupled model", At(h, 22 - off).Number, (1, "None"), (2, "Von Mises"), (3, "Modified Darwin-Pecknold"));
+                void Temp(List<(string, string, string)> r) { if (byTemp) Add(r, "Temp", N(t.Field("Temperature")!.Double), at + ".Temperature"); }
                 var mech = Row("MATERIAL PROPERTIES 02 - BASIC MECHANICAL PROPERTIES");
                 Add(mech, "Material", name, from + ".Name");
+                Temp(mech);
                 Add(mech, "UnitWeight", N(t.Field("UnitWeight")!.Double), at + ".UnitWeight");
                 Add(mech, "UnitMass", N(t.Field("UnitMass")!.Double), at + ".UnitMass");
                 Add(mech, "E1", N(List(t, "E")[0].Double), at + ".E[0]");
@@ -706,24 +720,26 @@ public static class SdbModel
                 {
                     case 1:
                     {
-                        var s = m.Field("Steel")!;
-                        var sf = from + ".Steel";
+                        var s = h.Field("Steel")!;
+                        var sf = hf + ".Steel";
                         var r = Row("MATERIAL PROPERTIES 03A - STEEL DATA");
                         Add(r, "Material", name, from + ".Name");
+                        Temp(r);
                         foreach (var (k, f) in new[] { ("Fy", "Fy"), ("Fu", "Fu"), ("EffFy", "EffFy"), ("EffFu", "EffFu") }) Add(r, k, N(s.Field(f)!.Double), $"{sf}.{f}");
                         Add(r, "SSCurveOpt", Word("Steel stress-strain curve", s.Field("SSCurveOpt")!.Number, (1, "Simple")), sf + ".SSCurveOpt");
                         Add(r, "SSHysType", Word("Hysteresis", s.Field("SSHysType")!.Number, (1, "Kinematic")), sf + ".SSHysType");
                         foreach (var (k, f) in new[] { ("SHard", "StrainHardening"), ("SMax", "StrainMax"), ("SRup", "StrainRupture"), ("FinalSlope", "FinalSlope") }) Add(r, k, N(s.Field(f)!.Double), $"{sf}.{f}");
-                        Add(r, "CoupModType", coupled, from + ".22");
+                        Add(r, "CoupModType", coupled, hf + "." + (22 - off));
                         acceptance = s.Field("Acceptance"); accFrom = sf + ".Acceptance";
                         break;
                     }
                     case 2:
                     {
-                        var c = m.Field("Concrete")!;
-                        var cf = from + ".Concrete";
+                        var c = h.Field("Concrete")!;
+                        var cf = hf + ".Concrete";
                         var r = Row("MATERIAL PROPERTIES 03B - CONCRETE DATA");
                         Add(r, "Material", name, from + ".Name");
+                        Temp(r);
                         Add(r, "Fc", N(c.Field("Fc")!.Double), cf + ".Fc");
                         Add(r, "eFc", N(c.Field("EffFc")!.Double), cf + ".EffFc");
                         Add(r, "LtWtConc", Yes(c.Field("Lightweight")!.Number), cf + ".Lightweight");
@@ -734,7 +750,7 @@ public static class SdbModel
                         Add(r, "FinalSlope", N(c.Field("FinalSlope")!.Double), cf + ".FinalSlope");
                         Add(r, "FAngle", N(At(c, 23).Double), cf + ".23 (sap-vars v111)");
                         Add(r, "DAngle", N(At(c, 24).Double), cf + ".24 (sap-vars v111)");
-                        Add(r, "CoupModType", coupled, from + ".22");
+                        Add(r, "CoupModType", coupled, hf + "." + (22 - off));
                         // The concrete record has two acceptance criteria: the first is empty, the second is the one
                         // the export gives (its 41st field).
                         acceptance = At(c, 41); accFrom = cf + ".41";
@@ -742,10 +758,11 @@ public static class SdbModel
                     }
                     case 6:
                     {
-                        var s = m.Field("Rebar")!;
-                        var sf = from + ".Rebar";
+                        var s = h.Field("Rebar")!;
+                        var sf = hf + ".Rebar";
                         var r = Row("MATERIAL PROPERTIES 03E - REBAR DATA");
                         Add(r, "Material", name, from + ".Name");
+                        Temp(r);
                         foreach (var (k, f) in new[] { ("Fy", "Fy"), ("Fu", "Fu"), ("EffFy", "EffFy"), ("EffFu", "EffFu") }) Add(r, k, N(s.Field(f)!.Double), $"{sf}.{f}");
                         Add(r, "SSCurveOpt", Word("Rebar stress-strain curve", s.Field("SSCurveOpt")!.Number, (1, "Simple")), sf + ".SSCurveOpt");
                         Add(r, "SSHysType", Word("Hysteresis", s.Field("SSHysType")!.Number, (1, "Kinematic")), sf + ".SSHysType");
@@ -753,22 +770,23 @@ public static class SdbModel
                         Add(r, "SCap", N(s.Field("StrainCap")!.Double), sf + ".StrainCap");
                         Add(r, "FinalSlope", N(s.Field("FinalSlope")!.Double), sf + ".FinalSlope");
                         Add(r, "UseCTDef", Yes(s.Field("UseCaltransDef")!.Number), sf + ".UseCaltransDef");
-                        Add(r, "CoupModType", coupled, from + ".22");
+                        Add(r, "CoupModType", coupled, hf + "." + (22 - off));
                         acceptance = s.Field("Acceptance"); accFrom = sf + ".Acceptance";
                         break;
                     }
                     case 7:
                     {
-                        var s = m.Field("Tendon")!;
-                        var sf = from + ".Tendon";
+                        var s = h.Field("Tendon")!;
+                        var sf = hf + ".Tendon";
                         var r = Row("MATERIAL PROPERTIES 03F - TENDON DATA");
                         Add(r, "Material", name, from + ".Name");
+                        Temp(r);
                         Add(r, "Fy", N(s.Field("Fy")!.Double), sf + ".Fy");
                         Add(r, "Fu", N(s.Field("Fu")!.Double), sf + ".Fu");
                         Add(r, "SSCurveOpt", Word("Tendon stress-strain curve", s.Field("SSCurveOpt")!.Number, (2, "270 ksi")), sf + ".SSCurveOpt");
                         Add(r, "SSHysType", Word("Hysteresis", s.Field("SSHysType")!.Number, (1, "Kinematic")), sf + ".SSHysType");
                         Add(r, "FinalSlope", N(s.Field("FinalSlope")!.Double), sf + ".FinalSlope");
-                        Add(r, "CoupModType", coupled, from + ".22");
+                        Add(r, "CoupModType", coupled, hf + "." + (22 - off));
                         acceptance = s.Field("Acceptance"); accFrom = sf + ".Acceptance";
                         break;
                     }
@@ -777,12 +795,13 @@ public static class SdbModel
                         // Other (big test D19011: "Default Material" and "Unknown", both Takeda): the hysteresis is the
                         // whole number in bytes 4-7 of the first field (2, as concrete's Takeda). The two angles are 0
                         // on both, so which is which is not proven yet.
-                        var o = m.Field("Other")!;
-                        var of = from + ".Other";
+                        var o = h.Field("Other")!;
+                        var of = hf + ".Other";
                         var r = Row("MATERIAL PROPERTIES 03G - OTHER DATA");
                         Add(r, "Material", name, from + ".Name");
+                        Temp(r);
                         Add(r, "SSHysType", Word("Hysteresis", BitConverter.ToInt32(At(o, 0).Bytes, 4), (2, "Takeda")), of + ".0 bytes 4-7");
-                        Add(r, "CoupModType", coupled, from + ".22");
+                        Add(r, "CoupModType", coupled, hf + "." + (22 - off));
                         acceptance = o.Field("Acceptance"); accFrom = of + ".Acceptance";
                         break;
                     }
@@ -791,41 +810,43 @@ public static class SdbModel
                 // Coupled von Mises: the yield stress (the material record's 33rd field, 0-based); the export lists it for steel,
                 // rebar and tendon, not for concrete.
                 // A steel, rebar or tendon material whose coupled model is none has no row (sap-vars v110, v112).
-                if (type is 1 or 6 or 7 && At(m, 22).Number == 2)
+                if (type is 1 or 6 or 7 && At(h, 22 - off).Number == 2)
                 {
                     var r = Row("MATERIAL PROPERTIES 03J - COUPLED NONLINEAR VON MISES DATA");
                     Add(r, "Material", name, from + ".Name");
                     // The yield stress shown is the material's expected yield (EffFy; a tendon's Fy), not the number kept
                     // after the hardening fields: when those are edited that number changes and the export's does not
                     // (sap-vars v113 to v115; on every other sample the two are equal).
-                    var yield = type switch { 1 => m.Field("Steel")!.Field("EffFy")!, 6 => m.Field("Rebar")!.Field("EffFy")!, _ => m.Field("Tendon")!.Field("Fy")! };
-                    Add(r, "YieldStress", N(yield.Double), from + (type switch { 1 => ".Steel.EffFy", 6 => ".Rebar.EffFy", _ => ".Tendon.Fy" }));
+                    var yield = type switch { 1 => h.Field("Steel")!.Field("EffFy")!, 6 => h.Field("Rebar")!.Field("EffFy")!, _ => h.Field("Tendon")!.Field("Fy")! };
+                    Add(r, "YieldStress", N(yield.Double), hf + (type switch { 1 => ".Steel.EffFy", 6 => ".Rebar.EffFy", _ => ".Tendon.Fy" }));
                     // Hardening: one byte each (sap-vars v113 to v115).
                     // Each on/off byte is followed by its numbers, given only when on (sap-vars v113 to v115).
-                    Add(r, "LinIsoHard", Yes(At(m, 25).Number), from + ".25");
-                    if (At(m, 25).Number != 0) Add(r, "IsoHardMod", N(At(m, 26).Double), from + ".26");
-                    Add(r, "LinKinHard", Yes(At(m, 30).Number), from + ".30");
-                    if (At(m, 30).Number != 0) Add(r, "KinHardMod", N(At(m, 31).Double), from + ".31");
-                    Add(r, "NLIsoSaHard", Yes(At(m, 27).Number), from + ".27");
-                    if (At(m, 27).Number != 0)
+                    Add(r, "LinIsoHard", Yes(At(h, 25 - off).Number), hf + "." + (25 - off));
+                    if (At(h, 25 - off).Number != 0) Add(r, "IsoHardMod", N(At(h, 26 - off).Double), hf + "." + (26 - off));
+                    Add(r, "LinKinHard", Yes(At(h, 30 - off).Number), hf + "." + (30 - off));
+                    if (At(h, 30 - off).Number != 0) Add(r, "KinHardMod", N(At(h, 31 - off).Double), hf + "." + (31 - off));
+                    Add(r, "NLIsoSaHard", Yes(At(h, 27 - off).Number), hf + "." + (27 - off));
+                    if (At(h, 27 - off).Number != 0)
                     {
-                        Add(r, "UltStress", N(At(m, 28).Double), from + ".28");
-                        Add(r, "HardRate", N(At(m, 29).Double), from + ".29");
+                        Add(r, "UltStress", N(At(h, 28 - off).Double), hf + "." + (28 - off));
+                        Add(r, "HardRate", N(At(h, 29 - off).Double), hf + "." + (29 - off));
                     }
                 }
 
-                if (m.Field("Damping") is { Items: not null } damping)
+                if (h.Field("Damping") is { Items: not null } damping)
                 {
                     var r = Row("MATERIAL PROPERTIES 06 - DAMPING PARAMETERS");
                     Add(r, "Material", name, from + ".Name");
+                        Temp(r);
                     foreach (var (k, f) in new[] { ("ModalRatio", "ModalRatio"), ("VisMass", "ViscousMass"), ("VisStiff", "ViscousStiff"), ("HysMass", "HystereticMass"), ("HysStiff", "HystereticStiff") })
-                        Add(r, k, N(damping.Field(f)!.Double), $"{from}.Damping.{f}");
+                        Add(r, k, N(damping.Field(f)!.Double), $"{hf}.Damping.{f}");
                 }
 
                 if (acceptance is { Items: not null })
                 {
                     var r = Row("MATERIAL PROPERTIES 09 - ACCEPTANCE CRITERIA");
                     Add(r, "Material", name, from + ".Name");
+                        Temp(r);
                     foreach (var (k, f) in new[] { ("IOTens", "IOTension"), ("LSTens", "LSTension"), ("CPTens", "CPTension"), ("IOComp", "IOCompression"), ("LSComp", "LSCompression"), ("CPComp", "CPCompression") })
                         Add(r, k, N(acceptance.Field(f)!.Double), $"{accFrom}.{f}");
                     // Ignore tension is a concrete setting: the export gives it for concrete only, and only when on
@@ -837,6 +858,7 @@ public static class SdbModel
                         if (acceptance.Field("IgnoreTension")!.Number != 0) Add(r, "IgnoreTens", "Yes", accFrom + ".IgnoreTension");
                         else notes.Add($"Concrete {name} does not ignore tension; how the export says so is not learnt yet, so it is left out.");
                     }
+                }
                 }
             }
         }

@@ -57,5 +57,46 @@ static class SdbTemperatureMaterialTests
                 var model = ProgramModel.Open(p4);
                 Check(model.Write().Length > 0, "P4.sdb did not write");
             });
+        if (Environment.GetEnvironmentVariable("CPM_SAP_P4") is { Length: > 0 } p4b)
+
+            yield return ("SAP2000 .SDB: P4's temperature-dependent material reads as SAP2000's own export gives it, one row per temperature", () =>
+            {
+                var tables = CsiProMax.CsiTables.CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(p4b)).Text);
+                var export = CsiProMax.CsiTables.CsiTableText.Parse(File.ReadAllText(Path.ChangeExtension(p4b, ".$2k")));
+                foreach (var table in new[] { "MATERIAL PROPERTIES 01 - GENERAL", "MATERIAL PROPERTIES 01T - MATERIAL TEMPERATURES", "MATERIAL PROPERTIES 02 - BASIC MECHANICAL PROPERTIES",
+                    "MATERIAL PROPERTIES 03A - STEEL DATA", "MATERIAL PROPERTIES 03J - COUPLED NONLINEAR VON MISES DATA", "MATERIAL PROPERTIES 06 - DAMPING PARAMETERS", "MATERIAL PROPERTIES 09 - ACCEPTANCE CRITERIA" })
+                {
+                    var mine = tables[table].Where(r => r["Material"] == "CPM-TD").ToList();
+                    var theirs = export[table].Where(r => r["Material"] == "CPM-TD").ToList();
+                    Check(mine.Count == theirs.Count, $"{table}: {mine.Count} rows, the export has {theirs.Count}");
+                    for (var i = 0; i < mine.Count; i++)
+                        foreach (var (k, v) in theirs[i])
+                        {
+                            var got = mine[i].GetValueOrDefault(k) ?? "(none)";
+                            var same = got == v || double.TryParse(got, System.Globalization.CultureInfo.InvariantCulture, out var a) && double.TryParse(v, System.Globalization.CultureInfo.InvariantCulture, out var b) && Math.Abs(a - b) <= 1e-9 * Math.Max(1, Math.Abs(b));
+                            Check(same, $"{table} row {i + 1} {k}: {got}, the export gives {v}");
+                        }
+                }
+            });
+
+        if (Environment.GetEnvironmentVariable("CPM_SAP_P4") is { Length: > 0 } p4c)
+            yield return ("SAP2000 .SDB: P4's temperature-dependent material takes a table edit on each temperature's row, in that temperature's own block", () =>
+            {
+                const string basic = "MATERIAL PROPERTIES 02 - BASIC MECHANICAL PROPERTIES", damping = "MATERIAL PROPERTIES 06 - DAMPING PARAMETERS";
+                var model = ProgramModel.Open(p4c);
+                var e = new SdbEdits(model);
+                var at20 = e.FindRow(basic, "Material", "CPM-TD", 0);
+                var at200 = e.FindRow(basic, "Material", "CPM-TD", 1);
+                Check(e.SetField(basic, at200, "UnitWeight", "8.5") == "Materials[" + e.SetField(basic, at20, "UnitWeight", "8.25").Split('[', ']')[1] + "].MoreTemperatures[0].MT.UnitWeight", "the 200 C row was not written into the second block");
+                e.SetField(damping, e.FindRow(damping, "Material", "CPM-TD", 1), "ModalRatio", "0.04");
+                var written = model.Write();
+                var tables = CsiProMax.CsiTables.CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(written)).Text);
+                var rows = tables[basic].Where(r => r["Material"] == "CPM-TD").ToList();
+                Check(rows is [var r20, var r200] && r20["Temp"] == "20" && r20["UnitWeight"] == "8.25" && r200["Temp"] == "200" && r200["UnitWeight"] == "8.5", "the unit weights did not read back on their own rows");
+                Check(rows[0]["E1"] == "20000000" && rows[1]["E1"] == "18000000", "the moduli moved");
+                var damp = tables[damping].Where(r => r["Material"] == "CPM-TD").ToList();
+                Check(damp[0]["ModalRatio"] == "0" && damp[1]["ModalRatio"] == "0.04", "the 200 C damping did not change alone");
+                ProgramModel.Open(ProgramFile.Read(written));
+            });
     }
 }
