@@ -828,9 +828,10 @@ public static class EtabsTableRows
                 ["Angle"] = "", ["X1"] = "", ["Y1"] = "", ["X2"] = "", ["Y2"] = "", ["BubbleLoc"] = d.GetValueOrDefault("BUBBLELOC", ""), ["Visible"] = d.GetValueOrDefault("VISIBLE", "") });
         }
         foreach (var w in Raw(m, "PROJECT INFORMATION"))
-            if (w[0] == "PROJECTINFO" && Pairs(w, 1) is var d && d.Keys.All(k => k is "COMPANYNAME" or "MODELNAME"))
+            if (w[0] == "PROJECTINFO" && Pairs(w, 1) is var d && d.Keys.All(k => k is "CLIENTNAME" or "PROJECTNAME" or "COMPANYNAME" or "ENGINEER" or "MODELNAME" or "MODELDESCRIPTION"))
             {
-                // The fields the text file has no word for are the ones File > Project Information keeps (ProjectInformation, 2026-12-14).
+                // The line's words (ETABS 23.2's E8-1 export, 2026-12-14) and the fields it has no word for, as File > Project
+                // Information keeps them (ProjectInformation, 2026-12-14).
                 var info = ProjectInformation.Read(m);
                 add("Project Information", new() { ["ClientName"] = info["ClientName"], ["ProjectName"] = info["ProjectName"], ["ProjectNum"] = info["ProjectNum"], ["CompanyName"] = d.GetValueOrDefault("COMPANYNAME", ""), ["CompanyLogo"] = info["CompanyLogo"],
                     ["Engineer"] = info["Engineer"], ["Checker"] = info["Checker"], ["Supervisor"] = info["Supervisor"], ["ModelName"] = d.GetValueOrDefault("MODELNAME", ""), ["ModelDesc"] = info["ModelDesc"], ["RevisionNum"] = info["RevisionNum"], ["IssueNum"] = info["IssueNum"] });

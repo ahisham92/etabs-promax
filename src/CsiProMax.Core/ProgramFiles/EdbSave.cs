@@ -1293,6 +1293,24 @@ public static partial class EdbSave
                 Do($"load case order {string.Join(", ", order)}", e => e.OrderLoadCases(order));
             }
         }
+        // File > Project Information and Comments and Log (E8 of 2026-12-14). The fields whose place ETABS's own save
+        // showed are written; any other field changed is refused by name.
+        {
+            var infoWas = ProjectInformation.Read(was); var infoNow = ProjectInformation.Read(now);
+            var changedInfo = infoNow.Where(kv => kv.Key != ProjectInformation.GuidKey && infoWas.GetValueOrDefault(kv.Key) != kv.Value).ToDictionary(kv => kv.Key, kv => kv.Value);
+            foreach (var key in changedInfo.Keys.Where(k => !EdbEdits.ProjectInfoPlaces.ContainsKey(k)).ToList())
+            {
+                No($"the Project Information field {ProjectInformation.Fields.First(f => f.Key == key).Label.TrimEnd('*')}");
+                changedInfo.Remove(key);
+            }
+            if (changedInfo.Count > 0) Do("project information " + string.Join(", ", changedInfo.Keys), e => e.SetProjectInformation(changedInfo));
+            var logNow = ProjectInformation.Log(now);
+            if (logNow != ProjectInformation.Log(was))
+            {
+                var lines = logNow.Replace("\r\n", "\n").Split('\n').Where(l => l.Trim().Length > 0).ToList();
+                Do("comments and log", e => e.SetLog(lines));
+            }
+        }
 
         // New objects: beams and columns, floors and walls, each with the Engine's own label and the section it has.
         var newJoints = new Dictionary<(string, string), string>();
@@ -2189,6 +2207,12 @@ public static partial class EdbSave
         var lineKeys = Lines(was);
         var engineOnly = lineDiffs.Where(d => d.StartsWith("only in the Engine: ", StringComparison.Ordinal)).Select(d => (Text: d, Words: E2kText.Tokenize(d["only in the Engine: ".Length..]))).ToList();
         var takenLines = new HashSet<string>(StringComparer.Ordinal);
+        // Project Information and the log are written above (SetProjectInformation, SetLog); the read-back checks them.
+        {
+            var logLines = ProjectInformation.Log(was).Split('\n').Concat(ProjectInformation.Log(now).Split('\n')).Select(l => Normal(l.Trim())).Where(l => l.Length > 0).ToHashSet(StringComparer.Ordinal);
+            foreach (var d in lineDiffs)
+                if (d.Split(": ", 2)[1] is var line && (line.StartsWith("PROJECTINFO ", StringComparison.Ordinal) || line.StartsWith("TITLE1 ", StringComparison.Ordinal) || logLines.Contains(line))) takenLines.Add(d);
+        }
         bool FileHas(string word, string name) => lineKeys.Keys.Any(l => l == word + " " + name || l.StartsWith(word + " " + name + " ", StringComparison.Ordinal));
         static string Uq(string t) => E2kText.Unquote(t);
         // Pier and spandrel labels taken away (EdbSave.Labels.cs).

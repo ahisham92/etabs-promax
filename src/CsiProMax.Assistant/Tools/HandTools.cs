@@ -109,7 +109,7 @@ public static class HandTools
             }).ToArray()),
             ["frame_sections"] = new JsonArray(m.FrameSections.Select(x => (JsonNode)new JsonObject
             {
-                ["name"] = x.Name, ["shape"] = x.Shape, ["material"] = x.Material, ["depth"] = x.Number("D"), ["width"] = x.Number("B"),
+                ["name"] = x.Name, ["shape"] = x.Shape, ["material"] = x.Material, ["depth"] = x.Number("D"), ["width"] = x.Number("B"), ["tf"] = x.Number("TF"), ["tw"] = x.Number("TW"),
                 ["kind"] = IsBeam(x.Name) ? "beam" : "column", ["used"] = used.GetValueOrDefault(x.Name),
                 ["editable"] = x.Shape.Equals("Concrete Rectangular", StringComparison.OrdinalIgnoreCase),
             }).ToArray()),
