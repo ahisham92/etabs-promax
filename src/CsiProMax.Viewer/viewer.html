@@ -10702,7 +10702,7 @@ async function modelAct(a) {
     case "saveAs": return hmSave(true);
     case "s2k": return hmExport("s2k");
     case "f2k": return hmExport("f2k");
-    case "xlsxOut": return hmTablesOut();
+    case "xlsxOut": return etnOn() ? etfChooseTables("excel") : hmTablesOut();
     case "xlsxIn": return hmTablesIn();
     case "new": return hmNew();
     case "program": return hmProgram();
@@ -28755,6 +28755,8 @@ async function hmExport(kind) {
   }
   if (kind === "s2k") return dialog("Export SAP2000 .s2k", `<div class="g2"><span>File name</span><input id="xn" value="${esc((P && P.manifest && P.manifest.model) || "Model")}"><span>Folder</span><input id="xf" placeholder="Documents\\CSI ProMax\\Models"></div>`,
     [["Export", d => submit(d, "save_model_s2k", {name: q(d, "#xn").value.trim(), folder: q(d, "#xf").value.trim() || undefined}, j => hmSay("Exported " + JSON.stringify(j.result).slice(0, 160))), true], ["Cancel"]], {width: 460});
+  // ETABS's File > Export > Story as SAFE V12 .f2k File is its Options for Export to SAFE form (pictures 76-78).
+  if (etnOn()) return etfSafeExport();
   // SAFE's file is of one floor: the floor is chosen here, then Windows' Save As picker asks where (a plain browser types it).
   const picks = await hostHas();
   dialog("Export SAFE .f2k", `<div class="g2"><span>Floor</span><select id="xs">${opts(stories.slice().reverse().map(s => s.name), (panes[active] || {}).story)}</select>${picks ? "" : `<span>File name</span><input id="xn" placeholder="model and floor"><span>Folder</span><input id="xf" placeholder="Documents\\CSI ProMax\\Models">`}</div>`,
@@ -29162,7 +29164,221 @@ function etiStrudl() {
 }
 
 // ==== etf block: Export, the items ETABS 23.2 has beyond the first ones (pictures 73-79, AM, AN) ====
-async function etfExportMore(kind) { hmSay("File > Export: this ETABS form is not in the Engine yet (" + kind + ").", true); }
+// File > Export, the items after the .e2k (pictures 70-79, AJ-AP in field/reference-forms/etabs/File, ETABS 23.2 as
+// pictured on Ahmed's PC 2026-11-28; Ahmed 2026-12-14: every form identical to its picture and wired where the Engine
+// can write the file). Access, Partial .edb and Revit .exr have their forms as pictured but no writer behind them.
+async function etfExportMore(kind) {
+  switch (kind) {
+    case "mdb": return etfChooseTables("access");
+    case "partial": return etfPartialEdb();
+    case "exr": return etfRevitExr();
+    case "web": return etfWebGraphics();
+  }
+  hmSay("File > Export: this ETABS form is not in the Engine yet (" + kind + ").", true);
+}
+// Choose Tables for Export to Excel / Access / Text File / XML File (pictures 70-72, AN, AO, AP): one form for the four.
+// The tree is ETABS's MODEL DEFINITION and DESIGN DATA with their groups in ETABS's order (Expose All Input Tables adds
+// the Tendon, Link, Line Gauge, Quad Gauge and Slab Rebar Assignments groups, picture 72), each Engine table under the
+// group ETABS shows it in (etrTreeRules, the Display > Show Tables tree). A tick on a group ticks its tables, a group
+// with some ticked shows the part tick. The Edit menu has Select Load Patterns... (picture 71). The picks stay for the
+// next time, as ETABS keeps them.
+const etfCTGroups = ["System Data", "Property Definitions", "Load Pattern Definitions", "Other Definitions", "Load Case Definitions", "Connectivity Data", "Joint Assignments", "Frame Assignments", "Area Assignments", "Options and Preferences Data", "Miscellaneous Data"];
+const etfCTGroupsAll = ["System Data", "Property Definitions", "Load Pattern Definitions", "Other Definitions", "Load Case Definitions", "Connectivity Data", "Joint Assignments", "Frame Assignments", "Tendon Assignments", "Area Assignments", "Link Assignments", "Line Gauge Assignments", "Quad Gauge Assignments", "Slab Rebar Assignments", "Options and Preferences Data", "Miscellaneous Data"];
+const etfCTTitle = {excel: "Choose Tables for Export to Excel", access: "Choose Tables for Export to Access", text: "Choose Tables for Export to Text File", xml: "Choose Tables for Export to XML File"};
+let etfCTPicked = new Set(), etfCTPats = null;
+function etfCTPlace(name) {
+  const n = String(name).toLowerCase();
+  for (const r of etrTreeRules) if ((r[0] === "MODEL DEFINITION" || r[0] === "DESIGN DATA") && r[3].test(n)) return r;
+  return ["MODEL DEFINITION", "Miscellaneous Data", "Miscellaneous"];
+}
+async function etfChooseTables(kind) {
+  const j = await hmPost({tool: "model_tables", args: {}}).catch(() => null);
+  if (!j || !j.ok) return hmSay((j && j.error) || "The Engine is not answering.", true);
+  const list = j.result.tables, rows = new Map(list.map(t => [t.name, t.rows]));
+  const pats = ((P && P.model && P.model.load_patterns) || []).map(p => typeof p === "string" ? p : p.name).filter(Boolean);
+  if (!etfCTPats || etfCTPats.all.join("\n") !== pats.join("\n")) etfCTPats = {all: pats, sel: new Set(pats)};
+  const hasSel = sel.size > 0 || selJ.size > 0;
+  const d = dialog(etfCTTitle[kind], `<div class="etrCT etfCT"><div class="etrMenu"><button data-m="edit">Edit</button></div>
+    <div class="etrCTb"><div class="etrTree" id="exT"></div>
+      <div class="etrCTr"><fieldset><legend>Load Patterns (Model Def.)</legend><button id="exP">Select Load Patterns...</button><div id="exPn"></div></fieldset>
+        <fieldset><legend>Options</legend><label><input type="checkbox" id="exSel" ${hasSel ? "" : "disabled"}>Selection Only</label><label><input type="checkbox" id="exUsed">Show if Used in Model</label><label><input type="checkbox" id="exOpen">Open File After Export</label>
+          ${kind === "text" ? `<label style="padding-left:22px"><input type="radio" name="exW" value="text" checked>Use Text Editor</label><label style="padding-left:22px"><input type="radio" name="exW" value="word">Use Microsoft Word</label>` : `<div style="height:2.6em"></div>`}
+          <label><input type="checkbox" id="exAll">Expose All Input Tables</label></fieldset>
+        <fieldset><legend>Named Sets</legend><button id="exNS" disabled>Show Named Set...</button></fieldset>
+        <span></span><div class="etrOkC"><button id="exOK" class="primary">OK</button><button id="exCa">Cancel</button></div></div></div></div>`, [], {width: 890});
+  const shown = n => (q(d, "#exAll").checked || rows.get(n) > 0) && !(q(d, "#exUsed").checked && !(rows.get(n) > 0));
+  const tree = () => {
+    const groups = q(d, "#exAll").checked ? etfCTGroupsAll : etfCTGroups, top = new Map([["MODEL DEFINITION", new Map(groups.map(g => [g, new Map()]))], ["DESIGN DATA", new Map([["Design Definition Data", new Map()]])]]);
+    for (const t of list) {
+      if (!shown(t.name)) continue;
+      const [a, b, c] = etfCTPlace(t.name), A = top.get(a);
+      if (!A.has(b)) A.set(b, new Map());
+      const B = A.get(b); if (!B.has(c)) B.set(c, []); B.get(c).push(t.name);
+    }
+    const leaves = m => m instanceof Map ? [...m.values()].flatMap(leaves) : m;
+    const box = (key, kids) => { const on = kids.filter(k => etfCTPicked.has(k)).length; return `<input type="checkbox" data-node="${esc(key)}" ${on && on === kids.length ? "checked" : ""} data-part="${on && on < kids.length ? 1 : 0}">`; };
+    const T = q(d, "#exT"), was = new Map([...T.querySelectorAll("details")].map(x => [x.dataset.k, x.open])), scroll = T.scrollTop;
+    const det = (k, open) => `<details data-k="${esc(k)}" ${(was.has(k) ? was.get(k) : open) ? "open" : ""}>`;
+    // As pictured: MODEL DEFINITION and DESIGN DATA open, their groups closed, the groups' parts in blue.
+    T.innerHTML = [...top.entries()].map(([a, A]) => `${det(a, true)}<summary>${box(a, leaves(A))}${a}</summary>${[...A.entries()].map(([b, B]) => `${det(a + "/" + b, false)}<summary>${box(a + "/" + b, leaves(B))}${esc(b)}</summary>${[...B.entries()].map(([c, names]) =>
+      `${det(a + "/" + b + "/" + c, false)}<summary class="blue">${box(a + "/" + b + "/" + c, names)}${esc(c)}</summary>${names.map(n => `<div class="leaf"><input type="checkbox" data-t="${esc(n)}" ${etfCTPicked.has(n) ? "checked" : ""}><span data-tn="${esc(n)}">${esc(n)}</span></div>`).join("")}</details>`).join("")}</details>`).join("")}</details>`).join("");
+    T.scrollTop = scroll;
+    T.querySelectorAll("[data-part='1']").forEach(x => x.indeterminate = true);
+    T.querySelectorAll("summary input").forEach(x => { x.onclick = e => e.stopPropagation(); x.onchange = () => { x.closest("details").querySelectorAll("[data-t]").forEach(l => x.checked ? etfCTPicked.add(l.dataset.t) : etfCTPicked.delete(l.dataset.t)); tree(); }; });
+    T.querySelectorAll("[data-t]").forEach(x => x.onchange = () => { x.checked ? etfCTPicked.add(x.dataset.t) : etfCTPicked.delete(x.dataset.t); tree(); });
+    T.querySelectorAll("[data-tn]").forEach(x => x.onclick = () => { const c = x.previousElementSibling; c.checked = !c.checked; c.onchange(); });
+  };
+  const counts = () => { q(d, "#exPn").textContent = `${[...etfCTPats.sel].filter(p => pats.includes(p)).length} of ${pats.length} Selected`; };
+  const pickPats = () => etrSelectList("Select Load Patterns", pats, etfCTPats.sel, s => { etfCTPats.sel = s; counts(); });
+  q(d, "#exP").onclick = pickPats;
+  q(d, "[data-m=edit]").onclick = e => popMenu(e.target, [["Select Load Patterns...", pickPats]]);
+  q(d, "#exUsed").onchange = tree; q(d, "#exAll").onchange = tree;
+  q(d, "#exCa").onclick = () => d.close();
+  q(d, "#exOK").onclick = () => etfCTExport(d, kind, list.map(t => t.name).filter(n => etfCTPicked.has(n) && shown(n)), pats);
+  counts(); tree();
+  return d;
+}
+// OK: Windows' Save As, then the tables picked written by the Engine's own export (Excel: export_tables_excel; Text and
+// XML: export_tables_file), only the rows of the load patterns picked and, with Selection Only, of the objects selected.
+// Access: the Engine has no writer of an Access database, so nothing is written and the form says so.
+function etfCTExport(d, kind, tables, pats) {
+  if (!tables.length) { formError(d, "Pick a table at least."); return; }
+  if (kind === "access") { formError(d, "The Engine cannot write an Access database (.accdb or .mdb), so nothing was written. ETABS Database Tables to Excel, Text or XML write the same tables."); return; }
+  const args = {tables};
+  if (etfCTPats.sel.size !== pats.length || pats.some(p => !etfCTPats.sel.has(p))) args.load_patterns = pats.filter(p => etfCTPats.sel.has(p));
+  if (q(d, "#exSel").checked) args.objects = [...engineSelected(), ...selJ].map(String);
+  if (q(d, "#exOpen").checked) args.open = kind === "text" && q(d, "input[name=exW]:checked").value === "word" ? "word" : true;
+  const said = k => hmSay("Exported " + ((k.result && k.result.saved) || "") + " (" + ((k.result && k.result.tables) || []).length + " tables)" + (k.result && k.result.opened && k.result.opened !== "opened" && k.result.opened !== "opened in Microsoft Word" ? "; " + k.result.opened : "") + ".");
+  if (kind === "excel") {
+    etfSaveAs("Export Tables to Excel", [["Excel workbook (*.xlsx)", "xlsx"]], etfModelName()).then(path => {
+      if (!path) return;
+      const x = pickParts(path);
+      submit(d, "export_tables_excel", {...args, name: x.name, folder: x.folder, format: "model"}, said);
+    });
+    return;
+  }
+  const xml = kind === "xml";
+  etfSaveAs(xml ? "Export Tables to XML File" : "Export Tables to Text File", [[xml ? "XML Files (*.xml)" : "Text Files (*.txt)", xml ? "xml" : "txt"]], etfModelName()).then(path => {
+    if (path) submit(d, "export_tables_file", {...args, path, format: xml ? "xml" : "text"}, said);
+  });
+}
+// Export Partial ETABS .edb File (pictures 74, 75): Export Options, Export Story with the stories from the top down to
+// Base (the story of the plan view open first), Export Selected Objects (greyed with nothing selected). The Engine
+// writes a whole model's .edb only (save_model_as), not a part of one, so OK writes nothing and says so.
+function etfPartialEdb() {
+  const names = stories.slice().reverse().map(s => s.name), at = (panes[active] || {}).story;
+  const hasSel = sel.size > 0 || selJ.size > 0;
+  dialog("Export Partial ETABS .edb File", `<fieldset><legend>Export Options</legend><div style="display:grid;grid-template-columns:150px 1fr;gap:6px 10px;align-items:center;padding:2px 6px">
+      <label><input type="radio" name="epK" value="story" checked> Export Story</label><select id="epS">${opts(names, names.includes(at) ? at : names[0])}</select>
+      <label${hasSel ? "" : " style=\"opacity:.5\""}><input type="radio" name="epK" value="sel" ${hasSel ? "" : "disabled"}> Export Selected Objects</label><span></span></div></fieldset>`,
+    [["OK", f => { formError(f, "The Engine cannot write a part of the model as an .edb file, so nothing was written. File > Save As writes the whole model's .edb."); return false; }, true], ["Cancel"]], {width: 360});
+}
+// Export to Revit EXR File (picture 79): File Name with Browse..., Selected Objects Only (greyed with nothing selected),
+// Export to Revit 2019 and Earlier; OK, Cancel. The Engine has no writer of Revit's .exr file, so OK writes nothing and
+// says so.
+function etfRevitExr() {
+  const folder = modelFolder(), hasSel = sel.size > 0 || selJ.size > 0;
+  const d = dialog("Export to Revit EXR File", `<fieldset><legend>File Name</legend><div style="display:flex;gap:10px;align-items:center;padding:4px 6px"><input id="erF" style="flex:1;min-width:0" value="${esc((folder ? folder + "\\" : "") + etfModelName() + ".exr")}"><button id="erB">Browse...</button></div></fieldset>
+    <div style="display:flex;justify-content:space-between;gap:20px;margin:8px 4px"><label${hasSel ? "" : " style=\"opacity:.5\""}><input type="checkbox" id="erSel" ${hasSel ? "" : "disabled"}> Selected Objects Only</label><label><input type="checkbox" id="erOld"> Export to Revit 2019 and Earlier</label></div>`,
+    [["OK", f => { formError(f, "The Engine cannot write Revit's .exr file, so nothing was written."); return false; }, true], ["Cancel"]], {width: 420});
+  q(d, "#erB").onclick = () => etfSaveAs("Export to Revit EXR File", [["Revit .exr Files (*.exr)", "exr"]], etfModelName()).then(p => { if (p) q(d, "#erF").value = p; });
+}
+// Options for Export to SAFE (pictures 76-78), File > Export > Story as SAFE V12 .f2k File: Story to Export (Story, the
+// stories from the top down to Base, Base first), Loads to Export (Export Floor Loads Only; the other two greyed, as
+// pictured on a model with no run), Load Cases and Load Combinations to Export (Select Load Cases... "0 of 5 Cases
+// Selected"; Select Load Combinations... greyed with "No Combos Available" when the model has none). OK: Windows'
+// Save As, then the Engine's SAFE writer (save_safe_file) writes the story.
+async function etfSafeExport() {
+  const defs = await hmDefs().catch(() => null) || {};
+  const cases = (defs.load_cases || []).filter(c => !/^Modal/i.test(c.type || "")).map(c => c.name || c), combos = (defs.combinations || []).map(c => c.name || c);
+  const names = stories.slice().reverse().map(s => s.name), pickC = new Set(), pickK = new Set();
+  const d = dialog("Options for Export to SAFE", `<fieldset><legend>Story to Export</legend><div style="display:grid;grid-template-columns:100px 1fr;gap:6px;align-items:center;padding:2px 14px"><span>Story</span><select id="xs">${opts(names, names[names.length - 1])}</select></div></fieldset>
+    <fieldset><legend>Loads to Export</legend><div style="display:flex;flex-direction:column;gap:4px;padding:2px 14px">
+      <label><input type="radio" name="xsL" value="floor" checked> Export Floor Loads Only</label>
+      <label style="opacity:.5"><input type="radio" name="xsL" value="above" disabled> Export Floor Loads and Loads from Above</label>
+      <label style="opacity:.5"><input type="radio" name="xsL" value="distort" disabled> Export Floor Loads plus Column and Wall Distortions</label></div></fieldset>
+    <fieldset><legend>Load Cases and Load Combinations to Export</legend><div style="display:grid;grid-template-columns:175px 1fr;gap:8px 14px;align-items:center;padding:2px 14px;white-space:nowrap">
+      <button id="xsC">Select Load Cases...</button><span id="xsCn"></span>
+      <button id="xsK" ${combos.length ? "" : "disabled"}>Select Load Combinations...</button><span id="xsKn"></span></div></fieldset>`,
+    [["OK", f => {
+      const story = q(f, "#xs").value;
+      etfSaveAs("Export SAFE .f2k Text File", [["SAFE text file (*.f2k)", "f2k"]], etfModelName() + " " + story).then(p => {
+        if (!p) return;
+        const x = pickParts(p);
+        submit(f, "save_safe_file", {story, name: x.name, folder: x.folder}, k => hmSay("Exported " + ((k.result && k.result.file) || p)));
+      });
+      return false;
+    }, true], ["Cancel"]], {width: 400});
+  const counts = () => {
+    q(d, "#xsCn").textContent = `${pickC.size} of ${cases.length} Cases Selected`;
+    q(d, "#xsKn").textContent = combos.length ? `${pickK.size} of ${combos.length} Combos Selected` : "No Combos Available";
+  };
+  q(d, "#xsC").onclick = () => etfSafeCases("Select Load Cases to Export to SAFE", "Load Cases", cases, pickC, counts);
+  q(d, "#xsK").onclick = () => etfSafeCases("Select Load Combinations to Export to SAFE", "Load Combinations", combos, pickK, counts);
+  counts();
+  return d;
+}
+// Select Load Cases to Export to SAFE (picture 78): the list with ---(All)--- and ---(None)--- first; OK, Cancel.
+function etfSafeCases(title, legend, list, chosen, done) {
+  const none = !chosen.size;
+  const d = dialog(title, `<fieldset><legend>${esc(legend)}</legend><select id="scL" multiple size="14" style="width:100%;height:230px">
+      <option value="*all">---(All)---</option><option value="*none" ${none ? "selected" : ""}>---(None)---</option>${list.map(n => `<option ${chosen.has(n) ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></fieldset>`,
+    [["OK", f => {
+      const v = [...q(f, "#scL").selectedOptions].map(o => o.value);
+      chosen.clear();
+      if (v.includes("*all")) list.forEach(n => chosen.add(n)); else if (!v.includes("*none")) v.forEach(n => chosen.add(n));
+      done();
+    }], ["Cancel"]], {width: 260});
+  const L = q(d, "#scL");
+  L.onchange = () => { const o = L.selectedOptions; if ([...o].some(x => x.value === "*all")) [...L.options].forEach(x => x.selected = x.value !== "*none"); if ([...o].some(x => x.value === "*none")) [...L.options].forEach(x => x.selected = x.value === "*none"); };
+  return d;
+}
+// Export Web Graphics (picture AM): Windows' Save As ("Save .html File As", Web Files (*.html)), no form after, then
+// the model as one .html page: the window's extruded model (etfSolids), turned with the mouse and zoomed with the
+// wheel, in any browser with no other file.
+// The page's closing script, body and html tags are written escaped (<\/...>): this page lives inside the Viewer's own
+// script, and the live page puts its script before every closing body tag (ExtrasTests).
+async function etfWebGraphics() {
+  if (!frames.length && !areas.length) return hmSay("The model has no objects to export.", true);
+  const path = await etfSaveAs("Save .html File As", [["Web Files (*.html)", "html"]], etfModelName());
+  if (!path) return;
+  const j = await hmRun("write_export_file", {path, text: etfWebHtml(etfSolids(), etfModelName())});
+  if (!etfSaid(j, path)) hmSay(j.error || "The file was not written.", true);
+}
+function etfWebHtml(solids, name) {
+  const colour = {column: [200, 120, 60], beam: [70, 120, 200], brace: [90, 170, 90], floor: [170, 170, 170], slab: [170, 170, 170], wall: [150, 150, 190], ramp: [170, 170, 140]};
+  const tris = [];
+  for (const o of solids) { const c = colour[o.kind] || [160, 160, 160]; for (const t of o.tris) tris.push([...t[0], ...t[1], ...t[2]].map(v => +(+v).toPrecision(7)).concat(c)); }
+  // WebGL with a depth buffer, so a member under a floor stays hidden whatever its size.
+  const page = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(name)}</title><style>html,body{margin:0;height:100%;background:#fff;font:13px Segoe UI,Arial,sans-serif;overflow:hidden}canvas{display:block;width:100%;height:100%}#t{position:fixed;left:8px;top:6px;color:#333}</style></head>
+<body><div id="t">${esc(name)}: drag to turn, wheel to zoom</div><canvas id="c"></canvas><script>
+ const T=${JSON.stringify(tris)};
+ const c=document.getElementById("c"),gl=c.getContext("webgl",{antialias:true});let yaw=-0.7,pitch=0.9,zoom=1;
+ if(!gl)document.getElementById("t").textContent="This browser cannot show WebGL.";
+ let lo=[1e30,1e30,1e30],hi=[-1e30,-1e30,-1e30];for(const t of T)for(let k=0;k<9;k++){const i=k%3;lo[i]=Math.min(lo[i],t[k]);hi[i]=Math.max(hi[i],t[k]);}
+ const mid=[0,1,2].map(i=>(lo[i]+hi[i])/2),size=Math.max(hi[0]-lo[0],hi[1]-lo[1],hi[2]-lo[2])||1;
+ const pos=new Float32Array(T.length*9),col=new Float32Array(T.length*9),Lt=[0.3,0.5,0.81];
+ T.forEach((t,n)=>{for(let k=0;k<9;k++)pos[n*9+k]=(t[k]-mid[k%3])/size;const u=[t[3]-t[0],t[4]-t[1],t[5]-t[2]],v=[t[6]-t[0],t[7]-t[1],t[8]-t[2]];
+  const m=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]],l=Math.hypot(m[0],m[1],m[2])||1,f=0.45+0.55*Math.abs((m[0]*Lt[0]+m[1]*Lt[1]+m[2]*Lt[2])/l);
+  for(let k=0;k<9;k++)col[n*9+k]=t[9+k%3]*f/255;});
+ function sh(type,src){const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);return s;}
+ const pr=gl&&gl.createProgram();
+ if(gl){gl.attachShader(pr,sh(gl.VERTEX_SHADER,"attribute vec3 p;attribute vec3 q;uniform mat4 m;varying vec3 v;void main(){gl_Position=m*vec4(p,1.0);v=q;}"));
+  gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,"precision mediump float;varying vec3 v;void main(){gl_FragColor=vec4(v,1.0);}"));gl.linkProgram(pr);gl.useProgram(pr);
+  for(const [nm,data] of [["p",pos],["q",col]]){const bf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,bf);gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);const at=gl.getAttribLocation(pr,nm);gl.enableVertexAttribArray(at);gl.vertexAttribPointer(at,3,gl.FLOAT,false,0,0);}
+  gl.enable(gl.DEPTH_TEST);}
+ function wgDraw(){if(!gl)return;const w=c.width=c.clientWidth*devicePixelRatio,h=c.height=c.clientHeight*devicePixelRatio;gl.viewport(0,0,w,h);
+  const k=1.2*zoom,kx=k*Math.min(1,h/w),ky=k*Math.min(1,w/h),cy=Math.cos(yaw),sy=Math.sin(yaw),cp=Math.cos(pitch),sp=Math.sin(pitch);
+  gl.uniformMatrix4fv(gl.getUniformLocation(pr,"m"),false,new Float32Array([cy*kx,sy*sp*ky,sy*cp*0.5,0,-sy*kx,cy*sp*ky,cy*cp*0.5,0,0,cp*ky,-sp*0.5,0,0,0,0,1]));
+  gl.clearColor(1,1,1,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.drawArrays(gl.TRIANGLES,0,T.length*3);}
+ let drag=null;c.onmousedown=e=>drag=[e.clientX,e.clientY];onmouseup=()=>drag=null;
+ onmousemove=e=>{if(!drag)return;yaw+=(e.clientX-drag[0])*0.01;pitch=Math.max(0,Math.min(Math.PI,pitch+(e.clientY-drag[1])*0.01));drag=[e.clientX,e.clientY];wgDraw();};
+ c.onwheel=e=>{e.preventDefault();zoom*=e.deltaY<0?1.1:1/1.1;wgDraw();};onresize=wgDraw;wgDraw();
+<\/script><\/body><\/html>
+`;
+  return page;
+}
+
 
 // ==== etf block: Export > CIS/2 STEP and Steel Detailing Neutral File (pictures A0-AE) ====
 async function etfCis2() { hmSay("File > Export > CIS/2 STEP File: this ETABS form is not in the Engine yet.", true); }
@@ -29219,26 +29435,8 @@ async function etfExportE2k() {
       <tr><td style="padding:1px 6px">Temperature Unit</td><td><select id="ecT" style="width:100%">${pick(["F", "C"], T)}</select></td></tr></table>`,
     [["OK", d => submit(d, "export_e2k", {path, length: q(d, "#ecL").value, force: q(d, "#ecF").value, temperature: q(d, "#ecT").value}, j => etfSaid(j, path))], ["Cancel"]], {width: 300});
 }
-// ETABS Database Tables to Text / XML: the tables to take (all with rows ticked), then Windows' Save As.
-async function etfExportTables(format) {
-  const j = await hmPost({tool: "model_tables", args: {}}).catch(() => null);
-  if (!j || !j.ok) return hmSay((j && j.error) || "The Engine is not answering.", true);
-  const list = j.result.tables;
-  const d = dialog(format === "xml" ? "Choose Tables for Export to XML" : "Choose Tables for Export to Text File", `<div style="display:flex;gap:10px">
-      <fieldset style="flex:1;margin:0;max-height:380px;overflow:auto"><legend>Tables</legend>${list.map(t => `<label style="display:flex;gap:6px;white-space:nowrap"><input type="checkbox" data-t="${esc(t.name)}" ${t.rows ? "checked" : ""}>${esc(t.name)}<span style="margin-left:auto;padding-left:12px;opacity:.7">${t.rows}</span></label>`).join("")}</fieldset>
-      <fieldset style="width:150px;margin:0"><legend>Options</legend><div style="display:flex;flex-direction:column;gap:6px"><button id="etA">Select All</button><button id="etN">Select None</button></div></fieldset></div>`,
-    [["OK", f => {
-      const tables = [...f.querySelectorAll("[data-t]")].filter(c => c.checked).map(c => c.dataset.t);
-      if (!tables.length) { formError(f, "Pick a table at least."); return false; }
-      const ext = format === "xml" ? "xml" : "txt";
-      etfSaveAs(format === "xml" ? "Export Tables to XML File" : "Export Tables to Text File", [[format === "xml" ? "XML Files (*.xml)" : "Text Files (*.txt)", ext]], etfModelName()).then(path => {
-        if (path) submit(f, "export_tables_file", {path, format, tables}, k => etfSaid(k, path));
-      });
-      return false;
-    }], ["Cancel"]], {width: 560});
-  q(d, "#etA").onclick = () => d.querySelectorAll("[data-t]").forEach(c => c.checked = true);
-  q(d, "#etN").onclick = () => d.querySelectorAll("[data-t]").forEach(c => c.checked = false);
-}
+// ETABS Database Tables to Text / XML: ETABS's Choose Tables form (pictures AO, AP), the same as Excel's and Access's.
+async function etfExportTables(format) { return etfChooseTables(format === "xml" ? "xml" : "text"); }
 // The model as solids, as the window draws it extruded: each frame its section's outline along it, each floor and wall
 // its thickness. Gives [{name, kind, section, story, tris: [[p, q, r], ...]}] in the model's units.
 function etfSolids() {
@@ -29276,9 +29474,10 @@ async function etfExportGeometry(kind) {
   const types = {
     dxf: ["Export to DXF File", [["AutoCAD .dxf Files (*.dxf)", "dxf"]]],
     ifc: ["Export to IFC File", [["IFC Files (*.ifc)", "ifc"]]],
-    iges: ["Export to IGES File", [["IGES Files (*.igs)", "igs"]]],
-    stl: ["Export 3D Printing File", [["STL Files (*.stl)", "stl"]]],
-    obj: ["Export 3D Image File", [["OBJ Files (*.obj)", "obj"]]],
+    // IGES, STL and OBJ: Windows' Save As titled and typed as ETABS's, no form after it (pictures AJ, AK, AL).
+    iges: ["Save IGES .igs File As", [["IGES .igs Files (*.igs)", "igs"]]],
+    stl: ["Save STL .stl File As", [["STL .stl Files (*.stl)", "stl"]]],
+    obj: ["Save OBJ .obj File As", [["OBJ .obj Files (*.obj)", "obj"]]],
   }[kind];
   if (!frames.length && !areas.length) return hmSay("The model has no objects to export.", true);
   const path = await etfSaveAs(types[0], types[1], etfModelName());

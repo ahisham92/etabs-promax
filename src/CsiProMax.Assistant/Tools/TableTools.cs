@@ -27,8 +27,8 @@ public static class TableTools
             """{"type":"object","properties":{}}""",
             Ask.Never, (_, e) => List(Offline(e).Model)),
         new("export_tables_excel",
-            "Exports the model's tables to an Excel workbook (.xlsx) the way SAP2000 does: one sheet per table with the TABLE title, field names, units and data rows. 'tables' picks some by name (default all). 'format' sap2000 writes SAP2000's own tables of the model (joints, frames, areas, as in the .s2k) instead, for SAP2000's File > Import > Excel. Default folder: the model's own folder.",
-            """{"type":"object","properties":{"name":{"type":"string","description":"File name without extension. Default: the model's title and 'tables'."},"folder":{"type":"string"},"tables":{"type":"array","items":{"type":"string"}},"format":{"type":"string","enum":["model","sap2000"]}}}""",
+            "Exports the model's tables to an Excel workbook (.xlsx) the way SAP2000 does: one sheet per table with the TABLE title, field names, units and data rows. 'tables' picks some by name (default all). 'format' sap2000 writes SAP2000's own tables of the model (joints, frames, areas, as in the .s2k) instead, for SAP2000's File > Import > Excel. Default folder: the model's own folder. " + FileMenuTools.RowOptions,
+            """{"type":"object","properties":{"name":{"type":"string","description":"File name without extension. Default: the model's title and 'tables'."},"folder":{"type":"string"},"tables":{"type":"array","items":{"type":"string"}},"format":{"type":"string","enum":["model","sap2000"]},""" + FileMenuTools.RowSchema + "}}",
             Ask.Always, Export, a => $"Export the model's tables to {(a.Text("name").Length > 0 ? a.Text("name") : "Excel")}.xlsx"),
         new("import_tables_excel",
             "Imports a workbook of the model's tables (as export_tables_excel writes them, edited in Excel): each table in it replaces the same table in the model; tables not in it stay as they are. Values in other units are converted. Give 'path', or 'data' (the .xlsx as base64) with 'file_name'. Nothing changes if a table can't be read; the answer names the table, the Excel row and the field.",
@@ -172,6 +172,7 @@ public static class TableTools
         var tables = sap ? SapTables(m) : ModelTables.Export(m, picked);
         if (sap && picked.Count > 0) tables = tables.Where(x => picked.Contains(x.Name, StringComparer.OrdinalIgnoreCase)).ToList();
         if (tables.Count == 0) throw new ToolInputException("No table was picked.");
+        if (!sap) tables = FileMenuTools.Only(tables, a);
 
         var name = a.Text("name");
         if (name.Length == 0) name = (m.Title.Length > 0 ? m.Title : "Model") + (sap ? " SAP2000 tables" : " tables");
@@ -189,7 +190,7 @@ public static class TableTools
         {
             throw new EtabsException($"The tables could not be saved to {path}: {ex.Message}" + (ex is IOException ? " If the workbook is open in Excel, close it there first." : ""));
         }
-        return new JsonObject
+        var answer = new JsonObject
         {
             ["saved"] = path,
             ["tables"] = new JsonArray(tables.Select(x => (JsonNode)new JsonObject { ["name"] = x.Name, ["rows"] = x.Rows.Count }).ToArray()),
@@ -197,6 +198,8 @@ public static class TableTools
                 ? "In SAP2000: File > Import > Excel Spreadsheet (.xlsx), choose this file." // SAP2000 itself
                 : "Edit the rows in Excel (keep the first three rows of each sheet: the TABLE title, the field names and the units), save, then File > Import > Tables from Excel in the Modeler.",
         };
+        if (FileMenuTools.Open(path, a) is { } opened) answer["opened"] = opened;
+        return answer;
     }
 
     private static JsonNode Import(JsonElement a, ICsiLink e)

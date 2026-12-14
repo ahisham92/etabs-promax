@@ -222,6 +222,93 @@ static class EtabsFileMenuTests
             finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
         });
 
+        yield return ("ETABS File > Export > Database Tables to Excel/Access/Text/XML: ETABS's Choose Tables form, as pictured on Ahmed's PC, 2026-11-28 (pictures 70-73, AN, AO, AP)", () =>
+        {
+            var v = Viewer();
+            foreach (var part in new[] { "excel: \"Choose Tables for Export to Excel\"", "access: \"Choose Tables for Export to Access\"", "text: \"Choose Tables for Export to Text File\"", "xml: \"Choose Tables for Export to XML File\"",
+                "<button data-m=\"edit\">Edit</button>", "popMenu(e.target, [[\"Select Load Patterns...\", pickPats]])", "<legend>Load Patterns (Model Def.)</legend><button id=\"exP\">Select Load Patterns...</button>", "of ${pats.length} Selected",
+                "<legend>Options</legend><label><input type=\"checkbox\" id=\"exSel\" ${hasSel ? \"\" : \"disabled\"}>Selection Only</label><label><input type=\"checkbox\" id=\"exUsed\">Show if Used in Model</label><label><input type=\"checkbox\" id=\"exOpen\">Open File After Export</label>",
+                "value=\"text\" checked>Use Text Editor</label>", "value=\"word\">Use Microsoft Word</label>", "<label><input type=\"checkbox\" id=\"exAll\">Expose All Input Tables</label>",
+                "<legend>Named Sets</legend><button id=\"exNS\" disabled>Show Named Set...</button>", "<button id=\"exOK\" class=\"primary\">OK</button><button id=\"exCa\">Cancel</button>",
+                "[\"MODEL DEFINITION\", new Map(groups.map(g => [g, new Map()]))], [\"DESIGN DATA\", new Map([[\"Design Definition Data\", new Map()]])]",
+                // The Engine's tables go out through its own exports, with the rows the form keeps.
+                "submit(d, \"export_tables_excel\", {...args, name: x.name, folder: x.folder, format: \"model\"}, said)", "submit(d, \"export_tables_file\", {...args, path, format: xml ? \"xml\" : \"text\"}, said)",
+                "args.load_patterns = ", "args.objects = [...engineSelected(), ...selJ]", "The Engine cannot write an Access database",
+                "case \"xlsxOut\": return etnOn() ? etfChooseTables(\"excel\") : hmTablesOut();", "case \"mdb\": return etfChooseTables(\"access\");", "async function etfExportTables(format) { return etfChooseTables(format === \"xml\" ? \"xml\" : \"text\"); }",
+                // Select Load Patterns (picture 73): Select, the list, OK, Cancel, Clear All.
+                "<fieldset><legend>Select</legend><select id=\"slL\" multiple", "<button id=\"slOK\">OK</button><button id=\"slCa\">Cancel</button><span></span><button id=\"slClr\">Clear All</button>" })
+                Check(v.Contains(part, StringComparison.Ordinal), "Choose Tables for Export lacks " + part);
+            Check(v.Contains("const etfCTGroups = [\"System Data\", \"Property Definitions\", \"Load Pattern Definitions\", \"Other Definitions\", \"Load Case Definitions\", \"Connectivity Data\", \"Joint Assignments\", \"Frame Assignments\", \"Area Assignments\", \"Options and Preferences Data\", \"Miscellaneous Data\"];", StringComparison.Ordinal),
+                "MODEL DEFINITION's groups are not picture 70's");
+            Check(v.Contains("const etfCTGroupsAll = [\"System Data\", \"Property Definitions\", \"Load Pattern Definitions\", \"Other Definitions\", \"Load Case Definitions\", \"Connectivity Data\", \"Joint Assignments\", \"Frame Assignments\", \"Tendon Assignments\", \"Area Assignments\", \"Link Assignments\", \"Line Gauge Assignments\", \"Quad Gauge Assignments\", \"Slab Rebar Assignments\", \"Options and Preferences Data\", \"Miscellaneous Data\"];", StringComparison.Ordinal),
+                "MODEL DEFINITION's groups with Expose All Input Tables are not picture 72's");
+            // Every Engine table finds its place under a group the pictures show (etrTreeRules' MODEL DEFINITION and DESIGN DATA).
+            var rules = v[v.IndexOf("const etrTreeRules = [", StringComparison.Ordinal)..v.IndexOf("const etrTopOrder", StringComparison.Ordinal)];
+            foreach (var name in CsiProMax.CsiTables.ModelTables.Names)
+            {
+                var placed = System.Text.RegularExpressions.Regex.Matches(rules, @"\[""(MODEL DEFINITION|DESIGN DATA)"", ""([^""]+)"", ""[^""]+"", /(.+?)/\]")
+                    .FirstOrDefault(m => System.Text.RegularExpressions.Regex.IsMatch(name.ToLowerInvariant(), m.Groups[3].Value));
+                Check(placed is not null && placed.Groups[2].Value != "Miscellaneous Data", name + " has no group of its own in the tree");
+            }
+        });
+
+        yield return ("ETABS File > Export: Partial .edb, Options for Export to SAFE, Select Load Cases, Revit .exr, IGES/STL/OBJ and Web Graphics as pictured on Ahmed's PC, 2026-11-28 (pictures 74-79, AJ-AM)", () =>
+        {
+            var v = Viewer();
+            foreach (var part in new[] {
+                "dialog(\"Export Partial ETABS .edb File\", `<fieldset><legend>Export Options</legend>", "value=\"story\" checked> Export Story</label><select id=\"epS\">", "value=\"sel\" ${hasSel ? \"\" : \"disabled\"}> Export Selected Objects</label>",
+                "The Engine cannot write a part of the model as an .edb file",
+                "dialog(\"Options for Export to SAFE\", `<fieldset><legend>Story to Export</legend>", "<span>Story</span><select id=\"xs\">${opts(names, names[names.length - 1])}</select>",
+                "<legend>Loads to Export</legend>", "value=\"floor\" checked> Export Floor Loads Only</label>", "value=\"above\" disabled> Export Floor Loads and Loads from Above</label>", "value=\"distort\" disabled> Export Floor Loads plus Column and Wall Distortions</label>",
+                "<legend>Load Cases and Load Combinations to Export</legend>", "<button id=\"xsC\">Select Load Cases...</button>", "<button id=\"xsK\" ${combos.length ? \"\" : \"disabled\"}>Select Load Combinations...</button>",
+                "`${pickC.size} of ${cases.length} Cases Selected`", "\"No Combos Available\"", "submit(f, \"save_safe_file\", {story, name: x.name, folder: x.folder}",
+                "if (etnOn()) return etfSafeExport();",
+                "etfSafeCases(\"Select Load Cases to Export to SAFE\", \"Load Cases\"", "<option value=\"*all\">---(All)---</option><option value=\"*none\" ${none ? \"selected\" : \"\"}>---(None)---</option>",
+                "dialog(\"Export to Revit EXR File\", `<fieldset><legend>File Name</legend>", "<button id=\"erB\">Browse...</button>", "> Selected Objects Only</label><label><input type=\"checkbox\" id=\"erOld\"> Export to Revit 2019 and Earlier</label>",
+                "The Engine cannot write Revit's .exr file",
+                "iges: [\"Save IGES .igs File As\", [[\"IGES .igs Files (*.igs)\", \"igs\"]]]", "stl: [\"Save STL .stl File As\", [[\"STL .stl Files (*.stl)\", \"stl\"]]]", "obj: [\"Save OBJ .obj File As\", [[\"OBJ .obj Files (*.obj)\", \"obj\"]]]",
+                "etfSaveAs(\"Save .html File As\", [[\"Web Files (*.html)\", \"html\"]], etfModelName())", "hmRun(\"write_export_file\", {path, text: etfWebHtml(etfSolids(), etfModelName())})" })
+                Check(v.Contains(part, StringComparison.Ordinal), "the Export forms lack " + part);
+            // The web page is written inside the Viewer's own script: its script end is escaped, and its names are its own.
+            var web = v[v.IndexOf("function etfWebHtml(", StringComparison.Ordinal)..v.IndexOf("// ==== etf block: Export > CIS/2", StringComparison.Ordinal)];
+            Check(web.Contains("<\\/script><\\/body><\\/html>", StringComparison.Ordinal) && !web.Contains("</script>", StringComparison.Ordinal) && !web.Contains("</body>", StringComparison.Ordinal), "the web page's script or body end would end the Viewer's own");
+        });
+
+        yield return ("ETABS File > Export > Database Tables: the Load Patterns pick and Selection Only keep only their rows, in the text and in Excel", () =>
+        {
+            var folder = Folder();
+            try
+            {
+                var link = new OfflineEtabs(Templates.ConcreteFrame("Frame", [6, 5], [4], 2, 3.2));
+                var all = CsiProMax.CsiTables.ModelTables.Export(link.Model);
+                var loads = all.Where(t => t.Field("LoadPattern") >= 0 && t.Rows.Count > 0).ToList();
+                Check(loads.Count > 0, "the model has no loads to filter");
+                var pattern = loads[0].Rows[0][loads[0].Field("LoadPattern")];
+                var txt = Path.Combine(folder, "p.txt");
+                var r = Run(link, "export_tables_file", new { path = txt, format = "text", tables = new[] { CsiProMax.CsiTables.ModelTables.Patterns, loads[0].Name }, load_patterns = new[] { pattern } });
+                var back = CsiProMax.CsiTables.CsiTableText.Parse(File.ReadAllText(txt));
+                var rows = r["tables"]!.AsArray().ToDictionary(t => t!["name"]!.GetValue<string>(), t => t!["rows"]!.GetValue<int>());
+                Check(rows[CsiProMax.CsiTables.ModelTables.Patterns] == 1, "Load Pattern Definitions kept " + rows[CsiProMax.CsiTables.ModelTables.Patterns] + " rows, not the one picked");
+                Check(rows[loads[0].Name] == loads[0].Rows.Count(x => x[loads[0].Field("LoadPattern")] == pattern), loads[0].Name + " kept rows of other patterns");
+                Check(back.Count == 2, "the text file holds " + back.Count + " tables");
+                // Selection Only: one beam, its connectivity and its two points; the definitions whole.
+                var assign = link.Model.LineAssigns[0];
+                var xml = Path.Combine(folder, "s.xml");
+                var s = Run(link, "export_tables_file", new { path = xml, format = "xml", tables = new[] { CsiProMax.CsiTables.ModelTables.Stories, CsiProMax.CsiTables.ModelTables.Points, CsiProMax.CsiTables.ModelTables.Frames, CsiProMax.CsiTables.ModelTables.FrameSections }, objects = new[] { assign.Label + "@" + assign.Story } });
+                var got = s["tables"]!.AsArray().ToDictionary(t => t!["name"]!.GetValue<string>(), t => t!["rows"]!.GetValue<int>());
+                var frame = all.First(t => t.Name == CsiProMax.CsiTables.ModelTables.Frames);
+                var line = frame.Rows.First(r => r[frame.Field("Label")] == assign.Label);
+                var ends = new[] { line[frame.Field("PointI")], line[frame.Field("PointJ")] }.Distinct().Count(); // a column's two ends are one point label
+                Check(got[CsiProMax.CsiTables.ModelTables.FrameSections] == 1 && got[CsiProMax.CsiTables.ModelTables.Frames] == 1 && got[CsiProMax.CsiTables.ModelTables.Points] == ends, "Selection Only kept " + s["tables"]!.ToJsonString());
+                Check(got[CsiProMax.CsiTables.ModelTables.Stories] == all.First(t => t.Name == CsiProMax.CsiTables.ModelTables.Stories).Rows.Count, "Selection Only cut the story definitions");
+                // Excel: the same pick through export_tables_excel.
+                var x = (JsonObject)TableTools.All.Single(t => t.Name == "export_tables_excel").Run(JsonDocument.Parse(JsonSerializer.Serialize(new { name = "x", folder, tables = new[] { loads[0].Name }, load_patterns = new[] { pattern } })).RootElement, link);
+                var sheet = TableTools.Read(x["saved"]!.GetValue<string>()).Single(t => t.Name == loads[0].Name);
+                Check(sheet.Rows.Count == rows[loads[0].Name] && sheet.Rows.All(row => row[sheet.Field("LoadPattern")] == pattern), "the workbook kept rows of other patterns");
+            }
+            finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
+        });
+
         yield return ("ETABS File > Export geometry: only the export file types are written", () =>
         {
             var folder = Folder();
