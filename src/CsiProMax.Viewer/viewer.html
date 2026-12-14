@@ -28689,12 +28689,49 @@ function sapTplForm(parent, name, u) {
     q(f, "#stG").hidden = !grid;
     if (q(f, "#stAdd")) { q(f, "#stAdd").onclick = () => q(f, "#stR").insertAdjacentHTML("beforeend", `<tr>${ty.rows.map(() => `<td><input type="number" step="any"></td>`).join("")}</tr>`); q(f, "#stDel").onclick = () => { const r = f.querySelectorAll("#stR tr"); if (r.length > 3) r[r.length - 1].remove(); }; }
   };
+  if (name === "2D Trusses") return sapTruss2dForm(parent, tpl, u, shown, frames);
   const f = dialog(tpl.title || name, `${types.length > 1 ? `<fieldset><legend>${esc(tpl.label)}</legend><select id="stT">${opts(types, types[0])}</select></fieldset>` : ""}
     <div class="nmcols"><fieldset><legend>Parameters</legend><div id="stP"></div></fieldset><fieldset><legend>Section Properties</legend><div id="stS"></div></fieldset></div>
     <fieldset><legend>Options</legend><label><input type="checkbox" id="stRs" checked>Restraints</label> <label id="stG"><input type="checkbox" id="stGl" checked>Gridlines</label></fieldset>`,
     [["OK", f => { sapTplOk(parent, f, tpl, u); return false; }, true], ["Cancel"]], {width: 620});
   if (q(f, "#stT")) q(f, "#stT").onchange = body;
   body();
+}
+// SAP2000 26.3's 2D Trusses (pictured New Model - 2D Trusses, and its type list): 2D Truss Type with the truss picture
+// under it on the left; "<type> Dimensions" (the boxes two to a row, no unit labels, Use Custom Grid Spacing and Locate
+// with Edit Grid... greyed) and Section Properties (Chords, Braces, each with "+") on the right; Restraints, OK, Cancel.
+function sapTruss2dForm(parent, tpl, u, shown, frames) {
+  const types = Object.keys(tpl.types);
+  const pic = t => { // the truss in white on black, as SAP2000 draws it
+    const c = q(f, "#stPic"), x = c.getContext("2d"); x.fillStyle = "#000"; x.fillRect(0, 0, c.width, c.height);
+    x.strokeStyle = "#888"; x.strokeRect(38, 8, 68, 64); x.strokeStyle = "#fff"; x.lineWidth = 1.2;
+    const L = (a, b, c2, d2) => { x.beginPath(); x.moveTo(a, b); x.lineTo(c2, d2); x.stroke(); };
+    const y0 = 58, y1 = 30, xs = [48, 64, 80, 96];
+    if (t === "Pratt Truss") { const ys = [y0 - 8, y1, y1 - 6, y1, y0 - 8]; [44, 56, 72, 88, 100].forEach((p, i, a) => { L(p, y0, p, ys[i]); if (i) { L(a[i - 1], y0, p, y0); L(a[i - 1], ys[i - 1], p, ys[i]); L(i < 3 ? a[i - 1] : p, i < 3 ? ys[i - 1] : ys[i], i < 3 ? p : a[i - 1], y0); } }); return; }
+    const top = t === "Vertical Truss" ? xs : [56, 72, 88];
+    L(xs[0], y0, xs[3], y0); L(top[0], y1, top[top.length - 1], y1);
+    if (t === "Vertical Truss") { xs.forEach(p => L(p, y0, p, y1)); [0, 1, 2].forEach(i => L(xs[i], y0, xs[i + 1], y1)); }
+    else { [0, 1, 2].forEach(i => { L(xs[i], y0, top[i], y1); L(top[i], y1, xs[i + 1], y0); }); }
+    x.fillStyle = "#fff"; [xs[0], xs[3]].forEach(p => { x.beginPath(); x.arc(p, y0 + 2, 1.6, 0, 7); x.fill(); });
+  };
+  const body = () => {
+    const t = q(f, "#stT").value, ty = tpl.types[t];
+    q(f, "#stDL").textContent = t + " Dimensions";
+    q(f, "#stP").innerHTML = `<div style="display:grid;grid-template-columns:auto 70px auto 70px;gap:8px 10px;align-items:center">${ty.f.map(([k, l, kind, v]) => `<span style="text-align:right">${esc(l)}</span><input data-sk="${k}" data-kind="${kind}" type="number" step="${kind === "n" ? 1 : "any"}" value="${shown(v, kind)}">`).join("")}</div>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px"><label><input type="checkbox" id="stCG"> Use Custom Grid Spacing and Locate</label><button type="button" disabled style="width:110px">Edit Grid...</button></div>`;
+    q(f, "#stS").innerHTML = `<div style="display:grid;grid-template-columns:auto 1fr auto;gap:8px 8px;align-items:center">${ty.s.map(([k, l]) => `<span style="text-align:right;min-width:70px">${esc(l)}</span><select data-ss="${k}">${opts(frames, "Default")}</select><button type="button" disabled style="width:22px;padding:0">+</button>`).join("")}</div>`;
+    pic(t);
+  };
+  const f = dialog("2D Trusses", `<div style="display:grid;grid-template-columns:150px 1fr;gap:12px">
+      <div><fieldset style="margin:0"><legend>2D Truss Type</legend><select id="stT" style="width:100%">${opts(types, types[0])}</select></fieldset>
+        <canvas id="stPic" width="144" height="80" style="display:block;margin-top:6px"></canvas></div>
+      <div><fieldset style="margin:0 0 8px"><legend id="stDL"></legend><div id="stP"></div></fieldset><fieldset style="margin:0"><legend>Section Properties</legend><div id="stS"></div></fieldset></div></div>
+    <label style="display:block;margin-top:8px"><input type="checkbox" id="stRs" checked> Restraints</label>
+    <div hidden><span id="stG"></span><input type="checkbox" id="stGl" checked></div>`,
+    [["OK", f => { const ty = tpl.types[q(f, "#stT").value]; q(f, "#stG").hidden = !("grid" in ty ? ty.grid : tpl.grid); sapTplOk(parent, f, tpl, u); return false; }, true], ["Cancel"]], {width: 600});
+  q(f, "#stT").onchange = body;
+  body();
+  return f;
 }
 async function sapTplOk(parent, f, tpl, u) {
   formError(f, "");
