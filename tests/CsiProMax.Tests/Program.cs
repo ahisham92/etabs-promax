@@ -1026,6 +1026,7 @@ foreach (var (name, body) in Safe20LoadOffTests.All()) Test(name, body);
 foreach (var (name, body) in EtabsObjectsTests.All()) Test(name, body);
 foreach (var (name, body) in Etabs20LinkFormTests.All()) Test(name, body);
 foreach (var (name, body) in Etabs20WindCodeTests.All()) Test(name, body);
+foreach (var (name, body) in Etabs20DesignLayoutTests.All()) Test(name, body);
 foreach (var (name, body) in LinkAcceptanceOrderTests.All()) Test(name, body);
 foreach (var (name, body) in CarryTests.All()) Test(name, body);
 foreach (var (name, body) in SafeLosslessTests.All()) Test(name, body);
