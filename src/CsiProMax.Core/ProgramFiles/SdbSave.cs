@@ -677,6 +677,22 @@ public static partial class SdbSave
         string? KeyOf(Dictionary<string, string> r) => keys.FirstOrDefault(r.ContainsKey);
         var known = was.Values.SelectMany(rows => rows).SelectMany(r => keys.Where(r.ContainsKey).Select(k => k + "=" + r[k])).ToHashSet(StringComparer.Ordinal);
         var o = engine.ToDictionary(kv => kv.Key, kv => kv.Value.ToList(), StringComparer.OrdinalIgnoreCase);
+        // A section given another shape is SAP2000's new section of that shape in the old one's place (P7 TRANSVERSE BEAMS,
+        // 2026-12-14): its derived values and companion rows are SAP2000's, and only what the Engine set stays its own.
+        const string generalTable = "FRAME SECTION PROPERTIES 01 - GENERAL";
+        var oldShapes = (was.GetValueOrDefault(generalTable) ?? []).ToDictionary(r => S(r, "SectionName"), r => S(r, "Shape"), StringComparer.Ordinal);
+        if (o.TryGetValue(generalTable, out var generals))
+            for (var i = 0; i < generals.Count; i++)
+            {
+                var r = generals[i];
+                if (!oldShapes.TryGetValue(S(r, "SectionName"), out var had) || had == S(r, "Shape") || S(r, "FromFile") == "Yes") continue;
+                var name = S(r, "SectionName");
+                known.Remove("SectionName=" + name);
+                generals[i] = r.Where(kv => kv.Key is "SectionName" or "Material" or "Shape" or "t3" or "t2" or "tf" or "tw" or "t2b" or "tfb" or "FilletRadius" or "Color" || kv.Key.EndsWith("Mod", StringComparison.Ordinal))
+                    .ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase);
+                foreach (var (t, rows) in o.Where(kv => kv.Key.StartsWith("FRAME SECTION PROPERTIES", StringComparison.OrdinalIgnoreCase) && !kv.Key.Equals(generalTable, StringComparison.OrdinalIgnoreCase)))
+                    rows.RemoveAll(x => S(x, "SectionName") == name);
+            }
         // A frame or area the Engine deleted keeps no rows of its own (its design procedure, its overwrites).
         foreach (var (table, key) in new[] { ("CONNECTIVITY - FRAME", "Frame"), ("CONNECTIVITY - AREA", "Area") })
         {
@@ -1588,6 +1604,31 @@ public static partial class SdbSave
             if (shape == "Trapezoidal") { var (d, b, bb) = (D(r, "t3"), D(r, "t2"), D(r, "t2b")); DoSection($"add trapezoid section {name} {N(d)} x {N(b)} / {N(bb)} like {from}{(material is null ? "" : " in " + material)}", e => e.AddTrapezoidSection(name, from, d, b, bb, Color(colour), material)); }
             else if (shape == "Rectangular") { var (d, b) = (D(r, "t3"), D(r, "t2")); DoSection($"add frame section {name} {N(d)} x {N(b)} like {from}{(material is null ? "" : " in " + material)}", e => e.AddFrameSection(name, from, d, b, Color(colour), material)); }
             else { var d = D(r, "t3"); DoSection($"add frame section {name} diameter {N(d)} like {from}{(material is null ? "" : " in " + material)}", e => e.AddCircleSection(name, from, d, Color(colour), material)); }
+        }
+        // An existing section given another steel shape (P7, pc-captures/sap-forms 2026-12-14: TRANSVERSE BEAMS, a concrete
+        // rectangle, set to an I 0.5/0.2/0.016/0.01 of A992Fy50 with I3 modifier 0.9): SAP2000 keeps the place and the name,
+        // and the record is a new I section's (GUID and notes cleared, the concrete data gone). Written as a new section of
+        // that shape put in the old one's place, its modifiers and colour the row's.
+        foreach (var (name, r) in nowFrameSections.Where(kv => wasFrameSections.TryGetValue(kv.Key, out var o) && S(o, "Shape") != S(kv.Value, "Shape") && S(o, "FromFile") != "Yes"))
+        {
+            var shape = S(r, "Shape");
+            if (ShapeCode(shape) is not ({ } code and (1 or 6 or 7))) continue;
+            var like = wasFrameSections.Values.FirstOrDefault(o => S(o, "Shape") == shape && S(o, "Material") == S(r, "Material") && S(o, "FromFile") != "Yes");
+            var material = like is null ? S(r, "Material") : null;
+            like ??= wasFrameSections.Values.FirstOrDefault(o => S(o, "Shape") == shape && S(o, "FromFile") != "Yes");
+            var fields = like is null ? null : ShapedFields(code, r);
+            if (like is null || fields is null) continue;
+            owned.Add(("SectionName", name));
+            foreach (var (t, rows) in was.Concat(now).Where(kv => kv.Key.StartsWith("FRAME SECTION PROPERTIES", StringComparison.OrdinalIgnoreCase)).ToList())
+                foreach (var x in rows.Where(x => S(x, "SectionName") == name)) Handled(t, x);
+            var mods = new[] { "AMod", "A2Mod", "A3Mod", "JMod", "I2Mod", "I3Mod", "MMod", "WMod" }.Select(k => S(r, k) is { Length: > 0 } v && double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var m) ? m : 1).ToArray();
+            var (from, colour) = (S(like, "SectionName"), S(r, "Color"));
+            var temp = "\u0001" + name;
+            DoSection($"change frame section {name} to {shape} like {from}{(material is null ? "" : " in " + material)}", e =>
+            {
+                e.AddShapedSection(temp, from, code, fields, colour.Length > 0 ? Color(colour) : null, material);
+                e.ReplaceFrameSection(name, temp, mods);
+            });
         }
         foreach (var name in wasFrameSections.Keys.Where(n => !nowFrameSections.ContainsKey(n))) { owned.Add(("SectionName", name)); Delete($"delete frame section {name}", e => e.DeleteFrameSection(name)); }
         var wasShells = ByKey(was, "AREA SECTION PROPERTIES", "Section");
