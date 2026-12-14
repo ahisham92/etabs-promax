@@ -369,6 +369,51 @@ public sealed partial class EdbEdits
         Changed();
     }
 
+    /// <summary>Takes a strip off: the last of the list, its record and its two joints' links to it, the exact undoing
+    /// of AddStrip (edits3 121 with CSA1 taken off is 120 again). A strip before others would renumber them, which no
+    /// save showed, so it is refused.</summary>
+    public void RemoveStrip(string name)
+    {
+        var strips = List(ObjectsSection, StripList, "strips");
+        var at = strips.FindIndex(s => s.Field("Name")?.Text == name);
+        if (at < 0) throw new InvalidDataException($"The file has no strip {name}.");
+        if (at != strips.Count - 1) throw Refused($"taking off strip {name} before others, which would renumber them");
+        var joints = List(ObjectsSection, JointList, "joints");
+        foreach (var j in strips[at].Items![6].Items ?? [])
+            if (j.Number >= 1 && j.Number <= joints.Count) Disconnect(joints[(int)j.Number - 1], StripObject, at + 1);
+        strips.RemoveAt(at);
+        Changed();
+    }
+
+    /// <summary>A strip's design overwrites: layer A or B (field 2 = 1 or 2), its live load reduction factor (field 37;
+    /// edits3 199 set 0.8) and its rebar material (field 14, its place in the material list from 1). A layer B strip's
+    /// two covers (fields 19 and 20) sit one bar below layer A's: every one of the 114 layer B strips of A36 as ETABS
+    /// 23.2 saved it (0.064 m) is its layer A twin's (0.048 m) plus the preferences' bar (16 mm).</summary>
+    public void SetStripOverwrites(string name, bool layerB, double llrf, string rebarMaterial)
+    {
+        var strips = List(ObjectsSection, StripList, "strips");
+        var strip = strips.FirstOrDefault(s => s.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The file has no strip {name}.");
+        var f = strip.Items!;
+        if (f.Count <= 37 || f[2].Number is not (1 or 2)) throw Refused($"strip {name}, whose layer field no save showed");
+        var materials = Model.Section(PropertiesSection).Field("Materials")?.Items ?? throw NoTemplate("the material list");
+        var at = materials.FindIndex(m => m.Field("Name")?.Text == rebarMaterial);
+        if (at < 0) throw new InvalidDataException($"The file has no material {rebarMaterial}.");
+        var layer = layerB ? 2 : 1;
+        if (f[2].Number != layer)
+        {
+            var pref = Model.Section(8).Field("ConcreteSlab")?.Items ?? throw NoTemplate("the concrete slab design preferences");
+            var rebars = Model.Section(PropertiesSection).Field("Rebars")?.Items ?? throw NoTemplate("the rebar sizes");
+            if (pref.Count <= 114 || pref[114].Number is var bar && (bar < 1 || bar > rebars.Count)) throw NoTemplate("the slab preferences' bar size");
+            var diameter = (rebars[(int)pref[114].Number - 1].Field("Diameter") ?? throw NoTemplate("a rebar diameter")).Double;
+            var step = layerB ? diameter : -diameter;
+            foreach (var k in new[] { 19, 20 }) SetDouble(f[k], f[k].Double + step);
+            f[2].Number = layer;
+        }
+        SetDouble(f[37], llrf);
+        f[14].Number = at + 1;
+        Changed();
+    }
+
     const double OnLine = 1e-6;
     const int MarkNormal = 0, MarkBandCorner = 1, MarkAreaCorner = 2, MarkFreeStart = 3, MarkFreeEnd = 4, MarkSupport = 6;
 
