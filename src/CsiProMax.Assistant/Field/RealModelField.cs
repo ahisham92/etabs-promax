@@ -107,6 +107,26 @@ public static class RealModelField
         foreach (var file in models) One(ctx, program, file);
     }
 
+    /// <summary>The version a binary model's header says saved it ("21.2.0"); null for a text model or one not read.</summary>
+    internal static string? SavedBy(string path)
+    {
+        try
+        {
+            var head = new byte[CsiProMax.ProgramFiles.ProgramFile.HeaderLength];
+            using (var s = File.OpenRead(path)) if (s.Read(head, 0, head.Length) < head.Length) return null;
+            var text = System.Text.Encoding.ASCII.GetString(head, 32, 16).Split('\0')[0].Trim();
+            return Version.TryParse(text, out _) ? text : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    /// <summary>The saving version when it is newer, by major and minor, than the program's ("20.0.0"); else null.</summary>
+    internal static string? NewerThanProgram(string? saved, string program)
+    {
+        static Version? Of(string? v) => v is null ? null : Version.TryParse(new string(v.TakeWhile(c => char.IsDigit(c) || c == '.').ToArray()).Trim('.'), out var x) ? new Version(x.Major, Math.Max(0, x.Minor)) : null;
+        return Of(saved) is { } s && Of(program) is { } p && s > p ? saved : null;
+    }
+
     /// <summary>One real model: a copy opened as it is, and the same copy through CSI ProMax and the Engine, compared.</summary>
     public static void One(FieldContext ctx, CsiProgram program, string original)
     {
@@ -128,6 +148,10 @@ public static class RealModelField
         var kinds = EngineRun.Kinds[program.Key].Select(k => k.Kind).ToList();
         ctx.Step(title + $"{program.Name} opens it as it is, analyses and designs it, and every table is read", () =>
         {
+            // A model saved by a newer version than the program on this PC is not opened by it (ETABS 20.0.0 answered 1 for
+            // WSP-0070, saved by 21.2: main 8db3a65 field test on Ehab's PC, 2026-12-14): that is the version, not a failure.
+            if (FieldTest.IsLive(ctx.Link) && NewerThanProgram(SavedBy(copy), OlderProgram.VersionOf(ctx.Link)) is { } saved)
+                throw new FieldSkipException($"opening a model saved by {program.Name} {saved}: {OlderProgram.Marker} {program.Name} ({OlderProgram.VersionOf(ctx.Link)}); a program opens the files of its own and older versions only");
             var sub = new FieldContext(program, Path.Combine(folder, "as is"), new OfflineEtabs());
             Directory.CreateDirectory(sub.Folder);
             using var window = ScratchProgram.Start(program, sub, copy) ?? throw new FieldCheckException($"{program.Name} could not open your model: {Failed(sub)}");
