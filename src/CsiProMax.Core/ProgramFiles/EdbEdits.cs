@@ -777,8 +777,12 @@ public sealed partial class EdbEdits
         var local = pts.Select(p => (X: p.X - ox, Y: p.Y - oy)).ToArray();
         var shape = Polygon(local);
         shape = (shape.Area, shape.Perimeter, shape.X + ox, shape.Y + oy, shape.Polar);
-        if (shape.Area == 0 || shape.Area < 0 && !three) throw Refused("an area whose joints are not counter-clockwise");
+        // Four corners clockwise in plan are kept in their order, as three are (tonight's E5, Ahmed 2026-12-14: CPM-FCW by
+        // AddByCoord from (-5, 0) up to (-5, 3), (-2, 3) and (-2, 0) m): axes 1 and 3 turned over, and the area, polar
+        // moment and the area each corner carries positive.
+        if (shape.Area == 0 || shape.Area < 0 && many) throw Refused("an area whose joints are not counter-clockwise");
         var clockwise = shape.Area < 0;
+        if (clockwise && !three && IsSafe20) throw Refused("an area whose joints are not counter-clockwise");
         var propertyIndex = ShellPropertyIndex(property);
         // SAFE 20.1 names a new object by the lowest free number (its own saves 02 and 03: joints 54 to 58, area 2).
         name ??= IsSafe20 ? FirstFreeNumber(shells, SName) : NextNumber(shells, SName);
@@ -825,7 +829,7 @@ public sealed partial class EdbEdits
         }
         var edges = f[SCurves].Items ?? throw NoTemplate("the edges of a floor");
         for (var e = 0; e < Math.Max(4, n); e++) StraightCurve(edges[e], pts[e % n].X, pts[e % n].Y, z, pts[(e + 1) % n].X, pts[(e + 1) % n].Y, z);
-        var tributary = three ? [Math.Abs(shape.Area) / 3, Math.Abs(shape.Area) / 3, Math.Abs(shape.Area) / 3, 0] : many ? new double[4] : Tributary(local);
+        var tributary = three ? [Math.Abs(shape.Area) / 3, Math.Abs(shape.Area) / 3, Math.Abs(shape.Area) / 3, 0] : many ? new double[4] : Tributary(local).Select(Math.Abs).ToArray();
         for (var e = 0; e < 4; e++) SetDouble(f[STributary].Items![e], tributary[e]);
         if (three)
         {
