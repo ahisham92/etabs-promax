@@ -64,7 +64,14 @@ public sealed partial class SdbEdits
         var differ = new List<string>();
         void Same<T>(string name, T got, T saved) { if (!EqualityComparer<T>.Default.Equals(got, saved)) differ.Add($"{name} {got} (the saves had {saved})"); }
         Same("Dir", values.Dir, c.Dir); Same("PeriodCalc", values.PeriodCalc, c.PeriodCalc);
-        Same("CtAndX", values.CtAndX, c.CtAndX); Same("UserZ", values.UserZ, c.UserZ); Same("SiteClass", values.SiteClass, c.SiteClass);
+        Same("UserZ", values.UserZ, c.UserZ);
+        // Ct and x and the site class: SAP2000 26.3's P1 save of 2026-12-14 (pc-captures/tonight/results/P1, CPM-EQ-A16CT and
+        // CPM-EQ-A16D, each D04's record but for these) keeps the Ct type in ASCE 7-16's block bytes 4 to 7 (0 "0.028ft, 0.8",
+        // 1 "0.016ft, 0.9") and the site class in bytes 0 to 3 (B 2, D 4). Other Ct types and site classes no save shows.
+        int? ctType = values.CtAndX switch { "0.028ft, 0.8" => 0, "0.016ft, 0.9" => 1, _ => null };
+        int? site = values.SiteClass.Trim().ToUpperInvariant() switch { "B" => 2, "D" => 4, _ => null };
+        if (ctType is null) differ.Add($"CtAndX {values.CtAndX} (the saves had 0.028ft, 0.8 and 0.016ft, 0.9)");
+        if (site is null) differ.Add($"SiteClass {values.SiteClass} (the saves had B and D)");
         if (differ.Count > 0) throw Refused($"an ASCE 7-16 auto seismic load on {pattern} with {string.Join(", ", differ)}; only the values of the saves were shown");
         var loads = List("AutoSeismicLoads", create: true);
         if (loads.Count > 0) throw Refused($"an auto seismic load on {pattern} in a model that has one already; the saves added the first only");
@@ -97,6 +104,8 @@ public sealed partial class SdbEdits
         // Ss, S1, Fa and Fv where the saves showed them in ASCE 7-16's block: Ss 1.5 and S1 0.6 in sap-vars x006 against x005
         // (bytes 8 and 16), Fa and Fv 1 and 1 in x005 against D04's 0.9 and 0.8 (bytes 32 and 40); Ehab 2026-12-07.
         var asce = f.First(v => v.Name == "ASCE716").Items![0].Bytes;
+        BinaryPrimitives.WriteInt32LittleEndian(asce.AsSpan(0), site!.Value);
+        BinaryPrimitives.WriteInt32LittleEndian(asce.AsSpan(4), ctType!.Value);
         BinaryPrimitives.WriteDoubleLittleEndian(asce.AsSpan(8), values.Ss);
         BinaryPrimitives.WriteDoubleLittleEndian(asce.AsSpan(16), values.S1);
         BinaryPrimitives.WriteDoubleLittleEndian(asce.AsSpan(32), values.Fa);

@@ -10,7 +10,7 @@ using static CsiProMax.ProgramFiles.RecordLayouts;
 /// record); that series is not put in the public repo, only the rules it showed: list positions from 1, each joint's
 /// sorted list of connected objects, new bays and plan points after the last, the corner areas of a slab.
 /// </summary>
-static class EdbEditsTests
+static partial class EdbEditsTests
 {
     static void Check(bool condition, string what) { if (!condition) throw new Exception(what); }
 
