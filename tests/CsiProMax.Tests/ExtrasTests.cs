@@ -900,6 +900,14 @@ static class ExtrasTests
                 Check(html.Contains(part, StringComparison.Ordinal), "viewer.html lacks " + part);
         });
 
+        yield return ("extras: ETABS Staged Construction Tree's Tree Navigator is its own window and steps through operations (pictures LC 4e-4g)", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            foreach (var part in new[] { "nw = dialog(\"Tree Navigator\", `<div id=\"nvB\"></div>`, [], {width: 760, float: true});", "<span style=\"text-align:right\">Operation</span><input id=\"nvO\"",
+                "nw.querySelectorAll(\"[data-o]\").forEach(b => b.onclick", "let shut = new Set(), nav = false, at = 0, op = 0, nw = null;" })
+                Check(html.Contains(part, StringComparison.Ordinal), "the staged construction tree lacks " + part);
+        });
+
         yield return ("extras: ETABS Options > Display Units is ETABS's grid as pictured (Display Units 1-9, Named Units Sets), and the forms follow it", () =>
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));

@@ -28579,19 +28579,31 @@ function hmEtabsCaseSub(key, st, ctx, back) {
 function hmEtabsStageTree(st) {
   const stages = st.lists.stages || [];
   const opText = o => `${(o.Operation || "").toUpperCase().includes("LOAD") ? "LOAD" : (o.Operation || "").toUpperCase().includes("REMOVE") ? "REMOVE" : "ADD"} Objects:  Group = ${o.ObjectName || "All"}${o.ItemName ? `;  Load Type = ${o.ItemType === "Load Pattern" ? "LOAD" : esc(o.ItemType || "")};  Load Name = ${o.ItemName};  Scale Factor = ${o.LoadSF ?? 1}` : o.AgeAtAdd !== undefined ? `;  Age = ${o.AgeAtAdd}` : ""}`;
-  let shut = new Set(), nav = true, at = 0;
-  const d = dialog(`Staged Construction Tree - ${st.name || ""}`, `<div style="text-align:center;margin-bottom:4px">Right Click Tree for Options</div>
-    <div id="sN" style="border:1px solid var(--line,#aaa);padding:4px;margin-bottom:6px;font-size:12px"></div>
-    <div class="scroll" id="sT" style="height:320px;border:1px solid var(--line,#aaa);background:var(--field);padding:4px"></div>
-    <div class="kv" style="margin-top:4px">Drag = Move Node, Drop Below;  Ctrl + Drag = Copy Node, Drop Below;  + Shift Drops Above;  Delete Key = Delete Node</div>`, [["OK"], ["Cancel"]], {width: 620});
+  let shut = new Set(), nav = false, at = 0, op = 0, nw = null; // the navigator opens from the right-click menu (pictures LC 4e, 4f)
+  const d = dialog(`Staged Construction Tree - ${st.name || ""}`, `<div style="text-align:right;margin-bottom:4px">Right Click Tree for Options</div>
+    <div class="scroll" id="sT" style="height:420px;border:1px solid var(--line,#aaa);background:var(--field);padding:4px"></div>
+    <div class="kv" style="margin-top:4px">Drag = Move Node, Drop Below;  Ctrl + Drag = Copy Node, Drop Below;  + Shift Drops Above;  Delete Key = Delete Node</div>`, [["OK", () => { if (nw) nw.close(); }], ["Cancel", () => { if (nw) nw.close(); }]], {width: 620});
+  const tick = setInterval(() => { if (!d.isConnected) { clearInterval(tick); if (nw) { nw.close(); nw = null; } } }, 400); // the navigator goes with the tree, however it is closed
+  // ETABS's Tree Navigator is a window of its own (picture LC 4f): Expand All/One, Collapse All/One, Stage Name with
+  // << < Stage n of N > >>, and Operation with << < Operation n of N > >>, which steps through the stage's operations.
+  const navPaint = () => {
+    if (!nav) { if (nw) { nw.close(); nw = null; } return; }
+    if (!nw || !nw.isConnected) { nw = dialog("Tree Navigator", `<div id="nvB"></div>`, [], {width: 760, float: true}); q(nw, ".dt .x").onclick = () => { nav = false; nw.close(); nw = null; }; }
+    const ops = (stages[at] || {ops: []}).ops || [];
+    q(nw, "#nvB").innerHTML = `<div style="display:grid;grid-template-columns:auto auto auto 90px 260px auto auto 70px 60px auto auto auto;gap:4px 6px;align-items:center">
+      <span>Expand</span><button data-n="ea">All</button><button data-n="eo">One</button><span style="text-align:right">Stage Name</span><select id="sS">${opts(stages.map(s => s.StageName), (stages[at] || {}).StageName)}</select><button data-n="f">&lt;&lt;</button><button data-n="p">&lt;</button><span style="text-align:right">Stage</span><input id="nvS" value="${stages.length ? at + 1 : 0}" style="width:50px"><span>of ${stages.length}</span><button data-n="n">&gt;</button><button data-n="l">&gt;&gt;</button>
+      <span>Collapse</span><button data-n="ca">All</button><button data-n="co">One</button><span style="text-align:right">Operation</span><select id="sO">${opts(["None", ...ops.map((o, i) => (i + 1) + ": " + opText(o))], op ? op + ": " + opText(ops[op - 1]) : "None")}</select><button data-o="f">&lt;&lt;</button><button data-o="p">&lt;</button><span style="text-align:right">Operation</span><input id="nvO" value="${op}" style="width:50px"><span>of ${ops.length}</span><button data-o="n">&gt;</button><button data-o="l">&gt;&gt;</button></div>`;
+    nw.querySelectorAll("[data-n]").forEach(b => b.onclick = () => { const k = b.dataset.n; if (k === "ea") shut.clear(); else if (k === "ca") shut = new Set(stages.map((_, i) => i)); else if (k === "eo") shut.delete(at); else if (k === "co") shut.add(at); else { at = Math.max(0, Math.min(stages.length - 1, k === "f" ? 0 : k === "l" ? stages.length - 1 : at + (k === "n" ? 1 : -1))); op = 0; } paint(); });
+    nw.querySelectorAll("[data-o]").forEach(b => b.onclick = () => { const k = b.dataset.o, n = ops.length; op = Math.max(0, Math.min(n, k === "f" ? (n ? 1 : 0) : k === "l" ? n : op + (k === "n" ? 1 : -1))); if (op) shut.delete(at); paint(); });
+    q(nw, "#sS").onchange = () => { at = q(nw, "#sS").selectedIndex; op = 0; paint(); };
+    q(nw, "#sO").onchange = () => { op = q(nw, "#sO").selectedIndex; if (op) shut.delete(at); paint(); };
+    q(nw, "#nvS").onchange = () => { const v = parseInt(q(nw, "#nvS").value); if (v >= 1 && v <= stages.length) { at = v - 1; op = 0; } paint(); };
+    q(nw, "#nvO").onchange = () => { const v = parseInt(q(nw, "#nvO").value); if (v >= 0 && v <= ops.length) op = v; paint(); };
+  };
   const paint = () => {
-    q(d, "#sN").hidden = !nav;
-    q(d, "#sN").innerHTML = `<div style="display:flex;gap:6px;align-items:center">Expand <button data-n="ea">All</button><button data-n="eo">One</button> Stage Name <select id="sS">${opts(stages.map(s => s.StageName), (stages[at] || {}).StageName)}</select><button data-n="f">&lt;&lt;</button><button data-n="p">&lt;</button><input value="${at + 1}" readonly style="width:40px"> of ${stages.length}<button data-n="n">&gt;</button><button data-n="l">&gt;&gt;</button></div>
-      <div style="display:flex;gap:6px;align-items:center;margin-top:4px">Collapse <button data-n="ca">All</button><button data-n="co">One</button> Operation <select><option>None</option></select><button>&lt;&lt;</button><button>&lt;</button><input value="0" readonly style="width:40px"> of ${(stages[at] || {ops: []}).ops.length}<button>&gt;</button><button>&gt;&gt;</button></div>`;
-    q(d, "#sT").innerHTML = stages.map((s, i) => `<div data-s="${i}" style="cursor:default${i === at ? ";background:var(--sel)" : ""}">${shut.has(i) ? "+" : "&minus;"} STAGE ${esc(s.StageName)}:  ${/^yes$/i.test(s.Output || "Yes") ? "Provide Output" : "No Output"}</div>` + (shut.has(i) ? "" : (s.ops || []).map(o => `<div style="padding-left:28px">${esc(opText(o))}</div>`).join(""))).join("");
-    d.querySelectorAll("[data-s]").forEach(x => x.onclick = () => { at = +x.dataset.s; paint(); });
-    d.querySelectorAll("[data-n]").forEach(b => b.onclick = () => { const k = b.dataset.n; if (k === "ea") shut.clear(); else if (k === "ca") shut = new Set(stages.map((_, i) => i)); else if (k === "eo") shut.delete(at); else if (k === "co") shut.add(at); else at = Math.max(0, Math.min(stages.length - 1, k === "f" ? 0 : k === "l" ? stages.length - 1 : at + (k === "n" ? 1 : -1))); paint(); });
-    const s = q(d, "#sS"); if (s) s.onchange = () => { at = s.selectedIndex; paint(); };
+    q(d, "#sT").innerHTML = stages.map((s, i) => `<div data-s="${i}" style="cursor:default"><span style="font-family:monospace">${shut.has(i) ? "&#8862;" : "&#8863;"}</span> &#128274; <span style="${i === at && !op ? "background:#0078d7;color:#fff" : ""}">STAGE ${esc(s.StageName)}:  ${/^yes$/i.test(s.Output || "Yes") ? "Provide Output" : "No Output"}</span></div>` + (shut.has(i) ? "" : (s.ops || []).map((o, k) => `<div style="padding-left:28px"><span style="${i === at && op === k + 1 ? "background:#0078d7;color:#fff" : ""}">${esc(opText(o))}</span></div>`).join(""))).join("");
+    d.querySelectorAll("[data-s]").forEach(x => x.onclick = () => { at = +x.dataset.s; op = 0; paint(); });
+    navPaint();
   };
   q(d, "#sT").oncontextmenu = e => {
     e.preventDefault();
