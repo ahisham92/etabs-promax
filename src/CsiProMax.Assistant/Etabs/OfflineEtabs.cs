@@ -530,6 +530,26 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
             foreach (var key in tables.Keys.Concat(saved.DefinitionTables?.Keys.AsEnumerable() ?? []).Where(k => k.StartsWith(EtabsLinkTables.Prefix, StringComparison.OrdinalIgnoreCase)).Distinct(StringComparer.OrdinalIgnoreCase).ToList())
                 if (saved.DefinitionTables?.GetValueOrDefault(key) is { } rows) tables[key] = rows; else tables.Remove(key);
         }
+        // Shown in other units, the definitions are not taken whole (their numbers converted back would differ in the last
+        // digits); the lines the program keeps for a new one whose words the model has none of are taken as they are, so
+        // the next save does not find them only in the file (every-option test of 2026-12-14 on 00-base shown in m: the
+        // setup's C30/37 time dependence and S355 hysteresis refused the case after it).
+        if (!sap && saved is not null && SavedUnits is not null && refused.Count == 0)
+        {
+            static void Take<T>(List<T> mine, List<T> theirs) where T : Definition
+            {
+                foreach (var d in mine)
+                {
+                    if (theirs.Find(x => x.Name == d.Name) is not { } f) continue;
+                    var words = d.Lines.SelectMany(l => l.Where((_, i) => i % 2 == 0)).ToHashSet(StringComparer.Ordinal);
+                    foreach (var line in f.Lines.Where(l => l.Where((_, i) => i % 2 == 0).All(w => !words.Contains(w))))
+                        if (line.Count > 0 && !line.Any(w => ModelUnits.KeywordDim(w) is { IsNone: false })) d.Lines.Add([.. line]);
+                }
+            }
+            Take(Model.Materials, saved.Materials);
+            Take(Model.FrameSections, saved.FrameSections);
+            Take(Model.ShellSections, saved.ShellSections);
+        }
         // A wall's ADDRESTRAINT is what the file says ("Yes" for every wall an .EDB holds, big-test R14): the model takes it,
         // so the next save does not read the file's wall as changed (0.4.113 small sample, Ehab 2026-12-07).
         if (!sap && saved is not null)

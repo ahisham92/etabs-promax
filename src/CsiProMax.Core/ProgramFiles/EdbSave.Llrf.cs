@@ -61,10 +61,13 @@ public static partial class EdbSave
     static void LlrfPlan(StructuralModel was, StructuralModel now, List<string> lineDiffs, HashSet<string> taken, Action<string, Action<EdbEdits>> Do, Action<string> No)
     {
         static List<List<string>> Lines(StructuralModel m) => LinesUnder(m, E2kSections.Controls).SelectMany(l => l).Where(IsRllf).Select(l => E2kText.Tokenize(l)).ToList();
-        var (a, b) = (Lines(was), Lines(now));
-        if (a.Select(w => string.Join(" ", w)).Order(StringComparer.Ordinal).SequenceEqual(b.Select(w => string.Join(" ", w)).Order(StringComparer.Ordinal))) return;
+        var b = Lines(now);
         var diffs = lineDiffs.Where(d => d.StartsWith("only in the file: RLLF ", StringComparison.Ordinal) || d.StartsWith("only in the Engine: RLLF ", StringComparison.Ordinal)).ToList();
-        if (diffs.Count == 0) return;
+        // The form set to what the file already says (00-base's ASCE7-10 with default minimums) is still the form's OK,
+        // which ETABS saves (E1 after 00-base: the code 0 made 3, the stories block put in): written, not left unsaid.
+        var formSet = now.Kept?.GetValueOrDefault(LlrfKept)?.Any(r => r.GetValueOrDefault("Row") == "Form") == true
+            && was.Kept?.GetValueOrDefault(LlrfKept)?.Any(r => r.GetValueOrDefault("Row") == "Form") != true;
+        if (diffs.Count == 0 && !formSet) return;
         taken.UnionWith(diffs);
         static double Num(List<string> w, string key, double or) => w.IndexOf(key) is var i && i >= 0 && i + 1 < w.Count && E2kText.TryNumber(w[i + 1], out var v) ? v : or;
         static string? Word(List<string> w, string key) => w.IndexOf(key) is var i && i >= 0 && i + 1 < w.Count ? E2kText.Unquote(w[i + 1]) : null;
