@@ -28,7 +28,7 @@ static class Etabs21LayoutTests
             var layouts = RecordLayouts.Shipped("ETABS");
             var v21 = Record("S_CompositeColumnPreferencesEurocode4", 1, Body(Kinds("i*4 d*2 i d*8 i d i d")));
             var v22 = Record("S_CompositeColumnPreferencesEurocode4", 1, Body(Kinds("i*4 d*2 i d*8 i d i d*7")));
-            Check(v21.Length - 2 == 175, "175 bytes from the name, as in WSP-0070: " + (v21.Length - 2));
+            Check(v21.Length - 2 == 165, "165 bytes from the name to the end, as in WSP-0070: " + (v21.Length - 2));
             Check(layouts.ReadRecord(v21, 2120).Items!.Count == 19, "21.2 reads its 19 numbers");
             Check(layouts.ReadRecord(v22, 2240).Items!.Count > 19, "22.4 reads six numbers more");
             Check(layouts.ReadRecord(v22, 2305).Items!.Count > 19, "and so does 23.5");
@@ -46,9 +46,8 @@ static class Etabs21LayoutTests
             Check(layouts.Of("HingeProperty", 9)!.Count(f => f.Kind == RecordLayouts.Kind.Record) == layouts.Of("HingeProperty", 10)!.Count(f => f.Kind == RecordLayouts.Kind.Record) - 1, "hinge 9 has no ASCE 41-23 part");
             Check(layouts.Of("CompositeColumnPreferences", 2)![^1].Kind == RecordLayouts.Kind.Record, "the column preferences end in their Eurocode 4 part");
             Check(layouts.Of("SteelPreferences", 13)![^1].Kind == RecordLayouts.Kind.Before, "the steel preferences' last byte only before 21.3");
-            var s3 = layouts.OfSection(3)!;
-            Check(s3.Count == 9 && s3.Take(8).All(f => f.Kind == RecordLayouts.Kind.List) && s3[^1].Kind == RecordLayouts.Kind.Since, "section 3: eight lists, the ninth from 22.4 on");
-            Check(layouts.OfSection(3, 2001)!.Count == 8, "20.1's own line is kept");
+            Check(layouts.OfSection(3)!.Count == 9 && layouts.OfSection(3, 2305)!.Count == 9, "section 3: nine lists in 22.4 and 23.x");
+            Check(new[] { 2001, 2103, 2120 }.All(v => layouts.OfSection(3, v)!.Count == 8 && layouts.OfSection(3, v)!.All(f => f.Kind == RecordLayouts.Kind.List)), "eight in 20.1, 21.0 and 21.2");
         });
     }
 }

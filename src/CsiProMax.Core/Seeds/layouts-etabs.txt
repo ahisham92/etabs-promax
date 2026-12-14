@@ -372,8 +372,10 @@ AAreabject@1: s:Name b i L(i) b b L(b) L(b) L(b) i s:Layer b i i L(o:CurveData) 
 ATextObject@1: b s:Name b s:Text L(i) L(i) b*65 d b*9 o:Extended o:Extended b b i b*10 b i b i b*5 s s:Layer o:Extended i i   # SAFE's text objects (105 in RA00-B2, 2026-12-04)
 Display@2: i d:X d:Y d:Z b*20 s s b i i b*28
 Snap XYZ@1: d:X d:Y d:Z s:Layer i i
-Section@3: L(o) L(o) L(o) L(o) L(o) L(o) L(o) L(o) V2240(L(o))   # the ninth list is written from ETABS 22.4 on; 21.x files have eight (Laheq models saved by ETABS 21.2, format 21.20, Ehab 2026-12-14)
+Section@3: L(o) L(o) L(o) L(o) L(o) L(o) L(o) L(o) L(o)
 Section.20.01@3: L(o) L(o) L(o) L(o) L(o) L(o) L(o) L(o)
+Section.21.20@3: L(o) L(o) L(o) L(o) L(o) L(o) L(o) L(o)   # eight lists, as 20.1 (Laheq models saved by ETABS 21.2, Ehab 2026-12-14)
+Section.21.03@3: L(o) L(o) L(o) L(o) L(o) L(o) L(o) L(o)   # eight lists, as 20.1 (Laheq models saved by ETABS 21.0, Ehab 2026-12-14)
 Section.19.04@3: L(o) L(o) L(o) L(o) L(o) L(o) L(o) L(o)
 PointName@1: s:Guid s:Name b b:Selected d:X d:Y d:DZ b b b b b
 LineBay@1: s:Guid s:Name b b:Selected i:PointI i:PointJ i:JStoryDelta i i o
