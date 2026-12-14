@@ -8002,7 +8002,8 @@ function hmStoryGrid() {
   q(d, "#sgGA").onclick = () => etGridSystemQuick(systems(), (j, name) => after(j, name));
   q(d, "#sgGD").onclick = async () => { const n = q(d, "#sgL").value; if (!n || n === systems()[0]) return; after(await hmRun("define_grid_system", {name: n, delete: true}), systems()[0]); };
   q(d, "#sgGC").onclick = () => etGridSystemCopy(systems(), (j, name) => after(j, name));
-  q(d, "#sgDA").onclick = () => act("m:etf:i:dxfGrids"); q(d, "#sgDN").onclick = () => act("m:etf:i:dxfGrids");
+  q(d, "#sgDA").onclick = async () => { const f = await etiOpen("Import DXF/DWG File", [["DXF Files (*.DXF)", "*.DXF"]]); if (f) etDxfGrids(f.path, q(d, "#sgL").value); };
+  q(d, "#sgDN").onclick = () => act("m:etf:i:dxfGrids");
   paintG(gs);
   paint();
 }
@@ -30338,6 +30339,60 @@ const etiTypes = types => types.map(t => `${t[0]}|${t[1]}`).join("|");
 // An ETABS file chooser: Windows' own Open picker with ETABS's title and type list (the Engine's window), or, in a
 // plain browser, a form of the same title where the path is typed (and, where the Engine can take the file's bytes,
 // a file chosen). Gives {path}, {file} or null.
+// File > Import > .DXF File of Architectural Grids (and Edit Stories and Grid Systems' Add from .dxf File): ETABS 23.2's
+// "DXF Import - Architectural Grid" form (E9 picture, 2026-12-14): Grid System, DXF File Units, Select Layers for Grids,
+// Select Blocks (greyed there), Global Up Direction (greyed there) and Ignore Lines Shorter Than. Each LINE (and each
+// LWPOLYLINE segment) of the layers picked, as long as the limit or longer, becomes a grid line of the system: one along
+// Y an X grid at its x, one along X a Y grid at its y. A slanted line is a general grid line, which the Engine does not
+// write yet, so it is named and left out.
+function etDxfParse(text) {
+  const t = String(text).replace(/\r/g, "").split("\n").map(x => x.trim()), lines = [], layers = new Set();
+  let ent = null, poly = null;
+  const flush = () => { if (ent && ent.type === "LINE" && ent[10] != null && ent[11] != null) lines.push({layer: ent[8] || "0", x1: +ent[10], y1: +ent[20], x2: +ent[11], y2: +ent[21]});
+    if (poly && poly.pts.length > 1) for (let i = 1; i < poly.pts.length + (poly.closed ? 1 : 0); i++) { const a = poly.pts[i - 1], b = poly.pts[i % poly.pts.length]; lines.push({layer: poly.layer, x1: a[0], y1: a[1], x2: b[0], y2: b[1]}); }
+    ent = null; poly = null; };
+  let inEnt = false;
+  for (let i = 0; i + 1 < t.length; i += 2) { const c = +t[i], v = t[i + 1];
+    if (c === 2 && t[i - 1] === "SECTION") { /* section name */ }
+    if (c === 0 && v === "SECTION") { flush(); continue; }
+    if (c === 2 && (v === "ENTITIES" || v === "TABLES")) inEnt = v === "ENTITIES";
+    if (c === 0 && t[i + 3] === "LAYER" && false) continue;
+    if (c === 0) { flush(); if (!inEnt) { ent = v === "LAYER" ? {type: "LAYERDEF"} : null; continue; } if (v === "LINE") ent = {type: "LINE"}; else if (v === "LWPOLYLINE") poly = {layer: "0", pts: [], closed: false}; continue; }
+    if (ent && ent.type === "LAYERDEF" && c === 2) { layers.add(v); continue; }
+    if (ent && ent.type === "LINE") { if (c === 8) { ent[8] = v; layers.add(v); } else if ([10, 20, 11, 21].includes(c)) ent[c] = +v; continue; }
+    if (poly) { if (c === 8) { poly.layer = v; layers.add(v); } else if (c === 70) poly.closed = (+v & 1) === 1; else if (c === 10) poly.pts.push([+v, 0]); else if (c === 20 && poly.pts.length) poly.pts[poly.pts.length - 1][1] = +v; } }
+  flush();
+  return {lines, layers: [...layers].sort((a, b) => a.localeCompare(b, "en", {numeric: true}))};
+}
+async function etDxfGrids(path, system) {
+  const j = await hmPost({tool: "read_text_file", args: {path}}).catch(e => ({ok: false, error: String(e && e.message || e)}));
+  if (!j || !j.ok || !j.result || typeof j.result.text !== "string") { hmSay(`${path} could not be read${j && j.error ? ": " + j.error : ""}.`); return; }
+  const dx = etDxfParse(j.result.text), defs = await hmDefs(), u = hmU(), systems = (defs && defs.grid_systems) || [((defs && defs.grid_system) || {}).name || "G1"];
+  const lens = ["in", "ft", "mm", "cm", "m"], lu = (u.l || "m").toLowerCase();
+  const d = dialog("DXF Import - Architectural Grid", `<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+      <fieldset><div class="g2"><span>Grid System</span><select id="dgS">${opts(systems, system || systems[0])}</select></div></fieldset>
+      <fieldset><div class="g2"><span>DXF File Units</span><select id="dgU">${opts(lens, lens.includes(lu) ? lu : "m")}</select></div></fieldset>
+      <fieldset><legend>Select Layers for Grids</legend><select id="dgL" multiple size="9" style="width:100%">${dx.layers.map(l => `<option>${esc(l)}</option>`).join("")}</select></fieldset>
+      <fieldset disabled><legend>Select Blocks</legend><select multiple size="9" style="width:100%"></select></fieldset>
+      <fieldset><div class="g2"><span>Global Up Direction</span><select disabled><option></option></select></div></fieldset><span></span>
+      <fieldset><div class="g2"><span>Ignore Lines Shorter Than</span><span><input id="dgM" type="number" step="any" value="0" style="width:70px"> lUnits</span></div></fieldset></div>`,
+    [["OK", d => {
+      const picked = [...q(d, "#dgL").selectedOptions].map(o => o.value), sys = q(d, "#dgS").value, k = (uLen[lu] || 1) / (uLen[q(d, "#dgU").value] || 1), min = +q(d, "#dgM").value || 0;
+      if (!picked.length) { formError(d, "Select the layers that hold the grid lines."); return false; }
+      const near = (a, b) => Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(a), Math.abs(b)), xs = [], ys = []; let slanted = 0;
+      dx.lines.filter(l => picked.includes(l.layer)).forEach(l => { const x1 = l.x1 * k, y1 = l.y1 * k, x2 = l.x2 * k, y2 = l.y2 * k; if (Math.hypot(x2 - x1, y2 - y1) < min) return;
+        if (near(x1, x2)) { if (!xs.some(v => near(v, x1))) xs.push(x1); } else if (near(y1, y2)) { if (!ys.some(v => near(v, y1))) ys.push(y1); } else slanted++; });
+      if (!xs.length && !ys.length) { formError(d, "The layers picked have no lines along X or Y" + (slanted ? ` (${slanted} slanted lines are general grid lines, which are not written yet)` : "") + "."); return false; }
+      const first = sys === systems[0], have = (defs.grids || []).filter(g => (g.system || systems[0]) === sys), used = have.map(g => g.label);
+      const next = (dir, start) => { let v = start; while (used.includes(v)) v = dir === "X" ? etGridLabels(v, 2)[1] : String(+v + 1 || v + "1"); used.push(v); return v; };
+      const add = xs.filter(x => !have.some(g => g.direction === "X" && near(g.coordinate, x))).sort((a, b) => a - b).map(x => ({label: next("X", "A"), direction: "X", coordinate: x}))
+        .concat(ys.filter(y => !have.some(g => g.direction === "Y" && near(g.coordinate, y))).sort((a, b) => a - b).map(y => ({label: next("Y", "1"), direction: "Y", coordinate: y})));
+      const grids = have.map(g => ({label: g.label, direction: g.direction, coordinate: g.coordinate, visible: g.visible !== false, bubble: g.bubble})).concat(add);
+      hmRun(first ? "define_grids" : "define_grid_system", first ? {system_name: sys, grids} : {name: sys, grids}, true).then(r => { if (!r.ok) return formError(d, r.error); d.close();
+        hmSay(`Added ${add.length} grid lines from ${path.split(/[\\/]/).pop()} to ${sys}` + (slanted ? `; ${slanted} slanted lines are general grid lines, which are not written yet` : "") + "."); });
+      return false; }], ["Cancel"]], {width: 560});
+  return d;
+}
 async function etiOpen(title, types, o) {
   o = o || {};
   const p = await hostPick({kind: "open", title, filter: etiTypes(types), folder: modelFolder(), index: o.index || 1});
@@ -30367,8 +30422,9 @@ async function etfImport(kind) {
     case "p3d": return etiPerform3D();
     case "exr": if (await etiOpen("Import EXR File", [["EXR Files (*.exr)", "*.exr"]])) etiNot("Revit .exr File", "Revit .exr files"); return;
     case "dxfPlan": if (await etiOpen("Import DXF/DWG File", [...dxf, ["DWG Files (*.DWG)", "*.DWG"]])) etiNot(".DXF/.DWG File of Architectural Plan", "architectural plans from .DXF/.DWG"); return;
-    case "dxfGrids": case "dxfFloor": case "dxf3d":
-      if (await etiOpen("Import DXF File", dxf)) etiNot({dxfGrids: ".DXF File of Architectural Grids", dxfFloor: ".DXF File of Floor Plan", dxf3d: ".DXF File of 3D Model"}[kind], ".DXF files");
+    case "dxfGrids": { const f = await etiOpen("Import DXF File", dxf); if (f) etDxfGrids(f.path); return; }
+    case "dxfFloor": case "dxf3d":
+      if (await etiOpen("Import DXF File", dxf)) etiNot({dxfFloor: ".DXF File of Floor Plan", dxf3d: ".DXF File of 3D Model"}[kind], ".DXF files");
       return;
     case "cis2": if (await etiOpen("Open CIS/2 STEP File", [["CIS/2 STEP Files (*.STP)", "*.STP"]])) etiNot("CIS/2 STEP File", "CIS/2 STEP files"); return;
     case "sdnf": if (await etiOpen("Open Steel Detailing Neutral File", [["Steel Detailing Neutral File (*.sdn)", "*.sdn"]])) etiNot("Steel Detailing Neutral File", "Steel Detailing Neutral files"); return;

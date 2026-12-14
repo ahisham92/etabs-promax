@@ -248,6 +248,13 @@ static class ExtrasTests
                 Check(html.Contains(part), "Section Designer lacks " + part);
             Check(!html.Contains("notYet(\"Reference \" + n)") && !html.Contains("notYet(\"reference lines\")"), "the reference shapes are still not-yet items");
         });
+        yield return ("extras: File > Import > .DXF File of Architectural Grids opens ETABS 23.2's DXF Import - Architectural Grid (E9) and adds the picked layers' X and Y lines as grid lines", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            foreach (var part in new[] { "dialog(\"DXF Import - Architectural Grid\"", "<legend>Select Layers for Grids</legend>", "<fieldset disabled><legend>Select Blocks</legend>", "<span>Global Up Direction</span>", "<span>Ignore Lines Shorter Than</span>",
+                "case \"dxfGrids\": { const f = await etiOpen(\"Import DXF File\", dxf); if (f) etDxfGrids(f.path); return; }", "etDxfGrids(f.path, q(d, \"#sgL\").value)" })
+                Check(html.Contains(part), "the DXF grid import lacks " + part);
+        });
         yield return ("extras: Section Designer's Moment-Curvature Curve opens ETABS 23.2's Moment Curvature Plot (SD 124-127) and shows no Engine values", () =>
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
