@@ -29385,46 +29385,152 @@ function etfIfc(solids, name, path) {
     ...L.map((s, i) => `#${i + 1}=${s};`), "ENDSEC;", "END-ISO-10303-21;"].join("\r\n") + "\r\n";
 }
 
-// ---- File > Print Graphics: ETABS's Print Graphics window. Its toolbar: Print, Printer Setup, Page Setup, Add Image,
-// Preview..., the DXF button; Drawing Scale (its scale list on only when ticked) and Zoom. The page: "ETABS 23.2.0" and
-// the date at the top, the active window's drawing in a frame under them. ----
-const etfPage = {landscape: false, margin: 0.75, images: []};
+// ---- File > Print Graphics: ETABS 23.2's Print Graphics window (pictures 20-27, as pictured on Ahmed's PC,
+// 2026-11-28). Its toolbar: Print..., Printer Setup..., Page Setup..., Add Image, the "A" button, Preview..., the DXF
+// button; Drawing Scale (its scale list on only when ticked) and Zoom (500, 200, 100, 75, 50, 25, 10%). Rulers in
+// inches above and left of the page, the margins in blue. The page: "ETABS 23.2.0" and the date at the top of the
+// printable area, the active window's drawing in a frame under them, a footer line under the frame. Page Setup is
+// ETABS's (A4, Portrait, margins Left 0.96, Right 0.72, Top 0.48, Bottom 0.48 inches). ----
+const etfPapers = {"Letter": [8.5, 11], "Legal": [8.5, 14], "A3": [11.69, 16.54], "A4": [8.27, 11.69], "A5": [5.83, 8.27], "Tabloid": [11, 17]};
+const etfPage = {paper: "A4", landscape: false, margins: {left: 0.96, right: 0.72, top: 0.48, bottom: 0.48}, images: []};
+const etfPaperSize = () => { const s = etfPapers[etfPage.paper] || etfPapers.A4; return etfPage.landscape ? [s[1], s[0]] : [s[0], s[1]]; };
+// The page at k pixels an inch (96 is the printed inch).
+function etfPageHtml(k, img, foot) {
+  const [w, h] = etfPaperSize(), m = etfPage.margins, date = new Date().toLocaleDateString("en-US"), f = Math.max(4, 0.125 * k);
+  return `<div class="etfPg" style="position:relative;box-sizing:border-box;background:#fff;color:#000;width:${w * k}px;height:${h * k}px;padding:${m.top * k}px ${m.right * k}px ${m.bottom * k}px ${m.left * k}px;box-shadow:0 0 0 1px #bbb;display:flex;flex-direction:column;font-family:Arial">
+      <div style="display:flex;justify-content:space-between;font-size:${f}px;line-height:1.3"><span>ETABS 23.2.0</span><span>${esc(date)}</span></div>
+      <div class="etfPgFrame" style="position:relative;flex:1;min-height:0;border:${Math.max(1, k / 96)}px solid #000;margin-top:${0.04 * k}px;display:flex;align-items:center;justify-content:center;overflow:hidden">${img ? `<img src="${img}" style="max-width:100%;max-height:100%">` : ""}
+        ${etfPage.images.map((s, i) => `<img class="etfPgAdd" src="${s}" style="position:absolute;left:${i * 0.25 * k}px;top:${i * 0.25 * k}px;max-width:100%;max-height:100%">`).join("")}</div>
+      <div style="display:flex;gap:${0.6 * k}px;font-size:${f * 0.8}px;line-height:1.3;margin-top:${0.03 * k}px"><span>${esc(foot[0])}</span><span>${esc(foot[1])}</span></div></div>`;
+}
+// A ruler in inches from the margin's edge, the margins blue (picture 20): across the page's width, or down its height.
+function etfRuler(canvas, k, across) {
+  const [w, h] = etfPaperSize(), m = etfPage.margins, len = (across ? w : h) * k, a = (across ? m.left : m.top) * k, b = len - (across ? m.right : m.bottom) * k;
+  const dpr = window.devicePixelRatio || 1, th = 20;
+  canvas.width = (across ? len : th) * dpr; canvas.height = (across ? th : len) * dpr;
+  canvas.style.width = (across ? len : th) + "px"; canvas.style.height = (across ? th : len) + "px";
+  const g = canvas.getContext("2d"); g.scale(dpr, dpr);
+  const R = (s, e, c) => { g.fillStyle = c; if (across) g.fillRect(s, 0, e - s, th); else g.fillRect(0, s, th, e - s); };
+  R(0, a, "#7f7fff"); R(a, b, "#fff"); R(b, len, "#7f7fff");
+  g.strokeStyle = g.fillStyle = "#00008b"; g.lineWidth = 1; g.font = "bold 10px Arial"; g.textAlign = "center"; g.textBaseline = "middle";
+  const step = k / 8;
+  for (let i = -Math.floor(a / step); a + i * step <= len; i++) {
+    const at = Math.round(a + i * step) + 0.5, big = i % 8 === 0, mid = i % 4 === 0, l = big ? 9 : mid ? 6 : 4;
+    // Too close to read at a small zoom: only the half and whole inches.
+    if (!mid && step < 4) continue;
+    if (i > 0 && big) { if (across) g.fillText(String(i / 8), at + 5, th / 2); else g.fillText(String(i / 8), th / 2 + 3, at + 6); }
+    g.beginPath(); if (across) { g.moveTo(at, th - l); g.lineTo(at, th); } else { g.moveTo(th - l, at); g.lineTo(th, at); } g.stroke();
+  }
+}
 function etfPrintGraphics() {
   const p = panes[active], c = p && p.hold && p.hold.querySelector("canvas");
-  const img = c ? c.toDataURL("image/png") : "";
-  const date = new Date().toLocaleDateString("en-US");
+  const img = c ? c.toDataURL("image/png") : "", foot = [(hm.state && hm.state.file ? hm.state.file.split(/[\\/]/).pop() : etfModelName()), p ? paneTitle(p) : ""];
   const scales = ["1/16\" = 1'", "1/8\" = 1'", "3/16\" = 1'", "1/4\" = 1'", "3/8\" = 1'", "1/2\" = 1'", "3/4\" = 1'", "1\" = 1'"];
-  const zooms = ["Whole Page", "Page Width", "500%", "200%", "150%", "100%", "75%", "50%", "25%", "10%"];
-  const page = () => `<div class="etfPg" style="background:#fff;color:#000;margin:12px auto;padding:${etfPage.margin * 64}px;width:${etfPage.landscape ? 704 : 544}px;box-shadow:0 0 0 1px #bbb">
-      <div style="display:flex;justify-content:space-between;font:13px Arial">${"<span>ETABS 23.2.0</span>"}<span>${esc(date)}</span></div>
-      <div style="border:1px solid #000;margin-top:4px;aspect-ratio:${etfPage.landscape ? "11/7" : "8.5/9.5"};display:flex;align-items:center;justify-content:center;overflow:hidden">${img ? `<img src="${img}" style="max-width:100%;max-height:100%">` : ""}</div>
-      ${etfPage.images.map(s => `<img src="${s}" style="max-width:100%;margin-top:6px">`).join("")}</div>`;
-  const d = dialog("Print Graphics", `<div class="etfPG" style="width:760px">
-      <div style="display:flex;align-items:center;gap:6px;padding:4px 6px;border:1px solid var(--line2)">
-        <button id="pgPrint" title="Print">&#128438;</button><button id="pgSetup" title="Printer Setup">&#128424;</button><button id="pgPage" title="Page Setup">&#128459;</button><button id="pgImg" title="Add Image">&#128444;</button>
-        <button id="pgPrev">Preview...</button><button id="pgDxf" title="DXF">DXF</button>
-        <span style="margin-left:auto"></span><label><input type="checkbox" id="pgScl"> <b>Drawing Scale</b></label><select id="pgSc" disabled>${scales.map(s => `<option>${esc(s)}</option>`).join("")}</select>
-        <b>Zoom</b><select id="pgZ">${zooms.map(z => `<option${z === "100%" ? " selected" : ""}>${z}</option>`).join("")}</select></div>
-      <div id="pgView" style="height:440px;overflow:auto;background:#e6e6e6">${page()}</div></div>`, [], {width: 800});
-  const view = q(d, "#pgView"), redraw = () => { view.innerHTML = page(); zoom(); };
-  const zoom = () => { const z = q(d, "#pgZ").value, pg = view.querySelector(".etfPg"); if (!pg) return; const k = /%$/.test(z) ? parseFloat(z) / 100 : z === "Page Width" ? (view.clientWidth - 30) / pg.offsetWidth : Math.min((view.clientWidth - 30) / pg.offsetWidth, (view.clientHeight - 30) / pg.offsetHeight); pg.style.zoom = k; };
-  q(d, "#pgZ").onchange = zoom;
+  const zooms = ["500%", "200%", "100%", "75%", "50%", "25%", "10%"];
+  const ib = "width:26px;height:26px;padding:0;font-size:16px;line-height:24px";
+  const d = dialog("Print Graphics", `<div class="etfPG" style="width:860px">
+      <div style="display:flex;align-items:center;gap:4px;padding:4px 6px;border:1px solid var(--line2)">
+        <button id="pgPrint" title="Print..." style="${ib}">&#128438;</button><button id="pgSetup" title="Printer Setup..." style="${ib}">&#128424;</button><button id="pgPage" title="Page Setup..." style="${ib}">&#128459;</button><button id="pgImg" title="Add Image" style="${ib}">&#128444;</button><button id="pgA" style="${ib};color:#1f5fbf;font:italic 700 17px 'Times New Roman',serif">A</button>
+        <button id="pgPrev" style="margin-left:4px;font-weight:700;min-width:96px">Preview...</button><button id="pgDxf" style="${ib};font-size:9px;font-weight:700">DXF</button>
+        <span style="margin-left:auto"></span><label><input type="checkbox" id="pgScl"> <b>Drawing Scale</b></label><select id="pgSc" disabled style="width:76px">${scales.map(s => `<option>${esc(s)}</option>`).join("")}</select>
+        <b style="margin-left:10px">Zoom</b><select id="pgZ" style="width:90px">${zooms.map(z => `<option${z === "100%" ? " selected" : ""}>${z}</option>`).join("")}</select></div>
+      <div id="pgView" style="height:460px;overflow:auto;background:#f0f0f0"></div></div>`, [], {width: 900});
+  const view = q(d, "#pgView");
+  const redraw = () => {
+    const k = 96 * parseFloat(q(d, "#pgZ").value) / 100;
+    view.innerHTML = `<div style="display:grid;grid-template-columns:20px auto;column-gap:10px;row-gap:10px;width:max-content;margin:4px auto 12px">
+        <div style="position:sticky;top:0;left:0;z-index:2;background:#f0f0f0"></div><canvas class="pgRH" style="position:sticky;top:0;z-index:1"></canvas>
+        <canvas class="pgRV" style="position:sticky;left:0;z-index:1"></canvas><div>${etfPageHtml(k, img, foot)}</div></div>`;
+    etfRuler(q(view, ".pgRH"), k, true); etfRuler(q(view, ".pgRV"), k, false);
+  };
+  q(d, "#pgZ").onchange = redraw;
   q(d, "#pgScl").onchange = e => { q(d, "#pgSc").disabled = !e.target.checked; };
-  q(d, "#pgPrint").onclick = q(d, "#pgSetup").onclick = () => etfPrintNow(page());
-  q(d, "#pgPage").onclick = () => dialog("Page Setup", `<fieldset><legend>Orientation</legend><label><input type="radio" name="pgO" value="p" ${etfPage.landscape ? "" : "checked"}> Portrait</label> <label><input type="radio" name="pgO" value="l" ${etfPage.landscape ? "checked" : ""}> Landscape</label></fieldset>
-      <fieldset><legend>Margins (inches)</legend><div class="g2"><span>Left, Right, Top, Bottom</span><input id="pgM" type="number" step="0.05" min="0" value="${etfPage.margin}"></div></fieldset>`,
-    [["OK", f => { etfPage.landscape = q(f, "[name=pgO]:checked").value === "l"; etfPage.margin = Math.max(0, +q(f, "#pgM").value || 0); redraw(); }], ["Cancel"]], {width: 320});
+  q(d, "#pgPrint").onclick = () => etfPrintNow(etfPageHtml(96, img, foot));
+  q(d, "#pgSetup").onclick = () => etfPrinterSetup(redraw);
+  q(d, "#pgPage").onclick = () => etfPageSetup(redraw);
   q(d, "#pgImg").onclick = () => { const i = document.createElement("input"); i.type = "file"; i.accept = "image/*"; i.onchange = () => { const r = new FileReader(); r.onload = () => { etfPage.images.push(String(r.result)); redraw(); }; if (i.files[0]) r.readAsDataURL(i.files[0]); }; i.click(); };
-  q(d, "#pgPrev").onclick = () => dialog("Print Preview", `<div style="max-height:620px;overflow:auto;background:#e6e6e6">${page()}</div>`, [["Print", () => etfPrintNow(page())], ["Close"]], {width: 820});
+  q(d, "#pgPrev").onclick = () => etfPrintPreview(img, foot);
   q(d, "#pgDxf").onclick = () => etfExportGeometry("dxf");
-  setTimeout(zoom, 0);
+  redraw();
 }
-// Prints the page alone: the window's own print, with only the page shown while it prints.
+// Page Setup (picture 26): the page drawn small at the top; Paper Size and Source (Source greyed); Orientation
+// Portrait / Landscape; Margins (inches) Left, Right, Top, Bottom; Help on the left, OK and Cancel on the right.
+function etfPageSetup(after) {
+  const m = etfPage.margins, sizes = Object.keys(etfPapers);
+  const d = dialog("Page Setup", `<div class="etfPS" style="width:270px;font-size:12px">
+      <div id="psPrev" style="height:112px;display:flex;align-items:center;justify-content:center"></div>
+      <fieldset style="margin:4px 0"><legend>Paper</legend><div style="display:grid;grid-template-columns:46px 1fr;gap:6px;align-items:center">
+        <span>Size:</span><select id="psSize">${sizes.map(s => `<option${s === etfPage.paper ? " selected" : ""}>${s}</option>`).join("")}</select>
+        <span style="color:#999">Source:</span><select id="psSrc" disabled></select></div></fieldset>
+      <div style="display:flex;gap:6px"><fieldset style="margin:0;width:70px"><legend>Orientation</legend>
+        <label style="display:block;margin:6px 0"><input type="radio" name="psO" value="p"${etfPage.landscape ? "" : " checked"}> Portrait</label>
+        <label style="display:block;margin:6px 0"><input type="radio" name="psO" value="l"${etfPage.landscape ? " checked" : ""}> Landscape</label></fieldset>
+        <fieldset style="margin:0;flex:1"><legend>Margins (inches)</legend><div style="display:grid;grid-template-columns:auto 38px auto 38px;gap:6px 3px;align-items:center">
+          <span>Left:</span><input id="psL" value="${m.left}"><span>Right:</span><input id="psR" value="${m.right}">
+          <span>Top:</span><input id="psT" value="${m.top}"><span>Bottom:</span><input id="psB" value="${m.bottom}"></div></fieldset></div></div>`,
+    [["OK", f => {
+      const v = ["#psL", "#psR", "#psT", "#psB"].map(x => +q(f, x).value);
+      if (v.some(x => !isFinite(x) || x < 0)) { formError(f, "Each margin is a number of inches, 0 or more."); return false; }
+      etfPage.paper = q(f, "#psSize").value; etfPage.landscape = q(f, "[name=psO]:checked").value === "l";
+      [m.left, m.right, m.top, m.bottom] = v; if (after) after();
+    }], ["Cancel"]], {width: 304});
+  const help = document.createElement("button"); help.textContent = "Help"; help.style.marginRight = "auto";
+  help.onclick = () => hmSay("Page Setup: the paper, its orientation and the margins of the printed page, in inches.");
+  q(d, ".df").prepend(help);
+  const draw = () => {
+    const s = etfPapers[q(d, "#psSize").value] || etfPapers.A4, land = q(d, "[name=psO]:checked").value === "l", [w, h] = land ? [s[1], s[0]] : s, k = 92 / Math.max(w, h);
+    q(d, "#psPrev").innerHTML = `<div style="width:${w * k}px;height:${h * k}px;background:#fff;box-shadow:2px 2px 0 #888;border:1px solid #888;box-sizing:border-box;padding:${0.6 * k}px">
+      <div style="height:100%;border:1px dotted #555;background:repeating-linear-gradient(#fff 0 3px,#9ab 3px 4px)"></div></div>`;
+  };
+  d.querySelectorAll("#psSize, [name=psO]").forEach(x => x.onchange = draw);
+  draw();
+}
+// Printer Setup: the printer's paper and orientation, kept with Page Setup's (no picture shows this box; the browser's
+// own print box chooses the printer).
+function etfPrinterSetup(after) {
+  const sizes = Object.keys(etfPapers);
+  dialog("Print Setup", `<div style="width:300px;font-size:12px">
+      <fieldset style="margin:0 0 6px"><legend>Printer</legend><div class="g2"><span>Name:</span><select id="prN"><option>Default printer</option></select></div></fieldset>
+      <div style="display:flex;gap:6px"><fieldset style="margin:0;flex:1"><legend>Paper</legend><div class="g2"><span>Size:</span><select id="prS">${sizes.map(s => `<option${s === etfPage.paper ? " selected" : ""}>${s}</option>`).join("")}</select>
+        <span style="color:#999">Source:</span><select disabled></select></div></fieldset>
+        <fieldset style="margin:0;width:90px"><legend>Orientation</legend><label style="display:block"><input type="radio" name="prO" value="p"${etfPage.landscape ? "" : " checked"}> Portrait</label><label style="display:block"><input type="radio" name="prO" value="l"${etfPage.landscape ? " checked" : ""}> Landscape</label></fieldset></div></div>`,
+    [["OK", f => { etfPage.paper = q(f, "#prS").value; etfPage.landscape = q(f, "[name=prO]:checked").value === "l"; if (after) after(); }], ["Cancel"]], {width: 330});
+}
+// Print preview (picture 27): print, zoom and the 1, 2, 3, 4 and 6 page layouts, Close, and Page with its spinner at
+// the right; the page on grey.
+function etfPrintPreview(img, foot) {
+  let zoom = "Auto";
+  const tb = "width:26px;height:24px;padding:0;border:0;background:none;font-size:15px";
+  const lay = n => `<button class="ppL" data-n="${n}" title="${n === 1 ? "One page" : n === 2 ? "Two pages" : n === 3 ? "Three pages" : n === 4 ? "Four pages" : "Six pages"}" style="${tb};color:#2b7a78;font-weight:700;font-size:11px">${n === 1 ? "&#9635;" : n === 2 ? "&#9633;&#9633;" : n === 3 ? "&#8943;" : n === 4 ? "&#8759;" : "&#10303;"}</button>`;
+  const d = dialog("Print preview", `<div class="etfPP" style="width:640px">
+      <div style="display:flex;align-items:center;gap:2px;padding:2px 4px;border-bottom:1px solid var(--line2)">
+        <button id="ppPrint" title="Print" style="${tb}">&#128438;</button><button id="ppZoom" title="Zoom" style="${tb};width:34px">&#128269;&#9662;</button>
+        <span style="width:1px;height:20px;background:#bbb;margin:0 4px"></span>${[1, 2, 3, 4, 6].map(lay).join("")}<span style="width:1px;height:20px;background:#bbb;margin:0 4px"></span>
+        <button id="ppClose" style="padding:1px 8px">Close</button>
+        <span style="margin-left:auto">Page</span><input id="ppPage" type="number" min="1" max="1" value="1" style="width:44px;text-align:right"></div>
+      <div id="ppView" style="height:520px;overflow:auto;background:#a0a0a0;display:flex;align-items:flex-start;justify-content:center;padding:14px 0"></div></div>`, [], {width: 680});
+  const view = q(d, "#ppView");
+  const redraw = () => {
+    const [w, h] = etfPaperSize(), k = zoom === "Auto" ? Math.min((view.clientWidth - 30) / w, (view.clientHeight - 30) / h) : 96 * parseFloat(zoom) / 100;
+    view.innerHTML = `<div style="box-shadow:3px 3px 0 #555">${etfPageHtml(k, img, foot)}</div>`;
+  };
+  q(d, "#ppPrint").onclick = () => etfPrintNow(etfPageHtml(96, img, foot));
+  q(d, "#ppZoom").onclick = e => ddMenu(e.currentTarget, ["Auto", "500%", "250%", "150%", "100%", "75%", "50%", "25%", "10%"].map(z => [z, () => { zoom = z; redraw(); }]));
+  // The model prints on one page, so each layout shows that page.
+  d.querySelectorAll(".ppL").forEach(b => b.onclick = redraw);
+  q(d, "#ppClose").onclick = () => d.close();
+  setTimeout(redraw, 0);
+}
+// Prints the page alone: the window's own print, with only the page shown while it prints, on the paper and in the
+// orientation of Page Setup.
 function etfPrintNow(html) {
   let box = document.getElementById("etfPrintArea");
   if (!box) { box = document.createElement("div"); box.id = "etfPrintArea"; document.body.appendChild(box); }
   box.innerHTML = html; document.body.classList.add("etfPrinting");
-  if (!document.getElementById("etfPrintCss")) { const s = document.createElement("style"); s.id = "etfPrintCss"; s.textContent = "#etfPrintArea{display:none}@media print{body.etfPrinting>*:not(#etfPrintArea){display:none!important}body.etfPrinting #etfPrintArea{display:block!important}body.etfPrinting #etfPrintArea .etfPg{box-shadow:none!important;margin:0!important}}" + `@page{size:${etfPage.landscape ? "landscape" : "portrait"}}`; document.head.appendChild(s); }
+  let s = document.getElementById("etfPrintCss");
+  if (!s) { s = document.createElement("style"); s.id = "etfPrintCss"; document.head.appendChild(s); }
+  const [w, h] = etfPaperSize();
+  s.textContent = "#etfPrintArea{display:none}@media print{body.etfPrinting>*:not(#etfPrintArea){display:none!important}body.etfPrinting #etfPrintArea{display:block!important}body.etfPrinting #etfPrintArea .etfPg{box-shadow:none!important;margin:0!important}}" + `@page{size:${w}in ${h}in;margin:0}`;
   try { window.print(); } finally { setTimeout(() => document.body.classList.remove("etfPrinting"), 500); }
 }
 

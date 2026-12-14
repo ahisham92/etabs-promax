@@ -59,7 +59,7 @@ static class EtabsFileMenuTests
                 v.Contains("[[\"Yes\", () => { hmSave(false)", StringComparison.Ordinal), "the save box is not ETABS's");
             Check(v.Contains("\"Export ETABS Model Text File As\", [[\"ETABS Model Files (*.e2k)\", \"e2k\"]]", StringComparison.Ordinal), "the e2k Save As is not ETABS's");
             Check(v.Contains("dialog(\"Consistent Units\"", StringComparison.Ordinal) && v.Contains("Length Unit</td>", StringComparison.Ordinal) && v.Contains("Force Unit</td>", StringComparison.Ordinal) && v.Contains("Temperature Unit</td>", StringComparison.Ordinal), "the Consistent Units form");
-            foreach (var tip in new[] { "title=\"Print\"", "title=\"Printer Setup\"", "title=\"Page Setup\"", "title=\"Add Image\"", ">Preview...</button>", "<b>Drawing Scale</b>", "<b>Zoom</b>" })
+            foreach (var tip in new[] { "title=\"Print...\"", "title=\"Printer Setup...\"", "title=\"Page Setup...\"", "title=\"Add Image\"", ">Preview...</button>", "<b>Drawing Scale</b>", "<b style=\"margin-left:10px\">Zoom</b>" })
                 Check(v.Contains(tip, StringComparison.Ordinal), "Print Graphics lacks " + tip);
             Check(v.Contains("title: \"Open Model\" + (program === \"etabs\" ? \" File\" : \"\")", StringComparison.Ordinal) && v.Contains("title: \"Save Model As\".replace(\"Model\", k === \"etabs\" ? \"Model File\" : \"Model\")", StringComparison.Ordinal), "Open and Save As are not titled as ETABS's");
         });
@@ -254,5 +254,23 @@ static class EtabsFileMenuTests
             finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
         });
 
+        yield return ("ETABS File > Print Graphics: Zoom list, rulers, toolbar, Page Setup and Print preview as pictured (20-27)", () =>
+        {
+            var v = Viewer();
+            Check(v.Contains("const zooms = [\"500%\", \"200%\", \"100%\", \"75%\", \"50%\", \"25%\", \"10%\"];", StringComparison.Ordinal) && !v.Contains("\"Whole Page\", \"Page Width\"", StringComparison.Ordinal), "the Zoom list is not 500, 200, 100, 75, 50, 25, 10%");
+            Check(v.Contains("etfRuler(q(view, \".pgRH\"), k, true); etfRuler(q(view, \".pgRV\"), k, false);", StringComparison.Ordinal), "the page has no rulers");
+            var bar = v.IndexOf("<button id=\"pgPrint\"", StringComparison.Ordinal);
+            Check(bar > 0, "no toolbar");
+            var order = new[] { "id=\"pgPrint\"", "id=\"pgSetup\"", "id=\"pgPage\"", "id=\"pgImg\"", "id=\"pgA\"", "id=\"pgPrev\"", "id=\"pgDxf\"", "id=\"pgScl\"", "id=\"pgZ\"" };
+            var last = 0;
+            foreach (var o in order) { var i = v.IndexOf(o, bar, StringComparison.Ordinal); Check(i > last, o + " is missing or out of the picture's order"); last = i; }
+            Check(v.Contains("q(d, \"#pgSetup\").onclick = () => etfPrinterSetup(redraw);", StringComparison.Ordinal), "Printer Setup still prints at once");
+            Check(v.Contains("const etfPage = {paper: \"A4\", landscape: false, margins: {left: 0.96, right: 0.72, top: 0.48, bottom: 0.48}", StringComparison.Ordinal), "Page Setup's defaults are not A4, Portrait, 0.96, 0.72, 0.48, 0.48");
+            foreach (var w in new[] { "dialog(\"Page Setup\"", "<legend>Paper</legend>", "<span>Size:</span>", "Source:</span><select id=\"psSrc\" disabled>", "<legend>Orientation</legend>", "> Portrait</label>", "> Landscape</label>",
+                "<legend>Margins (inches)</legend>", "<span>Left:</span>", "<span>Right:</span>", "<span>Top:</span>", "<span>Bottom:</span>", "help.textContent = \"Help\"" })
+                Check(v.Contains(w, StringComparison.Ordinal), "Page Setup lacks " + w);
+            foreach (var w in new[] { "dialog(\"Print preview\"", "id=\"ppPrint\"", "id=\"ppZoom\"", "[1, 2, 3, 4, 6].map(lay)", ">Close</button>", "<span style=\"margin-left:auto\">Page</span><input id=\"ppPage\" type=\"number\"" })
+                Check(v.Contains(w, StringComparison.Ordinal), "Print preview lacks " + w);
+        });
     }
 }

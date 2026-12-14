@@ -191,7 +191,10 @@ public static class ModelerCheck
             const d = [...document.querySelectorAll(".dlg")].pop();
             if (!d || !d.querySelector("#pgView .etfPg")) return {fail: "Print Graphics opened no page"};
             const tips = ["#pgPrint", "#pgSetup", "#pgPage", "#pgImg"].map(x => (d.querySelector(x) || {}).title).join(", ");
-            if (tips !== "Print, Printer Setup, Page Setup, Add Image") return {fail: "its toolbar is " + tips};
+            if (tips !== "Print..., Printer Setup..., Page Setup..., Add Image") return {fail: "its toolbar is " + tips};
+            const zooms = [...d.querySelectorAll("#pgZ option")].map(o => o.textContent).join(", ");
+            if (zooms !== "500%, 200%, 100%, 75%, 50%, 25%, 10%") return {fail: "its Zoom list is " + zooms};
+            if (!d.querySelector("#pgView .pgRH") || !d.querySelector("#pgView .pgRV")) return {fail: "the page has no rulers"};
             if (!d.querySelector("#pgView img")) return {fail: "the page has no drawing of the active window"};
             d.querySelector("#pgPrint").click(); await wait(200);
             return asked === 1 ? {ok: "the program's Print Graphics window with the page; Print asked for the printer once"} : {fail: `Print asked for the printer ${asked} times`};
