@@ -3323,6 +3323,24 @@ public sealed partial class SdbEdits
         Recount("FrameSections");
     }
 
+    /// <summary>Puts the last section (<paramref name="added"/>, just made) in the place of <paramref name="name"/>, under that
+    /// name and with these modifiers, as SAP2000 keeps a section given another shape (P7 TRANSVERSE BEAMS, 2026-12-14): frames
+    /// and the other lists name sections by place, so the place stays.</summary>
+    public void ReplaceFrameSection(string name, string added, double[] modifiers)
+    {
+        Unlocked();
+        var sections = List("FrameSections");
+        var at = sections.FindIndex(s => s.Field("Name")?.Text == name);
+        if (at < 0 || sections.Count == 0 || sections[^1].Field("Name")?.Text != added) throw new InvalidDataException($"The model has no frame section {name} to change.");
+        var section = sections[^1];
+        sections.RemoveAt(sections.Count - 1);
+        SetText(section.Field("Name")!, name);
+        var m = section.Field("Modifiers")!.Items!;
+        for (var i = 0; i < m.Count && i < modifiers.Length; i++) SetDouble(m[i], modifiers[i]);
+        sections[at] = section;
+        Recount("FrameSections");
+    }
+
     /// <summary>An I section's torsion constant as SAP2000 keeps it: each plate L t³ (1/3 - 0.21 t/L), the web between the
     /// flanges (FSEC1 on the pile model, 9.651176780539531E-08, to the last bit).</summary>
     public static double SapITorsion(double d, double b, double tf, double tw, double bb, double tfb)
