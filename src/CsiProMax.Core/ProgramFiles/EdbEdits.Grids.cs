@@ -544,7 +544,17 @@ public sealed partial class EdbEdits
             SetStoryRange(copy, null, null);
         }
         systems.Add(copy);
+        SetGridSystemCount(systems.Count);
         Changed();
+    }
+
+    /// <summary>Section 1 field 34 is the count of grid systems, before their list in 35: ETABS 23.2 Ultimate's own second
+    /// system (G5 of 2026-12-14, verify/etabs-forms/v2) has 2 there, and a file with 1 and two systems showed only G1.</summary>
+    void SetGridSystemCount(int count)
+    {
+        var s1 = Model.Section(1).Items!;
+        if (s1[GridSystemList - 1].Kind is not (Kind.Int32 or Kind.Int16 or Kind.Byte or Kind.Int64)) throw Refused($"the grid system count, whose field {GridSystemList - 1} is a {s1[GridSystemList - 1].Kind}");
+        s1[GridSystemList - 1].Number = count;
     }
 
     static long I(Value g, int field) => g.Items![field].Number;
@@ -610,6 +620,7 @@ public sealed partial class EdbEdits
         if (g == systems[0]) throw Refused($"deleting grid system {system}, the model's first");
         var at = systems.IndexOf(g);
         systems.RemoveAt(at);
+        SetGridSystemCount(systems.Count);
         // The later systems move up one: their own number in what ETABS draws.
         for (var i = at; i < systems.Count; i++)
         {
