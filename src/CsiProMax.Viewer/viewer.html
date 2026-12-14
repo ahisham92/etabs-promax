@@ -11756,7 +11756,7 @@ async function hmSapFrameSectionsAssign() {
   const now = (objOf([...sel].find(id => (objOf(id) || {}).type === "f")) || {}).section;
   const d = dialog("Assign Frame Sections", `<select id="fsL" size="16" style="width:100%;height:330px">${opts(list, now || list[0])}</select>
     <div style="text-align:center;margin-top:10px"><button id="fsD" style="width:220px">Define Sections...</button></div>`,
-    sapOkCloseApply(async d => { const s = q(d, "#fsL").value; return sapDone(await hmRun("set_section", {frames: names, section: s})); }), {width: 340});
+    sapOkCloseApply(async d => { const s = q(d, "#fsL").value; if (s === "None") { hmSay("SAP2000's None leaves a frame with no section; the Engine keeps each frame's section. Pick a section.", true); return false; } return sapDone(await hmRun("set_section", {frames: names, section: s})); }), {width: 340});
   q(d, "#fsD").onclick = () => modelAct("frameSections");
   return d;
 }
@@ -17981,7 +17981,7 @@ async function hmSapAreaSectionsAssign() {
   const now = (objOf([...sel].find(id => (objOf(id) || {}).type === "a")) || {}).section;
   const d = sapXForm("Assign Area Sections", `<select id="sxS" size="16" style="width:100%;height:330px;min-width:240px">${opts(list, now || list[1] || "None")}</select>
     <div style="text-align:center;margin-top:8px"><button id="sxDef" type="button">Define Area Sections...</button></div>`,
-    d => { const s = q(d, "#sxS").value; return !s ? "Pick a section." : sapXRun("set_section", {areas: names, section: s}); }, {width: 300});
+    d => { const s = q(d, "#sxS").value; return !s ? "Pick a section." : s === "None" ? "SAP2000's None leaves an area with no section; the Engine keeps each area's section. Pick a section." : sapXRun("set_section", {areas: names, section: s}); }, {width: 300});
   q(d, "#sxDef").onclick = () => hmSapAreaSections();
   return d;
 }

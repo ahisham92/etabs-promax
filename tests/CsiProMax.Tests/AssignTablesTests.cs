@@ -18,7 +18,7 @@ static class AssignTablesTests
     static OfflineEtabs Frame() => new(Templates.ConcreteFrame("Asg", [6, 5], [4], 2, 3.2));
 
     static JsonObject Run(OfflineEtabs link, string tool, object args) =>
-        (JsonObject)PropertyTools.All.Concat(EditTools.All).Concat(EtabsTools.All).First(x => x.Name == tool).Invoke(JsonDocument.Parse(JsonSerializer.Serialize(args)).RootElement, link);
+        (JsonObject)PropertyTools.All.Concat(EditTools.All).Single(x => x.Name == tool).Invoke(JsonDocument.Parse(JsonSerializer.Serialize(args)).RootElement, link);
 
     static void Refused(OfflineEtabs link, string tool, object args, string says)
     {
@@ -243,17 +243,6 @@ static class AssignTablesTests
             Check(link.Model.Target is null or "etabs", "back to ETABS: " + link.Model.Target);
             Check(Rows(link.Model) == before, "back in ETABS the rows are all there, as they were");
             Check(AssignTables.Rows(link.Model)["Frame Assignments - Column Splice Overwrites"].Single()["SpliceHt"] == "1.2", "the splice height is intact");
-        });
-        yield return ("set_section: SAP2000's None (Assign Frame Sections / Assign Area Sections list it) is taken on a SAP2000 model; ETABS keeps refusing a section it does not have", () =>
-        {
-            var link = Frame();
-            var m = link.Model;
-            var beam = m.LineAssigns.First(a => m.Line(a.Label)!.Kind == LineKind.Beam && a.Story == "Story1");
-            var slab = m.AreaAssigns.First(a => a.Story == "Story1");
-            Refused(link, "set_section", new { frames = new[] { beam.Label + "@Story1" }, section = "None" }, "There is no frame section 'None'");
-            m.Target = "sap2000";
-            Run(link, "set_section", new { frames = new[] { beam.Label + "@Story1" }, areas = new[] { slab.Label + "@Story1" }, section = "None" });
-            Check(beam.Section == "None" && slab.Section == "None", "the beam and the slab hold SAP2000's None");
         });
     }
 }

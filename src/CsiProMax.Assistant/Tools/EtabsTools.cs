@@ -395,10 +395,6 @@ public static class EtabsTools
         return levels;
     }
 
-    private static bool SapNone(JsonElement a, ICsiLink e) =>
-        string.Equals(a.Need("section"), "None", StringComparison.OrdinalIgnoreCase)
-        && (e.Program.Key == CsiProgram.Sap2000.Key || e is OfflineEtabs { Model.Target: "sap2000" });
-
     private static string Section(JsonElement a, IReadOnlyList<string> known, string what)
     {
         var section = a.Need("section");
@@ -477,11 +473,8 @@ public static class EtabsTools
         var frames = a.Texts("frames");
         var areas = a.Texts("areas");
         if (frames.Count + areas.Count == 0) throw new ToolInputException("Give 'frames' or 'areas' to change.");
-        // SAP2000's Assign Frame Sections / Assign Area Sections list "None" (no section) beside the names (Ahmed 2026-12-14,
-        // forms recount): SAP2000 takes it, ETABS and SAFE keep a section on every object.
-        var none = SapNone(a, e);
-        var frameSection = frames.Count == 0 ? "" : none ? "None" : Section(a, e.FrameSections(), "frame");
-        var areaSection = areas.Count == 0 ? "" : none ? "None" : Section(a, e.AreaSections(), "slab or wall");
+        var frameSection = frames.Count > 0 ? Section(a, e.FrameSections(), "frame") : "";
+        var areaSection = areas.Count > 0 ? Section(a, e.AreaSections(), "slab or wall") : "";
         // ETABS 23 answers "done" to a section set on a frame or area that is not there (field test of 0.4.9,
         // 2026-11-25), so the names are checked against the model first and a missing one is reported as failed.
         var knownFrames = frames.Count > 0 ? e.Frames().Select(f => f.Name).ToHashSet(StringComparer.OrdinalIgnoreCase) : [];
