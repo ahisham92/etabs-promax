@@ -24,10 +24,10 @@ static class Safe20StripTests
             var model = ProgramModel.Open(path);
             var before = StripLines(model.File);
             Check(before.Count > 0, "the file has strips");
-            var read = EdbModel.Read(model.File);
-            // The first frame of the file (RC-PN, a flat slab, has columns and no beam): its joints that nothing else
-            // uses go with it, and the joints after them move down one.
-            new EdbEdits(model).DeleteFrame(read.LineAssigns.First().Label);
+            // The file's first frame by its own name (RC-PN, a flat slab, has columns and no beam): its joints that
+            // nothing else uses go with it, and the joints after them move down one.
+            var frame = EdbModel.E2kWithNames(model.File).Names.Frames.Values.OrderBy(n => int.TryParse(n, out var i) ? i : int.MaxValue).First();
+            new EdbEdits(model).DeleteFrame(frame);
             var back = ProgramFile.Read(model.Write());
             Check(RecordCoverage.Check(back, RecordLayouts.Shipped("SAFE")).All(r => r.Same), "the changed file does not read back whole");
             var after = StripLines(back);
