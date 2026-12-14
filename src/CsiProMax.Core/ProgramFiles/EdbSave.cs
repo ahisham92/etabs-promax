@@ -2548,7 +2548,8 @@ public static partial class EdbSave
         if (d.Type == "Modal - Eigen" && d.InitialCase is null)
         {
             var (max, min) = (d.MaxModes, d.MinModes);
-            Do($"add modal eigen case {name} ({max} to {min} modes)", e => e.AddModalEigenCase(name, max, min));
+            var preset = c.Lines.Any(l => E2kText.Value(l, "INITCOND") is "PRESET");
+            Do($"add modal eigen case {name} ({max} to {min} modes)", e => e.AddModalEigenCase(name, max, min, preset));
             return;
         }
         if (!CaseKinds.Contains(d.Type)) { No(what); return; }

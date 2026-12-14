@@ -120,7 +120,7 @@ public sealed partial class EdbEdits
     /// GUID, field 8 (initial conditions) 0, field 16 0, its run state and fields 54 and 55 0, and its place as the case
     /// index; its solution control (modes) the same. Only the modes the file's case has are written; others are refused.
     /// </summary>
-    public void AddModalEigenCase(string name, int maxModes, int minModes)
+    public void AddModalEigenCase(string name, int maxModes, int minModes, bool preset = false)
     {
         if (!IsSafe20) throw Refused($"a Modal - Eigen case in {Model.File.Program.Trim()}'s own file (learnt for SAFE 20.1 only)");
         var cases = List(LoadsSection, LoadCaseList, "load cases");
@@ -133,8 +133,9 @@ public sealed partial class EdbEdits
         var c = loadCase.Items!;
         SetText(c[0], name);
         SetText(c[1], Guid.NewGuid().ToString("D"));
-        c[8].Number = 0;
-        SetDouble(c[16], 0);
+        // Initial conditions: 0 (NONE) as SAFE 20.1's API case, -1 (PRESET) as the file's own Modal case keeps it.
+        c[8].Number = preset ? -1 : 0;
+        if (!preset) SetDouble(c[16], 0);
         loadCase.Field("RunState")!.Number = 0;
         c[54].Number = 0;
         c[55].Number = 0;
