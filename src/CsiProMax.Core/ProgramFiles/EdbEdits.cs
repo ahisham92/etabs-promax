@@ -2903,14 +2903,15 @@ public sealed partial class EdbEdits
         Changed();
     }
 
-    /// <summary>Adds a uniform temperature change on a frame (37 of series 2: 20 degrees on beam 31 in Dead). Only one
-    /// temperature load on a frame that had none is proven.</summary>
+    /// <summary>Adds a uniform temperature change on a frame (37 of series 2: 20 degrees on beam 31 in Dead). A frame that
+    /// has one already gets a second record after it, of the same pattern too, as ETABS 23.2 keeps both (tonight's E2,
+    /// 2026-12-14: B5 at Story2 with 20 in Dead, then 7 added in Dead with Add, holds two records 20 and 7; the 0.4.115
+    /// every-option test refused assign_object_loads how=add "a second temperature load").</summary>
     public void AddFrameTemperatureLoad(string frame, string pattern, double temperature)
     {
         var record = FindFrame(frame);
         var loads = record.Field("TemperatureLoads") ?? throw NoTemplate("a frame's list of temperature loads");
         if (loads.Kind is not (Kind.List or Kind.ListNoFlag)) throw NoTemplate("a frame's list of temperature loads");
-        if (loads.Items?.Count > 0) throw Refused($"a second temperature load on frame {frame}; the series added one to a frame with none");
         var load = Blank("TemperatureLoad", 2);
         var f = load.Items!;
         f[0].Number = 1;
@@ -2918,7 +2919,7 @@ public sealed partial class EdbEdits
         f[4].Number = 1;
         SetDouble(load.Field("T")!, temperature);
         SetText(load.Field("Guid")!, Guid.NewGuid().ToString("D"));
-        loads.Items = [load];
+        if (loads.Items is { Count: > 0 } have) have.Add(load); else loads.Items = [load];
         Changed();
     }
 
