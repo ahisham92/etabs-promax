@@ -240,6 +240,14 @@ static class ExtrasTests
             // ETABS has no Material Grade box in Material Property Data: the grade comes from Add New Material Property.
             Check(!html.Contains("<span>Material Grade</span>"), "Material Property Data shows a Material Grade box ETABS does not have");
         });
+        yield return ("extras: Section Designer draws ETABS 23.2's Arc, Defined Section and reference point, line and circle with the words its E9 save wrote", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            foreach (var part in new[] { "\"ARC\": {k: \"Arc\", steel: 1, rot: \"ROTN\"", "\"REF POINT\": {k: \"ReferencePoint\"", "\"REF LINE\": {k: \"ReferenceLine\"", "\"REF CIRCLE\": {k: \"ReferenceCircle\"",
+                "[\"Arc\", \"ARC\"]", "dialog(\"Defined Steel Section\"", "<legend>Select Defined Steel Section To Draw</legend>", "setMode(\"refline\"", "setMode(\"x:REF CIRCLE\"" })
+                Check(html.Contains(part), "Section Designer lacks " + part);
+            Check(!html.Contains("notYet(\"Reference \" + n)") && !html.Contains("notYet(\"reference lines\")"), "the reference shapes are still not-yet items");
+        });
         yield return ("extras: Section Designer's Moment-Curvature Curve opens ETABS 23.2's Moment Curvature Plot (SD 124-127) and shows no Engine values", () =>
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
