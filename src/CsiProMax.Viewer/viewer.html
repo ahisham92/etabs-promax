@@ -7159,7 +7159,7 @@ function etgDesignMenu() {
       ["View/Revise Overwrites...", "m:over:" + kind, "", !fr], ...(extra.bracing ? [["Lateral Bracing...", a("bracing"), "", !fr]] : []), 0,
       ["Select Design Groups...", a("groups")], ["Select Design Combinations...", a("combos")], 0,
       ["Start Design/Check", "eng:design", run || "", !live || !ran], ["Interactive Design", a("interactive"), "", !has], 0,
-      ...(extra.beam ? [["Display Beam Design...", a("beam"), "", !has]] : []), ["Display Design Info...", a("info"), info || "", !has], 0,
+      ...(extra.beam ? [["Display Beam Design...", a("beam"), "", !has]] : []), ["Display Design Info...", a("info"), info || "", !has && kind !== "steel" && kind !== "concrete"], 0, // ETABS 23.2 opens it before any steel or concrete design (Design/01, 02)
       ...(extra.noNull ? [] : [["Make Auto Select Section Null...", a("null"), "", !has]]), ["Change Design Section...", a("change"), "", !has],
       ...(extra.copy ? [["Copy Design...", a("copy"), "", !has], ["Paste Design...", a("paste"), "", !has]] : []),
       [extra.To ? "Reset Design Section To Last Analysis" : "Reset Design Section to Last Analysis", a("reset"), "", !has], 0,
@@ -30223,7 +30223,7 @@ async function showObjBox() {
 // field/reference-forms/etabs/Draw/Properties of Object/ and "Properties of Object - Draw Beam Column Brace.jpg" (forms
 // recount 2026-12-14). One Story / Similar Stories and the work plane are in the status bar, as in ETABS. What the rows
 // set beyond the property is put on the objects just drawn (pobjAfter): Moment Releases, Angle and Cardinal Point by
-// assign_frame_data, the plan offsets by move_objects, Type of Area with Auto Pier/Spandrel IDs by assign_pier_spandrel.
+// assign_frame_data, the plan offsets by move_objects, Type of Area with Auto Pier/Spandrel IDs by assign_pier_spandrel_data.
 hm.pobj = {release: {}, offN: 0, angle: 0, offX: 0, offY: 0, offZ: 0, cardinal: 5, area: "Pier", autoIds: "No", local: 0, rectX: 0, rectY: 0};
 hm.secDir = "Y";
 const pobjReleases = ["Continuous", "Pinned"];
@@ -30290,8 +30290,8 @@ async function pobjAfter(names) {
     }
   }
   if (wallK && P.autoIds === "Yes") {
-    const used = new Set(((hm.defs || {}).piers || []).map(p => p.name || p)), pre = P.area === "Pier" ? "P" : "S";
-    let i = 1; for (const n of names) { while (used.has(pre + i)) i++; used.add(pre + i); say(await hmRun("assign_pier_spandrel", {kind: P.area.toLowerCase(), label: pre + i, areas: [n]}, true), "Auto Pier/Spandrel IDs"); }
+    const pier = P.area === "Pier", used = new Set(((hm.defs || {})[pier ? "piers" : "spandrels"] || []).map(p => p.name || p)), pre = pier ? "P" : "S";
+    let i = 1; for (const n of names) { while (used.has(pre + i)) i++; used.add(pre + i); say(await hmRun("assign_pier_spandrel_data", {objects: [n], [pier ? "pier" : "spandrel"]: pre + i}, true), "Auto Pier/Spandrel IDs"); }
   }
   if ((k === "floor" || k === "rect" || k === "qfloor") && P.local) hmSay("Local Axis is not put on new floors by the Engine yet; set it with Assign > Shell > Local Axes.", true);
 }
