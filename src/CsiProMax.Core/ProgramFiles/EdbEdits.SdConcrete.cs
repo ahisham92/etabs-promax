@@ -63,7 +63,7 @@ public sealed partial class EdbEdits
         if (section.Field("Concrete")?.Items is not { } concrete || concrete.Count < 17 || !Is(section.Field("Concrete")!, "ConcreteProperties", 6))
             throw NoTemplate($"the concrete record of {source}");
         // Beam rebar (3 = 2) as ConcBm in E1, or a beam made a column already; a column's bars are a rebar shape (E2).
-        if (concrete[3].Number != 2) throw Refused($"{source} to a section designer section with its column bars; the bars become a rebar shape, which is not written yet");
+        if (concrete[3].Number != 2) throw Refused($"{source} to a section designer section with its column bars; the bars become a rebar shape (type 32, SdRectBars), whose record and the fibre hinge's summed bar terms are not written yet");
         double d = f[FsT3].Double, b = f[FsT2].Double;
         if (!(d > 0) || !(b > 0) || b > d) throw Refused($"{source} ({N(d)} x {N(b)}) to a section designer section; the saves made one deeper than wide");
 
