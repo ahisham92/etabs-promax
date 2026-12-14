@@ -688,6 +688,9 @@ public static partial class EdbSave
             // the same spring (every-button run 2026-12-05).
             if (line.StartsWith("AREASPRING ", StringComparison.Ordinal))
                 line = Regex.Replace(Regex.Replace(line, " STIFFNESSOPTION \"USERDEFINED\"", ""), " U[123] 0(?= |$)", "");
+            // A line spring the same way (SAFE 20.1's CPM-LS1, 2026-12-14): zero terms unsaid.
+            if (line.StartsWith("LINESPRING ", StringComparison.Ordinal))
+                line = Regex.Replace(line, " (U[123]|R1) 0(?= |$)", "");
             // A point spring the same way (N05 of 2026-12-05): the form's user stiffnesses are the file's quick linear spring.
             if (line.StartsWith("POINTSPRING ", StringComparison.Ordinal))
             {
@@ -793,7 +796,7 @@ public static partial class EdbSave
     /// and analysed. New beams and floors, their deletes, groups and slab properties came from its one-change saves.</summary>
     public static bool Safe20Writes(string what) => Safe20ProvenStep.IsMatch(what);
     static readonly System.Text.RegularExpressions.Regex Safe20ProvenStep = new(
-        @"^(add concrete |add frame section |section .+: rebar$|add load pattern |add (linear add|envelope|absolute add|SRSS) combination |add linear static case |add modal eigen case |add point spring |add area spring |add slab property |add group |delete frame |delete area )"
+        @"^(add concrete |add frame section |section .+: rebar$|add load pattern |add (linear add|envelope|absolute add|SRSS) combination |add linear static case |add modal eigen case |add point spring |add area spring |add line spring |add slab property |add group |delete frame |delete area )"
         + @"|^joint .+: (pinned|fixed)$|: force in |^area .+: property |^frame .+: section |^area .+: -?[0-9][0-9.eE+-]* in |^frame .+: (-?[0-9][0-9.eE+-]*|(UNIFF|TRAPF) GRAV) in "
         + @"|^new beam .+ at .+: [^()]+( \(with its new joints\))?$|^new area .+ at .+: floor [^()]+ \(with its new corner joints\)$"
         + @"|^add strip |^move point .+, beam .+ relabelled |^move column .+ top at .+, now brace |^relabel [0-9]+ frames and [0-9]+ areas$|^remove the loads in pattern |^delete load (pattern|case) |^new frame .+: (release|modifiers) |^area .+: area spring |^joint .+: point spring |^(area|frame) .+: modifiers |^frame .+: release |^area .+: temperature |^delete combination |^slab property .+ thickness "
@@ -2257,6 +2260,13 @@ public static partial class EdbSave
                 case "AREASPRING" when (w.Count == 10 && Uq(E2kText.Value(w, "STIFFNESSOPTION") ?? "") == "USERDEFINED" || w.Count is 4 or 6 or 8 && E2kText.Value(w, "STIFFNESSOPTION") is null) && !FileHas("AREASPRING", w[1])
                     && (Number(w, "U1") ?? 0) is var u1 && (Number(w, "U2") ?? 0) is var u2 && (Number(w, "U3") ?? 0) is var u3:
                     Do($"add area spring {name}", e => e.AddAreaSpring(name, u1, u2, u3)); takenLines.Add(text); break;
+                // A line spring with stiffnesses only (no link, no nonlinear options): SAFE 20.1's own CPM-LS1 (Ehab's
+                // one-change save line-spring.FDB, 2026-12-14); EdbEdits.AddLineSpring refuses what that save does not show.
+                case "LINESPRING" when w.Count is >= 4 and <= 10 && w.Count % 2 == 0 && Enumerable.Range(0, (w.Count - 2) / 2).All(k => w[2 + 2 * k] is "U1" or "U2" or "U3" or "R1") && !FileHas("LINESPRING", w[1]):
+                {
+                    var (lu1, lu2, lu3, lr1) = (Number(w, "U1") ?? 0, Number(w, "U2") ?? 0, Number(w, "U3") ?? 0, Number(w, "R1") ?? 0);
+                    Do($"add line spring {name}", e => e.AddLineSpring(name, lu1, lu2, lu3, lr1)); takenLines.Add(text); break;
+                }
                 case "POINTSPRING" when Uq(E2kText.Value(w, "NONLINEARSPECOPTION") ?? "") == "QUICK" && !FileHas("POINTSPRING", w[1]):
                 {
                     var stiffness = new[] { "UX", "UY", "UZ", "RX", "RY", "RZ" }.Select(k => Number(w, k) ?? 0).ToList();
