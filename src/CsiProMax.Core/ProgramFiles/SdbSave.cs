@@ -1377,18 +1377,32 @@ public static partial class SdbSave
         {
             owned.Add(("SectionName", name));
             var shape = S(r, "Shape");
+            // A Standard steel joist: its own rows 10 and 11 hold what it is (SdbEdits.AddJoistSection, P1 JST1 2026-12-14).
+            if (shape == "Joist")
+            {
+                var g = T(now, "FRAME SECTION PROPERTIES 10 - STEEL JOIST GENERAL").FirstOrDefault(x => S(x, "SectionName") == name);
+                if (g is null) { No($"steel joist {name} (no 'Frame Section Properties 10 - Steel Joist General' row)"); continue; }
+                if (S(g, "JoistType") is not ("" or "Standard")) { No($"steel joist {name} of type {S(g, "JoistType")} (only Standard is in a SAP2000 26.3 save)"); continue; }
+                var caps = T(now, "FRAME SECTION PROPERTIES 11 - STEEL JOIST DATA").Where(x => S(x, "SectionName") == name)
+                    .Select(x => new SdbEdits.JoistCapacity(D(x, "SpanLength"), D(x, "TLCap"), D(x, "LLDeflCap"), D(x, "I33"))).ToList();
+                var (jm, depth, wt, i33) = (S(g, "Material"), D(g, "Depth"), D(g, "UnitWt"), D(g, "AnalysisI33"));
+                var jc = S(g, "Color") is { Length: > 0 } jcw ? Color(jcw) : 16776960;
+                DoSection($"add steel joist {name} {N(depth)} deep of {jm}", e => e.AddJoistSection(name, jm, depth, wt, i33, caps, jc));
+                continue;
+            }
             // The writer makes a circle from a rectangular concrete section of the same material (SdbEdits.AddCircleSection).
             // Like a section of the same material; else of the same shape in another material, which the writer then sets
             // (D19011: a 4000Psi rectangle with no 4000Psi section to copy; SAP2000's saves sdb-buttons-2 Q09, Q10).
             Dictionary<string, string>? Like(bool sameMaterial) =>
-                (shape == "Circle" ? wasFrameSections.Values.FirstOrDefault(o => S(o, "Shape") == "Rectangular" && (!sameMaterial || S(o, "Material") == S(r, "Material")) && S(o, "FromFile") != "Yes") : null)
+                (shape is "Circle" or "Trapezoidal" ? wasFrameSections.Values.FirstOrDefault(o => S(o, "Shape") == "Rectangular" && (!sameMaterial || S(o, "Material") == S(r, "Material")) && S(o, "FromFile") != "Yes") : null)
                 ?? wasFrameSections.Values.FirstOrDefault(o => S(o, "Shape") == shape && (!sameMaterial || S(o, "Material") == S(r, "Material")) && S(o, "ConcCol") == S(r, "ConcCol") && S(o, "ConcBeam") == S(r, "ConcBeam") && S(o, "FromFile") != "Yes");
             var like = Like(true);
             var material = like is null ? S(r, "Material") : null;
             like ??= Like(false);
-            if (like is null || shape is not ("Rectangular" or "Circle")) { No($"frame section {name} ({shape})"); continue; }
+            if (like is null || shape is not ("Rectangular" or "Circle" or "Trapezoidal")) { No($"frame section {name} ({shape})"); continue; }
             var from = S(like, "SectionName"); var colour = S(r, "Color");
-            if (shape == "Rectangular") { var (d, b) = (D(r, "t3"), D(r, "t2")); DoSection($"add frame section {name} {N(d)} x {N(b)} like {from}{(material is null ? "" : " in " + material)}", e => e.AddFrameSection(name, from, d, b, Color(colour), material)); }
+            if (shape == "Trapezoidal") { var (d, b, bb) = (D(r, "t3"), D(r, "t2"), D(r, "t2b")); DoSection($"add trapezoid section {name} {N(d)} x {N(b)} / {N(bb)} like {from}{(material is null ? "" : " in " + material)}", e => e.AddTrapezoidSection(name, from, d, b, bb, Color(colour), material)); }
+            else if (shape == "Rectangular") { var (d, b) = (D(r, "t3"), D(r, "t2")); DoSection($"add frame section {name} {N(d)} x {N(b)} like {from}{(material is null ? "" : " in " + material)}", e => e.AddFrameSection(name, from, d, b, Color(colour), material)); }
             else { var d = D(r, "t3"); DoSection($"add frame section {name} diameter {N(d)} like {from}{(material is null ? "" : " in " + material)}", e => e.AddCircleSection(name, from, d, Color(colour), material)); }
         }
         foreach (var name in wasFrameSections.Keys.Where(n => !nowFrameSections.ContainsKey(n))) { owned.Add(("SectionName", name)); Delete($"delete frame section {name}", e => e.DeleteFrameSection(name)); }

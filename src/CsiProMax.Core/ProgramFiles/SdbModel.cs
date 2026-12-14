@@ -212,6 +212,7 @@ public static class SdbModel
             RebarSizes();
             Links();
             FrameSections();
+            Joists();
             AreaSections();
             Solids();
             Joints();
@@ -908,8 +909,17 @@ public static class SdbModel
                     Add(row, "Color", Color($"Section {name}", s.Field("Color")!.Number), from + ".Color");
                     continue;
                 }
+                // A steel joist (shape 15) gives only its name, shape and GUID in this table; its material, depth, unit weight
+                // and capacities are in tables 10 and 11, from the joist list (SAP2000 26.3 save P1, JST1, 2026-12-14).
+                if (shape == 15)
+                {
+                    Add(row, "Shape", "Joist", from + ".Shape (15)");
+                    if (At(s, 1).Text is { Length: > 0 } joistGuid) Add(row, "GUID", joistGuid, from + ".1");
+                    continue;
+                }
                 Add(row, "Material", Name(materials, s.Field("Material")!.Number, $"Section {name}'s material"), from + ".Material -> Materials");
-                Add(row, "Shape", Word($"Section {name} shape", shape, (1, "I/Wide Flange"), (6, "Box/Tube"), (7, "Pipe"), (8, "Rectangular"), (9, "Circle"), (10, "General")), from + ".Shape"); // 6: big test D19011
+                // 28: the Trapezoidal FSEC2 of the SAP2000 26.3 save P1 (2026-12-14).
+                Add(row, "Shape", Word($"Section {name} shape", shape, (1, "I/Wide Flange"), (6, "Box/Tube"), (7, "Pipe"), (8, "Rectangular"), (9, "Circle"), (10, "General"), (28, "Trapezoidal")), from + ".Shape"); // 6: big test D19011
                 // The dimensions each shape's row gives, as the export writes them.
                 string[] dims = shape switch
                 {
@@ -919,6 +929,7 @@ public static class SdbModel
                     8 => ["T3", "T2"],
                     9 => ["T3"],
                     10 => ["T3", "T2"],
+                    28 => ["T3", "T2", "T2b"],
                     _ => [],
                 };
                 foreach (var d in dims) Add(row, d.ToLowerInvariant(), N(s.Field(d)!.Double), $"{from}.{d}");
@@ -978,6 +989,36 @@ public static class SdbModel
                     // A General section has no notional size: the export says None where the record keeps 0 (sap-vars x008).
                     if (shape == 10) Add(r, "TypeSize", "None", from + ".TimeDependent.TypeSize (None for a General section)");
                     else TimeDependent(r, td, from + ".TimeDependent");
+                }
+            }
+        }
+
+        /// <summary>The steel joists' own tables, 10 (general) and 11 (capacity per span), from the joist list, in the words
+        /// SAP2000 26.3 exported JST1 (P1, 2026-12-14): JoistType 1 is Standard.</summary>
+        void Joists()
+        {
+            var joists = List(model, "Joists");
+            for (var i = 0; i < joists.Count; i++)
+            {
+                var j = joists[i];
+                var from = $"Joists[{i}]";
+                var name = j.Field("Name")!.Text;
+                var row = Row("FRAME SECTION PROPERTIES 10 - STEEL JOIST GENERAL");
+                Add(row, "SectionName", name, from + ".Name");
+                Add(row, "Material", Name(materials, j.Field("Material")!.Number, $"Joist {name}'s material"), from + ".Material -> Materials");
+                Add(row, "Color", Color($"Joist {name}", j.Field("Color")!.Number), from + ".Color");
+                Add(row, "JoistType", Word($"Joist {name} type", j.Field("JoistType")!.Number, (1, "Standard")), from + ".JoistType");
+                Add(row, "Depth", N(j.Field("Depth")!.Double), from + ".Depth");
+                Add(row, "UnitWt", N(j.Field("UnitWt")!.Double), from + ".UnitWt");
+                Add(row, "AnalysisI33", N(j.Field("AnalysisI33")!.Double), from + ".AnalysisI33");
+                var caps = List(j, "Capacities");
+                for (var k = 0; k < caps.Count; k++)
+                {
+                    var c = caps[k];
+                    var cf = $"{from}.Capacities[{k}]";
+                    var r = Row("FRAME SECTION PROPERTIES 11 - STEEL JOIST DATA");
+                    Add(r, "SectionName", name, from + ".Name");
+                    foreach (var f in new[] { "SpanLength", "TLCap", "LLDeflCap", "I33" }) Add(r, f, N(c.Field(f)!.Double), $"{cf}.{f}");
                 }
             }
         }

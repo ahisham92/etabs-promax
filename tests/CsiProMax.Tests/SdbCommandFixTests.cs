@@ -102,5 +102,47 @@ static class SdbCommandFixTests
             }
             finally { File.Delete(work); }
         });
+
+        // The Trapezoidal and Steel Joist forms' rows written straight into the real model's .SDB (Ahmed 2026-12-14: every form
+        // button applies its change to the model and is tested), in the records SAP2000 26.3 saved FSEC2 and JST1 with (P1).
+        yield return ($"sdb commands: a Trapezoidal section and a Steel Joist from their forms are written into {Path.GetFileName(model)} and read back as SAP2000 saved FSEC2 and JST1", () =>
+        {
+            var work = Path.Combine(Path.GetTempPath(), "cpm-trap-" + Guid.NewGuid().ToString("N")[..8] + ".sdb");
+            File.Copy(model, work);
+            try
+            {
+                var engine = new OfflineEtabs();
+                engine.Replace((ProgramModelOpen.ReadItself(work) ?? throw new Exception("not read")).Model, "");
+                var conc = engine.Model.FrameSections.First(f => f.Shape.Contains("Rectangular", StringComparison.OrdinalIgnoreCase) && engine.Model.Materials.Any(m => m.Name == f.Material && m.IsConcrete)).Material;
+                var steel = engine.Model.Materials.First(m => m.Type.Equals("Steel", StringComparison.OrdinalIgnoreCase)).Name;
+                void Rows(string table, string name, params Dictionary<string, object>[] rows) =>
+                    HandModel.Tools["define_table_rows"].Invoke(JsonDocument.Parse(JsonSerializer.Serialize(new { table, name, rows })).RootElement, engine);
+                Rows(DefineTables.SapFrameGeneral, "FSEC2", new Dictionary<string, object> { ["Material"] = conc, ["Shape"] = "Trapezoidal", ["t3"] = "0.4572", ["t2"] = "0.4064", ["t2b"] = "0.3048", ["CGOffset3"] = "0", ["CGOffset2"] = "0.010885714285714304", ["Color"] = "Magenta" });
+                Rows(DefineTables.SapJoistGeneral, "JST1", new Dictionary<string, object> { ["Material"] = steel, ["Color"] = "Cyan", ["JoistType"] = "Standard", ["Depth"] = "0.254", ["UnitWt"] = "0.0074", ["AnalysisI33"] = "1.2E-05" });
+                Rows(DefineTables.SapJoistData, "JST1", new Dictionary<string, object> { ["SpanLength"] = "2.438", ["TLCap"] = "0.8178123861623813", ["LLDeflCap"] = "0.8178123861623813", ["I33"] = "8.2E-06" });
+                Rows(DefineTables.SapFrameGeneral, "JST1", new Dictionary<string, object> { ["Shape"] = "Joist" });
+                var said = engine.SaveIntoOpenedFile() ?? "";
+                Check(said.StartsWith("Saved", StringComparison.Ordinal), said);
+                var back = CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(work)).Text);
+                string Show(string t, string n) => string.Join("; ", back.GetValueOrDefault(t, []).Where(r => r.GetValueOrDefault("SectionName") == n).Select(r => string.Join(" ", r.Select(kv => kv.Key + "=" + kv.Value))));
+                var trap = back["FRAME SECTION PROPERTIES 01 - GENERAL"].FirstOrDefault(r => r.GetValueOrDefault("SectionName") == "FSEC2");
+                double V(Dictionary<string, string> r, string k) => double.Parse(r[k], System.Globalization.CultureInfo.InvariantCulture);
+                static bool Near(double a, double b) => Math.Abs(a - b) <= 1e-12 * Math.Max(1, Math.Abs(b));
+                // P1.$2k's FSEC2, SAP2000 26.3's own numbers (all but J and the shear areas, whose method is not learnt).
+                Check(trap is not null && trap["Shape"] == "Trapezoidal" && trap["t3"] == "0.4572" && trap["t2"] == "0.4064" && trap["t2b"] == "0.3048"
+                    && Near(V(trap, "Area"), 0.16258032) && Near(V(trap, "I33"), 0.0028127730509403424) && Near(V(trap, "I22"), 0.0017481719875200002)
+                    && Near(V(trap, "S33Top"), 0.0129195612576) && Near(V(trap, "S33Bot"), 0.01174505568872727) && Near(V(trap, "Z33"), 0.018488439748568865)
+                    && Near(V(trap, "Z22"), 0.014551712832000002) && Near(V(trap, "R33"), 0.1315325861697009) && Near(V(trap, "CGOffset2"), 0.010885714285714304),
+                    "FSEC2 read back: " + Show("FRAME SECTION PROPERTIES 01 - GENERAL", "FSEC2"));
+                Check(Show("FRAME SECTION PROPERTIES 13 - TIME DEPENDENT", "FSEC2") == "SectionName=FSEC2 TypeSize=Auto AutoSFSize=1", "FSEC2's time-dependent row: " + Show("FRAME SECTION PROPERTIES 13 - TIME DEPENDENT", "FSEC2"));
+                Check(Show("FRAME SECTION PROPERTIES 01 - GENERAL", "JST1") == "SectionName=JST1 Shape=Joist", "JST1's general row: " + Show("FRAME SECTION PROPERTIES 01 - GENERAL", "JST1"));
+                Check(Show("FRAME SECTION PROPERTIES 10 - STEEL JOIST GENERAL", "JST1") == $"SectionName=JST1 Material={steel} Color=Cyan JoistType=Standard Depth=0.254 UnitWt=0.0074 AnalysisI33=1.2E-05",
+                    "JST1's joist row: " + Show("FRAME SECTION PROPERTIES 10 - STEEL JOIST GENERAL", "JST1"));
+                Check(Show("FRAME SECTION PROPERTIES 11 - STEEL JOIST DATA", "JST1") == "SectionName=JST1 SpanLength=2.438 TLCap=0.8178123861623813 LLDeflCap=0.8178123861623813 I33=8.2E-06",
+                    "JST1's capacity row: " + Show("FRAME SECTION PROPERTIES 11 - STEEL JOIST DATA", "JST1"));
+                Check(!back.ContainsKey("FRAME SECTION PROPERTIES 13 - TIME DEPENDENT") || Show("FRAME SECTION PROPERTIES 13 - TIME DEPENDENT", "JST1") == "", "a joist has no time-dependent row, as JST1");
+            }
+            finally { File.Delete(work); }
+        });
     }
 }
