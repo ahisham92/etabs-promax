@@ -58,7 +58,9 @@ public static class ModelerCheck
         const real = window.fetch; let asked = null;
         window.fetch = (url, o) => { if (url === "capture") { asked = JSON.parse(o.body).what; return Promise.resolve(new Response(JSON.stringify({ok: true, png: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg=="}), {headers: {"Content-Type": "application/json"}})); } return real(url, o); };
         try {
-          act(item); await wait(600);
+          // The picture is decoded before the save box opens: wait for the box (up to 5 s), not a fixed time.
+          const before = document.querySelectorAll(".dlg").length;
+          act(item); for (let i = 0; i < 50 && document.querySelectorAll(".dlg").length <= before; i++) await wait(100);
           const d = [...document.querySelectorAll(".dlg")].pop(), title = d ? d.querySelector(".dt b").textContent : "";
           closeDialogs(); await wait(150);
           if (asked !== what) return {fail: "the Engine's window was not asked for the picture (" + asked + ")"};
@@ -220,6 +222,7 @@ public static class ModelerCheck
         // the Import Options' defaults (joints and objects with labels the model has come in under new labels): every
         // frame twice, read back from the model, then Undo.
         "m:etf:i:xlsx": async () => {
+          for (let i = 0; i < 100 && hm.busy; i++) await wait(100); // the program switch before it may still be changing the model
           const made = await hmRun("export_tables_excel", {name: "CPM tabular import check", folder: FOLDER}, true);
           if (!made.ok || !made.result.saved) return {fail: "the check could not write a workbook: " + made.error};
           const name = made.result.saved.split(/[\\/]/).pop();
@@ -247,6 +250,7 @@ public static class ModelerCheck
           return after === 2 * count ? {ok: `Add to Existing Model took the model's own ${count} frames again under new labels (${after})`} : {fail: `Add to Existing Model gave ${after} frames, not ${2 * count}`};
         },
         "m:xlsxIn": async () => {
+          for (let i = 0; i < 100 && hm.busy; i++) await wait(100); // the program switch before it may still be changing the model
           const made = await hmRun("export_tables_excel", {name: "CPM import check", folder: FOLDER}, true);
           if (!made.ok || !made.result.saved) return {fail: "the check could not write a workbook: " + made.error};
           const name = made.result.saved.split(/[\\/]/).pop();
