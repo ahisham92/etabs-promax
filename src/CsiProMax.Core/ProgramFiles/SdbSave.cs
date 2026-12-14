@@ -677,6 +677,22 @@ public static partial class SdbSave
         string? KeyOf(Dictionary<string, string> r) => keys.FirstOrDefault(r.ContainsKey);
         var known = was.Values.SelectMany(rows => rows).SelectMany(r => keys.Where(r.ContainsKey).Select(k => k + "=" + r[k])).ToHashSet(StringComparer.Ordinal);
         var o = engine.ToDictionary(kv => kv.Key, kv => kv.Value.ToList(), StringComparer.OrdinalIgnoreCase);
+        // A section given another shape is SAP2000's new section of that shape in the old one's place (P7 TRANSVERSE BEAMS,
+        // 2026-12-14): its derived values and companion rows are SAP2000's, and only what the Engine set stays its own.
+        const string generalTable = "FRAME SECTION PROPERTIES 01 - GENERAL";
+        var oldShapes = (was.GetValueOrDefault(generalTable) ?? []).ToDictionary(r => S(r, "SectionName"), r => S(r, "Shape"), StringComparer.Ordinal);
+        if (o.TryGetValue(generalTable, out var generals))
+            for (var i = 0; i < generals.Count; i++)
+            {
+                var r = generals[i];
+                if (!oldShapes.TryGetValue(S(r, "SectionName"), out var had) || had == S(r, "Shape") || S(r, "FromFile") == "Yes") continue;
+                var name = S(r, "SectionName");
+                known.Remove("SectionName=" + name);
+                generals[i] = r.Where(kv => kv.Key is "SectionName" or "Material" or "Shape" or "t3" or "t2" or "tf" or "tw" or "t2b" or "tfb" or "FilletRadius" or "Color" || kv.Key.EndsWith("Mod", StringComparison.Ordinal))
+                    .ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase);
+                foreach (var (t, rows) in o.Where(kv => kv.Key.StartsWith("FRAME SECTION PROPERTIES", StringComparison.OrdinalIgnoreCase) && !kv.Key.Equals(generalTable, StringComparison.OrdinalIgnoreCase)))
+                    rows.RemoveAll(x => S(x, "SectionName") == name);
+            }
         // A frame or area the Engine deleted keeps no rows of its own (its design procedure, its overwrites).
         foreach (var (table, key) in new[] { ("CONNECTIVITY - FRAME", "Frame"), ("CONNECTIVITY - AREA", "Area") })
         {
@@ -1589,6 +1605,31 @@ public static partial class SdbSave
             else if (shape == "Rectangular") { var (d, b) = (D(r, "t3"), D(r, "t2")); DoSection($"add frame section {name} {N(d)} x {N(b)} like {from}{(material is null ? "" : " in " + material)}", e => e.AddFrameSection(name, from, d, b, Color(colour), material)); }
             else { var d = D(r, "t3"); DoSection($"add frame section {name} diameter {N(d)} like {from}{(material is null ? "" : " in " + material)}", e => e.AddCircleSection(name, from, d, Color(colour), material)); }
         }
+        // An existing section given another steel shape (P7, pc-captures/sap-forms 2026-12-14: TRANSVERSE BEAMS, a concrete
+        // rectangle, set to an I 0.5/0.2/0.016/0.01 of A992Fy50 with I3 modifier 0.9): SAP2000 keeps the place and the name,
+        // and the record is a new I section's (GUID and notes cleared, the concrete data gone). Written as a new section of
+        // that shape put in the old one's place, its modifiers and colour the row's.
+        foreach (var (name, r) in nowFrameSections.Where(kv => wasFrameSections.TryGetValue(kv.Key, out var o) && S(o, "Shape") != S(kv.Value, "Shape") && S(o, "FromFile") != "Yes"))
+        {
+            var shape = S(r, "Shape");
+            if (ShapeCode(shape) is not ({ } code and (1 or 6 or 7))) continue;
+            var like = wasFrameSections.Values.FirstOrDefault(o => S(o, "Shape") == shape && S(o, "Material") == S(r, "Material") && S(o, "FromFile") != "Yes");
+            var material = like is null ? S(r, "Material") : null;
+            like ??= wasFrameSections.Values.FirstOrDefault(o => S(o, "Shape") == shape && S(o, "FromFile") != "Yes");
+            var fields = like is null ? null : ShapedFields(code, r);
+            if (like is null || fields is null) continue;
+            owned.Add(("SectionName", name));
+            foreach (var (t, rows) in was.Concat(now).Where(kv => kv.Key.StartsWith("FRAME SECTION PROPERTIES", StringComparison.OrdinalIgnoreCase)).ToList())
+                foreach (var x in rows.Where(x => S(x, "SectionName") == name)) Handled(t, x);
+            var mods = new[] { "AMod", "A2Mod", "A3Mod", "JMod", "I2Mod", "I3Mod", "MMod", "WMod" }.Select(k => S(r, k) is { Length: > 0 } v && double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var m) ? m : 1).ToArray();
+            var (from, colour) = (S(like, "SectionName"), S(r, "Color"));
+            var temp = "\u0001" + name;
+            DoSection($"change frame section {name} to {shape} like {from}{(material is null ? "" : " in " + material)}", e =>
+            {
+                e.AddShapedSection(temp, from, code, fields, colour.Length > 0 ? Color(colour) : null, material);
+                e.ReplaceFrameSection(name, temp, mods);
+            });
+        }
         foreach (var name in wasFrameSections.Keys.Where(n => !nowFrameSections.ContainsKey(n))) { owned.Add(("SectionName", name)); Delete($"delete frame section {name}", e => e.DeleteFrameSection(name)); }
         var wasShells = ByKey(was, "AREA SECTION PROPERTIES", "Section");
         foreach (var (name, r) in ByKey(now, "AREA SECTION PROPERTIES", "Section").Where(kv => !wasShells.ContainsKey(kv.Key)))
@@ -1991,6 +2032,14 @@ public static partial class SdbSave
         foreach (var (what, rows) in Uncaptured(was, now))
         {
             foreach (var (table, row) in rows) Handled(table, row);
+            // A new Moment M3 hinge property with SAP2000's Steel defaults, or the deletion of one, is written (P9 CPM-H9).
+            if (what.StartsWith("frame hinge property ", StringComparison.Ordinal))
+            {
+                var hinge = what["frame hinge property ".Length..].Split(" (")[0];
+                bool Has(Dictionary<string, List<Dictionary<string, string>>> t) => t.Any(kv => kv.Key.StartsWith("HINGES DEF ", StringComparison.OrdinalIgnoreCase) && kv.Value.Any(r => S(r, "HingeName") == hinge));
+                if (!Has(was) && Has(now) && IsDefaultHingeM3(now, hinge)) { Do($"add hinge property {hinge}", e => e.AddDefaultHingeM3(hinge)); continue; }
+                if (Has(was) && !Has(now)) { Delete($"delete hinge property {hinge}", e => e.DeleteHingeProperty(hinge)); continue; }
+            }
             No(what);
         }
 
@@ -2088,6 +2137,43 @@ public static partial class SdbSave
         ("frequency dependent link property", "Define > Section Properties > Frequency Dependent Links", "Link", ["LINK FREQUENCY DEPENDENT PROPERTIES"]),
         // Ground displacements and frame gravity loads were here until the P1 save (2026-12-14) showed their records.
     ];
+
+    /// <summary>The rows of a Moment M3 hinge with SAP2000's Steel defaults, as P9's .\$2k gives CPM-H9 (pc-captures/sap-forms,
+    /// 2026-12-14), in SAP2000's words; the overview row is the Engine's own (SAP2000 exports none).</summary>
+    internal static readonly (string Table, (string Key, string Value)[][] Rows)[] DefaultHingeM3Rows =
+    [
+        ("HINGES DEF 01 - OVERVIEW", [[("AssignHinge", "No"), ("DOFType", "Moment M3"), ("Behavior", "Deformation Controlled")]]),
+        ("HINGES DEF 02 - NONINTERACTING - DEFORM CONTROL - GENERAL", [[("DOFType", "Moment M3"), ("Symmetric", "Yes"), ("BeyondE", "To Zero"), ("FDType", "Moment-Rot"), ("UseYldForce", "Yes"), ("UseYldDispl", "Yes"), ("LengthType", "Absolute"), ("SSAbsLen", "1"), ("HysType", "Isotropic")]]),
+        ("HINGES DEF 03 - NONINTERACTING - DEFORM CONTROL - FORCE-DEFORM", [.. new[] { ("-E", "-0.2", "-8"), ("-D", "-0.2", "-6"), ("-C", "-1.25", "-6"), ("-B", "-1", "0"), ("A", "0", "0"), ("B", "1", "0"), ("C", "1.25", "6"), ("D", "0.2", "6"), ("E", "0.2", "8") }
+            .Select(p => new[] { ("DOFType", "Moment M3"), ("FDPoint", p.Item1), ("Force", p.Item2), ("Displ", p.Item3) })]),
+        ("HINGES DEF 04 - NONINTERACTING - DEFORM CONTROL - ACCEPTANCE", [.. new[] { ("IO", "2"), ("LS", "4"), ("CP", "6") }.Select(p => new[] { ("DOFType", "Moment M3"), ("ACPoint", p.Item1), ("ACPos", p.Item2), ("ACNeg", "-" + p.Item2) })]),
+    ];
+
+    /// <summary>True when the Engine's rows of a hinge are exactly <see cref="DefaultHingeM3Rows"/> (an AssignHinge "No" and
+    /// empty fields aside), in every HINGES DEF table.</summary>
+    static bool IsDefaultHingeM3(Dictionary<string, List<Dictionary<string, string>>> now, string hinge)
+    {
+        static double? Num(string v) => double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : null;
+        foreach (var (table, rows) in now.Where(kv => kv.Key.StartsWith("HINGES DEF ", StringComparison.OrdinalIgnoreCase)))
+        {
+            var mine = rows.Where(r => S(r, "HingeName") == hinge).ToList();
+            var want = DefaultHingeM3Rows.FirstOrDefault(x => x.Table.Equals(table, StringComparison.OrdinalIgnoreCase)).Rows;
+            if (want is null) { if (mine.Count > 0) return false; continue; }
+            if (mine.Count != want.Length) return false;
+            for (var i = 0; i < want.Length; i++)
+            {
+                foreach (var (k, v) in mine[i])
+                {
+                    if (k is "HingeName" or "AssignHinge" && (k == "HingeName" || v == "No")) continue;
+                    if (v.Length == 0) continue;
+                    var w = want[i].FirstOrDefault(x => x.Key.Equals(k, StringComparison.OrdinalIgnoreCase)).Value;
+                    if (w is null || !(w == v || Num(w) is { } a && Num(v) is { } b && Math.Abs(a - b) < 1e-9)) return false;
+                }
+                if (want[i].Any(x => !mine[i].ContainsKey(x.Key) && x.Key is not ("LengthType" or "SSAbsLen"))) return false;
+            }
+        }
+        return true;
+    }
 
     /// <summary>Each object of <see cref="UncapturedObjects"/> that differs between the file's tables and the Engine's: the
     /// refusal that names it, and its rows (both sides) so the comparison does not name them again.</summary>
