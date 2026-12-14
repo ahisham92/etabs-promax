@@ -1580,6 +1580,7 @@ public static partial class EdbSave
             if (names.Frames.TryGetValue((a.Label, a.Story), out var u)) Do($"delete frame {a.Label} at {a.Story}", e => e.DeleteFrame(u));
         foreach (var a in was.AreaAssigns.Where(a => !now.AreaAssigns.Any(b => b.Label == a.Label && b.Story == a.Story)))
             if (names.Areas.TryGetValue((a.Label, a.Story), out var u)) Do($"delete area {a.Label} at {a.Story}", e => e.DeleteArea(u));
+        LoneJointRemovals(was, now, names, Do);
 
         // Frames: section, angle and modifiers on frames the file has.
         var wasLines = was.LineAssigns.GroupBy(a => (a.Label, a.Story)).ToDictionary(g => g.Key, g => g.First());
