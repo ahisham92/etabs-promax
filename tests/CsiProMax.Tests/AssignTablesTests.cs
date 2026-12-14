@@ -265,6 +265,42 @@ static class AssignTablesTests
             var write2 = S2kWriter.Write(back, "ortho2.s2k").Text;
             Check(write2.Contains("SymType=Orthotropic") && write2.Contains("E3=10000000") && write2.Contains("A3=0.00003"), "read back and written again, still orthotropic with its values");
         });
+        yield return ("SAP2000 Coupled Nonlinear Material Data: the coupled modeling type goes into the .s2k as P4 saved it (CPM-COUP concrete Modified Darwin-Pecknold, CPM-TD steel Von Mises, 2026-12-14)", () =>
+        {
+            var link = Frame();
+            var m = link.Model;
+            m.Target = "sap2000";
+            Run(link, "define_material_data", new { name = "CPM-COUP", type = "Concrete", values = new Dictionary<string, object> { ["WEIGHTPERVOLUME"] = 25, ["E"] = 30000000, ["U"] = 0.2, ["A"] = 1e-5, ["FC"] = 30000 },
+                tables = new Dictionary<string, object> { ["Concrete Data"] = new[] { new Dictionary<string, string> { ["CoupModType"] = "Modified Darwin-Pecknold" } } } });
+            Run(link, "define_material_data", new { name = "CPM-VM", type = "Steel", values = new Dictionary<string, object> { ["WEIGHTPERVOLUME"] = 77, ["E"] = 200000000, ["U"] = 0.3, ["A"] = 1.17e-5, ["FY"] = 345000, ["FU"] = 450000 },
+                tables = new Dictionary<string, object> { ["Steel Data"] = new[] { new Dictionary<string, string> { ["CoupModType"] = "Von Mises" } } } });
+            var text = S2kWriter.Write(m, "coup.s2k").Text.Replace(" _\n", " ");
+            Check(System.Text.RegularExpressions.Regex.IsMatch(text, @"Material=CPM-COUP\s+Fc=[^\n]*CoupModType=""Modified Darwin-Pecknold"""), "concrete: " + text.Split('\n').FirstOrDefault(l => l.Contains("Material=CPM-COUP   Fc")));
+            Check(System.Text.RegularExpressions.Regex.IsMatch(text, @"Material=CPM-VM\s+Fy=[^\n]*CoupModType=""Von Mises"""), "steel: " + text.Split('\n').FirstOrDefault(l => l.Contains("Material=CPM-VM   Fy")));
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            Check(html.Contains("dialog(\"Coupled Nonlinear Material Data\"") && !html.Contains("id=\"mCoup\" disabled"), "the Coupled Nonlinear Data button opens SAP2000's form");
+        });
+        yield return ("SAP2000 Material Property Options: an anisotropic material goes into the .s2k as SAP2000 26.3 saved CPM-ANI (P4 2026-12-14), every coupling in its order", () =>
+        {
+            var link = Frame();
+            var m = link.Model;
+            m.Target = "sap2000";
+            Run(link, "define_material_data", new
+            {
+                name = "CPM-ANI", type = "Concrete", values = new Dictionary<string, object> { ["WEIGHTPERVOLUME"] = 25, ["E"] = 30000000, ["U"] = 0.2, ["A"] = 1e-5, ["FC"] = 30000 },
+                tables = new Dictionary<string, object>
+                {
+                    ["General"] = new[] { new Dictionary<string, string> { ["SymType"] = "Anisotropic" } },
+                    ["Basic Mechanical Properties"] = new[] { new Dictionary<string, string> { ["E2"] = "20000000", ["U14"] = "0.05", ["A12"] = "1E-06" } },
+                },
+            });
+            var text = S2kWriter.Write(m, "ani.s2k").Text;
+            var lines = string.Join(" ", text.Split('\n').Where(l => l.Contains("CPM-ANI") || l.StartsWith("        U13", StringComparison.Ordinal)));
+            Check(System.Text.RegularExpressions.Regex.IsMatch(text, @"Material=CPM-ANI\s+Type=Concrete\s[^\n]*SymType=Anisotropic"), "the General row says Anisotropic: " + lines);
+            var flat = text.Replace(" _\n", " ");
+            Check(System.Text.RegularExpressions.Regex.IsMatch(flat, @"Material=CPM-ANI\s+UnitWeight=\S+\s+UnitMass=\S+\s+E1=30000000\s+E2=20000000\s+E3=30000000\s+G12=\S+\s+G13=\S+\s+G23=\S+\s+U12=0.2\s+U13=0.2\s+U23=0.2\s+U14=0.05\s+U24=0\s+U34=0\s+U15=0\s+U25=0\s+U35=0\s+U45=0\s+U16=0\s+U26=0\s+U36=0\s+U46=0\s+U56=0\s+A1=0.00001\s+A2=0.00001\s+A3=0.00001\s+A12=0.000001\s+A13=0\s+A23=0"),
+                "the couplings in P4's order: " + flat.Split('\n').FirstOrDefault(l => l.Contains("Material=CPM-ANI   UnitWeight")));
+        });
         yield return ("set_section: SAP2000's None (Assign Frame Sections / Assign Area Sections list it) is taken on a SAP2000 model and goes into the .s2k as SAP2000 26.3 saved it (P1 2026-12-14); ETABS keeps refusing a section it does not have", () =>
         {
             var link = Frame();

@@ -111,8 +111,19 @@ public sealed partial class EdbEdits
     /// through its API on the run copy (request 13): K01/K02 cases only (fields 36 1, 37 3, 42 1), K03 an envelope of two
     /// combinations (type 1; 36 0, 40 1, 42 0), K04 a linear add of a combination and a case (42 0). A load is kind 0 (a
     /// case: 0, place, -1, 0, 0) or 1 (a combination: 1, place, -1, 1, -1), its place from 1 in its list, then its scale.</summary>
-    public void AddCombination(string name, IReadOnlyList<(string Name, bool Combo, double Scale)> loads, bool envelope)
+    public void AddCombination(string name, IReadOnlyList<(string Name, bool Combo, double Scale)> loads, bool envelope) =>
+        AddCombination(name, loads, envelope ? EnvelopeCombo : LinearAddCombo);
+
+    /// <summary>The combination types as the file keeps them (Combo field 4): SAFE 20.1's own saves of one combination of
+    /// each type through its API (RespCombo.Add 0 to 3, Ehab's PC, 2026-12-14) read 0 Linear Add, 1 Envelope, 2 Absolute
+    /// Add, 3 SRSS, and differ from the linear add in that field only.</summary>
+    public const int LinearAddCombo = 0, EnvelopeCombo = 1, AbsoluteAddCombo = 2, SrssCombo = 3;
+
+    /// <summary>A combination of the given type (<see cref="LinearAddCombo"/> to <see cref="SrssCombo"/>). Absolute add and
+    /// SRSS are written into SAFE 20.1's own file only, the type as SAFE 20.1 saved it; ETABS's are not learnt yet.</summary>
+    public void AddCombination(string name, IReadOnlyList<(string Name, bool Combo, double Scale)> loads, int type)
     {
+        var envelope = type == EnvelopeCombo;
         if (loads.Count == 0) throw Refused("a combination of nothing");
         var loadCases = List(LoadsSection, LoadCaseList, "load cases");
         var first = loads.FirstOrDefault(l => !l.Combo).Name;
@@ -140,10 +151,13 @@ public sealed partial class EdbEdits
         {
             // SAFE 20.1's format 8: only a linear add of load cases is learnt (its own CPM-C1, 2026-12-06), which the
             // record above already holds; an envelope or a combination of combinations is not.
-            if (envelope || loads.Any(l => l.Combo)) throw Refused($"{(envelope ? "an envelope" : "a combination of combinations")} in {Model.File.Program.Trim()} 20.1's own file");
+            if (loads.Any(l => l.Combo)) throw Refused($"a combination of combinations in {Model.File.Program.Trim()} 20.1's own file");
+            if (type is < LinearAddCombo or > SrssCombo) throw Refused($"a combination of type {type} in {Model.File.Program.Trim()} 20.1's own file");
+            f[4].Number = type;
             Changed();
             return;
         }
+        if (type is AbsoluteAddCombo or SrssCombo) throw Refused($"an {(type == SrssCombo ? "SRSS" : "absolute add")} combination in {Model.File.Program.Trim()}'s own file (learnt for SAFE 20.1 only)");
         f[36].Number = envelope ? 0 : 1;
         f[40].Number = envelope ? 1 : 0;
         f[42].Number = loads.Any(l => l.Combo) || envelope ? 0 : 1;

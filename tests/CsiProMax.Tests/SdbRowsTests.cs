@@ -65,7 +65,7 @@ static class SdbRowsTests
             ("draw_sap_object", $$"""{"kind":"link","name":"BTN L1","property":"BTN LINK","points":[[{{N(pt.X)}},{{N(pt.Y)}},{{N(z)}}],[{{N(pt.X + 1)}},{{N(pt.Y)}},{{N(z)}}]]}""")],
             "new link BTN L1 is not written into the .SDB");
         // Bug 3: each Assign > Joint/Frame Loads form as SapFormRoundTrip sets it: a point moment is written (derived from the
-        // line load record, proved by the read-back), ground displacement and frame gravity have no record in any save.
+        // line load record, proved by the read-back); ground displacement and frame gravity from the P1 save (2026-12-14).
         var joint = m.Line(beam.Label)?.PointI;
         foreach (var (form, table, kind, rows) in CsiProMax.Assistant.Sap2000.SapFormRoundTrip.Loads.Where(l => l.Kind is "joint" or "frame"))
         {
@@ -74,7 +74,7 @@ static class SdbRowsTests
             yield return ($"form {form}", [
                 ("define_load_pattern", """{"name":"CPM-ASGL","type":"Other","self_weight":0}"""),
                 ("assign_sap_loads", $$"""{"table":{{JsonSerializer.Serialize(table)}},"pattern":"CPM-ASGL","option":"replace","objects":[{{JsonSerializer.Serialize(obj)}}],"rows":{{JsonSerializer.Serialize(rows)}}}""")],
-                table switch { "Joint Loads - Ground Displacement" => "ground displacement on joint", "Frame Loads - Gravity" => "gravity load on frame", _ => null });
+                null); // written since the P1 save (2026-12-14)
         }
         // Bug 13: SAP2000's Quick Draw Area is a plain area, written as any other.
         var shell = m.AreaAssigns.FirstOrDefault(x => x.Section is not null)?.Section;

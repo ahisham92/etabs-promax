@@ -1270,7 +1270,7 @@ public static partial class SdbSave
         }
 
         // New loads on joints and frames (point and temperature), in any pattern.
-        foreach (var table in new[] { "JOINT LOADS - FORCE", "FRAME LOADS - POINT", "FRAME LOADS - TEMPERATURE" })
+        foreach (var table in new[] { "JOINT LOADS - FORCE", "FRAME LOADS - POINT", "FRAME LOADS - TEMPERATURE", "JOINT LOADS - GROUND DISPLACEMENT", "FRAME LOADS - GRAVITY" })
         {
             var (gone, added) = Diff(T(was, table), T(now, table));
             // A joint force of the file changed or taken away (a code's story forces given again, set_lateral_load on D19011,
@@ -1312,6 +1312,18 @@ public static partial class SdbSave
                         if (S(r, "Type") is not ("Force" or "Moment") || S(r, "DistType") != "RelDist" || !S(r, "CoordSys").Equals("GLOBAL", StringComparison.OrdinalIgnoreCase) || !Directions.TryGetValue(S(r, "Dir"), out var dir) || dir is not (4 or 5 or 6 or 10)) { No($"frame point load {Row(r)} (Assign > Frame Loads > Point: only a force or moment along global X, Y, Z or gravity at a relative distance is derived from the saves)"); break; }
                         var f = S(r, "Frame"); var isMoment = S(r, "Type") == "Moment"; var (at, force) = (D(r, "RelDist"), D(r, isMoment && S(r, "Moment").Length > 0 ? "Moment" : "Force"));
                         Do($"frame {f}: point {(isMoment ? "moment" : "force")} {N(force)} at {N(at)} in {pattern}", e => e.AddFramePointForce(f, pattern, at, force, dir, isMoment));
+                        break;
+                    case "JOINT LOADS - GROUND DISPLACEMENT":
+                        // P1 (pc-captures/tonight, 2026-12-14): PointObj.SetLoadDispl in GLOBAL (SdbEdits.AddJointGroundDisplacement).
+                        if (!S(r, "CoordSys").Equals("GLOBAL", StringComparison.OrdinalIgnoreCase)) { No($"ground displacement {Row(r)} (only the global system is in the saves)"); break; }
+                        var gj = S(r, "Joint"); var gv = Values(r, "U1", "U2", "U3", "R1", "R2", "R3");
+                        Do($"joint {gj}: ground displacement {string.Join(" ", gv.Select(N))} in {pattern}", e => e.AddJointGroundDisplacement(gj, pattern, gv));
+                        break;
+                    case "FRAME LOADS - GRAVITY":
+                        // P1: FrameObj.SetLoadGravity in GLOBAL (SdbEdits.AddFrameGravity).
+                        if (!S(r, "CoordSys").Equals("GLOBAL", StringComparison.OrdinalIgnoreCase)) { No($"frame gravity load {Row(r)} (only the global system is in the saves)"); break; }
+                        var gf = S(r, "Frame"); var (mx, my, mz) = (D(r, "MultiplierX"), D(r, "MultiplierY"), D(r, "MultiplierZ"));
+                        Do($"frame {gf}: gravity {N(mx)} {N(my)} {N(mz)} in {pattern}", e => e.AddFrameGravity(gf, pattern, mx, my, mz));
                         break;
                     default:
                         if (S(r, "Type") != "Temperature" || S(r, "JtPattern") is { Length: > 0 } jp && jp != "None") { No($"frame temperature load {Row(r)}"); break; }
@@ -1451,12 +1463,14 @@ public static partial class SdbSave
             {
                 var g = T(now, "FRAME SECTION PROPERTIES 10 - STEEL JOIST GENERAL").FirstOrDefault(x => S(x, "SectionName") == name);
                 if (g is null) { No($"steel joist {name} (no 'Frame Section Properties 10 - Steel Joist General' row)"); continue; }
-                if (S(g, "JoistType") is not ("" or "Standard")) { No($"steel joist {name} of type {S(g, "JoistType")} (only Standard is in a SAP2000 26.3 save)"); continue; }
+                var jt = S(g, "JoistType");
+                if (jt is not ("" or "Standard" or "Envelope")) { No($"steel joist {name} of type {jt}"); continue; }
+                (double, double, double, double)? env = jt == "Envelope" ? (D(g, "MomCap"), D(g, "ShearCap"), D(g, "MinSpan"), D(g, "MaxSpan")) : null;
                 var caps = T(now, "FRAME SECTION PROPERTIES 11 - STEEL JOIST DATA").Where(x => S(x, "SectionName") == name)
                     .Select(x => new SdbEdits.JoistCapacity(D(x, "SpanLength"), D(x, "TLCap"), D(x, "LLDeflCap"), D(x, "I33"))).ToList();
                 var (jm, depth, wt, i33) = (S(g, "Material"), D(g, "Depth"), D(g, "UnitWt"), D(g, "AnalysisI33"));
                 var jc = S(g, "Color") is { Length: > 0 } jcw ? Color(jcw) : 16776960;
-                DoSection($"add steel joist {name} {N(depth)} deep of {jm}", e => e.AddJoistSection(name, jm, depth, wt, i33, caps, jc));
+                DoSection($"add steel joist {name} {N(depth)} deep of {jm}", e => e.AddJoistSection(name, jm, depth, wt, i33, caps, jc, env));
                 continue;
             }
             // The writer makes a circle from a rectangular concrete section of the same material (SdbEdits.AddCircleSection).
@@ -1795,19 +1809,23 @@ public static partial class SdbSave
             var along = new List<double> { 0 };
             for (var k = 1; k < planPoints.Count; k++) along.Add(along[^1] + Math.Sqrt(Math.Pow(D(planPoints[k], "X") - D(planPoints[k - 1], "X"), 2) + Math.Pow(D(planPoints[k], "Y") - D(planPoints[k - 1], "Y"), 2)));
             static bool Straight(Dictionary<string, string> r) => S(r, "CurveType") is "" or "None" or "NONE";
-            if (nowLines[name].Count != 1 || S(g, "CoordSys") is not ("" or "GLOBAL" or "Global") || !S(g, "Color").Equals("Magenta", StringComparison.OrdinalIgnoreCase)
-                || S(g, "Visible") is not ("" or "Yes" or "YES") || D(g, "DiscAngle") != 5 || !(D(g, "DiscLength") > 0)
+            // Tonight's P2 (2026-12-14) changed DiscAngle (5 to 1) and the colour (Magenta to Green) each in its own place.
+            var lineColour = SdbModel.Colors.FirstOrDefault(kv => kv.Value.Equals(S(g, "Color"), StringComparison.OrdinalIgnoreCase));
+            if (nowLines[name].Count != 1 || S(g, "CoordSys") is not ("" or "GLOBAL" or "Global") || S(g, "Color").Length > 0 && lineColour.Value is null
+                || S(g, "Visible") is not ("" or "Yes" or "YES") || !(D(g, "DiscAngle") > 0) || !(D(g, "DiscLength") > 0)
                 || planPoints.Count < 2 || along.Skip(1).Zip(along).Any(p => p.First <= p.Second) || !planPoints.All(Straight) || elevation.Count != planPoints.Count || !elevation.All(Straight)
                 || elevation.Select((r, k) => Math.Abs(D(r, "S") - along[k]) > 1e-6 * Math.Max(1, along[^1])).Any(b => b))
-            { No($"general reference line {name} ({LineRows(now, name)}): only a straight line with an elevation point at each plan point, GLOBAL, DiscAngle 5, Magenta and visible was in the saves"); continue; }
+            { No($"general reference line {name} ({LineRows(now, name)}): only a straight line with an elevation point at each plan point, GLOBAL, one of SAP2000's colours and visible was in the saves"); continue; }
             var linePlan = planPoints.Select(r => (D(r, "X"), D(r, "Y"))).ToList();
             var heights = elevation.Select(r => D(r, "Z")).ToList();
             var disc = D(g, "DiscLength");
+            var discAngle = D(g, "DiscAngle");
+            long? colourNumber = lineColour.Value is null ? null : lineColour.Key;
             var (x1, y1, x2, y2) = (linePlan[0].Item1, linePlan[0].Item2, linePlan[^1].Item1, linePlan[^1].Item2);
             if (linePlan.Count == 2 && heights.All(h => h == 0))
-                Do($"add general reference line {name} from ({N(x1)}, {N(y1)}) to ({N(x2)}, {N(y2)})", e => e.AddReferenceLine(name, x1, y1, x2, y2, disc));
+                Do($"add general reference line {name} from ({N(x1)}, {N(y1)}) to ({N(x2)}, {N(y2)})", e => e.AddReferenceLine(name, linePlan, heights, disc, discAngle, colourNumber));
             else
-                Do($"add general reference line {name} through {linePlan.Count} points", e => e.AddReferenceLine(name, linePlan, heights, disc));
+                Do($"add general reference line {name} through {linePlan.Count} points", e => e.AddReferenceLine(name, linePlan, heights, disc, discAngle, colourNumber));
             bool SameLine(List<Dictionary<string, string>> a, List<Dictionary<string, string>> b) =>
                 a.Where(r => S(r, "GRLName") == name).Select(Plain).SequenceEqual(b.Where(r => S(r, "GRLName") == name).Select(Plain));
             // The Engine's rows and the file's may write a number or a word differently (5 and 5.0, YES and Yes).
@@ -1831,7 +1849,9 @@ public static partial class SdbSave
             for (var i = 0; i < a.Count; i++)
             {
                 if (Row(a[i]) == Row(b[i])) continue;
-                var changed = b[i].Where(kv => S(a[i], kv.Key) != kv.Value).Select(kv => kv.Key).Concat(a[i].Keys.Where(k => !b[i].ContainsKey(k))).Distinct().ToList();
+                // Notes the Engine's row leaves out are the file's, kept (a form that changes a section keeps its notes).
+                var changed = b[i].Where(kv => S(a[i], kv.Key) != kv.Value && !(kv.Value.Length == 0 && kv.Key.Equals("Notes", StringComparison.OrdinalIgnoreCase))).Select(kv => kv.Key)
+                    .Concat(a[i].Keys.Where(k => !b[i].ContainsKey(k) && !k.Equals("Notes", StringComparison.OrdinalIgnoreCase))).Distinct().ToList();
                 if (changed.Count == 0 || !changed.All(c => proven.Contains(c, StringComparer.OrdinalIgnoreCase))) continue;
                 if (handled.Contains(table + "|" + Row(b[i]))) continue;
                 Handled(table, a[i]); Handled(table, b[i]);
@@ -1913,9 +1933,7 @@ public static partial class SdbSave
     [
         ("frame hinge property", "Define > Section Properties > Hinge Properties", "HingeName", ["HINGES DEF "]),
         ("frequency dependent link property", "Define > Section Properties > Frequency Dependent Links", "Link", ["LINK FREQUENCY DEPENDENT PROPERTIES"]),
-        // assign_sap_loads on P01 and D19011 (0.4.113 SAP2000 report bug 3): no save shows these loads' records.
-        ("ground displacement on joint", "Assign > Joint Loads > Displacements", "Joint", ["JOINT LOADS - GROUND DISPLACEMENT"]),
-        ("gravity load on frame", "Assign > Frame Loads > Gravity", "Frame", ["FRAME LOADS - GRAVITY"]),
+        // Ground displacements and frame gravity loads were here until the P1 save (2026-12-14) showed their records.
     ];
 
     /// <summary>Each object of <see cref="UncapturedObjects"/> that differs between the file's tables and the Engine's: the

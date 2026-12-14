@@ -200,16 +200,17 @@ public static partial class EdbModel
         }
 
         /// <summary>The groups (not the program's own "All"), their design flags and the objects they hold.</summary>
-        // Section cuts of the one shape ETABS's save showed (I08 of batch I); see EdbSectionCuts.
+        // Section cuts of the shapes ETABS's saves showed (I08, Q01, E1, E2); see EdbSectionCuts.
         void SectionCuts()
         {
             if (s7.Field("SectionCuts")?.Items is not { Count: > 0 } cuts) return;
             // The group by its place in the group list from 1 (Q01 of batch Q).
-            var groups = Records(s7, 0);
-            var proven = cuts.Where(c => EdbSectionCuts.Proven(c) && c.Items![5].Number <= groups.Count).ToList();
+            var groups = Records(s7, 0).Select(g => g.Field("Name")!.Text).ToList();
+            var proven = cuts.Select(c => EdbSectionCuts.Read(c, groups)).OfType<EdbSectionCuts.Cut>().ToList();
             if (proven.Count == 0) return;
             Heading(EdbSectionCuts.Heading);
-            foreach (var c in proven) text.Append("  ").Append(EdbSectionCuts.Line(c.Items![1].Text, groups[(int)c.Items[5].Number - 1].Field("Name")!.Text)).Append("\r\n");
+            foreach (var c in proven)
+                foreach (var l in EdbSectionCuts.Lines(c)) text.Append("  ").Append(l).Append("\r\n");
         }
 
         void Groups()
@@ -431,7 +432,10 @@ public static partial class EdbModel
             {
                 var words = new List<string> { "AREAASSIGN", Q(AreaName(s)), Q(Story(s.Field("Story")!.Number)) };
                 if (s.Field("Opening")!.Number != 0) { Line([.. words, "OPENING", Q("Yes")]); continue; }
-                words.AddRange(["SECTION", Q(Name(shells, s.Field("Section")!.Number))]);
+                // A null area with no section (Auto Draw Cladding's panels): SECTION "None" and no mesh or restraint words, as
+                // ETABS 23.2 writes A1 to A11 in E1's .e2k (pc-captures/tonight, 2026-12-14).
+                var none = s.Field("BayList")!.Number == 4 && s.Field("Section")!.Number == 0;
+                words.AddRange(["SECTION", Q(none ? "None" : Name(shells, s.Field("Section")!.Number))]);
                 // Stiffness modifiers (ShellModifier "Values": f11 f22 f12 m11 m22 m12 v13 v23 mass weight), those not 1.
                 if (s.Field("Modifiers") is { Class: "ShellModifier" } modifier && modifier.Field("Values")?.Items is { } mods)
                     for (var i = 0; i < mods.Count && i < AreaModifierWords.Length; i++)
@@ -453,7 +457,8 @@ public static partial class EdbModel
                 // tables and .e2k, and its 23.2 save sets the byte to 1 on every floor).
                 string Whole(int field) => I(s, field).ToString(CultureInfo.InvariantCulture);
                 var wallMesh = s.Field("WallMesh")!.Number;
-                if (wallMesh == -2) words.AddRange(["OBJMESHTYPE", Q("AUTOMESH")]);
+                if (none) { }
+                else if (wallMesh == -2) words.AddRange(["OBJMESHTYPE", Q("AUTOMESH")]);
                 else if (wall && wallMesh == -1) words.AddRange(["OBJMESHTYPE", Q("AUTOMESH"), "MESHVERT", Whole(50), "MESHHORIZ", Whole(49)]);
                 else if (wall) words.AddRange(["OBJMESHTYPE", Q("DEFAULT")]);
                 else switch (I(s, 40))
@@ -468,7 +473,7 @@ public static partial class EdbModel
                         if (I(s, 44) != 0) words.AddRange(["MAXMESHSIZE", N(D(s, 45))]);
                         break;
                 }
-                words.AddRange(["ADDRESTRAINT", Q(wall || s.Format < 28 || I(s, 52) != 0 ? "Yes" : "No")]);
+                if (!none) words.AddRange(["ADDRESTRAINT", Q(wall || s.Format < 28 || I(s, 52) != 0 ? "Yes" : "No")]);
                 // A wall's user rebar ratio for creep: ShellRebarRatio field 6 is 1, the ratio the first of field 31
                 // (REBARRATIOUSER 0.004 after ADDRESTRAINT in ETABS 23.2's .e2k, wall 240 of the big test, 2026-12-05).
                 if (s.Field("RebarRatio") is { Class: "ShellRebarRatio" } wallRatio && I(wallRatio, 6) == 1 && List(wallRatio, 31) is { Count: > 0 } wr)
