@@ -23,7 +23,7 @@ static class SafeNewFloorTests
             {
                 var m = Templates.ConcreteFrame("T", [6], [5], 1, 3);
                 m.Target = target;
-                var slab = m.AddSlab([(0, 0), (6, 0), (6, 5), (0, 5)], m.Stories[^1].Name, m.ShellSections.First().Name);
+                var slab = m.AddSlab([(0, 0), (3, 0), (3, 2.5), (0, 2.5)], m.Stories[^1].Name, m.ShellSections.First().Name);
                 Check(Mesh(slab) == want, $"{target}: a new floor's mesh is {Mesh(slab)}, not {want}");
             }
             Check(Mesh(new AreaAssign { Extra = [ModelEdit.AreaAssignDefaults(AreaKind.Wall, "safe")] }) == "\"DEFAULT\"", "a SAFE wall keeps the default mesh");
