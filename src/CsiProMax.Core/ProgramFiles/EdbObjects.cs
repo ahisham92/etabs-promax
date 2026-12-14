@@ -200,16 +200,17 @@ public static partial class EdbModel
         }
 
         /// <summary>The groups (not the program's own "All"), their design flags and the objects they hold.</summary>
-        // Section cuts of the one shape ETABS's save showed (I08 of batch I); see EdbSectionCuts.
+        // Section cuts of the shapes ETABS's saves showed (I08, Q01, E1, E2); see EdbSectionCuts.
         void SectionCuts()
         {
             if (s7.Field("SectionCuts")?.Items is not { Count: > 0 } cuts) return;
             // The group by its place in the group list from 1 (Q01 of batch Q).
-            var groups = Records(s7, 0);
-            var proven = cuts.Where(c => EdbSectionCuts.Proven(c) && c.Items![5].Number <= groups.Count).ToList();
+            var groups = Records(s7, 0).Select(g => g.Field("Name")!.Text).ToList();
+            var proven = cuts.Select(c => EdbSectionCuts.Read(c, groups)).OfType<EdbSectionCuts.Cut>().ToList();
             if (proven.Count == 0) return;
             Heading(EdbSectionCuts.Heading);
-            foreach (var c in proven) text.Append("  ").Append(EdbSectionCuts.Line(c.Items![1].Text, groups[(int)c.Items[5].Number - 1].Field("Name")!.Text)).Append("\r\n");
+            foreach (var c in proven)
+                foreach (var l in EdbSectionCuts.Lines(c)) text.Append("  ").Append(l).Append("\r\n");
         }
 
         void Groups()

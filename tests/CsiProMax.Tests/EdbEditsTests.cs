@@ -961,7 +961,7 @@ static class EdbEditsTests
             new EdbEdits(back).AddSectionCut("CPM-SC", "All");
             back = Open(back.Write());
             var cut = back.Section(7).Field("SectionCuts")!.Items!.Single();
-            Check(cut.Items![1].Text == "CPM-SC" && string.Join("", cut.Items.Skip(2).Take(5).Select(x => x.Number)) == "11011" && cut.Items[10].Number == 1 && EdbSectionCuts.Proven(cut), "I08's flags");
+            Check(cut.Items![1].Text == "CPM-SC" && string.Join("", cut.Items.Skip(2).Take(5).Select(x => x.Number)) == "11011" && cut.Items[11].Number == 1 && EdbSectionCuts.Read(cut, ["All"]) is not null, "I08's flags");
             Refused(() => new EdbEdits(back).AddSectionCut("CPM-SC2", "G1"), "group G1", "another group refused");
         });
 
