@@ -145,6 +145,50 @@ static class SdbCommandFixTests
             finally { File.Delete(work); }
         });
 
+        // New I, Box/Tube and Pipe sections (were refused in the .SDB; Ahmed 2026-12-14: every form button applies its change).
+        // Proof: each of the real model's own sections of those shapes, made again from its row, is SAP2000's record to 1e-12.
+        yield return ($"sdb commands: an I, tube or pipe section made from its row is SAP2000's own record on {Path.GetFileName(model)}, and one from the form is saved and read back", () =>
+        {
+            var file = ProgramFile.Read(model);
+            var rows = CsiTableText.Parse(SdbModel.S2k(file).Text)["FRAME SECTION PROPERTIES 01 - GENERAL"];
+            var tried = 0;
+            foreach (var r in rows)
+            {
+                if (SdbSave.ShapeCode(r.GetValueOrDefault("Shape") ?? "") is not { } code || code == 10 || r.GetValueOrDefault("FromFile") == "Yes") continue;
+                var name = r["SectionName"];
+                var fields = SdbSave.ShapedFields(code, r) ?? throw new Exception($"{name}: no fields");
+                var m = ProgramModel.Open(file);
+                new SdbEdits(m).AddShapedSection("CPM-COPY", name, code, fields);
+                var back = ProgramModel.Open(ProgramFile.Read(m.Write())).Section(1).Field("FrameSections")!.Items!;
+                var (a, b) = (back.First(x => x.Field("Name")!.Text == name), back.First(x => x.Field("Name")!.Text == "CPM-COPY"));
+                for (var k = 3; k < a.Items!.Count; k++)
+                {
+                    var (x, y) = (a.Items[k], b.Items![k]);
+                    var same = x.Kind == RecordLayouts.Kind.Double ? Math.Abs(x.Double - y.Double) <= 1e-12 * Math.Max(1e-30, Math.Abs(x.Double)) || x.Double == y.Double
+                        : JsonSerializer.Serialize(x) == JsonSerializer.Serialize(y);
+                    Check(same, $"{name} field {k} {x.Name}: SAP2000 {(x.Kind == RecordLayouts.Kind.Double ? x.Double : x.Number)}, made {(y.Kind == RecordLayouts.Kind.Double ? y.Double : y.Number)}");
+                }
+                tried++;
+            }
+            Check(tried > 0, "no I, tube or pipe section to check");
+            var steel = rows.FirstOrDefault(r => r.GetValueOrDefault("Shape") == "I/Wide Flange" && r.GetValueOrDefault("FromFile") != "Yes");
+            if (steel is null) return;
+            var work = Path.Combine(Path.GetTempPath(), "cpm-isec-" + Guid.NewGuid().ToString("N")[..8] + ".sdb");
+            File.Copy(model, work);
+            try
+            {
+                var engine = new OfflineEtabs();
+                engine.Replace((ProgramModelOpen.ReadItself(work) ?? throw new Exception("not read")).Model, "");
+                HandModel.Tools["define_table_rows"].Invoke(JsonDocument.Parse(JsonSerializer.Serialize(new { table = DefineTables.SapFrameGeneral, name = "CPM-I400", rows = new[] { new Dictionary<string, object> {
+                    ["Material"] = steel["Material"], ["Shape"] = "I/Wide Flange", ["t3"] = "0.4", ["t2"] = "0.18", ["tf"] = "0.0135", ["tw"] = "0.0086", ["t2b"] = "0.18", ["tfb"] = "0.0135", ["FilletRadius"] = "0" } } })).RootElement, engine);
+                var said = engine.SaveIntoOpenedFile() ?? "";
+                Check(said.StartsWith("Saved", StringComparison.Ordinal), said);
+                var back = CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(work)).Text)["FRAME SECTION PROPERTIES 01 - GENERAL"].FirstOrDefault(r => r["SectionName"] == "CPM-I400");
+                Check(back is not null && back["Shape"] == "I/Wide Flange" && back["t3"] == "0.4" && back["tw"] == "0.0086", "CPM-I400 read back: " + (back is null ? "none" : string.Join(" ", back.Select(kv => kv.Key + "=" + kv.Value))));
+            }
+            finally { File.Delete(work); }
+        });
+
         // SAP2000's None section (Assign > Frame Sections / Area Sections) written into the .SDB as SAP2000 26.3 saved frame
         // 1011 and area 62 (P1 beside P01, 2026-12-14): place 0; the frame's design procedure No Design.
         yield return ($"sdb commands: SAP2000's None section on a frame and an area is written into {Path.GetFileName(model)} and read back as SAP2000 saved it", () =>
