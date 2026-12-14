@@ -1140,7 +1140,7 @@ public static partial class EdbSave
                 otherMaterial = like is null;
                 like ??= columns.LastOrDefault();
             }
-            // A concrete trapezoid (Ahmed 2026-12-05: accepted with the torsion constant not ETABS's own, EdbEdits.AddTrapezoidSection),
+            // A concrete trapezoid (refused by EdbEdits.AddTrapezoidSection until its J is the program's own, Ahmed 2026-12-14),
             // from a column rectangle with bars, of the same material where the file has one.
             if (f.Shape.Equals("Concrete Trapezoid", StringComparison.OrdinalIgnoreCase) && f.Number("D") is { } td && f.Number("B") is { } tb && f.Number("BB") is { } tbb)
             {

@@ -111,6 +111,13 @@ static class SdbCommandFixTests
         {
             var work = Path.Combine(Path.GetTempPath(), "cpm-trap-" + Guid.NewGuid().ToString("N")[..8] + ".sdb");
             File.Copy(model, work);
+            // Trapezoids are refused until J and the shear areas are SAP2000's own (Ahmed 2026-12-14); the rest of FSEC2 is
+            // still checked here with the refusal off.
+            var refusal = "";
+            try { new SdbEdits(ProgramModel.Open(work)).AddTrapezoidSection("CPM-TQ", "x", 0.5, 0.4, 0.3); }
+            catch (InvalidDataException x) { refusal = x.Message; }
+            Check(refusal.Contains("trapezoid CPM-TQ", StringComparison.Ordinal), "a trapezoid was not refused by name: " + refusal);
+            SdbEdits.TrapezoidRefused = false;
             try
             {
                 var engine = new OfflineEtabs();
@@ -150,7 +157,7 @@ static class SdbCommandFixTests
                     "CPM-JENV's joist row: " + Show("FRAME SECTION PROPERTIES 10 - STEEL JOIST GENERAL", "CPM-JENV"));
                 Check(Show("FRAME SECTION PROPERTIES 11 - STEEL JOIST DATA", "CPM-JENV") == "", "an envelope joist has no capacity rows");
             }
-            finally { File.Delete(work); }
+            finally { SdbEdits.TrapezoidRefused = true; File.Delete(work); }
         });
 
         // New I, Box/Tube and Pipe sections (were refused in the .SDB; Ahmed 2026-12-14: every form button applies its change).

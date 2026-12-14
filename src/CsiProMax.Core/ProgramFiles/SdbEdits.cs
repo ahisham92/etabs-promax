@@ -3238,6 +3238,10 @@ public sealed partial class SdbEdits
     public void AddTrapezoidSection(string name, string like, double depth, double top, double bottom, long? color = null, string? material = null)
     {
         Unlocked();
+        // Refused until SAP2000's own torsion constant and shear areas are matched (Ahmed 2026-12-14 22:48 UTC: "we need
+        // everything to be identical", no accepted gap). The sweep of 40 trapezoids (pc-captures/tonight/sweep2) shows SAP2000
+        // works them out on a mesh of its own: a rectangle-shaped one has J 0.18% above the exact value.
+        if (TrapezoidRefused) throw Refused($"trapezoid {name}, whose torsion constant and shear areas SAP2000 works out on its own mesh, not yet matched");
         var sections = List("FrameSections");
         if (sections.Any(s => s.Field("Name")?.Text == name)) throw Refused($"a second frame section named {name}");
         var sibling = sections.FirstOrDefault(s => s.Field("Name")?.Text == like) ?? throw new InvalidDataException($"The model has no frame section {like}.");
@@ -3990,5 +3994,9 @@ public sealed partial class SdbEdits
     static string N(double d) => d.ToString("R", CultureInfo.InvariantCulture);
 
     static InvalidDataException Refused(string what) => new($"Not changed without SAP2000: {what}.");
+
+    /// <summary>Trapezoids are refused until their J and shear areas are the program's own (Ahmed 2026-12-14). Only
+    /// tests turn it off, to measure the fit against the program's saves.</summary>
+    public static bool TrapezoidRefused { get; set; } = true;
     static InvalidDataException NoTemplate(string what) => new($"Not changed without SAP2000: the model has nothing to copy for {what}.");
 }
