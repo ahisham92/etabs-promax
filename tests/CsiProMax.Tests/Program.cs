@@ -1256,6 +1256,7 @@ foreach (var (name, body) in EdbClockwiseFloorTests.All()) Test(name, body);
 foreach (var (name, body) in EdbSlabChangeTests.All()) Test(name, body);
 foreach (var (name, body) in EdbNullLineDeleteTests.All()) Test(name, body);
 foreach (var (name, body) in EdbWallAutoSelectTests.All()) Test(name, body);
+foreach (var (name, body) in EdbPunchDiscover.All()) Test(name, body);
 foreach (var (name, body) in EdbLinearLinkTests.All()) Test(name, body);
 foreach (var (name, body) in EdbNewSlabSectionTests.All()) Test(name, body);
 foreach (var (name, body) in EdbEveryOptionTests.All()) Test(name, body);
