@@ -209,7 +209,7 @@ define_strip design_type	define_strip|{"name":"CPM-STRIP","layer":"A","points":[
 define_strip design_type=Column	define_strip|{"name":"CPM-STRC","story":"LVL 03-TOC","layer":"B","points":[[6500,6000],[6512,6000]],"width_left":1,"width_right":1,"design_type":"Column"}
 define_strip design_type=Middle	define_strip|{"name":"CPM-STRIP","layer":"A","points":[[0,2.5],[12,2.5]],"width_left":1,"width_right":1,"design_type":"Middle"}
 define_strip design_type=No Design	define_strip|{"name":"CPM-STRIP","layer":"A","points":[[0,2.5],[12,2.5]],"width_left":1,"width_right":1,"design_type":"No Design"}
-define_strip design	define_strip|{"name":"CPM-STRIP","layer":"A","points":[[0,2.5],[12,2.5]],"width_left":1,"width_right":1,"design":true}
+define_strip design	define_strip|{"name":"CPM-STRIP","layer":"A","points":[[0,2.5],[12,2.5]],"width_left":1,"width_right":1,"design":false}
 define_strip ignore_pt	define_strip|{"name":"CPM-STRIP","layer":"A","points":[[0,2.5],[12,2.5]],"width_left":1,"width_right":1,"ignore_pt":true}
 define_strip rebar_material	define_strip|{"name":"CPM-STRIP","layer":"A","points":[[0,2.5],[12,2.5]],"width_left":1,"width_right":1,"rebar_material":"C 50MPa"}
 define_strip llrf	define_strip|{"name":"CPM-STRIP","layer":"A","points":[[0,2.5],[12,2.5]],"width_left":1,"width_right":1,"llrf":1}

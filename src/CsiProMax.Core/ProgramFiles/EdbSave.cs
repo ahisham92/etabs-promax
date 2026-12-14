@@ -2394,11 +2394,10 @@ public static partial class EdbSave
         foreach (var ow in engineOnly.Where(x => x.Words.Count > 2 && x.Words[0] == "SLABSTRIPDESIGNOVERWRITES").ToList())
         {
             var w = ow.Words;
-            if (E2kText.Value(w, "DESIGNTYPE") is not "Column" || E2kText.Value(w, "DESIGN") is not "Yes" || E2kText.Value(w, "IGNOREPT") is not "No"
-                || E2kText.Value(w, "COVERTYPE") is not "Preferences" || E2kText.Value(w, "LAYER") is not ("A" or "B")
+            if (StripDesign(w) is not { } sd || E2kText.Value(w, "COVERTYPE") is not "Preferences" || E2kText.Value(w, "LAYER") is not ("A" or "B")
                 || Number(w, "RLLF") is not { } rllf || E2kText.Value(w, "REBARMAT") is not { } mat) continue;
             var (sname, layerB, material) = (Uq(w[1]), E2kText.Value(w, "LAYER") == "B", mat);
-            Do($"strip {sname}: design overwrites (layer {(layerB ? "B" : "A")}, LLRF {N(rllf)}, rebar {material})", e => e.SetStripOverwrites(sname, layerB, rllf, material));
+            Do($"strip {sname}: design overwrites (layer {(layerB ? "B" : "A")}, {sd.Type}, design {(sd.Design ? "Yes" : "No")}, LLRF {N(rllf)}, rebar {material})", e => e.SetStripOverwrites(sname, layerB, rllf, material, sd.Type, sd.Design));
             takenLines.Add(ow.Text);
             foreach (var old in lineDiffs.Where(d => d.StartsWith("only in the file: ", StringComparison.Ordinal) && E2kText.Tokenize(d["only in the file: ".Length..]) is [ "SLABSTRIPDESIGNOVERWRITES", var n, .. ] && n == w[1])) takenLines.Add(old);
         }
