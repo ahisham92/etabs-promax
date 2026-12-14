@@ -851,5 +851,15 @@ static class ExtrasTests
                 "function etsPolyEnd(p)", "function etsCoordClick(p, x, y)", "if (d.act === \"spoly\") { if (!d.moved) etsPolyClick(p, x, y); return; }" })
                 Check(html.Contains(part, StringComparison.Ordinal), "the Select menu lacks " + part);
         });
+
+        yield return ("extras: ETABS Options > Display Units is ETABS's grid as pictured (Display Units 1-9, Named Units Sets), and the forms follow it", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            foreach (var part in new[] { "if (program === \"etabs\") return etDisplayUnits();", "const d = dialog(\"Display Units\",", "<th>Item</th><th>Length<br>Unit</th><th>Force<br>Unit</th><th>Temperature<br>Unit</th><th>Units Label</th><th>Decimal<br>Places</th><th>Minimum<br>Significant Figures</th><th>Zero Tolerance</th>",
+                "[\"Mass\", \"ft\", \"lb\", \"\", \"F-s2/L\", 2, 1, \"5E-05\"]", "[\"Stress Input\", \"in\", \"lb\", \"\", \"F/L2\", 2, 1, \"5E-05\"]", "[\"Unitless Percent\", \"\", \"\", \"\", \"%\", 2, 1, \"5E-05\"]",
+                "[\"Consistent Units\",", "[\"US Defaults\",", "[\"Metric SI Defaults\",", "[\"Metric MKS Defaults\",", "dialog(\"Named Units Sets\",", "> Expand Form</label>", "> Use Architectural Dimensioning</label>",
+                "const set = program === \"etabs\" && (etDuKept() || {}).items, it = set && set[etDuItem[kind]];" })
+                Check(html.Contains(part, StringComparison.Ordinal), "Display Units lacks " + part);
+        });
     }
 }

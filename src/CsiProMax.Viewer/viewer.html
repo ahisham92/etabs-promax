@@ -6162,8 +6162,97 @@ function consistentUnits() {
     <span>Temperature Units</span><select id="cuT">${opt(["F", "C"], now.temperature || "C")}</select></div>`,
     [["OK", d => setDispUnits({force: d.querySelector("#cuF").value, length: d.querySelector("#cuL").value, temperature: d.querySelector("#cuT").value})], ["Cancel"]], {width: 300});
 }
+// ---- ETABS 23.2's Options > Display Units (pictures Options/Display Units 1-9, Named Units Sets, Ahmed's PC
+// 2026-12-14): one grid of every kind of number with its Length, Force and Temperature Unit, Units Label, Decimal Places,
+// Minimum Significant Figures and Zero Tolerance; the units-set button (Consistent Units, US Defaults, Metric SI
+// Defaults, Metric MKS Defaults) and Named Units Sets; Expand Form and Use Architectural Dimensioning. The rows and the
+// U.S. values are the pictures'. What is set is kept (localStorage "cpm.etabs.du") and the forms that show their
+// numbers in display units (etDU) follow it. Metric SI and MKS Defaults have no picture of their per-item units yet:
+// they set every item to that set's consistent units (kN, m, C / kgf, m, C) until captured.
+// [item, L, F, T, label template (L length, F force, T temperature), decimals, significant figures, zero tolerance]
+const etDuRows = [
+  ["Structure Dimensions"], ["Absolute Distance", "ft", "", "", "L", 4, 1, "5E-07"], ["Relative Distance", "", "", "", "", 4, 1, "5E-07"], ["Structure Area", "ft", "", "", "L2", 2, 1, "5E-05"], ["Angles", "", "", "", "deg", 3, 1, "5E-06"],
+  ["Section Dimensions"], ["Length", "in", "", "", "L", 4, 1, "5E-07"], ["Area", "in", "", "", "L2", 2, 1, "5E-05"], ["Length3", "in", "", "", "L3", 2, 1, "5E-05"], ["Length4", "in", "", "", "L4", 2, 1, "5E-05"], ["Length6", "in", "", "", "L6", 2, 1, "5E-05"],
+  ["Rebar Area", "in", "", "", "L2", 4, 1, "5E-07"], ["Rebar Area/Length", "in2/ft", "", "", "L", 4, 1, "5E-07"], ["Rebar Area/Length/Length", "in2/ft/ft", "", "", "L", 4, 1, "5E-07"],
+  ["Displacements"], ["Translational Displ", "in", "", "", "L", 6, 1, "1E-12"], ["Rotational Displ", "", "", "", "rad", 6, 1, "1E-12"], ["Drift", "", "", "", "", 6, 1, "5E-09"], ["Gen Displ L/Rad", "in", "", "", "L/rad", 4, 1, "5E-07"], ["Gen Displ Rad/L", "in", "", "", "rad/L", 4, 1, "5E-07"],
+  ["Forces"], ["Force", "", "kip", "", "F", 3, 1, "5E-06"], ["Force/Length", "ft", "kip", "", "F/L", 3, 1, "5E-06"], ["Force/Area", "ft", "lb", "", "F/L2", 2, 1, "5E-05"], ["Moment", "ft", "kip", "", "F-L", 4, 1, "5E-07"], ["Moment/Length", "ft", "kip", "", "F-L/L", 3, 1, "5E-06"],
+  ["Temperature", "", "", "F", "T", 3, 1, "5E-06"], ["Temperature Change", "", "", "F", "T", 3, 1, "5E-06"], ["Temperature Gradient", "ft", "", "F", "T/L", 2, 1, "5E-05"],
+  ["Stresses"], ["Stress Input", "in", "lb", "", "F/L2", 2, 1, "5E-05"], ["Stress Output", "in", "lb", "", "F/L2", 2, 1, "5E-05"], ["Strain", "in", "", "", "L/L", 6, 1, "5E-09"], ["Modulus", "in", "lb", "", "F/L2", 2, 1, "5E-05"],
+  ["Stiffness"], ["Translational Stiffness", "in", "kip", "", "F/L", 4, 1, "5E-07"], ["Rotational Stiffness", "in", "kip", "", "F-L/rad", 3, 1, "5E-06"], ["TransRot Coupled Stiff", "", "kip", "", "F/rad", 4, 1, "5E-07"], ["Rot Stiffness/Length", "", "kip", "", "F/rad", 4, 1, "5E-07"], ["Trans Stiffness/Area", "in", "kip", "", "F/L/L2", 6, 1, "5E-09"],
+  ["Time Related"], ["Period", "", "", "", "sec", 3, 1, "5E-06"], ["Frequency", "", "", "", "cyc/sec", 3, 1, "5E-06"], ["Acceleration-Trans", "in", "", "", "L/sec2", 3, 1, "5E-06"], ["Acceleration-Rot", "", "", "", "rad/sec2", 3, 1, "5E-06"], ["Velocity-Trans", "in", "", "", "L/sec", 2, 1, "5E-05"], ["Velocity-Rot", "", "", "", "rad/sec", 3, 1, "5E-06"], ["Other Time (Seconds)", "", "", "", "sec", 4, 2, "5E-07"],
+  ["Mass and Weight"], ["Mass", "ft", "lb", "", "F-s2/L", 2, 1, "5E-05"], ["Mass/Length", "ft", "lb", "", "F-s2/L2", 2, 1, "5E-05"], ["Mass/Area", "ft", "lb", "", "F-s2/L3", 2, 1, "5E-05"], ["Mass/Volume", "ft", "lb", "", "F-s2/L4", 3, 1, "5E-06"], ["Weight", "", "kip", "", "F", 4, 1, "5E-07"],
+  ["Weight/Length", "ft", "lb", "", "F/L", 2, 1, "5E-05"], ["Weight/Area", "ft", "lb", "", "F/L2", 2, 1, "5E-05"], ["Weight/Volume", "ft", "lb", "", "F/L3", 2, 1, "5E-05"], ["Weight*Length2", "ft", "lb", "", "F-L2", 2, 1, "5E-05"], ["Rotational Inertia", "ft", "kip", "", "F-L-s2", 4, 1, "5E-07"], ["Length5", "ft", "", "", "L5", 6, 1, "5E-14"],
+  ["Modal Factors"], ["Modal Participation - Trans", "in", "kip", "", "F-L", 6, 1, "5E-09"], ["Modal Participation - Rot", "in", "kip", "", "F-L", 6, 1, "5E-09"], ["Modal Stiffness", "in", "kip", "", "F-L", 4, 1, "5E-07"], ["Participation Mass Ratios", "", "", "", "", 4, 1, "5E-07"], ["Modal Mass", "in", "kip", "", "F-L-s2", 4, 1, "5E-07"],
+  ["Damping Items"], ["Eff Damping - Trans", "in", "kip", "", "F-s/L", 4, 1, "5E-07"], ["Eff Damping - Rot", "in", "kip", "", "F-L-s/rad", 3, 1, "5E-06"], ["Eff Damping - Coupled", "", "kip", "", "F-s/rad", 4, 1, "5E-07"], ["NL Damping - Trans", "in", "kip", "", "F*(s/L)^Exp", 3, 1, "5E-06"],
+  ["NL Damping - Rot", "in", "kip", "", "F-L*(s/rad)^Exp", 4, 1, "5E-07"], ["Eff Damping - Trans/Length", "in", "kip", "", "F-s/L2", 5, 1, "5E-08"], ["Eff Damping - Trans/Area", "in", "kip", "", "F-s/L3", 5, 1, "5E-08"], ["Damping Ratio", "", "", "", "", 4, 1, "5E-07"],
+  ["Miscellaneous"], ["1/Length", "ft", "", "", "1/L", 3, 1, "5E-06"], ["1/Length2", "ft", "", "", "1/L2", 4, 1, "5E-07"], ["Price/Weight", "", "lb", "", "Price/F", 6, 1, "5E-09"], ["Energy", "ft", "kip", "", "F-L", 4, 1, "5E-07"], ["Thermal Coefficient", "", "", "F", "1/T", 8, 1, "5E-11"], ["Slider Rate", "in", "", "", "sec/L", 4, 1, "5E-07"], ["Demand Capacity Ratio", "", "", "", "", 3, 1, "5E-06"], ["Reinforcement Ratio", "", "", "", "", 4, 1, "5E-07"],
+  ["Special Items"], ["Unitless Percent", "", "", "", "%", 2, 1, "5E-05"],
+];
+const etDuLens = ["in", "ft", "mm", "cm", "m"], etDuForces = ["lb", "kip", "N", "kN", "kgf", "tonf"], etDuTemps = ["F", "C"];
+const etDuRebar = {"in2/ft": ["in", "ft"], "in2/in": ["in", "in"], "mm2/m": ["mm", "m"], "cm2/m": ["cm", "m"], "mm2/mm": ["mm", "mm"]}, etDuRebar2 = {"in2/ft/ft": ["in", "ft"], "in2/in/in": ["in", "in"], "mm2/m/m": ["mm", "m"], "cm2/m/m": ["cm", "m"], "mm2/mm/mm": ["mm", "mm"]};
+// The kept settings: {items: {item: [L, F, T, decimals, figures, tolerance]}, arch, named: {name: items}}, or null.
+const etDuKept = () => { try { return JSON.parse(localStorage.getItem("cpm.etabs.du") || "null"); } catch (e) { return null; } };
+const etDuLabel = (tpl, l, f, t) => tpl.replace(/F/g, f).replace(/(^|[^a-zA-Z])L(?=\d|\/|$|-|\*|\))/g, "$1" + l).replace(/\bL$/, l).replace(/(^|[^a-zA-Z])T(?=\/|$)/g, "$1" + t);
+// The U.S. set as pictured, or one consistent set for every item (Consistent Units, and Metric SI/MKS until pictured).
+function etDuSet(kind, cu) {
+  const out = {};
+  for (const r of etDuRows) {
+    if (r.length < 2) continue;
+    if (kind === "us") { out[r[0]] = [r[1], r[2], r[3], r[5], r[6], r[7]]; continue; }
+    const l = r[1] in etDuRebar ? cu.l + "2/" + cu.l2 : r[1] in etDuRebar2 ? cu.l + "2/" + cu.l2 + "/" + cu.l2 : r[1] ? cu.l2 : "";
+    out[r[0]] = [l, r[2] ? cu.f : "", r[3] ? cu.t : "", r[5], r[6], r[7]];
+  }
+  return out;
+}
+function etDisplayUnits() {
+  const kept = etDuKept() || {}, us = hmU().f === "kip" || hmU().f === "lb";
+  let items = kept.items || (us ? etDuSet("us") : etDuSet("c", {l: hmU().l === "m" ? "mm" : hmU().l, l2: hmU().l, f: hmU().f, t: "C"}));
+  const sel = (list, v, k) => `<select data-k="${k}" style="width:100%;border:0">${opts(list.includes(v) ? list : [v, ...list], v)}</select>`;
+  const grid = () => `<table class="list" id="duT" style="width:100%;border-collapse:collapse"><tr><th style="width:14px"></th><th>Item</th><th>Length<br>Unit</th><th>Force<br>Unit</th><th>Temperature<br>Unit</th><th>Units Label</th><th>Decimal<br>Places</th><th>Minimum<br>Significant Figures</th><th>Zero Tolerance</th></tr>${etDuRows.map(r => {
+    if (r.length < 2) return `<tr style="background:var(--form)"><td></td><td colspan="8"><b>${esc(r[0])}</b></td></tr>`;
+    const v = items[r[0]] || [r[1], r[2], r[3], r[5], r[6], r[7]], grey = `style="background:#d9d9d9"`;
+    const lc = r[1] in etDuRebar ? sel(Object.keys(etDuRebar), v[0], "l") : r[1] in etDuRebar2 ? sel(Object.keys(etDuRebar2), v[0], "l") : r[1] ? sel(etDuLens, v[0], "l") : "";
+    const label = r[1] in etDuRebar || r[1] in etDuRebar2 ? v[0] : etDuLabel(r[4], v[0], v[1], v[2]);
+    return `<tr data-i="${esc(r[0])}"><td></td><td style="padding-left:14px">${esc(r[0])}</td><td ${r[1] ? "" : grey}>${lc}</td><td ${r[2] ? "" : grey}>${r[2] ? sel(etDuForces, v[1], "f") : ""}</td><td ${r[3] ? "" : grey}>${r[3] ? sel(etDuTemps, v[2], "t") : ""}</td>
+      <td ${grey} data-lab="${esc(r[4])}" style="background:#d9d9d9;text-align:center">${esc(label)}</td><td><input data-k="d" value="${esc(String(v[3]))}" style="width:60px;text-align:center"></td><td><input data-k="s" value="${esc(String(v[4]))}" style="width:60px;text-align:center"></td><td><input data-k="z" value="${esc(String(v[5]))}" style="width:70px;text-align:center"></td></tr>`;
+  }).join("")}</table>`;
+  const read = d => { const o = {}; d.querySelectorAll("#duT tr[data-i]").forEach(tr => { const g = k => { const x = tr.querySelector(`[data-k="${k}"]`); return x ? x.value.trim() : ""; }; o[tr.dataset.i] = [g("l"), g("f"), g("t"), +g("d"), +g("s"), g("z")]; }); return o; };
+  const d = dialog("Display Units", `<div style="display:flex;gap:4px;margin-bottom:4px"><button id="duSet" title="Set Units Set Quickly">Units Set &#9662;</button><button id="duNamed" title="Named Units Sets">Named Units Sets</button></div>
+    <div id="duG" style="height:560px;overflow:auto;border:1px solid #888">${grid()}</div>
+    <div style="display:flex;gap:16px;margin-top:6px"><label><input type="checkbox" id="duX"> Expand Form</label><label><input type="checkbox" id="duA" ${kept.arch ? "checked" : ""}> Use Architectural Dimensioning</label></div>`,
+    [["OK", x => {
+      const o = read(x);
+      for (const [k, v] of Object.entries(o)) if (!(Number.isInteger(v[3]) && v[3] >= 0) || !(Number.isInteger(v[4]) && v[4] >= 1) || !(+v[5] >= 0)) { formError(x, `${k}: Decimal Places is a whole number, Minimum Significant Figures 1 or more, Zero Tolerance a number.`); return false; }
+      localStorage.setItem("cpm.etabs.du", JSON.stringify({...(etDuKept() || {}), items: o, arch: q(x, "#duA").checked}));
+      draw(); hmSay("Display Units set: the forms show their numbers in these units.");
+    }], ["Cancel"]], {width: 980});
+  const wire = () => d.querySelectorAll("#duT select").forEach(s => s.onchange = () => { const tr = s.closest("tr"), lab = tr.querySelector("[data-lab]"), g = k => { const x = tr.querySelector(`[data-k="${k}"]`); return x ? x.value : ""; }; lab.textContent = tr.querySelector('[data-k="l"]') && /\//.test(g("l")) ? g("l") : etDuLabel(lab.dataset.lab, g("l"), g("f"), g("t")); });
+  const repaint = () => { q(d, "#duG").innerHTML = grid(); wire(); };
+  wire();
+  q(d, "#duX").onchange = e => q(d, "#duG").style.height = e.target.checked ? "calc(100vh - 220px)" : "560px";
+  q(d, "#duSet").onclick = e => popMenu(e.currentTarget, [
+    ["Consistent Units", () => dialog("Consistent Units", `<div class="g2"><span>Length Units</span><select id="cuL">${opts(etDuLens, hmU().l)}</select><span>Force Units</span><select id="cuF">${opts(etDuForces, hmU().f)}</select><span>Temperature Units</span><select id="cuT">${opts(etDuTemps, us ? "F" : "C")}</select></div>`,
+      [["OK", c => { const l = q(c, "#cuL").value; items = etDuSet("c", {l, l2: l, f: q(c, "#cuF").value, t: q(c, "#cuT").value}); repaint(); }], ["Cancel"]], {width: 300})],
+    ["US Defaults", () => { items = etDuSet("us"); repaint(); }],
+    ["Metric SI Defaults", () => { items = etDuSet("c", {l: "mm", l2: "m", f: "kN", t: "C"}); repaint(); }],
+    ["Metric MKS Defaults", () => { items = etDuSet("c", {l: "mm", l2: "m", f: "kgf", t: "C"}); repaint(); }]]);
+  // Named Units Sets: the sets kept by name; save the form's units under a name, put a named set in the form, delete one.
+  q(d, "#duNamed").onclick = () => {
+    const named = () => (etDuKept() || {}).named || {};
+    const n = dialog("Named Units Sets", `<div style="display:flex;gap:2px;margin-bottom:4px"><button id="nuS" title="Save Current Units as Named Set">Save</button><button id="nuD" title="Delete Named Set">Delete</button><button id="nuU" title="Use Named Set">Use</button></div>
+      <select id="nuL" size="14" style="width:100%">${opts(Object.keys(named()))}</select><input id="nuN" placeholder="Name" style="width:100%;margin-top:4px">`,
+      [["OK", x => { const pick = q(x, "#nuL").value; if (pick && named()[pick]) { items = named()[pick]; repaint(); } }], ["Cancel"]], {width: 240});
+    const list = () => q(n, "#nuL").innerHTML = opts(Object.keys(named()));
+    const keep = m => localStorage.setItem("cpm.etabs.du", JSON.stringify({...(etDuKept() || {}), named: m}));
+    q(n, "#nuS").onclick = () => { const name = q(n, "#nuN").value.trim(); if (!name) return formError(n, "Type a name for the set."); keep({...named(), [name]: read(d)}); list(); };
+    q(n, "#nuD").onclick = () => { const pick = q(n, "#nuL").value; if (!pick) return; const m = {...named()}; delete m[pick]; keep(m); list(); };
+    q(n, "#nuU").onclick = () => { const pick = q(n, "#nuL").value; if (pick && named()[pick]) { items = named()[pick]; repaint(); } };
+  };
+  return d;
+}
 // ETABS's Units form: the units set and what each kind of value is shown in.
 function unitsForm() {
+  if (program === "etabs") return etDisplayUnits();
   const sets = {model: null, si: unitDefaults.si, us: unitDefaults.us, mks: unitDefaults.mks}, shownSet = window.cpmLive ? (ownU ? unitSet || showU() : null) : dispU, own = window.cpmLive ? ownU || modelU() : modelU(), cur = !shownSet ? "model" : Object.keys(unitDefaults).find(k => unitDefaults[k] === shownSet) || "consistent";
   const rowsOf = u => { const f = u.force, l = u.length, sec = u.section || l; return [["Structure Dimensions", "Length", l], ["", "Absolute Distance", l], ["", "Elevation", l], ["Section Dimensions", "Length", sec], ["", "Area", sec + "²"], ["Displacements", "Translational", sec === "mm" || sec === "in" ? sec : l], ["", "Rotational", "rad"], ["Forces", "Force", f], ["", "Moment", u.moment || f + "-" + l], ["Stresses", "Stress", u.stress || f + "/" + l + "²"], ["Temperature", "Temperature", u.temperature || ""]]; };
   const table = u => `<table class="list" id="ufT"><tr><th>Group</th><th>Item</th><th>Units</th></tr>${rowsOf(u).map(r => `<tr><td>${esc(r[0])}</td><td>${esc(r[1])}</td><td>${esc(r[2])}</td></tr>`).join("")}</table>`;
@@ -12648,8 +12737,19 @@ const etDUs = {
   stiffLen: ["kip", "in", 1, -2, "kip/in/in", "F/L/L"],
 };
 // The display unit of one kind: label, length, show(model value) and back(shown value) to the model's units.
+const etDuItem = {mass: "Mass", massLen: "Mass/Length", massArea: "Mass/Area", massVol: "Mass/Volume", weightArea: "Weight/Area", weightVol: "Weight/Volume", rotInertia: "Rotational Inertia",
+  displ: "Translational Displ", secLen: "Length", secArea: "Area", stress: "Stress Input", transStiff: "Translational Stiffness", rotStiff: "Rotational Stiffness", stiffLen: "Translational Stiffness"};
+const etDuSup = t => t.replace(/([a-z])([2-6])/g, (m, a, n) => a + "⁰¹²³⁴⁵⁶"[+n]);
 function etDU(kind) {
   const u = hmU(), F = {kip: 1000, lb: 1}, L = {ft: 12, in: 1}, d = etDUs[kind];
+  // Set in Options > Display Units: that item's units, for any model's units.
+  const set = program === "etabs" && (etDuKept() || {}).items, it = set && set[etDuItem[kind]];
+  const fLb = {lb: 1, kip: 1000, n: 1 / 4.4482216152605, kn: 1000 / 4.4482216152605, kgf: 9.80665 / 4.4482216152605, tonf: 9806.65 / 4.4482216152605, ton: 9806.65 / 4.4482216152605}, lIn = {in: 1, ft: 12, mm: 1 / 25.4, cm: 1 / 2.54, m: 1 / 0.0254};
+  if (it && fLb[String(u.f).toLowerCase()] && lIn[String(u.l).toLowerCase()] && (!d[2] || fLb[String(it[1]).toLowerCase()]) && (!d[3] || lIn[String(it[0]).toLowerCase()])) {
+    const fu = d[2] ? it[1] : u.f, lu = d[3] ? it[0] : u.l, k = Math.pow(fLb[String(u.f).toLowerCase()] / fLb[String(fu).toLowerCase()], d[2]) * Math.pow(lIn[String(u.l).toLowerCase()] / lIn[String(lu).toLowerCase()], d[3]);
+    const r = n => +n.toPrecision(10), label = kind === "stiffLen" ? `${fu}/${lu}/${lu}` : etDuSup(d[5].replace(/F/g, fu).replace(/L/g, lu));
+    return {label, l: lu, k, show: v => { const n = typeof v === "number" ? v : parseFloat(v); return v === "" || v == null || !isFinite(n) ? v ?? "" : r(n * k); }, back: v => { const n = typeof v === "number" ? v : parseFloat(v); return v === "" || v == null || !isFinite(n) ? v : r(n / k); }};
+  }
   const us = program === "etabs" && F[u.f] && L[u.l];
   const k = us ? Math.pow(F[u.f] / F[d[0]], d[2]) * Math.pow(L[u.l] / L[d[1]], d[3]) : 1;
   const r = v => { const n = typeof v === "number" ? v : parseFloat(v); return v === "" || v == null || !isFinite(n) ? v : +n.toPrecision(10); };
