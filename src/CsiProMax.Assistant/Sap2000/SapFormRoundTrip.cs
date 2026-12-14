@@ -29,15 +29,16 @@ public static class SapFormRoundTrip
             [R(("LinkType", "Damper - Exponential"), ("Mass", "0"), ("Weight", "0"), ("DefLength", "1"), ("DefArea", "1"), ("PDM2I", "0.5"), ("PDM2J", "0.5"), ("PDM3I", "0.5"), ("PDM3J", "0.5"))]),
         ("Link/Support Property Data (Damper - Exponential)", "Link Property Definitions 04 - Damper", "CPM-SLDMP",
             [R(("DOF", "U1"), ("Fixed", "No"), ("NonLinear", "Yes"), ("TransKE", "0"), ("TransCE", "0"), ("TransK", "50000"), ("TransC", "300"), ("CExp", "0.5"))]),
+        // In SAP2000's own words, as P9's .$2k gives CPM-H9 (pc-captures/sap-forms 2026-12-14).
         ("Frame Hinge Property Data (Moment M3)", "Hinges Def 01 - Overview", "CPM-FH1",
-            [R(("AssignHinge", "No"), ("DOFType", "M3"), ("Behavior", "Deformation Controlled"))]),
+            [R(("AssignHinge", "No"), ("DOFType", "Moment M3"), ("Behavior", "Deformation Controlled"))]),
         ("Frame Hinge Property Data (Moment M3)", "Hinges Def 02 - Noninteracting - Deform Control - General", "CPM-FH1",
-            [R(("AssignHinge", "No"), ("DOFType", "M3"), ("Symmetric", "Yes"), ("BeyondE", "Drops To Zero"), ("FDType", "Moment-Rotation"), ("UseYldForce", "Yes"), ("UseYldDispl", "Yes"), ("HysType", "Isotropic"))]),
+            [R(("AssignHinge", "No"), ("DOFType", "Moment M3"), ("Symmetric", "Yes"), ("BeyondE", "To Zero"), ("FDType", "Moment-Rot"), ("UseYldForce", "Yes"), ("UseYldDispl", "Yes"), ("LengthType", "Absolute"), ("SSAbsLen", "1"), ("HysType", "Isotropic"))]),
         ("Frame Hinge Property Data (Moment M3)", "Hinges Def 03 - Noninteracting - Deform Control - Force-Deform", "CPM-FH1",
-            [.. new[] { ("E-", "-0.2", "-8"), ("D-", "-0.2", "-6"), ("C-", "-1.25", "-6"), ("B-", "-1", "0"), ("A", "0", "0"), ("B", "1", "0"), ("C", "1.25", "6"), ("D", "0.2", "6"), ("E", "0.2", "8") }
-                .Select(p => R(("AssignHinge", "No"), ("DOFType", "M3"), ("FDPoint", p.Item1), ("Force", p.Item2), ("Displ", p.Item3)))]),
+            [.. new[] { ("-E", "-0.2", "-8"), ("-D", "-0.2", "-6"), ("-C", "-1.25", "-6"), ("-B", "-1", "0"), ("A", "0", "0"), ("B", "1", "0"), ("C", "1.25", "6"), ("D", "0.2", "6"), ("E", "0.2", "8") }
+                .Select(p => R(("AssignHinge", "No"), ("DOFType", "Moment M3"), ("FDPoint", p.Item1), ("Force", p.Item2), ("Displ", p.Item3)))]),
         ("Frame Hinge Property Data (Moment M3)", "Hinges Def 04 - Noninteracting - Deform Control - Acceptance", "CPM-FH1",
-            [.. new[] { ("IO", "2"), ("LS", "4"), ("CP", "6") }.Select(p => R(("AssignHinge", "No"), ("DOFType", "M3"), ("ACPoint", p.Item1), ("ACPos", p.Item2), ("ACNeg", "-" + p.Item2)))]),
+            [.. new[] { ("IO", "2"), ("LS", "4"), ("CP", "6") }.Select(p => R(("AssignHinge", "No"), ("DOFType", "Moment M3"), ("ACPoint", p.Item1), ("ACPos", p.Item2), ("ACNeg", "-" + p.Item2)))]),
         ("Frequency Dependent Link Property Data", "Link Frequency Dependent Properties 01 - General", "CPM-FD1", [R(("Color", "Cyan"))]),
         ("Frequency Dependent Link Property Data", "Link Frequency Dependent Properties 02 - Details", "CPM-FD1",
             [R(("DOF", "U1"), ("Frequency", "0"), ("TransK", "1000"), ("TransC", "10")), R(("DOF", "U1"), ("Frequency", "5"), ("TransK", "1200"), ("TransC", "12"))]),

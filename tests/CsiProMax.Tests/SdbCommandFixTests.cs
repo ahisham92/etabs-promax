@@ -215,6 +215,34 @@ static class SdbCommandFixTests
                     "read back: " + string.Join(" / ", back.Select(b => string.Join(", ", b))));
             }
             finally { File.Delete(output); }
+        // An existing concrete rectangle given an I shape keeps its place and name, as SAP2000 26.3 saved TRANSVERSE BEAMS
+        // in P7 (pc-captures/sap-forms 2026-12-14: I 0.5/0.2/0.016/0.01 of A992Fy50, I3 modifier 0.9; area 0.01108,
+        // I33 0.00046036549333333335, J 6.725082133333335E-07).
+        yield return ($"sdb commands: a rectangle section changed to an I keeps its place, as P7 saved TRANSVERSE BEAMS, on {Path.GetFileName(model)}", () =>
+        {
+            var rows = CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(model)).Text)["FRAME SECTION PROPERTIES 01 - GENERAL"];
+            var steel = rows.FirstOrDefault(r => r.GetValueOrDefault("Shape") == "I/Wide Flange" && r.GetValueOrDefault("FromFile") != "Yes");
+            var rect = rows.FirstOrDefault(r => r.GetValueOrDefault("Shape") == "Rectangular" && r.GetValueOrDefault("FromFile") != "Yes");
+            if (steel is null || rect is null) return;
+            var name = rect["SectionName"];
+            var place = rows.FindIndex(r => r["SectionName"] == name);
+            var work = Path.Combine(Path.GetTempPath(), "cpm-ishape-" + Guid.NewGuid().ToString("N")[..8] + ".sdb");
+            File.Copy(model, work);
+            try
+            {
+                var engine = new OfflineEtabs();
+                engine.Replace((ProgramModelOpen.ReadItself(work) ?? throw new Exception("not read")).Model, "");
+                HandModel.Tools["define_table_rows"].Invoke(JsonDocument.Parse(JsonSerializer.Serialize(new { table = DefineTables.SapFrameGeneral, name, rows = new[] { new Dictionary<string, object> {
+                    ["Material"] = steel["Material"], ["Shape"] = "I/Wide Flange", ["t3"] = "0.5", ["t2"] = "0.2", ["tf"] = "0.016", ["tw"] = "0.01", ["t2b"] = "0.2", ["tfb"] = "0.016", ["FilletRadius"] = "0", ["I3Mod"] = "0.9" } } })).RootElement, engine);
+                var said = engine.SaveIntoOpenedFile() ?? "";
+                Check(said.StartsWith("Saved", StringComparison.Ordinal), said);
+                var after = CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(work)).Text)["FRAME SECTION PROPERTIES 01 - GENERAL"];
+                var back = after.FirstOrDefault(r => r["SectionName"] == name);
+                Check(back is not null && back["Shape"] == "I/Wide Flange" && after.FindIndex(r => r["SectionName"] == name) == place && after.Count == rows.Count, $"{name} read back: " + (back is null ? "none" : string.Join(" ", back.Select(kv => kv.Key + "=" + kv.Value))));
+                static bool Near(string v, double w) => Math.Abs(double.Parse(v, System.Globalization.CultureInfo.InvariantCulture) - w) <= 1e-12 * Math.Abs(w);
+                Check(back is not null && Near(back["Area"], 0.01108) && Near(back["I33"], 0.00046036549333333335) && Near(back["TorsConst"], 6.725082133333335E-07) && Near(back["I3Mod"], 0.9), $"{name}'s properties are P7's: " + (back is null ? "" : string.Join(" ", back.Select(kv => kv.Key + "=" + kv.Value))));
+            }
+            finally { File.Delete(work); }
         });
 
         // A steel channel, tee and angle written into the .SDB as SAP2000 26.3 saved CPM-CHN, CPM-TEE and CPM-ANG (P4,

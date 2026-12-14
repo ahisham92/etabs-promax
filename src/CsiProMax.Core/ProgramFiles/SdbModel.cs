@@ -221,6 +221,7 @@ public static class SdbModel
             CableSections();
             Lanes();
             Vehicles();
+            HingeProperties();
             Areas();
             SolidObjects();
             ObjectModifiers();
@@ -868,32 +869,49 @@ public static class SdbModel
                 var g = Row("LINK PROPERTY DEFINITIONS 01 - GENERAL");
                 Add(g, "Link", name, from + ".Name");
                 var rubber = SdbEdits.LinkTypeByte(l) == 6;
-                Add(g, "LinkType", rubber ? "Rubber Isolator" : "Linear", from + ".3 (type byte: 1 Linear, 6 Rubber Isolator, P1)");
+                var damper = SdbEdits.LinkTypeByte(l) == 2;
+                Add(g, "LinkType", rubber ? "Rubber Isolator" : damper ? "Damper - Exponential" : "Linear", from + ".3 (type byte: 1 Linear, 2 Damper - Exponential, 6 Rubber Isolator, P1, P9)");
                 var (lm, lw) = SdbEdits.LinkMassWeight(l);
                 Add(g, "Mass", N(lm), from + ".3 bytes 4-11 (P1)");
                 Add(g, "Weight", N(lw), from + ".3 bytes 41-48 (P1)");
                 foreach (var f in new[] { "RotInert1", "RotInert2", "RotInert3" }) Add(g, f, "0", "fixed (plain linear link)");
                 Add(g, "DefLength", "1", "fixed (plain linear link)");
                 Add(g, "DefArea", "1", "fixed (plain linear link)");
-                foreach (var f in new[] { "PDM2I", "PDM2J", "PDM3I", "PDM3J" }) Add(g, f, "0", "fixed (plain linear link)");
-                if (rubber) { Add(g, "StiffLOpt", "Effective from Zero", "P1's (same bytes as a linear link)"); Add(g, "StiffDOpt", "Initial", "P1's (same bytes as a linear link)"); }
+                var pdm = SdbEdits.LinkPDelta(l);
+                var pdmNames = new[] { "PDM2I", "PDM2J", "PDM3I", "PDM3J" };
+                for (var q = 0; q < 4; q++) Add(g, pdmNames[q], N(pdm[q]), $"{from}.6 bytes {250 + 8 * q} (P7, P9)");
+                if (rubber || damper) { Add(g, "StiffLOpt", "Effective from Zero", "P1's (same bytes as a linear link)"); Add(g, "StiffDOpt", "Initial", "P1's (same bytes as a linear link)"); }
                 Add(g, "StiffDFact", "1", "fixed (plain linear link)");
                 Add(g, "Color", Color($"Link {name}", l.Field("Color")!.Number), from + ".Color");
                 var k = l.Field("Stiffness")!.Items!; var c = l.Field("Damping")!.Items!;
                 for (var d = 0; d < 6; d++)
                 {
                     if (l.Field("Dofs")!.Items![d].Number == 0) continue;
-                    var r = Row(rubber ? "LINK PROPERTY DEFINITIONS 07 - RUBBER ISOLATOR" : "LINK PROPERTY DEFINITIONS 02 - LINEAR");
+                    var r = Row(rubber ? "LINK PROPERTY DEFINITIONS 07 - RUBBER ISOLATOR" : damper ? "LINK PROPERTY DEFINITIONS 04 - DAMPER" : "LINK PROPERTY DEFINITIONS 02 - LINEAR");
                     Add(r, "Link", name, from + ".Name");
                     Add(r, "DOF", dofs[d], from + ".Dofs");
                     Add(r, "Fixed", "No", from + ".Fixed");
                     var nl = SdbEdits.RubberNonlinear(l, d);
+                    var dn = SdbEdits.DamperNonlinear(l, d);
+                    if (damper) Add(r, "NonLinear", dn is null ? "No" : "Yes", from + ".Fixed (the list after the DOFs used: nonlinear DOFs, P9)");
                     if (rubber) Add(r, "NonLinear", nl is null ? "No" : "Yes", from + ".Fixed (the list after the DOFs used: nonlinear U2/U3, P7)");
                     var t = d < 3 ? "Trans" : "Rot";
-                    var (ke, ce) = rubber ? SdbEdits.LinkEffective(l, d) : (k[diagonal[d]].Double, c[diagonal[d]].Double);
-                    Add(r, t + "KE", N(ke), rubber ? $"{from}.3 effective stiffness [{d}] (P1)" : $"{from}.Stiffness[{diagonal[d]}]");
-                    Add(r, t + "CE", N(ce), rubber ? $"{from}.3 effective damping [{d}] (P1)" : $"{from}.Damping[{diagonal[d]}]");
+                    var (ke, ce) = rubber || damper ? SdbEdits.LinkEffective(l, d) : (k[diagonal[d]].Double, c[diagonal[d]].Double);
+                    Add(r, t + "KE", N(ke), rubber || damper ? $"{from}.3 effective stiffness [{d}] (P1)" : $"{from}.Stiffness[{diagonal[d]}]");
+                    Add(r, t + "CE", N(ce), rubber || damper ? $"{from}.3 effective damping [{d}] (P1)" : $"{from}.Damping[{diagonal[d]}]");
                     if (d is 1 or 2) Add(r, "DJ", "0", "fixed (plain linear link)");
+                    if (dn is { } dd)
+                    {
+                        Add(r, "TransK", N(dd.K), $"{from}.3 nonlinear stiffness [{d}] (P9)");
+                        Add(r, "TransC", N(dd.C), $"{from}.6 list of 30 [{d}] (P9)");
+                        Add(r, "CExp", N(dd.Exp), $"{from}.6 list of 30 [{6 + d}] (P9)");
+                        if (d == 0)
+                        {
+                            var fl = SdbEdits.FluidDamper(l);
+                            Add(r, "FLDamper", fl ? "Yes" : "No", $"{from}.6 list of 30 [12] (P7 2, P9 1)");
+                            if (fl) { Add(r, "FLDLength", "2", "P7's"); Add(r, "FLDModulus", N(20394323.84444841), "P7's"); Add(r, "FLDArea", N(0.00065), "P7's"); }
+                        }
+                    }
                     if (nl is { } n)
                     {
                         Add(r, "TransK", N(n.K), $"{from}.3 nonlinear stiffness [{d}] (P7)");
@@ -1235,6 +1253,28 @@ public static class SdbModel
 
         /// <summary>Vehicles and vehicle classes (P1, pc-captures/tonight 2026-12-14): a standard vehicle by its type, with
         /// scale 1 when its record is the save's HL-93K; a class lists its vehicles by place, each with its scale.</summary>
+        // Frame hinge properties: a Moment M3 hinge with SAP2000's Steel defaults (P9's CPM-H9) gives its rows in
+        // SAP2000's words (SdbSave.DefaultHingeM3Rows); any other one, a generated hinge too, is left out and named.
+        void HingeProperties()
+        {
+            var br = model.Field("BR");
+            var hinges = br?.Field("HingeProperties")?.Items ?? [];
+            for (var i = 0; i < hinges.Count; i++)
+            {
+                var h = hinges[i];
+                var name = h.Field("Name")!.Text;
+                if (!SdbEdits.IsSeedHingeM3(h)) { notes.Add($"Hinge property {name} is not SAP2000's default Moment M3 hinge; its fields are not learnt yet, so it is left out."); continue; }
+                foreach (var (table, rows) in SdbSave.DefaultHingeM3Rows)
+                    foreach (var fields in rows)
+                    {
+                        var r = Row(table);
+                        Add(r, "HingeName", name, $"BR.HingeProperties[{i}].Name");
+                        if (fields[0].Key != "AssignHinge") Add(r, "AssignHinge", "No", "the Engine's tables' column (a hinge not made by Assign)");
+                        foreach (var (k, v) in fields) Add(r, k, v, $"BR.HingeProperties[{i}] as P9's CPM-H9");
+                    }
+            }
+        }
+
         void Vehicles()
         {
             var misc = model.Field("BridgeMisc");

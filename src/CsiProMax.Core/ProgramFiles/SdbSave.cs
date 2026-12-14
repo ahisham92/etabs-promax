@@ -677,6 +677,22 @@ public static partial class SdbSave
         string? KeyOf(Dictionary<string, string> r) => keys.FirstOrDefault(r.ContainsKey);
         var known = was.Values.SelectMany(rows => rows).SelectMany(r => keys.Where(r.ContainsKey).Select(k => k + "=" + r[k])).ToHashSet(StringComparer.Ordinal);
         var o = engine.ToDictionary(kv => kv.Key, kv => kv.Value.ToList(), StringComparer.OrdinalIgnoreCase);
+        // A section given another shape is SAP2000's new section of that shape in the old one's place (P7 TRANSVERSE BEAMS,
+        // 2026-12-14): its derived values and companion rows are SAP2000's, and only what the Engine set stays its own.
+        const string generalTable = "FRAME SECTION PROPERTIES 01 - GENERAL";
+        var oldShapes = (was.GetValueOrDefault(generalTable) ?? []).ToDictionary(r => S(r, "SectionName"), r => S(r, "Shape"), StringComparer.Ordinal);
+        if (o.TryGetValue(generalTable, out var generals))
+            for (var i = 0; i < generals.Count; i++)
+            {
+                var r = generals[i];
+                if (!oldShapes.TryGetValue(S(r, "SectionName"), out var had) || had == S(r, "Shape") || S(r, "FromFile") == "Yes") continue;
+                var name = S(r, "SectionName");
+                known.Remove("SectionName=" + name);
+                generals[i] = r.Where(kv => kv.Key is "SectionName" or "Material" or "Shape" or "t3" or "t2" or "tf" or "tw" or "t2b" or "tfb" or "FilletRadius" or "Color" || kv.Key.EndsWith("Mod", StringComparison.Ordinal))
+                    .ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase);
+                foreach (var (t, rows) in o.Where(kv => kv.Key.StartsWith("FRAME SECTION PROPERTIES", StringComparison.OrdinalIgnoreCase) && !kv.Key.Equals(generalTable, StringComparison.OrdinalIgnoreCase)))
+                    rows.RemoveAll(x => S(x, "SectionName") == name);
+            }
         // A frame or area the Engine deleted keeps no rows of its own (its design procedure, its overwrites).
         foreach (var (table, key) in new[] { ("CONNECTIVITY - FRAME", "Frame"), ("CONNECTIVITY - AREA", "Area") })
         {
@@ -1589,6 +1605,31 @@ public static partial class SdbSave
             else if (shape == "Rectangular") { var (d, b) = (D(r, "t3"), D(r, "t2")); DoSection($"add frame section {name} {N(d)} x {N(b)} like {from}{(material is null ? "" : " in " + material)}", e => e.AddFrameSection(name, from, d, b, Color(colour), material)); }
             else { var d = D(r, "t3"); DoSection($"add frame section {name} diameter {N(d)} like {from}{(material is null ? "" : " in " + material)}", e => e.AddCircleSection(name, from, d, Color(colour), material)); }
         }
+        // An existing section given another steel shape (P7, pc-captures/sap-forms 2026-12-14: TRANSVERSE BEAMS, a concrete
+        // rectangle, set to an I 0.5/0.2/0.016/0.01 of A992Fy50 with I3 modifier 0.9): SAP2000 keeps the place and the name,
+        // and the record is a new I section's (GUID and notes cleared, the concrete data gone). Written as a new section of
+        // that shape put in the old one's place, its modifiers and colour the row's.
+        foreach (var (name, r) in nowFrameSections.Where(kv => wasFrameSections.TryGetValue(kv.Key, out var o) && S(o, "Shape") != S(kv.Value, "Shape") && S(o, "FromFile") != "Yes"))
+        {
+            var shape = S(r, "Shape");
+            if (ShapeCode(shape) is not ({ } code and (1 or 6 or 7))) continue;
+            var like = wasFrameSections.Values.FirstOrDefault(o => S(o, "Shape") == shape && S(o, "Material") == S(r, "Material") && S(o, "FromFile") != "Yes");
+            var material = like is null ? S(r, "Material") : null;
+            like ??= wasFrameSections.Values.FirstOrDefault(o => S(o, "Shape") == shape && S(o, "FromFile") != "Yes");
+            var fields = like is null ? null : ShapedFields(code, r);
+            if (like is null || fields is null) continue;
+            owned.Add(("SectionName", name));
+            foreach (var (t, rows) in was.Concat(now).Where(kv => kv.Key.StartsWith("FRAME SECTION PROPERTIES", StringComparison.OrdinalIgnoreCase)).ToList())
+                foreach (var x in rows.Where(x => S(x, "SectionName") == name)) Handled(t, x);
+            var mods = new[] { "AMod", "A2Mod", "A3Mod", "JMod", "I2Mod", "I3Mod", "MMod", "WMod" }.Select(k => S(r, k) is { Length: > 0 } v && double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var m) ? m : 1).ToArray();
+            var (from, colour) = (S(like, "SectionName"), S(r, "Color"));
+            var temp = "\u0001" + name;
+            DoSection($"change frame section {name} to {shape} like {from}{(material is null ? "" : " in " + material)}", e =>
+            {
+                e.AddShapedSection(temp, from, code, fields, colour.Length > 0 ? Color(colour) : null, material);
+                e.ReplaceFrameSection(name, temp, mods);
+            });
+        }
         foreach (var name in wasFrameSections.Keys.Where(n => !nowFrameSections.ContainsKey(n))) { owned.Add(("SectionName", name)); Delete($"delete frame section {name}", e => e.DeleteFrameSection(name)); }
         var wasShells = ByKey(was, "AREA SECTION PROPERTIES", "Section");
         foreach (var (name, r) in ByKey(now, "AREA SECTION PROPERTIES", "Section").Where(kv => !wasShells.ContainsKey(kv.Key)))
@@ -1870,13 +1911,24 @@ public static partial class SdbSave
                 var linearRubber = S(r, "LinkType") == "Rubber Isolator" && typeRows.Count == rubberRows.Count && rubberRows.All(x => !Yes(x, "NonLinear") || S(x, "DOF") is "U2" or "U3");
                 // A nonlinear U2 or U3 of a Rubber Isolator (P7, pc-captures/sap-forms 2026-12-14: CPM-SLRUB2, CPM-SLRUB3).
                 var rubberNl = linearRubber ? rubberRows.Where(x => Yes(x, "NonLinear")).Select(x => (S(x, "DOF") == "U2" ? 1 : 2, D(x, "TransK"), D(x, "TransYield"), D(x, "Ratio"))).ToArray() : [];
-                if (S(r, "LinkType") != "Linear" && !linearRubber)
+                // A Damper - Exponential, its nonlinear U1 to U3 too (P7 CPM-SLDMP2, P9 CPM-DMP8 and CPM-DMP9): TransK, TransC and CExp
+                // go where SdbEdits.AddLinearLink says; a fluid damper only with P7's length, modulus and area, DJ only 0.
+                var damperRows = typeRows.Where(x => x.Key.Equals("LINK PROPERTY DEFINITIONS 04 - DAMPER", StringComparison.OrdinalIgnoreCase)).Select(x => x.x).ToList();
+                double Dn(Dictionary<string, string> x, string k, double or) => S(x, k) is { Length: > 0 } v && double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var n) ? n : or;
+                bool Near(double a, double b) => Math.Abs(a - b) <= 1e-9 * Math.Max(1, Math.Abs(b));
+                var damper = S(r, "LinkType") == "Damper - Exponential" && typeRows.Count == damperRows.Count
+                    && damperRows.All(x => !Yes(x, "NonLinear") || S(x, "DOF") is "U1" or "U2" or "U3")
+                    && damperRows.All(x => Dn(x, "DJ", 0) == 0)
+                    && damperRows.All(x => !Yes(x, "FLDamper") || Near(Dn(x, "FLDLength", 2), 2) && Near(Dn(x, "FLDModulus", 20394323.84444841), 20394323.84444841) && Near(Dn(x, "FLDArea", 0.00065), 0.00065));
+                var damperNl = damper ? damperRows.Where(x => Yes(x, "NonLinear")).Select(x => (S(x, "DOF") switch { "U1" => 0, "U2" => 1, _ => 2 }, D(x, "TransK"), D(x, "TransC"), D(x, "CExp"))).ToArray() : [];
+                var fluid = damper && damperRows.Any(x => Yes(x, "FLDamper"));
+                if (S(r, "LinkType") != "Linear" && !linearRubber && !damper)
                 {
                     foreach (var (t, x) in typeRows) Handled(t, x);
                     No($"link property {name} ({S(r, "LinkType")}; Define > Section Properties > Link/Support Properties: no SAP2000 26.3 save shows a {S(r, "LinkType")} link's .SDB records yet)");
                     continue;
                 }
-                var notDefault = new[] { ("RotInert1", 0.0), ("RotInert2", 0), ("RotInert3", 0), ("PDM2I", 0), ("PDM2J", 0), ("PDM3I", 0), ("PDM3J", 0), ("DefLength", 1), ("DefArea", 1) }
+                var notDefault = new[] { ("RotInert1", 0.0), ("RotInert2", 0), ("RotInert3", 0), ("DefLength", 1), ("DefArea", 1) }
                     .Where(f => r.ContainsKey(f.Item1) && S(r, f.Item1).Length > 0 && (!double.TryParse(S(r, f.Item1), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) || v != f.Item2)).Select(f => $"{f.Item1} {S(r, f.Item1)}").ToList();
                 if (notDefault.Count > 0)
                 {
@@ -1884,8 +1936,8 @@ public static partial class SdbSave
                     No($"link property {name}'s {string.Join(", ", notDefault)} (Link/Support Property Data, Total Mass and Weight, P-Delta Parameters, Factors for Line and Area Springs: no SAP2000 26.3 save shows them set, only PropLink.SetLinear's defaults)");
                     continue;
                 }
-                var linkDofs = linearRubber ? rubberRows : lin.GetValueOrDefault(name) ?? [];
-                foreach (var d in linkDofs) Handled(linearRubber ? "LINK PROPERTY DEFINITIONS 07 - RUBBER ISOLATOR" : "LINK PROPERTY DEFINITIONS 02 - LINEAR", d);
+                var linkDofs = linearRubber ? rubberRows : damper ? damperRows : lin.GetValueOrDefault(name) ?? [];
+                foreach (var d in linkDofs) Handled(linearRubber ? "LINK PROPERTY DEFINITIONS 07 - RUBBER ISOLATOR" : damper ? "LINK PROPERTY DEFINITIONS 04 - DAMPER" : "LINK PROPERTY DEFINITIONS 02 - LINEAR", d);
                 var names = new[] { "U1", "U2", "U3", "R1", "R2", "R3" };
                 var on = names.Select(n => linkDofs.Exists(d => S(d, "DOF") == n)).ToArray();
                 var fixedDof = names.Select(n => linkDofs.Exists(d => S(d, "DOF") == n && Yes(d, "Fixed"))).ToArray();
@@ -1893,11 +1945,13 @@ public static partial class SdbSave
                 var ce = names.Select(n => linkDofs.Find(d => S(d, "DOF") == n) is { } d && d.ContainsKey("TransCE") ? D(d, "TransCE") : linkDofs.Find(d => S(d, "DOF") == n) is { } d2 && d2.ContainsKey("RotCE") ? D(d2, "RotCE") : 0).ToArray();
                 var general = r;
                 owned.Add(("Link", name));
-                byte linkType = linearRubber ? (byte)6 : (byte)1;
+                byte linkType = linearRubber ? (byte)6 : damper ? (byte)2 : (byte)1;
+                // P-delta parameters (P7, P9: the list of four after the list of 30).
+                var pDelta = new[] { "PDM2I", "PDM2J", "PDM3I", "PDM3J" }.Select(k => Dn(r, k, 0)).ToArray();
                 // Total mass and weight (P1: CPM-SLLIN 0.5 and 4.9, SdbEdits.LinkMassWeight).
                 double Num(string k) => S(general, k) is { Length: > 0 } v && double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var x) ? x : 0;
                 var (linkMass, linkWeight) = (Num("Mass"), Num("Weight"));
-                Do($"add {(linearRubber ? "rubber isolator" : "linear")} link property {name}", e => e.AddLinearLink(name, on, fixedDof, ke, ce, S(general, "Color") is { Length: > 0 } lc ? Color(lc) : 8421504, linkType, linkMass, linkWeight, rubberNl));
+                Do($"add {(linearRubber ? "rubber isolator" : damper ? "damper" : "linear")} link property {name}", e => e.AddLinearLink(name, on, fixedDof, ke, ce, S(general, "Color") is { Length: > 0 } lc ? Color(lc) : 8421504, linkType, linkMass, linkWeight, rubberNl, damperNl, fluid, pDelta));
             }
             foreach (var (name, old) in a.Where(kv => !ByKey(now, "LINK PROPERTY DEFINITIONS 01 - GENERAL", "Link").ContainsKey(kv.Key)))
             {
@@ -1978,6 +2032,14 @@ public static partial class SdbSave
         foreach (var (what, rows) in Uncaptured(was, now))
         {
             foreach (var (table, row) in rows) Handled(table, row);
+            // A new Moment M3 hinge property with SAP2000's Steel defaults, or the deletion of one, is written (P9 CPM-H9).
+            if (what.StartsWith("frame hinge property ", StringComparison.Ordinal))
+            {
+                var hinge = what["frame hinge property ".Length..].Split(" (")[0];
+                bool Has(Dictionary<string, List<Dictionary<string, string>>> t) => t.Any(kv => kv.Key.StartsWith("HINGES DEF ", StringComparison.OrdinalIgnoreCase) && kv.Value.Any(r => S(r, "HingeName") == hinge));
+                if (!Has(was) && Has(now) && IsDefaultHingeM3(now, hinge)) { Do($"add hinge property {hinge}", e => e.AddDefaultHingeM3(hinge)); continue; }
+                if (Has(was) && !Has(now)) { Delete($"delete hinge property {hinge}", e => e.DeleteHingeProperty(hinge)); continue; }
+            }
             No(what);
         }
 
@@ -2075,6 +2137,43 @@ public static partial class SdbSave
         ("frequency dependent link property", "Define > Section Properties > Frequency Dependent Links", "Link", ["LINK FREQUENCY DEPENDENT PROPERTIES"]),
         // Ground displacements and frame gravity loads were here until the P1 save (2026-12-14) showed their records.
     ];
+
+    /// <summary>The rows of a Moment M3 hinge with SAP2000's Steel defaults, as P9's .\$2k gives CPM-H9 (pc-captures/sap-forms,
+    /// 2026-12-14), in SAP2000's words; the overview row is the Engine's own (SAP2000 exports none).</summary>
+    internal static readonly (string Table, (string Key, string Value)[][] Rows)[] DefaultHingeM3Rows =
+    [
+        ("HINGES DEF 01 - OVERVIEW", [[("AssignHinge", "No"), ("DOFType", "Moment M3"), ("Behavior", "Deformation Controlled")]]),
+        ("HINGES DEF 02 - NONINTERACTING - DEFORM CONTROL - GENERAL", [[("DOFType", "Moment M3"), ("Symmetric", "Yes"), ("BeyondE", "To Zero"), ("FDType", "Moment-Rot"), ("UseYldForce", "Yes"), ("UseYldDispl", "Yes"), ("LengthType", "Absolute"), ("SSAbsLen", "1"), ("HysType", "Isotropic")]]),
+        ("HINGES DEF 03 - NONINTERACTING - DEFORM CONTROL - FORCE-DEFORM", [.. new[] { ("-E", "-0.2", "-8"), ("-D", "-0.2", "-6"), ("-C", "-1.25", "-6"), ("-B", "-1", "0"), ("A", "0", "0"), ("B", "1", "0"), ("C", "1.25", "6"), ("D", "0.2", "6"), ("E", "0.2", "8") }
+            .Select(p => new[] { ("DOFType", "Moment M3"), ("FDPoint", p.Item1), ("Force", p.Item2), ("Displ", p.Item3) })]),
+        ("HINGES DEF 04 - NONINTERACTING - DEFORM CONTROL - ACCEPTANCE", [.. new[] { ("IO", "2"), ("LS", "4"), ("CP", "6") }.Select(p => new[] { ("DOFType", "Moment M3"), ("ACPoint", p.Item1), ("ACPos", p.Item2), ("ACNeg", "-" + p.Item2) })]),
+    ];
+
+    /// <summary>True when the Engine's rows of a hinge are exactly <see cref="DefaultHingeM3Rows"/> (an AssignHinge "No" and
+    /// empty fields aside), in every HINGES DEF table.</summary>
+    static bool IsDefaultHingeM3(Dictionary<string, List<Dictionary<string, string>>> now, string hinge)
+    {
+        static double? Num(string v) => double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : null;
+        foreach (var (table, rows) in now.Where(kv => kv.Key.StartsWith("HINGES DEF ", StringComparison.OrdinalIgnoreCase)))
+        {
+            var mine = rows.Where(r => S(r, "HingeName") == hinge).ToList();
+            var want = DefaultHingeM3Rows.FirstOrDefault(x => x.Table.Equals(table, StringComparison.OrdinalIgnoreCase)).Rows;
+            if (want is null) { if (mine.Count > 0) return false; continue; }
+            if (mine.Count != want.Length) return false;
+            for (var i = 0; i < want.Length; i++)
+            {
+                foreach (var (k, v) in mine[i])
+                {
+                    if (k is "HingeName" or "AssignHinge" && (k == "HingeName" || v == "No")) continue;
+                    if (v.Length == 0) continue;
+                    var w = want[i].FirstOrDefault(x => x.Key.Equals(k, StringComparison.OrdinalIgnoreCase)).Value;
+                    if (w is null || !(w == v || Num(w) is { } a && Num(v) is { } b && Math.Abs(a - b) < 1e-9)) return false;
+                }
+                if (want[i].Any(x => !mine[i].ContainsKey(x.Key) && x.Key is not ("LengthType" or "SSAbsLen"))) return false;
+            }
+        }
+        return true;
+    }
 
     /// <summary>Each object of <see cref="UncapturedObjects"/> that differs between the file's tables and the Engine's: the
     /// refusal that names it, and its rows (both sides) so the comparison does not name them again.</summary>
