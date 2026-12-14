@@ -11,10 +11,10 @@ namespace CsiProMax.ProgramFiles;
 ///   2 n2 + 2 n3 - 4 (SD2 10 and 12);
 /// - the main bar's area is kept in single precision (314.20001220703125 for 314.2), the tie's in double (78.5);
 /// - the section's fibre hinge holds the bars' yield force n As fy (field 5) and the squash load
-///   -(0.85 f'c (A - n As) + n As fy) (field 6) and half of it (field 11). ETABS sums them over its fibres, so the closed
-///   form differs in the last one or two binary digits (SD2 FSec1 1559759.7693962755 against 1559759.769396276; its
-///   squash load to the last digit, CPM-COL's one digit off). Writing these is the open question for the writer: the
-///   order of ETABS's sum is not known from three saves.
+///   -(0.85 f'c (A - n As) + n As fy) (field 6) and half of it (field 11). The yield force summed bar by bar is SD2's to
+///   the last digit (1559759.7693962755, 1299799.8078302296; n As fy is a binary digit off). The squash load is FSec1's to
+///   the last digit but CPM-COL's 4 binary digits off (-6852266.923231389 against ...393): ETABS sums its concrete
+///   fibres in an order two saves do not show, so field 6 is the one value the writer cannot put in exactly yet.
 /// The record writer for the shape itself is not written yet (EdbEdits.SdConcrete.cs still refuses a section with column
 /// bars by name): these are the values it will put in.
 /// </summary>
@@ -40,8 +40,10 @@ public static class SdRectBars
     /// <summary>The fibre hinge's yield force of the bars and squash load (fields 5 and 6; field 11 is half of 6).</summary>
     public static (double Yield, double Squash) Hinge(double area, double fc, double fy, double barArea, int count)
     {
-        var steel = count * MainBarArea(barArea);
-        var yield = steel * fy;
-        return (yield, -(0.85 * fc * (area - steel) + steel * fy));
+        var bar = MainBarArea(barArea);
+        double steel = 0, yield = 0;
+        // Bar by bar, as ETABS sums them: the yield force to the last digit in both SD2 sections.
+        for (var i = 0; i < count; i++) { steel += bar; yield += bar * fy; }
+        return (yield, -0.85 * fc * (area - steel) - yield);
     }
 }

@@ -33,9 +33,9 @@ static class EdbSdBarsTests
             foreach (var (area, count, yield, squash) in new[] { (240000.0, 10, 1299799.8078302296, -6852266.923231389), (150000.0, 12, 1559759.7693962755, -4987699.906116868) })
             {
                 var h = SdRectBars.Hinge(area, Fc, Fy, 314.2, count);
-                // Both to ETABS's own sums over the fibres: within two binary digits (FSec1's squash load to the last digit).
+                // The yield force to the last digit; the squash load within 4 binary digits (ETABS's concrete fibre sum).
                 Check(Math.Abs(h.Squash - squash) <= 4e-15 * Math.Abs(squash), $"squash {h.Squash:R}, SD2 {squash:R}");
-                Check(Math.Abs(h.Yield - yield) <= 1e-15 * 4 * yield, $"yield {h.Yield:R}, SD2 {yield:R}");
+                Check(h.Yield == yield, $"yield {h.Yield:R}, SD2 {yield:R}");
             }
         });
         yield return ("SD rebar shape: SD2's own records hold the rule (needs the capture)", () =>
