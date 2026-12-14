@@ -207,6 +207,26 @@ static class EdbTonightAreasTests
                 }
                 finally { File.Delete(copy); File.Delete(copy + ".1.EDB"); }
             });
+        var vd02b = Path.Combine(root, "..", "verify", "demcbl", "VD02-spandrel.EDB");
+        if (File.Exists(vd02b) && File.Exists(Path.Combine(root, "G06", "G06b.EDB")))
+            foreach (var (type, extra, save) in new[] { ("Multilinear Curve", Array.Empty<string>(), "G06a"), ("Spline Curve", new[] { "TENSION", "0" }, "G06b") })
+                yield return ($"edb save: beam B1 made a {type} through (3000, 500) is {save}'s record (ETABS 23.2 Ultimate, 2026-12-14)", () =>
+                {
+                    var copy = Path.Combine(Path.GetTempPath(), "cpm-cv-" + Guid.NewGuid().ToString("N") + ".EDB");
+                    File.Copy(vd02b, copy);
+                    try
+                    {
+                        var m = EdbSave.Open(copy);
+                        var z = m.Elevation(m.StoryIndex("Story2"));
+                        (m.Curves ??= []).Add(new CurveData { Kind = "line", Label = "B1", Story = "Story2", Type = type, Extra = [.. extra], Points = [[0, 0, z], [3000, 500, z], [6000, 0, z]] });
+                        var r = EdbSave.Save(copy, m, copy + ".1.EDB");
+                        if (!r.Written) throw new Exception("not written: " + string.Join(" | ", r.Refused));
+                        Value Curve(string f) => ProgramModel.ReadOnly(ProgramFile.Read(f)).Section(4).Items![1].Items!.Single(x => x.Field("Curve")!.Items![0].Number != 0).Field("Curve")!;
+                        var (ours, theirs) = (Curve(copy + ".1.EDB"), Curve(Path.Combine(root, "G06", save + ".EDB")));
+                        if (Full(ours) != Full(theirs)) throw new Exception($"curve {Full(ours)} / ETABS's {Full(theirs)}");
+                    }
+                    finally { File.Delete(copy); File.Delete(copy + ".1.EDB"); }
+                });
     }
 
     static string Show(Value v) => v.Items is { } l ? "[" + string.Join(",", l.Take(12).Select(Show)) + (l.Count > 12 ? ",.." : "") + "]" : v.Kind is RecordLayouts.Kind.Double or RecordLayouts.Kind.Single ? v.Double.ToString("R") : v.Kind == RecordLayouts.Kind.Text ? v.Text : v.Number.ToString();

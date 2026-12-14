@@ -16,15 +16,18 @@ public static partial class EdbSave
     /// GeometryRefusals.</summary>
     static readonly string[] GeometryWords = ["LINECURVEDATA", "AREACURVEDATA", "AREAUSERMESH"];
 
-    /// <summary>A beam made a circular arc through a third point (Edit > Edit Frames > Modify/Show Frame Type), as ETABS
-    /// 23.2 Ultimate kept F1's CPM-CB1 (2026-12-14): only the frame's CurveData changes, type 1 with the I end, the J end
-    /// and the arc's point (EdbEdits.SetFrameCircularCurve). A level beam that had no curve; other kinds are named.</summary>
+    /// <summary>A level beam made a curve (Edit > Edit Frames > Modify/Show Frame Type), as ETABS 23.2 Ultimate kept them:
+    /// a circular arc through a third point (F1's CPM-CB1), a multilinear or spline curve (tension 0) through inner points
+    /// (G06a, G06b, 2026-12-14). Only the frame's CurveData changes (EdbEdits.SetFrameCurve). A beam that had no curve;
+    /// a Bezier curve or a spline's other tension is named.</summary>
     static bool WritableCurve(StructuralModel now, CurveData c)
     {
-        if (c.Kind != "line" || c.Type != "Circular Curve" || c.Points.Count != 3 || c.Extra.Count > 0) return false;
+        if (c.Kind != "line" || !EdbEdits.CurveTypes.ContainsKey(c.Type) || c.Points.Count < 3) return false;
+        if (c.Type == "Circular Curve" ? c.Points.Count != 3 || c.Extra.Count > 0 : c.Type == "Spline Curve" ? !(c.Extra is ["TENSION", "0"]) : c.Extra.Count > 0) return false;
         if (now.Lines.Find(l => l.Label == c.Label) is not { Kind: LineKind.Beam } line || now.Point(line.PointI) is not { } i || now.Point(line.PointJ) is not { } j) return false;
         static bool At(double[] p, double x, double y) => Math.Abs(p[0] - x) <= 1e-6 && Math.Abs(p[1] - y) <= 1e-6;
-        return At(c.Points[0], i.X, i.Y) && At(c.Points[1], j.X, j.Y) && c.Points.All(p => Math.Abs(p[2] - c.Points[0][2]) <= 1e-6);
+        var (first, last) = c.Type == "Circular Curve" ? (c.Points[0], c.Points[1]) : (c.Points[0], c.Points[^1]);
+        return At(first, i.X, i.Y) && At(last, j.X, j.Y) && c.Points.All(p => Math.Abs(p[2] - c.Points[0][2]) <= 1e-6);
     }
 
     static void CurvePlan(StructuralModel was, StructuralModel now, Func<string, string, string?> frame, Action<string, Action<EdbEdits>> Do)
@@ -32,9 +35,9 @@ public static partial class EdbSave
         var had = (was.Curves ?? []).Where(c => c.Kind == "line").Select(c => (c.Label, c.Story)).ToHashSet();
         foreach (var c in (now.Curves ?? []).Where(c => c.Kind == "line" && !had.Contains((c.Label, c.Story)) && WritableCurve(now, c)))
         {
-            var (label, story, p) = (c.Label, c.Story, c.Points[2]);
-            Do($"beam {label} at {story}: circular curve through ({string.Join(", ", p.Select(E2kText.Number))})",
-                e => e.SetFrameCircularCurve(frame(label, story) ?? throw new NotSupportedException($"a curve on {label} at {story}, a frame the file does not have"), p[0], p[1], p[2]));
+            var (label, story, type, pts) = (c.Label, c.Story, EdbEdits.CurveTypes[c.Type], c.Points.Select(p => p.ToArray()).ToList());
+            Do($"beam {label} at {story}: {c.Type} through {pts.Count} points",
+                e => e.SetFrameCurve(frame(label, story) ?? throw new NotSupportedException($"a curve on {label} at {story}, a frame the file does not have"), type, pts));
         }
     }
 

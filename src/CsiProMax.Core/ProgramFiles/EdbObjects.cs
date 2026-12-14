@@ -336,19 +336,24 @@ public static partial class EdbModel
             foreach (var l in lines) Line(l);
         }
 
-        // A frame's curve (its CurveData type 1, a circular arc through I, J and a third point), as ETABS 23.2 writes it
-        // under $ LINE CURVE DATA (F1's B13, 2026-12-14). Other curve types are not learnt and are not written out.
+        // A frame's curve, as ETABS 23.2 writes it under $ LINE CURVE DATA: type 1 a circular arc through I, J and a third
+        // point (F1's B13), 2 multilinear and 4 spline (tension 0) through I, the inner points, J (G06a, G06b; 2026-12-14).
+        // A spline whose other fields are not 0 (its tension unlearnt) and other types are not written out.
         void LineCurves()
         {
-            var curved = frames.Where(f => f.Field("Curve") is { Items: { Count: > 6 } c } && c[0].Number == 1 && c[3].Number == 3 && c[4].Items?.Count == 3).ToList();
+            static string? Type(Value c) => c.Items![0].Number switch { 1 => "Circular Curve", 2 => "Multilinear Curve", 4 when c.Items[1].Number == 0 && c.Items[2].Number == 0 => "Spline Curve", _ => null };
+            var curved = frames.Where(f => f.Field("Curve") is { Items: { Count: > 6 } c } cv && Type(cv) is not null && c[3].Number >= 3 && c[4].Items?.Count == c[3].Number).ToList();
             if (curved.Count == 0) return;
             Heading("LINE CURVE DATA");
             foreach (var f in curved)
             {
-                var c = f.Field("Curve")!.Items!;
+                var cv = f.Field("Curve")!;
+                var c = cv.Items!;
+                var n = (int)c[3].Number;
                 string[] head = ["LINECURVEDATA", Q(LineName(f)), Q(Story(f.Field("Story")!.Number))];
-                Line([.. head, "CURVETYPE", Q("Circular Curve"), "NUMCURVEPTS", "3"]);
-                for (var p = 0; p < 3; p++)
+                var type = Type(cv)!;
+                Line([.. head, "CURVETYPE", Q(type), "NUMCURVEPTS", n.ToString(System.Globalization.CultureInfo.InvariantCulture), .. type == "Spline Curve" ? new[] { "TENSION", "0" } : []]);
+                for (var p = 0; p < n; p++)
                     Line([.. head, "POINT", (p + 1).ToString(System.Globalization.CultureInfo.InvariantCulture), "GLOBALX", N(c[4].Items![p].Double), "GLOBALY", N(c[5].Items![p].Double), "GLOBALZ", N(c[6].Items![p].Double)]);
             }
         }

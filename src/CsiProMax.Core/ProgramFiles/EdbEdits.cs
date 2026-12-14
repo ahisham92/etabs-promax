@@ -4227,18 +4227,38 @@ public sealed partial class EdbEdits
     /// its CurveData's type 0 -> 1, point count 2 -> 3, the arc's point after the two ends; nothing else in the record.</summary>
     public void SetFrameCircularCurve(string frame, double x, double y, double z)
     {
+        var ends = FrameCurveEnds(frame);
+        SetFrameCurve(frame, 1, [ends[0], ends[1], [x, y, z]]);
+    }
+
+    /// <summary>The CurveData type numbers ETABS 23.2 saves (F1 circular 1; G06a multilinear 2, G06b spline 4 with tension 0).</summary>
+    public static readonly Dictionary<string, int> CurveTypes = new() { ["Circular Curve"] = 1, ["Multilinear Curve"] = 2, ["Spline Curve"] = 4 };
+
+    double[][] FrameCurveEnds(string frame)
+    {
+        var c = Find(List(ObjectsSection, FrameList, "frames"), FName, frame, "frame", "Frame", 17).Items![FCurve];
+        if (!Is(c, "CurveData", 1) || c.Items![4].Items?.Count != 2) throw Refused($"a curve on frame {frame}, which is not a straight frame of two points");
+        return [.. Enumerable.Range(0, 2).Select(i => new[] { c.Items[4].Items![i].Double, c.Items[5].Items![i].Double, c.Items[6].Items![i].Double })];
+    }
+
+    /// <summary>A straight frame made a curve of a type CurveTypes names, its points as the record keeps them: for a circular
+    /// arc the I end, the J end and the arc's point (F1); for a multilinear or spline curve I, the inner points, J (G06a,
+    /// G06b: B1 through (3000, 500)). Type, point count and the three lists of x, y and z change; nothing else.</summary>
+    public void SetFrameCurve(string frame, int type, IReadOnlyList<double[]> points)
+    {
         var f = Find(List(ObjectsSection, FrameList, "frames"), FName, frame, "frame", "Frame", 17).Items!;
         var curve = f[FCurve];
         if (!Is(curve, "CurveData", 1) || curve.Items![0].Number != 0 || curve.Items[3].Number != 2 || curve.Items[4].Items?.Count != 2)
             throw Refused($"a curve on frame {frame}, which is not a straight frame of two points");
-        curve.Items[0].Number = 1;
-        curve.Items[3].Number = 3;
-        foreach (var (k, v) in new[] { (4, x), (5, y), (6, z) })
+        if (type is not (1 or 2 or 4) || points.Count < 3 || type == 1 && points.Count != 3) throw Refused($"a curve of type {type} through {points.Count} points on frame {frame}");
+        curve.Items[0].Number = type;
+        curve.Items[3].Number = points.Count;
+        for (var axis = 0; axis < 3; axis++)
         {
-            var list = curve.Items[k].Items!;
-            var p = list[^1].Clone();
-            SetDouble(p, v);
-            list.Add(p);
+            var list = curve.Items[4 + axis].Items!;
+            var template = list[0];
+            list.Clear();
+            foreach (var p in points) { var v = template.Clone(); SetDouble(v, p[axis]); list.Add(v); }
         }
         Changed();
     }
