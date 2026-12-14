@@ -616,11 +616,15 @@ public static class PropertyDefs
             var at = list.FindIndex(x => x.Name == name);
             if (at < 0) { list.Add(new LinkDef(name, "LINEAR", [])); at = list.Count - 1; }
             var l = list[at];
+            string? dof = null;
             for (var i = 2; i + 1 < t.Count; i += 2)
             {
                 var k = t[i]; var v = Unquote(t[i + 1]);
                 if (k == "TYPE") list[at] = l = l with { Type = v };
-                else if (k == "DOF" && LinkDofs.Contains(v) && !l.Dofs.ContainsKey(v)) l.Dofs[v] = (0, 0);
+                else if (k == "DOF" && LinkDofs.Contains(v)) { dof = v; if (!l.Dofs.ContainsKey(v)) l.Dofs[v] = (0, 0); }
+                // ETABS's own line for a nonlinear type's direction: DOF "U1" KE 10000 CE 2 (its effective stiffness and damping).
+                else if (k == "KE" && dof is not null && TryNumber(v, out var ke)) l.Dofs[dof] = (ke, l.Dofs.GetValueOrDefault(dof).Damp);
+                else if (k == "CE" && dof is not null && TryNumber(v, out var ce)) l.Dofs[dof] = (l.Dofs.GetValueOrDefault(dof).Stiff, ce);
                 else if (k.Length == 7 && k.EndsWith("STIFF", StringComparison.Ordinal) && LinkDofs.Contains(k[..2]) && TryNumber(v, out var st)) l.Dofs[k[..2]] = (st, l.Dofs.GetValueOrDefault(k[..2]).Damp);
                 else if (k.Length == 6 && k.EndsWith("DAMP", StringComparison.Ordinal) && LinkDofs.Contains(k[..2]) && TryNumber(v, out var dm)) l.Dofs[k[..2]] = (l.Dofs.GetValueOrDefault(k[..2]).Stiff, dm);
             }
@@ -664,6 +668,60 @@ public static class PropertyDefs
             if (dofs[k].Damp > 0) lines.Add("  " + Line(["LINKPROP", Quote(name), k + "DAMP", Number(dofs[k].Damp)]));
         }
         raw.Lines.InsertRange(at < 0 ? raw.Lines.Count : Math.Min(at, raw.Lines.Count), lines);
+    }
+
+    /// <summary>
+    /// The link lines as ETABS reads them: a nonlinear type's effective stiffness and damping on its direction's line,
+    /// DOF "U1" KE 10000 CE 2, as ETABS writes it. ETABS 20.0.0 read U1STIFF for a friction isolator as no stiffness at
+    /// all (KE 0), and then could not build the analysis model, so the analysis never started (Engine run on Ehab's PC,
+    /// 2026-12-14). A linear link keeps U1STIFF and U1DAMP, ETABS's own words for it.
+    /// </summary>
+    public static List<string> LinksForEtabs(IReadOnlyList<string> lines)
+    {
+        var types = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var line in lines)
+            if (Tokenize(line) is { Count: >= 4 } t && t[0] == "LINKPROP" && t[2] == "TYPE") types[Unquote(t[1])] = Unquote(t[3]);
+        bool Nonlinear(string name) => types.TryGetValue(name, out var ty) && !ty.Equals("LINEAR", StringComparison.OrdinalIgnoreCase);
+        // Each nonlinear link's effective values by direction, taken from its STIFF and DAMP lines.
+        var values = new Dictionary<(string, string), (string? Ke, string? Ce)>();
+        foreach (var line in lines)
+        {
+            if (Tokenize(line) is not { Count: 4 } t || t[0] != "LINKPROP" || !Nonlinear(Unquote(t[1]))) continue;
+            var (name, key) = (Unquote(t[1]), t[2]);
+            if (key.Length == 7 && key.EndsWith("STIFF", StringComparison.Ordinal) && LinkDofs.Contains(key[..2])) values[(name, key[..2])] = (t[3], values.GetValueOrDefault((name, key[..2])).Ce);
+            else if (key.Length == 6 && key.EndsWith("DAMP", StringComparison.Ordinal) && LinkDofs.Contains(key[..2])) values[(name, key[..2])] = (values.GetValueOrDefault((name, key[..2])).Ke, t[3]);
+        }
+        if (values.Count == 0) return [.. lines];
+        var done = new HashSet<(string, string)>();
+        var output = new List<string>();
+        foreach (var line in lines)
+        {
+            var t = Tokenize(line);
+            if (t.Count == 4 && t[0] == "LINKPROP" && values.ContainsKey((Unquote(t[1]), t[2].Length >= 2 ? t[2][..2] : "")) && (t[2].EndsWith("STIFF", StringComparison.Ordinal) || t[2].EndsWith("DAMP", StringComparison.Ordinal)))
+            {
+                // The value goes on its direction's line; a direction with no DOF line of its own gets one here.
+                var key = (Unquote(t[1]), t[2][..2]);
+                if (done.Add(key)) output.Add(DofLine(key.Item1, key.Item2, []));
+                continue;
+            }
+            if (t.Count >= 4 && t[0] == "LINKPROP" && t[2] == "DOF" && values.ContainsKey((Unquote(t[1]), Unquote(t[3]))) && !t.Contains("FIXED") && !t.Contains("KE"))
+            {
+                var key = (Unquote(t[1]), Unquote(t[3]));
+                if (done.Add(key)) output.Add(DofLine(key.Item1, key.Item2, t.Skip(4).ToList()));
+                continue;
+            }
+            output.Add(line);
+        }
+        return output;
+
+        string DofLine(string name, string dof, List<string> rest)
+        {
+            var (ke, ce) = values[(name, dof)];
+            var words = new List<string> { "LINKPROP", Quote(name), "DOF", Quote(dof) };
+            if (ke is not null) words.AddRange(["KE", ke]);
+            if (ce is not null) words.AddRange(["CE", ce]);
+            return "  " + Line([.. words, .. rest]);
+        }
     }
 
     public static void DeleteLink(StructuralModel m, string name)
