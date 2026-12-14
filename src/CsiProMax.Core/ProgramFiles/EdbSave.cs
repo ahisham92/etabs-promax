@@ -116,6 +116,7 @@ public static partial class EdbSave
         RowPatterns(target);
         HingesInFile(file, before, target);
         LoadSetLines(target);
+        var wallReverses = WallReverses(file, before, target, names); // Reverse Wall Local 3 Axis (G03, E6)
         refused.AddRange(TableRowRefusals(before, target));
         refused.AddRange(GeometryRefusals(before, target));
         // Joint constraints and moving loads are SAP2000's own (kept while the model was made for it): no ETABS input.
@@ -228,6 +229,9 @@ public static partial class EdbSave
                 before = WithTables(E2kReader.Read(movedText), before);
             }
         }
+        // A story's joint moved with the wall corner, beams and column top on it (G02b, ETABS 23.2 Ultimate 2026-12-14).
+        var storyJointMoves = new List<StoryJointMove>();
+        if (!file.Program.StartsWith("SAFE", StringComparison.Ordinal)) (before, storyJointMoves) = StoryJointMoves(before, planned, names);
         // Beams reversed (reverse_frames, Edit > Edit Frames > Reverse Frame Connectivity): the file's own model is read as
         // after the reverse, and the reverses go first (EdbEdits.ReverseFrame, ETABS 23.2's saves X01 and X02).
         var reverses = Reverses(file, before, planned, names, refused);
@@ -334,6 +338,13 @@ public static partial class EdbSave
             plan.Insert(0, (what, move));
             edits.Insert(0, what);
         }
+        foreach (var m in Enumerable.Reverse(storyJointMoves))
+        {
+            var what = $"move joint {m.From} at {m.Story} to {N(m.X)} {N(m.Y)} as point {m.To} with {string.Join(", ", m.Frames.Select(f => f.Key + " -> " + f.Value).Concat(m.Walls))}";
+            var labels = m.Frames.ToDictionary(f => names.Frames[(f.Value, m.Story)], f => f.Value);
+            plan.Insert(0, (what, e => e.MoveStoryJoint(m.Joint, m.X, m.Y, m.To, labels, m.Walls[0])));
+            edits.Insert(0, what);
+        }
         foreach (var (label, end, point, stories) in Enumerable.Reverse(endMoves))
         {
             var what = $"move end {(end == 0 ? "I" : "J")} of plan line {label} to point {point}";
@@ -360,6 +371,7 @@ public static partial class EdbSave
             plan.Insert(0, (what, e => { e.NewLabel = r.To; e.ReverseFrame(unique); e.NewLabel = null; }));
             edits.Insert(0, what);
         }
+        WallReversePlan(wallReverses, plan, edits);
         if (lineStandIns.Count + areaStandIns.Count > 0)
         {
             var (ls, ars) = (lineStandIns.ToDictionary(x => x.Value, x => x.Key), areaStandIns.ToDictionary(x => x.Value, x => x.Key));
@@ -406,6 +418,7 @@ public static partial class EdbSave
             }
         }
         if (refused.Count > 0) return new Result(false, edits, refused);
+        WallReverseLabels(wallReverses, target);
         var bytes = model.Write();
 
         // The proof: the written file, read back, is the Engine's model.

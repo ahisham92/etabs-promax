@@ -36,9 +36,14 @@ public static partial class SdbSave
             var sap = LateralCodes.Sap2000.GetValueOrDefault(d.Kind + "|" + d.Code);
             if (sap is null) { list.Add((what, null, $"{what} is not one SAP2000 26.3 has")); continue; }
             var why = new List<string>();
-            if (kind == "wind" && d.Code is "ASCE 7-16" or "ASCE 7-10" && Wind(d, why) is { } wind)
+            if (kind == "wind" && d.Code is "ASCE 7-16" or "ASCE 7-10" or "ASCE 7-05" && Wind(d, why) is { } wind)
             {
                 list.Add((what + ", as SAP2000's own auto wind load", e => e.SetAutoWindAsce7(p.Name, wind), null));
+                continue;
+            }
+            if (kind == "wind" && sap is "Eurocode1 2005" or "IS875-1987" or "IS 875-2015" && OtherWind(d, sap, why) is { } other)
+            {
+                list.Add((what + ", as SAP2000's own auto wind load", e => e.SetAutoWindOther(p.Name, other), null));
                 continue;
             }
             if (kind == "seismic" && d.Code == "ASCE 7-16" && Seismic(d, why) is { } seismic)
@@ -94,6 +99,32 @@ public static partial class SdbSave
         // ASCE 7-10's record is ASCE 7-16's (AutoWind@14, the same table fields): sap-vars x007 against x001, the same
         // table import of each, differ only in the code's number and word, so every value goes where 7-16's does (Ehab 2026-12-07).
         return values;
+    }
+
+    /// <summary>Eurocode 1 2005 or IS 875 wind in SAP2000's words (P12 and P14, 2026-12-14), or null with each value those
+    /// saves did not place named in <paramref name="why"/>. SAP2000 keeps the speed in m/s.</summary>
+    static SdbEdits.SdbWindOther? OtherWind(LateralDef d, string sap, List<string> why)
+    {
+        double Need(string key) { if (Number(d, key) is { } v) return v; why.Add($"{key} {Value(d, key)} (not a number)"); return 0; }
+        if (Value(d, "Width").Length > 0) why.Add($"the exposure width {Value(d, "Width")} (the saves kept SAP2000's width from the diaphragms)");
+        foreach (var key in new[] { "TopStory", "BottomStory" }) if (Value(d, key).Length > 0) why.Add($"{key} {Value(d, key)} (the saves kept SAP2000's own top and bottom)");
+        var speed = Number(d, "Speed");
+        double? ms = speed is not { } s ? null : Value(d, "SpeedUnit").ToLowerInvariant() switch { "m/s" => s, "km/h" => s / 3.6, "mph" => s * 0.44704, _ => null };
+        if (ms is null) why.Add($"the wind speed {Value(d, "Speed")} {Value(d, "SpeedUnit")}");
+        double angle = Need("Angle"), cpw = Need("Cpw"), cpl = Need("Cpl");
+        if (sap == "Eurocode1 2005")
+        {
+            var terrain = Value(d, "Terrain").Trim().ToUpperInvariant() switch { "II" => 2, "III" => 3, _ => 0 };
+            if (terrain == 0) why.Add($"terrain {Value(d, "Terrain")} (P14 showed II and III: a save with another terrain is missing)");
+            double co = Need("Co"), cscd = Need("CsCd"), rho = Need("Rho");
+            return why.Count > 0 ? null : new(sap, angle, cpw, cpl, ms!.Value, terrain, Orography: co, Density: rho, Structural: cscd);
+        }
+        var category = Value(d, "Category").Trim() switch { "2" => 2, "3" => 3, _ => 0 };
+        if (category == 0) why.Add($"terrain category {Value(d, "Category")} (P14 showed 2 and 3: a save with another category is missing)");
+        double k1 = Need("k1"), k3 = Need("k3");
+        // IS 875-2015's importance factor (k4) kept SAP2000's 1.15 in P12 and P14; its place is not shown. IS875-1987 has none.
+        if (sap == "IS 875-2015" && Number(d, "k4") is var k4 && (k4 is null || Math.Abs(k4.Value - 1.15) > 1e-9)) why.Add($"k4 {Value(d, "k4")} (SAP2000's importance factor: the saves kept 1.15, a save with another is missing)");
+        return why.Count > 0 ? null : new(sap, angle, cpw, cpl, ms!.Value, category, K1: k1, K3: k3);
     }
 
     /// <summary>ASCE 7-16 seismic in SAP2000's words, or null with each value no save shows named. Every save (sap-cmd2

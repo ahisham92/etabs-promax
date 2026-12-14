@@ -1,3 +1,4 @@
+using CsiProMax.E2k;
 using CsiProMax.ProgramFiles;
 using CsiProMax.Model;
 
@@ -209,8 +210,8 @@ static class EdbTonightAreasTests
             });
         var vd02b = Path.Combine(root, "..", "verify", "demcbl", "VD02-spandrel.EDB");
         if (File.Exists(vd02b) && File.Exists(Path.Combine(root, "G06", "G06b.EDB")))
-            foreach (var (type, extra, save) in new[] { ("Multilinear Curve", Array.Empty<string>(), "G06a"), ("Spline Curve", new[] { "TENSION", "0" }, "G06b") })
-                yield return ($"edb save: beam B1 made a {type} through (3000, 500) is {save}'s record (ETABS 23.2 Ultimate, 2026-12-14)", () =>
+            foreach (var (type, extra, save) in new[] { ("Multilinear Curve", Array.Empty<string>(), "G06a"), ("Spline Curve", new[] { "TENSION", "0" }, "G06b"), ("Bezier Curve", Array.Empty<string>(), "G06c") })
+                yield return ($"edb save: beam B1 made a {type} {(save == "G06c" ? "with control points (2000, 500) (4000, 500)" : "through (3000, 500)")} is {save}'s record (ETABS 23.2 Ultimate, 2026-12-14)", () =>
                 {
                     var copy = Path.Combine(Path.GetTempPath(), "cpm-cv-" + Guid.NewGuid().ToString("N") + ".EDB");
                     File.Copy(vd02b, copy);
@@ -218,7 +219,8 @@ static class EdbTonightAreasTests
                     {
                         var m = EdbSave.Open(copy);
                         var z = m.Elevation(m.StoryIndex("Story2"));
-                        (m.Curves ??= []).Add(new CurveData { Kind = "line", Label = "B1", Story = "Story2", Type = type, Extra = [.. extra], Points = [[0, 0, z], [3000, 500, z], [6000, 0, z]] });
+                        (m.Curves ??= []).Add(new CurveData { Kind = "line", Label = "B1", Story = "Story2", Type = type, Extra = [.. extra],
+                            Points = save == "G06c" ? [[0, 0, z], [2000, 500, z], [4000, 500, z], [6000, 0, z]] : [[0, 0, z], [3000, 500, z], [6000, 0, z]] });
                         var r = EdbSave.Save(copy, m, copy + ".1.EDB");
                         if (!r.Written) throw new Exception("not written: " + string.Join(" | ", r.Refused));
                         Value Curve(string f) => ProgramModel.ReadOnly(ProgramFile.Read(f)).Section(4).Items![1].Items!.Single(x => x.Field("Curve")!.Items![0].Number != 0).Field("Curve")!;
@@ -245,6 +247,67 @@ static class EdbTonightAreasTests
                 }
                 finally { File.Delete(copy); File.Delete(copy + ".1.EDB"); }
             });
+    }
+
+    /// <summary>G02b (ETABS 23.2 Ultimate, 2026-12-14): a wall's top corner moved +500 X where beams and a column met.</summary>
+    public static IEnumerable<(string, Action)> JointMove()
+    {
+        if (Environment.GetEnvironmentVariable("CPM_TONIGHT") is not { Length: > 0 } root || !File.Exists(Path.Combine(root, "G02", "G02b.EDB"))) yield break;
+        yield return ("edb edits: a story's joint moved with its beams, column and wall is G02b's records (ETABS 23.2 Ultimate, 2026-12-14)", () =>
+        {
+            ProgramModel Read(string e) => ProgramModel.ReadOnly(ProgramFile.Read(Path.Combine(root, "G02", e + ".EDB")));
+            var (o, t) = (Read("G02a"), Read("G02b"));
+            var joint = o.Section(4).Items![0].Items![23].Items![0].Text;
+            new EdbEdits(o).MoveStoryJoint(joint, 6500, 12000, "10", new Dictionary<string, string>(), "W2");
+            var d = new List<string>();
+            void Cmp(string where, Value a, Value b)
+            {
+                if (a.Name is "Guid" || where.EndsWith("/0") && a.Kind == RecordLayouts.Kind.Text && a.Text.Length == 36) return;
+                if (a.Items is { } x && b.Items is { } y)
+                {
+                    if (x.Count != y.Count) { d.Add($"{where}: {x.Count} / {y.Count} items"); return; }
+                    for (var k = 0; k < x.Count; k++) Cmp($"{where}/{k}", x[k], y[k]);
+                    return;
+                }
+                if (a.Kind is RecordLayouts.Kind.Double && b.Kind is RecordLayouts.Kind.Double)
+                {
+                    if (Math.Abs(a.Double - b.Double) > 1e-13 * Math.Max(1, Math.Abs(b.Double))) d.Add($"{where}: {a.Double:R} / {b.Double:R}");
+                    return;
+                }
+                if (!a.Bytes.AsSpan().SequenceEqual(b.Bytes) || (a.Items is null) != (b.Items is null)) d.Add($"{where}: {Show(a)} / {Show(b)}");
+            }
+            foreach (var k in new[] { 0, 1, 2, 3, 6 }) Cmp($"bays {k}", o.Section(3).Items![k], t.Section(3).Items![k]);
+            foreach (var k in new[] { 0, 1, 2 }) Cmp($"objects {k}", o.Section(4).Items![k], t.Section(4).Items![k]);
+            if (d.Count > 0) throw new Exception(string.Join("\n", d.Take(40)));
+        });
+
+        yield return ("edb save: a shared wall corner moved is G02b's model (ETABS 23.2 Ultimate, 2026-12-14)", () =>
+        {
+            var copy = Path.Combine(Path.GetTempPath(), "cpm-g02-" + Guid.NewGuid().ToString("N") + ".EDB");
+            File.Copy(Path.Combine(root, "G02", "G02a.EDB"), copy);
+            try
+            {
+                var m = EdbSave.Open(copy);
+                var p10 = m.PointAt(6500, 12000).Name;
+                // Story2's beams on joint 6 go onto new bays to the new point (Story1 keeps B5, B6, B10).
+                foreach (var (old, nu) in new[] { ("B5", "B13"), ("B6", "B14"), ("B10", "B15") })
+                {
+                    var w = m.Lines.Single(l => l.Label == old);
+                    m.Lines.Add(new LineObject { Label = nu, Kind = LineKind.Beam, PointI = w.PointI == "6" ? p10 : w.PointI, PointJ = w.PointJ == "6" ? p10 : w.PointJ, Extra = [.. w.Extra] });
+                    m.LineAssigns.Single(a => a.Label == old && a.Story == "Story2").Label = nu;
+                }
+                var c = m.Lines.Single(l => l.Label == "C6");
+                m.Lines.Add(new LineObject { Label = "D1", Kind = LineKind.Brace, PointI = "6", PointJ = p10, StoriesBelowI = 1, Extra = [.. c.Extra] });
+                m.LineAssigns.Single(a => a.Label == "C6" && a.Story == "Story2").Label = "D1";
+                var wall = m.Areas.Single(a => a.Label == "W1");
+                wall.PointNames[2] = p10;
+                var r = EdbSave.Save(copy, m, copy + ".1.EDB");
+                if (!r.Written) throw new Exception("not written: " + string.Join(" | ", r.Refused));
+                if (!r.Edits.Any(e => e.StartsWith("move joint 6 at Story2", StringComparison.Ordinal))) throw new Exception("written without the joint move: " + string.Join(" | ", r.Edits));
+                if (Environment.GetEnvironmentVariable("CPM_KEEP_G02") is { Length: > 0 } keep) File.Copy(copy + ".1.EDB", keep, true);
+            }
+            finally { foreach (var f in Directory.GetFiles(Path.GetTempPath(), Path.GetFileName(copy) + "*")) File.Delete(f); }
+        });
     }
 
     static string Show(Value v) => v.Items is { } l ? "[" + string.Join(",", l.Take(12).Select(Show)) + (l.Count > 12 ? ",.." : "") + "]" : v.Kind is RecordLayouts.Kind.Double or RecordLayouts.Kind.Single ? v.Double.ToString("R") : v.Kind == RecordLayouts.Kind.Text ? v.Text : v.Number.ToString();
