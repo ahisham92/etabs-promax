@@ -1055,6 +1055,15 @@ public static class ModelerFieldSteps
         ctx.Tool("write_export_file", $$"""{"path":{{Q(obj)}},"text":"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n"}""", a =>
             FieldContext.Expect(File.Exists(obj) && File.ReadAllText(obj).Contains("f 1 2 3", StringComparison.Ordinal), "the .obj was not written: " + a.ToJsonString()), "tool write_export_file writes the page's geometry file");
         ctx.Refused("write_export_file", $$"""{"path":{{Q(Path.Combine(ctx.Folder, "CPM export check.exe"))}},"text":"x"}""", "writes only", "tool write_export_file says no to a file type it does not write");
+        // File > Create Report: Export Report to Word, and the report's XML contents file written and read back.
+        var docx = Path.Combine(ctx.Folder, "CPM export check report.docx");
+        ctx.Tool("write_report_file", $$"""{"path":{{Q(docx)}},"format":"word","title":"Project Report","content":"# 1 Structure Data\n\n| Story | Height |\n| --- | --- |\n| Story1 | 3 |"}""", a =>
+            FieldContext.Expect(File.Exists(docx) && new FileInfo(docx).Length > 1000, "the Word file was not written: " + a.ToJsonString()), "tool write_report_file writes the report to Word");
+        var contents = Path.Combine(ctx.Folder, "CPM export check report.xml");
+        ctx.Tool("write_report_file", $$"""{"path":{{Q(contents)}},"format":"xml","content":"<ReportContents Name=\"User Report 1\"><Item Name=\"Definitions/Loads/Load Patterns\" Include=\"Yes\"/></ReportContents>"}""", a =>
+            FieldContext.Expect(File.Exists(contents), "the contents file was not written: " + a.ToJsonString()), "tool write_report_file writes the report's XML contents file");
+        ctx.Tool("read_report_contents", $$"""{"path":{{Q(contents)}}}""", a =>
+            FieldContext.Expect((a["text"]?.GetValue<string>() ?? "").Contains("User Report 1", StringComparison.Ordinal), "the contents file did not read back: " + a.ToJsonString()), "tool read_report_contents reads the contents file back");
     }
 
     private static void Tables(FieldContext ctx, OfflineEtabs modeler)
