@@ -408,7 +408,8 @@ public sealed partial class EdbEdits
     /// y = 6 m breaks at 2 and 4 m from the opening at y 2-4 m). Each part is split into equal parts no longer than
     /// 750. Each station has two cuts 4 before and after it, across the strip's width there. An end without a column is
     /// kept as N06 kept its ends (start mark 3, end mark 4 numbered as a support). What the series did not show is
-    /// refused: a column within the strip's width off its line, a wall corner or a beam crossing inside it.</summary>
+    /// refused: a column within the strip's width off its line or a wall corner inside it. A beam crossing it is a
+    /// break of mark 4 numbered as a support (N06).</summary>
     (List<Value> Stations, double Spacing) StripStations(long story, double x1, double y1, double x2, double y2, double z, double length, double width, double endWidth, List<Value> joints)
     {
         double ux = (x2 - x1) / length, uy = (y2 - y1) / length;
@@ -420,6 +421,7 @@ public sealed partial class EdbEdits
         var tolerance = OnLine * Math.Max(1, length);
 
         var supports = new List<double>();
+        var crossings = new List<double>();
         foreach (var frame in List(ObjectsSection, FrameList, "frames"))
         {
             var ff = frame.Items!;
@@ -442,7 +444,11 @@ public sealed partial class EdbEdits
                 if (Math.Abs(c0) > tolerance && Math.Abs(c1) > tolerance && Math.Sign(c0) != Math.Sign(c1))
                 {
                     var t = Along(ends[0]) + (Along(ends[1]) - Along(ends[0])) * c0 / (c0 - c1);
-                    if (t > tolerance && t < length - tolerance) throw Refused("a strip that a beam crosses; the series' beams met it at columns");
+                    // ETABS breaks the strip there as at an end of its own: mark 4, numbered as a support (N06 on the
+                    // run copy, 2026-12-05: B591, B606, B36, B10 and B73 of its level cross it at 4.7409, 18.3196,
+                    // 30.2208, 32.1672 and 90.7092 m, each a station of mark 4; define_strip refused this in the 0.4.115
+                    // every-command test).
+                    if (t > tolerance && t < length - tolerance) crossings.Add(t);
                 }
             }
         }
@@ -484,7 +490,7 @@ public sealed partial class EdbEdits
         }
 
         // Break points in order, a support winning over a corner at the same place.
-        var breaks = supports.Select(t => (t, mark: MarkSupport)).Concat(corners)
+        var breaks = supports.Select(t => (t, mark: MarkSupport)).Concat(crossings.Select(t => (t, mark: MarkFreeEnd))).Concat(corners)
             .OrderBy(p => p.t).ThenByDescending(p => p.mark).ToList();
         var points = new List<(double t, int mark)>();
         foreach (var p in breaks)
