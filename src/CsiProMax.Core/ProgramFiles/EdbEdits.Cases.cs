@@ -114,6 +114,36 @@ public sealed partial class EdbEdits
     public void AddCombination(string name, IReadOnlyList<(string Name, bool Combo, double Scale)> loads, bool envelope) =>
         AddCombination(name, loads, envelope ? EnvelopeCombo : LinearAddCombo);
 
+    /// <summary>
+    /// Adds a Modal - Eigen case to SAFE 20.1's own file, as SAFE 20.1 saved its own (LoadCases.ModalEigen.SetCase on
+    /// safe20-RC-PN-asis, Ehab's PC, 2026-12-14): the record is the file's Modal - Eigen case (type 6) with a new name and
+    /// GUID, field 8 (initial conditions) 0, field 16 0, its run state and fields 54 and 55 0, and its place as the case
+    /// index; its solution control (modes) the same. Only the modes the file's case has are written; others are refused.
+    /// </summary>
+    public void AddModalEigenCase(string name, int maxModes, int minModes, bool preset = false)
+    {
+        if (!IsSafe20) throw Refused($"a Modal - Eigen case in {Model.File.Program.Trim()}'s own file (learnt for SAFE 20.1 only)");
+        var cases = List(LoadsSection, LoadCaseList, "load cases");
+        Unique(cases, 0, name, "load case");
+        var template = cases.FirstOrDefault(c => Is(c, "LoadCase", 13) && c.Field("Type")!.Number == 6) ?? throw NoTemplate("a Modal - Eigen case");
+        var control = template.Items!.FirstOrDefault(v => v.Class == "SolutionControl");
+        if (control?.Items is not { Count: > 1 } modes || modes[0].Number != maxModes || modes[1].Number != minModes)
+            throw Refused($"a Modal - Eigen case of {maxModes} to {minModes} modes; the file's own has {control?.Items?[0].Number} to {control?.Items?[1].Number}");
+        var loadCase = template.Clone();
+        var c = loadCase.Items!;
+        SetText(c[0], name);
+        SetText(c[1], Guid.NewGuid().ToString("D"));
+        // Initial conditions: 0 (NONE) as SAFE 20.1's API case, -1 (PRESET) as the file's own Modal case keeps it.
+        c[8].Number = preset ? -1 : 0;
+        if (!preset) SetDouble(c[16], 0);
+        loadCase.Field("RunState")!.Number = 0;
+        c[54].Number = 0;
+        c[55].Number = 0;
+        loadCase.Field("CaseIndex")!.Number = cases.Count;
+        cases.Add(loadCase);
+        Changed();
+    }
+
     /// <summary>The combination types as the file keeps them (Combo field 4): SAFE 20.1's own saves of one combination of
     /// each type through its API (RespCombo.Add 0 to 3, Ehab's PC, 2026-12-14) read 0 Linear Add, 1 Envelope, 2 Absolute
     /// Add, 3 SRSS, and differ from the linear add in that field only.</summary>
