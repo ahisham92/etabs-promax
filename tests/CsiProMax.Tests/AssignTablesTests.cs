@@ -260,7 +260,7 @@ static class AssignTablesTests
             });
             var text = S2kWriter.Write(m, "ortho.s2k").Text;
             Check(System.Text.RegularExpressions.Regex.IsMatch(text, @"Material=CPM-ORTHO\s+Type=Concrete\s[^\n]*SymType=Orthotropic"), "the General row says Orthotropic: " + string.Join(" | ", text.Split('\n').Where(l => l.Contains("CPM-ORTHO"))));
-            Check(System.Text.RegularExpressions.Regex.IsMatch(text, @"Material=CPM-ORTHO\s+UnitWeight=\S+\s+UnitMass=\S+\s+E1=30000000\s+E2=20000000\s+E3=10000000\s+G12=9000000\s+G13=5000000\s+G23=4000000\s+U12=0.2\s+U13=0.15\s+U23=0.1\s+A1=1E-05\s+A2=2E-05\s+A3=3E-05"), "the directional values in Basic Mechanical Properties: " + string.Join(" | ", text.Split('\n').Where(l => l.Contains("CPM-ORTHO"))));
+            Check(System.Text.RegularExpressions.Regex.IsMatch(text, @"Material=CPM-ORTHO\s+UnitWeight=\S+\s+UnitMass=\S+\s+E1=30000000\s+E2=20000000\s+E3=10000000\s+G12=9000000\s+G13=5000000\s+G23=4000000\s+U12=0.2\s+U13=0.15\s+U23=0.1\s+A1=0.00001\s+A2=0.00002\s+A3=0.00003"), "the directional values in Basic Mechanical Properties: " + string.Join(" | ", text.Split('\n').Where(l => l.Contains("CPM-ORTHO"))));
             var back = S2kReader.Read(text, "Ortho").Model;
             var write2 = S2kWriter.Write(back, "ortho2.s2k").Text;
             Check(write2.Contains("SymType=Orthotropic") && write2.Contains("E3=10000000") && write2.Contains("A3=0.00003"), "read back and written again, still orthotropic with its values");
