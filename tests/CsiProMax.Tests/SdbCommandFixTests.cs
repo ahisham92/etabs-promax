@@ -9,7 +9,7 @@ using CsiProMax.CsiTables;
 /// <summary>
 /// Fixes for the SAP2000 failures of the 0.4.115 every-command test on the pile model P01 and D19011 (Ahmed 2026-12-14
 /// "Yes"): ETABS's and SAFE's slab objects hidden on a SAP2000 model, a changed mass source written into the .SDB, a
-/// foundation property refused by name instead of lost, and align_joints no longer making a point where no joint was.
+/// foundation property written where SAP2000's saves show it and refused by name where not, and align_joints no longer making a point where no joint was.
 /// The .SDB tests run on the real model named by CPM_SAP_BUTTONS (first file), and are skipped without it.
 /// </summary>
 static class SdbCommandFixTests
@@ -48,17 +48,24 @@ static class SdbCommandFixTests
             }
         });
 
-        yield return ("sdb commands: a foundation property on a model opened from a .SDB is refused by name, not kept where the .SDB loses it", () =>
+        yield return ("sdb commands: a foundation property on a model opened from a .SDB is kept for the save where SAP2000 26.3's saves show it, refused by name where they do not", () =>
         {
             var link = Sap();
             link.Model.OpenedFrom = new OpenedFromFile { Path = Path.Combine(Path.GetTempPath(), "cpm-none.sdb"), WrittenUtc = DateTime.UtcNow };
-            var why = Refusal(link, "sap_foundation_properties", """{"set":{"name":"F1","type":"Isolated Footing","lx":2,"ly":2,"t":0.6}}""");
-            Check(why.Contains("not written into cpm-none.sdb", StringComparison.Ordinal), why);
-            Check(SapFoundations.Properties(link.Model).Count == 0, "the property was kept in the Engine's model");
-            // Listing them still answers, and a model not from a .SDB keeps them as before.
+            // A field part 3 never changed (the mesh size) is refused, naming the save it needs, and nothing is kept.
+            var why = Refusal(link, "sap_foundation_properties", """{"set":{"name":"F1","type":"Isolated Footing","lx":2,"ly":2,"t":0.6,"mesh_size":0.5}}""");
+            Check(why.Contains("Not written into cpm-none.sdb", StringComparison.Ordinal) && why.Contains("Max Mesh Size", StringComparison.Ordinal) && why.Contains("save of a property with it changed is needed", StringComparison.Ordinal), why);
+            Check(SapFoundations.Properties(link.Model).Count == 0, "the refused property was kept in the Engine's model");
+            // The sizes, thickness and Ks the saves did change are kept, for the save to write (SdbEdits.AddFoundationProperty).
+            HandModel.Tools["sap_foundation_properties"].Invoke(JsonDocument.Parse("""{"set":{"name":"F1","type":"Isolated Footing","lx":2,"ly":2,"t":0.6,"layers":[[2,25000,0.1],[2,36000,0.1]]}}""").RootElement, link);
+            Check(SapFoundations.Properties(link.Model).Count == 1, "the property the saves show was not kept");
+            // Changing it is refused: no save shows a property changed.
+            why = Refusal(link, "sap_foundation_properties", """{"set":{"name":"F1","type":"Isolated Footing","lx":3,"ly":2,"t":0.6}}""");
+            Check(why.Contains("not changed in cpm-none.sdb", StringComparison.Ordinal), why);
+            // Listing them still answers, and a model not from a .SDB keeps any values as before.
             HandModel.Tools["sap_foundation_properties"].Invoke(JsonDocument.Parse("{}").RootElement, link);
             var plain = Sap();
-            HandModel.Tools["sap_foundation_properties"].Invoke(JsonDocument.Parse("""{"set":{"name":"F1","type":"Isolated Footing","lx":2,"ly":2,"t":0.6}}""").RootElement, plain);
+            HandModel.Tools["sap_foundation_properties"].Invoke(JsonDocument.Parse("""{"set":{"name":"F1","type":"Isolated Footing","lx":2,"ly":2,"t":0.6,"mesh_size":0.5}}""").RootElement, plain);
             Check(SapFoundations.Properties(plain.Model).Count == 1, "a model not from a .SDB lost its property");
         });
 

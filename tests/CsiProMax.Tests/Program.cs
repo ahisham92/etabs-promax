@@ -1258,6 +1258,7 @@ foreach (var (name, body) in SdbModelTests.All()) Test(name, body);
 foreach (var (name, body) in SdbEditsTests.All()) Test(name, body);
 foreach (var (name, body) in SdbCommandCaptureTests.All()) Test(name, body);
 foreach (var (name, body) in SdbSolidTests.All()) Test(name, body);
+foreach (var (name, body) in SdbFoundationTests.All()) Test(name, body);
 foreach (var (name, body) in SdbKindCaptureTests.All()) Test(name, body);
 foreach (var (name, body) in SdbCurveTests.All()) Test(name, body);
 
