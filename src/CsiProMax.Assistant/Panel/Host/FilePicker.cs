@@ -29,6 +29,16 @@ internal static class FilePicker
         return f.Split('|').Length % 2 == 0 && f.Length > 0 ? f : "All files|*.*";
     }
 
+    /// <summary>The file type the picker shows first, counted from 1 as Windows counts them ("index"; ETABS's Open
+    /// Strudl/Staad Input File starts on its third type, picture 69b, 2026-11-28). 1 when not given or not in the list.</summary>
+    public static int FilterIndex(JsonNode? request)
+    {
+        var count = Filter(request).Split('|').Length / 2;
+        int i;
+        try { i = request?["index"]?.GetValue<int>() ?? 1; } catch (Exception ex) when (ex is InvalidOperationException or FormatException) { i = 1; }
+        return i >= 1 && i <= count ? i : 1;
+    }
+
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     public static async Task<JsonObject> ShowAsync(byte[] body)
     {
@@ -70,7 +80,7 @@ internal static class FilePicker
             }
             default:
             {
-                var d = new Microsoft.Win32.OpenFileDialog { Title = title ?? "Open", Filter = Filter(request), InitialDirectory = folder, CheckFileExists = true, Multiselect = false };
+                var d = new Microsoft.Win32.OpenFileDialog { Title = title ?? "Open", Filter = Filter(request), FilterIndex = FilterIndex(request), InitialDirectory = folder, CheckFileExists = true, Multiselect = false };
                 path = (owner is null ? d.ShowDialog() : d.ShowDialog(owner)) == true ? d.FileName : null;
                 break;
             }

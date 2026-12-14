@@ -37,7 +37,7 @@ public static class LiveBridge
     private static readonly HashSet<string> EngineOnly = new(StringComparer.Ordinal)
     {
         "new_model", "set_model_program", "set_display_units", "open_model_file", "save_model_as",
-        "export_tables_excel", "import_tables_excel", "model_tables", "edit_model_text", "model_text",
+        "export_tables_excel", "import_tables_excel", "import_tables_file", "model_tables", "edit_model_text", "model_text",
     };
 
     /// <summary>The Engine tools the chat gets in <paramref name="program"/>, each wrapped by this link, leaving out a
