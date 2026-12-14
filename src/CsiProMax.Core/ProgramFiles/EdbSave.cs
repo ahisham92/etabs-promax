@@ -808,7 +808,11 @@ public static partial class EdbSave
     static readonly System.Text.RegularExpressions.Regex Safe20DerivedStep = new(
         @"^add (stiff|ribbed|waffle) slab property |^add rebar size |^add diaphragm |^add section cut |^add function |^mass source |^delete (shell property|material) "
         + @"|^add (nonlinear static|hyperstatic) case |^convert combination |^load case .+: (do not run|run)$|^joint [^ ]+ at [^:]+$|^new area .+ at .+: wall opening in |^new null line |^slab line release on "
-        + @"|^add grid line |^add story |^rename story |^joint .+: free$|^frame .+: (angle|cardinal point|end offsets|temperature) |^group .+: [0-9]+ member\(s\) (added|taken out)$|^joint .+: ground displacement in ",
+        + @"|^add grid line |^add story |^rename story |^joint .+: free$|^frame .+: (angle|cardinal point|end offsets|temperature) |^group .+: [0-9]+ member\(s\) (added|taken out)$|^joint .+: ground displacement in "
+        // A load taken off an object: its record out of the object's own list, the exact undoing of a load SAFE 20.1 put
+        // on (EdbEdits.LoadRemoves). set_loads, assign_object_loads (delete existing) and paste_object_loads on SAFE 20.1's
+        // RC-PN were refused for it (every-option test, Ehab 2026-12-14).
+        + @"|^(area|frame) .+ at .+: load off \(",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     static List<(string What, Action<EdbEdits> Step)> Plan(StructuralModel was, StructuralModel now, EdbModel.ObjectNames names, List<string> refused, List<string> edits, Dictionary<string, string> autos, Func<string, bool> outlined)
