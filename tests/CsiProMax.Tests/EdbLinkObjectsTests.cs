@@ -184,6 +184,14 @@ static class EdbLinkObjectsTests
                     if (bayOurs[k].Name is not ("Name" or "PointI" or "PointJ")) Check(V(bayOurs[k]) == V(bayTheirs[k]), $"bay field {k} ({bayOurs[k].Name}): {V(bayOurs[k])} | {V(bayTheirs[k])}");
                 Check(V(bayOurs.First(v => v.Name == "PointI")) == V(bayOurs.First(v => v.Name == "PointJ")), "one plan point at both ends");
             });
+        if (File.Exists(Save("F1")) && File.Exists(Save("F2")))
+            yield return ("EDB edits: link CPM-K5 reversed on F1 is F2's sections 3 and 4 (joints swapped, axes 1 and 2 turned; ETABS 23.2 Ultimate 2026-12-14)", () =>
+            {
+                var m = Read("F1");
+                new EdbEdits(m).ReverseLink("CPM-K5");
+                var d = Diff(m, Read("F2"));
+                Check(d.Count == 0, "differences:\n" + string.Join("\n", d.Take(30)));
+            });
     }
 
     static List<Value> Records(ProgramModel m, int section, int list) => m.Section(section).Items![list].Items ?? [];

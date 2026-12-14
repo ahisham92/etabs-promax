@@ -150,6 +150,22 @@ public sealed partial class EdbEdits
     }
 
     /// <summary>A link's property and angle (E2: CPM-K1 to CPM-LNK2 at 45).</summary>
+/// <summary>Edit > Edit Links > Reverse Link Connectivity, as ETABS 23.2 Ultimate saved F2 from F1 (2026-12-14, CPM-K5 at
+    /// 30 degrees): the two joints swap and axes 1 and 2 turn round (their entries negated, zeros left as they are), axis 3
+    /// and everything else (bay, angle, property) kept.</summary>
+    public void ReverseLink(string name)
+    {
+        var link = LinkObjects().FirstOrDefault(k => k.Items?[KName].Text == name) ?? throw new InvalidDataException($"The file has no link {name}.");
+        var f = link.Items!;
+        var ends = f[KJoints].Items!;
+        if (ends.Count < 2 || ends[0].Number == ends[1].Number) throw Refused($"reversing link {name}, which has no two joints");
+        (ends[0].Number, ends[1].Number) = (ends[1].Number, ends[0].Number);
+        var axes = f.Find(v => v.Name == "Axes") ?? throw NoTemplate("a link's local axes");
+        if (axes.Items is not { Count: 9 } t) throw NoTemplate("a link's 3 x 3 local axes");
+        for (var i = 0; i < 6; i++) if (t[i].Double != 0) SetDouble(t[i], -t[i].Double);
+        Changed();
+    }
+
     public void SetLinkAssign(string name, string property, double angle)
     {
         var link = LinkObjects().FirstOrDefault(k => k.Items?[KName].Text == name) ?? throw new InvalidDataException($"The file has no link {name}.");
