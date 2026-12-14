@@ -221,6 +221,7 @@ public static class SdbModel
             CableSections();
             Lanes();
             Vehicles();
+            HingeProperties();
             Areas();
             SolidObjects();
             ObjectModifiers();
@@ -1252,6 +1253,28 @@ public static class SdbModel
 
         /// <summary>Vehicles and vehicle classes (P1, pc-captures/tonight 2026-12-14): a standard vehicle by its type, with
         /// scale 1 when its record is the save's HL-93K; a class lists its vehicles by place, each with its scale.</summary>
+        // Frame hinge properties: a Moment M3 hinge with SAP2000's Steel defaults (P9's CPM-H9) gives its rows in
+        // SAP2000's words (SdbSave.DefaultHingeM3Rows); any other one, a generated hinge too, is left out and named.
+        void HingeProperties()
+        {
+            var br = model.Field("BR");
+            var hinges = br?.Field("HingeProperties")?.Items ?? [];
+            for (var i = 0; i < hinges.Count; i++)
+            {
+                var h = hinges[i];
+                var name = h.Field("Name")!.Text;
+                if (!SdbEdits.IsSeedHingeM3(h)) { notes.Add($"Hinge property {name} is not SAP2000's default Moment M3 hinge; its fields are not learnt yet, so it is left out."); continue; }
+                foreach (var (table, rows) in SdbSave.DefaultHingeM3Rows)
+                    foreach (var fields in rows)
+                    {
+                        var r = Row(table);
+                        Add(r, "HingeName", name, $"BR.HingeProperties[{i}].Name");
+                        if (fields[0].Key != "AssignHinge") Add(r, "AssignHinge", "No", "the Engine's tables' column (a hinge not made by Assign)");
+                        foreach (var (k, v) in fields) Add(r, k, v, $"BR.HingeProperties[{i}] as P9's CPM-H9");
+                    }
+            }
+        }
+
         void Vehicles()
         {
             var misc = model.Field("BridgeMisc");

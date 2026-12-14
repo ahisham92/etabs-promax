@@ -14819,8 +14819,9 @@ const sapHinges = [["Deformation Controlled (P, V, T, M)", ["01", "02", "03", "0
 // ---- SAP2000: Define > Section Properties > Hinge Properties, as SAP2000 26.3 shows them: Define Hinge Properties,
 // Default For Added Hinges, Hinge Property Data and Frame Hinge Property Data. Kept as SAP2000's Hinges Def rows. ----
 const sapHingeTypes = ["Axial P", "Shear V2", "Shear V3", "Torsion T", "Moment M2", "Moment M3", "Interacting P-M2", "Interacting P-M3", "Interacting M2-M3", "Interacting P-M2-M3", "Fiber P-M2-M3", "Fiber P-M3", "Parametric Concrete P-M2-M3", "Parametric Steel P-M2-M3"];
-const sapHingeDof = t => t.replace(/^(Axial|Shear|Torsion|Moment|Interacting) /, "");
-const sapHingePts = ["E-", "D-", "C-", "B-", "A", "B", "C", "D", "E"];
+// A non-interacting hinge's DOF is its type ("Moment M3"), as P9's .$2k gives CPM-H9 (2026-12-14).
+const sapHingeDof = t => /^(Axial|Shear|Torsion|Moment) /.test(t) ? t : t.replace(/^Interacting /, "");
+const sapHingePts = ["-E", "-D", "-C", "-B", "A", "B", "C", "D", "E"];   // P9: SAP2000's point names
 const sapHingeHys = ["Isotropic", "Kinematic", "Takeda", "Pivot", "Concrete", "BRB Hardening", "Degrading"];
 const sapHingeDefaults = {Steel: {pts: [[-0.2, -8], [-0.2, -6], [-1.25, -6], [-1, 0], [0, 0], [1, 0], [1.25, 6], [0.2, 6], [0.2, 8]], ac: [2, 4, 6]},
   Concrete: {pts: [[-0.2, -0.04], [-0.2, -0.02], [-1.1, -0.02], [-1, 0], [0, 0], [1, 0], [1.1, 0.02], [0.2, 0.02], [0.2, 0.04]], ac: [0.003, 0.012, 0.015]}};
@@ -14884,7 +14885,7 @@ async function hmSapHingeProps() {
       const def = sapHingeDefaults[use === "Concrete" ? "Concrete" : "Steel"];
       if (beh === "Deformation Controlled" && !/^(Interacting|Fiber|Parametric)/.test(type)) {
         if (own["02"] && own["02"].length) return;
-        own["02"] = [{Symmetric: "Yes", BeyondE: "Drops To Zero", FDType: /^(Moment|Torsion)/.test(type) ? "Moment-Rotation" : "Force-Displacement", UseYldForce: use === "User Defined" ? "No" : "Yes", UseYldDispl: use === "Steel" ? "Yes" : "No", HysType: "Isotropic"}];
+        own["02"] = [{Symmetric: "Yes", BeyondE: "To Zero", FDType: /^(Moment|Torsion)/.test(type) ? "Moment-Rot" : "Force-Displacement", UseYldForce: use === "User Defined" ? "No" : "Yes", UseYldDispl: use === "Steel" ? "Yes" : "No", LengthType: "Absolute", SSAbsLen: "1", HysType: "Isotropic"}];
         own["03"] = sapHingePts.map((p, i) => ({FDPoint: p, Force: String(def.pts[i][0]), Displ: String(def.pts[i][1])}));
         own["04"] = ["IO", "LS", "CP"].map((p, i) => ({ACPoint: p, ACPos: String(def.ac[i]), ACNeg: String(-def.ac[i])}));
       }
@@ -14900,15 +14901,15 @@ async function hmSapHingeProps() {
 function hmSapHingeDeform(name, type, own) {
   const g = own["02"][0], mom = /^(Moment|Torsion)/.test(type), pts = sapHingePts.map(p => { const r = own["03"].find(x => x.FDPoint === p) || {}; return [+(r.Force || 0), +(r.Displ || 0)]; });
   const ac = ["IO", "LS", "CP"].map(p => { const r = own["04"].find(x => x.ACPoint === p) || {}; return [+(r.ACPos || 0), +(r.ACNeg || 0)]; });
-  const col = {"E-": "#e00", "D-": "#e0e", "C-": "#0dd", "B-": "#0c0", A: "#fff", B: "#0c0", C: "#0dd", D: "#e0e", E: "#e00"};
-  const ssType = mom ? ["Moment - Rotation", "Moment - Curvature"] : ["Force - Displacement", "Stress - Strain"], ssVal = mom ? ["Moment-Rotation", "Moment-Curvature"] : ["Force-Displacement", "Stress-Strain"];
+  const col = {"-E": "#e00", "-D": "#e0e", "-C": "#0dd", "-B": "#0c0", A: "#fff", B: "#0c0", C: "#0dd", D: "#e0e", E: "#e00"};
+  const ssType = mom ? ["Moment - Rotation", "Moment - Curvature"] : ["Force - Displacement", "Stress - Strain"], ssVal = mom ? ["Moment-Rot", "Moment-Curvature"] : ["Force-Displacement", "Stress-Strain"];
   const sf = (k, v) => `<input id="${k}" type="number" step="any" style="width:70px" value="${esc(v ?? "")}">`;
   const pre = mom ? "MR" : "FD";
   const d = dialog(`Frame Hinge Property Data for ${esc(name)} - ${esc(type)}`, `<div class="menubar" style="margin:-4px 0 4px"><span id="hEd" style="padding:2px 6px;cursor:default">Edit</span></div><div style="display:flex;gap:10px"><div style="flex:1">
     <fieldset style="margin:0 0 6px"><legend>Displacement Control Parameters</legend><div style="display:flex;gap:8px;align-items:flex-start"><div style="max-height:170px;overflow-y:auto"><table style="border-collapse:collapse;font-size:11px"><tr><th>Point</th><th>${mom ? "Moment/SF" : "Force/SF"}</th><th>${mom ? "Rotation/SF" : "Disp/SF"}</th></tr>
       ${sapHingePts.map((p, i) => `<tr><td style="background:${col[p]};text-align:center;width:34px">${p}</td><td><input data-pf="${i}" type="number" step="any" style="width:70px" value="${pts[i][0]}"></td><td><input data-pd="${i}" type="number" step="any" style="width:70px" value="${pts[i][1]}"></td></tr>`).join("")}</table></div>
       <div><canvas id="hPl" width="90" height="80" style="border:1px solid #999;background:#fff"></canvas><label style="display:block;margin-top:6px"><input type="checkbox" id="hSy" ${/^no/i.test(g.Symmetric || "") ? "" : "checked"}> Symmetric</label></div></div></fieldset>
-    <fieldset style="margin:0 0 6px"><legend>Load Carrying Capacity Beyond Point E</legend><label style="display:block"><input type="radio" name="hBe" value="Drops To Zero" ${/extrap/i.test(g.BeyondE || "") ? "" : "checked"}> Drops To Zero</label><label style="display:block"><input type="radio" name="hBe" value="Is Extrapolated" ${/extrap/i.test(g.BeyondE || "") ? "checked" : ""}> Is Extrapolated</label></fieldset>
+    <fieldset style="margin:0 0 6px"><legend>Load Carrying Capacity Beyond Point E</legend><label style="display:block"><input type="radio" name="hBe" value="To Zero" ${/extrap/i.test(g.BeyondE || "") ? "" : "checked"}> Drops To Zero</label><label style="display:block"><input type="radio" name="hBe" value="Is Extrapolated" ${/extrap/i.test(g.BeyondE || "") ? "checked" : ""}> Is Extrapolated</label></fieldset>
     <fieldset style="margin:0 0 6px"><legend>Scaling for ${mom ? "Moment and Rotation" : "Force and Disp"}</legend><div style="display:grid;grid-template-columns:1fr 70px 70px 70px;gap:3px 6px;align-items:center"><span></span><span></span><span style="text-align:center">Positive</span><span style="text-align:center">Negative</span>
       <label><input type="checkbox" id="hYF" ${/^y/i.test(g.UseYldForce || "") ? "checked" : ""}> Use Yield ${mom ? "Moment" : "Force"}</label><span>${mom ? "Moment SF" : "Force SF"}</span>${sf("hFp", g[pre + "PosForSF"] ?? g[pre + "PosMoSF"])}${sf("hFn", g[pre + "NegForSF"] ?? g[pre + "NegMoSF"])}
       <label><input type="checkbox" id="hYD" ${/^y/i.test(g.UseYldDispl || "") ? "checked" : ""}> Use Yield ${mom ? "Rotation" : "Disp"}</label><span>${mom ? "Rotation SF" : "Disp SF"}</span>${sf("hDp", g[pre + "PosDisSF"] ?? g[pre + "PosRoSF"])}${sf("hDn", g[pre + "NegDisSF"] ?? g[pre + "NegRoSF"])}<span style="padding-left:20px">(Steel Objects Only)</span></div></fieldset>

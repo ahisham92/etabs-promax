@@ -2032,6 +2032,14 @@ public static partial class SdbSave
         foreach (var (what, rows) in Uncaptured(was, now))
         {
             foreach (var (table, row) in rows) Handled(table, row);
+            // A new Moment M3 hinge property with SAP2000's Steel defaults, or the deletion of one, is written (P9 CPM-H9).
+            if (what.StartsWith("frame hinge property ", StringComparison.Ordinal))
+            {
+                var hinge = what["frame hinge property ".Length..].Split(" (")[0];
+                bool Has(Dictionary<string, List<Dictionary<string, string>>> t) => t.Any(kv => kv.Key.StartsWith("HINGES DEF ", StringComparison.OrdinalIgnoreCase) && kv.Value.Any(r => S(r, "HingeName") == hinge));
+                if (!Has(was) && Has(now) && IsDefaultHingeM3(now, hinge)) { Do($"add hinge property {hinge}", e => e.AddDefaultHingeM3(hinge)); continue; }
+                if (Has(was) && !Has(now)) { Delete($"delete hinge property {hinge}", e => e.DeleteHingeProperty(hinge)); continue; }
+            }
             No(what);
         }
 
@@ -2129,6 +2137,43 @@ public static partial class SdbSave
         ("frequency dependent link property", "Define > Section Properties > Frequency Dependent Links", "Link", ["LINK FREQUENCY DEPENDENT PROPERTIES"]),
         // Ground displacements and frame gravity loads were here until the P1 save (2026-12-14) showed their records.
     ];
+
+    /// <summary>The rows of a Moment M3 hinge with SAP2000's Steel defaults, as P9's .\$2k gives CPM-H9 (pc-captures/sap-forms,
+    /// 2026-12-14), in SAP2000's words; the overview row is the Engine's own (SAP2000 exports none).</summary>
+    internal static readonly (string Table, (string Key, string Value)[][] Rows)[] DefaultHingeM3Rows =
+    [
+        ("HINGES DEF 01 - OVERVIEW", [[("AssignHinge", "No"), ("DOFType", "Moment M3"), ("Behavior", "Deformation Controlled")]]),
+        ("HINGES DEF 02 - NONINTERACTING - DEFORM CONTROL - GENERAL", [[("DOFType", "Moment M3"), ("Symmetric", "Yes"), ("BeyondE", "To Zero"), ("FDType", "Moment-Rot"), ("UseYldForce", "Yes"), ("UseYldDispl", "Yes"), ("LengthType", "Absolute"), ("SSAbsLen", "1"), ("HysType", "Isotropic")]]),
+        ("HINGES DEF 03 - NONINTERACTING - DEFORM CONTROL - FORCE-DEFORM", [.. new[] { ("-E", "-0.2", "-8"), ("-D", "-0.2", "-6"), ("-C", "-1.25", "-6"), ("-B", "-1", "0"), ("A", "0", "0"), ("B", "1", "0"), ("C", "1.25", "6"), ("D", "0.2", "6"), ("E", "0.2", "8") }
+            .Select(p => new[] { ("DOFType", "Moment M3"), ("FDPoint", p.Item1), ("Force", p.Item2), ("Displ", p.Item3) })]),
+        ("HINGES DEF 04 - NONINTERACTING - DEFORM CONTROL - ACCEPTANCE", [.. new[] { ("IO", "2"), ("LS", "4"), ("CP", "6") }.Select(p => new[] { ("DOFType", "Moment M3"), ("ACPoint", p.Item1), ("ACPos", p.Item2), ("ACNeg", "-" + p.Item2) })]),
+    ];
+
+    /// <summary>True when the Engine's rows of a hinge are exactly <see cref="DefaultHingeM3Rows"/> (an AssignHinge "No" and
+    /// empty fields aside), in every HINGES DEF table.</summary>
+    static bool IsDefaultHingeM3(Dictionary<string, List<Dictionary<string, string>>> now, string hinge)
+    {
+        static double? Num(string v) => double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : null;
+        foreach (var (table, rows) in now.Where(kv => kv.Key.StartsWith("HINGES DEF ", StringComparison.OrdinalIgnoreCase)))
+        {
+            var mine = rows.Where(r => S(r, "HingeName") == hinge).ToList();
+            var want = DefaultHingeM3Rows.FirstOrDefault(x => x.Table.Equals(table, StringComparison.OrdinalIgnoreCase)).Rows;
+            if (want is null) { if (mine.Count > 0) return false; continue; }
+            if (mine.Count != want.Length) return false;
+            for (var i = 0; i < want.Length; i++)
+            {
+                foreach (var (k, v) in mine[i])
+                {
+                    if (k is "HingeName" or "AssignHinge" && (k == "HingeName" || v == "No")) continue;
+                    if (v.Length == 0) continue;
+                    var w = want[i].FirstOrDefault(x => x.Key.Equals(k, StringComparison.OrdinalIgnoreCase)).Value;
+                    if (w is null || !(w == v || Num(w) is { } a && Num(v) is { } b && Math.Abs(a - b) < 1e-9)) return false;
+                }
+                if (want[i].Any(x => !mine[i].ContainsKey(x.Key) && x.Key is not ("LengthType" or "SSAbsLen"))) return false;
+            }
+        }
+        return true;
+    }
 
     /// <summary>Each object of <see cref="UncapturedObjects"/> that differs between the file's tables and the Engine's: the
     /// refusal that names it, and its rows (both sides) so the comparison does not name them again.</summary>
