@@ -1238,8 +1238,9 @@ public static partial class EdbSave
 
         // Grid lines (Ahmed 2026-12-05, add_grids and define_grids in the every-button test): new, moved, re-bubbled
         // and deleted lines of the systems the file has, each by its system, direction and label.
-        if (now.MoreGridSystems.Count != was.MoreGridSystems.Count || now.MoreGridSystems.Any(x => was.MoreGridSystems.All(w => w.Name != x.Name))) No("adding or removing a grid system");
-        else GridPlan(was, now, Do, No);
+        // Grid systems first (EdbSave.GridSystems.cs, 2026-12-14): a copy brings its lines, a deleted one takes them.
+        var systemsDone = GridSystemPlan(was, now, Do, No);
+        GridPlan(was, now, Do, No, systemsDone);
 
         // Functions before the cases that name them (a spectrum or history case of a new function).
         FunctionPlan(was, now, Do, No);
@@ -2354,7 +2355,7 @@ public static partial class EdbSave
 
         // Everything else the two models hold, compared as text: any other difference is named.
         var covered = new HashSet<string>(StringComparer.Ordinal) { "FUNCTION", "SECTIONCUT", "FLOORVIBRATIONEXCITATIONSET", "STEELPREFERENCE", "WALKINGVIBRATION", "WALKINGVIBRATIONPOINT", "DBTABLESET", "DBTABLESETTABLEKEY", "DBTABLESETLOADPATTERN", "DBTABLESETLOADCASE", "DBTABLESETCOMBO", "AUTOCONSTRUCTIONCASE", "REBARDEFINITION", "TENDONSECTION", "TENDON", "TENDONHL", "TENDONSP", "TENDONVP", "TENDONASSIGN", "TENDONLOAD", "LINKPROP", "LOADPATTERN", "COMBO", "LINEASSIGN", "AREAASSIGN", "POINTASSIGN", "LINELOAD", "SHELLUNIFORMLOAD", "SHELLUNIFORMLOADSET", "AREALOAD", "POINTLOAD",
-            "MATERIAL", "FRAMESECTION", "CONCRETESECTION", "SHELLPROP", "STORY", "LOADCASE", "LINE", "AREA", "POINT", "GRID", "PDELTA", "MASSSOURCE", "MASSSOURCELOAD" };
+            "MATERIAL", "FRAMESECTION", "CONCRETESECTION", "SHELLPROP", "STORY", "LOADCASE", "LINE", "AREA", "POINT", "GRID", "GRIDSYSTEM", "PDELTA", "MASSSOURCE", "MASSSOURCELOAD" };
         // Developed elevations, dimension lines, reference geometry and link objects: written or named by their plan (Ehab 2026-12-07).
         RefGeometryPlan(was, now, Do, No);
         covered.UnionWith(RefGeometryWords);
@@ -2676,7 +2677,7 @@ public static partial class EdbSave
     static string? NotesOf(LoadCombo c) =>
         c.Notes is { Length: > 0 } n ? n : c.Lines.Select(l => E2kText.Value(l, "NOTES")).FirstOrDefault(v => v is { Length: > 0 }) is { } w ? E2kText.Unquote(w) : null;
 
-    static void GridPlan(StructuralModel was, StructuralModel now, Action<string, Action<EdbEdits>> Do, Action<string> No)
+    static void GridPlan(StructuralModel was, StructuralModel now, Action<string, Action<EdbEdits>> Do, Action<string> No, HashSet<string> systemsDone)
     {
         static (string System, string Label, string Dir) Key(GridLine g) => (g.System ?? "", g.Label, g.Direction.ToUpperInvariant());
         static (bool? End, bool? Visible, bool Known) Bubble(GridLine g)
@@ -2695,16 +2696,16 @@ public static partial class EdbSave
             return (end, visible, true);
         }
         var before = new Dictionary<(string, string, string), GridLine>();
-        foreach (var g in was.Grids) before.TryAdd(Key(g), g);
+        foreach (var g in was.Grids.Where(g => !systemsDone.Contains(g.System ?? ""))) before.TryAdd(Key(g), g);
         var after = new HashSet<(string, string, string)>();
-        foreach (var g in now.Grids)
+        foreach (var g in now.Grids.Where(g => !systemsDone.Contains(g.System ?? "")))
         {
             var key = Key(g);
             var (system, label, dir) = key;
             var name = $"grid line {label} ({dir}{(system.Length > 0 ? " of " + system : "")})";
             if (!after.Add(key)) { No($"a second {name}"); continue; }
             var (end, visible, known) = Bubble(g);
-            if (!known || dir is not ("X" or "Y")) { No(name); continue; }
+            if (!known || dir is not ("X" or "Y" or "R" or "T")) { No(name); continue; }
             var sys = system.Length > 0 ? system : null;
             var at = g.Coordinate;
             if (!before.TryGetValue(key, out var old))

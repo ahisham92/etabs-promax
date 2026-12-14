@@ -248,6 +248,33 @@ static class HandModelTests
             Check(Error(m, "define_grids", """{"grids":[{"label":"A","direction":"X","coordinate":0},{"label":"A","direction":"Y","coordinate":0}]}""").Contains("Two grid"), "labels are unique");
         });
 
+        yield return ("hand model: define_grid_system adds, copies, places and deletes a grid system as ETABS's E4 save wrote them (2026-12-14)", () =>
+        {
+            var m = Grid();
+            var g1 = m.Model.GridSystem;
+            Ok(m, "define_grid_system", """{"name":"G2","origin_x":10,"origin_y":5,"rotation":30,"grids":[{"label":"A","direction":"X","coordinate":0},{"label":"1","direction":"Y","coordinate":0}]}""");
+            Ok(m, "define_grid_system", $$"""{"name":"G3","copy_of":"{{g1}}"}""");
+            Ok(m, "define_grid_system", $$"""{"name":"{{g1}}","origin_x":10,"origin_y":5,"rotation":30,"top_story":"L1","bottom_story":"{{m.Model.Stories[0].Name}}","reference_planes":[{"z":5,"label":"CPM-PL"}],"reference_points":[{"x":1,"y":2}]}""");
+            var g2 = m.Model.MoreGridSystems.Single(g => g.Name == "G2");
+            Equal("TYPE \"CARTESIAN\" UX 10 UY 5 RZ 30", string.Join(" ", g2.Extra.Take(8)), "G2's words in ETABS's order");
+            Equal("A:X,1:Y", string.Join(",", m.Model.Grids.Where(g => g.System == "G2").Select(g => $"{g.Label}:{g.Direction}")), "G2's lines");
+            Equal(5, m.Model.Grids.Count(g => g.System == "G3"), "G3 copies the first system's lines");
+            Check(string.Join(" ", m.Model.GridSystemExtra).Contains("TOPSTORY \"L1\""), "the first system's story range");
+            Equal("CPM-PL", m.Model.ReferencePlanes!.Single().Label, "the reference plane");
+            Equal(5, m.Model.Grids.Count(g => string.IsNullOrEmpty(g.System) || g.System == g1), "the first system's lines stay");
+            Ok(m, "define_grids", """{"grids":[{"label":"A","direction":"X","coordinate":0}]}""");
+            Equal(5, m.Model.Grids.Count(g => g.System == "G3"), "define_grids leaves the other systems' lines");
+            Ok(m, "define_grid_system", """{"name":"G3","delete":true}""");
+            Check(m.Model.MoreGridSystems.All(g => g.Name != "G3") && m.Model.Grids.All(g => g.System != "G3"), "G3 deleted with its lines");
+            Check(Error(m, "define_grid_system", $$"""{"name":"{{g1}}","delete":true}""").Contains("first grid system"), "the first system stays");
+            // A cylindrical system as E7's G4: R lines and T lines in degrees, bubbles at the end.
+            Ok(m, "define_grid_system", """{"name":"G4","type":"Cylindrical","grids":[{"label":"A","direction":"R","coordinate":0},{"label":"B","direction":"R","coordinate":6},{"label":"4","direction":"T","coordinate":0},{"label":"3","direction":"T","coordinate":30}]}""");
+            Equal("TYPE \"CYLINDRICAL\"", string.Join(" ", m.Model.MoreGridSystems.Single(g => g.Name == "G4").Extra.Take(2)), "G4 cylindrical");
+            Equal("A:R:End,B:R:End,4:T:End,3:T:End", string.Join(",", m.Model.Grids.Where(g => g.System == "G4").Select(g => $"{g.Label}:{g.Direction}:{StoryGridOptions.Bubble(g)}")), "G4's lines");
+            Check(Error(m, "define_grid_system", """{"name":"G5","type":"Cylindrical","grids":[{"label":"A","direction":"X","coordinate":0}]}""").Contains("R or T"), "X lines refused in a cylindrical system");
+            Check(Error(m, "define_grid_system", """{"name":"G4","type":"Cartesian"}""").Contains("keeps its type"), "a system keeps its type");
+        });
+
         yield return ("hand model: materials and sections are added, changed, renamed and deleted the way SAP2000's forms do", () =>
         {
             var m = Grid();

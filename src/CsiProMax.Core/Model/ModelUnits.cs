@@ -153,10 +153,11 @@ public static partial class ModelUnits
         }
         // A cylindrical system's T lines are at angles, which no units change touches.
         foreach (var g in m.Grids) g.Coordinate = g.Direction.Equals("T", StringComparison.OrdinalIgnoreCase) ? g.Coordinate : S(g.Coordinate, Dim.Len);
-        Tokens(m.GridSystemExtra, k => k.Equals("BUBBLESIZE", StringComparison.OrdinalIgnoreCase) ? Dim.Len : Dim.None, K);
+        // UX and UY: a system's origin, as ETABS writes it (E4 of 2026-12-14).
+        Tokens(m.GridSystemExtra, k => k.ToUpperInvariant() is "BUBBLESIZE" or "UX" or "UY" ? Dim.Len : Dim.None, K);
         foreach (var system in m.MoreGridSystems)
         {
-            Tokens(system.Extra, k => k.Equals("BUBBLESIZE", StringComparison.OrdinalIgnoreCase) ? Dim.Len : Dim.None, K);
+            Tokens(system.Extra, k => k.ToUpperInvariant() is "BUBBLESIZE" or "UX" or "UY" ? Dim.Len : Dim.None, K);
             // ORIGIN takes two lengths (x and y of the system's origin).
             var at = system.Extra.FindIndex(t => t.Equals("ORIGIN", StringComparison.OrdinalIgnoreCase));
             for (var i = at + 1; at >= 0 && i <= at + 2 && i < system.Extra.Count; i++)
