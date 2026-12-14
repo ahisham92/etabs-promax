@@ -10449,7 +10449,7 @@ async function eteMerge() {
 }
 function eteDivide() {
   const d = dialog("Divide Selected Frames", `<fieldset><label style="display:block;margin:4px 0"><input type="radio" name="dvO" value="n" checked> Divide into <input id="dvN" value="2" style="width:70px"> Frame Objects</label>
-    <label style="display:block;margin:4px 0"><input type="radio" name="dvO" value="sel"> Break at Intersections with Selected Frames and Joints</label><label style="display:block;margin:4px 0"><input type="radio" name="dvO" value="grid"> Break at Intersections with Visible Grid Lines</label><label style="display:block;margin:4px 0"><input type="radio" name="dvO" value="lv"> Break at Intersections with Story Levels</label></fieldset>`,
+    <label style="display:block;margin:4px 0"><input type="radio" name="dvO" value="sel"> Break at Intersections with Selected Frames and Joints</label><label style="display:block;margin:4px 0"><input type="radio" name="dvO" value="grid"> Break at Intersections with Visible Grid Lines</label></fieldset>`,
     [["OK", d => { go(d, true); return false; }], ["Close"], ["Apply", d => { go(d, false); return false; }, true]], {width: 380});
   d.querySelectorAll("[name=dvO]").forEach(r => r.onchange = () => { q(d, "#dvN").disabled = q(d, "[name=dvO]:checked").value !== "n"; });
   async function go(d, close) {
@@ -10649,7 +10649,7 @@ function eteDivShells() {
     <label style="display:block;margin:4px 0"><input type="radio" name="dsO" value="n" checked> Divide Quadrilaterals/Triangles into <input id="dsN1" value="2" style="width:70px"> by <input id="dsN2" value="2" style="width:70px"> Areas</label>
     <label style="display:block;margin:4px 0"><input type="radio" name="dsO" value="at"> Divide Quadrilaterals/Triangles at</label>
     <div style="margin-left:24px"><label style="display:block"><input type="checkbox" id="dsG" disabled> Intersections with Visible Grids</label><label style="display:block"><input type="checkbox" id="dsJ" disabled> Selected Joint Objects on Edges</label><label style="display:block"><input type="checkbox" id="dsF" disabled> Intersections with Selected Frame Objects</label></div>
-    <label style="display:block;margin:4px 0"><input type="radio" name="dsO" value="lv"> Divide Walls and Ramps at Story Levels</label></fieldset>`,
+    </fieldset>`,
     [["OK", d => { go(d, true); return false; }], ["Close"], ["Apply", d => { go(d, false); return false; }, true]], {width: 520});
   const sync = () => { const v = q(d, "[name=dsO]:checked").value; q(d, "#dsExt").disabled = v !== "frames"; q(d, "#dsAng").disabled = v !== "joints"; q(d, "#dsN1").disabled = q(d, "#dsN2").disabled = v !== "n"; ["#dsG", "#dsJ", "#dsF"].forEach(s => q(d, s).disabled = v !== "at"); };
   d.querySelectorAll("[name=dsO]").forEach(r => r.onchange = sync);
