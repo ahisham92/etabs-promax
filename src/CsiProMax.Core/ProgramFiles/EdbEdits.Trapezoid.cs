@@ -9,6 +9,11 @@ namespace CsiProMax.ProgramFiles;
 /// </summary>
 public sealed partial class EdbEdits
 {
+    /// <summary>Why the Engine does not write a new trapezoid: J (8e-5 off on K04, 4e-3 with a wider bottom) and As3 (up to
+    /// 0.27%) are not ETABS's own, so EdbSave refuses it by name and does not call AddTrapezoidSection (Ahmed 2026-12-14
+    /// 22:48 UTC: every gap accepted earlier as "not exact" must be identical). A trapezoid ETABS wrote is kept unchanged.</summary>
+    public const string TrapezoidRefusal = "ETABS's torsion constant/shear area for a trapezoid are not known exactly"; // ETABS itself
+
     const int TrapezoidShape = 62;
 
     /// <summary>

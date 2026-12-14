@@ -12,7 +12,7 @@ static class EdbTrapezoidTests
     {
         // Define > Frame Sections > Concrete Trapezoid on Ahmed's run copy, through the Engine's save.
         if (Environment.GetEnvironmentVariable("CPM_BIG_TEST") is { Length: > 0 } big)
-            yield return ("edb save: a concrete trapezoid on the run copy is written", () =>
+            yield return ("edb save: a concrete trapezoid on the run copy is refused by name (J/As3 not ETABS's own, Ahmed 2026-12-14)", () =>
             {
                 var copy = Path.Combine(big, "models", "run-copy.EDB");
                 var model = EdbSave.Open(copy);
@@ -21,12 +21,12 @@ static class EdbTrapezoidTests
                 model.FrameSections.Add(new CsiProMax.Model.FrameSection { Name = "CPM-TRAP", Lines = [["MATERIAL", "\"" + material + "\"", "SHAPE", "\"Concrete Trapezoid\"", "D", E2kNumber(600 * unitsDepth), "B", E2kNumber(400 * unitsDepth), "BB", E2kNumber(300 * unitsDepth)]] });
                 var output = Path.Combine(Path.GetTempPath(), "cpm-edbsave-trapezoid.EDB");
                 var r = EdbSave.Save(copy, model, output);
-                Check(r.Written, "refused: " + string.Join("; ", r.Refused));
+                Check(!r.Written && r.Refused.Any(x => x.Contains("CPM-TRAP") && x.Contains(EdbEdits.TrapezoidRefusal)), "not refused by name: " + string.Join("; ", r.Refused));
             });
         // define_frame_shape keeps a trapezoid by its table fields t3/t2/t2b (FrameTableShapes); the save turns them into
         // ETABS's own SHAPE "Concrete Trapezoid" D B BB (every-button test 2026-12-06 refused CPM-TRAP).
         if (Environment.GetEnvironmentVariable("CPM_BIG_TEST") is { Length: > 0 } big2)
-            yield return ("edb save: a trapezoid by its table fields (define_frame_shape) on the run copy is written", () =>
+            yield return ("edb save: a trapezoid by its table fields (define_frame_shape) on the run copy is refused by name", () =>
             {
                 var copy = Path.Combine(big2, "models", "run-copy.EDB");
                 var model = EdbSave.Open(copy);
@@ -35,7 +35,7 @@ static class EdbTrapezoidTests
                 CsiProMax.Model.FrameTableShapes.Set(model, "CPM-TRAP", null, "Concrete Trapezoid", rect.Material,
                     new Dictionary<string, string> { ["t3"] = E2kNumber(0.6 * k), ["t2"] = E2kNumber(0.4 * k), ["t2b"] = E2kNumber(0.3 * k) });
                 var r = EdbSave.Save(copy, model, Path.Combine(Path.GetTempPath(), "cpm-edbsave-trapezoid-rows.EDB"));
-                Check(r.Written, "refused: " + string.Join("; ", r.Refused));
+                Check(!r.Written && r.Refused.Any(x => x.Contains("CPM-TRAP") && x.Contains(EdbEdits.TrapezoidRefusal)), "not refused by name: " + string.Join("; ", r.Refused));
             });
         // A plan point with nothing on it (the Engine keeps one after join frames or replace floors) is no loss: the save
         // goes ahead and the Engine drops it, as the file has none (every-button test 2026-12-06, POINT 20948/20954).
