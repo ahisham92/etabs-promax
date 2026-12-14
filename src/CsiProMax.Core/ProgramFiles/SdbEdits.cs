@@ -773,13 +773,20 @@ public sealed partial class SdbEdits
 
     /// <summary>Sets an isotropic material's E, Poisson's ratio and thermal coefficient, as PropMaterial.SetMPIsotropic
     /// does (n001 steel, n006 concrete, n010 library 4000Psi): SAP2000 writes the first direction's E and A only and
-    /// leaves G as it was. Every save kept the ratio it had, so a new ratio is refused (what G would get is not shown).</summary>
+    /// leaves G as it was. A new ratio writes U and G = E / (2 (1 + U)) (P1, 2026-12-14).</summary>
     public void SetMaterialIsotropic(string name, double e, double u, double a)
     {
         var m = MaterialNamed(name);
         if (m.Field("Type")?.Number is not (1 or 2)) throw Refused($"SetMPIsotropic on a material of type {m.Field("Type")?.Number}; the saves had steel and concrete");
         var t0 = MaterialTemperature(m);
-        if (t0.Field("U")!.Items![0].Double != u) throw Refused($"a new Poisson's ratio for {name}; the saves kept the ratio, so what G becomes is not known");
+        // A new ratio: tonight's P1 save (2026-12-14) made CPM-C40 with SetMPIsotropic E 3100000, U 0.25 and SAP2000 kept
+        // G12 1240000, E / (2 (1 + U)) exactly; so U and G are written together.
+        if (t0.Field("U")!.Items![0].Double != u)
+        {
+            if (!(u > -1 && u < 0.5)) throw new ArgumentException($"Poisson's ratio {u} of {name} is not between -1 and 0.5.");
+            SetDouble(t0.Field("U")!.Items![0], u);
+            SetDouble(t0.Field("G")!.Items![0], e / (2 * (1 + u)));
+        }
         SetDouble(t0.Field("E")!.Items![0], e);
         SetDouble(t0.Field("A")!.Items![0], a);
     }
