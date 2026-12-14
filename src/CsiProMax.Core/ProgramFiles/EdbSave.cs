@@ -59,7 +59,9 @@ public static partial class EdbSave
     }
 
     /// <summary>The link lines the Engine's linear values make: its type, an active direction, a stiffness or damping.</summary>
-    static readonly Regex LinkWords = new(@"^LINKPROP ""[^""]*"" (TYPE ""[^""]*""|DOF ""[UR][123]""|[UR][123](STIFF|DAMP) \S+( [UR][123](STIFF|DAMP) \S+)*)$", RegexOptions.CultureInvariant);
+    // A nonlinear link's effective stiffness and damping are on its direction's line as ETABS writes it, DOF "U1" KE 10000
+    // CE 2 (PropertyDefs.LinksForEtabs, PR 787 of 2026-12-14; a friction isolator's U1 adds NONLIN "Yes" K): the same values, so the same link.
+    static readonly Regex LinkWords = new(@"^LINKPROP ""[^""]*"" (TYPE ""[^""]*""|DOF ""[UR][123]""( KE \S+)?( CE \S+)?( NONLIN ""Yes"" K \S+)?|[UR][123](STIFF|DAMP) \S+( [UR][123](STIFF|DAMP) \S+)*)$", RegexOptions.CultureInvariant);
 
     static readonly string[] LinkDofNames = ["U1", "U2", "U3", "R1", "R2", "R3"];
 

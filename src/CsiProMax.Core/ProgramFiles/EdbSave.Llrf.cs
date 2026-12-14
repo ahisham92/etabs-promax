@@ -54,7 +54,9 @@ public static partial class EdbSave
             default: return;
         }
         foreach (var list in LinesUnder(target, E2kSections.Controls)) list.RemoveAll(IsRllf);
-        target.Controls.AddRange(lines.Select(w => "  " + E2kText.Line(w)));
+        // Spaced as ETABS writes its .e2k: RLLF  METHOD "ASCE7-10"  USEDEFAULTMIN "YES" (the Engine's form check reads it so).
+        static string Spaced(string[] w) => "  " + w[0] + "  " + string.Concat(Enumerable.Range(0, (w.Length - 1) / 2).Select(i => w[1 + 2 * i] + " " + w[2 + 2 * i] + "  "));
+        target.Controls.AddRange(lines.Select(Spaced));
     }
 
     /// <summary>Changed RLLF lines, written; their line differences are taken. What the saves do not show is named.</summary>
