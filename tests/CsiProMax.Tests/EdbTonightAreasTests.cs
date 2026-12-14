@@ -175,6 +175,38 @@ static class EdbTonightAreasTests
                 }
                 finally { File.Delete(copy); File.Delete(copy + ".1.EDB"); }
             });
+        var vd02 = Path.Combine(root, "..", "verify", "demcbl", "VD02-spandrel.EDB");
+        if (File.Exists(vd02) && File.Exists(Path.Combine(root, "G01", "G01r.EDB")))
+            yield return ("edb save: a floor's corner reshaped to a new place is G01r's floor and joint (ETABS 23.2 Ultimate, Draw > Reshape Object, 2026-12-14)", () =>
+            {
+                var copy = Path.Combine(Path.GetTempPath(), "cpm-rsh-" + Guid.NewGuid().ToString("N") + ".EDB");
+                File.Copy(vd02, copy);
+                try
+                {
+                    var m = EdbSave.Open(copy);
+                    var floor = m.Areas.Single(a => a.Label == "F1");
+                    var at = floor.PointNames.FindIndex(pn => m.Point(pn) is { X: 6000, Y: 0 });
+                    floor.PointNames[at] = m.PointAt(7000, 0).Name;
+                    var r = EdbSave.Save(copy, m, copy + ".1.EDB");
+                    if (!r.Written) throw new Exception("not written: " + string.Join(" | ", r.Refused));
+                    ProgramModel Read(string f) => ProgramModel.ReadOnly(ProgramFile.Read(f));
+                    var (o, t) = (Read(copy + ".1.EDB"), Read(Path.Combine(root, "G01", "G01r.EDB")));
+                    var (so, st) = (o.Section(4).Items![2].Items![0].Items!, t.Section(4).Items![2].Items![0].Items!);
+                    var d = new List<string>();
+                    for (var k = 0; k < so.Count; k++)
+                        if (k is not (20 or 21 or 24 or 25 or 26) && so[k].Name != "Guid" && !Same(so[k], st[k])) d.Add($"shell field {k} ({so[k].Name}): {Show(so[k])} / {Show(st[k])}");
+                    if (!Near(so[21], st[21])) d.Add("tributary " + Show(so[21]) + " / " + Show(st[21]));
+                    // The centre (24, 25) and polar moment (26) to the last digits ETABS's own sums give (3256.4102564102564 / 3256.410256410256).
+                    foreach (var k in new[] { 24, 25, 26 }) if (Math.Abs(so[k].Double - st[k].Double) > 1e-12 * Math.Max(1, Math.Abs(st[k].Double))) d.Add($"field {k}: {so[k].Double} / {st[k].Double}");
+                    var (jo, jt) = (o.Section(4).Items![0].Items!, t.Section(4).Items![0].Items!);
+                    if (jo.Count != jt.Count) d.Add($"joints {jo.Count} / {jt.Count}");
+                    else for (var j = 0; j < jo.Count; j++)
+                        for (var k = 0; k < jo[j].Items!.Count; k++)
+                            if (jo[j].Items![k].Name != "Guid" && !Same(jo[j].Items![k], jt[j].Items![k])) d.Add($"joint {j + 1} field {k} ({jo[j].Items![k].Name}): {Show(jo[j].Items![k])} / {Show(jt[j].Items![k])}");
+                    if (d.Count > 0) throw new Exception("differs from ETABS's: " + string.Join("; ", d.Take(12)));
+                }
+                finally { File.Delete(copy); File.Delete(copy + ".1.EDB"); }
+            });
     }
 
     static string Show(Value v) => v.Items is { } l ? "[" + string.Join(",", l.Take(12).Select(Show)) + (l.Count > 12 ? ",.." : "") + "]" : v.Kind is RecordLayouts.Kind.Double or RecordLayouts.Kind.Single ? v.Double.ToString("R") : v.Kind == RecordLayouts.Kind.Text ? v.Text : v.Number.ToString();
