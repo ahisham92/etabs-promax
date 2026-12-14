@@ -103,6 +103,36 @@ static class EtabsFileMenuTests
             finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
         });
 
+        yield return ("ETABS File > Export > Database Tables to Excel/Access/Text/XML: ETABS's Choose Tables form, as pictured on Ahmed's PC, 2026-11-28 (pictures 70-73, AN, AO, AP)", () =>
+        {
+            var v = Viewer();
+            foreach (var part in new[] { "excel: \"Choose Tables for Export to Excel\"", "access: \"Choose Tables for Export to Access\"", "text: \"Choose Tables for Export to Text File\"", "xml: \"Choose Tables for Export to XML File\"",
+                "<button data-m=\"edit\">Edit</button>", "popMenu(e.target, [[\"Select Load Patterns...\", pickPats]])", "<legend>Load Patterns (Model Def.)</legend><button id=\"exP\">Select Load Patterns...</button>", "of ${pats.length} Selected",
+                "<legend>Options</legend><label><input type=\"checkbox\" id=\"exSel\" ${hasSel ? \"\" : \"disabled\"}>Selection Only</label><label><input type=\"checkbox\" id=\"exUsed\">Show if Used in Model</label><label><input type=\"checkbox\" id=\"exOpen\">Open File After Export</label>",
+                "value=\"text\" checked>Use Text Editor</label>", "value=\"word\">Use Microsoft Word</label>", "<label><input type=\"checkbox\" id=\"exAll\">Expose All Input Tables</label>",
+                "<legend>Named Sets</legend><button id=\"exNS\" disabled>Show Named Set...</button>", "<button id=\"exOK\" class=\"primary\">OK</button><button id=\"exCa\">Cancel</button>",
+                "[\"MODEL DEFINITION\", new Map(groups.map(g => [g, new Map()]))], [\"DESIGN DATA\", new Map([[\"Design Definition Data\", new Map()]])]",
+                // The Engine's tables go out through its own exports, with the rows the form keeps.
+                "submit(d, \"export_tables_excel\", {...args, name: x.name, folder: x.folder, format: \"model\"}, said)", "submit(d, \"export_tables_file\", {...args, path, format: xml ? \"xml\" : \"text\"}, said)",
+                "args.load_patterns = ", "args.objects = [...engineSelected(), ...selJ]", "The Engine cannot write an Access database",
+                "case \"xlsxOut\": return etnOn() ? etfChooseTables(\"excel\") : hmTablesOut();", "case \"mdb\": return etfChooseTables(\"access\");", "async function etfExportTables(format) { return etfChooseTables(format === \"xml\" ? \"xml\" : \"text\"); }",
+                // Select Load Patterns (picture 73): Select, the list, OK, Cancel, Clear All.
+                "<fieldset><legend>Select</legend><select id=\"slL\" multiple", "<button id=\"slOK\">OK</button><button id=\"slCa\">Cancel</button><span></span><button id=\"slClr\">Clear All</button>" })
+                Check(v.Contains(part, StringComparison.Ordinal), "Choose Tables for Export lacks " + part);
+            Check(v.Contains("const etfCTGroups = [\"System Data\", \"Property Definitions\", \"Load Pattern Definitions\", \"Other Definitions\", \"Load Case Definitions\", \"Connectivity Data\", \"Joint Assignments\", \"Frame Assignments\", \"Area Assignments\", \"Options and Preferences Data\", \"Miscellaneous Data\"];", StringComparison.Ordinal),
+                "MODEL DEFINITION's groups are not picture 70's");
+            Check(v.Contains("const etfCTGroupsAll = [\"System Data\", \"Property Definitions\", \"Load Pattern Definitions\", \"Other Definitions\", \"Load Case Definitions\", \"Connectivity Data\", \"Joint Assignments\", \"Frame Assignments\", \"Tendon Assignments\", \"Area Assignments\", \"Link Assignments\", \"Line Gauge Assignments\", \"Quad Gauge Assignments\", \"Slab Rebar Assignments\", \"Options and Preferences Data\", \"Miscellaneous Data\"];", StringComparison.Ordinal),
+                "MODEL DEFINITION's groups with Expose All Input Tables are not picture 72's");
+            // Every Engine table finds its place under a group the pictures show (etrTreeRules' MODEL DEFINITION and DESIGN DATA).
+            var rules = v[v.IndexOf("const etrTreeRules = [", StringComparison.Ordinal)..v.IndexOf("const etrTopOrder", StringComparison.Ordinal)];
+            foreach (var name in CsiProMax.CsiTables.ModelTables.Names)
+            {
+                var placed = System.Text.RegularExpressions.Regex.Matches(rules, @"\[""(MODEL DEFINITION|DESIGN DATA)"", ""([^""]+)"", ""[^""]+"", /(.+?)/\]")
+                    .FirstOrDefault(m => System.Text.RegularExpressions.Regex.IsMatch(name.ToLowerInvariant(), m.Groups[3].Value));
+                Check(placed is not null && placed.Groups[2].Value != "Miscellaneous Data", name + " has no group of its own in the tree");
+            }
+        });
+
         yield return ("ETABS File > Export > Database Tables: the Load Patterns pick and Selection Only keep only their rows, in the text and in Excel", () =>
         {
             var folder = Folder();
