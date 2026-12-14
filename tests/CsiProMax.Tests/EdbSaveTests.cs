@@ -69,6 +69,21 @@ static class EdbSaveTests
 
         // Link properties written from their form rows, then a second save with nothing changed (every-button test 2026-12-06:
         // Gap, Hook, Rubber and Wen were refused on the save after the one that wrote them): the model takes the file's rows.
+        yield return ("edb save: a beam's added mass row stays the model's after the save writes it (every-command test, 00-base 2026-12-14)", () =>
+        {
+            var work = Out("mass-row"); File.Copy(copy, work, overwrite: true);
+            var engine = new CsiProMax.Assistant.Etabs.OfflineEtabs();
+            engine.Replace((CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(work) ?? throw new Exception("not read")).Model, "");
+            var ctx = new CsiProMax.Assistant.FieldContext(CsiProMax.Assistant.Etabs.CsiProgram.Etabs, Path.GetTempPath(), engine);
+            ctx.Offer(CsiProMax.Assistant.Tools.PropertyTools.All);
+            var m = engine.Model;
+            var beam = m.LineAssigns.First(x => m.Line(x.Label)?.Kind == CsiProMax.Model.LineKind.Beam);
+            ctx.Call("assign_frame_data", "{\"objects\":[\"" + beam.Label + "@" + beam.Story + "\"],\"tables\":{\"Frame Assignments - Additional Mass\":[{\"AddedMass\":\"0.05\"}]}}");
+            string Mass() => CsiProMax.Model.AssignTables.Row(engine.Model.LineAssigns.First(x => x.Label == beam.Label && x.Story == beam.Story), "Frame Assignments - Additional Mass").GetValueOrDefault("AddedMass") ?? "none";
+            Check(Mass() == "0.05", "before the save: " + Mass());
+            var said = engine.SaveIntoOpenedFile() ?? "";
+            Check(Mass() == "0.05", "after the save (" + said + "): " + Mass());
+        });
         yield return ("edb save: links written from their form rows are not taken for a change by the next save", () =>
         {
             var work = Out("link-rows"); File.Copy(copy, work, overwrite: true);

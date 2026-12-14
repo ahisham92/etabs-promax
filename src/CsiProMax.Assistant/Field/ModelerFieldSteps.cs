@@ -1005,7 +1005,9 @@ public static class ModelerFieldSteps
                 FieldContext.Expect(a["objects"]![0]!["hinges"]!.AsArray().Count == 3, "the beam does not show its 3 hinges: " + a["objects"]!.ToJsonString()), "tool property_definitions, the beam's hinges");
             // Assign > Frame items the .e2k has no keyword for, as rows of ETABS's own tables (Ahmed 2026-11-26: every button).
             ctx.Tool("assign_frame_data", """{"objects":[""" + obj + """],"tables":{"Frame Assignments - Additional Mass":[{"AddedMass":"0.05"}],"Frame Assignments - Output Stations":[{"StationOpt":"Min Stations","MinStations":"7"}]}}""",
-                _ => FieldContext.Expect(CsiProMax.Model.AssignTables.Row(beam, "Frame Assignments - Additional Mass").GetValueOrDefault("AddedMass") == "0.05", "the beam's added mass is not kept"),
+                // The beam as the model holds it now: a save into the program's own file takes the file's assignments in place of
+                // the ones the step began with (every-command test on 00-base, 2026-12-14).
+                _ => FieldContext.Expect(CsiProMax.Model.AssignTables.Row(modeler.Model.LineAssigns.Find(x => x.Label == beam.Label && x.Story == beam.Story) ?? beam, "Frame Assignments - Additional Mass").GetValueOrDefault("AddedMass") == "0.05", "the beam's added mass is not kept"),
                 "tool assign_frame_data, added mass and output stations by the program's assignment tables");
             ctx.Refused("assign_frame_data", """{"objects":[""" + obj + """],"tables":{"Frame Assignments - Additional Mass":[{"Mass":"1"}]}}""", "no field", "tool assign_frame_data says no to a field the table does not have");
         }
