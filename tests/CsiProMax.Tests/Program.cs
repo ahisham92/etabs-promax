@@ -1013,6 +1013,7 @@ foreach (var (name, body) in Etabs20FieldsTests.All()) Test(name, body);
 foreach (var (name, body) in EditCarryTests.All()) Test(name, body);
 foreach (var (name, body) in EtabsTableRowsTests.All()) Test(name, body);
 foreach (var (name, body) in EtabsDesignRowsTests.All()) Test(name, body);
+foreach (var (name, body) in Safe20StripTests.All()) Test(name, body);
 foreach (var (name, body) in OpenFileTests.All()) Test(name, body);
 foreach (var (name, body) in LosslessTests.All()) Test(name, body);
 foreach (var (name, body) in EtabsObjectsTests.All()) Test(name, body);
