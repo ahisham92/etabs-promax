@@ -4433,7 +4433,7 @@ function etrForces() {
     <fieldset><legend>Component</legend><div class="etr3">${etrFComps.map(([k, l]) => `<label><input type="radio" name="comp" value="${k}" ${cur === k ? "checked" : ""}>${l}</label>`).join("")}</div></fieldset>
     <fieldset><legend>Scaling</legend><div class="etrSc"><label><input type="radio" name="sc" value="auto" ${res.userScale ? "" : "checked"}>Automatic</label><span></span><span></span>
       <label><input type="radio" name="sc" value="user" ${res.userScale ? "checked" : ""}>User Defined</label><span data-en="sc">Scale Factor</span><input type="number" step="any" id="dScale" data-en="sc" value="${res.userScale || 1}"></div></fieldset>
-    <fieldset><legend>Display Options</legend><label><input type="checkbox" id="dFill" ${res.fill ? "checked" : ""}>Fill Diagram</label><label><input type="checkbox" id="dVals" ${res.values ? "checked" : ""}>Show Values at Controlling Stations on Diagram</label>
+    <fieldset><legend>Display Options</legend><label><input type="checkbox" id="dFill" ${res.fill ? "checked" : ""}>Fill Diagram</label><label><input type="checkbox" id="dVals" ${res.fValues ? "checked" : ""}>Show Values at Controlling Stations on Diagram</label>
       <fieldset class="sub"><legend>Frame Contours</legend><div class="etr2"><label><input type="checkbox" id="fCont" ${res.fContour ? "checked" : ""}>Show Contours</label><label><input type="checkbox" id="fExt" ${res.fExtrude ? "checked" : ""}>Extrude</label></div>
         <div class="etrMM"><span data-en="fc">Min/Max Range</span><input type="number" step="any" id="fMin" data-en="fc" value="${rg[0]}"><input type="number" step="any" id="fMax" data-en="fc" value="${rg[1]}"><span data-en="fc" id="fU">${esc(unitOf(cur))}</span></div></fieldset></fieldset>
     <fieldset><legend>Include</legend><div class="etr3"><label><input type="checkbox" id="iF" ${inc0.frames ? "checked" : ""}>Frames</label><label><input type="checkbox" id="iP" ${inc0.piers ? "checked" : ""}>Piers</label><label><input type="checkbox" id="iS" ${inc0.spandrels ? "checked" : ""}>Spandrels</label><label><input type="checkbox" id="iL" ${inc0.links ? "checked" : ""}>Links</label></div></fieldset></div>`,
@@ -4447,7 +4447,7 @@ function etrApplyForces(d) {
   const c = q(d, "[name=comp]:checked").value;
   res.etrComp = c; res.fInc = {frames: q(d, "#iF").checked, piers: q(d, "#iP").checked, spandrels: q(d, "#iS").checked, links: q(d, "#iL").checked};
   res.userScale = q(d, "[name=sc]:checked").value === "user" ? Math.abs(etrNum(d, "#dScale")) : 0;
-  res.fill = q(d, "#dFill").checked; res.values = q(d, "#dVals").checked; res.fContour = q(d, "#fCont").checked; res.fExtrude = q(d, "#fExt").checked;
+  res.fill = q(d, "#dFill").checked; res.values = res.fValues = q(d, "#dVals").checked; // unticked the first time, as ETABS opens it (Frame Forces 1-2) res.fContour = q(d, "#fCont").checked; res.fExtrude = q(d, "#fExt").checked;
   res.fRange = [etrNum(d, "#fMin"), etrNum(d, "#fMax")];
   if (res.fExtrude && !opt.extrude) { opt.extrude = true; geometryDirty = true; geometryStamp++; }
   if ($("colour").value === "ratio") $("colour").value = "kind";
@@ -4852,7 +4852,8 @@ function etrChooseTables() {
     q(d, "#ctOK").disabled = !etrPicked.size;
   };
   const counts = () => { q(d, "#ctPn").textContent = `${[...etrPatSel].filter(p => pats.includes(p)).length} of ${pats.length} Selected`; if (q(d, "#ctCn")) q(d, "#ctCn").textContent = `${[...etrCaseSel].filter(c => cases.includes(c)).length} of ${cases.length} Selected`; };
-  const pickPats = () => etrSelectList("Select Load Patterns", pats, etrPatSel, s => { etrPatSel = s; counts(); });
+  // ETABS lists the patterns alphabetically (pictures Show Tables 4-5).
+  const pickPats = () => etrSelectList("Select Load Patterns", pats.slice().sort((a, b) => a.localeCompare(b)), etrPatSel, s => { etrPatSel = s; counts(); });
   q(d, "#ctP").onclick = pickPats; if (q(d, "#ctC")) q(d, "#ctC").onclick = () => etrSelectList("Select Load Cases", cases, etrCaseSel, s => { etrCaseSel = s; counts(); });
   q(d, "#ctUsed").onchange = tree;
   const pickFile = () => { const inp = document.createElement("input"); inp.type = "file"; inp.onchange = () => { const f = inp.files[0]; if (!f) return; f.text().then(txt => { try { const j = JSON.parse(txt); Object.assign(etrFmt, j.formats || {}); etrFormatFile = {name: f.name}; q(d, "#ctFn").textContent = "Current Table Format File:  " + f.name; } catch (e) { $("hint").textContent = f.name + " is not a table formats file."; } }); }; inp.click(); };
@@ -7566,7 +7567,7 @@ function etgToolsMenu(base) {
     ...(plugs.length ? [0, ...plugs.map((p, i) => [p.menu || p.name, "m:etg:plugin:" + i])] : []), ...((base || []).length ? [0, ["Engine Extras", base]] : [])];
 }
 function etgPlugins() {
-  let list = etgPlugLoad().map(p => ({...p})), at = list.length ? 0 : -1;
+  let list = etgPlugLoad().map(p => ({...p})), at = list.length ? 0 : -1, picked = false;
   const status = p => /\.dll$/i.test(p.path || "") ? "OK" : "Not Found";
   const css = `<style>.epG{border-collapse:collapse;width:100%;font-size:12px}.epG td{padding:2px 4px;border-right:1px solid #c8c8c8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.epG tr.sel td{background:#0a64c8;color:#fff}
     .epBox{height:150px;background:#a0a0a0;border:1px solid #808080;overflow:auto}.epBox table{background:#fff}.epH{display:grid;grid-template-columns:120px 120px 1fr 60px 60px;gap:4px;font-size:12px;align-items:center}</style>`;
@@ -7580,14 +7581,15 @@ function etgPlugins() {
   const d = dialog("External Plugin Data", body, [["OK", () => { etgPlugSave(list); hmSay(list.length ? `Plugins: ${list.map(p => p.name).join(", ")}.` : "No plugins."); }], ["Cancel"]], {width: 720});
   const show = () => {
     q(d, "#epList").innerHTML = `<table class="epG">${list.map((p, i) => `<tr data-i="${i}" class="${i === at ? "sel" : ""}"><td style="width:120px">${esc(p.name)}</td><td style="width:120px">${esc(p.menu)}</td><td>${esc(p.path)}</td><td style="width:60px">${status(p)}</td></tr>`).join("")}</table>`;
-    d.querySelectorAll("#epList tr").forEach(tr => tr.onclick = () => { at = +tr.dataset.i; fill(); show(); });
-    const none = at < 0; ["#epMod", "#epDel", "#epUp", "#epDn"].forEach(s => { q(d, s).disabled = none; });
+    d.querySelectorAll("#epList tr").forEach(tr => tr.onclick = () => { at = +tr.dataset.i; picked = true; fill(); show(); });
+    // The first row shows highlighted, but Modify and Delete wait for a row to be clicked (picture External Plugin Data).
+    const none = at < 0; ["#epUp", "#epDn"].forEach(s => { q(d, s).disabled = none; }); ["#epMod", "#epDel"].forEach(s => { q(d, s).disabled = none || !picked; });
   };
   const fill = () => { const p = list[at] || {name: "", menu: "", path: ""}; q(d, "#epN").value = p.name; q(d, "#epM").value = p.menu; q(d, "#epP").value = p.path; q(d, "#epS").value = at < 0 ? "" : status(p); };
   const read = () => ({name: q(d, "#epN").value.trim(), menu: q(d, "#epM").value.trim() || q(d, "#epN").value.trim(), path: q(d, "#epP").value.trim()});
   q(d, "#epB").onclick = () => q(d, "#epF").click();
   q(d, "#epF").onchange = e => { const f = e.target.files[0]; if (!f) return; q(d, "#epP").value = f.name; if (!q(d, "#epN").value) q(d, "#epN").value = f.name.replace(/\.dll$/i, ""); if (!q(d, "#epM").value) q(d, "#epM").value = q(d, "#epN").value; q(d, "#epS").value = status(read()); };
-  q(d, "#epAdd").onclick = () => { const p = read(); if (!p.name) return formError(d, "Give the plugin's name."); if (list.some(x => x.name === p.name)) return formError(d, "There is a plugin named " + p.name + " already."); list.push(p); at = list.length - 1; fill(); show(); };
+  q(d, "#epAdd").onclick = () => { const p = read(); if (!p.name) return formError(d, "Give the plugin's name."); if (list.some(x => x.name === p.name)) return formError(d, "There is a plugin named " + p.name + " already."); list.push(p); at = list.length - 1; picked = true; fill(); show(); };
   q(d, "#epMod").onclick = () => { if (at < 0) return; const p = read(); if (!p.name) return formError(d, "Give the plugin's name."); list[at] = p; fill(); show(); };
   q(d, "#epDel").onclick = () => { if (at < 0) return; list.splice(at, 1); at = Math.min(at, list.length - 1); fill(); show(); };
   q(d, "#epUp").onclick = () => { if (at > 0) { [list[at - 1], list[at]] = [list[at], list[at - 1]]; at--; show(); } };
@@ -13797,6 +13799,8 @@ function etaShowLoads(kind) {
     for (const ty of types) { const r = q(d, `[name=slT][value="${ty[0]}"]`), ok = tablesFor(ty, pat).length > 0 || (ty[0] === "cont" && tablesFor(types[0], pat).length > 0); r.disabled = !ok; r.parentElement.style.color = ok ? "" : "#999"; if (!ok && r.checked) r.checked = false; if (ok && !first) first = r; }
     if (!q(d, "[name=slT]:checked") && first) first.checked = true;
     const any = !!q(d, "[name=slT]:checked"); d.querySelectorAll(".df button").forEach(b => { if (/^(OK|Apply)$/.test(b.textContent.trim())) b.disabled = !any; });
+    // The Direction lists hold only the directions loaded in the pattern (pictures Show Shell Loads 1-5).
+    d.querySelectorAll("[data-dir]").forEach(s => { const ty = types.find(x => x[0] === s.dataset.dir), have = new Set(); for (const t of ty ? tablesFor(ty, pat) : []) { const c = col(t.fields, "Dir", "Direction"); if (c >= 0) rowsOf(t, pat).forEach(r => have.add(String(r[c]))); } const list = dirs.filter(x => [...have].some(h => norm(h) === norm(x))); const now = s.value; s.innerHTML = opts(list.length ? list : have.size ? [...have] : dirs, list.includes(now) ? now : undefined); });
     d.querySelectorAll("[data-dir]").forEach(s => s.disabled = !(q(d, "[name=slT]:checked") || {}).value || q(d, "[name=slT]:checked").value !== s.dataset.dir);
     ["#slCU", "#slCN"].forEach(id => { const x = q(d, id); if (x) x.disabled = (q(d, "[name=slT]:checked") || {}).value !== "cont"; });
   };
@@ -13814,12 +13818,13 @@ function etaNamedDisplays() {
   const d = dialog("Named Displays", `${etaCss}<div class="etaF"><div style="display:grid;grid-template-columns:120px 1fr;gap:12px"><fieldset><legend>Displays</legend><input id="ndN" style="width:100%"><select id="ndL" size="8" style="width:100%;height:130px"></select></fieldset>
     <div><fieldset><legend>Click to:</legend><button id="ndA" style="width:100%">Add New Display</button><button id="ndC" style="width:100%;margin-top:6px">Change Display</button><button id="ndD" style="width:100%;margin-top:6px">Delete Display Name</button></fieldset></div></div></div>`,
     [["OK", () => { etaNamedSave(list); hmSay(`${list.length} named display${list.length === 1 ? "" : "s"} kept.`); }], ["Cancel"]], {width: 300});
-  const paint = v => { q(d, "#ndL").innerHTML = opts(list.map(x => x.name), v || (list[0] || {}).name); };
+  // Change Display and Delete Display Name are greyed while the list is empty (pictures Save Named Display 1-3).
+  const paint = v => { q(d, "#ndL").innerHTML = opts(list.map(x => x.name), v || (list[0] || {}).name); q(d, "#ndC").disabled = q(d, "#ndD").disabled = !list.length; };
   q(d, "#ndL").onchange = () => q(d, "#ndN").value = q(d, "#ndL").value;
   q(d, "#ndA").onclick = () => { const n = q(d, "#ndN").value.trim() || "Display" + (list.length + 1); if (list.some(x => x.name === n)) return formError(d, "There is a display named " + n + "."); list.push(etaSnap(n)); paint(n); };
   q(d, "#ndC").onclick = () => { const was = q(d, "#ndL").value, n = q(d, "#ndN").value.trim() || was; const i = list.findIndex(x => x.name === was); if (i < 0) return; list[i] = {...list[i], name: n}; paint(n); };
   q(d, "#ndD").onclick = () => { list = list.filter(x => x.name !== q(d, "#ndL").value); paint(); };
-  q(d, "#ndN").value = (res.mode === "loads" && res.lpat ? res.lpat + " loads" : ""); paint();
+  q(d, "#ndN").value = ""; paint(); // the name box opens empty, as ETABS's does
   return d;
 }
 function etaShowNamed() {
