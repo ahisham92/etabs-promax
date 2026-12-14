@@ -15900,6 +15900,27 @@ async function hmSapMaterial(m, after, copy, preset, options) {
   const setRow = (t, r) => { const clean = {}; for (const k in r) if (r[k] !== "" && r[k] != null) clean[k] = String(r[k]); st.tables[t] = Object.keys(clean).length ? [clean] : []; };
   if (!row("General").Color) setRow("General", {...row("General"), Color: st.type === "Concrete" ? "Gray8Dark" : /Rebar|Tendon/.test(st.type) ? "Green" : "Blue"});
   const V = st.values, uni = /Rebar|Tendon/.test(st.type), other = sapMatOther[st.type] || [];
+  // Orthotropic / Anisotropic (Material Property Options): the directional values, kept in SAP2000's Basic Mechanical
+  // Properties row (E1 E2 E3, G12 G13 G23, U12..., A1...); E1, U12 and A1 are the material's E, U and A.
+  const sym = uni ? "Uniaxial" : row("General").SymType || "Isotropic", dirs = !!options && /^(Ortho|Aniso)tropic$/.test(sym);
+  const dirKeys = sym === "Anisotropic"
+    ? {E: ["E1", "E2", "E3"], G: ["G12", "G13", "G23"], U: ["U12", "U13", "U14", "U15", "U16", "U23", "U24", "U25", "U26", "U34", "U35", "U36", "U45", "U46", "U56"], A: ["A1", "A2", "A3", "A12", "A13", "A23"]}
+    : {E: ["E1", "E2", "E3"], G: ["G12", "G13", "G23"], U: ["U12", "U13", "U23"], A: ["A1", "A2", "A3"]};
+  const dirId = k => ({E1: "mE", U12: "mU", A1: "mA"})[k] || "mK" + k;
+  const dirVal = (g, k) => {
+    if (k === "E1") return V.E ?? "";
+    if (k === "U12") return V.U ?? "";
+    if (k === "A1") return V.A ?? "";
+    const have = row("Basic Mechanical Properties")[k];
+    if (have !== undefined) return have;
+    if (g === "E") return V.E ?? "";
+    if (g === "G") return isFinite(+V.E) && isFinite(+V.U) ? +(V.E / (2 * (1 + +V.U))).toPrecision(7) : "";
+    if (g === "U") return ["U13", "U23"].includes(k) ? V.U ?? "" : 0; // the couplings start at 0
+    return ["A2", "A3"].includes(k) ? V.A ?? "" : 0;
+  };
+  const dirCol = () => [["E", "Modulus of Elasticity"], ["U", "Poisson"], ["A", "Coeff of Thermal Expansion"], ["G", "Shear Modulus"]].map(([g, head]) =>
+    `<fieldset style="margin:0"><legend>${head}</legend><div class="g2"${dirKeys[g].length > 3 ? ' style="max-height:150px;overflow:auto"' : ""}>`
+    + dirKeys[g].map(k => `<span>${k}</span><input id="${dirId(k)}" value="${esc(fmt(dirVal(g, k)))}">`).join("") + `</div></fieldset>`).join("") + `</div>`;
   const gOf = u => ({m: 9.80665, mm: 9806.65, cm: 980.665, in: 386.0886, ft: 32.174})[u.l] || 9.80665;
   const getO = k => k.includes("|") ? row(k.split("|")[0])[k.split("|")[1]] ?? "" : V[k] ?? "";
   const notes = () => {
@@ -15910,7 +15931,8 @@ async function hmSapMaterial(m, after, copy, preset, options) {
   const done = d => submit(d, "define_material_data", {name: st.name.trim(), was: st.was, type: st.type, grade: st.grade || undefined, values: V, texts: st.texts,
     tables: Object.fromEntries(Object.keys(st.tables).map(t => [t, matTableFits(t, st.type) ? st.tables[t] : []]))}, after);
   // The numbers of the form, each with its powers of force, length and temperature, read in the Units box's units.
-  const nums = [["mW", "WEIGHTPERVOLUME", 1, -3, 0], ["mE", "E", 1, -2, 0], ["mU", "U", 0, 0, 0], ["mA", "A", 0, 0, -1], ...other.map(([k], i) => ["mO" + i, k, k === "Aluminum Data|AlumType" ? 0 : 1, -2, 0])];
+  const nums = [["mW", "WEIGHTPERVOLUME", 1, -3, 0], ["mE", "E", 1, -2, 0], ["mU", "U", 0, 0, 0], ["mA", "A", 0, 0, -1], ...other.map(([k], i) => ["mO" + i, k, k === "Aluminum Data|AlumType" ? 0 : 1, -2, 0]),
+    ...(dirs ? Object.entries(dirKeys).flatMap(([g, ks]) => ks.filter(k => !["E1", "U12", "A1"].includes(k)).map(k => [dirId(k), "Basic Mechanical Properties|" + k, g === "E" || g === "G" ? 1 : 0, g === "E" || g === "G" ? -2 : 0, g === "A" ? -1 : 0])) : [])];
   const advanced = !!options;
   // Numbers as SAP2000 shows them: small ones as 9.900E-06.
   const fmt = v => { const n = typeof v === "number" ? v : parseFloat(v); return v === "" || !isFinite(n) ? String(v) : n !== 0 && Math.abs(n) < 1e-3 ? n.toExponential(3).toUpperCase().replace(/E([+-])(\d)$/, "E$10$2") : String(n); };
@@ -15943,12 +15965,13 @@ async function hmSapMaterial(m, after, copy, preset, options) {
     ? dialog("Material Property Data", `<div class="sapAdv" style="display:grid;grid-template-columns:170px 1fr;gap:8px"><style>.sapAdv input:not([type=checkbox]),.sapAdv select{min-width:0;width:100%;box-sizing:border-box}.sapAdv .g2{grid-template-columns:auto minmax(0,1fr)}</style>
         <div style="display:flex;flex-direction:column;gap:8px">
           <fieldset style="margin:0"><legend>Material Name</legend><input class="grey" readonly value="${esc(st.name)}"></fieldset>
+          ${dirs ? dirCol() : `
           <fieldset style="margin:0"><legend>Modulus of Elasticity</legend><div class="g2"><span>E</span><input id="mE" value="${esc(String(V.E ?? ""))}"></div></fieldset>
           ${uni ? "" : `<fieldset style="margin:0"><legend>Poisson</legend><div class="g2"><span>U</span><input id="mU" value="${esc(String(V.U ?? ""))}"></div></fieldset>`}
           <fieldset style="margin:0"><legend>Coeff of Thermal Expansion</legend><div class="g2"><span>A</span><input id="mA" value="${esc(fmt(V.A ?? ""))}"></div></fieldset>
-          ${uni ? "" : `<fieldset style="margin:0"><legend>Shear Modulus</legend><div class="g2"><span>G</span><input id="mGm" class="grey" readonly></div></fieldset>`}</div>
+          ${uni ? "" : `<fieldset style="margin:0"><legend>Shear Modulus</legend><div class="g2"><span>G</span><input id="mGm" class="grey" readonly></div></fieldset>`}</div>`}
         <div style="display:flex;flex-direction:column;gap:8px">
-          <div style="display:flex;gap:8px"><fieldset style="margin:0;flex:1"><legend>Material Type</legend><input class="grey" readonly value="${esc(sapMatTypeName(st.type))}"></fieldset><fieldset style="margin:0;flex:1"><legend>Symmetry Type</legend><input class="grey" readonly value="${uni ? "Uniaxial" : "Isotropic"}"></fieldset></div>
+          <div style="display:flex;gap:8px"><fieldset style="margin:0;flex:1"><legend>Material Type</legend><input class="grey" readonly value="${esc(sapMatTypeName(st.type))}"></fieldset><fieldset style="margin:0;flex:1"><legend>Symmetry Type</legend><input class="grey" readonly value="${sym}"></fieldset></div>
           <div style="display:flex;gap:8px">${weight}${unitsBox}</div>${otherBox}
           <fieldset style="margin:0"><legend>Advanced Material Property Data</legend><div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">
             <button id="mNl">Uniaxial Nonlinear Data...</button><button id="mDamp">Material Damping Properties...</button><button id="mCoup" disabled title="Not yet read from SAP2000">Coupled Nonlinear Data...</button><button id="mTime">Time Dependent Properties...</button></div></fieldset></div></div>`,
@@ -15990,17 +16013,21 @@ async function hmSapMaterialOptions(st, after, done) {
   const uni = /Rebar|Tendon/.test(st.type), row = st.row, setRow = st.setRow;
   const d = dialog("Material Property Options", `<div class="g2"><b>Material Name</b><input id="oN" value="${esc(st.name)}"><span>${"Material Grade"}</span><input id="oG" value="${esc(st.grade || "")}"><span>Material Notes</span><button id="oNo">Modify/Show...</button></div>
     <fieldset><legend>Options</legend><div class="g2"><span>Material Type</span><select disabled>${opts([sapMatTypeName(st.type)], sapMatTypeName(st.type))}</select>
-      <span>Directional Symmetry Type</span><select id="oS">${opts([uni ? "Uniaxial" : "Isotropic"], uni ? "Uniaxial" : "Isotropic")}</select>
+      <span>Directional Symmetry Type</span><select id="oS">${uni ? opts(["Uniaxial"], "Uniaxial") : opts(sapSymTypes, row("General").SymType || "Isotropic")}</select>
       <span>Display Color</span><button id="oC" style="height:20px"></button></div>
       <label class="kv"><input type="checkbox" disabled title="SAP2000's temperature dependent data is not in the Engine yet"> Material Properties are Temperature Dependent</label><input id="mC" type="hidden" value="${esc(row("General").Color || "")}"></fieldset>
     <div style="text-align:center;margin-top:6px"><button id="oP">Modify/Show Material Properties...</button></div>`,
-    [["OK", x => { st.name = q(x, "#oN").value.trim(); st.grade = q(x, "#oG").value.trim(); setRow("General", {...row("General"), Color: q(x, "#mC").value}); return done(x); }], ["Cancel"]], {width: 420});
+    [["OK", x => { st.name = q(x, "#oN").value.trim(); st.grade = q(x, "#oG").value.trim(); setRow("General", {...row("General"), Color: q(x, "#mC").value, SymType: symOf(x)}); return done(x); }], ["Cancel"]], {width: 420});
+  // SAP2000 26.3 lists Isotropic, Orthotropic and Anisotropic for every type but rebar and tendon (Uniaxial) (pictured
+  // Materials 4); the property data follows the type picked. Isotropic is SAP2000's default, so it is not stored.
+  function symOf(x) { const v = q(x, "#oS").value; return uni || v === "Isotropic" ? "" : v; }
   const swatch = () => q(d, "#oC").style.background = matColorCss(q(d, "#mC").value); swatch();
   q(d, "#oC").onclick = () => hmColor(q(d, "#mC").value, c => { q(d, "#mC").value = c; swatch(); });
   q(d, "#oNo").onclick = () => { st.name = q(d, "#oN").value.trim(); st.notes(); };
-  q(d, "#oP").onclick = () => { st.name = q(d, "#oN").value.trim(); hmSapMaterial(null, after, false, null, st); };
+  q(d, "#oP").onclick = () => { st.name = q(d, "#oN").value.trim(); setRow("General", {...row("General"), SymType: symOf(d)}); hmSapMaterial(null, after, false, null, st); };
   return d;
 }
+const sapSymTypes = ["Isotropic", "Orthotropic", "Anisotropic"];
 // Define Materials as SAP2000 has it: the list, Click to: buttons and Show Advanced Properties.
 async function hmSapMaterials() {
   const defs = await hmDefs();
