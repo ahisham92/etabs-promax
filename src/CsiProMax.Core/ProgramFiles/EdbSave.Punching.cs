@@ -14,7 +14,15 @@ namespace CsiProMax.ProgramFiles;
 ///   PunchPerimeter), 206's PunchOpenings field 11 (rebar type) and PunchResults field 42 (stud spacing). ETABS 23.2
 ///   writes PunchResult@3, another format (its PunchPerimeter is field 0, not 205, and it has 280 fields), so those
 ///   places are not ETABS 23.2's, and no 23.2 save shows the record with an overwrite set.
-/// A save of ETABS 23.2 (Ultimate) with each overwrite set would let the writer learn it.
+/// - ETABS 23.2 Ultimate's save U1 (a copy of F1, overwrites set through the table; pc-captures/tonight, 2026-12-14) shows
+///   ETABS 23.2's places, all in the joint's PunchResults (Joint@8 field 51) and its PunchResult@3 at field 34:
+///   location PunchResult@3 field 270 (Auto 0, Edge 1 is 2, Corner 2 is 7, so Interior 1, Edge 1..4 2..5, Corner 1..4
+///   6..9 by the form's order); reinforcement PunchOpenings@1 (field 279) field 11 (None 0, Rebar Ties 1, Stud Rails 2),
+///   its fy and bar diameter PunchOpenings 19 and 20 and its spacing PunchResults 42 (defaults 345, 10, 75 N-mm, already
+///   in every joint); effective depth User: PunchPerimeter@1 (field 278) byte 15 set to 1 and bytes 16..23 the depth as
+///   a double. EdbPunchDiscover (tests) pins this map. The writer and the reader of these lines are still to be built on
+///   it, so the lines stay refused until then; U1 does not show a specified perimeter, support/load size, openings or
+///   the pattern's own field, so those stay refused when the writer comes.
 /// </summary>
 public static partial class EdbSave
 {
@@ -31,6 +39,6 @@ public static partial class EdbSave
         if (t[0] == "PUNCHINGSHEARPERIMETER")
             return $"the user punching perimeter at point {E2kText.Unquote(t[1])} on {E2kText.Unquote(t[2])} ({string.Join(" ", t.Skip(3))}) is not written into the .EDB by the Engine yet: no save of ETABS 23.2 shows it";
         return $"the punching shear overwrite at point {E2kText.Unquote(t[1])} on {E2kText.Unquote(t[2])} ({string.Join(" ", t.Skip(3))}) is not written into the .EDB by the Engine yet: "
-            + "no save of ETABS 23.2 shows the joint's punching record with an overwrite set (ETABS 23.2 Plus cannot set Edge, User or Studs, and ETABS 20's saves hold an older format)";
+            + "the fields are learnt from ETABS 23.2 Ultimate's save U1 but the writer and its read-back are not built yet";
     }
 }
