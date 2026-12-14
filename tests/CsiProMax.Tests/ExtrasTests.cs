@@ -888,5 +888,13 @@ static class ExtrasTests
             foreach (var part in new[] { "[\"Draw Grids\", \"d:grid\"]", "else if (k === \"grid\") rows = grid + row(`Plan Offset Normal, ${U}`, \"exO\", edxS.gridOff);", "return hmRun(\"add_grids\", {grids: [{label, direction: dir, coordinate: +at.toPrecision(12)}]});" })
                 Check(html.Contains(part, StringComparison.Ordinal), "Draw Grids lacks " + part);
         });
+
+        yield return ("extras: ETABS Draw > Draw Wall Openings is a draw mode with Width, Height, Bottom and Left Distance and their locks, as pictured", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            foreach (var part in new[] { "[\"Draw Wall Openings (Plan, Elev, 3D)\", \"d:wopen\"]", "[[\"W\", \"Width\"], [\"H\", \"Height\"], [\"B\", \"Bottom Distance\"], [\"L\", \"Left Distance\"]]",
+                "return hmRun(\"add_wall_openings\", {openings: [{wall: fullName(wall), from: +from.toPrecision(12), sill: +sill.toPrecision(12), width: v.W, height: v.H}]});" })
+                Check(html.Contains(part, StringComparison.Ordinal), "Draw Wall Openings lacks " + part);
+        });
     }
 }

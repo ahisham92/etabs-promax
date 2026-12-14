@@ -8551,7 +8551,7 @@ function etnDrawMenu() {
   return [["Select Object", "t:select", "Esc"], ["Reshape Object", "d:reshape"], 0,
     ["Draw Joint Objects", "d:joint"],
     ["Draw Beam/Column/Brace Objects", [["Draw Beam/Column/Brace (Plan, Elev, 3D)", "d:beam"], ["Quick Draw Beams/Columns (Plan, Elev, 3D)", "d:qbeam"], ["Quick Draw Columns (Plan, 3D)", "d:column"], ["Quick Draw Secondary Beams (Plan, 3D)", "d:qsec"], ["Quick Draw Braces (Plan, Elev, 3D)", "d:qbrace"]]],
-    ["Draw Floor/Wall Objects", [["Draw Floor/Wall (Plan, Elev, 3D)", "d:floor"], ["Draw Rectangular Floor/Wall (Plan, Elev)", "d:rect"], ["Quick Draw Floor/Wall (Plan, Elev, 3D)", "d:qfloor"], ["Quick Draw Area Around Point (Plan)", "d:qarea"], ["Draw Walls (Plan)", "d:wall"], ["Quick Draw Walls (Plan)", "d:qwall"], ["Draw Wall Openings (Plan, Elev, 3D)", "m:ete:drawWallOpening"]]], 0,
+    ["Draw Floor/Wall Objects", [["Draw Floor/Wall (Plan, Elev, 3D)", "d:floor"], ["Draw Rectangular Floor/Wall (Plan, Elev)", "d:rect"], ["Quick Draw Floor/Wall (Plan, Elev, 3D)", "d:qfloor"], ["Quick Draw Area Around Point (Plan)", "d:qarea"], ["Draw Walls (Plan)", "d:wall"], ["Quick Draw Walls (Plan)", "d:qwall"], ["Draw Wall Openings (Plan, Elev, 3D)", "d:wopen"]]], 0,
     ["Draw Links", "d:link"], 0,
     ["Draw Grids", "d:grid"], ["Draw Dimension Lines", "d:dim"], ["Draw Reference Points", "d:refpt"], ["Draw Reference Planes", "d:refpl"], 0,
     ["Draw Section Cut...", "m:st:cut", "", !engine.res], 0,
@@ -31958,7 +31958,7 @@ function hmImportReport(r) {
 
 // ---- Draw: clicks in a plan view, snapped to grid crossings, joints and grid lines ----
 const drawKinds = {reshape: "reshape", qsec: "beam", circ: "slab", column: "column", beam: "beam", qbeam: "beam", wall: "wall", qwall: "wall", floor: "slab", rect: "slab", qfloor: "slab", brace: "brace", qbrace: "brace", joint: "joint",
-  link: "link", dim: "dim", grid: "grid", refpt: "refpt", refpl: "refpl", devel: "devel", stack: "stack", qarea: "slab"};
+  link: "link", dim: "dim", grid: "grid", wopen: "wopen", refpt: "refpt", refpl: "refpl", devel: "devel", stack: "stack", qarea: "slab"};
 const drawing = () => tool.startsWith("d:");
 const drawKind = () => tool.slice(2);
 function drawHint() {
@@ -33167,8 +33167,8 @@ async function draw3dClick(p, x, y, dbl) {
 // menus and forms (pictures in field/reference-forms/etabs/Draw and Edit). ETABS mode only. ----
 const edx = {curves: [], refPts: [], refPlanes: [], dims: [], devs: [], umesh: [], devName: "", stack: null, stackShapes: null, linkProps: null};
 // What the Properties of Object box keeps for these draw commands, in the model's length unit.
-const edxS = {linkProp: "", linkOff: 0, dimOff: 0, gridOff: 0, rpX: 0, rpY: 0, rpZ: 0, rplZ: 0, qaProp: "", qaAng: 0, qaX: 0, qaY: 0, stackAng: 0, stackTop: "", stackBot: ""};
-const edxKinds = ["link", "dim", "grid", "refpt", "refpl", "devel", "stack", "qarea"];
+const edxS = {linkProp: "", linkOff: 0, dimOff: 0, gridOff: 0, wo: {W: 0, H: 0, B: 0, L: 0}, woLock: {W: false, H: false, B: false, L: false}, rpX: 0, rpY: 0, rpZ: 0, rplZ: 0, qaProp: "", qaAng: 0, qaX: 0, qaY: 0, stackAng: 0, stackTop: "", stackBot: ""};
+const edxKinds = ["link", "dim", "grid", "wopen", "refpt", "refpl", "devel", "stack", "qarea"];
 const edxCurveTypes = ["Straight Line", "Circular Curve", "Multilinear Curve", "Spline Curve", "Bezier Curve"];
 // Draw Beam's Line Drawing Type as ETABS 23.2 lists it (pc-captures/etabs-objects/misc, 2026-12-04), and the curve each makes.
 const edxLineTypes = ["Arc (3 Points)", "Arc (Center & 2 Points)", "Bezier", "Multilinear", "Spline", "Straight Line"];
@@ -33272,6 +33272,7 @@ function edxHint(p) {
   const k = drawKind(), where = p && p.mode === "plan" ? storiesWhere(p.story) : "";
   if (k === "link") return hm.chain.length ? "Click the link's second joint." : `Click the link's first joint, then its second, in a plan view ${where} or by points in an elevation or the 3-D view.`;
   if (k === "dim") return ["Click the first point the dimension line measures.", "Click the second point.", "Click where the dimension line is drawn (its offset from the two points)."][Math.min(2, hm.chain.length)];
+  if (k === "wopen") return edxS.woLock.W && edxS.woLock.H ? "Click a wall in an elevation or the 3-D view: the opening goes there (its locked sizes and distances from Properties of Object)." : hm.chain.length ? "Click the opening's opposite corner on the wall." : "Click one corner of the opening on a wall in an elevation or the 3-D view, then the opposite corner.";
   if (k === "grid") return hm.chain.length ? "Click the grid line's second point (along X or Y)." : "Click the grid line's first point in a plan view, then its second: an X or Y grid line goes there, moved by the Plan Offset Normal.";
   if (k === "refpt") return "Click a point in a plan view: a reference point goes there (with the Plan Offsets of Properties of Object).";
   if (k === "refpl") return "Click a story level in a plan or an elevation view: a reference plane goes at its height plus the Vertical Offset Z.";
@@ -33294,6 +33295,25 @@ async function edxClick(p, x, y, dbl) {
   const s = edxPoint(p, x, y);
   if (!s) return hmSay(p.mode === "plan" || elevDraws(p) || p.mode === "3d" ? "Click a grid crossing, a joint or a point on a grid line." : edxHint(p), true);
   const st = p.mode === "plan" ? drawStories(p) : s.story ? [s.story] : [], q = s.q;
+  // Draw Wall Openings (picture Draw/Properties of Object/Draw Wall Openings): Width, Height, Bottom Distance and Left
+  // Distance, each with its lock. Width and Height locked: one click on a wall places the opening, at the locked Bottom
+  // and Left Distances from the wall's bottom and first edge, or at the click. Else two corners clicked on the wall.
+  if (k === "wopen") {
+    const o = objOf(pickAt(p, x, y, 6).id), wall = o && o.type === "a" && o.kind === "wall" ? o : null, lk = edxS.woLock, v = edxS.wo;
+    if (lk.W && lk.H) {
+      if (!wall) return hmSay("Click a wall.", true);
+      if (!(v.W > 0 && v.H > 0)) return hmSay("Give the locked Width and Height a size above 0.", true);
+      const pts = wall.pts, b = pts.find(c => Math.hypot(c[0] - pts[0][0], c[1] - pts[0][1]) > 1e-9) || pts[1], len = Math.hypot(b[0] - pts[0][0], b[1] - pts[0][1]);
+      const along = ((q[0] - pts[0][0]) * (b[0] - pts[0][0]) + (q[1] - pts[0][1]) * (b[1] - pts[0][1])) / (len || 1), zb = Math.min(...pts.map(c => c[2]));
+      const from = lk.L ? v.L : along, sill = lk.B ? v.B : q[2] - zb;
+      return hmRun("add_wall_openings", {openings: [{wall: fullName(wall), from: +from.toPrecision(12), sill: +sill.toPrecision(12), width: v.W, height: v.H}]});
+    }
+    if (p.mode === "plan") return hmSay("Draw the opening's corners in an elevation or the 3-D view.", true);
+    if (!hm.chain.length) { hm.chain = [q]; draw(); $("hint").textContent = edxHint(p); return; }
+    const a = hm.chain[0]; hm.chain = []; $("hint").textContent = edxHint(p);
+    if (Math.abs(q[2] - a[2]) < 1e-9 || Math.hypot(q[0] - a[0], q[1] - a[1]) < 1e-9) return hmSay("The two corners make no rectangle: click the opposite corner.", true);
+    return hmRun("add_wall_openings", {openings: [{corners: [[a[0], a[1], a[2]], [q[0], q[1], a[2]], [q[0], q[1], q[2]], [a[0], a[1], q[2]]]}]});
+  }
   if (k === "link") {
     if (!hm.chain.length) { hm.chain = [q]; draw(); $("hint").textContent = edxHint(p); return; }
     const a = hm.chain[0]; hm.chain = []; $("hint").textContent = edxHint(p);
@@ -33410,6 +33430,7 @@ async function edxBox(box) {
   if (k === "link") { await edxLinkProp(); rows = ro("Type of Line", "Link") + `<span>Property</span><select id="exP">${edx.linkProps.length ? opts(edx.linkProps, edxS.linkProp) : `<option value="">(define one first)</option>`}</select>` + row(`Plan Offset Normal, ${U}`, "exO", edxS.linkOff) + stories; }
   else if (k === "dim") rows = ro("Type of Line", "Dimension") + row(`Plan Offset Normal, ${U}`, "exO", edxS.dimOff);
   else if (k === "grid") rows = grid + row(`Plan Offset Normal, ${U}`, "exO", edxS.gridOff);
+  else if (k === "wopen") rows = [["W", "Width"], ["H", "Height"], ["B", "Bottom Distance"], ["L", "Left Distance"]].map(([c, l]) => `<span>${l}, ${U}</span><span style="display:flex;gap:2px"><input id="exW${c}" value="${esc(String(edxS.wo[c]))}" style="flex:1"><button id="exK${c}" title="Lock" style="padding:0 4px">${edxS.woLock[c] ? "&#128274;" : "&#128275;"}</button></span>`).join("");
   else if (k === "refpt") rows = row(`Plan Offset X, ${U}`, "exX", edxS.rpX) + row(`Plan Offset Y, ${U}`, "exY", edxS.rpY) + row(`Plan Offset Z, ${U}`, "exZ", edxS.rpZ) + grid;
   else if (k === "refpl") rows = row(`Vertical Offset Z, ${U}`, "exZ", edxS.rplZ) + grid;
   else if (k === "devel") rows = ro("Developed Elevation", edx.devName || "Elev1");
@@ -33426,6 +33447,7 @@ async function edxBox(box) {
   const numIn = (id, set) => { const e = q(box, id); if (e) e.onchange = () => { const v = parseFloat(e.value); if (isFinite(v)) set(v); else e.value = 0; $("hint").textContent = hintText(); draw(); }; };
   if (q(box, "#exP")) q(box, "#exP").onchange = e => { if (k === "link") edxS.linkProp = e.target.value; else edxS.qaProp = hm.sec.slab = e.target.value; };
   if (k === "link" || k === "dim" || k === "grid") numIn("#exO", v => k === "link" ? edxS.linkOff = v : k === "grid" ? edxS.gridOff = v : edxS.dimOff = v);
+  if (k === "wopen") for (const c of ["W", "H", "B", "L"]) { numIn("#exW" + c, v => edxS.wo[c] = v); q(box, "#exK" + c).onclick = () => { edxS.woLock[c] = !edxS.woLock[c]; edxBox(box); $("hint").textContent = hintText(); }; }
   if (k === "refpt") { numIn("#exX", v => edxS.rpX = v); numIn("#exY", v => edxS.rpY = v); numIn("#exZ", v => edxS.rpZ = v); }
   if (k === "refpl") numIn("#exZ", v => edxS.rplZ = v);
   if (k === "stack") { numIn("#exA", v => edxS.stackAng = v); q(box, "#exT").onchange = e => edxS.stackTop = e.target.value; q(box, "#exB").onchange = e => edxS.stackBot = e.target.value; }
