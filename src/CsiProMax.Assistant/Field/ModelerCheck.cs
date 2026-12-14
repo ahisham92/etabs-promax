@@ -197,7 +197,37 @@ public static class ModelerCheck
           if (frames.length !== count) return {fail: `the opened model has ${frames.length} frames, not ${count}`};
           return {ok: "opened " + file.split(/[\\/]/).pop() + ` (${count} frames)`};
         },
-        "m:etf:i:xlsx": async it => OTHER_WAY["m:xlsxIn"](it),
+        // File > Import > Database Tables in Excel: the Import Tabular Database form as pictured (40, 41: New Model
+        // first, Advanced Options... greyed until Add to Existing Model), then the model's own tables added to it with
+        // the Import Options' defaults (joints and objects with labels the model has come in under new labels): every
+        // frame twice, read back from the model, then Undo.
+        "m:etf:i:xlsx": async () => {
+          const made = await hmRun("export_tables_excel", {name: "CPM tabular import check", folder: FOLDER}, true);
+          if (!made.ok || !made.result.saved) return {fail: "the check could not write a workbook: " + made.error};
+          const name = made.result.saved.split(/[\\/]/).pop();
+          const r = await fetch("check-file?name=" + encodeURIComponent(name), {cache: "no-store"});
+          if (!r.ok) return {fail: "the check could not read back its workbook " + name};
+          const file = new File([await r.blob()], name, {type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});
+          const count = frames.length;
+          await act("m:etf:i:xlsx"); await wait(600);
+          const form = [...document.querySelectorAll(".dlg")].pop();
+          if (!form || !form.querySelector("#itNew") || form.querySelector(".dt b").textContent !== "Import Tabular Database") return {fail: "the Import Tabular Database form did not open"};
+          if (!form.querySelector("#itNew").checked || !form.querySelector("#itAdv").disabled) { closeDialogs(); return {fail: "New Model is not picked with Advanced Options... greyed, as pictured"}; }
+          form.querySelector("#itAdd").click(); await wait(100);
+          if (form.querySelector("#itAdv").disabled) { closeDialogs(); return {fail: "Add to Existing Model left Advanced Options... greyed"}; }
+          formOk("OK"); await wait(600);
+          const input = document.querySelector(".dlg #iF");
+          if (!input) { closeDialogs(); return {fail: "the file chooser did not open"}; }
+          const dt = new DataTransfer(); dt.items.add(file); input.files = dt.files;
+          formOk("Open");
+          let said = "";
+          for (let i = 0; i < 60 && !/^Imported/.test(said); i++) { await wait(150); said = document.getElementById("hint").textContent; if (formErr() || (hm.lastError && hm.lastError === said)) break; }
+          if (!/^Imported/.test(said)) { closeDialogs(); return {fail: "the workbook was not imported: " + (formErr() || said || hm.lastError)}; }
+          for (let i = 0; i < 20 && frames.length === count && window.cpmPull; i++) { await window.cpmPull(); await wait(150); }
+          const after = frames.length;
+          closeDialogs(); await hmRun("undo"); await wait(600);
+          return after === 2 * count ? {ok: `Add to Existing Model took the model's own ${count} frames again under new labels (${after})`} : {fail: `Add to Existing Model gave ${after} frames, not ${2 * count}`};
+        },
         "m:xlsxIn": async () => {
           const made = await hmRun("export_tables_excel", {name: "CPM import check", folder: FOLDER}, true);
           if (!made.ok || !made.result.saved) return {fail: "the check could not write a workbook: " + made.error};

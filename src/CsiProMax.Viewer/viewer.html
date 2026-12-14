@@ -28879,7 +28879,287 @@ async function etfExit() {
 // worked on apart. Each block replaces only its own stub below and keeps the marker line above it. ----
 
 // ==== etf block: Import (pictures 01, 40-69b) ====
-async function etfImport(kind) { if (kind === "xlsx") return hmTablesIn(); hmSay("File > Import: this ETABS form is not in the Engine yet (" + kind + ").", true); }
+// ETABS 23.2's File > Import, form by form as pictured on Ahmed's PC (2026-11-28, field/reference-forms/etabs/File
+// 40-69b; Ahmed 2026-12-14: every form identical, and wired where the Engine can do it). The .e2k opens as File > Open
+// opens it; the database tables in Excel, Text and XML come in through import_tables_file with the Import Tabular
+// Database form and its Import Options. The other formats have their forms and choosers as ETABS has them, and say on
+// OK that the Engine cannot read that file yet: Access .mdb, SAFE .fdb, Perform3D, Revit .exr, .DXF/.DWG, CIS/2, SDNF,
+// IFC, IGES and STAAD/STRUDL.
+function etiStyle() {
+  if (document.getElementById("etiCss")) return;
+  const s = document.createElement("style"); s.id = "etiCss";
+  s.textContent = `.dlg .eti label{display:flex;align-items:center;gap:6px;min-height:21px;white-space:nowrap}.dlg .eti label:has(input:disabled){color:var(--mute)}
+.dlg .eti fieldset fieldset{margin:4px 0 6px}.dlg .eti .etiTabs{display:flex;flex-direction:column;margin:-4px 0 8px}.dlg .eti .etiTabs div{display:flex}
+.dlg .eti .etiTabs button{border:1px solid var(--line);border-bottom:0;border-radius:2px 2px 0 0;background:var(--form);padding:1px 4px;font-size:11.5px;white-space:nowrap;min-width:0;height:auto}
+.dlg .eti .etiTabs div:last-child{border-bottom:1px solid var(--line)}.dlg .eti .etiTabs button.on{background:var(--field)}
+.dlg .eti .etiPg{display:none;min-height:300px}.dlg .eti .etiPg.on{display:block}.dlg .eti .num{width:76px}.dlg .eti .row{display:flex;align-items:center;gap:8px;min-height:24px}
+.dlg .eti .lbx{background:#fff;border:1px solid #888;overflow:auto}.dlg .eti .bar{height:16px;border:1px solid #aaa;background:var(--form);margin-top:6px}
+.dlg .eti .clip{overflow:hidden}.dlg .eti u{text-decoration:underline}.dlg .eti .so{display:grid;grid-template-columns:150px 30px 150px;gap:3px 12px;align-items:center;align-content:start}
+.dlg .eti .so2{display:grid;grid-template-columns:1fr 1fr;gap:0 46px}.dlg .eti .p3l{border:2px solid #222;background:var(--form);height:170px}.dlg .eti .p3l table{width:100%;border-collapse:collapse}
+.dlg .eti .p3l th{border:1px solid #222;border-top:0;font-weight:400;text-align:left;padding:2px 6px;background:#fff}`;
+  document.head.appendChild(s);
+}
+const etiTypes = types => types.map(t => `${t[0]}|${t[1]}`).join("|");
+// An ETABS file chooser: Windows' own Open picker with ETABS's title and type list (the Engine's window), or, in a
+// plain browser, a form of the same title where the path is typed (and, where the Engine can take the file's bytes,
+// a file chosen). Gives {path}, {file} or null.
+async function etiOpen(title, types, o) {
+  o = o || {};
+  const p = await hostPick({kind: "open", title, filter: etiTypes(types), folder: modelFolder(), index: o.index || 1});
+  if (p) return p.cancelled ? null : {path: p.path};
+  return new Promise(done => {
+    let said = false; const end = v => { if (!said) { said = true; done(v); } };
+    const d = dialog(title, `<div class="g2"><span>File name:</span><input id="efO" style="min-width:380px" placeholder="C:\\Users\\...\\${esc(o.name || "Model")}${esc(types[0][1].split(";")[0].replace("*", ""))}">
+        <span></span><select id="efT">${types.map((t, i) => `<option value="${i}"${i === (o.index || 1) - 1 ? " selected" : ""}>${esc(t[0])}</option>`).join("")}</select>
+        ${o.upload ? `<span>or choose</span><input id="iF" type="file" accept="${esc(types.map(t => t[1].split(";").map(x => x.replace("*", "")).join(",")).join(",").replace(/,?\.\*/g, ""))}">` : ""}</div>`,
+      [["Open", f => {
+        const v = q(f, "#efO").value.trim().replace(/^"|"$/g, ""), file = o.upload && q(f, "#iF").files[0];
+        if (file && !v) { end({file}); return; }
+        if (!/^([a-z]:[\\/]|\\\\|\/)/i.test(v)) { formError(f, "Type the file's full path, as C:\\Folder\\Name" + types[0][1].split(";")[0].replace("*", "") + "."); return false; }
+        end({path: v});
+      }], ["Cancel", () => end(null)]], {width: 560});
+    const t = setInterval(() => { if (!d.isConnected) { clearInterval(t); end(null); } }, 300);
+  });
+}
+const etiNot = (item, what) => hmSay(`File > Import > ${item}: the Engine cannot read ${what} yet, so nothing was imported.`, true);
+async function etfImport(kind) {
+  etiStyle();
+  const dxf = [["DXF Files (*.DXF)", "*.DXF"]];
+  switch (kind) {
+    case "e2k": return etiE2k();
+    case "xlsx": case "mdb": case "txt": case "xml": return etiTabular(kind);
+    case "fdb": return etiSafe();
+    case "p3d": return etiPerform3D();
+    case "exr": if (await etiOpen("Import EXR File", [["EXR Files (*.exr)", "*.exr"]])) etiNot("Revit .exr File", "Revit .exr files"); return;
+    case "dxfPlan": if (await etiOpen("Import DXF/DWG File", [...dxf, ["DWG Files (*.DWG)", "*.DWG"]])) etiNot(".DXF/.DWG File of Architectural Plan", "architectural plans from .DXF/.DWG"); return;
+    case "dxfGrids": case "dxfFloor": case "dxf3d":
+      if (await etiOpen("Import DXF File", dxf)) etiNot({dxfGrids: ".DXF File of Architectural Grids", dxfFloor: ".DXF File of Floor Plan", dxf3d: ".DXF File of 3D Model"}[kind], ".DXF files");
+      return;
+    case "cis2": if (await etiOpen("Open CIS/2 STEP File", [["CIS/2 STEP Files (*.STP)", "*.STP"]])) etiNot("CIS/2 STEP File", "CIS/2 STEP files"); return;
+    case "sdnf": if (await etiOpen("Open Steel Detailing Neutral File", [["Steel Detailing Neutral File (*.sdn)", "*.sdn"]])) etiNot("Steel Detailing Neutral File", "Steel Detailing Neutral files"); return;
+    case "ifc": return etiIfc();
+    case "iges": return etiIges();
+    case "std": return etiStrudl();
+  }
+  hmSay("File > Import: " + kind + " is not one of ETABS's Import items.", true);
+}
+// ETABS .e2k Text File: ETABS asks to save a changed model (picture 47), then its Open ETABS Text File chooser with
+// Input files (*.e2k;*.$et) and All Files (*.*) (48, 49). The file becomes the model, as File > Open makes it.
+async function etiE2k() {
+  if (!(await etfSaveFirst())) return;
+  const p = await etiOpen("Open ETABS Text File", [["Input files (*.e2k;*.$et)", "*.e2k;*.$et"], ["All Files (*.*)", "*.*"]], {name: etfModelName()});
+  if (!p) return;
+  const j = await hmOpenFile(p.path);
+  if (j && !j.ok && !j.cancelled) hmSay(`${p.path} could not be imported: ${j.error || "no answer"}`, true);
+}
+
+// ---- Database Tables in Excel, Access, Text File, XML File: Import Tabular Database (40, 41), its Advanced
+// Options... (42-45), then the file's chooser (Access: 46). ----
+// The Tabular Database Import Options as ETABS sets them (pictures 42-45); the form keeps what was set for the session.
+const etiTabDefaults = () => ({showErr: true, showWarn: true, showInfo: true, errAbort: "after", errN: "20", warnAbort: "after", warnN: "200",
+  inTable: "overwrite", objName: "rename", otherName: "ignore", jointLoc: "allow", objLoc: "allow", linkLoc: "allow", rot: "0", dx: "0", dy: "0", dz: "0"});
+const etiTabPages = {msg: ["showErr", "showWarn", "showInfo", "errAbort", "errN", "warnAbort", "warnN"], name: ["inTable", "objName", "otherName"], loc: ["jointLoc", "objLoc", "linkLoc"], xf: ["rot", "dx", "dy", "dz"]};
+function etiTabular(kind) {
+  const d = dialog("Import Tabular Database", `<div class="eti"><fieldset style="margin:0 0 10px"><legend>Import Type</legend>
+      <label><input type="radio" name="itT" id="itNew" value="new" checked>New Model</label><label><input type="radio" name="itT" id="itAdd" value="add">Add to Existing Model</label></fieldset>
+      <div style="text-align:center"><button id="itAdv" style="min-width:150px" disabled>Advanced Options...</button></div></div>`,
+    [["OK", f => { const mode = q(f, "#itAdd").checked ? "add" : "new"; f.close(); etiTabFile(kind, mode); }], ["Cancel"]], {width: 190});
+  d.dataset.etiTab = kind;
+  d.querySelectorAll("[name=itT]").forEach(r => r.onchange = () => { q(d, "#itAdv").disabled = !q(d, "#itAdd").checked; });
+  q(d, "#itAdv").onclick = () => etiTabOptions();
+  return d;
+}
+function etiTabOptions() {
+  const o = {...etiTabDefaults(), ...(hm.etiTab || {})}, L = esc(modelU().length || "m");
+  const rb = (k, v, text, w) => `<label${w ? ` style="width:${w}px"` : ""}><input type="radio" name="io_${k}" value="${v}"${o[k] === v ? " checked" : ""}>${text}</label>`;
+  const num = (k, v) => `<input class="num" data-io="${k}" value="${esc(String(v))}">`;
+  const d = dialog("Tabular Database Import Options - Add to Existing Model", `<div class="eti">
+    <div class="etiTabs"><div data-row="a"><button data-pg="xf">Coordinate Transformation</button></div>
+      <div data-row="b"><button data-pg="msg" class="on">Message Control</button><button data-pg="name">Items with Same Name</button><button data-pg="loc">Items in Same Location</button></div></div>
+    <div class="etiPg on" data-pg="msg">
+      <fieldset><legend>Message Control</legend><label><input type="checkbox" data-io="showErr"${o.showErr ? " checked" : ""}>Display error messages</label>
+        <label><input type="checkbox" data-io="showWarn"${o.showWarn ? " checked" : ""}>Display warning messages</label><label><input type="checkbox" data-io="showInfo"${o.showInfo ? " checked" : ""}>Display informational messages</label></fieldset>
+      <fieldset><legend>Import Control for Errors</legend>${rb("errAbort", "never", "Never abort because of excessive errors")}<div class="row">${rb("errAbort", "after", "Abort import after")}${num("errN", o.errN)}<span>errors</span></div></fieldset>
+      <fieldset><legend>Import Control for Warnings</legend>${rb("warnAbort", "never", "Never abort because of excessive warnings")}<div class="row">${rb("warnAbort", "after", "Abort import after")}${num("warnN", o.warnN)}<span>warnings</span></div></fieldset></div>
+    <div class="etiPg" data-pg="name">
+      <fieldset><legend>Items with Same Name in a DB Table</legend>${rb("inTable", "overwrite", "Overwrite previous item")}${rb("inTable", "ignore", "Ignore subsequent items")}</fieldset>
+      <fieldset><legend>Items with Same Name in Model and Database</legend>
+        <fieldset><legend>Joints and Structural Objects</legend>${rb("objName", "replace", "Replace element in model")}${rb("objName", "ignore", "Ignore element in DB")}${rb("objName", "rename", "Add DB element to model with new name")}</fieldset>
+        <fieldset><legend>Other Items</legend>${rb("otherName", "replace", "Replace item in model")}${rb("otherName", "ignore", "Ignore item in DB")}${rb("otherName", "rename", "Add DB item to model with new name")}</fieldset></fieldset></div>
+    <div class="etiPg" data-pg="loc">
+      <fieldset><legend>Joints</legend>${rb("jointLoc", "allow", "Allow duplicates in the same location")}${rb("jointLoc", "replace", "Replace old one")}${rb("jointLoc", "ignore", "Ignore new one")}${rb("jointLoc", "merge", "Ignore new one except merge force loads &amp; masses")}</fieldset>
+      <fieldset class="clip"><legend>Structural Objects (Except Links)</legend>${rb("objLoc", "allow", "Allow duplicates in the same location")}${rb("objLoc", "replace", "Replace old one")}${rb("objLoc", "ignore", "Ignore new one")}${rb("objLoc", "merge", "Ignore new one except merge line object span loads and line obje")}</fieldset>
+      <fieldset><legend>Links</legend>${rb("linkLoc", "allow", "Allow duplicates in the same location")}${rb("linkLoc", "replace", "Replace old one")}${rb("linkLoc", "ignore", "Ignore new one")}</fieldset></div>
+    <div class="etiPg" data-pg="xf">
+      <fieldset><legend>Rotation about Global Origin</legend><div class="row"><span style="flex:1">Rotation about Global Z</span>${num("rot", o.rot)}<span style="width:24px">deg</span></div>
+        <p class="note">Note:&nbsp; Rotation about global origin is applied before<br>coordinate offsets are applied</p></fieldset>
+      <fieldset><legend>Global Coordinate Offsets</legend>${["X", "Y", "Z"].map(a => `<div class="row"><span style="flex:1">Global&nbsp; ${a} Coord Offset</span>${num("d" + a.toLowerCase(), o["d" + a.toLowerCase()])}<span style="width:24px">${L}</span></div>`).join("")}</fieldset></div>
+    <div style="display:flex;justify-content:center;gap:40px;margin-top:8px"><button id="ioTab" style="min-width:105px">Reset Tab Defaults</button><button id="ioAll" style="min-width:105px">Reset All Defaults</button></div></div>`,
+    [["OK", f => {
+      const v = {};
+      for (const k of Object.values(etiTabPages).flat()) {
+        const c = f.querySelector(`[data-io="${k}"]`), r = f.querySelector(`[name="io_${k}"]:checked`);
+        v[k] = r ? r.value : c.type === "checkbox" ? c.checked : c.value.trim();
+      }
+      for (const k of ["errN", "warnN"]) if (!/^\d+$/.test(v[k])) { formError(f, "The number of errors and warnings is a whole number."); return false; }
+      for (const k of ["rot", "dx", "dy", "dz"]) if (!isFinite(+v[k]) || v[k] === "") { formError(f, "The rotation and the offsets are numbers."); return false; }
+      hm.etiTab = v;
+    }], ["Cancel"]], {width: 380});
+  d.dataset.etiOptions = "1"; q(d, ".dt b").style.whiteSpace = "nowrap";
+  // Windows' tabs in two rows: the row with the tab picked sits next to the page (picture 45 against 42).
+  const show = pg => {
+    d.querySelectorAll(".etiTabs button").forEach(b => b.classList.toggle("on", b.dataset.pg === pg));
+    d.querySelectorAll(".etiPg").forEach(p => p.classList.toggle("on", p.dataset.pg === pg));
+    const tabs = q(d, ".etiTabs"), row = q(d, `.etiTabs button[data-pg="${pg}"]`).parentElement; tabs.appendChild(row);
+  };
+  d.querySelectorAll(".etiTabs button").forEach(b => b.onclick = () => show(b.dataset.pg));
+  const reset = keys => { const z = etiTabDefaults(); for (const k of keys) { const c = d.querySelector(`[data-io="${k}"]`); if (c) { if (c.type === "checkbox") c.checked = z[k]; else c.value = z[k]; } d.querySelectorAll(`[name="io_${k}"]`).forEach(r => r.checked = r.value === z[k]); } };
+  q(d, "#ioTab").onclick = () => reset(etiTabPages[q(d, ".etiTabs button.on").dataset.pg]);
+  q(d, "#ioAll").onclick = () => reset(Object.values(etiTabPages).flat());
+  return d;
+}
+// The options as import_tables_file takes them (abort 0: never).
+function etiTabArgs() {
+  const v = {...etiTabDefaults(), ...(hm.etiTab || {})};
+  return {same_in_table: v.inTable, objects_same_name: v.objName, other_same_name: v.otherName, joints_same_location: v.jointLoc, objects_same_location: v.objLoc, links_same_location: v.linkLoc,
+    rotation_z: +v.rot || 0, dx: +v.dx || 0, dy: +v.dy || 0, dz: +v.dz || 0, abort_errors: v.errAbort === "never" ? 0 : +v.errN, abort_warnings: v.warnAbort === "never" ? 0 : +v.warnN};
+}
+async function etiTabFile(kind, mode) {
+  if (kind === "mdb") {
+    if (await etiOpen("Import ETABS Microsoft Access Database", [["MS Access Files(*.accdb;*.mdb)", "*.accdb;*.mdb"]])) etiNot("ETABS Database Tables in Access", "Microsoft Access databases");
+    return;
+  }
+  // A new model takes the place of the one open: ETABS's save box first (picture 47, as for an .e2k).
+  if (mode === "new" && !(await etfSaveFirst())) return;
+  const types = {xlsx: [["Excel workbook (*.xlsx)", "*.xlsx"]], txt: [["Text Files (*.txt)", "*.txt"], ["All Files (*.*)", "*.*"]], xml: [["XML Files (*.xml)", "*.xml"]]}[kind];
+  const title = {xlsx: "Import Tables from Excel", txt: "Import Tables from Text File", xml: "Import Tables from XML File"}[kind];
+  const p = await etiOpen(title, types, {upload: true});
+  if (!p) return;
+  const args = {mode, ...(mode === "add" ? {options: etiTabArgs()} : {})};
+  if (p.path) return etiTabRun({...args, path: p.path});
+  const rd = new FileReader();
+  rd.onload = () => etiTabRun({...args, data: String(rd.result), file_name: p.file.name});
+  rd.onerror = () => hmSay("The browser could not read " + p.file.name + ".", true);
+  rd.readAsDataURL(p.file);
+}
+async function etiTabRun(args) {
+  const v = {...etiTabDefaults(), ...(hm.etiTab || {})}, add = args.mode === "add";
+  const j = await hmRun("import_tables_file", args, true);
+  if (!j.ok) { if (!add || v.showErr) hmSay(j.error || "The tables were not imported.", true); return; }
+  const r = j.result || {}, notes = add && !v.showWarn ? [] : r.notes || [], read = add && !v.showInfo ? [] : r.read || [];
+  hmSay("Imported" + (add ? " into the model: " : " as a new model: ") + ((r.read || []).length) + " tables" + (notes.length ? ". " + notes.slice(0, 2).join(" ") : "."));
+  if (notes.length > 2 || (r.checks || []).length && (!add || v.showInfo)) hmImportReport({read, notes, checks: !add || v.showInfo ? r.checks || [] : []});
+}
+
+// ---- SAFE .fdb File: Import SAFE Model at Specified Story (50, 51) and Options for SAFE Model Import (52-55) ----
+const etiSafeRows = {mat: [["Material Properties", "Deck Sections"], ["Frame Sections", "Wall Sections"], ["Tendon Sections", "Reinforcing Bar Sizes"], ["Slab Sections", "Link/Support Properties"]],
+  obj: [["Beams", "Tendons"], ["Columns/Braces", "Slab Panels"], ["Null Lines", "Support Lines"], ["Slabs/Decks", "Design Strips"], ["Walls", "Slab Rebars"], ["Null Areas", ""]]};
+function etiSafe() {
+  const tops = stories.slice(1).map(s => s.name).reverse().concat(stories.length ? [stories[0].name] : []), L = esc(modelU().length || "m");
+  const d = dialog("Import SAFE Model at Specified Story", `<div class="eti">
+    <fieldset style="padding-top:14px"><div class="row"><span style="flex:1">SAFE Model File Name (*.FDB)</span><button id="sfB" style="min-width:86px">Browse...</button></div><input id="sfP" readonly disabled style="width:100%;margin-top:6px"></fieldset>
+    <fieldset><legend>Tower and Story</legend><div class="g2" style="grid-template-columns:1fr 120px"><span>Tower</span><input disabled value="Not Applicable"><span>Story</span><select id="sfS">${opts(tops, tops[0])}</select></div></fieldset>
+    <fieldset><legend>Global Coordinate Offsets and Orientation (Plan)</legend>
+      <div class="ex" style="grid-template-columns:1fr 86px 26px"><span>Global X Coordinate Offset</span><input id="sfX" value="0"><span>${L}</span><span>Global Y Coordinate Offset</span><input id="sfY" value="0"><span>${L}</span><span>Rotation about Z</span><input id="sfR" value="0"><span>deg</span></div>
+      <p class="note">Note:&nbsp; Rotation about origin is applied before coordinate offsets are applied</p></fieldset>
+    <div style="text-align:center"><button id="sfO" style="min-width:130px">Import Options...</button></div></div>`,
+    [["OK", () => etiNot("SAFE .fdb File", "a SAFE model into a story")], ["Cancel"]], {width: 410});
+  const ok = d.querySelector(".df button"); ok.disabled = true;
+  q(d, "#sfB").onclick = async () => { const p = await etiOpen("Open SAFE Model File", [["SAFE Model Files (*.FDB)", "*.FDB"]]); if (p) { q(d, "#sfP").value = p.path || p.file.name; ok.disabled = false; } };
+  q(d, "#sfO").onclick = () => etiSafeOptions();
+  return d;
+}
+function etiSafeOptions() {
+  const o = hm.etiSafe || {};
+  const box = (k, def) => `<input type="checkbox" data-so="${k}"${(k in o ? o[k] : def) ? " checked" : ""}>`;
+  const sel = (k, list) => `<select data-so="${k}">${opts(list, o[k] || list[0])}</select>`;
+  const two = ["Ignore Incoming", "Overwrite"];
+  const half = (rows, col, conflict) => `<div class="so"><span></span><u>Import?</u><u style="text-align:center">${conflict}</u>${rows.map(r => r[col]).filter(Boolean).map(n => `<span>${esc(n)}</span>${box("i:" + n, true)}${sel("c:" + n, two)}`).join("")}</div>`;
+  const group = (legend, rows, conflict) => `<fieldset><legend>${legend}</legend><div class="so2">${half(rows, 0, conflict)}${half(rows, 1, conflict)}</div></fieldset>`;
+  const d = dialog("Options for SAFE Model Import", `<div class="eti">${group("Materials, and Section Properties", etiSafeRows.mat, "On Name Conflict")}${group("Structural and Other Objects", etiSafeRows.obj, "On Location Conflict")}
+    <div style="display:grid;grid-template-columns:470px 166px 1fr;gap:10px;align-items:start">
+      <fieldset><legend>Load Patterns/Load Assignments</legend><div class="so" style="grid-template-columns:150px 30px 172px"><span></span><span></span><u style="text-align:center">On Name Conflict</u><span>Load Patterns</span>${box("i:Load Patterns", true)}${sel("c:Load Patterns", ["Ignore Incoming Loads", "Overwrite Existing Loads", "Add to Existing Loads"])}</div></fieldset>
+      <fieldset><legend>Grid Systems</legend><label style="justify-content:center;padding-top:14px">Import Grids? ${box("i:Grids", false)}</label></fieldset>
+      <div style="display:flex;flex-direction:column;align-items:center;gap:16px;padding-top:6px"><button id="soOk" style="min-width:70px">OK</button><button id="soNo" style="min-width:70px">Cancel</button></div></div></div>`, [], {width: 880});
+  q(d, "#soOk").onclick = () => { const v = {}; d.querySelectorAll("[data-so]").forEach(c => v[c.dataset.so] = c.type === "checkbox" ? c.checked : c.value); hm.etiSafe = v; d.close(); };
+  q(d, "#soNo").onclick = () => d.close();
+  return d;
+}
+
+// ---- Perform3D Structure File: Open an Existing Structure (56-58) ----
+function etiPerform3D() {
+  const d = dialog("Open an Existing Structure", `<div class="eti">
+    <fieldset><legend>Source for Existing Structures</legend><div class="row" style="gap:0"><label style="width:140px"><input type="radio" name="p3S" value="recent">Recent Structures</label>
+      <label style="width:130px"><input type="radio" name="p3S" value="default" checked>Default Folder</label><label style="flex:1"><input type="radio" name="p3S" value="user">User-Defined Folder</label><button id="p3B" style="min-width:62px" disabled>Browse...</button></div>
+      <input id="p3P" readonly disabled style="width:100%;margin-top:6px"></fieldset>
+    <fieldset><legend>Existing Structures Available Under Specified Source/Folder</legend><div id="p3L"></div></fieldset></div>`, [], {width: 585});
+  const list = () => {
+    const src = q(d, "[name=p3S]:checked").value, recent = src === "recent";
+    q(d, "#p3B").disabled = src !== "user"; q(d, "#p3P").disabled = src !== "user";
+    q(d, "#p3L").innerHTML = recent
+      ? `<p style="margin:6px 0 4px 16px">List of Recent Structures</p><div style="display:grid;grid-template-columns:1fr 70px;gap:10px;align-items:start"><div class="p3l"><table><tr><th>STRUCTURE Folder</th><th style="width:110px">Structure Name</th></tr></table></div>
+         <div style="display:flex;flex-direction:column;gap:12px;padding-top:30px"><button id="p3O">Open</button><button id="p3C">Cancel</button></div></div>`
+      : `<p style="margin:6px 0 4px 16px">List of Structures in the Folder.</p><div style="display:grid;grid-template-columns:60px 300px 1fr;gap:10px;align-items:start"><span></span><div class="p3l"><table><tr><th>Name</th><th style="width:50%">Data</th></tr></table></div>
+         <div style="display:flex;flex-direction:column;gap:12px;padding-top:24px"><label><input type="radio" name="p3Sort" value="name">Sort by Name</label><label><input type="radio" name="p3Sort" value="date" checked>Sort by Date</label>
+         <button id="p3O" style="width:56px">Open</button><button id="p3C" style="width:56px">Cancel</button></div></div>`;
+    q(d, "#p3O").onclick = () => etiNot("Perform3D Structure File", "Perform3D structures");
+    q(d, "#p3C").onclick = () => d.close();
+  };
+  d.querySelectorAll("[name=p3S]").forEach(r => r.onchange = list);
+  q(d, "#p3B").onclick = async () => { const p = await hostPick({kind: "folder", folder: modelFolder()}); if (p && !p.cancelled) q(d, "#p3P").value = p.path; };
+  list();
+  return d;
+}
+
+// ---- IFC File: Import IFC File (66) ----
+function etiIfc() {
+  const st = ["IfcStructuralPointConnections", "IfcStructuralCurveMembers", "IfcStructuralSurfaceMembers", "IfcStructuralPointActions", "IfcStructuralLinearActions", "IfcStructuralSurfaceActions"];
+  const ar = ["IfcColumns", "IfcBeams", "IfcMembers", "IfcWalls", "IfcSlabs"];
+  const ent = list => list.map(n => `<label><input type="checkbox" disabled>No ${n}</label>`).join("");
+  const d = dialog("Import IFC File", `<div class="eti">
+    <fieldset><legend>IFC File</legend><div class="row"><input id="ifP" style="flex:1"><button id="ifB" style="min-width:80px">Browse...</button></div></fieldset>
+    <fieldset><legend>XML Property File</legend><div class="row"><input id="ifX" style="flex:1" value="AISC14.xml"><button id="ifXB" style="min-width:80px">Browse...</button></div></fieldset>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:24px"><fieldset><legend style="white-space:nowrap">Structural Analysis Entities</legend>${ent(st)}</fieldset><fieldset><legend style="white-space:nowrap">Architectural Coordination Entities</legend>${ent(ar)}</fieldset></div></div>`,
+    [["Import", () => etiNot("IFC File", "IFC files")], ["Cancel"]], {width: 493});
+  const go = d.querySelector(".df button"), on = () => { go.disabled = !q(d, "#ifP").value.trim(); };
+  on(); q(d, "#ifP").oninput = on;
+  q(d, "#ifB").onclick = async () => { const p = await etiOpen("Open IFC File", [["IFC Files (*.ifc)", "*.ifc"]]); if (p) { q(d, "#ifP").value = p.path || p.file.name; on(); } };
+  q(d, "#ifXB").onclick = async () => { const p = await etiOpen("Open XML Property File", [["XML Files (*.xml)", "*.xml"]]); if (p) q(d, "#ifX").value = (p.path || p.file.name).split(/[\\/]/).pop(); };
+  return d;
+}
+
+// ---- IGES .igs File: IGES Import (67) ----
+function etiIges() {
+  const d = dialog("IGES Import", `<div class="eti">
+    <fieldset style="padding-top:14px"><div class="row"><span style="flex:1;padding-left:6px">IGES File Name</span><button id="igB" style="min-width:62px">Browse...</button></div><input id="igP" readonly disabled style="width:100%;margin-top:4px"></fieldset>
+    <fieldset><legend>IGES Entities List</legend><p style="margin:2px 0">All entities present in file</p><div class="lbx" id="igA" style="height:76px;color:var(--mute);padding:1px 3px">Select file for IGES import</div>
+      <p style="margin:22px 0 2px">Entities to import</p><div class="lbx" id="igE" style="height:106px"></div></fieldset></div>`,
+    [["Import", () => etiNot("IGES .igs File", "IGES files")], ["Cancel"]], {width: 354});
+  const go = d.querySelector(".df button"); go.disabled = true;
+  q(d, "#igB").onclick = async () => { const p = await etiOpen("Open IGES File", [["IGES Files (*.igs)", "*.igs"]]); if (p) { q(d, "#igP").value = p.path || p.file.name; go.disabled = false; } };
+  return d;
+}
+
+// ---- STAAD/STRUDL .std/.gti File: STRUDL Input File (68) and Open Strudl/Staad Input File (69, 69b) ----
+function etiStrudl() {
+  const d = dialog("STRUDL Input File -", `<div class="eti"><fieldset style="padding:4px 6px 6px">
+    <textarea id="stT" spellcheck="false" style="width:100%;height:158px;resize:none;box-sizing:border-box;border:0;border-bottom:2px solid var(--fdef);font-family:Consolas,monospace"></textarea>
+    <div id="stS" style="border:1px solid #aaa;background:var(--form);padding:1px 4px;margin-top:2px">Press 'Read File...' to start.</div>
+    <div style="display:flex;flex-direction:column;align-items:center;gap:4px;margin-top:50px"><button id="stR" style="width:120px">Read File...</button><button id="stC" style="width:120px" disabled>Convert Data...</button>
+      <div style="display:flex;gap:14px"><button id="stO" style="width:52px" disabled>OK</button><button id="stX" style="width:52px">Cancel</button></div></div></fieldset></div>`, [], {width: 367});
+  // OK and Cancel sit in the form's frame under Read File... and Convert Data..., as pictured (68).
+  const ok = q(d, "#stO");
+  ok.onclick = () => etiNot("STAAD/STRUDL .std/.gti File", "STAAD/STRUDL input"); q(d, "#stX").onclick = () => d.close();
+  q(d, "#stR").onclick = async () => {
+    const p = await etiOpen("Open Strudl/Staad Input File", [["Strudl Files (*.gti)", "*.gti"], ["Staad Files (*.std)", "*.std"], ["Strudl/Staad Input Files (*.gti;*.std)", "*.gti;*.std"], ["All Files (*.*)", "*.*"]], {index: 3, upload: true});
+    if (!p) return;
+    const name = p.path || p.file.name;
+    q(d, ".dt b").textContent = "STRUDL Input File - " + name.split(/[\\/]/).pop();
+    if (p.file) q(d, "#stT").value = await p.file.text();
+    q(d, "#stS").textContent = "The Engine cannot convert STAAD/STRUDL input yet.";
+  };
+  return d;
+}
 
 // ==== etf block: Export, the items ETABS 23.2 has beyond the first ones (pictures 73-79, AM, AN) ====
 async function etfExportMore(kind) { hmSay("File > Export: this ETABS form is not in the Engine yet (" + kind + ").", true); }
