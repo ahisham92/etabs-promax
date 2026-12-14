@@ -9,14 +9,26 @@ namespace CsiProMax.ProgramFiles;
 /// outline left out (ETABS saved a steel I with none in sample H01 and draws it again itself), and the properties:
 /// area, inertia, section and plastic moduli, radii and the I's warping constant (field 68) in closed form, exact to
 /// ETABS's own. The I's torsion constant is ETABS's mesh (IShapeTorsion), equal on all five I sizes of T02 and T04.
-/// Ahmed accepted (2026-12-06 06:58 UTC) shear areas that are not yet ETABS's own: the shear-flow formula, within
-/// about 1.5% (As2) and 6% (As3) of ETABS on T02/T04. A pipe's torsion constant is 2I times 0.977387172494036, the
-/// ratio all three pipes of T02/T04 show; its second area (field 34) that of ETABS's 32-sided outline; As = A/2.
+/// The shear areas of a steel I (the shear-flow formula, about 1.5% (As2) and 6% (As3) off ETABS on T02/T04) and the
+/// torsion constant of a pipe (2I times 0.977387172494036, a ratio fitted to T02/T04) are not ETABS's own rule, and the
+/// FR01-FR12 sweep of ETABS 23.2 (2026-12-14) did not give it: Ahmed (2026-12-14 22:48 UTC) withdrew the gap he accepted
+/// 2026-12-06, so a new steel I or pipe is refused by name (SteelIShearRefusal, PipeTorsionRefusal). The formulas stay
+/// below for when ETABS's rule is known. A section ETABS wrote is read and kept as before.
 /// </summary>
 public sealed partial class EdbEdits
 {
     /// <summary>Adds a steel I (d, bf, tf, tw; bottom flange the same) or pipe (d, t) of a steel material.</summary>
-    public void AddSteelSection(string name, string like, string material, bool pipe, double d, double b, double tf, double tw)
+    public void AddSteelSection(string name, string like, string material, bool pipe, double d, double b, double tf, double tw) =>
+        throw Refused($"frame section {name}: {(pipe ? PipeTorsionRefusal : SteelIShearRefusal)}");
+
+    /// <summary>Why a new steel I is not written (Ahmed 2026-12-14): its shear areas are not ETABS's rule.</summary>
+    public const string SteelIShearRefusal = "ETABS's shear areas for a steel I are not known exactly"; // ETABS itself
+
+    /// <summary>Why a new steel pipe is not written (Ahmed 2026-12-14): its torsion constant is a fitted ratio.</summary>
+    public const string PipeTorsionRefusal = "ETABS's torsion constant for a pipe is not known exactly"; // ETABS itself
+
+    /// <summary>The approximate writer, kept for when ETABS's rule is known; not called.</summary>
+    void AddSteelSectionApproximate(string name, string like, string material, bool pipe, double d, double b, double tf, double tw)
     {
         var sections = Model.Section(PropertiesSection).Field("FrameSections")?.Items ?? throw NoTemplate("the frame section list");
         if (sections.Any(s => s.Field("Name")?.Text == name)) throw Refused($"a second frame section named {name}");
