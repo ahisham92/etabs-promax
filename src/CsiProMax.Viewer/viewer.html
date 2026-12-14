@@ -19717,8 +19717,8 @@ async function etaLinks() {
         <span>Weight</span>${num("lWe", G.Weight)}${un(u.f)}<span>Rotational Inertia 2</span>${num("lR2", G.RotInert2)}${un(`${u.f}-${u.l}-s²`)}
         <span></span><span></span><span></span><span>Rotational Inertia 3</span>${num("lR3", G.RotInert3)}${un(`${u.f}-${u.l}-s²`)}</div>`)
       + fs("Factors for Line and Area Springs", `<div style="display:grid;grid-template-columns:1fr 86px 40px;gap:5px 8px;align-items:center;padding:2px 6px">
-        <span>Link/Support Property is Defined for This Length When Used in a Line Spring Property</span>${num("lDL", G.DefLength ?? 1)}${un(u.l)}
-        <span>Link/Support Property is Defined for This Area When Used in an Area Spring Property</span>${num("lDA", G.DefArea ?? 1)}${un(u.l + "²")}</div>`)
+        <span>Link/Support Property is Defined for This Length When Used in a Line Spring Property</span>${num("lDL", G.DefLength ?? +sapConv(1, {f: "kip", l: "ft"}, u, 0, 1, 0).toPrecision(8))}${un(u.l)}
+        <span>Link/Support Property is Defined for This Area When Used in an Area Spring Property</span>${num("lDA", G.DefArea ?? +sapConv(1, {f: "kip", l: "ft"}, u, 0, 2, 0).toPrecision(8))}${un(u.l + "²")}</div>`)
       + fs("Directional Properties", `<div id="lDir"></div><div style="display:flex;justify-content:center;gap:60px;margin:6px 0 2px"><button id="lFix" style="width:76px;white-space:nowrap">Fix All</button><button id="lClr" style="width:76px;white-space:nowrap">Clear All</button></div>`)
       + fs("Stiffness Options", `<div style="display:grid;grid-template-columns:1fr 290px;gap:5px 8px;align-items:center;padding:2px 6px"><span>Stiffness Used for Linear and Modal Load Cases</span><select id="lSL"></select>
         <span>Stiffness Used for Stiffness-proportional Viscous Damping</span><select id="lSD"></select><span style="white-space:nowrap">Stiffness-proportional Viscous Damping Coefficient Modification Factor</span><span style="text-align:right">${num("lSF", G.StiffDFact ?? 1)}</span></div>`),
