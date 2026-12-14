@@ -7169,7 +7169,7 @@ function etgDesignMenu() {
   const wall = (() => {
     const has = etgHas("pier"), a = s => "m:etg:" + s + ":shear_wall";
     return [["View/Revise Preferences...", a("pref")], 0, ["Define General Pier Sections...", "m:etg:pierSections:shear_wall"],
-      ["Assign Pier Sections", [["Uniform Reinforcing Pier Sections...", "m:etg:pierUniform:shear_wall", "", !hmSelected("a").length], ["General Reinforcing Pier Sections...", "m:etg:pierGeneral:shear_wall", "", !hmSelected("a").length]]], 0,
+      ["Assign Pier Sections...", [["Uniform Reinforcing Pier Sections...", "m:etg:pierUniform:shear_wall", "", !hmSelected("a").length], ["General Reinforcing Pier Sections...", "m:etg:pierGeneral:shear_wall", "", !hmSelected("a").length]]], 0,
       ["View/Revise Pier Overwrites...", a("pierOver")], ["View/Revise Spandrel Overwrites...", a("spandrelOver")], 0,
       ["Select Design Combinations...", a("combos")], 0,
       ["Start Design/Check", "eng:design", "Shift+F10", !live || !ran], ["Interactive Design", a("interactive"), "", !has], 0,
@@ -7727,11 +7727,11 @@ function hmDefineMenu() {
   const relabel = (x, label) => x && x.item ? {only: x.only, item: [label, x.item[1]]} : x;
   const pzItem = relabel(dt("Panel Zone Properties..."), "Panel Zone...");
   return [["Material Properties...", "m:materials"],
-    ["Section Properties", [["Frame Sections...", "m:frameSections"], ["Slab Sections...", "m:shellSections"], ["Deck Sections...", "m:decks"], ["Wall Sections...", "m:wallSections"], ["Reinforcing Bar Sizes...", "m:rebarSizes"], ["Link/Support Properties...", "m:links"],
+    ["Section Properties", [["Frame Sections...", "m:frameSections"], 0, ["Slab Sections...", "m:shellSections"], ["Deck Sections...", "m:decks"], ["Wall Sections...", "m:wallSections"], 0, ["Reinforcing Bar Sizes...", "m:rebarSizes"], 0, ["Link/Support Properties...", "m:links"], 0,
       ...hinges, pzItem]],
     ["Spring Properties", springs], 0, ["Diaphragms...", "m:st:diaphragm"], 0, ["Pier Labels...", "m:st:pier"], ["Spandrel Labels...", "m:st:spandrel"], 0, ["Group Definitions...", "m:st:group"], ["Section Cuts...", "m:st:cut"], 0,
     fns, dt("Generalized Displacements..."), 0, ["Mass Source...", "m:mass"], ["P-Delta Options...", "m:pdelta"], 0, ["Load Patterns...", "m:patterns"], dt("Shell Uniform Load Sets..."), 0, ["Load Cases...", "m:cases"], ["Load Combinations...", "m:combos"], 0,
-    ["Auto Construction Sequence Case...", "m:etdSeq"], ["Walking Vibrations...", "m:etdWalk"], ["Floor Vibrations", [["Excitation Sets...", "m:etdExSets"]]], 0,
+    ["Auto Construction Sequence Case...", "m:etdSeq"], ["Walking Vibrations...", "m:etdWalk"], ["Floor Vibrations...", [["Excitation Sets...", "m:etdExSets"]]], ["Performance Checks...", "m:etdPerf", "", true], 0,
     ["Table Named Sets...", "m:etdTableSets"], ["Named Assignment Sets", [["Frame Modifiers...", "m:etdFMod"], ["Shell Modifiers...", "m:etdShMod"], ["Frame Releases...", "m:etdFRel"]]], 0,
     // Floor Openings and Slab Line Releases are ETABS's Assign > Shell forms, Frame Release Definitions its Named
     // Assignment Sets > Frame Releases: they left Engine Extras when those landed.
@@ -7920,7 +7920,7 @@ function etcPreview(tab, type) {
 // analysis results, as ETABS greys them; Interactive Design, Display Design Info and Verify need connection results.
 function etcConnectionMenu() {
   const res = !!engine.res, des = design.some(f => f.key === "connection");
-  return [["View/Revise Preferences...", "m:etc:prefs"], ["Select Design Combinations...", "m:etc:combos"], 0,
+  return [["View/Revise Preferences...", "m:etc:prefs"], 0, ["Select Design Combinations...", "m:etc:combos"], 0,
     ["Start Design/Check", "m:etc:start", "Shift+F9", !res], ["Interactive Design", "m:etc:interactive", "", !des], 0,
     ["Display Design Info...", "m:etc:info", "", !des], 0, ["Verify All Connections Passed...", "m:etc:verify", "", !des], 0,
     ["Reset All Overwrites...", "m:etc:resetOw", "", !res], ["Delete Design Results...", "m:etc:delete", "", !des]];
@@ -9662,7 +9662,7 @@ async function etoColors(output) {
   const sw = (k, w) => `<input type="color" data-k="${k}" value="${hmColorHex(now[k])}" style="width:${w || 76}px;height:22px;padding:0;border:1px solid #888">`;
   const row = (label, k) => `<label class="kv" style="text-align:right">${label}</label>${sw(k)}`;
   const tr = (label, k, list, d) => `<label class="kv">${label}</label><select data-t="${k}">${opts(list, v[k] !== undefined && v[k] !== "" ? String(+v[k]) : d)}</select>`;
-  const tenth = Array.from({length: 11}, (_, i) => String(i / 10)), bgs = ["White background", "Black Background", "Blue Scale", "Gray Scale", "Ocean", "Forest", "Desert"];
+  const tenth = Array.from({length: 11}, (_, i) => String(i / 10)), bgs = output ? ["White background", "Black Background", "Blue Scale", "Gray Scale"] : ["White background", "Black Background", "Blue Scale", "Gray Scale", "Ocean", "Forest", "Desert"];
   const dev = `<fieldset><legend>For Device Type:</legend><div class="gu" style="grid-template-columns:auto 1fr;gap:4px 8px;align-items:center">
       <label class="kv"><input type="radio" name="ecD" value="Screen" ${(v.DeviceType || "Screen") === "Screen" ? "checked" : ""}> Screen</label><select id="ecBg">${opts(bgs, store.background || "White background")}</select>
       <label class="kv"><input type="radio" name="ecD" value="Printer" ${v.DeviceType === "Printer" ? "checked" : ""}> Printer</label><span></span>
@@ -10112,15 +10112,15 @@ function eteEditMenu() {
   const walls = ar.filter(n => { const o = [...sel].map(objOf).find(x => x && x.name === n); return o && o.kind === "wall"; });
   return [[s.undo ? "Undo " + s.undo : "Undo", "m:undo", "Ctrl+Z", !s.undo], [s.redo ? "Redo " + s.redo : "Redo", "m:redo", "Ctrl+Y", !s.redo], 0,
     ["Cut", "m:ete:cut", "Ctrl+X", !objs], ["Copy", "m:ete:copy", "Ctrl+C", !objs], ["Paste...", "m:ete:paste", "Ctrl+V"], ["Delete", "m:delete", "Delete", !objs && !links], 0,
-    ["Add to Model from Template", [["2D Structure...", "m:ete:tpl2d"], ["3D Structure...", "m:ete:tpl3d"]]], 0,
-    ["Edit Stories and Grid Systems...", "m:storyGrid"], ["Add Grid Lines at Selected Joints...", "m:ete:gridAtJoints"], ["Grid Options", [["Glue Joints to Grids", "m:ete:glue"], ["Lock Onscreen Grid System Edit", "m:ete:lockGrid"]]], 0,
+    ["Add to Model from Template", [["Add 2D Structure...", "m:ete:tpl2d"], ["Add 3D Structure...", "m:ete:tpl3d"]]], 0,
+    ["Edit Stories and Grid Systems...", "m:storyGrid"], 0, ["Add Grid Lines at Selected Joints...", "m:ete:gridAtJoints"], ["Grid Options", [["Glue Joints to Grids", "m:ete:glue"], ["Lock Onscreen Grid System Edit", "m:ete:lockGrid"]]], 0,
     ["Interactive Database...", "m:ete:idb", "Ctrl+E"], 0,
     ["Replicate...", "m:ete:replicate", "Ctrl+R"], ["Extrude", [["Extrude Joints to Frames...", "m:ete:extJ"], ["Extrude Frames to Shells...", "m:ete:extF"]]], 0,
     ["Merge Joints...", "m:ete:merge"], ["Align Joints/Frames/Edges...", "m:ete:align", "Shift+Ctrl+M"], ["Move Joints/Frames/Shells...", "m:ete:move", "Ctrl+M"], 0,
-    ["Edit Frames", [["Divide Frames...", "m:ete:divide"], ["Join Frames", "m:ete:join", "", !fr.length], ["Convert Beams to Slab Areas", "m:ete:beamsToSlab", "", true], 0, ["Reverse Frame Connectivity", "m:ete:reverse", "", !fr.length], 0, ["Modify/Show Frame Type...", "m:ete:frameType", "", !fr.length]]],
+    ["Edit Frames", [["Divide Frames...", "m:ete:divide"], ["Join Frames", "m:ete:join", "", !fr.length], ["Convert Beams to Slab Areas", "m:ete:beamsToSlab", "", true], 0, ["Reverse Frame Connectivity", "m:ete:reverse", "", !fr.length], 0, ["Modify/Show Frame Type...", "m:ete:frameType", "", !fr.length]]], 0,
     ["Edit Shells", [["Divide Shells...", "m:ete:divShells"], ["Merge Shells", "m:ete:mergeShells", "", !ar.length], ["Expand/Shrink Shells...", "m:ete:expand"], 0, ["Split Shell Edges", "m:ete:splitEdges", "", !ar.length], ["Remove Joints from Shells", "m:ete:removeJoints", "", !(ar.length && selJ.size)], 0, ["Chamfer Slab Corners...", "m:ete:chamfer"], 0,
       ["Explode User Mesh to Shells", "m:ete:explode", "", !ar.length], ["Merge Shells to Create User Mesh", "m:ete:userMesh", "", !ar.length], ["Remove User Mesh From Shell Object", "m:ete:removeMesh", "", !ar.length], ["Convert Current Mesh to User Mesh", "m:ete:convertMesh", "", true], 0,
-      ["Reverse Wall Local 3 Axis", "m:ete:reverseWall", "", !walls.length], ["Divide Walls for Openings", "m:ete:wallOpenings", "", !walls.length], 0, ["Modify/Show Slab Edge Type...", "m:ete:edgeType", "", !ar.length], ["Modify/Show Wall Curve Type...", "m:ete:wallCurve", "", !walls.length]]],
+      ["Reverse Wall Local 3 Axis", "m:ete:reverseWall", "", !walls.length], ["Divide Walls for Openings", "m:ete:wallOpenings", "", !walls.length], 0, ["Modify/Show Slab Edge Type...", "m:ete:edgeType", "", !ar.length], ["Modify/Show Wall Curve Type...", "m:ete:wallCurve", "", !walls.length]]], 0,
     ["Edit Links", [["Divide Links...", "m:ete:divLinks", "", !links], ["Reverse Link Connectivity", "m:ete:revLinks", "", !links]], "", !frames.some(f => f.other === "link")], 0,
     ["Auto Relabel All", "m:ete:relabel"]];
 }
@@ -12825,7 +12825,7 @@ const etaPasteItems = {
       ["Auto Edge Constraints", ["Area Assignments - Auto Edge Constraints"]], ["Material Overwrites", ["Area Assignments - Material Overwrites"]], ["Wall Rebar Ratio for Creep Analysis", ["Area Assignments - Wall Rebar Ratio for Creep Analysis"]], ["Floor Cracking", ["Area Assignments - Floor Cracking"]]]],
     ["Loads", [["Uniform Load Sets", ["Area Load Assignments - Uniform Load Sets"]], ["Uniform", ["load:shell_uniform"]], ["Non-uniform", ["Area Load Assignments - Non-uniform"]], ["Temperature", ["load:shell_temperature"]], ["Wind Pressure Coefficient", ["Area Load Assignments - Wind Pressure Coefficients"]]]],
     ["Design Overwrites", [["Concrete Slab", ["design:slab"]]]]]},
-  j: {label: "Joints", groups: [["Assigns", [["Restraints", ["restraint"]], ["Springs", ["spring"]], ["Diaphragms", ["diaphragm"]], ["Panel Zone", ["Joint Assignments - Panel Zone"]], ["Additional Mass", ["Joint Assignments - Additional Mass"]], ["Floor Meshing Options", ["Joint Assignments - Floor Meshing Option"]]]],
+  j: {label: "Joints", groups: [["Assigns", [["Restraints", ["restraint"]], ["Springs", ["spring"]], ["Diaphragms", ["diaphragm"], true], ["Panel Zones", ["Joint Assignments - Panel Zone"]], ["Additional Mass", ["Joint Assignments - Additional Mass"]], ["Floor Meshing Options", ["Joint Assignments - Floor Meshing Option"]]]],
     ["Loads", [["Force", ["load:joint_force", "Joint Loads Assignments - Force"]], ["Ground Displacement", ["load:joint_displacement"]], ["Temperature", ["load:joint_temperature"]]]]]},
   l: {label: "Links", groups: [["Assigns", [["Link Properties", []], ["Local Axes", []]]]]},
 };
@@ -12834,7 +12834,7 @@ function etaPaste(kind) {
   if (!c) return hmSay("Copy the assignments of an object of this kind first (Assign > Copy Assigns).", true);
   const all = spec.groups.flatMap(g => g[1]).length;
   const tree = spec.groups.map(([g, items], gi) => `<div style="margin-left:18px"><label><input type="checkbox" data-g="${gi}" checked> <span data-gc="${gi}">${esc(g)}&nbsp; (${items.length} of ${items.length} items selected)</span></label>
-    <div style="margin-left:22px">${items.map(([l], ii) => `<label><input type="checkbox" data-i="${gi}.${ii}" checked> ${esc(l)}</label>`).join("")}</div></div>`).join("");
+    <div style="margin-left:22px">${items.map(([l, , off], ii) => `<label><input type="checkbox" data-i="${gi}.${ii}" ${off ? "" : "checked"} ${off ? "data-off=\"1\"" : ""}> ${esc(l)}</label>`).join("")}</div></div>`).join("");
   const title = {f: "Frame", a: "Shell", j: "Joint", l: "Link"}[kind];
   const d = dialog(`Paste ${title} Assigns`, `${etaCss}<div class="etaF"><fieldset><legend>Assign Options</legend><div style="border:1px solid #bbb;display:inline-block;padding:2px 8px;margin-bottom:-1px;background:#fff">${spec.label} (<span id="pN">${all}</span> of ${all})</div>
     <div style="border:1px solid #bbb;background:#fff;height:370px;overflow:auto;padding:4px"><label><input type="checkbox" id="pAll" checked> <span id="pAC">${spec.label}&nbsp; (${all} of ${all} items selected)</span></label>${tree}</div></fieldset>
@@ -12847,7 +12847,9 @@ function etaPaste(kind) {
   d.querySelectorAll("[data-i]").forEach(x => x.onchange = count);
   d.querySelectorAll("[data-g]").forEach(x => x.onchange = () => { d.querySelectorAll(`[data-i^="${x.dataset.g}."]`).forEach(y => y.checked = x.checked); count(); });
   q(d, "#pAll").onchange = () => { d.querySelectorAll("[data-i],[data-g]").forEach(y => y.checked = q(d, "#pAll").checked); count(); };
-  q(d, "#pDef").onclick = () => { d.querySelectorAll("[data-i],[data-g]").forEach(y => y.checked = true); count(); };
+  // ETABS opens Paste Joint Assigns with Diaphragms unticked (8 of 9: Assign/Paste Joint Assigns.jpg); Set To Default Values goes back to that.
+  q(d, "#pDef").onclick = () => { d.querySelectorAll("[data-i]").forEach(y => y.checked = !y.dataset.off); count(); };
+  count();
   return d;
 }
 async function etaDoPaste(kind, c, keys) {
@@ -12940,7 +12942,7 @@ async function etaFrameLoad(dist) {
   const sync = () => {
     const m = q(d, "[name=lT]:checked").value === "m", abs = q(d, "[name=lR]:checked").value === "abs", was = q(d, "#lD").value || "GRAV";
     // Moments of a point load have no projected directions (the ETABS list stops at Gravity).
-    const list = dist || !m ? etaDirs : etaDirs.slice(0, 6);
+    const list = dist ? etaDirs : etaDirs.slice(0, 6); // ETABS 23.2 point loads, forces and moments alike: Local-1 to Gravity (FrameLoads/Frame Point 1, 2)
     q(d, "#lD").innerHTML = opts(list.map(([l, v]) => [v, l]), list.some(x => x[1] === was) ? was : "GRAV");
     q(d, "#lXu").textContent = abs ? u.l : ""; q(d, "#lVu").textContent = unit(m); if (dist) q(d, "#lUu").textContent = unit(m);
   };
@@ -13412,21 +13414,21 @@ async function etaMaterialOverwrite(shell) {
 // Frame (Column/Brace) and Wall Rebar Ratio for Creep Analysis: From Design or a User Specified Ratio.
 async function etaCreep(shell) {
   const f = await etaFirst(shell ? "a" : "f"), T = shell ? "Area Assignments - Wall Rebar Ratio for Creep Analysis" : "Frame Assignments - Rebar Ratio For Creep Analysis", r = (f.t[T] || [])[0];
-  const d = dialog((shell ? "Shell" : "Frame") + " Assignment - " + (shell ? "Wall " : "") + "Rebar Ratio for Creep Analysis", `${etaCss}<div class="etaF"><fieldset><legend>${shell ? "Vertical" : "Longitudinal"} Rebar Ratio</legend><div style="display:grid;grid-template-columns:1fr 90px;gap:6px;align-items:center">
+  const d = dialog((shell ? "Shell" : "Frame") + " Assignment - Rebar Ratio for Creep Analysis", `${etaCss}<div class="etaF"><fieldset><legend>${shell ? "Vertical" : "Longitudinal"} Rebar Ratio</legend><div style="display:grid;grid-template-columns:1fr 90px;gap:6px;align-items:center">
     <label><input type="radio" name="cR" value="d" ${r ? "" : "checked"}> From Design</label><span></span><label><input type="radio" name="cR" value="u" ${r ? "checked" : ""}> User Specified Ratio</label><input id="cV" value="${esc((r || {}).UserRatio || "")}"></div></fieldset></div>`,
     etaTableApply(shell ? "assign_shell_data" : "assign_frame_data", () => hmSelected(shell ? "a" : "f"), T, d => {
       if (q(d, "[name=cR]:checked").value === "d") return [];
       const v = q(d, "#cV").value.trim(); if (!(+v >= 0 && +v < 1) || v === "") { formError(d, "The ratio is from 0 to 1."); return false; }
       return [{[shell ? "RebarOption" : "RebarOpt"]: "User", UserRatio: String(+v)}];
     }), {width: 330});
-  const sync = () => { const u = q(d, "[name=cR]:checked").value === "u"; q(d, "#cV").disabled = !u; if (!u) q(d, "#cV").value = ""; else if (!q(d, "#cV").value) q(d, "#cV").value = "0.01"; };
+  const sync = () => { const u = q(d, "[name=cR]:checked").value === "u"; q(d, "#cV").disabled = !u; if (!u) q(d, "#cV").value = ""; else if (!q(d, "#cV").value) q(d, "#cV").value = shell ? "2.5E-03" : "0.01"; };
   d.querySelectorAll("[name=cR]").forEach(x => x.onchange = sync); sync();
   return d;
 }
 // Assign Floor Cracking Option to Beam (Slab) Objects.
 async function etaCracking(shell) {
   const f = await etaFirst(shell ? "a" : "f"), T = (shell ? "Area" : "Frame") + " Assignments - Floor Cracking", on = etaYes(((f.t[T] || [])[0] || {}).Consider);
-  return dialog(`Assign Floor Cracking Option to ${shell ? "Slab" : "Beam"} Objects`, `${etaCss}<div class="etaF"><fieldset style="padding:14px"><label><input type="checkbox" id="kC" ${on ? "checked" : ""}> Consider Selected ${shell ? "Slab" : "Beam"} Objects in Floor Cracking Analysis</label></fieldset></div>`,
+  return dialog(`Assign Floor Cracking Option to ${shell ? "Floor" : "Beam"} Objects`, `${etaCss}<div class="etaF"><fieldset style="padding:14px"><label><input type="checkbox" id="kC" ${on ? "checked" : ""}> Consider Selected ${shell ? "Floor" : "Beam"} Objects in Floor Cracking Analysis</label></fieldset></div>`,
     etaTableApply(shell ? "assign_shell_data" : "assign_frame_data", () => hmSelected(shell ? "a" : "f"), T, d => q(d, "#kC").checked ? [{Consider: "Yes"}] : []), {width: 390});
 }
 Object.assign(etaAssignForms, {
@@ -13734,8 +13736,8 @@ async function etaShellAxes() {
   const T = "Area Assignments - Local Axes", f = await etaFirst("a"), cur = +(((f.t[T] || [])[0] || {}).Angle || 0);
   const beam = hmSelected("f").length === 1 ? frames.find(x => x.name === hmSelected("f")[0]) : null;
   const d = dialog("Shell Assignment - Local Axes", `${etaCss}<div class="etaF"><fieldset><legend>Local Axes Orientation</legend><div style="display:grid;grid-template-columns:1fr 90px 30px;gap:6px 8px;align-items:center">
-    <label><input type="radio" name="laO" value="d"> Rotation Angle from Default Orientation</label><input id="laD"><span>deg</span>
-    <label><input type="radio" name="laO" value="c" checked> Rotation Angle from Current Orientation</label><input id="laC" value="0"><span>deg</span>
+    <label><input type="radio" name="laO" value="d" checked> Rotation Angle from Default Orientation</label><input id="laD"><span>deg</span>
+    <label><input type="radio" name="laO" value="c"> Rotation Angle from Current Orientation</label><input id="laC" value="0"><span>deg</span>
     <label ${beam ? "" : 'style="color:#999"'}><input type="radio" name="laO" value="b" ${beam ? "" : "disabled"}> Normal to Selected Beam</label><span></span><span></span></div></fieldset></div>`,
     sapOkCloseApply(async d => {
       const n = etaShells(); if (!etaNeed(n, "shells")) return false;
@@ -13787,8 +13789,8 @@ const etaPickedJoint = label => [...selJ].some(n => String(n).replace(/@.*$/, ""
 async function etaShellThickness() {
   const T = "Area Assignments - Thickness Overwrites", s = etaSmall(), n0 = etaShells(), c0 = etaCorners(n0[0] || "");
   const d = dialog("Shell Assignment - Thickness Overwrites", `${etaCss}<div class="etaF"><fieldset><legend>Thickness Options</legend>
-    <label><input type="radio" name="toO" value="n"> No Thickness Overwrites - Delete Any Existing Overwrites</label>
-    <label><input type="radio" name="toO" value="c" checked> Thickness Overwrites at Selected Point Objects that are Corner Points of Selected Shell Objects</label>
+    <label><input type="radio" name="toO" value="n" checked> No Thickness Overwrites - Delete Any Existing Overwrites</label>
+    <label><input type="radio" name="toO" value="c"> Thickness Overwrites at Selected Point Objects that are Corner Points of Selected Shell Objects</label>
     <label><input type="radio" name="toO" value="p"> Thickness Overwrites Specified Point-By-Point</label>
     <div style="display:grid;grid-template-columns:1fr 200px;gap:6px;margin-left:34px;align-items:center"><span>Point Number</span><input id="toN" style="width:100px"><span>Point Label;&nbsp; Point Unique Name</span><input id="toL" readonly></div></fieldset>
     <fieldset><legend>Thickness Overwrite</legend><div style="display:grid;grid-template-columns:1fr 100px 30px;gap:6px;align-items:center"><span>Thickness (0 means from section property)</span><input id="toT" value="0"><span>${s.unit}</span></div></fieldset>
@@ -13824,7 +13826,7 @@ async function etaShellEdgeReleases() {
   const f = await etaFirst("a"), have = f.t[T] || [], edges = [...Array(ne)].map((_, i) => { const r = have.find(x => +x.EdgeNumber === i + 1), e = blank(); if (r) kinds.forEach(([k]) => e[k] = {r: etaYes(r["R" + k]), s: +(r["S" + k] || 0)}); return e; });
   let cur = 0, single = blank();
   const d = dialog("Shell Assignment - Edge Releases", `${etaCss}<div class="etaF"><fieldset><legend>Edge Release Options</legend>
-    <label><input type="radio" name="erO" value="n"> No Edge Releases - Delete Any Existing Edge Releases</label><label><input type="radio" name="erO" value="s" checked> Edge Releases on Selected Shell Object Edges</label><label><input type="radio" name="erO" value="e"> Edge Releases Specified Edge-By-Edge</label>
+    <label><input type="radio" name="erO" value="n" checked> No Edge Releases - Delete Any Existing Edge Releases</label><label><input type="radio" name="erO" value="s"> Edge Releases on Selected Shell Object Edges</label><label><input type="radio" name="erO" value="e"> Edge Releases Specified Edge-By-Edge</label>
     <div style="display:grid;grid-template-columns:1fr 95px auto;gap:6px;margin-left:34px;align-items:center"><span>Edge Number</span><input id="erN" readonly><span><button data-nv="first">&lt;&lt;</button> <button data-nv="prev">&lt;</button> <button data-nv="next">&gt;</button> <button data-nv="last">&gt;&gt;</button></span><span>Edge End Point Labels</span><input id="erL" readonly style="grid-column:span 2"></div></fieldset>
     <fieldset><legend>Edge Release Data</legend><div style="display:grid;grid-template-columns:1fr 60px 100px 90px;gap:6px;align-items:center"><span></span><span>Release</span><span>Partial Fixity Springs</span><span></span>
       ${kinds.map(([k, l]) => `<span>${l}</span><input type="checkbox" data-r="${k}"><input data-s="${k}"><span>${unit(k)}</span>`).join("")}</div>
@@ -16332,7 +16334,7 @@ function hmMaterialTime(st, row, setRow, pd, name, typeLabel) {
   // ETABS 23.2's Time Dependent Properties for Concrete: Material Name and Type, Time Dependence Considered For (Item,
   // Factor), Creep Analysis Type on the left; Time Dependent Type and the type's Parameters on the right; Show Plot...
   // The program has no "None": time dependence is off when no item is ticked, and its boxes are greyed then.
-  const c = row("Concrete Data"), codes = [...matTimeCodes.filter(k => k !== "User").sort(), "User"];
+  const c = row("Concrete Data"), codes = matTimeCodes.slice();
   const now = c.TimeType || (st.texts.TIMEDEPCONCCODE === "CEBFIP90" ? "CEB-FIP 90" : "") || "CEB-FIP 90";
   const fieldsOf = code => (pd.material_tables["Time Dependence - " + code] || []);
   const ct = c.CreepType || "Full Integration";
@@ -24076,7 +24078,7 @@ const etdNamedKinds = {
   shmod: {section: "NAMED SHELL MODIFIERS", word: "NAMEDSHMODIFIER", list: "Named Shell Property Modifiers", legend: "Modifier", data: "Named Shell Property Modifier Data", label: "Modifier Name", base: "ShMod", noun: "Modifier",
     rows: [["PROPMODF11", "Membrane f11 Direction"], ["PROPMODF22", "Membrane f22 Direction"], ["PROPMODF12", "Membrane f12 Direction"], ["PROPMODM11", "Bending m11 Direction"], ["PROPMODM22", "Bending m22 Direction"],
       ["PROPMODM12", "Bending m12 Direction"], ["PROPMODV13", "Shear v13 Direction"], ["PROPMODV23", "Shear v23 Direction"], ["PROPMODM", "Mass"], ["PROPMODW", "Weight"]]},
-  frel: {section: "NAMED FRAME RELEASES", word: "NAMEDFRELEASE", list: "Named Frame End Releases", legend: "Releases", data: "Named Frame Release Data", label: "Frame Release Name", base: "FRel", noun: "Release"},
+  frel: {section: "NAMED FRAME RELEASES", word: "NAMEDFRELEASE", list: "Named Frame End Releases", legend: "Releases", data: "Named Frame Release Data", label: "Frame Release Name", base: "FRel", noun: "Releases"},
 };
 async function hmEtabsNamedSets(kind) {
   const k = etdNamedKinds[kind], it = await etdItems(k.section), items = etdByName(it.lines), names = [...items.keys()];
@@ -24121,7 +24123,7 @@ function hmEtabsNamedRelease(kind, name, lines, names, after, copy) {
       <span></span><span style="text-align:center">Start</span><span style="text-align:center">End</span><span style="text-align:center">Start</span><span style="text-align:center">End</span><span></span>
       ${dofs.map(([c, l, u]) => `<span>${esc(l)}</span><input type="checkbox" data-r="${c}I" ${rel.includes(c + "I") ? "checked" : ""}><input type="checkbox" data-r="${c}J" ${rel.includes(c + "J") ? "checked" : ""}>
         <input data-s="${c}I" type="number" min="0" step="any" value="${esc(e2v(tokens, c + "ISPRING") || "0")}"><input data-s="${c}J" type="number" min="0" step="any" value="${esc(e2v(tokens, c + "JSPRING") || "0")}"><span>${esc(unitOf(u))}</span>`).join("")}
-      </div><label style="display:block;margin-top:8px"><input type="checkbox" id="frNo" ${rel.length ? "" : ""}> No Releases</label></fieldset>`,
+      </div><label style="display:block;margin-top:8px"><input type="checkbox" id="frNo" ${rel.length ? "" : "checked"}> No Releases</label></fieldset>`,
     [["OK", d => {
       const nm = q(d, "#frN").value.trim();
       if (!nm) { formError(d, "Give the release a name."); return false; }
@@ -24136,7 +24138,8 @@ function hmEtabsNamedRelease(kind, name, lines, names, after, copy) {
       return false;
     }, true], ["Cancel"]], {width: 600});
   // A spring is typed only for a released end (pictured Named Frame Release Data 1-2); No Releases clears every tick.
-  const sync = () => d.querySelectorAll("[data-r]").forEach(x => { q(d, `[data-s="${x.dataset.r}"]`).disabled = !x.checked; });
+  // An unreleased end's greyed spring box is blank, as ETABS shows it; released, it shows its spring (0 when none).
+  const sync = () => d.querySelectorAll("[data-r]").forEach(x => { const b = q(d, `[data-s="${x.dataset.r}"]`); b.disabled = !x.checked; if (!x.checked) b.value = ""; else if (b.value === "") b.value = "0"; });
   d.querySelectorAll("[data-r]").forEach(x => x.onchange = () => { if (x.checked) q(d, "#frNo").checked = false; sync(); });
   q(d, "#frNo").onchange = () => { if (q(d, "#frNo").checked) d.querySelectorAll("[data-r]").forEach(x => x.checked = false); sync(); };
   sync();
