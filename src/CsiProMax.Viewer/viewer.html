@@ -18106,9 +18106,9 @@ function hmSectionDesigner(name, extras, cur, pd) {
 // A button whose section the Engine cannot hold yet is greyed.
 const sapFrameTiles = {
   "Steel": [["I / Wide Flange", "Steel I/Wide Flange"], ["Channel", "Steel Channel"], ["Tee", "Steel Tee"], ["Angle", "Steel Angle"], ["Double Angle", "Steel Double Angle"], ["Double Channel", "Steel Double Channel"],
-    ["Pipe", "Steel Pipe"], ["Tube", "Steel Tube"], ["Rectangular", "Sap Rectangular"], ["Circular", "Steel Rod"], null, ["Steel Joist", ""]],
+    ["Pipe", "Steel Pipe"], ["Tube", "Steel Tube"], ["Rectangular", "Sap Rectangular"], ["Circular", "Steel Rod"], null, ["Steel Joist", "Sap Joist"]],
   "Built-Up Steel": [["Hybrid I", ""], ["Hybrid U", ""]],
-  "Concrete": [["Rectangular", "Concrete Rectangular"], ["Circular", "Concrete Circle"], ["Pipe", "Sap Pipe"], ["Tube", ""], ["Trapezoidal", ""], ["Precast I", ""], ["Precast U", ""], ["Precast Super-T", ""], ["Precast Box", ""]],
+  "Concrete": [["Rectangular", "Concrete Rectangular"], ["Circular", "Concrete Circle"], ["Pipe", "Sap Pipe"], ["Tube", ""], ["Trapezoidal", "Sap Trapezoidal"], ["Precast I", ""], ["Precast U", ""], ["Precast Super-T", ""], ["Precast Box", ""]],
   "Aluminum": [["I Section", ""], ["Channel", ""], ["Tee", ""], ["Angle", ""], ["Pipe", "Steel Pipe"], ["Tube", ""]],
   "Cold Formed": [["C Section", ""], ["Z Section", ""], ["Hat Section", ""], ["I Section", ""], ["Tee Section", ""], ["Angle Section", ""], ["Box section", ""], ["Pipe section", ""]],
   "Other": [["General", "Sap General"], ["Section Designer", ""]]};
@@ -18209,7 +18209,7 @@ async function hmSapFrameSection(s, after, copy, newShape, family) {
   const shape = cur ? cur.shape : newShape;
   // A section SAP2000 keeps as its own row (steel rectangle, concrete pipe, General) opens that shape's own form.
   const row = s ? await sapFrameRow(s.name) : null;
-  if (row && sapRowShapes[row.Shape]) return hmSapRowSection(row, after, copy, row.Shape);
+  if (row && (sapRowShapes[row.Shape] || row.Shape === "Joist")) return hmSapRowSection(row, after, copy, row.Shape);
   if (!sapShapeForms[shape]) return dialog("Frame Section Property Data", `<p class="kv" style="max-width:360px">${esc(cur ? cur.name : "")} is a ${esc(shape || "")} section. The Engine keeps it as the file has it and draws with it; Edit > Model Text changes it.</p>`, [["OK"]], {width: 400});
   const [title, rows] = sapShapeForms[shape], concrete = /^Concrete/.test(shape), mm = uLen[u.l] || 1;
   const extras = {...((cur && cur.extras) || {})}, fields = (pd && pd.frame_extra_fields && pd.frame_extra_fields[shape]) || ["Color", "Notes"];
@@ -18287,7 +18287,10 @@ async function sapFrameRow(name) { const dd = (await hmRun("definition_data", {}
 const sapRowShapes = {
   "Rectangular": {title: "Rectangular Section", dims: [["t3", "Depth  ( t3 )", 0.0254], ["t2", "Width  ( t2 )", 0.3048]], calc: ["Concrete Rectangular", {t3: "D", t2: "B"}], mat: m => !/concrete/i.test(m.type) && !/rebar|tendon/i.test(m.type), color: "Blue"},
   "Pipe": {title: "Pipe Section", dims: [["t3", "Outside diameter  ( t3 )", 0.1524], ["tw", "Wall thickness  ( tw )", 6.35e-3]], calc: ["Steel Pipe", {t3: "D", tw: "TW"}], mat: m => /concrete/i.test(m.type), color: "Red"},
-  "General": {title: "General Section", dims: [["t3", "Depth  ( t3 )", 0.4572], ["t2", "Width  ( t2 )", 0.254]], mat: m => !/rebar|tendon/i.test(m.type), color: "Cyan", general: true}};
+  "General": {title: "General Section", dims: [["t3", "Depth  ( t3 )", 0.4572], ["t2", "Width  ( t2 )", 0.254]], mat: m => !/rebar|tendon/i.test(m.type), color: "Cyan", general: true},
+  // SAP2000's concrete Trapezoidal (pictured Frame Sections Concrete Trapezoidal; its row as SAP2000 26.3 saved FSEC2, P1
+  // 2026-12-14: Shape=Trapezoidal t3 t2 t2b, the centroid's offset in CGOffset2), with its Concrete Reinforcement.
+  "Trapezoidal": {title: "Trapezoidal Section", dims: [["t3", "Depth  ( t3 )", 0.4572], ["t2", "Top Width  ( t2 )", 0.4064], ["t2b", "Bottom Width  ( t2b )", 0.3048]], calc: ["Concrete Trapezoid", {t3: "D", t2: "B", t2b: "t2b"}], mat: m => /concrete/i.test(m.type), color: "Yellow", rebar: true}};
 // The General section's Property Data, in SAP2000's order: [field, label, starting value]; the right column after the left.
 const sapGeneralProps = [[["Area", "Cross-section (axial) area", 1], ["I33", "Moment of Inertia about 3 axis", 1], ["I22", "Moment of Inertia about 2 axis", 1], ["I23", "Product of Inertia about 2-3", 0], ["TorsConst", "Torsional constant", 1],
     ["AS2", "Shear area in 2 direction", 1], ["AS3", "Shear area in 3 direction", 1], ["CGOffset3", "CG offset in 3 direction", 0], ["CGOffset2", "CG offset in 2 direction", 0], ["EccV2", "Shear Center Offset (x3)", 0], ["EccV3", "Shear Center Offset (x2)*", 0]],
@@ -18296,9 +18299,12 @@ const sapGeneralProps = [[["Area", "Cross-section (axial) area", 1], ["I33", "Mo
 const sapRowMods = {AMOD: "AMod", A2MOD: "A2Mod", A3MOD: "A3Mod", JMOD: "JMod", I2MOD: "I2Mod", I3MOD: "I3Mod", MMOD: "MMod", WMOD: "WMod"};
 const sapPt = v => { const t = sapFmt(v); return /^-?\d+$/.test(t) ? t + "." : t; };
 async function hmSapRowSection(row, after, copy, kind) {
+  if (kind === "Joist") return hmSapJoist(row, after, copy);
   const spec = sapRowShapes[kind], defs = await hmDefs(), pd = (await hmRun("property_definitions", {}, true)).result, mm = uLen[hmU().l] || 1;
   const r = {...(row || {})}, was = row && !copy ? row.SectionName : null;
-  const td0 = row ? sapFrameTimeRow((await hmRun("definition_data", {}, true)).result, row.SectionName) : {}; let td = {...td0};
+  const dd = (await hmRun("definition_data", {}, true)).result || {section_rebar: {}, rebar_sizes: []};
+  const td0 = row ? sapFrameTimeRow(dd, row.SectionName) : {}; let td = {...td0};
+  let rebar = row && spec.rebar && (dd.section_rebar || {})[row.SectionName] ? {...dd.section_rebar[row.SectionName]} : null;
   const allMats = (pd ? pd.materials : defs.materials), mats = allMats.filter(spec.mat).map(m => m.name);
   const name0 = row ? (copy ? row.SectionName + " copy" : row.SectionName) : "FSEC" + (defs.frame_sections.length + 1);
   const color0 = r.Color || spec.color; let color = color0, notes = row ? r.Notes || "" : sapAddedNote();
@@ -18314,7 +18320,8 @@ async function hmSapRowSection(row, after, copy, kind) {
       <div><fieldset><legend>Section</legend><div id="sP" style="display:flex;justify-content:center;background:#fff"></div></fieldset>
         <fieldset><legend>Properties</legend><div style="display:flex;flex-direction:column;gap:6px"><button id="sProps">Section Properties...</button><button id="sTime">Time Dependent Properties...</button></div></fieldset></div>
       <fieldset style="margin:0"><legend>Material</legend><div style="display:flex;gap:4px"><button id="sMplus" title="Define a material" style="width:22px;padding:0">+</button><select id="sM" style="flex:1">${opts(mats, mats.includes(r.Material) ? r.Material : mats[0])}</select></div></fieldset>
-      <fieldset style="margin:0"><legend>Property Modifiers</legend><button id="sMod" style="width:100%">Set Modifiers...</button></fieldset></div></div>`,
+      <fieldset style="margin:0"><legend>Property Modifiers</legend><button id="sMod" style="width:100%">Set Modifiers...</button></fieldset></div>
+    ${spec.rebar ? `<div style="text-align:center;margin-top:10px"><button id="sRebar" style="width:180px">Concrete Reinforcement...</button></div>` : ""}</div>`,
     [["OK", d => {
       const name = q(d, "#sN").value.trim(), material = q(d, "#sM").value, v = dimsNow();
       formError(d, "");
@@ -18322,23 +18329,28 @@ async function hmSapRowSection(row, after, copy, kind) {
       if (!material) return formError(d, "Define a material first (the + beside Material)."), false;
       for (const [f, l] of spec.dims) if (!(v[f] > 0)) return formError(d, l.replace(/\s+\(.*$/, "") + " needs a number above 0."), false;
       if (kind === "Pipe" && 2 * v.tw >= v.t3) return formError(d, "The pipe wall is thicker than the radius."), false;
+      if (kind === "Trapezoidal" && Math.max(v.t2, v.t2b) / Math.min(v.t2, v.t2b) > 1e3) return formError(d, "The top and bottom widths are too far apart."), false;
       (async () => {
         const out = {Material: material, Shape: kind, ...Object.fromEntries(Object.entries(v).map(([k, x]) => [k, String(x)])), Color: color, Notes: notes};
         if (spec.general) { Object.assign(out, Object.fromEntries(Object.entries(props).map(([k, x]) => [k, String(x)]))); out.IncludeSCAn = q(d, "#sSC").checked ? "Yes" : "No"; }
         else {
           const [shape, map] = spec.calc, j = await hmRun("section_properties", {shape, dims: Object.fromEntries(Object.entries(v).map(([k, x]) => [map[k], x]))}, true); if (!j.ok) return formError(d, j.error);
           const p = j.result; Object.assign(out, {Area: p.A, TorsConst: p.J, I33: p.I33, I22: p.I22, I23: p.I23, AS2: p.As2, AS3: p.As3, S33Top: p.S33Top, S33Bot: p.S33Bot, S22Left: p.S22Left, S22Right: p.S22Right, Z33: p.Z33, Z22: p.Z22, R33: p.R33, R22: p.R22});
+          // The trapezoid's centroid sits above mid-depth by d(t2 - t2b) / 6(t2 + t2b) when the top is wider (FSEC2's CGOffset2).
+          if (kind === "Trapezoidal") Object.assign(out, {CGOffset3: 0, CGOffset2: v.t3 * (v.t2b + 2 * v.t2) / (3 * (v.t2 + v.t2b)) - v.t3 / 2});
           for (const k of Object.keys(out)) if (typeof out[k] === "number") out[k] = String(out[k]);
         }
         for (const [k, f] of Object.entries(sapRowMods)) if (mods[k] != null && isFinite(mods[k])) out[f] = String(mods[k]);
         const k = await hmRun("define_table_rows", {table: sapFrameRowT, name, rows: [out]}, true); if (!k.ok) return formError(d, k.error);
         if (was && was !== name) { const x = await hmRun("define_table_rows", {table: sapFrameRowT, name: was, rows: []}, true); if (!x.ok) return formError(d, x.error); }
+        if (spec.rebar && rebar) { const b = await hmRun("define_frame_rebar", {section: name, values: rebar}, true); if (!b.ok) return formError(d, b.error); }
         const t = await sapFrameTimeSave(name, was, td, td0); if (!t.ok) return formError(d, t.error);
         d.close(); hmSay("Done. Edit > Undo steps back."); if (after) after(k);
       })();
       return false;
     }, true], ["Cancel"]], {width: 600});
   const dimsNow = () => { const o = {}; d.querySelectorAll("#sDims [data-k]").forEach(x => { const v = parseFloat(x.value); if (isFinite(v)) o[x.dataset.k] = v; }); return o; };
+  if (spec.rebar) q(d, "#sRebar").onclick = () => hmSapReinforcement("Concrete Rectangular", rebar, dd.rebar_sizes || [], allMats.filter(m => /rebar/i.test(m.type)).map(m => m.name), r => { rebar = r; });
   const redraw = () => { const v = dimsNow(); q(d, "#sP").innerHTML = spec.general ? `<svg width="160" height="150"><ellipse cx="80" cy="75" rx="${Math.max(4, 60 * Math.min(1, (v.t2 || 1) / (v.t3 || 1)))}" ry="${Math.max(4, 60 * Math.min(1, (v.t3 || 1) / (v.t2 || 1)))}" fill="#c0c0c0" stroke="#333"/></svg>` : shapeSvg(spec.calc[0], Object.fromEntries(Object.entries(v).map(([k, x]) => [spec.calc[1][k], x]))); };
   const swatch = () => q(d, "#sCol").style.background = matColorCss(color);
   d.querySelectorAll("#sDims [data-k]").forEach(x => x.oninput = redraw);
@@ -18359,6 +18371,74 @@ async function hmSapRowSection(row, after, copy, kind) {
   };
   if (!mats.length) formError(d, "Define a material first (the + beside Material).");
   redraw(); swatch();
+  return d;
+}
+// SAP2000's Joist Properties - User (pictured Frame Sections Steel Joist, 2026-11-27): Joist Section Name, Design Type
+// (Standard, like the K series; Envelope, like the KCS series), Material with its +, Display Color, Joist Capacity (Span,
+// Total Load Capacity, Live Load for L/360, Moment of Inertia, with Add, Modify and Delete) and Joist Parameters (Depth,
+// Unit Mass, Analysis I33). Kept as SAP2000 26.3 saved JST1 (P1, 2026-12-14): "01 - General" SectionName Shape=Joist,
+// "10 - Steel Joist General" Material Color JoistType=Standard Depth UnitWt AnalysisI33 (UnitWt is the weight per length,
+// the form's mass times g), and one "11 - Steel Joist Data" row per capacity line (SpanLength TLCap LLDeflCap I33).
+// Envelope's word in JoistType and its rows are not in a save yet, so it is refused by name on OK.
+const sapJoistGT = "Frame Section Properties 10 - Steel Joist General", sapJoistDT = "Frame Section Properties 11 - Steel Joist Data";
+async function hmSapJoist(row, after, copy) {
+  const defs = await hmDefs(), pd = (await hmRun("property_definitions", {}, true)).result, u = hmU(), mm = uLen[u.l] || 1, g = 9.80665 * mm;
+  const dd = (await hmRun("definition_data", {}, true)).result || {tables: {}}, rowsOf = t => ((dd.tables || {})[t] || {}).rows || [];
+  const was = row && !copy ? row.SectionName : null, src = row ? row.SectionName : null;
+  const G = {...(rowsOf(sapJoistGT).find(r => r.SectionName === src) || {})};
+  let caps = rowsOf(sapJoistDT).filter(r => r.SectionName === src).map(r => [r.SpanLength, r.TLCap, r.LLDeflCap, r.I33].map(x => parseFloat(x)));
+  const mats = (pd ? pd.materials : defs.materials).filter(m => /steel/i.test(m.type)).map(m => m.name);
+  const name0 = row ? (copy ? src + " copy" : src) : "JST" + (defs.frame_sections.filter(s => /^JST\d+$/.test(s.name)).length + 1);
+  let color = G.Color || "Red";
+  const n = (k, v) => G[k] != null && G[k] !== "" ? sapFmt(G[k]) : sapFmt(v);
+  const fpl = `${u.f}/${u.l}`, l4 = `${u.l}⁴`, mass = `${u.f}-s²/${u.l}²`;
+  const d = dialog("Joist Properties - User", `<div class="sapFs"><style>.sapFs fieldset{margin:0 0 8px}</style>
+    <fieldset><div style="display:grid;grid-template-columns:auto 1fr;gap:6px 14px;align-items:center;margin:0 30px"><b>Joist Section Name</b><input id="jN" value="${esc(name0)}"></div></fieldset>
+    <div style="display:grid;grid-template-columns:1fr 200px;gap:8px">
+      <fieldset style="margin:0"><legend>Design Type</legend><label style="display:block"><input type="radio" name="jT" value="Standard" ${G.JoistType && G.JoistType !== "Standard" ? "" : "checked"}> Standard  (Like the K Series Joists)</label>
+        <label style="display:block"><input type="radio" name="jT" value="Envelope" ${G.JoistType && G.JoistType !== "Standard" ? "checked" : ""}> Envelope  (Like the KCS Series Joists)</label></fieldset>
+      <div><fieldset style="margin:0 0 6px"><legend>Material</legend><div style="display:flex;gap:4px"><button id="jMp" title="Define a material" style="width:22px;padding:0">+</button><select id="jM" style="flex:1">${opts(mats, mats.includes(G.Material) ? G.Material : mats[0])}</select></div></fieldset>
+        <fieldset style="margin:0"><legend>Display Color</legend><button id="jCol" style="width:100%;height:16px;padding:0"></button></fieldset></div></div>
+    <fieldset><legend>Joist Capacity</legend><div style="display:grid;grid-template-columns:1fr auto;gap:12px;align-items:start">
+      <div><div style="display:grid;grid-template-columns:repeat(4,1fr);text-align:center;font-size:11px;align-items:end"><span>Span<br>${esc(u.l)}</span><span>Total Load<br>Capacity<br>${esc(fpl)}</span><span>Live Load for<br>L/360<br>${esc(fpl)}</span><span>Moment of<br>Inertia<br>${esc(l4)}</span></div>
+        <div style="display:grid;grid-template-columns:repeat(4,1fr)" id="jIn">${[0, 1, 2, 3].map(i => `<input data-c="${i}" style="width:100%;box-sizing:border-box">`).join("")}</div>
+        <select id="jList" size="6" style="width:100%;font-family:monospace"></select></div>
+      <div style="display:flex;flex-direction:column;gap:6px;margin-top:40px"><button id="jAdd">Add</button><button id="jMod">Modify</button><button id="jDel">Delete</button></div></div></fieldset>
+    <div style="display:grid;grid-template-columns:1fr auto;gap:8px;align-items:end"><fieldset style="margin:0"><legend>Joist Parameters</legend><div class="g2" style="grid-template-columns:auto 100px">
+      <span>Depth  (${esc(u.l)})</span><input id="jD" value="${esc(n("Depth", 0.254 * mm))}"><span>Unit Mass  (${esc(mass)})</span><input id="jW" value="${esc(sapFmt(G.UnitWt != null ? parseFloat(G.UnitWt) / g : 7.4 * 9.80665 / 1000 * (uForce[u.f] || 1) / mm / g))}">
+      <span>Analysis I33  (${esc(l4)})</span><input id="jI" value="${esc(n("AnalysisI33", 1.2e-5 * mm ** 4))}"></div></fieldset><span></span></div></div>`,
+    [["OK", d => {
+      const name = q(d, "#jN").value.trim(), material = q(d, "#jM").value, type = q(d, "input[name=jT]:checked").value;
+      const depth = parseFloat(q(d, "#jD").value), m = parseFloat(q(d, "#jW").value), i33 = parseFloat(q(d, "#jI").value);
+      formError(d, "");
+      if (!name) return formError(d, "Give the joist a name."), false;
+      if (!material) return formError(d, "Define a steel material first (the + beside Material)."), false;
+      if (type !== "Standard") return formError(d, "SAP2000's Envelope joist is not in a SAP2000 save yet, so its words are not known: use Standard for now."), false;
+      if (!(depth > 0) || !(m > 0) || !(i33 > 0)) return formError(d, "Depth, Unit Mass and Analysis I33 each need a number above 0."), false;
+      if (!caps.length) return formError(d, "Add at least one Joist Capacity line (Span, loads and moment of inertia)."), false;
+      (async () => {
+        const run = (table, nm, rows) => hmRun("define_table_rows", {table, name: nm, rows}, true);
+        let k = await run(sapJoistGT, name, [{Material: material, Color: color, JoistType: type, Depth: String(depth), UnitWt: String(m * g), AnalysisI33: String(i33)}]); if (!k.ok) return formError(d, k.error);
+        k = await run(sapJoistDT, name, caps.map(c => ({SpanLength: String(c[0]), TLCap: String(c[1]), LLDeflCap: String(c[2]), I33: String(c[3])}))); if (!k.ok) return formError(d, k.error);
+        k = await run(sapFrameRowT, name, [{Shape: "Joist"}]); if (!k.ok) return formError(d, k.error);
+        if (was && was !== name) { const x = await run(sapFrameRowT, was, []); if (!x.ok) return formError(d, x.error); }
+        d.close(); hmSay("Done. Edit > Undo steps back."); if (after) after(k);
+      })();
+      return false;
+    }, true], ["Cancel"]], {width: 560});
+  const list = q(d, "#jList"), ins = [...d.querySelectorAll("#jIn [data-c]")];
+  const fill = () => { list.innerHTML = caps.map((c, i) => `<option value="${i}">${c.map(x => esc(sapFmt(x)).padEnd(12, "\u00a0")).join("")}</option>`).join(""); };
+  const now = () => { const v = ins.map(x => parseFloat(x.value)); return v.every(x => isFinite(x) && x >= 0) && v[0] > 0 ? v : null; };
+  list.onchange = () => { const c = caps[+list.value]; if (c) ins.forEach((x, i) => x.value = sapFmt(c[i])); };
+  q(d, "#jAdd").onclick = () => { const v = now(); if (!v) return formError(d, "Each capacity value needs a number (the span above 0)."); formError(d, ""); caps.push(v); caps.sort((a, b) => a[0] - b[0]); fill(); };
+  q(d, "#jMod").onclick = () => { const v = now(), i = +list.value; if (!v || !(i >= 0) || !caps[i]) return; caps[i] = v; caps.sort((a, b) => a[0] - b[0]); fill(); };
+  q(d, "#jDel").onclick = () => { const i = +list.value; if (!(i >= 0) || !caps[i]) return; caps.splice(i, 1); fill(); };
+  const swatch = () => q(d, "#jCol").style.background = matColorCss(color);
+  q(d, "#jCol").onclick = () => hmColor(color, c => { color = c; swatch(); });
+  q(d, "#jMp").onclick = () => hmSapMaterials();
+  if (caps.length) { ins.forEach((x, i) => x.value = sapFmt(caps[0][i])); } else { const f = (uForce[u.f] || 1) / mm; [2.438 * mm, 8.02 * f, 8.02 * f, 8.2e-6 * mm ** 4].forEach((v, i) => ins[i].value = sapFmt(v)); }
+  fill(); swatch();
+  if (!mats.length) formError(d, "Define a steel material first (the + beside Material).");
   return d;
 }
 // SAP2000's Property Data window of a frame section: two columns of its properties.

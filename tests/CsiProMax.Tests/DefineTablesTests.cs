@@ -390,6 +390,38 @@ static class DefineTablesTests
             Check(html.Contains("<option>Shell</option><option>Plane</option><option>Asolid</option>") && html.Contains("async function hmSapPlaneSection(") && html.Contains("[\"Rectangular\", \"Sap Rectangular\"]") && html.Contains("[\"Pipe\", \"Sap Pipe\"]") && html.Contains("[\"General\", \"Sap General\"]"),
                 "the forms offer Plane, Asolid, the steel rectangle, the concrete pipe and the General section");
         });
+        yield return ("sap2000: the Trapezoidal and Steel Joist forms go in as SAP2000's own rows, in the words SAP2000 26.3 saved FSEC2 and JST1 (P1 2026-12-14)", () =>
+        {
+            // P1 (pc-captures/sap-forms/trap-joist.$2k, Tonf m): FSEC2 Shape=Trapezoidal t3=0.4572 t2=0.4064 t2b=0.3048 Area=0.16258032
+            // I33=0.0028127730509403424 I22=0.0017481719875200002 S33Top=0.0129195612576 S33Bot=0.01174505568872727
+            // Z33=0.018488439748568865 Z22=0.014551712832000002; JST1 in "01 - General" with only Shape=Joist, its data in 10 and 11.
+            var p = CsiProMax.S2k.S2kWriter.PropsOf("Concrete Trapezoid", new Dictionary<string, double> { ["D"] = 0.4572, ["B"] = 0.4064, ["T2B"] = 0.3048 })!.Value;
+            static bool Near(double a, double b) => Math.Abs(a - b) <= 1e-9 * Math.Abs(b);
+            Check(Near(p.A, 0.16258032) && Near(p.I33, 0.0028127730509403424) && Near(p.I22, 0.0017481719875200002), $"area and inertias as SAP2000's: {p.A} {p.I33} {p.I22}");
+            Check(Near(p.S33Top, 0.0129195612576) && Near(p.S33Bot, 0.01174505568872727) && Near(p.S22Left, 0.008603208600000002), $"section moduli as SAP2000's: {p.S33Top} {p.S33Bot} {p.S22Left}");
+            Check(Near(p.Z33, 0.018488439748568865) && Near(p.Z22, 0.014551712832000002), $"plastic moduli as SAP2000's: {p.Z33} {p.Z22}");
+            var link = Frame();
+            var m = link.Model;
+            m.Target = "sap2000";
+            var conc = m.Materials.First(x => x.IsConcrete).Name;
+            const string steel = "CPM-STL";
+            PropertyDefs.SetMaterial(m, steel, null, "Steel", null, new Dictionary<string, double> { ["WEIGHTPERVOLUME"] = 7.849 });
+            Run(link, "define_table_rows", new { table = DefineTables.SapFrameGeneral, name = "FSEC2", rows = new[] { new Dictionary<string, object> { ["Material"] = conc, ["Shape"] = "Trapezoidal", ["t3"] = "0.4572", ["t2"] = "0.4064", ["t2b"] = "0.3048", ["Area"] = "0.16258032", ["I33"] = "0.0028127730509403424", ["CGOffset2"] = "0.010885714285714249" } } });
+            Refused(link, "define_table_rows", new { table = DefineTables.SapFrameGeneral, name = "JST9", rows = new[] { new Dictionary<string, object> { ["Shape"] = "Joist" } } }, "has no 'Frame Section Properties 10 - Steel Joist General' row");
+            Run(link, "define_table_rows", new { table = DefineTables.SapJoistGeneral, name = "JST1", rows = new[] { new Dictionary<string, object> { ["Material"] = steel, ["Color"] = "Cyan", ["JoistType"] = "Standard", ["Depth"] = "0.254", ["UnitWt"] = "0.0074", ["AnalysisI33"] = "1.2E-05" } } });
+            Run(link, "define_table_rows", new { table = DefineTables.SapJoistData, name = "JST1", rows = new[] { new Dictionary<string, object> { ["SpanLength"] = "2.438", ["TLCap"] = "0.8178", ["LLDeflCap"] = "0.8178", ["I33"] = "8.2E-06" } } });
+            Run(link, "define_table_rows", new { table = DefineTables.SapFrameGeneral, name = "JST1", rows = new[] { new Dictionary<string, object> { ["Shape"] = "Joist" } } });
+            var joist = m.FrameSections.Find(x => x.Name == "JST1");
+            Check(joist is not null && joist.Material == steel && Math.Abs((joist.Number("I33") ?? 0) - 1.2e-5) < 1e-12, "the Engine keeps a stand-in of the joist with its material and analysis I33");
+            var text = CsiProMax.S2k.S2kWriter.Write(m, "a.s2k").Text;
+            Check(System.Text.RegularExpressions.Regex.IsMatch(text, @"SectionName=FSEC2\s+Material=\S+\s+Shape=Trapezoidal\s+t3=0.4572\s+t2=0.4064\s+t2b=0.3048"), "the trapezoid goes to SAP2000 as its Trapezoidal row");
+            Check(System.Text.RegularExpressions.Regex.IsMatch(text, @"SectionName=JST1\s+Shape=Joist") && System.Text.RegularExpressions.Regex.IsMatch(text, @"SectionName=JST1\s+Material=\S+\s+Color=Cyan\s+JoistType=Standard\s+Depth=0.254\s+UnitWt=0.0074\s+AnalysisI33=")
+                && System.Text.RegularExpressions.Regex.IsMatch(text, @"SectionName=JST1\s+SpanLength=2.438\s+TLCap=0.8178\s+LLDeflCap=0.8178\s+I33="), "the joist goes as SAP2000's three rows, as JST1 was saved: " + string.Join(" | ", text.Split('\n').Where(l => l.Contains("JST1"))));
+            Run(link, "define_table_rows", new { table = DefineTables.SapFrameGeneral, name = "JST1", rows = Array.Empty<object>() });
+            Check(!m.FrameSections.Exists(x => x.Name == "JST1") && !DefineTables.HasRow(m, DefineTables.SapJoistGeneral, "JST1") && !DefineTables.HasRow(m, DefineTables.SapJoistData, "JST1"), "Delete Property takes the joist and its rows away");
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            Check(html.Contains("[\"Trapezoidal\", \"Sap Trapezoidal\"]") && html.Contains("[\"Steel Joist\", \"Sap Joist\"]") && html.Contains("dialog(\"Joist Properties - User\""), "the Add Frame Section Property buttons open SAP2000's Trapezoidal and Joist forms");
+        });
         yield return ("sap2000: the Shell Section Layer Definition form's layers go into SAP2000's Area Section Property Layers with the layered shell", () =>
         {
             // SAP2000 26.3's Shell Section Layer Definition pictured 2026-11-27 (Area Sections 2b); field words from SAP2000's own table list.
