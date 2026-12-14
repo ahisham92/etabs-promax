@@ -1784,13 +1784,16 @@ public static partial class SdbSave
                 // in the saves (PropLink.SetLinear, sap-writer-z z004/z005): another type, or a mass or weight, is refused by
                 // name, once, with every row of it (define_table_rows CPM-SLRUB, CPM-SLDMP, CPM-SLLIN on P01 and D19011, 0.4.113
                 // SAP2000 report bug 2, Ehab 2026-12-07).
-                if (S(r, "LinkType") != "Linear")
+                // A Rubber Isolator whose DOFs are all linear is a linear link with type byte 6 (P1, pc-captures/tonight 2026-12-14).
+                var rubberRows = typeRows.Where(x => x.Key.Equals("LINK PROPERTY DEFINITIONS 07 - RUBBER ISOLATOR", StringComparison.OrdinalIgnoreCase)).Select(x => x.x).ToList();
+                var linearRubber = S(r, "LinkType") == "Rubber Isolator" && typeRows.Count == rubberRows.Count && rubberRows.All(x => !Yes(x, "NonLinear"));
+                if (S(r, "LinkType") != "Linear" && !linearRubber)
                 {
                     foreach (var (t, x) in typeRows) Handled(t, x);
                     No($"link property {name} ({S(r, "LinkType")}; Define > Section Properties > Link/Support Properties: no SAP2000 26.3 save shows a {S(r, "LinkType")} link's .SDB records yet)");
                     continue;
                 }
-                var notDefault = new[] { ("Mass", 0.0), ("Weight", 0), ("RotInert1", 0), ("RotInert2", 0), ("RotInert3", 0), ("PDM2I", 0), ("PDM2J", 0), ("PDM3I", 0), ("PDM3J", 0), ("DefLength", 1), ("DefArea", 1) }
+                var notDefault = new[] { ("RotInert1", 0.0), ("RotInert2", 0), ("RotInert3", 0), ("PDM2I", 0), ("PDM2J", 0), ("PDM3I", 0), ("PDM3J", 0), ("DefLength", 1), ("DefArea", 1) }
                     .Where(f => r.ContainsKey(f.Item1) && S(r, f.Item1).Length > 0 && (!double.TryParse(S(r, f.Item1), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) || v != f.Item2)).Select(f => $"{f.Item1} {S(r, f.Item1)}").ToList();
                 if (notDefault.Count > 0)
                 {
@@ -1798,8 +1801,8 @@ public static partial class SdbSave
                     No($"link property {name}'s {string.Join(", ", notDefault)} (Link/Support Property Data, Total Mass and Weight, P-Delta Parameters, Factors for Line and Area Springs: no SAP2000 26.3 save shows them set, only PropLink.SetLinear's defaults)");
                     continue;
                 }
-                var linkDofs = lin.GetValueOrDefault(name) ?? [];
-                foreach (var d in linkDofs) Handled("LINK PROPERTY DEFINITIONS 02 - LINEAR", d);
+                var linkDofs = linearRubber ? rubberRows : lin.GetValueOrDefault(name) ?? [];
+                foreach (var d in linkDofs) Handled(linearRubber ? "LINK PROPERTY DEFINITIONS 07 - RUBBER ISOLATOR" : "LINK PROPERTY DEFINITIONS 02 - LINEAR", d);
                 var names = new[] { "U1", "U2", "U3", "R1", "R2", "R3" };
                 var on = names.Select(n => linkDofs.Exists(d => S(d, "DOF") == n)).ToArray();
                 var fixedDof = names.Select(n => linkDofs.Exists(d => S(d, "DOF") == n && Yes(d, "Fixed"))).ToArray();
@@ -1807,7 +1810,11 @@ public static partial class SdbSave
                 var ce = names.Select(n => linkDofs.Find(d => S(d, "DOF") == n) is { } d && d.ContainsKey("TransCE") ? D(d, "TransCE") : linkDofs.Find(d => S(d, "DOF") == n) is { } d2 && d2.ContainsKey("RotCE") ? D(d2, "RotCE") : 0).ToArray();
                 var general = r;
                 owned.Add(("Link", name));
-                Do($"add linear link property {name}", e => e.AddLinearLink(name, on, fixedDof, ke, ce, S(general, "Color") is { Length: > 0 } lc ? Color(lc) : 8421504));
+                byte linkType = linearRubber ? (byte)6 : (byte)1;
+                // Total mass and weight (P1: CPM-SLLIN 0.5 and 4.9, SdbEdits.LinkMassWeight).
+                double Num(string k) => S(general, k) is { Length: > 0 } v && double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var x) ? x : 0;
+                var (linkMass, linkWeight) = (Num("Mass"), Num("Weight"));
+                Do($"add {(linearRubber ? "rubber isolator" : "linear")} link property {name}", e => e.AddLinearLink(name, on, fixedDof, ke, ce, S(general, "Color") is { Length: > 0 } lc ? Color(lc) : 8421504, linkType, linkMass, linkWeight));
             }
             foreach (var (name, old) in a.Where(kv => !ByKey(now, "LINK PROPERTY DEFINITIONS 01 - GENERAL", "Link").ContainsKey(kv.Key)))
             {

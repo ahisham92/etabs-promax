@@ -867,24 +867,31 @@ public static class SdbModel
                 var from = $"LinkProperties[{i}]";
                 var g = Row("LINK PROPERTY DEFINITIONS 01 - GENERAL");
                 Add(g, "Link", name, from + ".Name");
-                Add(g, "LinkType", "Linear", "fixed (plain linear link)");
-                foreach (var f in new[] { "Mass", "Weight", "RotInert1", "RotInert2", "RotInert3" }) Add(g, f, "0", "fixed (plain linear link)");
+                var rubber = SdbEdits.LinkTypeByte(l) == 6;
+                Add(g, "LinkType", rubber ? "Rubber Isolator" : "Linear", from + ".3 (type byte: 1 Linear, 6 Rubber Isolator, P1)");
+                var (lm, lw) = SdbEdits.LinkMassWeight(l);
+                Add(g, "Mass", N(lm), from + ".3 bytes 4-11 (P1)");
+                Add(g, "Weight", N(lw), from + ".3 bytes 41-48 (P1)");
+                foreach (var f in new[] { "RotInert1", "RotInert2", "RotInert3" }) Add(g, f, "0", "fixed (plain linear link)");
                 Add(g, "DefLength", "1", "fixed (plain linear link)");
                 Add(g, "DefArea", "1", "fixed (plain linear link)");
                 foreach (var f in new[] { "PDM2I", "PDM2J", "PDM3I", "PDM3J" }) Add(g, f, "0", "fixed (plain linear link)");
+                if (rubber) { Add(g, "StiffLOpt", "Effective from Zero", "P1's (same bytes as a linear link)"); Add(g, "StiffDOpt", "Initial", "P1's (same bytes as a linear link)"); }
                 Add(g, "StiffDFact", "1", "fixed (plain linear link)");
                 Add(g, "Color", Color($"Link {name}", l.Field("Color")!.Number), from + ".Color");
                 var k = l.Field("Stiffness")!.Items!; var c = l.Field("Damping")!.Items!;
                 for (var d = 0; d < 6; d++)
                 {
                     if (l.Field("Dofs")!.Items![d].Number == 0) continue;
-                    var r = Row("LINK PROPERTY DEFINITIONS 02 - LINEAR");
+                    var r = Row(rubber ? "LINK PROPERTY DEFINITIONS 07 - RUBBER ISOLATOR" : "LINK PROPERTY DEFINITIONS 02 - LINEAR");
                     Add(r, "Link", name, from + ".Name");
                     Add(r, "DOF", dofs[d], from + ".Dofs");
                     Add(r, "Fixed", "No", from + ".Fixed");
+                    if (rubber) Add(r, "NonLinear", "No", from + ".Nonlinear");
                     var t = d < 3 ? "Trans" : "Rot";
-                    Add(r, t + "KE", N(k[diagonal[d]].Double), $"{from}.Stiffness[{diagonal[d]}]");
-                    Add(r, t + "CE", N(c[diagonal[d]].Double), $"{from}.Damping[{diagonal[d]}]");
+                    var (ke, ce) = rubber ? SdbEdits.LinkEffective(l, d) : (k[diagonal[d]].Double, c[diagonal[d]].Double);
+                    Add(r, t + "KE", N(ke), rubber ? $"{from}.3 effective stiffness [{d}] (P1)" : $"{from}.Stiffness[{diagonal[d]}]");
+                    Add(r, t + "CE", N(ce), rubber ? $"{from}.3 effective damping [{d}] (P1)" : $"{from}.Damping[{diagonal[d]}]");
                     if (d is 1 or 2) Add(r, "DJ", "0", "fixed (plain linear link)");
                 }
             }

@@ -76,6 +76,10 @@ static class SdbRowsTests
                 ("assign_sap_loads", $$"""{"table":{{JsonSerializer.Serialize(table)}},"pattern":"CPM-ASGL","option":"replace","objects":[{{JsonSerializer.Serialize(obj)}}],"rows":{{JsonSerializer.Serialize(rows)}}}""")],
                 null); // written since the P1 save (2026-12-14)
         }
+        // A linear link with total mass and weight, as P1 saved CPM-SLLIN (pc-captures/tonight 2026-12-14).
+        yield return ("a linear link with mass and weight", [
+            ("define_table_rows", Table("Link Property Definitions 01 - General", "CPM-SLLIN", Rows([("LinkType", "Linear"), ("Mass", "0.5"), ("Weight", "4.9"), ("RotInert1", "0"), ("RotInert2", "0"), ("RotInert3", "0"), ("DefLength", "1"), ("DefArea", "1"), ("PDM2I", "0"), ("PDM2J", "0"), ("PDM3I", "0"), ("PDM3J", "0")]))),
+            ("define_table_rows", Table("Link Property Definitions 02 - Linear", "CPM-SLLIN", Rows([("DOF", "U1"), ("Fixed", "No"), ("TransKE", "1234"), ("TransCE", "0")])))], null);
         // Bug 13: SAP2000's Quick Draw Area is a plain area, written as any other.
         var shell = m.AreaAssigns.FirstOrDefault(x => x.Section is not null)?.Section;
         if (shell is not null)
