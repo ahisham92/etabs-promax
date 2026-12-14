@@ -1007,6 +1007,7 @@ foreach (var (name, body) in Etabs20RerunTests.All()) Test(name, body);
 foreach (var (name, body) in AutoPackTests.All()) Test(name, body);
 foreach (var (name, body) in Etabs20FiberTests.All()) Test(name, body);
 foreach (var (name, body) in PackSpeedTests.All()) Test(name, body);
+foreach (var (name, body) in Etabs20TargetTests.All()) Test(name, body);
 foreach (var (name, body) in LargeModelTests.All()) Test(name, body);
 foreach (var (name, body) in EditCarryTests.All()) Test(name, body);
 foreach (var (name, body) in EtabsTableRowsTests.All()) Test(name, body);
