@@ -43,6 +43,11 @@ public sealed partial class SdbEdits
     {
         ["ASCE 7-16"] = (27, "ASCE 7-16", 0),
         ["ASCE 7-10"] = (19, "ASCE7-10", 1),
+        // ASCE 7-05: SAP2000 26.3's P12 save (2026-12-14, the table import of each code at its defaults on P01): CPM-W08's
+        // record is CPM-W10's (ASCE 7-16) but for the code's number 14, its word "ASCE7-05" and SAP2000's own record
+        // number, as ASCE 7-10's is (CPM-W09, number 19). Its other codes differ in more than that (ASCE 7-22's case
+        // field 13, the others' exposure), so they stay refused.
+        ["ASCE 7-05"] = (14, "ASCE7-05", 1),
     };
 
     /// <summary>Gives a Wind pattern an ASCE 7 auto wind load as SAP2000 26.3 saves it (see the bytes above). SAP2000 adds
@@ -53,7 +58,7 @@ public sealed partial class SdbEdits
     public void SetAutoWindAsce7(string pattern, SdbWindAsce7 values)
     {
         Unlocked();
-        if (!WindEditions.TryGetValue(values.Code, out var edition)) throw Refused($"an auto wind load of the code {values.Code} on {pattern}; only ASCE 7-16 and ASCE 7-10 were in the saves");
+        if (!WindEditions.TryGetValue(values.Code, out var edition)) throw Refused($"an auto wind load of the code {values.Code} on {pattern}; only ASCE 7-16, 7-10 and 7-05 were in the saves");
         var p = List("LoadPatterns").FirstOrDefault(x => x.Field("Name")?.Text == pattern) ?? throw new InvalidDataException($"The model has no load pattern {pattern}.");
         if (!Is(p, "LOADPATTERNARRAY", 3) || p.Field("DesignType")!.Number != 6) throw Refused($"an auto wind load on {pattern}, which is not a Wind pattern");
         if (p.Items is not { Count: > 5 } pf || pf[5].Kind != Kind.Double || pf[5].Bytes.Any(b => b != 0)) throw Refused($"an auto wind load on {pattern}, which has an auto lateral load already; the saves added one to a pattern with none");
