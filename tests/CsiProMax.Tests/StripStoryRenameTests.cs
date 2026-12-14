@@ -7,6 +7,7 @@ using CsiProMax.Model;
 static class StripStoryRenameTests
 {
     static void Check(bool condition, string what) { if (!condition) throw new Exception(what); }
+    static string Story(string line) { var t = CsiProMax.E2k.E2kText.Tokenize(line); return CsiProMax.E2k.E2kText.Unquote(t[t.IndexOf("STORY") + 1]); }
 
     public static IEnumerable<(string, Action)> All()
     {
@@ -21,9 +22,9 @@ static class StripStoryRenameTests
             m.UnparsedLines[SlabDefs.StripGeometry] = ["  STRIP \"CSB1\" STORY \"Story1\" POINT \"3\" WBLEFT 1 WBRIGHT 1"];
             EtabsObjects.StoriesChanged(m, new Dictionary<string, string> { ["Story1"] = "CPM-L1" }, new HashSet<string>());
             var kept = m.Passthrough[0].Lines;
-            Check(kept[0].Contains("STORY \"CPM-L1\"") && kept[1].Contains("STORY \"CPM-L1\"") && kept[0].Contains("POINT \"85\""), "the strip on the renamed story: " + string.Join(" | ", kept));
-            Check(kept[2].Contains("STORY \"Story2\""), "a strip on another story keeps its story");
-            Check(m.UnparsedLines[SlabDefs.StripGeometry][0].Contains("STORY \"CPM-L1\""), "the lines not parsed follow the rename too");
+            Check(Story(kept[0]) == "CPM-L1" && Story(kept[1]) == "CPM-L1" && CsiProMax.E2k.E2kText.Tokenize(kept[0]).Contains("\"85\""), "the strip on the renamed story: " + string.Join(" | ", kept));
+            Check(Story(kept[2]) == "Story2", "a strip on another story keeps its story");
+            Check(Story(m.UnparsedLines[SlabDefs.StripGeometry][0]) == "CPM-L1", "the lines not parsed follow the rename too");
         });
     }
 }
