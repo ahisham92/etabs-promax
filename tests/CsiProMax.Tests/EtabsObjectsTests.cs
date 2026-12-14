@@ -237,6 +237,22 @@ $ AREA CURVE DATA
             Check(m.AreaAssigns.Count(a => m.Area(a.Label)!.Kind == AreaKind.Floor && a.Story == "Story1") == 2 && (m.UserMeshes ?? []).Count == 0, "two floors again, no mesh");
         });
 
+        yield return ("etabs objects: Draw > Import User Mesh as Shell Object makes one floor of the slab, TOP and on no diaphragm, whose user mesh is the DXF's faces (UM1, ETABS 23.2 Ultimate 2026-12-14)", () =>
+        {
+            var link = new OfflineEtabs(Templates.ConcreteFrame("Mesh", [6, 6], [6], 1, 3));
+            var m = link.Model;
+            var slab = m.ShellSections.First(s => m.AreaAssigns.Any(a => a.Section == s.Name && m.Area(a.Label)!.Kind == AreaKind.Floor)).Name;
+            var before = m.Areas.Count;
+            var r = Run(link, "user_mesh", new { action = "import", section = slab, faces = new[] { new[] { new[] { 20.0, 0, 0 }, new[] { 26.0, 0, 0 }, new[] { 26.0, 5, 0 }, new[] { 20.0, 5, 0 } } } });
+            var name = r["floor"]!.GetValue<string>().Split('@');
+            var assign = m.AreaAssigns.Single(a => a.Label == name[0] && a.Story == name[1]);
+            Check(m.Areas.Count == before + 1 && m.Area(name[0])!.Kind == AreaKind.Floor && assign.Section == slab, "one new floor of the slab: " + string.Join(" ", assign.Extra));
+            Check(string.IsNullOrEmpty(assign.Diaphragm) && CsiProMax.Model.PropertyDefs.Value(assign.Extra, "CARDINALPOINT") is null or "\"TOP\"" or "TOP", "TOP and no diaphragm: " + assign.Diaphragm + " " + string.Join(" ", assign.Extra));
+            var mesh = m.UserMeshes!.Single(u => u.Label == name[0]);
+            Check(mesh.Points.Count == 4 && mesh.Quads.Count == 1, "a mesh of 4 points and 1 quad, as UM1");
+            Check(E2kWriter.Write(m).Contains("AREAUSERMESH"), "to the .e2k");
+        });
+
         yield return ("etabs objects: a wall stack is walls on each story in a Wallstack group; cladding is null walls round the floors", () =>
         {
             var link = new OfflineEtabs(Templates.ConcreteFrame("Stack", [6, 6], [6], 2, 3));

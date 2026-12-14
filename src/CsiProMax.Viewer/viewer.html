@@ -8726,7 +8726,7 @@ function etnDrawMenu() {
   return [["Select Object", "t:select", "Esc"], ["Reshape Object", "d:reshape"], 0,
     ["Draw Joint Objects", "d:joint"],
     ["Draw Beam/Column/Brace Objects", [["Draw Beam/Column/Brace (Plan, Elev, 3D)", "d:beam"], ["Quick Draw Beams/Columns (Plan, Elev, 3D)", "d:qbeam"], ["Quick Draw Columns (Plan, 3D)", "d:column"], ["Quick Draw Secondary Beams (Plan, 3D)", "d:qsec"], ["Quick Draw Braces (Plan, Elev, 3D)", "d:qbrace"]]],
-    ["Draw Floor/Wall Objects", [["Draw Floor/Wall (Plan, Elev, 3D)", "d:floor"], ["Draw Rectangular Floor/Wall (Plan, Elev)", "d:rect"], ["Quick Draw Floor/Wall (Plan, Elev, 3D)", "d:qfloor"], ["Quick Draw Area Around Point (Plan)", "d:qarea"], ["Draw Walls (Plan)", "d:wall"], ["Quick Draw Walls (Plan)", "d:qwall"], ["Draw Wall Openings (Plan, Elev, 3D)", "d:wopen"]]], 0,
+    ["Draw Floor/Wall Objects", [["Draw Floor/Wall (Plan, Elev, 3D)", "d:floor"], ["Draw Rectangular Floor/Wall (Plan, Elev)", "d:rect"], ["Quick Draw Floor/Wall (Plan, Elev, 3D)", "d:qfloor"], ["Quick Draw Area Around Point (Plan)", "d:qarea"], ["Draw Walls (Plan)", "d:wall"], ["Quick Draw Walls (Plan)", "d:qwall"], ["Draw Wall Openings (Plan, Elev, 3D)", "d:wopen"], 0, ["Import User Mesh as Shell Object...", "m:umesh"]]], 0,
     ["Draw Links", "d:link"], 0,
     ["Draw Grids", "d:grid"], ["Draw Dimension Lines", "d:dim"], ["Draw Reference Points", "d:refpt"], ["Draw Reference Planes", "d:refpl"], 0,
     ["Draw Section Cut...", "m:st:cut", "", !engine.res], 0,
@@ -11288,6 +11288,8 @@ async function modelAct(a) {
   if (a.startsWith("etv:")) return etvAct(a.slice(4));
   if (a.startsWith("ete:")) return eteAct(a.slice(4));
   if (a.startsWith("eto:")) { await hmDefs(); return etoForm(a.slice(4)); }
+  // Not awaited: the menu returns while the file chooser waits for its answer.
+  if (a === "umesh") { etiOpen("Import DXF File", [["DXF Files (*.DXF)", "*.DXF"]]).then(f => { if (f) etUserMesh(f.path); }); return; }
   if (a.startsWith("etg:")) { await hmDefs(); return etgAct(a.slice(4)); }
   if (a.startsWith("etc:") && typeof etcAct !== "function") return hmSay("Steel Connection Design and the design target forms come with their own update.", true);
   if (a.startsWith("ld:")) return hmObjectLoad(a.slice(3));
@@ -30451,6 +30453,72 @@ function etDxfParse(text) {
     if (poly) { if (c === 8) { poly.layer = v; layers.add(v); } else if (c === 70) poly.closed = (+v & 1) === 1; else if (c === 10) poly.pts.push([+v, 0]); else if (c === 20 && poly.pts.length) poly.pts[poly.pts.length - 1][1] = +v; } }
   flush();
   return {lines, layers: [...layers].sort((a, b) => a.localeCompare(b, "en", {numeric: true}))};
+}
+// The DXF's faces for Import User Mesh: closed LWPOLYLINEs of 3 or 4 vertices (at their elevation, code 38) and 3DFACEs,
+// in the file's numbers (UM1, ETABS 23.2 Ultimate 2026-12-14: cpm-test.dxf's 6 x 5 polyline came in as 6 x 5 model units).
+function etDxfFaces(text) {
+  const t = String(text).replace(/\r/g, "").split("\n").map(x => x.trim()), faces = [];
+  let inEnt = false, cur = null;
+  const flush = () => { if (cur) { const pts = cur.kind === "3DFACE" ? [0, 1, 2, 3].map(i => [cur[10 + i], cur[20 + i], cur[30 + i]]).filter(p => p.every(v => v != null)) : cur.pts.map(p => [p[0], p[1], cur.z || 0]);
+    const uniq = pts.filter((p, i) => !pts.slice(0, i).some(o => o.every((v, k) => Math.abs(v - p[k]) < 1e-9)));
+    if (uniq.length >= 3 && uniq.length <= 4 && (cur.kind === "3DFACE" || cur.closed)) faces.push(uniq); } cur = null; };
+  for (let i = 0; i + 1 < t.length; i += 2) { const c = +t[i], v = t[i + 1];
+    if (c === 2 && (v === "ENTITIES" || v === "TABLES" || v === "BLOCKS" || v === "OBJECTS")) inEnt = v === "ENTITIES";
+    if (c === 0) { flush(); if (inEnt && v === "3DFACE") cur = {kind: "3DFACE"}; else if (inEnt && v === "LWPOLYLINE") cur = {kind: "POLY", pts: [], closed: false, z: 0}; continue; }
+    if (!cur) continue;
+    if (cur.kind === "3DFACE") { if (c >= 10 && c <= 33 && c % 10 <= 3) cur[c] = +v; continue; }
+    if (c === 70) cur.closed = (+v & 1) === 1; else if (c === 38) cur.z = +v; else if (c === 10) cur.pts.push([+v, 0]); else if (c === 20 && cur.pts.length) cur.pts[cur.pts.length - 1][1] = +v;
+  }
+  flush();
+  return faces;
+}
+// Draw > Draw Floor/Wall Objects > Import User Mesh as Shell Object (ETABS 23.2 Ultimate, Draw/Import User Mesh as Shell
+// Object, 2026-12-14): the DXF's faces in a preview (3D, Plan, zoom), Location X/Y/Z in the model's length, Scaling X/Y/Z,
+// Rotation Z/Y/X in degrees and the Slab Property; OK makes one floor whose user mesh is the faces (UM1: F2, TOP, no
+// diaphragm). The faces are scaled, turned about Z, then Y, then X, and moved to the location.
+async function etUserMesh(path) {
+  const j = await hmPost({tool: "read_text_file", args: {path}}).catch(e => ({ok: false, error: String(e && e.message || e)}));
+  if (!j || !j.ok || !j.result || typeof j.result.text !== "string") return hmSay(`${path} could not be read${j && j.error ? ": " + j.error : ""}.`, true);
+  const raw = etDxfFaces(j.result.text);
+  if (!raw.length) return hmSay("The DXF file has no closed three- or four-sided polylines or 3D faces to make a user mesh of.", true);
+  const defs = await hmDefs(), slabs = (defs.shell_sections || []).filter(x => !x.kind || x.kind === "slab").map(x => x.name || x), lu = hmU().l;
+  let plan = false, zoom = 1;
+  const num = (id, v, unit) => `<span>${id.slice(-1).toUpperCase()}</span><input id="${id}" type="number" step="any" value="${v}" style="width:110px"><span>${unit}</span>`;
+  const d = dialog("Import User Mesh as Shell Object", `<div style="display:grid;grid-template-columns:1fr 150px;gap:10px">
+    <div><div style="display:flex;gap:2px;margin-bottom:4px"><button type="button" data-v="3d">3D</button><button type="button" data-v="plan">Plan</button><button type="button" data-v="in">+</button><button type="button" data-v="out">&minus;</button><button type="button" data-v="all">All</button></div>
+      <svg id="umP" viewBox="0 0 520 380" style="width:520px;height:380px;background:#fff;border:1px solid #999"></svg></div>
+    <div><fieldset><legend>Location</legend><div style="display:grid;grid-template-columns:14px 1fr 30px;gap:4px;align-items:center">${num("umLx", 0, lu)}${num("umLy", 0, lu)}${num("umLz", 0, lu)}</div></fieldset>
+      <fieldset><legend>Scaling</legend><div style="display:grid;grid-template-columns:14px 1fr 30px;gap:4px;align-items:center">${num("umSx", 1, "")}${num("umSy", 1, "")}${num("umSz", 1, "")}</div></fieldset>
+      <fieldset><legend>Rotation</legend><div style="display:grid;grid-template-columns:14px 1fr 30px;gap:4px;align-items:center">${num("umRz", 0, "deg")}${num("umRy", 0, "deg")}${num("umRx", 0, "deg")}</div></fieldset>
+      <fieldset><legend>Slab Property</legend><select id="umS" style="width:100%">${opts(slabs, slabs[0])}</select></fieldset></div></div>`,
+    [["OK", x => {
+      if (!q(x, "#umS").value) return formError(x, "Define a slab property first."), false;
+      hmRun("user_mesh", {action: "import", faces: placed(), section: q(x, "#umS").value}).then(r => r.ok ? (x.close(), hmSay("Imported the user mesh as " + r.result.floor + ".")) : formError(x, r.error));
+      return false;
+    }, true], ["Cancel"]], {width: 720});
+  const val = id => +q(d, "#" + id).value || 0;
+  function placed() {
+    const r = a => a * Math.PI / 180, [cz, sz, cy, sy, cx, sx] = [Math.cos(r(val("umRz"))), Math.sin(r(val("umRz"))), Math.cos(r(val("umRy"))), Math.sin(r(val("umRy"))), Math.cos(r(val("umRx"))), Math.sin(r(val("umRx")))];
+    const s = [q(d, "#umSx").value === "" ? 1 : val("umSx"), q(d, "#umSy").value === "" ? 1 : val("umSy"), q(d, "#umSz").value === "" ? 1 : val("umSz")];
+    return raw.map(f => f.map(p => {
+      let [x, y, z] = p.map((v, k) => v * s[k]);
+      [x, y] = [x * cz - y * sz, x * sz + y * cz];
+      [x, z] = [x * cy + z * sy, -x * sy + z * cy];
+      [y, z] = [y * cx - z * sx, y * sx + z * cx];
+      return [x + val("umLx"), y + val("umLy"), z + val("umLz")];
+    }));
+  }
+  function draw() {
+    const fs = placed(), pr = p => plan ? [p[0], p[1]] : [(p[0] - p[1]) * 0.866, (p[0] + p[1]) * 0.5 - p[2]], all = fs.flat().map(pr);
+    const xs = all.map(p => p[0]), ys = all.map(p => p[1]), [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    const k = Math.min(460 / Math.max(x1 - x0, 1e-9), 320 / Math.max(y1 - y0, 1e-9)) * zoom, at = p => { const [a, b] = pr(p); return [260 + (a - (x0 + x1) / 2) * k, 190 - (b - (y0 + y1) / 2) * k]; };
+    const pts = []; fs.flat().forEach(p => { if (!pts.some(o => o.every((v, i) => Math.abs(v - p[i]) < 1e-9))) pts.push(p); });
+    q(d, "#umP").innerHTML = fs.map(f => `<polygon points="${f.map(at).map(c => c.join(",")).join(" ")}" fill="none" stroke="#2e8b2e"/>`).join("")
+      + pts.map((p, i) => { const [a, b] = at(p); return `<circle cx="${a}" cy="${b}" r="4"/><text x="${a + 5}" y="${b + 12}" font-size="10">${i + 1}</text>`; }).join("");
+  }
+  d.querySelectorAll("[data-v]").forEach(b => b.onclick = () => { const v = b.dataset.v; if (v === "3d") plan = false; else if (v === "plan") plan = true; else if (v === "in") zoom *= 1.25; else if (v === "out") zoom /= 1.25; else zoom = 1; draw(); });
+  d.querySelectorAll("input").forEach(i => i.oninput = draw);
+  draw();
 }
 async function etDxfGrids(path, system) {
   const j = await hmPost({tool: "read_text_file", args: {path}}).catch(e => ({ok: false, error: String(e && e.message || e)}));

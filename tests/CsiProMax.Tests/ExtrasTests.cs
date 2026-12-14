@@ -270,6 +270,13 @@ static class ExtrasTests
                 "/^GUID$/i.test(String(field))", "cols = f.order.filter(i => f.visible[i] && !etoGuidHidden(t.fields[i]))" })
                 Check(html.Contains(part), "Hide GUIDs lacks " + part);
         });
+        yield return ("extras: Draw > Import User Mesh as Shell Object opens ETABS 23.2 Ultimate's form (Location, Scaling, Rotation Z/Y/X, Slab Property) and imports the DXF's faces with user_mesh import", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            foreach (var part in new[] { "[\"Import User Mesh as Shell Object...\", \"m:umesh\"]", "dialog(\"Import User Mesh as Shell Object\"", "<legend>Location</legend>", "<legend>Scaling</legend>", "<legend>Rotation</legend>", "<legend>Slab Property</legend>",
+                "${num(\"umRz\", 0, \"deg\")}${num(\"umRy\", 0, \"deg\")}${num(\"umRx\", 0, \"deg\")}", "hmRun(\"user_mesh\", {action: \"import\", faces: placed(), section: q(x, \"#umS\").value})", "function etDxfFaces(text)" })
+                Check(html.Contains(part), "Import User Mesh lacks " + part);
+        });
         yield return ("extras: Section Designer's Moment-Curvature Curve opens ETABS 23.2's Moment Curvature Plot (SD 124-127) and shows no Engine values", () =>
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
