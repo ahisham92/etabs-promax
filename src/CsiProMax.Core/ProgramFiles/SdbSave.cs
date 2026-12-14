@@ -517,6 +517,13 @@ public static partial class SdbSave
                 c["RigidFactor"] = r.TryGetValue("RigidFactor", out var rf) ? rf : S(r, "RZ") is { Length: > 0 } rz ? rz : "0";
                 return c;
             }).ToList();
+        // A user hinge's rows as SAP2000 exports them (P12): the distribution row says only User Defined, and the hinge row
+        // has no generated hinge, actual distance or absolute distance (SAP2000's own, or unused at a relative distance).
+        foreach (var (t, keep) in new[] { ("FRAME HINGE ASSIGNS 00 - HINGE DISTRIBUTION TYPE", new[] { "Frame", "HgeDistrTyp" }),
+            ("FRAME HINGE ASSIGNS 02 - USER DEFINED PROPERTIES", new[] { "Frame", "HgeDistrTyp", "AssignProp", "SaveFibResp", "DistType", "RelDist", "LenOWType" }) })
+            if (engine.TryGetValue(t, out var hr))
+                engine[t] = hr.Select(r => S(r, "HgeDistrTyp") != "User Defined" ? r : r.Where(kv => keep.Contains(kv.Key, StringComparer.OrdinalIgnoreCase)
+                    || !(kv.Value is "" or "0" or "No" || kv.Key is "GenHinge" or "ActualRDist" or "ActualDist")).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase)).ToList();
         // A design limit-state entry (AUTO COMBINATION OPTION DATA 02) of a load case the Engine no longer has goes with the
         // case, as SAP2000 drops it (SdbEdits.DeleteLoadCase): the Engine kept CPM-WIND's entries, read back from an earlier
         // save, after renaming the pattern CPM-W (P01 define_load_pattern, every-command test 2026-12-06).
@@ -1295,6 +1302,17 @@ public static partial class SdbSave
             if (!int.TryParse(S(r, "CardinalPt").Split(' ')[0], out var c) || Yes(r, "Mirror2") || Yes(r, "Mirror3")) return Row(r); // SetFrameInsertionPoint sets Transform itself; the read-back checks it
             var f = S(r, "Frame"); Do($"frame {f}: insertion point {c}", e => e.SetFrameInsertionPoint(f, c)); return null;
         });
+        // Assign > Frame > Hinges, User Defined at a relative distance (P12, SdbEdits.AssignUserHinge); the distribution row
+        // (table 00) says only "User Defined", as SAP2000 exports it, and goes with it. Done after the hinge properties.
+        var hingeAssigns = new List<(string, Action<SdbEdits>)>();
+        Each("FRAME HINGE ASSIGNS 00 - HINGE DISTRIBUTION TYPE", "Frame", r =>
+            S(r, "HgeDistrTyp") == "User Defined" && ByKey(now, "FRAME HINGE ASSIGNS 02 - USER DEFINED PROPERTIES", "Frame").ContainsKey(S(r, "Frame")) ? null : Row(r));
+        Each("FRAME HINGE ASSIGNS 02 - USER DEFINED PROPERTIES", "Frame", r =>
+        {
+            if (S(r, "HgeDistrTyp") != "User Defined" || S(r, "DistType") != "RelDist" || !Yes(r, "SaveFibResp") || S(r, "LenOWType") is not ("None" or "")) return Row(r);
+            var f = S(r, "Frame"); var h = S(r, "AssignProp"); var d = D(r, "RelDist");
+            hingeAssigns.Add(($"frame {f}: hinge {h} at relative distance {N(d)}", e => e.AssignUserHinge(f, h, d))); return null;
+        });
         Each("FRAME OFFSET ALONG LENGTH ASSIGNMENTS", "Frame", r =>
         {
             var f = S(r, "Frame"); var (i, j, k) = (D(r, "LengthI"), D(r, "LengthJ"), r.ContainsKey("RigidFactor") ? D(r, "RigidFactor") : 0);
@@ -2042,6 +2060,7 @@ public static partial class SdbSave
             }
             No(what);
         }
+        foreach (var (what, step) in hingeAssigns) Do(what, step);
 
         // Any other changed value of a row both have, where SAP2000's own save showed that field changed alone.
         foreach (var (table, proven) in SdbEdits.ProvenFields)
@@ -2140,7 +2159,7 @@ public static partial class SdbSave
 
     /// <summary>The rows of a Moment M3 hinge with SAP2000's Steel defaults, as P9's .\$2k gives CPM-H9 (pc-captures/sap-forms,
     /// 2026-12-14), in SAP2000's words; the overview row is the Engine's own (SAP2000 exports none).</summary>
-    internal static readonly (string Table, (string Key, string Value)[][] Rows)[] DefaultHingeM3Rows =
+    public static readonly (string Table, (string Key, string Value)[][] Rows)[] DefaultHingeM3Rows =
     [
         ("HINGES DEF 01 - OVERVIEW", [[("AssignHinge", "No"), ("DOFType", "Moment M3"), ("Behavior", "Deformation Controlled")]]),
         ("HINGES DEF 02 - NONINTERACTING - DEFORM CONTROL - GENERAL", [[("DOFType", "Moment M3"), ("Symmetric", "Yes"), ("BeyondE", "To Zero"), ("FDType", "Moment-Rot"), ("UseYldForce", "Yes"), ("UseYldDispl", "Yes"), ("LengthType", "Absolute"), ("SSAbsLen", "1"), ("HysType", "Isotropic")]]),

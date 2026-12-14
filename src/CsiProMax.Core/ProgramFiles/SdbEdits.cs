@@ -3957,6 +3957,8 @@ public sealed partial class SdbEdits
     static void ZeroRaw(Value v)
     {
         if (v.Kind == Kind.Raw) Array.Clear(v.Bytes);
+        // A frame hinge record's first 8 bytes were raw until P12 (2026-12-14) named them: they are cleared as before.
+        if (v.Class == "S_FrameHingeAssign") foreach (var n in new[] { "DistType", "Generated" }) if (v.Field(n) is { } f) f.Number = 0;
         foreach (var item in v.Items ?? []) ZeroRaw(item);
     }
 
