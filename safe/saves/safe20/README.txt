@@ -9,6 +9,6 @@ by SAFE 20.1 with no change. Each other file is the base plus one API call, then
 - case-hyper.FDB:   LoadCases.HyperStatic.SetCase + SetBaseCase. SAFE writes HYPERSTATICSUPPORT field 16 = 0
                     ("Support0000000000000000"), where the Engine's model asks for Springs (1).
 
-No .f2k beside them: SAFE 20.1.0's API has no export call and the PC screen was locked.
+No .f2k beside them: not made tonight (the PC screen was locked).
 Not made: a tendon property (the probe called PropMaterial.GetNameList with the wrong argument count) and a group
 rename (SAFE 20.1's wGroup has no ChangeName). Group delete wasn't tried.
