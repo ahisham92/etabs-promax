@@ -215,6 +215,8 @@ static class SdbCommandFixTests
                     "read back: " + string.Join(" / ", back.Select(b => string.Join(", ", b))));
             }
             finally { File.Delete(output); }
+        });
+
         // An existing concrete rectangle given an I shape keeps its place and name, as SAP2000 26.3 saved TRANSVERSE BEAMS
         // in P7 (pc-captures/sap-forms 2026-12-14: I 0.5/0.2/0.016/0.01 of A992Fy50, I3 modifier 0.9; area 0.01108,
         // I33 0.00046036549333333335, J 6.725082133333335E-07).
