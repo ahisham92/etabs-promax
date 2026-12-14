@@ -28846,8 +28846,8 @@ async function etfDo(a) {
     case "xE2k": return etfExportE2k();
     case "xTxt": return etfExportTables("text");
     case "xXml": return etfExportTables("xml");
-    case "xDxf": return etfExportGeometry("dxf");
-    case "xIfc": return etfExportGeometry("ifc");
+    case "xDxf": return etfDrawingGenerator();
+    case "xIfc": return etfCreateIfc();
     case "xIges": return etfExportGeometry("iges");
     case "xStl": return etfExportGeometry("stl");
     case "xObj": return etfExportGeometry("obj");
@@ -29381,9 +29381,576 @@ function etfWebHtml(solids, name) {
 
 
 // ==== etf block: Export > CIS/2 STEP and Steel Detailing Neutral File (pictures A0-AE) ====
-async function etfCis2() { hmSay("File > Export > CIS/2 STEP File: this ETABS form is not in the Engine yet.", true); }
+// Also File > Export > .DXF/.DWG File (ETABS Drawing Generator, pictures 80-99) and IFC File (Create IFC File, pictures
+// AF-AI), as pictured on Ahmed's PC in ETABS 23.2 (field/reference-forms/etabs/File, 2026-12-14). etx* = ETABS export.
+const etxCss = `<style>.etxF{font-feature-settings:"calt" 0}.etxF fieldset{margin:0 0 8px;border:1px solid #d6d6d6}.etxF legend{color:#1f3fbf}.etxF .row{display:flex;align-items:center;gap:8px;margin:5px 0}
+.etxF label{display:flex;align-items:center;gap:6px;margin:5px 0}.etxF .grey{opacity:.5}.etxF button{min-height:23px;white-space:nowrap}.etxF .lst{border:1px solid #8a8a8a;background:var(--field,#fff);overflow:auto}
+.etxF .lst label{margin:1px 4px}.etxF .k{display:grid;grid-template-columns:150px 150px 30px;gap:6px 8px;align-items:center}.etxF .bt{display:flex;justify-content:center;gap:40px;margin-top:8px}
+.etxF .bt button{min-width:80px}.etxF td{padding:0 4px}.etxF .ro{background:#eee;color:#444}</style>`;
+// The path a form opens with: the model's file with this extension (ETABS: C:\...\cpm-forms-scratch.DXF, .stp, .sdn, .ifc).
+function etxPath(ext) {
+  const f = (hm.state && hm.state.file) || "";
+  if (f) return f.replace(/\.[^.\\/]*$/, "") + "." + ext;
+  const folder = modelFolder();
+  return (folder ? folder + "\\" : "") + etfModelName() + "." + ext;
+}
+const etxFull = v => /^([a-z]:[\\/]|\\\\|\/)/i.test(v);
+// A form's own OK/Cancel row (ETABS puts them in the form, centred), wired by the caller.
+const etxButtons = (...names) => `<div class="bt">${names.map(n => `<button data-x="${esc(n)}">${esc(n)}</button>`).join("")}</div>`;
+const etxOn = (d, name, f) => { const b = d.querySelector(`[data-x="${name}"]`); if (b) b.onclick = f; };
+const etxLenUnit = u => { const s = String(u || "").toLowerCase(); return s === "inch" ? "in" : s === "feet" ? "ft" : s in lenK ? s : "m"; };
 
-async function etfSdnf() { hmSay("File > Export > Steel Detailing Neutral File: this ETABS form is not in the Engine yet.", true); }
+// ---- File > Export > .DXF/.DWG File: ETABS Drawing Generator ----
+// Pictures 80-86: the eight drawing types (Wall Elevation greyed), Layer Names..., Select Floors and Objects..., Select
+// Elevations... (on only for Beam, Column and Full Frame Elevation), Drawing Options..., Generate DXF/DWG and Close.
+const etxTypes = [["full3d", "Full 3D Model View"], ["colPlan", "Column Layout Plan"], ["floorPlan", "Floor Layout Plan"], ["beamElev", "Beam Elevation"],
+  ["colElev", "Column Elevation"], ["wallElev", "Wall Elevation"], ["frameElev", "Full Frame Elevation"], ["sections", "Typical Frame Member Sections"]];
+const etxElevTypes = ["beamElev", "colElev", "frameElev"];
+// Pictures 87 and 87b: DXF Export, the ETABS item and its layer name.
+const etxLayerDefaults = [["Grid", "GRID"], ["Columns", "COLS"], ["Beams", "BEAM"], ["Braces", "BRAC"], ["Walls", "WALL"], ["Floors", "SLAB"], ["Captions", "TEXT"], ["Dimensions", "DIMENSIONS"], ["Center Lines", "CENTERLINES"], ["Sections", "SECTIONS"]];
+// Picture 88: the object types, in ETABS's order, all ticked.
+const etxObjects = ["Beams", "Braces", "Columns", "Frame Sections", "Grid", "Slabs", "Walls"];
+// Pictures 91-99: the size types and their sizes. B 17 x 11, Letter 11 x 8.5 and A3 420 x 297 are read off the
+// pictures' previews; the others are the ANSI, ISO and US paper standards. ETABS's ANSI Architectural 1, 2 and 3 are not
+// pictured with their sizes, so picking one leaves the width and height as they were.
+const etxSizes = {"Standard": [["Letter", 11, 8.5], ["Folio", 13, 8.5], ["Legal", 14, 8.5], ["Tabloid", 17, 11]],
+  "Metric (ISO)": [["A3", 420, 297], ["A2", 594, 420], ["A1", 841, 594], ["A0", 1189, 841]],
+  "ANSI Engineering": [["B", 17, 11], ["C", 22, 17], ["D", 34, 22], ["E", 44, 34]],
+  "ANSI Architectural": [["1", null, null], ["2", null, null], ["3", null, null]]};
+// Picture 95: the drawing scales, as the factor between the model and the drawing.
+const etxScales = [["1\"= 32'-0\"", 384], ["1\"= 16'-0\"", 192], ["1\"= 8'-0\"", 96], ["1\"= 4'-0\"", 48], ["1\"= 3'-0\"", 36], ["1\"= 2'-0\"", 24], ["1\"= 1'-6\"", 18], ["1\"= 1'-0\"", 12], ["1\"= 0'-6\"", 6], ["Custom", 0]];
+const etxAcadUnits = [["1 inch", "in"], ["1 ft", "ft"], ["1 mm", "mm"], ["1 cm", "cm"], ["1 m", "m"]];
+// The model's plan extent in AutoCAD units (picture 90: ETABS opens Drawing Setup with the width and height of the
+// model, 576 x 864 in for a 48 x 72 ft model).
+function etxExtent(acad) {
+  const k = lenK[acad] / lenK[etxLenUnit(modelU().length)];
+  return [Math.round((hi[0] - lo[0]) * k * 1000) / 1000, Math.round((hi[1] - lo[1]) * k * 1000) / 1000];
+}
+let etxDxfState = null;
+function etxDxfInit() {
+  const floors = ["Base", ...stories.map(s => s.name)].filter((n, i, a) => a.indexOf(n) === i);
+  const ext = etxExtent("in");
+  if (etxDxfState && etxDxfState.model === etfModelName()) {
+    const st = etxDxfState;
+    st.floorList = floors; st.floors = st.floors.filter(f => floors.includes(f));
+    st.elevList = allLines().map(g => g.label); st.elevs = st.elevs.filter(e => st.elevList.includes(e));
+    return st;
+  }
+  etxDxfState = {model: etfModelName(), path: etxPath("DXF"), type: "full3d", layers: etxLayerDefaults.map(r => r.slice()),
+    floorList: floors, floors: floors.slice(), objects: etxObjects.slice(), elevList: allLines().map(g => g.label), elevs: allLines().map(g => g.label),
+    // Picture 90, as ETABS opens it: ANSI Engineering, D, the model's width and height, 1 inch, 1"= 8'-0" (96), Paper Space.
+    setup: {sizeType: "ANSI Engineering", size: "D", w: ext[0], h: ext[1], acad: "in", scale: "1\"= 8'-0\"", factor: 96, space: "paper",
+      centerline: true, outline: false, captions: false, sectionNames: true, lengths: false, border: false, composite: false,
+      text: 0.125, tick: 0.125, gapJ: 0.125, gapF: 1, gridDim: 1}};
+  return etxDxfState;
+}
+function etfDrawingGenerator() {
+  if (!frames.length && !areas.length) return hmSay("The model has no objects to export.", true);
+  const st = etxDxfInit();
+  const d = dialog("ETABS Drawing Generator", `${etxCss}<div class="etxF" style="display:grid;grid-template-columns:235px 205px 215px;gap:8px 12px">
+      <fieldset style="grid-column:1 / 3"><legend>Output DXF/DWG File Name</legend><div class="row"><input id="xdPath" style="flex:1" value="${esc(st.path)}"><button id="xdBrowse">Browse..</button></div></fieldset>
+      <div style="grid-column:3;grid-row:1 / 3;border:1px solid #8a8a8a;background:#fff;margin:6px 0 30px"></div>
+      <fieldset style="margin:0"><legend>Drawing Type</legend>${etxTypes.map(([k, t]) => `<label class="${k === "wallElev" ? "grey" : ""}"><input type="radio" name="xdT" value="${k}" ${k === st.type ? "checked" : ""} ${k === "wallElev" ? "disabled" : ""}>${esc(t)}</label>`).join("")}</fieldset>
+      <fieldset style="margin:0;display:flex;flex-direction:column;justify-content:center;gap:12px;padding:10px 22px"><button id="xdLayers">Layer Names...</button><button id="xdFloors">Select Floors and Objects...</button><button id="xdElev">Select Elevations...</button><button id="xdSetup">Drawing Options...</button></fieldset>
+      <div style="grid-column:1 / 4">${etxButtons("Generate DXF/DWG", "Close")}</div></div>`, [], {width: 720});
+  const type = () => q(d, "[name=xdT]:checked").value;
+  const sync = () => { st.type = type(); q(d, "#xdElev").disabled = !etxElevTypes.includes(st.type); };
+  d.querySelectorAll("[name=xdT]").forEach(r => r.onchange = sync); sync();
+  q(d, "#xdPath").onchange = () => { st.path = q(d, "#xdPath").value.trim(); };
+  q(d, "#xdBrowse").onclick = async () => {
+    const p = await etfSaveAs("Save DXF/DWG File As", [["DXF Files (*.dxf)", "dxf"], ["DWG Files (*.dwg)", "dwg"]], etfModelName());
+    if (p) { q(d, "#xdPath").value = p; st.path = p; }
+  };
+  q(d, "#xdLayers").onclick = () => etxLayerNames(st);
+  q(d, "#xdFloors").onclick = () => etxObjectSelection(st);
+  q(d, "#xdElev").onclick = () => etxElevationSelection(st);
+  q(d, "#xdSetup").onclick = () => etxDrawingSetup(st);
+  etxOn(d, "Close", () => d.close());
+  etxOn(d, "Generate DXF/DWG", async () => {
+    let path = q(d, "#xdPath").value.trim().replace(/^"|"$/g, "");
+    if (!etxFull(path)) return formError(d, "Type the file's full path, as C:\\Folder\\Name.DXF, or pick it with Browse.");
+    if (!/\.(dxf|dwg)$/i.test(path)) path += ".DXF";
+    st.path = path; q(d, "#xdPath").value = path; formError(d, "");
+    const text = etxDxfText(st);
+    if (!text) return formError(d, "Nothing to draw: no object of the floors, elevations and object types picked.");
+    const j = await hmRun("write_export_file", {path, text});
+    if (!etfSaid(j, path)) hmSay(j.error || "The file was not written.", true);
+  });
+  return d;
+}
+// Pictures 87, 87b: DXF Export. The layer names are typed over in the grid; Add Layer adds the typed name as a layer.
+function etxLayerNames(st) {
+  const rows = st.layers.map(r => r.slice());
+  const body = () => rows.map((r, i) => `<tr><td style="border:1px solid #bbb;padding:5px 6px">${esc(r[0])}</td><td style="border:1px solid #bbb;padding:0"><input data-i="${i}" value="${esc(r[1])}" style="width:100%;border:0;padding:5px 6px;box-sizing:border-box"></td></tr>`).join("");
+  const d = dialog("DXF Export", `${etxCss}<div class="etxF"><div style="height:315px;overflow:auto;border:1px solid #333"><table style="width:100%;border-collapse:collapse"><thead><tr><th style="text-align:left;font-weight:normal;padding:5px 10px;border:1px solid #bbb">ETABS</th><th style="text-align:left;font-weight:normal;padding:5px 6px;border:1px solid #bbb">Layer Names</th></tr></thead><tbody id="xlB">${body()}</tbody></table></div>
+      <div class="row" style="justify-content:center;gap:34px;margin-top:22px"><input id="xlNew" style="width:160px"><button id="xlAdd">Add Layer</button></div>${etxButtons("OK", "Cancel")}</div>`, [], {width: 380});
+  const keep = () => d.querySelectorAll("#xlB input").forEach(x => { rows[+x.dataset.i][1] = x.value.trim(); });
+  q(d, "#xlAdd").onclick = () => { keep(); const n = q(d, "#xlNew").value.trim(); if (!n) return; rows.push([n, n]); q(d, "#xlB").innerHTML = body(); q(d, "#xlNew").value = ""; };
+  etxOn(d, "OK", () => { keep(); if (rows.some(r => !r[1])) return formError(d, "Each item needs a layer name."); st.layers = rows; d.close(); });
+  etxOn(d, "Cancel", () => d.close());
+}
+const etxChecks = (name, list, on) => list.map(x => `<label><input type="checkbox" name="${name}" value="${esc(x)}" ${on.includes(x) ? "checked" : ""}>${esc(x)}</label>`).join("");
+const etxTicked = (d, name) => [...d.querySelectorAll(`[name=${name}]`)].filter(c => c.checked).map(c => c.value);
+const etxAll = (d, name, v) => d.querySelectorAll(`[name=${name}]`).forEach(c => { c.checked = v; });
+// Picture 88: Object Selection for DXF File.
+function etxObjectSelection(st) {
+  const d = dialog("Object Selection for DXF File", `${etxCss}<div class="etxF"><fieldset><legend>Story Levels and Object Types  to be Included</legend>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px 16px"><span>Select Floors</span><span>Select Objects to be Included</span>
+      <div class="lst" style="height:330px">${etxChecks("xoF", st.floorList, st.floors)}</div><div class="lst" style="height:330px">${etxChecks("xoO", etxObjects, st.objects)}</div>
+      <button id="xoFA" style="justify-self:center;width:105px;margin-top:10px">Select All</button><button id="xoOA" style="justify-self:center;width:105px;margin-top:10px">Select All</button>
+      <button id="xoFN" style="justify-self:center;width:105px">Deselect All</button><button id="xoON" style="justify-self:center;width:105px">Deselect All</button></div></fieldset>
+      <label class="grey" style="margin-left:24px"><input type="checkbox" checked disabled>Generate Seperate Drawing for Each Selected Floor</label>${etxButtons("OK", "Cancel")}</div>`, [], {width: 470});
+  q(d, "#xoFA").onclick = () => etxAll(d, "xoF", true); q(d, "#xoFN").onclick = () => etxAll(d, "xoF", false);
+  q(d, "#xoOA").onclick = () => etxAll(d, "xoO", true); q(d, "#xoON").onclick = () => etxAll(d, "xoO", false);
+  etxOn(d, "OK", () => { st.floors = etxTicked(d, "xoF"); st.objects = etxTicked(d, "xoO"); d.close(); });
+  etxOn(d, "Cancel", () => d.close());
+}
+// Picture 89: Elevation Selection for DXF File, the grid lines (Y grids then X grids, as ETABS lists them).
+function etxElevationSelection(st) {
+  const d = dialog("Elevation Selection for DXF File", `${etxCss}<div class="etxF"><fieldset><legend>Elevations  to be Included</legend><div style="margin:4px 0">Select Elevations</div>
+      <div class="lst" style="height:285px">${etxChecks("xeE", st.elevList, st.elevs)}</div>
+      <div style="display:flex;flex-direction:column;align-items:center;gap:12px;margin:14px 0 10px"><button id="xeA" style="width:95px">Select All</button><button id="xeN" style="width:95px">Deselect All</button></div></fieldset>${etxButtons("OK", "Cancel")}</div>`, [], {width: 320});
+  q(d, "#xeA").onclick = () => etxAll(d, "xeE", true); q(d, "#xeN").onclick = () => etxAll(d, "xeE", false);
+  etxOn(d, "OK", () => { st.elevs = etxTicked(d, "xeE"); d.close(); });
+  etxOn(d, "Cancel", () => d.close());
+}
+// Pictures 90-99: Drawing Setup for DXF File. In Model Space the drawing is the model's own size, so its size and scale
+// are greyed, the width and height are the model's, and the Drawing Parameters are the paper ones times the scale
+// factor (picture 96: 0.125 and 1 at 96 become 12 and 96).
+function etxDrawingSetup(st) {
+  const s = {...st.setup};
+  const boxes = [["centerline", "Show Member Centerline"], ["outline", "Show Member Outline"], ["captions", "Show Member Captions"], ["sectionNames", "Show Member Section Names"], ["lengths", "Show Individual Member Length"], ["border", "Show Drawing Border"], ["composite", "Show Composite Beam Results"]];
+  const params = [["text", "Text Height"], ["tick", "Dimension Tick"], ["gapJ", "Gap Between Joints"], ["gapF", "Gap Between Frames"], ["gridDim", "Grid Dimension"]];
+  const sizeOpts = t => [...(etxSizes[t] || []).map(x => x[0]), "Custom"];
+  const d = dialog("Drawing Setup for DXF File", `${etxCss}<div class="etxF" style="display:grid;grid-template-columns:355px 250px 135px;gap:6px 12px">
+      <fieldset style="margin:0"><legend>Drawing Size</legend><div class="k">
+        <span>Drawing Size Type</span><select id="xsT">${opts(Object.keys(etxSizes), s.sizeType)}</select><span></span>
+        <span>Drawing Size</span><select id="xsS">${opts(sizeOpts(s.sizeType), s.size)}</select><span></span>
+        <span>Drawing Width</span><input id="xsW" value="${etfNum(s.w)}"><span>in</span>
+        <span>Drawing Height</span><input id="xsH" value="${etfNum(s.h)}"><span>in</span></div></fieldset>
+      <fieldset style="margin:0"><legend>Drawing Options</legend>${boxes.map(([k, t]) => `<label><input type="checkbox" data-o="${k}" ${s[k] ? "checked" : ""}>${esc(t)}</label>`).join("")}</fieldset>
+      <fieldset style="margin:0"><legend>Drawing Space</legend><label style="margin:14px 0 18px 10px"><input type="radio" name="xsP" value="model" ${s.space === "model" ? "checked" : ""}>Model Space</label><label style="margin-left:10px"><input type="radio" name="xsP" value="paper" ${s.space === "paper" ? "checked" : ""}>Paper Space</label></fieldset>
+      <fieldset style="margin:0"><legend>Drawing Scale</legend><div class="k" style="grid-template-columns:140px 140px">
+        <span>1 AutoCAD Unit =</span><select id="xsU">${opts(etxAcadUnits.map(([t, u]) => [u, t]), s.acad)}</select>
+        <span>Drawing Scale</span><select id="xsC">${opts(etxScales.map(x => x[0]), s.scale)}</select>
+        <span>Custom Scale Factor</span><input id="xsF" value="${etfNum(s.factor)}"></div></fieldset>
+      <div style="grid-column:2 / 4;grid-row:2 / 4;display:flex;flex-direction:column"><div id="xsPrev" style="flex:1;background:#808080;min-height:300px;display:flex;align-items:center;justify-content:center"></div>${etxButtons("OK", "Cancel")}</div>
+      <fieldset style="margin:0"><legend id="xsPL">Drawing Parameters (Paper Space)</legend><div class="k" style="grid-template-columns:150px 75px 20px">
+        ${params.map(([k, t]) => `<span>${t}</span><input data-p="${k}" value="${etfNum(s[k])}"><span>in</span>`).join("")}</div></fieldset></div>`, [], {width: 800});
+  const num = id => +q(d, id).value;
+  const preview = () => {
+    const box2 = q(d, "#xsPrev"), bw = box2.clientWidth || 400, bh = box2.clientHeight || 300;
+    const model = q(d, "[name=xsP]:checked").value === "model", ext = etxExtent(q(d, "#xsU").value), f = num("#xsF") || 1;
+    const pw = num("#xsW") || 1, ph = num("#xsH") || 1, k = Math.min((bw - 20) / pw, (bh - 20) / ph);
+    const mw = model ? pw : ext[0] / f, mh = model ? ph : ext[1] / f, x0 = (bw - pw * k) / 2, y0 = (bh - ph * k) / 2, rx = bw / 2 - mw * k / 2, ry = bh / 2 - mh * k / 2;
+    box2.innerHTML = `<svg width="${bw}" height="${bh}"><rect x="${x0}" y="${y0}" width="${pw * k}" height="${ph * k}" fill="#fff"/><g stroke="red" stroke-width="2" fill="none"><rect x="${rx}" y="${ry}" width="${Math.max(mw * k, 1)}" height="${Math.max(mh * k, 1)}"/>
+      <line x1="${rx}" y1="${ry}" x2="${rx + mw * k}" y2="${ry + mh * k}"/><line x1="${rx + mw * k}" y1="${ry}" x2="${rx}" y2="${ry + mh * k}"/></g></svg>`;
+  };
+  const space = was => {
+    const model = q(d, "[name=xsP]:checked").value === "model", f = num("#xsF") || 1;
+    for (const id of ["#xsT", "#xsS", "#xsW", "#xsH", "#xsC", "#xsF"]) q(d, id).disabled = model;
+    q(d, "#xsPL").textContent = `Drawing Parameters (${model ? "Model" : "Paper"} Space)`;
+    if (was && was !== (model ? "model" : "paper")) {
+      d.querySelectorAll("[data-p]").forEach(x => { x.value = etfNum((+x.value || 0) * (model ? f : 1 / f)); });
+      if (model) { const e = etxExtent(q(d, "#xsU").value); q(d, "#xsW").value = etfNum(e[0]); q(d, "#xsH").value = etfNum(e[1]); }
+    }
+    preview();
+  };
+  let was = s.space;
+  d.querySelectorAll("[name=xsP]").forEach(r => r.onchange = () => { space(was); was = q(d, "[name=xsP]:checked").value; });
+  // A new size type starts at its first size (picture 92: picking ANSI Engineering again sets B).
+  const setSize = () => { const hit = (etxSizes[q(d, "#xsT").value] || []).find(x => x[0] === q(d, "#xsS").value); if (hit && hit[1] != null) { q(d, "#xsW").value = etfNum(hit[1]); q(d, "#xsH").value = etfNum(hit[2]); } preview(); };
+  q(d, "#xsT").onchange = () => { const o = sizeOpts(q(d, "#xsT").value); q(d, "#xsS").innerHTML = opts(o, o[0]); setSize(); };
+  q(d, "#xsS").onchange = setSize;
+  q(d, "#xsC").onchange = () => { const hit = etxScales.find(x => x[0] === q(d, "#xsC").value); if (hit && hit[1]) q(d, "#xsF").value = etfNum(hit[1]); preview(); };
+  q(d, "#xsF").oninput = () => { const hit = etxScales.find(x => x[1] === num("#xsF")); q(d, "#xsC").value = hit ? hit[0] : "Custom"; preview(); };
+  for (const id of ["#xsW", "#xsH", "#xsU"]) q(d, id).addEventListener(id === "#xsU" ? "change" : "input", preview);
+  setTimeout(() => space(null), 0);
+  etxOn(d, "OK", () => {
+    const vals = {w: num("#xsW"), h: num("#xsH"), factor: num("#xsF")};
+    d.querySelectorAll("[data-p]").forEach(x => { vals[x.dataset.p] = +x.value; });
+    if (Object.values(vals).some(v => !(v >= 0) || !isFinite(v)) || !(vals.factor > 0) || !(vals.w > 0) || !(vals.h > 0)) return formError(d, "Each size, factor and parameter is a positive number.");
+    Object.assign(st.setup, vals, {sizeType: q(d, "#xsT").value, size: q(d, "#xsS").value, acad: q(d, "#xsU").value, scale: q(d, "#xsC").value, space: q(d, "[name=xsP]:checked").value});
+    d.querySelectorAll("[data-o]").forEach(c => { st.setup[c.dataset.o] = c.checked; });
+    d.close();
+  });
+  etxOn(d, "Cancel", () => d.close());
+  return d;
+}
+// The DXF itself: one drawing per floor picked (plans), per grid line picked (elevations), the whole model (3D) or the
+// sections used (Typical Frame Member Sections), each on its own sheet of the Drawing Setup's size in Paper Space,
+// side by side, Gap Between Frames apart. Members go on their layer (their centre line on Center Lines when the
+// outline is drawn too), names and section names on Captions, lengths and grid spacings on Dimensions. Member lines
+// stop Gap Between Joints short of each joint. Composite beam results are not drawn: the Engine has no design results.
+function etxDxfText(st) {
+  const s = st.setup, layer = k => ((st.layers.find(r => r[0] === k) || [])[1] || k).replace(/[<>\/\\":;?*|=`]/g, "_");
+  const want = new Set(st.objects), floors = new Set(st.floors);
+  const kL = lenK[s.acad] / lenK[etxLenUnit(modelU().length)], k = s.space === "paper" ? kL / (s.factor || 1) : kL;
+  const elevOf = new Map([["Base", stories.length ? Math.min(stories[0].elevation, 0) : 0], ...stories.map(x => [x.name, x.elevation])]);
+  const tol = Math.max(size * 1e-5, 1e-6), memberLayer = f => layer(f.kind === "column" ? "Columns" : f.kind === "beam" ? "Beams" : "Braces");
+  const kindOn = f => (f.kind === "column" && want.has("Columns")) || (f.kind === "beam" && want.has("Beams")) || (f.kind === "brace" && want.has("Braces"));
+  const slab = a => /^(floor|slab|ramp)$/.test(a.kind), fmt = v => String(+(+v).toFixed(3));
+  const sheets = [];
+  // A member in 2D (or 3D): its centre line, its outline (width b either side), its captions.
+  const member = (prims, f, A, B, width) => {
+    const lay = memberLayer(f);
+    if (s.outline && width > 0 && Math.hypot(B[0] - A[0], B[1] - A[1]) > 0) {
+      const L = Math.hypot(B[0] - A[0], B[1] - A[1]), n = [-(B[1] - A[1]) / L * width / 2, (B[0] - A[0]) / L * width / 2];
+      for (const sg of [1, -1]) prims.push({t: "line", l: lay, a: [A[0] + sg * n[0], A[1] + sg * n[1], A[2] || 0], b: [B[0] + sg * n[0], B[1] + sg * n[1], B[2] || 0]});
+      if (s.centerline) prims.push({t: "line", l: layer("Center Lines"), a: A, b: B, gap: true});
+    } else if (s.centerline || !s.outline) prims.push({t: "line", l: lay, a: A, b: B, gap: true});
+    const mid = [0, 1, 2].map(i => ((A[i] || 0) + (B[i] || 0)) / 2), rot = Math.atan2(B[1] - A[1], B[0] - A[0]) * 180 / Math.PI, r = rot > 90.001 ? rot - 180 : rot < -90.001 ? rot + 180 : rot;
+    if (s.captions) prims.push({t: "text", l: layer("Captions"), at: mid, s: f.name, rot: r, dy: 1});
+    if (s.sectionNames && f.section) prims.push({t: "text", l: layer("Captions"), at: mid, s: f.section, rot: r, dy: -1.5});
+    if (s.lengths) prims.push({t: "text", l: layer("Dimensions"), at: mid, s: fmt(Math.hypot(f.b[0] - f.a[0], f.b[1] - f.a[1], f.b[2] - f.a[2])), rot: r, dy: s.sectionNames ? -3 : -1.5});
+  };
+  const column = (prims, f, at) => {
+    const sh = shapeOf(f.section);
+    if (s.outline && sh) {
+      const pts = sh.pts.map(p => [at[0] + p[0], at[1] + p[1]]);
+      pts.forEach((p, i) => prims.push({t: "line", l: memberLayer(f), a: p, b: pts[(i + 1) % pts.length]}));
+    }
+    if (s.centerline || !s.outline || !sh) prims.push({t: "point", l: s.outline && sh ? layer("Center Lines") : memberLayer(f), at});
+    if (s.captions) prims.push({t: "text", l: layer("Captions"), at, s: f.name, rot: 0, dy: 1});
+    if (s.sectionNames && f.section) prims.push({t: "text", l: layer("Captions"), at, s: f.section, rot: 0, dy: -1.5});
+  };
+  // Grid lines across the drawing, Grid Dimension past the outermost, labelled at their ends; the spacings dimensioned.
+  const gridLines = (prims, list, along, from, to, vertical) => {
+    const g = s.gridDim / k, sorted = list.slice().sort((a, b) => a.at - b.at);
+    for (const ln of sorted) {
+      const a = vertical ? [ln.at, from - g] : [from - g, ln.at], b = vertical ? [ln.at, to + g] : [to + g, ln.at];
+      prims.push({t: "line", l: layer("Grid"), a, b}, {t: "text", l: layer("Grid"), at: vertical ? [ln.at, to + g] : [to + g, ln.at], s: ln.label, rot: 0, dy: 1});
+    }
+    for (let i = 0; i + 1 < sorted.length; i++) {
+      const y = to + g / 2, a = vertical ? [sorted[i].at, y] : [y, sorted[i].at], b = vertical ? [sorted[i + 1].at, y] : [y, sorted[i + 1].at];
+      prims.push({t: "line", l: layer("Dimensions"), a, b}, {t: "tick", l: layer("Dimensions"), at: a}, {t: "tick", l: layer("Dimensions"), at: b},
+        {t: "text", l: layer("Dimensions"), at: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], s: fmt(sorted[i + 1].at - sorted[i].at), rot: vertical ? 0 : 90, dy: 1});
+    }
+  };
+  const plan = (story, onlyColumns) => {
+    const prims = [], title = story + (onlyColumns ? " Column Layout Plan" : " Floor Layout Plan");
+    if (want.has("Grid") && (grids.X.length || grids.Y.length)) {
+      const ys = grids.Y.map(g => g.at), xs = grids.X.map(g => g.at);
+      gridLines(prims, grids.X, "x", ys.length ? Math.min(...ys) : lo[1], ys.length ? Math.max(...ys) : hi[1], true);
+      gridLines(prims, grids.Y, "y", xs.length ? Math.min(...xs) : lo[0], xs.length ? Math.max(...xs) : hi[0], false);
+    }
+    for (const f of frames) {
+      if (f.story !== story || !kindOn(f)) continue;
+      if (f.kind === "column") { column(prims, f, [f.a[0], f.a[1]]); continue; }
+      if (onlyColumns) continue;
+      const sh = shapeOf(f.section);
+      member(prims, f, [f.a[0], f.a[1]], [f.b[0], f.b[1]], sh ? sh.b : 0);
+    }
+    if (!onlyColumns) for (const a of areas) {
+      if (a.story !== story || !(a.pts || []).length) continue;
+      if (slab(a) && want.has("Slabs")) a.pts.forEach((p, i) => { const q2 = a.pts[(i + 1) % a.pts.length]; prims.push({t: "line", l: layer("Floors"), a: [p[0], p[1]], b: [q2[0], q2[1]]}); });
+      if (a.kind === "wall" && want.has("Walls")) {
+        const top = Math.max(...a.pts.map(p => p[2])), ends = a.pts.filter(p => Math.abs(p[2] - top) <= tol);
+        if (ends.length >= 2 && Math.hypot(ends[1][0] - ends[0][0], ends[1][1] - ends[0][1]) > tol) {
+          const A = [ends[0][0], ends[0][1]], B = [ends[1][0], ends[1][1]], t = slabT[a.section] || 0;
+          if (s.outline && t > 0) { const L = Math.hypot(B[0] - A[0], B[1] - A[1]), n = [-(B[1] - A[1]) / L * t / 2, (B[0] - A[0]) / L * t / 2]; for (const sg of [1, -1]) prims.push({t: "line", l: layer("Walls"), a: [A[0] + sg * n[0], A[1] + sg * n[1]], b: [B[0] + sg * n[0], B[1] + sg * n[1]]}); }
+          else prims.push({t: "line", l: layer("Walls"), a: A, b: B});
+        }
+      }
+    }
+    return {title, prims};
+  };
+  const elevation = (label, kind) => {
+    const g = allLines().find(x => x.label === label); if (!g) return null;
+    const on = p => Math.abs((g.dir === "X" ? p[0] : p[1]) - g.at) <= tol, s2 = p => [g.dir === "X" ? p[1] : p[0], p[2]];
+    const prims = [], title = "Elevation " + label;
+    const zs = [...floors].map(n => elevOf.get(n)).filter(z => z != null);
+    if (want.has("Grid")) {
+      const other = (g.dir === "X" ? grids.Y : grids.X).slice().sort((a, b) => a.at - b.at), zl = zs.length ? Math.min(...zs) : lo[2], zh = zs.length ? Math.max(...zs) : hi[2];
+      const sl = other.length ? other[0].at : 0, sh2 = other.length ? other[other.length - 1].at : 0, gd = s.gridDim / k;
+      for (const o of other) prims.push({t: "line", l: layer("Grid"), a: [o.at, zl - gd], b: [o.at, zh + gd]}, {t: "text", l: layer("Grid"), at: [o.at, zh + gd], s: o.label, rot: 0, dy: 1});
+      for (const n of floors) { const z = elevOf.get(n); if (z == null) continue; prims.push({t: "line", l: layer("Grid"), a: [sl - gd, z], b: [sh2 + gd, z]}, {t: "text", l: layer("Grid"), at: [sl - gd, z], s: n, rot: 0, dy: 1}); }
+    }
+    for (const f of frames) {
+      if (!floors.has(f.story) || !kindOn(f) || !on(f.a) || !on(f.b)) continue;
+      if (kind === "beamElev" && f.kind !== "beam") continue;
+      if (kind === "colElev" && f.kind !== "column") continue;
+      const sh = shapeOf(f.section);
+      member(prims, f, s2(f.a), s2(f.b), sh ? (f.kind === "column" ? sh.b : sh.d) : 0);
+    }
+    if (kind === "frameElev" && want.has("Walls")) for (const a of areas) {
+      if (a.kind !== "wall" || !floors.has(a.story) || !a.pts.every(on)) continue;
+      const pts = a.pts.map(s2); pts.forEach((p, i) => prims.push({t: "line", l: layer("Walls"), a: p, b: pts[(i + 1) % pts.length]}));
+    }
+    return {title, prims};
+  };
+  if (st.type === "colPlan" || st.type === "floorPlan") for (const n of st.floors) sheets.push(plan(n, st.type === "colPlan"));
+  else if (etxElevTypes.includes(st.type)) for (const e of st.elevs) { const sh = elevation(e, st.type); if (sh) sheets.push(sh); }
+  else if (st.type === "sections") {
+    // One outline per section used by the picked object types on the picked floors, in a row, Gap Between Frames apart.
+    if (want.has("Frame Sections")) {
+      const used = [...new Set(frames.filter(f => floors.has(f.story) && kindOn(f) && f.section).map(f => f.section))].sort();
+      for (const sec of used) {
+        const sh = shapeOf(sec); if (!sh) continue;
+        const prims = sh.pts.map((p, i) => { const q2 = sh.pts[(i + 1) % sh.pts.length]; return {t: "line", l: layer("Sections"), a: [p[1], p[0]], b: [q2[1], q2[0]]}; });
+        prims.push({t: "text", l: layer("Captions"), at: [0, -sh.d / 2], s: sec, rot: 0, dy: -2});
+        sheets.push({title: sec, prims, small: true});
+      }
+    }
+  } else {
+    // Full 3D Model View: the members as 3D lines, the walls and floors as 3D faces, on their layers.
+    const prims = [];
+    for (const f of frames) if (floors.has(f.story) && kindOn(f)) member(prims, f, f.a, f.b, 0);
+    for (const a of areas) {
+      if (!floors.has(a.story) || (a.pts || []).length < 3) continue;
+      const lay = slab(a) && want.has("Slabs") ? layer("Floors") : a.kind === "wall" && want.has("Walls") ? layer("Walls") : null;
+      if (!lay) continue;
+      for (let i = 1; i + 1 < a.pts.length; i += 2) prims.push({t: "face", l: lay, pts: [a.pts[0], a.pts[i], a.pts[i + 1], a.pts[i + 2] || a.pts[i + 1]]});
+    }
+    if (want.has("Grid")) {
+      const z = elevOf.get(st.floors[0]) ?? lo[2], ys = grids.Y.map(g => g.at), xs = grids.X.map(g => g.at);
+      for (const g of grids.X) prims.push({t: "line", l: layer("Grid"), a: [g.at, Math.min(...ys, lo[1]), z], b: [g.at, Math.max(...ys, hi[1]), z]});
+      for (const g of grids.Y) prims.push({t: "line", l: layer("Grid"), a: [Math.min(...xs, lo[0]), g.at, z], b: [Math.max(...xs, hi[0]), g.at, z]});
+    }
+    sheets.push({title: "3D Model View", prims, d3: true});
+  }
+  const used = sheets.filter(x => x.prims.some(p => p.t !== "text" || x.small));
+  if (!used.length) return "";
+  // Place each sheet: in Paper Space centred on a sheet of the drawing's size, sheets side by side; in Model Space
+  // the drawings at the model's own size, side by side.
+  const ents = [], layers = new Set(["0"]), N = etfNum, th = s.text;
+  const add3 = (code, p) => [String(10 + code), N(p[0]), String(20 + code), N(p[1]), String(30 + code), N(p[2] || 0)];
+  let ox = 0;
+  for (const sh of used) {
+    let mn = [1e30, 1e30, 1e30], mx = [-1e30, -1e30, -1e30];
+    const grow = p => { for (let i = 0; i < 3; i++) { mn[i] = Math.min(mn[i], p[i] || 0); mx[i] = Math.max(mx[i], p[i] || 0); } };
+    for (const p of sh.prims) (p.t === "line" ? [p.a, p.b] : p.t === "face" ? p.pts : [p.at]).forEach(grow);
+    const wd = (mx[0] - mn[0]) * k, ht = (mx[1] - mn[1]) * k;
+    const W = s.space === "paper" ? s.w : wd, H = s.space === "paper" ? s.h : ht;
+    const base = [ox + (W - wd) / 2, (H - ht) / 2], T = p => [base[0] + ((p[0] || 0) - mn[0]) * k, base[1] + ((p[1] || 0) - mn[1]) * k, sh.d3 ? ((p[2] || 0) - mn[2]) * k : 0];
+    for (const p of sh.prims) {
+      layers.add(p.l);
+      if (p.t === "line") {
+        let a = T(p.a), b = T(p.b);
+        const L = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+        if (p.gap && s.gapJ > 0 && L > 2 * s.gapJ) { const u = [0, 1, 2].map(i => (b[i] - a[i]) / L * s.gapJ); a = a.map((v, i) => v + u[i]); b = b.map((v, i) => v - u[i]); }
+        if (L > 0) ents.push("0", "LINE", "8", p.l, ...add3(0, a), ...add3(1, b));
+      } else if (p.t === "face") ents.push("0", "3DFACE", "8", p.l, ...p.pts.flatMap((x, i) => add3(i, T(x))));
+      else if (p.t === "point") ents.push("0", "POINT", "8", p.l, ...add3(0, T(p.at)));
+      else if (p.t === "tick") { const c = T(p.at), t2 = s.tick / 2; ents.push("0", "LINE", "8", p.l, ...add3(0, [c[0] - t2, c[1] - t2, c[2]]), ...add3(1, [c[0] + t2, c[1] + t2, c[2]])); }
+      else if (p.t === "text") {
+        const c = T(p.at), r = (p.rot || 0) * Math.PI / 180, off = (p.dy || 0) * th, at = [c[0] - Math.sin(r) * off, c[1] + Math.cos(r) * off, c[2]];
+        ents.push("0", "TEXT", "8", p.l, ...add3(0, at), "40", N(th), "1", String(p.s).replace(/[\r\n]+/g, " "), "50", N(p.rot || 0), "72", "1", ...add3(1, at));
+      }
+    }
+    layers.add(layer("Captions"));
+    ents.push("0", "TEXT", "8", layer("Captions"), ...add3(0, [ox + W / 2, s.space === "paper" ? th * 2 : -th * 3, 0]), "40", N(th * 1.5), "1", sh.title, "50", "0", "72", "1", ...add3(1, [ox + W / 2, s.space === "paper" ? th * 2 : -th * 3, 0]));
+    if (s.border && s.space === "paper") [[0, 0], [W, 0], [W, H], [0, H]].forEach((p, i, all) => { const q2 = all[(i + 1) % 4]; ents.push("0", "LINE", "8", "0", ...add3(0, [ox + p[0], p[1], 0]), ...add3(1, [ox + q2[0], q2[1], 0])); });
+    ox += W + s.gapF;
+  }
+  const insunits = {in: 1, ft: 2, mm: 4, cm: 5, m: 6}[s.acad] || 0;
+  const out = ["0", "SECTION", "2", "HEADER", "9", "$ACADVER", "1", "AC1009", "9", "$INSUNITS", "70", String(insunits), "0", "ENDSEC",
+    "0", "SECTION", "2", "TABLES", "0", "TABLE", "2", "LAYER", "70", String(layers.size)];
+  for (const l of layers) out.push("0", "LAYER", "2", l, "70", "0", "62", "7", "6", "CONTINUOUS");
+  out.push("0", "ENDTAB", "0", "ENDSEC", "0", "SECTION", "2", "ENTITIES", ...ents, "0", "ENDSEC", "0", "EOF");
+  return out.join("\r\n") + "\r\n";
+}
+
+// ---- File > Export > IFC File: Create IFC File (pictures AF-AI) ----
+// Save As and Browse...; IFC Schema (IFC 2x3, IFC 4), Model View (Architectural Coordination, Structural Analysis), File
+// Units (length: in, ft, mm, cm, m; force: lb, kip, on only for Structural Analysis); File Contents: the model's
+// columns, beams, braces, walls and floors counted ("No Braces" greyed), its point, line and area loads and frame
+// eccentricities (on only for Structural Analysis), and Entire Model / Model Selection (on only with objects selected).
+function etxIfcCount(n, one, many) { return n ? `${n} ${n === 1 ? one : many}` : `No ${many}`; }
+function etxIfcKinds(objs) {
+  const fr = objs.filter(o => o.type === "f"), ar = objs.filter(o => o.type === "a");
+  const rows = t => Object.keys(P.tables || {}).filter(n => t.test(n)).reduce((s, n) => s + ((P.tables[n].rows || []).length), 0);
+  return {column: fr.filter(f => f.kind === "column").length, beam: fr.filter(f => f.kind === "beam").length, brace: fr.filter(f => f.kind === "brace").length,
+    wall: ar.filter(a => a.kind === "wall").length, floor: ar.filter(a => /^(floor|slab|ramp)$/.test(a.kind)).length,
+    point: rows(/^Joint Loads/i), line: rows(/^Frame Loads/i), area: rows(/^Area Loads/i),
+    ecc: fr.filter(f => { const a = assign.f[f.name]; return a && a.cardinal && +a.cardinal !== 10; }).length};
+}
+function etfCreateIfc() {
+  if (!frames.length && !areas.length) return hmSay("The model has no objects to export.", true);
+  const L0 = etxLenUnit(modelU().length), lens = ["in", "ft", "mm", "cm", "m"], picked = [...sel].map(objOf).filter(Boolean);
+  const all = [...frames, ...areas];
+  const d = dialog("Create IFC File", `${etxCss}<div class="etxF">
+      <fieldset><legend>Save As</legend><div class="row" style="gap:30px;padding:0 8px"><input id="xiPath" style="flex:1" value="${esc(etxPath("ifc"))}"><button id="xiBrowse" style="width:130px">Browse...</button></div></fieldset>
+      <fieldset><legend>File Format</legend><div style="display:grid;grid-template-columns:185px 230px 140px;gap:10px">
+        <fieldset style="margin:0"><legend>IFC Schema</legend><label style="margin:12px 0 18px 18px"><input type="radio" name="xiS" value="IFC2X3" checked>IFC 2x3</label><label style="margin-left:18px"><input type="radio" name="xiS" value="IFC4">IFC 4</label></fieldset>
+        <fieldset style="margin:0"><legend>Model View</legend><label style="margin:12px 0 18px 10px"><input type="radio" name="xiV" value="arch" checked>Architectural Coordination</label><label style="margin-left:10px"><input type="radio" name="xiV" value="struct">Structural Analysis</label></fieldset>
+        <fieldset style="margin:0"><legend>File Units</legend><select id="xiL" style="width:115px;margin:12px 8px 12px">${opts(lens, lens.includes(L0) ? L0 : "in")}</select><select id="xiF" style="width:115px;margin:0 8px">${opts(["lb", "kip"], "lb")}</select></fieldset></div></fieldset>
+      <fieldset><legend>File Contents</legend><div style="display:grid;grid-template-columns:215px 245px 130px;gap:0 6px" id="xiC"></div></fieldset>
+      ${etxButtons("OK", "Cancel")}</div>`, [], {width: 700});
+  const fill = () => {
+    const struct = q(d, "[name=xiV]:checked").value === "struct", selOn = picked.length > 0, useSel = selOn && q(d, "[name=xiM]:checked") && q(d, "[name=xiM]:checked").value === "sel";
+    const was = {}; d.querySelectorAll("#xiC [data-c]").forEach(c => { if (!c.disabled) was[c.dataset.c] = c.checked; });
+    const n = etxIfcKinds(useSel ? picked : all);
+    const box = (key, text, count, on) => { const ok = on && count > 0; return `<label class="${ok ? "" : "grey"}"><input type="checkbox" data-c="${key}" ${ok ? "" : "disabled"} ${ok && was[key] !== false ? "checked" : ""}>${esc(text)}</label>`; };
+    q(d, "#xiC").innerHTML = `<div>${box("column", etxIfcCount(n.column, "Column", "Columns"), n.column, true)}${box("beam", etxIfcCount(n.beam, "Beam", "Beams"), n.beam, true)}${box("brace", etxIfcCount(n.brace, "Brace", "Braces"), n.brace, true)}${box("wall", etxIfcCount(n.wall, "Wall", "Walls"), n.wall, true)}${box("floor", etxIfcCount(n.floor, "Floor", "Floors"), n.floor, true)}</div>
+      <div>${box("point", etxIfcCount(n.point, "Point Load", "Point Loads"), n.point, struct)}${box("line", etxIfcCount(n.line, "Line Load", "Line Loads"), n.line, struct)}${box("area", etxIfcCount(n.area, "Area Load", "Area Loads"), n.area, struct)}${box("ecc", etxIfcCount(n.ecc, "Frame Eccentricity", "Frame Eccentricities"), n.ecc, struct)}</div>
+      <div><label class="${selOn ? "" : "grey"}"><input type="radio" name="xiM" value="all" ${useSel ? "" : "checked"} ${selOn ? "" : "disabled"}>Entire Model</label><label class="${selOn ? "" : "grey"}"><input type="radio" name="xiM" value="sel" ${useSel ? "checked" : ""} ${selOn ? "" : "disabled"}>Model Selection</label></div>`;
+    d.querySelectorAll("[name=xiM]").forEach(r => r.onchange = fill);
+    q(d, "#xiF").disabled = !struct;
+  };
+  d.querySelectorAll("[name=xiV]").forEach(r => r.onchange = fill); fill();
+  q(d, "#xiBrowse").onclick = async () => { const p = await etfSaveAs("Save IFC File As", [["IFC Files (*.ifc)", "ifc"]], etfModelName()); if (p) q(d, "#xiPath").value = p; };
+  etxOn(d, "Cancel", () => d.close());
+  etxOn(d, "OK", async () => {
+    let path = q(d, "#xiPath").value.trim().replace(/^"|"$/g, "");
+    if (!etxFull(path)) return formError(d, "Type the file's full path, as C:\\Folder\\Name.ifc, or pick it with Browse.");
+    if (!/\.ifc$/i.test(path)) path += ".ifc";
+    const on = new Set([...d.querySelectorAll("#xiC [data-c]")].filter(c => c.checked).map(c => c.dataset.c));
+    const useSel = q(d, "[name=xiM]:checked") && q(d, "[name=xiM]:checked").value === "sel" && picked.length;
+    const ids = useSel ? new Set(picked.map(o => o.type + ":" + o.name)) : null;
+    const kindOf = o => /^(floor|slab|ramp)$/.test(o.kind) ? "floor" : o.kind;
+    const length = q(d, "#xiL").value, f = lenK[length] / lenK[L0];
+    const solids = etxScaleSolids(etfSolids().filter(o => on.has(kindOf(o)) && (!ids || ids.has((o.line ? "f:" : "a:") + o.name))), f);
+    if (!solids.length) return formError(d, "Nothing to write: tick a kind of object the model has.");
+    const text = etfIfc(solids, etfModelName(), path, {schema: q(d, "[name=xiS]:checked").value, length, scale: f});
+    const j = await hmRun("write_export_file", {path, text});
+    if (etfSaid(j, path)) d.close(); else hmSay(j.error || "The file was not written.", true);
+  });
+  return d;
+}
+// The solids in another length unit (the IFC form's File Units): every point, thickness and outline times f.
+function etxScaleSolids(solids, f) {
+  if (f === 1) return solids;
+  const P3 = p => p.map(v => v * f);
+  return solids.map(o => ({...o, line: o.line && o.line.map(P3), outline: o.outline && o.outline.map(P3), thick: o.thick != null ? o.thick * f : o.thick,
+    tris: (o.tris || []).map(t => t.map(P3)), profile: o.profile && {...o.profile, pts: o.profile.pts.map(p => [p[0] * f, p[1] * f]), drop: o.profile.drop * f}}));
+}
+
+// ---- File > Export > CIS/2 STEP File: Create CIS/2 STEP File (pictures A0-AC) ----
+// The form, its Standards, Standard Data, Material Property and Frame Section Standards Assignments and Select Loads,
+// as pictured. NOT WIRED: no real CIS/2 file is in the repo or the project files to take its syntax from, and the house
+// rule is never to write a file format from memory, so OK says so and writes nothing.
+const etxCis = {standards: [
+  {name: "AISC EDI Standard Nomenclature", type: "Standard", org: "AISC", version: "1", year: "2001", month: "Not Applicable", day: "Not Applicable", mid: "", mdesc: "", pid: "", prefix: "", first: "", middle: "", last: "", suffix: ""},
+  {name: "ASTM_A572", type: "Standard", org: "", version: "", year: "1994", month: "Not Applicable", day: "Not Applicable", mid: "", mdesc: "", pid: "", prefix: "", first: "", middle: "", last: "", suffix: ""}],
+  materials: {}, sections: {}, loads: null, loadOpt: "none", offsets: false, units: null, path: null};
+const etxCisUnits = ["lb, in, F", "lb, ft, F", "Kip, in, F", "Kip, ft, F", "KN, mm, C", "KN, m, C", "N, mm, C", "N, m, C"];
+const etxStdName = x => (x.name + " " + (x.year || "")).trim();
+async function etfCis2() {
+  const defs = await hmDefs();
+  // File Units: the model's own when ETABS lists them, else Kip, in, F as pictured (AB).
+  const u = modelU(), fo = String(u.force || "").toLowerCase(), F0 = {kip: "Kip", lb: "lb", kn: "KN", n: "N"}[fo] || "", own = `${F0}, ${etxLenUnit(u.length)}, ${F0 === "Kip" || F0 === "lb" ? "F" : "C"}`;
+  if (!etxCis.units) etxCis.units = etxCisUnits.includes(own) ? own : "Kip, in, F";
+  if (!etxCis.path || !etxCis.path.endsWith(".stp")) etxCis.path = etxPath("stp");
+  const pats = (defs.load_patterns || []).map(p => p.name || p);
+  if (!etxCis.loads) etxCis.loads = pats.slice();
+  const selOn = sel.size > 0;
+  const d = dialog("Create CIS/2 STEP File", `${etxCss}<div class="etxF" style="border:1px solid #ddd;padding:12px">
+      <fieldset><legend>File Name</legend><div class="row" style="gap:26px"><input id="xcPath" class="ro" readonly style="flex:1" value="${esc(etxCis.path)}"><button id="xcBrowse" style="width:75px">Browse..</button></div></fieldset>
+      <fieldset><legend>Modify/Show Standards</legend><div style="display:flex;justify-content:center"><button id="xcStd" style="width:345px">Modify/Show Standard Definitions...</button></div>
+        <div style="display:flex;justify-content:space-between;margin:12px 10px 4px"><button id="xcMat" style="width:345px">Modify/Show Material Property Standard Assigns...</button><button id="xcSec" style="width:345px">Modify/Show Frame Section Prop Standard Assigns...</button></div></fieldset>
+      <div style="display:grid;grid-template-columns:260px 1fr;gap:0 12px">
+        <fieldset><legend>Applied Load Export Options</legend>${[["none", "Do Not Export Applied Loads"], ["member", "Export Member Loads Only"], ["element", "Export Element Loads Only"]].map(([k, t]) => `<label style="margin-left:14px"><input type="radio" name="xcL" value="${k}" ${etxCis.loadOpt === k ? "checked" : ""}>${t}</label>`).join("")}</fieldset>
+        <fieldset><legend>Other Export Options</legend><label class="grey" style="margin-left:14px"><input type="checkbox" disabled>Export Analysis Results</label><label style="margin-left:14px"><input type="checkbox" id="xcOff" ${etxCis.offsets ? "checked" : ""}>Export Beam End Length Offsets as Joint Offsets</label><label class="grey" style="margin-left:14px"><input type="checkbox" disabled>Export Beam Camber</label></fieldset></div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:0 26px">
+        <fieldset><legend>Export Applied Loads for these Load Patterns</legend><div style="display:flex;justify-content:center;margin:8px 0"><button id="xcPats" style="width:318px">Select Load Patterns...</button></div></fieldset>
+        <fieldset class="grey"><legend>Export Results for these Load Cases and Combinations</legend><div style="display:flex;justify-content:center;margin:8px 0"><button disabled style="width:318px">Select Load Cases and Combinations...</button></div></fieldset>
+        <label class="${selOn ? "" : "grey"}"><input type="checkbox" id="xcSel" ${selOn ? "" : "disabled"}>Export Selected Objects Only</label>
+        <div class="row" style="justify-content:flex-end;gap:30px;margin-right:42px"><span style="color:#1f3fbf">File Units</span><select id="xcU" style="width:120px">${opts(etxCisUnits, etxCis.units)}</select></div></div>
+      ${etxButtons("OK", "Cancel")}</div>`, [], {width: 880});
+  q(d, "#xcBrowse").onclick = async () => { const p = await etfSaveAs("Save CIS/2 STEP File As", [["CIS/2 STEP Files (*.stp)", "stp"]], etfModelName()); if (p) q(d, "#xcPath").value = p; };
+  q(d, "#xcStd").onclick = () => etxCisStandards();
+  q(d, "#xcMat").onclick = () => etxCisAssign("material", (defs.materials || []).map(m => m.name || m));
+  q(d, "#xcSec").onclick = () => etxCisAssign("section", (defs.frame_sections || []).map(s => s.name || s));
+  q(d, "#xcPats").onclick = () => etxSelectLoads(pats, etxCis.loads, v => { etxCis.loads = v; });
+  etxOn(d, "Cancel", () => d.close());
+  etxOn(d, "OK", () => {
+    Object.assign(etxCis, {path: q(d, "#xcPath").value, loadOpt: q(d, "[name=xcL]:checked").value, offsets: q(d, "#xcOff").checked, units: q(d, "#xcU").value});
+    d.close();
+    hmSay("File > Export > CIS/2 STEP File: the Engine does not write CIS/2 STEP files yet. The form keeps its choices; no file was written.", true);
+  });
+  return d;
+}
+// Picture A1: Standards (Name and Year); Add New Standard..., Modify/Show Standard..., Delete Standard; OK, Cancel.
+function etxCisStandards(after) {
+  const list = etxCis.standards.map(x => ({...x}));
+  const d = dialog("Standards", `${etxCss}<div class="etxF" style="display:grid;grid-template-columns:1fr 225px;gap:0 14px">
+      <fieldset style="margin:0"><legend>Standards (Name and Year)</legend><select id="xsL" size="12" style="width:100%;height:230px"></select></fieldset>
+      <div><fieldset style="margin:0"><legend>Click to:</legend><div style="display:flex;flex-direction:column;gap:10px;padding:6px 12px"><button id="xsAdd">Add New Standard...</button><button id="xsMod">Modify/Show Standard...</button><button id="xsDel">Delete Standard</button></div></fieldset>
+      <div style="display:flex;flex-direction:column;align-items:center;gap:14px;margin-top:22px"><button data-x="OK" style="width:75px">OK</button><button data-x="Cancel" style="width:75px">Cancel</button></div></div></div>`, [], {width: 840});
+  const fill = (i = 0) => { q(d, "#xsL").innerHTML = list.map((x, k) => `<option value="${k}" ${k === i ? "selected" : ""}>${esc(etxStdName(x))}</option>`).join(""); };
+  fill();
+  const cur = () => +q(d, "#xsL").value;
+  q(d, "#xsAdd").onclick = () => etxCisStandardData(null, v => { list.push(v); fill(list.length - 1); });
+  q(d, "#xsMod").onclick = () => { const i = cur(); if (list[i]) etxCisStandardData(list[i], v => { list[i] = v; fill(i); }); };
+  q(d, "#xsDel").onclick = () => { const i = cur(); if (list[i]) { list.splice(i, 1); fill(Math.max(0, i - 1)); } };
+  etxOn(d, "OK", () => { etxCis.standards = list; d.close(); if (after) after(); });
+  etxOn(d, "Cancel", () => d.close());
+}
+// Pictures A2-A6: Standard Data (Standard: Name, Type, Organization, Version, Date Year/Month/Day; Manufacturer: ID,
+// Description; Person: ID, Prefix Title, First, Middle and Last Name, Suffix Title).
+function etxCisStandardData(x, done) {
+  const v = x || {name: "", type: "Standard", org: "", version: "", year: "", month: "Not Applicable", day: "Not Applicable", mid: "", mdesc: "", pid: "", prefix: "", first: "", middle: "", last: "", suffix: ""};
+  const months = ["Not Applicable", "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+  const days = ["Not Applicable", ...Array.from({length: 31}, (_, i) => String(i + 1))];
+  const fld = (k, t) => `<span>${t}</span><input data-k="${k}" value="${esc(v[k])}">`, grid = `display:grid;grid-template-columns:90px 1fr;gap:14px 8px;align-items:center;padding:4px 8px`;
+  const d = dialog("Standard Data", `${etxCss}<div class="etxF"><fieldset><legend>Standard</legend><div style="${grid}">
+        ${fld("name", "Name")}<span>Type</span><select data-k="type">${opts(["Standard", "Proprietary", "Library"], v.type)}</select>${fld("org", "Organization")}${fld("version", "Version")}
+        <span>Date</span><div style="display:grid;grid-template-columns:40px 110px 1fr 155px 1fr 155px;gap:8px;align-items:center"><span>Year</span><input data-k="year" value="${esc(v.year)}"><span style="text-align:right">Month</span><select data-k="month">${opts(months, v.month)}</select><span style="text-align:right">Day</span><select data-k="day">${opts(days, v.day)}</select></div></div></fieldset>
+      <fieldset><legend>Manufacturer</legend><div style="${grid}">${fld("mid", "ID")}${fld("mdesc", "Description")}</div></fieldset>
+      <fieldset><legend>Person</legend><div style="${grid}">${fld("pid", "ID")}${fld("prefix", "Prefix Title")}${fld("first", "First Name")}${fld("middle", "Middle Name")}${fld("last", "Last Name")}${fld("suffix", "Suffix Title")}</div></fieldset>
+      ${etxButtons("OK", "Cancel")}</div>`, [], {width: 860});
+  etxOn(d, "OK", () => {
+    const out = {...v}; d.querySelectorAll("[data-k]").forEach(e => { out[e.dataset.k] = e.value.trim(); });
+    if (!out.name) return formError(d, "The standard needs a name.");
+    d.close(); done(out);
+  });
+  etxOn(d, "Cancel", () => d.close());
+}
+// Pictures A7-A9: Material Property / Frame Section Standards Assignments. Pick one or more properties, a standard,
+// its Ref Name and Description, then Apply Standard to Selected Properties; the frame form adds Make 'Ref Name' Same as
+// Section Name.
+function etxCisAssign(kind, names) {
+  const mat = kind === "material", store = mat ? etxCis.materials : etxCis.sections, work = JSON.parse(JSON.stringify(store));
+  const list = names.slice().sort((a, b) => a < b ? -1 : a > b ? 1 : 0);
+  const d = dialog(mat ? "Material Property Standards Assignments" : "Frame Section Standards Assignments", `${etxCss}<div class="etxF">
+      <fieldset><legend>Select One or More Properties</legend><div style="display:grid;grid-template-columns:1fr 215px;padding:8px 6px 14px"><b style="text-align:center">${mat ? "Material Property List" : "Frame Section Property List"}</b>
+        <select id="xaL" multiple size="11" style="height:195px">${list.map((n, i) => `<option ${i === 0 ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></div></fieldset>
+      <fieldset><legend>Standards</legend><div style="display:grid;grid-template-columns:85px 1fr;gap:8px 4px;align-items:center;padding:4px 2px">
+        <span>Standard</span><select id="xaS"></select><span>Ref Name</span><input id="xaR"><span>Description</span><input id="xaD"></div>
+        ${mat ? "" : `<label style="margin:12px 8px"><input type="checkbox" id="xaSame">Make 'Ref Name' Same as Section Name</label>`}
+        <div style="display:flex;justify-content:space-between;margin:20px 30px 10px"><button id="xaStd" style="width:170px">Modify/Show Standards</button><button id="xaApply" style="width:255px">Apply Standard to Selected Properties</button></div></fieldset>
+      ${etxButtons("OK", "Cancel")}</div>`, [], {width: 580});
+  const stds = () => { const cur = q(d, "#xaS").value; q(d, "#xaS").innerHTML = opts(["None", ...etxCis.standards.map(etxStdName)], cur || "None"); };
+  const show = () => {
+    const first = q(d, "#xaL").selectedOptions[0], a = first && work[first.value];
+    stds(); q(d, "#xaS").value = a && etxCis.standards.some(x => etxStdName(x) === a.standard) ? a.standard : "None";
+    q(d, "#xaR").value = a ? a.ref : ""; q(d, "#xaD").value = a ? a.desc : "";
+  };
+  q(d, "#xaL").onchange = show; show();
+  q(d, "#xaStd").onclick = () => etxCisStandards(show);
+  q(d, "#xaApply").onclick = () => {
+    const same = !mat && q(d, "#xaSame").checked;
+    for (const o of q(d, "#xaL").selectedOptions) work[o.value] = {standard: q(d, "#xaS").value, ref: same ? o.value : q(d, "#xaR").value.trim(), desc: q(d, "#xaD").value.trim()};
+  };
+  etxOn(d, "OK", () => { for (const k of Object.keys(store)) delete store[k]; Object.assign(store, work); d.close(); });
+  etxOn(d, "Cancel", () => d.close());
+}
+// Picture AA: Select Loads, every load pattern picked at first; OK, Cancel, Clear All.
+function etxSelectLoads(names, picked, done) {
+  const d = dialog("Select Loads", `${etxCss}<div class="etxF" style="display:grid;grid-template-columns:1fr 90px;gap:0 18px">
+      <fieldset style="margin:0"><legend>Select</legend><select id="xlS" multiple size="9" style="width:100%;height:170px">${names.map(n => `<option ${picked.includes(n) ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></fieldset>
+      <div style="display:flex;flex-direction:column;gap:10px;margin-top:40px"><button data-x="OK">OK</button><button data-x="Cancel">Cancel</button><button id="xlClear" style="margin-top:52px">Clear All</button></div></div>`, [], {width: 420});
+  q(d, "#xlClear").onclick = () => [...q(d, "#xlS").options].forEach(o => { o.selected = false; });
+  etxOn(d, "OK", () => { done([...q(d, "#xlS").selectedOptions].map(o => o.value)); d.close(); });
+  etxOn(d, "Cancel", () => d.close());
+}
+
+// ---- File > Export > Steel Detailing Neutral File: Create Structural Steel Detailing Neutral File (pictures AD, AE) ----
+// File Name (greyed) with Browse... (Windows' "Open File for saving SDN File", Steel Detailing Neutral File (*.sdn)); the
+// results groups and Export Selected Objects Only greyed, as pictured. NOT WIRED: no real SDNF file is in the repo or
+// the project files to take its syntax from, so OK says so and writes nothing.
+async function etfSdnf() {
+  const d = dialog("Create Structural Steel Detailing Neutral File", `${etxCss}<div class="etxF" style="border:1px solid #ddd;padding:12px">
+      <fieldset><legend>File Name</legend><div class="row" style="gap:26px"><input id="xnPath" class="ro" readonly style="flex:1" value="${esc(etxPath("sdn"))}"><button id="xnBrowse" style="width:75px">Browse...</button></div></fieldset>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:0 26px"><fieldset class="grey"><legend>Export Results for these Load Cases</legend><div style="display:flex;justify-content:center;margin:6px 0"><button disabled style="width:318px">Select Load Patterns...</button></div></fieldset>
+        <fieldset class="grey"><legend>Export Results for these Load Combinations</legend><div style="display:flex;justify-content:center;margin:6px 0"><button disabled style="width:318px">Select Load Combinations</button></div></fieldset></div>
+      <label class="grey"><input type="checkbox" disabled>Export Selected Objects Only</label>${etxButtons("OK", "Cancel")}</div>`, [], {width: 880});
+  q(d, "#xnBrowse").onclick = async () => { const p = await etfSaveAs("Open File for saving SDN File", [["Steel Detailing Neutral File (*.sdn)", "sdn"]], etfModelName()); if (p) q(d, "#xnPath").value = p; };
+  etxOn(d, "Cancel", () => d.close());
+  etxOn(d, "OK", () => { d.close(); hmSay("File > Export > Steel Detailing Neutral File: the Engine does not write .sdn files yet. No file was written.", true); });
+  return d;
+}
 
 // ==== etf block: Create Report (pictures B0-BK) ====
 async function etfReport(kind) { hmSay("File > Create Report: this ETABS form is not in the Engine yet (" + kind + ").", true); }
@@ -29559,7 +30126,9 @@ function etfIges(solids, name, path) {
 // IFC 2x3 (Coordination View): the project, site, building and its stories; each column, beam and brace an
 // IfcColumn, IfcBeam or IfcMember swept along it with its section's outline; each floor an IfcSlab and each wall an
 // IfcWall, its outline extruded by its thickness. In the model's length unit.
-function etfIfc(solids, name, path) {
+function etfIfc(solids, name, path, o) {
+  // o (the Create IFC File form): schema IFC2X3 or IFC4, length the file's length unit (the solids already in it).
+  const v4 = !!o && o.schema === "IFC4", pd = v4 ? ",$" : "";
   const L = [], add1 = s => { L.push(s); return "#" + L.length; };
   const S = s => "'" + String(s == null ? "" : s).replace(/\\/g, "\\\\").replace(/'/g, "''") + "'";
   const R = v => { let s = etfNum(v); if (!/[.eE]/.test(s)) s += "."; return s.replace("e", "E"); };
@@ -29569,7 +30138,7 @@ function etfIfc(solids, name, path) {
   const person = add1("IFCPERSON($,$,'',$,$,$,$,$)"), org = add1("IFCORGANIZATION($,'CSI ProMax',$,$,$)"), po = add1(`IFCPERSONANDORGANIZATION(${person},${org},$)`);
   const app = add1(`IFCAPPLICATION(${org},'1','CSI ProMax Engine','CSIProMax')`);
   const own = add1(`IFCOWNERHISTORY(${po},${app},$,.ADDED.,$,$,$,${Math.floor(Date.now() / 1000)})`);
-  const lu0 = String(modelU().length || "m").toLowerCase();
+  const lu0 = String((o && o.length) || modelU().length || "m").toLowerCase().replace(/^inch$/, "in");
   let len;
   if (lu0 === "m") len = add1("IFCSIUNIT(*,.LENGTHUNIT.,$,.METRE.)");
   else if (lu0 === "mm") len = add1("IFCSIUNIT(*,.LENGTHUNIT.,.MILLI.,.METRE.)");
@@ -29616,7 +30185,7 @@ function etfIfc(solids, name, path) {
     const shape = add1(`IFCSHAPEREPRESENTATION(${ctx},'Body','SweptSolid',(${solid}))`), pds = add1(`IFCPRODUCTDEFINITIONSHAPE($,$,(${shape}))`);
     const lp = add1(`IFCLOCALPLACEMENT(${bPl},${place})`);
     const head = `${guid()},${own},${S(o.name)},$,${S(o.section)},${lp},${pds},${S(o.name)}`;
-    const el = add1(o.kind === "column" ? `IFCCOLUMN(${head})` : o.kind === "beam" ? `IFCBEAM(${head})` : o.line ? `IFCMEMBER(${head})` : o.kind === "wall" ? `IFCWALL(${head})` : `IFCSLAB(${head},.FLOOR.)`);
+    const el = add1(o.kind === "column" ? `IFCCOLUMN(${head}${pd})` : o.kind === "beam" ? `IFCBEAM(${head}${pd})` : o.line ? `IFCMEMBER(${head}${pd})` : o.kind === "wall" ? `IFCWALL(${head}${pd})` : `IFCSLAB(${head},.FLOOR.)`);
     (storeys.get(o.story) || {items: loose}).items.push(el);
   }
   function pt2(u, v) { return add1(`IFCCARTESIANPOINT((${R(u)},${R(v)}))`); }
@@ -29626,8 +30195,8 @@ function etfIfc(solids, name, path) {
   for (const s of storeys.values()) if (s.items.length) add1(`IFCRELCONTAINEDINSPATIALSTRUCTURE(${guid()},${own},$,$,(${s.items.join(",")}),${s.id})`);
   if (loose.length) add1(`IFCRELCONTAINEDINSPATIALSTRUCTURE(${guid()},${own},$,$,(${loose.join(",")}),${bld})`);
   const stamp = new Date().toISOString().slice(0, 19);
-  return ["ISO-10303-21;", "HEADER;", "FILE_DESCRIPTION(('ViewDefinition [CoordinationView]'),'2;1');",
-    `FILE_NAME(${S(path.split(/[\\/]/).pop())},'${stamp}',(''),(''),'CSI ProMax Engine','CSI ProMax Engine','');`, "FILE_SCHEMA(('IFC2X3'));", "ENDSEC;", "DATA;",
+  return ["ISO-10303-21;", "HEADER;", `FILE_DESCRIPTION(('ViewDefinition [${v4 ? "ReferenceView_V1.2" : "CoordinationView"}]'),'2;1');`,
+    `FILE_NAME(${S(path.split(/[\\/]/).pop())},'${stamp}',(''),(''),'CSI ProMax Engine','CSI ProMax Engine','');`, `FILE_SCHEMA(('${v4 ? "IFC4" : "IFC2X3"}'));`, "ENDSEC;", "DATA;",
     ...L.map((s, i) => `#${i + 1}=${s};`), "ENDSEC;", "END-ISO-10303-21;"].join("\r\n") + "\r\n";
 }
 

@@ -1203,6 +1203,7 @@ foreach (var (name, body) in NewModelBaseTests.All()) Test(name, body);
 foreach (var (name, body) in YResultsTests.All()) Test(name, body);
 foreach (var (name, body) in EtabsFileMenuTests.All()) Test(name, body);
 foreach (var (name, body) in EtabsFileImportTests.All()) Test(name, body);
+foreach (var (name, body) in EtabsFileExportFormTests.All()) Test(name, body);
 foreach (var (name, body) in ProgramFileTests.All()) Test(name, body);
 foreach (var (name, body) in SolverResultsTests.All()) Test(name, body);
 foreach (var (name, body) in ModellingCaptureTests.All()) Test(name, body);
