@@ -10,7 +10,7 @@ using static CsiProMax.ProgramFiles.RecordLayouts;
 /// record); that series is not put in the public repo, only the rules it showed: list positions from 1, each joint's
 /// sorted list of connected objects, new bays and plan points after the last, the corner areas of a slab.
 /// </summary>
-static class EdbEditsTests
+static partial class EdbEditsTests
 {
     static void Check(bool condition, string what) { if (!condition) throw new Exception(what); }
 
@@ -580,7 +580,8 @@ static class EdbEditsTests
             Check(Numbers(shell[7].Items![1].Items![4]) == "12000 12000" && Numbers(shell[7].Items![1].Items![5]) == "0 6000", "the second edge");
             Check(Connected(List(back, 4, 0)[1]) == ("2 2 2 3 3", "1 2 6 1 2"), "joint 2 lists both areas");
             Refused(() => new EdbEdits(back).AddArea(["2", "3", "6", "5"], "SLAB200"), "exists already", "a second slab on the same bay");
-            Refused(() => new EdbEdits(back).AddArea(["2", "5", "6", "3"], "SLAB200"), "counter-clockwise", "clockwise joints");
+            // Clockwise corners are kept since tonight's E5 (CPM-FCW): over the same bay they are refused as a second slab.
+            Refused(() => new EdbEdits(back).AddArea(["2", "5", "6", "3"], "SLAB200"), "exists already", "clockwise joints on the same bay");
             Refused(() => new EdbEdits(back).AddArea(["1", "2", "5"], "SLAB200"), "four edge releases", "a triangle on a model whose floors keep no fourth edge release (R13 proved three corners on one that does)");
         });
 

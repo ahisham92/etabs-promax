@@ -142,6 +142,9 @@ public sealed partial class EdbEdits
         static double[] Cols(double d) { var t = Math.PI * d / 180; var (c, s) = (Math.Cos(t), Math.Sin(t)); return [c, -s, 0, s, c, 0, 0, 0, 1]; }
         bool Near(double[] m) => m.Select((v, k) => Math.Abs(v - ax[k].Double) < 1e-9).All(b => b);
         var was = angle.Double;
+        // The angle it has already: nothing to turn (a new floor's corners clockwise keep axes 1 and 3 turned over at
+        // angle 0, tonight's E5 CPM-FCW).
+        if (degrees == was) return;
         double[] next = Near(Rows(was)) ? Rows(degrees) : Near(Cols(was)) ? Cols(degrees)
             : throw Refused($"turning area {area}, whose local axes are not a plain turn in plan");
         if (degrees == 0) next = [1, 0, 0, 0, 1, 0, 0, 0, 1];
