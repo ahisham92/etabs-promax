@@ -129,6 +129,28 @@ static class EdbTonightAreasTests
                 }
                 finally { foreach (var f in new[] { copy, copy + ".1.EDB", copy + ".2.EDB" }) File.Delete(f); }
             });
+        if (Environment.GetEnvironmentVariable("CPM_EDB_SAMPLES") is { Length: > 0 } samples4 && File.Exists(Path.Combine(root, "G07", "G07b.EDB")))
+            foreach (var (restraint, save) in new[] { ("UZ", "G07b"), ("UX UY UZ RX RY RZ", "G07a") })
+                yield return ($"edb save: a new column's base joint restrained {restraint} is ETABS's own restraint record ({save}, ETABS 23.2 Ultimate 2026-12-14)", () =>
+                {
+                    var copy = Path.Combine(Path.GetTempPath(), "cpm-rs-" + Guid.NewGuid().ToString("N") + ".EDB");
+                    File.Copy(Path.Combine(samples4, "edits", "00-base.EDB"), copy);
+                    try
+                    {
+                        var m = EdbSave.Open(copy);
+                        var col = m.AddFrame(new(50000, 0, m.Elevation(0)), new(50000, 0, m.Elevation(1)), m.LineAssigns.First(x => m.Lines.Find(l => l.Label == x.Label)?.Kind == LineKind.Column).Section!);
+                        var point = m.Lines.Find(l => l.Label == col.Label)!.PointI;
+                        var at = m.PointAssigns.Find(x => x.Point == point && x.Story == m.Stories[0].Name);
+                        if (at is null) m.PointAssigns.Add(at = new PointAssign { Point = point, Story = m.Stories[0].Name });
+                        at.Restraint = restraint;
+                        var r = EdbSave.Save(copy, m, copy + ".1.EDB");
+                        if (!r.Written) throw new Exception("not written: " + string.Join(" | ", r.Refused));
+                        Value Base(string f) => ProgramModel.ReadOnly(ProgramFile.Read(f)).Section(4).Items![0].Items!.Last(j => j.Field("X")!.Double == 50000 && j.Field("Z")!.Double == 0).Items![35];
+                        var (ours, theirs) = (Base(copy + ".1.EDB"), Base(Path.Combine(root, "G07", save + ".EDB")));
+                        if (Full(ours) != Full(theirs)) throw new Exception($"restraint {Full(ours)} / ETABS's {Full(theirs)}");
+                    }
+                    finally { File.Delete(copy); File.Delete(copy + ".1.EDB"); }
+                });
     }
 
     static string Show(Value v) => v.Items is { } l ? "[" + string.Join(",", l.Take(12).Select(Show)) + (l.Count > 12 ? ",.." : "") + "]" : v.Kind is RecordLayouts.Kind.Double or RecordLayouts.Kind.Single ? v.Double.ToString("R") : v.Kind == RecordLayouts.Kind.Text ? v.Text : v.Number.ToString();

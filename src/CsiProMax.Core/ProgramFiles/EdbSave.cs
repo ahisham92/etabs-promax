@@ -854,8 +854,8 @@ public static partial class EdbSave
             var r = now.PointAssigns.Find(x => x.Point == point && x.Story == story)?.Restraint ?? "";
             var set = r.Split(' ', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.OrdinalIgnoreCase);
             if (set.Count == 0) e.RemoveRestraint(joint);
-            else if (set.SetEquals(["UX", "UY", "UZ", "RX", "RY", "RZ"])) e.SetRestraint(joint, false);
-            else if (!set.SetEquals(["UX", "UY", "UZ"])) throw new NotSupportedException($"restraint {r} on a new base joint is not written into the .EDB by the Engine yet");
+            else if (EdbEdits.RestraintCode(set) is null) throw new NotSupportedException($"restraint {r} on a new base joint is not written into the .EDB by the Engine yet");
+            else e.SetRestraint(joint, set);
         }
 
         // Load patterns: new ones of a type the model has.
@@ -1367,8 +1367,8 @@ public static partial class EdbSave
                     {
                         var set = baseRestraint.Split(' ', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.OrdinalIgnoreCase);
                         if (set.Count == 0) e.RemoveRestraint(bj);
-                        else if (set.SetEquals(["UX", "UY", "UZ", "RX", "RY", "RZ"])) e.SetRestraint(bj, false);
-                        else if (!set.SetEquals(["UX", "UY", "UZ"])) throw new NotSupportedException($"restraint {baseRestraint} on a new column's base joint is not written into the .EDB by the Engine yet");
+                        else if (EdbEdits.RestraintCode(set) is null) throw new NotSupportedException($"restraint {baseRestraint} on a new column's base joint is not written into the .EDB by the Engine yet");
+                        else if (!set.SetEquals(["UX", "UY", "UZ"])) e.SetRestraint(bj, set); // pinned: the copied base joint's own (G07: fixed, UZ)
                     }
                 });
                 continue;
@@ -1774,11 +1774,11 @@ public static partial class EdbSave
                 var (jx, jy, jz, jdz) = (np.X, np.Y, now.Elevation(ji), np.Below);
                 var nset = (a.Restraint ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.OrdinalIgnoreCase);
                 bool npinned = nset.SetEquals(["UX", "UY", "UZ"]), nfixed = nset.SetEquals(["UX", "UY", "UZ", "RX", "RY", "RZ"]);
-                if (nset.Count > 0 && !(npinned || nfixed)) { No($"joint {a.Point} at {a.Story}: restraint {a.Restraint}"); continue; }
+                if (nset.Count > 0 && EdbEdits.RestraintCode(nset) is null) { No($"joint {a.Point} at {a.Story}: restraint {a.Restraint}"); continue; }
                 if (a.Diaphragm is { Length: > 0 }) { No($"joint {a.Point} at {a.Story}: diaphragm {a.Diaphragm}"); continue; }
                 var (pname, pst) = (a.Point, a.Story);
                 var nuser = a.Extra.Any(x => x.Contains("USERJOINT"));
-                Do($"joint {a.Point} at {a.Story}{(nset.Count > 0 ? $": {(npinned ? "pinned" : "fixed")}" : "")}", e =>
+                Do($"joint {a.Point} at {a.Story}{(nset.Count > 0 ? $": {(npinned ? "pinned" : nfixed ? "fixed" : a.Restraint)}" : "")}", e =>
                 {
                     var u = e.JointAt(jx, jy, jz, jdz);
                     if (u is null)
@@ -1788,7 +1788,7 @@ public static partial class EdbSave
                         e.NewPointName = null;
                     }
                     if (nset.Count == 0) e.RemoveRestraint(u);
-                    else e.SetRestraint(u, npinned);
+                    else e.SetRestraint(u, nset);
                     if (nuser) e.SetSafe20UserJoint(u);
                 });
                 continue;
@@ -1805,8 +1805,8 @@ public static partial class EdbSave
             var pinned = set.SetEquals(["UX", "UY", "UZ"]);
             var fixd = set.SetEquals(["UX", "UY", "UZ", "RX", "RY", "RZ"]);
             if (set.Count == 0) { Do($"joint {a.Point} at {a.Story}: free", e => e.RemoveRestraint(unique)); continue; }
-            if (!(pinned || fixd)) { No($"joint {a.Point} at {a.Story}: restraint {a.Restraint}"); continue; }
-            Do($"joint {a.Point} at {a.Story}: {(pinned ? "pinned" : "fixed")}", e => e.SetRestraint(unique, pinned));
+            if (EdbEdits.RestraintCode(set) is null) { No($"joint {a.Point} at {a.Story}: restraint {a.Restraint}"); continue; }
+            Do($"joint {a.Point} at {a.Story}: {(pinned ? "pinned" : fixd ? "fixed" : a.Restraint)}", e => e.SetRestraint(unique, set));
         }
 
         // New shell uniform load sets go in before a slab is given one (EdbSave.LoadSets).

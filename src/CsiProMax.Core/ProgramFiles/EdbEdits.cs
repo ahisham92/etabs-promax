@@ -1481,6 +1481,22 @@ public sealed partial class EdbEdits
         Changed();
     }
 
+    /// <summary>The restraint record's code for a set of restrained directions, as ETABS 23.2 saves them: fixed 32, pinned
+    /// 33 (series), UZ alone 35 (G07b, Ultimate 2026-12-14: a roller under a new column). Null for a set no save shows.</summary>
+    public static long? RestraintCode(IReadOnlySet<string> dofs) =>
+        dofs.SetEquals(["UX", "UY", "UZ", "RX", "RY", "RZ"]) ? 32 : dofs.SetEquals(["UX", "UY", "UZ"]) ? 33 : dofs.SetEquals(["UZ"]) ? 35 : null;
+
+    /// <summary>A joint restrained in the given directions (UX..RZ), for a set RestraintCode knows.</summary>
+    public void SetRestraint(string joint, IReadOnlySet<string> dofs)
+    {
+        var code = RestraintCode(dofs) ?? throw Refused($"restraint {string.Join(" ", dofs)} on joint {joint}; the saves show fixed, pinned and UZ alone");
+        SetRestraint(joint, code == 33);
+        var restraint = Find(List(ObjectsSection, JointList, "joints"), JName, joint, "joint", "Joint", 8).Items![JRestraint];
+        string[] order = ["UX", "UY", "UZ", "RX", "RY", "RZ"];
+        for (var k = 0; k < 6; k++) restraint.Items![2].Items![k].Number = dofs.Contains(order[k]) ? 1 : 0;
+        restraint.Items![3].Number = code;
+    }
+
     /// <summary>Takes a joint's restraint away: its record becomes "no record", as an unrestrained joint has it.</summary>
     /// <summary>The joint on the plan point at (x, y) with this DZ on the story level at z, or null.</summary>
     public string? JointAt(double x, double y, double z, double dz = 0)
