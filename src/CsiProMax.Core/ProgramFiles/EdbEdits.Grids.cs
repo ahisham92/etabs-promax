@@ -544,7 +544,17 @@ public sealed partial class EdbEdits
             SetStoryRange(copy, null, null);
         }
         systems.Add(copy);
+        SetGridSystemCount(systems.Count);
         Changed();
+    }
+
+    /// <summary>Section 1 field 34 is the count of grid systems, before their list in 35: ETABS 23.2 Ultimate's own second
+    /// system (G5 of 2026-12-14, verify/etabs-forms/v2) has 2 there, and a file with 1 and two systems showed only G1.</summary>
+    void SetGridSystemCount(int count)
+    {
+        var s1 = Model.Section(1).Items!;
+        if (s1[GridSystemList - 1].Kind is not (Kind.Int32 or Kind.Int16 or Kind.Byte or Kind.Int64)) throw Refused($"the grid system count, whose field {GridSystemList - 1} is a {s1[GridSystemList - 1].Kind}");
+        s1[GridSystemList - 1].Number = count;
     }
 
     static long I(Value g, int field) => g.Items![field].Number;
@@ -587,8 +597,10 @@ public sealed partial class EdbEdits
         var stories = Stories();
         int Place(string name) => stories.FindIndex(s => s.Field("Name")!.Text == name) + 1 is var n and > 0 ? n : throw new InvalidDataException($"The model has no story {name}.");
         var all = top is null && bottom is null;
-        int t = all ? 1 : Place(top ?? stories[0].Field("Name")!.Text), b = all ? stories.Count : Place(bottom ?? stories[^1].Field("Name")!.Text);
-        if (t > b) throw Refused($"a grid system shown from {top} down to {bottom}, which is above it");
+        // All stories is the flag with no top or bottom: ETABS 23.2 Ultimate's own new system (G5 of 2026-12-14,
+        // verify/etabs-forms/v2) has 1 and zeros, and a range of 1 to the story count there made ETABS drop the system.
+        int t = all ? 0 : Place(top ?? stories[0].Field("Name")!.Text), b = all ? 0 : Place(bottom ?? stories[^1].Field("Name")!.Text);
+        if (!all && t > b) throw Refused($"a grid system shown from {top} down to {bottom}, which is above it");
         var tail = new byte[9];
         tail[0] = (byte)(all ? 1 : 0);
         BitConverter.GetBytes(t).CopyTo(tail, 1);
@@ -608,6 +620,7 @@ public sealed partial class EdbEdits
         if (g == systems[0]) throw Refused($"deleting grid system {system}, the model's first");
         var at = systems.IndexOf(g);
         systems.RemoveAt(at);
+        SetGridSystemCount(systems.Count);
         // The later systems move up one: their own number in what ETABS draws.
         for (var i = at; i < systems.Count; i++)
         {
