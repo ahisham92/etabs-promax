@@ -1144,8 +1144,17 @@ public static partial class EdbSave
         }
         // Copy to SD Section on a steel angle, I or pipe, as ETABS 23.2 saved it (V03, V03b of the big test, 2026-12-06).
         foreach (var (sdName, sdSource, sdMods) in sdCopies)
-            Do($"copy frame section {sdSource} to section designer section {sdName}", e => { e.CopyToSdSection(sdName, sdSource); e.SetFrameSectionModifiers(sdName, sdMods); });
+            if (was.FrameSections.Find(w => w.Name == sdSource)?.Shape == "Concrete Rectangular")
+                Do($"copy frame section {sdSource} to section designer section {sdName}", e => { e.CopyConcreteToSdSection(sdName, sdSource); e.SetFrameSectionModifiers(sdName, sdMods); });
+            else
+                Do($"copy frame section {sdSource} to section designer section {sdName}", e => { e.CopyToSdSection(sdName, sdSource); e.SetFrameSectionModifiers(sdName, sdMods); });
         var sdWritten = sdCopies.Select(c => E2kText.Quote(c.Name)).ToHashSet(StringComparer.Ordinal);
+        // Convert to SD Section of a concrete rectangle with beam rebar, as ETABS 23.2 saved E2 (EdbEdits.SdConcrete.cs).
+        foreach (var sdConvert in SdConcreteConverts(was, now))
+        {
+            Do($"convert frame section {sdConvert} to a section designer section", e => e.ConvertConcreteToSdSection(sdConvert));
+            sdWritten.Add(E2kText.Quote(sdConvert));
+        }
         foreach (var f in Enumerable.Reverse(was.FrameSections).Where(f => now.FrameSections.All(w => w.Name != f.Name))) Delete(4, $"delete frame section {f.Name}", e => e.DeleteFrameSection(f.Name));
 
         // Slab and wall properties: a new one of a kind the file has, with its own thickness.
@@ -2908,6 +2917,7 @@ public static partial class EdbSave
     static string? SdCopySource(StructuralModel m, FrameSection f)
     {
         if (f.Shape != "SD Section" || SectionDesigner.Lines(m, f.Name) is not [var header, var shape]) return null;
+        if (SameWords(header, FrameTableShapes.SdConcreteHeader)) return SdConcreteSource(m, f, shape);
         if (!SameWords(header, FrameTableShapes.SdHeader)) return null;
         var color = PropertyDefs.FrameExtras(f).GetValueOrDefault("Color");
         return m.FrameSections.Where(c => c.Shape != "SD Section" && c.Material == f.Material && FrameTableShapes.SdShapeLine(c) is { } line && SameWords(line, shape))

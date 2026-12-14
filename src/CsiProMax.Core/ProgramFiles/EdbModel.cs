@@ -556,7 +556,32 @@ public static partial class EdbModel
         }
 
         // S_SDSection@5 and S_SDSectionObject@2 fields (V03, V03b of the big test, 2026-12-06).
-        const int SdFrame = 1, SdDesign = 3, SdAngle = 6, SdSteel = 1;
+        const int SdFrame = 1, SdDesign = 3, SdAngle = 6, SdSteel = 1, SdConcrete = 2, SdSolidRectangle = 9;
+
+        /// <summary>
+        /// The SDSECTION lines of a concrete section designer section of solid rectangles, as ETABS 23.2's .e2k wrote FSec1
+        /// (E1 of tonight's captures, 2026-12-14: Copy to SD Section of ConcBm): TYPE "FRAME" DESIGNTYPE "CONCRETE"
+        /// DESIGNCHECK (the frame record's concrete field 16, as its CONCRETESECTION line) NUMSHAPES n ANGLE a, then each
+        /// rectangle: its material (the shape's second material list, which holds the concrete), D (the solid's width
+        /// field) and B (its depth field) and place. Null for a section with any other shape (E2's rebar shape).
+        /// </summary>
+        List<List<string>>? SdConcreteLines(Value f, Value sd, List<Value> shapes)
+        {
+            if (f.Field("Concrete") is not { Items: not null } c) return null;
+            var o = new List<List<string>> { new() { "TYPE", Q("FRAME"), "DESIGNTYPE", Q("CONCRETE"), "DESIGNCHECK", Q(I(c, 16) == 1 ? "DESIGN" : "CHECK"),
+                "NUMSHAPES", shapes.Count.ToString(CultureInfo.InvariantCulture), "ANGLE", N(D(sd, SdAngle)) } };
+            for (var i = 0; i < shapes.Count; i++)
+            {
+                var shape = shapes[i];
+                if (shape is not { Class: "S_SDSectionObject", Format: 2 } || shape.Field("ShapeType")!.Number != SdSolidRectangle || shape.Field("Solid") is not { Class: "S_SDSolidObject" } solid) return null;
+                if ((shape.Field("RebarMaterial")!.Items ?? []) is not [{ Class: "S_SDMaterialModel" } mm]) return null;
+                var mat = Material(I(mm, 0));
+                if (mat.Length == 0) return null;
+                o.Add(["SHAPE", (i + 1).ToString(CultureInfo.InvariantCulture), "MATERIAL", Q(mat), "SHAPETYPE", Q("CONCRETE RECTANGULAR"),
+                    "D", N(solid.Field("Width")!.Double), "B", N(solid.Field("Depth")!.Double), "XC", N(shape.Field("X")!.Double), "YC", N(shape.Field("Y")!.Double)]);
+            }
+            return o;
+        }
 
         /// <summary>
         /// The SDSECTION lines of a frame section of shape 13 (section designer) whose place in the section designer list
@@ -569,9 +594,11 @@ public static partial class EdbModel
             if (f.Field("Shape")!.Number != 13 || I(f, 57) is var at && at < 1) return null;
             var list = List(s2, 4);
             if (at > list.Count || list[(int)at - 1] is not { Class: "S_SDSection", Format: 5 } sd || sd.Field("Name")!.Text != f.Field("Name")!.Text) return null;
-            if (I(sd, SdFrame) != 1 || I(sd, SdDesign) != SdSteel) return null;
+            if (I(sd, SdFrame) != 1) return null;
             var shapes = sd.Field("Shapes")!.Items ?? [];
             if (shapes.Count == 0 || shapes.Count != sd.Field("NumShapes")!.Number) return null;
+            if (I(sd, SdDesign) == SdConcrete) return SdConcreteLines(f, sd, shapes);
+            if (I(sd, SdDesign) != SdSteel) return null;
             var o = new List<List<string>> { new() { "TYPE", Q("FRAME"), "DESIGNTYPE", Q("STEEL"), "NUMSHAPES", shapes.Count.ToString(CultureInfo.InvariantCulture), "ANGLE", N(D(sd, SdAngle)) } };
             for (var i = 0; i < shapes.Count; i++)
             {
