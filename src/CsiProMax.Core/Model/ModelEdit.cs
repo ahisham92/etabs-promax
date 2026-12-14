@@ -195,6 +195,18 @@ public static class ModelEdit
         ? ["CARDINALPT", "8", "MAXSTASPC", "0.5", "AUTOMESH", "\"YES\"", "MESHATINTERSECTIONS", "\"YES\""]
         : ["MINNUMSTA", "3", "AUTOMESH", "\"YES\"", "MESHATINTERSECTIONS", "\"YES\""];
 
+    /// <summary>
+    /// What the model's program writes on a new slab's or wall's assignment. SAFE 20.1 meshes a new floor automatically
+    /// (OBJMESHTYPE "AUTOMESH", where ETABS writes "DEFAULT"): the save's read back refused add_slabs, add_areas_by_points
+    /// and reshape_object on SAFE 20.1's RC-PN for it (every-option test, Ehab 2026-12-14).
+    /// </summary>
+    public static List<string> AreaAssignDefaults(AreaKind kind, string target)
+    {
+        var words = AreaAssignDefaults(kind);
+        if (target == "safe" && kind != AreaKind.Wall && words.IndexOf("OBJMESHTYPE") is var at and >= 0) words[at + 1] = "\"AUTOMESH\"";
+        return words;
+    }
+
     /// <summary>What ETABS itself writes on a new slab's or wall's assignment.</summary>
     public static List<string> AreaAssignDefaults(AreaKind kind) => kind == AreaKind.Wall
         ? ["OBJMESHTYPE", "\"DEFAULT\"", "ADDRESTRAINT", "\"No\"", "CARDINALPOINT", "\"MIDDLE\"", "TRANSFORMSTIFFNESSFOROFFSETS", "\"No\""]
@@ -294,7 +306,7 @@ public static class ModelEdit
         var assign = m.AreaAssigns.Find(a => a.Label == area.Label && a.Story == story);
         if (assign is null)
         {
-            m.AreaAssigns.Add(assign = new AreaAssign { Label = area.Label, Story = story, Extra = [AreaAssignDefaults(kind)] });
+            m.AreaAssigns.Add(assign = new AreaAssign { Label = area.Label, Story = story, Extra = [AreaAssignDefaults(kind, m.Target)] });
         }
         assign.Section = section;
         if (diaphragm is not null)
