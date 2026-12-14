@@ -29,7 +29,11 @@ S_GenRefLineDefinePoint@1: d:X d:Y d:Z d:S d*7 L(b):Shown
 S_GenRefLineDiscPoint@1: d:X d:Y d:Z d:S
 S_GenRefLineDrawingPoint@1: d:X d:Y d:Z d:S d L(b):Shown
 S_LoadPatternObjectAssignData@2: x163
-S_Material@2: b s:Name s:Guid s:Notes i:Color i:Type s:Grade i:SymType b:TempDepend i L(o):Temperatures o:Steel o:Concrete o:Aluminum o:ColdFormed o:Rebar o:Tendon o:Other o:Soil o:SSCurve o:Damping o:HeatTransfer i o:CoupledVonMises i b d b d d b d d:YieldStress o:CoupledVonMises2 b o:Standards
+# A temperature-dependent material (P4 save, CPM-TD: steel at 20 and 200 C, SAP2000 26.3, 2026-12-14), from P4.sdb's
+# bytes: TempDepend is 1, the i before the list and the list's count are both the number of temperatures, and the
+# whole block from the S_MT to the b before o:Standards comes once per temperature, one after the other; o:Standards
+# comes once, after the last block. F(o) holds the first temperature's S_MT, E(...) the other temperatures' blocks.
+S_Material@2: b s:Name s:Guid s:Notes i:Color i:Type s:Grade i:SymType b:TempDepend i F(o):Temperatures o:Steel o:Concrete o:Aluminum o:ColdFormed o:Rebar o:Tendon o:Other o:Soil o:SSCurve o:Damping o:HeatTransfer i o:CoupledVonMises i b d b d d b d d:YieldStress o:CoupledVonMises2 b E(o:MT o:Steel o:Concrete o:Aluminum o:ColdFormed o:Rebar o:Tendon o:Other o:Soil o:SSCurve o:Damping o:HeatTransfer i o:CoupledVonMises i b d b d d b d d:YieldStress o:CoupledVonMises2 b):MoreTemperatures o:Standards
 S_MT@5: d:Temperature d:UnitMass d:UnitWeight L(d):E L(d):G L(d):U L(d):A
 S_MaterialPropertiesSteel@3: d:Fy d:Fu d:EffFy d:EffFu i:SSCurveOpt i:SSHysType o:Hysteresis d:StrainHardening d:StrainMax d:StrainRupture d:FinalSlope o:Acceptance
 MaterialPropertyHysteresisParameters@1: d*5 o:BRB b d o:Degrading b d d
