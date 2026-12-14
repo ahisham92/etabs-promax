@@ -842,5 +842,14 @@ static class ExtrasTests
                 Check(html.Contains(use, StringComparison.Ordinal), "a form does not use the display units: " + use);
             Check(html.Contains("const us = program === \"etabs\" && F[u.f] && L[u.l];", StringComparison.Ordinal), "the U.S. display units are not kept to ETABS models in U.S. units");
         });
+
+        yield return ("extras: ETABS Select and Deselect have Poly, Intersecting Poly and Coordinate Specification as pictured (Select 01, 02, 05)", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            foreach (var part in new[] { "[\"Pointer/Window\", \"t:select\"], [\"Poly\", t(\"poly\"), de ? \"\" : \"Shift+Ctrl+O\"], [\"Intersecting Poly\", t(\"ipoly\"), de ? \"\" : \"Shift+Ctrl+P\"], [\"Intersecting Line\"",
+                "[\"Coordinate Specification\", [[\"Click Joint in XY Plane\", t(\"cxy\")], [\"Click Joint in XZ Plane\", t(\"cxz\")], [\"Click Joint in YZ Plane\", t(\"cyz\")]]]",
+                "function etsPolyEnd(p)", "function etsCoordClick(p, x, y)", "if (d.act === \"spoly\") { if (!d.moved) etsPolyClick(p, x, y); return; }" })
+                Check(html.Contains(part, StringComparison.Ordinal), "the Select menu lacks " + part);
+        });
     }
 }

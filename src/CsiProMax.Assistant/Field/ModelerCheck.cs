@@ -950,7 +950,7 @@ public static class ModelerCheck
         await step("Select menu, as the program has it (23.2 pictures), and Select by Object Type selects the beams", async () => {
           const m = programMenus(), words = l => (l || []).filter(Boolean).map(x => x[0]), sub = (l, n) => ((l || []).find(x => x && x[0] === n) || [])[1];
           const top = words(m.Select), s1 = words(sub(m.Select, "Select"));
-          const wantTop = ["Select", "Deselect", "Invert Selection", "Get Previous Selection", "Clear Selection"], want1 = ["Pointer/Window", "Intersecting Line", "Object Type...", "Properties", "Labels", "Groups...", "Stories...", "All"];
+          const wantTop = ["Select", "Deselect", "Invert Selection", "Get Previous Selection", "Clear Selection"], want1 = ["Pointer/Window", "Poly", "Intersecting Poly", "Intersecting Line", "Coordinate Specification", "Object Type...", "Properties", "Labels", "Groups...", "Stories...", "All"];
           if (JSON.stringify(top) !== JSON.stringify(wantTop) || JSON.stringify(s1) !== JSON.stringify(want1)) return {fail: "Select: " + top.join(" | ") + "; Select >: " + s1.join(" | ")};
           sel.clear(); selJ.clear(); selChanged();
           await act("m:ets:type"); await wait(600);
@@ -964,6 +964,17 @@ public static class ModelerCheck
           if (!beams) return {fail: "the model has no beam"};
           if (got !== beams || sel.size !== 0 && left) return {fail: `Select chose ${got} of ${beams} beams; Deselect left ${left}`};
           return {ok: `menu in order; Object Type > Beams selected all ${beams} beams, Deselect took them off`};
+        });
+        // Select > Poly round the whole window selects what it shows; Deselect > Poly round it takes it all off again.
+        await step("Select > Poly selects what lies inside the poly, Deselect > Poly takes it off", async () => {
+          const p = panes[active]; if (!p) return {fail: "no view window"};
+          const W = p.cv.clientWidth || p.cv.width, H = p.cv.clientHeight || p.cv.height, box = [[1, 1], [W - 1, 1], [W - 1, H - 1], [1, H - 1]];
+          sel.clear(); selJ.clear(); selChanged();
+          act("t:spoly"); p.spoly = box.map(v => v.slice()); etsPolyEnd(p); const got = sel.size + selJ.size;
+          act("t:dpoly"); p.spoly = box.map(v => v.slice()); etsPolyEnd(p); const left = sel.size + selJ.size;
+          act("t:select");
+          if (!got) return {fail: "Poly round the whole window selected nothing"};
+          return left === 0 ? {ok: `Poly selected ${got} objects and joints; Deselect > Poly took them all off`} : {fail: `Deselect > Poly left ${left} selected`};
         });
         // The View menu in the program's order and words (pictures in field/reference-forms/<program>/View), and
         // Set Building View Limits hiding what lies outside its plan box.

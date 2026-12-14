@@ -2928,6 +2928,7 @@ function overlay(p, g, M, T, w, h) {
   else if ($("colour").value === "ratio" && ratio.size) hScale(g, T, w, h, "Design ratio (demand / capacity)", ratioCols, k => ["0.00", "0.50", "0.70", "0.90", "1.00", ">1"][k]);
   if (opt.axes) drawAxes(p, g, M, T, h);
   if (window.cpmLive) { wpPlaneDraw(p, g, M); drawPreview(p, g, M); wpPreview(p, g, M); snapHoverDraw(p, g, M); }
+  if (p.spoly && p.spoly.length) { const pts = p.spoly.concat(p.spolyNext ? [p.spolyNext] : []); g.save(); g.strokeStyle = T.pick; g.lineWidth = 1.5; g.setLineDash([6, 4]); g.beginPath(); pts.forEach((v, i) => i ? g.lineTo(v[0], v[1]) : g.moveTo(v[0], v[1])); if (pts.length > 2) g.closePath(); g.stroke(); g.restore(); }
   if (p.iline) { g.save(); g.strokeStyle = T.pick; g.lineWidth = 1.5; g.setLineDash([6, 4]); g.beginPath(); g.moveTo(...p.iline[0]); g.lineTo(...p.iline[1]); g.stroke(); g.restore(); }
 }
 function hScale(g, T, w, h, title, cols, label) {
@@ -3630,14 +3631,14 @@ function wire(p) {
     let act;
     if (e.button === 1) { act = e.shiftKey ? "orbit" : "pan"; if (performance.now() - lastMid < 350) { fit(p); act = "none"; } lastMid = performance.now(); e.preventDefault(); }
     else if (e.button === 2) act = p.mode === "3d" && !e.shiftKey ? "orbit" : "pan";
-    else act = tool.startsWith("measure:") ? "measure" : tool.startsWith("wp:") ? "wppick" : tool === "walk" ? "walk" : tool.startsWith("d:") ? "draw" : tool === "orbit" ? (p.mode === "3d" ? "orbit" : "pan") : tool === "pan" ? "pan" : tool === "zoom" ? "rubberzoom" : tool === "iline" ? "iline" : e.altKey && p.mode === "3d" ? "orbit" : "box";
+    else act = /^[sd]i?poly$/.test(tool) ? "spoly" : /^[sd]c(xy|xz|yz)$/.test(tool) ? "scoord" : tool.startsWith("measure:") ? "measure" : tool.startsWith("wp:") ? "wppick" : tool === "walk" ? "walk" : tool.startsWith("d:") ? "draw" : tool === "orbit" ? (p.mode === "3d" ? "orbit" : "pan") : tool === "pan" ? "pan" : tool === "zoom" ? "rubberzoom" : tool === "iline" ? "iline" : e.altKey && p.mode === "3d" ? "orbit" : "box";
     drag = {x, y, x0: x, y0: y, sx: e.clientX, sy: e.clientY, moved: false, act, button: e.button, ctrl: e.ctrlKey || e.metaKey || e.shiftKey, list: e.ctrlKey || e.metaKey};
     hideTip();
   });
   cv.addEventListener("pointermove", e => {
     const [x, y] = local(e);
     showCoords(p, x, y);
-    if (!drag) { if (tool.startsWith("wp:")) wpPickMove(p, x, y); else if (tool.startsWith("d:")) drawMove(p, x, y); else { snapHoverMove(p, x, y); scheduleHover(p, x, y, e.clientX, e.clientY); } return; }
+    if (!drag) { if (/^[sd]i?poly$/.test(tool)) { if (p.spoly && p.spoly.length) { p.spolyNext = [x, y]; draw(); } } else if (tool.startsWith("wp:")) wpPickMove(p, x, y); else if (tool.startsWith("d:")) drawMove(p, x, y); else { snapHoverMove(p, x, y); scheduleHover(p, x, y, e.clientX, e.clientY); } return; }
     const dx = x - drag.x, dy = y - drag.y;
     if (Math.abs(x - drag.x0) + Math.abs(y - drag.y0) > (drag.button === 2 ? 6 : 3)) drag.moved = true;
     if (!drag.moved) return;
@@ -3660,6 +3661,9 @@ function wire(p) {
     if (d.act === "wppick") { if (!d.moved) wpPickClick(p, x, y); return; }
     if (d.act === "measure") { if (!d.moved && d.button === 0) etvMeasureClick(p, x, y, false); else if (d.button === 2) { if (etv.measure && etv.measure.cancel) etv.measure.cancel(); etv.measure = null; } return; }
     if (d.act === "walk") return;
+    if (d.act === "spoly") { if (!d.moved) etsPolyClick(p, x, y); return; }
+    if (d.act === "scoord") { if (!d.moved) etsCoordClick(p, x, y); return; }
+    if (!d.moved && d.button === 2 && /^[sd]i?poly$/.test(tool) && p.spoly && p.spoly.length) { etsPolyEnd(p); return; } // a right click ends the poly
     if (d.act === "iline") { p.iline = null; if (d.moved) { const n = lineSelect(p, [d.x0, d.y0], [x, y]); $("hint").textContent = n + " objects crossed by the line selected."; } else draw(); return; }
     if (!d.moved && d.button === 2 && tool.startsWith("d:") && hm.chain.length) { if (!edxEnter(p)) drawEnd(p); return; } // ends the line as Esc does
     if (!d.moved) {
@@ -3727,7 +3731,7 @@ function tipText(o) {
   if ((res.mode === "contour" || res.mode === "deformed") && disp.has(res.case)) { const idx = o.type === "f" ? [o.ia, o.ib] : o.idx; const ds = idx.filter(i => i >= 0).map(i => disp.get(res.case).get(String(points[i][0]))).filter(Boolean); if (ds.length) { const c = ["UX", "UY", "UZ"], best = ds.reduce((m, d) => Math.max(m, Math.hypot(...d)), 0); lines.push(`Largest movement ${fmt(best)}${unit ? " " + unit : ""} (${res.case})`); } }
   return lines.join("\n");
 }
-const hintText = () => tool.startsWith("wp:") ? wpHint() : tool.startsWith("d:") ? drawHint() : tool === "zoom" ? "Drag a box to zoom into it." : tool === "pan" ? "Drag to pan. Wheel zooms." : tool === "orbit" ? "Drag to turn the 3-D view. Wheel zooms." : tool === "iline" ? "Drag a line across the objects to select every one it crosses." : "Ready";
+const hintText = () => tool.startsWith("wp:") ? wpHint() : tool.startsWith("d:") ? drawHint() : tool === "zoom" ? "Drag a box to zoom into it." : tool === "pan" ? "Drag to pan. Wheel zooms." : tool === "orbit" ? "Drag to turn the 3-D view. Wheel zooms." : tool === "iline" ? "Drag a line across the objects to select every one it crosses." : /^[sd]i?poly$/.test(tool) ? `Click the corners of the poly; Enter, a right click or a double click ends it. ${tool[0] === "d" ? "Deselects" : "Selects"} ${/ipoly/.test(tool) ? "the objects its sides cross" : "the objects inside it"}.` : /^[sd]c/.test(tool) ? `Click a joint: every object in the ${tool.slice(2).toUpperCase()} plane through it is ${tool[0] === "d" ? "deselected" : "selected"}.` : "Ready";
 
 // ---- toolbars ----
 const I = {
@@ -4001,7 +4005,7 @@ function act(name) {
   if (name === "eng:clear") return engineClear();
   if (name === "eng:run" || name === "eng:runDesign" || name === "eng:design") return engineRun(name === "eng:run" ? "analysis" : name === "eng:design" ? "design" : "both");
   if (name.startsWith("wp:")) { tool = name; wpPick.got = []; wpPick.frame = null; wpPick.hover = null; hm.chain = []; syncTools(); $("hint").textContent = hintText(); draw(); return; }
-  if (name.startsWith("t:") || name.startsWith("d:")) { tool = name.startsWith("t:") ? name.slice(2) : name; hm.chain = []; hm.reshape = null; hm.hover = null; syncTools(); showObjBox(); draw(); return; }
+  if (name.startsWith("t:") || name.startsWith("d:")) { tool = name.startsWith("t:") ? name.slice(2) : name; panes.forEach(v => { v.spoly = null; v.spolyNext = null; }); hm.chain = []; hm.reshape = null; hm.hover = null; syncTools(); showObjBox(); draw(); return; }
   if (name.startsWith("v:")) return setMode(p, name.slice(2));
   if (name.startsWith("cam:")) { if (p) setView3d(p, name.slice(4)); return; }
   if (name.startsWith("dlg:")) return dialogs[name.slice(4)]();
@@ -6884,6 +6888,7 @@ document.addEventListener("keydown", e => {
   const k = e.key, ctrl = e.ctrlKey || e.metaKey, stop = () => e.preventDefault();
   if (k === "F5" && window.cpmLive) { stop(); act(e.shiftKey ? "eng:design" : "eng:run"); return; }
   if (k === "F2") { stop(); act("t:zoom"); } else if (k === "F3") { stop(); act("fitActive"); } else if (k === "F4") { stop(); setRes("model"); } else if (k === "F6") { stop(); if (disp.size) dialogs.deformed(); } else if (k === "F8") { stop(); if (forces.size) dialogs.forces(); }
+  else if (k === "Enter" && /^[sd]i?poly$/.test(tool) && panes[active] && (panes[active].spoly || []).length) { stop(); etsPolyEnd(panes[active]); }
   else if (k === "PageUp") { stop(); act("storyUp"); } else if (k === "PageDown") { stop(); act("storyDown"); }
   // Esc closes an open window (a form does that itself, an object's information window is closed here) and leaves the
   // selection; else it ends a tool, then clears the selection.
@@ -9826,7 +9831,10 @@ async function etsForm(what) {
 function etsSub(de) {
   const p = de ? "m:ets:" : "m:ets:";
   const f = k => p + k;
-  return [["Pointer/Window", "t:select"], ["Intersecting Line", "t:iline", de ? "" : "Shift+Ctrl+L"], 0,
+  // Poly, Intersecting Poly and Coordinate Specification (Click Joint in XY/XZ/YZ Plane), pictures Select 01, 02, 05.
+  const t = k => "t:" + (de ? "d" : "s") + k;
+  return [["Pointer/Window", "t:select"], ["Poly", t("poly"), de ? "" : "Shift+Ctrl+O"], ["Intersecting Poly", t("ipoly"), de ? "" : "Shift+Ctrl+P"], ["Intersecting Line", "t:iline", de ? "" : "Shift+Ctrl+L"], 0,
+    ["Coordinate Specification", [["Click Joint in XY Plane", t("cxy")], ["Click Joint in XZ Plane", t("cxz")], ["Click Joint in YZ Plane", t("cyz")]]], 0,
     ["Object Type...", f("type")], 0,
     ["Properties", [["Material Properties...", f("material")], 0, ["Frame Sections...", f("frame")], ["Slab Sections...", f("slab")], ["Deck Sections...", f("deck")], ["Wall Sections...", f("wall")], 0, ["Link/Support Properties...", f("link")], 0, ["Point Springs...", f("pspring")], ["Line Springs...", f("lspring")], ["Area Springs...", f("aspring")], 0, ["Panel Zones...", f("panel")]]], 0,
     ["Labels", [["Pier Labels...", f("pier")], ["Spandrel Labels...", f("spandrel")], 0, ["Joint Labels...", f("jlabel")], ["Frame Labels...", f("flabel")], ["Shell Labels...", f("slabel")], 0, ["Joint Unique Names...", f("jname")], ["Frame Unique Names...", f("fname")], ["Shell Unique Names...", f("sname")], ["Link Unique Names...", f("lname")]]], 0,
@@ -32664,6 +32672,42 @@ function reshapeAt(p, x, y) {
   if (!best) return null;
   const n = best.o.name, story = best.o.story || p.story;
   return {name: n.includes("@") ? n : n + "@" + story, from: best.from};
+}
+// Select (Deselect) > Poly and Intersecting Poly: clicked corners make a polygon; Poly takes the objects and joints
+// wholly inside it, Intersecting Poly the objects its sides cross. Enter, a right click or a double click ends it.
+function etsPolyClick(p, x, y) {
+  const now = performance.now(), last = p.spolyAt || 0; p.spolyAt = now;
+  p.spoly = p.spoly || [];
+  const end = p.spoly[p.spoly.length - 1];
+  if (end && now - last < 350 && Math.hypot(end[0] - x, end[1] - y) < 5) return etsPolyEnd(p);
+  p.spoly.push([x, y]); p.spolyNext = null; draw();
+}
+function etsPolyEnd(p) {
+  const poly = p.spoly || [], cutting = /ipoly/.test(tool), on = tool[0] === "s";
+  p.spoly = null; p.spolyNext = null;
+  if (poly.length < (cutting ? 2 : 3)) { draw(); return hmSay(cutting ? "Click at least two points." : "Click at least three corners.", true); }
+  const inside = q => { let c = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const a = poly[i], b = poly[j]; if ((a[1] > q[1]) !== (b[1] > q[1]) && q[0] < (b[0] - a[0]) * (q[1] - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
+  const side = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+  const cross = (a, b, c, d) => side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0;
+  const edges = poly.map((v, i) => [v, poly[(i + 1) % poly.length]]).slice(0, poly.length > 2 ? poly.length : 1);
+  const to = p.M.to; visOf(p); const got = [];
+  for (const o of frames.concat(areas)) {
+    if (!p.vis || !p.vis[o.id]) continue;
+    const pts = (o.type === "f" ? [o.a, o.b] : o.pts).map(to); if (pts.some(v => !v[3])) continue;
+    const segs = o.type === "f" ? [[pts[0], pts[1]]] : pts.map((v, i) => [v, pts[(i + 1) % pts.length]]);
+    if (cutting ? segs.some(([a, b]) => edges.some(([c, d]) => cross(a, b, c, d))) : pts.every(inside)) got.push(o.id);
+  }
+  const js = cutting ? [] : jointsOnSimilar(p, jointsIn(p).filter(j => { const v = to(j.at); return v[3] && inside(v); }).map(j => j.name));
+  etsApply(on, onSimilar(p, got), js); draw();
+}
+// Select (Deselect) > Coordinate Specification > Click Joint in XY/XZ/YZ Plane: the plane through the clicked joint,
+// and every joint and object lying in it.
+function etsCoordClick(p, x, y) {
+  const {j} = pickAt(p, x, y, 8), at = j ? pointXyz.get(String(j)) : null;
+  if (!at) return hmSay("Click a joint.", true);
+  const axis = {xy: 2, xz: 1, yz: 0}[tool.slice(2)], c = at[axis], tol = 1e-3 * Math.max(1, Math.abs(c)), inPlane = q => Math.abs(q[axis] - c) <= tol;
+  const ids = frames.concat(areas).filter(o => (o.type === "f" ? [o.a, o.b] : o.pts).every(inPlane)).map(o => o.id);
+  etsApply(tool[0] === "s", ids, points.filter(q => inPlane([q[1], q[2], q[3]])).map(q => String(q[0])));
 }
 function lineSelect(p, a, b) {
   // Select Using Intersecting Line: every object the drawn line crosses.
