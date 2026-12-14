@@ -4952,7 +4952,7 @@ function etrTableViewer(list, opt) {
     <div class="etrTVf"><span>Record:</span><button id="tvF">&lt;&lt;</button><button id="tvP">&lt;</button><input id="tvN" value="1"><button id="tvX">&gt;</button><button id="tvL">&gt;&gt;</button><span id="tvOf"></span><span></span><button id="tvAdd">Add Tables...</button><button id="tvDone">Done</button></div></div>`, [], {width: 900, float: true});
   const ROWH = 22;
   const show = () => {
-    const t = all[cur], f = etrFormatOf(t), cols = f.order.filter(i => f.visible[i]);
+    const t = all[cur], f = etrFormatOf(t), cols = f.order.filter(i => f.visible[i] && !etoGuidHidden(t.fields[i]));
     rows = etrRowsOf(t, opt); d.querySelector(".dt b").textContent = cur;
     q(d, "#tvHid").textContent = `Hidden Columns:  ${cols.length < t.fields.length ? "Yes" : "No"}`;
     const srt = f.sort.filter(s => s.field); q(d, "#tvSort").textContent = `Sort:  ${srt.length ? srt.map(s => s.field + (s.desc ? " (Descending)" : "")).join(", ") : "None"}`;
@@ -4962,7 +4962,7 @@ function etrTableViewer(list, opt) {
     q(d, "#tvOf").textContent = "of " + rows.length; paint();
   };
   const paint = () => {
-    const t = all[cur], f = etrFormatOf(t), cols = f.order.filter(i => f.visible[i]), g = q(d, "#tvG"), body = g.querySelector("tbody"); if (!body) return;
+    const t = all[cur], f = etrFormatOf(t), cols = f.order.filter(i => f.visible[i] && !etoGuidHidden(t.fields[i])), g = q(d, "#tvG"), body = g.querySelector("tbody"); if (!body) return;
     const first = Math.max(0, Math.floor(g.scrollTop / ROWH) - 5), last = Math.min(rows.length, first + Math.ceil((g.clientHeight || 400) / ROWH) + 12);
     g.querySelector(".pad").style.height = Math.max(0, (rows.length - last) * ROWH) + "px";
     body.innerHTML = (first ? `<tr style="height:${first * ROWH}px"><td colspan="${cols.length + 1}"></td></tr>` : "") + rows.slice(first, last).map((r, k) => `<tr data-r="${first + k}" class="${first + k === at ? "on" : ""}"><td class="rs">${first + k === at ? "&#9654;" : ""}</td>${cols.map(i => `<td style="text-align:${f.align[i].toLowerCase()}">${esc(r[i] ?? "")}</td>`).join("")}</tr>`).join("");
@@ -4978,9 +4978,9 @@ function etrTableViewer(list, opt) {
   q(d, "#tvDone").onclick = () => d.close();
   const add = () => { d.close(); etrChooseTables(); };
   q(d, "#tvAdd").onclick = add;
-  const text = names => names.map(n => { const t = all[n], f = etrFormatOf(t), cols = f.order.filter(i => f.visible[i]), rs = etrRowsOf(t, opt); return `TABLE:  "${n}"${prn.filterAfter && f.filterType !== "None" ? "\n" + q(d, "#tvFilt").textContent : ""}\n` + [cols.map(i => t.fields[i]).join("\t"), ...rs.map(r => cols.map(i => r[i] ?? "").join("\t"))].join("\n"); }).join("\n\n");
+  const text = names => names.map(n => { const t = all[n], f = etrFormatOf(t), cols = f.order.filter(i => f.visible[i] && !etoGuidHidden(t.fields[i])), rs = etrRowsOf(t, opt); return `TABLE:  "${n}"${prn.filterAfter && f.filterType !== "None" ? "\n" + q(d, "#tvFilt").textContent : ""}\n` + [cols.map(i => t.fields[i]).join("\t"), ...rs.map(r => cols.map(i => r[i] ?? "").join("\t"))].join("\n"); }).join("\n\n");
   const save = (body, name, type) => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([body], {type})); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); };
-  const csv = n => { const t = all[n], f = etrFormatOf(t), cols = f.order.filter(i => f.visible[i]); return [cols.map(i => t.fields[i]), ...etrRowsOf(t, opt).map(r => cols.map(i => r[i] ?? ""))].map(r => r.map(v => /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : v).join(",")).join("\r\n"); };
+  const csv = n => { const t = all[n], f = etrFormatOf(t), cols = f.order.filter(i => f.visible[i] && !etoGuidHidden(t.fields[i])); return [cols.map(i => t.fields[i]), ...etrRowsOf(t, opt).map(r => cols.map(i => r[i] ?? ""))].map(r => r.map(v => /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : v).join(",")).join("\r\n"); };
   const model = ((P.manifest || {}).model || "model").replace(/[\\/:*?"<>|]/g, "-"), fileOf = n => n.replace(/[\\/:*?"<>|]/g, "-");
   const exportTo = names => [["To Excel", () => names.forEach(n => save(csv(n), `${model} - ${fileOf(n)}.csv`, "text/csv"))], ["To Text File", () => save(text(names), `${model} - ${names.length > 1 ? "Tables" : fileOf(names[0])}.txt`, "text/plain")]]; // UNVERIFIED: the submenu items (picture asked for)
   const display = names => [["As Text", () => { const w = window.open(""); if (w) { w.document.write(`<pre>${esc(text(names))}</pre>`); w.document.close(); } }]]; // UNVERIFIED
@@ -7268,7 +7268,7 @@ function modelerMenus(m) {
 // Steel Connection Design, Live Load Reduction Factors and the two target forms are the steel connection thread's
 // (etc*): wired here when its code is in the page.
 const etg = {changed: new Set(), groups: {}};
-const etgFam = {steel: "steel", concrete: "concrete", composite: "composite", composite_column: "compcol", joist: "joist", shear_wall: "pier"};
+const etgFam = {steel: "steel", concrete: "concrete", composite: "composite", composite_column: "compcol", joist: "joist", shear_wall: "pier", slab: "slab"};
 const etgHas = fam => (typeof design !== "undefined" ? design : []).some(f => f.key === fam || (fam === "pier" && f.key === "spandrel"));
 function etgDesignMenu() {
   const fr = hmSelected("f").length > 0, live = !!window.cpmLive, ran = !!engine.res;
@@ -7299,6 +7299,14 @@ function etgDesignMenu() {
       ["Display Design Info...", a("info"), "Shift+Ctrl+F10", !has], 0, ["Make Auto Select Section Null...", a("null"), "", !has], 0,
       ["Verify Analysis vs Design Section...", a("verify"), "", !has], 0, ["Reset All Overwrites...", a("resetOver"), "", !piers], ["Delete Design Results...", a("delete"), "", !has]];
   })();
+  // Concrete Slab Design as ETABS 23.2 Ultimate draws it (Design/menu-concrete-slab-design, 2026-12-14): Punching Check
+  // Overwrites wait for a selected joint; the design and its displays wait for a slab design run.
+  const slabHas = etgHas("slab") || etgHas("punching"), jt = typeof selJ !== "undefined" && selJ.size > 0;
+  // Preferences, Flexural Design Overwrites, Design Combinations and Stories for Design join when their forms are pictured.
+  const slab = [["View/Revise Punching Check Overwrites...", "m:etg:punching:slab", "", !jt], 0,
+    ["Start Design", "eng:design", "", !live || !ran], 0,
+    ["Display Punching Check", "m:etg:info:slab", "", !slabHas], 0,
+    ["Reset All Punching Overwrites...", "m:etg:resetPunching:slab"], 0, ["Delete Design Results...", "m:etg:delete:slab", "", !slabHas]];
   const etcOn = typeof etcConnectionMenu === "function";
   const conn = etcOn ? etcConnectionMenu() : [["View/Revise Preferences...", "m:etc:pref"], 0, ["Select Design Combinations...", "m:etc:combos"], 0, ["Start Design/Check", "eng:design", "Shift+F9", !live || !ran], ["Interactive Design", "m:etc:interactive", "", !etgHas("connection")], 0,
     ["Display Design Info...", "m:etc:info", "", !etgHas("connection")], 0, ["Verify All Connections Passed...", "m:etc:passed", "", !etgHas("connection")], 0, ["Reset All Overwrites...", "m:etc:resetOver"], ["Delete Design Results...", "m:etc:delete", "", !etgHas("connection")]];
@@ -7308,7 +7316,7 @@ function etgDesignMenu() {
     ["Composite Column Design", frameSub("composite_column", ["Shift+F8", "Shift+Ctrl+F8"], {})],
     ["Steel Joist Design", frameSub("joist", [], {bracing: 1})], 0,
     ["Overwrite Frame Design Procedure...", "m:etg:procedure:", "", !fr], 0,
-    ["Shear Wall Design", wall], 0, ["Steel Connection Design", conn], 0,
+    ["Shear Wall Design", wall], ["Concrete Slab Design", slab], 0, ["Steel Connection Design", conn], 0,
     ["Live Load Reduction Factors...", "m:etc:llrf"], ["Set Lateral Displacement Targets...", "m:etc:dispTargets"], ["Set Time Period Targets...", "m:etc:periodTargets"]];
 }
 
@@ -7507,12 +7515,57 @@ async function etgPrefs(kind, code, tab) {
   }
 }
 // ---- the other Design items ----
+// Design > Concrete Slab Design > View/Revise Punching Check Overwrites: ETABS 23.2 Ultimate's "Punching Shear Design
+// Overwrites" (Design/punching-overwrites and its three lists, 2026-12-14), for the selected joints. Its lists are the
+// pictured ones. The Engine model keeps Check, Location Auto/Interior/Edge/Corner and the reinforcement; Edge 1-4,
+// Corner 1-4, a user effective depth, a specified perimeter or support size and openings are refused by name until a
+// save of ETABS 23.2 Ultimate with each set shows how ETABS writes them (asked of the PC, pc-captures/tonight/punching-ultimate).
+async function etgPunching() {
+  const xd = (await hmRun("extra_definitions", {}, true)).result || {}, u = hmU();
+  const pts = [...selJ].filter(n => pointXyz.has(n)).map(n => {
+    if (/@/.test(n)) { const [p, st] = n.split("@"); return {point: p, story: st}; }
+    const z = pointXyz.get(n)[2], st = stories.slice().reverse().find(s => Math.abs(s.elevation - z) <= tol() * 10);
+    return {point: n, story: st ? st.name : ""};
+  });
+  if (!pts.length) return hmSay("Select the joints first.", true);
+  const had = (xd.punching_overwrites || []).find(c => c.point === pts[0].point && c.story === pts[0].story);
+  const r = had ? had.reinforcement : {type: "None", pattern: "Radial", fy: 0, diameter: 0, spacing: 0};
+  const reinf = {None: "No", Ties: "Rebar Ties", "Stud Rails": "Stud Rails"}, back = {No: "None", "Rebar Ties": "Ties", "Stud Rails": "Stud Rails"};
+  const row = (label, ctl, spec) => `<span>${label}</span>${ctl}${spec ? `<button type="button" disabled>Specify...</button>` : "<span></span>"}`;
+  const d = dialog("Punching Shear Design Overwrites", `<fieldset><legend>Punching Shear Design Overwrite Options</legend><div style="display:grid;grid-template-columns:180px 180px 80px;gap:5px 8px;align-items:center;padding:4px 8px">
+    ${row("Check Punching Shear", `<select id="ppC">${opts(["Program Determined", "Yes", "No"], had ? had.check : "Program Determined")}</select>`)}
+    ${row("Location Type (See Tooltip)", `<select id="ppL" title="Auto lets the program decide; Edge 1-4 and Corner 1-4 name the slab edge or corner by the column's local axes">${opts(["Auto", "Interior", "Edge 1", "Edge 2", "Edge 3", "Edge 4", "Corner 1", "Corner 2", "Corner 3", "Corner 4"], had && /^(Auto|Interior)$/.test(had.location) ? had.location : "Auto")}</select>`)}
+    ${row("Perimeter", `<select id="ppP">${opts(["Auto", "Specified Perimeter", "Specified Support/Load Size"], had && had.perimeter && had.perimeter.length ? "Specified Perimeter" : "Auto")}</select>`, true)}
+    ${row("Effective Depth", `<select id="ppE">${opts(["Auto", "User"], "Auto")}</select>`)}
+    ${row("User Effective Depth Value", `<input id="ppEv" type="number" step="any" disabled>`)}
+    ${row("Openings", `<select id="ppO">${opts(["Auto", "User"], "Auto")}</select>`, true)}
+    ${row("Reinforcement Allowed", `<select id="ppR">${opts(["No", "Rebar Ties", "Stud Rails"], reinf[r.type] || "No")}</select>`)}
+    ${row("Reinforcement Pattern", `<select id="ppRp">${opts(["Radial", "Orthogonal"], r.pattern || "Radial")}</select>`)}
+    ${row(`Reinforcement Fy`, `<input id="ppRf" type="number" step="any" value="${r.fy || ""}">`)}
+    ${row(`Reinforcement Diameter`, `<input id="ppRd" type="number" step="any" value="${r.diameter || ""}">`)}
+    ${row(`Reinforcement Spacing`, `<input id="ppRs" type="number" step="any" value="${r.spacing || ""}">`)}
+  </div></fieldset>`, [["OK", x => {
+    const loc = q(x, "#ppL").value, per = q(x, "#ppP").value;
+    if (/ [1-4]$/.test(loc)) return formError(x, `Location ${loc} is not written by the Engine yet: no save of ETABS 23.2 shows how it is kept.`), false;
+    if (per !== "Auto" || q(x, "#ppE").value !== "Auto" || q(x, "#ppO").value !== "Auto") return formError(x, "A specified perimeter, a user effective depth or user openings are not written by the Engine yet: no save of ETABS 23.2 shows how they are kept."), false;
+    const t = back[q(x, "#ppR").value], rf = {type: t, pattern: q(x, "#ppRp").value, fy: +q(x, "#ppRf").value || 0, diameter: +q(x, "#ppRd").value || 0, spacing: +q(x, "#ppRs").value || 0};
+    (async () => { for (const p of pts) { const j = await hmRun("set_punching_overwrite", {point: p.point, story: p.story, check: q(x, "#ppC").value, location: loc, reinforcement: rf}, true); if (!j.ok) return formError(x, j.error); } x.close(); hmSay(`Punching overwrites set at ${pts.length} joint(s).`); })();
+    return false;
+  }, true], ["Cancel"]], {width: 520});
+  const sync = () => { const on = q(d, "#ppR").value !== "No"; ["#ppRp", "#ppRf", "#ppRd", "#ppRs"].forEach(k => q(d, k).disabled = !on); q(d, "#ppEv").disabled = q(d, "#ppE").value !== "User"; };
+  q(d, "#ppR").onchange = sync; q(d, "#ppE").onchange = sync; sync();
+}
 async function etgAct(s) {
   const [what, kind] = s.split(":"), d = ((hm.forms || {}).designs || []).find(x => x.design === kind), name = d ? d.name : "Frame Design", fam = etgFam[kind] || "";
   const box = (text, buttons) => dialog("ETABS", `<p style="max-width:380px;white-space:pre-wrap">${esc(text)}</p>`, buttons || [["OK"]], {width: 420});
   const famResults = () => Object.values(((engine.res || {}).tables) || (P ? P.tables : {}) || {}).filter(t => t && t.name && new RegExp(({steel: "^Steel (Frame )?Design", concrete: "^Concrete (Beam|Column|Frame)", composite: "^Composite Beam", compcol: "^Composite Column", joist: "^Steel Joist", pier: "^Shear Wall|^Pier|^Spandrel"})[fam] || "^$", "i").test(t.name));
   switch (what) {
     case "pref": return etgPrefs(kind);
+    case "punching": return etgPunching();
+    case "resetPunching": {
+      const xd = (await hmRun("extra_definitions", {}, true)).result || {}, all = xd.punching_overwrites || [];
+      return box("Reset all punching overwrites to their default values?", [["OK", () => { (async () => { for (const c of all) { const r = await hmRun("set_punching_overwrite", {point: c.point, story: c.story, delete: true}, true); if (!r.ok) return hmSay(r.error, true); } hmSay(`Reset ${all.length} punching overwrite(s).`); })(); }, true], ["Cancel"]]);
+    }
     case "api": return hmSay("This window is now the active instance for the API: the assistant and plug-ins attach to it.");
     case "plugins": return etgPlugins();
     case "plugin": { const p = etgPlugLoad()[+kind]; return p ? hmSay(`${p.name} runs inside ETABS (${p.path}): open the model in ETABS to use it.`) : null; }
@@ -9696,7 +9749,7 @@ function etoOptionsMenu(engine) {
   if (!eto.misc) etoMiscLoad();
   const t = k => ["eto:t:" + k];
   return [["Display Units...", "u:form", "Ctrl+U"],
-    ["Database", [["Set Current Format File Source...", "m:eto:formatSource"], ["Edit Format File...", "m:eto:formatEdit"], 0, ["Write Table and Field Keys To XML File...", "m:eto:keysXml"], ["Set Table and Field Names...", "m:eto:names"], 0, ["Documentation to Word...", "m:eto:word"]]], 0,
+    ["Database", [["Set Current Format File Source...", "m:eto:formatSource"], ["Edit Format File...", "m:eto:formatEdit"], 0, ["Write Table and Field Keys To XML File...", "m:eto:keysXml"], ["Set Table and Field Names...", "m:eto:names"], 0, ["Hide GUIDs for Table Displays...", "eto:guids"], 0, ["Documentation to Word...", "m:eto:word"]]], 0,
     ["Tolerances...", "m:eto:tolerances"], 0, ["Arrange Windows...", "eto:arrange"], 0,
     ["Graphics Preferences...", "m:eto:graphics"], ["Architectural Plan Options...", "m:eto:archPlan", "", true],
     ["Graphics Colors", [["Display...", "m:eto:colorsDisplay"], ["Output...", "m:eto:colorsOutput"]]],
@@ -9707,10 +9760,12 @@ function etoOptionsMenu(engine) {
     ["Customize Toolbars", "eto:customize"], ["Reset Default Toolbars", "eto:resetToolbars"], 0, ["Show Crosshairs", ...t("Crosshairs")], 0, ["Show Model Explorer", "explorer"], 0,
     ["Engine Extras", engine || []]];
 }
+const etoGuidHidden = field => !!(typeof etoLocal !== "undefined" && etoLocal.hideGuids) && /^GUID$/i.test(String(field));
 function etoTicked(a) {
   if (a.startsWith("eto:t:")) return etoMisc(a.slice(6));
   if (a === "eto:std") return true;
   if (a === "eto:towers") return !!etoLocal.towers;
+  if (a === "eto:guids") return !!etoLocal.hideGuids;
   return false;
 }
 async function etoAct(a) {
@@ -9724,6 +9779,9 @@ async function etoAct(a) {
   switch (a) {
     case "arrange": { const n = typeof layout === "number" ? layout : 1; const b = document.querySelector(`[data-lay="${n}"]`); if (b) b.click(); panes.forEach(p => fit(p)); return hmSay("Windows arranged."); }
     case "std": return hmSay("Standard Graphics is the graphics mode.");
+    // Options > Database > Hide GUIDs for Table Displays (ETABS 23.2 Ultimate, Options/database-hide-guids-ticked, 2026-12-14):
+    // a tick, no form; ticked, the table displays leave out their GUID columns.
+    case "guids": etoLocal.hideGuids = !etoLocal.hideGuids; etoSave(); return hmSay(etoLocal.hideGuids ? "GUIDs are hidden in table displays." : "GUIDs are shown in table displays.");
     case "towers": etoLocal.towers = !etoLocal.towers; etoSave(); return hmSay(etoLocal.towers ? "Multiple towers allowed." : "Multiple towers not allowed.");
     case "saveDefaults": {
       const keep = {}; for (const t of ["Preferences - Graphics", "Preferences - Tolerance", "Options - Colors - Display", "Options - Colors - Output", "Miscellaneous Options"]) keep[t] = await etoItems(t);
