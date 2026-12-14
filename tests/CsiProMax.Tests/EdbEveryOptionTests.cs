@@ -176,12 +176,19 @@ static class EdbEveryOptionTests
         void Row(string c, string o, string d) { rows.Add((c, o, d)); File.AppendAllText(live, $"{c}\t{o}\t{d.Replace('\n', ' ')}\n"); }
         // CPM_COMMANDS_NOSAVE=1: the cases' steps only, no save: what the test itself gets wrong, in minutes.
         var dry = Environment.GetEnvironmentVariable("CPM_COMMANDS_NOSAVE") == "1";
+        void Restore()
+        {
+            Reload();
+            // A dry pass saves nothing, so the file lacks the test setup: it is put in again.
+            if (dry) foreach (var (_, st) in setup) try { var bar = st.IndexOf('|'); ctx.Call(st[..bar], Fill(st[(bar + 1)..], engine.Model, [])); } catch { }
+        }
         foreach (var (name, steps) in cases)
         {
             var watch = System.Diagnostics.Stopwatch.StartNew();
             var before = Text();
             var vars = new Dictionary<string, string>();
             var refusedOk = false;
+            string? notIn = null;
             try
             {
                 var list = steps.StartsWith("STORIES:", StringComparison.Ordinal) ? new[] { StoriesStep(engine.Model, steps["STORIES:".Length..]) } : steps.Split(";;");
@@ -197,11 +204,19 @@ static class EdbEveryOptionTests
                         refusedOk = true;
                         continue;
                     }
+                    // NOTIN|tool|json|words|why: an option the program has not (EngineCases.NotIn): refused with those words, or
+                    // with words "-" taken and nothing changed; the case is counted as the other program's, with why.
+                    if (step.StartsWith("NOTIN|", StringComparison.Ordinal))
+                    {
+                        var parts = step.Split('|');
+                        notIn = EngineCases.NotIn(() => ctx.Call(parts[1], Fill(parts[2], engine.Model, vars)), Text, parts[3], parts[4]);
+                        continue;
+                    }
                     if (step == "SAVE") { if (!dry) engine.SaveIntoOpenedFile(); before = Text(); continue; }
                     var keep = step.LastIndexOf("}=>", StringComparison.Ordinal) is var k and > 0 ? step[(k + 3)..] : null;
                     if (keep is not null) step = step[..(step.Length - keep.Length - 2)];
                     var bar = step.IndexOf('|');
-                    var args = Fill(step[(bar + 1)..], engine.Model, vars);
+                    var args = EngineCases.MergeSame(Fill(step[(bar + 1)..], engine.Model, vars));
                     var answer = ctx.Call(step[..bar], args);
                     if (keep is not null)
                     {
@@ -211,10 +226,15 @@ static class EdbEveryOptionTests
                     }
                 }
                 var now = Text();
+                if (notIn is not null && now == before) { Row(name, EngineCases.Outcome(notIn), notIn); continue; }
                 if (refusedOk && now == before) { Row(name, "WRITTEN", "refused as it should be, nothing changed"); continue; }
                 // A case of a command that only reads the model or writes a file of it (EngineCases, Ehab 2026-12-07).
                 if (now == before && EngineCases.ReadsOnly(steps)) { Row(name, "WRITTEN", "answered: the command reads the model or writes a file of it"); continue; }
                 if (now == before) { Row(name, "FAILED", $"not tested: the input changed nothing in the Engine model ({watch.Elapsed.TotalSeconds:0.0} s)"); continue; }
+                // new_model and open_model_file put another model in place of the file's: nothing of it goes into this .EDB
+                // (a new model's own save is the engine new file test's), so the case passes when the model was made or
+                // opened, and the file's model is read again for the next case.
+                if (EngineCases.Replaces(steps)) { Row(name, "WRITTEN", $"another model made or opened in the Engine ({watch.Elapsed.TotalSeconds:0.0} s)"); Restore(); continue; }
                 if (dry) { Row(name, "CHANGED", ""); continue; }
                 var said = engine.SaveIntoOpenedFile() ?? "";
                 if (said.Contains("already holds")) Row(name, "FAILED", $"silent drop: the Engine model changed but nothing was written into the .EDB: {Changed(before, now)} ({watch.Elapsed.TotalSeconds:0.0} s)");
@@ -223,9 +243,7 @@ static class EdbEveryOptionTests
             catch (Exception ex)
             {
                 Row(name, "FAILED", "refused: " + ex.Message);
-                Reload();
-                // A dry pass saves nothing, so the file lacks the test setup: it is put in again.
-                if (dry) foreach (var (_, st) in setup) try { var bar = st.IndexOf('|'); ctx.Call(st[..bar], Fill(st[(bar + 1)..], engine.Model, [])); } catch { }
+                Restore();
             }
         }
         var md = new System.Text.StringBuilder("# Every option on the run copy's .EDB\n\n| Command and option | Outcome | Detail |\n| --- | --- | --- |\n");
@@ -322,8 +340,31 @@ static class EdbEveryOptionTests
         if (combo is null) { combo = "CPM-COMBO"; setup.Add(("a combination", $$"""add_combination|{"name":"CPM-COMBO","cases":[{"case":{{Q(m.LoadCases.FirstOrDefault()?.Name ?? dead)}},"factor":1.2}]}""")); }
         var set = m.AreaLoads.SelectMany(l => l.Tokens.SkipWhile(t => t != "\"UNIFLOADSET\"" && t != "UNIFLOADSET").Skip(1).Take(1)).Select(t => t.Trim('"')).FirstOrDefault(t => t.Length > 0);
         if (set is null) { set = "CPM-LSET"; setup.Add(("a shell load set", $$"""define_table_rows|{"table":"Shell Uniform Load Sets","name":"CPM-LSET","rows":[{"LoadPattern":{{Q(dead)}},"LoadValue":"1"}]}""")); }
+        // A tendon and a rebar material (tendon sections, slab rebar), and the materials add_template's slab and truss
+        // templates take by name (C30/37, S355), when the model has none of them.
+        string? OfType(string type) => m.Materials.FirstOrDefault(x => x.Type.Equals(type, StringComparison.OrdinalIgnoreCase))?.Name;
+        var tendon = OfType("Tendon");
+        if (tendon is null) { tendon = "CPM-TEND"; setup.Add(("a tendon material", """define_material_data|{"name":"CPM-TEND","type":"Tendon","values":{"E":196500000,"Fy":1675000,"Fu":1860000}}""")); }
+        var rebar = OfType("Rebar");
+        if (rebar is null) { rebar = "CPM-REBAR"; setup.Add(("a rebar material", """define_material_data|{"name":"CPM-REBAR","type":"Rebar","values":{"E":200000000,"Fy":420000,"Fu":620000}}""")); }
+        if (!m.Materials.Exists(x => x.Name == "C30/37")) setup.Add(("the templates' concrete C30/37", """define_material|{"name":"C30/37","fc":30000,"elastic_modulus":33000000,"unit_weight":25}"""));
+        if (!m.Materials.Exists(x => x.Name == "S355")) setup.Add(("the templates' steel S355", """define_material_data|{"name":"S355","type":"Steel","grade":"S355","values":{"WEIGHTPERVOLUME":77,"E":210000000,"U":0.3,"FY":355000,"FU":510000}}"""));
+        // Grid lines each way in the first grid system, which add_template builds over (the run copy's are all in a named one).
+        if (!m.Grids.Exists(g => g.System is null && g.Direction == "X") || !m.Grids.Exists(g => g.System is null && g.Direction == "Y"))
+            setup.Add(("grid lines each way", """add_grids|{"grids":[{"label":"CPM-A","direction":"X","coordinate":6000},{"label":"CPM-1","direction":"Y","coordinate":6000}]}"""));
+        // Prestress patterns for tendons' jacking (transfer and final), when the model has none.
+        string Pattern(string type, string name)
+        {
+            if (m.LoadPatterns.FirstOrDefault(x => x.Type.Equals(type, StringComparison.OrdinalIgnoreCase))?.Name is { } has) return has;
+            setup.Add(($"a {type} pattern", $$"""add_load_pattern|{"name":"{{name}}","type":"{{type}}","self_weight":0}"""));
+            return name;
+        }
+        var ptTransfer = Pattern("Prestress-Transfer", "CPM-PTT");
+        var ptFinal = Pattern("Prestress-Final", "CPM-PTF");
         var map = new List<KeyValuePair<string, string>>
         {
+            new("\"CPM-PTT\"", Q(ptTransfer)), new("\"CPM-PTF\"", Q(ptFinal)),
+            new("\"CPM-TEND\"", Q(tendon)), new("\"CPM-REBAR\"", Q(rebar)),
             new("LVL 01-TOC", sa), new("LVL 02-TOC", sa), new("LVL 03-TOC", sb), new("LVL 04-TOC", sc), new("LVL 05-TOC", sd),
             new("\"D900\"", Q(beamSec)), new("\"S250\"", Q(slabSec)), new("\"W300\"", Q(wallSec)), new("\"C 50MPa\"", Q(concrete)),
             new("\"Link1\"", Q(link)), new("\"1.2DL+0.5LL\"", Q(combo)), new("\"Inaccessible Roof\"", Q(set)), new("\"Dead\"", Q(dead)),
@@ -351,6 +392,10 @@ static class EdbEveryOptionTests
                 "ALLBEAMS" => string.Join(",", m.LineAssigns.Where(a => a.Story == story && m.Lines.Find(o => o.Label == a.Label)?.Kind == LineKind.Beam).Select(a => System.Text.Json.JsonSerializer.Serialize(a.Label + "@" + story))),
                 "ALLCOLS" => string.Join(",", m.LineAssigns.Where(a => a.Story == story && m.Lines.Find(o => o.Label == a.Label)?.Kind == LineKind.Column).Select(a => System.Text.Json.JsonSerializer.Serialize(a.Label + "@" + story))),
                 "COL" => Q(Lines(LineKind.Column)[0] + "@" + story),
+                // The plan point a column of the story stands on (a punching overwrite's point).
+                "COLPT" => Q(m.Lines.First(o => o.Label == Lines(LineKind.Column)[0]).PointI),
+                // {BASE:path}: the bytes of a file an earlier step wrote, base64 (import_tables_excel's data).
+                "BASE" => Q(Convert.ToBase64String(File.ReadAllBytes(story))),
                 "FLOOR" => Q(Areas(AreaKind.Floor)[0] + "@" + story),
                 "FLOOR2" => Q(Areas(AreaKind.Floor)[1] + "@" + story),
                 "WALL" => Q(Areas(AreaKind.Wall)[0] + "@" + story),
@@ -360,6 +405,9 @@ static class EdbEveryOptionTests
                 "LOADEDFLOOR" => Q(m.AreaLoads.First(l => l.Tokens.Any(t => t.Contains("UNIFF"))).Object + "@" + m.AreaLoads.First(l => l.Tokens.Any(t => t.Contains("UNIFF"))).Story),
                 "LOADEDJOINT" => Q(m.PointLoads.First().Object + "@" + m.PointLoads.First().Story),
                 "Z" => Z(story).ToString(System.Globalization.CultureInfo.InvariantCulture),
+                // {ZP:story:offset}: that story's level plus the offset (a point between two levels, as a wall opening's corner).
+                "ZP" => (Z(story.Split(':')[0]) + double.Parse(story.Split(':')[1], System.Globalization.CultureInfo.InvariantCulture)).ToString(System.Globalization.CultureInfo.InvariantCulture),
+                "ALLSTORIES" or "ALLGRIDS" => EngineCases.Whole(m, key),
                 "DZ" => (Z(story.Split(':')[1]) - Z(story.Split(':')[0])).ToString(System.Globalization.CultureInfo.InvariantCulture),
                 "SPLIT" => Split(m, story),
                 _ => match.Value,
