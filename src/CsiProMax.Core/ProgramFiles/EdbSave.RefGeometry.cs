@@ -13,8 +13,8 @@ namespace CsiProMax.ProgramFiles;
 /// (EdbEdits.DimensionLines); the reader gives them back as DIMLINE lines.</item>
 /// <item>Reference points and planes: ReferencePlane@2 and ReferencePoint@2 in their grid system (E4 of 2026-12-14).
 /// Added and deleted (EdbEdits.Grids).</item>
-/// <item>Link objects (LINK, LINKASSIGN): no save holds a record of them (no class name, no list), so nothing can be
-/// derived; named, with the save that would teach each.</item>
+/// <item>Link objects (LINK, LINKASSIGN): Link@3 in tonight's E1-E3 (2026-12-14). Added, given a property and angle, and
+/// the last one deleted (EdbEdits.LinkObjects).</item>
 /// </list>
 /// </summary>
 public static partial class EdbSave
@@ -23,7 +23,7 @@ public static partial class EdbSave
     static readonly string[] RefGeometryWords = ["ELEVATION", "DIMLINE", "REFERENCEPLANE", "REFERENCEPOINT", "LINK", "LINKASSIGN"];
 
     /// <summary>The edits for these objects (Do) and the changes named (No), from the model as read to the Engine's.</summary>
-    public static void RefGeometryPlan(StructuralModel was, StructuralModel now, Action<string, Action<EdbEdits>> Do, Action<string> No)
+    public static void RefGeometryPlan(StructuralModel was, StructuralModel now, Action<string, Action<EdbEdits>> Do, Action<string> No, Func<EdbEdits, string, string, string?>? jointOf = null)
     {
         // Developed elevations, by name.
         var a = (was.DevelopedElevations ?? []).GroupBy(e => e.Name).ToDictionary(g => g.Key, g => g.First());
@@ -80,13 +80,40 @@ public static partial class EdbSave
             Do($"add reference point of {r.System} at {E2k.E2kText.Number(r.X)},{E2k.E2kText.Number(r.Y)}", x => x.AddReferencePoint(r.System, r.X, r.Y, r.Visible));
         }
 
-        // Link objects: no save holds one (the link saves hold link properties only).
-        static List<string> Links(StructuralModel m) => (m.Links ?? []).Select(k =>
+        // Link objects, written as tonight's E1-E3 saves showed them (2026-12-14, EdbEdits.LinkObjects): a two-joint link
+        // added, its property and angle changed, the last one deleted. What no save shows stays named: a link moved or
+        // reversed, a one-joint link, words the writer does not know, a link deleted before others.
+        static string Link(LinkObject k) =>
             $"{k.Label} from {k.PointI} at {k.StoryI} to {k.PointJ} at {k.StoryJ}, property {k.Property ?? "none"}, angle {E2k.E2kText.Number(k.Angle)}"
-            + string.Concat(k.Extra.Concat(k.AssignExtra.SelectMany(x => x)).Select(x => " " + x))).ToList();
-        var (linkWas, linkNow) = (Links(was), Links(now));
-        const string linkWhy = "no ETABS save holds a link object record (defs H01-H06, defs-I I01 and defs-K K03 hold link properties only); a save with one link drawn (Draw > Draw Links) and one changed would teach it";
-        foreach (var k in linkNow.Where(k => !linkWas.Contains(k))) No($"link {k} ({linkWhy})");
-        foreach (var k in linkWas.Where(k => !linkNow.Contains(k))) No($"deleting or changing link {k} ({linkWhy})");
+            + string.Concat(k.Extra.Concat(k.AssignExtra.SelectMany(x => x)).Select(x => " " + x));
+        static bool OddLink(LinkObject k) => k.Extra.Count > 0 || k.AssignExtra.Count > 0;
+        var linkWas = (was.Links ?? []).GroupBy(k => k.Label).ToDictionary(g => g.Key, g => g.First());
+        var linkNow = (now.Links ?? []).GroupBy(k => k.Label).ToDictionary(g => g.Key, g => g.First());
+        const string linkWhy = "no ETABS save shows it: tonight's E1-E3 show a link drawn (Draw > Draw Links), its property and angle changed, and the last one deleted";
+        // Deleted: only from the end of the file's list, last first, as E3 did.
+        var order = (was.Links ?? []).Select(k => k.Label).ToList();
+        var gone = order.Where(l => !linkNow.ContainsKey(l)).ToList();
+        foreach (var l in Enumerable.Reverse(gone))
+        {
+            if (order.Skip(order.LastIndexOf(l) + 1).Any(x => linkNow.ContainsKey(x))) { No($"deleting link {Link(linkWas[l])} before others ({linkWhy})"); continue; }
+            Do($"delete link {l}", x => x.DeleteLink(l));
+        }
+        foreach (var (l, k) in linkNow)
+        {
+            if (linkWas.TryGetValue(l, out var old) && Link(old) == Link(k)) continue;
+            if (OddLink(k) || k.Property is null) { No($"link {Link(k)} ({linkWhy})"); continue; }
+            if (old is not null)
+            {
+                if ((old.PointI, old.StoryI, old.PointJ, old.StoryJ) != (k.PointI, k.StoryI, k.PointJ, k.StoryJ) || OddLink(old)) { No($"moving or reversing link {Link(old)} to {Link(k)} ({linkWhy})"); continue; }
+                var (prop, ang) = (k.Property, k.Angle);
+                Do($"link {l}: property {prop}, angle {E2k.E2kText.Number(ang)}", x => x.SetLinkAssign(l, prop, ang));
+                continue;
+            }
+            if (jointOf is null) { No($"link {Link(k)} ({linkWhy})"); continue; }
+            var (pi, si, pj, sj, lp, la) = (k.PointI, k.StoryI, k.PointJ, k.StoryJ, k.Property, k.Angle);
+            Do($"add link {l} from {pi} at {si} to {pj} at {sj}", x => x.AddLink(l,
+                jointOf(x, pi, si) ?? throw new InvalidDataException($"The model has no joint {pi} at {si}."),
+                jointOf(x, pj, sj) ?? throw new InvalidDataException($"The model has no joint {pj} at {sj}."), lp, la));
+        }
     }
 }

@@ -129,6 +129,9 @@ public static partial class ModelUnits
         ["UnitWeight"] = Dim.UnitWeight, ["UnitWt"] = Dim.UnitWeight, ["WeightPerVolume"] = Dim.UnitWeight, ["UnitMass"] = Dim.MassPerVol,
         ["DeckUnitWt"] = Dim.Stress, ["FOverL"] = Dim.PerLen, ["UnifLoad"] = Dim.Stress, ["Force"] = Dim.Force, ["Moment"] = Dim.Moment,
         ["Weight"] = Dim.Force, ["Mass"] = Dim.Mass, ["A1"] = Dim.PerTemp,
+        // A splice story's height (Story Definitions; Column Splice Overwrites' SpliceHt is a height too) and a section cut's
+        // quadrilateral corners (Section Cut Definitions): every-option test of 2026-12-14, 1.5 m kept 1.5 in a model in mm.
+        ["SpliceHt"] = Dim.Len, ["QuadX"] = Dim.Len, ["QuadY"] = Dim.Len, ["QuadZ"] = Dim.Len,
     };
 
     /// <summary>The kind of a program table field, or none.</summary>
@@ -305,6 +308,13 @@ public static partial class ModelUnits
             foreach (var row in rows)
                 foreach (var key in row.Keys.ToList())
                 {
+                    // A section cut's quadrilaterals, kept as "x,y,z;x,y,z;..." with "|" between them (StructureTools): lengths.
+                    if (key == "Quads" && table.Equals(StructureExtras.CutTable, StringComparison.OrdinalIgnoreCase))
+                    {
+                        row[key] = string.Join("|", row[key].Split('|').Select(q => string.Join(";", q.Split(';').Select(p => string.Join(",", p.Split(',').Select(x =>
+                            double.TryParse(x, NumberStyles.Float, Inv, out var n) ? Text(n * k(Dim.Len)) : x))))));
+                        continue;
+                    }
                     var d = EtabsLoadTables.FieldDim(table, key) ?? FrameTableShapes.FieldDim(key, row) ?? FieldDim(key);
                     if (d.IsNone || !double.TryParse(row[key], NumberStyles.Float, Inv, out var v)) continue;
                     row[key] = Text(v * k(d));

@@ -1,0 +1,107 @@
+using CsiProMax.E2k;
+using CsiProMax.Model;
+
+namespace CsiProMax.ProgramFiles;
+
+/// <summary>
+/// A joint's panel zone and an area's edge release, given by the rows the Engine keeps under SAP2000's table names
+/// ("Joint Panel Zone Assignments", "Area Edge Release Assignments": assign_joint_data and assign_shell_data), written
+/// into the .EDB as ETABS 23.2 saved them in E1 of pc-captures/tonight (2026-12-14: PointObj.SetPanelZone on 5@Story1
+/// gave POINTASSIGN "5" "Story1" PANELZONE "PZone2"; edge 1 of CPM-F2 released for moment). The every-command test on
+/// 00-base dropped both silently (they were taken for SAP2000's own tables only). Only what E1 and series 3 prove is
+/// written: a panel zone with elastic properties from the column, no doubler, beams to other objects, axes from the
+/// column (EdbEdits.AddPanelZone), and a moment release with no stiffness. Anything else, or a row taken off, is refused
+/// by name.
+/// </summary>
+public static partial class EdbSave
+{
+    const string PanelZoneTable = "Joint Panel Zone Assignments", EdgeReleaseTable = "Area Edge Release Assignments";
+
+    static List<Dictionary<string, string>> RowsOf(Assign? a, string table) =>
+        a?.Tables?.FirstOrDefault(t => t.Key.Equals(table, StringComparison.OrdinalIgnoreCase)).Value ?? [];
+
+    static string Rows(List<Dictionary<string, string>> rows) => System.Text.Json.JsonSerializer.Serialize(rows);
+
+    static bool Zero(Dictionary<string, string> row, string key) =>
+        row.GetValueOrDefault(key) is not { Length: > 0 } v || E2kText.TryNumber(v, out var x) && x == 0;
+
+    /// <summary>The panel zones and edge releases the Engine gave that the file does not hold yet, as steps.</summary>
+    static void PanelEdgePlan(StructuralModel before, StructuralModel planned, ProgramFile file, EdbModel.ObjectNames names,
+        List<(string What, Action<EdbEdits> Step)> plan, List<string> edits, List<string> refused)
+    {
+        var opened = new Lazy<ProgramModel>(() => ProgramModel.Open(file));
+        foreach (var a in planned.PointAssigns)
+        {
+            var rows = RowsOf(a, PanelZoneTable);
+            var was = RowsOf(before.PointAssigns.FirstOrDefault(b => b.Point == a.Point && b.Story == a.Story), PanelZoneTable);
+            if (Rows(rows) == Rows(was)) continue;
+            var label = $"joint {a.Point} at {a.Story}: panel zone";
+            if (rows is not [var row] || was.Count > 0) { refused.Add($"{label} {Rows(rows)} (only a new one is written)"); continue; }
+            var fromColumn = (row.GetValueOrDefault("PZFrom") ?? "").Equals("Elastic", StringComparison.OrdinalIgnoreCase)
+                && Zero(row, "DoublerPl") && Zero(row, "MajorStiff") && Zero(row, "MinorStiff") && (row.GetValueOrDefault("LinkProp") ?? "").Length == 0
+                && (row.GetValueOrDefault("PZConnect") is not { Length: > 0 } c || c.Equals("Beams to Other Objects", StringComparison.OrdinalIgnoreCase))
+                && (row.GetValueOrDefault("AxesFrom") is not { Length: > 0 } x || x.Equals("Column", StringComparison.OrdinalIgnoreCase))
+                && (row.GetValueOrDefault("Angle") is not { Length: > 0 } || Zero(row, "Angle"));
+            if (!fromColumn) { refused.Add($"{label} {Rows(rows)} (only elastic properties from the column, no doubler, beams to other objects and axes from the column are proven)"); continue; }
+            if (!names.Joints.TryGetValue((a.Point, a.Story), out var unique)) { refused.Add($"{label} (a joint the file has not got yet)"); continue; }
+            if (EdbEdits.PanelZoneOf(opened.Value, unique) is not null) continue;
+            plan.Add((label + " from the column", e => e.AddPanelZone(unique)));
+            edits.Add(label + " from the column");
+        }
+        foreach (var a in planned.AreaAssigns)
+        {
+            var rows = RowsOf(a, EdgeReleaseTable);
+            var was = RowsOf(before.AreaAssigns.FirstOrDefault(b => b.Label == a.Label && b.Story == a.Story), EdgeReleaseTable);
+            if (Rows(rows) == Rows(was)) continue;
+            var label = $"area {a.Label} at {a.Story}: edge release";
+            var gone = was.Where(w => !rows.Any(r => Rows([r]) == Rows([w]))).ToList();
+            if (gone.Count > 0) { refused.Add($"{label} {Rows(gone)} taken off (only a new moment release is written)"); continue; }
+            if (!names.Areas.TryGetValue((a.Label, a.Story), out var unique)) { refused.Add($"{label} (an area the file has not got yet)"); continue; }
+            foreach (var row in rows.Where(r => !was.Any(w => Rows([w]) == Rows([r]))))
+            {
+                if (!int.TryParse(row.GetValueOrDefault("Edge"), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var edge)
+                    || !(row.GetValueOrDefault("ReleasedDOF") ?? "").Equals("Moment", StringComparison.OrdinalIgnoreCase) || !Zero(row, "StiffTrans") || !Zero(row, "StiffRot"))
+                { refused.Add($"{label} {Rows([row])} (only a moment release with no stiffness is proven)"); continue; }
+                // A release the file holds already (the Engine's row of an earlier save, which the file keeps in its record).
+                if (EdbEdits.EdgeMomentReleasesOf(opened.Value, unique).Contains(edge)) continue;
+                var what = $"{label} edge {edge} moment";
+                plan.Add((what, e => e.SetEdgeMomentRelease(unique, edge)));
+                edits.Add(what);
+            }
+        }
+    }
+
+    /// <summary>The written panel zones and edge releases read back against the Engine's rows. The file's own lines for
+    /// a new panel zone (POINTASSIGN ... PANELZONE and the new PANELZONE property, as E1's .e2k has them) are the rows in
+    /// ETABS's words, not a difference.</summary>
+    static List<string> PanelEdgeDifferences(StructuralModel before, StructuralModel planned, EdbModel.ObjectNames names, byte[] written, List<string> differ)
+    {
+        var zones = planned.PointAssigns.Where(a => RowsOf(a, PanelZoneTable).Count == 1 && RowsOf(before.PointAssigns.FirstOrDefault(b => b.Point == a.Point && b.Story == a.Story), PanelZoneTable).Count == 0).ToList();
+        var releases = planned.AreaAssigns.Where(a => RowsOf(a, EdgeReleaseTable).Count > 0).ToList();
+        if (zones.Count + releases.Count == 0) return differ;
+        var file = ProgramModel.Open(ProgramFile.Read(written));
+        var said = new List<string>();
+        var own = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var a in zones)
+        {
+            var zone = names.Joints.TryGetValue((a.Point, a.Story), out var unique) ? EdbEdits.PanelZoneOf(file, unique) : null;
+            if (zone is null) { said.Add($"joint {a.Point} at {a.Story}: the panel zone does not read back"); continue; }
+            own.Add($"POINTASSIGN {E2kText.Quote(a.Point)} {E2kText.Quote(a.Story)} PANELZONE {E2kText.Quote(zone)}");
+            own.Add("PANELZONE " + E2kText.Quote(zone));
+        }
+        foreach (var a in releases)
+        {
+            var want = RowsOf(a, EdgeReleaseTable).Select(r => int.TryParse(r.GetValueOrDefault("Edge"), out var n) ? n : 0).Order().ToList();
+            var got = names.Areas.TryGetValue((a.Label, a.Story), out var unique) ? EdbEdits.EdgeMomentReleasesOf(file, unique) : [];
+            if (!want.SequenceEqual(got)) said.Add($"area {a.Label} at {a.Story}: edge releases read back on edges {string.Join(" ", got)}, the Engine has {string.Join(" ", want)}");
+        }
+        const string fileOnly = "only in the file: ";
+        bool Own(string d)
+        {
+            if (!d.StartsWith(fileOnly, StringComparison.Ordinal)) return false;
+            var t = E2kText.Tokenize(d[fileOnly.Length..]);
+            return t.Count >= 2 && (t[0] == "PANELZONE" && own.Contains("PANELZONE " + t[1]) || t.Count >= 5 && own.Contains(string.Join(" ", t.Take(5))));
+        }
+        return [.. differ.Where(d => !Own(d)), .. said];
+    }
+}

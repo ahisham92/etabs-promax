@@ -39,8 +39,23 @@ public static class StoryGridOptions
     public static (bool Splice, double Height, string? Color) Splice(StructuralModel m, string story)
     {
         var r = Row(m, story);
+        // A story read from a file whose program says SPLICE "Yes" SPLICEHEIGHT h on its line (ETABS's E1.e2k, and the
+        // .EDB reader since 2026-12-14) has no row: its line says it.
+        if (r is null || !r.ContainsKey("IsSpliced"))
+            if (m.Stories.Find(s => s.Name == story) is { } st && Yes(Get(st.Extra, "SPLICE")))
+                return (true, E2kText.TryNumber(Get(st.Extra, "SPLICEHEIGHT"), out var said) ? said : 0, r?.GetValueOrDefault("Color") is { Length: > 0 } c0 ? c0 : null);
         E2kText.TryNumber(r?.GetValueOrDefault("SpliceHt"), out var h);
         return (Yes(r?.GetValueOrDefault("IsSpliced")), h, r?.GetValueOrDefault("Color") is { Length: > 0 } c ? c : null);
+    }
+
+    /// <summary>A splice story in the words of its line, as ETABS's own .e2k has them (E1.e2k of 2026-12-14: after
+    /// MASTERSTORY or SIMILARTO, SPLICE "Yes" SPLICEHEIGHT 1500), from its row or its line; none for a story not spliced.</summary>
+    public static void SpliceToLine(StructuralModel m, Story s)
+    {
+        var (splice, height, _) = Splice(m, s.Name);
+        Set(s.Extra, "SPLICE", null);
+        Set(s.Extra, "SPLICEHEIGHT", null);
+        if (splice) { Set(s.Extra, "SPLICE", "Yes"); Set(s.Extra, "SPLICEHEIGHT", E2kText.Number(height), quoted: false); }
     }
 
     /// <summary>Keeps each story's splice and colour, by the stories' names now (rows of stories no longer there go).</summary>
@@ -52,6 +67,8 @@ public static class StoryGridOptions
             if (r.Color is { Length: > 0 }) row["Color"] = r.Color;
             return row;
         }).ToList();
+        // The rows now say each story's splice: a line's own words (a story read from a file) give way to them.
+        foreach (var st in m.Stories) { Set(st.Extra, "SPLICE", null); Set(st.Extra, "SPLICEHEIGHT", null); }
         m.DefinitionTables?.Remove(StoryTable);
         if (list.Count > 0) (m.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase))[StoryTable] = list;
         if (m.DefinitionTables is { Count: 0 }) m.DefinitionTables = null;

@@ -158,6 +158,7 @@ public static partial class EdbModel
             PointCoordinates();
             LineConnectivities();
             AreaConnectivities();
+            LinkConnectivities();
             StripObjects();
             TendonObjects();
             Groups();
@@ -166,6 +167,7 @@ public static partial class EdbModel
             LineAssigns();
             FrameHinges();
             AreaAssigns();
+            LinkAssigns();
             TendonAssigns();
             Functions();
             LoadPatterns();
@@ -200,10 +202,37 @@ public static partial class EdbModel
             if (Text(info.Field("Title2")) is { } title2) Line("TITLE2", Q(title2));
             Line("PREFERENCE", "MERGETOL", N(D(Record(s1, 7), 1)));
             var llrf = Record(s1, 31);
-            // 0 is a new model's preference not set yet (00-base, 23.2): the program writes its default, ASCE7-10.
-            var method = I(llrf, 2) switch { 0 or 3 => "ASCE7-10", 12 => "UBC97", var m => "Method" + m };
-            if (I(llrf, 11) == 1) Line("RLLF", "METHOD", Q(method), "USEDEFAULTMIN", Q("YES"));
-            else Line("RLLF", "METHOD", Q(method), "USEDEFAULTMIN", Q("NO"), "MINSINGLE", N(D(llrf, 5)), "MINMULTI", N(D(llrf, 6)));
+            // Field 1 is the method and each method has its own words, as ETABS 23.2's .e2k of tonight's E1-E5 shows them
+            // (2026-12-14): E1 None, E2 User (USERUBC97), E3 Curves, E4 Stories, E5 Code (EdbEdits.Llrf).
+            // 0 is a new model's code not set yet (00-base, 23.2): the program writes its default, ASCE7-10.
+            var code = I(llrf, 2) switch { 0 or 3 => "ASCE7-10", 6 => "Eurocode 1991:2002", 12 => "UBC97", var m => "Method" + m };
+            string[] Mins() => I(llrf, 11) == 1 ? ["USEDEFAULTMIN", Q("YES")] : ["USEDEFAULTMIN", Q("NO"), "MINSINGLE", N(D(llrf, 5)), "MINMULTI", N(D(llrf, 6))];
+            switch (I(llrf, 1))
+            {
+                case 0: Line("RLLF", "METHOD", Q("NONE")); break;
+                case 2: Line(["RLLF", "METHOD", Q("USERUBC97"), "USERR", N(D(llrf, 3)), "USERAMIN", N(D(llrf, 4)), .. Mins()]); break;
+                case 3:
+                    Line(["RLLF", "METHOD", Q("USERCURVES"), .. Mins()]);
+                    var curves = List(llrf, 14);
+                    for (var c = 0; c < Math.Min(I(llrf, 12), curves.Count); c++)
+                    {
+                        var curve = curves[c];
+                        var (areas, factors) = (curve.Items![1].Items ?? [], curve.Items[2].Items ?? []);
+                        for (var p = 0; p < Math.Min(areas.Count, factors.Count); p++)
+                        {
+                            string[] w = ["RLLF", "CURVE", (c + 1).ToString(CultureInfo.InvariantCulture), "CURVEPOINT", (p + 1).ToString(CultureInfo.InvariantCulture), "TRIBAREA", N(areas[p].Double), "REDFACTOR", N(factors[p].Double)];
+                            Line(p == 0 ? [.. w, "DLOVERLL", N(D(curve, 3))] : w);
+                        }
+                    }
+                    break;
+                case 4:
+                    Line("RLLF", "METHOD", Q("USERSTORIES"));
+                    if (llrf.Items![16].Items is [var counts, var reductions])
+                        for (var r = 0; r < Math.Min(I(llrf, 15), Math.Min(counts.Items?.Count ?? 0, reductions.Items?.Count ?? 0)); r++)
+                            Line("RLLF", "NUMSTORY", counts.Items![r].Number.ToString(CultureInfo.InvariantCulture), "REDFACTOR", N(reductions.Items![r].Double));
+                    break;
+                default: Line(["RLLF", "METHOD", Q(code), .. Mins()]); break;
+            }
         }
 
         /// <summary>The stories of the first tower, top first. A story's similar-to is its 1-based place in that list;
@@ -229,6 +258,8 @@ public static partial class EdbModel
                 var similar = (int)I(s, 2);
                 if (master) words.AddRange(["MASTERSTORY", Q("Yes")]);
                 else if (similar > 0 && similar <= all.Count) words.AddRange(["SIMILARTO", Q(all[similar - 1].Field("Name")!.Text)]);
+                // A splice story after them, as ETABS's own E1.e2k (2026-12-14) says it: SPLICE "Yes" SPLICEHEIGHT 1500.
+                if (EdbEdits.StorySplice(s) is (true, var spliceAt)) words.AddRange(["SPLICE", Q("Yes"), "SPLICEHEIGHT", N(spliceAt)]);
                 Line([.. words]);
             }
             stories = all.Select(s => s.Field("Name")!.Text).ToList();
@@ -556,7 +587,32 @@ public static partial class EdbModel
         }
 
         // S_SDSection@5 and S_SDSectionObject@2 fields (V03, V03b of the big test, 2026-12-06).
-        const int SdFrame = 1, SdDesign = 3, SdAngle = 6, SdSteel = 1;
+        const int SdFrame = 1, SdDesign = 3, SdAngle = 6, SdSteel = 1, SdConcrete = 2, SdSolidRectangle = 9;
+
+        /// <summary>
+        /// The SDSECTION lines of a concrete section designer section of solid rectangles, as ETABS 23.2's .e2k wrote FSec1
+        /// (E1 of tonight's captures, 2026-12-14: Copy to SD Section of ConcBm): TYPE "FRAME" DESIGNTYPE "CONCRETE"
+        /// DESIGNCHECK (the frame record's concrete field 16, as its CONCRETESECTION line) NUMSHAPES n ANGLE a, then each
+        /// rectangle: its material (the shape's second material list, which holds the concrete), D (the solid's width
+        /// field) and B (its depth field) and place. Null for a section with any other shape (E2's rebar shape).
+        /// </summary>
+        List<List<string>>? SdConcreteLines(Value f, Value sd, List<Value> shapes)
+        {
+            if (f.Field("Concrete") is not { Items: not null } c) return null;
+            var o = new List<List<string>> { new() { "TYPE", Q("FRAME"), "DESIGNTYPE", Q("CONCRETE"), "DESIGNCHECK", Q(I(c, 16) == 1 ? "DESIGN" : "CHECK"),
+                "NUMSHAPES", shapes.Count.ToString(CultureInfo.InvariantCulture), "ANGLE", N(D(sd, SdAngle)) } };
+            for (var i = 0; i < shapes.Count; i++)
+            {
+                var shape = shapes[i];
+                if (shape is not { Class: "S_SDSectionObject", Format: 2 } || shape.Field("ShapeType")!.Number != SdSolidRectangle || shape.Field("Solid") is not { Class: "S_SDSolidObject" } solid) return null;
+                if ((shape.Field("RebarMaterial")!.Items ?? []) is not [{ Class: "S_SDMaterialModel" } mm]) return null;
+                var mat = Material(I(mm, 0));
+                if (mat.Length == 0) return null;
+                o.Add(["SHAPE", (i + 1).ToString(CultureInfo.InvariantCulture), "MATERIAL", Q(mat), "SHAPETYPE", Q("CONCRETE RECTANGULAR"),
+                    "D", N(solid.Field("Width")!.Double), "B", N(solid.Field("Depth")!.Double), "XC", N(shape.Field("X")!.Double), "YC", N(shape.Field("Y")!.Double)]);
+            }
+            return o;
+        }
 
         /// <summary>
         /// The SDSECTION lines of a frame section of shape 13 (section designer) whose place in the section designer list
@@ -569,9 +625,11 @@ public static partial class EdbModel
             if (f.Field("Shape")!.Number != 13 || I(f, 57) is var at && at < 1) return null;
             var list = List(s2, 4);
             if (at > list.Count || list[(int)at - 1] is not { Class: "S_SDSection", Format: 5 } sd || sd.Field("Name")!.Text != f.Field("Name")!.Text) return null;
-            if (I(sd, SdFrame) != 1 || I(sd, SdDesign) != SdSteel) return null;
+            if (I(sd, SdFrame) != 1) return null;
             var shapes = sd.Field("Shapes")!.Items ?? [];
             if (shapes.Count == 0 || shapes.Count != sd.Field("NumShapes")!.Number) return null;
+            if (I(sd, SdDesign) == SdConcrete) return SdConcreteLines(f, sd, shapes);
+            if (I(sd, SdDesign) != SdSteel) return null;
             var o = new List<List<string>> { new() { "TYPE", Q("FRAME"), "DESIGNTYPE", Q("STEEL"), "NUMSHAPES", shapes.Count.ToString(CultureInfo.InvariantCulture), "ANGLE", N(D(sd, SdAngle)) } };
             for (var i = 0; i < shapes.Count; i++)
             {
@@ -1373,9 +1431,14 @@ public static partial class EdbModel
             foreach (var m in sources)
             {
                 var name = Q(m.Field("Name")!.Text);
-                Line("MASSSOURCE", name, "INCLUDEELEMENTS", YesNo(I(m, 2)), "INCLUDEADDEDMASS", YesNo(I(m, 3)), "INCLUDELOADS", YesNo(I(m, 4)),
-                    "INCLUDEMOVE", YesNo(I(m, 12)), "INCLUDELATERALMASS", YesNo(I(m, 8)), "INCLUDEVERTICALMASS", YesNo(I(m, 9)),
-                    "LUMPATSTORIES", YesNo(I(m, 10)), "ISDEFAULT", YesNo(I(m, 11)));
+                // A moved mass centroid gives its two ratios (fields 13 and 14), and only the default one says ISDEFAULT, as
+                // ETABS 23.2's own text of tonight's E1-E5 (2026-12-14: CPM-MS3 MOVERATIOX 0.031 MOVERATIOY 0.047; E4's
+                // MsSrc2 made default, MsSrc1 then without the word).
+                var words = new List<string> { "MASSSOURCE", name, "INCLUDEELEMENTS", YesNo(I(m, 2)), "INCLUDEADDEDMASS", YesNo(I(m, 3)), "INCLUDELOADS", YesNo(I(m, 4)), "INCLUDEMOVE", YesNo(I(m, 12)) };
+                if (I(m, 12) != 0) words.AddRange(["MOVERATIOX", N(D(m, 13)), "MOVERATIOY", N(D(m, 14))]);
+                words.AddRange(["INCLUDELATERALMASS", YesNo(I(m, 8)), "INCLUDEVERTICALMASS", YesNo(I(m, 9)), "LUMPATSTORIES", YesNo(I(m, 10))]);
+                if (I(m, 11) != 0) words.AddRange(["ISDEFAULT", YesNo(1)]);
+                Line([.. words]);
                 if (I(m, 4) == 0) continue;
                 var which = List(m, 6);
                 var factors = List(m, 7);
