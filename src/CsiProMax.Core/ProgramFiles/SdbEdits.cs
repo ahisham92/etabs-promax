@@ -2894,6 +2894,11 @@ public sealed partial class SdbEdits
     void RemoveJoint(int place)
     {
         var points = List("Points");
+        // A joint in a constraint (a diaphragm's floor joint): no SAP2000 26.3 save shows whether it goes with its objects
+        // or stays with its constraint entry, so it is refused by name. Before, its entry was left naming a joint that was
+        // gone (0.4.115 every-command test on P01: D1_CPM-Roof's joints after the template's objects were deleted).
+        if ((root.Field("ConstraintJoints")?.Items ?? []).Any(x => x.Field("Point")?.Number == place))
+            throw Refused($"deleting joint {points[place - 1].Items![JName].Text}, which is in a constraint, with its objects; no SAP2000 26.3 save shows a constrained joint deleted");
         points.RemoveAt(place - 1);
         Recount("Points");
         void Down(Value? v) { if (v is not null && v.Number > place) v.Number--; }
