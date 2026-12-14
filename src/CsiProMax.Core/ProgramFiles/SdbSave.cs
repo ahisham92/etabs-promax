@@ -1867,7 +1867,9 @@ public static partial class SdbSave
                 // SAP2000 report bug 2, Ehab 2026-12-07).
                 // A Rubber Isolator whose DOFs are all linear is a linear link with type byte 6 (P1, pc-captures/tonight 2026-12-14).
                 var rubberRows = typeRows.Where(x => x.Key.Equals("LINK PROPERTY DEFINITIONS 07 - RUBBER ISOLATOR", StringComparison.OrdinalIgnoreCase)).Select(x => x.x).ToList();
-                var linearRubber = S(r, "LinkType") == "Rubber Isolator" && typeRows.Count == rubberRows.Count && rubberRows.All(x => !Yes(x, "NonLinear"));
+                var linearRubber = S(r, "LinkType") == "Rubber Isolator" && typeRows.Count == rubberRows.Count && rubberRows.All(x => !Yes(x, "NonLinear") || S(x, "DOF") is "U2" or "U3");
+                // A nonlinear U2 or U3 of a Rubber Isolator (P7, pc-captures/sap-forms 2026-12-14: CPM-SLRUB2, CPM-SLRUB3).
+                var rubberNl = linearRubber ? rubberRows.Where(x => Yes(x, "NonLinear")).Select(x => (S(x, "DOF") == "U2" ? 1 : 2, D(x, "TransK"), D(x, "TransYield"), D(x, "Ratio"))).ToArray() : [];
                 if (S(r, "LinkType") != "Linear" && !linearRubber)
                 {
                     foreach (var (t, x) in typeRows) Handled(t, x);
@@ -1895,7 +1897,7 @@ public static partial class SdbSave
                 // Total mass and weight (P1: CPM-SLLIN 0.5 and 4.9, SdbEdits.LinkMassWeight).
                 double Num(string k) => S(general, k) is { Length: > 0 } v && double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var x) ? x : 0;
                 var (linkMass, linkWeight) = (Num("Mass"), Num("Weight"));
-                Do($"add {(linearRubber ? "rubber isolator" : "linear")} link property {name}", e => e.AddLinearLink(name, on, fixedDof, ke, ce, S(general, "Color") is { Length: > 0 } lc ? Color(lc) : 8421504, linkType, linkMass, linkWeight));
+                Do($"add {(linearRubber ? "rubber isolator" : "linear")} link property {name}", e => e.AddLinearLink(name, on, fixedDof, ke, ce, S(general, "Color") is { Length: > 0 } lc ? Color(lc) : 8421504, linkType, linkMass, linkWeight, rubberNl));
             }
             foreach (var (name, old) in a.Where(kv => !ByKey(now, "LINK PROPERTY DEFINITIONS 01 - GENERAL", "Link").ContainsKey(kv.Key)))
             {

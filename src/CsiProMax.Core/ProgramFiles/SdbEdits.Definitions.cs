@@ -289,8 +289,11 @@ public sealed partial class SdbEdits
     /// last linear link, or SAP2000's own z004 record when the model has none, with the name, the 6x6 stiffness and damping
     /// upper triangles (by rows: U1 at 0, U2 at 2, U3 at 5, R1 at 9, R2 at 14, R3 at 20), the DOFs used and the colour
     /// set. Fixed DOFs were not in the saves and are refused by name.</summary>
-    public void AddLinearLink(string name, bool[] dofs, bool[] fixedDofs, double[] stiffness, double[] damping, long color, byte type = 1, double mass = 0, double weight = 0)
+    public void AddLinearLink(string name, bool[] dofs, bool[] fixedDofs, double[] stiffness, double[] damping, long color, byte type = 1, double mass = 0, double weight = 0,
+        (int Dof, double K, double Yield, double Ratio)[]? rubberNonlinear = null)
     {
+        if (rubberNonlinear is { Length: > 0 } && (type != 6 || rubberNonlinear.Any(n => n.Dof is not (1 or 2))))
+            throw Refused($"link property {name}'s nonlinear DOFs; only a Rubber Isolator's U2 and U3 were in the saves (P7)");
         if (fixedDofs.Any(f => f)) throw Refused($"link property {name} with a fixed DOF; only DOFs with stiffness were in the saves");
         Unlocked();
         var list = List("LinkProperties", create: true);
@@ -330,6 +333,21 @@ public sealed partial class SdbEdits
                 }
             link.Items[3].Bytes = raw;
         }
+        // A Rubber Isolator's nonlinear U2 or U3 (P7, pc-captures/sap-forms 2026-12-14: CPM-SLRUB2 U2 and CPM-SLRUB3 U3):
+        // the DOF's flag in the list after the DOFs used, its stiffness in the third list after the notes (bytes 176 on,
+        // U1 to R3), and its yield strength and post yield stiffness ratio in the list of 30 after the damping, at
+        // [U2 yield, U3 yield, U2 ratio, U3 ratio].
+        foreach (var (dof, nk, yield, ratio) in rubberNonlinear ?? [])
+        {
+            link.Field("Fixed")!.Items![dof].Number = 1;
+            var a = Written(link.Items![3]).ToArray();
+            BitConverter.TryWriteBytes(a.AsSpan(LinkNonlinearKAt + 8 * dof), nk);
+            link.Items[3].Bytes = a;
+            var b = Written(link.Items![6]).ToArray();
+            BitConverter.TryWriteBytes(b.AsSpan(LinkB30At + 8 * (dof - 1)), yield);
+            BitConverter.TryWriteBytes(b.AsSpan(LinkB30At + 8 * (dof + 1)), ratio);
+            link.Items[6].Bytes = b;
+        }
         list.Add(link);
         Recount("LinkProperties");
     }
@@ -359,7 +377,15 @@ public sealed partial class SdbEdits
 
     /// <summary>A nonlinear type's effective stiffness and damping, U1 to R3, in the bytes after the notes (P1: CPM-SLRUB
     /// 1111, 222, 223 and 0, 0.011, 0.012; CPM-SLDMP 777 and 5.5), each a list of six (01 06000000) starting 5 bytes before.</summary>
-    internal const int LinkEffectiveKAt = 70, LinkEffectiveCAt = 123;
+    internal const int LinkEffectiveKAt = 70, LinkEffectiveCAt = 123, LinkNonlinearKAt = 176, LinkB30At = 5;
+
+    /// <summary>A Rubber Isolator's nonlinear U2 or U3 (P7: CPM-SLRUB2, CPM-SLRUB3): null when the DOF is linear.</summary>
+    public static (double K, double Yield, double Ratio)? RubberNonlinear(Value link, int dof)
+    {
+        if (dof is not (1 or 2) || LinkTypeByte(link) != 6 || link.Field("Fixed")!.Items![dof].Number == 0) return null;
+        var a = Written(link.Items![3]); var b = Written(link.Items![6]);
+        return (BitConverter.ToDouble(a, LinkNonlinearKAt + 8 * dof), BitConverter.ToDouble(b, LinkB30At + 8 * (dof - 1)), BitConverter.ToDouble(b, LinkB30At + 8 * (dof + 1)));
+    }
 
     public static (double K, double C) LinkEffective(Value link, int dof) => Written(link.Items![3]) is { Length: > LinkEffectiveCAt + 48 } b
         ? (BitConverter.ToDouble(b, LinkEffectiveKAt + 8 * dof), BitConverter.ToDouble(b, LinkEffectiveCAt + 8 * dof)) : (0, 0);
@@ -380,11 +406,15 @@ public sealed partial class SdbEdits
                 mine[0] = Written(t.Items![f])[0];
                 Array.Clear(mine, LinkEffectiveKAt, 48);
                 Array.Clear(mine, LinkEffectiveCAt, 48);
+                Array.Clear(mine, LinkNonlinearKAt, 48);
             }
+            if (f == 6 && LinkTypeByte(link) == 6 && mine.Length >= LinkB30At + 32) Array.Clear(mine, LinkB30At, 32); // nonlinear U2/U3 yield and ratio (P7)
             if (f == 3 && mine.Length >= LinkWeightAt + 8) { Array.Clear(mine, LinkMassAt, 8); Array.Clear(mine, LinkWeightAt, 8); } // mass and weight are read on their own
             if (!mine.AsSpan().SequenceEqual(Written(t.Items![f]))) return false;
         }
-        if (link.Field("Fixed")!.Items!.Any(v => v.Number != 0) || link.Field("Nonlinear")!.Items!.Any(v => v.Number != 0)) return false;
+        // The list after the DOFs used is a Rubber Isolator's nonlinear U2/U3 flags (P7); any other one is not learnt.
+        var rubber = LinkTypeByte(link) == 6;
+        if (link.Field("Fixed")!.Items!.Select((v, i) => (v, i)).Any(x => x.v.Number != 0 && !(rubber && x.i is 1 or 2)) || link.Field("Nonlinear")!.Items!.Any(v => v.Number != 0)) return false;
         int[] diagonal = [0, 2, 5, 9, 14, 20];
         for (var i = 0; i < 21; i++)
             if (!diagonal.Contains(i) && (link.Field("Stiffness")!.Items![i].Double != 0 || link.Field("Damping")!.Items![i].Double != 0)) return false;

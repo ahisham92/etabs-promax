@@ -887,12 +887,19 @@ public static class SdbModel
                     Add(r, "Link", name, from + ".Name");
                     Add(r, "DOF", dofs[d], from + ".Dofs");
                     Add(r, "Fixed", "No", from + ".Fixed");
-                    if (rubber) Add(r, "NonLinear", "No", from + ".Nonlinear");
+                    var nl = SdbEdits.RubberNonlinear(l, d);
+                    if (rubber) Add(r, "NonLinear", nl is null ? "No" : "Yes", from + ".Fixed (the list after the DOFs used: nonlinear U2/U3, P7)");
                     var t = d < 3 ? "Trans" : "Rot";
                     var (ke, ce) = rubber ? SdbEdits.LinkEffective(l, d) : (k[diagonal[d]].Double, c[diagonal[d]].Double);
                     Add(r, t + "KE", N(ke), rubber ? $"{from}.3 effective stiffness [{d}] (P1)" : $"{from}.Stiffness[{diagonal[d]}]");
                     Add(r, t + "CE", N(ce), rubber ? $"{from}.3 effective damping [{d}] (P1)" : $"{from}.Damping[{diagonal[d]}]");
                     if (d is 1 or 2) Add(r, "DJ", "0", "fixed (plain linear link)");
+                    if (nl is { } n)
+                    {
+                        Add(r, "TransK", N(n.K), $"{from}.3 nonlinear stiffness [{d}] (P7)");
+                        Add(r, "TransYield", N(n.Yield), $"{from}.6 list of 30 [{d - 1}] (P7)");
+                        Add(r, "Ratio", N(n.Ratio), $"{from}.6 list of 30 [{d + 1}] (P7)");
+                    }
                 }
             }
         }
