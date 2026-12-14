@@ -592,7 +592,8 @@ public static class SlabDefs
             var ow = Rows(m, StripOverwrites, "SLABSTRIPDESIGNOVERWRITES").FirstOrDefault(o => Is(o, key.Name, key.Story));
             var layer = ow is null ? Guess(key.Name) : Value(ow, "LAYER") ?? Guess(key.Name);
             list.Add(new Strip(key.Name, key.Story, layer, plan, wl, wr,
-                ow is null ? "Column" : Value(ow, "DESIGNTYPE") ?? "Column",
+                // No DESIGNTYPE word with DESIGN "No" is No Design (ETABS 23.2's S1, CPM-SA, 2026-12-14).
+                ow is null ? "Column" : Value(ow, "DESIGNTYPE") ?? (string.Equals(Value(ow, "DESIGN"), "No", StringComparison.OrdinalIgnoreCase) ? "No Design" : "Column"),
                 ow is null || !string.Equals(Value(ow, "DESIGN"), "No", StringComparison.OrdinalIgnoreCase),
                 ow is not null && string.Equals(Value(ow, "IGNOREPT"), "Yes", StringComparison.OrdinalIgnoreCase),
                 ow is null ? "" : Value(ow, "REBARMAT") ?? "", ow is null ? 1 : D(ow, "RLLF", 1)));
@@ -643,7 +644,13 @@ public static class SlabDefs
         }
         g.InsertRange(gAt >= 0 && gAt <= g.Count ? gAt : g.Count, rows);
         var rebar = rebarMaterial.Length > 0 ? rebarMaterial : m.Materials.FirstOrDefault(x => x.Type.Equals("Rebar", StringComparison.OrdinalIgnoreCase))?.Name ?? "";
-        var ow = new List<string> { "SLABSTRIPDESIGNOVERWRITES", Quote(name), Quote(story), "LAYER", Quote(layer), "DESIGNTYPE", Quote(designType), "RLLF", N(llrf), "DESIGN", Quote(design ? "Yes" : "No") };
+        // No Design is a strip not designed whose line has no DESIGNTYPE word: ETABS 23.2 wrote CPM-SA (sent No Design,
+        // Design No) as LAYER "A" RLLF 1 DESIGN "No" REBARMAT (S1, 2026-12-14).
+        var noDesign = designType == "No Design";
+        if (noDesign) design = false;
+        var ow = new List<string> { "SLABSTRIPDESIGNOVERWRITES", Quote(name), Quote(story), "LAYER", Quote(layer) };
+        if (!noDesign) ow.AddRange(["DESIGNTYPE", Quote(designType)]);
+        ow.AddRange(["RLLF", N(llrf), "DESIGN", Quote(design ? "Yes" : "No")]);
         // A strip not designed has no IGNOREPT word: ETABS 23.2 wrote CPM-ST3 (Design No, Ignore PT Yes) as DESIGN "No"
         // and REBARMAT next (tonight's E2, 2026-12-14).
         if (design) ow.AddRange(["IGNOREPT", Quote(ignorePT ? "Yes" : "No")]);
