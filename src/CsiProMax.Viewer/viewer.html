@@ -4952,7 +4952,7 @@ function etrTableViewer(list, opt) {
     <div class="etrTVf"><span>Record:</span><button id="tvF">&lt;&lt;</button><button id="tvP">&lt;</button><input id="tvN" value="1"><button id="tvX">&gt;</button><button id="tvL">&gt;&gt;</button><span id="tvOf"></span><span></span><button id="tvAdd">Add Tables...</button><button id="tvDone">Done</button></div></div>`, [], {width: 900, float: true});
   const ROWH = 22;
   const show = () => {
-    const t = all[cur], f = etrFormatOf(t), cols = f.order.filter(i => f.visible[i]);
+    const t = all[cur], f = etrFormatOf(t), cols = f.order.filter(i => f.visible[i] && !etoGuidHidden(t.fields[i]));
     rows = etrRowsOf(t, opt); d.querySelector(".dt b").textContent = cur;
     q(d, "#tvHid").textContent = `Hidden Columns:  ${cols.length < t.fields.length ? "Yes" : "No"}`;
     const srt = f.sort.filter(s => s.field); q(d, "#tvSort").textContent = `Sort:  ${srt.length ? srt.map(s => s.field + (s.desc ? " (Descending)" : "")).join(", ") : "None"}`;
@@ -4962,7 +4962,7 @@ function etrTableViewer(list, opt) {
     q(d, "#tvOf").textContent = "of " + rows.length; paint();
   };
   const paint = () => {
-    const t = all[cur], f = etrFormatOf(t), cols = f.order.filter(i => f.visible[i]), g = q(d, "#tvG"), body = g.querySelector("tbody"); if (!body) return;
+    const t = all[cur], f = etrFormatOf(t), cols = f.order.filter(i => f.visible[i] && !etoGuidHidden(t.fields[i])), g = q(d, "#tvG"), body = g.querySelector("tbody"); if (!body) return;
     const first = Math.max(0, Math.floor(g.scrollTop / ROWH) - 5), last = Math.min(rows.length, first + Math.ceil((g.clientHeight || 400) / ROWH) + 12);
     g.querySelector(".pad").style.height = Math.max(0, (rows.length - last) * ROWH) + "px";
     body.innerHTML = (first ? `<tr style="height:${first * ROWH}px"><td colspan="${cols.length + 1}"></td></tr>` : "") + rows.slice(first, last).map((r, k) => `<tr data-r="${first + k}" class="${first + k === at ? "on" : ""}"><td class="rs">${first + k === at ? "&#9654;" : ""}</td>${cols.map(i => `<td style="text-align:${f.align[i].toLowerCase()}">${esc(r[i] ?? "")}</td>`).join("")}</tr>`).join("");
@@ -4978,9 +4978,9 @@ function etrTableViewer(list, opt) {
   q(d, "#tvDone").onclick = () => d.close();
   const add = () => { d.close(); etrChooseTables(); };
   q(d, "#tvAdd").onclick = add;
-  const text = names => names.map(n => { const t = all[n], f = etrFormatOf(t), cols = f.order.filter(i => f.visible[i]), rs = etrRowsOf(t, opt); return `TABLE:  "${n}"${prn.filterAfter && f.filterType !== "None" ? "\n" + q(d, "#tvFilt").textContent : ""}\n` + [cols.map(i => t.fields[i]).join("\t"), ...rs.map(r => cols.map(i => r[i] ?? "").join("\t"))].join("\n"); }).join("\n\n");
+  const text = names => names.map(n => { const t = all[n], f = etrFormatOf(t), cols = f.order.filter(i => f.visible[i] && !etoGuidHidden(t.fields[i])), rs = etrRowsOf(t, opt); return `TABLE:  "${n}"${prn.filterAfter && f.filterType !== "None" ? "\n" + q(d, "#tvFilt").textContent : ""}\n` + [cols.map(i => t.fields[i]).join("\t"), ...rs.map(r => cols.map(i => r[i] ?? "").join("\t"))].join("\n"); }).join("\n\n");
   const save = (body, name, type) => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([body], {type})); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); };
-  const csv = n => { const t = all[n], f = etrFormatOf(t), cols = f.order.filter(i => f.visible[i]); return [cols.map(i => t.fields[i]), ...etrRowsOf(t, opt).map(r => cols.map(i => r[i] ?? ""))].map(r => r.map(v => /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : v).join(",")).join("\r\n"); };
+  const csv = n => { const t = all[n], f = etrFormatOf(t), cols = f.order.filter(i => f.visible[i] && !etoGuidHidden(t.fields[i])); return [cols.map(i => t.fields[i]), ...etrRowsOf(t, opt).map(r => cols.map(i => r[i] ?? ""))].map(r => r.map(v => /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : v).join(",")).join("\r\n"); };
   const model = ((P.manifest || {}).model || "model").replace(/[\\/:*?"<>|]/g, "-"), fileOf = n => n.replace(/[\\/:*?"<>|]/g, "-");
   const exportTo = names => [["To Excel", () => names.forEach(n => save(csv(n), `${model} - ${fileOf(n)}.csv`, "text/csv"))], ["To Text File", () => save(text(names), `${model} - ${names.length > 1 ? "Tables" : fileOf(names[0])}.txt`, "text/plain")]]; // UNVERIFIED: the submenu items (picture asked for)
   const display = names => [["As Text", () => { const w = window.open(""); if (w) { w.document.write(`<pre>${esc(text(names))}</pre>`); w.document.close(); } }]]; // UNVERIFIED
@@ -9749,7 +9749,7 @@ function etoOptionsMenu(engine) {
   if (!eto.misc) etoMiscLoad();
   const t = k => ["eto:t:" + k];
   return [["Display Units...", "u:form", "Ctrl+U"],
-    ["Database", [["Set Current Format File Source...", "m:eto:formatSource"], ["Edit Format File...", "m:eto:formatEdit"], 0, ["Write Table and Field Keys To XML File...", "m:eto:keysXml"], ["Set Table and Field Names...", "m:eto:names"], 0, ["Documentation to Word...", "m:eto:word"]]], 0,
+    ["Database", [["Set Current Format File Source...", "m:eto:formatSource"], ["Edit Format File...", "m:eto:formatEdit"], 0, ["Write Table and Field Keys To XML File...", "m:eto:keysXml"], ["Set Table and Field Names...", "m:eto:names"], 0, ["Hide GUIDs for Table Displays...", "eto:guids"], 0, ["Documentation to Word...", "m:eto:word"]]], 0,
     ["Tolerances...", "m:eto:tolerances"], 0, ["Arrange Windows...", "eto:arrange"], 0,
     ["Graphics Preferences...", "m:eto:graphics"], ["Architectural Plan Options...", "m:eto:archPlan", "", true],
     ["Graphics Colors", [["Display...", "m:eto:colorsDisplay"], ["Output...", "m:eto:colorsOutput"]]],
@@ -9760,10 +9760,12 @@ function etoOptionsMenu(engine) {
     ["Customize Toolbars", "eto:customize"], ["Reset Default Toolbars", "eto:resetToolbars"], 0, ["Show Crosshairs", ...t("Crosshairs")], 0, ["Show Model Explorer", "explorer"], 0,
     ["Engine Extras", engine || []]];
 }
+const etoGuidHidden = field => !!(typeof etoLocal !== "undefined" && etoLocal.hideGuids) && /^GUID$/i.test(String(field));
 function etoTicked(a) {
   if (a.startsWith("eto:t:")) return etoMisc(a.slice(6));
   if (a === "eto:std") return true;
   if (a === "eto:towers") return !!etoLocal.towers;
+  if (a === "eto:guids") return !!etoLocal.hideGuids;
   return false;
 }
 async function etoAct(a) {
@@ -9777,6 +9779,9 @@ async function etoAct(a) {
   switch (a) {
     case "arrange": { const n = typeof layout === "number" ? layout : 1; const b = document.querySelector(`[data-lay="${n}"]`); if (b) b.click(); panes.forEach(p => fit(p)); return hmSay("Windows arranged."); }
     case "std": return hmSay("Standard Graphics is the graphics mode.");
+    // Options > Database > Hide GUIDs for Table Displays (ETABS 23.2 Ultimate, Options/database-hide-guids-ticked, 2026-12-14):
+    // a tick, no form; ticked, the table displays leave out their GUID columns.
+    case "guids": etoLocal.hideGuids = !etoLocal.hideGuids; etoSave(); return hmSay(etoLocal.hideGuids ? "GUIDs are hidden in table displays." : "GUIDs are shown in table displays.");
     case "towers": etoLocal.towers = !etoLocal.towers; etoSave(); return hmSay(etoLocal.towers ? "Multiple towers allowed." : "Multiple towers not allowed.");
     case "saveDefaults": {
       const keep = {}; for (const t of ["Preferences - Graphics", "Preferences - Tolerance", "Options - Colors - Display", "Options - Colors - Output", "Miscellaneous Options"]) keep[t] = await etoItems(t);

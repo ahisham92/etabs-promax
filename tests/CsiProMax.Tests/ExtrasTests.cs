@@ -263,6 +263,13 @@ static class ExtrasTests
                 "[\"No\", \"Rebar Ties\", \"Stud Rails\"]", "Reinforcement Spacing", "hmRun(\"set_punching_overwrite\", {point: p.point, story: p.story", "case \"resetPunching\":" })
                 Check(html.Contains(part), "the punching overwrites form lacks " + part);
         });
+        yield return ("extras: Options > Database > Hide GUIDs for Table Displays is ETABS 23.2 Ultimate's tick (2026-12-14): ticked, the table displays leave out their GUID columns", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            foreach (var part in new[] { "[\"Hide GUIDs for Table Displays...\", \"eto:guids\"]", "if (a === \"eto:guids\") return !!etoLocal.hideGuids;", "case \"guids\": etoLocal.hideGuids = !etoLocal.hideGuids;",
+                "/^GUID$/i.test(String(field))", "cols = f.order.filter(i => f.visible[i] && !etoGuidHidden(t.fields[i]))" })
+                Check(html.Contains(part), "Hide GUIDs lacks " + part);
+        });
         yield return ("extras: Section Designer's Moment-Curvature Curve opens ETABS 23.2's Moment Curvature Plot (SD 124-127) and shows no Engine values", () =>
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
