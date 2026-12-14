@@ -788,7 +788,7 @@ public static partial class EdbSave
     /// and analysed. New beams and floors, their deletes, groups and slab properties came from its one-change saves.</summary>
     public static bool Safe20Writes(string what) => Safe20ProvenStep.IsMatch(what);
     static readonly System.Text.RegularExpressions.Regex Safe20ProvenStep = new(
-        @"^(add concrete |add frame section |section .+: rebar$|add load pattern |add linear add combination |add linear static case |add point spring |add area spring |add slab property |add group |delete frame |delete area )"
+        @"^(add concrete |add frame section |section .+: rebar$|add load pattern |add (linear add|envelope|absolute add|SRSS) combination |add linear static case |add point spring |add area spring |add slab property |add group |delete frame |delete area )"
         + @"|^joint .+: (pinned|fixed)$|: force in |^area .+: property |^frame .+: section |^area .+: -?[0-9][0-9.eE+-]* in |^frame .+: (-?[0-9][0-9.eE+-]*|(UNIFF|TRAPF) GRAV) in "
         + @"|^new beam .+ at .+: [^()]+( \(with its new joints\))?$|^new area .+ at .+: floor [^()]+ \(with its new corner joints\)$"
         + @"|^add strip |^move point .+, beam .+ relabelled |^move column .+ top at .+, now brace |^relabel [0-9]+ frames and [0-9]+ areas$|^remove the loads in pattern |^delete load (pattern|case) |^new frame .+: (release|modifiers) |^area .+: area spring |^joint .+: point spring |^(area|frame) .+: modifiers |^frame .+: release |^area .+: temperature |^delete combination |^slab property .+ thickness "
@@ -947,12 +947,14 @@ public static partial class EdbSave
             var loads = new List<(string, bool, double)>();
             var ok = true;
             var envelope = false;
+            var kind = EdbEdits.LinearAddCombo;
             foreach (var l in c.Lines)
             {
                 if (E2kText.Value(l, "TYPE") is { } type)
                 {
-                    envelope = type.Equals("Envelope", StringComparison.OrdinalIgnoreCase);
-                    ok &= (envelope || type.Equals("Linear Add", StringComparison.OrdinalIgnoreCase)) && (l.Count == 2 || l.Count == 4 && l[2] == "NOTES");
+                    kind = type.ToLowerInvariant() switch { "linear add" => EdbEdits.LinearAddCombo, "envelope" => EdbEdits.EnvelopeCombo, "absolute add" => EdbEdits.AbsoluteAddCombo, "srss" => EdbEdits.SrssCombo, _ => -1 };
+                    envelope = kind == EdbEdits.EnvelopeCombo;
+                    ok &= kind >= 0 && (l.Count == 2 || l.Count == 4 && l[2] == "NOTES");
                     continue;
                 }
                 var combo = E2kText.Value(l, "LOADCOMBO");
@@ -964,10 +966,11 @@ public static partial class EdbSave
             // Nonlinear Cases, every-button test 2026-12-06): it holds only that new case, so the case plan below makes both.
             if (loads is [(var only, false, 1.0)] && was.LoadCases.All(x => x.Name != only) && now.LoadCases.Find(x => x.Name == only) is { } nl
                 && AnalysisDefs.ReadCase(nl).Type == "Nonlinear Static" && NotesOf(c) is null && !c.Auto) continue;
-            var (cn, notes, auto) = (c.Name, NotesOf(c), c.Auto);
-            Do($"add {(envelope ? "envelope" : "linear add")} combination {cn}{(auto ? " (default design)" : "")}", e =>
+            var (cn, notes, auto, ct) = (c.Name, NotesOf(c), c.Auto, kind);
+            var word = ct switch { EdbEdits.EnvelopeCombo => "envelope", EdbEdits.AbsoluteAddCombo => "absolute add", EdbEdits.SrssCombo => "SRSS", _ => "linear add" };
+            Do($"add {word} combination {cn}{(auto ? " (default design)" : "")}", e =>
             {
-                e.AddCombination(cn, loads, envelope);
+                e.AddCombination(cn, loads, ct);
                 if (notes is not null) e.SetCombinationNotes(cn, notes);
                 if (auto) e.SetCombinationAuto(cn, true);
             });
