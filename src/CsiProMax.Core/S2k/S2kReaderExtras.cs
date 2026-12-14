@@ -127,7 +127,8 @@ public static partial class S2kReader
         Dictionary<string, Xyz> joints, Func<string, string> jointAt, List<string> notes)
     {
         // Diaphragms are read with the floors; every other type is a constraint of its own.
-        var assigned = use("JOINT CONSTRAINT ASSIGNMENTS").Where(r => !S(r, "Type").Equals("Diaphragm", StringComparison.OrdinalIgnoreCase)).ToList();
+        var typeOf = ConstraintTypeOf(use);
+        var assigned = use("JOINT CONSTRAINT ASSIGNMENTS").Where(r => !typeOf(r).Equals("Diaphragm", StringComparison.OrdinalIgnoreCase)).ToList();
         foreach (var type in ExtrasDefs.ConstraintTypes.Where(x => x != "Diaphragm"))
         {
             foreach (var r in use("CONSTRAINT DEFINITIONS - " + type.ToUpperInvariant()))

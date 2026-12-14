@@ -82,6 +82,11 @@ static class ExtrasTests
             Check(t["CONSTRAINT DEFINITIONS - WELD"].Single()["Tolerance"] == "0.01", "the weld's tolerance");
             Check(t["CONSTRAINT DEFINITIONS - LOCAL"].Single().ContainsKey("U1") && !t["CONSTRAINT DEFINITIONS - LOCAL"].Single().ContainsKey("CoordSys"), "the local constraint in local axes");
             Check(t["JOINT CONSTRAINT ASSIGNMENTS"].Count(r => r["Constraint"] == "C-Body") == 2, "its two joints");
+            // As SAP2000 24 exports the table: Joint and Constraint only. SAP2000 24 refused rows with a Type field and aborted
+            // the Modeler's .s2k (gap S8, 0.4.114 rerun, Ehab 2026-12-13); the reader finds the type by its definition table.
+            Check(t["JOINT CONSTRAINT ASSIGNMENTS"].All(r => !r.ContainsKey("Type")), "no Type field in Joint Constraint Assignments (SAP2000 24 refuses it)");
+            var reread = CsiProMax.S2k.S2kReader.Read(S2kWriter.Write(link.Model, "a.s2k").Text, "Extras").Model;
+            Check(reread.Extras!.Constraints.Single(c => c.Name == "C-Body").Joints.Count == 2 && reread.Diaphragms.Count >= 1, "read back without a Type field: the body's two joints and the floors' diaphragm");
             Check(t["CONSTRAINT DEFINITIONS - DIAPHRAGM"].Count >= 2, "the floors' diaphragms and the one defined, in one table");
             var e2kAfter = E2kWriter.Write(link.Model);
             E2kWriter.SavedAt = null;

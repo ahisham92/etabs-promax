@@ -496,7 +496,10 @@ public static class S2kWriter
         var constraintJoints = new List<IReadOnlyList<(string, string)>>();
         void Def(string type, IReadOnlyList<(string, string)> row) { if (!constraintDefs.TryGetValue(type, out var l)) constraintDefs[type] = l = []; l.Add(row); }
         foreach (var k in diaphragms.Keys) Def("Diaphragm", Row(("Name", k), ("CoordSys", "GLOBAL"), ("Axis", "Z"), ("MultiLevel", "No")));
-        constraintJoints.AddRange(diaphragms.SelectMany(d => d.Value.Select(j => Row(("Joint", j), ("Constraint", d.Key), ("Type", "Diaphragm")))));
+        // Joint and Constraint only, as SAP2000 24 exports the table: SAP2000 24 refused every row with a Type field and
+        // aborted the Modeler's .s2k after 20 such errors (gap S8 of the 0.4.114 rerun on Ehab's PC, 2026-12-13). The
+        // file says Version 24.0.0, and the reader finds the type by the constraint's definition table.
+        constraintJoints.AddRange(diaphragms.SelectMany(d => d.Value.Select(j => Row(("Joint", j), ("Constraint", d.Key)))));
         foreach (var c in m.Extras?.Constraints ?? [])
         {
             var row = new List<(string, string)> { ("Name", c.Name) };
@@ -512,7 +515,7 @@ public static class S2kWriter
                 var jat = j.LastIndexOf('@');
                 var story = jat > 0 ? m.StoryIndex(j[(jat + 1)..]) : -1;
                 if (story < 0 || !points.TryGetValue(j[..jat], out var jp)) { notes.Add($"The constraint {c.Name} names the joint {j}, which is not in the model; left out."); continue; }
-                constraintJoints.Add(Row(("Joint", Joint(Physical.At(m, jp, story))), ("Constraint", c.Name), ("Type", c.Type)));
+                constraintJoints.Add(Row(("Joint", Joint(Physical.At(m, jp, story))), ("Constraint", c.Name)));
             }
         }
         foreach (var (type, rows) in constraintDefs) Add(tables, "CONSTRAINT DEFINITIONS - " + type.ToUpperInvariant(), rows);
