@@ -1995,6 +1995,39 @@ public sealed partial class SdbEdits
         Append("JointForceLoads", r, "Point", place, "a joint force", atEnd: true);
     }
 
+    /// <summary>A joint ground displacement in the global system, as PointObj.SetLoadDispl does (P1, pc-captures/tonight
+    /// 2026-12-14: joint 52 DEAD U3 -0.01): the six values, and the eight bytes after them as the save had them.</summary>
+    public void AddJointGroundDisplacement(string joint, string pattern, double[] values)
+    {
+        if (values.Length != 6) throw new ArgumentException("A ground displacement is six values: U1 U2 U3 R1 R2 R3.");
+        Unlocked();
+        var r = Blank("TYJGDLoad", 1);
+        r.Items![0].Number = 1;
+        var place = PointPlace(joint);
+        r.Field("Point")!.Number = place;
+        r.Field("Pattern")!.Number = PatternPlace1(pattern);
+        SetDoubles(r.Field("Values")!, values);
+        r.Items[^1].Bytes = [1, 0, 0, 0, 0, 0, 0, 0];
+        Append("JointGroundDisplacements", r, "Point", place, "a joint ground displacement");
+    }
+
+    /// <summary>A frame gravity load in the global system, as FrameObj.SetLoadGravity does (P1: frame 213 DEAD,
+    /// MultiplierZ -1): the system field 1 and the next int 0, as the save had them.</summary>
+    public void AddFrameGravity(string frame, string pattern, double x, double y, double z)
+    {
+        Unlocked();
+        var r = Blank("TYGLoad", 1);
+        r.Items![0].Number = 1;
+        var place = FramePlace(frame);
+        r.Field("Frame")!.Number = place;
+        r.Field("Pattern")!.Number = PatternPlace1(pattern);
+        r.Field("CoordSys")!.Number = 1;
+        SetDouble(r.Field("X")!, x);
+        SetDouble(r.Field("Y")!, y);
+        SetDouble(r.Field("Z")!, z);
+        Append("FrameGravityLoads", r, "Frame", place, "a frame gravity load");
+    }
+
     /// <summary>The joint force record of a joint in a pattern, in the global system, with these six values (as the file's
     /// table gives them), or a refusal naming it.</summary>
     Value JointForce(string joint, string pattern, double[] was)
@@ -2858,6 +2891,9 @@ public sealed partial class SdbEdits
         var frames = List("Frames");
         var frame = Find(frames, FName, name, "frame", "S_LINEOBJECTS", 4);
         var place = frames.IndexOf(frame) + 1;
+        // Gravity loads name their frame by place; no save shows one renumbered or deleted with its frame.
+        if ((root.Field("FrameGravityLoads")?.Items ?? []).Any(r => r.Field("Frame")?.Number >= place))
+            throw Refused($"deleting frame {name} at or before a frame with a gravity load; no SAP2000 26.3 save shows those renumbered");
         var hinges = HingeList();
         if (hinges.Count != frames.Count) throw NoTemplate("a hinge assignment for every frame");
         var ends = new[] { frame.Items![FJointI].Number, frame.Items[FJointJ].Number };
@@ -2942,6 +2978,7 @@ public sealed partial class SdbEdits
             if (restraints.Count == 0) { rl.Items = null; rl.Rows = rl.Columns = 0; } else Count(rl);
         }
         foreach (var r in root.Field("JointForceLoads")?.Items ?? []) Down(r.Field("Point"));
+        foreach (var r in root.Field("JointGroundDisplacements")?.Items ?? []) Down(r.Field("Point"));
         foreach (var g in root.Field("Groups")?.Items ?? [])
             if (g.Items?[GroupObjects(JointObject)].Items is [var n, { Items: { } l } holder])
             {
@@ -3432,7 +3469,7 @@ public sealed partial class SdbEdits
             }
         }
         foreach (var list in new[] { "LoadCases", "FrameDistributedLoads", "AreaUniformLoads" }) if (root.Field(list) is { } l) Collect(l);
-        foreach (var l in root.Field("JointForceLoads")?.Items ?? [])
+        foreach (var l in new[] { "JointForceLoads", "JointGroundDisplacements", "FrameGravityLoads" }.SelectMany(n => root.Field(n)?.Items ?? []))
             if (l.Field("Pattern") is { Kind: Kind.Int32 } f) places.Add(f);
         foreach (var (list, at) in new[] { ("FramePointLoads", 1), ("FrameTemperatureLoads", 2) })
             foreach (var l in root.Field(list)?.Items ?? [])
@@ -3491,7 +3528,7 @@ public sealed partial class SdbEdits
         }
         foreach (var list in new[] { "LoadCases", "FrameDistributedLoads", "AreaUniformLoads" }) if (root.Field(list) is { } l) Renumber(l);
         // Joint forces name their pattern in "Pattern"; frame point loads in their 2nd field, temperature loads in their 3rd.
-        foreach (var l in root.Field("JointForceLoads")?.Items ?? [])
+        foreach (var l in new[] { "JointForceLoads", "JointGroundDisplacements", "FrameGravityLoads" }.SelectMany(n => root.Field(n)?.Items ?? []))
             if (l.Field("Pattern") is { Kind: Kind.Int32 } f && f.Number >= 2) f.Number++;
         foreach (var (list, at) in new[] { ("FramePointLoads", 1), ("FrameTemperatureLoads", 2) })
             foreach (var l in root.Field(list)?.Items ?? [])
