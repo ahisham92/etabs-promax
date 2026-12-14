@@ -1778,19 +1778,23 @@ public static partial class SdbSave
             var along = new List<double> { 0 };
             for (var k = 1; k < planPoints.Count; k++) along.Add(along[^1] + Math.Sqrt(Math.Pow(D(planPoints[k], "X") - D(planPoints[k - 1], "X"), 2) + Math.Pow(D(planPoints[k], "Y") - D(planPoints[k - 1], "Y"), 2)));
             static bool Straight(Dictionary<string, string> r) => S(r, "CurveType") is "" or "None" or "NONE";
-            if (nowLines[name].Count != 1 || S(g, "CoordSys") is not ("" or "GLOBAL" or "Global") || !S(g, "Color").Equals("Magenta", StringComparison.OrdinalIgnoreCase)
-                || S(g, "Visible") is not ("" or "Yes" or "YES") || D(g, "DiscAngle") != 5 || !(D(g, "DiscLength") > 0)
+            // Tonight's P2 (2026-12-14) changed DiscAngle (5 to 1) and the colour (Magenta to Green) each in its own place.
+            var lineColour = SdbModel.Colors.FirstOrDefault(kv => kv.Value.Equals(S(g, "Color"), StringComparison.OrdinalIgnoreCase));
+            if (nowLines[name].Count != 1 || S(g, "CoordSys") is not ("" or "GLOBAL" or "Global") || S(g, "Color").Length > 0 && lineColour.Value is null
+                || S(g, "Visible") is not ("" or "Yes" or "YES") || !(D(g, "DiscAngle") > 0) || !(D(g, "DiscLength") > 0)
                 || planPoints.Count < 2 || along.Skip(1).Zip(along).Any(p => p.First <= p.Second) || !planPoints.All(Straight) || elevation.Count != planPoints.Count || !elevation.All(Straight)
                 || elevation.Select((r, k) => Math.Abs(D(r, "S") - along[k]) > 1e-6 * Math.Max(1, along[^1])).Any(b => b))
-            { No($"general reference line {name} ({LineRows(now, name)}): only a straight line with an elevation point at each plan point, GLOBAL, DiscAngle 5, Magenta and visible was in the saves"); continue; }
+            { No($"general reference line {name} ({LineRows(now, name)}): only a straight line with an elevation point at each plan point, GLOBAL, one of SAP2000's colours and visible was in the saves"); continue; }
             var linePlan = planPoints.Select(r => (D(r, "X"), D(r, "Y"))).ToList();
             var heights = elevation.Select(r => D(r, "Z")).ToList();
             var disc = D(g, "DiscLength");
+            var discAngle = D(g, "DiscAngle");
+            long? colourNumber = lineColour.Value is null ? null : lineColour.Key;
             var (x1, y1, x2, y2) = (linePlan[0].Item1, linePlan[0].Item2, linePlan[^1].Item1, linePlan[^1].Item2);
             if (linePlan.Count == 2 && heights.All(h => h == 0))
-                Do($"add general reference line {name} from ({N(x1)}, {N(y1)}) to ({N(x2)}, {N(y2)})", e => e.AddReferenceLine(name, x1, y1, x2, y2, disc));
+                Do($"add general reference line {name} from ({N(x1)}, {N(y1)}) to ({N(x2)}, {N(y2)})", e => e.AddReferenceLine(name, linePlan, heights, disc, discAngle, colourNumber));
             else
-                Do($"add general reference line {name} through {linePlan.Count} points", e => e.AddReferenceLine(name, linePlan, heights, disc));
+                Do($"add general reference line {name} through {linePlan.Count} points", e => e.AddReferenceLine(name, linePlan, heights, disc, discAngle, colourNumber));
             bool SameLine(List<Dictionary<string, string>> a, List<Dictionary<string, string>> b) =>
                 a.Where(r => S(r, "GRLName") == name).Select(Plain).SequenceEqual(b.Where(r => S(r, "GRLName") == name).Select(Plain));
             // The Engine's rows and the file's may write a number or a word differently (5 and 5.0, YES and Yes).

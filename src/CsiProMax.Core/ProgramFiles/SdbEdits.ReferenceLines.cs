@@ -32,7 +32,10 @@ public sealed partial class SdbEdits
     /// points with X and Y 0, the discretized points (plan X, Y, S; elevation Z, S) and the drawing points (X, Y, Z, S)
     /// one per plan point; the line's length is the plan length (R04 kept 5 with Z 2). The developed elevation goes
     /// through the plan points.</summary>
-    public void AddReferenceLine(string name, IReadOnlyList<(double X, double Y)> plan, IReadOnlyList<double> z, double discLength)
+    /// <param name="discAngle">DiscAngle: the line's own double before its length (P2 of 2026-12-14 changed CPM-GRL-B's 5 to
+    /// 1 there and nothing else).</param>
+    /// <param name="color">SAP2000's colour number, or null for Magenta (P2 changed CPM-GRL-C's to Green in its Color alone).</param>
+    public void AddReferenceLine(string name, IReadOnlyList<(double X, double Y)> plan, IReadOnlyList<double> z, double discLength, double discAngle = 5, long? color = null)
     {
         Unlocked();
         if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException("A general reference line has a name.");
@@ -83,6 +86,9 @@ public sealed partial class SdbEdits
         Put("ElevationDisc", "NumElevationDisc", k => (0, 0, z[k], along[k]));
         Put("DrawingPoints", "NumDrawing", k => (plan[k].X, plan[k].Y, z[k], along[k]));
         SetDouble(l.Field("DiscLength")!, discLength);
+        if (!(discAngle > 0)) throw new ArgumentException("A general reference line's DiscAngle is more than 0.");
+        SetDouble(l.Field("DiscAngle")!, discAngle);
+        if (color is { } c) l.Field("Color")!.Number = c;
         SetDouble(l.Field("Length")!, along[^1]);
         holder.Items ??= [];
         holder.Items.Add(l);

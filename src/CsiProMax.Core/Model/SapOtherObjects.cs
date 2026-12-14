@@ -380,6 +380,12 @@ public static class SapOtherObjects
         if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException("A general reference line has a name.");
         if (plan.Count == 1) throw new ArgumentException("A general reference line has two points or more.");
         if (plan.Any(p => p.Length < 2 || !double.IsFinite(p[0]) || !double.IsFinite(p[1]))) throw new ArgumentException("Each point is [x, y].");
+        // SAP2000's own colour words and the model's own coordinate systems only (its General Reference Line form offers no other).
+        if (plan.Count > 0 && !CsiProMax.ProgramFiles.SdbModel.Colors.Values.Any(c => c.Equals(color, StringComparison.OrdinalIgnoreCase)))
+            throw new ArgumentException($"'{color}' is not one of SAP2000's colours ({string.Join(", ", CsiProMax.ProgramFiles.SdbModel.Colors.Values.Distinct())}).");
+        if (plan.Count > 0 && !coordSys.Equals("GLOBAL", StringComparison.OrdinalIgnoreCase)
+            && !(m.Kept?.TryGetValue(KeptKey("COORDINATE SYSTEMS"), out var systems) == true && systems.Any(r => r.GetValueOrDefault("Name")?.Equals(coordSys, StringComparison.OrdinalIgnoreCase) == true)))
+            throw new ArgumentException($"The model has no coordinate system '{coordSys}': GLOBAL or one defined in the model.");
         m.Kept ??= new(StringComparer.OrdinalIgnoreCase);
         foreach (var t in ReferenceLineTables)
             if (m.Kept.TryGetValue(KeptKey(t), out var rows)) { rows.RemoveAll(r => r.GetValueOrDefault("GRLName") == name); if (rows.Count == 0) m.Kept.Remove(KeptKey(t)); }
