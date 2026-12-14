@@ -45,11 +45,30 @@ public static class EditableTables
     /// ("Error reading field TL; field ignored and default values will be used", ETABS 23 KDS table, 0.4.55 and main
     /// 3cdc64d runs): the rows were taken. A record skipped is never this.
     /// </summary>
+    /// <summary>
+    /// The rows without UniqueName when the table's editing read has Story and Label but no UniqueName, and every row
+    /// names its object by a story and a label: the program finds the object by those. Otherwise the rows as given.
+    /// </summary>
+    internal static IReadOnlyList<IReadOnlyDictionary<string, string>> WithoutUniqueName(IReadOnlyList<string> fields, IReadOnlyList<IReadOnlyDictionary<string, string>> rows)
+    {
+        bool Has(string f) => fields.Contains(f, StringComparer.OrdinalIgnoreCase);
+        static string Get(IReadOnlyDictionary<string, string> r, string k) => r.FirstOrDefault(kv => kv.Key.Equals(k, StringComparison.OrdinalIgnoreCase)).Value ?? "";
+        if (Has("UniqueName") || !Has("Story") || !Has("Label")) return rows;
+        if (!rows.Any(r => r.Keys.Contains("UniqueName", StringComparer.OrdinalIgnoreCase))) return rows;
+        if (!rows.All(r => Get(r, "Story").Trim().Length > 0 && Get(r, "Label").Trim().Length > 0)) return rows;
+        return rows.Select(r => (IReadOnlyDictionary<string, string>)r.Where(kv => !kv.Key.Equals("UniqueName", StringComparison.OrdinalIgnoreCase))
+            .ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase)).ToList();
+    }
+
     public static bool OnlyFieldsIgnored(string log, int errors)
     {
         log ??= "";
         if (log.Contains("record skipped", StringComparison.OrdinalIgnoreCase) || log.Contains("fatal", StringComparison.OrdinalIgnoreCase)) return false;
         var ignored = System.Text.RegularExpressions.Regex.Matches(log, "field ignored", System.Text.RegularExpressions.RegexOptions.IgnoreCase).Count;
+        // ETABS 20.0.0 counts a fiber's stress-strain curve SSC1 as an error ("Field name: MATERIAL STRESS-STRAIN CURVE
+        // Record: 1 Item SSC1 not recognized; default value assumed") and keeps SSC1, its default: the fiber hinge forms'
+        // rows were taken as refused although ETABS held them (0.4.114 rerun on Ehab's PC, 2026-12-13, edits 80 and 81).
+        ignored += System.Text.RegularExpressions.Regex.Matches(log, @"Field name:\s*MATERIAL STRESS-STRAIN CURVE\s+Record:\s*\d+\s+Item SSC1 not recognized; default value assumed", System.Text.RegularExpressions.RegexOptions.IgnoreCase).Count;
         return errors > 0 && ignored >= errors;
     }
 
@@ -130,6 +149,13 @@ public static class EditableTables
                 }).ToList();
                 if (rows.All(r => r.ContainsKey("UniqueName"))) keyField = "UniqueName";
             }
+
+            // The other way round: a table whose editing read names its objects by story and label only (ETABS 20.0.0's
+            // Design Optimization - Lateral Displacement Targets: StaticCase, Story, Label, MaxDispl, Active) takes a row
+            // that gives both without a UniqueName. Sent with the Modeler's UniqueName as an added column, ETABS 20 looked
+            // for a point of that name and skipped the row ("Field name: UNIQUENAME Record: 1 Point object is not
+            // defined; record skipped", 0.4.114 rerun on Ehab's PC, 2026-12-13).
+            rows = WithoutUniqueName(fields, rows);
 
             // The rows as read, to put back when the apply is refused and takes rows with it (SAP2000 26, 0.4.22 field test).
             var readFields = fields.ToArray();

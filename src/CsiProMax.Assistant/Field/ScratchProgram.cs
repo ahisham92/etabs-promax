@@ -86,15 +86,16 @@ public static class ScratchDialogs
                 closed.Add(IsBridgeDataQuestion(asked) ? $"{title}: asked whether to save the file with its bridge data removed under a new name (No)"
                     : IsOldFileWebPage(asked) ? $"{title}: the model is of a version this {program.Name} does not open (v16 and older); it offered a web page on how to open it (No)"
                     : $"{title}: asked whether to reiterate the analysis and design (No)");
-            else if (program is not null && IsProgramBox(title, program) && IsDialog(window) && Button(window, "Yes") is { } abort && IsWindowEnabled(abort)
-                     && LongWords(window).ToList() is var limit && IsImportErrorLimit(limit)
-                     && PostMessageW(abort, 0x00F5 /* BM_CLICK */, IntPtr.Zero, IntPtr.Zero))
-                // ETABS 20 stops a table import after 20 errors and asks whether to abort it ("The specified maximum
-                // number of import errors before the import is to be aborted, 20, has been reached."): no call to ETABS
-                // came back while it waited, and the 0.4.114 rerun on Ehab's PC lost its scratch window to it (Hinge
-                // Definitions - Interacting PM2M3, 2026-12-13). The import is the test's own: Yes, abort it, and the step
-                // that asked for it says what ETABS refused.
-                closed.Add($"{title}: the import reached {program.Name}'s limit of import errors (Yes, aborted)");
+            else if (program is not null && IsProgramBox(title, program) && IsDialog(window) && LongWords(window).ToList() is var limit && IsImportErrorLimit(limit)
+                     && ImportLimitAnswer(processId, window) is { } answer)
+                // ETABS 20 and SAP2000 24 stop an import after 20 errors and ask whether to abort it ("The specified maximum
+                // number of import errors before the import is to be aborted, 20, has been reached."): no call to the
+                // program came back while it waited, and the 0.4.114 rerun on Ehab's PC lost its scratch windows to it
+                // (2026-12-13). PR 751 answered Yes, which aborted the import: SAP2000 24 then held an empty model and the
+                // report could not say which rows it refused (gap S8). Now the test answers No, the import goes on, and the
+                // import log that follows is read at Done, so the report names every refused row. After ten No answers in
+                // one process the test answers Yes, so an import that fails row after row still ends.
+                closed.Add($"{title}: the import reached {program.Name}'s limit of import errors ({answer.Said})");
             else if (program is not null && IsProgramBox(title, program) && IsDialog(window) && Button(window, "OK") is { } fine && IsWindowEnabled(fine)
                      && LongWords(window).ToList() is var words && !words.Any(w => w.Contains("licen", StringComparison.OrdinalIgnoreCase))
                      && PostMessageW(fine, 0x00F5 /* BM_CLICK */, IntPtr.Zero, IntPtr.Zero))
@@ -133,8 +134,12 @@ public static class ScratchDialogs
             }
             else if (IsImportLog(title) && Button(window, "Done") is { } done && IsWindowEnabled(done))
             {
-                // Its errors are read before Done is pressed, so the report says what the import did not take.
-                var errors = ImportErrors(LongWords(window));
+                // Its errors are read before Done is pressed, so the report says what the import did not take. The whole
+                // log is also kept in the test's folder ("import log ....txt"): the report names ten errors at most, and
+                // the 0.4.114 rerun could not say which rows SAP2000 24 refused (gap S8, Ehab 2026-12-13).
+                var text = LongWords(window).ToList();
+                var errors = ImportErrors(text);
+                KeepImportLog(processId, title, text);
                 if (PostMessageW(done, 0x00F5 /* BM_CLICK */, IntPtr.Zero, IntPtr.Zero))
                     closed.Add(title + " (Done" + (errors.Count > 0 ? "; its errors: " + string.Join(" | ", errors) : "") + ")");
             }
@@ -156,6 +161,43 @@ public static class ScratchDialogs
     /// </summary>
     public static bool IsImportErrorLimit(IEnumerable<string> words) =>
         words.Any(w => w.Contains("maximum number of import errors", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Writes an import log's whole text into the field test's folder, when there is one. Never throws.</summary>
+    static void KeepImportLog(int processId, string title, IReadOnlyList<string> text)
+    {
+        try
+        {
+            if (FailurePictures.WorkFolder is not { } folder || !Directory.Exists(folder)) return;
+            var file = Path.Combine(folder, $"import log {processId} {DateTime.Now:HHmmss}.txt");
+            File.WriteAllText(file, title.Trim() + Environment.NewLine + string.Join(Environment.NewLine, text.Where(t => t.Trim().Length > 0)));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+
+    /// <summary>How many times in one process the test answers the import error limit box No (go on) before it answers Yes.</summary>
+    internal const int ImportLimitGoOn = 10;
+
+    static readonly Dictionary<int, int> ImportLimitAnswers = new();
+
+    /// <summary>
+    /// What the test presses on the import error limit box of one process: No (the import goes on, its log is read at
+    /// Done) the first <see cref="ImportLimitGoOn"/> times, then Yes (aborted). Null when the button is not there yet.
+    /// </summary>
+    internal static (IntPtr Pressed, string Said)? ImportLimitAnswer(int processId, IntPtr window)
+    {
+        lock (ImportLimitAnswers)
+        {
+            var times = ImportLimitAnswers.GetValueOrDefault(processId);
+            var goOn = GoOnAfterImportLimit(times);
+            var button = Button(window, goOn ? "No" : "Yes");
+            if (button is not { } b || !IsWindowEnabled(b) || !PostMessageW(b, 0x00F5 /* BM_CLICK */, IntPtr.Zero, IntPtr.Zero)) return null;
+            ImportLimitAnswers[processId] = times + 1;
+            return (b, goOn ? $"No, the import goes on and its log is read ({times + 1} of {ImportLimitGoOn})" : "Yes, aborted after " + ImportLimitGoOn + " times");
+        }
+    }
+
+    /// <summary>True when the box seen <paramref name="answeredBefore"/> times already in a process is answered No (go on).</summary>
+    public static bool GoOnAfterImportLimit(int answeredBefore) => answeredBefore < ImportLimitGoOn;
 
     /// <summary>
     /// True for the story picker ETABS 23 opens when the slab design is started through the API ("Select Stories for

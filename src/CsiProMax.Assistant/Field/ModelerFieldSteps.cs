@@ -969,7 +969,9 @@ public static class ModelerFieldSteps
             ctx.Tool("assign_frame_data", """{"objects":[""" + obj + """],"tables":{"Frame Assignments - Insertion Point":[{"Mirror2":"Yes","OffsetCSys":"Global","ZI":"0.05","ZJ":"0.05"}]}}""", null, "tool assign_frame_data, insertion point mirror and joint offsets");
             // Design > Concrete Frame Design > View/Revise Overwrites: the beam's row of the code's overwrite table (Ahmed 2026-11-27).
             var sapX = modeler.Model.Target == CsiProMax.Model.ProgramOptions.Sap2000;
-            var cCode = CsiProMax.Model.ProgramForms.Code(modeler.Model, "concrete") is { Length: > 0 } cc ? cc : CsiProMax.Model.ProgramForms.Codes(modeler.Model.Target, "concrete").FirstOrDefault() ?? "";
+            // SAFE has no concrete frame design (its one design is slab): asking for its code stopped the SAFE command test
+            // halfway (0.4.115 test, "There is no concrete design here"; Ahmed 2026-12-14 "Make Test for everything").
+            var cCode = modeler.Model.Target == CsiProMax.Model.ProgramOptions.Safe ? "" : CsiProMax.Model.ProgramForms.Code(modeler.Model, "concrete") is { Length: > 0 } cc ? cc : CsiProMax.Model.ProgramForms.Codes(modeler.Model.Target, "concrete").FirstOrDefault() ?? "";
             if (modeler.Model.Target != CsiProMax.Model.ProgramOptions.Safe && CsiProMax.Model.ProgramForms.OverwriteTables(modeler.Model.Target, "concrete", cCode).FirstOrDefault(t => !t.Contains("Column", StringComparison.Ordinal)) is { } owTable)
                 ctx.Tool("assign_frame_data", """{"objects":[""" + obj + """],"tables":{""" + Q(owTable) + """:[{""" + Q(sapX ? "RLLF" : "LLRF") + """:"0.8"}]}}""", null, "tool assign_frame_data, a concrete beam's design overwrite (View/Revise Overwrites)");
             // Design > Shear Wall Design > View/Revise Pier Overwrites: a pier label's row for a story (ETABS only).

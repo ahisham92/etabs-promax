@@ -101,8 +101,13 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
         var fields = layouts.OfSection(section, version) ?? throw new InvalidDataException($"No layout says what section {section} holds.");
         var at = start;
         var same = true;
+        // The last top-level value read, as ReadSection's list would end with it: a Y(...) reads its fields only when the
+        // Z(...) just before it held 0, so it must see that Z here too. Read into a fresh list on its own, a top-level
+        // Y(...) never read its fields and a section that ReadSection reads whole was refused (Ehab 2026-12-14, PR 761,
+        // who wrapped Section.19.14@8's Z(...) Y(...) in a group to get past it).
+        Value? previous = null;
         using var written = new MemoryStream();
-        bool Same(int from, int to, List<Value> values)
+        bool Same(int from, int to, IEnumerable<Value> values)
         {
             written.SetLength(0);
             foreach (var v in values) Write(v, written);
@@ -113,11 +118,15 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
             if (f.Kind is not (Kind.List or Kind.ListNoFlag) || (f.Kind == Kind.List && Flag(at, end, "list") == 0))
             {
                 var values = new List<Value>();
+                if (previous is not null) values.Add(previous);
+                var known = values.Count;
                 var from = at;
                 at = Read(f, at, values, end);
-                same &= Same(from, at, values);
+                same &= Same(from, at, values.Skip(known));
+                if (values.Count > known) previous = values[^1];
                 continue;
             }
+            previous = new Value { Kind = f.Kind, Name = f.Name };
             if (f.Kind == Kind.List) at++;
             Need(at, 4, end);
             var count = Int(at);
