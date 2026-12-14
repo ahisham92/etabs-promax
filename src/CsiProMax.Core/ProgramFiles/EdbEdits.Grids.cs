@@ -587,8 +587,10 @@ public sealed partial class EdbEdits
         var stories = Stories();
         int Place(string name) => stories.FindIndex(s => s.Field("Name")!.Text == name) + 1 is var n and > 0 ? n : throw new InvalidDataException($"The model has no story {name}.");
         var all = top is null && bottom is null;
-        int t = all ? 1 : Place(top ?? stories[0].Field("Name")!.Text), b = all ? stories.Count : Place(bottom ?? stories[^1].Field("Name")!.Text);
-        if (t > b) throw Refused($"a grid system shown from {top} down to {bottom}, which is above it");
+        // All stories is the flag with no top or bottom: ETABS 23.2 Ultimate's own new system (G5 of 2026-12-14,
+        // verify/etabs-forms/v2) has 1 and zeros, and a range of 1 to the story count there made ETABS drop the system.
+        int t = all ? 0 : Place(top ?? stories[0].Field("Name")!.Text), b = all ? 0 : Place(bottom ?? stories[^1].Field("Name")!.Text);
+        if (!all && t > b) throw Refused($"a grid system shown from {top} down to {bottom}, which is above it");
         var tail = new byte[9];
         tail[0] = (byte)(all ? 1 : 0);
         BitConverter.GetBytes(t).CopyTo(tail, 1);
