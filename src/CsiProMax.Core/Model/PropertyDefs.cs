@@ -210,6 +210,10 @@ public static class PropertyDefs
         {
             foreach (var a in m.LineAssigns.Where(x => x.Section == was)) a.Section = name;
             foreach (var r in m.Passthrough) for (var i = 0; i < r.Lines.Count; i++) r.Lines[i] = r.Lines[i].Replace(Quote(was) + " ", Quote(name) + " ");
+            // SAP2000's time-dependent row of the section follows its name (left under the old name, the .s2k named a
+            // section it no longer had).
+            foreach (var r in m.DefinitionTables?.GetValueOrDefault(DefineTables.SapFrameTimeDependent) ?? [])
+                if (r.GetValueOrDefault("SectionName") == was) r["SectionName"] = name;
         }
         return sec;
     }
