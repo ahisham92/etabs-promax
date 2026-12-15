@@ -87,9 +87,19 @@ public static partial class EdbSave
         var b = FunctionsOf(now);
         static string Key((Dictionary<string, string> Words, List<(double X, double Y)> Points) f) =>
             string.Join(" ", f.Words.OrderBy(k => k.Key, StringComparer.Ordinal).Select(k => k.Key + "=" + k.Value)) + "|" + string.Join(" ", f.Points.Select(p => E2kText.Number(p.X) + "," + E2kText.Number(p.Y)));
-        foreach (var name in a.Keys.Where(n => !b.ContainsKey(n))) No($"deleting the function {name}");
+        // A function renamed (define_function with "was"): one gone and one new, the same in every word and point, keeps
+        // its record and place (EdbEdits.RenameFunction); one only gone is deleted (EdbEdits.LastDeletes).
+        var renamed = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var name in a.Keys.Where(n => !b.ContainsKey(n)).ToList())
+        {
+            var to = b.Keys.Where(n => !a.ContainsKey(n) && !renamed.Contains(n) && Key(b[n]) == Key(a[name])).ToList();
+            if (to is [var newName]) { renamed.Add(newName); Do($"rename function {name} to {newName}", e => e.RenameFunction(name, newName)); continue; }
+            var gone = name;
+            LastDelete(now, "function", gone, ["FUNCTION"], e => e.DeleteFunction(gone), Do, No);
+        }
         foreach (var (name, f) in b)
         {
+            if (renamed.Contains(name)) continue;
             var had = a.TryGetValue(name, out var old);
             if (had && Key(old) == Key(f)) continue;
             var type = f.Words.GetValueOrDefault("FUNCTYPE") switch { "SPECTRUM" => EdbEdits.SpectrumFunction, "HISTORY" => EdbEdits.HistoryFunction, "POWERSPECDENSITY" => EdbEdits.PsdFunction, "STEADYSTATE" => EdbEdits.SteadyFunction, _ => 0 };

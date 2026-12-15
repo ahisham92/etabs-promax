@@ -2055,7 +2055,11 @@ public static partial class EdbSave
             { No($"rebar size {barName}"); continue; }
             Do($"add rebar size {barName}", e => e.AddRebarSize(barName, area, dia));
         }
-        foreach (var line in wasBars.Where(l => !Lines(now).ContainsKey(l))) No($"deleting or changing rebar size ({line})");
+        var nowBars = NamesOf(Lines(now).Keys, "REBARDEFINITION");
+        foreach (var line in wasBars.Where(l => !Lines(now).ContainsKey(l)))
+            if (E2kText.Tokenize(line) is { Count: > 1 } bt && !nowBars.Contains(E2kText.Unquote(bt[1])) && E2kText.Unquote(bt[1]) is var gone)
+                LastDelete(now, "rebar size", gone, ["REBARDEFINITION"], e => e.DeleteRebarSize(gone), Do, No);
+            else No($"deleting or changing rebar size ({line})");
 
         // P-Delta (Define > P-Delta Options): none, non-iterative from the mass, or iterative from patterns with a tolerance.
         var (pdWas, pdNow) = (AnalysisDefs.PDelta(was), AnalysisDefs.PDelta(now));
@@ -2108,7 +2112,11 @@ public static partial class EdbSave
             var mat = material.Trim('"');
             Do($"add tendon section {tendon}", e => e.AddTendonProperty(tendon, tendonLike, strand, mat, t.Count == 8 ? t[7].Trim('"') : null));
         }
-        foreach (var line in wasTendons.Where(l => !nowText.ContainsKey(l))) No($"deleting or changing tendon section ({line})");
+        var nowTendons = NamesOf(nowText.Keys, "TENDONSECTION");
+        foreach (var line in wasTendons.Where(l => !nowText.ContainsKey(l)))
+            if (E2kText.Tokenize(line) is { Count: > 1 } tt && !nowTendons.Contains(E2kText.Unquote(tt[1])) && E2kText.Unquote(tt[1]) is var gone)
+                LastDelete(now, "tendon section", gone, ["TENDONSECTION"], e => e.DeleteTendonSection(gone), Do, No);
+            else No($"deleting or changing tendon section ({line})");
 
         // New linear links (Define > Section Properties > Link/Support Properties), uncoupled directions with stiffness and
         // damping, as ETABS 23.2 saved H01 of batch H; any other new, changed or deleted link is named.
@@ -2164,7 +2172,11 @@ public static partial class EdbSave
                 { No($"link property {link} ({def?.Type ?? "?"})"); continue; }
                 Do($"add {def.Type.ToLowerInvariant()} link {link}", e => e.AddLinearLink(link, linearLike!, dofs!, type));
             }
-            foreach (var key in wasLinks.Keys.Where(k => !nowLinks.ContainsKey(k))) No($"deleting link property {key.Trim('"')}");
+            foreach (var key in wasLinks.Keys.Where(k => !nowLinks.ContainsKey(k)))
+            {
+                var gone = key.Trim('"');
+                LastDelete(now, "link property", gone, ["LINKPROP"], e => e.DeleteLinkProperty(gone), Do, No);
+            }
         }
 
         // Walking vibrations, table sets and the auto construction case, by name, as ETABS 23.2 saved H17-H19 (batch H).
