@@ -44,5 +44,11 @@ More strip design type saves through the tables (for #849):
 - strip-nocross-nodesign.FDB: strip-nocross-base, CSA5 Column Strip -> None. SAFE 20.1's table names the third design
                               type "None". It also took the text "No Design" with no error and read it back as "None".
 
+A true rename from SAFE 20.1's window (2026-12-15):
+
+- group-rename-form.FDB: the base opened in SAFE 20.1, Define > Group Definitions, PunchingCheck renamed to CPM-GR in
+                         the list, OK, File > Save. Read back through SAFE's API: GUID fbe09c04-... and colour Red kept,
+                         and the group still holds its 16 points and 16 lines. Compare it with safe20-RC-PN-asis.FDB.
+
 No .f2k beside them: not made tonight (the PC screen was locked).
 SAFE 20.1's API has no group ChangeName and no design-strip overwrite call, hence the table edits above.
