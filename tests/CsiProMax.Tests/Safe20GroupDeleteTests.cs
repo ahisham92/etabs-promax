@@ -58,6 +58,26 @@ static class Safe20GroupDeleteTests
                 finally { File.Delete(output); }
             });
 
+        // The middle group renamed (Ehab's group-middle-base.FDB, groups All, PunchingCheck, CPM-G9; group-middle-rename.FDB,
+        // PunchingCheck renamed CPM-GR in Define > Group Definitions, 2026-12-15): the Name field alone, CPM-G9 untouched.
+        var middleBase = Path.Combine(folder, "group-middle-base.FDB");
+        var middleRenamed = Path.Combine(folder, "group-middle-rename.FDB");
+        if (File.Exists(middleBase) && File.Exists(middleRenamed))
+            yield return ("safe20 group delete: the middle group PunchingCheck renamed CPM-GR in place, as SAFE 20.1's form saved it", () =>
+            {
+                var text = E2kWriter.Write(EdbSave.Open(middleBase)).Replace("GROUP  \"PunchingCheck\"", "GROUP  \"CPM-GR\"");
+                var output = Path.Combine(Path.GetTempPath(), "cpm-safe20-group-middle-rename.FDB");
+                try
+                {
+                    var r = EdbSave.Save(middleBase, E2kReader.Read(text), output);
+                    Check(r.Written && r.Edits.Where(e => !e.StartsWith("results cleared", StringComparison.Ordinal)).SequenceEqual(["rename group PunchingCheck to CPM-GR"]), "not written as a rename: " + string.Join(" | ", r.Refused) + " / " + string.Join(" | ", r.Edits));
+                    var diffs = ProgramFileDiff.Of(ProgramModel.Open(output), ProgramModel.Open(middleRenamed), new HashSet<int> { 1, 6, 8, 9, 10, 11 })
+                        .Where(d => !(d.Section == 3 && d.Path.EndsWith("/Selected", StringComparison.Ordinal))).ToList();
+                    Check(diffs.Count == 0, string.Join(" | ", diffs.Take(6).Select(d => $"{d.Section} {d.Path}: {d.Ours} / {d.Theirs}")));
+                }
+                finally { File.Delete(output); }
+            });
+
         yield return ("safe20 group delete: renaming the group of everything, or to a name taken, is refused by name", () =>
         {
             var model = ProgramModel.Open(start);
