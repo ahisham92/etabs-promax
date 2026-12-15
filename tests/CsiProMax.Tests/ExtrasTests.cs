@@ -991,6 +991,33 @@ static class ExtrasTests
                 Check(html.Contains(part, StringComparison.Ordinal), "Interactive Database lacks " + part);
         });
 
+        yield return ("extras: ETABS Edit, Options and Draw forms as the 2026-12-15 recount's pictures show them (Frame Object Type Options, Interactive Database toolbar, Named Units Sets, Color box, Database files, Quick Draw Area, New Wall Stack, User Mesh)", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            foreach (var part in new[] {
+                // Frame Object Type Options 1-6 and the Bezier picture: the midpoint box only for Straight and Circular.
+                "const box = !fr || t === \"Straight\" || t === \"Circular Curve\";", "q(d, \"#ctMF\").style.display = box ? \"\" : \"none\";",
+                // Interactive Database Editing window and its File menu; Import Options 2's "Joins".
+                "q(d, \"#idTools\").innerHTML = [[\"copy\", \"Copy\", \"&#128203;\"], [\"paste\", \"Paste\", \"&#128196;\"], [\"pasteInsert\", \"Paste Insert\", \"&#8689;\"], [\"pasteAppend\", \"Paste Append\", \"&#8690;\"], 0,",
+                "[\"delRow\", \"Delete Row\", \"&#10007;\"], [\"appRows\", \"Append Blank Rows\", \"&#8863;\"], 0, [\"find\", \"Find\"", "[\"Apply to Model\", cmd.apply, true, null, \"Ctrl+A\"], 0, [\"Undo Last Apply\", cmd.undoApply, true]",
+                "<legend>Joins and Structural Objects</legend>${rb(\"delObj\"",
+                // Named Units Sets: five icons, no Name box on the form.
+                "${ic(\"nuR\",", "${ic(\"nuS\",", "${ic(\"nuD\",", "${ic(\"nuO\",", "${ic(\"nuX\",",
+                // Color picker.jpg: the Windows Color box from a swatch.
+                "function winColorBox(hex, done)", "Basic colors:</div>", "Custom colors:</div>", "Define Custom Colors &gt;&gt;</button>", "Add to Custom Colors</button>", "Color|Solid", "winColorBox(b.value, h => { b.value = h; })",
+                // Edit Format File / Write Table and Field Keys To XML: the Windows Open and Save As boxes.
+                "etiOpen(\"Open\", [[\"xml files (*.xml)\", \"*.xml\"]])", "etfSaveAs(\"Save XML File As\", [[\"xml files (*.xml)\", \"xml\"]], \"Table and Field Keys\")",
+                // Quick Draw Area Around Point: Trim at Slab Edges? Yes and editable; it reaches the tool.
+                "<span>Trim at Slab Edges?</span><select id=\"exTr\">${opts([\"Yes\", \"No\"], edxS.qaTrim ? \"Yes\" : \"No\")}</select>", "qaTrim: true", "trim: edxS.qaTrim});",
+                // New Wall Stack: preview toolbar, description pane, dimensions.
+                "id=\"wsTB\"", "<b id=\"wsDT\">Name</b><div id=\"wsDD\">Item name</div>", "L = ${F(w.fields.L)}", "T = ${F(w.fields.T)}",
+                // Import User Mesh: 3D, Plan; whole, in, out, window; the curved arrow.
+                "[[\"3d\", \"<b>3D</b>\"],", "[\"win\", \"&#9635;\"], 0, [\"rot\", \"&#10226;\"]]" })
+                Check(html.Contains(part, StringComparison.Ordinal), "the recount's forms lack " + part);
+            Check(!html.Contains("id=\"nuN\" placeholder=\"Name\"", StringComparison.Ordinal), "Named Units Sets still has a Name box");
+            Check(!html.Contains("<span title=\"The Engine draws the whole rectangle; trim it with Edit > Edit Shells\">", StringComparison.Ordinal), "Trim at Slab Edges is still greyed at No");
+        });
+
         yield return ("extras: ETABS Design Select Design Groups and Design Load Combinations Selection as pictured (Design 14-16)", () =>
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));

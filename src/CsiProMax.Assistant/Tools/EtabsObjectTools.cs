@@ -119,8 +119,8 @@ public static class EtabsObjectTools
             """{"type":"object","properties":{"use":{"type":"string","enum":["floors","beams","columns"]},"selected":{"type":"array","items":{"type":"string"}}}}""",
             Ask.Changes, AutoCladding, a => $"Auto draw cladding using {a.Text("use", "floors")}"),
         new("quick_area_around_point",
-            "Draw > Draw Floor/Wall Objects > Quick Draw Area Around Point (Plan): a rectangular floor 'x' by 'y' centred on 'at' [x, y] on each story given, of the slab 'section' (or None). As ETABS 23.2 does it, the rectangle stays square to the global axes; 'angle' (Local Axis) only turns the floor's local axes (ANG on its assignment).",
-            """{"type":"object","required":["at","x","y","stories","section"],"properties":{"at":{"type":"array","items":{"type":"number"}},"x":{"type":"number"},"y":{"type":"number"},"angle":{"type":"number"},"stories":{"type":"array","items":{"type":"string"}},"section":{"type":"string"}}}""",
+            "Draw > Draw Floor/Wall Objects > Quick Draw Area Around Point (Plan): a rectangular floor 'x' by 'y' centred on 'at' [x, y] on each story given, of the slab 'section' (or None). As ETABS 23.2 does it, the rectangle stays square to the global axes; 'angle' (Local Axis) only turns the floor's local axes (ANG on its assignment). With 'trim' (Trim at Slab Edges?, Yes by default in the form), on a story where 'at' is inside a floor the rectangle is cut back to that floor's edges; where it is on no floor the whole rectangle is drawn.",
+            """{"type":"object","required":["at","x","y","stories","section"],"properties":{"at":{"type":"array","items":{"type":"number"}},"x":{"type":"number"},"y":{"type":"number"},"angle":{"type":"number"},"stories":{"type":"array","items":{"type":"string"}},"section":{"type":"string"},"trim":{"type":"boolean"}}}""",
             Ask.Changes, QuickArea, a => "Quick draw an area around a point"),
     ];
 
@@ -573,13 +573,15 @@ public static class EtabsObjectTools
         var stories = a.Texts("stories");
         if (stories.Count == 0) throw new ToolInputException("Give the stories.");
         var section = a.Need("section");
+        var trim = a.TryGetProperty("trim", out var tv) && tv.ValueKind == JsonValueKind.True;
         return Core(() => link.Edit(m =>
         {
             if (section != "None" && !m.ShellSections.Any(s => s.Name == section)) throw new ArgumentException($"There is no slab section '{section}'.");
             var made = new List<string>();
+            List<(double X, double Y)> rect = [(at[0] - x / 2, at[1] - y / 2), (at[0] + x / 2, at[1] - y / 2), (at[0] + x / 2, at[1] + y / 2), (at[0] - x / 2, at[1] + y / 2)];
             foreach (var story in stories)
             {
-                var floor = m.AddSlab([(at[0] - x / 2, at[1] - y / 2), (at[0] + x / 2, at[1] - y / 2), (at[0] + x / 2, at[1] + y / 2), (at[0] - x / 2, at[1] + y / 2)], story, section);
+                var floor = m.AddSlab(trim ? TrimToFloor(m, story, at[0], at[1], rect) : rect, story, section);
                 if (Math.Abs(angle % 360) > 1e-12)
                 {
                     PropertyDefs.Put(floor.Extra, "ANG", null);
@@ -590,6 +592,55 @@ public static class EtabsObjectTools
             }
             return (JsonNode)new JsonObject { ["floors"] = new JsonArray(made.Select(n => (JsonNode)n).ToArray()) };
         }));
+    }
+
+    /// <summary>
+    /// Trim at Slab Edges? Yes (ETABS 23.2's default, picture Draw/Properties of Object/Quick Draw Area Around Point,
+    /// Ahmed's PC 2026-11-27): the rectangle cut back to the edges of the floor on the story that the point is in. The
+    /// floor's outline is clipped by the rectangle (the rectangle is convex, so Sutherland-Hodgman holds for any floor
+    /// shape). With no floor under the point, or nothing left, the whole rectangle.
+    /// </summary>
+    internal static List<(double X, double Y)> TrimToFloor(StructuralModel m, string story, double px, double py, List<(double X, double Y)> rect)
+    {
+        var points = m.Points.GroupBy(p => p.Name).ToDictionary(g => g.Key, g => g.First());
+        foreach (var asg in m.AreaAssigns.Where(x => x.Story == story))
+        {
+            var area = m.Areas.FirstOrDefault(x => x.Label == asg.Label);
+            if (area is null || area.Kind != AreaKind.Floor || area.StoriesBelow.Any(b => b != 0) || !area.PointNames.All(points.ContainsKey)) continue;
+            var poly = area.PointNames.Select(n => (points[n].X, points[n].Y)).ToList();
+            if (poly.Count < 3 || !Inside(poly, px, py)) continue;
+            var cut = poly;
+            for (var k = 0; k < rect.Count && cut.Count > 0; k++)
+            {
+                var (a0, a1) = (rect[k], rect[(k + 1) % rect.Count]);
+                double Side((double X, double Y) p) => (a1.X - a0.X) * (p.Y - a0.Y) - (a1.Y - a0.Y) * (p.X - a0.X);
+                var next = new List<(double X, double Y)>();
+                for (var i = 0; i < cut.Count; i++)
+                {
+                    var (p, q) = (cut[i], cut[(i + 1) % cut.Count]);
+                    double sp = Side(p), sq = Side(q);
+                    if (sp >= 0) next.Add(p);
+                    if ((sp >= 0) != (sq >= 0)) { var t = sp / (sp - sq); next.Add((p.X + (q.X - p.X) * t, p.Y + (q.Y - p.Y) * t)); }
+                }
+                cut = next;
+            }
+            // Corners that fall on one another (a floor edge on the rectangle's) are kept once.
+            var tol = 1e-9 * Math.Max(1, rect.Max(r => Math.Max(Math.Abs(r.X), Math.Abs(r.Y))));
+            var clean = new List<(double X, double Y)>();
+            foreach (var c in cut)
+                if (clean.Count == 0 || Math.Abs(clean[^1].X - c.X) > tol || Math.Abs(clean[^1].Y - c.Y) > tol) clean.Add((Math.Round(c.X, 9), Math.Round(c.Y, 9)));
+            while (clean.Count > 1 && Math.Abs(clean[0].X - clean[^1].X) <= tol && Math.Abs(clean[0].Y - clean[^1].Y) <= tol) clean.RemoveAt(clean.Count - 1);
+            return clean.Count >= 3 ? clean : rect;
+        }
+        return rect;
+
+        static bool Inside(List<(double X, double Y)> poly, double x, double y)
+        {
+            var inside = false;
+            for (int i = 0, j = poly.Count - 1; i < poly.Count; j = i++)
+                if ((poly[i].Y > y) != (poly[j].Y > y) && x < (poly[j].X - poly[i].X) * (y - poly[i].Y) / (poly[j].Y - poly[i].Y) + poly[i].X) inside = !inside;
+            return inside;
+        }
     }
 
     private static JsonNode AutoCladding(JsonElement a, ICsiLink e)
