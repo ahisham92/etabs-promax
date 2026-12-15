@@ -1285,6 +1285,7 @@ foreach (var (name, body) in SdbTendonShapeTests.All()) Test(name, body);
 foreach (var (name, body) in EdbSaveProbe.All()) Test(name, body);
 foreach (var (name, body) in EdbHingeAssignTests.All()) Test(name, body);
 foreach (var (name, body) in EdbSaveAnalysisTests.All()) Test(name, body);
+foreach (var (name, body) in EdbColumnBarsTests.All()) Test(name, body);
 foreach (var (name, body) in EdbFormRowsTests.All()) Test(name, body);
 foreach (var (name, body) in EdbSaveObjects2Tests.All()) Test(name, body);
 foreach (var (name, body) in EdbSaveSteelLoadsTests.All()) Test(name, body);

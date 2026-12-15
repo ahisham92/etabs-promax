@@ -2520,6 +2520,7 @@ public static partial class EdbSave
         FiberHingePlan(was, now, Do);
         DesignPrefPlan(was, now, Do);
         TargetPlan(was, now, Do);
+        ColumnBarPlan(was, now, Do); // a concrete column's bar sizes by name (EdbSave.ColumnBars.cs)
 
         // Everything else the two models hold, compared as text: any other difference is named.
         var covered = new HashSet<string>(StringComparer.Ordinal) { "FUNCTION", "SECTIONCUT", "FLOORVIBRATIONEXCITATIONSET", "STEELPREFERENCE", "WALKINGVIBRATION", "WALKINGVIBRATIONPOINT", "DBTABLESET", "DBTABLESETTABLEKEY", "DBTABLESETLOADPATTERN", "DBTABLESETLOADCASE", "DBTABLESETCOMBO", "AUTOCONSTRUCTIONCASE", "REBARDEFINITION", "TENDONSECTION", "TENDON", "TENDONHL", "TENDONSP", "TENDONVP", "TENDONASSIGN", "TENDONLOAD", "LINKPROP", "LOADPATTERN", "COMBO", "LINEASSIGN", "AREAASSIGN", "POINTASSIGN", "LINELOAD", "SHELLUNIFORMLOAD", "SHELLUNIFORMLOADSET", "AREALOAD", "POINTLOAD",
@@ -3235,7 +3236,9 @@ public static partial class EdbSave
             var (kind, table, name) = (parts[0], parts[1], string.Join("|", parts.Skip(2)));
             var rows = b.TryGetValue(key, out var json) ? System.Text.Json.JsonSerializer.Deserialize<List<Dictionary<string, string>>>(json) ?? [] : [];
             fromText ??= CsiProMax.CsiTables.EtabsTableRows.Of(target);
-            var said = fromText.FirstOrDefault(kv => kv.Key.Equals(table, StringComparison.OrdinalIgnoreCase)).Value ?? [];
+            // A definition keeps its table by the short name the forms give it ("Concrete Column Reinforcing" of "Frame
+            // Section Property Definitions - Concrete Column Reinforcing", DefineTables.ColumnReinforcing): the same table.
+            var said = fromText.FirstOrDefault(kv => kv.Key.Equals(table, StringComparison.OrdinalIgnoreCase) || kv.Key.EndsWith(" - " + table, StringComparison.OrdinalIgnoreCase)).Value ?? [];
             // Rows taken away: no loss when the text no longer says them either; rows set: no loss when the text says each.
             var held = rows.Count > 0
                 ? rows.All(r => said.Any(t => TextHolds(t, r)))

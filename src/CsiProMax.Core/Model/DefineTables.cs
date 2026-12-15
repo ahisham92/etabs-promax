@@ -431,7 +431,23 @@ public static class DefineTables
         fs.Tables ??= new(StringComparer.OrdinalIgnoreCase);
         if (row.Count > 0) fs.Tables[ColumnReinforcing] = [row]; else fs.Tables.Remove(ColumnReinforcing);
         if (fs.Tables.Count == 0) fs.Tables = null;
+        // A bar picked in ETABS's form gives the column that bar's area, which is what its .e2k says (ETABS 23.2's own
+        // 00-base: ConcCol's bars "20" and "10", LONGBARAREA 314.2 and CONFINEBARAREA 78.5, the bars' own areas); the
+        // .EDB keeps the bar's place and area (EdbEdits.SetColumnBarSizes; every-option rerun 2026-12-15).
+        if (Rebar(m, section) is { } bars && bars.GetValueOrDefault("TYPE") == "Column")
+        {
+            var areas = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var (field, word) in new[] { ("BarSizeLong", "LONGBARAREA"), ("BarSizeConf", "CONFINEBARAREA") })
+                if (sizes.Keys.Any(k => k.Equals(field, StringComparison.OrdinalIgnoreCase)) && row.GetValueOrDefault(field) is { } bar && RebarArea(m, bar) is { } area)
+                    areas[word] = area;
+            if (areas.Count > 0) SetRebar(m, section, areas);
+        }
     }
+
+    /// <summary>A rebar size's area as its REBARDEFINITION line says it, or null.</summary>
+    private static string? RebarArea(StructuralModel m, string bar) =>
+        (m.Passthrough.Find(x => x.Heading == "REBAR DEFINITIONS")?.Lines ?? []).Select(E2kText.Tokenize)
+            .FirstOrDefault(t => t.Count > 1 && t[0] == "REBARDEFINITION" && E2kText.Unquote(t[1]) == bar) is { } line ? E2kText.Value(line, "AREA") : null;
 
     /// <summary>The keywords a concrete section's rebar line may carry, by its TYPE.</summary>
     public static readonly string[] ColumnRebarKeys = ["LONGBARMATERIAL", "CONFINEBARMATERIAL", "PATTERN", "TRANSREINF", "DESIGNCHECK", "COVER", "LONGBARAREA", "CONFINEBARAREA", "CONFINEBARSPACING", "NUMCONFINEBARS3", "NUMCONFINEBARS2"];
