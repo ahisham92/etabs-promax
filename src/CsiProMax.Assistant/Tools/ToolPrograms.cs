@@ -66,6 +66,9 @@ public static class ToolPrograms
         ["add_wall_stack"] = new([Etabs], "Draw Wall Stacks"),
         ["auto_draw_cladding"] = new([Etabs], "Auto Draw Cladding"),
         ["user_mesh"] = new([Etabs], "shell user meshes"),
+        // File > Import > .DXF File of Floor Plan / 3D Model as ETABS 23.2 Ultimate imports them (FP1, 3D1, 2026-12-14):
+        // beams, columns, braces, floors and walls on its stories, so SAP2000 and SAFE are not offered it.
+        ["add_dxf_model"] = new([Etabs], "File > Import > .DXF File of Floor Plan or 3D Model"),
         // Joint constraints and moving loads are SAP2000's own (Define > Joint Constraints, Moving Loads); ETABS and SAFE
         // have none of them (edit-carry test).
         ["define_constraint"] = new([Sap], "joint constraints"),
