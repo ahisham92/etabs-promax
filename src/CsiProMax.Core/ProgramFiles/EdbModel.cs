@@ -170,7 +170,6 @@ public static partial class EdbModel
             FrameHinges();
             AreaAssigns();
             AreaCurves();
-            AreaUserMeshes();
             LinkAssigns();
             TendonAssigns();
             Functions();
