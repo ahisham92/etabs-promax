@@ -18977,7 +18977,10 @@ async function hmSapFrameSections() {
 }
 function hmSapFrameAdd(after, type) {
   type = type || "Steel";
-  const tiles = sapFrameTiles[type], word = type === "Other" ? "a" : /^[AEIOU]/.test(type) ? "an " + type : "a " + type;
+  // SAP2000 leaves the Auto Select List slot blank while the model has no frame sections to list (pictured Frame
+  // Sections 2 on an empty Untitled model; add-steel-tiles.jpg on P5 with sections). Recount 2026-12-15b.
+  const none = !((hm.defs || {}).frame_sections || []).length;
+  const tiles = sapFrameTiles[type].map(t => none && t[1] === "Auto" ? null : t), word = type === "Other" ? "a" : /^[AEIOU]/.test(type) ? "an " + type : "a " + type;
   const d = dialog("Add Frame Section Property", `<fieldset><legend>Select Property Type</legend><div class="g2"><span>Frame Section Property Type</span><select id="afT">${opts(Object.keys(sapFrameTiles), type)}</select></div></fieldset>
     <fieldset><legend>Click to Add ${esc(word)} Section</legend><div style="display:grid;grid-template-columns:repeat(4,76px);gap:14px;justify-content:center;min-height:250px;align-content:start">
       ${tiles.map((t, i) => t ? `<button data-t="${i}" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;height:62px;padding:2px">${sapTileIcon(t[0])}<span style="font-size:10px">${esc(t[0])}</span></button>` : "<span></span>").join("")}</div></fieldset>`,
@@ -19065,10 +19068,10 @@ async function hmSapAutoSelect(row, after, copy) {
 async function hmSapSdSection(after) {
   const defs = await hmDefs(), pd = (await hmRun("property_definitions", {}, true)).result;
   const mats = (pd ? pd.materials : defs.materials).filter(m => !/rebar|tendon/i.test(m.type));
-  const conc = mats.find(m => /concrete/i.test(m.type)), n = defs.frame_sections.length + 1;
+  const conc = mats.find(m => /concrete/i.test(m.type));
   let notes = sapAddedNote(), color = "Green", mods = null, td = {};
   const d = dialog("SD Section Data", `<div class="sapFs"><style>.sapFs fieldset{margin:0 0 8px}.sapFs label{display:block;margin:4px 0}</style>
-    <fieldset><div style="display:grid;grid-template-columns:130px 1fr;gap:6px 10px;align-items:center;margin:0 10px"><b>Section Name</b><input id="sdN" value="FSEC${n}"><span>Section Notes</span><button id="sdNotes">Modify/Show Notes...</button></div></fieldset>
+    <fieldset><div style="display:grid;grid-template-columns:130px 1fr;gap:6px 10px;align-items:center;margin:0 10px"><b>Section Name</b><input id="sdN" value="${sapNextFsec(defs.frame_sections)}"><span>Section Notes</span><button id="sdNotes">Modify/Show Notes...</button></div></fieldset>
     <fieldset><div style="display:grid;grid-template-columns:130px auto 1fr;gap:6px;align-items:center;margin:0 10px"><span>Base Material</span><button id="sdMp" title="Define a material" style="width:22px;padding:0">+</button><select id="sdM">${opts(mats.map(m => m.name), (conc || mats[0] || {}).name)}</select></div></fieldset>
     <fieldset><legend>Design Type</legend><label><input type="radio" name="sdT" value="No Check/Design" checked> No Check/Design</label><label><input type="radio" name="sdT" value="General Steel Section" id="sdGS"> General Steel Section</label><label><input type="radio" name="sdT" value="Concrete Column"> Concrete Column</label></fieldset>
     <fieldset id="sdCC"><legend>Concrete Column Check/Design</legend><label><input type="radio" name="sdC" value="Check" checked> Reinforcement to be Checked</label><label><input type="radio" name="sdC" value="Design"> Reinforcement to be Designed</label></fieldset>
@@ -19147,7 +19150,7 @@ async function hmSapFrameSection(s, after, copy, newShape, family) {
   const n = defs.frame_sections.length + 1;
   if (!extras.Color) extras.Color = matColors[n % matColors.length];
   if (!s && extras.Notes == null) extras.Notes = sapAddedNote();
-  const name0 = s ? (copy ? s.name + " copy" : s.name) : "FSEC" + n;
+  const name0 = s ? (copy ? s.name + " copy" : s.name) : sapNextFsec(defs.frame_sections);
   // SAP2000 shows the bottom flange as the top's when it is the same.
   const val = k => { if (/Rad$/.test(k)) return extras[k] || "0"; const v = cur ? cur.dims[k] ?? cur.dims[{BBOTTOM: "B", TFBOTTOM: "TF"}[k]] : (sapShapeDefaults[shape] || {})[k] * mm; return v == null || !isFinite(v) ? "" : sapFmt(v); };
   const dimRows = rows.map(([k, label]) => `<span>${esc(label)}</span><input ${/Rad$/.test(k) ? `data-x="${k}"` : `data-k="${k}"`} value="${esc(val(k))}" style="width:90px">`).join("");
@@ -19199,6 +19202,14 @@ async function hmSapFrameSection(s, after, copy, newShape, family) {
   if (!mats.length) formError(d, concMats ? "Define a concrete material first (the + beside Material)." : family === "Aluminum" ? "Define an aluminum material first (the + beside Material)." : "Define a steel material first (the + beside Material).");
   redraw(); swatch();
   return d;
+}
+// SAP2000 names a new frame section with the lowest FSEC number not yet used: FSEC1 on an Untitled model, FSEC2 on the
+// P5/P10 models whose FSEC1 is taken (pictured Frame Sections Steel I-Wide Flange and the other Steel shapes, recount
+// 2026-12-15b). Every SAP2000 frame section form takes its default name from here.
+function sapNextFsec(sections) {
+  const used = new Set((sections || []).map(x => String(x.name ?? x.SectionName ?? x).toUpperCase()));
+  let n = 1; while (used.has("FSEC" + n)) n++;
+  return "FSEC" + n;
 }
 // SAP2000 starts a new section's notes with when it was added ("Added 11/27/2026 7:14:22 PM", Frame Section Property Notes).
 function sapAddedNote(t) {
@@ -19256,7 +19267,7 @@ async function hmSapRowSection(row, after, copy, kind) {
   const td0 = row ? sapFrameTimeRow(dd, row.SectionName) : {}; let td = {...td0};
   let rebar = row && spec.rebar && (dd.section_rebar || {})[row.SectionName] ? {...dd.section_rebar[row.SectionName]} : null;
   const allMats = (pd ? pd.materials : defs.materials), mats = allMats.filter(spec.mat).map(m => m.name);
-  const name0 = row ? (copy ? row.SectionName + " copy" : row.SectionName) : "FSEC" + (defs.frame_sections.length + 1);
+  const name0 = row ? (copy ? row.SectionName + " copy" : row.SectionName) : sapNextFsec(defs.frame_sections);
   const color0 = r.Color || spec.color; let color = color0, notes = row ? r.Notes || "" : sapAddedNote();
   let mods = Object.fromEntries(Object.entries(sapRowMods).filter(([, f]) => r[f] != null).map(([k, f]) => [k, parseFloat(r[f])]));
   const props = {}; for (const [f, , v] of [...sapGeneralProps[0], ...sapGeneralProps[1]]) props[f] = r[f] ?? v;
@@ -19494,7 +19505,7 @@ async function hmSapGirder(row, after, copy, kind) {
   const r = {...(row || {})}, was = row && !copy ? row.SectionName : null, own = {...(rowsOf(spec.table).find(x => x.SectionName === r.SectionName) || {})};
   const td0 = row ? sapFrameTimeRow(dd, row.SectionName) : {}; let td = {...td0};
   const allMats = pd ? pd.materials : defs.materials, mats = allMats.filter(m => spec.steel ? /steel/i.test(m.type) : /concrete/i.test(m.type)).map(m => m.name);
-  const name0 = row ? (copy ? r.SectionName + " copy" : r.SectionName) : "FSEC" + (defs.frame_sections.length + 1);
+  const name0 = row ? (copy ? r.SectionName + " copy" : r.SectionName) : sapNextFsec(defs.frame_sections);
   let color = r.Color || spec.color, notes = row ? r.Notes || "" : sapAddedNote();
   let mods = Object.fromEntries(Object.entries(sapRowMods).filter(([, f]) => r[f] != null).map(([k, f]) => [k, parseFloat(r[f])]));
   const val = (f, v0) => own[f] != null && own[f] !== "" ? sapPt(own[f]) : sapPt(v0 * mm);
@@ -23156,12 +23167,15 @@ async function hmSapGridSystems() {
   };
   // Quick Grid Lines: Cartesian (number, spacing, first line in X, Y, Z) or Cylindrical (radius, theta, Z).
   const quick = (sys, T, done) => {
-    const box = (legend, rows) => `<fieldset><legend>${legend}</legend><div style="display:grid;grid-template-columns:1fr 90px;gap:5px;align-items:center">${rows.map(([l, id, v]) => `<span>${l}</span><input id="${id}" type="number" step="any" value="${v}">`).join("")}</div></fieldset>`;
+    // SAP2000 shows the counts as whole numbers ("4") and the spacings and first lines as its real-number boxes do, with
+    // a trailing dot ("6.", "30.", "0."; pictured Coordinate Grid Systems 5 and 6). The boxes are text so "6." shows;
+    // parseInt/parseFloat read "6." as 6.
+    const box = (legend, rows, real) => `<fieldset><legend>${legend}</legend><div style="display:grid;grid-template-columns:1fr 90px;gap:5px;align-items:center">${rows.map(([l, id, v]) => `<span>${l}</span><input id="${id}" type="text" inputmode="decimal" value="${real ? sapPt(v) : v}">`).join("")}</div></fieldset>`;
     const name = `<fieldset><legend>Coordinate System Name</legend><input value="${esc(sys)}" disabled style="width:100%"></fieldset>`;
     const d = dialog("Quick Grid Lines", `<div class="tabs" style="display:flex;gap:2px;margin-bottom:-1px"><button data-tab="c" class="on">Cartesian</button><button data-tab="y">Cylindrical</button></div>
       <div style="border:1px solid #aaa;padding:8px">
-        <div id="qgC">${name}${box("Number of Grid Lines", [["X direction", "qxN", 4], ["Y direction", "qyN", 4], ["Z direction", "qzN", 5]])}${box("Grid Spacing", [["X direction", "qxS", 6], ["Y direction", "qyS", 6], ["Z direction", "qzS", 3]])}${box("First Grid Line Location", [["X direction", "qx0", 0], ["Y direction", "qy0", 0], ["Z direction", "qz0", 0]])}</div>
-        <div id="qgY" style="display:none">${name}${box("Number of Grid Lines", [["Along  Radius", "qrN", 4], ["Along  Theta", "qtN", 7], ["Along  Z", "qzzN", 5]])}${box("Grid Spacing", [["Along  Radius", "qrS", 6], ["Along  Theta (deg)", "qtS", 30], ["Along  Z", "qzzS", 3]])}${box("First Grid Line Location", [["Along  Radius", "qr0", 0], ["Along  Theta (deg)", "qt0", 0], ["Along  Z", "qzz0", 0]])}</div></div>`,
+        <div id="qgC">${name}${box("Number of Grid Lines", [["X direction", "qxN", 4], ["Y direction", "qyN", 4], ["Z direction", "qzN", 5]])}${box("Grid Spacing", [["X direction", "qxS", 6], ["Y direction", "qyS", 6], ["Z direction", "qzS", 3]], true)}${box("First Grid Line Location", [["X direction", "qx0", 0], ["Y direction", "qy0", 0], ["Z direction", "qz0", 0]], true)}</div>
+        <div id="qgY" style="display:none">${name}${box("Number of Grid Lines", [["Along  Radius", "qrN", 4], ["Along  Theta", "qtN", 7], ["Along  Z", "qzzN", 5]])}${box("Grid Spacing", [["Along  Radius", "qrS", 6], ["Along  Theta (deg)", "qtS", 30], ["Along  Z", "qzzS", 3]], true)}${box("First Grid Line Location", [["Along  Radius", "qr0", 0], ["Along  Theta (deg)", "qt0", 0], ["Along  Z", "qzz0", 0]], true)}</div></div>`,
       [["OK", d => {
         const n = id => Math.max(1, Math.min(200, parseInt(q(d, id).value) || 1)), f = id => parseFloat(q(d, id).value) || 0;
         const line = (dir, i, at) => ({id: dir === "X" ? String.fromCharCode(65 + i % 26) + (i >= 26 ? Math.floor(i / 26) : "") : dir === "Y" ? String(i + 1) : "Z" + (i + 1), at: +at.toFixed(6), type: "Primary", visible: true, bubble: dir === "Y" ? "Start" : "End", color: "Gray8Dark"});
@@ -23440,6 +23454,7 @@ async function hmSapLateral(p, after) {
   const tables = await sapRows(), table = sapAutoTable(p.type, p.auto), fields = sapLoadFields[table];
   if (!fields) return sapMessage(`SAP2000 26.3 has no table for the ${p.auto} code.`);
   if (p.type === "Wind" && p.auto === "API 4F 2013") return sapApi4fWind(p, table, {...(sapRowsOf(tables, table, "LoadPat", p.name)[0] || {})}, after);
+  if (p.type === "Wind" && sapWindForms[p.auto]) return sapWindFramed(p, table, {...(sapRowsOf(tables, table, "LoadPat", p.name)[0] || {})}, after, sapWindForms[p.auto]);
   const label = (sapAutoList(p.type).find(c => c[1] === p.auto) || [p.auto])[0], row = {...(sapRowsOf(tables, table, "LoadPat", p.name)[0] || {})};
   const d = dialog(`${label} ${p.type === "Wind" ? "Wind" : "Seismic"} Load Pattern`, `<div class="g2" style="margin-bottom:6px"><span>Load Pattern</span><b>${esc(p.name)}</b></div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px 14px">${fields.slice(1).map(f => `<label style="display:contents"><span>${esc(f)}</span><input data-k="${esc(f)}" value="${esc(row[f] ?? "")}" ${sapOutFields.includes(f) ? "readonly" : ""}></label>`).join("")}</div>
@@ -23455,24 +23470,28 @@ async function hmSapLateral(p, after) {
 // Defaults, Maximum and Minimum Global Z greyed until then), OK and Cancel. Each box writes its field of SAP2000's
 // "Auto Wind - API 4F 2013" row (Angle, WindVel, SSLMult, ShieldFact, UserZ Yes/No, MaxZ, MinZ). ExposeFrom keeps the
 // row's own word: SAP2000's word for the other choice is not in a save yet, so a change of it is refused by name.
+// As pictured, neither exposure button is ticked when the form opens (left so, the row keeps its ExposeFrom), and OK
+// and Cancel stand one over the other on the right under Wind Coefficients, not in a footer (recount 2026-12-15b).
 function sapApi4fWind(p, table, row, after) {
   const v = (k, d) => row[k] != null && row[k] !== "" ? sapPt(row[k]) : d, diaph = /diaph/i.test(row.ExposeFrom || ""), user = row.UserZ === "Yes";
   const box = (label, id, val, dis) => `<span ${dis ? 'class="dis" style="font-style:italic;color:#888"' : ""}>${label}</span><input id="${id}" value="${esc(val)}" style="width:90px" ${dis ? "disabled" : ""}>`;
   const d = dialog("API 4F 2013 Wind Load Pattern", `<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
-    <div><fieldset style="margin:0 0 8px"><legend>Exposure and Pressure Coefficients</legend><label style="display:block" class="${diaph ? "" : "dis"}"><input type="radio" name="awE" value="d" ${diaph ? "checked" : "disabled"}> Exposure from Extents of Rigid Diaphragms</label>
-        <label style="display:block"><input type="radio" name="awE" value="a" ${diaph ? "" : "checked"}> Exposure from Area Objects</label></fieldset>
+    <div><fieldset style="margin:0 0 8px"><legend>Exposure and Pressure Coefficients</legend><label style="display:block" class="${diaph ? "" : "dis"}"><input type="radio" name="awE" value="d" ${diaph ? "" : "disabled"}> Exposure from Extents of Rigid Diaphragms</label>
+        <label style="display:block"><input type="radio" name="awE" value="a"> Exposure from Area Objects</label></fieldset>
       <fieldset style="margin:0 0 8px;min-height:120px"><legend>Wind Exposure Parameters</legend><div style="display:grid;grid-template-columns:1fr auto;gap:6px 10px;align-items:center">${box("Wind Direction Angle", "awA", v("Angle", "0."))}</div></fieldset>
       <fieldset style="margin:0"><legend>Exposure Height</legend><div style="display:grid;grid-template-columns:1fr auto;gap:6px 10px;align-items:center">
         <label><input type="radio" name="awZ" value="No" ${user ? "" : "checked"}> Program Calculated</label><span></span>
         <label><input type="radio" name="awZ" value="Yes" ${user ? "checked" : ""}> User Specified</label><button type="button" id="awR">Reset Defaults</button>
         ${box("Maximum Global Z", "awMax", v("MaxZ", ""), !user)}${box("Minimum Global Z", "awMin", v("MinZ", ""), !user)}</div></fieldset></div>
-    <div><fieldset style="margin:0"><legend>Wind Coefficients</legend><div style="display:grid;grid-template-columns:1fr auto;gap:6px 10px;align-items:center">
-      ${box("Ref. Wind Velocity (Knots)", "awV", v("WindVel", "93."))}${box("SSL Multiplier, Alpha", "awS", v("SSLMult", "1."))}${box("Shielding Factor", "awF", v("ShieldFact", "0.85"))}</div></fieldset></div></div>`,
+    <div><fieldset style="margin:0;min-height:200px"><legend>Wind Coefficients</legend><div style="display:grid;grid-template-columns:1fr auto;gap:6px 10px;align-items:center">
+      ${box("Ref. Wind Velocity (Knots)", "awV", v("WindVel", "93."))}${box("SSL Multiplier, Alpha", "awS", v("SSLMult", "1."))}${box("Shielding Factor", "awF", v("ShieldFact", "0.85"))}</div></fieldset>
+      <div style="display:flex;flex-direction:column;align-items:center;gap:8px;margin-top:14px"><button type="button" id="awOk" class="primary" style="width:80px">OK</button><button type="button" id="awCx" style="width:80px">Cancel</button></div></div></div>`,
     [["OK", d => {
       formError(d, "");
       const nums = {Angle: "#awA", WindVel: "#awV", SSLMult: "#awS", ShieldFact: "#awF"}, out = {...row}; delete out.LoadPat;
       for (const [k, id] of Object.entries(nums)) { const n = parseFloat(q(d, id).value); if (!isFinite(n)) return formError(d, "Give a number in each box."), false; out[k] = String(n); }
-      if ((q(d, "input[name=awE]:checked").value === "d") !== diaph) return formError(d, "The exposure choice: SAP2000's word for it is not in a SAP2000 save yet, so it is kept as it was. Change it in SAP2000 itself for now."), false;
+      const ex = q(d, "input[name=awE]:checked");
+      if (ex && (ex.value === "d") !== diaph) return formError(d, "The exposure choice: SAP2000's word for it is not in a SAP2000 save yet, so it is kept as it was. Change it in SAP2000 itself for now."), false;
       const uz = q(d, "input[name=awZ]:checked").value; out.UserZ = uz;
       if (uz === "Yes") { const mx = parseFloat(q(d, "#awMax").value), mn = parseFloat(q(d, "#awMin").value); if (!isFinite(mx) || !isFinite(mn) || mx <= mn) return formError(d, "Give the maximum and minimum global Z, the maximum above the minimum."), false; out.MaxZ = String(mx); out.MinZ = String(mn); }
       sapPut(table, p.name, [out]).then(j => { if (!j.ok) return formError(d, j.error); d.close(); if (after) after(); });
@@ -23481,6 +23500,93 @@ function sapApi4fWind(p, table, row, after) {
   const paint = () => { const u = q(d, "input[name=awZ]:checked").value === "Yes"; ["#awMax", "#awMin"].forEach(id => { q(d, id).disabled = !u; q(d, id).previousElementSibling.style.cssText = u ? "" : "font-style:italic;color:#888"; }); q(d, "#awR").disabled = !u; };
   d.querySelectorAll("input[name=awZ]").forEach(x => x.onchange = paint);
   q(d, "#awR").onclick = () => { q(d, "#awMax").value = v("MaxZ", ""); q(d, "#awMin").value = v("MinZ", ""); };
+  // The footer's OK and Cancel (Enter and Escape still work through them) are hidden; the pictured ones press them.
+  const df = q(d, ".df"); df.style.display = "none";
+  q(d, "#awOk").onclick = () => df.querySelector('[data-b="0"]').click(); q(d, "#awCx").onclick = () => df.querySelector('[data-b="1"]').click();
+  paint();
+  return d;
+}
+// SAP2000 26.3's framed wind forms past API 4F 2013 (recount 2026-12-15b), each as pictured on P14 2026-12-15
+// (Define/load-patterns/ASCE 7-22 Wind Load Pattern - Case list.jpg, NBCC 2020 Wind Load Pattern - Terrain list.jpg).
+// Each box writes the same field of SAP2000's "Auto Wind - <code>" row that the plain table-field form wrote, and only
+// a field the row already had or that was changed: a box left at the pictured value on a row without that field stays
+// blank in the row, so SAP2000 keeps its own default (as "Blank = SAP2000's own default" did). Items: [type, field,
+// label, pictured value, options]: n a number box, s a list, t a line of text; "ind" indents the label.
+// Unverified (not in the pictures): ASCE 7-22's Case list past "4x(-e1, -e2)" (the picture cuts it; "Create All Cases"
+// is SAP2000's own word from the P12 save) and the table's words for its cases; Exposure Type's list (only C shows;
+// B, C, D are ASCE 7-22 26.7.3's); NBCC 2020's Case list (only "a" shows). Whether SAP2000 stores the speed and
+// velocity pressure in the units the labels name is not shown either: the boxes keep the row's own numbers.
+const sapWindForms = {
+  "ASCE 7-22": {title: "ASCE 7-22 Wind Load Pattern", width: 720, other: "Exposure from Frame and Area Objects", heightLeft: false, stacked: false,
+    params: [["n", "Angle", "Wind Direction Angle", "30."], ["t", "", "Wind Pressure Coefficient, Cp"],
+      ["n", "WindwardCpAlongWind", "Windward, Along Wind Direction", "0.9", "ind"], ["n", "LeewardCpAlongWind", "Leeward, Along Wind Direction", "0.6", "ind"],
+      ["n", "WindwardCpAcrossWind", "Windward, Across Wind Direction", "0.7", "ind"], ["n", "LeewardCpAcrossWind", "Leeward, Across Wind Direction", "0.4", "ind"],
+      ["s", "ASCECase", "Case  (ASCE 7-22 Fig. 27.3-8)", "Create All Cases", ["1x", "1y", "2x(+e1)", "2x(-e1)", "2y(+e1)", "2y(-e1)", "3x", "3y", "4x(+e1, +e2)", "4x(-e1, -e2)", "Create All Cases"]],
+      ["n", "E1", "e1  (ASCE 7-22 Fig. 27.3-8)", ""], ["n", "E2", "e2  (ASCE 7-22 Fig. 27.3-8)", ""]],
+    coeffs: [["n", "WindSpeed", "Wind Speed (mph)", "120"], ["s", "Exposure", "Exposure Type", "C", ["B", "C", "D"]], ["n", "Ke", "Ground Elevation Factor", "0.95"],
+      ["n", "Kzt", "Topographical Factor, Kzt", "1.1"], ["n", "GustFactor", "Gust Factor", "0.9"], ["n", "Kd", "Directionality Factor, Kd", "0.9"], ["n", "SolidRatio", "Solid / Gross Area Ratio", "", "diaphGrey"]],
+    extra: ["ExpWidth"]},
+  "NBCC 2020": {title: "NBCC 2020  Wind Load Pattern", width: 660, other: "Exposure from Area Objects", heightLeft: true, stacked: true,
+    params: [["n", "Angle", "Wind Direction Angle", "30"], ["n", "WindwardCp", "Windward Coeff, Cp", "0.9"], ["n", "LeewardCp", "Leeward Coeff, Cp", "0.6"],
+      ["s", "ASCECase", "Case (NBCC Fig. A-4.1.7.9(1))", "a", ["a"]], ["n", "E1", "e1 Ratio  (NBCC Fig. A-4.1.7.9(1))", "0.2"], ["n", "E2", "e2 Ratio  (NBCC Fig. A-4.1.7.9(1))", "0.1"]],
+    coeffs: [["n", "VelPressure", "Velocity Pressure (kPa)", "0.8"], ["n", "Cg", "Gust Effect Factor, Cg", "2.5"], ["n", "Iw", "Importance Factor, Iw", "1.15"], ["n", "Ct", "Topographic Factor, Ct", "1.1"],
+      ["s", "Terrain", "Terrain Type", "Open", ["Open", "Rough", "User", "Open(Dynamic)", "Rough(Dynamic)"]]],
+    // Ce windward and leeward (Cew, Cel) are row fields SAP2000 shows on a form not pictured yet.
+    extra: ["ExpWidth", "Cew", "Cel"]}};
+function sapWindFramed(p, table, row, after, S) {
+  const has = k => row[k] != null && row[k] !== "", diaph = has("ExposeFrom") ? /diaph/i.test(row.ExposeFrom) : true, user = row.UserZ === "Yes";
+  const extra = Object.fromEntries(S.extra.map(k => [k, has(k) ? String(row[k]) : ""]));
+  const grey = "font-style:italic;color:#888";
+  const item = ([t, k, l, v, o]) => {
+    if (t === "t") return `<span style="grid-column:1/3">${esc(l)}</span>`;
+    const dis = o === "diaphGrey" && diaph, val = has(k) ? String(row[k]) : v;
+    const lab = `<span style="white-space:nowrap;${o === "ind" ? "padding-left:36px;" : ""}${dis ? grey : ""}">${esc(l)}</span>`;
+    return lab + (t === "s" ? `<select data-wk="${k}" style="width:100px">${opts(o, val)}</select>` : `<input data-wk="${k}" data-num value="${esc(val)}" style="width:90px" ${dis ? "disabled" : ""}>`);
+  };
+  const grid = items => `<div style="display:grid;grid-template-columns:1fr auto;gap:6px 10px;align-items:center">${items.map(item).join("")}</div>`;
+  const zbox = (l, id, k) => `<span id="${id}L" style="padding-left:20px">${l}</span><input id="${id}" value="${esc(has(k) ? String(row[k]) : "")}" style="width:90px">`;
+  const height = `<fieldset style="margin:0"><legend>Exposure Height</legend><div style="display:grid;grid-template-columns:1fr auto;gap:6px 10px;align-items:center">
+      <label><input type="radio" name="swZ" value="No" ${user ? "" : "checked"}> Program Calculated</label><span></span>
+      <label><input type="radio" name="swZ" value="Yes" ${user ? "checked" : ""}> User Specified</label><button type="button" id="swR">Reset Defaults</button>
+      ${zbox("Maximum Global&nbsp; Z", "swMax", "MaxZ")}${zbox("Minimum Global&nbsp; Z", "swMin", "MinZ")}</div></fieldset>`;
+  const okc = S.stacked ? `<div style="display:flex;flex-direction:column;align-items:center;gap:8px;margin-top:auto;padding:20px 0 8px"><button type="button" id="swOk" class="primary" style="width:80px">OK</button><button type="button" id="swCx" style="width:80px">Cancel</button></div>`
+    : `<div style="display:flex;justify-content:space-around;margin-top:14px"><button type="button" id="swOk" class="primary" style="width:80px">OK</button><button type="button" id="swCx" style="width:80px">Cancel</button></div>`;
+  const d = dialog(S.title, `<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+    <div><fieldset style="margin:0 0 8px"><legend>Exposure and Pressure Coefficients</legend><label style="display:block"><input type="radio" name="swE" value="d" ${diaph ? "checked" : ""}> Exposure from Extents of Rigid Diaphragms</label>
+        <label style="display:block"><input type="radio" name="swE" value="a" ${diaph ? "" : "checked"}> ${esc(S.other)}</label></fieldset>
+      <fieldset style="margin:0 0 8px"><legend>Wind Exposure Parameters</legend>${grid(S.params)}<div style="text-align:center;margin-top:14px"><button type="button" id="swX" style="min-width:200px">Modify/Show Exposure Widths...</button></div></fieldset>
+      ${S.heightLeft ? height : ""}</div>
+    <div style="display:flex;flex-direction:column"><fieldset style="margin:0 0 8px"><legend>Wind Coefficients</legend>${grid(S.coeffs)}</fieldset>${S.heightLeft ? "" : height}${okc}</div></div>`,
+    [["OK", d => {
+      formError(d, "");
+      const out = {...row}; delete out.LoadPat;
+      for (const x of d.querySelectorAll("[data-wk]")) {
+        const k = x.dataset.wk, v = x.value.trim();
+        if (v === x.dataset.was && !has(k)) continue; // left as pictured on a row without it: SAP2000's own default
+        if ("num" in x.dataset && v !== "" && !isFinite(parseFloat(v))) return formError(d, `Give a number in "${x.previousElementSibling.textContent}".`), false;
+        if (v === "") delete out[k]; else out[k] = "num" in x.dataset ? String(parseFloat(v)) : v;
+      }
+      for (const [k, v] of Object.entries(extra)) { if (v === "") delete out[k]; else out[k] = v; }
+      // The exposure keeps the row's own word: SAP2000's words for it are not in a save yet, as with API 4F 2013.
+      if ((q(d, "input[name=swE]:checked").value === "d") !== diaph) return formError(d, "The exposure choice: SAP2000's word for it is not in a SAP2000 save yet, so it is kept as it was. Change it in SAP2000 itself for now."), false;
+      const uz = q(d, "input[name=swZ]:checked").value;
+      if (uz === "Yes" || has("UserZ")) out.UserZ = uz;
+      if (uz === "Yes") { const mx = parseFloat(q(d, "#swMax").value), mn = parseFloat(q(d, "#swMin").value); if (!isFinite(mx) || !isFinite(mn) || mx <= mn) return formError(d, "Give the maximum and minimum global Z, the maximum above the minimum."), false; out.MaxZ = String(mx); out.MinZ = String(mn); }
+      sapPut(table, p.name, Object.keys(out).length ? [out] : []).then(j => { if (!j.ok) return formError(d, j.error); d.close(); if (after) after(); });
+      return false;
+    }, true], ["Cancel"]], {width: S.width});
+  d.querySelectorAll("[data-wk]").forEach(x => x.dataset.was = x.value.trim());
+  const paint = () => { const u = q(d, "input[name=swZ]:checked").value === "Yes"; ["#swMax", "#swMin"].forEach(id => { q(d, id).disabled = !u; q(d, id + "L").style.cssText = "padding-left:20px;" + (u ? "" : grey); }); q(d, "#swR").disabled = !u; };
+  d.querySelectorAll("input[name=swZ]").forEach(x => x.onchange = paint);
+  q(d, "#swR").onclick = () => { q(d, "#swMax").value = has("MaxZ") ? String(row.MaxZ) : ""; q(d, "#swMin").value = has("MinZ") ? String(row.MinZ) : ""; };
+  // SAP2000's exposure widths form is not pictured yet: the button shows the row's fields that the pictured form has no
+  // box for, by their table names, so they can still be set as the plain table-field form let them be.
+  q(d, "#swX").onclick = () => dialog("Modify/Show Exposure Widths", `<p class="kv" style="margin-top:0">SAP2000's own form for this is not pictured yet: these are the pattern's table fields. Blank = SAP2000's own default.</p>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px 14px">${S.extra.map(k => `<span>${esc(k)}</span><input data-xk="${esc(k)}" value="${esc(extra[k])}">`).join("")}</div>`,
+    [["OK", x => { x.querySelectorAll("[data-xk]").forEach(i => extra[i.dataset.xk] = i.value.trim()); }], ["Cancel"]], {width: 380});
+  // The footer's OK and Cancel (Enter and Escape still work through them) are hidden; the pictured ones press them.
+  const df = q(d, ".df"); df.style.display = "none";
+  q(d, "#swOk").onclick = () => df.querySelector('[data-b="0"]').click(); q(d, "#swCx").onclick = () => df.querySelector('[data-b="1"]').click();
   paint();
   return d;
 }
@@ -30864,6 +30970,32 @@ async function nmBuild(d, plan, quick, form, use) {
 const sapTemplates = ["Blank", "Grid Only", "Beam", "2D Trusses", "3D Trusses", "2D Frames", "3D Frames", "Wall", "Flat Slab", "Shells", "Staircases", "Storage Structures", "Underground Concrete", "Solid Models", "Pipes and Plates"];
 // "Save Options as Default" (SAP2000 26.3: a check box, ticked): the units and materials picked become the next New Model's.
 function sapNewDefaults() { try { return JSON.parse(localStorage.getItem("cpm.sapNewModel") || "null") || {}; } catch (e) { return {}; } }
+// SAP2000 26.3's template pictures (File/New Model.jpg, re-taken 2026-12-14): each a black square with the template
+// drawn in white lines (Blank empty; Grid Only, Beam, the trusses and frames as line drawings) or as grey shaded
+// surfaces (Wall, Flat Slab, Shells, Staircases, Storage Structures, Underground Concrete, Solid Models, Pipes and
+// Plates). Simple line drawings of what each picture shows (recount 2026-12-15b).
+function sapTplIcon(t) {
+  const w = `stroke="#fff" fill="none" stroke-width="1"`, gr = `fill="#bdbdbd" stroke="#f4f4f4" stroke-width=".6"`;
+  const sup = xs => xs.map(x => `<path d="M${x} 40l-2 3h4z" fill="#fff"/>`).join("");
+  const mesh = (x0, y0, x1, y1, n) => Array.from({length: n - 1}, (_, i) => { const a = x0 + (x1 - x0) * (i + 1) / n, b = y0 + (y1 - y0) * (i + 1) / n; return `M${a} ${y0}V${y1}M${x0} ${b}H${x1}`; }).join("");
+  const body = {
+    "Blank": "",
+    "Grid Only": `<path ${w} d="M14 6v36M22 6v36M30 6v36M38 6v36M8 12h34M8 20h34M8 28h34M8 36h34"/>`,
+    "Beam": `<path ${w} d="M6 24h36"/>${[6, 24, 42].map(x => `<path d="M${x} 25l-2 3h4z" fill="#fff"/>`).join("")}<circle cx="24" cy="24" r="1.4" fill="#fff"/>`,
+    "2D Trusses": `<path ${w} d="M8 34h32M13.3 14h21.4M8 34l5.3-20 5.4 20 5.3-20 5.3 20 5.4-20 5.3 20"/>${[8, 40].map(x => `<path d="M${x} 35l-2 3h4z" fill="#fff"/>`).join("")}`,
+    "3D Trusses": `<path ${w} d="M16 6h16l6 6H22zM16 6L10 40M32 6l4 34M38 12l2 26M22 12l-4 30M10 40l8 2 22-4-4 2M13 22h19l6 4M12 30h21l6 2M16 6l16 16M32 6L13 22M12 30l25 8M33 30L10 40M22 12l16 14"/><circle cx="24" cy="26" r="1.2" fill="#fff"/>`,
+    "2D Frames": `<path ${w} d="M6 42V6M18 42V6M30 42V6M42 42V6M6 6h36M6 16h36M6 28h36M18 6l12 10M30 6L18 16M18 16l12 12M30 16L18 28M18 28l12 14M30 28L18 42"/>${sup([6, 18, 30, 42])}`,
+    "3D Frames": `<path ${w} d="M6 16l10-8h26l-10 8zM6 16v24M16 8v24M32 16v24M42 8v24M6 28l10-8h26l-10 8M6 16h26M6 28h26M14 16v24M24 16v24M22 8l-8 8M30 8l-6 8M22 8v24M30 8v24M6 40h26"/>`,
+    "Wall": `<rect x="8" y="8" width="32" height="32" ${gr}/><path stroke="#f4f4f4" stroke-width=".5" d="${mesh(8, 8, 40, 40, 8)}"/><path stroke="#fff" stroke-width="1" d="M24 8v32M8 24h32"/>`,
+    "Flat Slab": `<rect x="7" y="7" width="34" height="34" ${gr}/><path stroke="#f4f4f4" stroke-width=".5" d="${mesh(7, 7, 41, 41, 10)}"/>${[12, 24, 36].map(x => [12, 24, 36].map(y => `<rect x="${x - 3}" y="${y - 3}" width="6" height="6" fill="#8c8c8c" stroke="#fff" stroke-width=".5"/>`).join("")).join("")}`,
+    "Shells": [16, 4].map(x => `<path ${gr} d="M${x} 34q6-14 12 0l16-12q-6-14-12 0z"/>`).join(""),
+    "Staircases": `<path ${gr} d="M8 14l12-6 12 4-12 6zM20 18l12-6v4l-12 6zM20 22l12 4-12 6-12-4zM8 28l12 4v4l-12-4zM8 32l12 4 12-4-12-4zM20 36l12-4 8 2-12 6z"/>`,
+    "Storage Structures": `<path ${gr} d="M8 18q16-14 32 0q-16 4-32 0z"/><path ${gr} d="M21 19q3 1 6 0l-1 14 2 8h-8l2-8z"/>`,
+    "Underground Concrete": `<path ${gr} d="M6 18l18-8 18 8-18 8z"/><path ${gr} d="M6 18v14l18 8V26z"/><path ${gr} d="M42 18v14l-18 8V26z"/><path stroke="#f4f4f4" stroke-width=".5" fill="none" d="M10.5 16v0M10.5 20l18-8M15 22l18-8M19.5 24l18-8M10.5 16l18 8M15 14l18 8M19.5 12l18 8M6 22.7l18 8M6 27.3l18 8M12 20.7v14M18 23.3v14M42 22.7l-18 8M42 27.3l-18 8M36 20.7v14M30 23.3v14"/><path d="M22 17l3-1.3 3 1.3-3 1.3z" fill="#000"/>`,
+    "Solid Models": `<path ${gr} d="M16 10q14 6 18 24l-6 6q-4-18-18-24z"/><path ${gr} d="M16 10l-6 6q14 6 18 24l0 0"/><path stroke="#f4f4f4" stroke-width=".5" fill="none" d="M13 13q14 6 18 24"/>`,
+    "Pipes and Plates": `<path ${gr} d="M8 18l22-8q8 0 8 8t-8 8L8 34q-4 0-4-8t4-8z"/><ellipse cx="30" cy="18" rx="4" ry="8" transform="rotate(-20 30 18)" fill="#dcdcdc" stroke="#f4f4f4" stroke-width=".6"/><path ${gr} d="M14 30v10q0 3 6 3t6-3V27"/><ellipse cx="20" cy="40" rx="6" ry="3" fill="#dcdcdc" stroke="#f4f4f4" stroke-width=".6"/>`}[t];
+  return `<svg viewBox="0 0 48 48" width="44" height="44"><rect width="48" height="48" fill="#000"/>${body || ""}</svg>`;
+}
 function hmNewSap() {
   const sd = sapNewDefaults();
   // Laid out as pictured (File/New Model.jpg, re-taken 2026-12-14): New Model Initialization on the left with a greyed
@@ -30876,7 +31008,7 @@ function hmNewSap() {
       <span>Default Materials</span><select id="siM">${opts(nmLists.region, sd.region || "United States")}</select><span></span></div>
       <label style="display:block;margin-left:22px"><input type="checkbox" id="siSave" ${sd.save === false ? "" : "checked"}> Save Options as Default</label></fieldset>
     <fieldset style="margin:0"><legend>Project Information</legend><div style="text-align:center;margin-top:28px"><button type="button" id="siP">Modify/Show Information...</button></div></fieldset></div>
-    <fieldset><legend>Select Template</legend><div class="nmobj">${sapTemplates.map(t => `<button type="button" data-s="${esc(t)}">${nmIcon(t === "Blank" ? "blank" : t === "Grid Only" ? "grid_only" : t === "Flat Slab" ? "flat_slab" : "steel_deck")}<span>${esc(t)}</span></button>`).join("")}</div></fieldset>`,
+    <fieldset><legend>Select Template</legend><div class="nmobj" style="display:grid;grid-template-columns:repeat(6,84px);justify-content:start;gap:8px 14px">${sapTemplates.map(t => `<button type="button" data-s="${esc(t)}">${sapTplIcon(t)}<span>${esc(t)}</span></button>`).join("")}</div></fieldset>`,
     [], {width: 760}); // no OK or Cancel: SAP2000 has only the title bar's close (pictured)
   q(d, "#siP").onclick = () => { const t = (P && P.manifest && P.manifest.model) || "Model";
     dialog("Project Information", `<div class="g2"><span>Model Name</span><input id="piN" value="${esc(t)}"></div>`, [["OK", p => { if (P && P.manifest) P.manifest.model = q(p, "#piN").value.trim() || t; }], ["Cancel"]], {width: 380}); };
@@ -30998,6 +31130,7 @@ function sapTplForm(parent, name, u) {
 // SAP2000 26.3's 2D Trusses (pictured New Model - 2D Trusses, and its type list): 2D Truss Type with the truss picture
 // under it on the left; "<type> Dimensions" (the boxes two to a row, no unit labels, Use Custom Grid Spacing and Locate
 // with Edit Grid... greyed) and Section Properties (Chords, Braces, each with "+") on the right; Restraints, OK, Cancel.
+// Lengths show a whole number with SAP2000's trailing dot ("3."), counts as plain whole numbers ("3"), as pictured.
 function sapTruss2dForm(parent, tpl, u, shown, frames) {
   const types = Object.keys(tpl.types);
   const pic = t => { // the truss in white on black, as SAP2000 draws it
@@ -31015,7 +31148,7 @@ function sapTruss2dForm(parent, tpl, u, shown, frames) {
   const body = () => {
     const t = q(f, "#stT").value, ty = tpl.types[t];
     q(f, "#stDL").textContent = t + " Dimensions";
-    q(f, "#stP").innerHTML = `<div style="display:grid;grid-template-columns:auto 70px auto 70px;gap:8px 10px;align-items:center">${ty.f.map(([k, l, kind, v]) => `<span style="text-align:right">${esc(l)}</span><input data-sk="${k}" data-kind="${kind}" type="number" step="${kind === "n" ? 1 : "any"}" value="${shown(v, kind)}">`).join("")}</div>
+    q(f, "#stP").innerHTML = `<div style="display:grid;grid-template-columns:auto 70px auto 70px;gap:8px 10px;align-items:center">${ty.f.map(([k, l, kind, v]) => `<span style="text-align:right">${esc(l)}</span>${kind === "n" ? `<input data-sk="${k}" data-kind="${kind}" type="number" step="1" value="${shown(v, kind)}">` : `<input data-sk="${k}" data-kind="${kind}" type="text" inputmode="decimal" value="${sapPt(shown(v, kind))}">`}`).join("")}</div>
       <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px"><label><input type="checkbox" id="stCG"> Use Custom Grid Spacing and Locate</label><button type="button" id="stEG" disabled style="width:110px">Edit Grid...</button></div>`;
     q(f, "#stS").innerHTML = `<div style="display:grid;grid-template-columns:auto 1fr auto;gap:8px 8px;align-items:center">${ty.s.map(([k, l]) => `<span style="text-align:right;min-width:70px">${esc(l)}</span><select data-ss="${k}">${opts(frames, "Default")}</select><button type="button" data-plus style="width:22px;padding:0">+</button>`).join("")}</div>`;
     sapTplLive(f, "#stCG", "#stEG");
@@ -31130,12 +31263,13 @@ function sapTplLive(f, tick, edit) {
 }
 // SAP2000 26.3's Beam (pictured New Model - Beam): the beam's picture on the left; Beam Dimensions with Number of Spans
 // and Span Length side by side (no unit labels), Use Custom Grid Spacing and Locate with Edit Grid... (greyed); Section
-// Properties (Beams, Default, "+"); a plain Restraints box at the foot, beside OK and Cancel.
+// Properties (Beams, Default, "+"); a plain Restraints box at the foot, beside OK and Cancel. Span Length is a real
+// number box and shows a whole number with SAP2000's trailing dot ("6.", recount 2026-12-15b); "6." reads back as 6.
 function sapBeam(d, u) {
   const b = dialog("Beam", `<div style="display:grid;grid-template-columns:100px 1fr;gap:12px;align-items:start">
       <canvas id="bPic" width="96" height="48" style="display:block;margin-top:4px"></canvas>
       <div><fieldset style="margin:0 0 8px"><legend>Beam Dimensions</legend><div style="display:grid;grid-template-columns:auto 70px auto 70px;gap:8px 10px;align-items:center">
-          <span style="text-align:right">Number of Spans</span><input id="bN" type="number" value="2"><span style="text-align:right">Span Length</span><input id="bL" type="number" step="any" value="${u.L === "m" ? 6 : +(6 / u.l).toFixed(3)}"></div>
+          <span style="text-align:right">Number of Spans</span><input id="bN" type="number" value="2"><span style="text-align:right">Span Length</span><input id="bL" type="text" inputmode="decimal" value="${sapPt(u.L === "m" ? 6 : +(6 / u.l).toFixed(3))}"></div>
         <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px"><label><input type="checkbox" id="bC"> Use Custom Grid Spacing and Locate</label><button type="button" id="bEG" disabled style="width:110px">Edit Grid...</button></div></fieldset>
       <fieldset style="margin:0"><legend>Section Properties</legend><div style="display:grid;grid-template-columns:auto 1fr auto;gap:8px;align-items:center"><span style="text-align:right;min-width:70px">Beams</span><select><option>Default</option></select><button type="button" data-plus style="width:22px;padding:0">+</button></div></fieldset></div></div>
     <label style="display:block;margin-top:8px"><input type="checkbox" id="bR" checked> Restraints</label>`,
