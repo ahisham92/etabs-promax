@@ -276,7 +276,7 @@ public sealed partial class EdbEdits
     /// <summary>Takes joint <paramref name="number"/> out and renumbers every joint number after it, as R10 shows.</summary>
     void RemoveJoint(int number, List<Value> joints, List<Value> frames, List<Value> shells, List<Value> groups)
     {
-        RefuseWithTargets("removing a joint");
+        RefuseWithTargetJoints($"removing joint {joints[number - 1].Items![JName].Text}", number);
         if (StripJoints().Any(v => v.Number == number))
             throw Refused($"removing joint {joints[number - 1].Items![JName].Text}, which a design strip stands on");
         // A load case's monitored joint (field 20) keeps pointing at the same joint: later numbers go down one (R39,

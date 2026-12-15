@@ -39,7 +39,12 @@ static class EdbEditsTargetsTests
             new EdbEdits(again).SetDesignTargets([t.Value.Displacements[0] with { Millimetres = 30 }], []);
             var (d2, p2) = EdbEdits.TargetLists(Open(again.Write()));
             Check(string.Join(";", d2.Select(F)) == "DisplacementOptimization@2[~NothingString~,0,1,3,30,1]" && p2.Count == 0, "a second set replaces the first: " + string.Join(";", d2.Concat(p2).Select(F)));
-            Refused(() => new EdbEdits(back).DeleteJoint("7"), "optimization targets", "a joint deleted while targets name joints by place");
+            // A joint at or before the target's joint would change its place: refused, as no save of ETABS's own shows how
+            // the target follows. A joint after it leaves the target as it was (every-command rerun on 00-base, 2026-12-15).
+            Refused(() => new EdbEdits(back).DeleteJoint("3"), "lateral displacement target", "a joint deleted at the target's joint");
+            try { new EdbEdits(Open(back.Write())).DeleteJoint("7"); }
+            catch (InvalidDataException e) when (e.Message.Contains("target")) { throw new Exception("a joint after the target's joint was refused for the targets: " + e.Message); }
+            catch (InvalidDataException) { }
             Refused(() => new EdbEdits(back).DeleteLoadCase("Live"), "optimization targets", "a case deleted while targets name cases by place");
             rows.DefinitionTables[DefineTables.PeriodTargets][0]["Active"] = "No";
             Check(EdbSave.TargetsFromRows(rows, out why) is null && why!.Contains("Active No"), "a target switched off is named: " + why);
