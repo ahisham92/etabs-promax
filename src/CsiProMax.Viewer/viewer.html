@@ -13170,12 +13170,12 @@ const etDUs = {
   stress: ["lb", "in", 1, -2, "lb/in²", "F/L²"], transStiff: ["kip", "in", 1, -1, "kip/in", "F/L"], rotStiff: ["kip", "in", 1, 1, "kip-in/rad", "F-L/rad"],
   stiffLen: ["kip", "in", 1, -2, "kip/in/in", "F/L/L"],
   secLen4: ["lb", "in", 0, 4, "in⁴", "L⁴"], absLen: ["lb", "ft", 0, 1, "ft", "L"], weightLen: ["lb", "ft", 1, -1, "lb/ft", "F/L"], force: ["kip", "ft", 1, 0, "kip", "F"],
-  moment: ["kip", "ft", 1, 1, "kip-ft", "F-L"],
+  moment: ["kip", "ft", 1, 1, "kip-ft", "F-L"], radLen: ["lb", "in", 0, -1, "rad/in", "rad/L"],
 };
 // The display unit of one kind: label, length, show(model value) and back(shown value) to the model's units.
 const etDuItem = {mass: "Mass", massLen: "Mass/Length", massArea: "Mass/Area", massVol: "Mass/Volume", weightArea: "Weight/Area", weightVol: "Weight/Volume", rotInertia: "Rotational Inertia",
   displ: "Translational Displ", secLen: "Length", secArea: "Area", stress: "Stress Input", transStiff: "Translational Stiffness", rotStiff: "Rotational Stiffness", stiffLen: "Translational Stiffness",
-  secLen4: "Length4", absLen: "Absolute Distance", weightLen: "Weight/Length", force: "Force", moment: "Moment"};
+  secLen4: "Length4", absLen: "Absolute Distance", weightLen: "Weight/Length", force: "Force", moment: "Moment", radLen: "Gen Displ Rad/L"};
 const etDuSup = t => t.replace(/([a-z])([2-6])/g, (m, a, n) => a + "⁰¹²³⁴⁵⁶"[+n]);
 function etDU(kind) {
   const u = hmU(), F = {kip: 1000, lb: 1}, L = {ft: 12, in: 1}, d = etDUs[kind];
@@ -13935,24 +13935,30 @@ async function etaBeamConnection() {
       <label><input type="radio" name="cR" value="def"> Program Defaults:</label><span>a = 0.625 bf</span><span>b = 0.75 db</span><span>c = 0.20 bf</span>
       <label><input type="radio" name="cR" value="ratio"> User Specify x1,&nbsp; x2 and x3 where:</label><span>a = x1 * bf</span><span>b = x2 * db</span><span>c = x3 * bf</span>
       <label><input type="radio" name="cR" value="abs"> User Specify x1,&nbsp; x2 and x3 where:</label><span>a = x1</span><span>b = x2</span><span>c = x3</span></div>
-      <div style="display:flex;gap:14px;margin-top:8px">${[1, 2, 3].map(i => `<span style="display:flex;gap:6px;align-items:center">x${i}<input id="cX${i}" style="width:110px"></span>`).join("")}</div></fieldset>
+      <div style="display:flex;gap:14px;margin-top:8px">${[1, 2, 3].map(i => `<span style="display:flex;gap:6px;align-items:center">x${i}<input id="cX${i}" style="width:110px"></span>`).join("")}<span id="cU" class="u" style="align-self:center"></span></div></fieldset>
     <fieldset style="display:flex;align-items:center;justify-content:center"><div id="cPic"></div></fieldset></div></div>`,
     etaTableApply("assign_frame_data", etaFrames, T, d => {
       const t = q(d, "[name=cT]:checked").value; if (t === "std") return [];
       const l = q(d, "[name=cL]:checked").value, row = {Type: t === "rbs" ? "Reduced Beam Section" : "SidePlate", ConnLoc: l === "i" ? "I-End Only" : l === "j" ? "J-End Only" : "Both Ends", SidePlOpt: t === "sp" ? q(d, "#cS").value : "", RBSOption: "", x1: "", x2: "", x3: "", a: "", b: "", c: ""};
       if (t === "rbs") {
         const o = q(d, "[name=cR]:checked").value; row.RBSOption = o === "def" ? "Program Defaults" : o === "ratio" ? "User Ratios" : "User Absolute";
-        if (o !== "def") for (const i of [1, 2, 3]) { const v = q(d, "#cX" + i).value.trim(); if (!(+v > 0)) { formError(d, "x1, x2 and x3 are numbers over 0."); return false; } row["x" + i] = String(+v); }
+        if (o !== "def") for (const i of [1, 2, 3]) { const v = q(d, "#cX" + i).value.trim(); if (!(+v > 0)) { formError(d, "x1, x2 and x3 are numbers over 0."); return false; } row["x" + i] = String(o === "abs" ? DL.back(+v) : +v); }
       }
       return [row];
     }), {width: 880});
   q(d, `[name=cT][value=${type}]`).checked = true; q(d, `[name=cL][value=${loc}]`).checked = true; q(d, `[name=cR][value=${rbs}]`).checked = true;
-  [1, 2, 3].forEach(i => q(d, "#cX" + i).value = r["x" + i] || "");
+  // Absolute x1, x2, x3 are lengths in ETABS's section length display unit, "in" after x3, 5, 18 and 1.6 in for a new
+  // one (picture Frame Moment Frame Beam Connection 6); kept in the model's units.
+  const DL = etDU("secLen"), absNew = [5, 18, 1.6].map(x => String(DL.show(etInM(x, DL, hmU()))));
+  [1, 2, 3].forEach(i => q(d, "#cX" + i).value = r["x" + i] ? String(rbs === "abs" ? DL.show(r["x" + i]) : r["x" + i]) : "");
+  let shownAs = rbs;
   const sync = () => {
     const t = q(d, "[name=cT]:checked").value, o = q(d, "[name=cR]:checked").value;
     q(d, "#cS").disabled = t !== "sp"; d.querySelectorAll("[name=cL]").forEach(x => x.disabled = t === "std"); q(d, "#cLF").classList.toggle("dis", t === "std");
     d.querySelectorAll("[name=cR]").forEach(x => x.disabled = t !== "rbs"); q(d, "#cRF").classList.toggle("dis", t !== "rbs");
-    [1, 2, 3].forEach(i => { const on = t === "rbs" && o !== "def", b = q(d, "#cX" + i); b.disabled = !on; if (!on) b.value = ""; else if (!b.value) b.value = o === "ratio" ? ["0.625", "0.75", "0.2"][i - 1] : ""; });
+    if (o !== shownAs) { [1, 2, 3].forEach(i => q(d, "#cX" + i).value = ""); shownAs = o; }
+    [1, 2, 3].forEach(i => { const on = t === "rbs" && o !== "def", b = q(d, "#cX" + i); b.disabled = !on; if (!on) b.value = ""; else if (!b.value) b.value = o === "ratio" ? ["0.625", "0.75", "0.2"][i - 1] : absNew[i - 1]; });
+    q(d, "#cU").textContent = t === "rbs" && o === "abs" ? DL.label : "";
     q(d, "#cPic").innerHTML = t === "sp" ? `<div style="text-align:center">SidePlate Systems, Inc.<br>www.sideplate.com</div>` : pic;
   };
   d.querySelectorAll("[name=cT],[name=cR]").forEach(x => x.onchange = sync); sync();
@@ -14130,13 +14136,13 @@ async function etaWallHingeLayout(r, mats) {
       <fieldset><legend>Rebar Material and Clear Cover</legend><div style="display:grid;grid-template-columns:100px 1fr 24px;gap:6px;align-items:center"><span>Material Flexure</span><select id="wlMF">${opts(mats, r.RebarMatFlex || mats[0])}</select><span></span><span>Material Shear</span><select id="wlMS">${opts(mats, r.RebarMatShear || mats[0])}</select><span></span>
         <span class="wlP">Bar Clear Cover</span><input class="wlP" id="wlC" value="${esc(S(r.ClearCover) || "1.5")}"><span class="wlP">${s.unit}</span></div></fieldset></div>
       <fieldset><legend>Rebar Layout</legend><svg id="wlSvg" viewBox="0 0 400 190" style="width:100%;height:190px;background:#fff;border:1px solid #999"></svg></fieldset></div>
-      <fieldset class="wlP"><legend>Geometry</legend>${g([`Start X (${hmU().l})`, `Start Y (${hmU().l})`, `End X (${hmU().l})`, `End Y (${hmU().l})`, `Length (${hmU().l})`, `Thickness (${s.unit})`, `Start Zone Size (${s.unit})`, `End Zone Size (${s.unit})`],
-        [[cell("wlX1", +p1[0].toPrecision(8), 1), cell("wlY1", +p1[1].toPrecision(8), 1), cell("wlX2", +p2[0].toPrecision(8), 1), cell("wlY2", +p2[1].toPrecision(8), 1), cell("wlL", +L.toPrecision(8), 1), cell("wlTh", +s.out(th).toPrecision(6), 1), cell("wlZS", S(r.StartZoneSize) || +z0.toPrecision(6)), cell("wlZE", S(r.EndZoneSize) || +z0.toPrecision(6))]])}</fieldset>
+      <fieldset class="wlP"><legend>Geometry</legend>${g([`Start X (${s.unit})`, `Start Y (${s.unit})`, `End X (${s.unit})`, `End Y (${s.unit})`, `Length (${s.unit})`, `Thickness (${s.unit})`, `Start Zone Size (${s.unit})`, `End Zone Size (${s.unit})`],
+        [[cell("wlX1", +s.out(p1[0]).toPrecision(8), 1), cell("wlY1", +s.out(p1[1]).toPrecision(8), 1), cell("wlX2", +s.out(p2[0]).toPrecision(8), 1), cell("wlY2", +s.out(p2[1]).toPrecision(8), 1), cell("wlL", +s.out(L).toPrecision(8), 1), cell("wlTh", +s.out(th).toPrecision(6), 1), cell("wlZS", S(r.StartZoneSize) || +z0.toPrecision(6)), cell("wlZE", S(r.EndZoneSize) || +z0.toPrecision(6))]])}</fieldset>
       <fieldset><legend>Reinforcement</legend>
         <div class="wlP" style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><div><b style="color:#1f3fbf;font-weight:normal">Flexural Detail - Each Face</b>${g(["Station", "Bar Size", `Bar Spacing (${s.unit})`, "Number of Bars"], [
-            ["Start", `<select id="wlFbS">${bar(r.FlexBarSizeS, "#8")}</select>`, "", cell("wlFnS", r.FlexNumBarsS || "11")],
-            ["Center", `<select id="wlFbC">${bar(r.FlexBarSizeC, "#5")}</select>`, cell("wlFsC", S(r.FlexBarSpacingC) || "12"), ""],
-            ["End", `<select id="wlFbE">${bar(r.FlexBarSizeE, "#8")}</select>`, "", cell("wlFnE", r.FlexNumBarsE || "11")]])}
+            ["Start", `<select id="wlFbS">${bar(r.FlexBarSizeS, "#8")}</select>`, cell("wlFsS", "", 1), cell("wlFnS", r.FlexNumBarsS || "11")],
+            ["Center", `<select id="wlFbC">${bar(r.FlexBarSizeC, "#5")}</select>`, cell("wlFsC", S(r.FlexBarSpacingC) || "12"), cell("wlFnC", "", 1)],
+            ["End", `<select id="wlFbE">${bar(r.FlexBarSizeE, "#8")}</select>`, cell("wlFsE", "", 1), cell("wlFnE", r.FlexNumBarsE || "11")]])}
           <b style="color:#1f3fbf;font-weight:normal">Shear/Confinement Detail</b>${g(["Station", "Bar Size", `Bar Spacing (${s.unit})`, "Confined"], [
             ["Start", `<select id="wlSbS">${bar(r.ShearBarSizeS, "#5")}</select>`, cell("wlSsS", S(r.ShearBarSpacingS) || "6"), yn("wlScS", r.ShearRebarConfinedS || "Yes")],
             ["Center", `<select id="wlSbC">${bar(r.ShearBarSizeC, "#5")}</select>`, cell("wlSsC", S(r.ShearBarSpacingC) || "12"), yn("wlScC", r.ShearRebarConfinedC || "No")],
@@ -14171,6 +14177,10 @@ async function etaWallHingeLayout(r, mats) {
       svg.innerHTML = h;
       d.querySelectorAll(".wlP").forEach(x => x.style.display = pier ? "" : "none"); d.querySelectorAll(".wlS").forEach(x => x.style.display = pier ? "none" : "");
     };
+    // The greyed Center Number of Bars: the centre zone (Length less the two zones) over the centre spacing, as ETABS
+    // fills it (288 in less 48 and 48, at 12 in: 16, picture Reinforcement for Wall Hinge 7).
+    const nC = () => { const c = +q(d, "#wlL").value - +q(d, "#wlZS").value - +q(d, "#wlZE").value, sp = +q(d, "#wlFsC").value; q(d, "#wlFnC").value = c > 0 && sp > 0 ? Math.floor(c / sp + 1e-9) : ""; };
+    ["#wlZS", "#wlZE", "#wlFsC"].forEach(id => q(d, id).addEventListener("input", nC)); nC();
     d.querySelectorAll("[name=wlT]").forEach(x => x.onchange = draw); draw();
   });
 }
@@ -18236,20 +18246,21 @@ async function sdDefinedPick(go) {
 // values of its own: results come from the program (Ahmed chose "Ask ETABS when it is open", 2026-12-14). The note
 // under the plot says where ETABS shows the curve.
 function sdMomentCurvatureForm(sd, u) {
-  const f = (u && u.f) || "kN", lu = (u && u.l) || "m";
+  // In ETABS's display units, as pictured (SD 124, 125): Moment kip-ft, Axial Force kip, Curvature rad/in.
+  const f = (u && u.f) || "kN", lu = (u && u.l) || "m", FL = etDU("moment").label, FU = etDU("force").label, CU = etDU("radLen").label;
   const d = dialog("Moment Curvature Plot", `<div style="border:1px solid #ccc;padding:10px;background:#fff">
       <svg id="mcPl" width="660" height="330" style="background:#fff"></svg>
       <div id="mcS" style="min-height:14px;border:1px solid #ccc;margin-top:6px;padding:2px 4px;font-size:12px"></div></div>
     <div style="display:grid;grid-template-columns:350px 1fr;gap:10px;margin-top:8px"><fieldset><legend>Settings</legend>
-      <div style="display:grid;grid-template-columns:190px 90px 40px;gap:6px;align-items:center"><span>Axial Force, P&nbsp; (Tension Positive)</span><input id="mcP" type="number" value="0"><span>${esc(f)}</span>
+      <div style="display:grid;grid-template-columns:190px 90px 40px;gap:6px;align-items:center"><span>Axial Force, P&nbsp; (Tension Positive)</span><input id="mcP" type="number" value="0"><span>${esc(FU)}</span>
       <span>Angle</span><input id="mcA" type="number" value="0"><span>deg</span></div></fieldset>
       <div style="display:flex;flex-direction:column;align-items:center;gap:8px;justify-content:center"><button id="mcT">Show Table...</button></div></div>`, [["Done"]], {width: 720});
   const W = 660, H = 330, x0 = 70, y0 = 20, w = W - 110, h = H - 70;
   q(d, "#mcPl").innerHTML = `<rect x="${x0}" y="${y0}" width="${w}" height="${h}" fill="none" stroke="#999"/>` + [1, 2, 3, 4, 5, 6, 7, 8, 9].map(i => `<path d="M${x0 + i * w / 10} ${y0}V${y0 + h}" stroke="#e4e4e4"/>`).join("") + [1, 2, 3, 4, 5, 6, 7, 8, 9].map(i => `<path d="M${x0} ${y0 + i * h / 10}H${x0 + w}" stroke="#e4e4e4"/>`).join("")
-    + `<text x="18" y="${y0 + h / 2}" font-size="12" transform="rotate(-90 18 ${y0 + h / 2})" text-anchor="middle">Moment (${esc(f)}-${esc(lu)})</text><text x="${x0 + w / 2}" y="${H - 12}" font-size="12" text-anchor="middle">Curvature (rad/${esc(lu)})</text>`;
+    + `<text x="18" y="${y0 + h / 2}" font-size="12" transform="rotate(-90 18 ${y0 + h / 2})" text-anchor="middle">Moment (${esc(FL)})</text><text x="${x0 + w / 2}" y="${H - 12}" font-size="12" text-anchor="middle">Curvature (${esc(CU)})</text>`;
   const why = sd && sd.name ? sd.name + ": " : "";
   q(d, "#mcS").textContent = why + progLabel(typeof program === "string" ? program : "etabs") + " works this curve out in its own Section Designer (Display > Moment-Curvature Curve) and gives it through no table or API call, so open it there; the Engine computes no results of its own.";
-  q(d, "#mcT").onclick = () => dialog("Moment Curvature Data", `<table class="grid" style="width:100%"><tr><th>Point</th><th>Moment<br>${esc(f)}-${esc(lu)}</th><th>Curvature<br>rad/${esc(lu)}</th></tr></table><p class="note">No points: ${esc(progLabel(typeof program === "string" ? program : "etabs"))} keeps this curve inside its own form.</p>`, [["Done"]], {width: 420});
+  q(d, "#mcT").onclick = () => dialog("Moment Curvature Data", `<table class="grid" style="width:100%"><tr><th>Point</th><th>Moment<br>${esc(FL)}</th><th>Curvature<br>${esc(CU)}</th></tr></table><p class="note">No points: ${esc(progLabel(typeof program === "string" ? program : "etabs"))} keeps this curve inside its own form.</p>`, [["Done"]], {width: 420});
   return d;
 }
 function sdInteractionForm(sd, base, u, bars) {
