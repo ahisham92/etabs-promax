@@ -11,7 +11,7 @@ static class EdbExactRefusalTests
     {
         yield return ("edb save: a new steel angle and a new trapezoid are refused by name, never written with approximate values", () =>
         {
-            Check(EdbEdits.AngleRefusal == "ETABS's shear areas and shear centre for an angle are not known exactly", EdbEdits.AngleRefusal);
+            Check(EdbEdits.AngleRefusal == "ETABS's shear areas for an angle are not known exactly", EdbEdits.AngleRefusal);
             Check(EdbEdits.TrapezoidRefusal == "ETABS's torsion constant/shear area for a trapezoid are not known exactly", EdbEdits.TrapezoidRefusal);
             var source = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Core/ProgramFiles/EdbSave.cs"));
             Check(source.Contains("refused.Add($\"frame section {f.Name}: {EdbEdits.AngleRefusal}", StringComparison.Ordinal) && !source.Contains("e.AddSteelAngle(", StringComparison.Ordinal),
