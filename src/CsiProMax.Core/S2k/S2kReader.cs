@@ -529,6 +529,8 @@ public static partial class S2kReader
         if (S(r, "Color") is { Length: > 0 } c && c != "Yellow") x["Color"] = c;
         if (S(r, "Notes") is { Length: > 0 } n) x["Notes"] = n;
         if (fields.Contains("FilletRad") && D(r, "FilletRadius") > 0) x["FilletRad"] = S(r, "FilletRadius");
+        // A channel's Include Shear Center Offset in Analysis when unticked (ticked is SAP2000's default, written back as Yes).
+        if (fields.Contains("IncludeSCAn") && S(r, "IncludeSCAn").Equals("No", StringComparison.OrdinalIgnoreCase)) x["IncludeSCAn"] = "No";
         if (x.Count > 0) PropertyDefs.SetFrameExtras(s, x);
     }
 

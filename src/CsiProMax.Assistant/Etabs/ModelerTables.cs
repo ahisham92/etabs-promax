@@ -107,7 +107,7 @@ public static class ModelerTables
         // The shapes the .e2k has no line for go in whole (FrameTableShapes): every row with its name, material and modifiers.
         // ETABS older than 23.2 takes a concrete trapezoid by its API, not its table (EtabsTrapezoid).
         var trapezoidByApi = EtabsTrapezoid.ByApi(e);
-        foreach (var g in model.FrameSections.Where(x => PropertyDefs.FrameExtras(x).Count > 0 || (FrameTableShapes.Is(x.Shape) && !FrameTableShapes.AsRead(x))).GroupBy(x => x.Shape))
+        foreach (var g in model.FrameSections.Where(x => PropertyDefs.FrameExtras(x).Keys.Except(PropertyDefs.SapOnlyFrameFields).Any() || (FrameTableShapes.Is(x.Shape) && !FrameTableShapes.AsRead(x))).GroupBy(x => x.Shape))
         {
             if (trapezoidByApi && g.Key.Equals(EtabsTrapezoid.Shape, StringComparison.OrdinalIgnoreCase))
             {
@@ -121,7 +121,7 @@ public static class ModelerTables
             if (g.Key == "SD Section" && g.All(x => FrameTableShapes.SdSource(x) is not null)) continue;
             try
             {
-                var rows = g.SelectMany(x => FrameTableShapes.Is(x.Shape) && !FrameTableShapes.AsRead(x) ? FrameTableShapes.Rows(x) : [new Dictionary<string, string>(PropertyDefs.FrameExtras(x)) { ["Name"] = x.Name }]).ToList();
+                var rows = g.SelectMany(x => FrameTableShapes.Is(x.Shape) && !FrameTableShapes.AsRead(x) ? FrameTableShapes.Rows(x) : [new Dictionary<string, string>(PropertyDefs.FrameExtras(x).Where(kv => !PropertyDefs.SapOnlyFrameFields.Contains(kv.Key))) { ["Name"] = x.Name }]).ToList();
                 EditableTables.Put(e, table, "Name", rows.Select(x => (IReadOnlyDictionary<string, string>)x).ToList(), $"put the Modeler's '{table}' in");
                 done.Add($"{table}: {rows.Count} row{(rows.Count == 1 ? "" : "s")}");
             }

@@ -239,7 +239,9 @@ public static class PropertyDefs
             "Concrete Tee" => [.. concrete, "twb", "IgnoreFlangeArea", "MirrorAbt3", .. drop],
             "Concrete L" => [.. concrete, "twb", "IgnoreFlangeArea", "MirrorAbt2", "MirrorAbt3", .. drop],
             "Steel I/Wide Flange" or "Steel Double Channel" => [.. file, "FilletRad"],
-            "Steel Channel" => [.. file, "FilletRad", "MirrorAbt2"],
+            // IncludeSCAn: SAP2000's "Include Shear Center Offset in Analysis" of a channel (steel and aluminum), its
+            // "Frame Section Properties 01 - General" field; ETABS's channel table has no such field (SapOnlyFrameFields).
+            "Steel Channel" => [.. file, "FilletRad", "MirrorAbt2", "IncludeSCAn"],
             "Steel Tee" or "Steel Double Angle" => [.. file, "FilletRad", "MirrorAbt3"],
             "Steel Angle" => [.. file, "FilletRad", "MirrorAbt2", "MirrorAbt3"],
             "Steel Tube" => [.. file, "CornerRad"],
@@ -248,6 +250,9 @@ public static class PropertyDefs
         };
         return [.. own, "Color", "Notes"];
     }
+
+    /// <summary>The fields of <see cref="FrameExtraFields"/> that are SAP2000's only (ETABS's tables have no such field).</summary>
+    public static readonly string[] SapOnlyFrameFields = ["IncludeSCAn"];
 
     /// <summary>Sets a frame section's other fields (<see cref="FrameExtraFields"/>); empty values are taken off.</summary>
     public static void SetFrameExtras(FrameSection s, IReadOnlyDictionary<string, string> extras) => SetExtras(s, s.Shape, FrameExtraFields(s.Shape), extras, $"A {s.Shape} section");

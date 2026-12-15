@@ -45,6 +45,10 @@ public static class SapFormRoundTrip
         ("Define Pattern Names", "Joint Pattern Definitions", "CPM-JPAT", [R(("Pattern", "CPM-JPAT"))]),
         ("Solid Property Data", "Solid Property Definitions", "CPM-SOLID",
             [R(("Material", "CPM-C35"), ("MatAngleA", "0"), ("MatAngleB", "0"), ("MatAngleC", "0"), ("InComp", "Yes"))]),
+        // Auto Selection Sections (pictured Define/frame-sections/auto-select-list.jpg, P5 2026-12-14): its sections first,
+        // then its "01 - General" row, as the form writes them; the Modeler's steel pipe and angle (ModelerFieldSteps.Shapes).
+        ("Auto Selection Sections", "Frame Section Properties 04 - Auto Select", "CPM-AUTO", [R(("SectionName", "CPM-PIPE")), R(("SectionName", "CPM-ANGLE"))]),
+        ("Auto Selection Sections", "Frame Section Properties 01 - General", "CPM-AUTO", [R(("Shape", "Auto Select"), ("AutoType", "Steel"))]),
         ("Shell Section Data (Plate - Thick)", "Area Section Properties", "CPM-PLATE",
             [R(("Material", "CPM-C35"), ("MatAngle", "0"), ("AreaType", "Shell"), ("Type", "Plate-Thick"), ("Thickness", "0.25"), ("BendThick", "0.25"))]),
     ];

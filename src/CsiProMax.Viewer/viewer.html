@@ -8975,16 +8975,47 @@ async function sapFoundListForm() {
     ["Modify/Show Foundation...", n => { const r = rows.find(x => x.Name === n); if (r) sapFoundForm(r, r.Type, (row, _) => save(row, r.Name)); }],
     ["Delete Foundation", n => n && hmRun("sap_foundation_properties", {delete: n}, true).then(j => j.ok && again())],
   ], n => { const r = rows.find(x => x.Name === n); if (r) sapFoundForm(r, r.Type, row => save(row, r.Name)); });
-  // The Type column beside each name.
-  const list = q(d, "#hmList"); [...list.options].forEach((o, i) => o.textContent = `${rows[i].Name}    (${rows[i].Type})`);
+  // Foundations as SAP2000 lists them (pictured Define/foundations/define-foundation-properties-CPM-FOOT.jpg, P7
+  // 2026-12-14): a grid with Name and Type columns, Type "Isolated" for an Isolated Footing. The list box behind it keeps
+  // the picked name for the Click to: buttons. (A Combined Footing's Type word is not pictured: it keeps its type's name.)
+  const list = q(d, "#hmList"), typeWord = t => t === "Isolated Footing" ? "Isolated" : t;
+  list.style.display = "none";
+  const grid = document.createElement("div");
+  grid.style.cssText = "border:1px solid #888;background:#fff;height:180px;overflow:auto;min-width:220px";
+  grid.innerHTML = `<div style="display:grid;grid-template-columns:1fr 1fr;background:#f0f0f0;border-bottom:1px solid #ccc;text-align:center"><span style="border-right:1px solid #ccc">Name</span><span>Type</span></div>`
+    + rows.map((r, i) => `<div data-i="${i}" style="display:grid;grid-template-columns:1fr 1fr;cursor:default"><span style="border-right:1px solid #ccc;padding:0 3px">${esc(r.Name)}</span><span style="padding:0 3px">${esc(typeWord(r.Type))}</span></div>`).join("")
+    + `<div style="display:grid;grid-template-columns:1fr 1fr;height:100%"><span style="border-right:1px solid #ccc"></span><span></span></div>`;
+  list.after(grid);
+  const pick = i => { list.selectedIndex = i; grid.querySelectorAll("[data-i]").forEach(x => { const on = +x.dataset.i === i; x.style.background = on ? "#3399ff" : ""; x.style.color = on ? "#fff" : ""; }); };
+  grid.querySelectorAll("[data-i]").forEach(x => { x.onclick = () => pick(+x.dataset.i); x.ondblclick = () => { pick(+x.dataset.i); list.ondblclick(); }; });
+  if (rows.length) pick(0);
   return d;
 }
+// Advanced Foundation Properties (pictured Define/foundations/advanced-foundation-types.jpg, P7 2026-12-14): one white
+// panel with the "Shallow Footings" (Isolated Footing, Combined Footing) and "Deep Footings" (Pile Group, Pile Pier, Pile
+// Shaft) headings, each type a picture with its name under it, Isolated Footing picked first. Every type is open as in
+// SAP2000; the pile types have no pictured property form, so OK on one says so by name and makes nothing.
+const sapFoundPic = {
+  "Isolated Footing": '<rect x="10" y="16" width="36" height="24" fill="#2f6fa8"/><rect x="16" y="22" width="24" height="6" fill="#0b3a66"/><rect x="25" y="8" width="6" height="8" fill="#9fb8cc"/>',
+  "Combined Footing": '<rect x="10" y="16" width="36" height="24" fill="#5b6e80"/><rect x="14" y="22" width="28" height="5" fill="#0b3a66"/><rect x="17" y="10" width="5" height="6" fill="#d8dee4"/><rect x="34" y="10" width="5" height="6" fill="#d8dee4"/>',
+  "Pile Group": '<rect x="10" y="16" width="36" height="24" fill="#5b6e80"/><rect x="13" y="18" width="30" height="5" fill="#0b3a66"/><path d="M16 23l-3 15M22 23l-1 15M28 23v15M34 23l1 15M40 23l3 15" stroke="#d8dee4" stroke-width="1.5"/><rect x="25" y="10" width="6" height="8" fill="#d8dee4"/>',
+  "Pile Pier": '<rect x="10" y="16" width="36" height="24" fill="#5b6e80"/><rect x="26" y="4" width="4" height="34" fill="#4a8fd0"/>',
+  "Pile Shaft": '<rect x="10" y="16" width="36" height="24" fill="#5b6e80"/><path d="M26 4h4v22l5 8H21l5-8z" fill="#4a8fd0"/>'};
 function sapFoundTypeForm(then) {
-  const tile = (t, on) => `<button type="button" data-t="${t}" ${on ? "" : 'disabled title="Not in the Engine yet"'} style="width:120px;height:80px;margin:6px">${t}</button>`;
-  const d = dialog("Advanced Foundation Properties", `<fieldset><legend>Shallow Footings</legend>${tile("Isolated Footing", 1)}${tile("Combined Footing", 1)}</fieldset>
-    <fieldset><legend>Deep Footings</legend>${tile("Pile Group")}${tile("Pile Pier")}${tile("Pile Shaft")}</fieldset>`,
-    [["OK", d => { const t = (d.querySelector("[data-t].on") || {}).dataset?.t; if (!t) { formError(d, "Click a footing type."); return false; } then(t); }], ["Cancel"]], {width: 460});
-  d.querySelectorAll("[data-t]").forEach(b => b.onclick = () => { d.querySelectorAll("[data-t]").forEach(x => x.classList.toggle("on", x === b)); });
+  const tile = t => `<button type="button" data-t="${t}" style="width:84px;border:0;background:none;display:inline-flex;flex-direction:column;align-items:center;gap:3px;margin:2px 8px;padding:2px">
+    <svg width="56" height="44" viewBox="0 0 56 44"><defs><linearGradient id="sfg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e8ecf0"/><stop offset="1" stop-color="#3c4a58"/></linearGradient></defs><rect x="10" y="10" width="36" height="30" fill="url(#sfg)"/>${sapFoundPic[t]}</svg><span style="font-size:11px">${t}</span></button>`;
+  const head = t => `<div style="color:#1f3fbf;display:flex;align-items:center;gap:6px;margin:6px 0 4px">${t}<span style="flex:1;border-top:1px solid #ccc"></span></div>`;
+  const d = dialog("Advanced Foundation Properties", `<div style="border:1px solid #888;background:#fff;padding:4px 8px;height:280px">
+    ${head("Shallow Footings")}<div>${tile("Isolated Footing")}${tile("Combined Footing")}</div>${head("Deep Footings")}<div>${tile("Pile Group")}${tile("Pile Pier")}${tile("Pile Shaft")}</div></div>`,
+    [["OK", d => {
+      const t = (d.querySelector("[data-t].on") || {}).dataset?.t;
+      if (!t) { formError(d, "Click a footing type."); return false; }
+      if (/^Pile/.test(t)) { formError(d, `${t}: SAP2000's ${t} property form is not in the Engine yet (it has not been pictured on the reference PC). Define it in SAP2000 itself for now.`); return false; }
+      then(t);
+    }], ["Cancel"]], {width: 520});
+  const pick = b => d.querySelectorAll("[data-t]").forEach(x => { const on = x === b; x.classList.toggle("on", on); x.querySelector("span").style.cssText = on ? "font-size:11px;background:#3399ff;color:#fff" : "font-size:11px"; x.querySelector("svg").style.background = on ? "#9cc9f2" : ""; });
+  d.querySelectorAll("[data-t]").forEach(b => { b.onclick = () => pick(b); b.ondblclick = () => { pick(b); q(d, "[data-b='0']").click(); }; });
+  pick(q(d, "[data-t='Isolated Footing']"));
   return d;
 }
 async function sapFoundForm(row, type, save) {
@@ -8995,7 +9026,34 @@ async function sapFoundForm(row, type, save) {
   const box = (id, k, label) => `<span>${label} (${U})</span><input id="${id}" type="number" step="any" value="${+sapM(si(k)).toPrecision(8)}" style="width:110px">`;
   const mats = defs.materials.map(m => m.name);
   const layerText = () => `<Click to Modify (${layers.length} values)>`;
-  const d = dialog(`${strip ? "Combined" : "Isolated"} Footing Foundation Property`, `<fieldset><legend>Parameters</legend><div class="g2">
+  // Isolated Footing Foundation Property as SAP2000 26.3 shows it (pictured Define/foundations/isolated-footing-defaults.jpg
+  // and isolated-footing-CPM-FOOT-values.jpg, P7 2026-12-14): Parametric Definitions (the footing's plan and section with
+  // Lx, Ly, Sc and T) over Parameters, a grid of General, Footing and Soil Properties rows with the picked row's name and
+  // description under it, and the Model 3D pane on the right with its toolbar. Only the Name row's description is
+  // pictured ("Name of isolated footing."); the others show their name alone. The Combined Footing keeps its plain form
+  // (not pictured yet).
+  const iso = !strip;
+  const fRow = (label, cell, desc) => `<div class="sfr" data-l="${esc(label)}" data-d="${esc(desc || "")}"><span>${esc(label)}</span>${cell}</div>`;
+  const cellBox = (id, k) => `<input id="${id}" type="number" step="any" value="${+sapM(si(k)).toPrecision(8)}">`;
+  const isoBody = () => `<style>.sfI .sfg{border:1px solid #888;background:#fff;height:200px;overflow:auto;font-size:12px}.sfI .sfh{background:#eef2f7;font-weight:700;padding:1px 4px}.sfI .sfr{display:grid;grid-template-columns:1fr 1fr;padding:0 4px 0 22px}
+    .sfI .sfr input,.sfI .sfr select,.sfI .sfr button{border:0;background:none;padding:0;font:inherit;text-align:left;width:100%}.sfI .sfr.on{background:#cfe3f7}.sfI .sfdesc{border:1px solid #888;background:#f4f4f4;height:42px;padding:2px 4px;margin-top:4px;font-size:12px}</style>
+    <div class="sfI" style="display:grid;grid-template-columns:290px 1fr;gap:10px">
+      <div><fieldset><legend>Parametric Definitions</legend><div style="background:#fff;border:1px solid #888"><svg width="100%" viewBox="0 0 260 150">
+        <rect x="95" y="20" width="70" height="45" fill="#6b7f92"/><rect x="117" y="32" width="18" height="18" fill="#c9d5e0"/><path d="M95 42h70M130 20v45" stroke="#fff" stroke-dasharray="3 2" stroke-width=".6"/>
+        <path d="M95 12h70M95 9v6M165 9v6M84 20v45M81 20h6M81 65h6" stroke="#333" stroke-width=".7"/><text x="127" y="10" font-size="7">Lx</text><text x="72" y="45" font-size="7">Ly</text>
+        <path d="M126 41h14M126 41v-14" stroke="#14407a" stroke-width="1.2"/><text x="141" y="44" font-size="6">x</text><text x="128" y="27" font-size="6">y</text>
+        <rect x="20" y="95" width="220" height="38" fill="#e6e6e6"/><rect x="20" y="125" width="220" height="12" fill="#30404f"/><rect x="95" y="106" width="70" height="17" fill="#6b7f92"/><rect x="118" y="84" width="16" height="22" fill="#c9d5e0"/>
+        <path d="M84 95v11M84 106v17M81 95h6M81 106h6M81 123h6" stroke="#333" stroke-width=".7"/><text x="72" y="103" font-size="7">Sc</text><text x="74" y="118" font-size="7">T</text>
+        <path d="M126 106h14M126 106v-16" stroke="#14407a" stroke-width="1.2"/><text x="141" y="110" font-size="6">x</text><text x="128" y="90" font-size="6">z</text></svg></div></fieldset>
+      <fieldset><legend>Parameters</legend><div class="sfg">
+        <div class="sfh">&#8744; General</div>${fRow("Name", `<input id="sfName" value="${esc(r.Name || def.Name)}">`, "Name of isolated footing.")}
+        <div class="sfh">&#8744; Footing</div>${fRow("Footing Material", `<select id="sfMat">${opts(mats, r.Material && mats.includes(r.Material) ? r.Material : mats.includes("4000Psi") ? "4000Psi" : mats[0])}</select>`)}
+        ${fRow(`Total Length, Lx (${hmU().l})`, cellBox("sfLx", "Lx"))}${fRow(`Total Width, Ly (${hmU().l})`, cellBox("sfLy", "Ly"))}${fRow(`Thickness, T (${hmU().l})`, cellBox("sfT", "T"))}${fRow(`Max Mesh Size (${hmU().l})`, cellBox("sfMesh", "MeshSize"))}
+        <div class="sfh">&#8744; Soil Properties</div>${fRow(`Soil Cover, Sc (${hmU().l})`, cellBox("sfSc", "SoilCover"))}${fRow("Layer Properties", `<button type="button" id="sfLay">${esc(layerText())}</button>`)}
+      </div><div class="sfdesc"><b id="sfDl">Name</b><div id="sfDd">Name of isolated footing.</div></div></fieldset></div>
+      <fieldset style="margin:0"><legend>Model 3D</legend><div style="display:flex;gap:2px;margin-bottom:3px">${["&#8853;", "&#8854;", "&#8981;", "&#9635;", "&#8635;", "&#9636;", "&#9638;"].map(g => `<button type="button" disabled style="width:20px;height:18px;padding:0;font-size:11px">${g}</button>`).join("")}</div>
+        <div style="background:#fff;border:1px solid #888;height:420px"></div></fieldset></div>`;
+  const d = dialog(`${strip ? "Combined" : "Isolated"} Footing Foundation Property`, iso ? isoBody() : `<fieldset><legend>Parameters</legend><div class="g2">
       <b style="grid-column:1/3">General</b><span>Name</span><input id="sfName" value="${esc(r.Name || def.Name)}" style="width:180px">
       <b style="grid-column:1/3">Footing</b><span>Footing Material</span><select id="sfMat">${opts(mats, r.Material && mats.includes(r.Material) ? r.Material : mats.includes("4000Psi") ? "4000Psi" : mats[0])}</select>
       ${strip ? box("sfLy", "Ly", "Total Width, Ly") + box("sfL1", "L1", "Left Cantilever, L1") + box("sfL2", "L2", "Right Cantilever, L2") : box("sfLx", "Lx", "Total Length, Lx") + box("sfLy", "Ly", "Total Width, Ly")}
@@ -9010,8 +9068,10 @@ async function sapFoundForm(row, type, save) {
       if (!Object.values(vals).every(isFinite)) { formError(d, "Enter a number in each box."); return false; }
       save(Object.assign({name, type, material: q(d, "#sfMat").value, layers}, vals)).then(j => { if (j && j.ok) d.close(); else if (j) formError(d, j.error); });
       return false;
-    }, true], ["Cancel"]], {width: 420});
+    }, true], ["Cancel"]], {width: iso ? 760 : 420});
   q(d, "#sfLay").onclick = () => sapLayersForm(layers, l => { layers = l; q(d, "#sfLay").textContent = layerText(); });
+  // The picked row is shown in the box under the grid: its name and, where pictured, its description.
+  d.querySelectorAll(".sfr").forEach(x => x.addEventListener("focusin", () => { d.querySelectorAll(".sfr").forEach(y => y.classList.toggle("on", y === x)); q(d, "#sfDl").textContent = x.dataset.l.replace(/\s*\(.*\)$/, ""); q(d, "#sfDd").textContent = x.dataset.d; }));
   return d;
 }
 // Soil Layer Properties (A0a): Layer Thickness (m), Ks (kN/m3), Shear Factor; Add Row, Delete Row. Quick Start... is not
@@ -16769,9 +16829,15 @@ async function hmSapMaterialOptions(st, after, done) {
     <fieldset><legend>Options</legend><div class="g2"><span>Material Type</span><select disabled>${opts([sapMatTypeName(st.type)], sapMatTypeName(st.type))}</select>
       <span>Directional Symmetry Type</span><select id="oS">${uni ? opts(["Uniaxial"], "Uniaxial") : opts(sapSymTypes, row("General").SymType || "Isotropic")}</select>
       <span>Display Color</span><button id="oC" style="height:20px"></button></div>
-      <label class="kv"><input type="checkbox" disabled title="SAP2000's temperature dependent data is not in the Engine yet"> Material Properties are Temperature Dependent</label><input id="mC" type="hidden" value="${esc(row("General").Color || "")}"></fieldset>
+      <label class="kv"><input type="checkbox" id="oTD" ${row("General").TempDepend === "Yes" ? "checked" : ""}> Material Properties are Temperature Dependent</label><input id="mC" type="hidden" value="${esc(row("General").Color || "")}"></fieldset>
     <div style="text-align:center;margin-top:6px"><button id="oP">Modify/Show Material Properties...</button></div>`,
-    [["OK", x => { st.name = q(x, "#oN").value.trim(); st.grade = q(x, "#oG").value.trim(); setRow("General", {...row("General"), Color: q(x, "#mC").value, SymType: symOf(x)}); return done(x); }], ["Cancel"]], {width: 420});
+    [["OK", x => {
+      // Material Properties are Temperature Dependent is live, as in SAP2000 (Materials 4, recount 2026-12-15). Its data
+      // form (each property by temperature) is not pictured yet, so a change of it is refused by name; a material read
+      // with it (TempDepend=Yes, as P4's CPM-TD) keeps it as read.
+      if (q(x, "#oTD").checked !== (row("General").TempDepend === "Yes")) return formError(x, "Material Properties are Temperature Dependent: SAP2000's form for the properties at each temperature is not in the Engine yet (not pictured), so this is not changed. Change it in SAP2000 itself for now."), false;
+      st.name = q(x, "#oN").value.trim(); st.grade = q(x, "#oG").value.trim(); setRow("General", {...row("General"), Color: q(x, "#mC").value, SymType: symOf(x)}); return done(x);
+    }], ["Cancel"]], {width: 420});
   // SAP2000 26.3 lists Isotropic, Orthotropic and Anisotropic for every type but rebar and tendon (Uniaxial) (pictured
   // Materials 4); the property data follows the type picked. Isotropic is SAP2000's default, so it is not stored.
   function symOf(x) { const v = q(x, "#oS").value; return uni || v === "Isotropic" ? "" : v; }
@@ -18494,14 +18560,14 @@ function hmSectionDesigner(name, extras, cur, pd) {
 // A button whose section the Engine cannot hold yet is greyed.
 const sapFrameTiles = {
   "Steel": [["I / Wide Flange", "Steel I/Wide Flange"], ["Channel", "Steel Channel"], ["Tee", "Steel Tee"], ["Angle", "Steel Angle"], ["Double Angle", "Steel Double Angle"], ["Double Channel", "Steel Double Channel"],
-    ["Pipe", "Steel Pipe"], ["Tube", "Steel Tube"], ["Rectangular", "Sap Rectangular"], ["Circular", "Steel Rod"], null, ["Steel Joist", "Sap Joist"]],
+    ["Pipe", "Steel Pipe"], ["Tube", "Steel Tube"], ["Rectangular", "Sap Rectangular"], ["Circular", "Steel Rod"], ["Auto Select List", "Auto"], ["Steel Joist", "Sap Joist"]],
   "Built-Up Steel": [["Hybrid I", ""], ["Hybrid U", "Sap Hybrid U Girder"]],
   "Concrete": [["Rectangular", "Concrete Rectangular"], ["Circular", "Concrete Circle"], ["Pipe", "Sap Pipe"], ["Tube", "Steel Tube"], ["Trapezoidal", "Sap Trapezoidal"], ["Precast I", ""], ["Precast U", ""], ["Precast Super-T", "Sap PC Conc Super-T Girder"], ["Precast Box", "Sap PC Conc Box Girder"]],
   // Aluminum's and the concrete Tube's tiles open the steel shape's form with that family's materials, as SAP2000 26.3
   // does (P10 2026-12-14: CPM-ALI is Shape "I/Wide Flange" of 6061T6 in I/Wide Flange Section; CPM-CTUBE Box/Tube of 35/45).
   "Aluminum": [["I Section", "Steel I/Wide Flange"], ["Channel", "Steel Channel"], ["Tee", "Steel Tee"], ["Angle", "Steel Angle"], ["Pipe", "Steel Pipe"], ["Tube", "Steel Tube"]],
   "Cold Formed": [["C Section", ""], ["Z Section", ""], ["Hat Section", ""], ["I Section", "Sap Cold Formed I"], ["Tee Section", "Sap Cold Formed T"], ["Angle Section", "Sap Cold Formed L"], ["Box section", "Sap Cold Formed Box"], ["Pipe section", "Sap Cold Formed Pipe"]],
-  "Other": [["General", "Sap General"], ["Section Designer", ""]]};
+  "Other": [["General", "Sap General"], ["Section Designer", "SD"]]};
 // The line pictures on SAP2000's section buttons.
 function sapTileIcon(label) {
   const p = {"I / Wide Flange": "M10 6h20M10 34h20M20 6v28", "I Section": "M12 6h16M12 34h16M20 6v28", "Hybrid I": "M12 6h16M8 34h24M20 6v28", "Channel": "M28 6H14v28h14", "C Section": "M26 6H14v28h12M26 6v3M26 34v-3",
@@ -18510,6 +18576,8 @@ function sapTileIcon(label) {
     "Steel Joist": "M12 6h16M12 34h16M20 6v28M16 6v4M24 6v4", "Hybrid U": "M8 6h8l4 28M32 6h-8l-4 28M14 34h12", "Z Section": "M8 34h10V6h14", "Hat Section": "M8 34h6V8h12v26h6",
     "Trapezoidal": "M8 8h24l-5 26H13z", "Precast I": "M8 6h24v4H24v14h4v10H12V24h4V10H8z", "Precast U": "M8 6h6l3 24h6l3-24h6l-6 28H14z", "Precast Super-T": "M4 6h32v4h-6l-3 24H13l-3-24H4z", "Precast Box": "M6 6h28v28H6zM11 11h18v18H11z",
     "General": "M14 6q14 0 14 12t-4 16q-8 0-12-10T14 6z", "Section Designer": "M8 8h16v16H8zM26 20a8 8 0 1 0 .01 0z"}[label] || "M8 8h24v24H8z";
+  // Auto Select List: a page with an "A" and lines of text (pictured Define/frame-sections/add-steel-tiles.jpg).
+  if (label === "Auto Select List") return '<svg width="40" height="40" viewBox="0 0 40 40"><path d="M10 4h16l5 5v27H10z" fill="#c0c0c0" stroke="#333"/><text x="13" y="17" font-size="11" font-family="Arial">A</text><path d="M21 10h7M21 13h7M13 21h16M13 24h16M13 27h16M13 30h16" stroke="#333" stroke-width="1"/></svg>';
   const fill = /Rectangular|Circular|Trapezoidal|Precast|General|Section Designer/.test(label);
   return `<svg width="40" height="40" viewBox="0 0 40 40"><path d="${p}" fill="${fill ? "#c0c0c0" : "none"}" fill-rule="evenodd" stroke="#333" stroke-width="${fill ? 1 : 2.2}"/></svg>`;
 }
@@ -18557,10 +18625,122 @@ function hmSapFrameAdd(after, type) {
   const tiles = sapFrameTiles[type], word = type === "Other" ? "a" : /^[AEIOU]/.test(type) ? "an " + type : "a " + type;
   const d = dialog("Add Frame Section Property", `<fieldset><legend>Select Property Type</legend><div class="g2"><span>Frame Section Property Type</span><select id="afT">${opts(Object.keys(sapFrameTiles), type)}</select></div></fieldset>
     <fieldset><legend>Click to Add ${esc(word)} Section</legend><div style="display:grid;grid-template-columns:repeat(4,76px);gap:14px;justify-content:center;min-height:250px;align-content:start">
-      ${tiles.map((t, i) => t ? `<button data-t="${i}" ${t[1] ? "" : 'disabled title="Not in the Engine yet"'} style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;height:62px;padding:2px">${sapTileIcon(t[0])}<span style="font-size:10px">${esc(t[0])}</span></button>` : "<span></span>").join("")}</div></fieldset>`,
+      ${tiles.map((t, i) => t ? `<button data-t="${i}" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;height:62px;padding:2px">${sapTileIcon(t[0])}<span style="font-size:10px">${esc(t[0])}</span></button>` : "<span></span>").join("")}</div></fieldset>`,
     [["Cancel"]], {width: 420});
   q(d, "#afT").onchange = e => { d.close(); hmSapFrameAdd(after, e.target.value); };
-  d.querySelectorAll("[data-t]").forEach(b => b.onclick = () => { const t = tiles[+b.dataset.t]; d.close(); if (/^Sap /.test(t[1])) hmSapRowSection(null, after, false, t[1].slice(4)); else hmSapFrameSection(null, after, false, t[1], type); });
+  // Every button is open, as in SAP2000 (recount 2026-12-15). Hybrid I, Precast I, Precast U and Cold Formed C, Z and Hat
+  // have no pictured form yet: their click says so by name, and nothing is written.
+  d.querySelectorAll("[data-t]").forEach(b => b.onclick = () => {
+    const t = tiles[+b.dataset.t];
+    if (!t[1]) return formError(d, `${type} ${t[0]}: SAP2000's form for this section is not in the Engine yet (it has not been pictured on the reference PC). Define it in SAP2000 itself for now.`);
+    d.close();
+    if (t[1] === "Auto") hmSapAutoSelect(null, after);
+    else if (t[1] === "SD") hmSapSdSection(after);
+    else if (/^Sap /.test(t[1])) hmSapRowSection(null, after, false, t[1].slice(4)); else hmSapFrameSection(null, after, false, t[1], type);
+  });
+  return d;
+}
+// SAP2000 26.3's Auto Selection Sections (pictured Define/frame-sections/auto-select-list.jpg, P5 2026-12-14): Auto
+// Section Name (AUTO1 ...), Auto Section Type (greyed, Steel), Section Notes, Choose Sections (List of Sections, Add ->,
+// <- Remove and Show greyed until a section is picked, Auto Selections), Starting Section (Median, greyed) with
+// Overwrite..., OK and Cancel. Kept as SAP2000's own rows: "Frame Section Properties 01 - General" Shape=Auto Select
+// AutoType=Steel with its notes, and one "Frame Section Properties 04 - Auto Select" row per section (ListName,
+// SectionName). The Engine draws and analyses the list's Median section by area (DefineTables.SyncSapSection).
+// SAP2000's tables keep no starting section, so only Median is kept: Overwrite... says so by name.
+const sapAutoSelT = "Frame Section Properties 04 - Auto Select";
+async function hmSapAutoSelect(row, after, copy) {
+  const defs = await hmDefs(), pd = (await hmRun("property_definitions", {}, true)).result;
+  const dd = (await hmRun("definition_data", {}, true)).result || {tables: {}}, rowsOf = t => ((dd.tables || {})[t] || {}).rows || [];
+  const src = row ? row.SectionName : null, was = row && !copy ? src : null;
+  const autos = new Set(rowsOf(sapFrameRowT).filter(r => r.Shape === "Auto Select").map(r => r.SectionName));
+  let list = src ? rowsOf(sapAutoSelT).filter(r => r.ListName === src).map(r => r.SectionName) : [];
+  let notes = row ? row.Notes || "" : sapAddedNote();
+  const mats = (pd ? pd.materials : defs.materials), matOf = n => { const c = pd ? pd.frame_sections.find(x => x.name === n) : null; const m = c && mats.find(x => x.name === c.material); return m ? m.type || "" : ""; };
+  // The sections an auto select list of Steel can take: every frame section but the auto select lists and the concrete ones.
+  const all = defs.frame_sections.map(s => s.name).filter(n => n !== was && !autos.has(n) && !/concrete|rebar|tendon/i.test(matOf(n)));
+  let k = 1; while (defs.frame_sections.some(s => s.name === "AUTO" + k)) k++;
+  const name0 = row ? (copy ? src + " copy" : src) : "AUTO" + k;
+  const d = dialog("Auto Selection Sections", `<div class="sapFs"><style>.sapFs fieldset{margin:0 0 8px}</style>
+    <fieldset><div style="display:grid;grid-template-columns:1fr 170px;gap:6px 10px;align-items:center;margin:0 6px"><b>Auto Section Name</b><input id="aN" value="${esc(name0)}">
+      <span>Auto Section Type</span><input class="grey" readonly value="${esc(row && row.AutoType || "Steel")}"><span>Section Notes</span><button id="aNotes">Modify/Show Notes...</button></div></fieldset>
+    <fieldset><legend>Choose Sections:</legend><div style="display:grid;grid-template-columns:110px 1fr 110px;gap:10px;align-items:start">
+      <div><div>List of Sections</div><select id="aL" multiple size="8" style="width:100%"></select></div>
+      <div style="display:flex;flex-direction:column;gap:6px;margin-top:22px;align-items:center"><button id="aAdd" style="width:72px">Add -&gt;</button><button id="aRem" style="width:72px">&lt;- Remove</button><button id="aShow" style="width:72px">Show</button></div>
+      <div><div>Auto Selections</div><select id="aS" multiple size="8" style="width:100%"></select></div></div></fieldset>
+    <fieldset><legend>Starting Section</legend><div style="display:grid;grid-template-columns:110px 1fr auto;gap:10px;align-items:center"><input class="grey" readonly value="Median" style="text-align:center"><span></span><button id="aOver" style="width:110px">Overwrite...</button></div></fieldset></div>`,
+    [["OK", d => {
+      const name = q(d, "#aN").value.trim();
+      formError(d, "");
+      if (!name) return formError(d, "Give the auto select list a name."), false;
+      if (!list.length) return formError(d, "Add at least one section to Auto Selections."), false;
+      if (name !== was && defs.frame_sections.some(s => s.name === name)) return formError(d, `There is already a frame section ${name}.`), false;
+      (async () => {
+        const run = (table, nm, rows) => hmRun("define_table_rows", {table, name: nm, rows}, true);
+        let j = await run(sapAutoSelT, name, list.map(n => ({SectionName: n}))); if (!j.ok) return formError(d, j.error);
+        j = await run(sapFrameRowT, name, [{Shape: "Auto Select", AutoType: row && row.AutoType || "Steel", ...(row && row.Color ? {Color: row.Color} : {}), Notes: notes}]);
+        if (!j.ok) { if (!was || was !== name) await run(sapAutoSelT, name, []); return formError(d, j.error); }
+        if (was && was !== name) { const x = await run(sapFrameRowT, was, []); if (!x.ok) return formError(d, x.error); }
+        d.close(); hmSay("Done. Edit > Undo steps back."); if (after) after(j);
+      })();
+      return false;
+    }, true], ["Cancel"]], {width: 420});
+  const L = q(d, "#aL"), S = q(d, "#aS");
+  const fill = () => {
+    L.innerHTML = all.filter(n => !list.includes(n)).map(n => `<option>${esc(n)}</option>`).join("");
+    S.innerHTML = list.map(n => `<option>${esc(n)}</option>`).join(""); paint();
+  };
+  const picked = x => [...x.selectedOptions].map(o => o.value);
+  const paint = () => { q(d, "#aAdd").disabled = !picked(L).length; q(d, "#aRem").disabled = !picked(S).length; q(d, "#aShow").disabled = picked(L).length + picked(S).length !== 1; };
+  L.onchange = () => { S.selectedIndex = -1; paint(); }; S.onchange = () => { L.selectedIndex = -1; paint(); };
+  q(d, "#aAdd").onclick = () => { list = [...list, ...picked(L)]; fill(); };
+  q(d, "#aRem").onclick = () => { const p = picked(S); list = list.filter(n => !p.includes(n)); fill(); };
+  q(d, "#aShow").onclick = async () => { const n = picked(L)[0] || picked(S)[0], s = n && defs.frame_sections.find(x => x.name === n); if (s) hmSapFrameSection(s, null); };
+  q(d, "#aNotes").onclick = () => dialog("Frame Section Property Notes", `<textarea id="nT" rows="5" maxlength="255" style="width:100%;box-sizing:border-box">${esc(notes)}</textarea><p class="kv" style="margin:4px 0 0">Note: Notes are limited to 255 characters maximum.</p>`, [["OK", n => { notes = q(n, "#nT").value; }], ["Cancel"]], {width: 420});
+  q(d, "#aOver").onclick = () => formError(d, "Overwrite...: SAP2000's starting section form is not in the Engine yet (not pictured), and SAP2000's tables keep no starting section; the Engine keeps Median.");
+  fill();
+  return d;
+}
+// SAP2000 26.3's SD Section Data (pictured Define/frame-sections/Frame Sections Other Section Designer.jpg, P10
+// 2026-12-14): Section Name (FSEC<n>), Section Notes, Base Material with its +, Design Type (No Check/Design; General
+// Steel Section, greyed unless the base material is steel; Concrete Column), Concrete Column Check/Design (greyed unless
+// Concrete Column), Define/Edit/Show Section (Section Designer...), Section Properties (Properties..., Time Dependent
+// Properties...), Property Modifiers (Set Modifiers...), Display Color (green), and OK greyed until the section has a
+// shape. SAP2000 draws the shapes in its own Section Designer window, which the Engine does not have for SAP2000 yet, so
+// Section Designer... and Properties... say so by name and OK stays greyed: nothing half-made reaches the model.
+async function hmSapSdSection(after) {
+  const defs = await hmDefs(), pd = (await hmRun("property_definitions", {}, true)).result;
+  const mats = (pd ? pd.materials : defs.materials).filter(m => !/rebar|tendon/i.test(m.type));
+  const conc = mats.find(m => /concrete/i.test(m.type)), n = defs.frame_sections.length + 1;
+  let notes = sapAddedNote(), color = "Green", mods = null, td = {};
+  const d = dialog("SD Section Data", `<div class="sapFs"><style>.sapFs fieldset{margin:0 0 8px}.sapFs label{display:block;margin:4px 0}</style>
+    <fieldset><div style="display:grid;grid-template-columns:130px 1fr;gap:6px 10px;align-items:center;margin:0 10px"><b>Section Name</b><input id="sdN" value="FSEC${n}"><span>Section Notes</span><button id="sdNotes">Modify/Show Notes...</button></div></fieldset>
+    <fieldset><div style="display:grid;grid-template-columns:130px auto 1fr;gap:6px;align-items:center;margin:0 10px"><span>Base Material</span><button id="sdMp" title="Define a material" style="width:22px;padding:0">+</button><select id="sdM">${opts(mats.map(m => m.name), (conc || mats[0] || {}).name)}</select></div></fieldset>
+    <fieldset><legend>Design Type</legend><label><input type="radio" name="sdT" value="No Check/Design" checked> No Check/Design</label><label><input type="radio" name="sdT" value="General Steel Section" id="sdGS"> General Steel Section</label><label><input type="radio" name="sdT" value="Concrete Column"> Concrete Column</label></fieldset>
+    <fieldset id="sdCC"><legend>Concrete Column Check/Design</legend><label><input type="radio" name="sdC" value="Check" checked> Reinforcement to be Checked</label><label><input type="radio" name="sdC" value="Design"> Reinforcement to be Designed</label></fieldset>
+    <fieldset><legend>Define/Edit/Show Section</legend><div style="text-align:center"><button id="sdOpen" style="width:70%">Section Designer...</button></div></fieldset>
+    <div style="display:grid;grid-template-columns:1fr 180px;gap:8px">
+      <fieldset style="margin:0"><legend>Section Properties</legend><div style="display:flex;flex-direction:column;gap:6px;align-items:center"><button id="sdP" style="width:200px">Properties...</button><button id="sdTime" style="width:200px">Time Dependent Properties...</button></div></fieldset>
+      <div><fieldset style="margin:0 0 6px"><legend>Property Modifiers</legend><button id="sdMod" style="width:100%">Set Modifiers...</button></fieldset>
+        <div style="display:flex;justify-content:space-around;align-items:center;margin-top:10px"><span>Display Color</span><button id="sdCol" style="width:22px;height:20px;padding:0"></button></div></div></div></div>`,
+    [["OK", () => false, true], ["Cancel"]], {width: 500});
+  q(d, "[data-b='0']").disabled = true;
+  const paint = () => {
+    const steel = /steel/i.test((mats.find(m => m.name === q(d, "#sdM").value) || {}).type || ""), gs = q(d, "#sdGS");
+    gs.disabled = !steel; if (!steel && gs.checked) q(d, "input[name=sdT][value='No Check/Design']").checked = true;
+    const cc = q(d, "input[name=sdT]:checked").value === "Concrete Column";
+    q(d, "#sdCC").classList.toggle("grey", !cc); d.querySelectorAll("input[name=sdC]").forEach(x => x.disabled = !cc);
+  };
+  d.querySelectorAll("input[name=sdT]").forEach(x => x.onchange = paint); q(d, "#sdM").onchange = paint;
+  const swatch = () => q(d, "#sdCol").style.background = matColorCss(color);
+  q(d, "#sdCol").onclick = () => hmColor(color, c => { color = c; swatch(); });
+  q(d, "#sdMp").onclick = () => hmSapMaterials();
+  q(d, "#sdNotes").onclick = () => dialog("Frame Section Property Notes", `<textarea id="nT" rows="5" maxlength="255" style="width:100%;box-sizing:border-box">${esc(notes)}</textarea><p class="kv" style="margin:4px 0 0">Note: Notes are limited to 255 characters maximum.</p>`, [["OK", x => { notes = q(x, "#nT").value; }], ["Cancel"]], {width: 420});
+  q(d, "#sdMod").onclick = () => hmModifiers(Object.keys(sapRowMods), mods, o => { mods = o; }, "Frame Property/Stiffness Modification Factors");
+  q(d, "#sdTime").onclick = () => sapFrameTimeForm(td, null, o => { td = o; });
+  const noSd = "SAP2000's Section Designer window is not in the Engine yet, so the section has no shape and OK stays greyed, as in SAP2000. Draw it in SAP2000 itself for now.";
+  q(d, "#sdOpen").onclick = () => formError(d, "Section Designer...: " + noSd);
+  q(d, "#sdP").onclick = () => formError(d, "Properties...: the section has no shape yet. " + noSd);
+  paint(); swatch();
   return d;
 }
 // SAP2000's Time Dependent Properties of a frame section (pictured Define/Frame Sections Time Dependent Properties,
@@ -18599,6 +18779,7 @@ async function hmSapFrameSection(s, after, copy, newShape, family) {
   const shape = cur ? cur.shape : newShape;
   // A section SAP2000 keeps as its own row (steel rectangle, concrete pipe, General) opens that shape's own form.
   const row = s ? await sapFrameRow(s.name) : null;
+  if (row && row.Shape === "Auto Select") return hmSapAutoSelect(row, after, copy);
   if (row && (sapRowShapes[row.Shape] || sapGirders[row.Shape] || row.Shape === "Joist")) return hmSapRowSection(row, after, copy, row.Shape);
   if (!sapShapeForms[shape]) return dialog("Frame Section Property Data", `<p class="kv" style="max-width:360px">${esc(cur ? cur.name : "")} is a ${esc(shape || "")} section. The Engine keeps it as the file has it and draws with it; Edit > Model Text changes it.</p>`, [["OK"]], {width: 400});
   const [title, rows] = sapShapeForms[shape], concrete = /^Concrete/.test(shape), mm = uLen[u.l] || 1;
@@ -18620,7 +18801,7 @@ async function hmSapFrameSection(s, after, copy, newShape, family) {
       <span>Section Notes</span><button id="sNotes">Modify/Show Notes...</button><span></span><span></span></div></fieldset>
     <div style="display:grid;grid-template-columns:1fr 215px;gap:8px">
       <fieldset style="margin:0"><legend>Dimensions</legend><div class="g2" id="sDims">${dimRows}</div>
-        ${shape === "Steel Channel" ? `<label style="display:block;margin-top:40px"><input type="checkbox" checked disabled title="SAP2000's default; the Engine keeps it on"> Include Shear Center Offset in Analysis</label>` : ""}</fieldset>
+        ${shape === "Steel Channel" ? `<label style="display:block;margin-top:40px"><input type="checkbox" id="sSC" ${extras.IncludeSCAn === "No" ? "" : "checked"}> Include Shear Center Offset in Analysis</label>` : ""}</fieldset>
       <div><fieldset><legend>Section</legend><div id="sP" style="display:flex;justify-content:center;background:#fff"></div></fieldset>
         <fieldset><legend>Properties</legend><div style="display:flex;flex-direction:column;gap:6px"><button id="sProps">Section Properties...</button><button id="sTime">Time Dependent Properties...</button></div></fieldset></div>
       <fieldset style="margin:0"><legend>Material</legend><div style="display:flex;gap:4px"><button id="sMplus" title="Define a material" style="width:22px;padding:0">+</button><select id="sM" style="flex:1">${opts(mats, cur && mats.includes(cur.material) ? cur.material : mats[0])}</select></div></fieldset>
@@ -18631,6 +18812,8 @@ async function hmSapFrameSection(s, after, copy, newShape, family) {
       d.querySelectorAll("[data-x]").forEach(x => extras[x.dataset.x] = x.value.trim());
       const ex = {}; for (const f of fields) if (extras[f] != null) ex[f] = String(extras[f]);
       if (ex.FilletRad === "0") ex.FilletRad = ""; if (ex.CornerRad === "0") ex.CornerRad = "";
+      // A channel's Include Shear Center Offset in Analysis: SAP2000's IncludeSCAn, kept only when unticked (ticked is its default).
+      if (q(d, "#sSC")) ex.IncludeSCAn = q(d, "#sSC").checked ? "" : "No";
       formError(d, "");
       const kind = rebar && rebar.TYPE === "Beam" ? "beam" : "column";
       (async () => {
@@ -18807,6 +18990,12 @@ async function hmSapJoist(row, after, copy) {
   let color = G.Color || "Red";
   const n = (k, v) => G[k] != null && G[k] !== "" ? sapFmt(G[k]) : sapFmt(v);
   const fpl = `${u.f}/${u.l}`, l4 = `${u.l}⁴`, mass = `${u.f}-s²/${u.l}²`;
+  // SAP2000's own display units in this form (pictured Frame Sections Steel Joist, a KN, m, C model, 2026-11-27): span and
+  // depth in mm, loads in KN/m, moments of inertia in cm4, unit mass in kg/m. Shown x k, typed back / k to the model's
+  // units. Other model units have no picture yet, so they keep the model's own.
+  const si = u.f === "kN" && u.l === "m";
+  const du = si ? {L: "mm", kL: 1000, Q: "KN/m", kQ: 1, I: "cm4", kI: 1e8, M: "kg/m", kM: 1000 / 9.80665} : {L: u.l, kL: 1, Q: fpl, kQ: 1, I: l4, kI: 1, M: mass, kM: 1 / g};
+  const ck = [du.kL, du.kQ, du.kQ, du.kI], sh = (v, k) => v === "" || v == null || !isFinite(parseFloat(v)) ? "" : sapFmt(+(parseFloat(v) * k).toPrecision(10));
   const d = dialog("Joist Properties - User", `<div class="sapFs"><style>.sapFs fieldset{margin:0 0 8px}</style>
     <fieldset><div style="display:grid;grid-template-columns:auto 1fr;gap:6px 14px;align-items:center;margin:0 30px"><b>Joist Section Name</b><input id="jN" value="${esc(name0)}"></div></fieldset>
     <div style="display:grid;grid-template-columns:1fr 200px;gap:8px">
@@ -18818,26 +19007,26 @@ async function hmSapJoist(row, after, copy) {
       <span>Moment Capacity</span><input id="jMc" value="${esc(n("MomCap", 19.4 * (uForce[u.f] || 1) * mm))}"><span>Shear Capacity  (${esc(u.f)})</span><input id="jSc" value="${esc(n("ShearCap", 8.8 * (uForce[u.f] || 1)))}">
       <span>Minimum Span  (${esc(u.l)})</span><input id="jS1" value="${esc(n("MinSpan", 2.438 * mm))}"><span>Maximum Span  (${esc(u.l)})</span><input id="jS2" value="${esc(n("MaxSpan", 4.876 * mm))}"></div></fieldset>
     <fieldset id="jStd"><legend>Joist Capacity</legend><div style="display:grid;grid-template-columns:1fr auto;gap:12px;align-items:start">
-      <div><div style="display:grid;grid-template-columns:repeat(4,1fr);text-align:center;font-size:11px;align-items:end"><span>Span<br>${esc(u.l)}</span><span>Total Load<br>Capacity<br>${esc(fpl)}</span><span>Live Load for<br>L/360<br>${esc(fpl)}</span><span>Moment of<br>Inertia<br>${esc(l4)}</span></div>
+      <div><div style="display:grid;grid-template-columns:repeat(4,1fr);text-align:center;font-size:11px;align-items:end"><span>Span<br>${esc(du.L)}</span><span>Total Load<br>Capacity<br>${esc(du.Q)}</span><span>Live Load for<br>L/360<br>${esc(du.Q)}</span><span>Moment of<br>Inertia<br>${esc(du.I)}</span></div>
         <div style="display:grid;grid-template-columns:repeat(4,1fr)" id="jIn">${[0, 1, 2, 3].map(i => `<input data-c="${i}" style="width:100%;box-sizing:border-box">`).join("")}</div>
         <select id="jList" size="6" style="width:100%;font-family:monospace"></select></div>
       <div style="display:flex;flex-direction:column;gap:6px;margin-top:40px"><button id="jAdd">Add</button><button id="jMod">Modify</button><button id="jDel">Delete</button></div></div></fieldset>
     <div style="display:grid;grid-template-columns:1fr auto;gap:8px;align-items:end"><fieldset style="margin:0"><legend>Joist Parameters</legend><div class="g2" style="grid-template-columns:auto 100px">
-      <span>Depth  (${esc(u.l)})</span><input id="jD" value="${esc(n("Depth", 0.254 * mm))}"><span>Unit Mass  (${esc(mass)})</span><input id="jW" value="${esc(sapFmt(G.UnitWt != null ? parseFloat(G.UnitWt) / g : 7.4 * 9.80665 / 1000 * (uForce[u.f] || 1) / mm / g))}">
-      <span>Analysis I33  (${esc(l4)})</span><input id="jI" value="${esc(n("AnalysisI33", 1.2e-5 * mm ** 4))}"></div></fieldset><span></span></div></div>`,
+      <span>Depth  (${esc(du.L)})</span><input id="jD" value="${esc(sh(G.Depth != null && G.Depth !== "" ? G.Depth : 0.254 * mm, du.kL))}"><span>Unit Mass  (${esc(du.M)})</span><input id="jW" value="${esc(sh(G.UnitWt != null ? parseFloat(G.UnitWt) : 7.4 * 9.80665 / 1000 * (uForce[u.f] || 1) / mm, du.kM))}">
+      <span>Analysis I33  (${esc(du.I)})</span><input id="jI" value="${esc(sh(G.AnalysisI33 != null && G.AnalysisI33 !== "" ? G.AnalysisI33 : 1.2e-5 * mm ** 4, du.kI))}"></div></fieldset><span></span></div></div>`,
     [["OK", d => {
       const name = q(d, "#jN").value.trim(), material = q(d, "#jM").value, type = q(d, "input[name=jT]:checked").value;
-      const depth = parseFloat(q(d, "#jD").value), m = parseFloat(q(d, "#jW").value), i33 = parseFloat(q(d, "#jI").value);
+      const depth = parseFloat(q(d, "#jD").value) / du.kL, wt = parseFloat(q(d, "#jW").value) / du.kM, i33 = parseFloat(q(d, "#jI").value) / du.kI;
       formError(d, "");
       if (!name) return formError(d, "Give the joist a name."), false;
       if (!material) return formError(d, "Define a steel material first (the + beside Material)."), false;
       const env = type === "Envelope", E = ["#jMc", "#jSc", "#jS1", "#jS2"].map(k => parseFloat(q(d, k).value));
       if (env && (!E.every(x => x > 0) || E[3] < E[2])) return formError(d, "Moment and Shear Capacity and both spans need numbers above 0, the maximum span not below the minimum."), false;
-      if (!(depth > 0) || !(m > 0) || !(i33 > 0)) return formError(d, "Depth, Unit Mass and Analysis I33 each need a number above 0."), false;
+      if (!(depth > 0) || !(wt > 0) || !(i33 > 0)) return formError(d, "Depth, Unit Mass and Analysis I33 each need a number above 0."), false;
       if (!env && !caps.length) return formError(d, "Add at least one Joist Capacity line (Span, loads and moment of inertia)."), false;
       (async () => {
         const run = (table, nm, rows) => hmRun("define_table_rows", {table, name: nm, rows}, true);
-        let k = await run(sapJoistGT, name, [{Material: material, Color: color, JoistType: type, Depth: String(depth), UnitWt: String(m * g), AnalysisI33: String(i33),
+        let k = await run(sapJoistGT, name, [{Material: material, Color: color, JoistType: type, Depth: String(depth), UnitWt: String(wt), AnalysisI33: String(i33),
           ...(env ? {MomCap: String(E[0]), ShearCap: String(E[1]), MinSpan: String(E[2]), MaxSpan: String(E[3])} : {})}]); if (!k.ok) return formError(d, k.error);
         k = await run(sapJoistDT, name, env ? [] : caps.map(c => ({SpanLength: String(c[0]), TLCap: String(c[1]), LLDeflCap: String(c[2]), I33: String(c[3])}))); if (!k.ok) return formError(d, k.error);
         k = await run(sapFrameRowT, name, [{Shape: "Joist"}]); if (!k.ok) return formError(d, k.error);
@@ -18847,16 +19036,16 @@ async function hmSapJoist(row, after, copy) {
       return false;
     }, true], ["Cancel"]], {width: 560});
   const list = q(d, "#jList"), ins = [...d.querySelectorAll("#jIn [data-c]")];
-  const fill = () => { list.innerHTML = caps.map((c, i) => `<option value="${i}">${c.map(x => esc(sapFmt(x)).padEnd(12, "\u00a0")).join("")}</option>`).join(""); };
-  const now = () => { const v = ins.map(x => parseFloat(x.value)); return v.every(x => isFinite(x) && x >= 0) && v[0] > 0 ? v : null; };
-  list.onchange = () => { const c = caps[+list.value]; if (c) ins.forEach((x, i) => x.value = sapFmt(c[i])); };
+  const fill = () => { list.innerHTML = caps.map((c, i) => `<option value="${i}">${c.map((x, k) => esc(sh(x, ck[k])).padEnd(12, "\u00a0")).join("")}</option>`).join(""); };
+  const now = () => { const v = ins.map((x, k) => parseFloat(x.value) / ck[k]); return v.every(x => isFinite(x) && x >= 0) && v[0] > 0 ? v : null; };
+  list.onchange = () => { const c = caps[+list.value]; if (c) ins.forEach((x, i) => x.value = sh(c[i], ck[i])); };
   q(d, "#jAdd").onclick = () => { const v = now(); if (!v) return formError(d, "Each capacity value needs a number (the span above 0)."); formError(d, ""); caps.push(v); caps.sort((a, b) => a[0] - b[0]); fill(); };
   q(d, "#jMod").onclick = () => { const v = now(), i = +list.value; if (!v || !(i >= 0) || !caps[i]) return; caps[i] = v; caps.sort((a, b) => a[0] - b[0]); fill(); };
   q(d, "#jDel").onclick = () => { const i = +list.value; if (!(i >= 0) || !caps[i]) return; caps.splice(i, 1); fill(); };
   const swatch = () => q(d, "#jCol").style.background = matColorCss(color);
   q(d, "#jCol").onclick = () => hmColor(color, c => { color = c; swatch(); });
   q(d, "#jMp").onclick = () => hmSapMaterials();
-  if (caps.length) { ins.forEach((x, i) => x.value = sapFmt(caps[0][i])); } else { const f = (uForce[u.f] || 1) / mm; [2.438 * mm, 8.02 * f, 8.02 * f, 8.2e-6 * mm ** 4].forEach((v, i) => ins[i].value = sapFmt(v)); }
+  if (caps.length) { ins.forEach((x, i) => x.value = sh(caps[0][i], ck[i])); } else { const f = (uForce[u.f] || 1) / mm; [2.438 * mm, 8.02 * f, 8.02 * f, 8.2e-6 * mm ** 4].forEach((v, i) => ins[i].value = sh(v, ck[i])); }
   fill(); swatch();
   const kind = () => { const env = q(d, "input[name=jT]:checked").value === "Envelope"; q(d, "#jEnv").style.display = env ? "" : "none"; q(d, "#jStd").style.display = env ? "none" : ""; };
   d.querySelectorAll("input[name=jT]").forEach(x => x.onchange = kind); kind();
@@ -22579,9 +22768,14 @@ async function hmSapGridSystems() {
     return d;
   };
   const find = n => cs.find(r => r.Name === n);
-  const d = listForm("Coordinate/Grid Systems", "Systems", names, [["Add New System...", () => location(null)], ["Add Copy of System...", n => n && location(find(n) || {Name: n, Type: "Cartesian"}, true)], ["Modify/Show System...", n => n && gridData(n)],
-    ["Delete System", n => n && n !== "GLOBAL" && hmRun("define_table_rows", {table: "Grid Lines", name: n, rows: []}, true).then(() => hmRun("define_table_rows", {table: "Coordinate Systems", name: n, rows: []})).then(j => j.ok && again())]], n => gridData(n),
-    `<label style="display:block;margin-top:10px;color:#888"><input type="checkbox" disabled> Convert to General Grid</label>`);
+  // Convert to General Grid is live, as in SAP2000 (pictured Coordinate Grid Systems 1). With it ticked, Modify/Show
+  // System... would open SAP2000's general grid form, which is not pictured yet: it says so by name and changes nothing.
+  const general = () => q(d, "#cgGen").checked;
+  const noGeneral = () => formError(d, "Convert to General Grid: SAP2000's general grid form is not in the Engine yet (not pictured), so the system is not converted. Untick it to show the system's grid data.");
+  const d = listForm("Coordinate/Grid Systems", "Systems", names, [["Add New System...", () => location(null)], ["Add Copy of System...", n => n && location(find(n) || {Name: n, Type: "Cartesian"}, true)], ["Modify/Show System...", n => n && (general() ? noGeneral() : gridData(n))],
+    ["Delete System", n => n && n !== "GLOBAL" && hmRun("define_table_rows", {table: "Grid Lines", name: n, rows: []}, true).then(() => hmRun("define_table_rows", {table: "Coordinate Systems", name: n, rows: []})).then(j => j.ok && again())]], n => general() ? noGeneral() : gridData(n),
+    `<label style="display:block;margin-top:10px"><input type="checkbox" id="cgGen"> Convert to General Grid</label>`);
+  q(d, "#cgGen").onchange = () => formError(d, "");
   const L = q(d, "#hmList"), delB = d.querySelectorAll("[data-a]")[3], st = () => { delB.disabled = !L.value || L.value === "GLOBAL"; };
   L.addEventListener("change", st); st();
   return d;
@@ -22745,12 +22939,49 @@ const sapOutFields = ["TUsed", "CoeffUsed", "WeightUsed", "BaseShear", "FtUsed",
 async function hmSapLateral(p, after) {
   const tables = await sapRows(), table = sapAutoTable(p.type, p.auto), fields = sapLoadFields[table];
   if (!fields) return sapMessage(`SAP2000 26.3 has no table for the ${p.auto} code.`);
+  if (p.type === "Wind" && p.auto === "API 4F 2013") return sapApi4fWind(p, table, {...(sapRowsOf(tables, table, "LoadPat", p.name)[0] || {})}, after);
   const label = (sapAutoList(p.type).find(c => c[1] === p.auto) || [p.auto])[0], row = {...(sapRowsOf(tables, table, "LoadPat", p.name)[0] || {})};
   const d = dialog(`${label} ${p.type === "Wind" ? "Wind" : "Seismic"} Load Pattern`, `<div class="g2" style="margin-bottom:6px"><span>Load Pattern</span><b>${esc(p.name)}</b></div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px 14px">${fields.slice(1).map(f => `<label style="display:contents"><span>${esc(f)}</span><input data-k="${esc(f)}" value="${esc(row[f] ?? "")}" ${sapOutFields.includes(f) ? "readonly" : ""}></label>`).join("")}</div>
       <p class="kv">Blank = SAP2000's own default for the code.</p>`,
     [["OK", d => { const out = {}; d.querySelectorAll("[data-k]").forEach(x => { if (x.value.trim() !== "" && !sapOutFields.includes(x.dataset.k)) out[x.dataset.k] = x.value.trim(); });
       sapPut(table, p.name, Object.keys(out).length ? [out] : []).then(j => { if (!j.ok) return formError(d, j.error); d.close(); if (after) after(); }); return false; }, true], ["Cancel"]], {width: 560});
+  return d;
+}
+// SAP2000 26.3's API 4F 2013 Wind Load Pattern (pictured Define/load-patterns/API 4F 2013 Wind Load Pattern.jpg, P14
+// 2026-12-15): Exposure and Pressure Coefficients (Exposure from Extents of Rigid Diaphragms, greyed there; Exposure
+// from Area Objects), Wind Exposure Parameters (Wind Direction Angle 0.), Wind Coefficients (Ref. Wind Velocity (Knots)
+// 93., SSL Multiplier, Alpha 1., Shielding Factor 0.85), Exposure Height (Program Calculated; User Specified with Reset
+// Defaults, Maximum and Minimum Global Z greyed until then), OK and Cancel. Each box writes its field of SAP2000's
+// "Auto Wind - API 4F 2013" row (Angle, WindVel, SSLMult, ShieldFact, UserZ Yes/No, MaxZ, MinZ). ExposeFrom keeps the
+// row's own word: SAP2000's word for the other choice is not in a save yet, so a change of it is refused by name.
+function sapApi4fWind(p, table, row, after) {
+  const v = (k, d) => row[k] != null && row[k] !== "" ? sapPt(row[k]) : d, diaph = /diaph/i.test(row.ExposeFrom || ""), user = row.UserZ === "Yes";
+  const box = (label, id, val, dis) => `<span ${dis ? 'class="dis" style="font-style:italic;color:#888"' : ""}>${label}</span><input id="${id}" value="${esc(val)}" style="width:90px" ${dis ? "disabled" : ""}>`;
+  const d = dialog("API 4F 2013 Wind Load Pattern", `<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+    <div><fieldset style="margin:0 0 8px"><legend>Exposure and Pressure Coefficients</legend><label style="display:block" class="${diaph ? "" : "dis"}"><input type="radio" name="awE" value="d" ${diaph ? "checked" : "disabled"}> Exposure from Extents of Rigid Diaphragms</label>
+        <label style="display:block"><input type="radio" name="awE" value="a" ${diaph ? "" : "checked"}> Exposure from Area Objects</label></fieldset>
+      <fieldset style="margin:0 0 8px;min-height:120px"><legend>Wind Exposure Parameters</legend><div style="display:grid;grid-template-columns:1fr auto;gap:6px 10px;align-items:center">${box("Wind Direction Angle", "awA", v("Angle", "0."))}</div></fieldset>
+      <fieldset style="margin:0"><legend>Exposure Height</legend><div style="display:grid;grid-template-columns:1fr auto;gap:6px 10px;align-items:center">
+        <label><input type="radio" name="awZ" value="No" ${user ? "" : "checked"}> Program Calculated</label><span></span>
+        <label><input type="radio" name="awZ" value="Yes" ${user ? "checked" : ""}> User Specified</label><button type="button" id="awR">Reset Defaults</button>
+        ${box("Maximum Global Z", "awMax", v("MaxZ", ""), !user)}${box("Minimum Global Z", "awMin", v("MinZ", ""), !user)}</div></fieldset></div>
+    <div><fieldset style="margin:0"><legend>Wind Coefficients</legend><div style="display:grid;grid-template-columns:1fr auto;gap:6px 10px;align-items:center">
+      ${box("Ref. Wind Velocity (Knots)", "awV", v("WindVel", "93."))}${box("SSL Multiplier, Alpha", "awS", v("SSLMult", "1."))}${box("Shielding Factor", "awF", v("ShieldFact", "0.85"))}</div></fieldset></div></div>`,
+    [["OK", d => {
+      formError(d, "");
+      const nums = {Angle: "#awA", WindVel: "#awV", SSLMult: "#awS", ShieldFact: "#awF"}, out = {...row}; delete out.LoadPat;
+      for (const [k, id] of Object.entries(nums)) { const n = parseFloat(q(d, id).value); if (!isFinite(n)) return formError(d, "Give a number in each box."), false; out[k] = String(n); }
+      if ((q(d, "input[name=awE]:checked").value === "d") !== diaph) return formError(d, "The exposure choice: SAP2000's word for it is not in a SAP2000 save yet, so it is kept as it was. Change it in SAP2000 itself for now."), false;
+      const uz = q(d, "input[name=awZ]:checked").value; out.UserZ = uz;
+      if (uz === "Yes") { const mx = parseFloat(q(d, "#awMax").value), mn = parseFloat(q(d, "#awMin").value); if (!isFinite(mx) || !isFinite(mn) || mx <= mn) return formError(d, "Give the maximum and minimum global Z, the maximum above the minimum."), false; out.MaxZ = String(mx); out.MinZ = String(mn); }
+      sapPut(table, p.name, [out]).then(j => { if (!j.ok) return formError(d, j.error); d.close(); if (after) after(); });
+      return false;
+    }, true], ["Cancel"]], {width: 640});
+  const paint = () => { const u = q(d, "input[name=awZ]:checked").value === "Yes"; ["#awMax", "#awMin"].forEach(id => { q(d, id).disabled = !u; q(d, id).previousElementSibling.style.cssText = u ? "" : "font-style:italic;color:#888"; }); q(d, "#awR").disabled = !u; };
+  d.querySelectorAll("input[name=awZ]").forEach(x => x.onchange = paint);
+  q(d, "#awR").onclick = () => { q(d, "#awMax").value = v("MaxZ", ""); q(d, "#awMin").value = v("MinZ", ""); };
+  paint();
   return d;
 }
 // SAP2000's message box: its text and OK.
@@ -30127,16 +30358,18 @@ const sapTemplates = ["Blank", "Grid Only", "Beam", "2D Trusses", "3D Trusses", 
 function sapNewDefaults() { try { return JSON.parse(localStorage.getItem("cpm.sapNewModel") || "null") || {}; } catch (e) { return {}; } }
 function hmNewSap() {
   const sd = sapNewDefaults();
-  const d = dialog("New Model", `<fieldset><legend>New Model Initialization</legend>
-      <label class="dis" style="display:block"><input type="radio" name="si" value="saved" disabled>Initialize Model from Saved Settings</label>
+  // Laid out as pictured (File/New Model.jpg, re-taken 2026-12-14): New Model Initialization on the left with a greyed
+  // list beside Initialize Model from Saved Settings, Project Information as its own frame on the right.
+  const d = dialog("New Model", `<div style="display:grid;grid-template-columns:1fr 180px;gap:8px"><fieldset style="margin:0"><legend>New Model Initialization</legend>
+      <div style="display:flex;justify-content:space-between;align-items:center"><label class="dis"><input type="radio" name="si" value="saved" disabled>Initialize Model from Saved Settings</label><select disabled style="width:150px"></select></div>
       <label style="display:block"><input type="radio" name="si" value="file">Initialize Model from an Existing File</label>
       <label style="display:block"><input type="radio" name="si" value="default" checked>Initialize Model from Default Settings</label>
       <div class="nmf nmin"><span>Default Units</span><select id="siU">${opts([["KN, m, C", "KN, m, C"], ["Kip, ft, F", "Kip, ft, F"], ["Kip, in, F", "Kip, in, F"], ["lb, ft, F", "lb, ft, F"], ["lb, in, F", "lb, in, F"], ["N, mm, C", "N, mm, C"], ["N, m, C", "N, m, C"], ["KN, mm, C", "KN, mm, C"], ["Kgf, mm, C", "Kgf, mm, C"], ["Kgf, m, C", "Kgf, m, C"], ["Tonf, mm, C", "Tonf, mm, C"], ["Tonf, m, C", "Tonf, m, C"]], sd.units || "KN, m, C")}</select><span></span>
       <span>Default Materials</span><select id="siM">${opts(nmLists.region, sd.region || "United States")}</select><span></span></div>
       <label style="display:block;margin-left:22px"><input type="checkbox" id="siSave" ${sd.save === false ? "" : "checked"}> Save Options as Default</label></fieldset>
-    <fieldset><legend>Project Information</legend><button type="button" id="siP">Modify/Show Information...</button></fieldset>
+    <fieldset style="margin:0"><legend>Project Information</legend><div style="text-align:center;margin-top:28px"><button type="button" id="siP">Modify/Show Information...</button></div></fieldset></div>
     <fieldset><legend>Select Template</legend><div class="nmobj">${sapTemplates.map(t => `<button type="button" data-s="${esc(t)}">${nmIcon(t === "Blank" ? "blank" : t === "Grid Only" ? "grid_only" : t === "Flat Slab" ? "flat_slab" : "steel_deck")}<span>${esc(t)}</span></button>`).join("")}</div></fieldset>`,
-    [["Cancel"]], {width: 760});
+    [], {width: 760}); // no OK or Cancel: SAP2000 has only the title bar's close (pictured)
   q(d, "#siP").onclick = () => { const t = (P && P.manifest && P.manifest.model) || "Model";
     dialog("Project Information", `<div class="g2"><span>Model Name</span><input id="piN" value="${esc(t)}"></div>`, [["OK", p => { if (P && P.manifest) P.manifest.model = q(p, "#piN").value.trim() || t; }], ["Cancel"]], {width: 380}); };
   const units = () => { const [f, l, t] = q(d, "#siU").value.split(", "); return {force: f === "KN" ? "kN" : f === "Kgf" ? "kgf" : f, length: l, temp: t, l: {m: 1, mm: 0.001, ft: 0.3048, in: 0.0254}[l], L: l}; };
@@ -30146,7 +30379,8 @@ function hmNewSap() {
     if (t === "Blank" || t === "Grid Only") return sapGrid(d, t, u);
     if (t === "Beam") return sapBeam(d, u);
     if (sapTpls[t]) return sapTplForm(d, t, u);
-    formError(d, t === "Solid Models" ? "The Solid Models template needs SAP2000's solid objects, which come with their own update: start from Grid Only and draw it." : `The ${t} template comes with the next update: start from Grid Only and draw it.`);
+    if (t === "Solid Models") return sapSolidModels(d);
+    formError(d, `The ${t} template comes with the next update: start from Grid Only and draw it.`);
   });
 }
 // SAP2000's template forms past Beam (2026-12-04). The trusses' and towers' defaults are those SAP2000 26.3's own forms
@@ -30274,8 +30508,9 @@ function sapTruss2dForm(parent, tpl, u, shown, frames) {
     const t = q(f, "#stT").value, ty = tpl.types[t];
     q(f, "#stDL").textContent = t + " Dimensions";
     q(f, "#stP").innerHTML = `<div style="display:grid;grid-template-columns:auto 70px auto 70px;gap:8px 10px;align-items:center">${ty.f.map(([k, l, kind, v]) => `<span style="text-align:right">${esc(l)}</span><input data-sk="${k}" data-kind="${kind}" type="number" step="${kind === "n" ? 1 : "any"}" value="${shown(v, kind)}">`).join("")}</div>
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px"><label><input type="checkbox" id="stCG"> Use Custom Grid Spacing and Locate</label><button type="button" disabled style="width:110px">Edit Grid...</button></div>`;
-    q(f, "#stS").innerHTML = `<div style="display:grid;grid-template-columns:auto 1fr auto;gap:8px 8px;align-items:center">${ty.s.map(([k, l]) => `<span style="text-align:right;min-width:70px">${esc(l)}</span><select data-ss="${k}">${opts(frames, "Default")}</select><button type="button" disabled style="width:22px;padding:0">+</button>`).join("")}</div>`;
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px"><label><input type="checkbox" id="stCG"> Use Custom Grid Spacing and Locate</label><button type="button" id="stEG" disabled style="width:110px">Edit Grid...</button></div>`;
+    q(f, "#stS").innerHTML = `<div style="display:grid;grid-template-columns:auto 1fr auto;gap:8px 8px;align-items:center">${ty.s.map(([k, l]) => `<span style="text-align:right;min-width:70px">${esc(l)}</span><select data-ss="${k}">${opts(frames, "Default")}</select><button type="button" data-plus style="width:22px;padding:0">+</button>`).join("")}</div>`;
+    sapTplLive(f, "#stCG", "#stEG");
     pic(t);
   };
   const f = dialog("2D Trusses", `<div style="display:grid;grid-template-columns:150px 1fr;gap:12px">
@@ -30331,6 +30566,60 @@ function sapGrid(d, t, u) {
       nmBuild(d, {init: {}, kind: "grid_only", grids: {x: Array.from({length: nx}, (_, i) => ({id: String(i + 1), at: i * sx, visible: true})), y: Array.from({length: ny}, (_, i) => ({id: String(i + 1), at: i * sy, visible: true}))},
         stories: Array.from({length: nz - 1}, (_, i) => ({name: "Z" + (i + 2), height: sz})), u}, {}, g); return false; }, true], ["Cancel"]], {width: 420});
 }
+// SAP2000 26.3's Solid Models (pictured File/Solid Models - type list, Thick Arch, Variable Arch, Prism 1 and Block,
+// 2026-12-14): Solid Model Type (Thick Arch, Variable Arch, Prism 1, Block) with the solid's picture under it and
+// Parametric Definition (not on Block), "<type> Dimensions" two boxes to a row with SAP2000's starting values as shown
+// there, Locate Origin..., Section Properties (Solids, Default, "+"), Restraints and Gridlines, OK and Cancel. The
+// Engine's New Model has no solid template yet, so OK says so by name and makes nothing; Parametric Definition and
+// Locate Origin... (their forms are not pictured) say so too.
+const sapSolidTypes = {
+  "Thick Arch": [["Height, H", "20."], ["Thickness, W", "2."], ["Start Angle, T1", "45"], ["End Angle, T2", "135"], ["Outer Radius, R", "20."], ["Num. of Divisions, Radial", "3"], ["Num. of Divisions, Angular", "20"], ["Num. of Divisions, Z", "10"]],
+  "Variable Arch": [["Bottom Height, H1", "20."], ["Top Height, H2", "10."], ["Bottom Thickness, W1", "12."], ["Top Thickness, W2", "4."], ["Start Angle, T1", "45"], ["End Angle, T2", "135"], ["Outer Radius, R", "40."], ["Num. of Divisions, Radial", "3"], ["Num. of Divisions, Angular", "20"], ["Num. of Divisions, Bot. Z", "10"], ["Num. of Divisions, Top Z", "5"]],
+  "Prism 1": [["Bottom Length, X", "20."], ["Bottom Length, Y", "30."], ["Top Length, X", "15."], ["Top Length, Y", "15."], ["Top Offset, dX", "3."], ["Top Offset, dY", "3."], ["Height, H", "20."], ["Number of Divisions, Z", "4"], ["Number of Divisions, X", "3"], ["Number of Divisions, Y", "5"]],
+  "Block": [["Bottom Length, X", "40."], ["Bottom Length, Y", "40."], ["Height", "50."], ["Number of Divisions, Z", "10"], ["Number of Divisions, X", "5"], ["Number of Divisions, Y", "8"]]};
+function sapSolidModels(parent) {
+  const types = Object.keys(sapSolidTypes);
+  const f = dialog("Solid Models", `<div style="display:grid;grid-template-columns:170px 1fr;gap:12px">
+      <div style="display:flex;flex-direction:column"><fieldset style="margin:0"><legend>Solid Model Type</legend><select id="smT" style="width:100%">${opts(types, types[0])}</select></fieldset>
+        <canvas id="smPic" width="166" height="100" style="display:block;margin-top:8px"></canvas><button type="button" id="smPD" style="margin-top:8px">Parametric Definition</button>
+        <div style="margin-top:auto"><label style="display:block"><input type="checkbox" id="smR" checked> Restraints</label><label style="display:block"><input type="checkbox" id="smG" checked> Gridlines</label></div></div>
+      <div><fieldset style="margin:0 0 8px"><legend id="smDL"></legend><div id="smP"></div><button type="button" id="smLO" style="margin-top:10px">Locate Origin...</button></fieldset>
+        <fieldset style="margin:0"><legend>Section Properties</legend><div style="display:flex;gap:6px;align-items:center;justify-content:center"><span>Solids</span><select style="width:150px"><option>Default</option></select><button type="button" data-plus style="width:22px;padding:0">+</button></div></fieldset></div></div>`,
+    [["OK", f => { formError(f, `Solid Models (${q(f, "#smT").value}): the Engine's New Model has no solid template yet, so no model is made. Start from Grid Only and draw the solids, or make it in SAP2000 itself.`); return false; }, true], ["Cancel"]], {width: 700});
+  const pic = t => {
+    const c = q(f, "#smPic"), x = c.getContext("2d"); x.fillStyle = "#000"; x.fillRect(0, 0, c.width, c.height); x.strokeStyle = "#888"; x.strokeRect(48, 10, 72, 80); x.fillStyle = "#ddd";
+    x.beginPath();
+    if (t === "Thick Arch") { x.arc(60, 90, 50, -1.2, -0.45); x.arc(60, 90, 38, -0.45, -1.2, true); }
+    else if (t === "Variable Arch") { x.moveTo(52, 30); x.lineTo(116, 30); x.lineTo(112, 72); x.lineTo(56, 72); }
+    else if (t === "Prism 1") { x.moveTo(58, 30); x.lineTo(82, 22); x.lineTo(110, 66); x.lineTo(76, 82); x.lineTo(56, 60); }
+    else { x.moveTo(64, 24); x.lineTo(80, 16); x.lineTo(98, 22); x.lineTo(98, 76); x.lineTo(80, 84); x.lineTo(64, 78); }
+    x.closePath(); x.fill();
+  };
+  const body = () => {
+    const t = q(f, "#smT").value;
+    q(f, "#smDL").textContent = t + " Dimensions";
+    q(f, "#smP").innerHTML = `<div style="display:grid;grid-template-columns:auto 60px auto 60px;gap:8px 10px;align-items:center">${sapSolidTypes[t].map(([l, v]) => `<span style="text-align:right">${esc(l)}</span><input value="${esc(v)}">`).join("")}</div>`;
+    q(f, "#smPD").style.visibility = t === "Block" ? "hidden" : "";
+    pic(t);
+  };
+  q(f, "#smT").onchange = body;
+  q(f, "#smPD").onclick = () => formError(f, "Parametric Definition: SAP2000's picture of the solid's dimensions is not in the Engine yet (not pictured).");
+  q(f, "#smLO").onclick = () => formError(f, "Locate Origin...: SAP2000's form for the solid's origin is not in the Engine yet (not pictured).");
+  f.querySelectorAll("[data-plus]").forEach(b => b.onclick = () => formError(f, "+: SAP2000's solid property form for a model not made yet is not in the Engine. Define the solid properties after the model is made (Define > Section Properties > Solid Properties)."));
+  body();
+  return f;
+}
+// A template form's "+" beside each section list and Edit Grid... (live while Use Custom Grid Spacing and Locate is
+// ticked), open as SAP2000 has them (recount 2026-12-15). SAP2000's forms behind them for a model not made yet (its
+// frame section and template grid forms) are not in the Engine yet, so each says so by name and changes nothing: the
+// sections and grid are set after the model is made (Define > Section Properties > Frame Sections; Define >
+// Coordinate Systems/Grids).
+function sapTplLive(f, tick, edit) {
+  const t = q(f, tick), e = q(f, edit);
+  t.onchange = () => { e.disabled = !t.checked; };
+  e.onclick = () => formError(f, "Edit Grid...: SAP2000's grid form for a template is not in the Engine yet. Untick Use Custom Grid Spacing and Locate, and change the grid after the model is made (Define > Coordinate Systems/Grids).");
+  f.querySelectorAll("[data-plus]").forEach(b => b.onclick = () => formError(f, "+: SAP2000's frame section form for a model not made yet is not in the Engine. Make the model with Default, then define the sections (Define > Section Properties > Frame Sections)."));
+}
 // SAP2000 26.3's Beam (pictured New Model - Beam): the beam's picture on the left; Beam Dimensions with Number of Spans
 // and Span Length side by side (no unit labels), Use Custom Grid Spacing and Locate with Edit Grid... (greyed); Section
 // Properties (Beams, Default, "+"); a plain Restraints box at the foot, beside OK and Cancel.
@@ -30339,12 +30628,13 @@ function sapBeam(d, u) {
       <canvas id="bPic" width="96" height="48" style="display:block;margin-top:4px"></canvas>
       <div><fieldset style="margin:0 0 8px"><legend>Beam Dimensions</legend><div style="display:grid;grid-template-columns:auto 70px auto 70px;gap:8px 10px;align-items:center">
           <span style="text-align:right">Number of Spans</span><input id="bN" type="number" value="2"><span style="text-align:right">Span Length</span><input id="bL" type="number" step="any" value="${u.L === "m" ? 6 : +(6 / u.l).toFixed(3)}"></div>
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px"><label><input type="checkbox" id="bC"> Use Custom Grid Spacing and Locate</label><button type="button" disabled style="width:110px">Edit Grid...</button></div></fieldset>
-      <fieldset style="margin:0"><legend>Section Properties</legend><div style="display:grid;grid-template-columns:auto 1fr auto;gap:8px;align-items:center"><span style="text-align:right;min-width:70px">Beams</span><select><option>Default</option></select><button type="button" disabled style="width:22px;padding:0">+</button></div></fieldset></div></div>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px"><label><input type="checkbox" id="bC"> Use Custom Grid Spacing and Locate</label><button type="button" id="bEG" disabled style="width:110px">Edit Grid...</button></div></fieldset>
+      <fieldset style="margin:0"><legend>Section Properties</legend><div style="display:grid;grid-template-columns:auto 1fr auto;gap:8px;align-items:center"><span style="text-align:right;min-width:70px">Beams</span><select><option>Default</option></select><button type="button" data-plus style="width:22px;padding:0">+</button></div></fieldset></div></div>
     <label style="display:block;margin-top:8px"><input type="checkbox" id="bR" checked> Restraints</label>`,
     [["OK", b => { const n = Math.max(1, parseInt(q(b, "#bN").value) || 1), L = fnum(b, "#bL"); if (!(L > 0)) return formError(b, "The span length must be above 0."), false;
       nmBuild(d, {init: {}, kind: "beam", grids: {x: Array.from({length: n + 1}, (_, i) => ({id: String(i + 1), at: i * L, visible: true})), y: [{id: "1", at: 0, visible: true}]}, stories: [{name: "Story1", height: 3 / u.l}], u},
         {restraints: q(b, "#bR").checked ? "pinned" : "none"}, b); return false; }, true], ["Cancel"]], {width: 600});
+  sapTplLive(b, "#bC", "#bEG");
   // The beam in white on black, its supports marked, as SAP2000 draws it.
   const c = q(b, "#bPic"), x = c.getContext("2d"); x.fillStyle = "#000"; x.fillRect(0, 0, c.width, c.height);
   x.strokeStyle = "#888"; x.strokeRect(24, 4, 48, 40); x.strokeStyle = "#fff"; x.beginPath(); x.moveTo(28, 24); x.lineTo(68, 24); x.stroke();
