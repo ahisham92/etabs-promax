@@ -58,5 +58,14 @@ Hyperstatic support (2026-12-15):
   (0 errors), read back "CPM-HYP,CPM-PT,Restraints,,Auto,,,,Program Determined" (Restraint Type Auto). A table save,
   so compare it with case-hyper.FDB knowing other records can differ too.
 
+A middle group renamed in SAFE 20.1's window (2026-12-15, Ahmed's ask on #784):
+
+- group-middle-base.FDB:   the base with group CPM-G9 added after PunchingCheck through the API
+                           (GroupDef.SetGroup), saved by SAFE 20.1. Groups: All, PunchingCheck, CPM-G9.
+- group-middle-rename.FDB: group-middle-base.FDB opened in SAFE 20.1, Define > Group Definitions, PunchingCheck (the
+                           middle group) renamed to CPM-GR, OK, File > Save. Read back through the API: All, CPM-GR
+                           (GUID fbe09c04-..., Red, its 16 points and 16 lines), CPM-G9 (GUID 800c8ce7-..., Cyan) as
+                           before. Compare it with group-middle-base.FDB.
+
 No .f2k beside them: not made tonight (the PC screen was locked).
 SAFE 20.1's API has no group ChangeName and no design-strip overwrite call, hence the table edits above.
