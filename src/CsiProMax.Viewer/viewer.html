@@ -16824,8 +16824,11 @@ function hmTableForm(title, table, fields, row, setRow, extra, name) {
 function hmMaterialDesign(type, st, V, row, setRow, stress, name, typeLabel) {
   const head = `<fieldset><legend>Material Name and Type</legend><div class="ex"><span>Material Name</span><input class="grey w2" readonly value="${esc(name || "")}"><span></span>
     <span>Material Type</span><input class="grey w2" readonly value="${esc(typeLabel || type)}"><span></span><span>Grade</span><input id="dGr" class="w2" value="${esc(st.grade || "")}"><span></span></div></fieldset>`;
-  const num = (k, label) => `<span>${esc(label)}</span><input data-v="${k}" type="number" step="any" value="${V[k] ?? ""}"><span class="un">${stress}</span>`;
-  const tab = (table, fs) => { const r = row(table); return fs.map(([k, label, kind]) => `<span>${esc(label)}</span>` + (Array.isArray(kind) ? `<select data-k="${k}">${opts(kind, r[k] || kind[0])}</select><span></span>` : kind === "text" ? `<input data-k="${k}" value="${esc(r[k] || "")}"><span></span>` : `<input data-k="${k}" type="number" step="any" value="${esc(r[k] || "")}"><span class="un">${stress}</span>`)).join(""); };
+  // The strengths in ETABS's Stress Input display unit, as the parent Material Property Data (lb/in², Fc 4000 in
+  // picture Materials 12), kept in the model's units.
+  const DS = etDU("stress"); stress = esc(DS.label);
+  const num = (k, label) => `<span>${esc(label)}</span><input data-v="${k}" type="number" step="any" value="${DS.show(V[k])}"><span class="un">${stress}</span>`;
+  const tab = (table, fs) => { const r = row(table); return fs.map(([k, label, kind]) => `<span>${esc(label)}</span>` + (Array.isArray(kind) ? `<select data-k="${k}">${opts(kind, r[k] || kind[0])}</select><span></span>` : kind === "text" ? `<input data-k="${k}" value="${esc(r[k] || "")}"><span></span>` : `<input data-k="${k}" data-s="1" type="number" step="any" value="${esc(DS.show(r[k] || ""))}"><span class="un">${stress}</span>`)).join(""); };
   const own = {Aluminum: "Aluminum Data", Masonry: "Masonry Data"}[type];
   const label = {Concrete: "Concrete", Steel: "Steel", Rebar: "Rebar", Tendon: "Tendon", Aluminum: "Aluminum", ColdFormed: "Cold Formed", Masonry: "Concrete"}[type] || type;
   const body = type === "Concrete"
@@ -16838,8 +16841,8 @@ function hmMaterialDesign(type, st, V, row, setRow, stress, name, typeLabel) {
     : type === "Tendon" ? `${num("FY", "Minimum Yield Strength, Fy")}${num("FU", "Minimum Tensile Strength, Fu")}`
     : `${num("FY", "Minimum Yield Stress, Fy")}${num("FU", "Minimum Tensile Strength, Fu")}${num("FYE", "Expected Yield Stress, Fye")}${num("FUE", "Effective Tensile Strength, Fue")}`;
   const t = dialog("Material Property Design Data", head + `<fieldset><legend>Design Properties for ${esc(label)} Materials</legend><div class="ex">${body}</div></fieldset>`, [["OK", t => {
-    t.querySelectorAll("[data-v]").forEach(x => { const v = parseFloat(x.value); if (isFinite(v)) V[x.dataset.v] = v; else delete V[x.dataset.v]; });
-    if (own) { const o = {...row(own)}; t.querySelectorAll("[data-k]").forEach(x => o[x.dataset.k] = x.value.trim()); setRow(own, o); }
+    t.querySelectorAll("[data-v]").forEach(x => { const v = parseFloat(x.value); if (isFinite(v)) V[x.dataset.v] = DS.back(v); else delete V[x.dataset.v]; });
+    if (own) { const o = {...row(own)}; t.querySelectorAll("[data-k]").forEach(x => o[x.dataset.k] = x.dataset.s && x.value.trim() !== "" ? String(DS.back(x.value.trim())) : x.value.trim()); setRow(own, o); }
     if (type === "Concrete") setRow("Concrete Data", {...row("Concrete Data"), LtWtConc: q(t, "#dLw").checked ? "Yes" : "", LtWtFact: q(t, "#dLw").checked ? q(t, "#dLf").value : ""});
     st.grade = q(t, "#dGr").value.trim();
   }], ["Cancel"]], {width: 470});
