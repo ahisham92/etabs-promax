@@ -178,7 +178,13 @@ public static partial class EdbSave
             var (inWas, inNow) = (InMesh(wasJoints.GetValueOrDefault(key)), InMesh(now.PointAssigns.FirstOrDefault(a => a.Point == key.Point && a.Story == key.Story)));
             if (inWas == inNow) continue;
             var label = $"joint {key.Point} at {key.Story}";
-            if (!names.Joints.TryGetValue(key, out var unique)) { No($"{label}: floor meshing option (a joint the file has not got yet)"); continue; }
+            if (!names.Joints.TryGetValue(key, out var unique))
+            {
+                // A joint the plan draws (a floor put back with its corners, every-command rerun on the run copy 2026-12-15:
+                // joints 723-726 at LVL 02-TOC): set once it is there, as on a joint the file has.
+                if (inNow && NewJointInMesh(now, key.Point, key.Story) is { } step) { Do($"{label}: include in analysis mesh Yes", step); continue; }
+                No($"{label}: floor meshing option (a joint the file has not got yet)"); continue;
+            }
             Do($"{label}: include in analysis mesh {(inNow ? "Yes" : "No")}", e => e.SetJointInFloorMesh(unique, inNow));
         }
         foreach (var a in now.PointAssigns)
