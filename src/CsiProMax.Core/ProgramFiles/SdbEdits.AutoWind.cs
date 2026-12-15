@@ -55,7 +55,22 @@ public sealed partial class SdbEdits
         ["IS 875-2015"] = (26, "IS 875-2015", 1),
         // ASCE 7-22: P12's record at the defaults (case 13, Create All Cases), P14b's from the window (SetAutoWind722).
         ["ASCE 7-22"] = (36, "ASCE 7-22", 1),
+        // User wind loads: P1's CPM-W-USER (2026-12-14), ASCE 7-16's record at the defaults (P1's CPM-WSW) but for its number
+        // 11, the table import's byte 22 (1), its word "USER", byte 95 of the general block and two whole numbers of the exposure block (SetAutoWindUser).
+        ["User"] = (11, "USER", 1),
     };
+
+    /// <summary>A Wind pattern's User Loads wind with no loads given, as SAP2000 26.3 saved CPM-W-USER in P1 (2026-12-14): ASCE
+    /// 7-16's record at its defaults but for the code, byte 95 of the general block (1, where ASCE 7-16 has 0) and, as every
+    /// code but ASCE's (P12), exposure 2 and case 1 in the ASCE fields (exposure block 163 and 215; P1's model has the
+    /// diaphragm D1, whose 116 bytes in the exposure block move them to 279 and 331 there). P1 gave D1 no force, so a user
+    /// wind with loads is refused where the save of it is made (SdbSave.CodeLoads).</summary>
+    public void SetAutoWindUser(string pattern) => AddAutoWind(pattern, SdbWindAsce7.Defaults("User"), (g, ex) =>
+    {
+        g[95] = 1;
+        BinaryPrimitives.WriteInt32LittleEndian(ex.AsSpan(163), 2);
+        BinaryPrimitives.WriteInt32LittleEndian(ex.AsSpan(215), 1);
+    });
 
     /// <summary>ASCE 7-22 wind in SAP2000 26.3's words (P14b, 2026-12-14, Define > Load Patterns > Modify Lateral Load on
     /// CPM-W11, against P12's defaults): the speed (mph) at byte 155 of the exposure block and the exposure (B 1, C 2) at 163
@@ -131,7 +146,7 @@ public sealed partial class SdbEdits
     /// one record to the model's auto wind list and puts its place (1-based) in the second whole number of the pattern's
     /// field 5 (x004: WIND1 1, WIND2 2; D05: 1 to 12), where an auto seismic load has its own in the first. ASCE 7-10's
     /// record is ASCE 7-16's with its own code number and word (x007 against x001), so its values go where 7-16's do. A model in units
-    /// other than kN or Tonf and m, and a model with an auto seismic load (no save had both).</summary>
+    /// other than kN or Tonf and m is refused; auto seismic loads may sit beside it, as in P1 (PutAutoLoad).</summary>
     public void SetAutoWindAsce7(string pattern, SdbWindAsce7 values) => AddAutoWind(pattern, values, null);
 
     void AddAutoWind(string pattern, SdbWindAsce7 values, Action<byte[], byte[]>? other)
@@ -140,19 +155,16 @@ public sealed partial class SdbEdits
         if (!WindEditions.TryGetValue(values.Code, out var edition)) throw Refused($"an auto wind load of the code {values.Code} on {pattern}; only ASCE 7-16, 7-10 and 7-05 were in the saves");
         var p = List("LoadPatterns").FirstOrDefault(x => x.Field("Name")?.Text == pattern) ?? throw new InvalidDataException($"The model has no load pattern {pattern}.");
         if (!Is(p, "LOADPATTERNARRAY", 3) || p.Field("DesignType")!.Number != 6) throw Refused($"an auto wind load on {pattern}, which is not a Wind pattern");
-        if (p.Items is not { Count: > 5 } pf || pf[5].Kind != Kind.Double || pf[5].Bytes.Any(b => b != 0)) throw Refused($"an auto wind load on {pattern}, which has an auto lateral load already; the saves added one to a pattern with none");
+        if (p.Items is not { Count: > 5 } pf || pf[5].Kind != Kind.Double || pf[5].Bytes.Length != 8) throw NoTemplate($"load pattern {pattern}'s auto load field");
         if (values.Case is < 1 or > 5) throw Refused($"the ASCE wind case {values.Case} on {pattern}; SAP2000 has cases 1 to 4 and 5 (all)");
         var exposure = values.Exposure.Trim().ToUpperInvariant() switch { "B" => 1, "C" => 2, _ => 0 };
         if (exposure == 0) throw Refused($"the exposure {values.Exposure} of {pattern}'s wind; the saves showed B and C only");
-        if (List("AutoSeismicLoads", create: true).Count > 0) throw Refused($"an auto wind load on {pattern} in a model that has an auto seismic load; no save had both");
         var units = root.Field("StartUp")?.Items?[0].Number;
         var pressure = units switch { 6 => 0.17, 12 => 0.17 * (1 / MaterialGravity), _ => throw Refused($"an auto wind load in a model whose units are {units}; kN, m (6) and Tonf, m (12) were in the saves") };
         var points = List("Points");
         if (points.Count == 0) throw NoTemplate("the model's top and bottom (it has no joints)");
         var zs = points.Select(j => (j.Field("Z") ?? throw NoTemplate("a joint's Z")).Double).ToList();
 
-        var loads = List("AutoWindLoads", create: true);
-        var number = loads.Count == 0 ? 2 : loads.Max(r => r.Items is { Count: > 2 } x && x[2].Bytes.Length >= 6 ? BitConverter.ToInt32(x[2].Bytes, 2) : throw NoTemplate("an auto wind record's number")) + 1;
         var record = Blank("AutoWind", 14);
         var f = record.Items!;
         if (f.Count != 5 || f[0].Kind != Kind.Int32 || f[1].Kind != Kind.Text || f[2].Kind != Kind.Raw || f[2].Bytes.Length != WindGeneral.Length)
@@ -160,7 +172,6 @@ public sealed partial class SdbEdits
         f[0].Number = edition.Number;
         SetText(f[1], edition.Word);
         var general = (byte[])WindGeneral.Clone();
-        BinaryPrimitives.WriteInt32LittleEndian(general.AsSpan(2), number);
         BinaryPrimitives.WriteDoubleLittleEndian(general.AsSpan(10), values.Angle);
         general[22] = edition.FromTable;
         BinaryPrimitives.WriteDoubleLittleEndian(general.AsSpan(27), zs.Max());
@@ -177,8 +188,6 @@ public sealed partial class SdbEdits
         other?.Invoke(general, ex);
         f[3] = new Value { Kind = Kind.Record, Name = "Exposure", Class = "AutoExposure", Format = 1, Items = [new Value { Kind = Kind.Raw, Bytes = ex }] };
         f[4] = new Value { Kind = Kind.Record, Name = "BridgeAngles", Class = "S_WindBridgeAngles", Format = 2, Items = [new Value { Kind = Kind.Raw, Bytes = (byte[])WindBridgeAngles.Clone() }] };
-        loads.Add(record);
-        Recount("AutoWindLoads");
-        pf[5].Bytes = BitConverter.GetBytes((long)loads.Count << 32);
+        PutAutoLoad(pattern, pf, record, wind: true);
     }
 }

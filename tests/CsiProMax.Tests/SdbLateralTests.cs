@@ -53,6 +53,15 @@ static class SdbLateralTests
                 yield return ($"sdb lateral: {code} wind at P14's values is P14's record (CPM_SAP_P14)", () => P12Wind(p01b, p14, code, word,
                     """{"Angle":"30","Cpw":"0.9","Cpl":"0.6","Speed":"44","SpeedUnit":"m/s","Category":"3","k1":"1.07","k3":"1.1"}"""));
         }
+        // Every-command rerun 2026-12-15: a code changed on a pattern that has one, a second auto load, seismic beside wind.
+        // SAP2000 26.3's P1 (2026-12-14) keeps 17 auto seismic and 8 auto wind loads side by side, each pattern's place in its
+        // own list in field 5 (seismic the first whole number, wind the second) and one running number for both lists.
+        if (Environment.GetEnvironmentVariable("CPM_SAP_P01") is { Length: > 0 } p01c && File.Exists(p01c))
+            yield return ("sdb lateral: a changed code takes the old load's place, a second seismic and a wind sit beside it, as in P1 (CPM_SAP_P01)", () => Places(p01c));
+        // P1's CPM-W-USER: User Loads wind with no loads.
+        if (Environment.GetEnvironmentVariable("CPM_SAP_P1") is { Length: > 0 } p1 && File.Exists(p1)
+            && Environment.GetEnvironmentVariable("CPM_SAP_P01") is { Length: > 0 } p01d && File.Exists(p01d))
+            yield return ("sdb lateral: User Loads wind with no loads is P1's CPM-W-USER record (CPM_SAP_P1)", () => P12Wind(p01d, p1, "User Loads", "USER", "{}", diaphragm: 116));
         if (Environment.GetEnvironmentVariable("CPM_SAP_VARS") is { Length: > 0 } vars && Directory.Exists(vars)
             && Environment.GetEnvironmentVariable("CPM_SAP_BASE") is { Length: > 0 } sapBase && File.Exists(sapBase))
         {
@@ -272,7 +281,7 @@ static class SdbLateralTests
         finally { File.Delete(work); }
     }
 
-    static void P12Wind(string p01, string p12, string code, string word, string values = """{"Speed":"70","SpeedUnit":"mph","Exposure":"B","ASCECase":"5"}""", int skip = -1, int skipLength = 8)
+    static void P12Wind(string p01, string p12, string code, string word, string values = """{"Speed":"70","SpeedUnit":"mph","Exposure":"B","ASCECase":"5"}""", int skip = -1, int skipLength = 8, int diaphragm = 0)
     {
         var engine = Fresh(p01, out var work);
         try
@@ -292,10 +301,44 @@ static class SdbLateralTests
             // The general block, then each record's header (01, its class's length and name, its format) and its bytes.
             var x = new List<byte>(Bytes(mine[2]));
             foreach (var r2 in mine.Skip(3)) { x.Add(1); x.Add((byte)r2.Class!.Length); x.AddRange(System.Text.Encoding.ASCII.GetBytes(r2.Class)); x.AddRange(BitConverter.GetBytes((int)r2.Format)); x.AddRange(Bytes(r2)); }
-            var y = data.AsSpan(at + head.Count, x.Count).ToArray();
+            var y = data.AsSpan(at + head.Count, x.Count + diaphragm).ToArray();
+            // P1's model has the diaphragm D1, whose own values the exposure block lists first, in lists that are empty on P01:
+            // past them (the speed at 155 on P01, 155 + 116 on P1) every byte is compared; the lists themselves are not.
+            if (diaphragm > 0) y = [.. y.AsSpan(0, 114 + 150), .. y.AsSpan(114 + 150 + diaphragm)];
             for (var i = 0; i < x.Count; i++)
-                if (x[i] != y[i] && i is not (>= 2 and <= 5) && !(i == 22 && code == "ASCE 7-16") && !(skip >= 0 && i >= skip && i < skip + skipLength))
+                if (x[i] != y[i] && i is not (>= 2 and <= 5) && !(diaphragm > 0 && i is >= 114 and < 114 + 150) && !(i == 22 && code == "ASCE 7-16") && !(skip >= 0 && i >= skip && i < skip + skipLength))
                     throw new Exception($"byte {i} after the word: {x[i]:X2} (P12 had {y[i]:X2})");
+        }
+        finally { File.Delete(work); }
+    }
+
+    static void Places(string p01)
+    {
+        var engine = Fresh(p01, out var work);
+        try
+        {
+            void Set(string json)
+            {
+                var result = Call(engine, "set_lateral_load", json);
+                Check(!result.IsError, result.Text);
+                var r = SdbSave.Save(work, engine.Model, work);
+                Check(r.Written, "not written: " + string.Join("; ", r.Refused));
+                // The Engine reads the saved file again before the next command, as after every save.
+                engine = new OfflineEtabs((ProgramModelOpen.ReadItself(work) ?? throw new Exception("not read")).Model);
+            }
+            Set("""{"name":"CPM-EQ","kind":"seismic","code":"ASCE 7-16"}""");
+            Set("""{"name":"CPM-EQ","kind":"seismic","code":"UBC 97"}""");
+            Set("""{"name":"CPM-W","kind":"wind","code":"ASCE 7-16"}""");
+            Set("""{"name":"CPM-EQ2","kind":"seismic","code":"IBC 2012"}""");
+            var root = ProgramModel.Open(work).Section(1);
+            var seismic = root.Field("AutoSeismicLoads")!.Items!;
+            var wind = root.Field("AutoWindLoads")!.Items!;
+            Check(seismic.Select(x => x.Items![1].Text).SequenceEqual(["UBC97", "IBC2012"]), "seismic loads: " + string.Join(", ", seismic.Select(x => x.Items![1].Text)));
+            Check(wind.Select(x => x.Items![1].Text).SequenceEqual(["ASCE 7-16"]), "wind loads: " + string.Join(", ", wind.Select(x => x.Items![1].Text)));
+            int Number(Value x) => BitConverter.ToInt32(x.Items![2].Bytes, 2);
+            Check(Number(seismic[0]) == 2 && Number(wind[0]) == 3 && Number(seismic[1]) == 4, $"numbers {Number(seismic[0])} {Number(wind[0])} {Number(seismic[1])} (2, 3, 4: one count for both lists)");
+            long Place(string name) => BitConverter.ToInt64(root.Field("LoadPatterns")!.Items!.Single(x => x.Field("Name")?.Text == name).Items![5].Bytes);
+            Check(Place("CPM-EQ") == 1 && Place("CPM-EQ2") == 2 && Place("CPM-W") == 1L << 32, $"places {Place("CPM-EQ")} {Place("CPM-EQ2")} {Place("CPM-W")}");
         }
         finally { File.Delete(work); }
     }
