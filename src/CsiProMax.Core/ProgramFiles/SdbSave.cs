@@ -2039,6 +2039,46 @@ public static partial class SdbSave
         {
             var a = ByKey(was, "LINK PROPERTY DEFINITIONS 01 - GENERAL", "Link");
             var lin = T(now, "LINK PROPERTY DEFINITIONS 02 - LINEAR").GroupBy(r => S(r, "Link")).ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
+            (Action<SdbEdits, string>? Add, string? Why) Build(string name, Dictionary<string, string> r, List<(string Key, Dictionary<string, string> x)> typeRows)
+            {
+            var rubberRows = typeRows.Where(x => x.Key.Equals("LINK PROPERTY DEFINITIONS 07 - RUBBER ISOLATOR", StringComparison.OrdinalIgnoreCase)).Select(x => x.x).ToList();
+            var linearRubber = S(r, "LinkType") == "Rubber Isolator" && typeRows.Count == rubberRows.Count && rubberRows.All(x => !Yes(x, "NonLinear") || S(x, "DOF") is "U2" or "U3");
+            // A nonlinear U2 or U3 of a Rubber Isolator (P7, pc-captures/sap-forms 2026-12-14: CPM-SLRUB2, CPM-SLRUB3).
+            var rubberNl = linearRubber ? rubberRows.Where(x => Yes(x, "NonLinear")).Select(x => (S(x, "DOF") == "U2" ? 1 : 2, D(x, "TransK"), D(x, "TransYield"), D(x, "Ratio"))).ToArray() : [];
+            // A Damper - Exponential, its nonlinear U1 to U3 too (P7 CPM-SLDMP2, P9 CPM-DMP8 and CPM-DMP9): TransK, TransC and CExp
+            // go where SdbEdits.AddLinearLink says; a fluid damper only with P7's length, modulus and area, DJ only 0.
+            var damperRows = typeRows.Where(x => x.Key.Equals("LINK PROPERTY DEFINITIONS 04 - DAMPER", StringComparison.OrdinalIgnoreCase)).Select(x => x.x).ToList();
+            double Dn(Dictionary<string, string> x, string k, double or) => S(x, k) is { Length: > 0 } v && double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var n) ? n : or;
+            bool Near(double a, double b) => Math.Abs(a - b) <= 1e-9 * Math.Max(1, Math.Abs(b));
+            var damper = S(r, "LinkType") == "Damper - Exponential" && typeRows.Count == damperRows.Count
+                && damperRows.All(x => !Yes(x, "NonLinear") || S(x, "DOF") is "U1" or "U2" or "U3")
+                && damperRows.All(x => Dn(x, "DJ", 0) == 0)
+                && damperRows.All(x => !Yes(x, "FLDamper") || Near(Dn(x, "FLDLength", 2), 2) && Near(Dn(x, "FLDModulus", 20394323.84444841), 20394323.84444841) && Near(Dn(x, "FLDArea", 0.00065), 0.00065));
+            var damperNl = damper ? damperRows.Where(x => Yes(x, "NonLinear")).Select(x => (S(x, "DOF") switch { "U1" => 0, "U2" => 1, _ => 2 }, D(x, "TransK"), D(x, "TransC"), D(x, "CExp"))).ToArray() : [];
+            var fluid = damper && damperRows.Any(x => Yes(x, "FLDamper"));
+            if (S(r, "LinkType") != "Linear" && !linearRubber && !damper)
+                return (null, $"link property {name} ({S(r, "LinkType")}; Define > Section Properties > Link/Support Properties: no SAP2000 26.3 save shows a {S(r, "LinkType")} link's .SDB records yet)");
+            var notDefault = new[] { ("RotInert1", 0.0), ("RotInert2", 0), ("RotInert3", 0), ("DefLength", 1), ("DefArea", 1) }
+                .Where(f => r.ContainsKey(f.Item1) && S(r, f.Item1).Length > 0 && (!double.TryParse(S(r, f.Item1), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) || v != f.Item2)).Select(f => $"{f.Item1} {S(r, f.Item1)}").ToList();
+            if (notDefault.Count > 0)
+                return (null, $"link property {name}'s {string.Join(", ", notDefault)} (Link/Support Property Data, Total Mass and Weight, P-Delta Parameters, Factors for Line and Area Springs: no SAP2000 26.3 save shows them set, only PropLink.SetLinear's defaults)");
+            if (!linearRubber && !damper && typeRows.Any(x => !x.Key.Equals("LINK PROPERTY DEFINITIONS 02 - LINEAR", StringComparison.OrdinalIgnoreCase)))
+                return (null, $"linear link property {name} with rows in {string.Join(", ", typeRows.Select(x => x.Key).Where(k => !k.EndsWith("02 - LINEAR", StringComparison.OrdinalIgnoreCase)).Distinct())}");
+            var linkDofs = linearRubber ? rubberRows : damper ? damperRows : typeRows.Where(x => x.Key.Equals("LINK PROPERTY DEFINITIONS 02 - LINEAR", StringComparison.OrdinalIgnoreCase)).Select(x => x.x).ToList();
+            var names = new[] { "U1", "U2", "U3", "R1", "R2", "R3" };
+            var on = names.Select(n => linkDofs.Exists(d => S(d, "DOF") == n)).ToArray();
+            var fixedDof = names.Select(n => linkDofs.Exists(d => S(d, "DOF") == n && Yes(d, "Fixed"))).ToArray();
+            var ke = names.Select(n => linkDofs.Find(d => S(d, "DOF") == n) is { } d && d.ContainsKey("TransKE") ? D(d, "TransKE") : linkDofs.Find(d => S(d, "DOF") == n) is { } d2 && d2.ContainsKey("RotKE") ? D(d2, "RotKE") : 0).ToArray();
+            var ce = names.Select(n => linkDofs.Find(d => S(d, "DOF") == n) is { } d && d.ContainsKey("TransCE") ? D(d, "TransCE") : linkDofs.Find(d => S(d, "DOF") == n) is { } d2 && d2.ContainsKey("RotCE") ? D(d2, "RotCE") : 0).ToArray();
+            var general = r;
+            byte linkType = linearRubber ? (byte)6 : damper ? (byte)2 : (byte)1;
+            // P-delta parameters (P7, P9: the list of four after the list of 30).
+            var pDelta = new[] { "PDM2I", "PDM2J", "PDM3I", "PDM3J" }.Select(k => Dn(r, k, 0)).ToArray();
+            // Total mass and weight (P1: CPM-SLLIN 0.5 and 4.9, SdbEdits.LinkMassWeight).
+            double Num(string k) => S(general, k) is { Length: > 0 } v && double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var x) ? x : 0;
+            var (linkMass, linkWeight) = (Num("Mass"), Num("Weight"));
+            return ((e, n) => e.AddLinearLink(n, on, fixedDof, ke, ce, S(general, "Color") is { Length: > 0 } lc ? Color(lc) : 8421504, linkType, linkMass, linkWeight, rubberNl, damperNl, fluid, pDelta), null);
+            }
             foreach (var (name, r) in ByKey(now, "LINK PROPERTY DEFINITIONS 01 - GENERAL", "Link"))
             {
                 // Every row of the link in its type's own table (02 - Linear, 04 - Damper, 07 - Rubber Isolator ...).
@@ -2053,7 +2093,12 @@ public static partial class SdbSave
                     if (Row(old) != Row(r) || !sameDirections)
                     {
                         foreach (var (t, x) in typeRows.Concat(oldRows)) Handled(t, x);
-                        No($"a change to link property {name} (Define > Section Properties > Link/Support Properties: no SAP2000 26.3 save shows a link property changed)");
+                        // A change in place, as P15a to P15b show it (SdbEdits.ChangeLinkProperty): built from the old rows and
+                        // the new the way a new link is; a kind the writer cannot build stays refused by name.
+                        var (asWas, whyWas) = Build(name, old, oldRows);
+                        var (asNow, whyNow) = Build(name, r, typeRows);
+                        if (asWas is null || asNow is null) No($"a change to link property {name}: {whyNow ?? whyWas}");
+                        else { owned.Add(("Link", name)); Do($"change link property {name}", e => e.ChangeLinkProperty(name, asWas, asNow)); }
                     }
                     continue;
                 }
@@ -2063,51 +2108,11 @@ public static partial class SdbSave
                 // name, once, with every row of it (define_table_rows CPM-SLRUB, CPM-SLDMP, CPM-SLLIN on P01 and D19011, 0.4.113
                 // SAP2000 report bug 2, Ehab 2026-12-07).
                 // A Rubber Isolator whose DOFs are all linear is a linear link with type byte 6 (P1, pc-captures/tonight 2026-12-14).
-                var rubberRows = typeRows.Where(x => x.Key.Equals("LINK PROPERTY DEFINITIONS 07 - RUBBER ISOLATOR", StringComparison.OrdinalIgnoreCase)).Select(x => x.x).ToList();
-                var linearRubber = S(r, "LinkType") == "Rubber Isolator" && typeRows.Count == rubberRows.Count && rubberRows.All(x => !Yes(x, "NonLinear") || S(x, "DOF") is "U2" or "U3");
-                // A nonlinear U2 or U3 of a Rubber Isolator (P7, pc-captures/sap-forms 2026-12-14: CPM-SLRUB2, CPM-SLRUB3).
-                var rubberNl = linearRubber ? rubberRows.Where(x => Yes(x, "NonLinear")).Select(x => (S(x, "DOF") == "U2" ? 1 : 2, D(x, "TransK"), D(x, "TransYield"), D(x, "Ratio"))).ToArray() : [];
-                // A Damper - Exponential, its nonlinear U1 to U3 too (P7 CPM-SLDMP2, P9 CPM-DMP8 and CPM-DMP9): TransK, TransC and CExp
-                // go where SdbEdits.AddLinearLink says; a fluid damper only with P7's length, modulus and area, DJ only 0.
-                var damperRows = typeRows.Where(x => x.Key.Equals("LINK PROPERTY DEFINITIONS 04 - DAMPER", StringComparison.OrdinalIgnoreCase)).Select(x => x.x).ToList();
-                double Dn(Dictionary<string, string> x, string k, double or) => S(x, k) is { Length: > 0 } v && double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var n) ? n : or;
-                bool Near(double a, double b) => Math.Abs(a - b) <= 1e-9 * Math.Max(1, Math.Abs(b));
-                var damper = S(r, "LinkType") == "Damper - Exponential" && typeRows.Count == damperRows.Count
-                    && damperRows.All(x => !Yes(x, "NonLinear") || S(x, "DOF") is "U1" or "U2" or "U3")
-                    && damperRows.All(x => Dn(x, "DJ", 0) == 0)
-                    && damperRows.All(x => !Yes(x, "FLDamper") || Near(Dn(x, "FLDLength", 2), 2) && Near(Dn(x, "FLDModulus", 20394323.84444841), 20394323.84444841) && Near(Dn(x, "FLDArea", 0.00065), 0.00065));
-                var damperNl = damper ? damperRows.Where(x => Yes(x, "NonLinear")).Select(x => (S(x, "DOF") switch { "U1" => 0, "U2" => 1, _ => 2 }, D(x, "TransK"), D(x, "TransC"), D(x, "CExp"))).ToArray() : [];
-                var fluid = damper && damperRows.Any(x => Yes(x, "FLDamper"));
-                if (S(r, "LinkType") != "Linear" && !linearRubber && !damper)
-                {
-                    foreach (var (t, x) in typeRows) Handled(t, x);
-                    No($"link property {name} ({S(r, "LinkType")}; Define > Section Properties > Link/Support Properties: no SAP2000 26.3 save shows a {S(r, "LinkType")} link's .SDB records yet)");
-                    continue;
-                }
-                var notDefault = new[] { ("RotInert1", 0.0), ("RotInert2", 0), ("RotInert3", 0), ("DefLength", 1), ("DefArea", 1) }
-                    .Where(f => r.ContainsKey(f.Item1) && S(r, f.Item1).Length > 0 && (!double.TryParse(S(r, f.Item1), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) || v != f.Item2)).Select(f => $"{f.Item1} {S(r, f.Item1)}").ToList();
-                if (notDefault.Count > 0)
-                {
-                    foreach (var (t, x) in typeRows) Handled(t, x);
-                    No($"link property {name}'s {string.Join(", ", notDefault)} (Link/Support Property Data, Total Mass and Weight, P-Delta Parameters, Factors for Line and Area Springs: no SAP2000 26.3 save shows them set, only PropLink.SetLinear's defaults)");
-                    continue;
-                }
-                var linkDofs = linearRubber ? rubberRows : damper ? damperRows : lin.GetValueOrDefault(name) ?? [];
-                foreach (var d in linkDofs) Handled(linearRubber ? "LINK PROPERTY DEFINITIONS 07 - RUBBER ISOLATOR" : damper ? "LINK PROPERTY DEFINITIONS 04 - DAMPER" : "LINK PROPERTY DEFINITIONS 02 - LINEAR", d);
-                var names = new[] { "U1", "U2", "U3", "R1", "R2", "R3" };
-                var on = names.Select(n => linkDofs.Exists(d => S(d, "DOF") == n)).ToArray();
-                var fixedDof = names.Select(n => linkDofs.Exists(d => S(d, "DOF") == n && Yes(d, "Fixed"))).ToArray();
-                var ke = names.Select(n => linkDofs.Find(d => S(d, "DOF") == n) is { } d && d.ContainsKey("TransKE") ? D(d, "TransKE") : linkDofs.Find(d => S(d, "DOF") == n) is { } d2 && d2.ContainsKey("RotKE") ? D(d2, "RotKE") : 0).ToArray();
-                var ce = names.Select(n => linkDofs.Find(d => S(d, "DOF") == n) is { } d && d.ContainsKey("TransCE") ? D(d, "TransCE") : linkDofs.Find(d => S(d, "DOF") == n) is { } d2 && d2.ContainsKey("RotCE") ? D(d2, "RotCE") : 0).ToArray();
-                var general = r;
+                foreach (var (t, x) in typeRows) Handled(t, x);
                 owned.Add(("Link", name));
-                byte linkType = linearRubber ? (byte)6 : damper ? (byte)2 : (byte)1;
-                // P-delta parameters (P7, P9: the list of four after the list of 30).
-                var pDelta = new[] { "PDM2I", "PDM2J", "PDM3I", "PDM3J" }.Select(k => Dn(r, k, 0)).ToArray();
-                // Total mass and weight (P1: CPM-SLLIN 0.5 and 4.9, SdbEdits.LinkMassWeight).
-                double Num(string k) => S(general, k) is { Length: > 0 } v && double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var x) ? x : 0;
-                var (linkMass, linkWeight) = (Num("Mass"), Num("Weight"));
-                Do($"add {(linearRubber ? "rubber isolator" : damper ? "damper" : "linear")} link property {name}", e => e.AddLinearLink(name, on, fixedDof, ke, ce, S(general, "Color") is { Length: > 0 } lc ? Color(lc) : 8421504, linkType, linkMass, linkWeight, rubberNl, damperNl, fluid, pDelta));
+                var (add, why) = Build(name, r, typeRows);
+                if (add is null) { No(why!); continue; }
+                Do($"add {S(r, "LinkType")} link property {name}", e => add(e, name));
             }
             foreach (var (name, old) in a.Where(kv => !ByKey(now, "LINK PROPERTY DEFINITIONS 01 - GENERAL", "Link").ContainsKey(kv.Key)))
             {
