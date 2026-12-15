@@ -55,8 +55,20 @@ public static partial class EdbSave
         }
     }
 
+    /// <summary>A beam's curve the Engine no longer has, the beam still there: made straight (EdbEdits.SetFrameStraight).</summary>
+    static bool StraightenableCurve(StructuralModel now, CurveData c) =>
+        c.Kind == "line" && EdbEdits.CurveTypes.ContainsKey(c.Type) && now.Lines.Find(l => l.Label == c.Label) is { Kind: LineKind.Beam }
+        && now.LineAssigns.Any(x => x.Label == c.Label && x.Story == c.Story);
+
     static void CurvePlan(StructuralModel was, StructuralModel now, Func<string, string, string?> frame, Action<string, Action<EdbEdits>> Do)
     {
+        var keeps = (now.Curves ?? []).Where(c => c.Kind == "line").Select(c => (c.Label, c.Story)).ToHashSet();
+        foreach (var c in (was.Curves ?? []).Where(c => c.Kind == "line" && !keeps.Contains((c.Label, c.Story)) && StraightenableCurve(now, c)))
+        {
+            var (label, story) = (c.Label, c.Story);
+            Do($"beam {label} at {story}: Straight Line",
+                e => e.SetFrameStraight(frame(label, story) ?? throw new NotSupportedException($"straightening {label} at {story}, a frame the file does not have")));
+        }
         var had = (was.Curves ?? []).Where(c => c.Kind == "line").Select(c => (c.Label, c.Story)).ToHashSet();
         foreach (var c in (now.Curves ?? []).Where(c => c.Kind == "line" && !had.Contains((c.Label, c.Story)) && WritableCurve(now, c)))
         {
@@ -115,7 +127,7 @@ public static partial class EdbSave
             var what = c.Kind == "line" ? $"{Kind("line", c.Label)} {c.Label} at {c.Story}" : $"edge {c.Edge} of {Kind("area", c.Label)} {c.Label} at {c.Story}";
             said.Add($"{(a.ContainsKey(key) ? "changing the curve of" : "curving")} {what} ({c.Type} through {c.Points.Count} points) is not written into the .EDB by the Engine yet: {noCurve}");
         }
-        foreach (var (key, c) in a.Where(x => !b.ContainsKey(x.Key)))
+        foreach (var (key, c) in a.Where(x => !b.ContainsKey(x.Key) && !StraightenableCurve(now, x.Value)))
             said.Add($"straightening {(c.Kind == "line" ? $"{c.Label} at {c.Story}" : $"edge {c.Edge} of {c.Label} at {c.Story}")} is not written into the .EDB by the Engine yet: {noCurve}");
 
         static string MeshKey(UserMesh u) => u.Label + "|" + u.Story;
