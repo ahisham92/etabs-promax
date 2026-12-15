@@ -467,6 +467,7 @@ public static class ModelerFieldSteps
                 a => FieldContext.Expect(CsiProMax.Model.DefineTables.Rebar(m, concrete.Name)!["COVER"] == "0.045", "the cover did not change: " + a.ToJsonString()), "tool define_frame_rebar, Frame Section > Modify/Show Rebar");
             ctx.Refused("define_frame_rebar", $$$"""{"section":{{{Q(concrete.Name)}}},"values":{"PATTERN":"many"}}""", "PATTERN", "tool define_frame_rebar says no to a wrong bar pattern");
         }
+        ctx.Snapshotting?.Invoke();
         var before = CsiProMax.Model.ModelFile.ToJson(m);
         var unsaved = modeler.Unsaved;
         try
@@ -481,7 +482,7 @@ public static class ModelerFieldSteps
             ctx.Refused("define_table_rows", """{"table":"Hinge Definitions - Moment M3","name":"CPM-H2","rows":[{"Nope":1}]}""", "no field", "tool define_table_rows says no to a field the table does not have");
             ctx.Tool("definition_data", "{}", a => FieldContext.Expect(a["rebar_sizes"]!.AsArray().Count > 0 && a["tables"]!.AsObject().Count > 0, "definition_data is empty: " + a.ToJsonString()), "tool definition_data reads the Define items");
         }
-        finally { modeler.Rollback(CsiProMax.Model.ModelFile.FromJson(before), unsaved); }
+        finally { modeler.Rollback(CsiProMax.Model.ModelFile.FromJson(before), unsaved); ctx.PutBack?.Invoke(); }
     }
 
     /// <summary>Whether the model is the one in the JSON snapshot, the file it was read from aside: a save into that file
@@ -498,6 +499,7 @@ public static class ModelerFieldSteps
 
     private static void Editing(FieldContext ctx, OfflineEtabs modeler)
     {
+        ctx.Snapshotting?.Invoke();
         var before = CsiProMax.Model.ModelFile.ToJson(modeler.Model);
         var unsaved = modeler.Unsaved;
         try
@@ -662,6 +664,7 @@ public static class ModelerFieldSteps
         finally
         {
             modeler.Rollback(CsiProMax.Model.ModelFile.FromJson(before), unsaved);
+            ctx.PutBack?.Invoke();
             ctx.Step("the Modeler's model is as it was after the Draw and Edit checks", () => FieldContext.Expect(SameBesidesFile(modeler.Model, before), "the model was not put back"));
         }
     }

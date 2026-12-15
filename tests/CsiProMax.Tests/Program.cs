@@ -1279,6 +1279,7 @@ foreach (var (name, body) in EdbEveryOptionTests.All()) Test(name, body);
 foreach (var (name, body) in EdbDisplayUnitsSaveTests.All()) Test(name, body);
 foreach (var (name, body) in EdbMaterialShownUnitsTests.All()) Test(name, body);
 foreach (var (name, body) in EtabsSilentDropTests.All()) Test(name, body);
+foreach (var (name, body) in FieldSnapshotTests.All()) Test(name, body);
 foreach (var (name, body) in EdbKeptExtrasTests.All()) Test(name, body);
 foreach (var (name, body) in SdbTendonShapeTests.All()) Test(name, body);
 foreach (var (name, body) in EdbSaveProbe.All()) Test(name, body);
