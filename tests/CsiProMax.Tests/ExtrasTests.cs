@@ -984,7 +984,7 @@ static class ExtrasTests
             foreach (var part in new[] { "if (program === \"etabs\") return etDisplayUnits();", "const d = dialog(\"Display Units\",", "<th>Item</th><th>Length<br>Unit</th><th>Force<br>Unit</th><th>Temperature<br>Unit</th><th>Units Label</th><th>Decimal<br>Places</th><th>Minimum<br>Significant Figures</th><th>Zero Tolerance</th>",
                 "[\"Mass\", \"ft\", \"lb\", \"\", \"F-s2/L\", 2, 1, \"5E-05\"]", "[\"Stress Input\", \"in\", \"lb\", \"\", \"F/L2\", 2, 1, \"5E-05\"]", "[\"Unitless Percent\", \"\", \"\", \"\", \"%\", 2, 1, \"5E-05\"]",
                 "[\"Consistent Units\",", "[\"US Defaults\",", "[\"Metric SI Defaults\",", "[\"Metric MKS Defaults\",", "dialog(\"Named Units Sets\",", "> Expand Form</label>", "> Use Architectural Dimensioning</label>",
-                "const set = program === \"etabs\" && (etDuKept() || {}).items, it = set && set[etDuItem[kind]];" })
+                "set = program === \"etabs\" && ((etDuKept() || {}).items || (metric && etDuSet(\"c\", {l: u.l === \"m\" ? \"mm\" : u.l, l2: u.l, f: u.f, t: \"C\"})));", "const it = set && set[etDuItem[kind]];" })
                 Check(html.Contains(part, StringComparison.Ordinal), "Display Units lacks " + part);
         });
 
