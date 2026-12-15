@@ -1225,6 +1225,7 @@ foreach (var (name, body) in ModellingCaptureTests.All()) Test(name, body);
 foreach (var (name, body) in EdbEditsTests.All()) Test(name, body);
 foreach (var (name, body) in EdbEditsTests.EdgeRelease()) Test(name, body);
 foreach (var (name, body) in EdbEditsTests.Cladding()) Test(name, body);
+foreach (var (name, body) in EdbEditsTests.CurveTemplate()) Test(name, body);
 foreach (var (name, body) in EdbRefGeometryTests.All()) Test(name, body);
 foreach (var (name, body) in EdbEditsHingeTests.All()) Test(name, body);
 foreach (var (name, body) in EdbEditsSectionDesignerTests.All()) Test(name, body);
