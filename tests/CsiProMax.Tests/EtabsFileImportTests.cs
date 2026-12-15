@@ -98,6 +98,23 @@ static class EtabsFileImportTests
                 Check(b.Contains("case \"" + kind + "\"", StringComparison.Ordinal), "etfImport does not take " + kind);
         });
 
+        yield return ("ETABS File > Import: Architectural Plan Import, DXF Import - Floor Plan and DXF Import - 3D Model open after the chooser as pictured (ETABS 23.2 Ultimate, Ahmed's PC 2026-12-14/15)", () =>
+        {
+            var b = Block();
+            foreach (var s in new[] { "if (f) etiArchPlan(f.path);", "(kind === \"dxfFloor\" ? etiDxfFloor : etiDxf3d)(f.path);",
+                         "dialog(\"Architectural Plan Import\"", "lg(\"CAD Entities Import\")", "Overwrite existing CAD entities", "Add to existing CAD entities", "lg(\"CAD Drawing Units\")",
+                         "lg(\"Drawing Origin and Scale\")", "row(\"Global&nbsp; X Ordinate\", \"apX\", 0, U)", "row(\"Rotation\", \"apR\", 0, \"deg\")", "row(\"Scale Factor\", \"apF\", 1, \"\")",
+                         "lg(\"Center Line Creation for Beams/Walls\")", "id=\"apC\" checked> Add Center Lines", "row(\"Max. Distance Between Parallel Lines\", \"apMx\", 1, U)", "row(\"Min. Distance Between Parallel Lines\", \"apMn\", 0.01, U)",
+                         "const etiDxfUnits = [\"in\", \"ft\", \"mm\", \"cm\", \"m\"]", "opts(etiDxfUnits, \"mm\")", "opts([\"X\", \"Y\", \"Z\", \"-X\", \"-Y\", \"-Z\"], \"Z\")",
+                         "dialog(\"DXF Import - Floor Plan\"", "<b>Coord System</b>", "lg(\"Plan Location\")", "<span>Story Level</span>", "lg(\"Select Layers for Plan Items\")",
+                         "[[\"Joints\", \"dfJ\"], [\"Layer A Strips\", \"dfSA\"], [\"Beams\", \"dfB\"], [\"Layer A Strip Widths\", \"dfWA\"], [\"Columns\", \"dfC\"], [\"Layer B Strips\", \"dfSB\"], [\"Areas\", \"dfA\"], [\"Layer B Strip Widths\", \"dfWB\"], [\"Openings\", \"dfO\"], [\"Tendon Layouts\", \"dfT\"]]",
+                         "<span>Ignore Lines Shorter Than</span><input id=\"dfM\" value=\"1\">", "lg(\"Default Properties\")", "<span>Beam Properties</span>", "<span>Column Properties</span>", "<span>Floor Properties</span>",
+                         "hmRun(\"add_beams\", {lines, stories: [story], section: q(x, \"#dfPB\").value})",
+                         "dialog(\"DXF Import - 3D Model\"", "lg(\"Select Layers to Import\")", "pr(\"Beam Properties\", \"d3B\", \"beam\")", "pr(\"Column Properties\", \"d3C\", \"column\")", "pr(\"Brace Properties\", \"d3R\", \"brace\")",
+                         "pr(\"Floor Properties\", \"d3F\", \"slab\")", "pr(\"Wall Properties\", \"d3W\", \"wall\")", "etiNot(\".DXF File of 3D Model\"", "etiNot(\".DXF/.DWG File of Architectural Plan\"" })
+                Check(b.Contains(s, StringComparison.Ordinal), "the DXF import forms lack " + s);
+        });
+
         yield return ("Windows' Open picker starts on the type the page asks for (Strudl/Staad: the third, picture 69b)", () =>
         {
             var filter = "a|*.a|b|*.b|c|*.c;*.d|d|*.*";

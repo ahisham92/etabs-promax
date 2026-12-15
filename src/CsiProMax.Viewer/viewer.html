@@ -9876,7 +9876,8 @@ async function etoForm(a) {
   if (a === "formatEdit") {
     // ETABS asks for the format file to edit in the Windows Open box (picture Options/Edit Format File open dialog.jpg,
     // Ahmed's PC 2026-11-27: title "Open", type "xml files (*.xml)"), then opens it in an editor; Save writes it back.
-    return (async () => {
+    // Not awaited: the menu command ends when the box is up, as the other menu commands do.
+    (async () => {
       const f = await etiOpen("Open", [["xml files (*.xml)", "*.xml"]]); if (!f) return;
       const j = await hmPost({tool: "read_text_file", args: {path: f.path}}).catch(e => ({ok: false, error: String(e && e.message || e)}));
       if (!j || !j.ok) return hmSay((j && j.error) || "The format file could not be read.", true);
@@ -9884,18 +9885,20 @@ async function etoForm(a) {
       return dialog("Edit Format File - " + name, `<textarea id="feT" style="width:100%;height:340px;font-family:Consolas,monospace;font-size:11px">${esc(text)}</textarea>`,
         [["Save", y => { const t = q(y, "#feT").value; hmRun("write_export_file", {path, text: t}).then(w => { if (!w.ok) return; if (etoLocal.formatFile && etoLocal.formatFile.name === name) { etoLocal.formatFile.text = t; etoSave(); } hmSay("Saved " + ((w.result && w.result.saved) || path)); }); }], ["Cancel"]], {width: 640});
     })();
+    return;
   }
   if (a === "keysXml") {
     // ETABS asks where to save in the Windows Save As box (picture Options/Write Table and Field Keys To XML save
     // dialog.jpg, Ahmed's PC 2026-11-27: title "Save XML File As", File name "Table and Field Keys.xml", type
-    // "xml files (*.xml)"), then writes the file.
-    return (async () => {
+    // "xml files (*.xml)"), then writes the file. Not awaited, as above.
+    (async () => {
       const path = await etfSaveAs("Save XML File As", [["xml files (*.xml)", "xml"]], "Table and Field Keys"); if (!path) return;
       const t = etoTables();
       const xml = `<?xml version="1.0" encoding="utf-8"?>\n<Tables>\n${t.map(y => `  <Table Key="${etoX(y.name)}" Name="${etoX(etoName(y.name))}">\n${y.fields.map(f => `    <Field Key="${etoX(f)}" Name="${etoX(etoName(y.name, f))}"/>`).join("\n")}\n  </Table>`).join("\n")}\n</Tables>\n`;
       const j = await hmRun("write_export_file", {path, text: xml});
       if (j.ok) hmSay(`Table and field keys of ${t.length} tables written to ${(j.result && j.result.saved) || path}.`);
     })();
+    return;
   }
   if (a === "names") {
     const d = dialog("Set Table and Field Names", `<fieldset><legend>Table and Field Name Options</legend><div style="display:flex;flex-direction:column;gap:6px;align-items:center"><button id="tnD" style="width:220px">Set to Default</button><button id="tnX" style="width:220px">Import from XML File...</button></div></fieldset>`, [["Cancel"]], {width: 340});
@@ -30762,7 +30765,7 @@ const etiTypes = types => types.map(t => `${t[0]}|${t[1]}`).join("|");
 // Y an X grid at its x, one along X a Y grid at its y. A slanted line is a general grid line, which the Engine does not
 // write yet, so it is named and left out.
 function etDxfParse(text) {
-  const t = String(text).replace(/\r/g, "").split("\n").map(x => x.trim()), lines = [], layers = new Set();
+  const t = String(text).replace(/\r/g, "").split("\n").map(x => x.trim()), lines = [], layers = new Set(), points = new Set();
   let ent = null, poly = null;
   const flush = () => { if (ent && ent.type === "LINE" && ent[10] != null && ent[11] != null) lines.push({layer: ent[8] || "0", x1: +ent[10], y1: +ent[20], x2: +ent[11], y2: +ent[21]});
     if (poly && poly.pts.length > 1) for (let i = 1; i < poly.pts.length + (poly.closed ? 1 : 0); i++) { const a = poly.pts[i - 1], b = poly.pts[i % poly.pts.length]; lines.push({layer: poly.layer, x1: a[0], y1: a[1], x2: b[0], y2: b[1]}); }
@@ -30773,12 +30776,13 @@ function etDxfParse(text) {
     if (c === 0 && v === "SECTION") { flush(); continue; }
     if (c === 2 && (v === "ENTITIES" || v === "TABLES")) inEnt = v === "ENTITIES";
     if (c === 0 && t[i + 3] === "LAYER" && false) continue;
-    if (c === 0) { flush(); if (!inEnt) { ent = v === "LAYER" ? {type: "LAYERDEF"} : null; continue; } if (v === "LINE") ent = {type: "LINE"}; else if (v === "LWPOLYLINE") poly = {layer: "0", pts: [], closed: false}; continue; }
+    if (c === 0) { flush(); if (!inEnt) { ent = v === "LAYER" ? {type: "LAYERDEF"} : null; continue; } if (v === "LINE") ent = {type: "LINE"}; else if (v === "POINT") ent = {type: "POINT"}; else if (v === "LWPOLYLINE") poly = {layer: "0", pts: [], closed: false}; continue; }
     if (ent && ent.type === "LAYERDEF" && c === 2) { layers.add(v); continue; }
     if (ent && ent.type === "LINE") { if (c === 8) { ent[8] = v; layers.add(v); } else if ([10, 20, 11, 21].includes(c)) ent[c] = +v; continue; }
+    if (ent && ent.type === "POINT") { if (c === 8) { points.add(v); layers.add(v); } continue; }
     if (poly) { if (c === 8) { poly.layer = v; layers.add(v); } else if (c === 70) poly.closed = (+v & 1) === 1; else if (c === 10) poly.pts.push([+v, 0]); else if (c === 20 && poly.pts.length) poly.pts[poly.pts.length - 1][1] = +v; } }
   flush();
-  return {lines, layers: [...layers].sort((a, b) => a.localeCompare(b, "en", {numeric: true}))};
+  return {lines, layers: [...layers].sort((a, b) => a.localeCompare(b, "en", {numeric: true})), points: [...points]};
 }
 // The DXF's faces for Import User Mesh: closed LWPOLYLINEs of 3 or 4 vertices (at their elevation, code 38) and 3DFACEs,
 // in the file's numbers (UM1, ETABS 23.2 Ultimate 2026-12-14: cpm-test.dxf's 6 x 5 polyline came in as 6 x 5 model units).
@@ -30920,11 +30924,9 @@ async function etfImport(kind) {
     case "fdb": return etiSafe();
     case "p3d": return etiPerform3D();
     case "exr": if (await etiOpen("Import EXR File", [["EXR Files (*.exr)", "*.exr"]])) etiNot("Revit .exr File", "Revit .exr files"); return;
-    case "dxfPlan": if (await etiOpen("Import DXF/DWG File", [...dxf, ["DWG Files (*.DWG)", "*.DWG"]])) etiNot(".DXF/.DWG File of Architectural Plan", "architectural plans from .DXF/.DWG"); return;
+    case "dxfPlan": { const f = await etiOpen("Import DXF/DWG File", [...dxf, ["DWG Files (*.DWG)", "*.DWG"]]); if (f) etiArchPlan(f.path); return; }
     case "dxfGrids": { const f = await etiOpen("Import DXF File", dxf); if (f) etDxfGrids(f.path); return; }
-    case "dxfFloor": case "dxf3d":
-      if (await etiOpen("Import DXF File", dxf)) etiNot({dxfFloor: ".DXF File of Floor Plan", dxf3d: ".DXF File of 3D Model"}[kind], ".DXF files");
-      return;
+    case "dxfFloor": case "dxf3d": { const f = await etiOpen("Import DXF File", dxf); if (f) (kind === "dxfFloor" ? etiDxfFloor : etiDxf3d)(f.path); return; }
     case "cis2": if (await etiOpen("Open CIS/2 STEP File", [["CIS/2 STEP Files (*.STP)", "*.STP"]])) etiNot("CIS/2 STEP File", "CIS/2 STEP files"); return;
     case "sdnf": if (await etiOpen("Open Steel Detailing Neutral File", [["Steel Detailing Neutral File (*.sdn)", "*.sdn"]])) etiNot("Steel Detailing Neutral File", "Steel Detailing Neutral files"); return;
     case "ifc": return etiIfc();
@@ -30932,6 +30934,94 @@ async function etfImport(kind) {
     case "std": return etiStrudl();
   }
   hmSay("File > Import: " + kind + " is not one of ETABS's Import items.", true);
+}
+// ---- File > Import > .DXF/.DWG File of Architectural Plan, .DXF File of Floor Plan and .DXF File of 3D Model ----
+// The three forms ETABS 23.2 Ultimate opens after the file chooser, as pictured on Ahmed's PC (File/Architectural Plan
+// Import*.jpg, DXF Import - Floor Plan*.jpg, DXF Import - 3D Model*.jpg, 2026-12-14/15): every box, list and default
+// as the pictures show them (DXF File Units in, ft, mm, cm, m with mm picked; stories top first; Global Up Direction X,
+// Y, Z, -X, -Y, -Z with Z picked; Ignore Lines Shorter Than 1; the sections sorted as ETABS sorts them). The Engine
+// reads a DXF's lines (etDxfParse): Floor Plan's Beams layers become beams on the story; what it cannot import yet
+// (architectural plans, 3D models, the other plan items) OK says by name, and nothing else is changed.
+const etiDxfUnits = ["in", "ft", "mm", "cm", "m"], etiDxfToM = {in: 0.0254, ft: 0.3048, mm: 0.001, cm: 0.01, m: 1};
+const etiPlanStory = () => (panes[active] && panes[active].mode === "plan" && panes[active].story) || (panes.find(p => p.mode === "plan") || {}).story || topStory();
+async function etiDxfRead(path) {
+  const j = await hmPost({tool: "read_text_file", args: {path}}).catch(e => ({ok: false, error: String(e && e.message || e)}));
+  if (!j || !j.ok || !j.result || typeof j.result.text !== "string") { hmSay(`${path} could not be read${j && j.error ? ": " + j.error : ""}.`, true); return null; }
+  return etDxfParse(j.result.text);
+}
+function etiArchPlan(path) {
+  etiStyle();
+  const names = stories.map(x => x.name).reverse(), lg = t => `<legend style="color:#1f3fbf">${t}</legend>`, U = esc(hmU().l);
+  const row = (l, id, v, u) => `<span>${l}</span><input id="${id}" value="${v}" style="width:120px"><span>${u}</span>`;
+  const d = dialog("Architectural Plan Import", `<div class="eti" style="display:grid;grid-template-columns:1fr 168px;gap:8px">
+      <fieldset disabled>${lg("CAD Entities Import")}<label><input type="radio" name="apE" checked> Overwrite existing CAD entities</label><label><input type="radio" name="apE"> Add to existing CAD entities</label></fieldset>
+      <fieldset>${lg("CAD Drawing Units")}<select id="apU" style="width:100%;margin-bottom:6px">${opts(etiDxfUnits, "mm")}</select><select id="apS" style="width:100%">${opts(names, etiPlanStory())}</select></fieldset>
+      <fieldset style="grid-column:1/3">${lg("Drawing Origin and Scale")}<div style="display:grid;grid-template-columns:1fr 120px 40px;gap:6px 6px;align-items:center;padding-left:18px">${row("Global&nbsp; X Ordinate", "apX", 0, U)}${row("Global&nbsp; Y Ordinate", "apY", 0, U)}${row("Rotation", "apR", 0, "deg")}${row("Scale Factor", "apF", 1, "")}</div></fieldset>
+      <fieldset style="grid-column:1/3">${lg("Center Line Creation for Beams/Walls")}<label style="padding-left:18px"><input type="checkbox" id="apC" checked> Add Center Lines</label><div style="display:grid;grid-template-columns:1fr 120px 40px;gap:6px 6px;align-items:center;padding-left:18px">${row("Max. Distance Between Parallel Lines", "apMx", 1, U)}${row("Min. Distance Between Parallel Lines", "apMn", 0.01, U)}</div></fieldset></div>`,
+    [["OK", x => {
+      for (const id of ["apX", "apY", "apR", "apF", "apMx", "apMn"]) if (!isFinite(parseFloat(q(x, "#" + id).value))) { formError(x, "Each box is a number."); return false; }
+      etiNot(".DXF/.DWG File of Architectural Plan", "architectural plans from .DXF/.DWG files (" + path.split(/[\\/]/).pop() + ")");
+    }], ["Cancel"]], {width: 540});
+  q(d, "#apC").onchange = () => { q(d, "#apMx").disabled = q(d, "#apMn").disabled = !q(d, "#apC").checked; };
+  return d;
+}
+// A list of layers with a tick box on each line, the first line highlighted, as the Floor Plan form's lists are.
+const etiLayerList = (id, list, h) => `<div id="${id}" style="height:${h || 70}px;overflow-y:auto;border:1px solid #828790;background:#fff">${list.map((l, i) => `<label style="min-height:18px;gap:4px;padding:0 2px;${i ? "" : "background:#0078d7;color:#fff"}"><input type="checkbox" data-l="${esc(l)}">${esc(l)}</label>`).join("")}</div>`;
+async function etiDxfFloor(path) {
+  const dx = await etiDxfRead(path); if (!dx) return;
+  etiStyle();
+  const defs = await hmDefs(), systems = ((defs && defs.grid_systems) || [((defs && defs.grid_system) || {}).name || "G1"]).slice(), main = systems[0];
+  const names = stories.slice(1).map(x => x.name).reverse(), plan = etiPlanStory(), sorted = l => l.slice().sort((a, b) => a < b ? -1 : a > b ? 1 : 0);
+  const beam = await drawSection("beam"), col = await drawSection("column"), slab = await drawSection("slab"), lg = t => `<legend style="color:#1f3fbf">${t}</legend>`;
+  const layers = dx.layers.length ? dx.layers : ["0"], colLayers = ["0", ...layers.filter(l => l !== "0" && dx.points.includes(l))];
+  const items = [["Joints", "dfJ"], ["Layer A Strips", "dfSA"], ["Beams", "dfB"], ["Layer A Strip Widths", "dfWA"], ["Columns", "dfC"], ["Layer B Strips", "dfSB"], ["Areas", "dfA"], ["Layer B Strip Widths", "dfWB"], ["Openings", "dfO"], ["Tendon Layouts", "dfT"]];
+  const d = dialog("DXF Import - Floor Plan", `<div class="eti" style="display:grid;grid-template-columns:1fr 300px;gap:10px">
+      <div><div style="display:grid;grid-template-columns:300px 1fr;gap:10px"><fieldset><div class="g2" style="align-items:center"><b>Coord System</b><select id="dfS">${opts(sorted(systems), main)}</select></div></fieldset>
+        <fieldset>${lg("Plan Location")}<div class="g2" style="align-items:center"><span>Story Level</span><select id="dfL">${opts(names, names.includes(plan) ? plan : names[0])}</select></div></fieldset></div>
+        <fieldset>${lg("Select Layers for Plan Items")}<div style="display:grid;grid-template-columns:90px 1fr 130px 1fr;gap:16px 10px">${items.map(([l, id]) => `<span>${l}</span>${etiLayerList(id, id === "dfC" ? colLayers : layers)}`).join("")}</div></fieldset></div>
+      <div><fieldset><div class="g2" style="align-items:center"><span>DXF File Units</span><select id="dfU">${opts(etiDxfUnits, "mm")}</select></div></fieldset>
+        <fieldset><div class="g2" style="align-items:center"><span>Global Up Direction</span><select id="dfUp">${opts(["X", "Y", "Z", "-X", "-Y", "-Z"], "Z")}</select></div></fieldset>
+        <fieldset><div style="display:grid;grid-template-columns:1fr 60px 30px;gap:6px;align-items:center"><span>Ignore Lines Shorter Than</span><input id="dfM" value="1"><span id="dfMU">mm</span></div></fieldset>
+        <fieldset>${lg("Default Properties")}<div class="g2" style="align-items:center;gap:12px 8px"><span>Beam Properties</span><select id="dfPB">${opts(sorted(beam.list), beam.now)}</select><span>Column Properties</span><select id="dfPC">${opts(sorted(col.list), col.now)}</select><span>Floor Properties</span><select id="dfPF">${opts(sorted(slab.list), slab.now)}</select></div></fieldset></div></div>`,
+    [["OK", x => {
+      const u = q(x, "#dfU").value, min = parseFloat(q(x, "#dfM").value), story = q(x, "#dfL").value, picked = id => [...x.querySelectorAll(`#${id} [data-l]:checked`)].map(e => e.dataset.l);
+      if (!(min >= 0)) { formError(x, "Ignore Lines Shorter Than is a number, 0 or more."); return false; }
+      const others = items.filter(([, id]) => id !== "dfB" && picked(id).length).map(([l]) => l), bl = picked("dfB");
+      if (!bl.length && !others.length) { formError(x, "Tick the layers to import."); return false; }
+      if (bl.length && q(x, "#dfUp").value !== "Z") { formError(x, "The Engine reads a floor plan with Global Up Direction Z only."); return false; }
+      if (bl.length && q(x, "#dfS").value !== main) { formError(x, `The Engine places a floor plan in ${main}'s coordinates only.`); return false; }
+      const k = etiDxfToM[u] * perM(), lines = dx.lines.filter(l => bl.includes(l.layer) && Math.hypot(l.x2 - l.x1, l.y2 - l.y1) >= min).map(l => [l.x1, l.y1, l.x2, l.y2].map(v => +(v * k).toPrecision(12)));
+      const not = others.length ? ` The Engine cannot import ${others.join(", ")} from a .DXF file yet; those layers were left out.` : "";
+      if (!bl.length) { etiNot(".DXF File of Floor Plan", others.join(", ") + " from .DXF files"); return; }
+      if (!lines.length) { formError(x, "The Beams layers have no lines" + (min > 0 ? ` of ${min} ${u} or longer` : "") + "."); return false; }
+      if (!q(x, "#dfPB").value) { formError(x, "Define a frame section first (Define menu)."); return false; }
+      hmRun("add_beams", {lines, stories: [story], section: q(x, "#dfPB").value}).then(r => { if (!r.ok) return formError(x, r.error); x.close(); hmSay(`${lines.length} beams imported on ${story} from ${path.split(/[\\/]/).pop()}.` + not, !!not); });
+      return false;
+    }, true], ["Cancel"]], {width: 1060});
+  q(d, "#dfU").onchange = e => q(d, "#dfMU").textContent = e.target.value;
+  d.querySelectorAll("[id^=df] label").forEach(l => l.addEventListener("click", () => l.parentElement.querySelectorAll("label").forEach(o => { const on = o === l; o.style.background = on ? "#0078d7" : ""; o.style.color = on ? "#fff" : ""; })));
+  return d;
+}
+async function etiDxf3d(path) {
+  const dx = await etiDxfRead(path); if (!dx) return;
+  etiStyle();
+  const defs = await hmDefs(), systems = ((defs && defs.grid_systems) || [((defs && defs.grid_system) || {}).name || "G1"]).slice(), sorted = l => l.slice().sort((a, b) => a < b ? -1 : a > b ? 1 : 0);
+  const sec = {}; for (const k of ["beam", "column", "brace", "slab", "wall"]) sec[k] = await drawSection(k);
+  const lg = t => `<legend style="color:#1f3fbf">${t}</legend>`, pr = (l, id, k) => `<span>${l}</span><select id="${id}">${opts(sorted(sec[k].list), sec[k].now)}</select>`;
+  const d = dialog("DXF Import - 3D Model", `<div class="eti" style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+      <fieldset><div class="g2" style="align-items:center"><b>Coord System</b><select id="d3S">${opts(sorted(systems), systems[0])}</select></div></fieldset>
+      <fieldset><div class="g2" style="align-items:center"><span>DXF File Units</span><select id="d3U">${opts(etiDxfUnits, "mm")}</select></div></fieldset>
+      <fieldset>${lg("Select Layers to Import")}<select id="d3L" multiple size="12" style="width:100%">${(dx.layers.length ? dx.layers : ["0"]).map(l => `<option>${esc(l)}</option>`).join("")}</select></fieldset>
+      <fieldset>${lg("Default Properties")}<div class="g2" style="align-items:center;gap:12px 8px">${pr("Beam Properties", "d3B", "beam")}${pr("Column Properties", "d3C", "column")}${pr("Brace Properties", "d3R", "brace")}${pr("Floor Properties", "d3F", "slab")}${pr("Wall Properties", "d3W", "wall")}</div></fieldset>
+      <fieldset><div class="g2" style="align-items:center"><span>Global Up Direction</span><select id="d3Up">${opts(["X", "Y", "Z", "-X", "-Y", "-Z"], "Z")}</select></div></fieldset><span></span>
+      <fieldset><div style="display:grid;grid-template-columns:1fr 70px 30px;gap:6px;align-items:center"><span>Ignore Lines Shorter Than</span><input id="d3M" value="1"><span id="d3MU">mm</span></div></fieldset></div>`,
+    [["OK", x => {
+      if (!(parseFloat(q(x, "#d3M").value) >= 0)) { formError(x, "Ignore Lines Shorter Than is a number, 0 or more."); return false; }
+      if (!q(x, "#d3L").selectedOptions.length) { formError(x, "Select the layers to import."); return false; }
+      etiNot(".DXF File of 3D Model", "3D models from .DXF files (it reads plan lines only)");
+    }], ["Cancel"]], {width: 640});
+  q(d, "#d3U").onchange = e => q(d, "#d3MU").textContent = e.target.value;
+  return d;
 }
 // ETABS .e2k Text File: ETABS asks to save a changed model (picture 47), then its Open ETABS Text File chooser with
 // Input files (*.e2k;*.$et) and All Files (*.*) (48, 49). The file becomes the model, as File > Open makes it.

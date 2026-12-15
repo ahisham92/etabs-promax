@@ -434,5 +434,26 @@ $ AREA CURVE DATA
             Check(corners.SequenceEqual([(2000.0, 2500.0), (4000.0, 2500.0), (4000.0, 3500.0), (2000.0, 3500.0)]), "the corners ETABS drew: " + string.Join(" ", corners));
             Check(Has(E2kWriter.Write(m), $"AREAASSIGN \"{label}\" \"Story2\" SECTION \"Slab1\" ANG 30 OBJMESHTYPE \"DEFAULT\" ADDRESTRAINT \"No\" CARDINALPOINT \"TOP\" TRANSFORMSTIFFNESSFOROFFSETS \"No\""), "the assignment as ETABS wrote it");
         });
+
+        yield return ("etabs objects: Quick Draw Area Around Point's Trim at Slab Edges? Yes cuts the rectangle back to the floor under the point", () =>
+        {
+            // Picture Draw/Properties of Object/Quick Draw Area Around Point (Ahmed's PC 2026-11-27): Trim at Slab Edges? Yes.
+            // A 4000 x 4000 floor far from the model's own; a 2000 x 2000 area round a point 500 in from its right edge is
+            // cut at that edge; with trim off, or round a point on no floor, the whole rectangle is drawn.
+            var link = new OfflineEtabs(E2kReader.Read(Full()));
+            var m = link.Model;
+            m.AddSlab([(100000.0, 100000.0), (104000.0, 100000.0), (104000.0, 104000.0), (100000.0, 104000.0)], "Story2", "Slab1");
+            List<(double, double)> Corners(object args)
+            {
+                var label = Run(link, "quick_area_around_point", args)["floors"]!.AsArray()[0]!.GetValue<string>().Split('@')[0];
+                return Physical.Areas(m).Single(a => a.Label == label && a.Story == "Story2").Corners.Select(c => (c.X, c.Y)).OrderBy(c => c.X).ThenBy(c => c.Y).ToList();
+            }
+            var cut = Corners(new { at = new[] { 103500.0, 102000 }, x = 2000.0, y = 2000.0, stories = new[] { "Story2" }, section = "Slab1", trim = true });
+            Check(cut.SequenceEqual([(102500.0, 101000.0), (102500.0, 103000.0), (104000.0, 101000.0), (104000.0, 103000.0)]), "trimmed: " + string.Join(" ", cut));
+            var whole = Corners(new { at = new[] { 103500.0, 102000 }, x = 2000.0, y = 2000.0, stories = new[] { "Story2" }, section = "Slab1", trim = false });
+            Check(whole.SequenceEqual([(102500.0, 101000.0), (102500.0, 103000.0), (104500.0, 101000.0), (104500.0, 103000.0)]), "not trimmed: " + string.Join(" ", whole));
+            var off = Corners(new { at = new[] { 200000.0, 200000 }, x = 2000.0, y = 2000.0, stories = new[] { "Story2" }, section = "Slab1", trim = true });
+            Check(off.SequenceEqual([(199000.0, 199000.0), (199000.0, 201000.0), (201000.0, 199000.0), (201000.0, 201000.0)]), "on no floor: " + string.Join(" ", off));
+        });
     }
 }
