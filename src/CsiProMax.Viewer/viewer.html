@@ -6206,6 +6206,14 @@ function consistentUnits() {
     <span>Temperature Units</span><select id="cuT">${opt(["F", "C"], now.temperature || "C")}</select></div>`,
     [["OK", d => setDispUnits({force: d.querySelector("#cuF").value, length: d.querySelector("#cuL").value, temperature: d.querySelector("#cuT").value})], ["Cancel"]], {width: 300});
 }
+// The two icon buttons over the Display Units grid, with ETABS's tooltips (Options/Display Units 6 units set quickly
+// tooltip.jpg, 8 named units sets tooltip.jpg): a ruler with a drop-down arrow, and a ruler with a lettered tag.
+const etDuIcons = (() => {
+  const ruler = `<rect x="1" y="9" width="13" height="5" fill="#f2c14e" stroke="#555" stroke-width="0.8" transform="rotate(-30 7 11)"/><path d="M4 12.5l-.8-1.4M6.5 11l-.8-1.4M9 9.6l-.8-1.4M11.5 8.1l-.8-1.4" stroke="#555" stroke-width="0.8" transform="rotate(0)"/>`;
+  const b = (id, t, extra, w) => `<button id="${id}" title="${t}" style="width:${w}px;height:22px;padding:0 1px;display:flex;align-items:center;justify-content:center"><svg width="${w - 4}" height="16" viewBox="0 0 ${w - 4} 16">${ruler}${extra}</svg></button>`;
+  return b("duSet", "Set the units set quickly", `<circle cx="13" cy="4" r="2.6" fill="#2a6ebb"/><path d="M17 9l2.5 3 2.5-3z" fill="#333"/>`, 28)
+    + b("duNamed", "Open, save and modify named units sets", `<rect x="10" y="0.5" width="9" height="8" fill="#2a6ebb"/><text x="11.2" y="7.2" font-size="7" font-family="Arial" fill="#fff">a</text><text x="15.5" y="4.6" font-size="4.5" font-family="Arial" fill="#fff">2</text>`, 26);
+})();
 // ---- ETABS 23.2's Options > Display Units (pictures Options/Display Units 1-9, Named Units Sets, Ahmed's PC
 // 2026-12-14): one grid of every kind of number with its Length, Force and Temperature Unit, Units Label, Decimal Places,
 // Minimum Significant Figures and Zero Tolerance; the units-set button (Consistent Units, US Defaults, Metric SI
@@ -6264,7 +6272,7 @@ function etDisplayUnits() {
       <td ${grey} data-lab="${esc(r[4])}" style="background:#d9d9d9;text-align:center">${esc(label)}</td><td><input data-k="d" value="${esc(String(v[3]))}" style="width:60px;text-align:center"></td><td><input data-k="s" value="${esc(String(v[4]))}" style="width:60px;text-align:center"></td><td><input data-k="z" value="${esc(String(v[5]))}" style="width:70px;text-align:center"></td></tr>`;
   }).join("")}</table>`;
   const read = d => { const o = {}; d.querySelectorAll("#duT tr[data-i]").forEach(tr => { const g = k => { const x = tr.querySelector(`[data-k="${k}"]`); return x ? x.value.trim() : ""; }; o[tr.dataset.i] = [g("l"), g("f"), g("t"), +g("d"), +g("s"), g("z")]; }); return o; };
-  const d = dialog("Display Units", `<div style="display:flex;gap:4px;margin-bottom:4px"><button id="duSet" title="Set Units Set Quickly">Units Set &#9662;</button><button id="duNamed" title="Named Units Sets">Named Units Sets</button></div>
+  const d = dialog("Display Units", `<div style="display:flex;gap:2px;margin-bottom:4px">${etDuIcons}</div>
     <div id="duG" style="height:560px;overflow:auto;border:1px solid #888">${grid()}</div>
     <div style="display:flex;gap:16px;margin-top:6px"><label><input type="checkbox" id="duX"> Expand Form</label><label><input type="checkbox" id="duA" ${kept.arch ? "checked" : ""}> Use Architectural Dimensioning</label></div>`,
     [["OK", x => {
@@ -7941,6 +7949,9 @@ async function hmProgForm(i, list) {
 // Define as each program has it, in its order and words (Ahmed 2026-11-27, every form): ETABS 23.2 Define, SAP2000 26.3
 // Define and SAFE's Define. Story and grid data are in ETABS's and SAFE's Edit menu (Edit Stories and Grid Systems...), in
 // SAP2000's Define (Coordinate Systems/Grids...). Design strips, tendons and slab rebar are drawn objects: Draw has them.
+// ETABS greys Define > Performance Checks... until the model has a load combination and turns it on after (Define/00 Define
+// menu.jpg and Combos/00 greyed with none; FloorVib/00 and NamedSets/00 on; Combos/notes.md).
+const hmHasCombos = () => (((hm.defs || {}).combinations) || (P && P.model && P.model.combinations) || []).length > 0;
 function hmDefineMenu() {
   const dt = label => { const x = defTables.find(t => t[0] === label); return x ? only(x[2] || ["etabs"], [program === "sap2000" && x[3] || x[0], "m:dt:" + x[1].join("|")]) : 0; };
   const springs = [["Point Springs...", "m:spr:point"], ["Line Springs...", "m:spr:line"], ["Area Springs...", "m:spr:area"], only(["etabs"], 0), only(["etabs"], ["Soil Profiles...", "m:spr:soil"]), only(["etabs"], ["Isolated Column Footings...", "m:spr:footing"])];
@@ -7977,7 +7988,7 @@ function hmDefineMenu() {
       ...hinges, pzItem]],
     ["Spring Properties", springs], 0, ["Diaphragms...", "m:st:diaphragm"], 0, ["Pier Labels...", "m:st:pier"], ["Spandrel Labels...", "m:st:spandrel"], 0, ["Group Definitions...", "m:st:group"], ["Section Cuts...", "m:st:cut"], 0,
     fns, dt("Generalized Displacements..."), 0, ["Mass Source...", "m:mass"], ["P-Delta Options...", "m:pdelta"], 0, ["Load Patterns...", "m:patterns"], dt("Shell Uniform Load Sets..."), 0, ["Load Cases...", "m:cases"], ["Load Combinations...", "m:combos"], 0,
-    ["Auto Construction Sequence Case...", "m:etdSeq"], ["Walking Vibrations...", "m:etdWalk"], ["Floor Vibrations...", [["Excitation Sets...", "m:etdExSets"]]], ["Performance Checks...", "m:etdPerf", "", true], 0,
+    ["Auto Construction Sequence Case...", "m:etdSeq"], ["Walking Vibrations...", "m:etdWalk"], ["Floor Vibrations...", [["Excitation Sets...", "m:etdExSets"]]], ["Performance Checks...", "m:etdPerf", "", !hmHasCombos()], 0,
     ["Table Named Sets...", "m:etdTableSets"], ["Named Assignment Sets", [["Frame Modifiers...", "m:etdFMod"], ["Shell Modifiers...", "m:etdShMod"], ["Frame Releases...", "m:etdFRel"]]], 0,
     // Floor Openings and Slab Line Releases are ETABS's Assign > Shell forms, Frame Release Definitions its Named
     // Assignment Sets > Frame Releases. The Engine's own Define items below are in Engine Commands (Ctrl+Alt+E,
@@ -8685,6 +8696,13 @@ function runLines(st, done) {
   }
   return own.concat(more);
 }
+// ETABS's run window shows only the program's own log (Analyze/Run Analysis 1, 4): the Engine's grey "» ..." lines are
+// left to Analyze > Last Analysis Run Log... and Engine Steps (Ahmed 2026-12-15: every form identical).
+function etnRunShown(st, done, asLog) {
+  const all = runLines(st, done); if (asLog) return all;
+  const out = all.filter(l => !l.engine); while (out.length && !out[0].text) out.shift();
+  return out;
+}
 function runHeard(mon) {
   const p = mon.program || "The program";
   // The program's status bar says what it is on even before it writes a log ("Creating Analysis Model - elements - ...").
@@ -8714,7 +8732,7 @@ function etnRunWindow(run, asLog) {
       <span>Finish Time:</span><span>${esc(done ? etnStamp(run.finished) : "Not Applicable")}</span><span>Run Status:</span><span title="${esc(!done ? [mon.waiting || "", runHeard(mon)].filter(Boolean).join(" ") : "")}">${esc(status)}</span></div>
       ${done ? "" : `<button id="etnCancel" style="align-self:center;min-width:90px">Cancel Run</button>`}</div>
     <div class="itabs" style="margin-top:8px"><button class="on">Run 1</button></div>
-    <div class="pgwrap" id="etnLog" style="height:300px;font-family:Consolas,'Courier New',monospace;font-size:11px;white-space:pre;color:#1a3a8a;background:#fff">${runLines(run.st, done).map(l => l.engine ? `<span style="color:#666">${esc(l.text)}</span>` : esc(l.text)).join("\n")}</div>
+    <div class="pgwrap" id="etnLog" style="height:300px;font-family:Consolas,'Courier New',monospace;font-size:11px;white-space:pre;color:#1a3a8a;background:#fff">${etnRunShown(run.st, done, asLog).map(l => l.engine ? `<span style="color:#666">${esc(l.text)}</span>` : esc(l.text)).join("\n")}</div>
     ${asLog && (mon.steps || []).length ? `<details id="etnSteps" style="margin-top:6px" ${run.stepsOpen !== false ? "open" : ""}><summary class="kv">Engine steps</summary>${etnStepsHtml(mon)}</details>` : ""}`;
   // What the program is waiting on (a box of its own, a licence) goes to the status line once, as the window has no
   // line for it.
@@ -10163,16 +10181,18 @@ function winColorBox(hex, done) {
   const cell = (c, attr, on) => `<button type="button" ${attr} style="width:22px;height:18px;padding:2px;border:1px solid ${on ? "#000" : "#a0a0a0"};outline:${on ? "1px dotted #000" : "0"};background:#f0f0f0"><span style="display:block;width:100%;height:100%;background:${c};border:1px solid #808080"></span></button>`;
   const num = (id, t) => `<span style="text-align:right">${t}:</span><input id="${id}" style="width:34px;text-align:left">`;
   const d = dialog("Color", `<div style="display:flex;gap:12px;font-size:12px">
-      <div style="width:184px"><div>Basic colors:</div><div id="wcB" style="display:grid;grid-template-columns:repeat(8,22px);gap:3px 1px;margin:3px 0 12px">${winBasicColors.map((c, i) => cell(c, `data-bc="${i}"`, c === hexOf(rgb))).join("")}</div>
+      <div style="width:184px;display:flex;flex-direction:column"><div>Basic colors:</div><div id="wcB" style="display:grid;grid-template-columns:repeat(8,22px);gap:3px 1px;margin:3px 0 12px">${winBasicColors.map((c, i) => cell(c, `data-bc="${i}"`, c === hexOf(rgb))).join("")}</div>
         <div>Custom colors:</div><div id="wcC" style="display:grid;grid-template-columns:repeat(8,22px);gap:3px 1px;margin:3px 0 14px">${custom.map((c, i) => cell(c, `data-cc="${i}"`, false)).join("")}</div>
-        <button type="button" disabled style="width:100%">Define Custom Colors &gt;&gt;</button></div>
-      <div style="width:196px"><div style="display:flex;gap:8px"><div id="wcF" style="position:relative;width:156px;height:160px;border:1px solid #808080;cursor:crosshair;background:linear-gradient(to bottom,rgba(128,128,128,0),#808080),linear-gradient(to right,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00)"><span id="wcX" style="position:absolute;width:15px;height:15px;margin:-8px 0 0 -8px;font:15px/15px monospace;text-align:center;pointer-events:none">&#10012;</span></div>
+        <button type="button" disabled style="width:100%">Define Custom Colors &gt;&gt;</button><div id="wcOK" style="margin-top:auto;padding-top:6px"></div></div>
+      <div style="width:196px;display:flex;flex-direction:column"><div style="display:flex;gap:8px"><div id="wcF" style="position:relative;width:156px;height:160px;border:1px solid #808080;cursor:crosshair;background:linear-gradient(to bottom,rgba(128,128,128,0),#808080),linear-gradient(to right,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00)"><span id="wcX" style="position:absolute;width:15px;height:15px;margin:-8px 0 0 -8px;font:15px/15px monospace;text-align:center;pointer-events:none">&#10012;</span></div>
           <div style="position:relative;width:24px"><div id="wcL" style="width:10px;height:160px;border:1px solid #808080;cursor:pointer"></div><span id="wcA" style="position:absolute;left:14px;margin-top:-7px;font-size:12px;line-height:14px">&#9664;</span></div></div>
         <div style="display:grid;grid-template-columns:44px 1fr 1fr;gap:4px;margin-top:8px;align-items:start"><div><div id="wcS" style="width:42px;height:30px;border:1px solid #808080"></div><div style="font-size:11px;margin-top:2px">Color|Solid</div></div>
           <div style="display:grid;grid-template-columns:auto 36px;gap:3px;align-items:center">${num("wcH", "Hue")}${num("wcT", "Sat")}${num("wcU", "Lum")}</div>
           <div style="display:grid;grid-template-columns:auto 36px;gap:3px;align-items:center">${num("wcR", "Red")}${num("wcG", "Green")}${num("wcK", "Blue")}</div></div>
-        <button type="button" id="wcAdd" style="width:100%;margin-top:6px">Add to Custom Colors</button></div></div>`,
+        <button type="button" id="wcAdd" style="width:100%;margin-top:auto">Add to Custom Colors</button></div></div>`,
     [["OK", () => { done(hexOf(rgb)); }], ["Cancel"]], {width: 420});
+  // Windows puts OK and Cancel bottom left, under Define Custom Colors >> and level with Add to Custom Colors (Options/Color picker.jpg).
+  { const df = d.querySelector(".df"); if (df) { q(d, "#wcOK").appendChild(df); df.style.cssText = "padding:0;margin:0;gap:8px;justify-content:flex-start;border:0;background:none"; df.querySelectorAll("button").forEach(b => b.style.minWidth = "64px"); } }
   const paint = (from) => {
     if (from !== "hsl") hsl = toHsl(rgb); if (from !== "rgb") rgb = toRgb(hsl).map(Math.round);
     const set = (id, v) => { const e = q(d, id); if (document.activeElement !== e) e.value = String(Math.round(v)); };
@@ -10649,12 +10669,13 @@ function eteJoints() {
   for (const id of sel) { const o = objOf(id); if (!o) continue; for (const q0 of o.type === "f" ? [o.a, o.b] : o.pts || []) { const n = pointAt.get(key(q0[0], q0[1], q0[2])); if (n !== undefined) out.add(String(n)); } }
   return [...out];
 }
+// Paste... is greyed while nothing has been cut or copied, as ETABS (Edit/edit-links-reverse.jpg).
 function eteEditMenu() {
   const s = hm.state || {}, links = edxSelLinks().length, objs = eteObjects().length, any = objs || selJ.size, fr = hmSelected("f"), ar = hmSelected("a");
   const beams = fr.filter(n => { const o = [...sel].map(objOf).find(x => x && x.name === n); return o && o.kind === "beam"; });
   const walls = ar.filter(n => { const o = [...sel].map(objOf).find(x => x && x.name === n); return o && o.kind === "wall"; });
   return [[s.undo ? "Undo " + s.undo : "Undo", "m:undo", "Ctrl+Z", !s.undo], [s.redo ? "Redo " + s.redo : "Redo", "m:redo", "Ctrl+Y", !s.redo], 0,
-    ["Cut", "m:ete:cut", "Ctrl+X", !objs], ["Copy", "m:ete:copy", "Ctrl+C", !objs], ["Paste...", "m:ete:paste", "Ctrl+V"], ["Delete", "m:delete", "Delete", !objs && !links], 0,
+    ["Cut", "m:ete:cut", "Ctrl+X", !objs], ["Copy", "m:ete:copy", "Ctrl+C", !objs], ["Paste...", "m:ete:paste", "Ctrl+V", !ete.clip], ["Delete", "m:delete", "Delete", !objs && !links], 0,
     ["Add to Model from Template", [["Add 2D Structure...", "m:ete:tpl2d"], ["Add 3D Structure...", "m:ete:tpl3d"]]], 0,
     ["Edit Stories and Grid Systems...", "m:storyGrid"], 0, ["Add Grid Lines at Selected Joints...", "m:ete:gridAtJoints"], ["Grid Options", [["Glue Joints to Grids", "m:ete:glue"], ["Lock Onscreen Grid System Edit", "m:ete:lockGrid"]]], 0,
     ["Interactive Database...", "m:ete:idb", "Ctrl+E"], 0,
@@ -11613,6 +11634,8 @@ async function modelAct(a) {
     case "etdFMod": return hmEtabsNamedSets("fmod");
     case "etdShMod": return hmEtabsNamedSets("shmod");
     case "etdFRel": return hmEtabsNamedSets("frel");
+    // The Performance Checks form itself has not been pictured, so the Engine has none to show yet.
+    case "etdPerf": return hmSay(`Performance Checks: the Engine has no copy of ${progLabel("etabs")}'s form yet, because it has not been pictured. Nothing was changed.`, true);
     case "asgFrame": return hmAssignSection("f");
     case "asgShell": return hmAssignSection("a");
     case "asgSupport": return program === "sap2000" ? hmSapRestraints() : hmAssignSupport();
@@ -13693,13 +13716,15 @@ function etaPaste(kind) {
   const tree = spec.groups.map(([g, items], gi) => `<div style="margin-left:18px"><label><input type="checkbox" data-g="${gi}" checked> <span data-gc="${gi}">${esc(g)}&nbsp; (${items.length} of ${items.length} items selected)</span></label>
     <div style="margin-left:22px">${items.map(([l, , off], ii) => `<label><input type="checkbox" data-i="${gi}.${ii}" ${off ? "" : "checked"} ${off ? "data-off=\"1\"" : ""}> ${esc(l)}</label>`).join("")}</div></div>`).join("");
   const title = {f: "Frame", a: "Shell", j: "Joint", l: "Link"}[kind];
-  const d = dialog(`Paste ${title} Assigns`, `${etaCss}<div class="etaF"><fieldset><legend>Assign Options</legend><div style="border:1px solid #bbb;display:inline-block;padding:2px 8px;margin-bottom:-1px;background:#fff">${spec.label} (<span id="pN">${all}</span> of ${all})</div>
+  const d = dialog(`Paste ${title} Assigns`, `${etaCss}<style>.etaP input[type=checkbox]:indeterminate{appearance:none;-webkit-appearance:none;width:13px;height:13px;margin:3px 3px 3px 4px;vertical-align:-2px;border:1px solid #1565c0;border-radius:2px;background:#1565c0 content-box;padding:2px;box-sizing:border-box}</style><div class="etaF etaP"><fieldset><legend>Assign Options</legend><div style="border:1px solid #bbb;display:inline-block;padding:2px 8px;margin-bottom:-1px;background:#fff">${spec.label} (<span id="pN">${all}</span> of ${all})</div>
     <div style="border:1px solid #bbb;background:#fff;height:370px;overflow:auto;padding:4px"><label><input type="checkbox" id="pAll" checked> <span id="pAC">${spec.label}&nbsp; (${all} of ${all} items selected)</span></label>${tree}</div></fieldset>
     <button id="pDef" class="mid" style="width:150px">Set To Default Values</button></div>`,
     [["OK", d => { etaDoPaste(kind, c, [...d.querySelectorAll("[data-i]:checked")].map(x => { const [g, i] = x.dataset.i.split(".").map(Number); return spec.groups[g][1][i][1]; }).flat()); return true; }], ["Cancel"]], {width: 420});
   const count = () => {
-    const on = d.querySelectorAll("[data-i]:checked").length; q(d, "#pN").textContent = on; q(d, "#pAC").innerHTML = `${spec.label}&nbsp; (${on} of ${all} items selected)`; q(d, "#pAll").checked = on === all;
-    spec.groups.forEach(([g, items], gi) => { const n = d.querySelectorAll(`[data-i^="${gi}."]:checked`).length; q(d, `[data-g="${gi}"]`).checked = n === items.length; q(d, `[data-gc="${gi}"]`).innerHTML = `${esc(g)}&nbsp; (${n} of ${items.length} items selected)`; });
+    const on = d.querySelectorAll("[data-i]:checked").length; q(d, "#pN").textContent = on; q(d, "#pAC").innerHTML = `${spec.label}&nbsp; (${on} of ${all} items selected)`;
+    // ETABS draws a parent box part-ticked (a filled square) while only some of its items are ticked (Paste Joint Assigns.jpg, Paste Shell Assigns 1.jpg).
+    const pa = q(d, "#pAll"); pa.checked = on === all; pa.indeterminate = on > 0 && on < all;
+    spec.groups.forEach(([g, items], gi) => { const n = d.querySelectorAll(`[data-i^="${gi}."]:checked`).length, gb = q(d, `[data-g="${gi}"]`); gb.checked = n === items.length; gb.indeterminate = n > 0 && n < items.length; q(d, `[data-gc="${gi}"]`).innerHTML = `${esc(g)}&nbsp; (${n} of ${items.length} items selected)`; });
   };
   d.querySelectorAll("[data-i]").forEach(x => x.onchange = count);
   d.querySelectorAll("[data-g]").forEach(x => x.onchange = () => { d.querySelectorAll(`[data-i^="${x.dataset.g}."]`).forEach(y => y.checked = x.checked); count(); });
@@ -14409,6 +14434,10 @@ async function etaWallHingeLayout(r, mats) {
   const z0 = s.out(L / 6), sp = r.WallDesignType === "Spandrel";
   const cell = (id, v, ro) => `<input id="${id}" value="${esc(v)}" ${ro ? "readonly style='background:#eee'" : ""}>`;
   const yn = (id, v) => `<select id="${id}">${opts(["Yes", "No"], v)}</select>`;
+  // The Station (Start, Center, End) and Location (Top, Bottom) cells are drop-down cells in ETABS, on a grey ground
+  // (Reinforcement for Wall Hinge 7 Pier layout.jpg, 8 Spandrel layout.jpg). Their lists are not pictured, so each holds
+  // only its own row's name; the rows are fixed.
+  const st = v => `<select style="width:100%;background:#e8e8e8;color:#1f3f8f">${opts([v], v)}</select>`;
   const g = (cols, rows) => `<table class="list" style="width:100%"><tr>${cols.map(c => `<th>${c}</th>`).join("")}</tr>${rows.map(rr => `<tr>${rr.map(c => `<td>${c}</td>`).join("")}</tr>`).join("")}</table>`;
   return new Promise(done => {
     const d = dialog("Wall Hinge Reinforcement", `${etaCss}<div class="etaF"><div style="display:grid;grid-template-columns:230px 1fr;gap:8px">
@@ -14420,17 +14449,17 @@ async function etaWallHingeLayout(r, mats) {
         [[cell("wlX1", +s.out(p1[0]).toPrecision(8), 1), cell("wlY1", +s.out(p1[1]).toPrecision(8), 1), cell("wlX2", +s.out(p2[0]).toPrecision(8), 1), cell("wlY2", +s.out(p2[1]).toPrecision(8), 1), cell("wlL", +s.out(L).toPrecision(8), 1), cell("wlTh", +s.out(th).toPrecision(6), 1), cell("wlZS", S(r.StartZoneSize) || +z0.toPrecision(6)), cell("wlZE", S(r.EndZoneSize) || +z0.toPrecision(6))]])}</fieldset>
       <fieldset><legend>Reinforcement</legend>
         <div class="wlP" style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><div><b style="color:#1f3fbf;font-weight:normal">Flexural Detail - Each Face</b>${g(["Station", "Bar Size", `Bar Spacing (${s.unit})`, "Number of Bars"], [
-            ["Start", `<select id="wlFbS">${bar(r.FlexBarSizeS, "#8")}</select>`, cell("wlFsS", "", 1), cell("wlFnS", r.FlexNumBarsS || "11")],
-            ["Center", `<select id="wlFbC">${bar(r.FlexBarSizeC, "#5")}</select>`, cell("wlFsC", S(r.FlexBarSpacingC) || "12"), cell("wlFnC", "", 1)],
-            ["End", `<select id="wlFbE">${bar(r.FlexBarSizeE, "#8")}</select>`, cell("wlFsE", "", 1), cell("wlFnE", r.FlexNumBarsE || "11")]])}
+            [st("Start"), `<select id="wlFbS">${bar(r.FlexBarSizeS, "#8")}</select>`, cell("wlFsS", "", 1), cell("wlFnS", r.FlexNumBarsS || "11")],
+            [st("Center"), `<select id="wlFbC">${bar(r.FlexBarSizeC, "#5")}</select>`, cell("wlFsC", S(r.FlexBarSpacingC) || "12"), cell("wlFnC", "", 1)],
+            [st("End"), `<select id="wlFbE">${bar(r.FlexBarSizeE, "#8")}</select>`, cell("wlFsE", "", 1), cell("wlFnE", r.FlexNumBarsE || "11")]])}
           <b style="color:#1f3fbf;font-weight:normal">Shear/Confinement Detail</b>${g(["Station", "Bar Size", `Bar Spacing (${s.unit})`, "Confined"], [
-            ["Start", `<select id="wlSbS">${bar(r.ShearBarSizeS, "#5")}</select>`, cell("wlSsS", S(r.ShearBarSpacingS) || "6"), yn("wlScS", r.ShearRebarConfinedS || "Yes")],
-            ["Center", `<select id="wlSbC">${bar(r.ShearBarSizeC, "#5")}</select>`, cell("wlSsC", S(r.ShearBarSpacingC) || "12"), yn("wlScC", r.ShearRebarConfinedC || "No")],
-            ["End", `<select id="wlSbE">${bar(r.ShearBarSizeE, "#5")}</select>`, cell("wlSsE", S(r.ShearBarSpacingE) || "6"), yn("wlScE", r.ShearRebarConfinedE || "Yes")]])}</div>
+            [st("Start"), `<select id="wlSbS">${bar(r.ShearBarSizeS, "#5")}</select>`, cell("wlSsS", S(r.ShearBarSpacingS) || "6"), yn("wlScS", r.ShearRebarConfinedS || "Yes")],
+            [st("Center"), `<select id="wlSbC">${bar(r.ShearBarSizeC, "#5")}</select>`, cell("wlSsC", S(r.ShearBarSpacingC) || "12"), yn("wlScC", r.ShearRebarConfinedC || "No")],
+            [st("End"), `<select id="wlSbE">${bar(r.ShearBarSizeE, "#5")}</select>`, cell("wlSsE", S(r.ShearBarSpacingE) || "6"), yn("wlScE", r.ShearRebarConfinedE || "Yes")]])}</div>
           <div><b style="color:#1f3fbf;font-weight:normal">Flexural Detail (Additional Individual Bars)</b>${g(["Material", `Distance (${s.unit})`, `Area (${s.unit}2)`], [[`<select>${opts(["", ...mats], "")}</select>`, "<input>", "<input>"]])}</div></div>
         <div class="wlS" style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><div><b style="color:#1f3fbf;font-weight:normal">Flexural Detail</b>${g(["Location", "Bar Size", "Number of Bars", `Cover to Centroid (${s.unit})`], [
-            ["Top", `<select id="wlTb">${bar(r.FlexBarSizeT, "#8")}</select>`, cell("wlTn", r.FlexNumBarsT || "12"), cell("wlTc", S(r.CoverToCenterT) || "3.625")],
-            ["Bottom", `<select id="wlBb">${bar(r.FlexBarSizeB, "#8")}</select>`, cell("wlBn", r.FlexNumBarsB || "12"), cell("wlBc", S(r.CoverToCenterB) || "3.625")]])}</div>
+            [st("Top"), `<select id="wlTb">${bar(r.FlexBarSizeT, "#8")}</select>`, cell("wlTn", r.FlexNumBarsT || "12"), cell("wlTc", S(r.CoverToCenterT) || "3.625")],
+            [st("Bottom"), `<select id="wlBb">${bar(r.FlexBarSizeB, "#8")}</select>`, cell("wlBn", r.FlexNumBarsB || "12"), cell("wlBc", S(r.CoverToCenterB) || "3.625")]])}</div>
           <div><b style="color:#1f3fbf;font-weight:normal">Shear Detail</b>${g(["Bar Size", `Bar Spacing (${s.unit})`], [[`<select id="wlSpb">${bar(r.ShearBarSizeSpand, "#5")}</select>`, cell("wlSps", S(r.ShearBarSpacingSpand) || "6")]])}</div></div></fieldset></div>`,
       [["OK", d => {
         const v = id => q(d, "#" + id).value.trim(), num = id => +v(id), bad = [];
@@ -14575,7 +14604,9 @@ async function etaShellSection(kind) {
   const f = await etaFirst("a"), title = {slab: "Slab", deck: "Deck", wall: "Wall"}[kind];
   const list = async () => { hm.defs = null; // ETABS sorts None in with the names (Deck1, None; None, Plank1, Slab1: Assign/Shell/Shell Deck Section.jpg, Shell Slab Section.jpg).
     return ["None", ...(await hmDefs()).shell_sections.filter(s => (s.kind || "slab") === kind).map(s => s.name)].sort((a, b) => a.localeCompare(b, undefined, {sensitivity: "base", numeric: true})); };
-  return etaListForm(`Shell Assignment - ${title} Section`, title + "s", list, f.o.section || "None", () => modelAct(kind === "slab" ? "shellSections" : kind === "deck" ? "decks" : "wallSections"),
+  // ETABS highlights the first item of the list (Deck1 in Shell Deck Section.jpg, None in the Slab and Wall pictures) unless the
+  // selected shell has a section of this kind; etaListForm falls back to the first item.
+  return etaListForm(`Shell Assignment - ${title} Section`, title + "s", list, f.o.section && f.o.section !== "None" ? f.o.section : "", () => modelAct(kind === "slab" ? "shellSections" : kind === "deck" ? "decks" : "wallSections"),
     async v => { const n = etaShells(); if (!etaNeed(n, "shells")) return false; if (v === "None") { hmSay("ETABS keeps a section on each shell: pick a section, or delete the shell.", true); return false; } return etaDone(await hmRun("set_section", {areas: n, section: v})); });
 }
 // Shell Assignment - Openings: Opening Types, Not an Opening or Opening.
@@ -14669,35 +14700,46 @@ const etaCorners = name => { const a = areas.find(x => x.name === name); return 
 const etaPickedJoint = label => [...selJ].some(n => String(n).replace(/@.*$/, "") === label);
 async function etaShellThickness() {
   const T = "Area Assignments - Thickness Overwrites", s = etaSmall(), n0 = etaShells(), c0 = etaCorners(n0[0] || "");
+  // Point-By-Point keeps a thickness for each corner, stepped through with << < > >> (the Point Number box is greyed),
+  // as ETABS (Thickness Overwrites 5 point by point.jpg); the points visited or typed are the ones written.
+  const np = Math.max(c0.length, 1), pv = [...Array(np)].map(() => "0"), touched = new Set(); let cur = 0;
   const d = dialog("Shell Assignment - Thickness Overwrites", `${etaCss}<div class="etaF"><fieldset><legend>Thickness Options</legend>
     <label><input type="radio" name="toO" value="n" checked> No Thickness Overwrites - Delete Any Existing Overwrites</label>
     <label id="toOc"><input type="radio" name="toO" value="c" ${n0.length ? "" : "disabled"}> Thickness Overwrites at Selected Point Objects that are Corner Points of Selected Shell Objects</label>
     <label id="toOp"><input type="radio" name="toO" value="p" ${n0.length ? "" : "disabled"}> Thickness Overwrites Specified Point-By-Point</label>
-    <div id="toPF" style="display:grid;grid-template-columns:1fr 200px;gap:6px;margin-left:34px;align-items:center"><span>Point Number</span><input id="toN" style="width:100px"><span>Point Label;&nbsp; Point Unique Name</span><input id="toL" readonly></div></fieldset>
+    <div id="toPF" style="display:grid;grid-template-columns:1fr 95px auto;gap:6px;margin-left:34px;align-items:center"><span>Point Number</span><input id="toN" disabled><span id="toNv"><button data-nv="first">&lt;&lt;</button> <button data-nv="prev">&lt;</button> <button data-nv="next">&gt;</button> <button data-nv="last">&gt;&gt;</button></span><span>Point Label;&nbsp; Point Unique Name</span><input id="toL" disabled style="grid-column:span 2"></div></fieldset>
     <fieldset id="toTF"><legend>Thickness Overwrite</legend><div style="display:grid;grid-template-columns:1fr 100px 30px;gap:6px;align-items:center"><span>Thickness (0 means from section property)</span><input id="toT" value="0"><span id="toU">${s.unit}</span></div></fieldset>
     <button id="toR" class="mid" style="width:210px" ${n0.length ? "" : "disabled"}>Reset Form to Default Values</button><button id="toG" class="mid" style="width:290px" ${n0.length === 1 ? "" : "disabled"}>Get Values from Currently Selected Shell Object</button></div>`,
     sapOkCloseApply(async d => {
       const n = etaShells(); if (!etaNeed(n, "shells")) return false;
       const o = q(d, "[name=toO]:checked").value, t = q(d, "#toT").value.trim();
       if (o === "n") return sapSetEach("assign_shell_data", n, () => ({[T]: []}));
-      if (t === "" || !(+t >= 0)) { formError(d, "The thickness is 0 or more."); return false; }
-      const th = String(s.in(+t)), num = +q(d, "#toN").value;
-      if (o === "p" && !(Number.isInteger(num) && num >= 1)) { formError(d, "Give the point number, 1 for the shell's first corner."); return false; }
+      if (o === "p") { keep(); touched.add(cur); }
+      const bad = v => v === "" || !(+v >= 0);
+      if (o === "c" ? bad(t) : [...touched].some(i => bad(pv[i]))) { formError(d, "The thickness is 0 or more."); return false; }
+      const th = i => String(s.in(+(o === "p" ? pv[i] : t)));
       const p = await sapObjRows(n);
       return sapSetEach("assign_shell_data", n, name => {
         const have = (p.by[name] || {})[T] || [], cs = etaCorners(name), rows = new Map(have.map(r => [String(r.PointNumber), r]));
-        cs.forEach((lab, i) => { if (o === "c" ? etaPickedJoint(lab) : i + 1 === num) rows.set(String(i + 1), {PointNumber: String(i + 1), PointLabel: lab, Thickness: th}); });
+        cs.forEach((lab, i) => { if (o === "c" ? etaPickedJoint(lab) : touched.has(i)) rows.set(String(i + 1), {PointNumber: String(i + 1), PointLabel: lab, Thickness: th(i)}); });
         return {[T]: [...rows.values()].filter(r => +r.Thickness > 0)};
       });
     }), {width: 600});
   // With No Thickness Overwrites ETABS greys the Thickness Overwrite group and leaves its box empty, with no unit
   // (Shell Thickness Overwrites (nothing selected).jpg, Thickness Overwrites 3 selected.jpg, 4 corner points.jpg).
-  const sync = () => { const o = q(d, "[name=toO]:checked").value; q(d, "#toN").disabled = o !== "p"; q(d, "#toT").disabled = o === "n";
+  let was = q(d, "[name=toO]:checked").value;
+  const keep = () => { if (was === "p") pv[cur] = q(d, "#toT").value.trim(); };
+  const sync = () => { const o = q(d, "[name=toO]:checked").value; q(d, "#toT").disabled = o === "n";
+    if (o === "p") q(d, "#toT").value = pv[cur]; else if (was === "p") q(d, "#toT").value = "0";
     q(d, "#toTF").classList.toggle("dis", o === "n"); q(d, "#toU").style.visibility = o === "n" ? "hidden" : ""; if (o === "n") q(d, "#toT").value = ""; else if (!q(d, "#toT").value) q(d, "#toT").value = "0";
-    q(d, "#toPF").classList.toggle("dis", o !== "p"); q(d, "#toOc").classList.toggle("dis", !n0.length); q(d, "#toOp").classList.toggle("dis", !n0.length); q(d, "#toL").value = o === "p" && c0[+q(d, "#toN").value - 1] ? c0[+q(d, "#toN").value - 1] : ""; if (o === "p" && !q(d, "#toN").value) q(d, "#toN").value = "1"; if (o !== "p") q(d, "#toN").value = ""; q(d, "#toL").value = o === "p" && c0[+q(d, "#toN").value - 1] ? c0[+q(d, "#toN").value - 1] : ""; };
-  d.querySelectorAll("[name=toO]").forEach(x => x.onchange = sync); q(d, "#toN").oninput = sync;
-  q(d, "#toR").onclick = () => { q(d, "[name=toO][value=c]").checked = true; q(d, "#toT").value = "0"; sync(); };
-  q(d, "#toG").onclick = async () => { const f = await etaFirst("a"), r = (f.t[T] || [])[0]; if (r) { q(d, "[name=toO][value=p]").checked = true; q(d, "#toN").value = r.PointNumber; q(d, "#toT").value = String(+s.out(+r.Thickness).toPrecision(6)); } sync(); };
+    q(d, "#toPF").classList.toggle("dis", o !== "p"); q(d, "#toOc").classList.toggle("dis", !n0.length); q(d, "#toOp").classList.toggle("dis", !n0.length);
+    q(d, "#toNv").style.visibility = o === "p" ? "" : "hidden"; q(d, "#toN").value = o === "p" ? String(cur + 1) : "";
+    q(d, "#toL").value = o !== "p" ? "" : n0.length > 1 ? "Multiple" : c0[cur] || ""; was = o; };
+  d.querySelectorAll("[name=toO]").forEach(x => x.onchange = () => { keep(); sync(); });
+  q(d, "#toT").oninput = () => { if (was === "p") { pv[cur] = q(d, "#toT").value.trim(); touched.add(cur); } };
+  d.querySelectorAll("#toNv [data-nv]").forEach(b => b.onclick = () => { keep(); touched.add(cur); cur = {first: 0, prev: Math.max(0, cur - 1), next: Math.min(np - 1, cur + 1), last: np - 1}[b.dataset.nv]; sync(); });
+  q(d, "#toR").onclick = () => { q(d, "[name=toO][value=c]").checked = true; pv.fill("0"); touched.clear(); cur = 0; was = "c"; q(d, "#toT").value = "0"; sync(); };
+  q(d, "#toG").onclick = async () => { const f = await etaFirst("a"), rs = f.t[T] || []; if (rs.length) { rs.forEach(r => { const i = +r.PointNumber - 1; if (i >= 0 && i < np) pv[i] = String(+s.out(+r.Thickness).toPrecision(6)); }); q(d, "[name=toO][value=p]").checked = true; cur = Math.min(np - 1, Math.max(0, +rs[0].PointNumber - 1)); was = "c"; } sync(); };
   sync(); etaGreyOkApply(d, !n0.length);
   return d;
 }
@@ -14771,11 +14813,14 @@ Object.assign(etaAssignForms, {aThickness: etaShellThickness, aEdgeReleases: eta
 // selected corner joints, or point by point) in the Local or Global system, and the stiffness transform option.
 async function etaShellInsertion() {
   const T = "Area Assignments - Insertion Point", s = etaSmall(), n0 = etaShells(), c0 = etaCorners(n0[0] || "");
+  // Point-By-Point keeps the three offsets of each corner, stepped through with << < > >> (the Point Number box is
+  // greyed), as ETABS (Insertion Point 6 point by point.jpg); the points visited or typed are the ones written.
+  const np = Math.max(c0.length, 1), pv = [...Array(np)].map(() => ["0", "0", "0"]), touched = new Set(); let cur = 0;
   const d = dialog("Shell Assignment - Insertion Point", `${etaCss}<div class="etaF"><fieldset><legend>Cardinal Point</legend><div style="display:grid;grid-template-columns:1fr 210px;align-items:center"><span>Cardinal Point</span><select id="ipC">${opts(["Top", "Middle", "Bottom"], "Top")}</select></div></fieldset>
     <fieldset><legend>Joint Offset Options</legend><label><input type="radio" name="ipO" value="n" checked> No Joint Offsets - Delete Any Existing Joint Offsets</label>
       <label class="${n0.length ? "" : "dis"}"><input type="radio" name="ipO" value="c" ${n0.length ? "" : "disabled"}> Joint Offsets from Cardinal Point at Selected Point Objects that are Corner Points of Selected Shell Objects</label>
       <label class="${n0.length ? "" : "dis"}"><input type="radio" name="ipO" value="p" ${n0.length ? "" : "disabled"}> Joint Offsets Specified Point-By-Point from Cardinal Point</label>
-      <div id="ipPF" style="display:grid;grid-template-columns:1fr 200px;gap:6px;margin-left:34px;align-items:center"><span>Point Number</span><input id="ipN" style="width:100px"><span>Point Label;&nbsp; Point Unique Name</span><input id="ipL" readonly></div></fieldset>
+      <div id="ipPF" style="display:grid;grid-template-columns:1fr 95px auto;gap:6px;margin-left:34px;align-items:center"><span>Point Number</span><input id="ipN" disabled><span id="ipNv"><button data-nv="first">&lt;&lt;</button> <button data-nv="prev">&lt;</button> <button data-nv="next">&gt;</button> <button data-nv="last">&gt;&gt;</button></span><span>Point Label;&nbsp; Point Unique Name</span><input id="ipL" disabled style="grid-column:span 2"></div></fieldset>
     <fieldset id="ipSF"><legend>Offset Coordinate System&nbsp; (Applies to All Offset Joints)</legend><div style="display:grid;grid-template-columns:1fr 210px;align-items:center"><span>Coordinate System</span><select id="ipS">${opts(["Global", "Local"], "Local")}</select></div></fieldset>
     <fieldset id="ipXF"><legend>Joint Offsets</legend><div style="display:grid;grid-template-columns:1fr 100px 30px;gap:6px;align-items:center">${[1, 2, 3].map(i => `<span data-lab="${i}">Joint offset in shell object local ${i} direction</span><input id="ipX${i}" value="0"><span data-u="${i}">${s.unit}</span>`).join("")}</div></fieldset>
     <label><input type="checkbox" id="ipT" checked> Do not transform shell stiffness for offsets from centroid for non-P/T floors</label>
@@ -14783,21 +14828,26 @@ async function etaShellInsertion() {
     sapOkCloseApply(async d => {
       const n = etaShells(); if (!etaNeed(n, "shells")) return false;
       const o = q(d, "[name=ipO]:checked").value, cp = q(d, "#ipC").value, tr = q(d, "#ipT").checked ? "No" : "Yes", sys = q(d, "#ipS").value;
-      const off = [1, 2, 3].map(i => q(d, "#ipX" + i).value.trim()); if (off.some(v => v === "" || !isFinite(+v))) { formError(d, "Each joint offset is a number."); return false; }
-      const num = +q(d, "#ipN").value; if (o === "p" && !(Number.isInteger(num) && num >= 1)) { formError(d, "Give the point number, 1 for the shell's first corner."); return false; }
+      if (o === "p") { keep(); touched.add(cur); }
+      const off = [1, 2, 3].map(i => q(d, "#ipX" + i).value.trim()), bad = a => a.some(v => v === "" || !isFinite(+v));
+      if (o === "p" ? [...touched].some(i => bad(pv[i])) : bad(off)) { formError(d, "Each joint offset is a number."); return false; }
+      const at = i => o === "p" ? pv[i] : off;
       const p = o === "n" ? null : await sapObjRows(n);
       return sapSetEach("assign_shell_data", n, name => {
         const base = {CardinalPt: cp, Transform: tr};
         if (o === "n") return {[T]: cp === "Middle" && tr === "No" ? [] : [base]};
         const cs = etaCorners(name), rows = new Map((((p.by[name] || {})[T]) || []).filter(r => r.PointNumber).map(r => [String(r.PointNumber), {...r, ...base}]));
-        cs.forEach((lab, i) => { if (o === "c" ? etaPickedJoint(lab) : i + 1 === num) rows.set(String(i + 1), {...base, CoordSys: sys, PointNumber: String(i + 1), PointLabel: lab, Offset1: String(s.in(+off[0])), Offset2: String(s.in(+off[1])), Offset3: String(s.in(+off[2]))}); });
+        cs.forEach((lab, i) => { if (o === "c" ? etaPickedJoint(lab) : touched.has(i)) rows.set(String(i + 1), {...base, CoordSys: sys, PointNumber: String(i + 1), PointLabel: lab, Offset1: String(s.in(+at(i)[0])), Offset2: String(s.in(+at(i)[1])), Offset3: String(s.in(+at(i)[2]))}); });
         return {[T]: rows.size ? [...rows.values()] : [base]};
       });
     }), {width: 650});
+  let was = q(d, "[name=ipO]:checked").value;
+  const keep = () => { if (was === "p") pv[cur] = [1, 2, 3].map(i => q(d, "#ipX" + i).value.trim()); };
   const sync = () => {
     const o = q(d, "[name=ipO]:checked").value, offs = o !== "n";
-    q(d, "#ipN").disabled = o !== "p"; if (o === "p" && !q(d, "#ipN").value) q(d, "#ipN").value = "1"; if (o !== "p") q(d, "#ipN").value = "";
-    q(d, "#ipL").value = o === "p" && c0[+q(d, "#ipN").value - 1] ? c0[+q(d, "#ipN").value - 1] : "";
+    if (o === "p") [1, 2, 3].forEach(i => q(d, "#ipX" + i).value = pv[cur][i - 1]); else if (was === "p") [1, 2, 3].forEach(i => q(d, "#ipX" + i).value = "0");
+    q(d, "#ipNv").style.visibility = o === "p" ? "" : "hidden"; q(d, "#ipN").value = o === "p" ? String(cur + 1) : "";
+    q(d, "#ipL").value = o !== "p" ? "" : n0.length > 1 ? "Multiple" : c0[cur] || ""; was = o;
     // With No Joint Offsets ETABS greys both groups and leaves the Coordinate System and the offsets empty, with no unit
     // (Shell Insertion Point 1 (nothing selected).jpg, Insertion Point 3 selected.jpg, 5 corner offsets.jpg).
     q(d, "#ipS").disabled = !offs; [1, 2, 3].forEach(i => q(d, "#ipX" + i).disabled = !offs);
@@ -14806,9 +14856,11 @@ async function etaShellInsertion() {
     [1, 2, 3].forEach(i => q(d, `[data-u="${i}"]`).style.visibility = offs ? "" : "hidden");
     const g = q(d, "#ipS").value === "Global"; [1, 2, 3].forEach(i => q(d, `[data-lab="${i}"]`).textContent = g ? `Joint offset in global ${"XYZ"[i - 1]} direction` : `Joint offset in shell object local ${i} direction`);
   };
-  d.querySelectorAll("[name=ipO]").forEach(x => x.onchange = sync); q(d, "#ipN").oninput = sync; q(d, "#ipS").onchange = sync;
-  q(d, "#ipR").onclick = () => { q(d, "#ipC").value = "Top"; q(d, "[name=ipO][value=n]").checked = true; q(d, "#ipS").value = "Local"; [1, 2, 3].forEach(i => q(d, "#ipX" + i).value = "0"); q(d, "#ipT").checked = true; sync(); };
-  q(d, "#ipG").onclick = async () => { const f = await etaFirst("a"), rs = f.t[T] || [], r = rs.find(x => x.PointNumber) || rs[0]; if (r) { q(d, "#ipC").value = r.CardinalPt || "Top"; q(d, "#ipT").checked = !etaYes(r.Transform); if (r.PointNumber) { q(d, "[name=ipO][value=p]").checked = true; q(d, "#ipN").value = r.PointNumber; q(d, "#ipS").value = r.CoordSys || "Local"; [1, 2, 3].forEach(i => q(d, "#ipX" + i).value = String(+s.out(+(r["Offset" + i] || 0)).toPrecision(6))); } } sync(); };
+  d.querySelectorAll("[name=ipO]").forEach(x => x.onchange = () => { keep(); sync(); }); q(d, "#ipS").onchange = () => { keep(); sync(); };
+  [1, 2, 3].forEach(i => q(d, "#ipX" + i).oninput = () => { if (was === "p") { keep(); touched.add(cur); } });
+  d.querySelectorAll("#ipNv [data-nv]").forEach(b => b.onclick = () => { keep(); touched.add(cur); cur = {first: 0, prev: Math.max(0, cur - 1), next: Math.min(np - 1, cur + 1), last: np - 1}[b.dataset.nv]; sync(); });
+  q(d, "#ipR").onclick = () => { q(d, "#ipC").value = "Top"; q(d, "[name=ipO][value=n]").checked = true; q(d, "#ipS").value = "Local"; pv.forEach((_, i) => pv[i] = ["0", "0", "0"]); touched.clear(); cur = 0; was = "n"; [1, 2, 3].forEach(i => q(d, "#ipX" + i).value = "0"); q(d, "#ipT").checked = true; sync(); };
+  q(d, "#ipG").onclick = async () => { const f = await etaFirst("a"), rs = f.t[T] || [], r = rs.find(x => x.PointNumber) || rs[0]; if (r) { q(d, "#ipC").value = r.CardinalPt || "Top"; q(d, "#ipT").checked = !etaYes(r.Transform); if (r.PointNumber) { rs.filter(x => x.PointNumber).forEach(x => { const i = +x.PointNumber - 1; if (i >= 0 && i < np) pv[i] = [1, 2, 3].map(k => String(+s.out(+(x["Offset" + k] || 0)).toPrecision(6))); }); q(d, "[name=ipO][value=p]").checked = true; cur = Math.min(np - 1, Math.max(0, +r.PointNumber - 1)); was = "n"; q(d, "#ipS").value = r.CoordSys || "Local"; } } sync(); };
   sync(); etaGreyOkApply(d, !n0.length);
   return d;
 }
@@ -18566,8 +18618,9 @@ async function sdDefinedPick(go) {
 // Display > Moment-Curvature Curve, laid out as ETABS 23.2's "Moment Curvature Plot" (SD 124-127): the plot, Settings
 // (Axial Force, P (Tension Positive) and Angle), Show Table... and Done. ETABS works the curve out inside this form and
 // keeps it in no file or table (capture 2026-12-14, E7 FSec1), and its API gives no call for it, so the Engine shows no
-// values of its own: results come from the program (Ahmed chose "Ask ETABS when it is open", 2026-12-14). The note
-// under the plot says where ETABS shows the curve.
+// values of its own: results come from the program (Ahmed chose "Ask ETABS when it is open", 2026-12-14). The status
+// bar says where ETABS shows the curve: the form's own status line stays empty and Done sits under Show Table..., beside
+// Settings, as SD 124 pictures them (Ahmed 2026-12-15: every form identical).
 function sdMomentCurvatureForm(sd, u) {
   // In ETABS's display units, as pictured (SD 124, 125): Moment kip-ft, Axial Force kip, Curvature rad/in.
   const f = (u && u.f) || "kN", lu = (u && u.l) || "m", FL = etDU("moment").label, FU = etDU("force").label, CU = etDU("radLen").label;
@@ -18577,12 +18630,13 @@ function sdMomentCurvatureForm(sd, u) {
     <div style="display:grid;grid-template-columns:350px 1fr;gap:10px;margin-top:8px"><fieldset><legend>Settings</legend>
       <div style="display:grid;grid-template-columns:190px 90px 40px;gap:6px;align-items:center"><span>Axial Force, P&nbsp; (Tension Positive)</span><input id="mcP" type="number" value="0"><span>${esc(FU)}</span>
       <span>Angle</span><input id="mcA" type="number" value="0"><span>deg</span></div></fieldset>
-      <div style="display:flex;flex-direction:column;align-items:center;gap:8px;justify-content:center"><button id="mcT">Show Table...</button></div></div>`, [["Done"]], {width: 720});
+      <div style="display:flex;flex-direction:column;align-items:center;gap:8px;justify-content:center"><button id="mcT">Show Table...</button><button id="mcD" style="width:70px">Done</button></div></div>`, [], {width: 720});
+  q(d, "#mcD").onclick = () => d.close();
   const W = 660, H = 330, x0 = 70, y0 = 20, w = W - 110, h = H - 70;
   q(d, "#mcPl").innerHTML = `<rect x="${x0}" y="${y0}" width="${w}" height="${h}" fill="none" stroke="#999"/>` + [1, 2, 3, 4, 5, 6, 7, 8, 9].map(i => `<path d="M${x0 + i * w / 10} ${y0}V${y0 + h}" stroke="#e4e4e4"/>`).join("") + [1, 2, 3, 4, 5, 6, 7, 8, 9].map(i => `<path d="M${x0} ${y0 + i * h / 10}H${x0 + w}" stroke="#e4e4e4"/>`).join("")
     + `<text x="18" y="${y0 + h / 2}" font-size="12" transform="rotate(-90 18 ${y0 + h / 2})" text-anchor="middle">Moment (${esc(FL)})</text><text x="${x0 + w / 2}" y="${H - 12}" font-size="12" text-anchor="middle">Curvature (${esc(CU)})</text>`;
   const why = sd && sd.name ? sd.name + ": " : "";
-  q(d, "#mcS").textContent = why + progLabel(typeof program === "string" ? program : "etabs") + " works this curve out in its own Section Designer (Display > Moment-Curvature Curve) and gives it through no table or API call, so open it there; the Engine computes no results of its own.";
+  hmSay(why + progLabel(typeof program === "string" ? program : "etabs") + " works this curve out in its own Section Designer (Display > Moment-Curvature Curve) and gives it through no table or API call, so open it there; the Engine computes no results of its own.");
   // Moment Curvature Data as ETABS draws it (SD 32, SD 125, 126): the Excel and CSV buttons over the grid, the record bar
   // (|< < n of N > >|) under it, and no buttons of its own (it closes from its title bar). ETABS's title has a stray
   // quote mark (Moment Curvature Data"), kept as pictured.
@@ -18590,7 +18644,6 @@ function sdMomentCurvatureForm(sd, u) {
     const head = ["Point", `Moment ${FL}`, `Curvature ${CU}`];
     const t = dialog("Moment Curvature Data" + '"', `<div style="display:flex;gap:2px;margin:-4px 0 4px"><button id="mcX" title="XLS" style="padding:0 4px;font-size:10px">XLS</button><button id="mcC" title="CSV" style="padding:0 4px;font-size:10px">CSV</button></div>
       <table class="grid" style="width:100%"><tr><th></th><th>Point</th><th>Moment<br>${esc(FL)}</th><th>Curvature<br>${esc(CU)}</th></tr></table>
-      <p class="note">No points: ${esc(progLabel(typeof program === "string" ? program : "etabs"))} keeps this curve inside its own form.</p>
       <div style="display:flex;gap:4px;align-items:center;margin-top:4px"><button disabled>|&lt;</button><button disabled>&lt;</button><input value="0" disabled style="width:60px"><span>of 0</span><button disabled>&gt;</button><button disabled>&gt;|</button></div>`, [], {width: 420});
     q(t, "#mcX").onclick = () => etoDownload("Moment Curvature Data.xls", head.join("\t") + "\r\n", "application/vnd.ms-excel");
     q(t, "#mcC").onclick = () => etoDownload("Moment Curvature Data.csv", head.join(",") + "\r\n", "text/csv");
@@ -30243,6 +30296,9 @@ function hmSapMass(a, again) {
     ["Modify/Show Mass Source...", n => n && hmMassData(again, find(n), "change")],
     ["Delete Mass Source", n => n && hmRun("delete_definition", {kind: "mass_source", name: n}).then(j => j.ok && again())],
   ], n => hmMassData(again, find(n), "change"), `<fieldset style="margin:8px 0 0"><legend>Default Mass Source</legend><select id="msDef" style="width:100%">${opts(names, def)}</select></fieldset>`);
+  // ETABS 23.2 has Default Mass Source as its own group below Click to:, and OK and Cancel in a row centred under both
+  // columns (Define/MassSource 1 list.jpg).
+  if (program === "etabs") { const dm = q(d, "#msDef").closest("fieldset"); dm.style.cssText = "width:190px;margin:10px 0 0"; q(d, "#lfR").appendChild(dm); dfInto(d, ".db", true); }
   const list = q(d, "#hmList"), del = [...d.querySelectorAll("[data-a]")].find(b => /Delete/.test(b.textContent));
   const paint = () => del.disabled = !list.value || list.value === def; // SAP2000 greys Delete on the default
   list.onchange = paint; paint();
@@ -31549,32 +31605,40 @@ async function etDxfModel(path, kind) {
   const j = await hmPost({tool: "read_text_file", args: {path}}).catch(e => ({ok: false, error: String(e && e.message || e)}));
   if (!j || !j.ok || !j.result || typeof j.result.text !== "string") return hmSay(`${path} could not be read${j && j.error ? ": " + j.error : ""}.`, true);
   const dx = etDxfParse(j.result.text), defs = await hmDefs(), u = hmU(), plan = kind === "dxfFloor";
-  const systems = (defs && defs.grid_systems) || [((defs && defs.grid_system) || {}).name || "G1"], lens = ["in", "ft", "mm", "cm", "m"], lu = (u.l || "m").toLowerCase();
+  // As pictured (File/DXF Import - Floor Plan*.jpg, DXF Import - 3D Model*.jpg, ETABS 23.2 Ultimate 2026-12-14; Ahmed
+  // 2026-12-15: every form identical): Coord System lists the systems by name (CPM-GS, G1) at the model's own (G1); Story
+  // Level lists the stories without Base, top first; DXF File Units opens at mm and Ignore Lines Shorter Than at 1 in
+  // those units; Global Up Direction has X, Y, Z, -X, -Y, -Z. The property lists are by name (A-LatBm, A-LatCol,
+  // BM300x500 ... W10X100, W10X112, W10X12), Beam opening at the first beam-named section (A-LatBm), Column and Brace at
+  // the first column-named one (A-LatCol), Floor (Deck1) and Wall (Wall1) at their first.
+  const byName = a => [...a].sort((x, y) => { const p = String(x).toUpperCase(), r = String(y).toUpperCase(); return p < r ? -1 : p > r ? 1 : 0; });
+  const gs0 = (defs && defs.grid_systems) || [((defs && defs.grid_system) || {}).name || "G1"], systems = byName(gs0), lens = ["in", "ft", "mm", "cm", "m"], lu = (u.l || "m").toLowerCase();
   const base = (defs.base || {}), elev = new Map([[base.name || "Base", base.elevation || 0]]); let z = base.elevation || 0;
   (defs.stories || []).forEach(s => { z += Number(s.height) || 0; elev.set(s.name, z); });
-  const stories = [...elev.keys()].reverse(), fs = (defs.frame_sections || []).map(x => x.name || x), ss = defs.shell_sections || [];
-  const sh = k => ss.filter(x => !x.kind || x.kind === k).map(x => x.name || x), slabs = sh("slab").concat(sh("deck")).filter((v, i, a) => a.indexOf(v) === i), walls = sh("wall");
+  const stories = [...elev.keys()].reverse().filter(n => n !== (base.name || "Base")), fs = byName((defs.frame_sections || []).map(x => x.name || x)), ss = defs.shell_sections || [];
+  const sh = k => ss.filter(x => !x.kind || x.kind === k).map(x => x.name || x), slabs = byName(sh("slab").concat(sh("deck")).filter((v, i, a) => a.indexOf(v) === i)), walls = byName(sh("wall"));
+  const named = (list, re) => list.find(n => re.test(n)) || list[0];
   const box = (id, sel) => `<div id="${id}" style="height:64px;overflow-y:auto;border:1px solid #999;background:#fff">${dx.layers.map(l => `<label style="display:block"><input type="checkbox" value="${esc(l)}"${sel === l ? " checked" : ""}> ${esc(l)}</label>`).join("")}</div>`;
   const row = (label, id) => `<span>${label}</span>${box(id)}`;
-  const prop = (label, id, list) => `<span>${label}</span><select id="${id}">${opts(list, list[0])}</select>`;
-  const minDef = +(uLen[lu] / 1000).toPrecision(6);
-  const side = `<fieldset><div class="g2"><span>DXF File Units</span><select id="dmU">${opts(lens, lens.includes(lu) ? lu : "m")}</select></div></fieldset>`;
-  const up = `<fieldset><div class="g2"><span>Global Up Direction</span><select id="dmG">${opts(["X", "Y", "Z"], "Z")}</select></div></fieldset>`;
-  const ign = `<fieldset><div class="g2"><span>Ignore Lines Shorter Than</span><span><input id="dmM" type="number" step="any" value="${minDef}" style="width:70px"> ${esc(u.l || "m")}</span></div></fieldset>`;
+  const prop = (label, id, list, v) => `<span>${label}</span><select id="${id}">${opts(list, v || list[0])}</select>`;
+  const bmDef = named(fs, /Bm|Beam/i), colDef = named(fs, /Col/i);
+  const side = `<fieldset><div class="g2"><span>DXF File Units</span><select id="dmU">${opts(lens, "mm")}</select></div></fieldset>`;
+  const up = `<fieldset><div class="g2"><span>Global Up Direction</span><select id="dmG">${opts(["X", "Y", "Z", "-X", "-Y", "-Z"], "Z")}</select></div></fieldset>`;
+  const ign = `<fieldset><div class="g2"><span>Ignore Lines Shorter Than</span><span><input id="dmM" type="number" step="any" value="1" style="width:70px"> <span id="dmMU">mm</span></span></div></fieldset>`;
   const body = plan ? `<div style="display:grid;grid-template-columns:1fr 250px;gap:8px"><div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><fieldset><div class="g2"><b>Coord System</b><select id="dmS">${opts(systems, systems[0])}</select></div></fieldset>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><fieldset><div class="g2"><b>Coord System</b><select id="dmS">${opts(systems, gs0[0])}</select></div></fieldset>
         <fieldset><legend>Plan Location</legend><div class="g2"><span>Story Level</span><select id="dmL">${opts(stories, stories[0])}</select></div></fieldset></div>
       <fieldset><legend>Select Layers for Plan Items</legend><div style="display:grid;grid-template-columns:90px 1fr 130px 1fr;gap:6px">
         ${row("Joints", "dmJ")}${row("Layer A Strips", "dmSA")}${row("Beams", "dmB")}${row("Layer A Strip Widths", "dmWA")}${row("Columns", "dmC")}${row("Layer B Strips", "dmSB")}
         ${row("Areas", "dmA")}${row("Layer B Strip Widths", "dmWB")}${row("Openings", "dmO")}${row("Tendon Layouts", "dmT")}</div></fieldset></div>
-      <div>${side}${up}${ign}<fieldset><legend>Default Properties</legend><div class="g2">${prop("Beam Properties", "dmPB", fs)}${prop("Column Properties", "dmPC", fs)}${prop("Floor Properties", "dmPF", slabs)}</div></fieldset></div></div>`
+      <div>${side}${up}${ign}<fieldset><legend>Default Properties</legend><div class="g2">${prop("Beam Properties", "dmPB", fs, bmDef)}${prop("Column Properties", "dmPC", fs, colDef)}${prop("Floor Properties", "dmPF", slabs)}</div></fieldset></div></div>`
     : `<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
-      <fieldset><div class="g2"><b>Coord System</b><select id="dmS">${opts(systems, systems[0])}</select></div></fieldset>${side}
+      <fieldset><div class="g2"><b>Coord System</b><select id="dmS">${opts(systems, gs0[0])}</select></div></fieldset>${side}
       <fieldset><legend>Select Layers to Import</legend><select id="dmX" multiple size="9" style="width:100%">${dx.layers.map(l => `<option>${esc(l)}</option>`).join("")}</select></fieldset>
-      <fieldset><legend>Default Properties</legend><div class="g2">${prop("Beam Properties", "dmPB", fs)}${prop("Column Properties", "dmPC", fs)}${prop("Brace Properties", "dmPR", fs)}${prop("Floor Properties", "dmPF", slabs)}${prop("Wall Properties", "dmPW", walls)}</div></fieldset>
+      <fieldset><legend>Default Properties</legend><div class="g2">${prop("Beam Properties", "dmPB", fs, bmDef)}${prop("Column Properties", "dmPC", fs, colDef)}${prop("Brace Properties", "dmPR", fs, colDef)}${prop("Floor Properties", "dmPF", slabs)}${prop("Wall Properties", "dmPW", walls)}</div></fieldset>
       ${up}<span></span>${ign}</div>`;
   const d = dialog(plan ? "DXF Import - Floor Plan" : "DXF Import - 3D Model", body, [["OK", x => {
-    const ticked = id => [...x.querySelectorAll(`#${id} input:checked`)].map(i => i.value), k = (uLen[lu] || 1) / (uLen[q(x, "#dmU").value] || 1), min = +q(x, "#dmM").value || 0;
+    const ticked = id => [...x.querySelectorAll(`#${id} input:checked`)].map(i => i.value), k = (uLen[lu] || 1) / (uLen[q(x, "#dmU").value] || 1), min = (+q(x, "#dmM").value || 0) * k;
     if (q(x, "#dmG").value !== "Z") return formError(x, `Global Up Direction ${q(x, "#dmG").value}: the program's import with that direction was never saved, so the Engine does not import it yet.`), false;
     const beams = plan ? ticked("dmB") : [...q(x, "#dmX").selectedOptions].map(o => o.value), areas = plan ? ticked("dmA") : beams;
     if (plan) { const no = [["Joints", "dmJ"], ["Columns", "dmC"], ["Openings", "dmO"], ["Layer A Strips", "dmSA"], ["Layer A Strip Widths", "dmWA"], ["Layer B Strips", "dmSB"], ["Layer B Strip Widths", "dmWB"], ["Tendon Layouts", "dmT"]]
@@ -31588,6 +31652,8 @@ async function etDxfModel(path, kind) {
     if (!plan && q(x, "#dmPW").value) args.wall = q(x, "#dmPW").value;
     hmRun("add_dxf_model", args).then(r => r.ok ? (x.close(), hmSay(`Imported ${frames.length} lines and ${faces.length} areas from ${path.split(/[\\/]/).pop()}.`)) : formError(x, r.error));
     return false; }, true], ["Cancel"]], {width: plan ? 900 : 560});
+  // Ignore Lines Shorter Than is in the DXF File Units picked (1 mm as pictured); OK turns it into the model's units.
+  q(d, "#dmU").onchange = () => { q(d, "#dmMU").textContent = q(d, "#dmU").value; };
   return d;
 }
 async function etDxfGrids(path, system) {
