@@ -2718,7 +2718,10 @@ public static partial class EdbSave
             Do($"add hyperstatic case {name} of {baseCase}", e => e.AddHyperstaticCase(name, baseCase));
             return;
         }
-        if (d.InitialCase is not null) { No($"{what} starting from {d.InitialCase}"); return; }
+        // A nonlinear static case may start from another nonlinear static case (G5a-nl-chain, EdbEdits.CaseStart.cs).
+        var start = d.InitialCase;
+        if (start is not null && (d.Type != "Nonlinear Static" || start == name || now.LoadCases.FirstOrDefault(x => x.Name == start) is not { } from || AnalysisDefs.CaseType(from) != "Nonlinear Static"))
+        { No($"{what} starting from {start}"); return; }
         var patterns = d.Loads.Where(l => l.Kind == "pattern").Select(l => (l.Name, l.Factor)).ToList();
         var accels = d.Loads.Where(l => l.Kind == "accel").Select(l => (Direction: l.Name, Function: l.Function ?? "", Scale: l.Factor)).ToList();
         var firstModal = was.LoadCases.FirstOrDefault(x => AnalysisDefs.CaseType(x).StartsWith("Modal", StringComparison.Ordinal))?.Name;
@@ -2727,6 +2730,7 @@ public static partial class EdbSave
             case "Nonlinear Static":
                 if (accels.Count > 0 || patterns.Count == 0 || d.Geometric is not ("None" or "P-Delta")) { No($"{what} ({d.Geometric}, {accels.Count} accelerations)"); return; }
                 var pDelta = d.Geometric == "P-Delta";
+                if (start is not null) { Do($"add nonlinear static case {name}{(pDelta ? " with P-Delta" : "")} starting from {start}", e => e.AddNonlinearStaticCase(name, patterns, pDelta, start)); return; }
                 // Convert Combos to Nonlinear Cases (request 12, N01): the combination the file has now takes this case alone.
                 if (pDelta && now.Combos.FirstOrDefault(x => x.Lines.Where(l => l.Count > 0 && l[0] is "LOADCASE" or "LOADCOMBO").Select(l => string.Join(" ", l.Select(Norm))).SequenceEqual(["LOADCASE " + E2kText.Quote(name) + " SF 1"])) is { } converted)
                 {
