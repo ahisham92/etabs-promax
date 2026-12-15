@@ -423,6 +423,49 @@ static class DefineTablesTests
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
             Check(html.Contains("[\"Trapezoidal\", \"Sap Trapezoidal\"]") && html.Contains("[\"Steel Joist\", \"Sap Joist\"]") && html.Contains("dialog(\"Joist Properties - User\""), "the Add Frame Section Property buttons open SAP2000's Trapezoidal and Joist forms");
         });
+        yield return ("sap2000: Auto Selection Sections goes in as SAP2000's own rows (04 - Auto Select, then 01 - General Shape=Auto Select), the Engine analysing its Median section (pictured auto-select-list.jpg, P5 2026-12-14)", () =>
+        {
+            var link = Frame();
+            var m = link.Model;
+            m.Target = "sap2000";
+            const string steel = "CPM-STL";
+            PropertyDefs.SetMaterial(m, steel, null, "Steel", null, new Dictionary<string, double> { ["E"] = 2e8, ["WEIGHTPERVOLUME"] = 7.849, ["FY"] = 345000, ["FU"] = 450000 });
+            Run(link, "define_frame_shape", new { name = "P1", shape = "Steel Pipe", material = steel, dims = new Dictionary<string, double> { ["D"] = 0.1, ["TW"] = 0.005 } });
+            Run(link, "define_frame_shape", new { name = "P2", shape = "Steel Pipe", material = steel, dims = new Dictionary<string, double> { ["D"] = 0.2, ["TW"] = 0.005 } });
+            Run(link, "define_frame_shape", new { name = "P3", shape = "Steel Pipe", material = steel, dims = new Dictionary<string, double> { ["D"] = 0.3, ["TW"] = 0.005 } });
+            Refused(link, "define_table_rows", new { table = DefineTables.SapFrameGeneral, name = "AUTO1", rows = new[] { new Dictionary<string, object> { ["Shape"] = "Auto Select", ["AutoType"] = "Steel" } } }, "has no sections");
+            m = link.Model;
+            Run(link, "define_table_rows", new { table = DefineTables.SapAutoSelect, name = "AUTO1", rows = new[] { new Dictionary<string, object> { ["SectionName"] = "P3" }, new Dictionary<string, object> { ["SectionName"] = "P1" }, new Dictionary<string, object> { ["SectionName"] = "P2" } } });
+            Run(link, "define_table_rows", new { table = DefineTables.SapFrameGeneral, name = "AUTO1", rows = new[] { new Dictionary<string, object> { ["Shape"] = "Auto Select", ["AutoType"] = "Steel" } } });
+            var auto = m.FrameSections.Find(x => x.Name == "AUTO1");
+            Check(auto is not null && auto.Number("D") == 0.2, "the Engine's AUTO1 is the Median by area, P2: " + (auto is null ? "none" : string.Join(" ", auto.Lines.SelectMany(l => l))));
+            var text = CsiProMax.S2k.S2kWriter.Write(m, "a.s2k").Text;
+            Check(System.Text.RegularExpressions.Regex.IsMatch(text, @"SectionName=AUTO1\s+Shape=""Auto Select""\s+AutoType=Steel") && System.Text.RegularExpressions.Regex.IsMatch(text, @"ListName=AUTO1\s+SectionName=P3")
+                && text.Contains("FRAME SECTION PROPERTIES 04 - AUTO SELECT"), "the list goes to SAP2000 as its own rows: " + string.Join(" | ", text.Split('\n').Where(l => l.Contains("AUTO1"))));
+            Run(link, "define_table_rows", new { table = DefineTables.SapFrameGeneral, name = "AUTO1", rows = Array.Empty<object>() });
+            Check(!m.FrameSections.Exists(x => x.Name == "AUTO1") && !DefineTables.HasRow(m, DefineTables.SapAutoSelect, "AUTO1"), "Delete Property takes the list and its sections' rows away");
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            Check(html.Contains("[\"Auto Select List\", \"Auto\"]") && html.Contains("dialog(\"Auto Selection Sections\"") && html.Contains("dialog(\"SD Section Data\"") && !html.Contains("'disabled title=\"Not in the Engine yet\"'} style=\"display:flex"),
+                "Add Frame Section Property has Steel's Auto Select List button and every button open, with the Auto Selection Sections and SD Section Data forms");
+        });
+        yield return ("sap2000: a channel's Include Shear Center Offset in Analysis is a live tick box, written as IncludeSCAn (ticked Yes by default) and read back, ETABS not given it", () =>
+        {
+            var link = Frame();
+            var m = link.Model;
+            m.Target = "sap2000";
+            const string steel = "CPM-STL";
+            PropertyDefs.SetMaterial(m, steel, null, "Steel", null, new Dictionary<string, double> { ["E"] = 2e8, ["WEIGHTPERVOLUME"] = 7.849, ["FY"] = 345000, ["FU"] = 450000 });
+            var dims = new Dictionary<string, double> { ["D"] = 0.2, ["B"] = 0.05, ["TF"] = 0.01, ["TW"] = 0.006 };
+            Run(link, "define_frame_shape", new { name = "C1", shape = "Steel Channel", material = steel, dims });
+            Run(link, "define_frame_shape", new { name = "C2", shape = "Steel Channel", material = steel, dims, extras = new Dictionary<string, string> { ["IncludeSCAn"] = "No" } });
+            var text = CsiProMax.S2k.S2kWriter.Write(m, "a.s2k").Text;
+            Check(System.Text.RegularExpressions.Regex.IsMatch(text, @"SectionName=C1\s.*Shape=Channel.*IncludeSCAn=Yes") && System.Text.RegularExpressions.Regex.IsMatch(text, @"SectionName=C2\s.*Shape=Channel.*IncludeSCAn=No"), "ticked Yes, unticked No in the .s2k");
+            var back = CsiProMax.S2k.S2kReader.Read(string.Join("\n", text.Split('\n').Where(l => !l.StartsWith("$ "))), "Channel").Model;
+            Check(PropertyDefs.FrameExtras(back.FrameSections.First(x => x.Name == "C2")).GetValueOrDefault("IncludeSCAn") == "No" && !PropertyDefs.FrameExtras(back.FrameSections.First(x => x.Name == "C1")).ContainsKey("IncludeSCAn"), "read back unticked, and ticked as SAP2000's default");
+            Check(PropertyDefs.SapOnlyFrameFields.Contains("IncludeSCAn"), "ETABS's channel table is not given SAP2000's field");
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            Check(html.Contains("<input type=\"checkbox\" id=\"sSC\" ${extras.IncludeSCAn === \"No\" ? \"\" : \"checked\"}> Include Shear Center Offset in Analysis"), "the channel form's tick box is live");
+        });
         yield return ("sap2000: the Shell Section Layer Definition form's layers go into SAP2000's Area Section Property Layers with the layered shell", () =>
         {
             // SAP2000 26.3's Shell Section Layer Definition pictured 2026-11-27 (Area Sections 2b); field words from SAP2000's own table list.

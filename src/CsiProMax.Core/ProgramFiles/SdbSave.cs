@@ -1620,6 +1620,9 @@ public static partial class SdbSave
                 material = like is null ? S(r, "Material") : null;
                 like ??= wasFrameSections.Values.FirstOrDefault(o => S(o, "Shape") is "I/Wide Flange" or "Box/Tube" or "Pipe" && S(o, "FromFile") != "Yes");
             }
+            // A new channel unticked in Include Shear Center Offset in Analysis: a copied record's field 76 is not learnt for a
+            // new channel (P5 learnt it on an existing one only), so it is refused by name rather than written ticked.
+            if (shape == "Channel" && S(r, "IncludeSCAn") == "No") { No($"frame section {name} (a new channel with Include Shear Center Offset in Analysis unticked)"); continue; }
             if (like is not null && ShapeCode(shape) is { } code)
             {
                 var fields = ShapedFields(code, r);
