@@ -1431,7 +1431,9 @@ public static partial class EdbSave
                     e.NewLabel = lab; var made = newFrames[(lab, story)] = e.AddFrame(ji, jj, section); e.NewLabel = null;
                     NewFrameSpacing(e, made, beamSpacing);
                     if (beamAngle != 0) e.SetFrameAngle(made, beamAngle);
-                    if (beamCardinal is { } cp && e.CardinalPointOf(made) != (int)cp) e.SetDrawnCardinalPoint(made, (int)cp);
+                    // No CARDINALPT in the Engine is 10, centroid: a copied beam that had one drawn at 8 goes back (replicate after a
+                    // beam drawn in the same save, every-option rerun 2026-12-15).
+                    if ((int)(beamCardinal ?? 10) is var cp && e.CardinalPointOf(made) != cp) e.SetDrawnCardinalPoint(made, cp);
                     if (beamOffsets is var (oi, oj, rz)) e.SetEndOffsets(made, oi, oj, rz);
                 });
                 continue;
@@ -1458,7 +1460,7 @@ public static partial class EdbSave
                     var (a1, a2) = (End(pi), End(pj));
                     e.NewLabel = lab; var made = newFrames[(lab, story)] = e.AddFrame(a1, a2, section); e.NewLabel = null;
                     NewFrameSpacing(e, made, newSpacing);
-                    if (newCardinal is { } cp && e.CardinalPointOf(made) != (int)cp) e.SetDrawnCardinalPoint(made, (int)cp);
+                    if ((int)(newCardinal ?? 10) is var cp && e.CardinalPointOf(made) != cp) e.SetDrawnCardinalPoint(made, cp);
                     if (newOffsets is var (oi, oj, rz)) e.SetEndOffsets(made, oi, oj, rz);
                 });
                 continue;
