@@ -307,7 +307,7 @@ public static partial class EdbSave
         // The frame sections ETABS computed (an outline of their own): a section the program only defaults (ConcBm and
         // ConcCol of a new model, which have no outline and the program's rough values) is never copied.
         var fileModel = new Lazy<ProgramModel>(() => ProgramModel.Open(file));
-        var plan = Plan(before, planned, names, refused, edits, autos, name => EdbEdits.HasOutline(fileModel.Value, name));
+        var plan = Plan(before, planned, names with { Safe20 = file.Program.StartsWith("SAFE", StringComparison.Ordinal) && file.Version.Trim() == "19.16" }, refused, edits, autos, name => EdbEdits.HasOutline(fileModel.Value, name));
         refused.AddRange(AreaReshapes(before, planned, names));
         AssignRowSteps(before, planned, names, plan, edits, refused);
         // Analyze > Set Load Cases to Run: each case whose run flag changed (run-flags R01, R02; the every-command test on
@@ -830,7 +830,7 @@ public static partial class EdbSave
     /// and analysed. New beams and floors, their deletes, groups and slab properties came from its one-change saves.</summary>
     public static bool Safe20Writes(string what) => Safe20ProvenStep.IsMatch(what);
     static readonly System.Text.RegularExpressions.Regex Safe20ProvenStep = new(
-        @"^(add concrete |add frame section |section .+: rebar$|add load pattern |add (linear add|envelope|absolute add|SRSS) combination |add linear static case |add modal eigen case |add point spring |add area spring |add line spring |add tendon section |add slab property |add group |delete group |delete frame |delete area )"
+        @"^(add concrete |add frame section |section .+: rebar$|add load pattern |add (linear add|envelope|absolute add|SRSS) combination |add linear static case |add modal eigen case |add point spring |add area spring |add line spring |add tendon section |add slab property |add group |delete group |rename group |delete frame |delete area )"
         + @"|^joint .+: (pinned|fixed)$|: force in |^area .+: property |^frame .+: section |^area .+: -?[0-9][0-9.eE+-]* in |^frame .+: (-?[0-9][0-9.eE+-]*|(UNIFF|TRAPF) GRAV) in "
         + @"|^new beam .+ at .+: [^()]+( \(with its new joints\))?$|^new area .+ at .+: floor [^()]+ \(with its new corner joints\)$"
         + @"|^add strip |^strip .+: design overwrites \(|^move point .+, beam .+ relabelled |^move column .+ top at .+, now brace |^relabel [0-9]+ frames and [0-9]+ areas$|^remove the loads in pattern |^delete load (pattern|case) |^new frame .+: (release|modifiers) |^area .+: area spring |^joint .+: point spring |^(area|frame) .+: modifiers |^frame .+: release |^area .+: temperature |^delete combination |^slab property .+ thickness "
@@ -2345,6 +2345,32 @@ public static partial class EdbSave
                 {
                     var stiffness = new[] { "UX", "UY", "UZ", "RX", "RY", "RZ" }.Select(k => Number(w, k) ?? 0).ToList();
                     Do($"add point spring {name}", e => e.AddPointSpring(name, "first", stiffness)); takenLines.Add(text); break;
+                }
+            }
+        }
+        // A group renamed in SAFE 20.1's own file: one group only in the file and one only in the Engine with the very same member lines is renamed
+        // in place, its GUID, colour and members kept, as SAFE 20.1's own Group Definitions form did it (Ehab's
+        // group-rename-form.FDB, 2026-12-15), not taken off and made again as the table import did (group-rename.FDB).
+        {
+            var engineGroups = Lines(now).Keys.Where(l => l.StartsWith("GROUP ", StringComparison.Ordinal)).Select(E2kText.Tokenize).Where(t => t.Count >= 2).Select(t => t[1]).ToHashSet();
+            var fileOnly = lineDiffs.Where(d => d.StartsWith("only in the file: GROUP ", StringComparison.Ordinal)).Select(d => (Text: d, Words: E2kText.Tokenize(d["only in the file: ".Length..]))).ToList();
+            var goneGroups = fileOnly.Where(x => x.Words.Count == 2 && !engineGroups.Contains(x.Words[1])).ToList();
+            var newGroups = engineOnly.Where(x => x.Words.Count == 2 && x.Words[0] == "GROUP" && !FileHas("GROUP", x.Words[1])).ToList();
+            HashSet<string> Members(IEnumerable<(string Text, List<string> Words)> lines, string g) =>
+                lines.Where(x => x.Words.Count > 2 && x.Words[0] == "GROUP" && x.Words[1] == g).Select(x => string.Join(" ", x.Words.Skip(2))).ToHashSet();
+            if (names.Safe20 && goneGroups.Count == 1 && newGroups.Count == 1)
+            {
+                var (old, made) = (goneGroups[0].Words[1], newGroups[0].Words[1]);
+                var (had, has) = (Members(fileOnly, old), Members(engineOnly, made));
+                if (had.SetEquals(has))
+                {
+                    var (from, to) = (Uq(old), Uq(made));
+                    Do($"rename group {from} to {to}", e => e.RenameGroup(from, to));
+                    takenLines.Add(goneGroups[0].Text); takenLines.Add(newGroups[0].Text);
+                    takenLines.UnionWith(fileOnly.Where(x => x.Words.Count > 2 && x.Words[1] == old).Select(x => x.Text));
+                    takenLines.UnionWith(engineOnly.Where(x => x.Words.Count > 2 && x.Words[0] == "GROUP" && x.Words[1] == made).Select(x => x.Text));
+                    engineOnly.RemoveAll(x => x.Words.Count >= 2 && x.Words[0] == "GROUP" && x.Words[1] == made);
+                    lineDiffs.RemoveAll(d => d.StartsWith("only in the file: GROUP ", StringComparison.Ordinal) && E2kText.Tokenize(d["only in the file: ".Length..]) is { Count: >= 2 } t && t[1] == old);
                 }
             }
         }

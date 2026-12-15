@@ -2,7 +2,7 @@ namespace CsiProMax.ProgramFiles;
 
 /// <summary>A group deleted from SAFE 20.1's own file, as SAFE 20.1 deleted PunchingCheck from its RC-PN example
 /// (GroupDef.Delete, Ehab's group-delete.FDB, branch ehab/safe20-own-saves, 2026-12-14; he handed group deletes to us on
-/// issue 784).</summary>
+/// issue 784). A group renamed comes from his window save group-rename-form.FDB (Define > Group Definitions, 2026-12-15).</summary>
 public sealed partial class EdbEdits
 {
     /// <summary>
@@ -22,6 +22,36 @@ public sealed partial class EdbEdits
         groups.Remove(group);
         foreach (var g in groups) g.Items![45].Number = groups.Count;
         Changed();
+    }
+
+    /// <summary>
+    /// Renames a group in place, as SAFE 20.1's own Define > Group Definitions did when Ehab renamed PunchingCheck CPM-GR
+    /// (group-rename-form.FDB, 2026-12-15): the Name field of its section 7 record alone changed; its GUID, colour, design
+    /// switches and 16 joints and 16 frames were kept. A group whose old name is also written anywhere else in the file
+    /// (where something may call it by name) is refused by name, as are the group of everything, a name taken, and any
+    /// file other than SAFE 20.1's.
+    /// </summary>
+    public void RenameGroup(string from, string to)
+    {
+        if (!IsSafe20) throw Refused($"renaming group {from}: group renames are written only into SAFE 20.1's own file yet");
+        var groups = List(GroupsSection, 0, "groups");
+        var group = groups.FirstOrDefault(g => g.Field("Name")?.Text == from) ?? throw new InvalidDataException($"The model has no group {from}.");
+        if (!Is(group, "Group", 5)) throw Refused($"renaming group {from}, a group record of another format than SAFE 20.1's 5");
+        if (group.Field("IsAll")?.Number == 1) throw Refused($"renaming group {from}, the group of everything");
+        if (string.IsNullOrWhiteSpace(to) || groups.Any(g => string.Equals(g.Field("Name")?.Text, to, StringComparison.OrdinalIgnoreCase)))
+            throw Refused($"renaming group {from} to {to}: that name is empty or another group has it");
+        var name = group.Field("Name")!;
+        for (var s = 1; s <= Model.SectionCount; s++)
+            if (Texts(Model.Section(s)).Any(v => !ReferenceEquals(v, name) && v.Text == from))
+                throw Refused($"renaming group {from}: its name is also written in section {s} of the file (no save shows what a rename does there)");
+        SetText(name, to);
+        Changed();
+    }
+
+    static IEnumerable<Value> Texts(Value v)
+    {
+        if (v.Items is { } items) { foreach (var i in items) foreach (var t in Texts(i)) yield return t; }
+        else if (v.Text is not null) yield return v;
     }
 
     /// <summary>

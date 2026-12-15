@@ -67,6 +67,8 @@ public static partial class EdbModel
     {
         /// <summary>The file's default design combinations (Is Auto, field 48), which ETABS's .e2k leaves out (K06).</summary>
         public HashSet<string> AutoCombos { get; init; } = [];
+        /// <summary>The file is SAFE 20.1's own (format 19.16): steps proven on its saves only, such as a group renamed in place.</summary>
+        public bool Safe20 { get; init; }
     }
 
     /// <summary>The text file of the file's model, with the unique names of its objects.</summary>
