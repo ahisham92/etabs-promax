@@ -4237,7 +4237,7 @@ public sealed partial class EdbEdits
     }
 
     /// <summary>The CurveData type numbers ETABS 23.2 saves (F1 circular 1; G06a multilinear 2, G06b spline 4 with tension 0).</summary>
-    public static readonly Dictionary<string, int> CurveTypes = new() { ["Circular Curve"] = 1, ["Multilinear Curve"] = 2, ["Spline Curve"] = 4 };
+    public static readonly Dictionary<string, int> CurveTypes = new() { ["Circular Curve"] = 1, ["Multilinear Curve"] = 2, ["Bezier Curve"] = 3, ["Spline Curve"] = 4 };
 
     double[][] FrameCurveEnds(string frame)
     {
@@ -4255,7 +4255,8 @@ public sealed partial class EdbEdits
         var curve = f[FCurve];
         if (!Is(curve, "CurveData", 1) || curve.Items![0].Number != 0 || curve.Items[3].Number != 2 || curve.Items[4].Items?.Count != 2)
             throw Refused($"a curve on frame {frame}, which is not a straight frame of two points");
-        if (type is not (1 or 2 or 4) || points.Count < 3 || type == 1 && points.Count != 3) throw Refused($"a curve of type {type} through {points.Count} points on frame {frame}");
+        // A Bezier curve (type 3): I, two control points, J (G06c, 2026-12-14); a longer one is not seen.
+        if (type is not (1 or 2 or 3 or 4) || points.Count < 3 || type == 1 && points.Count != 3 || type == 3 && points.Count != 4) throw Refused($"a curve of type {type} through {points.Count} points on frame {frame}");
         PutCurve(curve, type, points);
         Changed();
     }

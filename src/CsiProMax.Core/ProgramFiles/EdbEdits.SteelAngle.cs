@@ -13,17 +13,25 @@ namespace CsiProMax.ProgramFiles;
 /// - fields 27 and 28 the centroid's offset from the box centre, fields 29 and 30 the plastic (equal-area) axis's offset
 ///   (V01 0.0404999476, ETABS finds it by iteration; the closed form gives 0.0405);
 /// - the torsion constant by ETABS's own mesh (MeshTorsion, as for the steel I): 6.2159600645e-8, V01 6.2159600645e-8;
-/// - the shear areas by the shear-flow formula: within 0.002% of ETABS on V01, up to 1.5% below it with unequal legs
-///   (V04-V06; ETABS's own method is not known, as for the steel I);
+/// - the shear areas by ETABS's strips (StripShearArea, as for the steel I): As2 equal to ETABS on most of SWEEP2's
+///   angles (AN01-AN20, 2026-12-15) but 9e-6 off on AN01 and 6e-3 off on V06's CPM-ANG5, As3 within 6e-5 only;
 /// - the warping constant (field 68) tmin^3/36 ((d - tf/2)^3 + (b - tw/2)^3), with the thinner leg's thickness for both
 ///   legs as ETABS does, exact to V01 and V04-V06;
-/// - fields 31 and 32 as the thin-wall shear centre at the legs' crossing (0.3-2.6% from ETABS's own, V01-V06).
+/// - fields 31 and 32 the shear centre as ETABS works it out (AngleShearCentre): each leg a rectangle to the other leg's
+///   mid-thickness, the centre the weighted mean of the legs' mid-lines, weighted by each leg's own inertia about the
+///   other axis; equal to ETABS on AN01-AN20 and V01-V06 to the last bit or one.
 /// Unequal legs and thicknesses (every-button test 2026-12-06, request V2, README-21-V2.txt): field 12 is the vertical
 /// leg d, 13 the horizontal leg b, 14 and 18 tf (the horizontal leg's thickness), 15 and 16 tw (the vertical leg's).
 /// Like AddSteelSection, the outline and bars are left for ETABS to draw again.
+/// Refused by name in the save plan since Ahmed 2026-12-14 22:48 UTC (every gap accepted earlier as "not exact" must be
+/// identical): the shear areas are not yet ETABS's own, so EdbSave does not call AddSteelAngle (AngleRefusal);
+/// an angle ETABS wrote itself is read and kept unchanged.
 /// </summary>
 public sealed partial class EdbEdits
 {
+    /// <summary>Why the Engine does not write a new steel angle: the refusal's own words (EdbSave.cs, the tests).</summary>
+    public const string AngleRefusal = "ETABS's shear areas for an angle are not known exactly"; // ETABS itself
+
     /// <summary>Adds a steel angle with a vertical leg d of thickness tw and a horizontal leg b of thickness tf, in a steel material.</summary>
     public void AddSteelAngle(string name, string like, string material, double d, double b, double tf, double tw)
     {
@@ -58,15 +66,15 @@ public sealed partial class EdbEdits
         var z33 = PlasticBands([(0, tf, b), (tf, d, tw)], py);
         var z22 = PlasticBands([(0, tw, d), (tw, b, tf)], px);
         var j = MeshTorsion([0, tw, b], [0, tf, d], (x, y) => x <= tw || y <= tf, area);
-        var as2 = ShearFlowAreaFrom(d, i33, cy, y => y < tf ? b : tw);
-        var as3 = ShearFlowAreaFrom(b, i22, cx, x => x < tw ? d : tf);
+        var as2 = StripShearArea(i33, [(0, tf, b), (tf, d, tw)]);   // not ETABS's on every angle (AN01, V06)
+        var as3 = StripShearArea(i22, [(0, tw, d), (tw, b, tf)]);   // within 6e-5 of ETABS only
+        var (f31, f32) = AngleShearCentre(d, b, tf, tw);
         var (mean, half) = ((i33 + i22) / 2, Math.Sqrt(Sq((i33 - i22) / 2) + i23 * i23));
         // V01 -45, V04 -66.019 (d 0.15, b 0.1), V06 ANG5 with b > d: the major axis's angle less 90 degrees.
         var angle = Math.Atan2(2 * i23, i33 - i22) * 90 / Math.PI - 90;
-        // Fields 31 and 32: the thin-wall shear centre at the legs' crossing; ETABS's own value is 0.3-2.6% inside it (V01-V06).
         var values = new (int, double)[]
         {
-            (27, b / 2 - cx), (28, -(d / 2 - cy)), (29, b / 2 - px), (30, -(d / 2 - py)), (31, b / 2 - tw / 2), (32, -(d / 2 - tf / 2)),
+            (27, b / 2 - cx), (28, -(d / 2 - cy)), (29, b / 2 - px), (30, -(d / 2 - py)), (31, f31), (32, f32),
             (33, area), (34, area), (35, j), (36, i33), (37, i22), (38, i23), (39, as2), (40, as3),
             (41, i33 / (d - cy)), (42, i33 / cy), (43, i22 / cx), (44, i22 / (b - cx)),
             (45, z33), (46, z22), (47, Math.Sqrt(i33 / area)), (48, Math.Sqrt(i22 / area)), (50, mean + half), (51, mean - half),
@@ -91,21 +99,18 @@ public sealed partial class EdbEdits
         return bands.Sum(b => b.Width * (F(b.To - axis) - F(b.From - axis)));
     }
 
-    /// <summary>Shear area by the shear-flow formula for a section of width width(s) from 0 to length, with its centroid at
-    /// centroid (an unsymmetric section such as an angle): As = I^2 / integral of Q^2 / t.</summary>
-    static double ShearFlowAreaFrom(double length, double inertia, double centroid, Func<double, double> width)
+    /// <summary>Fields 31 and 32 of an angle (vertical leg d thick tw, horizontal leg b thick tf) as ETABS 23.2 writes them,
+    /// the shear centre's offset from the box centre. Each leg is a rectangle reaching to the other leg's mid-thickness
+    /// (lengths d - tf/2 and b - tw/2); along x the centre is the mean of the legs' mid-lines (tw/2 and (b + tw/2)/2)
+    /// weighted by each leg's inertia about x, along y the mean of theirs (tf/2 and (d + tf/2)/2) weighted by each leg's
+    /// inertia about y. SWEEP2 AN01-AN20 (mm) and V01-V06 (m) to the last bit or one.</summary>
+    public static (double F31, double F32) AngleShearCentre(double d, double b, double tf, double tw)
     {
-        const int n = 200000;
-        var h = length / n;
-        var q = new double[n + 1];
-        for (var i = n - 1; i >= 0; i--)
-        {
-            double s0 = i * h, s1 = s0 + h;
-            q[i] = q[i + 1] + (width(s0) * (s0 - centroid) + width(s1) * (s1 - centroid)) / 2 * h;
-        }
-        var energy = 0.0;
-        for (var i = 0; i < n; i++)
-            energy += (q[i] * q[i] / width(i * h) + q[i + 1] * q[i + 1] / width((i + 1) * h)) / 2 * h;
-        return inertia * inertia / energy;
+        double lv = d - tf / 2, lh = b - tw / 2;
+        double wv = tw * lv * lv * lv / 12, wh = lh * tf * tf * tf / 12;
+        var sx = (wv * tw / 2 + wh * (b + tw / 2) / 2) / (wv + wh);
+        double wv2 = lv * tw * tw * tw / 12, wh2 = tf * lh * lh * lh / 12;
+        var sy = (wh2 * tf / 2 + wv2 * (d + tf / 2) / 2) / (wv2 + wh2);
+        return (b / 2 - sx, sy - d / 2);
     }
 }

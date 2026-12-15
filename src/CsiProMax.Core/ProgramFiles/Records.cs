@@ -186,6 +186,44 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 output.Add(new Value { Kind = f.Kind, Name = f.Name, Class = guid, Format = format, Items = fields });
                 return at;
             }
+            case Kind.FirstOfList:
+            {
+                var flag = Flag(at, end, "list");
+                if (flag == 0) { output.Add(new Value { Kind = f.Kind, Name = f.Name }); return at + 1; }
+                Need(at + 1, 4, end);
+                var count = Int(at + 1);
+                at += 5;
+                if (count < 0 || count > Math.Min(MaxCount, end - at))
+                    throw new InvalidDataException($"A list at byte {at:N0} says it holds {count} items; its layout is not right.");
+                var items = new List<Value>();
+                if (count > 0)
+                {
+                    if (Single(f.Items!)) at = Read(f.Items![0], at, items, end);
+                    else
+                    {
+                        var group = new List<Value>();
+                        foreach (var inner in f.Items!) at = Read(inner, at, group, end);
+                        items.Add(new Value { Kind = Kind.Group, Items = group });
+                    }
+                }
+                output.Add(new Value { Kind = f.Kind, Name = f.Name, Items = items, Rows = 1, Columns = count });
+                return at;
+            }
+            case Kind.RestOfList:
+            {
+                // The rest of the F(...) list read last in this record: its count less the one item read there.
+                var first = output.LastOrDefault(v => v.Kind == Kind.FirstOfList) ?? throw new InvalidDataException("An E(...) with no F(...) before it in its record.");
+                var rest = first.Items is null ? 0 : Math.Max(0, first.Columns - 1);
+                var items = new List<Value>(rest);
+                for (var k = 0; k < rest; k++)
+                {
+                    var group = new List<Value>();
+                    foreach (var inner in f.Items!) at = Read(inner, at, group, end);
+                    items.Add(new Value { Kind = Kind.Group, Items = group });
+                }
+                output.Add(new Value { Kind = f.Kind, Name = f.Name, Items = items });
+                return at;
+            }
             case Kind.Tail:
             {
                 if (at >= end) { output.Add(new Value { Kind = f.Kind, Name = f.Name }); return at; }
@@ -385,6 +423,16 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 foreach (var v in value.Items!) Write(v, output);
                 return;
             }
+            case Kind.FirstOfList:
+                if (value.Items is null) { output.WriteByte(0); return; }
+                if (value.Items.Count != (value.Columns > 0 ? 1 : 0)) throw new InvalidDataException($"A list of {value.Columns} written with its first item only holds {value.Items.Count}.");
+                output.WriteByte(1);
+                BinaryPrimitives.WriteInt32LittleEndian(buffer, value.Columns); output.Write(buffer[..4]);
+                foreach (var v in value.Items) Write(v, output);
+                return;
+            case Kind.RestOfList:
+                foreach (var v in value.Items!) Write(v, output);
+                return;
             case Kind.Tail:
                 if (value.Items is not null) foreach (var v in value.Items) Write(v, output);
                 return;

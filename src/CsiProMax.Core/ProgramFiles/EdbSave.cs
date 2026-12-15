@@ -116,6 +116,7 @@ public static partial class EdbSave
         RowPatterns(target);
         HingesInFile(file, before, target);
         LoadSetLines(target);
+        var wallReverses = WallReverses(file, before, target, names); // Reverse Wall Local 3 Axis (G03, E6)
         refused.AddRange(TableRowRefusals(before, target));
         refused.AddRange(GeometryRefusals(before, target));
         // Joint constraints and moving loads are SAP2000's own (kept while the model was made for it): no ETABS input.
@@ -228,6 +229,9 @@ public static partial class EdbSave
                 before = WithTables(E2kReader.Read(movedText), before);
             }
         }
+        // A story's joint moved with the wall corner, beams and column top on it (G02b, ETABS 23.2 Ultimate 2026-12-14).
+        var storyJointMoves = new List<StoryJointMove>();
+        if (!file.Program.StartsWith("SAFE", StringComparison.Ordinal)) (before, storyJointMoves) = StoryJointMoves(before, planned, names);
         // Beams reversed (reverse_frames, Edit > Edit Frames > Reverse Frame Connectivity): the file's own model is read as
         // after the reverse, and the reverses go first (EdbEdits.ReverseFrame, ETABS 23.2's saves X01 and X02).
         var reverses = Reverses(file, before, planned, names, refused);
@@ -314,7 +318,7 @@ public static partial class EdbSave
         // A beam overwrite's LLRF into the frame's design record (edits3 184).
         FrameRowPlan(planned, file, names, plan, edits);
         PanelEdgePlan(before, planned, file, names, plan, edits, refused);
-        NotesPlan(planned, file, plan, edits);
+        NotesPlan(planned, file, plan, edits, refused);
         SpandrelMultistoryPlan(before, target, plan, edits);
         if (lineLabels.Count + areaLabels.Count > 0) { plan.Insert(0, ($"relabel {lineLabels.Count} frames and {areaLabels.Count} areas", e => e.RenameLabels(lineLabels, areaLabels))); edits.Insert(0, $"relabel {lineLabels.Count} frames and {areaLabels.Count} areas"); }
         // The renames go last: every other step names the stories as the file still does (a story renamed and given
@@ -332,6 +336,13 @@ public static partial class EdbSave
             var what = $"move point {from} to {N(x)} {N(y)} as {to}, beam {beam} relabelled {newBeam}";
             Action<EdbEdits> move = e => { e.Safe20MovePoint(from, to, x, y); e.RenameLabels(new Dictionary<string, string> { [beam] = newBeam }, new Dictionary<string, string>()); };
             plan.Insert(0, (what, move));
+            edits.Insert(0, what);
+        }
+        foreach (var m in Enumerable.Reverse(storyJointMoves))
+        {
+            var what = $"move joint {m.From} at {m.Story} to {N(m.X)} {N(m.Y)} as point {m.To} with {string.Join(", ", m.Frames.Select(f => f.Key + " -> " + f.Value).Concat(m.Walls))}";
+            var labels = m.Frames.ToDictionary(f => names.Frames[(f.Value, m.Story)], f => f.Value);
+            plan.Insert(0, (what, e => e.MoveStoryJoint(m.Joint, m.X, m.Y, m.To, labels, m.Walls[0])));
             edits.Insert(0, what);
         }
         foreach (var (label, end, point, stories) in Enumerable.Reverse(endMoves))
@@ -360,6 +371,7 @@ public static partial class EdbSave
             plan.Insert(0, (what, e => { e.NewLabel = r.To; e.ReverseFrame(unique); e.NewLabel = null; }));
             edits.Insert(0, what);
         }
+        WallReversePlan(wallReverses, plan, edits);
         if (lineStandIns.Count + areaStandIns.Count > 0)
         {
             var (ls, ars) = (lineStandIns.ToDictionary(x => x.Value, x => x.Key), areaStandIns.ToDictionary(x => x.Value, x => x.Key));
@@ -406,6 +418,7 @@ public static partial class EdbSave
             }
         }
         if (refused.Count > 0) return new Result(false, edits, refused);
+        WallReverseLabels(wallReverses, target);
         var bytes = model.Write();
 
         // The proof: the written file, read back, is the Engine's model.
@@ -1084,16 +1097,17 @@ public static partial class EdbSave
                 continue;
             }
             // A steel angle (EdbEdits.AddSteelAngle, V01 and V04-V06 of the big test; every-button test 2026-12-06, CPM-ANGLE),
-            // on the same copy as a steel I, equal or unequal legs and thicknesses.
+            // on the same copy as a steel I, equal or unequal legs and thicknesses: refused by name since Ahmed 2026-12-14.
             if (f.Shape == "Steel Angle" && (was.FrameSections.LastOrDefault(Rect) ?? was.FrameSections.LastOrDefault()) is { } angleLike)
             {
                 if (f.Number("D") is not { } ad || f.Number("B") is not { } ab || f.Number("TF") is not { } atf || f.Number("TW") is not { } atw) { No($"frame section {f.Name} ({f.Shape})"); continue; }
-                var amods = FrameModifiers(f.Lines);
-                Do($"add {f.Shape} {f.Name}", e => { e.AddSteelAngle(f.Name, angleLike.Name, f.Material, ad, ab, atf, atw); e.SetFrameSectionModifiers(f.Name, amods); });
+                // Refused by name (Ahmed 2026-12-14 22:48 UTC: every gap accepted as "not exact" must be identical): the shear
+                // areas (up to 1.5% off) and shear centre (0.3-2.6% off) are not ETABS's own (EdbEdits.AngleRefusal).
+                refused.Add($"frame section {f.Name}: {EdbEdits.AngleRefusal} ({N(ad)} x {N(ab)} x {N(atf)} x {N(atw)}, {angleLike.Name})");
                 continue;
             }
             // A steel I with equal flanges or a steel pipe, built on a copy of the last frame section of the file
-            // (EdbEdits.AddSteelSection; shear areas accepted not ETABS's own, Ahmed 2026-12-06 06:58 UTC).
+            // (EdbEdits.AddSteelSection), now refused by name: Ahmed 2026-12-14 22:48 UTC withdrew the gap accepted 2026-12-06.
             if (f.Shape is "Steel I/Wide Flange" or "Steel Pipe" && (was.FrameSections.LastOrDefault(Rect) ?? was.FrameSections.LastOrDefault()) is { } anyLike)
             {
                 var sp = f.Shape == "Steel Pipe";
@@ -1103,7 +1117,8 @@ public static partial class EdbSave
                 var unequal = !sp && (f.Get("BB") is not null || f.Get("TFB") is not null);
                 if (sd is not { } dd || sb is not { } bb || stw is not { } tww || double.IsNaN(stf) || unequal) { No($"frame section {f.Name} ({f.Shape})"); continue; }
                 var smods = FrameModifiers(f.Lines);
-                Do($"add {f.Shape} {f.Name}", e => { e.AddSteelSection(f.Name, anyLike.Name, f.Material, sp, dd, bb, stf, tww); e.SetFrameSectionModifiers(f.Name, smods); });
+                // Refused by name: ETABS's shear areas (I) and torsion constant (pipe) are not known exactly (Ahmed 2026-12-14).
+                refused.Add($"frame section {f.Name}: {(sp ? EdbEdits.PipeTorsionRefusal : EdbEdits.SteelIShearRefusal)}");
                 continue;
             }
             // From a rectangle of the same material and the same kind of rebar (beam or column), so the copy's other values are
@@ -1127,20 +1142,16 @@ public static partial class EdbSave
                 otherMaterial = like is null;
                 like ??= columns.LastOrDefault();
             }
-            // A concrete trapezoid (Ahmed 2026-12-05: accepted with the torsion constant not ETABS's own, EdbEdits.AddTrapezoidSection),
+            // A concrete trapezoid (accepted 2026-12-05 with J not ETABS's own; refused by name since Ahmed 2026-12-14),
             // from a column rectangle with bars, of the same material where the file has one.
             if (f.Shape.Equals("Concrete Trapezoid", StringComparison.OrdinalIgnoreCase) && f.Number("D") is { } td && f.Number("B") is { } tb && f.Number("BB") is { } tbb)
             {
                 var columns = was.FrameSections.Where(w => Rect(w) && DefineTables.Rebar(was, w.Name)?.GetValueOrDefault("TYPE") == "Column").ToList();
                 var column = columns.LastOrDefault(w => w.Material == f.Material) ?? columns.LastOrDefault();
                 if (column is null) { No($"frame section {f.Name} (a trapezoid, and the file has no concrete column rectangle to copy)"); continue; }
-                var (tmods, tother) = (FrameModifiers(f.Lines), column.Material != f.Material);
-                Do($"add trapezoid {f.Name} {N(td)} x {N(tb)} x {N(tbb)}", e =>
-                {
-                    e.AddTrapezoidSection(f.Name, column.Name, td, tb, tbb);
-                    if (tother) e.SetSectionMaterial(f.Name, f.Material, frame: true);
-                    e.SetFrameSectionModifiers(f.Name, tmods);
-                });
+                // Refused by name (Ahmed 2026-12-14 22:48 UTC: every gap accepted as "not exact" must be identical): J (8e-5
+                // off on K04, 4e-3 with a wider bottom) and As3 (up to 0.27%) are not ETABS's own (EdbEdits.TrapezoidRefusal).
+                refused.Add($"frame section {f.Name}: {EdbEdits.TrapezoidRefusal} ({N(td)} x {N(tb)} x {N(tbb)}, {column.Name})");
                 continue;
             }
             if (!Rect(f) || like is null || f.Number("D") is not { } d || f.Number("B") is not { } b) { No($"frame section {f.Name} ({f.Shape})"); continue; }

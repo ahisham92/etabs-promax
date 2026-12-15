@@ -34,6 +34,7 @@ static class EdbRefGeometryTests
     {
         // The link objects against tonight's saves (CPM_TONIGHT), run with these.
         foreach (var t in EdbLinkObjectsTests.All()) yield return t;
+        foreach (var t in EdbLinkMovesTests.All()) yield return t;
         yield return ("EDB edits: a developed elevation of two points is A36's record; added, moved and deleted, the list goes with the last", () =>
         {
             var m = Open(EdbEditsTests.Model());

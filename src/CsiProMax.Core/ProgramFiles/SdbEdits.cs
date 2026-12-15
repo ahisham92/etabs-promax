@@ -157,7 +157,8 @@ public sealed partial class SdbEdits
         foreach (var m in List("Materials"))
         {
             if (m.Field("Type")?.Number is not (6 or 7) || m.Field("Temperatures")?.Items is not { } temps) continue;
-            foreach (var t in temps)
+            // A temperature-dependent material's other temperatures, each in its own block (P4 save, 2026-12-14).
+            foreach (var t in temps.Concat((m.Field("MoreTemperatures")?.Items ?? []).Select(b => b.Field("MT")!)))
                 foreach (var (field, from) in new[] { ("E", 1), ("A", 1), ("G", 0), ("U", 0) })
                     if (t.Field(field)?.Items is { Count: >= 3 } list)
                         for (var i = from; i < 3; i++) SetDouble(list[i], 0);
@@ -560,7 +561,7 @@ public sealed partial class SdbEdits
         m.Field("Color")!.Number = color;
         SetText(m.Field("Grade")!, grade);
         var temps = m.Field("Temperatures")!.Items;
-        if (temps is not [{ } t0]) throw Refused("a material with more than one temperature");
+        if (temps is not [{ } t0] || MoreTemperatures(m)) throw Refused("a material with more than one temperature");
         var e = D("modulusOfElasticity") * units.Stress;
         var u = D("poissonsRatio");
         var a = units.Fahrenheit ? D("coefficientOfThermalExpansion") / (double)(5f / 9f) : D("coefficientOfThermalExpansion");
@@ -732,7 +733,7 @@ public sealed partial class SdbEdits
         mat.Field("Color")!.Number = color;
         if (mat.Items![31].Kind != Kind.Double) throw Refused("a material record of a shape not seen");
         SetDouble(mat.Items[31], 0);
-        if (mat.Field("Temperatures")!.Items is not [{ } t0]) throw Refused("a material with more than one temperature");
+        if (mat.Field("Temperatures")!.Items is not [{ } t0] || MoreTemperatures(mat)) throw Refused("a material with more than one temperature");
         SetDouble(t0.Field("UnitMass")!, d.Mass / f);
         SetDouble(t0.Field("UnitWeight")!, d.Weight / f);
         var e = d.E.Select(v => v / f).ToArray();
@@ -768,9 +769,13 @@ public sealed partial class SdbEdits
         var m = List("Materials").FirstOrDefault(v => v.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no material {name}.");
         if (!Is(m, "S_Material", 2)) throw Refused($"material {name}, a {m.Class} of format {m.Format}");
         if (type is { } t && m.Field("Type")?.Number != t) throw Refused($"material {name} as type {t}; it is type {m.Field("Type")?.Number}");
-        if (m.Field("Temperatures")!.Items is not [_]) throw Refused("a material with more than one temperature");
+        if (m.Field("Temperatures")!.Items is not [_] || MoreTemperatures(m)) throw Refused("a material with more than one temperature");
         return m;
     }
+
+    /// <summary>A temperature-dependent material: its other temperatures' blocks follow the first (P4 save, 2026-12-14).
+    /// Kept byte for byte, never edited: only the first temperature would change.</summary>
+    static bool MoreTemperatures(Value m) => m.Field("MoreTemperatures")?.Items is { Count: > 0 };
 
     Value MaterialTemperature(Value m) => m.Field("Temperatures")!.Items![0];
 
@@ -3238,6 +3243,10 @@ public sealed partial class SdbEdits
     public void AddTrapezoidSection(string name, string like, double depth, double top, double bottom, long? color = null, string? material = null)
     {
         Unlocked();
+        // Refused until SAP2000's own torsion constant and shear areas are matched (Ahmed 2026-12-14 22:48 UTC: "we need
+        // everything to be identical", no accepted gap). The sweep of 40 trapezoids (pc-captures/tonight/sweep2) shows SAP2000
+        // works them out on a mesh of its own: a rectangle-shaped one has J 0.18% above the exact value.
+        if (TrapezoidRefused) throw Refused($"trapezoid {name}, whose torsion constant and shear areas SAP2000 works out on its own mesh, not yet matched");
         var sections = List("FrameSections");
         if (sections.Any(s => s.Field("Name")?.Text == name)) throw Refused($"a second frame section named {name}");
         var sibling = sections.FirstOrDefault(s => s.Field("Name")?.Text == like) ?? throw new InvalidDataException($"The model has no frame section {like}.");
@@ -3960,6 +3969,8 @@ public sealed partial class SdbEdits
     static void ZeroRaw(Value v)
     {
         if (v.Kind == Kind.Raw) Array.Clear(v.Bytes);
+        // A frame hinge record's first 8 bytes were raw until P12 (2026-12-14) named them: they are cleared as before.
+        if (v.Class == "S_FrameHingeAssign") foreach (var n in new[] { "DistType", "Generated" }) if (v.Field(n) is { } f) f.Number = 0;
         foreach (var item in v.Items ?? []) ZeroRaw(item);
     }
 
@@ -3990,5 +4001,9 @@ public sealed partial class SdbEdits
     static string N(double d) => d.ToString("R", CultureInfo.InvariantCulture);
 
     static InvalidDataException Refused(string what) => new($"Not changed without SAP2000: {what}.");
+
+    /// <summary>Trapezoids are refused until their J and shear areas are the program's own (Ahmed 2026-12-14). Only
+    /// tests turn it off, to measure the fit against the program's saves.</summary>
+    public static bool TrapezoidRefused { get; set; } = true;
     static InvalidDataException NoTemplate(string what) => new($"Not changed without SAP2000: the model has nothing to copy for {what}.");
 }
