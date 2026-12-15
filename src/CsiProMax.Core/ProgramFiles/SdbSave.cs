@@ -1556,6 +1556,13 @@ public static partial class SdbSave
             var r = rows[0]; rows.ForEach(x => Handled("REBAR SIZES", x));
             Do($"add rebar size {name}", e => e.AddRebarSize(name, D(r, "Area"), D(r, "Diameter")));
         }
+        // A deleted rebar size (P15g CPM17; SdbEdits.DeleteRebarSize: the last one only).
+        var nowRebar = Groups(now, "REBAR SIZES", "RebarID");
+        foreach (var (name, rows) in wasRebar.Where(kv => !nowRebar.ContainsKey(kv.Key)))
+        {
+            rows.ForEach(x => Handled("REBAR SIZES", x));
+            Delete($"delete rebar size {name}", e => e.DeleteRebarSize(name));
+        }
         // Joint patterns (Define > Joint Patterns), as PatternDef.SetPattern adds one (sap-writer x033: JP2 after Default;
         // SdbEdits.AddJointPattern). A deleted one is refused by name: no save shows it (0.4.113 SAP2000 report bug 2,
         // define_table_rows CPM-JPAT, Ehab 2026-12-07).
@@ -1573,7 +1580,8 @@ public static partial class SdbSave
             }
             foreach (var (name, old) in a.Where(kv => !b.ContainsKey(kv.Key))) { Handled(jp, old); No($"deleting joint pattern {name} (Define > Joint Patterns: no SAP2000 26.3 save shows a joint pattern deleted)"); }
         }
-        foreach (var (table, type, xKey, yKey) in new[] { ("FUNCTION - RESPONSE SPECTRUM - USER", "RS", "Period", "Accel"), ("FUNCTION - TIME HISTORY - USER", "TH", "Time", "Value") })
+        foreach (var (table, type, xKey, yKey) in new[] { ("FUNCTION - RESPONSE SPECTRUM - USER", "RS", "Period", "Accel"), ("FUNCTION - TIME HISTORY - USER", "TH", "Time", "Value"),
+            ("FUNCTION - POWER SPECTRAL DENSITY - USER", "PSD", "Frequency", "Value"), ("FUNCTION - STEADY STATE - USER", "SS", "Frequency", "Value") })
         {
             var wasFunctions = Groups(was, table, "Name");
             foreach (var (name, rows) in Groups(now, table, "Name"))
@@ -1584,6 +1592,20 @@ public static partial class SdbSave
                 double? damping = type == "RS" && rows[0].ContainsKey("FuncDamp") ? D(rows[0], "FuncDamp") : null;
                 Do($"add {type} function {name}", e => e.AddFunction(name, type, xs, ys, damping));
             }
+        }
+        // A deleted function of any kind goes with its points (P15g CPM-PSDU; SdbEdits.DeleteFunction: the last one only).
+        {
+            static bool IsFunction(string t) => t.StartsWith("FUNCTION - ", StringComparison.OrdinalIgnoreCase);
+            var kept = now.Where(kv => IsFunction(kv.Key)).SelectMany(kv => kv.Value).Select(r => S(r, "Name")).ToHashSet(StringComparer.Ordinal);
+            var gone = new HashSet<string>(StringComparer.Ordinal);
+            var used = now.Where(kv => kv.Key.StartsWith("CASE - ", StringComparison.OrdinalIgnoreCase)).SelectMany(kv => kv.Value).Select(r => S(r, "Function")).Where(n => n.Length > 0).ToHashSet(StringComparer.Ordinal);
+            bool UsedByCase(string n) => used.Contains(n);
+            foreach (var (table, rows) in was.Where(kv => IsFunction(kv.Key)))
+                foreach (var r in rows.Where(r => !kept.Contains(S(r, "Name"))))
+                {
+                    Handled(table, r);
+                    if (gone.Add(S(r, "Name"))) { var name = S(r, "Name"); Delete($"delete function {name}", e => e.DeleteFunction(name, UsedByCase)); }
+                }
         }
         var wasMass = Groups(was, "MASS SOURCE", "MassSource");
         var nowMass = Groups(now, "MASS SOURCE", "MassSource");
@@ -1636,7 +1658,16 @@ public static partial class SdbSave
         }
         {
             var (gone, added) = Diff(T(was, "GROUPS 2 - ASSIGNMENTS"), T(now, "GROUPS 2 - ASSIGNMENTS"));
-            foreach (var r in gone) { Handled("GROUPS 2 - ASSIGNMENTS", r); if (!owned.Contains(("GroupName", S(r, "GroupName"))) && !owned.Contains(("Frame", S(r, "ObjectLabel"))) && !owned.Contains(("Area", S(r, "ObjectLabel"))) && !owned.Contains(("Joint", S(r, "ObjectLabel")))) No($"taking {S(r, "ObjectType")} {S(r, "ObjectLabel")} out of group {S(r, "GroupName")}"); }
+            foreach (var r in gone)
+            {
+                Handled("GROUPS 2 - ASSIGNMENTS", r);
+                if (owned.Contains(("GroupName", S(r, "GroupName"))) || owned.Contains(("Frame", S(r, "ObjectLabel"))) || owned.Contains(("Area", S(r, "ObjectLabel"))) || owned.Contains(("Joint", S(r, "ObjectLabel")))) continue;
+                // An object taken out of a group that stays (P15g: frame 214 out of CPM-SCG; SdbEdits.RemoveFromGroup).
+                var (group, type, label) = (S(r, "GroupName"), S(r, "ObjectType"), S(r, "ObjectLabel"));
+                if (type is "Joint" or "Frame" or "Area" && wasGroups.ContainsKey(group) && ByKey(now, "GROUPS 1 - DEFINITIONS", "GroupName").ContainsKey(group))
+                    Do($"take {type} {label} out of group {group}", e => e.RemoveFromGroup(group, type, label));
+                else No($"taking {type} {label} out of group {group}");
+            }
             foreach (var r in added)
             {
                 Handled("GROUPS 2 - ASSIGNMENTS", r);
