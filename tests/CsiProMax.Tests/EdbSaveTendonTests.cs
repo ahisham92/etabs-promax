@@ -22,6 +22,20 @@ static class EdbSaveTendonTests
             var real = EdbSave.Differences(CsiProMax.E2k.E2kReader.Read(Text("2.356312161618545E-05")), CsiProMax.E2k.E2kReader.Read(Text("2.35631216162E-05")));
             if (real.Count == 0) throw new Exception("a real difference in the 12th digit did not count");
         });
+        yield return ("units: a tendon's plan points, heights, span lengths, datum offset and radius are lengths (draw_tendon in m on a model in mm, 2026-12-15)", () =>
+        {
+            // The every-option test draws in m on the 00-base model in mm; the tendon kept GLOBALZ 6 on a story at 6000 and
+            // the save refused it as "off its story's level".
+            var m = CsiProMax.E2k.E2kReader.Read("$ CONTROLS\n  UNITS  \"KN\"  \"M\"  \"C\"\n" + Tendon("\"Span 1\"", " DATUMOFFSET 0.02 MINCRADIUS 1", -0.1));
+            var mm = ModelUnits.Convert(m, new Units { Force = "kN", Length = "mm", Temperature = "C" });
+            var t = SlabDefs.Tendons(mm).Single();
+            Check(t.Datum == 3000 && mm.Elevation(mm.StoryIndex("L1")) == 3000, $"datum {t.Datum} on a story at {mm.Elevation(mm.StoryIndex("L1"))}");
+            Check(t.Plan[1][0] == 12000 && t.Spans[0].Length == 12000 && t.Spans[0].A == 0.1 && t.Spans[0].C == 0.5, $"plan {t.Plan[1][0]}, span {t.Spans[0].Length} A {t.Spans[0].A} C {t.Spans[0].C}");
+            var line = mm.Passthrough.Single(r => r.Heading == SlabDefs.TendonConnect).Lines.Single();
+            Check(line.Contains("DATUMOFFSET 20") && line.Contains("MINCRADIUS 1000"), line);
+            var back = ModelUnits.Convert(mm, m.Units);
+            Check(CsiProMax.E2k.E2kWriter.Write(back) == CsiProMax.E2k.E2kWriter.Write(m), "m -> mm -> m not the same");
+        });
         yield return ("edb tendons: both seeds read with the shipped layouts as ETABS 23.2 saved them", () =>
         {
             var text = typeof(EdbEdits).Assembly.GetManifestResourceStream("records-etabs.txt")!;
