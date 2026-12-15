@@ -280,6 +280,7 @@ footer #fbFilter{display:flex;align-items:center;gap:4px;border:0;border-left:1p
 .dlg .dt b{font-weight:400;font-size:12.5px;flex:1}
 .dlg .dt .x{width:44px;height:29px;border:0;background:none;border-radius:0;font-size:14px;color:var(--ink)}
 .dlg .dt .x:hover{background:#e81123;color:#fff}
+.dlg.etnMax #etnLog{height:calc(100vh - 160px)!important}
 .dlg .db{padding:10px 12px;overflow:auto}
 .dlg .df{display:flex;justify-content:center;gap:8px;padding:8px 12px 12px}
 .dlg .df button{min-width:80px;height:23px;background:var(--fbtn);border-color:var(--fbtnline);border-radius:0;color:var(--ink)}
@@ -8726,10 +8727,10 @@ function etnRunWindow(run, asLog) {
   const own = mon.source_file || run.file || "", copy = mon.model_file || "";
   const file = own || copy.replace(/\.[^.\\/]*$/, "") + " (.EDB)";
   const head = `<div class="etnRh"><div class="g2" style="grid-template-columns:auto 1fr auto 1fr;gap:4px 12px;flex:1">
-      <span>File Name:</span><span style="grid-column:2/5" title="${esc(own && copy ? `Runs as ${copy} (a working copy; your file is not changed)` : "")}">${esc(file)}</span>
+      <span>File Name:</span><span style="grid-column:2/5">${esc(file)}</span>
       ${asLog && own && copy ? `<span>Runs as:</span><span class="kv" style="grid-column:2/5">${esc(copy)} (a working copy; your file is not changed)</span>` : ""}
       <span>Start Time:</span><span>${esc(etnStamp(run.started))}</span><span>Elapsed Time:</span><span id="etnEl">${etnClock(mon.elapsed)}</span>
-      <span>Finish Time:</span><span>${esc(done ? etnStamp(run.finished) : "Not Applicable")}</span><span>Run Status:</span><span title="${esc(!done ? [mon.waiting || "", runHeard(mon)].filter(Boolean).join(" ") : "")}">${esc(status)}</span></div>
+      <span>Finish Time:</span><span>${esc(done ? etnStamp(run.finished) : "Not Applicable")}</span><span>Run Status:</span><span>${esc(status)}</span></div>
       ${done ? "" : `<button id="etnCancel" style="align-self:center;min-width:90px">Cancel Run</button>`}</div>
     <div class="itabs" style="margin-top:8px"><button class="on">Run 1</button></div>
     <div class="pgwrap" id="etnLog" style="height:300px;font-family:Consolas,'Courier New',monospace;font-size:11px;white-space:pre;color:#1a3a8a;background:#fff">${etnRunShown(run.st, done, asLog).map(l => l.engine ? `<span style="color:#666">${esc(l.text)}</span>` : esc(l.text)).join("\n")}</div>
@@ -8744,6 +8745,7 @@ function etnRunWindow(run, asLog) {
   if (!d) {
     d = dialog(title, head, asLog && done ? [["Show Analysis Messages", () => { etnMessages(); return false; }, true], ...(report ? [["Run Report", () => { engineReport(report, run.ask); return false; }, true]] : [])] : [], {float: true, width: 640});
     if (!asLog) run.win = d;
+    etnWinButtons(d);
   } else {
     // Painted again every second: the log keeps where it was scrolled to (the end, unless scrolled up), and Engine steps
     // stays as it was left, open or closed (Ahmed 2026-11-28: it closed again at once when clicked).
@@ -8758,6 +8760,19 @@ function etnRunWindow(run, asLog) {
   if (c) c.onclick = () => dialog("ETABS", `<p style="max-width:360px">&#9888; OK to terminate execution of Job ${esc(etnJob(mon.model_file || run.file))} ?</p>`,
     [["OK", () => { enginePost({cancel: true}).then(j => hmSay(j.ok ? "Cancelling: " + j.said + "." : j.error, !j.ok)).catch(() => {}); }], ["Cancel"]], {width: 400});
   return d;
+}
+// Minimize and Maximize beside Close, as ETABS's run window has them (Run Analysis 1, 4; Ahmed 2026-12-15: every form
+// identical). Minimize folds the window to its title bar and back; Maximize fills the page and back.
+function etnWinButtons(d) {
+  const x = q(d, ".dt .x"), mk = (glyph, tip) => { const b = document.createElement("button"); b.className = "etnWb"; b.innerHTML = glyph; b.title = tip; b.style.cssText = "width:44px;height:29px;border:0;background:none;border-radius:0;font-size:13px;color:var(--ink)";
+    b.onmouseenter = () => b.style.background = "rgba(0,0,0,.08)"; b.onmouseleave = () => b.style.background = "none"; b.addEventListener("pointerdown", e => e.stopPropagation()); x.before(b); return b; };
+  const mn = mk("&#8212;", "Minimize"), mx = mk("&#9744;", "Maximize");
+  let was = null;
+  mn.onclick = () => { const min = d.classList.toggle("etnMin"); d.querySelectorAll(":scope > .db, :scope > .df").forEach(e => e.style.display = min ? "none" : ""); };
+  mx.onclick = () => {
+    if (!was) { was = {left: d.style.left, top: d.style.top, width: d.style.width}; Object.assign(d.style, {left: "0px", top: "0px", width: innerWidth + "px", height: innerHeight + "px"}); d.classList.add("etnMax"); mx.innerHTML = "&#10064;"; mx.title = "Restore Down"; }
+    else { Object.assign(d.style, was, {height: ""}); was = null; d.classList.remove("etnMax"); mx.innerHTML = "&#9744;"; mx.title = "Maximize"; }
+  };
 }
 // The Engine's steps of a run (opening the copy, the instability check, the analysis...), each with its state and time.
 const etnStepsHtml = mon => `<div class="rmSteps">${(mon.steps || []).map(s => `<div class="rs ${esc(s.state)}"><span class="ri">${runIcons[s.state] || ""}</span><span class="rn">${esc(s.name)}</span><span class="rt">${s.seconds ? runTime(s.seconds) : ""}</span>${s.detail ? `<div class="rd">${esc(s.detail)}</div>` : ""}</div>`).join("")}</div>`;
@@ -14437,10 +14452,14 @@ async function etaWallHingeLayout(r, mats) {
   // The Station (Start, Center, End) and Location (Top, Bottom) cells are drop-down cells in ETABS, on a grey ground
   // (Reinforcement for Wall Hinge 7 Pier layout.jpg, 8 Spandrel layout.jpg). Their lists are not pictured, so each holds
   // only its own row's name; the rows are fixed.
-  const st = v => `<select style="width:100%;background:#e8e8e8;color:#1f3f8f">${opts([v], v)}</select>`;
+  const st = v => `<select class="wlSt" style="width:100%;background:#e8e8e8;color:#1f3f8f">${opts([v], v)}</select>`;
   const g = (cols, rows) => `<table class="list" style="width:100%"><tr>${cols.map(c => `<th>${c}</th>`).join("")}</tr>${rows.map(rr => `<tr>${rr.map(c => `<td>${c}</td>`).join("")}</tr>`).join("")}</table>`;
+  // The detail grids as ETABS draws them (pictures Reinforcement for Wall Hinge 7 and 8): a blank row-header column at
+  // the left ("*" on a new row), the Start/Top row's open cells pale yellow and the End/Bottom row's pale cyan.
+  // tone: "y", "c" or "" per row; star: the rows that are a grid's new row.
+  const gd = (cols, rows, tone = [], star = []) => `<table class="list wlG" style="width:100%"><tr><th style="width:12px;padding:0"></th>${cols.map(c => `<th>${c}</th>`).join("")}</tr>${rows.map((rr, i) => `<tr class="${tone[i] ? "wl" + tone[i] : ""}"><td style="width:12px;padding:0 2px;background:#f0f0f0;text-align:center">${star[i] ? "*" : ""}</td>${rr.map(c => `<td>${c}</td>`).join("")}</tr>`).join("")}</table>`;
   return new Promise(done => {
-    const d = dialog("Wall Hinge Reinforcement", `${etaCss}<div class="etaF"><div style="display:grid;grid-template-columns:230px 1fr;gap:8px">
+    const d = dialog("Wall Hinge Reinforcement", `${etaCss}<style>.wlG tr.wly input:not([readonly]),.wlG tr.wly select:not(.wlSt){background:#ffffe1}.wlG tr.wlc input:not([readonly]),.wlG tr.wlc select:not(.wlSt){background:#e1ffff}</style><div class="etaF"><div style="display:grid;grid-template-columns:230px 1fr;gap:8px">
       <div><fieldset><legend>Wall Design Type</legend><label><input type="radio" name="wlT" value="Pier" ${sp ? "" : "checked"}> Pier</label><label><input type="radio" name="wlT" value="Spandrel" ${sp ? "checked" : ""}> Spandrel</label></fieldset>
       <fieldset><legend>Rebar Material and Clear Cover</legend><div style="display:grid;grid-template-columns:100px 1fr 24px;gap:6px;align-items:center"><span>Material Flexure</span><select id="wlMF">${opts(mats, r.RebarMatFlex || mats[0])}</select><span></span><span>Material Shear</span><select id="wlMS">${opts(mats, r.RebarMatShear || mats[0])}</select><span></span>
         <span class="wlP">Bar Clear Cover</span><input class="wlP" id="wlC" value="${esc(S(r.ClearCover) || "1.5")}"><span class="wlP">${s.unit}</span></div></fieldset></div>
@@ -14448,19 +14467,19 @@ async function etaWallHingeLayout(r, mats) {
       <fieldset class="wlP"><legend>Geometry</legend>${g([`Start X (${s.unit})`, `Start Y (${s.unit})`, `End X (${s.unit})`, `End Y (${s.unit})`, `Length (${s.unit})`, `Thickness (${s.unit})`, `Start Zone Size (${s.unit})`, `End Zone Size (${s.unit})`],
         [[cell("wlX1", +s.out(p1[0]).toPrecision(8), 1), cell("wlY1", +s.out(p1[1]).toPrecision(8), 1), cell("wlX2", +s.out(p2[0]).toPrecision(8), 1), cell("wlY2", +s.out(p2[1]).toPrecision(8), 1), cell("wlL", +s.out(L).toPrecision(8), 1), cell("wlTh", +s.out(th).toPrecision(6), 1), cell("wlZS", S(r.StartZoneSize) || +z0.toPrecision(6)), cell("wlZE", S(r.EndZoneSize) || +z0.toPrecision(6))]])}</fieldset>
       <fieldset><legend>Reinforcement</legend>
-        <div class="wlP" style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><div><b style="color:#1f3fbf;font-weight:normal">Flexural Detail - Each Face</b>${g(["Station", "Bar Size", `Bar Spacing (${s.unit})`, "Number of Bars"], [
+        <div class="wlP" style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><div><b style="color:#1f3fbf;font-weight:normal">Flexural Detail - Each Face</b>${gd(["Station", "Bar Size", `Bar Spacing (${s.unit})`, "Number of Bars"], [
             [st("Start"), `<select id="wlFbS">${bar(r.FlexBarSizeS, "#8")}</select>`, cell("wlFsS", "", 1), cell("wlFnS", r.FlexNumBarsS || "11")],
             [st("Center"), `<select id="wlFbC">${bar(r.FlexBarSizeC, "#5")}</select>`, cell("wlFsC", S(r.FlexBarSpacingC) || "12"), cell("wlFnC", "", 1)],
-            [st("End"), `<select id="wlFbE">${bar(r.FlexBarSizeE, "#8")}</select>`, cell("wlFsE", "", 1), cell("wlFnE", r.FlexNumBarsE || "11")]])}
-          <b style="color:#1f3fbf;font-weight:normal">Shear/Confinement Detail</b>${g(["Station", "Bar Size", `Bar Spacing (${s.unit})`, "Confined"], [
+            [st("End"), `<select id="wlFbE">${bar(r.FlexBarSizeE, "#8")}</select>`, cell("wlFsE", "", 1), cell("wlFnE", r.FlexNumBarsE || "11")]], ["y", "", "c"])}
+          <b style="color:#1f3fbf;font-weight:normal">Shear/Confinement Detail</b>${gd(["Station", "Bar Size", `Bar Spacing (${s.unit})`, "Confined"], [
             [st("Start"), `<select id="wlSbS">${bar(r.ShearBarSizeS, "#5")}</select>`, cell("wlSsS", S(r.ShearBarSpacingS) || "6"), yn("wlScS", r.ShearRebarConfinedS || "Yes")],
             [st("Center"), `<select id="wlSbC">${bar(r.ShearBarSizeC, "#5")}</select>`, cell("wlSsC", S(r.ShearBarSpacingC) || "12"), yn("wlScC", r.ShearRebarConfinedC || "No")],
-            [st("End"), `<select id="wlSbE">${bar(r.ShearBarSizeE, "#5")}</select>`, cell("wlSsE", S(r.ShearBarSpacingE) || "6"), yn("wlScE", r.ShearRebarConfinedE || "Yes")]])}</div>
-          <div><b style="color:#1f3fbf;font-weight:normal">Flexural Detail (Additional Individual Bars)</b>${g(["Material", `Distance (${s.unit})`, `Area (${s.unit}2)`], [[`<select>${opts(["", ...mats], "")}</select>`, "<input>", "<input>"]])}</div></div>
-        <div class="wlS" style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><div><b style="color:#1f3fbf;font-weight:normal">Flexural Detail</b>${g(["Location", "Bar Size", "Number of Bars", `Cover to Centroid (${s.unit})`], [
+            [st("End"), `<select id="wlSbE">${bar(r.ShearBarSizeE, "#5")}</select>`, cell("wlSsE", S(r.ShearBarSpacingE) || "6"), yn("wlScE", r.ShearRebarConfinedE || "Yes")]], ["y", "", "c"])}</div>
+          <div><b style="color:#1f3fbf;font-weight:normal">Flexural Detail (Additional Individual Bars)</b>${gd(["Material", `Distance (${s.unit})`, `Area (${s.unit}2)`], [[`<select>${opts(["", ...mats], "")}</select>`, "<input>", "<input>"]], [], [1])}</div></div>
+        <div class="wlS" style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><div><b style="color:#1f3fbf;font-weight:normal">Flexural Detail</b>${gd(["Location", "Bar Size", "Number of Bars", `Cover to Centroid (${s.unit})`], [
             [st("Top"), `<select id="wlTb">${bar(r.FlexBarSizeT, "#8")}</select>`, cell("wlTn", r.FlexNumBarsT || "12"), cell("wlTc", S(r.CoverToCenterT) || "3.625")],
-            [st("Bottom"), `<select id="wlBb">${bar(r.FlexBarSizeB, "#8")}</select>`, cell("wlBn", r.FlexNumBarsB || "12"), cell("wlBc", S(r.CoverToCenterB) || "3.625")]])}</div>
-          <div><b style="color:#1f3fbf;font-weight:normal">Shear Detail</b>${g(["Bar Size", `Bar Spacing (${s.unit})`], [[`<select id="wlSpb">${bar(r.ShearBarSizeSpand, "#5")}</select>`, cell("wlSps", S(r.ShearBarSpacingSpand) || "6")]])}</div></div></fieldset></div>`,
+            [st("Bottom"), `<select id="wlBb">${bar(r.FlexBarSizeB, "#8")}</select>`, cell("wlBn", r.FlexNumBarsB || "12"), cell("wlBc", S(r.CoverToCenterB) || "3.625")]], ["y", "c"])}</div>
+          <div><b style="color:#1f3fbf;font-weight:normal">Shear Detail</b>${gd(["Bar Size", `Bar Spacing (${s.unit})`], [[`<select id="wlSpb">${bar(r.ShearBarSizeSpand, "#5")}</select>`, cell("wlSps", S(r.ShearBarSpacingSpand) || "6")]], ["y"])}</div></div></fieldset></div>`,
       [["OK", d => {
         const v = id => q(d, "#" + id).value.trim(), num = id => +v(id), bad = [];
         const pier = q(d, "[name=wlT]:checked").value === "Pier";
@@ -31752,7 +31771,9 @@ async function etDxfModel(path, kind) {
   const stories = [...elev.keys()].reverse().filter(n => n !== (base.name || "Base")), fs = byName((defs.frame_sections || []).map(x => x.name || x)), ss = defs.shell_sections || [];
   const sh = k => ss.filter(x => !x.kind || x.kind === k).map(x => x.name || x), slabs = byName(sh("slab").concat(sh("deck")).filter((v, i, a) => a.indexOf(v) === i)), walls = byName(sh("wall"));
   const named = (list, re) => list.find(n => re.test(n)) || list[0];
-  const box = (id, sel) => `<div id="${id}" style="height:64px;overflow-y:auto;border:1px solid #999;background:#fff">${dx.layers.map(l => `<label style="display:block"><input type="checkbox" value="${esc(l)}"${sel === l ? " checked" : ""}> ${esc(l)}</label>`).join("")}</div>`;
+  // Each layer box opens with its first line highlighted in blue, as ETABS's list boxes do (DXF Import - Floor Plan.jpg);
+  // a click moves the highlight to the line clicked.
+  const box = (id, sel) => `<div id="${id}" class="dmBox" style="height:64px;overflow-y:auto;border:1px solid #999;background:#fff">${dx.layers.map((l, i) => `<label style="display:flex;align-items:center;gap:3px;margin:0"${i ? "" : ` class="on"`}><input type="checkbox" value="${esc(l)}"${sel === l ? " checked" : ""}><span style="flex:1;padding-left:2px">${esc(l)}</span></label>`).join("")}</div>`;
   const row = (label, id) => `<span>${label}</span>${box(id)}`;
   const prop = (label, id, list, v) => `<span>${label}</span><select id="${id}">${opts(list, v || list[0])}</select>`;
   const bmDef = named(fs, /Bm|Beam/i), colDef = named(fs, /Col/i);
@@ -31786,6 +31807,8 @@ async function etDxfModel(path, kind) {
     if (!plan && q(x, "#dmPW").value) args.wall = q(x, "#dmPW").value;
     hmRun("add_dxf_model", args).then(r => r.ok ? (x.close(), hmSay(`Imported ${frames.length} lines and ${faces.length} areas from ${path.split(/[\\/]/).pop()}.`)) : formError(x, r.error));
     return false; }, true], ["Cancel"]], {width: plan ? 900 : 560});
+  const paint = bx => bx.querySelectorAll("label").forEach(l => { const on = l.classList.contains("on"); Object.assign(l.querySelector("span").style, {background: on ? "#0078d7" : "", color: on ? "#fff" : ""}); });
+  d.querySelectorAll(".dmBox").forEach(bx => { paint(bx); bx.addEventListener("click", e => { const l = e.target.closest("label"); if (!l) return; bx.querySelectorAll("label.on").forEach(x => x.classList.remove("on")); l.classList.add("on"); paint(bx); }); });
   // Ignore Lines Shorter Than is in the DXF File Units picked (1 mm as pictured); OK turns it into the model's units.
   q(d, "#dmU").onchange = () => { q(d, "#dmMU").textContent = q(d, "#dmU").value; };
   return d;
