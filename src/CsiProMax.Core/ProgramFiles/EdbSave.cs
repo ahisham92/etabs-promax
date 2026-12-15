@@ -708,6 +708,8 @@ public static partial class EdbSave
             if (openings.Count > 0 && line.StartsWith("AREA ", StringComparison.Ordinal) && E2kText.Tokenize(line) is { Count: > 3 } at && at[2] == "FLOOR" && openings.Contains(at[1]))
                 line = "AREA " + at[1] + " AREA " + string.Join(" ", at.Skip(3));
             line = TendonNormal(line);
+            line = HingeNormal(line); // ETABS's defaults of an auto hinge (EdbSave.HingeAssigns.cs)
+            if (line.Length == 0) continue;
             // A slab/wall property's stiffness modifiers: 1 is the value the file holds when none is set, and the reader
             // leaves it unsaid (CPM-DROP of the every-button run 2026-12-06: the Engine said all ten, the file M11 and M22).
             if (line.StartsWith("SHELLPROP ", StringComparison.Ordinal))
