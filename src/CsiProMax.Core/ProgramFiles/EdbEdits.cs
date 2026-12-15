@@ -4289,6 +4289,7 @@ public sealed partial class EdbEdits
 
     static void StraightCurve(Value curve, double x1, double y1, double z1, double x2, double y2, double z2)
     {
+        StraightenTemplate(curve);
         if (!Is(curve, "CurveData", 1) || curve.Items![4].Items?.Count != 2 || curve.Items[5].Items?.Count != 2 || curve.Items[6].Items?.Count != 2)
             throw NoTemplate("a straight curve with two ends");
         SetDouble(curve.Items[4].Items![0], x1); SetDouble(curve.Items[4].Items![1], x2);
