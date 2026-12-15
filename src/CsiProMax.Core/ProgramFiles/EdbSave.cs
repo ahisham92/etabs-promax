@@ -1034,7 +1034,7 @@ public static partial class EdbSave
             if (m.Type is "Rebar" or "Tendon")
             {
                 string[] values = ["GRADE", "WEIGHTPERVOLUME", "E", "A", "FY", "FU", "FYE", "FUE"];
-                var kin = was.Materials.Where(w => w.Type == m.Type).ToList();
+                var kin = was.Materials.Where(w => w.Type == m.Type && now.Materials.Any(n => n.Name == w.Name)).ToList(); // kept ones: a renamed one is gone first
                 var uni = Like(kin, m, values) ?? kin.FirstOrDefault();
                 if (uni is null || m.Number("E") is null) { No($"material {m.Name} ({m.Type})"); continue; }
                 var (g, wt, ev, av, fy, fu, fye, fue) = (m.Get("GRADE"), m.Number("WEIGHTPERVOLUME"), m.Number("E"), m.Number("A"), m.Number("FY"), m.Number("FU"), m.Number("FYE"), m.Number("FUE"));
@@ -1044,7 +1044,8 @@ public static partial class EdbSave
             // A steel: a copy of one of the file's steels (the run copy has A992Fy50 and A572Gr50), given the Engine's values.
             if (m.Type == "Steel")
             {
-                var steels = was.Materials.Where(w => w.Type == "Steel").ToList();
+                // Only a steel the save keeps: a renamed one goes before the copy is made (every-option rerun 2026-12-15, CPM-MW1 -> CPM-MW2).
+                var steels = was.Materials.Where(w => w.Type == "Steel" && now.Materials.Any(n => n.Name == w.Name)).ToList();
                 var sl = Like(steels, m, ["FY", "FU", "GRADE"]) ?? steels.LastOrDefault();
                 if (sl is null) { No($"material {m.Name} ({m.Type}, and the file has no steel to copy)"); continue; }
                 var (g, wt, ev, uv, av) = (m.Get("GRADE"), m.Number("WEIGHTPERVOLUME"), m.Number("E"), m.Number("U"), m.Number("A"));
