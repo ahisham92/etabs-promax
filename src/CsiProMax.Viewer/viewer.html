@@ -31783,9 +31783,9 @@ const etxCisUnits = ["lb, in, F", "lb, ft, F", "Kip, in, F", "Kip, ft, F", "KN, 
 const etxStdName = x => (x.name + " " + (x.year || "")).trim();
 async function etfCis2() {
   const defs = await hmDefs();
-  // File Units: the model's own when ETABS lists them, else Kip, in, F as pictured (AB).
-  const u = modelU(), fo = String(u.force || "").toLowerCase(), F0 = {kip: "Kip", lb: "lb", kn: "KN", n: "N"}[fo] || "", own = `${F0}, ${etxLenUnit(u.length)}, ${F0 === "Kip" || F0 === "lb" ? "F" : "C"}`;
-  if (!etxCis.units) etxCis.units = etxCisUnits.includes(own) ? own : "Kip, in, F";
+  // File Units: ETABS opens them at Kip, in, F whatever the model's units (pictures A0, AB: Kip, in, F for a model in
+  // LB IN F); a choice made in the form is kept.
+  if (!etxCis.units) etxCis.units = "Kip, in, F";
   if (!etxCis.path || !etxCis.path.endsWith(".stp")) etxCis.path = etxPath("stp");
   const pats = (defs.load_patterns || []).map(p => p.name || p);
   if (!etxCis.loads) etxCis.loads = pats.slice();
@@ -34802,10 +34802,20 @@ function edxDevelName() {
 // Draw > Draw Wall Stacks: ETABS 23.2's New Wall Stack form, its 18 shapes that place walls (General Wall Section, the
 // 19th, opens a custom section editor and is not here), each with its Layout Data fields and defaults as the form shows
 // them (lengths in m, thicknesses in mm; WallStacks.Shapes), then a click places the stack with its origin there.
+// The form shows the lengths in ETABS's Absolute Distance display unit and the thicknesses in its section length unit
+// (Length, L (ft) 10 and Thickness, T (in) 12 in a U.S. model, picture New Wall Stack 1; m and mm in a metric one); the
+// fields stay in m and mm. A U.S. model's defaults are the metric ones at 0.3 m to the ft and 25 mm to the in, which
+// gives the pictured 10 ft and 12 in for 3 m and 300 mm (only the Straight Wall is pictured in U.S. units).
 async function edxStackForm() {
   if (!edx.stackShapes) { const j = await hmPost({tool: "wall_stack_shapes", args: {}}).catch(() => null); if (!j || !j.ok) return hmSay((j && j.error) || "The wall stack shapes could not be read.", true); edx.stackShapes = j.result.shapes; }
   const all = edx.stackShapes, find = key => all.find(s => s.key === key) || all[0];
-  const fresh = s => ({key: s.key, name: s.name, fields: Object.fromEntries(s.fields.map(f => [f.key, f.default])), walls: s.walls, m2: false, m3: false});
+  const ML = {m: 1, mm: 0.001, cm: 0.01, in: 0.0254, ft: 0.3048}[String(hmU().l).toLowerCase()] || 1 / perM(), DLs = etDU("absLen"), DT = etDU("secLen"), us = /^(kip|lb)$/i.test(hmU().f);
+  const r12 = v => +(+v).toPrecision(12), unitOf = k => (shape().fields.find(f => f.key === k) || {unit: /^LX\d+$/.test(k) ? "m" : ""}).unit;
+  const showF = (unit, v) => unit === "m" ? DLs.show(v / ML) : unit === "mm" ? DT.show(v / 1000 / ML) : v;
+  const backF = (unit, v) => unit === "m" ? r12(DLs.back(v) * ML) : unit === "mm" ? r12(DT.back(v) * ML * 1000) : v;
+  const labelF = f => f.label.replace(/\((m|mm)\)$/, (x, u) => `(${u === "m" ? DLs.label : DT.label})`);
+  const usDefault = f => !us ? f.default : f.unit === "m" ? r12(f.default / 0.3 * 0.3048) : f.unit === "mm" ? r12(f.default / 25 * 25.4) : f.default;
+  const fresh = s => ({key: s.key, name: s.name, fields: Object.fromEntries(s.fields.map(f => [f.key, usDefault(f)])), walls: s.walls, m2: false, m3: false});
   let w = edx.stack && edx.stack.key ? {...edx.stack, fields: {...edx.stack.fields}} : fresh(all[0]);
   const icon = (walls, size) => {
     const m = Math.max(1e-9, ...walls.flatMap(r => [Math.abs(r[0]), Math.abs(r[1]), Math.abs(r[2]), Math.abs(r[3])])), k = size / 2.4 / m;
@@ -34824,10 +34834,10 @@ async function edxStackForm() {
     let html = `<b>Name</b><span>Name</span><input id="wsN" value="${esc(w.name)}">`;
     for (const g of ["Length Dimensions", "Thicknesses", "Opening Dimensions"]) {
       const fs = shape().fields.filter(f => group(f) === g); if (!fs.length) continue;
-      html += `<b>${g}</b>` + fs.map(f => `<span>${esc(f.label)}</span>` + (f.unit === "yes/no" ? yn("wsF" + f.key.replace(/\W/g, ""), w.fields[f.key]).replace("<select", `<select data-f="${esc(f.key)}"`) : `<input data-f="${esc(f.key)}" value="${w.fields[f.key]}">`)).join("");
+      html += `<b>${g}</b>` + fs.map(f => `<span>${esc(labelF(f))}</span>` + (f.unit === "yes/no" ? yn("wsF" + f.key.replace(/\W/g, ""), w.fields[f.key]).replace("<select", `<select data-f="${esc(f.key)}"`) : `<input data-f="${esc(f.key)}" value="${showF(f.unit, w.fields[f.key])}">`)).join("");
       // Uniform Width No: a width for each core.
       if (g === "Length Dimensions" && "Uniform Width" in w.fields && !w.fields["Uniform Width"])
-        for (let i = 1; i <= Math.max(1, Math.round(w.fields.N || 1)); i++) html += `<span>Core Width, LX${i} (m)</span><input data-f="LX${i}" value="${w.fields["LX" + i] ?? w.fields.Lx}">`;
+        for (let i = 1; i <= Math.max(1, Math.round(w.fields.N || 1)); i++) html += `<span>Core Width, LX${i} (${esc(DLs.label)})</span><input data-f="LX${i}" value="${showF("m", w.fields["LX" + i] ?? w.fields.Lx)}">`;
     }
     html += `<b>Mirror</b><span>Mirror About 2</span>${yn("wsM2", w.m2)}<span>Mirror About 3</span>${yn("wsM3", w.m3)}`;
     q(d, "#wsP").innerHTML = html;
@@ -34845,7 +34855,7 @@ async function edxStackForm() {
     for (const e of d.querySelectorAll("[data-f]")) {
       const v = e.tagName === "SELECT" ? (e.value === "Yes" ? 1 : 0) : parseFloat(e.value);
       if (!isFinite(v)) { if (!quiet) formError(d, `${e.previousElementSibling.textContent} is a number.`); return false; }
-      fields[e.dataset.f] = v;
+      fields[e.dataset.f] = e.tagName === "SELECT" ? v : backF(unitOf(e.dataset.f), v);
     }
     w = {...w, name: q(d, "#wsN").value.trim() || shape().name, fields, m2: q(d, "#wsM2").value === "Yes", m3: q(d, "#wsM3").value === "Yes"}; formError(d, ""); return true;
   }
