@@ -50,16 +50,15 @@ public sealed partial class SdbEdits
     /// Load Patterns form; D06: AutoSeismic.SetASCE716, the same bytes). SAP2000 adds one auto seismic record (code 27,
     /// "ASCE 7-16") and puts 1 in the pattern's field 5, where a pattern with none has 0. In field 2 of the record it keeps
     /// the model's top and bottom, the highest and lowest joint Z (20.000000000000004 and -25 on the pile, 18.4 and 0 on
-    /// D19011, each the joints' own value). Only a model with no auto seismic load yet was saved, so a second one is
-    /// refused (field 5 may be the record's place, or a switch: one save cannot tell), and so is any value the saves did
-    /// not have, named.</summary>
+    /// D19011, each the joints' own value). A second load, beside other auto seismic and wind
+    /// loads or in place of the pattern's own, goes where P1 shows (PutAutoLoad). Any value the saves did not have is refused, named.</summary>
     public void SetAutoSeismicAsce716(string pattern, SdbAsce716 values)
     {
         Unlocked();
         var patterns = List("LoadPatterns");
         var p = patterns.FirstOrDefault(x => x.Field("Name")?.Text == pattern) ?? throw new InvalidDataException($"The model has no load pattern {pattern}.");
         if (!Is(p, "LOADPATTERNARRAY", 3) || p.Field("DesignType")!.Number != 5) throw Refused($"an auto seismic load on {pattern}, which is not a Quake pattern");
-        if (p.Items is not { Count: > 5 } pf || pf[5].Kind != Kind.Double || pf[5].Bytes.Any(b => b != 0)) throw NoTemplate($"load pattern {pattern}'s auto load field with no auto load in it");
+        if (p.Items is not { Count: > 5 } pf || pf[5].Kind != Kind.Double || pf[5].Bytes.Length != 8) throw NoTemplate($"load pattern {pattern}'s auto load field");
         var c = SdbAsce716.Captured;
         var differ = new List<string>();
         void Same<T>(string name, T got, T saved) { if (!EqualityComparer<T>.Default.Equals(got, saved)) differ.Add($"{name} {got} (the saves had {saved})"); }
@@ -73,9 +72,6 @@ public sealed partial class SdbEdits
         if (ctType is null) differ.Add($"CtAndX {values.CtAndX} (the saves had 0.028ft, 0.8 and 0.016ft, 0.9)");
         if (site is null) differ.Add($"SiteClass {values.SiteClass} (the saves had B and D)");
         if (differ.Count > 0) throw Refused($"an ASCE 7-16 auto seismic load on {pattern} with {string.Join(", ", differ)}; only the values of the saves were shown");
-        var loads = List("AutoSeismicLoads", create: true);
-        if (loads.Count > 0) throw Refused($"an auto seismic load on {pattern} in a model that has one already; the saves added the first only");
-        if (List("AutoWindLoads", create: true).Count > 0) throw Refused($"an auto seismic load on {pattern} in a model that has an auto wind load; no save had both");
         var points = List("Points");
         if (points.Count == 0) throw NoTemplate("the model's top and bottom (it has no joints)");
         var zs = points.Select(j => j.Field("Z") ?? throw NoTemplate("a joint's Z")).Select(z => z.Double).ToList();
@@ -125,8 +121,46 @@ public sealed partial class SdbEdits
         BinaryPrimitives.WriteDoubleLittleEndian(f[2].Bytes.AsSpan(63), values.PercentEcc);
         BinaryPrimitives.WriteDoubleLittleEndian(f[2].Bytes.AsSpan(47), zs.Max());
         BinaryPrimitives.WriteDoubleLittleEndian(f[2].Bytes.AsSpan(55), zs.Min());
-        loads.Add(record);
-        Recount("AutoSeismicLoads");
-        pf[5].Bytes = BitConverter.GetBytes(1L);
+        PutAutoLoad(pattern, pf, record, wind: false);
+    }
+
+    /// <summary>The next auto load number (the general block's bytes 2 to 5): one count for the auto seismic and the auto
+    /// wind records together, 2 in a model with none (D04, D05), 5 to 28 in the order P1 made them (2026-12-14).</summary>
+    int AutoLoadNumber()
+    {
+        var max = 1;
+        foreach (var r in List("AutoSeismicLoads", create: true).Concat(List("AutoWindLoads", create: true)))
+            max = Math.Max(max, r.Items is { Count: > 2 } x && x[2].Bytes.Length >= 6 ? BitConverter.ToInt32(x[2].Bytes, 2) : throw NoTemplate("an auto load record's number"));
+        return max + 1;
+    }
+
+    /// <summary>Puts an auto load record in its list and its place in the pattern's field 5: the first whole number for
+    /// an auto seismic load, the second for an auto wind load, each 1-based in its own list, as SAP2000 26.3's P1 save
+    /// keeps 17 seismic and 8 wind loads side by side (2026-12-14: CPM-EQ-ULOAD 1 ... CPM-EQ-UCOEF 17, CPM-W-A705 1 ...
+    /// CPM-W710 8). A pattern that has one already gets the new record in the old one's place, with the old one's
+    /// number, so no other pattern's place moves.</summary>
+    void PutAutoLoad(string pattern, List<Value> pf, Value record, bool wind)
+    {
+        var name = wind ? "AutoWindLoads" : "AutoSeismicLoads";
+        var loads = List(name, create: true);
+        var both = BitConverter.ToInt64(pf[5].Bytes);
+        int seismicAt = (int)(both & 0xFFFFFFFF), windAt = (int)(both >> 32);
+        if ((wind ? seismicAt : windAt) != 0) throw Refused($"an auto {(wind ? "wind" : "seismic")} load on {pattern}, which has an auto {(wind ? "seismic" : "wind")} load");
+        var at = wind ? windAt : seismicAt;
+        var general = record.Items![2].Bytes;
+        if (at > 0)
+        {
+            if (at > loads.Count || loads[at - 1].Items is not { Count: > 2 } old || old[2].Bytes.Length < 6) throw NoTemplate($"load pattern {pattern}'s auto load {at}");
+            BinaryPrimitives.WriteInt32LittleEndian(general.AsSpan(2), BitConverter.ToInt32(old[2].Bytes, 2));
+            loads[at - 1] = record;
+        }
+        else
+        {
+            BinaryPrimitives.WriteInt32LittleEndian(general.AsSpan(2), AutoLoadNumber());
+            loads.Add(record);
+            Recount(name);
+            at = loads.Count;
+        }
+        pf[5].Bytes = BitConverter.GetBytes(wind ? (long)at << 32 : at);
     }
 }

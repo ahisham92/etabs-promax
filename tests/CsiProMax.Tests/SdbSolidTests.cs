@@ -1,3 +1,5 @@
+using CsiProMax.Assistant;
+using CsiProMax.Assistant.Tools;
 using System.Buffers.Binary;
 using System.Globalization;
 using System.Text.RegularExpressions;
@@ -50,6 +52,25 @@ static class SdbSolidTests
 
     public static IEnumerable<(string Name, Action Body)> All()
     {
+        // Every-command rerun 2026-12-15: assign_sap_object_data kind=solid gives a solid property with no material angles,
+        // which SAP2000 takes as 0; the save stopped at "MatAngleA is not a number ()".
+        if (Environment.GetEnvironmentVariable("CPM_SAP_P01") is { Length: > 0 } p01a && File.Exists(p01a))
+            yield return ("SDB solids: a solid property with its material angles left out is written as 0 (CPM_SAP_P01)", () =>
+            {
+                var work = Path.Combine(Path.GetTempPath(), "cpm-solidprop-" + Guid.NewGuid().ToString("N")[..8] + ".sdb");
+                File.Copy(p01a, work);
+                try
+                {
+                    var engine = new CsiProMax.Assistant.Etabs.OfflineEtabs((CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(work) ?? throw new Exception("not read")).Model);
+                    var material = engine.Model.Materials.First(m => m.IsConcrete).Name;
+                    CsiProMax.Assistant.Tools.HandModel.Tools["define_table_rows"].Invoke(System.Text.Json.JsonDocument.Parse(System.Text.Json.JsonSerializer.Serialize(new { table = "Solid Property Definitions", name = "CPM-SOLID", rows = new[] { new Dictionary<string, string> { ["Material"] = material } } })).RootElement, engine);
+                    var r = SdbSave.Save(work, engine.Model, work);
+                    if (!r.Written) throw new Exception("not written: " + string.Join("; ", r.Refused));
+                    var back = CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(work)).Text)["SOLID PROPERTY DEFINITIONS"].Single(x => x.GetValueOrDefault("SolidProp") == "CPM-SOLID");
+                    if (back.GetValueOrDefault("Material") != material || back.GetValueOrDefault("MatAngleA") != "0") throw new Exception("read back: " + string.Join(" ", back.Select(kv => kv.Key + "=" + kv.Value)));
+                }
+                finally { File.Delete(work); }
+            });
         yield return ("SDB solids: joint volumes and centre of a brick, in either corner order; a flat one is refused", () =>
         {
             double[][] box = [[100, 100, 0], [101, 100, 0], [100, 101, 0], [101, 101, 0], [100, 100, 1], [101, 100, 1], [100, 101, 1], [101, 101, 1]];

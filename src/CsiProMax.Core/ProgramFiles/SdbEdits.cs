@@ -3602,6 +3602,10 @@ public sealed partial class SdbEdits
         // A new pattern has no notes of its own: the template's are not copied (.SDB thread, pile model, 2026-12-05).
         if (pattern.Field("Notes") is { } notes) SetText(notes, "");
         pattern.Field("DesignType")!.Number = type;
+        // A new pattern has no auto lateral load, whatever its template has (field 5: the auto seismic and auto wind
+        // places, 0 in every new pattern of P1, 2026-12-14; a copy of a coded pattern took over its load, rerun 2026-12-15).
+        if (pattern.Items!.Count <= 5 || pattern.Items[5].Kind != Kind.Double || pattern.Items[5].Bytes.Length != 8) throw NoTemplate($"load pattern {like}'s auto load field");
+        pattern.Items[5].Bytes = new byte[8];
         // SAP2000 gives every new pattern 0 in its fields 14 and 15, where the pile model's older patterns keep -1 (sap-cmd
         // C02, C03 Wind and Quake; sap-cmd2 D01 to D03 Live, Other and Super Dead; D19011's patterns all have 0 there).
         if (pattern.Items!.Count <= 15 || pattern.Items[14].Kind != Kind.Int32 || pattern.Items[15].Kind != Kind.Int32 || pattern.Items[14].Number is not (0 or -1) || pattern.Items[15].Number is not (0 or -1))

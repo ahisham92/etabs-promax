@@ -44,6 +44,7 @@ public static partial class SdbSave
         var opened = Open(file, Path.GetFileNameWithoutExtension(source));
         var was = Tables(opened);
         var now = Tables(target);
+        if (HingeDefaults(was, now, target)) now = Tables(target);
         NoStoryGroups(was, now, target);
         KeepObjectJoints(was, now);
         OneRowPerJoint(now);
@@ -651,7 +652,7 @@ public static partial class SdbSave
             // when set, so a cable given one is refused by name rather than written without it (every-option test 2026-12-15).
             var used = table.Equals("CABLE SHAPE DATA", StringComparison.OrdinalIgnoreCase) ? new[] { "AddedWt", "ProjLoad", "UseDefGeom", "UseFrames" } : [];
             o[table] = rows.Where(r => !r.Any(kv => gone.Contains((kv.Key, kv.Value))))
-                .Select(r => fields is null ? r : r.Where(kv => fields.Contains(kv.Key) || used.Contains(kv.Key, StringComparer.OrdinalIgnoreCase) && Value(kv.Value) is not ("" or "0" or "No" or "NO"))
+                .Select(r => fields is null ? r : r.Where(kv => fields.Contains(kv.Key) || TrapezoidBottom(table, r, kv.Key) || used.Contains(kv.Key, StringComparer.OrdinalIgnoreCase) && Value(kv.Value) is not ("" or "0" or "No" or "NO"))
                     .ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase)).ToList();
         }
         // A new object's level shows in the Engine as a group of the level's name; a group neither the file nor the Engine
@@ -895,6 +896,10 @@ public static partial class SdbSave
     static string S(Dictionary<string, string> r, string key) => r.TryGetValue(key, out var v) ? v : "";
     static double D(Dictionary<string, string> r, string key) =>
         double.TryParse(S(r, key), NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : throw new InvalidDataException($"{key} is not a number ({S(r, key)})");
+    /// <summary>A trapezoid's bottom width, which SAP2000's export of a file with no trapezoid has no column for: D19011's
+    /// general table has no t2b, and dropping it left a new trapezoid with none (every-command rerun 2026-12-15).</summary>
+    static bool TrapezoidBottom(string table, Dictionary<string, string> r, string key) =>
+        key.Equals("t2b", StringComparison.OrdinalIgnoreCase) && S(r, "Shape") == "Trapezoidal" && table.Equals("FRAME SECTION PROPERTIES 01 - GENERAL", StringComparison.OrdinalIgnoreCase);
     /// <summary>A table's fields SAP2000 exports only on a row that uses them.</summary>
     static readonly Dictionary<string, string[]> OnlyWhenUsed = new(StringComparer.OrdinalIgnoreCase) { ["MASS SOURCE"] = ["LoadPat", "Multiplier"] };
 
@@ -1141,7 +1146,8 @@ public static partial class SdbSave
             if (old is not null && Row(old) == Row(r)) continue;
             var changed = old is null ? [] : r.Keys.Union(old.Keys).Where(k => Value(S(old, k)) != Value(S(r, k))).ToList();
             var (material, colour) = (S(r, "Material"), S(r, "Color"));
-            if (material.Length == 0 || D(r, "MatAngleA") != 0 || D(r, "MatAngleB") != 0 || D(r, "MatAngleC") != 0 || S(r, "InComp") is { Length: > 0 } ic && !ic.Equals("Yes", StringComparison.OrdinalIgnoreCase)
+            // An angle left out is SAP2000's default 0 (the solid kind of assign_sap_object_data sends none, rerun 2026-12-15).
+            if (material.Length == 0 || new[] { "MatAngleA", "MatAngleB", "MatAngleC" }.Any(k => S(r, k).Length > 0 && D(r, k) != 0) || S(r, "InComp") is { Length: > 0 } ic && !ic.Equals("Yes", StringComparison.OrdinalIgnoreCase)
                 || changed.Any(k => k is not ("SolidProp" or "Material" or "Color" or "GUID")))
             { No($"solid property {name} ({Row(r)})"); continue; }
             long c;
@@ -2243,6 +2249,33 @@ public static partial class SdbSave
             .Select(p => new[] { ("DOFType", "Moment M3"), ("FDPoint", p.Item1), ("Force", p.Item2), ("Displ", p.Item3) })]),
         ("HINGES DEF 04 - NONINTERACTING - DEFORM CONTROL - ACCEPTANCE", [.. new[] { ("IO", "2"), ("LS", "4"), ("CP", "6") }.Select(p => new[] { ("DOFType", "Moment M3"), ("ACPoint", p.Item1), ("ACPos", p.Item2), ("ACNeg", "-" + p.Item2) })]),
     ];
+
+    /// <summary>A new hinge the Engine gives in some of its tables only (define_table_rows one table at a time, every-command
+    /// rerun 2026-12-15), with SAP2000's Steel defaults in those, is SAP2000's default Moment M3 hinge in the others too, as
+    /// SAP2000 makes a new hinge: the Engine's model gets those rows, so the file read back and the next save agree with
+    /// it. True when a row was added.</summary>
+    static bool HingeDefaults(Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> now, StructuralModel target)
+    {
+        static IEnumerable<string> Names(Dictionary<string, List<Dictionary<string, string>>> t) => t.Where(kv => kv.Key.StartsWith("HINGES DEF ", StringComparison.OrdinalIgnoreCase))
+            .SelectMany(kv => kv.Value.Select(r => S(r, "HingeName"))).Where(n => n.Length > 0);
+        var added = false;
+        foreach (var hinge in Names(now).Except(Names(was)).Distinct().ToList())
+        {
+            if (!IsDefaultHingeM3(now, hinge)) continue;
+            foreach (var (table, rows) in DefaultHingeM3Rows)
+            {
+                if (now.Any(kv => kv.Key.Equals(table, StringComparison.OrdinalIgnoreCase) && kv.Value.Any(r => S(r, "HingeName") == hinge))) continue;
+                DefineTables.Set(target, table, hinge, rows.Select(r =>
+                {
+                    var d = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["HingeName"] = hinge, ["AssignHinge"] = "No" };
+                    foreach (var (k, v) in r) d[k] = v;
+                    return d;
+                }).ToList());
+                added = true;
+            }
+        }
+        return added;
+    }
 
     /// <summary>True when the Engine's rows of a hinge are exactly <see cref="DefaultHingeM3Rows"/> (an AssignHinge "No" and
     /// empty fields aside), in every HINGES DEF table.</summary>
