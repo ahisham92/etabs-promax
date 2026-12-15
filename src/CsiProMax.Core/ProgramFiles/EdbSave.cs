@@ -209,11 +209,16 @@ public static partial class EdbSave
         var endPointsNew = new HashSet<string>(StringComparer.Ordinal);
         if (!file.Program.StartsWith("SAFE", StringComparison.Ordinal))
         {
-            foreach (var n in planned.Lines.Where(l => l.Kind == LineKind.Beam && l.StoriesBelowI == 0))
+            // Not a beam the Engine relabelled (Auto Relabel All): its label on another of the file's beams that shares an end
+            // is no move, and the file's beam stands whole under another label (every-command rerun on the run copy
+            // 2026-12-15: B82 on 7-5 became B45 and the file's B38 on 1-5 became B82, read as B82's end moved to 1).
+            var relabelled = RelabelledBeams(before, planned);
+            foreach (var n in planned.Lines.Where(l => l.Kind == LineKind.Beam && l.StoriesBelowI == 0 && !relabelled.Contains(l.Label)))
                 if (before.Line(n.Label) is { Kind: LineKind.Beam, StoriesBelowI: 0 } w && (w.PointI == n.PointI) != (w.PointJ == n.PointJ)
                     && names.Frames.Keys.Where(k => k.Label == n.Label).Select(k => k.Story).ToList() is { Count: > 0 } stories
                     && stories.All(st => planned.LineAssigns.Any(x => x.Label == n.Label && x.Story == st)))
                     endMoves.Add((n.Label, w.PointI == n.PointI ? 1 : 0, w.PointI == n.PointI ? n.PointJ : n.PointI, stories));
+            endMoves.AddRange(ReversedEndMoves(before, planned, names, relabelled, endMoves.Select(m => m.Label)));
             if (endMoves.Count > 0)
             {
                 var movedText = E2kWriter.Write(before);
@@ -345,8 +350,10 @@ public static partial class EdbSave
             plan.Insert(0, (what, e => e.MoveStoryJoint(m.Joint, m.X, m.Y, m.To, labels, m.Walls[0])));
             edits.Insert(0, what);
         }
-        foreach (var (label, end, point, stories) in Enumerable.Reverse(endMoves))
+        foreach (var (label, fileEnd, point, stories) in Enumerable.Reverse(endMoves))
         {
+            // A beam also reversed is reversed first (the reverses go first), so its end is the other one by then.
+            var end = reverses.Any(r => r.From == label && r.To == label) ? 1 - fileEnd : fileEnd;
             var what = $"move end {(end == 0 ? "I" : "J")} of plan line {label} to point {point}";
             var at = planned.Point(point)!;
             var beams = stories.Select(st => (Frame: names.Frames[(label, st)], Story: st)).ToList();
