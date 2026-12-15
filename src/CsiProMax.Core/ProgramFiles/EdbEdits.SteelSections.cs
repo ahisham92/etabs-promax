@@ -9,11 +9,20 @@ namespace CsiProMax.ProgramFiles;
 /// outline left out (ETABS saved a steel I with none in sample H01 and draws it again itself), and the properties:
 /// area, inertia, section and plastic moduli, radii and the I's warping constant (field 68) in closed form, exact to
 /// ETABS's own. The I's torsion constant is ETABS's mesh (IShapeTorsion), equal on all five I sizes of T02 and T04.
-/// The shear areas of a steel I (the shear-flow formula, about 1.5% (As2) and 6% (As3) off ETABS on T02/T04) and the
-/// torsion constant of a pipe (2I times 0.977387172494036, a ratio fitted to T02/T04) are not ETABS's own rule, and the
-/// FR01-FR12 sweep of ETABS 23.2 (2026-12-14) did not give it: Ahmed (2026-12-14 22:48 UTC) withdrew the gap he accepted
-/// 2026-12-06, so a new steel I or pipe is refused by name (SteelIShearRefusal, PipeTorsionRefusal). The formulas stay
-/// below for when ETABS's rule is known. A section ETABS wrote is read and kept as before.
+/// ETABS's own rules found from the sweeps of ETABS 23.2 (SWEEP FR01-FR12, SWEEP2 PI01-PI30 and PP01-PP20, 2026-12-15):
+/// - shear area As2 of a steel I (equal or unequal flanges): 50 equal strips across the depth (StripShearArea), equal to
+///   ETABS on all 30 PI sizes, CPM-W of T02 and FR01/FR08 to rounding (2e-15);
+/// - a pipe's torsion constant: the polar moment of the 24-sided polygon on each circle (PipeTorsion), and its shear
+///   areas 3 I / (R^2 + R r + r^2) (PipeShearArea): all 20 PP pipes and CPM-PIPE to rounding (2e-14).
+/// Still not known, so a new steel I or pipe stays refused by name (Ahmed 2026-12-14 22:48 UTC: every gap must be
+/// identical; SteelIShearRefusal, PipeTorsionRefusal):
+/// - the I's As3: the same strips across the width come within 1e-4 of ETABS (PI01-PI30) but not to rounding;
+/// - As2 in a file in metres: T04's I1 and I3 (and V06's angle CPM-ANG5) are 6e-5 to 6e-3 off the strip rule that every
+///   millimetre sample keeps;
+/// - the pipe's outline fields (34 the outline's area, 50-52 its principal inertias and angle): ETABS draws each circle
+///   with 24 to 32 sides by a rule not known (SWEEP2's pipes in mm fit 2 round(R / 4 mm) kept within 24 to 32, but
+///   CPM-PIPE has 32 and the run copy's D800-D1200 have 24).
+/// A section ETABS wrote is read and kept as before.
 /// </summary>
 public sealed partial class EdbEdits
 {
@@ -21,13 +30,14 @@ public sealed partial class EdbEdits
     public void AddSteelSection(string name, string like, string material, bool pipe, double d, double b, double tf, double tw) =>
         throw Refused($"frame section {name}: {(pipe ? PipeTorsionRefusal : SteelIShearRefusal)}");
 
-    /// <summary>Why a new steel I is not written (Ahmed 2026-12-14): its shear areas are not ETABS's rule.</summary>
+    /// <summary>Why a new steel I is not written (Ahmed 2026-12-14): its As3 (and As2 in a file in metres) is not ETABS's rule.</summary>
     public const string SteelIShearRefusal = "ETABS's shear areas for a steel I are not known exactly"; // ETABS itself
 
-    /// <summary>Why a new steel pipe is not written (Ahmed 2026-12-14): its torsion constant is a fitted ratio.</summary>
-    public const string PipeTorsionRefusal = "ETABS's torsion constant for a pipe is not known exactly"; // ETABS itself
+    /// <summary>Why a new steel pipe is not written: its torsion constant and shear areas are ETABS's own (2026-12-15), but
+    /// the outline's number of sides (24 to 32), and so fields 34 and 50-52, are not known.</summary>
+    public const string PipeTorsionRefusal = "ETABS's outline values for a pipe (24 to 32 sides) are not known exactly"; // ETABS itself
 
-    /// <summary>The approximate writer, kept for when ETABS's rule is known; not called.</summary>
+    /// <summary>The writer, kept for when ETABS's last rules are known (As3, the pipe's outline); not called.</summary>
     void AddSteelSectionApproximate(string name, string like, string material, bool pipe, double d, double b, double tf, double tw)
     {
         var sections = Model.Section(PropertiesSection).Field("FrameSections")?.Items ?? throw NoTemplate("the frame section list");
@@ -54,8 +64,8 @@ public sealed partial class EdbEdits
             area = Math.PI / 4 * (d * d - di * di);
             area2 = area * Math.Sin(x) / x;
             i33 = i22 = Math.PI / 64 * (Math.Pow(d, 4) - Math.Pow(di, 4));
-            j = 2 * i33 * 0.977387172494036;
-            as2 = as3 = area / 2;
+            j = PipeTorsion(d, tw);
+            as2 = as3 = PipeShearArea(d, tw, i33);
             s33 = s22 = i33 / (d / 2);
             z33 = z22 = (d * d * d - di * di * di) / 6;
         }
@@ -69,8 +79,8 @@ public sealed partial class EdbEdits
             i33 = (b * d * d * d - (b - tw) * hw * hw * hw) / 12;
             i22 = (2 * tf * b * b * b + hw * tw * tw * tw) / 12;
             j = IShapeTorsion(d, b, tf, tw);
-            as2 = ShearFlowArea(d, i33, y => Math.Abs(y) >= d / 2 - tf ? b : tw);
-            as3 = ShearFlowArea(b, i22, x => Math.Abs(x) <= tw / 2 ? d : 2 * tf);
+            as2 = StripShearArea(i33, [(0, tf, b), (tf, d - tf, tw), (d - tf, d, b)]);
+            as3 = StripShearArea(i22, [(0, b, 2 * tf), ((b - tw) / 2, (b + tw) / 2, hw)]);   // within 1e-4 of ETABS only
             s33 = i33 / (d / 2); s22 = i22 / (b / 2);
             z33 = b * tf * (d - tf) + tw * hw * hw / 4;
             z22 = tf * b * b / 2 + hw * tw * tw / 4;
@@ -90,25 +100,46 @@ public sealed partial class EdbEdits
         Changed();
     }
 
-    /// <summary>Shear area by the shear-flow formula As = I^2 / integral of Q^2 / t along the section (exact 5/6 for a
-    /// rectangle), with t the width across the section at each place.</summary>
-    static double ShearFlowArea(double length, double inertia, Func<double, double> width)
+    /// <summary>ETABS 23.2's shear area of a section made of bands across one axis (from, to, width; bands may overlap and
+    /// their widths add): the axis cut into 50 equal strips, each strip's width its area over its height, Q the first moment
+    /// about the centroid of the part beyond the strip's middle, As = I^2 / sum of Q^2 / width * height. A rectangle gives
+    /// 5/6 A (1 - 1.4e-7), ETABS's own to the last digits (SWEEP SW, the run copy's beams); a steel I's As2 is ETABS's on
+    /// PI01-PI30 (2e-15), its As3 within 1e-4 only.</summary>
+    public static double StripShearArea(double inertia, (double From, double To, double Width)[] bands)
     {
-        const int n = 200000;
-        var h = length / n;
-        var q = new double[n + 1];
-        for (var i = n - 1; i >= 0; i--)
-        {
-            double s0 = -length / 2 + i * h, s1 = s0 + h;
-            q[i] = q[i + 1] + (width(s0) * s0 + width(s1) * s1) / 2 * h;
-        }
+        const int strips = 50;
+        double low = bands.Min(b => b.From), high = bands.Max(b => b.To);
+        var area = bands.Sum(b => b.Width * (b.To - b.From));
+        var centroid = bands.Sum(b => b.Width * (b.To * b.To - b.From * b.From) / 2) / area;
+        double Below(double s) => bands.Sum(b => b.Width * (Math.Clamp(s, b.From, b.To) - b.From));
+        double Beyond(double s) => bands.Sum(b => s >= b.To ? 0 : b.Width * (Sq(b.To - centroid) - Sq(Math.Max(s, b.From) - centroid)) / 2);
+        var h = (high - low) / strips;
         var energy = 0.0;
-        for (var i = 0; i < n; i++)
+        for (var i = 0; i < strips; i++)
         {
-            double s0 = -length / 2 + i * h, s1 = s0 + h;
-            energy += (q[i] * q[i] / width(s0) + q[i + 1] * q[i + 1] / width(s1)) / 2 * h;
+            double from = low + i * h, to = i == strips - 1 ? high : from + h, q = Beyond(from + h / 2), width = (Below(to) - Below(from)) / h;
+            if (width > 0) energy += q * q / width * h;
         }
         return inertia * inertia / energy;
+    }
+
+    /// <summary>ETABS 23.2's torsion constant of a pipe (diameter d, wall t): the polar moment of the 24-sided polygon on the
+    /// outer circle less that on the inner one, n/12 sin(2 pi/n) (2 + cos(2 pi/n)) (R^4 - r^4) with n = 24, the same 2I x
+    /// 0.97738717249403... on every pipe of SWEEP2 (PP01-PP20) and T02/T04, thin or thick, to rounding.</summary>
+    public static double PipeTorsion(double d, double t)
+    {
+        const int n = 24;
+        double a = 2 * Math.PI / n, r = d / 2, ri = r - t;
+        return n / 12.0 * Math.Sin(a) * (2 + Math.Cos(a)) * (Math.Pow(r, 4) - Math.Pow(ri, 4));
+    }
+
+    /// <summary>ETABS 23.2's shear areas of a pipe (both the same): 3 I / (R^2 + R r + r^2), that is I times the wall over
+    /// the first moment of the half ring, (2 t) I / (2/3 (R^3 - r^3)); A/2 for a thin wall. SWEEP2 PP01-PP20 and CPM-PIPE to
+    /// rounding (A x 0.75 (1 + m^2) / (1 + m + m^2), m = r/R).</summary>
+    public static double PipeShearArea(double d, double t, double inertia)
+    {
+        double r = d / 2, ri = r - t;
+        return 3 * inertia / (r * r + r * ri + ri * ri);
     }
 
     /// <summary>The torsion constant of a steel I as ETABS 23.2 works it out: the warping function on a mesh of four-node
