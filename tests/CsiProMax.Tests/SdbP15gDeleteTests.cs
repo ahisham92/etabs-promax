@@ -1,7 +1,7 @@
 using CsiProMax.ProgramFiles;
 
 /// <summary>Deletes as SAP2000 26.3 saved them in P15g from P15f (pc-captures/sap-forms/P15, 2026-12-15): function CPM-PSDU
-/// with its points, rebar size CPM17, and frame 214 taken out of group CPM-SCG. SdbEdits on P15f must give P15g's
+/// with its points, rebar size CPM17, and frame 214 taken out of group CPM-SCG, tendon section CPM-TS. SdbEdits on P15f must give P15g's
 /// Functions, TimeVaryings, RebarSizes and Groups lists byte for byte (the RS cases of CPM-RSW1, which SAP2000 renumbers, aside). CPM_SAP_P15 = the P15 folder.</summary>
 static class SdbP15gDeleteTests
 {
@@ -23,12 +23,14 @@ static class SdbP15gDeleteTests
         e.DeleteFunction("CPM-PSDU", _ => false);
         e.DeleteRebarSize("CPM17");
         e.RemoveFromGroup("CPM-SCG", "frame", "214");
+        e.DeleteTendonSection("CPM-TS");
         var mine = ProgramModel.Open(ProgramFile.Read(m.Write()));
         var sap = ProgramModel.Open(ProgramFile.Read(Path.Combine(p15, "P15g", "P15g.sdb")));
-        foreach (var list in new[] { "Functions", "TimeVaryings", "RebarSizes", "Groups" })
+        static Value Tendons(ProgramModel x) => x.Section(1).Items!.First(v => v.Kind == RecordLayouts.Kind.Group && v.Items?.Any(i => i.Name == "LinkProperties") == true);
+        foreach (var list in new[] { "Functions", "TimeVaryings", "RebarSizes", "Groups", "TendonSections" })
         {
-            var a = Bytes(mine.Section(1).Field(list)!);
-            var b = Bytes(sap.Section(1).Field(list)!);
+            var a = Bytes(list == "TendonSections" ? Tendons(mine) : mine.Section(1).Field(list)!);
+            var b = Bytes(list == "TendonSections" ? Tendons(sap) : sap.Section(1).Field(list)!);
             var diff = Enumerable.Range(0, Math.Min(a.Length, b.Length)).Where(i => a[i] != b[i]).Take(8).ToList();
             if (!a.AsSpan().SequenceEqual(b)) throw new Exception($"{list}: writer {a.Length} bytes, SAP2000 {b.Length}; first differences at {string.Join(",", diff)}");
         }

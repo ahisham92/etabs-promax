@@ -3281,6 +3281,20 @@ public sealed partial class SdbEdits
         }
     }
 
+    /// <summary>Deletes the last tendon section, as PropTendon.Delete does (P15g, 2026-12-15: CPM-TS). Tendons name sections
+    /// by place, so one that is not the last is refused; the caller refuses one a tendon uses.</summary>
+    public void DeleteTendonSection(string name)
+    {
+        Unlocked();
+        var list = SectionPlace(1).Items?.FirstOrDefault(x => x.Name == "TendonSections");
+        var t = list?.Items?.FirstOrDefault(x => x.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no tendon section {name}.");
+        if (t != list!.Items![^1]) throw Refused($"deleting tendon section {name}, which is not the last; tendons name sections by place and no save shows them renumbered");
+        list.Items.Remove(t);
+        Count(list);
+        // The last one gone, the list is gone too, as in a model that never had one (P15g).
+        if (list.Items.Count == 0) SectionPlace(1).Items = null;
+    }
+
     /// <summary>Adds a tendon section, as PropTendon.SetProp(name, material, 1, area) does (sdb-buttons-2 Q12 on the pile
     /// model, 2026-12-05: "BTN TENDON", A416Gr270, modelled as loads, 0.0001): no GUID or note, the material's place, the
     /// area, fields 5 to 7 1, 1, 2, eight modifiers of 1, the colour (Gray8Dark 8421504 by default), then 1, 0, 0. The list

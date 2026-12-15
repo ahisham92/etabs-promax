@@ -268,7 +268,7 @@ extrude_areas_to_solids delete_source	extrude_areas_to_solids|{"areas":["{FLOOR}
 find_instabilities stiffness	find_instabilities|{"stiffness":true}
 find_instabilities select	find_instabilities|{"select":true}
 find_instabilities most	find_instabilities|{"most":1}
-general_reference_line coord_sys	general_reference_line|{"name":"CPM-GRL","points":[[0,0],[6,0]],"coord_sys":"CPM-OPT503"}
+general_reference_line coord_sys	general_reference_line|{"name":"CPM-GRL","points":[[0,0],[6,0]],"coord_sys":"GLOBAL"}
 general_reference_line max_segment_length	general_reference_line|{"name":"CPM-GRL","points":[[0,0],[6,0]],"max_segment_length":1}
 general_reference_line max_angle	general_reference_line|{"name":"CPM-GRL","points":[[0,0],[6,0]],"max_angle":1}
 general_reference_line color	general_reference_line|{"name":"CPM-GRL","points":[[0,0],[6,0]],"color":"Green"}
