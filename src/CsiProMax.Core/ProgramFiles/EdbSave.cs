@@ -307,7 +307,7 @@ public static partial class EdbSave
         // The frame sections ETABS computed (an outline of their own): a section the program only defaults (ConcBm and
         // ConcCol of a new model, which have no outline and the program's rough values) is never copied.
         var fileModel = new Lazy<ProgramModel>(() => ProgramModel.Open(file));
-        var plan = Plan(before, planned, names, refused, edits, autos, name => EdbEdits.HasOutline(fileModel.Value, name));
+        var plan = Plan(before, planned, names with { Safe20 = file.Program.StartsWith("SAFE", StringComparison.Ordinal) && file.Version.Trim() == "19.16" }, refused, edits, autos, name => EdbEdits.HasOutline(fileModel.Value, name));
         refused.AddRange(AreaReshapes(before, planned, names));
         AssignRowSteps(before, planned, names, plan, edits, refused);
         // Analyze > Set Load Cases to Run: each case whose run flag changed (run-flags R01, R02; the every-command test on
@@ -708,6 +708,8 @@ public static partial class EdbSave
             if (openings.Count > 0 && line.StartsWith("AREA ", StringComparison.Ordinal) && E2kText.Tokenize(line) is { Count: > 3 } at && at[2] == "FLOOR" && openings.Contains(at[1]))
                 line = "AREA " + at[1] + " AREA " + string.Join(" ", at.Skip(3));
             line = TendonNormal(line);
+            line = HingeNormal(line); // ETABS's defaults of an auto hinge (EdbSave.HingeAssigns.cs)
+            if (line.Length == 0) continue;
             // A slab/wall property's stiffness modifiers: 1 is the value the file holds when none is set, and the reader
             // leaves it unsaid (CPM-DROP of the every-button run 2026-12-06: the Engine said all ten, the file M11 and M22).
             if (line.StartsWith("SHELLPROP ", StringComparison.Ordinal))
@@ -2058,7 +2060,11 @@ public static partial class EdbSave
             { No($"rebar size {barName}"); continue; }
             Do($"add rebar size {barName}", e => e.AddRebarSize(barName, area, dia));
         }
-        foreach (var line in wasBars.Where(l => !Lines(now).ContainsKey(l))) No($"deleting or changing rebar size ({line})");
+        var nowBars = NamesOf(Lines(now).Keys, "REBARDEFINITION");
+        foreach (var line in wasBars.Where(l => !Lines(now).ContainsKey(l)))
+            if (E2kText.Tokenize(line) is { Count: > 1 } bt && !nowBars.Contains(E2kText.Unquote(bt[1])) && E2kText.Unquote(bt[1]) is var gone)
+                LastDelete(now, "rebar size", gone, ["REBARDEFINITION"], e => e.DeleteRebarSize(gone), Do, No);
+            else No($"deleting or changing rebar size ({line})");
 
         // P-Delta (Define > P-Delta Options): none, non-iterative from the mass, or iterative from patterns with a tolerance.
         var (pdWas, pdNow) = (AnalysisDefs.PDelta(was), AnalysisDefs.PDelta(now));
@@ -2111,7 +2117,11 @@ public static partial class EdbSave
             var mat = material.Trim('"');
             Do($"add tendon section {tendon}", e => e.AddTendonProperty(tendon, tendonLike, strand, mat, t.Count == 8 ? t[7].Trim('"') : null));
         }
-        foreach (var line in wasTendons.Where(l => !nowText.ContainsKey(l))) No($"deleting or changing tendon section ({line})");
+        var nowTendons = NamesOf(nowText.Keys, "TENDONSECTION");
+        foreach (var line in wasTendons.Where(l => !nowText.ContainsKey(l)))
+            if (E2kText.Tokenize(line) is { Count: > 1 } tt && !nowTendons.Contains(E2kText.Unquote(tt[1])) && E2kText.Unquote(tt[1]) is var gone)
+                LastDelete(now, "tendon section", gone, ["TENDONSECTION"], e => e.DeleteTendonSection(gone), Do, No);
+            else No($"deleting or changing tendon section ({line})");
 
         // New linear links (Define > Section Properties > Link/Support Properties), uncoupled directions with stiffness and
         // damping, as ETABS 23.2 saved H01 of batch H; any other new, changed or deleted link is named.
@@ -2167,7 +2177,11 @@ public static partial class EdbSave
                 { No($"link property {link} ({def?.Type ?? "?"})"); continue; }
                 Do($"add {def.Type.ToLowerInvariant()} link {link}", e => e.AddLinearLink(link, linearLike!, dofs!, type));
             }
-            foreach (var key in wasLinks.Keys.Where(k => !nowLinks.ContainsKey(k))) No($"deleting link property {key.Trim('"')}");
+            foreach (var key in wasLinks.Keys.Where(k => !nowLinks.ContainsKey(k)))
+            {
+                var gone = key.Trim('"');
+                LastDelete(now, "link property", gone, ["LINKPROP"], e => e.DeleteLinkProperty(gone), Do, No);
+            }
         }
 
         // Walking vibrations, table sets and the auto construction case, by name, as ETABS 23.2 saved H17-H19 (batch H).
@@ -2333,7 +2347,7 @@ public static partial class EdbSave
                 }
             }
         }
-        // A group renamed: one group only in the file and one only in the Engine with the very same member lines is renamed
+        // A group renamed in SAFE 20.1's own file: one group only in the file and one only in the Engine with the very same member lines is renamed
         // in place, its GUID, colour and members kept, as SAFE 20.1's own Group Definitions form did it (Ehab's
         // group-rename-form.FDB, 2026-12-15), not taken off and made again as the table import did (group-rename.FDB).
         {
@@ -2343,7 +2357,7 @@ public static partial class EdbSave
             var newGroups = engineOnly.Where(x => x.Words.Count == 2 && x.Words[0] == "GROUP" && !FileHas("GROUP", x.Words[1])).ToList();
             HashSet<string> Members(IEnumerable<(string Text, List<string> Words)> lines, string g) =>
                 lines.Where(x => x.Words.Count > 2 && x.Words[0] == "GROUP" && x.Words[1] == g).Select(x => string.Join(" ", x.Words.Skip(2))).ToHashSet();
-            if (goneGroups.Count == 1 && newGroups.Count == 1)
+            if (names.Safe20 && goneGroups.Count == 1 && newGroups.Count == 1)
             {
                 var (old, made) = (goneGroups[0].Words[1], newGroups[0].Words[1]);
                 var (had, has) = (Members(fileOnly, old), Members(engineOnly, made));
@@ -2532,6 +2546,7 @@ public static partial class EdbSave
         FiberHingePlan(was, now, Do);
         DesignPrefPlan(was, now, Do);
         TargetPlan(was, now, Do);
+        ColumnBarPlan(was, now, Do); // a concrete column's bar sizes by name (EdbSave.ColumnBars.cs)
 
         // Everything else the two models hold, compared as text: any other difference is named.
         var covered = new HashSet<string>(StringComparer.Ordinal) { "FUNCTION", "SECTIONCUT", "FLOORVIBRATIONEXCITATIONSET", "STEELPREFERENCE", "WALKINGVIBRATION", "WALKINGVIBRATIONPOINT", "DBTABLESET", "DBTABLESETTABLEKEY", "DBTABLESETLOADPATTERN", "DBTABLESETLOADCASE", "DBTABLESETCOMBO", "AUTOCONSTRUCTIONCASE", "REBARDEFINITION", "TENDONSECTION", "TENDON", "TENDONHL", "TENDONSP", "TENDONVP", "TENDONASSIGN", "TENDONLOAD", "LINKPROP", "LOADPATTERN", "COMBO", "LINEASSIGN", "AREAASSIGN", "POINTASSIGN", "LINELOAD", "SHELLUNIFORMLOAD", "SHELLUNIFORMLOADSET", "AREALOAD", "POINTLOAD",
@@ -3247,7 +3262,9 @@ public static partial class EdbSave
             var (kind, table, name) = (parts[0], parts[1], string.Join("|", parts.Skip(2)));
             var rows = b.TryGetValue(key, out var json) ? System.Text.Json.JsonSerializer.Deserialize<List<Dictionary<string, string>>>(json) ?? [] : [];
             fromText ??= CsiProMax.CsiTables.EtabsTableRows.Of(target);
-            var said = fromText.FirstOrDefault(kv => kv.Key.Equals(table, StringComparison.OrdinalIgnoreCase)).Value ?? [];
+            // A definition keeps its table by the short name the forms give it ("Concrete Column Reinforcing" of "Frame
+            // Section Property Definitions - Concrete Column Reinforcing", DefineTables.ColumnReinforcing): the same table.
+            var said = fromText.FirstOrDefault(kv => kv.Key.Equals(table, StringComparison.OrdinalIgnoreCase) || kv.Key.EndsWith(" - " + table, StringComparison.OrdinalIgnoreCase)).Value ?? [];
             // Rows taken away: no loss when the text no longer says them either; rows set: no loss when the text says each.
             var held = rows.Count > 0
                 ? rows.All(r => said.Any(t => TextHolds(t, r)))
