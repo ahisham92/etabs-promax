@@ -164,6 +164,10 @@ static class SdbButtonTests
                 // The floors an earlier step of the sequence drew, by the labels the Engine gave them.
                 var args = given.Replace("\"__NEW_FLOORS__\"", string.Join(",", engine.Model.AreaAssigns.Select(x => x.Label + "@" + x.Story).Where(n => !before.Contains(n)).Select(n => $"\"{n}\"")));
                 var result = new CsiProMax.Tools.ModelTool(CsiProMax.Assistant.Tools.HandModel.Tools[tool]).Execute(new CsiProMax.ETABS.EtabsApp(engine), new CsiProMax.Tools.ToolArgs(JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(args)!));
+                // Dimension lines, user meshes and wall openings are ETABS's own: on a SAP2000 model the tool says so and the
+                // item is hidden, which is the pass (the rerun of 2026-12-15 counted the refusal as a failure).
+                if (result.IsError && (tool is "add_dimension_lines" or "user_mesh" && result.Text.Contains("it is ETABS's own", StringComparison.Ordinal)
+                    || tool == "add_wall_openings" && result.Text.Contains("SAP2000 has no wall openings", StringComparison.Ordinal))) return;
                 if (result.IsError) throw new Exception($"{tool} failed: " + result.Text[..Math.Min(300, result.Text.Length)]);
             }
             // A sequence whose new object no SAP2000 save shows must be refused by that object's name, not written or dropped
