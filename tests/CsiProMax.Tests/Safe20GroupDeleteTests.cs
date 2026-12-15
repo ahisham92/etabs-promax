@@ -14,6 +14,7 @@ static class Safe20GroupDeleteTests
         {
             Check(EdbSave.Safe20Writes("delete group PunchingCheck"), "group deletes are not a SAFE 20.1 step");
             Check(!EdbSave.SafeWrites("delete group PunchingCheck"), "group deletes were taken as proven on SAFE 23's files");
+            Check(EdbSave.Safe20Writes("rename group PunchingCheck to CPM-GR") && !EdbSave.SafeWrites("rename group PunchingCheck to CPM-GR"), "group renames are not a SAFE 20.1 step only");
         });
 
         if (Environment.GetEnvironmentVariable("CPM_SAFE20_OWN") is not { Length: > 0 } folder) yield break;
@@ -36,22 +37,34 @@ static class Safe20GroupDeleteTests
             finally { File.Delete(output); }
         });
 
-        // A group renamed in the Engine reaches the file as the old group taken off and the new one made with the same
-        // members, as SAFE 20.1's own Group Definitions table import did it (group-rename.FDB: "Group PunchingCheck was
-        // deleted", the new record in its place); here its members are kept, as the Engine's rename keeps them.
-        yield return ("safe20 group delete: PunchingCheck renamed CPM-GR (deleted, then made again with its 16 joints and 16 frames)", () =>
-        {
-            var text = E2kWriter.Write(EdbSave.Open(start)).Replace("GROUP  \"PunchingCheck\"", "GROUP  \"CPM-GR\"");
-            var output = Path.Combine(Path.GetTempPath(), "cpm-safe20-group-rename.FDB");
-            try
+        // A group renamed in the Engine is renamed in place, as SAFE 20.1's own Group Definitions form did it (Ehab's
+        // window save group-rename-form.FDB, 2026-12-15): the Name field alone; its GUID, colour and members kept.
+        var form = Path.Combine(folder, "group-rename-form.FDB");
+        if (File.Exists(form))
+            yield return ("safe20 group delete: PunchingCheck renamed CPM-GR in place, as SAFE 20.1's Group Definitions form saved it", () =>
             {
-                var r = EdbSave.Save(start, E2kReader.Read(text), output);
-                Check(r.Written && r.Edits.Contains("delete group PunchingCheck") && r.Edits.Any(e => e.StartsWith("add group CPM-GR", StringComparison.Ordinal)), "not written: " + string.Join(" | ", r.Refused) + " / " + string.Join(" | ", r.Edits));
-                var groups = ProgramModel.Open(output).Section(7).Items![0].Items!;
-                Check(groups.Count == 2 && groups[1].Field("Name")!.Text == "CPM-GR" && groups[1].Field("NPoints")!.Number == 16 && groups[1].Field("NLines")!.Number == 16 && groups.All(g => g.Items![45].Number == 2),
-                    "the groups are not All and CPM-GR with 16 joints and 16 frames");
-            }
-            finally { File.Delete(output); }
+                var text = E2kWriter.Write(EdbSave.Open(start)).Replace("GROUP  \"PunchingCheck\"", "GROUP  \"CPM-GR\"");
+                var output = Path.Combine(Path.GetTempPath(), "cpm-safe20-group-rename.FDB");
+                try
+                {
+                    var r = EdbSave.Save(start, E2kReader.Read(text), output);
+                    Check(r.Written && r.Edits.Where(e => !e.StartsWith("results cleared", StringComparison.Ordinal)).SequenceEqual(["rename group PunchingCheck to CPM-GR"]), "not written as a rename: " + string.Join(" | ", r.Refused) + " / " + string.Join(" | ", r.Edits));
+                    // His save also kept the 16 joints he had selected in the window (section 3's Selected flags) and redrew
+                    // its views (sections 1, 6, 8 to 11): the rest must be the same.
+                    var diffs = ProgramFileDiff.Of(ProgramModel.Open(output), ProgramModel.Open(form), new HashSet<int> { 1, 6, 8, 9, 10, 11 })
+                        .Where(d => !(d.Section == 3 && d.Path.EndsWith("/Selected", StringComparison.Ordinal))).ToList();
+                    Check(diffs.Count == 0, string.Join(" | ", diffs.Take(6).Select(d => $"{d.Section} {d.Path}: {d.Ours} / {d.Theirs}")));
+                }
+                finally { File.Delete(output); }
+            });
+
+        yield return ("safe20 group delete: renaming the group of everything, or to a name taken, is refused by name", () =>
+        {
+            var model = ProgramModel.Open(start);
+            try { new EdbEdits(model).RenameGroup("All", "X"); throw new Exception("All was renamed"); }
+            catch (Exception e) when (e.Message.Contains("group of everything", StringComparison.Ordinal)) { }
+            try { new EdbEdits(model).RenameGroup("PunchingCheck", "all"); throw new Exception("renamed to a name taken"); }
+            catch (Exception e) when (e.Message.Contains("another group has it", StringComparison.Ordinal)) { }
         });
 
         yield return ("safe20 group delete: the group of everything is refused by name", () =>
