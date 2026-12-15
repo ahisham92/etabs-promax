@@ -659,11 +659,12 @@ public static partial class SdbSave
         var o = new Dictionary<string, List<Dictionary<string, string>>>(StringComparer.OrdinalIgnoreCase);
         foreach (var (table, rows) in engine)
         {
-            // A link the Engine made has no colour, stiffness factor or DJ of its own: SAP2000 gives it those (z004, z005).
+            // A link the Engine made has no colour, stiffness factor or DJ of its own: SAP2000 gives it those (z004, z005), and
+            // a rubber isolator's TransCE and a damper's FLDamper when the rows leave them out (a link changed in place, P15b).
             if (table.StartsWith("LINK PROPERTY DEFINITIONS", StringComparison.OrdinalIgnoreCase) && file.TryGetValue(table, out var fileLinks))
                 foreach (var r in rows)
                     if (fileLinks.Find(x => S(x, "Link") == S(r, "Link") && S(x, "DOF") == S(r, "DOF")) is { } had)
-                        foreach (var k in new[] { "Color", "StiffDFact", "DJ" })
+                        foreach (var k in new[] { "Color", "StiffDFact", "DJ", "TransCE", "FLDamper" })
                             if (!r.ContainsKey(k) && had.TryGetValue(k, out var v)) r[k] = v;
             var fields = file.TryGetValue(table, out var f) && f.Count > 0 ? f.SelectMany(r => r.Keys).ToHashSet(StringComparer.OrdinalIgnoreCase) : null;
             // Fields SAP2000's export has only when a row uses them: a mass source from loads names its patterns and factors

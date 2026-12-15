@@ -402,6 +402,17 @@ public sealed partial class SdbEdits
     /// and colour. The record is built twice the way <see cref="AddLinearLink"/> builds a new one, from the old values and
     /// the new; the bytes in which the two builds differ are the change, and only those are written over the file's
     /// record, as P15b shows.</summary>
+    /// <summary>A link record, or its part, with the 7 bytes a table-made link has 73 bytes from its end (01 01 00000000 00)
+    /// in the 00 00 that SAP2000 writes there once the link changes (P15a to P15b, 2026-12-15); any other bytes as they are.</summary>
+    static byte[] Changed(byte[] b)
+    {
+        ReadOnlySpan<byte> made = [1, 1, 0, 0, 0, 0, 0];
+        var at = b.Length - 73;
+        if (at < 0 || !b.AsSpan(at, 7).SequenceEqual(made)) at = b.Length - 7; // the part that ends with them
+        if (at < 0 || !b.AsSpan(at, 7).SequenceEqual(made)) return b;
+        return [.. b.AsSpan(0, at), 0, 0, .. b.AsSpan(at + 7)];
+    }
+
     public void ChangeLinkProperty(string name, Action<SdbEdits, string> asWas, Action<SdbEdits, string> asNow)
     {
         Unlocked();
@@ -427,13 +438,6 @@ public sealed partial class SdbEdits
         static byte[] Bytes(Value v) { using var ms = new MemoryStream(); RecordReader.Write(v, ms); return ms.ToArray(); }
         // A link property made by table import has 01 01 00000000 00 73 bytes from its end; once SAP2000 changes
         // it, those 7 bytes are 00 00 (P15a to P15b, all three links, 2026-12-15). Every changed record takes the short form.
-        static byte[] Changed(byte[] b)
-        {
-            ReadOnlySpan<byte> made = [1, 1, 0, 0, 0, 0, 0];
-            var at = b.Length - 73;
-            if (at < 0 || !b.AsSpan(at, 7).SequenceEqual(made)) return b;
-            return [.. b.AsSpan(0, at), 0, 0, .. b.AsSpan(at + 7)];
-        }
         var (bw, bn, bo) = (Changed(Bytes(built)), Changed(Bytes(fresh)), Changed(Bytes(old)));
         if (bw.Length != bo.Length || bn.Length != bo.Length)
             throw Refused($"a change to link property {name}: its record is not of the length the writer builds ({bo.Length} bytes, built {bw.Length})");
@@ -536,7 +540,7 @@ public sealed partial class SdbEdits
                 tb.AsSpan(LinkB30At, 128).CopyTo(mine.AsSpan(LinkB30At));
             }
             if (f == 3 && mine.Length >= LinkWeightAt + 8) { Array.Clear(mine, LinkMassAt, 8); Array.Clear(mine, LinkWeightAt, 8); } // mass and weight are read on their own
-            if (!mine.AsSpan().SequenceEqual(Written(t.Items![f]))) return false;
+            if (!Changed(mine).AsSpan().SequenceEqual(Changed(Written(t.Items![f]).ToArray()))) return false;
         }
         // The list after the DOFs used is a Rubber Isolator's nonlinear U2/U3 and a damper's U1 to U3 flags (P7, P9); any other one is not learnt.
         var rubber = LinkTypeByte(link) == 6;
