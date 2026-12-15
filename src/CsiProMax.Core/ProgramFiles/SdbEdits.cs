@@ -799,11 +799,14 @@ public sealed partial class SdbEdits
         SetDouble(t0.Field("A")!.Items![0], a);
     }
 
-    /// <summary>Sets a rebar's E and thermal coefficient, as PropMaterial.SetMPUniaxial does (n007): the first
-    /// direction's E and A.</summary>
+    /// <summary>Sets a rebar's or tendon's E and thermal coefficient, as PropMaterial.SetMPUniaxial does (n007): the first
+    /// direction's E and A of the first temperature, which every material type keeps alike (a tendon's too: every-option
+    /// test 2026-12-15 refused CPM-TEND here as not a rebar).</summary>
     public void SetMaterialUniaxial(string name, double e, double a)
     {
-        var t0 = MaterialTemperature(MaterialNamed(name, 6));
+        var m = MaterialNamed(name);
+        if (m.Field("Type")?.Number is not (6 or 7)) throw Refused($"SetMPUniaxial on material {name} of type {m.Field("Type")?.Number}; only rebar and tendon are uniaxial");
+        var t0 = MaterialTemperature(m);
         SetDouble(t0.Field("E")!.Items![0], e);
         SetDouble(t0.Field("A")!.Items![0], a);
     }

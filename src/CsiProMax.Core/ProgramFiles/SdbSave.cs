@@ -556,6 +556,20 @@ public static partial class SdbSave
                     classRows.Add(new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["VehClass"] = v, ["VehName"] = v, ["ScaleFactor"] = "1" });
             engine["VEHICLES 4 - VEHICLE CLASSES"] = classRows;
         }
+        // A design section cut as SAP2000 exports it (P15f): its design angle and element side Positive, no analysis angles;
+        // a cut at the default place gives no user location.
+        if (engine.TryGetValue("SECTION CUTS 1 - GENERAL", out var cutRows))
+            engine["SECTION CUTS 1 - GENERAL"] = cutRows.Select(r =>
+            {
+                var c = new Dictionary<string, string>(r, StringComparer.OrdinalIgnoreCase);
+                if (S(c, "ResultType").Equals("Design", StringComparison.OrdinalIgnoreCase))
+                {
+                    foreach (var k in new[] { "AngleA", "AngleB", "AngleC" }) if (Value(S(c, k)) is "0" or "") c.Remove(k);
+                    if (!c.ContainsKey("DesignAngle")) c["DesignAngle"] = "0";
+                    if (S(c, "ElemSide").Length == 0) c["ElemSide"] = "Positive";
+                }
+                return c;
+            }).ToList();
         // SAP2000's joint pattern Default is in every model and is never deleted: a model the Engine took from other tables
         // (import_tables_excel on P01, every-command test 2026-12-06) has no joint pattern table, which read as deleting it.
         if ((file.GetValueOrDefault("JOINT PATTERN DEFINITIONS") ?? []).FirstOrDefault(r => S(r, "Pattern").Equals("Default", StringComparison.OrdinalIgnoreCase)) is { } dflt
