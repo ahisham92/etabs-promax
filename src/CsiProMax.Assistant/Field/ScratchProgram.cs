@@ -594,8 +594,9 @@ public static class ScratchDialogs
 /// </summary>
 public sealed class ScratchProgram : IScratchWindow
 {
-    /// <summary>How long the program may take to start before the test gives up on it (a licence message may be waiting).</summary>
-    public static TimeSpan StartTimeout { get; set; } = TimeSpan.FromMinutes(4);
+    /// <summary>How long the program may take to start before the test gives up on it (a licence message may be waiting).
+    /// Six minutes: SAP2000 24 took 192 s to come back from ApplicationStart on Ehab's PC (2026-12-15).</summary>
+    public static TimeSpan StartTimeout { get; set; } = TimeSpan.FromMinutes(6);
 
     /// <summary>How long closing the scratch window may take before the test gives up on it.</summary>
     public static TimeSpan CloseTimeout { get; set; } = TimeSpan.FromMinutes(3);

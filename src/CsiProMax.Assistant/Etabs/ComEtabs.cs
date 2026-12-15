@@ -128,7 +128,11 @@ public sealed class ComEtabs : ICsiLink, IDisposable
         catch (Exception ex) when (ex is not OutOfMemoryException) { return ""; }
     }
 
+    // The field test's own "start" of a scratch window is long too: SAP2000 24's ApplicationStart came back after
+    // 192 s on Ehab's PC, so the 3-minute call limit gave up on it before ScratchProgram.StartTimeout did and every
+    // SAP2000 step failed at "start" (field test 2026-12-15).
     internal static bool IsLong(string what) =>
+        what.Equals("start", StringComparison.OrdinalIgnoreCase) ||
         new[] { "run ", "start ", "open ", "save ", "import " }.Any(w => what.StartsWith(w, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>

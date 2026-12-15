@@ -1599,6 +1599,9 @@ Test("link: a call the program does not come back from is given up on, later cal
 {
     using var link = new ComEtabs(CsiProgram.Sap2000, () => new object()) { CallLimit = TimeSpan.FromMilliseconds(300), AnalysisLimit = TimeSpan.FromMilliseconds(600) };
     Check(ComEtabs.IsLong("run the analysis") && ComEtabs.IsLong("start the steel frame design") && ComEtabs.IsLong("open the file") && ComEtabs.IsLong("save the model") && !ComEtabs.IsLong("read the joints"), "analysis, design, open and save get the long limit");
+    // The scratch window's own start is long as well, and its limit leaves room for SAP2000 24's 192 s start (Ehab 2026-12-15).
+    Check(ComEtabs.IsLong("start") && ComEtabs.IsLong("Start") && !ComEtabs.IsLong("started"), "the scratch window's \"start\" gets the long limit");
+    Check(ScratchProgram.StartTimeout >= TimeSpan.FromSeconds(192 * 1.5), "the field test waits long enough for a slow SAP2000 24 start");
     Equal(TimeSpan.FromMinutes(3), new ComEtabs(CsiProgram.Sap2000, () => new object()).CallLimit, "an ordinary call's limit");
     using var release = new ManualResetEventSlim();
     var clock = System.Diagnostics.Stopwatch.StartNew();
