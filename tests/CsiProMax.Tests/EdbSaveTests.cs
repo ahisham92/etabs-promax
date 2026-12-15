@@ -11,8 +11,34 @@ static class EdbSaveTests
 {
     static void Check(bool condition, string what) { if (!condition) throw new Exception(what); }
 
+    /// <summary>
+    /// The every-command test's row for one save. A command that puts back a change of an earlier command which this shard
+    /// left unsaved (define_grids deleting the CPM-G it added, order_load_cases putting the cases back, set_supports
+    /// freeing the point it pinned, define_grid_system deleting CPM-GS) brings the Engine model back to what the .EDB
+    /// holds: nothing is left to write, and the shard that saved the first command writes this one with its next save.
+    /// The rerun of 2026-12-15 on the run copy (two shards) read those four as silent drops; run in one shard, each wrote
+    /// its own change. Only a change the .EDB does not hold and the save left out is a silent drop.
+    /// </summary>
+    internal static (string Outcome, string Detail) SaveRow(bool changed, bool wrote, bool backToFile, IReadOnlyCollection<string> unsaved, string? said, string changedLines)
+    {
+        if (!changed) return ("FAILED", "not tested: the test's input changed nothing in the Engine model");
+        if (wrote) return ("WRITTEN", said ?? "");
+        if (backToFile && unsaved.Count > 0) return ("WRITTEN", $"the .EDB already holds the model: this command put back the change of {string.Join(", ", unsaved.Distinct())}, which this shard did not save (the shard that saved it writes this one with its next save)");
+        return ("FAILED", $"silent drop: the Engine model changed but nothing was written into the .EDB: {changedLines}");
+    }
+
     public static IEnumerable<(string, Action)> All()
     {
+        // Every-command rerun 2026-12-15 on the run copy: define_grids, define_grid_system, order_load_cases and
+        // set_supports undo their own earlier step; in a shard that left that step unsaved, nothing is left to write.
+        yield return ("edb save: a command that puts back a change its shard left unsaved is no silent drop", () =>
+        {
+            Check(SaveRow(true, false, true, ["define_grids"], "already holds", "").Outcome == "WRITTEN", "a put-back read as a failure");
+            Check(SaveRow(true, false, false, ["define_grids"], "already holds", "x").Detail.StartsWith("silent drop", StringComparison.Ordinal), "a change left out not read as a silent drop");
+            Check(SaveRow(true, false, true, [], "already holds", "x").Detail.StartsWith("silent drop", StringComparison.Ordinal), "with nothing left unsaved, the model back as the file is still a silent drop");
+            Check(SaveRow(false, true, false, [], "Saved 1", "").Outcome == "FAILED", "a command that changed nothing passed");
+            Check(SaveRow(true, true, false, [], "Saved 1 change(s)", "").Detail == "Saved 1 change(s)", "a save written lost its words");
+        });
         // Every-command test 2026-12-05: a step taken back after the Engine saved into the file then refused the next
         // save as "changed by someone else"; the file the Engine wrote itself stays the one it knows.
         yield return ("edb save: taking a step back keeps the write time of the Engine's own last save", () =>
@@ -297,6 +323,11 @@ static class EdbSaveTests
                 // like) are skipped (Ahmed 2026-12-06).
                 var skipped = CsiProMax.Assistant.Tools.DetailingTools.All.Select(t => t.Name).ToHashSet();
                 string? lastText = null;
+                // The Engine model's text as the .EDB holds it (after the reload or the last save written), and the changing
+                // commands since then that this shard left for another shard to save: a command that puts back such a change
+                // leaves nothing to write, which is no silent drop (SaveRow).
+                string? fileText = null;
+                var unsaved = new List<string>();
                 // The whole Engine model, as the Engine saves it (every table it holds), detailing rules aside; what only the
                 // Modeler or another program holds (work planes, the target program, SAP2000/SAFE extras, the file it came
                 // from) is compared apart (Other), as it has no place in an .EDB.
@@ -325,7 +356,7 @@ static class EdbSaveTests
                         p.SetValue(into, p.GetValue(read));
                     // The path is kept: a snapshot is filed under the model's file name, and a reload after a refused save filed the next
                     // ones elsewhere (0.4.115 test on 00-base: compare_snapshots found no cpm-before).
-                    engine.Replace(into, engine.Path); lastText = Text(); lastOther = Other();
+                    engine.Replace(into, engine.Path); lastText = Text(); lastOther = Other(); fileText = lastText; unsaved.Clear();
                 }
                 var folderRun = Path.Combine(Path.GetTempPath(), "cpm-commands-" + Guid.NewGuid().ToString("N"));
                 Directory.CreateDirectory(folderRun);
@@ -376,7 +407,7 @@ static class EdbSaveTests
                     // model from its .s2k, not on this ETABS model: it is SAP2000's, tested in SAP2000's run (0.4.115 test:
                     // three "changed nothing" rows per model; Ahmed 2026-12-14 "Make Test for everything").
                     if (now == was && ctx.Link is CsiProMax.Assistant.Etabs.OfflineEtabs { Model.Target: "sap2000" }) { Row(name, "OTHER PROGRAM", "SAP2000's own (foundations, extrude along a path): the field steps run it on the Modeler's SAP2000 model, not on the ETABS model; tested in SAP2000's run"); return; }
-                    if (++counter % shard[1] != shard[0]) return;
+                    if (++counter % shard[1] != shard[0]) { if (now != was) unsaved.Add(name); return; }
                     // CPM_COMMANDS_NOSAVE=1: the steps and their checks only, no save (minutes, not hours): what the
                     // test itself gets wrong on the run copy, before a run that saves.
                     if (Environment.GetEnvironmentVariable("CPM_COMMANDS_NOSAVE") == "1") { if (now == was) Row(name, "FAILED", "not tested: the test's input changed nothing in the Engine model"); else Row(name, "CHANGED", ""); return; }
@@ -385,9 +416,9 @@ static class EdbSaveTests
                     {
                         var said = engine.SaveIntoOpenedFile();
                         var wrote = !(said is not null && said.Contains("already holds"));
-                        if (now == was) Row(name, "FAILED", $"not tested: the test's input changed nothing in the Engine model ({watch.Elapsed.TotalSeconds:0.0} s)");
-                        else if (!wrote) Row(name, "FAILED", $"silent drop: the Engine model changed but nothing was written into the .EDB: {Changed(was, now)} ({watch.Elapsed.TotalSeconds:0.0} s)");
-                        else Row(name, "WRITTEN", $"{said} ({watch.Elapsed.TotalSeconds:0.0} s)");
+                        var (outcome, detail) = SaveRow(now != was, wrote, now == fileText, unsaved, said, Changed(was, now));
+                        Row(name, outcome, $"{detail} ({watch.Elapsed.TotalSeconds:0.0} s)");
+                        if (wrote) { fileText = Text(); unsaved.Clear(); }
                         // A save may put the Engine's words as the program's (a notional pattern's rows, EdbSave.NotionalWords):
                         // the next command's change is told from the model as saved (0.4.115 test: define_table_rows' notional
                         // and response spectrum rows read as silent drops of what the save had put in).
