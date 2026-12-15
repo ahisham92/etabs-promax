@@ -379,6 +379,8 @@ static partial class EdbEditsTests
             Same(e => e.AddLoadPattern("LL2", 3), e => { e.DeleteLoadCase("LL2"); e.DeleteLoadPattern("LL2"); }, "load pattern LL2 and its case");
             Same(e => e.AddCombination("COMB1", [("Dead", 1.2), ("Live", 1.6)]), e => e.DeleteCombination("COMB1"), "combination COMB1");
             Same(e => { e.AddCombination("COMB1", [("Dead", 1)]); e.AddCombination("COMB2", [("Live", 1)]); }, e => { e.DeleteCombination("COMB2"); e.DeleteCombination("COMB1"); }, "two combinations");
+            // A point spring (define_spring delete, every-option rerun 2026-12-15): the last one, no joint on it.
+            Same(e => e.AddPointSpring("CPM-PSD", "first", [1000, 1000, 50000, 0, 0, 0]), e => e.DeletePointSpring("CPM-PSD"), "point spring CPM-PSD");
             // A material: copies in the list, as definitions added after the first (the model's sections name material 2,
             // so the third one is deleted).
             var m0 = Open(before);

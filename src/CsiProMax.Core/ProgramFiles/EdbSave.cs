@@ -2274,6 +2274,7 @@ public static partial class EdbSave
         LabelDeletePlan(was, now, lineDiffs, takenLines, afterLabels, No);
         // Active degrees of freedom and the merge tolerance (EdbSave.Options2.cs).
         OptionPlan(was, now, lineDiffs, takenLines, Do);
+        SpringDeletePlan(now, lineDiffs, takenLines, Delete); // point springs taken away (EdbSave.SpringDeletes.cs)
         LlrfPlan(was, now, lineDiffs, takenLines, Do, No);
         ConnectionPlan(was, now, Do);
         CurvePlan(was, now, (l, st) => names.Frames.GetValueOrDefault((l, st)) ?? newFrames.GetValueOrDefault((l, st)), Do);
