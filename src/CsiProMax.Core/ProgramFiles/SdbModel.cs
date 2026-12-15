@@ -2109,25 +2109,44 @@ public static class SdbModel
                 var c = all[i];
                 var from = $"SectionCuts[{i}]";
                 var name = c.Field("Name")!.Text;
-                var block = c.Items is { Count: > 2 } ? c.Items[1].Bytes : [];
+                var block = SdbEdits.CutBlock(c);
                 // Bytes 32 to 55: the default location the window worked out (the import keeps zeros); the tail: zero axes
                 // from the import, unit axes from the window (Q06-Q08). Neither is exported apart from that location.
-                var tail = c.Items![^1].Bytes.AsSpan();
-                var byGroup = block.Length == SdbEdits.CutByGroup.Length && block.AsSpan(0, 6).SequenceEqual(SdbEdits.CutByGroup.AsSpan(0, 6))
-                    && block.AsSpan(10, 22).SequenceEqual(SdbEdits.CutByGroup.AsSpan(10, 22)) && block.AsSpan(56).SequenceEqual(SdbEdits.CutByGroup.AsSpan(56))
-                    && (tail.SequenceEqual(SdbEdits.CutTail) || tail.SequenceEqual(SdbEdits.CutTailWindow));
-                var group = byGroup ? Name(groups, BitConverter.ToInt32(block, 6), $"Section cut {name}'s group") : null;
-                if (group is null)
+                var tail = c.Items![^1].Bytes.ToArray();
+                // P15f (2026-12-15): byte 2 0 by group, 10-13 the result type, 18-25 the design angle, 31 the default
+                // location, 32-55 X Y Z, 56-79 the angles; the tail the axes those give (SdbEdits.AddSectionCut).
+                var type = block.Length == SdbEdits.CutByGroup.Length ? BitConverter.ToInt32(block, 10) : 0;
+                double At8(int k) => BitConverter.ToDouble(block, k);
+                var cut = type is >= 1 and <= 4 && block[2] == 0 && block.AsSpan(0, 2).SequenceEqual(SdbEdits.CutByGroup.AsSpan(0, 2))
+                    ? new SdbEdits.SdbCut(name, "", type, At8(18), block[31] == 1, At8(32), At8(40), At8(48), At8(56), At8(64), At8(72)) : null;
+                var known = cut is not null && block.AsSpan(14, 4).SequenceEqual(SdbEdits.CutByGroup.AsSpan(14, 4)) && block.AsSpan(26, 5).SequenceEqual(SdbEdits.CutByGroup.AsSpan(26, 5)) && block.AsSpan(80).SequenceEqual(SdbEdits.CutByGroup.AsSpan(80))
+                    && (tail.SequenceEqual(SdbEdits.CutTail) || tail.SequenceEqual(SdbEdits.CutTailWindow) || tail.SequenceEqual(SdbEdits.CutAxes(cut)));
+                var group = known ? Name(groups, BitConverter.ToInt32(block, 6), $"Section cut {name}'s group") : null;
+                if (group is null || cut is null)
                 {
-                    notes.Add($"Section cut {name} is of a kind not learnt yet (only one by group, analysis, default location is); left out.");
+                    notes.Add($"Section cut {name} is of a kind not learnt yet (by quadrilateral, or axes not those its angles give); left out.");
                     continue;
                 }
                 var row = Row("SECTION CUTS 1 - GENERAL");
                 Add(row, "CutName", name, from + ".Name");
-                Add(row, "DefinedBy", "Group", from + ".1 (x062)");
+                Add(row, "DefinedBy", "Group", from + ".1 byte 2");
                 Add(row, "Group", group, from + ".1 bytes 6-9 -> Groups");
-                Add(row, "ResultType", "Analysis", from + ".1 (x062)");
-                Add(row, "DefaultLoc", "Yes", from + ".1 (x062)");
+                Add(row, "ResultType", type == 1 ? "Analysis" : "Design", from + ".1 bytes 10-13");
+                Add(row, "DefaultLoc", cut.DefaultLoc ? "Yes" : "No", from + ".1 byte 31");
+                // The window keeps the default location it worked out at 32-55 (Q06-Q08): shown only for a user location.
+                if (!cut.DefaultLoc) { Add(row, "GlobalX", N(cut.X), from + ".1 bytes 32-39"); Add(row, "GlobalY", N(cut.Y), from + ".1 bytes 40-47"); Add(row, "GlobalZ", N(cut.Z), from + ".1 bytes 48-55"); }
+                if (type == 1)
+                {
+                    if (cut.A != 0) Add(row, "AngleA", N(cut.A), from + ".1 bytes 56-63");
+                    if (cut.B != 0) Add(row, "AngleB", N(cut.B), from + ".1 bytes 64-71");
+                    if (cut.C != 0) Add(row, "AngleC", N(cut.C), from + ".1 bytes 72-79");
+                }
+                else
+                {
+                    Add(row, "DesignType", type switch { 2 => "Wall", 3 => "Spandrel", _ => "Slab" }, from + ".1 bytes 10-13");
+                    Add(row, "DesignAngle", N(cut.DesignAngle), from + ".1 bytes 18-25");
+                    Add(row, "ElemSide", "Positive", "fixed: Positive on every design cut of P15f");
+                }
             }
         }
 
