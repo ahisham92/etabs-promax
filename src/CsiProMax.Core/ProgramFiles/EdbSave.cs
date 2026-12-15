@@ -1097,12 +1097,13 @@ public static partial class EdbSave
                 continue;
             }
             // A steel angle (EdbEdits.AddSteelAngle, V01 and V04-V06 of the big test; every-button test 2026-12-06, CPM-ANGLE),
-            // on the same copy as a steel I, equal or unequal legs and thicknesses.
+            // on the same copy as a steel I, equal or unequal legs and thicknesses: refused by name since Ahmed 2026-12-14.
             if (f.Shape == "Steel Angle" && (was.FrameSections.LastOrDefault(Rect) ?? was.FrameSections.LastOrDefault()) is { } angleLike)
             {
                 if (f.Number("D") is not { } ad || f.Number("B") is not { } ab || f.Number("TF") is not { } atf || f.Number("TW") is not { } atw) { No($"frame section {f.Name} ({f.Shape})"); continue; }
-                var amods = FrameModifiers(f.Lines);
-                Do($"add {f.Shape} {f.Name}", e => { e.AddSteelAngle(f.Name, angleLike.Name, f.Material, ad, ab, atf, atw); e.SetFrameSectionModifiers(f.Name, amods); });
+                // Refused by name (Ahmed 2026-12-14 22:48 UTC: every gap accepted as "not exact" must be identical): the shear
+                // areas (up to 1.5% off) and shear centre (0.3-2.6% off) are not ETABS's own (EdbEdits.AngleRefusal).
+                refused.Add($"frame section {f.Name}: {EdbEdits.AngleRefusal} ({N(ad)} x {N(ab)} x {N(atf)} x {N(atw)}, {angleLike.Name})");
                 continue;
             }
             // A steel I with equal flanges or a steel pipe, built on a copy of the last frame section of the file
@@ -1141,20 +1142,16 @@ public static partial class EdbSave
                 otherMaterial = like is null;
                 like ??= columns.LastOrDefault();
             }
-            // A concrete trapezoid (refused by EdbEdits.AddTrapezoidSection until its J is the program's own, Ahmed 2026-12-14),
+            // A concrete trapezoid (accepted 2026-12-05 with J not ETABS's own; refused by name since Ahmed 2026-12-14),
             // from a column rectangle with bars, of the same material where the file has one.
             if (f.Shape.Equals("Concrete Trapezoid", StringComparison.OrdinalIgnoreCase) && f.Number("D") is { } td && f.Number("B") is { } tb && f.Number("BB") is { } tbb)
             {
                 var columns = was.FrameSections.Where(w => Rect(w) && DefineTables.Rebar(was, w.Name)?.GetValueOrDefault("TYPE") == "Column").ToList();
                 var column = columns.LastOrDefault(w => w.Material == f.Material) ?? columns.LastOrDefault();
                 if (column is null) { No($"frame section {f.Name} (a trapezoid, and the file has no concrete column rectangle to copy)"); continue; }
-                var (tmods, tother) = (FrameModifiers(f.Lines), column.Material != f.Material);
-                Do($"add trapezoid {f.Name} {N(td)} x {N(tb)} x {N(tbb)}", e =>
-                {
-                    e.AddTrapezoidSection(f.Name, column.Name, td, tb, tbb);
-                    if (tother) e.SetSectionMaterial(f.Name, f.Material, frame: true);
-                    e.SetFrameSectionModifiers(f.Name, tmods);
-                });
+                // Refused by name (Ahmed 2026-12-14 22:48 UTC: every gap accepted as "not exact" must be identical): J (8e-5
+                // off on K04, 4e-3 with a wider bottom) and As3 (up to 0.27%) are not ETABS's own (EdbEdits.TrapezoidRefusal).
+                refused.Add($"frame section {f.Name}: {EdbEdits.TrapezoidRefusal} ({N(td)} x {N(tb)} x {N(tbb)}, {column.Name})");
                 continue;
             }
             if (!Rect(f) || like is null || f.Number("D") is not { } d || f.Number("B") is not { } b) { No($"frame section {f.Name} ({f.Shape})"); continue; }

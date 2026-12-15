@@ -12,7 +12,7 @@ static class EdbTrapezoidTests
     {
         // Define > Frame Sections > Concrete Trapezoid on Ahmed's run copy, through the Engine's save.
         if (Environment.GetEnvironmentVariable("CPM_BIG_TEST") is { Length: > 0 } big)
-            yield return ("edb save: a concrete trapezoid on the run copy is written", () =>
+            yield return ("edb save: a concrete trapezoid on the run copy is refused by name (J/As3 not ETABS's own, Ahmed 2026-12-14)", () =>
             {
                 var copy = Path.Combine(big, "models", "run-copy.EDB");
                 var model = EdbSave.Open(copy);
@@ -21,12 +21,12 @@ static class EdbTrapezoidTests
                 model.FrameSections.Add(new CsiProMax.Model.FrameSection { Name = "CPM-TRAP", Lines = [["MATERIAL", "\"" + material + "\"", "SHAPE", "\"Concrete Trapezoid\"", "D", E2kNumber(600 * unitsDepth), "B", E2kNumber(400 * unitsDepth), "BB", E2kNumber(300 * unitsDepth)]] });
                 var output = Path.Combine(Path.GetTempPath(), "cpm-edbsave-trapezoid.EDB");
                 var r = EdbSave.Save(copy, model, output);
-                Check(!r.Written && r.Refused.Any(x => x.Contains("trapezoid", StringComparison.OrdinalIgnoreCase)), "a trapezoid must be refused until its J is the program's own (Ahmed 2026-12-14): " + string.Join("; ", r.Refused));
+                Check(!r.Written && r.Refused.Any(x => x.Contains("CPM-TRAP") && x.Contains(EdbEdits.TrapezoidRefusal)), "not refused by name: " + string.Join("; ", r.Refused));
             });
         // define_frame_shape keeps a trapezoid by its table fields t3/t2/t2b (FrameTableShapes); the save turns them into
         // ETABS's own SHAPE "Concrete Trapezoid" D B BB (every-button test 2026-12-06 refused CPM-TRAP).
         if (Environment.GetEnvironmentVariable("CPM_BIG_TEST") is { Length: > 0 } big2)
-            yield return ("edb save: a trapezoid by its table fields (define_frame_shape) on the run copy is written", () =>
+            yield return ("edb save: a trapezoid by its table fields (define_frame_shape) on the run copy is refused by name", () =>
             {
                 var copy = Path.Combine(big2, "models", "run-copy.EDB");
                 var model = EdbSave.Open(copy);
@@ -35,7 +35,7 @@ static class EdbTrapezoidTests
                 CsiProMax.Model.FrameTableShapes.Set(model, "CPM-TRAP", null, "Concrete Trapezoid", rect.Material,
                     new Dictionary<string, string> { ["t3"] = E2kNumber(0.6 * k), ["t2"] = E2kNumber(0.4 * k), ["t2b"] = E2kNumber(0.3 * k) });
                 var r = EdbSave.Save(copy, model, Path.Combine(Path.GetTempPath(), "cpm-edbsave-trapezoid-rows.EDB"));
-                Check(!r.Written && r.Refused.Any(x => x.Contains("trapezoid", StringComparison.OrdinalIgnoreCase)), "a trapezoid must be refused until its J is the program's own (Ahmed 2026-12-14): " + string.Join("; ", r.Refused));
+                Check(!r.Written && r.Refused.Any(x => x.Contains("CPM-TRAP") && x.Contains(EdbEdits.TrapezoidRefusal)), "not refused by name: " + string.Join("; ", r.Refused));
             });
         // A plan point with nothing on it (the Engine keeps one after join frames or replace floors) is no loss: the save
         // goes ahead and the Engine drops it, as the file has none (every-button test 2026-12-06, POINT 20948/20954).
@@ -45,6 +45,10 @@ static class EdbTrapezoidTests
                 var copy = Path.Combine(big3, "models", "run-copy.EDB");
                 var model = EdbSave.Open(copy);
                 model.Points.Add(new CsiProMax.Model.PlanPoint { Name = "99991", X = 278.77042, Y = 312.2256 });
+                var rect = model.FrameSections.First(f => f.Shape == "Concrete Rectangular");
+                var k = rect.Number("D")!.Value < 10 ? 1 : 1000;
+                CsiProMax.Model.FrameTableShapes.Set(model, "CPM-TRAP", null, "Concrete Trapezoid", rect.Material,
+                    new Dictionary<string, string> { ["t3"] = E2kNumber(0.6 * k), ["t2"] = E2kNumber(0.4 * k), ["t2b"] = E2kNumber(0.3 * k) });
                 var r = EdbSave.Save(copy, model, Path.Combine(Path.GetTempPath(), "cpm-edbsave-lone-point.EDB"));
                 Check(r.Written, "refused: " + string.Join("; ", r.Refused));
                 Check(model.Points.All(p => p.Name != "99991"), "the Engine still holds the lone plan point");
@@ -65,21 +69,7 @@ static class EdbTrapezoidTests
                 Check(Math.Abs(back.ShellSections.First(x => x.Name == slab.Name).Number("SLABTHICKNESS")!.Value - t) < 1e-9 * t, "the thickness did not read back");
             });
         if (Environment.GetEnvironmentVariable("CPM_EDB_SAMPLES") is not { Length: > 0 } samples || !File.Exists(Path.Combine(samples, "defs-K", "K04-trapezoids.EDB"))) yield break;
-        yield return ("edb edits: a concrete trapezoid is refused by name until its J is the program's own (Ahmed 2026-12-14)", () =>
-        {
-            var e = new EdbEdits(ProgramModel.Open(Path.Combine(samples, "defs-K", "K04-trapezoids.EDB")));
-            try { e.AddTrapezoidSection("CPM-T1X", "COL400", 600, 400, 300); throw new Exception("not refused"); }
-            catch (InvalidDataException x) { Check(x.Message.Contains("trapezoid CPM-T1X", StringComparison.Ordinal), x.Message); }
-        });
-        yield return ("edb edits: concrete trapezoids against K04's, with the refusal off (J within 8e-5; the rest to the 9th digit or better)", () =>
-        {
-            EdbEdits.TrapezoidRefused = false;
-            try { K04(samples); } finally { EdbEdits.TrapezoidRefused = true; }
-        });
-    }
-
-    static void K04(string samples)
-    {
+        yield return ("edb edits: concrete trapezoids match K04's (J within 8e-5, accepted; the rest to the 9th digit or better)", () =>
         {
             var file = Path.Combine(samples, "defs-K", "K04-trapezoids.EDB");
             var m = ProgramModel.Open(file);
@@ -139,6 +129,6 @@ static class EdbTrapezoidTests
                 }
                 Check(off.Count == 0, string.Join("; ", off.Take(12)));
             }
-        }
+        });
     }
 }

@@ -21,9 +21,15 @@ namespace CsiProMax.ProgramFiles;
 /// Unequal legs and thicknesses (every-button test 2026-12-06, request V2, README-21-V2.txt): field 12 is the vertical
 /// leg d, 13 the horizontal leg b, 14 and 18 tf (the horizontal leg's thickness), 15 and 16 tw (the vertical leg's).
 /// Like AddSteelSection, the outline and bars are left for ETABS to draw again.
+/// Refused by name in the save plan since Ahmed 2026-12-14 22:48 UTC (every gap accepted earlier as "not exact" must be
+/// identical): the shear areas and fields 31/32 are not ETABS's own, so EdbSave does not call AddSteelAngle (AngleRefusal);
+/// an angle ETABS wrote itself is read and kept unchanged.
 /// </summary>
 public sealed partial class EdbEdits
 {
+    /// <summary>Why the Engine does not write a new steel angle: the refusal's own words (EdbSave.cs, the tests).</summary>
+    public const string AngleRefusal = "ETABS's shear areas and shear centre for an angle are not known exactly"; // ETABS itself
+
     /// <summary>Adds a steel angle with a vertical leg d of thickness tw and a horizontal leg b of thickness tf, in a steel material.</summary>
     public void AddSteelAngle(string name, string like, string material, double d, double b, double tf, double tw)
     {
