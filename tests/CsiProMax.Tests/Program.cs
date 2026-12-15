@@ -1261,6 +1261,7 @@ foreach (var (name, body) in EdbMergeJointsTests.All()) Test(name, body);
 foreach (var (name, body) in EdbRerun1Tests.All()) Test(name, body);
 foreach (var (name, body) in EdbWallStackPiecesTests.All()) Test(name, body);
 foreach (var (name, body) in EdbClockwiseFloorTests.All()) Test(name, body);
+foreach (var (name, body) in EdbRestrainedCornerTests.All()) Test(name, body);
 foreach (var (name, body) in EdbSlabChangeTests.All()) Test(name, body);
 foreach (var (name, body) in EdbFieldMergeTests.All()) Test(name, body);
 foreach (var (name, body) in EdbNullLineDeleteTests.All()) Test(name, body);
