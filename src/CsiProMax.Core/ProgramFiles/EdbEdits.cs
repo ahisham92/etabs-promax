@@ -490,7 +490,7 @@ public sealed partial class EdbEdits
     {
         if (NewLabel is not { Length: > 0 } wanted) return NextLabel(bays, prefix);
         NewLabel = null;
-        if (bays.Any(b => b.Items![1].Text == wanted)) throw Refused($"label {wanted}, which another bay has");
+        if (bays.Any(b => b.Items![1].Text == wanted)) return StandInFor(bays, wanted) ?? throw Refused($"label {wanted}, which another bay has");
         return wanted;
     }
 
