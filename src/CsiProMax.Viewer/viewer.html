@@ -13169,10 +13169,13 @@ const etDUs = {
   rotInertia: ["kip", "ft", 1, 1, "kip-ft-s²", "F-L-s²"], displ: ["lb", "in", 0, 1, "in", "L"], secLen: ["lb", "in", 0, 1, "in", "L"], secArea: ["lb", "in", 0, 2, "in²", "L²"],
   stress: ["lb", "in", 1, -2, "lb/in²", "F/L²"], transStiff: ["kip", "in", 1, -1, "kip/in", "F/L"], rotStiff: ["kip", "in", 1, 1, "kip-in/rad", "F-L/rad"],
   stiffLen: ["kip", "in", 1, -2, "kip/in/in", "F/L/L"],
+  secLen4: ["lb", "in", 0, 4, "in⁴", "L⁴"], absLen: ["lb", "ft", 0, 1, "ft", "L"], weightLen: ["lb", "ft", 1, -1, "lb/ft", "F/L"], force: ["kip", "ft", 1, 0, "kip", "F"],
+  moment: ["kip", "ft", 1, 1, "kip-ft", "F-L"],
 };
 // The display unit of one kind: label, length, show(model value) and back(shown value) to the model's units.
 const etDuItem = {mass: "Mass", massLen: "Mass/Length", massArea: "Mass/Area", massVol: "Mass/Volume", weightArea: "Weight/Area", weightVol: "Weight/Volume", rotInertia: "Rotational Inertia",
-  displ: "Translational Displ", secLen: "Length", secArea: "Area", stress: "Stress Input", transStiff: "Translational Stiffness", rotStiff: "Rotational Stiffness", stiffLen: "Translational Stiffness"};
+  displ: "Translational Displ", secLen: "Length", secArea: "Area", stress: "Stress Input", transStiff: "Translational Stiffness", rotStiff: "Rotational Stiffness", stiffLen: "Translational Stiffness",
+  secLen4: "Length4", absLen: "Absolute Distance", weightLen: "Weight/Length", force: "Force", moment: "Moment"};
 const etDuSup = t => t.replace(/([a-z])([2-6])/g, (m, a, n) => a + "⁰¹²³⁴⁵⁶"[+n]);
 function etDU(kind) {
   const u = hmU(), F = {kip: 1000, lb: 1}, L = {ft: 12, in: 1}, d = etDUs[kind];
@@ -17075,7 +17078,8 @@ const fsTable = {"BU I Cover Plate": "Steel BU I Cover Plate", "Standard Joist S
 // A value in inches put into the model's length units.
 const inTo = (v, u) => +(v * (uLen[u.l] || 1) / 39.37008).toPrecision(6);
 // A value in kip and inch units of the kind k (L, L2, L4, F, FL, FpL) put into the model's units.
-const usTo = (v, k, u) => { const l = (uLen[u.l] || 1) / 39.37008, f = (uForce[u.f] || 1) / 0.2248089; return +(v * ({L: l, L2: l * l, L4: l ** 4, F: f, FL: f * l, FpL: f / l}[k] || 1)).toPrecision(6); };
+// Ls is a structure length (ft as pictured), Lm and L4m a length kept in the model's unit, WpL a weight and K a stiffness per length.
+const usTo = (v, k, u) => { const l = (uLen[u.l] || 1) / 39.37008, f = (uForce[u.f] || 1) / 0.2248089; return +(v * ({L: l, Ls: l, Lm: l, L2: l * l, L4: l ** 4, L4m: l ** 4, F: f, FL: f * l, FpL: f / l, WpL: f / l, K: f / l}[k] || 1)).toPrecision(6); };
 // Frame Properties, as ETABS 23.2 lists them: Filter Properties List (Type, Filter with Clear), Properties (Find This
 // Property above the list), and Click to: (Import, Add New, Add Copy, Modify/Show; Delete, Delete Multiple; Convert
 // and Copy to SD Section; Export to XML File) with OK and Cancel under them.
@@ -17363,10 +17367,16 @@ async function hmFrameSection(s, after, copy, newShape) {
   const conc = () => mats.filter(m => /concrete/i.test(m.type)).map(m => m.name);
   const iSecs = () => (pd.frame_sections || []).filter(x => x.shape === "Steel I/Wide Flange" && x.name !== (cur && cur.name)).map(x => x.name);
   const secs = () => (pd.frame_sections || []).filter(x => x.name !== (cur && cur.name)).map(x => x.name);
-  const L = `<span class="un">${u.l}</span>`, unitOf = k => ({L: u.l, deg: "deg", L2: u.l + "²", L4: u.l + "⁴", F: u.f, FL: `${u.f}-${u.l}`, FpL: `${u.f}/${u.l}`, FpL2: `${u.f}/${u.l}²`}[k] || "");
+  // The boxes in ETABS's display units, as pictured (Frame/00-31, kip-ft model): section sizes in in, areas in², I in⁴,
+  // span and BRB lengths in ft, weight lb/ft, stiffness kip/in, force kip, moment kip-ft; the values kept in the model's.
+  const DU = {L: etDU("secLen"), L2: etDU("secArea"), L4: etDU("secLen4"), Ls: etDU("absLen"), WpL: etDU("weightLen"), K: etDU("transStiff"), F: etDU("force"), FL: etDU("moment")}, DS = etDU("stress");
+  const L = `<span class="un">${esc(DU.L.label)}</span>`, unitOf = k => DU[k] ? esc(DU[k].label) : ({Lm: u.l, deg: "deg", L4m: u.l + "⁴", FpL: `${u.f}/${u.l}`, FpL2: `${u.f}/${u.l}²`}[k] || "");
   // A box's value now: the .e2k dimension, else the table field, else the shape's default (inches, in model units).
-  const valOf = f => { const [k, , un, dflt, e2k] = f; if (e2k && old[e2k] != null) return old[e2k]; if (extras[k] != null && extras[k] !== "") return extras[k]; return un === "deg" ? dflt : usTo(dflt, un, u); };
-  const dimRow = f => `<span>${esc(f[1])}</span><input ${f[4] ? `data-k="${f[4]}"` : ""} data-t="${f[0]}" type="number" step="any" value="${esc(valOf(f))}"><span class="un">${unitOf(f[2])}</span>`;
+  // A default in in for a box shown in in is put in the model's units exactly, so it shows as the picture's number.
+  const valOf = f => { const [k, , un, dflt, e2k] = f; if (e2k && old[e2k] != null) return old[e2k]; if (extras[k] != null && extras[k] !== "") return extras[k]; return un === "deg" ? dflt : /^L[24]?$/.test(un) && DU[un].l === "in" ? dflt / DU[un].k : usTo(dflt, un, u); };
+  const dimRow = f => `<span>${esc(f[1])}</span><input ${f[4] ? `data-k="${f[4]}"` : ""} data-t="${f[0]}" data-u="${f[2]}" type="number" step="any" value="${esc(DU[f[2]] ? DU[f[2]].show(valOf(f)) : valOf(f))}"><span class="un">${unitOf(f[2])}</span>`;
+  // A box's number back in the model's units.
+  const boxV = x => { const n = parseFloat(x.value); return isFinite(n) && DU[x.dataset.u] ? DU[x.dataset.u].back(n) : n; };
   if (!extras.Color) extras.Color = /^Concrete|Precast/.test(shape) ? "Gray8Dark" : "Blue";
   const name0 = s ? (copy ? s.name + " copy" : s.name) : (() => { let n = 1; while (defs.frame_sections.some(x => x.name === "FSec" + n)) n++; return "FSec" + n; })();
   const body = () => {
@@ -17393,22 +17403,22 @@ async function hmFrameSection(s, after, copy, newShape) {
     else if (sp.special === "precast") own = `<fieldset><legend>Section Dimensions</legend><div style="display:grid;grid-template-columns:170px 1fr;gap:8px"><div>${precastSketch()}<div class="ex ex2" style="grid-template-columns:auto 1fr;margin-top:8px"><span>Sketch Type</span><select id="sSk">${opts(["I-Girder", "Bulb Tee"], extras.SketchType || "Bulb Tee")}</select></div></div>
       <div class="ex" id="sDims" style="grid-template-columns:24px 80px 24px">${sp.dims.map(dimRow).join("")}</div></div><div class="cbtn"><button id="sProps">Show Section Properties...</button></div></fieldset>`;
     else if (sp.special === "cover") { const cp = (w, k) => `<fieldset><legend>${w} Cover Plate Data</legend><label style="display:block"><input type="checkbox" data-x="Is${k}Plate" id="c${k}" ${extras["Is" + k + "Plate"] === "Yes" ? "checked" : ""}> Include ${w} Cover Plate</label>
-        <div class="ex fsx" style="padding-left:20px"><span>Material</span>${sel("c" + k + "M", matsOf("steel"), extras[k[0] + "PMaterial"])}<button class="dots" data-mb="c${k}M">...</button><span>Width</span><input data-t="${k[0]}PWidth" type="number" step="any" value="${esc(extras[k[0] + "PWidth"] ?? "")}">${L}<span>Thickness</span><input data-t="${k[0]}PThickness" type="number" step="any" value="${esc(extras[k[0] + "PThickness"] ?? "")}">${L}</div></fieldset>`;
-      own = `<fieldset><legend>I-Section Data</legend><div style="display:grid;grid-template-columns:1fr auto auto 90px auto;gap:6px;align-items:center">${sel("sI", iSecs(), extras.ISection)}<button class="dots" id="sIb">...</button><span>Fy</span><input id="sFy" class="grey" readonly><span class="un">${u.f}/${u.l}²</span></div><div class="cbtn"><button id="sProps">Show Section Properties...</button></div></fieldset>${cp("Top", "Top")}${cp("Bottom", "Bot")}`; }
-    else if (sp.special === "root") own = `<fieldset><legend>Top and Bottom Root I-Sections</legend><div style="display:grid;grid-template-columns:1fr auto auto 90px auto;gap:6px;align-items:center">${sel("sTop", iSecs(), extras.TopRootISection)}<button class="dots" data-mb2="sTop">...</button><span>Fy</span><input id="sFy" class="grey" readonly><span class="un">${u.f}/${u.l}²</span>
+        <div class="ex fsx" style="padding-left:20px"><span>Material</span>${sel("c" + k + "M", matsOf("steel"), extras[k[0] + "PMaterial"])}<button class="dots" data-mb="c${k}M">...</button><span>Width</span><input data-t="${k[0]}PWidth" data-u="L" type="number" step="any" value="${esc(DU.L.show(extras[k[0] + "PWidth"] ?? ""))}">${L}<span>Thickness</span><input data-t="${k[0]}PThickness" data-u="L" type="number" step="any" value="${esc(DU.L.show(extras[k[0] + "PThickness"] ?? ""))}">${L}</div></fieldset>`;
+      own = `<fieldset><legend>I-Section Data</legend><div style="display:grid;grid-template-columns:1fr auto auto 90px auto;gap:6px;align-items:center">${sel("sI", iSecs(), extras.ISection)}<button class="dots" id="sIb">...</button><span>Fy</span><input id="sFy" class="grey" readonly><span class="un">${esc(DS.label)}</span></div><div class="cbtn"><button id="sProps">Show Section Properties...</button></div></fieldset>${cp("Top", "Top")}${cp("Bottom", "Bot")}`; }
+    else if (sp.special === "root") own = `<fieldset><legend>Top and Bottom Root I-Sections</legend><div style="display:grid;grid-template-columns:1fr auto auto 90px auto;gap:6px;align-items:center">${sel("sTop", iSecs(), extras.TopRootISection)}<button class="dots" data-mb2="sTop">...</button><span>Fy</span><input id="sFy" class="grey" readonly><span class="un">${esc(DS.label)}</span>
         ${sel("sBot", iSecs(), extras.BottomRootISection)}<button class="dots" data-mb2="sBot">...</button><button id="sProps" style="grid-column:span 3">Show Section Properties...</button></div></fieldset>
       <fieldset><legend>Holes Dimensions</legend><div class="ex">${sp.holes.map(dimRow).join("")}</div></fieldset>`;
     else if (sp.special === "joist") { const env = (extras.DesignType || "Envelope") !== "Uniform Load"; own = `<div style="display:grid;grid-template-columns:auto 1fr;gap:0 8px"><fieldset><legend>Joist Design Type</legend><label style="display:block"><input type="radio" name="jT" value="Uniform Load" ${env ? "" : "checked"}> Uniform Load (K Series)</label><label style="display:block"><input type="radio" name="jT" value="Envelope" ${env ? "checked" : ""}> Envelope (KCS Series)</label></fieldset>
-      <fieldset><legend>Joist Parameters</legend><div class="ex" style="grid-template-columns:auto 90px auto">${[["Depth", "Depth", "L", 10], ["UnitWeight", "Unit Weight", "FpL", 5 / 12000], ["AnalysisI33", "Analysis I33", "L4", 29]].map(dimRow).join("")}</div></fieldset></div>
-      <fieldset id="jEnv"><legend>ASD Joist Capacity Data (Envelope)</legend><div class="ex">${[["MomentCap", "Moment Capacity", "FL", 14.3333 * 12], ["ShearCap", "Shear Capacity", "F", 2], ["MinSpanLen", "Minimum Span Length", "L", 120], ["MaxSpanLen", "Maximum Span Length", "L", 240]].map(dimRow).join("")}</div></fieldset>
-      <fieldset id="jUni"><legend>ASD Joist Capacity Data (Uniform Load)</legend><div class="ex">${[["SpanLength", "Span Length", "L", 240], ["TLCapacity", "Total Load Capacity", "FpL", 0], ["LLDeflCap", "LL Deflection Capacity", "FpL", 0], ["MomInertia", "Moment of Inertia", "L4", 0]].map(dimRow).join("")}</div></fieldset>`; }
+      <fieldset><legend>Joist Parameters</legend><div class="ex" style="grid-template-columns:auto 90px auto">${[["Depth", "Depth", "L", 10], ["UnitWeight", "Unit Weight", "WpL", 5 / 12000], ["AnalysisI33", "Analysis I33", "L4", 29]].map(dimRow).join("")}</div></fieldset></div>
+      <fieldset id="jEnv"><legend>ASD Joist Capacity Data (Envelope)</legend><div class="ex">${[["MomentCap", "Moment Capacity", "FL", 14.3333 * 12], ["ShearCap", "Shear Capacity", "F", 2], ["MinSpanLen", "Minimum Span Length", "Ls", 120], ["MaxSpanLen", "Maximum Span Length", "Ls", 240]].map(dimRow).join("")}</div></fieldset>
+      <fieldset id="jUni"><legend>ASD Joist Capacity Data (Uniform Load)</legend><div class="ex">${[["SpanLength", "Span Length", "Lm", 240], ["TLCapacity", "Total Load Capacity", "FpL", 0], ["LLDeflCap", "LL Deflection Capacity", "FpL", 0], ["MomInertia", "Moment of Inertia", "L4m", 0]].map(dimRow).join("")}</div></fieldset>`; }
     else if (sp.special === "customJoist") own = `<fieldset><legend>Top Chord Bottom Chord and Web Member Sections</legend><div style="display:grid;grid-template-columns:auto 1fr auto auto;gap:8px;align-items:center">
       <span>Top Chord</span>${sel("jTop", secs(), extras.TopChord)}<button class="dots" data-mb2="jTop">...</button><label><input type="radio" name="jTr" value="Warren" ${extras.TrussType !== "Pratt" ? "checked" : ""}> Warren Truss</label>
       <span>Bottom Chord</span>${sel("jBot", secs(), extras.BottomChord)}<button class="dots" data-mb2="jBot">...</button><label><input type="radio" name="jTr" value="Pratt" ${extras.TrussType === "Pratt" ? "checked" : ""}> Pratt Truss</label>
       <span>Web Members</span>${sel("jWeb", secs(), extras.WebMembers)}<span></span><span></span></div></fieldset>
       <fieldset><legend>Geometry</legend><div class="ex" style="grid-template-columns:auto 90px auto;justify-content:start">${[["Depth", "Depth", "L", 10], ["PanelWidth", "Panel Width", "L", 120]].map(dimRow).join("")}</div></fieldset>`;
     else if (sp.special === "brb") own = `<fieldset><legend>BRB Weight</legend><div class="ex">${dimRow(["Weight", "Total BRB Weight", "F", 0.9468])}</div></fieldset>
-      <fieldset><legend>BRB Section Dimensions</legend><div class="ex">${[["t3", "Overall Depth (for drawing only)", "L", 6], ["t2", "Overall Width (for drawing only)", "L", 6], ["AreaYC", "Area of Yielding Core", "L2", 1], ["StiffES", "Stiffness of Elastic Segment", "FpL", 2329.7245], ["LengthYC", "Length of Yielding Core", "L", 168], ["LengthES", "Length of Elastic Segment", "L", 56.7456]].map(dimRow).join("")}</div>
+      <fieldset><legend>BRB Section Dimensions</legend><div class="ex">${[["t3", "Overall Depth (for drawing only)", "L", 6], ["t2", "Overall Width (for drawing only)", "L", 6], ["AreaYC", "Area of Yielding Core", "L2", 1], ["StiffES", "Stiffness of Elastic Segment", "K", 2329.7245], ["LengthYC", "Length of Yielding Core", "Ls", 168], ["LengthES", "Length of Elastic Segment", "Ls", 56.7456]].map(dimRow).join("")}</div>
         <div id="brbK" style="margin:6px 0 4px 10px"></div><div class="cbtn"><button id="sProps">Show Elastic Section Properties...</button></div></fieldset>
       <fieldset><legend>Inelastic Data</legend><label style="display:block"><input type="radio" name="bIn" value="No" ${extras.UserInElast !== "Yes" ? "checked" : ""}> Program Default from Section Dimensions</label><label style="display:block"><input type="radio" name="bIn" value="Yes" ${extras.UserInElast === "Yes" ? "checked" : ""}> User Specified</label>
         <div class="cbtn"><button id="bInB">Modify/Show Inelastic Section Properties...</button></div></fieldset>`;
@@ -17479,7 +17489,7 @@ async function hmFrameSection(s, after, copy, newShape) {
   d = dialog("Frame Section Property Data", `<div id="fsB">${body()}</div>`,
     [["OK", d => {
       const sp = spec(), name = q(d, "#sN").value.trim(), dims = {}, ex = {};
-      d.querySelectorAll("#fsB [data-t]").forEach(x => { const v = x.value.trim(); if (x.dataset.k) { const n = parseFloat(v); if (isFinite(n)) dims[x.dataset.k] = n; } else if (v !== "") ex[x.dataset.t] = v; });
+      d.querySelectorAll("#fsB [data-t]").forEach(x => { const v = x.value.trim(); if (x.dataset.k) { const n = boxV(x); if (isFinite(n)) dims[x.dataset.k] = n; } else if (v !== "") ex[x.dataset.t] = DU[x.dataset.u] && isFinite(parseFloat(v)) ? String(boxV(x)) : v; });
       d.querySelectorAll("#fsB [data-x]").forEach(x => ex[x.dataset.x] = x.checked ? "Yes" : "No");
       for (const k of ["Color", "Notes", "NotSizeType", "NotAutoFact", "NotUserSize", "UserInElast", "FDType", "Symmetric"]) if (extras[k] != null && extras[k] !== "") ex[k] = String(extras[k]);
       const pickv = (id, k) => { const x = d.querySelector(id); if (x && x.value) ex[k] = x.value; };
@@ -17513,8 +17523,8 @@ async function hmFrameSection(s, after, copy, newShape) {
   const wire = () => {
     const sp = spec();
     dfInto(d, "#sOk");
-    const dimsNow = () => { const o = {}; d.querySelectorAll("#fsB [data-t]").forEach(x => { const v = parseFloat(x.value); if (isFinite(v)) o[x.dataset.k || x.dataset.t] = v; }); return o; };
-    const redraw = () => { const pic = d.querySelector("#sP"); if (pic && sp.special !== "nonprismatic") pic.innerHTML = shapeSvg(shape, dimsNow()); const k = d.querySelector("#brbK"); if (k) { const v = dimsNow(), mat = mats.find(m => m.name === (d.querySelector("#sM") || {}).value), E = mat && mat.values && mat.values.E || 0; const kyc = E * (v.AreaYC || 0) / (v.LengthYC || 1), kes = v.StiffES || 0, keff = kyc && kes ? 1 / (1 / kyc + 1 / kes) : 0; k.textContent = `Current Linear Effective Axial Stiffness is ${+keff.toPrecision(7)} ${u.f}/${u.l}`; } };
+    const dimsNow = () => { const o = {}; d.querySelectorAll("#fsB [data-t]").forEach(x => { const v = boxV(x); if (isFinite(v)) o[x.dataset.k || x.dataset.t] = v; }); return o; };
+    const redraw = () => { const pic = d.querySelector("#sP"); if (pic && sp.special !== "nonprismatic") pic.innerHTML = shapeSvg(shape, dimsNow()); const k = d.querySelector("#brbK"); if (k) { const v = dimsNow(), mat = mats.find(m => m.name === (d.querySelector("#sM") || {}).value), E = mat && mat.values && mat.values.E || 0; const kyc = E * (v.AreaYC || 0) / (v.LengthYC || 1), kes = v.StiffES || 0, keff = kyc && kes ? 1 / (1 / kyc + 1 / kes) : 0; k.textContent = `Current Linear Effective Axial Stiffness is ${+(+DU.K.show(keff)).toPrecision(7)} ${DU.K.label}`; } };
     d.querySelectorAll("#fsB [data-t]").forEach(x => x.addEventListener("input", redraw));
     const sw = d.querySelector("#sSw"); if (sw) { sw.style.background = matColorCss(extras.Color); q(d, "#sCol").onclick = () => hmColor(extras.Color, c => { extras.Color = c; sw.style.background = matColorCss(c); }); }
     q(d, "#sNotes").onclick = () => dialog("Notes", `<textarea id="nT" rows="6" style="width:100%;box-sizing:border-box">${esc(extras.Notes || "")}</textarea>`, [["OK", n => { extras.Notes = q(n, "#nT").value; }], ["Cancel"]], {width: 420});
@@ -17524,7 +17534,7 @@ async function hmFrameSection(s, after, copy, newShape) {
     matDots("#sMb", "#sM", () => matsOf(sp.mat)); matDots("#sFillB", "#sFill", conc); matDots("#sEncB", "#sEnc", conc);
     d.querySelectorAll("[data-mb]").forEach(b => matDots(`[data-mb="${b.dataset.mb}"]`, "#" + b.dataset.mb, () => matsOf("steel")));
     d.querySelectorAll("[data-mb2]").forEach(b => b.onclick = () => hmFrameSections());
-    const fy = () => { const x = d.querySelector("#sFy"); if (!x) return; const id = d.querySelector("#sI") ? "#sI" : "#sTop", sec = (pd.frame_sections || []).find(f => f.name === q(d, id).value), m = sec && mats.find(mm => mm.name === sec.material); x.value = m && m.values && m.values.FY != null ? m.values.FY : ""; };
+    const fy = () => { const x = d.querySelector("#sFy"); if (!x) return; const id = d.querySelector("#sI") ? "#sI" : "#sTop", sec = (pd.frame_sections || []).find(f => f.name === q(d, id).value), m = sec && mats.find(mm => mm.name === sec.material); x.value = m && m.values && m.values.FY != null ? DS.show(m.values.FY) : ""; };
     ["#sI", "#sTop"].forEach(id => { const x = d.querySelector(id); if (x) x.onchange = fy; }); fy();
     ["Top", "Bot"].forEach(k => { const c = d.querySelector("#c" + k); if (!c) return; const on = () => c.closest("fieldset").querySelectorAll("select,input[type=number],button").forEach(x => x.disabled = !c.checked); c.onchange = on; on(); });
     const jt = () => { const env = (d.querySelector("input[name=jT]:checked") || {}).value !== "Uniform Load"; const a = d.querySelector("#jEnv"), b = d.querySelector("#jUni"); if (a) { a.hidden = !env; b.hidden = env; } };
