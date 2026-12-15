@@ -1010,7 +1010,7 @@ static class ExtrasTests
                 // Quick Draw Area Around Point: Trim at Slab Edges? Yes and editable; it reaches the tool.
                 "<span>Trim at Slab Edges?</span><select id=\"exTr\">${opts([\"Yes\", \"No\"], edxS.qaTrim ? \"Yes\" : \"No\")}</select>", "qaTrim: true", "trim: edxS.qaTrim});",
                 // New Wall Stack: preview toolbar, description pane, dimensions.
-                "id=\"wsTB\"", "<b id=\"wsDT\">Name</b><div id=\"wsDD\">Item name</div>", "L = ${F(w.fields.L)}", "T = ${F(w.fields.T)}",
+                "id=\"wsTB\"", "<b id=\"wsDT\">Name</b><div id=\"wsDD\">Item name</div>", "L = ${dim(\"L\")}", "T = ${dim(\"T\")}",
                 // Import User Mesh: 3D, Plan; whole, in, out, window; the curved arrow.
                 "[[\"3d\", \"<b>3D</b>\"],", "[\"win\", \"&#9635;\"], 0, [\"rot\", \"&#10226;\"]]" })
                 Check(html.Contains(part, StringComparison.Ordinal), "the recount's forms lack " + part);
