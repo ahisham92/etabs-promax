@@ -263,7 +263,7 @@ public static class TableImport
             foreach (var r in pts.List.ToList())
             {
                 var label = pts.Get(r, "Label");
-                if (o.JointsSameLocation != "allow" && m.List.FirstOrDefault(x => x.Count > 0 && Same(m, x, pts, r, "X", "Y", "Below")) is { } at)
+                if (o.JointsSameLocation != "allow" && (byName.TryGetValue(label, out var own) && own.Count > 0 && Same(m, own, pts, r, "X", "Y", "Below") ? own : m.List.FirstOrDefault(x => x.Count > 0 && Same(m, x, pts, r, "X", "Y", "Below"))) is { } at)
                 {
                     jointMap[label] = m.Get(at, "Label"); jointAt[m.Get(at, "Label")] = o.JointsSameLocation; pts.List.Remove(r); located++;
                     continue;
@@ -306,13 +306,17 @@ public static class TableImport
             string Place(Rows x, Dictionary<string, string> r) => kind == Kind.Frame
                 ? string.Join(" ", new[] { x.Get(r, "PointI").ToUpperInvariant(), x.Get(r, "PointJ").ToUpperInvariant() }.Order()) + "|" + (x.Get(r, "IStoriesBelow") is { Length: > 0 } b ? b : "0")
                 : string.Join(" ", x.Get(r, "Points").ToUpperInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries).Order()) + "|" + x.Get(r, "StoriesBelow");
-            var places = m.List.GroupBy(r => Place(m, r)).ToDictionary(g => g.Key, g => g.First());
+            // Two of the model's objects on one place (a floor and an opening over the same corners: the run copy's F238
+            // and F281, every-command rerun 2026-12-15): a file object with the label of one of them is that one, so the
+            // model's own tables added to it change nothing; only another label takes the first.
+            var places = m.List.GroupBy(r => Place(m, r)).ToDictionary(g => g.Key, g => g.ToList());
             int located = 0, named = 0;
             foreach (var r in t.List.ToList())
             {
                 var label = t.Get(r, "Label");
-                if (o.ObjectsSameLocation != "allow" && places.TryGetValue(Place(t, r), out var at))
+                if (o.ObjectsSameLocation != "allow" && places.TryGetValue(Place(t, r), out var all))
                 {
+                    var at = all.FirstOrDefault(x => m.Get(x, "Label").Equals(label, StringComparison.OrdinalIgnoreCase)) ?? all[0];
                     var theirsIs = m.Get(at, "Label");
                     objMap[kind][label] = theirsIs; objAt[kind].Add(theirsIs); t.List.Remove(r); located++;
                     continue;
