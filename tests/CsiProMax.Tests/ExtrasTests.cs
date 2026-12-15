@@ -285,6 +285,35 @@ static class ExtrasTests
                 "prop(\"Wall Properties\", \"dmPW\", walls)", "hmRun(\"add_dxf_model\", args)" })
                 Check(html.Contains(part), "the DXF model import lacks " + part);
         });
+        yield return ("extras: ETABS's menus have no Engine Extras; Draw and Edit carry ETABS 23.2 Ultimate's tendon, slab rebar, slab panel, support line, design strip and strain gauge items as pictured (draw-menu-ultimate.jpg, edit-links-reverse.jpg, Ahmed's PC 2026-12-14), and the Engine's own items are in Engine Commands (Ctrl+Alt+E; Ahmed 2026-12-15)", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            string Fn(string head) { var at = html.IndexOf(head, StringComparison.Ordinal); Check(at > 0, "no " + head); return html[at..html.IndexOf("\n}\n", at, StringComparison.Ordinal)]; }
+            foreach (var head in new[] { "function etfFileMenu()", "function hmDefineMenu()", "function etnDrawMenu()", "function eteEditMenu()", "function etnAnalyzeMenu(", "function etqDetailingMenu()", "function etoOptionsMenu(", "function etgToolsMenu(", "function modelerMenus(" })
+            {
+                var body = head == "function hmDefineMenu()" ? Fn(head)[Fn(head).LastIndexOf("return [[\"Material Properties...\"", StringComparison.Ordinal)..] : head == "function modelerMenus(" ? Fn(head)[Fn(head).IndexOf("if (etnOn()) { const seen", StringComparison.Ordinal)..] : Fn(head);
+                Check(!body.Contains("\"Engine Extras\"", StringComparison.Ordinal), head + " still shows an Engine Extras submenu");
+            }
+            foreach (var (menu, item) in new[] { ("File", "\"SAP2000 .s2k Text File...\", \"m:s2k\""), ("Define", "\"Work Planes...\", \"m:workPlanes\""), ("Draw", "\"Draw Circular Floors (centre, then edge)\", \"d:circ\""), ("Analyze", "\"Run Analysis and Design...\", \"eng:runDesign\"") })
+                Check(html.Contains("etnStash(\"" + menu + "\", [", StringComparison.Ordinal) && html.Contains(item, StringComparison.Ordinal), menu + "'s Engine item " + item + " is not kept in Engine Commands");
+            foreach (var menu in new[] { "Design", "Detailing", "Options", "Tools" })
+                Check(html.Contains("etnStash(\"" + menu + "\", ", StringComparison.Ordinal), menu + "'s Engine items are not kept in Engine Commands");
+            var draw = Fn("function etnDrawMenu()");
+            var order = new[] { "\"Quick Draw Area Around Point (Plan)\", \"d:qarea\"], [\"Import User Mesh as Shell Object...\", \"m:umesh\"], [\"Draw Walls (Plan)\"", "[\"Draw Links\", \"d:link\"], [\"Draw Tendons\", \"m:ex:tendons\"], [\"Draw Slab Rebar\", \"m:ex:slabrebar\"], [\"Draw Slab Panels\", \"m:etn:slabPanels\", \"\", true], [\"Draw Support Lines\", \"m:etn:supportLines\", \"\", true], [\"Draw Design Strips\", \"m:ex:strips\"], 0,",
+                "[\"Auto Draw Cladding...\", \"m:edx:clad\"], [\"Draw Line Strain Gauge\", \"m:etn:lineGauge\", \"\", true], [\"Draw Quad Strain Gauge\", \"m:etn:quadGauge\", \"\", true], 0," };
+            foreach (var o in order) Check(draw.Contains(o, StringComparison.Ordinal), "the Draw menu is not ETABS 23.2 Ultimate's at " + o);
+            var edit = Fn("function eteEditMenu()");
+            Check(edit.Contains("[\"Edit Links\", [[\"Reverse Link Connectivity\", \"m:ete:revLinks\", \"\", !links]]", StringComparison.Ordinal) && !edit.Contains("m:ete:divLinks", StringComparison.Ordinal), "Edit Links is not Reverse Link Connectivity alone");
+            var last = edit.IndexOf("[\"Edit Links\"", StringComparison.Ordinal);
+            foreach (var item in new[] { "[\"Add/Edit Tendons\", [], \"\", true]", "[\"Add/Edit Slab Rebar\"", "[\"Add/Edit Slab Panels\"", "[\"Add/Edit Support Lines\"", "[\"Add/Edit Design Strips\"", "[\"Auto Relabel All\"" })
+            {
+                var i = edit.IndexOf(item, StringComparison.Ordinal);
+                Check(i > last, "Edit menu: " + item + (i < 0 ? " is missing" : " is out of ETABS's order"));
+                last = i;
+            }
+            var ec = Fn("function etnCommands()");
+            Check(ec.Contains("dialog(\"Engine Commands\"", StringComparison.Ordinal) && html.Contains("e.key.toLowerCase() !== \"e\" || (e.getModifierState && e.getModifierState(\"AltGraph\"))", StringComparison.Ordinal), "no Engine Commands list on Ctrl+Alt+E");
+        });
         yield return ("extras: Section Designer's Moment-Curvature Curve opens ETABS 23.2's Moment Curvature Plot (SD 124-127) and shows no Engine values", () =>
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
