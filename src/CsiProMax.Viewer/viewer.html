@@ -6189,7 +6189,8 @@ function consistentUnits() {
 // Defaults, Metric MKS Defaults) and Named Units Sets; Expand Form and Use Architectural Dimensioning. The rows and the
 // U.S. values are the pictures'. What is set is kept (localStorage "cpm.etabs.du") and the forms that show their
 // numbers in display units (etDU) follow it. Metric SI and MKS Defaults have no picture of their per-item units yet:
-// they set every item to that set's consistent units (kN, m, C / kgf, m, C) until captured.
+// they set every item to that set's consistent units (kN, m, C / kgf, m, C) until captured, but Section Dimensions >
+// Length, which is mm as pictured.
 // [item, L, F, T, label template (L length, F force, T temperature), decimals, significant figures, zero tolerance]
 const etDuRows = [
   ["Structure Dimensions"], ["Absolute Distance", "ft", "", "", "L", 4, 1, "5E-07"], ["Relative Distance", "", "", "", "", 4, 1, "5E-07"], ["Structure Area", "ft", "", "", "L2", 2, 1, "5E-05"], ["Angles", "", "", "", "deg", 3, 1, "5E-06"],
@@ -6220,7 +6221,9 @@ function etDuSet(kind, cu) {
   for (const r of etDuRows) {
     if (r.length < 2) continue;
     if (kind === "us") { out[r[0]] = [r[1], r[2], r[3], r[5], r[6], r[7]]; continue; }
-    const l = r[1] in etDuRebar ? cu.l + "2/" + cu.l2 : r[1] in etDuRebar2 ? cu.l + "2/" + cu.l2 + "/" + cu.l2 : r[1] ? cu.l2 : "";
+    // Section Dimensions > Length in the set's small unit: mm in Metric SI (Location of Import User Mesh as Shell Object
+    // in mm in a metric model, picture Draw/Import User Mesh as Shell Object - screen, Ahmed's PC 2026-12-14).
+    const l = r[1] in etDuRebar ? cu.l + "2/" + cu.l2 : r[1] in etDuRebar2 ? cu.l + "2/" + cu.l2 + "/" + cu.l2 : r[0] === "Length" ? cu.l : r[1] ? cu.l2 : "";
     out[r[0]] = [l, r[2] ? cu.f : "", r[3] ? cu.t : "", r[5], r[6], r[7]];
   }
   return out;
@@ -13173,8 +13176,10 @@ const etDuItem = {mass: "Mass", massLen: "Mass/Length", massArea: "Mass/Area", m
 const etDuSup = t => t.replace(/([a-z])([2-6])/g, (m, a, n) => a + "⁰¹²³⁴⁵⁶"[+n]);
 function etDU(kind) {
   const u = hmU(), F = {kip: 1000, lb: 1}, L = {ft: 12, in: 1}, d = etDUs[kind];
-  // Set in Options > Display Units: that item's units, for any model's units.
-  const set = program === "etabs" && (etDuKept() || {}).items, it = set && set[etDuItem[kind]];
+  // Set in Options > Display Units: that item's units, for any model's units. A metric model with nothing set has the
+  // units that form opens at (the model's own, section lengths in mm for a model in m).
+  const metric = !F[u.f], set = program === "etabs" && ((etDuKept() || {}).items || (metric && etDuSet("c", {l: u.l === "m" ? "mm" : u.l, l2: u.l, f: u.f, t: "C"})));
+  const it = set && set[etDuItem[kind]];
   const fLb = {lb: 1, kip: 1000, n: 1 / 4.4482216152605, kn: 1000 / 4.4482216152605, kgf: 9.80665 / 4.4482216152605, tonf: 9806.65 / 4.4482216152605, ton: 9806.65 / 4.4482216152605}, lIn = {in: 1, ft: 12, mm: 1 / 25.4, cm: 1 / 2.54, m: 1 / 0.0254};
   if (it && fLb[String(u.f).toLowerCase()] && lIn[String(u.l).toLowerCase()] && (!d[2] || fLb[String(it[1]).toLowerCase()]) && (!d[3] || lIn[String(it[0]).toLowerCase()])) {
     const fu = d[2] ? it[1] : u.f, lu = d[3] ? it[0] : u.l, k = Math.pow(fLb[String(u.f).toLowerCase()] / fLb[String(fu).toLowerCase()], d[2]) * Math.pow(lIn[String(u.l).toLowerCase()] / lIn[String(lu).toLowerCase()], d[3]);
@@ -30728,7 +30733,8 @@ function etDxfFaces(text) {
   return faces;
 }
 // Draw > Draw Floor/Wall Objects > Import User Mesh as Shell Object (ETABS 23.2 Ultimate, Draw/Import User Mesh as Shell
-// Object, 2026-12-14): the DXF's faces in a preview (3D, Plan, zoom), Location X/Y/Z in the model's length, Scaling X/Y/Z,
+// Object, 2026-12-14): the DXF's faces in a preview (3D, Plan, zoom), Location X/Y/Z in the section length display unit
+// (etDU "secLen": mm in the pictured metric model, in in a U.S. one) and moved in the model's length, Scaling X/Y/Z,
 // Rotation Z/Y/X in degrees and the Slab Property; OK makes one floor whose user mesh is the faces (UM1: F2, TOP, no
 // diaphragm). The faces are scaled, turned about Z, then Y, then X, and moved to the location.
 async function etUserMesh(path) {
@@ -30736,7 +30742,7 @@ async function etUserMesh(path) {
   if (!j || !j.ok || !j.result || typeof j.result.text !== "string") return hmSay(`${path} could not be read${j && j.error ? ": " + j.error : ""}.`, true);
   const raw = etDxfFaces(j.result.text);
   if (!raw.length) return hmSay("The DXF file has no closed three- or four-sided polylines or 3D faces to make a user mesh of.", true);
-  const defs = await hmDefs(), slabs = (defs.shell_sections || []).filter(x => !x.kind || x.kind === "slab").map(x => x.name || x), lu = hmU().l;
+  const defs = await hmDefs(), slabs = (defs.shell_sections || []).filter(x => !x.kind || x.kind === "slab").map(x => x.name || x), DL = etDU("secLen"), lu = esc(DL.label);
   let plan = false, zoom = 1;
   const num = (id, v, unit) => `<span>${id.slice(-1).toUpperCase()}</span><input id="${id}" type="number" step="any" value="${v}" style="width:110px"><span>${unit}</span>`;
   const d = dialog("Import User Mesh as Shell Object", `<div style="display:grid;grid-template-columns:1fr 150px;gap:10px">
@@ -30751,7 +30757,7 @@ async function etUserMesh(path) {
       hmRun("user_mesh", {action: "import", faces: placed(), section: q(x, "#umS").value}).then(r => r.ok ? (x.close(), hmSay("Imported the user mesh as " + r.result.floor + ".")) : formError(x, r.error));
       return false;
     }, true], ["Cancel"]], {width: 720});
-  const val = id => +q(d, "#" + id).value || 0;
+  const val = id => +q(d, "#" + id).value || 0, loc = id => DL.back(val(id)) || 0;
   function placed() {
     const r = a => a * Math.PI / 180, [cz, sz, cy, sy, cx, sx] = [Math.cos(r(val("umRz"))), Math.sin(r(val("umRz"))), Math.cos(r(val("umRy"))), Math.sin(r(val("umRy"))), Math.cos(r(val("umRx"))), Math.sin(r(val("umRx")))];
     const s = [q(d, "#umSx").value === "" ? 1 : val("umSx"), q(d, "#umSy").value === "" ? 1 : val("umSy"), q(d, "#umSz").value === "" ? 1 : val("umSz")];
@@ -30760,7 +30766,7 @@ async function etUserMesh(path) {
       [x, y] = [x * cz - y * sz, x * sz + y * cz];
       [x, z] = [x * cy + z * sy, -x * sy + z * cy];
       [y, z] = [y * cx - z * sx, y * sx + z * cx];
-      return [x + val("umLx"), y + val("umLy"), z + val("umLz")];
+      return [x + loc("umLx"), y + loc("umLy"), z + loc("umLz")];
     }));
   }
   function draw() {
@@ -33837,11 +33843,14 @@ hm.pobj = {release: {}, offN: 0, angle: 0, offX: 0, offY: 0, offZ: 0, cardinal: 
 hm.secDir = "Y";
 const pobjReleases = ["Continuous", "Pinned"];
 const pobjRel = k => hm.pobj.release[k] || (k === "qsec" || k === "qbrace" ? "Pinned" : "Continuous");
+// The plan offsets are in ETABS's section length display unit (in for a U.S. model, as every pictured box shows), kept in
+// hm.pobj in the model's units; X/Y Dimension (if no drag) stays in the model's unit, its unit is cut off in the picture.
 function etabsObjBox(box, kind, s) {
-  const k = drawKind(), L = hmU().l, P = hm.pobj, num_ = (id, v) => `<input id="${id}" type="number" step="any" value="${v}">`;
+  const k = drawKind(), DL = etDU("secLen"), L = esc(DL.label), LM = hmU().l, P = hm.pobj, num_ = (id, v) => `<input id="${id}" type="number" step="any" value="${v}">`;
+  const len_ = (id, v) => num_(id, DL.show(v)), back = v => DL.back(parseFloat(v) || 0) || 0;
   const prop = `<span>Property</span><select id="pobjS">${s.list.length ? opts(s.list, s.now) : `<option value="">(define one first)</option>`}</select>`;
   const rel = `<span>Moment Releases</span><select id="pobjR">${opts(pobjReleases, pobjRel(k))}</select>`;
-  const offN = `<span>Plan Offset Normal, ${L}</span>${num_("pobjON", P.offN)}`;
+  const offN = `<span>Plan Offset Normal, ${L}</span>${len_("pobjON", P.offN)}`;
   const using = `<span>Draw Object Using</span><select id="pobjU">${opts(["Grids"], "Grids")}</select>`;
   const lineT = `<span>Line Drawing Type</span><select id="pobjLT">${opts(edxLineTypes, hm.lineType || "Straight Line")}</select>`;
   const ctl = `<span>Drawing Control Type</span><select id="pobjDC">${opts(ctlList, drawCtl.k)}</select><span id="pobjCV" style="display:contents">${ctlRows()}</span>`;
@@ -33850,24 +33859,24 @@ function etabsObjBox(box, kind, s) {
   const rows = {
     beam: [`<span>Type of Line</span><select id="pobjTL">${opts(["Frame"], "Frame")}</select>`, prop, rel, offN, lineT, ctl],
     qbeam: [`<span>Type of Line</span><select id="pobjTL">${opts(["Frame"], "Frame")}</select>`, prop, rel, offN, using],
-    column: [prop, rel, `<span>Angle, deg</span>${num_("pobjAN", P.angle)}`, `<span>Plan Offset X, ${L}</span>${num_("pobjOX", P.offX)}`, `<span>Plan Offset Y, ${L}</span>${num_("pobjOY", P.offY)}`,
+    column: [prop, rel, `<span>Angle, deg</span>${num_("pobjAN", P.angle)}`, `<span>Plan Offset X, ${L}</span>${len_("pobjOX", P.offX)}`, `<span>Plan Offset Y, ${L}</span>${len_("pobjOY", P.offY)}`,
       `<span>Cardinal Point</span><select id="pobjCP">${opts(cardinals.map((c, i) => [String(i + 1), c.replace(/^(\d+) (.*)$/, "$1 ($2)")]), String(P.cardinal))}</select>`, using],
     qsec: [prop, rel, `<span>Spacing</span><select id="pobjSP">${opts(["No. of Beams"], "No. of Beams")}</select>`, `<span>No. of Beams</span><input id="pobjN" type="number" min="1" max="20" value="${hm.secN}">`,
       `<span>Approx. Orientation</span><select id="pobjD">${opts([["X", "Parallel to X or T"], ["Y", "Parallel to Y or R"]], hm.secDir)}</select>`],
     qbrace: [prop, rel, `<span>Bracing</span><select id="pobjB">${opts(braceTypes, hm.brace || "x")}</select>`],
     brace: [`<span>Type of Line</span><select id="pobjTL">${opts(["Frame"], "Frame")}</select>`, prop, rel, offN, lineT, ctl],
     floor: [prop, local, `<span>Edge Drawing Type</span><select id="pobjLT">${opts(edxLineTypes, hm.lineType || "Straight Line")}</select>`, ctl],
-    rect: [prop, local, `<span>X Dimension (if no drag), ${L}</span>${num_("pobjRX", P.rectX)}`, `<span>Y Dimension (if no drag), ${L}</span>${num_("pobjRY", P.rectY)}`],
+    rect: [prop, local, `<span>X Dimension (if no drag), ${LM}</span>${num_("pobjRX", P.rectX)}`, `<span>Y Dimension (if no drag), ${LM}</span>${num_("pobjRY", P.rectY)}`],
     qfloor: [prop, local, using],
     wall: [areaT, prop, offN, auto, lineT, ctl],
     qwall: [areaT, prop, offN, auto, using],
-    joint: [`<span>Plan Offset X, ${L}</span>${num_("pobjOX", P.offX)}`, `<span>Plan Offset Y, ${L}</span>${num_("pobjOY", P.offY)}`, `<span>Plan Offset Z, ${L}</span>${num_("pobjOZ", P.offZ)}`],
+    joint: [`<span>Plan Offset X, ${L}</span>${len_("pobjOX", P.offX)}`, `<span>Plan Offset Y, ${L}</span>${len_("pobjOY", P.offY)}`, `<span>Plan Offset Z, ${L}</span>${len_("pobjOZ", P.offZ)}`],
   }[k] || [prop];
   box.hidden = false; $("similar").value = hm.similar;
   box.innerHTML = `<div class="dt"><b>Properties of Object</b><button class="x" title="Close">&#10005;</button></div><div class="g2" style="padding:6px 8px">${rows.join("")}</div>`;
   const on = (id, f) => { const e = q(box, "#" + id); if (e) e.onchange = ev => { f(ev.target.value); ev.target.blur(); $("hint").textContent = hintText(); }; };
-  on("pobjS", v => hm.sec[kind] = v); on("pobjR", v => hm.pobj.release[k] = v); on("pobjON", v => P.offN = parseFloat(v) || 0); on("pobjAN", v => P.angle = parseFloat(v) || 0);
-  on("pobjOX", v => P.offX = parseFloat(v) || 0); on("pobjOY", v => P.offY = parseFloat(v) || 0); on("pobjOZ", v => P.offZ = parseFloat(v) || 0); on("pobjCP", v => P.cardinal = +v || 5);
+  on("pobjS", v => hm.sec[kind] = v); on("pobjR", v => hm.pobj.release[k] = v); on("pobjON", v => P.offN = back(v)); on("pobjAN", v => P.angle = parseFloat(v) || 0);
+  on("pobjOX", v => P.offX = back(v)); on("pobjOY", v => P.offY = back(v)); on("pobjOZ", v => P.offZ = back(v)); on("pobjCP", v => P.cardinal = +v || 5);
   on("pobjLA", v => P.local = parseFloat(v) || 0); on("pobjRX", v => P.rectX = parseFloat(v) || 0); on("pobjRY", v => P.rectY = parseFloat(v) || 0);
   on("pobjTA", v => P.area = v); on("pobjAI", v => P.autoIds = v);
   on("pobjN", v => { hm.secN = Math.max(1, Math.min(20, Math.round(+v) || 3)); q(box, "#pobjN").value = hm.secN; }); on("pobjD", v => hm.secDir = v);
@@ -34535,7 +34544,7 @@ function edxHint(p) {
   if (k === "refpl") return "Click a story level in a plan or an elevation view: a reference plane goes at its height plus the Vertical Offset Z.";
   if (k === "devel") return `Click the points of developed elevation ${edx.devName} in order in a plan view; Enter, a right click or a double click ends it.`;
   if (k === "stack") return `Click the point the wall stack stands on (its local origin) ${where || "at a story level"}.`;
-  if (k === "qarea") return `Click a point: a rectangular floor ${num(edxS.qaX)} × ${num(edxS.qaY)}${unit ? " " + unit : ""} is drawn round it ${where}.`;
+  if (k === "qarea") { const DL = etDU("secLen"); return `Click a point: a rectangular floor ${num(DL.show(edxS.qaX))} × ${num(DL.show(edxS.qaY))} ${DL.label} is drawn round it ${where}.`; }
   return "";
 }
 // Where a click lands: a plan's snapped point at its story, or a point at a story level in an elevation or the 3-D view.
@@ -34679,9 +34688,11 @@ async function edxLinkProp() {
   if (!edx.linkProps.includes(edxS.linkProp)) edxS.linkProp = edx.linkProps[0] || "";
   return edxS.linkProp;
 }
-// The Properties of Object box of these commands, with ETABS's rows (pictures in Draw/Properties of Object).
+// The Properties of Object box of these commands, with ETABS's rows (pictures in Draw/Properties of Object). The offsets,
+// opening sizes and X/Y Dimension are in ETABS's section length display unit (in for a U.S. model, as pictured), kept in
+// edxS in the model's units: row() shows a length, rowA() an angle as it is.
 async function edxBox(box) {
-  const k = drawKind(), U = esc(hmU().l), row = (l, id, v) => `<span>${l}</span><input id="${id}" value="${esc(String(v))}">`, ro = (l, v) => `<span>${l}</span><b style="font-weight:400">${esc(v)}</b>`;
+  const k = drawKind(), DL = etDU("secLen"), U = esc(DL.label), rowA = (l, id, v) => `<span>${l}</span><input id="${id}" value="${esc(String(v))}">`, row = (l, id, v) => rowA(l, id, DL.show(v)), ro = (l, v) => `<span>${l}</span><b style="font-weight:400">${esc(v)}</b>`;
   const stories = `<span>Stories</span><select id="pobjW">${opts([["one", "One Story"], ["all", "All Stories"], ["similar", "Similar Stories"]], hm.similar)}</select>`, grid = ro("Grid System", (hm.defs && hm.defs.grid_system) || "G1");
   let rows = "";
   if (k === "link") { await edxLinkProp(); rows = ro("Type of Line", "Link") + `<span>Property</span><select id="exP">${edx.linkProps.length ? opts(edx.linkProps, edxS.linkProp) : `<option value="">(define one first)</option>`}</select>` + row(`Plan Offset Normal, ${U}`, "exO", edxS.linkOff) + stories; }
@@ -34692,23 +34703,24 @@ async function edxBox(box) {
   else if (k === "refpl") rows = row(`Vertical Offset Z, ${U}`, "exZ", edxS.rplZ) + grid;
   else if (k === "devel") rows = ro("Developed Elevation", edx.devName || "Elev1");
   else if (k === "stack") { const [top, bottom, all] = edxStackStories(), names = all.slice().reverse();
-    rows = ro("Wall Stack", edx.stack ? edx.stack.name : "") + row("Angle, deg", "exA", edxS.stackAng) + `<span>Top Story</span><select id="exT">${opts(names, top)}</select><span>Bottom Story</span><select id="exB">${opts(names, bottom)}</select>`; }
+    rows = ro("Wall Stack", edx.stack ? edx.stack.name : "") + rowA("Angle, deg", "exA", edxS.stackAng) + `<span>Top Story</span><select id="exT">${opts(names, top)}</select><span>Bottom Story</span><select id="exB">${opts(names, bottom)}</select>`; }
   else if (k === "qarea") {
     const s = await drawSection("slab"); if (!edxS.qaProp || !s.list.includes(edxS.qaProp)) edxS.qaProp = s.now;
-    if (!(edxS.qaX > 0)) edxS.qaX = edxS.qaY = +(1 * perM()).toPrecision(4); // ETABS 23.2's 1000 mm
-    rows = ro("Shape of Object", "Rectangular") + `<span>Property</span><select id="exP">${s.list.length ? opts(s.list, edxS.qaProp) : `<option value="">(define one first)</option>`}</select>` + row("Local Axis", "exA", edxS.qaAng)
+    // ETABS 23.2's 48 in in a U.S. model (picture Quick Draw Area Around Point), 1000 mm in a metric one.
+    if (!(edxS.qaX > 0)) edxS.qaX = edxS.qaY = /^(kip|lb)$/i.test(hmU().f) && {in: 48, ft: 4}[hmU().l] || +(1 * perM()).toPrecision(4);
+    rows = ro("Shape of Object", "Rectangular") + `<span>Property</span><select id="exP">${s.list.length ? opts(s.list, edxS.qaProp) : `<option value="">(define one first)</option>`}</select>` + rowA("Local Axis", "exA", edxS.qaAng)
       + row(`X Dimension, ${U}`, "exX", edxS.qaX) + row(`Y Dimension, ${U}`, "exY", edxS.qaY) + `<span title="The Engine draws the whole rectangle; trim it with Edit > Edit Shells">Trim at Slab Edges?</span><select disabled><option>No</option></select>` + stories;
   }
   box.hidden = false; $("similar").value = hm.similar;
   box.innerHTML = `<div class="dt"><b>Properties of Object</b><button class="x" title="Close">&#10005;</button></div><div class="g2" style="padding:6px 8px">${rows}</div>`;
-  const numIn = (id, set) => { const e = q(box, id); if (e) e.onchange = () => { const v = parseFloat(e.value); if (isFinite(v)) set(v); else e.value = 0; $("hint").textContent = hintText(); draw(); }; };
+  const numIn = (id, set, angle) => { const e = q(box, id); if (e) e.onchange = () => { const v = parseFloat(e.value); if (isFinite(v)) set(angle ? v : DL.back(v)); else e.value = 0; $("hint").textContent = hintText(); draw(); }; };
   if (q(box, "#exP")) q(box, "#exP").onchange = e => { if (k === "link") edxS.linkProp = e.target.value; else edxS.qaProp = hm.sec.slab = e.target.value; };
   if (k === "link" || k === "dim" || k === "grid") numIn("#exO", v => k === "link" ? edxS.linkOff = v : k === "grid" ? edxS.gridOff = v : edxS.dimOff = v);
   if (k === "wopen") for (const c of ["W", "H", "B", "L"]) { numIn("#exW" + c, v => edxS.wo[c] = v); q(box, "#exK" + c).onclick = () => { edxS.woLock[c] = !edxS.woLock[c]; edxBox(box); $("hint").textContent = hintText(); }; }
   if (k === "refpt") { numIn("#exX", v => edxS.rpX = v); numIn("#exY", v => edxS.rpY = v); numIn("#exZ", v => edxS.rpZ = v); }
   if (k === "refpl") numIn("#exZ", v => edxS.rplZ = v);
-  if (k === "stack") { numIn("#exA", v => edxS.stackAng = v); q(box, "#exT").onchange = e => edxS.stackTop = e.target.value; q(box, "#exB").onchange = e => edxS.stackBot = e.target.value; }
-  if (k === "qarea") { numIn("#exA", v => edxS.qaAng = v); numIn("#exX", v => edxS.qaX = v); numIn("#exY", v => edxS.qaY = v); }
+  if (k === "stack") { numIn("#exA", v => edxS.stackAng = v, true); q(box, "#exT").onchange = e => edxS.stackTop = e.target.value; q(box, "#exB").onchange = e => edxS.stackBot = e.target.value; }
+  if (k === "qarea") { numIn("#exA", v => edxS.qaAng = v, true); numIn("#exX", v => edxS.qaX = v); numIn("#exY", v => edxS.qaY = v); }
   if (q(box, "#pobjW")) q(box, "#pobjW").onchange = e => { hm.similar = e.target.value; $("similar").value = hm.similar; $("hint").textContent = hintText(); };
   pobjWire(box);
 }
