@@ -1,0 +1,36 @@
+using CsiProMax.ProgramFiles;
+
+/// <summary>Deletes as SAP2000 26.3 saved them in P15g from P15f (pc-captures/sap-forms/P15, 2026-12-15): function CPM-PSDU
+/// with its points, rebar size CPM17, and frame 214 taken out of group CPM-SCG. SdbEdits on P15f must give P15g's
+/// Functions, TimeVaryings, RebarSizes and Groups lists byte for byte (the RS cases of CPM-RSW1, which SAP2000 renumbers, aside). CPM_SAP_P15 = the P15 folder.</summary>
+static class SdbP15gDeleteTests
+{
+    public static IEnumerable<(string, Action)> All()
+    {
+        if (Environment.GetEnvironmentVariable("CPM_SAP_P15") is { Length: > 0 } p15 && File.Exists(Path.Combine(p15, "P15g", "P15g.sdb")))
+            yield return ("sdb deletes: a function, a rebar size and a frame out of a group are P15g's lists byte for byte (CPM_SAP_P15)", () => Deletes(p15));
+    }
+
+    static byte[] Bytes(Value v) { using var ms = new MemoryStream(); RecordReader.Write(v, ms); return ms.ToArray(); }
+
+    static void Deletes(string p15)
+    {
+        var m = ProgramModel.Open(ProgramFile.Read(Path.Combine(p15, "P15f", "P15f.sdb")));
+        var e = new SdbEdits(m);
+        // CPM-RSW1, after CPM-PSDU, is used by two RS cases whose function place SAP2000 lowers at a place not learnt: refused.
+        try { e.DeleteFunction("CPM-PSDU", n => n == "CPM-RSW1"); throw new Exception("deleting CPM-PSDU before a used function was not refused"); }
+        catch (InvalidDataException x) when (x.Message.Contains("after it")) { }
+        e.DeleteFunction("CPM-PSDU", _ => false);
+        e.DeleteRebarSize("CPM17");
+        e.RemoveFromGroup("CPM-SCG", "frame", "214");
+        var mine = ProgramModel.Open(ProgramFile.Read(m.Write()));
+        var sap = ProgramModel.Open(ProgramFile.Read(Path.Combine(p15, "P15g", "P15g.sdb")));
+        foreach (var list in new[] { "Functions", "TimeVaryings", "RebarSizes", "Groups" })
+        {
+            var a = Bytes(mine.Section(1).Field(list)!);
+            var b = Bytes(sap.Section(1).Field(list)!);
+            var diff = Enumerable.Range(0, Math.Min(a.Length, b.Length)).Where(i => a[i] != b[i]).Take(8).ToList();
+            if (!a.AsSpan().SequenceEqual(b)) throw new Exception($"{list}: writer {a.Length} bytes, SAP2000 {b.Length}; first differences at {string.Join(",", diff)}");
+        }
+    }
+}

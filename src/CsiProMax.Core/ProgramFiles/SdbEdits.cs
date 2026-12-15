@@ -1419,6 +1419,62 @@ public sealed partial class SdbEdits
         count.Number = list.Count;
     }
 
+    /// <summary>Takes a joint, frame or area out of a group, as Point/Frame/AreaObj.SetGroupAssign(..., remove) does (P15g,
+    /// 2026-12-15: frame 214 out of CPM-SCG): its place leaves the group's list for that kind and the count drops.</summary>
+    public void RemoveFromGroup(string group, string kind, string name)
+    {
+        if (group.Equals("ALL", StringComparison.OrdinalIgnoreCase)) throw Refused("taking an object out of group ALL, which SAP2000 keeps itself");
+        var g = List("Groups").FirstOrDefault(x => x.Field("Name")?.Text == group) ?? throw new InvalidDataException($"The model has no group {group}.");
+        if (!Is(g, "GROUPARRAY", 3)) throw Refused("a group record of a shape not seen");
+        var (k, place) = kind.ToLowerInvariant() switch
+        {
+            "joint" => (JointObject, List("Points").IndexOf(Find(List("Points"), JName, name, "joint", "S_POINTOBJECTS", 3)) + 1),
+            "frame" => (FrameObject, List("Frames").IndexOf(Find(List("Frames"), FName, name, "frame", "S_LINEOBJECTS", 4)) + 1),
+            "area" => (AreaObject, List("Areas").IndexOf(Find(List("Areas"), AName, name, "area", "S_AREAOBJECTS", 8)) + 1),
+            _ => throw new ArgumentException("A group takes a joint, frame or area here.", nameof(kind)),
+        };
+        if (g.Items![GroupObjects(k)] is not { Kind: Kind.Group, Items: [{ } count, { } objects] }) throw Refused("a group record of a shape not seen");
+        var list = objects.Items ?? [];
+        if (list.RemoveAll(v => v.Number == place) == 0) return;
+        objects.Items = list;
+        Count(objects);
+        count.Number = list.Count;
+    }
+
+    /// <summary>Deletes the last rebar size, as the Rebar Sizes table's delete does (P15g, 2026-12-15: CPM17). One that is
+    /// not the last, or that a frame section names, is refused: no save shows the sizes after it move.</summary>
+    public void DeleteRebarSize(string name)
+    {
+        var sizes = List("RebarSizes");
+        var r = sizes.FirstOrDefault(x => x.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no rebar size {name}.");
+        if (r != sizes[^1]) throw Refused($"deleting rebar size {name}, which is not the last; no save shows the sizes after it move");
+        if (List("FrameSections").Any(f => Names(f).Contains(name))) throw Refused($"deleting rebar size {name}, which a frame section uses");
+        sizes.Remove(r);
+        Recount("RebarSizes");
+    }
+
+    static IEnumerable<string> Names(Value v) => v.Kind == Kind.Text ? [v.Text] : (v.Items ?? []).SelectMany(Names);
+
+    /// <summary>Deletes a function with its points, as Func.Delete does (P15g, 2026-12-15: CPM-PSDU, 7th of 8): the points
+    /// of the functions after it point one place lower. Load cases name functions by place too (P15g: CPM-RSW1 8 to 7 in its
+    /// RS cases, at a place in the case record not learnt), so a function after it that a load case uses is refused;
+    /// usedByCase says which names the model's load cases use.</summary>
+    public void DeleteFunction(string name, Func<string, bool> usedByCase)
+    {
+        var functions = List("Functions");
+        var f = functions.FirstOrDefault(x => x.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no function {name}.");
+        var place = functions.IndexOf(f) + 1;
+        if (usedByCase(name)) throw Refused($"deleting function {name}, which a load case uses");
+        if (functions.Skip(place).Select(x => x.Field("Name")?.Text ?? "").FirstOrDefault(usedByCase) is { } later)
+            throw Refused($"deleting function {name}: load case functions after it ({later}) are named by place in a part of the case not learnt");
+        functions.Remove(f);
+        Recount("Functions");
+        var points = List("TimeVaryings");
+        points.RemoveAll(p => Is(p, "TVARRAY", 1) && p.Field("Function")?.Number == place);
+        foreach (var p in points.Where(p => Is(p, "TVARRAY", 1) && p.Field("Function")?.Number > place)) p.Field("Function")!.Number -= 1;
+        Recount("TimeVaryings");
+    }
+
     /// <summary>Deletes the last coordinate system but GLOBAL, as CoordSys.Delete does (x060a, x060). Joints are kept in
     /// global coordinates, so none moves.</summary>
     public void DeleteCoordinateSystem(string name)
