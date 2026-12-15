@@ -238,7 +238,7 @@ public static class ExtraTools
             """{"type":"object","required":["name"],"properties":{"name":{"type":"string"},"story":{"type":"string"},"from":{"type":"array","items":{"type":"number"}},"to":{"type":"array","items":{"type":"number"}},""" +
             """ "width_left":{"type":"number"},"width_right":{"type":"number"},"vertical_offset":{"type":"number"},"layer":{"type":"string"},"bar_size":{"type":"string"},"material":{"type":"string"},""" +
             """ "total_bars":{"type":"integer"},"max_spacing":{"type":"number"}""" + Del + "}}",
-            Ask.Changes, (a, e) => Core(e, m =>
+            Ask.Changes, (a, e) => e is OfflineEtabs { Model: var em } && SlabRebarRefusal(em) is { } why ? throw new ToolInputException(why) : Core(e, m =>
             {
                 var name = a.Need("name");
                 if (a.Flag("delete")) { SlabDefs.DeleteSlabRebar(m, name); return new JsonObject { ["deleted"] = name }; }
@@ -269,6 +269,19 @@ public static class ExtraTools
         if (Offline(e).Model.Target is ProgramOptions.Etabs or "")
             throw new ToolInputException($"{StructuralModel.TargetName(ProgramOptions.Etabs)} has no joint constraints or moving loads: they are {StructuralModel.TargetName(ProgramOptions.Sap2000)}'s. Make the model for it first (set_model_program).");
         return Core(e, work);
+    }
+
+    /// <summary>
+    /// Why slab rebar is refused on this model, or null. A model opened from ETABS's own .EDB is saved back into it, and no
+    /// save of ETABS's own shows a slab rebar record (its tables took none either: SlabTables.RebarRefused), so the rebar
+    /// stayed in the Engine and the save said "already holds the model" (every-option rerun 2026-12-15 on 00-base:
+    /// draw_slab_rebar delete, a silent drop). Refused by name there; the .f2k and SAFE's own file still take it.
+    /// </summary>
+    public static string? SlabRebarRefusal(StructuralModel m)
+    {
+        if (m.Target is ProgramOptions.Sap2000 or ProgramOptions.Safe || m.OpenedFrom?.Path.EndsWith(".edb", StringComparison.OrdinalIgnoreCase) != true) return null;
+        var name = StructuralModel.TargetName(ProgramOptions.Etabs);
+        return $"Slab rebar is not written into {name}'s own .EDB by the Engine: no save of {name}'s own shows a slab rebar record, and its tables took none. Draw it in SAFE (export the floor with its .f2k) or in {name} itself.";
     }
 
     private static JsonNode Core(ICsiLink e, Func<StructuralModel, JsonNode> work)

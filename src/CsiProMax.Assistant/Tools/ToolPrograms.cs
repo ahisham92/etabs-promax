@@ -86,7 +86,11 @@ public static class ToolPrograms
         ["extrude_along_path"] = new([Etabs, Sap], "Extrude (frames and areas along a path)"),
         ["switch_solid_faces"] = new([Etabs, Sap], "solid objects"),
         ["set_cable_tendon_shape"] = new([Etabs, Sap], "cable objects or SAP2000's tendon shape form"),
-        ["draw_sap_object"] = new([Etabs, Sap], "SAP2000's own object kinds (cables, solids, links drawn as SAP2000 draws them)"),
+        // draw_sap_object on an ETABS model put SAP2000's own link and tendon rows in the Engine that its .EDB has no place
+        // for (every-option rerun 2026-12-15 on 00-base: kind=link and its options, silent drops; kind=tendon wrote only its
+        // section). ETABS draws its own links and tendons with add_links and draw_tendon, and has no cables or solids, so
+        // the tool is SAP2000's alone and says so on an ETABS model.
+        ["draw_sap_object"] = new([Sap], "SAP2000's own object kinds (cables, solids, links drawn as SAP2000 draws them)", new Dictionary<string, string> { [Etabs] = "draw its links with add_links and its tendons with draw_tendon; it has no cable or solid objects" }),
         ["draw_sap_foundation"] = new([Etabs, Sap], "SAP2000's foundation drawing forms", new Dictionary<string, string> { [Safe] = "draw the footing or mat as a slab with a footing or mat slab property (define_shell_type, add_slabs) and give it a soil support (add_soil_support)" }),
         ["sap_foundation_properties"] = new([Etabs, Sap], "SAP2000's foundation properties"),
         ["assign_sap_loads"] = new([Etabs, Sap], "SAP2000's load assignment tables"),

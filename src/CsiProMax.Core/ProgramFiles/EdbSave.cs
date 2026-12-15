@@ -123,6 +123,7 @@ public static partial class EdbSave
         static string EtabsExtras(StructuralModel m) => System.Text.Json.JsonSerializer.Serialize(m.Extras?.Strips ?? []);
         if (EtabsExtras(before) != EtabsExtras(target)) refused.Add("a change to program extras is not written into the .EDB by the Engine yet");
         refused.AddRange(ObjectTableRefusals(before, target));
+        refused.AddRange(KeptExtraRefusals(before, target)); // slab rebar, SAP2000's own objects (EdbSave.KeptExtras.cs)
         // ETABS keeps every wall with joints added where restraints are (a wall has no such switch in the file): a new
         // wall the Engine gave "No" reads back "Yes", as each of the 481 walls of Ahmed's run copy does.
         foreach (var a in target.AreaAssigns.Where(a => !names.Areas.ContainsKey((a.Label, a.Story)) && target.Areas.Find(x => x.Label == a.Label)?.Kind == AreaKind.Wall))
