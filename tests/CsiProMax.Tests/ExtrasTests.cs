@@ -299,8 +299,8 @@ static class ExtrasTests
             foreach (var menu in new[] { "Design", "Detailing", "Options", "Tools" })
                 Check(html.Contains("etnStash(\"" + menu + "\", ", StringComparison.Ordinal), menu + "'s Engine items are not kept in Engine Commands");
             var draw = Fn("function etnDrawMenu()");
-            var order = new[] { "\"Quick Draw Area Around Point (Plan)\", \"d:qarea\"], [\"Import User Mesh as Shell Object...\", \"m:umesh\"], [\"Draw Walls (Plan)\"", "[\"Draw Links\", \"d:link\"], [\"Draw Tendons\", \"m:ex:tendons\"], [\"Draw Slab Rebar\", \"m:ex:slabrebar\"], [\"Draw Slab Panels\", \"m:etn:slabPanels\", \"\", true], [\"Draw Support Lines\", \"m:etn:supportLines\", \"\", true], [\"Draw Design Strips\", \"m:ex:strips\"], 0,",
-                "[\"Auto Draw Cladding...\", \"m:edx:clad\"], [\"Draw Line Strain Gauge\", \"m:etn:lineGauge\", \"\", true], [\"Draw Quad Strain Gauge\", \"m:etn:quadGauge\", \"\", true], 0," };
+            var order = new[] { "\"Quick Draw Area Around Point (Plan)\", \"d:qarea\"], [\"Import User Mesh as Shell Object...\", \"m:umesh\"], [\"Draw Walls (Plan)\"", "[\"Draw Links\", \"d:link\"], [\"Draw Tendons\", \"m:ex:tendons\"], [\"Draw Slab Rebar\", \"m:ex:slabrebar\"], [\"Draw Slab Panels\", \"m:etn:slabPanels\"], [\"Draw Support Lines\", \"m:etn:supportLines\"], [\"Draw Design Strips\", \"m:ex:strips\"], 0,",
+                "[\"Auto Draw Cladding...\", \"m:edx:clad\"], [\"Draw Line Strain Gauge\", \"m:etn:lineGauge\"], [\"Draw Quad Strain Gauge\", \"m:etn:quadGauge\"], 0," };
             foreach (var o in order) Check(draw.Contains(o, StringComparison.Ordinal), "the Draw menu is not ETABS 23.2 Ultimate's at " + o);
             var edit = Fn("function eteEditMenu()");
             Check(edit.Contains("[\"Edit Links\", [[\"Reverse Link Connectivity\", \"m:ete:revLinks\", \"\", !links]]", StringComparison.Ordinal) && !edit.Contains("m:ete:divLinks", StringComparison.Ordinal), "Edit Links is not Reverse Link Connectivity alone");

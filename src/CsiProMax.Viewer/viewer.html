@@ -4776,17 +4776,27 @@ const etrTreeRules = [
   ["MODEL DEFINITION", "Load Pattern Definitions", "Load Patterns", /^load pattern|^shell uniform load sets/],
   ["MODEL DEFINITION", "Load Pattern Definitions", "Response Spectrum Functions", /response spectrum/],
   ["MODEL DEFINITION", "Load Pattern Definitions", "Time History Functions", /time history|^functions/],
+  // Other Definitions and Load Case Definitions as pictured (Define/Tables/Choose Tables - Other and Load Case Definitions
+  // expanded.jpg): Group Data, Section Cut Definitions, Floor Vibration, Miscellaneous (diaphragms, mass source, pier and
+  // spandrel labels, walking vibrations, table named sets); then Load Case Definitions, Auto Construction Sequence
+  // Definition, Load Combination Definitions.
   ["MODEL DEFINITION", "Other Definitions", "Group Data", /^group/],
-  ["MODEL DEFINITION", "Other Definitions", "Miscellaneous", /^(diaphragm definitions|pier label|spandrel label|section cut|named|strip|design strip|wall stack)/],
-  ["MODEL DEFINITION", "Load Case Definitions", "Load Case Definitions", /^load case|^load combination|combination definitions|^mass source/],
+  ["MODEL DEFINITION", "Other Definitions", "Section Cut Definitions", /^section cut/],
+  ["MODEL DEFINITION", "Other Definitions", "Floor Vibration", /^floor vibration/],
+  ["MODEL DEFINITION", "Other Definitions", "Miscellaneous", /^(diaphragm definitions|mass source|pier label|spandrel label|walking vibration|database table named|named|strip|design strip|wall stack)/],
+  ["MODEL DEFINITION", "Load Case Definitions", "Load Case Definitions", /^load case/],
+  ["MODEL DEFINITION", "Load Case Definitions", "Auto Construction Sequence Definition", /^auto construction sequence/],
+  ["MODEL DEFINITION", "Load Case Definitions", "Load Combination Definitions", /^load combination|combination definitions/],
   ["MODEL DEFINITION", "Connectivity Data", "Bays", /bays$/],
   ["MODEL DEFINITION", "Connectivity Data", "Object Connectivity", /connectivity|curve data|^objects and elements/],
-  ["MODEL DEFINITION", "Joint Assignments", "Joint Load Assignments", /^joint load/],
+  // Item Assignments before Load Assignments, as pictured for Frame and Area (Show Tables 6, Choose Tables - Frame Item
+  // Assignments hinge rows); Joint follows them (its two are not pictured together).
   ["MODEL DEFINITION", "Joint Assignments", "Joint Item Assignments", /^joint assignments/],
-  ["MODEL DEFINITION", "Frame Assignments", "Frame Load Assignments", /^frame load/],
+  ["MODEL DEFINITION", "Joint Assignments", "Joint Load Assignments", /^joint load/],
   ["MODEL DEFINITION", "Frame Assignments", "Frame Item Assignments", /^frame assignments/],
-  ["MODEL DEFINITION", "Area Assignments", "Area Load Assignments", /^(area|shell) load/],
+  ["MODEL DEFINITION", "Frame Assignments", "Frame Load Assignments", /^frame load/],
   ["MODEL DEFINITION", "Area Assignments", "Area Item Assignments", /^(area|shell) assignments/],
+  ["MODEL DEFINITION", "Area Assignments", "Area Load Assignments", /^(area|shell) load/],
   ["MODEL DEFINITION", "Link Assignments", "Link Item Assignments", /^link assignments/],
   ["MODEL DEFINITION", "Options and Preferences Data", "Analysis Options", /^analysis options|degrees of freedom|p-delta/],
   ["MODEL DEFINITION", "Options and Preferences Data", "Dimensions and Graphics Preferences", /preferences - dimensions|graphics/],
@@ -4812,6 +4822,15 @@ const etrTreeRules = [
   ["ANALYSIS RESULTS", "Other Output", "Other Results", /./],
 ];
 const etrTopOrder = ["MODEL DEFINITION", "ANALYSIS RESULTS", "DESIGN DATA", "DESIGN RESULTS"];
+// The tables of a branch in ETABS's own order where a picture shows it (Choose Tables - Frame Item Assignments hinge rows,
+// Choose Tables - Other and Load Case Definitions expanded); a table no picture places keeps the name order after them
+// (GetAllTables gives names in alphabetical order, so the table dump in live-bridge/program-tables has no other order).
+const etrLeafOrder = [
+  "Frame Assignments - Summary", "Frame Assignments - Section Properties", "Frame Assignments - End Length Offsets", "Frame Assignments - Insertion Point",
+  "Frame Assignments - Output Stations", "Frame Assignments - Hinge - Distribution Type", "Frame Assignments - Hinge - Summary", "Frame Assignments - Hinge - BRB",
+  /^Frame Assignments - Hinge - ASCE/, "Frame Assignments - Hinge - Overwrites", "Frame Assignments - Frame Auto Mesh Options",
+  "Diaphragm Definitions", "Mass Source Definition", "Pier Label Definitions", "Spandrel Label Definitions", "Walking Vibration Definitions", "Database Table Named Set Definitions"];
+const etrLeafRank = n => { const i = etrLeafOrder.findIndex(o => typeof o === "string" ? o === n : o.test(n)); return i < 0 ? etrLeafOrder.length : i; };
 function etrTablePlace(name, t) {
   const n = String(name).toLowerCase(), result = !!(P.tables[name] && P.tables[name].from !== "input");
   for (const r of etrTreeRules) { const isRes = /RESULTS/.test(r[0]); if (isRes !== result && !(r[0] === "DESIGN DATA" && !result)) continue; if (r[3].test(n)) return r; }
@@ -4846,7 +4865,7 @@ function etrChooseTables(ed) {
       if (!top.has(a)) top.set(a, new Map()); const A = top.get(a); if (!A.has(b)) A.set(b, new Map()); const B = A.get(b); if (!B.has(c)) B.set(c, []); B.get(c).push(n); }
     // ETABS's own order of the branches (the rules' order), not the alphabet.
     const rank = (lvl, name) => { const i = etrTreeRules.findIndex(r => r[lvl] === name); return i < 0 ? 999 : i; };
-    for (const [a, A] of top) { const As = new Map([...A.entries()].sort((x, y) => rank(1, x[0]) - rank(1, y[0]))); for (const [b, B] of As) As.set(b, new Map([...B.entries()].sort((x, y) => rank(2, x[0]) - rank(2, y[0])))); top.set(a, As); }
+    for (const [a, A] of top) { const As = new Map([...A.entries()].sort((x, y) => rank(1, x[0]) - rank(1, y[0]))); for (const [b, B] of As) As.set(b, new Map([...B.entries()].sort((x, y) => rank(2, x[0]) - rank(2, y[0])).map(([c, l]) => [c, l.slice().sort((m, n) => etrLeafRank(m) - etrLeafRank(n) || (m < n ? -1 : m > n ? 1 : 0))]))); top.set(a, As); }
     const box = (key, kids) => { const on = kids.filter(k => PK.has(k)).length; return `<input type="checkbox" data-node="${esc(key)}" ${on && on === kids.length ? "checked" : ""} data-part="${on && on < kids.length ? 1 : 0}">`; };
     const leaves = m => m instanceof Map ? [...m.values()].flatMap(leaves) : m;
     // Drawn again at each tick: a branch the engineer opened or closed stays so, and the list keeps its place.
@@ -8573,6 +8592,12 @@ function etnAct(a) {
   if (a === "check") return etnCheckModel();
   if (a === "messages") return etnMessages();
   if (a === "log") return etnRunWindow(etn.last, true);
+  // ETABS 23.2 Ultimate has these four on in its Draw menu (Draw/draw-menu-ultimate.jpg, Ahmed's PC 2026-12-14), so they
+  // are on here too. ETABS's tables for slab panels, support lines and strain gauges were never captured (the table dump
+  // in live-bridge/program-tables is from ETABS Plus, which has none), so the Engine cannot write them into the .EDB or
+  // the .e2k: each says so by name and changes nothing (Ahmed 2026-12-15).
+  const etnNoTable = {slabPanels: "slab panels", supportLines: "support lines", lineGauge: "line strain gauges", quadGauge: "quad strain gauges"};
+  if (etnNoTable[a]) return hmSay(`Not drawn: the Engine cannot write ${etnNoTable[a]} into the model yet, because ${progLabel("etabs")}'s own table for them has not been captured. Nothing was changed.`, true);
   if (a === "lock") {
     if (engine.running) return hmSay("The model is locked while it runs.", true);
     if (engine.res) return engineClear();
@@ -8813,11 +8838,11 @@ function etnDrawMenu() {
     ["Draw Joint Objects", "d:joint"],
     ["Draw Beam/Column/Brace Objects", [["Draw Beam/Column/Brace (Plan, Elev, 3D)", "d:beam"], ["Quick Draw Beams/Columns (Plan, Elev, 3D)", "d:qbeam"], ["Quick Draw Columns (Plan, 3D)", "d:column"], ["Quick Draw Secondary Beams (Plan, 3D)", "d:qsec"], ["Quick Draw Braces (Plan, Elev, 3D)", "d:qbrace"]]],
     ["Draw Floor/Wall Objects", [["Draw Floor/Wall (Plan, Elev, 3D)", "d:floor"], ["Draw Rectangular Floor/Wall (Plan, Elev)", "d:rect"], ["Quick Draw Floor/Wall (Plan, Elev, 3D)", "d:qfloor"], ["Quick Draw Area Around Point (Plan)", "d:qarea"], ["Import User Mesh as Shell Object...", "m:umesh"], ["Draw Walls (Plan)", "d:wall"], ["Quick Draw Walls (Plan)", "d:qwall"], ["Draw Wall Openings (Plan, Elev, 3D)", "d:wopen"]]], 0,
-    ["Draw Links", "d:link"], ["Draw Tendons", "m:ex:tendons"], ["Draw Slab Rebar", "m:ex:slabrebar"], ["Draw Slab Panels", "m:etn:slabPanels", "", true], ["Draw Support Lines", "m:etn:supportLines", "", true], ["Draw Design Strips", "m:ex:strips"], 0,
+    ["Draw Links", "d:link"], ["Draw Tendons", "m:ex:tendons"], ["Draw Slab Rebar", "m:ex:slabrebar"], ["Draw Slab Panels", "m:etn:slabPanels"], ["Draw Support Lines", "m:etn:supportLines"], ["Draw Design Strips", "m:ex:strips"], 0,
     ["Draw Grids", "d:grid"], ["Draw Dimension Lines", "d:dim"], ["Draw Reference Points", "d:refpt"], ["Draw Reference Planes", "d:refpl"], 0,
     ["Draw Section Cut...", "m:st:cut", "", !engine.res], 0,
     ["Draw Developed Elevation Definition...", "m:edx:devel"], 0,
-    ["Draw Wall Stacks (Plan, Elev, 3D)...", "m:edx:stack"], ["Auto Draw Cladding...", "m:edx:clad"], ["Draw Line Strain Gauge", "m:etn:lineGauge", "", true], ["Draw Quad Strain Gauge", "m:etn:quadGauge", "", true], 0,
+    ["Draw Wall Stacks (Plan, Elev, 3D)...", "m:edx:stack"], ["Auto Draw Cladding...", "m:edx:clad"], ["Draw Line Strain Gauge", "m:etn:lineGauge"], ["Draw Quad Strain Gauge", "m:etn:quadGauge"], 0,
     ["Snap Options...", "m:snapOpts"], ["Draw Using Snap Only", "m:etn:snapOnly"], 0,
     ["Working Planes...", "m:etwp"]];
 }
