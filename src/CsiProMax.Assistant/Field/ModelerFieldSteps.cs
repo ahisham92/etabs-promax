@@ -576,8 +576,15 @@ public static class ModelerFieldSteps
                     a => FieldContext.Expect(a["made"]!.AsArray().Count == 1, "one mirrored copy was expected: " + a.ToJsonString()),
                     "tool replicate_objects, Edit > Replicate mirror, with Replicate Assigns options");
             {
-                var p1 = m.PointAt(maxX + 40, maxY + 40); var p2 = m.PointAt(maxX + 40.00001, maxY + 40);
-                ctx.Tool("merge_joints", $$"""{"joints":[{{Q(p1.Name)}},{{Q(p2.Name)}}],"tolerance":0.001}""",
+                // Two joints of their own on a story, drawn as ETABS draws them (Draw > Draw Joints), merged as in tonight's E2
+                // (CPM-P2 into CPM-P1 at Story2). Two bare plan points with no joint on a story are no part of an ETABS model:
+                // merged, the .EDB had nothing to take, and the every-command rerun on 00-base read it as a silent drop
+                // (point 28 at 12040, 12040; 2026-12-15).
+                ctx.Tool("add_joints", $$"""{"points":[[{{N(maxX + 40)}},{{N(maxY + 40)}}],[{{N(maxX + 40.001)}},{{N(maxY + 40)}}]],"stories":[{{Q(top)}}]}""",
+                    a => FieldContext.Expect(a["joints"]!.AsArray().Count == 2, "two joints were expected: " + a.ToJsonString()),
+                    "tool add_joints, two joints for Merge Joints");
+                var p1 = m.PointAt(maxX + 40, maxY + 40); var p2 = m.PointAt(maxX + 40.001, maxY + 40);
+                ctx.Tool("merge_joints", $$"""{"joints":[{{Q(p1.Name)}},{{Q(p2.Name)}}],"tolerance":0.01}""",
                     a => FieldContext.Expect(a["merged"]!.GetValue<int>() == 1 && m.Point(p2.Name) is null, "the two joints were not merged: " + a.ToJsonString()),
                     "tool merge_joints, Edit > Merge Joints");
             }
