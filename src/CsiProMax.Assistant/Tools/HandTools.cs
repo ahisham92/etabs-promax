@@ -418,6 +418,29 @@ public static class HandTools
 
     // ---- work planes ----
 
+    /// <summary>
+    /// Why a work plane is refused on this model, or null. A model opened from a program's own file (SAP2000's .SDB,
+    /// ETABS's .EDB) is saved back into it, and neither file keeps a work plane (no Define > Work Planes in either
+    /// program): the plane stayed in the Engine and was lost at the save, which the save said as "already holds the
+    /// model" (SAP2000: 0.4.113 report bug 4, Ehab 2026-12-07; ETABS: every-option rerun 2026-12-15 on 00-base, silent
+    /// drops of define_work_plane frame, point and area).
+    /// </summary>
+    public static string? WorkPlaneRefusal(StructuralModel m)
+    {
+        var path = m.OpenedFrom?.Path ?? "";
+        if (m.Target == ProgramOptions.Sap2000 && path.EndsWith(".sdb", StringComparison.OrdinalIgnoreCase))
+        {
+            var sap = StructuralModel.TargetName(ProgramOptions.Sap2000);
+            return $"{sap} has no work planes, and this model is saved into {sap}'s own .SDB, which keeps none: a work plane is the Modeler's own, kept only in its file (.cpm). Draw on {sap}'s grids or a general reference line (general_reference_line) instead.";
+        }
+        if (m.Target is not (ProgramOptions.Sap2000 or ProgramOptions.Safe) && path.EndsWith(".edb", StringComparison.OrdinalIgnoreCase))
+        {
+            var name = StructuralModel.TargetName(ProgramOptions.Etabs);
+            return $"{name} has no work planes, and this model is saved into {name}'s own .EDB, which keeps none: a work plane is the Modeler's own, kept only in its file (.cpme). Draw on {name}'s grids, stories or reference planes (set_reference_geometry) instead.";
+        }
+        return null;
+    }
+
     private static JsonNode DefineWorkPlane(JsonElement a, ICsiLink e)
     {
         var (name, was) = (Need(a, "name"), Opt(a, "was"));
@@ -425,11 +448,7 @@ public static class HandTools
         // A model opened from SAP2000's own .SDB is saved back into it, and the .SDB keeps no work planes (SAP2000 26.3 has
         // none: its Draw and Define menus, pc-captures/sap-kinds-am): the plane was kept in the Engine and lost at the save
         // (define_work_plane on P01 and D19011, 0.4.113 SAP2000 report bug 4, Ehab 2026-12-07). Refused by name there.
-        if (link.Model.Target == ProgramOptions.Sap2000 && link.Model.OpenedFrom?.Path.EndsWith(".sdb", StringComparison.OrdinalIgnoreCase) == true)
-        {
-            var sap = StructuralModel.TargetName(ProgramOptions.Sap2000);
-            throw new ToolInputException($"{sap} has no work planes, and this model is saved into {sap}'s own .SDB, which keeps none: a work plane is the Modeler's own, kept only in its file (.cpm). Draw on {sap}'s grids or a general reference line (general_reference_line) instead.");
-        }
+        if (WorkPlaneRefusal(link.Model) is { } why) throw new ToolInputException(why);
         bool Has(string k) => a.TryGetProperty(k, out var v) && v.ValueKind != JsonValueKind.Null;
         if (new[] { Has("points"), Has("frames"), Has("frame") || Has("point"), Has("area") }.Count(x => x) > 1)
             throw new ToolInputException("Give the plane one way: three points, two frames, a frame and a point, or an area.");

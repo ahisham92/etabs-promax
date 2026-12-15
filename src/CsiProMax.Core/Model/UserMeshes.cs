@@ -72,7 +72,11 @@ public static class UserMeshes
         var assign = Clone(first); assign.Label = area.Label;
         // The merged floor is a new object at the top insertion point, whatever its pieces had (G04, ETABS 23.2 Ultimate
         // 2026-12-14: four MIDDLE pieces merged into a TOP floor).
-        if (PropertyDefs.Value(assign.Extra, "CARDINALPOINT") is not null) PropertyDefs.Put(assign.Extra, "CARDINALPOINT", "\"TOP\"");
+        // In its place among the words, as ETABS writes them (CARDINALPOINT before TRANSFORMSTIFFNESSFOROFFSETS): moved to
+        // the end, the save after the merge took the floor's words for a change (every-option run 2026-12-15).
+        foreach (var l in assign.Extra)
+            for (var i = 0; i + 1 < l.Count; i += 2)
+                if (l[i] == "CARDINALPOINT") l[i + 1] = "\"TOP\"";
         m.AreaAssigns.Add(assign);
         foreach (var l in m.AreaLoads.Where(l => l.Object == parts[0].Label && l.Story == story).ToList()) { var c = Clone(l); c.Object = area.Label; m.AreaLoads.Add(c); }
         foreach (var p in parts) ModelOps.Remove(m, new ModelOps.Obj(false, p.Label, story));

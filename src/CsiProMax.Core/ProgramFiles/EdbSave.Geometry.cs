@@ -80,7 +80,21 @@ public static partial class EdbSave
             Do($"floor {label} at {story}: user mesh of {pts.Count} points, {quads.Count} quads",
                 e => e.SetUserMesh(area(label, story) ?? throw new NotSupportedException($"a user mesh on {label} at {story}, an area the file does not have"), pts, quads));
         }
+        // Remove User Mesh From Shell Object: the floor stays, ETABS meshes it by itself again.
+        foreach (var u in (was.UserMeshes ?? []).Where(u => !(now.UserMeshes ?? []).Any(o => o.Label == u.Label && o.Story == u.Story)
+                     && now.AreaAssigns.Any(a => a.Label == u.Label && a.Story == u.Story) && MeshTakenOff(was, now, u)))
+        {
+            var (label, story) = (u.Label, u.Story);
+            Do($"floor {label} at {story}: user mesh taken off",
+                e => e.RemoveUserMesh(area(label, story) ?? throw new NotSupportedException($"taking the user mesh off {label} at {story}, an area the file does not have")));
+        }
     }
+
+    /// <summary>A user mesh the Engine no longer has on a floor: gone with its floor (user_mesh explode), or taken off a
+    /// floor that stays (user_mesh remove, EdbEdits.RemoveUserMesh).</summary>
+    static bool MeshTakenOff(StructuralModel was, StructuralModel now, UserMesh u) =>
+        !now.AreaAssigns.Any(a => a.Label == u.Label && a.Story == u.Story)
+        || was.Areas.Find(a => a.Label == u.Label) is { Kind: AreaKind.Floor } && now.Areas.Find(a => a.Label == u.Label) is { Kind: AreaKind.Floor };
 
     public static List<string> GeometryRefusals(StructuralModel was, StructuralModel now)
     {
@@ -114,7 +128,9 @@ public static partial class EdbSave
             if (old is null && WritableMesh(was, now, u)) continue; // MeshPlan writes it
             said.Add($"a user mesh on {Kind("area", u.Label)} {u.Label} at {u.Story} ({u.Points.Count} points, {u.Quads.Count} quads; Merge Shells to Create User Mesh) is not written into the .EDB by the Engine yet: {noMesh}");
         }
-        foreach (var (key, u) in ma.Where(x => !mb.ContainsKey(x.Key)))
+        // A mesh whose floor is gone went with it (explode: the floor deleted, its pieces new floors); one whose floor stays
+        // is taken off by MeshPlan (remove).
+        foreach (var (key, u) in ma.Where(x => !mb.ContainsKey(x.Key) && !MeshTakenOff(was, now, x.Value)))
             said.Add($"taking the user mesh off {u.Label} at {u.Story} (explode or remove) is not written into the .EDB by the Engine yet: {noMesh}");
         return said;
     }

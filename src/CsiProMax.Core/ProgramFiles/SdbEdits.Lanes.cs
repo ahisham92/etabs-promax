@@ -136,6 +136,53 @@ public sealed partial class SdbEdits
     /// Vertical Sag). Each other type is refused until a save shows its code.</summary>
     static readonly Dictionary<string, int> CableTypeCodes = new(StringComparer.OrdinalIgnoreCase) { ["Undeformed Length"] = 8, ["Maximum Vertical Sag"] = 6 };
 
+    /// <summary>A cable section's weight and axial stiffness per length: its material's unit weight and E times its area.</summary>
+    (double W, double EA) CableWeight(Value sect)
+    {
+        var material = List("Materials")[(int)sect.Field("Material")!.Number - 1];
+        var basic = material.Field("Temperatures")?.Items?.FirstOrDefault() ?? throw NoTemplate($"the unit weight of material {material.Field("Name")!.Text}");
+        var area = sect.Field("Area")!.Double;
+        return (basic.Field("UnitWeight")!.Double * area, (basic.Field("E")?.Items?.FirstOrDefault()?.Double ?? throw NoTemplate("a material's E")) * area);
+    }
+
+    /// <summary>Writes a cable's shape data (C02, C03): its type code, end and horizontal tensions, sags, and the undeformed
+    /// length and its ratio to the chord at the end of field 49, all from the elastic catenary of its own weight.</summary>
+    static void Shape(Value c, int code, double value, double chord, double w, double ea)
+    {
+        var (h, l0) = code == 8 ? Catenary.ForLength(chord, w, ea, value) : Catenary.ForSag(chord, w, ea, value);
+        var v = w * l0 / 2;
+        var tension = Math.Sqrt(h * h + v * v);
+        var sag = Catenary.Sag(h, l0, w, ea);
+        var data = c.Field("Cable")!.Items!;
+        data[2].Number = code;
+        SetDouble(data[3], tension); SetDouble(data[4], tension); SetDouble(data[5], h);
+        SetDouble(data[6], code == 6 ? value : sag); SetDouble(data[7], code == 6 ? value : sag);
+        var f = c.Items!;
+        var tail = (byte[])f[49].Bytes.Clone();
+        BitConverter.TryWriteBytes(tail.AsSpan(tail.Length - 16), l0);
+        BitConverter.TryWriteBytes(tail.AsSpan(tail.Length - 8), l0 / chord);
+        f[49].Bytes = tail;
+    }
+
+    /// <summary>Sets the shape of a cable already in the model, as CableObj.SetCableData does: the same record fields AddCable
+    /// writes for a new one (C02, C03), with one segment, no added weight and no projected load (the only ones the saves showed).</summary>
+    public void SetCableShape(string name, string cableType, double value)
+    {
+        Unlocked();
+        if (!CableTypeCodes.TryGetValue(cableType, out var code)) throw Refused($"a cable of type {cableType}: no save shows its code yet");
+        var c = Find(List("Frames"), FName, name, "cable", "S_LINEOBJECTS", 4);
+        if (c.Field("Cable") is not { Items: { } data } || data[0].Number != 1) throw Refused($"cable {name}: a cable of more than one segment");
+        var f = c.Items!;
+        var points = List("Points");
+        var (i, j) = (Item(points, (int)f[FJointI].Number, "joint").Items!, Item(points, (int)f[FJointJ].Number, "joint").Items!);
+        double dx = j[JX].Double - i[JX].Double, dy = j[JY].Double - i[JY].Double, dz = j[JZ].Double - i[JZ].Double;
+        var chord = Math.Sqrt(dx * dx + dy * dy + dz * dz);
+        if (Math.Abs(dz) > 1e-9 * chord) throw Refused("a sloping cable: the saves showed level ones only");
+        var sections = SectionPlace(0).Items?.FirstOrDefault(x => x.Name == "CableSections")?.Items ?? [];
+        var (w, ea) = CableWeight(Item(sections, (int)f[FSection].Number, "cable section"));
+        Shape(c, code, value, chord, w, ea);
+    }
+
     /// <summary>Adds a cable between two joints, as CableObj.AddByCoord does (C02), with its shape set as
     /// CableObj.SetCableData does (C03). SAP2000 works a cable's tensions, sags and undeformed length out again when it
     /// opens the file: it put its own back over changed ones (cable-check X1, X2, 2026-12-06). The Engine keeps the
@@ -154,12 +201,7 @@ public sealed partial class SdbEdits
         var sections = SectionPlace(0).Items?.FirstOrDefault(x => x.Name == "CableSections")?.Items ?? [];
         var place = sections.FindIndex(c => c.Field("Name")?.Text == section);
         if (place < 0) throw new InvalidDataException($"The model has no cable section {section}.");
-        var sect = sections[place];
-        var material = List("Materials")[(int)sect.Field("Material")!.Number - 1];
-        var basic = material.Field("Temperatures")?.Items?.FirstOrDefault() ?? throw NoTemplate($"the unit weight of material {material.Field("Name")!.Text}");
-        var area = sect.Field("Area")!.Double;
-        var w = basic.Field("UnitWeight")!.Double * area;
-        var ea = (basic.Field("E")?.Items?.FirstOrDefault()?.Double ?? throw NoTemplate("a material's E")) * area;
+        var (w, ea) = CableWeight(sections[place]);
         var hinges = HingeList();
         if (hinges.Count != frames.Count) throw NoTemplate("a hinge assignment for every frame");
 
@@ -168,10 +210,6 @@ public sealed partial class SdbEdits
         double dx = xj - xi, dy = yj - yi, dz = zj - zi;
         var chord = Math.Sqrt(dx * dx + dy * dy + dz * dz);
         if (Math.Abs(dz) > 1e-9 * chord) throw Refused("a sloping cable: the saves showed level ones only");
-        var (h, l0) = code == 8 ? Catenary.ForLength(chord, w, ea, value) : Catenary.ForSag(chord, w, ea, value);
-        var v = w * l0 / 2;
-        var tension = Math.Sqrt(h * h + v * v);
-        var sag = Catenary.Sag(h, l0, w, ea);
 
         var c = Fresh(Model.Layouts.ReadRecord(CableObjectSeed, Model.Version));
         var f = c.Items!;
@@ -194,14 +232,7 @@ public sealed partial class SdbEdits
             SetDouble(q[0], xi + dx * k / pieces); SetDouble(q[1], yi + dy * k / pieces); SetDouble(q[2], zi + dz * k / pieces);
         }
         foreach (var piece in f[45].Items!) SetDouble(piece, chord / pieces);
-        var data = c.Field("Cable")!.Items!;
-        data[2].Number = code;
-        SetDouble(data[3], tension); SetDouble(data[4], tension); SetDouble(data[5], h);
-        SetDouble(data[6], code == 6 ? value : sag); SetDouble(data[7], code == 6 ? value : sag);
-        var tail = (byte[])f[49].Bytes.Clone();
-        BitConverter.TryWriteBytes(tail.AsSpan(tail.Length - 16), l0);
-        BitConverter.TryWriteBytes(tail.AsSpan(tail.Length - 8), l0 / chord);
-        f[49].Bytes = tail;
+        Shape(c, code, value, chord, w, ea);
         frames.Add(c);
         Recount("Frames");
         var hinge = Clone(hinges[^1]);

@@ -593,6 +593,14 @@ public static partial class SdbSave
                 if (engine[table].Any(r => r.Keys.FirstOrDefault() is { } first && first.Equals(key, StringComparison.OrdinalIgnoreCase) && !alive.Contains(r[first])))
                     engine[table] = engine[table].Where(r => !(r.Keys.FirstOrDefault() is { } first && first.Equals(key, StringComparison.OrdinalIgnoreCase) && !alive.Contains(r[first]))).ToList();
         }
+        // An area section the Engine renamed or deleted takes its design and time-dependent rows with it, as SAP2000 keeps
+        // them inside the section (define_shell_type was, every-option test 2026-12-15: the old name's row stayed).
+        if (engine.TryGetValue("AREA SECTION PROPERTIES", out var areaSections) && areaSections.Count > 0)
+        {
+            var names = areaSections.Select(r => S(r, "Section")).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var table in new[] { "AREA SECTION PROPERTY DESIGN PARAMETERS", "AREA SECTION PROPERTY - TIME DEPENDENT" })
+                if (engine.TryGetValue(table, out var per)) engine[table] = per.Where(r => names.Contains(S(r, "Section"))).ToList();
+        }
         // A frame section the Engine deleted takes its concrete column or beam rebar row with it, as SAP2000 deletes it
         // (every-command test 2026-12-06, delete_definition).
         if (engine.TryGetValue("FRAME SECTION PROPERTIES 01 - GENERAL", out var general))
@@ -616,6 +624,18 @@ public static partial class SdbSave
                     if (theirs.Find(x => S(x, key) == S(r, key)) is { } had)
                         foreach (var (k, v) in had)
                             if (!r.ContainsKey(k) && k is not ("CableType" or "NumSegs" or "SagMax" or "Material" or "Area" or "StationType" or "MinNumSta")) r[k] = v;
+                            // The values SAP2000 works out from the one a cable's type is given by: the file's, once the type matches.
+                            else if (table == "CABLE SHAPE DATA" && S(had, "CableType").Equals(S(r, "CableType"), StringComparison.OrdinalIgnoreCase)
+                                && k is "TensionI" or "TensionJ" or "TensionHorz" or "SagMax" or "SagLow" or "UnDefLength" or "UnDefRelLen" && !k.Equals(CableField(S(r, "CableType")), StringComparison.OrdinalIgnoreCase)) r[k] = v;
+        // A cable drawn with no shape set gets SAP2000's own: the Engine writes it as Undeformed Length at its chord, and the
+        // file then holds the tensions and sags worked out from it (every-option test 2026-12-15: 16 cable options failed
+        // the read-back on the drawn cable before their own change).
+        if (engine.TryGetValue("CONNECTIVITY - CABLE", out var drawn) && file.TryGetValue("CABLE SHAPE DATA", out var fileShapes))
+        {
+            var shapes = engine.TryGetValue("CABLE SHAPE DATA", out var sh) ? sh : engine["CABLE SHAPE DATA"] = [];
+            foreach (var c in drawn)
+                if (!shapes.Exists(x => S(x, "Cable") == S(c, "Cable")) && fileShapes.Find(x => S(x, "Cable") == S(c, "Cable")) is { } given) shapes.Add(new(given, StringComparer.OrdinalIgnoreCase));
+        }
         if (engine.TryGetValue("CONNECTIVITY - CABLE", out var cables) && file.TryGetValue("CABLE OUTPUT STATION ASSIGNMENTS", out var fileStations))
         {
             var stations = engine.TryGetValue("CABLE OUTPUT STATION ASSIGNMENTS", out var st) ? st : engine["CABLE OUTPUT STATION ASSIGNMENTS"] = [];
@@ -636,8 +656,12 @@ public static partial class SdbSave
             // (SdbModel.MassSource, x032), which a file whose mass sources take no loads has not got. Dropping them took the
             // Engine's patterns away and the change was not written (define_mass_source, 0.4.115 every-command test).
             if (fields is not null && OnlyWhenUsed.TryGetValue(table, out var extra)) fields.UnionWith(extra);
+            // A cable's added weight, projected load and geometry switches are not in an export whose cables have none: kept
+            // when set, so a cable given one is refused by name rather than written without it (every-option test 2026-12-15).
+            var used = table.Equals("CABLE SHAPE DATA", StringComparison.OrdinalIgnoreCase) ? new[] { "AddedWt", "ProjLoad", "UseDefGeom", "UseFrames" } : [];
             o[table] = rows.Where(r => !r.Any(kv => gone.Contains((kv.Key, kv.Value))))
-                .Select(r => fields is null ? r : r.Where(kv => fields.Contains(kv.Key) || TrapezoidBottom(table, r, kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase)).ToList();
+                .Select(r => fields is null ? r : r.Where(kv => fields.Contains(kv.Key) || TrapezoidBottom(table, r, kv.Key) || used.Contains(kv.Key, StringComparer.OrdinalIgnoreCase) && Value(kv.Value) is not ("" or "0" or "No" or "NO"))
+                    .ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase)).ToList();
         }
         // A new object's level shows in the Engine as a group of the level's name; a group neither the file nor the Engine
         // defines is not a group in SAP2000 (button test on the pile model, 2026-12-05: group Z2).
@@ -711,6 +735,18 @@ public static partial class SdbSave
                     .ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase);
                 foreach (var (t, rows) in o.Where(kv => kv.Key.StartsWith("FRAME SECTION PROPERTIES", StringComparison.OrdinalIgnoreCase) && !kv.Key.Equals(generalTable, StringComparison.OrdinalIgnoreCase)))
                     rows.RemoveAll(x => S(x, "SectionName") == name);
+            }
+        // A new steel I's torsion constant is SAP2000's own, worked out from its plates (SdbEdits.SapITorsion, as written):
+        // the Engine's model keeps the textbook value (define_frame_shape was, every-option test 2026-12-15).
+        if (o.TryGetValue(generalTable, out var newSections))
+            for (var i = 0; i < newSections.Count; i++)
+            {
+                var r = newSections[i];
+                if (oldShapes.ContainsKey(S(r, "SectionName")) || !S(r, "Shape").Equals("I/Wide Flange", StringComparison.OrdinalIgnoreCase) || S(r, "FromFile") is "Yes" or "YES") continue;
+                double V(string k) => S(r, k).Length > 0 ? D(r, k) : 0;
+                if (V("FilletRadius") > 0 || V("t3") <= 0) continue;
+                var (b, tf) = (V("t2"), V("tf"));
+                newSections[i] = new(r, StringComparer.OrdinalIgnoreCase) { ["TorsConst"] = N(SdbEdits.SapITorsion(V("t3"), b, tf, V("tw"), V("t2b") > 0 ? V("t2b") : b, V("tfb") > 0 ? V("tfb") : tf)) };
             }
         // A frame or area the Engine deleted keeps no rows of its own (its design procedure, its overwrites).
         foreach (var (table, key) in new[] { ("CONNECTIVITY - FRAME", "Frame"), ("CONNECTIVITY - AREA", "Area") })
@@ -803,6 +839,31 @@ public static partial class SdbSave
             return c;
         }).ToList();
     }
+
+    /// <summary>The value a cable's new shape gives (the field its CableType takes), or null when its shape did not change.</summary>
+    static double? CableShapeChanged(Dictionary<string, string>? before, Dictionary<string, string> after)
+    {
+        var field = CableField(S(after, "CableType"));
+        if (field is null || S(after, field).Length == 0) return before is null || S(before, "CableType").Equals(S(after, "CableType"), StringComparison.OrdinalIgnoreCase) ? null : double.NaN;
+        if (before is not null && S(before, "CableType").Equals(S(after, "CableType"), StringComparison.OrdinalIgnoreCase) && Math.Abs(D(before, field) - D(after, field)) <= 1e-12 * Math.Max(1, Math.Abs(D(after, field)))
+            && S(before, "NumSegs") == S(after, "NumSegs") && Z(before, "AddedWt") == Z(after, "AddedWt") && Z(before, "ProjLoad") == Z(after, "ProjLoad")) return null;
+        return D(after, field);
+    }
+
+    static double Z(Dictionary<string, string> r, string k) => S(r, k).Length == 0 ? 0 : D(r, k);
+
+    /// <summary>The CableShapeData field that holds the value a cable type is given by (SAP2000's Cable Data form).</summary>
+    static string? CableField(string type) => type.ToUpperInvariant() switch
+    {
+        "MINIMUM TENSION AT I-END" or "TENSION AT I-END" => "TensionI",
+        "MINIMUM TENSION AT J-END" or "TENSION AT J-END" => "TensionJ",
+        "HORIZONTAL TENSION COMPONENT" => "TensionHorz",
+        "MAXIMUM VERTICAL SAG" => "SagMax",
+        "LOW-POINT VERTICAL SAG" => "SagLow",
+        "UNDEFORMED LENGTH" => "UnDefLength",
+        "UNDEFORMED RELATIVE LENGTH" => "UnDefRelLen",
+        _ => null,
+    };
 
     public static List<string> Differences(Dictionary<string, List<Dictionary<string, string>>> file, Dictionary<string, List<Dictionary<string, string>>> engine, IReadOnlyCollection<string>? addedPatterns = null)
     {
@@ -1717,7 +1778,22 @@ public static partial class SdbSave
             if (wasCablesDrawn.TryGetValue(name, out var had))
             {
                 Handled("CONNECTIVITY - CABLE", had);
-                if (S(had, "JointI") != S(r, "JointI") || S(had, "JointJ") != S(r, "JointJ")) No($"a change to cable {name}");
+                if (S(had, "JointI") == S(r, "JointJ") && S(had, "JointJ") == S(r, "JointI")) No($"reversing cable {name} (no SAP2000 26.3 save shows a cable reversed: its curve points and axes; save P15h asked)");
+                else if (S(had, "JointI") != S(r, "JointI") || S(had, "JointJ") != S(r, "JointJ")) No($"a change to cable {name}");
+                // A new shape on a cable already there, as CableObj.SetCableData writes it (CableShapeChanged).
+                var before = T(was, "CABLE SHAPE DATA").FirstOrDefault(x => S(x, "Cable") == name);
+                var after = One("CABLE SHAPE DATA");
+                if (after is not null)
+                {
+                    Handled("CABLE SHAPE DATA", after);
+                    if (before is not null) Handled("CABLE SHAPE DATA", before);
+                    if (CableShapeChanged(before, after) is { } given)
+                    {
+                        if (S(after, "NumSegs") is not ("" or "1") || Z(after, "AddedWt") != 0 || Z(after, "ProjLoad") != 0 || S(after, "UseDefGeom") is not ("" or "No" or "NO") || S(after, "UseFrames") is not ("" or "No" or "NO"))
+                            No($"cable {name}'s shape {Row(after)} (no SAP2000 26.3 save shows a cable of more segments, added weight or projected load)");
+                        else Do($"cable {name}: shape {S(after, "CableType")} {N(given)}", e => e.SetCableShape(name, S(after, "CableType"), given));
+                    }
+                }
                 continue;
             }
             var sect = One("CABLE SECTION ASSIGNMENTS");
@@ -1739,7 +1815,13 @@ public static partial class SdbSave
             var section = S(sect, "CableSect");
             Do($"add cable {name} from {ji} to {jj} ({section}, {type} {N(value)})", e => e.AddCable(name, ji, jj, section, type, value, min));
         }
-        foreach (var name in wasCablesDrawn.Keys.Where(n => !nowCablesDrawn.ContainsKey(n))) { Handled("CONNECTIVITY - CABLE", wasCablesDrawn[name]); No($"deleting cable {name}"); }
+        foreach (var name in wasCablesDrawn.Keys.Where(n => !nowCablesDrawn.ContainsKey(n)))
+        {
+            Handled("CONNECTIVITY - CABLE", wasCablesDrawn[name]);
+            foreach (var t in new[] { "CABLE SECTION ASSIGNMENTS", "CABLE SHAPE DATA", "CABLE OUTPUT STATION ASSIGNMENTS" })
+                foreach (var x in T(was, t).Where(x => S(x, "Cable") == name)) Handled(t, x);
+            Delete($"delete cable {name}", e => e.DeleteFrame(name));
+        }
 
         // New lanes along frames, as the Lane Definition Data import saves them (sap-kinds-am L01/L02, 2026-12-06).
         var wasLanes = Groups(was, "LANE DEFINITION DATA", "Lane");
@@ -1915,6 +1997,19 @@ public static partial class SdbSave
             }
             foreach (var r in T(was, "GRID LINES").Concat(T(now, "GRID LINES")).Where(r => r.ContainsKey("BubbleSize") || r.ContainsKey("AllVisible")))
                 if (b.ContainsKey(Key(r)) && a.ContainsKey(Key(r)) && Line(a[Key(r)]) == Line(b[Key(r)])) Handled("GRID LINES", r);
+            // A system's bubble size changed (define_grids bubble_size, every-option test 2026-12-15): it rides on the
+            // system's first line on both sides (AsExported), so the first rows that give it are compared.
+            foreach (var cs in T(now, "GRID LINES").Select(r => S(r, "CoordSys")).Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                string? Size(Dictionary<string, List<Dictionary<string, string>>> t) => T(t, "GRID LINES").Where(r => S(r, "CoordSys").Equals(cs, StringComparison.OrdinalIgnoreCase)).Select(r => S(r, "BubbleSize")).FirstOrDefault(v => v.Length > 0);
+                if (Size(was) is { } before && Size(now) is { } after && Math.Abs(double.Parse(before, CultureInfo.InvariantCulture) - double.Parse(after, CultureInfo.InvariantCulture)) > 1e-9)
+                {
+                    foreach (var r in T(now, "GRID LINES").Where(r => S(r, "CoordSys").Equals(cs, StringComparison.OrdinalIgnoreCase) && r.ContainsKey("BubbleSize"))) Handled("GRID LINES", r);
+                    foreach (var r in T(was, "GRID LINES").Where(r => S(r, "CoordSys").Equals(cs, StringComparison.OrdinalIgnoreCase) && r.ContainsKey("BubbleSize"))) Handled("GRID LINES", r);
+                    var size = double.Parse(after, CultureInfo.InvariantCulture);
+                    Do($"grid system {cs}: bubble size {N(size)}", e => e.SetGridBubbleSize(cs, size));
+                }
+            }
         }
 
         // Linear link properties (Define > Section Properties > Link/Support Properties): new ones, as PropLink.SetLinear adds them.

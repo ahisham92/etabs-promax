@@ -688,6 +688,22 @@ public sealed partial class EdbEdits
         Changed();
     }
 
+    /// <summary>Takes a floor's user mesh off (Edit > Edit Shells > Remove User Mesh From Shell Object): field 96 back to
+    /// 0 and no mesh points or quads, the floor as it was before SetUserMesh gave it the mesh G04 shows, and as a floor of
+    /// the run copy is when ETABS drops its analysis mesh (R00 to R10, field 96 from 2 to 0).</summary>
+    public void RemoveUserMesh(string area)
+    {
+        var shell = Find(List(ObjectsSection, ShellList, "areas"), SName, area, "area", "Shell", ShellFormat).Items!;
+        var count = shell.FindIndex(v => v.Name == "NumMeshPoints");
+        if (count < 1 || shell[count - 1].Kind != Kind.Int32 || shell[count + 2].Name != "NumMeshElements") throw NoTemplate("an area's user mesh fields");
+        if (shell[count - 1].Number != 1) throw Refused($"taking a user mesh off area {area}, which has none");
+        shell[count - 1].Number = 0;
+        shell[count].Number = 0;
+        shell[count + 2].Number = 0;
+        foreach (var list in new[] { shell[count + 1], shell[count + 3] }) { list.Items = null; list.Rows = list.Columns = 0; }
+        Changed();
+    }
+
     /// <summary>A floor's user mesh (Edit > Edit Shells > Merge Shells to Create User Mesh), as ETABS 23.2 Ultimate saved
     /// G04 (2026-12-14: four pieces of a 2 x 2 divide merged into one floor of 8 corners): field 96 = 1, the mesh points
     /// (Internal Mesh Point x, y, z) and its quads (Internal Mesh, four 1-based point numbers) after their counts.</summary>
