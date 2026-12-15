@@ -6258,16 +6258,27 @@ function etDisplayUnits() {
     ["Metric SI Defaults", () => { items = etDuSet("c", {l: "mm", l2: "m", f: "kN", t: "C"}); repaint(); }],
     ["Metric MKS Defaults", () => { items = etDuSet("c", {l: "mm", l2: "m", f: "kgf", t: "C"}); repaint(); }]]);
   // Named Units Sets: the sets kept by name; save the form's units under a name, put a named set in the form, delete one.
+  // As ETABS 23.2 shows it (picture Options/Named Units Sets.jpg, Ahmed's PC 2026-11-27): a five-icon toolbar over the
+  // list (eraser, save, delete, save over, deselect; only save on with nothing picked) and no Name box. The icons'
+  // tooltips are not pictured: the titles below are the Engine's own words. Save asks for the name in its own box.
   q(d, "#duNamed").onclick = () => {
     const named = () => (etDuKept() || {}).named || {};
-    const n = dialog("Named Units Sets", `<div style="display:flex;gap:2px;margin-bottom:4px"><button id="nuS" title="Save Current Units as Named Set">Save</button><button id="nuD" title="Delete Named Set">Delete</button><button id="nuU" title="Use Named Set">Use</button></div>
-      <select id="nuL" size="14" style="width:100%">${opts(Object.keys(named()))}</select><input id="nuN" placeholder="Name" style="width:100%;margin-top:4px">`,
-      [["OK", x => { const pick = q(x, "#nuL").value; if (pick && named()[pick]) { items = named()[pick]; repaint(); } }], ["Cancel"]], {width: 240});
-    const list = () => q(n, "#nuL").innerHTML = opts(Object.keys(named()));
+    const ic = (id, t, g) => `<button id="${id}" title="${t}" style="width:24px;height:22px;padding:0;font-size:13px">${g}</button>`;
+    const n = dialog("Named Units Sets", `<div style="display:flex;gap:1px;margin-bottom:4px;align-items:center">${ic("nuR", "Rename Named Set", "&#9003;")}${ic("nuS", "Save Current Units as Named Set", "&#128190;")}<span style="width:1px;height:18px;background:#bbb;margin:0 3px"></span>${ic("nuD", "Delete Named Set", "&#10005;")}${ic("nuO", "Save Current Units over Named Set", "&#128190;")}<span style="width:1px;height:18px;background:#bbb;margin:0 3px"></span>${ic("nuX", "Deselect", "&#739;&#11017;")}</div>
+      <select id="nuL" size="16" style="width:100%">${opts(Object.keys(named()))}</select>`,
+      [["OK", x => { const pick = q(x, "#nuL").value; if (pick && named()[pick]) { items = named()[pick]; repaint(); } }], ["Cancel"]], {width: 224});
+    const grey = () => { const on = !!q(n, "#nuL").value; for (const id of ["#nuR", "#nuD", "#nuO", "#nuX"]) q(n, id).disabled = !on; };
+    const list = () => { q(n, "#nuL").innerHTML = opts(Object.keys(named())); grey(); };
     const keep = m => localStorage.setItem("cpm.etabs.du", JSON.stringify({...(etDuKept() || {}), named: m}));
-    q(n, "#nuS").onclick = () => { const name = q(n, "#nuN").value.trim(); if (!name) return formError(n, "Type a name for the set."); keep({...named(), [name]: read(d)}); list(); };
+    const ask = (was, then) => dialog("Named Units Sets", `<div class="g2"><span>Name</span><input id="nuN" value="${esc(was)}" style="width:150px"></div>`,
+      [["OK", x => { const name = q(x, "#nuN").value.trim(); if (!name) { formError(x, "Type a name for the set."); return false; } then(name); }], ["Cancel"]], {width: 240});
+    q(n, "#nuL").onchange = grey;
+    q(n, "#nuS").onclick = () => { const k = Object.keys(named()); let i = k.length + 1; while (named()["Set" + i]) i++; ask("Set" + i, name => { keep({...named(), [name]: read(d)}); list(); q(n, "#nuL").value = name; grey(); }); };
+    q(n, "#nuO").onclick = () => { const pick = q(n, "#nuL").value; if (!pick) return; keep({...named(), [pick]: read(d)}); };
+    q(n, "#nuR").onclick = () => { const pick = q(n, "#nuL").value; if (!pick) return; ask(pick, name => { const m = {}; for (const [k, v] of Object.entries(named())) m[k === pick ? name : k] = v; keep(m); list(); q(n, "#nuL").value = name; grey(); }); };
     q(n, "#nuD").onclick = () => { const pick = q(n, "#nuL").value; if (!pick) return; const m = {...named()}; delete m[pick]; keep(m); list(); };
-    q(n, "#nuU").onclick = () => { const pick = q(n, "#nuL").value; if (pick && named()[pick]) { items = named()[pick]; repaint(); } };
+    q(n, "#nuX").onclick = () => { q(n, "#nuL").selectedIndex = -1; grey(); };
+    list(); q(n, "#nuL").selectedIndex = -1; grey();
   };
   return d;
 }
@@ -9863,25 +9874,28 @@ async function etoForm(a) {
     return d;
   }
   if (a === "formatEdit") {
-    // ETABS asks for the format file to edit (Windows Open box), then opens it in an editor.
-    return dialog("Edit Format File", `<div class="g2"><span>File name</span><input id="feF" type="file" accept=".xml,.json,.txt"></div>`,
-      [["Open", x => {
-        const f = q(x, "#feF").files[0]; if (!f) { formError(x, "Choose the format file."); return false; }
-        const rd = new FileReader(); rd.onload = () => {
-          const name = f.name, text = String(rd.result);
-          dialog("Edit Format File - " + name, `<textarea id="feT" style="width:100%;height:340px;font-family:Consolas,monospace;font-size:11px">${esc(text)}</textarea>`,
-            [["Save", y => { etoDownload(name, q(y, "#feT").value, "text/plain"); if (etoLocal.formatFile && etoLocal.formatFile.name === name) { etoLocal.formatFile.text = q(y, "#feT").value; etoSave(); } }], ["Cancel"]], {width: 640});
-        }; rd.readAsText(f);
-      }], ["Cancel"]], {width: 440});
+    // ETABS asks for the format file to edit in the Windows Open box (picture Options/Edit Format File open dialog.jpg,
+    // Ahmed's PC 2026-11-27: title "Open", type "xml files (*.xml)"), then opens it in an editor; Save writes it back.
+    return (async () => {
+      const f = await etiOpen("Open", [["xml files (*.xml)", "*.xml"]]); if (!f) return;
+      const j = await hmPost({tool: "read_text_file", args: {path: f.path}}).catch(e => ({ok: false, error: String(e && e.message || e)}));
+      if (!j || !j.ok) return hmSay((j && j.error) || "The format file could not be read.", true);
+      const text = j.result.text, path = f.path, name = path.split(/[\\/]/).pop();
+      return dialog("Edit Format File - " + name, `<textarea id="feT" style="width:100%;height:340px;font-family:Consolas,monospace;font-size:11px">${esc(text)}</textarea>`,
+        [["Save", y => { const t = q(y, "#feT").value; hmRun("write_export_file", {path, text: t}).then(w => { if (!w.ok) return; if (etoLocal.formatFile && etoLocal.formatFile.name === name) { etoLocal.formatFile.text = t; etoSave(); } hmSay("Saved " + ((w.result && w.result.saved) || path)); }); }], ["Cancel"]], {width: 640});
+    })();
   }
   if (a === "keysXml") {
-    // ETABS asks where to save (Windows Save As box): the file name, then Save.
-    return dialog("Write Table and Field Keys To XML File", `<div class="g2"><span>File name</span><input id="kxN" value="${esc(etoJob())}.xml"><span>Save as type</span><select disabled><option>XML Files (*.xml)</option></select></div>`,
-      [["Save", x => {
-        const t = etoTables(), n = q(x, "#kxN").value.trim() || etoJob() + ".xml";
-        const xml = `<?xml version="1.0" encoding="utf-8"?>\n<Tables>\n${t.map(y => `  <Table Key="${etoX(y.name)}" Name="${etoX(etoName(y.name))}">\n${y.fields.map(f => `    <Field Key="${etoX(f)}" Name="${etoX(etoName(y.name, f))}"/>`).join("\n")}\n  </Table>`).join("\n")}\n</Tables>\n`;
-        etoDownload(/\.xml$/i.test(n) ? n : n + ".xml", xml, "application/xml"); hmSay(`Table and field keys of ${t.length} tables written to ${n}.`);
-      }], ["Cancel"]], {width: 460});
+    // ETABS asks where to save in the Windows Save As box (picture Options/Write Table and Field Keys To XML save
+    // dialog.jpg, Ahmed's PC 2026-11-27: title "Save XML File As", File name "Table and Field Keys.xml", type
+    // "xml files (*.xml)"), then writes the file.
+    return (async () => {
+      const path = await etfSaveAs("Save XML File As", [["xml files (*.xml)", "xml"]], "Table and Field Keys"); if (!path) return;
+      const t = etoTables();
+      const xml = `<?xml version="1.0" encoding="utf-8"?>\n<Tables>\n${t.map(y => `  <Table Key="${etoX(y.name)}" Name="${etoX(etoName(y.name))}">\n${y.fields.map(f => `    <Field Key="${etoX(f)}" Name="${etoX(etoName(y.name, f))}"/>`).join("\n")}\n  </Table>`).join("\n")}\n</Tables>\n`;
+      const j = await hmRun("write_export_file", {path, text: xml});
+      if (j.ok) hmSay(`Table and field keys of ${t.length} tables written to ${(j.result && j.result.saved) || path}.`);
+    })();
   }
   if (a === "names") {
     const d = dialog("Set Table and Field Names", `<fieldset><legend>Table and Field Name Options</legend><div style="display:flex;flex-direction:column;gap:6px;align-items:center"><button id="tnD" style="width:220px">Set to Default</button><button id="tnX" style="width:220px">Import from XML File...</button></div></fieldset>`, [["Cancel"]], {width: 340});
@@ -9937,6 +9951,58 @@ const etoOut = {Contour1: [192, 0, 192], Contour2: [224, 0, 96], Contour3: [255,
   DFillPos: [255, 255, 0], DFillNeg: [255, 0, 0], DFillRange: [0, 0, 255], Ratio1: [0, 255, 255], Ratio2: [0, 224, 0], Ratio3: [255, 255, 0], Ratio4: [255, 0, 255], Ratio5: [255, 0, 0], RatioNotD: [192, 192, 192],
   HState1: [224, 224, 224], HState2: [0, 224, 0], HState3: [255, 255, 0], HState4: [0, 255, 255], HState5: [0, 0, 255], HStatus1: [224, 224, 224], HStatus2: [0, 224, 0], HStatus3: [0, 255, 255], HStatus4: [255, 0, 0],
   "~RangeNeg": [0, 255, 255], "~NotCalculated": [255, 0, 0], "~HState6": [255, 0, 255], "~HState7": [255, 0, 0]};
+// The Windows "Color" box the programs open from a colour swatch, as pictured on Ahmed's PC (Options/Color picker.jpg,
+// 2026-11-27): Basic colors (the 48 read off the picture), Custom colors (16, white until added), Define Custom
+// Colors >> greyed (the box opens already widened), the hue/saturation field with the luminosity bar, the Color|Solid
+// swatch, Hue/Sat/Lum and Red/Green/Blue boxes (Windows' 0-240 and 0-255 scales), Add to Custom Colors, OK, Cancel.
+// done(hex) gets the colour picked; Cancel leaves it. Custom colours are kept on this PC, as Windows keeps them.
+const winBasicColors = ["#ff8080", "#ffff80", "#80ff80", "#00ff80", "#80ffff", "#0080ff", "#ff80c0", "#ff80ff", "#ff0000", "#ffff00", "#80ff00", "#00ff40", "#00ffff", "#0080c0", "#8080c0", "#ff00ff",
+  "#804040", "#ff8040", "#00ff00", "#008080", "#004080", "#8080ff", "#800040", "#ff0080", "#800000", "#ff8000", "#008000", "#008040", "#0000ff", "#0000a0", "#800080", "#8000ff",
+  "#400000", "#804000", "#004000", "#004040", "#000080", "#000040", "#400040", "#400080", "#000000", "#808000", "#808040", "#808080", "#408080", "#c0c0c0", "#400040", "#ffffff"];
+function winColorBox(hex, done) {
+  const rgbOf = h => [1, 3, 5].map(i => parseInt(String(h).slice(i, i + 2), 16) || 0), hexOf = c => "#" + c.map(v => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, "0")).join("");
+  const toHsl = ([r, g, b]) => { r /= 255; g /= 255; b /= 255; const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2; let h = 0, s = 0;
+    if (mx !== mn) { const dd = mx - mn; s = l > 0.5 ? dd / (2 - mx - mn) : dd / (mx + mn); h = mx === r ? (g - b) / dd + (g < b ? 6 : 0) : mx === g ? (b - r) / dd + 2 : (r - g) / dd + 4; h /= 6; }
+    return [Math.round(h * 240) % 240, Math.round(s * 240), Math.round(l * 240)]; };
+  const toRgb = ([h, s, l]) => { h /= 240; s /= 240; l /= 240; if (!s) return [l * 255, l * 255, l * 255]; const q2 = l < 0.5 ? l * (1 + s) : l + s - l * s, p2 = 2 * l - q2;
+    const f = t => { t = (t + 1) % 1; return t < 1 / 6 ? p2 + (q2 - p2) * 6 * t : t < 1 / 2 ? q2 : t < 2 / 3 ? p2 + (q2 - p2) * (2 / 3 - t) * 6 : p2; }; return [f(h + 1 / 3) * 255, f(h) * 255, f(h - 1 / 3) * 255]; };
+  let custom = []; try { custom = JSON.parse(localStorage.getItem("cpm.colorbox.custom") || "[]"); } catch (e) {}
+  custom = Array.from({length: 16}, (_, i) => custom[i] || "#ffffff");
+  let rgb = rgbOf(/^#[0-9a-f]{6}$/i.test(hex || "") ? hex : "#000000"), hsl = toHsl(rgb), slot = 0;
+  const cell = (c, attr, on) => `<button type="button" ${attr} style="width:22px;height:18px;padding:2px;border:1px solid ${on ? "#000" : "#a0a0a0"};outline:${on ? "1px dotted #000" : "0"};background:#f0f0f0"><span style="display:block;width:100%;height:100%;background:${c};border:1px solid #808080"></span></button>`;
+  const num = (id, t) => `<span style="text-align:right">${t}:</span><input id="${id}" style="width:34px;text-align:left">`;
+  const d = dialog("Color", `<div style="display:flex;gap:12px;font-size:12px">
+      <div style="width:184px"><div>Basic colors:</div><div id="wcB" style="display:grid;grid-template-columns:repeat(8,22px);gap:3px 1px;margin:3px 0 12px">${winBasicColors.map((c, i) => cell(c, `data-bc="${i}"`, c === hexOf(rgb))).join("")}</div>
+        <div>Custom colors:</div><div id="wcC" style="display:grid;grid-template-columns:repeat(8,22px);gap:3px 1px;margin:3px 0 14px">${custom.map((c, i) => cell(c, `data-cc="${i}"`, false)).join("")}</div>
+        <button type="button" disabled style="width:100%">Define Custom Colors &gt;&gt;</button></div>
+      <div style="width:196px"><div style="display:flex;gap:8px"><div id="wcF" style="position:relative;width:156px;height:160px;border:1px solid #808080;cursor:crosshair;background:linear-gradient(to bottom,rgba(128,128,128,0),#808080),linear-gradient(to right,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00)"><span id="wcX" style="position:absolute;width:15px;height:15px;margin:-8px 0 0 -8px;font:15px/15px monospace;text-align:center;pointer-events:none">&#10012;</span></div>
+          <div style="position:relative;width:24px"><div id="wcL" style="width:10px;height:160px;border:1px solid #808080;cursor:pointer"></div><span id="wcA" style="position:absolute;left:14px;margin-top:-7px;font-size:12px;line-height:14px">&#9664;</span></div></div>
+        <div style="display:grid;grid-template-columns:44px 1fr 1fr;gap:4px;margin-top:8px;align-items:start"><div><div id="wcS" style="width:42px;height:30px;border:1px solid #808080"></div><div style="font-size:11px;margin-top:2px">Color|Solid</div></div>
+          <div style="display:grid;grid-template-columns:auto 36px;gap:3px;align-items:center">${num("wcH", "Hue")}${num("wcT", "Sat")}${num("wcU", "Lum")}</div>
+          <div style="display:grid;grid-template-columns:auto 36px;gap:3px;align-items:center">${num("wcR", "Red")}${num("wcG", "Green")}${num("wcK", "Blue")}</div></div>
+        <button type="button" id="wcAdd" style="width:100%;margin-top:6px">Add to Custom Colors</button></div></div>`,
+    [["OK", () => { done(hexOf(rgb)); }], ["Cancel"]], {width: 420});
+  const paint = (from) => {
+    if (from !== "hsl") hsl = toHsl(rgb); if (from !== "rgb") rgb = toRgb(hsl).map(Math.round);
+    const set = (id, v) => { const e = q(d, id); if (document.activeElement !== e) e.value = String(Math.round(v)); };
+    set("#wcH", hsl[0]); set("#wcT", hsl[1]); set("#wcU", hsl[2]); set("#wcR", rgb[0]); set("#wcG", rgb[1]); set("#wcK", rgb[2]);
+    q(d, "#wcS").style.background = hexOf(rgb);
+    q(d, "#wcX").style.left = (hsl[0] / 239 * 156) + "px"; q(d, "#wcX").style.top = ((240 - hsl[1]) / 240 * 160) + "px";
+    q(d, "#wcL").style.background = `linear-gradient(to bottom,#fff,${hexOf(toRgb([hsl[0], hsl[1], 120]))},#000)`; q(d, "#wcA").style.top = ((240 - hsl[2]) / 240 * 160) + "px";
+  };
+  const mark = (sel, on) => d.querySelectorAll(sel).forEach(b => { const y = b === on; b.style.borderColor = y ? "#000" : "#a0a0a0"; b.style.outline = y ? "1px dotted #000" : "0"; });
+  d.querySelectorAll("[data-bc]").forEach(b => b.onclick = () => { rgb = rgbOf(winBasicColors[+b.dataset.bc]); mark("[data-bc],[data-cc]", b); paint(); });
+  d.querySelectorAll("[data-cc]").forEach(b => b.onclick = () => { slot = +b.dataset.cc; rgb = rgbOf(custom[slot]); mark("[data-bc],[data-cc]", b); paint(); });
+  const drag = (el, f) => { el.onpointerdown = e => { el.setPointerCapture(e.pointerId); f(e); el.onpointermove = f; el.onpointerup = () => { el.onpointermove = null; }; }; };
+  drag(q(d, "#wcF"), e => { const r = q(d, "#wcF").getBoundingClientRect(); hsl = [Math.max(0, Math.min(239, (e.clientX - r.left) / r.width * 239)), Math.max(0, Math.min(240, 240 - (e.clientY - r.top) / r.height * 240)), hsl[2] === 0 || hsl[2] === 240 ? 120 : hsl[2]].map(Math.round); paint("hsl"); });
+  drag(q(d, "#wcL"), e => { const r = q(d, "#wcL").getBoundingClientRect(); hsl = [hsl[0], hsl[1], Math.round(Math.max(0, Math.min(240, 240 - (e.clientY - r.top) / r.height * 240)))]; paint("hsl"); });
+  const box = (ids, max, from) => ids.forEach((id, k) => { q(d, id).onchange = e => { const v = Math.max(0, Math.min(max[k], parseInt(e.target.value) || 0)); if (from === "hsl") hsl[k] = v; else rgb[k] = v; e.target.value = v; paint(from); }; });
+  box(["#wcH", "#wcT", "#wcU"], [239, 240, 240], "hsl"); box(["#wcR", "#wcG", "#wcK"], [255, 255, 255], "rgb");
+  q(d, "#wcAdd").onclick = () => { custom[slot] = hexOf(rgb); try { localStorage.setItem("cpm.colorbox.custom", JSON.stringify(custom)); } catch (e) {}
+    const b = q(d, `[data-cc="${slot}"] span`); if (b) b.style.background = custom[slot]; slot = (slot + 1) % 16; };
+  paint();
+  return d;
+}
 async function etoColors(output) {
   const table = output ? "Options - Colors - Output" : "Options - Colors - Display", v = await etoItems(table), defs = output ? etoOut : etoDisp, store = etoLocal[output ? "outColors" : "dispColors"] || {};
   const now = {}; for (const k of Object.keys(defs)) now[k] = k.startsWith("~") ? store[k] || etoRgb(...defs[k]) : v[k] !== undefined && v[k] !== "" ? v[k] : etoRgb(...defs[k]);
@@ -9976,6 +10042,8 @@ async function etoColors(output) {
     etoSet(table, out).then(r => { if (r.ok) hmSay((output ? "Output" : "Display") + " colors set."); });
   }], ["Cancel"]], {width: output ? 1000 : 900});
   q(d, "#ecReset").onclick = () => { d.querySelectorAll("[data-k]").forEach(b => { b.value = hmColorHex(etoRgb(...defs[b.dataset.k])); }); };
+  // A swatch opens the Windows "Color" box, as in ETABS (picture Options/Color picker.jpg), not the browser's own.
+  d.querySelectorAll("input[type=color][data-k]").forEach(b => b.addEventListener("click", e => { e.preventDefault(); winColorBox(b.value, h => { b.value = h; }); }));
   return d;
 }
 // Customize: the Toolbars tab (which toolbars show) and the Keyboard tab (a key for any menu command), as ETABS 23.2.
@@ -11152,7 +11220,9 @@ async function eteIdbEditor(names, opt) {
   const isNumCell = () => isNum((cur.rows[at.r] || [])[at.c]);
   const isObj = () => eteIdbObjTables.test(cur.name) && cur.obj;
   const menus = {
-    file: () => [["Apply to Model", cmd.apply, T.some(t => t.dirty), null, "Ctrl+A"], 0, ["Undo Last Apply", cmd.undoApply, !!lastApply], 0, ["Done (Close and Return to Model)", cmd.done, true, null, "Ctrl+Q"]],
+    // Both on in the File menu even with nothing changed, as pictured (Editor File menu.jpg); with nothing to apply or
+    // undo they do nothing. The buttons under the grid stay greyed until then, as the window picture shows.
+    file: () => [["Apply to Model", cmd.apply, true, null, "Ctrl+A"], 0, ["Undo Last Apply", cmd.undoApply, true], 0, ["Done (Close and Return to Model)", cmd.done, true, null, "Ctrl+Q"]],
     excel: () => [["Send Table to Excel", cmd.send, true, null, "Ctrl+E"], 0, ["Retrieve Table from Excel", cmd.retrieve, !!cur.excel, null, "Ctrl+L"], ["Cancel Table in Excel", cmd.cancelXl, !!cur.excel]],
     edit: () => [[cur.undo.length ? "Undo" : "Can't Undo", cmd.undo, !!cur.undo.length, null, "Ctrl+Z"], [cur.redo.length ? "Redo" : "Can't Redo", cmd.redo, !!cur.redo.length, null, "Ctrl+Y"], 0,
       ["Cut", cmd.cut, true, null, "Ctrl+X"], ["Copy", cmd.copy, true, null, "Ctrl+C"], ["Paste", cmd.paste, true, null, "Ctrl+V"], ["Paste Insert", cmd.pasteInsert], ["Paste Append", cmd.pasteAppend, true, null, "Ctrl+J"], ["Delete", cmd.del, true, null, "Del"], ["Delete Row", cmd.delRow, true, null, "Ctrl+U"], 0,
@@ -11164,10 +11234,11 @@ async function eteIdbEditor(names, opt) {
     opt: () => [["Overwrite Mode", cmd.overwrite, true, () => eteIdbOpt.overwrite, "Insert"], 0, ["Highlight Table Changes", cmd.highlight, true, () => eteIdbOpt.highlight, "Ctrl+H"], ["Always Display Log After Import", cmd.log, true, () => eteIdbOpt.log, "Ctrl+G"], 0, ["Advanced Import Options...", cmd.adv, true, null, "Ctrl+O"]],
   };
   d.querySelectorAll("[data-m]").forEach(b => b.onclick = e => { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); popMenu(e.target, menus[b.dataset.m]()); });
-  // The toolbar as pictured: Send to Excel, Copy, Paste, Paste Insert, Paste Append, Insert and Append Blank Rows, Find,
-  // Replace, then Retrieve from and Cancel in Excel.
-  q(d, "#idTools").innerHTML = [["send", "Send Table to Excel", "&#128209;"], ["copy", "Copy", "&#128203;"], ["paste", "Paste", "&#128196;"], ["pasteInsert", "Paste Insert", "&#8689;"], ["pasteAppend", "Paste Append", "&#8690;"], 0,
-    ["insRows", "Insert Blank Rows", "&#8862;"], ["appRows", "Append Blank Rows", "&#8863;"], 0, ["find", "Find", "&#128269;"], ["replace", "Replace", "&#7580;&#7495;"], 0, ["delRow", "Delete Row", "&#10007;"], ["retrieve", "Retrieve Table from Excel", "&#10006;&#8592;"], ["cancelXl", "Cancel Table in Excel", "&#10006;&#739;"]]
+  // The toolbar as pictured (Interactive Database Editing window.jpg, Editor Edit menu 1.jpg, Ahmed's PC 2026-11-27):
+  // Copy, Paste, Paste Insert, Paste Append; Delete Row, Append Blank Rows; Find, Replace; then Send Table to Excel,
+  // Retrieve Table from Excel and Cancel Table in Excel.
+  q(d, "#idTools").innerHTML = [["copy", "Copy", "&#128203;"], ["paste", "Paste", "&#128196;"], ["pasteInsert", "Paste Insert", "&#8689;"], ["pasteAppend", "Paste Append", "&#8690;"], 0,
+    ["delRow", "Delete Row", "&#10007;"], ["appRows", "Append Blank Rows", "&#8863;"], 0, ["find", "Find", "&#128269;"], ["replace", "Replace", "&#7580;&#7495;"], 0, ["send", "Send Table to Excel", "&#10006;&#8594;"], ["retrieve", "Retrieve Table from Excel", "&#10006;&#8592;"], ["cancelXl", "Cancel Table in Excel", "&#10006;&#739;"]]
     .map(b => b ? `<button data-tb="${b[0]}" title="${b[1]}">${b[2]}</button>` : `<span style="width:8px;display:inline-block"></span>`).join("");
   d.querySelectorAll("[data-tb]").forEach(b => b.onclick = () => { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); if ((b.dataset.tb === "retrieve" || b.dataset.tb === "cancelXl") && !cur.excel) return; cmd[b.dataset.tb](); });
   const go = r => { at.r = Math.max(0, Math.min(r, cur.rows.length - 1)); paint(); const c = cellOf(at.r, at.c) || q(d, `#idG td[data-r="${at.r}"]`); if (c) { c.scrollIntoView({block: "nearest"}); c.focus(); } };
@@ -30737,10 +30808,10 @@ async function etUserMesh(path) {
   const raw = etDxfFaces(j.result.text);
   if (!raw.length) return hmSay("The DXF file has no closed three- or four-sided polylines or 3D faces to make a user mesh of.", true);
   const defs = await hmDefs(), slabs = (defs.shell_sections || []).filter(x => !x.kind || x.kind === "slab").map(x => x.name || x), lu = hmU().l;
-  let plan = false, zoom = 1;
+  let plan = false, zoom = 1, off = [0, 0], rot = 0, mode = "";
   const num = (id, v, unit) => `<span>${id.slice(-1).toUpperCase()}</span><input id="${id}" type="number" step="any" value="${v}" style="width:110px"><span>${unit}</span>`;
   const d = dialog("Import User Mesh as Shell Object", `<div style="display:grid;grid-template-columns:1fr 150px;gap:10px">
-    <div><div style="display:flex;gap:2px;margin-bottom:4px"><button type="button" data-v="3d">3D</button><button type="button" data-v="plan">Plan</button><button type="button" data-v="in">+</button><button type="button" data-v="out">&minus;</button><button type="button" data-v="all">All</button></div>
+    <div><div style="display:flex;gap:2px;margin-bottom:4px;align-items:center">${[["3d", "<b>3D</b>"], ["plan", "<span style=\"font-size:9px;line-height:8px;display:inline-block\">pl<sup>a</sup><br>&nbsp;&nbsp;n</span>"], 0, ["all", "&#11044;"], ["in", "+"], ["out", "&minus;"], ["win", "&#9635;"], 0, ["rot", "&#10226;"]].map(b => b ? `<button type="button" data-v="${b[0]}" style="width:26px;height:24px;padding:0">${b[1]}</button>` : `<span style="width:1px;height:20px;background:#bbb;margin:0 4px"></span>`).join("")}</div>
       <svg id="umP" viewBox="0 0 520 380" style="width:520px;height:380px;background:#fff;border:1px solid #999"></svg></div>
     <div><fieldset><legend>Location</legend><div style="display:grid;grid-template-columns:14px 1fr 30px;gap:4px;align-items:center">${num("umLx", 0, lu)}${num("umLy", 0, lu)}${num("umLz", 0, lu)}</div></fieldset>
       <fieldset><legend>Scaling</legend><div style="display:grid;grid-template-columns:14px 1fr 30px;gap:4px;align-items:center">${num("umSx", 1, "")}${num("umSy", 1, "")}${num("umSz", 1, "")}</div></fieldset>
@@ -30764,14 +30835,31 @@ async function etUserMesh(path) {
     }));
   }
   function draw() {
-    const fs = placed(), pr = p => plan ? [p[0], p[1]] : [(p[0] - p[1]) * 0.866, (p[0] + p[1]) * 0.5 - p[2]], all = fs.flat().map(pr);
+    const ca = Math.cos(rot), sa = Math.sin(rot), fs = placed(), pr = p => { if (plan) return [p[0], p[1]]; const x = p[0] * ca - p[1] * sa, y = p[0] * sa + p[1] * ca; return [(x - y) * 0.866, (x + y) * 0.5 - p[2]]; }, all = fs.flat().map(pr);
     const xs = all.map(p => p[0]), ys = all.map(p => p[1]), [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-    const k = Math.min(460 / Math.max(x1 - x0, 1e-9), 320 / Math.max(y1 - y0, 1e-9)) * zoom, at = p => { const [a, b] = pr(p); return [260 + (a - (x0 + x1) / 2) * k, 190 - (b - (y0 + y1) / 2) * k]; };
+    const k = Math.min(460 / Math.max(x1 - x0, 1e-9), 320 / Math.max(y1 - y0, 1e-9)) * zoom, at = p => { const [a, b] = pr(p); return [260 + (a - (x0 + x1) / 2) * k - off[0] * zoom, 190 - (b - (y0 + y1) / 2) * k - off[1] * zoom]; };
     const pts = []; fs.flat().forEach(p => { if (!pts.some(o => o.every((v, i) => Math.abs(v - p[i]) < 1e-9))) pts.push(p); });
     q(d, "#umP").innerHTML = fs.map(f => `<polygon points="${f.map(at).map(c => c.join(",")).join(" ")}" fill="none" stroke="#2e8b2e"/>`).join("")
       + pts.map((p, i) => { const [a, b] = at(p); return `<circle cx="${a}" cy="${b}" r="4"/><text x="${a + 5}" y="${b + 12}" font-size="10">${i + 1}</text>`; }).join("");
   }
-  d.querySelectorAll("[data-v]").forEach(b => b.onclick = () => { const v = b.dataset.v; if (v === "3d") plan = false; else if (v === "plan") plan = true; else if (v === "in") zoom *= 1.25; else if (v === "out") zoom /= 1.25; else zoom = 1; draw(); });
+  // The preview's toolbar as pictured (Import User Mesh as Shell Object.jpg, ETABS 23.2 Ultimate 2026-12-14): 3D, Plan;
+  // whole view, zoom in, zoom out, zoom window (drag a box); the curved arrow turns the 3D view (drag across it).
+  d.querySelectorAll("[data-v]").forEach(b => b.onclick = () => { const v = b.dataset.v;
+    if (v === "3d") plan = false; else if (v === "plan") plan = true; else if (v === "in") zoom *= 1.25; else if (v === "out") zoom /= 1.25; else if (v === "all") { zoom = 1; off = [0, 0]; }
+    else { mode = mode === v ? "" : v; d.querySelectorAll("[data-v=win],[data-v=rot]").forEach(x => x.style.outline = x.dataset.v === mode ? "1px solid #1f6fd6" : ""); return; }
+    draw(); });
+  {
+    const sv = q(d, "#umP"), at = e => { const r = sv.getBoundingClientRect(); return [(e.clientX - r.left) * 520 / r.width, (e.clientY - r.top) * 380 / r.height]; };
+    sv.onpointerdown = e => { if (!mode) return; sv.setPointerCapture(e.pointerId); const p0 = at(e), r0 = rot; let rb = null;
+      sv.onpointermove = m => { const p = at(m); if (mode === "rot") { if (!plan) { rot = r0 + (p[0] - p0[0]) / 100; draw(); } return; }
+        if (!rb) { rb = document.createElementNS("http://www.w3.org/2000/svg", "rect"); rb.setAttribute("fill", "none"); rb.setAttribute("stroke", "#000"); rb.setAttribute("stroke-dasharray", "3 3"); sv.appendChild(rb); }
+        rb.setAttribute("x", Math.min(p0[0], p[0])); rb.setAttribute("y", Math.min(p0[1], p[1])); rb.setAttribute("width", Math.abs(p[0] - p0[0])); rb.setAttribute("height", Math.abs(p[1] - p0[1])); };
+      sv.onpointerup = m => { sv.onpointermove = sv.onpointerup = null; if (!rb) return; rb.remove(); const p = at(m), w0 = Math.abs(p[0] - p0[0]), h0 = Math.abs(p[1] - p0[1]); if (w0 < 4 || h0 < 4) return;
+        // The box's centre comes to the middle and the box fills the view.
+        const c = [(p0[0] + p[0]) / 2, (p0[1] + p[1]) / 2], f = Math.min(520 / w0, 380 / h0);
+        off = [off[0] + (c[0] - 260) / zoom, off[1] + (c[1] - 190) / zoom]; zoom *= f; draw(); };
+    };
+  }
   d.querySelectorAll("input").forEach(i => i.oninput = draw);
   draw();
 }
@@ -30899,7 +30987,7 @@ function etiTabOptions(edit) {
       <fieldset class="clip"><legend>Structural Objects (Except Links)</legend>${rb("objLoc", "allow", "Allow duplicates in the same location")}${rb("objLoc", "replace", "Replace old one")}${rb("objLoc", "ignore", "Ignore new one")}${rb("objLoc", "merge", "Ignore new one except merge line object span loads and line obje")}</fieldset>
       <fieldset><legend>Links</legend>${rb("linkLoc", "allow", "Allow duplicates in the same location")}${rb("linkLoc", "replace", "Replace old one")}${rb("linkLoc", "ignore", "Ignore new one")}</fieldset></div>
     ${edit ? `<div class="etiPg" data-pg="del">
-      <fieldset><legend>Joints and Structural Objects</legend>${rb("delObj", "delete", "Delete from model when model is unlocked")}${rb("delObj", "keep", "Do not delete from model")}</fieldset>
+      <fieldset><legend>Joins and Structural Objects</legend>${rb("delObj", "delete", "Delete from model when model is unlocked")}${rb("delObj", "keep", "Do not delete from model")}</fieldset>
       <fieldset><legend>Other Items</legend>${rb("delOther", "delete", "Delete from model when model is unlocked")}${rb("delOther", "keep", "Do not delete from model")}</fieldset></div>` : ""}
     <div class="etiPg" data-pg="xf"${edit ? " hidden" : ""}>
       <fieldset><legend>Rotation about Global Origin</legend><div class="row"><span style="flex:1">Rotation about Global Z</span>${num("rot", o.rot)}<span style="width:24px">deg</span></div>
@@ -34424,7 +34512,7 @@ async function draw3dClick(p, x, y, dbl) {
 // menus and forms (pictures in field/reference-forms/etabs/Draw and Edit). ETABS mode only. ----
 const edx = {curves: [], refPts: [], refPlanes: [], dims: [], devs: [], umesh: [], devName: "", stack: null, stackShapes: null, linkProps: null};
 // What the Properties of Object box keeps for these draw commands, in the model's length unit.
-const edxS = {linkProp: "", linkOff: 0, dimOff: 0, gridOff: 0, wo: {W: 0, H: 0, B: 0, L: 0}, woLock: {W: false, H: false, B: false, L: false}, rpX: 0, rpY: 0, rpZ: 0, rplZ: 0, qaProp: "", qaAng: 0, qaX: 0, qaY: 0, stackAng: 0, stackTop: "", stackBot: ""};
+const edxS = {linkProp: "", linkOff: 0, dimOff: 0, gridOff: 0, wo: {W: 0, H: 0, B: 0, L: 0}, woLock: {W: false, H: false, B: false, L: false}, rpX: 0, rpY: 0, rpZ: 0, rplZ: 0, qaProp: "", qaAng: 0, qaX: 0, qaY: 0, qaTrim: true, stackAng: 0, stackTop: "", stackBot: ""};
 const edxKinds = ["link", "dim", "grid", "wopen", "refpt", "refpl", "devel", "stack", "qarea"];
 const edxCurveTypes = ["Straight Line", "Circular Curve", "Multilinear Curve", "Spline Curve", "Bezier Curve"];
 // Draw Beam's Line Drawing Type as ETABS 23.2 lists it (pc-captures/etabs-objects/misc, 2026-12-04), and the curve each makes.
@@ -34624,7 +34712,7 @@ async function edxClick(p, x, y, dbl) {
   if (k === "qarea") {
     const sec = (await drawSection("slab")).now; if (!sec) return hmSay("Define a slab section first (Define menu).", true);
     if (!(edxS.qaX > 0 && edxS.qaY > 0)) return hmSay("Give an X and a Y Dimension above 0 in Properties of Object.", true);
-    return hmRun("quick_area_around_point", {at: [+q[0].toPrecision(12), +q[1].toPrecision(12)], x: edxS.qaX, y: edxS.qaY, angle: edxS.qaAng, stories: st, section: edxS.qaProp || sec});
+    return hmRun("quick_area_around_point", {at: [+q[0].toPrecision(12), +q[1].toPrecision(12)], x: edxS.qaX, y: edxS.qaY, angle: edxS.qaAng, stories: st, section: edxS.qaProp || sec, trim: edxS.qaTrim});
   }
 }
 // Quick Draw Area Around Point: the X by Y rectangle centred on the point. ETABS 23.2 keeps it square to the global axes
@@ -34682,9 +34770,10 @@ async function edxLinkProp() {
 // The Properties of Object box of these commands, with ETABS's rows (pictures in Draw/Properties of Object).
 async function edxBox(box) {
   const k = drawKind(), U = esc(hmU().l), row = (l, id, v) => `<span>${l}</span><input id="${id}" value="${esc(String(v))}">`, ro = (l, v) => `<span>${l}</span><b style="font-weight:400">${esc(v)}</b>`;
-  const stories = `<span>Stories</span><select id="pobjW">${opts([["one", "One Story"], ["all", "All Stories"], ["similar", "Similar Stories"]], hm.similar)}</select>`, grid = ro("Grid System", (hm.defs && hm.defs.grid_system) || "G1");
+  // No Stories row: as pictured (Draw Links, Quick Draw Area Around Point), the story choice is the status bar's.
+  const grid = ro("Grid System", (hm.defs && hm.defs.grid_system) || "G1");
   let rows = "";
-  if (k === "link") { await edxLinkProp(); rows = ro("Type of Line", "Link") + `<span>Property</span><select id="exP">${edx.linkProps.length ? opts(edx.linkProps, edxS.linkProp) : `<option value="">(define one first)</option>`}</select>` + row(`Plan Offset Normal, ${U}`, "exO", edxS.linkOff) + stories; }
+  if (k === "link") { await edxLinkProp(); rows = ro("Type of Line", "Link") + `<span>Property</span><select id="exP">${edx.linkProps.length ? opts(edx.linkProps, edxS.linkProp) : `<option value="">(define one first)</option>`}</select>` + row(`Plan Offset Normal, ${U}`, "exO", edxS.linkOff); }
   else if (k === "dim") rows = ro("Type of Line", "Dimension") + row(`Plan Offset Normal, ${U}`, "exO", edxS.dimOff);
   else if (k === "grid") rows = grid + row(`Plan Offset Normal, ${U}`, "exO", edxS.gridOff);
   else if (k === "wopen") rows = [["W", "Width"], ["H", "Height"], ["B", "Bottom Distance"], ["L", "Left Distance"]].map(([c, l]) => `<span>${l}, ${U}</span><span style="display:flex;gap:2px"><input id="exW${c}" value="${esc(String(edxS.wo[c]))}" style="flex:1"><button id="exK${c}" title="Lock" style="padding:0 4px">${edxS.woLock[c] ? "&#128274;" : "&#128275;"}</button></span>`).join("");
@@ -34697,7 +34786,7 @@ async function edxBox(box) {
     const s = await drawSection("slab"); if (!edxS.qaProp || !s.list.includes(edxS.qaProp)) edxS.qaProp = s.now;
     if (!(edxS.qaX > 0)) edxS.qaX = edxS.qaY = +(1 * perM()).toPrecision(4); // ETABS 23.2's 1000 mm
     rows = ro("Shape of Object", "Rectangular") + `<span>Property</span><select id="exP">${s.list.length ? opts(s.list, edxS.qaProp) : `<option value="">(define one first)</option>`}</select>` + row("Local Axis", "exA", edxS.qaAng)
-      + row(`X Dimension, ${U}`, "exX", edxS.qaX) + row(`Y Dimension, ${U}`, "exY", edxS.qaY) + `<span title="The Engine draws the whole rectangle; trim it with Edit > Edit Shells">Trim at Slab Edges?</span><select disabled><option>No</option></select>` + stories;
+      + row(`X Dimension, ${U}`, "exX", edxS.qaX) + row(`Y Dimension, ${U}`, "exY", edxS.qaY) + `<span>Trim at Slab Edges?</span><select id="exTr">${opts(["Yes", "No"], edxS.qaTrim ? "Yes" : "No")}</select>`;
   }
   box.hidden = false; $("similar").value = hm.similar;
   box.innerHTML = `<div class="dt"><b>Properties of Object</b><button class="x" title="Close">&#10005;</button></div><div class="g2" style="padding:6px 8px">${rows}</div>`;
@@ -34708,7 +34797,7 @@ async function edxBox(box) {
   if (k === "refpt") { numIn("#exX", v => edxS.rpX = v); numIn("#exY", v => edxS.rpY = v); numIn("#exZ", v => edxS.rpZ = v); }
   if (k === "refpl") numIn("#exZ", v => edxS.rplZ = v);
   if (k === "stack") { numIn("#exA", v => edxS.stackAng = v); q(box, "#exT").onchange = e => edxS.stackTop = e.target.value; q(box, "#exB").onchange = e => edxS.stackBot = e.target.value; }
-  if (k === "qarea") { numIn("#exA", v => edxS.qaAng = v); numIn("#exX", v => edxS.qaX = v); numIn("#exY", v => edxS.qaY = v); }
+  if (k === "qarea") { numIn("#exA", v => edxS.qaAng = v); numIn("#exX", v => edxS.qaX = v); numIn("#exY", v => edxS.qaY = v); q(box, "#exTr").onchange = e => edxS.qaTrim = e.target.value === "Yes"; }
   if (q(box, "#pobjW")) q(box, "#pobjW").onchange = e => { hm.similar = e.target.value; $("similar").value = hm.similar; $("hint").textContent = hintText(); };
   pobjWire(box);
 }
@@ -34763,7 +34852,10 @@ async function edxStackForm() {
   };
   const d = dialog("New Wall Stack", `<style>.wsS{display:flex;flex-wrap:wrap;gap:6px;padding:6px;border:1px solid var(--line,#ccc);max-height:142px;overflow-y:auto}.wsS button{width:64px;height:58px;padding:2px}.wsS button.on{outline:2px solid #1f6fd6}.wsS svg{width:52px;height:52px}.wsG{display:grid;grid-template-columns:170px 1fr;gap:2px 8px;align-items:center}.wsG b{grid-column:1/3;background:var(--head,#eef1f4);padding:1px 4px}.wsG input,.wsG select{width:100%}</style>
     <div class="wsS">${all.map(s => `<button type="button" data-ws="${esc(s.key)}" title="${esc(s.name)}"><svg viewBox="-26 -26 52 52">${icon(s.walls, 52)}</svg></button>`).join("")}</div>
-    <div style="display:grid;grid-template-columns:300px 1fr;gap:10px;margin-top:8px"><fieldset><legend>Layout Data</legend><div class="wsG" id="wsP"></div></fieldset><fieldset><svg id="wsV" viewBox="-60 -60 120 120" style="width:100%;height:260px"></svg></fieldset></div>`,
+    <div style="display:grid;grid-template-columns:300px 1fr;gap:10px;margin-top:8px"><div><div class="itabs"><button type="button" class="on">Layout Data</button></div><div style="border:1px solid #a0a0a0;padding:2px;height:270px;overflow:auto;background:#fff"><div class="wsG" id="wsP"></div></div>
+      <div id="wsDesc" style="border:1px solid #a0a0a0;margin-top:4px;padding:3px 6px;height:54px;background:#f0f0f0"><b id="wsDT">Name</b><div id="wsDD">Item name</div></div></div>
+      <div><div id="wsTB" style="display:flex;gap:2px;padding:2px;border:1px solid #d0d0d0;border-bottom:0;background:#f0f0f0">${[["win", "&#9635;"], ["all", "&#11044;"], ["prev", "&#8592;"], ["in", "+"], ["out", "&#8722;"], 0, ["pan", "&#9995;"]].map(b => b ? `<button type="button" data-z="${b[0]}" style="width:24px;height:22px;padding:0">${b[1]}</button>` : `<span style="width:1px;background:#bbb;margin:0 4px"></span>`).join("")}</div>
+        <svg id="wsV" viewBox="-60 -60 120 120" style="width:100%;height:340px;border:1px solid #a0a0a0;background:#fff;display:block"></svg></div></div>`,
     [["OK", async d => { if (!read(d)) return false; const j = await layout(); if (!j.ok) { formError(d, j.error); return false; } w.walls = j.result.walls; edx.stack = w; act("d:stack"); }], ["Cancel"]], {width: 720});
   const shape = () => find(w.key);
   // The form's groups: Length Dimensions (lengths, counts, Uniform Width), Thicknesses (mm), Opening Dimensions.
@@ -34780,7 +34872,10 @@ async function edxStackForm() {
         for (let i = 1; i <= Math.max(1, Math.round(w.fields.N || 1)); i++) html += `<span>Core Width, LX${i} (m)</span><input data-f="LX${i}" value="${w.fields["LX" + i] ?? w.fields.Lx}">`;
     }
     html += `<b>Mirror</b><span>Mirror About 2</span>${yn("wsM2", w.m2)}<span>Mirror About 3</span>${yn("wsM3", w.m3)}`;
-    q(d, "#wsP").innerHTML = html;
+    q(d, "#wsP").innerHTML = html.replace(/<b>/g, "<b>&#8744; ");
+    // The pane under the grid names the row picked, as ETABS's does ("Name", "Item name" as pictured; the other rows'
+    // descriptions are not pictured, so only their names show).
+    q(d, "#wsP").onfocusin = e => { const lab = e.target.previousElementSibling; q(d, "#wsDT").textContent = lab ? lab.textContent : ""; q(d, "#wsDD").textContent = e.target.id === "wsN" ? "Item name" : ""; };
     q(d, "#wsP").onchange = () => { const n = w.fields.N, u = w.fields["Uniform Width"]; read(d, true); if (w.fields.N !== n || w.fields["Uniform Width"] !== u) paint(); else view(); };
     view();
   };
@@ -34788,8 +34883,44 @@ async function edxStackForm() {
   const view = async () => {
     const j = await layout(); if (!j.ok || !(j.result && j.result.walls)) { formError(d, j.error || "Pick a shape."); return; } formError(d, "");
     const walls = j.result.walls.map(r => { const v = r.slice(); if (w.m3) { v[0] = -v[0]; v[2] = -v[2]; } if (w.m2) { v[1] = -v[1]; v[3] = -v[3]; } return v; });
-    q(d, "#wsV").innerHTML = icon(walls, 110) + `<line x1="0" y1="0" x2="12" y2="0" stroke="#1f6fd6"/><line x1="0" y1="0" x2="0" y2="-12" stroke="#1f6fd6"/><text x="13" y="3" font-size="7" fill="#1f6fd6">x</text><text x="-2" y="-14" font-size="7" fill="#1f6fd6">y</text>`;
+    // As pictured (New Wall Stack 1 Straight Wall.jpg, Ahmed's PC 2026-11-28): each wall its thickness wide in grey
+    // with a dash-dot centre line, the stack's x and y at its origin, and for the straight wall its ends 1 and 2 and the
+    // L and T dimensions. Lengths in m, thicknesses in mm, as the Layout Data has them.
+    const m = Math.max(1e-9, ...walls.flatMap(r => [Math.abs(r[0]), Math.abs(r[1]), Math.abs(r[2]), Math.abs(r[3])])), k = 80 / m, F = n => +(+n).toPrecision(6);
+    let svg = "";
+    for (const r of walls) {
+      const [x1, y1, x2, y2] = [r[0] * k, -r[1] * k, r[2] * k, -r[3] * k], L = Math.hypot(x2 - x1, y2 - y1) || 1, h = r[4] / 1000 * k / 2, nx = -(y2 - y1) / L * h, ny = (x2 - x1) / L * h;
+      svg += `<polygon points="${[[x1 + nx, y1 + ny], [x2 + nx, y2 + ny], [x2 - nx, y2 - ny], [x1 - nx, y1 - ny]].map(p => p.join(",")).join(" ")}" fill="${r.length > 5 ? "#f4f4f4" : "#e3e3e3"}" stroke="#606060" stroke-width="1" vector-effect="non-scaling-stroke"/>`
+        + `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#707070" stroke-width="1" stroke-dasharray="8 3 2 3" vector-effect="non-scaling-stroke"/>`;
+    }
+    if (w.key === "straight" && walls.length === 1) {
+      const r = walls[0], x1 = Math.min(r[0], r[2]) * k, x2 = Math.max(r[0], r[2]) * k, h = r[4] / 1000 * k / 2, y = -r[1] * k, fs = 5, top = y - h - 8, lf = -9 + x1;
+      const unit = f => ((shape().fields.find(x => x.key === f) || {}).label || "").replace(/^.*\(([^)]*)\)\s*$/, "$1");
+      svg += `<text x="${x1 - 3}" y="${y + 1.7}" font-size="${fs}" text-anchor="end">1</text><text x="${x2 + 3}" y="${y + 1.7}" font-size="${fs}">2</text>`
+        + `<line x1="${x1}" y1="${top}" x2="${x2}" y2="${top}" stroke="#000" stroke-width="0.4"/><line x1="${x1}" y1="${top - 2}" x2="${x1}" y2="${y - h}" stroke="#000" stroke-width="0.4"/><line x1="${x2}" y1="${top - 2}" x2="${x2}" y2="${y - h}" stroke="#000" stroke-width="0.4"/>`
+        + `<text x="${(x1 + x2) / 2}" y="${top - 1}" font-size="${fs}" text-anchor="middle" style="paint-order:stroke" stroke="#fff" stroke-width="2">L = ${F(w.fields.L)} ${esc(unit("L"))}</text>`
+        + `<line x1="${lf}" y1="${y - h}" x2="${lf}" y2="${y + h}" stroke="#000" stroke-width="0.4"/><line x1="${lf - 2}" y1="${y - h}" x2="${x1}" y2="${y - h}" stroke="#000" stroke-width="0.4"/><line x1="${lf - 2}" y1="${y + h}" x2="${x1}" y2="${y + h}" stroke="#000" stroke-width="0.4"/>`
+        + `<text transform="translate(${lf - 1.5},${y}) rotate(-90)" font-size="${fs}" text-anchor="middle">T = ${F(w.fields.T)} ${esc(unit("T"))}</text>`;
+    }
+    q(d, "#wsV").innerHTML = svg + `<line x1="0" y1="0" x2="10" y2="0" stroke="#1f3fbf" stroke-width="0.8"/><line x1="0" y1="0" x2="0" y2="-10" stroke="#1f3fbf" stroke-width="0.8"/><text x="11" y="2" font-size="6" fill="#1f3fbf">x</text><text x="-1.5" y="-11" font-size="6" fill="#1f3fbf">y</text>`;
+    if (!zoom.box) { zoom.base = [-110, -110, 220, 220]; zoom.box = zoom.base.slice(); zoom.was = []; } setBox(zoom.box);
   };
+  // The preview's toolbar: zoom window (drag a box), whole view, previous zoom, zoom in, zoom out, pan (drag).
+  const zoom = {box: null, base: null, was: [], mode: ""};
+  const setBox = b => { zoom.box = b; q(d, "#wsV").setAttribute("viewBox", b.join(" ")); };
+  const push = b => { zoom.was.push(zoom.box.slice()); setBox(b); };
+  const scale = f => { const [x, y, ww, hh] = zoom.box; push([x + ww * (1 - f) / 2, y + hh * (1 - f) / 2, ww * f, hh * f]); };
+  d.querySelectorAll("[data-z]").forEach(b => b.onclick = () => { const z = b.dataset.z;
+    if (z === "in") scale(0.5); else if (z === "out") scale(2); else if (z === "all") push(zoom.base.slice()); else if (z === "prev") { if (zoom.was.length) setBox(zoom.was.pop()); }
+    else { zoom.mode = zoom.mode === z ? "" : z; d.querySelectorAll("[data-z=win],[data-z=pan]").forEach(x => x.style.outline = x.dataset.z === zoom.mode ? "1px solid #1f6fd6" : ""); } });
+  {
+    const sv = q(d, "#wsV"), at = e => { const r = sv.getBoundingClientRect(), [x, y, ww, hh] = zoom.box, s0 = Math.max(ww / r.width, hh / r.height); return [x + ww / 2 + (e.clientX - r.left - r.width / 2) * s0, y + hh / 2 + (e.clientY - r.top - r.height / 2) * s0]; };
+    sv.onpointerdown = e => { if (!zoom.mode || !zoom.box) return; sv.setPointerCapture(e.pointerId); const p0 = at(e), b0 = zoom.box.slice(); let rb = null;
+      sv.onpointermove = m => { const p = at(m); if (zoom.mode === "pan") { const r = sv.getBoundingClientRect(), s0 = Math.max(b0[2] / r.width, b0[3] / r.height); setBox([b0[0] - (m.clientX - e.clientX) * s0, b0[1] - (m.clientY - e.clientY) * s0, b0[2], b0[3]]); }
+        else { if (!rb) { rb = document.createElementNS("http://www.w3.org/2000/svg", "rect"); rb.setAttribute("fill", "none"); rb.setAttribute("stroke", "#000"); rb.setAttribute("stroke-dasharray", "2 2"); rb.setAttribute("vector-effect", "non-scaling-stroke"); sv.appendChild(rb); }
+          rb.setAttribute("x", Math.min(p0[0], p[0])); rb.setAttribute("y", Math.min(p0[1], p[1])); rb.setAttribute("width", Math.abs(p[0] - p0[0])); rb.setAttribute("height", Math.abs(p[1] - p0[1])); } };
+      sv.onpointerup = m => { sv.onpointermove = sv.onpointerup = null; if (zoom.mode === "pan") { zoom.was.push(b0); return; } if (rb) { rb.remove(); const p = at(m), ww = Math.abs(p[0] - p0[0]), hh = Math.abs(p[1] - p0[1]); if (ww > 1 && hh > 1) push([Math.min(p0[0], p[0]), Math.min(p0[1], p[1]), ww, hh]); } }; };
+  }
   function read(d, quiet) {
     const fields = {};
     for (const e of d.querySelectorAll("[data-f]")) {
@@ -34835,7 +34966,7 @@ async function edxUserMesh(action) {
 // ---- Edit > Edit Frames > Modify/Show Frame Type and Edit > Edit Shells > Modify/Show Slab Edge Type and Wall Curve
 // Type: ETABS's Frame Object Type Options, Slab and Wall Shell Object Type Options forms (pictures in Edit) ----
 async function edxCurveForm(o, kind) {
-  const U = esc(hmU().l), wall = kind === "wall", slab = kind === "slab", label = o.name.replace(/@[^@]*$/, "");
+  const U = esc(hmU().l), wall = kind === "wall", slab = kind === "slab", fr = !wall && !slab, label = o.name.replace(/@[^@]*$/, "");
   const types = ["Straight", "Circular Curve", "Multilinear Curve", "Bezier Curve", "Spline Curve"];
   const j = await hmPost({tool: "etabs_objects", args: {}}).catch(() => null), have = ((j && j.ok && j.result) || {}).curves || [];
   const curveOf = edge => have.find(c => c.object === o.name && (slab ? c.kind === "floor edge " + edge : wall ? c.kind === "floor edge 1" : c.kind === "beam"));
@@ -34859,7 +34990,7 @@ async function edxCurveForm(o, kind) {
     <div class="ctF" style="display:grid;grid-template-columns:330px 1fr;gap:10px"><div><fieldset><legend>${slab || wall ? "Shell" : "Frame"} Object Information</legend><div class="g2"><span>Story; Label</span><select>${opts([(o.story || "") + "; " + label], (o.story || "") + "; " + label)}</select>
       ${slab ? `<span>Edge</span><select id="ctE">${opts(o.pts.map((_, i) => String(i + 1)), "1")}</select>` : ""}<span>${slab ? "Edge Type" : wall ? "Curve Type" : "Frame Type"}</span><select id="ctT">${opts(types, st.type)}</select></div></fieldset>
       <fieldset><legend>Start Joint Object</legend><div class="g2" id="ctS"></div></fieldset><fieldset><legend>End Joint Object</legend><div class="g2" id="ctJ"></div></fieldset></div>
-      <div><fieldset style="min-height:230px"><legend id="ctL"></legend><div id="ctP"></div></fieldset><fieldset><legend id="ctML"></legend><div class="g2" id="ctM" style="grid-template-columns:auto 1fr auto 1fr"></div></fieldset>
+      <div><fieldset id="ctPF" style="min-height:230px"><legend id="ctL"></legend><div id="ctP"></div></fieldset><fieldset id="ctMF"><legend id="ctML"></legend><div class="g2" id="ctM" style="grid-template-columns:auto 1fr auto 1fr"></div></fieldset>
       <div style="text-align:center;margin-top:6px"><button type="button" id="ctR">Refresh Window</button></div></div></div>`,
     [["OK", d => { go(d); return false; }, true], ["Cancel"]], {width: 820});
   const endRows = () => { const [a, b] = ends(st.edge); q(d, "#ctS").innerHTML = `<span>Name</span><input value="${esc(jn(a))}" readonly>` + ro("Global X", a[0]) + ro("Global Y", a[1]); q(d, "#ctJ").innerHTML = `<span>Name</span><input value="${esc(jn(b))}" readonly>` + ro("Global X", b[0]) + ro("Global Y", b[1]); };
@@ -34889,11 +35020,17 @@ async function edxCurveForm(o, kind) {
       const ip = t === "Multilinear Curve" ? "IP" : "ICP", lab = t === "Multilinear Curve" ? "Number Internal Points  (Excludes Start and End)" : "Num. Internal Control Pts  (Excludes Start and End)";
       if (!st.rows.length) st.rows = defRows(t === "Bezier Curve" ? 2 : 1);
       P0.innerHTML = `<div class="g2"><span>${lab}</span><input id="ctN" value="${st.rows.length}" style="width:80px">${t === "Spline Curve" ? `<span>Spline Curve Tension</span><input id="ctTen" value="${st.tension}" style="width:80px">` : ""}</div>
-        <div style="display:flex;gap:10px;margin-top:6px"><div style="max-height:190px;overflow:auto"><table class="ctT"><tr><th>Point</th><th>Global X (${U})</th><th>Global Y (${U})</th></tr><tr><td>Start</td><td>${num(a[0])}</td><td>${num(a[1])}</td></tr>
+        <div style="display:flex;gap:10px;margin-top:6px"><div style="${fr ? "height:190px;background:#a0a0a0;border:1px solid #000;" : "max-height:190px;"}overflow:auto"><table class="ctT"><tr><th>Point</th><th>Global X (${U})</th><th>Global Y (${U})</th></tr><tr><td>Start</td><td>${num(a[0])}</td><td>${num(a[1])}</td></tr>
         ${st.rows.map((r, i) => `<tr data-r="${i}" class="${st.at === i ? "on" : ""}"><td>${ip} ${i + 1}</td><td><input data-x="${i}" value="${num(r[0])}"></td><td><input data-y="${i}" value="${num(r[1])}"></td></tr>`).join("")}<tr><td>End</td><td>${num(b[0])}</td><td>${num(b[1])}</td></tr></table></div>
-        <div style="display:grid;gap:4px;align-content:start"><button type="button" data-mv="-1">&#9650;</button><button type="button" data-mv="1">&#9660;</button><button type="button" id="ctAdd">Add Row</button><button type="button" id="ctIns" ${t === "Multilinear Curve" ? "" : "disabled"}>Insert Row</button><button type="button" id="ctDel" ${t === "Multilinear Curve" ? "" : "disabled"}>Delete Row</button><button type="button" id="ctRes" style="margin-top:12px">Reset Points</button></div></div>`;
+        <div style="display:grid;gap:4px;align-content:start"><button type="button" data-mv="-1" ${fr && t !== "Multilinear Curve" ? "disabled" : ""}>&#9650;</button><button type="button" data-mv="1" ${fr && t !== "Multilinear Curve" ? "disabled" : ""}>&#9660;</button><button type="button" id="ctAdd">Add Row</button><button type="button" id="ctIns" ${t === "Multilinear Curve" ? "" : "disabled"}>Insert Row</button><button type="button" id="ctDel" ${t === "Multilinear Curve" ? "" : "disabled"}>Delete Row</button><button type="button" id="ctRes" style="margin-top:12px">Reset Points</button></div></div>`;
     }
     const c = t === "Circular Curve" ? centre() : null;
+    // ETABS 23.2 (pictures Frame Object Type Options 1-6 and the Bezier one, Ahmed's PC 2026-11-27 and 2026-12-14): a
+    // frame shows Line Midpoint Coordinates only when Straight and Circle Center Point Coordinates when Circular; for a
+    // Multilinear, Bezier or Spline curve there is no such box and the curve definition takes the column. The ▲▼
+    // buttons are greyed there for Bezier and Spline. Slab and wall edges keep the box (their curves are not pictured).
+    const box = !fr || t === "Straight" || t === "Circular Curve";
+    q(d, "#ctMF").style.display = box ? "" : "none"; q(d, "#ctPF").style.minHeight = box ? "230px" : "290px";
     q(d, "#ctML").textContent = t === "Circular Curve" ? "Circle Center Point Coordinates" : slab ? "Area Edge Midpoint Coordinates" : "Line Midpoint Coordinates";
     const at = t === "Circular Curve" ? (c ? c.c : [NaN, NaN]) : mid;
     q(d, "#ctM").innerHTML = `<span>Global X</span><span><input value="${isFinite(at[0]) ? num(at[0]) : ""}" readonly style="width:80px"> ${U}</span><span>Global Y</span><span><input value="${isFinite(at[1]) ? num(at[1]) : ""}" readonly style="width:80px"> ${U}</span>`;

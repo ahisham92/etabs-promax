@@ -27,7 +27,10 @@ public static class FileMenuTools
         ?? throw new ToolInputException("This export works in the CSI ProMax Engine. In ETABS itself, use its own File > Export."); // ETABS itself
 
     /// <summary>The files write_export_file may write: the Engine's export formats, nothing else.</summary>
-    public static readonly string[] GeometryExtensions = [".dxf", ".dwg", ".igs", ".iges", ".stl", ".obj", ".ifc", ".sdnf", ".stp", ".step", ".html", ".htm", ".mtl"];
+    public static readonly string[] GeometryExtensions = [".dxf", ".dwg", ".igs", ".iges", ".stl", ".obj", ".ifc", ".sdnf", ".stp", ".step", ".html", ".htm", ".mtl",
+        // Options > Database > Write Table and Field Keys To XML File and Edit Format File: the program's Windows Save As
+        // and Open boxes pick the path, the Engine writes the .xml there (Ahmed 2026-12-15: every form identical).
+        ".xml"];
 
     public static IReadOnlyList<Tool> All { get; } =
     [
@@ -40,7 +43,7 @@ public static class FileMenuTools
             """{"type":"object","required":["path","format"],"properties":{"path":{"type":"string"},"format":{"type":"string","enum":["text","xml"]},"tables":{"type":"array","items":{"type":"string"}},""" + RowSchema + "}}",
             Ask.Always, ExportTables, a => $"Export the model's tables to {Path.GetFileName(a.Text("path"))}"),
         new("write_export_file",
-            "Writes a file the Engine's page made of the model (File > Export: .dxf, .igs, .stl, .obj, .ifc, .sdnf, .html) at 'path'. Only those file types.",
+            "Writes a file the Engine's page made of the model (File > Export: .dxf, .igs, .stl, .obj, .ifc, .sdnf, .html; Options > Database: the table and field keys .xml and an edited format file .xml) at 'path'. Only those file types.",
             """{"type":"object","required":["path","text"],"properties":{"path":{"type":"string"},"text":{"type":"string"}}}""",
             Ask.Always, WriteExport, a => $"Write {Path.GetFileName(a.Text("path"))}"),
         new("write_picture_file",
