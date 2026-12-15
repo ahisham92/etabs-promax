@@ -20841,17 +20841,21 @@ async function etaLinks() {
     const fs = (legend, body) => `<fieldset style="margin:0 0 6px"><legend>${legend}</legend>${body}</fieldset>`;
     const num = (id, v, w) => `<input id="${id}" type="number" step="any" style="width:${w || 86}px" value="${esc(v ?? 0)}">`;
     const un = t => `<span class="un" style="min-width:58px">${t}</span>`;
+    // Mass, weight, inertias and the line / area spring factors in ETABS's display units (lb-s²/ft, kip, kip-ft-s², 12 in,
+    // 144 in², picture Links 1), kept in G in the model's units.
+    const DG = {"#lMa": etDU("mass"), "#lWe": etDU("force"), "#lR1": etDU("rotInertia"), "#lR2": etDU("rotInertia"), "#lR3": etDU("rotInertia"), "#lDL": etDU("secLen"), "#lDA": etDU("secArea")};
+    const numU = (id, v) => num(id.slice(1), DG[id].show(v ?? 0)), unU = id => un(esc(DG[id].label));
     const d = dialog("Link Property Data", fs("General", `<div style="display:grid;grid-template-columns:130px 176px 1fr 136px 148px;gap:5px 8px;align-items:center;padding:2px 6px">
         <span>Link Property Name</span><input id="lN" value="${esc(name0)}"><span></span><span>P-Delta Parameters</span><button id="lPd">Modify/Show...</button>
         <span>Link Type</span><select id="lT">${opts(etaLinkTypes, st.type)}</select><span></span><span>Acceptance Criteria</span><button id="lAc">Modify/Show...</button>
         <span>Link Property Notes</span><button id="lNo">Modify/Show Notes...</button><span></span><span></span><span id="lAcS"></span></div>`)
       + fs("Total Mass and Weight", `<div style="display:grid;grid-template-columns:110px 86px 1fr 120px 86px auto;gap:5px 8px;align-items:center;padding:2px 6px">
-        <span>Mass</span>${num("lMa", G.Mass)}${un(`${u.f}-s²/${u.l}`)}<span>Rotational Inertia 1</span>${num("lR1", G.RotInert1)}${un(`${u.f}-${u.l}-s²`)}
-        <span>Weight</span>${num("lWe", G.Weight)}${un(u.f)}<span>Rotational Inertia 2</span>${num("lR2", G.RotInert2)}${un(`${u.f}-${u.l}-s²`)}
-        <span></span><span></span><span></span><span>Rotational Inertia 3</span>${num("lR3", G.RotInert3)}${un(`${u.f}-${u.l}-s²`)}</div>`)
+        <span>Mass</span>${numU("#lMa", G.Mass)}${unU("#lMa")}<span>Rotational Inertia 1</span>${numU("#lR1", G.RotInert1)}${unU("#lR1")}
+        <span>Weight</span>${numU("#lWe", G.Weight)}${unU("#lWe")}<span>Rotational Inertia 2</span>${numU("#lR2", G.RotInert2)}${unU("#lR2")}
+        <span></span><span></span><span></span><span>Rotational Inertia 3</span>${numU("#lR3", G.RotInert3)}${unU("#lR3")}</div>`)
       + fs("Factors for Line and Area Springs", `<div style="display:grid;grid-template-columns:1fr 86px 40px;gap:5px 8px;align-items:center;padding:2px 6px">
-        <span>Link/Support Property is Defined for This Length When Used in a Line Spring Property</span>${num("lDL", G.DefLength ?? +sapConv(1, {f: "kip", l: "ft"}, u, 0, 1, 0).toPrecision(8))}${un(u.l)}
-        <span>Link/Support Property is Defined for This Area When Used in an Area Spring Property</span>${num("lDA", G.DefArea ?? +sapConv(1, {f: "kip", l: "ft"}, u, 0, 2, 0).toPrecision(8))}${un(u.l + "²")}</div>`)
+        <span>Link/Support Property is Defined for This Length When Used in a Line Spring Property</span>${numU("#lDL", G.DefLength ?? +sapConv(1, {f: "kip", l: "ft"}, u, 0, 1, 0).toPrecision(8))}${unU("#lDL")}
+        <span>Link/Support Property is Defined for This Area When Used in an Area Spring Property</span>${numU("#lDA", G.DefArea ?? +sapConv(1, {f: "kip", l: "ft"}, u, 0, 2, 0).toPrecision(8))}${unU("#lDA")}</div>`)
       + fs("Directional Properties", `<div id="lDir"></div><div style="display:flex;justify-content:center;gap:60px;margin:6px 0 2px"><button id="lFix" style="width:76px;white-space:nowrap">Fix All</button><button id="lClr" style="width:76px;white-space:nowrap">Clear All</button></div>`)
       + fs("Stiffness Options", `<div style="display:grid;grid-template-columns:1fr 290px;gap:5px 8px;align-items:center;padding:2px 6px"><span>Stiffness Used for Linear and Modal Load Cases</span><select id="lSL"></select>
         <span>Stiffness Used for Stiffness-proportional Viscous Damping</span><select id="lSD"></select><span style="white-space:nowrap">Stiffness-proportional Viscous Damping Coefficient Modification Factor</span><span style="text-align:right">${num("lSF", G.StiffDFact ?? 1)}</span></div>`),
@@ -20861,7 +20865,7 @@ async function etaLinks() {
         const type = q(d, "#lT").value, lin = type === "Linear", on = etaLinkDofs.filter(x => st.dofs[x] && st.dofs[x].on);
         if (!lin && !on.length) { formError(d, "Tick at least one direction."); return false; }
         const nums = [["#lMa", "Mass"], ["#lWe", "Weight"], ["#lR1", "RotInert1"], ["#lR2", "RotInert2"], ["#lR3", "RotInert3"], ["#lDL", "DefLength"], ["#lDA", "DefArea"], ["#lSF", "StiffDFact"]];
-        for (const [s, f] of nums) { const v = fnum(d, s); if (!isFinite(v) || v < 0) { formError(d, "Mass, weight, inertias, factors are numbers, 0 or more."); return false; } G[f] = String(v); }
+        for (const [s, f] of nums) { const v = fnum(d, s); if (!isFinite(v) || v < 0) { formError(d, "Mass, weight, inertias, factors are numbers, 0 or more."); return false; } G[f] = String(DG[s] ? DG[s].back(v) : v); }
         if (!(+G.DefLength > 0) || !(+G.DefArea > 0)) { formError(d, "The length and area the property is defined for are more than 0."); return false; }
         const anyNl = !lin && on.some(x => !st.dofs[x].fixed && st.dofs[x].nl);
         if (anyNl) { G.StiffLOpt = q(d, "#lSL").value; G.StiffDOpt = q(d, "#lSD").value; } else { delete G.StiffLOpt; delete G.StiffDOpt; }
