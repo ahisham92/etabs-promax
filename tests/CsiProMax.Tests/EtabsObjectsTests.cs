@@ -253,6 +253,35 @@ $ AREA CURVE DATA
             Check(E2kWriter.Write(m).Contains("AREAUSERMESH"), "to the .e2k");
         });
 
+        yield return ("etabs objects: File > Import > .DXF File of Floor Plan and of 3D Model, as ETABS 23.2 Ultimate's FP1 and 3D1 (2026-12-14): a line is a beam at point 8 (one on a beam refused), a closed polyline is a TOP floor on no diaphragm, 3D base joints restrained", () =>
+        {
+            var link = new OfflineEtabs(Templates.ConcreteFrame("Dxf", [6, 6], [6], 2, 3));
+            var m = link.Model;
+            var slab = m.ShellSections.First(s => m.AreaAssigns.Any(a => a.Section == s.Name && m.Area(a.Label)!.Kind == AreaKind.Floor)).Name;
+            var top = m.Stories.Last();
+            var onB = m.LineAssigns.First(x => x.Story == top.Name && m.Lines.Find(l => l.Label == x.Label)!.Kind == LineKind.Beam);
+            var beam = m.FrameSections.First(f => f.Name != onB.Section).Name;
+            var zTop = m.Elevation(m.Stories.Count - 1);
+            var lines = m.LineAssigns.Count;
+            var bl = m.Lines.Find(l => l.Label == onB.Label)!;
+            var (pi, pj) = (m.Points.Find(p => p.Name == bl.PointI)!, m.Points.Find(p => p.Name == bl.PointJ)!);
+            var refused = "";
+            try { Run(link, "add_dxf_model", new { kind = "plan", frames = new[] { new[] { pi.X, pi.Y, zTop, pj.X, pj.Y, zTop } }, areas = Array.Empty<double[][]>(), beam, column = beam, brace = beam, floor = slab }); }
+            catch (ToolInputException e) { refused = e.Message; }
+            Check(refused.Contains(bl.Label + " at " + top.Name) && m.LineAssigns.Count == lines, "a line on a beam is refused by name (FP1: a second frame on B1 under its label): " + refused);
+            var r0 = Run(link, "add_dxf_model", new { kind = "plan", frames = new[] { new[] { 20.0, 0, zTop, 26.0, 0, zTop } }, areas = Array.Empty<double[][]>(), beam, column = beam, brace = beam, floor = slab });
+            var nb = m.LineAssigns.Last();
+            Check(m.LineAssigns.Count == lines + 1 && nb.Story == top.Name && nb.Section == beam && CsiProMax.Model.PropertyDefs.Value(nb.Extra, "CARDINALPT") == "8", "a new beam of the section at point 8, as in FP1: " + string.Join(" ", nb.Extra.SelectMany(x => x)));
+            var points = m.Points.Count;
+            var r = Run(link, "add_dxf_model", new { kind = "3d", frames = Array.Empty<double[]>(), areas = new[] { new[] { new[] { 30.0, 0, 0 }, new[] { 36.0, 0, 0 }, new[] { 36.0, 5, 0 }, new[] { 30.0, 5, 0 } } }, beam, column = beam, brace = beam, floor = slab });
+            var made = r["objects"]!.AsArray().Select(x => x!.GetValue<string>().Split('@')).Single();
+            var a = m.AreaAssigns.Single(x => x.Label == made[0] && x.Story == made[1]);
+            Check(m.Points.Count == points + 4, "four new joints");
+            Check(m.Area(made[0])!.Kind == AreaKind.Floor && a.Section == slab && string.IsNullOrEmpty(a.Diaphragm) && made[1] == m.Base.Name, "a floor of the slab at the base on no diaphragm");
+            var corners = m.Area(made[0])!.PointNames;
+            Check(corners.All(p => m.PointAssigns.Any(x => x.Point == p && x.Story == m.Base.Name && x.Restraint == "UX UY UZ")), "the new base joints restrained UX UY UZ, as 3D1's points 10 and 11");
+        });
+
         yield return ("etabs objects: a wall stack is walls on each story in a Wallstack group; cladding is null walls round the floors", () =>
         {
             var link = new OfflineEtabs(Templates.ConcreteFrame("Stack", [6, 6], [6], 2, 3));
