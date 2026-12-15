@@ -1802,6 +1802,13 @@ public static partial class SdbSave
         foreach (var name in wasShells.Keys.Where(n => !ByKey(now, "AREA SECTION PROPERTIES", "Section").ContainsKey(n))) { owned.Add(("Section", name)); Delete($"delete area section {name}", e => e.DeleteShellSection(name)); }
         // New tendon sections (by strand area, as PropTendon.SetProp option 1 saves them: sdb-buttons-2 Q12).
         var wasTendons = ByKey(was, "TENDON SECTION DEFINITIONS", "TendonSect");
+        // A deleted tendon section (P15g CPM-TS; SdbEdits.DeleteTendonSection: the last one, no tendon using it).
+        foreach (var (name, r) in wasTendons.Where(kv => !ByKey(now, "TENDON SECTION DEFINITIONS", "TendonSect").ContainsKey(kv.Key)))
+        {
+            Handled("TENDON SECTION DEFINITIONS", r);
+            if (T(now, "TENDON SECTION ASSIGNMENTS").Any(x => S(x, "TendonSect") == name)) No($"deleting tendon section {name}, which a tendon uses");
+            else Delete($"delete tendon section {name}", e => e.DeleteTendonSection(name));
+        }
         foreach (var (name, r) in ByKey(now, "TENDON SECTION DEFINITIONS", "TendonSect").Where(kv => !wasTendons.ContainsKey(kv.Key)))
         {
             Handled("TENDON SECTION DEFINITIONS", r);
