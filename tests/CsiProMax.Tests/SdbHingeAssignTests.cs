@@ -1,3 +1,6 @@
+using CsiProMax.Assistant;
+using CsiProMax.Assistant.Etabs;
+using CsiProMax.Assistant.Tools;
 using CsiProMax.ProgramFiles;
 
 /// <summary>
@@ -18,6 +21,31 @@ static class SdbHingeAssignTests
             yield return ("sdb hinges: CPM-H10 at 0.05 on nine steel I frames is P12's hinge records and generated hinges, byte for byte (CPM_SAP_P12)", () => P12(p01, p12));
         if (Environment.GetEnvironmentVariable("CPM_SAP_P01") is { Length: > 0 } p01b && File.Exists(p01b))
             yield return ("sdb hinges: the Engine's Assign > Frame > Hinges rows on a steel I frame are saved and read back; a concrete frame's are refused (CPM_SAP_P01)", () => Rows(p01b));
+        // Every-command rerun 2026-12-15: define_table_rows gives CPM-FH1 one table at a time; SAP2000 makes the rest at its
+        // Steel defaults, and the Engine's model now holds them too, so the read-back and the next save agree.
+        if (Environment.GetEnvironmentVariable("CPM_SAP_P01") is { Length: > 0 } p01c && File.Exists(p01c))
+            foreach (var table in new[] { "Hinges Def 01 - Overview", "Hinges Def 02 - Noninteracting - Deform Control - General" })
+                yield return ($"sdb hinges: a default Moment M3 hinge given only in {table} is written whole and read back (CPM_SAP_P01)", () => OneTable(p01c, table));
+    }
+
+    static void OneTable(string p01, string table)
+    {
+        var work = Path.Combine(Path.GetTempPath(), "cpm-hinge1-" + Guid.NewGuid().ToString("N")[..8] + ".sdb");
+        File.Copy(p01, work);
+        try
+        {
+            var engine = new CsiProMax.Assistant.Etabs.OfflineEtabs((ProgramModelOpen.ReadItself(work) ?? throw new Exception("not read")).Model);
+            var rows = CsiProMax.Assistant.Sap2000.SapFormRoundTrip.Forms.First(x => x.Table == table && x.Name == "CPM-FH1").Rows;
+            CsiProMax.Assistant.Tools.HandModel.Tools["define_table_rows"].Invoke(System.Text.Json.JsonDocument.Parse(System.Text.Json.JsonSerializer.Serialize(new { table, name = "CPM-FH1", rows })).RootElement, engine);
+            var r = SdbSave.Save(work, engine.Model, work);
+            Check(r.Written, "not written: " + string.Join("; ", r.Refused));
+            var back = CsiProMax.CsiTables.CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(work)).Text);
+            Check(back.GetValueOrDefault("HINGES DEF 03 - NONINTERACTING - DEFORM CONTROL - FORCE-DEFORM", []).Count(x => x.GetValueOrDefault("HingeName") == "CPM-FH1") == 9, "the hinge's nine force-deformation points were not read back");
+            // The next save finds nothing to change: the Engine's model holds the whole hinge as the file does.
+            var again = SdbSave.Save(work, engine.Model, work);
+            Check(again.Refused.Count == 0 && !again.Edits.Any(x => x.Contains("hinge", StringComparison.OrdinalIgnoreCase)), "the next save: " + string.Join("; ", again.Refused.Concat(again.Edits)));
+        }
+        finally { File.Delete(work); }
     }
 
     static void P12(string p01, string p12)

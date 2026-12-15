@@ -216,18 +216,15 @@ public sealed partial class SdbEdits
     public static IReadOnlyCollection<string> SeismicCodesSaved => SeismicSaved.Keys.Where(k => k != "ASCE 7-22").ToList();
 
     /// <summary>Gives a Quake pattern SAP2000's own auto seismic record of <paramref name="code"/> (SAP2000's table name),
-    /// at the values P1 kept, the eccentricity ratio aside (field 2 byte 63, as ASCE 7-16's; null keeps P1's). As with ASCE 7-16, only a
-    /// model with no auto lateral load yet was saved before P1, so a second one is refused.</summary>
+    /// at the values P1 kept, the eccentricity ratio aside (field 2 byte 63, as ASCE 7-16's; null keeps P1's). Beside other auto loads, or in
+    /// place of the pattern's own, as PutAutoLoad says (P1).</summary>
     public void SetAutoSeismicSaved(string pattern, string code, double? eccentricity)
     {
         Unlocked();
         if (!SeismicSaved.TryGetValue(code, out var saved)) throw Refused($"an auto seismic load of the code {code} on {pattern}; no SAP2000 26.3 save shows its record");
         var p = List("LoadPatterns").FirstOrDefault(x => x.Field("Name")?.Text == pattern) ?? throw new InvalidDataException($"The model has no load pattern {pattern}.");
         if (!Is(p, "LOADPATTERNARRAY", 3) || p.Field("DesignType")!.Number != 5) throw Refused($"an auto seismic load on {pattern}, which is not a Quake pattern");
-        if (p.Items is not { Count: > 5 } pf || pf[5].Kind != Kind.Double || pf[5].Bytes.Any(b => b != 0)) throw NoTemplate($"load pattern {pattern}'s auto load field with no auto load in it");
-        var loads = List("AutoSeismicLoads", create: true);
-        if (loads.Count > 0) throw Refused($"an auto seismic load on {pattern} in a model that has one already; the saves added the first only");
-        if (List("AutoWindLoads", create: true).Count > 0) throw Refused($"an auto seismic load on {pattern} in a model that has an auto wind load; no save had both");
+        if (p.Items is not { Count: > 5 } pf || pf[5].Kind != Kind.Double || pf[5].Bytes.Length != 8) throw NoTemplate($"load pattern {pattern}'s auto load field");
         var points = List("Points");
         if (points.Count == 0) throw NoTemplate("the model's top and bottom (it has no joints)");
         var zs = points.Select(j => (j.Field("Z") ?? throw NoTemplate("a joint's Z")).Double).ToList();
@@ -253,13 +250,10 @@ public sealed partial class SdbEdits
                 raw.Bytes = bytes;
             }
         }
-        BinaryPrimitives.WriteInt32LittleEndian(f[2].Bytes.AsSpan(2), 2);
         BinaryPrimitives.WriteDoubleLittleEndian(f[2].Bytes.AsSpan(47), zs.Max());
         BinaryPrimitives.WriteDoubleLittleEndian(f[2].Bytes.AsSpan(55), zs.Min());
         // User Loads keeps P1's 0.05 there: its eccentricity is each diaphragm row's own (AddEcc), and P1 has none.
         if (eccentricity is { } ecc) BinaryPrimitives.WriteDoubleLittleEndian(f[2].Bytes.AsSpan(63), ecc);
-        loads.Add(record);
-        Recount("AutoSeismicLoads");
-        pf[5].Bytes = BitConverter.GetBytes(1L);
+        PutAutoLoad(pattern, pf, record, wind: false);
     }
 }

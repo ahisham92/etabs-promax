@@ -51,6 +51,13 @@ public static partial class SdbSave
                 list.Add((what + ", as SAP2000's own auto wind load", e => e.SetAutoWindOther(p.Name, other), null));
                 continue;
             }
+            if (kind == "wind" && sap == "User")
+            {
+                // P1's CPM-W-USER had no loads: user wind with loads given has no save yet.
+                foreach (var key in new[] { "TopStory", "BottomStory" }) if (Value(d, key).Length > 0) why.Add($"{key} {Value(d, key)} (SAP2000 keeps its own top and bottom)");
+                if (Value(d, "Loads").Trim().Length == 0 && why.Count == 0) { list.Add((what + ", as SAP2000's own auto wind load", e => e.SetAutoWindUser(p.Name), null)); continue; }
+                why.Add($"the loads {Value(d, "Loads")} (P1's user wind had none)");
+            }
             if (kind == "seismic" && d.Code == "ASCE 7-16" && Seismic(d, why) is { } seismic)
             {
                 list.Add((what + ", as SAP2000's own auto seismic load", e => e.SetAutoSeismicAsce716(p.Name, seismic), null));
