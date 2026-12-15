@@ -23,3 +23,6 @@ Not made:
 - U3 one-joint link: link property CPM-K2 (Linear, U1 1000 N/mm) was made (SetLinear 0), but LinkObj.AddByPoint at
   point 14 (label 5, Story1) answered 1 with IsSingleJoint true (point 2 '' and '14'), and the Link Object Connectivity
   table import read 0 of 1 records (1 error). No link, so no file.
+
+.e2k files beside each .EDB (2026-12-15): exported by ETABS Ultimate C 20.0.0 itself, File > Export > ETABS .e2k Text File, units N-mm-C.
+The first line names the path on Ehab's PC where the export was written.
