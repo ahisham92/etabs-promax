@@ -557,6 +557,20 @@ public static partial class SdbSave
                     classRows.Add(new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["VehClass"] = v, ["VehName"] = v, ["ScaleFactor"] = "1" });
             engine["VEHICLES 4 - VEHICLE CLASSES"] = classRows;
         }
+        // A design section cut as SAP2000 exports it (P15f): its design angle and element side Positive, no analysis angles;
+        // a cut at the default place gives no user location.
+        if (engine.TryGetValue("SECTION CUTS 1 - GENERAL", out var cutRows))
+            engine["SECTION CUTS 1 - GENERAL"] = cutRows.Select(r =>
+            {
+                var c = new Dictionary<string, string>(r, StringComparer.OrdinalIgnoreCase);
+                if (S(c, "ResultType").Equals("Design", StringComparison.OrdinalIgnoreCase))
+                {
+                    foreach (var k in new[] { "AngleA", "AngleB", "AngleC" }) if (Value(S(c, k)) is "0" or "") c.Remove(k);
+                    if (!c.ContainsKey("DesignAngle")) c["DesignAngle"] = "0";
+                    if (S(c, "ElemSide").Length == 0) c["ElemSide"] = "Positive";
+                }
+                return c;
+            }).ToList();
         // SAP2000's joint pattern Default is in every model and is never deleted: a model the Engine took from other tables
         // (import_tables_excel on P01, every-command test 2026-12-06) has no joint pattern table, which read as deleting it.
         if ((file.GetValueOrDefault("JOINT PATTERN DEFINITIONS") ?? []).FirstOrDefault(r => S(r, "Pattern").Equals("Default", StringComparison.OrdinalIgnoreCase)) is { } dflt
@@ -1641,13 +1655,22 @@ public static partial class SdbSave
             Handled("SECTION CUTS 1 - GENERAL", r);
             if (wasCuts.TryGetValue(name, out var old)) { Handled("SECTION CUTS 1 - GENERAL", old); if (Row(old) != Row(r)) No($"a change to section cut {name}"); continue; }
             bool Zero(string k) => !r.ContainsKey(k) || Value(S(r, k)) == "0";
-            if (S(r, "DefinedBy") != "Group" || S(r, "ResultType") != "Analysis" || !Yes(r, "DefaultLoc") || Yes(r, "AdvanceAxes")
-                || !new[] { "GlobalX", "GlobalY", "GlobalZ", "AngleA", "AngleB", "AngleC", "NumQuads" }.All(Zero) || new[] { "DesignType", "DesignAngle", "ElemSide" }.Any(r.ContainsKey))
-            { No($"section cut {name} ({Row(r)})"); continue; }
-            var group = S(r, "Group");
-            Do($"add section cut {name} by group {group}", e => e.AddSectionCut(name, group));
+            double Num(string k) => S(r, k).Length == 0 ? 0 : D(r, k);
+            var design = S(r, "ResultType").Equals("Design", StringComparison.OrdinalIgnoreCase);
+            var type = !design ? 1 : S(r, "DesignType").ToUpperInvariant() switch { "WALL" => 2, "SPANDREL" => 3, "SLAB" => 4, _ => 0 };
+            // What P15f showed (2026-12-15): by a group, analysis or wall/spandrel/slab design, at the default place or a
+            // user one, turned about one axis; a design cut's element side Positive. Quadrilateral cuts, advanced axes and
+            // the Engine's other element sides were not in the save.
+            if (!S(r, "DefinedBy").Equals("Group", StringComparison.OrdinalIgnoreCase) || type == 0 || Yes(r, "AdvanceAxes") || !Zero("NumQuads")
+                || S(r, "ElemSide") is { Length: > 0 } side && !side.Equals("Positive", StringComparison.OrdinalIgnoreCase)
+                || !design && r.ContainsKey("DesignAngle") && !Zero("DesignAngle"))
+            { No($"section cut {name} ({Row(r)}; SAP2000 26.3 save P15f showed cuts by a group only, without advanced axes or another element side)"); continue; }
+            var cut = new SdbEdits.SdbCut(name, S(r, "Group"), type, design ? Num("DesignAngle") : 0, !r.ContainsKey("DefaultLoc") || Yes(r, "DefaultLoc"),
+                Num("GlobalX"), Num("GlobalY"), Num("GlobalZ"), design ? 0 : Num("AngleA"), design ? 0 : Num("AngleB"), design ? 0 : Num("AngleC"));
+            if (cut.DefaultLoc && (cut.X != 0 || cut.Y != 0 || cut.Z != 0)) cut = cut with { X = 0, Y = 0, Z = 0 };
+            Do($"add section cut {name} by group {cut.Group}", e => e.AddSectionCut(cut));
         }
-        foreach (var (name, r) in wasCuts) if (!nowCuts.ContainsKey(name)) { Handled("SECTION CUTS 1 - GENERAL", r); No($"deleting section cut {name}"); }
+        foreach (var (name, r) in wasCuts) if (!nowCuts.ContainsKey(name)) { Handled("SECTION CUTS 1 - GENERAL", r); Delete($"delete section cut {name}", e => e.DeleteSectionCut(name)); }
         // New frame and shell sections, like one of the same shape and material.
         var wasFrameSections = ByKey(was, "FRAME SECTION PROPERTIES 01 - GENERAL", "SectionName");
         var nowFrameSections = ByKey(now, "FRAME SECTION PROPERTIES 01 - GENERAL", "SectionName");

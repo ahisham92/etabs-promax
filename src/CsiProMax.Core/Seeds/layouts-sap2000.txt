@@ -267,7 +267,8 @@ TYFCLoad@2: b i i:Frame i i i i i i d:RelDist d:Value d x11 s:Guid   # x057: fra
 TYTLoad@1: b i:Frame i i i d x13   # x059: frame 31, DEAD, temperature 20
 CABLEPROPERTYARRAY@1: s:Name s:Guid s:Notes i:Material d:Area b L(d):Modifiers b i:Color b   # sap-kinds-am C01 (2026-12-06): PropCable.SetProp CAB1, A992Fy50, area 0.001; Red
 TENDONPROPERTYARRAY@1: s:Name s:Guid s:Notes i:Material d:Area b i i L(d):Modifiers b i:Color i b b   # big test D19011 (2026-12-05): 6T22(BEAM), A416Gr270, area 0.0185, eight modifiers 1, Green
-SECTIONCUTARRAY@1: s:Name x88 o:Vector1 o:Vector2 x81   # x062: SCUT1 by group G2, analysis
+SECTIONCUTARRAY@1: s:Name x26 i:NumQuads L(o):Quads x57 o:Vector1 o:Vector2 x81   # x062: SCUT1 by group G2, analysis; P15f CPM-SC13: one quadrilateral
+SECTIONCUTQUADARRAY@1: L(d):X L(d):Y L(d):Z   # P15f CPM-SC13: the four corners' X, Y and Z
 # Automatic lateral loads (sap-vars x001 to x007, SAP2000 26.3, 2026-12-04). Every code's record is kept whatever code
 # is chosen, so the sizes are the same for each code tried (ASCE 7-16 and 7-10 wind, ASCE 7-16 quake, other speeds,
 # exposures, angles and site values). The fields inside the blocks are not split yet.

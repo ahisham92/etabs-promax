@@ -799,11 +799,14 @@ public sealed partial class SdbEdits
         SetDouble(t0.Field("A")!.Items![0], a);
     }
 
-    /// <summary>Sets a rebar's E and thermal coefficient, as PropMaterial.SetMPUniaxial does (n007): the first
-    /// direction's E and A.</summary>
+    /// <summary>Sets a rebar's or tendon's E and thermal coefficient, as PropMaterial.SetMPUniaxial does (n007): the first
+    /// direction's E and A of the first temperature, which every material type keeps alike (a tendon's too: every-option
+    /// test 2026-12-15 refused CPM-TEND here as not a rebar).</summary>
     public void SetMaterialUniaxial(string name, double e, double a)
     {
-        var t0 = MaterialTemperature(MaterialNamed(name, 6));
+        var m = MaterialNamed(name);
+        if (m.Field("Type")?.Number is not (6 or 7)) throw Refused($"SetMPUniaxial on material {name} of type {m.Field("Type")?.Number}; only rebar and tendon are uniaxial");
+        var t0 = MaterialTemperature(m);
         SetDouble(t0.Field("E")!.Items![0], e);
         SetDouble(t0.Field("A")!.Items![0], a);
     }
@@ -1439,17 +1442,17 @@ public sealed partial class SdbEdits
         if (groups.IndexOf(g) == 0) throw Refused("deleting group ALL");
         if (!Is(g, "GROUPARRAY", 3)) throw Refused("a group record of a shape not seen");
         var place = groups.IndexOf(g) + 1;
-        var cuts = new List<byte[]>();
+        var cuts = new List<(Value Cut, byte[] Block)>();
         foreach (var c in root.Field("SectionCuts")?.Items ?? [])
         {
-            var block = c.Items is { Count: > 2 } ? c.Items[1].Bytes : [];
+            var block = CutBlock(c);
             if (block.Length != CutByGroup.Length || !block.AsSpan(0, 6).SequenceEqual(CutByGroup.AsSpan(0, 6)))
                 throw Refused($"deleting group {name} in a model with section cut {c.Field("Name")?.Text} of a kind not learnt");
             if (BinaryPrimitives.ReadInt32LittleEndian(block.AsSpan(6)) == place) throw Refused($"deleting group {name}, which section cut {c.Field("Name")?.Text} uses");
-            cuts.Add(block);
+            cuts.Add((c, block));
         }
-        foreach (var block in cuts)
-            if (BinaryPrimitives.ReadInt32LittleEndian(block.AsSpan(6)) is var at && at > place) BinaryPrimitives.WriteInt32LittleEndian(block.AsSpan(6), at - 1);
+        foreach (var (c, block) in cuts)
+            if (BinaryPrimitives.ReadInt32LittleEndian(block.AsSpan(6)) is var at && at > place) { BinaryPrimitives.WriteInt32LittleEndian(block.AsSpan(6), at - 1); SetCutBlock(c, block); }
         groups.Remove(g);
         Recount("Groups");
     }
@@ -2335,8 +2338,27 @@ public sealed partial class SdbEdits
     /// 1 - General table import does (x062: SCUT1 by G2). The group's place is bytes 6 to 9: SAP2000's own window saves
     /// on the pile model put 1 there for ALL, 2 for TRANSVERSE BEAMS and 3 for LONGITUDAL BEAMS (sdb-buttons-2 Q06-Q08).
     /// The window also keeps the default location it worked out and unit axes; the import keeps zeros, as here.</summary>
-    public void AddSectionCut(string name, string group)
+    public void AddSectionCut(string name, string group) => AddSectionCut(new SdbCut(name, group));
+
+    /// <summary>A section cut by a group: its result type (1 Analysis, 2 Wall, 3 Spandrel, 4 Slab design), the wall design
+    /// angle, a user location and the analysis cut's rotation about Z (A), Y (B) or X (C), in degrees.</summary>
+    public sealed record SdbCut(string Name, string Group, int Type = 1, double DesignAngle = 0, bool DefaultLoc = true,
+        double X = 0, double Y = 0, double Z = 0, double A = 0, double B = 0, double C = 0);
+
+    /// <summary>Adds a section cut by a group as the Section Cuts 1 - General import saves it (P15f, pile P01, 2026-12-15:
+    /// cuts SC4-SC21). The 88-byte block: byte 2 0 (by group), bytes 6-9 the group's place, 10-13 the result type
+    /// (1 Analysis, 2 Wall, 3 Spandrel, 4 Slab), 18-25 the design angle, 31 1 at the default location, 32-55 the user
+    /// location X, Y, Z, 56-79 the angles A, B, C. The tail holds the cut's axes, row by row: unit axes turned by the one
+    /// angle given (A about Z, B about Y, C about X); a wall cut's (0, cos t, -sin t / 0, sin t, cos t / 1, 0, 0) for design
+    /// angle t; a spandrel's or slab's (1, -0, 0 / 0, 0, -1 / 0, 1, 0). A plain analysis cut at the default place keeps the
+    /// zero axes x062 showed. Two angles at once, and a spandrel or slab angle, were not in the save and are refused.</summary>
+    public void AddSectionCut(SdbCut cut)
     {
+        var (name, group) = (cut.Name, cut.Group);
+        if (cut.Type is < 1 or > 4) throw Refused($"section cut {name} of result type {cut.Type}");
+        if (new[] { cut.A, cut.B, cut.C }.Count(a => a != 0) > 1) throw Refused($"section cut {name} turned about two axes; P15f showed one at a time");
+        if (cut.Type != 1 && (cut.A != 0 || cut.B != 0 || cut.C != 0)) throw Refused($"design section cut {name} with analysis angles");
+        if (cut.Type is 3 or 4 && cut.DesignAngle != 0) throw Refused($"a spandrel or slab section cut {name} at a design angle; P15f showed a wall one only");
         Unlocked();
         var g = List("Groups").FindIndex(x => x.Field("Name")?.Text == group);
         if (g < 0) throw new InvalidDataException($"The model has no group {group}.");
@@ -2346,15 +2368,67 @@ public sealed partial class SdbEdits
         SetText(c.Field("Name")!, name);
         var block = (byte[])CutByGroup.Clone();
         BinaryPrimitives.WriteInt32LittleEndian(block.AsSpan(6), g + 1);
-        SetBytes(c.Items![1], 0, block);
+        BinaryPrimitives.WriteInt32LittleEndian(block.AsSpan(10), cut.Type);
+        BinaryPrimitives.WriteDoubleLittleEndian(block.AsSpan(18), cut.DesignAngle);
+        block[31] = (byte)(cut.DefaultLoc ? 1 : 0);
+        var at = 32;
+        foreach (var v in new[] { cut.X, cut.Y, cut.Z, cut.A, cut.B, cut.C }) { BinaryPrimitives.WriteDoubleLittleEndian(block.AsSpan(at), v); at += 8; }
+        SetCutBlock(c, block);
         foreach (var v in new[] { "Vector1", "Vector2" })
         {
             var vec = Blank("TYVectorSpecification", 1);
             vec.Items![1].Number = 1;
-            c.Items[c.Items.FindIndex(x => x.Name == v)] = new Value { Kind = Kind.Record, Name = v, Class = vec.Class, Format = vec.Format, Items = vec.Items };
+            c.Items![c.Items.FindIndex(x => x.Name == v)] = new Value { Kind = Kind.Record, Name = v, Class = vec.Class, Format = vec.Format, Items = vec.Items };
         }
-        SetBytes(c.Items[^1], 0, CutTail);
+        SetBytes(c.Items![^1], 0, cut is { Type: 1, DefaultLoc: true, X: 0, Y: 0, Z: 0, A: 0, B: 0, C: 0 } ? CutTail : CutAxes(cut));
         list.Add(c);
+        Recount("SectionCuts");
+    }
+
+    /// <summary>A cut's 88 bytes before its vectors as one block, for a cut by a group: the 26 bytes, NumQuads, an empty
+    /// quadrilateral list (one 0 byte) and the 57 after it (x062, P15f). Empty for a cut by quadrilaterals.</summary>
+    internal static byte[] CutBlock(Value c)
+    {
+        if (c.Items is not { Count: > 4 } || c.Field("Quads") is { Items.Count: > 0 }) return [];
+        var block = new byte[88];
+        c.Items[1].Bytes.AsSpan(0, 26).CopyTo(block);
+        BinaryPrimitives.WriteInt32LittleEndian(block.AsSpan(26), (int)c.Field("NumQuads")!.Number);
+        c.Items[4].Bytes.AsSpan(0, 57).CopyTo(block.AsSpan(31));
+        return block;
+    }
+
+    static void SetCutBlock(Value c, byte[] block)
+    {
+        if (block[30] != 0) throw new InvalidDataException("A section cut by a group has no quadrilateral list.");
+        SetBytes(c.Items![1], 0, block.AsSpan(0, 26));
+        c.Field("NumQuads")!.Number = BinaryPrimitives.ReadInt32LittleEndian(block.AsSpan(26));
+        SetBytes(c.Items[4], 0, block.AsSpan(31));
+    }
+
+    /// <summary>The tail of a cut: the list header of CutTail and its nine axes, row by row (see <see cref="AddSectionCut(SdbCut)"/>).</summary>
+    internal static byte[] CutAxes(SdbCut cut)
+    {
+        static (double C, double S) Turn(double deg) => (Math.Cos(deg * Math.PI / 180), Math.Sin(deg * Math.PI / 180));
+        double[] m;
+        if (cut.Type == 2) { var (c, s) = Turn(cut.DesignAngle); m = [0, c, 0.0 - s, 0, s, c, 1, 0, 0]; }
+        else if (cut.Type is 3 or 4) m = [1, -0.0, 0, 0, 0, -1, 0, 1, 0];
+        else if (cut.A != 0) { var (c, s) = Turn(cut.A); m = [c, 0.0 - s, 0, s, c, 0, 0, 0, 1]; }
+        else if (cut.B != 0) { var (c, s) = Turn(cut.B); m = [c, 0, s, 0, 1, 0, 0.0 - s, 0, c]; }
+        else if (cut.C != 0) { var (c, s) = Turn(cut.C); m = [1, 0, 0, 0, c, 0.0 - s, 0, s, c]; }
+        else m = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+        var tail = (byte[])CutTail.Clone();
+        for (var k = 0; k < 9; k++) BinaryPrimitives.WriteDoubleLittleEndian(tail.AsSpan(tail.Length - 72 + 8 * k), m[k]);
+        return tail;
+    }
+
+    /// <summary>Deletes a section cut, as SAP2000 26.3 does it (P15g: CPM-SC13 out of P15f): its record goes and the list
+    /// is counted again; nothing else names a cut.</summary>
+    public void DeleteSectionCut(string name)
+    {
+        Unlocked();
+        var list = List("SectionCuts");
+        var c = list.FirstOrDefault(x => x.Field("Name")?.Text.Equals(name, StringComparison.OrdinalIgnoreCase) == true) ?? throw new InvalidDataException($"The model has no section cut {name}.");
+        list.Remove(c);
         Recount("SectionCuts");
     }
 
