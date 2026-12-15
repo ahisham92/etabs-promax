@@ -50,5 +50,13 @@ A true rename from SAFE 20.1's window (2026-12-15):
                          the list, OK, File > Save. Read back through SAFE's API: GUID fbe09c04-... and colour Red kept,
                          and the group still holds its 16 points and 16 lines. Compare it with safe20-RC-PN-asis.FDB.
 
+Hyperstatic support (2026-12-15):
+
+- case-hyper.FDB, read back through SAFE's own table "Load Case Definitions - Hyperstatic", is
+  "CPM-HYP,CPM-PT,Springs,1,,,,,Program Determined": the API's default case (support field 0) is Springs.
+- case-hyper-restraints.FDB: case-hyper.FDB with that row's Support Type changed to Restraints through the table
+  (0 errors), read back "CPM-HYP,CPM-PT,Restraints,,Auto,,,,Program Determined" (Restraint Type Auto). A table save,
+  so compare it with case-hyper.FDB knowing other records can differ too.
+
 No .f2k beside them: not made tonight (the PC screen was locked).
 SAFE 20.1's API has no group ChangeName and no design-strip overwrite call, hence the table edits above.
