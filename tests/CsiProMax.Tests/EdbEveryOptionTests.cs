@@ -124,8 +124,10 @@ static class EdbEveryOptionTests
         ("user_mesh merge", """add_slabs|{"outlines":[[[1480,1480],[1484,1480],[1484,1484],[1480,1484]],[[1484,1480],[1488,1480],[1488,1484],[1484,1484]]],"stories":["LVL 03-TOC"],"section":"S250"}=>U;;SAVE;;user_mesh|{"action":"merge","objects":["{U}","{U2}"]}"""),
         ("user_mesh explode", """add_slabs|{"outlines":[[[1490,1490],[1494,1490],[1494,1494],[1490,1494]],[[1494,1490],[1498,1490],[1498,1494],[1494,1494]]],"stories":["LVL 03-TOC"],"section":"S250"}=>U;;user_mesh|{"action":"merge","objects":["{U}","{U2}"]}=>V;;SAVE;;user_mesh|{"action":"explode","objects":["{V}"]}"""),
         ("user_mesh remove", """add_slabs|{"outlines":[[[1500,1500],[1504,1500],[1504,1504],[1500,1504]],[[1504,1500],[1508,1500],[1508,1504],[1504,1504]]],"stories":["LVL 03-TOC"],"section":"S250"}=>U;;user_mesh|{"action":"merge","objects":["{U}","{U2}"]}=>V;;SAVE;;user_mesh|{"action":"remove","objects":["{V}"]}"""),
-        ("reverse_objects area, global", """reverse_objects|{"kind":"area","objects":["{FLOOR2:LVL 04-TOC}"]}"""),
-        ("reverse_objects area, local", """reverse_objects|{"kind":"area","objects":["{FLOOR2:LVL 05-TOC}"],"keep":"local"}"""),
+        // ETABS 23.2 has no floor reverse (F1, 2026-12-14): the floor cases are the other program's; a wall is reversed in
+        // ETABS's own way (Reverse Wall Local 3 Axis, G03).
+        ("reverse_objects area, global", """NOTIN|reverse_objects|{"kind":"area","objects":["{FLOOR2:LVL 04-TOC}"]}|ETABS has no floor reverse|reverse_objects on a floor is SAP2000's Assign > Area > Reverse Local 3; ETABS 23.2 reverses walls only (Reverse Wall Local 3 Axis, greyed for a floor: F1, 2026-12-14)"""),
+        ("reverse_objects area, local", """NOTIN|reverse_objects|{"kind":"area","objects":["{FLOOR2:LVL 05-TOC}"],"keep":"local"}|ETABS has no floor reverse|reverse_objects on a floor is SAP2000's Assign > Area > Reverse Local 3; ETABS 23.2 reverses walls only (Reverse Wall Local 3 Axis, greyed for a floor: F1, 2026-12-14)"""),
         ("convert_combo_to_nonlinear existing combination", """convert_combo_to_nonlinear|{"name":"1.2DL+0.5LL"}"""),
         ("define_e2k_item", """define_e2k_item|{"section":"NAMED FRAME RELEASES","name":"CPM-FREL","lines":["NAMEDFRELEASE  \"CPM-FREL\"  RELEASE \"M3J\"","NAMEDFRELEASE  \"CPM-FREL\""]}"""),
         ("set_live_load_reduction None", """set_live_load_reduction|{"method":"None"}"""),

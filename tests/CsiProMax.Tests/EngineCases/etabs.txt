@@ -364,7 +364,7 @@ replicate_objects delete_original	replicate_objects|{"objects":["{BEAM:LVL 03-TO
 results_overview cases	results_overview|{"cases":["Dead"]}
 reverse_objects kind=cable	NOTIN|reverse_objects|{"kind":"cable","objects":["{BEAM:LVL 03-TOC}"]}|There is no cable|ETABS has no cable objects
 reverse_objects kind=link	NOTIN|reverse_objects|{"kind":"link","objects":["{BEAM:LVL 03-TOC}"]}|There is no link|reverse_objects' link kind is SAP2000's link objects; an ETABS link is reversed by edit_links reverse (its own case)
-reverse_objects keep=global	reverse_objects|{"objects":["{FLOOR:LVL 03-TOC}","{FLOOR2:LVL 03-TOC}","{FLOOR2:LVL 03-TOC}","{FLOOR2:LVL 03-TOC}"],"keep":"global"}
+reverse_objects keep=global	NOTIN|reverse_objects|{"objects":["{FLOOR:LVL 03-TOC}","{FLOOR2:LVL 03-TOC}","{FLOOR2:LVL 03-TOC}","{FLOOR2:LVL 03-TOC}"],"keep":"global"}|ETABS has no floor reverse|reverse_objects on an area is SAP2000's Assign > Area > Reverse Local 3; ETABS 23.2 reverses walls only (Reverse Wall Local 3 Axis, greyed for a floor: F1, 2026-12-14)
 sap_foundation_properties (command)	NOTIN|sap_foundation_properties|{"name":"CPM-F","set":{"kind":"isolated"}}|is SAP2000's|ETABS has no SAP2000 foundation forms (Draw Isolated/Strip Foundation, Define > Foundation Properties)
 sap_foundation_properties set	NOTIN|sap_foundation_properties|{"name":"CPM-F","set":{"kind":"isolated"}}|is SAP2000's|ETABS has no SAP2000 foundation forms (Draw Isolated/Strip Foundation, Define > Foundation Properties)
 sap_foundation_properties was	NOTIN|sap_foundation_properties|{"name":"CPM-F","set":{"kind":"isolated"},"was":"CPM-F"}|is SAP2000's|ETABS has no SAP2000 foundation forms (Draw Isolated/Strip Foundation, Define > Foundation Properties)
