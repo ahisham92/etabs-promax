@@ -292,11 +292,18 @@ public static partial class ModelUnits
             // A Section Designer shape line is a section's own line too: its D, B and T, and where the shape sits (XC, YC),
             // are lengths (a Copy to SD Section's lines, every-button test 2026-12-06).
             var sd = heading == SectionDesigner.Heading && mt.Groups[2].Value is "D" or "B" or "T" or "XC" or "YC";
-            var d = sd ? Dim.Len : mt.Groups[2].Value.Length < 2 ? Dim.None : KeywordDim(mt.Groups[2].Value);
+            // A tendon's lines (TENDON, TENDONHL, TENDONSP, TENDONVP): its plan points, support points, span lengths and
+            // heights, datum offset and least radius are lengths (every-option test of 2026-12-15: draw_tendon in m on a
+            // model in mm kept GLOBALZ 6 on a story at 6000).
+            var tendon = heading.StartsWith("TENDON ", StringComparison.Ordinal) && TendonLengths.Contains(mt.Groups[2].Value);
+            var d = sd || tendon ? Dim.Len : mt.Groups[2].Value.Length < 2 ? Dim.None : KeywordDim(mt.Groups[2].Value);
             if (d.IsNone || !double.TryParse(mt.Groups[4].Value, NumberStyles.Float, Inv, out var v)) return mt.Value;
             return mt.Groups[1].Value + mt.Groups[2].Value + mt.Groups[3].Value + Text(v * k(d));
         });
     }
+
+    // The tendon lines' lengths, as ETABS 23 writes them (samples/etabs-PT-SL-v23-edited.e2k).
+    private static readonly HashSet<string> TendonLengths = new(StringComparer.Ordinal) { "GLOBALX", "GLOBALY", "GLOBALZ", "L", "ZL", "ZC", "ZR", "DATUMOFFSET", "MINCRADIUS" };
 
     [GeneratedRegex(@"(^|\s)([A-Z][A-Z0-9%]*)(\s+)(-?(?:\d+\.?\d*|\.\d+)(?:[Ee][+-]?\d+)?)(?=\s|$)")]
     private static partial Regex KeyNumber();
