@@ -869,6 +869,9 @@ public static class S2kWriter
                 ("ConcCol", YesNo(concrete && !isBeam)), ("ConcBeam", YesNo(concrete && isBeam)), ("Color", PropertyDefs.FrameExtras(s).GetValueOrDefault("Color") ?? "Yellow"),
                 ("Notes", PropertyDefs.FrameExtras(s).GetValueOrDefault("Notes") ?? ""), ("FilletRadius", PropertyDefs.FrameExtras(s).GetValueOrDefault("FilletRad") ?? "0"),
                 ("AMod", N(fm["AMOD"])), ("A2Mod", N(fm["A2MOD"])), ("A3Mod", N(fm["A3MOD"])), ("JMod", N(fm["JMOD"])), ("I2Mod", N(fm["I2MOD"])), ("I3Mod", N(fm["I3MOD"])), ("MMod", N(fm["MMOD"])), ("WMod", N(fm["WMOD"]))));
+            // A channel's Include Shear Center Offset in Analysis (its form's tick box): ticked unless the form unticked it,
+            // as SAP2000 starts a new channel (pictured Frame Sections Steel Channel; P5 CPM-C2 Yes, CPM-C4 No).
+            if (name == "Channel") rows[^1] = [.. rows[^1], ("IncludeSCAn", PropertyDefs.FrameExtras(s).GetValueOrDefault("IncludeSCAn") is "No" ? "No" : "Yes")];
         }
         SapRows(m, DefineTables.SapFrameGeneral, "SectionName", rows, (n, r) => shapes[n] = r.GetValueOrDefault("Shape") ?? "General");
         Add(tables, "FRAME SECTION PROPERTIES 01 - GENERAL", rows);

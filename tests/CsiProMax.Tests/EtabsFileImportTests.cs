@@ -98,6 +98,18 @@ static class EtabsFileImportTests
                 Check(b.Contains("case \"" + kind + "\"", StringComparison.Ordinal), "etfImport does not take " + kind);
         });
 
+        yield return ("ETABS File > Import: Architectural Plan Import opens after the chooser as pictured (ETABS 23.2 Ultimate, Ahmed's PC 2026-12-14/15)", () =>
+        {
+            var b = Block();
+            foreach (var s in new[] { "if (f) etiArchPlan(f.path);",
+                         "dialog(\"Architectural Plan Import\"", "lg(\"CAD Entities Import\")", "Overwrite existing CAD entities", "Add to existing CAD entities", "lg(\"CAD Drawing Units\")",
+                         "lg(\"Drawing Origin and Scale\")", "row(\"Global&nbsp; X Ordinate\", \"apX\", 0, U)", "row(\"Rotation\", \"apR\", 0, \"deg\")", "row(\"Scale Factor\", \"apF\", 1, \"\")",
+                         "lg(\"Center Line Creation for Beams/Walls\")", "id=\"apC\" checked> Add Center Lines", "row(\"Max. Distance Between Parallel Lines\", \"apMx\", 1, U)", "row(\"Min. Distance Between Parallel Lines\", \"apMn\", 0.01, U)",
+                         "const etiDxfUnits = [\"in\", \"ft\", \"mm\", \"cm\", \"m\"];", "opts(etiDxfUnits, \"mm\")",
+                         "etiNot(\".DXF/.DWG File of Architectural Plan\"" })
+                Check(b.Contains(s, StringComparison.Ordinal), "the DXF import forms lack " + s);
+        });
+
         yield return ("Windows' Open picker starts on the type the page asks for (Strudl/Staad: the third, picture 69b)", () =>
         {
             var filter = "a|*.a|b|*.b|c|*.c;*.d|d|*.*";

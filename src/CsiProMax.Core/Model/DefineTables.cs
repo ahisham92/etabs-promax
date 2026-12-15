@@ -22,6 +22,9 @@ public static class DefineTables
         // General section (or a shell section) of the same name, so the members and areas keep their section.
         ["Area Section Properties"] = ["Section", "Material", "MatAngle", "AreaType", "Type", "DrillDOF", "Thickness", "BendThick", "Arc", "CoordSys", "InComp", "Color", "TotalWt", "TotalMass", "F11Mod", "F22Mod", "F12Mod", "M11Mod", "M22Mod", "M12Mod", "V13Mod", "V23Mod", "MMod", "WMod", "GUID", "Notes"],
         ["Frame Section Properties 01 - General"] = ["SectionName", "Material", "FromFile", "FileName", "SectInFile", "Shape", "AutoType", "t3", "t2", "SngAngWid", "SngChnWid", "tf", "tw", "t2b", "tfb", "dis", "FilletRadius", "Radius", "LipDepth", "LipAngle", "Area", "TorsConst", "I33", "I22", "I23", "AS2", "AS3", "S33Top", "S33Bot", "S22Left", "S22Right", "Z33", "Z22", "R33", "R22", "CGOffset3", "CGOffset2", "EccV2", "EccV3", "Cw", "IncludeSCAn", "ConcCol", "ConcBeam", "Color", "TotalWt", "TotalMass", "AMod", "A2Mod", "A3Mod", "JMod", "I2Mod", "I3Mod", "MMod", "WMod", "GUID", "Notes"],
+        // SAP2000's Auto Selection Sections: one row per section of the list (ListName, SectionName), its "01 - General" row
+        // Shape="Auto Select" (SAP2000 26.3's tables; the .SDB reader's shape 12).
+        ["Frame Section Properties 04 - Auto Select"] = ["ListName", "SectionName"],
         ["Frame Section Properties 06 - Polygon Data"] = ["SectionName", "Polygon", "Point", "X", "Y", "Opening", "Material", "RefPtX", "RefPtY"],
         ["Frame Section Properties 07 - Built Up I"] = ["SectionName", "ItemType", "ISection", "FyTF", "FyW", "FyBF", "Material", "Width", "Thick"],
         ["Frame Section Properties 08 - PCC I Girder"] = ["SectionName", "B1", "B2", "B3", "B4", "D1", "D2", "D3", "D4", "D5", "D6", "D7", "T1", "T2", "C1"],
@@ -196,6 +199,9 @@ public static class DefineTables
     /// <summary>SAP2000's table of a frame section's time-dependent (notional) size, one row per section.</summary>
     public const string SapFrameTimeDependent = "Frame Section Properties 13 - Time Dependent";
 
+    /// <summary>SAP2000's auto select list table (Auto Selection Sections): the list's name and each section in it.</summary>
+    public const string SapAutoSelect = "Frame Section Properties 04 - Auto Select";
+
     /// <summary>SAP2000's steel joist tables (Joist Properties - User): the joist's material, type, depth, unit weight and
     /// analysis I33, and its capacity rows (span, total load, live load for L/360, moment of inertia).</summary>
     public const string SapJoistGeneral = "Frame Section Properties 10 - Steel Joist General", SapJoistData = "Frame Section Properties 11 - Steel Joist Data";
@@ -218,6 +224,23 @@ public static class DefineTables
                 // And a steel joist's own rows, so the .s2k names no joist it no longer has.
                 if (HasRow(m, SapJoistGeneral, name)) Set(m, SapJoistGeneral, name, []);
                 if (HasRow(m, SapJoistData, name)) Set(m, SapJoistData, name, []);
+                // And an auto select list's sections.
+                if (HasRow(m, SapAutoSelect, name)) Set(m, SapAutoSelect, name, []);
+                return;
+            }
+            // An auto select list (Shape "Auto Select") has no material or size of its own: the Engine's section of its name
+            // is its starting section, the Median by area of the list's sections, as SAP2000 starts an auto select list.
+            if (string.Equals(row.GetValueOrDefault("Shape"), "Auto Select", StringComparison.OrdinalIgnoreCase))
+            {
+                var listed = (m.DefinitionTables?.GetValueOrDefault(SapAutoSelect) ?? []).Where(r => r.GetValueOrDefault("ListName") == name)
+                    .Select(r => m.FrameSections.Find(x => x.Name == r.GetValueOrDefault("SectionName") && x.Name != name)).OfType<FrameSection>().ToList();
+                if (listed.Count == 0) throw new ArgumentException($"Auto select list {name} has no sections in '{SapAutoSelect}': give them first, as SAP2000's Auto Selection Sections form does.");
+                static double Area(FrameSection x) => x.Number("AREA") ?? CsiProMax.Checks.Stability.FromStructural.FrameSectionProps(x).Area ?? 0;
+                var median = listed.OrderBy(Area).ElementAt((listed.Count - 1) / 2);
+                var auto = m.FrameSections.Find(x => x.Name == name);
+                if (auto is null) m.FrameSections.Add(auto = new FrameSection { Name = name });
+                var keep = auto.Lines.Where(l => l.Count > 0 && PropertyDefs.FrameModifiers.Contains(l[0])).ToList();
+                auto.Lines = [.. median.Lines.Where(l => !(l.Count > 0 && PropertyDefs.FrameModifiers.Contains(l[0]))).Select(l => l.ToList()), .. keep];
                 return;
             }
             // A steel joist's General row has only its name and Shape=Joist (SAP2000 26.3's own save, P1 JST1 2026-12-14): its

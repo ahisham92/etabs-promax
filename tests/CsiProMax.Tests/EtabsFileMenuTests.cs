@@ -152,7 +152,10 @@ static class EtabsFileMenuTests
                 "\"3D Image .obj File...\"", "\"Export Web Graphics...\"", "\"Perform3D Text File...\"", "\"Perform3D Structure File...\"", "\"Create Video...\"", "\"Print Graphics...\", \"m:etf:print\", \"Ctrl+P\"",
                 "[\"Create Report\"", "\"Show Project Report\"", "\"Show Summary Report\"", "\"Add New User Report...\"", "[\"Advanced\"", "\"Add New From XML Contents File...\"",
                 "[\"Capture Picture\"", "\"Entire Screen...\", \"m:etf:c:screen\", \"Shift+Ctrl+5\"", "\"Current Window as PDF...\"",
-                "\"Project Information...\"", "\"Comments and Log...\", \"m:etf:log\", \"Shift+Ctrl+C\"", "\"Show Input/Output Text Files...\", \"m:etf:io\", \"Shift+Ctrl+F\"", "\"Exit\", \"m:etf:exit\"", "\"Engine Extras\"" };
+                "\"Project Information...\"", "\"Comments and Log...\", \"m:etf:log\", \"Shift+Ctrl+C\"", "\"Show Input/Output Text Files...\", \"m:etf:io\", \"Shift+Ctrl+F\"", "\"Exit\", \"m:etf:exit\"" };
+            // ETABS has no Engine Extras: the Engine's own file items are in Engine Commands (Ctrl+Alt+E; Ahmed 2026-12-15).
+            Check(!menu.Contains("Engine Extras", StringComparison.Ordinal) && menu.Contains("etnStash(\"File\", [[\"Model for ETABS (change)...\", \"m:program\"], [\"Results from a Review Pack (.cpmx)...\", \"eng:import\"], [\"SAP2000 .s2k Text File...\", \"m:s2k\"]]);", StringComparison.Ordinal),
+                "the File menu still has Engine Extras, or its items left the Engine");
             var last = -1;
             foreach (var item in order)
             {
