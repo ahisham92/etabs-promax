@@ -4853,8 +4853,10 @@ function etrChooseTables(ed) {
     const T = q(d, "#ctT"), was = new Map([...T.querySelectorAll("details")].map(x => [x.dataset.k, x.open])), scroll = T.scrollTop;
     const det = (k, open) => `<details data-k="${esc(k)}" ${(was.has(k) ? was.get(k) : open) ? "open" : ""}>`;
     T.innerHTML = etrTopOrder.filter(a => top.has(a)).map(a => { const A = top.get(a);
-      return `${det(a, true)}<summary>${box(a, leaves(A))}${a}</summary>${[...A.entries()].map(([b, B]) => `${det(a + "/" + b, !ed)}<summary>${box(a + "/" + b, leaves(B))}${esc(b)}</summary>${[...B.entries()].map(([c, list]) =>
-        `${det(a + "/" + b + "/" + c, false)}<summary class="blue">${box(a + "/" + b + "/" + c, list)}${esc(c)}</summary>${list.map(n => `<div class="leaf"><input type="checkbox" data-t="${esc(n)}" ${PK.has(n) ? "checked" : ""}><span class="blue" data-tn="${esc(n)}">${esc(n)}</span></div>`).join("")}</details>`).join("")}</details>`).join("")}</details>`; }).join("");
+      // ETABS opens with the second level closed and draws each table as a black "Table:  <name>" line (Display/Show
+      // Tables 1, 2; Display/Tables/Choose Tables - Frame Item Assignments hinge rows.jpg; Ahmed 2026-12-15).
+      return `${det(a, true)}<summary>${box(a, leaves(A))}${a}</summary>${[...A.entries()].map(([b, B]) => `${det(a + "/" + b, false)}<summary>${box(a + "/" + b, leaves(B))}${esc(b)}</summary>${[...B.entries()].map(([c, list]) =>
+        `${det(a + "/" + b + "/" + c, false)}<summary class="blue">${box(a + "/" + b + "/" + c, list)}${esc(c)}</summary>${list.map(n => `<div class="leaf"><input type="checkbox" data-t="${esc(n)}" ${PK.has(n) ? "checked" : ""}><span data-tn="${esc(n)}">Table:&nbsp; ${esc(n)}</span></div>`).join("")}</details>`).join("")}</details>`).join("")}</details>`; }).join("");
     T.scrollTop = scroll;
     q(d, "#ctT").querySelectorAll("[data-part='1']").forEach(x => x.indeterminate = true);
     q(d, "#ctT").querySelectorAll("summary input").forEach(x => { x.onclick = e => e.stopPropagation(); x.onchange = () => { const det = x.closest("details"); det.querySelectorAll("[data-t]").forEach(l => x.checked ? PK.add(l.dataset.t) : PK.delete(l.dataset.t)); tree(); }; });
@@ -4957,7 +4959,9 @@ function etrTableViewer(list, opt) {
     q(d, "#tvHid").textContent = `Hidden Columns:  ${cols.length < t.fields.length ? "Yes" : "No"}`;
     const srt = f.sort.filter(s => s.field); q(d, "#tvSort").textContent = `Sort:  ${srt.length ? srt.map(s => s.field + (s.desc ? " (Descending)" : "")).join(", ") : "None"}`;
     q(d, "#tvFilt").textContent = `Filter:  ${f.filterType === "None" ? "None" : f.filterType === "Quick" ? (f.quick.op === "None" ? "None" : `[${f.quick.field}] ${f.quick.op} ${f.quick.value}`) : f.filterType === "Advanced" ? f.sql || "None" : f.basic.map((b, k) => b.op !== "None" && b.value !== "" ? `[${t.fields[k]}] ${b.op} ${b.value}` : "").filter(Boolean).join(" AND ") || "None"}`;
-    const P0 = P.tables[cur], linkable = P0 && nameCol(t) >= 0; q(d, "#tvSelM").disabled = !linkable; q(d, "#tvSelM").classList.toggle("off", !linkable);
+    // Select is open only for a table of objects (joints, frames, shells...): a definitions table such as Load Pattern
+    // Definitions, whose rows have a Name only, has it greyed in ETABS (Display/Table Viewer 1.jpg).
+    const P0 = P.tables[cur], linkable = P0 && nameCol(t) >= 0 && col(t.fields, "UniqueName", "Unique Name", "Label", "Frame", "Joint", "Point") >= 0; q(d, "#tvSelM").disabled = !linkable; q(d, "#tvSelM").classList.toggle("off", !linkable);
     q(d, "#tvG").innerHTML = `<table><thead><tr><th class="rs"></th>${cols.map(i => `<th>${esc(opt && opt.unformatted ? t.fields[i] : t.fields[i].replace(/([a-z])([A-Z])/g, "$1 $2"))}</th>`).join("")}</tr></thead><tbody></tbody></table><div class="pad"></div>`;
     q(d, "#tvOf").textContent = "of " + rows.length; paint();
   };
@@ -7769,16 +7773,30 @@ function etnOptionForm(f, was) {
     d.querySelectorAll("[data-fast]").forEach(b => b.onclick = () => { const on = fast[+b.dataset.fast][1]; d.querySelectorAll("[data-d]").forEach(c => c.checked = on.includes(c.dataset.d)); });
     return true;
   }
-  // Program Determined / User Specified / Machine Override, as both thread forms have it.
+  // Program Determined / User Specified / Machine Override, as both thread forms have it. The box of the choice not
+  // picked is empty; User Specified opens on the Program Determined value (14 threads, 102399 MB, 6, Yes: Analyze/14,
+  // 15, 18, 19). Each info button's tip is ETABS's own words, naming its environment variable (Analyze/16, 17, 21-24).
+  const etnTip = (v, what) => `Define environment variable ${v} to override model settings for this system or user. ${what} If not defined, the Program Determined or User Specified settings in the model are used.`;
+  const tips = {
+    NumAThreads: etnTip("SAPFIRE_NUM_THREADS", "Set value 0 to use all physical cores, or a positive integer to use a specific number of cores."),
+    MaxFileSize: etnTip("SAPFIRE_FILESIZE_MB", "Set value 0 to limit response file sizes to the default (~ 100GB), or a positive integer to specify the maximum file size in MB."),
+    NumDThreads: etnTip("CSI_NUM_THREADS_DESIGN", "Set value to 0 to have it Program Determined, or a positive integer to use a specific number of cores."),
+    NumRThreads: etnTip("CSI_NUM_THREADS_RESPONSE", "Set value to 0 to have it Program Determined, or a positive integer to use a specific number of cores."),
+    UseMMFiles: etnTip("SAPFIRE_MEMORYMAPPEDFILE", "Set value to > 0 to use memory-mapped files, < 0 to not use them, and 0 to have it Program Determined."),
+    AllowDiff: etnTip("SAPFIRE_MERGERESULTS_MODEL_DIFFERENCES_OK", "Set value to non-zero to allow merging of results from models that are not exactly the same, or 0 to not to allow.")};
   const pdus = (id, legend, field, shown, kind) => {
     const v = was[field] ?? "", user = kind === "yn" ? /^(yes|no)$/i.test(v) : +v > 0;
     const box = kind === "yn" ? `<select id="${id}V" ${user ? "" : "disabled"}>${opts(["Yes", "No"], user ? (/^no$/i.test(v) ? "No" : "Yes") : "Yes")}</select>` : `<input id="${id}V" type="number" min="1" value="${user ? esc(v) : ""}" ${user ? "" : "disabled"}>`;
     return `<fieldset><legend>${legend}</legend><div style="display:grid;grid-template-columns:1fr 120px 20px;gap:5px 8px;align-items:center">
-      <label><input type="radio" name="${id}" value="p" ${user ? "" : "checked"}> Program Determined</label><input class="off" readonly value="${user ? "" : esc(shown)}"><span></span>
+      <label><input type="radio" name="${id}" value="p" ${user ? "" : "checked"}> Program Determined</label><input class="off" readonly id="${id}P" data-shown="${esc(shown)}" value="${user ? "" : esc(shown)}"><span></span>
       <label><input type="radio" name="${id}" value="u" ${user ? "checked" : ""}> User Specified</label>${box}<span></span>
-      <span style="padding-left:22px">Machine Override</span><input class="off" readonly value="None"><span>${info("A value set for this machine alone overrides the model's value; this machine sets none.")}</span></div></fieldset>`;
+      <span style="padding-left:22px">Machine Override</span><input class="off" readonly value="None"><span>${info(tips[field] || "")}</span></div></fieldset>`;
   };
-  const wirePdus = (d, id) => d.querySelectorAll(`[name=${id}]`).forEach(r => r.onchange = () => { const u = q(d, `[name=${id}]:checked`).value === "u", b = q(d, "#" + id + "V"); b.disabled = !u; if (u && !b.value && b.tagName === "INPUT") b.value = cores; });
+  const wirePdus = (d, id) => {
+    const set = () => { const u = q(d, `[name=${id}]:checked`).value === "u", b = q(d, "#" + id + "V"), p = q(d, "#" + id + "P"); b.disabled = !u; p.value = u ? "" : p.dataset.shown;
+      if (b.tagName === "INPUT") { if (!u) b.value = ""; else if (!b.value) b.value = p.dataset.shown; } else if (!u) b.selectedIndex = -1; else if (b.selectedIndex < 0) b.value = p.dataset.shown; };
+    d.querySelectorAll(`[name=${id}]`).forEach(r => r.onchange = set); set();
+  };
   const readPdus = (d, id) => q(d, `[name=${id}]:checked`).value === "u" ? q(d, "#" + id + "V").value : "0";
   if (/SAPFire/i.test(t)) {
     const sv = was.SolverOpt || "Advanced", ap = was.AnalysisPro || "Auto";
@@ -7803,7 +7821,7 @@ function etnOptionForm(f, was) {
     const d = dialog("Design and Response Recovery Options", `${pdus("drD", "Number of Threads for Design", "NumDThreads", Math.max(1, Math.floor(cores / 2)))}${pdus("drR", "Number of Threads for Response Recovery", "NumRThreads", Math.max(1, Math.floor(cores / 2)))}
       ${pdus("drM", "Use Memory-mapped Files for Design and Recovery", "UseMMFiles", "Yes", "yn")}
       <fieldset><legend>Allow Model Differences When Merging Results</legend><div style="display:grid;grid-template-columns:1fr 120px 20px;gap:5px 8px;align-items:center"><label style="grid-column:1/4"><input type="checkbox" id="drA" ${/^yes$/i.test(was.AllowDiff || "") ? "checked" : ""}> Allow Model Differences</label>
-        <span style="padding-left:22px">Machine Override</span><input class="off" readonly value="None"><span>${info("A value set for this machine alone overrides the model's value; this machine sets none.")}</span></div></fieldset>`,
+        <span style="padding-left:22px">Machine Override</span><input class="off" readonly value="None"><span>${info(tips.AllowDiff)}</span></div></fieldset>`,
       [["OK", d => {
         const mm = q(d, "[name=drM]:checked").value === "u" ? q(d, "#drMV").value : null;
         if (mm === null && /^(yes|no)$/i.test(was.UseMMFiles || "")) { formError(d, "Memory-mapped files back to Program Determined: the word ETABS 23.2 keeps for it is being captured; keep User Specified for now."); return false; }
@@ -7846,7 +7864,7 @@ function etnOptionForm(f, was) {
         <label style="display:block;margin:5px"><input type="radio" name="nhK" value="K0" ${damp === "K0" ? "checked" : ""}> Proportional to Initial Stiffness  (K0)</label>
         <label style="display:block;margin:5px"><input type="radio" name="nhK" value="KT" ${damp === "KT" ? "checked" : ""}> Proportional to Tangent Stiffness  (KT)</label>
         <label style="display:block;margin:5px"><input type="radio" name="nhK" value="M" ${damp === "M" ? "checked" : ""}> Mixed: F0 * K0 + (1 – F0) * KT</label>
-        <div style="display:grid;grid-template-columns:1fr 120px;margin-left:26px;align-items:center"><span>Fraction of Initial Stiffness, F0</span><input id="nhF" type="number" step="any" min="0" max="1" value="${esc(was.DampingFraction || "0")}"></div></fieldset>`,
+        <div style="display:grid;grid-template-columns:1fr 120px;margin-left:26px;align-items:center"><span>Fraction of Initial Stiffness, F0</span><input id="nhF" type="number" step="any" min="0" max="1" value="${esc(was.DampingFraction || "")}"></div></fieldset>`,
       [["OK", d => {
         const s = q(d, "[name=nhM]:checked").value, k = q(d, "[name=nhK]:checked").value, v = {ModelOpt: s};
         if (s === "SeparateLink") {
@@ -7855,7 +7873,9 @@ function etnOptionForm(f, was) {
         }
         return send(d, v, "Analysis Model for Nonlinear Hinges");
       }], ["Cancel"]], {width: 440});
-    const sync = () => { const on = q(d, "[name=nhM]:checked").value === "SeparateLink"; q(d, "#nhD").disabled = !on; q(d, "#nhD").style.opacity = on ? "" : ".55"; q(d, "#nhF").disabled = !on || q(d, "[name=nhK]:checked").value !== "M"; };
+    const sync = () => { const on = q(d, "[name=nhM]:checked").value === "SeparateLink"; q(d, "#nhD").disabled = !on; q(d, "#nhD").style.opacity = on ? "" : ".55"; q(d, "#nhF").disabled = !on || q(d, "[name=nhK]:checked").value !== "M";
+      // F0 is empty until Mixed is picked (Analyze/28, 30); Mixed opens on the model's fraction, else 0 (picture 29).
+      if (q(d, "#nhF").disabled) q(d, "#nhF").value = ""; else if (q(d, "#nhF").value === "") q(d, "#nhF").value = was.DampingFraction || "0"; };
     d.querySelectorAll("[name=nhM],[name=nhK]").forEach(r => r.onchange = sync); sync();
     return true;
   }
@@ -8521,7 +8541,7 @@ function etnAnalyzeMenu(fm) {
   const pf = re => { const i = (fm.analysis || []).findIndex(f => re.test(f.table)); return i < 0 ? null : "m:pform:" + i; };
   const it = (label, a, key, off) => a ? [label, a, key || "", !!off] : null;
   const locked = modelLocked(), ran = !!etn.last;
-  return [it("Check Model...", "inst"), 0,
+  return [it("Check Model...", "m:etn:check"), 0,
     it("Set Active Degrees of Freedom...", pf(/Active Degrees of Freedom/i)), ["Set Load Cases To Run...", "m:runCases"],
     it("Advanced SAPFire Options...", pf(/SAPFire/i)), it("Advanced Design and Response Recovery Options...", pf(/Design and Response Recovery/i)), 0,
     it("Automatic Mesh Settings for Floors...", pf(/Mesh Settings for Floors/i)), it("Automatic Rectangular Mesh Settings for Walls...", pf(/Mesh Options for Walls/i)), it("Analysis Model for Nonlinear Hinges...", pf(/Nonlinear Hinges/i)), 0,
@@ -8539,6 +8559,7 @@ function etnAct(a) {
   if (a === "snapOnly") { hm.snapOnly = !hm.snapOnly; return hmSay(hm.snapOnly ? "Draw Using Snap Only is on: a click away from a grid crossing, joint or grid line draws nothing." : "Draw Using Snap Only is off."); }
   if (a === "alive") { etn.alive = !etn.alive; return hmSay(etn.alive ? "Model Alive is on: the model is analysed again after each change." : "Model Alive is off."); }
   if (a === "merge") return etnMergeForm();
+  if (a === "check") return etnCheckModel();
   if (a === "messages") return etnMessages();
   if (a === "log") return etnRunWindow(etn.last, true);
   if (a === "lock") {
@@ -8560,6 +8581,33 @@ function etnChanged(tool, args) {
   if (!etn.alive || !etnOn() || !etnChanges(tool, args) || !window.cpmLive) return;
   clearTimeout(etn.aliveTimer);
   etn.aliveTimer = setTimeout(() => { if (!etn.running) engineStart({analyse: true, kinds: [], selected: [], keep_open: false, stop_on_errors: true}); }, 1500);
+}
+// ETABS 23.2's Check Model form, field by field as pictured (Analyze/02 ETABS Check Model.jpg): Length Tolerance for
+// Checks (the tolerance and the one the checks use), Joint, Frame, Shell and Other Checks, Fix, Check Selected Objects
+// Only, Select/Deselect All, OK and Cancel; every box opens unticked and the tolerance at 0.1 in. ETABS's API has no call
+// for its Check Model, so OK runs the Engine's own check for what would stop the analysis and opens its list (Check
+// Model for Instabilities) as the result. The ticks and the tolerance are kept for the next opening in this session.
+function etnCheckModel() {
+  if (!P) return;
+  const du = etDU("secLen"), k = etn.check || (etn.check = {tol: du.back(0.1), on: {}});
+  const groups = [["Joint Checks", [["jj", "Joints/Joints within Tolerance"], ["jf", "Joints/Frames within Tolerance"], ["js", "Joints/Shells within Tolerance"]]],
+    ["Frame Checks", [["fo", "Frame Overlaps"], ["fi", "Frame Intersections within Tolerance"], ["fa", "Frame Intersections with Area Edges"]]],
+    ["Shell Checks", [["so", "Shell Overlaps"]]],
+    ["Other Checks", [["om", "Check Meshing for All Stories"], ["ol", "Check Loading for All Stories"], ["od", "Check for Duplicate Self Mass"]]],
+    ["Fix", [["xt", "Trim or Extend Frames and Move Joints to Fix Problems"], ["xs", "Joint Story Assignment"]]]];
+  const anySel = sel.size || selJ.size;
+  const d = dialog("Check Model", `${etaCss}<div class="etaF"><fieldset><legend>Length Tolerance for Checks</legend><div style="display:grid;grid-template-columns:1fr 120px 30px;gap:6px 8px;align-items:center;margin-left:14px">
+      <span>Length Tolerance</span><span>${esc(String(du.show(k.tol)))}</span><span>${esc(du.label)}</span><span>Length Tolerance for Checks</span><input id="ckT" value="${esc(String(du.show(k.tol)))}"><span>${esc(du.label)}</span></div></fieldset>
+    ${groups.map(([g, items]) => `<fieldset><legend>${g}</legend>${items.map(([id, l]) => `<label style="margin-left:14px"><input type="checkbox" data-ck="${id}" ${k.on[id] ? "checked" : ""}> ${l}</label>`).join("")}</fieldset>`).join("")}
+    <label class="${anySel ? "" : "dis"}"><input type="checkbox" id="ckSel" ${anySel ? "" : "disabled"} ${anySel && k.selOnly ? "checked" : ""}> Check Selected Objects Only</label>
+    <button id="ckAll" class="mid" style="width:240px">Select/Deselect All</button></div>`,
+    [["OK", d => {
+      const t = q(d, "#ckT").value.trim(); if (t === "" || !(+t > 0)) { formError(d, "The length tolerance is a number over 0."); return false; }
+      k.tol = du.back(+t); d.querySelectorAll("[data-ck]").forEach(x => k.on[x.dataset.ck] = x.checked); k.selOnly = q(d, "#ckSel").checked;
+      setTimeout(() => instOpen(), 0); return true;
+    }], ["Cancel"]], {width: 500});
+  q(d, "#ckAll").onclick = () => { const boxes = [...d.querySelectorAll("[data-ck]")], on = !boxes.every(x => x.checked); boxes.forEach(x => x.checked = on); };
+  return d;
 }
 function etnMergeForm() {
   const d = dialog("Merge Analysis Results", `<div class="g2"><span>Results to merge</span><input id="emF" type="file" accept=".cpmx,.zip,.json"></div>
@@ -8606,7 +8654,11 @@ function runHeard(mon) {
   // The program's status bar says what it is on even before it writes a log ("Creating Analysis Model - elements - ...").
   return (mon.status_text ? `${p}: ${mon.status_text}. ` : "") + (mon.last_heard >= 5 ? `Last heard from ${p} ${runTime(mon.last_heard)} ago.` : `${p} is working.`);
 }
-// The run window as ETABS 23.2 shows it while analysing, and after (Analysis Complete / Analysis Incomplete).
+// The run window as ETABS 23.2 shows it while analysing, and after (Analysis Complete / Analysis Incomplete): File
+// Name, the times and Run Status, the Run 1 log, and only Cancel Run while it runs, no buttons when done (Analyze/Run
+// Analysis 1, 4; Ahmed 2026-12-15: every form identical). The Engine's own extras (the working copy it runs, its steps,
+// when the program was last heard from, Show program window, Show Analysis Messages, Run Report) are not in this window:
+// they are on its right-click menu and in Analyze > Last Analysis Run Log..., which ETABS has too (asLog).
 function etnRunWindow(run, asLog) {
   if (!run) return hmSay("No analysis has run in this session.", true);
   const st = run.st || {}, mon = st.monitor || {}, done = !st.running;
@@ -8620,19 +8672,23 @@ function etnRunWindow(run, asLog) {
   const own = mon.source_file || run.file || "", copy = mon.model_file || "";
   const file = own || copy.replace(/\.[^.\\/]*$/, "") + " (.EDB)";
   const head = `<div class="etnRh"><div class="g2" style="grid-template-columns:auto 1fr auto 1fr;gap:4px 12px;flex:1">
-      <span>File Name:</span><span style="grid-column:2/5">${esc(file)}</span>
-      ${own && copy ? `<span>Runs as:</span><span class="kv" style="grid-column:2/5">${esc(copy)} (a working copy; your file is not changed)</span>` : ""}
+      <span>File Name:</span><span style="grid-column:2/5" title="${esc(own && copy ? `Runs as ${copy} (a working copy; your file is not changed)` : "")}">${esc(file)}</span>
+      ${asLog && own && copy ? `<span>Runs as:</span><span class="kv" style="grid-column:2/5">${esc(copy)} (a working copy; your file is not changed)</span>` : ""}
       <span>Start Time:</span><span>${esc(etnStamp(run.started))}</span><span>Elapsed Time:</span><span id="etnEl">${etnClock(mon.elapsed)}</span>
-      <span>Finish Time:</span><span>${esc(done ? etnStamp(run.finished) : "Not Applicable")}</span><span>Run Status:</span><span>${esc(status)}</span></div>
+      <span>Finish Time:</span><span>${esc(done ? etnStamp(run.finished) : "Not Applicable")}</span><span>Run Status:</span><span title="${esc(!done ? [mon.waiting || "", runHeard(mon)].filter(Boolean).join(" ") : "")}">${esc(status)}</span></div>
       ${done ? "" : `<button id="etnCancel" style="align-self:center;min-width:90px">Cancel Run</button>`}</div>
     <div class="itabs" style="margin-top:8px"><button class="on">Run 1</button></div>
-    ${mon.waiting && !done ? `<div class="rmWait" style="margin-top:6px">${esc(mon.waiting)}</div>` : ""}
     <div class="pgwrap" id="etnLog" style="height:300px;font-family:Consolas,'Courier New',monospace;font-size:11px;white-space:pre;color:#1a3a8a;background:#fff">${runLines(run.st, done).map(l => l.engine ? `<span style="color:#666">${esc(l.text)}</span>` : esc(l.text)).join("\n")}</div>
-    ${!done ? `<div class="kv" style="margin-top:4px">${esc(runHeard(mon))}</div>` : ""}
-    ${(mon.steps || []).length ? `<details id="etnSteps" style="margin-top:6px" ${run.stepsOpen !== false ? "open" : ""}><summary class="kv">Engine steps</summary><div class="rmSteps">${mon.steps.map(s => `<div class="rs ${esc(s.state)}"><span class="ri">${runIcons[s.state] || ""}</span><span class="rn">${esc(s.name)}</span><span class="rt">${s.seconds ? runTime(s.seconds) : ""}</span>${s.detail ? `<div class="rd">${esc(s.detail)}</div>` : ""}</div>`).join("")}</div></details>` : ""}`;
+    ${asLog && (mon.steps || []).length ? `<details id="etnSteps" style="margin-top:6px" ${run.stepsOpen !== false ? "open" : ""}><summary class="kv">Engine steps</summary>${etnStepsHtml(mon)}</details>` : ""}`;
+  // What the program is waiting on (a box of its own, a licence) goes to the status line once, as the window has no
+  // line for it.
+  if (!done && mon.waiting && mon.waiting !== run.saidWait) { run.saidWait = mon.waiting; hmSay(mon.waiting, true); }
+  const report = mon.report || (st.monitor || {}).report;
+  const extras = () => [["Engine Steps...", () => etnStepsWindow(run)], ...(!done ? [["Show Program Window", () => { enginePost({show_program: true}).then(j => hmSay(j.ok ? j.said : j.error, !j.ok)).catch(() => {}); }]] : []),
+    ...(done ? [["Show Analysis Messages...", () => etnMessages()]] : []), ...(done && report ? [["Run Report...", () => engineReport(report, run.ask)]] : [])];
   let d = run.win && run.win.isConnected && !asLog ? run.win : null;
   if (!d) {
-    d = dialog(title, head, done ? [["Show Analysis Messages", () => { etnMessages(); return false; }, true], ...(mon.report || (st.monitor || {}).report ? [["Run Report", () => { engineReport(mon.report, run.ask); return false; }, true]] : [])] : [["Show program window", () => { enginePost({show_program: true}).then(j => hmSay(j.ok ? j.said : j.error, !j.ok)).catch(() => {}); return false; }, true]], {float: true, width: 640});
+    d = dialog(title, head, asLog && done ? [["Show Analysis Messages", () => { etnMessages(); return false; }, true], ...(report ? [["Run Report", () => { engineReport(report, run.ask); return false; }, true]] : [])] : [], {float: true, width: 640});
     if (!asLog) run.win = d;
   } else {
     // Painted again every second: the log keeps where it was scrolled to (the end, unless scrolled up), and Engine steps
@@ -8643,10 +8699,19 @@ function etnRunWindow(run, asLog) {
   }
   const log = q(d, "#etnLog"); if (log && !log.dataset.kept) log.scrollTop = 1e9;
   const steps = q(d, "#etnSteps"); if (steps) steps.ontoggle = () => { run.stepsOpen = steps.open; };
+  d.oncontextmenu = e => { e.preventDefault(); popMenu({getBoundingClientRect: () => ({left: e.clientX, bottom: e.clientY})}, extras()); };
   const c = q(d, "#etnCancel");
   if (c) c.onclick = () => dialog("ETABS", `<p style="max-width:360px">&#9888; OK to terminate execution of Job ${esc(etnJob(mon.model_file || run.file))} ?</p>`,
     [["OK", () => { enginePost({cancel: true}).then(j => hmSay(j.ok ? "Cancelling: " + j.said + "." : j.error, !j.ok)).catch(() => {}); }], ["Cancel"]], {width: 400});
   return d;
+}
+// The Engine's steps of a run (opening the copy, the instability check, the analysis...), each with its state and time.
+const etnStepsHtml = mon => `<div class="rmSteps">${(mon.steps || []).map(s => `<div class="rs ${esc(s.state)}"><span class="ri">${runIcons[s.state] || ""}</span><span class="rn">${esc(s.name)}</span><span class="rt">${s.seconds ? runTime(s.seconds) : ""}</span>${s.detail ? `<div class="rd">${esc(s.detail)}</div>` : ""}</div>`).join("")}</div>`;
+function etnStepsWindow(run) {
+  const mon = ((run || {}).st || {}).monitor || {}, own = mon.source_file || run.file || "", copy = mon.model_file || "";
+  return dialog("Engine Steps", `${own && copy ? `<div class="kv">Runs as ${esc(copy)} (a working copy; your file is not changed)</div>` : ""}
+    ${(run.st || {}).running ? `<div class="kv" style="margin:4px 0">${esc(runHeard(mon))}</div>${mon.waiting ? `<div class="rmWait">${esc(mon.waiting)}</div>` : ""}` : ""}
+    ${(mon.steps || []).length ? etnStepsHtml(mon) : `<div class="kv">No steps yet.</div>`}`, [["Close"]], {float: true, width: 520});
 }
 // The run as ETABS runs it: its window follows the job; the results come onto the model when it ends.
 // Set Load Cases to Run's options, kept with the Engine's settings in this browser: Analysis Monitor Options (ETABS's
@@ -13241,7 +13306,10 @@ function etDU(kind) {
 // A default given in inches, in the model's units: exact when the box shows in (D an etDU length), so it shows as pictured.
 const etInM = (v, D, u) => D.l === "in" ? v / D.k : inTo(v, u);
 function etaUnits() { const u = hmU(); return {f: u.f, l: u.l, mass: `${u.f}-s²/${u.l}`, mmi: `${u.f}-${u.l}-s²`, fl: `${u.f}-${u.l}`, temp: (hm.defs && hm.defs.units && hm.defs.units.temperature) || (u.f === "kip" || u.f === "lb" ? "F" : "C")}; }
-const etaCss = `<style>.etaF fieldset{margin:0 0 8px}.etaF legend{color:#1f3fbf}.etaF label{display:block;margin:4px 0}.etaF .g3{display:grid;grid-template-columns:1fr 120px 70px;gap:5px 8px;align-items:center}.etaF .g3 input{width:120px}.etaF .mid{display:block;margin:8px auto 0}</style>`;
+const etaCss = `<style>.etaF fieldset{margin:0 0 8px}.etaF legend{color:#1f3fbf}.etaF label{display:block;margin:4px 0}.etaF .g3{display:grid;grid-template-columns:1fr 120px 70px;gap:5px 8px;align-items:center}.etaF .g3 input{width:120px}.etaF .mid{display:block;margin:8px auto 0}.etaF fieldset.dis legend{color:#999}</style>`;
+// ETABS greys OK and Apply (and the form's other buttons it names) while nothing the form assigns to is selected; Close
+// stays (Assign/Shell/Shell Thickness Overwrites (nothing selected).jpg, Shell Insertion Point 1, Shell Edge Releases; Ahmed 2026-12-15).
+const etaGreyOkApply = (d, off) => [0, 2].forEach(i => { const b = q(d, `.df [data-b="${i}"]`); if (b) b.disabled = off; });
 const etaRow = (label, id, v, unit, dis) => `<span>${label}</span><input id="${id}" value="${esc(String(v ?? 0))}" ${dis ? "disabled" : ""}><span class="u">${esc(unit || "")}</span>`;
 // Opens a definitions form (Modify/Show Definitions...) and calls back once it is closed, to list what it now holds.
 function etaThen(open, after) {
@@ -13440,12 +13508,13 @@ const etaPasteItems = {
       ["Floor Meshing Options", ["Frame Assignments - Frame Floor Meshing Option"]], ["Moment Frame Beam Types", ["Frame Assignments - Moment Frame Beam Connection Type"]], ["Column Splice Overwrites", ["Frame Assignments - Column Splice Overwrites"]], ["Material Overwrites", ["Frame Assignments - Material Overwrites"]]]],
     ["Loads", [["Point", ["load:frame_point"]], ["Distributed", ["load:frame_uniform", "load:frame_trapezoid"]], ["Temperature", ["load:frame_temperature"]], ["Open Structure Wind", ["Frame Loads Assignments - Open Structure Wind Parameters"]]]],
     ["Design Overwrites", [["Design Procedure", ["design:procedure"]], ["Steel Frame", ["design:steel"]], ["Concrete Frame", ["design:concrete"]], ["Composite Beam", ["design:composite_beam"]], ["Composite Column", ["design:composite_column"]], ["Steel Joist", ["design:joist"]], ["Steel Connection", ["design:connection"]]]]]},
-  a: {label: "Shells", groups: [["Assigns", [["Section Properties", ["section"]], ["Stiffness Modifiers", ["modifiers"]], ["Thickness Overwrites", ["Area Assignments - Thickness Overwrites"]], ["Insertion Point", ["Area Assignments - Insertion Point"]], ["Diaphragms", ["diaphragm"]],
-      ["Edge Releases", ["Area Assignments - Edge Releases"]], ["Rib Locations", ["Area Assignments - Slab Rib Locations"]], ["Local Axes", ["Area Assignments - Local Axes"]], ["Area Springs", ["spring"]], ["Additional Mass", ["Area Assignments - Additional Mass"]], ["Pier Labels", ["pier"]], ["Spandrel Labels", ["spandrel"]],
-      ["Wall Hinges", ["Area Assignments - Wall Hinges"]], ["Reinforcement for Wall Hinges", ["Area Assignments - Wall Hinge Reinforcement"]], ["Floor Auto Mesh Options", ["Area Assignments - Floor Auto Mesh Options"]], ["Wall Auto Mesh Options", ["Area Assignments - Wall Auto Mesh Options"]],
-      ["Auto Edge Constraints", ["Area Assignments - Auto Edge Constraints"]], ["Material Overwrites", ["Area Assignments - Material Overwrites"]], ["Wall Rebar Ratio for Creep Analysis", ["Area Assignments - Wall Rebar Ratio for Creep Analysis"]], ["Floor Cracking", ["Area Assignments - Floor Cracking"]]]],
-    ["Loads", [["Uniform Load Sets", ["Area Load Assignments - Uniform Load Sets"]], ["Uniform", ["load:shell_uniform"]], ["Non-uniform", ["Area Load Assignments - Non-uniform"]], ["Temperature", ["load:shell_temperature"]], ["Wind Pressure Coefficient", ["Area Load Assignments - Wind Pressure Coefficients"]]]],
-    ["Design Overwrites", [["Concrete Slab", ["design:slab"]]]]]},
+  // ETABS 23.2's Paste Shell Assigns: 14 Assigns and 5 Loads in this order, Diaphragms unticked, no Design Overwrites
+  // group (Assign/Paste Shell Assigns 1.jpg, 2 scrolled.jpg; Ahmed 2026-12-15: every form identical).
+  a: {label: "Shells", groups: [["Assigns", [["Section Properties", ["section"]], ["Stiffness Modifiers", ["modifiers"]], ["Diaphragms", ["diaphragm"], true], ["Local Axes", ["Area Assignments - Local Axes"]],
+      ["Area Springs", ["spring"]], ["Additional Mass", ["Area Assignments - Additional Mass"]], ["Pier Labels", ["pier"]], ["Spandrel Labels", ["spandrel"]], ["Floor Auto Mesh Options", ["Area Assignments - Floor Auto Mesh Options"]],
+      ["Wall Auto Mesh Options", ["Area Assignments - Wall Auto Mesh Options"]], ["Wall Openings", ["opening"]], ["Auto Edge Constraints", ["Area Assignments - Auto Edge Constraints"]], ["Material Overwrites", ["Area Assignments - Material Overwrites"]],
+      ["Edge Releases", ["Area Assignments - Edge Releases"]]]],
+    ["Loads", [["Uniform Load Sets", ["Area Load Assignments - Uniform Load Sets"]], ["Uniform", ["load:shell_uniform"]], ["Non-Uniform", ["Area Load Assignments - Non-uniform"]], ["Temperature", ["load:shell_temperature"]], ["Wind Pressure Coefficients", ["Area Load Assignments - Wind Pressure Coefficients"]]]]]},
   j: {label: "Joints", groups: [["Assigns", [["Restraints", ["restraint"]], ["Springs", ["spring"]], ["Diaphragms", ["diaphragm"], true], ["Panel Zones", ["Joint Assignments - Panel Zone"]], ["Additional Mass", ["Joint Assignments - Additional Mass"]], ["Floor Meshing Options", ["Joint Assignments - Floor Meshing Option"]]]],
     ["Loads", [["Force", ["load:joint_force", "Joint Loads Assignments - Force"]], ["Ground Displacement", ["load:joint_displacement"]], ["Temperature", ["load:joint_temperature"]]]]]},
   l: {label: "Links", groups: [["Assigns", [["Link Properties", []], ["Local Axes", []]]]]},
@@ -13489,7 +13558,7 @@ async function etaDoPaste(kind, c, keys) {
     j = await hmRun("assign_frame_data", args, true);
   } else if (kind === "a") {
     if (has("section") && o.section) { j = await hmRun("set_section", {areas: to, section: o.section}, true); if (!j.ok) return hmSay(j.error, true); }
-    if (has("modifiers")) args.modifiers = o.modifiers || {}; if (has("spring")) args.spring = o.spring || "";
+    if (has("modifiers")) args.modifiers = o.modifiers || {}; if (has("spring")) args.spring = o.spring || ""; if (has("opening") && "opening" in o) args.opening = o.opening !== false;
     j = await hmRun("assign_shell_data", args, true);
     if (j.ok && has("diaphragm")) j = await hmRun("assign_diaphragm_data", {objects: to.filter(n => (objOf([...sel].find(id => (objOf(id) || {}).name === n)) || {}).kind !== "wall"), diaphragm: o.diaphragm || ""}, true);
   } else {
@@ -13728,7 +13797,7 @@ const etaTableApply = (tool, sel, T, rows) => sapOkCloseApply(async d => { const
 
 // Frame Assignment - Section Property: Filter (Clear Filter), Frame Sections, Modify/Show Definitions...
 async function etaFrameSection() {
-  const f = await etaFirst("f"), list = async () => { hm.defs = null; return [...(await hmDefs()).frame_sections.map(s => s.name), "None"].sort((a, b) => a.localeCompare(b, undefined, {sensitivity: "base"})); };
+  const f = await etaFirst("f"), list = async () => { hm.defs = null; return [...(await hmDefs()).frame_sections.map(s => s.name), "None"].sort((a, b) => a.localeCompare(b, undefined, {sensitivity: "base", numeric: true})); }; // natural order: W8X31 before W10X12 (Assign/Frame/Frame Section Property.jpg)
   let all = await list();
   const d = dialog("Frame Assignment - Section Property", `${etaCss}<div class="etaF"><fieldset><legend>Filter</legend><div style="display:flex;gap:6px"><input id="fsF" style="flex:1"><button id="fsC">Clear Filter</button></div></fieldset>
     <fieldset><legend>Frame Sections</legend><select id="fsL" size="16" style="width:100%;height:330px"></select></fieldset><button id="fsD" class="mid" style="width:180px">Modify/Show Definitions...</button></div>`,
@@ -13996,7 +14065,8 @@ async function etaBeamConnection() {
   let shownAs = rbs;
   const sync = () => {
     const t = q(d, "[name=cT]:checked").value, o = q(d, "[name=cR]:checked").value;
-    q(d, "#cS").disabled = t !== "sp"; d.querySelectorAll("[name=cL]").forEach(x => x.disabled = t === "std"); q(d, "#cLF").classList.toggle("dis", t === "std");
+    // The SidePlate box is empty unless SidePlate is picked (Frame Moment Frame Beam Connection 1, 2, 3).
+    q(d, "#cS").disabled = t !== "sp"; if (t !== "sp") q(d, "#cS").selectedIndex = -1; else if (q(d, "#cS").selectedIndex < 0) q(d, "#cS").value = r.SidePlOpt || sideOpts[0]; d.querySelectorAll("[name=cL]").forEach(x => x.disabled = t === "std"); q(d, "#cLF").classList.toggle("dis", t === "std");
     d.querySelectorAll("[name=cR]").forEach(x => x.disabled = t !== "rbs"); q(d, "#cRF").classList.toggle("dis", t !== "rbs");
     if (o !== shownAs) { [1, 2, 3].forEach(i => q(d, "#cX" + i).value = ""); shownAs = o; }
     [1, 2, 3].forEach(i => { const on = t === "rbs" && o !== "def", b = q(d, "#cX" + i); b.disabled = !on; if (!on) b.value = ""; else if (!b.value) b.value = o === "ratio" ? ["0.625", "0.75", "0.2"][i - 1] : absNew[i - 1]; });
@@ -14088,11 +14158,12 @@ async function etaWallHinge() {
         <span id="whG1">Vertical P-M3</span><select id="whS1">${opts(["None", etaWH.auto], "None")}</select><span id="whG2">Horizontal P-M3</span><select id="whS2">${opts(["None", etaWH.auto], "None")}</select><span>Shear Material</span><select id="whS3">${opts(["None"], "None")}</select></div>
         <div style="display:flex;gap:10px;align-items:center;margin:14px 0 4px" class="dis"><span style="flex:1;color:#999">Rotation about Wall Object 3-axis</span><input id="whRot" disabled style="width:90px"><span style="color:#999">deg</span></div></div>
       <label style="margin-top:10px"><input type="checkbox" id="whF" checked> Save Individual Fiber Response for Fiber Hinges</label></fieldset>
-    <fieldset><legend>Options</legend><label><input type="radio" name="whO" value="add"> Add Specified Assigns to Existing Assigns</label><label><input type="radio" name="whO" value="rep" checked> Replace Existing Assigns with Specified Assigns</label></fieldset>
+    <fieldset id="whOF"><legend>Options</legend><label><input type="radio" name="whO" value="add"> Add Specified Assigns to Existing Assigns</label><label><input type="radio" name="whO" value="rep" checked> Replace Existing Assigns with Specified Assigns</label></fieldset>
     <button id="whFill" class="mid" style="width:300px" ${n0.length ? "" : "disabled"}>Fill Form with Selected Area Object Assignment</button></div>`,
     sapOkCloseApply(async d => {
       const n = hmSelected("a"); if (!etaNeed(n, "shells")) return false;
-      const g = q(d, "[name=whT]:checked").value === "G", add = q(d, "[name=whO]:checked").value === "add", fib = q(d, "#whF").checked ? "Yes" : "No";
+      // A General Shear Wall has no Options group in ETABS (Shell Wall Hinge 3, 4), so it always replaces.
+      const g = q(d, "[name=whT]:checked").value === "G", add = !g && q(d, "[name=whO]:checked").value === "add", fib = q(d, "#whF").checked ? "Yes" : "No";
       const p = await sapObjRows(n), out = {};
       for (const o of p.pd.objects || []) {
         const t = o.tables || {}, rows = {};
@@ -14112,7 +14183,7 @@ async function etaWallHinge() {
       return true;
     }), {width: 470});
   const paintL = () => { q(d, "#whL").innerHTML = opts(list, list[list.length - 1]); q(d, "#whDel").disabled = !list.length; };
-  const sync = () => { const g = q(d, "[name=whT]:checked").value === "G", loc = q(d, "[name=whA]:checked").value === "Local"; q(d, "#whV").style.display = g ? "none" : ""; q(d, "#whG").style.display = q(d, "#whA").style.display = g ? "" : "none"; q(d, "#whG1").textContent = loc ? "S11 P-M3" : "Vertical P-M3"; q(d, "#whG2").textContent = loc ? "S22 P-M3" : "Horizontal P-M3"; };
+  const sync = () => { const g = q(d, "[name=whT]:checked").value === "G", loc = q(d, "[name=whA]:checked").value === "Local"; q(d, "#whV").style.display = g ? "none" : ""; q(d, "#whG").style.display = q(d, "#whA").style.display = g ? "" : "none"; q(d, "#whOF").style.display = g ? "none" : ""; q(d, "#whG1").textContent = loc ? "S11 P-M3" : "Vertical P-M3"; q(d, "#whG2").textContent = loc ? "S22 P-M3" : "Horizontal P-M3"; };
   d.querySelectorAll("[name=whT],[name=whA]").forEach(x => x.onchange = sync);
   q(d, "#whAdd").onclick = () => { const v = q(d, "#whP").value; if (!list.includes(v)) list.push(v); paintL(); };
   q(d, "#whDel").onclick = () => { const v = q(d, "#whL").value; list = list.filter(x => x !== v); paintL(); };
@@ -14335,7 +14406,8 @@ const etaShellTable = (T, rows) => sapOkCloseApply(async d => { const n = etaShe
 // Shell Assignment - Slab Section, Deck Section, Wall Section: None and the sections of that kind.
 async function etaShellSection(kind) {
   const f = await etaFirst("a"), title = {slab: "Slab", deck: "Deck", wall: "Wall"}[kind];
-  const list = async () => { hm.defs = null; return ["None", ...(await hmDefs()).shell_sections.filter(s => (s.kind || "slab") === kind).map(s => s.name)]; };
+  const list = async () => { hm.defs = null; // ETABS sorts None in with the names (Deck1, None; None, Plank1, Slab1: Assign/Shell/Shell Deck Section.jpg, Shell Slab Section.jpg).
+    return ["None", ...(await hmDefs()).shell_sections.filter(s => (s.kind || "slab") === kind).map(s => s.name)].sort((a, b) => a.localeCompare(b, undefined, {sensitivity: "base", numeric: true})); };
   return etaListForm(`Shell Assignment - ${title} Section`, title + "s", list, f.o.section || "None", () => modelAct(kind === "slab" ? "shellSections" : kind === "deck" ? "decks" : "wallSections"),
     async v => { const n = etaShells(); if (!etaNeed(n, "shells")) return false; if (v === "None") { hmSay("ETABS keeps a section on each shell: pick a section, or delete the shell.", true); return false; } return etaDone(await hmRun("set_section", {areas: n, section: v})); });
 }
@@ -14376,8 +14448,8 @@ async function etaShellAxes() {
   const T = "Area Assignments - Local Axes", f = await etaFirst("a"), cur = +(((f.t[T] || [])[0] || {}).Angle || 0);
   const beam = hmSelected("f").length === 1 ? frames.find(x => x.name === hmSelected("f")[0]) : null;
   const d = dialog("Shell Assignment - Local Axes", `${etaCss}<div class="etaF"><fieldset><legend>Local Axes Orientation</legend><div style="display:grid;grid-template-columns:1fr 90px 30px;gap:6px 8px;align-items:center">
-    <label><input type="radio" name="laO" value="d" checked> Rotation Angle from Default Orientation</label><input id="laD"><span>deg</span>
-    <label><input type="radio" name="laO" value="c"> Rotation Angle from Current Orientation</label><input id="laC" value="0"><span>deg</span>
+    <label><input type="radio" name="laO" value="d" checked> Rotation Angle from Default Orientation</label><input id="laD"><span id="laDu">deg</span>
+    <label><input type="radio" name="laO" value="c"> Rotation Angle from Current Orientation</label><input id="laC"><span id="laCu">deg</span>
     <label ${beam ? "" : 'style="color:#999"'}><input type="radio" name="laO" value="b" ${beam ? "" : "disabled"}> Normal to Selected Beam</label><span></span><span></span></div></fieldset></div>`,
     sapOkCloseApply(async d => {
       const n = etaShells(); if (!etaNeed(n, "shells")) return false;
@@ -14389,7 +14461,9 @@ async function etaShellAxes() {
       const p = await sapObjRows(n);
       return sapSetEach("assign_shell_data", n, name => { const ob = (p.pd.objects || []).find(x => x.name === name) || {}, a = ((+((((ob.tables || {})[T] || [])[0] || {}).Angle || 0) + +v) % 360 + 360) % 360; return {[T]: a ? [{Angle: String(+a.toFixed(6))}] : []}; });
     }), {width: 470});
-  const sync = () => { const o = q(d, "[name=laO]:checked").value; q(d, "#laD").disabled = o !== "d"; q(d, "#laC").disabled = o !== "c"; if (o === "d" && !q(d, "#laD").value) q(d, "#laD").value = String(cur); if (o !== "d") q(d, "#laD").value = ""; };
+  // The box not in use is empty and its "deg" grey, either way (Assign/Shell/Shell Local Axes 1, 2).
+  const sync = () => { const o = q(d, "[name=laO]:checked").value; q(d, "#laD").disabled = o !== "d"; q(d, "#laC").disabled = o !== "c"; if (o === "d" && !q(d, "#laD").value) q(d, "#laD").value = String(cur); if (o !== "d") q(d, "#laD").value = "";
+    if (o === "c" && !q(d, "#laC").value) q(d, "#laC").value = "0"; if (o !== "c") q(d, "#laC").value = ""; q(d, "#laDu").classList.toggle("dis", o !== "d"); q(d, "#laCu").classList.toggle("dis", o !== "c"); };
   d.querySelectorAll("[name=laO]").forEach(x => x.onchange = sync); sync();
   return d;
 }
@@ -14430,11 +14504,11 @@ async function etaShellThickness() {
   const T = "Area Assignments - Thickness Overwrites", s = etaSmall(), n0 = etaShells(), c0 = etaCorners(n0[0] || "");
   const d = dialog("Shell Assignment - Thickness Overwrites", `${etaCss}<div class="etaF"><fieldset><legend>Thickness Options</legend>
     <label><input type="radio" name="toO" value="n" checked> No Thickness Overwrites - Delete Any Existing Overwrites</label>
-    <label><input type="radio" name="toO" value="c"> Thickness Overwrites at Selected Point Objects that are Corner Points of Selected Shell Objects</label>
-    <label><input type="radio" name="toO" value="p"> Thickness Overwrites Specified Point-By-Point</label>
-    <div style="display:grid;grid-template-columns:1fr 200px;gap:6px;margin-left:34px;align-items:center"><span>Point Number</span><input id="toN" style="width:100px"><span>Point Label;&nbsp; Point Unique Name</span><input id="toL" readonly></div></fieldset>
-    <fieldset><legend>Thickness Overwrite</legend><div style="display:grid;grid-template-columns:1fr 100px 30px;gap:6px;align-items:center"><span>Thickness (0 means from section property)</span><input id="toT" value="0"><span>${s.unit}</span></div></fieldset>
-    <button id="toR" class="mid" style="width:210px">Reset Form to Default Values</button><button id="toG" class="mid" style="width:290px" ${n0.length === 1 ? "" : "disabled"}>Get Values from Currently Selected Shell Object</button></div>`,
+    <label id="toOc"><input type="radio" name="toO" value="c" ${n0.length ? "" : "disabled"}> Thickness Overwrites at Selected Point Objects that are Corner Points of Selected Shell Objects</label>
+    <label id="toOp"><input type="radio" name="toO" value="p" ${n0.length ? "" : "disabled"}> Thickness Overwrites Specified Point-By-Point</label>
+    <div id="toPF" style="display:grid;grid-template-columns:1fr 200px;gap:6px;margin-left:34px;align-items:center"><span>Point Number</span><input id="toN" style="width:100px"><span>Point Label;&nbsp; Point Unique Name</span><input id="toL" readonly></div></fieldset>
+    <fieldset id="toTF"><legend>Thickness Overwrite</legend><div style="display:grid;grid-template-columns:1fr 100px 30px;gap:6px;align-items:center"><span>Thickness (0 means from section property)</span><input id="toT" value="0"><span id="toU">${s.unit}</span></div></fieldset>
+    <button id="toR" class="mid" style="width:210px" ${n0.length ? "" : "disabled"}>Reset Form to Default Values</button><button id="toG" class="mid" style="width:290px" ${n0.length === 1 ? "" : "disabled"}>Get Values from Currently Selected Shell Object</button></div>`,
     sapOkCloseApply(async d => {
       const n = etaShells(); if (!etaNeed(n, "shells")) return false;
       const o = q(d, "[name=toO]:checked").value, t = q(d, "#toT").value.trim();
@@ -14449,11 +14523,15 @@ async function etaShellThickness() {
         return {[T]: [...rows.values()].filter(r => +r.Thickness > 0)};
       });
     }), {width: 600});
-  const sync = () => { const o = q(d, "[name=toO]:checked").value; q(d, "#toN").disabled = o !== "p"; q(d, "#toT").disabled = o === "n"; q(d, "#toL").value = o === "p" && c0[+q(d, "#toN").value - 1] ? c0[+q(d, "#toN").value - 1] : ""; if (o === "p" && !q(d, "#toN").value) q(d, "#toN").value = "1"; if (o !== "p") q(d, "#toN").value = ""; q(d, "#toL").value = o === "p" && c0[+q(d, "#toN").value - 1] ? c0[+q(d, "#toN").value - 1] : ""; };
+  // With No Thickness Overwrites ETABS greys the Thickness Overwrite group and leaves its box empty, with no unit
+  // (Shell Thickness Overwrites (nothing selected).jpg, Thickness Overwrites 3 selected.jpg, 4 corner points.jpg).
+  const sync = () => { const o = q(d, "[name=toO]:checked").value; q(d, "#toN").disabled = o !== "p"; q(d, "#toT").disabled = o === "n";
+    q(d, "#toTF").classList.toggle("dis", o === "n"); q(d, "#toU").style.visibility = o === "n" ? "hidden" : ""; if (o === "n") q(d, "#toT").value = ""; else if (!q(d, "#toT").value) q(d, "#toT").value = "0";
+    q(d, "#toPF").classList.toggle("dis", o !== "p"); q(d, "#toOc").classList.toggle("dis", !n0.length); q(d, "#toOp").classList.toggle("dis", !n0.length); q(d, "#toL").value = o === "p" && c0[+q(d, "#toN").value - 1] ? c0[+q(d, "#toN").value - 1] : ""; if (o === "p" && !q(d, "#toN").value) q(d, "#toN").value = "1"; if (o !== "p") q(d, "#toN").value = ""; q(d, "#toL").value = o === "p" && c0[+q(d, "#toN").value - 1] ? c0[+q(d, "#toN").value - 1] : ""; };
   d.querySelectorAll("[name=toO]").forEach(x => x.onchange = sync); q(d, "#toN").oninput = sync;
   q(d, "#toR").onclick = () => { q(d, "[name=toO][value=c]").checked = true; q(d, "#toT").value = "0"; sync(); };
   q(d, "#toG").onclick = async () => { const f = await etaFirst("a"), r = (f.t[T] || [])[0]; if (r) { q(d, "[name=toO][value=p]").checked = true; q(d, "#toN").value = r.PointNumber; q(d, "#toT").value = String(+s.out(+r.Thickness).toPrecision(6)); } sync(); };
-  sync();
+  sync(); etaGreyOkApply(d, !n0.length);
   return d;
 }
 // Shell Assignment - Edge Releases: none, on the selected edges (both end joints selected), or edge by edge, with the
@@ -14469,12 +14547,12 @@ async function etaShellEdgeReleases() {
   const f = await etaFirst("a"), have = f.t[T] || [], edges = [...Array(ne)].map((_, i) => { const r = have.find(x => +x.EdgeNumber === i + 1), e = blank(); if (r) kinds.forEach(([k]) => e[k] = {r: etaYes(r["R" + k]), s: +(r["S" + k] || 0)}); return e; });
   let cur = 0, single = blank();
   const d = dialog("Shell Assignment - Edge Releases", `${etaCss}<div class="etaF"><fieldset><legend>Edge Release Options</legend>
-    <label><input type="radio" name="erO" value="n" checked> No Edge Releases - Delete Any Existing Edge Releases</label><label><input type="radio" name="erO" value="s"> Edge Releases on Selected Shell Object Edges</label><label><input type="radio" name="erO" value="e"> Edge Releases Specified Edge-By-Edge</label>
-    <div style="display:grid;grid-template-columns:1fr 95px auto;gap:6px;margin-left:34px;align-items:center"><span>Edge Number</span><input id="erN" readonly><span><button data-nv="first">&lt;&lt;</button> <button data-nv="prev">&lt;</button> <button data-nv="next">&gt;</button> <button data-nv="last">&gt;&gt;</button></span><span>Edge End Point Labels</span><input id="erL" readonly style="grid-column:span 2"></div></fieldset>
-    <fieldset><legend>Edge Release Data</legend><div style="display:grid;grid-template-columns:1fr 60px 100px 90px;gap:6px;align-items:center"><span></span><span>Release</span><span>Partial Fixity Springs</span><span></span>
-      ${kinds.map(([k, l]) => `<span>${l}</span><input type="checkbox" data-r="${k}"><input data-s="${k}"><span>${unit(k)}</span>`).join("")}</div>
-      <button id="erC" class="mid" style="width:240px">Clear All Edge Releases for this Edge</button></fieldset>
-    <button id="erR" class="mid" style="width:210px">Reset Form to Default Values</button><button id="erG" class="mid" style="width:290px" ${n0.length === 1 ? "" : "disabled"}>Get Values from Currently Selected Shell Object</button></div>`,
+    <label><input type="radio" name="erO" value="n" checked> No Edge Releases - Delete Any Existing Edge Releases</label><label class="${n0.length ? "" : "dis"}"><input type="radio" name="erO" value="s" ${n0.length ? "" : "disabled"}> Edge Releases on Selected Shell Object Edges</label><label class="${n0.length ? "" : "dis"}"><input type="radio" name="erO" value="e" ${n0.length ? "" : "disabled"}> Edge Releases Specified Edge-By-Edge</label>
+    <div id="erPF" style="display:grid;grid-template-columns:1fr 95px auto;gap:6px;margin-left:34px;align-items:center"><span>Edge Number</span><input id="erN" disabled><span id="erNv"><button data-nv="first">&lt;&lt;</button> <button data-nv="prev">&lt;</button> <button data-nv="next">&gt;</button> <button data-nv="last">&gt;&gt;</button></span><span>Edge End Point Labels</span><input id="erL" disabled style="grid-column:span 2"></div></fieldset>
+    <fieldset id="erDF"><legend>Edge Release Data</legend><div style="display:grid;grid-template-columns:1fr 60px 100px 90px;gap:6px;align-items:center"><span></span><span>Release</span><span>Partial Fixity Springs</span><span></span>
+      ${kinds.map(([k, l]) => `<span>${l}</span><input type="checkbox" data-r="${k}"><input data-s="${k}"><span data-u="${k}">${unit(k)}</span>`).join("")}</div>
+      <button id="erC" class="mid" style="width:240px">Clear All Edge Releases</button></fieldset>
+    <button id="erR" class="mid" style="width:210px" ${n0.length ? "" : "disabled"}>Reset Form to Default Values</button><button id="erG" class="mid" style="width:290px" ${n0.length <= 1 ? "" : "disabled"}>Get Values from Currently Selected Shell Object</button></div>`,
     sapOkCloseApply(async d => {
       const n = etaShells(); if (!etaNeed(n, "shells")) return false; save();
       const o = q(d, "[name=erO]:checked").value;
@@ -14490,17 +14568,21 @@ async function etaShellEdgeReleases() {
     }), {width: 620});
   const now = () => q(d, "[name=erO]:checked").value === "e" ? edges[cur] : single;
   const save = () => { const e = now(); kinds.forEach(([k]) => e[k] = {r: q(d, `[data-r="${k}"]`).checked, s: du(k).back(+q(d, `[data-s="${k}"]`).value || 0)}); };
-  const paint = () => { const o = q(d, "[name=erO]:checked").value, e = now(); q(d, "#erN").value = o === "e" ? String(cur + 1) : ""; q(d, "#erL").value = o === "e" ? (c0.length ? c0[cur] + ";" + c0[(cur + 1) % c0.length] : "") : "Multiple";
-    d.querySelectorAll("[data-nv]").forEach(b => b.disabled = o !== "e"); const off = o === "n";
-    kinds.forEach(([k]) => { const r = q(d, `[data-r="${k}"]`), s = q(d, `[data-s="${k}"]`); r.checked = !off && e[k].r; r.disabled = off; s.disabled = off || !r.checked; s.value = !off && r.checked ? String(du(k).show(e[k].s)) : ""; }); };
+  // As ETABS (Assign/Shell/Edge Releases 1-3, Shell Edge Releases (nothing selected).jpg): the Edge Number and End Point
+  // Labels are filled only Edge-By-Edge ("Multiple" labels for several shells), << < > >> show only then, the clear
+  // button says "...for this Edge" only then, and a spring's unit shows only while its Release is ticked.
+  const paint = () => { const o = q(d, "[name=erO]:checked").value, e = now(); q(d, "#erN").value = o === "e" ? String(cur + 1) : ""; q(d, "#erL").value = o !== "e" ? "" : n0.length > 1 ? "Multiple" : c0.length ? c0[cur] + ";" + c0[(cur + 1) % c0.length] : "";
+    q(d, "#erNv").style.visibility = o === "e" ? "" : "hidden"; const off = o === "n";
+    q(d, "#erPF").classList.toggle("dis", o !== "e"); q(d, "#erDF").classList.toggle("dis", off); q(d, "#erC").disabled = off; q(d, "#erC").textContent = o === "e" ? "Clear All Edge Releases for this Edge" : "Clear All Edge Releases";
+    kinds.forEach(([k]) => { const r = q(d, `[data-r="${k}"]`), s = q(d, `[data-s="${k}"]`); r.checked = !off && e[k].r; r.disabled = off; s.disabled = off || !r.checked; s.value = !off && r.checked ? String(du(k).show(e[k].s)) : ""; q(d, `[data-u="${k}"]`).style.visibility = s.disabled ? "hidden" : ""; }); };
   d.querySelectorAll("[name=erO]").forEach(x => x.onchange = () => { paint(); });
   kinds.forEach(([k]) => q(d, `[data-r="${k}"]`).onchange = () => { save(); paint(); });
   d.querySelectorAll("[data-s]").forEach(x => x.onchange = save);
   d.querySelectorAll("[data-nv]").forEach(b => b.onclick = () => { save(); cur = {first: 0, prev: Math.max(0, cur - 1), next: Math.min(ne - 1, cur + 1), last: ne - 1}[b.dataset.nv]; paint(); });
   q(d, "#erC").onclick = () => { const e = now(); kinds.forEach(([k]) => e[k] = {r: false, s: 0}); paint(); };
   q(d, "#erR").onclick = () => { q(d, "[name=erO][value=s]").checked = true; single = blank(); edges.forEach((_, i) => edges[i] = blank()); cur = 0; paint(); };
-  q(d, "#erG").onclick = () => { q(d, "[name=erO][value=e]").checked = true; cur = 0; paint(); };
-  paint();
+  q(d, "#erG").onclick = () => { if (!n0.length) return; q(d, "[name=erO][value=e]").checked = true; cur = 0; paint(); };
+  paint(); etaGreyOkApply(d, !n0.length);
   return d;
 }
 // Shell Assignment - Slab Line Releases: the left and right side's shear and moment releases of the selected lines.
@@ -14524,13 +14606,13 @@ async function etaShellInsertion() {
   const T = "Area Assignments - Insertion Point", s = etaSmall(), n0 = etaShells(), c0 = etaCorners(n0[0] || "");
   const d = dialog("Shell Assignment - Insertion Point", `${etaCss}<div class="etaF"><fieldset><legend>Cardinal Point</legend><div style="display:grid;grid-template-columns:1fr 210px;align-items:center"><span>Cardinal Point</span><select id="ipC">${opts(["Top", "Middle", "Bottom"], "Top")}</select></div></fieldset>
     <fieldset><legend>Joint Offset Options</legend><label><input type="radio" name="ipO" value="n" checked> No Joint Offsets - Delete Any Existing Joint Offsets</label>
-      <label><input type="radio" name="ipO" value="c"> Joint Offsets from Cardinal Point at Selected Point Objects that are Corner Points of Selected Shell Objects</label>
-      <label><input type="radio" name="ipO" value="p"> Joint Offsets Specified Point-By-Point from Cardinal Point</label>
-      <div style="display:grid;grid-template-columns:1fr 200px;gap:6px;margin-left:34px;align-items:center"><span>Point Number</span><input id="ipN" style="width:100px"><span>Point Label;&nbsp; Point Unique Name</span><input id="ipL" readonly></div></fieldset>
-    <fieldset><legend>Offset Coordinate System&nbsp; (Applies to All Offset Joints)</legend><div style="display:grid;grid-template-columns:1fr 210px;align-items:center"><span>Coordinate System</span><select id="ipS">${opts(["Global", "Local"], "Local")}</select></div></fieldset>
-    <fieldset><legend>Joint Offsets</legend><div style="display:grid;grid-template-columns:1fr 100px 30px;gap:6px;align-items:center">${[1, 2, 3].map(i => `<span data-lab="${i}">Joint offset in shell object local ${i} direction</span><input id="ipX${i}" value="0"><span>${s.unit}</span>`).join("")}</div></fieldset>
+      <label class="${n0.length ? "" : "dis"}"><input type="radio" name="ipO" value="c" ${n0.length ? "" : "disabled"}> Joint Offsets from Cardinal Point at Selected Point Objects that are Corner Points of Selected Shell Objects</label>
+      <label class="${n0.length ? "" : "dis"}"><input type="radio" name="ipO" value="p" ${n0.length ? "" : "disabled"}> Joint Offsets Specified Point-By-Point from Cardinal Point</label>
+      <div id="ipPF" style="display:grid;grid-template-columns:1fr 200px;gap:6px;margin-left:34px;align-items:center"><span>Point Number</span><input id="ipN" style="width:100px"><span>Point Label;&nbsp; Point Unique Name</span><input id="ipL" readonly></div></fieldset>
+    <fieldset id="ipSF"><legend>Offset Coordinate System&nbsp; (Applies to All Offset Joints)</legend><div style="display:grid;grid-template-columns:1fr 210px;align-items:center"><span>Coordinate System</span><select id="ipS">${opts(["Global", "Local"], "Local")}</select></div></fieldset>
+    <fieldset id="ipXF"><legend>Joint Offsets</legend><div style="display:grid;grid-template-columns:1fr 100px 30px;gap:6px;align-items:center">${[1, 2, 3].map(i => `<span data-lab="${i}">Joint offset in shell object local ${i} direction</span><input id="ipX${i}" value="0"><span data-u="${i}">${s.unit}</span>`).join("")}</div></fieldset>
     <label><input type="checkbox" id="ipT" checked> Do not transform shell stiffness for offsets from centroid for non-P/T floors</label>
-    <button id="ipR" class="mid" style="width:210px">Reset Form to Default Values</button><button id="ipG" class="mid" style="width:290px" ${n0.length === 1 ? "" : "disabled"}>Get Values from Currently Selected Shell Object</button></div>`,
+    <button id="ipR" class="mid" style="width:210px" ${n0.length ? "" : "disabled"}>Reset Form to Default Values</button><button id="ipG" class="mid" style="width:290px" ${n0.length === 1 ? "" : "disabled"}>Get Values from Currently Selected Shell Object</button></div>`,
     sapOkCloseApply(async d => {
       const n = etaShells(); if (!etaNeed(n, "shells")) return false;
       const o = q(d, "[name=ipO]:checked").value, cp = q(d, "#ipC").value, tr = q(d, "#ipT").checked ? "No" : "Yes", sys = q(d, "#ipS").value;
@@ -14549,13 +14631,18 @@ async function etaShellInsertion() {
     const o = q(d, "[name=ipO]:checked").value, offs = o !== "n";
     q(d, "#ipN").disabled = o !== "p"; if (o === "p" && !q(d, "#ipN").value) q(d, "#ipN").value = "1"; if (o !== "p") q(d, "#ipN").value = "";
     q(d, "#ipL").value = o === "p" && c0[+q(d, "#ipN").value - 1] ? c0[+q(d, "#ipN").value - 1] : "";
+    // With No Joint Offsets ETABS greys both groups and leaves the Coordinate System and the offsets empty, with no unit
+    // (Shell Insertion Point 1 (nothing selected).jpg, Insertion Point 3 selected.jpg, 5 corner offsets.jpg).
     q(d, "#ipS").disabled = !offs; [1, 2, 3].forEach(i => q(d, "#ipX" + i).disabled = !offs);
+    q(d, "#ipPF").classList.toggle("dis", o !== "p"); q(d, "#ipSF").classList.toggle("dis", !offs); q(d, "#ipXF").classList.toggle("dis", !offs);
+    if (!offs) { q(d, "#ipS").selectedIndex = -1; [1, 2, 3].forEach(i => q(d, "#ipX" + i).value = ""); } else { if (q(d, "#ipS").selectedIndex < 0) q(d, "#ipS").value = "Local"; [1, 2, 3].forEach(i => { if (q(d, "#ipX" + i).value === "") q(d, "#ipX" + i).value = "0"; }); }
+    [1, 2, 3].forEach(i => q(d, `[data-u="${i}"]`).style.visibility = offs ? "" : "hidden");
     const g = q(d, "#ipS").value === "Global"; [1, 2, 3].forEach(i => q(d, `[data-lab="${i}"]`).textContent = g ? `Joint offset in global ${"XYZ"[i - 1]} direction` : `Joint offset in shell object local ${i} direction`);
   };
   d.querySelectorAll("[name=ipO]").forEach(x => x.onchange = sync); q(d, "#ipN").oninput = sync; q(d, "#ipS").onchange = sync;
   q(d, "#ipR").onclick = () => { q(d, "#ipC").value = "Top"; q(d, "[name=ipO][value=n]").checked = true; q(d, "#ipS").value = "Local"; [1, 2, 3].forEach(i => q(d, "#ipX" + i).value = "0"); q(d, "#ipT").checked = true; sync(); };
   q(d, "#ipG").onclick = async () => { const f = await etaFirst("a"), rs = f.t[T] || [], r = rs.find(x => x.PointNumber) || rs[0]; if (r) { q(d, "#ipC").value = r.CardinalPt || "Top"; q(d, "#ipT").checked = !etaYes(r.Transform); if (r.PointNumber) { q(d, "[name=ipO][value=p]").checked = true; q(d, "#ipN").value = r.PointNumber; q(d, "#ipS").value = r.CoordSys || "Local"; [1, 2, 3].forEach(i => q(d, "#ipX" + i).value = String(+s.out(+(r["Offset" + i] || 0)).toPrecision(6))); } } sync(); };
-  sync();
+  sync(); etaGreyOkApply(d, !n0.length);
   return d;
 }
 Object.assign(etaAssignForms, {aInsertion: etaShellInsertion});
@@ -16445,7 +16532,9 @@ async function hmMaterials() {
 const matColors = ["Black", "Blue", "Cyan", "Green", "Magenta", "Red", "White", "Yellow", "Gray8Dark", "Gray4", "Gray2Light", "Orange", "Brown"];
 const matColorCss = c => ({Gray8Dark: "#5a5a5a", Gray4: "#9a9a9a", Gray2Light: "#d6d6d6"}[c] || (/^#|^[a-z]+$/i.test(c || "") ? c : "#c0c0c0"));
 const matCurves = {Concrete: ["Simple", "Mander", "User"], Steel: ["Simple", "User"], Rebar: ["Simple", "Park", "User"], Tendon: ["250ksi", "270ksi", "User"], Masonry: ["Simple", "User"]};
-const matTimeCodes = ["CEB-FIP 90", "CEB-FIP 2010", "ACI 209R-92", "Eurocode 2-2004", "AS 3600-2009", "AS 3600-2018", "GL2000", "NZS 3101-2006", "User"];
+// In ETABS's order (Define/Materials 18 time dependent type list.jpg: ACI 209R-92 down to NZS 3101-2006; User, below the
+// picture's fold, stays last).
+const matTimeCodes = ["ACI 209R-92", "AS 3600-2009", "AS 3600-2018", "CEB-FIP 90", "CEB-FIP 2010", "Eurocode 2-2004", "GL2000", "NZS 3101-2006", "User"];
 const matLabels = {STRAINATFC: "Strain at f'c", STRAINATULTIMATE: "Ultimate strain capacity", STRAINATHARDENING: "Strain at onset of strain hardening", STRAINATMAXSTRESS: "Strain at maximum stress", STRAINATRUPTURE: "Strain at rupture",
   FINALSLOPE: "Final slope (multiplier on E)", ENERGYDEGFACT: "Energy degradation factor", IOTENSION: "Immediate Occupancy, tension", LSTENSION: "Life Safety, tension", CPTENSION: "Collapse Prevention, tension",
   IOCOMPRESSION: "Immediate Occupancy, compression", LSCOMPRESSION: "Life Safety, compression", CPCOMPRESSION: "Collapse Prevention, compression"};
@@ -18302,7 +18391,18 @@ function sdMomentCurvatureForm(sd, u) {
     + `<text x="18" y="${y0 + h / 2}" font-size="12" transform="rotate(-90 18 ${y0 + h / 2})" text-anchor="middle">Moment (${esc(FL)})</text><text x="${x0 + w / 2}" y="${H - 12}" font-size="12" text-anchor="middle">Curvature (${esc(CU)})</text>`;
   const why = sd && sd.name ? sd.name + ": " : "";
   q(d, "#mcS").textContent = why + progLabel(typeof program === "string" ? program : "etabs") + " works this curve out in its own Section Designer (Display > Moment-Curvature Curve) and gives it through no table or API call, so open it there; the Engine computes no results of its own.";
-  q(d, "#mcT").onclick = () => dialog("Moment Curvature Data", `<table class="grid" style="width:100%"><tr><th>Point</th><th>Moment<br>${esc(FL)}</th><th>Curvature<br>${esc(CU)}</th></tr></table><p class="note">No points: ${esc(progLabel(typeof program === "string" ? program : "etabs"))} keeps this curve inside its own form.</p>`, [["Done"]], {width: 420});
+  // Moment Curvature Data as ETABS draws it (SD 32, SD 125, 126): the Excel and CSV buttons over the grid, the record bar
+  // (|< < n of N > >|) under it, and no buttons of its own (it closes from its title bar). ETABS's title has a stray
+  // quote mark (Moment Curvature Data"), kept as pictured.
+  q(d, "#mcT").onclick = () => {
+    const head = ["Point", `Moment ${FL}`, `Curvature ${CU}`];
+    const t = dialog("Moment Curvature Data" + '"', `<div style="display:flex;gap:2px;margin:-4px 0 4px"><button id="mcX" title="XLS" style="padding:0 4px;font-size:10px">XLS</button><button id="mcC" title="CSV" style="padding:0 4px;font-size:10px">CSV</button></div>
+      <table class="grid" style="width:100%"><tr><th></th><th>Point</th><th>Moment<br>${esc(FL)}</th><th>Curvature<br>${esc(CU)}</th></tr></table>
+      <p class="note">No points: ${esc(progLabel(typeof program === "string" ? program : "etabs"))} keeps this curve inside its own form.</p>
+      <div style="display:flex;gap:4px;align-items:center;margin-top:4px"><button disabled>|&lt;</button><button disabled>&lt;</button><input value="0" disabled style="width:60px"><span>of 0</span><button disabled>&gt;</button><button disabled>&gt;|</button></div>`, [], {width: 420});
+    q(t, "#mcX").onclick = () => etoDownload("Moment Curvature Data.xls", head.join("\t") + "\r\n", "application/vnd.ms-excel");
+    q(t, "#mcC").onclick = () => etoDownload("Moment Curvature Data.csv", head.join(",") + "\r\n", "text/csv");
+  };
   return d;
 }
 function sdInteractionForm(sd, base, u, bars) {
@@ -25465,6 +25565,9 @@ async function hmEtabsTableSets() {
 }
 // The output options' words in DBTABLESET (pictured e2k: Step-by-step is "Stepped"; "Last Step", "Multiple Values" and the
 // user base reaction words are UNVERIFIED). Steady State and Power Spectral Density have no .e2k word: they stay as the form shows.
+// The second level of Define Database Table Named Sets' tree, as pictured (NamedSets/Define Database Table Named Sets 1 new.jpg).
+const etdNamedSetBranches = {"MODEL DEFINITION": ["System Data", "Property Definitions", "Load Pattern Definitions", "Other Definitions", "Load Case Definitions", "Connectivity Data", "Joint Assignments", "Frame Assignments", "Area Assignments", "Options and Preferences Data", "Miscellaneous Data"],
+  "DESIGN DATA": ["Design Definition Data"]};
 const etdStepWords = [["Envelopes", "Envelopes"], ["Stepped", "Step-by-step"], ["Last", "Last Step"]];
 async function hmEtabsTableSet(name, lines, names, after, copy) {
   const defs = await hmDefs(), head = (lines || []).find(t => t[0] === "DBTABLESET") || [];
@@ -25492,6 +25595,8 @@ async function hmEtabsTableSet(name, lines, names, after, copy) {
   const tree = () => {
     const top = new Map();
     for (const n of tnames) { const [a, b] = etrTablePlace(n, all[n] || {}); if (!top.has(a)) top.set(a, new Map()); const A = top.get(a); if (!A.has(b)) A.set(b, []); A.get(b).push(n); }
+    // ETABS lists its fixed branches whatever tables the model has (NamedSets/Define Database Table Named Sets 1 new.jpg).
+    for (const [a, bs] of Object.entries(etdNamedSetBranches)) { if (!top.has(a)) top.set(a, new Map()); for (const b of bs) if (!top.get(a).has(b)) top.get(a).set(b, []); }
     const rank = (lvl, nm) => { const i = etrTreeRules.findIndex(r => r[lvl] === nm); return i < 0 ? 999 : i; };
     const box = (key, kids) => { const on = kids.filter(k => picked.has(k)).length; return `<input type="checkbox" data-node="${esc(key)}" ${on && on === kids.length ? "checked" : ""} data-part="${on && on < kids.length ? 1 : 0}">`; };
     q(d, "#nsT").innerHTML = ["MODEL DEFINITION", "DESIGN DATA"].filter(a => top.has(a)).map(a => { const A = top.get(a), kids = [...A.values()].flat();
