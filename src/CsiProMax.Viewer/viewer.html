@@ -14009,7 +14009,8 @@ async function etaBeamConnection() {
   [1, 2, 3].forEach(i => q(d, "#cX" + i).value = r["x" + i] || "");
   const sync = () => {
     const t = q(d, "[name=cT]:checked").value, o = q(d, "[name=cR]:checked").value;
-    q(d, "#cS").disabled = t !== "sp"; d.querySelectorAll("[name=cL]").forEach(x => x.disabled = t === "std"); q(d, "#cLF").classList.toggle("dis", t === "std");
+    // The SidePlate box is empty unless SidePlate is picked (Frame Moment Frame Beam Connection 1, 2, 3).
+    q(d, "#cS").disabled = t !== "sp"; if (t !== "sp") q(d, "#cS").selectedIndex = -1; else if (q(d, "#cS").selectedIndex < 0) q(d, "#cS").value = r.SidePlOpt || sideOpts[0]; d.querySelectorAll("[name=cL]").forEach(x => x.disabled = t === "std"); q(d, "#cLF").classList.toggle("dis", t === "std");
     d.querySelectorAll("[name=cR]").forEach(x => x.disabled = t !== "rbs"); q(d, "#cRF").classList.toggle("dis", t !== "rbs");
     [1, 2, 3].forEach(i => { const on = t === "rbs" && o !== "def", b = q(d, "#cX" + i); b.disabled = !on; if (!on) b.value = ""; else if (!b.value) b.value = o === "ratio" ? ["0.625", "0.75", "0.2"][i - 1] : ""; });
     q(d, "#cPic").innerHTML = t === "sp" ? `<div style="text-align:center">SidePlate Systems, Inc.<br>www.sideplate.com</div>` : pic;
