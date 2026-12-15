@@ -557,6 +557,20 @@ public static partial class SdbSave
                     classRows.Add(new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["VehClass"] = v, ["VehName"] = v, ["ScaleFactor"] = "1" });
             engine["VEHICLES 4 - VEHICLE CLASSES"] = classRows;
         }
+        // A design section cut as SAP2000 exports it (P15f): its design angle and element side Positive, no analysis angles;
+        // a cut at the default place gives no user location.
+        if (engine.TryGetValue("SECTION CUTS 1 - GENERAL", out var cutRows))
+            engine["SECTION CUTS 1 - GENERAL"] = cutRows.Select(r =>
+            {
+                var c = new Dictionary<string, string>(r, StringComparer.OrdinalIgnoreCase);
+                if (S(c, "ResultType").Equals("Design", StringComparison.OrdinalIgnoreCase))
+                {
+                    foreach (var k in new[] { "AngleA", "AngleB", "AngleC" }) if (Value(S(c, k)) is "0" or "") c.Remove(k);
+                    if (!c.ContainsKey("DesignAngle")) c["DesignAngle"] = "0";
+                    if (S(c, "ElemSide").Length == 0) c["ElemSide"] = "Positive";
+                }
+                return c;
+            }).ToList();
         // SAP2000's joint pattern Default is in every model and is never deleted: a model the Engine took from other tables
         // (import_tables_excel on P01, every-command test 2026-12-06) has no joint pattern table, which read as deleting it.
         if ((file.GetValueOrDefault("JOINT PATTERN DEFINITIONS") ?? []).FirstOrDefault(r => S(r, "Pattern").Equals("Default", StringComparison.OrdinalIgnoreCase)) is { } dflt
@@ -624,6 +638,18 @@ public static partial class SdbSave
                     if (theirs.Find(x => S(x, key) == S(r, key)) is { } had)
                         foreach (var (k, v) in had)
                             if (!r.ContainsKey(k) && k is not ("CableType" or "NumSegs" or "SagMax" or "Material" or "Area" or "StationType" or "MinNumSta")) r[k] = v;
+                            // The values SAP2000 works out from the one a cable's type is given by: the file's, once the type matches.
+                            else if (table == "CABLE SHAPE DATA" && S(had, "CableType").Equals(S(r, "CableType"), StringComparison.OrdinalIgnoreCase)
+                                && k is "TensionI" or "TensionJ" or "TensionHorz" or "SagMax" or "SagLow" or "UnDefLength" or "UnDefRelLen" && !k.Equals(CableField(S(r, "CableType")), StringComparison.OrdinalIgnoreCase)) r[k] = v;
+        // A cable drawn with no shape set gets SAP2000's own: the Engine writes it as Undeformed Length at its chord, and the
+        // file then holds the tensions and sags worked out from it (every-option test 2026-12-15: 16 cable options failed
+        // the read-back on the drawn cable before their own change).
+        if (engine.TryGetValue("CONNECTIVITY - CABLE", out var drawn) && file.TryGetValue("CABLE SHAPE DATA", out var fileShapes))
+        {
+            var shapes = engine.TryGetValue("CABLE SHAPE DATA", out var sh) ? sh : engine["CABLE SHAPE DATA"] = [];
+            foreach (var c in drawn)
+                if (!shapes.Exists(x => S(x, "Cable") == S(c, "Cable")) && fileShapes.Find(x => S(x, "Cable") == S(c, "Cable")) is { } given) shapes.Add(new(given, StringComparer.OrdinalIgnoreCase));
+        }
         if (engine.TryGetValue("CONNECTIVITY - CABLE", out var cables) && file.TryGetValue("CABLE OUTPUT STATION ASSIGNMENTS", out var fileStations))
         {
             var stations = engine.TryGetValue("CABLE OUTPUT STATION ASSIGNMENTS", out var st) ? st : engine["CABLE OUTPUT STATION ASSIGNMENTS"] = [];
@@ -644,8 +670,12 @@ public static partial class SdbSave
             // (SdbModel.MassSource, x032), which a file whose mass sources take no loads has not got. Dropping them took the
             // Engine's patterns away and the change was not written (define_mass_source, 0.4.115 every-command test).
             if (fields is not null && OnlyWhenUsed.TryGetValue(table, out var extra)) fields.UnionWith(extra);
+            // A cable's added weight, projected load and geometry switches are not in an export whose cables have none: kept
+            // when set, so a cable given one is refused by name rather than written without it (every-option test 2026-12-15).
+            var used = table.Equals("CABLE SHAPE DATA", StringComparison.OrdinalIgnoreCase) ? new[] { "AddedWt", "ProjLoad", "UseDefGeom", "UseFrames" } : [];
             o[table] = rows.Where(r => !r.Any(kv => gone.Contains((kv.Key, kv.Value))))
-                .Select(r => fields is null ? r : r.Where(kv => fields.Contains(kv.Key) || TrapezoidBottom(table, r, kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase)).ToList();
+                .Select(r => fields is null ? r : r.Where(kv => fields.Contains(kv.Key) || TrapezoidBottom(table, r, kv.Key) || used.Contains(kv.Key, StringComparer.OrdinalIgnoreCase) && Value(kv.Value) is not ("" or "0" or "No" or "NO"))
+                    .ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase)).ToList();
         }
         // A new object's level shows in the Engine as a group of the level's name; a group neither the file nor the Engine
         // defines is not a group in SAP2000 (button test on the pile model, 2026-12-05: group Z2).
@@ -823,6 +853,31 @@ public static partial class SdbSave
             return c;
         }).ToList();
     }
+
+    /// <summary>The value a cable's new shape gives (the field its CableType takes), or null when its shape did not change.</summary>
+    static double? CableShapeChanged(Dictionary<string, string>? before, Dictionary<string, string> after)
+    {
+        var field = CableField(S(after, "CableType"));
+        if (field is null || S(after, field).Length == 0) return before is null || S(before, "CableType").Equals(S(after, "CableType"), StringComparison.OrdinalIgnoreCase) ? null : double.NaN;
+        if (before is not null && S(before, "CableType").Equals(S(after, "CableType"), StringComparison.OrdinalIgnoreCase) && Math.Abs(D(before, field) - D(after, field)) <= 1e-12 * Math.Max(1, Math.Abs(D(after, field)))
+            && S(before, "NumSegs") == S(after, "NumSegs") && Z(before, "AddedWt") == Z(after, "AddedWt") && Z(before, "ProjLoad") == Z(after, "ProjLoad")) return null;
+        return D(after, field);
+    }
+
+    static double Z(Dictionary<string, string> r, string k) => S(r, k).Length == 0 ? 0 : D(r, k);
+
+    /// <summary>The CableShapeData field that holds the value a cable type is given by (SAP2000's Cable Data form).</summary>
+    static string? CableField(string type) => type.ToUpperInvariant() switch
+    {
+        "MINIMUM TENSION AT I-END" or "TENSION AT I-END" => "TensionI",
+        "MINIMUM TENSION AT J-END" or "TENSION AT J-END" => "TensionJ",
+        "HORIZONTAL TENSION COMPONENT" => "TensionHorz",
+        "MAXIMUM VERTICAL SAG" => "SagMax",
+        "LOW-POINT VERTICAL SAG" => "SagLow",
+        "UNDEFORMED LENGTH" => "UnDefLength",
+        "UNDEFORMED RELATIVE LENGTH" => "UnDefRelLen",
+        _ => null,
+    };
 
     public static List<string> Differences(Dictionary<string, List<Dictionary<string, string>>> file, Dictionary<string, List<Dictionary<string, string>>> engine, IReadOnlyCollection<string>? addedPatterns = null)
     {
@@ -1600,13 +1655,22 @@ public static partial class SdbSave
             Handled("SECTION CUTS 1 - GENERAL", r);
             if (wasCuts.TryGetValue(name, out var old)) { Handled("SECTION CUTS 1 - GENERAL", old); if (Row(old) != Row(r)) No($"a change to section cut {name}"); continue; }
             bool Zero(string k) => !r.ContainsKey(k) || Value(S(r, k)) == "0";
-            if (S(r, "DefinedBy") != "Group" || S(r, "ResultType") != "Analysis" || !Yes(r, "DefaultLoc") || Yes(r, "AdvanceAxes")
-                || !new[] { "GlobalX", "GlobalY", "GlobalZ", "AngleA", "AngleB", "AngleC", "NumQuads" }.All(Zero) || new[] { "DesignType", "DesignAngle", "ElemSide" }.Any(r.ContainsKey))
-            { No($"section cut {name} ({Row(r)})"); continue; }
-            var group = S(r, "Group");
-            Do($"add section cut {name} by group {group}", e => e.AddSectionCut(name, group));
+            double Num(string k) => S(r, k).Length == 0 ? 0 : D(r, k);
+            var design = S(r, "ResultType").Equals("Design", StringComparison.OrdinalIgnoreCase);
+            var type = !design ? 1 : S(r, "DesignType").ToUpperInvariant() switch { "WALL" => 2, "SPANDREL" => 3, "SLAB" => 4, _ => 0 };
+            // What P15f showed (2026-12-15): by a group, analysis or wall/spandrel/slab design, at the default place or a
+            // user one, turned about one axis; a design cut's element side Positive. Quadrilateral cuts, advanced axes and
+            // the Engine's other element sides were not in the save.
+            if (!S(r, "DefinedBy").Equals("Group", StringComparison.OrdinalIgnoreCase) || type == 0 || Yes(r, "AdvanceAxes") || !Zero("NumQuads")
+                || S(r, "ElemSide") is { Length: > 0 } side && !side.Equals("Positive", StringComparison.OrdinalIgnoreCase)
+                || !design && r.ContainsKey("DesignAngle") && !Zero("DesignAngle"))
+            { No($"section cut {name} ({Row(r)}; SAP2000 26.3 save P15f showed cuts by a group only, without advanced axes or another element side)"); continue; }
+            var cut = new SdbEdits.SdbCut(name, S(r, "Group"), type, design ? Num("DesignAngle") : 0, !r.ContainsKey("DefaultLoc") || Yes(r, "DefaultLoc"),
+                Num("GlobalX"), Num("GlobalY"), Num("GlobalZ"), design ? 0 : Num("AngleA"), design ? 0 : Num("AngleB"), design ? 0 : Num("AngleC"));
+            if (cut.DefaultLoc && (cut.X != 0 || cut.Y != 0 || cut.Z != 0)) cut = cut with { X = 0, Y = 0, Z = 0 };
+            Do($"add section cut {name} by group {cut.Group}", e => e.AddSectionCut(cut));
         }
-        foreach (var (name, r) in wasCuts) if (!nowCuts.ContainsKey(name)) { Handled("SECTION CUTS 1 - GENERAL", r); No($"deleting section cut {name}"); }
+        foreach (var (name, r) in wasCuts) if (!nowCuts.ContainsKey(name)) { Handled("SECTION CUTS 1 - GENERAL", r); Delete($"delete section cut {name}", e => e.DeleteSectionCut(name)); }
         // New frame and shell sections, like one of the same shape and material.
         var wasFrameSections = ByKey(was, "FRAME SECTION PROPERTIES 01 - GENERAL", "SectionName");
         var nowFrameSections = ByKey(now, "FRAME SECTION PROPERTIES 01 - GENERAL", "SectionName");
@@ -1737,7 +1801,22 @@ public static partial class SdbSave
             if (wasCablesDrawn.TryGetValue(name, out var had))
             {
                 Handled("CONNECTIVITY - CABLE", had);
-                if (S(had, "JointI") != S(r, "JointI") || S(had, "JointJ") != S(r, "JointJ")) No($"a change to cable {name}");
+                if (S(had, "JointI") == S(r, "JointJ") && S(had, "JointJ") == S(r, "JointI")) No($"reversing cable {name} (no SAP2000 26.3 save shows a cable reversed: its curve points and axes; save P15h asked)");
+                else if (S(had, "JointI") != S(r, "JointI") || S(had, "JointJ") != S(r, "JointJ")) No($"a change to cable {name}");
+                // A new shape on a cable already there, as CableObj.SetCableData writes it (CableShapeChanged).
+                var before = T(was, "CABLE SHAPE DATA").FirstOrDefault(x => S(x, "Cable") == name);
+                var after = One("CABLE SHAPE DATA");
+                if (after is not null)
+                {
+                    Handled("CABLE SHAPE DATA", after);
+                    if (before is not null) Handled("CABLE SHAPE DATA", before);
+                    if (CableShapeChanged(before, after) is { } given)
+                    {
+                        if (S(after, "NumSegs") is not ("" or "1") || Z(after, "AddedWt") != 0 || Z(after, "ProjLoad") != 0 || S(after, "UseDefGeom") is not ("" or "No" or "NO") || S(after, "UseFrames") is not ("" or "No" or "NO"))
+                            No($"cable {name}'s shape {Row(after)} (no SAP2000 26.3 save shows a cable of more segments, added weight or projected load)");
+                        else Do($"cable {name}: shape {S(after, "CableType")} {N(given)}", e => e.SetCableShape(name, S(after, "CableType"), given));
+                    }
+                }
                 continue;
             }
             var sect = One("CABLE SECTION ASSIGNMENTS");
@@ -1759,7 +1838,13 @@ public static partial class SdbSave
             var section = S(sect, "CableSect");
             Do($"add cable {name} from {ji} to {jj} ({section}, {type} {N(value)})", e => e.AddCable(name, ji, jj, section, type, value, min));
         }
-        foreach (var name in wasCablesDrawn.Keys.Where(n => !nowCablesDrawn.ContainsKey(n))) { Handled("CONNECTIVITY - CABLE", wasCablesDrawn[name]); No($"deleting cable {name}"); }
+        foreach (var name in wasCablesDrawn.Keys.Where(n => !nowCablesDrawn.ContainsKey(n)))
+        {
+            Handled("CONNECTIVITY - CABLE", wasCablesDrawn[name]);
+            foreach (var t in new[] { "CABLE SECTION ASSIGNMENTS", "CABLE SHAPE DATA", "CABLE OUTPUT STATION ASSIGNMENTS" })
+                foreach (var x in T(was, t).Where(x => S(x, "Cable") == name)) Handled(t, x);
+            Delete($"delete cable {name}", e => e.DeleteFrame(name));
+        }
 
         // New lanes along frames, as the Lane Definition Data import saves them (sap-kinds-am L01/L02, 2026-12-06).
         var wasLanes = Groups(was, "LANE DEFINITION DATA", "Lane");

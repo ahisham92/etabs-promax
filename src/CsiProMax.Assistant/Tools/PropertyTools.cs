@@ -525,6 +525,11 @@ public static class PropertyTools
             return Core(() => link.Edit(m => { SapOtherObjects.Reverse(m, kind, names); return (JsonNode)new JsonObject { ["reversed"] = names.Count }; }));
         }
         var objects = Objects(a, (l, s) => m0.AreaAssigns.Exists(x => x.Label == l && x.Story == s), "area");
+        // ETABS 23.2 has no floor reverse: Edit > Edit Shells has Reverse Wall Local 3 Axis only, greyed for a floor (F1 of
+        // tonight's saves, Ahmed's PC 2026-12-14), and a floor's local 3 axis is always up. So a floor of a model for it is
+        // refused here, by name, instead of reaching a save that cannot write it (every-option run 2026-12-15).
+        if (m0.Target is "etabs" or "" && objects.Select(o => o.Item1).Distinct().FirstOrDefault(l => m0.Area(l)?.Kind == AreaKind.Floor) is { } floor)
+            throw new ToolInputException($"{floor} is a floor: ETABS has no floor reverse (Edit > Edit Shells has Reverse Wall Local 3 Axis only, for walls); a floor's local 3 axis is always up."); // ETABS itself
         var global = a.Text("keep", "global") != "local";
         // An area object is shared by every story that has its label: reversing it on some stories only would reverse it on all.
         foreach (var label in objects.Select(o => o.Item1).Distinct())

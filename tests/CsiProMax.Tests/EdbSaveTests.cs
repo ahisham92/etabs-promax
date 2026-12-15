@@ -377,6 +377,30 @@ static class EdbSaveTests
                 ctx.Failed = step => { if (started && shard[0] == 0 && !Skip(step.Name)) Row(step.Name, "FAILED", "check: " + step.Detail.Replace('\n', ' ')); };
                 var reloadBeforeNext = false;
                 ctx.BeforeTool = _ => { if (reloadBeforeNext) { reloadBeforeNext = false; Reload(); } };
+                // A step that puts the model back to a snapshot after its checks (the Draw and Edit steps, the Define items):
+                // the file read again first when a refused save left that pending, so the snapshot is the file's model, and
+                // the file as it is then put back with the model. The put-back model was saved as one change undoing all
+                // the steps had written (relabels, areas, joints), which the writer refused on the next command's save
+                // (define_rebar_size on 00-base and the run copy, rerun 2026-12-15).
+                var snapshots = new Stack<(string Copy, string? FileText, List<string> Unsaved, string Stamp)?>();
+                ctx.Snapshotting = () =>
+                {
+                    if (!started || engine.Model.OpenedFrom is null) { snapshots.Push(null); return; }
+                    if (reloadBeforeNext) { reloadBeforeNext = false; Reload(); }
+                    var copy = work + ".snapshot" + snapshots.Count;
+                    File.Copy(work, copy, true);
+                    snapshots.Push((copy, fileText, [.. unsaved], engine.Model.OpenedFrom.Stamp));
+                };
+                ctx.PutBack = () =>
+                {
+                    if (snapshots.Count == 0 || snapshots.Pop() is not { } s) return;
+                    File.Copy(s.Copy, work, true);
+                    File.Delete(s.Copy);
+                    if (engine.Model.OpenedFrom is { } o && string.Equals(o.Path, Path.GetFullPath(work), StringComparison.OrdinalIgnoreCase)) { o.WrittenUtc = File.GetLastWriteTimeUtc(work); o.Stamp = s.Stamp; }
+                    reloadBeforeNext = false;
+                    fileText = s.FileText; unsaved.Clear(); unsaved.AddRange(s.Unsaved);
+                    lastText = Text(); lastOther = Other();
+                };
                 ctx.AfterTool = (name, tool) =>
                 {
                     if (name == "new_model" && !started) { started = true; Reload(); Row(name, "run copy", "the run copy read in place of a new model"); return; }
