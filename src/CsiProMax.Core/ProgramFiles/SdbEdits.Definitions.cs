@@ -98,6 +98,14 @@ public sealed partial class SdbEdits
         RebuildPlanLines(cs, auto);
     }
 
+    /// <summary>Sets a grid system's bubble size, the BubbleSize field of its record that the Grid Lines table gives on the
+    /// system's first line (sap-vars v131: 3.25); nothing else in the system depends on it.</summary>
+    public void SetGridBubbleSize(string system, double size)
+    {
+        if (!double.IsFinite(size) || size <= 0) throw new InvalidDataException($"A grid bubble size is a number above 0, not {N(size)}.");
+        SetDouble(GridSystem(system).Field("BubbleSize")!, size);
+    }
+
     /// <summary>Deletes an X or Y grid line, as SAP2000 26.3's Grids form does (sap-cmd C06, 2026-12-06: X line A at 0,
     /// the first of two, deleted on the pile model): the line goes, the system's count of lines on that axis goes down,
     /// and the plan lines and X/Y developed elevations are built again from the lines left exactly as
