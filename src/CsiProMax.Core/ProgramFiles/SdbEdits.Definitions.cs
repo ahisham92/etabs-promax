@@ -310,7 +310,11 @@ public sealed partial class SdbEdits
         var list = List("LinkProperties", create: true);
         if (list.Any(l => l.Field("Name")?.Text.Equals(name, StringComparison.OrdinalIgnoreCase) == true))
             throw new InvalidDataException($"The model already has a link property {name}.");
-        var template = list.LastOrDefault(l => Is(l, "NLLINKPROPARRAY", 5) && l.Field("Nonlinear")!.Items!.All(n => n.Number == 0)) ?? LinkTemplate();
+        // The template is a plain linear link: type byte 1 and no nonlinear flag (the layout's "Fixed" list). A damper or
+        // rubber isolator keeps its nonlinear stiffness and list of 30 there, which a copy would carry over (P15a: CPM-SLDMP's
+        // 50000 and 300 came into a linear CPM-SLLIN built after it).
+        var template = list.LastOrDefault(l => Is(l, "NLLINKPROPARRAY", 5) && l.Field("Nonlinear")!.Items!.All(n => n.Number == 0)
+            && l.Field("Fixed")!.Items!.All(n => n.Number == 0) && Written(l.Items![3]) is { Length: > 0 } t0 && t0[0] == 1) ?? LinkTemplate();
         var link = Clone(template);
         SetText(link.Field("Name")!, name);
         SetText(link.Field("Guid")!, "");
@@ -390,6 +394,63 @@ public sealed partial class SdbEdits
         }
         list.Add(link);
         Recount("LinkProperties");
+    }
+
+    /// <summary>Changes a link property in place, as the Link/Support Property Data form does (P15a to P15b, pile P01,
+    /// 2026-12-15: CPM-SLLIN U1 stiffness 1000 to 2000 and mass 0.5 to 0.7, CPM-SLRUB U1 100000 to 150000, CPM-SLDMP U1
+    /// damping 300 to 400): only the bytes of the values changed move, and the link keeps its place, name, GUID, notes
+    /// and colour. The record is built twice the way <see cref="AddLinearLink"/> builds a new one, from the old values and
+    /// the new; the bytes in which the two builds differ are the change, and only those are written over the file's
+    /// record, as P15b shows.</summary>
+    public void ChangeLinkProperty(string name, Action<SdbEdits, string> asWas, Action<SdbEdits, string> asNow)
+    {
+        Unlocked();
+        var list = List("LinkProperties");
+        var place = list.FindIndex(l => l.Field("Name")?.Text == name);
+        if (place < 0) throw new InvalidDataException($"The file has no link property {name}.");
+        var old = list[place];
+        const string was = "\u0001was", now = "\u0001now";
+        asWas(this, was);
+        asNow(this, now);
+        var built = list.First(l => l.Field("Name")?.Text == was);
+        var fresh = list.First(l => l.Field("Name")?.Text == now);
+        list.Remove(built);
+        list.Remove(fresh);
+        Recount("LinkProperties");
+        foreach (var v in new[] { built, fresh })
+        {
+            SetText(v.Field("Name")!, name);
+            SetText(v.Field("Guid")!, old.Field("Guid")!.Text);
+            SetText(v.Field("Notes")!, old.Field("Notes")!.Text);
+            v.Field("Color")!.Number = old.Field("Color")!.Number;
+        }
+        static byte[] Bytes(Value v) { using var ms = new MemoryStream(); RecordReader.Write(v, ms); return ms.ToArray(); }
+        // A link property made by table import has 01 01 00000000 00 73 bytes from its end; once SAP2000 changes
+        // it, those 7 bytes are 00 00 (P15a to P15b, all three links, 2026-12-15). Every changed record takes the short form.
+        static byte[] Changed(byte[] b)
+        {
+            ReadOnlySpan<byte> made = [1, 1, 0, 0, 0, 0, 0];
+            var at = b.Length - 73;
+            if (at < 0 || !b.AsSpan(at, 7).SequenceEqual(made)) return b;
+            return [.. b.AsSpan(0, at), 0, 0, .. b.AsSpan(at + 7)];
+        }
+        var (bw, bn, bo) = (Changed(Bytes(built)), Changed(Bytes(fresh)), Changed(Bytes(old)));
+        if (bw.Length != bo.Length || bn.Length != bo.Length)
+            throw Refused($"a change to link property {name}: its record is not of the length the writer builds ({bo.Length} bytes, built {bw.Length})");
+        // Only the bytes the change moves are written over the file's record; every other byte stays the file's (P15b:
+        // a damper made through the tables keeps 0 where one made in the window has 1 in its list of 30).
+        var patched = (byte[])bo.Clone();
+        for (var i = 0; i < bo.Length; i++) if (bw[i] != bn[i]) patched[i] = bn[i];
+        var changed = Model.Layouts.ReadRecord(patched, Model.Version);
+        // A damper made by table import with FLDamper=Yes keeps 0 at [12] of its list of 30 (P15a shows it as Yes); once
+        // SAP2000 changes it, [12] is 2 like a damper made in the window (P15b CPM-SLDMP, 2026-12-15).
+        if (Written(changed.Items![3])[0] == 2 && BitConverter.ToDouble(Written(changed.Items[6]), LinkB30At + 8 * 12) == 0)
+        {
+            var b = Written(changed.Items[6]).ToArray();
+            BitConverter.TryWriteBytes(b.AsSpan(LinkB30At + 8 * 12), 2.0);
+            changed.Items[6].Bytes = b;
+        }
+        list[place] = changed;
     }
 
     /// <summary>True for a link record whose bytes other than name, stiffness, damping, DOFs used and colour are those of
