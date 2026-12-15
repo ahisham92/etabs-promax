@@ -312,6 +312,47 @@ static class HandModelTests
             Check(Error(m, "define_grid_system", """{"name":"G5","type":"Cylindrical","grids":[{"label":"A","direction":"X","coordinate":0}]}""").Contains("R or T"), "X lines refused in a cylindrical system");
             Check(Error(m, "define_grid_system", """{"name":"G4","type":"Cartesian"}""").Contains("keeps its type"), "a system keeps its type");
         });
+        yield return ("hand model: Edit > Modify/Show Grid System is ETABS 23.2's Grid System Data (as pictured on Ahmed's PC, 2026-11-27) and reads back what it wrote: origin, story range, bubble size, reference points and planes (Ahmed 2026-12-15)", () =>
+        {
+            var m = Grid();
+            var g1 = m.Model.GridSystem;
+            var baseName = m.Model.Stories[0].Name;
+            // What the form's OK sends for the first system: the settings through define_grid_system, the lines through define_grids.
+            Ok(m, "define_grid_system", $$"""{"name":"{{g1}}","origin_x":10,"origin_y":5,"rotation":30,"top_story":"L1","bottom_story":"{{baseName}}","reference_points":[{"x":1,"y":2,"visible":false}],"reference_planes":[{"z":5,"label":"CPM-PL","visible":true}]}""");
+            Ok(m, "define_grids", $$"""{"system_name":"{{g1}}","bubble_size":1.5,"grids":[{"label":"A","direction":"X","coordinate":0},{"label":"B","direction":"X","coordinate":6},{"label":"1","direction":"Y","coordinate":0,"visible":false,"bubble":"End"}]}""");
+            var data = Ok(m, "model_definitions", "{}")["result"]!["grid_system_data"]!.AsArray();
+            var s = data.Single(x => x!["name"]!.GetValue<string>() == g1)!;
+            Equal(10.0, s["origin_x"]!.GetValue<double>(), "Global X read back");
+            Equal(5.0, s["origin_y"]!.GetValue<double>(), "Global Y read back");
+            Equal(30.0, s["rotation"]!.GetValue<double>(), "Rotation read back");
+            Equal(1.5, s["bubble_size"]!.GetValue<double>(), "Bubble Size read back");
+            Equal("L1", s["top_story"]!.GetValue<string>(), "Top Story read back");
+            Equal(baseName, s["bottom_story"]!.GetValue<string>(), "Bottom Story read back");
+            Check(s["reference_points"]!.AsArray().Single()!["visible"]!.GetValue<bool>() == false && s["reference_points"]!.AsArray().Single()!["y"]!.GetValue<double>() == 2, "Reference Points read back");
+            Equal("CPM-PL", s["reference_planes"]!.AsArray().Single()!["label"]!.GetValue<string>(), "Reference Planes read back");
+            var lines = Ok(m, "model_definitions", "{}")["result"]!["grids"]!.AsArray().Where(g => g!["system"]!.GetValue<string>() == g1).ToList();
+            Equal("A:X:0:true,B:X:6:true,1:Y:0:false", string.Join(",", lines.Select(g => $"{g!["label"]}:{g["direction"]}:{g["coordinate"]}:{g["visible"]}")), "the lines read back");
+            // Default - All Stories: both left out.
+            Ok(m, "define_grid_system", $$"""{"name":"{{g1}}","top_story":null,"bottom_story":null}""");
+            Check(Ok(m, "model_definitions", "{}")["result"]!["grid_system_data"]!.AsArray().Single(x => x!["name"]!.GetValue<string>() == g1)!["top_story"] is null, "Default - All Stories read back");
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            var at = html.IndexOf("function etGridData(", StringComparison.Ordinal);
+            Check(at > 0 && html.Contains("if (program === \"etabs\" && !cyl) return etGridData(defs, sys, first, mine);", StringComparison.Ordinal), "Edit's Modify/Show Grid System does not open ETABS's Grid System Data");
+            var form = html[at..html.IndexOf("\n}\n", at, StringComparison.Ordinal)];
+            var order = new[] { "<legend>Grid System Name</legend>", "<legend>System Origin</legend>", "Global X", "Global Y", "<span>Rotation</span>", "<span>deg</span>", "<legend>Story Range Option</legend>", ">Default - All Stories</label>", ">User Specified</label>",
+                "Top Story", "Bottom Story", "<legend>Click to Modify/Show:</legend>", "Reference Points...</button>", "Reference Planes...</button>", "<legend>Options</legend>", "Bubble Size", "Grid Color", "id=\"gPic\"",
+                "<legend>Rectangular Grids</legend>", "Display Grid Data as Ordinates", "Display Grid Data as Spacing", "Quick Start New Rectangular Grids...</button>",
+                "<legend>General Grids</legend>", "<th>Grid ID</th><th>X1 (${ul})</th><th>Y1 (${ul})</th><th>X2 (${ul})</th><th>Y2 (${ul})</th><th>Visible</th><th>Bubble Loc</th>", ">Add</button>", ">Delete</button>", ">Sort by ID</button>" };
+            var last = -1;
+            foreach (var item in order)
+            {
+                var i = form.IndexOf(item, last + 1, StringComparison.Ordinal);
+                Check(i > last, "Grid System Data: " + item + (form.Contains(item, StringComparison.Ordinal) ? " is out of ETABS's order" : " is missing"));
+                last = i;
+            }
+            foreach (var part in new[] { "nmRefPoints(g, u)", "nmRefPlanes(g, u)", "nmQuickGrids(g, u, refill)", "hmRun(\"define_grid_system\", {name: sys, ...more}, true)", "hmRun(first ? \"define_grids\" : \"define_grid_system\"", "b.style.visibility = asSpacing() ? \"hidden\" : \"\"" })
+                Check(form.Contains(part, StringComparison.Ordinal), "Grid System Data lacks " + part);
+        });
 
         yield return ("hand model: materials and sections are added, changed, renamed and deleted the way SAP2000's forms do", () =>
         {

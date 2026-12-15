@@ -96,6 +96,9 @@ public static class HandTools
             ["grid_system"] = new JsonObject { ["name"] = m.GridSystem, ["bubble_size"] = StoryGridOptions.BubbleSize(m) },
             // Every grid system by name, the first one first (Edit Stories and Grid Systems lists them, E4/E7 2026-12-14).
             ["grid_systems"] = new JsonArray(new[] { m.GridSystem }.Concat(m.MoreGridSystems.Select(g => g.Name)).Select(n => (JsonNode)JsonValue.Create(n)!).ToArray()),
+            // Each grid system as Edit > Edit Stories and Grid Systems > Modify/Show Grid System shows it (Grid System Data:
+            // System Origin, Story Range Option, Bubble Size, Reference Points and Planes; Ahmed 2026-12-15, every form identical).
+            ["grid_system_data"] = new JsonArray(new[] { (Name: m.GridSystem, Extra: m.GridSystemExtra) }.Concat(m.MoreGridSystems.Select(g => (g.Name, g.Extra))).Select(s => (JsonNode)GridSystemData(m, s.Name, s.Extra, s.Name == m.GridSystem)).ToArray()),
             ["work_planes"] = new JsonArray((m.WorkPlanes ?? []).Select(w => (JsonNode)new JsonObject
             {
                 ["name"] = w.Name, ["points"] = new JsonArray(w.Points.Select(p => (JsonNode)new JsonArray(p.Select(v => (JsonNode)v).ToArray())).ToArray()),
@@ -291,6 +294,22 @@ public static class HandTools
     }
 
     private static bool IsFirstSystem(StructuralModel m, GridLine g) => string.IsNullOrEmpty(g.System) || g.System == m.GridSystem;
+
+    // One grid system's GRIDSYSTEM words and its reference points and planes, in the model's length (define_grid_system's
+    // own words, so the form writes back what it read). The first system's reference geometry may carry no system name.
+    private static JsonObject GridSystemData(StructuralModel m, string name, List<string> extra, bool first)
+    {
+        double Word(string key) => E2kText.TryNumber(StoryGridOptions.Get(extra, key), out var v) ? v : 0;
+        bool Mine(string? system) => system == name || (first && string.IsNullOrEmpty(system));
+        return new JsonObject
+        {
+            ["name"] = name, ["type"] = StoryGridOptions.Get(extra, "TYPE") ?? "CARTESIAN",
+            ["origin_x"] = Word("UX"), ["origin_y"] = Word("UY"), ["rotation"] = Word("RZ"), ["bubble_size"] = Word("BUBBLESIZE"),
+            ["top_story"] = StoryGridOptions.Get(extra, "TOPSTORY"), ["bottom_story"] = StoryGridOptions.Get(extra, "BOTTOMSTORY"),
+            ["reference_points"] = new JsonArray((m.ReferencePoints ?? []).Where(r => Mine(r.System)).Select(r => (JsonNode)new JsonObject { ["x"] = r.X, ["y"] = r.Y, ["visible"] = r.Visible }).ToArray()),
+            ["reference_planes"] = new JsonArray((m.ReferencePlanes ?? []).Where(r => Mine(r.System)).Select(r => (JsonNode)new JsonObject { ["z"] = r.Z, ["label"] = r.Label, ["visible"] = r.Visible }).ToArray()),
+        };
+    }
 
     /// <summary>A grid system as Define > Grid System Data holds it (forms thread 2026-12-14; ETABS's E4 save: G2 new at
     /// 10000,5000 mm turned 30 degrees, G3 a copy of G1, G1 with a reference plane, a point and a story range). Its

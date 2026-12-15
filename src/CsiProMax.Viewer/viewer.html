@@ -548,7 +548,7 @@ footer select{font-size:11.5px}
     </div>
   </div>
 </main>
-<footer><span id="vname"></span><span id="hint">Ready</span><span id="sel"></span><span id="coords"></span><span id="similarWrap" hidden><select id="similar" title="Draw and select in a plan view on one story, on all stories, or on the story and its similar stories" style="height:19px;padding:0 2px"><option value="one">One Story</option><option value="all">All Stories</option><option value="similar">Similar Stories</option></select></span><select id="csys" title="Coordinate system" style="height:19px;padding:0 2px"><option>Global</option></select><span id="wpWrap" hidden style="margin-left:4px"><select id="wpMode" title="Drawing plane: World, or a work plane to draw on in the 3-D view (Define > Engine Extras > Work Planes)" style="height:19px;padding:0 2px"></select></span><select id="unitsSap" hidden title="Units" style="height:19px;padding:0 2px"></select><button id="units" title="Units"></button><button id="fbFilter" disabled title="Filter: the selected objects by kind (Check All / Check None)"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M1.5 2h13l-5 6v5l-3 1.5V8z" fill="currentColor"/></svg><b id="fbN">0</b></button></footer>
+<footer><span id="vname"></span><span id="hint">Ready</span><span id="sel"></span><span id="coords"></span><span id="similarWrap" hidden><select id="similar" title="Draw and select in a plan view on one story, on all stories, or on the story and its similar stories" style="height:19px;padding:0 2px"><option value="one">One Story</option><option value="all">All Stories</option><option value="similar">Similar Stories</option></select></span><select id="csys" title="Coordinate system" style="height:19px;padding:0 2px"><option>Global</option></select><span id="wpWrap" hidden style="margin-left:4px"><select id="wpMode" title="Drawing plane: World, or a work plane to draw on in the 3-D view (Engine Commands (Ctrl+Alt+E) > Work Planes)" style="height:19px;padding:0 2px"></select></span><select id="unitsSap" hidden title="Units" style="height:19px;padding:0 2px"></select><button id="units" title="Units"></button><button id="fbFilter" disabled title="Filter: the selected objects by kind (Check All / Check None)"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M1.5 2h13l-5 6v5l-3 1.5V8z" fill="currentColor"/></svg><b id="fbN">0</b></button></footer>
 <div id="rubber"></div><div id="tip"></div><div id="dockHint"></div>
 <script id="pack" type="application/json"></script>
 <script>
@@ -5224,7 +5224,7 @@ const dialogs = {
       [["Select", d => { const want = new Set([...d.querySelectorAll("[data-k]:checked")].map(x => x.dataset.k)), p = panes[active]; for (const o of frames.concat(areas)) if (want.has(o.kind) && (!p || !p.vis || p.vis[o.id])) sel.add(o.id); selChanged(); }], ["Close"]], {width: 260});
   },
   keys() {
-    dialog("Mouse and Keys", `<table class="list">${[["Left click", "Select or unselect an object"], ["Left drag, left to right", "Select what lies inside the box"], ["Left drag, right to left", "Select what the box touches"], ["Right drag", "Turn the 3-D view (pans plan and elevation)"], ["Middle drag", "Pan"], ["Shift + middle drag", "Turn the 3-D view"], ["Wheel", "Zoom about the pointer"], ["Double middle click", "Restore full view"], ["Click a joint or support", "Select or unselect the joint"], ["Double click or right click an object or joint", "Its information: geometry, assignments, loads, results, design"], ["Shift + right click", "Menu for the object"], ["Right click on empty space", "Menu for the window"], ["Filter button", "Keep only some kinds of the selected objects"], ["F3", "Restore full view"], ["F4 / F6 / F8", "Undeformed / deformed shape / frame forces"], ["Page Up / Page Down", "Story up or down in plan"], ["Ctrl+T", "Tables"], ["Ctrl+A / Esc", "Select all / clear selection"]].map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join("")}</table>`, [["Close"]], {width: 460});
+    dialog("Mouse and Keys", `<table class="list">${[["Left click", "Select or unselect an object"], ["Left drag, left to right", "Select what lies inside the box"], ["Left drag, right to left", "Select what the box touches"], ["Right drag", "Turn the 3-D view (pans plan and elevation)"], ["Middle drag", "Pan"], ["Shift + middle drag", "Turn the 3-D view"], ["Wheel", "Zoom about the pointer"], ["Double middle click", "Restore full view"], ["Click a joint or support", "Select or unselect the joint"], ["Double click or right click an object or joint", "Its information: geometry, assignments, loads, results, design"], ["Shift + right click", "Menu for the object"], ["Right click on empty space", "Menu for the window"], ["Filter button", "Keep only some kinds of the selected objects"], ["F3", "Restore full view"], ["F4 / F6 / F8", "Undeformed / deformed shape / frame forces"], ["Page Up / Page Down", "Story up or down in plan"], ["Ctrl+T", "Tables"], ["Ctrl+A / Esc", "Select all / clear selection"], ...(window.cpmLive && program === "etabs" ? [["Ctrl+Alt+E", "Engine Commands: the Engine's own items, which the program's menus have not got"]] : [])].map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join("")}</table>`, [["Close"]], {width: 460});
   },
   designSummary() {
     const man = (P && P.manifest) || {}, md = man.design || {}, notRun = md.not_run || [];
@@ -7219,7 +7219,7 @@ function modelerMenus(m) {
     only(ES, ["Draw Braces (click bottom and top)", "d:brace"]), ["Draw Joints (click a point)", "d:joint"], 0, only(["etabs", "safe"], ["Design Strips...", "m:ex:strips"]), ["Tendons...", "m:ex:tendons"], only(["etabs", "safe"], ["Slab Rebar...", "m:ex:slabrebar"]), 0, ["Snap and Story Options...", "m:drawHelp"]];
   if (etnOn()) m.Draw = etnDrawMenu();
   if (program === "sap2000") m.Draw = sapDrawMenu();
-  // ETABS 23.2's Detailing menu, item for item (etqDetailingMenu); the Engine's schedules under Engine Extras.
+  // ETABS 23.2's Detailing menu, item for item (etqDetailingMenu); the Engine's schedules in Engine Commands.
   if (etnOn()) m.Detailing = etqDetailingMenu();
   if (etnOn()) m.Select = etsSelectMenu();
   if (etnOn()) m.View = etvViewMenu();
@@ -7247,11 +7247,12 @@ function modelerMenus(m) {
     of.forEach((f, i) => { const it = [f.item, "m:oform:" + i]; if (!f.group) return items.push(it); let g = groups.find(x => x[0] === f.group); if (!g) groups.push(g = [f.group, []]); g[1].push(it); });
     m.Options = [...groups, ...items, 0, ...(m.Options || [])];
   }
-  // ETABS 23.2's own Options menu; the Engine's view options under Engine Extras.
+  // ETABS 23.2's own Options menu; the Engine's view options in Engine Commands (Ctrl+Alt+E).
   if (etnOn()) m.Options = etoOptionsMenu(viewerMenus().Options);
   if (program === "safe") m.Tools = [...(m.Tools || []), 0, ["SAFE Definition Tables...", "m:sf:"]];
-  // ETABS: its own Design menu item for item (etgDesignMenu); the Engine's design-result windows under Engine Extras.
-  if (etnOn()) { const seen = (m.Design || []).filter(x => x && x[1] !== "eng:design"); m.Design = [...etgDesignMenu(), ...(seen.length ? [0, ["Engine Extras", seen]] : [])];
+  // ETABS: its own Design menu item for item (etgDesignMenu); the Engine's design-result windows are in Engine Commands
+  // (Ctrl+Alt+E, etnCommands), as ETABS has no Engine Extras menu (Ahmed 2026-12-15).
+  if (etnOn()) { const seen = (m.Design || []).filter(x => x && x[1] !== "eng:design"); m.Design = [...etgDesignMenu(), ...etnStash("Design", seen)];
     m.Tools = etgToolsMenu((m.Tools || []).filter(Boolean)); }
   else if (fm.designs.length) m.Design = [...fm.designs.map(d => [d.name, [["View/Revise Preferences...", "m:pref:" + d.design], ...(d.design === "shear_wall" ? (d.overwrites || []).map(t => [/Spandrel/.test(t) ? "View/Revise Spandrel Overwrites..." : "View/Revise Pier Overwrites...", "m:dt:" + t]) : (d.overwrites || []).length ? [["View/Revise Overwrites...", "m:over:" + d.design, "", !hmSelected(d.design === "slab" ? "a" : "f").length]] : []), ...(window.cpmLive ? [["Start Design/Check...", "eng:design"]] : [])]]), 0, ...(m.Design || [])];
   return m;
@@ -7648,13 +7649,13 @@ async function etgAct(s) {
 }
 // ---- ETABS 23.2's Tools menu (field/reference-forms/etabs/Tools): Set as active instance for API, Add/Show Plugins
 // (External Plugin Data) and one item per plug-in. The plug-in list is the program's setting, not the model's: kept in
-// this browser (localStorage "cpm-etabs-plugins"). The Engine's own tools stay under Engine Extras. ----
+// this browser (localStorage "cpm-etabs-plugins"). The Engine's own tools are in Engine Commands (Ctrl+Alt+E). ----
 const etgPlugLoad = () => { try { return JSON.parse(localStorage.getItem("cpm-etabs-plugins") || "[]"); } catch (e) { return []; } };
 const etgPlugSave = list => { try { localStorage.setItem("cpm-etabs-plugins", JSON.stringify(list)); } catch (e) { /* private window */ } };
 function etgToolsMenu(base) {
   const plugs = etgPlugLoad();
   return [[`Set as active instance for API (Process ID: ${window.cpmPid || 0})`, "m:etg:api:"], 0, ["Add/Show Plugins...", "m:etg:plugins:"],
-    ...(plugs.length ? [0, ...plugs.map((p, i) => [p.menu || p.name, "m:etg:plugin:" + i])] : []), ...((base || []).length ? [0, ["Engine Extras", base]] : [])];
+    ...(plugs.length ? [0, ...plugs.map((p, i) => [p.menu || p.name, "m:etg:plugin:" + i])] : []), ...etnStash("Tools", base || [])];
 }
 function etgPlugins() {
   let list = etgPlugLoad().map(p => ({...p})), at = list.length ? 0 : -1, picked = false;
@@ -7926,9 +7927,10 @@ function hmDefineMenu() {
     ["Auto Construction Sequence Case...", "m:etdSeq"], ["Walking Vibrations...", "m:etdWalk"], ["Floor Vibrations...", [["Excitation Sets...", "m:etdExSets"]]], ["Performance Checks...", "m:etdPerf", "", true], 0,
     ["Table Named Sets...", "m:etdTableSets"], ["Named Assignment Sets", [["Frame Modifiers...", "m:etdFMod"], ["Shell Modifiers...", "m:etdShMod"], ["Frame Releases...", "m:etdFRel"]]], 0,
     // Floor Openings and Slab Line Releases are ETABS's Assign > Shell forms, Frame Release Definitions its Named
-    // Assignment Sets > Frame Releases: they left Engine Extras when those landed.
-    ["Engine Extras", [["Tendon Sections...", "m:ex:tendonsections"], ["Frame Section Rebar (Modify/Show Rebar)...", "m:frameRebar"], ["Hyperstatic Load Cases...", "m:ex:hyperstatic"],
-      ["Punching Shear Overwrites...", "m:ex:punching"], 0, ["Work Planes...", "m:workPlanes"]]]];
+    // Assignment Sets > Frame Releases. The Engine's own Define items below are in Engine Commands (Ctrl+Alt+E,
+    // etnCommands), not in the menu: ETABS has no Engine Extras (Ahmed 2026-12-15).
+    ...etnStash("Define", [["Tendon Sections...", "m:ex:tendonsections"], ["Frame Section Rebar (Modify/Show Rebar)...", "m:frameRebar"], ["Hyperstatic Load Cases...", "m:ex:hyperstatic"],
+      ["Punching Shear Overwrites...", "m:ex:punching"], 0, ["Work Planes...", "m:workPlanes"]])];
 }
 // ---- SAFE forms (Ahmed 2026-11-27: every SAFE form identical to SAFE 23's, every option working) ----
 // Each SAFE form of the Engine's SAFE menus, with SAFE's own tables behind it ("SAFE | <table>", by the names SAFE's own
@@ -8526,8 +8528,9 @@ function etnAnalyzeMenu(fm) {
     // Geometry stays greyed until the picture of its form (asked of the capture thread) shows what it holds.
     ["Modify Undeformed Geometry...", "m:etn:geometry", "", true], 0,
     ["Show Analysis Messages...", "m:etn:messages", "", !ran], ["Last Analysis Run Log...", "m:etn:log", "", !ran], 0,
-    [locked ? "Unlock Model" : "Lock Model", "m:etn:lock"], 0,
-    ["Engine Extras", [["Show the Last Check's Marks", "instMarks", "", !inst.answer], ["What the check looks for", "instHelp"], 0, ["Run Analysis and Design...", "eng:runDesign"], ["Show Results from a Review Pack (.cpmx)...", "eng:import"]]]].filter(x => x !== null);
+    [locked ? "Unlock Model" : "Lock Model", "m:etn:lock"],
+    // The Engine's own Analyze items are in Engine Commands (Ctrl+Alt+E), not in ETABS's menu (Ahmed 2026-12-15).
+    ...etnStash("Analyze", [["Show the Last Check's Marks", "instMarks", "", !inst.answer], ["What the check looks for", "instHelp"], 0, ["Run Analysis and Design...", "eng:runDesign"], ["Show Results from a Review Pack (.cpmx)...", "eng:import"]])].filter(x => x !== null);
 }
 function etnAct(a) {
   if (a === "snapOnly") { hm.snapOnly = !hm.snapOnly; return hmSay(hm.snapOnly ? "Draw Using Snap Only is on: a click away from a grid crossing, joint or grid line draws nothing." : "Draw Using Snap Only is off."); }
@@ -8717,25 +8720,55 @@ function etnMessages() {
   return d;
 }
 // ETABS 23.2's Draw menu in its order and words (pictures "00 Draw menu", "01 Draw Floor-Wall submenu", "02 Draw
-// Beam-Column-Brace submenu"). Draw Section Cut is greyed until there are results, as ETABS greys it. Design strips,
-// tendons and slab rebar are not in ETABS's Draw menu: they are the Engine's, under Engine Extras. Links, dimension
-// lines, reference points and planes, developed elevations, wall stacks and cladding go into the model through
-// EtabsObjectTools (Ahmed 2026-12-04); Working Planes... opens the work planes (Define > Engine Extras > Work Planes).
+// Beam-Column-Brace submenu", and ETABS 23.2 Ultimate's "draw-menu-ultimate" and "draw-floor-wall-submenu", Ahmed's PC
+// 2026-12-14). Draw Section Cut is greyed until there are results, as ETABS greys it. Ultimate's Draw Tendons, Draw Slab
+// Rebar and Draw Design Strips open the Engine's tendon, slab rebar and design strip forms; Draw Slab Panels, Draw
+// Support Lines and the two strain gauges have nothing in the Engine yet, so they are greyed. Links, dimension lines,
+// reference points and planes, developed elevations, wall stacks and cladding go into the model through
+// EtabsObjectTools (Ahmed 2026-12-04); Working Planes... opens the work planes. Draw Circular Floors, the Engine's own,
+// is in Engine Commands (Ctrl+Alt+E): ETABS has no Engine Extras menu (Ahmed 2026-12-15).
 function etnDrawMenu() {
   const any = sel.size > 0;
+  etnStash("Draw", [["Draw Circular Floors (centre, then edge)", "d:circ"]]);
   return [["Select Object", "t:select", "Esc"], ["Reshape Object", "d:reshape"], 0,
     ["Draw Joint Objects", "d:joint"],
     ["Draw Beam/Column/Brace Objects", [["Draw Beam/Column/Brace (Plan, Elev, 3D)", "d:beam"], ["Quick Draw Beams/Columns (Plan, Elev, 3D)", "d:qbeam"], ["Quick Draw Columns (Plan, 3D)", "d:column"], ["Quick Draw Secondary Beams (Plan, 3D)", "d:qsec"], ["Quick Draw Braces (Plan, Elev, 3D)", "d:qbrace"]]],
-    ["Draw Floor/Wall Objects", [["Draw Floor/Wall (Plan, Elev, 3D)", "d:floor"], ["Draw Rectangular Floor/Wall (Plan, Elev)", "d:rect"], ["Quick Draw Floor/Wall (Plan, Elev, 3D)", "d:qfloor"], ["Quick Draw Area Around Point (Plan)", "d:qarea"], ["Draw Walls (Plan)", "d:wall"], ["Quick Draw Walls (Plan)", "d:qwall"], ["Draw Wall Openings (Plan, Elev, 3D)", "d:wopen"], 0, ["Import User Mesh as Shell Object...", "m:umesh"]]], 0,
-    ["Draw Links", "d:link"], 0,
+    ["Draw Floor/Wall Objects", [["Draw Floor/Wall (Plan, Elev, 3D)", "d:floor"], ["Draw Rectangular Floor/Wall (Plan, Elev)", "d:rect"], ["Quick Draw Floor/Wall (Plan, Elev, 3D)", "d:qfloor"], ["Quick Draw Area Around Point (Plan)", "d:qarea"], ["Import User Mesh as Shell Object...", "m:umesh"], ["Draw Walls (Plan)", "d:wall"], ["Quick Draw Walls (Plan)", "d:qwall"], ["Draw Wall Openings (Plan, Elev, 3D)", "d:wopen"]]], 0,
+    ["Draw Links", "d:link"], ["Draw Tendons", "m:ex:tendons"], ["Draw Slab Rebar", "m:ex:slabrebar"], ["Draw Slab Panels", "m:etn:slabPanels", "", true], ["Draw Support Lines", "m:etn:supportLines", "", true], ["Draw Design Strips", "m:ex:strips"], 0,
     ["Draw Grids", "d:grid"], ["Draw Dimension Lines", "d:dim"], ["Draw Reference Points", "d:refpt"], ["Draw Reference Planes", "d:refpl"], 0,
     ["Draw Section Cut...", "m:st:cut", "", !engine.res], 0,
     ["Draw Developed Elevation Definition...", "m:edx:devel"], 0,
-    ["Draw Wall Stacks (Plan, Elev, 3D)...", "m:edx:stack"], ["Auto Draw Cladding...", "m:edx:clad"], 0,
+    ["Draw Wall Stacks (Plan, Elev, 3D)...", "m:edx:stack"], ["Auto Draw Cladding...", "m:edx:clad"], ["Draw Line Strain Gauge", "m:etn:lineGauge", "", true], ["Draw Quad Strain Gauge", "m:etn:quadGauge", "", true], 0,
     ["Snap Options...", "m:snapOpts"], ["Draw Using Snap Only", "m:etn:snapOnly"], 0,
-    ["Working Planes...", "m:etwp"], 0,
-    ["Engine Extras", [["Draw Circular Floors (centre, then edge)", "d:circ"], 0, ["Design Strips...", "m:ex:strips"], ["Tendons...", "m:ex:tendons"], ["Slab Rebar...", "m:ex:slabrebar"]]]];
+    ["Working Planes...", "m:etwp"]];
 }
+// ---- Engine Commands (Ctrl+Alt+E): the Engine's own items that ETABS's menus have not got. ETABS has no "Engine
+// Extras" menu (Ahmed 2026-12-15: every menu identical), so each ETABS menu builder hands its Engine-only items to
+// etnStash instead of showing them (File: Model for ETABS, review pack results, SAP2000 .s2k; Define: tendon sections,
+// frame section rebar, hyperstatic cases, punching shear overwrites, work planes; Draw: circular floors; Analyze: the
+// instability check's marks and help, Run Analysis and Design, review pack results; Design: the design-result windows;
+// Detailing: the schedules; Options: the Engine's view options; Tools: the Engine's tools). This small plain list opens
+// them; nothing of it is in the menu bar. Ctrl+Shift+E stays ETABS's File > Close. ----
+// Kept on the function itself, so a menu built before this line of the page has run still has somewhere to put them.
+function etnStash(menu, items) { (etnStash.items = etnStash.items || {})[menu] = items || []; return []; }
+function etnCommands() {
+  if (!window.cpmLive || !etnOn()) return;
+  menus(); // the menu builders hand etnStash the items as they stand now (greyed, ticked)
+  const rows = [], walk = (list, path) => { for (const it of list || []) { if (!it) continue; if (Array.isArray(it[1])) walk(it[1], path + it[0] + " > "); else if (it[1]) rows.push({label: path + it[0], act: it[1], off: !!it[3]}); } };
+  for (const k of ["File", "Define", "Draw", "Analyze", "Design", "Detailing", "Options", "Tools"]) { const before = rows.length; walk(forProgram({x: (etnStash.items || {})[k] || []}).x, ""); rows.splice(before, 0, ...(rows.length > before ? [{group: k}] : [])); }
+  const html = rows.map((r, i) => r.group ? `</optgroup><optgroup label="${esc(r.group)}">` : `<option value="${i}"${r.off ? " disabled" : ""}>${esc(r.label)}${ticked(r.act) ? " (on)" : ""}</option>`).join("").replace(/^<\/optgroup>/, "") + "</optgroup>";
+  const run = d => { const r = rows[+q(d, "#ecL").value]; if (!r || r.off) return false; d.close(); act(r.act); return false; };
+  const d = dialog("Engine Commands", `<select id="ecL" size="18" style="width:100%;min-width:360px">${html}</select>`, [["Run", run], ["Close"]], {width: 420});
+  q(d, "#ecL").ondblclick = () => run(d);
+  const first = q(d, "#ecL option:not([disabled])"); if (first) first.selected = true;
+  return d;
+}
+document.addEventListener("keydown", e => {
+  const ctrl = e.ctrlKey || e.metaKey;
+  if (!ctrl || !e.altKey || e.shiftKey || e.key.toLowerCase() !== "e" || (e.getModifierState && e.getModifierState("AltGraph")) || (e.target.closest && e.target.closest("input, textarea, select"))) return;
+  if (!window.cpmLive || !etnOn()) return;
+  e.preventDefault(); e.stopPropagation(); etnCommands();
+});
 // ---- SAP2000 26.3's Draw menu and its cables, tendons, links and solids (Ahmed 2026-12-04: "the modelling itself and
 // going into the csi program should be complete"). The menu is SAP2000 26.3's, item for item and in its order, from the
 // picture taken on Ahmed's PC 2026-12-04 ("SAP2000 26.3 Draw menu.png"). Draw Frame/Cable/Tendon draws a frame, cable or
@@ -9388,7 +9421,8 @@ function etqDetailingMenu() {
     ["Drawing Management", [["Drawing Sheet Setup...", "m:etq:sheet"], ["Drawing Format Properties...", "m:etq:format"], 0, ["Open Drawing Manager...", "m:etq:manager"], 0, ["Clear Drawing Manager...", "m:etq:clearManager"]]], 0,
     ["Generate/Show Beam Groups...", "m:etq:groups", "", !etq.done.beam], 0,
     ["DetailingComments and Log...", "m:etq:log", "", !any],
-    0, ["Engine Extras", detailingItems()]];
+    // The Engine's schedules are in Engine Commands (Ctrl+Alt+E), not in ETABS's menu (Ahmed 2026-12-15).
+    ...etnStash("Detailing", detailingItems())];
 }
 async function etqAct(a) {
   const [what, k] = a.split(":");
@@ -9757,8 +9791,9 @@ function etoOptionsMenu(engine) {
     ["Allow Multiple Towers", "eto:towers"], 0, ["Show Start Page at Startup", ...t("StartPage")], 0,
     ["Show Value at Cursor for Assign/Design", ...t("CursorValue")], ["Show Frame Information in Local Plane", ...t("FrameInfo")], ["Show Bounding Plane", ...t("BoundPlane")], ["Architectural Dimensioning", ...t("ArchDim")], ["Moment Diagrams on Tension Side", ...t("MomentTens")], ["Animation Sound", ...t("AniSound")], 0,
     ["Auto Save Model...", "m:eto:autosave"], ["Save User Default Settings", "eto:saveDefaults"], ["Reset User Default Settings", "eto:resetDefaults"], 0,
-    ["Customize Toolbars", "eto:customize"], ["Reset Default Toolbars", "eto:resetToolbars"], 0, ["Show Crosshairs", ...t("Crosshairs")], 0, ["Show Model Explorer", "explorer"], 0,
-    ["Engine Extras", engine || []]];
+    ["Customize Toolbars", "eto:customize"], ["Reset Default Toolbars", "eto:resetToolbars"], 0, ["Show Crosshairs", ...t("Crosshairs")], 0, ["Show Model Explorer", "explorer"],
+    // The Engine's own view options are in Engine Commands (Ctrl+Alt+E), not in ETABS's menu (Ahmed 2026-12-15).
+    ...etnStash("Options", engine || [])];
 }
 const etoGuidHidden = field => !!(typeof etoLocal !== "undefined" && etoLocal.hideGuids) && /^GUID$/i.test(String(field));
 function etoTicked(a) {
@@ -10405,7 +10440,14 @@ function eteEditMenu() {
     ["Edit Shells", [["Divide Shells...", "m:ete:divShells"], ["Merge Shells", "m:ete:mergeShells", "", !ar.length], ["Expand/Shrink Shells...", "m:ete:expand"], 0, ["Split Shell Edges", "m:ete:splitEdges", "", !ar.length], ["Remove Joints from Shells", "m:ete:removeJoints", "", !(ar.length && selJ.size)], 0, ["Chamfer Slab Corners...", "m:ete:chamfer"], 0,
       ["Explode User Mesh to Shells", "m:ete:explode", "", !ar.length], ["Merge Shells to Create User Mesh", "m:ete:userMesh", "", !ar.length], ["Remove User Mesh From Shell Object", "m:ete:removeMesh", "", !ar.length], ["Convert Current Mesh to User Mesh", "m:ete:convertMesh", "", true], 0,
       ["Reverse Wall Local 3 Axis", "m:ete:reverseWall", "", !walls.length], ["Divide Walls for Openings", "m:ete:wallOpenings", "", !walls.length], 0, ["Modify/Show Slab Edge Type...", "m:ete:edgeType", "", !ar.length], ["Modify/Show Wall Curve Type...", "m:ete:wallCurve", "", !walls.length]]], 0,
-    ["Edit Links", [["Divide Links...", "m:ete:divLinks", "", !links], ["Reverse Link Connectivity", "m:ete:revLinks", "", !links]], "", !frames.some(f => f.other === "link")], 0,
+    // ETABS 23.2 Ultimate (edit-links-reverse.jpg, Ahmed's PC 2026-12-14): Edit Links holds Reverse Link Connectivity
+    // only (Divide Links left it: edit_links refuses a divide on an ETABS model, Ehab 2026-12-07), then the Add/Edit
+    // submenus for tendons (greyed as pictured), slab rebar, slab panels, support lines and design strips. Their
+    // submenus are not pictured: slab rebar and design strips hold the Engine's own forms, slab panels and support lines
+    // have nothing in the Engine yet and are greyed.
+    ["Edit Links", [["Reverse Link Connectivity", "m:ete:revLinks", "", !links]], "", !frames.some(f => f.other === "link")], 0,
+    ["Add/Edit Tendons", [], "", true], 0, ["Add/Edit Slab Rebar", [["Slab Rebar...", "m:ex:slabrebar"]]], 0, ["Add/Edit Slab Panels", [], "", true], 0,
+    ["Add/Edit Support Lines", [], "", true], 0, ["Add/Edit Design Strips", [["Design Strips...", "m:ex:strips"]]], 0,
     ["Auto Relabel All", "m:ete:relabel"]];
 }
 function etePick(d, n, done) {
@@ -22595,6 +22637,8 @@ async function hmGrids(system) {
   const mine = (defs.grids || []).filter(g => (g.system || gs0.name) === sys), cyl = mine.some(g => g.direction === "R" || g.direction === "T");
   const asXY = g => ({...g, direction: g.direction === "R" ? "X" : g.direction === "T" ? "Y" : g.direction});
   defs.grids_of = mine.map(asXY);
+  // ETABS: a cartesian system opens ETABS 23.2's own Grid System Data (etGridData); a cylindrical one keeps this form.
+  if (program === "etabs" && !cyl) return etGridData(defs, sys, first, mine);
   const data = {X: defs.grids_of.filter(g => g.direction === "X").map(g => ({label: g.label, at: g.coordinate, visible: g.visible !== false, bubble: g.bubble || "End"})).sort((a, b) => a.at - b.at),
     Y: defs.grids_of.filter(g => g.direction === "Y").map(g => ({label: g.label, at: g.coordinate, visible: g.visible !== false, bubble: g.bubble || "Start"})).sort((a, b) => a.at - b.at)};
   let spacing = false;
@@ -22639,6 +22683,91 @@ async function hmGrids(system) {
     data.X = Array.from({length: nx}, (_, i) => ({label: letters(i), at: +(i * sx).toFixed(6), visible: true, bubble: "End"})); data.Y = Array.from({length: ny}, (_, i) => ({label: String(i + 1), at: +(i * sy).toFixed(6), visible: true, bubble: "Start"})); paint("X"); paint("Y");
   };
   paint("X"); paint("Y");
+}
+// Edit > Edit Stories and Grid Systems > Modify/Show Grid System on an ETABS model: ETABS 23.2's own Grid System Data,
+// as pictured on Ahmed's PC 2026-11-27 (Edit/Stories and Grids/Grid System Data 1 ordinates.jpg, Grid System Data 2
+// spacing user specified.jpg): Grid System Name, System Origin (length, length, deg), Story Range Option (Default - All
+// Stories, or User Specified with Top Story and Bottom Story), Click to Modify/Show: Reference Points... and Reference
+// Planes..., Options (Bubble Size in in or mm, Grid Color), the grid picture, Rectangular Grids with Quick Start New
+// Rectangular Grids... and the X and Y tables (Sort only while they show ordinates), and General Grids. The tables,
+// picture, Reference Points, Reference Planes and Quick Cartesian Grids are File > New Model's (nmGridData's), here on
+// the model's own system (Ahmed 2026-12-15: Edit uses the real form). OK writes the lines as the old form did
+// (define_grids for the first system, define_grid_system for another) and what changed of the origin, story range and
+// reference geometry through define_grid_system. The Engine has no general grid line yet, so OK refuses one.
+function etGridData(defs, sys, first, mine) {
+  const ul = hmU().l, small = /^(ft|in)$/.test(ul) ? "in" : "mm", k = (lenK[small] || 1) / (lenK[ul] || 1), u = {L: ul, S: small};
+  const sd = (defs.grid_system_data || []).find(s => s.name === sys) || {name: sys, origin_x: 0, origin_y: 0, rotation: 0, bubble_size: first ? (defs.grid_system || {}).bubble_size || 0 : 0, reference_points: [], reference_planes: []};
+  const line = dir => mine.filter(r => r.direction === dir).map(r => ({id: r.label, at: r.coordinate, visible: r.visible !== false, bubble: r.bubble || (dir === "X" ? "End" : "Start")})).sort((a, b) => a.at - b.at);
+  const g = {name: sys, x: line("X"), y: line("Y"), refPts: (sd.reference_points || []).map(r => ({x: r.x, y: r.y, vis: r.visible !== false})), refPlanes: (sd.reference_planes || []).map(r => ({z: r.z, label: r.label, vis: r.visible !== false}))};
+  const refsWas = JSON.stringify([g.refPts, g.refPlanes]), general = [];
+  // The stories top first, the base last, as Story Data lists them.
+  const stories = [...(defs.stories || []).map(s => s.name).reverse(), (defs.base || {}).name || "Base"], ranged = !!(sd.top_story || sd.bottom_story);
+  const box = (id, v) => `<input id="${id}" type="number" step="any" value="${+(v || 0)}">`;
+  const table = (key, axis) => `<fieldset style="flex:1;margin:0"><legend>${axis} Grid Data</legend><div style="display:flex;gap:10px"><div class="scroll" style="flex:1;height:150px;border:1px solid var(--line);background:var(--field)"><table class="nmt" data-ax="${key}" style="table-layout:fixed"><colgroup><col style="width:22%"><col style="width:32%"><col style="width:22%"><col style="width:24%"></colgroup><thead><tr><th>Grid ID</th><th>${axis} <span class="nmord">Ordinate</span> (${ul})</th><th>Visible</th><th>Bubble Loc</th></tr></thead><tbody></tbody></table></div>
+    <div style="display:flex;flex-direction:column;gap:6px;width:64px"><button type="button" data-add="${key}">Add</button><button type="button" data-del="${key}">Delete</button><button type="button" data-sort="${key}" style="margin-top:18px">Sort</button></div></div></fieldset>`;
+  const d = dialog("Grid System Data", `<div class="nmgs" style="display:grid;grid-template-columns:210px 220px 230px 1fr;gap:8px;align-items:stretch">
+      <div><fieldset style="margin:0 0 6px"><legend>Grid System Name</legend><input id="gN" value="${esc(sys)}" style="width:100%;box-sizing:border-box"></fieldset>
+        <fieldset style="margin:0"><legend>System Origin</legend><div style="display:grid;grid-template-columns:1fr 80px 24px;gap:4px;align-items:center"><span>Global X</span>${box("gOx", sd.origin_x)}<span>${ul}</span><span>Global Y</span>${box("gOy", sd.origin_y)}<span>${ul}</span><span>Rotation</span>${box("gOr", sd.rotation)}<span>deg</span></div></fieldset></div>
+      <fieldset style="margin:0"><legend>Story Range Option</legend><label style="display:block"><input type="radio" name="gR" value="all"${ranged ? "" : " checked"}>Default - All Stories</label><label style="display:block"><input type="radio" name="gR" value="user"${ranged ? " checked" : ""}>User Specified</label>
+        <div style="margin-left:22px"><span>Top Story</span><select id="gT" style="width:100%">${opts(stories, sd.top_story || stories[0])}</select><span>Bottom Story</span><select id="gBo" style="width:100%">${opts(stories, sd.bottom_story || stories[stories.length - 1])}</select></div></fieldset>
+      <div><fieldset style="margin:0 0 6px"><legend>Click to Modify/Show:</legend><div style="display:flex;flex-direction:column;gap:4px;align-items:center"><button type="button" id="gRp" style="width:130px">Reference Points...</button><button type="button" id="gRl" style="width:130px">Reference Planes...</button></div></fieldset>
+        <fieldset style="margin:0"><legend>Options</legend><div style="display:grid;grid-template-columns:auto 80px 20px;gap:4px;align-items:center"><span>Bubble Size</span><input id="gB" type="number" step="any" value="${sd.bubble_size > 0 ? +(sd.bubble_size * k).toFixed(6) : ""}"><span>${small}</span><span>Grid Color</span><span class="nmcol" style="width:80px"></span><span></span></div></fieldset></div>
+      <div id="gPic" style="border:1px solid var(--line);background:#fff"></div></div>
+    <fieldset style="margin-top:6px" id="gRect"><legend>Rectangular Grids</legend><div style="display:flex;gap:24px;align-items:center;margin-bottom:4px"><label><input type="radio" name="gD" value="ord" checked>Display Grid Data as Ordinates</label><label><input type="radio" name="gD" value="sp">Display Grid Data as Spacing</label>
+        <button type="button" id="gQs" style="margin-left:auto">Quick Start New Rectangular Grids...</button></div>
+      <div style="display:flex;gap:10px">${table("x", "X")}${table("y", "Y")}</div></fieldset>
+    <fieldset style="margin-top:6px"><legend>General Grids</legend><div style="display:flex;gap:10px"><div class="scroll" style="flex:1;height:120px;border:1px solid var(--line);background:var(--field)"><table class="nmt" id="gGen"><thead><tr><th>Grid ID</th><th>X1 (${ul})</th><th>Y1 (${ul})</th><th>X2 (${ul})</th><th>Y2 (${ul})</th><th>Visible</th><th>Bubble Loc</th></tr></thead><tbody></tbody></table></div>
+      <div style="display:flex;flex-direction:column;gap:6px;width:64px;padding-top:30px"><button type="button" id="gGa">Add</button><button type="button" id="gGd">Delete</button><button type="button" id="gGs" style="margin-top:18px">Sort by ID</button></div></div></fieldset>`,
+    [["OK", d => { etGridDataOk(d); return false; }], ["Cancel"]], {width: 920});
+  const rect = q(d, "#gRect"), asSpacing = () => q(d, "[name=gD]:checked").value === "sp";
+  const refill = () => { rect.querySelectorAll(".nmt").forEach(t => { const key = t.dataset.ax; t.tBodies[0].innerHTML = g[key].map((r, i) => nmGridRow(r, i, key === "x" ? "End" : "Start", asSpacing() ? (i + 1 < g[key].length ? +(g[key][i + 1].at - r.at).toFixed(6) : 0) : r.at)).join(""); });
+    d.querySelectorAll(".nmord").forEach(o => o.textContent = asSpacing() ? "Spacing" : "Ordinate");
+    // ETABS shows Sort only while the tables show ordinates (picture 2: Add and Delete alone under Spacing).
+    d.querySelectorAll("[data-sort]").forEach(b => b.style.visibility = asSpacing() ? "hidden" : "");
+    q(d, "#gPic").innerHTML = nmGridPicture(g); };
+  const paintGen = () => { q(d, "#gGen tbody").innerHTML = general.map((r, i) => `<tr data-i="${i}"${i === general.length - 1 ? ' class="sel"' : ""}><td><input data-c="id" value="${esc(r.id)}"></td>${["x1", "y1", "x2", "y2"].map(c => `<td><input data-c="${c}" type="number" step="any" value="${r[c]}"></td>`).join("")}<td><select data-c="vis">${opts(["Yes", "No"], r.vis ? "Yes" : "No")}</select></td><td><select data-c="bub">${opts(["End", "Start"], r.bub)}</select></td></tr>`).join(""); };
+  const readGen = () => d.querySelectorAll("#gGen tbody tr").forEach(tr => { const r = general[+tr.dataset.i]; r.id = q(tr, "[data-c=id]").value.trim(); ["x1", "y1", "x2", "y2"].forEach(c => r[c] = parseFloat(q(tr, `[data-c=${c}]`).value) || 0); r.vis = q(tr, "[data-c=vis]").value === "Yes"; r.bub = q(tr, "[data-c=bub]").value; });
+  const range = () => { const on = q(d, "[name=gR]:checked").value === "user"; q(d, "#gT").disabled = !on; q(d, "#gBo").disabled = !on; };
+  d.querySelectorAll("[name=gR]").forEach(r => r.onchange = range); range();
+  d.querySelectorAll("[name=gD]").forEach(r => r.onchange = () => { if (nmReadGrids(rect, g, !asSpacing())) return; refill(); });
+  d.querySelectorAll("[data-add]").forEach(b => b.onclick = () => { nmReadGrids(rect, g, asSpacing()); const key = b.dataset.add, a = g[key], last = a[a.length - 1];
+    a.push({id: last ? nmLabel(last.id, 1) : (key === "x" ? "A" : "1"), at: last ? +(last.at + (a.length > 1 ? last.at - a[a.length - 2].at : 1)).toFixed(6) : 0, visible: true, bubble: key === "x" ? "End" : "Start"}); refill(); });
+  d.querySelectorAll("[data-del]").forEach(b => b.onclick = () => { nmReadGrids(rect, g, asSpacing()); const key = b.dataset.del, t = d.querySelector(`.nmt[data-ax="${key}"]`), pick = [...t.querySelectorAll("tbody tr")].findIndex(tr => tr.classList.contains("sel")); g[key].splice(pick >= 0 ? pick : g[key].length - 1, 1); refill(); });
+  d.querySelectorAll("[data-sort]").forEach(b => b.onclick = () => { nmReadGrids(rect, g, asSpacing()); g[b.dataset.sort].sort((a, c) => a.at - c.at); refill(); });
+  d.addEventListener("click", e => { const tr = e.target.closest(".nmt tbody tr"); if (tr) { tr.parentNode.querySelectorAll("tr").forEach(x => x.classList.toggle("sel", x === tr)); } });
+  d.addEventListener("change", e => { if (e.target.closest("#gRect .nmt") && !nmReadGrids(rect, g, asSpacing())) q(d, "#gPic").innerHTML = nmGridPicture(g); });
+  q(d, "#gRp").onclick = () => nmRefPoints(g, u);
+  q(d, "#gRl").onclick = () => nmRefPlanes(g, u);
+  q(d, "#gQs").onclick = () => { nmReadGrids(rect, g, asSpacing()); nmQuickGrids(g, u, refill); };
+  q(d, "#gGa").onclick = () => { readGen(); general.push({id: "", x1: 0, y1: 0, x2: 0, y2: 0, vis: true, bub: "End"}); paintGen(); };
+  q(d, "#gGd").onclick = () => { readGen(); const tr = d.querySelector("#gGen tbody tr.sel"); if (tr) general.splice(+tr.dataset.i, 1); else general.pop(); paintGen(); };
+  q(d, "#gGs").onclick = () => { readGen(); general.sort((a, c) => String(a.id).localeCompare(String(c.id), undefined, {numeric: true})); paintGen(); };
+  async function etGridDataOk(d) {
+    formError(d, "");
+    const bad = nmReadGrids(rect, g, asSpacing()); if (bad) return formError(d, bad);
+    readGen(); if (general.length) return formError(d, "General grid lines are not in the Engine yet: delete them from General Grids to go on.");
+    const name = q(d, "#gN").value.trim() || sys;
+    if (!first && name !== sys) return formError(d, "Only the model's first grid system is renamed here; " + sys + " keeps its name.");
+    const ox = fnum(d, "#gOx"), oy = fnum(d, "#gOy"), rz = fnum(d, "#gOr"), b = fnum(d, "#gB");
+    if (![ox, oy, rz].every(isFinite)) return formError(d, "Give a number in every System Origin box.");
+    // What changed of the system's own settings goes through define_grid_system first (it checks the story range), under
+    // the name the system has now; then the lines, which may rename the first system.
+    const more = {}, user = q(d, "[name=gR]:checked").value === "user", top = user ? q(d, "#gT").value : null, bot = user ? q(d, "#gBo").value : null;
+    if (ox !== +(sd.origin_x || 0) || oy !== +(sd.origin_y || 0) || rz !== +(sd.rotation || 0)) Object.assign(more, {origin_x: ox, origin_y: oy, rotation: rz});
+    if (top !== (sd.top_story || null) || bot !== (sd.bottom_story || null)) {
+      if (user && stories.indexOf(top) > stories.indexOf(bot)) return formError(d, `The top story ${top} is below the bottom story ${bot}.`);
+      Object.assign(more, {top_story: top, bottom_story: bot});
+    }
+    if (JSON.stringify([g.refPts, g.refPlanes]) !== refsWas) Object.assign(more, {reference_points: g.refPts.map(r => ({x: r.x, y: r.y, visible: r.vis})), reference_planes: g.refPlanes.map(r => ({z: r.z, label: r.label, visible: r.vis}))});
+    if (Object.keys(more).length) { const j = await hmRun("define_grid_system", {name: sys, ...more}, true); if (!j.ok) return formError(d, j.error); }
+    const bubble = b > 0 ? +(b / k).toFixed(9) : undefined;
+    const grids = [...g.x.map(r => ({label: String(r.id).trim(), direction: "X", coordinate: r.at, visible: r.visible, bubble: r.bubble})), ...g.y.map(r => ({label: String(r.id).trim(), direction: "Y", coordinate: r.at, visible: r.visible, bubble: r.bubble}))];
+    const j = await hmRun(first ? "define_grids" : "define_grid_system", first ? {system_name: name, bubble_size: bubble, grids} : {name: sys, bubble_size: bubble, grids}, true);
+    if (!j.ok) return formError(d, j.error);
+    d.close(); hmSay((hm.state && hm.state.undo ? "Done: " + hm.state.undo : "Done") + ". Edit > Undo steps back.");
+  }
+  refill(); paintGen();
+  return d;
 }
 
 // ======== SAP2000 load forms (SAP2000 26.3's own Define > Load Patterns, Load Cases, Load Combinations) ========
@@ -30553,9 +30682,11 @@ async function hmExport(kind) {
 
 // ---- ETABS 23.2's File menu, item for item (Ahmed 2026-11-27: every form identical to ETABS's, every button working
 // as there; pictures in field/reference-forms/etabs/File). etf* = ETABS File. The Engine's own file items that ETABS
-// has not got (Model for ETABS, the review pack's results, SAP2000 .s2k) sit under Engine Extras at the end. ----
+// has not got (Model for ETABS, the review pack's results, SAP2000 .s2k) left the menu: they are in Engine Commands
+// (Ctrl+Alt+E, etnCommands; Ahmed 2026-12-15: ETABS has no Engine Extras menu). ----
 function etfFileMenu() {
   const recent = etfRecent(), no = etfNone();
+  etnStash("File", [["Model for ETABS (change)...", "m:program"], ["Results from a Review Pack (.cpmx)...", "eng:import"], ["SAP2000 .s2k Text File...", "m:s2k"]]);
   // With no model open (after File > Close) ETABS greys Close, Save, Save As, Export, Print Graphics, Create Report,
   // Capture Picture, Project Information, Comments and Log and Show Input/Output; Import stays on (pictures 00, 05).
   return [["New Model...", "m:new", "Ctrl+N"], ["Open...", "m:open", "Ctrl+O"], ["Close...", "m:etf:close", "Shift+Ctrl+E", no], 0,
@@ -30585,8 +30716,7 @@ function etfFileMenu() {
       ["Current Window as Enhanced Metafile...", "m:etf:c:emf", "Shift+Ctrl+9"], ["Current Window as DXF/DWG...", "m:etf:c:dxf"], ["Current Window as PDF...", "m:etf:c:pdf"]], "", no], 0,
     ["Project Information...", "m:etf:info", "", no], ["Comments and Log...", "m:etf:log", "Shift+Ctrl+C", no], ["Show Input/Output Text Files...", "m:etf:io", "Shift+Ctrl+F", no], 0,
     ...recent.map((p, i) => [`${i + 1} ${etfShort(p)}`, "m:etf:recent:" + i]), ...(recent.length ? [0] : []),
-    ["Exit", "m:etf:exit"], 0,
-    ["Engine Extras", [["Model for ETABS (change)...", "m:program"], ["Results from a Review Pack (.cpmx)...", "eng:import"], ["SAP2000 .s2k Text File...", "m:s2k"]]]];
+    ["Exit", "m:etf:exit"]];
 }
 // No model open: File > Close leaves the window empty, as ETABS does, until New Model or Open gives it a model (any
 // change of the model's revision).
@@ -34136,7 +34266,7 @@ function drawMove(p, x, y) {
 // Draw Beam/Column/Brace and Draw Floor/Wall take points on any levels: a frame is a column, beam or brace by its
 // inclination, an area a floor, wall or ramp (Options > Tolerances), each one object however many stories it spans.
 // Walls by their line stay on one story, and Draw Braces runs from a story to the next one up. With a work plane
-// active (the status bar, Properties of Object, or Define > Engine Extras > Work Planes > Draw on It), only points on
+// active (the status bar, Properties of Object, or Engine Commands (Ctrl+Alt+E) > Work Planes > Draw on It), only points on
 // it are offered, with the points where it crosses the grid lines at each level.
 const draw3dKinds = ["joint", "column", "beam", "wall", "brace", "floor", "rect"];
 // ---- Drawing in an elevation view: the commands ETABS marks (Plan, Elev, 3D) or (Plan, Elev) ----
@@ -34932,7 +35062,7 @@ async function edxCurveForm(o, kind) {
   }
   return d;
 }
-// ---- Define > Engine Extras > Work Planes ----
+// ---- Engine Commands (Ctrl+Alt+E) > Work Planes ----
 // Add a plane by picking, in any view: three points; two frames; a frame and a point off it; or an area. Rename and
 // Delete; Draw on It makes it the plane the 3-D view draws on. The planes are saved with the model, in the Modeler's file.
 // Draw > Working Planes, as ETABS 23.2 has it (picture Draw/Working Planes): the Working Planes list; Click to: Add New
@@ -35051,7 +35181,7 @@ function wpPreview(p, g, M) {
 function hmDrawHelp() {
   dialog("Drawing in the Modeler", `<table class="list">${[["Snap", "Clicks snap as Draw > Snap Options and the snap buttons at the foot of the left strip say (ETABS's: Joints and Grid Intersections, Line Ends and Midpoints, Lines and Edges, Intersections, Perpendicular Projections, Fine Grid), in ETABS's order, in plan, elevation and 3-D views. A grid point shows a cyan cross and its name (Grid Point A 1 Story1: its X grid line, its Y grid line, its story), a joint a cyan box (Joint; Joint and Grid Point on a grid intersection), any other snap a cyan diamond."],
     ["In 3-D", "In the 3-D view of an ETABS model, joints, columns, beams, walls, braces and floors are drawn by their points at story levels: grid points and joints at every level, and Snap Options' other snaps on each level (ends and middles, crossings, perpendiculars, points along frames, edges and grid lines)."],
-    ["Work planes", "Define > Engine Extras > Work Planes: a plane by three points, two frames, a frame and a point, or an area. Pick World or a plane in the status bar, next to Units... (or Properties of Object > Work Plane). On a plane, the 3-D view shows it in translucent blue and offers only the points on it, and where it crosses the grid lines. Draw Beam/Column/Brace and Draw Floor/Wall take their points on any story levels, on a plane or in World: a frame is a column, beam or brace by its inclination, an area a floor, wall or ramp, by the two inclinations in Options > Tolerances (1 degree from vertical, 20 from horizontal, by default), each one object across the stories it spans."],
+    ["Work planes", "Engine Commands (Ctrl+Alt+E) > Work Planes: a plane by three points, two frames, a frame and a point, or an area. Pick World or a plane in the status bar, next to Units... (or Properties of Object > Work Plane). On a plane, the 3-D view shows it in translucent blue and offers only the points on it, and where it crosses the grid lines. Draw Beam/Column/Brace and Draw Floor/Wall take their points on any story levels, on a plane or in World: a frame is a column, beam or brace by its inclination, an area a floor, wall or ramp, by the two inclinations in Options > Tolerances (1 degree from vertical, 20 from horizontal, by default), each one object across the stories it spans."],
     ["Stories", "One Story draws on the plan's story; All Stories draws the same object on every story (ETABS's All Stories). Pick it in the status bar or in Properties of Object."],
     ["Columns, walls", "A column or wall on a story runs from the story below up to it."], ["Beams, floors", "A beam or floor sits at the story's level."],
     ["Quick draw", "Quick Draw Beams and Walls fill one grid span per click; Quick Draw Floors fill one bay."],
