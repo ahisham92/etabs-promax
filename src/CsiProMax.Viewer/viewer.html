@@ -31588,6 +31588,8 @@ async function etfImport(kind) {
 // m with mm picked). The Engine does not import architectural plans yet, so OK says so by name and changes nothing.
 // (.DXF File of Floor Plan and of 3D Model open etDxfModel's forms.)
 const etiDxfUnits = ["in", "ft", "mm", "cm", "m"];
+// The story of the plan view open now (the Architectural Plan form opens its story list at it, Story2 as pictured).
+const etiPlanStory = () => (panes[active] && panes[active].mode === "plan" && panes[active].story) || (panes.find(p => p.mode === "plan") || {}).story || topStory();
 function etiArchPlan(path) {
   etiStyle();
   const names = stories.map(x => x.name).reverse(), lg = t => `<legend style="color:#1f3fbf">${t}</legend>`, U = esc(hmU().l);
