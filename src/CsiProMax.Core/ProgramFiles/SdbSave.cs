@@ -592,6 +592,14 @@ public static partial class SdbSave
                 if (engine[table].Any(r => r.Keys.FirstOrDefault() is { } first && first.Equals(key, StringComparison.OrdinalIgnoreCase) && !alive.Contains(r[first])))
                     engine[table] = engine[table].Where(r => !(r.Keys.FirstOrDefault() is { } first && first.Equals(key, StringComparison.OrdinalIgnoreCase) && !alive.Contains(r[first]))).ToList();
         }
+        // An area section the Engine renamed or deleted takes its design and time-dependent rows with it, as SAP2000 keeps
+        // them inside the section (define_shell_type was, every-option test 2026-12-15: the old name's row stayed).
+        if (engine.TryGetValue("AREA SECTION PROPERTIES", out var areaSections) && areaSections.Count > 0)
+        {
+            var names = areaSections.Select(r => S(r, "Section")).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var table in new[] { "AREA SECTION PROPERTY DESIGN PARAMETERS", "AREA SECTION PROPERTY - TIME DEPENDENT" })
+                if (engine.TryGetValue(table, out var per)) engine[table] = per.Where(r => names.Contains(S(r, "Section"))).ToList();
+        }
         // A frame section the Engine deleted takes its concrete column or beam rebar row with it, as SAP2000 deletes it
         // (every-command test 2026-12-06, delete_definition).
         if (engine.TryGetValue("FRAME SECTION PROPERTIES 01 - GENERAL", out var general))
@@ -710,6 +718,18 @@ public static partial class SdbSave
                     .ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase);
                 foreach (var (t, rows) in o.Where(kv => kv.Key.StartsWith("FRAME SECTION PROPERTIES", StringComparison.OrdinalIgnoreCase) && !kv.Key.Equals(generalTable, StringComparison.OrdinalIgnoreCase)))
                     rows.RemoveAll(x => S(x, "SectionName") == name);
+            }
+        // A new steel I's torsion constant is SAP2000's own, worked out from its plates (SdbEdits.SapITorsion, as written):
+        // the Engine's model keeps the textbook value (define_frame_shape was, every-option test 2026-12-15).
+        if (o.TryGetValue(generalTable, out var newSections))
+            for (var i = 0; i < newSections.Count; i++)
+            {
+                var r = newSections[i];
+                if (oldShapes.ContainsKey(S(r, "SectionName")) || !S(r, "Shape").Equals("I/Wide Flange", StringComparison.OrdinalIgnoreCase) || S(r, "FromFile") is "Yes" or "YES") continue;
+                double V(string k) => S(r, k).Length > 0 ? D(r, k) : 0;
+                if (V("FilletRadius") > 0 || V("t3") <= 0) continue;
+                var (b, tf) = (V("t2"), V("tf"));
+                newSections[i] = new(r, StringComparer.OrdinalIgnoreCase) { ["TorsConst"] = N(SdbEdits.SapITorsion(V("t3"), b, tf, V("tw"), V("t2b") > 0 ? V("t2b") : b, V("tfb") > 0 ? V("tfb") : tf)) };
             }
         // A frame or area the Engine deleted keeps no rows of its own (its design procedure, its overwrites).
         foreach (var (table, key) in new[] { ("CONNECTIVITY - FRAME", "Frame"), ("CONNECTIVITY - AREA", "Area") })
@@ -1909,6 +1929,19 @@ public static partial class SdbSave
             }
             foreach (var r in T(was, "GRID LINES").Concat(T(now, "GRID LINES")).Where(r => r.ContainsKey("BubbleSize") || r.ContainsKey("AllVisible")))
                 if (b.ContainsKey(Key(r)) && a.ContainsKey(Key(r)) && Line(a[Key(r)]) == Line(b[Key(r)])) Handled("GRID LINES", r);
+            // A system's bubble size changed (define_grids bubble_size, every-option test 2026-12-15): it rides on the
+            // system's first line on both sides (AsExported), so the first rows that give it are compared.
+            foreach (var cs in T(now, "GRID LINES").Select(r => S(r, "CoordSys")).Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                string? Size(Dictionary<string, List<Dictionary<string, string>>> t) => T(t, "GRID LINES").Where(r => S(r, "CoordSys").Equals(cs, StringComparison.OrdinalIgnoreCase)).Select(r => S(r, "BubbleSize")).FirstOrDefault(v => v.Length > 0);
+                if (Size(was) is { } before && Size(now) is { } after && Math.Abs(double.Parse(before, CultureInfo.InvariantCulture) - double.Parse(after, CultureInfo.InvariantCulture)) > 1e-9)
+                {
+                    foreach (var r in T(now, "GRID LINES").Where(r => S(r, "CoordSys").Equals(cs, StringComparison.OrdinalIgnoreCase) && r.ContainsKey("BubbleSize"))) Handled("GRID LINES", r);
+                    foreach (var r in T(was, "GRID LINES").Where(r => S(r, "CoordSys").Equals(cs, StringComparison.OrdinalIgnoreCase) && r.ContainsKey("BubbleSize"))) Handled("GRID LINES", r);
+                    var size = double.Parse(after, CultureInfo.InvariantCulture);
+                    Do($"grid system {cs}: bubble size {N(size)}", e => e.SetGridBubbleSize(cs, size));
+                }
+            }
         }
 
         // Linear link properties (Define > Section Properties > Link/Support Properties): new ones, as PropLink.SetLinear adds them.
