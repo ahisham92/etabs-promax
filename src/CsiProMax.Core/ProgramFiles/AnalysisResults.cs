@@ -235,6 +235,10 @@ public static class AnalysisResults
         {
             if (sh.Items!.Count <= ShellMeshed || sh.Field("NumMeshPoints") is not { } points || sh.Field("NumMeshElements") is not { } elements) continue;
             if (sh.Items[ShellMeshed].Number == 0 && points.Number == 0 && elements.Number == 0) continue;
+            // 1 is the engineer's user mesh (Merge Shells to Create User Mesh), not the analysis's (2): ETABS 23.2 kept
+            // E6's user mesh on floor 12 when E7 reshaped another floor (tonight's E6 to E7, 2026-12-14), and the run copy's
+            // analysed floors (R00) are all 2.
+            if (sh.Items[ShellMeshed].Number == 1) continue;
             sh.Items[ShellMeshed].Number = 0;
             points.Number = 0; elements.Number = 0;
             foreach (var list in new[] { sh.Items[sh.Items.IndexOf(points) + 1], sh.Items[sh.Items.IndexOf(elements) + 1] })

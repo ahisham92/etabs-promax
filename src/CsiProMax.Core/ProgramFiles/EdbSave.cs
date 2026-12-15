@@ -123,6 +123,7 @@ public static partial class EdbSave
         static string EtabsExtras(StructuralModel m) => System.Text.Json.JsonSerializer.Serialize(m.Extras?.Strips ?? []);
         if (EtabsExtras(before) != EtabsExtras(target)) refused.Add("a change to program extras is not written into the .EDB by the Engine yet");
         refused.AddRange(ObjectTableRefusals(before, target));
+        refused.AddRange(KeptExtraRefusals(before, target)); // slab rebar, SAP2000's own objects (EdbSave.KeptExtras.cs)
         // ETABS keeps every wall with joints added where restraints are (a wall has no such switch in the file): a new
         // wall the Engine gave "No" reads back "Yes", as each of the 481 walls of Ahmed's run copy does.
         foreach (var a in target.AreaAssigns.Where(a => !names.Areas.ContainsKey((a.Label, a.Story)) && target.Areas.Find(x => x.Label == a.Label)?.Kind == AreaKind.Wall))
@@ -1204,16 +1205,18 @@ public static partial class EdbSave
             // A layered slab or wall: from the file's default slab or wall, given its layers (defs-L L10-L12).
             if (Layered(sp)) { LayeredPlan(now, sp, AreaModifiers(sp.Lines), Do, No); continue; }
             // From one of the same kind, material, modelling type and slab type, so the copy's other values are the Engine's.
-            var kin = was.ShellSections.Where(w => w.Get("PROPTYPE") == kind && w.Material == sp.Material && w.Get("MODELINGTYPE") == sp.Get("MODELINGTYPE") && w.Get("SLABTYPE") == sp.Get("SLABTYPE")).ToList();
+            // From a property the save keeps (one renamed in the Engine reads as deleted plus added, and is deleted first:
+            // define_shell_type was, every-option test 2026-12-15).
+            var kin = was.ShellSections.Where(w => now.ShellSections.Any(n => n.Name == w.Name) && w.Get("PROPTYPE") == kind && w.Material == sp.Material && w.Get("MODELINGTYPE") == sp.Get("MODELINGTYPE") && w.Get("SLABTYPE") == sp.Get("SLABTYPE")).ToList();
             var like = Like(kin, sp, ["SLABTHICKNESS", "WALLTHICKNESS"]) ?? kin.LastOrDefault();
             // A material with none of this kind yet: one of another material, given this one.
             var shellOther = like is null;
-            like ??= was.ShellSections.LastOrDefault(w => w.Get("PROPTYPE") == kind && w.Get("MODELINGTYPE") == sp.Get("MODELINGTYPE") && w.Get("SLABTYPE") == sp.Get("SLABTYPE"));
+            like ??= was.ShellSections.LastOrDefault(w => now.ShellSections.Any(n => n.Name == w.Name) && w.Get("PROPTYPE") == kind && w.Get("MODELINGTYPE") == sp.Get("MODELINGTYPE") && w.Get("SLABTYPE") == sp.Get("SLABTYPE"));
             var shellMods = AreaModifiers(sp.Lines);
             // A slab of a slab or modelling type the file has none of (a drop panel, a ribbed slab, a plate): from a plain
             // slab, given its type, as ETABS 23.2 saved H11-H13 of batch H. A ribbed slab always so, for its ribs.
             if (kind == "Slab" && (like is null || sp.Get("SLABTYPE") == "Ribbed") && sp.Thickness is { } st && sp.Get("SLABTYPE") is { } slabType && sp.Get("MODELINGTYPE") is { } modeling
-                && was.ShellSections.Where(w => w.Get("PROPTYPE") == "Slab" && w.Get("SLABTYPE") == "Slab" && w.Get("MODELINGTYPE") is "ShellThin" or "ShellThick" && w.Get("ONEWAYLOADDIST") is null)
+                && was.ShellSections.Where(w => now.ShellSections.Any(n => n.Name == w.Name) && w.Get("PROPTYPE") == "Slab" && w.Get("SLABTYPE") == "Slab" && w.Get("MODELINGTYPE") is "ShellThin" or "ShellThick" && w.Get("ONEWAYLOADDIST") is null)
                     .OrderBy(w => w.Material == sp.Material ? 0 : 1).FirstOrDefault() is { } plain)
             {
                 EdbEdits.Ribs? ribs = null;
@@ -1243,7 +1246,7 @@ public static partial class EdbSave
                 Do($"add deck property {sp.Name}", e => { e.AddDeckProperty(sp.Name, deckLike.Name, values); e.SetShellPropertyModifiers(sp.Name, shellMods); });
                 continue;
             }
-            if (like is null || sp.Thickness is not { } t || kind is not ("Slab" or "Wall")) { No($"shell property {sp.Name} ({kind})"); continue; }
+            if (like is null || sp.Thickness is not { } t || kind is not ("Slab" or "Wall")) { No($"shell property {sp.Name} ({kind}{(sp.Get("MODELINGTYPE") == "Composite" ? ", Composite: no ETABS save of a composite wall read yet" : "")})"); continue; } // ETABS itself
             var spMaterial = sp.Material;
             if (kind == "Slab") Do($"add slab property {sp.Name} {N(t)}", e => { e.AddSlabProperty(sp.Name, like.Name, t); if (shellOther) e.SetSectionMaterial(sp.Name, spMaterial, frame: false); e.SetShellPropertyModifiers(sp.Name, shellMods); });
             else Do($"add wall property {sp.Name} {N(t)}", e => { e.AddWallProperty(sp.Name, like.Name, t); if (shellOther) e.SetSectionMaterial(sp.Name, spMaterial, frame: false); e.SetShellPropertyModifiers(sp.Name, shellMods); });

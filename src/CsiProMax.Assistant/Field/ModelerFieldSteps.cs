@@ -415,11 +415,19 @@ public static class ModelerFieldSteps
         ctx.Tool("define_load_pattern", """{"name":"CPM-W","was":"CPM-WIND","type":"Wind","self_weight":0}""", a => FieldContext.Expect(modeler.LoadPatterns().Any(p => p.Name == "CPM-W") && modeler.LoadCases().Contains("CPM-W"), "CPM-WIND and its case were not renamed"), "tool define_load_pattern renames it");
         ctx.Tool("define_combination", """{"name":"CPM-SLS","type":"Linear Add","cases":[{"case":"Dead","factor":1},{"case":"CPM-W","factor":0.6}]}""", a => FieldContext.Expect(modeler.Combos().Contains("CPM-SLS"), "CPM-SLS was not added"), "tool define_combination adds a combination");
         ctx.Tool("define_combination", """{"name":"CPM-ENV","type":"Envelope","cases":[{"case":"CPM-ULS","factor":1},{"case":"CPM-SLS","factor":1}]}""", a => FieldContext.Expect(modeler.Model.Combos.Find(c => c.Name == "CPM-ENV")?.Lines.Count(l => l[0] == "LOADCOMBO") == 2, "CPM-ENV does not hold the two combinations"), "tool define_combination makes an envelope of combinations");
-        ctx.Tool("define_work_plane", """{"name":"CPM-WP1","points":[[0,0,0],[6,0,0],[0,6,3]]}""", a => FieldContext.Expect(modeler.Model.WorkPlanes?.Exists(w => w.Name == "CPM-WP1") == true, "CPM-WP1 was not added: " + a.ToJsonString()), "tool define_work_plane adds a work plane by three points");
-        ctx.Tool("define_work_plane", """{"name":"CPM-WP","was":"CPM-WP1"}""", a => FieldContext.Expect(modeler.Model.WorkPlanes?.Exists(w => w.Name == "CPM-WP") == true, "CPM-WP1 was not renamed"), "tool define_work_plane renames it");
-        ctx.Refused("define_work_plane", """{"name":"CPM-WP2","points":[[0,0,0],[3,0,0],[6,0,0]]}""", "one line", "tool define_work_plane refuses three points on one line");
+        // A model saved into a program's own .EDB or .SDB keeps no work plane (HandTools.WorkPlaneRefusal): the tool says so
+        // there, and there is no plane to rename or delete (every-option rerun 2026-12-15).
+        var planesRefused = CsiProMax.Assistant.Tools.HandTools.WorkPlaneRefusal(modeler.Model) is not null;
+        if (planesRefused)
+            ctx.Refused("define_work_plane", """{"name":"CPM-WP1","points":[[0,0,0],[6,0,0],[0,6,3]]}""", "has no work planes", "tool define_work_plane says no on a model saved into the program's own file");
+        else
+        {
+            ctx.Tool("define_work_plane", """{"name":"CPM-WP1","points":[[0,0,0],[6,0,0],[0,6,3]]}""", a => FieldContext.Expect(modeler.Model.WorkPlanes?.Exists(w => w.Name == "CPM-WP1") == true, "CPM-WP1 was not added: " + a.ToJsonString()), "tool define_work_plane adds a work plane by three points");
+            ctx.Tool("define_work_plane", """{"name":"CPM-WP","was":"CPM-WP1"}""", a => FieldContext.Expect(modeler.Model.WorkPlanes?.Exists(w => w.Name == "CPM-WP") == true, "CPM-WP1 was not renamed"), "tool define_work_plane renames it");
+            ctx.Refused("define_work_plane", """{"name":"CPM-WP2","points":[[0,0,0],[3,0,0],[6,0,0]]}""", "one line", "tool define_work_plane refuses three points on one line");
+        }
         ctx.Refused("delete_definition", """{"kind":"frame_section","name":"CPM-C400"}""", "used by", "tool delete_definition keeps a section in use");
-        foreach (var (kind, name) in new[] { ("combination", "CPM-ENV"), ("combination", "CPM-SLS"), ("load_pattern", "CPM-W"), ("frame_section", "CPM-B350"), ("shell_section", "CPM-S170"), ("material", "CPM-C45"), ("work_plane", "CPM-WP") })
+        foreach (var (kind, name) in new[] { ("combination", "CPM-ENV"), ("combination", "CPM-SLS"), ("load_pattern", "CPM-W"), ("frame_section", "CPM-B350"), ("shell_section", "CPM-S170"), ("material", "CPM-C45"), ("work_plane", "CPM-WP") }.Where(d => !planesRefused || d.Item1 != "work_plane"))
             ctx.Tool("delete_definition", $$"""{"kind":"{{kind}}","name":"{{name}}"}""", a => FieldContext.Expect(Done(a).StartsWith("deleted", StringComparison.Ordinal), $"{name} was not deleted: " + a.ToJsonString()), $"tool delete_definition deletes {name}");
 
         // The window's own path: a hand edit and its undo, through HandModel as the window sends them.
@@ -859,14 +867,21 @@ public static class ModelerFieldSteps
             ctx.Refused("set_slab_line_release", $$"""{"name":"CPM-LR3","story":{{Q(slabStory)}},"points":[[{{bi.X.ToString(System.Globalization.CultureInfo.InvariantCulture)}},{{bi.Y.ToString(System.Globalization.CultureInfo.InvariantCulture)}}],[{{bj.X.ToString(System.Globalization.CultureInfo.InvariantCulture)}},{{bj.Y.ToString(System.Globalization.CultureInfo.InvariantCulture)}}]],"shear_left":true}""", "on top of another", "tool set_slab_line_release says no to a null line on top of a beam");
         ctx.Tool("define_material_data", """{"name":"CPM-REBAR","type":"Rebar","values":{"E":200000000,"FY":420000,"FU":620000}}""", null, "tool define_material_data, a rebar material");
         var bar = CsiProMax.Model.DefineTables.RebarSizes(modeler.Model).Select(x => x.Name).FirstOrDefault() ?? "16";
-        ctx.Tool("draw_slab_rebar", """{"name":"CPM-SR","story":""" + Q(slabStory) + ""","from":[1,1.5],"to":[5,1.5],"width_left":0.5,"width_right":0.5,"vertical_offset":0.03,"layer":"A","bar_size":""" + Q(bar) + ""","material":"CPM-REBAR","total_bars":6}""",
-            a => FieldContext.Expect(((string?)a["bars"])?.StartsWith("6 x", StringComparison.Ordinal) == true, "not 6 bars: " + a.ToJsonString()), "tool draw_slab_rebar, six bars in a band");
-        ctx.Refused("draw_slab_rebar", """{"name":"CPM-SR2","story":""" + Q(slabStory) + ""","from":[1,1.5],"to":[5,1.5],"width_left":0.5,"bar_size":""" + Q(bar) + ""","material":"CPM-REBAR","total_bars":6,"max_spacing":0.2}""", "not both", "tool draw_slab_rebar says no to both a number of bars and a spacing");
+        // A model saved into ETABS's own .EDB takes no slab rebar (ExtraTools.SlabRebarRefusal): the tool says so there.
+        var rebarRefused = CsiProMax.Assistant.Tools.ExtraTools.SlabRebarRefusal(modeler.Model) is not null;
+        if (rebarRefused)
+            ctx.Refused("draw_slab_rebar", """{"name":"CPM-SR","story":""" + Q(slabStory) + ""","from":[1,1.5],"to":[5,1.5],"width_left":0.5,"width_right":0.5,"vertical_offset":0.03,"layer":"A","bar_size":""" + Q(bar) + ""","material":"CPM-REBAR","total_bars":6}""", "no save of", "tool draw_slab_rebar says no on a model saved into the .EDB");
+        else
+        {
+            ctx.Tool("draw_slab_rebar", """{"name":"CPM-SR","story":""" + Q(slabStory) + ""","from":[1,1.5],"to":[5,1.5],"width_left":0.5,"width_right":0.5,"vertical_offset":0.03,"layer":"A","bar_size":""" + Q(bar) + ""","material":"CPM-REBAR","total_bars":6}""",
+                a => FieldContext.Expect(((string?)a["bars"])?.StartsWith("6 x", StringComparison.Ordinal) == true, "not 6 bars: " + a.ToJsonString()), "tool draw_slab_rebar, six bars in a band");
+            ctx.Refused("draw_slab_rebar", """{"name":"CPM-SR2","story":""" + Q(slabStory) + ""","from":[1,1.5],"to":[5,1.5],"width_left":0.5,"bar_size":""" + Q(bar) + ""","material":"CPM-REBAR","total_bars":6,"max_spacing":0.2}""", "not both", "tool draw_slab_rebar says no to both a number of bars and a spacing");
+        }
         ctx.Tool("extra_definitions", "{}", a =>
         {
             // At least the ones the steps made (a real model may hold its own as well).
             FieldContext.Expect(a["constraints"]!.AsArray().Count >= 2 && a["vehicles"]!.AsArray().Count >= 2 && a["strips"]!.AsArray().Count >= 1 && a["tendons"]!.AsArray().Count >= 2 && a["tendons"]!.AsArray().Any(t => t!["shape"]!.AsArray().Count > 2)
-                && a["punching_overwrites"]!.AsArray().Count >= 1 && a["openings"]!.AsArray().Count >= 1 && a["slab_line_releases"]!.AsArray().Count >= 1 && a["slab_rebar"]!.AsArray().Count >= 1, "not all listed: " + a.ToJsonString());
+                && a["punching_overwrites"]!.AsArray().Count >= 1 && a["openings"]!.AsArray().Count >= 1 && a["slab_line_releases"]!.AsArray().Count >= 1 && (rebarRefused || a["slab_rebar"]!.AsArray().Count >= 1), "not all listed: " + a.ToJsonString());
             if (joints.Count == 2) FieldContext.Expect(a["constraints"]![0]!["joints"]!.AsArray().Count == 2, "CPM-BODY's joints are not listed");
         });
     }
