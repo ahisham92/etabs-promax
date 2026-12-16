@@ -90,6 +90,19 @@ public static class QuickTemplates
     public static readonly string[] SteelDeckSections = ["A-LatCol", "A-LatBm", "A-GravCol", "A-GravBm", "A-CompBm", "Deck1"];
     public static readonly string[] StaggeredTrussSections = ["A-TrChdW10", "A-TrWebW10", "A-LatCol", "A-LatBm", "Plank1"];
 
+    /// <summary>
+    /// Why a template is not in a program, or null when it is. The steel deck template is ETABS's: SAP2000 26.3 has no
+    /// deck section (by reflection its cPropArea has no Deck method, only Shell, Plane, Asolid and the shell layers, and its
+    /// table list has no deck table: the PC, 2026-12-16), so on a SAP2000 model it is refused by name, not built as
+    /// sections SAP2000 cannot hold.
+    /// </summary>
+    public static string? NotIn(string kind, string target)
+    {
+        if (!kind.Equals("steel_deck", StringComparison.OrdinalIgnoreCase) || target != "sap2000") return null;
+        var name = StructuralModel.TargetName(target);
+        return $"{name} has no steel deck template: it is {StructuralModel.TargetName("etabs")}'s own ({name} has no deck sections; its area sections are Shell, Plane and Asolid). Use another template, or make the model for {StructuralModel.TargetName("etabs")} first (set_model_program).";
+    }
+
     public static StructuralModel Build(QuickTemplate t)
     {
         var kind = Kinds.FirstOrDefault(k => k.Equals(t.Kind, StringComparison.OrdinalIgnoreCase))
@@ -147,6 +160,7 @@ public static class QuickTemplates
     {
         var kind = Kinds.FirstOrDefault(k => k.Equals(t.Kind, StringComparison.OrdinalIgnoreCase));
         if (kind is null or "blank" or "grid_only" or "beam") throw new ArgumentException($"A 3D template is steel_deck, staggered_truss, flat_slab, flat_slab_perimeter_beams, waffle_slab or two_way_or_ribbed_slab, not '{t.Kind}'.");
+        if (NotIn(kind, m.Target) is { } notIn) throw new ArgumentException(notIn);
         if (stories.Count == 0) throw new ArgumentException("Pick the top and bottom stories.");
         var low = m.Stories.FindIndex(s => s.Name == stories[0]);
         if (low < 1) throw new ArgumentException($"'{stories[0]}' is not a story above the base.");
