@@ -1854,7 +1854,9 @@ public static partial class SdbSave
             if (wasCablesDrawn.TryGetValue(name, out var had))
             {
                 Handled("CONNECTIVITY - CABLE", had);
-                if (S(had, "JointI") == S(r, "JointJ") && S(had, "JointJ") == S(r, "JointI")) No($"reversing cable {name} (no SAP2000 26.3 save shows a cable reversed: its curve points and axes; save P15h asked)");
+                // Reverse: EditFrame.ChangeConnectivity(cable, J, I) swaps the joints and works both axes tables again,
+                // nothing else (P15i CPM-CAB4 from P15h, 2026-12-16), as for a frame (SdbEdits.ReverseCable).
+                if (S(had, "JointI") == S(r, "JointJ") && S(had, "JointJ") == S(r, "JointI")) Do($"reverse cable {name} (joint {S(r, "JointI")} to {S(r, "JointJ")})", e => e.ReverseCable(name));
                 else if (S(had, "JointI") != S(r, "JointI") || S(had, "JointJ") != S(r, "JointJ")) No($"a change to cable {name}");
                 // A new shape on a cable already there, as CableObj.SetCableData writes it (CableShapeChanged).
                 var before = T(was, "CABLE SHAPE DATA").FirstOrDefault(x => S(x, "Cable") == name);
@@ -1865,8 +1867,15 @@ public static partial class SdbSave
                     if (before is not null) Handled("CABLE SHAPE DATA", before);
                     if (CableShapeChanged(before, after) is { } given)
                     {
-                        if (S(after, "NumSegs") is not ("" or "1") || Z(after, "AddedWt") != 0 || Z(after, "ProjLoad") != 0 || S(after, "UseDefGeom") is not ("" or "No" or "NO") || S(after, "UseFrames") is not ("" or "No" or "NO"))
-                            No($"cable {name}'s shape {Row(after)} (no SAP2000 26.3 save shows a cable of more segments, added weight or projected load)");
+                        // P15i (2026-12-16) shows more segments (CPM-CAB1), added weight (CPM-CAB2) and projected load (CPM-CAB3):
+                        // with each SAP2000 also writes the cable's 17 curve points and 16 piece lengths along its own deformed
+                        // shape, which the Engine's elastic catenary gives only to about 1e-6 (its sag at mid length is 0.09993
+                        // for a sag of 0.1), so they are not byte for byte and stay refused.
+                        if (S(after, "NumSegs") is not ("" or "1")) No($"cable {name} in {S(after, "NumSegs")} segments (SAP2000 26.3 writes its curve points along a deformed shape the Engine does not give byte for byte, save P15i)");
+                        else if (Z(after, "AddedWt") != 0) No($"cable {name} with added weight {S(after, "AddedWt")} (SAP2000 26.3 writes its curve points along a deformed shape the Engine does not give byte for byte, save P15i)");
+                        else if (Z(after, "ProjLoad") != 0) No($"cable {name} with projected load {S(after, "ProjLoad")} (SAP2000 26.3 writes its curve points along a deformed shape the Engine does not give byte for byte, save P15i)");
+                        else if (S(after, "UseDefGeom") is not ("" or "No" or "NO") || S(after, "UseFrames") is not ("" or "No" or "NO"))
+                            No($"cable {name}'s shape {Row(after)} (no SAP2000 26.3 save shows a cable modelled on its deformed geometry or by frames)");
                         else Do($"cable {name}: shape {S(after, "CableType")} {N(given)}", e => e.SetCableShape(name, S(after, "CableType"), given));
                     }
                 }

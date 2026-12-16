@@ -732,6 +732,7 @@ public static class S2kWriter
                 Add(tables, connectivity, rows.Select(r => (IReadOnlyList<(string, string)>)r.Select(kv => (kv.Key, kv.Key.StartsWith("Joint", StringComparison.Ordinal) && drawnJoints.TryGetValue(kv.Value, out var real) ? real : kv.Value)).ToList()).ToList());
                 drawnTables.Add(connectivity);
             }
+        OneTableEach(tables);
         var asFiled = KeptTables.WriteInto(m, "sap2000", tables);
         asFiled.AddRange(drawnTables);
 
@@ -1337,6 +1338,39 @@ public static class S2kWriter
             : [];
 
     private static void Add(List<string> tables, string name, IReadOnlyList<(string, string)> row) => tables.Add(CsiTableText.Table(name, [row]));
+
+    /// <summary>
+    /// Each table once: the rows of a table written a second time (TENDON SECTION DEFINITIONS by the Engine's own tendon
+    /// sections and again by the form's rows, LINK PROPERTY DEFINITIONS 07 - RUBBER ISOLATOR by the Engine's links and again
+    /// by SAP2000's own rows) go under the first heading, in the order written. SAP2000's own export writes each table
+    /// once. In Ehab's SAP2000 24 field test (issue 802, 2026-12-15) what stood only in a second table did not come back:
+    /// the Rubber Isolator CPM-SLRUB failed its round trip, and the tendon drawn with CPM-TEN (the second tendon table's
+    /// only row) was not in SAP2000.
+    /// </summary>
+    public static void OneTableEach(List<string> tables)
+    {
+        var first = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        for (var i = 0; i < tables.Count; i++)
+        {
+            var name = TableName(tables[i]);
+            if (name.Length == 0) continue;
+            if (!first.TryGetValue(name, out var at)) { first[name] = i; continue; }
+            var rows = RowsOf(tables[i]);
+            if (rows.Length > 0) tables[at] = tables[at].TrimEnd('\r', '\n') + "\r\n" + rows + "\r\n\r\n";
+            tables.RemoveAt(i--);
+        }
+    }
+
+    /// <summary>A table's name from its heading line (TABLE:  "NAME"), or "" when it has none.</summary>
+    private static string TableName(string table) =>
+        table.StartsWith("TABLE:", StringComparison.Ordinal) && table.IndexOf('"') is var a and > 0 && table.IndexOf('"', a + 1) is var b && b > a ? table[(a + 1)..b] : "";
+
+    /// <summary>A table's row lines, without its heading and the blank line after them.</summary>
+    private static string RowsOf(string table)
+    {
+        var start = table.IndexOf('\n');
+        return start < 0 ? "" : table[(start + 1)..].TrimEnd('\r', '\n');
+    }
 
     private static void Add(List<string> tables, string name, IEnumerable<IReadOnlyList<(string, string)>> rows)
     {
