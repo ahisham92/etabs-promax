@@ -403,6 +403,10 @@ public sealed class FieldContext(CsiProgram program, string folder, ICsiLink lin
     /// another model or program in its place).</summary>
     public Action<string>? BeforeTool { get; set; }
 
+    /// <summary>Whether the offered tool of this name only reads the model (Ask.Never), so a test that saves after each
+    /// change can leave the model as the Engine holds it for it.</summary>
+    public bool OnlyReads(string name) => _tools.TryGetValue(name, out var tool) && tool.Ask == Ask.Never;
+
     /// <summary>Called when a step takes a snapshot of the model to put back after its checks, and again when it puts it
     /// back (PutBack). The Engine's command test saves the .EDB after each change: it reads the file again first when a
     /// refused save left that for the next tool, keeps the file as it is then, and puts that file back with the model, so

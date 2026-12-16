@@ -824,6 +824,15 @@ public static class ModelerFieldSteps
                 ctx.Tool("define_moving_case", """{"name":"CPM-MOVE","assignments":[{"class":"CPM-CLASS","lanes":["CPM-LANE"]}]}""", null, "tool define_moving_case");
                 ctx.Refused("define_vehicle_class", """{"name":"CPM-CLASS","delete":true}""", "CPM-MOVE", "tool define_vehicle_class says no to deleting a class a case uses");
             }
+            // Listed while the model is made for SAP2000, which holds them: an ETABS model takes none, so a model read from an
+            // .EDB is read again without them once it is ETABS's again, and the one check at the end asked for them there
+            // (every-command test on 00-base and the run copy, 2026-12-16).
+            ctx.Tool("extra_definitions", "{}", a =>
+            {
+                FieldContext.Expect(a["constraints"]!.AsArray().Count >= 2 && a["vehicles"]!.AsArray().Count >= 2,
+                    $"not all listed: {a["constraints"]!.AsArray().Count} constraints, {a["vehicles"]!.AsArray().Count} vehicles: " + a.ToJsonString());
+                if (joints.Count == 2) FieldContext.Expect(a["constraints"]!.AsArray().FirstOrDefault(c => (string?)c!["name"] == "CPM-BODY")?["joints"]?.AsArray().Count == 2, "CPM-BODY's joints are not listed");
+            }, "tool extra_definitions lists SAP2000's constraints and vehicles");
         });
         ctx.Tool("define_strip", """{"name":"CPM-STRIP","layer":"A","points":[[0,2.5],[12,2.5]],"width_left":1,"width_right":1}""", null, "tool define_strip, a hand-drawn strip for SAFE");
         ctx.Refused("define_strip", """{"name":"CPM-BAD","points":[[0,0]],"width_left":1}""", "two points", "tool define_strip says no to a strip of one point");
@@ -849,6 +858,10 @@ public static class ModelerFieldSteps
         ctx.Tool("set_punching_overwrite", """{"point":""" + Q(at) + ""","story":""" + Q(slabStory) + ""","location":"Edge","perimeter":[[-0.3,-0.3],[0.3,-0.3],[0.3,0.3],[-0.3,0.3]],""" +
             """ "reinforcement":{"type":"Stud Rails","pattern":"Radial","fy":420000,"diameter":0.01,"spacing":0.08}}""",
             a => FieldContext.Expect((string?)a["perimeter"] == "4 corners", "not the user perimeter: " + a.ToJsonString()), "tool set_punching_overwrite, a user perimeter with stud rails");
+        // Listed right after it is set: a save into ETABS's .EDB refuses the overwrite by name (its own row says so) and the
+        // model is read again before the next change, so the check at the end no longer found it (every-command test, 2026-12-16).
+        ctx.Tool("extra_definitions", "{}", a => FieldContext.Expect(a["punching_overwrites"]!.AsArray().Count >= 1, "the punching overwrite is not listed: " + a.ToJsonString()),
+            "tool extra_definitions lists the punching overwrite");
         ctx.Refused("set_punching_overwrite", """{"point":""" + Q(at) + ""","story":""" + Q(slabStory) + ""","reinforcement":{"type":"Stud Rails"}}""", "yield stress", "tool set_punching_overwrite says no to studs with no size");
         ctx.Tool("draw_opening", """{"name":"CPM-OPEN","story":""" + Q(slabStory) + ""","points":[[4,1],[5,1],[5,2],[4,2]]}""", null, "tool draw_opening");
         ctx.Refused("draw_opening", """{"name":"CPM-BADO","story":""" + Q(slabStory) + ""","points":[[4,1],[5,1]]}""", "3 corners", "tool draw_opening says no to two corners");
@@ -880,9 +893,11 @@ public static class ModelerFieldSteps
         ctx.Tool("extra_definitions", "{}", a =>
         {
             // At least the ones the steps made (a real model may hold its own as well).
-            FieldContext.Expect(a["constraints"]!.AsArray().Count >= 2 && a["vehicles"]!.AsArray().Count >= 2 && a["strips"]!.AsArray().Count >= 1 && a["tendons"]!.AsArray().Count >= 2 && a["tendons"]!.AsArray().Any(t => t!["shape"]!.AsArray().Count > 2)
-                && a["punching_overwrites"]!.AsArray().Count >= 1 && a["openings"]!.AsArray().Count >= 1 && a["slab_line_releases"]!.AsArray().Count >= 1 && (rebarRefused || a["slab_rebar"]!.AsArray().Count >= 1), "not all listed: " + a.ToJsonString());
-            if (joints.Count == 2) FieldContext.Expect(a["constraints"]![0]!["joints"]!.AsArray().Count == 2, "CPM-BODY's joints are not listed");
+            // SAP2000's constraints and vehicles and the punching overwrite are listed where the model holds them (above).
+            int N(string key) => a[key]!.AsArray().Count;
+            FieldContext.Expect(N("strips") >= 1 && N("tendons") >= 2 && a["tendons"]!.AsArray().Any(t => t!["shape"]!.AsArray().Count > 2)
+                && N("openings") >= 1 && N("slab_line_releases") >= 1 && (rebarRefused || N("slab_rebar") >= 1),
+                $"not all listed: {N("strips")} strips, {N("tendons")} tendons, {N("openings")} openings, {N("slab_line_releases")} slab line releases, {N("slab_rebar")} slab rebar: " + a.ToJsonString());
         });
     }
 
@@ -918,6 +933,16 @@ public static class ModelerFieldSteps
     /// beam, and a spring under a base joint. Their names start with CPM- so the program checks can find them.</summary>
     public static readonly string[] Shapes = ["CPM-W", "CPM-PIPE", "CPM-ANGLE"];
 
+    /// <summary>The segments of a nonprismatic section: its table's rows as the Engine keeps them, or its NONPRISMATICSECTION
+    /// lines as ETABS's .e2k says them, which a save into the .EDB turns the rows into (EdbSave.NonprismaticLines) and an
+    /// .EDB read gives (every-command test on 00-base, 2026-12-16: the check counted the one placeholder row after the save).</summary>
+    internal static int NonprismaticSegments(CsiProMax.Model.StructuralModel m, string name)
+    {
+        if (m.FrameSections.Find(s => s.Name == name) is not { } section) return 0;
+        if (section.Tables is not null) return CsiProMax.Model.FrameTableShapes.Rows(section).Count;
+        return m.Passthrough.SelectMany(p => p.Lines).Count(l => CsiProMax.E2k.E2kText.Tokenize(l) is { Count: > 1 } t && t[0] == "NONPRISMATICSECTION" && CsiProMax.E2k.E2kText.Unquote(t[1]) == name);
+    }
+
     private static void Properties(FieldContext ctx, OfflineEtabs modeler)
     {
         // The whole Material Property Data form (Ahmed 2026-11-26): nonlinear data by the .e2k's keywords, and damping and
@@ -935,13 +960,20 @@ public static class ModelerFieldSteps
         var concTrap = modeler.Model.Materials.FirstOrDefault(m => m.IsConcrete)?.Name ?? "";
         ctx.Tool("define_frame_shape", """{"name":"CPM-TRAP","shape":"Concrete Trapezoid","material":""" + Q(concTrap) + ""","extras":{"t3":"0.6","t2":"0.4","t2b":"0.3","Color":"Red"}}""",
             _ => FieldContext.Expect(modeler.Model.FrameSections.Find(s => s.Name == "CPM-TRAP")?.Shape == "Concrete Trapezoid", "CPM-TRAP is not a trapezoid in the model"), "tool define_frame_shape, a concrete trapezoid by its table fields");
-        ctx.Tool("define_frame_shape", """{"name":"CPM-NP","shape":"Nonprismatic","rows":[{"StartSect":"CPM-W","EndSect":"CPM-W","LengthType":"Proportional","Length":"1","EI33Var":"Parabolic","EI22Var":"Linear"},{"StartSect":"CPM-W","EndSect":"CPM-PIPE","LengthType":"Proportional","Length":"1","EI33Var":"Linear","EI22Var":"Linear"}]}""",
-            _ => FieldContext.Expect(CsiProMax.Model.FrameTableShapes.Rows(modeler.Model.FrameSections.Find(s => s.Name == "CPM-NP")!).Count == 2, "CPM-NP does not have its 2 segments"), "tool define_frame_shape, a nonprismatic section of 2 segments");
-        ctx.Tool("frame_section_to_sd", """{"name":"CPM-ANGLE","convert":false}""",
+        // The segments are the concrete beam and column sections the steps made first (CPM-B250x500, CPM-C400), not the steel
+        // shapes above: a save into ETABS's .EDB refuses CPM-W and CPM-PIPE by name (their shear areas and outline are not
+        // known exactly), and the nonprismatic section on them then failed for their refusal, not its own (every-command
+        // test on 00-base and the run copy, 2026-12-16).
+        ctx.Tool("define_frame_shape", """{"name":"CPM-NP","shape":"Nonprismatic","rows":[{"StartSect":"CPM-B250x500","EndSect":"CPM-B250x500","LengthType":"Proportional","Length":"1","EI33Var":"Parabolic","EI22Var":"Linear"},{"StartSect":"CPM-B250x500","EndSect":"CPM-C400","LengthType":"Proportional","Length":"1","EI33Var":"Linear","EI22Var":"Linear"}]}""",
+            _ => FieldContext.Expect(NonprismaticSegments(modeler.Model, "CPM-NP") == 2, "CPM-NP does not have its 2 segments"), "tool define_frame_shape, a nonprismatic section of 2 segments");
+        // Copy to SD Section of the concrete beam section the steps made first (CPM-B250x500, a rectangle with beam rebar, as
+        // ETABS 23.2 copied ConcBm in tonight's E1), not of CPM-ANGLE: a save into the .EDB refuses the angle by name (its
+        // shear areas are not known exactly), and the copy then failed for that, not its own (every-command test, 2026-12-16).
+        ctx.Tool("frame_section_to_sd", """{"name":"CPM-B250x500","convert":false}""",
             // ETABS 23.2 names the copy FSec1 (the first free FSec<n>), not SD + its name (V03 of the big test, 2026-12-06).
             a => FieldContext.Expect(a["name"]?.GetValue<string>() is { } made && made.StartsWith("FSec", StringComparison.Ordinal)
                 && modeler.Model.FrameSections.Find(s => s.Name == made)?.Shape == "SD Section"
-                && CsiProMax.Model.SectionDesigner.Lines(modeler.Model, made).Count == 2, "Copy to SD Section made no FSec<n> holding CPM-ANGLE's shape: " + a.ToJsonString()), "tool frame_section_to_sd, Copy to SD Section");
+                && CsiProMax.Model.SectionDesigner.Lines(modeler.Model, made).Count == 2, "Copy to SD Section made no FSec<n> holding CPM-B250x500's shape: " + a.ToJsonString()), "tool frame_section_to_sd, Copy to SD Section");
         // ETABS's Define > Load Patterns (every auto seismic and wind code) and Define > Load Cases forms, as the forms set them;
         // the ETABS part reads every value back (EtabsFormRoundTrip.Check).
         EtabsFormRoundTrip.Define(ctx, modeler);
@@ -1061,7 +1093,13 @@ public static class ModelerFieldSteps
         ctx.Refused("define_link", """{"name":"CPM-BAD","type":"SPRINGY","dofs":{"U1":{"stiffness":1}}}""", "link type", "tool define_link says no to a type the programs do not have");
         ctx.Tool("property_definitions", "{}", a =>
         {
-            FieldContext.Expect(a["frame_sections"]!.AsArray().Count(s => Shapes.Contains(s!["name"]!.GetValue<string>())) == Shapes.Length, "the new sections are not all listed");
+            // Every frame section the model holds, the steel shapes above among them. On a model saved into ETABS's .EDB after
+            // each change the shapes are not there when that save refused them by name (their own rows say so), and the
+            // check asked for them all the same, failing for their refusal (every-command test, 2026-12-16).
+            var listed = a["frame_sections"]!.AsArray().Select(s => s!["name"]!.GetValue<string>()).ToHashSet(StringComparer.Ordinal);
+            var held = modeler.Model.FrameSections.Select(s => s.Name).ToList();
+            FieldContext.Expect(held.All(listed.Contains) && Shapes.Where(held.Contains).All(listed.Contains) && (modeler.Model.OpenedFrom is not null || Shapes.All(held.Contains)),
+                "the new sections are not all listed: missing " + string.Join(", ", held.Concat(Shapes).Distinct().Where(x => !listed.Contains(x))));
             FieldContext.Expect(a["springs"]!.AsArray().Count >= 2, "the springs are not listed");
         });
     }

@@ -379,7 +379,12 @@ static class EdbSaveTests
                 static bool IsExport(string step) => step.StartsWith("tool ", StringComparison.Ordinal) && step.Split(' ', 3) is [_, var t, ..] && Output(t.TrimEnd(',')) ;
                 ctx.Failed = step => { if (started && shard[0] == 0 && !Skip(step.Name)) RowAll(step.Name, "FAILED", "check: " + step.Detail.Replace('\n', ' ')); };
                 var reloadBeforeNext = false;
-                ctx.BeforeTool = _ => { if (reloadBeforeNext) { reloadBeforeNext = false; Reload(); } };
+                // A tool that only reads (Ask.Never) reads the model as the Engine holds it, the refused change still in it, as
+                // the engineer's Engine does after a refused save; the file is read again before the next tool that changes
+                // the model, so that tool's save is its own (rerun 2026-12-16: design_settings, compare_snapshots,
+                // property_definitions and extra_definitions read the file without what a refused save had left out, and
+                // failed their checks for another tool's refusal).
+                ctx.BeforeTool = name => { if (reloadBeforeNext && !ctx.OnlyReads(name)) { reloadBeforeNext = false; Reload(); } };
                 // A step that puts the model back to a snapshot after its checks (the Draw and Edit steps, the Define items):
                 // the file read again first when a refused save left that pending, so the snapshot is the file's model, and
                 // the file as it is then put back with the model. The put-back model was saved as one change undoing all
