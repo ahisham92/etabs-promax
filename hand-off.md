@@ -18,6 +18,11 @@ Standing rules: never change or remove anything another user added unless Ahmed 
 
 ## Releases
 
+### 0.4.116 (2026-12-16, everything on main, on Ahmed's approval 2026-12-16 01:34 Cairo "then do one publish" and Publish now 12:10 Cairo): PR 756, 757, 758, 759, 760, 761, 762, 763, 764, 765, 766, 767, 768, 769, 770, 771, 772, 773, 774, 775, 776, 777, 778, 779, 780, 781, 782, 783, 786, 787, 788, 789, 790, 791, 792, 794, 795, 796, 797, 798, 799, 800, 801, 803, 804, 805, 806, 807, 808, 809, 810, 811, 812, 813, 814, 815, 816, 817, 818, 819, 820, 821, 822, 823, 824, 825, 826, 827, 828, 829, 830, 831, 832, 833, 834, 836, 837, 838, 839, 840, 841, 842, 843, 844, 845, 846, 847, 848, 849, 850, 851, 852, 853, 854, 855, 856, 857, 858, 859, 860, 861, 862, 863, 864, 865, 866, 868, 869, 870, 871, 872, 873, 874, 875, 876, 877, 878, 879, 880, 881, 882, 883, 884, 885, 886, 887, 888, 889, 890, 891, 892, 893, 894, 895, 896, 897, 898, 899, 900, 901, 902, 903, 904, 905, 906, 907, 908, 909, 910, 911, 912, 913, 914, 915, 916, 917, 918, 919, 920
+- SAFE 20.1: middle-group rename test (PR 917); hyperstatic Springs = 0 (PR 918).
+- ETABS 20.0 .EDB: FrameMomentBeam@5 record, so Ehab's U1a model reads whole (PR 919).
+- Field test: the headless browser keeps to its time limit (Ehab's Modeler-step hang, PR 920).
+
 ### 0.4.115 (2026-12-13, everything on main, on Ahmed's ask 18:13 Cairo to merge and publish everything open by him or Ehab): PR 747, 748, 749, 750, 751, 752, 753, 754
 - Plug-in pipe: a window that reconnects after a hand-over is no longer reset (a flaky CI test, PR 748).
 - SAFE 20.1 .FDB: a real SAFE 20.1 model now reads 7 of 11 sections (was 4): notes texts, concrete overwrites, design preferences (PR 750).
