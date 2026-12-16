@@ -291,12 +291,7 @@ public sealed partial class EdbEdits
         // A joint a link stands on does not go; the links' joints move up with the others below (tonight's E2: CPM-K1's
         // 32 and 33 became 31 and 32 when joint 31 went).
         if (LinkJoints().Any(v => v.Number == number)) throw Refused($"removing joint {joints[number - 1].Items![JName].Text}, which a link stands on");
-        // A tendon names its joints by number too (field Joints), but no save of ETABS's own removes a joint in a model with
-        // tendons: their numbers were left as they were and the tendon read back on other points (Engine command test on
-        // 00-base, rerun 2026-12-15: CPM-TEN's 15 and 17 read back as 21 and 22 after wall W1's corners went).
-        if (Model.Section(ObjectsSection).Items is { Count: > EdbModel.TendonList } s4 && s4[EdbModel.TendonList].Items is { } tendons
-            && tendons.FirstOrDefault(t => (t.Field("Joints")?.Items ?? []).Any(v => v.Number >= number)) is { } tendon)
-            throw Refused($"removing joint {joints[number - 1].Items![JName].Text} in a model with tendon {tendon.Field("Name")?.Text} on it or on a later joint; ETABS's own delete of a joint before a tendon's is not proven");
+        RenumberTendonJoints(joints, number);
         orphanPoints.Add((int)joints[number - 1].Items![JNumber].Number);
         joints.RemoveAt(number - 1);
         // A link's joints are numbered as a frame's (tonight's E3, 2026-12-14: joints after CPM-K4's went down two, and

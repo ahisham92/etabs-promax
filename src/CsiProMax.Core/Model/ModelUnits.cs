@@ -285,6 +285,10 @@ public static partial class ModelUnits
     // A line of a section kept word for word: the numbers after the keywords this file knows, in place.
     private static string RawLine(string line, string heading, Func<Dim, double> k)
     {
+        // An area's connectivity line holds no value with units: AREA "x" AREA 4 ... is an opening's corner count, not an
+        // area (draw_opening on 00-base in mm, shown in m: the count became 4000000 and the save refused the opening,
+        // every-option test 2026-12-16).
+        if (heading == "AREA CONNECTIVITIES") return line;
         // The rebar sizes' names are numbers too ("REBARDEFINITION "12" AREA ..."): only a keyword's own number changes.
         return KeyNumber().Replace(line, mt =>
         {
