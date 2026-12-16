@@ -2625,15 +2625,10 @@ public static partial class SdbSave
             }
             Do($"add link {name} from {ji} to {jj} ({prop})", e => e.AddLink(name, ji, jj, prop));
         }
-<<<<<<< HEAD
         // A link the file has, given another link property (LinkObj.SetProperty), is written as SAP2000 26.3 saved it in P20a
         // (pc-captures/sap-forms/P20, 2026-12-16; SdbEdits.SetLinkProperty) when that is all that changed: its frequency
         // dependent property None and modifier 1 before and after. Any other change of a link the file has (its joints,
         // local axes, loads, masses...) has no save yet, so it is refused by name with what changed.
-=======
-        // A link the file has, changed (its joints, property, or any other table of it): no SAP2000 save shows a link changed
-        // yet, so it is refused by name with what changed.
->>>>>>> origin/main
         foreach (var (name, old) in wasLinkObjects.Where(kv => kv.Key.Length > 0))
         {
             var changed = was.Keys.Union(now.Keys, StringComparer.OrdinalIgnoreCase).Where(t => t.StartsWith("LINK", StringComparison.OrdinalIgnoreCase) && !t.StartsWith("LINK PROPERTY DEFINITIONS", StringComparison.OrdinalIgnoreCase)
@@ -2647,7 +2642,6 @@ public static partial class SdbSave
                 foreach (var x in T(now, t).Where(x => S(x, "Link") == name)) Handled(t, x);
             }
             var (pw, pn) = (T(was, "LINK PROPERTY ASSIGNMENTS").FirstOrDefault(x => S(x, "Link") == name), T(now, "LINK PROPERTY ASSIGNMENTS").FirstOrDefault(x => S(x, "Link") == name));
-<<<<<<< HEAD
             static bool Plain(Dictionary<string, string> a) => S(a, "LinkFDProp") is "" or "None" && (S(a, "PropMod").Length == 0 || D(a, "PropMod") == 1);
             if (changed is ["LINK PROPERTY ASSIGNMENTS"] && pw is not null && pn is not null && S(pn, "LinkProp").Length > 0 && S(pw, "LinkProp") != S(pn, "LinkProp")
                 && Plain(pw) && Plain(pn) && T(was, "LINK PROPERTY ASSIGNMENTS").Count(x => S(x, "Link") == name) == 1 && T(now, "LINK PROPERTY ASSIGNMENTS").Count(x => S(x, "Link") == name) == 1)
@@ -2658,10 +2652,6 @@ public static partial class SdbSave
             }
             var what = pw is not null && pn is not null && S(pw, "LinkProp") != S(pn, "LinkProp") ? $"its property {S(pw, "LinkProp")} to {S(pn, "LinkProp")}, with {string.Join(", ", changed)}" : string.Join(", ", changed);
             No($"a change to link {name} ({what}): no SAP2000 26.3 save shows a link changed but for its property (P20a)");
-=======
-            var what = pw is not null && pn is not null && S(pw, "LinkProp") != S(pn, "LinkProp") ? $"its property {S(pw, "LinkProp")} to {S(pn, "LinkProp")}" : string.Join(", ", changed);
-            No($"a change to link {name} ({what}): no SAP2000 26.3 save shows a link object changed yet (P19a shows one added)");
->>>>>>> origin/main
         }
 
         NewObjects(was, now, refused, Handled, tendonsDone);
