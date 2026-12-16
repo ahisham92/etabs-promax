@@ -1278,6 +1278,7 @@ public static partial class EdbSave
         foreach (var st in now.Stories)
             if (was.Stories.FirstOrDefault(w => w.Name == st.Name) is { } ws && ws.Height != st.Height && st.Height > 0)
                 Do($"story {st.Name} height {N(st.Height)}", e => e.SetStoryHeight(st.Name, st.Height));
+        BaseElevationPlan(was, now, Do);
         // New stories (add_stories on top, or a story inserted lower down), each directly above the story under it, lowest
         // first, as ETABS saved S01 and S02; the file's stories keep their order.
         var kept = now.Stories.Where(st => was.Stories.Any(w => w.Name == st.Name)).Select(st => st.Name).ToList();
