@@ -1701,11 +1701,14 @@ public static class SdbModel
                 var type = c.Field("Type")!.Number;
                 var row = Row("LOAD CASE DEFINITIONS");
                 Add(row, "Case", name, from + ".Name");
-                Add(row, "Type", Word($"Load case {name} type", type, (1, "LinStatic"), (2, "NonStatic"), (3, "LinModal"), (13, "LinMSStat"), (14, "Hyperstatic")), from + ".Type"); // 13: a wave pattern's own case (sap-vars y005)
+                Add(row, "Type", Word($"Load case {name} type", type, (1, "LinStatic"), (2, "NonStatic"), (3, "LinModal"), (4, "LinRespSpec"), (7, "LinDirHist"), (13, "LinMSStat"), (14, "Hyperstatic")), from + ".Type"); // 13: a wave pattern's own case (sap-vars y005); 4, 7: P16a
                 // The initial condition: the first number of the block after the type, the case it starts from (1-based),
-                // 0 for zero (sap-vars v063: LS2 from NL1).
+                // 0 for zero (sap-vars v063: LS2 from NL1). An RS case has none in SAP2000's export but its modal case,
+                // the place at bytes 4-7 (P17a CPM-RSM on CPM-MOD); a hyperstatic case its base case at bytes 8-11 (P17a CPM-HYP).
                 var initial = BitConverter.ToInt32(At(c, 6).Bytes, 0);
-                Add(row, "InitialCond", initial == 0 ? "Zero" : Name(cases, initial, $"Load case {name}'s initial case"), from + ".6 bytes 0-3 -> LoadCases");
+                if (type == 4) Add(row, "ModalCase", Name(cases, BitConverter.ToInt32(At(c, 6).Bytes, 4), $"Load case {name}'s modal case"), from + ".6 bytes 4-7 -> LoadCases");
+                else Add(row, "InitialCond", initial == 0 ? "Zero" : Name(cases, initial, $"Load case {name}'s initial case"), from + ".6 bytes 0-3 -> LoadCases");
+                if (type == 14) Add(row, "BaseCase", Name(cases, BitConverter.ToInt32(At(c, 6).Bytes, 8), $"Load case {name}'s base case"), from + ".6 bytes 8-11 -> LoadCases");
                 // Design type and action, and whether each is the program's or the user's, and whether the case is run:
                 // whole numbers in the hysteretic damping block (sap-vars v060, v061, v062; the types are the load
                 // pattern's codes).
@@ -1742,6 +1745,7 @@ public static class SdbModel
                         Add(m, "AutoShift", b[36] != 0 ? "Yes" : "No", from + ".SolutionControl.0 byte 36 (sap-vars v065)");
                     }
                 }
+                if (type is 4 or 7) { SpectrumOrHistory(c, from, name, type); continue; }
                 if (type is not (1 or 2)) continue; // a nonlinear static case lists its loads in the same table (SAP2000 26.3 export)
                 // A nonlinear static case's geometric nonlinearity: the second byte of its nonlinearity block, 1 for P-Delta
                 // (sap-kinds-am N01, ULT-NL), 0 as in every linear case, 2 for P-Delta plus large displacements, which
@@ -1764,6 +1768,62 @@ public static class SdbModel
                     if (loadType == 1) Add(r, "LoadName", Name(patterns, l.Field("LoadPattern")!.Number, $"Load case {name}'s pattern"), lf + ".LoadPattern -> LoadPatterns");
                     Add(r, "LoadSF", N(l.Field("ScaleFactor")!.Double), lf + ".ScaleFactor");
                 }
+            }
+        }
+
+        // An RS case (type 4) and a linear direct integration history case (type 7) as SAP2000 26.3 saved them in P16a and
+        // P17a (CPM-RSX, CPM-RSY, CPM-RSA, CPM-RSM, CPM-THL; SdbEdits.AddResponseSpectrumCase and AddLinearHistoryCase).
+        // Only what those saves proved is read: the CQC combination's GMC factors and the periodic-rigid rule are not.
+        void SpectrumOrHistory(Value c, string from, string name, long type)
+        {
+            var functions = List(model, "Functions");
+            var loads = List(c, "Loads");
+            if (type == 4)
+            {
+                if (c.Field("NonlinearDisp")?.Items is [{ Items: [{ Kind: Kind.Raw, Bytes.Length: >= 100 } disp] }] && c.Field("HystereticDamping") is { Items: [{ Kind: Kind.Raw, Bytes.Length: >= 63 } hd] })
+                {
+                    var g = Row("CASE - RESPONSE SPECTRUM 1 - GENERAL");
+                    Add(g, "Case", name, from + ".Name");
+                    var dir = disp.Bytes[31];
+                    Add(g, "DirCombo", Word($"RS case {name} direction combination", dir, (1, "SRSS"), (2, "ABS")), from + ".NonlinearDisp byte 31");
+                    if (dir == 2) Add(g, "ABSSF", N(BitConverter.ToDouble(disp.Bytes, 35)), from + ".NonlinearDisp bytes 35-42");
+                    Add(g, "ConstDamp", N(BitConverter.ToDouble(disp.Bytes, 92)), from + ".NonlinearDisp bytes 92-99");
+                    Add(g, "EccenRatio", N(BitConverter.ToDouble(hd.Bytes, 55)), from + ".HystereticDamping bytes 55-62");
+                }
+                for (var k = 0; k < loads.Count; k++)
+                {
+                    var l = loads[k]; var lf = $"{from}.Loads[{k}]";
+                    var r = Row("CASE - RESPONSE SPECTRUM 2 - LOAD ASSIGNMENTS");
+                    Add(r, "Case", name, from + ".Name");
+                    Add(r, "LoadName", Word($"RS case {name} direction", l.Field("LoadPattern")!.Number, (1, "U1"), (2, "U2"), (3, "U3")), lf + ".LoadPattern");
+                    Add(r, "CoordSys", "GLOBAL", lf);
+                    Add(r, "Function", Name(functions, BitConverter.ToInt32(At(l, 3).Bytes, 0), $"RS case {name}'s function"), lf + ".3 bytes 0-3 -> Functions");
+                    Add(r, "Angle", N(At(l, 6).Double), lf + ".6");
+                    Add(r, "TransAccSF", N(l.Field("ScaleFactor")!.Double), lf + ".ScaleFactor");
+                }
+                return;
+            }
+            if (c.Field("SolutionControl")?.Items is [{ Kind: Kind.Raw, Bytes.Length: >= 56 } sc])
+            {
+                var g = Row("CASE - DIRECT HISTORY 1 - GENERAL");
+                Add(g, "Case", name, from + ".Name");
+                Add(g, "OutSteps", BitConverter.ToInt32(sc.Bytes, 44).ToString(CultureInfo.InvariantCulture), from + ".SolutionControl bytes 44-47");
+                Add(g, "StepSize", N(BitConverter.ToDouble(sc.Bytes, 48)), from + ".SolutionControl bytes 48-55");
+            }
+            for (var k = 0; k < loads.Count; k++)
+            {
+                var l = loads[k]; var lf = $"{from}.Loads[{k}]";
+                var twelve = At(l, 3).Bytes.Concat(BitConverter.GetBytes((int)At(l, 4).Number)).ToArray();
+                var r = Row("CASE - DIRECT HISTORY 2 - LOAD ASSIGNMENTS");
+                Add(r, "Case", name, from + ".Name");
+                Add(r, "LoadType", "Accel", lf + ".LoadType");
+                Add(r, "LoadName", "Accel " + Word($"History case {name} direction", l.Field("LoadPattern")!.Number, (1, "U1"), (2, "U2"), (3, "U3")), lf + ".LoadPattern");
+                Add(r, "Function", Name(functions, BitConverter.ToInt32(twelve, 0), $"History case {name}'s function"), lf + ".3 bytes 0-3 -> Functions");
+                Add(r, "TransAccSF", N(l.Field("ScaleFactor")!.Double), lf + ".ScaleFactor");
+                Add(r, "TimeFactor", N(BitConverter.ToDouble(twelve, 4)), lf + ".3 bytes 4-7 and .4");
+                Add(r, "ArrivalTime", N(BitConverter.ToDouble(At(l, 8).Bytes, 0)), lf + ".8 bytes 0-7");
+                Add(r, "CoordSys", "GLOBAL", lf);
+                Add(r, "Angle", "0", lf);
             }
         }
 

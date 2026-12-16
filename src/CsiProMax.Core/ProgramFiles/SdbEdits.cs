@@ -1802,6 +1802,79 @@ public sealed partial class SdbEdits
         Count(list);
     }
 
+    /// <summary>Adds a response spectrum case on a modal case, as LoadCases.ResponseSpectrum.SetCase, SetModalCase,
+    /// SetLoads, SetDirComb, SetDampConstant and SetEccentricity do (P16a CPM-RSX and CPM-RSY on MODAL, P17a CPM-RSM on
+    /// CPM-MOD, SAP2000 26.3, Ahmed's PC 2026-12-16). The record is the linear static case <see cref="AddStaticCase"/>
+    /// makes, with what those cases showed changing: case type 4, no second name, field 5 0, case codes 5 and 2, the modal
+    /// case's place (1-based) at bytes 4-7 of field 6; the direction combination at byte 31 of the load application block
+    /// (1 SRSS, 2 ABS) with its factor as a double at byte 35 (1 for SRSS, the ABS factor), the constant damping at byte 92;
+    /// the eccentricity at byte 55 of the case's own block; each load type 2, its direction 1 to 3 in the pattern's place,
+    /// the function's place in the first four bytes of the next block, the angle in the entry's sixth item. The design
+    /// limit states take entries (0, 2) and (0, 0). Only the CQC modal combination, global loads and a time factor of 1
+    /// were in the saves; others are refused.</summary>
+    public void AddResponseSpectrumCase(string name, string modalCase, string dirCombo, double absFactor, double damping, double eccentricity,
+        IReadOnlyList<(string Direction, string Function, double Factor, double Angle)> loads)
+    {
+        if (loads.Count == 0) throw new ArgumentException("A case needs at least one load.");
+        var cases = List("LoadCases");
+        var modal = cases.FindIndex(x => x.Field("Name")?.Text == modalCase) + 1;
+        if (modal == 0) throw new InvalidDataException($"The model has no load case {modalCase}.");
+        if (cases[modal - 1].Field("Type")?.Number != 3) throw Refused($"response spectrum case {name} on {modalCase}, which is not a modal case");
+        var dir = dirCombo.ToUpperInvariant() switch { "SRSS" => 1, "ABS" => 2, _ => 0 };
+        if (dir == 0) throw Refused($"response spectrum case {name} with direction combination {dirCombo} (only SRSS and ABS were in SAP2000's saves)");
+        var patterns = List("LoadPatterns");
+        if (patterns.Count == 0) throw NoTemplate("a load pattern");
+        var functions = List("Functions");
+        var entries = new List<(int Direction, int Function, double Factor, double Angle)>();
+        foreach (var (direction, function, factor, angle) in loads)
+        {
+            var d = direction.ToUpperInvariant() switch { "U1" => 1, "U2" => 2, "U3" => 3, _ => 0 };
+            if (d == 0) throw Refused($"response spectrum case {name} with a load {direction} (only U1, U2 and U3 were in SAP2000's saves)");
+            var f = functions.FindIndex(x => x.Field("Name")?.Text == function) + 1;
+            if (f == 0) throw new InvalidDataException($"The model has no function {function}.");
+            entries.Add((d, f, factor, angle));
+        }
+        var states = LimitStateLists();
+        AddStaticCase(name, [(patterns[0].Field("Name")!.Text, 1)]);
+        AddLimitStateEntries(states, first: 2);
+        var c = List("LoadCases")[^1];
+        var block = c.Field("NonlinearDisp")?.Items is [{ Items: [{ Kind: Kind.Raw, Bytes.Length: >= 100 } disp] }] ? disp : null;
+        var list = c.Field("Loads")!;
+        if (c.Items![5].Kind is not (Kind.Int32 or Kind.Int16 or Kind.Byte) || block is null || c.Items[6] is not { Kind: Kind.Raw, Bytes.Length: >= 8 } six
+            || list.Items is not [{ Items: [{ Kind: Kind.Int32 }, _, _, { Kind: Kind.Double, Bytes.Length: 8 }, { Kind: Kind.Int32 }, _, { Kind: Kind.Double }, _, { Kind: Kind.Raw, Bytes.Length: 49 }] } first])
+            throw NoTemplate("a load case record of the shape SAP2000 26.3 saved");
+        SetText(c.Field("Name2")!, "");
+        c.Field("Type")!.Number = 4;
+        c.Items[5].Number = 0;
+        six.Bytes = (byte[])six.Bytes.Clone();
+        BinaryPrimitives.WriteInt32LittleEndian(six.Bytes.AsSpan(4), modal);
+        var bytes = CaseBytes(c);
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(CaseType), 5);
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(CaseType2), 2);
+        BinaryPrimitives.WriteDoubleLittleEndian(bytes.AsSpan(55), eccentricity);
+        block.Bytes = (byte[])block.Bytes.Clone();
+        block.Bytes[31] = (byte)dir;
+        BinaryPrimitives.WriteDoubleLittleEndian(block.Bytes.AsSpan(35), dir == 1 ? 1 : absFactor);
+        BinaryPrimitives.WriteDoubleLittleEndian(block.Bytes.AsSpan(92), damping);
+        var items = new List<Value>();
+        foreach (var (direction, function, factor, angle) in entries)
+        {
+            var e = Clone(first);
+            e.Field("LoadType")!.Number = 2;
+            e.Field("LoadPattern")!.Number = direction;
+            var eight = new byte[8];
+            BinaryPrimitives.WriteInt32LittleEndian(eight, function);
+            e.Items![3].Bytes = eight;
+            e.Items[4].Number = 0;
+            SetDouble(e.Items[6], angle);
+            SetDouble(e.Field("ScaleFactor")!, factor);
+            items.Add(e);
+        }
+        list.Items = items;
+        c.Field("NumLoads")!.Number = items.Count;
+        Count(list);
+    }
+
     /// <summary>Adds a hyperstatic case of a linear static base case, as LoadCases.HyperStatic.SetCase and SetBaseCase do
     /// (P17a, SAP2000 26.3, Ahmed's PC 2026-12-16: CPM-HYP on CPM-PT8). The record is the linear static case
     /// <see cref="AddStaticCase"/> makes, with what CPM-HYP showed changing: case type 14, no second name, field 5 0, no
@@ -1853,13 +1926,15 @@ public sealed partial class SdbEdits
         return states;
     }
 
-    void AddLimitStateEntries(List<(Value State, Value Count, List<Value> List)> states)
+    /// <summary>An RS case's entry in the first limit state is (0, 2), in the others (0, 0) (P16a, P17a: first = 2).</summary>
+    void AddLimitStateEntries(List<(Value State, Value Count, List<Value> List)> states, int first = 0)
     {
+        var k = 0;
         foreach (var (state, count, list) in states)
         {
             var entry = Clone(list[0]);
             entry.Items![0].Number = 0;
-            entry.Items[1].Number = 0;
+            entry.Items[1].Number = k++ == 0 ? first : 0;
             list.Add(entry);
             count.Number = list.Count;
             Count(state.Field("CaseSelection")!);

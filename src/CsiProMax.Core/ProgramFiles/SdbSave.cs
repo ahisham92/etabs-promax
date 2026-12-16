@@ -2000,17 +2000,55 @@ public static partial class SdbSave
             if (nowCases.TryGetValue(name, out var def) && S(def, "RunCase") is { Length: > 0 } run && wasCases.TryGetValue(from, out var likeDef) && S(likeDef, "RunCase") != run)
                 Do($"modal case {name}: run {run}", e => e.SetField("LOAD CASE DEFINITIONS", e.FindRow("LOAD CASE DEFINITIONS", "Case", name), "RunCase", run));
         }
-        // A new response spectrum or direct integration history case is refused by name. P16a (SAP2000 26.3, 2026-12-16)
-        // shows a history case's loads (SdbEdits.AddLinearHistoryCase, byte for byte) and an RS case's damping,
-        // eccentricity, direction combination and second load, but this save does not plan them yet, and an RS case's
-        // modal case was MODAL at place 2 in every save (the 2 at byte 4 of field 6 is unproven as its place).
-        foreach (var (name, r) in nowCases.Where(kv => !wasCases.ContainsKey(kv.Key) && S(kv.Value, "Type").ToUpperInvariant() is "LINRESPSPEC" or "LINDIRHIST"))
+        // A new response spectrum case (SdbEdits.AddResponseSpectrumCase, byte for byte with P16a CPM-RSX, CPM-RSY and
+        // CPM-RSA and P17a CPM-RSM), a new linear direct integration history case (AddLinearHistoryCase, P16a CPM-THL) and a
+        // new hyperstatic case (AddHyperstaticCase, P17a CPM-HYP). What those saves did not show stays refused by name.
+        foreach (var (name, r) in nowCases.Where(kv => !wasCases.ContainsKey(kv.Key) && S(kv.Value, "Type").ToUpperInvariant() is "LINRESPSPEC" or "LINDIRHIST" or "HYPERSTATIC"))
         {
-            NonlinearRows(now, name).ForEach(x => Handled(x.Table, x.Row));
+            var rows = NonlinearRows(now, name);
+            rows.ForEach(x => Handled(x.Table, x.Row));
             owned.Add(("Case", name));
-            No(S(r, "Type").Equals("LinDirHist", StringComparison.OrdinalIgnoreCase)
-                ? $"new direct integration history case {name} (its record is learnt from P16a, but the .SDB reader does not read a history case's loads back yet, so the save cannot be checked)"
-                : $"new response spectrum case {name} (no SAP2000 save has an RS case whose modal case is anywhere but place 2, so where its modal case goes is unproven)");
+            var type = S(r, "Type").ToUpperInvariant();
+            List<Dictionary<string, string>> Of(string table) => rows.Where(x => x.Table.Equals(table, StringComparison.OrdinalIgnoreCase)).Select(x => x.Row).ToList();
+            bool Global(Dictionary<string, string> x) => S(x, "CoordSys").ToUpperInvariant() is "" or "GLOBAL";
+            bool Dir(Dictionary<string, string> x) => Way(S(x, "LoadName")) is "U1" or "U2" or "U3";
+            static string Way(string s) => s.ToUpperInvariant().Replace("ACCEL ", "");
+            if (type == "HYPERSTATIC")
+            {
+                var baseCase = S(r, "BaseCase");
+                var scale = S(r, "Scale") is { Length: > 0 } sf ? D(r, "Scale") : 1;
+                if (scale != 1) { No($"hyperstatic case {name} with scale {N(scale)} (SAP2000's hyperstatic case has no scale factor)"); continue; }
+                if (baseCase.Length == 0 || !nowCases.TryGetValue(baseCase, out var b) || S(b, "Type") != "LinStatic") { No($"hyperstatic case {name} on {baseCase} (only a linear static base case was in SAP2000's save, P17a)"); continue; }
+                Do($"add hyperstatic case {name} on {baseCase}", e => e.AddHyperstaticCase(name, baseCase));
+                continue;
+            }
+            if (type == "LINRESPSPEC")
+            {
+                var g = Of("CASE - RESPONSE SPECTRUM 1 - GENERAL").FirstOrDefault();
+                var loads = Of("CASE - RESPONSE SPECTRUM 2 - LOAD ASSIGNMENTS");
+                var modal = S(r, "ModalCase");
+                var dir = g is null ? "" : S(g, "DirCombo").ToUpperInvariant();
+                if (g is null || loads.Count == 0 || S(g, "ModalCombo").ToUpperInvariant() is not ("" or "CQC") || dir is not ("SRSS" or "ABS") || S(g, "DampingType").ToUpperInvariant() is not ("" or "CONSTANT")
+                    || !nowCases.TryGetValue(modal, out var mc) || S(mc, "Type") != "LinModal" || loads.Any(x => !Global(x) || !Dir(x) || S(x, "LoadType").ToUpperInvariant() is not ("" or "ACCELERATION" or "ACCEL")))
+                { No($"response spectrum case {name} ({(modal.Length == 0 ? "the Engine's row names no modal case" : Row(r))}; only CQC, SRSS or ABS, constant damping and global U1, U2, U3 loads on a modal case were in SAP2000's saves, P16a and P17a)"); continue; }
+                var abs = S(g, "ABSSF") is { Length: > 0 } ? D(g, "ABSSF") : 0;
+                var (damping, ecc) = (D(g, "ConstDamp"), D(g, "EccenRatio"));
+                var list = loads.Select(x => (Way(S(x, "LoadName")), S(x, "Function"), S(x, "TransAccSF") is { Length: > 0 } ? D(x, "TransAccSF") : D(x, "LoadSF"), S(x, "Angle") is { Length: > 0 } ? D(x, "Angle") : 0)).ToList();
+                Do($"add response spectrum case {name} on {modal}: {dir}, damping {N(damping)}, eccentricity {N(ecc)}, {string.Join(", ", list.Select(l => $"{l.Item1} {l.Item2} {N(l.Item3)}{(l.Item4 != 0 ? $" at {N(l.Item4)}" : "")}"))}",
+                    e => e.AddResponseSpectrumCase(name, modal, dir, abs, damping, ecc, list));
+                continue;
+            }
+            {
+                var g = Of("CASE - DIRECT HISTORY 1 - GENERAL").FirstOrDefault();
+                var loads = Of("CASE - DIRECT HISTORY 2 - LOAD ASSIGNMENTS");
+                if (g is null || loads.Count == 0 || S(r, "InitialCond").ToUpperInvariant() is not ("" or "ZERO") || loads.Any(x => !Global(x) || !Dir(x) || S(x, "LoadType").ToUpperInvariant() != "ACCEL" || (S(x, "TimeFactor") is { Length: > 0 } && D(x, "TimeFactor") != 1) || (S(x, "Angle") is { Length: > 0 } && D(x, "Angle") != 0))
+                    || Of("CASE - DIRECT HISTORY 4 - INTEGRATION PARAMETERS").Any(x => S(x, "IntMethod").ToUpperInvariant() is not ("" or "HILBERHUGHESTAYLOR") || D(x, "Alpha") != 0))
+                { No($"direct integration history case {name} ({Row(r)}; only global U1, U2, U3 accelerations with time factor 1 from zero were in SAP2000's save, P16a)"); continue; }
+                var steps = (int)D(g, "OutSteps"); var size = D(g, "StepSize");
+                var list = loads.Select(x => (Way(S(x, "LoadName")), S(x, "Function"), S(x, "TransAccSF") is { Length: > 0 } ? D(x, "TransAccSF") : D(x, "LoadSF"), S(x, "ArrivalTime") is { Length: > 0 } ? D(x, "ArrivalTime") : 0)).ToList();
+                Do($"add direct integration history case {name}: {steps} steps of {N(size)}, {string.Join(", ", list.Select(l => $"{l.Item1} {l.Item2} {N(l.Item3)} from {N(l.Item4)}"))}",
+                    e => e.AddLinearHistoryCase(name, steps, size, list));
+            }
         }
         foreach (var name in wasCases.Keys.Where(n => !nowCases.ContainsKey(n))) { owned.Add(("Case", name)); owned.Add(("LCName", name)); Delete($"delete load case {name}", e => e.DeleteLoadCase(name)); }
         foreach (var name in deletedPatterns) Delete($"delete load pattern {name}", e => e.DeleteLoadPattern(name));
