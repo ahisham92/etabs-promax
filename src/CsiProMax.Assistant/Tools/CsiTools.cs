@@ -1392,6 +1392,12 @@ public static class CsiTools
         var direction = a.Need("direction");
         var dir = a.Whole("dir_flag", DirFlag(e, direction));
         var method = a.Text("method", "asce7-16").ToLowerInvariant();
+        // SAP2000 24's API has neither SetASCE716 nor SetASCE716_1 (Ehab's field test, issue #802, 2026-12-15): named as
+        // not in this version before anything is changed, with set_lateral_load's route through the program's own table.
+        if (method == "asce7-16" && e.Program.Key == CsiProgram.Sap2000.Key
+            && SapLateral.Missing(e, "LoadPatterns.AutoSeismic.SetASCE716_1", "LoadPatterns.AutoSeismic.SetASCE716") is { Count: 2 } lacking)
+            throw new EtabsException(SapLateral.NotInVersion(e, "an ASCE 7-16 seismic load by add_seismic_load", lacking)
+                + $". Give it with set_lateral_load (code ASCE 7-16, its inputs by the fields lateral_codes lists), which goes in through {e.Program.Name}'s own table, or in Define > Load Patterns.");
         EnsurePattern(e, name, "Seismic");
         var (top, bottom) = StoryRange(e);
         var (topZ, bottomZ) = ZRange(e);
