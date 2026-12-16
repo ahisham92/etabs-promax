@@ -666,7 +666,7 @@ public static partial class EdbModel
 
         static readonly string[] ShellModifiers = ["F11MOD", "F22MOD", "F12MOD", "M11MOD", "M22MOD", "M12MOD", "V13MOD", "V23MOD", "MMOD", "WMOD"];
         static readonly string[] SlabTypes = ["Slab", "Drop", "Stiff", "Ribbed", "Waffle", "Mat", "Footing"];
-        const int RibbedSlab = 3;
+        const int RibbedSlab = 3, WaffleSlab = 4;
         static readonly string[] ModelingTypes = ["", "ShellThin", "ShellThick", "Membrane", "Layered"];
 
         void Shells()
@@ -735,6 +735,12 @@ public static partial class EdbModel
                         if (kind == 1 && I(deck, 19) == RibbedSlab)
                             words.AddRange(["SLABTYPE", Q("Ribbed"), "OVERALLDEPTH", N(s.Field("SlabThickness")!.Double), "SLABTHICKNESS", N(D(s, 28)), "SLABRIBWIDTHTOP", N(D(s, 31)),
                                 "SLABRIBWIDTHBOTTOM", N(D(s, 32)), "SLABRIBSPACING", N(D(s, 29)), "SLABRIBPARALLELTOAXIS", I(s, 33).ToString(CultureInfo.InvariantCulture)]);
+                        // A waffle slab: its ribs both ways (fields 28-32, FS21 of FINALSAVES, EdbEdits.Waffle.cs), in the
+                        // Engine's words for them (PropertyDefs.SetShellType). Only the format FS21 shows (10); SAFE 20.1's
+                        // format 8 keeps its fields elsewhere and reads as before.
+                        else if (kind == 1 && I(deck, 19) == WaffleSlab && s.Format >= 10)
+                            words.AddRange(["SLABTYPE", Q("Waffle"), "OVERALLDEPTH", N(s.Field("SlabThickness")!.Double), "SLABTHICKNESS", N(D(s, 28)), "SLABRIBWIDTHTOP", N(D(s, 31)),
+                                "SLABRIBWIDTHBOTTOM", N(D(s, 32)), "SLABRIBSPACINGDIR1", N(D(s, 29)), "SLABRIBSPACINGDIR2", N(D(s, 30))]);
                         else if (kind == 1) words.AddRange(["SLABTYPE", Q(Word(SlabTypes, I(deck, 19))), "SLABTHICKNESS", N(s.Field("SlabThickness")!.Double)]);
                         else words.AddRange(["WALLTHICKNESS", N(wallThickness)]);
                         if (s.Field("TimeDependent") is { Items: not null } td && td.Items[0].Number == 1) words.AddRange(["NOTIONALUSERVALUE", N(td.Items[1].Double)]);
