@@ -1218,7 +1218,7 @@ public static partial class EdbSave
             var shellMods = AreaModifiers(sp.Lines);
             // A slab of a slab or modelling type the file has none of (a drop panel, a ribbed slab, a plate): from a plain
             // slab, given its type, as ETABS 23.2 saved H11-H13 of batch H. A ribbed slab always so, for its ribs.
-            if (kind == "Slab" && (like is null || sp.Get("SLABTYPE") == "Ribbed") && sp.Thickness is { } st && sp.Get("SLABTYPE") is { } slabType && sp.Get("MODELINGTYPE") is { } modeling
+            if (kind == "Slab" && (like is null || sp.Get("SLABTYPE") is "Ribbed" or "Waffle") && sp.Thickness is { } st && sp.Get("SLABTYPE") is { } slabType && sp.Get("MODELINGTYPE") is { } modeling
                 && was.ShellSections.Where(w => now.ShellSections.Any(n => n.Name == w.Name) && w.Get("PROPTYPE") == "Slab" && w.Get("SLABTYPE") == "Slab" && w.Get("MODELINGTYPE") is "ShellThin" or "ShellThick" && w.Get("ONEWAYLOADDIST") is null)
                     .OrderBy(w => w.Material == sp.Material ? 0 : 1).FirstOrDefault() is { } plain)
             {
@@ -1230,10 +1230,13 @@ public static partial class EdbSave
                     { No($"shell property {sp.Name} (Ribbed)"); continue; }
                     ribs = new EdbEdits.Ribs(depth, top, bottom, spacing, (int)axis);
                 }
+                var waffle = slabType == "Waffle" ? WaffleRibsOf(sp) : null; // FS21 of FINALSAVES, EdbSave.Waffle.cs
+                if (slabType == "Waffle" && waffle is null) { No($"shell property {sp.Name} (Waffle)"); continue; }
                 var (spMat, otherMat) = (sp.Material, plain.Material != sp.Material);
                 Do($"add {slabType.ToLowerInvariant()} slab property {sp.Name} {N(st)}", e =>
                 {
-                    e.AddSlabPropertyOfType(sp.Name, plain.Name, slabType, modeling, st, ribs);
+                    if (waffle is not null) e.AddWaffleSlabProperty(sp.Name, plain.Name, modeling, st, waffle);
+                    else e.AddSlabPropertyOfType(sp.Name, plain.Name, slabType, modeling, st, ribs);
                     if (otherMat) e.SetSectionMaterial(sp.Name, spMat, frame: false);
                     e.SetShellPropertyModifiers(sp.Name, shellMods);
                 });
