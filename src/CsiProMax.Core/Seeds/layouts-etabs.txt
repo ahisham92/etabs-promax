@@ -159,6 +159,7 @@ LinkProperty@8: s:Name s:Guid s:Notes i d L(d) d d d L(d) L(d) L(d) L(b) L(d) L(
 NLLinkAcceptanceCriteria@1: d*6
 LinkMultiLinearPoint@1: b i d:Force d:Displ   # I01 of batch I: CPM-LMLE's five points (force, then deformation)
 AreaSpringProperty@7: s:Name s:Guid b i:Color b i b d:U1 d:U2 d:U3 i i i d d d d d d
+LineSpringProperty@3: s:Name s:Guid s:Notes i:Color b i b i d:U1 d:U2 d:U3 d:R1 i i d d i d d d d i   # ETABS 23.2's own CPM-LS9 (FINALSAVES FS20, 2026-12-16): the same fields as SAFE's
 PanelZoneProperty@7: b s:Name i i i d i b i i d d d i b s:Guid g i i d*6 b i d N(d o) N(d o)
 G_E0A70D20_360D_4391_8756_F84FC0C1076E@2: i i s:Guid i g g g g
 G_702F2BE7_E157_4099_9E09_3EC88D7942C2@1: i i s:Guid d d b i b d d b d d d d d d d d d

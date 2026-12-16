@@ -720,7 +720,7 @@ public static partial class EdbSave
                 line = Regex.Replace(Regex.Replace(line, " STIFFNESSOPTION \"USERDEFINED\"", ""), " U[123] 0(?= |$)", "");
             // A line spring the same way (SAFE 20.1's CPM-LS1, 2026-12-14): zero terms unsaid.
             if (line.StartsWith("LINESPRING ", StringComparison.Ordinal))
-                line = Regex.Replace(line, " (U[123]|R1) 0(?= |$)", "");
+                line = Regex.Replace(Regex.Replace(line, " STIFFNESSOPTION \"USERDEFINED\"", ""), " (U[123]|R1) 0(?= |$)", "");
             // A point spring the same way (N05 of 2026-12-05): the form's user stiffnesses are the file's quick linear spring.
             if (line.StartsWith("POINTSPRING ", StringComparison.Ordinal))
             {
@@ -1758,7 +1758,10 @@ public static partial class EdbSave
                     Do($"{label}: output stations at least {N(count)}", e => e.SetMinimumStations(unique, (int)count));
                 else No($"{label}: output stations by spacing ({Text(a.Extra, "MAXSTASPC")}); only a least number is proven (A05)");
             }
-            string[] handled = [.. FrameModifierKeys, "RELEASE", "PIER", "SPANDREL", "CARDINALPT", "LENGTHOFFI", "LENGTHOFFJ", "RIGIDZONE", "MINNUMSTA", "MAXSTASPC",
+            // A line spring (Assign > Frame > Line Springs), as ETABS 23.2 keeps it (FINALSAVES FS20, EdbEdits.FSpring.cs).
+            var (lsWas, lsNow) = (Text(old.Extra, "SPRINGPROP"), Text(a.Extra, "SPRINGPROP"));
+            if (lsWas != lsNow) Late($"{label}: line spring {lsNow ?? "none"}", e => e.SetLineSpring(unique, lsNow));
+            string[] handled = [.. FrameModifierKeys, "RELEASE", "PIER", "SPANDREL", "CARDINALPT", "LENGTHOFFI", "LENGTHOFFJ", "RIGIDZONE", "MINNUMSTA", "MAXSTASPC", "SPRINGPROP",
                 // The stiffness transform and the local offset system come with a new cardinal point (above), not alone.
                 .. cpWas != cpNow && cpWas is null ? new[] { "TRANSFORMSTIFF", "OFFSETSYS" } : []];
             if (Rest(old.Extra, "ANG", handled) != Rest(a.Extra, "ANG", handled)) No($"{label}: other assignments ({Rest(a.Extra, "ANG", handled)})");
@@ -2343,7 +2346,8 @@ public static partial class EdbSave
                     Do($"add area spring {name}", e => e.AddAreaSpring(name, u1, u2, u3)); takenLines.Add(text); break;
                 // A line spring with stiffnesses only (no link, no nonlinear options): SAFE 20.1's own CPM-LS1 (Ehab's
                 // one-change save line-spring.FDB, 2026-12-14); EdbEdits.AddLineSpring refuses what that save does not show.
-                case "LINESPRING" when w.Count is >= 4 and <= 10 && w.Count % 2 == 0 && Enumerable.Range(0, (w.Count - 2) / 2).All(k => w[2 + 2 * k] is "U1" or "U2" or "U3" or "R1") && !FileHas("LINESPRING", w[1]):
+                // The Engine's form says STIFFNESSOPTION "USERDEFINED" too (every-option rerun 2026-12-16): the same spring.
+                case "LINESPRING" when LineSpringWords(w) is { Count: >= 4 and <= 10 } ls && ls.Count % 2 == 0 && Enumerable.Range(0, (ls.Count - 2) / 2).All(k => ls[2 + 2 * k] is "U1" or "U2" or "U3" or "R1") && !FileHas("LINESPRING", w[1]):
                 {
                     var (lu1, lu2, lu3, lr1) = (Number(w, "U1") ?? 0, Number(w, "U2") ?? 0, Number(w, "U3") ?? 0, Number(w, "R1") ?? 0);
                     Do($"add line spring {name}", e => e.AddLineSpring(name, lu1, lu2, lu3, lr1)); takenLines.Add(text); break;

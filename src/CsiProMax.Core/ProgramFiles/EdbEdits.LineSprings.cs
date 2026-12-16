@@ -17,7 +17,7 @@ public sealed partial class EdbEdits
     /// </summary>
     public void AddLineSpring(string name, double u1, double u2, double u3, double r1)
     {
-        if (!IsSafe20) throw Refused($"line spring {name}: line springs are written only into SAFE 20.1's own file yet");
+        if (!IsSafe20 && !EtabsLineSprings) throw Refused($"line spring {name}: line springs are written only into SAFE 20.1's and ETABS 23.2's own files yet"); // ETABS itself
         var field = Model.Section(PropertiesSection).Field("Unknown8") ?? throw NoTemplate("the line spring list");
         var list = field.Items ??= [];
         if (list.Any(p => p.Field("Name")?.Text == name)) throw Refused($"a second line spring named {name}");
