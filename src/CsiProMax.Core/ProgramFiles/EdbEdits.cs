@@ -3069,19 +3069,10 @@ public sealed partial class EdbEdits
         var number = stories.IndexOf(record) + 1;
         if (number == stories.Count) throw Refused("the base, which has no height");
         if (!stories.All(s => Is(s, "Story", 3))) throw Refused("stories not of format 3, the one the series had");
-        MoveStories(stories, 1, number, height - record.Field("Height")!.Double);
-        SetDouble(record.Field("Height")!, height);
-        Changed();
-    }
-
-    /// <summary>Stories <paramref name="first"/> to <paramref name="number"/> (1 the top) and what stands on them moved up
-    /// by <paramref name="delta"/>: the stories above a changed height (SetStoryHeight), or the base alone
-    /// (SetBaseElevation).</summary>
-    void MoveStories(List<Value> stories, int first, int number, double delta)
-    {
+        var delta = height - record.Field("Height")!.Double;
         var joints = List(ObjectsSection, JointList, "joints");
         foreach (var j in joints) if (!Is(j, "Joint", 8)) throw Refused($"joint {j.Items![JName].Text} of format {j.Format}");
-        bool Moves(Value j) => j.Items![JStory].Number >= first && j.Items[JStory].Number <= number;
+        bool Moves(Value j) => j.Items![JStory].Number <= number;
         var z = joints.Select(j => j.Items![JZ].Double + (Moves(j) ? delta : 0)).ToList();
         double Old(int joint) => joints[joint - 1].Items![JZ].Double;
 
@@ -3093,8 +3084,6 @@ public sealed partial class EdbEdits
             if (!Is(frame, "Frame", 17)) throw Refused($"frame {frame.Items![FName].Text} of format {frame.Format}");
             var f = frame.Items!;
             var ends = f[FJoints].Items!.Select(e => (int)e.Number).ToList();
-            // A frame none of whose joints move stays as it is (FS18: E6's curved frame 32, nowhere near the base).
-            if (ends.All(e => !Moves(joints[e - 1]))) continue;
             var curve = f[FCurve];
             if (ends.Count != 2 || !Is(curve, "CurveData", 1) || curve.Items![6].Items is not { Count: 2 } zs) throw Refused($"frame {f[FName].Text}, which is not a straight frame between two joints");
             if (zs[0].Double != Old(ends[0]) || zs[1].Double != Old(ends[1])) throw Refused($"frame {f[FName].Text}, whose ends are not at its joints' heights");
@@ -3118,7 +3107,7 @@ public sealed partial class EdbEdits
 
         // An automatic wind load keeps its top story's elevation (field 17); ETABS 23.2 moved it with the story (404 to
         // 405 of series 4: 6500 to 7000 when Story2 went from 3.5 m to 4 m).
-        var moved = stories.Skip(first - 1).Take(number - first + 1).Select(s => s.Field("Elevation")!.Double).ToHashSet();
+        var moved = stories.Take(number).Select(s => s.Field("Elevation")!.Double).ToHashSet();
         var winds = Model.Section(LoadsSection).Items is { Count: > AutoWindList } loads ? loads[AutoWindList].Items ?? [] : [];
         foreach (var w in winds)
             if (w.Items is { Count: > WTopElevation } wf && wf[WTopElevation].Kind == Kind.Double && moved.Contains(wf[WTopElevation].Double))
@@ -3137,7 +3126,8 @@ public sealed partial class EdbEdits
                 foreach (var k in new[] { 2, 5 })
                     if (cut.Items is { } cf && cf.Count > k && cf[k].Kind == Kind.Double && moved.Contains(cf[k].Double)) SetDouble(cf[k], cf[k].Double + delta);
         }
-        foreach (var s in stories.Skip(first - 1).Take(number - first + 1)) SetDouble(s.Field("Elevation")!, s.Field("Elevation")!.Double + delta);
+        foreach (var s in stories.Take(number)) SetDouble(s.Field("Elevation")!, s.Field("Elevation")!.Double + delta);
+        SetDouble(record.Field("Height")!, height);
         for (var i = 0; i < joints.Count; i++) if (Moves(joints[i])) SetDouble(joints[i].Items![JZ], z[i]);
         foreach (var (frame, ends) in frameZ)
         {
@@ -3193,6 +3183,7 @@ public sealed partial class EdbEdits
             SetDouble(g[SCentreY], y0 + shape.X * uy);
             SetDouble(g[SPolar], Math.Abs(shape.Polar));
         }
+        Changed();
     }
 
     /// <summary>Gives a frame a pier label that the model has, as the program did for column 1 and P1 (34 of series 2): the
