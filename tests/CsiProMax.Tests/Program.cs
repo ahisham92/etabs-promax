@@ -1337,6 +1337,7 @@ foreach (var (name, body) in SdbHingeAssignTests.All()) Test(name, body);
 foreach (var (name, body) in SdbLinkChangeTests.All()) Test(name, body);
 foreach (var (name, body) in SdbP15gDeleteTests.All()) Test(name, body);
 foreach (var (name, body) in SdbP19aLinkTests.All()) Test(name, body);
+foreach (var (name, body) in SdbP20aLinkChangeTests.All()) Test(name, body);
 foreach (var (name, body) in SdbP18MovingDeleteTests.All()) Test(name, body);
 foreach (var (name, body) in SdbP19cISectionTests.All()) Test(name, body);
 foreach (var (name, body) in SdbP19fTendonSectionTests.All()) Test(name, body);

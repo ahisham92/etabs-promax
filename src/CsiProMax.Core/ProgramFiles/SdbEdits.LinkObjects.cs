@@ -51,6 +51,21 @@ public sealed partial class SdbEdits
         return name;
     }
 
+    /// <summary>Gives a link the model has another link property by name, as LinkObj.SetProperty does. SAP2000 26.3 saved it
+    /// in P20a (pc-captures/sap-forms/P20, 2026-12-16: P19a with CPM-L1 CPM-SLLIN -> CPM-SLRUB): the link's property place
+    /// (1-based in the link property list) was the only change of the model; the link's length, axes, joints and groups
+    /// stayed as they were. P20a also has the per-frame flag at 0 where P19a had 1, the open-and-save state P18a showed
+    /// (see DeleteLoadCase), which is not the change's.</summary>
+    public void SetLinkProperty(string name, string property)
+    {
+        Unlocked();
+        var link = List("Links").FirstOrDefault(l => l.Items is { Count: > 0 } f && f[0].Text == name) ?? throw new InvalidDataException($"The model has no link {name}.");
+        if (!Is(link, "S_NLLINKOBJECTS", 3)) throw Refused($"link {name}'s property, a {link.Class} of format {link.Format}: P20a showed format 3 only");
+        var prop = List("LinkProperties").FindIndex(x => x.Field("Name")?.Text == property);
+        if (prop < 0) throw new InvalidDataException($"The model has no link property {property}.");
+        link.Items![3].Number = prop + 1;
+    }
+
     /// <summary>True for a link that is, but for its name, GUID, two joints, property, length and local axes, P19a's CPM-L1:
     /// a link between two joints with SAP2000's defaults, the one kind the .SDB writer adds (AddLink) and SdbModel reads
     /// as table rows.</summary>
