@@ -259,23 +259,31 @@ public static class HandTools
             // The model's first grid system only: the lines of its other systems stay as they are (define_grid_system's).
             var others = m.Grids.Where(g => !IsFirstSystem(m, g)).ToList();
             var mine = m.Grids.Where(g => IsFirstSystem(m, g)).ToList();
-            var old = mine.ToDictionary(g => g.Label + "|" + g.Direction, StringComparer.Ordinal);
-            var place = mine.Select((g, i) => (Key: g.Label + "|" + g.Direction, i)).ToDictionary(x => x.Key, x => x.i, StringComparer.Ordinal);
+            // A grid line with no label (SAP2000 allows one: D19011's GLOBAL has a Y line at 0 with a blank GridID) cannot be
+            // named in the list, so it is kept as it is, in its place; dropped, the save planned deleting it (every-option
+            // test on D19011, 2026-12-16).
+            var unnamed = mine.Where(g => string.IsNullOrEmpty(g.Label)).ToList();
+            var old = mine.Where(g => !string.IsNullOrEmpty(g.Label)).ToDictionary(g => g.Label + "|" + g.Direction, StringComparer.Ordinal);
+            var place = mine.Select((g, i) => (g, i)).Where(x => !string.IsNullOrEmpty(x.g.Label)).ToDictionary(x => x.g.Label + "|" + x.g.Direction, x => x.i, StringComparer.Ordinal);
             m.Grids = [];
             // Lines the model has keep their place in the file's order, so lines sent back as they are change nothing (the
             // every-command test 2026-12-06 sent the run copy's own lines back: sorted afresh they differed from the .EDB in
             // order alone, which the .EDB writer does not count, a silent drop). A new line goes in among its direction's
             // lines by ordinate (X before Y when the model has none).
             var ordered = new List<(string Label, string Dir, double At, bool? Visible, string? Bubble)>();
-            foreach (var r in rows.Where(r => place.ContainsKey(r.Label + "|" + r.Dir)).OrderBy(r => place[r.Label + "|" + r.Dir])) ordered.Add(r);
+            foreach (var (r, _) in rows.Where(r => place.ContainsKey(r.Label + "|" + r.Dir)).Select(r => (r, place[r.Label + "|" + r.Dir]))
+                .Concat(unnamed.Select(g => (("", g.Direction, g.Coordinate, (bool?)null, (string?)null), mine.IndexOf(g)))).OrderBy(x => x.Item2))
+                ordered.Add(r);
             foreach (var r in rows.Where(r => !place.ContainsKey(r.Label + "|" + r.Dir)).OrderBy(r => r.Dir, StringComparer.Ordinal).ThenBy(r => r.At))
             {
                 var after = ordered.FindIndex(o => o.Dir == r.Dir && o.At > r.At);
                 var last = ordered.FindLastIndex(o => o.Dir == r.Dir);
                 ordered.Insert(after >= 0 ? after : last >= 0 ? last + 1 : r.Dir == "X" ? (ordered.FindIndex(o => o.Dir != "X") is var y && y >= 0 ? y : ordered.Count) : ordered.Count, r);
             }
+            var keep = new Queue<GridLine>(unnamed);
             foreach (var r in ordered)
             {
+                if (r.Label.Length == 0) { m.Grids.Add(keep.Dequeue()); continue; } // an unlabelled line, as the model had it
                 m.AddGrid(r.Label, r.Dir, r.At);
                 if (old.TryGetValue(r.Label + "|" + r.Dir, out var was)) m.Grids[^1].Extra = was.Extra;
                 if (r.Visible is not null || r.Bubble is not null)
