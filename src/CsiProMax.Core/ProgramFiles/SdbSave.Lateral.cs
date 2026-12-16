@@ -239,8 +239,8 @@ public static partial class SdbSave
 
     /// <summary>ASCE 7-22 seismic in SAP2000's words, or null with each value no save shows named. P18b (the form's defaults)
     /// and P20g (every value changed, pc-captures/sap-forms/P20, 2026-12-16) place the eccentricity, the user period, R,
-    /// Omega, Cd, I, Sds, Sd1, S1, TL and the site classes DEFAULT and D (SdbEdits.SetAutoSeismic722). Dir and the period
-    /// moved together in P20g, so only X with Program Calc and Y with User are written. Ct and x stay SAP2000's steel
+    /// Omega, Cd, I, Sds, Sd1, S1, TL and the site classes DEFAULT and D (SdbEdits.SetAutoSeismic722). P21c (P20g with only
+    /// Dir changed to X) parted Dir from the period: X or Y with Program Calc or User, each on its own. Ct and x stay SAP2000's steel
     /// moment frame ("0.028ft, 0.8"): no save changed them.</summary>
     static SdbAsce722? Seismic722(LateralDef d, List<string> why)
     {
@@ -249,8 +249,8 @@ public static partial class SdbSave
         var period = Value(d, "Period").Trim();
         var user = period.Equals("User", StringComparison.OrdinalIgnoreCase);
         var prog = period.Equals("Program Calc", StringComparison.OrdinalIgnoreCase);
-        if (!(dir == "X" && prog) && !(dir == "Y" && user))
-            why.Add($"direction {dir} with the period {period} (P18b had X with Prog Calc and P20g Y with User; they moved together, so which byte is which no save shows)");
+        if (dir is not ("X" or "Y")) why.Add($"direction {dir} (the saves showed X and Y only)");
+        if (!user && !prog) why.Add($"the period {period} (the saves showed Program Calc and User only)");
         if (!Value(d, "System").Equals("Steel moment frame", StringComparison.OrdinalIgnoreCase)) why.Add($"the system {Value(d, "System")} (the saves kept SAP2000's 0.028ft, 0.8, a steel moment frame)");
         foreach (var key in new[] { "Ct", "x" }) if (Value(d, key).Length > 0) why.Add($"{key} {Value(d, key)} (the saves kept SAP2000's 0.028ft, 0.8)");
         double? userT = null;

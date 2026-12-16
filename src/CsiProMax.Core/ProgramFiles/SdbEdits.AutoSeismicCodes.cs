@@ -231,22 +231,25 @@ public sealed partial class SdbEdits
     /// Sds 1, Sd1 0.6, S1 0.45, TL 6, SiteClass D by "Auto Seismic - ASCE 7-22", against P18b at the defaults). Against P18b
     /// the record moved only these bytes: field 2 bytes 6 and 10 (1 to 2, 2 to 3), 30 (UserT, 1 to 0.77) and 63 (the
     /// eccentricity); the ASCE716 block bytes 48, 56, 64, 72 (R, Omega, Cd, I), 88, 96, 104, 112 (Sds, Sd1, S1, TL) and 120
-    /// (site class, DEFAULT 1, D 7). ASCE 7-16's own Ss, S1 and TL at 8, 16 and 24 stayed. Dir and the period moved together,
-    /// so which of bytes 6 and 10 is which no save shows: only X with Prog Calc (P18b) and Y with User (P20g) are written.
+    /// (site class, DEFAULT 1, D 7). ASCE 7-16's own Ss, S1 and TL at 8, 16 and 24 stayed. Dir and the period moved together
+    /// in P20g; P21c (pc-captures/sap-forms/P21, 2026-12-16: P20g's row with only Dir Y changed to X) moved byte 6 alone,
+    /// 2 back to 1, so byte 6 is Dir (X 1, Y 2) and byte 10 the period (Prog Calc 2, User 3), each written on its own.
     /// MaxZ and MinZ (10, 0) left no byte with UserZ No: the model's top and bottom stay at 47 and 55.</summary>
     public void SetAutoSeismic722(string pattern, SdbAsce722 v)
     {
-        var user = (v.Dir, v.PeriodCalc) switch { ("X", "Prog Calc") => false, ("Y", "User") => true,
-            _ => throw Refused($"ASCE 7-22 direction {v.Dir} with the period {v.PeriodCalc} on {pattern}; P20g moved Dir X to Y and Prog Calc to User together (field 2 bytes 6 and 10), so which byte is which no save shows") };
+        var dir = v.Dir switch { "X" => 1, "Y" => 2,
+            _ => throw Refused($"ASCE 7-22 direction {v.Dir} on {pattern}; the saves showed X (P18b, P21c) and Y (P20g) only") };
+        var user = v.PeriodCalc switch { "Prog Calc" => false, "User" => true,
+            _ => throw Refused($"ASCE 7-22 period {v.PeriodCalc} on {pattern}; the saves showed Prog Calc (P18b) and User (P20g, P21c) only") };
         var site = v.SiteClass.ToUpperInvariant() switch { "DEFAULT" => 1, "D" => 7,
             _ => throw Refused($"ASCE 7-22 site class {v.SiteClass} on {pattern}; the saves showed DEFAULT (P18b, 1) and D (P20g, 7) only") };
         if (user && v.UserT is not > 0) throw Refused($"the ASCE 7-22 user period of {pattern}, which is not given");
         SetAutoSeismicSaved(pattern, "ASCE 7-22", v.PercentEcc, f =>
         {
             var g = f[2].Bytes;
+            BinaryPrimitives.WriteInt32LittleEndian(g.AsSpan(6), dir);
             if (user)
             {
-                BinaryPrimitives.WriteInt32LittleEndian(g.AsSpan(6), 2);
                 BinaryPrimitives.WriteInt32LittleEndian(g.AsSpan(10), 3);
                 BinaryPrimitives.WriteDoubleLittleEndian(g.AsSpan(30), v.UserT!.Value);
             }
