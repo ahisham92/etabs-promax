@@ -3,6 +3,10 @@ using static CsiProMax.ProgramFiles.RecordLayouts;
 
 namespace CsiProMax.ProgramFiles;
 
+/// <summary>ASCE 7-22 auto seismic in SAP2000 26.3's words, as its table "Auto Seismic - ASCE 7-22" has them (P18b, P20g).</summary>
+public sealed record SdbAsce722(string Dir, double PercentEcc, string PeriodCalc, double? UserT, double R, double Omega, double Cd,
+    double I, double Sds, double Sd1, double S1, double TL, string SiteClass);
+
 public sealed partial class SdbEdits
 {
     /// <summary>SAP2000 26.3's own auto seismic record of each code other than ASCE 7-16, as its P1 save of 2026-12-14 holds
@@ -214,13 +218,53 @@ public sealed partial class SdbEdits
     /// ASCE 7-22's record at its defaults is P1's: P18b (pc-captures/sap-forms/P18, 2026-12-16: pattern CPM-EQ22 added to
     /// P16b with every field of "Auto Seismic - ASCE 7-22" blank) saved the same record byte for byte, the record's number
     /// and the model's top and bottom aside (SdbP18Tests). Its SDS, SD1, S1 and TL (1.93, 1.45, 0.869, 1) sit in ASCE 7-16's
-    /// block once each, but no save shows a changed value moved, so only the defaults are written (SdbSave.Lateral).
+    /// block once each; P20g (2026-12-16) moved them, and its other values, where SetAutoSeismic722 writes them.
     public static IReadOnlyCollection<string> SeismicCodesSaved => SeismicSaved.Keys.ToList();
 
     /// <summary>Gives a Quake pattern SAP2000's own auto seismic record of <paramref name="code"/> (SAP2000's table name),
     /// at the values P1 kept, the eccentricity ratio aside (field 2 byte 63, as ASCE 7-16's; null keeps P1's). Beside other auto loads, or in
     /// place of the pattern's own, as PutAutoLoad says (P1).</summary>
-    public void SetAutoSeismicSaved(string pattern, string code, double? eccentricity)
+    public void SetAutoSeismicSaved(string pattern, string code, double? eccentricity) => SetAutoSeismicSaved(pattern, code, eccentricity, null);
+
+    /// <summary>ASCE 7-22 auto seismic with values other than SAP2000's defaults, each where P20g put it (pc-captures/sap-forms/P20,
+    /// 2026-12-16: P16b with pattern CPM-EQ22 given Dir Y, PercentEcc 0.07, User period 0.77, R 6, Omega 2.5, Cd 5, I 1.25,
+    /// Sds 1, Sd1 0.6, S1 0.45, TL 6, SiteClass D by "Auto Seismic - ASCE 7-22", against P18b at the defaults). Against P18b
+    /// the record moved only these bytes: field 2 bytes 6 and 10 (1 to 2, 2 to 3), 30 (UserT, 1 to 0.77) and 63 (the
+    /// eccentricity); the ASCE716 block bytes 48, 56, 64, 72 (R, Omega, Cd, I), 88, 96, 104, 112 (Sds, Sd1, S1, TL) and 120
+    /// (site class, DEFAULT 1, D 7). ASCE 7-16's own Ss, S1 and TL at 8, 16 and 24 stayed. Dir and the period moved together,
+    /// so which of bytes 6 and 10 is which no save shows: only X with Prog Calc (P18b) and Y with User (P20g) are written.
+    /// MaxZ and MinZ (10, 0) left no byte with UserZ No: the model's top and bottom stay at 47 and 55.</summary>
+    public void SetAutoSeismic722(string pattern, SdbAsce722 v)
+    {
+        var user = (v.Dir, v.PeriodCalc) switch { ("X", "Prog Calc") => false, ("Y", "User") => true,
+            _ => throw Refused($"ASCE 7-22 direction {v.Dir} with the period {v.PeriodCalc} on {pattern}; P20g moved Dir X to Y and Prog Calc to User together (field 2 bytes 6 and 10), so which byte is which no save shows") };
+        var site = v.SiteClass.ToUpperInvariant() switch { "DEFAULT" => 1, "D" => 7,
+            _ => throw Refused($"ASCE 7-22 site class {v.SiteClass} on {pattern}; the saves showed DEFAULT (P18b, 1) and D (P20g, 7) only") };
+        if (user && v.UserT is not > 0) throw Refused($"the ASCE 7-22 user period of {pattern}, which is not given");
+        SetAutoSeismicSaved(pattern, "ASCE 7-22", v.PercentEcc, f =>
+        {
+            var g = f[2].Bytes;
+            if (user)
+            {
+                BinaryPrimitives.WriteInt32LittleEndian(g.AsSpan(6), 2);
+                BinaryPrimitives.WriteInt32LittleEndian(g.AsSpan(10), 3);
+                BinaryPrimitives.WriteDoubleLittleEndian(g.AsSpan(30), v.UserT!.Value);
+            }
+            var b = f.First(x => x.Name == "ASCE716").Items![0].Bytes;
+            if (b.Length < 124) throw NoTemplate("ASCE 7-22's block as P18b showed it");
+            BinaryPrimitives.WriteDoubleLittleEndian(b.AsSpan(48), v.R);
+            BinaryPrimitives.WriteDoubleLittleEndian(b.AsSpan(56), v.Omega);
+            BinaryPrimitives.WriteDoubleLittleEndian(b.AsSpan(64), v.Cd);
+            BinaryPrimitives.WriteDoubleLittleEndian(b.AsSpan(72), v.I);
+            BinaryPrimitives.WriteDoubleLittleEndian(b.AsSpan(88), v.Sds);
+            BinaryPrimitives.WriteDoubleLittleEndian(b.AsSpan(96), v.Sd1);
+            BinaryPrimitives.WriteDoubleLittleEndian(b.AsSpan(104), v.S1);
+            BinaryPrimitives.WriteDoubleLittleEndian(b.AsSpan(112), v.TL);
+            BinaryPrimitives.WriteInt32LittleEndian(b.AsSpan(120), site);
+        });
+    }
+
+    void SetAutoSeismicSaved(string pattern, string code, double? eccentricity, Action<List<Value>>? values)
     {
         Unlocked();
         if (!SeismicSaved.TryGetValue(code, out var saved)) throw Refused($"an auto seismic load of the code {code} on {pattern}; no SAP2000 26.3 save shows its record");
@@ -256,6 +300,7 @@ public sealed partial class SdbEdits
         BinaryPrimitives.WriteDoubleLittleEndian(f[2].Bytes.AsSpan(55), zs.Min());
         // User Loads keeps P1's 0.05 there: its eccentricity is each diaphragm row's own (AddEcc), and P1 has none.
         if (eccentricity is { } ecc) BinaryPrimitives.WriteDoubleLittleEndian(f[2].Bytes.AsSpan(63), ecc);
+        values?.Invoke(f);
         PutAutoLoad(pattern, pf, record, wind: false);
     }
 }
