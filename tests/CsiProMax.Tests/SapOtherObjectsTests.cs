@@ -55,6 +55,73 @@ static class SapOtherObjectsTests
 
     public static IEnumerable<(string Name, Action Body)> All()
     {
+        // Ehab's SAP2000 24 field test (issue 802, 2026-12-15): the Modeler's .s2k had TENDON SECTION DEFINITIONS and
+        // LINK PROPERTY DEFINITIONS 07 - RUBBER ISOLATOR twice, and what stood only in the second one (the tendon section
+        // CPM-TEN, the Rubber Isolator CPM-SLRUB) did not come back from SAP2000 24. Each table is written once now.
+        yield return ("SAP2000 24 objects: a table written twice goes into the .s2k once, its rows in the order written", () =>
+        {
+            var tables = new List<string>
+            {
+                CsiTableText.Table("TENDON SECTION DEFINITIONS", [[("TendonSect", "A"), ("Area", "1")]]),
+                CsiTableText.Table("REBAR SIZES", [[("RebarID", "8")]]),
+                CsiTableText.Table("Tendon Section Definitions", [[("TendonSect", "B"), ("Area", "2")], [("TendonSect", "C"), ("Area", "3")]]),
+            };
+            S2kWriter.OneTableEach(tables);
+            Check(tables.Count == 2, $"two tables are left, not {tables.Count}");
+            var text = CsiTableText.Document("x", tables);
+            Check(text.Split("\"TENDON SECTION DEFINITIONS\"").Length == 2, "the tendon table's heading once: " + text);
+            var rows = Rows(text, "TENDON SECTION DEFINITIONS").Select(r => r["TendonSect"]).ToList();
+            Check(string.Join(",", rows) == "A,B,C", "the rows of both, in order: " + string.Join(",", rows));
+            Check(Rows(text, "REBAR SIZES").Count == 1 && tables[0].EndsWith("\r\n\r\n", StringComparison.Ordinal), "the blank line after the merged table, and the table between kept: " + text);
+        });
+        yield return ("SAP2000 24 objects: the Engine's tendon section and SAP2000's own row go into one TENDON SECTION DEFINITIONS", () =>
+        {
+            var m = S2kReader.Read(WithOthers(), "Others").Model;
+            // The Engine's own tendon section, as its TENDON SECTIONS line holds it (the material need not be a tendon one here).
+            var line = "  TENDONSECTION \"CPM-T15\"  MATERIAL \"" + m.Materials[0].Name + "\"  STRANDAREA 0.00014";
+            if (m.Passthrough.Find(x => x.Heading == SlabDefs.TendonSections) is { } had) had.Lines.Add(line);
+            else m.Passthrough.Add(new RawSection { Heading = SlabDefs.TendonSections, Lines = [line] });
+            m.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase);
+            m.DefinitionTables[SlabDefs.SapTendonTable] = [new Dictionary<string, string> { ["TendonSect"] = "CPM-TEN", ["ModelOpt"] = "Loads", ["PreType"] = "Post Tension", ["Material"] = m.Materials[0].Name, ["Specify"] = "Area", ["Area"] = "0.0001" }];
+            m.Source = null;
+            var text = S2kWriter.WriteOwn(m).Text;
+            var headings = text.Split('\n').Where(l => l.StartsWith("TABLE:", StringComparison.Ordinal)).Select(l => l.Trim()).ToList();
+            var twice = headings.GroupBy(h => h, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1).Select(g => g.Key).ToList();
+            Check(twice.Count == 0, "tables written twice: " + string.Join(", ", twice));
+            var sections = Rows(text, "TENDON SECTION DEFINITIONS").Select(r => r.GetValueOrDefault("TendonSect")).ToList();
+            Check(sections.Contains("CPM-T15") && sections.Contains("CPM-TEN"), "both tendon sections in the one table: " + string.Join(",", sections));
+        });
+        // The field test names what the program does not have of the .s2k, not only the counts (Ehab's SAP2000 24 run had
+        // 37 of 52 joints, 63 of 71 frames, 12 of 14 areas, and no names).
+        yield return ("SAP2000 24 objects: the field test names the joints, frames and areas of the .s2k the program does not have", () =>
+        {
+            var file = Path.Combine(Path.GetTempPath(), "cpm-missing-" + Guid.NewGuid().ToString("N") + ".s2k");
+            File.WriteAllText(file, WithOthers());
+            try
+            {
+                var m = S2kReader.Read(WithOthers(), "Others").Model;
+                var all = CsiTableText.Parse(WithOthers());
+                var joints = all["JOINT COORDINATES"].Select(r => r["Joint"]).ToList();
+                var frames = all["CONNECTIVITY - FRAME"].Select(r => r["Frame"]).ToList();
+                var areas = (all.GetValueOrDefault("CONNECTIVITY - AREA") ?? []).Select(r => r["Area"]).ToList();
+                Check(CsiProMax.Assistant.Sap2000.SapFieldSteps.Missing(file, joints, frames, areas) == "", "nothing missing says nothing");
+                var said = CsiProMax.Assistant.Sap2000.SapFieldSteps.Missing(file, joints.Skip(1), frames.Skip(1), areas);
+                Check(said.Contains("joints " + joints[0], StringComparison.Ordinal) && said.Contains("frames " + frames[0], StringComparison.Ordinal), said);
+                Check(CsiProMax.Assistant.Sap2000.SapFieldSteps.Missing(null, [], [], []) == "", "no file says nothing");
+            }
+            finally { File.Delete(file); }
+        });
+        // draw_sap_object's delete in a live SAP2000 asks for the program's list first and refuses an object it does not
+        // have by name (SAP2000 24 answered 1 to CableObj/TendonObj/SolidObj.Delete for objects it never read in).
+        yield return ("SAP2000 24 objects: draw_sap_object refuses to delete an object the program does not have, by name", () =>
+        {
+            var src = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Assistant", "Tools", "PropertyTools.cs"));
+            var at = src.IndexOf("LiveNames(e, kind, obj)", StringComparison.Ordinal);
+            Check(at > 0 && at < src.IndexOf("obj + \".Delete\"", StringComparison.Ordinal), "the program's own list is read before Delete");
+            Check(src.Contains("obj + \".GetNameList\"", StringComparison.Ordinal) && src.Contains("has no {kind} '{absent}'", StringComparison.Ordinal), "the refusal names the object");
+            var steps = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Assistant", "Sap2000", "SapObjectsRoundTrip.cs"));
+            Check(steps.Contains("found.Contains((d.Kind, d.Name))", StringComparison.Ordinal) && steps.Contains("so there is none to delete", StringComparison.Ordinal), "the field test deletes only what SAP2000 read back");
+        });
         // 0.4.113 SAP2000 report bugs 4, 7 and 13 (Ehab 2026-12-07): on a model saved into SAP2000's own .SDB, a work plane
         // and new labels were kept in the Engine and lost at the save, and add_links and set_curve answered as another
         // program's objects. Each now says no in SAP2000's own words and changes nothing; an ETABS model keeps its work plane.
