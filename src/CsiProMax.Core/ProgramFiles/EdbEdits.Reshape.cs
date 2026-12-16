@@ -50,20 +50,7 @@ public sealed partial class EdbEdits
         slots[corner].Number = joints.Count;
         bayPoints[corner].Number = point;
 
-        var pts = slots.Take(4).Select(s => joints[(int)s.Number - 1].Items!).Select(c => (X: c[JX].Double, Y: c[JY].Double)).ToArray();
-        var z = joints[(int)slots[0].Number - 1].Items![JZ].Double;
-        var edges = f[SCurves].Items ?? throw NoTemplate("the edges of a floor");
-        for (var e = 0; e < 4; e++) StraightCurve(edges[e], pts[e].X, pts[e].Y, z, pts[(e + 1) % 4].X, pts[(e + 1) % 4].Y, z);
-        var (ox, oy) = pts[0];
-        var local = pts.Select(p => (X: p.X - ox, Y: p.Y - oy)).ToArray();
-        var shape = Polygon(local);
-        var tributary = Tributary(local).Select(Math.Abs).ToArray();
-        for (var e = 0; e < 4; e++) SetDouble(f[STributary].Items![e], tributary[e]);
-        SetDouble(f[SArea], Math.Abs(shape.Area));
-        SetDouble(f[SPerimeter], shape.Perimeter);
-        SetDouble(f[SCentreX], shape.X + ox);
-        SetDouble(f[SCentreY], shape.Y + oy);
-        SetDouble(f[SPolar], Math.Abs(shape.Polar));
+        FloorShape(f, joints);
         Changed();
     }
 }

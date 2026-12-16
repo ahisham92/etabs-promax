@@ -19,12 +19,14 @@ public static partial class EdbSave
             if (was.Areas.Find(x => x.Label == a.Label) is not { } w || w.Kind != a.Kind) continue;
             var stories = now.AreaAssigns.Where(x => x.Label == a.Label && names.Areas.ContainsKey((a.Label, x.Story))).Select(x => x.Story).ToList();
             if (stories.Count == 0 || w.PointNames.SequenceEqual(a.PointNames) && w.StoriesBelow.SequenceEqual(a.StoriesBelow)) continue;
-            if (ReshapedCorner(was, now, a) is not null) continue; // ReshapePlan writes it (G01r)
+            if (ReshapedCorner(was, now, a) is not null || LoneCorner(was, now, a) is not null) continue; // ReshapePlan writes it (G01r, FS14)
             var on = string.Join(", ", stories);
             var reversed = w.PointNames.Count == a.PointNames.Count && w.PointNames.Order(StringComparer.Ordinal).SequenceEqual(a.PointNames.Order(StringComparer.Ordinal));
             said.Add(reversed
                 ? $"reversing {(a.Kind == AreaKind.Wall ? "wall" : "area")} {a.Label} at {on} (its corners the other way round) is not written into the .EDB by the Engine yet: no save of the program's own shows an area reversed"
-                : $"reshaping {(a.Kind == AreaKind.Wall ? "wall" : "area")} {a.Label} at {on} (its corners {string.Join(" ", w.PointNames)} now {string.Join(" ", a.PointNames)}) is not written into the .EDB by the Engine yet: no save of the program's own shows an area's corner or a wall's end moved");
+                : $"reshaping {(a.Kind == AreaKind.Wall ? "wall" : "area")} {a.Label} at {on} (its corners {string.Join(" ", w.PointNames)} now {string.Join(" ", a.PointNames)}) is not written into the .EDB by the Engine yet: {(a.Kind == AreaKind.Wall
+                    ? "the program's own saves show a wall's top corner moved alone (G02b, FS15), not both corners of its end"
+                    : "the program's own saves show a floor's corner moved to a new place when other objects keep the old one (G01r) or nothing else uses it (FS14), on one story")}");
         }
         return said;
     }
@@ -52,5 +54,25 @@ public static partial class EdbSave
         foreach (var a in now.Areas)
             if (ReshapedCorner(was, now, a) is { } r && names.Areas.TryGetValue((a.Label, r.Story), out var unique))
                 Do($"reshape floor {a.Label} at {r.Story}: corner {r.Corner + 1} to {r.Name}", e => e.ReshapeFloorCorner(unique, r.Corner, r.X, r.Y, r.Name));
+            else if (LoneCorner(was, now, a) is { } c && names.Areas.TryGetValue((a.Label, c.Story), out var lone))
+                Do($"move floor {a.Label}'s corner at {c.Story}: corner {c.Corner + 1} to {c.Name}", e => e.MoveLoneFloorCorner(lone, c.Corner, c.X, c.Y, c.Name));
+    }
+
+    /// <summary>A flat four-corner floor of one story whose one corner went to a new plan point while nothing else on that
+    /// story uses its old one: the corner joint moved, as ETABS 23.2 saved FS14 (EdbEdits.MoveLoneFloorCorner).</summary>
+    static (string Story, int Corner, double X, double Y, string Name)? LoneCorner(StructuralModel was, StructuralModel now, AreaObject a)
+    {
+        if (a.Kind != AreaKind.Floor || a.PointNames.Count != 4 || a.StoriesBelow.Any(b => b != 0)) return null;
+        if (was.Areas.Find(x => x.Label == a.Label) is not { Kind: AreaKind.Floor } w || w.PointNames.Count != 4 || w.StoriesBelow.Any(b => b != 0)) return null;
+        var changed = Enumerable.Range(0, 4).Where(k => w.PointNames[k] != a.PointNames[k]).ToList();
+        if (changed is not [var k]) return null;
+        var stories = now.AreaAssigns.Where(x => x.Label == a.Label).Select(x => x.Story).ToList();
+        if (stories is not [var story] || was.AreaAssigns.Where(x => x.Label == a.Label).Select(x => x.Story).ToList() is not [var before] || before != story) return null;
+        var (oldName, newName) = (w.PointNames[k], a.PointNames[k]);
+        if (was.Point(newName) is not null || now.Point(newName) is not { } p) return null;
+        bool Used(StructuralModel m, string pn) => m.Areas.Any(o => o.Label != a.Label && o.PointNames.Contains(pn) && m.AreaAssigns.Any(x => x.Label == o.Label && x.Story == story))
+            || m.Lines.Any(l => (l.PointI == pn || l.PointJ == pn) && m.LineAssigns.Any(x => x.Label == l.Label && x.Story == story));
+        if (Used(now, newName) || Used(was, oldName) || Used(now, oldName)) return null;
+        return (story, k, p.X, p.Y, newName);
     }
 }
