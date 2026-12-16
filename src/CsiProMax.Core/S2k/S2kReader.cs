@@ -811,7 +811,7 @@ public static partial class S2kReader
                 "LinBuckling" => new CaseDef(name, "Buckling", Patterns(bucklingLoads[name])) { InitialCase = init, MaxModes = (int)(buckling[name].FirstOrDefault() is { } bk ? D(bk, "NumBuckMode", 6) : 6) },
                 _ => null,
             };
-            if (S(r, "Type") == "LinMoving") continue; // read with the moving loads
+            if (S(r, "Type") is "LinMoving" or "Hyperstatic") continue; // read with the moving loads, and after the other cases
             if (def is null) { notes.Add($"Load case {name} is SAP2000's {S(r, "Type")} case, which the Modeler has no form for yet; it was not read."); continue; }
             defs.Add(def);
         }
@@ -830,6 +830,15 @@ public static partial class S2kReader
                 foreach (var d in pending) notes.Add($"Load case {d.Name}: {errors[d.Name]}");
                 break;
             }
+        }
+        // A hyperstatic case (SAP2000 26.3's export, P17a CPM-HYP: Type=Hyperstatic and its BaseCase, no table of its own),
+        // as the file holds it, once its base case is in.
+        foreach (var r in use("LOAD CASE DEFINITIONS").Where(r => S(r, "Type") == "Hyperstatic"))
+        {
+            var name = S(r, "Case"); var baseCase = S(r, "BaseCase");
+            if (m.LoadCases.Exists(c => c.Name == name)) continue;
+            if (!m.LoadCases.Exists(c => c.Name == baseCase)) { notes.Add($"Hyperstatic case {name}: its base case '{baseCase}' was not read."); continue; }
+            m.LoadCases.Add(new LoadCase { Name = name, Lines = [["TYPE", Quote("Hyperstatic"), "HYPERSTATICCASE", Quote(baseCase), "HYPERSTATICSUPPORT", Quote("Springs"), "HYPERSTATICSF", "1"]] });
         }
     }
 

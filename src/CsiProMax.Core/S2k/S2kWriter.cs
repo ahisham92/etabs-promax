@@ -1069,6 +1069,18 @@ public static class S2kWriter
                         : Row(("Case", c.Name), ("LoadType", "Load pattern"), ("LoadName", l.Name), ("Function", l.Function ?? ""), ("LoadSF", N(l.Factor)), ("TimeFactor", "1"), ("ArrivalTime", N(l.Arrival))));
                 return true;
             }
+            case "Hyperstatic":
+            {
+                // SAP2000 26.3's own export of a hyperstatic case (P17a CPM-HYP): its base case in "Load Case Definitions"
+                // and no table of its own. SAP2000's case has no scale factor, so one other than 1 goes in as Scale for the
+                // save to refuse by name.
+                var baseCase = Get(c.Lines, "HYPERSTATICCASE") ?? "";
+                var sf = Get(c.Lines, "HYPERSTATICSF") is { } f && double.TryParse(f, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : 1;
+                defs.Add(sf == 1
+                    ? Row(("Case", c.Name), ("Type", "Hyperstatic"), ("InitialCond", "Zero"), ("BaseCase", baseCase), ("DesignType", "Other"), ("RunCase", "Yes"))
+                    : Row(("Case", c.Name), ("Type", "Hyperstatic"), ("InitialCond", "Zero"), ("BaseCase", baseCase), ("Scale", N(sf)), ("DesignType", "Other"), ("RunCase", "Yes")));
+                return true;
+            }
             case "Buckling":
                 defs.Add(Row(("Case", c.Name), ("Type", "LinBuckling"), ("InitialCond", initial), ("DesignType", "Other"), ("RunCase", "Yes")));
                 To("CASE - BUCKLING 1 - GENERAL", Row(("Case", c.Name), ("NumBuckMode", d.MaxModes.ToString(CultureInfo.InvariantCulture)), ("EigenTol", "1E-09")));
