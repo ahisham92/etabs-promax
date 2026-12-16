@@ -504,6 +504,61 @@ public static partial class SdbSave
     /// Ahmed 2026-12-05: no refusals), so it is not compared.</summary>
     /// Numbers are compared to 10 significant digits: the Engine's text writes 12, SAP2000's export 17 (0.478157894737 is
     /// 0.47815789473684234), and the file keeps SAP2000's own double either way.
+    static Dictionary<string, List<Dictionary<string, string>>> NewTables() => new(StringComparer.OrdinalIgnoreCase);
+
+    static IEnumerable<string> RenameNames(Dictionary<string, List<Dictionary<string, string>>> t, string kind) => kind == "function"
+        ? t.Where(kv => kv.Key.StartsWith("FUNCTION - ", StringComparison.OrdinalIgnoreCase)).SelectMany(kv => kv.Value).Select(r => S(r, "Name")).Where(n => n.Length > 0).Distinct(StringComparer.Ordinal)
+        : (t.GetValueOrDefault("LOAD CASE DEFINITIONS") ?? []).Select(r => S(r, "Case")).Where(n => n.Length > 0).Distinct(StringComparer.Ordinal);
+
+    /// <summary>Whether a field of a row names a function (kind "function") or a load case: never a load pattern's own
+    /// field, which may hold the same name as a case.</summary>
+    static bool NamesIt(string table, Dictionary<string, string> r, string key, string kind)
+    {
+        if (kind == "function")
+            return table.StartsWith("FUNCTION - ", StringComparison.OrdinalIgnoreCase) ? key.Equals("Name", StringComparison.OrdinalIgnoreCase) : key.Equals("Function", StringComparison.OrdinalIgnoreCase);
+        if (table.Equals("LOAD PATTERN DEFINITIONS", StringComparison.OrdinalIgnoreCase) || key.Equals("LoadPat", StringComparison.OrdinalIgnoreCase)) return false;
+        if (key.Equals("LoadName", StringComparison.OrdinalIgnoreCase)) return S(r, "LoadType").Equals("Load case", StringComparison.OrdinalIgnoreCase);
+        return !key.Equals("GUID", StringComparison.OrdinalIgnoreCase);
+    }
+
+    static Dictionary<string, List<Dictionary<string, string>>> WithName(Dictionary<string, List<Dictionary<string, string>>> t, string kind, string old, string name)
+    {
+        var o = NewTables();
+        foreach (var (table, rows) in t)
+            o[table] = rows.Select(r => r.Any(kv => kv.Value == old && NamesIt(table, r, kv.Key, kind))
+                ? r.ToDictionary(kv => kv.Key, kv => kv.Value == old && NamesIt(table, r, kv.Key, kind) ? name : kv.Value, StringComparer.OrdinalIgnoreCase) : r).ToList();
+        return o;
+    }
+
+    /// <summary>The functions and load cases the file has and the Engine has not, each paired with a new one of the
+    /// Engine's whose rows, in every table, are the old one's with the name changed.</summary>
+    static List<(string Kind, string Old, string New)> Renames(Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> now)
+    {
+        var found = new List<(string, string, string)>();
+        foreach (var kind in new[] { "function", "case" })
+        {
+            var a = RenameNames(was, kind).ToHashSet(StringComparer.Ordinal);
+            var b = RenameNames(now, kind).ToHashSet(StringComparer.Ordinal);
+            var gone = a.Where(n => !b.Contains(n)).ToList();
+            var added = b.Where(n => !a.Contains(n)).ToList();
+            foreach (var old in gone)
+                foreach (var name in added.ToList())
+                {
+                    var renamed = WithName(was, kind, old, name);
+                    bool Same(string table)
+                    {
+                        static List<string> Mine(IEnumerable<Dictionary<string, string>> rows, string table, string n, string kind) =>
+                            rows.Where(r => r.Any(kv => kv.Value == n && NamesIt(table, r, kv.Key, kind))).Select(Row).Order(StringComparer.Ordinal).ToList();
+                        return Mine(renamed.GetValueOrDefault(table) ?? [], table, name, kind).SequenceEqual(Mine(now.GetValueOrDefault(table) ?? [], table, name, kind));
+                    }
+                    if (!renamed.Keys.Concat(now.Keys).Distinct(StringComparer.OrdinalIgnoreCase).All(Same)) continue;
+                    found.Add((kind, old, name)); added.Remove(name); was = renamed;
+                    break;
+                }
+        }
+        return found;
+    }
+
     static string Row(Dictionary<string, string> row) =>
         string.Join("   ", row.Where(kv => !kv.Key.Equals("GUID", StringComparison.OrdinalIgnoreCase) && !kv.Key.Equals("Notes", StringComparison.OrdinalIgnoreCase)).OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase).Select(kv => kv.Key + "=" + Value(kv.Value)));
 
@@ -986,6 +1041,16 @@ public static partial class SdbSave
         {
             handled.Add(table + "|" + Row(row));
             if (table.Equals("CONNECTIVITY - AREA", StringComparison.OrdinalIgnoreCase)) handled.Add(table + "|" + Row(Turned(row)));
+        }
+
+        // A function or load case the Engine renamed: SAP2000's ChangeName changes only its name, as everything else
+        // names it by place (P16b: Func.ChangeName CPM-RSW1 to CPM-RSW2, used by RS case CPM-RSX; LoadCases.ChangeName
+        // CPM-RSY to CPM-RSZ). The file's tables are read with the new name from here on, so only the rename is planned.
+        foreach (var (kind, old, name) in Renames(was, now))
+        {
+            was = WithName(was, kind, old, name);
+            if (kind == "function") Do($"rename function {old} to {name}", e => e.RenameFunction(old, name));
+            else Do($"rename load case {old} to {name}", e => e.RenameLoadCase(old, name));
         }
 
         // Load patterns: new ones, like a pattern of the same design type the file has.
@@ -1506,6 +1571,17 @@ public static partial class SdbSave
                     else Do($"joint {j}: delete force {string.Join(" ", old.Select(N))} in {pattern}", e => e.DeleteJointForce(j, pattern, old));
                 }
             }
+            // A frame temperature load taken away (P16b: FrameObj.DeleteLoadTemperature, frame 213 in DEAD), when no other
+            // temperature load of that frame and pattern comes in its place.
+            if (table == "FRAME LOADS - TEMPERATURE")
+                foreach (var r in gone.ToList())
+                {
+                    var (tf, tp) = (S(r, "Frame"), S(r, "LoadPat"));
+                    if (owned.Contains(("Frame", tf)) || added.Any(n => S(n, "Frame") == tf && S(n, "LoadPat") == tp)) continue;
+                    if (!S(r, "Type").Equals("Temperature", StringComparison.OrdinalIgnoreCase) || S(r, "JtPattern") is { Length: > 0 } jp0 && !jp0.Equals("None", StringComparison.OrdinalIgnoreCase)) continue;
+                    Handled(table, r); gone.Remove(r);
+                    Delete($"frame {tf}: delete temperature {N(D(r, "Temp"))} in {tp}", e => e.DeleteFrameTemperature(tf, tp));
+                }
             foreach (var r in gone) { Handled(table, r); if (!owned.Contains(("Frame", S(r, "Frame"))) && !owned.Contains(("Joint", S(r, "Joint")))) No($"deleting or changing a load ({table}: {Row(r)})"); }
             foreach (var r in added)
             {
@@ -1901,7 +1977,8 @@ public static partial class SdbSave
             var (offset, width) = (D(rows[0], "Offset"), D(rows[0], "Width"));
             Do($"add lane {name} on {string.Join(", ", laneFrames)}", e => e.AddLane(name, laneFrames, offset, width));
         }
-        foreach (var (name, rows) in wasLanes.Where(kv => !Groups(now, "LANE DEFINITION DATA", "Lane").ContainsKey(kv.Key))) { rows.ForEach(x => Handled("LANE DEFINITION DATA", x)); No($"deleting lane {name}"); }
+        // A deleted lane (P16b: the model's only lane; SdbEdits.DeleteLane refuses one while others stay).
+        foreach (var (name, rows) in wasLanes.Where(kv => !Groups(now, "LANE DEFINITION DATA", "Lane").ContainsKey(kv.Key))) { rows.ForEach(x => Handled("LANE DEFINITION DATA", x)); Delete($"delete lane {name}", e => e.DeleteLane(name)); }
 
         // Standard vehicles (P1, pc-captures/tonight 2026-12-14: HL-93K at scale 1): SAP2000 makes a class of the vehicle's
         // name with it at scale 1, which AsExported adds to the Engine's side; any other vehicle or class change is refused.
