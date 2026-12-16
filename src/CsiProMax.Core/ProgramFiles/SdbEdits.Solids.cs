@@ -131,6 +131,17 @@ public sealed partial class SdbEdits
         return (w, centre);
     }
 
+    /// <summary>Gives a solid the model has another solid property, as SolidObj.SetProperty does (P20b, SAP2000 26.3,
+    /// 2026-12-16: P19b with solid CPM-S1 set from CPM-SOL to CPM-SOL2; only the solid's property number changed).</summary>
+    public void SetSolidPropertyOf(string solid, string property)
+    {
+        Unlocked();
+        var s = Find(List("Solids"), 0, solid, "solid", "S_SOLIDOBJECTS", 3);
+        var prop = List("SolidProperties").FindIndex(x => x.Field("Name")?.Text == property);
+        if (prop < 0) throw new InvalidDataException($"The model has no solid property {property}.");
+        s.Field("Property")!.Number = prop + 1;
+    }
+
     /// <summary>Turns a solid's edge constraint on or off, as SolidObj.SetEdgeConstraint does (S05: -1 on).</summary>
     public void SetSolidEdgeConstraint(string solid, bool on)
     {
