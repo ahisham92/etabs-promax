@@ -2743,7 +2743,7 @@ public static partial class EdbSave
     /// <summary>The kinds of new case the writer makes beyond linear static (Ahmed 2026-12-05, define_load_case in the
     /// every-button test), each as ETABS 23.2 saved it (request 10, C01-C05): nonlinear static from zero with P-Delta or
     /// none, buckling, response spectrum and linear modal history on the model's first modal case. What ETABS's save
-    /// did not show (large displacements, a case to start from, other combinations, angles) is named.</summary>
+    /// did not show (other combinations, arrival times, a modal history on another modal case) is named; FS02-FS06 (2026-12-16) added a second modal case, any modal case and angles for a spectrum, and large displacements.</summary>
     static readonly string[] CaseKinds = ["Nonlinear Static", "Buckling", "Response Spectrum", "Linear Modal History", "Hyperstatic"];
 
     static void CasePlan(StructuralModel was, StructuralModel now, LoadCase c, Action<string, Action<EdbEdits>> Do, Action<string> No)
@@ -2778,8 +2778,10 @@ public static partial class EdbSave
         switch (d.Type)
         {
             case "Nonlinear Static":
-                if (accels.Count > 0 || patterns.Count == 0 || d.Geometric is not ("None" or "P-Delta")) { No($"{what} ({d.Geometric}, {accels.Count} accelerations)"); return; }
+                if (accels.Count > 0 || patterns.Count == 0 || d.Geometric is not ("None" or "P-Delta" or "P-Delta and Large Displacements")) { No($"{what} ({d.Geometric}, {accels.Count} accelerations)"); return; }
                 var pDelta = d.Geometric == "P-Delta";
+                // P-Delta plus large displacements (FS06, EdbEdits.CaseKinds.cs), from zero or from another case.
+                if (d.Geometric != "None" && !pDelta) { var geo = d.Geometric; Do($"add nonlinear static case {name} with {geo}{(start is null ? "" : " starting from " + start)}", e => e.AddNonlinearStaticCase(name, patterns, geo, start)); return; }
                 if (start is not null) { Do($"add nonlinear static case {name}{(pDelta ? " with P-Delta" : "")} starting from {start}", e => e.AddNonlinearStaticCase(name, patterns, pDelta, start)); return; }
                 // Convert Combos to Nonlinear Cases (request 12, N01): the combination the file has now takes this case alone.
                 if (pDelta && now.Combos.FirstOrDefault(x => x.Lines.Where(l => l.Count > 0 && l[0] is "LOADCASE" or "LOADCOMBO").Select(l => string.Join(" ", l.Select(Norm))).SequenceEqual(["LOADCASE " + E2kText.Quote(name) + " SF 1"])) is { } converted)
@@ -2808,15 +2810,21 @@ public static partial class EdbSave
                 return;
         }
         // A spectrum or modal history: accelerations on functions, on the model's first modal case.
-        if (patterns.Count > 0 || accels.Count == 0 || d.Loads.Any(l => l.Angle != 0 || l.Arrival != 0)) { No($"{what} (load patterns, angles or arrival times)"); return; }
-        if (d.ModalCase != firstModal) { No($"{what} on modal case {d.ModalCase} ({firstModal ?? "none"} is the model's first)"); return; }
+        if (patterns.Count > 0 || accels.Count == 0 || d.Loads.Any(l => l.Arrival != 0 || l.Angle != 0 && d.Type != "Response Spectrum")) { No($"{what} (load patterns, angles or arrival times)"); return; }
         if (d.Type == "Response Spectrum")
         {
+            // On any modal case of the model, each acceleration at its angle (FS03, FS04: EdbEdits.CaseKinds.cs).
+            var modal = d.ModalCase;
+            if (now.LoadCases.FirstOrDefault(x => x.Name == modal) is not { } on || !AnalysisDefs.CaseType(on).StartsWith("Modal", StringComparison.Ordinal))
+            { No($"{what} on modal case {modal}, which the model does not have as a modal case"); return; }
             if (d.ModalCombo != "CQC" || d.DirCombo != "SRSS") { No($"{what} combined {d.ModalCombo}/{d.DirCombo}"); return; }
             var (ecc, damping) = (d.Eccentricity, RowDamping(now, name) ?? d.Damping);
-            Do($"add response spectrum case {name}", e => e.AddSpectrumCase(name, accels, ecc, damping));
+            var angled = d.Loads.Where(l => l.Kind == "accel").Select(l => (l.Name, l.Function ?? "", l.Factor, l.Angle)).ToList();
+            if (modal == firstModal && angled.All(l => l.Angle == 0)) Do($"add response spectrum case {name}", e => e.AddSpectrumCase(name, accels, ecc, damping));
+            else Do($"add response spectrum case {name} on {modal}", e => e.AddSpectrumCase(name, angled, ecc, damping, modal));
             return;
         }
+        if (d.ModalCase != firstModal) { No($"{what} on modal case {d.ModalCase} ({firstModal ?? "none"} is the model's first)"); return; }
         if (Math.Abs((RowDamping(now, name) ?? d.Damping) - 0.05) > 1e-12) { No($"{what} with damping {RowDamping(now, name) ?? d.Damping}"); return; }
         var (steps, size) = (d.Steps, d.StepSize);
         Do($"add linear modal history case {name} ({steps} x {N(size)})", e => e.AddModalHistoryCase(name, accels, steps, size));
