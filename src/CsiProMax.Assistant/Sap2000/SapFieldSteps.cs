@@ -76,6 +76,26 @@ public static class SapFieldSteps
 
     private static bool At(double a, double b) => Math.Abs(a - b) < 1e-4;
 
+    /// <summary>
+    /// The joints, frames and areas of the .s2k that the program does not have, by name ("" when the file cannot be
+    /// read or nothing is missing). SAP2000 24 had 37 of 52 joints, 63 of 71 frames and 12 of 14 areas, and the report
+    /// gave only the counts (Ehab's SAP2000 24 field test, issue 802, 2026-12-15).
+    /// </summary>
+    internal static string Missing(string? s2k, IEnumerable<string> joints, IEnumerable<string> frames, IEnumerable<string> areas)
+    {
+        Dictionary<string, List<Dictionary<string, string>>> tables;
+        try { if (s2k is null || !File.Exists(s2k)) return ""; tables = CsiProMax.CsiTables.CsiTableText.Parse(File.ReadAllText(s2k)); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException) { return ""; }
+        var parts = new List<string>();
+        foreach (var (what, table, key, have) in new[] { ("joints", "JOINT COORDINATES", "Joint", joints), ("frames", "CONNECTIVITY - FRAME", "Frame", frames), ("areas", "CONNECTIVITY - AREA", "Area", areas) })
+        {
+            var there = have.Select(n => n.Trim()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var gone = (tables.GetValueOrDefault(table) ?? []).Select(r => r.GetValueOrDefault(key) ?? "").Where(n => n.Length > 0 && !there.Contains(n)).Distinct().ToList();
+            if (gone.Count > 0) parts.Add($"{what} {string.Join(" ", gone.Take(40))}{(gone.Count > 40 ? $" and {gone.Count - 40} more" : "")}");
+        }
+        return parts.Count == 0 ? "" : "; not in the program: " + string.Join("; ", parts);
+    }
+
     private static double Num(JsonNode? node) => node is JsonValue v && v.TryGetValue<double>(out var x) ? x : double.NaN;
 
     private static string Short(JsonNode a)
@@ -168,7 +188,8 @@ public static class SapFieldSteps
         {
             var (joints, frames, areas) = (link.Points().Count, link.Frames().Count, link.Areas().Count);
             var (j, f, a) = ((int)ctx.Facts.GetValueOrDefault("sap2000.joints"), (int)ctx.Facts.GetValueOrDefault("sap2000.frames"), (int)ctx.Facts.GetValueOrDefault("sap2000.areas"));
-            FieldContext.Expect(joints == j && frames == f && areas == a, $"the .s2k has {j} joints, {f} frames and {a} areas; SAP2000 has {joints}, {frames} and {areas}");
+            FieldContext.Expect(joints == j && frames == f && areas == a, $"the .s2k has {j} joints, {f} frames and {a} areas; SAP2000 has {joints}, {frames} and {areas}"
+                + Missing(ctx.Files.GetValueOrDefault(CsiProgram.Sap2000.Key), link.Points().Select(p => p.Name), link.Frames().Select(x => x.Name), link.Areas().Select(x => x.Name)));
             return $"{joints} joints, {frames} frames, {areas} areas";
         });
         ctx.Step("the material, sections, load pattern and combination came across", () =>
