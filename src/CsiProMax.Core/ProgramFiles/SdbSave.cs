@@ -1019,7 +1019,10 @@ public static partial class SdbSave
     // A response spectrum or modal history case names its modal case in "Load Case Definitions" (P17a CPM-RSM
     // ModalCase=CPM-MOD): a file with no such case has no ModalCase column, and dropping it lost the Engine's modal case
     // (define_load_case Response Spectrum on P01 and D19011, every-option test 2026-12-16).
-    static readonly Dictionary<string, string[]> OnlyWhenUsed = new(StringComparer.OrdinalIgnoreCase) { ["MASS SOURCE"] = ["LoadPat", "Multiplier"], ["LOAD CASE DEFINITIONS"] = ["ModalCase"] };
+    // A hyperstatic case names its base case there too (P17a BaseCase=CPM-PT8), and the Engine's scale other than 1 goes
+    // in as Scale for the save to refuse by name: dropped, a file with no hyperstatic case lost both (every-option test,
+    // define_hyperstatic_case on P01 and D19011, 2026-12-16).
+    static readonly Dictionary<string, string[]> OnlyWhenUsed = new(StringComparer.OrdinalIgnoreCase) { ["MASS SOURCE"] = ["LoadPat", "Multiplier"], ["LOAD CASE DEFINITIONS"] = ["ModalCase", "BaseCase", "Scale"] };
 
     static bool Yes(Dictionary<string, string> r, string key) => S(r, key).Equals("Yes", StringComparison.OrdinalIgnoreCase);
     static string N(double v) => v.ToString("R", CultureInfo.InvariantCulture);

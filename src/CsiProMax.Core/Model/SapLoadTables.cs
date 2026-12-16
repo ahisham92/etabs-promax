@@ -173,7 +173,7 @@ public static class SapLoadTables
     public static readonly IReadOnlyDictionary<string, string[]> ModelOwned = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
     {
         ["Load Pattern Definitions"] = ["LoadPat", "SelfWtMult"],
-        ["Load Case Definitions"] = ["Case", "Type", "InitialCond", "ModalCase", "RunCase"],
+        ["Load Case Definitions"] = ["Case", "Type", "InitialCond", "ModalCase", "BaseCase", "RunCase"],
         ["Case - Static 1 - Load Assignments"] = ["Case", "LoadType", "LoadName", "LoadSF"],
         ["Case - Static 4 - Nonlinear Parameters"] = ["Case", "GeoNonLin"],
         ["Case - Modal 1 - General"] = ["Case", "ModeType", "MaxNumModes", "MinNumModes"],
@@ -190,8 +190,9 @@ public static class SapLoadTables
         ["Combination Definitions"] = ["ComboName", "ComboType", "CaseType", "CaseName", "ScaleFactor"],
     };
 
-    /// <summary>The SAP2000 case types the model holds as its own load cases (others live only in these rows).</summary>
-    public static readonly string[] ModelCaseTypes = ["LinStatic", "NonStatic", "LinModal", "LinRespSpec", "LinModHist", "NonModHist", "LinDirHist", "NonDirHist", "LinBuckling", "LinMoving"];
+    /// <summary>The SAP2000 case types the model holds as its own load cases (others live only in these rows). Hyperstatic:
+    /// read into the model from SAP2000's BaseCase (P17a CPM-HYP), so a deleted one leaves no row behind (2026-12-16).</summary>
+    public static readonly string[] ModelCaseTypes = ["LinStatic", "NonStatic", "LinModal", "LinRespSpec", "LinModHist", "NonModHist", "LinDirHist", "NonDirHist", "LinBuckling", "LinMoving", "Hyperstatic"];
 
     public static bool Has(string table) => Fields.ContainsKey(table);
 

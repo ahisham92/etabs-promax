@@ -1612,7 +1612,10 @@ public sealed partial class SdbEdits
         var c = cases.FirstOrDefault(v => v.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no load case {name}.");
         if (!Is(c, "ANALYSISCASEARRAY", 9)) throw Refused($"deleting case {name}, a {c.Class} of format {c.Format}");
         // P17d (SAP2000 26.3, 2026-12-16: LoadCases.Delete CPM-MOVE on P17c) also set to 0 the first byte of a per-frame
-        // list on 1936 of the model's 2837 frames, a flag whose meaning and rule are not learnt yet.
+        // list on 1936 of the model's 2837 frames, a flag whose meaning and rule are not learnt yet. It is in the frame
+        // records themselves (the second list of booleans after the releases), not in the window's object list: P17a,
+        // P17c and P17e have it 1 on every frame, P17d keeps it on frames 0 to 857 and every 45th after (checked record by
+        // record, 2026-12-16).
         if (IsMovingCase(c)) throw Refused($"deleting moving load case {name}: SAP2000 also changed a per-frame flag not learnt yet (P17d)");
         var place = cases.IndexOf(c) + 1;
         if (root.Field("RunOptions")?.Items?[2] is { Number: var stiff } && stiff >> 16 != 0)
