@@ -1791,6 +1791,8 @@ public static partial class EdbSave
                     if (Polygon2(corners) < 0) { corners.Reverse(); onames.Reverse(); }
                     Do($"{label}: made an opening", e => { e.NewLabel = olab; e.FloorToOpening(unique, corners, oz, onames); e.NewLabel = null; });
                 }
+                // Corners other objects share: the floor turned where it stands, as ETABS 23.2 saved FS17 (EdbEdits.OpeningInPlace.cs).
+                else if (fl is { Kind: AreaKind.Floor } && others == 1 && sharedPoints.Count > 0) { var olab = a.Label; Do($"{label}: made an opening", e => e.FloorToOpeningInPlace(unique, olab)); }
                 else No($"{label}: made an opening ({(fl?.Kind == AreaKind.Floor ? sharedPoints.Count > 0 ? "its corners are other objects' too" : "not a flat four-corner floor of one story" : $"a {fl?.Kind}")})");
                 continue;
             }
