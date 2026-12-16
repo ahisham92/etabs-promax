@@ -107,17 +107,47 @@ public static class RealModelField
         foreach (var file in models) One(ctx, program, file);
     }
 
-    /// <summary>The version a binary model's header says saved it ("21.2.0"); null for a text model or one not read.</summary>
+    /// <summary>The version a binary model's header says saved it ("21.2.0"); null for a text model or one not read.
+    /// ETABS writes the saving version third ("ETABS", "23.05", "23.2.0"); SAP2000 writes it second and its file format
+    /// third ("SAP2000", "26.3.0", "26.22"), as ProgramFile reads them, so a SAP2000 file is read at the second.</summary>
     internal static string? SavedBy(string path)
     {
         try
         {
             var head = new byte[CsiProMax.ProgramFiles.ProgramFile.HeaderLength];
             using (var s = File.OpenRead(path)) if (s.Read(head, 0, head.Length) < head.Length) return null;
-            var text = System.Text.Encoding.ASCII.GetString(head, 32, 16).Split('\0')[0].Trim();
+            string At(int at) => System.Text.Encoding.ASCII.GetString(head, at, 16).Split('\0')[0].Trim();
+            var text = At(0).StartsWith("SAP2000", StringComparison.OrdinalIgnoreCase) ? At(16) : At(32);
             return Version.TryParse(text, out _) ? text : null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    /// <summary>
+    /// The version of the program on this PC that opens the models: the link's, else the version the Engine's Run chose,
+    /// else the one install of it found. The real models run after the scratch window is closed, so its link may no
+    /// longer answer GetVersion; the newer-model check then had no version to compare with and gave SAP2000 24 models it
+    /// cannot open (Ehab's SAP2000 24 field test, issue #802, 2026-12-15: three .SDB files "answered 1").
+    /// </summary>
+    internal static string ProgramVersionHere(CsiProgram program, ICsiLink link, Func<IReadOnlyList<CsiInstall>>? installs = null)
+    {
+        try { if (OlderProgram.VersionOf(link) is { Length: > 0 } v) return v; }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { /* the window is gone: the install says it */ }
+        if (CsiInstalls.Chosen(program)?.Number is { } chosen) return chosen.ToString();
+        try
+        {
+            var all = (installs ?? (() => CsiInstalls.Of(program)))();
+            return all.Count == 1 && all[0].Number is { } only ? only.ToString() : "";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return ""; }
+    }
+
+    /// <summary>What the report says of a model file the program would not open: the version its header names and the
+    /// program's, so the next run's report settles whether the version was the cause.</summary>
+    internal static string VersionsSaid(CsiProgram program, string file, string here)
+    {
+        var saved = SavedBy(file);
+        return $"{Path.GetFileName(file)}'s header says {(saved is null ? "no version" : $"{program.Name} {saved}")} saved it; {program.Name} here is {(here.Length > 0 ? here : "of a version not read")}";
     }
 
     /// <summary>The saving version when it is newer, by major and minor, than the program's ("20.0.0"); else null.</summary>
@@ -150,11 +180,13 @@ public static class RealModelField
         {
             // A model saved by a newer version than the program on this PC is not opened by it (ETABS 20.0.0 answered 1 for
             // WSP-0070, saved by 21.2: main 8db3a65 field test on Ehab's PC, 2026-12-14): that is the version, not a failure.
-            if (FieldTest.IsLive(ctx.Link) && NewerThanProgram(SavedBy(copy), OlderProgram.VersionOf(ctx.Link)) is { } saved)
-                throw new FieldSkipException($"opening a model saved by {program.Name} {saved}: {OlderProgram.Marker} {program.Name} ({OlderProgram.VersionOf(ctx.Link)}); a program opens the files of its own and older versions only");
+            var here = FieldTest.IsLive(ctx.Link) ? ProgramVersionHere(program, ctx.Link) : "";
+            if (NewerThanProgram(SavedBy(copy), here) is { } saved)
+                throw new FieldSkipException($"opening a model saved by {program.Name} {saved}: {OlderProgram.Marker} {program.Name} ({here}); a program opens the files of its own and older versions only");
             var sub = new FieldContext(program, Path.Combine(folder, "as is"), new OfflineEtabs());
             Directory.CreateDirectory(sub.Folder);
-            using var window = ScratchProgram.Start(program, sub, copy) ?? throw new FieldCheckException($"{program.Name} could not open your model: {Failed(sub)}");
+            // Your own file, opened as it is: no Modeler is in it, so its own version and the program's are named.
+            using var window = ScratchProgram.Start(program, sub, copy) ?? throw new FieldCheckException($"{program.Name} could not open your model as it is ({VersionsSaid(program, copy, here)}): {Failed(sub)}");
             try
             {
                 var link = window.Link;
@@ -174,7 +206,12 @@ public static class RealModelField
                 Mark("run the design");
                 try { DesignResults.RunDesign(link, kinds); } catch (Exception ex) when (ex is EtabsException or ToolInputException) { }
                 Mark("read every result and design table");
-                a = new Snapshot(model, ResultTables(link, null));
+                var results = ResultTables(link, null);
+                // The program's table list after its run, key, name, empty and importable, beside the model: the pack keys
+                // its tables by name and this run by key, and the report must show what was listed when none matched.
+                var listed = link.Tables().DistinctBy(t => t.Key, StringComparer.OrdinalIgnoreCase).ToList();
+                File.WriteAllLines(Path.Combine(folder, "tables listed after the program's run.txt"), listed.Select(t => $"{t.Key} | {t.Name} | {(t.Empty ? "empty" : "has data")} | import {t.Import}{(results.ContainsKey(t.Key) ? " | read as a result table" : "")}"));
+                a = new Snapshot(model, results) { Names = listed.ToDictionary(t => t.Key, t => t.Name, StringComparer.OrdinalIgnoreCase), Listed = listed };
                 Mark("done");
                 return $"{a.Model.Count} model tables, {a.Model.Sum(t => t.Value.Rows.Count):N0} rows; {a.Results.Count} result and design tables";
             }
@@ -277,9 +314,17 @@ public static class RealModelField
             });
         ctx.Step(title + "the Engine's analysis and design results match the program's own run of your model", () =>
         {
-            var b = FromPack(carriedPack ?? pack);
+            var fromPack = FromPack(carriedPack ?? pack);
+            // The pack names its tables by the program's table name, this run's own by its key: matched by either.
+            var b = MatchResults(a.Results.Keys, a.Names, fromPack);
+            // No result table of the program's own run of the model: there was never anything to compare the Engine's with,
+            // which is no difference (Ehab's SAP2000 24 field test, issue #802, 2026-12-15: four Verification models each
+            // failed "no result table to compare"). What the program listed is named, so the next report shows whether it
+            // marked every result table empty.
+            if (a.Results.Count == 0)
+                throw new FieldSkipException(NoResultsWhy(program, a.Listed, fromPack.Keys));
             var shared = a.Results.Keys.Where(b.ContainsKey).ToList();
-            FieldContext.Expect(shared.Count > 0, $"no result table to compare: the program's run gave {string.Join(", ", a.Results.Keys.Take(10))}; the Engine's {string.Join(", ", b.Keys.Take(10))}");
+            FieldContext.Expect(shared.Count > 0, $"no result table to compare: the program's run gave {string.Join(", ", a.Results.Keys.Take(10).Select(k => a.Names.TryGetValue(k, out var n) && !n.Equals(k, StringComparison.OrdinalIgnoreCase) ? $"{k} ({n})" : k))}; the Engine's {string.Join(", ", fromPack.Keys.Take(10))}");
             var missing = a.Results.Keys.Where(k => !b.ContainsKey(k) && a.Results[k].Rows.Count > 0).ToList();
             var off = Compare(a.Results.Where(t => shared.Contains(t.Key)).ToDictionary(t => t.Key, t => t.Value), b, model: false);
             File.WriteAllLines(Path.Combine(folder, "result differences.txt"), (off.Count > 0 ? off : ["none"]).Concat(missing.Select(m => m + ": not brought back by the Engine")));
@@ -335,7 +380,44 @@ public static class RealModelField
         return null;
     }
 
-    public sealed record Snapshot(Dictionary<string, TableData> Model, Dictionary<string, TableData> Results);
+    public sealed record Snapshot(Dictionary<string, TableData> Model, Dictionary<string, TableData> Results)
+    {
+        /// <summary>Each table's name by its key, as the program listed them after its run.</summary>
+        public IReadOnlyDictionary<string, string> Names { get; init; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        /// <summary>The program's table list after its run.</summary>
+        public IReadOnlyList<TableName> Listed { get; init; } = [];
+    }
+
+    /// <summary>
+    /// The Engine's result tables under the program's own keys: by the key, else by the table's name (the pack keys its
+    /// tables by name, Pack.Build), else by either with case, spaces and marks aside (ResultTools.Norm).
+    /// </summary>
+    internal static Dictionary<string, TableData> MatchResults(IEnumerable<string> keys, IReadOnlyDictionary<string, string> names, Dictionary<string, TableData> b)
+    {
+        var byNorm = new Dictionary<string, TableData>(StringComparer.Ordinal);
+        foreach (var (k, t) in b) byNorm.TryAdd(ResultTools.Norm(k), t);
+        var matched = new Dictionary<string, TableData>(StringComparer.OrdinalIgnoreCase);
+        foreach (var key in keys)
+        {
+            var name = names.TryGetValue(key, out var n) ? n : key;
+            if (b.TryGetValue(key, out var t) || b.TryGetValue(name, out t) || byNorm.TryGetValue(ResultTools.Norm(key), out t) || byNorm.TryGetValue(ResultTools.Norm(name), out t))
+                matched[key] = t;
+        }
+        return matched;
+    }
+
+    /// <summary>Why there was no result to compare: the program's own run of the model gave no result table with data.</summary>
+    internal static string NoResultsWhy(CsiProgram program, IReadOnlyList<TableName> listed, IEnumerable<string> engine)
+    {
+        var results = listed.Where(t => t.Import == 0 || t.Import < 0 && IsResult(t.Key)).ToList();
+        var marked = results.Count == 0 ? $"it lists no result table at all ({listed.Count} tables listed)"
+            : results.All(t => t.Empty) ? $"it marks all {results.Count} result tables it lists empty"
+            : $"{results.Count(t => !t.Empty)} of the {results.Count} result tables it lists have data, and none gave a row";
+        var mine = engine.ToList();
+        return $"{program.Name} lists no table with data in this model after its own analysis and design of it as it is: {marked}, so there is no result of its own to compare the Engine's with"
+            + (mine.Count > 0 ? $" (the Engine brought back {mine.Count}: {string.Join(", ", mine.Take(6))})" : "")
+            + "; the list is in 'tables listed after the program's run.txt'";
+    }
 
     /// <summary>The file each part and table read of the program's own run is noted in as it starts (null: none).</summary>
     [ThreadStatic] private static string? Progress;

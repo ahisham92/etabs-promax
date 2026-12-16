@@ -183,6 +183,20 @@ public sealed partial class SdbEdits
         Shape(c, code, value, chord, w, ea);
     }
 
+    /// <summary>Reverses a cable, as EditFrame.ChangeConnectivity(cable, J, I) does (P15i CPM-CAB4 from P15h, 2026-12-16):
+    /// the joints swap and both axes tables are worked from J to I, as for a frame; its curve points, shape and
+    /// tensions stay. Only a level cable was seen: a sloping one is refused.</summary>
+    public void ReverseCable(string name)
+    {
+        Unlocked();
+        var f = Find(List("Frames"), FName, name, "cable", "S_LINEOBJECTS", 4).Items!;
+        if (f.FindIndex(x => x.Name == "Cable") is var at and >= 0 && f[at].Items is null) throw Refused($"reversing {name} as a cable: it is not one");
+        var points = List("Points");
+        var (i, j) = (Item(points, (int)f[FJointI].Number, "joint").Items!, Item(points, (int)f[FJointJ].Number, "joint").Items!);
+        if (Math.Abs(j[JZ].Double - i[JZ].Double) > 0) throw Refused($"reversing sloping cable {name}: the save showed a level one only");
+        ReverseFrame(name);
+    }
+
     /// <summary>Adds a cable between two joints, as CableObj.AddByCoord does (C02), with its shape set as
     /// CableObj.SetCableData does (C03). SAP2000 works a cable's tensions, sags and undeformed length out again when it
     /// opens the file: it put its own back over changed ones (cable-check X1, X2, 2026-12-06). The Engine keeps the

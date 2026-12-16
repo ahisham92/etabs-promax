@@ -899,7 +899,9 @@ public sealed class ComEtabs : ICsiLink, IDisposable
         string[] ask = None, fields = None, data = None; int version = 0, records = 0;
         LastRead = $"{Program.Name}'s '{key}' (being read)";
         int ret = Convert.ToInt32(m.DatabaseTables.GetTableForDisplayArray(key, ref ask, "", ref version, ref fields, ref records, ref data));
-        LastRead = $"{Program.Name}'s '{key}', {records:N0} rows of {fields?.Length ?? 0} fields";
+        // The answer is named when it is not 0: a table the program lists and then refuses is given as an empty one below,
+        // and the field test says so when its field names came back blank (Ehab's SAP2000 24, issue #802, 2026-12-15).
+        LastRead = $"{Program.Name}'s '{key}', {records:N0} rows of {fields?.Length ?? 0} fields" + (ret != 0 ? $" (GetTableForDisplayArray answered {ret})" : "");
         fields ??= None; data ??= None;
         // ETABS 23 can give an empty table's field list with empty entries: a null field name broke a check (0.4.57).
         fields = fields.Select(f => f ?? "").ToArray();

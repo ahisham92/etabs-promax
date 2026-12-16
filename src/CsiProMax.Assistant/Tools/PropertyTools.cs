@@ -691,6 +691,11 @@ public static class PropertyTools
         {
             var names = a.Texts("objects");
             if (names.Count == 0) throw new ToolInputException("Give the objects to delete.");
+            // An object the program does not have is refused by name before any Delete: SAP2000 24 answered 1 to
+            // CableObj.Delete, TendonObj.Delete and SolidObj.Delete for a cable, tendon and solids it had not read from the
+            // .s2k, and the report said only "answered 1" (Ehab's SAP2000 24 field test, issue 802, 2026-12-15).
+            if (LiveNames(e, kind, obj) is { } live && names.FirstOrDefault(n => !live.Contains(n)) is { } absent)
+                throw new ToolInputException($"{e.Program.Name} has no {kind} '{absent}'" + (live.Count > 0 ? $" (its {kind}s: {string.Join(", ", live.Take(20))})." : $": it has no {kind}s."));
             foreach (var n in names) e.Raw($"delete the {kind} {n}", m => ApiCall.Must((object)m, obj + ".Delete", CsiTools.D(("Name", n)), $"delete the {kind} {n}"));
             e.Refresh();
             return new JsonObject { ["deleted"] = names.Count, ["kind"] = kind };
@@ -712,6 +717,18 @@ public static class PropertyTools
         }
         e.Refresh();
         return new JsonObject { ["drawn"] = made, ["kind"] = kind, ["property"] = prop };
+    }
+
+    /// <summary>
+    /// The names of the program's objects of a kind (its own GetNameList: the one string list it gives back, whatever the
+    /// version names it), or null when they could not be read (the Delete then answers for itself).
+    /// </summary>
+    private static HashSet<string>? LiveNames(ICsiLink e, string kind, string obj)
+    {
+        if (CsiTools.Try(e, $"list the {kind}s", obj + ".GetNameList") is not { } call || !ApiCall.Worked(call) || call["values"] is not JsonObject values) return null;
+        var lists = values.Select(kv => kv.Value).OfType<JsonArray>().ToList();
+        if (lists.Count != 1) return null;
+        return lists[0].Select(n => n?.ToString()?.Trim() ?? "").Where(n => n.Length > 0).ToHashSet(StringComparer.Ordinal);
     }
 
     private static List<double[]> Path(JsonElement a) =>
