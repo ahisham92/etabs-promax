@@ -76,9 +76,16 @@ public static partial class EdbSave
                 ?? before.FrameSections.FirstOrDefault(s => s.Lines.FirstOrDefault(l => l.Contains("SHAPE")) is { } sl && sl.SequenceEqual(line));
             var shape = E2kText.Value(line, "SHAPE") is { } sh ? E2kText.Unquote(sh) : "?";
             var what = source is null ? $"a {shape} section" : $"{source.Name} ({shape})";
-            if (source is not null && shape == "Concrete Rectangular" && DefineTables.Rebar(before, source.Name)?.GetValueOrDefault("TYPE") == "Column")
-                return $"Copy to SD Section of {what} with its column bars: ETABS 23.2 makes the bars a second, rebar shape (RECT REBAR, type 32; "
-                    + "SD2 and SWEEP of tonight's captures), whose record and the fibre hinge's squash load summed over the bars are not known to the last digit (SdRectBars)";
+            if (source is not null && shape == "Concrete Rectangular" && DefineTables.Rebar(before, source.Name) is { } bars && bars.GetValueOrDefault("TYPE") == "Column")
+                // SWEEP (2026-12-14) copied eleven columns to be checked with one click; EdbEdits.CopyConcreteColumnToSdSection
+                // writes them to the last digit. A column to be designed has no such save: SD2's copy went through the form and
+                // holds the worked-out properties and fibre hinge, whose squash load is not ETABS's own in every save (SdRectBars).
+                return bars.GetValueOrDefault("DESIGNCHECK") == "CHECK"
+                    ? $"Copy to SD Section of {what} with its column bars to be checked: the record is known (SWEEP of tonight's captures, "
+                        + "EdbEdits.CopyConcreteColumnToSdSection), but the Engine's model does not hold the copy's SDSECTION lines (the RECT REBAR shape) yet"
+                    : $"Copy to SD Section of {what} with its column bars to be designed: ETABS 23.2 saved such a copy only through its form (SD2), with the "
+                        + "properties and fibre hinge worked out, whose squash load summed over the bars is not ETABS's own to the last digit in every save (SdRectBars); "
+                        + "its one-click copy (SWEEP) was saved only of columns to be checked";
             return $"Copy to SD Section of {what}: the saves show the copy of a steel angle, I with equal flanges or pipe (V03, V03b) and of a concrete "
                 + "rectangle with beam rebar (E1, E2, SWEEP) only";
         }
