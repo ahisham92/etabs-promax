@@ -193,9 +193,10 @@ public static class SdbModel
             shells = List(model, "ShellSections");
             patterns = List(model, "LoadPatterns");
             cases = List(model, "LoadCases");
-            // Link objects are read (sap2000-objects part 3, 2026-12-04) but their fields are not learnt as tables yet: they
-            // stay in the file as they are, and are named here.
-            if (List(model, "Links").Count is var links and > 0) notes.Add($"The file's {links} link object(s) are not written as tables yet; they stay in the file as they are.");
+            // Link objects are read (sap2000-objects part 3, 2026-12-04); a link between two joints with SAP2000's defaults
+            // (P19a's CPM-L1, 2026-12-16) is written as table rows in LinkObjects below. Any other stays in the file as it
+            // is, and is named here.
+            if (List(model, "Links").Count(l => !SdbEdits.IsPlainLink(l)) is var links and > 0) notes.Add($"The file's {links} link object(s) of a kind not learnt yet are not written as tables; they stay in the file as they are.");
 
             ProgramControl();
             ActiveDegrees();
@@ -226,6 +227,7 @@ public static class SdbModel
             FrameHinges();
             Areas();
             SolidObjects();
+            LinkObjects();
             ObjectModifiers();
             Patterns();
             Cases();
@@ -1691,6 +1693,32 @@ public static class SdbModel
                 var c = Row("SOLID EDGE CONSTRAINT ASSIGNMENTS");
                 Add(c, "Solid", name, from + ".Name");
                 Add(c, "Constrained", "Yes", from + ".EdgeConstraint");
+            }
+        }
+
+        /// <summary>Links between two joints as SAP2000 26.3 saved CPM-L1 in P19a (pc-captures/sap-forms/P19, 2026-12-16): the
+        /// .$2k gives its joints and GUID, and its property with no frequency dependent property and a modifier of 1.</summary>
+        void LinkObjects()
+        {
+            var links = List(model, "Links");
+            var props = List(model, "LinkProperties");
+            for (var i = 0; i < links.Count; i++)
+            {
+                var l = links[i];
+                if (!SdbEdits.IsPlainLink(l)) continue;
+                var from = $"Links[{i}]";
+                var name = l.Field("Name")!.Text;
+                var joints = List(l, "Joints");
+                var row = Row("CONNECTIVITY - LINK");
+                Add(row, "Link", name, from + ".Name");
+                Add(row, "JointI", Object(points, joints[0].Number, $"Link {name}'s joint I"), from + ".Joints[0] -> Points");
+                Add(row, "JointJ", Object(points, joints[1].Number, $"Link {name}'s joint J"), from + ".Joints[1] -> Points");
+                Add(row, "GUID", l.Field("Guid")!.Text, from + ".Guid");
+                var p = Row("LINK PROPERTY ASSIGNMENTS");
+                Add(p, "Link", name, from + ".Name");
+                Add(p, "LinkProp", Name(props, l.Field("Property")!.Number, $"Link {name}'s property"), from + ".Property -> LinkProperties");
+                Add(p, "LinkFDProp", "None", from + " (P19a: none)");
+                Add(p, "PropMod", "1", from + " (P19a: 1)");
             }
         }
 

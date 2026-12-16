@@ -2557,6 +2557,48 @@ public static partial class SdbSave
         // New tendons the step above did not take: no SAP2000 save shows their .SDB records yet, so they are refused by name,
         // one line per kind. New cables and cable sections (AddCable, AddCableSection, saves C01-C04) and solids
         // (sap-kinds-am S01 to S06) are written above.
+        // New links between two joints, as SAP2000 26.3 saved CPM-L1 in P19a (LinkObj.AddByPoint, pc-captures/sap-forms/P19,
+        // 2026-12-16; SdbEdits.AddLink): its connectivity and its property, with no frequency dependent property and a
+        // property modifier of 1. A one-joint link, or a link with rows in any other table (local axes, loads, masses...),
+        // is refused by name: P19a did not show them.
+        var wasLinkObjects = ByKey(was, "CONNECTIVITY - LINK", "Link");
+        foreach (var (name, r) in ByKey(now, "CONNECTIVITY - LINK", "Link").Where(kv => kv.Key.Length > 0 && !wasLinkObjects.ContainsKey(kv.Key)))
+        {
+            tendonsDone.Add(name);
+            foreach (var (t, rows) in now)
+                foreach (var x in rows) if (S(x, "Link") == name) Handled(t, x);
+            var assign = T(now, "LINK PROPERTY ASSIGNMENTS").Where(x => S(x, "Link") == name).ToList();
+            var prop = assign.Count == 1 ? S(assign[0], "LinkProp") : "";
+            var (ji, jj) = (S(r, "JointI"), S(r, "JointJ"));
+            var others = now.Where(kv => kv.Key is not ("CONNECTIVITY - LINK" or "LINK PROPERTY ASSIGNMENTS") && kv.Value.Any(x => S(x, "Link") == name)).Select(kv => kv.Key).ToList();
+            if (prop.Length == 0 || ji.Length == 0 || jj.Length == 0 || ji == jj || others.Count > 0
+                || S(assign[0], "LinkFDProp") is not ("" or "None") || S(assign[0], "PropMod").Length > 0 && D(assign[0], "PropMod") != 1)
+            {
+                No($"new link {name} ({(ji == jj || jj.Length == 0 ? "one joint" : $"{ji} to {jj}")}{(prop.Length > 0 ? ", " + prop : ", no property")}" +
+                    $"{(others.Count > 0 ? "; " + string.Join(", ", others) : "")}): only a link between two joints with a property, no frequency dependent property and modifier 1 was in the saves (P19a)");
+                continue;
+            }
+            Do($"add link {name} from {ji} to {jj} ({prop})", e => e.AddLink(name, ji, jj, prop));
+        }
+        // A link the file has, changed (its joints, property, or any other table of it): no SAP2000 save shows a link changed
+        // yet, so it is refused by name with what changed.
+        foreach (var (name, old) in wasLinkObjects.Where(kv => kv.Key.Length > 0))
+        {
+            var changed = was.Keys.Union(now.Keys, StringComparer.OrdinalIgnoreCase).Where(t => t.StartsWith("LINK", StringComparison.OrdinalIgnoreCase) && !t.StartsWith("LINK PROPERTY DEFINITIONS", StringComparison.OrdinalIgnoreCase)
+                    && !t.StartsWith("LINK FREQUENCY", StringComparison.OrdinalIgnoreCase) || t.Equals("CONNECTIVITY - LINK", StringComparison.OrdinalIgnoreCase))
+                .Where(t => string.Join("\n", T(was, t).Where(x => S(x, "Link") == name).Select(Row).Order(StringComparer.Ordinal)) != string.Join("\n", T(now, t).Where(x => S(x, "Link") == name).Select(Row).Order(StringComparer.Ordinal)))
+                .ToList();
+            if (changed.Count == 0) continue;
+            foreach (var t in changed)
+            {
+                foreach (var x in T(was, t).Where(x => S(x, "Link") == name)) Handled(t, x);
+                foreach (var x in T(now, t).Where(x => S(x, "Link") == name)) Handled(t, x);
+            }
+            var (pw, pn) = (T(was, "LINK PROPERTY ASSIGNMENTS").FirstOrDefault(x => S(x, "Link") == name), T(now, "LINK PROPERTY ASSIGNMENTS").FirstOrDefault(x => S(x, "Link") == name));
+            var what = pw is not null && pn is not null && S(pw, "LinkProp") != S(pn, "LinkProp") ? $"its property {S(pw, "LinkProp")} to {S(pn, "LinkProp")}" : string.Join(", ", changed);
+            No($"a change to link {name} ({what}): no SAP2000 26.3 save shows a link object changed yet (P19a shows one added)");
+        }
+
         NewObjects(was, now, refused, Handled, tendonsDone);
 
         // Every other difference is named.
@@ -2691,22 +2733,22 @@ public static partial class SdbSave
     public static readonly (string Table, string Key, string What, string Save)[] NotWrittenNew =
     [
         ("CONNECTIVITY - TENDON", "Tendon", "tendon", "a tendon drawn between two joints (Draw > Draw Tendon) on a copy of the model"),
-        // A link drawn by draw_sap_object (0.4.113 SAP2000 report bugs 12, 13, Ehab 2026-12-07): SAP2000's own Quick Draw Link
-        // captures (sap2000-objects part 1) have its .$2k rows only, no .SDB, so its records are not known yet.
+        // A link drawn by draw_sap_object (0.4.113 SAP2000 report bugs 12, 13, Ehab 2026-12-07): written since P19a showed its
+        // records (SdbEdits.AddLink); one the writer cannot build is refused by name where new links are planned.
         ("CONNECTIVITY - LINK", "Link", "link", "a link drawn between two joints (Draw > Draw 2 Joint Link) on a copy of the model"),
     ];
 
     /// <summary>Each new object or definition of the kinds above is refused by name; every row the Engine has for it (its
     /// connectivity, property and edge constraint assignments, tendon layout, cable modifiers...) is taken as named, so
     /// the refusal is one line per kind instead of one per row.</summary>
-    /// <param name="done">Names already written or refused by name before (new tendons, sap-kinds-am T01), left out here.</param>
+    /// <param name="done">Names already written or refused by name before (new tendons, sap-kinds-am T01, and new links, P19a), left out here.</param>
     public static void NewObjects(Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> now,
         List<string> refused, Action<string, Dictionary<string, string>> handled, IReadOnlySet<string>? done = null)
     {
         foreach (var (table, key, what, save) in NotWrittenNew)
         {
             var had = (was.GetValueOrDefault(table) ?? []).Select(r => S(r, key)).ToHashSet(StringComparer.Ordinal);
-            if (done is not null && key == "Tendon") had.UnionWith(done);
+            if (done is not null) had.UnionWith(done);
             var added = (now.GetValueOrDefault(table) ?? []).Select(r => S(r, key)).Where(n => n.Length > 0 && !had.Contains(n)).Distinct(StringComparer.Ordinal).ToList();
             if (added.Count == 0) continue;
             var names = added.ToHashSet(StringComparer.Ordinal);
