@@ -218,6 +218,36 @@ public sealed partial class SdbEdits
         SetList(assign.Field("Results")!, [result]);
     }
 
+    // A frame's hinge record as every frame of P01, P15b and D19011 has it: DistType 1, no hinges, and after the absolute
+    // hinge length (0.3) the bytes 0.1, 00 01, 1, 1.2, 5 and 0. P19e (pc-captures/sap-forms/P19, 2026-12-16) shows this is
+    // the Nonlinear Beam Column distribution with IsHgeLenRel No.
+    internal const double DefaultHingeLength = 0.3;
+    const string DefaultHingeTail = "9A9999999999B93F000100000001000000333333333333F33F0500000000";
+
+    /// <summary>The absolute hinge length when the record is SAP2000's default (Nonlinear Beam Column, not relative), or null.</summary>
+    internal static double? NonlinearBeamColumnLength(Value assign) =>
+        assign.Field("DistType")?.Number == 1 && assign.Field("Hinges")?.Items is not { Count: > 0 } && assign.Items?[^1].Bytes is { Length: 38 } x
+            && Convert.ToHexString(x.AsSpan(8)) == DefaultHingeTail ? BitConverter.ToDouble(x, 0) : null;
+
+    /// <summary>Assign > Frame > Hinges' Hinge Distribution Type as SAP2000 26.3 saved it in P19e from P15b: Nonlinear Beam
+    /// Column, IsHgeLenRel No and an absolute hinge length (0.085 on frame 213) changes only the record's first double, the
+    /// absolute length (0.3 before). Only a frame whose record is that default kind is written; any other is refused.</summary>
+    public void SetHingeLengthAbsolute(string frame, double length)
+    {
+        Unlocked();
+        var frames = List("Frames");
+        var record = Find(frames, FName, frame, "frame", "S_LINEOBJECTS", 4);
+        var hinges = HingeList();
+        if (hinges.Count != frames.Count) throw NoTemplate("a hinge assignment for every frame");
+        var assign = hinges[frames.IndexOf(record)];
+        if (!Is(assign, "S_FrameHingeAssign", 2) || NonlinearBeamColumnLength(assign) is null)
+            throw Refused($"the hinge distribution of frame {frame}: its hinge record is not the Nonlinear Beam Column default P19e changed");
+        if (!(length > 0) || !double.IsFinite(length)) throw Refused($"a hinge length of {length} on frame {frame}");
+        var x = (byte[])assign.Items![^1].Bytes!.Clone(); // a copy: a new frame's record may share its bytes with another's
+        BinaryPrimitives.WriteDoubleLittleEndian(x, length);
+        assign.Items[^1].Bytes = x;
+    }
+
     // The S_Hinge SAP2000 put in CPM-F1's hinge record in P12 (765 bytes from its 01 and class name), by its non-zero runs:
     // 1, the hinge's place (2, CPM-F1H1), M3 (6), relative distance 0.05 at byte 29, then 1, 1, 0.1 and 0.3 and its ASCE 41,
     // FEMA 356 and Caltrans parts. Only the place and the distance change from frame to frame (CPM-F1 to CPM-F9).
