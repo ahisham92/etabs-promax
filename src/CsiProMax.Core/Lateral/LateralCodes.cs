@@ -370,6 +370,8 @@ public static class LateralCodes
     /// SAP2000's "0.028ft, 0.8" (and KBC's "0.085m, 0.75", NBCC's "Steel MF") is the steel moment frame; KBC's SB is B.</summary>
     public static readonly IReadOnlyDictionary<string, KeyValuePair<string, string>[]> SapDefaults = new Dictionary<string, KeyValuePair<string, string>[]>(StringComparer.Ordinal)
     {
+        // ASCE 7-22: P18b's row at the form's defaults (pc-captures/sap-forms/P18, 2026-12-16), site class SAP2000's DEFAULT.
+        ["Seismic|ASCE 7-22"] = Kv(("System", "Steel moment frame"), ("SDS", "1.93"), ("SD1", "1.45"), ("S1", "0.869"), ("TL", "1"), ("SiteClass", "DEFAULT")),
         ["Seismic|ASCE 7-16"] = Kv(("System", "Steel moment frame"), ("Ss", "2.29"), ("S1", "0.869"), ("SiteClass", "B")),
         ["Seismic|IBC 2012"] = Kv(("System", "Steel moment frame"), ("Ss", "2.29"), ("S1", "0.869"), ("SiteClass", "B")),
         ["Seismic|IBC 2009"] = Kv(("System", "Steel moment frame"), ("Ss", "2.29"), ("S1", "0.869"), ("SiteClass", "B")),
@@ -403,7 +405,9 @@ public static class LateralCodes
         return code.Params.Where(p => !lacks.Contains(p.Key, StringComparer.OrdinalIgnoreCase))
             .Select(p => p.Key == "Period" && p.Kind == ParamKind.Choice ? p with { Default = SapProgramCalc, Choices = [SapProgramCalc, .. p.Choices ?? []],
                 Help = "Program Calc: SAP2000 works the period out when it runs (its default); the Engine's own story forces take Ct h^x meanwhile. " + p.Help } : p)
-            .Select(p => own?.FirstOrDefault(o => o.Key == p.Key) is { Key: not null } o ? p with { Default = o.Value } : p);
+            // A SAP2000 default that is not one of the Engine's choices is SAP2000's own (ASCE 7-22's site class DEFAULT, P18b).
+            .Select(p => own?.FirstOrDefault(o => o.Key == p.Key) is { Key: not null } o
+                ? p with { Default = o.Value, Choices = p.Choices is { } c && !c.Contains(o.Value, StringComparer.OrdinalIgnoreCase) ? [o.Value, .. c] : p.Choices } : p);
     }
 
     /// <summary>SAP2000's program-calculated period, as a SAP2000 model offers it.</summary>

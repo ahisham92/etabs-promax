@@ -306,6 +306,15 @@ static class SapTemplateTests
             }
         });
 
+        // SAP2000 26.3's File menu item for item (pictured 2026-12-16, File/File menu.jpg).
+        yield return ("sap2000 forms: the File menu is SAP2000's own, item for item, and an unpictured item says so by name", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            foreach (var w in new[] { "if (program === \"sap2000\") m.File = sapFileMenu(m.File);", "[\"Batch File Control...\", \"m:sapf:batch\"]", "[\"Print Graphics\", \"print\", \"Ctrl+P\"]", "[\"Print Tables...\", \"m:sapf:printTables\", \"Ctrl+Shift+T\"]",
+                "[\"Create Report\", \"m:sapf:report\", \"Ctrl+Shift+R\"]", "[\"Modify/Show Comments and Log...\", \"m:etf:log\", \"Ctrl+Shift+C\"]", "[\"Show Input/Log Files...\", \"m:etf:io\", \"Ctrl+Shift+F\"]", "SAP2000's form for it is not pictured yet" })
+                Check(html.Contains(w), "the SAP2000 File menu lacks " + w);
+        });
+
         yield return ("sap2000 templates: wrong numbers and unknown sections are refused", () =>
         {
             var link = new OfflineEtabs(ModelEdit.New("x"));

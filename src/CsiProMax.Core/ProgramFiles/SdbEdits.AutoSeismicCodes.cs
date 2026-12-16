@@ -211,9 +211,11 @@ public sealed partial class SdbEdits
             ("User", "UserSeismicLoads", "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000")]),    };
 
     /// <summary>The codes whose record P1 shows, by SAP2000's table name ("IBC2006", "NBCC 2015").</summary>
-    /// ASCE 7-22's record is kept but not offered yet: P1 shows its SDS, SD1, S1 and TL (1.93, 1.45, 0.869, 1) in ASCE 7-16's
-    /// block, once each, and its site class DEFAULT, which the Engine has not; no second save shows them moved.
-    public static IReadOnlyCollection<string> SeismicCodesSaved => SeismicSaved.Keys.Where(k => k != "ASCE 7-22").ToList();
+    /// ASCE 7-22's record at its defaults is P1's: P18b (pc-captures/sap-forms/P18, 2026-12-16: pattern CPM-EQ22 added to
+    /// P16b with every field of "Auto Seismic - ASCE 7-22" blank) saved the same record byte for byte, the record's number
+    /// and the model's top and bottom aside (SdbP18Tests). Its SDS, SD1, S1 and TL (1.93, 1.45, 0.869, 1) sit in ASCE 7-16's
+    /// block once each, but no save shows a changed value moved, so only the defaults are written (SdbSave.Lateral).
+    public static IReadOnlyCollection<string> SeismicCodesSaved => SeismicSaved.Keys.ToList();
 
     /// <summary>Gives a Quake pattern SAP2000's own auto seismic record of <paramref name="code"/> (SAP2000's table name),
     /// at the values P1 kept, the eccentricity ratio aside (field 2 byte 63, as ASCE 7-16's; null keeps P1's). Beside other auto loads, or in

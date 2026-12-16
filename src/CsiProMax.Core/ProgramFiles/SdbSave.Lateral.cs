@@ -218,6 +218,9 @@ public static partial class SdbSave
     {
         ["User Coefficient"] = [("Dir", "X"), ("C", "0.1"), ("K", "1")],
         ["User Loads"] = [("Loads", "")],
+        // ASCE 7-22: P18b's row "Auto Seismic - ASCE 7-22" (pc-captures/sap-forms/P18, 2026-12-16), each field left blank:
+        // Method 2, R 8, Omega 3, Cd 5.5, I 1, Sds 1.93, Sd1 1.45, S1 0.869, TL 1, SiteClass DEFAULT.
+        ["ASCE 7-22"] = [.. Period, ("R", "8"), ("Omega", "3"), ("Cd", "5.5"), ("I", "1"), ("SDS", "1.93"), ("SD1", "1.45"), ("S1", "0.869"), ("TL", "1"), ("SiteClass", "DEFAULT")],
         ["IBC 2006"] = Ibc, ["IBC 2009"] = Ibc, ["IBC 2012"] = Ibc,
         ["KBC 2016"] = [.. Period, ("R", "8"), ("Omega", "3"), ("Cd", "5.5"), ("I", "1"), ("Ss", "2.29"), ("S1", "0.869"), ("SiteClass", "B"), ("Fa", "1|"), ("Fv", "1|"), ("SDS", ""), ("SD1", "")],
         ["UBC 97"] = [("Dir", "X"), ("Period", "Program Calc"), ("Ct", ""), ("x", ""), ("UserT", ""), ("Z", "0.4"), ("SoilType", "SC"), ("Ca", "0.4|"), ("Cv", "0.56|"), ("Na", "1"), ("Nv", "1"), ("R", "8.5"), ("I", "1")],
