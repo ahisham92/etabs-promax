@@ -612,6 +612,22 @@ public static partial class SdbSave
                     classRows.Add(new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["VehClass"] = v, ["VehName"] = v, ["ScaleFactor"] = "1" });
             engine["VEHICLES 4 - VEHICLE CLASSES"] = classRows;
         }
+        // SAP2000 keeps a MultiLane factor for each lane of the model on every moving load case, 1 for a new case (P17c, P17e,
+        // P17f, 2026-12-16); the Engine keeps none, so its side gets the file's for a case the file has and 1s for a new one.
+        if (!readBack && engine.TryGetValue("LOAD CASE DEFINITIONS", out var defRows) && defRows.Any(r => S(r, "Type").Equals("LinMoving", StringComparison.OrdinalIgnoreCase))
+            && (engine.GetValueOrDefault("CASE - MOVING LOAD 3 - MULTILANE FACTORS") ?? []).Count == 0)
+        {
+            var fileFactors = file.GetValueOrDefault("CASE - MOVING LOAD 3 - MULTILANE FACTORS") ?? [];
+            var laneCount = (engine.GetValueOrDefault("LANE DEFINITION DATA") ?? []).Select(r => S(r, "Lane")).Distinct(StringComparer.Ordinal).Count();
+            var rows = new List<Dictionary<string, string>>();
+            foreach (var c in defRows.Where(r => S(r, "Type").Equals("LinMoving", StringComparison.OrdinalIgnoreCase)).Select(r => S(r, "Case")))
+            {
+                var had = fileFactors.Where(r => S(r, "Case") == c).ToList();
+                rows.AddRange(had.Count > 0 ? had.Select(r => new Dictionary<string, string>(r, StringComparer.OrdinalIgnoreCase))
+                    : Enumerable.Range(1, laneCount).Select(k => new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["Case"] = c, ["NumberLanes"] = k.ToString(CultureInfo.InvariantCulture), ["ScaleFactor"] = "1" }));
+            }
+            engine["CASE - MOVING LOAD 3 - MULTILANE FACTORS"] = rows;
+        }
         // A design section cut as SAP2000 exports it (P15f): its design angle and element side Positive, no analysis angles;
         // a cut at the default place gives no user location.
         if (engine.TryGetValue("SECTION CUTS 1 - GENERAL", out var cutRows))
@@ -2098,6 +2114,29 @@ public static partial class SdbSave
             owned.Add(("Case", name));
             var loads = rows.Select(x => (S(x, "LoadName"), D(x, "LoadSF"))).ToList();
             Do($"add linear static case {name}: {string.Join(", ", loads.Select(l => N(l.Item2) + " " + l.Item1))}", e => e.AddStaticCase(name, loads));
+        }
+        // A new moving load case of one lane assignment (define_moving_case): SdbEdits.AddMovingCase, as P17c, P17e and
+        // P17f saved it (SAP2000 26.3, 2026-12-16). SAP2000 gives it a MultiLane factor of 1 for each lane of the model;
+        // more assignments, or other factors, were in no save.
+        foreach (var (name, r) in nowCases.Where(kv => !wasCases.ContainsKey(kv.Key) && S(kv.Value, "Type").Equals("LinMoving", StringComparison.OrdinalIgnoreCase)))
+        {
+            var assigns = T(now, "CASE - MOVING LOAD 1 - LANE ASSIGNMENTS").Where(x => S(x, "Case") == name).ToList();
+            var lanes = T(now, "CASE - MOVING LOAD 2 - LANES LOADED").Where(x => S(x, "Case") == name).ToList();
+            var factors = T(now, "CASE - MOVING LOAD 3 - MULTILANE FACTORS").Where(x => S(x, "Case") == name).ToList();
+            Handled("LOAD CASE DEFINITIONS", r);
+            assigns.ForEach(x => Handled("CASE - MOVING LOAD 1 - LANE ASSIGNMENTS", x));
+            lanes.ForEach(x => Handled("CASE - MOVING LOAD 2 - LANES LOADED", x));
+            factors.ForEach(x => Handled("CASE - MOVING LOAD 3 - MULTILANE FACTORS", x));
+            if (assigns.Count != 1 || lanes.Count == 0 || S(r, "InitialCond") is not ("" or "Zero" or "ZERO") || S(r, "DesignType") is { Length: > 0 } dt && !dt.Equals("Vehicle Live", StringComparison.OrdinalIgnoreCase)
+                || factors.Any(x => D(x, "ScaleFactor") != 1))
+            { No($"moving load case {name} ({assigns.Count} lane assignments{(factors.Any(x => D(x, "ScaleFactor") != 1) ? ", MultiLane factors other than 1" : "")}): only one assignment from zero, with SAP2000's MultiLane factors, was in the saves"); continue; }
+            owned.Add(("Case", name));
+            var a = assigns[0];
+            var laneNames = lanes.Select(x => S(x, "Lane")).ToList();
+            var (cls, scale, min) = (S(a, "VehClass"), D(a, "ScaleFactor"), (int)D(a, "MinLoaded"));
+            var max = S(a, "MaxLoaded") is { Length: > 0 } ? (int)D(a, "MaxLoaded") : laneNames.Count;
+            if (max == 0) max = laneNames.Count;
+            Do($"add moving load case {name}: class {cls} x {N(scale)} on {string.Join(", ", laneNames)}, {min} to {max} lanes loaded", e => e.AddMovingCase(name, cls, scale, min, max, laneNames));
         }
         // A new nonlinear static case with P-Delta (Convert Combos to Nonlinear Cases, define_load_case): SdbEdits.
         // AddNonlinearStaticCase, from zero, its other nonlinear parameters SAP2000's defaults (sap-kinds-am N01). A case

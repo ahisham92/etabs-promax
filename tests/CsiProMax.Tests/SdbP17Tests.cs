@@ -12,6 +12,8 @@ static class SdbP17Tests
         yield return ("sdb lanes: lane CPM-LANE1 deleted while CPM-LANE2 stays is P17b's lanes and lane factors byte for byte (CPM_SAP_P17)", () => LaneDelete(p17));
         if (File.Exists(Path.Combine(p17, "P17f", "P17f.sdb")))
             yield return ("sdb lanes: P17c, P17e and P17f open with their moving load cases' lane assignments as SAP2000 26.3 saved them (CPM_SAP_P17)", () => MovingCasesOpen(p17));
+        if (File.Exists(Path.Combine(p17, "P17f", "P17f.sdb")))
+            yield return ("sdb lanes: a moving load case taken off P17c, P17e or P17f and added again by SdbEdits.AddMovingCase is SAP2000's model data byte for byte (CPM_SAP_P17)", () => MovingCaseAdded(p17));
         if (Environment.GetEnvironmentVariable("CPM_SAP_P16") is { Length: > 0 } p16 && File.Exists(Path.Combine(p16, "P16b", "P16b.sdb")))
             yield return ("sdb lanes: two lanes and vehicle class CPM-CLASS added to P16b are P17a's lanes, lane factors and classes byte for byte (CPM_SAP_P17, CPM_SAP_P16)", () => LanesAndClass(p16, p17));
     }
@@ -74,6 +76,37 @@ static class SdbP17Tests
                 if (c.Field("LaneFactors")!.Items!.Any(f => f.Items![0].Number != 0 || f.Items[1].Number != 1 || f.Items[2].Double != 1)) throw new Exception($"{stage}: case {w.Case}'s lane factors");
             }
             if (!ProgramFile.Read(m.Write()).Data.AsSpan().SequenceEqual(file.Data)) throw new Exception($"{stage}: written back, the model data is not SAP2000's byte for byte");
+        }
+    }
+
+    /// <summary>Each save's last case is the moving case LoadCases.Moving.SetCase made there (P17c CPM-MOVE, P17e CPM-MV3,
+    /// P17f CPM-MV1, their log.txt). With that case and its entries in the design limit states taken off, AddMovingCase
+    /// with the log's assignment must give the save's model data back byte for byte (its GUID set to SAP2000's).</summary>
+    static void MovingCaseAdded(string p17)
+    {
+        foreach (var (stage, name, lanes, scale, min, max) in new[] { ("P17c", "CPM-MOVE", new[] { "CPM-LANE1", "CPM-LANE2" }, 1.2, 1, 2),
+            ("P17e", "CPM-MV3", ["CPM-LANE1", "CPM-LANE2", "CPM-LANE3"], 1.5, 2, 3), ("P17f", "CPM-MV1", ["CPM-LANE2"], 1.0, 1, 1) })
+        {
+            var file = ProgramFile.Read(Path.Combine(p17, stage, stage + ".sdb"));
+            var m = ProgramModel.Open(file);
+            var cases = m.Section(1).Field("LoadCases")!;
+            var sap = cases.Items![^1];
+            if (sap.Field("Name")!.Text != name) throw new Exception($"{stage}: the last case is {sap.Field("Name")!.Text}");
+            cases.Items.RemoveAt(cases.Items.Count - 1);
+            cases.Columns = cases.Items.Count;
+            foreach (var options in m.Section(1).Field("ComboOptions")?.Items ?? [])
+                foreach (var state in options.Field("LimitStates")?.Items ?? [])
+                    if (state.Field("CaseSelection") is { Items: { Count: > 0 } list } selection)
+                    {
+                        list.RemoveAt(list.Count - 1);
+                        selection.Columns = list.Count;
+                        state.Items![2].Number = list.Count;
+                    }
+            new SdbEdits(m).AddMovingCase(name, "CPM-CLASS", scale, min, max, lanes);
+            var mine = cases.Items[^1];
+            mine.Field("Guid")!.Bytes = (byte[])sap.Field("Guid")!.Bytes.Clone();
+            Same($"{stage} case {name}", mine, sap);
+            if (!ProgramFile.Read(m.Write()).Data.AsSpan().SequenceEqual(file.Data)) throw new Exception($"{stage}: with {name} added, the model data is not SAP2000's byte for byte");
         }
     }
 

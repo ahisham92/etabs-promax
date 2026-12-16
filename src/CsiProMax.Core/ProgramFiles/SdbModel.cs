@@ -1701,7 +1701,7 @@ public static class SdbModel
                 var type = c.Field("Type")!.Number;
                 var row = Row("LOAD CASE DEFINITIONS");
                 Add(row, "Case", name, from + ".Name");
-                Add(row, "Type", Word($"Load case {name} type", type, (1, "LinStatic"), (2, "NonStatic"), (3, "LinModal"), (13, "LinMSStat"), (14, "Hyperstatic")), from + ".Type"); // 13: a wave pattern's own case (sap-vars y005)
+                Add(row, "Type", Word($"Load case {name} type", type, (1, "LinStatic"), (2, "NonStatic"), (3, "LinModal"), (13, "LinMSStat"), (14, "Hyperstatic"), (9, "LinMoving")), from + ".Type"); // 13: a wave pattern's own case (sap-vars y005); 9: P17c
                 // The initial condition: the first number of the block after the type, the case it starts from (1-based),
                 // 0 for zero (sap-vars v063: LS2 from NL1).
                 var initial = BitConverter.ToInt32(At(c, 6).Bytes, 0);
@@ -1713,7 +1713,7 @@ public static class SdbModel
                 {
                     var b = hd.Bytes;
                     Add(row, "DesTypeOpt", Word($"Load case {name} design type option", BitConverter.ToInt32(b, 39), (0, "Prog Det"), (1, "User")), from + ".HystereticDamping[0] bytes 39-42");
-                    Add(row, "DesignType", Word($"Load case {name} design type", BitConverter.ToInt32(b, 35), (1, "Dead"), (2, "Super Dead"), (3, "Live"), (5, "Quake"), (6, "Wind"), (8, "Other"), (14, "Wave"), (34, "Prestress")), from + ".HystereticDamping[0] bytes 35-38");
+                    Add(row, "DesignType", Word($"Load case {name} design type", BitConverter.ToInt32(b, 35), (1, "Dead"), (2, "Super Dead"), (3, "Live"), (5, "Quake"), (6, "Wind"), (8, "Other"), (14, "Wave"), (34, "Prestress"), (9, "Vehicle Live")), from + ".HystereticDamping[0] bytes 35-38"); // 9: a moving load case (P17c)
                     // Whether the design action is the program's or the user's: the whole number at byte 47 (sap-vars w004, User with Short-Term Composite).
                     Add(row, "DesActOpt", Word($"Load case {name} design action option", BitConverter.ToInt32(b, 47), (0, "Prog Det"), (1, "User")), from + ".HystereticDamping[0] bytes 47-50");
                     Add(row, "DesignAct", Word($"Load case {name} design action", BitConverter.ToInt32(b, 43), (1, "Non-Composite"), (2, "Short-Term Composite"), (3, "Long-Term Composite"), (5, "Other")), from + ".HystereticDamping[0] bytes 43-46");
@@ -1742,6 +1742,7 @@ public static class SdbModel
                         Add(m, "AutoShift", b[36] != 0 ? "Yes" : "No", from + ".SolutionControl.0 byte 36 (sap-vars v065)");
                     }
                 }
+                if (type == 9) MovingCase(c, name, from);
                 if (type is not (1 or 2)) continue; // a nonlinear static case lists its loads in the same table (SAP2000 26.3 export)
                 // A nonlinear static case's geometric nonlinearity: the second byte of its nonlinearity block, 1 for P-Delta
                 // (sap-kinds-am N01, ULT-NL), 0 as in every linear case. Other values were in no save and give no row.
@@ -1763,6 +1764,46 @@ public static class SdbModel
                     if (loadType == 1) Add(r, "LoadName", Name(patterns, l.Field("LoadPattern")!.Number, $"Load case {name}'s pattern"), lf + ".LoadPattern -> LoadPatterns");
                     Add(r, "LoadSF", N(l.Field("ScaleFactor")!.Double), lf + ".ScaleFactor");
                 }
+            }
+        }
+
+        /// <summary>A moving load case's lane assignments, the lanes each loads and its MultiLane factors, as SAP2000 26.3
+        /// exported P17c, P17e and P17f (2026-12-16): the class and lanes by place from 1, and one factor for each lane of
+        /// the model, its number of lanes loaded the factor's place.</summary>
+        void MovingCase(Value c, string name, string from)
+        {
+            var misc = model.Field("BridgeMisc");
+            var laneList = misc?.Field("Lanes")?.Items ?? [];
+            var classList = misc?.Field("VehicleClasses")?.Items ?? [];
+            var assigns = List(c, "MovingAssignments");
+            for (var k = 0; k < assigns.Count; k++)
+            {
+                var a = assigns[k];
+                var af = $"{from}.MovingAssignments[{k}]";
+                var num = (k + 1).ToString(CultureInfo.InvariantCulture);
+                var r = Row("CASE - MOVING LOAD 1 - LANE ASSIGNMENTS");
+                Add(r, "Case", name, from + ".Name");
+                Add(r, "AssignNum", num, af);
+                Add(r, "VehClass", Name(classList, a.Field("Class")!.Number, $"Moving load case {name}'s vehicle class"), af + ".Class -> BridgeMisc.VehicleClasses");
+                Add(r, "ScaleFactor", N(a.Field("Scale")!.Double), af + ".Scale");
+                Add(r, "MinLoaded", a.Field("MinLoaded")!.Number.ToString(CultureInfo.InvariantCulture), af + ".MinLoaded");
+                Add(r, "MaxLoaded", a.Field("MaxLoaded")!.Number.ToString(CultureInfo.InvariantCulture), af + ".MaxLoaded");
+                var lanes = List(a, "Lanes");
+                for (var j = 0; j < lanes.Count; j++)
+                {
+                    var l = Row("CASE - MOVING LOAD 2 - LANES LOADED");
+                    Add(l, "Case", name, from + ".Name");
+                    Add(l, "AssignNum", num, af);
+                    Add(l, "Lane", Name(laneList, lanes[j].Number, $"Moving load case {name}'s lane"), $"{af}.Lanes[{j}] -> BridgeMisc.Lanes");
+                }
+            }
+            var factors = List(c, "LaneFactors");
+            for (var k = 0; k < factors.Count; k++)
+            {
+                var f = Row("CASE - MOVING LOAD 3 - MULTILANE FACTORS");
+                Add(f, "Case", name, from + ".Name");
+                Add(f, "NumberLanes", (k + 1).ToString(CultureInfo.InvariantCulture), $"{from}.LaneFactors[{k}] (its place)");
+                Add(f, "ScaleFactor", N(factors[k].Items![2].Double), $"{from}.LaneFactors[{k}].2");
             }
         }
 

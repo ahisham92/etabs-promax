@@ -1644,6 +1644,14 @@ public sealed partial class SdbEdits
     {
         if (loads.Count == 0) throw new ArgumentException("A case needs at least one load.");
         Unlocked();
+        CopyStaticCase(name);
+        SetCaseLoads(name, loads);
+    }
+
+    /// <summary>A new case after the last: a copy of the model's last linear static case of one pattern with no run block
+    /// and its own place (what <see cref="AddStaticCase"/> starts from).</summary>
+    Value CopyStaticCase(string name)
+    {
         var cases = List("LoadCases");
         if (cases.Any(c => c.Field("Name")?.Text == name)) throw new InvalidDataException($"The model already has a load case {name}.");
         var template = cases.LastOrDefault(c => Is(c, "ANALYSISCASEARRAY", 9) && c.Field("Type")?.Number == 1 && c.Field("NumLoads")?.Number == 1
@@ -1660,7 +1668,89 @@ public sealed partial class SdbEdits
         BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(CasePlace), cases.Count);
         cases.Add(loadCase);
         Recount("LoadCases");
-        SetCaseLoads(name, loads);
+        return loadCase;
+    }
+
+    /// <summary>Adds a moving load case of one lane assignment, as LoadCases.Moving.SetCase and the Lane Assignments and
+    /// Lanes Loaded imports did (P17c CPM-MOVE, P17e CPM-MV3, P17f CPM-MV1, SAP2000 26.3, 2026-12-16). The record is the
+    /// copy <see cref="AddStaticCase"/> starts from, with only what those saves showed differing from a linear static
+    /// case: type 9, no second name, field 5 0, no loads, the assignment (vehicle class and lanes by place from 1, scale,
+    /// min and max lanes loaded, then 1), one lane factor (0, 1, 1.0) for each lane of the model (SAP2000's MultiLane
+    /// factors k -> 1), and design type 9 (Vehicle Live) with second code 2 (Short-Term Composite) in its run record.
+    /// Each design limit state's case list takes an entry (0, 0), as for a new nonlinear case. More than one assignment
+    /// was in no save and is not taken here.</summary>
+    public void AddMovingCase(string name, string vehicleClass, double scale, int minLoaded, int maxLoaded, IReadOnlyList<string> lanes)
+    {
+        if (lanes.Count == 0) throw new ArgumentException("A moving load case needs at least one lane.");
+        Unlocked();
+        var misc = root.Field("BridgeMisc") ?? throw NoTemplate("the lanes' place");
+        var allLanes = misc.Field("Lanes")?.Items ?? [];
+        var places = lanes.Select(l => allLanes.FindIndex(x => x.Field("Name")?.Text == l) is var k and >= 0 ? k + 1 : throw new InvalidDataException($"The model has no lane {l}.")).ToList();
+        var classes = misc.Field("VehicleClasses")?.Items ?? [];
+        var cls = classes.FindIndex(x => x.Field("Name")?.Text == vehicleClass) is var c and >= 0 ? c + 1 : throw new InvalidDataException($"The model has no vehicle class {vehicleClass}.");
+        if (minLoaded < 1 || maxLoaded < minLoaded || maxLoaded > lanes.Count) throw Refused($"moving load case {name} loading {minLoaded} to {maxLoaded} of its {lanes.Count} lanes");
+        var states = NewCaseLimitStates();
+        var loadCase = CopyStaticCase(name);
+        if (loadCase.Items![5].Kind is not (Kind.Int32 or Kind.Int16 or Kind.Byte) || loadCase.Field("NumLoads") is not { } numLoads || loadCase.Field("Loads") is not { } loads
+            || loadCase.Field("NumMovingAssignments") is not { Number: 0 } numMoving || loadCase.Field("MovingAssignments") is not { Items: null } moving
+            || loadCase.Field("LaneFactors")?.Items is not { } factors || factors.Count != allLanes.Count || loadCase.Field("NumLaneFactors")?.Number != allLanes.Count
+            || factors.Any(f => f.Items is not [{ Number: 0 }, { Kind: Kind.Int32 }, { Kind: Kind.Double }]))
+            throw NoTemplate("a linear static case of the shape SAP2000 26.3 saved, with a lane factor for each lane");
+        SetText(loadCase.Field("Name2")!, "");
+        loadCase.Field("Type")!.Number = 9;
+        loadCase.Items[5].Number = 0;
+        numLoads.Number = 0;
+        loads.Items = null;
+        numMoving.Number = 1;
+        static Value Int(string? field, long n) => new() { Kind = Kind.Int32, Name = field, Number = n };
+        var scaleValue = new Value { Kind = Kind.Double, Name = "Scale" };
+        SetDouble(scaleValue, scale);
+        moving.Items = [new Value
+        {
+            Kind = Kind.Record, Class = "S_AD", Format = 1,
+            Items = [Int(null, 0), Int("Class", cls), scaleValue, Int("MinLoaded", minLoaded), Int("MaxLoaded", maxLoaded), Int("NumLanes", places.Count),
+                new Value { Kind = Kind.List, Name = "Lanes", Items = places.Select(p => Int(null, p)).ToList() }, Int(null, 1)],
+        }];
+        Count(moving);
+        Count(moving.Items[0].Field("Lanes")!);
+        foreach (var f in factors) { f.Items![1].Number = 1; SetDouble(f.Items[2], 1); }
+        var bytes = CaseBytes(loadCase);
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(CaseType), 9);
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(CaseType2), 2);
+        AddToLimitStates(states);
+    }
+
+    /// <summary>Each design limit state's case list that lists every case (sap-kinds-am N01: the pile's two limit states;
+    /// D19011's are empty and stay so), checked before a new case goes in.</summary>
+    List<(Value State, Value Count, List<Value> List)> NewCaseLimitStates()
+    {
+        var before = List("LoadCases").Count;
+        var states = new List<(Value State, Value Count, List<Value> List)>();
+        foreach (var options in root.Field("ComboOptions")?.Items ?? [])
+            foreach (var state in options.Field("LimitStates")?.Items ?? [])
+            {
+                if (state.Field("CaseSelection") is not { } selection || state.Items is not { Count: > 2 } sf || sf[2].Kind != Kind.Int32) throw NoTemplate("a design limit state's case list");
+                var list = selection.Items ?? [];
+                if (list.Count == 0 && sf[2].Number == 0) continue;
+                if (list.Count != before || sf[2].Number != before || list[0] is not { Class: "S_ComboLoadCaseSelectionState", Format: 1, Items.Count: 2 })
+                    throw NoTemplate("a design limit state's case list as the saves showed it");
+                states.Add((state, sf[2], list));
+            }
+        return states;
+    }
+
+    /// <summary>The new case's entry in each of those lists: both numbers 0 (N01, P17c).</summary>
+    void AddToLimitStates(List<(Value State, Value Count, List<Value> List)> states)
+    {
+        foreach (var (state, count, list) in states)
+        {
+            var entry = Clone(list[0]);
+            entry.Items![0].Number = 0;
+            entry.Items[1].Number = 0;
+            list.Add(entry);
+            count.Number = list.Count;
+            Count(state.Field("CaseSelection")!);
+        }
     }
 
     /// <summary>Adds a nonlinear static case with its load patterns and factors and P-Delta geometric nonlinearity, as
