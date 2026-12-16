@@ -63,7 +63,11 @@ public static partial class SdbSave
                 list.Add((what + ", as SAP2000's own auto seismic load", e => e.SetAutoSeismicAsce716(p.Name, seismic), null));
                 continue;
             }
-            if (kind == "seismic" && SdbEdits.SeismicCodesSaved.Contains(sap) && SavedSeismic(d, why) is { } ecc)
+            if (kind == "seismic" && d.Code == "ASCE 7-22")
+            {
+                if (Seismic722(d, why) is { } s722) { list.Add((what + ", as SAP2000's own auto seismic load", e => e.SetAutoSeismic722(p.Name, s722), null)); continue; }
+            }
+            else if (kind == "seismic" && SdbEdits.SeismicCodesSaved.Contains(sap) && SavedSeismic(d, why) is { } ecc)
             {
                 list.Add((what + ", as SAP2000's own auto seismic load", e => e.SetAutoSeismicSaved(p.Name, sap, sap == "User Loads" ? null : ecc), null));
                 continue;
@@ -220,6 +224,7 @@ public static partial class SdbSave
         ["User Loads"] = [("Loads", "")],
         // ASCE 7-22: P18b's row "Auto Seismic - ASCE 7-22" (pc-captures/sap-forms/P18, 2026-12-16), each field left blank:
         // Method 2, R 8, Omega 3, Cd 5.5, I 1, Sds 1.93, Sd1 1.45, S1 0.869, TL 1, SiteClass DEFAULT.
+        // Its other values are Seismic722's (P20g).
         ["ASCE 7-22"] = [.. Period, ("R", "8"), ("Omega", "3"), ("Cd", "5.5"), ("I", "1"), ("SDS", "1.93"), ("SD1", "1.45"), ("S1", "0.869"), ("TL", "1"), ("SiteClass", "DEFAULT")],
         ["IBC 2006"] = Ibc, ["IBC 2009"] = Ibc, ["IBC 2012"] = Ibc,
         ["KBC 2016"] = [.. Period, ("R", "8"), ("Omega", "3"), ("Cd", "5.5"), ("I", "1"), ("Ss", "2.29"), ("S1", "0.869"), ("SiteClass", "B"), ("Fa", "1|"), ("Fv", "1|"), ("SDS", ""), ("SD1", "")],
@@ -231,6 +236,33 @@ public static partial class SdbSave
         ["NBCC 2010"] = Nbcc, ["NBCC 2005"] = Nbcc,
         ["IS 1893:2016"] = Is1893, ["IS 1893:2002"] = Is1893,
     };
+
+    /// <summary>ASCE 7-22 seismic in SAP2000's words, or null with each value no save shows named. P18b (the form's defaults)
+    /// and P20g (every value changed, pc-captures/sap-forms/P20, 2026-12-16) place the eccentricity, the user period, R,
+    /// Omega, Cd, I, Sds, Sd1, S1, TL and the site classes DEFAULT and D (SdbEdits.SetAutoSeismic722). Dir and the period
+    /// moved together in P20g, so only X with Program Calc and Y with User are written. Ct and x stay SAP2000's steel
+    /// moment frame ("0.028ft, 0.8"): no save changed them.</summary>
+    static SdbAsce722? Seismic722(LateralDef d, List<string> why)
+    {
+        foreach (var key in new[] { "TopStory", "BottomStory" }) if (Value(d, key).Length > 0) why.Add($"{key} {Value(d, key)} (SAP2000 keeps its own top and bottom)");
+        var dir = Value(d, "Dir").Replace(" ", "").ToUpperInvariant();
+        var period = Value(d, "Period").Trim();
+        var user = period.Equals("User", StringComparison.OrdinalIgnoreCase);
+        var prog = period.Equals("Program Calc", StringComparison.OrdinalIgnoreCase);
+        if (!(dir == "X" && prog) && !(dir == "Y" && user))
+            why.Add($"direction {dir} with the period {period} (P18b had X with Prog Calc and P20g Y with User; they moved together, so which byte is which no save shows)");
+        if (!Value(d, "System").Equals("Steel moment frame", StringComparison.OrdinalIgnoreCase)) why.Add($"the system {Value(d, "System")} (the saves kept SAP2000's 0.028ft, 0.8, a steel moment frame)");
+        foreach (var key in new[] { "Ct", "x" }) if (Value(d, key).Length > 0) why.Add($"{key} {Value(d, key)} (the saves kept SAP2000's 0.028ft, 0.8)");
+        double? userT = null;
+        if (user) { if (Number(d, "UserT") is { } t && t > 0) userT = t; else why.Add($"UserT {Value(d, "UserT")} (a User period needs it)"); }
+        else if (Value(d, "UserT").Length > 0) why.Add($"UserT {Value(d, "UserT")} (SAP2000 keeps it only with a User period)");
+        var site = Value(d, "SiteClass").Trim().ToUpperInvariant();
+        if (site is not ("DEFAULT" or "D")) why.Add($"site class {Value(d, "SiteClass")} (the saves had DEFAULT and D: a save with another site class is missing)");
+        double Need(string key) { if (Number(d, key) is { } v) return v; why.Add($"{key} {Value(d, key)} (not a number)"); return 0; }
+        double ecc = Need("Ecc"), r = Need("R"), omega = Need("Omega"), cd = Need("Cd"), i = Need("I"), sds = Need("SDS"), sd1 = Need("SD1"), s1 = Need("S1"), tl = Need("TL");
+        if (why.Count > 0) return null;
+        return new(dir, ecc, user ? "User" : "Prog Calc", userT, r, omega, cd, i, sds, sd1, s1, tl, site);
+    }
 
     /// <summary>The eccentricity ratio of a code P1 shows, or null with each value P1 did not keep named in <paramref name="why"/>.</summary>
     static double? SavedSeismic(LateralDef d, List<string> why)
