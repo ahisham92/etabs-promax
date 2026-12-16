@@ -58,6 +58,52 @@ internal static class SapLateral
             throw new EtabsException($"{e.Program.Name} refused to give {held.Pattern} its {held.Code} back after the import.");
     }
 
+    private const string NotInApi = ": not in this version";
+
+    /// <summary>
+    /// Set calls a field test found missing from an older SAP2000's API, by their path: SAP2000 24 has no
+    /// LoadPatterns.AutoSeismic.SetASCE716 or SetASCE716_1 (Ehab's field test, issue #802, 2026-12-15). A code whose
+    /// every Set call is here may go in through the tables, as a code with no Set call does, and the engineer is asked
+    /// before that saves the model (OutputPaths.SavesBeforeLateral).
+    /// </summary>
+    internal static readonly HashSet<string> MissingInOlder = new(StringComparer.Ordinal)
+    {
+        "LoadPatterns.AutoSeismic.SetASCE716", "LoadPatterns.AutoSeismic.SetASCE716_1",
+    };
+
+    /// <summary>True when the code may go in through SAP2000's tables: it has no Set call, or every one of them is one
+    /// an older SAP2000 was found to lack (<see cref="MissingInOlder"/>).</summary>
+    public static bool MayGoByTables(string kind, string code)
+    {
+        var holder = kind == CsiProMax.Lateral.LateralCodes.Wind ? "LoadPatterns.AutoWind." : "LoadPatterns.AutoSeismic.";
+        var setters = Setters(kind, code);
+        return setters.Count == 0 || setters.All(m => MissingInOlder.Contains(holder + m));
+    }
+
+    /// <summary>
+    /// The calls of these paths this program's API does not have, read from its own API (never from a list of versions):
+    /// SAP2000 24 has no LoadPatterns.AutoSeismic.SetASCE716 or SetASCE716_1 (Ehab's field test, issue #802, 2026-12-15).
+    /// </summary>
+    internal static List<string> Missing(ICsiLink e, params string[] paths)
+    {
+        var missing = new List<string>();
+        foreach (var path in paths)
+            try { e.Raw("read " + path, m => ApiCall.Parameters((object)m, path)); }
+            // Only the API's own "has no method ... in this version" (ApiCall.Resolve): a link with no API behind it (the
+            // Modeler, the demo model) or one that did not answer is not a call this version lacks.
+            catch (Exception ex) when (ex is MissingMethodException || ex is EtabsException && ex.Message.Contains(" in this version", StringComparison.Ordinal)) { missing.Add(path); }
+            catch (EtabsException) { /* not known to be missing: the call itself says what is wrong */ }
+        return missing;
+    }
+
+    /// <summary>What a tool says when this version's API has none of the calls it needs, in the words the field test
+    /// lists as not in this version (<see cref="OlderProgram.Marker"/>), never as a failure and never with a guessed route.</summary>
+    internal static string NotInVersion(ICsiLink e, string what, IEnumerable<string> calls)
+    {
+        var version = OlderProgram.VersionOf(e);
+        return $"{what}: {OlderProgram.Marker} {e.Program.Name}{(version.Length > 0 ? $" ({version})" : "")}, whose API has no {string.Join(" or ", calls)}";
+    }
+
     private static string Norm(string s) => new(s.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
 
     private static Dictionary<string, string[]> Build(params (string Code, string[] Methods)[] items) =>
@@ -190,7 +236,7 @@ internal static class SapLateral
             var path = holder + method;
             ParameterInfo[] parameters;
             try { parameters = (ParameterInfo[])e.Raw("read " + path, m => ApiCall.Parameters((object)m, path))!; }
-            catch (Exception ex) when (ex is MissingMethodException or ToolInputException or EtabsException) { tried.Add($"{method}: not in this version"); continue; }
+            catch (Exception ex) when (ex is MissingMethodException or ToolInputException or EtabsException) { tried.Add(method + NotInApi); continue; }
             var getter = holder + "Get" + method[3..];
             var had = CsiTools.Try(e, $"read {pattern}'s {code}", getter, CsiTools.D(("Name", pattern)));
             var given = Given(parameters, values ?? new Dictionary<string, string>(), code);
@@ -204,7 +250,16 @@ internal static class SapLateral
             }
             tried.Add($"{method} refused");
         }
+        // A code whose every Set call this version's API lacks goes the way of a code with no Set call (the tables, in
+        // LateralTools): SAP2000 24 has no AutoSeismic.SetASCE716 or SetASCE716_1 (Ehab's field test, issue #802, 2026-12-15).
         if (tried.Count == 0) return null;
+        if (tried.All(t => t.EndsWith(NotInApi, StringComparison.Ordinal)))
+        {
+            // Only a code the engineer was asked about before the table route saves the model (OutputPaths.SavesBeforeLateral).
+            if (MayGoByTables(kind, code)) return null;
+            throw new EtabsException(NotInVersion(e, $"the {kind.ToLowerInvariant()} code {code} by its own call", Setters(kind, code).Select(m => holder + m))
+                + $". In {e.Program.Name}: Define > Load Patterns, choose {code} as {pattern}'s Auto Lateral Load.");
+        }
         throw new EtabsException($"{e.Program.Name} refused to give {pattern} the {kind.ToLowerInvariant()} code {code} ({string.Join("; ", tried)}). In {e.Program.Name}: Define > Load Patterns, choose {code} as {pattern}'s Auto Lateral Load.");
     }
 

@@ -1806,12 +1806,24 @@ public static partial class SdbSave
             var like = wasShells.Values.FirstOrDefault(o => S(o, "Type") == S(r, "Type") && S(o, "Material") == S(r, "Material") && S(o, "AreaType") == S(r, "AreaType"));
             var material = like is null ? S(r, "Material") : null;   // another material: sdb-buttons-2 Q11
             like ??= wasShells.Values.FirstOrDefault(o => S(o, "Type") == S(r, "Type") && S(o, "AreaType") == S(r, "AreaType"));
-            // A shell section of a type the file has none of to copy (a Plate-Thick on P01, define_table_rows CPM-PLATE, 0.4.113
-            // SAP2000 report bug 2) is named with its type: no SAP2000 26.3 save shows one made from nothing.
+            // A shell type the file has none of (Plate-Thick, Shell-Thick or Membrane on P01, define_table_rows CPM-PLATE, 0.4.113
+            // SAP2000 report bug 2): a copy of a shell section of another learnt type, its Type and DrillDOF set as SAP2000's
+            // P15a has them (pc-captures/sap-forms/P15, 2026-12-15). Plate-Thin is in no save and stays refused by name.
+            var learnt = SdbEdits.ShellTypes.TryGetValue(S(r, "Type"), out var kind) && S(r, "AreaType") == "Shell";
+            if (like is null && learnt)
+            {
+                bool Learnt(Dictionary<string, string> o) => S(o, "AreaType") == "Shell" && SdbEdits.ShellTypes.ContainsKey(S(o, "Type"));
+                like = wasShells.Values.FirstOrDefault(o => Learnt(o) && S(o, "Material") == S(r, "Material"));
+                material = like is null ? S(r, "Material") : null;
+                like ??= wasShells.Values.FirstOrDefault(Learnt);
+            }
             if (like is null) { No($"shell section {name} ({S(r, "AreaType")}, {S(r, "Type")}; Define > Section Properties > Area Sections: the file has no {S(r, "Type")} section to copy and no SAP2000 26.3 save shows one made)"); continue; }
-            if (S(r, "Thickness") != S(r, "BendThick")) { No($"shell section {name} (membrane thickness {S(r, "Thickness")} and bending thickness {S(r, "BendThick")} differ: no SAP2000 26.3 save shows that)"); continue; }
-            var from = S(like, "Section"); var t = D(r, "Thickness"); var colour = S(r, "Color");
-            DoSection($"add shell section {name} {N(t)} like {from}{(material is null ? "" : " in " + material)}", e => e.AddShellSection(name, from, t, Color(colour), material));
+            if (learnt && S(r, "DrillDOF") is { Length: > 0 } drill && drill != (kind.Drill == 1 ? "Yes" : "No")) { No($"shell section {name} ({S(r, "Type")} with DrillDOF {drill}: no SAP2000 26.3 save shows that)"); continue; }
+            // Membrane and bending thicknesses that differ: P15a CPM-STHK2, 0.3 and 0.27. A row with no colour keeps the copy's,
+            // as a new frame section does: SAP2000's own pick for none (P15a Cyan, Red, Magenta, Yellow) follows no rule learnt.
+            var from = S(like, "Section"); var t = D(r, "Thickness"); var bend = S(r, "BendThick").Length > 0 ? D(r, "BendThick") : t; var colour = S(r, "Color");
+            var type = learnt && S(r, "Type") != S(like, "Type") ? S(r, "Type") : null;
+            DoSection($"add shell section {name}{(type is null ? "" : " " + type)} {N(t)}{(bend == t ? "" : "/" + N(bend))} like {from}{(material is null ? "" : " in " + material)}", e => e.AddShellSection(name, from, type, t, bend, colour.Length > 0 ? Color(colour) : null, material));
         }
         foreach (var name in wasShells.Keys.Where(n => !ByKey(now, "AREA SECTION PROPERTIES", "Section").ContainsKey(n))) { owned.Add(("Section", name)); Delete($"delete area section {name}", e => e.DeleteShellSection(name)); }
         // New tendon sections (by strand area, as PropTendon.SetProp option 1 saves them: sdb-buttons-2 Q12).

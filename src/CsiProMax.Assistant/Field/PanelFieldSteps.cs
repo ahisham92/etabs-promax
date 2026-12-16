@@ -176,7 +176,11 @@ public static class PanelFieldSteps
             }, besideStep);
         }
         finally { sameModel.Dispose(); }
-        if (pack.Length == 0) NotTested("read_pack_comments", "the pack it would read was not written (see export_pack above)");
+        // A run without the pack (--no-pack, or the modelling-only test) wrote none on purpose: left out with that run's
+        // reason, which SkipAudit allows. "The pack it would read was not written" is no allowed reason, so it was counted
+        // as failed in Ehab's SAP2000 24 run with --no-pack (issue #802, 2026-12-15); in a full run it still is.
+        if (ctx.NoPack) NotTested("read_pack_comments", ctx.LeftOutWhy);
+        else if (pack.Length == 0) NotTested("read_pack_comments", "the pack it would read was not written (see export_pack above)");
         else
             ctx.Step("tool read_pack_comments on a pack nobody has commented on", () =>
             {

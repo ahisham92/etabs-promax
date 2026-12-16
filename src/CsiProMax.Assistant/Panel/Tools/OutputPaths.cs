@@ -90,9 +90,12 @@ internal static class OutputPaths
     {
         if (tool != "set_lateral_load" || CsiProMax.Csi.Program.Key != CsiProMax.Assistant.Etabs.CsiProgram.Sap2000.Key) return false;
         if (!args.TryGetValue("code", out var c) || c.ValueKind != JsonValueKind.String || c.GetString() is not { Length: > 0 } code || code.Trim().Equals("None", StringComparison.OrdinalIgnoreCase)) return false;
-        var kind = args.TryGetValue("kind", out var k) && k.ValueKind == JsonValueKind.String && string.Equals(k.GetString(), "wind", StringComparison.OrdinalIgnoreCase) ? CsiProMax.Lateral.LateralCodes.Wind : CsiProMax.Lateral.LateralCodes.Seismic;
-        return CsiProMax.Assistant.Tools.SapLateral.Setters(kind, code).Count == 0;
+        var kind = Kind(args);
+        return CsiProMax.Assistant.Tools.SapLateral.MayGoByTables(kind, code);
     }
+
+    private static string Kind(IReadOnlyDictionary<string, JsonElement> args) =>
+        args.TryGetValue("kind", out var k) && k.ValueKind == JsonValueKind.String && string.Equals(k.GetString(), "wind", StringComparison.OrdinalIgnoreCase) ? CsiProMax.Lateral.LateralCodes.Wind : CsiProMax.Lateral.LateralCodes.Seismic;
 
     /// <summary>The path as Windows will resolve it, so the dialog shows where a relative name really lands; unchanged when it can't be resolved.</summary>
     public static string FullPath(string path)
