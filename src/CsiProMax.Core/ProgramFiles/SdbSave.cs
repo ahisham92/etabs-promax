@@ -1979,6 +1979,17 @@ public static partial class SdbSave
             if (nowCases.TryGetValue(name, out var def) && S(def, "RunCase") is { Length: > 0 } run && wasCases.TryGetValue(from, out var likeDef) && S(likeDef, "RunCase") != run)
                 Do($"modal case {name}: run {run}", e => e.SetField("LOAD CASE DEFINITIONS", e.FindRow("LOAD CASE DEFINITIONS", "Case", name), "RunCase", run));
         }
+        // A new response spectrum or direct integration history case is refused by name: P15f (SAP2000 26.3, 2026-12-15)
+        // holds such records, but only as SetCase and SetLoads left them (no eccentricity, no loads in the history case),
+        // so where the other values go is in no save yet.
+        foreach (var (name, r) in nowCases.Where(kv => !wasCases.ContainsKey(kv.Key) && S(kv.Value, "Type").ToUpperInvariant() is "LINRESPSPEC" or "LINDIRHIST"))
+        {
+            NonlinearRows(now, name).ForEach(x => Handled(x.Table, x.Row));
+            owned.Add(("Case", name));
+            No(S(r, "Type").Equals("LinDirHist", StringComparison.OrdinalIgnoreCase)
+                ? $"new direct integration history case {name} (the only SAP2000 save of one, P15f CPM-THC, has no loads: where a load's function, factor and arrival time go is unknown)"
+                : $"new response spectrum case {name} (SAP2000's save P15f has two, but not where a case's eccentricity, damping and modal case go when they differ)");
+        }
         foreach (var name in wasCases.Keys.Where(n => !nowCases.ContainsKey(n))) { owned.Add(("Case", name)); owned.Add(("LCName", name)); Delete($"delete load case {name}", e => e.DeleteLoadCase(name)); }
         foreach (var name in deletedPatterns) Delete($"delete load pattern {name}", e => e.DeleteLoadPattern(name));
         // A new linear static case with its own loads (not the case a new pattern brings): SdbEdits.AddStaticCase.
@@ -2001,12 +2012,18 @@ public static partial class SdbSave
             var rows = T(now, "CASE - STATIC 1 - LOAD ASSIGNMENTS").Where(x => S(x, "Case") == name).ToList();
             var geometric = T(now, "CASE - STATIC 4 - NONLINEAR PARAMETERS").Where(x => S(x, "Case") == name).Select(x => S(x, "GeoNonLin")).FirstOrDefault() ?? "None";
             Handled("LOAD CASE DEFINITIONS", r);
-            if (rows.Count == 0 || rows.Any(x => S(x, "LoadType") != "Load pattern") || S(r, "InitialCond") != "Zero" || !geometric.Equals("P-Delta", StringComparison.OrdinalIgnoreCase))
+            // Geometric nonlinearity none, P-Delta or P-Delta plus large displacements, and a start from another nonlinear
+            // static case (P15f: CPM-NL0, CPM-NLG2, CPM-NLI from CPM-NL0).
+            var initial = S(r, "InitialCond") is { Length: > 0 } ic ? ic : "Zero";
+            var geoKnown = geometric.ToUpperInvariant() is "NONE" or "P-DELTA" or "LARGE DISPL" or "P-DELTA AND LARGE DISPLACEMENTS" or "P-DELTA PLUS LARGE DISPLACEMENTS";
+            var fromCase = initial == "Zero" || nowCases.TryGetValue(initial, out var start) && S(start, "Type") == "NonStatic";
+            if (rows.Count == 0 || rows.Any(x => S(x, "LoadType") != "Load pattern") || !fromCase || !geoKnown)
             { No($"nonlinear static case {name} ({Row(r)}, geometric nonlinearity {geometric})"); continue; }
             rows.ForEach(x => Handled("CASE - STATIC 1 - LOAD ASSIGNMENTS", x));
             owned.Add(("Case", name));
             var loads = rows.Select(x => (S(x, "LoadName"), D(x, "LoadSF"))).ToList();
-            Do($"add nonlinear static case {name} with P-Delta: {string.Join(", ", loads.Select(l => N(l.Item2) + " " + l.Item1))}", e => e.AddNonlinearStaticCase(name, loads, geometric));
+            Do($"add nonlinear static case {name} with geometric nonlinearity {geometric}{(initial == "Zero" ? "" : " from " + initial)}: {string.Join(", ", loads.Select(l => N(l.Item2) + " " + l.Item1))}",
+                e => e.AddNonlinearStaticCase(name, loads, geometric, initial));
         }
         {
             var a = T(was, "CASE - STATIC 1 - LOAD ASSIGNMENTS").GroupBy(r => S(r, "Case")).ToDictionary(g => g.Key, g => g.ToList());

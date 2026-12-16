@@ -180,7 +180,7 @@ static class SdbCommandCaptureTests
             if (d.Length > 0) failures.Add("N01 by the writer's call: " + d);
             var t = CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(sap)).Text);
             if (!t.TryGetValue("CASE - STATIC 4 - NONLINEAR PARAMETERS", out var p4) || !p4.Any(x => x["Case"] == "ULT-NL" && x["GeoNonLin"] == "P-Delta")) failures.Add("N01 reads back without ULT-NL's P-Delta");
-            try { new SdbEdits(ProgramModel.Open(ProgramFile.Read(p01))).AddNonlinearStaticCase("X", [("DEAD", 1)], "P-Delta plus Large Displacements"); failures.Add("large displacements, in no save, were not refused"); } catch (InvalidDataException) { }
+            try { new SdbEdits(ProgramModel.Open(ProgramFile.Read(p01))).AddNonlinearStaticCase("X", [("DEAD", 1)], "Snap-Through"); failures.Add("a geometric nonlinearity in no save was not refused"); } catch (InvalidDataException) { }
             if (failures.Count > 0) throw new Exception(string.Join("\n", failures));
         });
     }

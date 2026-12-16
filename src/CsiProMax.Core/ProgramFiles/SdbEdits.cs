@@ -1642,11 +1642,21 @@ public sealed partial class SdbEdits
     /// <see cref="AddStaticCase"/> makes, with only what N01 showed changing: case type 2, no second name, field 5 0,
     /// byte 4 of field 6 a 2, the first byte of geometric nonlinearity 1 (P-Delta) and, in the load application block,
     /// the monitored joint's place (1-based): SAP2000's default, the first joint at the highest Z (joint 183 of the pile,
-    /// U1). Every other nonlinear parameter stays SAP2000's default the record holds. Geometric nonlinearity other than
-    /// P-Delta was not in the save and is refused.</summary>
-    public void AddNonlinearStaticCase(string name, IReadOnlyList<(string Pattern, double Factor)> loads, string geometric = "P-Delta")
+    /// U1). Every other nonlinear parameter stays SAP2000's default the record holds. The same byte is 0 for no geometric
+    /// nonlinearity and 2 for P-Delta plus large displacements, and the first four bytes of field 6 name the case it
+    /// starts from by its place (1-based, 0 for zero): P15f (SAP2000 26.3, 2026-12-15) CPM-NL0, CPM-NLG2 after
+    /// SetGeometricNonlinearity 2, and CPM-NLI after SetInitialCase CPM-NL0 (10, CPM-NL0's place) differ in nothing else.</summary>
+    public void AddNonlinearStaticCase(string name, IReadOnlyList<(string Pattern, double Factor)> loads, string geometric = "P-Delta", string? initialCase = null)
     {
-        if (!geometric.Equals("P-Delta", StringComparison.OrdinalIgnoreCase)) throw Refused($"nonlinear static case {name} with geometric nonlinearity {geometric} (only P-Delta was in SAP2000's save)");
+        byte geo = geometric.ToUpperInvariant() switch { "NONE" => 0, "P-DELTA" => 1, "LARGE DISPL" or "P-DELTA AND LARGE DISPLACEMENTS" or "P-DELTA PLUS LARGE DISPLACEMENTS" => 2, _ => 255 };
+        if (geo == 255) throw Refused($"nonlinear static case {name} with geometric nonlinearity {geometric} (not in SAP2000's saves)");
+        var initial = 0;
+        if (initialCase is { Length: > 0 } && !initialCase.Equals("Zero", StringComparison.OrdinalIgnoreCase))
+        {
+            initial = List("LoadCases").FindIndex(x => x.Field("Name")?.Text == initialCase) + 1;
+            if (initial == 0) throw Refused($"nonlinear static case {name} starting from {initialCase}, which the file has no case of");
+            if (List("LoadCases")[initial - 1].Field("Type")?.Number != 2) throw Refused($"nonlinear static case {name} starting from {initialCase}, which is not a nonlinear static case (only that was in SAP2000's save)");
+        }
         var joints = List("Points");
         if (joints.Count == 0) throw NoTemplate("a joint to monitor");
         var top = 0;
@@ -1684,7 +1694,8 @@ public sealed partial class SdbEdits
         c.Field("Type")!.Number = 2;
         c.Items[5].Number = 0;
         six.Bytes = (byte[])six.Bytes.Clone(); six.Bytes[4] = 2;
-        nonlinear.Bytes = (byte[])nonlinear.Bytes.Clone(); nonlinear.Bytes[1] = 1;
+        BinaryPrimitives.WriteInt32LittleEndian(six.Bytes.AsSpan(0), initial);
+        nonlinear.Bytes = (byte[])nonlinear.Bytes.Clone(); nonlinear.Bytes[1] = geo;
         block.Bytes = (byte[])block.Bytes.Clone();
         BinaryPrimitives.WriteInt32LittleEndian(block.Bytes.AsSpan(4), top + 1);
     }
