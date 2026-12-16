@@ -199,6 +199,8 @@ define_strip rebar_material	NOTIN|define_strip|{"name":"CPM-STRIP","layer":"A","
 define_strip llrf	NOTIN|define_strip|{"name":"CPM-STRIP","layer":"A","points":[[0,2.5],[12,2.5]],"width_left":1,"width_right":1,"llrf":1}|SAP2000 has no design strips: they are E|SAP2000 has no design strips
 define_strip delete	NOTIN|define_strip|{"name":"CPM-STRIP","story":"{TOP}","delete":true}|SAP2000 has no design strips: they are E|SAP2000 has no design strips
 define_table_rows plate_thick	define_table_rows|{"table":"Area Section Properties","name":"CPM-PLATE","rows":[{"Material":"{CONC}","MatAngle":"0","AreaType":"Shell","Type":"Plate-Thick","Thickness":"0.25","BendThick":"0.25"}]}
+define_table_rows freq_link	define_table_rows|{"table":"Link Frequency Dependent Properties 01 - General","name":"CPM-FD1","rows":[{"Color":"Magenta"}]}
+define_table_rows freq_link delete	define_table_rows|{"table":"Link Frequency Dependent Properties 01 - General","name":"CPM-FD1","rows":[{"Color":"Magenta"}]};;SAVE;;define_table_rows|{"table":"Link Frequency Dependent Properties 01 - General","name":"CPM-FD1","rows":[]}
 define_tendon_section delete	define_material_data|{"name":"CPM-TEND","type":"Tendon","grade":"CPM-TEND","values":{"WEIGHTPERVOLUME":77,"E":196500000,"U":0.3,"FY":1675000,"FU":1860000}};;define_tendon_section|{"name":"CPM-TD","material":"CPM-TEND","strand_area":0.00014};;SAVE;;define_tendon_section|{"name":"CPM-TD","delete":true}
 define_vehicle scale	define_vehicle|{"name":"CPM-HL93","standard":"HL-93K","scale":1}
 define_vehicle uniform	define_vehicle|{"name":"CPM-HL93","standard":"HL-93K","uniform":1}

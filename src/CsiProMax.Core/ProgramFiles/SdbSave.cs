@@ -2476,6 +2476,25 @@ public static partial class SdbSave
                 if (!Has(was) && Has(now) && IsDefaultHingeM3(now, hinge)) { Do($"add hinge property {hinge}", e => e.AddDefaultHingeM3(hinge)); continue; }
                 if (Has(was) && !Has(now)) { Delete($"delete hinge property {hinge}", e => e.DeleteHingeProperty(hinge)); continue; }
             }
+            // A new frequency dependent link with the window's defaults (its "01 - General" row only: colour, GUID, notes),
+            // or the deletion of one, is written (P1 CPM-FD1, pc-captures/tonight 2026-12-14). Frequency points ("02 -
+            // Details") and a changed colour have no save yet and stay refused by name.
+            if (what.StartsWith("frequency dependent link property ", StringComparison.Ordinal))
+            {
+                var fd = what["frequency dependent link property ".Length..].Split(" (")[0];
+                List<(string Table, Dictionary<string, string> Row)> Of(Dictionary<string, List<Dictionary<string, string>>> t) =>
+                    [.. t.Where(kv => kv.Key.StartsWith("LINK FREQUENCY DEPENDENT PROPERTIES", StringComparison.OrdinalIgnoreCase))
+                        .SelectMany(kv => kv.Value.Where(r => S(r, "Link") == fd).Select(r => (kv.Key, r)))];
+                var (had, has) = (Of(was), Of(now));
+                if (had.Count == 0 && has.Count == 1 && has[0].Table.Equals("LINK FREQUENCY DEPENDENT PROPERTIES 01 - GENERAL", StringComparison.OrdinalIgnoreCase)
+                    && S(has[0].Row, "Color").Length > 0 && has[0].Row.All(kv => kv.Value.Length == 0 || kv.Key is "Link" or "Color" or "GUID" or "Notes"))
+                {
+                    var r = has[0].Row;
+                    Do($"add frequency dependent link property {fd}", e => e.AddFdLink(fd, Color(S(r, "Color")), S(r, "GUID"), S(r, "Notes")));
+                    continue;
+                }
+                if (had.Count > 0 && has.Count == 0) { Delete($"delete frequency dependent link property {fd}", e => e.DeleteFdLink(fd)); continue; }
+            }
             No(what);
         }
         foreach (var (what, step) in hingeAssigns) Do(what, step);
