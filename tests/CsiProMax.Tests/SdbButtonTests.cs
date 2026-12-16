@@ -150,8 +150,9 @@ static class SdbButtonTests
         }
     }
 
-    /// <summary>The steps whose new object the .SDB save refuses by name, with what the refusal says.</summary>
-    static readonly (string Tool, string Says)[] RefusedByName = [("reverse_objects", "new link BTN L1 is not written")];
+    /// <summary>The steps whose new object the .SDB save refuses by name, with what the refusal says. None now: a new link
+    /// (reverse_objects draws BTN L1 first) is written since P19a showed its records (2026-12-16).</summary>
+    static readonly (string Tool, string Says)[] RefusedByName = [];
 
     static void Sequence(string model, (string Tool, string Args)[] steps)
     {
