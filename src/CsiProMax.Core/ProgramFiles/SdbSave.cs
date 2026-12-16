@@ -1979,16 +1979,17 @@ public static partial class SdbSave
             if (nowCases.TryGetValue(name, out var def) && S(def, "RunCase") is { Length: > 0 } run && wasCases.TryGetValue(from, out var likeDef) && S(likeDef, "RunCase") != run)
                 Do($"modal case {name}: run {run}", e => e.SetField("LOAD CASE DEFINITIONS", e.FindRow("LOAD CASE DEFINITIONS", "Case", name), "RunCase", run));
         }
-        // A new response spectrum or direct integration history case is refused by name: P15f (SAP2000 26.3, 2026-12-15)
-        // holds such records, but only as SetCase and SetLoads left them (no eccentricity, no loads in the history case),
-        // so where the other values go is in no save yet.
+        // A new response spectrum or direct integration history case is refused by name. P16a (SAP2000 26.3, 2026-12-16)
+        // shows a history case's loads (SdbEdits.AddLinearHistoryCase, byte for byte) and an RS case's damping,
+        // eccentricity, direction combination and second load, but this save does not plan them yet, and an RS case's
+        // modal case was MODAL at place 2 in every save (the 2 at byte 4 of field 6 is unproven as its place).
         foreach (var (name, r) in nowCases.Where(kv => !wasCases.ContainsKey(kv.Key) && S(kv.Value, "Type").ToUpperInvariant() is "LINRESPSPEC" or "LINDIRHIST"))
         {
             NonlinearRows(now, name).ForEach(x => Handled(x.Table, x.Row));
             owned.Add(("Case", name));
             No(S(r, "Type").Equals("LinDirHist", StringComparison.OrdinalIgnoreCase)
-                ? $"new direct integration history case {name} (the only SAP2000 save of one, P15f CPM-THC, has no loads: where a load's function, factor and arrival time go is unknown)"
-                : $"new response spectrum case {name} (SAP2000's save P15f has two, but not where a case's eccentricity, damping and modal case go when they differ)");
+                ? $"new direct integration history case {name} (its record is learnt from P16a, but the .SDB reader does not read a history case's loads back yet, so the save cannot be checked)"
+                : $"new response spectrum case {name} (no SAP2000 save has an RS case whose modal case is anywhere but place 2, so where its modal case goes is unproven)");
         }
         foreach (var name in wasCases.Keys.Where(n => !nowCases.ContainsKey(n))) { owned.Add(("Case", name)); owned.Add(("LCName", name)); Delete($"delete load case {name}", e => e.DeleteLoadCase(name)); }
         foreach (var name in deletedPatterns) Delete($"delete load pattern {name}", e => e.DeleteLoadPattern(name));
