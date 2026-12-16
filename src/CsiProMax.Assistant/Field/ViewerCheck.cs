@@ -454,15 +454,28 @@ public static class ViewerCheck
             var clock = Stopwatch.StartNew();
             // On a build machine each browser run says how long it took, so a slow or stuck one is seen in the log.
             using var said = Environment.GetEnvironmentVariable("CI") == "true" ? new Disposer(() => Console.Error.WriteLine($"   [browser {clock.Elapsed.TotalSeconds:0.0} s of {seconds} s] {string.Join(" ", arguments.Select(x => x.Length > 90 ? "..." + x[^60..] : x))}")) : null;
-            var output = process.StandardOutput.ReadToEndAsync();
-            var error = process.StandardError.ReadToEndAsync();
+            // The output is read line by line as it comes, never to the end of the pipe: a headless Edge can leave child
+            // processes that hold its output open after the browser itself has ended, and reading to the end then waited
+            // past the time limit until someone stopped them (Ehab's SAP2000 24 field test, 2026-12-15: the Modeler step
+            // "without the AI" hung twice for over 25 minutes with a 600 s limit). So the time limit holds for the whole
+            // call: once the browser has ended, what it wrote is taken after at most a few seconds more.
+            var (output, error) = (new StringBuilder(), new StringBuilder());
+            using var outputDone = new ManualResetEventSlim();
+            using var errorDone = new ManualResetEventSlim();
+            process.OutputDataReceived += (_, e) => { if (e.Data is null) outputDone.Set(); else lock (output) output.Append(e.Data).Append('\n'); };
+            process.ErrorDataReceived += (_, e) => { if (e.Data is null) errorDone.Set(); else lock (error) error.Append(e.Data).Append('\n'); };
+            process.BeginOutputReadLine();
+            process.BeginErrorReadLine();
             if (!process.WaitForExit(seconds * 1000))
             {
                 // The check's own browser, started a moment ago by this call.
                 try { process.Kill(true); } catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { }
                 return (null, $"it did not finish within {seconds} seconds");
             }
-            return (output.Result, error.Result);
+            var rest = TimeSpan.FromSeconds(Math.Clamp(seconds * 1000 - clock.ElapsedMilliseconds, 0, 10_000) / 1000.0 + 2);
+            outputDone.Wait(rest);
+            errorDone.Wait(TimeSpan.FromSeconds(2));
+            lock (output) lock (error) return (output.ToString(), error.ToString());
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException or InvalidOperationException) { return (null, ex.Message); }
     }
