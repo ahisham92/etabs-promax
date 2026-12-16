@@ -138,7 +138,10 @@ $ AREA CURVE DATA
             for (var i = 1; i < order.Length; i++) Check(At(order[i - 1]) >= 0 && At(order[i - 1]) < At(order[i]), $"{order[i - 1]} comes before {order[i]}");
             var mesh = text.IndexOf("AREAUSERMESH", StringComparison.Ordinal);
             Check(mesh > text.IndexOf("AREAASSIGN  \"F1\"", StringComparison.Ordinal) || mesh > text.IndexOf("AREAASSIGN \"F1\"", StringComparison.Ordinal), "the user mesh follows its floor's assignment");
-            Check(E2kWriter.Write(Again(m)) == text, "written twice, the same");
+            // Compared with the header's time left out: a test that clears the pinned time makes it the clock's, and on a slow
+            // runner the two writes fall in different seconds (CI flake on the 0.4.116 release PR and PR 927, 2026-12-16).
+            static string Body(string e2k) => string.Join("\n", e2k.Split('\n').Skip(e2k.StartsWith("$ File", StringComparison.Ordinal) ? 1 : 0));
+            Check(Body(E2kWriter.Write(Again(m))) == Body(text), "written twice, the same");
             Check(ModelFile.ToJson(ModelFile.FromJson(ModelFile.ToJson(m))) == ModelFile.ToJson(m), "the .cpm keeps them");
         });
 
