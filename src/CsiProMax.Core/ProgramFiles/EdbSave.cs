@@ -1239,14 +1239,16 @@ public static partial class EdbSave
                 });
                 continue;
             }
-            // A deck: from a deck of the same type in the file, given every value the Engine holds (H20 of batch H).
-            if (kind == "Deck" && sp.Get("DECKTYPE") is "Filled" or "Unfilled"
-                && was.ShellSections.LastOrDefault(w => w.Get("PROPTYPE") == "Deck" && w.Get("DECKTYPE") == sp.Get("DECKTYPE")) is { } deckLike
-                && sp.Get("CONCMATERIAL") is { } conc && sp.Get("DECKMATERIAL") is { } sheet
-                && new[] { "DECKSLABDEPTH", "DECKRIBDEPTH", "DECKRIBWIDTHTOP", "DECKRIBWIDTHBOTTOM", "DECKRIBSPACING", "DECKSHEARTHICKNESS", "DECKUNITWEIGHT", "SHEARSTUDDIAM", "SHEARSTUDHEIGHT", "SHEARSTUDFU" }.Select(sp.Number).ToList() is var n && n.All(x => x is not null))
+            // A deck of any type: from a deck of the same type in the file, else a filled one, given the values its type
+            // writes (H20 of batch H; FS07-FS09 of FINALSAVES, EdbEdits.Decks.cs).
+            if (kind == "Deck" && EdbEdits.DeckTypeCode(sp.Get("DECKTYPE")) > 0
+                && was.ShellSections.Where(w => w.Get("PROPTYPE") == "Deck" && now.ShellSections.Any(n => n.Name == w.Name)).ToList() is var decks // one the save keeps (a renamed deck is deleted first)
+                && (decks.LastOrDefault(w => w.Get("DECKTYPE") == sp.Get("DECKTYPE")) ?? decks.LastOrDefault(w => w.Get("DECKTYPE") == "Filled")) is { } deckLike)
             {
-                var values = new EdbEdits.DeckValues(conc, sheet, n[0]!.Value, n[1]!.Value, n[2]!.Value, n[3]!.Value, n[4]!.Value, n[5]!.Value, n[6]!.Value, n[7]!.Value, n[8]!.Value, n[9]!.Value);
-                Do($"add deck property {sp.Name}", e => { e.AddDeckProperty(sp.Name, deckLike.Name, values); e.SetShellPropertyModifiers(sp.Name, shellMods); });
+                var deck = new EdbEdits.DeckOfType(sp.Get("DECKTYPE")!, sp.Get("CONCMATERIAL"), sp.Get("DECKMATERIAL"), sp.Number("DECKSLABDEPTH"), sp.Number("DECKRIBDEPTH"),
+                    sp.Number("DECKRIBWIDTHTOP"), sp.Number("DECKRIBWIDTHBOTTOM"), sp.Number("DECKRIBSPACING"), sp.Number("DECKSHEARTHICKNESS"), sp.Number("DECKUNITWEIGHT"),
+                    sp.Number("SHEARSTUDDIAM"), sp.Number("SHEARSTUDHEIGHT"), sp.Number("SHEARSTUDFU"));
+                Do($"add deck property {sp.Name}", e => { e.AddDeckOfType(sp.Name, deckLike.Name, deck); e.SetShellPropertyModifiers(sp.Name, shellMods); });
                 continue;
             }
             if (like is null || sp.Thickness is not { } t || kind is not ("Slab" or "Wall")) { No($"shell property {sp.Name} ({kind}{(sp.Get("MODELINGTYPE") == "Composite" ? ", Composite: no ETABS save of a composite wall read yet" : "")})"); continue; } // ETABS itself
