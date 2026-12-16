@@ -1273,6 +1273,7 @@ foreach (var (name, body) in EdbFreedLabelTests.All()) Test(name, body);
 foreach (var (name, body) in EdbNewJointMeshTests.All()) Test(name, body);
 foreach (var (name, body) in EdbShellRenameTests.All()) Test(name, body);
 foreach (var (name, body) in EdbCaseStartTests.All()) Test(name, body);
+foreach (var (name, body) in EdbCaseKindsTests.All()) Test(name, body);
 foreach (var (name, body) in EdbRelabelSharedEndTests.All()) Test(name, body);
 foreach (var (name, body) in EdbReversedEndMoveTests.All()) Test(name, body);
 foreach (var (name, body) in TableImportSamePlaceTests.All()) Test(name, body);

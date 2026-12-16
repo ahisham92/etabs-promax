@@ -1510,8 +1510,10 @@ public static partial class EdbModel
                         break;
                     case 8:
                         Line("LOADCASE", name, "TYPE", Q("Response Spectrum"), "MODALCASE", Q(Name(cases, I(c, 9))));
+                        // The angle: a double from byte 3 of field 13 to the end of field 17, ANGLE after SF when not 0 (FS04's CPM-RSA, 30).
                         foreach (var l in loads.Where(l => l.Field("LoadType")!.Number == 2))
-                            Line("LOADCASE", name, "ACCEL", Q(Word(["", "U1", "U2", "U3"], l.Field("LoadName")!.Number)), "FUNC", Q(Name(functions, I(l, 5))), "SF", N(D(l, 18)));
+                            Line([.. new[] { "LOADCASE", name, "ACCEL", Q(Word(["", "U1", "U2", "U3"], l.Field("LoadName")!.Number)), "FUNC", Q(Name(functions, I(l, 5))), "SF", N(D(l, 18)) },
+                                .. SpectrumAngle(l) is var angle && angle != 0 ? new[] { "ANGLE", N(angle) } : []]);
                         // The constant modal damping is field 25 (RSX of edits3/179: 0.03 there, the hysteretic record's 0.05 apart).
                         Line("LOADCASE", name, "MODALDAMPTYPE", Q("Constant"), "CONSTDAMP", N(D(c, 25)));
                         Line("LOADCASE", name, "ECCENRATIOTYPICAL", N(BitConverter.ToDouble(Bytes(c.Items![47], c.Items![48]), 4)));
@@ -1524,7 +1526,7 @@ public static partial class EdbModel
                             "MASSSOURCE", Q(MassSourceName(Text(c.Field("MassSourceGuid"))) ?? "Previous")]);
                         foreach (var l in loads.Where(l => l.Field("LoadType")!.Number == 1))
                             Line("LOADCASE", name, "LOADPAT", Q(Name(patterns, l.Field("LoadName")!.Number)), "SF", N(D(l, 18)));
-                        if (c.Items![30] is { Class: "Nonlinearity" } nl && nl.Field("Type")!.Number == 256) Line("LOADCASE", name, "NLGEOMTYPE", Q("PDelta"));
+                        if (c.Items![30] is { Class: "Nonlinearity" } nl && nl.Field("Type")!.Number is 256 or 512) Line("LOADCASE", name, "NLGEOMTYPE", Q(nl.Field("Type")!.Number == 512 ? "LargeDispl" : "PDelta"));
                         if (Records(c, 20).FirstOrDefault(v => v.Class == "ControlDisplacement") is { } monitor && monitor.Field("Point")!.Number is var at && at > 0 && at <= joints.Count)
                         {
                             var (mp, ms) = Where(joints[(int)at - 1]);

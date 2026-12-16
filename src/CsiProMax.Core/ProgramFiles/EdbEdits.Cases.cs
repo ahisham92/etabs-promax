@@ -122,7 +122,8 @@ public sealed partial class EdbEdits
     /// </summary>
     public void AddModalEigenCase(string name, int maxModes, int minModes, bool preset = false)
     {
-        if (!IsSafe20) throw Refused($"a Modal - Eigen case in {Model.File.Program.Trim()}'s own file (learnt for SAFE 20.1 only)");
+        // ETABS 23.2's own file: as its FS02 save (EdbEdits.CaseKinds.cs).
+        if (!IsSafe20) { AddEtabsModalEigenCase(name, maxModes, minModes, preset); return; }
         var cases = List(LoadsSection, LoadCaseList, "load cases");
         Unique(cases, 0, name, "load case");
         var template = cases.FirstOrDefault(c => Is(c, "LoadCase", 13) && c.Field("Type")!.Number == 6) ?? throw NoTemplate("a Modal - Eigen case");
