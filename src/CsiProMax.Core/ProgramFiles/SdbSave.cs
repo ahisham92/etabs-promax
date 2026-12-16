@@ -130,6 +130,8 @@ public static partial class SdbSave
         foreach (var (k, v) in new[] { ("Area", p.A), ("J", code == 1 ? SdbEdits.SapITorsion(d, b, tf, tw, bb, tfb) : p.J), ("I33", p.I33), ("I22", p.I22), ("As2", p.As2), ("As3", p.As3),
             ("S33Top", top), ("S33Bot", bot), ("S22Left", left), ("S22Right", right), ("Z33", p.Z33), ("Z22", p.Z22), ("R33", Math.Sqrt(p.I33 / p.A)), ("R22", Math.Sqrt(p.I22 / p.A)) })
             f[k] = v;
+        // A doubly symmetric I's I22, Z22 and Z33 (and S22 from that I22) in SAP2000's own arithmetic (SdbEdits.SapSymmetricI).
+        if (code == 1 && b == bb && tf == tfb) { var (i22, z22, z33) = SdbEdits.SapSymmetricI(d, b, tf, tw); f["I22"] = i22; f["Z22"] = z22; f["Z33"] = z33; f["S22Left"] = f["S22Right"] = i22 / (b / 2); f["R22"] = Math.Sqrt(i22 / p.A); }
         // A pipe's shear areas: I·2t / Q, Q the first moment of half the ring, (2/3)(ro³ - ri³) (the pile's five pipes, to 1 ulp).
         if (code == 7) { double ro = d / 2, ri = ro - tw; f["As2"] = f["As3"] = p.I33 * 2 * tw / (2.0 / 3 * (ro * ro * ro - ri * ri * ri)); }
         // An I section's warping constant: h² (tf b³)(tfb bb³) / 12 (tf b³ + tfb bb³), h between the flanges' middles (FSEC1:
@@ -834,7 +836,19 @@ public static partial class SdbSave
                 double V(string k) => S(r, k).Length > 0 ? D(r, k) : 0;
                 if (V("FilletRadius") > 0 || V("t3") <= 0) continue;
                 var (b, tf) = (V("t2"), V("tf"));
-                newSections[i] = new(r, StringComparer.OrdinalIgnoreCase) { ["TorsConst"] = N(SdbEdits.SapITorsion(V("t3"), b, tf, V("tw"), V("t2b") > 0 ? V("t2b") : b, V("tfb") > 0 ? V("tfb") : tf)) };
+                var row = new Dictionary<string, string>(r, StringComparer.OrdinalIgnoreCase) { ["TorsConst"] = N(SdbEdits.SapITorsion(V("t3"), b, tf, V("tw"), V("t2b") > 0 ? V("t2b") : b, V("tfb") > 0 ? V("tfb") : tf)) };
+                // A doubly symmetric I's I22, Z22, Z33 and S22 are SAP2000's own arithmetic too (last digits, the template
+                // staggered_truss's A-TRWEBW10 on the pile, 2026-12-16), and the record carries the warping constant, the
+                // offsets and eccentricities (0) and FromFile, which the Engine's row may leave out.
+                if (ShapedFields(1, row) is { } sf)
+                {
+                    if (V("t2b") is var bb && (bb == 0 || bb == b) && V("tfb") is var tfb && (tfb == 0 || tfb == tf))
+                        foreach (var k in new[] { "I22", "Z22", "Z33", "S22Left", "S22Right", "R22" }) row[k] = N(sf[k]);
+                    row.TryAdd("Cw", N(sf["Cw"]));
+                }
+                foreach (var k in new[] { "CGOffset2", "CGOffset3", "EccV2", "EccV3" }) row.TryAdd(k, "0");
+                row.TryAdd("FromFile", "No");
+                newSections[i] = row;
             }
         // A frame or area the Engine deleted keeps no rows of its own (its design procedure, its overwrites).
         foreach (var (table, key) in new[] { ("CONNECTIVITY - FRAME", "Frame"), ("CONNECTIVITY - AREA", "Area") })
@@ -1883,12 +1897,13 @@ public static partial class SdbSave
             // A new channel unticked in Include Shear Center Offset in Analysis: a copied record's field 76 is not learnt for a
             // new channel (P5 learnt it on an existing one only), so it is refused by name rather than written ticked.
             if (shape == "Channel" && S(r, "IncludeSCAn") == "No") { No($"frame section {name} (a new channel with Include Shear Center Offset in Analysis unticked)"); continue; }
-            if (like is not null && ShapeCode(shape) is { } code)
+            // An I in a file with no I to copy starts from SAP2000's own I record (P19c's CPM-W10, SdbEdits.ISectionSeed).
+            if ((like is not null || shape == "I/Wide Flange") && ShapeCode(shape) is { } code)
             {
                 var fields = ShapedFields(code, r);
                 if (fields is null) { No($"frame section {name} ({shape}: {(D(r, "FilletRadius") > 0 ? "a fillet radius, whose properties are not learnt" : shape == "Angle" && D(r, "tf") != D(r, "tw") ? "an angle with legs of two thicknesses: its warping constant is not learnt yet" : "sizes not complete")})"); continue; }
-                var (from2, colour2) = (S(like, "SectionName"), S(r, "Color"));
-                DoSection($"add {shape} section {name} like {from2}{(material is null ? "" : " in " + material)}", e => e.AddShapedSection(name, from2, code, fields, colour2.Length > 0 ? Color(colour2) : null, material));
+                var (from2, colour2) = (like is null ? null : S(like, "SectionName"), S(r, "Color"));
+                DoSection($"add {shape} section {name} {(from2 is null ? "from SAP2000's I record" : "like " + from2)}{(material is null ? "" : " in " + material)}", e => e.AddShapedSection(name, from2, code, fields, colour2.Length > 0 ? Color(colour2) : null, material));
                 continue;
             }
             if (like is null || shape is not ("Rectangular" or "Circle" or "Trapezoidal")) { No($"frame section {name} ({shape}{(like is null ? ": the file has no section of that shape to copy" : "")})"); continue; }
