@@ -1115,8 +1115,11 @@ public static class SdbModel
                 if (!shell) notes.Add($"Area section {name} is not a shell; its plane fields (InComp) are not learnt yet, so they are left out.");
                 if (shell)
                 {
-                    Add(row, "Type", Word($"Area section {name} type", s.Field("Type")!.Number, (4, "Shell-Thin"), (1, "Shell-Thick")), from + ".Type");
-                    Add(row, "DrillDOF", Yes(At(s, 28).Number), from + ".28 (sap-vars v024)");
+                    // Plate-Thick 3 and Membrane 2: SAP2000's P15a (pc-captures/sap-forms/P15, 2026-12-15). A Plate-Thick has no
+                    // DrillDOF in SAP2000's own tables (field 28 is 0).
+                    var type = s.Field("Type")!.Number;
+                    Add(row, "Type", Word($"Area section {name} type", type, (4, "Shell-Thin"), (1, "Shell-Thick"), (3, "Plate-Thick"), (2, "Membrane")), from + ".Type");
+                    if (type != 3) Add(row, "DrillDOF", Yes(At(s, 28).Number), from + ".28 (sap-vars v024)");
                 }
                 Add(row, "Thickness", N(s.Field("Thickness")!.Double), from + ".Thickness");
                 if (shell) Add(row, "BendThick", N(s.Field("BendThick")!.Double), from + ".BendThick");
