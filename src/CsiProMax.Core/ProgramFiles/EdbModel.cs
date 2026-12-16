@@ -697,14 +697,19 @@ public static partial class EdbModel
                     var wallThickness = s.Format >= 10 ? D(s, 41) : s.Format == 8 && program.Trim() == "SAFE" ? D(s, 39) : D(s, 40);
                     if (kind == 2)
                     {
-                        // The deck's own record: its type (1 unfilled, 2 filled, 3 solid slab), deck material, slab depth,
-                        // sheet thickness, rib depth, rib widths and spacing, unit weight; a solid slab's depth is the shell's.
-                        var deckType = I(deck, 4);
-                        words.AddRange(["DECKTYPE", Q(deckType switch { 1 => "Unfilled", 2 => "Filled", _ => "Solid Slab" }), "CONCMATERIAL", Q(Material(I(s, 3)))]);
-                        if (deckType == 3) words.AddRange(["DECKSLABDEPTH", N(D(s, 8))]);
-                        else words.AddRange(["DECKMATERIAL", Q(Material(I(deck, 5))), "DECKSLABDEPTH", N(D(deck, 6)), "DECKRIBDEPTH", N(D(deck, 8)), "DECKRIBWIDTHTOP", N(D(deck, 9)),
+                        // The deck's own record: its type in field 1 (1 filled, 2 unfilled, 3 solid slab: ETABS 23.2's saves
+                        // FS07-FS09 of FINALSAVES, 2026-12-16), deck material, slab depth, sheet thickness, rib depth, rib widths
+                        // and spacing, unit weight. Each type writes only its own values, in the order PropertyDefs.SetDeck
+                        // writes them: an unfilled deck has no slab or studs, a solid slab no sheet.
+                        var deckType = I(deck, 1);
+                        bool slab = deckType != 2, sheet = deckType != 3;
+                        words.AddRange(["DECKTYPE", Q(deckType switch { 2 => "Unfilled", 3 => "SolidSlab", _ => "Filled" })]);
+                        if (slab) words.AddRange(["CONCMATERIAL", Q(Material(I(s, 3)))]);
+                        if (sheet) words.AddRange(["DECKMATERIAL", Q(Material(I(deck, 5)))]);
+                        if (slab) words.AddRange(["DECKSLABDEPTH", N(D(deck, 6))]);
+                        if (sheet) words.AddRange(["DECKRIBDEPTH", N(D(deck, 8)), "DECKRIBWIDTHTOP", N(D(deck, 9)),
                             "DECKRIBWIDTHBOTTOM", N(D(deck, 10)), "DECKRIBSPACING", N(D(deck, 11)), "DECKSHEARTHICKNESS", N(D(deck, 7)), "DECKUNITWEIGHT", N(D(deck, 18))]);
-                        words.AddRange(["SHEARSTUDDIAM", N(deck.Field("StudDiameter")!.Double), "SHEARSTUDHEIGHT", N(deck.Field("StudHeight")!.Double), "SHEARSTUDFU", N(deck.Field("StudFu")!.Double)]);
+                        if (slab) words.AddRange(["SHEARSTUDDIAM", N(deck.Field("StudDiameter")!.Double), "SHEARSTUDHEIGHT", N(deck.Field("StudHeight")!.Double), "SHEARSTUDFU", N(deck.Field("StudFu")!.Double)]);
                     }
                     else if (I(s, 6) == 6 && s.Field("Layers") is { } layerList)
                     {
