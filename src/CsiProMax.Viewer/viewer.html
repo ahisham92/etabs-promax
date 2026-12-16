@@ -7259,6 +7259,7 @@ function modelerMenus(m) {
     ["Convert Lines To Areas", "m:sapConvertLines"], ["Extrude Areas to Solids...", "m:sapExtrude"], ["Convert Areas To Solids", "m:sapConvertAreas"], ["Add Solids between Areas...", "m:sapAreaToArea"], ["Add Areas between Lines", "m:sapLineToLine"]]]);
   m.Define = hmDefineMenu();
   if (etnOn()) m.File = etfFileMenu();
+  if (program === "sap2000") m.File = sapFileMenu(m.File);
   m.Draw = [["Select Object", "t:select", "Esc"], ["Reshape Object", "d:reshape"], 0, ["Draw Columns (click a point)", "d:column"], ["Draw Beams (click start and end)", "d:beam"], ["Quick Draw Beams (click a grid line)", "d:qbeam"], only(ES, ["Quick Draw Secondary Beams (click in a bay)", "d:qsec"]), 0,
     ["Draw Floors (click corners)", "d:floor"], ["Draw Rectangular Floors (two corners)", "d:rect"], ["Quick Draw Floors (click in a bay)", "d:qfloor"], ["Draw Circular Floors (centre, then edge)", "d:circ"], 0,
     ["Draw Walls (click start and end)", "d:wall"], ["Quick Draw Walls (click a grid line)", "d:qwall"], 0,
@@ -11599,6 +11600,7 @@ async function modelAct(a) {
   if (a.startsWith("etc:") && typeof etcAct !== "function") return hmSay("Steel Connection Design and the design target forms come with their own update.", true);
   if (a.startsWith("ld:")) return hmObjectLoad(a.slice(3));
   if (a.startsWith("etf:")) return etfAct(a.slice(4));
+  if (a.startsWith("sapf:")) return hmSay(`File > ${sapFileNotYet[a.slice(5)] || a.slice(5)}: SAP2000's form for it is not pictured yet, so the Engine has none.`, true);
   if (a.startsWith("spr:")) return hmSprings(a.slice(4));
   if (a.startsWith("sapa:")) return hmSapAssign(a.slice(5));
   if (a.startsWith("sapSnap:")) return sapSnap(a.slice(8));
@@ -31502,6 +31504,24 @@ async function hmExport(kind) {
     }, true], ["Cancel"]], {width: 460});
 }
 
+// SAP2000 26.3's File menu, item for item (pictured 2026-12-16: field/reference-forms/sap2000/File/File menu.jpg): New
+// Model, Open, Save, Save As, Import, Export, Batch File Control, Create Video (greyed), Print Setup for Graphics, Print
+// Graphics, Print Tables, Report Setup, Create Report, Advanced Report Writer, Capture Enhanced Metafile, Capture Picture,
+// Modify/Show Project Information, Modify/Show Comments and Log, Show Input/Log Files, the recent files and Exit. Its Import
+// and Export keep the Engine's items (their submenus are not pictured); the program switch is Options > Program. An item
+// whose SAP2000 form is not pictured says so by name (sapFileNotYet).
+const sapFileNotYet = {batch: "Batch File Control...", printSetup: "Print Setup for Graphics...", printTables: "Print Tables...", reportSetup: "Report Setup...", report: "Create Report",
+  writer: "Advanced Report Writer...", emf: "Capture Enhanced Metafile", picture: "Capture Picture"};
+function sapFileMenu(engine) {
+  const sub = label => (engine.find(x => x && x[0] === label) || [label, []])[1];
+  return [["New Model...", "m:new", "Ctrl+N"], ["Open...", "m:open", "Ctrl+O"], 0, ["Save", "m:save", "Ctrl+S"], ["Save As...", "m:saveAs", "Ctrl+Shift+S"], 0,
+    ["Import", sub("Import")], ["Export", sub("Export")], 0, ["Batch File Control...", "m:sapf:batch"], 0, ["Create Video...", [], "", true], 0,
+    ["Print Setup for Graphics...", "m:sapf:printSetup"], ["Print Graphics", "print", "Ctrl+P"], ["Print Tables...", "m:sapf:printTables", "Ctrl+Shift+T"], 0,
+    ["Report Setup...", "m:sapf:reportSetup"], ["Create Report", "m:sapf:report", "Ctrl+Shift+R"], 0, ["Advanced Report Writer...", "m:sapf:writer"], 0,
+    ["Capture Enhanced Metafile", "m:sapf:emf"], ["Capture Picture", "m:sapf:picture"], 0,
+    ["Modify/Show Project Information...", "m:etf:info"], ["Modify/Show Comments and Log...", "m:etf:log", "Ctrl+Shift+C"], ["Show Input/Log Files...", "m:etf:io", "Ctrl+Shift+F"], 0,
+    ["Exit", "m:etf:exit"]];
+}
 // ---- ETABS 23.2's File menu, item for item (Ahmed 2026-11-27: every form identical to ETABS's, every button working
 // as there; pictures in field/reference-forms/etabs/File). etf* = ETABS File. The Engine's own file items that ETABS
 // has not got (Model for ETABS, the review pack's results, SAP2000 .s2k) left the menu: they are in Engine Commands
@@ -31590,7 +31610,7 @@ const etfModelName = () => { const f = (hm.state && hm.state.file) || ""; return
 function etfSaveFirst() {
   if (!hm.state || hm.state.saved !== false) return Promise.resolve(true);
   return new Promise(done => {
-    const d = dialog("ETABS", `<p style="margin:4px 8px 2px">${esc(etfModelName())} has changed.</p><p style="margin:2px 8px 10px">Save current changes?</p>`,
+    const d = dialog(program === "sap2000" ? "SAP2000" : "ETABS", `<p style="margin:4px 8px 2px">${esc(etfModelName())} has changed.</p><p style="margin:2px 8px 10px">Save current changes?</p>`,
       [["Yes", () => { hmSave(false).then(() => done(!!(hm.state && hm.state.saved))); }], ["No", () => done(true)], ["Cancel", () => done(false)]], {width: 260});
     d.classList.add("etfAsk");
   });

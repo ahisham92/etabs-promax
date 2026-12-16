@@ -107,7 +107,8 @@ static class SdbLateralTests
         try
         {
             var name = code.Kind == LateralCodes.Wind ? "CPM-W" : "CPM-EQ";
-            var values = code.Name == "ASCE 7-22" && code.Kind == LateralCodes.Seismic ? ""","values":{"SDS":"1.0","SD1":"0.6"}""" : "";
+            // ASCE 7-22 needs SDS and SD1 for the Engine's own forces: SAP2000's defaults, the values P18b's record keeps (2026-12-16).
+            var values = code.Name == "ASCE 7-22" && code.Kind == LateralCodes.Seismic ? ""","values":{"SDS":"1.93","SD1":"1.45"}""" : "";
             var result = Call(engine, "set_lateral_load", $$"""{"name":"{{name}}","kind":"{{code.Kind.ToLowerInvariant()}}","code":"{{code.Name}}"{{values}}}""");
             Check(!result.IsError, $"the tool failed: {result.Text[..Math.Min(300, result.Text.Length)]}");
             var r = SdbSave.Save(work, engine.Model, work);

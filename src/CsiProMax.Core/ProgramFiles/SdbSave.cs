@@ -1525,7 +1525,19 @@ public static partial class SdbSave
         // (table 00) says only "User Defined", as SAP2000 exports it, and goes with it. Done after the hinge properties.
         var hingeAssigns = new List<(string, Action<SdbEdits>)>();
         Each("FRAME HINGE ASSIGNS 00 - HINGE DISTRIBUTION TYPE", "Frame", r =>
-            S(r, "HgeDistrTyp") == "User Defined" && ByKey(now, "FRAME HINGE ASSIGNS 02 - USER DEFINED PROPERTIES", "Frame").ContainsKey(S(r, "Frame")) ? null : Row(r));
+        {
+            if (S(r, "HgeDistrTyp") == "User Defined" && ByKey(now, "FRAME HINGE ASSIGNS 02 - USER DEFINED PROPERTIES", "Frame").ContainsKey(S(r, "Frame"))) return null;
+            // Nonlinear Beam Column with an absolute hinge length, as SAP2000 26.3 saved it in P19e (2026-12-16): only the
+            // record's absolute length changes. The other fields (relative length, integration, spacing) are not learnt.
+            if (!S(r, "HgeDistrTyp").Equals("Nonlinear Beam Column", StringComparison.OrdinalIgnoreCase) || S(r, "IsHgeLenRel") is { Length: > 0 } rel && !rel.Equals("No", StringComparison.OrdinalIgnoreCase)
+                || new[] { "HgeLenRel", "IntgrType", "SpaceType", "MaxSpace", "NumHgeSpace", "HngAtEnds" }.Any(k => S(r, k).Length > 0) || !(D(r, "HgeLenAbs") > 0)) return Row(r);
+            var f = S(r, "Frame"); var len = D(r, "HgeLenAbs");
+            Do($"frame {f}: Nonlinear Beam Column hinge length {N(len)}", e => e.SetHingeLengthAbsolute(f, len)); return null;
+        });
+        // Auto FEMA 356 concrete beam hinges: SAP2000 26.3 refused P19e's row (213, M3, relative distance 0.5: "Error reading
+        // CompType field; record skipped"), so no save shows what it writes for one. Refused by name until a save does.
+        Each("FRAME HINGE ASSIGNS 04 - AUTO FEMA 356 - CONCRETE BEAM", "Frame", r =>
+            "an Auto FEMA 356 concrete beam hinge (SAP2000 26.3 refused P19e's row for its CompType, so no save shows its record)");
         Each("FRAME HINGE ASSIGNS 02 - USER DEFINED PROPERTIES", "Frame", r =>
         {
             if (S(r, "HgeDistrTyp") != "User Defined" || S(r, "DistType") != "RelDist" || !Yes(r, "SaveFibResp") || S(r, "LenOWType") is not ("None" or "")) return Row(r);
