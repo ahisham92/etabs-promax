@@ -3786,12 +3786,17 @@ public sealed partial class SdbEdits
     /// the real files they are SAP2000's own: TUBE 500x500x30 (D19011) to the last bit, STEEL PIPE (pile) but the shear
     /// areas (0.03% under), FSEC1 (pile) with <see cref="SapITorsion"/>. A section with a fillet radius is refused: its
     /// properties are not learnt.</summary>
-    public void AddShapedSection(string name, string like, long shape, IReadOnlyDictionary<string, double> fields, long? color = null, string? material = null)
+    public void AddShapedSection(string name, string? like, long shape, IReadOnlyDictionary<string, double> fields, long? color = null, string? material = null)
     {
         Unlocked();
         var sections = List("FrameSections");
         if (sections.Any(s => s.Field("Name")?.Text == name)) throw Refused($"a second frame section named {name}");
-        var sibling = sections.FirstOrDefault(s => s.Field("Name")?.Text == like) ?? throw new InvalidDataException($"The model has no frame section {like}.");
+        // No section to copy (like null): an I/Wide Flange starts from SAP2000 26.3's own I record, CPM-W10 as
+        // PropFrame.SetISection saved it in P19c (pc-captures/sap-forms/P19, 2026-12-16), in the given material.
+        if (like is null && (shape != 1 || material is null)) throw Refused($"a new section of shape {shape} in a file with no section of that shape to copy");
+        if (like is null && sections.Any(s => s.Class == "SECTIONARRAY" && s.Format != 7)) throw Refused($"a new I section {name} in a file whose sections are not SAP2000 26.3's record (P19c's)");
+        var sibling = like is null ? Model.Layouts.ReadRecord(ISectionSeed, Model.Version)
+            : sections.FirstOrDefault(s => s.Field("Name")?.Text == like) ?? throw new InvalidDataException($"The model has no frame section {like}.");
         var open = shape is 2 or 3 or 4;
         if (!Is(sibling, "SECTIONARRAY", 7) || (open ? sibling.Field("Concrete")?.Class is not null || sibling.Field("Shape")!.Number is not (1 or 6 or 7) : sibling.Field("Shape")!.Number != shape)
             || shape is not (1 or 2 or 3 or 4 or 6 or 7 or 10))
@@ -3830,6 +3835,11 @@ public sealed partial class SdbEdits
         Recount("FrameSections");
     }
 
+    /// <summary>SAP2000 26.3's record of the I CPM-W10 (0.247 x 0.202, flanges 0.011, web 0.0074) of A992Fy50, made by
+    /// PropFrame.SetISection and saved in P19c (pc-captures/sap-forms/P19, 2026-12-16): the seed of a new I in a file with
+    /// no I to copy. Its name, sizes, properties, material and colour are set over it.</summary>
+    static readonly byte[] ISectionSeed = Convert.FromHexString("010C53454354494F4E4152524159070000000743504D2D57313000000000010000000000000000010000000000000002202004560E2DB29DCF3F4260E5D022DBC93FBA490C022B87863FACADD85F764F7E3F4260E5D022DBC93FBA490C022B87863F00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000005C566133C005793F316B0A5F043A8B3E78609C56F912123F11826575C7B4EF3E2CEF4F4E59F25D3F79F9B0F173566E3FE667B3829040443F62BE7072B5D12D3F4E9471C14F32BB3F01CE556D8378A93F00000000000000000000000000000000000000000000000004560E2DB29DBF3F00000000000000000000000000000000E568F70A2C4B423FE568F70A2C4B423FD77CCB65C29E233FD77CCB65C29E233F000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000108000000000000000000F03F000000000000F03F000000000000F03F000000000000F03F000000000000F03F000000000000F03F000000000000F03F000000000000F03F000000000000000000000000008080800000010000000000000000059DF1DF843D8C3E00000000000000000000000000000000000000000000000000000000000000000000000000000000000000010F535F53656374696F6E4272696467650100000000000000000000000000000000000000000000000001000000000000000000000118535F5365637454696D65446570656E64656E74506172616D010000000000000012FE905BE3548C3F000000000000F03F000000000000F03F0100000001010000000112535F54656E646F6E4C61796F7574446174610400000002000000010101019A9999999999C93F9A9999999999C93F9A9999999999B93F9A9999999999B93FA60A46257502AA3FA60A46257502AA3FA60A46257502AA3FA8C64B378941B03FFA5C6DC5FEB2DF3FA60A46257502AA3FA60A46257502AA3FA60A46257502AA3F00FCA9F1D24D62F83F0110535F54656E646F6E5069636B4461746102000000000000000000000000000000000000000000000000000000000000000001000000010100000000000101010100000000000000000000000000000000000000000000000000000000000000000000000000000000");
+
     /// <summary>Puts the last section (<paramref name="added"/>, just made) in the place of <paramref name="name"/>, under that
     /// name and with these modifiers, as SAP2000 keeps a section given another shape (P7 TRANSVERSE BEAMS, 2026-12-14): frames
     /// and the other lists name sections by place, so the place stays.</summary>
@@ -3852,8 +3862,19 @@ public sealed partial class SdbEdits
     /// flanges (FSEC1 on the pile model, 9.651176780539531E-08, to the last bit).</summary>
     public static double SapITorsion(double d, double b, double tf, double tw, double bb, double tfb)
     {
-        static double Plate(double l, double t) => l * t * t * t * (1.0 / 3 - 0.21 * t / l);
-        return Plate(b, tf) + Plate(bb, tfb) + Plate(d - tf - tfb, tw);
+        // Written as l t³/3 - 0.21 t⁴ in this order: FSEC1 (pile) and P19c's CPM-W10 (0.247/0.202/0.011/0.0074,
+        // 2.0285419523733333E-07; the form l t³ (1/3 - 0.21 t/l) is 5 ulp under there) to the last bit.
+        static double Plate(double l, double t) => l * t * t * t / 3 - 0.21 * t * t * t * t;
+        return Plate(b, tf) + Plate(bb, tfb) + Plate(b == bb && tf == tfb ? d - 2 * tf : d - tf - tfb, tw);
+    }
+
+    /// <summary>A doubly symmetric I's I22, Z22 and Z33 in SAP2000's own arithmetic, to the last bit on FSEC1 (pile, 26.3)
+    /// and P19c's CPM-W10 (pc-captures/sap-forms/P19, 2026-12-16): I22 = (2 b³ tf + hw tw³)/12, Z22 = (d tw² + 2 (tf b² -
+    /// tf tw²))/4, Z33 = tw d²/4 + (b - tw) tf (d - tf), hw = d - 2 tf.</summary>
+    public static (double I22, double Z22, double Z33) SapSymmetricI(double d, double b, double tf, double tw)
+    {
+        var hw = d - 2 * tf;
+        return ((2 * (b * b * b * tf) + hw * tw * tw * tw) / 12, (d * tw * tw + 2 * (tf * b * b - tf * tw * tw)) / 4, tw * d * d / 4 + (b - tw) * tf * (d - tf));
     }
 
     /// <summary>One span of a steel joist's capacity table (SAP2000's table 11).</summary>
