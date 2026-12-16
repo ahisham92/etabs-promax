@@ -20,6 +20,30 @@ public static class SapObjectsRoundTrip
     /// <summary>What the Modeler drew: kind, SAP2000's name for it, its joints' points and its property.</summary>
     private static readonly List<(string Kind, string Name, double[][] Points, string Property)> Drawn = [];
 
+    /// <summary>Four joints at one level, the corners of a bay (a, the next along x, the next along y, and the fourth), with
+    /// joints right over all four at a level above; null when the model has none.</summary>
+    internal static (double[][]? Bay, double UpZ) Bay(IReadOnlyList<PointRow> points, IReadOnlyList<double> zs)
+    {
+        static (long, long) Key(double x, double y) => ((long)Math.Round(x * 1e5), (long)Math.Round(y * 1e5));
+        var levels = zs.Select(z => points.Where(p => Math.Abs(p.Z - z) < 1e-6).GroupBy(p => Key(p.X, p.Y)).Select(g => g.First()).ToList()).ToList();
+        for (var low = 0; low + 1 < zs.Count; low++)
+            for (var high = low + 1; high < zs.Count; high++)
+            {
+                var above = levels[high].Select(p => Key(p.X, p.Y)).ToHashSet();
+                var both = levels[low].Where(p => above.Contains(Key(p.X, p.Y))).ToList();
+                if (both.Count < 4) continue;
+                var at = both.ToDictionary(p => Key(p.X, p.Y));
+                var rows = both.GroupBy(p => Key(0, p.Y)).ToDictionary(g => g.Key, g => g.OrderBy(p => p.X).ToList());
+                var columns = both.GroupBy(p => Key(p.X, 0)).ToDictionary(g => g.Key, g => g.OrderBy(p => p.Y).ToList());
+                foreach (var a in both.OrderBy(p => p.X).ThenBy(p => p.Y))
+                    foreach (var b in rows[Key(0, a.Y)].Where(p => p.X > a.X + 1e-6).Take(4))
+                        foreach (var c in columns[Key(a.X, 0)].Where(p => p.Y > a.Y + 1e-6).Take(4))
+                            if (at.TryGetValue(Key(b.X, c.Y), out var d))
+                                return (new[] { a, b, c, d }.Select(p => new[] { p.X, p.Y, p.Z }).ToArray(), zs[high]);
+            }
+        return (null, 0);
+    }
+
     public static void Define(FieldContext ctx)
     {
         Drawn.Clear();
@@ -37,22 +61,12 @@ public static class SapObjectsRoundTrip
         if (points.Count == 0) { ctx.Fail("the Engine draws a cable, tendon, links and a solid", "the model has no joints"); return; }
         var zs = points.Select(p => Math.Round(p.Z, 6)).Distinct().OrderBy(z => z).ToList();
         if (zs.Count < 2) { ctx.Fail("the Engine draws a cable, tendon, links and a solid", "the model has one level of joints only"); return; }
-        PointRow? At(double x, double y, double z) => points.FirstOrDefault(p => Math.Abs(p.X - x) < 1e-6 && Math.Abs(p.Y - y) < 1e-6 && Math.Abs(p.Z - z) < 1e-6);
-        // A bay of four joints with four above them on the next level: the lowest level that has one (on a real model the
-        // lowest level may be a pit or a podium without one, Ahmed 2026-12-06: the test runs on any model).
-        double[][]? bay = null; var upZ = 0.0;
-        for (var level = 0; level + 1 < zs.Count && bay is null; level++)
-        {
-            var (z0, z1) = (zs[level], zs[level + 1]);
-            bay = points.Where(p => Math.Abs(p.Z - z0) < 1e-6).OrderBy(p => p.X).ThenBy(p => p.Y).Select(a =>
-            {
-                var b = points.Where(p => Math.Abs(p.Z - a.Z) < 1e-6 && Math.Abs(p.Y - a.Y) < 1e-6 && p.X > a.X + 1e-6).OrderBy(p => p.X).FirstOrDefault();
-                var c = points.Where(p => Math.Abs(p.Z - a.Z) < 1e-6 && Math.Abs(p.X - a.X) < 1e-6 && p.Y > a.Y + 1e-6).OrderBy(p => p.Y).FirstOrDefault();
-                var d = b is null || c is null ? null : At(b.X, c.Y, a.Z);
-                return d is null ? null : new[] { a, b!, c!, d }.Select(p => new[] { p.X, p.Y, p.Z }).ToArray();
-            }).FirstOrDefault(x => x is not null && x.All(p => At(p[0], p[1], z1) is not null));
-            upZ = z1;
-        }
+        // A bay of four joints with four above them: the lowest level that has one, and the first level over it with joints
+        // over all four (on a real model the lowest level may be a pit or a podium without one, Ahmed 2026-12-06: the test
+        // runs on any model). The corners are joints of both levels, each the nearest few along a row or column: on the run
+        // copy the next level of joints up held none over the nearest joint's row, and a bay was never found there
+        // (every-command test, 2026-12-16).
+        var (bay, upZ) = Bay(points, zs);
         if (bay is null) { ctx.Fail("the Engine draws a cable, tendon, links and a solid", "no bay of four joints with four above them was found"); return; }
         double[] Up(double[] p) => [p[0], p[1], upZ];
         // SAP2000's corner order: corner = 1 + x + 2y + 4z.
