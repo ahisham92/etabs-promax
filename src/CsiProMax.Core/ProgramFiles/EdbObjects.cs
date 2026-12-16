@@ -436,6 +436,8 @@ public static partial class EdbModel
                     if (f.Field("RebarRatio") is { Class: "FrameRebarRatio" } creep && I(creep, 5) == 1 && List(creep, 22) is { Count: > 0 } ratios)
                         words.AddRange(["REBARRATIOUSER", N(ratios[0].Double)]);
                 }
+                // ETABS 23.2 keeps a frame's line spring as the 1-based place of its property in field 25 (FINALSAVES FS20).
+                if (!SafeFile && f.Format == 17 && I(f, 25) is var lspring && lspring > 0) words.AddRange(["SPRINGPROP", Q(Name(SpringNames("Unknown8"), lspring))]);
                 Line([.. words]);
                 // Local offsets (system -1); Global joint offsets (system 1, A02 of request 18) are the Insertion Point row.
                 if (Child(f, "FrameOffset") is { } offset && offset.Items![8].Number != 1) Line("LINEASSIGN", Q(LineName(f)), Q(Story(f.Field("Story")!.Number)), "OFFSETSYS", "LOCAL");
@@ -504,7 +506,7 @@ public static partial class EdbModel
                     for (var i = 0; i < mods.Count && i < AreaModifierWords.Length; i++)
                         if (mods[i].Double != 1) words.AddRange([AreaModifierWords[i], N(mods[i].Double)]);
                 // SAFE 20.1 keeps an area's spring as the 1-based place of its property in field 32 (safe20-edits4/02).
-                if (SafeFile && s.Format == 28 && I(s, 32) is var aspring && aspring > 0) words.AddRange(["SPRINGPROP", Q(Name(SpringNames("AreaSprings"), aspring))]);
+                if ((SafeFile && s.Format == 28 || !SafeFile && s.Format == 30) && I(s, 32) is var aspring && aspring > 0) words.AddRange(["SPRINGPROP", Q(Name(SpringNames("AreaSprings"), aspring))]);
                 if (s.Field("Pier")!.Number is var pier && pier > 0) words.AddRange(["PIER", Q(Name(piers, pier))]);
                 if (s.Field("Diaphragm")!.Number is var d && d > 0) words.AddRange(["DIAPH", Q(Name(diaphragms, d))]);
                 var angle = s.Field("Angle")!.Double;

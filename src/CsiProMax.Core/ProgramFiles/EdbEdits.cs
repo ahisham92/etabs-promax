@@ -1763,7 +1763,8 @@ public sealed partial class EdbEdits
     public void SetAreaSpring(string area, string? property)
     {
         var shell = FindArea(area);
-        if (shell.Format != Safe20Shell) throw Refused($"an area spring on area {area}; it is proven on SAFE 20.1's own file");
+        // ETABS 23.2's Shell@30 keeps it in the same field 32 (its own save FINALSAVES FS16, CPM-AS1 on F1@Story2, 2026-12-16).
+        if (shell.Format != Safe20Shell && !(shell.Format == 30 && IsEtabsFile)) throw Refused($"an area spring on area {area}; it is proven on SAFE 20.1's and ETABS 23.2's own files"); // ETABS itself
         var springs = Model.Section(PropertiesSection).Field("AreaSprings")?.Items ?? [];
         var at = property is null ? 0 : springs.FindIndex(x => x.Field("Name")?.Text == property) + 1;
         if (property is not null && at == 0) throw new InvalidDataException($"The model has no area spring {property}.");
