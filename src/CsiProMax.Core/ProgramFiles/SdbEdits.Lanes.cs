@@ -17,6 +17,20 @@ public sealed partial class SdbEdits
     /// <summary>What every load case got when the model got its first lane (L01: all 46 cases): one S_RF (0, 1, 1.0).</summary>
     static readonly byte[] LaneFactorSeed = Convert.FromHexString("0104535F5246010000000000000001000000000000000000F03F");
 
+    /// <summary>The colours SAP2000 26.3 gave the first three lanes: Red (L01), Magenta (P17a), Red (P17e).</summary>
+    static readonly long[] LaneColors = [255, 16711935, 255];
+
+    /// <summary>The middle number of a load case's k-th lane factor record (0, number, 1.0) as the saves show it for up to
+    /// three lanes: 1 for the first, 2 after (L01, P17a, P17e); a moving load case's records, its MultiLane factors, are
+    /// all 1 (P17c, P17e).</summary>
+    static int LaneFactor(int k, bool moving) => moving || k == 1 ? 1 : 2;
+
+    /// <summary>Whether every load case that keeps lane factors has the defaults <see cref="LaneFactor"/> gives for n lanes,
+    /// each 1.0 (L01, P17a, P17c, P17e).</summary>
+    bool LaneFactorsAsSaved(int n) => List("LoadCases").All(c => c.Field("LaneFactors") is not { } f || f.Items is null
+        || f.Items is { } items && items.Count == n && c.Field("NumLaneFactors")?.Number == n
+            && items.Select((r, k) => r.Items![0].Number == 0 && r.Items[1].Number == LaneFactor(k + 1, IsMovingCase(c)) && r.Items[2].Double == 1).All(x => x));
+
     /// <summary>The cable and tendon section lists sit, present or not, in the version block that holds the link
     /// properties: the cables' first, the tendons' second (C01 and D19011).</summary>
     Value SectionPlace(int which)
@@ -126,23 +140,29 @@ public sealed partial class SdbEdits
             }
         else
         {
-            // The second lane (P17a, 2026-12-16: CPM-LANE2 on frame 214 after CPM-LANE1): Magenta, and every load case got a
-            // second lane factor record (0, 2, 1.0), the multi-lane factor for two lanes loaded. A third lane, or a second
-            // after a first of another colour, was not in the saves.
-            if (lanes.Items.Count != 1 || lanes.Items[0].Field("Color")?.Number != 255) throw Refused($"lane {name} as the model's lane number {lanes.Items.Count + 1} (only the first and second lanes are in the saves, P17a)");
-            if (!LaneFactorsAreDefault(1)) throw Refused($"lane {name}: a load case's lane factors are not the defaults the saves show");
-            lane.Field("Color")!.Number = 16711935;
-            // The lane's own number, from 1, sits two fields from its end (P17a: 2 for CPM-LANE2, 1 for CPM-LANE1).
-            lane.Items![^2].Number = 2;
+            // The second lane (P17a, 2026-12-16: CPM-LANE2 on frame 214 after CPM-LANE1) was Magenta, and every load case got a
+            // second lane factor record (0, 2, 1.0). The third (P17e from P17c, 2026-12-16: CPM-LANE3 on frame 215) was Red
+            // again, and every case but a moving one got a third record (0, 2, 1.0); moving case CPM-MOVE got (0, 1, 1.0),
+            // its MultiLane factor 1 for three lanes loaded. A fourth lane's colour and records were in no save.
+            var n = lanes.Items.Count;
+            if (n > 2) throw Refused($"lane {name} as the model's lane number {n + 1} (the saves show the first three lanes only, L01, P17a, P17e)");
+            if (LaneColors[n - 1] != lanes.Items[n - 1].Field("Color")?.Number || n == 2 && LaneColors[0] != lanes.Items[0].Field("Color")?.Number)
+                throw Refused($"lane {name} after lanes of colours other than SAP2000's own (the saves show Red, Magenta, Red)");
+            var moving = List("LoadCases").Where(IsMovingCase).ToList();
+            if (n == 1 && moving.Count > 0) throw Refused($"lane {name} as the second lane while moving load case {moving[0].Field("Name")?.Text} is in the model (no save shows it)");
+            if (!LaneFactorsAsSaved(n)) throw Refused($"lane {name}: a load case's lane factors are not the defaults the saves show");
+            lane.Field("Color")!.Number = LaneColors[n];
+            // The lane's own number, from 1, sits two fields from its end (P17a: 2 for CPM-LANE2, 1 for CPM-LANE1; P17e 3).
+            lane.Items![^2].Number = n + 1;
             foreach (var c in List("LoadCases"))
             {
                 var factors = c.Field("LaneFactors");
                 if (factors?.Items is null) continue;
                 var f = Model.Layouts.ReadRecord(LaneFactorSeed, Model.Version);
-                f.Items![1].Number = 2;
+                f.Items![1].Number = LaneFactor(n + 1, IsMovingCase(c));
                 factors.Items.Add(f);
                 Count(factors);
-                c.Field("NumLaneFactors")!.Number = 2;
+                c.Field("NumLaneFactors")!.Number = n + 1;
             }
         }
         lanes.Items.Add(lane);
