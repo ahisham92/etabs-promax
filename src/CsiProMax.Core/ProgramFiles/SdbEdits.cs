@@ -1611,12 +1611,11 @@ public sealed partial class SdbEdits
         var cases = List("LoadCases");
         var c = cases.FirstOrDefault(v => v.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no load case {name}.");
         if (!Is(c, "ANALYSISCASEARRAY", 9)) throw Refused($"deleting case {name}, a {c.Class} of format {c.Format}");
-        // P17d (SAP2000 26.3, 2026-12-16: LoadCases.Delete CPM-MOVE on P17c) also set to 0 the first byte of a per-frame
-        // list on 1936 of the model's 2837 frames, a flag whose meaning and rule are not learnt yet. It is in the frame
-        // records themselves (the second list of booleans after the releases), not in the window's object list: P17a,
-        // P17c and P17e have it 1 on every frame, P17d keeps it on frames 0 to 857 and every 45th after (checked record by
-        // record, 2026-12-16).
-        if (IsMovingCase(c)) throw Refused($"deleting moving load case {name}: SAP2000 also changed a per-frame flag not learnt yet (P17d)");
+        // A moving load case (type 9) goes as any other (P17d, SAP2000 26.3, 2026-12-16: LoadCases.Delete CPM-MOVE on P17c).
+        // P17d also has a per-frame flag (the second list of booleans after the releases) at 0 on 1936 of the 2837 frames,
+        // but that is not the delete's: P18a, P17c opened and saved with no change, has the very same flags, which are the
+        // base pile model's (P01): a state SAP2000 keeps in a session and sets again on open, so the writer leaves
+        // them as the file has them (SdbP18MovingDeleteTests: P18a less CPM-MOVE is P17d byte for byte but the save log).
         var place = cases.IndexOf(c) + 1;
         if (root.Field("RunOptions")?.Items?[2] is { Number: var stiff } && stiff >> 16 != 0)
             throw Refused("deleting a load case while the analysis takes its stiffness from a case, whose place would move");
