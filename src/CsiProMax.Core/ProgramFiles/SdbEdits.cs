@@ -1152,6 +1152,21 @@ public sealed partial class SdbEdits
     /// x007: SLAB250 like SLAB200, 0.25 m; SAP2000 kept the material and every modifier of the copy). SAP2000 picks a
     /// colour of its own for a section given none, so the colour is asked for (a Windows BGR number).</summary>
     public void AddShellSection(string name, string like, double thickness, long color, string? material = null)
+        => AddShellSection(name, like, null, thickness, thickness, color, material);
+
+    /// <summary>SAP2000's code of each shell type in a SHELLSECTIONARRAY@1 record (its Type field) and its DrillDOF
+    /// (field 28), from SAP2000's P15a (pc-captures/sap-forms/P15, 2026-12-15: CPM-PLATE, CPM-STHK, CPM-MEMB, CPM-STHK2 made
+    /// by PropArea.SetShell_1 beside P01's Shell-Thin SLAB 350 MM). Plate-Thin is in no save, so it is left out.</summary>
+    public static readonly IReadOnlyDictionary<string, (int Code, int Drill)> ShellTypes = new Dictionary<string, (int, int)>
+    {
+        ["Shell-Thin"] = (4, 1), ["Shell-Thick"] = (1, 1), ["Membrane"] = (2, 1), ["Plate-Thick"] = (3, 0),
+    };
+
+    /// <summary>Adds a shell section after the last one, a copy of another of any learnt shell type given the new type
+    /// (null: the copy's own), membrane and bending thicknesses, colour and material, as PropArea.SetShell_1 does (P15a:
+    /// only Name, GUID and notes cleared, Material, Type, the two thicknesses, Color and DrillDOF differ from the copy). No
+    /// colour keeps the copy's.</summary>
+    public void AddShellSection(string name, string like, string? type, double thickness, double bendThick, long? color, string? material = null)
     {
         var shells = List("ShellSections");
         if (shells.Any(x => x.Field("Name")?.Text == name)) throw new InvalidDataException($"The model already has an area section {name}.");
@@ -1160,10 +1175,19 @@ public sealed partial class SdbEdits
         var copy = Fresh(template);
         SetText(copy.Field("Name")!, name);
         SetDouble(copy.Field("Thickness")!, thickness);
-        SetDouble(copy.Field("BendThick")!, thickness);
+        SetDouble(copy.Field("BendThick")!, bendThick);
+        if (type is not null)
+        {
+            var (code, drill) = ShellTypes.TryGetValue(type, out var t) ? t : throw Refused($"a {type} shell section (no SAP2000 26.3 save shows one made)");
+            if (code != template.Field("Type")!.Number && !ShellTypes.Values.Any(x => x.Code == template.Field("Type")!.Number && x.Drill == template.Items![28].Number))
+                throw Refused($"a {type} shell section like {like}, whose shell type code {template.Field("Type")!.Number} is not learnt");
+            copy.Field("Type")!.Number = code;
+            copy.Items![28].Number = drill;
+        }
         SetMaterialOf(copy, material);
         SetText(copy.Items![1], ""); // PropArea.SetShell_1 gives no GUID (D19011 Q11)
-        copy.Field("Color")!.Number = color;
+        SetText(copy.Field("Notes")!, ""); // nor notes (P15a)
+        if (color is { } c) copy.Field("Color")!.Number = c;
         shells.Add(copy);
         Recount("ShellSections");
     }
