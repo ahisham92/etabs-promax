@@ -1219,6 +1219,8 @@ public sealed partial class SdbEdits
         var control = template.Field("SolutionControl") is { Class: "SOLUTIONCONTROLARRAY", Format: 5, Items: [{ Kind: Kind.Raw } raw] } ? raw : throw NoTemplate("a modal case's solution control");
         if (BinaryPrimitives.ReadInt32LittleEndian(control.Bytes.AsSpan(8)) != 1) throw Refused($"a modal case like {like}, which is not an eigen case");
         if (minModes < 1 || maxModes < minModes) throw Refused($"{minModes} to {maxModes} modes");
+        // Each design limit state that lists every case takes an entry of 0 and 0 (P17a CPM-MOD); an empty list stays empty.
+        var states = LimitStateLists();
         var c = Fresh(template);
         SetText(c.Field("Name")!, name);
         SetText(c.Field("Name2")!, "");
@@ -1234,6 +1236,7 @@ public sealed partial class SdbEdits
         BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(CasePlace), cases.Count);
         cases.Add(c);
         Recount("LoadCases");
+        AddLimitStateEntries(states);
     }
 
     /// <summary>Adds a mass source after the last one, as SourceMass.SetMassSource does (x032: MSSRC2 from elements,

@@ -780,6 +780,15 @@ public static partial class SdbSave
             rows.RemoveAll(r => KeyOf(r) is { } k && k is "Frame" or "Area" && !known.Contains(k + "=" + r[k]) && !saved.Contains(k + "=" + r[k])
                 && r.Where(kv => kv.Key != k).All(kv => Value(kv.Value) is "0" || kv.Value.StartsWith("Program", StringComparison.OrdinalIgnoreCase)));
         }
+        // A new response spectrum case's entry in the first design limit state (SdbEdits.AddResponseSpectrumCase: 0 and 2,
+        // as P16a and P17a CPM-RSM hold it) shows in SAP2000's export as a row of that limit state (P17a: Steel Strength
+        // CPM-RSM). The Engine keeps no limit states, so the file's rows of a case it added are its own (define_load_case
+        // Response Spectrum on P01, every-option test 2026-12-16).
+        const string userData = "AUTO COMBINATION OPTION DATA 02 - USER DATA";
+        var wasCaseNames = (was.GetValueOrDefault("LOAD CASE DEFINITIONS") ?? []).Select(r => S(r, "Case")).ToHashSet(StringComparer.Ordinal);
+        foreach (var name in (o.GetValueOrDefault("LOAD CASE DEFINITIONS") ?? []).Where(r => S(r, "Type").Equals("LinRespSpec", StringComparison.OrdinalIgnoreCase) && !wasCaseNames.Contains(S(r, "Case"))).Select(r => S(r, "Case")).ToList())
+            if (!(o.GetValueOrDefault(userData) ?? []).Any(r => S(r, "LCName") == name) && (back.GetValueOrDefault(userData) ?? []).Where(r => S(r, "LCName") == name).ToList() is { Count: > 0 } entries)
+                (o.TryGetValue(userData, out var l) ? l : o[userData] = []).AddRange(entries);
         foreach (var (table, rows) in back)
         {
             foreach (var g in rows.Where(r => KeyOf(r) is { } k && !known.Contains(k + "=" + r[k])).GroupBy(r => KeyOf(r) + "=" + r[KeyOf(r)!]))
@@ -936,7 +945,10 @@ public static partial class SdbSave
     static bool TrapezoidBottom(string table, Dictionary<string, string> r, string key) =>
         key.Equals("t2b", StringComparison.OrdinalIgnoreCase) && S(r, "Shape") == "Trapezoidal" && table.Equals("FRAME SECTION PROPERTIES 01 - GENERAL", StringComparison.OrdinalIgnoreCase);
     /// <summary>A table's fields SAP2000 exports only on a row that uses them.</summary>
-    static readonly Dictionary<string, string[]> OnlyWhenUsed = new(StringComparer.OrdinalIgnoreCase) { ["MASS SOURCE"] = ["LoadPat", "Multiplier"] };
+    // A response spectrum or modal history case names its modal case in "Load Case Definitions" (P17a CPM-RSM
+    // ModalCase=CPM-MOD): a file with no such case has no ModalCase column, and dropping it lost the Engine's modal case
+    // (define_load_case Response Spectrum on P01 and D19011, every-option test 2026-12-16).
+    static readonly Dictionary<string, string[]> OnlyWhenUsed = new(StringComparer.OrdinalIgnoreCase) { ["MASS SOURCE"] = ["LoadPat", "Multiplier"], ["LOAD CASE DEFINITIONS"] = ["ModalCase"] };
 
     static bool Yes(Dictionary<string, string> r, string key) => S(r, key).Equals("Yes", StringComparison.OrdinalIgnoreCase);
     static string N(double v) => v.ToString("R", CultureInfo.InvariantCulture);

@@ -13,6 +13,7 @@ static class SdbP17CaseTests
         {
             yield return ("sdb cases: a hyperstatic case on a linear static case is P17a's CPM-HYP (CPM_SAP_P17)", () => Hyperstatic(p16, p17));
             yield return ("sdb cases: a hyperstatic case added and deleted gives the file back (P17b, CPM_SAP_P17)", () => AddDelete(p16));
+            yield return ("sdb cases: a modal case takes P17a's CPM-MOD limit state entries (CPM_SAP_P17)", () => ModalLimitStates(p16, p17));
         }
     }
 
@@ -58,5 +59,26 @@ static class SdbP17CaseTests
         e.AddHyperstaticCase("CPM-HYP", "CPM-PT8");
         try { e.DeleteLoadCase("CPM-PT8"); throw new Exception("deleting CPM-PT8 under CPM-HYP was not refused"); }
         catch (Exception x) when (x.Message.Contains("base case")) { }
+    }
+
+    /// <summary>P17a's CPM-MOD has an entry in each design limit state's case list, as every new case does (P17a's
+    /// lists hold 18 entries for its 18 cases): the writer's modal case added to P16b gives each list its entries up to
+    /// CPM-MOD as P17a's bytes hold them. P17a's vehicle is not read yet, so its bytes are searched.</summary>
+    static void ModalLimitStates(string p16, string p17)
+    {
+        var m = ProgramModel.Open(ProgramFile.Read(Path.Combine(p16, "P16b", "P16b.sdb")));
+        new SdbEdits(m).AddModalCase("CPM-MOD", "MODAL", 12, 1);
+        var mine = ProgramModel.Open(ProgramFile.Read(m.Write())).Section(1);
+        var cases = mine.Field("LoadCases")!.Items!.Count;
+        var sap = ProgramFile.Read(Path.Combine(p17, "P17a", "P17a.sdb")).Data;
+        var states = mine.Field("ComboOptions")!.Items![0].Field("LimitStates")!.Items!;
+        if (states.Count == 0) throw new Exception("P16b has no design limit states");
+        foreach (var (state, i) in states.Select((x, i) => (x, i)))
+        {
+            var list = state.Field("CaseSelection")!.Items!;
+            if (list.Count != cases || list[^1] is not { Items: [{ Number: 0 }, { Number: 0 }] }) throw new Exception($"limit state {i + 1}: {list.Count} entries for {cases} cases, last not 0 and 0");
+            var run = list.SelectMany(Bytes).ToArray();
+            if (sap.AsSpan().IndexOf(run) < 0) throw new Exception($"limit state {i + 1}'s entries up to CPM-MOD are not in P17a: {Convert.ToHexString(run)}");
+        }
     }
 }
