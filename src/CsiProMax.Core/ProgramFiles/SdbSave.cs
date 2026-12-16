@@ -351,7 +351,11 @@ public static partial class SdbSave
         foreach (var row in rows)
         {
             var name = S(row, "SectionName");
-            if (DefineTables.Rebar(opened, name) is not { } a || DefineTables.Rebar(target, name) is not { } b) continue;
+            if (DefineTables.Rebar(target, name) is not { } b) continue;
+            // A circular concrete section opens with no rebar line in the Engine's model (S2kReader makes one only for a
+            // rectangle), so the file's own row is what it had: define_frame_rebar on D19011's C1300D, 2026-12-16.
+            var a = DefineTables.Rebar(opened, name) ?? (Circular(row) ? new Dictionary<string, string>(StringComparer.Ordinal) { ["TYPE"] = "Column" } : null);
+            if (a is null) continue;
             if (a.GetValueOrDefault("TYPE") != "Column" || b.GetValueOrDefault("TYPE") != "Column") continue;
             foreach (var key in b.Keys.Union(a.Keys))
             {
@@ -372,11 +376,15 @@ public static partial class SdbSave
                     case "CONFINEBARAREA" when Size() is { } c: row["BarSizeC"] = c; break;
                     case "PATTERN" when System.Text.RegularExpressions.Regex.Match(v, @"^R-(\d+)-(\d+)$") is { Success: true } m && row.ContainsKey("NumBars3Dir"):
                         row["NumBars3Dir"] = m.Groups[1].Value; row["NumBars2Dir"] = m.Groups[2].Value; break;
+                    case "PATTERN" when System.Text.RegularExpressions.Regex.Match(v, @"^C-(\d+)$") is { Success: true } m && row.ContainsKey("NumBarsCirc"):
+                        row["NumBarsCirc"] = m.Groups[1].Value; break;
                     default: row["Engine " + key] = v; break; // no SAP2000 field: named by the comparison
                 }
             }
         }
     }
+
+    static bool Circular(Dictionary<string, string> row) => S(row, "ReinfConfig").Equals("Circular", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>A section's rebar the Engine changed that has no row of SAP2000's concrete column table to go on (a beam,
     /// or a section the file keeps no column rebar for), named instead of lost: define_frame_rebar on D19011's
@@ -390,7 +398,8 @@ public static partial class SdbSave
         foreach (var fs in target.FrameSections)
         {
             if (DefineTables.Rebar(target, fs.Name) is not { } b || !opened.FrameSections.Exists(x => x.Name == fs.Name)) continue;
-            var a = DefineTables.Rebar(opened, fs.Name);
+            var circular = (now.GetValueOrDefault(ConcreteColumn) ?? []).Find(r => S(r, "SectionName") == fs.Name) is { } crow && Circular(crow);
+            var a = DefineTables.Rebar(opened, fs.Name) ?? (circular ? new Dictionary<string, string>(StringComparer.Ordinal) { ["TYPE"] = "Column" } : null);
             var changed = b.Keys.Where(k => b[k] != a?.GetValueOrDefault(k)).ToList();
             if (changed.Count == 0) continue;
             if (columns.Contains(fs.Name) && a?.GetValueOrDefault("TYPE") == "Column" && b.GetValueOrDefault("TYPE") == "Column") continue;
@@ -2441,6 +2450,18 @@ public static partial class SdbSave
             {
                 if (!a.TryGetValue(name, out var old) || Row(old) == Row(r) || r.Keys.Any(k => k.StartsWith("Engine ", StringComparison.Ordinal))) continue;
                 Handled(ConcreteColumn, old); Handled(ConcreteColumn, r);
+                // A circular column with ties, as PropFrame.SetRebarColumn saved it in P21b (pc-captures/sap-forms/P21,
+                // 2026-12-16): its bar count, cover, bar and tie sizes, tie spacing and the check/design switch
+                // (define_frame_rebar on D19011's C1300D, a 1.3 m circle).
+                if (S(r, "ReinfConfig").Equals("Circular", StringComparison.OrdinalIgnoreCase) && S(r, "LatReinf").Equals("Ties", StringComparison.OrdinalIgnoreCase))
+                {
+                    // A circle has no bars along 2 and 3 nor tie legs (SdbModel reads none): a change to them is named, not lost.
+                    if (new[] { "NumBars3Dir", "NumBars2Dir", "NumCBars2", "NumCBars3" }.FirstOrDefault(r.ContainsKey) is { } rectOnly) { No($"column rebar of {name}: {rectOnly} on a circular column"); continue; }
+                    var (cl, cc, ccover, cn, csl, csc, csp, cdesign) = (S(r, "RebarMatL"), S(r, "RebarMatC"), D(r, "Cover"), (long)D(r, "NumBarsCirc"), S(r, "BarSizeL"), S(r, "BarSizeC"), D(r, "SpacingC"),
+                        S(r, "ReinfType").Equals("Design", StringComparison.OrdinalIgnoreCase));
+                    Do($"section {name}: circular column rebar cover {N(ccover)}, {cn} {csl}, {csc} at {N(csp)}", e => e.SetCircularColumnRebar(name, cl, cc, ccover, cn, csl, csc, csp, cdesign));
+                    continue;
+                }
                 if (!S(r, "ReinfConfig").Equals("Rectangular", StringComparison.OrdinalIgnoreCase) || !S(r, "LatReinf").Equals("Ties", StringComparison.OrdinalIgnoreCase)) { No($"column rebar of {name} ({S(r, "ReinfConfig")}, {S(r, "LatReinf")})"); continue; }
                 var (ml, mc, cover, b3, b2, sl, sc, sp, l2, l3, design) = (S(r, "RebarMatL"), S(r, "RebarMatC"), D(r, "Cover"), (long)D(r, "NumBars3Dir"), (long)D(r, "NumBars2Dir"),
                     S(r, "BarSizeL"), S(r, "BarSizeC"), D(r, "SpacingC"), (long)D(r, "NumCBars2"), (long)D(r, "NumCBars3"), S(r, "ReinfType").Equals("Design", StringComparison.OrdinalIgnoreCase));
