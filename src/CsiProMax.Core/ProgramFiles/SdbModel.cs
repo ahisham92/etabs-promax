@@ -211,6 +211,7 @@ public static class SdbModel
             Materials();
             RebarSizes();
             Links();
+            FdLinks();
             FrameSections();
             Joists();
             AreaSections();
@@ -872,6 +873,26 @@ public static class SdbModel
                 Add(r, "RebarID", b.Field("Name")!.Text, $"RebarSizes[{i}].Name");
                 Add(r, "Area", N(b.Field("Area")!.Double), $"RebarSizes[{i}].Area");
                 Add(r, "Diameter", N(b.Field("Diameter")!.Double), $"RebarSizes[{i}].Diameter");
+            }
+        }
+
+        // Frequency dependent link properties (NLLINKFDPROPARRAY@1, P1 CPM-FD1, pc-captures/tonight 2026-12-14): SAP2000's
+        // .$2k gives one "01 - General" row each, its name, colour, GUID and notes. Only a link with the window's defaults
+        // (no frequency points) is read; any other is left out and named, as its points are not learnt yet.
+        void FdLinks()
+        {
+            var links = model.Field("FDLinkProperties")?.Items ?? [];
+            for (var i = 0; i < links.Count; i++)
+            {
+                var l = links[i];
+                var name = l.Field("Name")!.Text;
+                if (!SdbEdits.IsDefaultFdLink(l)) { notes.Add($"Frequency dependent link property {name} has frequency points; they are not learnt yet, so it is left out."); continue; }
+                var from = $"FDLinkProperties[{i}]";
+                var g = Row("LINK FREQUENCY DEPENDENT PROPERTIES 01 - GENERAL");
+                Add(g, "Link", name, from + ".Name");
+                Add(g, "Color", Color($"Frequency dependent link {name}", l.Field("Color")!.Number), from + ".Color");
+                if (l.Field("Guid")!.Text is { Length: > 0 } guid) Add(g, "GUID", guid, from + ".Guid");
+                if (l.Field("Notes")!.Text is { Length: > 0 } note) Add(g, "Notes", note, from + ".Notes");
             }
         }
 
