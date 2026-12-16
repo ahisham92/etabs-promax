@@ -1003,7 +1003,21 @@ public static partial class SdbSave
             Handled("LOAD PATTERN DEFINITIONS", r);
             var type = S(r, "DesignType");
             var self = S(r, "SelfWtMult");
-            var like = wasPatterns.Values.FirstOrDefault(p => S(p, "DesignType").Equals(type, StringComparison.OrdinalIgnoreCase) && S(p, "SelfWtMult") == self && !p.ContainsKey("AutoLoad"))
+            // A Prestress pattern is written as SAP2000's table import adds one: the pattern alone, no case (P15f,
+            // SdbEdits.AddPrestressPattern). The case the Engine brings with it is refused by name: no save has shown the
+            // case SAP2000 makes with a new Prestress pattern (D19011's PT1 case is an old one, its history unknown).
+            if (type.Equals("Prestress", StringComparison.OrdinalIgnoreCase) && !r.ContainsKey("AutoLoad"))
+            {
+                if (ByKey(now, "LOAD CASE DEFINITIONS", "Case").ContainsKey(name))
+                {
+                    No($"load case {name} of the new Prestress pattern {name} (SAP2000's table import adds a Prestress pattern with no case, P15f; no save has shown the case SAP2000 makes with one)");
+                    continue;
+                }
+                owned.Add(("LoadPat", name));
+                Do($"add load pattern {name} ({type})", e => e.AddPrestressPattern(name, D(r, "SelfWtMult")));
+                continue;
+            }
+            var like =wasPatterns.Values.FirstOrDefault(p => S(p, "DesignType").Equals(type, StringComparison.OrdinalIgnoreCase) && S(p, "SelfWtMult") == self && !p.ContainsKey("AutoLoad"))
                 ?? wasPatterns.Values.FirstOrDefault(p => S(p, "DesignType").Equals(type, StringComparison.OrdinalIgnoreCase) && !p.ContainsKey("AutoLoad"))
                 ?? wasPatterns.Values.FirstOrDefault(p => S(p, "SelfWtMult") == self && !p.ContainsKey("AutoLoad") && S(p, "DesignType") is "Live" or "Other");
             // A Quake or Wind pattern with no auto lateral load (AutoLoad=None in SAP2000's own export) is written like a

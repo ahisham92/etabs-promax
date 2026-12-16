@@ -3784,6 +3784,34 @@ public sealed partial class SdbEdits
         Recount("LoadCases");
     }
 
+    /// <summary>Adds a Prestress load pattern (design type 34) as SAP2000 26.3's table import adds one (P15f: CPM-PT1,
+    /// Prestress, self weight 0, on the pile model, pc-captures/sap-forms/P15, 2026-12-15): after the last pattern, with
+    /// its own place, no notes, field 14 = 0 and field 15 = -1, and no load case (the import made none). Copied from any
+    /// pattern with no auto load whose other fields are the ones P15f's record has.</summary>
+    public void AddPrestressPattern(string name, double selfWeight)
+    {
+        Unlocked();
+        var patterns = List("LoadPatterns");
+        if (patterns.Any(p => p.Field("Name")?.Text == name)) throw Refused($"a second load pattern named {name}");
+        if (List("LoadCases").Any(c => c.Field("Name")?.Text == name)) throw Refused($"a load pattern named {name}, which a load case is named already");
+        static bool Plain(Value p) => Is(p, "LOADPATTERNARRAY", 3) && p.Items is { Count: 20 } f
+            && Enumerable.Range(4, 7).Append(13).All(k => f[k].Kind == Kind.Double && f[k].Bytes.Length == 8 && f[k].Bytes.All(b => b == 0))
+            && f[11] is { Kind: Kind.Byte, Number: 0 } && f[12].Kind == Kind.Double && f[14].Kind == Kind.Int32 && f[15].Kind == Kind.Int32
+            && f[16] is { Kind: Kind.Int32, Number: 0 } && f[17] is { Kind: Kind.Int32, Number: 1 } && f[18] is { Kind: Kind.Byte, Number: 0 } && f[19].Kind == Kind.Int32;
+        var template = patterns.FirstOrDefault(p => Plain(p) && p.Field("DesignType")?.Number == 34) ?? patterns.FirstOrDefault(Plain)
+            ?? throw NoTemplate("a load pattern with no auto load, as P15f's Prestress pattern is");
+        var pattern = Fresh(template);
+        SetText(pattern.Field("Name")!, name);
+        if (pattern.Field("Notes") is { } notes) SetText(notes, "");
+        pattern.Field("DesignType")!.Number = 34;
+        BinaryPrimitives.WriteDoubleLittleEndian(pattern.Items![12].Bytes, selfWeight);
+        pattern.Items[14].Number = 0;
+        pattern.Items[15].Number = -1;
+        pattern.Items[PatternPlace].Number = patterns.Count;
+        patterns.Add(pattern);
+        Recount("LoadPatterns");
+    }
+
     /// <summary>What SAP2000 26.3 writes for the new case of a Quake or Wind pattern beyond the copy (sap-cmd C02 to C05):
     /// field 5 is 1 and byte 238 of its solution control 0 (D19011's cases have 0 and 1 there, the pile's already 1 and 0).</summary>
     static void NewLateralCase(Value loadCase)
