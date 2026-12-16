@@ -622,9 +622,11 @@ public static partial class SdbSave
             var rows = new List<Dictionary<string, string>>();
             foreach (var c in defRows.Where(r => S(r, "Type").Equals("LinMoving", StringComparison.OrdinalIgnoreCase)).Select(r => S(r, "Case")))
             {
+                // A case the file has keeps its factors; a lane added after it gives it a factor of 1 for one more lane
+                // loaded (P17e, 2026-12-16: CPM-MOVE got 3 -> 1 with CPM-LANE3).
                 var had = fileFactors.Where(r => S(r, "Case") == c).ToList();
-                rows.AddRange(had.Count > 0 ? had.Select(r => new Dictionary<string, string>(r, StringComparer.OrdinalIgnoreCase))
-                    : Enumerable.Range(1, laneCount).Select(k => new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["Case"] = c, ["NumberLanes"] = k.ToString(CultureInfo.InvariantCulture), ["ScaleFactor"] = "1" }));
+                rows.AddRange(had.Select(r => new Dictionary<string, string>(r, StringComparer.OrdinalIgnoreCase)));
+                rows.AddRange(Enumerable.Range(had.Count + 1, Math.Max(0, laneCount - had.Count)).Select(k => new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["Case"] = c, ["NumberLanes"] = k.ToString(CultureInfo.InvariantCulture), ["ScaleFactor"] = "1" }));
             }
             engine["CASE - MOVING LOAD 3 - MULTILANE FACTORS"] = rows;
         }

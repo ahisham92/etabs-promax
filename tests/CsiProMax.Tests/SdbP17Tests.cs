@@ -14,6 +14,8 @@ static class SdbP17Tests
             yield return ("sdb lanes: P17c, P17e and P17f open with their moving load cases' lane assignments as SAP2000 26.3 saved them (CPM_SAP_P17)", () => MovingCasesOpen(p17));
         if (File.Exists(Path.Combine(p17, "P17f", "P17f.sdb")))
             yield return ("sdb lanes: a moving load case taken off P17c, P17e or P17f and added again by SdbEdits.AddMovingCase is SAP2000's model data byte for byte (CPM_SAP_P17)", () => MovingCaseAdded(p17));
+        if (File.Exists(Path.Combine(p17, "P17e", "P17e.sdb")) && File.Exists(Path.Combine(p17, "P17c", "P17c.sdb")))
+            yield return ("sdb lanes: a third lane and moving case CPM-MV3 added to P17c are P17e's model data byte for byte, and a fourth lane is refused (CPM_SAP_P17)", () => ThirdLane(p17));
         if (Environment.GetEnvironmentVariable("CPM_SAP_P16") is { Length: > 0 } p16 && File.Exists(Path.Combine(p16, "P16b", "P16b.sdb")))
             yield return ("sdb lanes: two lanes and vehicle class CPM-CLASS added to P16b are P17a's lanes, lane factors and classes byte for byte (CPM_SAP_P17, CPM_SAP_P16)", () => LanesAndClass(p16, p17));
     }
@@ -108,6 +110,40 @@ static class SdbP17Tests
             Same($"{stage} case {name}", mine, sap);
             if (!ProgramFile.Read(m.Write()).Data.AsSpan().SequenceEqual(file.Data)) throw new Exception($"{stage}: with {name} added, the model data is not SAP2000's byte for byte");
         }
+    }
+
+    /// <summary>P17e is P17c with lane CPM-LANE3 on frame 215 (width 3, offset 0) and moving case CPM-MV3 (CPM-CLASS x 1.5
+    /// on the three lanes, 2 to 3 loaded) added (its log.txt): the third lane is Red, number 3, and gives every case but a
+    /// moving one a lane factor (0, 2, 1.0), moving case CPM-MOVE (0, 1, 1.0). The writer must give P17e back byte for
+    /// byte (CPM-MV3's GUID set to SAP2000's); a fourth lane was in no save and is refused.</summary>
+    static void ThirdLane(string p17)
+    {
+        var sapFile = ProgramFile.Read(Path.Combine(p17, "P17e", "P17e.sdb"));
+        var sap = ProgramModel.Open(sapFile);
+        var m = ProgramModel.Open(ProgramFile.Read(Path.Combine(p17, "P17c", "P17c.sdb")));
+        var e = new SdbEdits(m);
+        e.AddLane("CPM-LANE3", ["215"], 0, 3);
+        e.AddMovingCase("CPM-MV3", "CPM-CLASS", 1.5, 2, 3, ["CPM-LANE1", "CPM-LANE2", "CPM-LANE3"]);
+        var (cases, sapCases) = (m.Section(1).Field("LoadCases")!.Items!, sap.Section(1).Field("LoadCases")!.Items!);
+        cases[^1].Field("Guid")!.Bytes = (byte[])sapCases[^1].Field("Guid")!.Bytes.Clone();
+        // Every case saved in an earlier session has run state 10002 in its run record (P17a to P17f: each new case 0, the
+        // same case 10002 in the next save, as the PC script unlocked the model): CPM-MOVE, new in P17c, is 10002 in P17e.
+        // That is SAP2000's unlock on opening, not the lane, so it is set here as the unlock set it.
+        var (run, sapRun) = (cases.First(c => c.Field("Name")!.Text == "CPM-MOVE").Field("HystereticDamping")!.Items![0], sapCases.First(c => c.Field("Name")!.Text == "CPM-MOVE").Field("HystereticDamping")!.Items![0]);
+        var changed = Enumerable.Range(0, run.Bytes.Length).Where(k => run.Bytes[k] != sapRun.Bytes[k]).ToList();
+        if (changed.Count == 0 || changed[^1] - changed[0] > 1 || BitConverter.ToInt32(sapRun.Bytes, changed[0]) != 10002 || BitConverter.ToInt32(run.Bytes, changed[0]) != 0)
+            throw new Exception($"CPM-MOVE's run record differs from P17e's at {string.Join(",", changed)}, not in its run state alone");
+        run.Bytes = (byte[])sapRun.Bytes.Clone();
+        var mine = ProgramModel.Open(ProgramFile.Read(m.Write()));
+        Same("Lanes", Misc(mine, "Lanes"), Misc(sap, "Lanes"));
+        Factors(mine, sap);
+        // The rest of the model data, all but the window layout and save log a save session writes, is P17e's byte for byte.
+        var (my, theirs) = (mine.Section(1).Items!, sap.Section(1).Items!);
+        if (my.Count != theirs.Count) throw new Exception($"{my.Count} parts, P17e {theirs.Count}");
+        var differ = my.Select((v, i) => (v, i)).Where(q => q.v.Name is not ("Windows" or "SaveLog") && !Bytes(q.v).AsSpan().SequenceEqual(Bytes(theirs[q.i]))).Select(q => q.v.Name ?? q.i.ToString()).ToList();
+        if (differ.Count > 0) throw new Exception("P17c with CPM-LANE3 and CPM-MV3 added differs from P17e in " + string.Join(", ", differ));
+        try { e.AddLane("CPM-LANE4", ["216"], 0, 3); throw new Exception("a fourth lane was not refused"); }
+        catch (Exception x) when (x.Message.Contains("lane number 4")) { }
     }
 
     static void LaneDelete(string p17)
