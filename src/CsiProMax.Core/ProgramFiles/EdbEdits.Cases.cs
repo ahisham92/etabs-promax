@@ -246,7 +246,11 @@ public sealed partial class EdbEdits
         c[CaseInitial].Number = 0;
         c[10].Number = at + 1;
         c[46].Field("CaseKind")!.Number = HyperstaticCaseKind;
-        cases[at].Field("RunState")!.Number = 10002;
+        // SAFE 20.1 keeps Springs as 0 in field 16 (ETABS 23.2: 1): its API save case-hyper.FDB, read by its own Load Case
+        // Definitions - Hyperstatic table as Springs (Ehab, issue 784, 2026-12-15).
+        // SAFE 20.1 left its base case's RunState at 0 there.
+        if (IsSafe20) c[16].Bytes = new byte[8];
+        else cases[at].Field("RunState")!.Number = 10002;
         Changed();
     }
 
