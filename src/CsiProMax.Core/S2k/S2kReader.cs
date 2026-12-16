@@ -765,7 +765,8 @@ public static partial class S2kReader
         var directHistoryLoads = By(use("CASE - DIRECT HISTORY 2 - LOAD ASSIGNMENTS"));
         var buckling = By(use("CASE - BUCKLING 1 - GENERAL"));
         var bucklingLoads = By(use("CASE - BUCKLING 2 - LOAD ASSIGNMENTS"));
-        static string Dir(string u) => u.ToUpperInvariant() switch { "U1" or "UX" => "U1", "U2" or "UY" => "U2", _ => "U3" };
+        // SAP2000 26.3 names a direct history's acceleration "Accel U1" (P16a CPM-THL export).
+        static string Dir(string u) => u.ToUpperInvariant().Replace("ACCEL ", "") switch { "U1" or "UX" => "U1", "U2" or "UY" => "U2", _ => "U3" };
         static List<CaseLoad> Patterns(IEnumerable<Dictionary<string, string>> rows) => rows
             .Where(r => S(r, "LoadType", "Load pattern").StartsWith("Load", StringComparison.OrdinalIgnoreCase))
             .Select(r => new CaseLoad("pattern", S(r, "LoadName"), D(r, "LoadSF", 1), S(r, "Function") is { Length: > 0 } f ? f : null, 0, D(r, "ArrivalTime"))).ToList();
