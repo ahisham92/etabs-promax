@@ -2,9 +2,9 @@ using CsiProMax.Model;
 using CsiProMax.ProgramFiles;
 
 /// <summary>
-/// Punching shear overwrites into the .EDB (set_punching_overwrite, tonight's checklist 2026-12-14): no save of ETABS 23.2
-/// shows the joint's punching record with an overwrite set (ETABS 23.2 Plus cannot set Edge, User or Studs; Ehab's
-/// ETABS 20.0.0 saves U2a-U2c hold PunchResult@1, not 23.2's PunchResult@3), so the save plan refuses the lines by name.
+/// Punching shear overwrites into the .EDB (set_punching_overwrite, tonight's checklist 2026-12-14): written into the
+/// joint's record as ETABS 23.2 Ultimate saved them (punching-ultimate P0-P8 and FS26 of pc-captures/tonight,
+/// EdbEdits.Punching.cs), read back as ETABS's own .e2k lines, and what no save shows refused by name.
 /// </summary>
 static class EdbPunchingTests
 {
@@ -12,33 +12,66 @@ static class EdbPunchingTests
 
     public static IEnumerable<(string, Action)> All()
     {
-        // The exact line the Engine wrote on the run copy (CHECKLIST.tsv, 2026-12-14).
-        yield return ("edb save punching: an overwrite line is refused by name, with its point and story", () =>
+        // CI: what the plan writes for each of the Engine's words, and what it refuses.
+        yield return ("edb save punching: the Engine's words as the writer sets them, and what no save shows refused", () =>
         {
-            var r = EdbSave.PunchingRefusal("only in the Engine: PUNCHINGSHEAROVERWRITES \"91\" \"CPM-Roof\" CHECK \"Program Determined\" LOCTYPE \"Edge\" PERIMETER \"User Perimeter\" EFFDEPTH \"Auto\" REINFTYPE \"Stud Rails\" REINFPAT \"Radial\" REINFFY 420 REINFDIA 10 REINFSPCG 80");
-            Check(r is not null && r.StartsWith("the punching shear overwrite at point 91 on CPM-Roof (CHECK", StringComparison.Ordinal) && r.Contains("LOCTYPE \"Edge\"") && r.Contains("ETABS 23.2"), r ?? "null");
-            var p = EdbSave.PunchingRefusal("only in the Engine: PUNCHINGSHEARPERIMETER \"91\" \"CPM-Roof\" POINTNUM 1 X -300 Y -300 RADIUS 0");
-            Check(p is not null && p.StartsWith("the user punching perimeter at point 91 on CPM-Roof", StringComparison.Ordinal), p ?? "null");
-            Check(EdbSave.PunchingRefusal("only in the Engine: FRAMESECTION \"A\"") is null, "another line taken as punching");
-            Check(EdbSave.PunchingRefusal("only in the file: PUNCHINGSHEAROVERWRITES \"91\" \"CPM-Roof\"") is null, "a file's line taken as the Engine's");
+            Check(EdbSave.PunchingOf(new SlabDefs.Punching("1", "S", "No", "Edge 2"), out var e) is null && e.Check == 1 && e.Location == 3 && e.Reinforcement == 0, "No, Edge 2");
+            Check(EdbSave.PunchingOf(new SlabDefs.Punching("1", "S", "Program Determined", "Corner 1", null, "Stud Rails", "Radial", 420, 12, 100), out e) is null
+                && e.Check == 0 && e.Location == 6 && e.Reinforcement == 2 && e.Pattern == 1 && e.Fy == 420 && e.Spacing == 100, "studs, Corner 1");
+            Check(EdbSave.PunchingOf(new SlabDefs.Punching("1", "S", Location: "Interior", Reinforcement: "Rebar Ties", Pattern: "Orthogonal", Fy: 1, Diameter: 1, Spacing: 1), out e) is null && e.Location == 1 && e.Reinforcement == 1 && e.Pattern == 0, "ties");
+            Check(EdbSave.PunchingOf(new SlabDefs.Punching("1", "S", Perimeter: [[-400, -400, 0], [400, -400, 0], [400, 400, 0]]), out e) is null && e.Perimeter!.Count == 3 && e.Perimeter[1] == (400, -400), "user perimeter");
+            Check(EdbSave.PunchingOf(new SlabDefs.Punching("1", "S", "Yes"), out _) is { } yes && yes.Contains("CHECK \"Yes\""), "Yes refused");
+            Check(EdbSave.PunchingOf(new SlabDefs.Punching("1", "S", Location: "Edge"), out _) is { } edge && edge.Contains("Edge 1 to 4"), "bare Edge refused");
+            Check(EdbSave.PunchingOf(new SlabDefs.Punching("1", "S", Perimeter: [[-1, -1, 0.1], [1, -1, 0], [1, 1, 0]]), out _) is { } round && round.Contains("rounded"), "radius refused");
         });
 
-        // On 00-base (the small model of tonight's captures), when it is on this machine: the save refuses with that reason.
+        // The saves themselves, where they are on this machine: each reads back as ETABS's own .e2k line.
+        const string pu = "/mnt/project-files/pc-captures/tonight/punching-ultimate/";
+        const string fs = "/mnt/project-files/pc-captures/tonight/results/FINALSAVES/FS26/FS26.EDB";
+        if (File.Exists(pu + "P8.EDB") && File.Exists(fs))
+            yield return ("edb save punching: P8 and FS26 read back as ETABS 23.2's own lines", () =>
+            {
+                // Every punching line of ETABS's own .e2k of P8 (a user perimeter) and U1 (Edge 1, Corner 2, stud rails,
+                // rebar ties, a user depth), and FS26's three locations.
+                foreach (var save in new[] { pu + "P8", "/mnt/project-files/pc-captures/tonight/results/U1/U1" })
+                {
+                    if (!File.Exists(save + ".EDB")) continue;
+                    var ours = EdbModel.E2k(ProgramFile.Read(save + ".EDB")).Split('\n').Select(Normal).ToHashSet();
+                    foreach (var line in File.ReadAllLines(save + ".e2k").Where(l => l.TrimStart().StartsWith("PUNCHING", StringComparison.Ordinal)))
+                        Check(ours.Contains(Normal(line)), Path.GetFileName(save) + " has not " + line);
+                }
+                var fs26 = EdbModel.E2k(ProgramFile.Read(fs)).Split('\n').Select(Normal).ToList();
+                foreach (var loc in new[] { "Edge 2", "Corner 1", "Interior" })
+                    Check(fs26.Any(l => l.StartsWith("PUNCHINGSHEAROVERWRITES", StringComparison.Ordinal) && l.Contains($"LOCTYPE \"{loc}\"")), "FS26 " + loc);
+            });
+
+        // On 00-base (the small model of tonight's captures), when it is on this machine: written and read back.
         const string small = "/tmp/models/etabs-small-00-base.EDB";
         if (File.Exists(small))
-            yield return ("edb save punching: set_punching_overwrite on 00-base is refused by name", () =>
+            yield return ("edb save punching: set_punching_overwrite on 00-base is written and read back", () =>
             {
                 var model = EdbSave.Open(small);
                 var story = model.Stories[^1].Name;
                 var point = model.Points[0].Name;
-                SlabDefs.SetPunching(model, new SlabDefs.Punching(point, story, Location: "Edge", Perimeter: [[-300, -300], [300, -300], [300, 300], [-300, 300]], Reinforcement: "Stud Rails", Fy: 420, Diameter: 10, Spacing: 80));
-                var output = Path.Combine(Path.GetTempPath(), "cpm-punching-refused.EDB");
+                SlabDefs.SetPunching(model, new SlabDefs.Punching(point, story, "No", "Corner 3", [[-300, -300], [300, -300], [300, 300], [-300, 300]], "Stud Rails", "Radial", 420, 10, 80));
+                var output = Path.Combine(Path.GetTempPath(), "cpm-punching.EDB");
                 var r = EdbSave.Save(small, model, output);
+                Check(r.Written, string.Join(" | ", r.Refused));
+                var back = EdbSave.Open(output);
+                var list = SlabDefs.PunchingList(back);
+                Check(list.Count == 1 && list[0].Location == "Corner 3" && list[0].Check == "No" && list[0].Perimeter!.Count == 4 && list[0].Reinforcement == "Stud Rails" && list[0].Fy == 420, "read back");
+                // Taken away again: the joint back at the defaults.
+                SlabDefs.DeletePunching(back, point, story);
+                var r2 = EdbSave.Save(output, back, output);
+                Check(r2.Written && SlabDefs.PunchingList(EdbSave.Open(output)).Count == 0, string.Join(" | ", r2.Refused));
+                // CHECK "Yes" stays refused by name.
+                var yes = EdbSave.Open(small);
+                SlabDefs.SetPunching(yes, new SlabDefs.Punching(point, story, "Yes"));
+                var r3 = EdbSave.Save(small, yes, output);
                 File.Delete(output);
-                Check(!r.Written, "written");
-                Check(r.Refused.Any(x => x.StartsWith($"the punching shear overwrite at point {point} on {story}", StringComparison.Ordinal))
-                    && r.Refused.Any(x => x.StartsWith($"the user punching perimeter at point {point}", StringComparison.Ordinal))
-                    && !r.Refused.Any(x => x.Contains("PUNCHING") && x.Contains("is not written into the .EDB yet")), string.Join(" | ", r.Refused));
+                Check(!r3.Written && r3.Refused.Any(x => x.Contains("CHECK \"Yes\"")), string.Join(" | ", r3.Refused));
             });
     }
+
+    static string Normal(string line) => string.Join(" ", CsiProMax.E2k.E2kText.Tokenize(line));
 }

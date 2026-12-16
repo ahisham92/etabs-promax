@@ -1,44 +1,81 @@
 using CsiProMax.E2k;
+using CsiProMax.Model;
 
 namespace CsiProMax.ProgramFiles;
 
 /// <summary>
-/// Punching shear overwrites (set_punching_overwrite; tonight's checklist 2026-12-14, 00-base and run copy: refused as
-/// "the Engine's line PUNCHINGSHEAROVERWRITES ... LOCTYPE "Edge" PERIMETER ... is not written into the .EDB yet").
-/// ETABS keeps a point's overwrites in the joint's PunchResults record (Joint@8 field 51). What was learnt, and why the
-/// line stays refused by name:
-/// - ETABS 23.2 Plus cannot set Location Edge, a user perimeter or stud rails: its table refuses the words and Plus has no
-///   slab design form (E1 log, pc-captures/tonight). E1's only punching row is the defaults, which the .e2k does not hold.
-/// - Ehab's ETABS 20.0.0 Ultimate saves (U2a Edge 1, U2b a four-point perimeter, U2c orthogonal stud rails; point 23,
-///   2026-12-14) show where ETABS 20 keeps them: PunchResult@1 field 197 (location), 201 (user perimeter) and 205 (its
-///   PunchPerimeter), 206's PunchOpenings field 11 (rebar type) and PunchResults field 42 (stud spacing). ETABS 23.2
-///   writes PunchResult@3, another format (its PunchPerimeter is field 0, not 205, and it has 280 fields), so those
-///   places are not ETABS 23.2's, and no 23.2 save shows the record with an overwrite set.
-/// - ETABS 23.2 Ultimate's save U1 (a copy of F1, overwrites set through the table; pc-captures/tonight, 2026-12-14) shows
-///   ETABS 23.2's places, all in the joint's PunchResults (Joint@8 field 51) and its PunchResult@3 at field 34:
-///   location PunchResult@3 field 270 (Auto 0, Edge 1 is 2, Corner 2 is 7, so Interior 1, Edge 1..4 2..5, Corner 1..4
-///   6..9 by the form's order); reinforcement PunchOpenings@1 (field 279) field 11 (None 0, Rebar Ties 1, Stud Rails 2),
-///   its fy and bar diameter PunchOpenings 19 and 20 and its spacing PunchResults 42 (defaults 345, 10, 75 N-mm, already
-///   in every joint); effective depth User: PunchPerimeter@1 (field 278) byte 15 set to 1 and bytes 16..23 the depth as
-///   a double. EdbPunchDiscover (tests) pins this map. The writer and the reader of these lines are still to be built on
-///   it, so the lines stay refused until then; U1 does not show a specified perimeter, support/load size, openings or
-///   the pattern's own field, so those stay refused when the writer comes.
+/// Punching shear overwrites (set_punching_overwrite; tonight's checklist 2026-12-14, 00-base and run copy), written into
+/// the joint's own record as ETABS 23.2 Ultimate saved them (EdbEdits.Punching.cs: the punching-ultimate saves P0-P8 and
+/// FS26 of pc-captures/tonight, and U1 of PR 846) and read back from it (EdbModel.Punching.cs). The plan compares each
+/// point's lines in the two models and writes the point's whole overwrite, or takes it away (all at the defaults) when
+/// the Engine deleted it. What no save of ETABS 23.2 shows stays refused by name: CHECK "Yes" (P3 shows No, no save
+/// Yes), a bare "Edge" or "Corner" (ETABS keeps Edge 1 to 4 and Corner 1 to 4, and says which), a user perimeter's
+/// rounded corner (P8's corners are all of radius 0), a specified support size or effective depth the Engine has no
+/// word for, and a point the file has no joint at.
 /// </summary>
 public static partial class EdbSave
 {
     static bool IsPunchingWord(string word) => word is "PUNCHINGSHEAROVERWRITES" or "PUNCHINGSHEARPERIMETER";
 
-    /// <summary>The named refusal for a punching shear overwrite or user perimeter line of the Engine (a difference as the
-    /// save plan lists it, "only in the Engine: ..."), or null for any other line.</summary>
-    public static string? PunchingRefusal(string difference)
+    /// <summary>Takes away the Engine's overwrite lines that hold only the defaults (Program Determined, Auto, Auto, Auto,
+    /// None): ETABS keeps no line for such a point (FS26's point 22, set back to Auto through its table, has none), so the
+    /// file holds it as no overwrite at all.</summary>
+    static void PunchingDefaults(StructuralModel m)
     {
-        const string engine = "only in the Engine: ";
-        if (!difference.StartsWith(engine, StringComparison.Ordinal)) return null;
-        var t = E2kText.Tokenize(difference[engine.Length..]);
-        if (t.Count < 3 || !IsPunchingWord(t[0])) return null;
-        if (t[0] == "PUNCHINGSHEARPERIMETER")
-            return $"the user punching perimeter at point {E2kText.Unquote(t[1])} on {E2kText.Unquote(t[2])} ({string.Join(" ", t.Skip(3))}) is not written into the .EDB by the Engine yet: no save of ETABS 23.2 shows it";
-        return $"the punching shear overwrite at point {E2kText.Unquote(t[1])} on {E2kText.Unquote(t[2])} ({string.Join(" ", t.Skip(3))}) is not written into the .EDB by the Engine yet: "
-            + "the fields are learnt from ETABS 23.2 Ultimate's save U1 but the writer and its read-back are not built yet";
+        if (m.Passthrough.Find(s => s.Heading == SlabDefs.PunchingOverwrites) is not { } section) return;
+        section.Lines.RemoveAll(l => E2kText.Tokenize(l) is { Count: 13 } t && t[0] == "PUNCHINGSHEAROVERWRITES"
+            && string.Join(" ", t.Skip(3)) == "CHECK \"Program Determined\" LOCTYPE \"Auto\" PERIMETER \"Auto\" EFFDEPTH \"Auto\" REINFTYPE \"None\"");
+    }
+
+    /// <summary>Each point's punching lines (the overwrite and its perimeter corners), by point and story.</summary>
+    static Dictionary<(string Point, string Story), string> PunchingLines(StructuralModel m)
+    {
+        var lines = new Dictionary<(string, string), string>();
+        foreach (var heading in new[] { SlabDefs.PunchingOverwrites, SlabDefs.PunchingPerimeter })
+            foreach (var line in m.Passthrough.Find(s => s.Heading == heading)?.Lines ?? [])
+                if (E2kText.Tokenize(line) is { Count: > 2 } t && IsPunchingWord(t[0]))
+                {
+                    var key = (E2kText.Unquote(t[1]), E2kText.Unquote(t[2]));
+                    lines[key] = lines.GetValueOrDefault(key, "") + string.Join(" ", t) + "\n";
+                }
+        return lines;
+    }
+
+    /// <summary>Why a point's overwrite cannot be written exactly, or null with the overwrite as the writer sets it.</summary>
+    public static string? PunchingOf(SlabDefs.Punching? p, out EdbEdits.Punching edit)
+    {
+        edit = new EdbEdits.Punching(0, 0, null, 0, 0, 0, 0, 0);
+        if (p is null) return null;
+        var check = Array.IndexOf(EdbModel.PunchingChecks, p.Check);
+        if (check < 0) return $"CHECK \"{p.Check}\": no save of ETABS 23.2 shows where it keeps it (P3 shows No)";
+        var location = Array.IndexOf(EdbModel.PunchingLocations, p.Location);
+        if (location < 0) return $"LOCTYPE \"{p.Location}\": ETABS 23.2 keeps Edge 1 to 4 and Corner 1 to 4, so say which one";
+        var reinf = Array.IndexOf(EdbModel.PunchingReinforcements, p.Reinforcement);
+        var pattern = Array.IndexOf(EdbModel.PunchingPatterns, p.Pattern);
+        if (reinf < 0 || pattern < 0) return $"REINFTYPE \"{p.Reinforcement}\" REINFPAT \"{p.Pattern}\"";
+        if (p.Perimeter is { } c && c.Any(k => k.Length > 2 && k[2] != 0)) return "a user perimeter with a rounded corner: no save of ETABS 23.2 shows where it keeps the radius";
+        edit = new EdbEdits.Punching(check, location, p.Perimeter?.Select(k => (k[0], k[1])).ToList(), reinf, pattern, p.Fy, p.Diameter, p.Spacing);
+        return null;
+    }
+
+    /// <summary>The points whose punching overwrite the Engine set, changed or deleted: each written or refused by name.
+    /// The read-back proves the lines.</summary>
+    static void PunchingPlan(StructuralModel was, StructuralModel now, Func<string, string, string?> joint, Action<string, Action<EdbEdits>> Do, Action<string> No)
+    {
+        var (before, after) = (PunchingLines(was), PunchingLines(now));
+        var list = SlabDefs.PunchingList(now);
+        foreach (var key in before.Keys.Union(after.Keys).Distinct())
+        {
+            if (before.GetValueOrDefault(key) == after.GetValueOrDefault(key)) continue;
+            var (point, story) = key;
+            var p = after.ContainsKey(key) ? list.Find(x => x.Point == point && x.Story == story) : null;
+            var what = $"the punching shear overwrite at point {point} on {story}";
+            if (after.ContainsKey(key) && p is null) { No(what + " (a perimeter without its overwrite line)"); continue; }
+            if (after.GetValueOrDefault(key) is { } text && E2kText.Tokenize(text.Split("\n")[0]) is var t && (t.Contains("USERXDIM") || t.Contains("USERDEPTH")))
+            { No(what + " (a specified support size or effective depth)"); continue; }
+            if (PunchingOf(p, out var edit) is { } why) { No($"{what} ({why})"); continue; }
+            if (joint(point, story) is not { } unique) { No(what + " (the file has no joint there)"); continue; }
+            Do(p is null ? $"take away {what}" : $"set {what}", e => e.SetPunching(unique, edit));
+        }
     }
 }

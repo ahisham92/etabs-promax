@@ -193,6 +193,7 @@ public static partial class EdbModel
             TableSets();
             SteelPreference();
             StripOverwrites();
+            PunchingOverwrites(); // EdbModel.Punching.cs
             Tail();
             return text.ToString();
         }
