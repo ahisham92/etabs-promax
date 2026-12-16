@@ -69,9 +69,12 @@ public static class SapAssignRoundTrip
             ctx.Step($"SAP2000 form {form}: SAP2000 holds every value the Engine's form set", () =>
             {
                 if (!FieldTest.IsLive(link)) throw new FieldSkipException("no CSI program is behind this stand-in, so there is no SAP2000 table to read back");
-                TableData data;
-                try { data = link.ReadTable(table, null, null); }
+                TableData? data;
+                string? blank;
+                try { data = SapReadBack.Read(link, table, out blank); }
                 catch (EtabsException ex) { FieldContext.Expect(false, $"{table}: SAP2000 did not read it back ({ex.Message})"); throw; }
+                // No field names read back is said as that, not as every field of the form missing (Ehab's SAP2000 24, #802).
+                if (data is null) throw new FieldCheckException(blank!);
                 var fields = data.Fields.ToArray();
                 int Col(string f) => Array.FindIndex(fields, x => x.Equals(f, StringComparison.OrdinalIgnoreCase));
                 var missing = row.Keys.Where(f => Col(f) < 0).ToList();
