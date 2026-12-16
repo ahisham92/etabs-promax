@@ -70,6 +70,37 @@ static class SapSourceTests
     {
         var sap = AsSap2000Writes(Sample("sap2000-test-frame.s2k"));
 
+        // Ehab's SAP2000 24 field test (issue #802, 2026-12-15): 34 form round trips failed, several as "has no field Temp
+        // (, , , …)", the field names read back all blank. A table read back with no field names is named as that, by
+        // SAP2000's version, and never as values the form set that SAP2000 changed.
+        yield return ("SAP2000 form round trip: a table read back with blank field names is named by version, not as a value mismatch", () =>
+        {
+            Check(CsiProMax.Assistant.Sap2000.SapReadBack.NoFieldNames(new([], [])), "no fields at all is not named");
+            Check(CsiProMax.Assistant.Sap2000.SapReadBack.NoFieldNames(new(["", " ", ""], [])), "blank fields are not named");
+            Check(!CsiProMax.Assistant.Sap2000.SapReadBack.NoFieldNames(new(["Frame", "Temp"], [])), "real field names are named blank");
+            var empty = CsiProMax.Assistant.Sap2000.SapReadBack.NoFieldNamesSaid("24.0.0", "Frame Material Temperatures", new(["", "", ""], []), null);
+            Check(empty.StartsWith("SAP2000 24.0.0 gave no field names for table Frame Material Temperatures (3 blank) and no rows", StringComparison.Ordinal), empty);
+            var some = CsiProMax.Assistant.Sap2000.SapReadBack.NoFieldNamesSaid("", "Joint Merge Number Assignments", new([], [["7"]]), "SAP2000's 'Joint Merge Number Assignments', 1 rows of 0 fields");
+            Check(some.StartsWith("SAP2000 gave no field names for table Joint Merge Number Assignments (no fields) with 1 rows", StringComparison.Ordinal) && some.EndsWith("1 rows of 0 fields", StringComparison.Ordinal), some);
+
+            var link = new BlankTables(new CsiProMax.Assistant.Etabs.MemoryEtabs());
+            var none = CsiProMax.Assistant.Sap2000.SapReadBack.Read(link, "Frame Material Temperatures", out var said);
+            Check(none is null && said is not null && said.StartsWith("SAP2000 24.0.0 gave no field names for table Frame Material Temperatures", StringComparison.Ordinal), said ?? "not named");
+            Check(!said!.Contains("has no field", StringComparison.Ordinal), "still said as a missing field: " + said);
+            var read = CsiProMax.Assistant.Sap2000.SapReadBack.Read(link, "Joint Merge Number Assignments", out var fine);
+            Check(read is not null && fine is null && read.Fields.Contains("MergeNumber"), "a table with field names is not read back as it came");
+        });
+
+        yield return ("SAP2000 form round trips read every table back through SapReadBack (blank field names named by version)", () =>
+        {
+            foreach (var file in new[] { "SapFormRoundTrip.cs", "SapAssignRoundTrip.cs" })
+            {
+                var text = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Assistant", "Sap2000", file));
+                Check(!text.Contains("link.ReadTable(", StringComparison.Ordinal), $"{file} reads a table past SapReadBack");
+                Check(text.Contains("SapReadBack.Read(link, table, out blank)", StringComparison.Ordinal), $"{file} does not read through SapReadBack");
+            }
+        });
+
         // Every-command test on P01 and D19011 (2026-12-06): a concrete whose Fc changed takes the new eFc unless eFc was set apart.
         yield return ("SAP2000 material: a changed Fc moves eFc with it, an eFc set apart stays", () =>
         {
@@ -263,5 +294,13 @@ static class SapSourceTests
             m.Target = "sap2000";
             Check(m.Source is null && S2kWriter.Write(m).Text == S2kWriter.WriteOwn(m).Text, "no source, the writer's own tables");
         });
+    }
+
+    /// <summary>A SAP2000 24 stand-in whose Frame Material Temperatures comes back with blank field names and no rows.</summary>
+    sealed class BlankTables(CsiProMax.Assistant.Etabs.ICsiLink inner) : TesterBugTests.Forward(inner)
+    {
+        public override CsiProMax.Assistant.Etabs.ModelInfo Info() => base.Info() with { Version = "24.0.0" };
+        public override CsiProMax.Assistant.Etabs.TableData ReadTable(string key, IReadOnlyList<string>? cases, IReadOnlyList<string>? combos) =>
+            key == "Frame Material Temperatures" ? new(["", "", ""], []) : new(["Joint", "MergeNumber"], [["1", "7"]]);
     }
 }

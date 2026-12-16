@@ -109,9 +109,12 @@ public static class SapFormRoundTrip
             ctx.Step($"SAP2000 form {form}: SAP2000 holds every value the Engine's form set", () =>
             {
                 if (!FieldTest.IsLive(link)) throw new FieldSkipException("no CSI program is behind this stand-in, so there is no SAP2000 table to read back");
-                TableData data;
-                try { data = link.ReadTable(table, null, null); }
+                TableData? data;
+                string? blank;
+                try { data = SapReadBack.Read(link, table, out blank); }
                 catch (EtabsException ex) { throw new FieldCheckException($"{table}: SAP2000 did not read it back ({ex.Message})"); }
+                // No field names read back is said as that, not as a row the form set that SAP2000 does not have (Ehab's SAP2000 24, #802).
+                if (data is null) throw new FieldCheckException(blank!);
                 var fields = data.Fields.ToArray();
                 var pat = Array.FindIndex(fields, f => f.Equals("LoadPat", StringComparison.OrdinalIgnoreCase));
                 var mine = data.Rows.Where(r => pat < 0 || (pat < r.Length && r[pat] == LoadPattern)).ToList();
@@ -207,9 +210,12 @@ public static class SapFormRoundTrip
                 var wrong = new List<string>();
                 foreach (var (_, table, name, rows) in group)
                 {
-                    TableData data;
-                    try { data = link.ReadTable(table, null, null); }
+                    TableData? data;
+                    string? blank;
+                    try { data = SapReadBack.Read(link, table, out blank); }
                     catch (EtabsException ex) { wrong.Add($"{table}: SAP2000 did not read it back ({ex.Message})"); continue; }
+                    // No field names read back is said as that, not as values that differ (Ehab's SAP2000 24, #802).
+                    if (data is null) { wrong.Add(blank!); continue; }
                     var key = Array.FindIndex(data.Fields.ToArray(), f => f.Equals(DefineKey(table), StringComparison.OrdinalIgnoreCase));
                     var mine = data.Rows.Where(r => key >= 0 && key < r.Length && r[key] == name).ToList();
                     if (mine.Count != rows.Length) { wrong.Add($"{table}: SAP2000 has {mine.Count} rows for {name}, the form set {rows.Length}"); continue; }
@@ -238,9 +244,12 @@ public static class SapFormRoundTrip
                 var wrong = new List<string>();
                 foreach (var (_, table, _, row) in group)
                 {
-                    TableData data;
-                    try { data = link.ReadTable(table, null, null); }
+                    TableData? data;
+                    string? blank;
+                    try { data = SapReadBack.Read(link, table, out blank); }
                     catch (EtabsException ex) { wrong.Add($"{table}: SAP2000 did not read it back ({ex.Message})"); continue; }
+                    // No field names read back is said as that, not as values that differ (Ehab's SAP2000 24, #802).
+                    if (data is null) { wrong.Add(blank!); continue; }
                     var key = Array.FindIndex(data.Fields.ToArray(), f => f.Equals("Area", StringComparison.OrdinalIgnoreCase));
                     var mine = data.Rows.Where(r => key >= 0 && key < r.Length && r[key] == used.Area).ToList();
                     if (mine.Count == 0) { wrong.Add($"{table}: SAP2000 has no row for area {used.Area}"); continue; }
