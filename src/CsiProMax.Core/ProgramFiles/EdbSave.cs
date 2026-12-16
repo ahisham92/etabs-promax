@@ -397,6 +397,7 @@ public static partial class EdbSave
             foreach (var (what, _) in plan.Where(x => !(safe20 ? Safe20Writes(x.What) || Safe20Derived(x.What) : SafeWrites(x.What))).ToList())
                 refused.Add($"{what} is not written into {file.Program.Trim()}{(safe20 ? " 20.1" : "")}'s own file by the Engine yet");
         }
+        SdRefusalsByName(before, target, refused); // a new section designer section named once, with why (EdbSave.Fsd.cs)
         if (refused.Count > 0) return new Result(false, edits, refused);
         // Nothing planned is no proof that nothing changed: a change the plan has no step for (merge_joints, a floor's
         // corner moved, an area's corners in the other order) left the file as it was and was called "nothing to save"
@@ -3035,6 +3036,8 @@ public static partial class EdbSave
                     && (f.Words.GetValueOrDefault("SPECTYPE") ?? f.Words.GetValueOrDefault("HISTTYPE")) == coded.Words)).ToList();
             }
             shown = shown.Where(r => !CaseRow(table, r, before, target)).ToList();
+            // A user function's rows are written with its FUNCTION lines (FunctionPlan; EdbSave.Fsd.cs).
+            shown = shown.Where(r => !UserFunctionRowSaid(table, r, target)).ToList();
             // A wall auto select list sent Cyan is kept Gray8Dark (L13, 2026-12-05); another colour is not captured.
             if (table.Equals("Wall Property Definitions - Auto Select List", StringComparison.OrdinalIgnoreCase))
                 shown = shown.Where(r => !(r.GetValueOrDefault("Color") == "Cyan" && said1.Any(t => Holds(t, new Dictionary<string, string>(r) { ["Color"] = "Gray8Dark" })))).ToList();
