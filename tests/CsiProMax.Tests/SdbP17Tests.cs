@@ -10,6 +10,8 @@ static class SdbP17Tests
     {
         if (Environment.GetEnvironmentVariable("CPM_SAP_P17") is not { Length: > 0 } p17 || !File.Exists(Path.Combine(p17, "P17b", "P17b.sdb"))) yield break;
         yield return ("sdb lanes: lane CPM-LANE1 deleted while CPM-LANE2 stays is P17b's lanes and lane factors byte for byte (CPM_SAP_P17)", () => LaneDelete(p17));
+        if (File.Exists(Path.Combine(p17, "P17f", "P17f.sdb")))
+            yield return ("sdb lanes: P17c, P17e and P17f open with their moving load cases' lane assignments as SAP2000 26.3 saved them (CPM_SAP_P17)", () => MovingCasesOpen(p17));
         if (Environment.GetEnvironmentVariable("CPM_SAP_P16") is { Length: > 0 } p16 && File.Exists(Path.Combine(p16, "P16b", "P16b.sdb")))
             yield return ("sdb lanes: two lanes and vehicle class CPM-CLASS added to P16b are P17a's lanes, lane factors and classes byte for byte (CPM_SAP_P17, CPM_SAP_P16)", () => LanesAndClass(p16, p17));
     }
@@ -38,6 +40,41 @@ static class SdbP17Tests
             n++;
         }
         if (n < 10) throw new Exception($"only {n} cases compared");
+    }
+
+    /// <summary>P17c, P17e and P17f (2026-12-16) hold moving load cases made by LoadCases.Moving.SetCase and the Lane
+    /// Assignments and Lanes Loaded imports (their log.txt): each opens, writes its model data back byte for byte, and its assignments
+    /// read as the logs' rows (class CPM-CLASS is the second class; lanes by place from 1).</summary>
+    static void MovingCasesOpen(string p17)
+    {
+        var want = new Dictionary<string, (string Case, long Class, double Scale, long Min, long Max, long[] Lanes)[]>
+        {
+            ["P17c"] = [("CPM-MOVE", 2, 1.2, 1, 2, [1, 2])],
+            ["P17e"] = [("CPM-MOVE", 2, 1.2, 1, 2, [1, 2]), ("CPM-MV3", 2, 1.5, 2, 3, [1, 2, 3])],
+            ["P17f"] = [("CPM-MOVE", 2, 1.2, 1, 2, [1, 2]), ("CPM-MV1", 2, 1, 1, 1, [2])],
+        };
+        foreach (var (stage, cases) in want)
+        {
+            var file = ProgramFile.Read(Path.Combine(p17, stage, stage + ".sdb"));
+            var m = ProgramModel.Open(file);
+            var all = m.Section(1).Field("LoadCases")!.Items!;
+            var moving = all.Where(c => c.Field("Type")!.Number == 9).ToList();
+            if (moving.Count != cases.Length) throw new Exception($"{stage}: {moving.Count} moving cases, the log has {cases.Length}");
+            if (all.Where(c => c.Field("Type")!.Number != 9).Any(c => c.Field("NumMovingAssignments")!.Number != 0 || c.Field("MovingAssignments")!.Items is not null))
+                throw new Exception($"{stage}: a case that is not a moving case has lane assignments");
+            foreach (var (c, w) in moving.Zip(cases))
+            {
+                var a = c.Field("MovingAssignments")!.Items!;
+                if (c.Field("Name")!.Text != w.Case || c.Field("NumMovingAssignments")!.Number != 1 || a.Count != 1) throw new Exception($"{stage}: case {c.Field("Name")!.Text}");
+                var r = a[0];
+                var lanes = r.Field("Lanes")!.Items!.Select(x => x.Number).ToArray();
+                if (r.Items![0].Number != 0 || r.Field("Class")!.Number != w.Class || r.Field("Scale")!.Double != w.Scale || r.Field("MinLoaded")!.Number != w.Min
+                    || r.Field("MaxLoaded")!.Number != w.Max || r.Field("NumLanes")!.Number != w.Lanes.Length || !lanes.SequenceEqual(w.Lanes) || r.Items[7].Number != 1)
+                    throw new Exception($"{stage}: case {w.Case}'s assignment reads class {r.Field("Class")!.Number}, scale {r.Field("Scale")!.Double}, lanes {string.Join(",", lanes)}");
+                if (c.Field("LaneFactors")!.Items!.Any(f => f.Items![0].Number != 0 || f.Items[1].Number != 1 || f.Items[2].Double != 1)) throw new Exception($"{stage}: case {w.Case}'s lane factors");
+            }
+            if (!ProgramFile.Read(m.Write()).Data.AsSpan().SequenceEqual(file.Data)) throw new Exception($"{stage}: written back, the model data is not SAP2000's byte for byte");
+        }
     }
 
     static void LaneDelete(string p17)

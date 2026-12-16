@@ -79,7 +79,8 @@ public sealed partial class SdbEdits
         || f.Items is { } items && items.Count == n && c.Field("NumLaneFactors")?.Number == n
             && items.Select((r, k) => r.Items![0].Number == 0 && r.Items[1].Number == k + 1 && r.Items[2].Double == 1).All(x => x));
 
-    /// <summary>A moving load case keeps its lane assignments in the 9 bytes before its lane factors (P17c, 2026-12-16:
-    /// LoadCases.Moving.SetCase CPM-MOVE); every other case has 9 zero bytes there.</summary>
-    static bool IsMovingCase(Value c) => c.Items is { Count: > 19 } f && f[19].Bytes is { } b && b.Any(x => x != 0);
+    /// <summary>A moving load case: case type 9 (LinMoving), its lane assignments before its lane factors (P17c, P17e, P17f,
+    /// 2026-12-16: LoadCases.Moving.SetCase CPM-MOVE, CPM-MV3, CPM-MV1; layouts-sap2000.txt S_AD); every other case has
+    /// none there.</summary>
+    internal static bool IsMovingCase(Value c) => c.Field("Type")?.Number == 9 || c.Field("NumMovingAssignments")?.Number > 0 || c.Field("MovingAssignments")?.Items is { Count: > 0 };
 }

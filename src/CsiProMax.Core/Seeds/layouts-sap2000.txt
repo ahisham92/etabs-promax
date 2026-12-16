@@ -110,7 +110,12 @@ PATTERNARRAY@2: s:Name b d x6   # SAP2000 26.3: 15 bytes after the name (sap-wri
 PATTERNARRAY@1: s:Name b d d d d
 LOADPATTERNARRAY@3: s:Name s:Guid s:Notes i:DesignType d*7 b d:SelfWeightMultiplier d i i i i b i
 S_UndeformedGeometryData@4: b i i d i b b b b i d b
-ANALYSISCASEARRAY@9: s:Name s:Guid s:Notes s:Name2 i:Type i x13 i i i:NumLoads L(o):Loads i L(o):NonlinearDisp o:Integration o:SolutionControl o:Nonlinearity o:TargetForce o:Damping1 o:Damping2 x9 i:NumLaneFactors L(o):LaneFactors x41 o:AdditionalFrequencies o:HystereticDamping o:SSIControl o:WaveField o:SSIFrequencyResponse
+ANALYSISCASEARRAY@9: s:Name s:Guid s:Notes s:Name2 i:Type i x13 i i i:NumLoads L(o):Loads i L(o):NonlinearDisp o:Integration o:SolutionControl o:Nonlinearity o:TargetForce o:Damping1 o:Damping2 i i:NumMovingAssignments L(o):MovingAssignments i:NumLaneFactors L(o):LaneFactors x41 o:AdditionalFrequencies o:HystereticDamping o:SSIControl o:WaveField o:SSIFrequencyResponse
+# A moving load case's lane assignments (P17c, SAP2000 26.3, 2026-12-16: CPM-MOVE from LoadCases.Moving.SetCase and the
+# Lane Assignments row CPM-MOVE|1|CPM-CLASS|1.2|1|2 on CPM-LANE1 and CPM-LANE2): the 9 bytes after Damping2, 0 on every
+# other case, are an i (0), the number of assignments and their list. Each assignment: an i (0), the vehicle class by
+# place from 1, the scale factor, min and max lanes loaded, the lanes (by place from 1) and an i (1 in P17c).
+S_AD@1: i i:Class d:Scale i:MinLoaded i:MaxLoaded i:NumLanes L(i):Lanes i
 S_RF@1: i i d   # sap-kinds-am L01 (2026-12-06): once the model has a lane, every load case keeps one of these (0, 1, 1.0)
 LAARRAY@2: i i:LoadType i:LoadPattern d i i d d:ScaleFactor x49
 TYNLCDisp@1: x108
