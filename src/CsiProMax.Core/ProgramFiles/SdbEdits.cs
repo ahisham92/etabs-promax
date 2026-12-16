@@ -1146,6 +1146,27 @@ public sealed partial class SdbEdits
         c.Field("NumCBars3")!.Number = tieLegs3;
     }
 
+    /// <summary>Gives a circular concrete column its rebar with ties, as PropFrame.SetRebarColumn does (P21b from P21a,
+    /// pc-captures/sap-forms/P21 2026-12-16: CPM-CC, a 1.3 m circle, cover 0.05, 16 bars of #9, #4 ties at 0.2, to be
+    /// checked): the design type field becomes 1 (a column), the last switch 1 to be designed and 0 to be checked.</summary>
+    public void SetCircularColumnRebar(string section, string longitudinal, string confinement, double cover, long bars,
+        string barSize, string tieSize, double tieSpacing, bool toBeDesigned)
+    {
+        Unlocked();
+        var c = ConcreteData(section);
+        if (c.Field("ReinfConfig")!.Number != 2 || c.Field("LateralReinf")!.Number != 1)
+            throw Refused($"circular column rebar for {section}, which is not circular with ties; only that was in the saves");
+        c.Field("RebarMatL")!.Number = MaterialPlace(longitudinal);
+        c.Field("RebarMatC")!.Number = MaterialPlace(confinement);
+        c.Items![3].Number = 1;
+        SetDouble(c.Field("Cover")!, cover);
+        c.Field("NumBarsCirc")!.Number = bars;
+        c.Items[16].Number = toBeDesigned ? 1 : 0;
+        c.Field("BarSizeL")!.Number = RebarSize(barSize);
+        c.Field("BarSizeC")!.Number = RebarSize(tieSize);
+        SetDouble(c.Field("SpacingC")!, tieSpacing);
+    }
+
     // ---------------------------------------------------------------- area sections
 
     /// <summary>Adds a shell section after the last one, a copy of another with a new name and thickness (membrane and
