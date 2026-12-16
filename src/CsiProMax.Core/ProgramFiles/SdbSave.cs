@@ -2014,10 +2014,18 @@ public static partial class SdbSave
             }
             var (goneC, addedC) = Diff(T(was, ct), T(now, ct));
             foreach (var r in goneC) { Handled(ct, r); if (!(goneVehicles.Contains(S(r, "VehClass")) && S(r, "VehName") == S(r, "VehClass"))) No($"deleting or changing vehicle class {S(r, "VehClass")}"); }
-            foreach (var r in addedC)
+            var fileClassNames = T(was, ct).Select(r => S(r, "VehClass")).ToHashSet(StringComparer.Ordinal);
+            foreach (var r in addedC.Where(r => newVehicles.Contains(S(r, "VehClass")) && S(r, "VehName") == S(r, "VehClass") && D(r, "ScaleFactor") == 1).ToList())
+            { Handled(ct, r); addedC.Remove(r); }
+            // A new class of one vehicle at scale 1, as the Vehicles 4 - Vehicle Classes import saved it (P17a, 2026-12-16:
+            // CPM-CLASS holding CPM-HL). A class of more vehicles, another scale, or a changed class was not in the saves.
+            foreach (var g in addedC.GroupBy(r => S(r, "VehClass"), StringComparer.Ordinal))
             {
-                Handled(ct, r);
-                if (!(newVehicles.Contains(S(r, "VehClass")) && S(r, "VehName") == S(r, "VehClass") && D(r, "ScaleFactor") == 1)) No($"vehicle class {S(r, "VehClass")}");
+                var rows = g.ToList();
+                rows.ForEach(x => Handled(ct, x));
+                if (fileClassNames.Contains(g.Key) || rows.Count != 1) { No($"vehicle class {g.Key}"); continue; }
+                var (cn, vn, sf) = (g.Key, S(rows[0], "VehName"), rows[0].ContainsKey("ScaleFactor") ? D(rows[0], "ScaleFactor") : 1);
+                Do($"add vehicle class {cn} ({vn})", e => e.AddVehicleClass(cn, vn, sf));
             }
         }
 

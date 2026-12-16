@@ -1,0 +1,73 @@
+using CsiProMax.ProgramFiles;
+
+/// <summary>Lanes and vehicle classes as SAP2000 26.3 saved them in P17 (pc-captures/sap-forms/P17, 2026-12-16): P17a is
+/// P16b with lanes CPM-LANE1 (frame 213) and CPM-LANE2 (frame 214), width 3, offset 0, and class CPM-CLASS holding
+/// CPM-HL at scale 1 after SAP2000's own class CPM-HL; P17b is P17a with CPM-LANE1 deleted. SdbEdits must give SAP2000's
+/// lists byte for byte. CPM_SAP_P17 = the P17 folder, CPM_SAP_P16 the P16 folder.</summary>
+static class SdbP17Tests
+{
+    public static IEnumerable<(string, Action)> All()
+    {
+        if (Environment.GetEnvironmentVariable("CPM_SAP_P17") is not { Length: > 0 } p17 || !File.Exists(Path.Combine(p17, "P17b", "P17b.sdb"))) yield break;
+        yield return ("sdb lanes: lane CPM-LANE1 deleted while CPM-LANE2 stays is P17b's lanes and lane factors byte for byte (CPM_SAP_P17)", () => LaneDelete(p17));
+        if (Environment.GetEnvironmentVariable("CPM_SAP_P16") is { Length: > 0 } p16 && File.Exists(Path.Combine(p16, "P16b", "P16b.sdb")))
+            yield return ("sdb lanes: two lanes and vehicle class CPM-CLASS added to P16b are P17a's lanes, lane factors and classes byte for byte (CPM_SAP_P17, CPM_SAP_P16)", () => LanesAndClass(p16, p17));
+    }
+
+    static byte[] Bytes(Value v) { using var ms = new MemoryStream(); RecordReader.Write(v, ms); return ms.ToArray(); }
+
+    static void Same(string what, Value mine, Value sap)
+    {
+        var a = Bytes(mine); var b = Bytes(sap);
+        var diff = Enumerable.Range(0, Math.Min(a.Length, b.Length)).Where(i => a[i] != b[i]).Take(8).ToList();
+        if (!a.AsSpan().SequenceEqual(b)) throw new Exception($"{what}: writer {a.Length} bytes, SAP2000 {b.Length}; first differences at {string.Join(",", diff)}");
+    }
+
+    static Value Misc(ProgramModel m, string list) => m.Section(1).Field("BridgeMisc")!.Field(list)!;
+
+    /// <summary>Every case both files have: the same lane factors.</summary>
+    static void Factors(ProgramModel mine, ProgramModel sap)
+    {
+        var b = sap.Section(1).Field("LoadCases")!.Items!.ToDictionary(c => c.Field("Name")!.Text);
+        var n = 0;
+        foreach (var c in mine.Section(1).Field("LoadCases")!.Items!)
+        {
+            if (!b.TryGetValue(c.Field("Name")!.Text, out var s)) continue;
+            Same($"case {c.Field("Name")!.Text} NumLaneFactors", c.Field("NumLaneFactors")!, s.Field("NumLaneFactors")!);
+            Same($"case {c.Field("Name")!.Text} LaneFactors", c.Field("LaneFactors")!, s.Field("LaneFactors")!);
+            n++;
+        }
+        if (n < 10) throw new Exception($"only {n} cases compared");
+    }
+
+    static void LaneDelete(string p17)
+    {
+        var m = ProgramModel.Open(ProgramFile.Read(Path.Combine(p17, "P17a", "P17a.sdb")));
+        new SdbEdits(m).DeleteLane("CPM-LANE1");
+        // The PC script deleted the lane by sending CPM-LANE2's row back with only its frame, width and offset, so SAP2000
+        // read its blank DiscSpan as No (P17b's $2k: DiscSpan=No). That is the row sent again, not the delete: it is
+        // set here as the import set it.
+        m.Section(1).Field("BridgeMisc")!.Field("Lanes")!.Items![0].Field("DiscSpan")!.Number = 0;
+        var mine = ProgramModel.Open(ProgramFile.Read(m.Write()));
+        var sap = ProgramModel.Open(ProgramFile.Read(Path.Combine(p17, "P17b", "P17b.sdb")));
+        Same("Lanes", Misc(mine, "Lanes"), Misc(sap, "Lanes"));
+        Factors(mine, sap);
+    }
+
+    /// <summary>P17a's vehicle CPM-HL came from a Vehicles 1 row with Type blank (SAP2000 kept a three-axle vehicle), so
+    /// the vehicle is the Engine's HL-93K here and only the classes, which name it by place, are compared.</summary>
+    static void LanesAndClass(string p16, string p17)
+    {
+        var m = ProgramModel.Open(ProgramFile.Read(Path.Combine(p16, "P16b", "P16b.sdb")));
+        var e = new SdbEdits(m);
+        e.AddLane("CPM-LANE1", ["213"], 0, 3);
+        e.AddLane("CPM-LANE2", ["214"], 0, 3);
+        e.AddStandardVehicle("CPM-HL", "HL-93K", 1);
+        e.AddVehicleClass("CPM-CLASS", "CPM-HL", 1);
+        var mine = ProgramModel.Open(ProgramFile.Read(m.Write()));
+        var sap = ProgramModel.Open(ProgramFile.Read(Path.Combine(p17, "P17a", "P17a.sdb")));
+        Same("Lanes", Misc(mine, "Lanes"), Misc(sap, "Lanes"));
+        Same("VehicleClasses", Misc(mine, "VehicleClasses"), Misc(sap, "VehicleClasses"));
+        Factors(mine, sap);
+    }
+}

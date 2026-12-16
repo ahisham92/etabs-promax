@@ -14,9 +14,17 @@ public sealed partial class SdbEdits
     /// and no save shows them in another unit, so a model in other units is refused.</summary>
     const long VehicleUnits = 12;
 
-    /// <summary>Whether a vehicle record's bytes after its name and type are P1's HL-93K at scale 1 (the seed's header,
-    /// name and type take its first 31 bytes).</summary>
-    internal static bool IsSeedVehicle(Value v) => v.Field("Type")?.Text == "HL-93K" && v.Items?[^1].Bytes is { } b && b.AsSpan().SequenceEqual(VehicleSeed.AsSpan(31));
+    /// <summary>Whether a vehicle record's bytes after its name are P1's HL-93K at scale 1 (the seed's header and name
+    /// take its first 24 bytes).</summary>
+    internal static bool IsSeedVehicle(Value v)
+    {
+        if (v.Field("Type")?.Text != "HL-93K" || v.Field("Name")?.Text is not { } name) return false;
+        using var ms = new MemoryStream();
+        RecordReader.Write(v, ms);
+        var b = ms.ToArray();
+        var at = 15 + 1 + System.Text.Encoding.UTF8.GetByteCount(name);
+        return b.Length > at && b.AsSpan(at).SequenceEqual(VehicleSeed.AsSpan(24));
+    }
 
     /// <summary>Adds standard vehicle HL-93K at scale 1 and SAP2000's class of the same name holding it (P1).</summary>
     public void AddStandardVehicle(string name, string type, double scale)
@@ -38,6 +46,27 @@ public sealed partial class SdbEdits
         var c = Model.Layouts.ReadRecord(VehicleClassSeed, Model.Version);
         SetText(c.Field("Name")!, name);
         c.Field("Vehicles")!.Items![0].Field("Vehicle")!.Number = vehicles.Items.Count;
+        classes.Items.Add(c);
+        Count(classes);
+    }
+
+    /// <summary>Adds a vehicle class of one vehicle at scale 1, as the Vehicles 4 - Vehicle Classes import does (P17a,
+    /// 2026-12-16: CPM-CLASS holding CPM-HL, after the class SAP2000 made of the vehicle's own name): P1's class record
+    /// with the class's name and the vehicle's place. A class of more vehicles or another scale was not in the saves.</summary>
+    public void AddVehicleClass(string name, string vehicle, double scale)
+    {
+        Unlocked();
+        if (Math.Abs(scale - 1) > 1e-12) throw Refused($"vehicle class {name}: {vehicle} at scale {scale}; only scale 1 is in the saves (P17a)");
+        var misc = root.Field("BridgeMisc");
+        var vehicles = misc?.Field("Vehicles")?.Items ?? [];
+        var classes = misc?.Field("VehicleClasses") ?? throw NoTemplate("the vehicle classes' place");
+        var place = vehicles.FindIndex(v => v.Field("Name")?.Text == vehicle);
+        if (place < 0) throw new InvalidDataException($"The model has no vehicle {vehicle}.");
+        classes.Items ??= [];
+        if (classes.Items.Any(c => c.Field("Name")?.Text == name)) throw new InvalidDataException($"The model already has a vehicle class {name}.");
+        var c = Model.Layouts.ReadRecord(VehicleClassSeed, Model.Version);
+        SetText(c.Field("Name")!, name);
+        c.Field("Vehicles")!.Items![0].Field("Vehicle")!.Number = place + 1;
         classes.Items.Add(c);
         Count(classes);
     }

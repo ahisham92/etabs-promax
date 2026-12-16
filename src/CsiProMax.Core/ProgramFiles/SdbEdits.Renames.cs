@@ -44,30 +44,42 @@ public sealed partial class SdbEdits
         if (loads.Count == 0) { holder.Items = null; holder.Rows = holder.Columns = 0; } else Count(holder);
     }
 
-    /// <summary>Deletes a lane, as the Lane Definition Data import does when the lane's rows go (P16b: CPM-LANE, the model's
-    /// only lane): the lane goes, and with the last lane every load case loses the lane factor record AddLane gave it. A
-    /// lane deleted while others stay, or one a moving load case may name, was not in the saves and is refused.</summary>
+    /// <summary>Deletes a lane, as the Lane Definition Data import does when the lane's rows go. P16b: CPM-LANE, the model's
+    /// only lane: the lane goes, and every load case loses the lane factor record AddLane gave it. P17b (2026-12-16):
+    /// CPM-LANE1 of two, CPM-LANE2 staying with its colour: every load case lost its last lane factor record (0, 2, 1.0),
+    /// the multi-lane factor for two lanes loaded. Load cases whose lane factors are not those defaults, or a moving load
+    /// case (which names lanes by place), were not in the saves and are refused.</summary>
     public void DeleteLane(string name)
     {
         Unlocked();
         var lanes = root.Field("BridgeMisc")?.Field("Lanes") ?? throw NoTemplate("the lanes' place");
         var lane = lanes.Items?.FirstOrDefault(l => l.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no lane {name}.");
-        if (lanes.Items!.Count != 1) throw Refused($"deleting lane {name} while the model keeps other lanes (only the last lane's delete is in the saves, P16b)");
-        var cases = List("LoadCases");
-        foreach (var c in cases)
+        var n = lanes.Items!.Count;
+        if (n > 2) throw Refused($"deleting lane {name} while the model keeps {n - 1} other lanes (the saves show one or two lanes, P16b and P17b)");
+        if (!LaneFactorsAreDefault(n)) throw Refused($"deleting lane {name}: a load case's lane factors are not the defaults the saves show");
+        if (List("LoadCases").FirstOrDefault(IsMovingCase) is { } moving) throw Refused($"deleting lane {name} while moving load case {moving.Field("Name")?.Text} may name lanes by place");
+        foreach (var c in List("LoadCases"))
         {
             var factors = c.Field("LaneFactors");
-            if (factors is null) continue;
-            if (factors.Items is { Count: > 1 })
-                throw Refused($"deleting lane {name}: load case {c.Field("Name")?.Text} has {factors.Items.Count} lane factors");
+            if (factors?.Items is null) continue;
+            if (n == 1) { factors.Items = null; factors.Rows = factors.Columns = 0; c.Field("NumLaneFactors")!.Number = 0; continue; }
+            factors.Items.RemoveAt(factors.Items.Count - 1);
+            Count(factors);
+            c.Field("NumLaneFactors")!.Number = n - 1;
         }
-        foreach (var c in cases)
-        {
-            var factors = c.Field("LaneFactors");
-            if (factors is null || factors.Items is null) continue;
-            factors.Items = null; factors.Rows = factors.Columns = 0;
-            c.Field("NumLaneFactors")!.Number = 0;
-        }
-        lanes.Items = null; lanes.Rows = lanes.Columns = 0;
+        lanes.Items.Remove(lane);
+        // The lanes after it are numbered again (P17b: CPM-LANE2's own number, two fields from its end, went from 2 to 1).
+        for (var k = 0; k < lanes.Items.Count; k++) lanes.Items[k].Items![^2].Number = k + 1;
+        if (lanes.Items.Count == 0) { lanes.Items = null; lanes.Rows = lanes.Columns = 0; } else Count(lanes);
     }
+
+    /// <summary>Whether every load case that keeps lane factors has SAP2000's defaults for a model of n lanes: (0, k, 1.0)
+    /// for k from 1 to n (L01, P16a, P17a).</summary>
+    bool LaneFactorsAreDefault(int n) => List("LoadCases").All(c => c.Field("LaneFactors") is not { } f || f.Items is null
+        || f.Items is { } items && items.Count == n && c.Field("NumLaneFactors")?.Number == n
+            && items.Select((r, k) => r.Items![0].Number == 0 && r.Items[1].Number == k + 1 && r.Items[2].Double == 1).All(x => x));
+
+    /// <summary>A moving load case keeps its lane assignments in the 9 bytes before its lane factors (P17c, 2026-12-16:
+    /// LoadCases.Moving.SetCase CPM-MOVE); every other case has 9 zero bytes there.</summary>
+    static bool IsMovingCase(Value c) => c.Items is { Count: > 19 } f && f[19].Bytes is { } b && b.Any(x => x != 0);
 }
