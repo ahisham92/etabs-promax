@@ -1220,6 +1220,8 @@ public sealed partial class SdbEdits
         var control = template.Field("SolutionControl") is { Class: "SOLUTIONCONTROLARRAY", Format: 5, Items: [{ Kind: Kind.Raw } raw] } ? raw : throw NoTemplate("a modal case's solution control");
         if (BinaryPrimitives.ReadInt32LittleEndian(control.Bytes.AsSpan(8)) != 1) throw Refused($"a modal case like {like}, which is not an eigen case");
         if (minModes < 1 || maxModes < minModes) throw Refused($"{minModes} to {maxModes} modes");
+        // Each design limit state that lists every case takes an entry of 0 and 0 (P17a CPM-MOD); an empty list stays empty.
+        var states = LimitStateLists();
         var c = Fresh(template);
         SetText(c.Field("Name")!, name);
         SetText(c.Field("Name2")!, "");
@@ -1235,6 +1237,7 @@ public sealed partial class SdbEdits
         BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(CasePlace), cases.Count);
         cases.Add(c);
         Recount("LoadCases");
+        AddLimitStateEntries(states);
     }
 
     /// <summary>Adds a mass source after the last one, as SourceMass.SetMassSource does (x032: MSSRC2 from elements,
@@ -1482,16 +1485,28 @@ public sealed partial class SdbEdits
 
     /// <summary>Deletes a function with its points, as Func.Delete does (P15g, 2026-12-15: CPM-PSDU, 7th of 8): the points
     /// of the functions after it point one place lower. Load cases name functions by place too (P15g: CPM-RSW1 8 to 7 in its
-    /// RS cases, at a place in the case record not learnt), so a function after it that a load case uses is refused;
-    /// usedByCase says which names the model's load cases use.</summary>
+    /// RS cases; P16a showed where), and point one lower as well; usedByCase says which names the model's load cases use.</summary>
     public void DeleteFunction(string name, Func<string, bool> usedByCase)
     {
         var functions = List("Functions");
         var f = functions.FirstOrDefault(x => x.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no function {name}.");
         var place = functions.IndexOf(f) + 1;
         if (usedByCase(name)) throw Refused($"deleting function {name}, which a load case uses");
-        if (functions.Skip(place).Select(x => x.Field("Name")?.Text ?? "").FirstOrDefault(usedByCase) is { } later)
-            throw Refused($"deleting function {name}: load case functions after it ({later}) are named by place in a part of the case not learnt");
+        // A load case's acceleration load names its function by place in the first four bytes after the direction (P16a,
+        // SAP2000 26.3, 2026-12-16: 8 for CPM-RSW1, the 8th function, in CPM-RSX and CPM-RSY; 1 for RAMPTH in CPM-THL),
+        // which P15g's delete moved one lower. Those after it point one lower; an entry of another shape is refused.
+        var accel = new List<Value>();
+        foreach (var c in List("LoadCases"))
+            foreach (var l in c.Field("Loads")?.Items ?? [])
+            {
+                if (l.Field("LoadType")?.Number != 2) continue;
+                if (!Is(l, "LAARRAY", 2) || l.Items is not { Count: 9 } || l.Items[3] is not { Kind: Kind.Double, Bytes.Length: 8 })
+                    throw Refused($"deleting function {name}: case {c.Field("Name")?.Text} has a load of a shape not seen");
+                var at = BinaryPrimitives.ReadInt32LittleEndian(l.Items[3].Bytes);
+                if (at == place) throw Refused($"deleting function {name}, which case {c.Field("Name")?.Text} uses");
+                if (at > place) accel.Add(l.Items[3]);
+            }
+        foreach (var v in accel) { var b = (byte[])v.Bytes.Clone(); BinaryPrimitives.WriteInt32LittleEndian(b, BinaryPrimitives.ReadInt32LittleEndian(b) - 1); v.Bytes = b; }
         functions.Remove(f);
         Recount("Functions");
         var points = List("TimeVaryings");
@@ -1601,6 +1616,9 @@ public sealed partial class SdbEdits
             throw Refused("deleting a load case while the analysis takes its stiffness from a case, whose place would move");
         var entries = CaseEntries().ToList();
         if (entries.Any(e => e.Field("Case")!.Number == place)) throw Refused($"deleting case {name}, which a combination uses");
+        if (cases.FirstOrDefault(o => o != c && o.Items is { Count: > 6 } oi && oi[6] is { Kind: Kind.Raw, Bytes.Length: >= 12 } six
+                && new[] { 0, 4, 8 }.Any(at => BinaryPrimitives.ReadInt32LittleEndian(six.Bytes.AsSpan(at)) == place)) is { } user)
+            throw Refused($"deleting case {name}, which case {user.Field("Name")?.Text} starts from or takes as its modal or base case");
         // The case's entry in each design limit state that lists every case goes too (sap-cmd4 F01: the pile model's
         // two limit states; D19011's lists are empty, F02). A list of another length is not one a save has shown.
         var states = new List<(Value State, Value Count, List<Value> List)>();
@@ -1628,6 +1646,17 @@ public sealed partial class SdbEdits
         }
         foreach (var e in entries)
             if (e.Field("Case")!.Number > place) e.Field("Case")!.Number--;
+        // Field 6 names other cases by their 1-based places: the initial case (bytes 0-3), the modal case of an RS or
+        // nonlinear case (bytes 4-7, P17a CPM-RSM on CPM-MOD at 17) and a hyperstatic case's base case (bytes 8-11,
+        // P17a CPM-HYP on CPM-PT8 at 13). A place after the deleted case moves up one, as a combination's does.
+        foreach (var other in cases)
+            if (other.Items is { Count: > 6 } oi && oi[6] is { Kind: Kind.Raw, Bytes.Length: >= 12 } six)
+                for (var at = 0; at <= 8; at += 4)
+                    if (BinaryPrimitives.ReadInt32LittleEndian(six.Bytes.AsSpan(at)) is var r && r > place)
+                    {
+                        six.Bytes = (byte[])six.Bytes.Clone();
+                        BinaryPrimitives.WriteInt32LittleEndian(six.Bytes.AsSpan(at), r - 1);
+                    }
     }
 
     /// <summary>Every combination's entries that name a load case (CLARRAY field 0 is 0 for a case, 1 for a combination;
@@ -1665,20 +1694,228 @@ public sealed partial class SdbEdits
     /// StaticNonlinear.SetCase, SetLoads and SetGeometricNonlinearity(P-Delta) do (sap-kinds-am N01 against the pile
     /// P01, SAP2000 26.3, Ahmed's PC 2026-12-06: ULT-NL with DEAD 1.2 and Live 1.7). The record is the linear static case
     /// <see cref="AddStaticCase"/> makes, with only what N01 showed changing: case type 2, no second name, field 5 0,
-    /// byte 4 of field 6 a 2, the first byte of geometric nonlinearity 1 (P-Delta) and, in the load application block,
+    /// bytes 4-7 of field 6 the first modal case's place (2 on the pile), the first byte of geometric nonlinearity 1 (P-Delta) and, in the load application block,
     /// the monitored joint's place (1-based): SAP2000's default, the first joint at the highest Z (joint 183 of the pile,
-    /// U1). Every other nonlinear parameter stays SAP2000's default the record holds. Geometric nonlinearity other than
-    /// P-Delta was not in the save and is refused.</summary>
-    public void AddNonlinearStaticCase(string name, IReadOnlyList<(string Pattern, double Factor)> loads, string geometric = "P-Delta")
+    /// U1). Every other nonlinear parameter stays SAP2000's default the record holds. Bytes 4-7 of field 6 are the modal
+    /// case's place (P17a, 2026-12-16: an RS case on CPM-MOD has CPM-MOD's 17 there), the first modal case's. The same byte is 0 for no geometric
+    /// nonlinearity and 2 for P-Delta plus large displacements, and the first four bytes of field 6 name the case it
+    /// starts from by its place (1-based, 0 for zero): P15f (SAP2000 26.3, 2026-12-15) CPM-NL0, CPM-NLG2 after
+    /// SetGeometricNonlinearity 2, and CPM-NLI after SetInitialCase CPM-NL0 (10, CPM-NL0's place) differ in nothing else.</summary>
+    public void AddNonlinearStaticCase(string name, IReadOnlyList<(string Pattern, double Factor)> loads, string geometric = "P-Delta", string? initialCase = null)
     {
-        if (!geometric.Equals("P-Delta", StringComparison.OrdinalIgnoreCase)) throw Refused($"nonlinear static case {name} with geometric nonlinearity {geometric} (only P-Delta was in SAP2000's save)");
+        byte geo = geometric.ToUpperInvariant() switch { "NONE" => 0, "P-DELTA" => 1, "LARGE DISPL" or "P-DELTA AND LARGE DISPLACEMENTS" or "P-DELTA PLUS LARGE DISPLACEMENTS" => 2, _ => 255 };
+        if (geo == 255) throw Refused($"nonlinear static case {name} with geometric nonlinearity {geometric} (not in SAP2000's saves)");
+        var initial = 0;
+        if (initialCase is { Length: > 0 } && !initialCase.Equals("Zero", StringComparison.OrdinalIgnoreCase))
+        {
+            initial = List("LoadCases").FindIndex(x => x.Field("Name")?.Text == initialCase) + 1;
+            if (initial == 0) throw Refused($"nonlinear static case {name} starting from {initialCase}, which the file has no case of");
+            if (List("LoadCases")[initial - 1].Field("Type")?.Number != 2) throw Refused($"nonlinear static case {name} starting from {initialCase}, which is not a nonlinear static case (only that was in SAP2000's save)");
+        }
+        // Bytes 4-7 of field 6 are the modal case's place (1-based): P17a's CPM-RSM on CPM-MOD has 17 there, the RS cases
+        // on MODAL 2. N01 and P15f's nonlinear cases had 2, MODAL's place on the pile: the first modal case's place.
+        var modal = List("LoadCases").FindIndex(x => x.Field("Type")?.Number == 3) + 1;
+        if (modal == 0) throw Refused($"nonlinear static case {name} in a file with no modal case (every save had one)");
         var joints = List("Points");
         if (joints.Count == 0) throw NoTemplate("a joint to monitor");
         var top = 0;
         for (var i = 1; i < joints.Count; i++) if (joints[i].Items![JZ].Double > joints[top].Items![JZ].Double) top = i;
+        var states = LimitStateLists();
+        AddStaticCase(name, loads);
+        AddLimitStateEntries(states);
+        var c = List("LoadCases")[^1];
+        var block = c.Field("NonlinearDisp")?.Items is [{ Items: [{ Kind: Kind.Raw } disp] }] ? disp : null;
+        if (c.Items![5].Kind is not (Kind.Int32 or Kind.Int16 or Kind.Byte) || c.Items[6] is not { Kind: Kind.Raw, Bytes.Length: > 4 } six
+            || c.Field("Nonlinearity")?.Items is not [{ Kind: Kind.Raw, Bytes.Length: > 1 } nonlinear] || block is not { Bytes.Length: >= 8 })
+            throw NoTemplate("a load case record of the shape SAP2000 26.3 saved");
+        SetText(c.Field("Name2")!, "");
+        c.Field("Type")!.Number = 2;
+        c.Items[5].Number = 0;
+        six.Bytes = (byte[])six.Bytes.Clone();
+        BinaryPrimitives.WriteInt32LittleEndian(six.Bytes.AsSpan(4), modal);
+        BinaryPrimitives.WriteInt32LittleEndian(six.Bytes.AsSpan(0), initial);
+        nonlinear.Bytes = (byte[])nonlinear.Bytes.Clone(); nonlinear.Bytes[1] = geo;
+        block.Bytes = (byte[])block.Bytes.Clone();
+        BinaryPrimitives.WriteInt32LittleEndian(block.Bytes.AsSpan(4), top + 1);
+    }
+
+    /// <summary>Adds a linear direct integration history case of ground accelerations, as LoadCases.DirHistLinear.SetCase,
+    /// SetTimeStep and SetLoads do (P16a, SAP2000 26.3, Ahmed's PC 2026-12-16: CPM-THL, 20 steps of 0.01, Accel U1 with
+    /// RAMPTH, 9.80665, arrival 0.5). The record is the linear static case <see cref="AddStaticCase"/> makes, with what
+    /// CPM-THL showed changing: case type 7, no second name, field 5 0, case codes 5 and 2, byte 75 of the load
+    /// application block 0, the output steps and step size at bytes 44 and 48 of the solution control, and the loads:
+    /// each entry load type 2, its direction 1 to 3 in the pattern's place, the function's place (1-based) in the four
+    /// bytes after it, the time factor in the eight after those, the arrival time in the first eight bytes of the entry's
+    /// last block, whose bytes 33, 37, 41 and 45 are 0. A time factor other than 1, an angle or a system other than
+    /// global were not in the save and are refused.</summary>
+    public void AddLinearHistoryCase(string name, int steps, double stepSize, IReadOnlyList<(string Direction, string Function, double Factor, double Arrival)> loads)
+    {
+        if (loads.Count == 0) throw new ArgumentException("A case needs at least one load.");
+        if (steps < 1 || stepSize <= 0) throw Refused($"history case {name} with {steps} steps of {stepSize}");
+        var patterns = List("LoadPatterns");
+        if (patterns.Count == 0) throw NoTemplate("a load pattern");
+        var functions = List("Functions");
+        var entries = new List<(int Direction, int Function, double Factor, double Arrival)>();
+        foreach (var (direction, function, factor, arrival) in loads)
+        {
+            var d = direction.ToUpperInvariant() switch { "U1" => 1, "U2" => 2, "U3" => 3, _ => 0 };
+            if (d == 0) throw Refused($"history case {name} with a load {direction} (only ground accelerations U1, U2 and U3 were in SAP2000's save)");
+            var f = functions.FindIndex(x => x.Field("Name")?.Text == function) + 1;
+            if (f == 0) throw new InvalidDataException($"The model has no function {function}.");
+            entries.Add((d, f, factor, arrival));
+        }
+        var states = LimitStateLists();
+        AddStaticCase(name, [(patterns[0].Field("Name")!.Text, 1)]);
+        AddLimitStateEntries(states);
+        var c = List("LoadCases")[^1];
+        var block = c.Field("NonlinearDisp")?.Items is [{ Items: [{ Kind: Kind.Raw, Bytes.Length: > 75 } disp] }] ? disp : null;
+        var control = c.Field("SolutionControl")?.Items is [{ Kind: Kind.Raw, Bytes.Length: >= 56 } sc] ? sc : null;
+        var list = c.Field("Loads")!;
+        if (c.Items![5].Kind is not (Kind.Int32 or Kind.Int16 or Kind.Byte) || block is null || control is null
+            || list.Items is not [{ Items: [{ Kind: Kind.Int32 }, _, _, { Kind: Kind.Double, Bytes.Length: 8 }, { Kind: Kind.Int32 }, _, _, _, { Kind: Kind.Raw, Bytes.Length: 49 }] } first])
+            throw NoTemplate("a load case record of the shape SAP2000 26.3 saved");
+        SetText(c.Field("Name2")!, "");
+        c.Field("Type")!.Number = 7;
+        c.Items[5].Number = 0;
+        var bytes = CaseBytes(c);
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(CaseType), 5);
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(CaseType2), 2);
+        block.Bytes = (byte[])block.Bytes.Clone(); block.Bytes[75] = 0;
+        control.Bytes = (byte[])control.Bytes.Clone();
+        BinaryPrimitives.WriteInt32LittleEndian(control.Bytes.AsSpan(44), steps);
+        BinaryPrimitives.WriteDoubleLittleEndian(control.Bytes.AsSpan(48), stepSize);
+        var items = new List<Value>();
+        foreach (var (direction, function, factor, arrival) in entries)
+        {
+            var e = Clone(first);
+            e.Field("LoadType")!.Number = 2;
+            e.Field("LoadPattern")!.Number = direction;
+            var twelve = new byte[12];
+            BinaryPrimitives.WriteInt32LittleEndian(twelve, function);
+            BinaryPrimitives.WriteDoubleLittleEndian(twelve.AsSpan(4), 1); // the time factor
+            e.Items![3].Bytes = twelve[..8];
+            e.Items[4].Number = BinaryPrimitives.ReadInt32LittleEndian(twelve.AsSpan(8));
+            SetDouble(e.Field("ScaleFactor")!, factor);
+            var last = new byte[49];
+            BinaryPrimitives.WriteDoubleLittleEndian(last, arrival);
+            e.Items[8].Bytes = last;
+            items.Add(e);
+        }
+        list.Items = items;
+        c.Field("NumLoads")!.Number = items.Count;
+        Count(list);
+    }
+
+    /// <summary>Adds a response spectrum case on a modal case, as LoadCases.ResponseSpectrum.SetCase, SetModalCase,
+    /// SetLoads, SetDirComb, SetDampConstant and SetEccentricity do (P16a CPM-RSX and CPM-RSY on MODAL, P17a CPM-RSM on
+    /// CPM-MOD, SAP2000 26.3, Ahmed's PC 2026-12-16). The record is the linear static case <see cref="AddStaticCase"/>
+    /// makes, with what those cases showed changing: case type 4, no second name, field 5 0, case codes 5 and 2, the modal
+    /// case's place (1-based) at bytes 4-7 of field 6; the direction combination at byte 31 of the load application block
+    /// (1 SRSS, 2 ABS) with its factor as a double at byte 35 (1 for SRSS, the ABS factor), the constant damping at byte 92;
+    /// the eccentricity at byte 55 of the case's own block; each load type 2, its direction 1 to 3 in the pattern's place,
+    /// the function's place in the first four bytes of the next block, the angle in the entry's sixth item. The design
+    /// limit states take entries (0, 2) and (0, 0). Only the CQC modal combination, global loads and a time factor of 1
+    /// were in the saves; others are refused.</summary>
+    public void AddResponseSpectrumCase(string name, string modalCase, string dirCombo, double absFactor, double damping, double eccentricity,
+        IReadOnlyList<(string Direction, string Function, double Factor, double Angle)> loads)
+    {
+        if (loads.Count == 0) throw new ArgumentException("A case needs at least one load.");
+        var cases = List("LoadCases");
+        var modal = cases.FindIndex(x => x.Field("Name")?.Text == modalCase) + 1;
+        if (modal == 0) throw new InvalidDataException($"The model has no load case {modalCase}.");
+        if (cases[modal - 1].Field("Type")?.Number != 3) throw Refused($"response spectrum case {name} on {modalCase}, which is not a modal case");
+        var dir = dirCombo.ToUpperInvariant() switch { "SRSS" => 1, "ABS" => 2, _ => 0 };
+        if (dir == 0) throw Refused($"response spectrum case {name} with direction combination {dirCombo} (only SRSS and ABS were in SAP2000's saves)");
+        var patterns = List("LoadPatterns");
+        if (patterns.Count == 0) throw NoTemplate("a load pattern");
+        var functions = List("Functions");
+        var entries = new List<(int Direction, int Function, double Factor, double Angle)>();
+        foreach (var (direction, function, factor, angle) in loads)
+        {
+            var d = direction.ToUpperInvariant() switch { "U1" => 1, "U2" => 2, "U3" => 3, _ => 0 };
+            if (d == 0) throw Refused($"response spectrum case {name} with a load {direction} (only U1, U2 and U3 were in SAP2000's saves)");
+            var f = functions.FindIndex(x => x.Field("Name")?.Text == function) + 1;
+            if (f == 0) throw new InvalidDataException($"The model has no function {function}.");
+            entries.Add((d, f, factor, angle));
+        }
+        var states = LimitStateLists();
+        AddStaticCase(name, [(patterns[0].Field("Name")!.Text, 1)]);
+        AddLimitStateEntries(states, first: 2);
+        var c = List("LoadCases")[^1];
+        var block = c.Field("NonlinearDisp")?.Items is [{ Items: [{ Kind: Kind.Raw, Bytes.Length: >= 100 } disp] }] ? disp : null;
+        var list = c.Field("Loads")!;
+        if (c.Items![5].Kind is not (Kind.Int32 or Kind.Int16 or Kind.Byte) || block is null || c.Items[6] is not { Kind: Kind.Raw, Bytes.Length: >= 8 } six
+            || list.Items is not [{ Items: [{ Kind: Kind.Int32 }, _, _, { Kind: Kind.Double, Bytes.Length: 8 }, { Kind: Kind.Int32 }, _, { Kind: Kind.Double }, _, { Kind: Kind.Raw, Bytes.Length: 49 }] } first])
+            throw NoTemplate("a load case record of the shape SAP2000 26.3 saved");
+        SetText(c.Field("Name2")!, "");
+        c.Field("Type")!.Number = 4;
+        c.Items[5].Number = 0;
+        six.Bytes = (byte[])six.Bytes.Clone();
+        BinaryPrimitives.WriteInt32LittleEndian(six.Bytes.AsSpan(4), modal);
+        var bytes = CaseBytes(c);
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(CaseType), 5);
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(CaseType2), 2);
+        BinaryPrimitives.WriteDoubleLittleEndian(bytes.AsSpan(55), eccentricity);
+        block.Bytes = (byte[])block.Bytes.Clone();
+        block.Bytes[31] = (byte)dir;
+        BinaryPrimitives.WriteDoubleLittleEndian(block.Bytes.AsSpan(35), dir == 1 ? 1 : absFactor);
+        BinaryPrimitives.WriteDoubleLittleEndian(block.Bytes.AsSpan(92), damping);
+        var items = new List<Value>();
+        foreach (var (direction, function, factor, angle) in entries)
+        {
+            var e = Clone(first);
+            e.Field("LoadType")!.Number = 2;
+            e.Field("LoadPattern")!.Number = direction;
+            var eight = new byte[8];
+            BinaryPrimitives.WriteInt32LittleEndian(eight, function);
+            e.Items![3].Bytes = eight;
+            e.Items[4].Number = 0;
+            SetDouble(e.Items[6], angle);
+            SetDouble(e.Field("ScaleFactor")!, factor);
+            items.Add(e);
+        }
+        list.Items = items;
+        c.Field("NumLoads")!.Number = items.Count;
+        Count(list);
+    }
+
+    /// <summary>Adds a hyperstatic case of a linear static base case, as LoadCases.HyperStatic.SetCase and SetBaseCase do
+    /// (P17a, SAP2000 26.3, Ahmed's PC 2026-12-16: CPM-HYP on CPM-PT8). The record is the linear static case
+    /// <see cref="AddStaticCase"/> makes, with what CPM-HYP showed changing: case type 14, no second name, field 5 0, no
+    /// loads, the base case's place (1-based) at bytes 8-11 of field 6, case codes 8 (Other) and 3 (Long-Term Composite),
+    /// and an entry of 0 and 0 in each design limit state's case list. SAP2000's hyperstatic case has no scale factor.</summary>
+    public void AddHyperstaticCase(string name, string baseCase)
+    {
+        var cases = List("LoadCases");
+        var b = cases.FindIndex(x => x.Field("Name")?.Text == baseCase) + 1;
+        if (b == 0) throw new InvalidDataException($"The model has no load case {baseCase}.");
+        if (cases[b - 1].Field("Type")?.Number != 1) throw Refused($"hyperstatic case {name} on {baseCase}, which is not a linear static case (only that was in SAP2000's save)");
+        var patterns = List("LoadPatterns");
+        if (patterns.Count == 0) throw NoTemplate("a load pattern");
+        var states = LimitStateLists();
+        AddStaticCase(name, [(patterns[0].Field("Name")!.Text, 1)]);
+        AddLimitStateEntries(states);
+        var c = List("LoadCases")[^1];
+        if (c.Items![5].Kind is not (Kind.Int32 or Kind.Int16 or Kind.Byte) || c.Items[6] is not { Kind: Kind.Raw, Bytes.Length: >= 12 } six)
+            throw NoTemplate("a load case record of the shape SAP2000 26.3 saved");
+        SetText(c.Field("Name2")!, "");
+        c.Field("Type")!.Number = 14;
+        c.Items[5].Number = 0;
+        six.Bytes = (byte[])six.Bytes.Clone();
+        BinaryPrimitives.WriteInt32LittleEndian(six.Bytes.AsSpan(8), b);
+        var list = c.Field("Loads")!;
+        list.Items = null; list.Rows = list.Columns = 0;
+        c.Field("NumLoads")!.Number = 0;
+        var bytes = CaseBytes(c);
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(CaseType), 8);
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(CaseType2), 3);
+    }
+
+    /// <summary>Each design limit state's case list, which takes an entry for a new case with both numbers 0 (N01: the
+    /// pile's two limit states, though its DEAD and Live cases have 2 there).</summary>
+    List<(Value State, Value Count, List<Value> List)> LimitStateLists()
+    {
         var before = List("LoadCases").Count;
-        // Each design limit state's case list takes an entry for the new case with both numbers 0 (N01: the pile's two
-        // limit states, though its DEAD and Live cases have 2 there).
         var states = new List<(Value State, Value Count, List<Value> List)>();
         foreach (var options in root.Field("ComboOptions")?.Items ?? [])
             foreach (var state in options.Field("LimitStates")?.Items ?? [])
@@ -1690,28 +1927,22 @@ public sealed partial class SdbEdits
                     throw NoTemplate("a design limit state's case list as the saves showed it");
                 states.Add((state, sf[2], list));
             }
-        AddStaticCase(name, loads);
+        return states;
+    }
+
+    /// <summary>An RS case's entry in the first limit state is (0, 2), in the others (0, 0) (P16a, P17a: first = 2).</summary>
+    void AddLimitStateEntries(List<(Value State, Value Count, List<Value> List)> states, int first = 0)
+    {
+        var k = 0;
         foreach (var (state, count, list) in states)
         {
             var entry = Clone(list[0]);
             entry.Items![0].Number = 0;
-            entry.Items[1].Number = 0;
+            entry.Items[1].Number = k++ == 0 ? first : 0;
             list.Add(entry);
             count.Number = list.Count;
             Count(state.Field("CaseSelection")!);
         }
-        var c = List("LoadCases")[^1];
-        var block = c.Field("NonlinearDisp")?.Items is [{ Items: [{ Kind: Kind.Raw } disp] }] ? disp : null;
-        if (c.Items![5].Kind is not (Kind.Int32 or Kind.Int16 or Kind.Byte) || c.Items[6] is not { Kind: Kind.Raw, Bytes.Length: > 4 } six
-            || c.Field("Nonlinearity")?.Items is not [{ Kind: Kind.Raw, Bytes.Length: > 1 } nonlinear] || block is not { Bytes.Length: >= 8 })
-            throw NoTemplate("a load case record of the shape SAP2000 26.3 saved");
-        SetText(c.Field("Name2")!, "");
-        c.Field("Type")!.Number = 2;
-        c.Items[5].Number = 0;
-        six.Bytes = (byte[])six.Bytes.Clone(); six.Bytes[4] = 2;
-        nonlinear.Bytes = (byte[])nonlinear.Bytes.Clone(); nonlinear.Bytes[1] = 1;
-        block.Bytes = (byte[])block.Bytes.Clone();
-        BinaryPrimitives.WriteInt32LittleEndian(block.Bytes.AsSpan(4), top + 1);
     }
 
     /// <summary>Gives a linear static case its list of load patterns and scale factors, as StaticLinear.SetLoads does

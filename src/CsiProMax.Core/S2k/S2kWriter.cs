@@ -1042,7 +1042,7 @@ public static class S2kWriter
             case "Nonlinear Static":
                 defs.Add(Row(("Case", c.Name), ("Type", "NonStatic"), ("InitialCond", initial), ("DesignType", patternTypes.GetValueOrDefault(d.Loads.FirstOrDefault()?.Name ?? "", "Other")), ("RunCase", "Yes")));
                 foreach (var l in d.Loads) statics.Add(Row(("Case", c.Name), ("LoadType", "Load pattern"), ("LoadName", l.Name), ("LoadSF", N(l.Factor))));
-                To("CASE - STATIC 4 - NONLINEAR PARAMETERS", Row(("Case", c.Name), ("GeoNonLin", d.Geometric switch { "P-Delta" => "P-Delta", "None" => "None", _ => "P-Delta plus Large Displacements" })));
+                To("CASE - STATIC 4 - NONLINEAR PARAMETERS", Row(("Case", c.Name), ("GeoNonLin", d.Geometric switch { "P-Delta" => "P-Delta", "None" => "None", _ => "Large Displ" }))); // SAP2000 26.3's own word (P15f CPM-NLG2 export)
                 return true;
             case "Response Spectrum":
                 // SAP2000 26 keeps a case's modal case in "Load Case Definitions", not in the case's own table (0.4.40).
@@ -1062,9 +1062,10 @@ public static class S2kWriter
                 To(prefix + " 1 - GENERAL", modalHist
                     ? Row(("Case", c.Name), ("HistoryType", "Transient"), ("OutSteps", d.Steps.ToString(CultureInfo.InvariantCulture)), ("StepSize", N(d.StepSize)), ("DampingType", "Constant"), ("ConstDamp", N(d.Damping)))
                     : Row(("Case", c.Name), ("OutSteps", d.Steps.ToString(CultureInfo.InvariantCulture)), ("StepSize", N(d.StepSize))));
+                // A direct history's acceleration is "Accel U1" with TransAccSF in SAP2000 26.3's own export (P16a CPM-THL).
                 foreach (var l in d.Loads)
                     To(prefix + " 2 - LOAD ASSIGNMENTS", l.Kind == "accel"
-                        ? Row(("Case", c.Name), ("LoadType", "Accel"), ("LoadName", Dir(l.Name)), ("Function", l.Function ?? ""), ("LoadSF", N(l.Factor)), ("TimeFactor", "1"), ("ArrivalTime", N(l.Arrival)), ("CoordSys", "GLOBAL"), ("Angle", N(l.Angle)))
+                        ? Row(("Case", c.Name), ("LoadType", "Accel"), ("LoadName", modalHist ? Dir(l.Name) : "Accel " + Dir(l.Name)), ("Function", l.Function ?? ""), (modalHist ? "LoadSF" : "TransAccSF", N(l.Factor)), ("TimeFactor", "1"), ("ArrivalTime", N(l.Arrival)), ("CoordSys", "GLOBAL"), ("Angle", N(l.Angle)))
                         : Row(("Case", c.Name), ("LoadType", "Load pattern"), ("LoadName", l.Name), ("Function", l.Function ?? ""), ("LoadSF", N(l.Factor)), ("TimeFactor", "1"), ("ArrivalTime", N(l.Arrival))));
                 return true;
             }
