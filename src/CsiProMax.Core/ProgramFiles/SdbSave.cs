@@ -1329,7 +1329,10 @@ public static partial class SdbSave
             var wasEdge = wasEdges.TryGetValue(name, out var olde) && Yes(olde, "Constrained");
             if (olde is not null) Handled("SOLID EDGE CONSTRAINT ASSIGNMENTS", olde);
             if (Row(old.Where(kv => kv.Key != "GUID").ToDictionary()) != Row(r.Where(kv => kv.Key != "GUID").ToDictionary())) { No($"a change to solid {name}'s joints"); continue; }
-            if (olda is not null && pa is not null && S(olda, "SolidProp") != prop) No($"solid {name}: property {prop}");
+            // A solid's property changed on a solid the file has: P19b (SAP2000 26.3, 2026-12-16) shows a new property and a new
+            // solid of it written exactly, but no save shows SolidObj.SetProperty on a solid already there, so it stays refused.
+            if (olda is not null && pa is not null && S(olda, "SolidProp") != prop)
+                No($"solid {name}: property {S(olda, "SolidProp")} changed to {prop} (no SAP2000 26.3 save shows a solid the file has given another property)");
             if (wasEdge != edge) Do($"solid {name}: edge constraint {(edge ? "on" : "off")}", e => e.SetSolidEdgeConstraint(name, edge));
         }
         foreach (var name in wasSolids.Keys.Where(n => !nowSolids.ContainsKey(n)).OrderByDescending(n => n, Numeric))
