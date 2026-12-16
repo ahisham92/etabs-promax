@@ -160,5 +160,32 @@ static class SdbSolidTests
             if (d.Length > 0) failures.Add("S02 by the writer's calls: " + d);
             if (failures.Count > 0) throw new Exception(string.Join("\n", failures));
         });
+
+        // P19b (pc-captures/sap-forms/P19, SAP2000 26.3, 2026-12-16): P15b plus PropSolid.SetProp("CPM-SOL", A992Fy50, 0, 0, 0,
+        // True) and SolidObj.AddByCoord of solid CPM-S1, a 1 m cube at (900, 0, 0), saved. The Engine's save of P19b's own
+        // tables onto P15b must give P19b's records (the row "sdb option: assign_sap_object_data kind=solid", 2026-12-16).
+        if (Environment.GetEnvironmentVariable("CPM_SAP_P19") is { Length: > 0 } p19 && File.Exists(Path.Combine(p19, "P19b", "P19b.sdb"))
+            && Environment.GetEnvironmentVariable("CPM_SAP_P15") is { Length: > 0 } p15 && File.Exists(Path.Combine(p15, "P15b", "P15b.sdb")))
+            yield return ("SDB command saves: solid property CPM-SOL and solid CPM-S1 on P15b give P19b's records (CPM_SAP_P19, CPM_SAP_P15)", () =>
+            {
+                var from = Path.Combine(p15, "P15b", "P15b.sdb");
+                var sap = Path.Combine(p19, "P19b", "P19b.sdb");
+                var output = Path.Combine(Path.GetTempPath(), "cpm-sapsolid-P19b-" + Guid.NewGuid().ToString("N")[..8] + ".sdb");
+                try
+                {
+                    var r = SdbSave.Save(from, CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(sap)).Text), output);
+                    if (!r.Written) throw new Exception("refused: " + string.Join(" | ", r.Refused.Take(4)));
+                    var made = r.Edits.Where(e => e.Contains("solid", StringComparison.Ordinal)).ToList();
+                    Check(made.Count == 2 && made[0] == "add solid property CPM-SOL of A992Fy50" && made[1].StartsWith("add solid CPM-S1 on joints ", StringComparison.Ordinal) && made[1].EndsWith(", CPM-SOL", StringComparison.Ordinal),
+                        "edits " + string.Join("; ", made));
+                    var before = ProgramModel.Open(ProgramFile.Read(from)).Section(1);
+                    var diff = Compare(File.ReadAllBytes(sap), File.ReadAllBytes(output), before.Field("Solids")?.Items?.Count ?? 0, before.Field("Points")!.Items!.Count);
+                    if (diff.Length > 0) throw new Exception(diff);
+                    var back = CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(output)).Text);
+                    Check(back["SOLID PROPERTY DEFINITIONS"].Any(x => x["SolidProp"] == "CPM-SOL" && x["Material"] == "A992Fy50"), "CPM-SOL of A992Fy50 reads back");
+                    Check(back["SOLID PROPERTY ASSIGNMENTS"].Any(x => x["Solid"] == "CPM-S1" && x["SolidProp"] == "CPM-SOL"), "CPM-S1 of CPM-SOL reads back");
+                }
+                finally { File.Delete(output); }
+            });
     }
 }
