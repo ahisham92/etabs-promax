@@ -278,6 +278,7 @@ general_reference_line delete	general_reference_line|{"name":"CPM-GRL","points":
 import_tables_excel data	export_tables_excel|{"name":"CPM import","folder":"/tmp/cpm-cases","tables":["Story Definitions"]};;import_tables_excel|{"data":"{BASE:/tmp/cpm-cases/CPM import.xlsx}","file_name":"CPM import.xlsx"}
 import_tables_excel file_name	export_tables_excel|{"name":"CPM import2","folder":"/tmp/cpm-cases","tables":["Story Definitions"]};;import_tables_excel|{"data":"{BASE:/tmp/cpm-cases/CPM import2.xlsx}","file_name":"CPM import2.xlsx"}
 lateral_codes pattern	lateral_codes|{"kind":"seismic","pattern":"{PATTERN}"}
+set_lateral_load values	set_lateral_load|{"name":"CPM-EQ22","kind":"seismic","code":"ASCE 7-22","values":{"SDS":"1.93","SD1":"1.45"}}
 move_objects dz	add_frames_by_points|{"frames":[[{X+980},{Y+0},{ZTOP},{X+986},{Y+0},{ZTOP}]],"section":"{FSEC}"}=>M;;SAVE;;move_objects|{"objects":["{M}"],"dx":0,"dy":0,"dz":{ZDOWN}}
 new_model program	new_model|{"title":"CPM field test","template":"concrete_frame","x_spans":[6,6],"y_spans":[5,5],"stories":3,"story_height":3.2,"sdl":2,"live":3,"program":"etabs"}
 new_model program=etabs	new_model|{"title":"CPM field test","template":"concrete_frame","x_spans":[6,6],"y_spans":[5,5],"stories":3,"story_height":3.2,"sdl":2,"live":3,"program":"etabs"}
