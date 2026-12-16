@@ -622,9 +622,11 @@ public static partial class SdbSave
             var rows = new List<Dictionary<string, string>>();
             foreach (var c in defRows.Where(r => S(r, "Type").Equals("LinMoving", StringComparison.OrdinalIgnoreCase)).Select(r => S(r, "Case")))
             {
+                // A case the file has keeps its factors; a lane added after it gives it a factor of 1 for one more lane
+                // loaded (P17e, 2026-12-16: CPM-MOVE got 3 -> 1 with CPM-LANE3).
                 var had = fileFactors.Where(r => S(r, "Case") == c).ToList();
-                rows.AddRange(had.Count > 0 ? had.Select(r => new Dictionary<string, string>(r, StringComparer.OrdinalIgnoreCase))
-                    : Enumerable.Range(1, laneCount).Select(k => new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["Case"] = c, ["NumberLanes"] = k.ToString(CultureInfo.InvariantCulture), ["ScaleFactor"] = "1" }));
+                rows.AddRange(had.Select(r => new Dictionary<string, string>(r, StringComparer.OrdinalIgnoreCase)));
+                rows.AddRange(Enumerable.Range(had.Count + 1, Math.Max(0, laneCount - had.Count)).Select(k => new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["Case"] = c, ["NumberLanes"] = k.ToString(CultureInfo.InvariantCulture), ["ScaleFactor"] = "1" }));
             }
             engine["CASE - MOVING LOAD 3 - MULTILANE FACTORS"] = rows;
         }
@@ -1509,7 +1511,19 @@ public static partial class SdbSave
         // (table 00) says only "User Defined", as SAP2000 exports it, and goes with it. Done after the hinge properties.
         var hingeAssigns = new List<(string, Action<SdbEdits>)>();
         Each("FRAME HINGE ASSIGNS 00 - HINGE DISTRIBUTION TYPE", "Frame", r =>
-            S(r, "HgeDistrTyp") == "User Defined" && ByKey(now, "FRAME HINGE ASSIGNS 02 - USER DEFINED PROPERTIES", "Frame").ContainsKey(S(r, "Frame")) ? null : Row(r));
+        {
+            if (S(r, "HgeDistrTyp") == "User Defined" && ByKey(now, "FRAME HINGE ASSIGNS 02 - USER DEFINED PROPERTIES", "Frame").ContainsKey(S(r, "Frame"))) return null;
+            // Nonlinear Beam Column with an absolute hinge length, as SAP2000 26.3 saved it in P19e (2026-12-16): only the
+            // record's absolute length changes. The other fields (relative length, integration, spacing) are not learnt.
+            if (!S(r, "HgeDistrTyp").Equals("Nonlinear Beam Column", StringComparison.OrdinalIgnoreCase) || S(r, "IsHgeLenRel") is { Length: > 0 } rel && !rel.Equals("No", StringComparison.OrdinalIgnoreCase)
+                || new[] { "HgeLenRel", "IntgrType", "SpaceType", "MaxSpace", "NumHgeSpace", "HngAtEnds" }.Any(k => S(r, k).Length > 0) || !(D(r, "HgeLenAbs") > 0)) return Row(r);
+            var f = S(r, "Frame"); var len = D(r, "HgeLenAbs");
+            Do($"frame {f}: Nonlinear Beam Column hinge length {N(len)}", e => e.SetHingeLengthAbsolute(f, len)); return null;
+        });
+        // Auto FEMA 356 concrete beam hinges: SAP2000 26.3 refused P19e's row (213, M3, relative distance 0.5: "Error reading
+        // CompType field; record skipped"), so no save shows what it writes for one. Refused by name until a save does.
+        Each("FRAME HINGE ASSIGNS 04 - AUTO FEMA 356 - CONCRETE BEAM", "Frame", r =>
+            "an Auto FEMA 356 concrete beam hinge (SAP2000 26.3 refused P19e's row for its CompType, so no save shows its record)");
         Each("FRAME HINGE ASSIGNS 02 - USER DEFINED PROPERTIES", "Frame", r =>
         {
             if (S(r, "HgeDistrTyp") != "User Defined" || S(r, "DistType") != "RelDist" || !Yes(r, "SaveFibResp") || S(r, "LenOWType") is not ("None" or "")) return Row(r);
@@ -2475,6 +2489,25 @@ public static partial class SdbSave
                 bool Has(Dictionary<string, List<Dictionary<string, string>>> t) => t.Any(kv => kv.Key.StartsWith("HINGES DEF ", StringComparison.OrdinalIgnoreCase) && kv.Value.Any(r => S(r, "HingeName") == hinge));
                 if (!Has(was) && Has(now) && IsDefaultHingeM3(now, hinge)) { Do($"add hinge property {hinge}", e => e.AddDefaultHingeM3(hinge)); continue; }
                 if (Has(was) && !Has(now)) { Delete($"delete hinge property {hinge}", e => e.DeleteHingeProperty(hinge)); continue; }
+            }
+            // A new frequency dependent link with the window's defaults (its "01 - General" row only: colour, GUID, notes),
+            // or the deletion of one, is written (P1 CPM-FD1, pc-captures/tonight 2026-12-14). Frequency points ("02 -
+            // Details") and a changed colour have no save yet and stay refused by name.
+            if (what.StartsWith("frequency dependent link property ", StringComparison.Ordinal))
+            {
+                var fd = what["frequency dependent link property ".Length..].Split(" (")[0];
+                List<(string Table, Dictionary<string, string> Row)> Of(Dictionary<string, List<Dictionary<string, string>>> t) =>
+                    [.. t.Where(kv => kv.Key.StartsWith("LINK FREQUENCY DEPENDENT PROPERTIES", StringComparison.OrdinalIgnoreCase))
+                        .SelectMany(kv => kv.Value.Where(r => S(r, "Link") == fd).Select(r => (kv.Key, r)))];
+                var (had, has) = (Of(was), Of(now));
+                if (had.Count == 0 && has.Count == 1 && has[0].Table.Equals("LINK FREQUENCY DEPENDENT PROPERTIES 01 - GENERAL", StringComparison.OrdinalIgnoreCase)
+                    && S(has[0].Row, "Color").Length > 0 && has[0].Row.All(kv => kv.Value.Length == 0 || kv.Key is "Link" or "Color" or "GUID" or "Notes"))
+                {
+                    var r = has[0].Row;
+                    Do($"add frequency dependent link property {fd}", e => e.AddFdLink(fd, Color(S(r, "Color")), S(r, "GUID"), S(r, "Notes")));
+                    continue;
+                }
+                if (had.Count > 0 && has.Count == 0) { Delete($"delete frequency dependent link property {fd}", e => e.DeleteFdLink(fd)); continue; }
             }
             No(what);
         }

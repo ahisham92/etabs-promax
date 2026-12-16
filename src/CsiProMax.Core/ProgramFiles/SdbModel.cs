@@ -211,6 +211,7 @@ public static class SdbModel
             Materials();
             RebarSizes();
             Links();
+            FdLinks();
             FrameSections();
             Joists();
             AreaSections();
@@ -875,6 +876,26 @@ public static class SdbModel
             }
         }
 
+        // Frequency dependent link properties (NLLINKFDPROPARRAY@1, P1 CPM-FD1, pc-captures/tonight 2026-12-14): SAP2000's
+        // .$2k gives one "01 - General" row each, its name, colour, GUID and notes. Only a link with the window's defaults
+        // (no frequency points) is read; any other is left out and named, as its points are not learnt yet.
+        void FdLinks()
+        {
+            var links = model.Field("FDLinkProperties")?.Items ?? [];
+            for (var i = 0; i < links.Count; i++)
+            {
+                var l = links[i];
+                var name = l.Field("Name")!.Text;
+                if (!SdbEdits.IsDefaultFdLink(l)) { notes.Add($"Frequency dependent link property {name} has frequency points; they are not learnt yet, so it is left out."); continue; }
+                var from = $"FDLinkProperties[{i}]";
+                var g = Row("LINK FREQUENCY DEPENDENT PROPERTIES 01 - GENERAL");
+                Add(g, "Link", name, from + ".Name");
+                Add(g, "Color", Color($"Frequency dependent link {name}", l.Field("Color")!.Number), from + ".Color");
+                if (l.Field("Guid")!.Text is { Length: > 0 } guid) Add(g, "GUID", guid, from + ".Guid");
+                if (l.Field("Notes")!.Text is { Length: > 0 } note) Add(g, "Notes", note, from + ".Notes");
+            }
+        }
+
         // Linear link properties (NLLINKPROPARRAY@5, sap-writer-z z004/z005): the stiffness and damping diagonals of the
         // DOFs used. A link whose other bytes differ from SAP2000's new linear link (mass, weight, fixed or nonlinear
         // DOFs, couplings) is left out and named, as its other fields are not learnt yet.
@@ -1314,6 +1335,16 @@ public static class SdbModel
             for (var i = 0; i < assigns.Count && i < frames.Count; i++)
             {
                 var a = assigns[i];
+                // SAP2000's default (DistType 1): Nonlinear Beam Column, not relative, 0.3 long; another length is a row (P19e).
+                if (SdbEdits.NonlinearBeamColumnLength(a) is { } len && len != SdbEdits.DefaultHingeLength)
+                {
+                    var rl = Row("FRAME HINGE ASSIGNS 00 - HINGE DISTRIBUTION TYPE");
+                    Add(rl, "Frame", frames[i].Field("Name")!.Text, $"Frames[{i}].Name");
+                    Add(rl, "HgeDistrTyp", "Nonlinear Beam Column", $"BR.FrameHinges[{i}].DistType 1");
+                    Add(rl, "IsHgeLenRel", "No", "P19e");
+                    Add(rl, "HgeLenAbs", N(len), $"BR.FrameHinges[{i}] byte 0 of its last 38");
+                    continue;
+                }
                 if (a.Field("DistType") is not { } dt || dt.Number is 0 or 1) continue; // 1 none, 0 a new frame of an analysed model (B01)
                 var frame = frames[i].Field("Name")!.Text;
                 var held = a.Field("Hinges")?.Items ?? [];
