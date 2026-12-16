@@ -81,7 +81,8 @@ public sealed partial class SdbEdits
     const int CaseType = 35, CaseType2 = 43;
     /// <summary>The two codes a linear static case keeps for its pattern's design type (Dead 1 1, Super Dead 2 3 (sap-writer
     /// x023), Live 3 2, Other 8 5 in the files).</summary>
-    static readonly Dictionary<long, (long Type, long Second)> CaseCodes = new() { [1] = (1, 1), [2] = (2, 3), [3] = (3, 2), [5] = (5, 2), [6] = (6, 2), [8] = (8, 5) };
+    static readonly Dictionary<long, (long Type, long Second)> CaseCodes = new() { [1] = (1, 1), [2] = (2, 3), [3] = (3, 2), [5] = (5, 2), [6] = (6, 2), [8] = (8, 5), [34] = (34, 5) };
+    // Prestress 34: P16a (SAP2000 26.3, LoadPatterns.Add with its case, pile model, 2026-12-16).
     // Quake 5 and Wind 6: sap-cmd C02 to C05 (SAP2000 26.3, LoadPatterns.Add with no auto lateral load, pile and D19011).
     // A load pattern's own 0-based place.
     const int PatternPlace = 19;
@@ -3739,8 +3740,10 @@ public sealed partial class SdbEdits
         // sap-cmd C02 to C05 (Ahmed 2026-12-06): a Quake (5) or Wind (6) pattern with no auto lateral load, in a model with
         // none of that type, differs from an Other one only in its type, its two fields after the auto load ones and its case.
         var lateral = type is 5 or 6;
-        if (type != likeType && !(type is 2 or 3 or 8 && likeType is 2 or 3 or 8) && !(lateral && likeType is 3 or 8))
-            throw Refused($"a load pattern of design type {type} made from {like}; only Super Dead (2), Live (3) and Other (8) from one another, and Quake (5) and Wind (6) from Live or Other, were in the saves");
+        // P16a (2026-12-16): a Prestress (34) pattern by LoadPatterns.Add differs from the pile's Live one only in its
+        // type, its two fields after the auto load ones, its place and its case's codes.
+        if (type != likeType && !(type is 2 or 3 or 8 && likeType is 2 or 3 or 8) && !((lateral || type == 34) && likeType is 3 or 8))
+            throw Refused($"a load pattern of design type {type} made from {like}; only Super Dead (2), Live (3) and Other (8) from one another, and Quake (5), Wind (6) and Prestress (34) from Live or Other, were in the saves");
         var caseTemplate = cases.FirstOrDefault(c => Is(c, "ANALYSISCASEARRAY", 9) && c.Field("Name")?.Text == like && c.Field("NumLoads")?.Number == 1
                 && c.Field("Loads")?.Items is [{ } load] && load.Field("LoadPattern")?.Number == templatePlace && load.Field("LoadType")?.Number == 1)
             ?? throw NoTemplate($"the linear static case of load pattern {like}");
@@ -3751,7 +3754,9 @@ public sealed partial class SdbEdits
             if (v.Items is null) return;
             foreach (var item in v.Items)
             {
-                if (item.Name == "LoadPattern" && item.Items is null && item.Kind is Kind.Int32 && item.Number >= 2) item.Number++;
+                // Only a load of a pattern (LoadType 1): a response spectrum's acceleration load (2) keeps its direction
+                // there (P16a, 2026-12-16: CPM-RSU2's U2 stayed 2 when SAP2000 added CPM-PT8 in place 2).
+                if (item.Name == "LoadPattern" && item.Items is null && item.Kind is Kind.Int32 && item.Number >= 2 && v.Field("LoadType") is not { Number: not 1 }) item.Number++;
                 Renumber(item);
             }
         }
@@ -3808,6 +3813,34 @@ public sealed partial class SdbEdits
         Recount("LoadCases");
     }
 
+    /// <summary>Adds a Prestress load pattern (design type 34) as SAP2000 26.3's table import adds one (P15f: CPM-PT1,
+    /// Prestress, self weight 0, on the pile model, pc-captures/sap-forms/P15, 2026-12-15): after the last pattern, with
+    /// its own place, no notes, field 14 = 0 and field 15 = -1, and no load case (the import made none). Copied from any
+    /// pattern with no auto load whose other fields are the ones P15f's record has.</summary>
+    public void AddPrestressPattern(string name, double selfWeight)
+    {
+        Unlocked();
+        var patterns = List("LoadPatterns");
+        if (patterns.Any(p => p.Field("Name")?.Text == name)) throw Refused($"a second load pattern named {name}");
+        if (List("LoadCases").Any(c => c.Field("Name")?.Text == name)) throw Refused($"a load pattern named {name}, which a load case is named already");
+        static bool Plain(Value p) => Is(p, "LOADPATTERNARRAY", 3) && p.Items is { Count: 20 } f
+            && Enumerable.Range(4, 7).Append(13).All(k => f[k].Kind == Kind.Double && f[k].Bytes.Length == 8 && f[k].Bytes.All(b => b == 0))
+            && f[11] is { Kind: Kind.Byte, Number: 0 } && f[12].Kind == Kind.Double && f[14].Kind == Kind.Int32 && f[15].Kind == Kind.Int32
+            && f[16] is { Kind: Kind.Int32, Number: 0 } && f[17] is { Kind: Kind.Int32, Number: 1 } && f[18] is { Kind: Kind.Byte, Number: 0 } && f[19].Kind == Kind.Int32;
+        var template = patterns.FirstOrDefault(p => Plain(p) && p.Field("DesignType")?.Number == 34) ?? patterns.FirstOrDefault(Plain)
+            ?? throw NoTemplate("a load pattern with no auto load, as P15f's Prestress pattern is");
+        var pattern = Fresh(template);
+        SetText(pattern.Field("Name")!, name);
+        if (pattern.Field("Notes") is { } notes) SetText(notes, "");
+        pattern.Field("DesignType")!.Number = 34;
+        BinaryPrimitives.WriteDoubleLittleEndian(pattern.Items![12].Bytes, selfWeight);
+        pattern.Items[14].Number = 0;
+        pattern.Items[15].Number = -1;
+        pattern.Items[PatternPlace].Number = patterns.Count;
+        patterns.Add(pattern);
+        Recount("LoadPatterns");
+    }
+
     /// <summary>What SAP2000 26.3 writes for the new case of a Quake or Wind pattern beyond the copy (sap-cmd C02 to C05):
     /// field 5 is 1 and byte 238 of its solution control 0 (D19011's cases have 0 and 1 there, the pile's already 1 and 0).</summary>
     static void NewLateralCase(Value loadCase)
@@ -3822,7 +3855,7 @@ public sealed partial class SdbEdits
     /// 0 and this choice to every limit state whose case list holds every case, in the first limit state (1) and the
     /// second (2). Live and Super Dead 2 and 2, Other 0 and 0, Quake and Wind 2 and 0 (pile model: sap-cmd C02, C03 and
     /// sap-cmd2 D01 to D03, Ahmed 2026-12-06). A Dead pattern's was not in a save.</summary>
-    static readonly Dictionary<long, (long First, long Second)> LimitStateChoices = new() { [2] = (2, 2), [3] = (2, 2), [5] = (2, 0), [6] = (2, 0), [8] = (0, 0) };
+    static readonly Dictionary<long, (long First, long Second)> LimitStateChoices = new() { [2] = (2, 2), [3] = (2, 2), [5] = (2, 0), [6] = (2, 0), [8] = (0, 0), [34] = (0, 0) };
 
     /// <summary>Adds the new case's entry to each design limit state that lists every case (an empty list is left as it
     /// is, as on D19011). Anything else there is refused.</summary>
