@@ -112,6 +112,9 @@ public static class ModelerTools
         try
         {
             var template = a.Text("template", "empty");
+            // The new model is for the program given, else the one of the model open now (a SAP2000 model: SAP2000's).
+            var program = a.TryGetProperty("program", out _) ? Target(a.Text("program", "etabs")) : ToolPrograms.TargetOf(e);
+            if (QuickTemplates.NotIn(template, program) is { } notIn) throw new ToolInputException(notIn);
             if (QuickTemplates.Kinds.Contains(template)) model = QuickTemplates.Build(Quick(a, title, template));
             else if (SapTemplates.Kinds.Contains(template)) model = SapTemplates.Build(SapForm(a, title, template));
             else if (template == "concrete_frame")
