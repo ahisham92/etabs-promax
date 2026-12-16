@@ -1190,6 +1190,7 @@ foreach (var (name, body) in NonlinearLinkE2kTests.All()) Test(name, body);
 foreach (var (name, body) in StructureTests.All()) Test(name, body);
 foreach (var (name, body) in ExtrasTests.All()) Test(name, body);
 foreach (var (name, body) in SapSourceTests.All()) Test(name, body);
+foreach (var (name, body) in Sap24CodeTests.All()) Test(name, body);
 foreach (var (name, body) in EditTests.All()) Test(name, body);
 foreach (var (name, body) in LevelDivideTests.All()) Test(name, body);
 foreach (var (name, body) in SapTemplateTests.All()) Test(name, body);
