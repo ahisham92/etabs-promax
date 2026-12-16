@@ -504,6 +504,61 @@ public static partial class SdbSave
     /// Ahmed 2026-12-05: no refusals), so it is not compared.</summary>
     /// Numbers are compared to 10 significant digits: the Engine's text writes 12, SAP2000's export 17 (0.478157894737 is
     /// 0.47815789473684234), and the file keeps SAP2000's own double either way.
+    static Dictionary<string, List<Dictionary<string, string>>> NewTables() => new(StringComparer.OrdinalIgnoreCase);
+
+    static IEnumerable<string> RenameNames(Dictionary<string, List<Dictionary<string, string>>> t, string kind) => kind == "function"
+        ? t.Where(kv => kv.Key.StartsWith("FUNCTION - ", StringComparison.OrdinalIgnoreCase)).SelectMany(kv => kv.Value).Select(r => S(r, "Name")).Where(n => n.Length > 0).Distinct(StringComparer.Ordinal)
+        : (t.GetValueOrDefault("LOAD CASE DEFINITIONS") ?? []).Select(r => S(r, "Case")).Where(n => n.Length > 0).Distinct(StringComparer.Ordinal);
+
+    /// <summary>Whether a field of a row names a function (kind "function") or a load case: never a load pattern's own
+    /// field, which may hold the same name as a case.</summary>
+    static bool NamesIt(string table, Dictionary<string, string> r, string key, string kind)
+    {
+        if (kind == "function")
+            return table.StartsWith("FUNCTION - ", StringComparison.OrdinalIgnoreCase) ? key.Equals("Name", StringComparison.OrdinalIgnoreCase) : key.Equals("Function", StringComparison.OrdinalIgnoreCase);
+        if (table.Equals("LOAD PATTERN DEFINITIONS", StringComparison.OrdinalIgnoreCase) || key.Equals("LoadPat", StringComparison.OrdinalIgnoreCase)) return false;
+        if (key.Equals("LoadName", StringComparison.OrdinalIgnoreCase)) return S(r, "LoadType").Equals("Load case", StringComparison.OrdinalIgnoreCase);
+        return !key.Equals("GUID", StringComparison.OrdinalIgnoreCase);
+    }
+
+    static Dictionary<string, List<Dictionary<string, string>>> WithName(Dictionary<string, List<Dictionary<string, string>>> t, string kind, string old, string name)
+    {
+        var o = NewTables();
+        foreach (var (table, rows) in t)
+            o[table] = rows.Select(r => r.Any(kv => kv.Value == old && NamesIt(table, r, kv.Key, kind))
+                ? r.ToDictionary(kv => kv.Key, kv => kv.Value == old && NamesIt(table, r, kv.Key, kind) ? name : kv.Value, StringComparer.OrdinalIgnoreCase) : r).ToList();
+        return o;
+    }
+
+    /// <summary>The functions and load cases the file has and the Engine has not, each paired with a new one of the
+    /// Engine's whose rows, in every table, are the old one's with the name changed.</summary>
+    static List<(string Kind, string Old, string New)> Renames(Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> now)
+    {
+        var found = new List<(string, string, string)>();
+        foreach (var kind in new[] { "function", "case" })
+        {
+            var a = RenameNames(was, kind).ToHashSet(StringComparer.Ordinal);
+            var b = RenameNames(now, kind).ToHashSet(StringComparer.Ordinal);
+            var gone = a.Where(n => !b.Contains(n)).ToList();
+            var added = b.Where(n => !a.Contains(n)).ToList();
+            foreach (var old in gone)
+                foreach (var name in added.ToList())
+                {
+                    var renamed = WithName(was, kind, old, name);
+                    bool Same(string table)
+                    {
+                        static List<string> Mine(IEnumerable<Dictionary<string, string>> rows, string table, string n, string kind) =>
+                            rows.Where(r => r.Any(kv => kv.Value == n && NamesIt(table, r, kv.Key, kind))).Select(Row).Order(StringComparer.Ordinal).ToList();
+                        return Mine(renamed.GetValueOrDefault(table) ?? [], table, name, kind).SequenceEqual(Mine(now.GetValueOrDefault(table) ?? [], table, name, kind));
+                    }
+                    if (!renamed.Keys.Concat(now.Keys).Distinct(StringComparer.OrdinalIgnoreCase).All(Same)) continue;
+                    found.Add((kind, old, name)); added.Remove(name); was = renamed;
+                    break;
+                }
+        }
+        return found;
+    }
+
     static string Row(Dictionary<string, string> row) =>
         string.Join("   ", row.Where(kv => !kv.Key.Equals("GUID", StringComparison.OrdinalIgnoreCase) && !kv.Key.Equals("Notes", StringComparison.OrdinalIgnoreCase)).OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase).Select(kv => kv.Key + "=" + Value(kv.Value)));
 
@@ -556,6 +611,22 @@ public static partial class SdbSave
                 if (!classRows.Any(r => S(r, "VehClass") == v) && (!fileVehicles.Contains(v) || fileClasses.Contains(v)))
                     classRows.Add(new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["VehClass"] = v, ["VehName"] = v, ["ScaleFactor"] = "1" });
             engine["VEHICLES 4 - VEHICLE CLASSES"] = classRows;
+        }
+        // SAP2000 keeps a MultiLane factor for each lane of the model on every moving load case, 1 for a new case (P17c, P17e,
+        // P17f, 2026-12-16); the Engine keeps none, so its side gets the file's for a case the file has and 1s for a new one.
+        if (!readBack && engine.TryGetValue("LOAD CASE DEFINITIONS", out var defRows) && defRows.Any(r => S(r, "Type").Equals("LinMoving", StringComparison.OrdinalIgnoreCase))
+            && (engine.GetValueOrDefault("CASE - MOVING LOAD 3 - MULTILANE FACTORS") ?? []).Count == 0)
+        {
+            var fileFactors = file.GetValueOrDefault("CASE - MOVING LOAD 3 - MULTILANE FACTORS") ?? [];
+            var laneCount = (engine.GetValueOrDefault("LANE DEFINITION DATA") ?? []).Select(r => S(r, "Lane")).Distinct(StringComparer.Ordinal).Count();
+            var rows = new List<Dictionary<string, string>>();
+            foreach (var c in defRows.Where(r => S(r, "Type").Equals("LinMoving", StringComparison.OrdinalIgnoreCase)).Select(r => S(r, "Case")))
+            {
+                var had = fileFactors.Where(r => S(r, "Case") == c).ToList();
+                rows.AddRange(had.Count > 0 ? had.Select(r => new Dictionary<string, string>(r, StringComparer.OrdinalIgnoreCase))
+                    : Enumerable.Range(1, laneCount).Select(k => new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["Case"] = c, ["NumberLanes"] = k.ToString(CultureInfo.InvariantCulture), ["ScaleFactor"] = "1" }));
+            }
+            engine["CASE - MOVING LOAD 3 - MULTILANE FACTORS"] = rows;
         }
         // A design section cut as SAP2000 exports it (P15f): its design angle and element side Positive, no analysis angles;
         // a cut at the default place gives no user location.
@@ -998,6 +1069,16 @@ public static partial class SdbSave
         {
             handled.Add(table + "|" + Row(row));
             if (table.Equals("CONNECTIVITY - AREA", StringComparison.OrdinalIgnoreCase)) handled.Add(table + "|" + Row(Turned(row)));
+        }
+
+        // A function or load case the Engine renamed: SAP2000's ChangeName changes only its name, as everything else
+        // names it by place (P16b: Func.ChangeName CPM-RSW1 to CPM-RSW2, used by RS case CPM-RSX; LoadCases.ChangeName
+        // CPM-RSY to CPM-RSZ). The file's tables are read with the new name from here on, so only the rename is planned.
+        foreach (var (kind, old, name) in Renames(was, now))
+        {
+            was = WithName(was, kind, old, name);
+            if (kind == "function") Do($"rename function {old} to {name}", e => e.RenameFunction(old, name));
+            else Do($"rename load case {old} to {name}", e => e.RenameLoadCase(old, name));
         }
 
         // Load patterns: new ones, like a pattern of the same design type the file has.
@@ -1532,6 +1613,17 @@ public static partial class SdbSave
                     else Do($"joint {j}: delete force {string.Join(" ", old.Select(N))} in {pattern}", e => e.DeleteJointForce(j, pattern, old));
                 }
             }
+            // A frame temperature load taken away (P16b: FrameObj.DeleteLoadTemperature, frame 213 in DEAD), when no other
+            // temperature load of that frame and pattern comes in its place.
+            if (table == "FRAME LOADS - TEMPERATURE")
+                foreach (var r in gone.ToList())
+                {
+                    var (tf, tp) = (S(r, "Frame"), S(r, "LoadPat"));
+                    if (owned.Contains(("Frame", tf)) || added.Any(n => S(n, "Frame") == tf && S(n, "LoadPat") == tp)) continue;
+                    if (!S(r, "Type").Equals("Temperature", StringComparison.OrdinalIgnoreCase) || S(r, "JtPattern") is { Length: > 0 } jp0 && !jp0.Equals("None", StringComparison.OrdinalIgnoreCase)) continue;
+                    Handled(table, r); gone.Remove(r);
+                    Delete($"frame {tf}: delete temperature {N(D(r, "Temp"))} in {tp}", e => e.DeleteFrameTemperature(tf, tp));
+                }
             foreach (var r in gone) { Handled(table, r); if (!owned.Contains(("Frame", S(r, "Frame"))) && !owned.Contains(("Joint", S(r, "Joint")))) No($"deleting or changing a load ({table}: {Row(r)})"); }
             foreach (var r in added)
             {
@@ -1948,7 +2040,8 @@ public static partial class SdbSave
             var (offset, width) = (D(rows[0], "Offset"), D(rows[0], "Width"));
             Do($"add lane {name} on {string.Join(", ", laneFrames)}", e => e.AddLane(name, laneFrames, offset, width));
         }
-        foreach (var (name, rows) in wasLanes.Where(kv => !Groups(now, "LANE DEFINITION DATA", "Lane").ContainsKey(kv.Key))) { rows.ForEach(x => Handled("LANE DEFINITION DATA", x)); No($"deleting lane {name}"); }
+        // A deleted lane (P16b: the model's only lane; SdbEdits.DeleteLane refuses one while others stay).
+        foreach (var (name, rows) in wasLanes.Where(kv => !Groups(now, "LANE DEFINITION DATA", "Lane").ContainsKey(kv.Key))) { rows.ForEach(x => Handled("LANE DEFINITION DATA", x)); Delete($"delete lane {name}", e => e.DeleteLane(name)); }
 
         // Standard vehicles (P1, pc-captures/tonight 2026-12-14: HL-93K at scale 1): SAP2000 makes a class of the vehicle's
         // name with it at scale 1, which AsExported adds to the Engine's side; any other vehicle or class change is refused.
@@ -1975,10 +2068,18 @@ public static partial class SdbSave
             }
             var (goneC, addedC) = Diff(T(was, ct), T(now, ct));
             foreach (var r in goneC) { Handled(ct, r); if (!(goneVehicles.Contains(S(r, "VehClass")) && S(r, "VehName") == S(r, "VehClass"))) No($"deleting or changing vehicle class {S(r, "VehClass")}"); }
-            foreach (var r in addedC)
+            var fileClassNames = T(was, ct).Select(r => S(r, "VehClass")).ToHashSet(StringComparer.Ordinal);
+            foreach (var r in addedC.Where(r => newVehicles.Contains(S(r, "VehClass")) && S(r, "VehName") == S(r, "VehClass") && D(r, "ScaleFactor") == 1).ToList())
+            { Handled(ct, r); addedC.Remove(r); }
+            // A new class of one vehicle at scale 1, as the Vehicles 4 - Vehicle Classes import saved it (P17a, 2026-12-16:
+            // CPM-CLASS holding CPM-HL). A class of more vehicles, another scale, or a changed class was not in the saves.
+            foreach (var g in addedC.GroupBy(r => S(r, "VehClass"), StringComparer.Ordinal))
             {
-                Handled(ct, r);
-                if (!(newVehicles.Contains(S(r, "VehClass")) && S(r, "VehName") == S(r, "VehClass") && D(r, "ScaleFactor") == 1)) No($"vehicle class {S(r, "VehClass")}");
+                var rows = g.ToList();
+                rows.ForEach(x => Handled(ct, x));
+                if (fileClassNames.Contains(g.Key) || rows.Count != 1) { No($"vehicle class {g.Key}"); continue; }
+                var (cn, vn, sf) = (g.Key, S(rows[0], "VehName"), rows[0].ContainsKey("ScaleFactor") ? D(rows[0], "ScaleFactor") : 1);
+                Do($"add vehicle class {cn} ({vn})", e => e.AddVehicleClass(cn, vn, sf));
             }
         }
 
@@ -2089,6 +2190,29 @@ public static partial class SdbSave
             owned.Add(("Case", name));
             var loads = rows.Select(x => (S(x, "LoadName"), D(x, "LoadSF"))).ToList();
             Do($"add linear static case {name}: {string.Join(", ", loads.Select(l => N(l.Item2) + " " + l.Item1))}", e => e.AddStaticCase(name, loads));
+        }
+        // A new moving load case of one lane assignment (define_moving_case): SdbEdits.AddMovingCase, as P17c, P17e and
+        // P17f saved it (SAP2000 26.3, 2026-12-16). SAP2000 gives it a MultiLane factor of 1 for each lane of the model;
+        // more assignments, or other factors, were in no save.
+        foreach (var (name, r) in nowCases.Where(kv => !wasCases.ContainsKey(kv.Key) && S(kv.Value, "Type").Equals("LinMoving", StringComparison.OrdinalIgnoreCase)))
+        {
+            var assigns = T(now, "CASE - MOVING LOAD 1 - LANE ASSIGNMENTS").Where(x => S(x, "Case") == name).ToList();
+            var lanes = T(now, "CASE - MOVING LOAD 2 - LANES LOADED").Where(x => S(x, "Case") == name).ToList();
+            var factors = T(now, "CASE - MOVING LOAD 3 - MULTILANE FACTORS").Where(x => S(x, "Case") == name).ToList();
+            Handled("LOAD CASE DEFINITIONS", r);
+            assigns.ForEach(x => Handled("CASE - MOVING LOAD 1 - LANE ASSIGNMENTS", x));
+            lanes.ForEach(x => Handled("CASE - MOVING LOAD 2 - LANES LOADED", x));
+            factors.ForEach(x => Handled("CASE - MOVING LOAD 3 - MULTILANE FACTORS", x));
+            if (assigns.Count != 1 || lanes.Count == 0 || S(r, "InitialCond") is not ("" or "Zero" or "ZERO") || S(r, "DesignType") is { Length: > 0 } dt && !dt.Equals("Vehicle Live", StringComparison.OrdinalIgnoreCase)
+                || factors.Any(x => D(x, "ScaleFactor") != 1))
+            { No($"moving load case {name} ({assigns.Count} lane assignments{(factors.Any(x => D(x, "ScaleFactor") != 1) ? ", MultiLane factors other than 1" : "")}): only one assignment from zero, with SAP2000's MultiLane factors, was in the saves"); continue; }
+            owned.Add(("Case", name));
+            var a = assigns[0];
+            var laneNames = lanes.Select(x => S(x, "Lane")).ToList();
+            var (cls, scale, min) = (S(a, "VehClass"), D(a, "ScaleFactor"), (int)D(a, "MinLoaded"));
+            var max = S(a, "MaxLoaded") is { Length: > 0 } ? (int)D(a, "MaxLoaded") : laneNames.Count;
+            if (max == 0) max = laneNames.Count;
+            Do($"add moving load case {name}: class {cls} x {N(scale)} on {string.Join(", ", laneNames)}, {min} to {max} lanes loaded", e => e.AddMovingCase(name, cls, scale, min, max, laneNames));
         }
         // A new nonlinear static case with P-Delta (Convert Combos to Nonlinear Cases, define_load_case): SdbEdits.
         // AddNonlinearStaticCase, from zero, its other nonlinear parameters SAP2000's defaults (sap-kinds-am N01). A case

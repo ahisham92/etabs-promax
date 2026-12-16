@@ -33,8 +33,9 @@ static class SdbP17CaseTests
         var sap = ProgramFile.Read(Path.Combine(p17, "P17a", "P17a.sdb")).Data;
         // P17a's cases each hold two lane factors, as P17a has two lanes (P16b none): the record is compared before
         // NumLaneFactors (field 20) and after the LaneFactors list, whose bytes are the lanes' own.
-        var head = a.AsSpan(0, a.Length - Bytes(ours.Items![20]).Length - Bytes(ours.Items[21]).Length - ours.Items.Skip(22).Sum(f => Bytes(f).Length));
-        var tail = a.AsSpan(head.Length + Bytes(ours.Items[20]).Length + Bytes(ours.Items[21]).Length);
+        var n = ours.Items!.IndexOf(ours.Field("NumLaneFactors")!); // by name: the moving assignments' fields come before it
+        var head = a.AsSpan(0, a.Length - Bytes(ours.Items[n]).Length - Bytes(ours.Items[n + 1]).Length - ours.Items.Skip(n + 2).Sum(f => Bytes(f).Length));
+        var tail = a.AsSpan(head.Length + Bytes(ours.Items[n]).Length + Bytes(ours.Items[n + 1]).Length);
         var at = sap.AsSpan().IndexOf(head);
         if (at < 0) throw new Exception("the writer's CPM-HYP record up to its lane factors is not in P17a: " + Convert.ToHexString(head));
         var after = sap.AsSpan(at + head.Length, 200 + tail.Length).IndexOf(tail);

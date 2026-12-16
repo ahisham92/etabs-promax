@@ -124,6 +124,27 @@ public sealed partial class SdbEdits
                 Count(factors);
                 c.Field("NumLaneFactors")!.Number = 1;
             }
+        else
+        {
+            // The second lane (P17a, 2026-12-16: CPM-LANE2 on frame 214 after CPM-LANE1): Magenta, and every load case got a
+            // second lane factor record (0, 2, 1.0), the multi-lane factor for two lanes loaded. A third lane, or a second
+            // after a first of another colour, was not in the saves.
+            if (lanes.Items.Count != 1 || lanes.Items[0].Field("Color")?.Number != 255) throw Refused($"lane {name} as the model's lane number {lanes.Items.Count + 1} (only the first and second lanes are in the saves, P17a)");
+            if (!LaneFactorsAreDefault(1)) throw Refused($"lane {name}: a load case's lane factors are not the defaults the saves show");
+            lane.Field("Color")!.Number = 16711935;
+            // The lane's own number, from 1, sits two fields from its end (P17a: 2 for CPM-LANE2, 1 for CPM-LANE1).
+            lane.Items![^2].Number = 2;
+            foreach (var c in List("LoadCases"))
+            {
+                var factors = c.Field("LaneFactors");
+                if (factors?.Items is null) continue;
+                var f = Model.Layouts.ReadRecord(LaneFactorSeed, Model.Version);
+                f.Items![1].Number = 2;
+                factors.Items.Add(f);
+                Count(factors);
+                c.Field("NumLaneFactors")!.Number = 2;
+            }
+        }
         lanes.Items.Add(lane);
         Count(lanes);
     }

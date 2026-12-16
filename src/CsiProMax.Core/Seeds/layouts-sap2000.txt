@@ -110,7 +110,12 @@ PATTERNARRAY@2: s:Name b d x6   # SAP2000 26.3: 15 bytes after the name (sap-wri
 PATTERNARRAY@1: s:Name b d d d d
 LOADPATTERNARRAY@3: s:Name s:Guid s:Notes i:DesignType d*7 b d:SelfWeightMultiplier d i i i i b i
 S_UndeformedGeometryData@4: b i i d i b b b b i d b
-ANALYSISCASEARRAY@9: s:Name s:Guid s:Notes s:Name2 i:Type i x13 i i i:NumLoads L(o):Loads i L(o):NonlinearDisp o:Integration o:SolutionControl o:Nonlinearity o:TargetForce o:Damping1 o:Damping2 x9 i:NumLaneFactors L(o):LaneFactors x41 o:AdditionalFrequencies o:HystereticDamping o:SSIControl o:WaveField o:SSIFrequencyResponse
+ANALYSISCASEARRAY@9: s:Name s:Guid s:Notes s:Name2 i:Type i x13 i i i:NumLoads L(o):Loads i L(o):NonlinearDisp o:Integration o:SolutionControl o:Nonlinearity o:TargetForce o:Damping1 o:Damping2 i i:NumMovingAssignments L(o):MovingAssignments i:NumLaneFactors L(o):LaneFactors x41 o:AdditionalFrequencies o:HystereticDamping o:SSIControl o:WaveField o:SSIFrequencyResponse
+# A moving load case's lane assignments (P17c, SAP2000 26.3, 2026-12-16: CPM-MOVE from LoadCases.Moving.SetCase and the
+# Lane Assignments row CPM-MOVE|1|CPM-CLASS|1.2|1|2 on CPM-LANE1 and CPM-LANE2): the 9 bytes after Damping2, 0 on every
+# other case, are an i (0), the number of assignments and their list. Each assignment: an i (0), the vehicle class by
+# place from 1, the scale factor, min and max lanes loaded, the lanes (by place from 1) and an i (1 in P17c).
+S_AD@1: i i:Class d:Scale i:MinLoaded i:MaxLoaded i:NumLanes L(i):Lanes i
 S_RF@1: i i d   # sap-kinds-am L01 (2026-12-06): once the model has a lane, every load case keeps one of these (0, 1, 1.0)
 LAARRAY@2: i i:LoadType i:LoadPattern d i i d d:ScaleFactor x49
 TYNLCDisp@1: x108
@@ -170,7 +175,8 @@ ExternalEntityManager.cEntityWrapper@1: s:Name s:Guid i i s:Type L(O):References
 ExternalEntityManager.cReferencedItem@1: i s s:Guid
 S_Lane@4: s:Name s i b b i:NumPoints L(o):Points i i:Color L(b) d i:NumFrames L(o):Frames d:DiscAlong d:DiscAcross b:DiscSpan b:DiscLane d:DiscSpanFac d:DiscLaneFac d i i i   # sap-kinds-am L01 (Lane Definition Data: BTN LANE on frame 97, offset 1, width 2.5) and L02 (frames 97, 98)
 S_LaneLayoutPoint@3: d:X d:Y d:Z d:Width d d d d L(b)   # the lane's centre line: each frame's I and J joint (L02: the shared joint 0.001 off on each side), its width
-S_Vehicle@5: s:Name s:Type x595   # P1: standard vehicle HL-93K, scale 1, in Tonf and m (its axles as four S_WD records, two S_CurveM, "Program Default"); the same size for P2's general vehicle. Other vehicles were not in the saves
+S_Vehicle@5: s:Name s:Type x67 L(o):Axles x243   # P1: standard vehicle HL-93K, scale 1, in Tonf and m (four S_WD axles, then two S_CurveM and "Program Default" in the 243 bytes); P17a (2026-12-16): the vehicle SAP2000 26.3 kept for a Vehicles 1 row with Type blank has three axles, the same 67 bytes before them and 243 after
+S_WD@1: i d d i i d d d d   # one axle of a vehicle (P1 four, P17a three); the last one is followed by the vehicle's 243 bytes
 S_VClass@1: s:Name b b i:NumVehicles L(o):Vehicles   # P1: the class SAP2000 26.3 makes with each vehicle, of its name
 S_VC@1: i:Vehicle d:Scale   # the vehicle by place (from 1) and its scale factor
 S_LO@1: i:Frame d:Offset d:Width   # one per frame of a lane: the frame's 1-based place, offset, width
