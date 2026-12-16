@@ -1015,7 +1015,21 @@ public static partial class SdbSave
             Handled("LOAD PATTERN DEFINITIONS", r);
             var type = S(r, "DesignType");
             var self = S(r, "SelfWtMult");
-            var like = wasPatterns.Values.FirstOrDefault(p => S(p, "DesignType").Equals(type, StringComparison.OrdinalIgnoreCase) && S(p, "SelfWtMult") == self && !p.ContainsKey("AutoLoad"))
+            // A Prestress pattern alone is written as SAP2000's table import adds one: the pattern, no case (P15f,
+            // SdbEdits.AddPrestressPattern). With the Engine's case of its own name it is written as SAP2000's
+            // LoadPatterns.Add with its case adds one (P16a, 2026-12-16): like a Live or Other pattern, design type 34,
+            // its linear static case codes 34 and 5 (SdbEdits.AddLoadPattern).
+            var prestress = type.Equals("Prestress", StringComparison.OrdinalIgnoreCase) && !r.ContainsKey("AutoLoad");
+            if (prestress && !ByKey(now, "LOAD CASE DEFINITIONS", "Case").ContainsKey(name))
+            {
+                owned.Add(("LoadPat", name));
+                Do($"add load pattern {name} ({type})", e => e.AddPrestressPattern(name, D(r, "SelfWtMult")));
+                continue;
+            }
+            var like = prestress
+                ? wasPatterns.Values.FirstOrDefault(p => S(p, "SelfWtMult") == self && !p.ContainsKey("AutoLoad") && S(p, "DesignType") is "Live" or "Other")
+                    ?? wasPatterns.Values.FirstOrDefault(p => !p.ContainsKey("AutoLoad") && S(p, "DesignType") is "Live" or "Other")
+                : wasPatterns.Values.FirstOrDefault(p => S(p, "DesignType").Equals(type, StringComparison.OrdinalIgnoreCase) && S(p, "SelfWtMult") == self && !p.ContainsKey("AutoLoad"))
                 ?? wasPatterns.Values.FirstOrDefault(p => S(p, "DesignType").Equals(type, StringComparison.OrdinalIgnoreCase) && !p.ContainsKey("AutoLoad"))
                 ?? wasPatterns.Values.FirstOrDefault(p => S(p, "SelfWtMult") == self && !p.ContainsKey("AutoLoad") && S(p, "DesignType") is "Live" or "Other");
             // A Quake or Wind pattern with no auto lateral load (AutoLoad=None in SAP2000's own export) is written like a
@@ -1034,7 +1048,7 @@ public static partial class SdbSave
                 noAuto = true;
             }
             if (like is null || !noAuto) { No($"load pattern {name} ({type})"); continue; }
-            long? designType = S(like, "DesignType").Equals(type, StringComparison.OrdinalIgnoreCase) ? null : type switch { "Super Dead" => 2, "Live" => 3, "Quake" => 5, "Wind" => 6, "Other" => 8, _ => -1 };
+            long? designType = S(like, "DesignType").Equals(type, StringComparison.OrdinalIgnoreCase) ? null : type switch { "Super Dead" => 2, "Live" => 3, "Quake" => 5, "Wind" => 6, "Other" => 8, "Prestress" => 34, _ => -1 };
             if (designType == -1) { No($"load pattern {name} ({type})"); continue; }
             var from = S(like, "LoadPat");
             addedPatterns.Add(name);
