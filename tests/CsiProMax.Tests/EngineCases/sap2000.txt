@@ -282,6 +282,7 @@ import_tables_excel file_name	export_tables_excel|{"name":"CPM import2","folder"
 lateral_codes pattern	lateral_codes|{"kind":"seismic","pattern":"{PATTERN}"}
 set_lateral_load values	set_lateral_load|{"name":"CPM-EQ22","kind":"seismic","code":"ASCE 7-22","values":{"SDS":"1.93","SD1":"1.45"}}
 set_lateral_load ASCE 7-22 values	set_lateral_load|{"name":"CPM-EQ22B","kind":"seismic","code":"ASCE 7-22","values":{"Dir":"Y","Ecc":"0.07","Period":"User","UserT":"0.77","R":"6","Omega":"2.5","Cd":"5","I":"1.25","SDS":"1","SD1":"0.6","S1":"0.45","TL":"6","SiteClass":"D"}}
+set_lateral_load ASCE 7-22 Dir X with a User period	set_lateral_load|{"name":"CPM-EQ22C","kind":"seismic","code":"ASCE 7-22","values":{"Dir":"X","Ecc":"0.07","Period":"User","UserT":"0.77","R":"6","Omega":"2.5","Cd":"5","I":"1.25","SDS":"1","SD1":"0.6","S1":"0.45","TL":"6","SiteClass":"D"}}
 move_objects dz	add_frames_by_points|{"frames":[[{X+980},{Y+0},{ZTOP},{X+986},{Y+0},{ZTOP}]],"section":"{FSEC}"}=>M;;SAVE;;move_objects|{"objects":["{M}"],"dx":0,"dy":0,"dz":{ZDOWN}}
 new_model program	new_model|{"title":"CPM field test","template":"concrete_frame","x_spans":[6,6],"y_spans":[5,5],"stories":3,"story_height":3.2,"sdl":2,"live":3,"program":"etabs"}
 new_model program=etabs	new_model|{"title":"CPM field test","template":"concrete_frame","x_spans":[6,6],"y_spans":[5,5],"stories":3,"story_height":3.2,"sdl":2,"live":3,"program":"etabs"}

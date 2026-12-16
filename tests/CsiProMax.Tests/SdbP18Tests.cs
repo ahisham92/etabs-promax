@@ -15,12 +15,15 @@ static class SdbP18Tests
         if (Environment.GetEnvironmentVariable("CPM_SAP_P20") is { Length: > 0 } p20 && File.Exists(Path.Combine(p20, "P20g", "P20g.sdb"))
             && Environment.GetEnvironmentVariable("CPM_SAP_P16") is { Length: > 0 } p16b && File.Exists(Path.Combine(p16b, "P16b", "P16b.sdb")))
         {
-            yield return ("sdb seismic: an ASCE 7-22 auto seismic load with every value changed on a new Quake pattern of P16b is P20g's record byte for byte (CPM_SAP_P20, CPM_SAP_P16)", () => Asce722Changed(p16b, p20));
-            yield return ("sdb seismic: ASCE 7-22 direction Y with SAP2000's own period, and site class C, are refused by name (P20g moved Dir and the period together)", () =>
+            yield return ("sdb seismic: an ASCE 7-22 auto seismic load with every value changed on a new Quake pattern of P16b is P20g's record byte for byte (CPM_SAP_P20, CPM_SAP_P16)", () => Asce722Changed(p16b, Path.Combine(p20, "P20g", "P20g.sdb"), P20g));
+            if (Environment.GetEnvironmentVariable("CPM_SAP_P21") is { Length: > 0 } p21 && File.Exists(Path.Combine(p21, "P21c", "P21c.sdb")))
+                yield return ("sdb seismic: ASCE 7-22 Dir X with a User period on a new Quake pattern of P16b is P21c's record byte for byte (CPM_SAP_P21, CPM_SAP_P16)",
+                    () => Asce722Changed(p16b, Path.Combine(p21, "P21c", "P21c.sdb"), P20g with { Dir = "X" }));
+            yield return ("sdb seismic: ASCE 7-22 period Approx, direction Z and site class C are refused by name (no save shows them)", () =>
             {
                 var e = new SdbEdits(ProgramModel.Open(ProgramFile.Read(Path.Combine(p16b, "P16b", "P16b.sdb"))));
                 e.AddLoadPattern("CPM-EQ22", "Live", 5);
-                foreach (var (v, words) in new[] { (P20g with { PeriodCalc = "Prog Calc", UserT = null }, "which byte is which no save shows"), (P20g with { SiteClass = "C" }, "site class C") })
+                foreach (var (v, words) in new[] { (P20g with { PeriodCalc = "Approx", UserT = null }, "period Approx"), (P20g with { Dir = "Z" }, "direction Z"), (P20g with { SiteClass = "C" }, "site class C") })
                 {
                     try { e.SetAutoSeismic722("CPM-EQ22", v); throw new Exception($"{words}: went through"); }
                     catch (Exception ex) when (ex.Message.Contains(words, StringComparison.Ordinal)) { }
@@ -34,14 +37,15 @@ static class SdbP18Tests
 
     /// <summary>P20g (pc-captures/sap-forms/P20): P16b with CPM-EQ22 given Dir Y, PercentEcc 0.07, User Specified 0.77,
     /// UserZ No (MaxZ 10, MinZ 0), R 6, Omega 2.5, Cd 5, I 1.25, Sds 1, Sd1 0.6, S1 0.45, TL 6, SiteClass D.</summary>
-    static void Asce722Changed(string p16, string p20)
+    /// P21c (pc-captures/sap-forms/P21, 2026-12-16) is P20g's row with only Dir Y changed to X: it moved field 2 byte 6 alone.
+    static void Asce722Changed(string p16, string save, SdbAsce722 values)
     {
         var m = ProgramModel.Open(ProgramFile.Read(Path.Combine(p16, "P16b", "P16b.sdb")));
         var e = new SdbEdits(m);
         e.AddLoadPattern("CPM-EQ22", "Live", 5);
-        e.SetAutoSeismic722("CPM-EQ22", P20g);
+        e.SetAutoSeismic722("CPM-EQ22", values);
         var mine = ProgramModel.Open(ProgramFile.Read(m.Write()));
-        var sap = ProgramModel.Open(ProgramFile.Read(Path.Combine(p20, "P20g", "P20g.sdb")));
+        var sap = ProgramModel.Open(ProgramFile.Read(save));
         var mineLoads = mine.Section(1).Field("AutoSeismicLoads")!; var sapLoads = sap.Section(1).Field("AutoSeismicLoads")!;
         if (mineLoads.Items!.Count != 1 || sapLoads.Items!.Count != 1) throw new Exception($"auto seismic records: writer {mineLoads.Items.Count}, SAP2000 {sapLoads.Items!.Count}");
         // The record's number, as in Asce722 (P20g's table import gave 8, the form 2).
