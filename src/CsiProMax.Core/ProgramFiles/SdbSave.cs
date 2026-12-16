@@ -2587,16 +2587,16 @@ public static partial class SdbSave
             Do($"add tendon {name} from {ji} to {jj} ({section}{(path.Count > 1 ? $", {path.Count} segments" : "")})", e => e.AddTendon(name, ji, jj, section, maxDisc, path));
         }
 
-        // A tendon the file has given another section (TendonObj.SetProperty): P19f was to show it, but P15f held no tendon,
-        // so no save shows what SAP2000 changes in the tendon's record (its cable data holds values of its section). Refused
-        // by name until a save shows it (2026-12-16).
+        // A tendon the file has given another section (TendonObj.SetProperty, P20d from P20c, 2026-12-16): SAP2000 changed
+        // only the section's place in the tendon's record; its cable data stayed (SdbEdits.SetTendonSection).
         var wasTendonSects = T(was, "TENDON SECTION ASSIGNMENTS").GroupBy(x => S(x, "Tendon")).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
         foreach (var r in T(now, "TENDON SECTION ASSIGNMENTS"))
         {
             var name = S(r, "Tendon");
             if (tendonsDone.Contains(name) || !wasTendonSects.TryGetValue(name, out var w) || S(w, "TendonSect") == S(r, "TendonSect")) continue;
             Handled("TENDON SECTION ASSIGNMENTS", r); Handled("TENDON SECTION ASSIGNMENTS", w);
-            No($"tendon {name}'s section {S(w, "TendonSect")} -> {S(r, "TendonSect")}: no SAP2000 save shows a tendon given another section (P19f's P15f held no tendon)");
+            var (from, to) = (S(w, "TendonSect"), S(r, "TendonSect"));
+            Do($"tendon {name} section {from} -> {to}", e => e.SetTendonSection(name, to));
         }
 
         // New tendons the step above did not take: no SAP2000 save shows their .SDB records yet, so they are refused by name,
