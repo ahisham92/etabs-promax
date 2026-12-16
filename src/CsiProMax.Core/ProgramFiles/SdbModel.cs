@@ -1335,6 +1335,16 @@ public static class SdbModel
             for (var i = 0; i < assigns.Count && i < frames.Count; i++)
             {
                 var a = assigns[i];
+                // SAP2000's default (DistType 1): Nonlinear Beam Column, not relative, 0.3 long; another length is a row (P19e).
+                if (SdbEdits.NonlinearBeamColumnLength(a) is { } len && len != SdbEdits.DefaultHingeLength)
+                {
+                    var rl = Row("FRAME HINGE ASSIGNS 00 - HINGE DISTRIBUTION TYPE");
+                    Add(rl, "Frame", frames[i].Field("Name")!.Text, $"Frames[{i}].Name");
+                    Add(rl, "HgeDistrTyp", "Nonlinear Beam Column", $"BR.FrameHinges[{i}].DistType 1");
+                    Add(rl, "IsHgeLenRel", "No", "P19e");
+                    Add(rl, "HgeLenAbs", N(len), $"BR.FrameHinges[{i}] byte 0 of its last 38");
+                    continue;
+                }
                 if (a.Field("DistType") is not { } dt || dt.Number is 0 or 1) continue; // 1 none, 0 a new frame of an analysed model (B01)
                 var frame = frames[i].Field("Name")!.Text;
                 var held = a.Field("Hinges")?.Items ?? [];
