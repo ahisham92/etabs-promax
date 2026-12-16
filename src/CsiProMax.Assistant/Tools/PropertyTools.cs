@@ -391,6 +391,12 @@ public static class PropertyTools
         var spring = Spring(a, m0, "line");
         var hinges = Hinges(a);
         List<string>? hingeLines = a.TryGetProperty("hinge_lines", out var hl) && hl.ValueKind == JsonValueKind.Array ? hl.EnumerateArray().Select(x => x.GetString() ?? "").ToList() : null;
+        // An auto hinge goes to SAP2000 as an Auto FEMA 356 concrete beam row (S2kWriter), and SAP2000 26.3 has no FEMA 356
+        // auto hinge: its Assign > Frame > Hinges window offers ASCE 41-17, ASCE 41-13 and Idealized Flexural only (P20e, the
+        // PC 2026-12-16), and it refused P19e's FEMA 356 row. Its ASCE 41-17 hinge is not written: the hinge SAP2000
+        // generates from it (P20e's 213H1) takes its values from the section's design. User defined hinges (HINGEPROP) go.
+        if (hingeLines is not null && m0.Target == "sap2000" && hingeLines.Any(x => x.TrimStart().StartsWith("AUTOHINGETYPE", StringComparison.OrdinalIgnoreCase)))
+            throw new ToolInputException("SAP2000 26.3 has no FEMA 356 auto hinge (Assign > Frame > Hinges offers ASCE 41-17, ASCE 41-13 and Idealized Flexural), and the Engine does not write SAP2000's auto hinges yet: assign a user defined hinge (HINGEPROP) here, or the auto hinge in SAP2000 itself.");
         var tables = AssignRows(a);
         Dictionary<string, double>? fixity = Has(a, "partial_fixity") ? Values(a, "partial_fixity", true).ToDictionary(kv => kv.Key.Trim().ToUpperInvariant(), kv => kv.Value, StringComparer.Ordinal) : null;
         var reverse = a.Text("reverse", "").Trim().ToLowerInvariant();
