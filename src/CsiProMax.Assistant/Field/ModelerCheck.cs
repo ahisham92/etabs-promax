@@ -177,6 +177,12 @@ public static class ModelerCheck
           if (!/has changed\./.test(words) || !/Save current changes\?/.test(words) || buttons !== "Yes, No, Cancel") return {fail: "the box reads " + words.slice(0, 120) + " with " + buttons};
           return frames.length === count ? {ok: "asks '<model> has changed. Save current changes?' Yes/No/Cancel; Cancel keeps the model"} : {fail: "Cancel did not keep the model"};
         },
+        // SAP2000's File items whose forms are not pictured yet (File menu.jpg, 2026-12-16): no form, said by name.
+        ...Object.fromEntries(["batch", "printSetup", "printTables", "reportSetup", "report", "writer", "emf", "picture"].map(k => ["m:sapf:" + k, async it => {
+          const before = dialogsOpen(); await act(it.act); await wait(400);
+          const said = document.getElementById("hint").textContent;
+          return dialogsOpen() === before && said.includes(it.label) && /not pictured yet/.test(said) ? {ok: "no form yet, said by name: " + said.slice(0, 120)} : {fail: "a form opened, or the Engine did not say why there is none: " + said};
+        }])),
         "m:etf:exit": async () => {
           const real = window.close; let closed = 0; window.close = () => { closed++; };
           try {

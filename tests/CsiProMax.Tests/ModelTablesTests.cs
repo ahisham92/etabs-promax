@@ -259,8 +259,10 @@ static class ModelerWindowTests
                 // greyed out where the check reaches it is a failure.
                 var skipped = seen.Items.Where(i => i.Skipped).Select(i => i.Name).ToList();
                 Check(skipped.Count == 0, "items left out: " + string.Join(", ", skipped));
-                foreach (var must in new[] { "File > Open...", "Tables from Excel (.xlsx)...", "Print the active window..." })
+                foreach (var must in new[] { "File > Open...", "Tables from Excel (.xlsx)..." })
                     Check(seen.Items.Any(i => i.Ok && !i.Skipped && i.Name.Contains(must, StringComparison.Ordinal)), must + " was not run");
+                // Print is SAP2000's "Print Graphics" (File menu.jpg, 2026-12-16) or SAFE's "Print the active window...", whichever the check reaches first.
+                Check(seen.Items.Any(i => i.Ok && !i.Skipped && (i.Name.Contains("Print the active window...", StringComparison.Ordinal) || i.Name.Contains("File > Print Graphics (", StringComparison.Ordinal))), "Print was not run");
             });
     }
 }
