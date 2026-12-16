@@ -683,8 +683,12 @@ public static class SlabDefs
     // ---- punching shear overwrites (Design > Concrete Slab Design > Punching Shear Overwrites) ----
 
     public static readonly string[] PunchingChecks = ["Program Determined", "Yes", "No"];
-    public static readonly string[] PunchingLocations = ["Auto", "Interior", "Edge", "Corner"];
-    public static readonly string[] PunchingReinforcements = ["None", "Ties", "Stud Rails"];
+    // ETABS's own words, as its form and .e2k give them (punching-ultimate P1, P2 and FS26 of pc-captures/tonight,
+    // 2026-12-14): an edge or a corner says which one. A bare "Edge" or "Corner" (the Engine's words before 2026-12-16)
+    // is still read, but no program file says which edge it is, so the .EDB writer asks for the number.
+    public static readonly string[] PunchingLocations = ["Auto", "Interior", "Edge 1", "Edge 2", "Edge 3", "Edge 4", "Corner 1", "Corner 2", "Corner 3", "Corner 4"];
+    static readonly string[] PunchingLocationsBefore = ["Edge", "Corner"];
+    public static readonly string[] PunchingReinforcements = ["None", "Rebar Ties", "Stud Rails"];
     public static readonly string[] PunchingPatterns = ["Radial", "Orthogonal"];
 
     /// <summary>A punching shear overwrite at a point (a column or a point load): whether it is checked, the location type, the
@@ -723,8 +727,8 @@ public static class SlabDefs
         if (m.Point(p.Point) is null) throw new ArgumentException($"There is no point '{p.Point}'.");
         p = p with
         {
-            Story = m.Stories[level].Name, Check = OneOf(PunchingChecks, p.Check, "punching check"), Location = OneOf(PunchingLocations, p.Location, "location type"),
-            Reinforcement = OneOf(PunchingReinforcements, p.Reinforcement, "shear reinforcement"), Pattern = OneOf(PunchingPatterns, p.Pattern, "reinforcement pattern"),
+            Story = m.Stories[level].Name, Check = OneOf(PunchingChecks, p.Check, "punching check"), Location = PunchingLocationsBefore.FirstOrDefault(o => o.Equals(p.Location.Trim(), StringComparison.OrdinalIgnoreCase)) ?? OneOf(PunchingLocations, p.Location, "location type"),
+            Reinforcement = p.Reinforcement.Trim().Equals("Ties", StringComparison.OrdinalIgnoreCase) ? "Rebar Ties" : OneOf(PunchingReinforcements, p.Reinforcement, "shear reinforcement"), Pattern = OneOf(PunchingPatterns, p.Pattern, "reinforcement pattern"),
         };
         if (p.Perimeter is { } c)
         {
