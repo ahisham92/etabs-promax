@@ -34,8 +34,10 @@ public static partial class EdbSave
     static HashSet<string> GridSystemPlan(StructuralModel was, StructuralModel now, Action<string, Action<EdbEdits>> Do, Action<string> No)
     {
         var handled = new HashSet<string>(StringComparer.Ordinal);
-        var (a, b) = (Systems(was), Systems(now));
-        if (a[0].Name != b[0].Name) { No($"renaming the first grid system {a[0].Name} to {b[0].Name}"); return handled; }
+        List<(string Name, List<string> Extra)>? a = Systems(was);
+        var b = Systems(now);
+        if (a[0].Name != b[0].Name) a = RenamedFirstSystem(a, b, Do, No); // EdbSave.GridRename.cs
+        if (a is null) return handled;
         // New systems first, so a copy is of the system as the file has it, before this save changes that one.
         var olds = new Dictionary<string, List<string>>();
         foreach (var (name, extra) in b)

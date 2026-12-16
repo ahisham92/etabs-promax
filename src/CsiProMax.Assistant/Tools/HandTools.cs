@@ -286,6 +286,11 @@ public static class HandTools
             {
                 // SAP2000's grids belong to a coordinate system (GLOBAL), which has no grid system name to keep.
                 if (m.Target == "sap2000") throw new ToolInputException("SAP2000 has no grid system name: its grid lines belong to the GLOBAL coordinate system.");
+                // ETABS 23.2 renames the system wherever it is named: its grid lines and the default dimension lines
+                // (DIMLINE DEFAULTSYSTEM), as its export of FS19 shows (2026-12-16).
+                var wasSystem = m.GridSystem;
+                foreach (var g in m.Grids) if (g.System == wasSystem) g.System = sys;
+                foreach (var d in m.DimensionLines ?? []) if (d.DefaultSystem == wasSystem) d.DefaultSystem = sys;
                 m.GridSystem = sys;
             }
             if (Num(a, "bubble_size") is double size && size > 0) StoryGridOptions.Set(m.GridSystemExtra, "BUBBLESIZE", E2kText.Number(size), quoted: false);

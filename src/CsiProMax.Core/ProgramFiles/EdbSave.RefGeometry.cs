@@ -54,7 +54,8 @@ public static partial class EdbSave
         foreach (var d in Dims(was).Where(d => !dimNow.Remove(Key(d))))
             Do($"delete dimension line {Key(d)}", x => x.DeleteDimensionLine(d));
         foreach (var o in Odd(now).Where(o => !Odd(was).Contains(o))) No($"dimension line words {o} (a line is DIMLINE GX1 .. GY1 .. GX2 .. GY2 .. PX1 .. PY1 .. PX2 .. PY2 ..)");
-        if (!Defaults(was).SequenceEqual(Defaults(now))) No("the dimension lines' grid system (DIMLINE DEFAULTSYSTEM): no save shows the field that picks another; a save of a model with two grid systems, the second made the default, would teach it");
+        // The first grid system renamed renames its default lines too, as the reader writes them (FS19, EdbSave.GridRename.cs).
+        if (!Defaults(was).Select(x => x == was.GridSystem ? now.GridSystem : x).SequenceEqual(Defaults(now))) No("the dimension lines' grid system (DIMLINE DEFAULTSYSTEM): no save shows the field that picks another; a save of a model with two grid systems, the second made the default, would teach it");
 
         // Reference points and planes (E4 of 2026-12-14: G1's plane CPM-PL at Z 5000 and point 1000,2000), each in its grid
         // system; one changed is deleted and added again. Those of a grid system this save deletes go with it.
