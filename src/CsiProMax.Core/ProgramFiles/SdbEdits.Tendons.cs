@@ -139,4 +139,18 @@ public sealed partial class SdbEdits
         NewObject(j, JFlags, JFlags2);
         return name;
     }
+
+    /// <summary>Gives a tendon another tendon section, as TendonObj.SetProperty does (P20d from P20c, SAP2000 26.3 on
+    /// Ahmed's PC, 2026-12-16: CPM-TN from CPM-TS to CPM-T17): the one field SAP2000 changed is the section's place (field 8).
+    /// The cable data the tendon record holds stayed as it was. Field 33's first item, which SAP2000 put back to 0 on
+    /// every object of the file at that save, is a state of the save, not of the change, and is left as it is.</summary>
+    public void SetTendonSection(string tendon, string section)
+    {
+        Unlocked();
+        var record = Find(List("Frames"), FName, tendon, "tendon", "S_LINEOBJECTS", 4);
+        if (record.Field("PTTendon")?.Field("Segments")?.Items is not { Count: > 0 }) throw new InvalidDataException($"The model has no tendon {tendon}.");
+        var place = (TendonSectionList() ?? []).FindIndex(t => t.Field("Name")?.Text == section);
+        if (place < 0) throw new InvalidDataException($"The model has no tendon section {section}.");
+        record.Items![FSection].Number = place + 1;
+    }
 }

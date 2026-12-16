@@ -91,6 +91,10 @@ public static class ToolPrograms
         // section). ETABS draws its own links and tendons with add_links and draw_tendon, and has no cables or solids, so
         // the tool is SAP2000's alone and says so on an ETABS model.
         ["draw_sap_object"] = new([Sap], "SAP2000's own object kinds (cables, solids, links drawn as SAP2000 draws them)", new Dictionary<string, string> { [Etabs] = "draw its links with add_links and its tendons with draw_tendon; it has no cable or solid objects" }),
+        // draw_tendon's slab tendon on a story with ETABS's span profile has no SAP2000 table: on a SAP2000 model the .SDB
+        // save dropped it and the next draw_tendon said "There is no tendon 'CPM-TN6' on Z2" (option test draw_tendon
+        // delete on P01 and D19011, 2026-12-16). SAP2000 draws its tendons between two joints with their segments.
+        ["draw_tendon"] = new([Etabs, Safe], "slab tendons drawn on a story with a span profile", new Dictionary<string, string> { [Sap] = "draw its tendons with draw_sap_object (kind tendon, with a tendon section) and change them with set_cable_tendon_shape and assign_sap_object_data (kind tendon)" }),
         ["draw_sap_foundation"] = new([Etabs, Sap], "SAP2000's foundation drawing forms", new Dictionary<string, string> { [Safe] = "draw the footing or mat as a slab with a footing or mat slab property (define_shell_type, add_slabs) and give it a soil support (add_soil_support)" }),
         ["sap_foundation_properties"] = new([Etabs, Sap], "SAP2000's foundation properties"),
         ["assign_sap_loads"] = new([Etabs, Sap], "SAP2000's load assignment tables"),
