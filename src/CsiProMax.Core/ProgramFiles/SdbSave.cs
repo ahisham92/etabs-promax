@@ -1343,7 +1343,10 @@ public static partial class SdbSave
             var wasEdge = wasEdges.TryGetValue(name, out var olde) && Yes(olde, "Constrained");
             if (olde is not null) Handled("SOLID EDGE CONSTRAINT ASSIGNMENTS", olde);
             if (Row(old.Where(kv => kv.Key != "GUID").ToDictionary()) != Row(r.Where(kv => kv.Key != "GUID").ToDictionary())) { No($"a change to solid {name}'s joints"); continue; }
-            if (olda is not null && pa is not null && S(olda, "SolidProp") != prop) No($"solid {name}: property {prop}");
+            // A solid's property changed on a solid the file has: P19b (SAP2000 26.3, 2026-12-16) shows a new property and a new
+            // solid of it written exactly, but no save shows SolidObj.SetProperty on a solid already there, so it stays refused.
+            if (olda is not null && pa is not null && S(olda, "SolidProp") != prop)
+                No($"solid {name}: property {S(olda, "SolidProp")} changed to {prop} (no SAP2000 26.3 save shows a solid the file has given another property)");
             if (wasEdge != edge) Do($"solid {name}: edge constraint {(edge ? "on" : "off")}", e => e.SetSolidEdgeConstraint(name, edge));
         }
         foreach (var name in wasSolids.Keys.Where(n => !nowSolids.ContainsKey(n)).OrderByDescending(n => n, Numeric))
@@ -1979,7 +1982,10 @@ public static partial class SdbSave
             if (S(r, "Specify") is not ("" or "Area") || S(r, "ModelOpt") is not ("" or "Loads")) { No($"tendon section {name}"); continue; }
             var area = D(r, "Area");
             var material = T(was, "MATERIAL PROPERTIES 01 - GENERAL").Select(m => S(m, "Material")).FirstOrDefault(m => m.Equals(S(r, "Material"), StringComparison.OrdinalIgnoreCase)) ?? S(r, "Material");
-            DoSection($"add tendon section {name} {N(area)} of {material}", e => e.AddTendonSection(name, material, area));
+            // Its colour, when the row names one (P19f: SAP2000 gave CPM-T17 Cyan); Gray8Dark otherwise, as Q12 saved it.
+            long tc;
+            try { tc = S(r, "Color") is { Length: > 0 } tw ? Color(tw) : 8421504; } catch (InvalidDataException) { No($"tendon section {name}'s colour {S(r, "Color")}"); continue; }
+            DoSection($"add tendon section {name} {N(area)} of {material}", e => e.AddTendonSection(name, material, area, tc));
         }
         // New cable sections by area, as PropCable.SetProp saves them (sap-kinds-am C01, 2026-12-06).
         var wasCables = ByKey(was, "CABLE SECTION DEFINITIONS", "CableSect");
@@ -2579,6 +2585,18 @@ public static partial class SdbSave
             var section = S(sect, "TendonSect");
             var path = segs.Skip(1).Select((x, k) => (kinds[k], D(x, "XGlobal"), D(x, "YGlobal"), D(x, "ZGlobal"))).ToList();
             Do($"add tendon {name} from {ji} to {jj} ({section}{(path.Count > 1 ? $", {path.Count} segments" : "")})", e => e.AddTendon(name, ji, jj, section, maxDisc, path));
+        }
+
+        // A tendon the file has given another section (TendonObj.SetProperty): P19f was to show it, but P15f held no tendon,
+        // so no save shows what SAP2000 changes in the tendon's record (its cable data holds values of its section). Refused
+        // by name until a save shows it (2026-12-16).
+        var wasTendonSects = T(was, "TENDON SECTION ASSIGNMENTS").GroupBy(x => S(x, "Tendon")).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+        foreach (var r in T(now, "TENDON SECTION ASSIGNMENTS"))
+        {
+            var name = S(r, "Tendon");
+            if (tendonsDone.Contains(name) || !wasTendonSects.TryGetValue(name, out var w) || S(w, "TendonSect") == S(r, "TendonSect")) continue;
+            Handled("TENDON SECTION ASSIGNMENTS", r); Handled("TENDON SECTION ASSIGNMENTS", w);
+            No($"tendon {name}'s section {S(w, "TendonSect")} -> {S(r, "TendonSect")}: no SAP2000 save shows a tendon given another section (P19f's P15f held no tendon)");
         }
 
         // New tendons the step above did not take: no SAP2000 save shows their .SDB records yet, so they are refused by name,
