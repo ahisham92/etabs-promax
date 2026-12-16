@@ -100,6 +100,7 @@ static class ModelTablesTests
                 var back = ModelEdit.New("Tables");
                 var result = ModelTables.Import(back, TableTools.Read(path));
                 Equal(ModelTables.Names.Length, result.Read.Count, "every table was read");
+                var was = E2kWriter.SavedAt;
                 E2kWriter.SavedAt = new DateTime(2026, 11, 25, 12, 0, 0);
                 try
                 {
@@ -108,7 +109,7 @@ static class ModelTablesTests
                     var diff = a.Zip(b).Select((p, i) => (p, i)).FirstOrDefault(x => x.p.First != x.p.Second);
                     Check(a.Length == b.Length && diff.p.First is null, $"the .e2k is the same (line {diff.i + 1}: '{diff.p.First?.Trim()}' vs '{diff.p.Second?.Trim()}'; {a.Length} vs {b.Length} lines)");
                 }
-                finally { E2kWriter.SavedAt = null; }
+                finally { E2kWriter.SavedAt = was; }
             }
             finally { File.Delete(path); }
         });

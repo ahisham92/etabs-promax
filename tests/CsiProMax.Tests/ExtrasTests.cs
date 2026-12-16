@@ -67,6 +67,7 @@ static class ExtrasTests
         {
             var link = Frame(); link.Model.Target = ProgramOptions.Sap2000; // SAP2000's own (Ahmed 2026-12-05: an ETABS model takes none)
             // The .e2k's header carries the time it was written: fixed, so the two writes compare (CI flake, 2026-11-26).
+            var was = E2kWriter.SavedAt;
             E2kWriter.SavedAt = new DateTime(2026, 11, 26, 12, 0, 0);
             var e2kBefore = E2kWriter.Write(link.Model);
             foreach (var type in ExtrasDefs.ConstraintTypes)
@@ -89,7 +90,7 @@ static class ExtrasTests
             Check(reread.Extras!.Constraints.Single(c => c.Name == "C-Body").Joints.Count == 2 && reread.Diaphragms.Count >= 1, "read back without a Type field: the body's two joints and the floors' diaphragm");
             Check(t["CONSTRAINT DEFINITIONS - DIAPHRAGM"].Count >= 2, "the floors' diaphragms and the one defined, in one table");
             var e2kAfter = E2kWriter.Write(link.Model);
-            E2kWriter.SavedAt = null;
+            E2kWriter.SavedAt = was;
             Check(e2kAfter == e2kBefore, "the .e2k does not change");
             var back = ModelFile.FromJson(ModelFile.ToJson(link.Model));
             Check(back.Extras!.Constraints.Count == ExtrasDefs.ConstraintTypes.Length, "kept in the .cpm");

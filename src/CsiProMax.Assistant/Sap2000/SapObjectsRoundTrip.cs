@@ -202,6 +202,34 @@ public static class SapObjectsRoundTrip
             FieldContext.Expect(n == 2, $"{ReferenceLine} has {n} plan points in SAP2000, the Engine wrote 2");
             return $"{ReferenceLine} with its 2 plan points";
         });
+        // set_cable_tendon_shape in the scratch SAP2000 itself (Ehab's SAP2000 24 field test, issue #802, 2026-12-15: the
+        // part's closing check said it was not run, as only the Modeler's part ran it). A cable's shape is SAP2000's own
+        // Assign > Cable data form there, so the tool must say so; the tendon gets the same parabola through
+        // TendonObj.SetTendonData when SAP2000 read the tendon from the .s2k.
+        if (!FieldTest.IsLive(link))
+        {
+            ctx.Covered("set_cable_tendon_shape");
+            ctx.Skip("tool set_cable_tendon_shape in SAP2000", "no CSI program is behind this stand-in, so there is no SAP2000 to set the shape in");
+        }
+        else
+        {
+            ctx.Refused("set_cable_tendon_shape", new JsonObject { ["kind"] = "cable", ["objects"] = new JsonArray(Drawn.Find(d => d.Kind == "cable").Name ?? "CPM-CABLE"), ["cable_type"] = CableType, ["value"] = CableValue }.ToJsonString(),
+                "Cable data", "tool set_cable_tendon_shape in SAP2000 says a cable's shape is set in its own Assign > Cable data form");
+            if (Drawn.Find(d => d.Kind == "tendon").Name is { } tendon && Profile.Length > 0)
+            {
+                // Only on a tendon SAP2000 has: one it did not read from the .s2k already fails its own step above
+                // ("SAP2000 read the Engine's tendon"), so it is not counted twice.
+                bool there;
+                try { var conn = Read(link, "Connectivity - " + SapOtherObjectsKey("tendon")); there = conn.Rows.Any(r => Get(conn, r, SapOtherObjectsKey("tendon")) == tendon); }
+                catch (FieldCheckException) { there = false; }
+                if (there)
+                    ctx.Tool("set_cable_tendon_shape", new JsonObject
+                    {
+                        ["kind"] = "tendon", ["objects"] = new JsonArray(tendon), ["seg_types"] = new JsonArray(ProfileTypes.Select(w => (JsonNode)w).ToArray()),
+                        ["points"] = new JsonArray(Profile.Select(p => (JsonNode)new JsonArray(p[0], p[1], p[2])).ToArray()),
+                    }.ToJsonString(), r => FieldContext.Expect(Int(r["set"]) == 1, r.ToJsonString()), "tool set_cable_tendon_shape in SAP2000, the tendon's parabola through TendonObj.SetTendonData");
+            }
+        }
         // Taken off again through SAP2000's API by the same tool, so the analysis is the model's own.
         foreach (var kind in Drawn.Select(d => d.Kind).Distinct().ToList())
         {

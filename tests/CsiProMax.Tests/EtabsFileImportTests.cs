@@ -34,8 +34,9 @@ static class EtabsFileImportTests
 
     static string E2k(StructuralModel m)
     {
+        var was = E2kWriter.SavedAt;
         E2kWriter.SavedAt = new DateTime(2026, 12, 14, 12, 0, 0);
-        try { return E2kWriter.Write(m); } finally { E2kWriter.SavedAt = null; }
+        try { return E2kWriter.Write(m); } finally { E2kWriter.SavedAt = was; }
     }
 
     public static IEnumerable<(string Name, Action Body)> All()
