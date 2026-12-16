@@ -1989,7 +1989,13 @@ public static partial class SdbSave
                         // P15i (2026-12-16) shows more segments (CPM-CAB1), added weight (CPM-CAB2) and projected load (CPM-CAB3):
                         // with each SAP2000 also writes the cable's 17 curve points and 16 piece lengths along its own deformed
                         // shape, which the Engine's elastic catenary gives only to about 1e-6 (its sag at mid length is 0.09993
-                        // for a sag of 0.1), so they are not byte for byte and stay refused.
+                        // for a sag of 0.1), so they are not byte for byte and stay refused. Worked again to 40 digits (2026-12-16):
+                        // the curve points are the inextensible catenary of the undeformed length (no stretch, so the same for any
+                        // weight) at 16 equal arc lengths, but SAP2000's catenary parameter is a loosely converged iterate, 1.3e-5
+                        // off the exact one for its own L0 (mid-length z then 1.1e-7 off), and its H stops at a sag of
+                        // 0.10000000002838. With the parameter fitted back from SAP2000's own mid point the other points still
+                        // differ by about 1e-11 (mid x 601.4999999999939, not 601.5). Not byte for byte without SAP2000's own
+                        // iteration, so still refused.
                         if (S(after, "NumSegs") is not ("" or "1")) No($"cable {name} in {S(after, "NumSegs")} segments (SAP2000 26.3 writes its curve points along a deformed shape the Engine does not give byte for byte, save P15i)");
                         else if (Z(after, "AddedWt") != 0) No($"cable {name} with added weight {S(after, "AddedWt")} (SAP2000 26.3 writes its curve points along a deformed shape the Engine does not give byte for byte, save P15i)");
                         else if (Z(after, "ProjLoad") != 0) No($"cable {name} with projected load {S(after, "ProjLoad")} (SAP2000 26.3 writes its curve points along a deformed shape the Engine does not give byte for byte, save P15i)");
