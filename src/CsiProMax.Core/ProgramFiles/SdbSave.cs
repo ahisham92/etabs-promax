@@ -394,6 +394,16 @@ public static partial class SdbSave
             var changed = b.Keys.Where(k => b[k] != a?.GetValueOrDefault(k)).ToList();
             if (changed.Count == 0) continue;
             if (columns.Contains(fs.Name) && a?.GetValueOrDefault("TYPE") == "Column" && b.GetValueOrDefault("TYPE") == "Column") continue;
+            // A circular column keeps its rebar in the file (the S_CP block every concrete section has, P20h 2026-12-16),
+            // but only a rectangular column with ties was ever saved by SAP2000 26.3 with new rebar (x018, P20i): named so
+            // (define_frame_rebar on D19011's C1300D, a 1.3 m circle).
+            if ((now.GetValueOrDefault(ConcreteColumn) ?? []).Find(r => S(r, "SectionName") == fs.Name) is { } row && S(row, "ReinfConfig") != "Rectangular")
+            {
+                list.Add($"the rebar of frame section {fs.Name} ({string.Join(", ", changed.Select(k => k + " " + b[k]))}) is not written into the .SDB by the Engine yet: " +
+                    $"it is a {S(row, "ReinfConfig").ToLowerInvariant()} column, and only a rectangular column's rebar with ties is learnt from SAP2000's saves. " +
+                    "Change it in SAP2000 (Define > Section Properties > Frame Sections, Modify/Show Property > Concrete Reinforcement)");
+                continue;
+            }
             list.Add($"the rebar of frame section {fs.Name} ({string.Join(", ", changed.Select(k => k + " " + b[k]))}) is not written into the .SDB by the Engine yet: " +
                 "only a concrete column's rebar is (FRAME SECTION PROPERTIES 02 - CONCRETE COLUMN). Change it in SAP2000 (Define > Section Properties > Frame Sections, Modify/Show Property > Concrete Reinforcement)");
         }
