@@ -1243,6 +1243,7 @@ foreach (var (name, body) in EdbCompositeWallTests.All()) Test(name, body);
 foreach (var (name, body) in EdbCurveTensionTests.All()) Test(name, body);
 foreach (var (name, body) in EdbWaffleTests.All()) Test(name, body);
 foreach (var (name, body) in EdbSaveFormRowsTests.All()) Test(name, body);
+foreach (var (name, body) in EdbHeldRowsTests.All()) Test(name, body);
 foreach (var (name, body) in EdbSteelFilletTests.All()) Test(name, body);
 foreach (var (name, body) in EdbExactRefusalTests.All()) Test(name, body);
 foreach (var (name, body) in EdbSteelShearTests.All()) Test(name, body);
