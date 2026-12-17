@@ -320,7 +320,7 @@ static class SapTemplateTests
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
             var menu = html[html.IndexOf("function sapViewMenu() {", StringComparison.Ordinal)..html.IndexOf("function sapViewAct(a) {", StringComparison.Ordinal)];
-            var labels = System.Text.RegularExpressions.Regex.Matches(menu, "(?<=, |\\[\\[|return \\[)\\[\"([^\"]+)\", (?:\"|\\[\\[)").Select(m => m.Groups[1].Value).Where(l => !l.StartsWith("Measure ", StringComparison.Ordinal)).ToArray();
+            var labels = System.Text.RegularExpressions.Regex.Matches(menu, "\\[\"([^\"]+)\", (?:\"|\\[\\[)").Select(m => m.Groups[1].Value).Where(l => !l.StartsWith("Measure ", StringComparison.Ordinal)).ToArray();
             Check(labels.SequenceEqual(new[] { "Set 3D View...", "Set 2D View...", "Set Limits...", "Set Display Options...", "Rubber Band Zoom", "Restore Full View", "Previous Zoom", "Zoom In One Step", "Zoom Out One Step",
                 "Pan", "Walk", "Measure", "Show Grid", "Show Axes", "Show Selection Only", "Invert View Selection", "Remove Selection From View", "Restore Previous Selection To View", "Show All",
                 "Refresh Window", "Refresh View", "DirectX View Settings" }), "the View menu is not SAP2000's: " + string.Join(" | ", labels));
