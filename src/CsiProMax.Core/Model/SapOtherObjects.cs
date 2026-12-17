@@ -475,7 +475,7 @@ public static class SapOtherObjects
         for (var k = 0; k < n3; k++)
             for (var j = 0; j < n2; j++)
                 for (var i = 0; i < n1; i++)
-                    solids.Add(Enumerable.Range(0, 8).Select(c => At(i + (c & 1), j + ((c >> 1) & 1), k + ((c >> 2) & 1))).ToArray());
+                    solids.Add(RightHanded(Enumerable.Range(0, 8).Select(c => At(i + (c & 1), j + ((c >> 1) & 1), k + ((c >> 2) & 1))).ToArray()));
         return solids;
     }
 
@@ -487,8 +487,26 @@ public static class SapOtherObjects
         var order = new[] { area[0], area[1], area[3], area[2] };
         var solids = new List<double[][]>();
         for (var i = 0; i < number; i++)
-            solids.Add([.. order.Select(p => at(p, i)), .. order.Select(p => at(p, i + 1))]);
+            solids.Add(RightHanded([.. order.Select(p => at(p, i)), .. order.Select(p => at(p, i + 1))]));
         return solids;
+    }
+
+    /// <summary>
+    /// A solid's eight corners with a volume above 0 in SAP2000's corner order (1-2-3-4 one face, the first edge fastest,
+    /// then 5-8 the face across from it): when corners 1 to 2, 1 to 3 and 1 to 5 turn the wrong way, the two faces change
+    /// places, so the solid is the same box. SAP2000 24 refused a solid extruded 0.3 down from a floor, its far face
+    /// second ("Invalid solid element - error adding solid element; record skipped"), and then lost the floor's two
+    /// corner joints that were not special joints, with every frame, area, cable, tendon, solid and assignment on them
+    /// (Ehab's SAP2000 24 field test, issue 802, 2026-12-15: 52 joints written, 37 in SAP2000). SAP2000 26.3's own
+    /// Convert Areas To Solids gave the lower face first (z 2.9 then 3.0), which is the order kept here.
+    /// </summary>
+    public static double[][] RightHanded(double[][] solid)
+    {
+        if (solid.Length != 8) return solid;
+        double[] D(int a) => [solid[a][0] - solid[0][0], solid[a][1] - solid[0][1], solid[a][2] - solid[0][2]];
+        double[] a = D(1), b = D(2), c = D(4);
+        var volume = a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0]);
+        return volume >= 0 ? solid : [.. solid.Skip(4), .. solid.Take(4)];
     }
 
     /// <summary>Edit > Delete of cables, tendons, links and solids: the object's connectivity row and every row of its
