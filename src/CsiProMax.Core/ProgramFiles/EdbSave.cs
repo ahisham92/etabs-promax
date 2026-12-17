@@ -914,7 +914,18 @@ public static partial class EdbSave
         + @"|^delete grid line |^rename grid system |^grid system .+: bubble size |^story .+: colour "
         // A story's height and the base's elevation: joints, frames and areas move in the leading fields SAFE's frame (14)
         // and shell (28) records keep where ETABS's do (EdbEdits.cs, from the SAFE thread's fork, Ahmed 2026-12-17).
-        + @"|^story [^:]+ height |^base .+ elevation ",
+        + @"|^story [^:]+ height |^base .+ elevation "
+        // A point spring or section cut taken out of its list: the exact undoing of one put in (add point spring, add
+        // section cut above), the last spring no joint uses or a cut of a proven shape (define_spring delete and
+        // define_section_cut delete, every-option rerun on SAFE 20.1's RC-PN, Ahmed 2026-12-17).
+        + @"|^delete (point spring|section cut) "
+        // A material's modal damping ratio and notes: fields of the MaterialProperty record (format 3) SAFE 20.1 itself
+        // keeps, with the same names ETABS's has (Notes, Damping > MaterialDamping format 1 > ModalRatio); and the merge
+        // tolerance, field 1 of SAFE 20.1's DimensionData record, which SAFE's own export of the same RC-PN model gives as
+        // PREFERENCES - TOLERANCE MergeTol=0.1 next to MaxInclVertCol=1 and MaxInclHorzBmFlr=20 (fields 2 and 3), in the
+        // file's own length unit (define_material_data and set_program_form, every-command test on SAFE 20.1's RC-PN,
+        // Ahmed 2026-12-17).
+        + @"|^material .+: (modal damping |notes "")|^merge tolerance ",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     static List<(string What, Action<EdbEdits> Step)> Plan(StructuralModel was, StructuralModel now, EdbModel.ObjectNames names, List<string> refused, List<string> edits, Dictionary<string, string> autos, Func<string, bool> outlined)
