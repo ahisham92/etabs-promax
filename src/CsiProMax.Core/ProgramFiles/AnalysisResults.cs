@@ -60,11 +60,15 @@ public static class AnalysisResults
             foreach (var list in Lists(section))
                 foreach (var name in new[] { LiveLoadReduction, PDelta })
                 {
-                    var at = list.Items!.FindIndex(v => v.Class is "LoadPattern" or "LoadCase" && v.Field("Name")?.Text == name);
-                    if (at < 0) continue;
+                    var hits = list.Items!.Select((v, i) => (v, i)).Where(x => x.v.Class is "LoadPattern" or "LoadCase" && x.v.Field("Name")?.Text == name).Select(x => x.i).ToList();
+                    if (hits.Count == 0) continue;
+                    // A SAFE model keeps a ~LLRF pattern of its own, and the run adds a second one at the end: only that
+                    // one goes, as SAFE 20.1 clears it (Safe20Clear). Ahmed's analysed SAFE 22.7 file 2 has its own first
+                    // and the run's last; every save into it was refused for the first (Ahmed 2026-12-17).
+                    var at = hits.Count > 1 && model.File.Program.StartsWith("SAFE", StringComparison.Ordinal) ? hits[^1] : hits[0];
                     // Others refer to patterns and cases by their place in the list, so only the last one is removed
                     // the way the file showed; anywhere else would need renumbering that no file has shown yet.
-                    if (at != list.Items.Count - 1)
+                    if (at != list.Items!.Count - 1)
                         throw new InvalidDataException($"{name} is not the last {list.Items[at].Class}; clearing results here is not learnt yet, and the file was not changed.");
                     done.Add($"{name} {list.Items[at].Class} removed");
                     list.Items.RemoveAt(at);
