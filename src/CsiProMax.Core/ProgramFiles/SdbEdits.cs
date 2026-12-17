@@ -1730,18 +1730,52 @@ public sealed partial class SdbEdits
     /// case: type 9, no second name, field 5 0, no loads, the assignment (vehicle class and lanes by place from 1, scale,
     /// min and max lanes loaded, then 1), one lane factor (0, 1, 1.0) for each lane of the model (SAP2000's MultiLane
     /// factors k -> 1), and design type 9 (Vehicle Live) with second code 2 (Short-Term Composite) in its run record.
-    /// Each design limit state's case list takes an entry (0, 0), as for a new nonlinear case. More than one assignment
-    /// was in no save and is not taken here.</summary>
+    /// Each design limit state's case list takes an entry (0, 0), as for a new nonlinear case. More assignments: the
+    /// overload below (P23b-d).</summary>
     public void AddMovingCase(string name, string vehicleClass, double scale, int minLoaded, int maxLoaded, IReadOnlyList<string> lanes)
+        => AddMovingCase(name, [new MovingAssignment(vehicleClass, scale, minLoaded, maxLoaded, lanes)]);
+
+    /// <summary>One lane assignment of a moving load case: vehicle class, scale, min and max lanes loaded, lanes.</summary>
+    public sealed record MovingAssignment(string Class, double Scale, int MinLoaded, int MaxLoaded, IReadOnlyList<string> Lanes);
+
+    /// <summary>The S_AD records of a moving load case's assignments as SAP2000 26.3 saved them (P17c one; P23c two and
+    /// P23d three on CPM-MOVE, 2026-12-17): 0, the class and lanes by place from 1, scale, min and max lanes loaded (min 0
+    /// in P23d's third), the lanes, then the assignment's own number from 1.</summary>
+    List<Value> MovingAssignmentRecords(string name, IReadOnlyList<MovingAssignment> assignments)
     {
-        if (lanes.Count == 0) throw new ArgumentException("A moving load case needs at least one lane.");
-        Unlocked();
+        if (assignments.Count == 0) throw new ArgumentException("A moving load case needs at least one lane assignment.");
         var misc = root.Field("BridgeMisc") ?? throw NoTemplate("the lanes' place");
         var allLanes = misc.Field("Lanes")?.Items ?? [];
-        var places = lanes.Select(l => allLanes.FindIndex(x => x.Field("Name")?.Text == l) is var k and >= 0 ? k + 1 : throw new InvalidDataException($"The model has no lane {l}.")).ToList();
         var classes = misc.Field("VehicleClasses")?.Items ?? [];
-        var cls = classes.FindIndex(x => x.Field("Name")?.Text == vehicleClass) is var c and >= 0 ? c + 1 : throw new InvalidDataException($"The model has no vehicle class {vehicleClass}.");
-        if (minLoaded < 1 || maxLoaded < minLoaded || maxLoaded > lanes.Count) throw Refused($"moving load case {name} loading {minLoaded} to {maxLoaded} of its {lanes.Count} lanes");
+        static Value Int(string? field, long n) => new() { Kind = Kind.Int32, Name = field, Number = n };
+        var records = new List<Value>();
+        foreach (var a in assignments)
+        {
+            if (a.Lanes.Count == 0) throw new ArgumentException("A moving load case's assignment needs at least one lane.");
+            var places = a.Lanes.Select(l => allLanes.FindIndex(x => x.Field("Name")?.Text == l) is var k and >= 0 ? k + 1 : throw new InvalidDataException($"The model has no lane {l}.")).ToList();
+            var cls = classes.FindIndex(x => x.Field("Name")?.Text == a.Class) is var c and >= 0 ? c + 1 : throw new InvalidDataException($"The model has no vehicle class {a.Class}.");
+            if (a.MinLoaded < 0 || a.MaxLoaded < Math.Max(1, a.MinLoaded) || a.MaxLoaded > a.Lanes.Count) throw Refused($"moving load case {name} loading {a.MinLoaded} to {a.MaxLoaded} of its {a.Lanes.Count} lanes");
+            var scaleValue = new Value { Kind = Kind.Double, Name = "Scale" };
+            SetDouble(scaleValue, a.Scale);
+            var r = new Value
+            {
+                Kind = Kind.Record, Class = "S_AD", Format = 1,
+                Items = [Int(null, 0), Int("Class", cls), scaleValue, Int("MinLoaded", a.MinLoaded), Int("MaxLoaded", a.MaxLoaded), Int("NumLanes", places.Count),
+                    new Value { Kind = Kind.List, Name = "Lanes", Items = places.Select(p => Int(null, p)).ToList() }, Int(null, records.Count + 1)],
+            };
+            Count(r.Field("Lanes")!);
+            records.Add(r);
+        }
+        return records;
+    }
+
+    /// <summary>Adds a moving load case of one or more lane assignments (P17c one, P23b one over six lanes; P23c, P23d
+    /// two and three), as the one-assignment summary above says.</summary>
+    public void AddMovingCase(string name, IReadOnlyList<MovingAssignment> assignments)
+    {
+        Unlocked();
+        var allLanes = root.Field("BridgeMisc")?.Field("Lanes")?.Items ?? [];
+        var records = MovingAssignmentRecords(name, assignments);
         var states = NewCaseLimitStates();
         var loadCase = CopyStaticCase(name);
         if (loadCase.Items![5].Kind is not (Kind.Int32 or Kind.Int16 or Kind.Byte) || loadCase.Field("NumLoads") is not { } numLoads || loadCase.Field("Loads") is not { } loads
@@ -1754,23 +1788,28 @@ public sealed partial class SdbEdits
         loadCase.Items[5].Number = 0;
         numLoads.Number = 0;
         loads.Items = null;
-        numMoving.Number = 1;
-        static Value Int(string? field, long n) => new() { Kind = Kind.Int32, Name = field, Number = n };
-        var scaleValue = new Value { Kind = Kind.Double, Name = "Scale" };
-        SetDouble(scaleValue, scale);
-        moving.Items = [new Value
-        {
-            Kind = Kind.Record, Class = "S_AD", Format = 1,
-            Items = [Int(null, 0), Int("Class", cls), scaleValue, Int("MinLoaded", minLoaded), Int("MaxLoaded", maxLoaded), Int("NumLanes", places.Count),
-                new Value { Kind = Kind.List, Name = "Lanes", Items = places.Select(p => Int(null, p)).ToList() }, Int(null, 1)],
-        }];
+        numMoving.Number = records.Count;
+        moving.Items = records;
         Count(moving);
-        Count(moving.Items[0].Field("Lanes")!);
         foreach (var f in factors) { f.Items![1].Number = 1; SetDouble(f.Items[2], 1); }
         var bytes = CaseBytes(loadCase);
         BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(CaseType), 9);
         BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(CaseType2), 2);
         AddToLimitStates(states);
+    }
+
+    /// <summary>A moving load case's lane assignments replaced, as the Lane Assignments and Lanes Loaded imports changed
+    /// CPM-MOVE from one assignment (P17c) to two (P23c) and three (P23d), SAP2000 26.3 2026-12-17: only its assignment
+    /// list and count change; its lane factors and run record stay.</summary>
+    public void SetMovingAssignments(string name, IReadOnlyList<MovingAssignment> assignments)
+    {
+        Unlocked();
+        var c = List("LoadCases").FirstOrDefault(x => x.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no load case {name}.");
+        if (c.Field("Type")?.Number != 9 || c.Field("NumMovingAssignments") is not { } num || c.Field("MovingAssignments") is not { } list) throw Refused($"lane assignments of load case {name}, which is not a moving load case");
+        var records = MovingAssignmentRecords(name, assignments);
+        num.Number = records.Count;
+        list.Items = records;
+        Count(list);
     }
 
     /// <summary>Each design limit state's case list that lists every case (sap-kinds-am N01: the pile's two limit states;
