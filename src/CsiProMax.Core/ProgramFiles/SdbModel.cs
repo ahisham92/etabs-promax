@@ -1635,6 +1635,9 @@ public static class SdbModel
             for (var k = 0; k < keys.Length; k++) Add(shape, keys[k], N(d[3 + k].Double), $"{from}.Cable.{3 + k}");
             Add(shape, "UnDefLength", N(BitConverter.ToDouble(tail, tail.Length - 16)), from + $".49 bytes {tail.Length - 16}-{tail.Length - 9}");
             Add(shape, "UnDefRelLen", N(BitConverter.ToDouble(tail, tail.Length - 8)), from + $".49 bytes {tail.Length - 8}-{tail.Length - 1}");
+            // Added weight and projected load: the first two doubles of field 49 (P22f CPM-CAB1/2 and CPM-CAB3/4, 2026-12-17).
+            if (tail.Length >= 32 && BitConverter.ToDouble(tail, 0) is var added and not 0) Add(shape, "AddedWt", N(added), from + ".49 bytes 0-7 (P22f)");
+            if (tail.Length >= 32 && BitConverter.ToDouble(tail, 8) is var projected and not 0) Add(shape, "ProjLoad", N(projected), from + ".49 bytes 8-15 (P22f)");
         }
 
         void Areas()
