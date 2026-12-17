@@ -99,6 +99,24 @@ static class EdbSmallSampleTests
             new EdbEdits(off).SetRunCase("Dead", true, "Dead");
             Check(Cases(ProgramModel.Open(ProgramFile.Read(off.Write()))) == Cases(Open(Path.Combine(samples, "run-flags", "R02-all-on.EDB"))), "the cases differ from ETABS's R02");
         });
+        if (File.Exists(Path.Combine(samples, "run-flags", "R01-one-off.EDB")))
+        yield return ("edb save: the file's cases set not to run are the opened model's, so a save writes no run flag nobody changed (R01; SAFE 22.7 file 2, Ahmed 2026-12-17)", () =>
+        {
+            // The Engine opens a file by ProgramModelOpen.ReadItself: Dead, which R01 sets not to run, must be off in the model,
+            // and saving the model unchanged must not plan "load case Dead: run" (every save into Ahmed's SAFE 22.7 file 2,
+            // whose Case-1 to Case-3 are off, was refused for it).
+            var work = Path.Combine(Path.GetTempPath(), "cpm-runflag-" + Guid.NewGuid().ToString("N") + ".EDB");
+            File.Copy(Path.Combine(samples, "run-flags", "R01-one-off.EDB"), work);
+            try
+            {
+                var model = CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(work)!.Model;
+                Check(CsiProMax.Model.RunCases.NotRun(model).SetEquals(["Dead"]), "the opened model does not have Dead set not to run: " + string.Join(",", CsiProMax.Model.RunCases.NotRun(model)));
+                Check(CsiProMax.Model.RunCases.NotRun(EdbSave.Open(work)).SetEquals(["Dead"]), "EdbSave.Open does not have Dead set not to run");
+                var saved = EdbSave.Save(work, model, work);
+                Check(!saved.Edits.Concat(saved.Refused).Any(x => x.StartsWith("load case ", StringComparison.Ordinal)), "the unchanged save plans a run flag: " + string.Join("; ", saved.Edits.Concat(saved.Refused)));
+            }
+            finally { File.Delete(work); }
+        });
         yield return ("edb edits: a column at a free plan point of a model with no column alone on a level is ETABS's own (28 to 29 of series 2)", () =>
         {
             // 28 has no joint of a column alone above the base (00-base's case): the column's joints are copied from framed
