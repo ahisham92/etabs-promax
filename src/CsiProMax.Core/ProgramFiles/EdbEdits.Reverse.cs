@@ -15,7 +15,6 @@ public sealed partial class EdbEdits
     /// (X01: the beams after it moved down one), and stays when one does (X02).</summary>
     public void ReverseFrame(string frame)
     {
-        if (IsSafe20) throw Refused($"reversing frame {frame} in SAFE 20.1's file; only ETABS 23.2's own saves of a reverse are known");
         var frames = List(ObjectsSection, FrameList, "frames");
         var record = FindFrame(frame);
         var f = record.Items!;
@@ -42,7 +41,10 @@ public sealed partial class EdbEdits
         // Its hinges, of any kind, stay where they are along it (as the Engine's reverse keeps them): each one's relative
         // distance (field 2 of the hinge, as AddFrameHinge writes it) becomes 1 - x, and the list runs the other way so it
         // stays in order along the frame.
-        if (f[FHinge].Field("Hinges") is { Items: { Count: > 0 } held } hinges)
+        // SAFE 20.1's Frame@14 keeps the same Hinge and AutoMesh records 8 fields earlier (136 and 142, by their names in
+        // RC-PN's own frames), so a beam reversed there changes the same records (SAFE command test, Ahmed 2026-12-17).
+        var (hingeAt, meshAt) = IsSafe20 ? (Safe20FHinge, Safe20FAutoMesh) : (FHinge, FAutoMesh);
+        if (f[hingeAt].Field("Hinges") is { Items: { Count: > 0 } held } hinges)
         {
             foreach (var h in held)
             {
@@ -51,7 +53,7 @@ public sealed partial class EdbEdits
             }
             hinges.Items = Enumerable.Reverse(held).ToList();
         }
-        if (f[FAutoMesh].Items?.ElementAtOrDefault(11)?.Items?.ElementAtOrDefault(3)?.Items is { Count: > 94 } mesh && mesh[94].Number == 256) mesh[94].Number = 0;
+        if (f[meshAt].Items?.ElementAtOrDefault(11)?.Items?.ElementAtOrDefault(3)?.Items is { Count: > 94 } mesh && mesh[94].Number == 256) mesh[94].Number = 0;
 
         if (!shared)
         {
@@ -66,4 +68,6 @@ public sealed partial class EdbEdits
         f[FBay].Number = bays.Count;
         Changed();
     }
+
+    const int Safe20FHinge = 136, Safe20FAutoMesh = 142;
 }
