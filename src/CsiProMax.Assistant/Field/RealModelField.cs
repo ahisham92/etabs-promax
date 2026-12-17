@@ -309,7 +309,15 @@ public static class RealModelField
                 FieldContext.Expect(b.Value is not null, "the Engine's model could not be read from a copy: " + b.Said);
                 var lost = Compare(a.Model, b.Value!, model: true);
                 File.WriteAllLines(Path.Combine(folder, "model table differences after the carry step.txt"), lost.Count > 0 ? lost : ["none"]);
-                FieldContext.Expect(lost.Count == 0, $"{lost.Count} difference(s) after putting back {carried!.Count} row(s) of {carried.Rows.Count} table(s): " + string.Join(" | ", lost.Take(25)));
+                // What the program changes itself on every import, its own tables' as much as the text file's: the carry put
+                // each of these rows back through the program's tables and the difference stayed (Ehab's SAP2000 24 field
+                // test, issue #802, 2026-12-15: the same 1/10/14/13 differences before and after the carry on four CSI
+                // examples). Named by version as the program's own change, never passed as the same; anything else fails.
+                var (own, rest) = ProgramOwnImport(program, lost);
+                var version = FieldTest.IsLive(ctx.Link) ? ProgramVersionHere(program, ctx.Link) : "";
+                var ownWords = own.Count == 0 ? "" : $"{program.Name}{(version.Length > 0 ? " " + version : "")} changes {own.Count} itself on any import, its own tables' as well as the text file's (each row was put back through its tables and came back changed): " + string.Join(" | ", own.Take(25));
+                FieldContext.Expect(rest.Count == 0, $"{rest.Count} difference(s) after putting back {carried!.Count} row(s) of {carried.Rows.Count} table(s): " + string.Join(" | ", rest.Take(25)) + (ownWords.Length > 0 ? ". Also: " + ownWords : ""));
+                if (own.Count > 0) throw new FieldSkipException(ownWords);
                 return $"{a.Model.Count} tables, {a.Model.Sum(t => t.Value.Rows.Count):N0} rows, all the same; {carried!.Count} row(s) of {carried.Rows.Count} table(s) the text file does not carry went in through the tables";
             });
         ctx.Step(title + "the Engine's analysis and design results match the program's own run of your model", () =>
@@ -611,6 +619,72 @@ public static class RealModelField
             [key] = new TableData(["Name", "Field", "Item"], rows.Select(x => x.Split('\u0001')).ToList()),
         };
         return copy;
+    }
+
+    /// <summary>
+    /// The differences after the carry step that are SAP2000's own work on any import (each with why), and the rest. Only
+    /// what Ehab's SAP2000 24 field test shows (issue #802, 2026-12-15, four CSI examples, the same before and after the
+    /// carry step put the rows back through SAP2000's own tables):
+    /// <list type="bullet">
+    /// <item>a material with no Grade is given SAP2000's default one ("4000Psi|Concrete||..." came back "...|f'c 4000 psi|...",
+    /// C30/37 too, and A36 steel as "Grade 50");</item>
+    /// <item>a tendon material with no Grade is dropped (A416Gr270 in three of the four, used by nothing);</item>
+    /// <item>a frame section's library file is pointed to SAP2000's own install folder (C:\Temp\...\sections8.pro);</item>
+    /// <item>a section's time-dependent AutoValSize of 0 is worked out (0.25, 0.16218);</item>
+    /// <item>a design type's AutoGen Yes is turned off where it has no limit state: SAP2000 24's own import log says "No Limit
+    /// State is defined in Design Type Concrete. The flag GenerateAutoCombos for this DesignType is reset to false" (the
+    /// field test's one-change capture 37 of Auto Combination Option Data 01 - General).</item>
+    /// </list>
+    /// A table gone whole, a preference's field filled and every other difference stay in the rest: no capture shows why.
+    /// ETABS and SAFE: none (the rest is all).
+    /// </summary>
+    internal static (List<string> Own, List<string> Left) ProgramOwnImport(CsiProgram program, IReadOnlyList<string> lost)
+    {
+        var own = new List<string>(); var rest = new List<string>();
+        if (program.Key != CsiProgram.Sap2000.Key) { rest.AddRange(lost); return (own, rest); }
+        const string Materials = "Material Properties 01 - General", Sections = "Frame Section Properties 01 - General",
+            TimeDependent = "Frame Section Properties 13 - Time Dependent", AutoCombo = "Auto Combination Option Data 01 - General";
+        static (string Table, string Row, bool Gone)? RowOf(string d)
+        {
+            var m = System.Text.RegularExpressions.Regex.Match(d, @"^(?<t>.+?): row (?<r>.*) (?<w>is gone|was added)$");
+            return m.Success ? (m.Groups["t"].Value, m.Groups["r"].Value, m.Groups["w"].Value == "is gone") : null;
+        }
+        static string[] Parts(string row) => row.Split('|');
+        var used = new HashSet<int>();
+        for (var i = 0; i < lost.Count; i++)
+        {
+            if (used.Contains(i) || RowOf(lost[i]) is not { Gone: true } g) continue;
+            var gp = Parts(g.Row);
+            // Its partner: the row of the same name in the same table that was added.
+            int partner = -1;
+            for (var j = 0; j < lost.Count && partner < 0; j++)
+                if (j != i && !used.Contains(j) && RowOf(lost[j]) is { Gone: false } a && a.Table == g.Table && Parts(a.Row)[0].Equals(gp[0], StringComparison.OrdinalIgnoreCase)) partner = j;
+            var ap = partner >= 0 ? Parts(RowOf(lost[partner])!.Value.Row) : null;
+            string? why = null;
+            if (g.Table == Materials && gp.Length > 2 && gp[2].Length == 0)
+            {
+                if (ap is { Length: > 2 } && ap.Length == gp.Length && ap[2].Length > 0 && Enumerable.Range(0, gp.Length).All(k => k == 2 || gp[k] == ap[k]))
+                    why = $"material {gp[0]} has no Grade, and SAP2000 gives it its own default '{ap[2]}'";
+                else if (ap is null && gp.Length > 1 && gp[1].Equals("Tendon", StringComparison.OrdinalIgnoreCase))
+                    why = $"tendon material {gp[0]} has no Grade, and SAP2000 drops it";
+            }
+            else if (g.Table == Sections && ap is not null && g.Row.Contains(".pro", StringComparison.OrdinalIgnoreCase)
+                     && RowOf(lost[partner])!.Value.Row.Contains(@"\Computers and Structures\SAP2000", StringComparison.OrdinalIgnoreCase))
+                why = $"section {gp[0]}'s library file is pointed to SAP2000's own install folder";
+            else if (g.Table == AutoCombo && ap is { Length: 2 } && gp.Length == 2 && gp[1].Equals("Yes", StringComparison.OrdinalIgnoreCase) && ap[1].Equals("No", StringComparison.OrdinalIgnoreCase))
+                why = $"design type {gp[0]}'s AutoGen is reset to No (SAP2000's import: no limit state is defined for it)";
+            if (why is null) continue;
+            used.Add(i); if (partner >= 0) used.Add(partner);
+            own.Add($"{g.Table}: {why}");
+        }
+        for (var i = 0; i < lost.Count; i++)
+        {
+            if (used.Contains(i)) continue;
+            var m = System.Text.RegularExpressions.Regex.Match(lost[i], @"^" + System.Text.RegularExpressions.Regex.Escape(TimeDependent) + @": (?<k>.+) AutoValSize is '(?<v>[^']*)', not '0'$");
+            if (m.Success) { own.Add($"{TimeDependent}: {m.Groups["k"].Value}: AutoValSize 0 is worked out by SAP2000 ({m.Groups["v"].Value})"); continue; }
+            rest.Add(lost[i]);
+        }
+        return (own, rest);
     }
 
     /// <summary>A result table that holds the run itself, not the model's results (Analysis Messages: the time of each

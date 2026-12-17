@@ -1351,12 +1351,40 @@ public static partial class SdbSave
             if (wasSolidAssigns.TryGetValue(name, out var olda)) Handled("SOLID PROPERTY ASSIGNMENTS", olda);
             var wasEdge = wasEdges.TryGetValue(name, out var olde) && Yes(olde, "Constrained");
             if (olde is not null) Handled("SOLID EDGE CONSTRAINT ASSIGNMENTS", olde);
-            if (Row(old.Where(kv => kv.Key != "GUID").ToDictionary()) != Row(r.Where(kv => kv.Key != "GUID").ToDictionary())) { No($"a change to solid {name}'s joints"); continue; }
+            if (Row(old.Where(kv => kv.Key != "GUID").ToDictionary()) != Row(r.Where(kv => kv.Key != "GUID").ToDictionary()))
+            {
+                // Switch Faces gives the same eight joints in another order (P22c, P22d, SAP2000 26.3, 2026-12-17).
+                var was8 = Enumerable.Range(1, 8).Select(k => S(old, "Joint" + k.ToString(CultureInfo.InvariantCulture))).ToList();
+                var now8 = Enumerable.Range(1, 8).Select(k => S(r, "Joint" + k.ToString(CultureInfo.InvariantCulture))).ToList();
+                if (now8.Any(j => j.Length == 0) || !now8.Order(StringComparer.Ordinal).SequenceEqual(was8.Order(StringComparer.Ordinal))) { No($"a change to solid {name}'s joints"); continue; }
+                Do($"solid {name}: corners {string.Join(" ", now8)}", e => e.SetSolidJoints(name, now8));
+            }
             // A solid's property changed on a solid the file has: P20b (SAP2000 26.3, 2026-12-16) is P19b with SolidObj.SetProperty
             // CPM-S1 from CPM-SOL to CPM-SOL2, the solid's property number its only change.
             if (olda is not null && pa is not null && S(olda, "SolidProp") != prop)
                 Do($"solid {name}: property {prop}", e => e.SetSolidPropertyOf(name, prop));
             if (wasEdge != edge) Do($"solid {name}: edge constraint {(edge ? "on" : "off")}", e => e.SetSolidEdgeConstraint(name, edge));
+        }
+        // Surface springs (P22b, SAP2000 26.3, 2026-12-17): only the kind P22b showed is written; a solid's springs are set
+        // together, after the solid is there.
+        var wasSprings = T(was, "SOLID SPRING ASSIGNMENTS").GroupBy(x => S(x, "Solid")).ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
+        var nowSprings = T(now, "SOLID SPRING ASSIGNMENTS").GroupBy(x => S(x, "Solid")).ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
+        foreach (var name in nowSprings.Keys.Union(wasSprings.Keys).Order(StringComparer.Ordinal))
+        {
+            var rows = nowSprings.GetValueOrDefault(name) ?? [];
+            var had = wasSprings.GetValueOrDefault(name) ?? [];
+            foreach (var x in rows.Concat(had)) Handled("SOLID SPRING ASSIGNMENTS", x);
+            string Key(Dictionary<string, string> x) => string.Join("|", new[] { "Type", "Stiffness", "SimpleType", "Face", "Dir1Type", "NormalDir" }.Select(k => S(x, k)));
+            if (rows.Select(Key).SequenceEqual(had.Select(Key))) continue;
+            if (!nowSolids.ContainsKey(name)) continue;
+            var springs = new List<(double, int)>();
+            var bad = rows.FirstOrDefault(x => !(S(x, "Type") is "Simple" or "" && S(x, "SimpleType") is "Tension and Compression" or ""
+                && S(x, "Dir1Type") is "Normal To Face" or "" && S(x, "NormalDir") is "Outward" or ""
+                && S(x, "LinkProp").Length == 0 && double.TryParse(S(x, "Stiffness"), NumberStyles.Float, CultureInfo.InvariantCulture, out _)
+                && int.TryParse(S(x, "Face"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var f) && f is >= 1 and <= 6));
+            if (bad is not null) { No($"solid {name}'s surface spring ({Row(bad)}): only a simple tension and compression spring normal to its face, outward, was in the saves (P22b)"); continue; }
+            foreach (var x in rows) springs.Add((double.Parse(S(x, "Stiffness"), CultureInfo.InvariantCulture), int.Parse(S(x, "Face"), CultureInfo.InvariantCulture)));
+            Do($"solid {name}: {springs.Count} surface spring{(springs.Count == 1 ? "" : "s")}{string.Concat(springs.Select(q => $" face {q.Item2} {q.Item1.ToString("R", CultureInfo.InvariantCulture)}"))}", e => e.SetSolidSprings(name, springs));
         }
         foreach (var name in wasSolids.Keys.Where(n => !nowSolids.ContainsKey(n)).OrderByDescending(n => n, Numeric))
         {
@@ -1910,7 +1938,7 @@ public static partial class SdbSave
             if ((like is not null || shape == "I/Wide Flange") && ShapeCode(shape) is { } code)
             {
                 var fields = ShapedFields(code, r);
-                if (fields is null) { No($"frame section {name} ({shape}: {(D(r, "FilletRadius") > 0 ? "a fillet radius, whose properties are not learnt" : shape == "Angle" && D(r, "tf") != D(r, "tw") ? "an angle with legs of two thicknesses: its warping constant is not learnt yet" : "sizes not complete")})"); continue; }
+                if (fields is null) { No($"frame section {name} ({shape}: {(D(r, "FilletRadius") > 0 ? SapFilletRefusal : shape == "Angle" && D(r, "tf") != D(r, "tw") ? "an angle with legs of two thicknesses: its warping constant is not learnt yet" : "sizes not complete")})"); continue; }
                 var (from2, colour2) = (like is null ? null : S(like, "SectionName"), S(r, "Color"));
                 DoSection($"add {shape} section {name} {(from2 is null ? "from SAP2000's I record" : "like " + from2)}{(material is null ? "" : " in " + material)}", e => e.AddShapedSection(name, from2, code, fields, colour2.Length > 0 ? Color(colour2) : null, material));
                 continue;
@@ -2030,22 +2058,15 @@ public static partial class SdbSave
                     if (before is not null) Handled("CABLE SHAPE DATA", before);
                     if (CableShapeChanged(before, after) is { } given)
                     {
-                        // P15i (2026-12-16) shows more segments (CPM-CAB1), added weight (CPM-CAB2) and projected load (CPM-CAB3):
-                        // with each SAP2000 also writes the cable's 17 curve points and 16 piece lengths along its own deformed
-                        // shape, which the Engine's elastic catenary gives only to about 1e-6 (its sag at mid length is 0.09993
-                        // for a sag of 0.1), so they are not byte for byte and stay refused. Worked again to 40 digits (2026-12-16):
-                        // the curve points are the inextensible catenary of the undeformed length (no stretch, so the same for any
-                        // weight) at 16 equal arc lengths, but SAP2000's catenary parameter is a loosely converged iterate, 1.3e-5
-                        // off the exact one for its own L0 (mid-length z then 1.1e-7 off), and its H stops at a sag of
-                        // 0.10000000002838. With the parameter fitted back from SAP2000's own mid point the other points still
-                        // differ by about 1e-11 (mid x 601.4999999999939, not 601.5). Not byte for byte without SAP2000's own
-                        // iteration, so still refused.
-                        if (S(after, "NumSegs") is not ("" or "1")) No($"cable {name} in {S(after, "NumSegs")} segments (SAP2000 26.3 writes its curve points along a deformed shape the Engine does not give byte for byte, save P15i)");
-                        else if (Z(after, "AddedWt") != 0) No($"cable {name} with added weight {S(after, "AddedWt")} (SAP2000 26.3 writes its curve points along a deformed shape the Engine does not give byte for byte, save P15i)");
-                        else if (Z(after, "ProjLoad") != 0) No($"cable {name} with projected load {S(after, "ProjLoad")} (SAP2000 26.3 writes its curve points along a deformed shape the Engine does not give byte for byte, save P15i)");
+                        // Segments, added weight and projected load (P15i, P22e, P22f, 2026-12-17): SdbEdits.SetCableShape.
+                        if (S(after, "NumSegs") is { Length: > 0 } segs && !(D(after, "NumSegs") >= 1)) No($"cable {name} in {segs} segments");
                         else if (S(after, "UseDefGeom") is not ("" or "No" or "NO") || S(after, "UseFrames") is not ("" or "No" or "NO"))
                             No($"cable {name}'s shape {Row(after)} (no SAP2000 26.3 save shows a cable modelled on its deformed geometry or by frames)");
-                        else Do($"cable {name}: shape {S(after, "CableType")} {N(given)}", e => e.SetCableShape(name, S(after, "CableType"), given));
+                        else
+                        {
+                            var (segments, added, projected) = (S(after, "NumSegs").Length > 0 ? (int)D(after, "NumSegs") : 1, Z(after, "AddedWt"), Z(after, "ProjLoad"));
+                            Do($"cable {name}: shape {S(after, "CableType")} {N(given)}, {segments} segments, added weight {N(added)}, projected load {N(projected)}", e => e.SetCableShape(name, S(after, "CableType"), given, segments, added, projected));
+                        }
                     }
                 }
                 continue;
