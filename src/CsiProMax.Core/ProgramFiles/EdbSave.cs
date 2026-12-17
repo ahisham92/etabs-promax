@@ -880,7 +880,8 @@ public static partial class EdbSave
         // A joint nothing stands on taken out with its plan point (merge_joints, a lone joint deleted): the exact undoing
         // of a lone joint put in (the derived "joint x at story" step above), its record and plan point out of their lists
         // (every-option rerun on SAFE 20.1's RC-PN, Ahmed 2026-12-17).
-        + @"|^joint .+ at .+: taken out \(nothing stands on it\)$",
+        + @"|^joint .+ at .+: taken out \(nothing stands on it\)$"
+        + @"|^delete grid line |^rename grid system |^grid system .+: bubble size |^story .+: colour ",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     static List<(string What, Action<EdbEdits> Step)> Plan(StructuralModel was, StructuralModel now, EdbModel.ObjectNames names, List<string> refused, List<string> edits, Dictionary<string, string> autos, Func<string, bool> outlined)
