@@ -860,7 +860,11 @@ public static partial class EdbSave
         // A load taken off an object: its record out of the object's own list, the exact undoing of a load SAFE 20.1 put
         // on (EdbEdits.LoadRemoves). set_loads, assign_object_loads (delete existing) and paste_object_loads on SAFE 20.1's
         // RC-PN were refused for it (every-option test, Ehab 2026-12-14).
-        + @"|^(area|frame) .+ at .+: load off \(",
+        + @"|^(area|frame) .+ at .+: load off \("
+        // A floor on corners that are joints of the file already (add_areas_between_lines, add_template's flat slab): the
+        // same floor record SAFE 20.1 saved for one on new corners (02, 03), the corners' lists of connected objects taking
+        // it as a beam's ends take a new beam (every-option rerun on SAFE 20.1's RC-PN, Ahmed 2026-12-17).
+        + @"|^new area .+ at .+: floor [^()]+$",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     static List<(string What, Action<EdbEdits> Step)> Plan(StructuralModel was, StructuralModel now, EdbModel.ObjectNames names, List<string> refused, List<string> edits, Dictionary<string, string> autos, Func<string, bool> outlined)
