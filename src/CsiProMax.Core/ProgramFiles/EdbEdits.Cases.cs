@@ -155,25 +155,6 @@ public sealed partial class EdbEdits
         Changed();
     }
 
-    /// <summary>
-    /// A load pattern's type changed (Define > Load Patterns, Modify Load), in SAFE's own file: the pattern's Type field and
-    /// the case kind of its own linear static case where the file's cases carry one, the same two fields
-    /// <see cref="AddLoadPattern"/> sets on a pattern made of another type's record (derived from the file's own records and
-    /// proven by the read-back; Ahmed 2026-12-17). Not written into ETABS's own file: no ETABS save shows it.
-    /// </summary>
-    public void SetLoadPatternType(string name, int type)
-    {
-        if (!Model.File.Program.StartsWith("SAFE", StringComparison.Ordinal)) throw Refused($"a load pattern's type changed in {Model.File.Program.Trim()}'s own file");
-        var patterns = List(LoadsSection, LoadPatternList, "load patterns");
-        var at = patterns.FindIndex(p => p.Items![0].Text == name);
-        if (at < 0) throw new InvalidDataException($"The model has no load pattern {name}.");
-        patterns[at].Field("Type")!.Number = type;
-        foreach (var c in List(LoadsSection, LoadCaseList, "load cases").Where(c => Is(c, "LoadCase", 13) && c.Field("Type")!.Number == 1 && c.Field("NLoads")!.Number == 1
-            && c.Items![18].Items is [{ Class: "LoadAssignment" } load] && load.Field("LoadType")!.Number == 1 && load.Field("LoadName")!.Number == at + 1 && c.Items[0].Text == name))
-            if (c.Items![46].Field("CaseKind") is { Number: not 0 } kind) kind.Number = type;
-        Changed();
-    }
-
     /// <summary>The combination types as the file keeps them (Combo field 4): SAFE 20.1's own saves of one combination of
     /// each type through its API (RespCombo.Add 0 to 3, Ehab's PC, 2026-12-14) read 0 Linear Add, 1 Envelope, 2 Absolute
     /// Add, 3 SRSS, and differ from the linear add in that field only.</summary>
