@@ -79,6 +79,8 @@ public static class EtabsFormRoundTrip
         foreach (var (form, table, name, rows) in Forms(top, bottom))
         {
             if (Tools.ToolPrograms.SafeTableRefusal(target, table) is not null) continue;
+            // SAFE has no Preset P-Delta linear static case (DefineTools.TableRows refuses it by name, Ahmed 2026-12-17).
+            if (target == CsiProMax.Model.ProgramOptions.Safe && rows.Any(r => r.Any(kv => kv.Key == "StiffType" && kv.Value.Contains("P-Delta", StringComparison.OrdinalIgnoreCase)))) continue;
             var json = new JsonObject { ["table"] = table, ["name"] = name, ["rows"] = new JsonArray(rows.Select(r => (JsonNode)new JsonObject(r.Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)kv.Value)))).ToArray()) };
             ctx.Tool("define_table_rows", json.ToJsonString(), a => FieldContext.Expect(Int(a["rows"]) == rows.Length,
                 $"{table}: {name} holds {a["rows"]} rows, the form set {rows.Length}"), $"ETABS form {form}: {table} set as the form sets it"); // ETABS itself
