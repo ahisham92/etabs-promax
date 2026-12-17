@@ -99,6 +99,12 @@ public static class ModelerCheck
           const said = document.getElementById("hint").textContent;
           return dialogsOpen() === before && /Performance Checks/.test(said) ? {ok: "no form yet, said by name: " + said.slice(0, 120)} : {fail: "a form opened, or the Engine did not say why there is none: " + said};
         },
+        // SAP2000's View > Set Limits... is not pictured open yet (View menu.jpg, 2026-12-17): no form, said by name.
+        "m:sapV:limits": async it => {
+          const before = dialogsOpen(); await act("m:sapV:limits"); await wait(400);
+          const said = document.getElementById("hint").textContent;
+          return dialogsOpen() === before && said.includes("Set Limits...") && /not pictured yet/.test(said) ? {ok: "no form yet, said by name: " + said.slice(0, 120)} : {fail: "a form opened, or the Engine did not say why there is none: " + said};
+        },
         "eng:clear": async () => {
           if (!engine.res) { const bad = await engineIn(); if (bad) return {fail: bad}; }
           if (offNow("eng:clear")) return {fail: "greyed out, although results are on the model"};
