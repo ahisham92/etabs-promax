@@ -1910,7 +1910,7 @@ public static partial class SdbSave
             if ((like is not null || shape == "I/Wide Flange") && ShapeCode(shape) is { } code)
             {
                 var fields = ShapedFields(code, r);
-                if (fields is null) { No($"frame section {name} ({shape}: {(D(r, "FilletRadius") > 0 ? "a fillet radius, whose properties are not learnt" : shape == "Angle" && D(r, "tf") != D(r, "tw") ? "an angle with legs of two thicknesses: its warping constant is not learnt yet" : "sizes not complete")})"); continue; }
+                if (fields is null) { No($"frame section {name} ({shape}: {(D(r, "FilletRadius") > 0 ? SapFilletRefusal : shape == "Angle" && D(r, "tf") != D(r, "tw") ? "an angle with legs of two thicknesses: its warping constant is not learnt yet" : "sizes not complete")})"); continue; }
                 var (from2, colour2) = (like is null ? null : S(like, "SectionName"), S(r, "Color"));
                 DoSection($"add {shape} section {name} {(from2 is null ? "from SAP2000's I record" : "like " + from2)}{(material is null ? "" : " in " + material)}", e => e.AddShapedSection(name, from2, code, fields, colour2.Length > 0 ? Color(colour2) : null, material));
                 continue;
