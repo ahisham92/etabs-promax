@@ -5,3 +5,6 @@ obj/
 dist/
 node_modules/
 external/
+
+# Local test build folders (dotnet build -o .tb*), never committed (Ahmed 2026-12-17)
+/.tb*/
