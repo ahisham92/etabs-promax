@@ -1,7 +1,7 @@
 using CsiProMax.ProgramFiles;
 
 /// <summary>A SAP2000 steel I with a fillet radius (P22g, 2026-12-17): the outline values the writer learnt are SAP2000
-/// 26.3's own on all 14 sections, and the section stays refused by name for its shear areas.</summary>
+/// 26.3's own on all 14 sections; the shear areas are the shear-flow integral, within the gap named.</summary>
 static class SdbFilletITests
 {
     // d, b, tf, tw, r, then SAP2000's Area, J, I33, I22, S33, S22, Z33, Z22, R33, R22, Cw (P22g.$2k, CPM-FF1, FF2, FR1-9, FW1-3).
@@ -37,16 +37,54 @@ static class SdbFilletITests
             if (SdbSave.SapFilletChords(0.4, 0.2, 0.02) != 4 || SdbSave.SapFilletChords(0.4, 0.2, 0.03) != 5 || SdbSave.SapFilletChords(0.4, 0.2, 0.002) != 3) throw new Exception("chord count");
             if (SdbSave.SapFilletChords(0.8, 0.2, 0.02) is not null) throw new Exception("a size the rule was not learnt on must not be guessed");
         });
-        yield return ("sdb fillet I: still refused by name for SAP2000's shear areas, not written with a gap", () =>
+        yield return ("sdb fillet I: written, its shear areas within the named gap of SAP2000's on all 14 of P22g (As2 2.6%, As3 4.1%)", () =>
         {
-            if (SdbSave.ShapedFields(1, new() { ["t3"] = "0.4", ["t2"] = "0.2", ["tf"] = "0.016", ["tw"] = "0.01", ["FilletRadius"] = "0.015" }) is not null) throw new Exception("a fillet I was given fields");
+            // SAP2000's AS2 and AS3 (P22g.$2k), in the order of P22g above.
+            double[][] shear =
+            [
+                [0.0038696018058323157, 0.0040452660485121], [0.0040806933344189064, 0.009630046487980366], [0.003938994045003794, 0.006105868666735587],
+                [0.003952093644428754, 0.006112780338014002], [0.003955507387983417, 0.006143484106337779], [0.0039553068647707156, 0.006176915326033736],
+                [0.003923538862603605, 0.006222272797679716], [0.003988034164682307, 0.006308168903118571], [0.004038170182773882, 0.006473113367446217],
+                [0.0040626331650111605, 0.006705604989884399], [0.004048784546588609, 0.006963483143880515], [0.002436926719199759, 0.005969598713789942],
+                [0.005504393952787989, 0.006506777890405338], [0.007795414711149466, 0.007096745860187983],
+            ];
+            for (var i = 0; i < P22g.Length; i++)
+            {
+                var p = P22g[i];
+                var row = new Dictionary<string, string> { ["t3"] = $"{p[0]:R}", ["t2"] = $"{p[1]:R}", ["tf"] = $"{p[2]:R}", ["tw"] = $"{p[3]:R}", ["FilletRadius"] = $"{p[4]:R}" };
+                var f = SdbSave.ShapedFields(1, row) ?? throw new Exception($"r {p[4]}: a fillet I was refused");
+                if (f["18"] != p[4] || f["Area"] != SdbSave.SapFilletIValues(p[0], p[1], p[2], p[3], p[4])!["Area"]) throw new Exception($"r {p[4]}: fillet field 18 or area");
+                if (Math.Abs(f["As2"] / shear[i][0] - 1) > 0.027 || Math.Abs(f["As3"] / shear[i][1] - 1) > 0.042)
+                    throw new Exception($"tf {p[2]} tw {p[3]} r {p[4]}: As2 {f["As2"]:R} (SAP2000 {shear[i][0]:R}), As3 {f["As3"]:R} (SAP2000 {shear[i][1]:R}) past the named gap");
+            }
+            // A size whose chord count is not learnt stays refused by name.
+            if (SdbSave.ShapedFields(1, new() { ["t3"] = "0.8", ["t2"] = "0.2", ["tf"] = "0.016", ["tw"] = "0.01", ["FilletRadius"] = "0.02" }) is not null) throw new Exception("a fillet I of an unlearnt size was given fields");
             var src = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Core/ProgramFiles/SdbSave.cs"));
-            if (!src.Contains("? SapFilletRefusal :")) throw new Exception("the refusal does not name the shear areas");
+            if (!src.Contains("? SapFilletRefusal :")) throw new Exception("the refusal does not name the fillet");
         });
+        if (Environment.GetEnvironmentVariable("CPM_SAP_P22") is { Length: > 0 } p22 && File.Exists(Path.Combine(p22, "P22g", "P22g.sdb")))
+            yield return ("sdb fillet I: CPM-FR6 written on P22g is SAP2000's record but the GUID and the shear areas (CPM_SAP_P22)", () => Record(p22));
         yield return ("viewer: SAP2000's Section Designer I has no Fillet Radius (P22h), ETABS's keeps it", () =>
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));
             if (!html.Contains("program === \"sap2000\" ? [] : [num(\"Fillet Radius\", \"FR\")]")) throw new Exception("the SD I's Fillet Radius row is shown on SAP2000");
         });
+    }
+
+    static void Record(string p22)
+    {
+        var m = ProgramModel.Open(ProgramFile.Read(Path.Combine(p22, "P22g", "P22g.sdb")));
+        var list = m.Section(1).Field("FrameSections")!;
+        var sap = list.Items!.First(s => s.Field("Name")!.Text == "CPM-FR6");
+        list.Items!.Remove(sap);
+        var f = SdbSave.ShapedFields(1, new() { ["t3"] = "0.4", ["t2"] = "0.2", ["tf"] = "0.016", ["tw"] = "0.01", ["FilletRadius"] = "0.015" })!;
+        new SdbEdits(m).AddShapedSection("CPM-FR6", "CPM-FR5", 1, f);
+        var mine = list.Items!.First(s => s.Field("Name")!.Text == "CPM-FR6");
+        var (a, b) = (mine.Items!, sap.Items!);
+        for (var i = 11; i < Math.Min(a.Count, b.Count); i++)
+        {
+            if (a[i].Kind != RecordLayouts.Kind.Double || i is 22 or 23 or 31 or 32 or 47 or 54) continue; // SAP2000's rounding noise (22, 23, 47, 54) and the shear areas
+            if (a[i].Double != b[i].Double && Math.Abs(a[i].Double / b[i].Double - 1) > 1e-12) throw new Exception($"field {i}: writer {a[i].Double:R}, SAP2000 {b[i].Double:R}");
+        }
     }
 }

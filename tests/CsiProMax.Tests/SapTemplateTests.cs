@@ -333,6 +333,33 @@ static class SapTemplateTests
                 Check(html.Contains(w, StringComparison.Ordinal), "SAP2000's View forms lack " + w);
         });
 
+        // SAP2000 26.3's Edit menu and its Replicate, Move and Divide Frames forms (pictured 2026-12-17, Edit/*.jpg).
+        yield return ("sap2000 forms: the Edit menu is SAP2000's own, item for item, with its Replicate, Move Selected Objects and Divide Selected Frames forms", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            var menu = html[html.IndexOf("function sapEditMenu(engine) {", StringComparison.Ordinal)..html.IndexOf("async function sapEditAct(a) {", StringComparison.Ordinal)];
+            foreach (var w in new[] { "Undo", "Redo", "Cut", "Copy", "Paste...", "Delete", "Add to Model From Template...", "Interactive Database Editing...", "Replicate...", "Extrude", "Move...",
+                "Edit Points", "Edit Lines", "Edit Areas", "Edit Solids", "Select Duplicates", "Merge Duplicates...", "Change Labels...",
+                "Divide Frames...", "Join Frames", "Trim/Extend Frames...", "Edit Curved Frame Geometry...", "Edit Cable Geometry...", "Edit Tendon Profile..." })
+                Check(menu.Contains("[\"" + w + "\"", StringComparison.Ordinal), "SAP2000's Edit menu lacks " + w);
+            Check(menu.IndexOf("[\"Replicate...\"", StringComparison.Ordinal) < menu.IndexOf("[\"Extrude\", ext", StringComparison.Ordinal) && menu.IndexOf("[\"Extrude\", ext", StringComparison.Ordinal) < menu.IndexOf("[\"Move...\"", StringComparison.Ordinal)
+                && menu.IndexOf("[\"Select Duplicates\"", StringComparison.Ordinal) < menu.IndexOf("[\"Change Labels...\"", StringComparison.Ordinal), "the Edit menu is not in SAP2000's order");
+            foreach (var w in new[] { "if (program === \"sap2000\") m.Edit = sapEditMenu(m.Edit);", "[\"Interactive Database Editing...\", \"m:ete:idb\", \"Ctrl+E\"]", "[\"Move...\", \"m:sapE:move\", \"Ctrl+M\", !any]", "[\"Replicate...\", \"m:sapE:replicate\", \"Ctrl+R\", !any]",
+                // Replicate: three tabs, SAP2000's boxes and defaults, the options form's tabs and boxes.
+                "dialog(\"Replicate\", `<div class=\"itabs\"><button class=\"on\" data-page=\"linear\">Linear</button><button data-page=\"radial\">Radial</button><button data-page=\"mirror\">Mirror</button></div>",
+                "<legend>Increments</legend>", "<legend>Increment Data</legend>", "<legend>Rotate About Line</legend>", "<legend>Mirror About Plane</legend>", "Modify/Show Replicate Options...", "active boxes are selected", "Delete Original Objects", "Reset Form to Default Values",
+                "const sapRepDefaults = {dx: \"0.\", dy: \"0.\", dz: \"0.\", n: \"1\", axis: \"x\", a1: \"0.\", a2: \"0.\", rn: \"1\", ang: \"90.\", plane: \"z\", x1: \"0.\", y1: \"0.\", x2: \"0.\", y2: \"1.\"};",
+                "dialog(\"Replicate Options\"", "Rotate local axes, where applicable", "Merge joint force loads, frame span<br>loads, frame mass and area mass", "\"Frame Design Overwrites\", [\"Steel\", \"Concrete\", \"Aluminum\", \"Cold Formed\"]",
+                "eteApply(d, \"replicate_objects\", args, close",
+                // Move Selected Objects and Divide Selected Frames.
+                "dialog(\"Move Selected Objects\"", "Change Coordinates by:", "eteApply(d, \"move_objects\", {objects, dx: v[0], dy: v[1], dz: v[2]}, close",
+                "dialog(\"Divide Selected Frames\"", "Divide Options for Selected Straight Frame Objects", "Divide into Specified Number of Frames", "Last/First Length Ratio", "Break at Intersections with Selected Joints, Straight Frames, Area Edges and Solid Edges",
+                "Divide at Specified Distance from I-end of Frame", "Divide at Intersection with a Coordinate Plane in the Current Coordinate System", "Divide at Intersection with Visible Grid Planes in the Current Coordinate System",
+                "eteApply(d, \"divide_frames\", {objects, parts: n}, close, done)", "eteApply(d, \"divide_frames\", {objects, points}, close, done)",
+                "SAP2000's form for it is not pictured yet, so the Engine has none and nothing was changed" })
+                Check(html.Contains(w, StringComparison.Ordinal), "SAP2000's Edit forms lack " + w);
+        });
+
         // SAP2000 26.3's File > Import and Export submenus and their forms (pictured 2026-12-17: File/Import submenu.jpg,
         // Export submenu.jpg, Import Excel Spreadsheet 1-5, Export Excel Spreadsheet, Export s2k Text File).
         yield return ("sap2000 forms: File > Import and Export are SAP2000's submenus item for item, with its Import Tabular Database and Choose Tables forms", () =>
