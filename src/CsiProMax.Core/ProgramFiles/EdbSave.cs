@@ -925,7 +925,11 @@ public static partial class EdbSave
         // PREFERENCES - TOLERANCE MergeTol=0.1 next to MaxInclVertCol=1 and MaxInclHorzBmFlr=20 (fields 2 and 3), in the
         // file's own length unit (define_material_data and set_program_form, every-command test on SAFE 20.1's RC-PN,
         // Ahmed 2026-12-17).
-        + @"|^material .+: (modal damping |notes "")|^merge tolerance ",
+        + @"|^material .+: (modal damping |notes "")|^merge tolerance "
+        // A level beam reversed: its two joints swapped, axes 1 and 3 turned round and a bay of its plan points the other
+        // way, the records SAFE 20.1's own beams (02, its beam bay list) hold as ETABS's do (EdbEdits.ReverseFrame; reverse
+        // on SAFE 20.1's RC-PN, Ahmed 2026-12-17).
+        + @"|^reverse beam .+ at .+ \(joint ",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     static List<(string What, Action<EdbEdits> Step)> Plan(StructuralModel was, StructuralModel now, EdbModel.ObjectNames names, List<string> refused, List<string> edits, Dictionary<string, string> autos, Func<string, bool> outlined)
@@ -2772,7 +2776,7 @@ public static partial class EdbSave
     static List<(string From, string To, string Story, string PointI, string PointJ)> Reverses(ProgramFile file, StructuralModel was, StructuralModel now, EdbModel.ObjectNames names, List<string> refused)
     {
         var found = new List<(string, string, string, string, string)>();
-        if (file.Program.StartsWith("SAFE", StringComparison.Ordinal)) return found;
+        if (file.Program.StartsWith("SAFE", StringComparison.Ordinal) && file.Version.Trim() != "19.16") return found;
         static bool Level(LineObject? l) => l is { Kind: LineKind.Beam, StoriesBelowI: 0 } && l.PointI != l.PointJ;
         foreach (var l in now.Lines.Where(Level))
         {
