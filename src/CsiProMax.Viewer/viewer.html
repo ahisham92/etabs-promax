@@ -4050,7 +4050,7 @@ function act(name) {
     case "theme:light": case "theme:dark": return setTheme(name === "theme:dark");
     case "bg": bg = bg === "black" ? "white" : "black"; try { localStorage.setItem(bgKey(), bg); } catch (e) {} colourDirty = true; if (P) buildTree(); syncTools(); return draw();
     case "plot": if (p) setMode(p, p.mode === "plot" ? "3d" : "plot"); return;
-    case "tables": if ((etrOn() || program === "sap2000") && P) return etrChooseTables(); return showTables($("dock").hidden);
+    case "tables": if (etrOn() && P) return etrChooseTables(); if (program === "sap2000" && P) return etrChooseTables(); return showTables($("dock").hidden);
     case "anim": res.anim = !res.anim && res.mode === "deformed"; syncResults(); return draw();
     case "selAll": for (const o of frames.concat(areas)) if (!p || !p.vis || p.vis[o.id]) sel.add(o.id); return selChanged();
     case "selNone": if (sel.size || selJ.size) prevSel = {f: [...sel], j: [...selJ]}; sel.clear(); selJ.clear(); return selChanged();
