@@ -166,6 +166,10 @@ public static class ExtraTools
                     m.LoadCases.Remove(hp);
                     return new JsonObject { ["deleted"] = name };
                 }
+                // SAP2000's hyperstatic case has no scale factor (P17a's own save, SdbSave): its model takes none, as the
+                // program has none, rather than a save that refuses it later (cloud .SDB option run on P01, 2026-12-17).
+                if (m.Target == ProgramOptions.Sap2000 && Math.Abs(a.Number("scale", 1) - 1) > 1e-12)
+                    throw new ToolInputException($"{StructuralModel.TargetName(ProgramOptions.Sap2000)}'s hyperstatic case has no scale factor: leave scale out (or 1).");
                 var c = SlabDefs.SetHyperstatic(m, a.Need("name"), a.Need("base_case"), a.Number("scale", 1));
                 return new JsonObject { ["load_case"] = c.Name, ["type"] = "Hyperstatic", ["base_case"] = a.Need("base_case") };
             }), a => $"{(a.Flag("delete") ? "Delete" : "Define")} the hyperstatic case {a.Text("name")}"),

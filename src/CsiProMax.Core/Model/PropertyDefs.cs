@@ -172,6 +172,12 @@ public static class PropertyDefs
             foreach (var d in m.FrameSections.Cast<Definition>().Concat(m.ShellSections))
                 foreach (var l in d.Lines)
                     for (var i = 0; i + 1 < l.Count; i++) if (l[i] == "MATERIAL" && Unquote(l[i + 1]) == was) l[i + 1] = Quote(name);
+            // The program's tables kept as read (SAP2000's MATERIAL PROPERTIES 03J - COUPLED NONLINEAR VON MISES DATA and
+            // the like) name it too: they follow, as the program renames them (cloud .SDB option run on P01, 2026-12-17:
+            // a renamed steel left its 03J row under the old name).
+            foreach (var rows in (m.Kept ?? []).Values)
+                foreach (var r in rows)
+                    if (r.TryGetValue("Material", out var mn) && mn == was) r["Material"] = name;
         }
         return mat;
     }
