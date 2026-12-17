@@ -559,14 +559,17 @@ public static class ModelOps
     /// <summary>
     /// Edit > Edit Frames > Reverse Frame Connectivity: the frame runs from its J end to its I end; its end releases,
     /// end offsets and hinges change ends with it. A frame object other stories share gets a new label on this story.
-    /// A load at a place along it (not uniform) is refused, as Divide does.
+    /// A load at a place along it (not uniform) is refused, as Divide does, except a point force where
+    /// <paramref name="pointForcesStay"/>: ETABS 23.2 keeps a point force's record as it was, so it stays at the same
+    /// distance from the new I end (W16a/W16 of FINALSAVES2, 2026-12-17: B1@Story2's Dead point force at relative 0.25,
+    /// absolute 1.5 m, read back at 0.25 / 1.5 after Reverse Frame Connectivity), and the line keeps it unchanged too.
     /// </summary>
-    public static Obj Reverse(StructuralModel m, Obj o)
+    public static Obj Reverse(StructuralModel m, Obj o, bool pointForcesStay = false)
     {
         if (!o.Line) throw new ArgumentException($"{o} is a slab or wall; Reverse Frame Connectivity reverses frames.");
         var line = m.Line(o.Label)!;
         if (line.StoriesBelowI != 0 || line.Kind == LineKind.Column) throw new ArgumentException($"{o} is a {(line.Kind == LineKind.Column ? "column" : "frame from the story below")}; the Modeler keeps it running upward.");
-        if (m.LineLoads.Any(l => l.Object == o.Label && l.Story == o.Story && !(E2k.E2kText.Unquote(E2k.E2kText.Value(l.Tokens, "TYPE") ?? "") is var t && (t.Equals("UNIFF", StringComparison.OrdinalIgnoreCase) || t.Equals("TEMPERATURE", StringComparison.OrdinalIgnoreCase) || t.Equals("TEMP", StringComparison.OrdinalIgnoreCase)))))
+        if (m.LineLoads.Any(l => l.Object == o.Label && l.Story == o.Story && !(E2k.E2kText.Unquote(E2k.E2kText.Value(l.Tokens, "TYPE") ?? "") is var t && (t.Equals("UNIFF", StringComparison.OrdinalIgnoreCase) || (pointForcesStay && t.Equals("POINTF", StringComparison.OrdinalIgnoreCase)) || t.Equals("TEMPERATURE", StringComparison.OrdinalIgnoreCase) || t.Equals("TEMP", StringComparison.OrdinalIgnoreCase)))))
             throw new ArgumentException($"{o} has a load at a place along it: take it off first, or reverse it in the program.");
         var assign = m.LineAssigns.First(a => a.Label == o.Label && a.Story == o.Story);
         var hinges = PropertyDefs.HingesOf(m, o.Label, o.Story).Select(h => h with { At = 1 - h.At }).ToList();

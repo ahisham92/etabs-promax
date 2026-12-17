@@ -295,7 +295,9 @@ public static class EditTools
     {
         var link = Offline(e);
         var objects = Find(a, link.Model);
-        return Core(() => link.Edit(m => (JsonNode)new JsonObject { ["reversed"] = Names(objects.Select(o => ModelOps.Reverse(m, o)).ToList()) }));
+        // A point force stays as its record is, as ETABS 23.2 keeps it (W16, 2026-12-17); other programs' reverse is not seen.
+        var pointForcesStay = link.Model.Target == StructuralModel.Targets[0];
+        return Core(() => link.Edit(m => (JsonNode)new JsonObject { ["reversed"] = Names(objects.Select(o => ModelOps.Reverse(m, o, pointForcesStay)).ToList()) }));
     }
 
     private static JsonNode JoinFrames(JsonElement a, ICsiLink e)
