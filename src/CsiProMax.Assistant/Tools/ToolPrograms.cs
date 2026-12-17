@@ -150,7 +150,6 @@ public static class ToolPrograms
         new("define_function", "kind", "psd", [Sap]),
         new("define_function", "kind", "steady", [Sap]),
         new("define_function", "units", null, [Sap]),
-        new("define_function", "sap_table", null, [Sap]),
         // Cables and SAP2000's own links are SAP2000's objects.
         new("reverse_objects", "kind", "cable", [Sap]),
         new("reverse_objects", "kind", "link", [Sap]),
