@@ -73,9 +73,18 @@ public static partial class EdbSave
         var file = ProgramFile.Read(path);
         var model = EdbModel.Read(file);
         model.Target = file.Program.StartsWith("SAFE", StringComparison.Ordinal) ? "safe" : "etabs";
-        // The cases set not to run (field 58 of each case: run-flags R01), so a save compares like with like.
-        if (model.Target == "etabs") RunCases.SetNotRun(model, EdbEdits.CasesNotRun(ProgramModel.Open(file)));
+        // The cases set not to run (field 58 of each case: run-flags R01), so a save compares like with like. SAFE's
+        // case record keeps the flag in the same field (Ahmed's SAFE 22.7 file 2: Case-1 to Case-3 at 0, 2026-12-17).
+        TakeNotRun(model, ProgramModel.Open(file));
         return model;
+    }
+
+    /// <summary>Puts the file's cases set not to run (field 58 of each case record) into the model read from it; a case
+    /// the model does not list (SAFE's hidden ~LLRF) is left out.</summary>
+    public static void TakeNotRun(StructuralModel model, ProgramModel records)
+    {
+        var have = RunCases.List(model).Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
+        RunCases.SetNotRun(model, EdbEdits.CasesNotRun(records).Where(have.Contains));
     }
 
     /// <summary>Writes <paramref name="target"/> into a copy of <paramref name="source"/> at <paramref name="output"/>
