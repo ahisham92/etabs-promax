@@ -2759,7 +2759,7 @@ public static partial class EdbSave
     /// every-button test), each as ETABS 23.2 saved it (request 10, C01-C05): nonlinear static from zero with P-Delta or
     /// none, buckling, response spectrum and linear modal history on the model's first modal case. What ETABS's save
     /// did not show (other combinations, arrival times, a modal history on another modal case) is named; FS02-FS06 (2026-12-16) added a second modal case, any modal case and angles for a spectrum, and large displacements.</summary>
-    static readonly string[] CaseKinds = ["Nonlinear Static", "Buckling", "Response Spectrum", "Linear Modal History", "Hyperstatic"];
+    static readonly string[] CaseKinds = ["Nonlinear Static", "Buckling", "Response Spectrum", "Linear Modal History", "Hyperstatic", "Linear Direct History"];
 
     static void CasePlan(StructuralModel was, StructuralModel now, LoadCase c, Action<string, Action<EdbEdits>> Do, Action<string> No)
     {
@@ -2824,6 +2824,8 @@ public static partial class EdbSave
                 Do($"add buckling case {name} ({modes} modes)", e => e.AddBucklingCase(name, patterns, modes));
                 return;
         }
+        // Linear direct integration history, accelerations with arrival times (W05, EdbSave.DirectHistory.cs).
+        if (d.Type == "Linear Direct History") { DirectHistoryPlan(now, d, patterns.Count, Do, No); return; }
         // A spectrum or modal history: accelerations on functions, on the model's first modal case.
         if (patterns.Count > 0 || accels.Count == 0 || d.Loads.Any(l => l.Arrival != 0 || l.Angle != 0 && d.Type != "Response Spectrum")) { No($"{what} (load patterns, angles or arrival times)"); return; }
         if (d.Type == "Response Spectrum")

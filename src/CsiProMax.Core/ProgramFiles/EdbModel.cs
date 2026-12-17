@@ -1593,6 +1593,17 @@ public static partial class EdbModel
                             Line(steps);
                         }
                         break;
+                    case 11:
+                        // Linear direct integration history (W05, EdbEdits.DirectHistory.cs): as a modal history, with each load's arrival time.
+                        Line("LOADCASE", name, "TYPE", Q("Linear Direct History"), "INITCOND", init);
+                        foreach (var l in loads.Where(l => l.Field("LoadType")!.Number == 2))
+                            Line([.. new[] { "LOADCASE", name, "ACCEL", Q(Word(["", "U1", "U2", "U3"], l.Field("LoadName")!.Number)), "FUNC", Q(Name(functions, I(l, 5))), "SF", N(D(l, 18)) },
+                                .. D(l, 19) != 0 ? new[] { "ARRIVALTIME", N(D(l, 19)) } : []]);
+                        if (c.Items!.FirstOrDefault(v => v.Class == "SolutionControl") is { } direct)
+                            Line("LOADCASE", name, "NUMBEROUTPUTSTEPS", N(I(direct, 8)), "OUTPUTSTEPSIZE", N(D(direct, 9)));
+                        if (c.Items!.FirstOrDefault(v => v.Class == "HystereticDamping") is { } dd)
+                            Line("LOADCASE", name, "CONSTDAMP", N(dd.Field("DampingRatio")!.Double));
+                        break;
                     case 3:
                         Line("LOADCASE", name, "TYPE", Q("Nonlinear Static Staged Construction"), "INITCOND", I(c, 8) > 0 ? init : Q("NONE"),
                             "MASSSOURCE", Q(MassSourceName(Text(c.Field("MassSourceGuid"))) ?? "Previous"));

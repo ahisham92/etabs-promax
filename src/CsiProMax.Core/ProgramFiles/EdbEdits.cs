@@ -3061,15 +3061,19 @@ public sealed partial class EdbEdits
     /// stories above it rise by the change, with their joints, the ends of the frames and the edges of the areas on them,
     /// and a column that spans the story gets its new length. A sloping frame or a wall that spans the story is refused,
     /// since the series showed neither.</summary>
-    public void SetStoryHeight(string story, double height)
+    public void SetStoryHeight(string story, double height) => MoveStories(story, height, null);
+
+    /// <summary>SetStoryHeight's body; with <paramref name="baseDelta"/> the base itself and everything on and above it move
+    /// by that much and no height changes (EdbEdits.BaseElevation.cs, W12).</summary>
+    void MoveStories(string story, double height, double? baseDelta)
     {
-        if (height <= 0) throw Refused($"a story height of {N(height)}");
+        if (baseDelta is null && height <= 0) throw Refused($"a story height of {N(height)}");
         var stories = Stories();
         var record = stories.FirstOrDefault(s => s.Field("Name")?.Text == story) ?? throw new InvalidDataException($"The model has no story {story}.");
         var number = stories.IndexOf(record) + 1;
-        if (number == stories.Count) throw Refused("the base, which has no height");
+        if (number == stories.Count && baseDelta is null) throw Refused("the base, which has no height");
         if (!stories.All(s => Is(s, "Story", 3))) throw Refused("stories not of format 3, the one the series had");
-        var delta = height - record.Field("Height")!.Double;
+        var delta = baseDelta ?? height - record.Field("Height")!.Double;
         var joints = List(ObjectsSection, JointList, "joints");
         foreach (var j in joints) if (!Is(j, "Joint", 8)) throw Refused($"joint {j.Items![JName].Text} of format {j.Format}");
         bool Moves(Value j) => j.Items![JStory].Number <= number;
@@ -3127,7 +3131,7 @@ public sealed partial class EdbEdits
                     if (cut.Items is { } cf && cf.Count > k && cf[k].Kind == Kind.Double && moved.Contains(cf[k].Double)) SetDouble(cf[k], cf[k].Double + delta);
         }
         foreach (var s in stories.Take(number)) SetDouble(s.Field("Elevation")!, s.Field("Elevation")!.Double + delta);
-        SetDouble(record.Field("Height")!, height);
+        if (baseDelta is null) SetDouble(record.Field("Height")!, height);
         for (var i = 0; i < joints.Count; i++) if (Moves(joints[i])) SetDouble(joints[i].Items![JZ], z[i]);
         foreach (var (frame, ends) in frameZ)
         {
