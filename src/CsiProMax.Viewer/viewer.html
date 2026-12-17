@@ -7273,6 +7273,7 @@ function modelerMenus(m) {
   if (etnOn()) m.Select = etsSelectMenu();
   if (etnOn()) m.View = etvViewMenu();
   if (etnOn()) m.Edit = eteEditMenu();
+  if (program === "sap2000") m.Edit = sapEditMenu(m.Edit);
   // ETABS 23.2's own Assign menu, item for item (hmEtabsAssignMenu); SAP2000's and SAFE's below.
   if (program === "etabs") m.Assign = hmEtabsAssignMenu(); else
   // SAP2000's Assign menu has no top-level section or restraint items: they are in its Joint, Frame and Area submenus.
@@ -11630,8 +11631,8 @@ function eteMore(a) {
 }
 // Ctrl+X, Ctrl+C, Ctrl+V, Ctrl+E, Ctrl+R, Ctrl+M and Shift+Ctrl+M as ETABS has them.
 document.addEventListener("keydown", e => {
-  if (program !== "etabs" || !window.cpmLive || !(e.ctrlKey || e.metaKey) || e.altKey || (e.target.closest && e.target.closest("input, textarea, select, .dlg"))) return;
-  const k = e.key.toLowerCase(), a = e.shiftKey ? (k === "m" ? "m:ete:align" : null) : {x: "m:ete:cut", c: "m:ete:copy", v: "m:ete:paste", e: "m:ete:idb", r: "m:ete:replicate", m: "m:ete:move"}[k];
+  if ((program !== "etabs" && program !== "sap2000") || !window.cpmLive || !(e.ctrlKey || e.metaKey) || e.altKey || (e.target.closest && e.target.closest("input, textarea, select, .dlg"))) return;
+  const k = e.key.toLowerCase(), a = e.shiftKey ? (k === "m" ? "m:ete:align" : null) : (program === "sap2000" ? {x: "m:ete:cut", c: "m:ete:copy", v: "m:ete:paste", e: "m:ete:idb", r: "m:sapE:replicate", m: "m:sapE:move"} : {x: "m:ete:cut", c: "m:ete:copy", v: "m:ete:paste", e: "m:ete:idb", r: "m:ete:replicate", m: "m:ete:move"})[k];
   if (!a) return; e.preventDefault(); e.stopPropagation(); act(a);
 }, true);
 async function modelAct(a) {
@@ -11650,6 +11651,7 @@ async function modelAct(a) {
   if (a.startsWith("etc:") && typeof etcAct !== "function") return hmSay("Steel Connection Design and the design target forms come with their own update.", true);
   if (a.startsWith("ld:")) return hmObjectLoad(a.slice(3));
   if (a.startsWith("etf:")) return etfAct(a.slice(4));
+  if (a.startsWith("sapE:")) return sapEditAct(a.slice(5)).catch(e => hmSay(String(e && e.message || e), true));
   // Not awaited, as etfAct: a form waiting for its answer (a file chooser, the save box) does not hold the menu up.
   if (a.startsWith("sapf:")) { sapFileAct(a.slice(5)).catch(e => hmSay(String(e && e.message || e), true)); return; }
   if (a.startsWith("spr:")) return hmSprings(a.slice(4));
@@ -31566,6 +31568,214 @@ async function hmExport(kind) {
     }, true], ["Cancel"]], {width: 460});
 }
 
+// ---- SAP2000 26.3's Edit menu, item for item (pictured 2026-12-17: field/reference-forms/sap2000/Edit/Edit menu.jpg,
+// Edit Lines submenu.jpg): Undo, Redo; Cut, Copy, Paste, Delete; Add to Model From Template, Interactive Database
+// Editing (Ctrl+E); Replicate (Ctrl+R), Extrude, Move (Ctrl+M); Edit Points, Edit Lines, Edit Areas, Edit Solids; Select
+// Duplicates, Merge Duplicates; Change Labels. Greyed as pictured: Cut, Copy, Delete, Replicate, Extrude, Move and the
+// Edit submenus with nothing selected, Merge Duplicates until duplicates are selected. Edit Lines holds Divide Frames,
+// Join Frames, Trim/Extend Frames, Edit Curved Frame Geometry, Edit Cable Geometry and Edit Tendon Profile (the last
+// two greyed with no cable or tendon selected). Edit Points, Areas and Solids are not pictured open: they hold the
+// Engine's own commands for joints and areas under its own words until they are. A form not pictured yet says so by
+// name (sapEditNotYet), never a stand-in. ----
+const sapEditNotYet = {template: "Add to Model From Template...", trim: "Edit Lines > Trim/Extend Frames...", curved: "Edit Lines > Edit Curved Frame Geometry...", cable: "Edit Lines > Edit Cable Geometry...",
+  tendon: "Edit Lines > Edit Tendon Profile...", mergeDup: "Merge Duplicates...", labels: "Change Labels...", solids: "Edit Solids"};
+function sapEditMenu(engine) {
+  const s = hm.state || {}, objs = eteObjects().length, any = objs || selJ.size, fr = hmSelected("f"), ar = hmSelected("a");
+  const ext = (engine.find(x => x && x[0] === "Extrude") || ["Extrude", []])[1];
+  const kinds = new Set([...sel].map(objOf).filter(Boolean).map(o => o.other || o.kind));
+  return [["Undo", "m:undo", "Ctrl+Z", !s.undo], ["Redo", "m:redo", "Ctrl+Y", !s.redo], 0,
+    ["Cut", "m:ete:cut", "Ctrl+X", !objs], ["Copy", "m:ete:copy", "Ctrl+C", !objs], ["Paste...", "m:ete:paste", "Ctrl+V"], ["Delete", "m:delete", "Delete", !objs], 0,
+    ["Add to Model From Template...", "m:sapE:template"], ["Interactive Database Editing...", "m:ete:idb", "Ctrl+E"], 0,
+    ["Replicate...", "m:sapE:replicate", "Ctrl+R", !any], ["Extrude", ext, "", !any], ["Move...", "m:sapE:move", "Ctrl+M", !any], 0,
+    ["Edit Points", [["Merge Joints...", "m:ete:merge"], ["Align Joints/Frames/Edges...", "m:ete:align"]], "", !selJ.size],
+    ["Edit Lines", [["Divide Frames...", "m:sapE:divide"], ["Join Frames", "m:ete:join", "", fr.length < 2], ["Trim/Extend Frames...", "m:sapE:trim"], 0,
+      ["Edit Curved Frame Geometry...", "m:sapE:curved"], ["Edit Cable Geometry...", "m:sapE:cable", "", !kinds.has("cable")], ["Edit Tendon Profile...", "m:sapE:tendon", "", !kinds.has("tendon")]], "", !fr.length],
+    ["Edit Areas", [["Divide Shells...", "m:ete:divShells"], ["Merge Shells", "m:ete:mergeShells", "", ar.length < 2], ["Expand/Shrink Shells...", "m:ete:expand"]], "", !ar.length],
+    ["Edit Solids", [], "", true], 0,
+    ["Select Duplicates", "m:sapE:selDup"], ["Merge Duplicates...", "m:sapE:mergeDup", "", !any], 0,
+    ["Change Labels...", "m:sapE:labels"]];
+}
+async function sapEditAct(a) {
+  switch (a) {
+    case "replicate": return sapReplicate();
+    case "move": return sapMove();
+    case "divide": return sapDivide();
+    case "selDup": return sapSelectDuplicates();
+  }
+  return hmSay(`Edit > ${sapEditNotYet[a] || a}: SAP2000's form for it is not pictured yet, so the Engine has none and nothing was changed.`, true);
+}
+// Select Duplicates: frames with the same two end joints (either way round) and areas on the same corners; all but the
+// first of each are selected, as SAP2000 leaves one of each in place.
+function sapSelectDuplicates() {
+  const key = o => o.type === "f" ? [o.a, o.b].map(p => p.map(v => (+v).toFixed(4)).join(",")).sort().join("|") : (o.pts || []).map(p => p.map(v => (+v).toFixed(4)).join(",")).sort().join("|");
+  const seen = new Map(), dup = [];
+  [...frames, ...areas].forEach((o, i) => { const k = o.type + ":" + key(o); if (seen.has(k)) dup.push(i + 1); else seen.set(k, i + 1); });
+  sel.clear(); dup.forEach(id => sel.add(id)); selChanged();
+  hmSay(dup.length ? `${dup.length} duplicate object${dup.length === 1 ? "" : "s"} selected.` : "No duplicates were found.");
+}
+// Replicate (pictured 2026-12-17, Edit/Replicate*.jpg): Linear (Increments dx, dy, dz, Pick Two Points on Model;
+// Increment Data Number), Radial (Rotate About Line Parallel to X, Y, Z or 3D Line; its intersection with the plane at
+// right angles; Pick One Point on Model; Number, Angle), Mirror (Mirror About Plane Parallel to Z, X, Y or 3D Plane; its
+// intersection x1, y1, x2, y2; Pick Two Points on Model); Replicate Options with "n of m active boxes are selected" and
+// Delete Original Objects; Reset Form to Default Values; OK, Close, Apply. The Engine turns and mirrors about a vertical
+// line or plane (Parallel to Z); the others are refused by name on OK.
+const sapRepDefaults = {dx: "0.", dy: "0.", dz: "0.", n: "1", axis: "x", a1: "0.", a2: "0.", rn: "1", ang: "90.", plane: "z", x1: "0.", y1: "0.", x2: "0.", y2: "1."};
+function sapReplicate() {
+  const objects = eteObjects(); if (!objects.length) return hmSay("Select the objects to replicate first.", true);
+  const v = {...sapRepDefaults, ...(hm.sapRep || {})}, box = (id, val) => `<input id="${id}" value="${esc(val)}" style="width:80px">`, grey = `<input disabled style="width:80px">`;
+  const radio = (name, val, text, on) => `<label style="margin-right:12px"><input type="radio" name="${name}" value="${val}" ${on === val ? "checked" : ""}> ${text}</label>`;
+  const opts_ = () => `<fieldset><legend>Replicate Options</legend><button type="button" class="rpOpt" style="width:100%">Modify/Show Replicate Options...</button><div class="rpCnt" style="margin:4px 0"></div><label><input type="checkbox" class="rpDel"> Delete Original Objects</label></fieldset>`;
+  const d = dialog("Replicate", `<div class="itabs"><button class="on" data-page="linear">Linear</button><button data-page="radial">Radial</button><button data-page="mirror">Mirror</button></div>
+    <div class="ipage on" data-page="linear"><fieldset><legend>Increments</legend><div class="g2" style="max-width:160px;margin:0 auto"><span>dx</span>${box("srX", v.dx)}<span>dy</span>${box("srY", v.dy)}<span>dz</span>${box("srZ", v.dz)}</div><div style="text-align:center;margin-top:6px"><button type="button" data-pk="linear">Pick Two Points on Model</button></div></fieldset>
+      <div style="display:grid;grid-template-columns:1fr 1.5fr;gap:6px"><fieldset><legend>Increment Data</legend><div class="g2"><span>Number</span>${box("srN", v.n)}</div></fieldset>${opts_()}</div></div>
+    <div class="ipage" data-page="radial"><fieldset><legend>Rotate About Line</legend>${radio("srAx", "x", "Parallel to X", v.axis)}${radio("srAx", "y", "Parallel to Y", v.axis)}${radio("srAx", "z", "Parallel to Z", v.axis)}${radio("srAx", "3d", "3D Line", v.axis)}</fieldset>
+      <fieldset><legend id="srAxL">Intersection of Line with YZ Plane</legend><div style="display:grid;grid-template-columns:20px 90px 20px 90px 90px;gap:6px;align-items:center"><span id="srA1L">Y</span>${box("srA1", v.a1)}<span id="srA2L">Z</span>${box("srA2", v.a2)}${grey}<span></span>${grey}<span></span>${grey}${grey}</div>
+        <div style="text-align:center;margin-top:6px"><button type="button" data-pk="radial">Pick One Point on Model</button></div></fieldset>
+      <div style="display:grid;grid-template-columns:1fr 1.5fr;gap:6px"><fieldset><legend>Increment Data</legend><div class="g2"><span>Number</span>${box("srRN", v.rn)}<span>Angle</span>${box("srA", v.ang)}</div></fieldset>${opts_()}</div></div>
+    <div class="ipage" data-page="mirror"><fieldset><legend>Mirror About Plane</legend>${radio("srPl", "z", "Parallel to Z", v.plane)}${radio("srPl", "x", "Parallel to X", v.plane)}${radio("srPl", "y", "Parallel to Y", v.plane)}${radio("srPl", "3d", "3D Plane", v.plane)}</fieldset>
+      <fieldset><legend id="srPlL">Intersection of Plane with XY Plane</legend><div style="display:grid;grid-template-columns:20px 90px 20px 90px 90px;gap:6px;align-items:center"><span>x1</span>${box("srX1", v.x1)}<span>y1</span>${box("srY1", v.y1)}${grey}<span>x2</span>${box("srX2", v.x2)}<span>y2</span>${box("srY2", v.y2)}${grey}<span></span>${grey}<span></span>${grey}${grey}</div>
+        <div style="text-align:center;margin-top:6px"><button type="button" data-pk="mirror">Pick Two Points on Model</button></div></fieldset>
+      <div style="display:grid;grid-template-columns:1.5fr 1fr;gap:6px">${opts_()}<span></span></div></div>
+    <div style="text-align:center;margin-top:8px"><button type="button" id="srReset">Reset Form to Default Values</button></div>`,
+    [["OK", d => { go(d, true); return false; }], ["Close"], ["Apply", d => { go(d, false); return false; }, true]], {width: 440});
+  const count = () => { const c = sapRepCount(); d.querySelectorAll(".rpCnt").forEach(x => x.textContent = `${c.on} of ${c.all} active boxes are selected`); }; count();
+  d.querySelectorAll(".rpOpt").forEach(b => b.onclick = () => sapRepOptions(count));
+  d.querySelectorAll(".rpDel").forEach(c => c.onchange = () => d.querySelectorAll(".rpDel").forEach(x => x.checked = c.checked));
+  const axis = () => { const a = q(d, "[name=srAx]:checked").value, w = {x: ["YZ", "Y", "Z"], y: ["XZ", "X", "Z"], z: ["XY", "X", "Y"], "3d": ["XY", "X", "Y"]}[a]; q(d, "#srAxL").textContent = `Intersection of Line with ${w[0]} Plane`; q(d, "#srA1L").textContent = w[1]; q(d, "#srA2L").textContent = w[2]; };
+  const plane = () => { const a = q(d, "[name=srPl]:checked").value; q(d, "#srPlL").textContent = `Intersection of Plane with ${({z: "XY", x: "YZ", y: "XZ", "3d": "XY"})[a]} Plane`; };
+  d.querySelectorAll("[name=srAx]").forEach(r => r.onchange = axis); d.querySelectorAll("[name=srPl]").forEach(r => r.onchange = plane); axis(); plane();
+  q(d, "#srReset").onclick = () => { hm.sapRep = null; d.close(); sapReplicate(); };
+  d.querySelectorAll("[data-pk]").forEach(b => b.onclick = () => {
+    const k = b.dataset.pk;
+    etePick(d, k === "radial" ? 1 : 2, pts => {
+      if (k === "linear") { q(d, "#srX").value = num(pts[1][0] - pts[0][0]); q(d, "#srY").value = num(pts[1][1] - pts[0][1]); q(d, "#srZ").value = num(pts[1][2] - pts[0][2]); }
+      else if (k === "radial") { const a = q(d, "[name=srAx]:checked").value, i = {x: [1, 2], y: [0, 2], z: [0, 1], "3d": [0, 1]}[a]; q(d, "#srA1").value = num(pts[0][i[0]]); q(d, "#srA2").value = num(pts[0][i[1]]); }
+      else { q(d, "#srX1").value = num(pts[0][0]); q(d, "#srY1").value = num(pts[0][1]); q(d, "#srX2").value = num(pts[1][0]); q(d, "#srY2").value = num(pts[1][1]); }
+    });
+  });
+  async function go(d, close) {
+    const mode = q(d, ".itabs button.on").dataset.page, n = id => fnum(d, id);
+    hm.sapRep = {dx: q(d, "#srX").value, dy: q(d, "#srY").value, dz: q(d, "#srZ").value, n: q(d, "#srN").value, axis: q(d, "[name=srAx]:checked").value, a1: q(d, "#srA1").value, a2: q(d, "#srA2").value, rn: q(d, "#srRN").value, ang: q(d, "#srA").value,
+      plane: q(d, "[name=srPl]:checked").value, x1: q(d, "#srX1").value, y1: q(d, "#srY1").value, x2: q(d, "#srX2").value, y2: q(d, "#srY2").value};
+    const args = {objects: eteObjects().length ? eteObjects() : objects, mode, delete_original: q(d, ".rpDel").checked, skip: sapRepSkip()};
+    if (mode === "linear") { Object.assign(args, {dx: n("#srX"), dy: n("#srY"), dz: n("#srZ"), number: n("#srN")}); if (![args.dx, args.dy, args.dz, args.number].every(isFinite)) { formError(d, "Enter numbers for dx, dy, dz and Number."); return; } if (!args.dz) delete args.dz; }
+    if (mode === "radial") {
+      if (hm.sapRep.axis !== "z") { formError(d, "The Engine turns objects about a vertical line only (Parallel to Z), so nothing was replicated."); return; }
+      Object.assign(args, {cx: n("#srA1"), cy: n("#srA2"), angle: n("#srA"), number: n("#srRN")}); if (![args.cx, args.cy, args.angle, args.number].every(isFinite)) { formError(d, "Enter numbers for the line, Number and Angle."); return; }
+    }
+    if (mode === "mirror") {
+      if (hm.sapRep.plane !== "z") { formError(d, "The Engine mirrors objects about a vertical plane only (Parallel to Z), so nothing was replicated."); return; }
+      Object.assign(args, {x1: n("#srX1"), y1: n("#srY1"), x2: n("#srX2"), y2: n("#srY2")}); if (![args.x1, args.y1, args.x2, args.y2].every(isFinite)) { formError(d, "Enter numbers for x1, y1, x2 and y2."); return; }
+      if (args.x1 === args.x2 && args.y1 === args.y2) { formError(d, "The two points of the plane are the same point."); return; }
+    }
+    if (args.number !== undefined) { if (!(args.number >= 1 && Number.isInteger(args.number))) { formError(d, "Number is a whole number of 1 or more."); return; } }
+    await eteApply(d, "replicate_objects", args, close, () => { if (args.delete_original) { sel.clear(); selChanged(); } });
+  }
+}
+// Replicate Options (pictured 2026-12-17, Edit/Replicate 4, 5): Assignments and Loads and Design tabs, each box under
+// its object type; a box is active when the selection has that object type and the Engine carries the assignment
+// (sapRepMap: the Engine's replicate skip name), greyed otherwise. Default: every active box on but Group Assigns; Rotate
+// local axes and Merge joint force loads on.
+const sapRepGroups = {
+  assign: [["Joints", ["Constraints", "Restraints", "Local Axes", "Springs", "Added Mass", "Panel Zones", "Patterns", "Merge Numbers"]],
+    ["Frames/Cables/Tendons", ["Sections", "Property Modifiers", "Releases", "Local Axes", "Cardinal Point/Mirror", "Joint Offsets", "Offsets (Length)", "End Skews", "Load Transfer Options", "Output Stations", "P-Delta Force", "T/C Limits", "NL Hinges", "Springs", "Added Mass", "Subdivision", "Material Temps", "Fireproofing"]],
+    ["Areas", ["Sections", "Stiffness Modifiers", "Local Axes", "Springs", "Added Mass", "Automatic Meshing", "Edge Constraints", "Material Temps"]], ["Links", ["Properties", "Local Axes"]], ["Solids", ["Properties", "Local Axes", "Springs", "Automatic", "Edge Constraints", "Material Temps"]]],
+  loads: [["Joint Loads", ["Joint Force", "Ground Displ", "Veh Resp Comp"]], ["Frame/Cable/Tnd Loads", ["Gravity", "Point", "Distributed", "Temperature", "Strain", "Deformation", "Target Force", "Tendon Loads", "Wave Parameter", "Open Struct Wind", "Veh Resp Comp"]],
+    ["Area Loads", ["Gravity", "Uniform", "Uniform to Frame", "Surface Pressure", "Pore Pressure", "Temperature", "Strain", "Rotate", "Wind Press Coeff", "Veh Resp Comp"]], ["Link Loads", ["Gravity", "Deformation", "Target Force", "Veh Resp Comp"]],
+    ["Solid Loads", ["Gravity", "Surface Pressure", "Pore Pressure", "Temperature", "Veh Resp Comp"]], ["Frame Design Overwrites", ["Steel", "Concrete", "Aluminum", "Cold Formed"]]]};
+const sapRepMap = {"Joints|Restraints": "Joints:Restraints", "Joints|Springs": "Joints:Springs", "Joints|Added Mass": "Joints:Additional Mass", "Joints|Panel Zones": "Joints:Panel Zones",
+  "Frames/Cables/Tendons|Sections": "Frames:Section Properties", "Frames/Cables/Tendons|Property Modifiers": "Frames:Property Modifiers", "Frames/Cables/Tendons|Releases": "Frames:Releases and Partial Fixity", "Frames/Cables/Tendons|Local Axes": "Frames:Local Axes",
+  "Frames/Cables/Tendons|Cardinal Point/Mirror": "Frames:Insertion Point", "Frames/Cables/Tendons|Offsets (Length)": "Frames:End Length Offsets", "Frames/Cables/Tendons|Output Stations": "Frames:OutputStations", "Frames/Cables/Tendons|T/C Limits": "Frames:Tension and Compression Limits",
+  "Frames/Cables/Tendons|NL Hinges": "Frames:Hinges", "Frames/Cables/Tendons|Springs": "Frames:Line Springs", "Frames/Cables/Tendons|Added Mass": "Frames:Additional Mass", "Frames/Cables/Tendons|Subdivision": "Frames:Automatic Frame Subdivide",
+  "Areas|Sections": "Shells:Section Properties", "Areas|Stiffness Modifiers": "Shells:Stiffness Modifiers", "Areas|Local Axes": "Shells:Local Axes", "Areas|Springs": "Shells:Area Springs", "Areas|Added Mass": "Shells:Additional Mass", "Areas|Edge Constraints": "Shells:Auto Edge Constraints",
+  "Links|Properties": "Links:Properties", "Links|Local Axes": "Links:Local Axes", "Joint Loads|Joint Force": "Joints:Force", "Joint Loads|Ground Displ": "Joints:Ground Displacement",
+  "Frame/Cable/Tnd Loads|Point": "Frames:Point", "Frame/Cable/Tnd Loads|Distributed": "Frames:Distributed", "Frame/Cable/Tnd Loads|Temperature": "Frames:Temperature", "Frame/Cable/Tnd Loads|Open Struct Wind": "Frames:Open Structure Wind",
+  "Area Loads|Uniform": "Shells:Uniform", "Area Loads|Temperature": "Shells:Temperature", "Area Loads|Wind Press Coeff": "Shells:Wind Pressure Coefficients", "Frame Design Overwrites|Steel": "Frames:Steel Frame", "Frame Design Overwrites|Concrete": "Frames:Concrete Frame"};
+const sapRepType = g => /^Joint/.test(g) ? "j" : /^(Frame|Frames)/.test(g) ? "f" : /^Area/.test(g) ? "a" : /^Link/.test(g) ? "l" : /^Solid/.test(g) ? "s" : "";
+function sapRepActive() {
+  const t = new Set([...sel].map(objOf).filter(Boolean).map(o => o.other === "link" ? "l" : o.type)); if (selJ.size) t.add("j");
+  return k => !!sapRepMap[k] && t.has(sapRepType(k.split("|")[0]));
+}
+function sapRepOff() { return hm.sapRepOff || []; }
+function sapRepCount() { const on = sapRepActive(), all = Object.keys(sapRepMap).filter(on); return {all: all.length + (selJ.size || sel.size ? 1 : 0), on: all.filter(k => !sapRepOff().includes(k)).length}; }
+function sapRepSkip() { return sapRepOff().map(k => sapRepMap[k]).filter(Boolean).filter(x => !x.startsWith("Joints:") && !x.startsWith("Links:")); }
+function sapRepOptions(after) {
+  const on = sapRepActive(), off = new Set(sapRepOff());
+  const group = ([g, items]) => `<fieldset><legend>${esc(g)}</legend>${items.map(it => { const k = g + "|" + it, a = on(k); return `<label style="display:block${a ? "" : ";opacity:.5"}"><input type="checkbox" data-rk="${esc(k)}" ${a ? "" : "disabled"} ${a && !off.has(k) ? "checked" : ""}> ${esc(it)}</label>`; }).join("")}<div style="text-align:center"><button type="button" data-ck="${esc(g)}" ${items.some(it => on(g + "|" + it)) ? "" : "disabled"}>Check/Uncheck All</button></div></fieldset>`;
+  const cnt = page => { const ks = sapRepGroups[page].flatMap(([g, items]) => items.map(it => g + "|" + it)).filter(on); return `${ks.filter(k => !off.has(k)).length} of ${ks.length + (page === "assign" ? 1 : 0)} Boxes Checked`; };
+  const d = dialog("Replicate Options", `<div class="itabs"><button class="on" data-page="assign" id="roA">ASSIGNMENTS (${cnt("assign")})</button><button data-page="loads" id="roL">Loads and Design (${cnt("loads")})</button></div>
+    <div class="ipage on" data-page="assign"><div style="display:grid;grid-template-columns:repeat(4,auto);gap:6px;align-items:start"><div>${group(sapRepGroups.assign[0])}<fieldset><legend>Groups</legend><label><input type="checkbox" id="roG"> Group Assigns</label><div style="text-align:center"><button type="button" disabled>Select Groups...</button></div><div class="kv">0 of ${(hm.defs && hm.defs.groups || []).length} Selected</div></fieldset></div>
+      <div style="display:grid;grid-template-columns:1fr 1fr">${group(sapRepGroups.assign[1])}</div>${group(sapRepGroups.assign[2])}<div>${group(sapRepGroups.assign[3])}${group(sapRepGroups.assign[4])}</div></div></div>
+    <div class="ipage" data-page="loads"><div style="display:grid;grid-template-columns:repeat(5,auto);gap:6px;align-items:start"><div>${group(sapRepGroups.loads[0])}<fieldset><legend>Selected Load Patterns</legend><button type="button" disabled>Select Load</button><div class="kv">${((P && P.model && P.model.load_patterns) || []).length} of ${((P && P.model && P.model.load_patterns) || []).length} Selected</div><button type="button" disabled>Select All</button></fieldset></div>
+      ${group(sapRepGroups.loads[1])}${group(sapRepGroups.loads[2])}<div>${group(sapRepGroups.loads[3])}${group(sapRepGroups.loads[4])}</div>${group(sapRepGroups.loads[5])}</div></div>
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px"><div><label style="display:block"><input type="checkbox" id="roRot" checked> Rotate local axes, where applicable</label><label style="display:block"><input type="checkbox" id="roMg" checked> Merge joint force loads, frame span<br>loads, frame mass and area mass</label></div><button type="button" id="roAll">Check/Uncheck All</button></div>`,
+    [["OK", d => { hm.sapRepOff = [...d.querySelectorAll("[data-rk]:not(:disabled)")].filter(c => !c.checked).map(c => c.dataset.rk); if (after) after(); }], ["Cancel"]], {width: 820});
+  const sync = () => { [...d.querySelectorAll("[data-rk]:not(:disabled)")].forEach(c => c.checked ? off.delete(c.dataset.rk) : off.add(c.dataset.rk)); q(d, "#roA").textContent = `ASSIGNMENTS (${cnt("assign")})`; q(d, "#roL").textContent = `Loads and Design (${cnt("loads")})`; };
+  d.querySelectorAll("[data-rk]").forEach(c => c.onchange = sync);
+  d.querySelectorAll("[data-ck]").forEach(b => b.onclick = () => { const cs = [...b.closest("fieldset").querySelectorAll("[data-rk]:not(:disabled)")], all = cs.every(c => c.checked); cs.forEach(c => c.checked = !all); sync(); });
+  q(d, "#roAll").onclick = () => { const cs = [...d.querySelectorAll(".ipage.on [data-rk]:not(:disabled)")], all = cs.every(c => c.checked); cs.forEach(c => c.checked = !all); sync(); };
+  return d;
+}
+// Move Selected Objects (pictured 2026-12-17, Edit/Move.jpg): Change Coordinates by: Delta X, Y, Z in the model's
+// length unit, Pick Two Points on Model, Reset Form to Default Values; OK, Close, Apply.
+function sapMove() {
+  const U = esc(hmU().l), row = (t, id) => `<span>${t}</span><span><input id="${id}" value="0" style="width:110px"> ${U}</span>`;
+  const d = dialog("Move Selected Objects", `<div style="margin:2px 0 6px">Change Coordinates by:</div><div class="g2" style="padding-left:10px">${row("Delta X", "smX")}${row("Delta Y", "smY")}${row("Delta Z", "smZ")}</div>
+    <div style="text-align:center;margin:8px 0"><button type="button" id="smP" style="min-width:200px">Pick Two Points on Model</button></div><div style="text-align:center;margin:12px 0 4px"><button type="button" id="smR" style="min-width:200px">Reset Form to Default Values</button></div>`,
+    [["OK", d => { go(d, true); return false; }], ["Close"], ["Apply", d => { go(d, false); return false; }, true]], {width: 330});
+  q(d, "#smP").onclick = () => etePick(d, 2, pts => { q(d, "#smX").value = num(pts[1][0] - pts[0][0]); q(d, "#smY").value = num(pts[1][1] - pts[0][1]); q(d, "#smZ").value = num(pts[1][2] - pts[0][2]); });
+  q(d, "#smR").onclick = () => ["#smX", "#smY", "#smZ"].forEach(x => q(d, x).value = "0");
+  async function go(d, close) {
+    const objects = eteObjects(); if (!objects.length) { formError(d, "Select the objects to move."); return; }
+    const v = ["#smX", "#smY", "#smZ"].map(x => fnum(d, x)); if (!v.every(isFinite)) { formError(d, "Enter numbers for Delta X, Y and Z."); return; }
+    await eteApply(d, "move_objects", {objects, dx: v[0], dy: v[1], dz: v[2]}, close, () => { sel.clear(); selChanged(); });
+  }
+}
+// Divide Selected Frames (pictured 2026-12-17, Edit/Divide Frames.jpg): Divide Options for Selected Straight Frame
+// Objects: into a Number of Frames with a Last/First Length Ratio (2 and 1), Break at Intersections with Selected Joints,
+// Straight Frames, Area Edges and Solid Edges, Divide at Specified Distance from I-end, at Intersection with a
+// Coordinate Plane, at Intersection with Visible Grid Planes; each option's boxes greyed until it is picked. The Engine
+// divides into equal parts (ratio 1), at the selection's crossings and at the visible grid lines; Distance and
+// Coordinate Plane, whose lists are not pictured open, and a ratio other than 1 are refused by name.
+function sapDivide() {
+  const opt_ = (v, t, on) => `<label style="display:block;margin:4px 0"><input type="radio" name="sdO" value="${v}" ${on ? "checked" : ""}> ${t}</label>`;
+  const row = (t, id, val, wide) => `<div style="display:grid;grid-template-columns:1fr ${wide ? 220 : 100}px;gap:6px;margin:3px 0 3px 26px"><span>${t}</span><input id="${id}" value="${val}" data-o></div>`;
+  const d = dialog("Divide Selected Frames", `<fieldset><legend>Divide Options for Selected Straight Frame Objects</legend>
+      ${opt_("n", "Divide into Specified Number of Frames", true)}${row("Number of Frames", "sdN", 2)}${row("Last/First Length Ratio", "sdR", 1)}
+      ${opt_("sel", "Break at Intersections with Selected Joints, Straight Frames, Area Edges and Solid Edges")}
+      ${opt_("dist", "Divide at Specified Distance from I-end of Frame")}${row("Distance Type", "sdDT", "")}${row("Distance", "sdD", "")}
+      ${opt_("plane", "Divide at Intersection with a Coordinate Plane in the Current Coordinate System")}${row("Coordinate Plane", "sdCP", "")}${row("Intersection with Plane at", "sdCA", "")}
+      ${opt_("grid", "Divide at Intersection with Visible Grid Planes in the Current Coordinate System")}${row("Grid Plane", "sdGP", "", true)}</fieldset>
+      <div style="text-align:center;margin-top:8px"><button type="button" id="sdReset" style="min-width:200px">Reset Form to Default Values</button></div>`,
+    [["OK", d => { go(d, true); return false; }], ["Close"], ["Apply", d => { go(d, false); return false; }, true]], {width: 560});
+  const ids = {n: ["sdN", "sdR"], dist: ["sdDT", "sdD"], plane: ["sdCP", "sdCA"], grid: ["sdGP"]};
+  const grey = () => { const o = q(d, "[name=sdO]:checked").value; d.querySelectorAll("[data-o]").forEach(x => x.disabled = !(ids[o] || []).includes(x.id)); }; grey();
+  d.querySelectorAll("[name=sdO]").forEach(r => r.onchange = grey);
+  q(d, "#sdReset").onclick = () => { q(d, '[name=sdO][value="n"]').checked = true; q(d, "#sdN").value = 2; q(d, "#sdR").value = 1; grey(); };
+  async function go(d, close) {
+    const objects = hmSelected("f"); if (!objects.length) { formError(d, "Select the frames to divide."); return; }
+    const how = q(d, "[name=sdO]:checked").value, done = () => { sel.clear(); selChanged(); };
+    if (how === "n") {
+      const n = fnum(d, "#sdN"), r = fnum(d, "#sdR");
+      if (!(n >= 2 && n <= 20 && Number.isInteger(n))) { formError(d, "Number of Frames is a whole number from 2 to 20."); return; }
+      if (r !== 1) { formError(d, "The Engine divides frames into equal parts only (Last/First Length Ratio 1), so nothing was divided."); return; }
+      return eteApply(d, "divide_frames", {objects, parts: n}, close, done);
+    }
+    if (how === "dist" || how === "plane") { formError(d, "SAP2000's lists for this option are not pictured yet, so the Engine has none and nothing was divided."); return; }
+    const segs = [...sel].map(objOf).filter(o => o && o.type === "f"), points = [];
+    if (how === "sel") {
+      for (const a of segs) for (const b of segs) if (a !== b) { const x = eteCross(a.a, a.b, b.a, b.b); if (x) points.push(x); }
+      for (const o of [...sel].map(objOf).filter(o => o && o.type === "a")) { const p = o.pts || []; for (const a of segs) for (let i = 0; i < p.length; i++) { const x = eteCross(a.a, a.b, p[i], p[(i + 1) % p.length]); if (x) points.push(x); } }
+      for (const n of selJ) { const at = pointXyz.get(String(n)); if (at) points.push([at[0], at[1]]); }
+    } else {
+      if (!opt.grid) { formError(d, "The grid lines are not shown in this window."); return; }
+      for (const g of grids.X) for (const o of segs) { const x = eteCross(o.a, o.b, [g.at, -1e9], [g.at, 1e9]); if (x) points.push(x); }
+      for (const g of grids.Y) for (const o of segs) { const x = eteCross(o.a, o.b, [-1e9, g.at], [1e9, g.at]); if (x) points.push(x); }
+    }
+    if (!points.length) { formError(d, "Nothing crosses the selected frames between their ends."); return; }
+    await eteApply(d, "divide_frames", {objects, points}, close, done);
+  }
+}
 // SAP2000 26.3's File menu, item for item (pictured 2026-12-16: field/reference-forms/sap2000/File/File menu.jpg): New
 // Model, Open, Save, Save As, Import, Export, Batch File Control, Create Video (greyed), Print Setup for Graphics, Print
 // Graphics, Print Tables, Report Setup, Create Report, Advanced Report Writer, Capture Enhanced Metafile, Capture Picture,
