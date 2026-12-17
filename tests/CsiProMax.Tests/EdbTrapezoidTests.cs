@@ -10,6 +10,30 @@ static class EdbTrapezoidTests
 
     public static IEnumerable<(string, Action)> All()
     {
+        // The torsion constant by ETABS's own mesh (2026-12-17): ETABS 23.2's K04 and K05 (mm) and SAP2000 26.3's sweep
+        // (pc-captures/tonight/sweep2, m), as the programs saved them. No file needed, so CI runs it.
+        yield return ("edb edits: a trapezoid's torsion constant is ETABS's and SAP2000's own (K04, K05, the SAP2000 sweep)", () =>
+        {
+            var bad = new List<string>();
+            foreach (var (name, d, b, bb, theirs, cut) in new[]
+            {
+                ("K04 T1", 600.0, 400.0, 300.0, 5444689158.149874, 0), ("K04 T2", 500, 300, 200, 1785901378.5930595, 4), ("K04 T3", 800, 400, 250, 6849448343.623447, 4),
+                ("K04 T4", 450, 250, 350, 2369056022.8502903, 4), ("K04 T5", 1000, 600, 300, 21846860948.573994, 0), ("K05 W1", 600, 300, 400, 5444689158.149842, 0),
+                ("K05 W2", 500, 200, 300, 1785901378.5930593, 4), ("K05 W3", 800, 250, 400, 6849448343.623448, 4), ("K05 W4", 1000, 300, 600, 21846860948.574017, 0),
+                ("K05 W5", 400, 300, 320, 2101310062.7293477, 0), ("K05 W6", 600, 100, 500, 3658139487.2573566, 18),
+                ("SAP YT0", 0.4853, 0.3668, 0.3583, 0.004193327304124437, 0), ("SAP YT11", 0.5798, 1.1918, 0.9872, 0.04700719638261921, 0),
+                ("SAP YT15", 0.5746, 0.856, 1.1438, 0.04012006093966035, 0), ("SAP YT18", 1.0757, 0.3472, 0.6402, 0.030745638236967705, 0),
+                ("SAP YT2", 0.7954, 1.0837, 1.0895, 0.10063283107113731, 0), ("SAP YT22", 0.3374, 0.2011, 0.2961, 0.000940594775776045, 0),
+                ("SAP YT27", 0.8218, 0.7592, 0.4803, 0.034752761399841375, 0), ("SAP YT30", 0.6101, 0.9909, 1.0434, 0.0482647965445961, 0),
+                ("SAP YT36", 0.6, 0.3, 0.4, 0.005444689158149866, 0), ("SAP YT37", 0.6, 0.3, 0.5, 0.00743411843591297, 0),
+                ("SAP YT38", 0.6, 0.3, 0.6000000000000001, 0.009604547080574614, 0), ("SAP YT7", 1.4932, 0.9266, 0.4716, 0.120082241232836, 0),
+            })
+            {
+                var ours = EdbEdits.TrapezoidTorsion(d, b, bb, out var cells);
+                if (Math.Abs(ours / theirs - 1) > 5e-14 || cells != cut) bad.Add($"{name}: {ours:R} vs {theirs:R}, {cells} cut corners (expected {cut})");
+            }
+            Check(bad.Count == 0, string.Join("; ", bad));
+        });
         // Define > Frame Sections > Concrete Trapezoid on Ahmed's run copy, through the Engine's save.
         if (Environment.GetEnvironmentVariable("CPM_BIG_TEST") is { Length: > 0 } big)
             yield return ("edb save: a concrete trapezoid on the run copy is refused by name (J/As3 not ETABS's own, Ahmed 2026-12-14)", () =>
@@ -69,8 +93,10 @@ static class EdbTrapezoidTests
                 Check(Math.Abs(back.ShellSections.First(x => x.Name == slab.Name).Number("SLABTHICKNESS")!.Value - t) < 1e-9 * t, "the thickness did not read back");
             });
         if (Environment.GetEnvironmentVariable("CPM_EDB_SAMPLES") is not { Length: > 0 } samples || !File.Exists(Path.Combine(samples, "defs-K", "K04-trapezoids.EDB"))) yield break;
-        yield return ("edb edits: concrete trapezoids match K04's (J within 8e-5, accepted; the rest to the 9th digit or better)", () =>
+        yield return ("edb edits: concrete trapezoids match K04's (J exact; the PNA within 0.02 mm, not ETABS's, so refused; the rest to the 9th digit or better)", () =>
         {
+            EdbEdits.TrapezoidRefused = false;
+            try {
             var file = Path.Combine(samples, "defs-K", "K04-trapezoids.EDB");
             var m = ProgramModel.Open(file);
             var e = new EdbEdits(m);
@@ -83,7 +109,7 @@ static class EdbTrapezoidTests
             {
                 var theirs = secs.First(x => x.Field("Name")!.Text == n).Items!;
                 var ours = secs.First(x => x.Field("Name")!.Text == n + "X").Items!;
-                foreach (var (field, tol) in new[] { (8, 0.0), (12, 0), (13, 0), (17, 0), (28, 1e-9), (33, 1e-12), (35, 8.2e-5), (36, 1e-12), (37, 1e-12), (39, 1e-12), (40, 1e-12), (41, 1e-12), (42, 1e-12),
+                foreach (var (field, tol) in new[] { (8, 0.0), (12, 0), (13, 0), (17, 0), (28, 1e-9), (33, 1e-12), (35, 5e-14), (36, 1e-12), (37, 1e-12), (39, 1e-12), (40, 1e-12), (41, 1e-12), (42, 1e-12),
                     (43, 1e-12), (45, 1e-8), (46, 1e-12), (47, 1e-12), (48, 1e-12), (50, 1e-12), (51, 1e-12), (52, 1e-15), (62, 0), (88, 0), (90, 0), (93, 0) })
                 {
                     var (a, x) = (ours[field], theirs[field]);
@@ -106,7 +132,7 @@ static class EdbTrapezoidTests
             var t1 = text.FrameSections.First(f => f.Name == "CPM-T1");
             Check(t1.Shape == "Concrete Trapezoid" && t1.Number("BB") == 300 && t1.Number("B") == 400, "read: " + t1.Shape);
             // Wider at the bottom (K05, 2026-12-05): all but As3 match; As3 matches where the top is at most half the bottom
-            // (W4, W6) and is within 0.3% elsewhere. J is within 4e-3 on these (W6 +3.5e-3, W5 -2.1e-4): the mesh rule is fitted to K04.
+            // (W4, W6) and is within 0.3% elsewhere. J matches on all six (ETABS's mesh, 2026-12-17).
             var k05 = Path.Combine(samples, "defs-K", "K05-trapezoids-bottom.EDB");
             if (File.Exists(k05))
             {
@@ -119,7 +145,7 @@ static class EdbTrapezoidTests
                 foreach (var (n, _, _, _, as3) in wide)
                 {
                     var (theirs, ours) = (wb.First(x => x.Field("Name")!.Text == n).Items!, wb.First(x => x.Field("Name")!.Text == n + "X").Items!);
-                    foreach (var (field, tol) in new[] { (17, 0.0), (28, 1e-9), (33, 1e-12), (35, 4e-3), (36, 1e-12), (37, 1e-12), (39, 1e-12), (40, as3), (41, 1e-12), (42, 1e-12), (45, 1e-8), (46, 1e-12) })
+                    foreach (var (field, tol) in new[] { (17, 0.0), (28, 1e-9), (33, 1e-12), (35, 5e-14), (36, 1e-12), (37, 1e-12), (39, 1e-12), (40, as3), (41, 1e-12), (42, 1e-12), (45, 1e-8), (46, 1e-12) })
                         if (Math.Abs(ours[field].Double - theirs[field].Double) > tol * Math.Max(1, Math.Abs(theirs[field].Double))) off.Add($"{n} field {field}: {ours[field].Double:R} vs {theirs[field].Double:R}");
                     var (pb, tb) = (ours[91].Items!, theirs[91].Items!);
                     for (var k = 0; k < Math.Min(pb.Count, tb.Count); k++)
@@ -129,6 +155,7 @@ static class EdbTrapezoidTests
                 }
                 Check(off.Count == 0, string.Join("; ", off.Take(12)));
             }
+            } finally { EdbEdits.TrapezoidRefused = true; }
         });
     }
 }

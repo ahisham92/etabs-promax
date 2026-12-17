@@ -1166,8 +1166,8 @@ public static partial class EdbSave
                 var columns = was.FrameSections.Where(w => Rect(w) && DefineTables.Rebar(was, w.Name)?.GetValueOrDefault("TYPE") == "Column").ToList();
                 var column = columns.LastOrDefault(w => w.Material == f.Material) ?? columns.LastOrDefault();
                 if (column is null) { No($"frame section {f.Name} (a trapezoid, and the file has no concrete column rectangle to copy)"); continue; }
-                // Refused by name (Ahmed 2026-12-14 22:48 UTC: every gap accepted as "not exact" must be identical): J (8e-5
-                // off on K04, 4e-3 with a wider bottom) and As3 (up to 0.27%) are not ETABS's own (EdbEdits.TrapezoidRefusal).
+                // Refused by name (Ahmed 2026-12-14 22:48 UTC: every gap accepted as "not exact" must be identical): the plastic
+                // neutral axis (0.013 mm off on K04) and As3 with a wider bottom (up to 0.27%) are not ETABS's own (EdbEdits.TrapezoidRefusal).
                 refused.Add($"frame section {f.Name}: {EdbEdits.TrapezoidRefusal} ({N(td)} x {N(tb)} x {N(tbb)}, {column.Name})");
                 continue;
             }
