@@ -1351,12 +1351,40 @@ public static partial class SdbSave
             if (wasSolidAssigns.TryGetValue(name, out var olda)) Handled("SOLID PROPERTY ASSIGNMENTS", olda);
             var wasEdge = wasEdges.TryGetValue(name, out var olde) && Yes(olde, "Constrained");
             if (olde is not null) Handled("SOLID EDGE CONSTRAINT ASSIGNMENTS", olde);
-            if (Row(old.Where(kv => kv.Key != "GUID").ToDictionary()) != Row(r.Where(kv => kv.Key != "GUID").ToDictionary())) { No($"a change to solid {name}'s joints"); continue; }
+            if (Row(old.Where(kv => kv.Key != "GUID").ToDictionary()) != Row(r.Where(kv => kv.Key != "GUID").ToDictionary()))
+            {
+                // Switch Faces gives the same eight joints in another order (P22c, P22d, SAP2000 26.3, 2026-12-17).
+                var was8 = Enumerable.Range(1, 8).Select(k => S(old, "Joint" + k.ToString(CultureInfo.InvariantCulture))).ToList();
+                var now8 = Enumerable.Range(1, 8).Select(k => S(r, "Joint" + k.ToString(CultureInfo.InvariantCulture))).ToList();
+                if (now8.Any(j => j.Length == 0) || !now8.Order(StringComparer.Ordinal).SequenceEqual(was8.Order(StringComparer.Ordinal))) { No($"a change to solid {name}'s joints"); continue; }
+                Do($"solid {name}: corners {string.Join(" ", now8)}", e => e.SetSolidJoints(name, now8));
+            }
             // A solid's property changed on a solid the file has: P20b (SAP2000 26.3, 2026-12-16) is P19b with SolidObj.SetProperty
             // CPM-S1 from CPM-SOL to CPM-SOL2, the solid's property number its only change.
             if (olda is not null && pa is not null && S(olda, "SolidProp") != prop)
                 Do($"solid {name}: property {prop}", e => e.SetSolidPropertyOf(name, prop));
             if (wasEdge != edge) Do($"solid {name}: edge constraint {(edge ? "on" : "off")}", e => e.SetSolidEdgeConstraint(name, edge));
+        }
+        // Surface springs (P22b, SAP2000 26.3, 2026-12-17): only the kind P22b showed is written; a solid's springs are set
+        // together, after the solid is there.
+        var wasSprings = T(was, "SOLID SPRING ASSIGNMENTS").GroupBy(x => S(x, "Solid")).ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
+        var nowSprings = T(now, "SOLID SPRING ASSIGNMENTS").GroupBy(x => S(x, "Solid")).ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
+        foreach (var name in nowSprings.Keys.Union(wasSprings.Keys).Order(StringComparer.Ordinal))
+        {
+            var rows = nowSprings.GetValueOrDefault(name) ?? [];
+            var had = wasSprings.GetValueOrDefault(name) ?? [];
+            foreach (var x in rows.Concat(had)) Handled("SOLID SPRING ASSIGNMENTS", x);
+            string Key(Dictionary<string, string> x) => string.Join("|", new[] { "Type", "Stiffness", "SimpleType", "Face", "Dir1Type", "NormalDir" }.Select(k => S(x, k)));
+            if (rows.Select(Key).SequenceEqual(had.Select(Key))) continue;
+            if (!nowSolids.ContainsKey(name)) continue;
+            var springs = new List<(double, int)>();
+            var bad = rows.FirstOrDefault(x => !(S(x, "Type") is "Simple" or "" && S(x, "SimpleType") is "Tension and Compression" or ""
+                && S(x, "Dir1Type") is "Normal To Face" or "" && S(x, "NormalDir") is "Outward" or ""
+                && S(x, "LinkProp").Length == 0 && double.TryParse(S(x, "Stiffness"), NumberStyles.Float, CultureInfo.InvariantCulture, out _)
+                && int.TryParse(S(x, "Face"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var f) && f is >= 1 and <= 6));
+            if (bad is not null) { No($"solid {name}'s surface spring ({Row(bad)}): only a simple tension and compression spring normal to its face, outward, was in the saves (P22b)"); continue; }
+            foreach (var x in rows) springs.Add((double.Parse(S(x, "Stiffness"), CultureInfo.InvariantCulture), int.Parse(S(x, "Face"), CultureInfo.InvariantCulture)));
+            Do($"solid {name}: {springs.Count} surface spring{(springs.Count == 1 ? "" : "s")}{string.Concat(springs.Select(q => $" face {q.Item2} {q.Item1.ToString("R", CultureInfo.InvariantCulture)}"))}", e => e.SetSolidSprings(name, springs));
         }
         foreach (var name in wasSolids.Keys.Where(n => !nowSolids.ContainsKey(n)).OrderByDescending(n => n, Numeric))
         {
