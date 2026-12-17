@@ -7261,7 +7261,7 @@ function modelerMenus(m) {
     ["Convert Lines To Areas", "m:sapConvertLines"], ["Extrude Areas to Solids...", "m:sapExtrude"], ["Convert Areas To Solids", "m:sapConvertAreas"], ["Add Solids between Areas...", "m:sapAreaToArea"], ["Add Areas between Lines", "m:sapLineToLine"]]]);
   m.Define = hmDefineMenu();
   if (etnOn()) m.File = etfFileMenu();
-  if (program === "sap2000") m.File = sapFileMenu(m.File);
+  if (program === "sap2000") m.File = sapFileMenu();
   m.Draw = [["Select Object", "t:select", "Esc"], ["Reshape Object", "d:reshape"], 0, ["Draw Columns (click a point)", "d:column"], ["Draw Beams (click start and end)", "d:beam"], ["Quick Draw Beams (click a grid line)", "d:qbeam"], only(ES, ["Quick Draw Secondary Beams (click in a bay)", "d:qsec"]), 0,
     ["Draw Floors (click corners)", "d:floor"], ["Draw Rectangular Floors (two corners)", "d:rect"], ["Quick Draw Floors (click in a bay)", "d:qfloor"], ["Draw Circular Floors (centre, then edge)", "d:circ"], 0,
     ["Draw Walls (click start and end)", "d:wall"], ["Quick Draw Walls (click a grid line)", "d:qwall"], 0,
@@ -11650,7 +11650,8 @@ async function modelAct(a) {
   if (a.startsWith("etc:") && typeof etcAct !== "function") return hmSay("Steel Connection Design and the design target forms come with their own update.", true);
   if (a.startsWith("ld:")) return hmObjectLoad(a.slice(3));
   if (a.startsWith("etf:")) return etfAct(a.slice(4));
-  if (a.startsWith("sapf:")) return hmSay(`File > ${sapFileNotYet[a.slice(5)] || a.slice(5)}: SAP2000's form for it is not pictured yet, so the Engine has none.`, true);
+  // Not awaited, as etfAct: a form waiting for its answer (a file chooser, the save box) does not hold the menu up.
+  if (a.startsWith("sapf:")) { sapFileAct(a.slice(5)).catch(e => hmSay(String(e && e.message || e), true)); return; }
   if (a.startsWith("spr:")) return hmSprings(a.slice(4));
   if (a.startsWith("sapa:")) return hmSapAssign(a.slice(5));
   if (a.startsWith("sapSnap:")) return sapSnap(a.slice(8));
@@ -31557,20 +31558,57 @@ async function hmExport(kind) {
 // SAP2000 26.3's File menu, item for item (pictured 2026-12-16: field/reference-forms/sap2000/File/File menu.jpg): New
 // Model, Open, Save, Save As, Import, Export, Batch File Control, Create Video (greyed), Print Setup for Graphics, Print
 // Graphics, Print Tables, Report Setup, Create Report, Advanced Report Writer, Capture Enhanced Metafile, Capture Picture,
-// Modify/Show Project Information, Modify/Show Comments and Log, Show Input/Log Files, the recent files and Exit. Its Import
-// and Export keep the Engine's items (their submenus are not pictured); the program switch is Options > Program. An item
-// whose SAP2000 form is not pictured says so by name (sapFileNotYet).
-const sapFileNotYet = {batch: "Batch File Control...", printSetup: "Print Setup for Graphics...", printTables: "Print Tables...", reportSetup: "Report Setup...", report: "Create Report",
-  writer: "Advanced Report Writer...", emf: "Capture Enhanced Metafile", picture: "Capture Picture"};
-function sapFileMenu(engine) {
-  const sub = label => (engine.find(x => x && x[0] === label) || [label, []])[1];
+// Modify/Show Project Information, Modify/Show Comments and Log, Show Input/Log Files, the recent files and Exit.
+// Import and Export are SAP2000's own submenus, item for item and in its words (pictured 2026-12-17: File/Import
+// submenu.jpg, File/Export submenu.jpg; Perform3D Text File and Structure greyed as pictured). The Engine's own file
+// items SAP2000 has not got (Model for, the review pack's results, Tables from Excel .xlsx) left the menu. An item the
+// Engine has no form or writer for says so by name (sapFileNotYet), never a stand-in.
+const sapFileNotYet = {batch: "Batch File Control...", printSetup: "Print Setup for Graphics... (Windows' Print form)", printTables: "Print Tables...", reportSetup: "Report Setup...", report: "Create Report",
+  writer: "Advanced Report Writer...", emf: "Capture Enhanced Metafile", picture: "Capture Picture",
+  "i:fwp": "Import > FrameWorks Plus File...", "i:nastran": "Import > NASTRAN .dat File...", "i:strudlCuts": "Import > Modify STRUDL Section Cuts...", "i:strucad": "Import > StruCAD*3D File...", "i:sacs": "Import > SACS File...",
+  "x:safe": "Export > SAFE .F2k Text File...", "x:fwp": "Export > FrameWorks Plus File...", "x:sassi": "Export > SASSI House File", "x:dxf": "Export > AutoCAD .dxf File..."};
+const sapFileImport = [["SAP2000 MS Access Database .mdb File...", "m:sapf:i:mdb"], ["SAP2000 MS Excel Spreadsheet .xls File...", "m:sapf:i:xls"], ["SAP2000 .s2k Text File...", "m:sapf:i:s2k"], ["SAP2000 .XML File...", "m:sapf:i:xml"], 0,
+  ["CIS/2 STEP File...", "m:etf:i:cis2"], ["Steel Detailing Neutral File...", "m:etf:i:sdnf"], ["FrameWorks Plus File...", "m:sapf:i:fwp"], 0,
+  ["Revit .exr File...", "m:etf:i:exr"], ["AutoCAD .dxf File...", "m:etf:i:dxf3d"], ["IFC .ifc File...", "m:etf:i:ifc"], ["IGES .igs File...", "m:etf:i:iges"], 0,
+  ["NASTRAN .dat File...", "m:sapf:i:nastran"], ["STAAD/GTSTRUDL .std/.gti File...", "m:etf:i:std"], ["Modify STRUDL Section Cuts...", "m:sapf:i:strudlCuts"], ["StruCAD*3D File...", "m:sapf:i:strucad"], ["SACS File...", "m:sapf:i:sacs"]];
+const sapFileExport = [["SAP2000 MS Access Database .mdb File...", "m:etf:x:mdb"], ["SAP2000 MS Excel Spreadsheet .xls File...", "m:sapf:x:xls"], ["SAP2000 .s2k Text File...", "m:sapf:x:s2k"], ["SAP2000 .XML File...", "m:etf:xXml"], 0,
+  ["SAFE .F2k Text File...", "m:sapf:x:safe"], 0,
+  ["CIS/2 STEP File...", "m:etf:x:cis2"], ["Steel Detailing Neutral File...", "m:etf:x:sdnf"], 0,
+  ["Revit .exr File...", "m:etf:x:exr"], ["AutoCAD .dxf File...", "m:sapf:x:dxf"], ["FrameWorks Plus File...", "m:sapf:x:fwp"], ["IGES .igs File...", "m:etf:xIges"], ["SASSI House File", "m:sapf:x:sassi"], 0,
+  ["IFC .ifc File...", "m:etf:xIfc"], 0,
+  ["Perform3D Text File...", "m:etf:p3dTxt", "", true], ["Perform3D Structure...", "m:etf:p3dStr", "", true], ["3D Printing .stl File...", "m:etf:xStl"], ["Export Web Graphics...", "m:etf:x:web"]];
+function sapFileMenu() {
+  const recent = etfRecent();
   return [["New Model...", "m:new", "Ctrl+N"], ["Open...", "m:open", "Ctrl+O"], 0, ["Save", "m:save", "Ctrl+S"], ["Save As...", "m:saveAs", "Ctrl+Shift+S"], 0,
-    ["Import", sub("Import")], ["Export", sub("Export")], 0, ["Batch File Control...", "m:sapf:batch"], 0, ["Create Video...", [], "", true], 0,
+    ["Import", sapFileImport], ["Export", sapFileExport], 0, ["Batch File Control...", "m:sapf:batch"], 0, ["Create Video...", [], "", true], 0,
     ["Print Setup for Graphics...", "m:sapf:printSetup"], ["Print Graphics", "print", "Ctrl+P"], ["Print Tables...", "m:sapf:printTables", "Ctrl+Shift+T"], 0,
     ["Report Setup...", "m:sapf:reportSetup"], ["Create Report", "m:sapf:report", "Ctrl+Shift+R"], 0, ["Advanced Report Writer...", "m:sapf:writer"], 0,
     ["Capture Enhanced Metafile", "m:sapf:emf"], ["Capture Picture", "m:sapf:picture"], 0,
     ["Modify/Show Project Information...", "m:etf:info"], ["Modify/Show Comments and Log...", "m:etf:log", "Ctrl+Shift+C"], ["Show Input/Log Files...", "m:etf:io", "Ctrl+Shift+F"], 0,
+    // SAP2000's recent files, by file name only (P16c.sdb, as pictured), then Exit.
+    ...recent.map((p, i) => [p.split(/[\\/]/).pop(), "m:etf:recent:" + i]), ...(recent.length ? [0] : []),
     ["Exit", "m:etf:exit"]];
+}
+// SAP2000's File items: its Import > .mdb/.xls/.XML open its Import Tabular Database form (the Engine reads the tables
+// of .xlsx, .txt and .xml; .mdb says it cannot), Import > .s2k opens the text file as the model, as File > Open does,
+// Export > .s2k is its Choose Tables for Export to Text File form.
+async function sapFileAct(a) {
+  switch (a) {
+    case "i:mdb": return etiTabular("mdb");
+    case "i:xls": return etiTabular("xlsx");
+    case "i:xml": return etiTabular("xml");
+    case "i:s2k": {
+      if (!(await etfSaveFirst())) return;
+      const p = await etiOpen("Open SAP2000 Text File", [["SAP2000 Text Files (*.s2k;*.$2k)", "*.s2k;*.$2k"], ["All Files (*.*)", "*.*"]], {name: etfModelName()});
+      if (!p) return;
+      const j = await hmOpenFile(p.path);
+      if (j && !j.ok && !j.cancelled) hmSay(`${p.path} could not be imported: ${j.error || "no answer"}`, true);
+      return;
+    }
+    case "x:s2k": return etfChooseTables("s2k");
+    case "x:xls": return etfChooseTables("excel");
+  }
+  return hmSay(`File > ${sapFileNotYet[a] || a}: the Engine has no form or writer for it yet, so nothing was done.`, true);
 }
 // ---- ETABS 23.2's File menu, item for item (Ahmed 2026-11-27: every form identical to ETABS's, every button working
 // as there; pictures in field/reference-forms/etabs/File). etf* = ETABS File. The Engine's own file items that ETABS
@@ -31614,11 +31652,12 @@ function etfFileMenu() {
 // change of the model's revision).
 function etfNone() { return hm.etfClosedAt != null && !!hm.state && hm.state.rev === hm.etfClosedAt; }
 // ETABS's recent files: the last six opened or saved, newest first, shortened as ETABS shows them (C:\...\name.EDB).
-const etfRecentKey = "cpm.recent." + "etabs";
-function etfRecent() { try { const a = JSON.parse(localStorage.getItem(etfRecentKey) || "[]"); return Array.isArray(a) ? a.filter(x => typeof x === "string").slice(0, 6) : []; } catch (e) { return []; } }
+// Each program keeps its own list (SAP2000's holds its .sdb files).
+const etfRecentKey = () => "cpm.recent." + (program === "sap2000" ? "sap2000" : "etabs");
+function etfRecent() { try { const a = JSON.parse(localStorage.getItem(etfRecentKey()) || "[]"); return Array.isArray(a) ? a.filter(x => typeof x === "string").slice(0, 6) : []; } catch (e) { return []; } }
 function etfRemember(path) {
-  if (!path || program !== "etabs") return;
-  try { localStorage.setItem(etfRecentKey, JSON.stringify([path, ...etfRecent().filter(p => p.toLowerCase() !== path.toLowerCase())].slice(0, 6))); } catch (e) { }
+  if (!path || (program !== "etabs" && program !== "sap2000")) return;
+  try { localStorage.setItem(etfRecentKey(), JSON.stringify([path, ...etfRecent().filter(p => p.toLowerCase() !== path.toLowerCase())].slice(0, 6))); } catch (e) { }
 }
 function etfShort(p) {
   const parts = String(p).split(/[\\/]/);
@@ -31997,15 +32036,19 @@ function etiTabular(kind) {
       <div style="text-align:center"><button id="itAdv" style="min-width:150px" disabled>Advanced Options...</button></div></div>`,
     [["OK", f => { const mode = q(f, "#itAdd").checked ? "add" : "new"; f.close(); etiTabFile(kind, mode); }], ["Cancel"]], {width: 190});
   d.dataset.etiTab = kind;
-  d.querySelectorAll("[name=itT]").forEach(r => r.onchange = () => { q(d, "#itAdv").disabled = !q(d, "#itAdd").checked; });
-  q(d, "#itAdv").onclick = () => etiTabOptions();
+  // SAP2000 26.3 (pictured 2026-12-17, File/Import Excel Spreadsheet*): "New model", "Add to existing model", and
+  // Advanced Options... on for both, its title naming the import type.
+  const sap = program === "sap2000";
+  if (sap) { q(d, "#itNew").nextSibling.textContent = "New model"; q(d, "#itAdd").nextSibling.textContent = "Add to existing model"; q(d, "#itAdv").disabled = false; }
+  d.querySelectorAll("[name=itT]").forEach(r => r.onchange = () => { q(d, "#itAdv").disabled = !sap && !q(d, "#itAdd").checked; });
+  q(d, "#itAdv").onclick = () => etiTabOptions(false, sap && q(d, "#itNew").checked);
   return d;
 }
 // edit: Edit > Interactive Database > Options > Advanced Import Options... (Interactive Database pictures Import
 // Options 1-4): "- Interactive Editing", the Items Deleted from Database tab in place of Coordinate Transformation, and
 // items with a name the model has are replaced (Ignore and Add with new name greyed, as ETABS greys them there).
 const etiEditDefaults = () => ({...etiTabDefaults(), objName: "replace", otherName: "replace", delObj: "delete", delOther: "delete"});
-function etiTabOptions(edit) {
+function etiTabOptions(edit, asNew) {
   const o = edit ? {...etiEditDefaults(), ...(hm.etiEdit || {})} : {...etiTabDefaults(), ...(hm.etiTab || {})}, L = esc(modelU().length || "m");
   const pages = edit ? {msg: etiTabPages.msg, name: etiTabPages.name, loc: etiTabPages.loc, del: ["delObj", "delOther"]} : etiTabPages;
   const grey = (k, v) => edit && (k === "objName" || k === "otherName") && v !== "replace";
@@ -32056,6 +32099,13 @@ function etiTabOptions(edit) {
   };
   d.querySelectorAll(".etiTabs button").forEach(b => b.onclick = () => show(b.dataset.pg));
   if (edit) { show("msg"); q(d, ".dt b").textContent = "Tabular Database Import Options - Interactive Editing"; }
+  // SAP2000's words for the object groups (pictured 2026-12-17, Import Excel Spreadsheet 4 and 5) and its title for a
+  // new model.
+  if (!edit && program === "sap2000") {
+    if (asNew) q(d, ".dt b").textContent = "Tabular Database Import Options - New Model";
+    d.querySelectorAll("legend").forEach(l => { l.textContent = ({"Joints and Structural Objects": "Joint, Frame, Area, Solid and Link Elements", "Structural Objects (Except Links)": "Frames, Areas and Solids"})[l.textContent] || l.textContent; });
+    const m = q(d, '[name="io_objLoc"][value="merge"]'); if (m) m.nextSibling.textContent = "Ignore new one except merge frame/cable span loads and frame";
+  }
   const reset = keys => { const z = edit ? etiEditDefaults() : etiTabDefaults(); for (const k of keys) { const c = d.querySelector(`[data-io="${k}"]`); if (c) { if (c.type === "checkbox") c.checked = z[k]; else c.value = z[k]; } d.querySelectorAll(`[name="io_${k}"]`).forEach(r => r.checked = r.value === z[k]); } };
   q(d, "#ioTab").onclick = () => reset(pages[q(d, ".etiTabs button.on").dataset.pg]);
   q(d, "#ioAll").onclick = () => reset(Object.values(pages).flat());
@@ -32225,7 +32275,7 @@ async function etfExportMore(kind) {
 // next time, as ETABS keeps them.
 const etfCTGroups = ["System Data", "Property Definitions", "Load Pattern Definitions", "Other Definitions", "Load Case Definitions", "Connectivity Data", "Joint Assignments", "Frame Assignments", "Area Assignments", "Options and Preferences Data", "Miscellaneous Data"];
 const etfCTGroupsAll = ["System Data", "Property Definitions", "Load Pattern Definitions", "Other Definitions", "Load Case Definitions", "Connectivity Data", "Joint Assignments", "Frame Assignments", "Tendon Assignments", "Area Assignments", "Link Assignments", "Line Gauge Assignments", "Quad Gauge Assignments", "Slab Rebar Assignments", "Options and Preferences Data", "Miscellaneous Data"];
-const etfCTTitle = {excel: "Choose Tables for Export to Excel", access: "Choose Tables for Export to Access", text: "Choose Tables for Export to Text File", xml: "Choose Tables for Export to XML File"};
+const etfCTTitle = {excel: "Choose Tables for Export to Excel", access: "Choose Tables for Export to Access", text: "Choose Tables for Export to Text File", xml: "Choose Tables for Export to XML File", s2k: "Choose Tables for Export to Text File"};
 let etfCTPicked = new Set(), etfCTPats = null;
 function etfCTPlace(name) {
   const n = String(name).toLowerCase();
@@ -32243,10 +32293,18 @@ async function etfChooseTables(kind) {
     <div class="etrCTb"><div class="etrTree" id="exT"></div>
       <div class="etrCTr"><fieldset><legend>Load Patterns (Model Def.)</legend><button id="exP">Select Load Patterns...</button><div id="exPn"></div></fieldset>
         <fieldset><legend>Options</legend><label><input type="checkbox" id="exSel" ${hasSel ? "" : "disabled"}>Selection Only</label><label><input type="checkbox" id="exUsed">Show if Used in Model</label><label><input type="checkbox" id="exOpen">Open File After Export</label>
-          ${kind === "text" ? `<label style="padding-left:22px"><input type="radio" name="exW" value="text" checked>Use Text Editor</label><label style="padding-left:22px"><input type="radio" name="exW" value="word">Use Microsoft Word</label>` : `<div style="height:2.6em"></div>`}
+          ${kind === "text" || kind === "s2k" ? `<label style="padding-left:22px"><input type="radio" name="exW" value="text" checked>Use Text Editor</label><label style="padding-left:22px"><input type="radio" name="exW" value="word">Use Microsoft Word</label>` : `<div style="height:2.6em"></div>`}
           <label><input type="checkbox" id="exAll">Expose All Input Tables</label></fieldset>
         <fieldset><legend>Named Sets</legend><button id="exNS" disabled>Show Named Set...</button></fieldset>
         <span></span><div class="etrOkC"><button id="exOK" class="primary">OK</button><button id="exCa">Cancel</button></div></div></div></div>`, [], {width: 890});
+  // SAP2000 26.3's form (pictured 2026-12-17, File/Export Excel Spreadsheet and Export s2k Text File): no Show if Used
+  // in Model, Named Sets with Save, Show and Delete Named Set (greyed), Options/Preferences Data, only MODEL DEFINITION
+  // when the model has no design tables, and OK greyed until a table is picked.
+  const sap = program === "sap2000";
+  if (sap) {
+    q(d, "#exUsed").closest("label").style.display = "none";
+    q(d, "#exNS").closest("fieldset").innerHTML = `<legend>Named Sets</legend>${["Save Named Set...", "Show Named Set...", "Delete Named Set..."].map(t => `<button disabled style="display:block;margin:3px auto;min-width:150px">${t}</button>`).join("")}<button id="exNS" hidden disabled></button>`;
+  }
   const shown = n => (q(d, "#exAll").checked || rows.get(n) > 0) && !(q(d, "#exUsed").checked && !(rows.get(n) > 0));
   const tree = () => {
     const groups = q(d, "#exAll").checked ? etfCTGroupsAll : etfCTGroups, top = new Map([["MODEL DEFINITION", new Map(groups.map(g => [g, new Map()]))], ["DESIGN DATA", new Map([["Design Definition Data", new Map()]])]]);
@@ -32264,6 +32322,11 @@ async function etfChooseTables(kind) {
     T.innerHTML = [...top.entries()].map(([a, A]) => `${det(a, true)}<summary>${box(a, leaves(A))}${a}</summary>${[...A.entries()].map(([b, B]) => `${det(a + "/" + b, false)}<summary>${box(a + "/" + b, leaves(B))}${esc(b)}</summary>${[...B.entries()].map(([c, names]) =>
       `${det(a + "/" + b + "/" + c, false)}<summary class="blue">${box(a + "/" + b + "/" + c, names)}${esc(c)}</summary>${names.map(n => `<div class="leaf"><input type="checkbox" data-t="${esc(n)}" ${etfCTPicked.has(n) ? "checked" : ""}><span data-tn="${esc(n)}">${esc(n)}</span></div>`).join("")}</details>`).join("")}</details>`).join("")}</details>`).join("");
     T.scrollTop = scroll;
+    if (sap) {
+      T.querySelectorAll("summary").forEach(x => { const t = x.lastChild; if (t && t.nodeType === 3 && t.textContent === "Options and Preferences Data") t.textContent = "Options/Preferences Data"; });
+      const dd = T.querySelector('details[data-k="DESIGN DATA"]'); if (dd && !dd.querySelector("[data-t]")) dd.remove();
+      q(d, "#exOK").disabled = !list.some(t => etfCTPicked.has(t.name) && shown(t.name));
+    }
     T.querySelectorAll("[data-part='1']").forEach(x => x.indeterminate = true);
     T.querySelectorAll("summary input").forEach(x => { x.onclick = e => e.stopPropagation(); x.onchange = () => { x.closest("details").querySelectorAll("[data-t]").forEach(l => x.checked ? etfCTPicked.add(l.dataset.t) : etfCTPicked.delete(l.dataset.t)); tree(); }; });
     T.querySelectorAll("[data-t]").forEach(x => x.onchange = () => { x.checked ? etfCTPicked.add(x.dataset.t) : etfCTPicked.delete(x.dataset.t); tree(); });
@@ -32295,6 +32358,12 @@ function etfCTExport(d, kind, tables, pats) {
       if (!path) return;
       const x = pickParts(path);
       submit(d, "export_tables_excel", {...args, name: x.name, folder: x.folder, format: "model"}, said);
+    });
+    return;
+  }
+  if (kind === "s2k") {
+    etfSaveAs("Export SAP2000 .s2k Text File", [["SAP2000 Text Files (*.s2k)", "s2k"]], etfModelName()).then(path => {
+      if (path) submit(d, "export_tables_file", {...args, path, format: "s2k"}, said);
     });
     return;
   }
