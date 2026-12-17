@@ -51,8 +51,11 @@ static class SafeFormTests
             var pref = after.First(t => t.Key.StartsWith("CONCRETE SLAB DESIGN PREFERENCES", StringComparison.Ordinal)).Value;
             Check(pref.Count == 1 && pref[0]["CoverTop"] == "1.25", "the slab design preferences' cover: " + string.Join(" ", pref[0].Select(kv => kv.Key + "=" + kv.Value)));
             Check(after["LOAD COMBINATION DEFINITIONS"].Count(r => r["Name"] == "CPM-SF-COMB") == 2, "a combination's two rows");
+            // A new pattern brings its own linear static case, as SAFE's Define Load Patterns does (and define_load_pattern).
+            Check(after["LOAD CASE DEFINITIONS - LINEAR STATIC"].Any(r => r["Name"] == "CPM-SF-LIVE"), "the new pattern's case is in the .f2k");
             // Tables the forms did not touch are SAFE's, row for row.
             foreach (var t in before.Keys.Where(t => t is not ("SLAB PROPERTY DEFINITIONS" or "LOAD PATTERN DEFINITIONS" or "LOAD COMBINATION DEFINITIONS") && !t.StartsWith("CONCRETE SLAB DESIGN PREFERENCES", StringComparison.Ordinal)
+                && !t.StartsWith("LOAD CASE DEFINITIONS", StringComparison.Ordinal)
                 && !t.EndsWith("SUMMARY", StringComparison.Ordinal) && !t.StartsWith("MATERIAL LIST", StringComparison.Ordinal)))
                 Check(after.TryGetValue(t, out var rows) && rows.Count == before[t].Count, t + " stays SAFE's");
             // Kept through the .cpm.
