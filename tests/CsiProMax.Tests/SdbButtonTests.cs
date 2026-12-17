@@ -85,9 +85,12 @@ static class SdbButtonTests
         // Edit Lines > Divide Frames (Break at Intersections) as its forms send them (pictured 2026-12-17, Edit/*.jpg).
         var rb = m.LineAssigns.FirstOrDefault(q => q.Section is not null && m.Lines.FirstOrDefault(l => l.Label == q.Label) is { } ln && ln.Kind != CsiProMax.Model.LineKind.Column) ?? m.LineAssigns.First(q => q.Section is not null);
         var rbName = $"\"{rb.Label}@{rb.Story}\"";
+        // The centre and the mirror line stand clear of the model, so neither copy lands on a frame P01 already has
+        // (about a point of the model the mirror fell on frame 213@Z2 itself, cloud run 2026-12-17).
+        var (outX, outY) = (m.Points.Max(q => q.X) + 10, m.Points.Max(q => q.Y) + 10);
         yield return ("Edit > Replicate Radial (Parallel to Z) and Mirror (Parallel to Z) of a frame", [
-            ("replicate_objects", $$"""{"objects":[{{rbName}}],"mode":"radial","cx":{{N(pt.X)}},"cy":{{N(pt.Y)}},"angle":90,"number":1}"""),
-            ("replicate_objects", $$"""{"objects":[{{rbName}}],"mode":"mirror","x1":{{N(pt.X)}},"y1":{{N(pt.Y)}},"x2":{{N(pt.X)}},"y2":{{N(pt.Y + 1)}}}""")]);
+            ("replicate_objects", $$"""{"objects":[{{rbName}}],"mode":"radial","cx":{{N(outX)}},"cy":{{N(outY)}},"angle":90,"number":1}"""),
+            ("replicate_objects", $$"""{"objects":[{{rbName}}],"mode":"mirror","x1":{{N(outX)}},"y1":{{N(outY)}},"x2":{{N(outX)}},"y2":{{N(outY + 1)}}}""")]);
         if (m.Lines.FirstOrDefault(l => l.Label == rb.Label) is { } rl && m.Points.FirstOrDefault(q => q.Name == rl.PointI) is { } ra && m.Points.FirstOrDefault(q => q.Name == rl.PointJ) is { } re)
             yield return ("Edit > Edit Lines > Divide Frames, broken at a point between its ends", [
                 ("divide_frames", $$"""{"objects":[{{rbName}}],"points":[[{{N((ra.X + re.X) / 2)}},{{N((ra.Y + re.Y) / 2)}}]]}""")]);
@@ -547,13 +550,22 @@ static class SdbButtonTests
         if (m.Stories.Count > 1)
             calls.Add(("define_stories", "{\"stories\":[" + string.Join(",", m.Stories.Skip(1).Select((q, i) =>
                 $$"""{"name":{{Q(q.Name)}},"was":{{Q(q.Name)}},"height":{{N(i == m.Stories.Count - 2 ? q.Height + 0.5 : q.Height)}}}""")) + "]}"));
-        calls.Add(("align_joints", $$$"""{"mode":"y","joints":[[{{{N(x)}}},{{{N(y)}}},{{{Q(story)}}}]],"value":{{{N(y + 0.25)}}}}"""));
+        // A joint at its story level: the Engine moves no point set below its story (P01's frame 1 starts at one, 849,
+        // cloud run 2026-12-17), so the joint is the end of a frame whose point has none.
+        bool Level(CsiProMax.Model.PlanPoint p) => p.Below == 0 && m.Points.All(o => o == p || Math.Abs(o.X - p.X) + Math.Abs(o.Y - p.Y) > 1e-6)
+            && m.Lines.Where(l => l.PointI == p.Name || l.PointJ == p.Name).All(l => m.Point(l.PointI) is { Below: 0 } && m.Point(l.PointJ) is { Below: 0 });
+        var level = m.LineAssigns.Select(q => (q, l: m.Lines.FirstOrDefault(l => l.Label == q.Label)))
+            .Select(t => (t.q, p: t.l is null ? null : m.Point(t.l.PointI))).FirstOrDefault(t => t.p is { } p && Level(p));
+        if (level.p is { } lp)
+            calls.Add(("align_joints", $$$"""{"mode":"y","joints":[[{{{N(lp.X)}}},{{{N(lp.Y)}}},{{{Q(level.q.Story)}}}]],"value":{{{N(lp.Y + 0.25)}}}}"""));
         var beamLine = m.Lines.FirstOrDefault(l => l.Label == beamAssign.Label);
         if (beamLine is not null && m.Points.FirstOrDefault(p => p.Name == beamLine.PointI) is { } bi)
             calls.Add(("reshape_object", $$$"""{"object":{{{beam}}},"from":[{{{N(bi.X)}}},{{{N(bi.Y)}}}],"to":[{{{N(bi.X)}}},{{{N(bi.Y + 0.25)}}}]}"""));
         // The joint nearest to the first one in plan, merged with a tolerance just over their distance.
-        if (m.Points.Where(p => p.Name != pt.Name).OrderBy(p => Math.Pow(p.X - x, 2) + Math.Pow(p.Y - y, 2)).FirstOrDefault() is { } near)
-            calls.Add(("merge_joints", $$$"""{"joints":[{{{Q(pt.Name)}}},{{{Q(near.Name)}}}],"tolerance":{{{N(Math.Sqrt(Math.Pow(near.X - x, 2) + Math.Pow(near.Y - y, 2)) + 0.001)}}}}"""));
+        // Both at their story level, as Merge Joints leaves a point set below its story alone (P01 merged none, 2026-12-17).
+        if (m.Points.FirstOrDefault(p => p.Below == 0) is { } m1
+            && m.Points.Where(p => p.Name != m1.Name && p.Below == 0).OrderBy(p => Math.Pow(p.X - m1.X, 2) + Math.Pow(p.Y - m1.Y, 2)).FirstOrDefault() is { } near)
+            calls.Add(("merge_joints", $$$"""{"joints":[{{{Q(m1.Name)}}},{{{Q(near.Name)}}}],"tolerance":{{{N(Math.Sqrt(Math.Pow(near.X - m1.X, 2) + Math.Pow(near.Y - m1.Y, 2)) + 0.001)}}}}"""));
         calls.Add(("frame_section_to_sd", $$$"""{"name":{{{Q(frame.Section!)}}},"convert":true}"""));
         calls.Add(("define_pier_spandrel", """{"kind":"spandrel","name":"BTN S1","multistory":true}"""));
         calls.Add(("define_lane", $$$"""{"name":"BTN LANE","frames":[{{{beam}}}],"offset":1,"width":2.5}"""));
