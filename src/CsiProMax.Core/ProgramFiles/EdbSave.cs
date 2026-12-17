@@ -395,7 +395,7 @@ public static partial class EdbSave
         if (file.Program.StartsWith("SAFE", StringComparison.Ordinal))
         {
             var safe20 = file.Version.Trim() == "19.16";
-            foreach (var (what, _) in plan.Where(x => !(safe20 ? Safe20Writes(x.What) || Safe20Derived(x.What) : SafeWrites(x.What))).ToList())
+            foreach (var (what, _) in plan.Where(x => !(safe20 ? Safe20Writes(x.What) || Safe20Derived(x.What) : SafeWrites(x.What) || SafeDerived(x.What))).ToList())
                 refused.Add($"{what} is not written into {file.Program.Trim()}{(safe20 ? " 20.1" : "")}'s own file by the Engine yet");
         }
         SdRefusalsByName(before, target, refused); // a new section designer section named once, with why (EdbSave.Fsd.cs)
@@ -830,6 +830,19 @@ public static partial class EdbSave
         @"^(add load pattern |add linear add combination |add envelope combination |add concrete |add frame section |add slab property |add linear static case |add point spring |add area spring )|^joint .+: (pinned|fixed)$|: force in ",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
+    /// <summary>
+    /// The load case and combination steps written into SAFE 22.7's and 23's own files (format 23.01) that no SAFE save of
+    /// that version shows exactly, derived as Ehab derived SAFE 20.1's (<see cref="Safe20Derived"/>): each copies a record
+    /// of the same class and format the file already holds (its own load cases and combinations, ETABS's writer steps of
+    /// the same records), and the save then reads the whole file back, every section byte for byte and the model line by
+    /// line against the Engine's, or it is refused by name. Added for the SAFE every-command test on Ahmed's SAFE 22.7
+    /// project files, where every case and combination change was refused (Ahmed 2026-12-17).
+    /// </summary>
+    public static bool SafeDerived(string what) => SafeDerivedStep.IsMatch(what);
+    static readonly System.Text.RegularExpressions.Regex SafeDerivedStep = new(
+        @"^add modal eigen case |^add (nonlinear static|hyperstatic) case |^convert combination |^add combination .+ and convert it |^delete load case |^delete combination |^combination .+: notes$|^load pattern .+: type [^:]+$|^delete load pattern |^remove the loads in pattern ",
+        System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
     /// <summary>The steps written into SAFE 20.1's own .FDB (file format 19.16) as SAFE 20.1 itself saves them (Ehab
     /// 2026-12-06, the RC flat slab sample): each written into the save before SAFE 20.1's own save of the same change
     /// reads back as that save, record for record, and the files were opened by SAFE 20.1, read back through its API
@@ -860,7 +873,7 @@ public static partial class EdbSave
         // A load taken off an object: its record out of the object's own list, the exact undoing of a load SAFE 20.1 put
         // on (EdbEdits.LoadRemoves). set_loads, assign_object_loads (delete existing) and paste_object_loads on SAFE 20.1's
         // RC-PN were refused for it (every-option test, Ehab 2026-12-14).
-        + @"|^(area|frame) .+ at .+: load off \(",
+        + @"|^(area|frame) .+ at .+: load off \(|^load pattern .+: type [^:]+$",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     static List<(string What, Action<EdbEdits> Step)> Plan(StructuralModel was, StructuralModel now, EdbModel.ObjectNames names, List<string> refused, List<string> edits, Dictionary<string, string> autos, Func<string, bool> outlined)
@@ -901,6 +914,17 @@ public static partial class EdbSave
             if (type <= 0 || p.Extra.Count > 0 && notional is null) { No($"load pattern {p.Name} ({p.Type})"); continue; }
             var sw = p.SelfWeight;
             Do($"add load pattern {p.Name} ({p.Type})", e => { if (type == EdbEdits.PrestressFinalPattern) e.AddPrestressFinalPattern(p.Name, sw); else e.AddLoadPattern(p.Name, type, sw); if (notional is { } n) e.SetNotional(p.Name, n.Base, n.Ratio, n.Dir); });
+        }
+        // A pattern the file has, given another type in Define > Load Patterns (Modify Load): its type and its own linear
+        // static case's kind, on SAFE's own files only (define_load_pattern type refused on Ehab's SAFE 20.1 RC-PN as a change
+        // with no step, every-option test, Ahmed 2026-12-17). Notional and prestress patterns carry more than the type.
+        foreach (var p in now.LoadPatterns.Where(p => patterns.Contains(p.Name)))
+        {
+            if (was.LoadPatterns.Find(x => x.Name == p.Name) is not { } old || old.Type.Equals(p.Type, StringComparison.OrdinalIgnoreCase)) continue;
+            var (from, to) = (Array.FindIndex(PatternTypes, t => t.Equals(old.Type, StringComparison.OrdinalIgnoreCase)), Array.FindIndex(PatternTypes, t => t.Equals(p.Type, StringComparison.OrdinalIgnoreCase)));
+            if (from <= 0 || to <= 0 || from is 12 or EdbEdits.PrestressFinalPattern || to is 12 or EdbEdits.PrestressFinalPattern || old.Extra.Count > 0 || p.Extra.Count > 0) { No($"load pattern {p.Name}: type {old.Type} to {p.Type}"); continue; }
+            var pname = p.Name;
+            Do($"load pattern {pname}: type {p.Type}", e => e.SetLoadPatternType(pname, to));
         }
         // A notional pattern the file has, with another base pattern, ratio or direction: its fields 12-14 (J02).
         foreach (var p in now.LoadPatterns.Where(p => patterns.Contains(p.Name) && p.Type.Equals("Notional", StringComparison.OrdinalIgnoreCase)))

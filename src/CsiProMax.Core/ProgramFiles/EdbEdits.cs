@@ -1317,7 +1317,10 @@ public sealed partial class EdbEdits
             return cases.LastOrDefault(c => Is(c, "LoadCase", 13) && c.Field("Type")!.Number == 1 && c.Field("NLoads")!.Number == 1
                 && c.Items![18].Items is [{ Class: "LoadAssignment" } load] && load.Field("LoadType")!.Number == 1 && load.Field("LoadName")!.Number == at);
         }
-        var candidates = patterns.Where(p => Is(p, "LoadPattern", 4) && p.Field("Type")!.Number == type).ToList();
+        // A pattern with no linear static case of its own is no template (SAFE's own ~LLRF, of type Other, on Ehab's SAFE 20.1
+        // RC-PN: add_load_pattern of type Other was refused for it, every-option test, Ahmed 2026-12-17); the type is then
+        // made from a live pattern as below.
+        var candidates = patterns.Where(p => Is(p, "LoadPattern", 4) && p.Field("Type")!.Number == type && CaseOf(p) is not null).ToList();
         // Any other type the model has none of (Super Dead on Ahmed's run copy, 2026-12-05) is made the same way, from a
         // live pattern added later, else any live or dead one: the type and the case's kind are what differ.
         if (candidates.Count == 0)
