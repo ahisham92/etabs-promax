@@ -310,9 +310,31 @@ static class SapTemplateTests
         yield return ("sap2000 forms: the File menu is SAP2000's own, item for item, and an unpictured item says so by name", () =>
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
-            foreach (var w in new[] { "if (program === \"sap2000\") m.File = sapFileMenu(m.File);", "[\"Batch File Control...\", \"m:sapf:batch\"]", "[\"Print Graphics\", \"print\", \"Ctrl+P\"]", "[\"Print Tables...\", \"m:sapf:printTables\", \"Ctrl+Shift+T\"]",
-                "[\"Create Report\", \"m:sapf:report\", \"Ctrl+Shift+R\"]", "[\"Modify/Show Comments and Log...\", \"m:etf:log\", \"Ctrl+Shift+C\"]", "[\"Show Input/Log Files...\", \"m:etf:io\", \"Ctrl+Shift+F\"]", "SAP2000's form for it is not pictured yet" })
+            foreach (var w in new[] { "if (program === \"sap2000\") m.File = sapFileMenu();", "[\"Batch File Control...\", \"m:sapf:batch\"]", "[\"Print Graphics\", \"print\", \"Ctrl+P\"]", "[\"Print Tables...\", \"m:sapf:printTables\", \"Ctrl+Shift+T\"]",
+                "[\"Create Report\", \"m:sapf:report\", \"Ctrl+Shift+R\"]", "[\"Modify/Show Comments and Log...\", \"m:etf:log\", \"Ctrl+Shift+C\"]", "[\"Show Input/Log Files...\", \"m:etf:io\", \"Ctrl+Shift+F\"]", "the Engine has no form or writer for it yet, so nothing was done" })
                 Check(html.Contains(w), "the SAP2000 File menu lacks " + w);
+        });
+
+        // SAP2000 26.3's File > Import and Export submenus and their forms (pictured 2026-12-17: File/Import submenu.jpg,
+        // Export submenu.jpg, Import Excel Spreadsheet 1-5, Export Excel Spreadsheet, Export s2k Text File).
+        yield return ("sap2000 forms: File > Import and Export are SAP2000's submenus item for item, with its Import Tabular Database and Choose Tables forms", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            var import = html[html.IndexOf("const sapFileImport = [", StringComparison.Ordinal)..html.IndexOf("const sapFileExport = [", StringComparison.Ordinal)];
+            var export = html[html.IndexOf("const sapFileExport = [", StringComparison.Ordinal)..html.IndexOf("function sapFileMenu()", StringComparison.Ordinal)];
+            string[] Labels(string part) => System.Text.RegularExpressions.Regex.Matches(part, "\\[\"([^\"]+)\", \"m:").Select(m => m.Groups[1].Value).ToArray();
+            Check(Labels(import).SequenceEqual(new[] { "SAP2000 MS Access Database .mdb File...", "SAP2000 MS Excel Spreadsheet .xls File...", "SAP2000 .s2k Text File...", "SAP2000 .XML File...",
+                "CIS/2 STEP File...", "Steel Detailing Neutral File...", "FrameWorks Plus File...", "Revit .exr File...", "AutoCAD .dxf File...", "IFC .ifc File...", "IGES .igs File...",
+                "NASTRAN .dat File...", "STAAD/GTSTRUDL .std/.gti File...", "Modify STRUDL Section Cuts...", "StruCAD*3D File...", "SACS File..." }), "Import is not SAP2000's: " + string.Join(" | ", Labels(import)));
+            Check(Labels(export).SequenceEqual(new[] { "SAP2000 MS Access Database .mdb File...", "SAP2000 MS Excel Spreadsheet .xls File...", "SAP2000 .s2k Text File...", "SAP2000 .XML File...",
+                "SAFE .F2k Text File...", "CIS/2 STEP File...", "Steel Detailing Neutral File...", "Revit .exr File...", "AutoCAD .dxf File...", "FrameWorks Plus File...", "IGES .igs File...", "SASSI House File",
+                "IFC .ifc File...", "Perform3D Text File...", "Perform3D Structure...", "3D Printing .stl File...", "Export Web Graphics..." }), "Export is not SAP2000's: " + string.Join(" | ", Labels(export)));
+            Check(export.Contains("[\"Perform3D Text File...\", \"m:etf:p3dTxt\", \"\", true]") && export.Contains("[\"Perform3D Structure...\", \"m:etf:p3dStr\", \"\", true]"), "Perform3D items are greyed as pictured");
+            foreach (var w in new[] { "case \"i:xls\": return etiTabular(\"xlsx\");", "case \"x:s2k\": return etfChooseTables(\"s2k\");", "case \"x:xls\": return etfChooseTables(\"excel\");",
+                "\"New model\"", "\"Add to existing model\"", "\"Tabular Database Import Options - New Model\"", "\"Joint, Frame, Area, Solid and Link Elements\"", "\"Frames, Areas and Solids\"",
+                "Ignore new one except merge frame/cable span loads and frame", "\"Save Named Set...\", \"Show Named Set...\", \"Delete Named Set...\"", "\"Options/Preferences Data\"",
+                "submit(d, \"export_tables_file\", {...args, path, format: \"s2k\"}, said)", "s2k: \"Choose Tables for Export to Text File\"", "\"cpm.recent.\" + (program === \"sap2000\" ? \"sap2000\" : \"etabs\")" })
+                Check(html.Contains(w, StringComparison.Ordinal), "SAP2000's Import/Export forms lack " + w);
         });
 
         yield return ("sap2000 templates: wrong numbers and unknown sections are refused", () =>
