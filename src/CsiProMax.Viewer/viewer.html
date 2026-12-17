@@ -19890,13 +19890,16 @@ async function hmSapAreaMaterial() {
 
 // Assign > Area > Area Thickness Overwrites (Shells)...: "Assign Area Thickness and Joint Offset Overwrites".
 // SAP2000's "Area Overwrites - Thickness" and "Area Overwrites - Joint Offsets" rows: None, by joint pattern (with its
-// scale factor) or by points (a value per corner, 0 = from the section).
+// scale factor) or by points (a value per corner, 0 = from the section). SAP2000's own words for the option are None,
+// Pattern and Object (its table field list, live-bridge/program-tables/sap26-editable-fields.txt); "User" and "Joint
+// Pattern" were the Engine's own and SAP2000 24 refused them ("User not recognized; None assumed", Ehab's SAP2000 24
+// field test, issue 802, 2026-12-15). The old words are still read.
 async function hmSapAreaThickness() {
   const names = sapXPick("area"); if (!names.length) return;
   const u = sapXUnits(), pats = await sapXJointPatterns(), {obj} = await sapXNow(names);
   const th = sapXRow(obj, "Area Overwrites - Thickness"), of = sapXRow(obj, "Area Overwrites - Joint Offsets");
-  const thMode = th.ThickOver === "Joint Pattern" ? "pat" : th.ThickOver === "User" || th.Thick1 !== undefined && th.ThickOver !== "None" && th.ThickOver !== undefined ? "pts" : "none";
-  const ofMode = of.OffsetOver === "Joint Pattern" ? "pat" : of.OffsetOver === "User" ? "pts" : "none";
+  const thMode = /^(Joint )?Pattern$/.test(th.ThickOver || "") ? "pat" : /^(Object|User)$/.test(th.ThickOver || "") || th.Thick1 !== undefined && th.ThickOver !== "None" && th.ThickOver !== undefined ? "pts" : "none";
+  const ofMode = /^(Joint )?Pattern$/.test(of.OffsetOver || "") ? "pat" : /^(Object|User)$/.test(of.OffsetOver || "") ? "pts" : "none";
   const thick = [1, 2, 3, 4].map(i => th["Thick" + i] ?? "0"), offs = [1, 2, 3, 4].map(i => of["Offset" + i] ?? "0");
   const ptsBox = (id, v) => `<input id="${id}" type="number" min="1" max="4" step="1" value="${v}" style="width:90px">`;
   const body = `<fieldset style="margin:0 0 6px"><legend>Area Object Thickness</legend>
@@ -19920,8 +19923,8 @@ async function hmSapAreaThickness() {
     for (const v of [...thick, ...offs]) if (sapXNum(v) === null) return "Each thickness and offset needs a number.";
     if (t === "pat" && sapXNum(q(d, "#sxThF").value) === null) return "Scale Factor needs a number.";
     if (o === "pat" && sapXNum(q(d, "#sxOfF").value) === null) return "Scale Factor needs a number.";
-    rows["Area Overwrites - Thickness"] = t === "none" ? [] : [t === "pat" ? {ThickOver: "Joint Pattern", ThickPat: q(d, "#sxThP").value, ThickPatSF: q(d, "#sxThF").value.trim()} : {ThickOver: "User", Thick1: thick[0], Thick2: thick[1], Thick3: thick[2], Thick4: thick[3]}];
-    rows["Area Overwrites - Joint Offsets"] = o === "none" ? [] : [o === "pat" ? {OffsetOver: "Joint Pattern", OffsetPat: q(d, "#sxOfP").value, OffsetPatSF: q(d, "#sxOfF").value.trim()} : {OffsetOver: "User", Offset1: offs[0], Offset2: offs[1], Offset3: offs[2], Offset4: offs[3]}];
+    rows["Area Overwrites - Thickness"] = t === "none" ? [] : [t === "pat" ? {ThickOver: "Pattern", ThickPat: q(d, "#sxThP").value, ThickPatSF: q(d, "#sxThF").value.trim()} : {ThickOver: "Object", Thick1: thick[0], Thick2: thick[1], Thick3: thick[2], Thick4: thick[3]}];
+    rows["Area Overwrites - Joint Offsets"] = o === "none" ? [] : [o === "pat" ? {OffsetOver: "Pattern", OffsetPat: q(d, "#sxOfP").value, OffsetPatSF: q(d, "#sxOfF").value.trim()} : {OffsetOver: "Object", Offset1: offs[0], Offset2: offs[1], Offset3: offs[2], Offset4: offs[3]}];
     return sapXRun("assign_shell_data", {objects: names, tables: rows});
   }, {width: 560, reset: d => { d.querySelector('input[name="sxTh"][value="none"]').checked = true; d.querySelector('input[name="sxOf"][value="none"]').checked = true; thick.fill("0"); offs.fill("0"); q(d, "#sxThV").value = q(d, "#sxOfV").value = "0"; q(d, "#sxThF").value = q(d, "#sxOfF").value = "0"; },
     sync: d => {
@@ -20012,12 +20015,12 @@ async function sapXFaceSprings(kind) {
   const pd0 = await sapXNow(names, kind), now = sapXRows(pd0.obj, T)[0] || {}, links = ((pd0.pd || {}).links || []).map(l => l.name);
   const csys = ["GLOBAL", ...(((hm.defs || {}).coordinate_systems) || []).filter(c => c !== "GLOBAL")];
   const faces = area ? ["Top", "Bottom", "Edge"] : [1, 2, 3, 4, 5, 6].map(i => [String(i), "Face " + i]);
-  const dir0 = now.Dir1Type === "Local Axis" || now.Dir1Type === "Parallel" ? "axis" : now.Dir1Type === "User Vector" || now.Dir1Type === "User" ? "vector" : "normal";
+  const dir0 = now.Dir1Type === "Object Axes" || now.Dir1Type === "Local Axis" || now.Dir1Type === "Parallel" ? "axis" : now.Dir1Type === "User Vector" || now.Dir1Type === "User" ? "vector" : "normal";
   const body = `<fieldset style="margin:0 0 6px"><legend>Spring Type</legend>
-      ${sapXRadio("sxSt", "simple", "Simple", now.Type !== "Link")}
+      ${sapXRadio("sxSt", "simple", "Simple", !/^Link/.test(now.Type || ""))}
       ${sapXLine("Spring Stiffness per Unit Area", sapXIn("sxK", now.Stiffness ?? 0), u.perArea, "sapx-in")}
       ${sapXLine("Simple Spring Resists", `<select id="sxRes" style="width:220px">${opts(sapSpringResists, now.SimpleType || sapSpringResists[0])}</select>`, undefined, "sapx-in")}
-      <div class="sapx-l"><span>${sapXRadio("sxSt", "link", "Link Property", now.Type === "Link")}</span><span class="sapx-b">${sapXPlus("sxLink", links, now.LinkProp)}</span></div>
+      <div class="sapx-l"><span>${sapXRadio("sxSt", "link", "Link Property", /^Link/.test(now.Type || ""))}</span><span class="sapx-b">${sapXPlus("sxLink", links, now.LinkProp)}</span></div>
       ${sapXLine("Local 2 Axis Angle from Default Orientation", sapXIn("sxA2", now.Axis2Angle ?? 0), "deg", "sapx-in")}</fieldset>
     <fieldset style="margin:0 0 6px"><legend>Spring Location (${area ? "Area" : "Solid"} Object Face)</legend>
       ${area ? sapXLine("Area Object Face", `<select id="sxFace" style="width:110px">${opts(faces, now.Face === "-1" || now.Face === "Bottom" ? "Bottom" : /^\d+$/.test(now.Face || "") && +now.Face > 0 ? "Edge" : "Top")}</select>`) + sapXLine("Area Object Edge Number", sapXIn("sxEdge", /^\d+$/.test(now.Face || "") && +now.Face > 0 ? now.Face : "")) : sapXLine("Solid Object Face", `<select id="sxFace" style="width:110px">${opts(faces, now.Face || "1")}</select>`)}</fieldset>
@@ -20029,12 +20032,15 @@ async function sapXFaceSprings(kind) {
       ${["1", "2", "3"].map((c, i) => sapXLine(`Local ${c} Component`, sapXIn("sxV" + c, now["Vec" + "XYZ"[i]] ?? (i === 0 ? 1 : 0)), undefined, "sapx-in")).join("")}</fieldset>
     <fieldset style="margin:0"><legend>Options</legend>${sapXRadio("sxOpt", "add", "Add to Existing Springs", false)}${sapXRadio("sxOpt", "replace", "Replace Existing Springs", true)}${sapXRadio("sxOpt", "delete", "Delete Existing Springs", false)}</fieldset>`;
   const rowOf = d => {
-    const simple = sapXRadioVal(d, "sxSt") === "simple", dir = sapXRadioVal(d, "sxDir"), r = {Type: simple ? "Simple" : "Link"};
+    const simple = sapXRadioVal(d, "sxSt") === "simple", dir = sapXRadioVal(d, "sxDir"), r = {Type: simple ? "Simple" : "Link Property"};
     if (simple) { const k = sapXNum(q(d, "#sxK").value); if (k === null || k < 0) return "Spring Stiffness per Unit Area needs a number of 0 or more."; r.Stiffness = String(k); r.SimpleType = q(d, "#sxRes").value; }
     else { if (!q(d, "#sxLink").value) return "Pick a link property."; r.LinkProp = q(d, "#sxLink").value; const a = sapXNum(q(d, "#sxA2").value); if (a === null) return "Local 2 Axis Angle needs a number."; r.Axis2Angle = String(a); }
-    if (area) { const f = q(d, "#sxFace").value; if (f === "Edge") { const e = parseInt(q(d, "#sxEdge").value); if (!(e >= 1)) return "Area Object Edge Number needs a whole number of 1 or more."; r.Face = String(e); } else r.Face = f === "Bottom" ? "-1" : "0"; }
+    if (area) { const f = q(d, "#sxFace").value; if (f === "Edge") { const e = parseInt(q(d, "#sxEdge").value); if (!(e >= 1)) return "Area Object Edge Number needs a whole number of 1 or more."; r.Face = String(e); } else r.Face = f; }
     else r.Face = q(d, "#sxFace").value;
-    r.Dir1Type = dir === "axis" ? "Local Axis" : dir === "normal" ? "Normal To Face" : "User Vector";
+    // SAP2000's own words (its field list: Face is Bottom, Top or an edge number; Type Simple or Link Property; Dir1Type
+    // Object Axes, Normal To Face or User Vector). SAP2000 24 refused Face -1 ("an invalid face designation", Ehab's
+    // SAP2000 24 field test, issue 802, 2026-12-15).
+    r.Dir1Type = dir === "axis" ? "Object Axes" : dir === "normal" ? "Normal To Face" : "User Vector";
     if (dir === "axis") r.Dir = q(d, "#sxAxis").value;
     if (dir === "normal") r.NormalDir = q(d, "#sxNorm").value;
     if (dir === "vector") { r.CoordSys = q(d, "#sxCs").value; for (const [i, c] of ["X", "Y", "Z"].entries()) { const n = sapXNum(q(d, "#sxV" + (i + 1)).value); if (n === null) return `Local ${i + 1} Component needs a number.`; r["Vec" + c] = String(n); } }
@@ -20097,11 +20103,15 @@ async function sapXTemperature(kind) {
 const sapMeshTypes = [["None", "None"], ["Number", "Auto Mesh Area Into This Number of Objects  (Quads and Triangles Only)"], ["Maximum Size", "Auto Mesh Area Into Objects of This Maximum Size  (Quads and Triangles Only)"],
   ["Points On Edges", "Auto Mesh Area Based on Points on Area Edges  (Quads and Triangles Only)"], ["Cookie Cut Lines", "Auto Mesh Area Using Cookie Cut Based on Straight Line Objects in Meshing Group"],
   ["Cookie Cut Points", "Auto Mesh Area Using Cookie Cut Based on Point Objects in Meshing Group"], ["General Divide", "Auto Mesh Area Using General Divide Tool Based on Points and Lines in Meshing Group"]];
+// SAP2000's own MeshType words (its field list: Number of Elements, Maximum Size, Points On Edges, Cookie Cut Lines,
+// Cookie Cut Points or General). SAP2000 24 read "Number" back as "Number of Elements" (Ehab's SAP2000 24 field test,
+// issue 802, 2026-12-15), as SAP2000 26.3 writes it in its own .$2k.
+const sapMeshWord = {"Number": "Number of Elements", "General Divide": "General"};
 async function hmSapAreaMesh() {
   const names = sapXPick("area"); if (!names.length) return;
   const u = sapXUnits(), T = "Area Auto Mesh Assignments", {obj} = await sapXNow(names), r = sapXRow(obj, T);
   const sd = (await hmRun("structure_definitions", {}, true)).result || {groups: []}, groups = ["ALL", ...(sd.groups || []).map(g => g.name).filter(g => g !== "ALL")];
-  const type = (sapMeshTypes.find(t => t[0].replace(/ /g, "").toLowerCase() === String(r.MeshType || "None").replace(/ /g, "").toLowerCase()) || sapMeshTypes[0])[0];
+  const type = (sapMeshTypes.find(t => [t[0], sapMeshWord[t[0]] || t[0]].some(w => w.replace(/ /g, "").toLowerCase() === String(r.MeshType || "None").replace(/ /g, "").toLowerCase())) || sapMeshTypes[0])[0];
   const yes = k => r[k] === "Yes", chk = (id, k, l) => `<label class="sapx-r sapx-in"><input type="checkbox" id="${id}" ${yes(k) ? "checked" : ""}> ${l}</label>`;
   const left = `<fieldset style="margin:0;height:100%;box-sizing:border-box"><legend>Mesh Option</legend>
     ${sapXRadio("sxMt", "None", "None", type === "None")}
@@ -20122,7 +20132,7 @@ async function hmSapAreaMesh() {
     try {
       const t = sapXRadioVal(d, "sxMt");
       if (t === "None") return sapXRun("assign_shell_data", {objects: names, tables: {[T]: []}});
-      const row = {MeshType: t};
+      const row = {MeshType: sapMeshWord[t] || t};
       if (t === "Number") { row.Number1 = num(d, "sxN1", "Along Edge from Point 1 to 2", true); row.Number2 = num(d, "sxN2", "Along Edge from Point 1 to 3", true); }
       if (t === "Maximum Size") { row.Max1 = num(d, "sxM1", "Along Edge from Point 1 to 2"); row.Max2 = num(d, "sxM2", "Along Edge from Point 1 to 3"); }
       if (t === "Points On Edges") { row.PtsFromLine = q(d, "#sxPL").checked ? "Yes" : "No"; row.PtsFromPt = q(d, "#sxPP").checked ? "Yes" : "No"; }
@@ -20192,12 +20202,13 @@ async function hmSapAreaEdgeReleases() {
 }
 
 // Assign > Area > Generate Edge Constraints...: "Assign Area Edge Constraints" (SAP2000's "Area Edge Constraint
-// Assignments", a row per edge).
+// Assignments": Area and Constrained, one row per area, in SAP2000 24 and 26 alike; there is no Edge field, Ehab's
+// SAP2000 24 field test, issue 802, 2026-12-15, and sap26-editable-fields.txt).
 async function hmSapAreaEdgeConstraints() {
   const names = sapXPick("area"); if (!names.length) return;
   const T = "Area Edge Constraint Assignments", {obj} = await sapXNow(names), on = sapXRows(obj, T).some(r => r.Constrained === "Yes");
   return sapXForm("Assign Area Edge Constraints", `<fieldset style="margin:0"><legend>Options</legend>${sapXRadio("sxEc", "no", "Do NOT Create Edge Constraints", !on)}${sapXRadio("sxEc", "yes", "Create Constraints Around Area Object Edges", on)}</fieldset>`,
-    d => sapXEach(names, "assign_shell_data", n => { const a = areas.find(x => x.name === n), e = a ? a.pts.length : 4; return {tables: {[T]: sapXRadioVal(d, "sxEc") === "yes" ? Array.from({length: e}, (x, i) => ({Edge: String(i + 1), Constrained: "Yes"})) : []}}; }),
+    d => sapXRun("assign_shell_data", {objects: names, tables: {[T]: sapXRadioVal(d, "sxEc") === "yes" ? [{Constrained: "Yes"}] : []}}),
     {width: 340});
 }
 
@@ -20385,7 +20396,7 @@ async function hmSapSolidEdgeConstraints() {
   const names = sapXPick("solid");
   const T = "Solid Edge Constraint Assignments", {obj} = await sapXNow(names, "solid"), on = sapXRows(obj, T).some(r => r.Constrained === "Yes");
   return sapXForm("Assign Solid Edge Constraints", `<fieldset style="margin:0"><legend>Options</legend>${sapXRadio("sxEc", "no", "Do NOT Create Edge Constraints", !on)}${sapXRadio("sxEc", "yes", "Create Constraints Around Solid Object Edges", on)}</fieldset>`,
-    d => sapXRun("assign_sap_object_data", {kind: "solid", objects: names, tables: {[T]: sapXRadioVal(d, "sxEc") === "yes" ? Array.from({length: 12}, (x, i) => ({Edge: String(i + 1), Constrained: "Yes"})) : []}}),
+    d => sapXRun("assign_sap_object_data", {kind: "solid", objects: names, tables: {[T]: sapXRadioVal(d, "sxEc") === "yes" ? [{Constrained: "Yes"}] : []}}), // one row, no Edge field, as SAP2000 writes it
     {width: 360});
 }
 
