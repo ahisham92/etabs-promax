@@ -29,6 +29,10 @@ public static class ModelerFieldSteps
         finally { ctx.Tool("set_model_program", $$"""{"program":{{Q(was)}}}""", step: "tool set_model_program, the model's own program back"); }
     }
 
+    /// <summary>True on a model made for SAFE, whose Define menu has no hinges, nonlinear links, functions, auto lateral
+    /// loads or response spectrum, time history and buckling cases (ToolPrograms.SafeTableRefusal, Ahmed 2026-12-17).</summary>
+    internal static bool IsSafe(OfflineEtabs modeler) => modeler.Model.Target == CsiProMax.Model.ProgramOptions.Safe;
+
     /// <summary>The scratch model's name: its files, in every program, start with this.</summary>
     public const string ModelName = "cpm-field-test";
 
@@ -476,11 +480,15 @@ public static class ModelerFieldSteps
             // A whole hinge, as the form writes one (EtabsHingeRoundTrip's M3 rows): a row with only IsSymmetric is no hinge
             // the program's form makes, and the Engine cannot write it into an .EDB without knowing what the program fills
             // in for the rest (every-button test on Ahmed's run copy, Ahmed 2026-12-06).
+            // A hinge definition only where the program has hinges (SAFE has none: Ahmed 2026-12-17).
+            if (!IsSafe(modeler))
+            {
             var m3 = CsiProMax.Assistant.Etabs.EtabsHingeRoundTrip.All().First(h => h.Table == "Hinge Definitions - Moment M3");
             var h1 = new System.Text.Json.Nodes.JsonObject { ["table"] = m3.Table, ["name"] = "CPM-H1", ["rows"] = new System.Text.Json.Nodes.JsonArray(m3.Rows.Select(r => (System.Text.Json.Nodes.JsonNode)new System.Text.Json.Nodes.JsonObject(r.Select(kv => KeyValuePair.Create(kv.Key, (System.Text.Json.Nodes.JsonNode?)kv.Value)))).ToArray()) };
             ctx.Tool("define_table_rows", h1.ToJsonString(),
                 a => FieldContext.Expect(m.DefinitionTables?.GetValueOrDefault("Hinge Definitions - Moment M3")?.Exists(r => r["Name"] == "CPM-H1") == true, "no hinge row: " + a.ToJsonString()), "tool define_table_rows, a hinge definition kept as the program's table rows");
             ctx.Refused("define_table_rows", """{"table":"Hinge Definitions - Moment M3","name":"CPM-H2","rows":[{"Nope":1}]}""", "no field", "tool define_table_rows says no to a field the table does not have");
+            }
             ctx.Tool("definition_data", "{}", a => FieldContext.Expect(a["rebar_sizes"]!.AsArray().Count > 0 && a["tables"]!.AsObject().Count > 0, "definition_data is empty: " + a.ToJsonString()), "tool definition_data reads the Define items");
         }
         finally { modeler.Rollback(CsiProMax.Model.ModelFile.FromJson(before), unsaved); ctx.PutBack?.Invoke(); }
@@ -708,22 +716,31 @@ public static class ModelerFieldSteps
     /// programs open, so their scratch parts show whether each program reads them.</summary>
     private static void Analysis(FieldContext ctx, OfflineEtabs modeler)
     {
+        // SAFE has no functions and no response spectrum, time history or buckling case (ToolPrograms.SafeCaseTypes): on a
+        // SAFE model only its own cases are made (Ahmed 2026-12-17: hide what SAFE has not; the SAFE every-command test).
+        var safe = IsSafe(modeler);
+        if (!safe)
+        {
         ctx.Tool("define_function", """{"name":"CPM-RS","kind":"spectrum","from":"code","code":"ASCE 7-16","values":{"Ss":"1.0","S1":"0.4","SiteClass":"D"}}""", a => FieldContext.Expect(Int(a["points"]) > 50, "the spectrum has few points: " + a.ToJsonString()), "tool define_function, the ASCE 7-16 spectrum");
         ctx.Tool("define_function", """{"name":"CPM-TH","kind":"history","from":"sine","period":0.5,"cycles":4,"amplitude":0.2}""", a => FieldContext.Expect(Int(a["points"]) == 65, "4 cycles of 16 steps: " + a.ToJsonString()), "tool define_function, a sine history");
         ctx.Refused("define_function", """{"name":"CPM-BAD","kind":"spectrum","points":[[1,1],[0.5,1]]}""", "must go up", "tool define_function says no to periods that go back");
         // ETABS's own function forms' tables, read back by ETABS's scratch part (EtabsFunctionRoundTrip.Check).
         EtabsFunctionRoundTrip.Define(ctx);
+        }
         if (!modeler.Model.LoadCases.Exists(c => c.Name == "Modal"))
             ctx.Tool("define_load_case", """{"name":"Modal","type":"Modal - Eigen","max_modes":12}""", null, "tool define_load_case, the modal case");
-        ctx.Tool("define_load_case", """{"name":"CPM-RSX","type":"Response Spectrum","modal_case":"Modal","modal_combo":"CQC","dir_combo":"SRSS","damping":0.05,"eccentricity":0.05,"loads":[{"accel":"U1","factor":9.80665,"function":"CPM-RS"}]}""", null, "tool define_load_case, a response spectrum case");
-        ctx.Tool("define_load_case", """{"name":"CPM-THX","type":"Linear Modal History","modal_case":"Modal","steps":100,"step_size":0.02,"loads":[{"accel":"U1","factor":9.80665,"function":"CPM-TH"}]}""", null, "tool define_load_case, a linear modal history");
+        if (!safe) ctx.Tool("define_load_case", """{"name":"CPM-RSX","type":"Response Spectrum","modal_case":"Modal","modal_combo":"CQC","dir_combo":"SRSS","damping":0.05,"eccentricity":0.05,"loads":[{"accel":"U1","factor":9.80665,"function":"CPM-RS"}]}""", null, "tool define_load_case, a response spectrum case");
+        if (!safe) ctx.Tool("define_load_case", """{"name":"CPM-THX","type":"Linear Modal History","modal_case":"Modal","steps":100,"step_size":0.02,"loads":[{"accel":"U1","factor":9.80665,"function":"CPM-TH"}]}""", null, "tool define_load_case, a linear modal history");
         ctx.Tool("define_load_case", """{"name":"CPM-NLS","type":"Nonlinear Static","geometric":"P-Delta","loads":[{"pattern":"Dead","factor":1.2},{"pattern":"Live","factor":0.5}]}""", null, "tool define_load_case, a nonlinear static case with P-Delta");
-        ctx.Tool("define_load_case", """{"name":"CPM-BUCK","type":"Buckling","max_modes":3,"loads":[{"pattern":"Dead","factor":1}]}""", null, "tool define_load_case, a buckling case");
-        ctx.Refused("define_load_case", """{"name":"CPM-BAD","type":"Response Spectrum","loads":[{"accel":"U1","factor":1,"function":"CPM-TH"}]}""", "spectrum function", "tool define_load_case says no to a history in a spectrum case");
+        if (!safe) ctx.Tool("define_load_case", """{"name":"CPM-BUCK","type":"Buckling","max_modes":3,"loads":[{"pattern":"Dead","factor":1}]}""", null, "tool define_load_case, a buckling case");
+        if (safe) ctx.Refused("define_load_case", """{"name":"CPM-BAD","type":"Response Spectrum","loads":[{"accel":"U1","factor":1,"function":"CPM-TH"}]}""", "has no Response Spectrum load case", "tool define_load_case says SAFE has no response spectrum case");
+        else ctx.Refused("define_load_case", """{"name":"CPM-BAD","type":"Response Spectrum","loads":[{"accel":"U1","factor":1,"function":"CPM-TH"}]}""", "spectrum function", "tool define_load_case says no to a history in a spectrum case");
         ctx.Tool("define_mass_source", """{"elements":true,"loads":[{"pattern":"Live","factor":0.25}]}""", _ => FieldContext.Expect(CsiProMax.Lateral.MassSource.Of(modeler.Model).Loads.Count == 1, "the mass source has no Live"), "tool define_mass_source, the elements and a quarter of the live load");
         ctx.Tool("define_pdelta", """{"method":"non-iterative"}""", _ => FieldContext.Expect(CsiProMax.Model.AnalysisDefs.PDelta(modeler.Model).Method == "non-iterative", "P-Delta was not set"), "tool define_pdelta, non-iterative from the mass");
         // Analyze > Set Load Cases to Run: the buckling case left out, then every case runs again.
-        ctx.Tool("set_load_cases_to_run", """{"not_run":["CPM-BUCK"]}""", _ => FieldContext.Expect(!CsiProMax.Model.RunCases.Runs(modeler.Model, "CPM-BUCK") && CsiProMax.Model.RunCases.NotRun(modeler.Model).Count == 1, "CPM-BUCK is still set to run"), "tool set_load_cases_to_run leaves the buckling case out");
+        // On a SAFE model (no buckling case) the nonlinear static case is left out instead.
+        var leftOut = safe ? "CPM-NLS" : "CPM-BUCK";
+        ctx.Tool("set_load_cases_to_run", $$"""{"not_run":["{{leftOut}}"]}""", _ => FieldContext.Expect(!CsiProMax.Model.RunCases.Runs(modeler.Model, leftOut) && CsiProMax.Model.RunCases.NotRun(modeler.Model).Count == 1, $"{leftOut} is still set to run"), safe ? "tool set_load_cases_to_run leaves the nonlinear static case out" : "tool set_load_cases_to_run leaves the buckling case out");
         ctx.Tool("set_load_cases_to_run", """{"all":true}""", _ => FieldContext.Expect(CsiProMax.Model.RunCases.NotRun(modeler.Model).Count == 0, "a case is still set not to run"), "tool set_load_cases_to_run runs every case again");
         // Define > Load Cases' arrows: CPM-BUCK to the top and back to the end (the order ETABS 23.2's E6 save keeps).
         {
@@ -755,7 +772,7 @@ public static class ModelerFieldSteps
         {
             // A model with no load set on any slab (a new model, a small one) first gets one (Define > Shell Uniform Load
             // Sets) on that slab, so None takes off a set that is there and the step changes the model.
-            if (!modeler.Model.AreaLoads.Exists(l => l.Tokens.Contains("\"UNIFLOADSET\"")))
+            if (!modeler.Model.AreaLoads.Exists(l => l.Tokens.Contains("\"UNIFLOADSET\"")) && !IsSafe(modeler))
             {
                 // Steps of their own, so a refusal is a failed step and the rest of the run goes on.
                 var deadPattern = modeler.Model.LoadPatterns.FirstOrDefault(x => x.Name == "Dead")?.Name ?? modeler.Model.LoadPatterns.FirstOrDefault(x => x.Type.Equals("Dead", StringComparison.OrdinalIgnoreCase))?.Name ?? "Dead";
@@ -767,8 +784,8 @@ public static class ModelerFieldSteps
         ctx.Tool("analysis_definitions", "{}", a =>
         {
             var cases = a["load_cases"]!.AsArray().Select(c => c!["name"]!.GetValue<string>()).ToHashSet();
-            FieldContext.Expect(Cases.All(cases.Contains), "the cases are not all listed: " + string.Join(", ", cases));
-            FieldContext.Expect(a["functions"]!.AsArray().Any(f => f!["name"]!.GetValue<string>() == "CPM-RS"), "CPM-RS is not listed");
+            FieldContext.Expect((IsSafe(modeler) ? ["CPM-NLS"] : Cases).All(cases.Contains), "the cases are not all listed: " + string.Join(", ", cases));
+            FieldContext.Expect(IsSafe(modeler) || a["functions"]!.AsArray().Any(f => f!["name"]!.GetValue<string>() == "CPM-RS"), "CPM-RS is not listed");
         });
         ModelText(ctx, modeler);
         Properties(ctx, modeler);
@@ -1065,10 +1082,14 @@ public static class ModelerFieldSteps
                 && CsiProMax.Model.ProgramForms.OverwriteTables("etabs", "shear_wall", wCode).FirstOrDefault() is { } pierTable
                 && PierOnWall(modeler.Model) is var (pierName, pierStory) && !string.IsNullOrEmpty(pierName))
                 ctx.Tool("define_table_rows", """{"table":""" + Q(pierTable) + ""","name":""" + Q(pierName) + ""","rows":[{"Story":""" + Q(pierStory) + ""","LLRF":"0.9"}]}""", null, "tool define_table_rows, a pier's shear wall design overwrite (View/Revise Pier Overwrites)");
-            ctx.Tool("assign_frame_data", """{"objects":[""" + obj + """],"hinges":[{"at":0.05,"dof":"M3"},{"at":0.95,"dof":"M3"},{"at":0.5,"dof":""" + Q(modeler.Model.Target is "sap2000" or "safe" ? "V2" : "M3") + """}]}""", null, "tool assign_frame_data, auto hinges at both ends and a third at midspan (M3 in ETABS, whose ASCE 41-17 beam table has no V2)"); // ETABS itself
+// SAFE has no nonlinear hinges (Ahmed 2026-12-17: hidden on a SAFE model).
+            if (!IsSafe(modeler))
+            {
+                        ctx.Tool("assign_frame_data", """{"objects":[""" + obj + """],"hinges":[{"at":0.05,"dof":"M3"},{"at":0.95,"dof":"M3"},{"at":0.5,"dof":""" + Q(modeler.Model.Target is "sap2000" or "safe" ? "V2" : "M3") + """}]}""", null, "tool assign_frame_data, auto hinges at both ends and a third at midspan (M3 in ETABS, whose ASCE 41-17 beam table has no V2)"); // ETABS itself
             ctx.Refused("assign_frame_data", """{"objects":[""" + obj + """],"hinges":[{"at":1.5,"dof":"M3"}]}""", "0 to 1", "tool assign_frame_data says no to a hinge beyond the member");
             ctx.Tool("property_definitions", """{"objects":[""" + obj + """]}""", a =>
                 FieldContext.Expect(a["objects"]![0]!["hinges"]!.AsArray().Count == 3, "the beam does not show its 3 hinges: " + a["objects"]!.ToJsonString()), "tool property_definitions, the beam's hinges");
+            }
             // Assign > Frame items the .e2k has no keyword for, as rows of ETABS's own tables (Ahmed 2026-11-26: every button).
             ctx.Tool("assign_frame_data", """{"objects":[""" + obj + """],"tables":{"Frame Assignments - Additional Mass":[{"AddedMass":"0.05"}],"Frame Assignments - Output Stations":[{"StationOpt":"Min Stations","MinStations":"7"}]}}""",
                 // The beam as the model holds it now: a save into the program's own file takes the file's assignments in place of

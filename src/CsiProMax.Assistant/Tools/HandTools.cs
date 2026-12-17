@@ -159,6 +159,7 @@ public static class HandTools
         if (names.Concat([baseName]).GroupBy(n => n, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1) is { } twice) throw new ToolInputException($"Two stories are named '{twice.Key}'.");
         if (rows.FirstOrDefault(r => r.Height <= 0) is { Name.Length: > 0 } flat) throw new ToolInputException($"Story '{flat.Name}' needs a height above 0.");
         if (link.Model.Target == ProgramOptions.Sap2000) SapStoryFields(link.Model, a);
+        if (link.Model.Target == ProgramOptions.Safe) SafeStoryFields(link.Model, a);
         return link.Edit(m =>
         {
             var oldBase = m.Stories[0];
@@ -239,6 +240,28 @@ public static class HandTools
             if (g.TryGetProperty("splice", out _) && g.Flag("splice", splice.Item1) != splice.Item1) Refuse("splice stories", "splice");
             if (Num(g, "splice_height") is { } h && Math.Abs(h - splice.Item2) > 1e-9) Refuse("splice stories", "splice_height");
             if (g.TryGetProperty("color", out _) && (Opt(g, "color") ?? "") != (splice.Item3 ?? "")) Refuse("story colours", "color");
+        }
+    }
+
+    /// <summary>
+    /// SAFE's story is its grid system's datum (its own .f2k has no Story Definitions table: Grid Definitions - General's
+    /// Datum Name, Story Name Below and Story Height Below), so it has no master or similar stories. A changed master or
+    /// similar_to on a SAFE model is refused, the values the story has now pass (the SAFE every-command test counted them
+    /// as failures, Ahmed 2026-12-17: hide what SAFE has not).
+    /// </summary>
+    private static void SafeStoryFields(StructuralModel m, JsonElement a)
+    {
+        var safe = StructuralModel.TargetName(ProgramOptions.Safe);
+        foreach (var g in a.GetProperty("stories").EnumerateArray())
+        {
+            var name = Opt(g, "was") ?? Opt(g, "name") ?? "";
+            var old = m.Stories.Skip(1).FirstOrDefault(s => s.Name == name);
+            var master = old is not null && StoryGridOptions.IsMaster(old);
+            var similar = old is null ? null : StoryGridOptions.SimilarTo(old);
+            if (g.TryGetProperty("master", out _) && g.Flag("master", master) != master)
+                throw new ToolInputException($"{safe} has no master stories: its story is its grid system's datum, so story {name}'s master has no place in its model. Leave master out on a {safe} model.");
+            if (g.TryGetProperty("similar_to", out _) && (Opt(g, "similar_to") is { } sim && !sim.Equals("None", StringComparison.OrdinalIgnoreCase) ? sim : null) != similar)
+                throw new ToolInputException($"{safe} has no similar stories: its story is its grid system's datum, so story {name}'s similar_to has no place in its model. Leave similar_to out on a {safe} model.");
         }
     }
 
@@ -756,6 +779,8 @@ public static class HandTools
     private static JsonNode DeleteDefinition(JsonElement a, ICsiLink e)
     {
         var (kind, name) = (Need(a, "kind"), Need(a, "name"));
+        // SAFE has no functions (define_function is hidden on a SAFE model), so none to delete (Ahmed 2026-12-17).
+        if (kind == "function" && ToolPrograms.Refusal("define_function", Offline(e).Model.Target) is { } noFunctions) throw new ToolInputException(noFunctions);
         return Offline(e).Edit<JsonNode>(m =>
         {
             void InUse(int count, string by) { if (count > 0) throw new ToolInputException($"'{name}' is used by {count} {by}, so it was not deleted."); }
