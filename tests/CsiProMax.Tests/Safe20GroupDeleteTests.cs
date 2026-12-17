@@ -78,6 +78,28 @@ static class Safe20GroupDeleteTests
                 finally { File.Delete(output); }
             });
 
+        // Members put into and taken out of a group SAFE 20.1's file has: its frames are of SAFE 20.1's own format (14),
+        // not ETABS 23.2's 17, so the members are found as AddGroup finds them (SAFE every-command test, assign_group_data
+        // on RC-PN refused "a Frame of format 14", Ahmed 2026-12-17).
+        yield return ("safe20 group delete: a frame taken out of PunchingCheck and put back, in SAFE 20.1's own frames", () =>
+        {
+            var lines = E2kWriter.Write(EdbSave.Open(start)).Split('\n').ToList();
+            var member = lines.First(l => l.TrimStart().StartsWith("GROUP  \"PunchingCheck\"  LINE", StringComparison.Ordinal));
+            var output = Path.Combine(Path.GetTempPath(), "cpm-safe20-group-members.FDB");
+            var again = Path.Combine(Path.GetTempPath(), "cpm-safe20-group-members-2.FDB");
+            try
+            {
+                var r = EdbSave.Save(start, E2kReader.Read(string.Join("\n", lines.Where(l => l != member))), output);
+                Check(r.Written && r.Edits.Any(e => e.Contains("member(s) taken out", StringComparison.Ordinal)), "not taken out: " + string.Join(" | ", r.Refused));
+                var back = CsiProMax.Model.GroupDefs.Groups(EdbSave.Open(output)).Single(g => g.Name == "PunchingCheck");
+                Check(back.Members.Count(x => x.Type == "LINE") == 15, $"PunchingCheck holds {back.Members.Count(x => x.Type == "LINE")} lines, not 15");
+                var r2 = EdbSave.Save(output, E2kReader.Read(string.Join("\n", lines)), again);
+                Check(r2.Written && r2.Edits.Any(e => e.Contains("member(s) added", StringComparison.Ordinal)), "not put back: " + string.Join(" | ", r2.Refused));
+                Check(CsiProMax.Model.GroupDefs.Groups(EdbSave.Open(again)).Single(g => g.Name == "PunchingCheck").Members.Count(x => x.Type == "LINE") == 16, "PunchingCheck did not get its 16 lines back");
+            }
+            finally { File.Delete(output); File.Delete(again); }
+        });
+
         yield return ("safe20 group delete: renaming the group of everything, or to a name taken, is refused by name", () =>
         {
             var model = ProgramModel.Open(start);
