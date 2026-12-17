@@ -895,6 +895,10 @@ public static partial class EdbSave
         // (every-option rerun on SAFE 20.1's RC-PN, Ahmed 2026-12-17).
         + @"|^joint .+ at .+: taken out \(nothing stands on it\)$"
         + @"|^delete grid line |^rename grid system |^grid system .+: bubble size |^story .+: colour "
+        // A label a deleted bay freed, taken by the new bay drawn in the same save (move_objects dz: the beam deleted at its
+        // story and drawn again lower under its label): the new bay's label field put back from its stand-in, the same bay
+        // label field the proven relabel step writes (EdbEdits.FreedLabels; every-option rerun on SAFE 20.1's RC-PN, Ahmed 2026-12-17).
+        + @"|^labels .+ taken again after their deletes$|^new objects take the labels .+ their deleted bays freed$"
         // A story's height and the base's elevation: joints, frames and areas move in the leading fields SAFE's frame (14)
         // and shell (28) records keep where ETABS's do (EdbEdits.cs, from the SAFE thread's fork, Ahmed 2026-12-17).
         + @"|^story [^:]+ height |^base .+ elevation ",
@@ -1542,7 +1546,11 @@ public static partial class EdbSave
                         e.NewPointName = was.Point(p.Name) is null ? p.Name : null;
                         j = e.AddJoint(p.X, p.Y, z, dz: p.Below);
                         e.NewPointName = null;
+                        // SAFE 20.1 copies a new base joint from a supported one (its column bottoms): a beam drawn on the base whose
+                        // joints the Engine leaves free has the support taken off, the proven "joint: free" step (move_objects dz
+                        // on SAFE 20.1's RC-PN, every-option rerun, Ahmed 2026-12-17).
                         if (!e.IsSafe20) EngineBaseRestraint(e, j, p.Name, story);
+                        else if (now.StoryIndex(story) == 0 && string.IsNullOrWhiteSpace(now.PointAssigns.Find(x => x.Point == p.Name && x.Story == story)?.Restraint)) e.RemoveRestraint(j);
                         return newJoints[(p.Name, story)] = j;
                     }
                     var (a1, a2) = (End(pi), End(pj));
