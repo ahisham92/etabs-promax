@@ -5,3 +5,5 @@ obj/
 dist/
 node_modules/
 external/
+.tb*/
+.cli/
