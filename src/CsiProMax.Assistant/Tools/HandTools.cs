@@ -226,6 +226,11 @@ public static class HandTools
         // the base is Z grid line Z1, the save refused it as a Z grid line deleted (harness, 2026-12-14).
         if (Opt(a, "base_name") is { } baseName && baseName != m.Stories[0].Name)
             throw new ToolInputException($"SAP2000 has no base story name: it has no stories (the Engine keeps a SAP2000 model's levels as Z grid lines), so the base {m.Stories[0].Name} cannot be renamed {baseName} in its model file. Rename the Z grid line in SAP2000 itself (Define > Coordinate Systems/Grids).");
+        // The base's elevation too: SAP2000 has no base level to set (its base is the lowest Z grid line). On P01 a base
+        // of -1 left the save refusing restraints it could not copy (cloud .SDB option run, 2026-12-17); the model is moved
+        // with Edit > Move instead.
+        if (Num(a, "base_elevation") is { } baseAt && Math.Abs(baseAt - m.Stories[0].Elevation) > 1e-9)
+            throw new ToolInputException($"SAP2000 has no base elevation: it has no stories (the Engine keeps a SAP2000 model's levels as Z grid lines), so the base {m.Stories[0].Name} cannot be set to {baseAt}. Move the model with Edit > Move instead.");
         foreach (var g in a.GetProperty("stories").EnumerateArray())
         {
             var name = Opt(g, "was") ?? Opt(g, "name") ?? "";

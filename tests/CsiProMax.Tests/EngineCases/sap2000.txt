@@ -150,7 +150,7 @@ define_shell_type kind=wall	define_shell_type|{"name":"{ASEC}","kind":"wall","sl
 define_shell_type one_way	define_shell_type|{"name":"{ASEC}","kind":"slab","slab_type":"Drop","modeling":"ShellThick","thickness":0.3,"material":"{MAT}","modifiers":{"M11MOD":0.25,"M22MOD":0.25},"one_way":true}
 define_shell_type rib_spacing_2	define_shell_type|{"name":"{ASEC}","kind":"slab","slab_type":"Drop","modeling":"ShellThick","thickness":0.3,"material":"{MAT}","modifiers":{"M11MOD":0.25,"M22MOD":0.25},"rib_spacing_2":1}
 define_shell_type extras	define_shell_type|{"name":"{ASEC}","kind":"slab","slab_type":"Drop","modeling":"ShellThick","thickness":0.3,"material":"{MAT}","modifiers":{"M11MOD":0.25,"M22MOD":0.25},"extras":{}}
-define_stories base_elevation	define_stories|{"stories":["{ALLSTORIES}"],"base_elevation":-1}
+define_stories base_elevation	NOTIN|define_stories|{"stories":["{ALLSTORIES}"],"base_elevation":-1}|SAP2000 has no base elevation|SAP2000 has no stories or base elevation (its base is the lowest Z grid line)
 define_table_rows plate_thick	define_table_rows|{"table":"Area Section Properties","name":"CPM-PLATE","rows":[{"Material":"{CONC}","MatAngle":"0","AreaType":"Shell","Type":"Plate-Thick","Thickness":"0.25","BendThick":"0.25"}]}
 define_table_rows freq_link	define_table_rows|{"table":"Link Frequency Dependent Properties 01 - General","name":"CPM-FD1","rows":[{"Color":"Magenta"}]}
 define_table_rows freq_link delete	define_table_rows|{"table":"Link Frequency Dependent Properties 01 - General","name":"CPM-FD1","rows":[{"Color":"Magenta"}]};;SAVE;;define_table_rows|{"table":"Link Frequency Dependent Properties 01 - General","name":"CPM-FD1","rows":[]}
