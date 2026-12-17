@@ -12,7 +12,7 @@ static class SdbP22CableTests
     {
         if (Environment.GetEnvironmentVariable("CPM_SAP_P22") is not { Length: > 0 } p22 || !File.Exists(Path.Combine(p22, "P22f", "P22f.sdb"))) yield break;
         if (Environment.GetEnvironmentVariable("CPM_SAP_P15") is not { Length: > 0 } p15 || !File.Exists(Path.Combine(p15, "P15h", "P15h.sdb"))) yield break;
-        yield return ("sdb cables: segments (P22e) and added weight and projected load (P22f, curve points of a projected load within 5e-5 m) set on P15h's cables are SAP2000's shape (CPM_SAP_P22, CPM_SAP_P15)", () => Cables(p15, p22));
+        yield return ("sdb cables: segments (P22e) and added weight and projected load (P22f, curve points of a projected load within 2e-6 m) set on P15h's cables are SAP2000's shape (CPM_SAP_P22, CPM_SAP_P15)", () => Cables(p15, p22));
     }
 
     static Value Cable(ProgramModel m, string name) => m.Section(1).Field("Frames")!.Items!.First(f => f.Field("Name")?.Text == name);
@@ -40,12 +40,12 @@ static class SdbP22CableTests
                 var (ta, tb) = (a[49].Bytes, b[49].Bytes);
                 if (!ta.AsSpan(0, 16).SequenceEqual(tb.AsSpan(0, 16))) throw new Exception($"{stage} {cable}: added weight / projected load bytes differ");
                 Near($"{stage} {cable} L0", BitConverter.ToDouble(ta, ta.Length - 16), BitConverter.ToDouble(tb, tb.Length - 16), 1e-7);
-                Near($"{stage} {cable} curve length", a[18].Double, b[18].Double, proj != 0 ? 1e-5 : 1e-7);
+                Near($"{stage} {cable} curve length", a[18].Double, b[18].Double, proj != 0 ? 1e-6 : 1e-7);
                 var (ca, cb) = (a[44].Items!, b[44].Items!);
                 for (var k = 0; k < ca.Count; k++)
                     for (var d = 0; d < 3; d++)
-                        if (Math.Abs(ca[k].Items![d].Double - cb[k].Items![d].Double) > (proj != 0 ? 5e-5 : 1e-6)) throw new Exception($"{stage} {cable} curve point {k}: {ca[k].Items![d].Double}, SAP2000 {cb[k].Items![d].Double}");
-                for (var k = 0; k < a[45].Items!.Count; k++) Near($"{stage} {cable} piece {k}", a[45].Items![k].Double, b[45].Items![k].Double, proj != 0 ? 1e-4 : 1e-7);
+                        if (Math.Abs(ca[k].Items![d].Double - cb[k].Items![d].Double) > (proj != 0 ? 2e-6 : 1e-6)) throw new Exception($"{stage} {cable} curve point {k}: {ca[k].Items![d].Double}, SAP2000 {cb[k].Items![d].Double}");
+                for (var k = 0; k < a[45].Items!.Count; k++) Near($"{stage} {cable} piece {k}", a[45].Items![k].Double, b[45].Items![k].Double, proj != 0 ? 2e-6 : 1e-7);
             }
         }
     }
