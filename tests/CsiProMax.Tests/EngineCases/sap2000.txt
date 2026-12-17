@@ -96,7 +96,7 @@ define_grids grids[].bubble=Start	define_grids|{"grids":["{ALLGRIDS}",{"label":"
 define_grids bubble_size	define_grids|{"grids":["{ALLGRIDS}",{"label":"CPM-GZ","direction":"X","coordinate":{X+750}}],"bubble_size":1.5}
 define_group was	define_group|{"name":"CPM-GW1","color":"Blue"};;SAVE;;define_group|{"name":"CPM-GW2","color":"Blue","was":"CPM-GW1"}
 define_group uses	define_group|{"name":"CPM-G","color":"Blue","uses":{}}
-define_hyperstatic_case scale	add_load_pattern|{"name":"CPM-PT8","type":"Prestress-Final","self_weight":0};;define_load_case|{"name":"CPM-PT8","type":"Linear Static","loads":[{"pattern":"CPM-PT8","factor":1}]};;define_hyperstatic_case|{"name":"CPM-HYP7","base_case":"CPM-PT8","scale":1.1}
+define_hyperstatic_case scale	add_load_pattern|{"name":"CPM-PT8","type":"Prestress-Final","self_weight":0};;define_load_case|{"name":"CPM-PT8","type":"Linear Static","loads":[{"pattern":"CPM-PT8","factor":1}]};;NOTIN|define_hyperstatic_case|{"name":"CPM-HYP7","base_case":"CPM-PT8","scale":1.1}|hyperstatic case has no scale factor|SAP2000's hyperstatic case has no scale factor (P17a's own save)
 define_hyperstatic_case delete	add_load_pattern|{"name":"CPM-PT8","type":"Prestress-Final","self_weight":0};;define_load_case|{"name":"CPM-PT8","type":"Linear Static","loads":[{"pattern":"CPM-PT8","factor":1}]};;define_hyperstatic_case|{"name":"CPM-HYP8","base_case":"CPM-PT8","scale":1};;SAVE;;define_hyperstatic_case|{"name":"CPM-HYP8","delete":true}
 define_lane delete	define_lane|{"name":"CPM-LANE","frames":["{BEAM}"],"offset":0,"width":3};;SAVE;;define_lane|{"name":"CPM-LANE","delete":true}
 define_link delete	define_link|{"name":"CPM-LKD","type":"Linear","dofs":{"U1":{"stiffness":1000}}};;SAVE;;define_link|{"name":"CPM-LKD","delete":true}
