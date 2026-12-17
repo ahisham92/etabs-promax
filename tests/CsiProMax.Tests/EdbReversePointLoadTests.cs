@@ -3,7 +3,7 @@ using CsiProMax.ProgramFiles;
 
 /// <summary>
 /// Reverse Frame Connectivity on a beam with a point force along it (every-option rerun on the run copy: reverse_frames
-/// refused "has a load at a place along it"). ETABS 23.2 keeps the point force's record as it was (W16a and W16 of
+/// refused "has a load at a place along it", now named by its type). ETABS 23.2 keeps the point force's record as it was (W16a and W16 of
 /// FINALSAVES2, 2026-12-17: B1@Story2's Dead point force read back at relative 0.25 / 1.5 m after the reverse), so the
 /// Engine keeps it too, in ETABS only; other loads along a beam stay refused, as no save shows them.
 /// </summary>

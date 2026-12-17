@@ -569,8 +569,12 @@ public static class ModelOps
         if (!o.Line) throw new ArgumentException($"{o} is a slab or wall; Reverse Frame Connectivity reverses frames.");
         var line = m.Line(o.Label)!;
         if (line.StoriesBelowI != 0 || line.Kind == LineKind.Column) throw new ArgumentException($"{o} is a {(line.Kind == LineKind.Column ? "column" : "frame from the story below")}; the Modeler keeps it running upward.");
-        if (m.LineLoads.Any(l => l.Object == o.Label && l.Story == o.Story && !(E2k.E2kText.Unquote(E2k.E2kText.Value(l.Tokens, "TYPE") ?? "") is var t && (t.Equals("UNIFF", StringComparison.OrdinalIgnoreCase) || (pointForcesStay && t.Equals("POINTF", StringComparison.OrdinalIgnoreCase)) || t.Equals("TEMPERATURE", StringComparison.OrdinalIgnoreCase) || t.Equals("TEMP", StringComparison.OrdinalIgnoreCase)))))
-            throw new ArgumentException($"{o} has a load at a place along it: take it off first, or reverse it in the program.");
+        // The load's TYPE that is not kept as it is names the refusal (run copy 2026-12-17: B412's UNIFM, a uniform
+        // moment about axis 1, which turns round with the frame; no save shows what ETABS does with it).
+        var held = m.LineLoads.Where(l => l.Object == o.Label && l.Story == o.Story).Select(l => E2k.E2kText.Unquote(E2k.E2kText.Value(l.Tokens, "TYPE") ?? ""))
+            .FirstOrDefault(t => !(t.Equals("UNIFF", StringComparison.OrdinalIgnoreCase) || (pointForcesStay && t.Equals("POINTF", StringComparison.OrdinalIgnoreCase)) || t.Equals("TEMPERATURE", StringComparison.OrdinalIgnoreCase) || t.Equals("TEMP", StringComparison.OrdinalIgnoreCase)));
+        if (held is not null)
+            throw new ArgumentException($"{o} has a load ({held}) that no save shows reversed: take it off first, or reverse it in the program.");
         var assign = m.LineAssigns.First(a => a.Label == o.Label && a.Story == o.Story);
         var hinges = PropertyDefs.HingesOf(m, o.Label, o.Story).Select(h => h with { At = 1 - h.At }).ToList();
         var shared = m.LineAssigns.Count(a => a.Label == o.Label) > 1;
