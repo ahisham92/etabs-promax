@@ -116,7 +116,20 @@ public static partial class SdbSave
                 f[field] = V(k);
             return f["Area"] > 0 ? f : null;
         }
-        if (V("FilletRadius") > 0) return null;
+        // A symmetric steel I with a fillet: SAP2000's chorded outline (P22g), the shear areas by the shear-flow integral with
+        // the gap named in SdbSave.FilletI.cs (Ahmed 2026-12-17). Field 18 is the fillet radius (P22g's records).
+        if (V("FilletRadius") > 0)
+        {
+            double fd = V("t3"), fb = V("t2"), ftf = V("tf"), ftw = V("tw"), fr = V("FilletRadius");
+            if (code != 1 || (V("t2b") > 0 && V("t2b") != fb) || (V("tfb") > 0 && V("tfb") != ftf)) return null;
+            if (SapFilletIValues(fd, fb, ftf, ftw, fr) is not { } fv || SapFilletShearAreas(fd, fb, ftf, ftw, fr) is not { } fs) return null;
+            f["T3"] = fd; f["T2"] = fb; f["Tf"] = ftf; f["Tw"] = ftw; f["T2b"] = fb; f["Tfb"] = ftf; f["18"] = fr;
+            foreach (var (k, v) in fv) f[k] = v;
+            f["As2"] = fs.As2; f["As3"] = fs.As3;
+            // The principal moments (fields 48 and 49) are I33 and I22 on a symmetric I (P22g).
+            f["48"] = fv["I33"]; f["49"] = fv["I22"];
+            return f;
+        }
         double d = V("t3"), b = V("t2"), tf = V("tf"), tw = V("tw"), bb = V("t2b") > 0 ? V("t2b") : b, tfb = V("tfb") > 0 ? V("tfb") : tf;
         if (code is 2 or 3 or 4) return OpenShapeFields(code, d, b, tf, tw);
         var word = code switch { 1 => "I/Wide Flange", 6 => "Box/Tube", _ => "Pipe" };
@@ -843,7 +856,19 @@ public static partial class SdbSave
                 var r = newSections[i];
                 if (oldShapes.ContainsKey(S(r, "SectionName")) || !S(r, "Shape").Equals("I/Wide Flange", StringComparison.OrdinalIgnoreCase) || S(r, "FromFile") is "Yes" or "YES") continue;
                 double V(string k) => S(r, k).Length > 0 ? D(r, k) : 0;
-                if (V("FilletRadius") > 0 || V("t3") <= 0) continue;
+                if (V("t3") <= 0) continue;
+                // A fillet I's properties are SAP2000's outline values (SdbSave.FilletI.cs), the row's own are not kept.
+                if (V("FilletRadius") > 0)
+                {
+                    if (ShapedFields(1, r) is not { } ff) continue;
+                    var fillet = new Dictionary<string, string>(r, StringComparer.OrdinalIgnoreCase);
+                    foreach (var (k, field) in new[] { ("Area", "Area"), ("TorsConst", "J"), ("I33", "I33"), ("I22", "I22"), ("AS2", "As2"), ("AS3", "As3"), ("S33Top", "S33Top"), ("S33Bot", "S33Bot"),
+                        ("S22Left", "S22Left"), ("S22Right", "S22Right"), ("Z33", "Z33"), ("Z22", "Z22"), ("R33", "R33"), ("R22", "R22"), ("Cw", "Cw") }) fillet[k] = N(ff[field]);
+                    foreach (var k in new[] { "CGOffset2", "CGOffset3", "EccV2", "EccV3" }) fillet.TryAdd(k, "0");
+                    fillet.TryAdd("FromFile", "No");
+                    newSections[i] = fillet;
+                    continue;
+                }
                 var (b, tf) = (V("t2"), V("tf"));
                 var row = new Dictionary<string, string>(r, StringComparer.OrdinalIgnoreCase) { ["TorsConst"] = N(SdbEdits.SapITorsion(V("t3"), b, tf, V("tw"), V("t2b") > 0 ? V("t2b") : b, V("tfb") > 0 ? V("tfb") : tf)) };
                 // A doubly symmetric I's I22, Z22, Z33 and S22 are SAP2000's own arithmetic too (last digits, the template
