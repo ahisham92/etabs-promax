@@ -21,7 +21,7 @@ static class SafeHiddenTests
     }
 
     static JsonObject Run(OfflineEtabs link, string tool, string json) =>
-        (JsonObject)DefineTools.All.Concat(PropertyTools.All).Concat(HandTools.All).Concat(CaseTools.All).Single(x => x.Name == tool)
+        (JsonObject)DefineTools.All.Concat(PropertyTools.All).Concat(HandTools.All).Concat(CaseTools.All).Concat(StructureTools.All).Single(x => x.Name == tool)
             .Invoke(JsonDocument.Parse(json).RootElement, link);
 
     static void Refused(OfflineEtabs link, string tool, string json, string says)
@@ -81,6 +81,26 @@ static class SafeHiddenTests
             var m3 = EtabsHingeRoundTrip.All().First(h => h.Table == "Hinge Definitions - Moment M3");
             Run(etabs, "define_table_rows", new JsonObject { ["table"] = m3.Table, ["name"] = "H1", ["rows"] = new JsonArray(m3.Rows.Select(r => (JsonNode)new JsonObject(r.Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)kv.Value)))).ToArray()) }.ToJsonString());
             Check(etabs.Model.DefinitionTables?.GetValueOrDefault("Hinge Definitions - Moment M3")?.Exists(r => r["Name"] == "H1") == true, "ETABS keeps hinge rows");
+        });
+
+        yield return ("SAFE hidden: diaphragms, story splice and colour, and SAP2000's numbered link forms are refused on SAFE, kept elsewhere (Ahmed 2026-12-17)", () =>
+        {
+            foreach (var tool in new[] { "define_diaphragm", "assign_diaphragm_data" })
+            {
+                Check(!ToolPrograms.Has("safe", tool), "SAFE has no " + tool);
+                Check(ToolPrograms.Has("etabs", tool) && ToolPrograms.Has("sap2000", tool), "ETABS and SAP2000 keep " + tool);
+            }
+            Refused(Model("safe"), "define_diaphragm", """{"name":"CPM-D1","semi_rigid":false}""", "SAFE has no diaphragms");
+            foreach (var path in new[] { "stories[].splice", "stories[].splice_height", "stories[].color" })
+                Check(!ToolPrograms.HasOption("safe", "define_stories", path) && ToolPrograms.HasOption("etabs", "define_stories", path), "only ETABS has " + path);
+            foreach (var t in new[] { "Link Property Definitions 07 - Damper - Exponential", "Link Property Definitions 10 - Rubber Isolator" })
+            {
+                Check(ToolPrograms.SafeTableRefusal("safe", t)?.StartsWith("SAFE has no nonlinear link") == true, "SAFE refuses " + t);
+                Check(ToolPrograms.SafeTableRefusal("sap2000", t) is null, "SAP2000 takes " + t);
+            }
+            Refused(Model("safe"), "define_table_rows", """{"table":"Link Property Definitions 01 - General","name":"CPM-SLDMP","rows":[{"LinkType":"Damper - Exponential","Mass":"0"}]}""", "SAFE has no nonlinear link");
+            foreach (var t in new[] { "Link Property Definitions 01 - General", "Link Property Definitions 02 - Linear" })
+                Check(ToolPrograms.SafeTableRefusal("safe", t) is null, "SAFE keeps " + t);
         });
     }
 }

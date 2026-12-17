@@ -709,6 +709,12 @@ public sealed partial class EdbEdits
     /// are set from the corners themselves.</summary>
     static readonly int[] ManyCornerFields = [SCurves, 57, 62, 105, 108, 110];
 
+    /// <summary>The same per-corner fields in SAFE 20.1's Shell@28: the leg materials, the joint offsets and the edge
+    /// releases sit at 112, 115 and 117 there. SAFE 23.01's floors of 5 to 49 corners (pc-captures/safe-samples, Shell@29
+    /// with the same records at 104, 107 and 109) hold one entry per corner in each, with field 21 four entries and the
+    /// polar moment as FanPolar works it (2026-12-17).</summary>
+    static readonly int[] Safe20ManyCornerFields = [SCurves, 57, 62, 112, 115, 117];
+
     /// <summary>The polar moment of an area of five or more corners about its centroid, as ETABS 23.2 works it (R38, and
     /// the run copy's floors of 6 and 19 corners, to the last bit): a fan of triangles from the first corner, in the plan's
     /// own coordinates, each triangle's own polar moment moved to the origin, then moved to the area's centroid.</summary>
@@ -826,7 +832,7 @@ public sealed partial class EdbEdits
         if (many)
         {
             f[SNumPoints].Number = n;
-            foreach (var k in ManyCornerFields)
+            foreach (var k in shell.Format == Safe20Shell ? Safe20ManyCornerFields : ManyCornerFields)
                 if (f[k].Items is { Count: 4 }) PerCorner(f[k], n);
                 else if (f[k].Items is not null) throw NoTemplate($"a floor's per-corner field {k}");
         }
@@ -862,7 +868,9 @@ public sealed partial class EdbEdits
         if (noSection) NoSectionFloor(shell, template);
         // A bay taken back keeps its own selection (R38: 0).
         if (restoredBay is not null) bay.Field("Selected")!.Number = wasSelected;
-        if (many) f[57].Items = null; // none on the new floor of 12 corners (R38), as on a new floor of four
+        // None on the new floor of 12 corners (R38), as on a new floor of four; SAFE's floors keep one entry a corner there
+        // (SAFE 20.1's own four-corner floors and SAFE 23.01's floors of 5 to 49 corners).
+        if (many && shell.Format != Safe20Shell) f[57].Items = null;
         // A corner whose area this save deleted, drawn on again: field 20's flag 1 goes to 0 and flags 2 to 9 to 1 (R38:
         // F57's eight corners still in use by other objects). Other corners keep their flags, so that a floor added and
         // deleted again gives back the same file (series 2).
