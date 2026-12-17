@@ -243,11 +243,12 @@ public sealed partial class SdbEdits
         var (ux, uy) = ((x1 - x0) / chord, (y1 - y0) / chord);
         var low = a * Math.Cosh(chord / (2 * a));
         var pts = new (double X, double Y, double Z)[pieces + 1];
+        var shape = projected != 0 ? ProjectedCurve(l0, chord, w + added, projected, pieces) : null;
         for (var k = 0; k <= pieces; k++)
         {
             var t = l0 * k / pieces - l0 / 2;
-            var along = k == 0 ? 0 : k == pieces ? chord : chord / 2 + a * Math.Asinh(t / a);
-            var down = k == 0 || k == pieces ? 0 : low - a * Math.Sqrt(1 + t / a * (t / a));
+            var along = k == 0 ? 0 : k == pieces ? chord : shape?[k].Along ?? chord / 2 + a * Math.Asinh(t / a);
+            var down = k == 0 || k == pieces ? 0 : shape?[k].Down ?? low - a * Math.Sqrt(1 + t / a * (t / a));
             pts[k] = (x0 + ux * along, y0 + uy * along, z0 - down);
             var q = points[k].Items!;
             SetDouble(q[0], pts[k].X); SetDouble(q[1], pts[k].Y); SetDouble(q[2], pts[k].Z);
@@ -263,13 +264,50 @@ public sealed partial class SdbEdits
         SetDouble(f[FLength], total);
     }
 
+    /// <summary>The curve of a level cable with a projected load (P22f CPM-CAB3, CPM-CAB4): the inextensible cable of the
+    /// undeformed length l0 between its ends, its own and added weight w per length along it and the projected load p per
+    /// length along the chord, at equal lengths along it: H constant, V(s) = V0 - w s - p x(s), x' = H / T, z' = V / T,
+    /// V0 = (w l0 + p chord) / 2, H such that it ends at the chord. Along and down from the I end at each piece end.</summary>
+    static (double Along, double Down)[] ProjectedCurve(double l0, double chord, double w, double p, int pieces)
+    {
+        const int Steps = 400;
+        (double Along, double Down)[] Walk(double h)
+        {
+            var v0 = (w * l0 + p * chord) / 2;
+            var ds = l0 / pieces / Steps;
+            var outp = new (double, double)[pieces + 1];
+            double x = 0, z = 0, s = 0;
+            (double, double) F(double ss, double xx) { var v = v0 - w * ss - p * xx; var t = Math.Sqrt(h * h + v * v); return (h / t, v / t); }
+            for (var k = 0; k < pieces; k++)
+            {
+                for (var n = 0; n < Steps; n++)
+                {
+                    var (ax, az) = F(s, x);
+                    var (bx, bz) = F(s + ds / 2, x + ds / 2 * ax);
+                    var (cx, cz) = F(s + ds / 2, x + ds / 2 * bx);
+                    var (dx, dz) = F(s + ds, x + ds * cx);
+                    x += ds / 6 * (ax + 2 * bx + 2 * cx + dx);
+                    z += ds / 6 * (az + 2 * bz + 2 * cz + dz);
+                    s += ds;
+                }
+                outp[k + 1] = (x, z);
+            }
+            return outp;
+        }
+        double lo = 1e-9, hi = 1e9;
+        for (var k = 0; k < 200 && hi - lo > 1e-15 * hi; k++) { var m = Math.Sqrt(lo * hi); if (Walk(m)[pieces].Along < chord) lo = m; else hi = m; }
+        return Walk(Math.Sqrt(lo * hi));
+    }
+
     /// <summary>Sets the shape of a cable already in the model, as CableObj.SetCableData does: the same record fields AddCable
     /// writes for a new one (C02, C03), with its segments, added weight and projected load (P15i, P22e, P22f).</summary>
     public void SetCableShape(string name, string cableType, double value, int segments = 1, double added = 0, double projected = 0)
     {
         if (segments < 1) throw new ArgumentException("A cable has at least one segment.");
-        // Projected load (P22f CPM-CAB3, CPM-CAB4): tensions within 2e-8 of SAP2000's; the curve points are the catenary
-        // below, up to about 3e-5 m off SAP2000's (Ahmed 2026-12-17: write it with the gap noted).
+        // Projected load (P22f CPM-CAB3, CPM-CAB4): tensions within 2e-8 of SAP2000's; the curve points are the cable
+        // under its weight per length plus the projected load per chord length (ProjectedCurve), within 2e-6 m of
+        // SAP2000's (5e-7 at p 0.05, 1.9e-6 at p 0.3; the uniform catenary was 3e-5 off). SAP2000's exact rule for the
+        // rest is not learnt yet.
         Unlocked();
         if (!CableTypeCodes.TryGetValue(cableType, out var code)) throw Refused($"a cable of type {cableType}: no save shows its code yet");
         var c = Find(List("Frames"), FName, name, "cable", "S_LINEOBJECTS", 4);

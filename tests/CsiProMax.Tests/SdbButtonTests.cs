@@ -81,6 +81,16 @@ static class SdbButtonTests
         var (x, y) = (pt.X, pt.Y);
         var z = m.Stories[0].Elevation + m.Stories.Skip(1).Sum(q => q.Height);
         string P(double a, double b, double c) => $"[{N(a)},{N(b)},{N(c)}]";
+        // SAP2000 26.3's Edit > Replicate (Radial about a line Parallel to Z, Mirror about a plane Parallel to Z) and Edit >
+        // Edit Lines > Divide Frames (Break at Intersections) as its forms send them (pictured 2026-12-17, Edit/*.jpg).
+        var rb = m.LineAssigns.FirstOrDefault(q => q.Section is not null && m.Lines.FirstOrDefault(l => l.Label == q.Label) is { } ln && ln.Kind != CsiProMax.Model.LineKind.Column) ?? m.LineAssigns.First(q => q.Section is not null);
+        var rbName = $"\"{rb.Label}@{rb.Story}\"";
+        yield return ("Edit > Replicate Radial (Parallel to Z) and Mirror (Parallel to Z) of a frame", [
+            ("replicate_objects", $$"""{"objects":[{{rbName}}],"mode":"radial","cx":{{N(pt.X)}},"cy":{{N(pt.Y)}},"angle":90,"number":1}"""),
+            ("replicate_objects", $$"""{"objects":[{{rbName}}],"mode":"mirror","x1":{{N(pt.X)}},"y1":{{N(pt.Y)}},"x2":{{N(pt.X)}},"y2":{{N(pt.Y + 1)}}}""")]);
+        if (m.Lines.FirstOrDefault(l => l.Label == rb.Label) is { } rl && m.Points.FirstOrDefault(q => q.Name == rl.PointI) is { } ra && m.Points.FirstOrDefault(q => q.Name == rl.PointJ) is { } re)
+            yield return ("Edit > Edit Lines > Divide Frames, broken at a point between its ends", [
+                ("divide_frames", $$"""{"objects":[{{rbName}}],"points":[[{{N((ra.X + re.X) / 2)}},{{N((ra.Y + re.Y) / 2)}}]]}""")]);
         yield return ("a dimension line drawn, then deleted", [
             ("add_dimension_lines", $$"""{"lines":[[{{N(x)}},{{N(y)}},{{N(x + 3)}},{{N(y)}}]]}"""),
             ("delete_dimension_lines", """{"numbers":[1]}""")]);
