@@ -297,7 +297,7 @@ static class SapOtherObjectsTests
             Check(Rows(S2kWriter.Write(link.Model).Text, "CABLE PROPERTY MODIFIERS").Count == 0, "the modifiers came off");
         });
 
-        yield return ("sap2000 Assign > Solid: Switch Faces 1 and 3 turns the corners as SAP2000 did (P22c), twice gives them back; moved springs keep their face, unmoved ones go 1 to 3 (P22d); other faces and wrong tables are refused", () =>
+        yield return ("sap2000 Assign > Solid: Switch Faces 1 and 3 turns the corners as SAP2000 did (P22c), twice gives them back; moved springs keep their face, unmoved ones go 1 to 3 (P22d); faces 5 and 6, 1 and 2 as P24b; wrong tables are refused", () =>
         {
             var m = S2kReader.Read(WithOthers(), "Others").Model;
             var link = new OfflineEtabs(m);
@@ -311,8 +311,15 @@ static class SapOtherObjectsTests
             Check(SapOtherObjects.JointsOf("solid", SapOtherObjects.Kept(link.Model, "CONNECTIVITY - SOLID")[0]).SequenceEqual(before), "switching twice gives the corners back");
             Run(link, "switch_solid_faces", new { objects = new[] { "S1" }, face = 3, with = 1, move = false });
             Check(SapOtherObjects.Kept(link.Model, "Solid Spring Assignments")[0]["Face"] == "3", "a spring not moved goes from face 1 to face 3 (P22d)");
-            try { Run(link, "switch_solid_faces", new { objects = new[] { "S1" }, face = 1, with = 2 }); throw new Exception("faces 1 and 2 were taken"); }
-            catch (ToolInputException ex) { Check(ex.Message.Contains("not done yet", StringComparison.Ordinal), ex.Message); }
+            // P24b (2026-12-17): faces 5 and 6 of CPM-F56 gave corners 7 8 5 6 3 4 1 2; twice gives them back. A spring not
+            // moved, on face 3, stays on its corners, which faces 5 and 6 make face 1 (and 1 and 2 then face 2).
+            var three = SapOtherObjects.JointsOf("solid", SapOtherObjects.Kept(link.Model, "CONNECTIVITY - SOLID")[0]);
+            Run(link, "switch_solid_faces", new { objects = new[] { "S1" }, face = 5, with = 6 });
+            Check(SapOtherObjects.JointsOf("solid", SapOtherObjects.Kept(link.Model, "CONNECTIVITY - SOLID")[0]).SequenceEqual(new[] { 6, 7, 4, 5, 2, 3, 0, 1 }.Select(i => three[i])), "faces 5 and 6 turn the corners as P24b's CPM-F56");
+            Run(link, "switch_solid_faces", new { objects = new[] { "S1" }, face = 6, with = 5, move = false });
+            Check(SapOtherObjects.Kept(link.Model, "Solid Spring Assignments")[0]["Face"] == "1", "faces 5 and 6 not moved take face 3 to face 1");
+            Run(link, "switch_solid_faces", new { objects = new[] { "S1" }, face = 1, with = 2, move = false });
+            Check(SapOtherObjects.Kept(link.Model, "Solid Spring Assignments")[0]["Face"] == "2", "faces 1 and 2 not moved take face 1 to face 2 (P24b's CPM-F12)");
             foreach (var (args, says) in new (object, string)[]
             {
                 (new { kind = "solid", objects = new[] { "S1" }, tables = new Dictionary<string, object> { ["Cable Section Assignments"] = new[] { new { CableSect = "X" } } } }, "not one of SAP2000's solid"),

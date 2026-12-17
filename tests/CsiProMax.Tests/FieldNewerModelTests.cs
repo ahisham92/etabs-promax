@@ -75,6 +75,29 @@ static class FieldNewerModelTests
             Check(why.Contains("marks all 1 result tables it lists empty", StringComparison.Ordinal), why);
             Check(SkipAudit.Allowed(SkipAudit.Of(why)), "a reason the report allows: " + why);
         });
+
+        // The same report: in each of the four, the first Engine run read Base Reactions and the frame forces, and the run
+        // with the carried rows brought back only preferences (SAP2000 24 held no result table after it). The first run's
+        // results are compared, and the carried run's loss is its own failure, not "no result table to compare".
+        yield return ("field test: when the run with the carried rows brings back no result table, the first run's are compared and the loss is named", () =>
+        {
+            static System.Text.Json.Nodes.JsonObject Pack(params string[] tables) => new()
+            {
+                ["tables"] = new System.Text.Json.Nodes.JsonObject(tables.Select(t => new KeyValuePair<string, System.Text.Json.Nodes.JsonNode?>(t,
+                    new System.Text.Json.Nodes.JsonObject { ["fields"] = new System.Text.Json.Nodes.JsonArray("Joint", "U1"), ["rows"] = new System.Text.Json.Nodes.JsonArray(new System.Text.Json.Nodes.JsonArray("1", "0.5")) }))),
+            };
+            var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            string[] keys = ["Base Reactions", "Joint Displacements"];
+            var first = Pack("Base Reactions", "Joint Displacements", "Preferences - Steel Design - AISC 360-10");
+            var (t, lost) = RealModelField.ResultsToCompare(keys, names, first, Pack("Function - Plot Functions", "Preferences - Steel Design - AISC 360-10"));
+            Check(t.ContainsKey("Base Reactions") && lost is not null && lost.Contains("brought 2", StringComparison.Ordinal) && lost.Contains("Function - Plot Functions", StringComparison.Ordinal), "first run's, loss named: " + lost);
+            var (t2, lost2) = RealModelField.ResultsToCompare(keys, names, first, Pack("Base Reactions"));
+            Check(lost2 is null && t2.ContainsKey("Base Reactions") && !t2.ContainsKey("Joint Displacements"), "the carried run's own when it has any");
+            var (t3, lost3) = RealModelField.ResultsToCompare(keys, names, first, null);
+            Check(lost3 is null && t3.Count == 3, "no carried run: the first");
+            var (_, lost4) = RealModelField.ResultsToCompare(keys, names, Pack("Preferences - Dimensional"), Pack("Preferences - Dimensional"));
+            Check(lost4 is null, "neither run had one: no loss to name");
+        });
     }
 
     /// <summary>A program window that is gone: every call throws, as a closed window's link does.</summary>

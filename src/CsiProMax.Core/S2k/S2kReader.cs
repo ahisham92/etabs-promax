@@ -328,6 +328,14 @@ public static partial class S2kReader
             m.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase);
             m.DefinitionTables[full] = rows;
         }
+        // SAP2000's named frame releases (Define > Named Property Sets > Frame Releases), by SAP2000's own fields.
+        if (t.Keys.FirstOrDefault(k => !known.Contains(k) && k.Equals(DefineTables.FrameReleases, StringComparison.OrdinalIgnoreCase)) is { } relName)
+        {
+            known.Add(relName);
+            var rows = t[relName].Select(r => r.Where(kv => DefineTables.SapFrameReleaseFields.Contains(kv.Key, StringComparer.OrdinalIgnoreCase) && kv.Value.Length > 0)
+                .ToDictionary(kv => DefineTables.SapFrameReleaseFields.First(f => f.Equals(kv.Key, StringComparison.OrdinalIgnoreCase)), kv => kv.Value, StringComparer.Ordinal)).Where(r => r.Count > 0).ToList();
+            if (rows.Count > 0) { m.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase); m.DefinitionTables[DefineTables.FrameReleases] = rows; }
+        }
         // SAP2000's preference and analysis option tables go into the Modeler's forms of them (ProgramForms), as the file has them.
         foreach (var name in t.Keys.Where(k => !known.Contains(k) && ProgramForms.HasForm(ProgramOptions.Sap2000, k)).ToList())
         {

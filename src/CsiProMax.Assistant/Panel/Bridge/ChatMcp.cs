@@ -96,9 +96,11 @@ internal static class ChatMcp
         return server;
     }
 
-    /// <summary>The tools of the list that the program <paramref name="target"/> has (ToolPrograms).</summary>
+    /// <summary>The tools of the list that the program <paramref name="target"/> has, each with its options there (ToolPrograms).</summary>
     internal static IEnumerable<ConnectorTools.Def> Shown(IEnumerable<ConnectorTools.Def> tools, string target) =>
-        tools.Where(t => CsiProMax.Assistant.Tools.ToolPrograms.Has(target, t.Name));
+        tools.Where(t => CsiProMax.Assistant.Tools.ToolPrograms.Has(target, t.Name))
+            // and of each, only the options that program has (ToolPrograms.Schema, Ahmed 2026-12-17).
+            .Select(t => t with { InputSchema = CsiProMax.Assistant.Tools.ToolPrograms.Schema(t.Name, t.InputSchema, target) });
 
     /// <summary>The session's way to the ETABS windows: it keeps which window and model Claude works on, as a connector does.</summary>
     private static ETABSTargets Targets(McpSession session, BridgeServer bridge)

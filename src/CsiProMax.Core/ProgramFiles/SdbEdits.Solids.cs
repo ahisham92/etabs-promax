@@ -175,8 +175,9 @@ public sealed partial class SdbEdits
 
     /// <summary>A solid's corners given in another order, as Assign > Solid > Switch Faces leaves them (P22c and P22d,
     /// pc-captures/sap-forms/P22, SAP2000 26.3, 2026-12-17: faces 1 and 3 of CPM-S1 switched, its joints 7293 to 7300
-    /// became 7296 7295 7294 7293 7300 7299 7298 7297; only the joint list changed). The joints' volumes and the centre
-    /// are worked out again for the new order. Other joints than the solid's own are refused: no save showed that.</summary>
+    /// became 7296 7295 7294 7293 7300 7299 7298 7297; only the joint list changed). P24b (2026-12-17, all 15 face pairs)
+    /// shows the joints' volume weights and the centre kept byte for byte as they were, in their old places, so they are
+    /// not touched. Other joints than the solid's own are refused: no save showed that.</summary>
     public void SetSolidJoints(string solid, IReadOnlyList<string> joints)
     {
         Unlocked();
@@ -188,9 +189,9 @@ public sealed partial class SdbEdits
         var had = (s.Field("Joints")!.Items ?? throw NoTemplate("a solid's joints")).Select(j => j.Number).Order().ToList();
         if (!places.Order().SequenceEqual(had)) throw Refused($"solid {solid} moved onto other joints; only its own corners in another order (Switch Faces) was in the saves");
         SetIntList(s.Field("Joints")!, places);
-        var (volumes, centre) = SolidGeometry(corners.Select(c => new[] { c.Items![JX].Double, c.Items[JY].Double, c.Items[JZ].Double }).ToArray());
-        SetDoubles(s.Field("Weights")!, volumes);
-        SetDoubles(s.Field("Centre")!, centre);
+        // P24b (2026-12-17): after Switch Faces SAP2000 saves the first entry of the solid's last flag list as 0 (1 on a
+        // solid just made by the API or a table, as in P24a).
+        if (s.Items![16].Items is { Count: > 0 } flags && flags[0].Kind is Kind.Int32 or Kind.Int16 or Kind.Byte) flags[0].Number = 0;
     }
 
     /// <summary>P22b's surface spring record byte for byte (pc-captures/sap-forms/P22, SAP2000 26.3, 2026-12-17): solid 1,

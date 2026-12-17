@@ -1,0 +1,77 @@
+/// <summary>
+/// SAP2000 26.3's Define > Load Cases and Load Combinations as pictured on Ahmed's PC on 2026-12-17
+/// (field/reference-forms/sap2000/Define/Load Cases and Load Combinations): the Engine's forms must carry SAP2000's own
+/// titles, groups, buttons and words, and a Moving Load case is reached from Load Cases (the Define menu has no Moving
+/// Load Cases item in SAP2000 26.3).
+/// </summary>
+static class SapCaseFormsTests
+{
+    static string Viewer() => File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+
+    static string Body(string text, string start)
+    {
+        var at = text.IndexOf(start, StringComparison.Ordinal);
+        if (at < 0) throw new Exception("no " + start);
+        var end = text.IndexOf("\nasync function ", at + start.Length, StringComparison.Ordinal);
+        var end2 = text.IndexOf("\nfunction ", at + start.Length, StringComparison.Ordinal);
+        if (end < 0 || (end2 >= 0 && end2 < end)) end = end2;
+        return end < 0 ? text[at..] : text[at..end];
+    }
+
+    static void Has(string body, string where, params string[] words)
+    {
+        var missing = words.Where(w => !body.Contains(w, StringComparison.Ordinal)).ToList();
+        if (missing.Count > 0) throw new Exception(where + " lacks: " + string.Join(" | ", missing));
+    }
+
+    public static IEnumerable<(string, Action)> All()
+    {
+        yield return ("sap forms: Define Load Cases is SAP2000 26.3's list (Click to:, Display Load Cases)", () =>
+        {
+            var v = Viewer();
+            Has(Body(v, "async function hmSapCases()"), "Define Load Cases", "\"Define Load Cases\"", "Load Case Name", "Load Case Type", "Add New Load Case...", "Add Copy of Load Case...",
+                "Modify/Show Load Case...", "Delete Load Case", "Display Load Cases", "Show Load Case Tree...", "define_moving_case", "define_hyperstatic_case");
+            Has(Body(v, "async function hmCases()"), "hmCases", "if (program === \"sap2000\") return hmSapCases();");
+        });
+        yield return ("sap forms: Load Case Data has SAP2000 26.3's type list, groups and words for every type pictured", () =>
+        {
+            var v = Viewer();
+            Has(Body(v, "const sapCaseFams"), "type list", "\"Static\", \"Staged Construction\", \"Multi-step Static\", \"Modal\", \"Response Spectrum\", \"Time History\", \"Moving Load\", \"Buckling\", \"Steady State\", \"Power Spectral Density\", \"Hyperstatic\"");
+            Has(Body(v, "async function hmSapCase("), "Load Case Data", "\"Load Case Data - \"", "Set Def Name", "Notes", "Design...", "Stiffness to Use", "Initial Conditions",
+                "Zero Initial Conditions - Unstressed State", "Zero Initial Conditions - Start from Unstressed State", "Stiffness at End of Nonlinear Case", "Continue from State at End of Nonlinear Case",
+                "Continue from State at End of Modal History", "Loads from the Nonlinear Case are NOT included in the current case", "Loads from this previous case are included in the current case",
+                "Loads Applied", "Load Pattern", "\"Accel\"", "Show Advanced Load Parameters", "Analysis Type", "Linear", "Nonlinear", "Mass Source", "MSSSRC1", "Previous",
+                "Number of Modes", "Maximum Number of Modes", "Minimum Number of Modes", "Type of Modes", "Eigen Vectors", "Ritz Vectors", "Frequency Shift (Center)", "Cutoff Frequency (Radius)",
+                "Convergence Tolerance", "1.000E-09", "Allow Automatic Frequency Shifting",
+                "Modal Combination", "CQC", "SRSS", "Absolute", "GMC", "NRC 10 Percent", "Double Sum", "GMC  f1", "GMC  f2", "Periodic + Rigid Type", "Directional Combination", "CQC3",
+                "Modal Load Case", "Use Modes from this Modal Load Case", "Standard - Acceleration Loading", "Advanced - Displacement Inertia Loading", "Diaphragm Eccentricity", "Eccentricity Ratio", "Override...",
+                "Modal Damping", "Constant at ", "Modify/Show...", "Solution Type", "Modal", "Direct Integration", "Frequency Domain", "\"Direct\"", "History Type", "Transient", "Periodic", "Consider Collapse",
+                "Time Step Data", "Number of Output Time Steps", "Output Time Step Size", "Use Modes from Case", "All Modal Loads Applied Use Modes from Case",
+                "Geometric Nonlinearity Parameters", "P-Delta plus Large Displacements", "Load Application", "Full Load", "Results Saved", "Final State Only", "Nonlinear Parameters", "Default",
+                "Time Integration", "Hilber-Hughes-Taylor", "Number of Buckling Modes", "Eigenvalue Convergence Tolerance", "Frequency Step Data", "First Frequency", "Last Frequency", "Number of Increments",
+                "Set Additional Frequencies", "Hysteretic Damping", "Base Case", "Linear Case Name", "Reactions from this linear case are applied as loads to an unsupported structure for hyperstatic analysis.",
+                "Stage Definition", "Duration (Days)", "Provide Output", "Output Label", "User Comments", "Expand Stage Definition", "Data For Stage", "Operation", "Object Type", "Object Name", "Age At Add",
+                "Add Structure", "Expand Stage Data", "End of Final Stage Only", "Material Properties Are Time Dependent", "Staged Construction Staged Construction", "Linear Multi-step Static", "Steady-State",
+                "Paths, Vehicles and Vehicle Classes must first be defined in order for you to define a Moving Load Load Case.  Currently there are no Paths defined.", "Do you want to define Paths now?",
+                "hmExtras(\"lanes\")", "hmExtras(\"mcases\", {name: null, after})", "define_load_case", "define_hyperstatic_case");
+        });
+        yield return ("sap forms: the Define menu has no Moving Load Cases item, so Load Cases is the way to a moving case", () =>
+        {
+            var v = Viewer();
+            var menu = Body(v, "function hmDefineMenu()");
+            var sap = menu[menu.IndexOf("if (program === \"sap2000\") return", StringComparison.Ordinal)..menu.IndexOf("if (program === \"safe\") return", StringComparison.Ordinal)];
+            if (sap.Contains("\"Moving Load Cases...\"", StringComparison.Ordinal)) throw new Exception("SAP2000's Define menu still has Moving Load Cases");
+            Has(Body(v, "async function hmExtras(what, direct)"), "hmExtras", "if (direct) return k.form(direct.name ? find(direct.name) : null, direct.after || again);");
+        });
+        yield return ("sap forms: Define Load Combinations, Load Combination Data and Convert Combos to Nonlinear Cases are SAP2000 26.3's", () =>
+        {
+            var v = Viewer();
+            Has(Body(v, "async function hmCombos()"), "Define Load Combinations", "\"Define Load Combinations\"", "Add New Combo...", "Add Copy of Combo...", "Modify/Show Combo...", "Delete Combo",
+                "Add Default Design Combos...", "Convert Combos to Nonlinear Cases...");
+            Has(Body(v, "function hmSapConvertCombos("), "Select Combos", "\"Select Combos to Convert to Nonlinear Cases\"", "<legend>Select</legend>", "Clear All", "convert_combo_to_nonlinear");
+            Has(Body(v, "async function hmCombo("), "Load Combination Data", "Load Combination Name", "(User-Generated)", "Modify/Show Notes...", "Load Combination Type",
+                "\"Linear Add\", \"Envelope\", \"Absolute Add\", \"SRSS\", \"Range Add\"", "<legend>Options</legend>", "Convert to User Load Combo", "Create Nonlinear Load Case from Load Combo",
+                "Define Combination of Load Case Results", "<th>Load Case Name</th><th>Load Case Type</th><th>Mode</th><th>Scale Factor</th>", "\"COMB\"", "{notes}");
+        });
+    }
+}

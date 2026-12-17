@@ -322,7 +322,13 @@ public static class RealModelField
             });
         ctx.Step(title + "the Engine's analysis and design results match the program's own run of your model", () =>
         {
-            var fromPack = FromPack(carriedPack ?? pack);
+            // The run with the carried rows is the one every later run makes, so its results are compared. When it brought
+            // back none of the program's result tables and the first run did, the first run's are compared and the loss is
+            // a failure of its own: SAP2000 24 held no result table after each run with the carried rows (its results
+            // check: "0 result and design tables with data"), while the first run of the same four Verification models
+            // read Base Reactions, Joint Displacements and the frame forces; the report said only "no result table to
+            // compare" (Ehab's SAP2000 24 field test, issue #802, 2026-12-15).
+            var (fromPack, carriedLost) = ResultsToCompare(a.Results.Keys, a.Names, pack, carriedPack);
             // The pack names its tables by the program's table name, this run's own by its key: matched by either.
             var b = MatchResults(a.Results.Keys, a.Names, fromPack);
             // No result table of the program's own run of the model: there was never anything to compare the Engine's with,
@@ -338,8 +344,27 @@ public static class RealModelField
             File.WriteAllLines(Path.Combine(folder, "result differences.txt"), (off.Count > 0 ? off : ["none"]).Concat(missing.Select(m => m + ": not brought back by the Engine")));
             FieldContext.Expect(missing.Count == 0, "the Engine brought back none of: " + string.Join(", ", missing.Take(20)));
             FieldContext.Expect(off.Count == 0, $"{off.Count} difference(s): " + string.Join(" | ", off.Take(25)));
+            FieldContext.Expect(carriedLost is null, carriedLost!);
             return $"{shared.Count} result and design tables, {shared.Sum(k => a.Results[k].Rows.Count):N0} rows, all the same";
         });
+    }
+
+    /// <summary>
+    /// The Engine's result tables to compare with the program's own run: those of the run with the carried rows, or the
+    /// first run's when that one brought back none of the program's result tables and the first run did, with the loss
+    /// named (null when there was none).
+    /// </summary>
+    internal static (Dictionary<string, TableData> Tables, string? CarriedLost) ResultsToCompare(IEnumerable<string> keys, IReadOnlyDictionary<string, string> names, JsonObject first, JsonObject? carried)
+    {
+        var wanted = keys.ToList();
+        var fromFirst = FromPack(first);
+        if (carried is null) return (fromFirst, null);
+        var fromCarried = FromPack(carried);
+        var inCarried = MatchResults(wanted, names, fromCarried).Keys.Count(k => wanted.Contains(k, StringComparer.OrdinalIgnoreCase));
+        var firstMatched = MatchResults(wanted, names, fromFirst).Keys.Where(k => wanted.Contains(k, StringComparer.OrdinalIgnoreCase)).ToList();
+        if (inCarried > 0 || firstMatched.Count == 0) return (fromCarried, null);
+        return (fromFirst, $"the run with the carried rows brought back no result table, where the first run brought {firstMatched.Count} ({string.Join(", ", firstMatched.Take(8))}): "
+            + $"the program held none after it; that run's tables are {string.Join(", ", fromCarried.Keys.Take(10))}");
     }
 
     /// <summary>The model as text for CSI ProMax: ETABS's own export of it (File > Export > ETABS .e2k, through the
