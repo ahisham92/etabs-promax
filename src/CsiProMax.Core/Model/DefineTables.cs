@@ -55,6 +55,12 @@ public static class DefineTables
         // Define > Coordinate Systems/Grids: the systems other than GLOBAL and their grid lines (GLOBAL's grids are the model's own).
         ["Coordinate Systems"] = ["Name", "Type", "X", "Y", "Z", "AboutZ", "AboutY", "AboutX"],
         ["Grid Lines"] = ["CoordSys", "AxisDir", "GridID", "XRYZCoord", "TAngle", "LineType", "LineColor", "Visible", "BubbleLoc", "AllVisible", "BubbleSize"],
+        // Define > Named Property Sets > Area Modifiers and Define > Moving Loads > Moving Load Case Results Saved, by
+        // SAP2000 26.3's own table and field names (live-bridge/program-tables/sap26-editable-fields.txt; pictured
+        // Define/Named Property Sets and Define/Moving Loads, Ahmed's PC 2026-12-17). Bridge Response is one row for the
+        // whole model (OneRowTables); its frame forces' Correspond field is named so in SAP2000's own list.
+        ["Area Stiffness Modifier Definitions"] = ["Name", "f11", "f22", "f12", "m11", "m22", "m12", "v13", "v23", "MassMod", "WeightMod"],
+        ["Bridge Response"] = ["Displs", "Reactions", "Frames", "ShellRes", "ShellStr", "PlnAsoStr", "SolidStr", "LinkFD", "DisplsC", "ReactionsC", "Correspond", "ShellResC", "ShellStrC", "PlnAsoStrC", "SolidStrC", "LinkFDC", "SectCut", "CalcMethod", "NegLoadsOK"],
         ["Hinges Def 01 - Overview"] = ["HingeName", "AssignHinge", "DOFType", "Behavior"],
         ["Hinges Def 02 - Noninteracting - Deform Control - General"] = ["HingeName", "AssignHinge", "DOFType", "Symmetric", "BeyondE", "FDType", "UseYldForce", "UseYldDispl", "FDPosForSF", "FDPosDisSF", "FDNegForSF", "FDNegDisSF", "MRPosMoSF", "MRPosRoSF", "MRNegMoSF", "MRNegRoSF", "SSPosStrsSF", "SSPosStnSF", "SSNegStrsSF", "SSNegStnSF", "MCPosMoSF", "MCPosCuSF", "MCNegMoSF", "MCNegCuSF", "LengthType", "SSAbsLen", "SSRelLen", "HysType", "PivotAlpha1", "PivotAlpha2", "PivotBeta1", "PivotBeta2", "PivotEta"],
         ["Hinges Def 03 - Noninteracting - Deform Control - Force-Deform"] = ["HingeName", "AssignHinge", "DOFType", "FDPoint", "Force", "Displ"],
@@ -183,6 +189,19 @@ public static class DefineTables
         foreach (var (t, fields) in EtabsDetailingTables.Tables) etabs[t] = fields;
         return etabs;
     }
+
+    /// <summary>The tables that hold one row for the whole model: a new row takes the old one's place, whatever its first field.</summary>
+    public static readonly IReadOnlySet<string> OneRowTables = new HashSet<string>(["Bridge Response"], StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Define > Named Property Sets > Frame Releases on a SAP2000 model: the table has ETABS's name, but SAP2000
+    /// 26.3's fields (its partial fixity springs are StiffPI ... StiffM3J; sap26-editable-fields.txt). ETABS keeps its own.</summary>
+    public const string FrameReleases = "Frame Release Definitions";
+    public static readonly string[] SapFrameReleaseFields = ["Name", "PI", "V2I", "V3I", "TI", "M2I", "M3I", "PJ", "V2J", "V3J", "TJ", "M2J", "M3J",
+        "StiffPI", "StiffV2I", "StiffV3I", "StiffTI", "StiffM2I", "StiffM3I", "StiffPJ", "StiffV2J", "StiffV3J", "StiffTJ", "StiffM2J", "StiffM3J"];
+
+    /// <summary>A definition table's fields for a program's model: SAP2000's own for its frame releases, else the table's.</summary>
+    public static (string Key, string Label)[] FieldsFor(string target, string table) =>
+        target == ProgramOptions.Sap2000 && table.Equals(FrameReleases, StringComparison.OrdinalIgnoreCase) ? SapFrameReleaseFields.Select(f => (f, f)).ToArray() : Tables[table];
 
     /// <summary>True for a table of SAP2000's own (written to the .s2k as it is), not one of ETABS's.</summary>
     public static bool IsSap(string table) => SapHinges.ContainsKey(table) || SapLoadTables.Has(table);
@@ -338,6 +357,8 @@ public static class DefineTables
         if (SapLoadTables.Full(table) is { } sapLoad) { Set(m, sapLoad, SapLoadTables.Fields[sapLoad].Select(f => (f, f)).ToArray(), name, rows); return; }
         if (!Tables.TryGetValue(table, out var fields)) throw new ArgumentException($"There is no definition table '{table}'. The tables: {string.Join(", ", Tables.Keys)}.");
         var full = Tables.Keys.First(k => k.Equals(table, StringComparison.OrdinalIgnoreCase));
+        fields = FieldsFor(m.Target, full);
+        if (OneRowTables.Contains(full) && m.DefinitionTables?.GetValueOrDefault(full) is { } one) one.Clear();
         // An ETABS Auto Lateral Load code: a pattern has one code, so the rows of its other codes go (no rows: None, all go).
         if (EtabsLoadTables.Code(full) is not null) EtabsLoadTables.ClearCode(m, name, rows.Count > 0 ? full : null);
         Set(m, full, fields, name, rows);

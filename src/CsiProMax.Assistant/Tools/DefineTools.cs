@@ -201,10 +201,10 @@ public static class DefineTools
         var tables = new JsonObject();
         // The shear wall overwrites only for the code the shear wall design has now (each code has its own table).
         var walls = ProgramForms.Designs(m.Target).Any(d => d.Kind == "shear_wall") ? ProgramForms.OverwriteTables(m.Target, "shear_wall", ProgramForms.Code(m, "shear_wall") is { Length: > 0 } wc ? wc : ProgramForms.Codes(m.Target, "shear_wall").FirstOrDefault() ?? "") : [];
-        foreach (var (name, fields) in DefineTables.Tables.Where(t => ProgramOptions.HasDefinitionTable(m.Target, t.Key) && (!ProgramForms.IsWallOverwrite(t.Key) || walls.Contains(t.Key))))
+        foreach (var name in DefineTables.Tables.Keys.Where(t => ProgramOptions.HasDefinitionTable(m.Target, t) && (!ProgramForms.IsWallOverwrite(t) || walls.Contains(t))))
             tables[name] = new JsonObject
             {
-                ["fields"] = new JsonArray(fields.Select(f => (JsonNode)new JsonArray(f.Key, f.Label)).ToArray()),
+                ["fields"] = new JsonArray(DefineTables.FieldsFor(m.Target, name).Select(f => (JsonNode)new JsonArray(f.Key, f.Label)).ToArray()),
                 ["rows"] = new JsonArray((m.DefinitionTables?.GetValueOrDefault(name) ?? []).Select(x => (JsonNode)Obj(x)).ToArray()),
             };
         // SAFE's own definition and option tables (the Engine's SAFE forms): every one SAFE writes, with SAFE's field names

@@ -271,7 +271,7 @@ public static class PropertyTools
             """{"type":"object","required":["what","path","section"],"properties":{"what":{"type":"string","enum":["points","lines"]},"points":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"lines":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"path":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"section":{"type":"string"}}}""",
             Ask.Changes, ExtrudeAlongPath, a => $"Extrude {a.Text("what")} along a path"),
         new("switch_solid_faces",
-            "SAP2000's Assign > Solid > Switch Faces (Modify Solid Faces): faces 1 and 3 of the solids switched as SAP2000 26.3 does it (the corners turn half a turn about the solid's third axis); move (default true) keeps the surface springs' face numbers, false leaves them where they were. Other pairs of faces are not done yet.",
+            "SAP2000's Assign > Solid > Switch Faces (Modify Solid Faces): two faces (1 to 6) of the solids switched as SAP2000 26.3 does it (its corner order for each pair, P24); move (default true) keeps the surface springs' face numbers, false leaves them on the same corners under the face number those corners now make.",
             """{"type":"object","required":["objects","face","with"],"properties":{"objects":{"type":"array","items":{"type":"string"}},"face":{"type":"integer"},"with":{"type":"integer"},"move":{"type":"boolean"}}}""",
             Ask.Changes, SwitchSolidFaces, a => "Switch solid faces"),
         new("assign_joint_data",
@@ -1017,7 +1017,6 @@ public static class PropertyTools
         if (names.FirstOrDefault(n => !have.Contains(n)) is { } missing) throw new ToolInputException($"There is no solid '{missing}' (only a model opened from a SAP2000 file has them).");
         var face = (int)a.Number("face"); var with = (int)a.Number("with");
         if (face is < 1 or > 6 || with is < 1 or > 6) throw new ToolInputException("A solid has faces 1 to 6.");
-        if (face != with && !((face, with) is (1, 3) or (3, 1))) throw new ToolInputException($"Switching faces {face} and {with} is not done yet: only faces 1 and 3 were checked against SAP2000.");
         var move = !a.TryGetProperty("move", out var mv) || mv.ValueKind != JsonValueKind.False;
         return Core(() => link.Edit(m => { SapOtherObjects.SwitchFaces(m, names, face, with, move); return (JsonNode)new JsonObject { ["switched"] = names.Count }; }));
     }
