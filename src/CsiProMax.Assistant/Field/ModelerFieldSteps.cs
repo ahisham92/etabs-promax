@@ -123,7 +123,8 @@ public static class ModelerFieldSteps
                 FieldContext.Expect(a[key] is not null, $"the answer has no '{key}'");
         });
         if (context is null && modeler.Stories().Count == 0) { ctx.Fail("the Modeler's model", "the model could not be started, so the Modeler's other tools were not run"); ctx.Coverage("every Modeler tool was run"); return; }
-        var beamSection = modeler.Frames().First(f => f.Kind == "beam").Section;
+        // A model with no beams (SAFE 20.1's flat-plate example RC-PN, Ehab 2026-12-14) draws its test beams with the column section the steps define.
+        var beamSection = modeler.Frames().FirstOrDefault(f => f.Kind == "beam")?.Section ?? "CPM-C400";
         // The instabilities the model has before the steps (none on a new model).
         var instabilityBefore = (ctx.Call(StabilityTools.Name, "{}")["findings"]?.AsArray() ?? []).Where(f => f!["level"]?.GetValue<string>() == "error").Select(f => f!["message"]!.GetValue<string>()).ToHashSet();
         var cases = modeler.LoadCases();
