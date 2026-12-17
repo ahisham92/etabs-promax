@@ -124,14 +124,21 @@ public sealed partial class EdbEdits
     {
         // ETABS 23.2's own file: as its FS02 save (EdbEdits.CaseKinds.cs).
         if (!IsSafe20) { AddEtabsModalEigenCase(name, maxModes, minModes, preset); return; }
+        if (maxModes < 1 || minModes < 1 || minModes > maxModes) throw Refused($"a Modal - Eigen case of {maxModes} to {minModes} modes");
         var cases = List(LoadsSection, LoadCaseList, "load cases");
         Unique(cases, 0, name, "load case");
         var template = cases.FirstOrDefault(c => Is(c, "LoadCase", 13) && c.Field("Type")!.Number == 6) ?? throw NoTemplate("a Modal - Eigen case");
         var control = template.Items!.FirstOrDefault(v => v.Class == "SolutionControl");
-        if (control?.Items is not { Count: > 1 } modes || modes[0].Number != maxModes || modes[1].Number != minModes)
-            throw Refused($"a Modal - Eigen case of {maxModes} to {minModes} modes; the file's own has {control?.Items?[0].Number} to {control?.Items?[1].Number}");
+        if (control?.Items is not { Count: > 1 })
+            throw Refused($"a Modal - Eigen case of {maxModes} to {minModes} modes; the file's own case has no solution control");
         var loadCase = template.Clone();
         var c = loadCase.Items!;
+        // The modes: items 0 and 1 of the solution control, the maximum and minimum number of modes as SAFE 20.1's own
+        // Modal Case Definitions - Eigen table reads them for the file's case (Max Modes 12, Min Modes 1: the same two
+        // values there), so another count is these two values, the record otherwise as SAFE 20.1 saved it.
+        var modes = loadCase.Items!.First(v => v.Class == "SolutionControl").Items!;
+        modes[0].Number = maxModes;
+        modes[1].Number = minModes;
         SetText(c[0], name);
         SetText(c[1], Guid.NewGuid().ToString("D"));
         // Initial conditions: 0 (NONE) as SAFE 20.1's API case, -1 (PRESET) as the file's own Modal case keeps it.
@@ -180,9 +187,10 @@ public sealed partial class EdbEdits
         }).ToList();
         if (combos[^1].Format == 8)
         {
-            // SAFE 20.1's format 8: only a linear add of load cases is learnt (its own CPM-C1, 2026-12-06), which the
-            // record above already holds; an envelope or a combination of combinations is not.
-            if (loads.Any(l => l.Combo)) throw Refused($"a combination of combinations in {Model.File.Program.Trim()} 20.1's own file");
+            // SAFE 20.1's format 8: its own saves of each type (RespCombo.Add 0 to 3) differ from its linear add (CPM-C1,
+            // 2026-12-06) in the type only. A combination in it is a load of kind 1 (1, place, -1, 1, -1) as both SAFE
+            // 23.01's own files (TEMP, an envelope of 4 combinations, P0155 OF00-B1 061530) and ETABS 23.2's K03/K04 keep it;
+            // no SAFE 20.1 save shows one, so it is derived (Ehab 2026-12-07) and the save reads the file back whole.
             if (type is < LinearAddCombo or > SrssCombo) throw Refused($"a combination of type {type} in {Model.File.Program.Trim()} 20.1's own file");
             f[4].Number = type;
             Changed();

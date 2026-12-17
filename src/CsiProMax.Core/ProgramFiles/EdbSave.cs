@@ -836,7 +836,10 @@ public static partial class EdbSave
     /// <summary>The steps proven on SAFE's own .FDB files (see <see cref="Save"/>).</summary>
     public static bool SafeWrites(string what) => SafeProvenStep.IsMatch(what);
     static readonly System.Text.RegularExpressions.Regex SafeProvenStep = new(
-        @"^(add load pattern |add linear add combination |add envelope combination |add concrete |add frame section |add slab property |add linear static case |add point spring |add area spring )|^joint .+: (pinned|fixed)$|: force in ",
+        @"^(add load pattern |add linear add combination |add envelope combination |add concrete |add frame section |add slab property |add linear static case |add point spring |add area spring )|^joint .+: (pinned|fixed)$|: force in "
+        // Definitions read back whole on SAFE 22.7's own files (s1, s2 of the P0155 project; SAFE every-command test, Ahmed
+        // 2026-12-17): each is ETABS 23.2's own record, of the same class and format these files hold.
+        + @"|^add rebar size |^add (rebar|tendon|steel) |^add tendon section |^delete (load (pattern|case)|material|tendon section|rebar size) |^live load reduction |^load pattern .+: (type|self weight) ",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     /// <summary>The steps written into SAFE 20.1's own .FDB (file format 19.16) as SAFE 20.1 itself saves them (Ehab
