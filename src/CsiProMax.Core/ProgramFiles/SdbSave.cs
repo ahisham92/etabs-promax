@@ -1072,7 +1072,10 @@ public static partial class SdbSave
     // A hyperstatic case names its base case there too (P17a BaseCase=CPM-PT8), and the Engine's scale other than 1 goes
     // in as Scale for the save to refuse by name: dropped, a file with no hyperstatic case lost both (every-option test,
     // define_hyperstatic_case on P01 and D19011, 2026-12-16).
-    static readonly Dictionary<string, string[]> OnlyWhenUsed = new(StringComparer.OrdinalIgnoreCase) { ["MASS SOURCE"] = ["LoadPat", "Multiplier"], ["LOAD CASE DEFINITIONS"] = ["ModalCase", "BaseCase", "Scale"] };
+    // A grid line's label (GridID) is exported only when the line has one (SdbModel; SAP2000 26 sample): D19011's lines have
+    // none, so dropping it wrote the Engine's new levels CPM-UP1 and CPM-UP2 as unlabelled Z lines, read back as Story3 and
+    // Story4 (divide_frames levels on D19011, cloud .SDB option run 2026-12-17).
+    static readonly Dictionary<string, string[]> OnlyWhenUsed = new(StringComparer.OrdinalIgnoreCase) { ["MASS SOURCE"] = ["LoadPat", "Multiplier"], ["LOAD CASE DEFINITIONS"] = ["ModalCase", "BaseCase", "Scale"], ["GRID LINES"] = ["GridID"] };
 
     static bool Yes(Dictionary<string, string> r, string key) => S(r, key).Equals("Yes", StringComparison.OrdinalIgnoreCase);
     static string N(double v) => v.ToString("R", CultureInfo.InvariantCulture);
