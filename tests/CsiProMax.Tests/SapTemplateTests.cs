@@ -315,6 +315,24 @@ static class SapTemplateTests
                 Check(html.Contains(w), "the SAP2000 File menu lacks " + w);
         });
 
+        // SAP2000 26.3's View menu and its Set 3D View and Set 2D View forms (pictured 2026-12-17, View/*.jpg).
+        yield return ("sap2000 forms: the View menu is SAP2000's own, item for item, with its Set 3D View and Set 2D View forms", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            var menu = html[html.IndexOf("function sapViewMenu() {", StringComparison.Ordinal)..html.IndexOf("function sapViewAct(a) {", StringComparison.Ordinal)];
+            var labels = System.Text.RegularExpressions.Regex.Matches(menu, "\\[\"([^\"]+)\", (?:\"|\\[\\[)").Select(m => m.Groups[1].Value).Where(l => !l.StartsWith("Measure ", StringComparison.Ordinal)).ToArray();
+            Check(labels.SequenceEqual(new[] { "Set 3D View...", "Set 2D View...", "Set Limits...", "Set Display Options...", "Rubber Band Zoom", "Restore Full View", "Previous Zoom", "Zoom In One Step", "Zoom Out One Step",
+                "Pan", "Walk", "Measure", "Show Grid", "Show Axes", "Show Selection Only", "Invert View Selection", "Remove Selection From View", "Restore Previous Selection To View", "Show All",
+                "Refresh Window", "Refresh View", "DirectX View Settings" }), "the View menu is not SAP2000's: " + string.Join(" | ", labels));
+            foreach (var w in new[] { "if (program === \"sap2000\") m.View = sapViewMenu();", "[\"Set 3D View...\", \"m:sapV:3d\", \"Ctrl+Shift+F3\"]", "[\"Set 2D View...\", \"m:sapV:2d\", \"Ctrl+Shift+F2\"]", "[\"Pan\", \"t:pan\", \"Shift+F4\"]",
+                "[\"Show Grid\", \"o:grid\", \"Ctrl+D\"]", "[\"Show All\", \"showAll\", \"Ctrl+Shift+A\", !anyHidden]",
+                "dialog(\"Set 3D View\"", "<legend>View Direction Angle</legend>", "<legend>Fast View</legend>", ">3-d</button>", "const sapView3dDefault = [225, 35, 60];", "Reset Form to Default Values", "Reset Form to Current Window Settings",
+                "dialog(\"Set 2D View\"", "Single click on point to set value; window area to zoom", "rb(\"yz\", \"Y-Z plane\")", "rb(\"xz\", \"X-Z plane\")", "rb(\"xy\", \"X-Y plane\")",
+                "<legend>View Direction</legend>", "Front Face", "Back Face", "Large Model Plotted Points Control for this Form", "Plotted Points Ratio", "0 (Minimum:  Recommended)",
+                "The Engine draws the front face only, so the view was not changed." })
+                Check(html.Contains(w, StringComparison.Ordinal), "SAP2000's View forms lack " + w);
+        });
+
         // SAP2000 26.3's Edit menu and its Replicate, Move and Divide Frames forms (pictured 2026-12-17, Edit/*.jpg).
         yield return ("sap2000 forms: the Edit menu is SAP2000's own, item for item, with its Replicate, Move Selected Objects and Divide Selected Frames forms", () =>
         {
