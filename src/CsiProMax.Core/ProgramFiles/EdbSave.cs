@@ -1209,6 +1209,8 @@ public static partial class EdbSave
             var kind = sp.Get("PROPTYPE");
             // A layered slab or wall: from the file's default slab or wall, given its layers (defs-L L10-L12).
             if (Layered(sp)) { LayeredPlan(now, sp, AreaModifiers(sp.Lines), Do, No); continue; }
+            // A composite wall (W01 of FINALSAVES2, EdbSave.CompositeWall.cs).
+            if (CompositeWall(sp)) { CompositeWallPlan(sp, AreaModifiers(sp.Lines), Do, No); continue; }
             // From one of the same kind, material, modelling type and slab type, so the copy's other values are the Engine's.
             // From a property the save keeps (one renamed in the Engine reads as deleted plus added, and is deleted first:
             // define_shell_type was, every-option test 2026-12-15).
