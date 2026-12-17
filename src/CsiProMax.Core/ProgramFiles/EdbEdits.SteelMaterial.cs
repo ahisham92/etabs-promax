@@ -30,7 +30,9 @@ public sealed partial class EdbEdits
         for (var i = 0; i < curves.Count; i++)
         {
             var curve = curves[i];
-            if (!Is(curve, "StressStrainCurve", 7)) throw NoTemplate("a stress-strain curve of format 7");
+            // SAFE 20.1 keeps its curves in format 5, format 7 without its last three fields, as for a new concrete
+            // (EdbEdits.AddConcreteMaterial; SAFE every-command test on Ehab's RC-PN, Ahmed 2026-12-17).
+            if (!Is(curve, "StressStrainCurve", 7) && !(IsSafe20 && Is(curve, "StressStrainCurve", 5))) throw NoTemplate("a stress-strain curve of format 7");
             curve.Items![2].Number = 0;
             curve.Items[3].Items = null;
             curve.Field("Strain")!.Items = null;

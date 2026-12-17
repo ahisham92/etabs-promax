@@ -70,7 +70,8 @@ public static class ProgramOptions
         // SAFE's own definition and option tables, as its forms set them (SafeTables, "SAFE | ...").
         Safe => SafeTables.Has(table),
         // SAP2000's hinges are its own tables ("Hinges Def ..."); the layers and generalized displacements are written into its tables.
-        Sap2000 => DefineTables.IsSap(table) || table.EndsWith("- Layers", StringComparison.OrdinalIgnoreCase) || table.Equals("Generalized Displacement Definitions", StringComparison.OrdinalIgnoreCase),
+        Sap2000 => DefineTables.IsSap(table) || table.EndsWith("- Layers", StringComparison.OrdinalIgnoreCase) || table.Equals("Generalized Displacement Definitions", StringComparison.OrdinalIgnoreCase)
+            || table.Equals(DefineTables.FrameReleases, StringComparison.OrdinalIgnoreCase),
         _ => false,
     };
 }
