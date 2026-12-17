@@ -2288,7 +2288,7 @@ public static partial class SdbSave
             rows.ForEach(x => Handled("CASE - STATIC 1 - LOAD ASSIGNMENTS", x));
             owned.Add(("Case", name));
             var loads = rows.Select(x => (S(x, "LoadName"), D(x, "LoadSF"))).ToList();
-            Do($"add linear static case {name}: {string.Join(", ", loads.Select(l => N(l.Item2) + " " + l.Item1))}", e => e.AddStaticCase(name, loads));
+            Do($"add linear static case {name}: {string.Join(", ", loads.Select(l => N(l.Item2) + " " + l.Item1))}", e => e.AddOwnStaticCase(name, loads));
         }
         // A new moving load case (define_moving_case): SdbEdits.AddMovingCase, as P17c, P17e and P17f saved one assignment
         // and P23b-d more (SAP2000 26.3, 2026-12-16/17). SAP2000 gives it a MultiLane factor of 1 for each lane of the

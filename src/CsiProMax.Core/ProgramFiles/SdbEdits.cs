@@ -1701,6 +1701,19 @@ public sealed partial class SdbEdits
         SetCaseLoads(name, loads);
     }
 
+    /// <summary>A new linear static case of its own (Define > Load Cases > Add New, not the case a new pattern brings).
+    /// Every other new case takes an entry in each design limit state's case list that lists every case, by its kind
+    /// (N01 nonlinear 0/0, P16a/P17a response spectrum 0/2 then 0/0, a pattern's case by its design type), but no SAP2000
+    /// save showed a linear static case added on such a model (the pile's two limit states; sap-vars v063 has none). So
+    /// there it is refused by name rather than written with its lists a case short (cloud .SDB option run on P01,
+    /// 2026-12-17: the case's later delete found the list one short); a model whose lists are empty (D19011) takes it.</summary>
+    public void AddOwnStaticCase(string name, IReadOnlyList<(string Pattern, double Factor)> loads)
+    {
+        if (LimitStateLists().Count > 0)
+            throw Refused($"linear static case {name} on a model whose design limit states list every case: no SAP2000 26.3 save showed the new case's entry there");
+        AddStaticCase(name, loads);
+    }
+
     /// <summary>A new case after the last: a copy of the model's last linear static case of one pattern with no run block
     /// and its own place (what <see cref="AddStaticCase"/> starts from).</summary>
     Value CopyStaticCase(string name)
