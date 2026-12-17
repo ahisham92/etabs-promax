@@ -668,29 +668,45 @@ public static class SapOtherObjects
         }
     }
 
-    /// <summary>The corners of each face of a solid, as SAP2000 numbers them (face 1: corners 1 3 5 7 ... see SAP2000's solid object).</summary>
-    public static readonly int[][] Faces = [[1, 3, 5, 7], [2, 4, 6, 8], [1, 2, 5, 6], [3, 4, 7, 8], [1, 2, 3, 4], [5, 6, 7, 8]];
+    /// <summary>The corners of each face of a solid, as SAP2000 26.3 numbers them: faces 1 to 4 around (corners 1 2 5 6,
+    /// 2 4 6 8, 3 4 7 8, 1 3 5 7), 5 the bottom (1 2 3 4) and 6 the top (5 6 7 8). Worked back from the 15 face switches of
+    /// P24b (pc-captures/sap-forms/P24, 2026-12-17): the only numbering, up to a mirror that gives the same switches, under
+    /// which each switch of faces a and b takes a's corners to b and b's to a.</summary>
+    public static readonly int[][] Faces = [[1, 2, 5, 6], [2, 4, 6, 8], [3, 4, 7, 8], [1, 3, 5, 7], [1, 2, 3, 4], [5, 6, 7, 8]];
 
-    /// <summary>Assign > Solid > Switch Faces as SAP2000 26.3 does it (P22c and P22d, pc-captures/sap-forms/P22,
-    /// 2026-12-17: faces 1 and 3 of a 1 m cube switched): the corners turn half a turn about the solid's third axis, so
-    /// corner 1 takes corner 4's joint, 2 takes 3's, 3 takes 2's, 4 takes 1's, and the same on top (5 to 8). With move
-    /// (the form's default, P22c) the surface springs keep their face numbers; without it (P22d) they stay where they
-    /// were, so face 1's becomes face 3's and face 2's face 4's. Other pairs of faces were not in the saves, so they are
-    /// refused rather than guessed (the corner order and the faces SAP2000 gives them are not known).</summary>
+    /// <summary>Assign > Solid > Switch Faces as SAP2000 26.3 does it, for each pair of faces: the old corner each new corner
+    /// takes (P24a to P24b, 2026-12-17: 15 one-metre cubes, one per pair, the form's defaults; faces 1 and 3 as P22c).</summary>
+    public static readonly IReadOnlyDictionary<(int, int), int[]> SwitchedCorners = new Dictionary<(int, int), int[]>
+    {
+        [(1, 2)] = [8, 6, 7, 5, 4, 2, 3, 1], [(1, 3)] = [4, 3, 2, 1, 8, 7, 6, 5], [(1, 4)] = [5, 7, 6, 8, 1, 3, 2, 4],
+        [(1, 5)] = [2, 1, 6, 5, 4, 3, 8, 7], [(1, 6)] = [8, 7, 4, 3, 6, 5, 2, 1], [(2, 3)] = [5, 7, 6, 8, 1, 3, 2, 4],
+        [(2, 4)] = [4, 3, 2, 1, 8, 7, 6, 5], [(2, 5)] = [8, 4, 6, 2, 7, 3, 5, 1], [(2, 6)] = [3, 7, 1, 5, 4, 8, 2, 6],
+        [(3, 4)] = [8, 6, 7, 5, 4, 2, 3, 1], [(3, 5)] = [8, 7, 4, 3, 6, 5, 2, 1], [(3, 6)] = [2, 1, 6, 5, 4, 3, 8, 7],
+        [(4, 5)] = [3, 7, 1, 5, 4, 8, 2, 6], [(4, 6)] = [8, 4, 6, 2, 7, 3, 5, 1], [(5, 6)] = [7, 8, 5, 6, 3, 4, 1, 2],
+    };
+
+    /// <summary>Assign > Solid > Switch Faces as SAP2000 26.3 does it (P22c, P22d, P24b, pc-captures/sap-forms, 2026-12-17):
+    /// the corners take the order <see cref="SwitchedCorners"/> gives for the pair. With move (the form's default, P22c)
+    /// the surface springs keep their face numbers; without it (P22d) they stay on the same corners, so each takes the
+    /// number of the face those corners now make (<see cref="Faces"/>; faces 1 and 3: 1 to 3, 2 to 4).</summary>
     public static void SwitchFaces(StructuralModel m, IReadOnlyCollection<string> names, int a, int b, bool move)
     {
         if (a is < 1 or > 6 || b is < 1 or > 6) throw new ArgumentException("A solid has faces 1 to 6.");
         if (a == b) return;
-        if (!((a, b) is (1, 3) or (3, 1)))
-            throw new ArgumentException($"Switching faces {a} and {b} is not done yet: only faces 1 and 3 were checked against SAP2000 (P22c, P22d); the corner order SAP2000 gives for other faces was not in the saves.");
-        int[] from = [0, 4, 3, 2, 1, 8, 7, 6, 5];
+        var to = SwitchedCorners[(Math.Min(a, b), Math.Max(a, b))];
+        int[] from = [0, .. to];
         foreach (var r in Kept(m, Connectivity("solid")).Where(r => names.Contains(r.GetValueOrDefault("Solid") ?? "")))
         {
             var old = Enumerable.Range(1, 8).Select(i => r.GetValueOrDefault("Joint" + i.ToString(CultureInfo.InvariantCulture)) ?? "").ToArray();
             for (var c = 1; c <= 8; c++) r["Joint" + c.ToString(CultureInfo.InvariantCulture)] = old[from[c] - 1];
         }
         if (move) return;
-        static string Turned(string f) => f switch { "1" => "3", "3" => "1", "2" => "4", "4" => "2", _ => f };
+        string Turned(string f)
+        {
+            if (!int.TryParse(f, NumberStyles.Integer, CultureInfo.InvariantCulture, out var face) || face is < 1 or > 6) return f;
+            var corners = Faces[face - 1].Select(c => Array.IndexOf(to, c) + 1).Order().ToArray();
+            return (Array.FindIndex(Faces, x => x.Order().SequenceEqual(corners)) + 1).ToString(CultureInfo.InvariantCulture);
+        }
         foreach (var r in Kept(m, "Solid Spring Assignments").Where(r => names.Contains(r.GetValueOrDefault("Solid") ?? "")))
             if (r.TryGetValue("Face", out var f)) r["Face"] = Turned(f);
     }
