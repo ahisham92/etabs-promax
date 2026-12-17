@@ -28,7 +28,6 @@ align_joints mode=trim	add_frames_by_points|{"frames":[[{X+405},{Y-3},{ZTOP},{X+
 align_joints mode=extend	add_frames_by_points|{"frames":[[{X+425},{Y-3},{ZTOP},{X+425},{Y+3},{ZTOP}],[{X+420},{Y+0},{ZTOP},{X+423},{Y+0},{ZTOP}]],"section":"{FSEC}"}=>B;;SAVE;;align_joints|{"mode":"extend","objects":["{B2}"],"boundary":"{B}"}
 align_joints objects	add_frames_by_points|{"frames":[[{X+310},{Y+0},{ZTOP},{X+316},{Y+0},{ZTOP}]],"section":"{FSEC}"}=>B;;SAVE;;align_joints|{"mode":"x","joints":[[{X+316},{Y},"{TOP}"]],"value":{X+316.5},"objects":["{B}"]}
 align_joints boundary	add_frames_by_points|{"frames":[[{X+320},{Y+0},{ZTOP},{X+326},{Y+0},{ZTOP}]],"section":"{FSEC}"}=>B;;SAVE;;align_joints|{"mode":"x","joints":[[{X+326},{Y},"{TOP}"]],"value":{X+326.5},"boundary":"{B}"}
-assign_diaphragm_data joints	define_diaphragm|{"name":"CPM-D2","rigid":true};;assign_diaphragm_data|{"objects":["{JOINT}"],"diaphragm":"CPM-D2","joints":true}
 assign_frame_data offset_i	assign_frame_data|{"objects":["{BEAM}"],"release_i":["M3"],"release_j":["M3"],"angle":0,"cardinal":8,"modifiers":{"I3MOD":0.35,"JMOD":0.01},"offset_i":1}
 assign_frame_data offset_j	assign_frame_data|{"objects":["{BEAM}"],"release_i":["M3"],"release_j":["M3"],"angle":0,"cardinal":8,"modifiers":{"I3MOD":0.35,"JMOD":0.01},"offset_j":1}
 assign_frame_data rigid_zone	assign_frame_data|{"objects":["{BEAM}"],"release_i":["M3"],"release_j":["M3"],"angle":0,"cardinal":8,"modifiers":{"I3MOD":0.35,"JMOD":0.01},"rigid_zone":1}
@@ -144,9 +143,6 @@ define_spring delete	define_spring|{"kind":"point","name":"CPM-PS","values":{"UX
 define_spring extras	define_spring|{"kind":"point","name":"CPM-PS","values":{"UX":1000,"UY":1000,"UZ":50000},"extras":{}}
 define_stories base_name	define_stories|{"stories":["{ALLSTORIES}"],"base_name":"CPM-BASE"}
 define_stories base_elevation	define_stories|{"stories":["{ALLSTORIES}"],"base_elevation":-1}
-define_stories stories[].splice	define_stories|{"stories":["{ALLSTORIES}",{"was":"{TOP}","splice":true,"splice_height":1}]}
-define_stories stories[].splice_height	define_stories|{"stories":["{ALLSTORIES}",{"was":"{TOP}","splice":true,"splice_height":1.2}]}
-define_stories stories[].color	define_stories|{"stories":["{ALLSTORIES}",{"was":"{TOP}","color":"#ff8000"}]}
 define_strip story	define_strip|{"name":"CPM-STRIP","layer":"A","points":[[0,2.5],[12,2.5]],"width_left":1,"width_right":1,"story":"{TOP}"}
 define_strip layer=B	define_strip|{"name":"CPM-STRIP","layer":"B","points":[[0,2.5],[12,2.5]],"width_left":1,"width_right":1}
 define_strip design_type	define_strip|{"name":"CPM-STRIP","layer":"A","points":[[0,2.5],[12,2.5]],"width_left":1,"width_right":1,"design_type":"Column"}
