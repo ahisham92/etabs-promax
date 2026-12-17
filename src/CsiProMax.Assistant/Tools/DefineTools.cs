@@ -177,6 +177,12 @@ public static class DefineTools
         // was kept only in the Engine and never reached the .SDB (every-command test on P01 and D19011, 2026-12-06).
         if (DefineTables.FullName(table) is { } sapOwn && link.Model.Target == ProgramOptions.Sap2000 && !ProgramOptions.HasDefinitionTable(ProgramOptions.Sap2000, sapOwn))
             throw new ToolInputException($"{StructuralModel.TargetName(ProgramOptions.Sap2000)} has no table '{sapOwn}': it is another program's. Make the model for that program first (set_model_program).");
+        // SAFE's linear static case starts unstressed or from a nonlinear case ("Initial Condition" in its own Load Case
+        // Definitions - Linear Static table, SAFE 20.1 and 22.7 exports): it has no Preset P-Delta stiffness, which a SAFE
+        // model kept only in the Engine (silent drop, SAFE every-command test on Ehab's SAFE 20.1 file, Ahmed 2026-12-17).
+        if (link.Model.Target == ProgramOptions.Safe && DefineTables.FullName(table) is { } ls && ls.Equals("Load Case Definitions - Linear Static", StringComparison.OrdinalIgnoreCase)
+            && rows.Any(x => x.GetValueOrDefault("StiffType") is { } st && st.Contains("P-Delta", StringComparison.OrdinalIgnoreCase)))
+            throw new ToolInputException($"{StructuralModel.TargetName(ProgramOptions.Safe)} has no Preset P-Delta stiffness: its linear static case starts unstressed or from a nonlinear case. Leave StiffType out on a {StructuralModel.TargetName(ProgramOptions.Safe)} model.");
         // A SAP2000 link's direction rows (02 - Linear, 04 - Damper ...) belong to a link its 01 - General row names, as the
         // Link/Support Property Data form gives the type first: rows for a link with no such row were kept in the Engine
         // and never written (define_table_rows CPM-SLLIN on P01 and D19011, 0.4.113 SAP2000 report bug 2, Ehab 2026-12-07).
