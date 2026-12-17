@@ -83,7 +83,11 @@ public sealed partial class EdbEdits
         if (loads.Count == 0) throw Refused("a nonlinear static case with no loads");
         var (_, c) = NewCase(name, NonlinearStaticType, loads.Select(l => (1, PatternIndex(l.Pattern), 0, l.Scale)).ToList());
         c[CaseInitial].Number = 0;
-        c[CaseModal].Number = ModalCaseIndex();
+        // SAFE's own nonlinear static cases on a model with no modal case hold 0 there (Case-1 to Case-3 of Ahmed's SAFE 22.7
+        // project files, pc-captures/safe-samples/fdb-v23.01): a SAFE file takes the same (Ahmed 2026-12-17).
+        c[CaseModal].Number = Model.File.Program.StartsWith("SAFE", StringComparison.Ordinal)
+            ? List(LoadsSection, LoadCaseList, "load cases").FindIndex(x => x.Field("Type")!.Number is EigenType or RitzType) + 1
+            : ModalCaseIndex();
         var joints = List(ObjectsSection, JointList, "joints");
         if (joints.Count == 0) throw NoTemplate("a joint to monitor");
         var highest = 0;
@@ -128,15 +132,15 @@ public sealed partial class EdbEdits
         var cases = List(LoadsSection, LoadCaseList, "load cases");
         Unique(cases, 0, name, "load case");
         var template = cases.FirstOrDefault(c => Is(c, "LoadCase", 13) && c.Field("Type")!.Number == 6) ?? throw NoTemplate("a Modal - Eigen case");
-        var control = template.Items!.FirstOrDefault(v => v.Class == "SolutionControl");
-        if (control?.Items is not { Count: > 1 })
-            throw Refused($"a Modal - Eigen case of {maxModes} to {minModes} modes; the file's own case has no solution control");
+        if (template.Items!.FirstOrDefault(v => v.Class == "SolutionControl")?.Items is not { Count: > 1 })
+            throw NoTemplate("a Modal - Eigen case's number of modes");
         var loadCase = template.Clone();
         var c = loadCase.Items!;
-        // The modes: items 0 and 1 of the solution control, the maximum and minimum number of modes as SAFE 20.1's own
-        // Modal Case Definitions - Eigen table reads them for the file's case (Max Modes 12, Min Modes 1: the same two
-        // values there), so another count is these two values, the record otherwise as SAFE 20.1 saved it.
-        var modes = loadCase.Items!.First(v => v.Class == "SolutionControl").Items!;
+        // The modes: the maximum and minimum number in the first two fields of its solution control, where SAFE 20.1's own
+        // case keeps its 12 and 1 and the reader takes them (MAXMODES, MINMODES). Another number is written there, derived
+        // from that record and proven by the read-back of the whole file (min_modes refused on Ehab's RC-PN, every-option
+        // test, Ahmed 2026-12-17).
+        var modes = c.First(v => v.Class == "SolutionControl").Items!;
         modes[0].Number = maxModes;
         modes[1].Number = minModes;
         SetText(c[0], name);
