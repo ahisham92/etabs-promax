@@ -724,6 +724,15 @@ public static partial class EdbModel
                                 l.Field("MaterialAngle")!.Double, (int)l.Field("Behavior")!.Number, (int)l.Field("S11")!.Number, (int)l.Field("S22")!.Number, (int)l.Field("S12")!.Number))]);
                         words.Clear();
                     }
+                    else if (I(s, 6) == 7 && kind == 3 && s.Field("CompositeWall") is { Class: "CompositeWallData", Items.Count: 11 } composite)
+                    {
+                        // A composite wall (W01 of FINALSAVES2, EdbEdits.CompositeWall.cs): its line with the total thickness
+                        // as WALLTHICKNESS, as ETABS's own .e2k gives it, then the Composite Shear Wall Data.
+                        words.AddRange(["MATERIAL", Q(Material(I(s, 3))), "MODELINGTYPE", Q("Composite"), "WALLTHICKNESS", N(composite.Items![2].Double)]);
+                        Line([.. words]);
+                        Line(["SHELLPROP", name, .. EdbEdits.CompositeWallWords(composite, Material)]);
+                        words.Clear();
+                    }
                     else
                     {
                         words.AddRange(["MATERIAL", Q(Material(I(s, 3))), "MODELINGTYPE", Q(Word(ModelingTypes, I(s, 6)))]);
