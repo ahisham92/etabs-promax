@@ -2253,28 +2253,59 @@ public static partial class SdbSave
             var loads = rows.Select(x => (S(x, "LoadName"), D(x, "LoadSF"))).ToList();
             Do($"add linear static case {name}: {string.Join(", ", loads.Select(l => N(l.Item2) + " " + l.Item1))}", e => e.AddStaticCase(name, loads));
         }
-        // A new moving load case of one lane assignment (define_moving_case): SdbEdits.AddMovingCase, as P17c, P17e and
-        // P17f saved it (SAP2000 26.3, 2026-12-16). SAP2000 gives it a MultiLane factor of 1 for each lane of the model;
-        // more assignments, or other factors, were in no save.
-        foreach (var (name, r) in nowCases.Where(kv => !wasCases.ContainsKey(kv.Key) && S(kv.Value, "Type").Equals("LinMoving", StringComparison.OrdinalIgnoreCase)))
+        // A new moving load case (define_moving_case): SdbEdits.AddMovingCase, as P17c, P17e and P17f saved one assignment
+        // and P23b-d more (SAP2000 26.3, 2026-12-16/17). SAP2000 gives it a MultiLane factor of 1 for each lane of the
+        // model; other factors were in no save. A moving case whose assignments change: SdbEdits.SetMovingAssignments (P23c, P23d).
+        List<SdbEdits.MovingAssignment>? Assignments(string name, List<Dictionary<string, string>> assigns, List<Dictionary<string, string>> lanes)
+        {
+            var list = new List<SdbEdits.MovingAssignment>();
+            foreach (var a in assigns.OrderBy(x => D(x, "AssignNum")))
+            {
+                var num = S(a, "AssignNum");
+                var laneNames = lanes.Where(x => S(x, "AssignNum") == num || assigns.Count == 1 && S(x, "AssignNum") == "").Select(x => S(x, "Lane")).ToList();
+                if (laneNames.Count == 0) return null;
+                var min = (int)D(a, "MinLoaded");
+                var max = S(a, "MaxLoaded") is { Length: > 0 } ? (int)D(a, "MaxLoaded") : laneNames.Count;
+                if (max == 0) max = laneNames.Count;
+                list.Add(new(S(a, "VehClass"), D(a, "ScaleFactor"), min, max, laneNames));
+            }
+            return list.Count == 0 ? null : list;
+        }
+        static bool SameRows(List<Dictionary<string, string>> a, List<Dictionary<string, string>> b)
+        {
+            static string Key(Dictionary<string, string> r) => string.Join("|", r.Where(kv => kv.Value.Length > 0).OrderBy(kv => kv.Key, StringComparer.Ordinal)
+                .Select(kv => kv.Key + "=" + (double.TryParse(kv.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d.ToString("R", CultureInfo.InvariantCulture) : kv.Value)));
+            return a.Select(Key).OrderBy(x => x, StringComparer.Ordinal).SequenceEqual(b.Select(Key).OrderBy(x => x, StringComparer.Ordinal));
+        }
+        string Says(List<SdbEdits.MovingAssignment> list) => string.Join("; ", list.Select(a => $"class {a.Class} x {N(a.Scale)} on {string.Join(", ", a.Lanes)}, {a.MinLoaded} to {a.MaxLoaded} lanes loaded"));
+        foreach (var (name, r) in nowCases.Where(kv => S(kv.Value, "Type").Equals("LinMoving", StringComparison.OrdinalIgnoreCase)))
         {
             var assigns = T(now, "CASE - MOVING LOAD 1 - LANE ASSIGNMENTS").Where(x => S(x, "Case") == name).ToList();
             var lanes = T(now, "CASE - MOVING LOAD 2 - LANES LOADED").Where(x => S(x, "Case") == name).ToList();
             var factors = T(now, "CASE - MOVING LOAD 3 - MULTILANE FACTORS").Where(x => S(x, "Case") == name).ToList();
+            if (wasCases.ContainsKey(name))
+            {
+                var wasAssigns = T(was, "CASE - MOVING LOAD 1 - LANE ASSIGNMENTS").Where(x => S(x, "Case") == name).ToList();
+                var wasLoaded = T(was, "CASE - MOVING LOAD 2 - LANES LOADED").Where(x => S(x, "Case") == name).ToList();
+                if (SameRows(wasAssigns, assigns) && SameRows(wasLoaded, lanes)) continue;
+                wasAssigns.ForEach(x => Handled("CASE - MOVING LOAD 1 - LANE ASSIGNMENTS", x));
+                wasLoaded.ForEach(x => Handled("CASE - MOVING LOAD 2 - LANES LOADED", x));
+                assigns.ForEach(x => Handled("CASE - MOVING LOAD 1 - LANE ASSIGNMENTS", x));
+                lanes.ForEach(x => Handled("CASE - MOVING LOAD 2 - LANES LOADED", x));
+                if (Assignments(name, assigns, lanes) is not { } changed) { No($"moving load case {name} with an assignment of no lanes"); continue; }
+                Do($"moving load case {name} assignments: {Says(changed)}", e => e.SetMovingAssignments(name, changed));
+                continue;
+            }
             Handled("LOAD CASE DEFINITIONS", r);
             assigns.ForEach(x => Handled("CASE - MOVING LOAD 1 - LANE ASSIGNMENTS", x));
             lanes.ForEach(x => Handled("CASE - MOVING LOAD 2 - LANES LOADED", x));
             factors.ForEach(x => Handled("CASE - MOVING LOAD 3 - MULTILANE FACTORS", x));
-            if (assigns.Count != 1 || lanes.Count == 0 || S(r, "InitialCond") is not ("" or "Zero" or "ZERO") || S(r, "DesignType") is { Length: > 0 } dt && !dt.Equals("Vehicle Live", StringComparison.OrdinalIgnoreCase)
+            var list = Assignments(name, assigns, lanes);
+            if (list is null || S(r, "InitialCond") is not ("" or "Zero" or "ZERO") || S(r, "DesignType") is { Length: > 0 } dt && !dt.Equals("Vehicle Live", StringComparison.OrdinalIgnoreCase)
                 || factors.Any(x => D(x, "ScaleFactor") != 1))
-            { No($"moving load case {name} ({assigns.Count} lane assignments{(factors.Any(x => D(x, "ScaleFactor") != 1) ? ", MultiLane factors other than 1" : "")}): only one assignment from zero, with SAP2000's MultiLane factors, was in the saves"); continue; }
+            { No($"moving load case {name} ({assigns.Count} lane assignments{(factors.Any(x => D(x, "ScaleFactor") != 1) ? ", MultiLane factors other than 1" : "")}): assignments from zero, each with lanes, with SAP2000's MultiLane factors, were in the saves"); continue; }
             owned.Add(("Case", name));
-            var a = assigns[0];
-            var laneNames = lanes.Select(x => S(x, "Lane")).ToList();
-            var (cls, scale, min) = (S(a, "VehClass"), D(a, "ScaleFactor"), (int)D(a, "MinLoaded"));
-            var max = S(a, "MaxLoaded") is { Length: > 0 } ? (int)D(a, "MaxLoaded") : laneNames.Count;
-            if (max == 0) max = laneNames.Count;
-            Do($"add moving load case {name}: class {cls} x {N(scale)} on {string.Join(", ", laneNames)}, {min} to {max} lanes loaded", e => e.AddMovingCase(name, cls, scale, min, max, laneNames));
+            Do($"add moving load case {name}: {Says(list)}", e => e.AddMovingCase(name, list));
         }
         // A new nonlinear static case with P-Delta (Convert Combos to Nonlinear Cases, define_load_case): SdbEdits.
         // AddNonlinearStaticCase, from zero, its other nonlinear parameters SAP2000's defaults (sap-kinds-am N01). A case
