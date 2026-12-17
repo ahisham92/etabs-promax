@@ -388,13 +388,20 @@ static class EngineCoverageTests
         var ctx = new FieldContext(CsiProgram.Safe, folderRun, new MemoryEtabs());
         var started = false;
         var reloadBeforeNext = false;
+        var away = false;
         string[] exports = ["export_e2k", "export_tables_file", "export_tables_excel", "write_export_file", "write_report_file", "export_pack", "save_model_s2k", "save_safe_file"];
         ctx.BeforeTool = _ => { if (reloadBeforeNext) { reloadBeforeNext = false; Reload(); } };
         ctx.AfterTool = (name, tool) =>
         {
             if (name == "new_model" && !started) { started = true; Reload(); Row(name, "real model", "the .FDB read in place of a new model"); return; }
             if (!started) return;
-            if (engine.Model.Target != "safe" || engine.Model.OpenedFrom is null) { reloadBeforeNext = true; return; }
+            // The field steps make the model another program's for that program's own forms (ModelerFieldSteps.ForProgram):
+            // those steps are not SAFE's, so they are not saved, and the file is read again once the model is SAFE's again.
+            // Reloading before the next step instead made the model SAFE's in the middle of SAP2000's forms, which then ran
+            // on the SAFE file and were counted as SAFE failures (link, joint pattern, solid and cable rows, 2026-12-17).
+            if (engine.Model.Target != "safe") { away = true; return; }
+            if (away) { away = false; Reload(); return; }
+            if (engine.Model.OpenedFrom is null) { reloadBeforeNext = true; return; }
             if (tool.Ask == Ask.Never || exports.Contains(name) || name is "set_detailing_rules" or "set_model_program" or "save_model" or "save_model_as" or "open_model_file") return;
             if (!ToolPrograms.Has("safe", name)) return;
             var now = Text();
@@ -406,7 +413,16 @@ static class EngineCoverageTests
                 else Row(name, "WRITTEN", said);
                 last = Text();
             }
-            catch (Exception ex) { Row(name, "FAILED", "refused: " + ex.Message); reloadBeforeNext = true; }
+            catch (Exception ex)
+            {
+                var dd = "";
+                if (ex.Message.Contains("the model changed since", StringComparison.Ordinal))
+                {
+                    var a = last.Split('\n'); var b = now.Split('\n'); var sa = new HashSet<string>(a); var sb = new HashSet<string>(b);
+                    dd = " DIFF -" + string.Join(" | ", a.Where(x => !sb.Contains(x)).Take(4)) + " +" + string.Join(" | ", b.Where(x => !sa.Contains(x)).Take(4));
+                }
+                Row(name, "FAILED", "refused: " + ex.Message + dd); reloadBeforeNext = true;
+            }
         };
         try
         {
