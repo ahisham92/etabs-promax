@@ -897,7 +897,15 @@ public static partial class EdbSave
         + @"|^delete grid line |^rename grid system |^grid system .+: bubble size |^story .+: colour "
         // A story's height and the base's elevation: joints, frames and areas move in the leading fields SAFE's frame (14)
         // and shell (28) records keep where ETABS's do (EdbEdits.cs, from the SAFE thread's fork, Ahmed 2026-12-17).
-        + @"|^story [^:]+ height |^base .+ elevation ",
+        + @"|^story [^:]+ height |^base .+ elevation "
+        // A slab property the file has, changed in place, and a deck, from the records SAFE 20.1's own RC-PN file holds
+        // (its .f2k: COL with m11-m12 modifiers 100, Plank1 with one-way load distribution, Wall1 a wall, Deck1 a filled
+        // deck) and the drop panel SAFE 20.1 itself saved (add drop slab property above): the same fields, set on another
+        // record of the same class (define_shell_type and define_deck on RC-PN, SAFE every-option test, Ahmed 2026-12-17).
+        + @"|^slab property .+ (slab type (Slab|Drop)|modelling type Shell(Thin|Thick)|one-way load distribution (on|off)|modifiers|material .+|made a wall \(Shell(Thin|Thick), [0-9.eE+-]+\))$|^wall property .+ (modifiers|material .+)$|^add deck property "
+        // A slab, wall or deck property's notes: field 2 of its record, named Notes in SAFE 20.1's as in ETABS 23.2's (request
+        // 17's U05), "" on every property of RC-PN (define_deck in the SAFE every-command test on RC-PN, Ahmed 2026-12-17).
+        + @"|^shell property .+: notes ",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     static List<(string What, Action<EdbEdits> Step)> Plan(StructuralModel was, StructuralModel now, EdbModel.ObjectNames names, List<string> refused, List<string> edits, Dictionary<string, string> autos, Func<string, bool> outlined)
