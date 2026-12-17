@@ -18,12 +18,13 @@ public static partial class EdbSave
 
     /// <summary>A level beam made a curve (Edit > Edit Frames > Modify/Show Frame Type), as ETABS 23.2 Ultimate kept them:
     /// a circular arc through a third point (F1's CPM-CB1), a multilinear or spline curve (tension 0) through inner points
-    /// (G06a, G06b, 2026-12-14), or a Bezier curve of one span, its ends and two control points (G06c, type 3, no tension).
-    /// Only the frame's CurveData changes (EdbEdits.SetFrameCurve). A spline's other tension or a longer Bezier is named.</summary>
+    /// (G06a, G06b, 2026-12-14; a spline's tension as W17 kept 0.5, FINALSAVES2 2026-12-17), or a Bezier curve of one span,
+    /// its ends and two control points (G06c, type 3, no tension). Only the frame's CurveData changes
+    /// (EdbEdits.SetFrameCurve). A longer Bezier is named.</summary>
     static bool WritableCurve(StructuralModel now, CurveData c)
     {
         if (c.Kind != "line" || !EdbEdits.CurveTypes.ContainsKey(c.Type) || c.Points.Count < 3 || c.Type == "Bezier Curve" && c.Points.Count != 4) return false;
-        if (c.Type == "Circular Curve" ? c.Points.Count != 3 || c.Extra.Count > 0 : c.Type == "Spline Curve" ? !(c.Extra is ["TENSION", "0"]) : c.Extra.Count > 0) return false;
+        if (c.Type == "Circular Curve" ? c.Points.Count != 3 || c.Extra.Count > 0 : c.Type == "Spline Curve" ? SplineTension(c) is null : c.Extra.Count > 0) return false;
         if (now.Lines.Find(l => l.Label == c.Label) is not { Kind: LineKind.Beam } line || now.Point(line.PointI) is not { } i || now.Point(line.PointJ) is not { } j) return false;
         static bool At(double[] p, double x, double y) => Math.Abs(p[0] - x) <= 1e-6 && Math.Abs(p[1] - y) <= 1e-6;
         var (first, last) = c.Type == "Circular Curve" ? (c.Points[0], c.Points[1]) : (c.Points[0], c.Points[^1]);
@@ -36,7 +37,8 @@ public static partial class EdbSave
     {
         // A Bezier edge: no save of the program's own shows one.
         if (c.Kind != "area" || !EdbEdits.CurveTypes.ContainsKey(c.Type) || c.Type == "Bezier Curve" || c.Points.Count < 3) return false;
-        if (c.Type == "Circular Curve" ? c.Points.Count != 3 || c.Extra.Count > 0 : c.Type == "Spline Curve" ? !(c.Extra is ["TENSION", "0"]) : c.Extra.Count > 0) return false;
+        if (c.Type == "Circular Curve" ? c.Points.Count != 3 || c.Extra.Count > 0 : c.Type == "Spline Curve" ? SplineTension(c) is null : c.Extra.Count > 0) return false;
+        if (now.Areas.Find(a => a.Label == c.Label) is { Kind: AreaKind.Wall }) return WritableWallCurve(now, c);
         if (now.Areas.Find(a => a.Label == c.Label) is not { Kind: AreaKind.Floor } area || c.Edge < 1 || c.Edge > area.PointNames.Count || area.StoriesBelow.Any(b => b != 0)) return false;
         if (now.Point(area.PointNames[c.Edge - 1]) is not { } i || now.Point(area.PointNames[c.Edge % area.PointNames.Count]) is not { } j) return false;
         static bool At(double[] p, double x, double y) => Math.Abs(p[0] - x) <= 1e-6 && Math.Abs(p[1] - y) <= 1e-6;
@@ -50,8 +52,9 @@ public static partial class EdbSave
         foreach (var c in (now.Curves ?? []).Where(c => c.Kind == "area" && !had.Contains((c.Label, c.Story, c.Edge)) && WritableAreaCurve(now, c)))
         {
             var (label, story, edge, type, pts) = (c.Label, c.Story, c.Edge, EdbEdits.CurveTypes[c.Type], c.Points.Select(p => p.ToArray()).ToList());
-            Do($"edge {edge} of floor {label} at {story}: {c.Type} through {pts.Count} points",
-                e => e.SetAreaEdgeCurve(area(label, story) ?? throw new NotSupportedException($"a curve on {label} at {story}, an area the file does not have"), edge, type, pts));
+            var (tension, what) = (SplineTension(c) ?? 0, now.Areas.Find(a => a.Label == label) is { Kind: AreaKind.Wall } ? "wall" : "floor");
+            Do($"edge {edge} of {what} {label} at {story}: {c.Type} through {pts.Count} points",
+                e => e.SetAreaEdgeCurve(area(label, story) ?? throw new NotSupportedException($"a curve on {label} at {story}, an area the file does not have"), edge, type, pts, tension));
         }
     }
 
@@ -72,9 +75,9 @@ public static partial class EdbSave
         var had = (was.Curves ?? []).Where(c => c.Kind == "line").Select(c => (c.Label, c.Story)).ToHashSet();
         foreach (var c in (now.Curves ?? []).Where(c => c.Kind == "line" && !had.Contains((c.Label, c.Story)) && WritableCurve(now, c)))
         {
-            var (label, story, type, pts) = (c.Label, c.Story, EdbEdits.CurveTypes[c.Type], c.Points.Select(p => p.ToArray()).ToList());
+            var (label, story, type, pts, tension) = (c.Label, c.Story, EdbEdits.CurveTypes[c.Type], c.Points.Select(p => p.ToArray()).ToList(), SplineTension(c) ?? 0);
             Do($"beam {label} at {story}: {c.Type} through {pts.Count} points",
-                e => e.SetFrameCurve(frame(label, story) ?? throw new NotSupportedException($"a curve on {label} at {story}, a frame the file does not have"), type, pts));
+                e => e.SetFrameCurve(frame(label, story) ?? throw new NotSupportedException($"a curve on {label} at {story}, a frame the file does not have"), type, pts, tension));
         }
     }
 
@@ -119,7 +122,7 @@ public static partial class EdbSave
         static string Key(CurveData c) => $"{c.Kind}|{c.Label}|{c.Story}|{c.Edge}";
         static string Text(CurveData c) => c.Type + "|" + string.Join(";", c.Points.Select(p => string.Join(",", p.Select(E2kText.Number)))) + "|" + string.Join(" ", c.Extra);
         var (a, b) = ((was.Curves ?? []).GroupBy(Key).ToDictionary(g => g.Key, g => g.Last()), (now.Curves ?? []).GroupBy(Key).ToDictionary(g => g.Key, g => g.Last()));
-        const string noCurve = "no save of the program's own has a curved object, so the record of a curve is not known";
+        const string noCurve = "no save of the program's own shows this curve (seen: a beam's circular, multilinear, spline and one-span Bezier curve, a floor edge's, a wall's circular edges, a curved beam made straight), so its record is not known";
         foreach (var (key, c) in b)
         {
             if (a.TryGetValue(key, out var old) && Text(old) == Text(c)) continue;

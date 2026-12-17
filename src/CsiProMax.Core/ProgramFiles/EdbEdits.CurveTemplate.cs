@@ -11,17 +11,20 @@ public sealed partial class EdbEdits
     {
         if (!Is(curve, "CurveData", 1)) return;
         var c = curve.Items!;
-        if (c[0].Number == 0 && c[3].Number == 2) return;
         if (c[4].Items is not { Count: >= 2 } || c[5].Items is not { Count: >= 2 } || c[6].Items is not { Count: >= 2 }) return;
+        // A frame ETABS straightened keeps type 0 with its count and points (W19: 3, I J J), so a copy is cut to two.
+        if (c[0].Number == 0 && c[3].Number == 2 && c[4].Items!.Count == 2 && c[5].Items!.Count == 2 && c[6].Items!.Count == 2) return;
         c[0].Number = 0;
+        c[1].Number = 0;
+        c[2].Number = 0;
         c[3].Number = 2;
         for (var axis = 4; axis <= 6; axis++) c[axis].Items!.RemoveRange(2, c[axis].Items!.Count - 2);
     }
 
-    /// <summary>A curved frame made straight again (Edit > Edit Frames > Curve, Straight Line): its CurveData back to the
-    /// record every straight frame holds (type 0, its two ends), the ends kept as the curve held them (a circular arc keeps
-    /// I, J then its point; the others I first and J last). The straight record is the one of every frame of ETABS 23.2's
-    /// saves; a save of a frame straightened is not there yet (every-option rerun 2026-12-15).</summary>
+    /// <summary>A curved frame made straight again (Edit > Edit Frames > Curve, Straight Line), as ETABS 23.2 Plus saved
+    /// FINALSAVES2 W19 (2026-12-17: B1, a Circular Curve through (3000, 1000), back to Straight): type 0, the point count
+    /// and the X, Y and Z lists as they were, every point after I now the J end ([0, 6000, 3000] -> [0, 6000, 6000]).
+    /// The J end is where the curve kept it (a circular arc second, the others last); a spline's tension goes to 0.</summary>
     public void SetFrameStraight(string frame)
     {
         var f = Find(List(ObjectsSection, FrameList, "frames"), FName, frame, "frame", "Frame", 17).Items!;
@@ -33,11 +36,11 @@ public sealed partial class EdbEdits
         for (var axis = 4; axis <= 6; axis++)
         {
             var list = c[axis].Items!;
-            var (first, end) = (list[0], list[last]);
-            list.Clear(); list.Add(first); list.Add(end);
+            var end = list[last].Clone();
+            for (var k = 1; k < n; k++) list[k] = end.Clone();
         }
         c[0].Number = 0;
-        c[3].Number = 2;
+        PutTension(curve, 0);
         Changed();
     }
 }

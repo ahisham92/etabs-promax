@@ -4243,41 +4243,42 @@ public sealed partial class EdbEdits
     double[][] FrameCurveEnds(string frame)
     {
         var c = Find(List(ObjectsSection, FrameList, "frames"), FName, frame, "frame", "Frame", 17).Items![FCurve];
-        if (!Is(c, "CurveData", 1) || c.Items![4].Items?.Count != 2) throw Refused($"a curve on frame {frame}, which is not a straight frame of two points");
+        if (!Is(c, "CurveData", 1) || c.Items![0].Number != 0 || c.Items[4].Items is not { Count: >= 2 }) throw Refused($"a curve on frame {frame}, which is not a straight frame of two points");
         return [.. Enumerable.Range(0, 2).Select(i => new[] { c.Items[4].Items![i].Double, c.Items[5].Items![i].Double, c.Items[6].Items![i].Double })];
     }
 
     /// <summary>A straight frame made a curve of a type CurveTypes names, its points as the record keeps them: for a circular
     /// arc the I end, the J end and the arc's point (F1); for a multilinear or spline curve I, the inner points, J (G06a,
     /// G06b: B1 through (3000, 500)). Type, point count and the three lists of x, y and z change; nothing else.</summary>
-    public void SetFrameCurve(string frame, int type, IReadOnlyList<double[]> points)
+    public void SetFrameCurve(string frame, int type, IReadOnlyList<double[]> points, double tension = 0)
     {
         var f = Find(List(ObjectsSection, FrameList, "frames"), FName, frame, "frame", "Frame", 17).Items!;
         var curve = f[FCurve];
-        if (!Is(curve, "CurveData", 1) || curve.Items![0].Number != 0 || curve.Items[3].Number != 2 || curve.Items[4].Items?.Count != 2)
+        if (!Is(curve, "CurveData", 1) || curve.Items![0].Number != 0 || curve.Items[4].Items is not { Count: >= 2 })
             throw Refused($"a curve on frame {frame}, which is not a straight frame of two points");
         // A Bezier curve (type 3): I, two control points, J (G06c, 2026-12-14); a longer one is not seen.
         if (type is not (1 or 2 or 3 or 4) || points.Count < 3 || type == 1 && points.Count != 3 || type == 3 && points.Count != 4) throw Refused($"a curve of type {type} through {points.Count} points on frame {frame}");
-        PutCurve(curve, type, points);
+        PutCurve(curve, type, points, tension);
         Changed();
     }
 
     /// <summary>A floor's edge (1 from corner 1 to 2, ...) made a curve, as ETABS 23.2 Ultimate saved G05 (2026-12-14: F1's
     /// edge 1 a circular arc through (3000, -1000), the point's z as given, 0): the edge's CurveData as a frame's.</summary>
-    public void SetAreaEdgeCurve(string area, int edge, int type, IReadOnlyList<double[]> points)
+    public void SetAreaEdgeCurve(string area, int edge, int type, IReadOnlyList<double[]> points, double tension = 0)
     {
         var f = FindArea(area).Items!;
         if (f[SCurves].Items is not { } edges || edge < 1 || edge > Math.Min(edges.Count, f[SNumPoints].Number)) throw Refused($"edge {edge} of area {area}");
         var curve = edges[edge - 1];
         if (!Is(curve, "CurveData", 1) || curve.Items![0].Number != 0 || curve.Items[3].Number != 2) throw Refused($"edge {edge} of area {area}, which is not straight");
         if (type is not (1 or 2 or 4) || points.Count < 3 || type == 1 && points.Count != 3) throw Refused($"a curve of type {type} through {points.Count} points on edge {edge} of area {area}");
-        PutCurve(curve, type, points);
+        PutCurve(curve, type, points, tension);
         Changed();
     }
 
-    static void PutCurve(Value curve, int type, IReadOnlyList<double[]> points)
+    static void PutCurve(Value curve, int type, IReadOnlyList<double[]> points, double tension = 0)
     {
         curve.Items![0].Number = type;
+        PutTension(curve, type == 4 ? tension : 0);
         curve.Items[3].Number = points.Count;
         for (var axis = 0; axis < 3; axis++)
         {

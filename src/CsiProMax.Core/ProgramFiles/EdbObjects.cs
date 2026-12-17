@@ -341,7 +341,7 @@ public static partial class EdbModel
         // A spline whose other fields are not 0 (its tension unlearnt) and other types are not written out.
         void LineCurves()
         {
-            static string? Type(Value c) => c.Items![0].Number switch { 1 => "Circular Curve", 2 => "Multilinear Curve", 3 when c.Items[1].Number == 0 && c.Items[2].Number == 0 => "Bezier Curve", 4 when c.Items[1].Number == 0 && c.Items[2].Number == 0 => "Spline Curve", _ => null };
+            static string? Type(Value c) => c.Items![0].Number switch { 1 => "Circular Curve", 2 => "Multilinear Curve", 3 when c.Items[1].Number == 0 && c.Items[2].Number == 0 => "Bezier Curve", 4 => "Spline Curve", _ => null };
             var curved = frames.Where(f => f.Field("Curve") is { Items: { Count: > 6 } c } cv && Type(cv) is not null && c[3].Number >= 3 && c[4].Items?.Count == c[3].Number).ToList();
             if (curved.Count == 0) return;
             Heading("LINE CURVE DATA");
@@ -352,7 +352,7 @@ public static partial class EdbModel
                 var n = (int)c[3].Number;
                 string[] head = ["LINECURVEDATA", Q(LineName(f)), Q(Story(f.Field("Story")!.Number))];
                 var type = Type(cv)!;
-                Line([.. head, "CURVETYPE", Q(type), "NUMCURVEPTS", n.ToString(System.Globalization.CultureInfo.InvariantCulture), .. type == "Spline Curve" ? new[] { "TENSION", "0" } : []]);
+                Line([.. head, "CURVETYPE", Q(type), "NUMCURVEPTS", n.ToString(System.Globalization.CultureInfo.InvariantCulture), .. type == "Spline Curve" ? new[] { "TENSION", N(EdbEdits.CurveTension(cv)) } : []]);
                 for (var p = 0; p < n; p++)
                     Line([.. head, "POINT", (p + 1).ToString(System.Globalization.CultureInfo.InvariantCulture), "GLOBALX", N(c[4].Items![p].Double), "GLOBALY", N(c[5].Items![p].Double), "GLOBALZ", N(c[6].Items![p].Double)]);
             }
@@ -453,7 +453,7 @@ public static partial class EdbModel
         // to k + 1), then the curve's type and points as a frame's (LineCurves).
         void AreaCurves()
         {
-            static string? Type(Value c) => c.Items![0].Number switch { 1 => "Circular Curve", 2 => "Multilinear Curve", 3 when c.Items[1].Number == 0 && c.Items[2].Number == 0 => "Bezier Curve", 4 when c.Items[1].Number == 0 && c.Items[2].Number == 0 => "Spline Curve", _ => null };
+            static string? Type(Value c) => c.Items![0].Number switch { 1 => "Circular Curve", 2 => "Multilinear Curve", 3 when c.Items[1].Number == 0 && c.Items[2].Number == 0 => "Bezier Curve", 4 => "Spline Curve", _ => null };
             var any = false;
             foreach (var s in shells4)
             {
@@ -465,7 +465,7 @@ public static partial class EdbModel
                     if (!any) { Heading("AREA CURVE DATA"); any = true; }
                     var n = (int)c[3].Number;
                     string[] head = ["AREACURVEDATA", Q(AreaName(s)), Q(Story(s.Field("Story")!.Number)), "EDGENUM", (e + 1).ToString(System.Globalization.CultureInfo.InvariantCulture)];
-                    Line([.. head, "CURVETYPE", Q(type), "NUMCURVEPTS", n.ToString(System.Globalization.CultureInfo.InvariantCulture), .. type == "Spline Curve" ? new[] { "TENSION", "0" } : []]);
+                    Line([.. head, "CURVETYPE", Q(type), "NUMCURVEPTS", n.ToString(System.Globalization.CultureInfo.InvariantCulture), .. type == "Spline Curve" ? new[] { "TENSION", N(EdbEdits.CurveTension(cv)) } : []]);
                     for (var p = 0; p < n; p++)
                         Line([.. head, "POINT", (p + 1).ToString(System.Globalization.CultureInfo.InvariantCulture), "GLOBALX", N(c[4].Items![p].Double), "GLOBALY", N(c[5].Items![p].Double), "GLOBALZ", N(c[6].Items![p].Double)]);
                 }
