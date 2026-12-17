@@ -1,33 +1,26 @@
 using System.Diagnostics;
-using System.Runtime.InteropServices;
-using System.Runtime.CompilerServices;
 using CsiProMax.Assistant.Etabs;
 
 namespace CsiProMax.Host;
 
 /// <summary>
-/// The floating CSI ProMax window follows the CSI program the engineer is working in, whichever program's Tools menu
-/// it was opened from (Ahmed, 2026-11-26: opened in SAFE, then he went to ETABS, and the window still worked on SAFE; a
-/// tester's field test, started from SAFE's window, was named SAFE while he worked in ETABS 20).
+/// Where the floating CSI ProMax window goes when the CSI program it works beside is closed (Ahmed, 2026-11-26: "to be
+/// smooth not depending from where it started"): to another ETABS, SAFE or SAP2000 window that is open, never a test's
+/// scratch copy or a program with its own CSI ProMax window, by starting again beside it in the same place.
 ///
-/// A window is made for one program window (its link, its tools, its chats by model, its Tools-menu name), so it
-/// follows the way it takes an update: when another ETABS, SAFE or SAP2000 window has been in front for a moment and
-/// nothing is running here, this window starts again for that program in the same place and closes. It never follows
-/// while a chat, a job or a test is working, never a test's own scratch copy, never a program that has its own
-/// CSI ProMax window open, and the Modeler and the Viewer (which are not tied to a program) never follow.
-/// When the program it works beside is closed and another is open, it goes to that one instead of closing.
+/// It no longer follows the window in front while its own program is open (Ahmed, 2026-12-17: with SAP2000 and
+/// CSI ProMax open, opening ETABS restarted CSI ProMax; "we need things to be more smoothly"). A program opened or
+/// brought to the front leaves the window, and the chat or job in it, where it is; that program's Tools menu opens
+/// a CSI ProMax window of its own.
 /// </summary>
 internal static class ProgramFollow
 {
-    /// <summary>The window in front: its process, and the title of that process's main window.</summary>
+    /// <summary>A program window: its process, and the title of that process's main window.</summary>
     internal sealed record Front(int Pid, string ProcessName, string Title);
 
-    /// <summary>How long another program must stay in front, with nothing running here, before the window follows it.</summary>
-    internal static readonly TimeSpan Settle = TimeSpan.FromSeconds(1.5);
-
     /// <summary>
-    /// The CSI program the window in front belongs to, when this window may follow it: another window than the one it
-    /// works beside (another program when it works beside none in particular), and not a field test's scratch copy.
+    /// The CSI program a window belongs to, when this window may go there: another window than the one it works
+    /// beside (another program when it works beside none in particular), and not a field test's scratch copy.
     /// </summary>
     internal static CsiProgram? Followable(Front front, int? currentPid, CsiProgram current)
     {
@@ -36,35 +29,6 @@ internal static class ProgramFollow
         var program = CsiProgram.All.FirstOrDefault(p => p.Ready && string.Equals(p.ProcessName, front.ProcessName, StringComparison.OrdinalIgnoreCase));
         if (program is null) return null;
         return currentPid is null && program.Key == current.Key ? null : program;
-    }
-
-    /// <summary>
-    /// Told the window in front again and again; answers where to go. The program to follow is the CSI program window
-    /// the engineer touched last: it stays the one to follow while this window, or any other application, is in front,
-    /// and is dropped when the program this window works beside comes in front again. The window goes there once that
-    /// program has been the last one touched for <see cref="Settle"/> with nothing running here.
-    /// </summary>
-    internal sealed class Tracker
-    {
-        private (int Pid, CsiProgram Program)? _to;
-        private DateTime _since;
-
-        public (int Pid, CsiProgram Program)? Tick(Front? front, int? currentPid, CsiProgram current, bool busy, DateTime now)
-        {
-            if (front is not null)
-            {
-                var own = front.Pid == currentPid || (currentPid is null && string.Equals(front.ProcessName, current.ProcessName, StringComparison.OrdinalIgnoreCase));
-                if (own) _to = null;
-                else if (Followable(front, currentPid, current) is { } program && _to?.Pid != front.Pid) { _to = (front.Pid, program); _since = now; }
-            }
-            if (_to is null) return null;
-            // Work going on here keeps the window where it is; the wait starts again when the work ends.
-            if (busy) { _since = now; return null; }
-            return now - _since >= Settle ? _to : null;
-        }
-
-        /// <summary>The program to follow is gone, or has its own window: it is forgotten.</summary>
-        public void Forget() => _to = null;
     }
 
     /// <summary>The start arguments for the same window beside another program window.</summary>
@@ -90,23 +54,6 @@ internal static class ProgramFollow
         try { if (Mutex.TryOpenExisting(WindowName(pid), out var held)) { held.Dispose(); return true; } }
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException) { return true; }
         return false;
-    }
-
-    /// <summary>The window in front now; null when there is none or it cannot be read.</summary>
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    internal static Front? ReadFront()
-    {
-        if (!OperatingSystem.IsWindows()) return null;
-        try
-        {
-            var window = GetForegroundWindow();
-            if (window == IntPtr.Zero) return null;
-            GetWindowThreadProcessId(window, out var pid);
-            if (pid == 0) return null;
-            using var process = Process.GetProcessById((int)pid);
-            return new Front((int)pid, process.ProcessName, process.MainWindowTitle ?? "");
-        }
-        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException) { return null; }
     }
 
     /// <summary>
@@ -139,6 +86,4 @@ internal static class ProgramFollow
         return null;
     }
 
-    [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
-    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint processId);
 }

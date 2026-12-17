@@ -362,8 +362,11 @@ public static class Program
                     }));
             }) { IsBackground = true, Name = "CsiProMax show" };
             surface.Start();
-            // The window follows the CSI program in use (ProgramFollow): started again beside that program window,
-            // in the same place, the way it takes an update. Not the Modeler or the demo: they work beside no program.
+            // When the program it works beside is closed, the window goes to another open CSI program window (ProgramFollow):
+            // started again beside it, in the same place, the way it takes an update. It never restarts on its own while
+            // its program is open: bringing another program to the front, or opening one, leaves it where it is (Ahmed
+            // 2026-12-17: with SAP2000 and CSI ProMax open, opening ETABS restarted CSI ProMax). Another program gets
+            // its own window from its Tools menu. Not the Modeler or the demo: they work beside no program.
             Action<(int Pid, CsiProgram Program), bool> follow = (to, focus) =>
             {
                 if (Environment.ProcessPath is not { } exe) return;
@@ -377,33 +380,6 @@ public static class Program
                 }
                 catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException or InvalidOperationException) { Note("follow " + to.Program.Name, ex); }
             };
-            if (!demo && !modeler)
-                _ = Task.Run(async () =>
-                {
-                    var tracker = new CsiProMax.Host.ProgramFollow.Tracker();
-                    while (!life.IsCancellationRequested)
-                    {
-                        await Task.Delay(500).ConfigureAwait(false);
-                        try
-                        {
-                            var busy = CsiProMax.App.IsBusy || FieldTest.IsRunning || SelfTest.IsRunning;
-                            var front = CsiProMax.Host.ProgramFollow.ReadFront();
-                            if (tracker.Tick(front, etabsPid, program, busy, DateTime.UtcNow) is not { } to) continue;
-                            // Gone, served by its own CSI ProMax window, or a full test is running somewhere on this PC: not followed.
-                            if (!EtabsIsOpen(to.Pid) || CsiProMax.Host.ProgramFollow.HasWindow(to.Pid)) { tracker.Forget(); continue; }
-                            if (FieldTest.RunningOnThisPc()) continue;
-                            var gone = false;
-                            await window.Dispatcher.InvokeAsync(() =>
-                            {
-                                // Work that started in the last moment keeps the window here; the next round tries again.
-                                if (CsiProMax.App.IsBusy || FieldTest.IsRunning || SelfTest.IsRunning) return;
-                                follow(to, front?.Pid == Environment.ProcessId); gone = true;
-                            });
-                            if (gone) return;
-                        }
-                        catch (Exception ex) when (ex is InvalidOperationException or TaskCanceledException or System.ComponentModel.Win32Exception) { /* the window is closing, or Windows did not say: the next round */ }
-                    }
-                });
             // Started from a CSI program window: when that one is closed, this goes to another CSI program window
             // that is open, and closes only when there is none.
             if (etabsPid is { } watched)
