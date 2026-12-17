@@ -73,9 +73,18 @@ public static partial class EdbSave
         var file = ProgramFile.Read(path);
         var model = EdbModel.Read(file);
         model.Target = file.Program.StartsWith("SAFE", StringComparison.Ordinal) ? "safe" : "etabs";
-        // The cases set not to run (field 58 of each case: run-flags R01), so a save compares like with like.
-        if (model.Target == "etabs") RunCases.SetNotRun(model, EdbEdits.CasesNotRun(ProgramModel.Open(file)));
+        // The cases set not to run (field 58 of each case: run-flags R01), so a save compares like with like. SAFE's
+        // case record keeps the flag in the same field (Ahmed's SAFE 22.7 file 2: Case-1 to Case-3 at 0, 2026-12-17).
+        TakeNotRun(model, ProgramModel.Open(file));
         return model;
+    }
+
+    /// <summary>Puts the file's cases set not to run (field 58 of each case record) into the model read from it; a case
+    /// the model does not list (SAFE's hidden ~LLRF) is left out.</summary>
+    public static void TakeNotRun(StructuralModel model, ProgramModel records)
+    {
+        var have = RunCases.List(model).Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
+        RunCases.SetNotRun(model, EdbEdits.CasesNotRun(records).Where(have.Contains));
     }
 
     /// <summary>Writes <paramref name="target"/> into a copy of <paramref name="source"/> at <paramref name="output"/>
@@ -840,7 +849,7 @@ public static partial class EdbSave
     /// </summary>
     public static bool SafeDerived(string what) => SafeDerivedStep.IsMatch(what);
     static readonly System.Text.RegularExpressions.Regex SafeDerivedStep = new(
-        @"^add modal eigen case |^add (nonlinear static|hyperstatic) case |^convert combination |^add combination .+ and convert it |^delete load case |^delete combination |^combination .+: notes$|^load pattern .+: type [^:]+$|^delete load pattern |^remove the loads in pattern ",
+        @"^add modal eigen case |^add (nonlinear static|hyperstatic) case |^convert combination |^add combination .+ and convert it |^delete load case |^delete combination |^combination .+: notes$|^load pattern .+: (type|self weight) |^delete load pattern |^remove the loads in pattern ",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     /// <summary>The steps written into SAFE 20.1's own .FDB (file format 19.16) as SAFE 20.1 itself saves them (Ehab
@@ -867,13 +876,17 @@ public static partial class EdbSave
     /// </summary>
     public static bool Safe20Derived(string what) => Safe20DerivedStep.IsMatch(what);
     static readonly System.Text.RegularExpressions.Regex Safe20DerivedStep = new(
-        @"^add (stiff|ribbed|waffle) slab property |^add rebar size |^add diaphragm |^add section cut |^add function |^mass source |^delete (shell property|material) "
+        @"^add (rebar|tendon|steel) |^delete (tendon section|rebar size) |^live load reduction |^load pattern .+: (type|self weight) |^material .+: values changed$|^add (stiff|ribbed|waffle) slab property |^add rebar size |^add diaphragm |^add section cut |^add function |^mass source |^delete (shell property|material) "
         + @"|^add (nonlinear static|hyperstatic) case |^convert combination |^load case .+: (do not run|run)$|^joint [^ ]+ at [^:]+$|^new area .+ at .+: wall opening in |^new null line |^slab line release on "
         + @"|^add grid line |^add story |^rename story |^joint .+: free$|^frame .+: (angle|cardinal point|end offsets|temperature) |^group .+: [0-9]+ member\(s\) (added|taken out)$|^joint .+: ground displacement in "
         // A load taken off an object: its record out of the object's own list, the exact undoing of a load SAFE 20.1 put
         // on (EdbEdits.LoadRemoves). set_loads, assign_object_loads (delete existing) and paste_object_loads on SAFE 20.1's
         // RC-PN were refused for it (every-option test, Ehab 2026-12-14).
-        + @"|^(area|frame) .+ at .+: load off \(|^load pattern .+: type [^:]+$",
+        + @"|^(area|frame) .+ at .+: load off \("
+        // A floor on corners that are joints of the file already (add_areas_between_lines, add_template's flat slab): the
+        // same floor record SAFE 20.1 saved for one on new corners (02, 03), the corners' lists of connected objects taking
+        // it as a beam's ends take a new beam (every-option rerun on SAFE 20.1's RC-PN, Ahmed 2026-12-17).
+        + @"|^new area .+ at .+: floor [^()]+$",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     static List<(string What, Action<EdbEdits> Step)> Plan(StructuralModel was, StructuralModel now, EdbModel.ObjectNames names, List<string> refused, List<string> edits, Dictionary<string, string> autos, Func<string, bool> outlined)
@@ -915,16 +928,19 @@ public static partial class EdbSave
             var sw = p.SelfWeight;
             Do($"add load pattern {p.Name} ({p.Type})", e => { if (type == EdbEdits.PrestressFinalPattern) e.AddPrestressFinalPattern(p.Name, sw); else e.AddLoadPattern(p.Name, type, sw); if (notional is { } n) e.SetNotional(p.Name, n.Base, n.Ratio, n.Dir); });
         }
-        // A pattern the file has, given another type in Define > Load Patterns (Modify Load): its type and its own linear
-        // static case's kind, on SAFE's own files only (define_load_pattern type refused on Ehab's SAFE 20.1 RC-PN as a change
-        // with no step, every-option test, Ahmed 2026-12-17). Notional and prestress patterns carry more than the type.
+        // A pattern the file has, given another type or self weight multiplier in Define > Load Patterns (EdbEdits.ChangeLoadPattern;
+        // SAFE every-option test on Ehab's SAFE 20.1 RC-PN, Ahmed 2026-12-17).
         foreach (var p in now.LoadPatterns.Where(p => patterns.Contains(p.Name)))
         {
-            if (was.LoadPatterns.Find(x => x.Name == p.Name) is not { } old || old.Type.Equals(p.Type, StringComparison.OrdinalIgnoreCase)) continue;
-            var (from, to) = (Array.FindIndex(PatternTypes, t => t.Equals(old.Type, StringComparison.OrdinalIgnoreCase)), Array.FindIndex(PatternTypes, t => t.Equals(p.Type, StringComparison.OrdinalIgnoreCase)));
-            if (from <= 0 || to <= 0 || from is 12 or EdbEdits.PrestressFinalPattern || to is 12 or EdbEdits.PrestressFinalPattern || old.Extra.Count > 0 || p.Extra.Count > 0) { No($"load pattern {p.Name}: type {old.Type} to {p.Type}"); continue; }
-            var pname = p.Name;
-            Do($"load pattern {pname}: type {p.Type}", e => e.SetLoadPatternType(pname, to));
+            if (was.LoadPatterns.Find(x => x.Name == p.Name) is not { } old) continue;
+            var typeChanged = !old.Type.Equals(p.Type, StringComparison.OrdinalIgnoreCase);
+            var weightChanged = Math.Abs(old.SelfWeight - p.SelfWeight) > 1e-12;
+            if (!typeChanged && !weightChanged) continue;
+            var nt = Array.FindIndex(PatternTypes, t => t.Equals(p.Type, StringComparison.OrdinalIgnoreCase));
+            if (typeChanged && (nt <= 0 || p.Extra.Count > 0 || old.Extra.Count > 0)) { No($"changing load pattern {p.Name} from {old.Type} to {p.Type}"); continue; }
+            var (pn, sw) = (p.Name, p.SelfWeight);
+            if (typeChanged) Do($"load pattern {pn}: type {p.Type} (was {old.Type})", e => e.ChangeLoadPattern(pn, nt, weightChanged ? sw : null));
+            else Do($"load pattern {pn}: self weight {E2kText.Number(sw)}", e => e.ChangeLoadPattern(pn, null, sw));
         }
         // A notional pattern the file has, with another base pattern, ratio or direction: its fields 12-14 (J02).
         foreach (var p in now.LoadPatterns.Where(p => patterns.Contains(p.Name) && p.Type.Equals("Notional", StringComparison.OrdinalIgnoreCase)))
@@ -1106,6 +1122,28 @@ public static partial class EdbSave
             });
         }
         foreach (var m in Enumerable.Reverse(was.Materials).Where(m => now.Materials.All(w => w.Name != m.Name))) Delete(6, $"delete material {m.Name}", e => e.DeleteMaterial(m.Name));
+        // A concrete or steel the file has, given other values in Define > Materials (Modify/Show Material): written into SAFE 20.1's
+        // own file only, by the same fields a new one is given (SAFE every-option test on Ehab's RC-PN, Ahmed 2026-12-17).
+        if (names.Safe20)
+            foreach (var m in now.Materials)
+            {
+                if (was.Materials.Find(x => x.Name == m.Name) is not { } old || old.Type != m.Type || (!m.IsConcrete && m.Type != "Steel")) continue;
+                static bool Same(double? a, double? b) => a is null && b is null || a is { } x && b is { } y && Math.Abs(x - y) <= 1e-9 * Math.Max(1, Math.Abs(x));
+                var (wt, ev, uv, av, fc) = (m.Number("WEIGHTPERVOLUME"), m.Number("E"), m.Number("U"), m.Number("A"), m.Number("FC"));
+                var (fy, fu, fye, fue) = (m.Number("FY"), m.Number("FU"), m.Number("FYE"), m.Number("FUE"));
+                var basic = !(Same(wt, old.Number("WEIGHTPERVOLUME")) && Same(ev, old.Number("E")) && Same(uv, old.Number("U")) && Same(av, old.Number("A")));
+                var strength = m.IsConcrete ? !Same(fc, old.Number("FC")) : !(Same(fy, old.Number("FY")) && Same(fu, old.Number("FU")) && Same(fye, old.Number("FYE")) && Same(fue, old.Number("FUE")));
+                if (!basic && !strength) continue;
+                // A steel's new strengths would leave its curves as they were worked out for the old ones: not written yet.
+                if (strength && !m.IsConcrete) continue;
+                var mn = m.Name;
+                Do($"material {mn}: values changed", e =>
+                {
+                    if (basic) e.SetMaterialValues(mn, null, wt, ev, uv, av);
+                    if (strength && fc is { } f) e.ChangeConcreteStrength(mn, f);
+                });
+            }
+
         // A material's modal damping ratio (its Damping Parameters row, MaterialDampingWords), on a new material after it is
         // added and on one the file has when it changed (series 3, 149b).
         foreach (var m in now.Materials)

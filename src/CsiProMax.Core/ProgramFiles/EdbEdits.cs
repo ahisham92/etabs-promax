@@ -1317,22 +1317,23 @@ public sealed partial class EdbEdits
             return cases.LastOrDefault(c => Is(c, "LoadCase", 13) && c.Field("Type")!.Number == 1 && c.Field("NLoads")!.Number == 1
                 && c.Items![18].Items is [{ Class: "LoadAssignment" } load] && load.Field("LoadType")!.Number == 1 && load.Field("LoadName")!.Number == at);
         }
-        // A pattern with no linear static case of its own is no template (SAFE's own ~LLRF, of type Other, on Ehab's SAFE 20.1
-        // RC-PN: add_load_pattern of type Other was refused for it, every-option test, Ahmed 2026-12-17); the type is then
-        // made from a live pattern as below.
-        var candidates = patterns.Where(p => Is(p, "LoadPattern", 4) && p.Field("Type")!.Number == type && CaseOf(p) is not null).ToList();
         // Any other type the model has none of (Super Dead on Ahmed's run copy, 2026-12-05) is made the same way, from a
         // live pattern added later, else any live or dead one: the type and the case's kind are what differ.
-        if (candidates.Count == 0)
-            candidates = patterns.Where(p => Is(p, "LoadPattern", 4) && p.Items![20].Number == 0 && p.Field("Type")!.Number == LivePatternType).ToList();
         // A model with only the program's own Dead and Live (00-base, every-command test 2026-12-06) has no pattern added
         // later: the program's Live is copied the same way, as LL2 was (08 of the series), and the fields that differ on the
         // program's own (20, the case's 8 and 61) are set below as on one added later; a seismic or wind pattern made so is
         // the same as one made from LL2 (401/403 of series 4), as the test checks.
-        if (candidates.Count == 0)
-            candidates = patterns.Where(p => Is(p, "LoadPattern", 4) && p.Field("Type")!.Number is LivePatternType or 1).ToList();
-        if (candidates.Count == 0) throw NoTemplate($"a load pattern of type {type}");
-        var template = Enumerable.Reverse(candidates).FirstOrDefault(p => CaseOf(p) is not null)
+        // Each kind of pattern is tried in turn until one has a linear static case of its own: SAFE 20.1's hidden ~LLRF
+        // pattern is a live one added later with no case, and stopped an Other pattern on Ehab's RC-PN, which has Dead and
+        // Live of its own (SAFE every-command test, Ahmed 2026-12-17).
+        List<Value>[] kinds =
+        [
+            patterns.Where(p => Is(p, "LoadPattern", 4) && p.Field("Type")!.Number == type).ToList(),
+            patterns.Where(p => Is(p, "LoadPattern", 4) && p.Items![20].Number == 0 && p.Field("Type")!.Number == LivePatternType).ToList(),
+            patterns.Where(p => Is(p, "LoadPattern", 4) && p.Field("Type")!.Number is LivePatternType or 1).ToList(),
+        ];
+        var candidates = kinds.FirstOrDefault(k => k.Count > 0) ?? throw NoTemplate($"a load pattern of type {type}");
+        var template = kinds.Select(k => Enumerable.Reverse(k).FirstOrDefault(p => CaseOf(p) is not null)).FirstOrDefault(p => p is not null)
             ?? throw NoTemplate($"the linear static case of load pattern {candidates[^1].Field("Name")!.Text}");
         var caseTemplate = CaseOf(template)!;
         if (caseTemplate.Field("CaseIndex")!.Number != cases.IndexOf(caseTemplate)) throw NoTemplate("a load case whose index is its place in the list");

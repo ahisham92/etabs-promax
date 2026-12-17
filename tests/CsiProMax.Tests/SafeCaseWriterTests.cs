@@ -14,10 +14,10 @@ static class SafeCaseWriterTests
         yield return ("safe cases: the case and combination steps derived for SAFE 22.7's and 23's files", () =>
         {
             foreach (var step in new[] { "add modal eigen case CPM-MOD (12 to 3 modes)", "add nonlinear static case CPM-NL", "add hyperstatic case CPM-HYP of CPM-PT",
-                "convert combination CPM-NL to the nonlinear static case CPM-NL-NL", "delete load case CPM-LC3", "delete combination CPM-U3", "load pattern LP: type Super Dead" })
+                "convert combination CPM-NL to the nonlinear static case CPM-NL-NL", "delete load case CPM-LC3", "delete combination CPM-U3", "load pattern LP: type Super Dead (was Live)", "load pattern LP: self weight 1" })
                 Check(EdbSave.SafeDerived(step), $"{step} is not a derived SAFE step");
             Check(!EdbSave.SafeDerived("add response spectrum case CPM-RS on Modal") && !EdbSave.SafeDerived("add buckling case CPM-BUCK (3 modes)"), "a case kind SAFE's files never showed is let through");
-            Check(EdbSave.Safe20Derived("load pattern LP: type Super Dead"), "a pattern's type is not a SAFE 20.1 step");
+            Check(EdbSave.Safe20Derived("load pattern LP: type Super Dead (was Live)"), "a pattern's type is not a SAFE 20.1 step");
         });
 
         if (Environment.GetEnvironmentVariable("CPM_SAFE20_OWN") is { Length: > 0 } folder && File.Exists(Path.Combine(folder, "safe20-RC-PN-asis.FDB")))
