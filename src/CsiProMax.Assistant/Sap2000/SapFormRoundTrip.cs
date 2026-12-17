@@ -122,7 +122,9 @@ public static class SapFormRoundTrip
                 foreach (var want in rows)
                     if (!mine.Any(r => want.All(kv => Array.FindIndex(fields, f => f.Equals(kv.Key, StringComparison.OrdinalIgnoreCase)) is var at && at >= 0 && at < r.Length && Same(kv.Value, r[at]))))
                         wrong.Add($"no row with {string.Join(", ", want.Select(kv => kv.Key + "=" + kv.Value))}; SAP2000 has {(mine.Count == 0 ? "none" : string.Join(" | ", mine.Take(3).Select(r => string.Join(", ", fields.Zip(r, (f, v) => f + "=" + v)))))}");
-                FieldContext.Expect(wrong.Count == 0, $"{table}: " + string.Join("; ", wrong));
+                // None in the pattern: what the read said with it (the rows it gave, the patterns SAP2000 would not show).
+                var read = mine.Count == 0 && ComEtabs.LastRead is { } last && last.Contains("'" + table + "'", StringComparison.OrdinalIgnoreCase) ? $" (the read: {last})" : "";
+                FieldContext.Expect(wrong.Count == 0, $"{table}: " + string.Join("; ", wrong) + read);
                 return $"{rows.Length} row{(rows.Length == 1 ? "" : "s")}, every field the same";
             });
     }
