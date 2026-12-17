@@ -4067,13 +4067,18 @@ public sealed partial class EdbEdits
     /// base, as SAFE 20.1 gives them.</summary>
     string Safe20AddColumn(double x, double y, double zBottom, double zTop, string section, string? name)
     {
+        bool columnBaysOn(long p) => List(BaysSection, ColumnBayList, "column bays").Any(b => b.Items![4].Number == p && b.Items[5].Number == p);
         var joints = List(ObjectsSection, JointList, "joints");
         var frames = List(ObjectsSection, FrameList, "frames");
         var points = List(BaysSection, PointNameList, "plan points");
         var stories = Stories();
         int bottom = StoryAt(stories, zBottom), top = StoryAt(stories, zTop);
         if (top != bottom - 1) throw Refused("a column over more or less than one story; SAFE 20.1's save added one from a level to the next");
-        if (PointAt(points, x, y) is not null) throw Refused("a column on a plan point the file has already; SAFE 20.1's save drew one on a new point");
+        // A column on a plan point the file has already (a slab's corner): SAFE 23.01's own files hold such columns (P0155
+        // ...062530: 7 of its 13 columns stand on floor corners), the point and the joint on it shared, the joint's lists of
+        // connected objects holding the column too, as a floor drawn on joints the file has takes them (Ahmed 2026-12-17).
+        var existing = PointAt(points, x, y);
+        if (existing is not null && columnBaysOn(points.IndexOf(existing) + 1)) throw Refused("a column on a plan point that has a column already");
         var sectionIndex = SectionIndex(section);
         name ??= FirstFreeNumber(frames, FName);
         Unique(frames, FName, name, "frame");
@@ -4082,7 +4087,7 @@ public sealed partial class EdbEdits
             ?? throw NoTemplate("a column with nothing assigned");
         var columnBays = List(BaysSection, ColumnBayList, "column bays");
         var bayTemplate = columnBays.LastOrDefault(b => Is(b, "LineBay", 1) && b.Items![4].Number == b.Items[5].Number) ?? throw NoTemplate("a column bay");
-        var point = AppendPoint(points, x, y, PointName(points));
+        var point = existing is not null ? points.IndexOf(existing) + 1 : AppendPoint(points, x, y, PointName(points));
         points[point - 1].Field("Selected")!.Number = 1;
         var bay = Fresh(bayTemplate);
         SetText(bay.Items![1], BayLabel(columnBays, "C"));
@@ -4096,6 +4101,13 @@ public sealed partial class EdbEdits
         var baseLevel = stories.Count;
         foreach (var (story, z, like) in new[] { (bottom, zBottom, joints[(int)tj[0].Number - 1]), (top, zTop, joints[(int)tj[1].Number - 1]) })
         {
+            if (existing is not null && joints.FirstOrDefault(j => j.Items![JNumber].Number == point && j.Items[JStory].Number == story) is { } held)
+            {
+                Connect(held, FrameObject, frameNumber);
+                ends.Add(joints.IndexOf(held) + 1);
+                if (story == baseLevel) LastColumnBase = held.Items![JName].Text;
+                continue;
+            }
             var joint = Fresh(like);
             var f = joint.Items!;
             // A new joint's punching record holds no design yet: the base joint's, which has none, with its field 197 of
