@@ -73,6 +73,19 @@ static class SdbSilentDropTests
             Run(link, "define_stories", $$"""{"stories":[{"name":"Story1","height":3,"was":"Story1"},{"name":"Story2","height":3,"was":"Story2"}],"base_name":"{{baseName}}"}""");
         });
 
+        // SAP2000 has no base elevation either (cloud .SDB option run on P01, 2026-12-17: a base of -1 left the save
+        // refusing restraints it could not copy). The base's own elevation sent back passes.
+        yield return ("sdb silent drops: define_stories on a SAP2000 model refuses a new base elevation by name and keeps its own", () =>
+        {
+            var link = Sap();
+            var before = ModelFile.ToJson(link.Model);
+            var at = link.Model.Stories[0].Elevation;
+            try { Run(link, "define_stories", $$"""{"stories":[{"name":"Story1","height":3,"was":"Story1"},{"name":"Story2","height":3,"was":"Story2"}],"base_elevation":{{(at - 1).ToString(System.Globalization.CultureInfo.InvariantCulture)}}}"""); throw new Exception("went through"); }
+            catch (ToolInputException ex) { Check(ex.Message.StartsWith("SAP2000 has no base elevation", StringComparison.Ordinal), ex.Message); }
+            Check(ModelFile.ToJson(link.Model) == before, "the model changed");
+            Run(link, "define_stories", $$"""{"stories":[{"name":"Story1","height":3,"was":"Story1"},{"name":"Story2","height":3,"was":"Story2"}],"base_elevation":{{at.ToString(System.Globalization.CultureInfo.InvariantCulture)}}}""");
+        });
+
         yield return ("sdb silent drops: define_stories on a SAP2000 model takes the story values model_definitions gives back, and a height change", () =>
         {
             var link = Sap();
