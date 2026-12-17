@@ -44,6 +44,8 @@ public static class EtabsHingeRoundTrip
     public static void Define(FieldContext ctx)
     {
         if (ctx.Link is not OfflineEtabs modeler) return;
+        // SAFE has no nonlinear hinges: none on a SAFE model (Ahmed 2026-12-17, the SAFE every-command test).
+        if (Tools.ToolPrograms.SafeTableRefusal(modeler.Model.Target, "Hinge Definitions - Moment M3") is not null) { material = null; return; }
         material = modeler.Model.Materials.FirstOrDefault(x => x.IsConcrete)?.Name;
         if (material is null) return;
         foreach (var (table, name, rows) in All())

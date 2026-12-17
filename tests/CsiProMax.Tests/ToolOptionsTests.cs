@@ -26,8 +26,8 @@ static class ToolOptionsTests
     {
         yield return ("tool options: each program's chat sees its own options only", () =>
         {
-            // Functions: PSD and steady state are SAP2000's.
-            Check(!Enum(Shown("define_function", ProgramOptions.Etabs), "kind").Contains("psd") && !Prop(Shown("define_function", ProgramOptions.Safe), "units"), "ETABS/SAFE functions show SAP2000's PSD");
+            // Functions: PSD and steady state are SAP2000's; SAFE has no functions at all (Ahmed 2026-12-17).
+            Check(!Enum(Shown("define_function", ProgramOptions.Etabs), "kind").Contains("psd") && !ToolPrograms.Has(ProgramOptions.Safe, "define_function"), "ETABS functions show SAP2000's PSD, or SAFE shows functions");
             Check(Enum(Shown("define_function", ProgramOptions.Sap2000), "kind").Contains("steady") && Prop(Shown("define_function", ProgramOptions.Sap2000), "units"), "SAP2000 lost its PSD/steady functions");
             // Composite wall: ETABS's only.
             Check(Prop(Shown("define_shell_type", ProgramOptions.Etabs), "composite") && !Prop(Shown("define_shell_type", ProgramOptions.Sap2000), "composite") && !Prop(Shown("define_shell_type", ProgramOptions.Safe), "composite"), "composite wall");
@@ -36,6 +36,7 @@ static class ToolOptionsTests
             var item = stories.GetProperty("properties").GetProperty("stories").GetProperty("items").GetProperty("properties");
             Check(!Prop(stories, "base_name") && !item.TryGetProperty("master", out _) && !item.TryGetProperty("splice_height", out _) && item.TryGetProperty("height", out _), "SAP2000 story options");
             Check(Shown("define_stories", ProgramOptions.Etabs).GetProperty("properties").GetProperty("stories").GetProperty("items").GetProperty("properties").TryGetProperty("master", out _), "ETABS lost master story");
+            Check(!Shown("define_stories", ProgramOptions.Safe).GetProperty("properties").GetProperty("stories").GetProperty("items").GetProperty("properties").TryGetProperty("master", out _), "SAFE shows master stories");
             Check(!Enum(Shown("add_template", ProgramOptions.Sap2000), "kind").Contains("steel_deck") && Enum(Shown("add_template", ProgramOptions.Etabs), "kind").Contains("steel_deck"), "steel deck template");
             Check(!Prop(Shown("define_mass_source", ProgramOptions.Sap2000), "vertical") && Prop(Shown("define_mass_source", ProgramOptions.Etabs), "vertical"), "vertical mass");
             Check(!Enum(Shown("reverse_objects", ProgramOptions.Etabs), "kind").Contains("cable") && Enum(Shown("reverse_objects", ProgramOptions.Sap2000), "kind").Contains("link"), "reverse cables/links");
