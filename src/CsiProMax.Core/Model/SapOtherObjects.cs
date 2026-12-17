@@ -653,42 +653,27 @@ public static class SapOtherObjects
     /// <summary>The corners of each face of a solid, as SAP2000 numbers them (face 1: corners 1 3 5 7 ... see SAP2000's solid object).</summary>
     public static readonly int[][] Faces = [[1, 3, 5, 7], [2, 4, 6, 8], [1, 2, 5, 6], [3, 4, 7, 8], [1, 2, 3, 4], [5, 6, 7, 8]];
 
-    /// <summary>Assign > Solid > Switch Faces: the solid's corners renumbered so face <paramref name="a"/> and face
-    /// <paramref name="b"/> change places (the opposite faces swap with them). With move, the face-based rows (springs)
-    /// follow their face.</summary>
+    /// <summary>Assign > Solid > Switch Faces as SAP2000 26.3 does it (P22c and P22d, pc-captures/sap-forms/P22,
+    /// 2026-12-17: faces 1 and 3 of a 1 m cube switched): the corners turn half a turn about the solid's third axis, so
+    /// corner 1 takes corner 4's joint, 2 takes 3's, 3 takes 2's, 4 takes 1's, and the same on top (5 to 8). With move
+    /// (the form's default, P22c) the surface springs keep their face numbers; without it (P22d) they stay where they
+    /// were, so face 1's becomes face 3's and face 2's face 4's. Other pairs of faces were not in the saves, so they are
+    /// refused rather than guessed (the corner order and the faces SAP2000 gives them are not known).</summary>
     public static void SwitchFaces(StructuralModel m, IReadOnlyCollection<string> names, int a, int b, bool move)
     {
         if (a is < 1 or > 6 || b is < 1 or > 6) throw new ArgumentException("A solid has faces 1 to 6.");
         if (a == b) return;
-        // The corner permutation that takes face a onto face b: faces come in opposite pairs (1-2, 3-4, 5-6) along the
-        // solid's three directions; switching two faces swaps their directions (and flips where the pair differs).
-        int Axis(int f) => (f - 1) / 2;
-        bool Neg(int f) => (f - 1) % 2 == 1;
-        var axisA = Axis(a); var axisB = Axis(b);
-        int[] Bits(int corner) { var c = corner - 1; return [c & 1, (c >> 1) & 1, (c >> 2) & 1]; }
-        // SAP2000's corner order: corner = 1 + x + 2y + 4z with faces 1/2 = x 0/1 ... the face lists above are by these bits.
-        int Corner(int[] bits) => 1 + bits[0] + 2 * bits[1] + 4 * bits[2];
-        var map = new int[9];
-        for (var c = 1; c <= 8; c++)
-        {
-            var bits = Bits(c);
-            var nb = (int[])bits.Clone();
-            if (axisA == axisB) { nb[axisA] = 1 - bits[axisA]; }
-            else
-            {
-                nb[axisA] = Neg(a) == Neg(b) ? bits[axisB] : 1 - bits[axisB];
-                nb[axisB] = Neg(a) == Neg(b) ? bits[axisA] : 1 - bits[axisA];
-            }
-            map[c] = Corner(nb);
-        }
+        if (!((a, b) is (1, 3) or (3, 1)))
+            throw new ArgumentException($"Switching faces {a} and {b} is not done yet: only faces 1 and 3 were checked against SAP2000 (P22c, P22d); the corner order SAP2000 gives for other faces was not in the saves.");
+        int[] from = [0, 4, 3, 2, 1, 8, 7, 6, 5];
         foreach (var r in Kept(m, Connectivity("solid")).Where(r => names.Contains(r.GetValueOrDefault("Solid") ?? "")))
         {
             var old = Enumerable.Range(1, 8).Select(i => r.GetValueOrDefault("Joint" + i.ToString(CultureInfo.InvariantCulture)) ?? "").ToArray();
-            for (var c = 1; c <= 8; c++) r["Joint" + map[c].ToString(CultureInfo.InvariantCulture)] = old[c - 1];
+            for (var c = 1; c <= 8; c++) r["Joint" + c.ToString(CultureInfo.InvariantCulture)] = old[from[c] - 1];
         }
-        if (!move) return;
-        string Swap(string f) => f == a.ToString(CultureInfo.InvariantCulture) ? b.ToString(CultureInfo.InvariantCulture) : f == b.ToString(CultureInfo.InvariantCulture) ? a.ToString(CultureInfo.InvariantCulture) : f;
+        if (move) return;
+        static string Turned(string f) => f switch { "1" => "3", "3" => "1", "2" => "4", "4" => "2", _ => f };
         foreach (var r in Kept(m, "Solid Spring Assignments").Where(r => names.Contains(r.GetValueOrDefault("Solid") ?? "")))
-            if (r.TryGetValue("Face", out var f)) r["Face"] = Swap(f);
+            if (r.TryGetValue("Face", out var f)) r["Face"] = Turned(f);
     }
 }

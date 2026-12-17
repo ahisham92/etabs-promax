@@ -1704,6 +1704,25 @@ public static class SdbModel
                 Add(c, "Solid", name, from + ".Name");
                 Add(c, "Constrained", "Yes", from + ".EdgeConstraint");
             }
+            // Surface springs as the export gave P22b's (SAP2000 26.3, 2026-12-17): a simple spring, normal to its face,
+            // outward. A record with other values than P22b's in the fields that one save cannot name shows them as
+            // they are, so the save layer sees a kind it does not write.
+            var springs = model.Field("SolidSprings")?.Items ?? [];
+            for (var i = 0; i < springs.Count; i++)
+            {
+                var r = springs[i];
+                var from = $"SolidSprings[{i}]";
+                var row = Row("SOLID SPRING ASSIGNMENTS");
+                Add(row, "Solid", Object(solids, r.Field("Solid")!.Number, "A solid spring's solid"), from + ".Solid");
+                var plain = r.Field("Type")!.Number == 1 && r.Items![3].Number == 1 && r.Items[5].Number == 3 && r.Field("LocalOneType")!.Number == 2
+                    && r.Items[8].Number == 1 && r.Field("Outward")!.Number == 1 && r.Field("LinkProp")!.Number == -1;
+                Add(row, "Type", plain ? "Simple" : "Type " + r.Field("Type")!.Number.ToString(CultureInfo.InvariantCulture), from + ".Type");
+                Add(row, "Stiffness", N(r.Field("Stiffness")!.Double), from + ".Stiffness");
+                Add(row, "SimpleType", plain ? "Tension and Compression" : r.Items![3].Number.ToString(CultureInfo.InvariantCulture), from + ".3");
+                Add(row, "Face", r.Field("Face")!.Number.ToString(CultureInfo.InvariantCulture), from + ".Face");
+                Add(row, "Dir1Type", plain ? "Normal To Face" : r.Field("LocalOneType")!.Number.ToString(CultureInfo.InvariantCulture), from + ".LocalOneType");
+                Add(row, "NormalDir", plain ? "Outward" : "Outward " + r.Field("Outward")!.Number.ToString(CultureInfo.InvariantCulture), from + ".Outward");
+            }
         }
 
         /// <summary>Links between two joints as SAP2000 26.3 saved CPM-L1 in P19a (pc-captures/sap-forms/P19, 2026-12-16): the
