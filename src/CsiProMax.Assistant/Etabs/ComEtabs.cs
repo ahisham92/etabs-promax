@@ -905,6 +905,16 @@ public sealed class ComEtabs : ICsiLink, IDisposable
         fields ??= None; data ??= None;
         // ETABS 23 can give an empty table's field list with empty entries: a null field name broke a check (0.4.57).
         fields = fields.Select(f => f ?? "").ToArray();
+        if (EditableTables.PatternsNotShown is { Length: > 0 } notShown) LastRead += "; " + notShown;
+        if (ret == 0 && fields.Length > 0 && fields.All(string.IsNullOrWhiteSpace))
+        {
+            // Every field key blank: the rows are not this table's. SAP2000 24 answered 0 for tables with no rows to show
+            // and gave 13 blank keys with one row of Program Control's values (SAP2000, 24.0.0, Ultimate, the licence...):
+            // 22 form checks of Ehab's field test (issue #802, 2026-12-15) took that row as the table's and failed on it.
+            // The table is given empty, with the program's own field keys for it, and the read says what came back.
+            LastRead += $"; its {fields.Length} field keys came back blank with {records:N0} rows, which are not this table's (read as an empty table)";
+            return new TableData((string[])OwnFields(m, key), new List<string[]>());
+        }
         if (ret != 0 && Program.Key == CsiProgram.Etabs.Key && string.Equals(key, StoryTable, StringComparison.OrdinalIgnoreCase))
             // ETABS 23.2 refused "Story Definitions" and left it out of its table list on the scratch model before the
             // analysis (0.4.59 to 0.4.61 full tests), while it read it after: the same table from the Story API.
@@ -933,6 +943,18 @@ public sealed class ComEtabs : ICsiLink, IDisposable
         }
         return new TableData(fields, rows);
     });
+
+    /// <summary>The program's own field keys of a table (GetAllFieldsInTable), or none when it cannot say.</summary>
+    private static string[] OwnFields(dynamic m, string key)
+    {
+        try
+        {
+            int version = 0, count = 0; string[] keys = None, names = None, about = None, units = None; bool[] importable = [];
+            if (Convert.ToInt32(m.DatabaseTables.GetAllFieldsInTable(key, ref version, ref count, ref keys, ref names, ref about, ref units, ref importable)) != 0) return None;
+            return (keys ?? None).Where(k => !string.IsNullOrWhiteSpace(k)).ToArray();
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { return None; }
+    }
 
     public void RunAnalysis() => Do("run the analysis", m => { Ok(m.Analyze.RunAnalysis(), "run the analysis (the model must be saved first)"); });
     public void Save() => Do("save the model", m => { Ok(m.File.Save(""), "save the model"); });

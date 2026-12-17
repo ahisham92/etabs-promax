@@ -2791,8 +2791,8 @@ public sealed partial class EdbEdits
             n.Number = list.Items.Count;
         }
         Put("NPoints", List(ObjectsSection, JointList, "joints"), JName, "joint", "Joint", 8, joints);
-        Put("NLines", List(ObjectsSection, FrameList, "frames"), FName, "frame", "Frame", 17, frames);
-        Put("NAreas", List(ObjectsSection, ShellList, "areas"), SName, "area", "Shell", 30, areas);
+        Put("NLines", List(ObjectsSection, FrameList, "frames"), FName, "frame", "Frame", FrameFormat, frames);
+        Put("NAreas", List(ObjectsSection, ShellList, "areas"), SName, "area", "Shell", ShellFormat, areas);
         Changed();
     }
 
@@ -2815,8 +2815,8 @@ public sealed partial class EdbEdits
             n.Number = have.Count;
         }
         Take("NPoints", List(ObjectsSection, JointList, "joints"), JName, "joint", "Joint", 8, joints);
-        Take("NLines", List(ObjectsSection, FrameList, "frames"), FName, "frame", "Frame", 17, frames);
-        Take("NAreas", List(ObjectsSection, ShellList, "areas"), SName, "area", "Shell", 30, areas);
+        Take("NLines", List(ObjectsSection, FrameList, "frames"), FName, "frame", "Frame", FrameFormat, frames);
+        Take("NAreas", List(ObjectsSection, ShellList, "areas"), SName, "area", "Shell", ShellFormat, areas);
         Changed();
     }
 
