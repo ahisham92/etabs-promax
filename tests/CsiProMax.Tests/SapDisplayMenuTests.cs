@@ -47,5 +47,16 @@ static class SapDisplayMenuTests
             foreach (var part in new[] { "sapT = !ed && program === \"sap2000\"", "<button disabled>Save Named Set...</button>", "<button disabled>Delete Named Set...</button>", "Table Formats File...", "Current Table Formats File:  ", "\"Program Default\"", "\"Options/Preferences Data\"" })
                 Check(ct.Contains(part, StringComparison.Ordinal), "SAP2000 Choose Tables lacks " + part);
         });
+        yield return ("sap options: the Options menu is SAP2000 26.3's item for item (Options menu.jpg), its ticks on as pictured", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            InOrder(Fn(html, "function sapOptionsMenu(forms, engine)"), "Options menu", "at(\"Dimensions/Tolerances...\", \"Preferences - Dimensional\")", "[\"Colors\", [at(\"Display...\"", "at(\"Output...\"",
+                "[\"Set Program Default Display Units...\", \"u:form\", \"Ctrl+U\"]", "[\"Database\"", "[\"Graphics Mode\"", "[\"Set Calculator Memory...\"", "t(\"AutoRefresh\")", "t(\"BoundPlane\")", "t(\"MomentTens\")", "t(\"Sound\")",
+                "[\"3D View Up Direction\"", "[\"Lock Model\", \"m:etn:lock\"]", "[\"Auto Save Model...\"", "t(\"FloatProps\")", "t(\"ScrollValues\")", "t(\"ToolTips\")", "[\"Show Model Explorer\", \"explorer\"]",
+                "[\"Save Model Settings...\"", "[\"Customize Keyboard Shortcuts\"", "[\"Reset Toolbars\"");
+            Check(html.Contains("const sapOptDefault = {AutoRefresh: true, BoundPlane: true, MomentTens: true, Sound: true, FloatProps: true, ScrollValues: true, ToolTips: false};", StringComparison.Ordinal), "the ticks are not on as the picture shows them");
+            Check(html.Contains("if (program === \"sap2000\" && window.cpmLive) m.Options = sapOptionsMenu(of, viewerMenus().Options);", StringComparison.Ordinal), "the SAP2000 Options menu is not used on SAP2000 models");
+            Check(html.Contains("if (name.startsWith(\"sop:\")) return sapOptToggle(name.slice(4));", StringComparison.Ordinal) && html.Contains("if (a.startsWith(\"sop:\")) return sapOpt(a.slice(4));", StringComparison.Ordinal), "the Options ticks are not wired");
+        });
     }
 }
