@@ -4003,6 +4003,7 @@ function act(name) {
     if (k === "extrude" || k === "sections") { geometryDirty = true; geometryStamp++; } if (k === "fill") hiddenVersion++; if (k === "explorer") $("explorer").hidden = !opt.explorer; if (k === "side") $("right").hidden = !opt.side; syncTools(); return draw(); }
   if (name.startsWith("m:")) return modelAct(name.slice(2));
   if (name.startsWith("eto:")) return etoAct(name.slice(4));
+  if (name.startsWith("sop:")) return sapOptToggle(name.slice(4));
   if (name.startsWith("snap:")) return snapToggle(name.slice(5));
   if (name === "u:consistent") return consistentUnits();
   if (name === "u:form") return unitsForm();
@@ -4163,6 +4164,7 @@ function ticked(a) {
   if (a.startsWith("d:")) return tool === a;
   if (a === "m:etn:alive") return etn.alive;
   if (a.startsWith("eto:")) return etoTicked(a);
+  if (a.startsWith("sop:")) return sapOpt(a.slice(4));
   if (a === "m:etn:snapOnly") return !!hm.snapOnly;
   if (a === "m:ete:glue") return !!ete.glue;
   if (a === "m:ete:lockGrid") return !!ete.lockGrid;
@@ -7304,6 +7306,7 @@ function modelerMenus(m) {
   }
   // ETABS 23.2's own Options menu; the Engine's view options in Engine Commands (Ctrl+Alt+E).
   if (etnOn()) m.Options = etoOptionsMenu(viewerMenus().Options);
+  if (program === "sap2000" && window.cpmLive) m.Options = sapOptionsMenu(of, viewerMenus().Options);
   if (program === "safe") m.Tools = [...(m.Tools || []), 0, ["SAFE Definition Tables...", "m:sf:"]];
   // ETABS: its own Design menu item for item (etgDesignMenu); the Engine's design-result windows are in Engine Commands
   // (Ctrl+Alt+E, etnCommands), as ETABS has no Engine Extras menu (Ahmed 2026-12-15).
@@ -10047,6 +10050,31 @@ function etoOptionsMenu(engine) {
     ["Auto Save Model...", "m:eto:autosave"], ["Save User Default Settings", "eto:saveDefaults"], ["Reset User Default Settings", "eto:resetDefaults"], 0,
     ["Customize Toolbars", "eto:customize"], ["Reset Default Toolbars", "eto:resetToolbars"], 0, ["Show Crosshairs", ...t("Crosshairs")], 0, ["Show Model Explorer", "explorer"],
     // The Engine's own view options are in Engine Commands (Ctrl+Alt+E), not in ETABS's menu (Ahmed 2026-12-15).
+    ...etnStash("Options", engine || [])];
+}
+// ---- SAP2000 26.3's Options menu item for item, from the picture field/reference-forms/sap2000/Options/Options menu.jpg
+// (Ahmed's PC 2026-12-17). Dimensions/Tolerances and Colors > Display/Output are SAP2000's own tables (program_forms,
+// "Preferences - Dimensional", "Options - Colors - ..."). The ticks SAP2000 keeps in its own settings, not in the model,
+// are kept on this computer, on as the picture shows them on a new model. Database, Graphics Mode and 3D View Up
+// Direction submenus, Set Calculator Memory, Auto Save Model, Save Model Settings and Customize Keyboard Shortcuts
+// stay greyed until their own pictures are taken (never written from memory). ----
+const sapOptDefault = {AutoRefresh: true, BoundPlane: true, MomentTens: true, Sound: true, FloatProps: true, ScrollValues: true, ToolTips: false};
+const sapOpt = k => { const v = (etoLocal.sap || {})[k]; return v === undefined ? !!sapOptDefault[k] : !!v; };
+const sapOptNames = {AutoRefresh: "Auto Refresh", BoundPlane: "Show Bounding Plane", MomentTens: "Moment Diagrams on Tension Side", Sound: "Sound", FloatProps: "Show Floating Property Window", ScrollValues: "Show Result Values While Scrolling", ToolTips: "Show Tool Tips In Forms"};
+function sapOptToggle(k) { etoLocal.sap = {...(etoLocal.sap || {}), [k]: !sapOpt(k)}; etoSave(); return hmSay(`${sapOptNames[k]}: ${sapOpt(k) ? "on" : "off"}.`); }
+function sapOptionsMenu(forms, engine) {
+  const of = i => forms.findIndex(f => f.table === i), at = (label, table) => { const i = of(table); return [label, "m:oform:" + i, "", i < 0]; };
+  const t = k => [sapOptNames[k], "sop:" + k];
+  return [at("Dimensions/Tolerances...", "Preferences - Dimensional"), ["Colors", [at("Display...", "Options - Colors - Display"), at("Output...", "Options - Colors - Output")]], 0,
+    ["Set Program Default Display Units...", "u:form", "Ctrl+U"], ["Database", [], "", true], 0,
+    ["Graphics Mode", [], "", true], 0, ["Set Calculator Memory...", "", "", true], 0,
+    t("AutoRefresh"), 0, t("BoundPlane"), 0, t("MomentTens"), 0, t("Sound"), 0,
+    ["3D View Up Direction", [], "", true], 0,
+    ["Lock Model", "m:etn:lock"], ["Auto Save Model...", "", "", true], 0,
+    t("FloatProps"), t("ScrollValues"), t("ToolTips"), ["Show Model Explorer", "explorer"], 0,
+    ["Save Model Settings...", "", "", true], 0,
+    ["Customize Keyboard Shortcuts", "", "", true], ["Reset Toolbars", "eto:resetToolbars"],
+    // The Engine's own view options are in Engine Commands (Ctrl+Alt+E), not in SAP2000's menu.
     ...etnStash("Options", engine || [])];
 }
 const etoGuidHidden = field => !!(typeof etoLocal !== "undefined" && etoLocal.hideGuids) && /^GUID$/i.test(String(field));
