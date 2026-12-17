@@ -300,6 +300,24 @@ public static class EtabsObjects
         }
         foreach (var raw in m.Passthrough.Where(r => Strips(r.Heading))) FollowStrips(raw.Lines);
         foreach (var (heading, lines) in m.UnparsedLines.Where(kv => Strips(kv.Key))) FollowStrips(lines);
+        // A slab design overwrite names its object's story too (SLABSTRIPDESIGNOVERWRITES "CSA5" "Story1" LAYER "A" ...,
+        // SLABFEMDESIGNOVERWRITES, PUNCHINGSHEAROVERWRITES and PUNCHINGSHEARPERIMETER "point" "story"): on SAFE 20.1's RC-PN
+        // the twelve strip overwrites kept Story1 after define_stories renamed it, and the save's read back refused the
+        // rename (every-option rerun on current main, Ahmed 2026-12-17).
+        static bool SlabDesign(string heading) => heading.Trim() is SlabDefs.StripOverwrites or SlabDefs.FemOverwrites or SlabDefs.PunchingOverwrites or SlabDefs.PunchingPerimeter;
+        void FollowSlabDesign(List<string> lines)
+        {
+            for (var i = 0; i < lines.Count; i++)
+            {
+                var t = E2k.E2kText.Tokenize(lines[i]);
+                if (t.Count < 3 || t[0] is not ("SLABSTRIPDESIGNOVERWRITES" or "SLABFEMDESIGNOVERWRITES" or "PUNCHINGSHEAROVERWRITES" or "PUNCHINGSHEARPERIMETER")) continue;
+                if (!renamed.TryGetValue(E2k.E2kText.Unquote(t[2]), out var to)) continue;
+                t[2] = E2k.E2kText.Quote(to);
+                lines[i] = "  " + E2k.E2kText.Line(t);
+            }
+        }
+        foreach (var raw in m.Passthrough.Where(r => SlabDesign(r.Heading))) FollowSlabDesign(raw.Lines);
+        foreach (var (heading, lines) in m.UnparsedLines.Where(kv => SlabDesign(kv.Key))) FollowSlabDesign(lines);
     }
 
     /// <summary>After story heights change: a curve's points (in global coordinates, as ETABS keeps them) go to its story's
