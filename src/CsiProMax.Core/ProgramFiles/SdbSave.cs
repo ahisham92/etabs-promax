@@ -1351,7 +1351,16 @@ public static partial class SdbSave
             if (wasSolidAssigns.TryGetValue(name, out var olda)) Handled("SOLID PROPERTY ASSIGNMENTS", olda);
             var wasEdge = wasEdges.TryGetValue(name, out var olde) && Yes(olde, "Constrained");
             if (olde is not null) Handled("SOLID EDGE CONSTRAINT ASSIGNMENTS", olde);
-            if (Row(old.Where(kv => kv.Key != "GUID").ToDictionary()) != Row(r.Where(kv => kv.Key != "GUID").ToDictionary())) { No($"a change to solid {name}'s joints"); continue; }
+            if (Row(old.Where(kv => kv.Key != "GUID").ToDictionary()) != Row(r.Where(kv => kv.Key != "GUID").ToDictionary()))
+            {
+                // Assign > Solid > Switch Faces (P22c): the same eight joints in SAP2000's renumbered order.
+                string[] J(Dictionary<string, string> x) => Enumerable.Range(1, 8).Select(i => S(x, "Joint" + i.ToString(CultureInfo.InvariantCulture))).ToArray();
+                var (was8, now8) = (J(old), J(r));
+                var pair = CsiProMax.Model.SapOtherObjects.SwitchedCorners.FirstOrDefault(kv => kv.Value.Select(k => was8[k - 1]).SequenceEqual(now8));
+                if (pair.Value is null) { No($"a change to solid {name}'s joints"); continue; }
+                var (fa, fb) = pair.Key;
+                Do($"solid {name}: faces {fa} and {fb} switched", e => e.SwitchSolidFaces(name, fa, fb));
+            }
             // A solid's property changed on a solid the file has: P20b (SAP2000 26.3, 2026-12-16) is P19b with SolidObj.SetProperty
             // CPM-S1 from CPM-SOL to CPM-SOL2, the solid's property number its only change.
             if (olda is not null && pa is not null && S(olda, "SolidProp") != prop)

@@ -653,40 +653,27 @@ public static class SapOtherObjects
     /// <summary>The corners of each face of a solid, as SAP2000 numbers them (face 1: corners 1 3 5 7 ... see SAP2000's solid object).</summary>
     public static readonly int[][] Faces = [[1, 3, 5, 7], [2, 4, 6, 8], [1, 2, 5, 6], [3, 4, 7, 8], [1, 2, 3, 4], [5, 6, 7, 8]];
 
-    /// <summary>Assign > Solid > Switch Faces: the solid's corners renumbered so face <paramref name="a"/> and face
-    /// <paramref name="b"/> change places (the opposite faces swap with them). With move, the face-based rows (springs)
-    /// follow their face.</summary>
+    /// <summary>The corner renumbering of Assign > Solid > Switch Faces, by the pair of faces, as SAP2000 26.3 saved it:
+    /// faces 1 and 3 (P22c and P22d from P22b, pc-captures/sap-forms/P22, 2026-12-17: solid CPM-S1's corners 1 to 8 became
+    /// the old 4 3 2 1 8 7 6 5). Entry k is the old corner that becomes corner k. Other pairs were in no save.</summary>
+    public static readonly Dictionary<(int, int), int[]> SwitchedCorners = new() { [(1, 3)] = [4, 3, 2, 1, 8, 7, 6, 5] };
+
+    /// <summary>Assign > Solid > Switch Faces: the solid's corners renumbered as SAP2000 does for faces <paramref name="a"/>
+    /// and <paramref name="b"/> (<see cref="SwitchedCorners"/>). The face-based rows (springs): with move (the form's
+    /// default) they keep their face number, so they go with the renumbered face (P22c kept CPM-S1's face 1 spring on
+    /// face 1); without, they stay where they were, so the two faces' numbers swap (P22d: face 1 became 3).</summary>
     public static void SwitchFaces(StructuralModel m, IReadOnlyCollection<string> names, int a, int b, bool move)
     {
         if (a is < 1 or > 6 || b is < 1 or > 6) throw new ArgumentException("A solid has faces 1 to 6.");
         if (a == b) return;
-        // The corner permutation that takes face a onto face b: faces come in opposite pairs (1-2, 3-4, 5-6) along the
-        // solid's three directions; switching two faces swaps their directions (and flips where the pair differs).
-        int Axis(int f) => (f - 1) / 2;
-        bool Neg(int f) => (f - 1) % 2 == 1;
-        var axisA = Axis(a); var axisB = Axis(b);
-        int[] Bits(int corner) { var c = corner - 1; return [c & 1, (c >> 1) & 1, (c >> 2) & 1]; }
-        // SAP2000's corner order: corner = 1 + x + 2y + 4z with faces 1/2 = x 0/1 ... the face lists above are by these bits.
-        int Corner(int[] bits) => 1 + bits[0] + 2 * bits[1] + 4 * bits[2];
-        var map = new int[9];
-        for (var c = 1; c <= 8; c++)
-        {
-            var bits = Bits(c);
-            var nb = (int[])bits.Clone();
-            if (axisA == axisB) { nb[axisA] = 1 - bits[axisA]; }
-            else
-            {
-                nb[axisA] = Neg(a) == Neg(b) ? bits[axisB] : 1 - bits[axisB];
-                nb[axisB] = Neg(a) == Neg(b) ? bits[axisA] : 1 - bits[axisA];
-            }
-            map[c] = Corner(nb);
-        }
+        if (!SwitchedCorners.TryGetValue((Math.Min(a, b), Math.Max(a, b)), out var from))
+            throw new ArgumentException($"Switching solid faces {a} and {b}: SAP2000 26.3's saves show faces 1 and 3 switched only (P22c), so other pairs are not written.");
         foreach (var r in Kept(m, Connectivity("solid")).Where(r => names.Contains(r.GetValueOrDefault("Solid") ?? "")))
         {
             var old = Enumerable.Range(1, 8).Select(i => r.GetValueOrDefault("Joint" + i.ToString(CultureInfo.InvariantCulture)) ?? "").ToArray();
-            for (var c = 1; c <= 8; c++) r["Joint" + map[c].ToString(CultureInfo.InvariantCulture)] = old[c - 1];
+            for (var k = 1; k <= 8; k++) r["Joint" + k.ToString(CultureInfo.InvariantCulture)] = old[from[k - 1] - 1];
         }
-        if (!move) return;
+        if (move) return;
         string Swap(string f) => f == a.ToString(CultureInfo.InvariantCulture) ? b.ToString(CultureInfo.InvariantCulture) : f == b.ToString(CultureInfo.InvariantCulture) ? a.ToString(CultureInfo.InvariantCulture) : f;
         foreach (var r in Kept(m, "Solid Spring Assignments").Where(r => names.Contains(r.GetValueOrDefault("Solid") ?? "")))
             if (r.TryGetValue("Face", out var f)) r["Face"] = Swap(f);

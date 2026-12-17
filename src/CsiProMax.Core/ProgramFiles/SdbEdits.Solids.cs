@@ -142,6 +142,25 @@ public sealed partial class SdbEdits
         s.Field("Property")!.Number = prop + 1;
     }
 
+    /// <summary>Switches two faces of a solid, as Assign > Solid > Switch Faces does (P22c and P22d from P22b, SAP2000 26.3,
+    /// 2026-12-17: faces 1 and 3 of CPM-S1, a 1 m cube; the solid's joint list renumbered by
+    /// <see cref="CsiProMax.Model.SapOtherObjects.SwitchedCorners"/>; its corner weights stayed in their places, the first
+    /// 0.12500000000000006 and the others 0.12500000000000003, and nothing else of the solid changed). A solid whose corner
+    /// weights differ more than that is refused: the save's cube did not show whether SAP2000 works them out again.</summary>
+    public void SwitchSolidFaces(string solid, int a, int b)
+    {
+        Unlocked();
+        if (!CsiProMax.Model.SapOtherObjects.SwitchedCorners.TryGetValue((Math.Min(a, b), Math.Max(a, b)), out var from))
+            throw Refused($"switching faces {a} and {b} of solid {solid}: the saves show faces 1 and 3 only (P22c)");
+        var s = Find(List("Solids"), 0, solid, "solid", "S_SOLIDOBJECTS", 3);
+        var joints = s.Field("Joints")!.Items ?? throw NoTemplate("a solid's joints");
+        var weights = s.Field("Weights")?.Items ?? throw NoTemplate("a solid's corner weights");
+        if (joints.Count != 8 || weights.Count != 8) throw NoTemplate("a solid of eight corners");
+        if (weights.Any(w => Math.Abs(w.Double - weights[0].Double) > 1e-9 * Math.Abs(weights[0].Double))) throw Refused($"switching faces of solid {solid}, whose corner weights differ (the save's cube had them equal)");
+        var old = joints.Select(j => j.Number).ToArray();
+        SetIntList(s.Field("Joints")!, from.Select(k => old[k - 1]).ToArray());
+    }
+
     /// <summary>Turns a solid's edge constraint on or off, as SolidObj.SetEdgeConstraint does (S05: -1 on).</summary>
     public void SetSolidEdgeConstraint(string solid, bool on)
     {

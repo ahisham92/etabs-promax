@@ -105,7 +105,7 @@ static class SdbButtonTests
             ("set_cable_tendon_shape", $$"""{"kind":"tendon","objects":["BTN TEN"],"points":[{{P(x, y, z)}},{{P(x + 1.5, y, z - 0.2)}},{{P(x + 3, y, z)}}],"seg_types":["Start of Tendon","Parabola Intermediate Point","Parabola End Point"]}""")]);
         yield return ("a solid drawn, then two faces switched", [
             ("draw_sap_object", $$"""{"kind":"solid","name":"BTN S1","points":[{{P(x, y, z)}},{{P(x + 1, y, z)}},{{P(x, y + 1, z)}},{{P(x + 1, y + 1, z)}},{{P(x, y, z + 1)}},{{P(x + 1, y, z + 1)}},{{P(x, y + 1, z + 1)}},{{P(x + 1, y + 1, z + 1)}}]}"""),
-            ("switch_solid_faces", """{"objects":["BTN S1"],"face":1,"with":2}""")]);
+            ("switch_solid_faces", """{"objects":["BTN S1"],"face":1,"with":3}""")]);
         yield return ("two floors side by side merged to one with a user mesh", [
             ("add_slabs", $$"""{"outlines":[[[{{N(x)}},{{N(y)}}],[{{N(x + 1)}},{{N(y)}}],[{{N(x + 1)}},{{N(y + 1)}}],[{{N(x)}},{{N(y + 1)}}]],[[{{N(x + 1)}},{{N(y)}}],[{{N(x + 2)}},{{N(y)}}],[{{N(x + 2)}},{{N(y + 1)}}],[{{N(x + 1)}},{{N(y + 1)}}]]],"stories":["{{top}}"],"section":"{{m.ShellSections.FirstOrDefault()?.Name}}"}"""),
             ("user_mesh", """{"action":"merge","objects":["__NEW_FLOORS__"]}""")]);
