@@ -211,7 +211,10 @@ static class SdbCommandFixTests
             var file = ProgramFile.Read(model);
             if (SapFoundations.Properties(SdbModel.Read(file)) is { Count: > 0 }) return;
             var target = SdbSave.Open(model);
-            ((target.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase))[SapFoundations.PropertyTable] = []).Add(new Dictionary<string, string>(StringComparer.Ordinal) { ["Name"] = "CPM-FOOT", ["Type"] = "Isolated Footing", ["Material"] = "35/45",
+            // P7's 35/45 where the model has it, else its first concrete (D19011: 4000Psi, its 35th material; P22a showed a
+            // footing on any material differs by the material's GUID alone).
+            var concrete = target.Materials.Any(q => q.Name == "35/45") ? "35/45" : target.Materials.First(q => q.Type.Equals("Concrete", StringComparison.OrdinalIgnoreCase)).Name;
+            ((target.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase))[SapFoundations.PropertyTable] = []).Add(new Dictionary<string, string>(StringComparer.Ordinal) { ["Name"] = "CPM-FOOT", ["Type"] = "Isolated Footing", ["Material"] = concrete,
                 ["Lx"] = "2", ["Ly"] = "2", ["T"] = "0.6", ["MeshSize"] = "1", ["SoilCover"] = "1", ["Layers"] = "2,1835.46,0.1;2,3670.92,0.1" });
             var output = Path.Combine(Path.GetTempPath(), "cpm-firstfoot-" + Guid.NewGuid().ToString("N")[..8] + ".sdb");
             try
@@ -219,7 +222,7 @@ static class SdbCommandFixTests
                 var r = SdbSave.Save(model, target, output);
                 Check(r.Written, "refused: " + string.Join(" | ", r.Refused.Take(4)));
                 var back = SapFoundations.Properties(SdbModel.Read(ProgramFile.Read(output)));
-                Check(back.Count == 1 && back[0]["Name"] == "CPM-FOOT" && back[0]["Lx"] == "2" && back[0]["Ly"] == "2" && back[0]["T"] == "0.6" && back[0]["Material"] == "35/45",
+                Check(back.Count == 1 && back[0]["Name"] == "CPM-FOOT" && back[0]["Lx"] == "2" && back[0]["Ly"] == "2" && back[0]["T"] == "0.6" && back[0]["Material"] == concrete,
                     "read back: " + string.Join(" / ", back.Select(b => string.Join(", ", b))));
             }
             finally { File.Delete(output); }
