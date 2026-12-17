@@ -35,7 +35,10 @@ public sealed partial class EdbEdits
     {
         var shells = Model.Section(PropertiesSection).Field("Shells")?.Items ?? throw NoTemplate("the slab and wall property list");
         var p = shells.FirstOrDefault(s => s.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no slab or wall property {name}.");
-        if (!Is(p, "ShellProperty", 10)) throw Refused($"property {name}, which is not of the proven format");
+        // SAFE 20.1's slab properties are of format 8 with fields 4 to 6 and the deck record where ETABS 23.2 keeps them: its
+        // own RC-PN file's Plank1 differs from Slab1 in field 5 (one-way 1) and 6 (Membrane 3), COL from SLAB in its
+        // m11-m12 modifiers (100), and its own drop panel save in the deck record's field 19 (Ahmed 2026-12-17).
+        if (!Is(p, "ShellProperty", 10) && !(IsSafe20 && Is(p, "ShellProperty", 8))) throw Refused($"property {name}, which is not of the proven format");
         if (p.Field("Deck")?.Items is not { Count: > 19 } d || d[19].Number is not (0 or 1)) throw Refused($"property {name}, which is not a plain slab or a drop panel");
         return p;
     }
