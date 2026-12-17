@@ -28,7 +28,10 @@ public sealed partial class EdbEdits
         var shells = Model.Section(PropertiesSection).Field("Shells")?.Items ?? throw NoTemplate("the slab and wall property list");
         if (shells.Any(s => s.Field("Name")?.Text == name)) throw Refused($"a second slab, deck or wall property named {name}");
         var sibling = shells.FirstOrDefault(s => s.Field("Name")?.Text == like) ?? throw new InvalidDataException($"The model has no deck property {like}.");
-        if (!Is(sibling, "ShellProperty", 10) || sibling.Items![4].Number != 2 || sibling.Field("Deck") is not { Items: { Count: > 18 } }) throw Refused($"a deck like {like}, which is not a deck of the proven format");
+        // SAFE 20.1's decks are of format 8 with the same deck record (its RC-PN file's Deck1, a filled deck); a new one gets
+        // 0 at field 43, which SAFE fills in, as in SAFE 20.1's own saves of a new slab and wall (Ahmed 2026-12-17).
+        var safe20 = IsSafe20 && Is(sibling, "ShellProperty", 8);
+        if (!Is(sibling, "ShellProperty", 10) && !safe20 || sibling.Items![4].Number != 2 || sibling.Field("Deck") is not { Items: { Count: > 18 } }) throw Refused($"a deck like {like}, which is not a deck of the proven format");
         bool concreteUsed = code != 2, deckUsed = code != 3;
         if (concreteUsed && (v.ConcreteMaterial is null || v.SlabDepth is null || v.StudDiameter is null || v.StudHeight is null || v.StudFu is null)) throw Refused($"deck {name} without its slab values");
         if (deckUsed && (v.DeckMaterial is null || new[] { v.RibDepth, v.RibWidthTop, v.RibWidthBottom, v.RibSpacing, v.ShearThickness, v.UnitWeight }.Any(x => x is null))) throw Refused($"deck {name} without its deck sheet values");
@@ -60,6 +63,7 @@ public sealed partial class EdbEdits
             d[5].Number = sheet;
             foreach (var (k, x) in new[] { (7, v.ShearThickness), (8, v.RibDepth), (9, v.RibWidthTop), (10, v.RibWidthBottom), (11, v.RibSpacing), (18, v.UnitWeight) }) SetDouble(d[k], x!.Value);
         }
+        if (safe20) copy.Items![43].Number = 0;
         shells.Add(copy);
         Changed();
     }
