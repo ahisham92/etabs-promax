@@ -382,6 +382,25 @@ static class SapTemplateTests
                 Check(html.Contains(w, StringComparison.Ordinal), "SAP2000's Import/Export forms lack " + w);
         });
 
+        // SAP2000 26.3's File > Print Setup for Graphics is Windows' Print box (pictured 2026-12-17: File/Print Setup for Graphics.jpg).
+        yield return ("sap2000 forms: File > Print Setup for Graphics is the Print box as pictured, no longer refused", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            var notYet = html[html.IndexOf("const sapFileNotYet = {", StringComparison.Ordinal)..html.IndexOf("const sapFileImport = [", StringComparison.Ordinal)];
+            Check(!notYet.Contains("printSetup"), "Print Setup is still refused");
+            var form = html[html.IndexOf("function sapPrintSetup()", StringComparison.Ordinal)..];
+            form = form[..form.IndexOf("\n}\n", StringComparison.Ordinal)];
+            var at = -1;
+            foreach (var w in new[] { "dialog(\"Print\"", "<legend>Printer</legend>", "Name:", "Properties...", "Status:", "Type:", "Where:", "Comment:", "Print to file",
+                "<legend>Print range</legend>", "All", "Pages", "Selection", "<legend>Copies</legend>", "Number of copies:", "Collate", "[\"OK\"", "[\"Cancel\"]" })
+            {
+                var i = form.IndexOf(w, at + 1, StringComparison.Ordinal);
+                Check(i > at, "the Print box lacks, or has out of order, " + w);
+                at = i;
+            }
+            Check(html.Contains("case \"printSetup\": return sapPrintSetup();", StringComparison.Ordinal), "File > Print Setup for Graphics does not open the Print box");
+        });
+
         yield return ("sap2000 templates: wrong numbers and unknown sections are refused", () =>
         {
             var link = new OfflineEtabs(ModelEdit.New("x"));

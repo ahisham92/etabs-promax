@@ -32134,7 +32134,7 @@ function sapDivide() {
 // submenu.jpg, File/Export submenu.jpg; Perform3D Text File and Structure greyed as pictured). The Engine's own file
 // items SAP2000 has not got (Model for, the review pack's results, Tables from Excel .xlsx) left the menu. An item the
 // Engine has no form or writer for says so by name (sapFileNotYet), never a stand-in.
-const sapFileNotYet = {batch: "Batch File Control...", printSetup: "Print Setup for Graphics... (Windows' Print form)", printTables: "Print Tables...", reportSetup: "Report Setup...", report: "Create Report",
+const sapFileNotYet = {batch: "Batch File Control...", printTables: "Print Tables...", reportSetup: "Report Setup...", report: "Create Report",
   writer: "Advanced Report Writer...", emf: "Capture Enhanced Metafile", picture: "Capture Picture",
   "i:fwp": "Import > FrameWorks Plus File...", "i:nastran": "Import > NASTRAN .dat File...", "i:strudlCuts": "Import > Modify STRUDL Section Cuts...", "i:strucad": "Import > StruCAD*3D File...", "i:sacs": "Import > SACS File...",
   "x:safe": "Export > SAFE .F2k Text File...", "x:fwp": "Export > FrameWorks Plus File...", "x:sassi": "Export > SASSI House File", "x:dxf": "Export > AutoCAD .dxf File..."};
@@ -32178,8 +32178,35 @@ async function sapFileAct(a) {
     }
     case "x:s2k": return etfChooseTables("s2k");
     case "x:xls": return etfChooseTables("excel");
+    case "printSetup": return sapPrintSetup();
   }
   return hmSay(`File > ${sapFileNotYet[a] || a}: the Engine has no form or writer for it yet, so nothing was done.`, true);
+}
+// SAP2000's File > Print Setup for Graphics is Windows' own Print box (pictured 2026-12-17: File/Print Setup for
+// Graphics.jpg): Printer (Name, Properties..., Status, Type, Where, Comment, Print to file), Print range (All; Pages
+// from/to and Selection greyed) and Copies (Number of copies, Collate greyed). A page cannot list the PC's printers, so
+// Name is the default printer and the browser's print box picks the real one when Print Graphics prints; Properties...
+// is the printer's paper and orientation (etfPrinterSetup). OK keeps the copies and Print to file for Print Graphics.
+function sapPrintSetup() {
+  const lab = "display:grid;grid-template-columns:62px 1fr;row-gap:3px;align-items:center";
+  dialog("Print", `<div class="sapPrint" style="width:300px;font-size:12px">
+      <fieldset style="margin:0 0 6px"><legend>Printer</legend>
+        <div style="display:flex;gap:6px;align-items:center"><span style="width:58px">Name:</span><select id="spN" style="flex:1"><option>Default printer</option></select><button id="spProp" type="button">Properties...</button></div>
+        <div style="${lab};margin-top:4px"><span>Status:</span><span>Ready</span><span>Type:</span><span></span><span>Where:</span><span></span><span>Comment:</span><span style="display:flex;justify-content:space-between"><span></span><label><input type="checkbox" id="spFile"${etfPage.toFile ? " checked" : ""}> Print to file</label></span></div></fieldset>
+      <div style="display:flex;gap:6px"><fieldset style="margin:0;flex:1"><legend>Print range</legend>
+          <label style="display:block"><input type="radio" name="spR" checked> All</label>
+          <label style="display:block;color:#999"><input type="radio" name="spR" disabled> Pages &nbsp;from: <input disabled style="width:30px"> to: <input disabled style="width:30px"></label>
+          <label style="display:block;color:#999"><input type="radio" name="spR" disabled> Selection</label></fieldset>
+        <fieldset style="margin:0;width:118px"><legend>Copies</legend>
+          <div>Number of copies: <input id="spCopies" type="number" min="1" max="999" value="${etfPage.copies || 1}" style="width:40px"></div>
+          <label style="display:block;color:#999;margin-top:6px"><input type="checkbox" disabled> Collate</label></fieldset></div></div>`,
+    [["OK", f => {
+      const n = Math.round(Number(q(f, "#spCopies").value));
+      if (!(n >= 1 && n <= 999)) { hmSay("Number of copies must be from 1 to 999.", true); return false; }
+      etfPage.copies = n; etfPage.toFile = q(f, "#spFile").checked;
+    }], ["Cancel"]], {width: 330});
+  const d = document.querySelector(".sapPrint");
+  if (d) q(d, "#spProp").onclick = () => etfPrinterSetup();
 }
 // ---- ETABS 23.2's File menu, item for item (Ahmed 2026-11-27: every form identical to ETABS's, every button working
 // as there; pictures in field/reference-forms/etabs/File). etf* = ETABS File. The Engine's own file items that ETABS
