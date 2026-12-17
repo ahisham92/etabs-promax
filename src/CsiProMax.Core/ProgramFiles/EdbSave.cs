@@ -825,7 +825,7 @@ public static partial class EdbSave
 
     /// <summary>Each difference between the two models as the writer's edit, or a refusal naming it.</summary>
     /// <summary>The steps proven on SAFE's own .FDB files (see <see cref="Save"/>).</summary>
-    public static bool SafeWrites(string what) => SafeProvenStep.IsMatch(what);
+    public static bool SafeWrites(string what) => SafeProvenStep.IsMatch(what) || SafeGridStoryStep.IsMatch(what);
     static readonly System.Text.RegularExpressions.Regex SafeProvenStep = new(
         @"^(add load pattern |add linear add combination |add envelope combination |add concrete |add frame section |add slab property |add linear static case |add point spring |add area spring )|^joint .+: (pinned|fixed)$|: force in ",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant);
@@ -852,7 +852,7 @@ public static partial class EdbSave
     /// every section byte for byte, and the model it holds against the Engine's, line by line, or the save is refused by
     /// name. The SAFE every-command test (SafeEveryOptionTests) runs each one on SAFE 20.1's own files.
     /// </summary>
-    public static bool Safe20Derived(string what) => Safe20DerivedStep.IsMatch(what);
+    public static bool Safe20Derived(string what) => Safe20DerivedStep.IsMatch(what) || Safe20ObjectStep.IsMatch(what);
     static readonly System.Text.RegularExpressions.Regex Safe20DerivedStep = new(
         @"^add (stiff|ribbed|waffle) slab property |^add rebar size |^add diaphragm |^add section cut |^add function |^mass source |^delete (shell property|material) "
         + @"|^add (nonlinear static|hyperstatic) case |^convert combination |^load case .+: (do not run|run)$|^joint [^ ]+ at [^:]+$|^new area .+ at .+: wall opening in |^new null line |^slab line release on "

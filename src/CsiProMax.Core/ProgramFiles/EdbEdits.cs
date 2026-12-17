@@ -2556,6 +2556,8 @@ public sealed partial class EdbEdits
 
     /// <summary>A SAFE 20.1 file (file format 19.16), whose definitions SAFE 20.1 writes in older formats than ETABS 23.2.</summary>
     internal bool IsSafe20 => Model.File.Program.StartsWith("SAFE", StringComparison.Ordinal) && Model.Version == Safe20Format;
+    /// <summary>Whether the file is SAFE's own .FDB, any version.</summary>
+    internal bool IsSafeFile => Model.File.Program.StartsWith("SAFE", StringComparison.Ordinal);
 
     static Value? Stiffness(Value spring) => spring.Items?.ElementAtOrDefault(7)?.Items?.FirstOrDefault(i => i.Name == "Stiffness");
 
@@ -3088,7 +3090,11 @@ public sealed partial class EdbEdits
         var frameZ = new List<(Value Frame, List<Value> Ends)>();
         foreach (var frame in frames)
         {
-            if (!Is(frame, "Frame", 17)) throw Refused($"frame {frame.Items![FName].Text} of format {frame.Format}");
+            // A SAFE file's frames (format 14 in SAFE 20.1, 16 in SAFE 22.7) and areas (28 and the like) keep the joints,
+            // curve, angle, axes and length in the same leading fields as ETABS 23.2's 17 and 30 (layouts-etabs.txt,
+            // layouts-safe.txt), the only fields a story height or the base elevation changes, so they move the same way
+            // (the SAFE every-command test on Ehab's SAFE 20.1 save and the SAFE 22.7 project files, Ahmed 2026-12-17).
+            if (!Is(frame, "Frame", 17) && !(IsSafeFile && frame.Class == "Frame" && frame.Format is >= 14 and <= 17)) throw Refused($"frame {frame.Items![FName].Text} of format {frame.Format}");
             var f = frame.Items!;
             var ends = f[FJoints].Items!.Select(e => (int)e.Number).ToList();
             var curve = f[FCurve];
@@ -3102,7 +3108,7 @@ public sealed partial class EdbEdits
         var stretchedWalls = new List<Value>();
         foreach (var shell in shells)
         {
-            if (!Is(shell, "Shell", 30)) throw Refused($"area {shell.Items![SName].Text} of format {shell.Format}");
+            if (!Is(shell, "Shell", 30) && !(IsSafeFile && shell.Class == "Shell" && shell.Format is >= 26 and <= 30)) throw Refused($"area {shell.Items![SName].Text} of format {shell.Format}");
             var corners = shell.Items![SJoints].Items!.Select(c => (int)c.Number).ToList();
             if (corners.Select(c => z[c - 1] - Old(c)).Distinct().Count() > 1)
             {
