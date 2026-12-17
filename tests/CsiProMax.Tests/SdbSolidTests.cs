@@ -213,5 +213,48 @@ static class SdbSolidTests
                 }
                 finally { File.Delete(output); }
             });
+
+        // P22b to P22d (pc-captures/sap-forms/P22, SAP2000 26.3, 2026-12-17): P19b with a surface spring on face 1 of solid
+        // CPM-S1 (P22b), then faces 1 and 3 switched with the springs moved (P22c) and not moved (P22d). P22b to P22d were
+        // saved from SAP2000's window, whose own window records the Engine does not read, so the Engine's saves on P19b are
+        // checked by the spring record and the solid's joints, byte for byte against SAP2000's.
+        if (Environment.GetEnvironmentVariable("CPM_SAP_P22") is { Length: > 0 } p22 && File.Exists(Path.Combine(p22, "P22c", "P22c.sdb"))
+            && Environment.GetEnvironmentVariable("CPM_SAP_P19") is { Length: > 0 } p19c && File.Exists(Path.Combine(p19c, "P19b", "P19b.sdb")))
+            yield return ("SDB command saves: a surface spring on solid CPM-S1 and faces 1 and 3 switched, moved and not, give P22b, P22c and P22d's records (CPM_SAP_P22, CPM_SAP_P19)", () =>
+            {
+                var from = Path.Combine(p19c, "P19b", "P19b.sdb");
+                static byte[] Data(string path) => ProgramFile.Read(path).Data;
+                static string Hex(byte[] b) => Convert.ToHexString(b);
+                static string Spring(byte[] data) { var h = Hex(data); var i = h.IndexOf("0109545953537072696E67", StringComparison.Ordinal); return i < 0 ? "" : h.Substring(i, 178); }
+                static string Joints(byte[] data) { var h = Hex(data); var i = h.IndexOf(Convert.ToHexString("\u0006CPM-S1"u8.ToArray()), StringComparison.Ordinal); return i < 0 ? "" : h.Substring(i + 14 + 74 + 10, 64); }
+                var tables = CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(from)).Text);
+                tables["SOLID SPRING ASSIGNMENTS"] = [new(StringComparer.Ordinal) { ["Solid"] = "CPM-S1", ["Type"] = "Simple", ["Stiffness"] = "1000", ["SimpleType"] = "Tension and Compression", ["Face"] = "1", ["Dir1Type"] = "Normal To Face", ["NormalDir"] = "Outward" }];
+                var outB = Path.Combine(Path.GetTempPath(), "cpm-P22b-" + Guid.NewGuid().ToString("N")[..8] + ".sdb");
+                var outC = outB.Replace("P22b", "P22c"); var outD = outB.Replace("P22b", "P22d");
+                try
+                {
+                    var r = SdbSave.Save(from, tables, outB);
+                    if (!r.Written) throw new Exception("P22b refused: " + string.Join(" | ", r.Refused.Take(4)));
+                    Check(r.Edits.SequenceEqual(new[] { "solid CPM-S1: 1 surface spring face 1 1000" }), "edits " + string.Join("; ", r.Edits));
+                    Check(Spring(Data(outB)) == Spring(Data(Path.Combine(p22, "P22b", "P22b.sdb"))) && Spring(Data(outB)).Length > 0, "the spring record is P22b's: " + Spring(Data(outB)));
+                    var back = CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(outB)).Text);
+                    Check(back["SOLID SPRING ASSIGNMENTS"].Single()["Face"] == "1", "the spring reads back");
+                    foreach (var (out_, face, sap) in new[] { (outC, "1", "P22c"), (outD, "3", "P22d") })
+                    {
+                        var t = CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(outB)).Text);
+                        var c = t["CONNECTIVITY - SOLID"].Single(x => x["Solid"] == "CPM-S1");
+                        var j = Enumerable.Range(1, 8).Select(k => c["Joint" + k]).ToArray();
+                        int[] turn = [3, 2, 1, 0, 7, 6, 5, 4];
+                        for (var k = 0; k < 8; k++) c["Joint" + (k + 1)] = j[turn[k]];
+                        t["SOLID SPRING ASSIGNMENTS"].Single()["Face"] = face;
+                        var rr = SdbSave.Save(outB, t, out_);
+                        if (!rr.Written) throw new Exception(sap + " refused: " + string.Join(" | ", rr.Refused.Take(4)));
+                        var sapData = Data(Path.Combine(p22, sap, sap + ".sdb"));
+                        Check(Joints(Data(out_)) == Joints(sapData) && Joints(sapData).Length == 64, $"{sap}: the solid's joints are SAP2000's: {Joints(Data(out_))} vs {Joints(sapData)}");
+                        Check(Spring(Data(out_)) == Spring(sapData), $"{sap}: the spring record is SAP2000's: {Spring(Data(out_))}");
+                    }
+                }
+                finally { File.Delete(outB); File.Delete(outC); File.Delete(outD); }
+            });
     }
 }
