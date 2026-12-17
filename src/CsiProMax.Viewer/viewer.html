@@ -7271,6 +7271,7 @@ function modelerMenus(m) {
   // ETABS 23.2's Detailing menu, item for item (etqDetailingMenu); the Engine's schedules in Engine Commands.
   if (etnOn()) m.Detailing = etqDetailingMenu();
   if (etnOn()) m.Select = etsSelectMenu();
+  if (program === "sap2000") m.Select = sapSelectMenu();
   if (etnOn()) m.View = etvViewMenu();
   if (etnOn()) m.Edit = eteEditMenu();
   // ETABS 23.2's own Assign menu, item for item (hmEtabsAssignMenu); SAP2000's and SAFE's below.
@@ -10460,10 +10461,172 @@ function etsSub(de) {
 function etsSelectMenu() {
   return [["Select", etsSub(false)], ["Deselect", etsSub(true)], 0, ["Invert Selection", "selInvert", "Ctrl+K"], 0, ["Get Previous Selection", "selPrev", "Ctrl+J", !prevSel.f.length && !prevSel.j.length], 0, ["Clear Selection", "selNone", "Ctrl+Q", !sel.size && !selJ.size]];
 }
+// ---- SAP2000 26.3's Select menu, item for item, from the pictures taken on Ahmed's PC 2026-12-17
+// (field/reference-forms/sap2000/Select): Select and Deselect with the same submenu (Pointer/Window, Poly, Intersecting
+// Poly, Intersecting Line, Coordinate Specification, Select Lines Parallel To, Properties, Assignments, Groups, Labels,
+// All), Select Using Tables, Invert Selection, Get Previous Selection and Clear Selection. Deselect, Invert and Clear are
+// greyed with nothing selected, as SAP2000 greys them. Select Lines Parallel To was not opened in the pictures, so its
+// submenu is greyed until it is pictured. Select changes no model, so nothing of it is saved. ----
+function sapSelSub(de) {
+  const t = k => "t:" + (de ? "d" : "s") + k, f = k => "m:sps:" + (de ? "d" : "s") + ":" + k;
+  return [["Pointer/Window", "t:select"], ["Poly", t("poly"), "Ctrl+Shift+O"], ["Intersecting Poly", t("ipoly"), "Ctrl+Shift+P"], ["Intersecting Line", "t:iline", "Ctrl+Shift+L"], 0,
+    ["Coordinate Specification", [["3D Box", f("box")], ["Specified Coordinate Range...", f("range")], 0, ["Click Joint in XY Plane", t("cxy")], ["Click Joint in XZ Plane", t("cxz")], ["Click Joint in YZ Plane", t("cyz")]]], 0,
+    ["Select Lines Parallel To", [], "", true], 0,
+    ["Properties", [["Material Properties...", f("material")], ["Frame Sections...", f("frame")], ["Cable Properties...", f("cable")], ["Tendon Properties...", f("tendon")], ["Area Sections...", f("area")], ["Solid Properties...", f("solid")], ["Link Properties...", f("link")], ["Frequency Dependent Link Properties...", f("fdlink")]]], 0,
+    ["Assignments", [["Joint Supports...", f("supports")], ["Joint Constraints...", f("constraints")]]], 0,
+    ["Groups...", f("groups"), "Ctrl+G"], ["Labels...", f("labels"), "Ctrl+B"], ["All", de ? "selNone" : "selAll", "Ctrl+A"]];
+}
+function sapSelectMenu() {
+  const none = !sel.size && !selJ.size;
+  return [["Select", sapSelSub(false)], ["Deselect", sapSelSub(true), "", none], 0, ["Select Using Tables", "m:sps:s:tables"], 0, ["Invert Selection", "selInvert", "Ctrl+K", none],
+    0, ["Get Previous Selection", "selPrev", "Ctrl+J", !prevSel.f.length && !prevSel.j.length], 0, ["Clear Selection", "selNone", "Ctrl+Q", none]];
+}
+// A SAP2000 list form (Select by Frame Section Properties, Select by Groups...): Filter with Clear Filter above the list,
+// then Select, Deselect and Close; the form stays open until Close.
+function sapSelList(title, legend, names, pick) {
+  const d = dialog(title, `<fieldset><legend>Filter</legend><div style="display:flex;gap:6px"><input id="esF" style="flex:1"><button id="esC">Clear Filter</button></div></fieldset>
+    <fieldset><legend>${esc(legend)}</legend><select id="esL" multiple size="14" style="width:100%;min-width:240px">${names.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join("")}</select></fieldset>`,
+    [["Select", x => { go(x, true); return false; }, true], ["Deselect", x => { go(x, false); return false; }, true], ["Close"]], {width: 360, float: true});
+  const go = (x, on) => { const chosen = [...q(x, "#esL").selectedOptions].map(op => op.value); if (!chosen.length) return hmSay("Pick at least one in the list.", true); Promise.resolve(pick(chosen)).then(r => etsApply(on, r.ids, r.joints)); };
+  const fl = q(d, "#esF"), paint = () => { const t = fl.value.toLowerCase(); q(d, "#esL").innerHTML = names.filter(n => n.toLowerCase().includes(t)).map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join(""); };
+  fl.oninput = paint; q(d, "#esC").onclick = () => { fl.value = ""; paint(); };
+  return d;
+}
+// The property each cable, tendon, solid or link has (SAP2000's own assignment rows).
+async function sapSelProps(kind, field) {
+  const names = [...new Set(frames.concat(areas).filter(o => o.other === kind).map(o => o.name))]; if (!names.length) return new Map();
+  const j = await hmRun("sap_object_data", {kind, objects: names}, true), out = new Map(), table = {cable: "Cable Section Assignments", tendon: "Tendon Section Assignments", solid: "Solid Property Assignments", link: "Link Property Assignments"}[kind];
+  for (const o of ((j && j.ok && j.result.objects) || [])) { const r = (((o.tables || {})[table]) || [])[0]; if (r && r[field]) out.set(o.object, String(r[field])); }
+  return out;
+}
+const sapSelBoth = (on, r) => etsApply(on, r.ids, r.joints);
+async function sapSelForm(a) {
+  const [mode, what] = a.split(":"), de = mode === "d", defs = await hmDefs(), objs = etsObjs(), ids = list => list.map(o => o.id);
+  const byName = (list, kinds) => objs.filter(o => kinds.includes(o.other || "") && list.includes(o.name));
+  switch (what) {
+    case "tables": return showTables(true), hmSay("Select Using Tables: pick rows in the table, then Select in model.");
+    case "box": return act("t:select"), hmSay("3D Box: drag a window round the objects to " + (de ? "deselect" : "select") + ".");
+    case "material": { const mats = (defs.materials || []).map(m => m.name || m); return sapSelList("Select by Material Properties", "Material Properties", mats, chosen => ({ids: ids(objs.filter(o => !o.other && chosen.includes(sectionMat.get(o.section) || ((defs.frame_sections || []).concat(defs.shell_sections || []).find(s => s.name === o.section) || {}).material)))})); }
+    case "frame": return sapSelList("Select by Frame Section Properties", "Frame Section Properties", ["None", ...(defs.frame_sections || []).map(s => s.name)].sort((x, y) => x.localeCompare(y)), chosen => ({ids: ids(frames.filter(o => !o.other && chosen.includes(o.section || "None")))}));
+    case "area": return sapSelList("Select by Area Sections", "Area Sections", ["None", ...(defs.shell_sections || []).map(s => s.name)].sort((x, y) => x.localeCompare(y)), chosen => ({ids: ids(areas.filter(o => !o.other && chosen.includes(o.section || "None")))}));
+    case "cable": case "tendon": case "solid": case "link": {
+      const field = {cable: "CableSect", tendon: "TendonSect", solid: "SolidProp", link: "LinkProp"}[what], word = {cable: "Cable Properties", tendon: "Tendon Properties", solid: "Solid Properties", link: "Link Properties"}[what];
+      return sapSelList("Select by " + word, word, await sapProps(what, true), async chosen => { const has = await sapSelProps(what, field); return {ids: ids(objs.filter(o => o.other === what && chosen.includes(has.get(o.name))))}; });
+    }
+    case "fdlink": {
+      const dd = (await hmRun("definition_data", {}, true)).result || {tables: {}}, gen = (dd.tables["Link Frequency Dependent Properties 01 - General"] || {}).rows || [];
+      const list = ["NULL", ...gen.map(r => r.Link).filter(n => n && n !== "NULL")]; // as Define > Frequency Dependent Links lists them
+      return sapSelList("Select by Frequency Dependent Link Properties", "Frequency Dependent Link Properties", list, async chosen => { const has = await sapSelProps("link", "LinkFDProp"); return {ids: ids(objs.filter(o => o.other === "link" && chosen.includes(has.get(o.name))))}; });
+    }
+    case "groups": {
+      const sd = (await hmRun("structure_definitions", {}, true)).result || {groups: []}, list = (sd.groups || []).map(g => g.name);
+      if (!list.some(n => /^all$/i.test(n))) list.unshift("ALL");
+      return sapSelList("Select by Groups", "Groups", list, async chosen => {
+        if (chosen.some(n => /^all$/i.test(n))) return {ids: ids(objs), joints: points.map(p => String(p[0]))};
+        const info = await etsInfo(), inG = x => (x.groups || []).some(g => chosen.includes(g));
+        return {ids: ids(objs.filter(o => inG(info.get(o.name) || {}))), joints: etsJointsOf(info)(x => x.kind === "joint" && inG(x))};
+      });
+    }
+    case "constraints": {
+      const xd = (await hmRun("extra_definitions", {}, true)).result || {constraints: []}, list = (xd.constraints || []).map(c => c.name);
+      return sapSelList("Select by Joint Constraints", "Joint Constraints", list, chosen => ({joints: [...new Set((xd.constraints || []).filter(c => chosen.includes(c.name)).flatMap(c => (c.joints || []).map(etsLabel)))].flatMap(n => points.filter(p => etsLabel(p[0]) === n).map(p => String(p[0])))}));
+    }
+    case "labels": return sapSelLabels();
+    case "range": return sapSelRange();
+    case "supports": return sapSelSupports();
+  }
+}
+// Select by Labels (picture Select by Labels.jpg): Object Type, the three Select Options, Object Label; Reset Form to
+// Default Values, Select, Deselect, Close. The increment and list options show their own rows when picked (not pictured).
+function sapSelLabels() {
+  const kinds = [["Joint", () => points.map(p => String(p[0]))], ["Frame", () => frames.filter(o => !o.other).map(o => etsLabel(o.name))], ["Cable", () => frames.filter(o => o.other === "cable").map(o => o.name)], ["Tendon", () => frames.filter(o => o.other === "tendon").map(o => o.name)],
+    ["Area", () => areas.filter(o => !o.other).map(o => etsLabel(o.name))], ["Solid", () => [...new Set(areas.filter(o => o.other === "solid").map(o => o.name))]], ["Link", () => frames.filter(o => o.other === "link").map(o => o.name)]];
+  const labels = k => [...new Set(kinds.find(x => x[0] === k)[1]())].sort((x, y) => x.localeCompare(y, undefined, {numeric: true}));
+  const d = dialog("Select by Labels", `<fieldset><legend>Select This Type of Object</legend><div class="g2"><span>Object Type</span><select id="slT">${opts(kinds.map(k => k[0]), "Joint")}</select></div></fieldset>
+    <fieldset><legend>Select Options</legend><label style="display:block"><input type="radio" name="slO" value="one" checked> Select a Single Object</label><label style="display:block"><input type="radio" name="slO" value="inc"> Select Multiple Objects by Specifying Increment</label><label style="display:block"><input type="radio" name="slO" value="list"> Select Multiple Objects from List</label></fieldset>
+    <fieldset><legend id="slLg">Select This Object</legend><div id="slB"></div></fieldset><div style="text-align:center"><button id="slR">Reset Form to Default Values</button></div>`,
+    [["Select", x => { go(x, true); return false; }, true], ["Deselect", x => { go(x, false); return false; }, true], ["Close"]], {width: 440, float: true});
+  const mode = () => q(d, "input[name=slO]:checked").value;
+  const paint = () => {
+    const l = labels(q(d, "#slT").value), m = mode(), o = opts(l, l[0] || "");
+    q(d, "#slLg").textContent = m === "one" ? "Select This Object" : "Select These Objects";
+    q(d, "#slB").innerHTML = m === "one" ? `<div class="g2"><span>Object Label</span><select id="slL">${o}</select></div>`
+      : m === "inc" ? `<div class="g2"><span>First Label</span><select id="slA">${o}</select><span>Last Label</span><select id="slZ">${opts(l, l[l.length - 1] || "")}</select><span>Increment</span><input id="slI" type="number" min="1" step="1" value="1"></div>`
+      : `<select id="slM" multiple size="10" style="width:100%">${o}</select>`;
+  };
+  const go = (x, on) => {
+    const k = q(x, "#slT").value, l = labels(k), m = mode();
+    let chosen = m === "one" ? [q(x, "#slL").value] : m === "list" ? [...q(x, "#slM").selectedOptions].map(op => op.value) : [];
+    if (m === "inc") { const a = l.indexOf(q(x, "#slA").value), z = l.indexOf(q(x, "#slZ").value), inc = Math.max(1, Math.round(+q(x, "#slI").value) || 1); for (let i = Math.min(a, z); i <= Math.max(a, z); i += inc) chosen.push(l[i]); }
+    chosen = chosen.filter(Boolean); if (!chosen.length) return hmSay("Pick a label first.", true);
+    if (k === "Joint") return etsApply(on, [], chosen);
+    const list = k === "Frame" ? frames.filter(o => !o.other && chosen.includes(etsLabel(o.name))) : k === "Area" ? areas.filter(o => !o.other && chosen.includes(etsLabel(o.name))) : frames.concat(areas).filter(o => o.other === k.toLowerCase() && chosen.includes(o.name));
+    etsApply(on, list.map(o => o.id), []);
+  };
+  q(d, "#slT").onchange = paint; d.querySelectorAll("input[name=slO]").forEach(r => r.onchange = paint);
+  q(d, "#slR").onclick = () => { q(d, "#slT").value = "Joint"; q(d, "input[name=slO][value=one]").checked = true; paint(); };
+  paint();
+  return d;
+}
+// Select by Specified Coordinate Range (picture): Coordinate System, Entirely or Partially Inside, the object types,
+// then X, Y and Z Coordinate Limits (Not Limited, Between Two Values, Outside of Two Values, At a Single Value).
+function sapSelRange() {
+  const types = ["Point", "Frame", "Cable", "Tendon", "Area", "Solid", "Link"], lims = [["none", "Not Limited"], ["between", "Between Two Values"], ["outside", "Outside of Two Values"], ["at", "At a Single Value"]], U = esc(lu() || hmU().l);
+  const axis = a => `<fieldset><legend>${a} Coordinate Limits</legend>${lims.map(([v, n]) => `<label style="display:block"><input type="radio" name="sr${a}" value="${v}" ${v === "none" ? "checked" : ""}> ${n}</label>`).join("")}<div class="g2" id="srV${a}" hidden><span>Value 1, ${U}</span><input id="sr${a}1" type="number" step="any" value="0"><span class="sr2">Value 2, ${U}</span><input class="sr2" id="sr${a}2" type="number" step="any" value="0"></div></fieldset>`;
+  const d = dialog("Select by Specified Coordinate Range", `<fieldset><legend>Coordinate System</legend><select id="srCS">${opts(["GLOBAL"], "GLOBAL")}</select></fieldset>
+    <fieldset><legend>Select All Objects That Are</legend><label style="display:block"><input type="radio" name="srIn" value="all" checked> Entirely Inside the Specified Selection Volume</label><label style="display:block"><input type="radio" name="srIn" value="part"> Entirely or Partially Inside the Specified Selection Volume</label></fieldset>
+    <fieldset><legend>Select These Types of Objects</legend>${types.map(t => `<label style="margin-right:10px"><input type="checkbox" data-t="${t}" checked> ${t}</label>`).join("")}</fieldset>
+    ${["X", "Y", "Z"].map(axis).join("")}<div style="text-align:center"><button id="srR">Reset Form to Default Values</button></div>`,
+    [["Select", x => { go(x, true); return false; }, true], ["Deselect", x => { go(x, false); return false; }, true], ["Close"]], {width: 520, float: true});
+  const sync = () => ["X", "Y", "Z"].forEach(a => { const v = q(d, `input[name=sr${a}]:checked`).value; q(d, "#srV" + a).hidden = v === "none"; d.querySelectorAll(`#srV${a} .sr2`).forEach(e => e.hidden = v === "at"); });
+  d.querySelectorAll("input[type=radio]").forEach(r => r.onchange = sync);
+  const inside = (x, i, c) => {
+    const v = q(x, `input[name=sr${"XYZ"[i]}]:checked`).value; if (v === "none") return true;
+    const a = L(1) ? +q(x, `#sr${"XYZ"[i]}1`).value / L(1) : 0, b = L(1) ? +q(x, `#sr${"XYZ"[i]}2`).value / L(1) : 0, lo = Math.min(a, b), hi = Math.max(a, b), t = tol() * 10;
+    return v === "at" ? Math.abs(c - a) <= t : v === "between" ? c >= lo - t && c <= hi + t : c <= lo + t || c >= hi - t;
+  };
+  const go = (x, on) => {
+    const want = new Set([...x.querySelectorAll("[data-t]:checked")].map(b => b.dataset.t)), part = q(x, "input[name=srIn]:checked").value === "part";
+    const ok = pts => { const f = q3 => [0, 1, 2].every(i => inside(x, i, q3[i])); return part ? pts.some(f) : pts.every(f); };
+    const kindOf = o => o.other ? o.other[0].toUpperCase() + o.other.slice(1) : o.type === "f" ? "Frame" : "Area";
+    const list = frames.concat(areas).filter(o => want.has(kindOf(o)) && ok(o.type === "f" ? [o.a, o.b] : o.pts || []));
+    const js = want.has("Point") ? points.filter(p => { const c = pointXyz.get(String(p[0])); return c && ok([c]); }).map(p => String(p[0])) : [];
+    etsApply(on, list.map(o => o.id), js);
+  };
+  q(d, "#srR").onclick = () => { d.querySelectorAll("[data-t]").forEach(b => b.checked = true); q(d, "input[name=srIn][value=all]").checked = true; ["X", "Y", "Z"].forEach(a => { q(d, `input[name=sr${a}][value=none]`).checked = true; q(d, `#sr${a}1`).value = q(d, `#sr${a}2`).value = 0; }); sync(); };
+  return d;
+}
+// Select Supported Joints (picture): Coordinate System (Joint Local), Supported DOFs U1-U3 and R1-R3, Include in
+// Selection (Restraints, Joint Springs, Line/Area/Solid Spring Support Joints, One-Joint Links), all ticked by default.
+async function sapSelSupports() {
+  const dofs = ["U1", "R1", "U2", "R2", "U3", "R3"], inc = [["rest", "Restraints"], ["jspr", "Joint Springs"], ["lspr", "Line Spring Support Joints"], ["aspr", "Area Spring Support Joints"], ["sspr", "Solid Spring Support Joints"], ["link1", "One-Joint Links"]];
+  const d = dialog("Select Supported Joints", `<fieldset><legend>Coordinate System</legend><select id="ssCS">${opts(["Joint Local"], "Joint Local")}</select></fieldset>
+    <fieldset><legend>Supported DOFs</legend><div class="gu" style="grid-template-columns:auto auto;gap:2px 40px">${dofs.map(x => `<label><input type="checkbox" data-d="${x}" checked> ${x}</label>`).join("")}</div></fieldset>
+    <fieldset><legend>Include in Selection</legend>${inc.map(([k, n]) => `<label style="display:block"><input type="checkbox" data-i="${k}" checked> ${n}</label>`).join("")}</fieldset><div style="text-align:center"><button id="ssR">Reset Form to Default Values</button></div>`,
+    [["Select", x => { go(x, true); return false; }, true], ["Deselect", x => { go(x, false); return false; }, true], ["Close"]], {width: 340, float: true});
+  // ETABS's restraint words (UX UY UZ RX RY RZ) are the joint local U1..R3 of a joint with default axes.
+  const word = {U1: "UX", U2: "UY", U3: "UZ", R1: "RX", R2: "RY", R3: "RZ"};
+  const go = async (x, on) => {
+    const dd = [...x.querySelectorAll("[data-d]:checked")].map(b => b.dataset.d), ii = new Set([...x.querySelectorAll("[data-i]:checked")].map(b => b.dataset.i));
+    if (!dd.length || !ii.size) return hmSay("Tick a DOF and a kind of support first.", true);
+    const info = await etsInfo(), js = new Set();
+    if (ii.has("rest")) etsJointsOf(info)(o => o.kind === "joint" && dd.some(k => String(o.restraint || "").toUpperCase().split(/\s+/).includes(word[k]))).forEach(n => js.add(n));
+    if (ii.has("jspr")) etsJointsOf(info)(o => o.kind === "joint" && !!o.spring).forEach(n => js.add(n));
+    const endsOf = list => list.forEach(o => (o.type === "f" ? [o.a, o.b] : o.pts || []).forEach(c => { const n = pointAt.get(key(...c)); if (n !== undefined) js.add(String(n)); }));
+    if (ii.has("lspr")) endsOf(frames.filter(o => !o.other && (info.get(o.name) || {}).spring));
+    if (ii.has("aspr")) endsOf(areas.filter(o => !o.other && (info.get(o.name) || {}).spring));
+    if (ii.has("sspr")) { const sd = await hmRun("sap_object_data", {kind: "solid", objects: [...new Set(areas.filter(o => o.other === "solid").map(o => o.name))]}, true); const sp = new Set(((sd.ok && sd.result.objects) || []).filter(o => ((o.tables || {})["Solid Spring Assignments"] || []).length).map(o => o.object)); endsOf(areas.filter(o => o.other === "solid" && sp.has(o.name))); }
+    if (ii.has("link1")) endsOf(frames.filter(o => o.other === "link" && key(...o.a) === key(...o.b)));
+    etsApply(on, [], [...js]);
+  };
+  q(d, "#ssR").onclick = () => d.querySelectorAll("input[type=checkbox]").forEach(b => b.checked = true);
+  return d;
+}
 // Ctrl+K, Ctrl+J, Ctrl+Q and Ctrl+G as ETABS has them.
 document.addEventListener("keydown", e => {
-  if (program !== "etabs" || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || (e.target.closest && e.target.closest("input, textarea, select"))) return;
-  const a = {k: "selInvert", j: "selPrev", q: "selNone", g: "m:ets:groups"}[e.key.toLowerCase()]; if (!a) return;
+  if ((program !== "etabs" && program !== "sap2000") || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || (e.target.closest && e.target.closest("input, textarea, select"))) return;
+  // SAP2000 26.3: the same keys, and Ctrl+B for Select > Labels (Select submenu.jpg).
+  const a = program === "sap2000" ? {k: "selInvert", j: "selPrev", q: "selNone", g: "m:sps:s:groups", b: "m:sps:s:labels"}[e.key.toLowerCase()] : {k: "selInvert", j: "selPrev", q: "selNone", g: "m:ets:groups"}[e.key.toLowerCase()]; if (!a) return;
   e.preventDefault(); act(a);
 });
 // ---- ETABS View menu, read from the 23.2 pictures (field/reference-forms/etabs/View) ----
@@ -11641,6 +11804,7 @@ async function modelAct(a) {
   if (a.startsWith("etq:")) return etqAct(a.slice(4));
   if (a.startsWith("etc:")) return etcAct(a.slice(4));
   if (a.startsWith("ets:")) return etsForm(a.slice(4));
+  if (a.startsWith("sps:")) return sapSelForm(a.slice(4));
   if (a.startsWith("etv:")) return etvAct(a.slice(4));
   if (a.startsWith("ete:")) return eteAct(a.slice(4));
   if (a.startsWith("eto:")) { await hmDefs(); return etoForm(a.slice(4)); }
