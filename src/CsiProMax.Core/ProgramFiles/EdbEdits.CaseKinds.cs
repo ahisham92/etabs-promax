@@ -24,8 +24,9 @@ public sealed partial class EdbEdits
         var cases = List(LoadsSection, LoadCaseList, "load cases");
         Unique(cases, 0, name, "load case");
         var template = cases.FirstOrDefault(c => Is(c, "LoadCase", 13) && c.Field("Type")!.Number == EigenType && !c.Items![0].Text.StartsWith('~')
-                && c.Items.Count > 62 && c.Items[29].Class == "SolutionControl") ?? throw NoTemplate("a Modal - Eigen case");
-        var record = Fresh(template);
+                && c.Items.Count > 62 && c.Items[29].Class == "SolutionControl");
+        // A model with Ritz modal cases only (Ahmed's run copy): the Eigen record made from the Ritz one (EdbEdits.EigenFromRitz.cs).
+        var record = template is null ? EigenFromRitz(cases) : Fresh(template);
         var c = record.Items!;
         SetText(c[0], name);
         SetText(c[4], "");
@@ -33,11 +34,17 @@ public sealed partial class EdbEdits
         c[8].Number = preset ? -1 : 0;
         c[61].Number = 0;
         c[62].Number = 0;
+        // Fields 53 and 54 (after RunState) count what the template's last run made (W04's Ritz template 1 and 30, a
+        // linear case 1 and 1); a new case has none, 0 and 0 as W04's CPM-MOD.
+        c[53].Number = 0;
+        c[54].Number = 0;
         var control = c[29];
         control.Field("MaxModes")!.Number = maxModes;
         control.Field("MinModes")!.Number = minModes;
         record.Field("RunState")!.Number = 0;
         if (record.Field("HasResults") is { } results) results.Number = 0;
+        // Not in a run yet: RunOrder 0 as W04's CPM-MOD (a run copy's template keeps its place in the last run).
+        if (record.Field("RunOrder") is { } order) order.Number = 0;
         record.Field("CaseIndex")!.Number = cases.Count;
         cases.Add(record);
         Changed();
