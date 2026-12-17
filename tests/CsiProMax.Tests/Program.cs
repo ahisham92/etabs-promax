@@ -1349,6 +1349,7 @@ foreach (var (name, body) in Safe20FrameTempTests.All()) Test(name, body);
 foreach (var (name, body) in SdbSaveSweep.All()) Test(name, body);
 foreach (var (name, body) in SdbButtonTests.All()) Test(name, body);
 foreach (var (name, body) in SapMenusTests.All()) Test(name, body);
+foreach (var (name, body) in SapHingeFormTests.All()) Test(name, body);
 foreach (var (name, body) in SdbLateralTests.All()) Test(name, body);
 foreach (var (name, body) in SdbRowsTests.All()) Test(name, body);
 foreach (var (name, body) in SdbButtonList.All()) Test(name, body);

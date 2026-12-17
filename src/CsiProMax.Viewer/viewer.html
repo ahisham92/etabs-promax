@@ -15327,6 +15327,17 @@ const sapHinges = [["Deformation Controlled (P, V, T, M)", ["01", "02", "03", "0
 // ---- SAP2000: Define > Section Properties > Hinge Properties, as SAP2000 26.3 shows them: Define Hinge Properties,
 // Default For Added Hinges, Hinge Property Data and Frame Hinge Property Data. Kept as SAP2000's Hinges Def rows. ----
 const sapHingeTypes = ["Axial P", "Shear V2", "Shear V3", "Torsion T", "Moment M2", "Moment M3", "Interacting P-M2", "Interacting P-M3", "Interacting M2-M3", "Interacting P-M2-M3", "Fiber P-M2-M3", "Fiber P-M3", "Parametric Concrete P-M2-M3", "Parametric Steel P-M2-M3"];
+// The types whose SAP2000 26.3 data forms are pictured (Add New 4 to 14, 2026-12-17).
+const sapHingePictured = ["Interacting P-M2-M3", "Interacting M2-M3", "Fiber P-M2-M3", "Parametric Concrete P-M2-M3", "Parametric Steel P-M2-M3"];
+// Why OK on Hinge Property Data is refused for this type, or "": a pictured interacting, fiber or parametric hinge on any
+// model (no SAP2000 save shows its records), and on a SAP2000 .SDB anything but the Deformation Controlled Moment M3 hinge
+// that SdbEdits.AddDefaultHingeM3 writes (P9's CPM-H9).
+function sapHingeRefused(type, beh) {
+  if (beh === "Deformation Controlled" && sapHingePictured.includes(type)) return `${type} hinge: no SAP2000 save shows its records yet, so the Engine does not write it.`;
+  if (/\.sdb$/i.test((hm.state && hm.state.file) || "") && !(beh === "Deformation Controlled" && type === "Moment M3"))
+    return `${beh === "Force Controlled" ? "Force Controlled " : ""}${type} hinge: only SAP2000's Deformation Controlled Moment M3 hinge is written into a .SDB (no SAP2000 save shows the others' records yet).`;
+  return "";
+}
 // A non-interacting hinge's DOF is its type ("Moment M3"), as P9's .$2k gives CPM-H9 (2026-12-14).
 const sapHingeDof = t => /^(Axial|Shear|Torsion|Moment) /.test(t) ? t : t.replace(/^Interacting /, "");
 const sapHingePts = ["-E", "-D", "-C", "-B", "A", "B", "C", "D", "E"];   // P9: SAP2000's point names
@@ -15363,7 +15374,7 @@ async function hmSapHingeProps() {
     const o = n ? over.find(r => r.HingeName === n) || {} : {};
     let k = 1; while (over.some(r => r.HingeName === "FH" + k)) k++;
     const t0 = sapHingeTypes.find(t => sapHingeDof(t) === o.DOFType || t === o.DOFType) || "Axial P", force = /^force/i.test(o.Behavior || "");
-    const own = {};
+    const own = {}, pic = {};
     for (const key of Object.keys(sapHingeNames)) { const rs = T(key).filter(r => r.HingeName === n); if (rs.length) own[key] = rs.map(r => Object.assign({}, r)); }
     const h = dialog("Hinge Property Data", `<fieldset style="margin:0 0 6px"><legend>Hinge Property Name</legend><input id="hN" style="width:100%" value="${esc(!n ? "FH" + k : copy ? n + " copy" : n)}" ${n && !copy ? "disabled" : ""}></fieldset>
       <fieldset style="margin:0"><legend>Hinge Type</legend><label style="display:block"><input type="radio" name="hB" value="Force Controlled" ${force ? "checked" : ""}> Force Controlled  (Brittle)</label><label style="display:block"><input type="radio" name="hB" value="Deformation Controlled" ${force ? "" : "checked"}> Deformation Controlled  (Ductile)</label>
@@ -15372,6 +15383,11 @@ async function hmSapHingeProps() {
         const nm = q(h, "#hN").value.trim(); if (!nm) { formError(h, "Give it a name."); return false; }
         if ((!n || copy) && over.some(r => r.HingeName === nm)) { formError(h, "There is one named " + nm + " already."); return false; }
         const type = q(h, "#hT").value, beh = q(h, "[name=hB]:checked").value, dof = /^(Fiber|Parametric)/.test(type) ? type : sapHingeDof(type);
+        // The pictured interacting, fiber and parametric forms keep their values in the form only: no SAP2000 save shows
+        // those types' records, so they are refused by name. On a .SDB only SAP2000's default Moment M3 hinge (P9 CPM-H9) is
+        // written; the other types are refused here, before any row is changed (Ahmed: exact or refused, 2026-12-14).
+        const why = sapHingeRefused(type, beh);
+        if (why) { formError(h, why); return false; }
         const keep = ["01", "15", "16", "17", ...keysOf(type, beh)]; Object.keys(own).forEach(x => { if (!keep.includes(x)) delete own[x]; });
         seed(type, beh);
         own["01"] = [{AssignHinge: "No", DOFType: dof, Behavior: beh}];
@@ -15401,9 +15417,217 @@ async function hmSapHingeProps() {
     q(h, "#hMS").onclick = () => {
       const type = q(h, "#hT").value, beh = q(h, "[name=hB]:checked").value, nm = q(h, "#hN").value.trim() || "FH";
       if (beh === "Deformation Controlled" && !/^(Interacting|Fiber|Parametric)/.test(type)) { seed(type, beh); return hmSapHingeDeform(nm, type, own); }
+      if (beh === "Deformation Controlled" && sapHingePictured.includes(type)) return (/^Interacting/.test(type) ? sapHingeInteract : /^Fiber/.test(type) ? sapHingeFiber : sapHingeParametric)(nm, type, pic);
       hmSapHingeRows(nm, type, keysOf(type, beh), own, dd);
     };
   }
+}
+// ---- SAP2000 26.3's own hinge data forms for the interacting, fiber and parametric types, as pictured on the PC
+// (field/reference-forms/sap2000/Define/Hinge Properties, Add New 4 to 14, 2026-12-17): Frame Hinge Property Data for
+// Interacting P-M2-M3 and M2-M3 with Hinge Interaction Surface and Moment Rotation Data, Hinge Property Data for Fiber
+// P-M2-M3, and the Parametric Concrete/Steel P-M2-M3 forms with Yield Surface Shape, Force-Deformation Data, Cyclic
+// Degradation Parameters and Deformation Capacity. Their values are shown and kept while the form is open; no SAP2000
+// save shows these types' records yet, so OK on Hinge Property Data refuses them by name (Ahmed: exact or refused). ----
+const sapHingePic = (st, k, v) => (st[k] === undefined ? (st[k] = v) : st[k]);
+const sapHingeNotYet = what => hmSay(`${what}: SAP2000's form for it is not pictured yet, so the Engine has none.`, true);
+function sapHingeRadios(name, list, v) { return list.map(([val, l, dis]) => `<label style="display:block;margin:2px 0"><input type="radio" name="${name}" value="${val}" ${val === v ? "checked" : ""} ${dis ? "disabled" : ""}> ${l}</label>`).join(""); }
+function sapHingeInteract(name, type, st) {
+  const pmm = type === "Interacting P-M2-M3", surf = pmm ? "P-M2-M3" : "M2-M3";
+  const spec = sapHingePic(st, "spec", "rot"), sf = sapHingePic(st, "sf", "asce"), be = sapHingePic(st, "beyondE", "zero"), sym = sapHingePic(st, "sym", "circ");
+  const d = dialog(`Frame Hinge Property Data for ${esc(name)} - ${esc(type)}`, `<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">
+    <fieldset style="margin:0"><legend>Hinge Specification Type</legend>${sapHingeRadios("hiS", [["rot", "Moment - Rotation"], ["curv", "Moment - Curvature"]], spec)}
+      <div style="padding-left:18px;display:grid;grid-template-columns:1fr 80px;gap:3px;align-items:center"><span class="kv">Hinge Length</span><input id="hiL" disabled><label class="kv"><input type="checkbox" id="hiR" checked disabled> Relative Length</label><span></span></div></fieldset>
+    <div><fieldset style="margin:0 0 6px"><legend>Scale Factor for Rotation (SF)</legend>${sapHingeRadios("hiF", [["asce", "SF is Yield Rotation per ASCE 41-13 Eqn. 9-2<br><span style=\"padding-left:18px\">(Steel Objects Only)</span>"], ["user", "User SF"]], sf)}</fieldset>
+      <fieldset style="margin:0"><legend>Load Carrying Capacity Beyond Point E</legend><label style="margin-right:20px"><input type="radio" name="hiE" value="zero" ${be === "zero" ? "checked" : ""}> Drops To Zero</label><label><input type="radio" name="hiE" value="extra" ${be === "extra" ? "checked" : ""}> Is Extrapolated</label></fieldset></div>
+    <fieldset style="margin:0;grid-column:1 / 3"><legend>Symmetry Condition</legend><div style="display:flex;gap:10px"><div style="flex:1">${sapHingeRadios("hiY", [["circ", "Moment Rotation Dependence is Circular"], ["dbl", "Moment Rotation Dependence is Doubly Symmetric about M2 and M3"], ["none", "Moment Rotation Dependence has No Symmetry"]], sym)}
+      <div style="margin-top:6px"><u><b>Requirements for Specified Symmetry Condition</b></u></div><div id="hiQ" style="margin-top:3px"></div></div>
+      <svg width="80" height="64" viewBox="0 0 80 64"><circle cx="38" cy="32" r="18" fill="none" stroke="#000"/><line x1="10" y1="32" x2="70" y2="32" stroke="#e00"/><line x1="38" y1="6" x2="38" y2="58" stroke="#000"/><text x="40" y="8" font-size="8">M3, 90°</text><text x="0" y="30" font-size="8">180°</text><text x="64" y="30" font-size="8">M2</text><text x="66" y="40" font-size="8">0°</text><text x="40" y="62" font-size="8">270°</text></svg></div></fieldset>
+    <fieldset style="margin:0"><legend>Axial Forces for Moment Rotation Curves</legend><div style="display:grid;grid-template-columns:1fr 70px;gap:3px;align-items:center"><span>Number of Axial Forces</span><input id="hiNP" value="${pmm ? "1" : "N.A."}" disabled></div>
+      <div style="text-align:center;margin-top:4px"><button type="button" id="hiAP" ${pmm ? "" : "disabled"}>Modify/Show Axial Force Values...</button></div></fieldset>
+    <fieldset style="margin:0"><legend>Curve Angles for Moment Rotation Curves</legend><div style="display:grid;grid-template-columns:1fr 70px;gap:3px;align-items:center"><span>Number of Angles</span><input id="hiNA" value="1" disabled></div>
+      <div style="text-align:center;margin-top:4px"><button type="button" id="hiAA">Modify/Show Angles...</button></div></fieldset></div>
+    <div style="text-align:center;margin-top:8px"><button type="button" id="hiMR" style="width:250px">Modify/Show Moment Rotation Curve Data...</button><br><button type="button" id="hiIS" style="width:250px;margin-top:3px">Modify/Show ${surf} Interaction Surface Data...</button></div>`,
+    [["OK", d => { keep(d); }], ["Cancel"]], {width: 560});
+  const keep = d => { st.spec = q(d, "[name=hiS]:checked").value; st.sf = q(d, "[name=hiF]:checked").value; st.beyondE = q(d, "[name=hiE]:checked").value; st.sym = q(d, "[name=hiY]:checked").value; };
+  // SAP2000's words for the circular condition (pictured); the other two conditions' words are not pictured yet.
+  const req = () => { q(d, "#hiQ").innerHTML = q(d, "[name=hiY]:checked").value === "circ" ? "1&nbsp;&nbsp;&nbsp;Specify curve at angle of 0°." : ""; };
+  d.querySelectorAll("[name=hiY]").forEach(r => r.onchange = req); req();
+  q(d, "#hiAP").onclick = () => sapHingeNotYet("Modify/Show Axial Force Values");
+  q(d, "#hiAA").onclick = () => sapHingeNotYet("Modify/Show Angles");
+  q(d, "#hiMR").onclick = () => { keep(d); sapHingeMomentRotation(name, type, st); };
+  q(d, "#hiIS").onclick = () => sapHingeSurface(name, type, st);
+  return d;
+}
+function sapHingeSurface(name, type, st) {
+  const opt = sapHingePic(st, "surface", "asce"), ax = sapHingePic(st, "axial", "epp");
+  const d = dialog(`Hinge Interaction Surface for ${esc(name)} - ${esc(type)}`, `<fieldset style="margin:0 0 6px"><legend>Interaction Surface Options</legend>${sapHingeRadios("hsO", [["mat", "Default from Material Property of Associated Line Object"], ["aisc", "Steel, AISC-LRFD Equations H1-1a and H1-1b with phi = 1"], ["asce", "Steel, ASCE 41-13 Equation 9-4"], ["aci", "Concrete, ACI 318-02 with phi =1"], ["user", "User Definition"]], opt)}
+    <div style="text-align:center"><button type="button" id="hsU" style="width:220px">Define/Show User Interaction Surface...</button></div></fieldset>
+    <fieldset style="margin:0"><legend>Axial Load - Displacement Relationship</legend>${sapHingeRadios("hsA", [["prop", "Proportional to Moment - Rotation"], ["epp", "Elastic - Perfectly Plastic"]], ax)}</fieldset>`,
+    [["OK", d => { st.surface = q(d, "[name=hsO]:checked").value; st.axial = q(d, "[name=hsA]:checked").value; }], ["Cancel"]], {width: 400});
+  const grey = () => q(d, "#hsU").disabled = q(d, "[name=hsO]:checked").value !== "user";
+  d.querySelectorAll("[name=hsO]").forEach(r => r.onchange = grey); grey();
+  q(d, "#hsU").onclick = () => sapHingeNotYet("Define/Show User Interaction Surface");
+  return d;
+}
+// Moment Rotation Data (Add New 6): the pictured Steel curve A 0/0, B 1/0, C 1.25/6, D 0.2/6, E 0.2/8, IO 2, LS 4, CP 6.
+function sapHingeMomentRotation(name, type, st) {
+  const pts = sapHingePic(st, "mr", [["A", 0, 0], ["B", 1, 0], ["C", 1.25, 6], ["D", 0.2, 6], ["E", 0.2, 8]].map(r => r.slice())), ac = sapHingePic(st, "mrAc", [2, 4, 6]);
+  const col = {A: "#fff", B: "#0c0", C: "#0dd", D: "#e0e", E: "#e00"}, sym = {circ: "Circular", dbl: "Doubly Symmetric", none: "No Symmetry"}[st.sym || "circ"];
+  const u = hmU(), units = `${u.f || "Tonf"}, ${u.l || "m"}, C`;
+  const n = (id, v, w) => `<input id="${id}" value="${esc(v)}" style="width:${w || 60}px">`;
+  const d = dialog(`Moment Rotation Data for ${esc(name)} - ${esc(type)}`, `<div class="menubar" style="margin:-4px 0 4px"><span id="mrEd" style="padding:2px 6px;cursor:default">Edit</span></div>
+    <div style="display:flex;gap:8px"><fieldset style="flex:1;margin:0"><legend>Select Curve</legend>Axial Force <select disabled style="width:90px"><option>0.</option></select> Angle <select disabled style="width:90px"><option>0.</option></select> Curve #1 <button type="button" disabled>|&lt;</button><button type="button" disabled>&lt;</button><button type="button" disabled>&gt;</button><button type="button" disabled>&gt;|</button></fieldset>
+      <fieldset style="margin:0"><legend>Units</legend><select disabled><option>${esc(units)}</option></select></fieldset></div>
+    <fieldset style="margin:6px 0"><legend>Moment Rotation Data for Selected Curve</legend><div style="display:flex;gap:8px"><div><table style="border-collapse:collapse;font-size:11px"><tr><th>Point</th><th>Moment/Yield Mom</th><th>Rotation/SF</th></tr>
+      ${pts.map((p, i) => `<tr><td style="background:${col[p[0]]};text-align:center;width:34px">${p[0]}</td><td><input data-mm="${i}" type="number" step="any" style="width:80px" value="${p[1]}"></td><td><input data-mr="${i}" type="number" step="any" style="width:80px" value="${p[2]}"></td></tr>`).join("")}</table>
+      <div style="margin-top:4px"><button type="button" id="mrC">Copy Curve Data</button> <button type="button" id="mrP" disabled>Paste Curve Data</button></div></div>
+      <div style="text-align:center"><canvas id="mrPl" width="110" height="110" style="border:1px solid #999;background:#fff"></canvas><div class="kv">Current Curve - Curve #1<br>Force #1;  Angle #1</div></div>
+      <div style="text-align:center"><div style="width:110px;height:110px;background:#000"></div><div class="kv">3-D Surface<br>Axial Force = 0</div></div></div></fieldset>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px"><fieldset style="margin:0"><legend>Acceptance Criteria (Plastic Deformation / SF)</legend><div style="display:grid;grid-template-columns:14px 1fr 70px;gap:3px 6px;align-items:center">
+      ${[["#0e0", "Immediate Occupancy"], ["#0dd", "Life Safety"], ["#e00", "Collapse Prevention"]].map(([c, l], i) => `<span style="background:${c};height:12px"></span><span>${l}</span><input data-ac="${i}" type="number" step="any" value="${ac[i]}">`).join("")}</div>
+      <label style="display:block;margin-top:4px"><input type="checkbox" id="mrSA"> Show Acceptance Points on Current Curve</label></fieldset>
+      <fieldset style="margin:0"><legend>3D View</legend><div style="display:grid;grid-template-columns:auto 50px 1fr;gap:3px 6px;align-items:center"><span>Plan</span>${n("mrPlan", 315, 50)}<span>Axial Force ${n("mrAF", 0, 50)}</span><span>Elevation</span>${n("mrEl", 35, 50)}<label><input type="checkbox"> Hide Backbone Lines</label><span>Aperture</span>${n("mrAp", 0, 50)}<label><input type="checkbox"> Show Acceptance Criteria</label><span></span><span></span><label><input type="checkbox"> Show Thickened Lines</label></div>
+      <div style="margin-top:3px"><button type="button">3D</button> <button type="button">RR</button> <button type="button">MR3</button> <button type="button">MR2</button> <label style="margin-left:6px"><input type="checkbox" checked> Highlight Current Curve</label></div></fieldset>
+      <fieldset style="margin:0"><legend>Moment Rotation Information</legend><div style="display:grid;grid-template-columns:1fr 80px;gap:3px;align-items:center"><span>Symmetry Condition</span><input value="${sym}" disabled><span>Number of Axial Force Values</span><input value="1" disabled><span>Number of Angles</span><input value="1" disabled><span>Total Number of Curves</span><input value="1" disabled></div></fieldset>
+      <fieldset style="margin:0"><legend>Angle Is Moment About</legend><div style="display:grid;grid-template-columns:70px 1fr;gap:2px">${[["0 degrees", "Positive M2"], ["90 degrees", "Positive M3"], ["180 degrees", "Negative M2"], ["270 degrees", "Negative M3"]].map(([a, m]) => `<span>${a}</span><span>= About ${m} Axis</span>`).join("")}</div></fieldset></div>`,
+    [["OK", d => { read(); }], ["Cancel"]], {width: 720});
+  const read = () => { d.querySelectorAll("[data-mm]").forEach(i => pts[+i.dataset.mm][1] = +i.value || 0); d.querySelectorAll("[data-mr]").forEach(i => pts[+i.dataset.mr][2] = +i.value || 0); d.querySelectorAll("[data-ac]").forEach(i => ac[+i.dataset.ac] = +i.value || 0); };
+  const paint = () => {
+    read(); const c = q(d, "#mrPl"), x = c.getContext("2d"), W = c.width, H = c.height; x.clearRect(0, 0, W, H);
+    const mx = Math.max(...pts.map(p => Math.abs(p[2])), 1e-9), my = Math.max(...pts.map(p => Math.abs(p[1])), 1e-9), X = v => 8 + v / mx * (W - 16), Y = v => H - 8 - v / my * (H - 16);
+    x.strokeStyle = "#000"; x.beginPath(); pts.forEach((p, i) => i ? x.lineTo(X(p[2]), Y(p[1])) : x.moveTo(X(p[2]), Y(p[1]))); x.stroke();
+    pts.forEach(p => { x.fillStyle = col[p[0]] === "#fff" ? "#000" : col[p[0]]; x.beginPath(); x.arc(X(p[2]), Y(p[1]), 2.5, 0, 7); x.fill(); });
+  };
+  d.querySelectorAll("input").forEach(i => i.addEventListener("change", paint));
+  q(d, "#mrC").onclick = () => { read(); navigator.clipboard && navigator.clipboard.writeText(pts.map(p => p.join("\t")).join("\n")).catch(() => {}); };
+  q(d, "#mrEd").onclick = () => q(d, "#mrC").click();
+  paint();
+  return d;
+}
+// Hinge Property Data for Fiber P-M2-M3 (Add New 8): Default From Section / User Defined, Hinge Length 0.1 relative.
+function sapHingeFiber(name, type, st) {
+  const how = sapHingePic(st, "fiber", "section"), len = sapHingePic(st, "fiberLen", 0.1), rel = sapHingePic(st, "fiberRel", true);
+  const d = dialog(`Hinge Property Data for ${esc(name)} - ${esc(type)}`, `<div style="display:grid;grid-template-columns:1fr 1.3fr;gap:6px"><fieldset style="margin:0"><legend>Fiber Definition Options</legend>${sapHingeRadios("hfO", [["section", "Default From Section"], ["user", "User Defined"]], how)}</fieldset>
+    <fieldset style="margin:0"><legend>Hinge Length</legend><div style="display:grid;grid-template-columns:auto 90px;gap:4px;align-items:center"><span>Hinge Length</span><input id="hfL" type="number" step="any" value="${len}"><label style="grid-column:1 / 3"><input type="checkbox" id="hfR" ${rel ? "checked" : ""}> Relative Length</label></div></fieldset></div>
+    <div style="text-align:center;margin-top:8px"><button type="button" id="hfD" style="width:200px">Define/Show Fibers...</button></div>`,
+    [["OK", d => { const L = fnum(d, "#hfL"); if (!(L > 0)) { formError(d, "Hinge Length must be above 0."); return false; } st.fiber = q(d, "[name=hfO]:checked").value; st.fiberLen = L; st.fiberRel = q(d, "#hfR").checked; }], ["Cancel"]], {width: 430});
+  const grey = () => q(d, "#hfD").disabled = q(d, "[name=hfO]:checked").value !== "user";
+  d.querySelectorAll("[name=hfO]").forEach(r => r.onchange = grey); grey();
+  q(d, "#hfD").onclick = () => sapHingeNotYet("Define/Show Fibers");
+  return d;
+}
+// Hinge Property Data for a Parametric Concrete / Steel P-M2-M3 Hinge (Add New 9, 14).
+function sapHingeParametric(name, type, st) {
+  const conc = /Concrete/.test(type), kind = conc ? "Concrete" : "Steel";
+  const spec = sapHingePic(st, "spec", "rot"), yf = sapHingePic(st, "useYieldF", true), yd = sapHingePic(st, "useYieldD", !conc);
+  const dsf = sapHingePic(st, "defSF", conc ? [1, 1, 1, 1] : ["", "", "", ""]), fsf = sapHingePic(st, "forSF", ["", "", "", ""]);
+  const u = hmU(), L = esc(u.l || "m"), rows = ["Tension", "Compression", "Bending, Axis 2", "Bending, Axis 3"];
+  const d = dialog(`Hinge Property Data for a Parametric ${kind} P-M2-M3 Hinge  (${esc(name)})`, `<fieldset style="margin:0 0 6px"><legend>Hinge Specification Type</legend><div style="display:grid;grid-template-columns:auto auto 1fr;gap:2px 16px;align-items:center">
+      <label><input type="radio" name="hpS" value="rot" ${spec === "rot" ? "checked" : ""}> Moment - Rotation</label><span></span><span></span>
+      <label><input type="radio" name="hpS" value="curv" ${spec === "curv" ? "checked" : ""}> Moment - Curvature</label><label class="kv"><input type="checkbox" checked disabled> Relative Hinge Length</label><span class="kv">Hinge Length <input disabled style="width:80px"></span></div></fieldset>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px"><fieldset style="margin:0"><legend>Force Scale Factors</legend><label><input type="checkbox" id="hpYF" ${yf ? "checked" : ""}> Use Yield Forces</label>
+      <div style="display:grid;grid-template-columns:1fr 80px;gap:3px;align-items:center;margin-top:3px">${rows.map((r, i) => `<span>${r}</span><input data-fs="${i}" type="number" step="any" value="${fsf[i]}">`).join("")}</div></fieldset>
+    <fieldset style="margin:0"><legend>Deformation Scale Factors</legend>${conc ? "" : `<label><input type="checkbox" id="hpYD" ${yd ? "checked" : ""}> Use Yield Deformations</label>`}
+      <div style="display:grid;grid-template-columns:1fr 80px 24px;gap:3px;align-items:center;margin-top:3px">${rows.map((r, i) => `<span>${r}</span><input data-ds="${i}" type="number" step="any" value="${dsf[i]}"><span>${conc ? (i < 2 ? L : "rad") : ""}</span>`).join("")}</div></fieldset></div>
+    <div style="text-align:center;margin-top:8px"><button type="button" id="hpY" style="width:270px">Modify/Show Yield Surface Shape Parameters...</button><br><button type="button" id="hpF" style="width:270px;margin-top:3px">Modify/Show Force-Deformation Relationship...</button></div>`,
+    [["OK", d => {
+      st.spec = q(d, "[name=hpS]:checked").value; st.useYieldF = q(d, "#hpYF").checked; if (!conc) st.useYieldD = q(d, "#hpYD").checked;
+      d.querySelectorAll("[data-fs]").forEach(i => fsf[+i.dataset.fs] = i.value); d.querySelectorAll("[data-ds]").forEach(i => dsf[+i.dataset.ds] = i.value);
+    }], ["Cancel"]], {width: 560});
+  const grey = () => { const f = q(d, "#hpYF").checked, g = !conc && q(d, "#hpYD").checked; d.querySelectorAll("[data-fs]").forEach(i => { i.disabled = f; if (f) i.value = ""; }); d.querySelectorAll("[data-ds]").forEach(i => { i.disabled = g; if (g) i.value = ""; }); };
+  q(d, "#hpYF").onchange = grey; if (!conc) q(d, "#hpYD").onchange = grey; grey();
+  // The steel hinge's sub-forms are not pictured yet (Add New 14 is its main form only).
+  q(d, "#hpY").onclick = () => conc ? sapHingeYieldSurface(name, st) : sapHingeNotYet("Yield Surface Shape for a Parametric Steel P-M2-M3 Hinge");
+  q(d, "#hpF").onclick = () => conc ? sapHingeForceDeform(name, st) : sapHingeNotYet("Force-Deformation Data for a Parametric Steel P-M2-M3 Hinge");
+  return d;
+}
+// Yield Surface Shape for Parametric P-M2-M3 Hinge (Add New 10): AlphaT2/C2/T3/C3 2, Beta 1.1, Gamma 1.4.
+function sapHingeYieldSurface(name, st) {
+  const v = sapHingePic(st, "ys", {AlphaT2: 2, AlphaC2: 2, AlphaT3: 2, AlphaC3: 2, Beta: 1.1, Gamma: 1.4});
+  const f = (k, l) => `<span style="padding-left:18px">${l}</span><input data-ys="${k}" type="number" step="any" value="${v[k]}" style="width:80px">`;
+  const d = dialog("Yield Surface Shape for Parametric P-M2-M3 Hinge", `<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><div>
+      <div style="display:grid;grid-template-columns:1fr 160px;gap:3px;align-items:center;margin-bottom:6px"><span>Hinge Name</span><input value="${esc(name)}" disabled></div>
+      <fieldset style="margin:0 0 6px"><legend>P Exponent</legend><div>P Exponent for P-M2 Interaction</div><div style="display:grid;grid-template-columns:1fr 80px;gap:3px;align-items:center">${f("AlphaT2", "Tension, AlphaT2")}${f("AlphaC2", "Compression, AlphaC2")}</div>
+        <div style="margin-top:4px">P Exponent for P-M3 Interaction</div><div style="display:grid;grid-template-columns:1fr 80px;gap:3px;align-items:center">${f("AlphaT3", "Tension, AlphaT3")}${f("AlphaC3", "Compression, AlphaC3")}</div></fieldset>
+      <fieldset style="margin:0"><legend>M Exponent</legend><div>M Exponent for P-M Interaction</div><div style="display:grid;grid-template-columns:1fr 80px;gap:3px;align-items:center">${f("Beta", "Beta")}</div>
+        <div style="margin-top:4px">M Exponent for M-M Interaction</div><div style="display:grid;grid-template-columns:1fr 80px;gap:3px;align-items:center">${f("Gamma", "Gamma")}</div></fieldset></div>
+    <fieldset style="margin:0"><legend>2-D Interaction Curve</legend>Select Curve: <label><input type="radio" name="ysC" value="PM2" checked> P-M2</label> <label><input type="radio" name="ysC" value="PM3"> P-M3</label> <label><input type="radio" name="ysC" value="MM"> M2-M3</label>
+      <label class="kv" style="display:block"><input type="checkbox" disabled> Show Scaled Data</label><canvas id="ysPl" width="230" height="200" style="border:1px solid #999;background:#fff;margin-top:4px"></canvas></fieldset></div>`,
+    [["OK", d => { read(); for (const k in v) if (!(v[k] > 0)) { formError(d, k + " must be above 0."); return false; } }], ["Cancel"]], {width: 640});
+  const read = () => d.querySelectorAll("[data-ys]").forEach(i => v[i.dataset.ys] = +i.value);
+  // The curve drawn from the exponents: (|P| ^ alpha) and (M ^ beta) summing to 1 on each side, M2-M3 with gamma.
+  const paint = () => {
+    read(); const c = q(d, "#ysPl"), x = c.getContext("2d"), W = c.width, H = c.height, cur = q(d, "[name=ysC]:checked").value; x.clearRect(0, 0, W, H);
+    x.strokeStyle = "#ddd"; for (let i = 1; i < 10; i++) { x.beginPath(); x.moveTo(i * W / 10, 0); x.lineTo(i * W / 10, H); x.stroke(); x.beginPath(); x.moveTo(0, i * H / 10); x.lineTo(W, i * H / 10); x.stroke(); }
+    x.strokeStyle = "#e00"; x.beginPath(); x.moveTo(0, cur === "MM" ? H : H / 2); x.lineTo(W, cur === "MM" ? H : H / 2); x.stroke();
+    x.strokeStyle = "#00e"; x.beginPath();
+    if (cur === "MM") for (let i = 0; i <= 50; i++) { const a = i / 50, m2 = a, m3 = Math.pow(Math.max(0, 1 - Math.pow(a, v.Gamma)), 1 / v.Gamma); i ? x.lineTo(m2 * W, H - m3 * H) : x.moveTo(m2 * W, H - m3 * H); }
+    else { const t = cur === "PM2" ? [v.AlphaT2, v.AlphaC2] : [v.AlphaT3, v.AlphaC3]; for (let i = 0; i <= 100; i++) { const p = 1 - i / 50, al = p >= 0 ? t[0] : t[1], m = Math.pow(Math.max(0, 1 - Math.pow(Math.abs(p), al)), 1 / v.Beta); i ? x.lineTo(m * W, H / 2 - p * H / 2) : x.moveTo(m * W, H / 2 - p * H / 2); } }
+    x.stroke();
+  };
+  d.querySelectorAll("input").forEach(i => i.addEventListener("change", paint)); paint();
+  return d;
+}
+// Force-Deformation Data for Parametric Concrete P-M2-M3 Hinge (Add New 11): Elastic Perfectly Plastic, Axial Force at
+// Balance Point/Comp SF 0.25, Point E 9 for tension, compression and both bendings; the table on the right is for
+// information only (E- -1/-9, B- -1/0, A 0/0, B 1/0, E 1/9 for P).
+function sapHingeForceDeform(name, st) {
+  const v = sapHingePic(st, "fd", {shape: "epp", loss: false, bal: 0.25, ET: 9, EC: 9, E2: 9, E3: 9});
+  const g = l => `<span class="kv">${l}</span><input disabled style="width:80px">`, e = (k, l) => `<span>${l}</span><input data-fd="${k}" type="number" step="any" value="${v[k]}" style="width:80px">`;
+  const d = dialog("Force-Deformation Data for Parametric Concrete P-M2-M3 Hinge", `<div style="display:grid;grid-template-columns:1fr 1.15fr;gap:8px"><div>
+      <fieldset style="margin:0 0 6px"><legend>Curve Shape</legend><label style="margin-right:20px"><input type="radio" name="fdS" value="epp" ${v.shape === "epp" ? "checked" : ""}> Elastic Perfectly Plastic</label><label><input type="radio" name="fdS" value="tri" ${v.shape === "tri" ? "checked" : ""}> Trilinear</label>
+        <label style="display:block"><input type="checkbox" id="fdL" ${v.loss ? "checked" : ""}> Include Strength Loss (M2 and M3 only)</label></fieldset>
+      <fieldset style="margin:0 0 6px"><legend>Force/SF</legend><div style="display:grid;grid-template-columns:1fr 1fr 80px;gap:3px;align-items:center"><span class="kv">Ratio Point U/Point B</span><span></span><input disabled style="width:80px"><span class="kv">Ratio Point D/Point B</span>${g("Axial")}<span></span>${g("Bending")}
+        <span style="grid-column:1 / 3">Axial Force at Balance Point/Comp SF</span><input data-fd="bal" type="number" step="any" value="${v.bal}" style="width:80px"></div></fieldset>
+      <fieldset style="margin:0"><legend>Deformation/SF</legend><div style="display:grid;grid-template-columns:80px 1fr 80px;gap:3px;align-items:center"><span class="kv">Point U</span>${g("Tension")}<span></span>${g("Compression")}<span></span>${g("Bending, Axis 2")}<span></span>${g("Bending, Axis 3")}
+        <span class="kv">Point C</span>${g("Bending, Axis 2")}<span></span>${g("Bending, Axis 3")}<span>Point E</span>${e("ET", "Tension")}<span></span>${e("EC", "Compression")}<span></span>${e("E2", "Bending, Axis 2")}<span></span>${e("E3", "Bending, Axis 3")}
+        <span class="kv">Ratio Point D/Point C</span>${g("Bending")}</div></fieldset></div>
+    <div><div style="display:grid;grid-template-columns:1fr 160px;gap:3px;align-items:center;margin-bottom:6px;border:1px solid #ccc;padding:4px"><span>Hinge Name</span><input value="${esc(name)}" disabled></div>
+      <fieldset style="margin:0"><legend>Force - Deformation Data (For Information Only - Not Editable - Edit Parameters on Left Side of Form)</legend>Select Curve: <label><input type="radio" name="fdC" value="P" checked> P</label> <label><input type="radio" name="fdC" value="M2"> M2</label> <label><input type="radio" name="fdC" value="M3"> M3</label> <label class="kv" style="margin-left:10px"><input type="checkbox" disabled> Show Scaled Data</label>
+        <div style="display:flex;gap:6px;margin-top:4px"><table id="fdT" style="border-collapse:collapse;font-size:11px;align-self:flex-start"></table><canvas id="fdPl" width="150" height="150" style="border:1px solid #999;background:#fff"></canvas></div></fieldset>
+      <div style="text-align:center;margin-top:8px"><button type="button" id="fdCy" style="width:250px">Modify/Show Cyclic Degradation Parameters...</button><br><button type="button" id="fdDc" style="width:250px;margin-top:3px">Modify/Show Deformation Capacities...</button></div></div></div>`,
+    [["OK", d => { read(); if (v.shape === "tri") { formError(d, "Trilinear: SAP2000's values for it are not pictured yet, so the Engine has none. Pick Elastic Perfectly Plastic."); return false; } }], ["Cancel"]], {width: 860});
+  const read = () => { d.querySelectorAll("[data-fd]").forEach(i => v[i.dataset.fd] = +i.value); v.shape = q(d, "[name=fdS]:checked").value; v.loss = q(d, "#fdL").checked; };
+  const paint = () => {
+    read(); const cur = q(d, "[name=fdC]:checked").value, ePos = cur === "P" ? v.ET : cur === "M2" ? v.E2 : v.E3, eNeg = cur === "P" ? v.EC : ePos;
+    const rows = [["E-", -1, -eNeg, "#06c"], ["B-", -1, 0, "#0c0"], ["A", 0, 0, "#fff"], ["B", 1, 0, "#0c0"], ["E", 1, ePos, "#e00"]];
+    q(d, "#fdT").innerHTML = `<tr><th>Point</th><th>Force/SF<br>Unitless</th><th>Deformation/SF<br>Unitless</th></tr>` + rows.map(r => `<tr><td style="background:${r[3]};text-align:center">${r[0]}</td><td style="text-align:center;width:70px">${r[1]}</td><td style="text-align:center;width:80px">${num(r[2])}</td></tr>`).join("");
+    const c = q(d, "#fdPl"), x = c.getContext("2d"), W = c.width, H = c.height, mx = Math.max(ePos, eNeg, 1e-9), X = t => W / 2 + t / mx * (W / 2 - 8), Y = f => H / 2 - f * (H / 2 - 20);
+    x.clearRect(0, 0, W, H); x.strokeStyle = "#ddd"; for (let i = 1; i < 8; i++) { x.beginPath(); x.moveTo(i * W / 8, 0); x.lineTo(i * W / 8, H); x.stroke(); x.beginPath(); x.moveTo(0, i * H / 8); x.lineTo(W, i * H / 8); x.stroke(); }
+    x.strokeStyle = "#000"; x.beginPath(); rows.forEach((r, i) => i ? x.lineTo(X(r[2]), Y(r[1])) : x.moveTo(X(r[2]), Y(r[1]))); x.stroke();
+    rows.forEach(r => { x.fillStyle = r[3] === "#fff" ? "#000" : r[3]; x.beginPath(); x.arc(X(r[2]), Y(r[1]), 2.5, 0, 7); x.fill(); });
+  };
+  d.querySelectorAll("input").forEach(i => i.addEventListener("change", paint)); paint();
+  q(d, "#fdCy").onclick = () => sapHingeCyclic(name, st);
+  q(d, "#fdDc").onclick = () => sapHingeCapacity(name, st);
+  return d;
+}
+// Cyclic Degradation Parameters for Parametric P-M2-M3 Hinge (Add New 12): None, Based on BUCDE Points (greyed), User Defined.
+function sapHingeCyclic(name, st) {
+  const v = sapHingePic(st, "cyc", {how: "none", rows: ["B", "1", "2", "3", "E"].map(p => [p, "", "", ""])});
+  const d = dialog("Cyclic Degradation Parameters for Parametric P-M2-M3 Hinge", `<div style="display:grid;grid-template-columns:1fr 160px;gap:3px;align-items:center;margin-bottom:6px;border:1px solid #ccc;padding:4px"><span>Hinge Name</span><input value="${esc(name)}" disabled></div>
+    <fieldset style="margin:0 0 6px"><legend>Cyclic Degradation Options</legend>${sapHingeRadios("cyO", [["none", "None"], ["bucde", "Based on BUCDE Points", true], ["user", "User Defined"]], v.how)}</fieldset>
+    <fieldset style="margin:0"><legend>Cyclic Degradation Parameters</legend><table style="font-size:11px"><tr><th>Point</th><th>Bending, Axis 2<br>Deformation/SF</th><th>Bending, Axis 3<br>Deformation/SF</th><th>Energy<br>Degradation Factor</th></tr>
+      ${v.rows.map((r, i) => `<tr><td style="text-align:center">${r[0]}</td>${[1, 2, 3].map(k => `<td><input data-cy="${i},${k}" type="number" step="any" style="width:90px" value="${r[k]}"></td>`).join("")}</tr>`).join("")}</table></fieldset>`,
+    [["OK", d => { v.how = q(d, "[name=cyO]:checked").value; d.querySelectorAll("[data-cy]").forEach(i => { const [r, k] = i.dataset.cy.split(","); v.rows[+r][+k] = i.value; }); }], ["Cancel"]], {width: 470});
+  const grey = () => d.querySelectorAll("[data-cy]").forEach(i => i.disabled = q(d, "[name=cyO]:checked").value !== "user");
+  d.querySelectorAll("[name=cyO]").forEach(r => r.onchange = grey); grey();
+  return d;
+}
+// Deformation Capacity for Parametric Concrete P-M2-M3 Hinge (Add New 13): Independent of P and V; IO 2, LS 4, CP 6; ratio 1.
+function sapHingeCapacity(name, st) {
+  const v = sapHingePic(st, "cap", {how: "indep", pv: ["", "", "", ""], lv: [[2, "", "", ""], [4, "", "", ""], [6, "", "", ""]], ratio: 1});
+  const d = dialog("Deformation Capacity for Parametric Concrete P-M2-M3 Hinge", `<div style="display:grid;grid-template-columns:1fr 160px;gap:3px;align-items:center;margin-bottom:6px;border:1px solid #ccc;padding:4px"><span>Hinge Name</span><input value="${esc(name)}" disabled></div>
+    <div style="display:grid;grid-template-columns:1fr 1.2fr;gap:6px"><fieldset style="margin:0"><legend>Deformation Capacity Options</legend>${sapHingeRadios("dcO", [["indep", "Independent of P and V"], ["dep", "Dependent on P and V"]], v.how)}</fieldset>
+      <fieldset style="margin:0"><legend>P and V Values on which Capacity Depends</legend><div style="display:grid;grid-template-columns:1fr 80px;gap:3px;align-items:center">${["P upper, PU", "P lower, PL", "V upper, VU", "V lower, VL"].map((l, i) => `<span>${l}</span><input data-pv="${i}" type="number" step="any" value="${v.pv[i]}">`).join("")}</div></fieldset></div>
+    <fieldset style="margin:6px 0"><legend>Deformation Capacity/Deformation SF for Bending about Axis 3</legend><table style="font-size:11px"><tr><th>Level</th><th>Values</th><th></th><th></th><th></th></tr>
+      ${["IO", "LS", "CP"].map((l, i) => `<tr><td>${l}</td>${[0, 1, 2, 3].map(k => `<td><input data-lv="${i},${k}" type="number" step="any" style="width:80px" value="${v.lv[i][k]}"></td>`).join("")}</tr>`).join("")}</table></fieldset>
+    <fieldset style="margin:0"><legend>Capacities for Bending about Axis 2</legend><div style="display:grid;grid-template-columns:1fr 90px;gap:3px;align-items:center"><span>Ratio of Axis 2 Capacity to Axis 3 Capacity (same for all levels)</span><input id="dcR" type="number" step="any" value="${v.ratio}"></div></fieldset>`,
+    [["OK", d => { v.how = q(d, "[name=dcO]:checked").value; d.querySelectorAll("[data-pv]").forEach(i => v.pv[+i.dataset.pv] = i.value); d.querySelectorAll("[data-lv]").forEach(i => { const [r, k] = i.dataset.lv.split(","); v.lv[+r][+k] = i.value; }); v.ratio = fnum(d, "#dcR"); }], ["Cancel"]], {width: 560});
+  // Independent of P and V: only the first Values column; dependent: the P and V boxes and every column.
+  const grey = () => { const dep = q(d, "[name=dcO]:checked").value === "dep"; d.querySelectorAll("[data-pv]").forEach(i => i.disabled = !dep); d.querySelectorAll("[data-lv]").forEach(i => i.disabled = !dep && i.dataset.lv.split(",")[1] !== "0"); };
+  d.querySelectorAll("[name=dcO]").forEach(r => r.onchange = grey); grey();
+  return d;
 }
 // Frame Hinge Property Data for one non-interacting deformation-controlled hinge (P, V2, V3, T, M2, M3).
 function hmSapHingeDeform(name, type, own) {
