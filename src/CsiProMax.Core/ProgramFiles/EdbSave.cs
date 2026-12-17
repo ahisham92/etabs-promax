@@ -20,7 +20,7 @@ public static partial class EdbSave
     /// (ETABS's own consequences of an edit, such as the load case a new pattern gets, are in it).</summary>
     /// <paramref name="Dropped"/> lists the joints a delete left alone, which ETABS takes away with the object (R10-R12):
     /// the Engine drops them too (<see cref="DropLoneJoints"/>).</summary>
-    public sealed record Result(bool Written, IReadOnlyList<string> Edits, IReadOnlyList<string> Refused, StructuralModel? Saved = null, IReadOnlyList<string>? Dropped = null);
+    public sealed record Result(bool Written, IReadOnlyList<string> Edits, IReadOnlyList<string> Refused, StructuralModel? Saved = null, IReadOnlyList<string>? Dropped = null, IReadOnlyList<string>? Held = null);
 
     /// <summary>A POINT line whose plan point no joint assignment, frame, area or carried line of <paramref name="m"/> names.</summary>
     static bool LonePlanPoint(string line, StructuralModel m)
@@ -540,6 +540,8 @@ public static partial class EdbSave
             differ.RemoveAll(d => userOnly.Contains(d) && E2kText.Tokenize(d[engineOnly.Length..]) is var t && written.ContainsKey((t[1].Trim('"'), t[2].Trim('"'))));
         }
         differ.RemoveAll(d => d.StartsWith(fileOnly, StringComparison.Ordinal) && (TendonUserJoint(d[fileOnly.Length..], target) || TendonDefaultLoad(d[fileOnly.Length..], target)));
+        // Nothing to write and nothing differs: the definition-table rows that changed say what the file holds (EdbSave.HeldRows.cs).
+        if (nothingPlanned && differ.Count == 0) return new Result(false, edits, [], Held: HeldRows(before, target));
         if (nothingPlanned)
             return new Result(false, edits, differ.Select(d => d.Replace("only in the Engine: ", "the Engine's line ").Replace("only in the file: ", "the file's line ")
                 + " is a change the Engine has no step for, so it is not written into the .EDB yet").OrderBy(d => d.Contains("Engine's") ? 0 : 1).Take(12).ToList());

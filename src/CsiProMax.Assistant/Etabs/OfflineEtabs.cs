@@ -465,6 +465,9 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
     /// that wrote nothing has dropped a change. An unknown stamp (empty) proves nothing.</summary>
     internal static bool UnwrittenChange(string atRead, string now) => atRead.Length > 0 && now.Length > 0 && atRead != now;
 
+    /// <summary>The words a save uses for definition-table rows the file already holds (the every-command test reads them).</summary>
+    public const string HeldSaid = "say what its own records say";
+
     /// <summary>What the last save into the program's own file did, for the Engine's message line.</summary>
     public string LastSave { get; private set; } = "";
 
@@ -494,11 +497,11 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
             throw new EtabsException($"{name} was changed by someone else since the Engine read it (saved in {program}?), so it is not written over. Open it again, or Save As.");
         if (OpenIn(from.Path, own) is { } window)
             throw new EtabsException($"{name} is open in {window}, so the Engine does not write the file. Make the change in that window (CSI ProMax's tools there put it in through {program}'s own tables), or close the model there and save again.");
-        bool written; IReadOnlyList<string> edits, refused; StructuralModel? saved; IReadOnlyList<string>? dropped = null;
+        bool written; IReadOnlyList<string> edits, refused; StructuralModel? saved; IReadOnlyList<string>? dropped = null, held = null;
         try
         {
             if (sap) { var r = CsiProMax.ProgramFiles.SdbSave.Save(from.Path, ForSave, from.Path, blankShapes); (written, edits, refused, saved) = (r.Written, r.Edits, r.Refused, r.Saved); }
-            else { var r = CsiProMax.ProgramFiles.EdbSave.Save(from.Path, ForSave, from.Path, blankShapes); (written, edits, refused, saved) = (r.Written, r.Edits, r.Refused, r.Saved); dropped = r.Dropped; }
+            else { var r = CsiProMax.ProgramFiles.EdbSave.Save(from.Path, ForSave, from.Path, blankShapes); (written, edits, refused, saved) = (r.Written, r.Edits, r.Refused, r.Saved); dropped = r.Dropped; held = r.Held; }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException or InvalidOperationException or ArgumentException or KeyNotFoundException)
         { throw new EtabsException($"The model could not be saved into {name}: {ex.Message}."); }
@@ -508,8 +511,11 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
         // rebar on a SAFE model) left the file as it was and was said as "already holds the model": a silent drop
         // (0.4.115 SAFE every-option test on main, Ehab 2026-12-14). The model's own stamp says it changed since it was read;
         // a model shown in other units is left out, as its stamp then changes with every number.
+        // Rows of the program's own definition tables that say only what the file's records hold (a load case's form rows
+        // equal to the case define_load_case wrote: every-command run on 00-base, 2026-12-17) are named as held, not refused.
+        var rowsHeld = false;
         if (!written && refused.Count == 0 && SavedUnits is null && UnwrittenChange(from.Stamp, ModelFile.Stamp(Model)))
-            throw new EtabsException($"Not saved into {name}: the model changed since {name} was read, but the change is not one the Engine writes into {program}'s own file yet, so nothing was written.");
+            if (held is { Count: > 0 }) rowsHeld = true; else throw new EtabsException($"Not saved into {name}: the model changed since {name} was read, but the change is not one the Engine writes into {program}'s own file yet, so nothing was written (no line of its text and no row of its definition tables differs from {name}: the change is in what {program}'s file has no place for, such as a work plane).");
         // What the program adds of itself with a change is the model's from now on (the load case of a new load pattern, a
         // gravity pattern in the P-Delta set: the read-back differs from the model only by those, so the file's cases
         // and its text kept word for word are taken as they are).
@@ -593,7 +599,9 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
         Unsaved = false; Revision++;
         var changes = edits.Count(e => !e.StartsWith("results cleared", StringComparison.Ordinal));
         var cleared = changes < edits.Count ? ", and its analysis results cleared as " + program + " does when a model is unlocked" : "";
-        return LastSave = written ? $"Saved {changes} change(s) into {name}{cleared}" : $"{name} already holds the model; nothing to save";
+        return LastSave = written ? $"Saved {changes} change(s) into {name}{cleared}"
+            : rowsHeld ? $"{name} already holds the model: the rows of {string.Join("; ", held!.Take(6))}{(held!.Count > 6 ? $" and {held.Count - 6} more" : "")} {HeldSaid}, and the file read back is the model; nothing to save"
+            : $"{name} already holds the model; nothing to save";
     }
 
     /// <summary>The file the model saves to: its program's own file (.EDB, .SDB, .FDB) when it was opened from or saved as

@@ -462,7 +462,8 @@ static class EdbSaveTests
                     try
                     {
                         var said = engine.SaveIntoOpenedFile();
-                        var wrote = !(said is not null && said.Contains("already holds"));
+                        // Rows the file already holds as its own records (a load case's form rows equal to its case) are its: no drop (2026-12-17).
+                        var wrote = !(said is not null && said.Contains("already holds") && !said.Contains(CsiProMax.Assistant.Etabs.OfflineEtabs.HeldSaid));
                         var (outcome, detail) = SaveRow(now != was, wrote, now == fileText, unsaved, said, Changed(was, now));
                         Row(name, outcome, $"{detail} ({watch.Elapsed.TotalSeconds:0.0} s)");
                         if (wrote) { fileText = Text(); unsaved.Clear(); }
