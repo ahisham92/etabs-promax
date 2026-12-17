@@ -1307,6 +1307,8 @@ foreach (var (name, body) in EdbFormRowsTests.All()) Test(name, body);
 foreach (var (name, body) in EdbSaveObjects2Tests.All()) Test(name, body);
 foreach (var (name, body) in EdbSaveSteelLoadsTests.All()) Test(name, body);
 foreach (var (name, body) in EdbSaveReverseTests.All()) Test(name, body);
+foreach (var (name, body) in EdbReversePointLoadTests.All()) Test(name, body);
+foreach (var (name, body) in EdbLlrfAsce705Tests.All()) Test(name, body);
 foreach (var (name, body) in EdbWallReverseTests.All()) Test(name, body);
 foreach (var (name, body) in EdbSaveNonprismaticTests.All()) Test(name, body);
 foreach (var (name, body) in EdbSaveSdCopyTests.All()) Test(name, body);

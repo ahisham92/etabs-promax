@@ -18,7 +18,8 @@ public sealed partial class EdbEdits
     /// <summary>The Code method's code numbers the saves show (field 2).</summary>
     public static readonly IReadOnlyDictionary<string, int> LlrfCodeNumbers = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
     {
-        ["ASCE7-10"] = 3, ["Eurocode 1991:2002"] = 6, ["UBC97"] = 12,
+        // ASCE7-05 2: W07 of FINALSAVES2 (ETABS Plus 23.2, 2026-12-17), the code's field 0 -> 2 with field 10 at 1.
+        ["ASCE7-05"] = 2, ["ASCE7-10"] = 3, ["Eurocode 1991:2002"] = 6, ["UBC97"] = 12,
     };
 
     /// <summary>One method of the form with its values, in the model's length unit.</summary>
@@ -33,7 +34,8 @@ public sealed partial class EdbEdits
         if (s.Method is < 0 or > 4) throw Refused($"live load reduction method {s.Method}");
         f[1].Number = s.Method;
         // Application to Columns: field 10, 1 for "Apply to All Forces/Components" (F1, ETABS 23.2 Ultimate 2026-12-14:
-        // ASCE7-10 code with All Forces, 1; E1-E5 Axial Load Only, 0). Shown with a code only; the others' is not seen.
+        // ASCE7-10 code with All Forces, 1; E1-E5 Axial Load Only, 0; W07 of FINALSAVES2 the same with ASCE7-05). Shown
+        // with a code only; the others' is not seen.
         if (s.AllForces && s.Method is not (1 or 2 or 3)) throw Refused($"live load reduction method {s.Method} applied to all column forces; the saves show it with a code");
         f[10].Number = s.AllForces ? 1 : 0;
         // A new model's code is 0 until the form's OK, which puts the program's default there (00-base 0, E1 3).
