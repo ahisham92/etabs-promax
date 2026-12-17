@@ -11600,7 +11600,8 @@ async function modelAct(a) {
   if (a.startsWith("etc:") && typeof etcAct !== "function") return hmSay("Steel Connection Design and the design target forms come with their own update.", true);
   if (a.startsWith("ld:")) return hmObjectLoad(a.slice(3));
   if (a.startsWith("etf:")) return etfAct(a.slice(4));
-  if (a.startsWith("sapf:")) return sapFileAct(a.slice(5)).catch(e => hmSay(String(e && e.message || e), true));
+  // Not awaited, as etfAct: a form waiting for its answer (a file chooser, the save box) does not hold the menu up.
+  if (a.startsWith("sapf:")) { sapFileAct(a.slice(5)).catch(e => hmSay(String(e && e.message || e), true)); return; }
   if (a.startsWith("spr:")) return hmSprings(a.slice(4));
   if (a.startsWith("sapa:")) return hmSapAssign(a.slice(5));
   if (a.startsWith("sapSnap:")) return sapSnap(a.slice(8));
