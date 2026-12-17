@@ -22,7 +22,9 @@ public static class SapFieldSteps
         ("CPM-RS-ASCE716", "spectrum", "Function - Response Spectrum - ASCE 7-16", new() { ["Ss"] = "2.29", ["S1"] = "0.869", ["TL"] = "8", ["SiteClass"] = "B", ["Fa"] = "0.9", ["Fv"] = "0.8", ["SDS"] = "1.374", ["SD1"] = "0.4635" }, [[0, 0.5496], [0.0675, 1.374], [0.3373, 1.374], [1, 0.4635], [8, 0.0579]]),
         ("CPM-RS-EC8", "spectrum", "Function - Response Spectrum - EuroCode8 2004", new() { ["Country"] = "CEN Default", ["Direction"] = "Horizontal", ["Ag"] = "0.4", ["SpecType"] = "1", ["GroundType"] = "B", ["SoilFact"] = "1.2", ["Tb"] = "0.15", ["Tc"] = "0.5", ["Td"] = "2", ["LBFact"] = "0.2", ["BehaveFact"] = "2" }, [[0, 0.32], [0.15, 0.6], [0.5, 0.6], [2, 0.15], [4, 0.08]]),
         ("CPM-RS-UBC97", "spectrum", "Function - Response Spectrum - UBC97", new() { ["Ca"] = "0.36", ["Cv"] = "0.54" }, [[0, 0.36], [0.12, 0.9], [0.6, 0.9], [1, 0.54], [4, 0.135]]),
-        ("CPM-TH-SINE", "history", "Function - Time History - Sine", new() { ["Period"] = "1", ["StepsPerCyc"] = "4", ["NumCycles"] = "2", ["Amplitude"] = "1" }, [[0, 0], [0.25, 1], [0.5, 0], [0.75, -1], [1, 0], [1.25, 1], [1.5, 0], [1.75, -1], [2, 0]]),
+        // 16 steps a cycle: SAP2000 24 skipped the Sine of 4 ("StepsPerCyc cannot be less than 8; record skipped", its import
+        // log in Ehab's field test, issue #802, 2026-12-15), so the read-back found no Sine; ETABS 23.2 says the same.
+        ("CPM-TH-SINE", "history", "Function - Time History - Sine", new() { ["Period"] = "1", ["StepsPerCyc"] = "16", ["NumCycles"] = "2", ["Amplitude"] = "1" }, EtabsFunctionRoundTrip.SinePoints(1, 16, 2, 1)),
         ("CPM-TH-RAMP", "history", "Function - Time History - Ramp", new() { ["RampTime"] = "1", ["Amplitude"] = "1", ["MaxTime"] = "20" }, [[0, 0], [1, 1], [20, 1]]),
         ("CPM-PSD", "psd", "Function - Power Spectral Density - User", new(), [[1, 0.1], [10, 0.2], [20, 0.05]]),
         ("CPM-SS", "steady", "Function - Steady State - User", new(), [[0.5, 1], [5, 1], [10, 0.5]]),

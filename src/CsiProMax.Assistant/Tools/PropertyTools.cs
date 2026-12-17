@@ -271,7 +271,7 @@ public static class PropertyTools
             """{"type":"object","required":["what","path","section"],"properties":{"what":{"type":"string","enum":["points","lines"]},"points":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"lines":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"path":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"section":{"type":"string"}}}""",
             Ask.Changes, ExtrudeAlongPath, a => $"Extrude {a.Text("what")} along a path"),
         new("switch_solid_faces",
-            "SAP2000's Assign > Solid > Switch Faces (Modify Solid Faces): the solids' corners renumbered so face and with (1 to 6) change places; move (default true) moves the face assignments (surface springs) with their face.",
+            "SAP2000's Assign > Solid > Switch Faces (Modify Solid Faces): two faces (1 to 6) of the solids switched as SAP2000 26.3 does it (its corner order for each pair, P24); move (default true) keeps the surface springs' face numbers, false leaves them on the same corners under the face number those corners now make.",
             """{"type":"object","required":["objects","face","with"],"properties":{"objects":{"type":"array","items":{"type":"string"}},"face":{"type":"integer"},"with":{"type":"integer"},"move":{"type":"boolean"}}}""",
             Ask.Changes, SwitchSolidFaces, a => "Switch solid faces"),
         new("assign_joint_data",

@@ -42,6 +42,10 @@ public static class SapFoundationsRoundTrip
         try
         {
             int frames = sap.Frames().Count, areas = sap.Areas().Count, before = areas;
+            // The areas with springs before the footings: the Assign > Area spring form's area (Face Bottom, SAP2000's own word
+            // since Ehab's SAP2000 24 field test, issue 802) is one of them and is not a footing shell.
+            var own = (CsiTableText.Parse(File.ReadAllText(s2k)).TryGetValue("AREA SPRING ASSIGNMENTS", out var sprung) ? sprung : [])
+                .Select(r => r.GetValueOrDefault("Area")).OfType<string>().ToHashSet(StringComparer.Ordinal);
             ctx.Tool("sap_foundation_properties", new JsonObject { ["set"] = new JsonObject { ["name"] = Footing, ["type"] = "Isolated Footing", ["lx"] = 2, ["ly"] = 2, ["t"] = 0.6, ["mesh_size"] = 1 } }.ToJsonString(),
                 a => FieldContext.Expect((a["properties"] as JsonArray)?.Any(p => p?["Name"]?.GetValue<string>() == Footing && p["Lx"]?.GetValue<string>() == "2") == true, a.ToJsonString()),
                 "tool sap_foundation_properties, SAP2000's Define > Foundation Properties: an isolated footing 2 x 2, 0.6 thick");
@@ -76,8 +80,8 @@ public static class SapFoundationsRoundTrip
                 FieldContext.Expect(spiders == 12, $"12 spider frames (4 for the footing, 8 for the strip's 2 points) were drawn; the file has {spiders}");
                 var links = Rows("LINK PROPERTY ASSIGNMENTS").Count(r => r.GetValueOrDefault("LinkProp") == "FFIX-1");
                 FieldContext.Expect(links == 3, $"3 FFIX-1 links (the footing and the strip's 2 points) were drawn; the file has {links}");
-                // Every footing shell has a compression-only spring on its bottom face (the model's own areas have none).
-                var bottoms = Rows("AREA SPRING ASSIGNMENTS").Where(r => r.GetValueOrDefault("Face") == "Bottom" && r.GetValueOrDefault("SimpleType") == "Compression Only").Select(r => r.GetValueOrDefault("Area")).ToHashSet(StringComparer.Ordinal);
+                // Every footing shell has a compression-only spring on its bottom face (the model's own areas are left out).
+                var bottoms = Rows("AREA SPRING ASSIGNMENTS").Where(r => r.GetValueOrDefault("Face") == "Bottom" && r.GetValueOrDefault("SimpleType") == "Compression Only").Select(r => r.GetValueOrDefault("Area")).Where(a => a is not null && !own.Contains(a)).ToHashSet(StringComparer.Ordinal);
                 FieldContext.Expect(bottoms.Count == footingShells, $"each of the {footingShells} footing shells has a compression-only spring on its bottom face; {bottoms.Count} have");
                 return $"{footingShells} shells with springs, {spiders} spider frames, {links} FFIX-1 links";
             });
