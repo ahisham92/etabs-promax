@@ -1377,6 +1377,7 @@ foreach (var (name, body) in SdbP18Tests.All()) Test(name, body);
 foreach (var (name, body) in SdbP17Tests.All()) Test(name, body);
 foreach (var (name, body) in SdbP22FoundationTests.All()) Test(name, body);
 foreach (var (name, body) in SdbP23Tests.All()) Test(name, body);
+foreach (var (name, body) in SdbP24SolidTests.All()) Test(name, body);
 foreach (var (name, body) in SdbP22CableTests.All()) Test(name, body);
 foreach (var (name, body) in SdbP15fCaseTests.All()) Test(name, body);
 foreach (var (name, body) in SdbP16aCaseTests.All()) Test(name, body);
