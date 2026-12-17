@@ -463,12 +463,14 @@ static class SapOtherObjectsTests
             var c = area.Corners;
             bool Near(double[] p, double x, double y, double z) => Math.Abs(p[0] - x) < 1e-9 && Math.Abs(p[1] - y) < 1e-9 && Math.Abs(p[2] - z) < 1e-9;
             var s1 = solids[0].Points;
-            Check(Near(s1[0], c[0].X, c[0].Y, c[0].Z) && Near(s1[1], c[1].X, c[1].Y, c[1].Z) && Near(s1[2], c[3].X, c[3].Y, c[3].Z) && Near(s1[3], c[2].X, c[2].Y, c[2].Z), "corners 1 2 3 4 are the area's 1 2 4 3");
-            Check(Near(s1[4], c[0].X, c[0].Y, c[0].Z - 0.5) && Near(solids[1].Points[7], c[2].X, c[2].Y, c[2].Z - 1), "corners 5-8 moved by dz, the second solid on from the first");
+            // Extruded down, the moved face comes first so the solid's volume is above 0 (SAP2000 24 refused it the other way
+            // round, Ehab's field test, issue 802, 2026-12-15); within each face the corners are the area's 1 2 4 3.
+            Check(Near(s1[4], c[0].X, c[0].Y, c[0].Z) && Near(s1[5], c[1].X, c[1].Y, c[1].Z) && Near(s1[6], c[3].X, c[3].Y, c[3].Z) && Near(s1[7], c[2].X, c[2].Y, c[2].Z), "corners 5 6 7 8 are the area's 1 2 4 3");
+            Check(Near(s1[0], c[0].X, c[0].Y, c[0].Z - 0.5) && Near(solids[1].Points[3], c[2].X, c[2].Y, c[2].Z - 1), "corners 1-4 moved by dz, the second solid on from the first");
             var text = S2kWriter.Write(link.Model).Text;
             var conn = Rows(text, "CONNECTIVITY - SOLID");
             var areaJoints = Rows(text, "CONNECTIVITY - AREA").SelectMany(x => x.Where(kv => kv.Key.StartsWith("Joint")).Select(kv => kv.Value)).ToHashSet();
-            Check(conn.Count == 2 && areaJoints.Contains(conn[0]["Joint1"]) && conn[0]["Joint5"] == conn[1]["Joint1"], "the solids sit on the area's joints and share their face");
+            Check(conn.Count == 2 && areaJoints.Contains(conn[0]["Joint5"]) && conn[0]["Joint1"] == conn[1]["Joint5"], "the solids sit on the area's joints and share their face");
             Check(SapOtherObjects.List(S2kReader.Read(text, "Again").Model).Count(o => o.Kind == "solid") == 2, "both came back");
 
             // Radial: a quarter turn in 3 steps about Z through the area's first corner; then Delete Source.
@@ -476,7 +478,8 @@ static class SapOtherObjectsTests
             Run(link, "extrude_areas_to_solids", new { areas = new[] { name }, mode = "radial", axis = "Z", cx = c[0].X - 10, cy = c[0].Y, cz = 0.0, angle = 30.0, number = 3, total_rise = 0.0, delete_source = true });
             var turned = SapOtherObjects.List(link.Model).Where(o => o.Kind == "solid").Skip(2).ToList();
             Check(turned.Count == 3, "three radial solids");
-            var last = turned[2].Points[4];
+            var lastSolid = turned[2].Points;
+            var last = Math.Abs(Math.Atan2(lastSolid[4][1] - c[0].Y, lastSolid[4][0] - (c[0].X - 10)) * 180 / Math.PI - 90) < Math.Abs(Math.Atan2(lastSolid[0][1] - c[0].Y, lastSolid[0][0] - (c[0].X - 10)) * 180 / Math.PI - 90) ? lastSolid[4] : lastSolid[0];
             var ang = Math.Atan2(last[1] - c[0].Y, last[0] - (c[0].X - 10)) * 180 / Math.PI;
             Check(Math.Abs(ang - 90) < 1e-6 && Math.Abs(Math.Sqrt(Math.Pow(last[0] - (c[0].X - 10), 2) + Math.Pow(last[1] - c[0].Y, 2)) - 10) < 1e-6, $"the last face is turned 90 degrees about the point (it is at {ang})");
             Check(Physical.Areas(link.Model).Count() == before - 1, "Delete Source took the area off");
@@ -572,6 +575,33 @@ static class SapOtherObjectsTests
             Check(SapOtherObjects.ReferenceLines(S2kReader.Read(text, "Again").Model).Single().Plan.Count == 3, "the line came back from the .s2k");
             Run(link, "general_reference_line", new { name = "GRL1", delete = true });
             Check(Rows(S2kWriter.Write(link.Model).Text, "GENERAL REFERENCE LINE 02 - PLAN POINTS").Count == 0, "delete takes it off");
+        });
+
+        // Ehab's SAP2000 24 field test (issue 802, 2026-12-15): solid 2, extruded 0.3 down from a floor, was written with
+        // the floor's face first; SAP2000 24 refused it as an invalid solid and lost joints D3 and D8 with all on them.
+        yield return ("sap2000 solids: every extruded or filled solid has its corners turned so its volume is above 0 (SAP2000 24 refused one extruded down)", () =>
+        {
+            double Volume(double[][] s)
+            {
+                double[] D(int i) => [s[i][0] - s[0][0], s[i][1] - s[0][1], s[i][2] - s[0][2]];
+                double[] a = D(1), b = D(2), c = D(4);
+                return a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0]);
+            }
+            double[][] floor = [[0, 0, 3.2], [6, 0, 3.2], [6, 5, 3.2], [0, 5, 3.2]];
+            var down = SapOtherObjects.ExtrudeLinear(floor, 0, 0, -0.3, 1).Single();
+            Check(Volume(down) > 0, "extruded down: volume above 0");
+            Check(down.Take(4).All(p => Math.Abs(p[2] - 2.9) < 1e-9) && down.Skip(4).All(p => Math.Abs(p[2] - 3.2) < 1e-9), "the lower face first, then the floor's face, as SAP2000 26.3's Convert Areas To Solids gave them");
+            var up = SapOtherObjects.ExtrudeLinear(floor, 0, 0, 0.3, 2);
+            Check(up.All(x => Volume(x) > 0) && Math.Abs(up[0][0][2] - 3.2) < 1e-9 && Math.Abs(up[1][4][2] - 3.8) < 1e-9, "extruded up: unchanged, the floor's face first");
+            double[][] clockwise = [[0, 0, 0], [0, 5, 0], [6, 5, 0], [6, 0, 0]];
+            Check(SapOtherObjects.ExtrudeLinear(clockwise, 0, 0, 1, 1).All(x => Volume(x) > 0), "a floor whose corners go clockwise: still above 0");
+            double[][] wall = [[1, 0, 0], [3, 0, 0], [3, 0, 2], [1, 0, 2]];
+            Check(SapOtherObjects.ExtrudeRadial(wall, "Z", 0, 0, 0, -10, 3, 0).All(x => Volume(x) > 0) && SapOtherObjects.ExtrudeRadial(wall, "Z", 0, 0, 0, 10, 3, 0).All(x => Volume(x) > 0), "radial, either way round");
+            double[][] A = [[0, 0, 3], [4, 0, 3], [4, 4, 3], [0, 4, 3]], B = [[0, 0, 4], [4, 0, 4], [4, 4, 4], [0, 4, 4]];
+            Check(SapOtherObjects.BetweenAreas(B, A, 2, 2, 2).All(x => Volume(x) > 0) && SapOtherObjects.BetweenAreas(A, B, 2, 2, 2).All(x => Volume(x) > 0), "between areas, from the upper one or the lower one");
+            Check(SapOtherObjects.BetweenAreas(A, B, 2, 2, 2)[0][4][2] == 3.5, "SAP2000 26.3's own order between areas is kept");
+            var flipped = SapOtherObjects.RightHanded([.. down.Skip(4), .. down.Take(4)]);
+            Check(flipped.Zip(down).All(p => p.First.SequenceEqual(p.Second)), "a solid given with its faces the wrong way round is turned");
         });
 
         // SAP2000 every-command test on P01 and D19011 (2026-12-14): define_tendon_section, save into the .SDB, then
