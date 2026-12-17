@@ -897,7 +897,11 @@ public static partial class EdbSave
         + @"|^delete grid line |^rename grid system |^grid system .+: bubble size |^story .+: colour "
         // A story's height and the base's elevation: joints, frames and areas move in the leading fields SAFE's frame (14)
         // and shell (28) records keep where ETABS's do (EdbEdits.cs, from the SAFE thread's fork, Ahmed 2026-12-17).
-        + @"|^story [^:]+ height |^base .+ elevation ",
+        + @"|^story [^:]+ height |^base .+ elevation "
+        // A material's modal damping and notes: SAFE 20.1's own MaterialProperty@3 holds the same Damping record
+        // (MaterialDamping@1, ModalRatio) and Notes text ETABS's does (RC-PN, every material at 0 and ""; SAFE command test
+        // on Ehab's RC-PN, Ahmed 2026-12-17).
+        + @"|^material .+: modal damping |^material .+: notes """,
         System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     static List<(string What, Action<EdbEdits> Step)> Plan(StructuralModel was, StructuralModel now, EdbModel.ObjectNames names, List<string> refused, List<string> edits, Dictionary<string, string> autos, Func<string, bool> outlined)
