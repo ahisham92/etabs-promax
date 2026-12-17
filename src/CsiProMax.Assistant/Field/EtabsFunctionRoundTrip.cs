@@ -24,7 +24,7 @@ public static class EtabsFunctionRoundTrip
 
     /// <summary>A sine's points, a step at a time. ETABS 23.2 takes 8 steps per cycle at least ("Value cannot be less than
     /// 8", request 10 on the run copy, 2026-12-05), so the form's sine has 16.</summary>
-    static double[][] SinePoints(double period, int steps, int cycles, double amplitude) =>
+    internal static double[][] SinePoints(double period, int steps, int cycles, double amplitude) =>
         Enumerable.Range(0, steps * cycles + 1).Select(i => new[] { i * period / steps, Math.Round(amplitude * Math.Sin(2 * Math.PI * i / steps), 12) }).ToArray();
 
     /// <summary>In the Modeler's part: the functions, written into the model the programs open.</summary>
