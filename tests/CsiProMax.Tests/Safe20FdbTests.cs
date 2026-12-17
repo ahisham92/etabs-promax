@@ -63,6 +63,8 @@ static class Safe20FdbTests
                 // and safe20-edits4/12 rerun: a column's top moved in plan, which SAFE makes a brace.
                 "move column C8 top at Story1 to 870 870 as point 114, now brace D1" })
                 Check(EdbSave.Safe20Writes(step), $"{step} is refused on SAFE 20.1");
+            // A beam's end moved to a new plan point under its own label (align_joints, reshape_object, Ahmed 2026-12-17).
+            Check(EdbSave.Safe20Derived("move point 102 to 346 0.5 as 103, beam B1 keeps its label"), "a beam end moved under its label is refused on SAFE 20.1");
             // SAFE 23's list is as PR 619 left it.
             Check(EdbSave.SafeWrites("add point spring PS1") && EdbSave.SafeWrites("add area spring AS1"), "SAFE 23's proven steps changed");
         });

@@ -83,7 +83,7 @@ static class SafeEveryOptionTests
         ("define_group", "define_group", """define_group|{"name":"CPM-G1"}"""),
         ("define_group rename", "define_group", """define_group|{"name":"CPM-G2"};;SAVE;;define_group|{"name":"CPM-G3","was":"CPM-G2"}"""),
         ("define_group delete", "define_group", """define_group|{"name":"CPM-G4"};;SAVE;;define_group|{"name":"CPM-G4","delete":true}"""),
-        ("define_diaphragm", "define_diaphragm", """define_diaphragm|{"name":"CPM-D1","semi_rigid":false}"""),
+        // No define_diaphragm or assign_diaphragm_data case: SAFE has no diaphragms, so both are hidden on a SAFE model (Ahmed 2026-12-17).
         ("define_section_cut", "define_section_cut", """define_group|{"name":"CPM-SCG"};;assign_group_data|{"group":"CPM-SCG","objects":["{FLOOR}"]};;SAVE;;define_section_cut|{"name":"CPM-SC1","group":"CPM-SCG"}"""),
         // No define_function case: SAFE has no functions, so the command is hidden on a SAFE model (ToolPrograms, Ahmed 2026-12-17).
         ("define_link", "define_link", """define_link|{"name":"CPM-L1","type":"Linear","dofs":{"U1":{"stiffness":{K}}}}"""),
@@ -178,7 +178,6 @@ static class SafeEveryOptionTests
         ("assign_group_data", "assign_group_data", """define_group|{"name":"CPM-G5"};;SAVE;;assign_group_data|{"group":"CPM-G5","objects":["{BEAM}","{FLOOR}"]}"""),
         ("assign_group_data joints", "assign_group_data", """define_group|{"name":"CPM-G6"};;SAVE;;assign_group_data|{"group":"CPM-G6","objects":["{JOINT}"],"joints":true}"""),
         ("assign_group_data remove", "assign_group_data", """define_group|{"name":"CPM-G7"};;assign_group_data|{"group":"CPM-G7","objects":["{BEAM}","{BEAM2}"]};;SAVE;;assign_group_data|{"group":"CPM-G7","objects":["{BEAM}"],"remove":true}"""),
-        ("assign_diaphragm_data", "assign_diaphragm_data", """define_diaphragm|{"name":"CPM-D2","semi_rigid":false};;SAVE;;assign_diaphragm_data|{"objects":["{FLOOR}"],"diaphragm":"CPM-D2"}"""),
         ("assign_shell_load_set", "assign_shell_load_set", """assign_shell_load_set|{"objects":["{FLOOR}"],"set":"CPM-SET"}"""),
         ("set_loads frame", "set_loads", """set_loads|{"frames":["{BEAM}"],"pattern":"{PATTERN}","value":{LINELOAD},"add":true}"""),
         ("set_loads area", "set_loads", """set_loads|{"areas":["{FLOOR}"],"pattern":"{PATTERN}","value":{AREALOAD},"add":true}"""),
