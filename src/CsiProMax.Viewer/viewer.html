@@ -7270,6 +7270,7 @@ function modelerMenus(m) {
   if (etnOn()) m.Detailing = etqDetailingMenu();
   if (etnOn()) m.Select = etsSelectMenu();
   if (etnOn()) m.View = etvViewMenu();
+  if (program === "sap2000") m.View = sapViewMenu();
   if (etnOn()) m.Edit = eteEditMenu();
   // ETABS 23.2's own Assign menu, item for item (hmEtabsAssignMenu); SAP2000's and SAFE's below.
   if (program === "etabs") m.Assign = hmEtabsAssignMenu(); else
@@ -10451,6 +10452,130 @@ function etvViewMenu() {
     ["Refresh Window", "m:etv:refreshW", "Shift+Ctrl+W"], ["Refresh View", "m:etv:refreshV", "Shift+Ctrl+V"], 0,
     ["Show Rendered View (Ray Tracing)", "m:etv:render", "", true], ["DirectX View Settings", "m:etv:dx"]];
 }
+// ---- SAP2000 26.3's View menu, item for item (pictured 2026-12-17: field/reference-forms/sap2000/View/View menu.jpg):
+// Set 3D View (Ctrl+Shift+F3), Set 2D View (Ctrl+Shift+F2); Set Limits, Set Display Options (Ctrl+W); Rubber Band Zoom
+// (F2), Restore Full View (F3), Previous Zoom, Zoom In One Step (Shift+F2), Zoom Out One Step (Shift+F3); Pan (Shift+F4),
+// Walk; Measure; Show Grid (Ctrl+D), Show Axes (ticks); Show Selection Only (Ctrl+Shift+J), Invert View Selection,
+// Remove Selection From View, Restore Previous Selection To View, Show All (Ctrl+Shift+A); Refresh Window
+// (Ctrl+Shift+W), Refresh View (Ctrl+Shift+V), DirectX View Settings. ETABS's plan, elevation and building-limit items
+// are not in it. Set Limits and the Measure submenu are not pictured open: Set Limits says so by name, Measure keeps the
+// Engine's three measures. ----
+function sapViewMenu() {
+  const anySel = sel.size || selJ.size, anyHidden = hidden.objs.size || hidden.kind.size || hidden.section.size;
+  return [["Set 3D View...", "m:sapV:3d", "Ctrl+Shift+F3"], ["Set 2D View...", "m:sapV:2d", "Ctrl+Shift+F2"], 0,
+    ["Set Limits...", "m:sapV:limits"], ["Set Display Options...", "dlg:display", "Ctrl+W"], 0,
+    ["Rubber Band Zoom", "t:zoom", "F2"], ["Restore Full View", "fitActive", "F3"], ["Previous Zoom", "zprev"], ["Zoom In One Step", "zin", "Shift+F2"], ["Zoom Out One Step", "zout", "Shift+F3"], 0,
+    ["Pan", "t:pan", "Shift+F4"], ["Walk", "t:walk"], 0,
+    ["Measure", [["Measure Line", "t:measure:line"], ["Measure Angle", "t:measure:angle"], ["Measure Area", "t:measure:area"]]], 0,
+    ["Show Grid", "o:grid", "Ctrl+D"], ["Show Axes", "o:axes"], 0,
+    ["Show Selection Only", "m:etv:only", "Ctrl+Shift+J", !anySel], ["Invert View Selection", "m:etv:invert", "", !anyHidden], ["Remove Selection From View", "m:etv:hide", "", !sel.size],
+    ["Restore Previous Selection To View", "m:etv:restore", "", !etv.lastHidden.length], ["Show All", "showAll", "Ctrl+Shift+A", !anyHidden], 0,
+    ["Refresh Window", "m:etv:refreshW", "Ctrl+Shift+W"], ["Refresh View", "m:etv:refreshV", "Ctrl+Shift+V"], ["DirectX View Settings", "m:etv:dx"]];
+}
+function sapViewAct(a) {
+  if (a === "3d") return sapView3d();
+  if (a === "2d") return sapView2d();
+  return hmSay(`View > ${({limits: "Set Limits..."})[a] || a}: SAP2000's form for it is not pictured yet, so the Engine has none.`, true);
+}
+// Set 3D View (pictured 2026-12-17, View/Set 3D View.jpg): the view box and axes, View Direction Angle Plan, Elevation and
+// Aperture in degrees with spinners (225, 35, 60 on SAP2000's 3-D window), Fast View 3-d, xy, xz, yz, Reset Form to
+// Default Values, Reset Form to Current Window Settings; OK, Close, Apply.
+const sapView3dDefault = [225, 35, 60];
+function sapView3d() {
+  const p = panes[active]; if (!p) return;
+  const deg = r => Math.round(r * 1800 / Math.PI) / 10, cur = () => p.mode === "3d" ? [((deg(p.cam.yaw) + 180) % 360 + 360) % 360, Math.round(deg(p.cam.pitch)), p.cam.ap ?? 60] : sapView3dDefault.slice();
+  const [pl0, el0, ap0] = cur();
+  const d = dialog("Set 3D View", `<div style="display:flex;gap:16px;align-items:center;margin-bottom:8px"><canvas id="s3Box" width="140" height="140" style="border:1px solid var(--line);background:#fff"></canvas><canvas id="s3Ax" width="56" height="56" style="border:1px solid var(--line);background:#fff"></canvas></div>
+    <div style="display:flex;gap:8px"><fieldset style="flex:1"><legend>View Direction Angle</legend><div style="display:grid;grid-template-columns:70px auto 30px;gap:6px;align-items:center"><span>Plan</span>${etvSpin("s3P", pl0, 5)}<span>deg</span><span>Elevation</span>${etvSpin("s3E", el0, 5)}<span>deg</span><span>Aperture</span>${etvSpin("s3A", ap0, 5)}<span>deg</span></div></fieldset>
+    <fieldset><legend>Fast View</legend><div style="display:grid;grid-template-columns:auto auto;gap:4px"><button type="button" data-fv="3d">3-d</button><button type="button" data-fv="xy">xy</button><button type="button" data-fv="xz">xz</button><button type="button" data-fv="yz">yz</button></div></fieldset></div>
+    <div style="display:flex;flex-direction:column;align-items:center;gap:4px;margin-top:8px"><button type="button" id="s3D" style="min-width:220px">Reset Form to Default Values</button><button type="button" id="s3C" style="min-width:220px">Reset Form to Current Window Settings</button></div>`,
+    [["OK", d => apply(d)], ["Close"], ["Apply", d => { apply(d); return false; }, true]], {width: 330});
+  const set = (a, b, c) => { q(d, "#s3P").value = a; q(d, "#s3E").value = b; if (c !== undefined) q(d, "#s3A").value = c; paint(); };
+  const paint = () => {
+    const c = q(d, "#s3Ax"), g = c.getContext("2d"), pl = (+q(d, "#s3P").value || 0) * Math.PI / 180, el = (+q(d, "#s3E").value || 0) * Math.PI / 180;
+    const {right, up} = camAxes({yaw: pl - Math.PI, pitch: Math.min(el, Math.PI / 2 - 1e-4)});
+    g.clearRect(0, 0, c.width, c.height); g.font = "9px Segoe UI"; g.lineWidth = 1; g.strokeStyle = g.fillStyle = "#3040d0";
+    for (const [n, v] of [["X", [1, 0, 0]], ["Y", [0, 1, 0]], ["Z", [0, 0, 1]]]) { const x = dot(v, right), y = dot(v, up); if (Math.hypot(x, y) < 0.05) continue; g.beginPath(); g.moveTo(28, 32); g.lineTo(28 + x * 16, 32 - y * 16); g.stroke(); g.fillText(n, 29 + x * 21, 35 - y * 21); }
+    // The box: its top grey, its two faces in yellow and cyan, turned with the plan and elevation angles.
+    const b = q(d, "#s3Box").getContext("2d"), P3 = v => [70 + dot(v, right) * 40, 70 - dot(v, up) * 40];
+    b.clearRect(0, 0, 140, 140);
+    const faces = [[[1, -1, -1], [1, 1, -1], [1, 1, 1], [1, -1, 1], "#00e0f0", [1, 0, 0]], [[-1, 1, -1], [1, 1, -1], [1, 1, 1], [-1, 1, 1], "#f0f000", [0, 1, 0]], [[-1, -1, -1], [1, -1, -1], [1, -1, 1], [-1, -1, 1], "#f0f000", [0, -1, 0]], [[-1, -1, -1], [-1, 1, -1], [-1, 1, 1], [-1, -1, 1], "#00e0f0", [-1, 0, 0]], [[-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1], "#c8c8c8", [0, 0, 1]]];
+    const eye = cross(right, up);
+    for (const f of faces) { if (dot(f[5], eye) <= 0) continue; b.fillStyle = f[4]; b.strokeStyle = "#333"; b.beginPath(); f.slice(0, 4).forEach((v, i) => { const [x, y] = P3([v[0] * 0.9, v[1] * 0.9, v[2] * 1.2]); i ? b.lineTo(x, y) : b.moveTo(x, y); }); b.closePath(); b.fill(); b.stroke(); }
+  };
+  etvSpinWire(d, paint); d.querySelectorAll("#s3P,#s3E").forEach(i => i.oninput = paint);
+  const fast = {"3d": sapView3dDefault.slice(0, 2), xy: [270, 90], xz: [270, 0], yz: [0, 0]};
+  d.querySelectorAll("[data-fv]").forEach(b => b.onclick = () => set(...fast[b.dataset.fv]));
+  q(d, "#s3D").onclick = () => set(...sapView3dDefault); q(d, "#s3C").onclick = () => set(...cur());
+  paint();
+  function apply(d) {
+    const pl = fnum(d, "#s3P"), el = fnum(d, "#s3E"), a = fnum(d, "#s3A");
+    if (![pl, el, a].every(isFinite)) { formError(d, "Enter numbers for Plan, Elevation and Aperture."); return false; }
+    if (a < 0 || a >= 180) { formError(d, "Aperture must be from 0 to less than 180 degrees."); return false; }
+    if (p.mode !== "3d") setMode(p, "3d");
+    go(p, fitCam(p, {...p.cam, yaw: (pl - 180) * Math.PI / 180, pitch: Math.max(-89.9, Math.min(89.99, el)) * Math.PI / 180, persp: a > 0, ap: a, fov: a > 0 ? a * Math.PI / 180 : p.cam.fov})); syncTools();
+  }
+}
+// Set 2D View (pictured 2026-12-17, View/Set 2D View 1-3): the model's joints seen on the plane with a red line at the
+// value (a click on a point sets it), Plane Y-Z (X =), X-Z (Y =), X-Y (Z =) with the model's length unit, View Direction
+// Front Face or Back Face, Large Model Plotted Points Control for this Form (Plotted Points Ratio 0 (Minimum:
+// Recommended)), Reset Form to Default Values, Reset Form to Current Window Settings; OK, Close, Apply. X-Y is a plan at
+// Z, Y-Z and X-Z an elevation at X or Y. The Engine draws the front face only: Back Face is refused by name.
+function sapView2d() {
+  const p = panes[active], U = esc(lu());
+  const now = () => {
+    if (p && p.mode === "elev" && p.line) return p.line.dir === "X" ? {pl: "yz", v: L(p.line.at)} : {pl: "xz", v: L(p.line.at)};
+    if (p && p.mode === "plan") { const z = elevationOf(p.story); return {pl: "xy", v: L(z ?? 0)}; }
+    return {pl: "xy", v: 0};
+  };
+  const c0 = now(), rb = (v, t) => `<label style="display:block;margin:3px 0"><input type="radio" name="s2P" value="${v}" ${c0.pl === v ? "checked" : ""}> ${t}</label>`;
+  const box = (k, t) => `<div style="display:grid;grid-template-columns:24px 110px 20px;gap:4px;align-items:center;margin:3px 0"><span>${t} =</span><input id="s2${k}" value="${c0.pl === {X: "yz", Y: "xz", Z: "xy"}[k] ? num(c0.v) : ""}"><span>${U}</span></div>`;
+  const d = dialog("Set 2D View", `<div style="text-align:center;color:var(--muted,#888);font-size:11px">Single click on point to set value; window area to zoom</div>
+    <canvas id="s2C" width="230" height="230" style="display:block;margin:2px auto 8px;border:1px solid #333;background:#fff;cursor:crosshair"></canvas>
+    <fieldset><legend>Plane</legend><div style="display:grid;grid-template-columns:1fr 160px">${`<div>${rb("yz", "Y-Z plane")}${rb("xz", "X-Z plane")}${rb("xy", "X-Y plane")}</div>`}<div>${box("X", "X")}${box("Y", "Y")}${box("Z", "Z")}</div></div></fieldset>
+    <fieldset><legend>View Direction</legend><label style="margin-right:60px"><input type="radio" name="s2F" value="front" checked> Front Face</label><label><input type="radio" name="s2F" value="back"> Back Face</label></fieldset>
+    <fieldset><legend>Large Model Plotted Points Control for this Form</legend><div class="row" style="margin:0"><span style="width:140px">Plotted Points Ratio</span><select id="s2R"><option>0 (Minimum:  Recommended)</option></select></div></fieldset>
+    <div style="display:flex;flex-direction:column;align-items:center;gap:4px;margin-top:8px"><button type="button" id="s2D" style="min-width:220px">Reset Form to Default Values</button><button type="button" id="s2W" style="min-width:220px">Reset Form to Current Window Settings</button></div>`,
+    [["OK", d => apply(d)], ["Close"], ["Apply", d => { apply(d); return false; }, true]], {width: 360});
+  const plane = () => q(d, "[name=s2P]:checked").value, key = () => ({yz: "X", xz: "Y", xy: "Z"})[plane()];
+  let map = null;
+  const paint = () => {
+    // As pictured: the plane seen edge-on, a red line where it cuts. X-Y plane: X across, Z up; X-Z and Y-Z planes: X
+    // across, Y up (the cut is across for X-Z, up and down for Y-Z).
+    const pl = plane(), ax = {yz: [0, 1], xz: [0, 1], xy: [0, 2]}[pl], pts = [...pointXyz.values()];
+    for (const k of ["X", "Y", "Z"]) { const i = q(d, "#s2" + k); i.disabled = k !== key(); if (i.disabled) i.value = ""; else if (i.value === "") i.value = "0"; }
+    const c = q(d, "#s2C"), g = c.getContext("2d"); g.clearRect(0, 0, c.width, c.height);
+    if (!pts.length) return;
+    const us = pts.map(t => t[ax[0]]), vs = pts.map(t => t[ax[1]]), u0 = Math.min(...us), u1 = Math.max(...us), v0 = Math.min(...vs), v1 = Math.max(...vs), k = 200 / Math.max(u1 - u0, v1 - v0, 1e-9);
+    map = {ax, u0, v0, k, pts};
+    const X = u => 15 + (u - u0) * k, Y = v => 215 - (v - v0) * k;
+    g.fillStyle = "#999"; for (const t of pts) { g.beginPath(); g.arc(X(t[ax[0]]), Y(t[ax[1]]), 1.4, 0, 7); g.fill(); }
+    const val = etvM(fnum(d, "#s2" + key()));
+    if (isFinite(val)) { g.strokeStyle = "#e00"; g.beginPath(); if (pl === "yz") { g.moveTo(X(val), 5); g.lineTo(X(val), 225); } else { g.moveTo(5, Y(val)); g.lineTo(225, Y(val)); } g.stroke(); }
+    g.strokeStyle = g.fillStyle = "#1030e0"; g.lineWidth = 1.5; g.font = "bold 11px Segoe UI";
+    const ox = X(Math.max(u0, Math.min(0, u1))), oy = Y(Math.max(v0, Math.min(0, v1)));
+    g.beginPath(); g.moveTo(ox, oy); g.lineTo(ox + 26, oy); g.moveTo(ox, oy); g.lineTo(ox, oy - 26); g.stroke();
+    g.fillText("XYZ"[ax[0]], ox + 28, oy + 4); g.fillText("XYZ"[ax[1]], ox + 3, oy - 28); g.lineWidth = 1;
+  };
+  q(d, "#s2C").onclick = e => {
+    if (!map) return; const r = e.target.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, {ax, u0, v0, k, pts} = map;
+    let best = null, bd = 64; for (const t of pts) { const dd = Math.hypot(15 + (t[ax[0]] - u0) * k - x, 215 - (t[ax[1]] - v0) * k - y); if (dd * dd < bd) { bd = dd * dd; best = t; } }
+    if (best) { q(d, "#s2" + key()).value = num(L(best[{X: 0, Y: 1, Z: 2}[key()]])); paint(); }
+  };
+  d.querySelectorAll("[name=s2P]").forEach(r => r.onchange = paint); ["X", "Y", "Z"].forEach(k => q(d, "#s2" + k).oninput = paint);
+  q(d, "#s2D").onclick = () => { q(d, '[name=s2P][value="xy"]').checked = true; q(d, '[name=s2F][value="front"]').checked = true; ["X", "Y", "Z"].forEach(k => q(d, "#s2" + k).value = ""); paint(); };
+  q(d, "#s2W").onclick = () => { const c = now(); q(d, `[name=s2P][value="${c.pl}"]`).checked = true; ["X", "Y", "Z"].forEach(k => q(d, "#s2" + k).value = ""); paint(); q(d, "#s2" + key()).value = num(c.v); paint(); };
+  paint();
+  function apply(d) {
+    if (q(d, "[name=s2F]:checked").value === "back") { formError(d, "The Engine draws the front face only, so the view was not changed."); return false; }
+    const v = fnum(d, "#s2" + key()); if (!isFinite(v)) { formError(d, "Enter the " + key() + " coordinate."); return false; }
+    const m = etvM(v), pl = plane();
+    if (pl === "xy") { const at = stories.find(s => Math.abs(s.elevation - m) <= tol() * 10); if (at) return setStory(at.name); const name = "Z = " + num(v) + (lu() ? " (" + lu() + ")" : ""); etv.zPlanes[name] = m; return setStory(name); }
+    const dir = pl === "yz" ? "X" : "Y", g = allLines().find(x => x.dir === dir && Math.abs(x.at - m) <= tol() * 10);
+    const pp = panes[active]; if (pp) pp.cut = null;
+    setLine(g || {dir, at: m, label: dir + " = " + num(v)});
+  }
+}
 function etvHide(ids) { if (!ids.length) return; etv.lastHidden = ids.slice(); ids.forEach(id => hidden.objs.add(id)); hiddenVersion++; sel.clear(); selJ.clear(); selChanged(); }
 function etvAct(a) {
   const p = panes[active], all = frames.concat(areas);
@@ -11600,6 +11725,7 @@ async function modelAct(a) {
   if (a.startsWith("etc:") && typeof etcAct !== "function") return hmSay("Steel Connection Design and the design target forms come with their own update.", true);
   if (a.startsWith("ld:")) return hmObjectLoad(a.slice(3));
   if (a.startsWith("etf:")) return etfAct(a.slice(4));
+  if (a.startsWith("sapV:")) return sapViewAct(a.slice(5));
   if (a.startsWith("sapf:")) return hmSay(`File > ${sapFileNotYet[a.slice(5)] || a.slice(5)}: SAP2000's form for it is not pictured yet, so the Engine has none.`, true);
   if (a.startsWith("spr:")) return hmSprings(a.slice(4));
   if (a.startsWith("sapa:")) return hmSapAssign(a.slice(5));
