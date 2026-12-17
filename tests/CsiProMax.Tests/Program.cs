@@ -1208,6 +1208,7 @@ foreach (var (name, body) in SapObjectLoadsTests.All()) Test(name, body);
 foreach (var (name, body) in SapDefineFormsTests.All()) Test(name, body);
 foreach (var (name, body) in SapNamedMovingFormsTests.All()) Test(name, body);
 foreach (var (name, body) in SapCaseFormsTests.All()) Test(name, body);
+foreach (var (name, body) in SapDefineForms1217Tests.All()) Test(name, body);
 foreach (var (name, body) in ReadableTests.All()) Test(name, body);
 foreach (var (name, body) in SlabTests.All()) Test(name, body);
 foreach (var (name, body) in FuzzTests.All()) Test(name, body);
