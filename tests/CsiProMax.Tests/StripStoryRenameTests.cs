@@ -26,5 +26,20 @@ static class StripStoryRenameTests
             Check(Story(kept[2]) == "Story2", "a strip on another story keeps its story");
             Check(Story(m.UnparsedLines[SlabDefs.StripGeometry][0]) == "CPM-L1", "the lines not parsed follow the rename too");
         });
+        yield return ("A renamed story's slab design overwrites (strip, FEM, punching) name it by its new name", () =>
+        {
+            // SAFE 20.1's RC-PN: the twelve SLABSTRIPDESIGNOVERWRITES lines kept Story1 after define_stories renamed it, and
+            // the save's read back refused the rename (every-option rerun on current main, Ahmed 2026-12-17).
+            var m = new StructuralModel();
+            m.Passthrough.Add(new RawSection { Heading = SlabDefs.StripOverwrites, Lines = ["  SLABSTRIPDESIGNOVERWRITES \"CSA5\" \"Story1\" LAYER \"A\" DESIGNTYPE \"Column\" RLLF 1 DESIGN \"Yes\"", "  SLABSTRIPDESIGNOVERWRITES \"CSA9\" \"Story2\" LAYER \"A\""] });
+            m.Passthrough.Add(new RawSection { Heading = SlabDefs.PunchingOverwrites, Lines = ["  PUNCHINGSHEAROVERWRITES \"12\" \"Story1\" CHECK \"No\""] });
+            m.UnparsedLines[SlabDefs.FemOverwrites] = ["  SLABFEMDESIGNOVERWRITES \"F1\" \"Story1\" RLLF 1"];
+            EtabsObjects.StoriesChanged(m, new Dictionary<string, string> { ["Story1"] = "CPM-TOP" }, new HashSet<string>());
+            string At2(string line) => CsiProMax.E2k.E2kText.Unquote(CsiProMax.E2k.E2kText.Tokenize(line)[2]);
+            Check(At2(m.Passthrough[0].Lines[0]) == "CPM-TOP" && CsiProMax.E2k.E2kText.Tokenize(m.Passthrough[0].Lines[0]).Contains("\"Column\""), "the strip overwrite: " + m.Passthrough[0].Lines[0]);
+            Check(At2(m.Passthrough[0].Lines[1]) == "Story2", "an overwrite on another story keeps its story");
+            Check(At2(m.Passthrough[1].Lines[0]) == "CPM-TOP", "the punching overwrite: " + m.Passthrough[1].Lines[0]);
+            Check(At2(m.UnparsedLines[SlabDefs.FemOverwrites][0]) == "CPM-TOP", "the FEM overwrite in the lines not parsed");
+        });
     }
 }
