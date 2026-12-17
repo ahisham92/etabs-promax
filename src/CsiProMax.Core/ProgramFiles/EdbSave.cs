@@ -860,7 +860,11 @@ public static partial class EdbSave
         // A load taken off an object: its record out of the object's own list, the exact undoing of a load SAFE 20.1 put
         // on (EdbEdits.LoadRemoves). set_loads, assign_object_loads (delete existing) and paste_object_loads on SAFE 20.1's
         // RC-PN were refused for it (every-option test, Ehab 2026-12-14).
-        + @"|^(area|frame) .+ at .+: load off \(",
+        + @"|^(area|frame) .+ at .+: load off \("
+        // A joint nothing stands on taken out with its plan point (merge_joints, a lone joint deleted): the exact undoing
+        // of a lone joint put in (the derived "joint x at story" step above), its record and plan point out of their lists
+        // (every-option rerun on SAFE 20.1's RC-PN, Ahmed 2026-12-17).
+        + @"|^joint .+ at .+: taken out \(nothing stands on it\)$",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     static List<(string What, Action<EdbEdits> Step)> Plan(StructuralModel was, StructuralModel now, EdbModel.ObjectNames names, List<string> refused, List<string> edits, Dictionary<string, string> autos, Func<string, bool> outlined)

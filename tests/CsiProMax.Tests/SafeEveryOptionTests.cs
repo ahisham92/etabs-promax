@@ -203,8 +203,8 @@ static class SafeEveryOptionTests
         ("replicate_objects linear", "replicate_objects", """replicate_objects|{"objects":["{BEAM}"],"mode":"linear","dx":0,"dy":{U},"number":1}"""),
         ("divide_frames", "divide_frames", """add_beams|{"lines":[[{X0},{Y7},{X4},{Y7}]],"stories":["{STORY}"],"section":"{BEAMSEC}"}=>D;;SAVE;;divide_frames|{"objects":["{D}"],"parts":2}"""),
         ("join_frames", "join_frames", """add_beams|{"lines":[[{X5},{Y5},{X7},{Y5}],[{X7},{Y5},{X9},{Y5}]],"stories":["{STORY}"],"section":"{BEAMSEC}"}=>J;;SAVE;;join_frames|{"objects":["{J}","{J2}"]}"""),
-        ("merge_joints", "merge_joints", """add_joints|{"points":[[{X10},{Y0}],[{X10E},{Y0}]],"stories":["{STORY}"]}=>P;;SAVE;;merge_joints|{"joints":["{P}","{P2}"],"tolerance":{TOL}}"""),
-        ("align_joints x", "align_joints", """add_joints|{"points":[[{X11},{Y1}]],"stories":["{STORY}"]}=>P;;SAVE;;align_joints|{"mode":"x","joints":["{P}"],"value":{X12}}"""),
+        ("merge_joints", "merge_joints", """add_joints|{"points":[[{X10},{Y0}],[{X10E},{Y0}]],"stories":["{STORY}"]}=>P;;SAVE;;merge_joints|{"joints":["{P:point}","{P2:point}"],"tolerance":{TOL}}"""),
+        ("align_joints x", "align_joints", """add_joints|{"points":[[{X11},{Y1}]],"stories":["{STORY}"]}=>P;;SAVE;;align_joints|{"mode":"x","joints":[[{X11},{Y1},"{STORY}"]],"value":{X12}}"""),
         ("reshape_object beam end", "reshape_object", """add_beams|{"lines":[[{X0},{Y10},{X2},{Y10}]],"stories":["{STORY}"],"section":"{BEAMSEC}"}=>R;;SAVE;;reshape_object|{"object":"{R}","from":[{X2},{Y10}],"to":[{X3},{Y11}]}"""),
         ("reshape_object floor corner", "reshape_object", """add_slabs|{"outlines":[[[{X9},{Y9}],[{X11},{Y9}],[{X11},{Y11}],[{X9},{Y11}]]],"stories":["{STORY}"],"section":"{SLABSEC}"}=>R;;SAVE;;reshape_object|{"object":"{R}","from":[{X11},{Y11}],"to":[{X12},{Y12}]}"""),
         ("replace_floors", "replace_floors", """replace_floors|{"objects":["{FLOOR}"],"outlines":{SPLIT}}"""),
@@ -332,7 +332,9 @@ static class SafeEveryOptionTests
 
     static string Fill(string json, Dictionary<string, string> vars)
     {
-        foreach (var (k, v) in vars.OrderByDescending(kv => kv.Key.Length)) json = json.Replace("{" + k + "}", v);
+        // {P:point} is a joint's plan point name alone (merge_joints takes points, add_joints gives "101@Story1"), as the
+        // ETABS harness has it (EdbEveryOptionTests).
+        foreach (var (k, v) in vars.OrderByDescending(kv => kv.Key.Length)) json = json.Replace("{" + k + ":point}", v.Split('@')[0]).Replace("{" + k + "}", v);
         return json;
     }
 
