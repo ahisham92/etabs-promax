@@ -193,6 +193,14 @@ public static class SapFormRoundTrip
     {
         foreach (var (form, table, name, rows) in Forms)
         {
+            // The sections an auto select list names are made first where the model does not hold them, as SAP2000's form
+            // lists only sections the model has: on a model saved into ETABS's .EDB after each change, a save that refused
+            // the steel pipe and angle by name leaves them out of the model read back, and the list then named none (every-
+            // command test on 00-base, 2026-12-17).
+            if (table == CsiProMax.Model.DefineTables.SapAutoSelect && ctx.Link is OfflineEtabs off)
+                foreach (var section in rows.Select(r => r.GetValueOrDefault("SectionName")).OfType<string>())
+                    if (!off.Model.FrameSections.Exists(f => f.Name == section) && ModelerFieldSteps.SteelShape.TryGetValue(section, out var shape))
+                        ctx.Tool("define_frame_shape", shape, null, $"SAP2000 form {form}: {section}, a section of the list, made first");
             var json = new JsonObject { ["table"] = table, ["name"] = name, ["rows"] = new JsonArray(rows.Select(r => (JsonNode)new JsonObject(r.Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)kv.Value)))).ToArray()) };
             ctx.Tool("define_table_rows", json.ToJsonString(), a => FieldContext.Expect(Int(a["rows"]) == rows.Length,
                 $"{table}: {name} holds {a["rows"]} rows, the form set {rows.Length}"), $"SAP2000 form {form}: {table} set as the form sets it");

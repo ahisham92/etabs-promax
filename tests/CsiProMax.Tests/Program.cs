@@ -1328,6 +1328,7 @@ foreach (var (name, body) in FloorReverseTests.All()) Test(name, body);
 foreach (var (name, body) in EdbUserMeshTests.All()) Test(name, body);
 foreach (var (name, body) in EdbLastDeletesTests.All()) Test(name, body);
 foreach (var (name, body) in EdbFcmdTests.All()) Test(name, body);
+foreach (var (name, body) in EdbFautoTests.All()) Test(name, body);
 foreach (var (name, body) in EdbGeomEditsTests.All()) Test(name, body);
 foreach (var (name, body) in EdbSaveTendonTests.All()) Test(name, body);
 foreach (var (name, body) in EdbSaveTablesProbe.All()) Test(name, body);

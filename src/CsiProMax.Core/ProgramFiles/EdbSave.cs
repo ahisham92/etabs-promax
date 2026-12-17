@@ -1105,10 +1105,10 @@ public static partial class EdbSave
             if (f.Shape.Equals(NonprismaticShape, StringComparison.OrdinalIgnoreCase) && f.Tables is null)
             {
                 if (NonprismaticSegments(now, f.Name) is not { } segments) { No($"frame section {f.Name} (Nonprismatic, its segments)"); continue; }
-                if (!was.Units.Length.Equals("M", StringComparison.OrdinalIgnoreCase)) { No($"frame section {f.Name} (Nonprismatic) in a model in {was.Units.Length}"); continue; }
+                if (EdbEdits.NonprismaticSeed(was.Units.Force, was.Units.Length) is not { } npSeed) { No($"frame section {f.Name} (Nonprismatic) in a model in {was.Units.Force}, {was.Units.Length}: ETABS's own record is known in kN, m (V02) and N, mm (E1) only"); continue; } // ETABS itself
                 var npMods = FrameModifiers(f.Lines);
                 nonprismaticWritten.Add(f.Name);
-                Do($"add nonprismatic section {f.Name} of {segments.Count} segment(s)", e => { e.AddNonprismaticSection(f.Name, segments); e.SetFrameSectionModifiers(f.Name, npMods); });
+                Do($"add nonprismatic section {f.Name} of {segments.Count} segment(s)", e => { e.AddNonprismaticSection(f.Name, segments, npSeed); e.SetFrameSectionModifiers(f.Name, npMods); });
                 continue;
             }
             // A steel angle (EdbEdits.AddSteelAngle, V01 and V04-V06 of the big test; every-button test 2026-12-06, CPM-ANGLE),

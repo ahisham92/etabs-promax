@@ -933,6 +933,14 @@ public static class ModelerFieldSteps
     /// beam, and a spring under a base joint. Their names start with CPM- so the program checks can find them.</summary>
     public static readonly string[] Shapes = ["CPM-W", "CPM-PIPE", "CPM-ANGLE"];
 
+    /// <summary>define_frame_shape's arguments for the steel pipe and angle above, by name: SAP2000's Auto Selection Sections
+    /// form lists them too (SapFormRoundTrip.Define).</summary>
+    internal static readonly Dictionary<string, string> SteelShape = new(StringComparer.Ordinal)
+    {
+        ["CPM-PIPE"] = """{"name":"CPM-PIPE","shape":"Steel Pipe","material":"CPM-S355","dims":{"D":0.3,"TW":0.01}}""",
+        ["CPM-ANGLE"] = """{"name":"CPM-ANGLE","shape":"Steel Angle","material":"CPM-S355","dims":{"D":0.1,"B":0.1,"TF":0.01,"TW":0.01}}""",
+    };
+
     /// <summary>The segments of a nonprismatic section: its table's rows as the Engine keeps them, or its NONPRISMATICSECTION
     /// lines as ETABS's .e2k says them, which a save into the .EDB turns the rows into (EdbSave.NonprismaticLines) and an
     /// .EDB read gives (every-command test on 00-base, 2026-12-16: the check counted the one placeholder row after the save).</summary>
@@ -953,8 +961,8 @@ public static class ModelerFieldSteps
         ctx.Tool("define_frame_shape", """{"name":"CPM-W","shape":"Steel I/Wide Flange","material":"CPM-S355","dims":{"D":0.5,"B":0.2,"TF":0.016,"TW":0.01},"modifiers":{"I3MOD":0.9},"extras":{"Color":"Cyan","Notes":"field check","FilletRad":"0.012"}}""", null, "tool define_frame_shape, a steel I with a modifier, colour, notes and fillet radius");
         ctx.Tool("section_properties", """{"shape":"Steel I/Wide Flange","dims":{"D":0.5,"B":0.2,"TF":0.016,"TW":0.01}}""", a =>
             FieldContext.Expect(Math.Abs(a["A"]!.GetValue<double>() - (2 * 0.2 * 0.016 + 0.468 * 0.01)) < 1e-9, "the area of a 500x200 I is not 2*200*16 + 468*10 mm2: " + a.ToJsonString()), "tool section_properties, a steel I's area");
-        ctx.Tool("define_frame_shape", """{"name":"CPM-PIPE","shape":"Steel Pipe","material":"CPM-S355","dims":{"D":0.3,"TW":0.01}}""", null, "tool define_frame_shape, a pipe");
-        ctx.Tool("define_frame_shape", """{"name":"CPM-ANGLE","shape":"Steel Angle","material":"CPM-S355","dims":{"D":0.1,"B":0.1,"TF":0.01,"TW":0.01}}""", null, "tool define_frame_shape, an angle");
+        ctx.Tool("define_frame_shape", SteelShape["CPM-PIPE"], null, "tool define_frame_shape, a pipe");
+        ctx.Tool("define_frame_shape", SteelShape["CPM-ANGLE"], null, "tool define_frame_shape, an angle");
         ctx.Refused("define_frame_shape", """{"name":"CPM-BAD","shape":"Steel Pipe","material":"CPM-S355","dims":{"D":0.3}}""", "needs TW", "tool define_frame_shape says no to a missing dimension");
         // The shapes the .e2k has no line for, kept by their ETABS table fields (FrameTableShapes); the ETABS part reads them back.
         var concTrap = modeler.Model.Materials.FirstOrDefault(m => m.IsConcrete)?.Name ?? "";
