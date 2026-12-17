@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using CsiProMax.Assistant.Etabs;
@@ -135,6 +136,11 @@ public static class ToolPrograms
         // The sections of ETABS's .e2k the Engine's Define forms keep (auto construction sequence, walking vibrations,
         // named sets and modifiers): a SAP2000 model's .SDB has no place for them (0.4.115 every-command test, silent drop).
         ["define_e2k_item"] = new([Etabs, Safe], "ETABS .e2k sections", new Dictionary<string, string> { [Sap] = "these items are sections of ETABS's .e2k, which a SAP2000 model does not have" }), // ETABS itself
+        // Diaphragms tie a floor's joints for lateral loads; SAFE's own .f2k exports have no diaphragm table and SAFE has no
+        // Define > Diaphragms (Ehab's pictures, issue 784), so they are hidden on a SAFE model (SAFE every-command test on
+        // Ehab's SAFE 20.1 file, 4 failures; Ahmed 2026-12-17: hide what SAFE has not).
+        ["define_diaphragm"] = new([Etabs, Sap], "diaphragms"),
+        ["assign_diaphragm_data"] = new([Etabs, Sap], "diaphragms"),
         // Deck sections (Define > Section Properties > Deck Sections) are ETABS's: SAP2000's area sections are Shell, Plane
         // and Asolid only ("Area Section Properties" AreaType in every SAP2000 table dump, dumps/sap2000-tables; no deck
         // table in any of them), and the .s2k writer already leaves decks out as having no SAP2000 equal. define_deck on
@@ -169,6 +175,8 @@ public static class ToolPrograms
         static bool Starts(string t, string p) => t.StartsWith(p, StringComparison.OrdinalIgnoreCase);
         string? what =
             Starts(table, "Hinge") || Starts(table, "Frame Hinge") ? "nonlinear hinges"
+            : Regex.IsMatch(table, @"^Link Property Definitions \d\d - ", RegexOptions.IgnoreCase) && !table.EndsWith("- General", StringComparison.OrdinalIgnoreCase) && !table.EndsWith("- Linear", StringComparison.OrdinalIgnoreCase)
+                ? "nonlinear link properties (its links are linear)"
             : Starts(table, "Link Property Definitions - ") && !(table.EndsWith("- Linear", StringComparison.OrdinalIgnoreCase) || table.EndsWith("- Summary", StringComparison.OrdinalIgnoreCase))
                 ? table.Contains("Acceptance Criteria", StringComparison.OrdinalIgnoreCase) ? "link acceptance criteria" : "nonlinear link properties (its links are linear)"
             : Starts(table, "Functions - ") || Starts(table, "Function - ") ? "response spectrum or time history functions"
@@ -212,9 +220,11 @@ public static class ToolPrograms
         new("define_stories", "base_name", null, [Etabs, Safe]),
         new("define_stories", "stories[].master", null, [Etabs]),
         new("define_stories", "stories[].similar_to", null, [Etabs]),
-        new("define_stories", "stories[].splice", null, [Etabs, Safe]),
-        new("define_stories", "stories[].splice_height", null, [Etabs, Safe]),
-        new("define_stories", "stories[].color", null, [Etabs, Safe]),
+        // SAFE's story is its grid system's datum (its own .f2k has no Story Definitions table), so it has no splice story or
+        // story colour either; the SAFE every-option test counted 3 failures for them on Ehab's SAFE 20.1 file (Ahmed 2026-12-17).
+        new("define_stories", "stories[].splice", null, [Etabs]),
+        new("define_stories", "stories[].splice_height", null, [Etabs]),
+        new("define_stories", "stories[].color", null, [Etabs]),
         // SAFE has no nonlinear hinges, no master or similar stories (its story is its grid system's datum: SAFE's own .f2k
         // has no Story Definitions table) and no response spectrum, time history or buckling case (Ehab's pictures of every
         // SAFE 20.1 Define > Load Cases type, issue 784, 2026-12-15): hidden on a SAFE model (Ahmed 2026-12-17).

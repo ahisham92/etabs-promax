@@ -164,6 +164,11 @@ public static class DefineTools
         if (!a.TryGetProperty("rows", out var r) || r.ValueKind != JsonValueKind.Array) throw new ToolInputException("rows is a list of {field: value}.");
         using var wrap = JsonDocument.Parse(new JsonObject { ["tables"] = new JsonObject { [table] = JsonNode.Parse(r.GetRawText()) } }.ToJsonString());
         var rows = PropertyTools.AssignRows(wrap.RootElement)![table];
+        // SAP2000's link form starts with a General row that names the link's type: on a SAFE model only a Linear one is
+        // taken (SAFE's links are linear; the damper and rubber isolator steps failed on Ehab's SAFE 20.1 file, Ahmed 2026-12-17).
+        if (DefineTables.FullName(table) == DefineTables.SapLinkGeneral && rows.FirstOrDefault(x => x.GetValueOrDefault("LinkType") is { } t && !t.Equals("Linear", StringComparison.OrdinalIgnoreCase)) is { } nonlinear
+            && ToolPrograms.SafeTableRefusal(link.Model.Target, "Link Property Definitions 99 - " + nonlinear["LinkType"]) is { } noLink)
+            throw new ToolInputException(noLink);
         // An ETABS model takes only ETABS's own tables (Ahmed 2026-12-05 "exactly the ETABS input as is"): SAP2000's and
         // SAFE's own tables (cable, solid, area sections, joint patterns, "Hinges Def", "SAFE | ...") are refused on it.
         if (DefineTables.FullName(table) is { } own && link.Model.Target is ProgramOptions.Etabs or "" && !ProgramOptions.HasDefinitionTable(ProgramOptions.Etabs, own))
