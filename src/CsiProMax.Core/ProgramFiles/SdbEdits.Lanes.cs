@@ -188,33 +188,93 @@ public sealed partial class SdbEdits
         return (basic.Field("UnitWeight")!.Double * area, (basic.Field("E")?.Items?.FirstOrDefault()?.Double ?? throw NoTemplate("a material's E")) * area);
     }
 
-    /// <summary>Writes a cable's shape data (C02, C03): its type code, end and horizontal tensions, sags, and the undeformed
-    /// length and its ratio to the chord at the end of field 49, all from the elastic catenary of its own weight.</summary>
-    static void Shape(Value c, int code, double value, double chord, double w, double ea)
+    /// <summary>Writes a cable's shape data (C02, C03, P15i, P22e, P22f): its segments, type code, end and horizontal
+    /// tensions, sags, added weight and projected load (first 16 bytes of field 49), the undeformed length and its ratio
+    /// to the chord at the end of field 49, all from the elastic catenary of its own weight plus the added weight; a
+    /// projected load p acts as an added weight p * span / L0 spread along the cable (P22f CPM-CAB3, CPM-CAB4: H and T
+    /// within 2e-8 of SAP2000's). Its 17 curve points and 16 piece lengths: the inextensible catenary of the undeformed
+    /// length at 16 equal arc lengths, and their chords, the curve's length their sum (P22e: SAP2000's own catenary
+    /// parameter is an iterate, so the points come within about 2.5e-7 of its, as its tensions do; SAP2000 works a cable's
+    /// shape out again when it opens the file, cable-check X1, X2).</summary>
+    void Shape(Value c, int code, double value, double chord, double w, double ea, int segments = 1, double added = 0, double projected = 0, bool curve = false)
     {
-        var (h, l0) = code == 8 ? Catenary.ForLength(chord, w, ea, value) : Catenary.ForSag(chord, w, ea, value);
-        var v = w * l0 / 2;
+        var (h, l0) = (0.0, chord);
+        for (var k = 0; k < (projected != 0 ? 30 : 1); k++)
+            (h, l0) = code == 8 ? Catenary.ForLength(chord, w + added + projected * chord / l0, ea, value) : Catenary.ForSag(chord, w + added + projected * chord / l0, ea, value);
+        var wt = w + added + projected * chord / l0;
+        var v = wt * l0 / 2;
         var tension = Math.Sqrt(h * h + v * v);
-        var sag = Catenary.Sag(h, l0, w, ea);
+        var sag = Catenary.Sag(h, l0, wt, ea);
         var data = c.Field("Cable")!.Items!;
+        data[0].Number = segments;
         data[2].Number = code;
         SetDouble(data[3], tension); SetDouble(data[4], tension); SetDouble(data[5], h);
         SetDouble(data[6], code == 6 ? value : sag); SetDouble(data[7], code == 6 ? value : sag);
         var f = c.Items!;
         var tail = (byte[])f[49].Bytes.Clone();
+        BitConverter.TryWriteBytes(tail.AsSpan(0), added);
+        BitConverter.TryWriteBytes(tail.AsSpan(8), projected);
         BitConverter.TryWriteBytes(tail.AsSpan(tail.Length - 16), l0);
         BitConverter.TryWriteBytes(tail.AsSpan(tail.Length - 8), l0 / chord);
         f[49].Bytes = tail;
+        // A new cable (AddCable, C02, C03) keeps its 16 equal pieces along the chord, as those saves have them.
+        if (!curve || code == 8 && Math.Abs(l0 - chord) < 1e-12 * chord) return;
+        // The curve: catenary parameter a with 2a sinh(span / 2a) = L0, from the I end along the chord, z down.
+        // As many pieces as 16 rounded up to a whole number per segment (P22e: 16 for 2, 4 and 8 segments, 18 for 3).
+        var curveList = f[f.FindIndex(x => x.Name == "CurvePoints")];
+        var points = curveList.Items!;
+        var pieces = segments * (int)Math.Ceiling(16.0 / segments);
+        if (points.Count < 2 || l0 <= chord) return;
+        var endPoint = points[^1];
+        while (points.Count - 1 > pieces) points.RemoveAt(points.Count - 2);
+        while (points.Count - 1 < pieces) points.Insert(points.Count - 1, Clone(points[0]));
+        points[^1] = endPoint;
+        Count(curveList);
+        f[43].Number = pieces + 1;
+        var lengthList = f[45];
+        while (lengthList.Items!.Count > pieces) lengthList.Items.RemoveAt(lengthList.Items.Count - 1);
+        while (lengthList.Items.Count < pieces) lengthList.Items.Add(Clone(lengthList.Items[0]));
+        Count(lengthList);
+        double lo = 1e-6 * chord, hi = 1e9 * chord;
+        for (var k = 0; k < 300; k++) { var m = Math.Sqrt(lo * hi); if (2 * m * Math.Sinh(chord / (2 * m)) > l0) lo = m; else hi = m; }
+        var a = Math.Sqrt(lo * hi);
+        var (x0, y0, z0) = (points[0].Items![0].Double, points[0].Items![1].Double, points[0].Items![2].Double);
+        var (x1, y1) = (endPoint.Items![0].Double, endPoint.Items![1].Double);
+        var (ux, uy) = ((x1 - x0) / chord, (y1 - y0) / chord);
+        var low = a * Math.Cosh(chord / (2 * a));
+        var pts = new (double X, double Y, double Z)[pieces + 1];
+        for (var k = 0; k <= pieces; k++)
+        {
+            var t = l0 * k / pieces - l0 / 2;
+            var along = k == 0 ? 0 : k == pieces ? chord : chord / 2 + a * Math.Asinh(t / a);
+            var down = k == 0 || k == pieces ? 0 : low - a * Math.Sqrt(1 + t / a * (t / a));
+            pts[k] = (x0 + ux * along, y0 + uy * along, z0 - down);
+            var q = points[k].Items!;
+            SetDouble(q[0], pts[k].X); SetDouble(q[1], pts[k].Y); SetDouble(q[2], pts[k].Z);
+        }
+        var lengths = f[45].Items!;
+        var total = 0.0;
+        for (var k = 0; k < pieces && k < lengths.Count; k++)
+        {
+            var d = Math.Sqrt(Math.Pow(pts[k + 1].X - pts[k].X, 2) + Math.Pow(pts[k + 1].Y - pts[k].Y, 2) + Math.Pow(pts[k + 1].Z - pts[k].Z, 2));
+            SetDouble(lengths[k], d);
+            total += d;
+        }
+        SetDouble(f[FLength], total);
     }
 
     /// <summary>Sets the shape of a cable already in the model, as CableObj.SetCableData does: the same record fields AddCable
-    /// writes for a new one (C02, C03), with one segment, no added weight and no projected load (the only ones the saves showed).</summary>
-    public void SetCableShape(string name, string cableType, double value)
+    /// writes for a new one (C02, C03), with its segments, added weight and projected load (P15i, P22e, P22f).</summary>
+    public void SetCableShape(string name, string cableType, double value, int segments = 1, double added = 0, double projected = 0)
     {
+        if (segments < 1) throw new ArgumentException("A cable has at least one segment.");
+        // P22f (CPM-CAB3, CPM-CAB4): the tensions fit, but SAP2000's curve points under a projected load are 1.7e-5 off the
+        // catenary above, so they are not yet SAP2000's: refused.
+        if (projected != 0) throw Refused($"cable {name} with a projected load: SAP2000 26.3's curve under it is not learnt yet (P22f)");
         Unlocked();
         if (!CableTypeCodes.TryGetValue(cableType, out var code)) throw Refused($"a cable of type {cableType}: no save shows its code yet");
         var c = Find(List("Frames"), FName, name, "cable", "S_LINEOBJECTS", 4);
-        if (c.Field("Cable") is not { Items: { } data } || data[0].Number != 1) throw Refused($"cable {name}: a cable of more than one segment");
+        if (c.Field("Cable") is not { Items: not null }) throw Refused($"{name} is not a cable");
         var f = c.Items!;
         var points = List("Points");
         var (i, j) = (Item(points, (int)f[FJointI].Number, "joint").Items!, Item(points, (int)f[FJointJ].Number, "joint").Items!);
@@ -223,7 +283,7 @@ public sealed partial class SdbEdits
         if (Math.Abs(dz) > 1e-9 * chord) throw Refused("a sloping cable: the saves showed level ones only");
         var sections = SectionPlace(0).Items?.FirstOrDefault(x => x.Name == "CableSections")?.Items ?? [];
         var (w, ea) = CableWeight(Item(sections, (int)f[FSection].Number, "cable section"));
-        Shape(c, code, value, chord, w, ea);
+        Shape(c, code, value, chord, w, ea, segments, added, projected, curve: true);
     }
 
     /// <summary>Reverses a cable, as EditFrame.ChangeConnectivity(cable, J, I) does (P15i CPM-CAB4 from P15h, 2026-12-16):
