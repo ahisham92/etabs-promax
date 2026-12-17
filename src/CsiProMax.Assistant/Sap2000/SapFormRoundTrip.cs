@@ -131,24 +131,28 @@ public static class SapFormRoundTrip
     /// (form, the table SAP2000 reads back, assign_shell_data's arguments as the form sends them, what SAP2000 must hold):
     /// SAP2000's Assign > Area forms, set on one area of the field model. {mat} is a concrete material of the model.
     /// </summary>
+    // SAP2000's own words, from its table field list (live-bridge/program-tables/sap26-editable-fields.txt) and what
+    // SAP2000 24 took or refused in Ehab's field test (issue 802, 2026-12-15): ThickOver/OffsetOver None, Pattern or
+    // Object (24 refused "User"); spring Face Bottom, Top or an edge number (24 refused -1); MeshType "Number of
+    // Elements" (24 read "Number" back so); edge constraints one row per area with no Edge field.
     public static readonly (string Form, string Table, string Args, Dictionary<string, string> Row)[] AreaAssigns =
     [
         ("Assign Area Stiffness Modifiers", "Area Stiffness Modifiers", """{"modifiers":{"F11MOD":0.5,"F22MOD":0.6,"F12MOD":0.7,"M11MOD":0.25,"M22MOD":0.3,"M12MOD":0.35,"V13MOD":0.8,"V23MOD":0.9,"MMOD":1,"WMOD":1}}""",
             R(("f11", "0.5"), ("f22", "0.6"), ("f12", "0.7"), ("m11", "0.25"), ("m22", "0.3"), ("m12", "0.35"), ("v13", "0.8"), ("v23", "0.9"), ("MassMod", "1"), ("WeightMod", "1"))),
         ("Assign Area Material Overwrites", "Area Section Assignments", """{"tables":{"Area Assignments - Material Overwrites":[{"Material":"{mat}"}]}}""", R(("MatProp", "{mat}"))),
-        ("Assign Area Thickness and Joint Offset Overwrites", "Area Overwrites - Thickness", """{"tables":{"Area Overwrites - Thickness":[{"ThickOver":"User","Thick1":"0.3","Thick2":"0.3","Thick3":"0.35","Thick4":"0.35"}]}}""",
-            R(("ThickOver", "User"), ("Thick1", "0.3"), ("Thick2", "0.3"), ("Thick3", "0.35"), ("Thick4", "0.35"))),
-        ("Assign Area Thickness and Joint Offset Overwrites", "Area Overwrites - Joint Offsets", """{"tables":{"Area Overwrites - Joint Offsets":[{"OffsetOver":"User","Offset1":"0.05","Offset2":"0.05","Offset3":"0","Offset4":"0"}]}}""",
-            R(("OffsetOver", "User"), ("Offset1", "0.05"), ("Offset2", "0.05"), ("Offset3", "0"), ("Offset4", "0"))),
+        ("Assign Area Thickness and Joint Offset Overwrites", "Area Overwrites - Thickness", """{"tables":{"Area Overwrites - Thickness":[{"ThickOver":"Object","Thick1":"0.3","Thick2":"0.3","Thick3":"0.35","Thick4":"0.35"}]}}""",
+            R(("ThickOver", "Object"), ("Thick1", "0.3"), ("Thick2", "0.3"), ("Thick3", "0.35"), ("Thick4", "0.35"))),
+        ("Assign Area Thickness and Joint Offset Overwrites", "Area Overwrites - Joint Offsets", """{"tables":{"Area Overwrites - Joint Offsets":[{"OffsetOver":"Object","Offset1":"0.05","Offset2":"0.05","Offset3":"0","Offset4":"0"}]}}""",
+            R(("OffsetOver", "Object"), ("Offset1", "0.05"), ("Offset2", "0.05"), ("Offset3", "0"), ("Offset4", "0"))),
         ("Assign Area Local Axes", "Area Local Axes Assignments 1 - Typical", """{"tables":{"Area Assignments - Local Axes":[{"Angle":"30"}]}}""", R(("Angle", "30"))),
-        ("Assign Springs to Area Object Face", "Area Spring Assignments", """{"tables":{"Area Spring Assignments":[{"Type":"Simple","Stiffness":"15.5","SimpleType":"Compression Only","Face":"-1","Dir1Type":"Normal To Face","NormalDir":"Inward"}]}}""",
-            R(("Type", "Simple"), ("Stiffness", "15.5"), ("SimpleType", "Compression Only"), ("Face", "-1"), ("Dir1Type", "Normal To Face"), ("NormalDir", "Inward"))),
+        ("Assign Springs to Area Object Face", "Area Spring Assignments", """{"tables":{"Area Spring Assignments":[{"Type":"Simple","Stiffness":"15.5","SimpleType":"Compression Only","Face":"Bottom","Dir1Type":"Normal To Face","NormalDir":"Inward"}]}}""",
+            R(("Type", "Simple"), ("Stiffness", "15.5"), ("SimpleType", "Compression Only"), ("Face", "Bottom"), ("Dir1Type", "Normal To Face"), ("NormalDir", "Inward"))),
         ("Assign Area Mass", "Area Added Mass Assignments", """{"tables":{"Area Assignments - Additional Mass":[{"AddedMass":"0.03"}]}}""", R(("MassPerArea", "0.03"))),
         ("Assign Area Material Temperature", "Area Material Temperatures", """{"tables":{"Area Material Temperatures":[{"Temp":"20"}]}}""", R(("Temp", "20"))),
-        ("Assign Automatic Area Mesh", "Area Auto Mesh Assignments", """{"tables":{"Area Auto Mesh Assignments":[{"MeshType":"Number","Number1":"3","Number2":"2","LocalEdge":"No","LocalFace":"No","SuppEdge":"No","SuppFace":"No","SubMesh":"No"}]}}""",
-            R(("MeshType", "Number"), ("Number1", "3"), ("Number2", "2"))),
-        ("Assign Area Edge Constraints", "Area Edge Constraint Assignments", """{"tables":{"Area Edge Constraint Assignments":[{"Edge":"1","Constrained":"Yes"},{"Edge":"2","Constrained":"Yes"},{"Edge":"3","Constrained":"Yes"},{"Edge":"4","Constrained":"Yes"}]}}""",
-            R(("Edge", "1"), ("Constrained", "Yes"))),
+        ("Assign Automatic Area Mesh", "Area Auto Mesh Assignments", """{"tables":{"Area Auto Mesh Assignments":[{"MeshType":"Number of Elements","Number1":"3","Number2":"2","LocalEdge":"No","LocalFace":"No","SuppEdge":"No","SuppFace":"No","SubMesh":"No"}]}}""",
+            R(("MeshType", "Number of Elements"), ("Number1", "3"), ("Number2", "2"))),
+        ("Assign Area Edge Constraints", "Area Edge Constraint Assignments", """{"tables":{"Area Edge Constraint Assignments":[{"Constrained":"Yes"}]}}""",
+            R(("Constrained", "Yes"))),
         ("Assign Area Rebar Ratio for Creep Analysis", "Area Rebar Ratio For Creep Analysis Assignments", """{"tables":{"Area Rebar Ratio For Creep Analysis Assignments":[{"UserRatio":"0.004"}]}}""", R(("UserRatio", "0.004"))),
     ];
 
