@@ -56,15 +56,14 @@ public static partial class SdbSave
         var codes = CodeLoads(target, was, now);
         foreach (var why in UnwrittenRebar(opened, target, now)) codes.Add((why, null, why));
         var foundations = target.DefinitionTables?.GetValueOrDefault(SapFoundations.PropertyTable);
-        if (foundations is not null) codes.AddRange(FoundationSteps(SapFoundations.Properties(opened), foundations,
-            was.GetValueOrDefault("MATERIAL PROPERTIES 01 - GENERAL") is { Count: > 1 } mats ? mats[1].GetValueOrDefault("Material") : null));
+        if (foundations is not null) codes.AddRange(FoundationSteps(SapFoundations.Properties(opened), foundations, was.GetValueOrDefault("MATERIAL PROPERTIES 01 - GENERAL")));
         return Save(file, Path.GetFileNameWithoutExtension(source), was, now, output, codes, shapes, foundations);
     }
 
     /// <summary>Define > Foundation Properties: SAP2000's text file has no rows of them, so the Engine's own table is
     /// compared with the file's records (SdbEdits.Foundations): a property the Engine no longer has is deleted, a new one
     /// added; one changed is refused, as no SAP2000 26.3 save shows a property changed (part 3 only adds them).</summary>
-    internal static List<(string What, Action<SdbEdits>? Step, string? Refusal)> FoundationSteps(List<Dictionary<string, string>> file, List<Dictionary<string, string>> engine, string? secondMaterial = null)
+    internal static List<(string What, Action<SdbEdits>? Step, string? Refusal)> FoundationSteps(List<Dictionary<string, string>> file, List<Dictionary<string, string>> engine, List<Dictionary<string, string>>? materials = null)
     {
         var steps = new List<(string, Action<SdbEdits>?, string?)>();
         static string Name(Dictionary<string, string> r) => r.GetValueOrDefault("Name") ?? "";
@@ -82,7 +81,15 @@ public static partial class SdbSave
                 if (!SdbEdits.SameFoundation(had, r)) steps.Add((what, null, $"changing {what}: no SAP2000 26.3 save shows a foundation property changed (sap2000-objects part 3 only adds them); delete it and add it again"));
                 continue;
             }
-            if (SdbEdits.FoundationRefusal(r, secondMaterial) is { } why) { steps.Add((what, null, why)); continue; }
+            // The form's default material where the model has no 4000Psi is the model's first concrete: P7 (pc-captures/
+            // sap-forms 2026-12-14, CPM-FOOT added to P01 with the rest default) got 35/45, P01's first concrete. The Engine's
+            // row is given it too, so the read back matches (the every-option rows on P01, 2026-12-17).
+            var mat = r.GetValueOrDefault("Material") ?? "";
+            if (materials is not null && (mat.Length == 0 || mat.Equals(SapFoundations.Default(r.GetValueOrDefault("Type") ?? "Isolated Footing")["Material"], StringComparison.OrdinalIgnoreCase))
+                && !materials.Exists(m => (m.GetValueOrDefault("Material") ?? "").Equals(mat, StringComparison.OrdinalIgnoreCase))
+                && materials.Find(m => m.GetValueOrDefault("Type") == "Concrete")?.GetValueOrDefault("Material") is { Length: > 0 } concrete)
+                r["Material"] = concrete;
+            if (SdbEdits.FoundationRefusal(r) is { } why) { steps.Add((what, null, why)); continue; }
             var row = new Dictionary<string, string>(r, StringComparer.Ordinal);
             steps.Add(($"add {what} ({r.GetValueOrDefault("Type")})", e => e.AddFoundationProperty(row), null));
         }

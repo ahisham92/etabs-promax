@@ -21,12 +21,12 @@ namespace CsiProMax.ProgramFiles;
 /// GUID and the values set, added at the end of the list, as 01_properties has them. Everything else in the file was
 /// the same in the two saves (SAP2000 gave the two default properties new GUIDs on saving).</item>
 /// <item>Only what the saves changed is written: the name, Lx and Ly, the thickness and the layers' Ks. A property whose
-/// mesh size, soil cover, cantilevers, material, layer count, layer thickness or shear factor is not the form's default
+/// mesh size, soil cover, cantilevers, layer count, layer thickness or shear factor is not the form's default
 /// is refused by name: no save shows where SAP2000 keeps those changed (AverageKs and NKZones, for one, stayed 27000 and
 /// 2 when ISO3x2's Ks changed).</item>
 /// <item>A delete takes the property's record out of the list: 00_base3 is 01_properties with ISO3x2 and STRIP3 taken
-/// out. The last property, and a property of a model with foundations drawn (whose assemblies name properties), are
-/// refused: no save shows either.</item>
+/// out. The last property leaves no list, as P01 had before P22a's first property; a property of a model with
+/// foundations drawn (whose assemblies name properties) is refused: no save shows it.</item>
 /// </list>
 /// </summary>
 public sealed partial class SdbEdits
@@ -77,7 +77,7 @@ public sealed partial class SdbEdits
 
     /// <summary>Why a foundation property row cannot be written as SAP2000 26.3 saves it, or null when it can: only the
     /// fields the part 3 saves changed may differ from the form's defaults.</summary>
-    public static string? FoundationRefusal(IReadOnlyDictionary<string, string> row, string? secondMaterial = null)
+    public static string? FoundationRefusal(IReadOnlyDictionary<string, string> row)
     {
         var name = row.GetValueOrDefault("Name") ?? "";
         var type = row.GetValueOrDefault("Type") ?? "";
@@ -90,11 +90,9 @@ public sealed partial class SdbEdits
         foreach (var (f, words) in new[] { ("MeshSize", "Max Mesh Size"), ("SoilCover", "Soil Cover"), ("L1", "Left Cantilever L1"), ("L2", "Right Cantilever L2") })
             if (dflt.TryGetValue(f, out var d) && !Same(Num(row.GetValueOrDefault(f) ?? d), Num(d)))
                 return Need($"{words} {row.GetValueOrDefault(f)} (default {d})");
-        // The material: part 3's default (4000Psi), or the model's second material, the place every save's footing had
-        // (4000Psi in part 3, 35/45 in P7), when the caller knows it; AddFoundationProperty checks it against the model.
-        if (row.GetValueOrDefault("Material") is { Length: > 0 } mat && !mat.Equals(dflt["Material"], StringComparison.OrdinalIgnoreCase)
-            && !(secondMaterial is not null && mat.Equals(secondMaterial, StringComparison.OrdinalIgnoreCase)))
-            return Need($"material {mat} (default {dflt["Material"]})");
+        // The material: any concrete of the model. P22a (pc-captures/sap-forms/P22, 2026-12-17: CPM-FOOT3 on CPM-C30, the
+        // model's 7th material) differs from P7's CPM-FOOT (35/45, the 2nd) only in the name and the GUIDs, so the place
+        // is not kept; AddFoundationProperty checks the material is a concrete of the model, as every save's was.
         var layers = Layers(row.GetValueOrDefault("Layers") ?? dflt["Layers"]);
         var given = Layers(dflt["Layers"]);
         if (layers.Count != given.Count) return Need($"{layers.Count} soil layers (default {given.Count})");
@@ -127,8 +125,7 @@ public sealed partial class SdbEdits
     public void AddFoundationProperty(IReadOnlyDictionary<string, string> row)
     {
         Unlocked();
-        var second = List("Materials") is { Count: > 1 } mats ? mats[1].Field("Name")?.Text : null;
-        if (FoundationRefusal(row, second) is { } why) throw Refused(why);
+        if (FoundationRefusal(row) is { } why) throw Refused(why);
         var name = row["Name"].Trim();
         var holder = root.Field("BridgeMisc") is { } misc && Is(misc, "S_BridgeMiscParameters", 4) ? misc.Field("FoundationProperties") : null;
         // The first property of a model with none (P7, pc-captures/sap-forms 2026-12-14: CPM-FOOT, Isolated Footing Lx 2,
@@ -144,12 +141,14 @@ public sealed partial class SdbEdits
             throw Refused($"foundation property {name} in a model with no foundation property list");
         if (name.Length == 0) throw new ArgumentException("A foundation property has a name.");
         if (list.Any(p => p.Field("Name")?.Text.Equals(name, StringComparison.OrdinalIgnoreCase) == true)) throw new InvalidDataException($"The model already has a foundation property {name}.");
-        // The material's GUID is in two places; the record also keeps a 1 before it, which is 4000Psi's place in part 3's
-        // material list as well: a model where it is another place is refused rather than guessed.
+        // The material's GUID is in two places. The 1 before it is the same whatever the material's place: P22a's CPM-C30,
+        // the 7th material, keeps it as P7's 35/45, the 2nd (pc-captures/sap-forms/P22, 2026-12-17, D19011's first
+        // property, Ahmed). Every save's footing was on a concrete, so another type is refused rather than guessed.
         var materials = List("Materials");
         var material = row.GetValueOrDefault("Material") is { Length: > 0 } given ? given : SapFoundations.Default(row["Type"])["Material"];
         var at = materials.FindIndex(m => m.Field("Name")?.Text.Equals(material, StringComparison.OrdinalIgnoreCase) == true);
-        if (at != 1) throw Refused($"foundation property {name} in a model whose {material} is {(at < 0 ? "missing" : $"material {at + 1}")}; in the saves it is the second material, and the record keeps a 1 no save explains");
+        if (at < 0) throw Refused($"foundation property {name} on material {material}, which the model does not have");
+        if (materials[at].Field("Type")?.Number != 2) throw Refused($"foundation property {name} on material {material}, which is not a concrete; every SAP2000 26.3 save's footing was on a concrete");
         var matGuid = materials[at].Field("Guid")?.Text ?? "";
         if (!Guid.TryParse(matGuid, out _)) throw Refused($"foundation property {name}: material {material} has no GUID (a file of SAP2000 24 or older)");
         var iso = row["Type"] == "Isolated Footing";
@@ -194,7 +193,9 @@ public sealed partial class SdbEdits
         var p = list.FirstOrDefault(x => x.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no foundation property {name}.");
         if (root.Field("FoundationAssemblies")?.Items is { Count: > 0 })
             throw Refused($"deleting foundation property {name} in a model with foundations drawn; a SAP2000 26.3 save of a property deleted beside drawn foundations is needed");
-        if (list.Count == 1) throw Refused($"deleting foundation property {name}, the model's last; a SAP2000 26.3 save of the list emptied is needed");
+        // The model's last: the list goes back to none, as P01 had it before SAP2000's form added CPM-FOOT3 (P22a,
+        // pc-captures/sap-forms/P22, 2026-12-17: the list of one property is the only change to the bridge settings).
+        if (list.Count == 1) { holder!.Items = null; holder.Columns = 0; holder.Rows = 0; return; }
         list.Remove(p);
         Count(holder!);
     }

@@ -54,7 +54,6 @@ static class SdbFoundationTests
                 (Row("Isolated Footing", "F", ("MeshSize", "0.5")), "Max Mesh Size"),
                 (Row("Isolated Footing", "F", ("SoilCover", "2")), "Soil Cover"),
                 (Row("Combined Footing", "F", ("L1", "3")), "Left Cantilever"),
-                (Row("Isolated Footing", "F", ("Material", "A992Fy50")), "material"),
                 (Row("Isolated Footing", "F", ("Layers", "2,18000,0.1")), "soil layers"),
                 (Row("Isolated Footing", "F", ("Layers", "3,18000,0.1;2,36000,0.1")), "thick"),
                 (Row("Isolated Footing", "F", ("Layers", "2,18000,0.2;2,36000,0.1")), "shear factor"),
@@ -63,6 +62,8 @@ static class SdbFoundationTests
                 var why = SdbEdits.FoundationRefusal(row) ?? throw new Exception(word + " was not refused");
                 Check(why.Contains(word, StringComparison.Ordinal) && why.Contains("01_properties", StringComparison.Ordinal), why);
             }
+            // Any material passes here (P22a: a footing on the model's 7th material); the save checks it is a concrete.
+            Check(SdbEdits.FoundationRefusal(Row("Isolated Footing", "F", ("Material", "CPM-C30"))) is null, "a footing on another concrete refused");
             Check(SdbEdits.FoundationRefusal(Row("Isolated Footing", "P", ("Type", "Pile Group"))) is { } pile && pile.Contains("Isolated Footing and Combined Footing", StringComparison.Ordinal), "a pile group was not refused");
             Check(SdbEdits.SameFoundation(Row("Isolated Footing", "F"), Row("Isolated Footing", "F", ("Layers", "2,18000.000000000004,0.1;2,36000,0.1"))), "SAP2000's 18000.000000000004 is the form's 18000");
         });

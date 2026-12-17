@@ -210,6 +210,8 @@ static class SdbCommandFixTests
         {
             var file = ProgramFile.Read(model);
             if (SapFoundations.Properties(SdbModel.Read(file)) is { Count: > 0 }) return;
+            // P7's material: a model with no 35/45 (D19011) is SdbP22FoundationTests' (any concrete, P22a).
+            if (!CsiTableText.Parse(SdbModel.S2k(file).Text)["MATERIAL PROPERTIES 01 - GENERAL"].Exists(m => m.GetValueOrDefault("Material") == "35/45")) return;
             var target = SdbSave.Open(model);
             ((target.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase))[SapFoundations.PropertyTable] = []).Add(new Dictionary<string, string>(StringComparer.Ordinal) { ["Name"] = "CPM-FOOT", ["Type"] = "Isolated Footing", ["Material"] = "35/45",
                 ["Lx"] = "2", ["Ly"] = "2", ["T"] = "0.6", ["MeshSize"] = "1", ["SoilCover"] = "1", ["Layers"] = "2,1835.46,0.1;2,3670.92,0.1" });
