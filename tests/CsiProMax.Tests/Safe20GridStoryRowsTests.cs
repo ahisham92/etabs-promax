@@ -19,5 +19,12 @@ static class Safe20GridStoryRowsTests
             foreach (var step in new[] { "story Story1: a master story", "story Story1: similar to Story1" })
                 Check(!EdbSave.Safe20Writes(step) && !EdbSave.Safe20Derived(step), step);
         });
+        yield return ("SAFE 20.1 .FDB: a story's height and the base's elevation are written into its own file", () =>
+        {
+            // The SAFE command test on Ehab's RC-PN: define_stories (Story1 to 144.1) was refused for "frame 1 of format 14";
+            // SAFE's frame (14) and shell (28) records keep the joints, curve and length where ETABS's 17 and 30 do.
+            foreach (var step in new[] { "story Story1 height 144.1", "base Base elevation -1" })
+                Check(EdbSave.Safe20Derived(step), step);
+        });
     }
 }
