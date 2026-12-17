@@ -156,6 +156,9 @@ public static class DefineTools
     {
         var link = Offline(e);
         var table = a.Need("table");
+        // A SAFE model takes none of what SAFE has not (hinges, nonlinear links, functions, auto lateral loads, response
+        // spectrum or history cases, load sets): Ahmed 2026-12-17, the SAFE every-command test.
+        if (ToolPrograms.SafeTableRefusal(link.Model.Target, DefineTables.FullName(table) ?? table) is { } noSafe) throw new ToolInputException(noSafe);
         // A one-row options table of SAFE's (preferences, analysis options) has no definition name.
         var name = SafeTables.Full(table) is { } safe && SafeTables.KeyField(safe) is null ? a.Text("name").Trim() : a.Need("name").Trim();
         if (!a.TryGetProperty("rows", out var r) || r.ValueKind != JsonValueKind.Array) throw new ToolInputException("rows is a list of {field: value}.");

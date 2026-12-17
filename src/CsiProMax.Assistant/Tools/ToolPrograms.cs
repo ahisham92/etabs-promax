@@ -131,8 +131,45 @@ public static class ToolPrograms
         // table in any of them), and the .s2k writer already leaves decks out as having no SAP2000 equal. define_deck on
         // P01 and D19011 changed the Engine's model and nothing reached the .SDB (4 silent drops, every-command test
         // 2026-12-14). SAFE keeps the tool as before.
+        // SAFE 20.1's Define > Load Cases has Linear Static, Nonlinear Static, Nonlinear Staged Construction, Modal (Eigen,
+        // Ritz) and Hyperstatic only (Ehab's pictures of every load case type, issue 784, 2026-12-15): no response spectrum
+        // or time history case, so no function for one. The SAFE every-command test counted 40 define_function steps as
+        // failures on Ehab's SAFE 20.1 file (Ahmed 2026-12-17: hide what SAFE has not, don't build it).
+        ["define_function"] = new([Etabs, Sap], "response spectrum or time history functions", new Dictionary<string, string> { [Safe] = "its load cases are static, modal and hyperstatic only, with no response spectrum or time history case to use a function" }),
         ["define_deck"] = new([Etabs, Safe], "deck sections", new Dictionary<string, string> { [Sap] = "its area sections are Shell, Plane and Asolid (Define > Section Properties > Area Sections): give the slab a shell section of its own thickness (define_shell_type) instead" }),
     };
+
+    /// <summary>The load case types SAFE 20.1's Define > Load Cases offers of the Engine's (Ehab's pictures, issue 784,
+    /// 2026-12-15); staged construction and hyperstatic cases have tools of their own.</summary>
+    public static readonly string[] SafeCaseTypes = ["Linear Static", "Nonlinear Static", "Modal - Eigen", "Modal - Ritz"];
+
+    /// <summary>The refusal of a load case type SAFE has not, on a SAFE model; null otherwise.</summary>
+    public static string? SafeCaseRefusal(string target, string type) =>
+        target != Safe || SafeCaseTypes.Contains(type, StringComparer.OrdinalIgnoreCase) || !AnalysisDefs.CaseTypes.Contains(type, StringComparer.OrdinalIgnoreCase) ? null
+            : $"{StructuralModel.TargetName(Safe)} has no {type} load case: its Define > Load Cases offers {string.Join(", ", SafeCaseTypes)}, Nonlinear Staged Construction and Hyperstatic (define_hyperstatic_case).";
+
+    /// <summary>
+    /// The definition table families SAFE has not (none of SAFE's own .f2k exports or its forms has them): nonlinear hinges,
+    /// link types other than Linear and their acceptance criteria, functions, auto seismic, wind and notional loads, the
+    /// response spectrum, time history and buckling case tables, and shell uniform load sets. The SAFE every-command test ran
+    /// ETABS's forms of these on SAFE files and counted each as a failure (Ahmed 2026-12-17: hide what SAFE has not).
+    /// </summary>
+    public static string? SafeTableRefusal(string target, string table)
+    {
+        if (target != Safe) return null;
+        static bool Starts(string t, string p) => t.StartsWith(p, StringComparison.OrdinalIgnoreCase);
+        string? what =
+            Starts(table, "Hinge") || Starts(table, "Frame Hinge") ? "nonlinear hinges"
+            : Starts(table, "Link Property Definitions - ") && !(table.EndsWith("- Linear", StringComparison.OrdinalIgnoreCase) || table.EndsWith("- Summary", StringComparison.OrdinalIgnoreCase))
+                ? table.Contains("Acceptance Criteria", StringComparison.OrdinalIgnoreCase) ? "link acceptance criteria" : "nonlinear link properties (its links are linear)"
+            : Starts(table, "Functions - ") || Starts(table, "Function - ") ? "response spectrum or time history functions"
+            : Starts(table, "Load Pattern Definitions - Auto ") ? "automatic seismic, wind or notional loads"
+            : Starts(table, "Load Case Definitions - ") && (table.Contains("Response Spectrum", StringComparison.OrdinalIgnoreCase) || table.Contains("History", StringComparison.OrdinalIgnoreCase)
+                || table.Contains("Buckling", StringComparison.OrdinalIgnoreCase) || table.Contains("Damping", StringComparison.OrdinalIgnoreCase)) ? "response spectrum, time history or buckling load cases"
+            : Starts(table, "Shell Uniform Load Set") ? "shell uniform load sets"
+            : null;
+        return what is null ? null : $"{StructuralModel.TargetName(Safe)} has no {what}: table '{table}' is another program's, so it is hidden on a {StructuralModel.TargetName(Safe)} model.";
+    }
 
     /// <summary>The tools listed here, for tests.</summary>
     public static IReadOnlyCollection<string> Listed => Table.Keys;

@@ -52,8 +52,11 @@ public static class EtabsLinkRoundTrip
     /// <summary>In the Modeler's part, before the .e2k is written: each form's values set as the form sets them.</summary>
     public static void Define(FieldContext ctx)
     {
+        var target = (ctx.Link as OfflineEtabs)?.Model.Target ?? "";
         foreach (var (form, table, name, rows) in Forms)
         {
+            // SAFE's links are linear only: its other link types and acceptance criteria are left out on a SAFE model (Ahmed 2026-12-17).
+            if (Tools.ToolPrograms.SafeTableRefusal(target, table) is not null) continue;
             var json = new JsonObject { ["table"] = table, ["name"] = name, ["rows"] = new JsonArray(rows.Select(r => (JsonNode)new JsonObject(r.Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)kv.Value)))).ToArray()) };
             ctx.Tool("define_table_rows", json.ToJsonString(), a => FieldContext.Expect(Int(a["rows"]) == rows.Length,
                 $"{table}: {name} holds {a["rows"]} rows, the form set {rows.Length}"), $"ETABS form {form}: {table} set as the form sets it"); // ETABS itself
