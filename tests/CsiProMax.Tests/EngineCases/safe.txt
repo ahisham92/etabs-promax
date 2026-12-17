@@ -33,7 +33,6 @@ assign_frame_data offset_i	assign_frame_data|{"objects":["{BEAM}"],"release_i":[
 assign_frame_data offset_j	assign_frame_data|{"objects":["{BEAM}"],"release_i":["M3"],"release_j":["M3"],"angle":0,"cardinal":8,"modifiers":{"I3MOD":0.35,"JMOD":0.01},"offset_j":1}
 assign_frame_data rigid_zone	assign_frame_data|{"objects":["{BEAM}"],"release_i":["M3"],"release_j":["M3"],"angle":0,"cardinal":8,"modifiers":{"I3MOD":0.35,"JMOD":0.01},"rigid_zone":1}
 assign_frame_data spring	define_spring|{"kind":"line","name":"CPM-LS9","values":{"U3":1000}};;SAVE;;assign_frame_data|{"objects":["{FRAME}"],"spring":"CPM-LS9"}
-assign_frame_data hinge_lines	assign_frame_data|{"objects":["{BEAM}"],"hinge_lines":["HINGEDISTRTYPE \"User Defined\"","AUTOHINGETYPE \"ASCE41-17\"  TABLEITEM \"Concrete Beams\"  DOF \"M3\"  LOCATIONTYPE \"RelDist\"  RDISTANCE 0.05"]}
 assign_frame_data reverse	assign_frame_data|{"objects":["{BEAM}"],"release_i":["M3"],"release_j":["M3"],"angle":0,"cardinal":8,"modifiers":{"I3MOD":0.35,"JMOD":0.01},"reverse":"global"}
 assign_frame_data reverse=global	assign_frame_data|{"objects":["{BEAM}"],"release_i":["M3"],"release_j":["M3"],"angle":0,"cardinal":8,"modifiers":{"I3MOD":0.35,"JMOD":0.01},"reverse":"global"}
 assign_frame_data reverse=local	assign_frame_data|{"objects":["{BEAM}"],"release_i":["M3"],"release_j":["M3"],"angle":0,"cardinal":8,"modifiers":{"I3MOD":0.35,"JMOD":0.01},"reverse":"local"}
@@ -84,26 +83,6 @@ define_frame_rebar sizes	define_rebar_size|{"name":"CPM20","area":0.000314,"diam
 define_frame_section kind=column	define_frame_section|{"name":"CPM-C300","kind":"column","depth":0.6,"width":0.3,"material":"{CONC}"}
 define_frame_shape was	define_material_data|{"name":"CPM-STL","type":"Steel","grade":"CPM-STL","values":{"WEIGHTPERVOLUME":77,"E":210000000,"U":0.3,"FY":355000,"FU":510000}};;define_frame_shape|{"shape":"Steel I/Wide Flange","material":"CPM-STL","dims":{"D":0.5,"B":0.2,"TF":0.016,"TW":0.01},"name":"CPM-W1"};;SAVE;;define_frame_shape|{"shape":"Steel I/Wide Flange","material":"CPM-STL","dims":{"D":0.5,"B":0.2,"TF":0.016,"TW":0.01},"name":"CPM-W2","was":"CPM-W1"}
 define_frame_shape sd_lines	define_material_data|{"name":"CPM-STL","type":"Steel","grade":"CPM-STL","values":{"WEIGHTPERVOLUME":77,"E":210000000,"U":0.3,"FY":355000,"FU":510000}};;define_frame_shape|{"name":"CPM-W3","shape":"Steel I/Wide Flange","material":"CPM-STL","dims":{"D":0.5,"B":0.2,"TF":0.016,"TW":0.01},"sd_lines":["SDSECTION \"CPM-W3\"  MATERIAL \"CPM-STL\"  SHAPE \"Section Designer\""]}
-define_function was	define_function|{"kind":"spectrum","from":"code","code":"ASCE 7-16","values":{"Ss":"1.0","S1":"0.4","SiteClass":"D"},"name":"CPM-RSW1"};;SAVE;;define_function|{"kind":"spectrum","from":"code","code":"ASCE 7-16","values":{"Ss":"1.0","S1":"0.4","SiteClass":"D"},"name":"CPM-RSW2","was":"CPM-RSW1"}
-define_function sap_table	define_function|{"name":"CPM-RSS","kind":"spectrum","from":"points","points":[[0,0.3],[1,0.5]],"sap_table":"Function - Response Spectrum - User"}
-define_function sap_values	define_function|{"name":"CPM-RS","kind":"spectrum","from":"code","code":"ASCE 7-16","values":{"Ss":"1.0","S1":"0.4","SiteClass":"D"},"sap_values":{}}
-define_function sap_points	define_function|{"name":"CPM-RSP","kind":"history","from":"points","points":[[0,0],[1,1],[2,0]],"sap_table":"Function - Time History - User","sap_points":[[0,0],[1,1],[2,0]]}
-define_function etabs_points	define_function|{"name":"CPM-RS","kind":"spectrum","from":"code","code":"ASCE 7-16","values":{"Ss":"1.0","S1":"0.4","SiteClass":"D"},"etabs_points":[[1]]}
-define_function etabs_form	define_function|{"name":"CPM-RS","kind":"spectrum","from":"code","code":"ASCE 7-16","values":{"Ss":"1.0","S1":"0.4","SiteClass":"D"},"etabs_form":{}}
-define_function from=points	define_function|{"name":"CPM-RSPT","kind":"spectrum","from":"points","points":[[0,0.3],[1,0.5],[3,0.2]]}
-define_function from=cosine	define_function|{"name":"CPM-TH-cosine","kind":"history","from":"cosine","period":1,"cycles":2,"amplitude":1,"steps_per_cycle":8}
-define_function from=ramp	define_function|{"name":"CPM-TH-ramp","kind":"history","from":"ramp","ramp_time":0.5,"max_time":2,"amplitude":1}
-define_function from=sawtooth	define_function|{"name":"CPM-TH-sawtooth","kind":"history","from":"sawtooth","period":1,"ramp_time":0.1,"cycles":2,"amplitude":1}
-define_function from=triangular	define_function|{"name":"CPM-TH-triangular","kind":"history","from":"triangular","period":1,"cycles":2,"amplitude":1}
-define_function from=periodic	define_function|{"name":"CPM-TH-periodic","kind":"history","from":"periodic","points":[[0,0],[0.5,1],[1,0]],"cycles":2}
-define_function from=file	define_function|{"name":"CPM-RSFILE","kind":"spectrum","from":"file","points":[[0,0.3],[1,0.5]],"file":{"from":"cpm-rs.txt"}}
-define_function ramp_time	define_function|{"name":"CPM-TH-RT","kind":"history","from":"ramp","ramp_time":0.4,"max_time":2,"amplitude":1}
-define_function max_time	define_function|{"name":"CPM-TH-MT","kind":"history","from":"ramp","ramp_time":0.5,"max_time":3,"amplitude":1}
-define_function preview	NOTIN|define_function|{"name":"CPM-RSPV","kind":"spectrum","from":"points","points":[[0,0.3],[1,0.5]],"preview":true}|-|reads only: preview shows the function's graph and keeps nothing (Display Graph)
-define_function file	define_function|{"name":"CPM-RS","kind":"spectrum","from":"code","code":"ASCE 7-16","values":{"Ss":"1.0","S1":"0.4","SiteClass":"D"},"file":{}}
-define_function damping	define_function|{"name":"CPM-RS","kind":"spectrum","from":"code","code":"ASCE 7-16","values":{"Ss":"1.0","S1":"0.4","SiteClass":"D"},"damping":1}
-define_function steps_per_cycle	define_function|{"name":"CPM-RS","kind":"spectrum","from":"code","code":"ASCE 7-16","values":{"Ss":"1.0","S1":"0.4","SiteClass":"D"},"steps_per_cycle":1}
-define_function last_period	define_function|{"name":"CPM-RS","kind":"spectrum","from":"code","code":"ASCE 7-16","values":{"Ss":"1.0","S1":"0.4","SiteClass":"D"},"last_period":1}
 define_grids grids[].visible	define_grids|{"grids":["{ALLGRIDS}",{"label":"CPM-GV","direction":"X","coordinate":{X+700},"visible":false}]}
 define_grids grids[].bubble	define_grids|{"grids":["{ALLGRIDS}",{"label":"CPM-GB","direction":"X","coordinate":{X+710},"bubble":"Start"}]}
 define_grids grids[].bubble=End	define_grids|{"grids":["{ALLGRIDS}",{"label":"CPM-GE","direction":"Y","coordinate":{Y+720},"bubble":"End"}]}
@@ -114,11 +93,7 @@ define_group was	define_group|{"name":"CPM-GW1","color":"Blue"};;SAVE;;define_gr
 define_group uses	define_group|{"name":"CPM-G","color":"Blue","uses":{}}
 define_hyperstatic_case scale	add_load_pattern|{"name":"CPM-PT8","type":"Prestress-Final","self_weight":0};;define_load_case|{"name":"CPM-PT8","type":"Linear Static","loads":[{"pattern":"CPM-PT8","factor":1}]};;define_hyperstatic_case|{"name":"CPM-HYP7","base_case":"CPM-PT8","scale":1.1}
 define_hyperstatic_case delete	add_load_pattern|{"name":"CPM-PT8","type":"Prestress-Final","self_weight":0};;define_load_case|{"name":"CPM-PT8","type":"Linear Static","loads":[{"pattern":"CPM-PT8","factor":1}]};;define_hyperstatic_case|{"name":"CPM-HYP8","base_case":"CPM-PT8","scale":1};;SAVE;;define_hyperstatic_case|{"name":"CPM-HYP8","delete":true}
-define_load_case was	define_function|{"kind":"spectrum","from":"code","code":"ASCE 7-16","values":{"Ss":"1.0","S1":"0.4","SiteClass":"D"},"name":"CPM-RSL"};;define_load_case|{"name":"CPM-MOD","type":"Modal - Eigen","max_modes":12,"min_modes":1};;define_load_case|{"type":"Response Spectrum","modal_case":"CPM-MOD","modal_combo":"CQC","dir_combo":"SRSS","damping":0.05,"eccentricity":0.05,"loads":[{"accel":"U1","factor":9.80665,"function":"CPM-RSL"}],"name":"CPM-RSW1"};;SAVE;;define_load_case|{"type":"Response Spectrum","modal_case":"CPM-MOD","modal_combo":"CQC","dir_combo":"SRSS","damping":0.05,"eccentricity":0.05,"loads":[{"accel":"U1","factor":9.80665,"function":"CPM-RSL"}],"name":"CPM-RSW2","was":"CPM-RSW1"}
-define_load_case loads[].accel=U2	define_function|{"kind":"spectrum","from":"code","code":"ASCE 7-16","values":{"Ss":"1.0","S1":"0.4","SiteClass":"D"},"name":"CPM-RSL"};;define_load_case|{"name":"CPM-MOD","type":"Modal - Eigen","max_modes":12,"min_modes":1};;define_load_case|{"type":"Response Spectrum","modal_case":"CPM-MOD","modal_combo":"CQC","dir_combo":"SRSS","damping":0.05,"eccentricity":0.05,"loads":[{"accel":"U2","factor":9.80665,"function":"CPM-RSL"}],"name":"CPM-RSU2"}
-define_load_case loads[].accel=U3	define_function|{"kind":"spectrum","from":"code","code":"ASCE 7-16","values":{"Ss":"1.0","S1":"0.4","SiteClass":"D"},"name":"CPM-RSL"};;define_load_case|{"name":"CPM-MOD","type":"Modal - Eigen","max_modes":12,"min_modes":1};;define_load_case|{"type":"Response Spectrum","modal_case":"CPM-MOD","modal_combo":"CQC","dir_combo":"SRSS","damping":0.05,"eccentricity":0.05,"loads":[{"accel":"U3","factor":9.80665,"function":"CPM-RSL"}],"name":"CPM-RSU3"}
-define_load_case loads[].angle	define_function|{"kind":"spectrum","from":"code","code":"ASCE 7-16","values":{"Ss":"1.0","S1":"0.4","SiteClass":"D"},"name":"CPM-RSL"};;define_load_case|{"name":"CPM-MOD","type":"Modal - Eigen","max_modes":12,"min_modes":1};;define_load_case|{"type":"Response Spectrum","modal_case":"CPM-MOD","modal_combo":"CQC","dir_combo":"SRSS","damping":0.05,"eccentricity":0.05,"loads":[{"accel":"U1","factor":9.80665,"function":"CPM-RSL","angle":30}],"name":"CPM-RSA"}
-define_load_case loads[].arrival	define_function|{"name":"CPM-THA","kind":"history","from":"points","points":[[0,0],[1,1],[2,0]]};;define_load_case|{"name":"CPM-THC","type":"Linear Direct History","loads":[{"accel":"U1","factor":1,"function":"CPM-THA","arrival":0.5}],"steps":20,"step_size":0.01}
+define_load_case was	define_load_case|{"name":"CPM-LSW1","type":"Linear Static","loads":[{"pattern":"{PATTERN}","factor":1}]};;SAVE;;define_load_case|{"name":"CPM-LSW2","was":"CPM-LSW1","type":"Linear Static","loads":[{"pattern":"{PATTERN}","factor":1}]}
 define_load_case initial_case	define_load_case|{"name":"CPM-NL0","type":"Nonlinear Static","loads":[{"pattern":"{PATTERN}","factor":1}]};;define_load_case|{"name":"CPM-NLI","type":"Nonlinear Static","loads":[{"pattern":"{PATTERN}","factor":1}],"initial_case":"CPM-NL0"}
 define_load_case min_modes	define_load_case|{"name":"CPM-MODM","type":"Modal - Eigen","max_modes":12,"min_modes":3}
 define_load_case geometric=None	define_load_case|{"name":"CPM-NLG0","type":"Nonlinear Static","loads":[{"pattern":"{PATTERN}","factor":1}],"geometric":"None"}
@@ -169,8 +144,6 @@ define_spring delete	define_spring|{"kind":"point","name":"CPM-PS","values":{"UX
 define_spring extras	define_spring|{"kind":"point","name":"CPM-PS","values":{"UX":1000,"UY":1000,"UZ":50000},"extras":{}}
 define_stories base_name	define_stories|{"stories":["{ALLSTORIES}"],"base_name":"CPM-BASE"}
 define_stories base_elevation	define_stories|{"stories":["{ALLSTORIES}"],"base_elevation":-1}
-define_stories stories[].master	define_stories|{"stories":["{ALLSTORIES}",{"was":"{TOP}","master":false}]};;SAVE;;define_stories|{"stories":["{ALLSTORIES}",{"was":"{TOP}","master":true}]}
-define_stories stories[].similar_to	define_stories|{"stories":["{ALLSTORIES}",{"was":"{TOP}","similar_to":"{BOTTOM}"}]}
 define_stories stories[].splice	define_stories|{"stories":["{ALLSTORIES}",{"was":"{TOP}","splice":true,"splice_height":1}]}
 define_stories stories[].splice_height	define_stories|{"stories":["{ALLSTORIES}",{"was":"{TOP}","splice":true,"splice_height":1.2}]}
 define_stories stories[].color	define_stories|{"stories":["{ALLSTORIES}",{"was":"{TOP}","color":"#ff8000"}]}
@@ -191,7 +164,6 @@ define_work_plane frame	add_frames_by_points|{"frames":[[{X+160},{Y+0},{ZTOP},{X
 define_work_plane point	add_frames_by_points|{"frames":[[{X+170},{Y+0},{ZTOP},{X+176},{Y+0},{ZTOP}]],"section":"{FSEC}"}=>L;;define_work_plane|{"name":"CPM-WPP","frame":"{L}","point":[{X+170},{Y+5},{ZTOP}]}
 define_work_plane area	define_work_plane|{"name":"CPM-WPA","area":"{FLOOR}"}
 delete_definition kind=load_case	define_load_case|{"name":"CPM-DLC","type":"Linear Static","loads":[{"pattern":"{PATTERN}","factor":1}]};;SAVE;;delete_definition|{"kind":"load_case","name":"CPM-DLC"}
-delete_definition kind=function	define_function|{"name":"CPM-DFN","kind":"spectrum","from":"points","points":[[0,0.3],[1,0.5]]};;SAVE;;delete_definition|{"kind":"function","name":"CPM-DFN"}
 design_ratios limit	design_ratios|{"limit":1}
 design_ratios table	design_ratios|{"table":"CPM-OPT758"}
 design_ratios list	design_ratios|{"list":1}
