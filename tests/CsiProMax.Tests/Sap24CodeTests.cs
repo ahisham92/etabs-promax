@@ -141,5 +141,24 @@ static class Sap24CodeTests
             catch (ToolInputException ex) { said = ex.Message; }
             Check(said.Contains("Cable data", StringComparison.OrdinalIgnoreCase), "the live cable refusal: " + said);
         });
+    
+        yield return ("SAP2000 24: the program's own Sine is given by SetSine's own parameters (SineP, SineSteps, SineCycles, SineAmp), and the Modeler's Sine has 8 steps a cycle or more", () =>
+        {
+            // SAP2000 24's own API list in Ehab's field test (issue #802, 2026-12-15): SetSine(String Name, Double SineP,
+            // Int32 SineSteps, Int32 SineCycles, Double SineAmp).
+            var v = CsiFieldSteps.OwnSineValues(["Name", "SineP", "SineSteps", "SineCycles", "SineAmp"]);
+            Check(v is not null && (double)v!["SineP"]! == 0.5 && (int)v["SineSteps"]! == 8 && (int)v["SineCycles"]! == 2 && (int)v["SineAmp"]! == 1 && v.Count == 4, "the four parameters: " + v?.ToJsonString());
+            Check(CsiFieldSteps.OwnSineValues(["Name", "A", "B", "SineSteps", "SineCycles", "SineAmp"]) is null, "two parameters left over: named, not guessed");
+            Check(CsiFieldSteps.OwnSineValues(["Name", "SineP", "SineSteps"]) is null, "no cycles or amplitude: named, not guessed");
+            var csi = Src("src/CsiProMax.Assistant/Field/CsiFieldSteps.cs");
+            Check(csi.IndexOf("if (ownSine is not null)", StringComparison.Ordinal) is var at and > 0 && at < csi.IndexOf("ctx.Skip(\"tool define_function, the program's own Sine\"", StringComparison.Ordinal), "tested by its own parameters before it is named");
+            // SAP2000 24's import log: "StepsPerCyc cannot be less than 8; record skipped", so the read-back found no Sine.
+            foreach (var f in CsiProMax.Assistant.Sap2000.SapFieldSteps.Functions.Where(f => f.Values.ContainsKey("StepsPerCyc")))
+            {
+                var steps = int.Parse(f.Values["StepsPerCyc"]);
+                Check(steps >= 8, $"{f.Name}: {steps} steps a cycle (SAP2000 24 skips fewer than 8)");
+                Check(f.Points.Length == steps * int.Parse(f.Values["NumCycles"]) + 1, $"{f.Name}: a point a step");
+            }
+        });
     }
 }

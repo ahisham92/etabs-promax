@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using CsiProMax.Assistant.Etabs;
 using CsiProMax.Model;
 
@@ -55,6 +57,11 @@ public static class ToolPrograms
         // General Reference Line table (run copy dump), so an ETABS model takes none (0.4.113 run bug 4, Ehab 2026-12-07).
         ["general_reference_line"] = new([Sap], "general reference lines", new Dictionary<string, string> { [Etabs] = "use set_reference_geometry for ETABS's reference points and planes, or grids", [Safe] = "use grids" }), // ETABS itself
         ["set_developed_elevation"] = new([Etabs], "developed elevations"),
+        // ETABS's own Draw items (etabs_objects) and curved objects: SAFE has no curved beams, walls or floor edges and no
+        // ETABS objects; the SAFE every-option cases all said so (EngineCases/safe.txt, 2026-12-17). SAP2000 keeps set_curve
+        // (curved frames of its own, PC 2026-12-06); etabs_objects is ETABS's alone (SAP2000 cases said so too).
+        ["etabs_objects"] = new([Etabs], "ETABS's own Draw items"), // ETABS itself
+        ["set_curve"] = new([Etabs, Sap], "curved beams, walls or floor edges"),
         // The Load Cases arrows (LC 1) and their .EDB order are read from ETABS 23.2's own save (E6, 2026-12-14) only.
         ["order_load_cases"] = new([Etabs], "load case order arrows in Define > Load Cases"),
         // File > Project Information and Comments and Log as ETABS 23.2 keeps them (its .e2k's PROJECTINFO and LOG, its
@@ -77,15 +84,17 @@ public static class ToolPrograms
         ["define_vehicle"] = new([Sap], "moving loads (vehicles)"),
         ["define_vehicle_class"] = new([Sap], "moving loads (vehicle classes)"),
         ["define_moving_case"] = new([Sap], "moving load cases"),
-        // SAP2000's own objects and forms: solids, cables, its foundation forms, its load and object tables and its .s2k.
-        // SAFE has none of them (its objects are slabs, beams, columns, walls, tendons and strips), so they are hidden on a
-        // SAFE model; ETABS keeps them as before (SAFE every-command test, Ehab 2026-12-07).
-        ["add_solids_between_areas"] = new([Etabs, Sap], "solid objects"),
-        ["convert_areas_to_solids"] = new([Etabs, Sap], "solid objects"),
-        ["extrude_areas_to_solids"] = new([Etabs, Sap], "solid objects"),
-        ["extrude_along_path"] = new([Etabs, Sap], "Extrude (frames and areas along a path)"),
-        ["switch_solid_faces"] = new([Etabs, Sap], "solid objects"),
-        ["set_cable_tendon_shape"] = new([Etabs, Sap], "cable objects or SAP2000's tendon shape form"),
+        // SAP2000's own objects and forms: solids, cables, extrusion along a path, its foundation forms and its object
+        // tables. SAFE has none of them (its objects are slabs, beams, columns, walls, tendons and strips), and neither has
+        // ETABS 23.2 (no Solid Properties in its Define menu, no cable objects, no Edit > Extrude along a path, no
+        // foundation forms: the every-option cases of EngineCases/etabs.txt all said so). They are hidden on both, not
+        // offered and then refused (Ahmed 2026-12-17 "for all programs hide the unneeded items").
+        ["add_solids_between_areas"] = new([Sap], "solid objects"),
+        ["convert_areas_to_solids"] = new([Sap], "solid objects"),
+        ["extrude_areas_to_solids"] = new([Sap], "solid objects"),
+        ["extrude_along_path"] = new([Sap], "Extrude (frames and areas along a path)"),
+        ["switch_solid_faces"] = new([Sap], "solid objects"),
+        ["set_cable_tendon_shape"] = new([Sap], "cable objects or SAP2000's tendon shape form", new Dictionary<string, string> { [Etabs] = "change its tendons with draw_tendon" }),
         // draw_sap_object on an ETABS model put SAP2000's own link and tendon rows in the Engine that its .EDB has no place
         // for (every-option rerun 2026-12-15 on 00-base: kind=link and its options, silent drops; kind=tendon wrote only its
         // section). ETABS draws its own links and tendons with add_links and draw_tendon, and has no cables or solids, so
@@ -95,10 +104,10 @@ public static class ToolPrograms
         // save dropped it and the next draw_tendon said "There is no tendon 'CPM-TN6' on Z2" (option test draw_tendon
         // delete on P01 and D19011, 2026-12-16). SAP2000 draws its tendons between two joints with their segments.
         ["draw_tendon"] = new([Etabs, Safe], "slab tendons drawn on a story with a span profile", new Dictionary<string, string> { [Sap] = "draw its tendons with draw_sap_object (kind tendon, with a tendon section) and change them with set_cable_tendon_shape and assign_sap_object_data (kind tendon)" }),
-        ["draw_sap_foundation"] = new([Etabs, Sap], "SAP2000's foundation drawing forms", new Dictionary<string, string> { [Safe] = "draw the footing or mat as a slab with a footing or mat slab property (define_shell_type, add_slabs) and give it a soil support (add_soil_support)" }),
-        ["sap_foundation_properties"] = new([Etabs, Sap], "SAP2000's foundation properties"),
+        ["draw_sap_foundation"] = new([Sap], "SAP2000's foundation drawing forms", new Dictionary<string, string> { [Safe] = "draw the footing or mat as a slab with a footing or mat slab property (define_shell_type, add_slabs) and give it a soil support (add_soil_support)", [Etabs] = "draw the footing or mat as a floor with a slab property (add_slabs) and give it springs (define_spring, assign_shell_data)" }),
+        ["sap_foundation_properties"] = new([Sap], "SAP2000's foundation properties"),
         ["assign_sap_loads"] = new([Etabs, Sap], "SAP2000's load assignment tables"),
-        ["assign_sap_object_data"] = new([Etabs, Sap], "SAP2000's object assignment tables"),
+        ["assign_sap_object_data"] = new([Sap], "SAP2000's object assignment tables"),
         ["save_model_s2k"] = new([Etabs, Sap], "SAP2000 .s2k file"),
         // ETABS's and SAP2000's own items that answered "these objects are ETABS's own" or that SAFE 20 has no form for:
         // links, braces (SAFE 20's frames are beams and columns, docs/SAFE-HANDOFF.md), Quick Draw Area and code lateral
@@ -169,6 +178,96 @@ public static class ToolPrograms
             : Starts(table, "Shell Uniform Load Set") ? "shell uniform load sets"
             : null;
         return what is null ? null : $"{StructuralModel.TargetName(Safe)} has no {what}: table '{table}' is another program's, so it is hidden on a {StructuralModel.TargetName(Safe)} model.";
+    }
+
+    /// <summary>An option of a tool, by its place in the tool's input ("units", "composite", "stories[].master"), or one
+    /// value of it (Value); it is in Programs only.</summary>
+    private sealed record Option(string Tool, string Path, string? Value, string[] Programs);
+
+    // Options inside a tool that a program has not: each is a case of the every-option lists that the program refused
+    // (EngineCases/*.txt NOTIN rows, 2026-12-17). They are taken out of the tool's input as that program's chat sees it,
+    // so each program offers its own options only (Ahmed 2026-12-17 09:55 Cairo "each program should have his own
+    // options only"). A call that gives one anyway still gets the tool's own refusal.
+    private static readonly Option[] Options =
+    [
+        // Define > Functions in ETABS 23.2 and SAFE has response spectrum and time history only.
+        new("define_function", "kind", "psd", [Sap]),
+        new("define_function", "kind", "steady", [Sap]),
+        new("define_function", "units", null, [Sap]),
+        // Cables and SAP2000's own links are SAP2000's objects.
+        new("reverse_objects", "kind", "cable", [Sap]),
+        new("reverse_objects", "kind", "link", [Sap]),
+        // The Composite wall (steel plate with concrete) is ETABS's own shell modeling type.
+        new("define_shell_type", "composite", null, [Etabs]),
+        // SAP2000 26.3 has no deck sections, named spring properties, auto hinges by line, named grid systems, vertical or
+        // moved mass, or stories (its base is a Z level).
+        new("add_template", "kind", "steel_deck", [Etabs, Safe]),
+        new("new_model", "template", "steel_deck", [Etabs, Safe]),
+        new("assign_frame_data", "spring", null, [Etabs, Safe]),
+        new("assign_frame_data", "hinge_lines", null, [Etabs]),
+        new("assign_shell_data", "spring", null, [Etabs, Safe]),
+        new("define_grids", "system_name", null, [Etabs, Safe]),
+        new("define_mass_source", "vertical", null, [Etabs, Safe]),
+        new("define_mass_source", "move", null, [Etabs, Safe]),
+        new("define_stories", "base_name", null, [Etabs, Safe]),
+        new("define_stories", "stories[].master", null, [Etabs]),
+        new("define_stories", "stories[].similar_to", null, [Etabs]),
+        new("define_stories", "stories[].splice", null, [Etabs, Safe]),
+        new("define_stories", "stories[].splice_height", null, [Etabs, Safe]),
+        new("define_stories", "stories[].color", null, [Etabs, Safe]),
+        // SAFE has no nonlinear hinges, no master or similar stories (its story is its grid system's datum: SAFE's own .f2k
+        // has no Story Definitions table) and no response spectrum, time history or buckling case (Ehab's pictures of every
+        // SAFE 20.1 Define > Load Cases type, issue 784, 2026-12-15): hidden on a SAFE model (Ahmed 2026-12-17).
+        new("assign_frame_data", "hinges", null, [Etabs, Sap]),
+        new("delete_definition", "kind", "function", [Etabs, Sap]),
+        new("define_load_case", "type", "Response Spectrum", [Etabs, Sap]),
+        new("define_load_case", "type", "Linear Modal History", [Etabs, Sap]),
+        new("define_load_case", "type", "Linear Direct History", [Etabs, Sap]),
+        new("define_load_case", "type", "Nonlinear Modal History (FNA)", [Etabs, Sap]),
+        new("define_load_case", "type", "Nonlinear Direct History", [Etabs, Sap]),
+        new("define_load_case", "type", "Buckling", [Etabs, Sap]),
+    ];
+
+    /// <summary>True when the option at <paramref name="path"/> (or that one value of it) of <paramref name="tool"/> is in
+    /// <paramref name="target"/> (an unlisted option is in every program that has the tool).</summary>
+    public static bool HasOption(string target, string tool, string path, string? value = null)
+    {
+        if (target is not { Length: > 0 }) target = Etabs;
+        return !Options.Any(o => o.Tool == tool && o.Path == path && o.Value == value && !o.Programs.Contains(target));
+    }
+
+    /// <summary>The options of <paramref name="tool"/> hidden on <paramref name="target"/>, as "path" or "path=value".</summary>
+    public static IReadOnlyList<string> HiddenOptions(string target, string tool) =>
+        [.. Options.Where(o => o.Tool == tool && !HasOption(target, tool, o.Path, o.Value)).Select(o => o.Value is null ? o.Path : o.Path + "=" + o.Value)];
+
+    /// <summary>The tool's input schema as <paramref name="target"/>'s chat sees it: without the options it has not.</summary>
+    public static JsonElement Schema(string tool, JsonElement schema, string target)
+    {
+        if (target is not { Length: > 0 }) target = Etabs;
+        var hide = Options.Where(o => o.Tool == tool && !o.Programs.Contains(target)).ToList();
+        if (hide.Count == 0 || schema.ValueKind != JsonValueKind.Object) return schema;
+        var root = JsonNode.Parse(schema.GetRawText())!.AsObject();
+        foreach (var o in hide)
+        {
+            JsonObject? at = root;
+            var parts = o.Path.Split('.');
+            foreach (var part in parts[..^1])
+            {
+                var list = part.EndsWith("[]", StringComparison.Ordinal);
+                var name = list ? part[..^2] : part;
+                at = at?["properties"]?[name] as JsonObject;
+                if (list) at = at?["items"] as JsonObject;
+            }
+            if (at?["properties"] is not JsonObject props) continue;
+            var last = parts[^1];
+            if (o.Value is null)
+            {
+                props.Remove(last);
+                if (at["required"] is JsonArray req && req.FirstOrDefault(r => r?.GetValue<string>() == last) is { } r) req.Remove(r);
+            }
+            else if (props[last]?["enum"] is JsonArray values && values.FirstOrDefault(v => v?.GetValue<string>() == o.Value) is { } v) values.Remove(v);
+        }
+        return JsonSerializer.SerializeToElement(root);
     }
 
     /// <summary>The tools listed here, for tests.</summary>

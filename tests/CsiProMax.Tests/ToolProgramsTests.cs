@@ -48,7 +48,9 @@ static class ToolProgramsTests
             string[] etabsOnly = ["add_wall_openings", "define_pier_spandrel", "assign_pier_spandrel_data", "set_developed_elevation", "set_reference_geometry", "add_wall_stack",
                 "auto_draw_cladding", "detailing_rules", "set_detailing_rules", "define_pdelta", "set_live_load_reduction", "define_spring", "add_dimension_lines", "delete_dimension_lines", "set_connection_preferences"];
             foreach (var t in etabsOnly) Check(!ToolPrograms.Has(ProgramOptions.Sap2000, t) && ToolPrograms.Has(ProgramOptions.Etabs, t), t + " is not hidden on SAP2000 only");
-            foreach (var t in new[] { "define_constraint", "assign_joint_constraint", "define_lane", "define_vehicle", "define_vehicle_class", "define_moving_case" })
+            foreach (var t in new[] { "define_constraint", "assign_joint_constraint", "define_lane", "define_vehicle", "define_vehicle_class", "define_moving_case",
+                "add_solids_between_areas", "convert_areas_to_solids", "extrude_areas_to_solids", "extrude_along_path", "switch_solid_faces", "set_cable_tendon_shape",
+                "draw_sap_foundation", "sap_foundation_properties", "assign_sap_object_data" })
                 Check(!ToolPrograms.Has(ProgramOptions.Etabs, t) && ToolPrograms.Has(ProgramOptions.Sap2000, t), t + " is not SAP2000's own");
             // SAP2000 26.3 has curved frames and Quick Draw Area of its own (PC 2026-12-06): not hidden. Its links are drawn with
             // draw_sap_object, so ETABS's add_links, assign_links and edit_links are hidden there (2026-12-14).
@@ -56,6 +58,17 @@ static class ToolProgramsTests
             foreach (var t in new[] { "set_curve", "quick_area_around_point", "define_table_rows" })
                 Check(ToolPrograms.Has(ProgramOptions.Sap2000, t), t + " was hidden on SAP2000");
             Check(ToolPrograms.Has("", "add_wall_openings") && !ToolPrograms.Has("", "define_constraint"), "a model with no program set is an ETABS model");
+        });
+
+        yield return ("tool programs: the every-option case lists hold no case of a tool hidden on that program (Ahmed 2026-12-17: hidden items are not built or tested)", () =>
+        {
+            foreach (var p in new[] { ProgramOptions.Etabs, ProgramOptions.Sap2000, ProgramOptions.Safe })
+            {
+                var hidden = EngineCases.Read(p).Select(c => c.Name.Split(' ')[0]).Where(t => !ToolPrograms.Has(p, t)).Distinct().ToList();
+                Check(hidden.Count == 0, $"{p}: cases of hidden tools: {string.Join(", ", hidden)}");
+            }
+            // SAFE has no curved objects or ETABS's own Draw items; SAP2000 keeps its curved frames.
+            Check(!ToolPrograms.Has(ProgramOptions.Safe, "set_curve") && ToolPrograms.Has(ProgramOptions.Sap2000, "set_curve") && !ToolPrograms.Has(ProgramOptions.Safe, "etabs_objects") && !ToolPrograms.Has(ProgramOptions.Sap2000, "etabs_objects"), "set_curve / etabs_objects");
         });
 
         yield return ("tool programs: the chat's list follows the open model's program, and a call that changes it asks the chat to list again", () =>
