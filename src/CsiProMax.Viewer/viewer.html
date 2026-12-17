@@ -23023,7 +23023,9 @@ async function hmSapExcitationSets() {
   return d;
 }
 // ---- What the .e2k has no place for: SAP2000 joint constraints and moving loads, SAFE design strips ----
-async function hmExtras(what) {
+// direct: {name, after} opens that item's form at once (null name: a new one), as Define > Load Cases does for a
+// Moving Load case in SAP2000.
+async function hmExtras(what, direct) {
   const xd = (await hmRun("extra_definitions", {}, true)).result; if (!xd) return;
   const again = () => { const x = document.querySelector(".dlg:last-of-type"); if (x) x.close(); hmExtras(what); };
   if (what === "constraints" && program === "sap2000") return hmSapConstraints(xd, again);
@@ -23130,6 +23132,7 @@ async function hmExtras(what) {
   const k = kinds[what]; if (!k) return;
   if (what === "classes" && program === "sap2000") return hmSapVehicleClasses(xd, again, k);
   const find = n => k.list.find(x => x.name === n);
+  if (direct) return k.form(direct.name ? find(direct.name) : null, direct.after || again);
   listForm(k.title, "Defined", k.list.map(x => x.name), [
     ["Add New...", () => k.form(null, again)],
     ["Modify/Show...", n => n && k.form(find(n), again)],
@@ -26481,13 +26484,40 @@ async function hmCombos() {
   const defs = await hmDefs();
   const again = () => { const x = document.querySelector(".dlg:last-of-type"); if (x) x.close(); hmCombos(); };
   const find = n => defs.combinations.find(c => c.name === n);
-  listForm(program === "sap2000" ? "Define Load Combinations" : "Load Combinations", "Load Combinations", defs.combinations.map(c => c.name), [
+  const acts = [
     ["Add New Combo...", () => hmCombo(null, again)],
     ["Add Copy of Combo...", n => n && hmCombo(find(n), again, true)],
     ["Modify/Show Combo...", n => n && hmCombo(find(n), again)],
     ["Delete Combo", n => n && hmRun("delete_definition", {kind: "combination", name: n}).then(j => j.ok && again())],
-    [program === "sap2000" ? "Add Default Design Combos..." : "Add Default Design Combos...", () => hmDefaultCombos(defs, again)],
-  ], n => hmCombo(find(n), again));
+  ];
+  if (program !== "sap2000") return listForm("Load Combinations", "Load Combinations", defs.combinations.map(c => c.name), acts.concat([["Add Default Design Combos...", () => hmDefaultCombos(defs, again)]]), n => hmCombo(find(n), again));
+  // SAP2000 26.3's Define Load Combinations (pictured Define/Load Combinations, 2026-12-17): Click to: the four combo
+  // buttons; under them Add Default Design Combos... and Convert Combos to Nonlinear Cases...; then OK and Cancel.
+  const d = listForm("Define Load Combinations", "Load Combinations", defs.combinations.map(c => c.name), acts, n => hmCombo(find(n), again));
+  q(d, "#lfR").insertAdjacentHTML("beforeend", `<div style="display:flex;flex-direction:column;gap:6px;margin-top:10px"><button id="cbDef">Add Default Design Combos...</button><button id="cbNL">Convert Combos to Nonlinear Cases...</button></div>`);
+  dfInto(d, "#lfR");
+  q(d, "#cbDef").onclick = () => hmDefaultCombos(defs, again);
+  q(d, "#cbNL").onclick = () => hmSapConvertCombos(defs, again);
+  d.querySelectorAll("[data-a]").forEach((b, i) => { if (i) b.disabled = !defs.combinations.length; });
+  q(d, "#cbNL").disabled = !defs.combinations.length;
+}
+// SAP2000 26.3's "Select Combos to Convert to Nonlinear Cases" (pictured Convert Combos to Nonlinear Cases): the
+// combinations in name order to pick, OK, Cancel and Clear All. Each one picked becomes the nonlinear static case
+// "<combo>-NL" as SAP2000 makes it (convert_combo_to_nonlinear).
+function hmSapConvertCombos(defs, after) {
+  const names = defs.combinations.map(c => c.name).sort((x, y) => x < y ? -1 : x > y ? 1 : 0);
+  const d = dialog("Select Combos to Convert to Nonlinear Cases", `<div style="display:flex;gap:12px"><fieldset style="flex:1;margin:0"><legend>Select</legend>
+      <select id="ccL" multiple size="8" style="width:100%;height:auto;min-width:160px">${names.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join("")}</select></fieldset>
+      <div id="ccR" style="display:flex;flex-direction:column;justify-content:space-between;min-width:100px"><button id="ccClr" style="order:2">Clear All</button></div></div>`,
+    [["OK", d => {
+      const pick = [...q(d, "#ccL").selectedOptions].map(o => o.value); if (!pick.length) return;
+      (async () => { for (const n of pick) { const j = await hmRun("convert_combo_to_nonlinear", {name: n}, true); if (!j.ok) { formError(d, n + ": " + j.error); return; } }
+        d.close(); hmSay(`Converted ${pick.length} combination${pick.length === 1 ? "" : "s"} to nonlinear cases. Edit > Undo steps back.`); if (after) after(); })();
+      return false;
+    }, true], ["Cancel"]], {width: 400});
+  dfInto(d, "#ccR");
+  q(d, "#ccClr").onclick = () => [...q(d, "#ccL").options].forEach(o => o.selected = false);
+  return d;
 }
 // Add Default Design Combos: the design code's strength combinations of the model's load patterns by their type, named
 // as the programs name them (DConS1... for concrete, DStlS1... for steel).
@@ -26520,18 +26550,30 @@ async function hmCombo(c, after, copy) {
   const defs = await hmDefs(), was = c && !copy ? c.name : null;
   const names = defs.load_cases.map(x => x.name).concat(defs.combinations.map(x => x.name).filter(n => n !== was));
   const rows = c ? c.cases.map(x => ({case: x.case, factor: x.factor})) : [];
-  let pick = rows.length ? 0 : -1, n = defs.combinations.length + 1; while (defs.combinations.some(x => x.name === "Comb" + n)) n++;
+  let pick = rows.length ? 0 : -1, n = defs.combinations.length + 1; while (defs.combinations.some(x => x.name === (program === "sap2000" ? "COMB" : "Comb") + n)) n++;
   const sapC = program === "sap2000", typeOf = nm => (defs.load_cases.find(x => x.name === nm) || {}).type || (defs.combinations.some(x => x.name === nm) ? "Combination" : "");
-  const d = dialog("Load Combination Data", `<fieldset><legend>${sapC ? "Load Combination Name" : "General Data"}</legend><div class="g2"><span>Load Combination Name${sapC ? " (User-Generated)" : ""}</span><input id="cN" value="${esc(c ? (copy ? c.name + " copy" : c.name) : "Comb" + n)}">
-      <span>${sapC ? "Load Combination Type" : "Combination Type"}</span><select id="cT">${opts(["Linear Add", "Envelope", "Absolute Add", "SRSS", "Range Add"], c ? c.type : "Linear Add")}</select>
-      ${sapC ? "" : `<span>Auto Combination</span><span class="kv">${c && /^D(Con|Stl)S\d+$/.test(c.name) ? "Yes" : "No"}</span>`}</div></fieldset>
-    <fieldset><legend>${sapC ? "Define Combination of Load Case Results" : "Define Combination of Load Case/Combo Results"}</legend><div style="display:flex;gap:10px"><div style="flex:1">
-      <div class="scroll" style="max-height:40vh"><table class="list hmgrid"><thead><tr><th>${sapC ? "Load Case Name" : "Load Name"}</th>${sapC ? "<th>Load Case Type</th>" : ""}<th>Scale Factor</th></tr><tr class="edit"><td><select id="cC">${opts(names, names[0])}</select></td>${sapC ? `<td id="cCt"></td>` : ""}<td><input id="cF" type="number" step="any" value="1"></td></tr></thead><tbody id="cL"></tbody></table></div></div>
+  // SAP2000 26.3's Load Combination Data (pictured Load Combination Data, 2026-12-17): the name (User-Generated) with
+  // Notes Modify/Show Notes...; Load Combination Type; Options (Convert to User Load Combo, greyed on a user combo, and
+  // Create Nonlinear Load Case from Load Combo); the grid of Load Case Name, Load Case Type, Mode and Scale Factor.
+  let notes = c && c.notes || "";
+  const d = dialog("Load Combination Data", sapC ? `<fieldset><div style="display:grid;grid-template-columns:auto 1fr 150px;gap:6px;align-items:center"><b>Load Combination Name</b><span>(User-Generated)</span><input id="cN" value="${esc(c ? (copy ? c.name + " copy" : c.name) : "COMB" + n)}">
+        <span>Notes</span><span></span><button id="cNotes">Modify/Show Notes...</button></div></fieldset>
+      <fieldset><div style="display:flex;justify-content:space-between;align-items:center"><span>Load Combination Type</span><select id="cT" style="width:150px">${opts(["Linear Add", "Envelope", "Absolute Add", "SRSS", "Range Add"], c ? c.type : "Linear Add")}</select></div></fieldset>
+      <fieldset><legend>Options</legend><div style="display:flex;gap:10px;justify-content:center"><button disabled>Convert to User Load Combo</button><button disabled title="Define Load Combinations > Convert Combos to Nonlinear Cases... makes the case">Create Nonlinear Load Case from Load Combo</button></div></fieldset>
+      <fieldset><legend>Define Combination of Load Case Results</legend><div style="display:flex;gap:10px"><div style="flex:1">
+      <div class="scroll" style="max-height:40vh"><table class="list hmgrid"><thead><tr><th>Load Case Name</th><th>Load Case Type</th><th>Mode</th><th>Scale Factor</th></tr><tr class="edit"><td><select id="cC">${opts(names, names[0])}</select></td><td id="cCt"></td><td></td><td><input id="cF" type="number" step="any" value="1"></td></tr></thead><tbody id="cL"></tbody></table></div></div>
+      <div style="display:flex;flex-direction:column;gap:6px;width:90px;justify-content:center"><button id="cAdd">Add</button><button id="cMod">Modify</button><button id="cDel">Delete</button></div></div></fieldset>`
+    : `<fieldset><legend>General Data</legend><div class="g2"><span>Load Combination Name</span><input id="cN" value="${esc(c ? (copy ? c.name + " copy" : c.name) : "Comb" + n)}">
+      <span>Combination Type</span><select id="cT">${opts(["Linear Add", "Envelope", "Absolute Add", "SRSS", "Range Add"], c ? c.type : "Linear Add")}</select>
+      <span>Auto Combination</span><span class="kv">${c && /^D(Con|Stl)S\d+$/.test(c.name) ? "Yes" : "No"}</span></div></fieldset>
+    <fieldset><legend>Define Combination of Load Case/Combo Results</legend><div style="display:flex;gap:10px"><div style="flex:1">
+      <div class="scroll" style="max-height:40vh"><table class="list hmgrid"><thead><tr><th>Load Name</th><th>Scale Factor</th></tr><tr class="edit"><td><select id="cC">${opts(names, names[0])}</select></td><td><input id="cF" type="number" step="any" value="1"></td></tr></thead><tbody id="cL"></tbody></table></div></div>
       <div style="display:flex;flex-direction:column;gap:6px;width:90px"><button id="cAdd">Add</button><button id="cMod">Modify</button><button id="cDel">Delete</button></div></div></fieldset>`,
-    [["OK", d => submit(d, "define_combination", {name: q(d, "#cN").value.trim(), was, type: q(d, "#cT").value, cases: rows}, after), true], ["Cancel"]], {width: 520});
+    [["OK", d => submit(d, "define_combination", Object.assign({name: q(d, "#cN").value.trim(), was, type: q(d, "#cT").value, cases: rows}, sapC && notes ? {notes} : {}), after), true], ["Cancel"]], {width: sapC ? 560 : 520});
+  if (sapC) q(d, "#cNotes").onclick = () => dialog("Load Combination Notes", `<textarea id="nT" rows="5" style="width:100%;box-sizing:border-box">${esc(notes)}</textarea>`, [["OK", x => { notes = q(x, "#nT").value; }], ["Cancel"]], {width: 420});
   const paint = () => {
-    q(d, "#cL").innerHTML = rows.map((r, i) => `<tr data-i="${i}" class="${i === pick ? "on" : ""}"><td>${esc(r.case)}</td>${sapC ? `<td>${esc(typeOf(r.case))}</td>` : ""}<td class="r">${num(r.factor)}</td></tr>`).join("");
-    if (sapC) q(d, "#cCt").textContent = typeOf(q(d, "#cC").value);
+    q(d, "#cL").innerHTML = rows.map((r, i) => `<tr data-i="${i}" class="${i === pick ? "on" : ""}"><td>${esc(r.case)}</td>${sapC ? `<td>${esc(sapCaseShown(typeOf(r.case)))}</td><td></td>` : ""}<td class="r">${num(r.factor)}</td></tr>`).join("");
+    if (sapC) q(d, "#cCt").textContent = sapCaseShown(typeOf(q(d, "#cC").value));
     d.querySelectorAll("#cL [data-i]").forEach(tr => tr.onclick = () => { pick = +tr.dataset.i; q(d, "#cC").value = rows[pick].case; q(d, "#cF").value = rows[pick].factor; paint(); });
   };
   q(d, "#cAdd").onclick = () => { rows.push({case: q(d, "#cC").value, factor: fnum(d, "#cF")}); pick = rows.length - 1; paint(); };
@@ -31115,7 +31157,187 @@ function hmEtabsStageTree(st) {
   return d;
 }
 
+// ---- SAP2000 26.3's Define > Load Cases (pictured field/reference-forms/sap2000/Define/Load Cases/, Ahmed's PC
+// 2026-12-17): Define Load Cases (Load Case Name and Load Case Type columns, Click to:, Display Load Cases) and Load Case
+// Data laid out as SAP2000 shows it: Load Case Name with Set Def Name, Notes, Load Case Type with Design..., then the
+// parts of each type. The Load Case Type list is SAP2000's own (Static, Staged Construction, Multi-step Static, Modal,
+// Response Spectrum, Time History, Moving Load, Buckling, Steady State, Power Spectral Density, Hyperstatic); a Moving
+// Load case is the Engine's moving case (no Moving Load Cases item in the Define menu, as in SAP2000 26.3). A value the
+// Engine does not keep is shown at SAP2000's default and greyed, so nothing it shows is lost on OK.
+const sapCaseFams = ["Static", "Staged Construction", "Multi-step Static", "Modal", "Response Spectrum", "Time History", "Moving Load", "Buckling", "Steady State", "Power Spectral Density", "Hyperstatic"];
+const sapCaseShown = t => /^Modal - /.test(t) ? "Modal" : t;
+async function hmSapCases() {
+  const a = await hmAnalysis(), xd = (await hmRun("extra_definitions", {}, true)).result || {};
+  const again = () => { const x = document.querySelector(".dlg:last-of-type"); if (x) x.close(); hmSapCases(); };
+  const all = a.load_cases.map(c => ({name: c.name, type: c.type, c})).concat((xd.moving_cases || []).map(m => ({name: m.name, type: "Moving Load", moving: true})));
+  let pick = all.length ? 0 : -1;
+  const d = dialog("Define Load Cases", `<div style="display:flex;gap:10px"><fieldset style="flex:1;margin:0"><legend>Load Cases</legend><div style="display:flex;gap:6px;align-items:center">
+      <div class="scroll" style="flex:1;max-height:46vh;min-height:200px"><table class="list hmgrid"><thead><tr><th>Load Case Name</th><th>Load Case Type</th></tr></thead><tbody id="kL"></tbody></table></div>
+      <div style="display:flex;flex-direction:column;gap:14px"><button disabled title="Moves the case up the list">&#9650;</button><button disabled title="Moves the case down the list">&#9660;</button></div></div></fieldset>
+    <div id="kR" style="width:200px;display:flex;flex-direction:column;gap:8px"><fieldset style="margin:0"><legend>Click to:</legend><div style="display:flex;flex-direction:column;gap:6px">
+      <button data-k="add">Add New Load Case...</button><button data-k="copy">Add Copy of Load Case...</button><button data-k="mod">Modify/Show Load Case...</button><button data-k="del">Delete Load Case</button></div></fieldset>
+      <fieldset style="margin:0"><legend>Display Load Cases</legend><button data-k="tree" style="width:100%">Show Load Case Tree...</button></fieldset></div></div>`, [["OK"], ["Cancel"]], {width: 600});
+  dfInto(d, "#kR");
+  const cur = () => pick >= 0 ? all[pick] : null;
+  const open = (x, copy) => x.moving ? hmExtras("mcases", {name: copy ? null : x.name, after: again}) : hmSapCase(x.c, a, xd, again, copy);
+  const paint = () => {
+    q(d, "#kL").innerHTML = all.map((x, i) => `<tr data-i="${i}" style="cursor:default${i === pick ? ";background:var(--sel,#cce4f7)" : ""}"><td>${esc(x.name)}</td><td>${esc(sapCaseShown(x.type))}</td></tr>`).join("");
+    d.querySelectorAll("#kL tr").forEach(r => { r.onclick = () => { pick = +r.dataset.i; paint(); }; r.ondblclick = () => open(cur()); });
+    d.querySelectorAll("[data-k=copy],[data-k=mod],[data-k=del]").forEach(b => b.disabled = !cur());
+  };
+  const go = {
+    add: () => hmSapCase(null, a, xd, again),
+    copy: () => cur() && open(cur(), true),
+    mod: () => cur() && open(cur()),
+    del: () => { const x = cur(); if (!x) return; (x.moving ? hmRun("define_moving_case", {name: x.name, delete: true}, true) : x.type === "Hyperstatic" ? hmRun("define_hyperstatic_case", {name: x.name, delete: true}, true) : hmRun("delete_definition", {kind: "load_case", name: x.name}, true)).then(j => j.ok ? again() : hmSay(j.error, true)); },
+    tree: () => {
+      const kids = p => a.load_cases.filter(c => (c.initial_case || c.modal_case || "") === p);
+      const branch = (p, depth) => kids(p).map(c => `<div style="padding-left:${depth * 18}px">${depth ? "└ " : ""}${esc(c.name)} <span class="kv" style="display:inline">(${esc(sapCaseShown(c.type))})</span></div>` + (depth < 8 ? branch(c.name, depth + 1) : "")).join("");
+      dialog("Load Case Tree", `<fieldset><legend>Load Cases</legend><div class="scroll" style="max-height:50vh">${branch("", 0) || "<i>No load cases</i>"}</div></fieldset>`, [["OK"]], {width: 420});
+    },
+  };
+  d.querySelectorAll("[data-k]").forEach(b => b.onclick = () => go[b.dataset.k]());
+  paint();
+  return d;
+}
+async function hmSapCase(c, a, xd, after, copy) {
+  const defs = await hmDefs();
+  let type = c ? c.type : "Linear Static", fam = c && c.type === "Hyperstatic" ? "Hyperstatic" : c ? sapCaseFamOf(c.type) : "Static", solution = /Direct/.test(type) ? "D" : "M", sapOnly = null;
+  let loads = c ? c.loads.map(l => ({...l})) : [], damping = c ? c.damping : 0.05, pickL = -1;
+  const fns = k => a.functions.filter(f => f.kind === k).map(f => f.name);
+  const modals = a.load_cases.filter(x => x.type.startsWith("Modal")).map(x => x.name), nonlinear = a.load_cases.filter(x => x.type.startsWith("Nonlinear") && (!c || x.name !== c.name)).map(x => x.name);
+  const linears = a.load_cases.filter(x => x.type === "Linear Static").map(x => x.name), base = c && c.type === "Hyperstatic" ? ((xd.hyperstatic_cases || []).find(h => h.name === c.name) || {}).base_case : null;
+  let n = 1; while (a.load_cases.some(x => x.name === "ACASE" + n)) n++;
+  const defName = "ACASE" + n, ms = a.mass_source.name || "MSSSRC1";
+  const fs = (id, legend, body, style) => `<fieldset id="${id}" style="margin:0 0 6px${style ? ";" + style : ""}"><legend>${legend}</legend>${body}</fieldset>`;
+  const radio = (nm, v, l, on, dis) => `<label style="display:block"><input type="radio" name="${nm}" value="${v}" ${on ? "checked" : ""} ${dis ? "disabled" : ""}> ${l}</label>`;
+  const grey = (l, v) => `<div style="display:flex;justify-content:space-between;align-items:center;margin:3px 0"><span>${l}</span><input class="grey" readonly disabled style="width:110px" value="${esc(v)}"></div>`;
+  const shown = (l, v, b) => `<div style="display:flex;gap:8px;align-items:center;margin:3px 0"><span style="flex:1">${l}</span><input id="${b}V" class="grey" readonly style="width:120px;text-align:center" value="${esc(v)}"><button id="${b}" ${b === "cDmp" ? "" : "disabled"}>Modify/Show...</button></div>`;
+  const d = dialog("Load Case Data", `<div style="display:grid;grid-template-columns:1fr 1fr;gap:0 8px">
+      <div style="display:grid;grid-template-columns:1fr 150px;gap:6px">${fs("cNm", "Load Case Name", `<div style="display:flex;gap:6px"><input id="cN" style="flex:1" value="${esc(c ? (copy ? c.name + " copy" : c.name) : defName)}"><button id="cDef" style="white-space:nowrap">Set Def Name</button></div>`)}
+        ${fs("cNo", "Notes", `<button disabled title="The Engine does not keep a load case's notes yet">Modify/Show...</button>`)}</div>
+      ${fs("cTy", "Load Case Type", `<div style="display:flex;gap:6px"><select id="cF" style="flex:1">${opts(sapCaseFams, fam)}</select><button disabled title="Design load case options are set in the Design menu">Design...</button></div>`)}
+      <div id="cLeft">
+        ${fs("cInit", "", `<div id="cIr0"></div><div style="display:flex;gap:6px;align-items:center"><span id="cIr1" style="flex:1"></span><select id="cI" style="width:120px">${opts([["", ""], ...nonlinear.map(x => [x, x])], c && c.initial_case || nonlinear[0] || "")}</select></div><div class="kv" style="display:flex;gap:10px;margin-left:8px"><span>Important Note:</span><span id="cInote"></span></div>`)}
+        ${fs("cBase", "Base Case", `<div style="display:flex;justify-content:space-between;align-items:center"><span>Linear Case Name</span><select id="cBc" style="width:180px">${opts(linears, base || linears[0])}</select></div><p class="kv" style="margin:4px 0 0">Note:  Reactions from this linear case are applied as loads to an unsupported structure for hyperstatic analysis.</p>`)}
+        ${fs("cMC", "Modal Combination", `<div style="display:flex;gap:8px"><div>${[["CQC", "CQC"], ["SRSS", "SRSS"], ["ABS", "Absolute"], ["GMC", "GMC"], ["NRC 10 Percent", "NRC 10 Percent"], ["Double Sum", "Double Sum"]].map(([v, l]) => radio("cMcb", v, l, (c && c.modal_combo || "CQC") === v)).join("")}</div>
+          <div style="flex:1">${grey("GMC  f1", "1.")}${grey("GMC  f2", "0.")}<div style="display:flex;justify-content:space-between;align-items:center"><span>Periodic + Rigid Type</span><select disabled style="width:110px"><option>SRSS</option></select></div></div></div>`)}
+        ${fs("cMLC", "Modal Load Case", `<div style="display:flex;justify-content:space-between;align-items:center"><span id="cMcL">Use Modes from Case</span><select id="cMc" style="width:140px">${opts(modals.map(m => [m, m]), c && c.modal_case || modals[0])}</select></div><div id="cMcR">${radio("cAcc", "std", "Standard - Acceleration Loading", true, true)}${radio("cAcc", "adv", "Advanced - Displacement Inertia Loading", false, true)}</div>`)}
+        ${fs("cModes", "Number of Modes", `<div style="display:grid;grid-template-columns:1fr 110px;gap:4px;padding-left:16px"><span>Maximum Number of Modes</span><input id="cMx" type="number" value="${c ? c.max_modes : 12}"><span>Minimum Number of Modes</span><input id="cMn" type="number" value="${c ? c.min_modes : 1}"></div>`)}
+        ${fs("cLA", "Loads Applied", `<div id="cLAg"></div><label id="cAdvL"><input type="checkbox" disabled> Show Advanced Load Parameters</label>`)}
+        ${fs("cTS", "Time Step Data", `<div style="display:grid;grid-template-columns:1fr 110px;gap:4px;padding-left:16px"><span>Number of Output Time Steps</span><input id="cS" type="number" value="${c ? c.steps : 100}"><span>Output Time Step Size</span><input id="cSz" type="number" step="any" value="${c ? c.step_size : 0.1}"></div>`)}
+        ${fs("cFS", "Frequency Step Data", `<div style="display:flex;gap:8px"><div style="display:grid;grid-template-columns:110px 80px;gap:4px"><span>First Frequency</span><input class="grey" disabled value="0."><span>Last Frequency</span><input class="grey" disabled value="1."><span>Number of Increments</span><input class="grey" disabled value="1"></div>
+          <div><button disabled>Set Additional Frequencies</button><div class="kv">Modal Case:  None<br>Add Modal Frequencies?  No<br>Num Modal Freq Deviations:  0<br>Num Specified Frequencies:  0</div></div></div>`)}
+        ${fs("cStg", "Stage Definition", `<table class="list hmgrid"><tr><th>Stage No.</th><th>Duration (Days)</th><th>Provide Output</th><th>Output Label</th><th>User Comments</th></tr><tr><td></td><td></td><td>Yes</td><td></td><td></td></tr></table><label><input type="checkbox" disabled> Expand Stage Definition</label>`)}
+        ${fs("cStD", "Data For Stage", `<table class="list hmgrid"><tr><th>Operation</th><th>Object Type</th><th>Object Name</th><th>Age At Add</th><th>Type</th><th>Name</th><th>Scale Factor</th></tr><tr><td>Add Structure</td><td>Group</td><td>ALL</td><td>0</td><td></td><td></td><td>1</td></tr></table><label><input type="checkbox" disabled> Expand Stage Data</label>`)}
+        ${fs("cBk", "Other Parameters", `<div style="display:grid;grid-template-columns:1fr 110px;gap:4px"><span>Number of Buckling Modes</span><input id="cBn" type="number" value="${c && c.type === "Buckling" ? c.max_modes : 6}"><span>Eigenvalue Convergence Tolerance</span><input class="grey" disabled value="1.000E-09"></div>`)}
+        ${fs("cMo", "Other Parameters", `<div style="display:grid;grid-template-columns:1fr 110px;gap:4px"><span>Frequency Shift (Center)</span><input class="grey" disabled value="0."><span>Cutoff Frequency (Radius)</span><input class="grey" disabled value="0."><span>Convergence Tolerance</span><input class="grey" disabled value="1.000E-09"></div><label><input type="checkbox" checked disabled> Allow Automatic Frequency Shifting</label>`)}
+        ${fs("cOP", "Other Parameters", `<div id="cOPb"></div>`)}
+      </div>
+      <div id="cRight">
+        <div id="cTop" style="gap:0 8px;grid-template-columns:1fr 1fr">${fs("cAT", "Analysis Type", `<div id="cATb"></div>`, "grid-column:1")}
+        ${fs("cSol", "Solution Type", `<div id="cSolb"></div>`, "grid-column:2;grid-row:1 / span 2")}
+        ${fs("cTM", "Type of Modes", radio("cSm", "Modal - Eigen", "Eigen Vectors", type !== "Modal - Ritz") + radio("cSm", "Modal - Ritz", "Ritz Vectors", type === "Modal - Ritz"))}
+        ${fs("cDC", "Directional Combination", [["SRSS", "SRSS"], ["CQC3", "CQC3"], ["ABS", "Absolute"]].map(([v, l]) => radio("cDcb", v, l, (c && c.dir_combo || "SRSS") === v)).join("") + `<div style="display:flex;justify-content:space-between"><span class="kv">Scale Factor</span><input class="grey" disabled style="width:80px"></div>`)}
+        ${fs("cGeo", "Geometric Nonlinearity Parameters", [["None", "None"], ["P-Delta", "P-Delta"], ["P-Delta and Large Displacements", "P-Delta plus Large Displacements"]].map(([v, l]) => radio("cG", v, l, (c && c.geometric || "None") === v)).join(""))}
+        ${fs("cHT", "History Type", `<div style="display:flex;gap:10px"><div>${radio("cHt", "T", "Transient", true)}${radio("cHt", "P", "Periodic", false, true)}</div><label id="cColl"><input type="checkbox" disabled> Consider Collapse</label></div>`, "grid-column:1")}</div>
+        ${fs("cMS", "Mass Source", `<select id="cMSs" disabled style="width:100%"></select>`)}
+        ${fs("cEcc", "Diaphragm Eccentricity", `<div style="display:grid;grid-template-columns:1fr 90px;gap:4px;align-items:center"><span>Eccentricity Ratio</span><input class="grey" disabled value="0."><span>Override Eccentricities</span><button disabled>Override...</button></div>`)}
+      </div></div>`,
+    [["OK", d => ok(d), true], ["Cancel"]], {width: 820});
+  const ttl = () => {
+    const nl = q(d, "[name=cAL]:checked") && q(d, "[name=cAL]:checked").value === "N";
+    return fam === "Static" ? (nl ? "Nonlinear Static" : "Linear Static") : fam === "Staged Construction" ? "Staged Construction Staged Construction" : fam === "Multi-step Static" ? "Linear Multi-step Static"
+      : fam === "Time History" ? (nl ? "Nonlinear " : "Linear ") + (solution === "D" ? "Direct Integration History" : solution === "F" ? "Frequency Domain History" : "Modal History") : fam === "Steady State" ? "Steady-State" : fam;
+  };
+  const typeNow = () => {
+    const nl = q(d, "[name=cAL]:checked") && q(d, "[name=cAL]:checked").value === "N";
+    sapOnly = ["Staged Construction", "Multi-step Static", "Steady State", "Power Spectral Density"].includes(fam) || (fam === "Time History" && solution === "F") ? ttl() : null;
+    return fam === "Static" ? (nl ? "Nonlinear Static" : "Linear Static") : fam === "Modal" ? q(d, "[name=cSm]:checked").value : fam === "Response Spectrum" ? "Response Spectrum" : fam === "Buckling" ? "Buckling"
+      : fam === "Time History" ? (nl ? (solution === "D" ? "Nonlinear Direct History" : "Nonlinear Modal History (FNA)") : (solution === "D" ? "Linear Direct History" : "Linear Modal History")) : fam;
+  };
+  const ok = d => {
+    const name = q(d, "#cN").value.trim(); type = typeNow();
+    if (sapOnly) { formError(d, `The Engine does not keep ${sapOnly} load cases yet, so this case cannot be added.`); return false; }
+    if (fam === "Hyperstatic") return submit(d, "define_hyperstatic_case", {name, base_case: q(d, "#cBc").value}, after);
+    const init = q(d, "[name=cIr]:checked").value === "1" ? q(d, "#cI").value || undefined : undefined;
+    return submit(d, "define_load_case", {name, was: c && !copy && c.name !== name ? c.name : undefined, type, loads: loads.map(l => l.accel ? {accel: l.accel, factor: +l.factor, function: l.function || undefined, angle: +l.angle || 0, arrival: +l.arrival || 0} : {pattern: l.pattern, factor: +l.factor, function: l.function || undefined, arrival: +l.arrival || 0}),
+      initial_case: init, max_modes: type === "Buckling" ? parseInt(q(d, "#cBn").value) || 6 : parseInt(q(d, "#cMx").value) || 12, min_modes: parseInt(q(d, "#cMn").value) || 1, modal_case: q(d, "#cMc").value || "MODAL",
+      modal_combo: q(d, "[name=cMcb]:checked").value, dir_combo: q(d, "[name=cDcb]:checked").value, damping, eccentricity: 0, steps: parseInt(q(d, "#cS").value) || 100, step_size: fnum(d, "#cSz"), geometric: q(d, "[name=cG]:checked").value}, after);
+  };
+  // Loads Applied: the row typed at the top, then Add / Modify / Delete, as SAP2000's grid of Load Type, Load Name,
+  // Function (a spectrum, history, steady state or PSD) and Scale Factor.
+  const grid = () => {
+    const rs = fam === "Response Spectrum", fnKind = rs ? "spectrum" : fam === "Time History" ? "history" : fam === "Steady State" ? "steady" : fam === "Power Spectral Density" ? "psd" : null;
+    const canAccel = rs || fam === "Time History" || type === "Modal - Ritz", head = fnKind ? "Scale Factor" : "Scale";
+    const kinds = [...(rs ? [] : [["pattern", "Load Pattern"]]), ...(canAccel ? [["accel", "Accel"]] : [])];
+    const top = pickL >= 0 && loads[pickL] ? loads[pickL] : rs ? {accel: "U1", factor: 1} : {pattern: (defs.load_patterns[0] || {}).name, factor: 1};
+    const nm = top.accel ? ["U1", "U2", "U3"] : defs.load_patterns.map(p => p.name);
+    q(d, "#cLAg").innerHTML = `<div style="display:flex;gap:8px"><table class="list hmgrid" style="flex:1"><thead><tr><th>Load Type</th><th>Load Name</th>${fnKind ? "<th>Function</th>" : ""}<th>${head}</th></tr>
+        <tr class="edit"><td><select id="lK">${opts(kinds, top.accel ? "accel" : "pattern")}</select></td><td><select id="lN">${opts(nm, top.accel || top.pattern)}</select></td>${fnKind ? `<td><select id="lF">${opts(fns(fnKind), top.function || fns(fnKind)[0])}</select></td>` : ""}<td><input id="lS" type="number" step="any" value="${top.factor}"></td></tr></thead>
+        <tbody>${loads.map((l, i) => `<tr data-i="${i}" class="${i === pickL ? "on" : ""}"><td>${l.accel ? "Accel" : "Load Pattern"}</td><td>${esc(l.accel || l.pattern)}</td>${fnKind ? `<td>${esc(l.function || "")}</td>` : ""}<td class="r">${num(+l.factor)}</td></tr>`).join("")}</tbody></table>
+      <div style="display:flex;flex-direction:column;gap:6px;width:70px"><button id="lAdd">Add</button><button id="lMod" ${pickL < 0 ? "disabled" : ""}>Modify</button><button id="lDel" ${pickL < 0 ? "disabled" : ""}>Delete</button></div></div>`;
+    const row = () => { const k = q(d, "#lK").value, o = k === "accel" ? {accel: q(d, "#lN").value, factor: fnum(d, "#lS")} : {pattern: q(d, "#lN").value, factor: fnum(d, "#lS")}; if (fnKind) o.function = q(d, "#lF").value; return o; };
+    q(d, "#lK").onchange = () => { const k = q(d, "#lK").value; q(d, "#lN").innerHTML = opts(k === "accel" ? ["U1", "U2", "U3"] : defs.load_patterns.map(p => p.name)); };
+    q(d, "#lAdd").onclick = () => { loads.push(row()); pickL = -1; grid(); };
+    q(d, "#lMod").onclick = () => { if (loads[pickL]) loads[pickL] = row(); grid(); };
+    q(d, "#lDel").onclick = () => { loads.splice(pickL, 1); pickL = -1; grid(); };
+    d.querySelectorAll("#cLAg tbody tr").forEach(tr => tr.onclick = () => { pickL = +tr.dataset.i; grid(); });
+  };
+  const paint = () => {
+    type = typeNow();
+    d.querySelector(".dt b").textContent = "Load Case Data - " + ttl();
+    const show = (id, on) => q(d, id).hidden = !on;
+    const hist = fam === "Time History", nlHist = hist && type.startsWith("Nonlinear"), stat = fam === "Static", nlStat = type === "Nonlinear Static";
+    const stiff = ["Static", "Multi-step Static", "Modal", "Buckling", "Steady State", "Power Spectral Density"].includes(fam) && !nlStat;
+    show("#cInit", !["Response Spectrum", "Hyperstatic", "Moving Load"].includes(fam)); show("#cBase", fam === "Hyperstatic"); show("#cMC", fam === "Response Spectrum");
+    show("#cMLC", fam === "Response Spectrum" || hist || nlStat); show("#cMcR", fam === "Response Spectrum"); show("#cModes", fam === "Modal"); show("#cLA", !["Hyperstatic", "Staged Construction", "Moving Load"].includes(fam));
+    show("#cAdvL", !["Static", "Buckling"].includes(fam)); show("#cLAg", type !== "Modal - Eigen"); show("#cTS", hist); show("#cFS", fam === "Steady State" || fam === "Power Spectral Density"); show("#cStg", fam === "Staged Construction"); show("#cStD", fam === "Staged Construction");
+    show("#cBk", fam === "Buckling"); show("#cMo", fam === "Modal"); show("#cOP", ["Response Spectrum", "Staged Construction", "Steady State", "Power Spectral Density"].includes(fam) || hist || nlStat);
+    show("#cAT", stat || hist || fam === "Multi-step Static"); show("#cSol", hist || fam === "Steady State" || fam === "Power Spectral Density"); show("#cTM", fam === "Modal"); show("#cDC", fam === "Response Spectrum");
+    q(d, "#cTop").style.display = hist ? "grid" : "block";
+    show("#cGeo", nlStat || nlHist || fam === "Staged Construction"); show("#cHT", hist); show("#cEcc", fam === "Response Spectrum"); show("#cColl", nlHist);
+    q(d, "#cInit legend").textContent = stiff ? "Stiffness to Use" : "Initial Conditions";
+    q(d, "#cIr0").innerHTML = radio("cIr", "0", stiff ? "Zero Initial Conditions - Unstressed State" : "Zero Initial Conditions - Start from Unstressed State", !(c && c.initial_case));
+    q(d, "#cIr1").innerHTML = radio("cIr", "1", stiff ? "Stiffness at End of Nonlinear Case" : type === "Linear Modal History" ? "Continue from State at End of Modal History" : "Continue from State at End of Nonlinear Case", !!(c && c.initial_case && nonlinear.length), !nonlinear.length || type === "Linear Modal History");
+    q(d, "#cI").disabled = !nonlinear.length || type === "Linear Modal History";
+    q(d, "#cInote").textContent = stiff ? "Loads from the Nonlinear Case are NOT included in the current case" : "Loads from this previous case are included in the current case";
+    q(d, "#cMcL").textContent = nlStat ? "All Modal Loads Applied Use Modes from Case" : fam === "Response Spectrum" ? "Use Modes from this Modal Load Case" : "Use Modes from Case";
+    q(d, "#cMLC").disabled = type === "Nonlinear Direct History";
+    const nl = type.startsWith("Nonlinear");
+    q(d, "#cATb").innerHTML = fam === "Multi-step Static" ? `<div style="display:flex;gap:16px">${radio("cAL", "L", "Linear", true)}${radio("cAL", "N", "Nonlinear", false, true)}</div>` : radio("cAL", "L", "Linear", !nl) + radio("cAL", "N", "Nonlinear", nl);
+    q(d, "#cSolb").innerHTML = hist ? radio("cSs", "M", "Modal", solution === "M") + radio("cSs", "D", "Direct Integration", solution === "D") + radio("cSs", "F", "Frequency Domain", solution === "F", nl)
+      : radio("cSs", "M", "Modal", false, true) + radio("cSs", "D", "Direct", true);
+    q(d, "#cMSs").innerHTML = opts([nl || fam === "Staged Construction" ? "Previous" : ["Response Spectrum", "Time History"].includes(fam) ? `Previous  (${ms})` : ms]);
+    q(d, "#cMSs").disabled = !(nl || fam === "Staged Construction");
+    q(d, "#cOPb").innerHTML = fam === "Response Spectrum" || type === "Linear Modal History" ? shown("Modal Damping", "Constant at " + num(damping), "cDmp")
+      : fam === "Staged Construction" ? shown("Results Saved", "End of Final Stage Only", "cRs") + shown("Nonlinear Parameters", "Default", "cNp") + `<label><input type="checkbox" disabled> Material Properties Are Time Dependent</label>`
+      : nlStat ? shown("Load Application", "Full Load", "cLap") + shown("Results Saved", "Final State Only", "cRs") + shown("Nonlinear Parameters", "Default", "cNp")
+      : fam === "Steady State" || fam === "Power Spectral Density" ? shown("Hysteretic Damping", "Constant", "cHd")
+      : hist ? shown("Damping", "None", "cDmpN") + shown("Time Integration", "Hilber-Hughes-Taylor", "cTi") + shown("Nonlinear Parameters", "Default", "cNp") : "";
+    if (q(d, "#cDmp")) q(d, "#cDmp").onclick = () => dialog("Modal Damping", `<fieldset><legend>Constant Damping for All Modes</legend><input id="mdV" type="number" step="any" value="${damping}"></fieldset>`, [["OK", x => { damping = fnum(x, "#mdV") || 0; paint(); }], ["Cancel"]], {width: 300});
+    d.querySelectorAll("[name=cAL],[name=cSs],[name=cSm]").forEach(r => r.onchange = () => { if (r.name === "cSs") solution = r.value; paint(); });
+    grid();
+  };
+  q(d, "#cDef").onclick = () => { q(d, "#cN").value = defName; };
+  q(d, "#cF").onchange = () => {
+    const f = q(d, "#cF").value;
+    // SAP2000 26.3 asks for paths first (pictured 07 Moving Load needs paths message): Yes opens Define Paths.
+    if (f === "Moving Load") {
+      q(d, "#cF").value = fam;
+      if (!(xd.lanes || []).length) return dialog("SAP2000", `<p>Paths, Vehicles and Vehicle Classes must first be defined in order for you to define a Moving Load Load Case.  Currently there are no Paths defined.</p><p>Do you want to define Paths now?</p>`,
+        [["Yes", () => { d.close(); hmExtras("lanes"); }], ["No"]], {width: 420});
+      d.close(); return hmExtras("mcases", {name: null, after});
+    }
+    fam = f; if (fam === "Response Spectrum") loads = loads.filter(l => l.accel); else if (!(fam === "Time History" || type === "Modal - Ritz")) loads = loads.filter(l => !l.accel);
+    pickL = -1; paint();
+  };
+  paint();
+  return d;
+}
+const sapCaseFamOf = t => /Static$/.test(t) ? "Static" : t.startsWith("Modal") ? "Modal" : t.includes("History") ? "Time History" : t;
 async function hmCases() {
+  if (program === "sap2000") return hmSapCases();
   if (program === "safe" && safeVia !== "loadCases") return hmSafe("loadCases", hmCases);
   if (program === "etabs") return hmEtabsCases();
   const a = await hmAnalysis();
