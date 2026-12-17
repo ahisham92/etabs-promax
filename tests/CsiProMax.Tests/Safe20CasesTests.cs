@@ -1,3 +1,4 @@
+using CsiProMax.Model;
 using CsiProMax.ProgramFiles;
 
 /// <summary>Load cases, combinations and the mass source written into SAFE 20.1's own file, as the SAFE every-command
@@ -14,6 +15,24 @@ static class Safe20CasesTests
         {
             Check(EdbSave.Safe20Derived("mass source MsSrc1: elements True, added mass True, 1 pattern(s), default"), "a mass source change is not a SAFE 20.1 step");
             Check(EdbSave.Safe20Writes("add modal eigen case CPM-MODM (12 to 3 modes)") && EdbSave.Safe20Writes("add envelope combination CPM-ENV"), "a modal case or an envelope is not a SAFE 20.1 step");
+        });
+
+        yield return ("safe20 cases: SAFE's own Load Pattern and Load Combination rows are the model's pattern and combination too", () =>
+        {
+            var m = new CsiProMax.Model.StructuralModel { Target = CsiProMax.Model.ProgramOptions.Safe };
+            m.AddLoadPattern("Dead", "Dead", 1);
+            CsiProMax.Model.DefineTables.Set(m, "SAFE | Load Pattern Definitions", "CPM-SF-LIVE", [new() { ["Is Auto Load"] = "No", ["Type"] = "Live", ["Self Weight Multiplier"] = "0" }]);
+            Check(m.LoadPatterns.Find(p => p.Name == "CPM-SF-LIVE") is { Type: "Live", SelfWeight: 0 } && m.LoadCases.Exists(c => c.Name == "CPM-SF-LIVE"), "the pattern row made no pattern and case");
+            CsiProMax.Model.DefineTables.Set(m, "SAFE | Load Combination Definitions", "CPM-SF-COMB",
+                [new() { ["Type"] = "Linear Add", ["Load Name"] = "Dead", ["SF"] = "1.2" }, new() { ["Type"] = "Linear Add", ["Load Name"] = "CPM-SF-LIVE", ["SF"] = "1.6" }]);
+            var combo = m.Combos.Find(c => c.Name == "CPM-SF-COMB");
+            Check(combo is not null && string.Join(" | ", combo.Lines.Select(l => string.Join(" ", l))) == "TYPE \"Linear Add\" | LOADCASE \"Dead\" SF 1.2 | LOADCASE \"CPM-SF-LIVE\" SF 1.6",
+                "the combination rows made " + string.Join(" | ", combo?.Lines.Select(l => string.Join(" ", l)) ?? []));
+            // A changed row changes the pattern; SAFE's own automatic pattern (~LLRF) is SAFE's to make.
+            CsiProMax.Model.DefineTables.Set(m, "SAFE | Load Pattern Definitions", "CPM-SF-LIVE", [new() { ["Type"] = "Other", ["Self Weight Multiplier"] = "0.5" }]);
+            Check(m.LoadPatterns.Find(p => p.Name == "CPM-SF-LIVE") is { Type: "Other", SelfWeight: 0.5 }, "the changed row did not change the pattern");
+            CsiProMax.Model.DefineTables.Set(m, "SAFE | Load Pattern Definitions", "~LLRF", [new() { ["Is Auto Load"] = "Yes", ["Type"] = "Live" }]);
+            Check(!m.LoadPatterns.Exists(p => p.Name == "~LLRF"), "SAFE's automatic pattern was made by the Engine");
         });
 
         if (Environment.GetEnvironmentVariable("CPM_SAFE20_OWN") is not { Length: > 0 } folder) yield break;
