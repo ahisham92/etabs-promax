@@ -700,6 +700,13 @@ public static partial class SdbSave
         {
             if (!engine.TryGetValue(connectivity, out var objects)) continue;
             var alive = objects.Select(r => S(r, key)).ToHashSet(StringComparer.Ordinal);
+            // SAP2000 keys some cable and tendon tables by Frame too (Cable/Tendon=Yes: local axes, limits, temperatures,
+            // loads; SapOtherObjects.ByFrame): those rows are a live cable's or tendon's, not a deleted frame's. Taken as a
+            // frame's, a new tendon's Local Axis Rotation went unwritten while the save said Saved (Draw Tendon on D19011,
+            // cloud .SDB run 2026-12-17).
+            if (key == "Frame")
+                foreach (var (other, otherKey) in new[] { ("CONNECTIVITY - CABLE", "Cable"), ("CONNECTIVITY - TENDON", "Tendon") })
+                    alive.UnionWith((engine.GetValueOrDefault(other) ?? []).Select(r => S(r, otherKey)));
             foreach (var table in engine.Keys.Where(t => !t.Equals(connectivity, StringComparison.OrdinalIgnoreCase)).ToList())
                 if (engine[table].Any(r => r.Keys.FirstOrDefault() is { } first && first.Equals(key, StringComparison.OrdinalIgnoreCase) && !alive.Contains(r[first])))
                     engine[table] = engine[table].Where(r => !(r.Keys.FirstOrDefault() is { } first && first.Equals(key, StringComparison.OrdinalIgnoreCase) && !alive.Contains(r[first]))).ToList();
@@ -2660,7 +2667,7 @@ public static partial class SdbSave
         {
             tendonsDone.Add(name);
             foreach (var (t, rows) in now)
-                foreach (var x in rows) if (S(x, "Tendon") == name) Handled(t, x);
+                foreach (var x in rows) if (S(x, "Tendon") == name || S(x, "Frame") == name && S(x, "Tendon").Equals("Yes", StringComparison.OrdinalIgnoreCase)) Handled(t, x);
             var sect = T(now, "TENDON SECTION ASSIGNMENTS").FirstOrDefault(x => S(x, "Tendon") == name);
             var general = T(now, "TENDON LAYOUT DATA 01 - GENERAL").FirstOrDefault(x => S(x, "Tendon") == name);
             var segs = T(now, "TENDON LAYOUT DATA 02 - SEGMENTS").Where(x => S(x, "Tendon") == name).ToList();
@@ -2670,8 +2677,12 @@ public static partial class SdbSave
             static bool At(Dictionary<string, string> sg, (double X, double Y, double Z)? p) =>
                 p is { } q && Math.Abs(D(sg, "XGlobal") - q.X) < 1e-6 && Math.Abs(D(sg, "YGlobal") - q.Y) < 1e-6 && Math.Abs(D(sg, "ZGlobal") - q.Z) < 1e-6;
             // Other tables of the tendon (its loads, modifiers, output stations...) were not in the saves.
+            // SAP2000 keys some tendon tables by Frame with Tendon=Yes (local axes, tension limits, temperatures, loads:
+            // SapOtherObjects.ByFrame): a new tendon's Local Axis Rotation 30 in "Tendon Local Axes Assignments 1" was
+            // saved without it and said Saved (Draw Tendon on D19011, cloud .SDB run 2026-12-17), so those count too.
+            static bool OfTendon(Dictionary<string, string> x, string n) => S(x, "Tendon") == n || S(x, "Frame") == n && S(x, "Tendon").Equals("Yes", StringComparison.OrdinalIgnoreCase);
             var others = now.Where(kv => kv.Key is not ("CONNECTIVITY - TENDON" or "TENDON SECTION ASSIGNMENTS" or "TENDON LAYOUT DATA 01 - GENERAL" or "TENDON LAYOUT DATA 02 - SEGMENTS")
-                && kv.Value.Any(x => S(x, "Tendon") == name)).Select(kv => kv.Key).ToList();
+                && kv.Value.Any(x => OfTendon(x, name))).Select(kv => kv.Key).ToList();
             // Segments after the start: Linear, or a Parabola Intermediate Point and its Parabola End Point (sap-tendon-shapes
             // P1-P3, S1-S2 on the pile model and D19011, sloping and level, Ehab 2026-12-07); the last ends at joint J.
             var kinds = segs.Skip(1).Select(x => EdbTendonKind(S(x, "SegType"))).ToList();
