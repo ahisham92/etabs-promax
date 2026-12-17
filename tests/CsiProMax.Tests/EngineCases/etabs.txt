@@ -222,7 +222,7 @@ design_ratios limit	design_ratios|{"limit":1}
 design_ratios table	design_ratios|{"table":"CPM-OPT167"}
 design_ratios list	design_ratios|{"list":1}
 divide_frames points	add_beams|{"lines":[[6372,6000,6378,6000]],"stories":["LVL 03-TOC"],"section":"D900"}=>D;;SAVE;;divide_frames|{"objects":["{D}"],"points":[[6374,6000]]}
-divide_frames levels	NOTIN|divide_frames|{"objects":["{BEAM:LVL 03-TOC}"],"levels":true}|spans more than one story|ETABS draws every object story by story, so none spans a story level to divide at (Divide at story levels is for SAP2000's frames)
+divide_frames levels	add_frames_by_points|{"frames":[[7400,6100,{Z:LVL 02-TOC},7400,6100,{Z:LVL 04-TOC}]],"section":"D900"}=>C;;SAVE;;divide_frames|{"objects":["{C}"],"levels":true}
 draw_opening delete	draw_opening|{"name":"CPM-OPD","story":"LVL 03-TOC","points":[[6600,6600],[6601,6600],[6601,6601],[6600,6601]]};;SAVE;;draw_opening|{"name":"CPM-OPD","story":"LVL 03-TOC","delete":true}
 draw_sap_foundation (command)	NOTIN|draw_sap_foundation|{"kind":"isolated","points":[[0,0]]}|is SAP2000's|ETABS has no SAP2000 foundation forms (Draw Isolated/Strip Foundation, Define > Foundation Properties)
 draw_sap_foundation kind	NOTIN|draw_sap_foundation|{"kind":"isolated","points":[[0,0]]}|is SAP2000's|ETABS has no SAP2000 foundation forms (Draw Isolated/Strip Foundation, Define > Foundation Properties)
