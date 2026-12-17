@@ -1033,6 +1033,7 @@ foreach (var (name, body) in LosslessTests.All()) Test(name, body);
 foreach (var (name, body) in Safe20LoadOffTests.All()) Test(name, body);
 foreach (var (name, body) in Safe20CasesTests.All()) Test(name, body);
 foreach (var (name, body) in Safe20FloorOnJointsTests.All()) Test(name, body);
+foreach (var (name, body) in Safe20ShellPropertyTests.All()) Test(name, body);
 foreach (var (name, body) in Safe20ManyCornerFloorTests.All()) Test(name, body);
 foreach (var (name, body) in Safe20LoneJointTests.All()) Test(name, body);
 foreach (var (name, body) in Safe20DefinitionDeleteTests.All()) Test(name, body);

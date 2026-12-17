@@ -20,7 +20,8 @@ public sealed partial class EdbEdits
         {
             "material" => Is(rec, "MaterialProperty", 3),
             "frame section" => Is(rec, "FrameSection", 19),
-            _ => Is(rec, "ShellProperty", 10),
+            // SAFE 20.1's slab, wall and deck properties are of format 8, Notes the same field 2 (its RC-PN file).
+            _ => Is(rec, "ShellProperty", 10) || IsSafe20 && Is(rec, "ShellProperty", 8) && rec.Items![2].Name == "Notes",
         };
         if (!ok) throw Refused($"the notes of {kind} {name}, a {rec.Class} of format {rec.Format} (proven on ETABS 23.2's own, request 17)");
         return rec;

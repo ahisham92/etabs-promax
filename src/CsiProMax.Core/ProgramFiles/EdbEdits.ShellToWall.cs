@@ -14,12 +14,16 @@ public sealed partial class EdbEdits
         if (p.Items![4].Number != 1) throw NoTemplate($"the slab kind field of {name}");
         if (thickness <= 0) throw Refused($"a wall thickness of {N(thickness)}");
         var shells = Model.Section(PropertiesSection).Field("Shells")!.Items!;
-        var wall = shells.FirstOrDefault(s => s != p && Is(s, "ShellProperty", 10) && s.Items![4].Number == 3)
+        // SAFE 20.1 (format 8) keeps a wall's thickness at 39 and a value SAFE fills in at 43, 0 in its own save of a new
+        // wall (CPM-W8 from Wall1, Ehab 2026-12-06): its RC-PN's Wall1 and SLAB differ in fields 4, 6, the thicknesses and 43.
+        var safe20 = IsSafe20 && Is(p, "ShellProperty", 8);
+        var wall = shells.FirstOrDefault(s => s != p && (Is(s, "ShellProperty", 10) || safe20 && Is(s, "ShellProperty", 8)) && s.Items![4].Number == 3)
             ?? throw Refused($"making {name} a wall in a model with no wall property to take the walls' slab thickness from");
         p.Items[4].Number = 3;
         p.Items[6].Number = modeling switch { "ShellThin" => 1, "ShellThick" => 2, _ => throw Refused($"a wall of modelling type {modeling}; the proven ones are ShellThin and ShellThick") };
-        foreach (var k in new[] { 8, 9, WallThickness }) SetDouble(p.Items[k], thickness);
+        foreach (var k in new[] { 8, 9, safe20 ? 39 : WallThickness }) SetDouble(p.Items[k], thickness);
         SetDouble(p.Items[27], wall.Items![27].Double);
+        if (safe20) p.Items[43].Number = 0;
         SetText(p.Field("Guid")!, Guid.NewGuid().ToString("D"));
         Changed();
     }
@@ -35,12 +39,15 @@ public sealed partial class EdbEdits
         if (p.Items![4].Number != 3) throw NoTemplate($"the wall kind field of {name}");
         if (thickness <= 0) throw Refused($"a slab thickness of {N(thickness)}");
         var shells = Model.Section(PropertiesSection).Field("Shells")!.Items!;
-        var slab = shells.FirstOrDefault(s => s != p && Is(s, "ShellProperty", 10) && s.Items![4].Number == 1)
+        var safe20 = IsSafe20 && Is(p, "ShellProperty", 8);
+        var slab = shells.FirstOrDefault(s => s != p && (Is(s, "ShellProperty", 10) || safe20 && Is(s, "ShellProperty", 8)) && s.Items![4].Number == 1)
             ?? throw Refused($"making {name} a slab in a model with no slab property to take the slabs' wall thickness from");
         p.Items[4].Number = 1;
         p.Items[6].Number = modeling switch { "ShellThin" => 1, "ShellThick" => 2, _ => throw Refused($"a slab of modelling type {modeling}; the proven ones are ShellThin and ShellThick") };
         foreach (var k in new[] { 8, 9, 27 }) SetDouble(p.Items[k], thickness);
-        SetDouble(p.Items[WallThickness], slab.Items![WallThickness].Double);
+        var wallAt = safe20 ? 39 : WallThickness;
+        SetDouble(p.Items[wallAt], slab.Items![wallAt].Double);
+        if (safe20) p.Items[43].Number = 0;
         SetText(p.Field("Guid")!, Guid.NewGuid().ToString("D"));
         Changed();
     }
