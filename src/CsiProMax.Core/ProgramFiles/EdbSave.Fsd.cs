@@ -83,9 +83,12 @@ public static partial class EdbSave
                 return bars.GetValueOrDefault("DESIGNCHECK") == "CHECK"
                     ? $"Copy to SD Section of {what} with its column bars to be checked: the record is known (SWEEP of tonight's captures, "
                         + "EdbEdits.CopyConcreteColumnToSdSection), but the Engine's model does not hold the copy's SDSECTION lines (the RECT REBAR shape) yet"
-                    : $"Copy to SD Section of {what} with its column bars to be designed: ETABS 23.2 saved such a copy only through its form (SD2), with the "
-                        + "properties and fibre hinge worked out, whose squash load summed over the bars is not ETABS's own to the last digit in every save (SdRectBars); "
-                        + "its one-click copy (SWEEP) was saved only of columns to be checked";
+                    // W10 of FINALSAVES2 (2026-12-17, one click on BM300x500 of 00-base) shows the one-click copy of a column to be
+                    // designed works the properties out from the section designer's mesh (As2 125000.618 for 300 x 500, where the
+                    // check copy keeps the source's), with an 8-point fibre hinge (fields 11 = 1, 12 = 8, 13 = eight strains, 18 = 8).
+                    : $"Copy to SD Section of {what} with its column bars to be designed: ETABS 23.2 works the copy's properties out from its section "
+                        + "designer mesh (W10 of FINALSAVES2: shear areas 125000.618 of a 300 x 500 rectangle) and its fibre hinge, which are not known to the "
+                        + "last digit (SdRectBars); its one-click copy is written only of columns to be checked (SWEEP)";
             return $"Copy to SD Section of {what}: the saves show the copy of a steel angle, I with equal flanges or pipe (V03, V03b) and of a concrete "
                 + "rectangle with beam rebar (E1, E2, SWEEP) only";
         }
@@ -98,7 +101,8 @@ public static partial class EdbSave
             .Select(l => E2kText.Unquote(E2kText.Value(l, "SHAPETYPE")!)).ToList();
         var check = W("DESIGNCHECK") is { Length: > 0 } dc ? $", reinforcement to be {(dc == "CHECK" ? "checked" : dc == "DESIGN" ? "designed" : dc.ToLowerInvariant())}" : "";
         return $"a new section designer section from its SDSECTION lines ({W("DESIGNTYPE").ToLowerInvariant()}{check}; {shapes.Count} shape(s): {string.Join(", ", shapes)}): "
-            + "ETABS works out a section designer section's properties and fibre hinge itself, and its saves show such a section only as Copy or Convert to SD Section "
+            + "ETABS works out a section designer section's properties from its mesh (W11 of FINALSAVES2: shear areas 300001.484 of a 600 x 600 rectangle) "
+            + "and its fibre hinge itself, and its saves show such a section only as Copy or Convert to SD Section "
             + "(a steel angle, I or pipe, V03; a concrete beam rectangle, one shape to be designed, E1, E2, SWEEP; a column rectangle with its bars, two shapes to be checked, SD2, SWEEP)";
     }
 }

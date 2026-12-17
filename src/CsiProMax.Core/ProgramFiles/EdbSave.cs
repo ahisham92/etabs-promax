@@ -702,6 +702,7 @@ public static partial class EdbSave
         // An area that is only ever an opening is one whatever its type word: ETABS 23.2 keeps a floor made an opening as
         // AREA "A2" AREA ... with no property (F1, 2026-12-14), its own export writes openings as FLOOR (Ahmed's real model).
         var openings = m.AreaAssigns.GroupBy(x => x.Label).Where(g => g.All(SlabDefs.IsOpening)).Select(g => E2kText.Quote(g.Key)).ToHashSet(StringComparer.Ordinal);
+        var noSection = NoSectionAreas(m, openings);
         foreach (var raw in JoinTimeValues(E2kWriter.Write(m).Split('\n').Select(l => WithNotes(Regex.Replace(l.Trim(), @"\s+", " ")))))
         {
             var line = raw;
@@ -709,6 +710,7 @@ public static partial class EdbSave
             line = Normal(line);
             if (openings.Count > 0 && line.StartsWith("AREA ", StringComparison.Ordinal) && E2kText.Tokenize(line) is { Count: > 3 } at && at[2] == "FLOOR" && openings.Contains(at[1]))
                 line = "AREA " + at[1] + " AREA " + string.Join(" ", at.Skip(3));
+            line = NoSectionNormal(line, noSection);
             line = TendonNormal(line);
             line = HingeNormal(line); // ETABS's defaults of an auto hinge (EdbSave.HingeAssigns.cs)
             if (line.Length == 0) continue;
