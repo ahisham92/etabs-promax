@@ -1037,6 +1037,7 @@ foreach (var (name, body) in Safe20ShellPropertyTests.All()) Test(name, body);
 foreach (var (name, body) in Safe20ManyCornerFloorTests.All()) Test(name, body);
 foreach (var (name, body) in Safe20ReverseBeamTests.All()) Test(name, body);
 foreach (var (name, body) in Safe20LoneJointTests.All()) Test(name, body);
+foreach (var (name, body) in SafeLinearStaticTests.All()) Test(name, body);
 foreach (var (name, body) in Safe20DefinitionDeleteTests.All()) Test(name, body);
 foreach (var (name, body) in Safe20GridStoryRowsTests.All()) Test(name, body);
 foreach (var (name, body) in EtabsObjectsTests.All()) Test(name, body);
