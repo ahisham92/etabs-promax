@@ -18556,7 +18556,7 @@ function sdObjectForm(s, mats, rmats, bars, u, done, smats) {
     if (kind === "Polygon") return [nameRow(), general(mats), pr("Rebar", "", [pr("Reinforcing", o.reinf ? "Yes" : "No", null, {key: "reinf", type: "select", options: ["Yes", "No"]})].concat(o.reinf ? [pr("Rebar Material", o.rebarMat, null, {key: "rebarMat", type: "select", options: rmats}), bar("Tie Bar", "tie", o.tie)] : []), null, {head: true})];
     if (kind === "I Section") return [nameRow(), general(smats || mats), pr("Location", "", [num("X Center", "XC"), num("Y Center", "YC"), deg("Rotation", "ROT")], null, {head: true}),
       pr("Geometry", "", [num("Height", "D"), num("Top Width", "B"), num("Top Thickness", "TF"), num("Web Thickness", "TW"), pr("Bottom Width", sdN(o.BB ?? o.B), null, {key: "BB", type: "num"}, {unit: L}),
-        pr("Bottom Thickness", sdN(o.TFB ?? o.TF), null, {key: "TFB", type: "num"}, {unit: L}), num("Fillet Radius", "FR")], null, {head: true})];
+        pr("Bottom Thickness", sdN(o.TFB ?? o.TF), null, {key: "TFB", type: "num"}, {unit: L})].concat(program === "sap2000" ? [] : [num("Fillet Radius", "FR")]), null, {head: true})];
     if (kind === "Circle") { const g = o.edges[0] || {}, tieD = (bars.find(b => b.name === o.tie) || {}).diameter || 0;
       return [nameRow(), general(mats), pr("Location", "", [num("X Center", "XC"), num("Y Center", "YC")], null, {head: true}), pr("Geometry", "", [num("Diameter", "D")], null, {head: true}),
         pr("Rebar", "", [pr("Reinforcing", o.reinf ? "Yes" : "No", null, {key: "reinf", type: "select", options: ["Yes", "No"]})].concat(o.reinf ? [pr("Reinforcing Shape", "Circle", null, {key: "rshape", type: "select", options: ["Circle", "Rectangle"]}),

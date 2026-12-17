@@ -159,6 +159,7 @@ public sealed partial class SdbEdits
         var solids = List("Solids");
         var s = Find(solids, 0, name, "solid", "S_SOLIDOBJECTS", 3);
         if (s != solids[^1]) throw Refused($"deleting solid {name}, which is not the last one; the places of the solids after it would move, which the saves did not show");
+        if ((root.Field("SolidSprings")?.Items ?? []).Any(r => r.Field("Solid")?.Number == solids.Count)) SetSolidSprings(name, []);
         var place = solids.Count;
         var joints = (s.Field("Joints")!.Items ?? throw NoTemplate("a solid's joints")).Select(j => j.Number).Distinct().ToList();
         var orphans = joints.Where(j => Item(points, (int)j, "joint").Items![JTypes].Items?.Count == 1
@@ -170,6 +171,59 @@ public sealed partial class SdbEdits
         if (solids.Count == 0) { list.Items = null; list.Rows = list.Columns = 0; }
         else Recount("Solids");
         foreach (var j in orphans.OrderDescending()) RemoveJoint((int)j);
+    }
+
+    /// <summary>A solid's corners given in another order, as Assign > Solid > Switch Faces leaves them (P22c and P22d,
+    /// pc-captures/sap-forms/P22, SAP2000 26.3, 2026-12-17: faces 1 and 3 of CPM-S1 switched, its joints 7293 to 7300
+    /// became 7296 7295 7294 7293 7300 7299 7298 7297; only the joint list changed). The joints' volumes and the centre
+    /// are worked out again for the new order. Other joints than the solid's own are refused: no save showed that.</summary>
+    public void SetSolidJoints(string solid, IReadOnlyList<string> joints)
+    {
+        Unlocked();
+        if (joints.Count != 8) throw new ArgumentException("A solid has eight joints.");
+        var s = Find(List("Solids"), 0, solid, "solid", "S_SOLIDOBJECTS", 3);
+        var points = List("Points");
+        var corners = joints.Select(n => Find(points, JName, n, "joint", "S_POINTOBJECTS", 3)).ToList();
+        var places = corners.Select(c => (long)(points.IndexOf(c) + 1)).ToArray();
+        var had = (s.Field("Joints")!.Items ?? throw NoTemplate("a solid's joints")).Select(j => j.Number).Order().ToList();
+        if (!places.Order().SequenceEqual(had)) throw Refused($"solid {solid} moved onto other joints; only its own corners in another order (Switch Faces) was in the saves");
+        SetIntList(s.Field("Joints")!, places);
+        var (volumes, centre) = SolidGeometry(corners.Select(c => new[] { c.Items![JX].Double, c.Items[JY].Double, c.Items[JZ].Double }).ToArray());
+        SetDoubles(s.Field("Weights")!, volumes);
+        SetDoubles(s.Field("Centre")!, centre);
+    }
+
+    /// <summary>P22b's surface spring record byte for byte (pc-captures/sap-forms/P22, SAP2000 26.3, 2026-12-17): solid 1,
+    /// simple, 1000, face 1, normal to face, outward.</summary>
+    const string SolidSpringP22b = "0109545953537072696E6701000000010100000001000000010000000000000000408F400300000001000000020000000100000001FFFFFFFF000000000000F03F000000000000000000000000000000000000000000000000";
+
+    /// <summary>Sets a solid's surface springs, as Assign > Solid > Surface Springs does (P22b, SAP2000 26.3, 2026-12-17:
+    /// one TYSSpring record per spring in the list after the area modifiers, by the solid's place). Only what P22b shows
+    /// is written: a simple spring, tension and compression, normal to its face, outward, with its stiffness and face;
+    /// the save layer refuses any other kind. An empty list takes the solid's springs off.</summary>
+    public void SetSolidSprings(string solid, IReadOnlyList<(double Stiffness, int Face)> springs)
+    {
+        Unlocked();
+        var solids = List("Solids");
+        var s = Find(solids, 0, solid, "solid", "S_SOLIDOBJECTS", 3);
+        var place = solids.IndexOf(s) + 1;
+        if (springs.Any(x => x.Face is < 1 or > 6)) throw new ArgumentException("A solid has faces 1 to 6.");
+        var list = List("SolidSprings", create: true);
+        list.RemoveAll(r => r.Field("Solid")?.Number == place);
+        var at = list.FindIndex(r => r.Field("Solid")?.Number > place);
+        if (at < 0) at = list.Count;
+        foreach (var (stiffness, face) in springs)
+        {
+            var r = Model.Layouts.ReadRecord(Convert.FromHexString(SolidSpringP22b), Model.Version);
+            if (!Is(r, "TYSSpring", 1)) throw NoTemplate("a solid spring");
+            r.Field("Solid")!.Number = place;
+            SetDouble(r.Field("Stiffness")!, stiffness);
+            r.Field("Face")!.Number = face;
+            list.Insert(at++, r);
+        }
+        var field = root.Field("SolidSprings")!;
+        if (list.Count == 0) { field.Items = null; field.Rows = field.Columns = 0; }
+        else Recount("SolidSprings");
     }
 
     /// <summary>The solids' names in the model, in their places.</summary>

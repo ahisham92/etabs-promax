@@ -90,11 +90,8 @@ public sealed partial class SdbEdits
         foreach (var (f, words) in new[] { ("MeshSize", "Max Mesh Size"), ("SoilCover", "Soil Cover"), ("L1", "Left Cantilever L1"), ("L2", "Right Cantilever L2") })
             if (dflt.TryGetValue(f, out var d) && !Same(Num(row.GetValueOrDefault(f) ?? d), Num(d)))
                 return Need($"{words} {row.GetValueOrDefault(f)} (default {d})");
-        // The material: part 3's default (4000Psi), or the model's second material, the place every save's footing had
-        // (4000Psi in part 3, 35/45 in P7), when the caller knows it; AddFoundationProperty checks it against the model.
-        if (row.GetValueOrDefault("Material") is { Length: > 0 } mat && !mat.Equals(dflt["Material"], StringComparison.OrdinalIgnoreCase)
-            && !(secondMaterial is not null && mat.Equals(secondMaterial, StringComparison.OrdinalIgnoreCase)))
-            return Need($"material {mat} (default {dflt["Material"]})");
+        // The material: any of the model's (P22a, 2026-12-17: CPM-FOOT3 on CPM-C30, P01's seventh material, differs from
+        // P7's CPM-FOOT on 35/45, the second, by the material's GUID alone); AddFoundationProperty checks it is there.
         var layers = Layers(row.GetValueOrDefault("Layers") ?? dflt["Layers"]);
         var given = Layers(dflt["Layers"]);
         if (layers.Count != given.Count) return Need($"{layers.Count} soil layers (default {given.Count})");
@@ -144,12 +141,12 @@ public sealed partial class SdbEdits
             throw Refused($"foundation property {name} in a model with no foundation property list");
         if (name.Length == 0) throw new ArgumentException("A foundation property has a name.");
         if (list.Any(p => p.Field("Name")?.Text.Equals(name, StringComparison.OrdinalIgnoreCase) == true)) throw new InvalidDataException($"The model already has a foundation property {name}.");
-        // The material's GUID is in two places; the record also keeps a 1 before it, which is 4000Psi's place in part 3's
-        // material list as well: a model where it is another place is refused rather than guessed.
+        // The material's GUID is in two places (the entity's reference and the XML's FootingMaterialGUID).
         var materials = List("Materials");
         var material = row.GetValueOrDefault("Material") is { Length: > 0 } given ? given : SapFoundations.Default(row["Type"])["Material"];
         var at = materials.FindIndex(m => m.Field("Name")?.Text.Equals(material, StringComparison.OrdinalIgnoreCase) == true);
-        if (at != 1) throw Refused($"foundation property {name} in a model whose {material} is {(at < 0 ? "missing" : $"material {at + 1}")}; in the saves it is the second material, and the record keeps a 1 no save explains");
+        // The reference's leading 1 is not the material's place: P22a's footing on the seventh material keeps it 1 too.
+        if (at < 0) throw new InvalidDataException($"The model has no material {material} for foundation property {name}.");
         var matGuid = materials[at].Field("Guid")?.Text ?? "";
         if (!Guid.TryParse(matGuid, out _)) throw Refused($"foundation property {name}: material {material} has no GUID (a file of SAP2000 24 or older)");
         var iso = row["Type"] == "Isolated Footing";
