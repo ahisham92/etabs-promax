@@ -23952,7 +23952,7 @@ const sapAutoList = type => type === "Quake" ? sapSeismicCodes : type === "Wind"
 const sapAutoTable = (type, code) => code ? (type === "Wind" ? "Auto Wind - " : "Auto Seismic - ") + code : "";
 // The pattern as the form shows it: the model's pattern with SAP2000's own row of it.
 const sapPattern = (p, row) => ({name: p.name, type: row && row.DesignType && sapPatternModel(sapPatternShown(row.DesignType)) === p.type ? sapPatternShown(row.DesignType) : sapPatternFromModel(p.type),
-  self: p.self_weight, auto: (row && row.AutoLoad) || "", row: row || {}});
+  self: p.self_weight, auto: (row && row.AutoLoad) || (p.lateral && /^seismic$/i.test(p.lateral.kind) && sapSeisFromEngine(p.lateral.code)) || "", row: row || {}, lateral: p.lateral});
 
 async function hmSapPatterns() {
   let defs = await hmDefs(), tables = await sapRows(), more = false;
@@ -23996,15 +23996,24 @@ async function hmSapPatterns() {
     const k = await sapPut("Load Pattern Definitions", name, [row]); if (!k.ok) return formError(d, k.error);
     // A code taken off, or another code: the old code's row goes (SAP2000 keeps one code per pattern).
     if (old && old.auto && (old.auto !== auto || old.type !== type)) await sapPut(sapAutoTable(old.type, old.auto), name, []);
+    // A Quake code the Engine keeps as its own goes in as the Engine's lateral load at SAP2000's defaults (the form's),
+    // so the .SDB save writes SAP2000's own auto seismic record; another code, or none, takes the Engine's off.
+    const engine = type === "Quake" && auto !== "User Loads" ? sapSeisEngine[auto] : "", had = old && old.lateral && /^seismic$/i.test(old.lateral.kind) ? old.lateral.code : "";
+    if (engine && engine !== had) { const e = await hmRun("set_lateral_load", {name, kind: "seismic", code: engine, values: {Ecc: "0.05"}}, true); if (!e.ok) return formError(d, e.error); }
+    else if (!engine && had) { const e = await hmRun("set_lateral_load", {name, kind: "seismic", code: "None"}, true); if (!e.ok) return formError(d, e.error); }
     tables = await sapRows(); defs = await hmDefs(); pick = list().findIndex(p => p.name === name); paint(); fill();
   };
-  q(d, "#spAdd").onclick = async () => { const n = q(d, "#spN").value.trim(); if (list().some(p => p.name === n)) return formError(d, `There is already a load pattern named '${n}'.`); if (await vehicleOk()) save(n); };
-  q(d, "#spMod").onclick = async () => { const p = list()[pick]; if (p && await vehicleOk()) save(q(d, "#spN").value.trim(), p.name); };
+  // SAP2000's own check before User Loads: a rigid diaphragm constraint about Z must take them (picture 33).
+  const userLoadsOk = async () => q(d, "#spT").value !== "Quake" || q(d, "#spA").value !== "User Loads" || await sapUserLoadsOk();
+  q(d, "#spAdd").onclick = async () => { const n = q(d, "#spN").value.trim(); if (list().some(p => p.name === n)) return formError(d, `There is already a load pattern named '${n}'.`); if (await vehicleOk() && await userLoadsOk()) save(n); };
+  q(d, "#spMod").onclick = async () => { const p = list()[pick]; if (p && await vehicleOk() && await userLoadsOk()) save(q(d, "#spN").value.trim(), p.name); };
   q(d, "#spCopy").onclick = async () => {
     const p = list()[pick]; if (!p) return; let n = p.name + "-1", i = 1; while (list().some(x => x.name === n)) n = p.name + "-" + ++i;
     const j = await hmRun("define_load_pattern", {name: n, type: sapPatternModel(p.type), self_weight: p.self}, true); if (!j.ok) return formError(d, j.error);
     const row = {...p.row}; delete row.LoadPat; delete row.GUID; await sapPut("Load Pattern Definitions", n, [row]);
     if (p.auto) { const ar = sapRowsOf(tables, sapAutoTable(p.type, p.auto), "LoadPat", p.name).map(r => { const c = {...r}; delete c.LoadPat; return c; }); if (ar.length) await sapPut(sapAutoTable(p.type, p.auto), n, ar); }
+    // The Engine's own lateral load of the pattern goes with the copy, value for value.
+    if (p.lateral && /^seismic$/i.test(p.lateral.kind)) { const e = await hmRun("set_lateral_load", {name: n, kind: "seismic", code: p.lateral.code, values: p.lateral.values || {}}, true); if (!e.ok) formError(d, e.error); }
     tables = await sapRows(); pick = list().findIndex(x => x.name === n); paint(); fill();
   };
   q(d, "#spDel").onclick = async () => { const p = list()[pick]; if (!p) return; const j = await hmRun("delete_definition", {kind: "load_pattern", name: p.name}, true); if (!j.ok) return formError(d, j.error);
@@ -24016,6 +24025,298 @@ async function hmSapPatterns() {
   q(d, "#spUp").onclick = () => move(-1); q(d, "#spDn").onclick = () => move(1);
   paint(); fill();
 }
+// SAP2000 26.3's own Modify Lateral Load Pattern forms of its auto seismic codes, each as pictured on Ahmed's PC on
+// 2026-12-17 (field/reference-forms/sap2000/Define/Load Patterns/Auto Seismic/01-32): title, group boxes, labels, order,
+// defaults and the place of OK and Cancel. Each box is the field of SAP2000's "Auto Seismic - <code>" table it fills
+// (SapLoadTables, SAP2000 26.3's tables); the boxes SAP2000 works out itself are shown read-only. A key starting "_"
+// is the form's own (no table field). A choice whose SAP2000 word no save has shown starts "?" and is refused by name
+// when chosen, as no save shows where SAP2000 keeps it (Ahmed 2026-12-04: no file words from memory). A list shows the
+// pictured value and the words SAP2000's saves have shown (pc-captures/tonight/results/P1, sap-forms/P18, P20, P21).
+// The codes the Engine keeps as its own (LateralCodes.Sap2000, sapSeisEngine) go in through set_lateral_load, so the
+// Engine's .SDB save writes SAP2000's own auto seismic record (SdbSave.CodeLoads); the others keep their table row,
+// which the .s2k carries to SAP2000 and the .SDB save names as not written yet.
+const sapSeisEngine = {"User Coefficient": "User Coefficient", "User Loads": "User Loads", "ASCE 7-22": "ASCE 7-22", "ASCE 7-16": "ASCE 7-16", "IBC2012": "IBC 2012",
+  "IBC2009": "IBC 2009", "IBC2006": "IBC 2006", "KBC 2016": "KBC 2016", "UBC97": "UBC 97", "Eurocode8 2004": "Eurocode 8 2004", "NBCC 2020": "NBCC 2020", "NBCC 2015": "NBCC 2015",
+  "NBCC 2010": "NBCC 2010", "NBCC 2005": "NBCC 2005", "IS 1893:2016": "IS 1893:2016", "IS1893:2002": "IS 1893:2002"};
+const sapSeisFromEngine = c => Object.keys(sapSeisEngine).find(k => sapSeisEngine[k] === c) || "";
+// The groups the forms share. o: {x: "Global  X  Direction"...} where a form words them otherwise (NBCC 2020).
+const sapSeisDir = (o = {}) => ({g: "Load Direction and Diaphragm Eccentricity", items: [{rad: "Dir", v: "X", l: o.x || "Global X Direction"}, {rad: "Dir", v: "Y", l: o.y || "Global Y Direction"},
+  ...(o.z ? [{rad: "Dir", v: "?Z", l: "Global Z Direction"}] : []), {num: "PercentEcc", l: o.ecc || "Ecc. Ratio (All Diaph.)"}, {btn: "Override...", l: o.over || "Override Diaph. Eccen.", act: "ecc"}]});
+const sapSeisElev = {g: "Lateral Load Elevation Range", items: [{rad: "UserZ", v: "No", l: "Program Calculated"},
+  {row: [{rad: "UserZ", v: "Yes", l: "User Specified"}, {btn: "Reset Defaults", act: "resetz", on: "UserZ=Yes"}]},
+  {num: "MaxZ", l: "Max Z", on: "UserZ=Yes", indent: true}, {num: "MinZ", l: "Min Z", on: "UserZ=Yes", indent: true}]};
+// Time Period: [first choice's label, its box label, the box's key, the Program Calc box (label, key, list)], T's label.
+// The first choice (approximate, method A, code) has no SAP2000 word in any save yet ("?Approx").
+const sapSeisPeriod = (first, box, prog, t = "T =", legend = "Time Period") => ({g: legend, items: [
+  ...(first ? [{row: [{rad: "PeriodCalc", v: "?Approx", l: first}, ...(box ? [{txt: box, on: "PeriodCalc=?Approx"}, {num: "_ApproxCt", on: "PeriodCalc=?Approx"}] : [])]}] : []),
+  {row: [{rad: "PeriodCalc", v: "Prog Calc", l: prog && prog.label0 || "Program Calc"}, ...(prog ? [{txt: prog.l, on: "PeriodCalc=Prog Calc|?Approx"}, prog.o ? {sel: prog.k, o: prog.o, on: "PeriodCalc=Prog Calc|?Approx"} : {num: prog.k, on: "PeriodCalc=Prog Calc|?Approx"}] : [])]},
+  {row: [{rad: "PeriodCalc", v: "User", l: "User Defined"}, {txt: t, on: "PeriodCalc=User"}, {num: "UserT", on: "PeriodCalc=User"}]}]});
+const sapSeisAsceFactors = [{num: "R", l: "Response Modification, R"}, {num: "Omega", l: "System Overstrength, Omega"}, {num: "Cd", l: "Deflection Amplification, Cd"}, {num: "I", l: "Occupancy Importance, I"}];
+const sapSeisCtFt = {l: "Ct (ft), x =", k: "CtAndX", o: [["0.028ft, 0.8", "0.028;  0.8"], ["0.016ft, 0.9", "0.016;  0.9"]]};
+const sapSeisIbc = year => ({title: `IBC ${year} Seismic Load Pattern`, ok: [1, "side"],
+  def: {CtAndX: "0.028ft, 0.8", AccOption: "User", Ss: "2.29", S1: "0.869", TL: "8", SiteClass: "B", Fa: "1", Fv: "1", R: "8", Omega: "3", Cd: "5.5", I: "1"},
+  cols: [[sapSeisDir(), sapSeisPeriod("Approx. Period", "Ct (ft), x =", sapSeisCtFt), sapSeisElev, {g: "Factors", items: sapSeisAsceFactors}],
+    [{g: "Seismic Coefficients", items: [{rad: "AccOption", v: "?LatLong", l: "Ss and S1 from USGS - by Lat./Long."}, {rad: "AccOption", v: "?Zip", l: "Ss and S1 from USGS - by Zip Code"},
+      {rad: "AccOption", v: "User", l: "Ss and S1 User Specified"},
+      {text: "_Lat", l: "Site Latitude (degrees)", on: "AccOption=?LatLong", indent: true}, {text: "_Long", l: "Site Longitude (degrees)", on: "AccOption=?LatLong", indent: true},
+      {text: "_Zip", l: "Site Zip Code (5-Digits)", on: "AccOption=?Zip", indent: true},
+      {num: "Ss", l: "0.2 Sec Spectral Accel, Ss", indent: true}, {num: "S1", l: "1 Sec Spectral Accel, S1", indent: true}, {num: "TL", l: "Long-Period Transition Period", indent: true},
+      {sel: "SiteClass", l: "Site Class", o: ["B"]}, {out: "Fa", l: "Site Coefficient, Fa", indent: true}, {out: "Fv", l: "Site Coefficient, Fv", indent: true},
+      {txt: "Calculated Coefficients"}, {out: "_SDS", l: "SDS = (2/3) * Fa * Ss", indent: true}, {out: "_SD1", l: "SD1 = (2/3) * Fv * S1", indent: true},
+      {btn: "Update Data", act: "calc"}]}]],
+  calc: v => ({_SDS: 2 / 3 * v.Fa * v.Ss, _SD1: 2 / 3 * v.Fv * v.S1}),
+  map: {R: "R", Omega: "Omega", Cd: "Cd", I: "I", Ss: "Ss", S1: "S1", TL: "TL", SiteClass: "SiteClass"}});
+const sapSeisGroup = (r) => ({title: "", ok: [1, "stack"], def: {SeisGroup: "I", SiteClass: "C", Ss: "1", S1: "0.4", Fa: "1", Fv: "1.4", R: "8", Omega: "3", Cd: "5.5", Ct: "0.035", _Coef: "Per Code"},
+  cols: [[sapSeisDir({over: "Override Diaph. Eccen"}), sapSeisPeriod("Approx. Period", "Ct (ft)", {l: "Ct (ft)", k: "Ct"}, "T"), sapSeisElev,
+    {g: "Factors", items: r ? [{num: "R", l: "Response Modification, R"}, {num: "Omega", l: "System Overstrength, Omega"}, {num: "Cd", l: "Deflection Amp., Cd"}] : [{num: "R", l: "Response Modification, R"}]}],
+    [{g: "", items: [{sel: "SeisGroup", l: "Seismic Group", o: ["I"]}]},
+      {g: "Seismic Coefficients", items: [{row: [{rad: "_Coef", v: "Per Code", l: "Per Code"}, {rad: "_Coef", v: "?User", l: "User Defined"}]},
+        {sel: "SiteClass", l: "Site Class", o: ["C"]}, {num: "Ss", l: "Response Accel, Ss"}, {num: "S1", l: "Response Accel, S1"},
+        {num: "Fa", l: "User Defined, Fa", on: "_Coef=?User"}, {num: "Fv", l: "User Defined, Fv", on: "_Coef=?User"}]}]]});
+const sapSeisNbccPara = (sa, fs) => ({g: "Parameters", items: [...(sa.includes("PGA") ? [{num: "PGA", l: "Peak Ground Accel."}] : []),
+  ...[["Sa02", "Sa(0.2)"], ["Sa05", "Sa(0.5)"], ["Sa1", "Sa(1.0)"], ["Sa2", "Sa(2.0)"], ["Sa4", "Sa(4.0)"], ["Sa5", "Sa(5.0)"], ["Sa10", "Sa(10.0)"]].filter(([k]) => sa.includes(k)).map(([k, l]) => ({num: k, l: "Spectral Accel, " + l})),
+  ...(fs ? [{sel: "SiteClass", l: "Site Class", o: ["C"]}, ...fs.map(([k, l]) => ({out: k, l: "Site Coefficient, " + l, indent: true}))] : [])]});
+const sapSeisNbccFactors = ro => ({g: "Factors and Modifiers", items: [{num: "Ie", l: "Importance Factor,"}, {num: "Mv", l: "Higher Mode Factor, Mv"}, {num: "Rd", l: "Ductility Modifier, Rd"}, {num: "Ro", l: ro || "Overstrength Modifier, Ro"}]});
+const sapSeisNbccLeft = dir => [sapSeisDir(dir), {g: "Structure Type", items: [{sel: "StructType", l: "Type", o: [["Steel MF", "Steel Moment Frame"]]}]},
+  sapSeisPeriod("Code", null, {label0: "Program Calculated"}, "T="), sapSeisElev];
+const sapSeisNbccDef = {StructType: "Steel MF", PGA: "0.5", Sa02: "1", Sa05: "0.68", Sa1: "0.34", Sa2: "0.18", Sa4: "0.1", Sa5: "0.1", Sa10: "0.1", SiteClass: "C", Fa: "1", Fv: "1",
+  F02: "1", F05: "1", F1: "1", F2: "1", F5: "1", F10: "1", Ie: "1", Mv: "1", Rd: "5", Ro: "1.5"};
+const sapSeisNbccMap = {StructType: "System", Sa02: "Sa02", Sa05: "Sa05", Sa1: "Sa10", Sa2: "Sa20", Sa5: "Sa50", Sa10: "Sa100", Ie: "IE", Mv: "Mv", Rd: "Rd", Ro: "Ro"};
+const sapSeisEc = {Ag: "0.4", SpecType: "1", GroundType: "B", SoilFact: "1.2", Tb: "0.15", Tc: "0.5", Td: "2", LBFact: "0.2", BehaveFact: "2", CorrFact: "1"};
+const sapSeisEcItems = [{num: "Ag", l: "Ground Acceleration, ag/g"}, {sel: "GroundType", l: "Ground Type", o: ["B"]}, {out: "SoilFact", l: "Soil Factor, S"}, {out: "Tb", l: "Spectrum Period, Tb"},
+  {out: "Tc", l: "Spectrum Period, Tc"}, {out: "Td", l: "Spectrum Period, Td"}, {out: "LBFact", l: "Lower Bound Factor, Beta"}, {num: "BehaveFact", l: "Behavior Factor, q"}, {num: "CorrFact", l: "Correction Factor, Lambda"}];
+const sapSeisIs = year => ({title: `${year === 2002 ? "IS1893:2002" : "IS 1893:2016"} Seismic Load Pattern`, ok: [1, "stack"], def: {Ct: "0.035", _Z: "Per Code", ZCode: "0.36", SoilType: "II", I: "1", R: "5"},
+  cols: [[sapSeisDir(), sapSeisPeriod("Approximate", "Ct (m) =", null), sapSeisElev],
+    [{g: "Seismic Coefficients", items: [{txt: "Seismic Zone Factor, Z"}, {row: [{rad: "_Z", v: "Per Code", l: "Per Code"}, {sel: "ZCode", o: ["0.36"], on: "_Z=Per Code"}], indent: true},
+      {row: [{rad: "_Z", v: "?User", l: "User Defined"}, {num: "ZUser", on: "_Z=?User"}], indent: true}, {sel: "SoilType", l: "Soil Type", o: ["II"]}, {num: "I", l: "Importance Factor, I"}]},
+     {g: "Factors", items: [{num: "R", l: "Response Reduction, R"}]}]],
+  map: {ZCode: "Z", SoilType: "Soil", I: "I", R: "R"}});
+const sapSeisKorean = (title, extra) => ({title, ok: [0, "side"],
+  def: {CtAndX: "0.085m, 0.75", Ss: "2.29", S1: "0.869", SoilDepth: ">= 20 m", SiteClass: "SB", Fa: "1", Fv: "1", R: "8", Omega: "3", Cd: "5.5", I: "1"},
+  cols: [[sapSeisDir(), sapSeisPeriod("Approx. Period", "Ct (m), x =", {l: "Ct (m), x =", k: "CtAndX", o: [["0.085m, 0.75", "0.085;  0.75"]]}), sapSeisElev],
+    [{g: "Seismic Coefficients", items: [{num: "Ss", l: "0.2 Sec Spectral Accel, Ss", indent: true}, {num: "S1", l: "1 Sec Spectral Accel, S1", indent: true},
+      ...(extra ? [{sel: "SoilDepth", l: "The depth to the common rock", o: [">= 20 m"], indent: true}] : []),
+      {sel: "SiteClass", l: "Site Class", o: ["SB"]}, {out: "Fa", l: "Site Coefficient, Fa", indent: true}, {out: "Fv", l: "Site Coefficient, Fv", indent: true},
+      {txt: "Calculated Coefficients"}, {out: "_SDS", l: "SDS = (2/3) * Fa * Ss", indent: true}, {out: "_SD1", l: "SD1 = (2/3) * Fv * S1", indent: true}]},
+     {g: "Factors", items: sapSeisAsceFactors}]],
+  calc: v => ({_SDS: 2 / 3 * v.Fa * v.Ss, _SD1: 2 / 3 * v.Fv * v.S1})});
+const sapSeisItalian = (year) => ({title: `${year} Italian NTC ${year} Seismic Load Pattern`, ok: [1, "stack"],
+  def: {AccOption: "User Specified", agOverg: "0.1972", F0: "2.4436", Tcs: "0.3332", SpectrumType: "Design Horizontal", SoilType: "B", Topography: "T1", hoverH: "1", Tb: "0.1522", Tc: "0.4566",
+    Td: "2.3888", Damping: "5", BehaviorFactor: "1", CorrecFactor: "0.85", ...(year === 2008 ? {Ct: "0.085"} : {})},
+  cols: [[sapSeisDir({over: "Override Diaph. Eccen."})], [sapSeisPeriod("Approximate", year === 2008 ? "C1 (m) =" : null, year === 2008 ? {l: "C1 (m) =", k: "Ct", o: ["0.085"]} : null)],
+    [{g: "Parameters", span: true, items: [{cols: 2, items: [
+      {sel: "AccOption", l: "Parameters ag, F0, T*c  by", o: ["User Specified"]}, {sel: "SpectrumType", l: "Spectrum Type", o: ["Design Horizontal"]},
+      {num: "Longitude", l: "Site Longitude (degrees)", on: "AccOption=?Site"}, {sel: "SoilType", l: "Soil Type", o: ["B"]},
+      {num: "Latitude", l: "Site Latitude (degrees)", on: "AccOption=?Site"}, {sel: "Topography", l: "Topography", o: ["T1"]},
+      {sel: "Island", l: "Island Name", o: [""], on: "AccOption=?Island"}, {num: "hoverH", l: "h/H Ratio"},
+      {sel: "LimitState", l: "Limit State", o: [""], on: "AccOption=?Site"}, {out: "Tb", l: "Spectrum Period, Tb"},
+      {sel: "UsageClass", l: "Usage Class", o: [""], on: "AccOption=?Site"}, {out: "Tc", l: "Spectrum Period, Tc"},
+      {num: "NominalLife", l: "Nominal Life", on: "AccOption=?Site"}, {out: "Td", l: "Spectrum Period, Td"},
+      {num: "agOverg", l: "Peak Ground Acc., ag/g"}, {num: "Damping", l: "Damping (%), \u03be", on: "AccOption=?Damping"},
+      {num: "F0", l: "Magnification Factor, F0"}, {num: "BehaviorFactor", l: "Behavior Factor, q"},
+      {num: "Tcs", l: "Reference Period, Tc*"}, {num: "CorrecFactor", l: "Correction Factor, Lambda"}]}]}, sapSeisElev]]});
+const sapSeisForms = {
+  "UBC94": {title: "1994 UBC Seismic Load Pattern", ok: [1, "stack"], def: {Ct: "0.035", _Z: "Per Code", Z: "0.4", S: "1.2", I: "1", Rw: "12"},
+    cols: [[sapSeisDir(), sapSeisPeriod("Method A", "Ct (ft) =", {l: "Ct (ft) =", k: "Ct"}), sapSeisElev],
+      [{g: "Seismic Coefficients", items: [{txt: "Seismic Zone Factor, Z"}, {row: [{rad: "_Z", v: "Per Code", l: "Per Code"}, {sel: "Z", o: ["0.4"], on: "_Z=Per Code"}], indent: true},
+        {row: [{rad: "_Z", v: "?User", l: "User Defined"}], indent: true}, {sel: "S", l: "Site Coefficient, S", o: ["1.2"]}, {num: "I", l: "Importance Factor, I"}]},
+       {g: "Factors", items: [{num: "Rw", l: "Numerical Coeff, Rw"}]}]]},
+  "UBC97": {title: "1997 UBC Seismic Load Pattern", ok: ["bottom", "side"], def: {Ct: "0.035", _Coef: "Per Code", SoilType: "SC", Z: "0.4", Ca: "0.4", Cv: "0.56", _Near: "Per Code", SourceType: "B", SourceDist: "15", Na: "1", Nv: "1", R: "8.5", I: "1"},
+    cols: [[sapSeisDir(), sapSeisPeriod("Method", "Ct (ft) =", {l: "Ct (ft) =", k: "Ct"}), sapSeisElev, {g: "Factors", items: [{num: "R", l: "Overstrength Factor, R"}]}],
+      [{g: "Seismic Coefficients", items: [{row: [{rad: "_Coef", v: "Per Code", l: "Per Code"}, {rad: "_Coef", v: "?User", l: "User Defined"}]}, {sel: "SoilType", l: "Soil Profile Type", o: ["SC"]},
+        {sel: "Z", l: "Seismic Zone Factor", o: ["0.4"]}, {num: "Ca", l: "User Defined  Ca", on: "_Coef=?User"}, {num: "Cv", l: "User Defined  Cv", on: "_Coef=?User"}]},
+       {g: "Near Source Factor", items: [{row: [{rad: "_Near", v: "Per Code", l: "Per Code"}, {rad: "_Near", v: "?User", l: "User Defined"}]}, {sel: "SourceType", l: "Seismic Source Type", o: ["B"], on: "_Near=Per Code"},
+        {num: "SourceDist", l: "Dist. to Source (km)", on: "_Near=Per Code"}, {num: "Na", l: "User Defined  Na", on: "_Near=?User"}, {num: "Nv", l: "User Defined  Nv", on: "_Near=?User"}]},
+       {g: "Other Factors", items: [{num: "I", l: "Importance Factor,  I"}]}]],
+    map: {SoilType: "SoilType", Z: "Z", R: "R", I: "I", Na: "Na", Nv: "Nv"}},
+  "UBC97 Isolated": {title: "1997 UBC Isolated Seismic Load Pattern", ok: [1, "stack"], def: {_Coef: "Per Code", SoilType: "SC", Z: "0.4", Cvd: "0.56", _Near: "Per Code", SourceType: "B", SourceDist: "15", Nv: "1", Ri: "2", Bd: "1.2", Kmax: "1", Kmin: "1"},
+    cols: [[sapSeisDir(), sapSeisElev, {g: "Factors", items: [{num: "Ri", l: "Overstrength Factors, Ri"}, {num: "Bd", l: "Coeff for Damping, Bd"}, {num: "Kmax", l: "Max Effective Stiffness"}, {num: "Kmin", l: "Min Effective Stiffness"}]}],
+      [{g: "Seismic Coefficients", items: [{row: [{rad: "_Coef", v: "Per Code", l: "Per Code"}, {rad: "_Coef", v: "?User", l: "User Defined"}]}, {sel: "SoilType", l: "Soil Profile Type", o: ["SC"]},
+        {sel: "Z", l: "Seismic Zone Factor", o: ["0.4"]}, {num: "Cvd", l: "User Defined  Cvd", on: "_Coef=?User"}]},
+       {g: "Near Source Factor", items: [{row: [{rad: "_Near", v: "Per Code", l: "Per Code"}, {rad: "_Near", v: "?User", l: "User Defined"}]}, {sel: "SourceType", l: "Seismic Source Type", o: ["B"], on: "_Near=Per Code"},
+        {num: "SourceDist", l: "Dist. to Source (km)", on: "_Near=Per Code"}, {num: "Nv", l: "User Defined  Nv", on: "_Near=?User"}]}]]},
+  "BOCA96": {title: "1996 BOCA Seismic Load Pattern", ok: [1, "stack"], def: {Ct: "0.035", Aa: "0.4", Av: "0.4", S: "1.5", R: "8"},
+    cols: [[sapSeisDir(), sapSeisPeriod("Approximate", "CT =", {l: "CT =", k: "Ct"}), sapSeisElev],
+      [{g: "Seismic Coefficients", items: [{num: "Aa", l: "Effec. Peak Accel, Aa"}, {num: "Av", l: "Effec. Peak Velocity, Av"}, {sel: "S", l: "Site Coefficient, S", o: ["1.5"]}]},
+       {g: "Factors", items: [{num: "R", l: "Response Modification, R"}]}]]},
+  "NBCC95": {title: "1995 NBCC Seismic Load Pattern", ok: [1, "side"], def: {StructType: "?Moment", Za: "4", Zv: "4", VType: "?Zv", I: "1", F: "1.3", R: "4"},
+    cols: [[sapSeisDir(), {g: "Structure Type", items: [{rad: "StructType", v: "?Moment", l: "Moment Frame"}, {row: [{rad: "StructType", v: "?Other", l: "Other"}, {txt: "Ds", on: "StructType=?Other"}, {num: "Ds", on: "StructType=?Other"}]}]},
+      sapSeisPeriod("Code", null, {label0: "Program Calculated"}, "T="), sapSeisElev],
+      [{g: "Seismic Coefficients", items: [{sel: "Za", l: "Accel-Related  Zone, Za", o: ["4"]}, {sel: "Zv", l: "Velocity-Related  Zone, Zv", o: ["4"]}, {txt: "Zonal Velocity Ratio, V"},
+        {rad: "VType", v: "?Zv", l: "Based on Zv", indent: true}, {row: [{rad: "VType", v: "?User", l: "User Specified"}, {num: "V", on: "VType=?User"}], indent: true}]},
+       {g: "Factors", items: [{num: "I", l: "Importance Factor, I"}, {num: "F", l: "Foundation Factor, F"}, {num: "R", l: "Force Modification Fact, R"}]}]]},
+  "NBCC 2005": {title: "2005 NBCC Seismic Load Pattern", ok: [1, "side"], def: sapSeisNbccDef, map: sapSeisNbccMap,
+    cols: [sapSeisNbccLeft(), [sapSeisNbccPara(["PGA", "Sa02", "Sa05", "Sa1", "Sa2"], [["Fa", "Fa"], ["Fv", "Fv"]]), sapSeisNbccFactors()]]},
+  "NBCC 2010": {title: "2010 NBCC Seismic Load Pattern", ok: [1, "side"], def: sapSeisNbccDef, map: sapSeisNbccMap,
+    cols: [sapSeisNbccLeft(), [sapSeisNbccPara(["PGA", "Sa02", "Sa05", "Sa1", "Sa2", "Sa4"], [["Fa", "Fa"], ["Fv", "Fv"]]), sapSeisNbccFactors()]]},
+  "NBCC 2015": {title: "2015 NBCC Seismic Load Pattern", ok: [0, "side"], def: sapSeisNbccDef, map: sapSeisNbccMap,
+    cols: [sapSeisNbccLeft(), [sapSeisNbccPara(["PGA", "Sa02", "Sa05", "Sa1", "Sa2", "Sa5", "Sa10"], [["F02", "F(0.2)"], ["F05", "F(0.5)"], ["F1", "F(1.0)"], ["F2", "F(2.0)"], ["F5", "F(5.0)"], ["F10", "F(10.0)"]]),
+      sapSeisNbccFactors("OverStrength Modifier, R0")]]},
+  "NBCC 2020": {title: "2020 NBCC Seismic Load Pattern", ok: [1, "side"], def: sapSeisNbccDef, map: sapSeisNbccMap,
+    cols: [sapSeisNbccLeft({x: "Global  X  Direction", y: "Global  Y  Direction", ecc: "Ecc. Ratio (All Diaphragms)", over: "Override Diaph. Eccentricities"}),
+      [sapSeisNbccPara(["Sa02", "Sa05", "Sa1", "Sa2", "Sa5", "Sa10"]), sapSeisNbccFactors()]]},
+  "ASCE 7-22": {title: "ASCE 7-22 Seismic Load Pattern", ok: ["bottom", "side"],
+    def: {CtAndX: "0.028ft, 0.8", MethodType: "Method 2", Sds: "1.93", Sd1: "1.45", S1: "0.869", TL: "1", SiteClass: "DEFAULT", R: "8", Omega: "3", Cd: "5.5", I: "1"},
+    cols: [[sapSeisDir(), sapSeisPeriod("Approx. Period", "Ct (ft), x =", sapSeisCtFt), sapSeisElev],
+      [{g: "Method for Computing Seismic Coefficients", items: [{row: [{rad: "MethodType", v: "?Method 1", l: "Method 1"}, {rad: "MethodType", v: "Method 2", l: "Method 2"}]}]},
+       {g: "Parameters - Method 2", items: [{num: "Sds", l: "Short-Period Design Spectral Accel, Sds"}, {num: "Sd1", l: "1 Sec Spectral Accel, Sd1"},
+        {num: "S1", l: "1 Sec Design Spectral Accel for Site Class B, S1"}, {num: "TL", l: "Long-Period Transition Period"}, {sel: "SiteClass", l: "Site Class", o: [["DEFAULT", "Default"], "D"]}]},
+       {g: "Factors", items: [{num: "R", l: "Response Modification, R"}, {num: "Omega", l: "System Overstrength, Omega"}, {num: "Cd", l: "Deflection Amplification, Cd"}, {num: "I", l: "Occupancy Importance, I"}]}]],
+    map: {R: "R", Omega: "Omega", Cd: "Cd", I: "I", Sds: "SDS", Sd1: "SD1", S1: "S1", TL: "TL", SiteClass: "SiteClass"}},
+  "ASCE 7-16": {title: "ASCE 7-16 Seismic Load Pattern", ok: [0, "side"],
+    def: {CtAndX: "0.028ft, 0.8", Ss: "2.29", S1: "0.869", TL: "8", SiteClass: "B", Fa: "0.9", Fv: "0.8", R: "8", Omega: "3", Cd: "5.5", I: "1"},
+    cols: [[sapSeisDir(), sapSeisPeriod("Approx. Period", "Ct (ft), x =", sapSeisCtFt), sapSeisElev],
+      [{g: "Seismic Coefficients", items: [{num: "Ss", l: "0.2 Sec Spectral Accel, Ss", indent: true}, {num: "S1", l: "1 Sec Spectral Accel, S1", indent: true}, {num: "TL", l: "Long-Period Transition Period", indent: true},
+        {sel: "SiteClass", l: "Site Class", o: ["B", "D"]}, {out: "Fa", l: "Site Coefficient, Fa", indent: true}, {out: "Fv", l: "Site Coefficient, Fv", indent: true},
+        {txt: "Calculated Coefficients"}, {out: "_SDS", l: "SDS = (2/3) * Fa * Ss", indent: true}, {out: "_SD1", l: "SD1 = (2/3) * Fv * S1", indent: true}]},
+       {g: "Factors", items: sapSeisAsceFactors}]],
+    calc: v => ({_SDS: 2 / 3 * v.Fa * v.Ss, _SD1: 2 / 3 * v.Fv * v.S1}),
+    map: {R: "R", Omega: "Omega", Cd: "Cd", I: "I", Ss: "Ss", S1: "S1", TL: "TL", SiteClass: "SiteClass"}},
+  "IBC2003": {...sapSeisGroup(true), title: "IBC 2003 Seismic Load Pattern"},
+  "IBC2006": sapSeisIbc(2006), "IBC2009": sapSeisIbc(2009), "IBC2012": sapSeisIbc(2012),
+  "NEHRP97": {...sapSeisGroup(false), title: "NEHRP 97 Seismic Load Pattern"},
+  "Chinese 2010": {title: "Chinese 2010 Seismic Load Pattern", ok: [1, "stack"], def: {AlphaMax: "0.16", SI: "8 (0.20g)", DampRatio: "0.05", Tg: "0.4", PTDF: "1", EnhanceFact: "1"},
+    cols: [[sapSeisDir({z: true}), sapSeisPeriod(null, null, null, "T1 ="), sapSeisElev],
+      [{g: "Seismic Coefficients", items: [{num: "AlphaMax", l: "Max Influence Factor, AlphaMax"}, {sel: "SI", l: "Seismic Intensity, SI", o: ["8 (0.20g)"]}, {num: "DampRatio", l: "Damping Ratio"},
+        {num: "Tg", l: "Characteristic Ground Period, Tg"}, {num: "PTDF", l: "Period Time Discount Factor, PTDF"}, {num: "EnhanceFact", l: "Enhancement Factor"}]}]]},
+  "IS1893:2002": sapSeisIs(2002), "IS 1893:2016": sapSeisIs(2016),
+  "Eurocode8 2004": {title: "2004 Eurocode8 Seismic Load Pattern", ok: [1, "stack"], def: {Country: "CEN Default", ...sapSeisEc},
+    cols: [[sapSeisDir(), sapSeisPeriod("Approximate", "Ct", null, "T"), sapSeisElev],
+      [{g: "Parameters", items: [{sel: "Country", l: "Country", o: ["CEN Default"]}, sapSeisEcItems[0], {sel: "SpecType", l: "Spectrum Type", o: ["1"]}, ...sapSeisEcItems.slice(1)]}]],
+    map: {Ag: "ag", SpecType: "SpectrumType", GroundType: "Ground", LBFact: "Beta", BehaveFact: "q", CorrFact: "Lambda"}},
+  "AS 1170 2007": {title: "2007 AS 1170 Seismic Load Pattern", ok: [1, "stack"], def: {PercentEcc: "0.1", kt: "0.075", SiteClass: "C", ProbFact: "1.3", HazFact: "0.09", StPerFact: "0.77", StDucFact: "2"},
+    cols: [[sapSeisDir(), sapSeisPeriod("Approximate", "kt", {l: "kt", k: "kt"}), sapSeisElev],
+      [{g: "Parameters", items: [{sel: "SiteClass", l: "Site Subsoil Class", o: ["C"]}, {num: "ProbFact", l: "Probability Factor, kp"}, {num: "HazFact", l: "Hazard Factor, Z"},
+        {num: "StPerFact", l: "Performance Factor, Sp"}, {num: "StDucFact", l: "Ductility Factor, u"}]}]]},
+  "NZS 1170 2004": {title: "2004 NZS 1170 Seismic Load Pattern", ok: [1, "stack"], def: {PercentEcc: "0.1", SiteClass: "C", Z: "0.4", R: "1.3", D: "20", StPerFact: "0.7", StDucFact: "3", ConsTSite: "No", TSite: "1", ConsSStory: "No"},
+    cols: [[sapSeisDir(), sapSeisPeriod(null, null, null), sapSeisElev],
+      [{g: "Parameters", items: [{sel: "SiteClass", l: "Site Subsoil Class", o: ["C"]}, {num: "Z", l: "Hazard Factor, Z"}, {num: "R", l: "Return Period Factor, R"}, {num: "D", l: "Near Fault Distance, D (km)"},
+        {num: "StPerFact", l: "Performance Factor, Sp"}, {num: "StDucFact", l: "Ductility Factor, u"}, {chk: "ConsTSite", l: "Consider Site Period", on: "SiteClass=?D|?E"},
+        {num: "TSite", l: "Low Amplitude Site Period", on: "ConsTSite=Yes&SiteClass=?D|?E"}, {chk: "ConsSStory", l: "Consider as Single-Story Structure"}]}]]},
+  "ITALIAN NTC 2018": sapSeisItalian(2018), "ITALIAN NTC 2008": sapSeisItalian(2008),
+  "TCVN 9386-2012": {title: "2012 TCVN 9386 Seismic Load Pattern", ok: [1, "stack"], def: {...sapSeisEc},
+    cols: [[sapSeisDir(), sapSeisPeriod("Approximate", "Ct", null, "T"), sapSeisElev], [{g: "Parameters", items: sapSeisEcItems}]]},
+  "TSC-2018": {title: "TSC-2018 Seismic Load Pattern", ok: [0, "side"], def: {CtAndX: "?0.10; 0.75", Ss: "2.29", S1: "0.869", TL: "8", SiteClass: "ZB", Fs: "0.8", F1: "0.8", R: "8", D: "3", I: "1"},
+    cols: [[sapSeisDir(), sapSeisPeriod("Approx. Period", "Ct (m), x =", {l: "Ct (m), x =", k: "CtAndX", o: [["?0.10; 0.75", "0.10;  0.75"]]}), sapSeisElev],
+      [{g: "Seismic Coefficients", items: [{num: "Ss", l: "0.2 Sec Spectral Accel, Ss", indent: true}, {num: "S1", l: "1 Sec Spectral Accel, S1", indent: true}, {num: "TL", l: "Long-Period Transition Period", indent: true},
+        {sel: "SiteClass", l: "Site Class", o: ["ZB"]}, {out: "Fs", l: "Site Coefficient, Fs", indent: true}, {out: "F1", l: "Site Coefficient, F1", indent: true},
+        {txt: "Calculated Coefficients"}, {out: "_SDS", l: "SDS = Fs * Ss", indent: true}, {out: "_SD1", l: "SD1 = F1 * S1", indent: true}]},
+       {g: "Factors", items: [{num: "R", l: "Response Modification, R"}, {num: "D", l: "System Overstrength, D"}, {num: "I", l: "Occupancy Importance, I"}]}]],
+    calc: v => ({_SDS: v.Fs * v.Ss, _SD1: v.F1 * v.S1})},
+  "TSC 2007": {title: "TSC-2007 Seismic Load Pattern", ok: [1, "stack"], def: {SeismicZone: "Zone 1", SiteClass: "Z2", A0: "0.4", I: "1", R: "8"},
+    cols: [[sapSeisDir(), sapSeisPeriod("Approximate", null, null), sapSeisElev],
+      [{g: "Parameters", items: [{sel: "SeismicZone", l: "Seismic Zone", o: ["Zone 1"]}, {sel: "SiteClass", l: "Site Class", o: ["Z2"]}, {out: "A0", l: "Acceleration, Ao"},
+        {num: "I", l: "Importance Factor, I"}, {num: "R", l: "R Factor"}]}]]},
+  "KDS 41 17 00-2019": {title: "KDS 41 17 00-2019 Seismic Load Pattern", ok: [0, "side"],
+    def: {CtAndX: "?0.0466; 0.90", SeismicZone: "I", S: "0.22", TL: "5", SWave: "Yes", SiteClass: "S2", Fa: "1.38", Fv: "1.104", R: "8", Omega: "3", Cd: "5.5", I: "1"},
+    cols: [[sapSeisDir(), sapSeisPeriod("Approx. Period", "Ct (m), x =", {l: "Ct (m), x =", k: "CtAndX", o: [["?0.0466; 0.90", "0.0466; 0.90"]]}), sapSeisElev],
+      [{g: "Seismic Coefficients", items: [{sel: "SeismicZone", l: "Seismic Zone, Z", o: ["I"], indent: true}, {out: "S", l: "Effective Ground Accel, S", indent: true}, {out: "TL", l: "Long-Period Transition Period", indent: true},
+        {chk: "SWave", l: "Depth to MR >20m and S-Wave Velocity >=360m/s", indent: true}, {sel: "SiteClass", l: "Site Class", o: ["S2"]},
+        {out: "Fa", l: "Site Coefficient, Fa", indent: true}, {out: "Fv", l: "Site Coefficient, Fv", indent: true},
+        {txt: "Calculated Coefficients"}, {out: "_SDS", l: "SDS = (2/3) * 2.5 * Fa * S", indent: true}, {out: "_SD1", l: "SD1 = (2/3) * Fv * S", indent: true}]},
+       {g: "Factors", items: sapSeisAsceFactors}]],
+    calc: v => ({_SDS: 2 / 3 * 2.5 * v.Fa * v.S, _SD1: 2 / 3 * v.Fv * v.S})},
+  "KBC 2009": sapSeisKorean("KBC 2009 Seismic Load Pattern", false),
+  "KBC 2016": {...sapSeisKorean("KBC 2016 Seismic Load Pattern", true), map: {R: "R", Omega: "Omega", Cd: "Cd", I: "I", Ss: "Ss", S1: "S1", SiteClass: "SiteClass"}},
+  "Dominican Republic R-001": {title: "Dominican Republic R-001 Seismic Load Pattern", ok: [1, "stack"], def: {Ss: "1.55", S1: "0.75", Fa: "1", Fv: "1.3", UseCoeff: "1", R: "5.5"},
+    cols: [[sapSeisDir(), sapSeisPeriod(null, null, null), sapSeisElev],
+      [{g: "Parameters", items: [{num: "Ss", l: "Spectral Short Period, Ss"}, {num: "S1", l: "Spectral Long Period, S1"}, {num: "Fa", l: "Soil Factor, Fa"}, {num: "Fv", l: "Soil Factor, Fv"},
+        {num: "UseCoeff", l: "User Coefficient, U"}]}, {g: "Factors", items: [{num: "R", l: "Response Factor"}]}]]},
+  "User Coefficient": {title: "User Defined Seismic Load Pattern", ok: [1, "stack"], def: {C: "0.1", K: "1"},
+    cols: [[sapSeisDir(), sapSeisElev], [{g: "Other Factors", items: [{num: "C", l: "Base Shear Coefficient, C"}, {num: "K", l: "Building Height exp., K"}]}]], map: {C: "C", K: "K"}},
+};
+// KBC 2016's Site Class SB is the Engine's B (LateralCodes.SapDefaults); IBC's and ASCE 7-16's Ct and x are the steel
+// and concrete moment frames (SdbSave.Seismic); the Engine's Program Calc is SAP2000's "Prog Calc".
+const sapSeisWord = {SiteClass: {SB: "B"}};
+const sapSeisCtSystem = {"0.028ft, 0.8": "Steel moment frame", "0.016ft, 0.9": "Concrete moment frame", "0.085m, 0.75": "Steel moment frame"};
+// SAP2000's own message when no constraint can take auto seismic user loads (picture 33, User Loads).
+const sapUserLoadsNote = "Auto seismic user load patterns only apply to rigid diaphragm constraints whose associated coordinate system is Global, and whose associated axis is Z. There are no constraints defined that fit this criteria. Therefore no auto seismic user load patterns can be defined.";
+async function sapUserLoadsOk() {
+  const x = await hmPost({tool: "extra_definitions", args: {}}).catch(() => null), r = x && x.ok ? x.result : {};
+  if ((r.constraints || []).some(c => c.type === "Diaphragm" && (!c.axis || c.axis === "Z") && !c.semi_rigid)) return true;
+  sapMessage(sapUserLoadsNote); return false;
+}
+// The form's values: the picture's, then the pattern's table row, then the Engine's own code values (for its codes).
+function sapSeisValues(spec, code, row, lateral) {
+  const v = {Dir: "X", PercentEcc: "0.05", PeriodCalc: "Prog Calc", UserZ: "No", ...spec.def};
+  Object.entries(row || {}).forEach(([k, x]) => { if (k !== "LoadPat" && x !== "" && x != null) v[k] = String(x); });
+  if (lateral && sapSeisFromEngine(lateral.code) === code) {
+    const e = lateral.values || {};
+    if (e.Dir) v.Dir = /^Y/i.test(e.Dir) ? "Y" : "X";
+    if (e.Ecc != null && e.Ecc !== "") v.PercentEcc = String(e.Ecc);
+    if (e.Period) v.PeriodCalc = /^prog/i.test(e.Period) ? "Prog Calc" : /^user/i.test(e.Period) ? "User" : "?Approx";
+    if (e.UserT) v.UserT = String(e.UserT);
+    if (e.System && v.CtAndX) { const ct = Object.keys(sapSeisCtSystem).find(k => sapSeisCtSystem[k] === e.System && (code === "KBC 2016") === k.endsWith("m, 0.75")); if (ct) v.CtAndX = ct; }
+    Object.entries(spec.map || {}).forEach(([f, k]) => { if (k === "System" || e[k] == null || e[k] === "") return; const back = Object.entries(sapSeisWord[f] || {}).find(([, w]) => w === e[k]); v[f] = back ? back[0] : String(e[k]); });
+  }
+  return v;
+}
+function sapSeisFramed(p, table, code, row, after) {
+  const spec = sapSeisForms[code], engine = sapSeisEngine[code], fields = sapLoadFields[table] || [];
+  const v = sapSeisValues(spec, code, row, p.lateral), was = {...v};
+  const calc = () => { if (!spec.calc) return; const n = {}; Object.keys(v).forEach(k => n[k] = parseFloat(v[k])); Object.entries(spec.calc(n)).forEach(([k, x]) => v[k] = isFinite(x) ? String(+x.toPrecision(5)) : ""); };
+  calc();
+  const b = etabsBody(spec, v, {stories: [], lists: {}});
+  const d = dialog(spec.title, b.html, [["OK", d => { ok(d); return false; }, true], ["Cancel"]], {width: spec.width || 760});
+  // OK and Cancel stand where SAP2000's do: under a column, side by side or one over the other, or under both columns.
+  const [col, how] = spec.ok || ["bottom", "side"], body = q(d, ".db"), colsEl = body.firstElementChild;
+  const at = document.createElement("div"); at.className = "ss-ok"; at.style.cssText = "display:flex;justify-content:center";
+  if (col === "bottom") body.appendChild(at); else (colsEl.children[col] || colsEl.lastElementChild).appendChild(at);
+  dfInto(d, ".ss-ok", how === "side");
+  b.bind(d); b.sync(d);
+  d.querySelectorAll("[data-k]").forEach(x => x.addEventListener("input", () => { if (spec.calc && !x.dataset.k.startsWith("_")) { calc(); b.sync(d); } }));
+  d.querySelectorAll("[data-act]").forEach(x => x.onclick = () => {
+    const a = x.dataset.act;
+    if (a === "resetz") { v.MaxZ = was.MaxZ || ""; v.MinZ = was.MinZ || ""; b.sync(d); }
+    else if (a === "calc") { calc(); b.sync(d); }
+    else if (a === "ecc") sapMessage("Override Diaph. Eccen.: SAP2000's own form for the diaphragm eccentricity overrides is not pictured yet, so its words are not known. Set them in SAP2000 itself for now.");
+  });
+  // A box's label as the form shows it (a choice's own words, or the label beside a box).
+  const label = k => {
+    const x = d.querySelector(`[data-k="${CSS.escape(k)}"]:checked`) || d.querySelector(`[data-k="${CSS.escape(k)}"]`); if (!x) return k;
+    const l = x.closest("label"); if (l) return l.textContent.trim();
+    const s = x.closest("span"), e = s && s.previousElementSibling, i = s && s.querySelector(".ea-l");
+    return e && e.classList.contains("ea-l") ? e.textContent.trim() : i ? i.textContent.trim() : k;
+  };
+  const ok = async d => {
+    formError(d, "");
+    // A choice no SAP2000 save has shown the word of, chosen: refused by name.
+    for (const [k, x] of Object.entries(v)) if (String(x).startsWith("?") && x !== was[k]) return formError(d, `"${label(k)}": SAP2000's word for it is not in a SAP2000 save yet, so it cannot be kept. Choose it in SAP2000 itself for now.`);
+    const numbers = [...d.querySelectorAll("input[data-k]:not([type=radio]):not([type=checkbox]):not([readonly])")].filter(x => !x.disabled && !x.dataset.k.startsWith("_"));
+    for (const x of numbers) if (x.value.trim() !== "" && !isFinite(parseFloat(x.value))) return formError(d, `Give a number in "${label(x.dataset.k)}".`);
+    if (v.UserZ === "Yes") { const mx = parseFloat(v.MaxZ), mn = parseFloat(v.MinZ); if (!isFinite(mx) || !isFinite(mn) || mx <= mn) return formError(d, "Give the maximum and minimum Z, the maximum above the minimum."); }
+    if (engine) {
+      // The Engine's own code: its values by the Engine's keys, so the .SDB save writes SAP2000's own record.
+      if (v.UserZ === "Yes") return formError(d, "A user specified elevation range: SAP2000's place for it in its record is not in a save yet. Set it in SAP2000 itself for now.");
+      const values = {Dir: v.Dir, Ecc: v.PercentEcc};
+      if ("PeriodCalc" in spec.def || fields.includes("PeriodCalc")) { values.Period = v.PeriodCalc === "User" ? "User" : v.PeriodCalc === "?Approx" ? "Approximate" : "Program Calc"; if (v.PeriodCalc === "User") values.UserT = v.UserT; }
+      if (v.CtAndX && sapSeisCtSystem[v.CtAndX]) values.System = sapSeisCtSystem[v.CtAndX];
+      const fixed = Object.keys(spec.def).filter(k => !k.startsWith("_") && !(spec.map || {})[k] && !["CtAndX", "Fa", "Fv", "SoilFact", "Tb", "Tc", "Td", "F02", "F05", "F1", "F2", "F5", "F10", "Ct"].includes(k) && v[k] !== was[k]);
+      if (fixed.length) return formError(d, `${fixed.map(label).join(", ")}: the Engine keeps ${engine} without it, so only SAP2000's own value can be kept. Change it in SAP2000 itself for now.`);
+      if (v.Ct !== undefined && v.Ct !== was.Ct) return formError(d, `"${label("Ct")}": the saves kept SAP2000's own Ct only. Change it in SAP2000 itself for now.`);
+      Object.entries(spec.map || {}).forEach(([f, k]) => { if (k === "System" || !fields.includes(f) || v[f] === undefined || v[f] === "") return; values[k] = (sapSeisWord[f] || {})[v[f]] || v[f]; });
+      if (code === "IS1893:2002" || code === "IS 1893:2016") values.Z = v.ZCode;
+      const j = await hmRun("set_lateral_load", {name: p.name, kind: "seismic", code: engine, values}, true);
+      if (!j.ok) return formError(d, j.error);
+      if (Object.keys(row || {}).length) await sapPut(table, p.name, []);
+    } else {
+      // SAP2000's own table row: a field left as pictured on a row without it stays out, so SAP2000 keeps its own default.
+      const out = {...(row || {})}; delete out.LoadPat;
+      for (const k of fields) {
+        if (k === "LoadPat" || sapOutFields.includes(k) || v[k] === undefined) continue;
+        const x = String(v[k]);
+        if (x === String(was[k]) && !(k in (row || {})) && !["Dir", "PercentEcc", "PeriodCalc", "UserZ"].includes(k)) continue;
+        if (x === "" || x.startsWith("?")) delete out[k]; else out[k] = x;
+      }
+      if (v.UserZ !== "Yes") { delete out.MaxZ; delete out.MinZ; }
+      if (v.PeriodCalc !== "User") delete out.UserT;
+      const j = await sapPut(table, p.name, [out]);
+      if (!j.ok) return formError(d, j.error);
+    }
+    d.close(); if (after) after();
+  };
+  return d;
+}
 // Modify Lateral Load Pattern: the pattern's code parameters, every field of SAP2000's table of that code. The values
 // SAP2000 works out itself (period used, coefficient used, weight used, base shear) are shown and not edited.
 const sapOutFields = ["TUsed", "CoeffUsed", "WeightUsed", "BaseShear", "FtUsed", "VeOverWUsed"];
@@ -24024,6 +24325,9 @@ async function hmSapLateral(p, after) {
   if (!fields) return sapMessage(`SAP2000 26.3 has no table for the ${p.auto} code.`);
   if (p.type === "Wind" && p.auto === "API 4F 2013") return sapApi4fWind(p, table, {...(sapRowsOf(tables, table, "LoadPat", p.name)[0] || {})}, after);
   if (p.type === "Wind" && sapWindForms[p.auto]) return sapWindFramed(p, table, {...(sapRowsOf(tables, table, "LoadPat", p.name)[0] || {})}, after, sapWindForms[p.auto]);
+  // The auto seismic codes as SAP2000 26.3 frames them (pictured 2026-12-17); User Loads only where SAP2000 allows it.
+  if (p.type === "Quake" && sapSeisForms[p.auto]) return sapSeisFramed(p, table, p.auto, {...(sapRowsOf(tables, table, "LoadPat", p.name)[0] || {})}, after);
+  if (p.type === "Quake" && p.auto === "User Loads" && !await sapUserLoadsOk()) return;
   const label = (sapAutoList(p.type).find(c => c[1] === p.auto) || [p.auto])[0], row = {...(sapRowsOf(tables, table, "LoadPat", p.name)[0] || {})};
   const d = dialog(`${label} ${p.type === "Wind" ? "Wind" : "Seismic"} Load Pattern`, `<div class="g2" style="margin-bottom:6px"><span>Load Pattern</span><b>${esc(p.name)}</b></div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px 14px">${fields.slice(1).map(f => `<label style="display:contents"><span>${esc(f)}</span><input data-k="${esc(f)}" value="${esc(row[f] ?? "")}" ${sapOutFields.includes(f) ? "readonly" : ""}></label>`).join("")}</div>
