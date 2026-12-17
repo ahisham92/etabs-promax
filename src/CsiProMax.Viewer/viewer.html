@@ -12037,7 +12037,7 @@ function hmSapAssignMenu() {
     it("Assign to Group...", "group", "Ctrl+Shift+G"), 0,
     [...it("Update All Generated Hinge Properties", "updateHinges"), true], 0,
     it("Clear Display of Assigns", "clearDisplay"), 0,
-    it("Copy Assigns", "copy"), ["Paste Assigns", [[...it("Joint...", "pasteJ"), !sapCopied("j")], [...it("Frame/Cable/Tendon...", "pasteF"), !sapCopied("f")], [...it("Area...", "pasteA"), !sapCopied("a")],
+    [...it("Copy Assigns", "copy"), !sel.size && !selJ.size], ["Paste Assigns", [[...it("Joint...", "pasteJ"), !sapCopied("j")], [...it("Frame/Cable/Tendon...", "pasteF"), !sapCopied("f")], [...it("Area...", "pasteA"), !sapCopied("a")],
       [...it("Solid...", "pasteS"), true], [...it("Link...", "pasteL"), true]], "", !hm.copiedAssigns]];
 }
 // Its last items, from Joint Patterns to Paste Assigns.
@@ -13625,8 +13625,75 @@ async function sapDoPasteFrame(c, d, picked, gpick) {
   if (q(d, "#pG").checked) for (const g of gpick) { j = await hmRun("assign_group_data", {group: g, objects: to, joints: []}, true); if (!j.ok) return sapDone(j); }
   sapDone(j);
 }
+// SAP2000 26.3's Joint Assigns Paste Options and Area Assigns Paste Options (pictured 2026-12-17: Assign/Joint Assigns
+// Paste Options, Area Assigns Paste Options), "(Copied From Joint 1)" / "(Copied From Area 62)" in the title: the
+// assigns in one column, the loads in another, Selected Load Patterns and Groups, every box unticked and OK greyed until
+// one is ticked, as the frame form. Each box pastes the fields or SAP2000's own tables it names.
+const sapPasteOther = {
+  j: {title: "Joint", assigns: [["Constraints", ["constraint"]], ["Restraints", ["restraint"]], ["Local Axes", [/^Joint Local Axes/]], ["Springs", ["spring", /^Joint Spring/]], ["Added Mass", [/^Joint Added Mass/]],
+      ["Panel Zones", [/Panel Zone/]], ["Patterns", [/^Joint Pattern/]], ["Merge Numbers", [/^Joint Merge Number/]]],
+    loads: [["Joint Force", ["load:FORCE", /^Joint Loads - Force/]], ["Ground Displ", ["load:GROUNDDISP", /^Joint Loads - Ground Displacement/]], ["Veh Resp Comp", [/Vehicle Response Comp/i]]]},
+  a: {title: "Area", assigns: [["Sections", ["section"]], ["Stiffness Modifiers", ["modifiers"]], ["Local Axes", [/^Area Local Axes|^Area Assignments - Local Axes/]], ["Springs", ["spring", /^Area Spring/]], ["Added Mass", [/^Area Added Mass|^Area Assignments - Additional Mass/]],
+      ["Automatic Meshing", [/^Area Auto Mesh/]], ["Edge Constraints", [/^Area Edge Constraint/]], ["Material Temps", [/^Area Material Temperatures/]]],
+    loads: [["Gravity", [/^Area Loads - Gravity/]], ["Uniform", ["load:UNIFF", /^Area Loads - Uniform( \(|$)/]], ["Uniform to Frame", [/^Area Loads - Uniform To Frame/]], ["Surface Pressure", [/^Area Loads - Surface Pressure/]], ["Pore Pressure", [/^Area Loads - Pore Pressure/]],
+      ["Temperature", ["load:TEMP", /^Area Loads - Temperature/]], ["Strain", [/^Area Loads - Strain/]], ["Rotate", [/^Area Loads - Rotate/]], ["Wind Press Coeff", [/^Area Loads - Wind Pressure Coefficients/]], ["Veh Resp Comp", [/Vehicle Response Comp/i]]]}};
+async function hmSapPasteOther(kind) {
+  const c = sapCopied(kind) ? hm.copiedAssigns : null, cfg = sapPasteOther[kind];
+  if (!c) return hmSay(`Copy the assignments of one ${cfg.title.toLowerCase()} first (Assign > Copy Assigns).`, true);
+  const defs = await hmDefs(), pats = (defs.load_patterns || []).map(p => p.name || p), groups = (((await hmRun("structure_definitions", {}, true)).result || {}).groups || []).map(g => g.name).filter(n => n !== "ALL");
+  let picked = [...pats], gpick = [];
+  const col = (items, g) => items.map(([l], i) => `<label style="display:block;margin:3px 0"><input type="checkbox" data-p="${g}.${i}"> ${esc(l)}</label>`).join("");
+  const d = dialog(`${cfg.title} Assigns Paste Options (Copied From ${cfg.title} ${etsLabel(c.from)})`, `<div style="display:grid;grid-template-columns:auto auto auto;gap:10px;align-items:stretch">
+    <fieldset style="margin:0"><legend>${cfg.title} Assigns</legend>${col(cfg.assigns, "a")}<div style="text-align:center;margin-top:8px"><button data-all="a">Check/Uncheck All</button></div></fieldset>
+    <fieldset style="margin:0"><legend>${cfg.title} Loads</legend>${col(cfg.loads, "l")}${kind === "a" ? `<div style="text-align:center;margin-top:8px"><button data-all="l">Check/Uncheck All</button></div>` : ""}</fieldset>
+    <div style="display:flex;flex-direction:column;gap:8px"><fieldset style="margin:0;flex:1"><legend>Selected Load Patterns</legend><button id="pLoad" style="width:100%">Select Load</button><div id="pLN" style="margin:4px 0 40px"></div><button id="pLAll" style="width:100%">Select All</button></fieldset>
+      <fieldset style="margin:0"><legend>Groups</legend><label><input type="checkbox" id="pG"> Group Assigns</label><button id="pGs" style="width:100%;margin-top:4px" disabled>Select Groups...</button><div id="pGN" class="kv"></div></fieldset></div></div>
+    <div style="text-align:right;margin-top:8px"><button id="pAll">Check/Uncheck All</button></div>`,
+    [["OK", d => { sapDoPasteOther(kind, c, d, picked, gpick); return true; }, true], ["Cancel"]], {width: 600});
+  const ok = () => [...d.querySelectorAll("button")].find(b => b.textContent === "OK");
+  const count = () => { q(d, "#pLN").textContent = `${picked.length} of ${pats.length} Selected`; q(d, "#pGN").textContent = `${gpick.length} of ${groups.length} Selected`; q(d, "#pGs").disabled = !q(d, "#pG").checked;
+    const b = ok(); if (b) b.disabled = !d.querySelector("[data-p]:checked") && !(q(d, "#pG").checked && gpick.length); };
+  const flip = sel => { const xs = [...d.querySelectorAll(sel)], on = !xs.every(x => x.checked); xs.forEach(x => x.checked = on); count(); };
+  d.querySelectorAll("[data-p]").forEach(x => x.onchange = count); q(d, "#pG").onchange = count;
+  d.querySelectorAll("[data-all]").forEach(b => b.onclick = () => flip(`[data-p^="${b.dataset.all}."]`));
+  q(d, "#pAll").onclick = () => flip("[data-p]");
+  const pickList = (title, all, now, done) => dialog(title, `<select id="pL" multiple size="14" style="width:100%">${all.map(n => `<option ${now.includes(n) ? "selected" : ""}>${esc(n)}</option>`).join("")}</select>`,
+    [["OK", x => { done([...q(x, "#pL").selectedOptions].map(o => o.value)); count(); }], ["Cancel"]], {width: 300});
+  q(d, "#pLoad").onclick = () => pickList("Select Load Patterns", pats, picked, v => picked = v);
+  q(d, "#pLAll").onclick = () => { picked = [...pats]; count(); };
+  q(d, "#pGs").onclick = () => pickList("Select Groups", groups, gpick, v => gpick = v);
+  count();
+  return d;
+}
+async function sapDoPasteOther(kind, c, d, picked, gpick) {
+  const cfg = sapPasteOther[kind], to = kind === "j" ? [...selJ].filter(n => pointIdx.has(n)) : hmSelected("a"), o = c.o;
+  if (!to.length) return hmSay(`Select the ${kind === "j" ? "joints" : "areas"} to paste on first.`, true);
+  const keys = [...d.querySelectorAll("[data-p]:checked")].flatMap(x => { const [g, i] = x.dataset.p.split("."); return (g === "a" ? cfg.assigns : cfg.loads)[+i][1]; });
+  const has = k => keys.includes(k), allPats = picked.length === ((await hmDefs()).load_patterns || []).length;
+  const types = keys.filter(k => typeof k === "string" && k.startsWith("load:")).map(k => k.slice(5));
+  // A load the Engine keeps as an object load line (joint force, ground displacement, area uniform, temperature) is pasted
+  // by paste_object_loads in every pattern; its own table, where the model keeps it so, goes with the others.
+  const res = keys.filter(k => k instanceof RegExp), tables = {};
+  for (const [t, rows] of Object.entries(o.tables || {})) if (res.some(r => r.test(t))) tables[t] = (rows || []).filter(r => r.LoadPat == null || picked.includes(r.LoadPat));
+  if (types.length && !allPats) return hmSay("Joint Force, Ground Displ, Uniform and Temperature loads are pasted in every load pattern: Select All under Selected Load Patterns, or untick them.", true);
+  let j = {ok: true};
+  if (kind === "a" && has("section") && o.section) { j = await hmRun("set_section", {areas: to, section: o.section}, true); if (!j.ok) return hmSay(j.error, true); }
+  const args = {objects: to, tables};
+  if (has("restraint")) args.restraint = String(o.restraint || "").split(/[\s,]+/).filter(Boolean);
+  if (has("spring")) args.spring = o.spring || "";
+  if (has("modifiers")) args.modifiers = o.modifiers || {};
+  if (Object.keys(args).length > 2 || Object.keys(tables).length) { j = await hmRun(kind === "j" ? "assign_joint_data" : "assign_shell_data", args, true); if (!j.ok) return sapDone(j); }
+  if (kind === "j" && has("constraint")) {
+    const xd = (await hmRun("extra_definitions", {}, true)).result || {constraints: []}, from = etsLabel(c.from);
+    const cs = (xd.constraints || []).filter(x => (x.joints || []).some(n => etsLabel(n) === from)).map(x => x.name);
+    for (const name of cs.length ? cs : [""]) { j = await hmRun("assign_joint_constraint", {objects: to, constraint: name}, true); if (!j.ok) return sapDone(j); }
+  }
+  if (types.length) { j = await hmRun("paste_object_loads", {from: c.from, objects: to, types}, true); if (!j.ok) return sapDone(j); }
+  if (q(d, "#pG").checked) for (const g of gpick) { j = await hmRun("assign_group_data", {group: g, objects: kind === "j" ? [] : to, joints: kind === "j" ? to : []}, true); if (!j.ok) return sapDone(j); }
+  sapDone(j);
+}
 Object.assign(hmSapAssignForms, {jPatterns: () => hmSapAssignJointPatterns(), group: () => hmSapAssignGroups(), clearDisplay: () => hmSapClearAssignDisplay(), copy: () => hmSapCopyAssigns(), paste: () => hmSapPasteAssigns(),
-  pasteJ: () => hmSapPasteAssigns(), pasteA: () => hmSapPasteAssigns(), pasteF: () => hmSapPasteFrame()});
+  pasteJ: () => hmSapPasteOther("j"), pasteA: () => hmSapPasteOther("a"), pasteF: () => hmSapPasteFrame()});
 
 // ---- ETABS 23.2's own Assign menu and forms (Ahmed 2026-11-27: every form identical to ETABS, every option there and
 // working). The menu is item for item ETABS's (pictures field/reference-forms/etabs/Assign/00 *.jpg and each submenu's
