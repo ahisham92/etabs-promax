@@ -226,6 +226,26 @@ static class EtabsFileMenuTests
             finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
         });
 
+        // SAP2000 26.3's File > Export > SAP2000 .s2k Text File (pictured 2026-12-17): its Choose Tables form writes the
+        // tables picked as an .s2k, in the same CSI table text, and they read back row for row.
+        yield return ("SAP2000 File > Export > .s2k Text File: the tables picked are written to an .s2k and read back", () =>
+        {
+            var folder = Folder();
+            try
+            {
+                var link = new OfflineEtabs(Templates.ConcreteFrame("Frame", [6], [4], 1, 3));
+                var all = Run(link, "export_tables_file", new { path = Path.Combine(folder, "all.s2k"), format = "s2k" });
+                var two = all["tables"]!.AsArray().Take(2).Select(t => t!["name"]!.GetValue<string>()).ToArray();
+                var path = Path.Combine(folder, "picked.s2k");
+                var r = Run(link, "export_tables_file", new { path, format = "s2k", tables = two });
+                Check(r["saved"]!.GetValue<string>() == path && File.Exists(path), "the .s2k was not written where picked: " + r["saved"]);
+                var back = CsiProMax.CsiTables.CsiTableText.Parse(File.ReadAllText(path));
+                Check(back.Keys.SequenceEqual(two, StringComparer.OrdinalIgnoreCase), "the .s2k holds " + string.Join(", ", back.Keys) + ", not " + string.Join(", ", two));
+                Check(back.Values.Sum(t => t.Count) == r["tables"]!.AsArray().Sum(t => t!["rows"]!.GetValue<int>()), "the .s2k does not hold every row of the tables picked");
+            }
+            finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
+        });
+
         yield return ("ETABS File > Export > Database Tables to Excel/Access/Text/XML: ETABS's Choose Tables form, as pictured on Ahmed's PC, 2026-11-28 (pictures 70-73, AN, AO, AP)", () =>
         {
             var v = Viewer();
