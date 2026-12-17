@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using CsiProMax.Assistant.Etabs;
 using CsiProMax.Model;
 
@@ -133,6 +135,86 @@ public static class ToolPrograms
         // 2026-12-14). SAFE keeps the tool as before.
         ["define_deck"] = new([Etabs, Safe], "deck sections", new Dictionary<string, string> { [Sap] = "its area sections are Shell, Plane and Asolid (Define > Section Properties > Area Sections): give the slab a shell section of its own thickness (define_shell_type) instead" }),
     };
+
+    /// <summary>An option of a tool, by its place in the tool's input ("units", "composite", "stories[].master"), or one
+    /// value of it (Value); it is in Programs only.</summary>
+    private sealed record Option(string Tool, string Path, string? Value, string[] Programs);
+
+    // Options inside a tool that a program has not: each is a case of the every-option lists that the program refused
+    // (EngineCases/*.txt NOTIN rows, 2026-12-17). They are taken out of the tool's input as that program's chat sees it,
+    // so each program offers its own options only (Ahmed 2026-12-17 09:55 Cairo "each program should have his own
+    // options only"). A call that gives one anyway still gets the tool's own refusal.
+    private static readonly Option[] Options =
+    [
+        // Define > Functions in ETABS 23.2 and SAFE has response spectrum and time history only.
+        new("define_function", "kind", "psd", [Sap]),
+        new("define_function", "kind", "steady", [Sap]),
+        new("define_function", "units", null, [Sap]),
+        new("define_function", "sap_table", null, [Sap]),
+        // Cables and SAP2000's own links are SAP2000's objects.
+        new("reverse_objects", "kind", "cable", [Sap]),
+        new("reverse_objects", "kind", "link", [Sap]),
+        // The Composite wall (steel plate with concrete) is ETABS's own shell modeling type.
+        new("define_shell_type", "composite", null, [Etabs]),
+        // SAP2000 26.3 has no deck sections, named spring properties, auto hinges by line, named grid systems, vertical or
+        // moved mass, or stories (its base is a Z level).
+        new("add_template", "kind", "steel_deck", [Etabs, Safe]),
+        new("new_model", "template", "steel_deck", [Etabs, Safe]),
+        new("assign_frame_data", "spring", null, [Etabs, Safe]),
+        new("assign_frame_data", "hinge_lines", null, [Etabs, Safe]),
+        new("assign_shell_data", "spring", null, [Etabs, Safe]),
+        new("define_grids", "system_name", null, [Etabs, Safe]),
+        new("define_mass_source", "vertical", null, [Etabs, Safe]),
+        new("define_mass_source", "move", null, [Etabs, Safe]),
+        new("define_stories", "base_name", null, [Etabs, Safe]),
+        new("define_stories", "stories[].master", null, [Etabs, Safe]),
+        new("define_stories", "stories[].similar_to", null, [Etabs, Safe]),
+        new("define_stories", "stories[].splice", null, [Etabs, Safe]),
+        new("define_stories", "stories[].splice_height", null, [Etabs, Safe]),
+        new("define_stories", "stories[].color", null, [Etabs, Safe]),
+    ];
+
+    /// <summary>True when the option at <paramref name="path"/> (or that one value of it) of <paramref name="tool"/> is in
+    /// <paramref name="target"/> (an unlisted option is in every program that has the tool).</summary>
+    public static bool HasOption(string target, string tool, string path, string? value = null)
+    {
+        if (target is not { Length: > 0 }) target = Etabs;
+        return !Options.Any(o => o.Tool == tool && o.Path == path && o.Value == value && !o.Programs.Contains(target));
+    }
+
+    /// <summary>The options of <paramref name="tool"/> hidden on <paramref name="target"/>, as "path" or "path=value".</summary>
+    public static IReadOnlyList<string> HiddenOptions(string target, string tool) =>
+        [.. Options.Where(o => o.Tool == tool && !HasOption(target, tool, o.Path, o.Value)).Select(o => o.Value is null ? o.Path : o.Path + "=" + o.Value)];
+
+    /// <summary>The tool's input schema as <paramref name="target"/>'s chat sees it: without the options it has not.</summary>
+    public static JsonElement Schema(string tool, JsonElement schema, string target)
+    {
+        if (target is not { Length: > 0 }) target = Etabs;
+        var hide = Options.Where(o => o.Tool == tool && !o.Programs.Contains(target)).ToList();
+        if (hide.Count == 0 || schema.ValueKind != JsonValueKind.Object) return schema;
+        var root = JsonNode.Parse(schema.GetRawText())!.AsObject();
+        foreach (var o in hide)
+        {
+            JsonObject? at = root;
+            var parts = o.Path.Split('.');
+            foreach (var part in parts[..^1])
+            {
+                var list = part.EndsWith("[]", StringComparison.Ordinal);
+                var name = list ? part[..^2] : part;
+                at = at?["properties"]?[name] as JsonObject;
+                if (list) at = at?["items"] as JsonObject;
+            }
+            if (at?["properties"] is not JsonObject props) continue;
+            var last = parts[^1];
+            if (o.Value is null)
+            {
+                props.Remove(last);
+                if (at["required"] is JsonArray req && req.FirstOrDefault(r => r?.GetValue<string>() == last) is { } r) req.Remove(r);
+            }
+            else if (props[last]?["enum"] is JsonArray values && values.FirstOrDefault(v => v?.GetValue<string>() == o.Value) is { } v) values.Remove(v);
+        }
+        return JsonSerializer.SerializeToElement(root);
+    }
 
     /// <summary>The tools listed here, for tests.</summary>
     public static IReadOnlyCollection<string> Listed => Table.Keys;
