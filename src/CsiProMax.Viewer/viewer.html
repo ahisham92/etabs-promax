@@ -19899,7 +19899,9 @@ async function hmSapSectionProps(name, shape, dims) {
     <fieldset><legend>Properties</legend><div style="display:grid;grid-template-columns:auto auto auto auto;gap:6px 12px;align-items:center">${left.map((x, i) => cell(...x) + (right[i] ? cell(...right[i]) : i === 10 ? `<span style="grid-column:3/5">* Value is not used in analysis</span>` : "<span></span><span></span>")).join("")}</div></fieldset>`, [["OK"]], {width: 620});
 }
 // SAP2000's Reinforcement Data of a concrete frame section: Rebar Material, Design Type, Reinforcement Configuration,
-// Confinement Bars, the bars by size from Define > Section Properties > Reinforcement Bar Sizes, and Check/Design.
+// Confinement Bars, the bars by size from Define > Section Properties > Reinforcement Bar Sizes, and Check/Design. Words
+// as SAP2000 26.3 shows them (Define/Frame Sections/Concrete Reinforcement 1-3.jpg, 2026-12-17): "Number of Longitudinal
+// Bars" for a circle, the ductile beam overrides' rows "Top" and "Bottom".
 function hmSapReinforcement(shape, now, sizes, rebars, done) {
   const r = {...(now || {TYPE: "Column", PATTERN: shape === "Concrete Circle" ? "C-8" : "R-3-3", TRANSREINF: "TIES", DESIGNCHECK: "DESIGN", COVER: 0.04 * (uLen[hmU().l] || 1), CONFINEBARSPACING: 0.15 * (uLen[hmU().l] || 1), NUMCONFINEBARS3: 3, NUMCONFINEBARS2: 3})};
   const pat = /^R-(\d+)-(\d+)$/.exec(r.PATTERN || "") || /^C-(\d+)$/.exec(r.PATTERN || "") || [];
@@ -19916,13 +19918,13 @@ function hmSapReinforcement(shape, now, sizes, rebars, done) {
       <fieldset><legend>Confinement Bars</legend><label style="display:block"><input type="radio" name="rbS" value="TIES" ${r.TRANSREINF !== "SPIRAL" ? "checked" : ""}> Ties</label><label style="display:block"><input type="radio" name="rbS" value="SPIRAL" ${r.TRANSREINF === "SPIRAL" ? "checked" : ""}> Spiral</label></fieldset></div>
       <fieldset><legend id="rbLg">Longitudinal Bars - Rectangular Configuration</legend><div class="g2">${row("Clear Cover for Confinement Bars", inp("rbCv", r.COVER))}
         <span class="rbR">Number of Longit Bars Along 3-dir Face</span><span class="rbR" style="text-align:right">${inp("rb3", circ ? 3 : pat[1] || 3)}</span><span class="rbR">Number of Longit Bars Along 2-dir Face</span><span class="rbR" style="text-align:right">${inp("rb2", circ ? 3 : pat[2] || 3)}</span>
-        <span class="rbCc">Number of Longit Bars</span><span class="rbCc" style="text-align:right">${inp("rbN", circ ? pat[1] || 8 : 8)}</span>
+        <span class="rbCc">Number of Longitudinal Bars</span><span class="rbCc" style="text-align:right">${inp("rbN", circ ? pat[1] || 8 : 8)}</span>
         ${row("Longitudinal Bar Size", sizeSel("rbLs", r.LONGBARAREA, "#9"))}</div></fieldset>
       <fieldset><legend>Confinement Bars</legend><div class="g2">${row("Confinement Bar Size", sizeSel("rbCs", r.CONFINEBARAREA, "#4"))}${row("Longitudinal Spacing of Confinement Bars", inp("rbSp", r.CONFINEBARSPACING))}
         <span class="rbR">Number of Confinement Bars in 3-dir</span><span class="rbR" style="text-align:right">${inp("rbC3", r.NUMCONFINEBARS3 ?? 3)}</span><span class="rbR">Number of Confinement Bars in 2-dir</span><span class="rbR" style="text-align:right">${inp("rbC2", r.NUMCONFINEBARS2 ?? 3)}</span></div></fieldset></div>
     <div id="rbBeam"><fieldset><legend>Concrete Cover to Longitudinal Rebar Center</legend><div class="g2">${row("Top", inp("rbTop", r.COVERTOP ?? 0.06 * (uLen[hmU().l] || 1)))}${row("Bottom", inp("rbBot", r.COVERBOTTOM ?? 0.06 * (uLen[hmU().l] || 1)))}</div></fieldset>
-      <fieldset><legend>Reinforcement Overrides for Ductile Beams</legend><div style="display:grid;grid-template-columns:auto 1fr 1fr;gap:6px;align-items:center"><span></span><b>Left</b><b>Right</b>
-        <span>Top Bars</span>${inp("rbTI", r.ATI ?? 0)}${inp("rbTJ", r.ATJ ?? 0)}<span>Bottom Bars</span>${inp("rbBI", r.ABI ?? 0)}${inp("rbBJ", r.ABJ ?? 0)}</div></fieldset></div>
+      <fieldset><legend>Reinforcement Overrides for Ductile Beams</legend><div style="display:grid;grid-template-columns:auto 1fr 1fr;gap:6px;align-items:center"><span></span><span style="text-align:center">Left</span><span style="text-align:center">Right</span>
+        <span>Top</span>${inp("rbTI", r.ATI ?? 0)}${inp("rbTJ", r.ATJ ?? 0)}<span>Bottom</span>${inp("rbBI", r.ABI ?? 0)}${inp("rbBJ", r.ABJ ?? 0)}</div></fieldset></div>
     <fieldset id="rbCD" style="width:55%"><legend>Check/Design</legend><label style="display:block"><input type="radio" name="rbD" value="CHECK" ${r.DESIGNCHECK === "CHECK" ? "checked" : ""}> Reinforcement to be Checked</label><label style="display:block"><input type="radio" name="rbD" value="DESIGN" ${r.DESIGNCHECK !== "CHECK" ? "checked" : ""}> Reinforcement to be Designed</label></fieldset></div>`,
     [["OK", x => {
       const v = id => q(x, id).value.trim(), area = id => { const b = sizes.find(s => s.name === q(x, id).value); return b ? b.area : undefined; };
@@ -19962,12 +19964,16 @@ async function hmSapAreaSections() {
   const open = async (n, copy) => { const r = await sapAreaRow(n); return r && /^(Plane|Asolid)$/i.test(r.AreaType || "") ? hmSapPlaneSection(r, again, copy, /^Asolid$/i.test(r.AreaType) ? "Asolid" : "Plane") : hmSapShellSection(find(n), again, copy); };
   const acts = [["Add New Section...", (n, d) => { const t = q(d, "#asT").value; return t === "Shell" ? hmSapShellSection(null, again) : hmSapPlaneSection(null, again, false, t); }], ["Add Copy of Section...", n => n && open(n, true)],
     ["Modify/Show Section...", n => n && open(n)], ["Delete Section", async n => { if (!n) return; const j = await (await sapAreaRow(n) ? hmRun("define_table_rows", {table: sapAreaRowT, name: n, rows: []}, true) : hmRun("delete_definition", {kind: "shell_section", name: n})); if (j.ok) again(); else hmSay(j.error, true); }]];
-  const d = dialog("Area Sections", `<div style="display:flex;gap:10px"><fieldset style="flex:1;margin:0"><legend>Sections</legend><select id="hmList" size="10" style="width:100%;height:auto">${(names.length ? names : ["None"]).map(n => `<option value="${names.length ? esc(n) : ""}">${esc(n)}</option>`).join("")}</select></fieldset>
+  // SAP2000 26.3 lists None first, always (Define/Area Sections/Area Sections.jpg, 2026-12-17); with None picked only Add
+  // New Section... is on.
+  const d = dialog("Area Sections", `<div style="display:flex;gap:10px"><fieldset style="flex:1;margin:0"><legend>Sections</legend><select id="hmList" size="10" style="width:100%;height:auto"><option value="">None</option>${names.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join("")}</select></fieldset>
       <div style="width:190px"><fieldset style="margin:0 0 6px"><legend>Select Section Type To Add</legend><select id="asT" style="width:100%"><option>Shell</option><option>Plane</option><option>Asolid</option></select></fieldset>
       <fieldset style="margin:0"><legend>Click to:</legend><div style="display:flex;flex-direction:column;gap:6px">${acts.map((x, i) => `<button data-a="${i}">${esc(x[0])}</button>`).join("")}</div></fieldset></div></div>`,
     [["OK"], ["Cancel"]], {width: 430});
   const list = q(d, "#hmList"); list.selectedIndex = 0;
-  d.querySelectorAll("[data-a]").forEach(b => { b.disabled = +b.dataset.a > 0 && !names.length; b.onclick = () => acts[+b.dataset.a][1](list.value, d); });
+  const on = () => d.querySelectorAll("[data-a]").forEach(b => b.disabled = +b.dataset.a > 0 && !list.value);
+  d.querySelectorAll("[data-a]").forEach(b => b.onclick = () => acts[+b.dataset.a][1](list.value, d));
+  list.onchange = on; on();
   list.ondblclick = () => list.value && open(list.value);
   return d;
 }
@@ -20679,10 +20685,12 @@ const sapShellModLabels = {F11MOD: "Membrane f11 Modifier", F22MOD: "Membrane f2
 // Distance, Thickness, Type, Num Int. Points, Material with "+", Material Angle, Material Component Behavior Type, S11,
 // S22, S12), Quick Start, Add / Insert / Modify / Delete; Highlight Selected Layer, Transparency Control, the section
 // picture and Distance; Section Name; Order Layers By Distance; Calculated Layer Information. The layers are kept as the
-// model's layer rows, which the .s2k writer puts in SAP2000's "Area Section Property Layers".
+// model's layer rows, which the .s2k writer puts in SAP2000's "Area Section Property Layers". A new section's first layer
+// is 1 m thick at distance 0, whatever the section's thickness, as SAP2000 26.3 shows it (Shell Section Layer
+// Definition.jpg, 2026-12-17); Quick Start opens SAP2000's own Concrete Shell Section Quick Start Parameters.
 function hmSapLayers(name, now, pd, dd, u, mat, thick, done) {
   const mats = pd.materials.map(m => m.name);
-  let rows = now.length ? now.map(r => ({...r})) : [{LayerName: "1", Distance: "0", Thickness: String(thick), ModelType: "Shell", NumIntPts: "2", Material: mat || mats[0], MatAng: "0", Behavior: "Directional", S11: "Linear", S22: "Linear", S12: "Linear"}], sel = 0;
+  let rows = now.length ? now.map(r => ({...r})) : [{LayerName: "1", Distance: "0", Thickness: String(fromMetres(u, 1)), ModelType: "Shell", NumIntPts: "2", Material: mat || mats[0], MatAng: "0", Behavior: "Directional", S11: "Linear", S22: "Linear", S12: "Linear"}], sel = 0;
   const cols = [["LayerName", "Layer Name", "t", 86], ["Distance", "Distance", "n", 82], ["Thickness", "Thickness", "n", 82], ["ModelType", "Type", ["Shell", "Membrane", "Plate"], 76],
     ["NumIntPts", "Num Int.<br>Points", ["1", "2", "3", "4", "5", "6", "7"], 52], ["Material", "Material", mats, 110], ["MatAng", "Material<br>Angle", "n", 66],
     ["Behavior", "Type", ["Directional", "Coupled"], 90], ["S11", "S11", ["Linear", "Nonlinear", "Inactive"], 82], ["S22", "S22", ["Linear", "Nonlinear", "Inactive"], 82], ["S12", "S12", ["Linear", "Nonlinear", "Inactive"], 82]];
@@ -20730,7 +20738,7 @@ function hmSapLayers(name, now, pd, dd, u, mat, thick, done) {
   q(d, "#slD").onclick = () => { if (rows.length < 2) return; rows.splice(sel, 1); sel = Math.min(sel, rows.length - 1); fill(); paint(); };
   q(d, "#slOa").onclick = () => { rows.sort((a, b) => (+a.Distance || 0) - (+b.Distance || 0)); paint(); };
   q(d, "#slOd").onclick = () => { rows.sort((a, b) => (+b.Distance || 0) - (+a.Distance || 0)); paint(); };
-  q(d, "#slQ").onclick = () => hmQuickLayers(pd, dd, u, out => { if (out.length) { rows = out; sel = 0; fill(); paint(); } });
+  q(d, "#slQ").onclick = () => hmSapQuickStart(name, pd, dd, u, out => { if (out.length) { rows = out; sel = 0; fill(); paint(); } });
   q(d, "#slMp").onclick = () => hmSapMaterials();
   ["#slHl", "#slTr"].forEach(x => q(d, x).oninput = draw);
   fill(); paint();
@@ -21223,21 +21231,7 @@ function hmQuickLayers(pd, dd, u, done) {
     q(d, "#qlG tbody").querySelectorAll("select,input").forEach(x => x.onchange = () => { read(); if (o.same) o.rows.forEach(r => { r.size = o.rows[0].size; r.sp = o.rows[0].sp; }); paint(); });
     draw();
   };
-  const dia = s => { const r = (dd.rebar_sizes || []).find(x => x.name === s); return r ? r.diameter : inTo(0.625, u); };
-  const area = s => { const r = (dd.rebar_sizes || []).find(x => x.name === s); return r ? r.area : Math.PI * dia(s) ** 2 / 4; };
-  // Each rebar layer is a membrane of the bars' area over their spacing, at the bars' centre, along its direction.
-  const layersOf = () => {
-    const nl = k => o[k] ? "Nonlinear" : "Linear";
-    const out = [{LayerName: "Concrete", Distance: "0", Thickness: String(o.t), ModelType: "Shell", NumIntPts: "2", Material: o.conc, MatAng: "0", Behavior: "Directional", S11: nl("s11"), S22: nl("s22"), S12: nl("s12")}];
-    const top = o.t / 2;
-    for (const i of shown()) {
-      const r = o.rows[i], pos = i < 2, dir1 = i % 2 === 0, db = dia(r.size);
-      const z = (o.n === "1" ? 0 : (pos ? 1 : -1) * (top - r.cov - db / 2 - (dir1 ? 0 : db)));
-      out.push({LayerName: `${pos || o.n === "1" ? "Top" : "Bot"}Bar${dir1 ? 1 : 2}`, Distance: String(+z.toPrecision(6)), Thickness: String(+(area(r.size) / (r.sp || 1)).toPrecision(6)), ModelType: "Membrane", NumIntPts: "1",
-        Material: o.reb, MatAng: dir1 ? "0" : "90", Behavior: "Directional", S11: o.s11 || o.s22 ? "Nonlinear" : "Linear", S22: "Inactive", S12: "Inactive"});
-    }
-    return out;
-  };
+  const layersOf = () => quickLayerRows(o, shown(), dd, u);
   const draw = () => {
     const x = q(d, "#qlX"), cut = (d.querySelector("[name=qlCut]:checked") || {}).value, n = shown();
     let s = `<text x="4" y="14" font-size="12">Positive 3-Axis Side</text><text x="4" y="154" font-size="12">Negative 3-Axis Side</text><rect x="0" y="50" width="440" height="60" fill="#ccc"/>`;
@@ -21258,6 +21252,91 @@ function hmQuickLayers(pd, dd, u, done) {
     const ob = new MutationObserver(async () => { if (document.body.contains(m)) return; ob.disconnect(); const p2 = (await hmRun("property_definitions", {}, true)).result; if (p2) { pd.materials = p2.materials; read(); const l = list(); q(d, sel).innerHTML = opts(l, l.includes(q(d, sel).value) ? q(d, sel).value : l[0]); } });
     ob.observe(document.body, {childList: true}); };
   dots("#qlCb", "#qlC", () => pd.materials.filter(m => /concrete/i.test(m.type)).map(m => m.name)); dots("#qlRb", "#qlR", () => pd.materials.filter(m => /rebar/i.test(m.type)).map(m => m.name));
+  paint();
+  return d;
+}
+// The layers a quick start makes: the concrete and one membrane layer per bar row shown (ETABS's Quick Layer Definition
+// Data and SAP2000's Concrete Shell Section Quick Start Parameters make the same ones). o holds the form's values.
+function quickLayerRows(o, shown, dd, u) {
+  const dia = s => { const r = (dd.rebar_sizes || []).find(x => x.name === s); return r ? r.diameter : inTo(0.625, u); };
+  const area = s => { const r = (dd.rebar_sizes || []).find(x => x.name === s); return r ? r.area : Math.PI * dia(s) ** 2 / 4; };
+  // Each rebar layer is a membrane of the bars' area over their spacing, at the bars' centre, along its direction.
+  const nl = k => o[k] ? "Nonlinear" : "Linear";
+  const out = [{LayerName: "Concrete", Distance: "0", Thickness: String(o.t), ModelType: "Shell", NumIntPts: "2", Material: o.conc, MatAng: "0", Behavior: "Directional", S11: nl("s11"), S22: nl("s22"), S12: nl("s12")}];
+  const top = o.t / 2;
+  for (const i of shown) {
+    const r = o.rows[i], pos = i < 2, dir1 = i % 2 === 0, db = dia(r.size);
+    const z = (o.n === "1" ? 0 : (pos ? 1 : -1) * (top - r.cov - db / 2 - (dir1 ? 0 : db)));
+    out.push({LayerName: `${pos || o.n === "1" ? "Top" : "Bot"}Bar${dir1 ? 1 : 2}`, Distance: String(+z.toPrecision(6)), Thickness: String(+(area(r.size) / (r.sp || 1)).toPrecision(6)), ModelType: "Membrane", NumIntPts: "1",
+      Material: o.reb, MatAng: dir1 ? "0" : "90", Behavior: "Directional", S11: o.s11 || o.s22 ? "Nonlinear" : "Linear", S22: "Inactive", S12: "Inactive"});
+  }
+  return out;
+}
+// SAP2000 26.3's Concrete Shell Section Quick Start Parameters (Shell Section Layer Definition > Quick Start; pictured on
+// Ahmed's PC 2026-12-17, Define/Area Sections/Concrete Shell Section Quick Start.jpg): Section Name (grey), Rebar Layers
+// One Layer / Two Layers, Units; Material Data And Concrete Thickness; In-Plane and Out-of-Plane Element Component
+// Behavior; Rebar Size, Spacing and Clear Cover (Top/Bottom Bars - Direction 1/2, size @ spacing, Cover); the Shell
+// Section Elevation View (Show Elevation 1-3 / 2-3) and Plan View (Top / Bot). Its defaults are the picture's, in metres
+// (thickness 0.3, bars at 0.3, cover 0.03, Two Layers, Out-of-Plane Linear). It makes the same layers as ETABS's quick start.
+function hmSapQuickStart(name, pd, dd, u, done) {
+  const conc = pd.materials.filter(m => /concrete/i.test(m.type)).map(m => m.name), rebar = pd.materials.filter(m => /rebar/i.test(m.type)).map(m => m.name);
+  const sizes = (dd.rebar_sizes || []).map(r => r.name), size0 = sizes.includes("#5") ? "#5" : sizes.includes("16") ? "16" : sizes[Math.min(2, sizes.length - 1)] || "";
+  const m = v => fromMetres(u, v);
+  const o = {conc: conc[0], reb: rebar.includes("A615Gr60") ? "A615Gr60" : rebar[0], t: m(0.3), n: "2", s11: false, s22: false, s12: false, out: "Linear", same: false,
+    rows: [0, 1, 2, 3].map(() => ({size: size0, sp: m(0.3), cov: m(0.03)}))};
+  const bars = ["Top Bars  -  Direction 1", "Top Bars  -  Direction 2", "Bottom Bars  -  Direction 1", "Bottom Bars  -  Direction 2"];
+  let un = u;
+  const L = v => +sapConv(v, u, un, 0, 1, 0), back = v => +sapConv(v, un, u, 0, 1, 0);
+  const d = dialog("Concrete Shell Section Quick Start Parameters", `<div class="sapQs"><style>.sapQs fieldset{margin:0 0 6px}</style>
+    <div style="display:grid;grid-template-columns:1fr 1fr 110px;gap:0 8px">
+      <fieldset><legend>Section Name</legend><input class="grey" readonly value="${esc(name)}" style="width:100%"></fieldset>
+      <fieldset><legend>Rebar Layers</legend><label><input type="radio" name="qsN" value="1"> One Layer</label> <label style="margin-left:24px"><input type="radio" name="qsN" value="2" checked> Two Layers</label></fieldset>
+      <fieldset><legend>Units</legend><select id="qsU" style="width:100%">${opts(sapUnitNames, sapUnitName(u))}</select></fieldset></div>
+    <div style="display:grid;grid-template-columns:1fr 180px;gap:0 8px">
+      <fieldset><legend>Material Data And Concrete Thickness</legend><div style="display:grid;grid-template-columns:1fr 22px 120px;gap:4px 6px;align-items:center">
+        <span>Concrete Material</span><button id="qsCp" style="width:22px;padding:0">+</button><select id="qsC">${opts(conc, o.conc)}</select>
+        <span>Rebar Material</span><button id="qsRp" style="width:22px;padding:0">+</button><select id="qsR">${opts(rebar, o.reb)}</select>
+        <span>Concrete Thickness</span><span></span><input id="qsT"></div></fieldset>
+      <div><fieldset><legend>In-Plane Element Component Behavior</legend>${["S11", "S22", "S12"].map(k => `<label style="display:block"><input type="checkbox" id="qs${k}"> ${k} Nonlinear</label>`).join("")}</fieldset>
+        <fieldset><legend>Out-of-Plane Element Component Behavior</legend><label style="display:block"><input type="radio" name="qsO" value="Same"> Same as In-Plane</label><label style="display:block"><input type="radio" name="qsO" value="Linear" checked> Linear</label></fieldset></div></div>
+    <fieldset><legend>Rebar Size, Spacing and Clear Cover</legend><label><input type="checkbox" id="qsSame"> Size and Spacing is the Same For All Rebar</label>
+      <div id="qsG" style="display:grid;grid-template-columns:160px 22px 80px 14px 90px 1fr 40px 90px;gap:4px 4px;align-items:center;margin-top:4px"></div></fieldset>
+    <div style="display:grid;grid-template-columns:1fr 150px;gap:0 8px">
+      <fieldset><legend>Shell Section Elevation View</legend><svg id="qsE" width="230" height="74" style="background:#fff;display:block"></svg>
+        <label><input type="radio" name="qsV" value="13" checked> Show Elevation 1-3</label> <label style="margin-left:24px"><input type="radio" name="qsV" value="23"> Show Elevation 2-3</label></fieldset>
+      <fieldset><legend>Shell Section Plan View</legend><div style="display:flex;gap:8px"><svg id="qsP" width="88" height="88" style="background:#ddd"></svg>
+        <div><label style="display:block"><input type="radio" name="qsF" value="T" checked> Top</label><label style="display:block"><input type="radio" name="qsF" value="B"> Bot</label></div></div></fieldset></div></div>`,
+    [["OK", () => { read(); done(quickLayerRows(o, shown(), dd, u)); }], ["Cancel"]], {width: 600});
+  const shown = () => o.n === "1" ? [0, 1] : [0, 1, 2, 3];
+  const read = () => {
+    o.conc = q(d, "#qsC").value; o.reb = q(d, "#qsR").value; o.t = back(+q(d, "#qsT").value || 0); o.n = d.querySelector("[name=qsN]:checked").value;
+    o.s11 = q(d, "#qsS11").checked; o.s22 = q(d, "#qsS22").checked; o.s12 = q(d, "#qsS12").checked; o.out = d.querySelector("[name=qsO]:checked").value; o.same = q(d, "#qsSame").checked;
+    q(d, "#qsG").querySelectorAll("[data-r]").forEach(x => { const r = o.rows[+x.dataset.r]; if (x.dataset.k === "size") r.size = x.value; else r[x.dataset.k] = back(+x.value || 0); });
+    if (o.same) o.rows.forEach(r => { r.size = o.rows[0].size; r.sp = o.rows[0].sp; });
+  };
+  const paint = () => {
+    q(d, "#qsT").value = L(o.t);
+    q(d, "#qsG").innerHTML = shown().map(i => `<span>${bars[i]}</span>${i ? "<span></span>" : '<button id="qsSz" style="width:22px;padding:0">+</button>'}<select data-r="${i}" data-k="size" ${o.same && i ? "disabled" : ""}>${opts(sizes, o.rows[i].size)}</select><span>@</span>
+      <input data-r="${i}" data-k="sp" value="${L(o.rows[i].sp)}" ${o.same && i ? "disabled" : ""}><span></span><span style="text-align:right">Cover</span><input data-r="${i}" data-k="cov" value="${L(o.rows[i].cov)}">`).join("");
+    q(d, "#qsG").querySelectorAll("[data-r]").forEach(x => x.onchange = () => { read(); paint(); });
+    const sz = q(d, "#qsSz"); if (sz) sz.onclick = () => hmSapRebarSizes();
+    draw();
+  };
+  const draw = () => {
+    const e = q(d, "#qsE"), along = d.querySelector("[name=qsV]:checked").value === "13", n = shown();
+    let s = `<text x="4" y="12" font-size="10">Top</text><text x="4" y="70" font-size="10">Bottom</text><rect x="0" y="22" width="230" height="30" fill="#888"/>`;
+    for (const i of n) { const y = o.n === "1" ? 37 : i < 2 ? 27 : 47;
+      s += (i % 2 === 0) === along ? `<rect x="0" y="${y - 1}" width="230" height="2" fill="#00f"/>` : [0, 1, 2, 3, 4, 5, 6, 7].map(k => `<circle cx="${10 + k * 30}" cy="${y}" r="2" fill="#e00"/>`).join(""); }
+    e.innerHTML = s + `<path d="M120 40V10M120 40h30" stroke="#e00"/><text x="124" y="12" font-size="10" fill="#e00">3</text><text x="152" y="44" font-size="10" fill="#e00">${along ? 1 : 2}</text>`;
+    const p = q(d, "#qsP"), top = d.querySelector("[name=qsF]:checked").value === "T", h = top || o.n === "1" ? [0, 1] : [2, 3];
+    p.innerHTML = (n.includes(h[0]) ? [0, 1, 2, 3, 4, 5, 6].map(k => `<path d="M${6 + k * 13} 0V88" stroke="#c0c" stroke-width="1"/>`).join("") : "")
+      + (n.includes(h[1]) ? [0, 1, 2, 3, 4, 5, 6].map(k => `<path d="M0 ${6 + k * 13}H88" stroke="#c0c" stroke-width="1"/>`).join("") : "")
+      + `<path d="M44 60V30M44 60h30" stroke="#e00"/><text x="48" y="32" font-size="10" fill="#e00">2</text><text x="76" y="64" font-size="10" fill="#e00">1</text>`;
+  };
+  d.querySelectorAll("[name=qsN],#qsSame").forEach(x => x.onchange = () => { read(); paint(); });
+  d.querySelectorAll("[name=qsV],[name=qsF]").forEach(x => x.onchange = draw);
+  q(d, "#qsU").onchange = () => { read(); un = sapUnitOf(q(d, "#qsU").value); paint(); };
+  q(d, "#qsCp").onclick = q(d, "#qsRp").onclick = () => hmSapMaterials();
   paint();
   return d;
 }
@@ -23720,11 +23799,13 @@ async function hmSapGridSystems() {
         T.Y.forEach(g => { const t = g.at * Math.PI / 180; x.beginPath(); x.moveTo(80, 75); x.lineTo(80 + 65 * Math.cos(t), 75 - 65 * Math.sin(t)); x.stroke(); });
         return;
       }
-      const xs = T.X.map(g => g.at), ys = T.Y.map(g => g.at); if (!xs.length || !ys.length) return;
-      const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), sc = Math.min(130 / ((x1 - x0) || 1), 120 / ((y1 - y0) || 1));
-      x.strokeStyle = "#888"; x.lineWidth = 1;
-      T.X.forEach(g => { const px = 15 + (g.at - x0) * sc; x.beginPath(); x.moveTo(px, 15); x.lineTo(px, 15 + (y1 - y0) * sc); x.stroke(); });
-      T.Y.forEach(g => { const py = 15 + (y1 - g.at) * sc; x.beginPath(); x.moveTo(15, py); x.lineTo(15 + (x1 - x0) * sc, py); x.stroke(); });
+      // A Cartesian system: SAP2000 26.3 shows the same small sketch whatever the lines are (bubbles A and B above, 2 and 1
+      // to the left, one bay; Define/Grids/Define Grid System Data.jpg, 2026-12-17), not the system's own grid.
+      x.strokeStyle = "#555"; x.fillStyle = "#000"; x.lineWidth = 1; x.font = "11px sans-serif"; x.textAlign = "center"; x.textBaseline = "middle";
+      const bub = (cx, cy, t) => { x.beginPath(); x.arc(cx, cy, 9, 0, 2 * Math.PI); x.stroke(); x.fillText(t, cx, cy); };
+      [[60, "A"], [120, "B"]].forEach(([cx, t]) => { bub(cx, 18, t); x.beginPath(); x.moveTo(cx, 27); x.lineTo(cx, 50); x.stroke(); });
+      [[60, "2"], [118, "1"]].forEach(([cy, t]) => { bub(18, cy, t); x.beginPath(); x.moveTo(27, cy); x.lineTo(50, cy); x.stroke(); });
+      x.strokeRect(66, 72, 56, 46);
     };
     d.querySelectorAll("[name=sgD]").forEach(r => r.onchange = () => { spacing = q(d, "[name=sgD]:checked").value === "1"; ["X", "Y", "Z"].forEach(paint); });
     d.querySelectorAll("[data-add]").forEach(b => b.onclick = () => { const dir = b.dataset.add, L = T[dir], last = L.length ? L[L.length - 1].at : 0, gap = L.length > 1 ? L[L.length - 1].at - L[L.length - 2].at : dir === "Z" ? 3 : 6;
