@@ -9,7 +9,7 @@ namespace CsiProMax.ProgramFiles;
 /// Tendons the Engine drew (draw_tendon, TENDON and TENDONHL/VP/ASSIGN/LOAD lines) written into the .EDB as ETABS 23.2
 /// keeps them (EdbEdits.SetTendon, learnt from W01/W02 of request W on Ahmed's run copy, 2026-12-06). A new tendon gets
 /// joints at its points where the file has none, as W01's 4788 and 4789; a changed one is written over in place; a tendon
-/// the Engine took away is refused by name until an ETABS save of a delete is read.
+/// the Engine took away is deleted as ETABS 23.2 saved W06 (FINALSAVES2, EdbEdits.TendonDelete.cs).
 /// </summary>
 public static partial class EdbSave
 {
@@ -22,7 +22,11 @@ public static partial class EdbSave
         var before = SlabDefs.Tendons(was).ToDictionary(t => (t.Name, t.Story), TendonKey);
         var after = SlabDefs.Tendons(now);
         foreach (var t in SlabDefs.Tendons(was).Where(t => !after.Exists(a => a.Name == t.Name && a.Story == t.Story)))
-            No($"deleting tendon {t.Name} at {t.Story}");
+        {
+            // A tendon deleted, as ETABS 23.2 saved W06 (EdbEdits.TendonDelete.cs).
+            var (tn, ts) = (t.Name, t.Story);
+            Do($"delete tendon {tn} at {ts}", e => e.DeleteTendon(tn, ts));
+        }
         foreach (var t in after)
         {
             if (before.TryGetValue((t.Name, t.Story), out var key) && key == TendonKey(t)) continue;
