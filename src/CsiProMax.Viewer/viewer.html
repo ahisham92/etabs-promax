@@ -7976,9 +7976,9 @@ function hmDefineMenu() {
     // Moving Loads and Named Property Sets as SAP2000 26.3 Plus shows them (Define/Moving Loads/Moving Loads submenu.jpg and
     // Define/Named Property Sets/Named Property Sets submenu.jpg, Ahmed's PC 2026-12-17): Paths, not Lanes, and "Vehicles
     // Classes..." as SAP2000 spells it; its Named Property Sets are frame modifiers, area modifiers and frame releases.
-    // Greyed until their forms are built; SAP2000 26.3 has no Moving Load Cases item here (its moving cases are Load Cases).
-    ["Moving Loads", [["Paths...", "m:ex:lanes"], ["Vehicles...", "m:ex:vehicles"], ["Vehicles Classes...", "m:ex:classes"], ["Moving Load Case Results Saved...", "", "", true]]], ["Floor Vibration", [tab("Excitation Sets...", "Floor Vibration Excitation Sets")]], 0,
-    ["Named Property Sets", [tab("Frame Modifiers...", "Frame Property Modifier Definitions"), ["Area Modifiers...", "", "", true], tab("Frame Releases...", "Frame Release Definitions")]],
+    // SAP2000 26.3 has no Moving Load Cases item here (its moving cases are Load Cases); each item opens SAP2000's own form.
+    ["Moving Loads", [["Paths...", "m:ex:lanes"], ["Vehicles...", "m:ex:vehicles"], ["Vehicles Classes...", "m:ex:classes"], ["Moving Load Case Results Saved...", "m:sapMoveSaved"]]], ["Floor Vibration", [["Excitation Sets...", "m:sapExcite"]]], 0,
+    ["Named Property Sets", [["Frame Modifiers...", "m:sapNs:fmod"], ["Area Modifiers...", "m:sapNs:amod"], ["Frame Releases...", "m:sapNs:frel"]]],
     ["Pushover Parameter Sets", [tab("ATC 40 Capacity Spectrum...", "Pushover Parameters - ATC40"), tab("FEMA 356 Coefficient Method...", "Pushover Parameters - FEMA356"), tab("ASCE 41-13 NSP...", "Pushover Parameters - ASCE 41-13 NSP"),
       tab("FEMA 440 Equivalent Linearization...", "Pushover Parameters - FEMA440 Equivalent Linearization"), tab("Force Displacement...", "Pushover Parameters - Force Displacement")]], ["Named Sets", [tab("Pushover Curves...", "Named Sets - Pushover")]]];
   if (program === "safe") return [["Materials...", "m:materials"],
@@ -11664,6 +11664,9 @@ async function modelAct(a) {
   if (a.startsWith("eta:")) return hmEtabsAssign(a.slice(4));
   if (a.startsWith("ad:")) return hmAssignData(a.slice(3));
   if (a.startsWith("at:")) return hmAssignTable(a.slice(3));
+  if (a.startsWith("sapNs:")) return hmSapNamedSets(a.slice(6));
+  if (a === "sapMoveSaved") return hmSapMovingResults();
+  if (a === "sapExcite") return hmSapExcitationSets();
   if (a.startsWith("dt:")) return hmDefineTable(a.slice(3));
   if (a.startsWith("st:")) return hmStructure(a.slice(3));
   if (a.startsWith("sa:")) return hmAssignStructure(a.slice(3));
@@ -22769,12 +22772,264 @@ async function hmSapRodSections(kind, xd, dd) {
   const b = d.querySelectorAll("[data-a]"); b[1].disabled = b[2].disabled = b[3].disabled = !names.length;
   return d;
 }
+// ---- SAP2000 26.3's Define > Named Property Sets, Moving Loads and Floor Vibration, from the pictures taken on Ahmed's PC
+// on 2026-12-17 (field/reference-forms/sap2000/Define/Named Property Sets, Moving Loads, Floor Vibration). The data is kept
+// in SAP2000's own tables by its own field names (live-bridge/program-tables/sap26-editable-fields.txt): Frame Property
+// Modifier Definitions, Area Stiffness Modifier Definitions, Frame Release Definitions, Bridge Response, Floor Vibration
+// Excitation Sets; paths, vehicles and vehicle classes are the Engine's lanes, vehicles and classes (Lane Definition Data,
+// Vehicles 1-4). Each list is SAP2000's: Click to: with four buttons, those that need a pick greyed while the list is empty.
+function sapNamedList(title, legend, names, unit, acts, opt) {
+  opt = opt || {};
+  const d = listForm(title, legend, names, [["Add New " + unit + "...", acts.add], ["Add Copy of " + unit + "...", n => n && acts.copy(n)], ["Modify/Show " + unit + "...", n => n && acts.modify(n)], ["Delete " + unit, n => n && acts.del(n)]],
+    n => acts.modify(n), opt.extra);
+  const b = d.querySelectorAll("[data-a]");
+  if (!opt.allOn) b[1].disabled = b[2].disabled = b[3].disabled = !names.length;
+  if (opt.addOff) b[0].disabled = true;
+  if (opt.addLabel) b[0].textContent = opt.addLabel;
+  return d;
+}
+// The next free name: SAP2000 offers FMOD1, AMOD1, FREL1, PATH1, VEH1 ... (pictured).
+const sapNextName = (base, names) => { let k = 1; while (names.includes(base + k)) k++; return base + k; };
+const sapNamedKinds = {
+  fmod: {table: "Frame Property Modifier Definitions", list: "Frame Property Modifiers", legend: "Modifiers", unit: "Modifier", data: "Frame Property Modifier Data", label: "Modifier Name", base: "FMOD",
+    rows: [["AMod", "Cross-section (axial) Area"], ["AS2Mod", "Shear Area in 2 direction"], ["AS3Mod", "Shear Area in 3 direction"], ["JMod", "Torsional Constant"], ["I22Mod", "Moment of Inertia about 2 axis"],
+      ["I33Mod", "Moment of Inertia about 3 axis"], ["MassMod", "Mass"], ["WeightMod", "Weight"]]},
+  // The Area Modifiers list was not pictured; its title follows its data form's, "Area Stiffness Modifier Data" (UNVERIFIED).
+  amod: {table: "Area Stiffness Modifier Definitions", list: "Area Stiffness Modifiers", legend: "Modifiers", unit: "Modifier", data: "Area Stiffness Modifier Data", label: "Modifier Name", base: "AMOD",
+    rows: [["f11", "Membrane f11 Modifier"], ["f22", "Membrane f22 Modifier"], ["f12", "Membrane f12 Modifier"], ["m11", "Bending  m11 Modifier"], ["m22", "Bending  m22 Modifier"], ["m12", "Bending  m12 Modifier"],
+      ["v13", "Shear  v13 Modifier"], ["v23", "Shear  v23 Modifier"], ["MassMod", "Mass Modifier"], ["WeightMod", "Weight Modifier"]]},
+  frel: {table: "Frame Release Definitions", list: "Frame End Releases", legend: "Releases", unit: "Releases", data: "Frame End Release Data", label: "Release Name", base: "FREL"},
+};
+// The six released degrees of freedom of Frame End Release Data, with their SAP2000 fields and whether a spring is a moment.
+const sapReleaseDofs = [["P", "Axial Load", 0], ["V2", "Shear Force 2 (Major)", 0], ["V3", "Shear Force 3 (Minor)", 0], ["T", "Torsion", 1], ["M2", "Moment 22 (Minor)", 1], ["M3", "Moment 33 (Major)", 1]];
+async function hmSapNamedSets(kind) {
+  const K = sapNamedKinds[kind], dd = (await hmRun("definition_data", {}, true)).result; if (!dd) return;
+  const rows = ((dd.tables[K.table] || {}).rows || []), names = rows.map(r => r.Name);
+  let d;
+  const again = () => { if (d) d.close(); hmSapNamedSets(kind); };
+  const find = n => rows.find(r => r.Name === n);
+  const save = async (dlg, was, row) => {
+    if (!row.Name) { formError(dlg, "Give it a name."); return false; }
+    if (row.Name !== was && names.includes(row.Name)) { formError(dlg, `'${row.Name}' is already defined.`); return false; }
+    if (was && was !== row.Name) { const j = await hmRun("define_table_rows", {table: K.table, name: was, rows: []}, true); if (!j.ok) { formError(dlg, j.error); return false; } }
+    const j = await hmRun("define_table_rows", {table: K.table, name: row.Name, rows: [row]}, true);
+    if (!j.ok) { formError(dlg, j.error); return false; }
+    dlg.close(); again(); return false;
+  };
+  const form = (r, copy) => {
+    const was = r && !copy ? r.Name : null, name = r && !copy ? r.Name : sapNextName(K.base, names);
+    if (kind === "frel") return sapReleaseForm(K, r || {}, name, was, save);
+    const g = `<div style="display:grid;grid-template-columns:1fr 100px;gap:4px 10px;align-items:center">${K.rows.map(([k, l]) => `<span>${l}</span><input data-k="${k}" type="number" step="any" value="${esc(r && r[k] != null ? r[k] : "1")}">`).join("")}</div>`;
+    return dialog(K.data, `<fieldset><div style="display:grid;grid-template-columns:1fr 100px;gap:4px 10px;align-items:center"><b>${K.label}</b><input id="nsN" value="${esc(name)}"></div></fieldset><fieldset><legend>Property Modifiers</legend>${g}</fieldset>`,
+      [["OK", dlg => { const row = {Name: q(dlg, "#nsN").value.trim()}; dlg.querySelectorAll("[data-k]").forEach(x => row[x.dataset.k] = String(parseFloat(x.value) || 0)); return save(dlg, was, row); }, true], ["Cancel"]], {width: 360});
+  };
+  d = sapNamedList(K.list, K.legend, names, K.unit, {add: () => form(null), copy: n => form(find(n), true), modify: n => form(find(n)),
+    del: n => hmRun("define_table_rows", {table: K.table, name: n, rows: []}, true).then(j => j.ok ? again() : hmSay(j.error, true))});
+  return d;
+}
+function sapReleaseForm(K, r, name, was, save) {
+  let units = hmU();
+  const box = (k, on) => `<input type="checkbox" data-r="${k}" ${on ? "checked" : ""}>`;
+  const rowsHtml = sapReleaseDofs.map(([k, l]) => `<span>${l}</span><span style="text-align:center">${box(k + "I", /^y/i.test(r[k + "I"] || ""))}</span><span style="text-align:center">${box(k + "J", /^y/i.test(r[k + "J"] || ""))}</span>`
+    + `<input data-s="Stiff${k}I" type="number" step="any" value="${esc(r["Stiff" + k + "I"] || "0")}"><input data-s="Stiff${k}J" type="number" step="any" value="${esc(r["Stiff" + k + "J"] || "0")}">`).join("");
+  const d = dialog(K.data, `<div style="display:flex;gap:8px"><fieldset style="flex:1"><legend>Release Name</legend><input id="nsN" style="width:100%" value="${esc(name)}"></fieldset>
+      <fieldset><legend>Units</legend><select id="nsU" style="width:120px">${opts(sapUnitNames, sapUnitName(units))}</select></fieldset></div>
+    <fieldset><legend>Frame Releases</legend><div style="display:grid;grid-template-columns:1fr 34px 34px 80px 80px;gap:4px 6px;align-items:center">
+      <span></span><span style="grid-column:span 2;text-align:center">Release</span><span style="grid-column:span 2;text-align:center">Frame Partial Fixity Springs</span>
+      <span></span><span style="text-align:center">Start</span><span style="text-align:center">End</span><span style="text-align:center">Start</span><span style="text-align:center">End</span>${rowsHtml}</div>
+      <div style="text-align:center;margin-top:8px"><button id="nsClr">Clear All Releases</button></div></fieldset>`,
+    [["OK", dlg => {
+      const row = {Name: q(dlg, "#nsN").value.trim()}, u = hmU();
+      dlg.querySelectorAll("[data-r]").forEach(x => row[x.dataset.r] = x.checked ? "Yes" : "No");
+      // The springs are kept in the model's units, as SAP2000's own table has them; only a released end has one.
+      sapReleaseDofs.forEach(([k, , m]) => ["I", "J"].forEach(e => { const on = q(dlg, `[data-r="${k}${e}"]`).checked; row[`Stiff${k}${e}`] = String(on ? sapConv(parseFloat(q(dlg, `[data-s="Stiff${k}${e}"]`).value) || 0, units, u, 1, m ? 0 : -1, 0) : 0); }));
+      // SAP2000 does not let both ends release the same twist or axial freedom (instability); it says so on OK (UNVERIFIED words).
+      return save(dlg, was, row);
+    }, true], ["Cancel"]], {width: 470});
+  const sync = () => d.querySelectorAll("[data-r]").forEach(x => { const s = q(d, `[data-s="Stiff${x.dataset.r}"]`); s.disabled = !x.checked; s.classList.toggle("grey", !x.checked); });
+  d.querySelectorAll("[data-r]").forEach(x => x.onchange = sync); sync();
+  q(d, "#nsClr").onclick = () => { d.querySelectorAll("[data-r]").forEach(x => x.checked = false); sync(); };
+  q(d, "#nsU").onchange = () => { const nu = sapUnitOf(q(d, "#nsU").value); sapReleaseDofs.forEach(([k, , m]) => ["I", "J"].forEach(e => { const s = q(d, `[data-s="Stiff${k}${e}"]`); s.value = sapConv(parseFloat(s.value) || 0, units, nu, 1, m ? 0 : -1, 0); })); units = nu; };
+  return d;
+}
+// Define > Moving Loads > Paths... (SAP2000 26.3 Plus: Define Paths, Path Data, Move Path). A path is the Engine's lane:
+// its frames in order, each with its centerline offset; SAP2000's own Lane Definition Data keeps the discretization
+// (DiscAlong 3, DiscSpan Yes, DiscSpanFac 10 as pictured) and a width the Plus form does not show.
+function hmSapPaths(xd, again) {
+  const names = xd.lanes.map(l => l.name), find = n => xd.lanes.find(l => l.name === n);
+  const one = (c, copy) => {
+    const u = hmU(), name = c && !copy ? c.name : sapNextName("PATH", names), was = c && !copy ? c.name : null;
+    let items = (c ? c.frames : hmSelected("f")).map(f => ({frame: f, offset: c ? c.offset : 0}));
+    const d = dialog("Path Data", `<fieldset><div style="display:flex;align-items:center;gap:10px"><b style="width:90px">Path Name</b><input id="pN" style="flex:1" value="${esc(name)}"><span>Display Color</span><button id="pC" style="width:22px;height:16px;padding:0;background:#ff0"></button></div></fieldset>
+      <fieldset><div style="display:flex;gap:10px"><div style="display:grid;grid-template-columns:110px 110px;gap:2px 4px;align-content:start"><span>Frame</span><span>Centerline Offset</span>
+        <input id="pF"><input id="pO" type="number" step="any" value="0"><select id="pLF" size="5" style="height:70px"></select><select id="pLO" size="5" style="height:70px"></select></div>
+        <div style="display:flex;flex-direction:column;gap:4px;padding-top:14px"><button id="pAdd">Add</button><button id="pIns">Insert</button><button id="pMod">Modify</button><button id="pDel">Delete</button></div></div>
+        <div style="display:flex;gap:8px;margin-top:8px"><button id="pRev">Reverse Order</button><button id="pSgn">Reverse Sign</button><button id="pMove">Move Path...</button></div></fieldset>
+      <fieldset><legend>Discretization</legend><div style="display:grid;grid-template-columns:auto 80px auto;gap:4px 8px;align-items:center">
+        <span>Maximum Discretization Length</span><input id="pDL" type="number" step="any" value="${+sapConv(3, {f: "kN", l: "m"}, u, 0, 1, 0).toPrecision(6)}"><span></span>
+        <label><input type="checkbox" id="pDS" checked> Discretization Length Not Greater Than 1/</label><input id="pDF" type="number" step="any" value="10"><span>of Path Length</span></div></fieldset>`,
+      [["OK", dlg => {
+        const n = q(dlg, "#pN").value.trim(); if (!n) { formError(dlg, "Give the path a name."); return false; }
+        if (n !== was && names.includes(n)) { formError(dlg, `'${n}' is already defined.`); return false; }
+        if (!items.length) { formError(dlg, "Add a frame to the path."); return false; }
+        // The Engine keeps one centerline offset a path, as the .SDB saves so far show (sap-kinds-am L01/L02).
+        if (new Set(items.map(x => x.offset)).size > 1) { formError(dlg, "The Engine keeps one centerline offset for a whole path: give every frame the same offset."); return false; }
+        // Only SAP2000's own discretization defaults are written so far (L01: 3 m, 1/10 of the path).
+        if (Math.abs(sapConv(fnum(dlg, "#pDL"), u, {f: "kN", l: "m"}, 0, 1, 0) - 3) > 1e-9 || !q(dlg, "#pDS").checked || fnum(dlg, "#pDF") !== 10) { formError(dlg, "Only SAP2000's own discretization (3 m, not greater than 1/10 of the path length) is kept so far."); return false; }
+        return submit(dlg, "define_lane", {name: n, frames: items.map(x => x.frame), offset: items[0].offset, width: c ? c.width : 3}, again);
+      }, true], ["Cancel"]], {width: 470});
+    const paint = () => { q(d, "#pLF").innerHTML = items.map((x, i) => `<option value="${i}">${esc(x.frame)}</option>`).join(""); q(d, "#pLO").innerHTML = items.map((x, i) => `<option value="${i}">${x.offset}</option>`).join("");
+      const pick = q(d, "#pLF").selectedIndex >= 0; q(d, "#pIns").disabled = q(d, "#pMod").disabled = q(d, "#pDel").disabled = !pick; };
+    const at = () => q(d, "#pLF").selectedIndex, cur = () => ({frame: q(d, "#pF").value.trim(), offset: parseFloat(q(d, "#pO").value) || 0});
+    q(d, "#pLF").onchange = q(d, "#pLO").onchange = e => { const i = e.target.selectedIndex; q(d, "#pLF").selectedIndex = q(d, "#pLO").selectedIndex = i; if (items[i]) { q(d, "#pF").value = items[i].frame; q(d, "#pO").value = items[i].offset; } paint(); q(d, "#pLF").selectedIndex = i; q(d, "#pIns").disabled = q(d, "#pMod").disabled = q(d, "#pDel").disabled = false; };
+    q(d, "#pAdd").onclick = () => { if (cur().frame) { items.push(cur()); paint(); } };
+    q(d, "#pIns").onclick = () => { if (cur().frame && at() >= 0) { items.splice(at(), 0, cur()); paint(); } };
+    q(d, "#pMod").onclick = () => { if (cur().frame && at() >= 0) { items[at()] = cur(); paint(); } };
+    q(d, "#pDel").onclick = () => { if (at() >= 0) { items.splice(at(), 1); paint(); } };
+    q(d, "#pRev").onclick = () => { items.reverse(); paint(); };
+    q(d, "#pSgn").onclick = () => { items.forEach(x => x.offset = -x.offset); paint(); };
+    q(d, "#pMove").onclick = () => dialog("Move Path", `<fieldset><legend>Path Centerline Move Options</legend><label style="display:block"><input type="radio" name="mpO" value="by" checked> Change Offset By Specified Amount</label><label style="display:block"><input type="radio" name="mpO" value="start"> Move Start to Specified Offset</label></fieldset>
+      <fieldset><legend id="mpL">Change Path Centerline Offset By:</legend><div style="display:flex;justify-content:space-between;align-items:center"><span>Centerline Offset</span><input id="mpV" type="number" step="any" value="0" style="width:110px"></div></fieldset>`,
+      [["OK", m => { const v = parseFloat(q(m, "#mpV").value) || 0, by = q(m, "[name=mpO]:checked").value === "by", shift = by ? v : v - (items[0] ? items[0].offset : 0); items.forEach(x => x.offset = +(x.offset + shift).toPrecision(12)); paint(); }, true], ["Cancel"]], {width: 320});
+    q(d, "#pC").onclick = () => hmSay("The path's display colour is SAP2000's own; the Engine keeps it as the file has it.");
+    paint();
+    return d;
+  };
+  return sapNamedList("Define Paths", "Paths", names, "Path", {add: () => one(null), copy: n => one(find(n), true), modify: n => one(find(n)),
+    del: n => hmRun("define_lane", {name: n, delete: true}, true).then(j => j.ok ? again() : hmSay(j.error, true))}, {addLabel: "Add New Path Defined From Frames..."});
+}
+// Define > Moving Loads > Vehicles... (SAP2000 26.3 Plus: Define Vehicles with Add Vehicle..., and Vehicle Data, a general
+// vehicle by its loads). Load Length Type is one of SAP2000's four (Vehicles 3 - General Vehicles 2 - Loads, LoadType); the
+// Engine keeps a general vehicle as axles at fixed distances with one uniform load, so a row of another type is refused.
+const sapLoadLengthTypes = ["Leading Load", "Trailing Load", "Fixed Length", "Variable Length"];
+function hmSapVehicles(xd, again) {
+  const names = xd.vehicles.map(v => v.name), find = n => xd.vehicles.find(v => v.name === n);
+  const one = (c, copy) => {
+    let units = hmU();
+    const name = c && !copy ? c.name : sapNextName("VEH", names);
+    let items = c && !c.standard ? c.axles.map((a, i) => ({type: "Fixed Length", min: i ? a.spacing : 0, max: "", unif: c.uniform, axle: a.load})) : [];
+    const d = dialog("Vehicle Data", `<div style="display:flex;gap:8px"><fieldset style="flex:1"><legend>Vehicle name</legend><input id="vN" style="width:100%" value="${esc(name)}" ${c && !copy ? "disabled" : ""}></fieldset>
+        <fieldset><legend>Units</legend><select id="vU" style="width:120px">${opts(sapUnitNames, sapUnitName(units))}</select></fieldset></div>
+      <fieldset><legend>Load Elevation</legend><div style="height:40px;background:#000"></div></fieldset>
+      <fieldset><legend>Loads</legend><div style="display:grid;grid-template-columns:repeat(5,1fr);gap:2px 4px;text-align:center"><span>Load<br>Length Type</span><span>Minimum<br>Distance</span><span>Maximum<br>Distance</span><span>Uniform<br>Load</span><span>Axle<br>Load</span>
+        <select id="vT">${opts(sapLoadLengthTypes, "Fixed Length")}</select><input id="vMin" type="number" step="any" value="${+sapConv(1, {f: "kN", l: "m"}, units, 0, 1, 0).toPrecision(6)}"><input id="vMax" type="number" step="any" disabled><input id="vUn" type="number" step="any" value="0"><input id="vAx" type="number" step="any" value="0">
+        <select id="vL" size="6" style="grid-column:span 5;height:90px"></select></div>
+        <div style="display:flex;gap:8px;justify-content:center;margin-top:6px"><button id="vAdd">Add</button><button id="vIns">Insert</button><button id="vMod">Modify</button><button id="vDel">Delete</button></div></fieldset>
+      <label><input type="checkbox" id="vStay"> Vehicle Remains Fully in Path</label>`,
+      [["OK", dlg => {
+        const n = q(dlg, "#vN").value.trim(); if (!n) { formError(dlg, "Give the vehicle a name."); return false; }
+        if (!(c && !copy) && names.includes(n)) { formError(dlg, `'${n}' is already defined.`); return false; }
+        if (!items.length) { formError(dlg, "Add a load to the vehicle."); return false; }
+        if (items.some(x => x.type !== "Fixed Length") || new Set(items.map(x => x.unif)).size > 1 || q(dlg, "#vStay").checked) { formError(dlg, "The Engine keeps a general vehicle as Fixed Length loads with one uniform load, not remaining fully in the path, so far."); return false; }
+        const u = hmU(), F = v => sapConv(v, units, u, 1, 0, 0), L = v => sapConv(v, units, u, 0, 1, 0);
+        return submit(dlg, "define_vehicle", {name: n, scale: 1, axles: items.map((x, i) => ({load: F(x.axle), spacing: i ? L(x.min) : 0})), uniform: sapConv(items[0].unif, units, u, 1, -1, 0)}, again);
+      }, true], ["Cancel"]], {width: 470});
+    const row = () => ({type: q(d, "#vT").value, min: parseFloat(q(d, "#vMin").value) || 0, max: q(d, "#vMax").value, unif: parseFloat(q(d, "#vUn").value) || 0, axle: parseFloat(q(d, "#vAx").value) || 0});
+    const paint = () => { q(d, "#vL").innerHTML = items.map((x, i) => `<option value="${i}">${esc(x.type)} | ${x.min} | ${x.max} | ${x.unif} | ${x.axle}</option>`).join(""); const pick = q(d, "#vL").selectedIndex >= 0; q(d, "#vIns").disabled = q(d, "#vMod").disabled = q(d, "#vDel").disabled = !pick; q(d, "#vMax").disabled = q(d, "#vT").value !== "Variable Length"; };
+    const at = () => q(d, "#vL").selectedIndex;
+    q(d, "#vL").onchange = () => { const x = items[at()]; if (x) { q(d, "#vT").value = x.type; q(d, "#vMin").value = x.min; q(d, "#vMax").value = x.max; q(d, "#vUn").value = x.unif; q(d, "#vAx").value = x.axle; } q(d, "#vIns").disabled = q(d, "#vMod").disabled = q(d, "#vDel").disabled = false; };
+    q(d, "#vT").onchange = paint;
+    q(d, "#vAdd").onclick = () => { items.push(row()); paint(); };
+    q(d, "#vIns").onclick = () => { if (at() >= 0) { items.splice(at(), 0, row()); paint(); } };
+    q(d, "#vMod").onclick = () => { if (at() >= 0) { items[at()] = row(); paint(); } };
+    q(d, "#vDel").onclick = () => { if (at() >= 0) { items.splice(at(), 1); paint(); } };
+    q(d, "#vU").onchange = () => { const nu = sapUnitOf(q(d, "#vU").value); items.forEach(x => { x.min = sapConv(x.min, units, nu, 0, 1, 0); x.unif = sapConv(x.unif, units, nu, 1, -1, 0); x.axle = sapConv(x.axle, units, nu, 1, 0, 0); }); units = nu; paint(); };
+    paint();
+    return d;
+  };
+  return sapNamedList("Define Vehicles", "Vehicles", names, "Vehicle", {add: () => one(null), copy: n => one(find(n), true), modify: n => one(find(n)),
+    del: n => hmRun("define_vehicle", {name: n, delete: true}, true).then(j => j.ok ? again() : hmSay(j.error, true))}, {addLabel: "Add Vehicle..."});
+}
+// Define > Moving Loads > Vehicles Classes... (Define Vehicle Classes: Add New Class... greyed until a vehicle is defined;
+// "Show auto classes" ticked, which lists the classes SAP2000 makes of each standard vehicle, AsExported).
+function hmSapVehicleClasses(xd, again, k) {
+  const all = xd.vehicle_classes, auto = c => c.vehicles.length === 1 && c.vehicles[0].vehicle === c.name && (c.vehicles[0].scale || 1) === 1;
+  const show = typeof hmSapVehicleClasses.auto === "boolean" ? hmSapVehicleClasses.auto : true, list = all.filter(c => show || !auto(c));
+  const names = list.map(c => c.name), find = n => all.find(c => c.name === n);
+  const d = sapNamedList("Define Vehicle Classes", "Classes", names, "Class", {add: () => k.form(null, again), copy: n => k.form(Object.assign({}, find(n), {name: sapNextName(n + "-", names), copy: true}), again), modify: n => k.form(find(n), again),
+    del: n => hmRun("define_vehicle_class", {name: n, delete: true}, true).then(j => j.ok ? again() : hmSay(j.error, true))},
+    {addOff: !xd.vehicles.length, extra: `<label style="display:block;margin-top:8px"><input type="checkbox" id="vcAuto" ${show ? "checked" : ""}> Show auto classes</label>`});
+  q(d, "#vcAuto").onchange = () => { hmSapVehicleClasses.auto = q(d, "#vcAuto").checked; again(); };
+  return d;
+}
+// Define > Moving Loads > Moving Load Case Results Saved... (SAP2000's Bridge Response table: a group for each result,
+// whether corresponding values are calculated, section cuts, the method and "Allow loads to reduce response severity").
+async function hmSapMovingResults() {
+  const dd = (await hmRun("definition_data", {}, true)).result; if (!dd) return;
+  const sd = (await hmRun("structure_definitions", {}, true)).result || {groups: []}, groups = ["ALL", ...(sd.groups || []).map(g => g.name).filter(n => !/^all$/i.test(n))];
+  const r = ((dd.tables["Bridge Response"] || {}).rows || [])[0] || {};
+  const items = [["Displs", "DisplsC", "Displacements"], ["Reactions", "ReactionsC", "Reactions"], ["Frames", "Correspond", "Frame Forces"], ["ShellRes", "ShellResC", "Shell Resultants"], ["ShellStr", "ShellStrC", "Shell Stresses"],
+    ["PlnAsoStr", "PlnAsoStrC", "Plane/Asolid Stresses"], ["SolidStr", "SolidStrC", "Solid Stresses"], ["LinkFD", "LinkFDC", "Link Forces/Deformations"]];
+  const on = k => (r[k] || "ALL") !== "None", yes = k => /^y/i.test(r[k] || "");
+  const exact = !r.CalcMethod || /^exact/i.test(r.CalcMethod);
+  const d = dialog("Moving Load Case Results Saved", `<fieldset><legend>Results Saved for All Moving Load Cases</legend><div style="display:grid;grid-template-columns:1fr 120px 90px;gap:4px 8px;align-items:center">
+      <span></span><span style="text-align:center">Select Group</span><span style="text-align:center">Correspondence</span>
+      ${items.map(([g, c, l]) => `<label><input type="checkbox" data-on="${g}" ${on(g) ? "checked" : ""}> ${l}</label><select data-g="${g}">${opts(groups, on(g) ? r[g] || "ALL" : "ALL")}</select><span style="text-align:center"><input type="checkbox" data-c="${c}" ${yes(c) ? "checked" : ""}></span>`).join("")}
+      <label><input type="checkbox" id="mrSC" ${yes("SectCut") ? "checked" : ""}> Section Cuts</label></div></fieldset>
+    <fieldset><legend>Method of Calculation</legend><label style="display:block"><input type="radio" name="mrM" value="Exact" ${exact ? "checked" : ""}> Exact</label>
+      <div style="display:flex;gap:8px;align-items:center"><label><input type="radio" name="mrM" value="Level" ${exact ? "" : "checked"}> Refinement Level</label><input id="mrL" type="number" min="1" step="1" style="width:80px" value="${exact ? "" : esc(r.CalcMethod)}"></div>
+      <label style="display:block"><input type="checkbox" id="mrNeg" ${yes("NegLoadsOK") ? "checked" : ""}> Allow loads to reduce response severity.</label></fieldset>`,
+    [["OK", dlg => {
+      const row = {};
+      items.forEach(([g, c]) => { const ticked = q(dlg, `[data-on="${g}"]`).checked; row[g] = ticked ? q(dlg, `[data-g="${g}"]`).value : "None"; row[c] = ticked && q(dlg, `[data-c="${c}"]`).checked ? "Yes" : "No"; });
+      row.SectCut = q(dlg, "#mrSC").checked ? "Yes" : "No";
+      const lvl = parseInt(q(dlg, "#mrL").value);
+      if (q(dlg, "[name=mrM]:checked").value === "Level" && !(lvl > 0)) { formError(dlg, "The refinement level is a whole number above 0."); return false; }
+      row.CalcMethod = q(dlg, "[name=mrM]:checked").value === "Exact" ? "Exact" : String(lvl);
+      row.NegLoadsOK = q(dlg, "#mrNeg").checked ? "Yes" : "No";
+      return submit(dlg, "define_table_rows", {table: "Bridge Response", name: row.Displs, rows: [row]});
+    }, true], ["Cancel"]], {width: 470});
+  const sync = () => { items.forEach(([g, c]) => { const t = q(d, `[data-on="${g}"]`).checked; q(d, `[data-g="${g}"]`).disabled = q(d, `[data-c="${c}"]`).disabled = !t; }); q(d, "#mrL").disabled = q(d, "[name=mrM]:checked").value !== "Level"; };
+  d.querySelectorAll("[data-on], [name=mrM]").forEach(x => x.onchange = sync); sync();
+  return d;
+}
+// Define > Floor Vibration > Excitation Sets... (SAP2000 26.3: Define Excitation Set, its four buttons enabled with an
+// empty list; Edit Excitation Set as pictured, Function UNIFSS). Kept in SAP2000's Floor Vibration Excitation Sets table.
+async function hmSapExcitationSets() {
+  const dd = (await hmRun("definition_data", {}, true)).result; if (!dd) return;
+  const T = "Floor Vibration Excitation Sets", rows = ((dd.tables[T] || {}).rows || []), names = rows.map(r => r.Name);
+  let d;
+  const again = () => { if (d) d.close(); hmSapExcitationSets(); };
+  const need = (n, f) => n ? f(n) : hmSay("Pick an excitation set first.", true);
+  const one = async (n, copy) => {
+    const defs = await hmDefs(), modal = (defs.load_cases || []).filter(c => /^Modal/i.test(c.type)).map(c => c.name);
+    const fns = ["UNIFSS", ...((defs.functions || []).filter(f => /steady/i.test(f.kind || f.type || "")).map(f => f.name))].filter((x, i, a) => a.indexOf(x) === i);
+    const r = rows.find(x => x.Name === n) || {}, was = n && !copy ? n : null;
+    const name = was || (n ? sapNextName(n + "-", names) : "exset");
+    const s = {type: r.Type || "Walking", e: r.Ejoint || "", r: r.Rjoint || "", active: n ? !!r.Function : true, fn: r.Function || "UNIFSS", modal: r.ModalCase || (modal.includes("MODAL") ? "MODAL" : modal[0] || ""), damp: r.Damping || "0.05", last: r.LastFreq || "20"};
+    const g = `display:grid;grid-template-columns:100px 1fr;gap:4px 8px;align-items:center`;
+    return dialog("Edit Excitation Set", `<fieldset><legend>Properties</legend><div style="${g}"><span style="text-align:right">Name</span><input id="xsN" value="${esc(name)}"><span style="text-align:right">Excitation Type</span><select id="xsT">${opts(["Walking"], s.type)}</select></div></fieldset>
+      <fieldset><legend>Associated Joints</legend><div style="${g}"><span style="text-align:right">Excitation Joint</span><input id="xsE" value="${esc(s.e)}"><span style="text-align:right">Response Joint</span><input id="xsR" value="${esc(s.r)}"></div></fieldset>
+      <fieldset><legend>Steady-State Analysis Options</legend><div style="${g}"><span style="text-align:right">Analysis</span><label><input type="checkbox" id="xsA" ${s.active ? "checked" : ""}> Active</label>
+        <span style="text-align:right">Function</span><select id="xsF">${opts(fns, s.fn)}</select><span style="text-align:right">Modal Case</span><select id="xsM">${opts(modal, s.modal)}</select>
+        <span style="text-align:right">Damping</span><input id="xsD" type="number" step="any" value="${esc(s.damp)}"><span style="text-align:right">Last Frequency</span><input id="xsL" type="number" step="any" value="${esc(s.last)}"></div></fieldset>`,
+      [["OK", async dlg => {
+        const nm = q(dlg, "#xsN").value.trim(), e = q(dlg, "#xsE").value.trim(), rj = q(dlg, "#xsR").value.trim();
+        if (!nm) { formError(dlg, "Give the excitation set a name."); return false; }
+        if (nm !== was && names.includes(nm)) { formError(dlg, `'${nm}' is already defined.`); return false; }
+        if (!e || !rj) { formError(dlg, "Give the excitation joint and the response joint."); return false; }
+        const damp = parseFloat(q(dlg, "#xsD").value), last = parseFloat(q(dlg, "#xsL").value);
+        if (!(damp >= 0) || !(last > 0)) { formError(dlg, "The damping is 0 or more and the last frequency above 0."); return false; }
+        if (was && was !== nm) { const j = await hmRun("define_table_rows", {table: T, name: was, rows: []}, true); if (!j.ok) { formError(dlg, j.error); return false; } }
+        const row = {Name: nm, Type: q(dlg, "#xsT").value, Ejoint: e, Rjoint: rj, ModalCase: q(dlg, "#xsM").value, Damping: String(damp), LastFreq: String(last)};
+        if (q(dlg, "#xsA").checked) row.Function = q(dlg, "#xsF").value;
+        const j = await hmRun("define_table_rows", {table: T, name: nm, rows: [row]}, true);
+        if (!j.ok) { formError(dlg, j.error); return false; }
+        dlg.close(); again(); return false;
+      }, true], ["Cancel"]], {width: 380});
+  };
+  d = sapNamedList("Define Excitation Set", "Excitation Sets", names, "Excitation Set", {add: () => one(null), copy: n => need(n, () => one(n, true)), modify: n => need(n, () => one(n)),
+    del: n => need(n, () => hmRun("define_table_rows", {table: T, name: n, rows: []}, true).then(j => j.ok ? again() : hmSay(j.error, true)))}, {allOn: true});
+  return d;
+}
 // ---- What the .e2k has no place for: SAP2000 joint constraints and moving loads, SAFE design strips ----
 async function hmExtras(what) {
   const xd = (await hmRun("extra_definitions", {}, true)).result; if (!xd) return;
   const again = () => { const x = document.querySelector(".dlg:last-of-type"); if (x) x.close(); hmExtras(what); };
   if (what === "constraints" && program === "sap2000") return hmSapConstraints(xd, again);
   if (what === "tendonsections" && program === "sap2000") return hmSapRodSections("tendon", xd);
+  if (what === "lanes" && program === "sap2000") return hmSapPaths(xd, again);
+  if (what === "vehicles" && program === "sap2000") return hmSapVehicles(xd, again);
   const u = hmU(), nums = (d, sel) => (q(d, sel).value || "").split(/[\s,;]+/).map(parseFloat).filter(isFinite);
   const kinds = {
     constraints: {title: "Define Joint Constraints", list: xd.constraints, tool: "define_constraint", form: hmConstraint},
@@ -22873,6 +23128,7 @@ async function hmExtras(what) {
       [["OK", d => submit(d, "assign_joint_constraint", {objects: names, constraint: q(d, "#zS").value}), true], ["Cancel"]], {width: 400});
   }
   const k = kinds[what]; if (!k) return;
+  if (what === "classes" && program === "sap2000") return hmSapVehicleClasses(xd, again, k);
   const find = n => k.list.find(x => x.name === n);
   listForm(k.title, "Defined", k.list.map(x => x.name), [
     ["Add New...", () => k.form(null, again)],
