@@ -69,3 +69,27 @@ A middle group renamed in SAFE 20.1's window (2026-12-15, Ahmed's ask on #784):
 
 No .f2k beside them: not made tonight (the PC screen was locked).
 SAFE 20.1's API has no group ChangeName and no design-strip overwrite call, hence the table edits above.
+
+Six single changes made in SAFE 20.1.0's own window (2026-12-17, Ahmed's ask on #784). Each one: File > Open
+safe20-RC-PN-asis.FDB (units kip, ft, F, as the base has them), the one change below, File > Save As the name given.
+Nothing else was touched. Compare each with safe20-RC-PN-asis.FDB.
+
+- mass-source.FDB: Define > Mass Source > Add New Mass Source. Name left as SAFE gave it, MsSrc2. Element Self Mass and
+                   Additional Mass left ticked (SAFE's defaults), Specified Load Patterns ticked, Dead x 1 added; Include
+                   Lateral Mass off and Include Vertical Mass on (defaults). OK. SAFE warned that self mass plus a
+                   self-weight pattern may count the self mass twice; answered Yes. OK. Default Mass Source left MsSrc1.
+- joint-mass.FDB:  Select > Select > Labels > Joint Labels, joint 1, Select, Close. Assign > Joint > Additional Mass.
+                   SAFE 20.1's form has one field "Direction X, Y" (lb-s2/ft), no X alone: 1.5 entered there (the field
+                   showed "01.5", the 0 was not cleared first). Direction Z 0, rotations 0, Replace Existing Masses
+                   (default). OK.
+- punching-ow.FDB: joint 1 selected as above. Design > Concrete Slab/Beam Design > View/Revise Slab Punching Check
+                   Overwrites (greyed until a joint is selected). Location Type: Interior; the rest left at defaults
+                   (Check Punching Shear Program Determined, Perimeter Auto, Effective Depth Auto, Openings Auto,
+                   Reinforcement Allowed No). OK.
+- strip-new.FDB:   Draw > Draw Design Strips with SAFE's defaults (Layer A, Column Strip, widths 72 in each side),
+                   one strip from grid A to grid D midway between grids 2 and 3, Enter, Escape.
+- tendon-new.FDB:  Draw > Draw Tendons with the base's own property Tendon1 (Layer A, offsets 0, Straight Line), one
+                   tendon from grid A to grid D midway between grids 3 and 4, Enter, Escape.
+- slab-rebar.FDB:  Draw > Draw Slab Rebar with SAFE's defaults (Layer A, #5, A615Gr60, width 24 in each side,
+                   vertical offset -2 in, Total Number Bars 4), one bar region from grid B to grid C midway between
+                   grids 1 and 2, Enter, Escape.
