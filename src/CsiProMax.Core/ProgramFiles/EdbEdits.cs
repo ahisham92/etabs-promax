@@ -784,27 +784,29 @@ public sealed partial class EdbEdits
         if (shape.Area == 0 || shape.Area < 0 && many) throw Refused("an area whose joints are not counter-clockwise");
         var clockwise = shape.Area < 0;
         if (clockwise && !three && IsSafe20) throw Refused("an area whose joints are not counter-clockwise");
-        var propertyIndex = ShellPropertyIndex(property);
+        var noSection = IsNoSectionFloor(property);
+        var propertyIndex = noSection ? 0 : ShellPropertyIndex(property);
         // SAFE 20.1 names a new object by the lowest free number (its own saves 02 and 03: joints 54 to 58, area 2).
         name ??= IsSafe20 ? FirstFreeNumber(shells, SName) : NextNumber(shells, SName);
         Unique(shells, SName, name, "area");
-        var template = shells.LastOrDefault(s => Is(s, "Shell", ShellFormat) && s.Items![SKind].Number == FloorKind && s.Items[SProperty].Number == propertyIndex && s.Items[SNumPoints].Number == 4)
+        var template = (noSection ? NoSectionFloorTemplate(shells) : null)
+            ?? shells.LastOrDefault(s => Is(s, "Shell", ShellFormat) && s.Items![SKind].Number == FloorKind && s.Items[SProperty].Number == propertyIndex && s.Items[SNumPoints].Number == 4)
             ?? LikeFloor(shells, propertyIndex) ?? LikeFloor(ShapesList(ObjectsSection, ShellList), propertyIndex)
             ?? throw NoTemplate($"a four-joint floor of {property}");
 
-        var bays = FloorBays();
+        var bays = noSection ? NullAreaBays() : FloorBays();
         var planPoints = corners.Select(c => c.Items![JNumber].Number).ToArray();
-        var restoredBay = RestoreDroppedFloorBay(bays, shells, planPoints);
+        var restoredBay = noSection ? null : RestoreDroppedFloorBay(bays, shells, planPoints);
         if (restoredBay is null && bays.Any(b => b.Items![5].Items!.Select(v => v.Number).ToHashSet().SetEquals(planPoints)))
             throw Refused("an area over a floor bay that exists already (a second level of the same panel)");
         Value bay;
         if (restoredBay is { } kept) bay = bays[kept - 1];
         else
         {
-            var bayTemplate = bays.LastOrDefault(b => Is(b, "AreaBay", 1) && b.Items![4].Number == 4)
+            var bayTemplate = bays.LastOrDefault(b => Is(b, "AreaBay", 1) && b.Items![4].Number == 4) ?? (noSection ? FloorBays().LastOrDefault(b => Is(b, "AreaBay", 1) && b.Items![4].Number == 4) : null)
                 ?? ShapesList(BaysSection, IsSafe20 ? Safe20FloorBayList : FloorBayList).LastOrDefault(b => Is(b, "AreaBay", 1) && b.Items![4].Number == 4) ?? throw NoTemplate("a four-point floor bay");
             bay = Fresh(bayTemplate);
-            SetText(bay.Items![1], BayLabel(bays, "F"));
+            SetText(bay.Items![1], BayLabel(bays, noSection ? "A" : "F"));
             bay.Items[4].Number = jointNames.Count;
             foreach (var k in new[] { 5, 6 }) PerCorner(bay.Items[k], jointNames.Count);
             SetInts(bay.Items[5], planPoints);
@@ -857,6 +859,7 @@ public sealed partial class EdbEdits
         SetDouble(f[SPolar], Math.Abs(many ? FanPolar(pts) : shape.Polar));
         var wasSelected = bay.Field("Selected")!.Number;
         NewFloorDefaults(shell, bay, clockwise);
+        if (noSection) NoSectionFloor(shell, template);
         // A bay taken back keeps its own selection (R38: 0).
         if (restoredBay is not null) bay.Field("Selected")!.Number = wasSelected;
         if (many) f[57].Items = null; // none on the new floor of 12 corners (R38), as on a new floor of four
