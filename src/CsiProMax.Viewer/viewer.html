@@ -7970,8 +7970,12 @@ function hmDefineMenu() {
     ["Foundation Properties...", "m:sapFoundProps"], tab("Foundation Assemblies...", "Foundation Assemblies 1 - Definitions", "Foundation Assemblies 2 - Connection Points"), 0, ["Mass Source...", "m:mass"], 0, ["Coordinate Systems/Grids...", "m:grids"], 0,
     ["Joint Constraints...", "m:ex:constraints"], tab("Joint Patterns...", "Joint Pattern Definitions"), 0,
     ["Groups...", "m:st:group"], ["Section Cuts...", "m:st:cut"], dt("Generalized Displacements..."), 0, fns, 0, ["Load Patterns...", "m:patterns"], ["Load Cases...", "m:cases"], ["Load Combinations...", "m:combos"], 0,
-    ["Moving Loads", [["Lanes...", "m:ex:lanes"], ["Vehicles...", "m:ex:vehicles"], ["Vehicle Classes...", "m:ex:classes"], ["Moving Load Cases...", "m:ex:mcases"]]], ["Floor Vibration", [tab("Excitation Sets...", "Floor Vibration Excitation Sets")]], 0,
-    ["Named Property Sets", [tab("Frame Property Modifiers...", "Frame Property Modifier Definitions"), tab("Cable Property Modifiers...", "Cable Property Modifier Definitions")]],
+    // Moving Loads and Named Property Sets as SAP2000 26.3 Plus shows them (Define/Moving Loads/Moving Loads submenu.jpg and
+    // Define/Named Property Sets/Named Property Sets submenu.jpg, Ahmed's PC 2026-12-17): Paths, not Lanes, and "Vehicles
+    // Classes..." as SAP2000 spells it; its Named Property Sets are frame modifiers, area modifiers and frame releases.
+    // Greyed until their forms are built; SAP2000 26.3 has no Moving Load Cases item here (its moving cases are Load Cases).
+    ["Moving Loads", [["Paths...", "m:ex:lanes"], ["Vehicles...", "m:ex:vehicles"], ["Vehicles Classes...", "m:ex:classes"], ["Moving Load Case Results Saved...", "", "", true]]], ["Floor Vibration", [tab("Excitation Sets...", "Floor Vibration Excitation Sets")]], 0,
+    ["Named Property Sets", [tab("Frame Modifiers...", "Frame Property Modifier Definitions"), ["Area Modifiers...", "", "", true], tab("Frame Releases...", "Frame Release Definitions")]],
     ["Pushover Parameter Sets", [tab("ATC 40 Capacity Spectrum...", "Pushover Parameters - ATC40"), tab("FEMA 356 Coefficient Method...", "Pushover Parameters - FEMA356"), tab("ASCE 41-13 NSP...", "Pushover Parameters - ASCE 41-13 NSP"),
       tab("FEMA 440 Equivalent Linearization...", "Pushover Parameters - FEMA440 Equivalent Linearization"), tab("Force Displacement...", "Pushover Parameters - Force Displacement")]], ["Named Sets", [tab("Pushover Curves...", "Named Sets - Pushover")]]];
   if (program === "safe") return [["Materials...", "m:materials"],
