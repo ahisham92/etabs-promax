@@ -39,7 +39,7 @@ public static class ProgramModelOpen
         try
         {
             var file = CsiProMax.ProgramFiles.ProgramFile.Read(path);
-            CsiProMax.ProgramFiles.ProgramModel.Open(file);
+            var records = CsiProMax.ProgramFiles.ProgramModel.Open(file);
             if (file.Program.Equals("SAP2000", StringComparison.OrdinalIgnoreCase)) return ReadSdb(path, file, say);
             var model = CsiProMax.ProgramFiles.EdbModel.Read(file);
             // SAFE's file says its own version first (SAFE 23.01 over an analysis engine of 22.7.0); ETABS's text says its.
@@ -50,6 +50,11 @@ public static class ProgramModelOpen
             if (!int.TryParse(version.Split('.')[0], out var major) || major < 20) return null;
             if (program == CsiProgram.Safe) model.ProgramVersion = version;
             model.Target = program.Key;
+            // The cases the file sets not to run (Analyze > Set Load Cases to Run, field 58 of each case record), so the
+            // model the Engine works on says what the file says and a save writes no run flag nobody changed. Ahmed's SAFE
+            // 22.7 file 2 has Case-1 to Case-3 set not to run, and every save into it was refused for "load case Case-1:
+            // run" (SAFE every-command test on main, Ahmed 2026-12-17).
+            CsiProMax.ProgramFiles.EdbSave.TakeNotRun(model, records);
             model.OpenedFrom = new OpenedFromFile { Path = Path.GetFullPath(path), WrittenUtc = File.GetLastWriteTimeUtc(path), Stamp = ModelFile.Stamp(model) };
             say?.Invoke($"Read {Path.GetFileName(path)} itself, with no {program.Name} window");
             var saved = CsiProMax.ProgramFiles.EdbEdits.Writes(file.Program)
