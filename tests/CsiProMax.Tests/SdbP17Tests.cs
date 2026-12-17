@@ -15,7 +15,7 @@ static class SdbP17Tests
         if (File.Exists(Path.Combine(p17, "P17f", "P17f.sdb")))
             yield return ("sdb lanes: a moving load case taken off P17c, P17e or P17f and added again by SdbEdits.AddMovingCase is SAP2000's model data byte for byte (CPM_SAP_P17)", () => MovingCaseAdded(p17));
         if (File.Exists(Path.Combine(p17, "P17e", "P17e.sdb")) && File.Exists(Path.Combine(p17, "P17c", "P17c.sdb")))
-            yield return ("sdb lanes: a third lane and moving case CPM-MV3 added to P17c are P17e's model data byte for byte, and a fourth lane is refused (CPM_SAP_P17)", () => ThirdLane(p17));
+            yield return ("sdb lanes: a third lane and moving case CPM-MV3 added to P17c are P17e's model data byte for byte (CPM_SAP_P17)", () => ThirdLane(p17));
         if (Environment.GetEnvironmentVariable("CPM_SAP_P16") is { Length: > 0 } p16 && File.Exists(Path.Combine(p16, "P16b", "P16b.sdb")))
             yield return ("sdb lanes: two lanes and vehicle class CPM-CLASS added to P16b are P17a's lanes, lane factors and classes byte for byte (CPM_SAP_P17, CPM_SAP_P16)", () => LanesAndClass(p16, p17));
     }
@@ -115,7 +115,7 @@ static class SdbP17Tests
     /// <summary>P17e is P17c with lane CPM-LANE3 on frame 215 (width 3, offset 0) and moving case CPM-MV3 (CPM-CLASS x 1.5
     /// on the three lanes, 2 to 3 loaded) added (its log.txt): the third lane is Red, number 3, and gives every case but a
     /// moving one a lane factor (0, 2, 1.0), moving case CPM-MOVE (0, 1, 1.0). The writer must give P17e back byte for
-    /// byte (CPM-MV3's GUID set to SAP2000's); a fourth lane was in no save and is refused.</summary>
+    /// byte (CPM-MV3's GUID set to SAP2000's). Lanes 4 to 6: SdbP23Tests.</summary>
     static void ThirdLane(string p17)
     {
         var sapFile = ProgramFile.Read(Path.Combine(p17, "P17e", "P17e.sdb"));
@@ -142,8 +142,6 @@ static class SdbP17Tests
         if (my.Count != theirs.Count) throw new Exception($"{my.Count} parts, P17e {theirs.Count}");
         var differ = my.Select((v, i) => (v, i)).Where(q => q.v.Name is not ("Windows" or "SaveLog") && !Bytes(q.v).AsSpan().SequenceEqual(Bytes(theirs[q.i]))).Select(q => q.v.Name ?? q.i.ToString()).ToList();
         if (differ.Count > 0) throw new Exception("P17c with CPM-LANE3 and CPM-MV3 added differs from P17e in " + string.Join(", ", differ));
-        try { e.AddLane("CPM-LANE4", ["216"], 0, 3); throw new Exception("a fourth lane was not refused"); }
-        catch (Exception x) when (x.Message.Contains("lane number 4")) { }
     }
 
     static void LaneDelete(string p17)
