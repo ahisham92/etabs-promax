@@ -2823,7 +2823,7 @@ public sealed partial class SdbEdits
     /// <summary>A section cut by a group: its result type (1 Analysis, 2 Wall, 3 Spandrel, 4 Slab design), the wall design
     /// angle, a user location and the analysis cut's rotation about Z (A), Y (B) or X (C), in degrees.</summary>
     public sealed record SdbCut(string Name, string Group, int Type = 1, double DesignAngle = 0, bool DefaultLoc = true,
-        double X = 0, double Y = 0, double Z = 0, double A = 0, double B = 0, double C = 0);
+        double X = 0, double Y = 0, double Z = 0, double A = 0, double B = 0, double C = 0, IReadOnlyList<double[]>? Quad = null);
 
     /// <summary>Adds a section cut by a group as the Section Cuts 1 - General import saves it (P15f, pile P01, 2026-12-15:
     /// cuts SC4-SC21). The 88-byte block: byte 2 0 (by group), bytes 6-9 the group's place, 10-13 the result type
@@ -2844,9 +2844,15 @@ public sealed partial class SdbEdits
         if (g < 0) throw new InvalidDataException($"The model has no group {group}.");
         var list = List("SectionCuts", create: true);
         if (list.Any(c => c.Field("Name")?.Text.Equals(name, StringComparison.OrdinalIgnoreCase) == true)) throw new InvalidDataException($"The model already has a section cut {name}.");
+        // A cut by a quadrilateral, as SAP2000 26.3 saved CPM-SC13 (P15f, 2026-12-15): byte 2 1, the group's place still at
+        // 6-9, NumQuads 1, one SECTIONCUTQUADARRAY of its four corners' X, Y and Z, the default location and unit axes.
+        // Only that was in the save: one quadrilateral, analysis results at the default place, not turned.
+        if (cut.Quad is { } quad && (quad.Count != 4 || quad.Any(p => p.Length != 3) || cut is not { Type: 1, DefaultLoc: true, A: 0, B: 0, C: 0 }))
+            throw Refused($"section cut {name} by quadrilaterals other than one of four corners for analysis results at the default place; P15f showed that only");
         var c = Blank("SECTIONCUTARRAY", 1);
         SetText(c.Field("Name")!, name);
         var block = (byte[])CutByGroup.Clone();
+        if (cut.Quad is not null) { block[2] = 1; BinaryPrimitives.WriteInt32LittleEndian(block.AsSpan(26), 1); }
         BinaryPrimitives.WriteInt32LittleEndian(block.AsSpan(6), g + 1);
         BinaryPrimitives.WriteInt32LittleEndian(block.AsSpan(10), cut.Type);
         BinaryPrimitives.WriteDoubleLittleEndian(block.AsSpan(18), cut.DesignAngle);
@@ -2860,7 +2866,16 @@ public sealed partial class SdbEdits
             vec.Items![1].Number = 1;
             c.Items![c.Items.FindIndex(x => x.Name == v)] = new Value { Kind = Kind.Record, Name = v, Class = vec.Class, Format = vec.Format, Items = vec.Items };
         }
-        SetBytes(c.Items![^1], 0, cut is { Type: 1, DefaultLoc: true, X: 0, Y: 0, Z: 0, A: 0, B: 0, C: 0 } ? CutTail : CutAxes(cut));
+        if (cut.Quad is { } corners)
+        {
+            var q = Blank("SECTIONCUTQUADARRAY", 1);
+            for (var k = 0; k < 3; k++) SetDoubles(q.Field(new[] { "X", "Y", "Z" }[k])!, corners.Select(p => p[k]).ToList());
+            var quads = c.Field("Quads")!;
+            quads.Items = [q];
+            quads.Rows = 1;
+            quads.Columns = 1;
+        }
+        SetBytes(c.Items![^1], 0, cut.Quad is not null ? CutTailWindow : cut is { Type: 1, DefaultLoc: true, X: 0, Y: 0, Z: 0, A: 0, B: 0, C: 0 } ? CutTail : CutAxes(cut));
         list.Add(c);
         Recount("SectionCuts");
     }

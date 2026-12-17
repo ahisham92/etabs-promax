@@ -51,8 +51,12 @@ public static partial class S2kReader
             if (S(r, "DefinedBy").StartsWith("Quad", StringComparison.OrdinalIgnoreCase))
             {
                 values["DefinedBy"] = "Quadrilateral";
-                values["Quads"] = string.Join("|", quads.Where(q => S(q, "SectionCut") == name).GroupBy(q => S(q, "QuadNum"))
-                    .Select(g => string.Join(";", g.OrderBy(q => D(q, "PointNum", 0)).Select(q => $"{S(q, "X", "0")},{S(q, "Y", "0")},{S(q, "Z", "0")}"))));
+                // Four rows a quadrilateral, in order, as SAP2000 26.3 exports them (P15f); an older file's QuadNum/PointNum still group them.
+                var mine = quads.Where(q => S(q, "SectionCut") == name).ToList();
+                var byQuad = mine.Any(q => S(q, "QuadNum").Length > 0)
+                    ? mine.GroupBy(q => S(q, "QuadNum")).Select(g => g.OrderBy(q => D(q, "PointNum", 0)).ToList())
+                    : mine.Chunk(4).Select(g => g.ToList());
+                values["Quads"] = string.Join("|", byQuad.Select(g => string.Join(";", g.Select(q => $"{S(q, "X", "0")},{S(q, "Y", "0")},{S(q, "Z", "0")}"))));
             }
             if (S(r, "AdvanceAxes").Equals("Yes", StringComparison.OrdinalIgnoreCase)) values["AdvanceAxes"] = "Yes";
             foreach (var k in new[] { "DesignType", "DesignAngle", "ElemSide" }) if (S(r, k).Length > 0) values[k] = S(r, k);
