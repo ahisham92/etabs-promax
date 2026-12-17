@@ -63,9 +63,14 @@ public static class EtabsFormRoundTrip
     /// <summary>In the Modeler's part, before the .e2k is written: each form's values set as the form sets them.</summary>
     public static void Define(FieldContext ctx, OfflineEtabs modeler)
     {
+        var target = modeler.Model.Target;
+        // On a SAFE model only what SAFE has: the auto lateral and notional patterns, the function and the response spectrum
+        // case are left out with their tables (Ahmed 2026-12-17: hide what SAFE has not; the SAFE every-command test).
+        var safeForms = Forms("", "").Where(f => Tools.ToolPrograms.SafeTableRefusal(target, f.Table) is null).Select(f => f.Name).ToHashSet(StringComparer.Ordinal);
         foreach (var (tool, json) in Made)
         {
             var name = JsonNode.Parse(json)!["name"]!.GetValue<string>();
+            if (target == CsiProMax.Model.ProgramOptions.Safe && !safeForms.Contains(name)) continue;
             if (tool == "add_load_pattern" && modeler.LoadPatterns().Any(p => p.Name == name)) continue;
             if (tool == "define_load_case" && modeler.Model.LoadCases.Exists(c => c.Name == name)) continue;
             ctx.Tool(tool, json, null, $"ETABS forms: {name} made for the form round trip"); // ETABS itself
@@ -73,6 +78,7 @@ public static class EtabsFormRoundTrip
         var (top, bottom) = Stories(modeler);
         foreach (var (form, table, name, rows) in Forms(top, bottom))
         {
+            if (Tools.ToolPrograms.SafeTableRefusal(target, table) is not null) continue;
             var json = new JsonObject { ["table"] = table, ["name"] = name, ["rows"] = new JsonArray(rows.Select(r => (JsonNode)new JsonObject(r.Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)kv.Value)))).ToArray()) };
             ctx.Tool("define_table_rows", json.ToJsonString(), a => FieldContext.Expect(Int(a["rows"]) == rows.Length,
                 $"{table}: {name} holds {a["rows"]} rows, the form set {rows.Length}"), $"ETABS form {form}: {table} set as the form sets it"); // ETABS itself

@@ -322,6 +322,8 @@ public static class CaseTools
                 loads.Add(new CaseLoad(accel.Length > 0 ? "accel" : "pattern", accel.Length > 0 ? accel.ToUpperInvariant() : pattern, l.Number("factor", 1),
                     l.Text("function") is { Length: > 0 } fn ? fn : null, l.Number("angle", 0), l.Number("arrival", 0)));
             }
+        // SAFE's Define > Load Cases has no response spectrum, time history or buckling case (Ahmed 2026-12-17).
+        if (ToolPrograms.SafeCaseRefusal(link.Model.Target, a.Need("type")) is { } noSafe) throw new ToolInputException(noSafe);
         var c = new CaseDef(a.Need("name").Trim(), a.Need("type"), loads)
         {
             InitialCase = a.Text("initial_case") is { Length: > 0 } i ? i : null,

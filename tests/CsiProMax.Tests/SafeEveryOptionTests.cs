@@ -85,7 +85,7 @@ static class SafeEveryOptionTests
         ("define_group delete", "define_group", """define_group|{"name":"CPM-G4"};;SAVE;;define_group|{"name":"CPM-G4","delete":true}"""),
         ("define_diaphragm", "define_diaphragm", """define_diaphragm|{"name":"CPM-D1","semi_rigid":false}"""),
         ("define_section_cut", "define_section_cut", """define_group|{"name":"CPM-SCG"};;assign_group_data|{"group":"CPM-SCG","objects":["{FLOOR}"]};;SAVE;;define_section_cut|{"name":"CPM-SC1","group":"CPM-SCG"}"""),
-        ("define_function spectrum", "define_function", """define_function|{"name":"CPM-RS","kind":"spectrum","points":[[0,0.5],[1,1]]}"""),
+        // No define_function case: SAFE has no functions, so the command is hidden on a SAFE model (ToolPrograms, Ahmed 2026-12-17).
         ("define_link", "define_link", """define_link|{"name":"CPM-L1","type":"Linear","dofs":{"U1":{"stiffness":{K}}}}"""),
         ("define_mass_source", "define_mass_source", """define_mass_source|{"name":"CPM-MS1","elements":true,"added_mass":true}"""),
         ("define_work_plane", "define_work_plane", """define_work_plane|{"name":"CPM-WP1","points":[[{X0},{Y0},0],[{X1},{Y0},0],[{X0},{Y1},0]]}"""),
