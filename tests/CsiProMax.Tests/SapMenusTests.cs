@@ -98,23 +98,32 @@ static class SapMenusTests
                     Check(cab.Name is not null, "the cable was not read back");
                     Check(cab.Points.All(q => Math.Abs(q[1] - (pt.Y + 0.25)) < 1e-6), "the cable is not 0.25 off the clicked line");
                 }));
-            // GAP found 2026-12-17: the .SDB save says "Saved" but leaves a new tendon's local axes row out (the file read
-            // back has no Tendon Local Axes row), so this fails until the writer writes it or refuses it by name.
-            yield return ($"sap menus: Draw Tendon with Local Axis Rotation 30 is saved into {name} and read back", () =>
-                Saved(model, m =>
+            // A new tendon's Local Axis Rotation: no SAP2000 26.3 save shows its record, so the .SDB save refuses it by name
+            // (it said Saved and left the row out until the cloud .SDB run of 2026-12-17; capture asked in
+            // pc-captures/tonight/sap-file-edit-view-needs.md). Once a save shows it, this becomes a written-and-read-back check.
+            yield return ($"sap menus: Draw Tendon with Local Axis Rotation 30 on {name} is refused by name, not saved without it", () =>
+            {
+                var work = Path.Combine(Path.GetTempPath(), "cpm-menus-" + Guid.NewGuid().ToString("N")[..8] + ".sdb");
+                File.Copy(model, work);
+                try
                 {
+                    var engine = new OfflineEtabs((ProgramModelOpen.ReadItself(work) ?? throw new Exception("not read by CSI ProMax itself")).Model);
+                    var m = engine.Model;
                     var pt = m.Points[0];
                     var z = m.Stories[^1].Elevation;
                     var mat = m.Materials.FirstOrDefault(q => q.Type.Equals("Tendon", StringComparison.OrdinalIgnoreCase))?.Name ?? m.Materials[0].Name;
-                    return [("define_tendon_section", $$"""{"name":"MNU TENDON","material":"{{mat}}","strand_area":0.0001}"""),
+                    foreach (var (tool, args) in new[] { ("define_tendon_section", $$"""{"name":"MNU TENDON","material":"{{mat}}","strand_area":0.0001}"""),
                         ("draw_sap_object", $$"""{"kind":"tendon","name":"MNU TEN","property":"MNU TENDON","points":[{{P(pt.X, pt.Y, z)}},{{P(pt.X + 3, pt.Y, z)}}]}"""),
-                        ("assign_sap_object_data", """{"kind":"tendon","objects":["MNU TEN"],"tables":{"Tendon Local Axes Assignments 1 - Typical":[{"Angle":"30","AdvanceAxes":"No"}]}}""")];
-                },
-                (before, back) =>
-                {
-                    var rows = SapOtherObjects.Rows(back, "tendon", "MNU TEN", "Tendon Local Axes Assignments 1 - Typical");
-                    Check(rows.Count == 1 && double.Parse(rows[0].GetValueOrDefault("Angle") ?? "0", CultureInfo.InvariantCulture) == 30, "the tendon's rotation was not read back: " + string.Join("; ", SapOtherObjects.RowsOf(back, "tendon", "MNU TEN").Select(t => t.Key + " " + string.Join(",", t.Value.SelectMany(r => r.Select(kv => kv.Key + "=" + kv.Value))))));
-                }));
+                        ("assign_sap_object_data", """{"kind":"tendon","objects":["MNU TEN"],"tables":{"Tendon Local Axes Assignments 1 - Typical":[{"Angle":"30","AdvanceAxes":"No"}]}}""") })
+                    {
+                        var r = new CsiProMax.Tools.ModelTool(CsiProMax.Assistant.Tools.HandModel.Tools[tool]).Execute(new CsiProMax.ETABS.EtabsApp(engine), new CsiProMax.Tools.ToolArgs(JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(args)!));
+                        if (r.IsError) throw new Exception($"{tool} failed: " + r.Text[..Math.Min(300, r.Text.Length)]);
+                    }
+                    var said = CsiProMax.ProgramFiles.SdbSave.Save(work, m, work);
+                    Check(!said.Written && said.Refused.Any(x => x.Contains("TENDON LOCAL AXES ASSIGNMENTS 1 - TYPICAL", StringComparison.Ordinal)), "not refused by name: " + string.Join("; ", said.Edits.Concat(said.Refused)));
+                }
+                finally { File.Delete(work); }
+            });
         }
     }
 
