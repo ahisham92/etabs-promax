@@ -87,6 +87,12 @@ public static class ModelerCheck
         "eng:import": engineImportCheck,
         // SAP2000 26.3 shows no form for Draw Developed Elevation Definition... and defines nothing (part 3 C, Ahmed's PC
         // 2026-12-04); the Engine says so instead of opening a form.
+        // SAP2000's Edit items whose forms are not pictured yet (Edit menu.jpg, 2026-12-17): no form, said by name.
+        ...Object.fromEntries((typeof sapEditNotYet === "object" ? Object.keys(sapEditNotYet) : []).map(k => ["m:sapE:" + k, async it => {
+          const before = dialogsOpen(); await act(it.act); await wait(400);
+          const said = document.getElementById("hint").textContent;
+          return dialogsOpen() === before && said.includes(it.label) && /not pictured yet/.test(said) ? {ok: "no form yet, said by name: " + said.slice(0, 120)} : {fail: "a form opened, or the Engine did not say why there is none: " + said};
+        }])),
         "m:sapDevel": async () => {
           const before = dialogsOpen(); await act("m:sapDevel"); await wait(500);
           const said = document.getElementById("hint").textContent;

@@ -324,7 +324,7 @@ static class SapTemplateTests
                 "Edit Points", "Edit Lines", "Edit Areas", "Edit Solids", "Select Duplicates", "Merge Duplicates...", "Change Labels...",
                 "Divide Frames...", "Join Frames", "Trim/Extend Frames...", "Edit Curved Frame Geometry...", "Edit Cable Geometry...", "Edit Tendon Profile..." })
                 Check(menu.Contains("[\"" + w + "\"", StringComparison.Ordinal), "SAP2000's Edit menu lacks " + w);
-            Check(menu.IndexOf("[\"Replicate...\"", StringComparison.Ordinal) < menu.IndexOf("[\"Extrude\"", StringComparison.Ordinal) && menu.IndexOf("[\"Extrude\"", StringComparison.Ordinal) < menu.IndexOf("[\"Move...\"", StringComparison.Ordinal)
+            Check(menu.IndexOf("[\"Replicate...\"", StringComparison.Ordinal) < menu.IndexOf("[\"Extrude\", ext", StringComparison.Ordinal) && menu.IndexOf("[\"Extrude\", ext", StringComparison.Ordinal) < menu.IndexOf("[\"Move...\"", StringComparison.Ordinal)
                 && menu.IndexOf("[\"Select Duplicates\"", StringComparison.Ordinal) < menu.IndexOf("[\"Change Labels...\"", StringComparison.Ordinal), "the Edit menu is not in SAP2000's order");
             foreach (var w in new[] { "if (program === \"sap2000\") m.Edit = sapEditMenu(m.Edit);", "[\"Interactive Database Editing...\", \"m:ete:idb\", \"Ctrl+E\"]", "[\"Move...\", \"m:sapE:move\", \"Ctrl+M\", !any]", "[\"Replicate...\", \"m:sapE:replicate\", \"Ctrl+R\", !any]",
                 // Replicate: three tabs, SAP2000's boxes and defaults, the options form's tabs and boxes.
