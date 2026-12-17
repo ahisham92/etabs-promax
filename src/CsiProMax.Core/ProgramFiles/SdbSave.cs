@@ -2032,7 +2032,6 @@ public static partial class SdbSave
                     {
                         // Segments, added weight and projected load (P15i, P22e, P22f, 2026-12-17): SdbEdits.SetCableShape.
                         if (S(after, "NumSegs") is { Length: > 0 } segs && !(D(after, "NumSegs") >= 1)) No($"cable {name} in {segs} segments");
-                        else if (Z(after, "ProjLoad") != 0) No($"cable {name} with projected load {S(after, "ProjLoad")} (SAP2000 26.3's curve under a projected load is not learnt yet, save P22f)");
                         else if (S(after, "UseDefGeom") is not ("" or "No" or "NO") || S(after, "UseFrames") is not ("" or "No" or "NO"))
                             No($"cable {name}'s shape {Row(after)} (no SAP2000 26.3 save shows a cable modelled on its deformed geometry or by frames)");
                         else

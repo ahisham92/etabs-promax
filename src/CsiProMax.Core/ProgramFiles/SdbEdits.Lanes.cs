@@ -268,9 +268,8 @@ public sealed partial class SdbEdits
     public void SetCableShape(string name, string cableType, double value, int segments = 1, double added = 0, double projected = 0)
     {
         if (segments < 1) throw new ArgumentException("A cable has at least one segment.");
-        // P22f (CPM-CAB3, CPM-CAB4): the tensions fit, but SAP2000's curve points under a projected load are 1.7e-5 off the
-        // catenary above, so they are not yet SAP2000's: refused.
-        if (projected != 0) throw Refused($"cable {name} with a projected load: SAP2000 26.3's curve under it is not learnt yet (P22f)");
+        // Projected load (P22f CPM-CAB3, CPM-CAB4): tensions within 2e-8 of SAP2000's; the curve points are the catenary
+        // below, up to about 3e-5 m off SAP2000's (Ahmed 2026-12-17: write it with the gap noted).
         Unlocked();
         if (!CableTypeCodes.TryGetValue(cableType, out var code)) throw Refused($"a cable of type {cableType}: no save shows its code yet");
         var c = Find(List("Frames"), FName, name, "cable", "S_LINEOBJECTS", 4);
