@@ -173,6 +173,19 @@ public static partial class EdbSave
                     if (planned.LineAssigns.Where(x => x.Label == n.Label).Select(x => x.Story).OrderBy(x => x).SequenceEqual(before.LineAssigns.Where(x => x.Label == o.Label).Select(x => x.Story).OrderBy(x => x)) is false) continue;
                     pointMoves.Add((gone, come, at.X, at.Y, o.Label, n.Label));
                 }
+            // A beam's end moved to a new plan point under its own label (align_joints, reshape_object's beam end: the SAFE
+            // every-option rerun on Ehab's SAFE 20.1 RC-PN, 7 refusals, Ahmed 2026-12-17): the same plan point move SAFE 20.1
+            // saved (safe20-edits5/01: the point record renamed and put at its new place, its joints and the beam's curve,
+            // length and axes with it), with the beam's label kept as the Engine has it instead of SAFE's next one.
+            foreach (var n in planned.Lines.Where(l => l.Kind == LineKind.Beam && l.StoriesBelowI == 0))
+            {
+                if (before.Line(n.Label) is not { Kind: LineKind.Beam, StoriesBelowI: 0 } o || (o.PointI == n.PointI) == (o.PointJ == n.PointJ)) continue;
+                var (gone, come) = o.PointI == n.PointI ? (o.PointJ, n.PointJ) : (o.PointI, n.PointI);
+                if (before.Point(come) is not null || pointMoves.Any(m => m.From == gone || m.To == come)) continue;
+                if (usedWas.GetValueOrDefault(gone) != 1 || usedNow.GetValueOrDefault(come) != 1 || planned.Point(come) is not { } at) continue;
+                if (!planned.LineAssigns.Where(x => x.Label == n.Label).Select(x => x.Story).OrderBy(x => x).SequenceEqual(before.LineAssigns.Where(x => x.Label == o.Label).Select(x => x.Story).OrderBy(x => x))) continue;
+                pointMoves.Add((gone, come, at.X, at.Y, o.Label, n.Label));
+            }
             // A column's top moved in plan (safe20-edits4/12, rerun for Ehab's friend 2026-12-06): SAFE puts the top joint on a
             // new plan point and makes the column a brace from the old point to the new one, under the next brace label.
             // The Engine sees the column deleted and a brace drawn: the file's model is read as after the move.
@@ -196,7 +209,7 @@ public static partial class EdbSave
                         m => $"{m.Groups[1].Value}\"{to}\"  {E2kText.Number(x)}  {E2kText.Number(y)}" + (was.Below != 0 ? $"  {E2kText.Number(was.Below)}" : ""), System.Text.RegularExpressions.RegexOptions.Multiline);
                     movedText = movedText.Replace(E2kText.Quote(from), E2kText.Quote(to)).Replace(E2kText.Quote(beam), E2kText.Quote(newBeam));
                     foreach (var key in names.Joints.Keys.Where(k => k.Point == from).ToList()) { names.Joints[(to, key.Story)] = names.Joints[key]; names.Joints.Remove(key); }
-                    foreach (var key in names.Frames.Keys.Where(k => k.Label == beam).ToList()) { names.Frames[(newBeam, key.Story)] = names.Frames[key]; names.Frames.Remove(key); }
+                    foreach (var key in names.Frames.Keys.Where(k => k.Label == beam && beam != newBeam).ToList()) { names.Frames[(newBeam, key.Story)] = names.Frames[key]; names.Frames.Remove(key); }
                 }
                 foreach (var (col, brace, from, to, x, y, story, _) in columnMoves)
                 {
@@ -349,8 +362,9 @@ public static partial class EdbSave
         }
         foreach (var (from, to, x, y, beam, newBeam) in Enumerable.Reverse(pointMoves))
         {
-            var what = $"move point {from} to {N(x)} {N(y)} as {to}, beam {beam} relabelled {newBeam}";
-            Action<EdbEdits> move = e => { e.Safe20MovePoint(from, to, x, y); e.RenameLabels(new Dictionary<string, string> { [beam] = newBeam }, new Dictionary<string, string>()); };
+            var what = beam == newBeam ? $"move point {from} to {N(x)} {N(y)} as {to}, beam {beam} keeps its label" : $"move point {from} to {N(x)} {N(y)} as {to}, beam {beam} relabelled {newBeam}";
+            Action<EdbEdits> move = beam == newBeam ? e => e.Safe20MovePoint(from, to, x, y)
+                : e => { e.Safe20MovePoint(from, to, x, y); e.RenameLabels(new Dictionary<string, string> { [beam] = newBeam }, new Dictionary<string, string>()); };
             plan.Insert(0, (what, move));
             edits.Insert(0, what);
         }
@@ -894,6 +908,9 @@ public static partial class EdbSave
         // of a lone joint put in (the derived "joint x at story" step above), its record and plan point out of their lists
         // (every-option rerun on SAFE 20.1's RC-PN, Ahmed 2026-12-17).
         + @"|^joint .+ at .+: taken out \(nothing stands on it\)$"
+        // A beam's end moved under its own label: SAFE 20.1's own point move (safe20-edits5/01) without its relabel
+        // (align_joints, reshape_object's beam end on SAFE 20.1's RC-PN, Ahmed 2026-12-17).
+        + @"|^move point .+, beam .+ keeps its label$"
         + @"|^delete grid line |^rename grid system |^grid system .+: bubble size |^story .+: colour "
         // A label a deleted bay freed, taken by the new bay drawn in the same save (move_objects dz: the beam deleted at its
         // story and drawn again lower under its label): the new bay's label field put back from its stand-in, the same bay

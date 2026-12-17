@@ -66,6 +66,8 @@ static class Safe20FdbTests
             // A label a deleted bay freed taken again by a beam moved down (move_objects dz, Ahmed 2026-12-17).
             Check(EdbSave.Safe20Derived("labels B1 taken again after their deletes") && EdbSave.Safe20Derived("new objects take the labels B1 their deleted bays freed"),
                 "a freed label taken again is refused on SAFE 20.1");
+            // A beam's end moved to a new plan point under its own label (align_joints, reshape_object, Ahmed 2026-12-17).
+            Check(EdbSave.Safe20Derived("move point 102 to 346 0.5 as 103, beam B1 keeps its label"), "a beam end moved under its label is refused on SAFE 20.1");
             // SAFE 23's list is as PR 619 left it.
             Check(EdbSave.SafeWrites("add point spring PS1") && EdbSave.SafeWrites("add area spring AS1"), "SAFE 23's proven steps changed");
         });
