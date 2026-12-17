@@ -7209,6 +7209,7 @@ async function hmRun(tool, args, quiet) {
     hm.lastError = ""; hm.defs = null; if (window.cpmPull) await window.cpmPull(); await hmDefs();
     etnChanged(tool, args);
     if (program === "etabs" && drawing() && /^add_/.test(tool)) await pobjAfter(((j.result || {}).names) || []);
+    if (program === "sap2000" && drawing() && /^add_/.test(tool)) await sapPobjAfter(((j.result || {}).names) || []);
     // A new length unit turns every coordinate into it (feet are 3.28 times the metres), so each window's camera is
     // turned with them and the view stays as it was. New Model frames the model and then sets its units: without
     // this its windows were left 3.28 times too close, and a change at Units... jumped the zoom the same way.
@@ -7244,6 +7245,7 @@ const hmU = () => { const u = (hm.defs && hm.defs.units) || {}; return {f: (u.fo
 
 // ---- menus ----
 function modelerMenus(m) {
+  etnStash.items = {}; // each build hands Engine Commands its items afresh, for the model's program only
   const s = hm.state || {}, any = sel.size > 0, fr = [...sel].some(id => (objOf(id) || {}).type === "f"), ar = [...sel].some(id => (objOf(id) || {}).type === "a");
   m.File = [["New Model...", "m:new", "Ctrl+N"], ["Open...", "m:open", "Ctrl+O"], 0, ["Save", "m:save", "Ctrl+S"], ["Save As...", "m:saveAs"], 0,
     ["Model for " + progLabel(program) + " (change)...", "m:program"], 0,
@@ -8889,8 +8891,10 @@ function etnDrawMenu() {
 // them; nothing of it is in the menu bar. Ctrl+Shift+E stays ETABS's File > Close. ----
 // Kept on the function itself, so a menu built before this line of the page has run still has somewhere to put them.
 function etnStash(menu, items) { (etnStash.items = etnStash.items || {})[menu] = items || []; return []; }
+// SAP2000's menus hand theirs over too (Draw, 2026-12-17): SAP2000 has no Engine Extras menu either.
+const ecOn = () => etnOn() || program === "sap2000";
 function etnCommands() {
-  if (!window.cpmLive || !etnOn()) return;
+  if (!window.cpmLive || !ecOn()) return;
   menus(); // the menu builders hand etnStash the items as they stand now (greyed, ticked)
   const rows = [], walk = (list, path) => { for (const it of list || []) { if (!it) continue; if (Array.isArray(it[1])) walk(it[1], path + it[0] + " > "); else if (it[1]) rows.push({label: path + it[0], act: it[1], off: !!it[3]}); } };
   for (const k of ["File", "Define", "Draw", "Analyze", "Design", "Detailing", "Options", "Tools"]) { const before = rows.length; walk(forProgram({x: (etnStash.items || {})[k] || []}).x, ""); rows.splice(before, 0, ...(rows.length > before ? [{group: k}] : [])); }
@@ -8904,7 +8908,7 @@ function etnCommands() {
 document.addEventListener("keydown", e => {
   const ctrl = e.ctrlKey || e.metaKey;
   if (!ctrl || !e.altKey || e.shiftKey || e.key.toLowerCase() !== "e" || (e.getModifierState && e.getModifierState("AltGraph")) || (e.target.closest && e.target.closest("input, textarea, select"))) return;
-  if (!window.cpmLive || !etnOn()) return;
+  if (!window.cpmLive || !ecOn()) return;
   e.preventDefault(); e.stopPropagation(); etnCommands();
 });
 // ---- SAP2000 26.3's Draw menu and its cables, tendons, links and solids (Ahmed 2026-12-04: "the modelling itself and
@@ -8925,20 +8929,25 @@ function sapDrawMenu() {
   // plan view (02a) and greyed in a developed view (04a). Its box (Properties of Object) has only Offset X and Offset Y,
   // and what it draws is neither shown nor written to the model's file (part 4 B, Ahmed's PC 2026-12-04: the .$2k before
   // and after are the same line for line), so the Engine keeps nothing and says so.
+  // SAP2000 26.3 in a 3-D view (Draw menu.jpg, field/reference-forms/sap2000/Draw, Ahmed's PC 2026-12-17) greys Quick
+  // Draw Braces, Quick Draw Secondary Beams, Draw Rectangular Area, Quick Draw Area and Draw Reference Point: they need
+  // a plan or elevation. The Engine's own items (columns, walls, circular areas, solids by corners, tendons in a slab,
+  // snap options) are in Engine Commands (Ctrl+Alt+E), as SAP2000 has no Engine Extras menu (Ahmed 2026-12-17).
   if (hm.sapFoundRev !== (hm.state || {}).rev) sapFoundProps();
+  const p = panes[active], in3d = !!p && p.mode === "3d";
+  etnStash("Draw", [["Draw Columns (click a point)", "d:column"], ["Draw Walls (click start and end)", "d:wall"], ["Quick Draw Walls (click a grid line)", "d:qwall"], ["Draw Circular Areas (centre, then edge)", "d:circ"], 0,
+    ["Draw Solid (8 corners)", "d:ssolid"], ["Tendons in a Slab...", "m:ex:tendons"], 0, ["Snap Options...", "m:snapOpts"]]);
   return [["Set Select Mode", "t:select", "Esc"], ["Set Reshape Element Mode", "d:reshape"], 0,
     ["Draw Special Joint", "d:joint"],
-    ["Draw Frame/Cable/Tendon", "d:beam"], ["Quick Draw Frame/Cable/Tendon", "d:qbeam"], ["Quick Draw Braces", "d:qbrace"], ["Quick Draw Secondary Beams", "d:qsec"], 0,
-    ["Draw Poly Area", "d:floor"], ["Draw Rectangular Area", "d:rect"], ["Quick Draw Area", "d:qfloor"], 0,
+    ["Draw Frame/Cable/Tendon", "d:beam"], ["Quick Draw Frame/Cable/Tendon", "d:qbeam"], ["Quick Draw Braces", "d:qbrace", "", in3d], ["Quick Draw Secondary Beams", "d:qsec", "", in3d], 0,
+    ["Draw Poly Area", "d:floor"], ["Draw Rectangular Area", "d:rect", "", in3d], ["Quick Draw Area", "d:qfloor", "", in3d], 0,
     ["Draw 1 Joint Link", "d:slink1"], ["Draw 2 Joint Link", "d:slink2"], ["Quick Draw Link", "d:sqlink"], 0,
     ["Draw Isolated Foundation", "d:sfoundI", "", !sapFoundHas("Isolated Footing")], ["Draw Strip Foundation", "d:sfoundS", "", !sapFoundHas("Combined Footing")], 0,
     ["Draw Section Cut...", "m:st:cut", "", !engine.res], 0,
-    ["Draw Developed Elevation Definition...", "m:sapDevel"], ["Draw Reference Point", "m:sapRefPoint"], ["Draw/Edit General Reference Line", "m:sapGrl"], 0,
+    ["Draw Developed Elevation Definition...", "m:sapDevel"], ["Draw Reference Point", "m:sapRefPoint", "", in3d], ["Draw/Edit General Reference Line", "m:sapGrl"], 0,
     // Snap to (picture 05a): SAP2000 shows no ticks here; its snap buttons show which are on.
     ["Snap to", sapSnapItems.map(([label, key]) => [label, "m:sapSnap:" + key])], 0,
-    ["New Labels...", "m:sapLabels"], 0,
-    ["Engine Extras", [["Draw Columns (click a point)", "d:column"], ["Draw Walls (click start and end)", "d:wall"], ["Quick Draw Walls (click a grid line)", "d:qwall"], ["Draw Circular Areas (centre, then edge)", "d:circ"], 0,
-      ["Draw Solid (8 corners)", "d:ssolid"], ["Tendons in a Slab...", "m:ex:tendons"], 0, ["Snap Options...", "m:snapOpts"]]]];
+    ["New Labels...", "m:sapLabels"]];
 }
 // Draw > Snap to, SAP2000 26.3's six items (picture 05a), each turning the Engine's snaps of that kind on or off;
 // SAP2000 starts with only Points and Grid Intersections on.
@@ -9009,7 +9018,7 @@ async function sapProps(kind, fresh) {
 function sapDrawPoint(p, x, y) {
   if (p.mode === "3d") { const s = snap3d(p, x, y); return s ? s.q.slice(0, 3) : null; }
   if (p.mode !== "plan") return null;
-  const s = snapAt(p, x, y), z = elevationOf(p.story);
+  const s = ctlPoint(snapAt(p, x, y)), z = elevationOf(p.story); // the Drawing Control Type's lock, as for frames
   return z === null || z === undefined ? null : [s.q[0], s.q[1], z];
 }
 function sapDrawHint() {
@@ -9049,7 +9058,15 @@ async function sapDrawClick(p, x, y) {
   hm.chain.push(q);
   if (hm.chain.length < sapDrawNeed[k]) { draw(); $("hint").textContent = hintText(); return; }
   const points = hm.chain; hm.chain = [];
-  const label = sapNextLabel(kind), j = await hmRun("draw_sap_object", {kind, points, property: prop, ...(label ? {name: label} : {})});
+  // A cable's or tendon's XY Plane Offset Normal (Properties of Object) moves it off the clicked line in plan.
+  const P = k === "scable" ? hm.sapPobj.cable : k === "stendon" ? hm.sapPobj.tendon : null, w = P && P.offN ? sapPobjNormal(points[0], points[1]) : null;
+  const drawn = w ? points.map(c => [c[0] + w[0] * P.offN, c[1] + w[1] * P.offN, c[2]]) : points;
+  const label = sapNextLabel(kind), j = await hmRun("draw_sap_object", {kind, points: drawn, property: prop, ...(label ? {name: label} : {})});
+  // A tendon's Local Axis Rotation, as Assign > Tendon > Local Axes keeps it.
+  if (j && j.ok && k === "stendon" && P.angle) {
+    const nm = ((j.result || {}).drawn) || label, t = nm ? await hmRun("assign_sap_object_data", {kind: "tendon", objects: [nm], tables: {"Tendon Local Axes Assignments 1 - Typical": [{Angle: String(P.angle), AdvanceAxes: "No"}]}}, true) : {ok: false, error: "the new tendon's name is not known"};
+    if (!t.ok) hmSay("Local Axis Rotation was not set on the new tendon: " + t.error, true);
+  }
   // A cable or tendon goes on from its J end, as SAP2000's Draw Frame/Cable/Tendon does, until Esc.
   if (j && j.ok && (k === "scable" || k === "stendon")) hm.chain = [points[1]];
   draw(); $("hint").textContent = hintText();
@@ -9400,21 +9417,54 @@ function sapGrlBox(box) {
   };
   pobjWire(box);
 }
-// SAP2000's Properties of Object box for Draw Frame/Cable/Tendon (Line Object Type, Section) and for links and solids (Property).
+// SAP2000's Properties of Object box for Draw Frame/Cable/Tendon and for links and solids (Property). The line rows are
+// SAP2000 26.3's for each Line Object Type (field/reference-forms/sap2000/Draw, Ahmed's PC 2026-12-17): Straight Frame =
+// Section, Moment Releases, Local Axis Rotation, XY Plane Offset Normal, Drawing Control Type; Cable = Section, XY Plane
+// Offset Normal, Drawing Control Type; Tendon = Section, Local Axis Rotation, XY Plane Offset Normal, Drawing Control Type.
+// Curved Frame is listed as SAP2000 lists it; the Engine draws no curved frame yet, so it stays greyed. What the rows set
+// goes on the objects drawn (sapPobjAfter; the cable and tendon offset moves their points before they are drawn).
+hm.sapPobj = {frame: {release: "Continuous", angle: 0, offN: 0}, cable: {offN: 0}, tendon: {angle: 0, offN: 0}};
+const sapPobjNum = v => { const x = parseFloat(v); return isFinite(x) ? x : 0; };
+const sapPobjShow = v => Number.isInteger(v) ? v + "." : String(v); // SAP2000 writes 0 as "0."
 async function sapObjBox(box) {
   const k = drawKind();
   if (k === "sgrl") return sapGrlBox(box);
   if (sapFoundKind[k]) return sapFoundBox(box);
   const line = k === "beam", type = line ? (hm.sapLine || "frame") : sapDrawKinds[k];
   const list = type === "frame" ? (await drawSection("beam")).list : await sapProps(type), now = type === "frame" ? hm.sec.beam : (hm.sapProp || {})[type];
+  const P = line ? hm.sapPobj[type] : null, L = esc(hmU().l);
+  const rel = `<span>Moment Releases</span><select id="pobjR">${opts(pobjReleases, (P || {}).release || "Continuous")}</select>`;
+  const ang = `<span>Local Axis Rotation</span><input id="pobjAN" type="number" step="any" value="${sapPobjShow((P || {}).angle || 0)}">`;
+  const off = `<span title="${L}">XY Plane Offset Normal</span><input id="pobjON" type="number" step="any" value="${sapPobjShow((P || {}).offN || 0)}">`;
+  const ctl = `<span>Drawing Control Type</span><select id="pobjDC">${opts(ctlList, drawCtl.k)}</select><span id="pobjCV" style="display:contents">${ctlRows()}</span>`;
+  const extra = !line ? "" : type === "frame" ? rel + ang + off + ctl : type === "cable" ? off + ctl : ang + off + ctl;
   box.hidden = false;
   box.innerHTML = `<div class="dt"><b>Properties of Object</b><button class="x" title="Close">&#10005;</button></div><div class="g2" style="padding:6px 8px">
     ${line ? `<span>Line Object Type</span><select id="pobjLT">${opts([["frame", "Straight Frame"], ["curved", "Curved Frame"], ["cable", "Cable"], ["tendon", "Tendon"]], type).replace('value="curved"', 'value="curved" disabled')}</select>` : `<span>Type</span><b style="font-weight:400">${{slink1: "1 Joint Link", slink2: "2 Joint Link", sqlink: "Quick Draw Link", ssolid: "Solid"}[k]}</b>`}
-    <span>${type === "frame" || type === "cable" || type === "tendon" ? "Section" : "Property"}</span><select id="pobjS">${list.length ? opts(list, list.includes(now) ? now : list[0]) : `<option value="">(define one first)</option>`}</select></div>
+    <span>${type === "frame" || type === "cable" || type === "tendon" ? "Section" : "Property"}</span><select id="pobjS">${list.length ? opts(list, list.includes(now) ? now : list[0]) : `<option value="">(define one first)</option>`}</select>${extra}</div>
     ${list.length ? "" : `<p class="kv" style="padding:0 8px 6px">No ${type === "frame" ? "frame section" : sapDrawWhat[type]} yet: ${type === "frame" ? "Define > Section Properties > Frame Sections" : sapDrawDefine[type]}.</p>`}`;
   if (q(box, "#pobjLT")) q(box, "#pobjLT").onchange = e => { hm.sapLine = e.target.value; hm.chain = []; e.target.blur(); sapObjBox(box); $("hint").textContent = hintText(); draw(); };
   q(box, "#pobjS").onchange = e => { if (type === "frame") hm.sec.beam = e.target.value; else (hm.sapProp = hm.sapProp || {})[type] = e.target.value; e.target.blur(); };
+  const on = (id, f) => { const e = q(box, "#" + id); if (e) e.onchange = ev => { f(ev.target.value); ev.target.blur(); }; };
+  if (P) { on("pobjR", v => P.release = v); on("pobjAN", v => P.angle = sapPobjNum(v)); on("pobjON", v => P.offN = sapPobjNum(v)); }
+  if (q(box, "#pobjDC")) q(box, "#pobjDC").onchange = e => { e.target.blur(); ctlPick(e.target.value, true); };
+  if (q(box, "#pobjCV")) ctlWire(q(box, "#pobjCV"));
   pobjWire(box);
+}
+// The plan normal of a line from a to b (its direction turned 90 degrees anticlockwise), as ETABS's Plan Offset Normal.
+function sapPobjNormal(a, b) { const dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy); return l ? [-dy / l, dx / l] : null; }
+// After Draw Frame/Cable/Tendon draws a straight frame: its Moment Releases, Local Axis Rotation and XY Plane Offset Normal.
+async function sapPobjAfter(names) {
+  if (drawKind() !== "beam" || (hm.sapLine || "frame") !== "frame" || !names.length) return;
+  const P = hm.sapPobj.frame, say = (j, what) => { if (j && !j.ok) hmSay(what + " was not set on the new frames: " + j.error, true); };
+  const a = {objects: names};
+  if (P.release === "Pinned") { a.release_i = ["M2", "M3"]; a.release_j = ["M2", "M3"]; }
+  if (P.angle) a.angle = P.angle;
+  if (Object.keys(a).length > 1) say(await hmRun("assign_frame_data", a, true), "Moment Releases or Local Axis Rotation");
+  if (P.offN) for (const n of names) {
+    const o = frames.find(f => f.name === n); if (!o) continue;
+    const w = sapPobjNormal(o.a, o.b); if (w) say(await hmRun("move_objects", {objects: [n], dx: w[0] * P.offN, dy: w[1] * P.offN}, true), "XY Plane Offset Normal");
+  }
 }
 // ---- ETABS 23.2's Detailing menu and its Bar Selection and Curtailment Rule forms, from the pictures in
 // field/reference-forms/etabs/Detailing (thread 'Make ETABS Detailing rule forms identical', 2026-11-28): the menu in
