@@ -912,9 +912,21 @@ public static partial class EdbSave
         // (align_joints, reshape_object's beam end on SAFE 20.1's RC-PN, Ahmed 2026-12-17).
         + @"|^move point .+, beam .+ keeps its label$"
         + @"|^delete grid line |^rename grid system |^grid system .+: bubble size |^story .+: colour "
+        // A label a deleted bay freed, taken by the new bay drawn in the same save (move_objects dz: the beam deleted at its
+        // story and drawn again lower under its label): the new bay's label field put back from its stand-in, the same bay
+        // label field the proven relabel step writes (EdbEdits.FreedLabels; every-option rerun on SAFE 20.1's RC-PN, Ahmed 2026-12-17).
+        + @"|^labels .+ taken again after their deletes$|^new objects take the labels .+ their deleted bays freed$"
         // A story's height and the base's elevation: joints, frames and areas move in the leading fields SAFE's frame (14)
         // and shell (28) records keep where ETABS's do (EdbEdits.cs, from the SAFE thread's fork, Ahmed 2026-12-17).
         + @"|^story [^:]+ height |^base .+ elevation "
+        // A slab property the file has, changed in place, and a deck, from the records SAFE 20.1's own RC-PN file holds
+        // (its .f2k: COL with m11-m12 modifiers 100, Plank1 with one-way load distribution, Wall1 a wall, Deck1 a filled
+        // deck) and the drop panel SAFE 20.1 itself saved (add drop slab property above): the same fields, set on another
+        // record of the same class (define_shell_type and define_deck on RC-PN, SAFE every-option test, Ahmed 2026-12-17).
+        + @"|^slab property .+ (slab type (Slab|Drop)|modelling type Shell(Thin|Thick)|one-way load distribution (on|off)|modifiers|material .+|made a wall \(Shell(Thin|Thick), [0-9.eE+-]+\))$|^wall property .+ (modifiers|material .+)$|^add deck property "
+        // A slab, wall or deck property's notes: field 2 of its record, named Notes in SAFE 20.1's as in ETABS 23.2's (request
+        // 17's U05), "" on every property of RC-PN (define_deck in the SAFE every-command test on RC-PN, Ahmed 2026-12-17).
+        + @"|^shell property .+: notes "
         // A point spring or section cut taken out of its list: the exact undoing of one put in (add point spring, add
         // section cut above), the last spring no joint uses or a cut of a proven shape (define_spring delete and
         // define_section_cut delete, every-option rerun on SAFE 20.1's RC-PN, Ahmed 2026-12-17).
@@ -925,7 +937,11 @@ public static partial class EdbSave
         // PREFERENCES - TOLERANCE MergeTol=0.1 next to MaxInclVertCol=1 and MaxInclHorzBmFlr=20 (fields 2 and 3), in the
         // file's own length unit (define_material_data and set_program_form, every-command test on SAFE 20.1's RC-PN,
         // Ahmed 2026-12-17).
-        + @"|^material .+: (modal damping |notes "")|^merge tolerance ",
+        + @"|^material .+: (modal damping |notes "")|^merge tolerance "
+        // A level beam reversed: its two joints swapped, axes 1 and 3 turned round and a bay of its plan points the other
+        // way, the records SAFE 20.1's own beams (02, its beam bay list) hold as ETABS's do (EdbEdits.ReverseFrame; reverse
+        // on SAFE 20.1's RC-PN, Ahmed 2026-12-17).
+        + @"|^reverse beam .+ at .+ \(joint ",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     static List<(string What, Action<EdbEdits> Step)> Plan(StructuralModel was, StructuralModel now, EdbModel.ObjectNames names, List<string> refused, List<string> edits, Dictionary<string, string> autos, Func<string, bool> outlined)
@@ -1570,7 +1586,11 @@ public static partial class EdbSave
                         e.NewPointName = was.Point(p.Name) is null ? p.Name : null;
                         j = e.AddJoint(p.X, p.Y, z, dz: p.Below);
                         e.NewPointName = null;
+                        // SAFE 20.1 copies a new base joint from a supported one (its column bottoms): a beam drawn on the base whose
+                        // joints the Engine leaves free has the support taken off, the proven "joint: free" step (move_objects dz
+                        // on SAFE 20.1's RC-PN, every-option rerun, Ahmed 2026-12-17).
                         if (!e.IsSafe20) EngineBaseRestraint(e, j, p.Name, story);
+                        else if (now.StoryIndex(story) == 0 && string.IsNullOrWhiteSpace(now.PointAssigns.Find(x => x.Point == p.Name && x.Story == story)?.Restraint)) e.RemoveRestraint(j);
                         return newJoints[(p.Name, story)] = j;
                     }
                     var (a1, a2) = (End(pi), End(pj));
@@ -2772,7 +2792,7 @@ public static partial class EdbSave
     static List<(string From, string To, string Story, string PointI, string PointJ)> Reverses(ProgramFile file, StructuralModel was, StructuralModel now, EdbModel.ObjectNames names, List<string> refused)
     {
         var found = new List<(string, string, string, string, string)>();
-        if (file.Program.StartsWith("SAFE", StringComparison.Ordinal)) return found;
+        if (file.Program.StartsWith("SAFE", StringComparison.Ordinal) && file.Version.Trim() != "19.16") return found;
         static bool Level(LineObject? l) => l is { Kind: LineKind.Beam, StoriesBelowI: 0 } && l.PointI != l.PointJ;
         foreach (var l in now.Lines.Where(Level))
         {
