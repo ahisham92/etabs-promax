@@ -95,6 +95,53 @@ public static class SafeTables
         list.AddRange(key is null ? clean.Take(1) : clean);
         if (list.Count == 0) m.DefinitionTables.Remove(full);
         if (m.DefinitionTables.Count == 0) m.DefinitionTables = null;
+        Define(m, Bare(full), name.Trim(), clean);
+    }
+
+    /// <summary>
+    /// A load pattern or combination set through SAFE's own form rows is also the model's pattern or combination, as
+    /// define_load_pattern and define_combination make them (a row the model can't take, such as a load it has no case of,
+    /// stays the form's row alone, as before): only rows went in before, so a save into SAFE's own .FDB
+    /// found nothing to write (SAFE 20.1 every-command test on Ehab's RC-PN, CPM-SF-LIVE and CPM-SF-COMB, 2026-12-17).
+    /// </summary>
+    static void Define(StructuralModel m, string table, string name, List<Dictionary<string, string>> rows)
+    {
+        if (rows.Count == 0 || name.Length == 0) return;
+        static string? Field(Dictionary<string, string> r, string f) => r.FirstOrDefault(kv => kv.Key.Equals(f, StringComparison.OrdinalIgnoreCase)).Value;
+        static double Number(string? v) => double.TryParse(v, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var d) ? d : 0;
+        if (table.Equals("Load Pattern Definitions", StringComparison.OrdinalIgnoreCase))
+        {
+            var row = rows[0];
+            // SAFE's own automatic patterns (Is Auto Load Yes, such as ~LLRF) are SAFE's to make.
+            if (string.Equals(Field(row, "Is Auto Load"), "Yes", StringComparison.OrdinalIgnoreCase)) return;
+            var type = Field(row, "Type") is { Length: > 0 } t ? t : "Dead";
+            var selfWeight = Number(Field(row, "Self Weight Multiplier"));
+            if (m.LoadCases.Exists(c => c.Name == name) && !m.LoadPatterns.Exists(p => p.Name == name) || m.Combos.Exists(c => c.Name == name)) return;
+            if (m.LoadPatterns.Find(p => p.Name == name) is { } pattern)
+            {
+                if (ModelEdit.LoadPatternTypes.FirstOrDefault(x => x.Equals(type, StringComparison.OrdinalIgnoreCase)) is not { } known) return;
+                pattern.Type = known;
+                if (Field(row, "Self Weight Multiplier") is { Length: > 0 }) pattern.SelfWeight = selfWeight;
+            }
+            else if (ModelEdit.LoadPatternTypes.Any(x => x.Equals(type, StringComparison.OrdinalIgnoreCase))) m.AddLoadPattern(name, type, selfWeight);
+            return;
+        }
+        if (!table.Equals("Load Combination Definitions", StringComparison.OrdinalIgnoreCase) || m.LoadCases.Exists(c => c.Name == name)) return;
+        var kind = rows.Select(r => Field(r, "Type")).FirstOrDefault(v => v is { Length: > 0 }) ?? "Linear Add";
+        var lines = new List<List<string>> { new() { "TYPE", E2k.E2kText.Quote(kind) } };
+        foreach (var r in rows)
+        {
+            if (Field(r, "Load Name") is not { Length: > 0 } load) continue;
+            if (load == name) throw new ArgumentException("A combination can't include itself.");
+            var isCase = m.LoadCases.Exists(c => c.Name == load);
+            // A load the model has no case or combination of stays the form's row alone, as before (the .f2k takes it).
+            if (!isCase && !m.Combos.Exists(c => c.Name == load)) return;
+            lines.Add([isCase ? "LOADCASE" : "LOADCOMBO", E2k.E2kText.Quote(load), "SF", E2k.E2kText.Number(Number(Field(r, "SF")))]);
+        }
+        if (lines.Count == 1) return;
+        if (m.Combos.Find(c => c.Name == name) is { } combo)
+            combo.Lines = lines.Concat(combo.Lines.Skip(1).Where(l => l.Count > 0 && l[0] is not ("LOADCASE" or "LOADCOMBO" or "TYPE"))).ToList();
+        else m.Combos.Add(new LoadCombo { Name = name, Lines = lines });
     }
 
     /// <summary>The model's SAFE form tables with their rows.</summary>
