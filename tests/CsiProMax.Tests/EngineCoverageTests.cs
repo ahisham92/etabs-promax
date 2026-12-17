@@ -182,7 +182,8 @@ static class EngineCoverageTests
             {
                 var texts = tried[p].GetValueOrDefault(tool.Name) ?? [];
                 list.Add((p, tool, null, texts.Count > 0));
-                foreach (var o in Options(tool.Schema)) list.Add((p, tool, o, texts.Any(t => Gives(t, o))));
+                // Only the options the program has (ToolPrograms.Schema, Ahmed 2026-12-17): a hidden one is not tested there.
+                foreach (var o in Options(ToolPrograms.Schema(tool.Name, System.Text.Json.JsonDocument.Parse(tool.Schema).RootElement, p).GetRawText())) list.Add((p, tool, o, texts.Any(t => Gives(t, o))));
             }
         return list;
     }
