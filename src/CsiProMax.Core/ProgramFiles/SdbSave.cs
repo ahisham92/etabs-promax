@@ -1896,10 +1896,22 @@ public static partial class SdbSave
         // the groups (a cut may be by a group the Engine added).
         var wasCuts = ByKey(was, "SECTION CUTS 1 - GENERAL", "CutName");
         var nowCuts = ByKey(now, "SECTION CUTS 1 - GENERAL", "CutName");
+        // A cut's quadrilateral corners, four rows a quadrilateral, as SAP2000 26.3 exports them (P15f CPM-SC13).
+        static List<Dictionary<string, string>> CutCorners(Dictionary<string, List<Dictionary<string, string>>> t, string cut) => t.GetValueOrDefault("SECTION CUTS 3 - QUADRILATERAL DEFINITIONS")?.Where(q => S(q, "SectionCut") == cut).ToList() ?? [];
+        static string CornerText(List<Dictionary<string, string>> rows) => string.Join(";", rows.Select(q => $"{Value(S(q, "X"))},{Value(S(q, "Y"))},{Value(S(q, "Z"))}"));
         foreach (var (name, r) in nowCuts)
         {
             Handled("SECTION CUTS 1 - GENERAL", r);
-            if (wasCuts.TryGetValue(name, out var old)) { Handled("SECTION CUTS 1 - GENERAL", old); if (Row(old) != Row(r)) No($"a change to section cut {name}"); continue; }
+            var corners = CutCorners(now, name);
+            foreach (var q in corners) Handled("SECTION CUTS 3 - QUADRILATERAL DEFINITIONS", q);
+            if (wasCuts.TryGetValue(name, out var old))
+            {
+                Handled("SECTION CUTS 1 - GENERAL", old);
+                var oldCorners = CutCorners(was, name);
+                foreach (var q in oldCorners) Handled("SECTION CUTS 3 - QUADRILATERAL DEFINITIONS", q);
+                if (Row(old) != Row(r) || CornerText(oldCorners) != CornerText(corners)) No($"a change to section cut {name}");
+                continue;
+            }
             bool Zero(string k) => !r.ContainsKey(k) || Value(S(r, k)) == "0";
             double Num(string k) => S(r, k).Length == 0 ? 0 : D(r, k);
             var design = S(r, "ResultType").Equals("Design", StringComparison.OrdinalIgnoreCase);
@@ -1907,6 +1919,18 @@ public static partial class SdbSave
             // What P15f showed (2026-12-15): by a group, analysis or wall/spandrel/slab design, at the default place or a
             // user one, turned about one axis; a design cut's element side Positive. Quadrilateral cuts, advanced axes and
             // the Engine's other element sides were not in the save.
+            // One quadrilateral, analysis results at the default place, not turned: as P15f saved CPM-SC13.
+            var quad = S(r, "DefinedBy").StartsWith("Quad", StringComparison.OrdinalIgnoreCase);
+            if (quad)
+            {
+                var plain = corners.Count == 4 && !design && !Yes(r, "AdvanceAxes") && (!r.ContainsKey("DefaultLoc") || Yes(r, "DefaultLoc"))
+                    && Zero("AngleA") && Zero("AngleB") && Zero("AngleC") && (!r.ContainsKey("DesignAngle") || Zero("DesignAngle"))
+                    && (S(r, "ElemSide") is not { Length: > 0 } qs || qs.Equals("Positive", StringComparison.OrdinalIgnoreCase));
+                if (!plain) { No($"section cut {name} ({Row(r)}; SAP2000 26.3 save P15f showed one quadrilateral for analysis at the default place only)"); continue; }
+                var qcut = new SdbEdits.SdbCut(name, S(r, "Group"), Quad: corners.Select(q => new[] { D(q, "X"), D(q, "Y"), D(q, "Z") }).ToList());
+                Do($"add section cut {name} by a quadrilateral", e => e.AddSectionCut(qcut));
+                continue;
+            }
             if (!S(r, "DefinedBy").Equals("Group", StringComparison.OrdinalIgnoreCase) || type == 0 || Yes(r, "AdvanceAxes") || !Zero("NumQuads")
                 || S(r, "ElemSide") is { Length: > 0 } side && !side.Equals("Positive", StringComparison.OrdinalIgnoreCase)
                 || !design && r.ContainsKey("DesignAngle") && !Zero("DesignAngle"))
@@ -1916,7 +1940,7 @@ public static partial class SdbSave
             if (cut.DefaultLoc && (cut.X != 0 || cut.Y != 0 || cut.Z != 0)) cut = cut with { X = 0, Y = 0, Z = 0 };
             Do($"add section cut {name} by group {cut.Group}", e => e.AddSectionCut(cut));
         }
-        foreach (var (name, r) in wasCuts) if (!nowCuts.ContainsKey(name)) { Handled("SECTION CUTS 1 - GENERAL", r); Delete($"delete section cut {name}", e => e.DeleteSectionCut(name)); }
+        foreach (var (name, r) in wasCuts) if (!nowCuts.ContainsKey(name)) { Handled("SECTION CUTS 1 - GENERAL", r); foreach (var q in CutCorners(was, name)) Handled("SECTION CUTS 3 - QUADRILATERAL DEFINITIONS", q); Delete($"delete section cut {name}", e => e.DeleteSectionCut(name)); }
         // New frame and shell sections, like one of the same shape and material.
         var wasFrameSections = ByKey(was, "FRAME SECTION PROPERTIES 01 - GENERAL", "SectionName");
         var nowFrameSections = ByKey(now, "FRAME SECTION PROPERTIES 01 - GENERAL", "SectionName");

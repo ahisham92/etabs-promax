@@ -63,8 +63,34 @@ static class SdbSectionCutTests
         Check(s20["DesignType"] == "Wall" && s20["DesignAngle"] == "30" && s20["ElemSide"] == "Positive", "CPM-SC20 row: " + string.Join(" ", s20));
         var s4 = rows.Single(r => r["CutName"] == "CPM-SC4");
         Check(s4["DefaultLoc"] == "No" && s4["GlobalX"] == "1" && s4["GlobalZ"] == "3", "CPM-SC4 row: " + string.Join(" ", s4));
+        Quad(p15);
         try { e.AddSectionCut(new("CPM-SCX", "CPM-SCG", DefaultLoc: false, A: 10, B: 10)); throw new Exception("two angles taken"); }
         catch (Exception x) when (x.Message.Contains("two axes")) { }
+    }
+
+    /// <summary>CPM-SC13, by one quadrilateral (0,0,0) (10,0,0) (10,0,5) (0,0,5) and group CPM-SCG: made again by the writer
+    /// it is SAP2000's record field for field, and it reads back as P15f's export does (DefinedBy=Quad, four corner rows).</summary>
+    static void Quad(string p15)
+    {
+        var m = ProgramModel.Open(ProgramFile.Read(Path.Combine(p15, "P15f", "P15f.sdb")));
+        var e = new SdbEdits(m);
+        double[][] corners = [[0, 0, 0], [10, 0, 0], [10, 0, 5], [0, 0, 5]];
+        e.AddSectionCut(new SdbEdits.SdbCut("XCPM-SC13", "CPM-SCG", Quad: corners));
+        var back = ProgramModel.Open(ProgramFile.Read(m.Write()));
+        var cuts = List(back);
+        static string Dump(Value v) => $"{v.Name}:{v.Kind}:{v.Class}:{v.Format}:{v.Rows}x{v.Columns}:{(v.Kind.ToString() == "Int32" ? v.Number : 0)}:{Convert.ToHexString(v.Bytes ?? [])}[{string.Join(",", (v.Items ?? []).Select(Dump))}]";
+        var sap = cuts.Single(x => x.Field("Name")!.Text == "CPM-SC13");
+        var mine = cuts.Single(x => x.Field("Name")!.Text == "XCPM-SC13");
+        for (var k = 1; k < sap.Items!.Count; k++)
+            Check(Dump(sap.Items[k]) == Dump(mine.Items![k]), $"CPM-SC13 field {k}: SAP2000 {Dump(sap.Items[k])}, writer {Dump(mine.Items![k])}");
+        var tables = CsiProMax.CsiTables.CsiTableText.Parse(SdbModel.S2k(back.Section(1), back.File.Program, back.File.Version).Text);
+        var row = tables["SECTION CUTS 1 - GENERAL"].Single(r => r["CutName"] == "XCPM-SC13");
+        Check(row["DefinedBy"] == "Quad" && row["Group"] == "CPM-SCG" && row["ResultType"] == "Analysis", "XCPM-SC13 row: " + string.Join(" ", row));
+        var rows = tables["SECTION CUTS 3 - QUADRILATERAL DEFINITIONS"];
+        string Corners(string cut) => string.Join(";", rows.Where(r => r["SectionCut"] == cut).Select(r => $"{r["X"]},{r["Y"]},{r["Z"]}"));
+        Check(Corners("XCPM-SC13") == "0,0,0;10,0,0;10,0,5;0,0,5" && Corners("CPM-SC13") == Corners("XCPM-SC13"), $"corners {Corners("CPM-SC13")} / {Corners("XCPM-SC13")}");
+        try { e.AddSectionCut(new SdbEdits.SdbCut("CPM-SCQ", "CPM-SCG", A: 10, Quad: corners)); throw new Exception("a turned quadrilateral taken"); }
+        catch (Exception x) when (x.Message.Contains("quadrilateral")) { }
     }
 
     static void Delete(string p15)

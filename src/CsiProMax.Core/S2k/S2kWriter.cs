@@ -579,15 +579,16 @@ public static class S2kWriter
                 var x = StructureExtras.Get(m, StructureExtras.CutTable, c.Name);
                 string V(string k, string d) => x.TryGetValue(k, out var v) && v.Length > 0 ? v : d;
                 var user = V("ResultLoc", "Default").Equals("User", StringComparison.OrdinalIgnoreCase) || V("ResultLoc", "Default").StartsWith("User", StringComparison.OrdinalIgnoreCase);
-                return Row(("CutName", c.Name), ("DefinedBy", V("DefinedBy", "Group").StartsWith("Quad", StringComparison.OrdinalIgnoreCase) ? "Quadrilateral" : "Group"), ("Group", c.Group), ("ResultType", V("ResultType", "Analysis").StartsWith("Design", StringComparison.OrdinalIgnoreCase) ? "Design" : "Analysis"),
+                return Row(("CutName", c.Name), ("DefinedBy", V("DefinedBy", "Group").StartsWith("Quad", StringComparison.OrdinalIgnoreCase) ? "Quad" : "Group"), ("Group", c.Group), ("ResultType", V("ResultType", "Analysis").StartsWith("Design", StringComparison.OrdinalIgnoreCase) ? "Design" : "Analysis"),
                     ("DefaultLoc", user ? "No" : "Yes"), ("GlobalX", V("LocX", "0")), ("GlobalY", V("LocY", "0")), ("GlobalZ", V("LocZ", "0")),
                     ("AngleA", V("RotAboutZ", "0")), ("AngleB", V("RotAboutY", "0")), ("AngleC", V("RotAboutX", "0")), ("AdvanceAxes", V("AdvanceAxes", "No")), ("NumQuads", Quads(x).Count.ToString(CultureInfo.InvariantCulture)))
                     // SAP2000's design axes and reported side, when the form set them.
                     .Concat(new[] { "DesignType", "DesignAngle", "ElemSide" }.Where(x.ContainsKey).Select(k => (k, x[k]))).ToList();
             }));
-        // Quadrilateral cutting planes: 4 points each, as Section Cut Data's Quadrilateral Cutting Planes grid has them.
-        var quadRows = cuts.SelectMany(c => Quads(StructureExtras.Get(m, StructureExtras.CutTable, c.Name)).SelectMany((qd, i) => qd.Select((pt, j) =>
-            Row(("SectionCut", c.Name), ("QuadNum", (i + 1).ToString(CultureInfo.InvariantCulture)), ("PointNum", (j + 1).ToString(CultureInfo.InvariantCulture)), ("X", pt[0]), ("Y", pt[1]), ("Z", pt[2]))))).ToList();
+        // Quadrilateral cutting planes: 4 points each, as Section Cut Data's Quadrilateral Cutting Planes grid has them. SAP2000
+        // 26.3 exports them as SectionCut, X, Y, Z, four rows a quadrilateral, and DefinedBy=Quad (P15f CPM-SC13, 2026-12-15).
+        var quadRows = cuts.SelectMany(c => Quads(StructureExtras.Get(m, StructureExtras.CutTable, c.Name)).SelectMany(qd => qd.Select(pt =>
+            Row(("SectionCut", c.Name), ("X", pt[0]), ("Y", pt[1]), ("Z", pt[2]))))).ToList();
         if (quadRows.Count > 0) Add(tables, "SECTION CUTS 3 - QUADRILATERAL DEFINITIONS", quadRows);
 
         // Loads.

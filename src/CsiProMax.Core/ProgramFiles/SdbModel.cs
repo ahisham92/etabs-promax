@@ -2295,6 +2295,7 @@ public static class SdbModel
                 var c = all[i];
                 var from = $"SectionCuts[{i}]";
                 var name = c.Field("Name")!.Text;
+                if (c.Field("Quads") is { Items.Count: > 0 } && QuadCut(c, from, name)) continue;
                 var block = SdbEdits.CutBlock(c);
                 // Bytes 32 to 55: the default location the window worked out (the import keeps zeros); the tail: zero axes
                 // from the import, unit axes from the window (Q06-Q08). Neither is exported apart from that location.
@@ -2334,6 +2335,39 @@ public static class SdbModel
                     Add(row, "ElemSide", "Positive", "fixed: Positive on every design cut of P15f");
                 }
             }
+        }
+
+        // A cut by one quadrilateral, analysis results at the default place, as SAP2000 26.3 saved and exported CPM-SC13 (P15f,
+        // 2026-12-15): DefinedBy=Quad with its group, and Section Cuts 3 rows of the four corners (SectionCut, X, Y, Z).
+        // Anything else is not learnt yet and is left out, with a note.
+        bool QuadCut(Value c, string from, string name)
+        {
+            var raw = c.Items![1].Bytes;
+            var after = c.Items[4].Bytes;
+            var quads = c.Field("Quads")!.Items!;
+            var q = quads[0];
+            var xyz = new[] { "X", "Y", "Z" }.Select(k => q.Field(k)?.Items?.Select(v => BitConverter.ToDouble(v.Bytes)).ToArray() ?? []).ToArray();
+            var plain = quads.Count == 1 && c.Field("NumQuads")!.Number == 1 && raw.Length == 26 && raw[0] == 1 && raw[1] == 1 && raw[2] == 1
+                && BitConverter.ToInt32(raw, 10) == 1 && raw.AsSpan(14).IndexOfAnyExcept((byte)0) < 0 && raw.AsSpan(3, 3).IndexOfAnyExcept((byte)0) < 0
+                && after.Length == 57 && after[0] == 1 && after.AsSpan(1).IndexOfAnyExcept((byte)0) < 0
+                && c.Items[^1].Bytes.AsSpan().SequenceEqual(SdbEdits.CutTailWindow) && xyz.All(a => a.Length == 4);
+            var group = plain ? Name(List(model, "Groups"), BitConverter.ToInt32(raw, 6), $"Section cut {name}'s group") : null;
+            if (group is null) { notes.Add($"Section cut {name} is by quadrilaterals of a kind not learnt yet; left out."); return true; }
+            var row = Row("SECTION CUTS 1 - GENERAL");
+            Add(row, "CutName", name, from + ".Name");
+            Add(row, "DefinedBy", "Quad", from + ".1 byte 2");
+            Add(row, "Group", group, from + ".1 bytes 6-9 -> Groups");
+            Add(row, "ResultType", "Analysis", from + ".1 bytes 10-13");
+            Add(row, "DefaultLoc", "Yes", from + ".4 byte 0");
+            for (var k = 0; k < 4; k++)
+            {
+                var corner = Row("SECTION CUTS 3 - QUADRILATERAL DEFINITIONS");
+                Add(corner, "SectionCut", name, from + ".Name");
+                Add(corner, "X", N(xyz[0][k]), $"{from}.Quads[0].X[{k}]");
+                Add(corner, "Y", N(xyz[1][k]), $"{from}.Quads[0].Y[{k}]");
+                Add(corner, "Z", N(xyz[2][k]), $"{from}.Quads[0].Z[{k}]");
+            }
+            return true;
         }
 
         void Groups()
