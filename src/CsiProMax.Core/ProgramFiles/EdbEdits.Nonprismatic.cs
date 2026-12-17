@@ -14,7 +14,8 @@ namespace CsiProMax.ProgramFiles;
 /// (1 variable, VLENGTH in the .e2k; 2 absolute, FLENGTH) and the EI33 and EI22 variations (1 linear, 2 parabolic,
 /// 3 cubic): V02's CPM-NP 39 36 36 1 1 2 1 and 39 36 37 1 1 1 1, V02b's CPM-NP2 40 37 36 2.5 2 3 2.</item>
 /// </list>
-/// Nothing else in the file changed between V01 and V02 or V02b. ETABS gives the section a concrete record of its own the
+/// Nothing else in the file changed between V01 and V02 or V02b. ETABS keeps the section record in the file's units: in N mm
+/// as it saved CPM-NP in tonight's E1 (from 00-base), its own seed (NonprismaticSeed); other units are refused by name. ETABS gives the section a concrete record of its own the
 /// next time it saves the model (CPM-NP in V02b); a fresh one has none, so the writer writes none.
 /// </summary>
 public sealed partial class EdbEdits
@@ -25,8 +26,19 @@ public sealed partial class EdbEdits
 
     const int NonprismaticShape = 14, AutoSelectShape = 12;
 
-    /// <summary>Adds a nonprismatic section of the given segments, after the file's other frame sections.</summary>
-    public void AddNonprismaticSection(string name, IReadOnlyList<NonprismaticSegment> segments)
+    /// <summary>The seed of ETABS's own nonprismatic record in a file of these units, or null when no save of ETABS's shows
+    /// it: ETABS keeps the placeholder sizes and properties in the file's units, so kN m is V02's record and N mm tonight's
+    /// E1 (SetNonPrismatic on 00-base, 2026-12-14); any other units are refused by name until a save shows them.</summary>
+    public static string? NonprismaticSeed(string force, string length) => (force.ToUpperInvariant(), length.ToUpperInvariant()) switch
+    {
+        ("KN", "M") => "nonprismatic",
+        ("N", "MM") => "nonprismatic-N-MM",
+        _ => null,
+    };
+
+    /// <summary>Adds a nonprismatic section of the given segments, after the file's other frame sections, from the seed
+    /// of the file's units (NonprismaticSeed).</summary>
+    public void AddNonprismaticSection(string name, IReadOnlyList<NonprismaticSegment> segments, string seed = "nonprismatic")
     {
         var properties = Model.Section(PropertiesSection);
         var sections = properties.Field("FrameSections")?.Items ?? throw NoTemplate("the frame section list");
@@ -43,9 +55,15 @@ public sealed partial class EdbEdits
         var places = segments.Select(g => (Start: Place(g.Start), End: Place(g.End))).ToList();
         foreach (var g in segments)
             if (!(g.Length > 0) || g.EI33 is < 1 or > 3 || g.EI22 is < 1 or > 3) throw Refused($"a segment of {name} of length {N(g.Length)}, EI33 {g.EI33}, EI22 {g.EI22}");
-        var section = Fresh(SeedRecord("FrameSection@19", "nonprismatic"));
+        var section = Fresh(SeedRecord("FrameSection@19", seed));
         if (!Is(section, "FrameSection", 19) || section.Field("Shape")!.Number != NonprismaticShape) throw NoTemplate("a saved nonprismatic section");
         SetText(section.Items![0], name);
+        // Fields 6 and 7 of CompositeWallData are the file's default concrete and steel by their place in its material list
+        // (EdbEdits.CompositeWall): every frame section of a file holds the same pair (V02: 6 in the run copy; E1: 1 in
+        // 00-base), so the new one takes the file's, not the seed's file's.
+        var pairs = sections.Select(s => s.Field("CompositeWall")?.Items).Where(d => d is { Count: 11 }).Select(d => (d![6].Number, d[7].Number)).Distinct().ToList();
+        if (pairs.Count != 1 || section.Field("CompositeWall")?.Items is not { Count: 11 } cw) throw Refused($"nonprismatic section {name}: the file's frame sections do not hold one default concrete and steel to give it");
+        (cw[6].Number, cw[7].Number) = pairs[0];
         sections.Add(section);
         var own = sections.Count;
         var items = list.Items ?? [];
