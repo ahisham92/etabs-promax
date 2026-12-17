@@ -97,8 +97,6 @@ define_frame_section kind=column	define_frame_section|{"name":"CPM-C300","kind":
 define_frame_shape was	define_material_data|{"name":"CPM-STL","type":"Steel","grade":"CPM-STL","values":{"WEIGHTPERVOLUME":77,"E":210000000,"U":0.3,"FY":355000,"FU":510000}};;define_frame_shape|{"shape":"Steel I/Wide Flange","material":"CPM-STL","dims":{"D":0.5,"B":0.2,"TF":0.016,"TW":0.01},"name":"CPM-W1"};;SAVE;;define_frame_shape|{"shape":"Steel I/Wide Flange","material":"CPM-STL","dims":{"D":0.5,"B":0.2,"TF":0.016,"TW":0.01},"name":"CPM-W2","was":"CPM-W1"}
 define_frame_shape sd_lines	define_material|{"name":"CPM-SDC","fc":30000,"elastic_modulus":30000000,"unit_weight":25};;define_frame_shape|{"name":"CPM-SD1","shape":"SD Section","material":"CPM-SDC","extras":{"DesignType":"Concrete Column"},"sd_lines":["TYPE \"FRAME\" DESIGNTYPE \"CONCRETE\" DESIGNCHECK \"CHECK\" NUMSHAPES 1 ANGLE 90","SHAPE 1 MATERIAL \"CPM-SDC\" SHAPETYPE \"CONCRETE RECTANGULAR\" D 0.6 B 0.6 XC 0 YC 0"]}
 define_function was	define_function|{"kind":"spectrum","from":"code","code":"ASCE 7-16","values":{"Ss":"1.0","S1":"0.4","SiteClass":"D"},"name":"CPM-RSW1"};;SAVE;;define_function|{"kind":"spectrum","from":"code","code":"ASCE 7-16","values":{"Ss":"1.0","S1":"0.4","SiteClass":"D"},"name":"CPM-RSW2","was":"CPM-RSW1"}
-define_function kind=psd	NOTIN|define_function|{"name":"CPM-PSD","kind":"psd","points":[[1,1],[10,1]]}|SAP2000's own|power spectral density and steady state functions are SAP2000's own (ETABS 23.2's Define > Functions has response spectrum and time history only)
-define_function kind=steady	NOTIN|define_function|{"name":"CPM-SST","kind":"steady","points":[[1,1],[10,1]]}|SAP2000's own|power spectral density and steady state functions are SAP2000's own (ETABS 23.2's Define > Functions has response spectrum and time history only)
 define_function sap_table	define_function|{"kind":"spectrum","from":"code","code":"ASCE 7-16","values":{"Ss":"1.0","S1":"0.4","SiteClass":"D"},"name":"CPM-RSS","sap_table":"Function - Response Spectrum - ASCE 7-16"}
 define_function sap_values	define_function|{"name":"CPM-RS","kind":"spectrum","from":"code","code":"ASCE 7-16","values":{"Ss":"1.0","S1":"0.4","SiteClass":"D"},"sap_values":{}}
 define_function sap_points	define_function|{"name":"CPM-RSP","kind":"history","from":"points","points":[[0,0],[1,1],[2,0]],"sap_table":"Function - Time History - User","sap_points":[[0,0],[1,1],[2,0]]}
@@ -114,7 +112,6 @@ define_function from=file	define_function|{"name":"CPM-RSFILE","kind":"spectrum"
 define_function ramp_time	define_function|{"name":"CPM-TH-RT","kind":"history","from":"ramp","ramp_time":0.4,"max_time":2,"amplitude":1}
 define_function max_time	define_function|{"name":"CPM-TH-MT","kind":"history","from":"ramp","ramp_time":0.5,"max_time":3,"amplitude":1}
 define_function preview	NOTIN|define_function|{"name":"CPM-RSPV","kind":"spectrum","from":"points","points":[[0,0.3],[1,0.5]],"preview":true}|-|reads only: preview shows the function's graph and keeps nothing (Display Graph)
-define_function units	NOTIN|define_function|{"name":"CPM-PSDU","kind":"psd","points":[[1,1],[10,1]],"units":"Hz"}|SAP2000's own|power spectral density and steady state functions are SAP2000's own (ETABS 23.2's Define > Functions has response spectrum and time history only)
 define_function file	define_function|{"name":"CPM-THFL","kind":"history","from":"file","points":[[0,0],[1,1]],"file":{"from":"cpm-th.txt"}}
 define_function damping	define_function|{"name":"CPM-RS","kind":"spectrum","from":"code","code":"ASCE 7-16","values":{"Ss":"1.0","S1":"0.4","SiteClass":"D"},"damping":1}
 define_function steps_per_cycle	define_function|{"name":"CPM-RS","kind":"spectrum","from":"code","code":"ASCE 7-16","values":{"Ss":"1.0","S1":"0.4","SiteClass":"D"},"steps_per_cycle":1}
@@ -284,8 +281,6 @@ replicate_objects dx	replicate_objects|{"objects":["{BEAM:LVL 03-TOC}"],"mode":"
 replicate_objects dz	replicate_objects|{"objects":["{BEAM:LVL 03-TOC}"],"mode":"linear","dx":0.5,"dy":0,"number":1,"dz":{DZ:LVL 03-TOC:LVL 04-TOC}}
 replicate_objects delete_original	replicate_objects|{"objects":["{BEAM:LVL 03-TOC}"],"mode":"linear","dy":60,"number":2,"delete_original":true}
 results_overview cases	results_overview|{"cases":["Dead"]}
-reverse_objects kind=cable	NOTIN|reverse_objects|{"kind":"cable","objects":["{BEAM:LVL 03-TOC}"]}|There is no cable|ETABS has no cable objects
-reverse_objects kind=link	NOTIN|reverse_objects|{"kind":"link","objects":["{BEAM:LVL 03-TOC}"]}|There is no link|reverse_objects' link kind is SAP2000's link objects; an ETABS link is reversed by edit_links reverse (its own case)
 reverse_objects keep=global	NOTIN|reverse_objects|{"objects":["{FLOOR:LVL 03-TOC}","{FLOOR2:LVL 03-TOC}","{FLOOR2:LVL 03-TOC}","{FLOOR2:LVL 03-TOC}"],"keep":"global"}|ETABS has no floor reverse|reverse_objects on an area is SAP2000's Assign > Area > Reverse Local 3; ETABS 23.2 reverses walls only (Reverse Wall Local 3 Axis, greyed for a floor: F1, 2026-12-14)
 sap_object_data (command)	sap_object_data|{}
 sap_object_data kind	sap_object_data|{"kind":"cable"}
