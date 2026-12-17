@@ -4026,6 +4026,7 @@ function act(name) {
   if (name.startsWith("vals:")) return openValues(name.slice(5));
   if (name.startsWith("loads:")) return openLoads(name.slice(6));
   if (name.startsWith("edl:")) return etaDisplay(name.slice(4));
+  if (name.startsWith("sdl:")) return sapDisplay(name.slice(4));
   if (name.startsWith("xy:")) return openPlotFunctions(name.slice(3));
   if (name.startsWith("dshow:")) { const [, k, id] = name.split(":"); return showDesign(k, id); }
   if (name.startsWith("lay")) return document.querySelector(`[data-lay="${name.slice(3)}"]`).click();
@@ -4048,7 +4049,7 @@ function act(name) {
     case "theme:light": case "theme:dark": return setTheme(name === "theme:dark");
     case "bg": bg = bg === "black" ? "white" : "black"; try { localStorage.setItem(bgKey(), bg); } catch (e) {} colourDirty = true; if (P) buildTree(); syncTools(); return draw();
     case "plot": if (p) setMode(p, p.mode === "plot" ? "3d" : "plot"); return;
-    case "tables": if (etrOn() && P) return etrChooseTables(); return showTables($("dock").hidden);
+    case "tables": if ((etrOn() || program === "sap2000") && P) return etrChooseTables(); return showTables($("dock").hidden);
     case "anim": res.anim = !res.anim && res.mode === "deformed"; syncResults(); return draw();
     case "selAll": for (const o of frames.concat(areas)) if (!p || !p.vis || p.vis[o.id]) sel.add(o.id); return selChanged();
     case "selNone": if (sel.size || selJ.size) prevSel = {f: [...sel], j: [...selJ]}; sel.clear(); selJ.clear(); return selChanged();
@@ -4132,6 +4133,7 @@ const viewerMenus = () => {
     Display: (() => {
       const has = re => Object.values(P ? P.tables : {}).some(t => t.rows && t.rows.length && re.test(norm(t.name))), plots = P ? Object.values(P.tables).some(t => t.rows && t.rows.length > 1) : false;
       if (program === "etabs") return etaDisplayMenu(has);
+      if (program === "sap2000" && window.cpmLive) return sapDisplayMenu(has);
       return [["Undeformed Shape", "r:model", "F4"], [program === "sap2000" ? "Show Load Assigns" : "Load Assigns", ["joint", "frame", "shell"].map(k => [loadWord(k) + "...", "loads:" + k, "", !loadTables(k).length])], 0, ["Deformed Shape...", "dlg:deformed", "F6", !disp.size], only(["etabs", "sap2000"], ["Mode Shapes...", "dlg:modes", "", !P || !modeCases().length]), ["Animate Deformed Shape", "anim", "", res.mode !== "deformed"], 0,
         ["Force/Stress Diagrams", [["Support/Spring Reactions...", "dlg:reactions", "", !reacts.size], ["Frame Forces and Moments...", "dlg:forces", "F8", !forces.size], ["Shell Forces/Stresses...", "dlg:shells", "", !shellRes.size],
           ...(program === "sap2000" ? [] : [["Pier and Spandrel Forces...", "vals:pier", "", !has(/pierforces|spandrelforces/)]]), only(["etabs", "sap2000"], ["Link Forces and Deformations...", "vals:link", "", !has(/link/)]), ["Spring Forces and Soil Pressures...", "vals:spring", "", !has(/spring|soilpressure/)],
@@ -4843,8 +4845,11 @@ function etrAllTables() { if (!tables || !Object.keys(tables).length) fillTables
 // ed: Edit > Interactive Database's Choose Tables for Interactive Editing (pictures Interactive Database/Choose Tables
 // for Interactive Editing, Choose Tables Edit menu): the model's editable tables, Selection Only, Show All Fields,
 // Expose All Input Tables (tables with no rows shown too), Show Named Set..., and OK opens Interactive Database Editing.
+// SAP2000 26.3 (Choose Tables for Display.jpg, 2026-12-17): the same tree, its Options/Preferences Data branch name,
+// only the tables the model uses, Selection Only and Show Unformatted, Save/Show/Delete Named Set (greyed), and
+// "Table Formats File..." with "Current Table Formats File: Program Default".
 function etrChooseTables(ed) {
-  const PK = ed ? eteIdbPicked : etrPicked;
+  const PK = ed ? eteIdbPicked : etrPicked, sapT = !ed && program === "sap2000";
   const all = ed ? Object.fromEntries(ed.names.map(n => [n, {name: n, rows: new Array(ed.counts.get(n) || 0)}])) : etrAllTables(), names = Object.keys(all).sort();
   const pats = (P.model.load_patterns || []).map(p => typeof p === "string" ? p : p.name).filter(Boolean);
   const cases = [...new Set(Object.values(P.tables).flatMap(t => tableCases(t).map(c => casePart(c).base)))].sort();
@@ -4854,10 +4859,10 @@ function etrChooseTables(ed) {
     <div class="etrCTb"><div class="etrTree" id="ctT"></div>
       <div class="etrCTr"><fieldset><legend>Load Patterns (Model Def.)</legend><button id="ctP">Select Load Patterns...</button><div id="ctPn"></div></fieldset>
         ${hasRes ? `<fieldset><legend>Load Cases (Results)</legend><button id="ctC">Select Load Cases...</button><div id="ctCn"></div></fieldset>` : ""}
-        <fieldset><legend>Options</legend><label><input type="checkbox" id="ctSel" ${sel.size || selJ.size ? "" : "disabled"}>Selection Only</label>${ed ? `<label><input type="checkbox" id="ctAll" disabled>Show All Fields</label><label><input type="checkbox" id="ctExp">Expose All Input Tables</label>` : `<label><input type="checkbox" id="ctUsed">Show if Used in Model</label><label><input type="checkbox" id="ctUnf">Show Unformatted</label>`}</fieldset>
-        <fieldset><legend>Named Sets</legend><button id="ctNS" ${ed ? "" : "disabled"}>Show Named Set...</button></fieldset>
+        <fieldset><legend>Options</legend><label><input type="checkbox" id="ctSel" ${sel.size || selJ.size ? "" : "disabled"}>Selection Only</label>${ed ? `<label><input type="checkbox" id="ctAll" disabled>Show All Fields</label><label><input type="checkbox" id="ctExp">Expose All Input Tables</label>` : `${sapT ? `<input type="checkbox" id="ctUsed" checked hidden>` : `<label><input type="checkbox" id="ctUsed">Show if Used in Model</label>`}<label><input type="checkbox" id="ctUnf">Show Unformatted</label>`}</fieldset>
+        <fieldset><legend>Named Sets</legend>${sapT ? `<button disabled>Save Named Set...</button>` : ""}<button id="ctNS" ${ed ? "" : "disabled"}>Show Named Set...</button>${sapT ? `<button disabled>Delete Named Set...</button>` : ""}</fieldset>
         <span></span><div class="etrOkC"><button id="ctOK" class="primary" disabled>OK</button><button id="ctCa">Cancel</button></div></div></div>
-    ${ed ? `<div class="etrCTf"><span>Click the OK button to interactively edit the selected tables</span></div>` : `<div class="etrCTf"><button id="ctFF">Table Format File...</button><span id="ctFn">Current Table Format File:  ${esc(etrFormatFile ? etrFormatFile.name : "None - Program Default")}</span></div>`}</div>`, [], {width: 760});
+    ${ed ? `<div class="etrCTf"><span>Click the OK button to interactively edit the selected tables</span></div>` : sapT ? `<div class="etrCTf"><button id="ctFF">Table Formats File...</button><span id="ctFn">Current Table Formats File:  ${esc(etrFormatFile ? etrFormatFile.name : "Program Default")}</span></div>` : `<div class="etrCTf"><button id="ctFF">Table Format File...</button><span id="ctFn">Current Table Format File:  ${esc(etrFormatFile ? etrFormatFile.name : "None - Program Default")}</span></div>`}</div>`, [], {width: 760});
   if (ed) q(d, ".dt b").textContent = "Choose Tables for Interactive Editing";
   const used = () => ed ? !q(d, "#ctExp").checked : q(d, "#ctUsed").checked;
   const tree = () => {
@@ -4875,7 +4880,7 @@ function etrChooseTables(ed) {
     T.innerHTML = etrTopOrder.filter(a => top.has(a)).map(a => { const A = top.get(a);
       // ETABS opens with the second level closed and draws each table as a black "Table:  <name>" line (Display/Show
       // Tables 1, 2; Display/Tables/Choose Tables - Frame Item Assignments hinge rows.jpg; Ahmed 2026-12-15).
-      return `${det(a, true)}<summary>${box(a, leaves(A))}${a}</summary>${[...A.entries()].map(([b, B]) => `${det(a + "/" + b, false)}<summary>${box(a + "/" + b, leaves(B))}${esc(b)}</summary>${[...B.entries()].map(([c, list]) =>
+      return `${det(a, true)}<summary>${box(a, leaves(A))}${a}</summary>${[...A.entries()].map(([b, B]) => `${det(a + "/" + b, false)}<summary>${box(a + "/" + b, leaves(B))}${esc(sapT && b === "Options and Preferences Data" ? "Options/Preferences Data" : b)}</summary>${[...B.entries()].map(([c, list]) =>
         `${det(a + "/" + b + "/" + c, false)}<summary class="blue">${box(a + "/" + b + "/" + c, list)}${esc(c)}</summary>${list.map(n => `<div class="leaf"><input type="checkbox" data-t="${esc(n)}" ${PK.has(n) ? "checked" : ""}><span data-tn="${esc(n)}">Table:&nbsp; ${esc(n)}</span></div>`).join("")}</details>`).join("")}</details>`).join("")}</details>`; }).join("");
     T.scrollTop = scroll;
     q(d, "#ctT").querySelectorAll("[data-part='1']").forEach(x => x.indeterminate = true);
@@ -14813,6 +14818,109 @@ function etaDisplayMenu(has) {
     ["Quick Hysteresis", [["Links...", "vals:link", "", !has(/hysteresis/)], ["Hinges...", "vals:hinge", "", !has(/hysteresis/)]]], 0,
     ["Static Pushover Curve...", "xy:pushover", "", !has(/pushover|capacitycurve/)], ["Hinge Results...", "vals:hinge", "", !has(/hinge/)], ["Floor Vibration Results", [["Vibration Response...", "vals:", "", !has(/floorvibration|walkingvibration/)]]], 0,
     ["Save Named Display...", "edl:save"], ["Show Named Display...", "edl:show", "", !etaNamed().length], 0, ["Show Tables...", "tables", "Ctrl+T"]];
+}
+// ---- SAP2000 26.3's Display menu, item for item, from the pictures taken on Ahmed's PC 2026-12-17
+// (field/reference-forms/sap2000/Display): Show Object Load Assigns opens SAP2000's Display Load Assigns forms for
+// joints, frames and areas (cable, tendon, solid and link greyed until the model has loads on them); the result items
+// are greyed until the run's results are there. Show Misc Object Assigns, Show Misc Element Assigns, Show Element Load
+// Assigns and Show Floor Vibration Results were not opened in the pictures, so their submenus are greyed until pictured. ----
+function sapDisplayMenu(has) {
+  const ld = k => !loadTables(k).length, other = k => !(P && Object.values(P.tables).some(t => t.rows && t.rows.length && new RegExp("^" + k + "loads").test(norm(t.name))));
+  return [["Show Undeformed Shape", "r:model", "F4"], ["Show Misc Object Assigns", [], "", true], ["Show Misc Element Assigns", [], "", true],
+    ["Show Object Load Assigns", [["Joint...", "sdl:joint", "", ld("joint")], ["Frame...", "sdl:frame", "", ld("frame")], ["Cable...", "sdl:cable", "", other("cable")], ["Tendon...", "sdl:tendon", "", other("tendon")],
+      ["Area...", "sdl:shell", "", ld("shell")], ["Solid...", "sdl:solid", "", other("solid")], ["Link...", "sdl:link", "", other("link")], 0, ["Load Pattern...", "sdl:pattern"], ["Load Case...", "sdl:case"]]],
+    ["Show Element Load Assigns", [], "", true], ["Show Paths...", "sdl:paths", "", true], 0,
+    ["Show Load Case Tree...", "sdl:tree"], 0,
+    ["Show Deformed Shape...", "dlg:deformed", "F6", !disp.size], ["Show Forces/Stresses", [["Joints...", "dlg:reactions", "", !reacts.size], ["Frames/Cables/Tendons...", "dlg:forces", "", !forces.size], ["Shells...", "dlg:shells", "", !shellRes.size], ["Links...", "vals:link", "", !has(/link/)]], "", !reacts.size && !forces.size && !shellRes.size],
+    ["Show Virtual Work Diagram...", "edl:energy", "", !forces.size], ["Show Influence Lines...", "vals:", "", !has(/influence/)], 0,
+    ["Show Response Spectrum Curves...", "xy:spectrum", "", !has(/responsespectrum/)], ["Show Plot Functions...", "xy:history", "F12", !has(/timehistory|historycase|plotfunction/)], 0,
+    ["Show Static Pushover Curve...", "xy:pushover", "", !has(/pushover|capacitycurve/)], ["Show Hinge Results...", "vals:hinge", "", !has(/hinge/)], 0,
+    ["Show Floor Vibration Results", [], "", true], 0,
+    ["Show Tables...", "tables", "Ctrl+T"], 0,
+    ["Save Named Display...", "edl:save"], ["Show Named Display...", "edl:show", "", !etaNamed().length], ["Show Named View...", "sdl:view", "", true]];
+}
+function sapDisplay(k) {
+  if (["joint", "frame", "shell"].includes(k)) return sapShowLoads(k);
+  if (k === "tree") return sapCaseTree();
+  if (k === "pattern" || k === "case") return sapShowLoadsBy(k);
+  return hmSay("SAP2000 shows nothing for this until the model has it.", true);
+}
+async function sapCaseTree() {
+  const a = await hmAnalysis();
+  const kids = p => a.load_cases.filter(c => (c.initial_case || c.modal_case || "") === p);
+  const branch = (p, depth) => kids(p).map(c => `<div style="padding-left:${depth * 18}px">${depth ? "└ " : ""}${esc(c.name)} <span class="kv" style="display:inline">(${esc(c.type)})</span></div>` + (depth < 8 ? branch(c.name, depth + 1) : "")).join("");
+  return dialog("Load Case Tree", `<fieldset><legend>Load Cases</legend><div class="scroll" style="max-height:50vh">${branch("", 0) || "<i>No load cases</i>"}</div></fieldset>`, [["OK"]], {width: 420});
+}
+// Load Pattern... / Load Case...: one pattern (or the first loaded pattern of one case) on the objects.
+async function sapShowLoadsBy(k) {
+  const pats = [...new Set(["joint", "frame", "shell"].flatMap(loadPatterns))];
+  const a = k === "case" ? await hmAnalysis() : null, list = k === "case" ? a.load_cases.filter(c => (c.loads || []).some(l => pats.includes(l.pattern))).map(c => c.name) : pats;
+  return dialog(k === "case" ? "Display Load Assigns - Load Case" : "Display Load Assigns - Load Pattern", `<fieldset><legend>${k === "case" ? "Load Case Name" : "Load Pattern Name"}</legend><select id="sbP">${opts(list.length ? list : [""], list[0])}</select></fieldset>`,
+    sapOkCloseApply(async d => {
+      const name = q(d, "#sbP").value, pat = k === "case" ? ((a.load_cases.find(c => c.name === name) || {}).loads || []).map(l => l.pattern).find(p => pats.includes(p)) : name;
+      const t = ["frame", "shell", "joint"].flatMap(loadTables).find(t => { const c = patCol(t.fields); return t.rows.some(r => c < 0 || String(r[c]) === pat); });
+      if (!t) { hmSay("There are no loads in " + name + ".", true); return false; }
+      sapLoadsShow(t, pat, true); return true;
+    }), {width: 320});
+}
+function sapLoadsShow(t, pat, values) {
+  res.mode = "loads"; res.lt = t.name; res.lpat = pat; const ns = loadValueCols(t); res.lf = (ns.find(n => /^(foverla|unifload|load|value|temp|temperature|force|fz|f3|pressure|multiplierz|cp)$/.test(norm(n.name))) || ns[0] || {}).name || "";
+  res.dvalues = res.values = values;
+  if ($("colour").value === "ratio") $("colour").value = "kind";
+  colourDirty = true; buildLoadsView(); syncResults(); panes.forEach(p => p.diagSig = null); syncTools(); draw();
+}
+// SAP2000 26.3's Display Load Assigns - Joint / Frame / Area Objects forms (pictures): the load pattern, the load types
+// in SAP2000's columns with their coordinate system, direction, distribution, face, component, surface or load step
+// boxes (open only beside the picked type), Show ... Values; OK, Close, Apply. A type is open only where the model has
+// such loads in the pattern, as SAP2000 greys the rest; OK and Apply grey with none. Contours and values show the same
+// loads (the Engine colours the objects by the value in both).
+function sapShowLoads(kind) {
+  const list = loadTables(kind), cs = ["Current Display System", "GLOBAL", "Local"], dirs = ["Gravity", "X", "Y", "Z", "1", "2", "3"], dist = ["One Way", "Two Way"];
+  const pats = [...new Set([...((P && P.model && P.model.load_patterns) || []).map(x => typeof x === "string" ? x : x.name || x[0]).filter(Boolean), ...loadPatterns(kind)])];
+  // [key, label, table name test, its boxes]
+  const types = {
+    joint: [[["force", "Forces", /force/, []], ["disp", "Displacements", /ground|displ/, []]]],
+    frame: [[["span", "Span Loading (Forces)", /point|distributed|trapezoid|uniform/, [["Coordinate System", cs]]], ["spanm", "Span Loading (Moments)", /point|distributed|trapezoid|uniform/, [["Coordinate System", cs]]],
+        ["grav", "Gravity Multipliers", /gravity/, [["Coordinate System", cs]]], ["wave", "Span Wave Loads", /wave/, [["Coordinate System", cs], ["Load Step", ["1"]]]], ["wind", "Open Structure Wind Loads", /openstructurewind|windparam/, [["Coordinate System", cs]]]],
+      [["tc", "Temperature Contours", /temp/, []], ["tv", "Temperature Values", /temp/, []], ["g22c", "Temperature Gradient 2-2 Contours", /temp/, []], ["g22", "Temperature Gradient 2-2 Values", /temp/, []],
+        ["g33c", "Temperature Gradient 3-3 Contours", /temp/, []], ["g33", "Temperature Gradient 3-3 Values", /temp/, []], ["def", "Deformation Load", /deformation/, []], ["tf", "Target Force", /targetforce/, []], ["strain", "Strain Loads", /strain/, [["Component", ["11", "12", "13"]]]]]],
+    shell: [[["uc", "Uniform Load Contours", /uniform(?!toframe|loadset)/, [["Coordinate System", cs], ["Direction", dirs]]], ["uv", "Uniform Load Values", /uniform(?!toframe|loadset)/, [["Coordinate System", cs]]], ["ur", "Uniform Load Resultants", /uniform(?!toframe|loadset)/, []],
+        ["ufc", "Uniform Load to Frame Contours", /uniformtoframe/, [["Coordinate System", cs], ["Direction", dirs], ["Distribution", dist]]], ["ufv", "Uniform Load to Frame Values", /uniformtoframe/, [["Coordinate System", cs], ["Distribution", dist]]],
+        ["ufr", "Uniform Load to Frame Resultants", /uniformtoframe/, [["Distribution", dist]]], ["grav", "Gravity Multipliers", /gravity/, [["Coordinate System", cs]]]],
+      [["spc", "Surface Pressure Contours", /surfacepressure/, [["Face", ["Top", "Bottom", "1", "2", "3", "4"]]]], ["spv", "Surface Pressure Values", /surfacepressure/, [["Face", ["Top", "Bottom", "1", "2", "3", "4"]]]], ["ppc", "Pore Pressure Contours", /porepressure/, []], ["ppv", "Pore Pressure Values", /porepressure/, []],
+        ["tc", "Temperature Contours", /temp/, []], ["tv", "Temperature Values", /temp/, []], ["g33c", "Temperature Gradient 3-3 Contours", /temp/, []], ["g33", "Temperature Gradient 3-3 Values", /temp/, []], ["strain", "Strain Loads", /strain/, [["Component", ["11", "22", "12", "13", "23"]]]],
+        ["rot", "Rotate Loads", /rotate/, []], ["wcc", "Wind Pressure Coefficient Contours", /windpressure|windcoef/, [["Surface", ["Windward", "Leeward"]]]], ["wcv", "Wind Pressure Coefficient Values", /windpressure|windcoef/, []]]],
+  }[kind];
+  const flat = types.flat();
+  const rowsOf = (t, pat) => { const c = patCol(t.fields); return t.rows.filter(r => c < 0 || String(r[c]) === pat); };
+  const word = (t, r, key) => { const s = t.fields.map((f, i) => norm(f) + "=" + norm(r[i])).join("|"); return key === "spanm" ? /moment/.test(s) : key === "span" ? !/moment/.test(s) : /g22/.test(key) ? /gradient22/.test(s) : /g33/.test(key) && kind === "frame" ? /gradient33/.test(s) : true; };
+  const tablesFor = (ty, pat) => list.filter(t => ty[2].test(norm(t.name)) && rowsOf(t, pat).some(r => word(t, r, ty[0])));
+  const title = "Display Load Assigns - " + {joint: "Joint", frame: "Frame", shell: "Area"}[kind] + " Objects";
+  const boxes = ty => ty[3].map(([n, o]) => `<div style="display:grid;grid-template-columns:110px 150px;margin-left:24px;align-items:center"><span class="kv">${n}</span><select data-b="${ty[0]}">${opts(o, o[0])}</select></div>`).join("");
+  const colHtml = c => c.map(ty => `<label style="display:block"><input type="radio" name="sdT" value="${ty[0]}"> ${esc(ty[1])}</label>${boxes(ty)}`).join("");
+  const patBox = `<fieldset><legend>Load Pattern Name</legend><select id="sdP">${opts(pats.length ? pats : [""], pats.includes(res.lpat) ? res.lpat : pats[0])}</select></fieldset>`;
+  const body = kind === "joint"
+    ? `${patBox}<fieldset><legend>Resolve Forces in this Coordinate System</legend><select id="sdR">${opts(["None (display as defined)", "GLOBAL"], "None (display as defined)")}</select></fieldset>
+      <fieldset><legend>Load Type</legend>${colHtml(types[0])}</fieldset><label><input type="checkbox" id="sdV" ${res.dvalues !== false ? "checked" : ""}> Show Loading Values</label>`
+    : `${patBox}<fieldset><legend>Load Type</legend><div style="display:grid;grid-template-columns:1fr 1fr;gap:0 18px"><div>${colHtml(types[0])}</div><div>${colHtml(types[1])}</div></div></fieldset>
+      ${kind === "frame" ? `<label style="display:block"><input type="checkbox" id="sdJ" checked> Show Joint Loads with Span Loads</label><label style="display:block"><input type="checkbox" id="sdV" ${res.dvalues !== false ? "checked" : ""}> Show Span Loading Values</label>` : ""}`;
+  const d = dialog(title, body, sapOkCloseApply(async d => {
+    const pat = q(d, "#sdP").value, on = q(d, "[name=sdT]:checked"); if (!on) return false;
+    const ty = flat.find(x => x[0] === on.value), t = tablesFor(ty, pat)[0];
+    if (!t) { hmSay("There are no such loads in " + pat + ".", true); return false; }
+    sapLoadsShow(t, pat, q(d, "#sdV") ? q(d, "#sdV").checked : true);
+    return true;
+  }), {width: kind === "joint" ? 340 : 640});
+  const sync = () => {
+    const pat = q(d, "#sdP").value; let first = null;
+    for (const ty of flat) { const r = q(d, `[name=sdT][value="${ty[0]}"]`), ok = tablesFor(ty, pat).length > 0; r.disabled = !ok; r.parentElement.style.color = ok ? "" : "#999"; if (!ok && r.checked) r.checked = false; if (ok && !first) first = r; }
+    if (!q(d, "[name=sdT]:checked") && first) first.checked = true;
+    const now = (q(d, "[name=sdT]:checked") || {}).value;
+    d.querySelectorAll("[data-b]").forEach(s => s.disabled = s.dataset.b !== now);
+    d.querySelectorAll(".df button").forEach(b => { if (/^(OK|Apply)$/.test(b.textContent.trim())) b.disabled = !now; });
+  };
+  q(d, "#sdP").onchange = sync; d.querySelectorAll("[name=sdT]").forEach(x => x.onchange = sync); sync();
+  return d;
 }
 function etaDisplay(k) {
   if (["joint", "frame", "shell"].includes(k)) return etaShowLoads(k);
