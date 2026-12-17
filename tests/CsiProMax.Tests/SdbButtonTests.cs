@@ -81,6 +81,16 @@ static class SdbButtonTests
         var (x, y) = (pt.X, pt.Y);
         var z = m.Stories[0].Elevation + m.Stories.Skip(1).Sum(q => q.Height);
         string P(double a, double b, double c) => $"[{N(a)},{N(b)},{N(c)}]";
+        // SAP2000 26.3's Edit > Replicate (Radial about a line Parallel to Z, Mirror about a plane Parallel to Z) and Edit >
+        // Edit Lines > Divide Frames (Break at Intersections) as its forms send them (pictured 2026-12-17, Edit/*.jpg).
+        var rb = m.LineAssigns.FirstOrDefault(q => q.Section is not null && m.Lines.FirstOrDefault(l => l.Label == q.Label) is { } ln && ln.Kind != CsiProMax.Model.LineKind.Column) ?? m.LineAssigns.First(q => q.Section is not null);
+        var rbName = $"\"{rb.Label}@{rb.Story}\"";
+        yield return ("Edit > Replicate Radial (Parallel to Z) and Mirror (Parallel to Z) of a frame", [
+            ("replicate_objects", $$"""{"objects":[{{rbName}}],"mode":"radial","cx":{{N(pt.X)}},"cy":{{N(pt.Y)}},"angle":90,"number":1}"""),
+            ("replicate_objects", $$"""{"objects":[{{rbName}}],"mode":"mirror","x1":{{N(pt.X)}},"y1":{{N(pt.Y)}},"x2":{{N(pt.X)}},"y2":{{N(pt.Y + 1)}}}""")]);
+        if (m.Lines.FirstOrDefault(l => l.Label == rb.Label) is { } rl && m.Points.FirstOrDefault(q => q.Name == rl.PointI) is { } ra && m.Points.FirstOrDefault(q => q.Name == rl.PointJ) is { } re)
+            yield return ("Edit > Edit Lines > Divide Frames, broken at a point between its ends", [
+                ("divide_frames", $$"""{"objects":[{{rbName}}],"points":[[{{N((ra.X + re.X) / 2)}},{{N((ra.Y + re.Y) / 2)}}]]}""")]);
         yield return ("a dimension line drawn, then deleted", [
             ("add_dimension_lines", $$"""{"lines":[[{{N(x)}},{{N(y)}},{{N(x + 3)}},{{N(y)}}]]}"""),
             ("delete_dimension_lines", """{"numbers":[1]}""")]);
@@ -105,7 +115,8 @@ static class SdbButtonTests
             ("set_cable_tendon_shape", $$"""{"kind":"tendon","objects":["BTN TEN"],"points":[{{P(x, y, z)}},{{P(x + 1.5, y, z - 0.2)}},{{P(x + 3, y, z)}}],"seg_types":["Start of Tendon","Parabola Intermediate Point","Parabola End Point"]}""")]);
         yield return ("a solid drawn, then two faces switched", [
             ("draw_sap_object", $$"""{"kind":"solid","name":"BTN S1","points":[{{P(x, y, z)}},{{P(x + 1, y, z)}},{{P(x, y + 1, z)}},{{P(x + 1, y + 1, z)}},{{P(x, y, z + 1)}},{{P(x + 1, y, z + 1)}},{{P(x, y + 1, z + 1)}},{{P(x + 1, y + 1, z + 1)}}]}"""),
-            ("switch_solid_faces", """{"objects":["BTN S1"],"face":1,"with":2}""")]);
+            // Faces 1 and 3: the pair SAP2000's own saves showed (P22c, 2026-12-17); others are refused, not guessed.
+            ("switch_solid_faces", """{"objects":["BTN S1"],"face":1,"with":3}""")]);
         yield return ("two floors side by side merged to one with a user mesh", [
             ("add_slabs", $$"""{"outlines":[[[{{N(x)}},{{N(y)}}],[{{N(x + 1)}},{{N(y)}}],[{{N(x + 1)}},{{N(y + 1)}}],[{{N(x)}},{{N(y + 1)}}]],[[{{N(x + 1)}},{{N(y)}}],[{{N(x + 2)}},{{N(y)}}],[{{N(x + 2)}},{{N(y + 1)}}],[{{N(x + 1)}},{{N(y + 1)}}]]],"stories":["{{top}}"],"section":"{{m.ShellSections.FirstOrDefault()?.Name}}"}"""),
             ("user_mesh", """{"action":"merge","objects":["__NEW_FLOORS__"]}""")]);

@@ -32,6 +32,23 @@ public static class CsiFieldSteps
 
     /// <summary>True for a SAP2000 version before 26, the one whose forms the Engine copied (TinyS2k, SapFieldSteps); an
     /// unknown version is not older.</summary>
+    /// <summary>A Sine given by its Set call's own parameter names (SAP2000 24: SineP, SineSteps, SineCycles, SineAmp): the
+    /// steps, cycles and amplitude by their names' ends, and the one parameter left as the period (0.5). Null when the names
+    /// don't fall out that way, so the step is named rather than guessed.</summary>
+    internal static JsonObject? OwnSineValues(IReadOnlyList<string> parameters)
+    {
+        var values = new JsonObject();
+        var rest = new List<string>();
+        foreach (var p in parameters.Where(p => p.Length > 0 && !p.Equals("Name", StringComparison.OrdinalIgnoreCase)))
+            if (p.EndsWith("Steps", StringComparison.OrdinalIgnoreCase)) values[p] = 8;
+            else if (p.EndsWith("Cycles", StringComparison.OrdinalIgnoreCase)) values[p] = 2;
+            else if (p.EndsWith("Amp", StringComparison.OrdinalIgnoreCase) || p.EndsWith("Amplitude", StringComparison.OrdinalIgnoreCase)) values[p] = 1;
+            else rest.Add(p);
+        if (values.Count != 3 || rest.Count != 1) return null;
+        values[rest[0]] = 0.5;
+        return values;
+    }
+
     internal static bool SapOlderThan26(string version)
     {
         var digits = new string(version.TakeWhile(char.IsDigit).ToArray());
@@ -489,7 +506,16 @@ public static class CsiFieldSteps
         var sineFields = sinePreview?["fields"] as JsonArray
             ?? (sinePreview?["parameters"] is JsonArray sineParameters ? new JsonArray(sineParameters.Select(p => (JsonNode?)(p?["name"]?.ToString() ?? "")).ToArray()) : null);
         // The tool takes Period for a field of that name, or for the one parameter whose name ends with it (FunctionTools.BySetter).
-        if (sineFields is not null && !sineFields.Any(f => f?.ToString() is { } n && n.EndsWith("Period", StringComparison.OrdinalIgnoreCase)))
+        // SAP2000 24's call is SetSine(Name, SineP, SineSteps, SineCycles, SineAmp) (its own API list in Ehab's field test,
+        // issue #802, 2026-12-15): no parameter ends with Period, so the Sine is given by the call's own parameter names. The
+        // steps, cycles and amplitude are found by their names' ends; the one parameter left is the period. The check is the
+        // same: 2 cycles of 8 steps are 17 points, whatever the period.
+        var ownSine = sinePreview?["parameters"] is JsonArray ps && sineFields is not null && !sineFields.Any(f => f?.ToString() is { } n0 && n0.EndsWith("Period", StringComparison.OrdinalIgnoreCase))
+            ? OwnSineValues(ps.Select(p => p?["name"]?.ToString() ?? "").ToList()) : null;
+        if (ownSine is not null)
+            T(FunctionTools.Name, $$"""{"name":"CPM-FN-SINE","kind":"history","type":"Sine","values":{{ownSine.ToJsonString()}}}""", a =>
+                FieldContext.Expect(Int(a["points"]) == 17, "the program's own sine of 2 cycles of 8 steps should have 17 points: " + a.ToJsonString()), "tool define_function, the program's own Sine");
+        else if (sineFields is not null && !sineFields.Any(f => f?.ToString() is { } n && n.EndsWith("Period", StringComparison.OrdinalIgnoreCase)))
             ctx.Skip("tool define_function, the program's own Sine", sapOlder
                 ? $"the Sine's period (its own Sine has {string.Join(", ", sineFields.Select(f => f?.ToString()))}): {OlderProgram.Marker} {name} ({OlderProgram.VersionOf(link)}), by its own API; the Engine's SAP2000 forms are SAP2000 26's"
                 : OlderProgram.Why(link, "the Sine's period (its own Sine table has " + string.Join(", ", sineFields.Select(f => f?.ToString())) + ")"));

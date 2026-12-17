@@ -39,8 +39,8 @@ public static class FileMenuTools
             """{"type":"object","required":["path"],"properties":{"path":{"type":"string"},"length":{"type":"string"},"force":{"type":"string"},"temperature":{"type":"string","enum":["F","C"]}}}""",
             Ask.Always, ExportE2k, a => $"Export the model to {Path.GetFileName(a.Text("path"))}"),
         new("export_tables_file",
-            "Writes the model's database tables to a file at 'path', as ETABS's File > Export > ETABS Database Tables to Text (format text: each table as TABLE: \"name\" then one line of Field=Value pairs per row) or to XML (format xml). 'tables' picks some by name (default every table with rows). " + RowOptions, // ETABS itself
-            """{"type":"object","required":["path","format"],"properties":{"path":{"type":"string"},"format":{"type":"string","enum":["text","xml"]},"tables":{"type":"array","items":{"type":"string"}},""" + RowSchema + "}}",
+            "Writes the model's database tables to a file at 'path', as ETABS's File > Export > ETABS Database Tables to Text (format text: each table as TABLE: \"name\" then one line of Field=Value pairs per row) or to XML (format xml); format s2k writes the same table text to an .s2k, as SAP2000's File > Export > SAP2000 .s2k Text File does. 'tables' picks some by name (default every table with rows). " + RowOptions, // ETABS itself
+            """{"type":"object","required":["path","format"],"properties":{"path":{"type":"string"},"format":{"type":"string","enum":["text","xml","s2k"]},"tables":{"type":"array","items":{"type":"string"}},""" + RowSchema + "}}",
             Ask.Always, ExportTables, a => $"Export the model's tables to {Path.GetFileName(a.Text("path"))}"),
         new("write_export_file",
             "Writes a file the Engine's page made of the model (File > Export: .dxf, .igs, .stl, .obj, .ifc, .sdnf, .html; Options > Database: the table and field keys .xml and an edited format file .xml) at 'path'. Only those file types.",
@@ -280,7 +280,9 @@ public static class FileMenuTools
     {
         var o = Offline(e);
         var xml = a.Text("format").Equals("xml", StringComparison.OrdinalIgnoreCase);
-        var path = FilePath(a, xml ? ".xml" : ".txt");
+        // s2k: SAP2000's File > Export > SAP2000 .s2k Text File writes the tables picked in the same CSI table text.
+        var s2k = a.Text("format").Equals("s2k", StringComparison.OrdinalIgnoreCase);
+        var path = FilePath(a, xml ? ".xml" : s2k ? ".s2k" : ".txt");
         var tables = Only(Tables(o.ForSave, a), a);
         Write(path, p => File.WriteAllText(p, xml ? Xml(o.Model.Title, tables) : Text(Path.GetFileName(path), tables), new UTF8Encoding(false)));
         var answer = new JsonObject { ["saved"] = path, ["tables"] = new JsonArray(tables.Select(x => (JsonNode)new JsonObject { ["name"] = x.Name, ["rows"] = x.Rows.Count }).ToArray()) };

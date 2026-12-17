@@ -1635,6 +1635,9 @@ public static class SdbModel
             for (var k = 0; k < keys.Length; k++) Add(shape, keys[k], N(d[3 + k].Double), $"{from}.Cable.{3 + k}");
             Add(shape, "UnDefLength", N(BitConverter.ToDouble(tail, tail.Length - 16)), from + $".49 bytes {tail.Length - 16}-{tail.Length - 9}");
             Add(shape, "UnDefRelLen", N(BitConverter.ToDouble(tail, tail.Length - 8)), from + $".49 bytes {tail.Length - 8}-{tail.Length - 1}");
+            // Added weight and projected load: the first two doubles of field 49 (P22f CPM-CAB1/2 and CPM-CAB3/4, 2026-12-17).
+            if (tail.Length >= 32 && BitConverter.ToDouble(tail, 0) is var added and not 0) Add(shape, "AddedWt", N(added), from + ".49 bytes 0-7 (P22f)");
+            if (tail.Length >= 32 && BitConverter.ToDouble(tail, 8) is var projected and not 0) Add(shape, "ProjLoad", N(projected), from + ".49 bytes 8-15 (P22f)");
         }
 
         void Areas()
@@ -1703,6 +1706,25 @@ public static class SdbModel
                 var c = Row("SOLID EDGE CONSTRAINT ASSIGNMENTS");
                 Add(c, "Solid", name, from + ".Name");
                 Add(c, "Constrained", "Yes", from + ".EdgeConstraint");
+            }
+            // Surface springs as the export gave P22b's (SAP2000 26.3, 2026-12-17): a simple spring, normal to its face,
+            // outward. A record with other values than P22b's in the fields that one save cannot name shows them as
+            // they are, so the save layer sees a kind it does not write.
+            var springs = model.Field("SolidSprings")?.Items ?? [];
+            for (var i = 0; i < springs.Count; i++)
+            {
+                var r = springs[i];
+                var from = $"SolidSprings[{i}]";
+                var row = Row("SOLID SPRING ASSIGNMENTS");
+                Add(row, "Solid", Object(solids, r.Field("Solid")!.Number, "A solid spring's solid"), from + ".Solid");
+                var plain = r.Field("Type")!.Number == 1 && r.Items![3].Number == 1 && r.Items[5].Number == 3 && r.Field("LocalOneType")!.Number == 2
+                    && r.Items[8].Number == 1 && r.Field("Outward")!.Number == 1 && r.Field("LinkProp")!.Number == -1;
+                Add(row, "Type", plain ? "Simple" : "Type " + r.Field("Type")!.Number.ToString(CultureInfo.InvariantCulture), from + ".Type");
+                Add(row, "Stiffness", N(r.Field("Stiffness")!.Double), from + ".Stiffness");
+                Add(row, "SimpleType", plain ? "Tension and Compression" : r.Items![3].Number.ToString(CultureInfo.InvariantCulture), from + ".3");
+                Add(row, "Face", r.Field("Face")!.Number.ToString(CultureInfo.InvariantCulture), from + ".Face");
+                Add(row, "Dir1Type", plain ? "Normal To Face" : r.Field("LocalOneType")!.Number.ToString(CultureInfo.InvariantCulture), from + ".LocalOneType");
+                Add(row, "NormalDir", plain ? "Outward" : "Outward " + r.Field("Outward")!.Number.ToString(CultureInfo.InvariantCulture), from + ".Outward");
             }
         }
 

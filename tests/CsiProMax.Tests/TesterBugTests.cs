@@ -1152,7 +1152,9 @@ static class TesterBugTests
             Equal<int>(0, RealModelField.Compare(colA, colB, model: true).Count, "a column ETABS numbered again counts as a difference although its story and label are the same");
             Check(File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Assistant", "Field", "PackSpeedField.cs")).Contains("File.WriteAllLines(Path.Combine(folder, LostFile(program, what)), lost)", StringComparison.Ordinal), "the whole list of lost tables is not written for the zip");
             var field = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Assistant", "Field", "RealModelField.cs"));
-            Check(field.Contains("FromPack(carriedPack ?? pack)", StringComparison.Ordinal), "the results are compared from the run without the carried rows");
+            // The run with the carried rows is compared, unless it brought back no result table and the first run did (SAP2000 24,
+            // Ehab 2026-12-15): then the first run's, with the loss named (ResultsToCompare, its own tests in FieldNewerModelTests).
+            Check(field.Contains("ResultsToCompare(a.Results.Keys, a.Names, pack, carriedPack)", StringComparison.Ordinal), "the results are compared from the run with the carried rows");
         });
         yield return ("field test: steps a workaround can test are tested, not left out (Ahmed, 2026-11-26: only a missing program or licence)", () =>
         {
