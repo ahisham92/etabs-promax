@@ -894,7 +894,10 @@ public static partial class EdbSave
         // of a lone joint put in (the derived "joint x at story" step above), its record and plan point out of their lists
         // (every-option rerun on SAFE 20.1's RC-PN, Ahmed 2026-12-17).
         + @"|^joint .+ at .+: taken out \(nothing stands on it\)$"
-        + @"|^delete grid line |^rename grid system |^grid system .+: bubble size |^story .+: colour ",
+        + @"|^delete grid line |^rename grid system |^grid system .+: bubble size |^story .+: colour "
+        // A story's height and the base's elevation: joints, frames and areas move in the leading fields SAFE's frame (14)
+        // and shell (28) records keep where ETABS's do (EdbEdits.cs, from the SAFE thread's fork, Ahmed 2026-12-17).
+        + @"|^story [^:]+ height |^base .+ elevation ",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     static List<(string What, Action<EdbEdits> Step)> Plan(StructuralModel was, StructuralModel now, EdbModel.ObjectNames names, List<string> refused, List<string> edits, Dictionary<string, string> autos, Func<string, bool> outlined)
