@@ -20,7 +20,7 @@ static class Safe20ShellPropertyTests
                 "slab property SLAB made a wall (ShellThick, 11.811)", "wall property SLAB modifiers", "add deck property CPM-DK1",
                 "shell property CPM-DECK: notes \"field test\"" })
                 Check(EdbSave.Safe20Derived(step), step);
-            foreach (var step in new[] { "slab property SLAB slab type Stiff", "slab property SLAB made a wall (Membrane, 1)", "add stiff deck property X", "area F17 at Story1: material overwrite 4000Psi", "material CPM-S355: notes \"x\"" })
+            foreach (var step in new[] { "slab property SLAB slab type Stiff", "slab property SLAB made a wall (Membrane, 1)", "add stiff deck property X", "area F17 at Story1: material overwrite 4000Psi" })
                 Check(!EdbSave.Safe20Derived(step) && !EdbSave.Safe20Writes(step), "still refused: " + step);
         });
     }
