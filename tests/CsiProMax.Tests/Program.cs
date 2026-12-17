@@ -1032,6 +1032,7 @@ foreach (var (name, body) in LosslessTests.All()) Test(name, body);
 foreach (var (name, body) in Safe20LoadOffTests.All()) Test(name, body);
 foreach (var (name, body) in Safe20FloorOnJointsTests.All()) Test(name, body);
 foreach (var (name, body) in Safe20LoneJointTests.All()) Test(name, body);
+foreach (var (name, body) in Safe20GridStoryRowsTests.All()) Test(name, body);
 foreach (var (name, body) in EtabsObjectsTests.All()) Test(name, body);
 foreach (var (name, body) in Etabs20LinkFormTests.All()) Test(name, body);
 foreach (var (name, body) in Etabs20WindCodeTests.All()) Test(name, body);
