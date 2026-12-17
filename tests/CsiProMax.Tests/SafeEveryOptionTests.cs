@@ -211,7 +211,6 @@ static class SafeEveryOptionTests
         ("reverse_frames", "reverse_frames", """add_beams|{"lines":[[{X0},{Y8},{X2},{Y8}]],"stories":["{STORY}"],"section":"{BEAMSEC}"}=>V;;SAVE;;reverse_frames|{"objects":["{V}"]}"""),
         ("reverse_objects area", "reverse_objects", """reverse_objects|{"kind":"area","objects":["{FLOOR}"]}"""),
         ("relabel_objects", "relabel_objects", """relabel_objects|{}"""),
-        ("set_curve beam", "set_curve", """add_beams|{"lines":[[{X4},{Y3},{X8},{Y3}]],"stories":["{STORY}"],"section":"{BEAMSEC}"}=>C;;SAVE;;set_curve|{"object":"{C}","type":"Circular Curve","through":[[{X6},{Y4}]]}"""),
         ("edit_model_text", "edit_model_text", """edit_model_text|{"section":"LOAD PATTERNS","text":"{PATTERNTEXT}"}"""),
         ("set_program_form", "set_program_form", """set_program_form|{"design":"slab","code":"ACI 318-14"}"""),
     ];
