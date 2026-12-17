@@ -404,7 +404,7 @@ public static partial class EdbSave
         if (file.Program.StartsWith("SAFE", StringComparison.Ordinal))
         {
             var safe20 = file.Version.Trim() == "19.16";
-            foreach (var (what, _) in plan.Where(x => !(safe20 ? Safe20Writes(x.What) || Safe20Derived(x.What) : SafeWrites(x.What))).ToList())
+            foreach (var (what, _) in plan.Where(x => !(safe20 ? Safe20Writes(x.What) || Safe20Derived(x.What) : SafeWrites(x.What) || SafeDerived(x.What))).ToList())
                 refused.Add($"{what} is not written into {file.Program.Trim()}{(safe20 ? " 20.1" : "")}'s own file by the Engine yet");
         }
         SdRefusalsByName(before, target, refused); // a new section designer section named once, with why (EdbSave.Fsd.cs)
@@ -840,6 +840,19 @@ public static partial class EdbSave
         // Definitions read back whole on SAFE 22.7's own files (s1, s2 of the P0155 project; SAFE every-command test, Ahmed
         // 2026-12-17): each is ETABS 23.2's own record, of the same class and format these files hold.
         + @"|^add rebar size |^add (rebar|tendon|steel) |^add tendon section |^delete (load (pattern|case)|material|tendon section|rebar size) |^live load reduction |^load pattern .+: (type|self weight) ",
+        System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    /// <summary>
+    /// The load case and combination steps written into SAFE 22.7's and 23's own files (format 23.01) that no SAFE save of
+    /// that version shows exactly, derived as Ehab derived SAFE 20.1's (<see cref="Safe20Derived"/>): each copies a record
+    /// of the same class and format the file already holds (its own load cases and combinations, ETABS's writer steps of
+    /// the same records), and the save then reads the whole file back, every section byte for byte and the model line by
+    /// line against the Engine's, or it is refused by name. Added for the SAFE every-command test on Ahmed's SAFE 22.7
+    /// project files, where every case and combination change was refused (Ahmed 2026-12-17).
+    /// </summary>
+    public static bool SafeDerived(string what) => SafeDerivedStep.IsMatch(what);
+    static readonly System.Text.RegularExpressions.Regex SafeDerivedStep = new(
+        @"^add modal eigen case |^add (nonlinear static|hyperstatic) case |^convert combination |^add combination .+ and convert it |^delete load case |^delete combination |^combination .+: notes$|^load pattern .+: (type|self weight) |^delete load pattern |^remove the loads in pattern ",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     /// <summary>The steps written into SAFE 20.1's own .FDB (file format 19.16) as SAFE 20.1 itself saves them (Ehab

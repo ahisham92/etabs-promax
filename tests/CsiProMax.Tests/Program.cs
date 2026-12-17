@@ -1351,6 +1351,7 @@ foreach (var (name, body) in Safe20OwnSavesTests.All()) Test(name, body);
 foreach (var (name, body) in SafeEveryOptionTests.All()) Test(name, body);
 foreach (var (name, body) in SafeHiddenTests.All()) Test(name, body);
 foreach (var (name, body) in Safe20GroupDeleteTests.All()) Test(name, body);
+foreach (var (name, body) in SafeCaseWriterTests.All()) Test(name, body);
 foreach (var (name, body) in Safe20HyperstaticTests.All()) Test(name, body);
 foreach (var (name, body) in Etabs20MomentBeamTests.All()) Test(name, body);
 foreach (var (name, body) in BrowserTimeLimitTests.All()) Test(name, body);
