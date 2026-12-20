@@ -93,3 +93,20 @@ Nothing else was touched. Compare each with safe20-RC-PN-asis.FDB.
 - slab-rebar.FDB:  Draw > Draw Slab Rebar with SAFE's defaults (Layer A, #5, A615Gr60, width 24 in each side,
                    vertical offset -2 in, Total Number Bars 4), one bar region from grid B to grid C midway between
                    grids 1 and 2, Enter, Escape.
+
+Read back through SAFE 20.1's API (2026-12-20; copies opened, units lb-in-F, GetTableForDisplayArray):
+- mass-source.FDB  "Mass Source Definition": MsSrc2, IsDefault=No, IncLateral=No, IncVertical=Yes, LumpMass=Yes,
+                   SourceSelf=Yes, SourceAdded=Yes, SourceLoads=Yes, Dead x 1. MsSrc1 as in the base (default).
+- joint-mass.FDB   "Joint Assignments - Additional Mass": joint 1, MassXY=0.125 lb-s2/in (= 1.5 lb-s2/ft), MassZ 0,
+                   MMIX/MMIY/MMIZ 0. The base has no row in this table.
+- punching-ow.FDB  "Concrete Slab Design Overwrites - Punching Shear - General": joint 1 LocationType=Interior (base:
+                   Auto); CheckPunchingShear Program Determined, Perimeter Auto, EffDepthType Auto, OpeningDef Auto,
+                   RebarType None, as in the base. 32 rows in both.
+- strip-new.FDB    "Strip Object Connectivity": 9 rows (base 8); the new CSA1, points 37 to 54, widths 72/72/72/72 in,
+                   AutoWiden No, Layer A.
+- tendon-new.FDB   "Tendon Object Connectivity": tendon 1 (the base has none), points 37 to 54, X 0 to 864 in at
+                   Y 720 in, 3 spans of 288 in, Reverse Parabola, DatumOffset -10, Layer A. SAFE gave it its own
+                   default profile.
+- slab-rebar.FDB   "Slab Rebar Object Geometry": 1 row (the base has none): X1 288, Y1 138, X2 575.956, Y2 143.026 in,
+                   VertOffset -2, WidthLeft/Right 24, Layer A. The end clicks snapped to slightly different Y, so the
+                   bar runs 5.03 in out of level over its 288 in length.
