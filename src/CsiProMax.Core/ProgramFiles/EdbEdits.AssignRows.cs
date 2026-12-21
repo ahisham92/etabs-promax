@@ -122,7 +122,7 @@ public sealed partial class EdbEdits
     public void SetAreaMass(string area, double mass)
     {
         if (mass < 0 || double.IsNaN(mass)) throw Refused($"an added mass of {mass}");
-        var shell = Find(List(ObjectsSection, ShellList, "areas"), SName, area, "area", "Shell", 30);
+        var shell = Find(List(ObjectsSection, ShellList, "areas"), SName, area, "area", "Shell", ShellFormat);
         var field = shell.Field("Mass") ?? throw NoTemplate("an area's added mass field");
         var at = shell.Items!.IndexOf(field);
         if (mass == 0) { shell.Items[at] = new Value { Kind = Kind.Record, Name = "Mass" }; Changed(); return; }
