@@ -1032,6 +1032,7 @@ foreach (var (name, body) in StripStoryRenameTests.All()) Test(name, body);
 foreach (var (name, body) in LosslessTests.All()) Test(name, body);
 foreach (var (name, body) in Safe20LoadOffTests.All()) Test(name, body);
 foreach (var (name, body) in Safe20CasesTests.All()) Test(name, body);
+foreach (var (name, body) in SafeDefineMenuTests.All()) Test(name, body);
 foreach (var (name, body) in Safe20FloorOnJointsTests.All()) Test(name, body);
 foreach (var (name, body) in Safe20ColumnOnPointTests.All()) Test(name, body);
 foreach (var (name, body) in Safe20ShellPropertyTests.All()) Test(name, body);
