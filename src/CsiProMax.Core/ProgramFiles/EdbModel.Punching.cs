@@ -23,12 +23,27 @@ public static partial class EdbModel
     {
         void PunchingOverwrites()
         {
-            if (!program.StartsWith("ETABS", StringComparison.Ordinal)) return; // ETABS itself: SAFE keeps its punching record otherwise
+            if (!program.StartsWith("ETABS", StringComparison.Ordinal) && !Safe20) return; // ETABS itself: SAFE 22.7 and 23 keep their punching record otherwise
             var general = new List<string[]>();
             var corners = new List<string[]>();
             foreach (var j in joints)
             {
                 var f = j.Items!;
+                // SAFE 20.1 keeps a point's punching overwrite in PunchResult@1: its check in joint field 49 as ETABS does, its
+                // location 5 bytes before the result's end (field 197 where ETABS 23.2's @3 has 270), and no perimeter or
+                // reinforcement records (Ehab's punching-ow.FDB, SAFE 20.1's own View/Revise Slab Punching Check Overwrites:
+                // joint 1 made Interior, field 197 from 0 to 1; issue 784, 2026-12-17).
+                if (Safe20)
+                {
+                    if (f.Count <= 51 || f[49].Kind != Kind.Byte || f[51] is not { Class: "PunchResults", Format: 2 } r20
+                        || r20.Items![34] is not { Class: "PunchResult", Format: 1, Items.Count: > 197 } result20) continue;
+                    long check20 = f[49].Number, location20 = result20.Items[197].Number;
+                    if (check20 == 0 && location20 == 0) continue;
+                    var (p20, s20) = Where(j);
+                    general.Add(["PUNCHINGSHEAROVERWRITES", Q(p20), Q(s20), "CHECK", Q(Word(PunchingChecks, check20)), "LOCTYPE", Q(Word(PunchingLocations, location20)),
+                        "PERIMETER", Q("Auto"), "EFFDEPTH", Q("Auto"), "REINFTYPE", Q("None")]);
+                    continue;
+                }
                 if (f.Count <= 51 || f[49].Kind != Kind.Byte || f[51] is not { Class: "PunchResults", Format: 2 } results
                     || results.Items![34] is not { Class: "PunchResult", Format: 3 } result
                     || result.Items![278] is not { Class: "PunchPerimeter", Format: 1 } perimeter || result.Items[279] is not { Class: "PunchOpenings", Format: 1 } openings) continue;
