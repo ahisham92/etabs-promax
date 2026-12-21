@@ -14,7 +14,7 @@ LoadCase@13: s:Name s:Guid s:MassSourceGuid s:Notes s:DesignName i:Type i i i i 
 ExternalMode@1: b*20 d d L(d) L(d) L(d) L(d)
 # SAFE 20.1 (file format 19.16, the colleague's SAFE 20.1 field test saves, Ehab 2026-12-06): section 1 ends with the
 # int ETABS writes from 20.01 on, and section 3 holds the eight lists of ETABS 19.04.
-Section.19.16@1: o*32 L(o) L(o) i L(o) M(i)*11 i
+Section.19.16@1: o*5 N(o):MassSources o*26 L(o) L(o) i L(o) M(i)*11 i   # SAFE 20.1 keeps its mass sources after their count, as ETABS does (ETABS's S_AnalysisModelInfo@4 ends before the count): MsSrc1 alone in RC-PN, MsSrc1 and MsSrc2 in Ehab's mass-source.FDB, SAFE 20.1's own Define > Mass Source > Add New (issue 784, 2026-12-17)
 Section.19.16@3: L(o) L(o) L(o) L(o) L(o) L(o) L(o) L(o)
 GridSystem.19.16@2: s:Name b s:Guid i i i i L(o) L(o) L(o) x48 d:Bubble i:Colour i i i d d d b M(d) i L(o) i L(o) L(b) x22 L(o) i i b   # SAFE 20.1: each guide list after the axes has its count before it, and no five bytes there (the real SAFE 20.1 model on Ehab's PC, 20140721_KT_Level B1M Zone A4, 2026-12-14)
 # SAFE 20.1's concrete frame design preferences (ACI 318-19): format 11 with an eighth number after the i*4 (1.2, as
@@ -43,12 +43,9 @@ S_PTStressCheck@1: s:Name b o o o o b   # the stress check's stage name ("Initia
 # ints only when the byte before them is 1, an int and two bytes: 12 bytes in the RC model's strips, 20 in the PT's.
 S_PTStressCheckData.19.16@2: s:Name s:Guid i i i L(o):Segments L(i) b*6 d i b*4 d d b i Z(i i) i b b L(b) L(b) b b d b i L(o) L(o) i i b
 # SAFE 20.1's tendons (the PT model's one tendon, 2026-12-05): its name, two Yes/No lists, GUID, the points it runs
-# through, its curve, supports, spans with their drawing points, the jacking load and its losses. Fields are named
+# through, its curve, supports, spans, the drawing points, the jacking load and its losses. Fields are named
 # only where the values say what they are.
-S_TendonObject@3: s:Name b i i b L(b) L(b) s:Guid d i i i i L(i):Points L(o):Curves b i L(o):Supports L(o):Spans o:Load N(o):Losses o:LossDetailed
-S_TendonSupport@1: i d
-S_TendonSpan@2: i d*13 i L(o):DrawingPoints
-S_TendonDrawingPoint@1: d*6 L(d) L(d)
+S_TendonObject@3: s:Name b i:Story i b L(b) L(b) s:Guid d:Length i:Section i:Strands i:Bonding i:NumPoints L(i):Joints L(o):Curves b i:NumSupports L(o):Supports L(o):Spans i:NumDrawing L(o):Drawing o:Load N(o):Losses o:LossDetailed   # the drawing points after all the spans, as ETABS's tendon keeps them: one span read them as its own before; SAFE 20.1's tendon-new.FDB has three spans of 13 numbers each, then 46 drawing points (Ehab, issue 784, 2026-12-17)
 S_TendonLoad@1: i i d:Force i
 S_TendonLossSimple@1: d d
 S_TendonLossDetailed@1: d*10 b i d
@@ -72,5 +69,7 @@ MaterialPropertyRebar@4: d:Fy d:Fu d:Fye d:Fue i i o:Hysteresis b d d d s s o:Ac
 Standards@1: i s s b d   # a material's standards: two texts and a byte where ETABS's line has three bytes
 ShellProperty@8: s:Name s:Guid s:Notes i:Type i b i i d:MembraneThickness d:BendingThickness d d i:Color d d L(d):Modifiers b i d d d d d d b b o:Deck d:SlabThickness d*5 i d d d b i d d b b i b o:TimeDependent b   # the notes, as ETABS's format 10 has them
 AreaSpringProperty@6: s:Name s:Guid s:Notes i:Color b i b d:U1 d:U2 d:U3 i i i d d d i i d d d d   # soil supports: the notes, as the line springs above
-S_AnalysisModelInfo.19.16@4: b s s i i i i i b i b i b b i b b   # SAFE 20.1 keeps the mass source count inside the analysis model info, as before #804 (its Section.19.16@1 reads no count list): safe20-RC-PN-asis.FDB stopped at byte 21,436 of section 1 (Ehab 2026-12-14)
-S_AnalysisModelInfo.19.16@3: b s s i i i i i b i b i b b i b b   # the same for format 3
+# A slab rebar region (Draw > Slab Rebar), SAFE 20.1's own slab-rebar.FDB (Ehab, issue 784, 2026-12-17): the last list of
+# section 4. A byte, its name, three numbers, the start and end X, Y and Z (in, 288 to 575.956, 138 to 143.026, the slab top 144
+# twice), four numbers (4 bars), five numbers (12, 12, 24, 24 and the vertical offset -2), two bytes, two Yes/No lists, GUID, a number.
+SlabRebar@3: b s:Name i i i L(d):X L(d):Y L(d):Z i i i i d d d d d:VertOffset b b L(b) L(b) s:Guid i

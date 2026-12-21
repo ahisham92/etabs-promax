@@ -101,6 +101,7 @@ public static partial class EdbSave
         var before = E2kReader.Read(text);
         EdbModel.PutAssignRows(file, before);
         OutputStationsToText(target);
+        MomentBeamToText(target); // EdbSave.MomentBeam.cs
         AreaLocalAxesToText(target);
         var refused = new List<string>();
         var edits = new List<string>();
@@ -947,7 +948,10 @@ public static partial class EdbSave
         + @"|^joint .+: added mass [0-9]"
         // A point's punching shear location (and check): joint field 49 and PunchResult@1 field 197, as SAFE 20.1 itself
         // saved joint 1 made Interior (Ehab's punching-ow.FDB, issue 784, 2026-12-17; EdbEdits.SetSafe20Punching).
-        + @"|^(set|take away) the punching shear overwrite at point ",
+        + @"|^(set|take away) the punching shear overwrite at point "
+        // A second mass source: Define > Mass Source > Add New as SAFE 20.1 itself saved MsSrc2 (Ehab's mass-source.FDB, issue
+        // 784, 2026-12-17), a copy of MsSrc1 with its own name, GUID and values (EdbEdits.AddMassSource).
+        + @"|^add mass source ",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     static List<(string What, Action<EdbEdits> Step)> Plan(StructuralModel was, StructuralModel now, EdbModel.ObjectNames names, List<string> refused, List<string> edits, Dictionary<string, string> autos, Func<string, bool> outlined)
@@ -1900,7 +1904,9 @@ public static partial class EdbSave
             // A line spring (Assign > Frame > Line Springs), as ETABS 23.2 keeps it (FINALSAVES FS20, EdbEdits.FSpring.cs).
             var (lsWas, lsNow) = (Text(old.Extra, "SPRINGPROP"), Text(a.Extra, "SPRINGPROP"));
             if (lsWas != lsNow) Late($"{label}: line spring {lsNow ?? "none"}", e => e.SetLineSpring(unique, lsNow));
-            string[] handled = [.. FrameModifierKeys, "RELEASE", "PIER", "SPANDREL", "CARDINALPT", "LENGTHOFFI", "LENGTHOFFJ", "RIGIDZONE", "MINNUMSTA", "MAXSTASPC", "SPRINGPROP",
+            // A beam's connection type, as ETABS 20.0 keeps it (EdbSave.MomentBeam.cs).
+            MomentBeamStep(label, unique, old.Extra, a.Extra, Do, No);
+            string[] handled = [.. FrameModifierKeys, "RELEASE", "PIER", "SPANDREL", "CARDINALPT", "LENGTHOFFI", "LENGTHOFFJ", "RIGIDZONE", "MINNUMSTA", "MAXSTASPC", "SPRINGPROP", "SPECMOMENTBEAM", "RBSTYPE",
                 // The stiffness transform and the local offset system come with a new cardinal point (above), not alone.
                 .. cpWas != cpNow && cpWas is null ? new[] { "TRANSFORMSTIFF", "OFFSETSYS" } : []];
             if (Rest(old.Extra, "ANG", handled) != Rest(a.Extra, "ANG", handled)) No($"{label}: other assignments ({Rest(a.Extra, "ANG", handled)})");

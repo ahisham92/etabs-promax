@@ -14,17 +14,12 @@ public sealed partial class EdbEdits
 {
     List<Value> MassSources()
     {
+        // SAFE 20.1 (file format 19.16) keeps its mass sources after their count as ETABS does: Ehab's mass-source.FDB, SAFE
+        // 20.1's own Define > Mass Source > Add New, holds MsSrc1 and MsSrc2 there (issue 784, 2026-12-17).
         var item = Model.Section(1).Items is { Count: > 5 } s1 ? s1[5] : null;
-        // SAFE 20.1 (file format 19.16) keeps one mass source, a single S_MassSource@4 record in that place, not a list
-        // (safe20-RC-PN-asis.FDB: MsSrc1), the same record ETABS 23.2 keeps in its list: its values are set in place.
-        if (OnlyMassSource(item)) return [item!];
         if (item is not { Kind: Kind.List or Kind.ListNoFlag }) throw NoTemplate("section 1's list of mass sources");
         return item.Items ??= [];
     }
-
-    static bool OnlyMassSource(Value? item) => item is { Kind: not (Kind.List or Kind.ListNoFlag) } && Is(item, "S_MassSource", 4);
-
-    bool HoldsOneMassSource => OnlyMassSource(Model.Section(1).Items is { Count: > 5 } s1 ? s1[5] : null);
 
     /// <summary>Sets one mass source by name: its switches, load patterns, moved centroid and whether it is the default
     /// (the others then are not).</summary>
@@ -40,8 +35,9 @@ public sealed partial class EdbEdits
         f[5].Number = loads.Count;
         f[6].Items = loads.Count == 0 ? null : loads.Select(l => new Value { Kind = Kind.Int32, Number = PatternIndex(l.Pattern) }).ToList();
         f[7].Items = loads.Count == 0 ? null : loads.Select(l => DoubleValue(l.Scale)).ToList();
-        // SAFE 20.1 keeps its ratios with the centroid not moved (MsSrc1: 0.05 and 0.05), so they stay as the file has them.
-        if (move || !HoldsOneMassSource)
+        // SAFE 20.1 keeps its ratios with the centroid not moved (MsSrc1 and its own new MsSrc2: 0.05 and 0.05), so they stay
+        // as the file has them.
+        if (move || !IsSafe20)
         {
             SetDouble(f[13], move ? moveX : 0);
             SetDouble(f[14], move ? moveY : 0);
@@ -55,7 +51,6 @@ public sealed partial class EdbEdits
     /// then set by <see cref="SetMassSourceNamed"/>.</summary>
     public void AddMassSource(string name)
     {
-        if (HoldsOneMassSource) throw Refused($"a second mass source ({name}) in a file that keeps one, as SAFE 20.1's does");
         var sources = MassSources();
         if (sources.Any(s => s.Field("Name")?.Text == name)) throw Refused($"a second mass source named {name}");
         var like = sources.FirstOrDefault(s => Is(s, "S_MassSource", 4)) ?? throw NoTemplate("a mass source of format 4");
