@@ -946,6 +946,9 @@ public static partial class EdbSave
         // A joint's added mass: the JointMass record SAFE 20.1 itself saved on joint 1 (Ehab's joint-mass.FDB, issue 784,
         // 2026-12-17), written as ETABS's with SAFE's last two numbers (EdbEdits.SetJointMass).
         + @"|^joint .+: added mass [0-9]"
+        // A tendon's strands, jacking stress and losses changed in place, as SAFE 20.1 saved tendon-2 and tendon-loss (Ehab's
+        // saves, issue 784, 2026-12-21; EdbEdits.SetSafe20TendonLoad).
+        + @"|^tendon .+ at .+: strands [0-9]+, jacking [-0-9.E+]+, (Percent|Fixed|Detailed) losses$"
         // An area's moment release along one edge: the ShellEdgeRelease record SAFE 20.1 itself saved for edge 1 of slab 1
         // (Ehab's area-edge-release.FDB, issue 784, 2026-12-21), the same record as ETABS's (EdbEdits.SetEdgeMomentRelease).
         + @"|^area .+: edge release edge [0-9]+ moment$"
@@ -2700,7 +2703,7 @@ public static partial class EdbSave
         }
 
         CutPlan(was, now, Do, No);
-        TendonPlan(was, now, Joint, Do, No);
+        TendonPlan(was, now, Joint, Do, No, names.Safe20);
         FloorVibrationPlan(was, now, Joint, Do, No);
         HingeDefinitionPlan(was, now, Do);
         ParametricHingePlan(was, now, Do);

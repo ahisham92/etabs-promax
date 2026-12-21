@@ -140,8 +140,8 @@ public static partial class EdbModel
             Heading("TENDON OBJECT LOADS");
             foreach (var t in tendons)
             {
-                // SAFE 20.1's tendon load is a jacking force with two numbers before it and no named patterns (S_TendonLoad@1,
-                // tendon-new.FDB): no save names its fields yet, so it is carried as read and not written as text.
+                // SAFE 20.1's tendon load is ETABS's S_TendonLoad@1 (Ehab's tendon-2 and tendon-loss saves, 2026-12-21: the
+                // jacking stress, then the loss type that went 2 to 3 for Detailed, then the three loss records).
                 if (t.Field("Load") is not { Class: "S_TendonLoad" } load || load.Field("Transfer") is null) continue;
                 var (name, story) = (Q(t.Field("Name")!.Text), Q(Story(t.Field("Story")!.Number)));
                 var (transfer, final) = (load.Field("Transfer")!.Number, load.Field("Final")!.Number);
