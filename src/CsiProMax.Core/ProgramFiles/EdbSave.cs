@@ -944,7 +944,10 @@ public static partial class EdbSave
         + @"|^reverse beam .+ at .+ \(joint "
         // A joint's added mass: the JointMass record SAFE 20.1 itself saved on joint 1 (Ehab's joint-mass.FDB, issue 784,
         // 2026-12-17), written as ETABS's with SAFE's last two numbers (EdbEdits.SetJointMass).
-        + @"|^joint .+: added mass [0-9]",
+        + @"|^joint .+: added mass [0-9]"
+        // A point's punching shear location (and check): joint field 49 and PunchResult@1 field 197, as SAFE 20.1 itself
+        // saved joint 1 made Interior (Ehab's punching-ow.FDB, issue 784, 2026-12-17; EdbEdits.SetSafe20Punching).
+        + @"|^(set|take away) the punching shear overwrite at point ",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     static List<(string What, Action<EdbEdits> Step)> Plan(StructuralModel was, StructuralModel now, EdbModel.ObjectNames names, List<string> refused, List<string> edits, Dictionary<string, string> autos, Func<string, bool> outlined)
