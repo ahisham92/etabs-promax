@@ -986,6 +986,7 @@ function load(pack, keep) {
   // In the Modeler the model is made for one program, chosen at New Model (Ahmed 2026-11-26): the page offers what it has.
   program = window.cpmLive && /^(etabs|sap2000|safe)$/.test(man.target || "") ? man.target : /safe/i.test(man.program || "") ? "safe" : /sap/i.test(man.program || "") ? "sap2000" : "etabs";
   document.body.dataset.prog = program;
+  try { snapLoad(); } catch (e) {} // the program's own Snap Options (not yet declared while the page first loads)
   bg = bgForTheme(); // white in the light theme, as ETABS 23, SAP2000 and SAFE open; black in the dark one
   points = m.points || [];
   pointIdx = new Map(points.map((p, i) => [String(p[0]), i]));
@@ -7274,6 +7275,7 @@ function modelerMenus(m) {
     ["Draw Walls (click start and end)", "d:wall"], ["Quick Draw Walls (click a grid line)", "d:qwall"], 0,
     only(ES, ["Draw Braces (click bottom and top)", "d:brace"]), ["Draw Joints (click a point)", "d:joint"], 0, only(["etabs", "safe"], ["Design Strips...", "m:ex:strips"]), ["Tendons...", "m:ex:tendons"], only(["etabs", "safe"], ["Slab Rebar...", "m:ex:slabrebar"]), 0, ["Snap and Story Options...", "m:drawHelp"]];
   if (etnOn()) m.Draw = etnDrawMenu();
+  if (program === "safe") m.Draw = safeDrawMenu();
   if (program === "sap2000") m.Draw = sapDrawMenu();
   // ETABS 23.2's Detailing menu, item for item (etqDetailingMenu); the Engine's schedules in Engine Commands.
   if (etnOn()) m.Detailing = etqDetailingMenu();
@@ -8897,6 +8899,15 @@ function etnDrawMenu() {
     ["Snap Options...", "m:snapOpts"], ["Draw Using Snap Only", "m:etn:snapOnly"], 0,
     ["Working Planes...", "m:etwp"]];
 }
+// SAFE 20.1's Draw menu: ETABS's, on the same CSI platform, without what SAFE has not (links, work planes, developed
+// elevations, wall stacks, cladding and strain gauges; Ehab's SAFE 20.1 pictures, issue 784). The menu itself was not
+// pictured; its Snap Options and the Properties of Object boxes of Draw Tendons, Draw Slab Rebar and Draw Design Strips
+// were (field/reference-forms/safe/Draw).
+function safeDrawMenu() {
+  const drop = new Set(["d:link", "m:edx:devel", "m:edx:stack", "m:edx:clad", "m:etn:lineGauge", "m:etn:quadGauge", "m:etwp"]);
+  const out = etnDrawMenu().filter(x => !x || !drop.has(x[1]));
+  return out.filter((x, i) => x || (i > 0 && out[i - 1] && i < out.length - 1));
+}
 // ---- Engine Commands (Ctrl+Alt+E): the Engine's own items that ETABS's menus have not got. ETABS has no "Engine
 // Extras" menu (Ahmed 2026-12-15: every menu identical), so each ETABS menu builder hands its Engine-only items to
 // etnStash instead of showing them (File: Model for ETABS, review pack results, SAP2000 .s2k; Define: tendon sections,
@@ -8972,7 +8983,7 @@ function sapSnap(key) {
   const it = sapSnapItems.find(x => x[1] === key); if (!it) return;
   const on = !it[2].every(k => snapOpt[k]);
   it[2].forEach(k => snapOpt[k] = on);
-  try { localStorage.setItem("cpm-snap", JSON.stringify(snapOpt)); } catch (e) {}
+  try { localStorage.setItem(snapKey(), JSON.stringify(snapOpt)); } catch (e) {}
   hmSay(`Snap to ${it[0]}: ${on ? "on" : "off"}.`);
 }
 // Draw > New Labels...: SAP2000's "New Label Initialization" form (picture 05b): Prefix, Next Number and Increment for
@@ -36306,8 +36317,17 @@ function jointsOnSimilar(p, names) {
 // The defaults are ETABS 23.2's (picture Draw/Snap Options): Joints and Grid Intersections, the three increments on.
 const snapDef = {joints: true, ends: false, grid: true, lines: false, edges: false, perp: false, inter: false, fine: false, ext: false, par: false, smart: false, arch: false, mesh: false,
   incIn: true, lenIn: "12; 6; 1; 0.25;", incMm: true, lenMm: "500; 100; 25; 5;", incDeg: true, deg: "1;", fineM: 0.3048, nudgeM: 0.3048, selTol: 5, snapTol: 5, scale: false, scaleV: "1/16\" = 1 ft", follow: false};
+// SAFE 20.1 opens its Snap Options with Intelligent Snaps and Arch. Layer on, a 48 in fine grid and nudge, and 3 and
+// 12 pixel tolerances (picture field/reference-forms/safe/Draw/Snap Options, Ehab's PC 2026-12-15); SAFE models keep
+// their own Snap Options, as SAFE and ETABS each keep theirs.
+const snapDefSafe = {...snapDef, smart: true, arch: true, fineM: 1.2192, nudgeM: 1.2192, selTol: 3, snapTol: 12};
+const snapKey = () => program === "safe" ? "cpm-snap-safe" : "cpm-snap";
 let snapOpt = {...snapDef};
-try { Object.assign(snapOpt, JSON.parse(localStorage.getItem("cpm-snap") || "{}")); } catch (e) {}
+function snapLoad() {
+  snapOpt = {...(program === "safe" ? snapDefSafe : snapDef)};
+  try { Object.assign(snapOpt, JSON.parse(localStorage.getItem(snapKey()) || "{}")); } catch (e) {}
+}
+snapLoad();
 // The left strip's snap buttons, as ETABS's: each turns its Snap Options items on or off together, and shows pressed
 // while they are all on. An open Snap Options form follows.
 const snapBtns = {pt: ["joints", "grid"], ends: ["ends"], lines: ["lines", "edges"], inter: ["inter"], perp: ["perp"], fine: ["fine"]};
@@ -36316,7 +36336,7 @@ function snapToggle(k) {
   const keys = snapBtns[k]; if (!keys) return;
   const on = !keys.every(o => snapOpt[o]);
   for (const o of keys) { snapOpt[o] = on; document.querySelectorAll(`.dlg input[data-s="${o}"]`).forEach(c => c.checked = on); }
-  try { localStorage.setItem("cpm-snap", JSON.stringify(snapOpt)); } catch (e) {}
+  try { localStorage.setItem(snapKey(), JSON.stringify(snapOpt)); } catch (e) {}
   syncTools(); $("hint").textContent = `Snap to ${snapNames[k]}: ${on ? "on" : "off"}.`; draw();
 }
 // ETABS's names: a grid point by its X grid line, its Y grid line and its story; a joint on a grid intersection is both.
@@ -36501,7 +36521,7 @@ function applySnap(d) {
   snapOpt.lenIn = q(d, "#snIn").value.trim(); snapOpt.lenMm = q(d, "#snMm").value.trim(); snapOpt.deg = q(d, "#snDeg").value.trim();
   const fine = n("#snFine", 0), step = n("#snNudge", 0), selPx = n("#snSel", 1), snapPx = n("#snTol", 1);
   if (fine !== null) snapOpt.fineM = DL.back(fine) / perM(); if (step !== null) snapOpt.nudgeM = DL.back(step) / perM(); if (selPx !== null) snapOpt.selTol = Math.round(selPx); if (snapPx !== null) snapOpt.snapTol = Math.round(snapPx);
-  try { localStorage.setItem("cpm-snap", JSON.stringify(snapOpt)); } catch (e) {}
+  try { localStorage.setItem(snapKey(), JSON.stringify(snapOpt)); } catch (e) {}
   $("hint").textContent = "Snap Options applied."; draw();
 }
 // ---- Drawing constraints: ETABS's Drawing Control Type (its help: Drawing Constraints in ETABS) ----
