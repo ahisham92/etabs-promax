@@ -10743,6 +10743,13 @@ function etvViewMenu() {
     ["Refresh Window", "m:etv:refreshW", "Shift+Ctrl+W"], ["Refresh View", "m:etv:refreshV", "Shift+Ctrl+V"], 0,
     ["Show Rendered View (Ray Tracing)", "m:etv:render", "", true], ["DirectX View Settings", "m:etv:dx"]];
 }
+// ---- SAFE 20.1's View menu (Ehab's pictures 2026-12-15, field/reference-forms/safe/View): the menu itself is not
+// pictured, its forms are. SAFE runs on ETABS's platform, so it is ETABS's View menu with SAFE's form names: Set View
+// Limits (a plan box, no story range), Set View Options (SAFE's tabs), Set 3D View and DirectX View Settings as ETABS. ----
+const safeViewOff = ["supportline", "slabpanel", "layerO"];
+function safeViewMenu() {
+  return etvViewMenu().map(x => x && x[1] === "m:etv:limits" ? ["Set View Limits...", "m:etv:limits"] : x);
+}
 // ---- SAP2000 26.3's View menu, item for item (pictured 2026-12-17: field/reference-forms/sap2000/View/View menu.jpg):
 // Set 3D View (Ctrl+Shift+F3), Set 2D View (Ctrl+Shift+F2); Set Limits, Set Display Options (Ctrl+W); Rubber Band Zoom
 // (F2), Restore Full View (F3), Previous Zoom, Zoom In One Step (Shift+F2), Zoom Out One Step (Shift+F3); Pan (Shift+F4),
@@ -10762,13 +10769,6 @@ function sapViewMenu() {
     ["Show Selection Only", "m:etv:only", "Ctrl+Shift+J", !anySel], ["Invert View Selection", "m:etv:invert", "", !anyHidden], ["Remove Selection From View", "m:etv:hide", "", !sel.size],
     ["Restore Previous Selection To View", "m:etv:restore", "", !etv.lastHidden.length], ["Show All", "showAll", "Ctrl+Shift+A", !anyHidden], 0,
     ["Refresh Window", "m:etv:refreshW", "Ctrl+Shift+W"], ["Refresh View", "m:etv:refreshV", "Ctrl+Shift+V"], ["DirectX View Settings", "m:etv:dx"]];
-}
-// ---- SAFE 20.1's View menu (Ehab's pictures 2026-12-15, field/reference-forms/safe/View): the menu itself is not
-// pictured, its forms are. SAFE runs on ETABS's platform, so it is ETABS's View menu with SAFE's form names: Set View
-// Limits (a plan box, no story range), Set View Options (SAFE's tabs), Set 3D View and DirectX View Settings as ETABS. ----
-const safeViewOff = ["supportline", "slabpanel", "layerO"];
-function safeViewMenu() {
-  return etvViewMenu().map(x => x && x[1] === "m:etv:limits" ? ["Set View Limits...", "m:etv:limits"] : x);
 }
 function sapViewAct(a) {
   if (a === "3d") return sapView3d();
