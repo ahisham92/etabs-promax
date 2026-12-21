@@ -1010,7 +1010,9 @@ public static class SlabDefs
         if (b.From.Length < 2 || b.To.Length < 2 || !double.IsFinite(b.From[0] + b.From[1] + b.To[0] + b.To[1]) || Math.Abs(b.From[0] - b.To[0]) + Math.Abs(b.From[1] - b.To[1]) < 1e-9)
             throw new ArgumentException("Slab rebar goes from [x, y] to another [x, y].");
         if (!(b.WidthLeft >= 0) || !(b.WidthRight >= 0) || b.WidthLeft + b.WidthRight <= 0) throw new ArgumentException("The band's widths left and right are 0 or more, and not both 0.");
-        if (!(b.VerticalOffset >= 0)) throw new ArgumentException("The vertical offset (the bars' depth below the slab top) is 0 or more.");
+        // SAFE keeps the offset as its form gives it, -2 in below the slab top by default (Ehab's SAFE 20.1 slab rebar saves,
+        // issue 784, 2026-12-21), so a SAFE model takes a negative one as SAFE does.
+        if (!double.IsFinite(b.VerticalOffset) || b.VerticalOffset < 0 && m.Target != ProgramOptions.Safe) throw new ArgumentException("The vertical offset (the bars' depth below the slab top) is 0 or more.");
         if (b.BarSize.Length == 0) throw new ArgumentException("Give the bar size (a rebar of Define > Reinforcing Bar Sizes).");
         if (DefineTables.RebarSizes(m) is { Count: > 0 } sizes && !sizes.Exists(x => x.Name == b.BarSize))
             throw new ArgumentException($"There is no bar size '{b.BarSize}'. The model's: {string.Join(", ", sizes.Select(x => x.Name))}.");
