@@ -7295,6 +7295,7 @@ function modelerMenus(m) {
   if (program === "sap2000") m.View = sapViewMenu();
   if (etnOn()) m.Edit = eteEditMenu();
   if (program === "sap2000") m.Edit = sapEditMenu(m.Edit);
+  if (program === "safe") m.Edit = safeEditMenu();
   // ETABS 23.2's own Assign menu, item for item (hmEtabsAssignMenu); SAP2000's and SAFE's below.
   if (program === "etabs") m.Assign = hmEtabsAssignMenu(); else
   // SAP2000's Assign menu has no top-level section or restraint items: they are in its Joint, Frame and Area submenus.
@@ -8199,13 +8200,17 @@ async function hmSafeTable(full, name, dd) {
 function hmStoryGrid() {
   const defs = hm.defs || {}, gs = (defs.grid_system || {}).name || "G1";
   let rows = (defs.stories || []).map(s => ({name: s.name, height: s.height, was: s.name})), changed = false;
-  const d = dialog("Edit Story and Grid System Data", `<fieldset><legend>Story Data</legend><div style="display:flex;gap:30px"><select id="sgSL" size="8" style="width:130px;height:110px"></select>
+  // SAFE 20.1's is "Edit Grid System Data": its Grid Systems box only (pictures Edit/Edit Grid System Data, Ehab's PC
+  // 2026-12-15); its stories are not in this form.
+  const safe = program === "safe";
+  const d = dialog("Edit Story and Grid System Data", `<fieldset ${safe ? "hidden" : ""}><legend>Story Data</legend><div style="display:flex;gap:30px"><select id="sgSL" size="8" style="width:130px;height:110px"></select>
       <div style="display:flex;flex-direction:column;gap:6px;width:140px;margin-top:6px"><button id="sgS">Modify/Show Story Data...</button><span style="height:36px"></span><button id="sgQA">Quick Add Story</button><button id="sgSN">Set Story Names to Default</button></div></div></fieldset>
     <fieldset><legend>Grid Systems</legend><div style="display:flex;gap:30px"><select id="sgL" size="8" style="width:130px;height:110px"></select>
-      <div style="display:flex;flex-direction:column;gap:6px;width:160px"><button id="sgGA">Add New Grid System...</button><button id="sgG">Modify/Show Grid System...</button><button id="sgGD">Delete Grid System</button><span style="height:8px"></span>
+      <div style="display:flex;flex-direction:column;gap:6px;width:${safe ? 200 : 160}px"><button id="sgGA">Add New Grid System...</button><button id="sgG">Modify/Show Grid System...</button><button id="sgGD">Delete Grid System</button><span style="height:8px"></span>
         <button id="sgGC">Copy Existing Grid System...</button><span style="height:8px"></span><button id="sgDA">Add from .dxf File...</button><button id="sgDN">Add New from .dxf File...</button></div></div></fieldset>
     <div style="text-align:center;margin-top:8px"><button id="sgRV" style="width:90px">Refresh View</button></div>`,
-    [["OK", d => { if (!changed) return; return submit(d, "define_stories", {stories: rows.map(r => ({name: r.name, height: r.height, was: r.was}))}); }], ["Cancel"]], {width: 340});
+    [["OK", d => { if (!changed) return; return submit(d, "define_stories", {stories: rows.map(r => ({name: r.name, height: r.height, was: r.was}))}); }], ["Cancel"]], {width: safe ? 520 : 340});
+  if (safe) d.querySelector(".dt b").textContent = "Edit Grid System Data";
   const paint = () => { q(d, "#sgSL").innerHTML = rows.slice().reverse().map(r => `<option>${esc(r.name)}</option>`).join("") + `<option>${esc((defs.base || {}).name || "Base")}</option>`; };
   q(d, "#sgQA").onclick = () => {
     const used = new Set(rows.map(r => r.name)); let i = rows.length + 1; while (used.has("Story" + i)) i++;
@@ -11220,6 +11225,14 @@ function eteEditMenu() {
     ["Add/Edit Support Lines", [], "", true], 0, ["Add/Edit Design Strips", [["Design Strips...", "m:ex:strips"]]], 0,
     ["Auto Relabel All", "m:ete:relabel"]];
 }
+// SAFE 20.1's Edit menu: ETABS's (the same platform), with Edit Grid Systems... for Edit Stories and Grid Systems
+// (SAFE's form has grid systems only, picture Edit/Edit Grid System Data) and no Edit Links (SAFE has no links). The
+// menu itself was not pictured; Replicate (Linear, Radial, Mirror: no Story tab), Move, Divide Selected Frames, Edit Grid
+// System Data, Quick Cartesian Grids and Reference Points were (field/reference-forms/safe/Edit, Ehab's PC 2026-12-15).
+function safeEditMenu() {
+  const out = eteEditMenu().filter(x => !x || x[0] !== "Edit Links").map(x => x && x[1] === "m:storyGrid" ? ["Edit Grid Systems...", "m:storyGrid"] : x);
+  return out.filter((x, i) => x || (i > 0 && out[i - 1] && i < out.length - 1));
+}
 function etePick(d, n, done) {
   // Pick One/Two Points on Model: the form steps aside, the clicks snap as drawing does, and the form comes back filled in.
   d.style.display = "none"; const veil = document.querySelector(".veil:last-of-type"); if (veil) veil.style.display = "none";
@@ -11242,7 +11255,7 @@ function eteReplicate() {
   const objects = eteObjects(); if (!objects.length) return hmSay("Select the objects to replicate first.", true);
   const U = esc(hmU().l), names = stories.slice().reverse().map(s => s.name), p = panes[active], cur = p && p.mode === "plan" ? p.story : topStory();
   const box = (id, v) => `<span><input id="${id}" value="${v}" style="width:90px"> ${U}</span>`, tiny = +(({in: 1, ft: 1 / 12, mm: 25.4, cm: 2.54, m: 0.0254})[hmU().l] ?? 0.0254).toPrecision(4);
-  const d = dialog("Replicate", `<div class="itabs"><button class="on" data-page="linear">Linear</button><button data-page="radial">Radial</button><button data-page="mirror">Mirror</button><button data-page="story">Story</button></div>
+  const d = dialog("Replicate", `<div class="itabs"><button class="on" data-page="linear">Linear</button><button data-page="radial">Radial</button><button data-page="mirror">Mirror</button>${program === "safe" ? "" : `<button data-page="story">Story</button>`}</div>
     <div class="ipage on" data-page="linear"><fieldset><legend>Increment Data</legend><div class="g2"><span>dx</span>${box("rpX", 0)}<span>dy</span>${box("rpY", 0)}<span></span><span></span><span>Number</span><input id="rpN" value="1" style="width:90px"></div><div style="text-align:center;margin-top:8px"><button type="button" data-pk="linear">Pick Two Points on Model</button></div></fieldset></div>
     <div class="ipage" data-page="radial"><fieldset><legend>Rotate About Point</legend><label><input type="radio" name="rpC" value="center" checked> Center</label> <label><input type="radio" name="rpC" value="specify"> Specify</label><div class="g2"><span>X</span>${box("rpCX", 0)}<span>Y</span>${box("rpCY", 0)}</div><div style="text-align:center"><button type="button" data-pk="radial" disabled>Pick One Point on Model</button></div></fieldset>
       <fieldset><legend>Increment Data</legend><div class="g2"><span>Angle</span><span><input id="rpA" value="90" style="width:90px"> deg</span><span>Number</span><input id="rpRN" value="1" style="width:90px"></div></fieldset><label style="display:block;margin:6px 0"><input type="checkbox" id="rpRot" checked> Rotate Local Axes, where Applicable</label></div>
