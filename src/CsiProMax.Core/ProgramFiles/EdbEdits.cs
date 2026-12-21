@@ -4238,6 +4238,18 @@ public sealed partial class EdbEdits
     void Connect(Value joint, int type, int number)
     {
         var (types, numbers) = Connections(joint);
+        // A joint with nothing connected (no lists at all) that a new column now stands on gets its lists as AddFrame gives
+        // a beam's lone joint: of the kinds another joint's lists hold, and no longer a joint on its own (every-option
+        // recount on Ahmed's run copy, 2026-12-21: 3D templates put a column on such a joint, 4788).
+        if (types.Items is null && numbers.Items is null && !lonely.Any(l => l.Joint == joint))
+        {
+            var like = List(ObjectsSection, JointList, "joints").Concat(ShapesList(ObjectsSection, JointList)).Select(Connections)
+                .FirstOrDefault(c => c.Types.Items is { Count: > 0 } && c.Numbers.Items is { Count: > 0 });
+            if (like.Types is null) throw NoTemplate("a joint with something connected");
+            types.Items = []; numbers.Items = [];
+            lonely.Add((joint, like.Types.Items![0], like.Numbers.Items![0]));
+            if (!IsSafe20 || added.Contains(joint)) joint.Items![JUserJoint].Number = 0;
+        }
         if (types.Items is { Count: 0 } && lonely.FirstOrDefault(l => l.Joint == joint) is { Joint: not null } l)
         {
             types.Items.Add(Int(l.Type, type));
