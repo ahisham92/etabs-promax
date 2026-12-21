@@ -30,7 +30,7 @@ public static class ModelerTools
               "x_grids":{"type":"array","items":{"type":"object","properties":{"label":{"type":"string"},"at":{"type":"number"},"visible":{"type":"boolean"},"bubble":{"type":"string"}}},"description":"Quick templates: the grid lines spaced along X (a line at x = at), in m."},
               "y_grids":{"type":"array","items":{"type":"object","properties":{"label":{"type":"string"},"at":{"type":"number"},"visible":{"type":"boolean"},"bubble":{"type":"string"}}}},
               "story_data":{"type":"array","items":{"type":"object","properties":{"name":{"type":"string"},"height":{"type":"number"}}},"description":"Quick templates: the stories from the lowest up, heights in m."},
-              "quick":{"type":"object","description":"Quick templates: the template form's values in m and kN/m2: left_edge right_edge top_edge bottom_edge, slab_thickness column_size stiff_at_columns, drop_panels drop_size drop_thickness, beam_x_depth beam_x_width beam_y_depth beam_y_width, ribbed rib_depth rib_width_top rib_width_bottom rib_spacing rib_direction (X/Y), secondary_beams secondary_direction secondary_max_spacing secondary_number moment_frame (none/perimeter/intersecting), vierendeel_width panels_before panels_after first_bay_truss_at_top, dead_pattern dead_load live_pattern live_load, restraints (none/pinned/fixed), diaphragm (rigid/semi-rigid/none)."},
+              "quick":{"type":"object","description":"Quick templates: the template form's values in m and kN/m2: left_edge right_edge top_edge bottom_edge, slab_thickness column_size stiff_at_columns, drop_panels drop_size drop_thickness, beam_x_depth beam_x_width beam_y_depth beam_y_width, ribbed rib_depth rib_width_top rib_width_bottom rib_spacing rib_direction (X/Y), secondary_beams secondary_direction secondary_max_spacing secondary_number moment_frame (none/perimeter/intersecting), vierendeel_width panels_before panels_after first_bay_truss_at_top, dead_pattern dead_load live_pattern live_load, restraints (none/pinned/fixed), diaphragm (rigid/semi-rigid/none); SAFE's Story Dimensions: base_name (Name of Story Below), base_elevation (m), floor_story (Model Datum Name: only that story gets the floor, the others hold columns)."},
               "use":{"type":"object","description":"Quick templates: a section the model already has for a pick of the template form's Structural System Properties, by key (lat_col lat_bm grav_col grav_bm sec_bm deck; t1..t12 for the staggered truss), e.g. {\"grav_col\":\"SteelCol\"}. A key not given makes the template's own section."},
               "x_spans":{"type":"array","items":{"type":"number"},"description":"Bay sizes along X, in m."},
               "y_spans":{"type":"array","items":{"type":"number"}},
@@ -194,6 +194,8 @@ public static class ModelerTools
         t.FirstBayTrussAtTop = B("first_bay_truss_at_top", true);
         t.DeadPattern = S("dead_pattern", "Dead"); t.DeadLoad = N("dead_load", 0); t.LivePattern = S("live_pattern", "Live"); t.LiveLoad = N("live_load", 0);
         t.Restraints = S("restraints", "pinned"); t.Diaphragm = S("diaphragm", "rigid");
+        t.BaseName = S("base_name", "Base"); t.BaseElevation = N("base_elevation", 0);
+        if (S("floor_story", "") is { Length: > 0 } floor) t.FloorStory = floor;
         return t;
     }
 
