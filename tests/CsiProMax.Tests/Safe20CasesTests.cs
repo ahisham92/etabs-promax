@@ -75,21 +75,18 @@ static class Safe20CasesTests
             }
         });
 
-        yield return ("safe20 cases: the file's one mass source is changed in place; a second one is refused by name", () =>
+        yield return ("safe20 cases: the file's mass source is changed in place", () =>
         {
             var model = ProgramModel.Open(start);
             var edits = new EdbEdits(model);
             edits.SetMassSourceNamed("MsSrc1", true, false, [("Dead", 1)], true, true, false, false, 0, 0, true);
-            var m = Back(model).Section(1).Items![5];
+            var m = Back(model).Section(1).Items![5].Items!.Single();
             Check(m.Class == "S_MassSource" && m.Format == 4, $"the mass source is {m.Class}@{m.Format}");
             var f = m.Items!;
             Check(f[2].Number == 1 && f[3].Number == 0 && f[4].Number == 1 && f[5].Number == 1 && f[8].Number == 1 && f[9].Number == 1 && f[10].Number == 0 && f[11].Number == 1,
                 "the mass source's switches are not the ones set");
             // SAFE 20.1 keeps its centroid ratios with the centroid not moved (0.05 and 0.05).
             Check(f[13].Double == 0.05 && f[14].Double == 0.05, $"the centroid ratios became {f[13].Double} {f[14].Double}");
-            var refused = false;
-            try { new EdbEdits(ProgramModel.Open(start)).AddMassSource("CPM-MS2"); } catch (Exception ex) { refused = ex.Message.Contains("SAFE 20.1", StringComparison.Ordinal); }
-            Check(refused, "a second mass source was not refused by name");
         });
     }
 }

@@ -442,6 +442,15 @@ public static partial class EdbModel
                 // Local offsets (system -1); Global joint offsets (system 1, A02 of request 18) are the Insertion Point row.
                 if (Child(f, "FrameOffset") is { } offset && offset.Items![8].Number != 1) Line("LINEASSIGN", Q(LineName(f)), Q(Story(f.Field("Story")!.Number)), "OFFSETSYS", "LOCAL");
             }
+            // A beam's connection type (ETABS 20.0's FrameMomentBeam@5), on lines of its own after every frame's, as ETABS
+            // 20.0's own .e2k of Ehab's U1a has it. Only U1a's record has words; any other says "unknown", so it never reads
+            // as another type (EdbEdits.MomentBeam.cs).
+            foreach (var f in frames)
+                if (f.Items!.FirstOrDefault(v => v?.Name == "MomentBeam") is { Class: "FrameMomentBeam" } beam)
+                {
+                    if (EdbEdits.IsRbsIEndProgramDefault(beam)) Line("LINEASSIGN", Q(LineName(f)), Q(Story(f.Field("Story")!.Number)), "SPECMOMENTBEAM", Q("RBS"), "RBSTYPE", Q("PROGCALC"));
+                    else Line("LINEASSIGN", Q(LineName(f)), Q(Story(f.Field("Story")!.Number)), "SPECMOMENTBEAM", Q("unknown"));
+                }
         }
 
         bool SafeFile => program.Trim() == "SAFE";
