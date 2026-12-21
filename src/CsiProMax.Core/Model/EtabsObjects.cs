@@ -322,13 +322,25 @@ public static class EtabsObjects
 
     /// <summary>After story heights change: a curve's points (in global coordinates, as ETABS keeps them) go to its story's
     /// new level, and a user mesh moves up or down with its story (its top at the level).</summary>
-    public static void FollowLevels(StructuralModel m)
+    /// <paramref name="before"/>, each story's elevation before the change under its name after it, keeps a point on
+    /// another level on that level: a wall's bottom edge stays at the story below (every-option recount 2026-12-21 on
+    /// 00-base: define_stories after set_curve wall put wall W2's bottom edge at its top, and every later save refused it).
+    public static void FollowLevels(StructuralModel m, IReadOnlyDictionary<string, double>? before = null)
     {
+        const double tol = 1e-6;
+        var now = Enumerable.Range(0, m.Stories.Count).ToDictionary(i => m.Stories[i].Name, m.Elevation, StringComparer.Ordinal);
         foreach (var c in m.Curves ?? [])
         {
             var s = m.StoryIndex(c.Story); if (s < 0) continue;
             var z = m.Elevation(s);
-            c.Points = c.Points.Select(p => new[] { p[0], p[1], z }).ToList();
+            if (before is null || !before.TryGetValue(c.Story, out var was)) { c.Points = c.Points.Select(p => new[] { p[0], p[1], z }).ToList(); continue; }
+            double Moved(double pz)
+            {
+                foreach (var (name, e) in before)
+                    if (Math.Abs(e - pz) <= tol * Math.Max(1, Math.Abs(e)) && now.TryGetValue(name, out var to)) return to;
+                return pz + (z - was);
+            }
+            c.Points = c.Points.Select(p => new[] { p[0], p[1], Moved(p[2]) }).ToList();
         }
         foreach (var u in m.UserMeshes ?? [])
         {

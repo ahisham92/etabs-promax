@@ -194,7 +194,7 @@ public static class ModelTables
                 break;
             case Grids:
                 foreach (var g in m.Grids)
-                    rows.Add([m.GridSystem, g.Direction == "Y" ? "Y (Cartesian)" : "X (Cartesian)", g.Label, N(g.Coordinate),
+                    rows.Add([g.System ?? m.GridSystem, g.Direction == "Y" ? "Y (Cartesian)" : "X (Cartesian)", g.Label, N(g.Coordinate),
                         E2kText.Unquote(E2kText.Value(g.Extra, "BUBBLELOC") ?? (g.Direction == "Y" ? "\"Start\"" : "\"End\"")), E2kText.Unquote(E2kText.Value(g.Extra, "VISIBLE") ?? "\"Yes\"")]);
                 break;
             case Concrete:
@@ -489,15 +489,22 @@ public static class ModelTables
                 {
                     var type = r.Need(x.Row, x.Text, "LineType").ToUpperInvariant();
                     var dir = type.StartsWith('X') ? "X" : type.StartsWith('Y') ? "Y" : throw new ArgumentException($"{r.Name}, row {x.Row}: LineType is X (Cartesian) or Y (Cartesian).");
-                    return (x.Row, Dir: dir, Id: r.Need(x.Row, x.Text, "ID"), At: r.NeedNumber(x.Row, x.Number, "Ordinate"), Bubble: x.Text("BubbleLoc"), Visible: x.Text("Visible"));
+                    // The grid system of the line (Name): a model with a second grid system has a line "A" in each (every-option
+                    // recount 2026-12-21 on 00-base, define_grid_system add then import_tables_excel). Empty or the first
+                    // system's name is the first system.
+                    var sys = x.Text("Name");
+                    string? system = sys.Length == 0 || sys == m.GridSystem ? null : sys;
+                    if (system is not null && !m.MoreGridSystems.Exists(s => s.Name == system))
+                        throw new ArgumentException($"{r.Name}, row {x.Row}: there is no grid system '{sys}'.");
+                    return (x.Row, Dir: dir, Id: r.Need(x.Row, x.Text, "ID"), At: r.NeedNumber(x.Row, x.Number, "Ordinate"), Bubble: x.Text("BubbleLoc"), Visible: x.Text("Visible"), System: system);
                 }).ToList();
-                Unique(r.Name, list.Select(x => (x.Row, x.Id)), "the grid line");
+                Unique(r.Name, list.Select(x => (x.Row, x.System is null ? x.Id : x.System + "/" + x.Id)), "the grid line");
                 var grids = new List<GridLine>();
                 foreach (var g in list)
                 {
-                    var line = m.Grids.Find(x => x.Label == g.Id) ?? new GridLine
+                    var line = m.Grids.Find(x => x.Label == g.Id && x.System == g.System) ?? new GridLine
                     {
-                        Label = g.Id, Extra = ["VISIBLE", "\"Yes\"", "BUBBLELOC", g.Dir == "X" ? "\"End\"" : "\"Start\""],
+                        Label = g.Id, System = g.System, Extra = ["VISIBLE", "\"Yes\"", "BUBBLELOC", g.Dir == "X" ? "\"End\"" : "\"Start\""],
                     };
                     line.Direction = g.Dir; line.Coordinate = g.At;
                     void Put(string key, string value)

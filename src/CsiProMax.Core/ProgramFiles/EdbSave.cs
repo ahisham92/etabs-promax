@@ -1927,7 +1927,7 @@ public static partial class EdbSave
             string[] handled = [.. FrameModifierKeys, "RELEASE", "PIER", "SPANDREL", "CARDINALPT", "LENGTHOFFI", "LENGTHOFFJ", "RIGIDZONE", "MINNUMSTA", "MAXSTASPC", "SPRINGPROP", "SPECMOMENTBEAM", "RBSTYPE",
                 // The stiffness transform and the local offset system come with a new cardinal point (above), not alone.
                 .. cpWas != cpNow && cpWas is null ? new[] { "TRANSFORMSTIFF", "OFFSETSYS" } : []];
-            if (Rest(old.Extra, "ANG", handled) != Rest(a.Extra, "ANG", handled)) No($"{label}: other assignments ({Rest(a.Extra, "ANG", handled)})");
+            if (!SameRest(old.Extra, a.Extra, "ANG", handled)) No($"{label}: other assignments ({Rest(a.Extra, "ANG", handled)})");
         }
 
         // Areas: property, diaphragm and pier label on areas the file has (a diaphragm or pier label the same save adds goes
@@ -1995,7 +1995,7 @@ public static partial class EdbSave
             // A wall's ADDRESTRAINT is always "Yes" in an .EDB (EdbObjects reads every wall so; ETABS 23.2's own wall, big-test
             // R14 W226), whatever the Engine's text had: no change to plan (0.4.113 small sample, Ehab 2026-12-07).
             string[] areaHandled = now.Areas.Find(x => x.Label == a.Label)?.Kind == AreaKind.Wall ? [.. AreaModifierKeys, "ANG", "SPRINGPROP", "ADDRESTRAINT"] : [.. AreaModifierKeys, "ANG", "SPRINGPROP"];
-            if (Rest(old.Extra, "PIER", areaHandled) != Rest(a.Extra, "PIER", areaHandled)) No($"{label}: other assignments ({Rest(a.Extra, "PIER", areaHandled)})");
+            if (!SameRest(old.Extra, a.Extra, "PIER", areaHandled)) No($"{label}: other assignments ({Rest(a.Extra, "PIER", areaHandled)})");
         }
 
         // Joint restraints: fixed or pinned.
@@ -3497,6 +3497,29 @@ public static partial class EdbSave
     static string? Text(List<List<string>> extra, string key) => extra.Select(l => E2kText.Value(l, key)).FirstOrDefault(v => v is not null);
 
     /// <summary>An assignment's words with the given keys and their values left out.</summary>
+    /// <summary>Whether two objects' other assignments are the same, whatever their order or lines: the file read back
+    /// says a floor's CARDINALPOINT inline, where the Engine's object keeps it on a line of its own (every-option recount
+    /// 2026-12-21 on 00-base: after add_dxf_model 3d, every later save was refused for area F4 at Base).</summary>
+    static bool SameRest(List<List<string>> was, List<List<string>> now, string key, string[] more)
+    {
+        var (a, b) = (Rest(was, key, more), Rest(now, key, more));
+        if (a == b) return true;
+        static List<string>? Pairs(string rest)
+        {
+            var w = rest.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (w.Length % 2 != 0) return null;
+            var pairs = new List<string>();
+            for (var i = 0; i < w.Length; i += 2)
+            {
+                if (w[i].StartsWith('"') || !w[i + 1].StartsWith('"') && !double.TryParse(w[i + 1], NumberStyles.Float, CultureInfo.InvariantCulture, out _)) return null;
+                pairs.Add(w[i] + " " + w[i + 1]);
+            }
+            pairs.Sort(StringComparer.Ordinal);
+            return pairs;
+        }
+        return Pairs(a) is { } pa && Pairs(b) is { } pb && pa.SequenceEqual(pb);
+    }
+
     static string Rest(List<List<string>> extra, string key, string[] more)
     {
         var words = extra.SelectMany(l => l).ToList();
