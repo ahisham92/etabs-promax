@@ -213,16 +213,23 @@ public static class SapFormRoundTrip
         }
     }
 
-    /// <summary>In the scratch SAP2000 that opened the .s2k: every table read back from SAP2000, field by field.</summary>
+    /// <summary>In the scratch SAP2000 that opened the .s2k: every table read back from SAP2000, field by field. On a
+    /// SAP2000 older than the 26.3 the forms were copied from, what it has not is named as not in that version, beside
+    /// the step that compared all it has (<see cref="OlderOnly"/>).</summary>
     public static void Check(FieldContext ctx)
     {
         var link = ctx.Link;
         foreach (var group in Forms.GroupBy(f => f.Form))
-            ctx.Step($"SAP2000 form {group.Key}: SAP2000 holds every value the Engine's form set", () =>
+        {
+            var step = $"SAP2000 form {group.Key}: SAP2000 holds every value the Engine's form set";
+            var absent = new List<string>();
+            var older = false;
+            ctx.Step(step, () =>
             {
                 if (!FieldTest.IsLive(link)) throw new FieldSkipException("no CSI program is behind this stand-in, so there is no SAP2000 table to read back");
+                older = OlderProgram.IsOlder(link);
                 var wrong = new List<string>();
-                foreach (var (_, table, name, rows) in group)
+                foreach (var (_, table, name, rows0) in group)
                 {
                     TableData? data;
                     string? blank;
@@ -230,20 +237,58 @@ public static class SapFormRoundTrip
                     catch (EtabsException ex) { wrong.Add($"{table}: SAP2000 did not read it back ({ex.Message})"); continue; }
                     // No field names read back is said as that, not as values that differ (Ehab's SAP2000 24, #802).
                     if (data is null) { wrong.Add(blank!); continue; }
-                    var key = Array.FindIndex(data.Fields.ToArray(), f => f.Equals(DefineKey(table), StringComparison.OrdinalIgnoreCase));
+                    var fields = data.Fields.ToArray();
+                    var (rows, leftOut) = older ? OlderOnly(group, table, rows0) : (rows0, []);
+                    absent.AddRange(leftOut.Select(x => $"{table} {name}: {x}"));
+                    var key = Array.FindIndex(fields, f => f.Equals(DefineKey(table), StringComparison.OrdinalIgnoreCase));
                     var mine = data.Rows.Where(r => key >= 0 && key < r.Length && r[key] == name).ToList();
                     if (mine.Count != rows.Length) { wrong.Add($"{table}: SAP2000 has {mine.Count} rows for {name}, the form set {rows.Length}"); continue; }
                     for (var i = 0; i < rows.Length; i++)
                         foreach (var (field, value) in rows[i])
                         {
-                            var at = Array.FindIndex(data.Fields.ToArray(), f => f.Equals(field, StringComparison.OrdinalIgnoreCase));
+                            var at = Array.FindIndex(fields, f => f.Equals(field, StringComparison.OrdinalIgnoreCase));
+                            if (at < 0 && older) { absent.Add($"{table}: field {field}"); continue; }
                             var got = at >= 0 && at < mine[i].Length ? mine[i][at] : null;
-                            if (!Same(value, got)) wrong.Add($"{table} {name} row {i + 1} {field}: form {value}, SAP2000 {got ?? "(no field)"}");
+                            if (!OlderProgram.Same(value, got, older)) wrong.Add($"{table} {name} row {i + 1} {field}: form {value}, SAP2000 {got ?? "(no field)"}");
                         }
                 }
                 FieldContext.Expect(wrong.Count == 0, string.Join("; ", wrong.Take(12)) + (wrong.Count > 12 ? $"; and {wrong.Count - 12} more" : ""));
                 return $"{group.Count()} tables, every field the same";
             });
+            if (older) OlderProgram.Name(ctx, link, step, group.Key, absent);
+        }
+    }
+
+    /// <summary>
+    /// What a SAP2000 older than 26.3 keeps of a form's rows, and what it does not by its own word, each as SAP2000
+    /// 24.0.0 (Ultimate) answered Ehab's direct probes (issue #802, 2026-12-17, a new portal model):
+    /// <list type="bullet">
+    /// <item>a symmetric hinge's negative points: Def 03 read "5 of 9 records", "Hinge property CPM-FH1 is symmetric;
+    /// FDPoint 1 is ignored; record skipped" for -E to -B, so only the points A to E are compared;</item>
+    /// <item>a Moment-Rot hinge's SSAbsLen: SAP2000 24 read back 0.1 whatever was written (the full row and the row of
+    /// four fields alike), so it is not compared there.</item>
+    /// </list>
+    /// </summary>
+    internal static (Dictionary<string, string>[] Rows, List<string> LeftOut) OlderOnly(IEnumerable<(string Form, string Table, string Name, Dictionary<string, string>[] Rows)> form, string table, Dictionary<string, string>[] rows)
+    {
+        var general = form.FirstOrDefault(f => f.Table.StartsWith("Hinges Def 02", StringComparison.OrdinalIgnoreCase)).Rows?.FirstOrDefault();
+        if (general is null) return (rows, []);
+        var leftOut = new List<string>();
+        if (table.StartsWith("Hinges Def 03", StringComparison.OrdinalIgnoreCase) && general.GetValueOrDefault("Symmetric")?.Equals("Yes", StringComparison.OrdinalIgnoreCase) == true)
+        {
+            var negative = rows.Where(r => r.GetValueOrDefault("FDPoint")?.StartsWith('-') == true).ToList();
+            if (negative.Count > 0)
+            {
+                leftOut.Add($"the negative points {string.Join(", ", negative.Select(r => r["FDPoint"]))} of a symmetric hinge (it skips them)");
+                rows = [.. rows.Except(negative)];
+            }
+        }
+        if (table.StartsWith("Hinges Def 02", StringComparison.OrdinalIgnoreCase) && general.GetValueOrDefault("FDType")?.Equals("Moment-Rot", StringComparison.OrdinalIgnoreCase) == true && general.ContainsKey("SSAbsLen"))
+        {
+            leftOut.Add($"SSAbsLen {general["SSAbsLen"]} on a Moment-Rot hinge (it keeps 0.1)");
+            rows = [.. rows.Select(r => r.Where(kv => kv.Key != "SSAbsLen").ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.Ordinal))];
+        }
+        return (rows, leftOut);
     }
 
     /// <summary>In the scratch SAP2000: each Assign > Area form's table read back for that area, field by field.</summary>
