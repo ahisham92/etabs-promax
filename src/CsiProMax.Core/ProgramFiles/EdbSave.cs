@@ -941,7 +941,10 @@ public static partial class EdbSave
         // A level beam reversed: its two joints swapped, axes 1 and 3 turned round and a bay of its plan points the other
         // way, the records SAFE 20.1's own beams (02, its beam bay list) hold as ETABS's do (EdbEdits.ReverseFrame; reverse
         // on SAFE 20.1's RC-PN, Ahmed 2026-12-17).
-        + @"|^reverse beam .+ at .+ \(joint ",
+        + @"|^reverse beam .+ at .+ \(joint "
+        // A second mass source: Define > Mass Source > Add New as SAFE 20.1 itself saved MsSrc2 (Ehab's mass-source.FDB, issue
+        // 784, 2026-12-17), a copy of MsSrc1 with its own name, GUID and values (EdbEdits.AddMassSource).
+        + @"|^add mass source ",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     static List<(string What, Action<EdbEdits> Step)> Plan(StructuralModel was, StructuralModel now, EdbModel.ObjectNames names, List<string> refused, List<string> edits, Dictionary<string, string> autos, Func<string, bool> outlined)
