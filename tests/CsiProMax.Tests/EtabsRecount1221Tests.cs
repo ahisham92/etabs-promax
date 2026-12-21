@@ -1,3 +1,5 @@
+using CsiProMax.ProgramFiles;
+using static CsiProMax.ProgramFiles.RecordLayouts;
 using CsiProMax.CsiTables;
 using CsiProMax.Model;
 
@@ -8,6 +10,7 @@ using CsiProMax.Model;
 ///   its own: the save called that "other assignments" (EdbSave.SameRest).
 /// - Excel/table import of the grid lines put a second grid system's line "A" with the first's (ModelTables, Grids).
 /// - Story Data after a curved wall put the wall's bottom edge at its top (EtabsObjects.FollowLevels).
+/// - A 3D template's column on a joint with nothing connected was refused for want of that joint's lists (EdbEdits.Connect).
 /// </summary>
 static class EtabsRecount1221Tests
 {
@@ -24,6 +27,21 @@ static class EtabsRecount1221Tests
             Check(Same(file, engine), "the same words in another order were called a change");
             var changed = new List<List<string>> { new() { "OBJMESHTYPE", "\"DEFAULT\"", "ADDRESTRAINT", "\"Yes\"", "TRANSFORMSTIFFNESSFOROFFSETS", "\"No\"" }, new() { "CARDINALPOINT", "\"TOP\"" } };
             Check(!Same(file, changed), "a changed value was taken as the same");
+        });
+
+        yield return ("recount 12-21: a column on a joint with nothing connected gets that joint's lists", () =>
+        {
+            static CsiProMax.ProgramFiles.ProgramModel Open(byte[] b) => CsiProMax.ProgramFiles.ProgramModel.Open(CsiProMax.ProgramFiles.ProgramFile.Read(b));
+            var m = Open(EdbEditsTests.ModelWithColumn());
+            Check(new CsiProMax.ProgramFiles.EdbEdits(m).AddJoint(18000, 6000, 3000) == "10", "a lone joint 10 on Story1");
+            var back = Open(m.Write());
+            var edits = new CsiProMax.ProgramFiles.EdbEdits(back);
+            edits.AddColumn(18000, 6000, 3000, 6000, "COL400");
+            var again = Open(back.Write());
+            var joint = again.Section(4).Items![0].Items!.Single(j => j.Items![0].Text == "10");
+            var lists = joint.Items![51].Items![44];
+            Check(lists.Items![276].Items is [{ Number: 2 }] && lists.Items[277].Items?.Count == 1, "joint 10 lists the column");
+            Check(joint.Items[14].Number == 1 && joint.Items[15].Number == 0, "one object connected, no longer a joint on its own");
         });
 
         yield return ("recount 12-21: grid lines of a second grid system go through the tables with their system", () =>
@@ -55,4 +73,41 @@ static class EtabsRecount1221Tests
             Check(m.Curves[1].Points.All(p => Math.Abs(p[2] - (zTop + 0.5)) < 1e-9), $"the top edge is at {m.Curves[1].Points[0][2]}, not {zTop + 0.5}");
         });
     }
+}
+
+static partial class EdbEditsTests
+{
+    /// <summary>The test model with a column at plan point 7 (18, 0) m from Story1 to Story2, as the series 3 column test
+    /// makes it: something to copy a new column from.</summary>
+    internal static byte[] ModelWithColumn()
+    {
+        var m = Open(Model());
+        // A column at plan point 7 (18, 0) m from Story1 to Story2: joints 8 and 9, frame 8, column bay C1.
+        var point = Rec("PointName", 1);
+        Txt(point.Items![0], G()); Txt(point.Items[1], "7"); Dbl(point.Field("X")!, 18000);
+        List(m, 3, 0).Add(point);
+        var bay = Rec("LineBay", 1);
+        Txt(bay.Items![0], G()); Txt(bay.Items[1], "C1"); bay.Items[4].Number = 7; bay.Items[5].Number = 7; bay.Items[6].Number = 1;
+        bay.Items[9] = Curve(0, 0, 0, 0, 0, 0);
+        (m.Section(3).Items![1].Items ??= []).Add(bay);
+        List(m, 4, 0).Add(Joint("8", 7, 2, 18000, 0, 3000, [(2, 8)], false));
+        List(m, 4, 0).Add(Joint("9", 7, 1, 18000, 0, 6000, [(2, 8)], false));
+        var column = Frame("8", 1, 1, 2, 1, false);
+        var f = column.Items!;
+        f[3].Number = 1; f[5].Items = Ints(Kind.Int32, 8, 9); f[7].Number = 1; Dbl(f[20], 3000);
+        f[6] = Curve(18000, 0, 3000, 18000, 0, 6000);
+        f[6].Items![8].Items = Doubles(0, 0, 0); f[6].Items[9].Items = Doubles(0, 0, 0);
+        f[127].Items = Ints(Kind.Byte, 0);
+        var inner = new Value { Kind = Kind.GuidRecord, Class = "2463542F-1FE4-4951-8C01-C19FC9D5E2B5", Format = 3, Items = Fields(Layouts.Of("G_2463542F_1FE4_4951_8C01_C19FC9D5E2B5", 3, Version)!) };
+        inner.Items![^1] = new Value { Kind = Kind.GuidRecord, Class = RecordReader.NothingObject };
+        Dbl(inner.Items[33], 27.3); inner.Items[74].Number = 2;
+        var outer = new Value { Kind = Kind.GuidRecord, Class = "F515121A-D220-4BC6-8782-0080413075A1", Format = 1, Items = Fields(Layouts.Of("G_F515121A_D220_4BC6_8782_0080413075A1", 1, Version)!) };
+        outer.Items![3] = inner;
+        var mesh = Rec("S_FrameAutoMesh", 1);
+        mesh.Items![11] = outer;
+        f[150] = new Value { Kind = Kind.Record, Name = f[150].Name, Class = mesh.Class, Format = mesh.Format, Items = mesh.Items };
+        List(m, 4, 1).Add(column);
+        return m.Write();
+    }
+
 }
