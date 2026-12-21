@@ -10,6 +10,7 @@ using CsiProMax.Model;
 ///   its own: the save called that "other assignments" (EdbSave.SameRest).
 /// - Excel/table import of the grid lines put a second grid system's line "A" with the first's (ModelTables, Grids).
 /// - Story Data after a curved wall put the wall's bottom edge at its top (EtabsObjects.FollowLevels).
+/// - Excel/table import of the area sections refused a null area's own section "None" (ModelTables, AreaSections).
 /// - A 3D template's column on a joint with nothing connected was refused for want of that joint's lists (EdbEdits.Connect).
 /// </summary>
 static class EtabsRecount1221Tests
@@ -56,6 +57,17 @@ static class EtabsRecount1221Tests
             Check(copy.Grids.Count == m.Grids.Count, $"{copy.Grids.Count} grid lines came back of {m.Grids.Count}");
             Check(copy.Grids.Count(g => g.Label == first.Label) == 2, "line " + first.Label + " is not in both grid systems");
             Check(copy.Grids.Single(g => g.System == "G2").Coordinate == first.Coordinate + 100, "the second system's line moved");
+        });
+
+        yield return ("recount 12-21: a null area's section None goes through the tables", () =>
+        {
+            var m = Templates.ConcreteFrame("Null", [6, 5], [4], 3, 3.2);
+            var a = m.AreaAssigns.First();
+            a.Section = "None";
+            var tables = ModelTables.Export(m, [ModelTables.AreaSections]);
+            var copy = ModelFile.FromJson(ModelFile.ToJson(m));
+            ModelTables.Import(copy, tables);
+            Check(copy.AreaAssigns.Single(x => x.Label == a.Label && x.Story == a.Story).Section == "None", "the area's section None did not come back");
         });
 
         yield return ("recount 12-21: Story Data keeps a wall's curved bottom edge on the story below", () =>
