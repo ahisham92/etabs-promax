@@ -233,6 +233,10 @@ static class SafeEveryOptionTests
         foreach (var (name, tool, steps) in Cases)
         {
             if (only is not null && !only.IsMatch(name)) continue;
+            // A case that calls a command hidden on a SAFE model (ToolPrograms: links, braces, auto lateral loads, dimension
+            // lines, work planes...) tests what SAFE has not: SAFE's chat never offers it, so it is not run (Ahmed 2026-12-17,
+            // "hide what SAFE has not"; the 2026-12-21 recount counted 11 such cases as refusals).
+            if (steps.Split(";;").Select(x => x.Trim()).Where(x => x != "SAVE" && x.Contains('|')).Select(x => x[..x.IndexOf('|')]).Any(t => !ToolPrograms.Has(ProgramOptions.Safe, t))) continue;
             var (outcome, detail) = One(model, map, steps);
             Row(name, outcome, detail);
         }
