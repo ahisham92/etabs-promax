@@ -55,6 +55,8 @@ public static class ProgramModelOpen
             // 22.7 file 2 has Case-1 to Case-3 set not to run, and every save into it was refused for "load case Case-1:
             // run" (SAFE every-command test on main, Ahmed 2026-12-17).
             CsiProMax.ProgramFiles.EdbSave.TakeNotRun(model, records);
+            // SAFE 20.1's slab rebar objects (Ehab's saves, issue 784, 2026-12-21).
+            CsiProMax.ProgramFiles.EdbSave.TakeSlabRebars(model, records);
             model.OpenedFrom = new OpenedFromFile { Path = Path.GetFullPath(path), WrittenUtc = File.GetLastWriteTimeUtc(path), Stamp = ModelFile.Stamp(model) };
             say?.Invoke($"Read {Path.GetFileName(path)} itself, with no {program.Name} window");
             var saved = CsiProMax.ProgramFiles.EdbEdits.Writes(file.Program)

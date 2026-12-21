@@ -75,7 +75,9 @@ public static partial class EdbSave
         model.Target = file.Program.StartsWith("SAFE", StringComparison.Ordinal) ? "safe" : "etabs";
         // The cases set not to run (field 58 of each case: run-flags R01), so a save compares like with like. SAFE's
         // case record keeps the flag in the same field (Ahmed's SAFE 22.7 file 2: Case-1 to Case-3 at 0, 2026-12-17).
-        TakeNotRun(model, ProgramModel.Open(file));
+        var records = ProgramModel.Open(file);
+        TakeNotRun(model, records);
+        TakeSlabRebars(model, records);
         return model;
     }
 
@@ -100,6 +102,8 @@ public static partial class EdbSave
         var (text, names) = EdbModel.E2kWithNames(file);
         var before = E2kReader.Read(text);
         EdbModel.PutAssignRows(file, before);
+        var safe20 = file.Program.StartsWith("SAFE", StringComparison.Ordinal) && file.Version.Trim() == "19.16";
+        if (safe20) TakeSlabRebars(before, ProgramModel.Open(file));
         OutputStationsToText(target);
         MomentBeamToText(target); // EdbSave.MomentBeam.cs
         AreaLocalAxesToText(target);
@@ -134,7 +138,7 @@ public static partial class EdbSave
         static string EtabsExtras(StructuralModel m) => System.Text.Json.JsonSerializer.Serialize(m.Extras?.Strips ?? []);
         if (EtabsExtras(before) != EtabsExtras(target)) refused.Add("a change to program extras is not written into the .EDB by the Engine yet");
         refused.AddRange(ObjectTableRefusals(before, target));
-        refused.AddRange(KeptExtraRefusals(before, target)); // slab rebar, SAP2000's own objects (EdbSave.KeptExtras.cs)
+        refused.AddRange(KeptExtraRefusals(before, target, safe20)); // slab rebar, SAP2000's own objects (EdbSave.KeptExtras.cs)
         // ETABS keeps every wall with joints added where restraints are (a wall has no such switch in the file): a new
         // wall the Engine gave "No" reads back "Yes", as each of the 481 walls of Ahmed's run copy does.
         foreach (var a in target.AreaAssigns.Where(a => !names.Areas.ContainsKey((a.Label, a.Story)) && target.Areas.Find(x => x.Label == a.Label)?.Kind == AreaKind.Wall))
@@ -331,7 +335,7 @@ public static partial class EdbSave
         // The frame sections ETABS computed (an outline of their own): a section the program only defaults (ConcBm and
         // ConcCol of a new model, which have no outline and the program's rough values) is never copied.
         var fileModel = new Lazy<ProgramModel>(() => ProgramModel.Open(file));
-        var plan = Plan(before, planned, names with { Safe20 = file.Program.StartsWith("SAFE", StringComparison.Ordinal) && file.Version.Trim() == "19.16" }, refused, edits, autos, name => EdbEdits.HasOutline(fileModel.Value, name));
+        var plan = Plan(before, planned, names with { Safe20 = safe20 }, refused, edits, autos, name => EdbEdits.HasOutline(fileModel.Value, name));
         refused.AddRange(AreaReshapes(before, planned, names));
         AssignRowSteps(before, planned, names, plan, edits, refused);
         // Analyze > Set Load Cases to Run: each case whose run flag changed (run-flags R01, R02; the every-command test on
@@ -348,6 +352,7 @@ public static partial class EdbSave
         // A beam overwrite's LLRF into the frame's design record (edits3 184).
         FrameRowPlan(planned, file, names, plan, edits);
         PanelEdgePlan(before, planned, file, names, plan, edits, refused);
+        if (safe20) SlabRebarPlan(before, target, plan, edits, refused);
         NotesPlan(planned, file, plan, edits, refused);
         SpandrelMultistoryPlan(before, target, plan, edits);
         if (lineLabels.Count + areaLabels.Count > 0) { plan.Insert(0, ($"relabel {lineLabels.Count} frames and {areaLabels.Count} areas", e => e.RenameLabels(lineLabels, areaLabels))); edits.Insert(0, $"relabel {lineLabels.Count} frames and {areaLabels.Count} areas"); }
@@ -418,7 +423,7 @@ public static partial class EdbSave
         // at once on ETABS 23.2's combination and spring records, which are now written as SAFE 20.1 saves them.
         if (file.Program.StartsWith("SAFE", StringComparison.Ordinal))
         {
-            var safe20 = file.Version.Trim() == "19.16";
+            // safe20: SAFE 20.1 (format 19.16), set at the top
             foreach (var (what, _) in plan.Where(x => !(safe20 ? Safe20Writes(x.What) || Safe20Derived(x.What) : SafeWrites(x.What) || SafeDerived(x.What))).ToList())
                 refused.Add($"{what} is not written into {file.Program.Trim()}{(safe20 ? " 20.1" : "")}'s own file by the Engine yet");
         }
@@ -552,6 +557,7 @@ public static partial class EdbSave
         differ.AddRange(DesignPrefRowDifferences(before, target, bytes));
         differ.AddRange(FrameRowDifferences(planned, names, bytes));
         differ = PanelEdgeDifferences(before, planned, names, bytes, differ);
+        if (safe20) differ.AddRange(SlabRebarDifferences(target, bytes));
         differ.AddRange(TargetRowDifferences(before, target, bytes));
         if (Releases(back) != Releases(target)) differ.Add("slab line releases: the file reads back " + Releases(back).Replace("\n", "; ") + ", the Engine has " + Releases(target).Replace("\n", "; "));
         // A joint with nothing but USERJOINT "Yes" (add_joints) has no line in the program's own text: ETABS 23.2 writes
@@ -946,6 +952,9 @@ public static partial class EdbSave
         // A joint's added mass: the JointMass record SAFE 20.1 itself saved on joint 1 (Ehab's joint-mass.FDB, issue 784,
         // 2026-12-17), written as ETABS's with SAFE's last two numbers (EdbEdits.SetJointMass).
         + @"|^joint .+: added mass [0-9]"
+        // A slab rebar object drawn, changed or deleted: the SlabRebar@3 record SAFE 20.1 itself saved (Ehab's slab-rebar,
+        // -b, -size and -spacing saves, issue 784, 2026-12-21; EdbEdits.SetSafe20SlabRebar).
+        + @"|^slab rebar .+ (drawn|changed|deleted)$"
         // A second mass source: Define > Mass Source > Add New as SAFE 20.1 itself saved MsSrc2 (Ehab's mass-source.FDB, issue
         // 784, 2026-12-17), a copy of MsSrc1 with its own name, GUID and values (EdbEdits.AddMassSource).
         + @"|^add mass source ",
