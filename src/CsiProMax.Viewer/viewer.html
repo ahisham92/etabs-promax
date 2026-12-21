@@ -4136,6 +4136,7 @@ const viewerMenus = () => {
     Display: (() => {
       const has = re => Object.values(P ? P.tables : {}).some(t => t.rows && t.rows.length && re.test(norm(t.name))), plots = P ? Object.values(P.tables).some(t => t.rows && t.rows.length > 1) : false;
       if (program === "etabs") return etaDisplayMenu(has);
+      if (program === "safe" && window.cpmLive) return safeDisplayMenu(has);
       if (program === "sap2000" && window.cpmLive) return sapDisplayMenu(has);
       return [["Undeformed Shape", "r:model", "F4"], [program === "sap2000" ? "Show Load Assigns" : "Load Assigns", ["joint", "frame", "shell"].map(k => [loadWord(k) + "...", "loads:" + k, "", !loadTables(k).length])], 0, ["Deformed Shape...", "dlg:deformed", "F6", !disp.size], only(["etabs", "sap2000"], ["Mode Shapes...", "dlg:modes", "", !P || !modeCases().length]), ["Animate Deformed Shape", "anim", "", res.mode !== "deformed"], 0,
         ["Force/Stress Diagrams", [["Support/Spring Reactions...", "dlg:reactions", "", !reacts.size], ["Frame Forces and Moments...", "dlg:forces", "F8", !forces.size], ["Shell Forces/Stresses...", "dlg:shells", "", !shellRes.size],
@@ -4853,7 +4854,9 @@ function etrAllTables() { if (!tables || !Object.keys(tables).length) fillTables
 // only the tables the model uses, Selection Only and Show Unformatted, Save/Show/Delete Named Set (greyed), and
 // "Table Formats File..." with "Current Table Formats File: Program Default".
 function etrChooseTables(ed) {
-  const PK = ed ? eteIdbPicked : etrPicked, sapT = !ed && program === "sap2000";
+  // SAFE 20.1 (picture Display/Choose Tables for Display): only the tables the model uses, no "Show if Used in Model",
+  // and each top branch with its count, "(0 of 53 tables selected)".
+  const PK = ed ? eteIdbPicked : etrPicked, sapT = !ed && program === "sap2000", safeT = !ed && program === "safe";
   const all = ed ? Object.fromEntries(ed.names.map(n => [n, {name: n, rows: new Array(ed.counts.get(n) || 0)}])) : etrAllTables(), names = Object.keys(all).sort();
   const pats = (P.model.load_patterns || []).map(p => typeof p === "string" ? p : p.name).filter(Boolean);
   const cases = [...new Set(Object.values(P.tables).flatMap(t => tableCases(t).map(c => casePart(c).base)))].sort();
@@ -4863,7 +4866,7 @@ function etrChooseTables(ed) {
     <div class="etrCTb"><div class="etrTree" id="ctT"></div>
       <div class="etrCTr"><fieldset><legend>Load Patterns (Model Def.)</legend><button id="ctP">Select Load Patterns...</button><div id="ctPn"></div></fieldset>
         ${hasRes ? `<fieldset><legend>Load Cases (Results)</legend><button id="ctC">Select Load Cases...</button><div id="ctCn"></div></fieldset>` : ""}
-        <fieldset><legend>Options</legend><label><input type="checkbox" id="ctSel" ${sel.size || selJ.size ? "" : "disabled"}>Selection Only</label>${ed ? `<label><input type="checkbox" id="ctAll" disabled>Show All Fields</label><label><input type="checkbox" id="ctExp">Expose All Input Tables</label>` : `${sapT ? `<input type="checkbox" id="ctUsed" checked hidden>` : `<label><input type="checkbox" id="ctUsed">Show if Used in Model</label>`}<label><input type="checkbox" id="ctUnf">Show Unformatted</label>`}</fieldset>
+        <fieldset><legend>Options</legend><label><input type="checkbox" id="ctSel" ${sel.size || selJ.size ? "" : "disabled"}>Selection Only</label>${ed ? `<label><input type="checkbox" id="ctAll" disabled>Show All Fields</label><label><input type="checkbox" id="ctExp">Expose All Input Tables</label>` : `${sapT || safeT ? `<input type="checkbox" id="ctUsed" checked hidden>` : `<label><input type="checkbox" id="ctUsed">Show if Used in Model</label>`}<label><input type="checkbox" id="ctUnf">Show Unformatted</label>`}</fieldset>
         <fieldset><legend>Named Sets</legend>${sapT ? `<button disabled>Save Named Set...</button>` : ""}<button id="ctNS" ${ed ? "" : "disabled"}>Show Named Set...</button>${sapT ? `<button disabled>Delete Named Set...</button>` : ""}</fieldset>
         <span></span><div class="etrOkC"><button id="ctOK" class="primary" disabled>OK</button><button id="ctCa">Cancel</button></div></div></div>
     ${ed ? `<div class="etrCTf"><span>Click the OK button to interactively edit the selected tables</span></div>` : sapT ? `<div class="etrCTf"><button id="ctFF">Table Formats File...</button><span id="ctFn">Current Table Formats File:  ${esc(etrFormatFile ? etrFormatFile.name : "Program Default")}</span></div>` : `<div class="etrCTf"><button id="ctFF">Table Format File...</button><span id="ctFn">Current Table Format File:  ${esc(etrFormatFile ? etrFormatFile.name : "None - Program Default")}</span></div>`}</div>`, [], {width: 760});
@@ -4884,7 +4887,8 @@ function etrChooseTables(ed) {
     T.innerHTML = etrTopOrder.filter(a => top.has(a)).map(a => { const A = top.get(a);
       // ETABS opens with the second level closed and draws each table as a black "Table:  <name>" line (Display/Show
       // Tables 1, 2; Display/Tables/Choose Tables - Frame Item Assignments hinge rows.jpg; Ahmed 2026-12-15).
-      return `${det(a, true)}<summary>${box(a, leaves(A))}${a}</summary>${[...A.entries()].map(([b, B]) => `${det(a + "/" + b, false)}<summary>${box(a + "/" + b, leaves(B))}${esc(sapT && b === "Options and Preferences Data" ? "Options/Preferences Data" : b)}</summary>${[...B.entries()].map(([c, list]) =>
+      const n = leaves(A), count = safeT ? `&nbsp; (${n.filter(k => PK.has(k)).length} of ${n.length} tables selected)` : "";
+      return `${det(a, true)}<summary>${box(a, n)}${a}${count}</summary>${[...A.entries()].map(([b, B]) => `${det(a + "/" + b, false)}<summary>${box(a + "/" + b, leaves(B))}${esc(sapT && b === "Options and Preferences Data" ? "Options/Preferences Data" : b)}</summary>${[...B.entries()].map(([c, list]) =>
         `${det(a + "/" + b + "/" + c, false)}<summary class="blue">${box(a + "/" + b + "/" + c, list)}${esc(c)}</summary>${list.map(n => `<div class="leaf"><input type="checkbox" data-t="${esc(n)}" ${PK.has(n) ? "checked" : ""}><span data-tn="${esc(n)}">Table:&nbsp; ${esc(n)}</span></div>`).join("")}</details>`).join("")}</details>`).join("")}</details>`; }).join("");
     T.scrollTop = scroll;
     q(d, "#ctT").querySelectorAll("[data-part='1']").forEach(x => x.indeterminate = true);
@@ -14996,6 +15000,16 @@ function etaDisplayMenu(has) {
     ["Static Pushover Curve...", "xy:pushover", "", !has(/pushover|capacitycurve/)], ["Hinge Results...", "vals:hinge", "", !has(/hinge/)], ["Floor Vibration Results", [["Vibration Response...", "vals:", "", !has(/floorvibration|walkingvibration/)]]], 0,
     ["Save Named Display...", "edl:save"], ["Show Named Display...", "edl:show", "", !etaNamed().length], 0, ["Show Tables...", "tables", "Ctrl+T"]];
 }
+// SAFE 20.1's Display menu: ETABS's (the same platform) without what SAFE has not (performance checks, energy, story
+// response, spectrum and hysteresis plots, pushover, hinges, diaphragm forces, floor vibration). The menu itself was not
+// pictured; Show Joint Loads, Show Frame Loads and Choose Tables were (field/reference-forms/safe/Display, Ehab's PC
+// 2026-12-15). Its result items stay greyed until the run's results are there.
+function safeDisplayMenu(has) {
+  const drop = /Performance Check|Energy|Story Response|Response Spectrum|Quick Hysteresis|Pushover|Hinge Results|Floor Vibration|Diaphragm Forces/;
+  const clean = list => { const out = list.filter(x => !x || !drop.test(x[0])).map(x => x && Array.isArray(x[1]) ? [x[0], clean(x[1]), ...x.slice(2)] : x);
+    return out.filter((x, i) => x || (i > 0 && out[i - 1] && i < out.length - 1)); };
+  return clean(etaDisplayMenu(has));
+}
 // ---- SAP2000 26.3's Display menu, item for item, from the pictures taken on Ahmed's PC 2026-12-17
 // (field/reference-forms/sap2000/Display): Show Object Load Assigns opens SAP2000's Display Load Assigns forms for
 // joints, frames and areas (cable, tendon, solid and link greyed until the model has loads on them); the result items
@@ -15115,8 +15129,12 @@ function etaShowLoads(kind) {
     frame: [["span", "Span Loading Applied Directly to the Frame Object (Forces)", /point|distributed|trapezoid|uniform/, "force"], ["spanm", "Span Loading Applied Directly to the Frame Object (Moments)", /point|distributed|trapezoid|uniform/, "moment"],
       ["trib", "All Loading that is Tributary to the Frame Object (Forces)", /tributary/], ["tribm", "All Loading that is Tributary to the Frame Object (Moments)", /tributary/], ["temp", "Temperature Values", /temp/, "temperature"],
       ["g22", "Temperature Gradient 2-2 Values", /temp/, "gradient22"], ["g33", "Temperature Gradient 3-3 values", /temp/, "gradient33"], ["wind", "Open Structure Wind Loads", /openstructurewind|windparam/]],
+    // SAFE 20.1's Show Frame Loads (picture Display/Show Frame Loads): the four span and tributary types, then the
+    // temperature at the top and at the bottom, no gradients or wind.
+    safeFrame: [["span", "Span Loading Applied Directly to the Frame Object (Forces)", /point|distributed|trapezoid|uniform/, "force"], ["spanm", "Span Loading Applied Directly to the Frame Object (Moments)", /point|distributed|trapezoid|uniform/, "moment"],
+      ["trib", "All Loading that is Tributary to the Frame Object (Forces)", /tributary/], ["tribm", "All Loading that is Tributary to the Frame Object (Moments)", /tributary/], ["temp", "Temperature Values at Top", /temp/, "temperature"], ["tempb", "Temperature Values at Bottom", /temp/, "temperature"]],
     shell: [["unif", "Uniform  Load Values", /uniform(?!loadset)/], ["temp", "Temperature Values", /temp/, "temperature"], ["g33", "Temperature Gradient 3-3 values", /temp/, "gradient"], ["wind", "Wind Pressure", /windpressure|windcoef/], ["nonu", "Non-Uniform Load", /nonuniform/], ["cont", "Show Contours in Plan View for Floor", /uniform|nonuniform/]],
-  }[kind];
+  }[program === "safe" && kind === "frame" ? "safeFrame" : kind];
   const dirs = ["Gravity", "X", "Y", "Z", "Local-1", "Local-2", "Local-3", "X Projected", "Y Projected", "Gravity Projected"];
   const rowsOf = (t, pat) => { const c = patCol(t.fields); return t.rows.filter(r => c < 0 || String(r[c]) === pat); };
   const word = (t, r, w) => { if (!w) return true; const s = t.fields.map((f, i) => norm(f) + "=" + norm(r[i])).join("|"); return w === "force" ? !/moment/.test(s) : w === "moment" ? /moment/.test(s) : w === "temperature" ? !/gradient/.test(s) : w === "gradient22" ? /gradient22/.test(s) : w === "gradient33" || w === "gradient" ? /gradient33/.test(s) : true; };
