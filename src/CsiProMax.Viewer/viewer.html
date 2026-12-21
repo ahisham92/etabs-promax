@@ -31914,6 +31914,10 @@ function safeCaseSpec(spec) {
     : x.sel === "SolScheme" ? {...x, o: ["Iterative Only"], grey: true}
     : x.sel === "ModalCase" ? {...x, pre: [""], o: [], grey: true}
     : x.sel === "NonlinCase" ? {...x, pre: [""]}
+    // Staged Construction's Results Saved reads "End of Final Stage Only" (- 7, - 8); Design Load Type's greyed list is
+    // empty while Program Determined is picked (Define/Design Load Type - LCase1).
+    : x.out === "ResultsType" ? {...x, shown: {"End of Final Stage": "End of Final Stage Only"}}
+    : x.sel === "UserDesType" ? {...x, blankOff: "DesignType=User Defined"}
     : x.items || x.row ? {...x, ...(x.items ? {items: walk(x.items)} : {}), ...(Array.isArray(x.row) ? {row: walk(x.row)} : {})} : x) : x;
   const out = Array.isArray(spec.cols) ? {...spec, cols: walk(spec.cols), ...(spec.type === "Nonlinear Staged Construction" ? {width: 780} : {})} : spec;
   safeCaseSpecs.set(spec, out); return out;
@@ -31967,6 +31971,8 @@ function etabsCaseBody(spec, st, ctx, sub) {
       else if (x.type === "radio") x.checked = String(v) === x.value;
       else if (x.tagName === "SELECT") { const list = it.type ? (program === "safe" ? etabsCaseForms.types.filter(t => safeCaseTypes.includes(t)) : etabsCaseForms.types) : it.sel === "StageName" ? (st.lists.stages || []).map(s => s.StageName) : listOf(it); const want = String(v); x.innerHTML = opts(list.includes(want) || !want ? list : [...list, want], want || list[0]); if (!want && list[0] !== undefined && !it.type) scope(it)[it.sel] = list[0]; }
       else if (document.activeElement !== x || !x.dataset.seen) { x.value = it.out !== undefined && it.fill && !rule(it.fill) ? "" : v; x.dataset.seen = "1"; }
+      if (it.shown && it.shown[x.value]) x.value = it.shown[x.value]; // SAFE's words for a value (safeCaseSpec)
+      if (it.blankOff && !rule(it.blankOff)) x.value = ""; // SAFE leaves a greyed list empty (safeCaseSpec)
       if (it.needs) x.disabled = !(ctx.lists[it.needs] || []).length;
     });
     // A control is greyed when it, or a box it sits in, is greyed.
