@@ -21669,7 +21669,7 @@ async function hmEtabsShellSection(s, after, copy, newKind) {
   const isAuto = wall && autoRows.length > 0;
   const d = dialog(wall ? "Wall Property Data" : "Slab Property Data", `<fieldset><legend>General Data</legend><div class="ex shg">
       <span>Property Name</span><input id="aN" value="${esc(n0)}"><span></span>
-      ${wall ? `<span>Property Type</span><select id="aPT">${opts(["Specified", "Auto Select List"], isAuto ? "Auto Select List" : "Specified")}</select><span></span>` : ""}
+      ${wall ? `<span${program === "safe" ? " hidden" : ""}>Property Type</span><select id="aPT" ${program === "safe" ? "hidden" : ""}>${opts(["Specified", "Auto Select List"], isAuto ? "Auto Select List" : "Specified")}</select><span${program === "safe" ? " hidden" : ""}></span>` : ""}
       <span id="aML">${wall ? "Wall" : "Slab"} Material</span><span id="aMW"><select id="aM">${opts(concs(), matNow)}</select></span><button id="aMb" class="dots">...</button>
       <span id="aNotL">Notional Size Data</span><span id="aNotW"><button id="aNot" style="width:100%">Modify/Show Notional Size...</button></span><span></span>
       <span>Modeling Type</span><span id="aGW"><select id="aG">${opts(modeling, cur && cur.modeling || "ShellThin")}</select></span><span></span>
@@ -21685,8 +21685,9 @@ async function hmEtabsShellSection(s, after, copy, newKind) {
     const wasRib = !!pdBox.querySelector("#aRD"), keep = {}; pdBox.querySelectorAll("input,select").forEach(i => { if (i.id) keep[i.id] = i.type === "checkbox" ? i.checked : i.value; });
     q(d, "#aMW").innerHTML = auto || layered || comp ? na : `<select id="aM">${opts(concs(), q(d, "#aM") ? q(d, "#aM").value : matNow)}</select>`;
     q(d, "#aMb").style.visibility = auto || layered || comp ? "hidden" : "";
-    // SAFE 20.1 greys a slab's Notional Size Data whatever its type (Define/Slab Property Data, -1 to -12).
-    const safeSlab = program === "safe" && !wall;
+    // SAFE 20.1 greys Notional Size Data on a slab of any type and on a wall, and its wall has no Property Type row
+    // (Define/Slab Property Data, -1 to -12; Wall Property Data).
+    const safeSlab = program === "safe";
     q(d, "#aNot").disabled = auto || layered || comp || safeSlab; q(d, "#aNotL").style.color = layered || comp || safeSlab ? "#999" : "";
     if (auto) { q(d, "#aNotW").innerHTML = na; q(d, "#aGW").innerHTML = na; q(d, "#aModW").innerHTML = na; q(d, "#aModL").textContent = "Modifiers"; }
     else {
