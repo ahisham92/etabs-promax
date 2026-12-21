@@ -941,7 +941,10 @@ public static partial class EdbSave
         // A level beam reversed: its two joints swapped, axes 1 and 3 turned round and a bay of its plan points the other
         // way, the records SAFE 20.1's own beams (02, its beam bay list) hold as ETABS's do (EdbEdits.ReverseFrame; reverse
         // on SAFE 20.1's RC-PN, Ahmed 2026-12-17).
-        + @"|^reverse beam .+ at .+ \(joint ",
+        + @"|^reverse beam .+ at .+ \(joint "
+        // A joint's added mass: the JointMass record SAFE 20.1 itself saved on joint 1 (Ehab's joint-mass.FDB, issue 784,
+        // 2026-12-17), written as ETABS's with SAFE's last two numbers (EdbEdits.SetJointMass).
+        + @"|^joint .+: added mass [0-9]",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     static List<(string What, Action<EdbEdits> Step)> Plan(StructuralModel was, StructuralModel now, EdbModel.ObjectNames names, List<string> refused, List<string> edits, Dictionary<string, string> autos, Func<string, bool> outlined)
