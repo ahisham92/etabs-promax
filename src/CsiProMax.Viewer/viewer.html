@@ -7303,6 +7303,7 @@ function modelerMenus(m) {
     ["Joint Loads", [["Forces...", "m:ld:joint_force", "", !any], ["Ground Displacements...", "m:ld:joint_displacement", "", !any], only(ES, ["Temperature...", "m:ld:joint_temperature", "", !any])]],
     ["Frame Loads", [["Distributed...", "m:asgFrameLoad", "", !fr], ["Uniform in any direction...", "m:ld:frame_uniform", "", !fr], ["Point...", "m:ld:frame_point", "", !fr], ["Trapezoidal...", "m:ld:frame_trapezoid", "", !fr], ["Temperature...", "m:ld:frame_temperature", "", !fr], only(ES, ["Strain...", "m:ld:frame_strain", "", !fr])]],
     [({sap2000: "Area Loads", safe: "Slab Loads"})[program] || "Shell Loads", [["Uniform...", "m:asgShellLoad", "", !ar], ["Uniform in any direction...", "m:ld:shell_uniform", "", !ar], ["Temperature...", "m:ld:shell_temperature", "", !ar], only(ES, ["Strain...", "m:ld:shell_strain", "", !ar])]]];
+  if (program === "safe") m.Assign = safeAssignMenu();
   // Analyze and Design as the program has them (Ahmed 2026-11-27, every form): its option forms first, then the checks and
   // the Run; each design's View/Revise Preferences (its code and the code's items) above the results.
   const fm = hm.forms || {designs: [], analysis: []};
@@ -13974,6 +13975,22 @@ function hmEtabsAssignMenu() {
     it("Copy Assigns", "copy", !any),
     ["Paste Assigns", [it("Joint...", "pasteJ", !etaCopied("j")), it("Frame...", "pasteF", !etaCopied("f")), it("Shell...", "pasteA", !etaCopied("a")), it("Link...", "pasteL", !etaCopied("l"))], "", !hm.copiedAssigns]];
 }
+// ---- SAFE 20.1's Assign menu (Ehab's pictures 2026-12-15, field/reference-forms/safe/Assign; the menu itself is not
+// pictured): ETABS's Assign menu on the same platform, keeping the items SAFE's forms and its Set View Options lists
+// show (joint restraints, springs, mass, floor meshing; frame sections, modifiers, releases, offsets, insertion point,
+// local axes, output stations, line springs, mass, meshing, nonprismatic; slab/deck/wall sections, openings, modifiers,
+// insertion point, edge and line releases, ribs, local axes, area springs, mass, auto mesh, edge constraints; joint,
+// frame and shell loads, groups). Links, hinges, piers, spandrels, diaphragms, panel zones, creep, cracking, material
+// and thickness overwrites and wind loads are not SAFE's. ----
+const safeAssignOff = new Set(["jDiaphragms", "jPanelZone", "fTCLimits", "fHinges", "fHingeOw", "fPier", "fSpandrel", "fBeamConn", "fSplice", "fMaterial", "fCreep", "fCracking",
+  "aThickness", "aDiaphragms", "aPier", "aSpandrel", "aWallHinge", "aWallHingeRebar", "aMaterial", "aCreep", "aCracking", "jlTemp", "flWind", "alWindCp", "pasteL"]);
+function safeAssignMenu() {
+  const keep = list => { const out = list.filter(x => !x || !(typeof x[1] === "string" && safeAssignOff.has(x[1].replace(/^m:eta:/, ""))))
+      .map(x => x && Array.isArray(x[1]) ? [x[0], keep(x[1]), ...x.slice(2)] : x)
+      .filter(x => !x || !Array.isArray(x[1]) || x[1].some(Boolean) || x[0] === "Paste Assigns");
+    return out.filter((x, i) => x || (i > 0 && out[i - 1] && i < out.length - 1)); };
+  return keep(hmEtabsAssignMenu().filter(x => !x || x[0] !== "Link"));
+}
 const etaCopied = k => !!(hm.copiedAssigns && hm.copiedAssigns.etabs && hm.copiedAssigns.etabs[k]);
 // The forms behind it; an item whose ETABS form is still being rebuilt opens the Engine's form for the same assignment.
 const etaAssignForms = {};
@@ -14045,7 +14062,7 @@ function etDU(kind) {
 // A default given in inches, in the model's units: exact when the box shows in (D an etDU length), so it shows as pictured.
 const etInM = (v, D, u) => D.l === "in" ? v / D.k : inTo(v, u);
 function etaUnits() { const u = hmU(); return {f: u.f, l: u.l, mass: `${u.f}-s²/${u.l}`, mmi: `${u.f}-${u.l}-s²`, fl: `${u.f}-${u.l}`, temp: (hm.defs && hm.defs.units && hm.defs.units.temperature) || (u.f === "kip" || u.f === "lb" ? "F" : "C")}; }
-const etaCss = `<style>.etaF fieldset{margin:0 0 8px}.etaF legend{color:#1f3fbf}.etaF label{display:block;margin:4px 0}.etaF .g3{display:grid;grid-template-columns:1fr 120px 70px;gap:5px 8px;align-items:center}.etaF .g3 input{width:120px}.etaF .mid{display:block;margin:8px auto 0}.etaF fieldset.dis legend{color:#999}</style>`;
+const etaCss = `<style>.etaF fieldset{margin:0 0 8px}.etaF legend{color:#1f3fbf}.etaF label{display:block;margin:4px 0}.etaF .g3{display:grid;grid-template-columns:1fr 120px 70px;gap:5px 8px;align-items:center}.etaF .g3 input{width:120px}.etaF .mid{display:block;margin:8px auto 0}.etaF fieldset.dis legend{color:#999}.etaF div[style*="grid"]>input,.etaF div[style*="grid"]>select{min-width:0}</style>`;
 // ETABS greys OK and Apply (and the form's other buttons it names) while nothing the form assigns to is selected; Close
 // stays (Assign/Shell/Shell Thickness Overwrites (nothing selected).jpg, Shell Insertion Point 1, Shell Edge Releases; Ahmed 2026-12-15).
 const etaGreyOkApply = (d, off) => [0, 2].forEach(i => { const b = q(d, `.df [data-b="${i}"]`); if (b) b.disabled = off; });
@@ -14391,6 +14408,7 @@ async function etaFrameLoad(dist) {
 async function etaTemperature(shell) {
   const defs = await hmDefs(), u = etaUnits();
   if (!defs.load_patterns.length) return hmSay("Define a load pattern first (Define > Load Patterns).", true);
+  if (program === "safe") return safeTemperature(shell, defs, u);
   const T = shell ? "Area Load Assignments - Temperature" : "Frame Loads Assignments - Temperature", types = shell ? [["u", "Uniform Temperature Change"], ["g3", "Temperature Gradient 3-3"]] : [["u", "Uniform Temperature Change"], ["g2", "Temperature Gradient 2-2"], ["g3", "Temperature Gradient 3-3"]];
   const d = dialog((shell ? "Shell" : "Frame") + " Load Assignment - Temperature", `${etaCss}<div class="etaF">${etaPatternRow(defs)}
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:0 10px"><div><fieldset><legend>Object Temperature Type</legend>${types.map(([v, l], i) => `<label><input type="radio" name="tT" value="${v}" ${i ? "" : "checked"}> ${l}</label>`).join("")}</fieldset>
@@ -14420,6 +14438,28 @@ async function etaTemperature(shell) {
   return d;
 }
 
+// SAFE 20.1's Frame and Shell Load Assignment - Temperature (Ehab's pictures 2026-12-15, Assign): Object Temperature
+// Change as the temperature at the Top and the Bottom of the object, and the Object Temperature Options. Equal top and
+// bottom is a uniform change, the TEMP load ETABS's form writes for Uniform Temperature Change; a gradient through the
+// depth is refused by name until a SAFE save shows how SAFE's table keeps it.
+function safeTemperature(shell, defs, u) {
+  const what = shell ? "Shell" : "Frame";
+  const d = dialog(what + " Load Assignment - Temperature", `${etaCss}<div class="etaF">${etaPatternRow(defs)}
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:0 10px"><fieldset><legend>Object Temperature Change</legend><div style="display:grid;grid-template-columns:1fr 100px 20px;gap:12px 6px;align-items:center;margin:8px 4px">
+      <span>Top of ${what} Object</span><input id="tTop" value="0"><span>${esc(u.temp)}</span><span>Bottom of ${what} Object</span><input id="tBot" value="0"><span>${esc(u.temp)}</span></div></fieldset>
+    ${etaOptions("Temperature", "Object Temperature Options")}</div></div>`,
+    sapOkCloseApply(async d => {
+      const n = hmSelected(shell ? "a" : "f"); if (!etaNeed(n, shell ? "shells" : "frames")) return false;
+      const pat = hm.pattern = q(d, "#lP").value, how = q(d, "[name=lO]:checked").value, top = +(q(d, "#tTop").value.trim() || 0), bot = +(q(d, "#tBot").value.trim() || 0);
+      if (!isFinite(top) || !isFinite(bot)) { formError(d, "The temperatures are numbers."); return false; }
+      if (how !== "delete" && top !== bot) { formError(d, "A different top and bottom temperature (a gradient through the depth): how SAFE's table keeps it is not captured yet, so nothing is written. Equal top and bottom is a uniform change."); return false; }
+      const kind = shell ? "shell_temperature" : "frame_temperature";
+      if (how !== "add") if (!await etaLoadCall({kind, pattern: pat, objects: n, how: "delete", values: {}})) return false;
+      if (how !== "delete" && top) return etaLoadCall({kind, pattern: pat, objects: n, how, values: {temperature: top}});
+      return true;
+    }), {width: 560});
+  return d;
+}
 // Frame Load Assignment - Open Structure Wind Parameters: Object Is Loaded by Wind, Ice Thickness, Program Calculated or
 // User Net Force Coefficient.
 async function etaOpenWind() {
@@ -14581,10 +14621,11 @@ async function etaFrameReleases() {
     }), {width: 560});
   const sync = () => {
     const none = q(d, "#rN").checked;
-    d.querySelectorAll("[data-i],[data-j]").forEach(x => { if (none) x.checked = false; x.disabled = none; });
+    // SAFE 20.1 keeps the release boxes live while No Releases is ticked (Ehab's picture 2026-12-15); ticking one clears it.
+    d.querySelectorAll("[data-i],[data-j]").forEach(x => { if (none) x.checked = false; x.disabled = none && program !== "safe"; });
     for (const [k] of rel) for (const e of ["i", "j"]) { const on = q(d, `[data-${e}="${k}"]`).checked, b = q(d, `[data-s${e}="${k}"]`); b.disabled = !on; if (!on) b.value = ""; else if (b.value === "") b.value = "0"; }
   };
-  d.querySelectorAll("[data-i],[data-j],#rN").forEach(x => x.onchange = sync); sync();
+  d.querySelectorAll("[data-i],[data-j],#rN").forEach(x => x.onchange = () => { if (x.checked && x.id !== "rN") q(d, "#rN").checked = false; sync(); }); sync();
   return d;
 }
 // Frame Assignment - End Length Offsets: Automatic from Connectivity or Define Lengths (End-I, End-J), Rigid-zone factor,
@@ -14619,7 +14660,7 @@ async function etaFrameInsertion() {
     <fieldset><legend>Frame Joint Offsets from Cardinal Point</legend><div style="display:grid;grid-template-columns:110px 110px;gap:6px;align-items:center;margin:4px"><span>Coordinate System</span><select id="iS">${opts(["Local", "Global"], /global/i.test(r.OffsetCSys || "") ? "Global" : "Local")}</select></div>
       <div style="display:grid;grid-template-columns:16px 1fr 1fr 20px;gap:6px;align-items:center;text-align:center"><span></span><span>End-I</span><span>End-J</span><span></span>
       ${["X", "Y", "Z"].map((a, i) => `<span class="iL" data-a="${i}">${i + 1}</span><input id="i${a}I" value="${off(a + "I")}"><input id="i${a}J" value="${off(a + "J")}"><span>${s.unit}</span>`).join("")}</div></fieldset>
-    <label><input type="checkbox" id="iT" ${r.NoTransform === undefined || etaYes(r.NoTransform) ? "checked" : ""}> Do not transform frame stiffness for offsets<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;from centroid for non-P/T floors</label>
+    <label${program === "safe" ? " hidden" : ""}><input type="checkbox" id="iT" ${r.NoTransform === undefined || etaYes(r.NoTransform) ? "checked" : ""}> Do not transform frame stiffness for offsets<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;from centroid for non-P/T floors</label>
     <button id="iR" class="mid" style="width:120px">Reset Defaults</button></div>`,
     sapOkCloseApply(async d => {
       const n = etaFrames(); if (!etaNeed(n, "frames")) return false;
@@ -15493,7 +15534,7 @@ async function etaShellInsertion() {
       <div id="ipPF" style="display:grid;grid-template-columns:1fr 95px auto;gap:6px;margin-left:34px;align-items:center"><span>Point Number</span><input id="ipN" disabled><span id="ipNv"><button data-nv="first">&lt;&lt;</button> <button data-nv="prev">&lt;</button> <button data-nv="next">&gt;</button> <button data-nv="last">&gt;&gt;</button></span><span>Point Label;&nbsp; Point Unique Name</span><input id="ipL" disabled style="grid-column:span 2"></div></fieldset>
     <fieldset id="ipSF"><legend>Offset Coordinate System&nbsp; (Applies to All Offset Joints)</legend><div style="display:grid;grid-template-columns:1fr 210px;align-items:center"><span>Coordinate System</span><select id="ipS">${opts(["Global", "Local"], "Local")}</select></div></fieldset>
     <fieldset id="ipXF"><legend>Joint Offsets</legend><div style="display:grid;grid-template-columns:1fr 100px 30px;gap:6px;align-items:center">${[1, 2, 3].map(i => `<span data-lab="${i}">Joint offset in shell object local ${i} direction</span><input id="ipX${i}" value="0"><span data-u="${i}">${s.unit}</span>`).join("")}</div></fieldset>
-    <label><input type="checkbox" id="ipT" checked> Do not transform shell stiffness for offsets from centroid for non-P/T floors</label>
+    <label${program === "safe" ? " hidden" : ""}><input type="checkbox" id="ipT" checked> Do not transform shell stiffness for offsets from centroid for non-P/T floors</label>
     <button id="ipR" class="mid" style="width:210px" ${n0.length ? "" : "disabled"}>Reset Form to Default Values</button><button id="ipG" class="mid" style="width:290px" ${n0.length === 1 ? "" : "disabled"}>Get Values from Currently Selected Shell Object</button></div>`,
     sapOkCloseApply(async d => {
       const n = etaShells(); if (!etaNeed(n, "shells")) return false;
@@ -15580,7 +15621,7 @@ async function etaShellWallMesh() {
   const T = "Area Assignments - Wall Auto Mesh Options", f = await etaFirst("a"), r = (f.t[T] || [])[0] || {};
   const now = /mesh object/i.test(r.MeshOption || "") ? "m" : /rectangular/i.test(r.MeshOption || "") && !/default/i.test(r.MeshOption || "") ? "a" : "d";
   const d = dialog("Shell Assignment - Wall Auto Mesh Options", `${etaCss}<div class="etaF"><fieldset><legend>Wall Meshing Options</legend>
-    <label><input type="radio" name="wmO" value="d"> Default: No Meshing for Straight Walls and Auto Rectangular Meshing for Curved Walls</label>
+    <label><input type="radio" name="wmO" value="d"> ${program === "safe" ? "None" : "Default"}: No Meshing for Straight Walls and Auto Rectangular Meshing for Curved Walls</label>
     <div style="display:flex;gap:8px;align-items:center"><label style="width:120px"><input type="radio" name="wmO" value="m"> Mesh Object into</label><input id="wmV" style="width:100px"><span>Vertical&nbsp; and</span><input id="wmH" style="width:100px"><span>Horizontal</span></div>
     <label><input type="radio" name="wmO" value="a"> Auto Rectangular Mesh</label>
     <label><input type="checkbox" id="wmR" ${r.Restraints === undefined || etaYes(r.Restraints) ? "checked" : ""}> Add Restraints on Edge if Corners have Restraints</label></fieldset>
