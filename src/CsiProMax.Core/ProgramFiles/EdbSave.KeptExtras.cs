@@ -14,7 +14,7 @@ namespace CsiProMax.ProgramFiles;
 public static partial class EdbSave
 {
     /// <summary>The refusals of changes to kept rows the .EDB has no record for, by name.</summary>
-    public static List<string> KeptExtraRefusals(StructuralModel before, StructuralModel target)
+    public static List<string> KeptExtraRefusals(StructuralModel before, StructuralModel target, bool safe20 = false)
     {
         var said = new List<string>();
         static List<Dictionary<string, string>> Rows(StructuralModel m, string key) => m.Kept?.GetValueOrDefault(key) ?? [];
@@ -28,7 +28,8 @@ public static partial class EdbSave
         static string List(List<string> names) => names.Count == 0 ? "" : " (" + string.Join(", ", names.Take(4)) + (names.Count > 4 ? $" and {names.Count - 4} more" : "") + ")";
 
         var (r0, r1) = (Rows(before, SlabDefs.SlabRebarKept), Rows(target, SlabDefs.SlabRebarKept));
-        if (Text(r0) != Text(r1))
+        // SAFE 20.1's own file takes slab rebar (EdbSave.SlabRebar.cs, Ehab's saves of 2026-12-21).
+        if (!safe20 && Text(r0) != Text(r1))
             said.Add($"slab rebar drawn, changed or deleted{List(Names(r0, r1, "Name"))} is not written into the .EDB by the Engine yet: no save of the program's own shows a slab rebar record");
 
         var sapKeys = (before.Kept?.Keys ?? Enumerable.Empty<string>()).Concat(target.Kept?.Keys ?? Enumerable.Empty<string>())
