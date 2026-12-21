@@ -945,7 +945,10 @@ public static partial class EdbSave
         + @"|^reverse beam .+ at .+ \(joint "
         // A joint's added mass: the JointMass record SAFE 20.1 itself saved on joint 1 (Ehab's joint-mass.FDB, issue 784,
         // 2026-12-17), written as ETABS's with SAFE's last two numbers (EdbEdits.SetJointMass).
-        + @"|^joint .+: added mass [0-9]",
+        + @"|^joint .+: added mass [0-9]"
+        // A second mass source: Define > Mass Source > Add New as SAFE 20.1 itself saved MsSrc2 (Ehab's mass-source.FDB, issue
+        // 784, 2026-12-17), a copy of MsSrc1 with its own name, GUID and values (EdbEdits.AddMassSource).
+        + @"|^add mass source ",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     static List<(string What, Action<EdbEdits> Step)> Plan(StructuralModel was, StructuralModel now, EdbModel.ObjectNames names, List<string> refused, List<string> edits, Dictionary<string, string> autos, Func<string, bool> outlined)
