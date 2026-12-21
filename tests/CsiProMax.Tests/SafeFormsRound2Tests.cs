@@ -51,5 +51,13 @@ static class SafeFormsRound2Tests
                 "if (direct && direct.seed) return k.form(direct.seed, direct.after || again);" })
                 Check(html.Contains(w, StringComparison.Ordinal), "SAFE's click drawing is not as pictured: " + w);
         });
+        yield return ("safe forms 12-21: staged Results Saved reads End of Final Stage Only and a greyed Design Load Type is empty, as SAFE shows them", () =>
+        {
+            var html = Html();
+            foreach (var w in new[] { ": x.out === \"ResultsType\" ? {...x, shown: {\"End of Final Stage\": \"End of Final Stage Only\"}}",
+                ": x.sel === \"UserDesType\" ? {...x, blankOff: \"DesignType=User Defined\"}",
+                "if (it.shown && it.shown[x.value]) x.value = it.shown[x.value];", "if (it.blankOff && !rule(it.blankOff)) x.value = \"\";" })
+                Check(html.Contains(w, StringComparison.Ordinal), "a SAFE Load Case Data text is not as pictured: " + w);
+        });
     }
 }

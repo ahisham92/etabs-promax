@@ -31914,6 +31914,10 @@ function safeCaseSpec(spec) {
     : x.sel === "SolScheme" ? {...x, o: ["Iterative Only"], grey: true}
     : x.sel === "ModalCase" ? {...x, pre: [""], o: [], grey: true}
     : x.sel === "NonlinCase" ? {...x, pre: [""]}
+    // Staged Construction's Results Saved reads "End of Final Stage Only" (- 7, - 8); Design Load Type's greyed list is
+    // empty while Program Determined is picked (Define/Design Load Type - LCase1).
+    : x.out === "ResultsType" ? {...x, shown: {"End of Final Stage": "End of Final Stage Only"}}
+    : x.sel === "UserDesType" ? {...x, blankOff: "DesignType=User Defined"}
     : x.items || x.row ? {...x, ...(x.items ? {items: walk(x.items)} : {}), ...(Array.isArray(x.row) ? {row: walk(x.row)} : {})} : x) : x;
   const out = Array.isArray(spec.cols) ? {...spec, cols: walk(spec.cols), ...(spec.type === "Nonlinear Staged Construction" ? {width: 780} : {})} : spec;
   safeCaseSpecs.set(spec, out); return out;
@@ -31967,6 +31971,8 @@ function etabsCaseBody(spec, st, ctx, sub) {
       else if (x.type === "radio") x.checked = String(v) === x.value;
       else if (x.tagName === "SELECT") { const list = it.type ? (program === "safe" ? etabsCaseForms.types.filter(t => safeCaseTypes.includes(t)) : etabsCaseForms.types) : it.sel === "StageName" ? (st.lists.stages || []).map(s => s.StageName) : listOf(it); const want = String(v); x.innerHTML = opts(list.includes(want) || !want ? list : [...list, want], want || list[0]); if (!want && list[0] !== undefined && !it.type) scope(it)[it.sel] = list[0]; }
       else if (document.activeElement !== x || !x.dataset.seen) { x.value = it.out !== undefined && it.fill && !rule(it.fill) ? "" : v; x.dataset.seen = "1"; }
+      if (it.shown && it.shown[x.value]) x.value = it.shown[x.value]; // SAFE's words for a value (safeCaseSpec)
+      if (it.blankOff && !rule(it.blankOff)) x.value = ""; // SAFE leaves a greyed list empty (safeCaseSpec)
       if (it.needs) x.disabled = !(ctx.lists[it.needs] || []).length;
     });
     // A control is greyed when it, or a box it sits in, is greyed.
@@ -32823,6 +32829,31 @@ function nmDefaults(u) {
     staggered_truss: {...base, ...zero, ...edges(0), vierendeel_width: us ? 7 : 2, panels_before: 3, panels_after: 3, first_bay_truss_at_top: true},
   };
 }
+// SAFE 20.1's New Model Quick Templates (Ehab's picture File/New Model Quick Templates, 2026-12-21): no Staggered Truss,
+// Two Way or Ribbed Slab before Waffle Slab, and SAFE's own Single Footing, Combined Footing and Base Mat.
+const nmSafeTemplates = [["blank", "Blank"], ["grid_only", "Grid Only"], ["steel_deck", "Steel Deck"], ["flat_slab", "Flat Slab"], ["flat_slab_perimeter_beams", "Flat Slab with Perimeter Beams"],
+  ["two_way_or_ribbed_slab", "Two Way or Ribbed Slab"], ["waffle_slab", "Waffle Slab"], ["single_footing", "Single Footing"], ["combined_footing", "Combined Footing"], ["base_mat", "Base Mat"]];
+const nmSafeOwn = ["single_footing", "combined_footing", "base_mat"];
+// SAFE 20.1's defaults where they differ from ETABS's, as its Structural Geometry and Properties forms open (Ehab's
+// pictures, U.S. Customary): Restraints at Bottom Fixed, Steel Deck's loads, Waffle Slab's 6.5 ft drop panel, and the
+// footing and mat forms. Metric models take these values converted until a metric picture is taken.
+function nmSafeDefaults(units) {
+  const us = units === "us", u = nmU[units] || nmU.si, kip = 4.4482216152605, fk = {kip, kN: 1, kgf: 0.00980665}[u.force] || 1;
+  const r = v => +v.toPrecision(6), L = v => r(v * 0.3048 / u.l), S = v => r(v * 0.0254 / u.s), F = v => r(v * kip / fk), M = v => r(v * kip * 0.3048 / fk / u.l);
+  const K = v => r(v * kip / 0.0254 ** 3 / (fk / u.s ** 3));
+  const edges = v => ({left_edge: L(v), right_edge: L(v), top_edge: L(v), bottom_edge: L(v)});
+  const pats = {dead_pattern: "Dead", live_pattern: "Live"}, soil = {footing_thickness: S(24), subgrade: K(0.1), load_size: S(24)};
+  const pm = (p, d, l) => ({[p + "dead_p"]: F(d), [p + "dead_mx"]: M(0), [p + "dead_my"]: M(0), [p + "live_p"]: F(l), [p + "live_mx"]: M(0), [p + "live_my"]: M(0)});
+  const conc = nmDefaults(units).flat_slab;
+  return {
+    flat_slab: {restraints: "fixed"}, flat_slab_perimeter_beams: {restraints: "fixed"}, two_way_or_ribbed_slab: {restraints: "fixed"},
+    waffle_slab: {restraints: "fixed", drop_size: us ? 6.5 : 3},
+    steel_deck: {restraints: "fixed", dead_load: conc.dead_load, live_load: conc.live_load},
+    single_footing: {...pats, ...edges(6), ...soil, ...pm("", 200, 100)},
+    combined_footing: {...pats, ...edges(6), ...soil, load_direction: "X", load_spacing: L(24), ...pm("l1_", 200, 100), ...pm("l2_", 200, 100)},
+    base_mat: {...pats, ...edges(3), ...soil, dead_p: F(200), live_p: F(100)},
+  };
+}
 const nmIcon = k => {
   const g = "#3b4b63", f = "#b9c6d6", s = `stroke="${g}" fill="none"`;
   const grid = `<path ${s} stroke-width="1" d="M10 8v40M18 8v40M26 8v40M34 8v40M42 8v40M50 8v40M6 12h48M6 20h48M6 28h48M6 36h48M6 44h48"/>`;
@@ -32836,6 +32867,9 @@ const nmIcon = k => {
     flat_slab_perimeter_beams: `<rect x="6" y="6" width="48" height="44" fill="${f}" stroke="${g}" stroke-width="3"/>${[30].map(x => `<rect x="${x - 4}" y="${26}" width="8" height="8" fill="#e8eef5" ${s}/>`).join("")}${cols}`,
     waffle_slab: `<rect x="6" y="6" width="48" height="44" fill="${f}" ${s}/>${grid}${cols}`,
     two_way_or_ribbed_slab: `<rect x="6" y="6" width="48" height="44" fill="${f}" ${s}/><path stroke="${g}" stroke-width="2" d="M30 6v44M6 28h48"/>${cols}`,
+    single_footing: `<rect x="6" y="6" width="48" height="44" fill="${f}" ${s}/><rect x="24" y="22" width="12" height="12" fill="#e8eef5" ${s}/>`,
+    combined_footing: `<rect x="6" y="6" width="48" height="44" fill="${f}" ${s}/>${[17, 43].map(x => `<rect x="${x - 4}" y="24" width="8" height="8" fill="#e8eef5" ${s}/>`).join("")}`,
+    base_mat: `<rect x="6" y="6" width="48" height="44" fill="${f}" ${s}/>${[12, 24, 36, 48].map(x => [12, 22, 32, 42].map(y => `<rect x="${x - 2}" y="${y - 2}" width="4" height="4" fill="#fff" stroke="${g}"/>`).join("")).join("")}`,
   }[k]}</svg>`;
 };
 let nmSaved = null;
@@ -32875,32 +32909,53 @@ function nmQuick(init) {
   const st = {kind: "grid_only", labels: {x: "A", xDir: "lr", y: "1", yDir: "bt"}, grids: null, stories: null};
   const num = (id, v, unit) => `<input id="${id}" type="number" step="any" value="${v}"><span class="nmu">${unit || ""}</span>`;
   const d = dialog("New Model Quick Templates", `<div class="nmtop"><fieldset><legend>Grid Dimensions (Plan)</legend>
-      <label class="nmhead"><input type="radio" name="gU" value="uniform" checked>Uniform Grid Spacing</label>
+      <label class="nmhead"><input type="radio" name="gU" value="uniform" checked>Uniform Grid Spacing${safeInfo("The grid lines are evenly spaced.")}</label>
       <div class="nmf"><span>Number of Grid Lines in X Direction</span>${num("qXn", df.nx)}<span>Number of Grid Lines in Y Direction</span>${num("qYn", df.ny)}
       <span>Spacing of Grids in X Direction</span>${num("qXs", df.sx, u.L)}<span>Spacing of Grids in Y Direction</span>${num("qYs", df.sy, u.L)}
       <span>Specify Grid Labeling Options</span><button id="qLab" type="button">Grid Labels...</button><span></span></div>
-      <label class="nmhead"><input type="radio" name="gU" value="custom">Custom Grid Spacing</label>
-      <div class="nmf"><span class="dis">Specify Data for Grid Lines</span><button id="qGrid" type="button" disabled>Edit Grid Data...</button><span></span></div></fieldset>
-    <fieldset><legend>Story Dimensions</legend>
+      <label class="nmhead"><input type="radio" name="gU" value="custom">Custom Grid Spacing${safeInfo("Each grid line is given in Edit Grid Data...")}</label>
+      <div class="nmf">${program === "safe" ? "<span></span>" : '<span class="dis">Specify Data for Grid Lines</span>'}<button id="qGrid" type="button" disabled>Edit Grid Data...</button><span></span></div></fieldset>
+    ${program === "safe" ? safeStoryBox(df, u) : `<fieldset><legend>Story Dimensions</legend>
       <label class="nmhead"><input type="radio" name="sU" value="simple" checked>Simple Story Data</label>
       <div class="nmf"><span>Number of Stories</span>${num("qSn", df.ns)}<span>Typical Story Height</span>${num("qH", df.h, u.L)}<span>Bottom Story Height</span>${num("qHb", df.hb, u.L)}</div>
       <label class="nmhead"><input type="radio" name="sU" value="custom">Custom Story Data</label>
-      <div class="nmf"><span class="nmkeep">Specify Custom Story Data</span><button id="qStory" type="button" disabled>Edit Story Data...</button><span></span></div></fieldset></div>
-    <fieldset><legend>Add Structural Objects</legend><div class="nmobj">${nmTemplates.map(([k, l]) => `<button type="button" data-t="${k}" class="${k === st.kind ? "on" : ""}">${nmIcon(k)}<span>${esc(l)}</span></button>`).join("")}</div></fieldset>`,
-    [["OK", d => { nmQuickOk(d, init, st); return false; }, true], ["Cancel"]], {width: 860});
+      <div class="nmf"><span class="nmkeep">Specify Custom Story Data</span><button id="qStory" type="button" disabled>Edit Story Data...</button><span></span></div></fieldset>`}</div>
+    <fieldset><legend>Add Structural Objects</legend><div class="nmobj">${(program === "safe" ? nmSafeTemplates : nmTemplates).map(([k, l]) => `<button type="button" data-t="${k}" class="${k === st.kind ? "on" : ""}">${nmIcon(k)}<span>${esc(l)}</span></button>`).join("")}</div></fieldset>`,
+    [["OK", d => { nmQuickOk(d, init, st); return false; }, true], ["Cancel"]], {width: program === "safe" ? 1100 : 860}); // SAFE: its ten tiles in one row
   const grey = () => {
-    const gu = q(d, "[name=gU]:checked").value === "uniform", su = q(d, "[name=sU]:checked").value === "simple";
+    const gu = q(d, "[name=gU]:checked").value === "uniform", su = program === "safe" || q(d, "[name=sU]:checked").value === "simple";
     ["#qXn", "#qYn", "#qXs", "#qYs", "#qLab"].forEach(s => q(d, s).disabled = !gu); q(d, "#qGrid").disabled = gu;
-    ["#qSn", "#qH", "#qHb"].forEach(s => q(d, s).disabled = !su); q(d, "#qStory").disabled = su;
-    d.querySelectorAll(".nmtop fieldset").forEach((f, n) => f.querySelectorAll(".nmf").forEach((x, j) => x.querySelectorAll("span:not(.nmkeep)").forEach(s => s.classList.toggle("dis", (j === 0) !== (n === 0 ? gu : su)))));
+    if (program !== "safe") { ["#qSn", "#qH", "#qHb"].forEach(s => q(d, s).disabled = !su); q(d, "#qStory").disabled = su; }
+    d.querySelectorAll(".nmtop fieldset").forEach((f, n) => n && program === "safe" ? 0 : f.querySelectorAll(".nmf").forEach((x, j) => x.querySelectorAll("span:not(.nmkeep)").forEach(s => s.classList.toggle("dis", (j === 0) !== (n === 0 ? gu : su)))));
   };
   d.querySelectorAll("[name=gU],[name=sU]").forEach(r => r.onchange = grey); grey();
   d.querySelectorAll("[data-t]").forEach(b => b.onclick = () => { st.kind = b.dataset.t; d.querySelectorAll("[data-t]").forEach(x => x.classList.toggle("on", x === b)); });
   d.querySelectorAll("[data-t]").forEach(b => b.ondblclick = () => { st.kind = b.dataset.t; nmQuickOk(d, init, st); });
   q(d, "#qLab").onclick = () => nmLabels(st);
   q(d, "#qGrid").onclick = () => { if (!st.grids) st.grids = nmUniformGrids(d, st, u); nmGridData(st, u); };
-  q(d, "#qStory").onclick = () => { if (!st.stories) st.stories = nmUniformStories(d, u); nmStoryData(st, u); };
+  if (program !== "safe") q(d, "#qStory").onclick = () => { if (!st.stories) st.stories = nmUniformStories(d, u); nmStoryData(st, u); };
   return d;
+}
+const safeInfo = t => program === "safe" ? ` <span class="nmi" title="${esc(t)}">i</span>` : "";
+// SAFE 20.1's Story Dimensions (Ehab's picture File/New Model Quick Templates, 2026-12-21): the floor's level (Model
+// Datum) with one story above and one below it, each named.
+function safeStoryBox(df, u) {
+  const num = (id, v) => `<input id="${id}" type="number" step="any" value="${v}"><span class="nmu">${u.L}</span>`, txt = (id, v) => `<input id="${id}" value="${v}"><span></span>`;
+  return `<fieldset><legend>Story Dimensions</legend><div class="nmf" style="margin:10px 0 0 30px"><span>Model Datum</span>${num("qDat", df.h)}<span>Story Height Above</span>${num("qHa", df.h)}<span>Story Height Below</span>${num("qHbl", df.hb)}</div>
+    <div class="nmf" style="margin:22px 0 0 30px"><span>Model Datum Name</span>${txt("qDn", "Story1")}<span>Name of Story Above</span>${txt("qAn", "Story2")}<span>Name of Story Below</span>${txt("qBn", "Base")}</div></fieldset>`;
+}
+// SAFE's OK: the stories below and above the datum, the base at Model Datum less Story Height Below; only the datum
+// story gets the template's floor (floor_story), the others its columns.
+function safeQuickOk(d, init, st, grids, gu) {
+  const u = nmU[init.units] || nmU.si, dat = fnum(d, "#qDat"), ha = fnum(d, "#qHa"), hb = fnum(d, "#qHbl");
+  const [dn, an, bn] = ["#qDn", "#qAn", "#qBn"].map(s => q(d, s).value.trim());
+  if (!(ha > 0 && hb > 0) || !isFinite(dat)) return formError(d, "Every story needs a height above 0.");
+  if (!dn || !an || !bn || new Set([dn, an, bn]).size < 3) return formError(d, "Give the three stories different names.");
+  if (gu && [fnum(d, "#qXs"), fnum(d, "#qYs")].some(v => !(v > 0))) return formError(d, "The grid spacing must be above 0.");
+  const plan = {init, kind: st.kind, grids, stories: [{name: dn, height: hb}, {name: an, height: ha}], u,
+    safe: {base_name: bn, base_elevation: +((dat - hb) * u.l).toFixed(9), floor_story: dn}};
+  if (st.kind === "blank" || st.kind === "grid_only") return nmBuild(d, plan, {...plan.safe});
+  nmTemplateForm(d, plan);
 }
 // Grid labels as ETABS counts them: A, B ... Z, AA; or 1, 2, 3; going up from the beginning ID, the other way when asked.
 function nmLabel(start, i) {
@@ -33058,8 +33113,9 @@ function nmStoryData(st, u) {
 function nmQuickOk(d, init, st) {
   formError(d, "");
   const u = nmU[init.units] || nmU.si;
-  const gu = q(d, "[name=gU]:checked").value === "uniform", su = q(d, "[name=sU]:checked").value === "simple";
+  const gu = q(d, "[name=gU]:checked").value === "uniform", su = program === "safe" || q(d, "[name=sU]:checked").value === "simple";
   const grids = gu ? nmUniformGrids(d, st, u) : (st.grids || nmUniformGrids(d, st, u));
+  if (program === "safe") return safeQuickOk(d, init, st, grids, gu);
   const stories = su ? nmUniformStories(d, u) : (st.stories || nmUniformStories(d, u));
   if (stories.some(s => !(s.height > 0))) return formError(d, "Every story needs a height above 0.");
   if (gu && [fnum(d, "#qXs"), fnum(d, "#qYs")].some(v => !(v > 0))) return formError(d, "The grid spacing must be above 0.");
@@ -33068,7 +33124,8 @@ function nmQuickOk(d, init, st) {
   nmTemplateForm(d, plan);
 }
 function nmTemplateForm(parent, plan) {
-  const {kind, u, init} = plan, v = nmDefaults(init.units)[kind], label = nmTemplates.find(t => t[0] === kind)[1];
+  const {kind, u, init} = plan, v = {...nmDefaults(init.units)[kind], ...(program === "safe" ? nmSafeDefaults(init.units)[kind] : {})};
+  const label = (nmTemplates.find(t => t[0] === kind) || nmSafeTemplates.find(t => t[0] === kind))[1];
   const num = (k, unit, dis) => `<input data-k="${k}" type="number" step="any" value="${v[k] === undefined ? "" : v[k]}"${dis ? " disabled" : ""}><span class="nmu">${unit || ""}</span>`;
   const radios = (k, list) => list.map(([val, l]) => `<label><input type="radio" name="${k}" value="${val}" ${v[k] === val ? "checked" : ""}>${l}</label>`).join("");
   const chk = (k, l) => `<label><input type="checkbox" data-k="${k}" ${v[k] ? "checked" : ""}>${l}</label>`;
@@ -33080,7 +33137,7 @@ function nmTemplateForm(parent, plan) {
   const load = `<fieldset><legend>Load</legend><div class="nmf"><span>Dead Load Pattern</span><select data-k="dead_pattern">${opts(["Dead", "Live"], v.dead_pattern)}</select><span></span>
     <span>Dead Load (Additional)</span>${num("dead_load", u.Q)}<span>Live Load Pattern</span><select data-k="live_pattern">${opts(["Dead", "Live"], v.live_pattern)}</select><span></span><span>Live Load</span>${num("live_load", u.Q)}</div></fieldset>`;
   const restr = `<fieldset><legend>Restraints at Bottom</legend><div class="nmrow">${radios("restraints", [["none", "None"], ["pinned", "Pinned"], ["fixed", "Fixed"]])}</div></fieldset>`;
-  const dia = `<fieldset><legend>Floor Diaphragm Rigidity</legend><div class="nmrow">${radios("diaphragm", [["rigid", "Rigid"], ["semi-rigid", "Semi-Rigid"], ["none", "No Diaphragm"]])}</div></fieldset>`;
+  const dia = program === "safe" ? "" : `<fieldset><legend>Floor Diaphragm Rigidity</legend><div class="nmrow">${radios("diaphragm", [["rigid", "Rigid"], ["semi-rigid", "Semi-Rigid"], ["none", "No Diaphragm"]])}</div></fieldset>`;
   const ribs = (dir) => `<fieldset><legend>Rib Dimensions</legend><div class="nmf"><span>Depth (Includes Slab)</span>${num("rib_depth", u.S)}<span>Width Top</span>${num("rib_width_top", u.S)}<span>Width Bottom</span>${num("rib_width_bottom", u.S)}<span>Spacing</span>${num("rib_spacing", u.L)}</div>${dir ? `<div class="nmrow">${radios("rib_direction", [["X", "X Direction"], ["Y", "Y Direction"]])}</div>` : ""}</fieldset>`;
   const sec = (k, l, list, val) => `<span>${l}</span><select data-k="${k}">${opts(list, val)}</select><button type="button" class="nmdots" title="Define > Section Properties, once the model is made">...</button>`;
   // SteelCol and SteelBm are the sections every new ETABS 23.2 model has (the Engine's seed has them too); ETABS's Steel Deck
@@ -33110,8 +33167,10 @@ function nmTemplateForm(parent, plan) {
       ${sec("t5", "Truss Diagonals", trussSecs, "SteelCol")}${sec("t6", "Truss Verticals", trussSecs, "SteelCol")}${sec("t7", "Truss  Hangers", trussSecs, "SteelCol")}${sec("t8", "Truss  Posts", trussSecs, "SteelCol")}${sec("t9", "Truss Knee Braces at Bot", trussSecs, "SteelCol")}
       ${sec("t10", "Columns", trussSecs, "A-LatCol")}${sec("t11", "Spandrels", trussSecs, "A-LatBm")}${sec("t12", "Decks/Planks", trussSecs, "Plank1")}</div></fieldset>` + load;
   }
+  if (program === "safe" && nmSafeOwn.includes(kind)) [left, right] = safeFootingForm(kind, v, u, num, overhangs);
   const f = dialog("Structural Geometry and Properties for " + label, `<fieldset class="nmouter"><legend>${kind === "two_way_or_ribbed_slab" ? "Ribbed Slab" : esc(label)}</legend><div class="nmcols"><div>${left}</div><div>${right}</div></div></fieldset>`,
-    [["OK", f => { nmTemplateOk(f, parent, plan); return false; }, true], ["Cancel"]], {width: 760});
+    [["OK", f => { nmTemplateOk(f, parent, plan); return false; }, true], ["Cancel"]], {width: kind === "combined_footing" ? 980 : 760});
+  if (program === "safe") safeTemplateLook(f, kind);
   const sync = () => {
     const on = (k) => { const x = q(f, `[data-k="${k}"]`); return x && x.checked; };
     if (q(f, '[data-k="drop_panels"]')) ["drop_size", "drop_thickness"].forEach(k => q(f, `[data-k="${k}"]`).disabled = !on("drop_panels"));
@@ -33119,10 +33178,53 @@ function nmTemplateForm(parent, plan) {
     if (q(f, '[data-k="secondary_beams"]')) { const s = on("secondary_beams"), n = (q(f, "[name=secN]:checked") || {}).value === "num";
       q(f, '[data-k="secondary_direction"]').disabled = !s; f.querySelectorAll("[name=secN]").forEach(x => x.disabled = !s); q(f, '[data-k="secondary_max_spacing"]').disabled = !s || n; q(f, '[data-k="secondary_number"]').disabled = !s || !n; }
     if (q(f, "#tSpec")) q(f, "#tSpec").disabled = !on("special_moment_beams");
+    if (q(f, "#tPT")) q(f, "#tPT").disabled = !on("add_pt");
     f.querySelectorAll("input:disabled, select:disabled").forEach(x => { const l = x.closest("label"); if (l) l.classList.add("dis"); });
     f.querySelectorAll("input:not(:disabled), select:not(:disabled)").forEach(x => { const l = x.closest("label"); if (l) l.classList.remove("dis"); });
   };
   f.addEventListener("change", sync); sync();
+}
+// SAFE 20.1's Single Footing, Combined Footing and Base Mat forms (Ehab's pictures File/Structural Geometry and
+// Properties for ..., 2026-12-21): Overhangs and the footing's thickness and Subgrade Modulus on the left, the loads
+// with their patterns and Load Size (square) on the right; Combined Footing's two loads in Dead Load / Live Load columns.
+function safeFootingForm(kind, v, u, num, overhangs) {
+  const mom = `${u.force}-${u.L}`, kU = `${u.force}/${u.S}/${u.S}²`;
+  const pat = (k, l) => `<span>${l}</span><select data-k="${k}">${opts(["Dead", "Live"], v[k])}</select><span></span>`, gap = `<span style="height:10px"></span><span></span><span></span>`;
+  const soil = `<fieldset><legend>Structural System Properties</legend><div class="nmf nmin"><span>${kind === "base_mat" ? "Mat" : "Footing"} Slab Thickness</span>${num("footing_thickness", u.S)}<span>Subgrade Modulus</span>${num("subgrade", kU)}</div></fieldset>`;
+  const size = `<span>Load Size (square)</span>${num("load_size", u.S)}`;
+  if (kind === "single_footing") {
+    const pmm = (p, w) => `<span>Vertical Load, P (${w})</span>${num(p + "_p", u.force)}<span>Moment, Mx (${w})</span>${num(p + "_mx", mom)}<span>Moment, My (${w})</span>${num(p + "_my", mom)}`;
+    return [overhangs() + soil, `<fieldset><legend>Load</legend><div class="nmf">${pat("dead_pattern", "Dead Load Pattern")}${pmm("dead", "Dead")}${gap}${pat("live_pattern", "Live Load Pattern")}${pmm("live", "Live")}${gap}${gap}${size}</div></fieldset>`];
+  }
+  if (kind === "base_mat")
+    return [overhangs() + soil, `<fieldset><legend>Load</legend><div class="nmf">${pat("dead_pattern", "Dead Load Pattern")}<span>Typical Point Load (Dead)</span>${num("dead_p", u.force)}${gap}${pat("live_pattern", "Live Load Pattern")}<span>Typical Point Load (Live)</span>${num("live_p", u.force)}${gap}${size}</div></fieldset>`];
+  const rows = n => `<span style="grid-column:1/-1;margin-top:8px">Load ${n}</span><span style="padding-left:16px">Vertical Load, P</span>${num(`l${n}_dead_p`, "")}${num(`l${n}_live_p`, u.force)}
+    <span style="padding-left:16px">Moment, Mx</span>${num(`l${n}_dead_mx`, "")}${num(`l${n}_live_mx`, mom)}<span style="padding-left:16px">Moment, My</span>${num(`l${n}_dead_my`, "")}${num(`l${n}_live_my`, mom)}`;
+  const spacing = `<fieldset><legend>Load Spacing</legend><div class="nmrow">${[["X", "X Direction"], ["Y", "Y Direction"]].map(([x, l]) => `<label><input type="radio" name="load_direction" value="${x}" ${v.load_direction === x ? "checked" : ""}>${l}</label>`).join("")}</div>
+    <div class="nmf nmin"><span>Spacing</span>${num("load_spacing", u.L)}</div></fieldset>`;
+  return [overhangs() + spacing + soil, `<fieldset><legend>Load Values</legend><div class="nmf safecf" style="grid-template-columns:160px 130px 10px 130px 40px;white-space:nowrap"><span></span><span style="text-align:center">Dead Load</span><span></span><span style="text-align:center">Live Load</span><span></span>
+    <span>Load Pattern</span><select data-k="dead_pattern">${opts(["Dead", "Live"], v.dead_pattern)}</select><span></span><select data-k="live_pattern">${opts(["Dead", "Live"], v.live_pattern)}</select><span></span>
+    ${rows(1)}${rows(2)}<span style="grid-column:1/-1;height:16px"></span><span>Load Size (square)</span>${num("load_size", u.S)}<span></span><span></span></div></fieldset>`];
+}
+// SAFE's look of ETABS's template forms: Add P/T can be ticked (P/T Data ... then opens), Steel Deck has no Special
+// Moment Beams and takes A-GravCol and A-GravBm as its gravity sections (Ehab's pictures, 2026-12-21).
+function safeTemplateLook(f, kind) {
+  const pt = [...f.querySelectorAll("fieldset")].find(x => q(x, "legend") && q(x, "legend").textContent === "Post Tensioning");
+  if (pt) { pt.classList.remove("dis"); pt.querySelectorAll(".dis").forEach(x => x.classList.remove("dis")); const c = q(pt, "input"); c.disabled = false; c.dataset.k = "add_pt"; const b = q(pt, "button"); b.id = "tPT";
+    b.onclick = () => formError(f, "P/T Data: SAFE's template tendons are not built yet (they need a SAFE 20.1 save of a template with P/T): untick Add P/T and draw the tendons with Draw > Draw Tendons."); }
+  if (q(f, "#tSpec")) q(f, "#tSpec").closest(".nmrow").remove();
+  if (kind === "combined_footing") q(f, ".nmcols").style.gridTemplateColumns = "420px 1fr";
+  if (kind === "steel_deck") { q(f, '[data-k="s_gravcol"]').value = "A-GravCol"; q(f, '[data-k="s_gravbm"]').value = "A-GravBm"; }
+}
+// What SAFE's templates cannot build yet, by name (each needs a SAFE 20.1 save of the template, asked of Ehab on #784).
+function safeTemplateRefusal(f, kind) {
+  const name = (nmSafeTemplates.find(t => t[0] === kind) || [kind, kind])[1];
+  if (nmSafeOwn.includes(kind)) return `SAFE's ${name} template is not built yet: where SAFE puts the ${kind === "base_mat" ? "mat, its point loads" : "footing, its loads"} and the soil springs needs a SAFE 20.1 save of this template. Start from Grid Only and draw it.`;
+  const pt = q(f, '[data-k="add_pt"]');
+  if (pt && pt.checked) return "Add P/T: SAFE's template tendons are not built yet (they need a SAFE 20.1 save of a template with P/T). Untick it and draw the tendons with Draw > Draw Tendons.";
+  // Ahmed 2026-12-17: never build SAFE from knowledge. Where SAFE puts the slab, drops and columns of a template is not
+  // read from a SAFE save yet, so these are refused by name too (asked of Ehab on #784).
+  return `SAFE's ${name} template is not built yet: where SAFE puts its slab, drop panels and columns needs a SAFE 20.1 save of this template. Start from Grid Only and draw it.`;
 }
 // The sections the Steel Deck and Staggered Truss templates make themselves (QuickTemplates.cs), and the build's key for
 // each pick of the form.
@@ -33130,6 +33232,7 @@ const nmTemplateOwn = ["A-LatCol", "A-LatBm", "A-GravCol", "A-GravBm", "A-CompBm
 const nmUseKey = {s_latcol: "lat_col", s_latbm: "lat_bm", s_gravcol: "grav_col", s_gravbm: "grav_bm", s_secbm: "sec_bm", s_deck: "deck"};
 function nmTemplateOk(f, parent, plan) {
   formError(f, "");
+  if (program === "safe") { const no = safeTemplateRefusal(f, plan.kind); if (no) return formError(f, no); }
   const {u} = plan, quick = {}, use = {};
   const lengthL = ["left_edge", "right_edge", "top_edge", "bottom_edge", "drop_size", "rib_spacing", "secondary_max_spacing", "vierendeel_width"];
   const lengthS = ["slab_thickness", "column_size", "drop_thickness", "beam_x_depth", "beam_x_width", "beam_y_depth", "beam_y_width", "rib_depth", "rib_width_top", "rib_width_bottom"];
@@ -33143,6 +33246,7 @@ function nmTemplateOk(f, parent, plan) {
   }
   for (const k of ["restraints", "diaphragm", "rib_direction", "moment_frame"]) { const r = q(f, `[name=${k}]:checked`); if (r) quick[k] = r.value; }
   if (q(f, "[name=secN]:checked") && q(f, "[name=secN]:checked").value === "num") delete quick.secondary_max_spacing; else delete quick.secondary_number;
+  if (plan.safe) Object.assign(quick, plan.safe, {diaphragm: "none"}); // SAFE has no diaphragm box; one floor at the datum
   nmBuild(parent, plan, quick, f, use);
 }
 async function nmBuild(d, plan, quick, form, use) {

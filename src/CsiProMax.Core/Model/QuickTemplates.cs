@@ -15,6 +15,13 @@ public sealed class QuickTemplate
     public List<QuickGrid> YGrids { get; set; } = [];
     /// <summary>Stories from the lowest up (name, height), as Story Data has them; the base level is "Base".</summary>
     public List<(string Name, double Height)> Stories { get; set; } = [];
+    /// <summary>SAFE's Story Dimensions (Ehab's SAFE 20.1 picture File/New Model Quick Templates, 2026-12-21): Name of Story
+    /// Below names the base level, and the base sits at Model Datum less Story Height Below.</summary>
+    public string BaseName { get; set; } = "Base";
+    public double BaseElevation { get; set; }
+    /// <summary>SAFE's templates: the one story (Model Datum Name) that gets the floor; the stories below and above it hold
+    /// the columns only. Null: every story gets a floor, as ETABS's templates do.</summary>
+    public string? FloorStory { get; set; }
 
     // Overhangs
     public double LeftEdge { get; set; }
@@ -108,8 +115,11 @@ public static class QuickTemplates
         var kind = Kinds.FirstOrDefault(k => k.Equals(t.Kind, StringComparison.OrdinalIgnoreCase))
             ?? throw new ArgumentException($"The template is one of {string.Join(", ", Kinds)}, not '{t.Kind}'.");
         if (t.Stories.Count == 0) throw new ArgumentException("Give at least one story.");
-        var m = ModelEdit.New(string.IsNullOrWhiteSpace(t.Title) ? "Model" : t.Title.Trim());
+        var m = ModelEdit.New(string.IsNullOrWhiteSpace(t.Title) ? "Model" : t.Title.Trim(), t.BaseElevation);
+        if (string.IsNullOrWhiteSpace(t.BaseName)) throw new ArgumentException("Give the base level a name.");
+        m.Stories[0].Name = t.BaseName.Trim();
         foreach (var (name, height) in t.Stories) m.AddStory(name, height);
+        if (t.FloorStory is { } floor && !t.Stories.Exists(s => s.Name == floor)) throw new ArgumentException($"'{floor}' is not one of the stories.");
         if (kind == "blank") return m;
 
         if (t.XGrids.Count == 0 || t.YGrids.Count == 0) throw new ArgumentException("Give at least one grid line each way.");
@@ -150,7 +160,7 @@ public static class QuickTemplates
         }
         if (dia is not null && t.Diaphragm.StartsWith("semi", StringComparison.OrdinalIgnoreCase))
             foreach (var d in m.Diaphragms.Where(d => d.Name == dia)) d.Type = "SEMIRIGID";
-        Supports(m, t, xs, ys, kind, "Base");
+        Supports(m, t, xs, ys, kind, m.Stories[0].Name);
         return m;
     }
 
@@ -252,6 +262,7 @@ public static class QuickTemplates
         foreach (var story in stories)
         {
             foreach (var x in xs) foreach (var y in ys) m.AddColumn(x, y, story, col);
+            if (t.FloorStory is { } floor && floor != story) continue; // SAFE: columns only, below and above the floor
             for (var i = 0; i + 1 < px.Length; i++)
                 for (var j = 0; j + 1 < py.Length; j++)
                 {
@@ -308,6 +319,7 @@ public static class QuickTemplates
         {
             foreach (var x in xs) foreach (var y in ys)
                 m.AddColumn(x, y, story, momentAll || momentPerimeter && (EdgeX(x) || EdgeY(y)) ? latCol : gravCol);
+            if (t.FloorStory is { } floor && floor != story) continue; // SAFE: columns only, below and above the floor
             foreach (var y in ys) for (var i = 0; i + 1 < xs.Length; i++)
                 Gravity(m.AddBeam(xs[i], y, xs[i + 1], y, story, momentAll || momentPerimeter && EdgeY(y) ? latBm : gravBm));
             foreach (var x in xs) for (var j = 0; j + 1 < ys.Length; j++)
