@@ -101,6 +101,7 @@ public static partial class EdbSave
         var before = E2kReader.Read(text);
         EdbModel.PutAssignRows(file, before);
         OutputStationsToText(target);
+        MomentBeamToText(target); // EdbSave.MomentBeam.cs
         AreaLocalAxesToText(target);
         var refused = new List<string>();
         var edits = new List<string>();
@@ -941,7 +942,10 @@ public static partial class EdbSave
         // A level beam reversed: its two joints swapped, axes 1 and 3 turned round and a bay of its plan points the other
         // way, the records SAFE 20.1's own beams (02, its beam bay list) hold as ETABS's do (EdbEdits.ReverseFrame; reverse
         // on SAFE 20.1's RC-PN, Ahmed 2026-12-17).
-        + @"|^reverse beam .+ at .+ \(joint ",
+        + @"|^reverse beam .+ at .+ \(joint "
+        // A joint's added mass: the JointMass record SAFE 20.1 itself saved on joint 1 (Ehab's joint-mass.FDB, issue 784,
+        // 2026-12-17), written as ETABS's with SAFE's last two numbers (EdbEdits.SetJointMass).
+        + @"|^joint .+: added mass [0-9]",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     static List<(string What, Action<EdbEdits> Step)> Plan(StructuralModel was, StructuralModel now, EdbModel.ObjectNames names, List<string> refused, List<string> edits, Dictionary<string, string> autos, Func<string, bool> outlined)
@@ -1894,7 +1898,9 @@ public static partial class EdbSave
             // A line spring (Assign > Frame > Line Springs), as ETABS 23.2 keeps it (FINALSAVES FS20, EdbEdits.FSpring.cs).
             var (lsWas, lsNow) = (Text(old.Extra, "SPRINGPROP"), Text(a.Extra, "SPRINGPROP"));
             if (lsWas != lsNow) Late($"{label}: line spring {lsNow ?? "none"}", e => e.SetLineSpring(unique, lsNow));
-            string[] handled = [.. FrameModifierKeys, "RELEASE", "PIER", "SPANDREL", "CARDINALPT", "LENGTHOFFI", "LENGTHOFFJ", "RIGIDZONE", "MINNUMSTA", "MAXSTASPC", "SPRINGPROP",
+            // A beam's connection type, as ETABS 20.0 keeps it (EdbSave.MomentBeam.cs).
+            MomentBeamStep(label, unique, old.Extra, a.Extra, Do, No);
+            string[] handled = [.. FrameModifierKeys, "RELEASE", "PIER", "SPANDREL", "CARDINALPT", "LENGTHOFFI", "LENGTHOFFJ", "RIGIDZONE", "MINNUMSTA", "MAXSTASPC", "SPRINGPROP", "SPECMOMENTBEAM", "RBSTYPE",
                 // The stiffness transform and the local offset system come with a new cardinal point (above), not alone.
                 .. cpWas != cpNow && cpWas is null ? new[] { "TRANSFORMSTIFF", "OFFSETSYS" } : []];
             if (Rest(old.Extra, "ANG", handled) != Rest(a.Extra, "ANG", handled)) No($"{label}: other assignments ({Rest(a.Extra, "ANG", handled)})");

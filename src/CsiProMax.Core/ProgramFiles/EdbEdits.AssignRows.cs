@@ -132,7 +132,9 @@ public sealed partial class EdbEdits
         Changed();
     }
 
-    /// <summary>Assign > Joint > Additional Mass (A07): UX UY UZ RX RY RZ; all 0 takes it off.</summary>
+    /// <summary>Assign > Joint > Additional Mass (A07): UX UY UZ RX RY RZ; all 0 takes it off. SAFE 20.1 writes the same
+    /// record with 0 in its last two numbers where ETABS 23.2 writes 1 and 0 (Ehab's joint-mass.FDB, SAFE 20.1's own
+    /// Assign > Joint > Additional Mass on joint 1, issue 784, 2026-12-17).</summary>
     public void SetJointMass(string joint, IReadOnlyList<double> masses)
     {
         if (masses.Count != 6 || masses.Any(m => m < 0 || double.IsNaN(m))) throw Refused("added masses other than six of 0 or more");
@@ -141,7 +143,7 @@ public sealed partial class EdbEdits
         var at = record.Items!.IndexOf(field);
         record.Items[at] = masses.All(m => m == 0) ? new Value { Kind = Kind.Record, Name = "Mass" }
             : new Value { Kind = Kind.Record, Name = "Mass", Class = "JointMass", Format = 2,
-                Items = [I32(1), Byte0(), new Value { Kind = Kind.List, Name = "Mass", Items = masses.Select(Dbl).ToList() }, I32(1), I32(0)] };
+                Items = [I32(1), Byte0(), new Value { Kind = Kind.List, Name = "Mass", Items = masses.Select(Dbl).ToList() }, I32(IsSafe20 ? 0 : 1), I32(0)] };
         Changed();
     }
 }
