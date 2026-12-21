@@ -18,26 +18,54 @@ namespace CsiProMax.ProgramFiles;
 ///   42 (P5 Stud Rails Radial, P6 Rebar Ties Orthogonal, both 420, 12 and 100), in the file's own units.
 /// ETABS's table also set joint field 50 and PunchResults' Index on every joint (P1-P7, FS26); the form's save P8 did
 /// not, so they are left as they are.
+/// ETABS 20.0 (file version 19.14) keeps the same overwrite in a PunchResult@1, whose byte block is 73 bytes shorter
+/// before the location: location byte 197, perimeter type byte 201, PunchPerimeter field 205, PunchOpenings field 206,
+/// learnt from Ehab's ETABS 20.0 Ultimate saves of 00-base (branch ehab/ultimate-saves, etabs/saves/ultimate, issue 802,
+/// 2026-12-14), each one change through ETABS's table at point 5 on Story2 against the others: U2a Edge 1 (byte 197 at
+/// 2), U2b a user perimeter of four corners of radius 0 (byte 201 at 1, the corners' x and y in lists 1 and 2, zeros in
+/// lists 5 and 6, lists 3, 4 and 7 left empty, unlike 23.2's P8), U2c Stud Rails Orthogonal 345, 10, 100 (PunchOpenings
+/// byte 11 at 2, fields 19 and 20 at 345 and 10, PunchResults field 42 from 75 to 100). Only what those saves show is
+/// written on ETABS 20.0's file: Program Determined, Auto and Edge 1, ETABS's own or a user perimeter of radius-0 corners,
+/// None or Stud Rails Orthogonal. No, Interior, Edge 2-4, Corner 1-4, Rebar Ties and Radial stay refused by name there.
 /// </summary>
 public sealed partial class EdbEdits
 {
     const int JPunchCheck = 49, PunchOverwrites = 34, PunchSpacing = 42, PunchLocation = 270, PunchPerimeterType = 274, PunchPerimeterField = 278, PunchOpeningsField = 279;
+
+    /// <summary>ETABS 20.0's PunchResult@1 holds the same fields 73 places earlier (U2a, U2b, U2c of Ehab's Ultimate saves).</summary>
+    internal const int Punch20Shift = 73;
+
+    /// <summary>The places of the overwrite in a PunchResult: format 3 as ETABS 23.2 saves it, format 1 as ETABS 20.0 does.</summary>
+    internal static (int Location, int PerimeterType, int Perimeter, int Openings) PunchPlaces(int format) => format == 1
+        ? (PunchLocation - Punch20Shift, PunchPerimeterType - Punch20Shift, PunchPerimeterField - Punch20Shift, PunchOpeningsField - Punch20Shift)
+        : (PunchLocation, PunchPerimeterType, PunchPerimeterField, PunchOpeningsField);
 
     /// <summary>A point's punching overwrite as the writer can set it: check 0 Program Determined or 1 No, location 0-9,
     /// the user perimeter's corners (x, y) or null for ETABS's own, reinforcement 0-2 with its pattern (1 Radial) and
     /// size. A reinforcement of 0 leaves the pattern and size as the joint has them, as the .e2k does not say them.</summary>
     public sealed record Punching(int Check, int Location, IReadOnlyList<(double X, double Y)>? Perimeter, int Reinforcement, int Pattern, double Fy, double Diameter, double Spacing);
 
-    /// <summary>The joint's punching records as ETABS 23.2 keeps them, or refused by name.</summary>
+    /// <summary>The joint's punching records as ETABS 23.2 (PunchResult@3) or ETABS 20.0 (PunchResult@1) keeps them, or
+    /// refused by name.</summary>
     static (Value Joint, Value Results, Value Result, Value Perimeter, Value Openings) PunchingOf(List<Value> joints, string joint)
     {
         var record = Find(joints, JName, joint, "joint", "Joint", 8);
         var f = record.Items!;
-        if (f[JPunch] is not { Class: "PunchResults", Format: 2 } results || results.Items![PunchOverwrites] is not { Class: "PunchResult", Format: 3 } result
-            || result.Items![PunchPerimeterField] is not { Class: "PunchPerimeter", Format: 1 } perimeter || result.Items[PunchOpeningsField] is not { Class: "PunchOpenings", Format: 1 } openings
+        if (f[JPunch] is not { Class: "PunchResults", Format: 2 } results || results.Items![PunchOverwrites] is not { Class: "PunchResult", Format: 1 or 3 } result
+            || PunchPlaces(result.Format) is var at && (result.Items![at.Perimeter] is not { Class: "PunchPerimeter", Format: 1 } perimeter || result.Items[at.Openings] is not { Class: "PunchOpenings", Format: 1 } openings)
             || f[JPunchCheck].Kind != Kind.Byte)
-            throw Refused($"the punching overwrite of joint {joint}, whose punching record is not ETABS 23.2's PunchResult@3");
+            throw Refused($"the punching overwrite of joint {joint}, whose punching record is neither ETABS 23.2's PunchResult@3 nor ETABS 20.0's PunchResult@1");
         return (record, results, result, perimeter, openings);
+    }
+
+    /// <summary>Why ETABS 20.0's file cannot take the overwrite, or null: only what Ehab's saves U2a-U2c show.</summary>
+    static string? Punching20Refusal(Punching p)
+    {
+        if (p.Check != 0) return "CHECK \"No\" (ETABS 20.0's saves show Program Determined only)";
+        if (p.Location is not (0 or 2)) return $"LOCTYPE \"{EdbModel.PunchingLocations[p.Location]}\" (ETABS 20.0's saves show Auto and Edge 1 only, U2a)";
+        if (p.Reinforcement == 1) return "REINFTYPE \"Rebar Ties\" (ETABS 20.0's saves show None and Stud Rails only, U2c)";
+        if (p.Reinforcement == 2 && p.Pattern != 0) return "REINFPAT \"Radial\" (ETABS 20.0's saves show Orthogonal only, U2c)";
+        return null;
     }
 
     /// <summary>Sets a point's punching shear overwrite (or, with all at their defaults, takes it away) on joint
@@ -47,21 +75,25 @@ public sealed partial class EdbEdits
         if (p.Check is not (0 or 1)) throw Refused($"the punching check {p.Check} of joint {joint}; ETABS 23.2's saves show Program Determined and No");
         if (p.Location is < 0 or > 9 || p.Reinforcement is < 0 or > 2 || p.Pattern is not (0 or 1)) throw Refused($"the punching overwrite of joint {joint} (location {p.Location}, reinforcement {p.Reinforcement}, pattern {p.Pattern})");
         var (record, results, result, perimeter, openings) = PunchingOf(List(ObjectsSection, JointList, "joints"), joint);
+        var etabs20 = result.Format == 1;
+        if (etabs20 && Punching20Refusal(p) is { } why) throw Refused($"the punching overwrite of joint {joint}: {why}");
+        var at = PunchPlaces(result.Format);
         var r = result.Items!;
         // A user depth or a specified support size the Engine has no word for stays as the file has it only when the
         // Engine keeps the point's other overwrites; changing such a point is refused (EdbSave.Punching.cs names it).
-        if (perimeter.Items![15].Number != 0 || r[PunchPerimeterType].Number > 1)
+        if (perimeter.Items![15].Number != 0 || r[at.PerimeterType].Number > 1)
             throw Refused($"the punching overwrite of joint {joint}, which has a user effective depth or support size");
         record.Items![JPunchCheck].Number = p.Check;
-        r[PunchLocation].Number = p.Location;
-        r[PunchPerimeterType].Number = p.Perimeter is null ? 0 : 1;
+        r[at.Location].Number = p.Location;
+        r[at.PerimeterType].Number = p.Perimeter is null ? 0 : 1;
         var pf = perimeter.Items!;
         if (p.Perimeter is { } corners)
         {
             pf[0].Number = corners.Count;
             pf[1].Items = corners.Select(c => DoubleValue(c.X)).ToList();
             pf[2].Items = corners.Select(c => DoubleValue(c.Y)).ToList();
-            foreach (var k in new[] { 3, 4, 6, 7 }) pf[k].Items = corners.Select(_ => DoubleValue(0)).ToList();
+            // ETABS 23.2 (P8) fills lists 3, 4, 6 and 7 with zeros; ETABS 20.0 (U2b) only list 6, and leaves 3, 4 and 7 empty.
+            foreach (var k in new[] { 3, 4, 6, 7 }) pf[k].Items = etabs20 && k != 6 ? null : corners.Select(_ => DoubleValue(0)).ToList();
             pf[5].Items = corners.Select(_ => new Value { Kind = Kind.Byte }).ToList();
         }
         else
