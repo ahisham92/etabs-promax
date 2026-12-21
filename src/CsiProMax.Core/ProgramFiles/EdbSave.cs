@@ -949,6 +949,9 @@ public static partial class EdbSave
         // A tendon's strands, jacking stress and losses changed in place, as SAFE 20.1 saved tendon-2 and tendon-loss (Ehab's
         // saves, issue 784, 2026-12-21; EdbEdits.SetSafe20TendonLoad).
         + @"|^tendon .+ at .+: strands [0-9]+, jacking [-0-9.E+]+, (Percent|Fixed|Detailed) losses$"
+        // A point's punching shear location (and check): joint field 49 and PunchResult@1 field 197, as SAFE 20.1 itself
+        // saved joint 1 made Interior (Ehab's punching-ow.FDB, issue 784, 2026-12-17; EdbEdits.SetSafe20Punching).
+        + @"|^(set|take away) the punching shear overwrite at point "
         // An area's added mass: the ShellMass record SAFE 20.1 itself saved on slab 1 (Ehab's area-mass.FDB, issue 784,
         // 2026-12-21), the same record as ETABS's (EdbEdits.SetAreaMass).
         + @"|^area .+: added mass [0-9]"
