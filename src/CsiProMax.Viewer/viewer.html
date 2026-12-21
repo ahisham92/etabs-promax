@@ -7297,7 +7297,7 @@ function modelerMenus(m) {
   // Analyze and Design as the program has them (Ahmed 2026-11-27, every form): its option forms first, then the checks and
   // the Run; each design's View/Revise Preferences (its code and the code's items) above the results.
   const fm = hm.forms || {designs: [], analysis: []};
-  m.Analyze = etnOn() ? etnAnalyzeMenu(fm) : [...fm.analysis.map((f, i) => [f.item, "m:pform:" + i]), ["Set Load Cases to Run...", "m:runCases"], 0, ...(m.Analyze || [])];
+  m.Analyze = etnOn() ? etnAnalyzeMenu(fm) : program === "safe" ? safeAnalyzeMenu(fm) : [...fm.analysis.map((f, i) => [f.item, "m:pform:" + i]), ["Set Load Cases to Run...", "m:runCases"], 0, ...(m.Analyze || [])];
   // Options as the program has them: Preferences (Dimensions/Tolerances, Graphics), Colors (Display, Output) and
   // Miscellaneous Options, then the Engine's own view options.
   const of = fm.options || [];
@@ -7856,7 +7856,7 @@ function etnOptionForm(f, was) {
     const d = dialog("Advanced SAPFire Options", `<div style="display:flex;gap:10px"><fieldset style="flex:1;margin:0"><legend>Solver Options</legend>${[["Standard", "Standard Solver"], ["Advanced", "Advanced Solver"], ["Multithreaded", "Multi-threaded Solver"]].map(([k, n]) => `<label style="display:block;margin:4px"><input type="radio" name="sfS" value="${k}" ${k === sv ? "checked" : ""}> ${n}</label>`).join("")}</fieldset>
         <fieldset style="flex:1;margin:0"><legend>Analysis Process Options</legend>${["Auto", "GUI Process", "Separate Process"].map(k => `<label style="display:block;margin:4px"><input type="radio" name="sfP" value="${k}" ${k === ap ? "checked" : ""}> ${k}</label>`).join("")}</fieldset></div>
       <fieldset id="sfPar"><legend>Parallel Load Case Options</legend><div style="display:grid;grid-template-columns:1fr 120px;gap:5px 8px;align-items:center">
-        <label style="grid-column:1/3"><input type="checkbox" id="sfPC" ${+was.NumParallel > 1 ? "checked" : ""}> Run Load Cases in Parallel (Limited to 16 by license)</label>
+        <label style="grid-column:1/3"><input type="checkbox" id="sfPC" ${+was.NumParallel > 1 ? "checked" : ""}> ${program === "safe" ? "Run Load Cases in Parallel (Limited to 8)" : "Run Load Cases in Parallel (Limited to 16 by license)"}</label>
         <label style="padding-left:18px"><input type="radio" name="sfPA" value="all" ${+was.NumParallel > 1 ? "" : "checked"}> Use up to All Physical Cores</label><input class="off" readonly value="${cores}">
         <label style="padding-left:18px"><input type="radio" name="sfPA" value="n" ${+was.NumParallel > 1 ? "checked" : ""}> Use up to a Fixed Number of Cores</label><input id="sfPN" type="number" min="1" max="16" value="${+was.NumParallel > 1 ? esc(was.NumParallel) : ""}">
         <span style="padding-left:40px">Effective Number of Cores</span><input class="off" readonly id="sfPE" value="${cores}"></div></fieldset>
@@ -7909,6 +7909,29 @@ function etnOptionForm(f, was) {
     q(d, "#mwR").onclick = () => { q(d, "#mwS").value = +sapConv(4, {f: "kip", l: "ft"}, hmU(), 0, 1, 0).toPrecision(6); };
     return true;
   }
+  // SAFE 20.1's Reinforcement Options For Cracking Analysis (Ehab's picture 2026-12-15, Analyze/Reinforcement Options For
+  // Cracking Analysis): Reinforcement Source (User Specified Rebar/Designed Slab Rebar, or Quick Tension Rebar
+  // Specification with top and bottom bar size and spacing, greyed until picked) and the smallest reinforcing ratios.
+  if (program === "safe" && /Cracking/i.test(t)) {
+    const quick = /^quick/i.test(was.ReinfSource || ""), bars = ((hm.defs || {}).rebar_sizes || []).map(b => b.name || b);
+    const bar = (id, v) => `<select id="${id}" style="width:130px">${opts(bars.includes(v) || !v ? bars : [v, ...bars], v || bars[0] || "")}</select>`;
+    const d = dialog("Reinforcement Options For Cracking Analysis", `<fieldset><legend>Reinforcement Source</legend>
+        <label style="display:block;margin:4px"><input type="radio" name="crS" value="User and Designed" ${quick ? "" : "checked"}> User Specified Rebar/Designed Slab Rebar</label>
+        <div style="display:grid;grid-template-columns:190px 140px 110px;gap:5px 8px;align-items:center"><label style="margin:4px"><input type="radio" name="crS" value="Quick" ${quick ? "checked" : ""}> Quick Tension Rebar Specification</label><span style="text-align:center">Bar Size</span><span style="text-align:center">Spacing (${esc(L)})</span>
+          <span class="crQ" style="padding-left:28px">Top Reinforcing</span>${bar("crTB", was.TopBarSize)}<input id="crTS" type="number" step="any" value="${esc(was.TopSpacing || "")}" style="width:100px">
+          <span class="crQ" style="padding-left:28px">Bottom Reinforcing</span>${bar("crBB", was.BotBarSize)}<input id="crBS" type="number" step="any" value="${esc(was.BotSpacing || "")}" style="width:100px"></div></fieldset>
+      <fieldset><legend>Minimum Reinforcing Ratios Used for Cracking Analysis</legend><div style="display:grid;grid-template-columns:1fr 120px;gap:5px 8px;align-items:center;padding:2px 6px">
+        <span>Tension Reinforcing</span><input id="crT" type="number" step="any" value="${esc(was.MinTenRat || "0.0018")}"><span>Compression Reinforcing</span><input id="crC" type="number" step="any" value="${esc(was.MinCompRat || "0")}"></div></fieldset>`,
+      [["OK", d => {
+        const qk = q(d, "[name=crS]:checked").value === "Quick", v = {ReinfSource: qk ? "Quick" : "User and Designed", MinTenRat: q(d, "#crT").value, MinCompRat: q(d, "#crC").value};
+        if (!(+v.MinTenRat >= 0 && +v.MinCompRat >= 0)) { formError(d, "The ratios must be 0 or more."); return false; }
+        if (qk) { Object.assign(v, {TopBarSize: q(d, "#crTB").value, TopSpacing: q(d, "#crTS").value, BotBarSize: q(d, "#crBB").value, BotSpacing: q(d, "#crBS").value}); if (!(+v.TopSpacing > 0 && +v.BotSpacing > 0)) { formError(d, "Give a spacing above 0 for the top and bottom bars."); return false; } }
+        return send(d, v, "Reinforcement Options For Cracking Analysis");
+      }], ["Cancel"]], {width: 540});
+    const sync = () => { const on = q(d, "[name=crS]:checked").value === "Quick"; ["#crTB", "#crTS", "#crBB", "#crBS"].forEach(x => q(d, x).disabled = !on); d.querySelectorAll(".crQ").forEach(x => x.style.opacity = on ? "" : ".55"); };
+    d.querySelectorAll("[name=crS]").forEach(r => r.onchange = sync); sync();
+    return true;
+  }
   if (/Nonlinear Hinges/i.test(t)) {
     const sep = /separate/i.test(was.ModelOpt || ""), damp = /initial/i.test(was.PropDampOpt || "") ? "K0" : /mixed/i.test(was.PropDampOpt || "") ? "M" : "KT";
     const d = dialog("Analysis Model for Nonlinear Hinges", `<fieldset><legend></legend><label style="display:block;margin:6px"><input type="radio" name="nhM" value="WithinElements" ${sep ? "" : "checked"}> Model Hinges Within Elements</label>
@@ -7939,7 +7962,7 @@ async function hmProgForm(i, list) {
   const j = await hmPost({tool: "program_forms", args: {table: f.table}});
   if (!j.ok) return hmSay(j.error, true);
   const items = j.result.items, dof = /Degrees of Freedom/i.test(f.table), colors = /Colors/i.test(f.table), was = Object.fromEntries(items.map(it => [it.field, it.value]));
-  if (program === "etabs" && etnOptionForm(f, was)) return;
+  if ((program === "etabs" || program === "safe") && etnOptionForm(f, was)) return;
   const yes = v => !/^(no|false|0)$/i.test(v || "yes");
   // A colour's swatch fills its 40-pixel column: on its own a colour box is 50 pixels wide, which pushed the list
   // 10 pixels past its edge and gave the colour forms a sideways scroll bar however wide the window was.
@@ -8615,6 +8638,29 @@ function etnAnalyzeMenu(fm) {
     // The Engine's own Analyze items are in Engine Commands (Ctrl+Alt+E), not in ETABS's menu (Ahmed 2026-12-15).
     ...etnStash("Analyze", [["Show the Last Check's Marks", "instMarks", "", !inst.answer], ["What the check looks for", "instHelp"], 0, ["Run Analysis and Design...", "eng:runDesign"], ["Show Results from a Review Pack (.cpmx)...", "eng:import"]])].filter(x => x !== null);
 }
+// ---- SAFE 20.1's Analyze menu (Ehab's pictures 2026-12-15, field/reference-forms/safe/Analyze; the menu itself is not
+// pictured): ETABS's Analyze menu on the same platform, with Advanced Modeling Options (2D plate, rigid diaphragm at top
+// of columns and walls above, vertical offsets) where ETABS has Set Active Degrees of Freedom, and no nonlinear hinges. ----
+function safeAnalyzeMenu(fm) {
+  return etnAnalyzeMenu(fm).map(x => x && x[0] === "Set Active Degrees of Freedom..." ? null : x)
+    .flatMap(x => x && x[1] === "m:runCases" ? [x, ["Advanced Modeling Options...", "m:safeModeling"]] : [x])
+    .filter(x => x !== null && !(x && /Nonlinear Hinges/.test(x[0])));
+}
+// SAFE 20.1's Advanced Modeling Options (Ehab's picture 2026-12-15, Analyze/Advanced Modeling Options): three boxes, SAFE's
+// table Analysis Modeling Options (Two Dimensional Only, Rigid Diaphragm At Top, Ignore Vertical Offsets; all No as seen in
+// SAFE). The Engine's form list has no such table yet, so OK hands the values to set_program_form, which names what it
+// cannot take rather than guessing.
+async function safeModelingForm() {
+  const t = "Analysis Modeling Options", rows = ((((hm.defs || await hmDefs()) || {}).tables || {})[t] || [])[0] || {};
+  const yes = k => /^yes$/i.test(rows[k] || ""), box = (legend, id, k, text) => `<fieldset><legend>${legend}</legend><label style="display:block;margin:8px 10px"><input type="checkbox" id="${id}" ${yes(k) ? "checked" : ""}> ${text}</label></fieldset>`;
+  dialog("Advanced Modeling Options", box("Active Degrees of Freedom", "amP", "Two Dimensional Only", "2D Plate - UZ, RX, RY Only") + box("Add Special Constraint", "amD", "Rigid Diaphragm At Top", "Add Rigid Diaphragm Constraint at Top of Columns and Walls Above") + box("Vertical Offset Modeling", "amV", "Ignore Vertical Offsets", "Ignore Vertical Offsets in Non P/T Models"),
+    [["OK", d => {
+      const v = {"Two Dimensional Only": q(d, "#amP").checked ? "Yes" : "No", "Rigid Diaphragm At Top": q(d, "#amD").checked ? "Yes" : "No", "Ignore Vertical Offsets": q(d, "#amV").checked ? "Yes" : "No"};
+      Object.keys(v).forEach(k => { if (v[k] === (yes(k) ? "Yes" : "No")) delete v[k]; });
+      if (!Object.keys(v).length) return;
+      return submit(d, "set_program_form", {table: t, values: v}, () => hmSay("Advanced Modeling Options: set."));
+    }], ["Cancel"]], {width: 470});
+}
 function etnAct(a) {
   if (a === "snapOnly") { hm.snapOnly = !hm.snapOnly; return hmSay(hm.snapOnly ? "Draw Using Snap Only is on: a click away from a grid crossing, joint or grid line draws nothing." : "Draw Using Snap Only is off."); }
   if (a === "alive") { etn.alive = !etn.alive; return hmSay(etn.alive ? "Model Alive is on: the model is analysed again after each change." : "Model Alive is off."); }
@@ -8805,9 +8851,11 @@ function etnStepsWindow(run) {
 // picture: Never Show), Show Messages after Run (If Errors or Warnings), Calculate Diaphragm Centers of Rigidity (off),
 // and the automatic tabular output files.
 function etnRunOpts(set) {
-  let o = {}; try { o = JSON.parse(localStorage.getItem("cpm.etn.runopts") || "{}"); } catch (e) {}
-  o = {monitor: "never", after: 0, messages: "warnings", rigidity: false, files: [], ...o};
-  if (set) { o = {...o, ...set}; try { localStorage.setItem("cpm.etn.runopts", JSON.stringify(o)); } catch (e) {} }
+  // SAFE 20.1 keeps its own, with Calculate Diaphragm Centers of Rigidity on (Ehab's picture, Analyze/Set Load Cases to Run).
+  const key = program === "safe" ? "cpm.safe.runopts" : "cpm.etn.runopts";
+  let o = {}; try { o = JSON.parse(localStorage.getItem(key) || "{}"); } catch (e) {}
+  o = {monitor: "never", after: 0, messages: "warnings", rigidity: program === "safe", files: [], ...o};
+  if (set) { o = {...o, ...set}; try { localStorage.setItem(key, JSON.stringify(o)); } catch (e) {} }
   return o;
 }
 async function etnMonitor(ask, what, prog) {
@@ -12000,6 +12048,7 @@ async function modelAct(a) {
   if (a.startsWith("over:")) { await hmDefs(); return hmOverwrites(a.slice(5)); }
   if (a.startsWith("oform:")) { await hmDefs(); return hmProgForm(+a.slice(6), "options"); }
   if (a === "runCases") return hmRunCases();
+  if (a === "safeModeling") return safeModelingForm();
   switch (a) {
     case "undo": case "redo": { const j = await hmRun(a); if (j.ok) hmSay(j.did || "Done."); return; }
     case "delete": return hmDelete();
