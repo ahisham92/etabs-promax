@@ -8905,7 +8905,10 @@ function etnDrawMenu() {
 // were (field/reference-forms/safe/Draw).
 function safeDrawMenu() {
   const drop = new Set(["d:link", "m:edx:devel", "m:edx:stack", "m:edx:clad", "m:etn:lineGauge", "m:etn:quadGauge", "m:etwp"]);
-  const out = etnDrawMenu().filter(x => !x || !drop.has(x[1]));
+  // The Modeler's own check (Ahmed 2026-12-17) keeps braces off SAFE's menus, and no SAFE picture shows a brace item:
+  // the beam/column submenu loses Quick Draw Braces and "Brace" in its names.
+  const out = etnDrawMenu().filter(x => !x || !drop.has(x[1])).map(x => !x || !Array.isArray(x[1]) ? x
+    : [x[0].replace("/Brace", ""), x[1].filter(y => !y || y[1] !== "d:qbrace").map(y => !y ? y : [y[0].replace("/Brace", ""), ...y.slice(1)]), ...x.slice(2)]);
   return out.filter((x, i) => x || (i > 0 && out[i - 1] && i < out.length - 1));
 }
 // ---- Engine Commands (Ctrl+Alt+E): the Engine's own items that ETABS's menus have not got. ETABS has no "Engine
