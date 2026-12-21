@@ -155,10 +155,6 @@ define_strip rebar_material	define_strip|{"name":"CPM-STRIP","layer":"A","points
 define_strip llrf	define_strip|{"name":"CPM-STRIP","layer":"A","points":[[0,2.5],[12,2.5]],"width_left":1,"width_right":1,"llrf":1}
 define_strip delete	define_strip|{"name":"CPM-STRIP","story":"{TOP}","layer":"A","points":[[{X+800},{Y}],[{X+812},{Y}]],"width_left":1,"width_right":1};;SAVE;;define_strip|{"name":"CPM-STRIP","story":"{TOP}","delete":true}
 define_tendon_section delete	define_material_data|{"name":"CPM-TEND","type":"Tendon","grade":"CPM-TEND","values":{"WEIGHTPERVOLUME":77,"E":196500000,"U":0.3,"FY":1675000,"FU":1860000}};;define_tendon_section|{"name":"CPM-TD","material":"CPM-TEND","strand_area":0.00014};;SAVE;;define_tendon_section|{"name":"CPM-TD","delete":true}
-define_work_plane frames	add_frames_by_points|{"frames":[[{X+150},{Y+0},{ZTOP},{X+156},{Y+0},{ZTOP}],[{X+150},{Y+3},{ZTOP},{X+156},{Y+3},{ZTOP}]],"section":"{FSEC}"}=>L;;define_work_plane|{"name":"CPM-WPF","frames":["{L}","{L2}"]}
-define_work_plane frame	add_frames_by_points|{"frames":[[{X+160},{Y+0},{ZTOP},{X+166},{Y+0},{ZTOP}]],"section":"{FSEC}"}=>L;;define_work_plane|{"name":"CPM-WPR","frame":"{L}","point":[{X+160},{Y+5},{ZTOP+3}]}
-define_work_plane point	add_frames_by_points|{"frames":[[{X+170},{Y+0},{ZTOP},{X+176},{Y+0},{ZTOP}]],"section":"{FSEC}"}=>L;;define_work_plane|{"name":"CPM-WPP","frame":"{L}","point":[{X+170},{Y+5},{ZTOP}]}
-define_work_plane area	define_work_plane|{"name":"CPM-WPA","area":"{FLOOR}"}
 delete_definition kind=load_case	define_load_case|{"name":"CPM-DLC","type":"Linear Static","loads":[{"pattern":"{PATTERN}","factor":1}]};;SAVE;;delete_definition|{"kind":"load_case","name":"CPM-DLC"}
 design_ratios limit	design_ratios|{"limit":1}
 design_ratios table	design_ratios|{"table":"CPM-OPT758"}
