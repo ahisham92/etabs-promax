@@ -110,3 +110,34 @@ Read back through SAFE 20.1's API (2026-12-20; copies opened, units lb-in-F, Get
 - slab-rebar.FDB   "Slab Rebar Object Geometry": 1 row (the base has none): X1 288, Y1 138, X2 575.956, Y2 143.026 in,
                    VertOffset -2, WidthLeft/Right 24, Layer A. The end clicks snapped to slightly different Y, so the
                    bar runs 5.03 in out of level over its 288 in length.
+
+Seven more single changes in SAFE 20.1.0's own window (2026-12-21, Ahmed's ask on #784), each from
+safe20-RC-PN-asis.FDB, then File > Save As. Values below as read back through SAFE's API in Ton-m-C (SetPresentUnits),
+given in t, kg, m and cm; what was typed in the form is in the base's own units (kip-ft-F, lb-in for the form fields).
+
+- slab-rebar-b.FDB:       Draw > Draw Slab Rebar, Slab Rebar Layer changed A -> B, the rest SAFE's defaults (#5,
+                          A615Gr60, 24 in = 61 cm each side, offset -2 in = -5.08 cm, Total Number Bars 4), one region
+                          grid B to grid C between grids 1 and 2. Read back: Layer=B, #5, Total Bars 4,
+                          X 7.315 -> 14.629 m, Y 3.505 -> 3.633 m (same not-quite-level line as slab-rebar.FDB).
+- slab-rebar-size.FDB:    as slab-rebar-b but Layer A and Rebar Size #5 -> #6. Read back: #6, Layer A, Total Bars 4.
+- slab-rebar-spacing.FDB: as above, Layer A, #5, Specification Type Total Number Bars -> Max. Bar Spacing (SAFE's
+                          default 12 in = 30.5 cm kept). Read back: BarNumType=Max Spacing, MaxSpacing 0.3048 m.
+- area-mass.FDB:          Select > Labels > Shell Labels, shell 1 (the slab), Assign > Shell > Additional Mass, 1.5 in
+                          the form's lb-s2/ft per ft2, Replace Existing Masses (default). Read back: shell 1
+                          AddedMass 0.024 t-s2/m per m2 = 235.6 kg/m2. The base has no row.
+- area-edge-release.FDB:  shell 1 selected, Assign > Shell > Edge Releases, Edge Releases Specified Edge-By-Edge,
+                          Edge Number 1 (points 17, 18), Bending Moment About Edge (1) released, spring 0, OK. Read back:
+                          EdgeNumber 1, PointLabels 17; 18, RBending=Yes, SBending=0, the other four No.
+- tendon-2.FDB:           Draw > Draw Tendons as tendon-new.FDB (Tendon1, A to D at Y 18.288 m); tendon 1 selected
+                          (Select > Labels > Tendon Labels); Assign > Tendon > Tendon Properties, Number of Strands 4
+                          (the form opens showing 1 although the drawn tendon holds 2); Assign > Tendon Loads > Tendon
+                          Loads, Jacking Stress 216000 -> 200000 psi (15,186 -> 14,061 kg/cm2), the rest as shown
+                          (PT-TRANSFER, PT-FINAL, J-End). Read back: NumStrands 4, JackStress 140,614 t/m2
+                          (tendon-new.FDB: 2 strands, 151,863 t/m2).
+- tendon-loss.FDB:        tendon drawn and selected as above; Assign > Tendon Loads > Tendon Losses. SAFE's default
+                          for a drawn tendon is Based on Fixed Stress Value (27000 / 13500 psi = 1,898 / 949 kg/cm2), not
+                          a percentage. Changed to Based on Detailed Calculations with SAFE's own defaults kept:
+                          curvature 0.15, wobble 0.012 /ft = 0.039 /m, anchorage slip 0.25 in = 0.635 cm, elastic
+                          shortening 0, creep 5400 psi = 380 kg/cm2, shrinkage 5400 psi = 380 kg/cm2, relaxation
+                          2700 psi = 190 kg/cm2. Read back: LossMethod=Detailed with those values; strands 2 and jacking
+                          151,863 t/m2 as tendon-new.FDB.
