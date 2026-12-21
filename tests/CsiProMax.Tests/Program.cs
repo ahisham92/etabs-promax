@@ -1373,6 +1373,7 @@ foreach (var (name, body) in Safe20JointMassTests.All()) Test(name, body);
 foreach (var (name, body) in SdbSaveSweep.All()) Test(name, body);
 foreach (var (name, body) in SdbButtonTests.All()) Test(name, body);
 foreach (var (name, body) in SapMenusTests.All()) Test(name, body);
+foreach (var (name, body) in SafeEditMenuTests.All()) Test(name, body);
 foreach (var (name, body) in SapHingeFormTests.All()) Test(name, body);
 foreach (var (name, body) in SapSeismicFormsTests.All()) Test(name, body);
 foreach (var (name, body) in SapSelectMenuTests.All()) Test(name, body);
