@@ -45,10 +45,8 @@ S_PTStressCheckData.19.16@2: s:Name s:Guid i i i L(o):Segments L(i) b*6 d i b*4 
 # SAFE 20.1's tendons (the PT model's one tendon, 2026-12-05): its name, two Yes/No lists, GUID, the points it runs
 # through, its curve, supports, spans, the drawing points, the jacking load and its losses. Fields are named
 # only where the values say what they are.
-S_TendonObject@3: s:Name b i:Story i b L(b) L(b) s:Guid d:Length i:Section i:Strands i:Bonding i:NumPoints L(i):Joints L(o):Curves b i:NumSupports L(o):Supports L(o):Spans i:NumDrawing L(o):Drawing o:Load N(o):Losses o:LossDetailed   # the drawing points after all the spans, as ETABS's tendon keeps them: one span read them as its own before; SAFE 20.1's tendon-new.FDB has three spans of 13 numbers each, then 46 drawing points (Ehab, issue 784, 2026-12-17)
-S_TendonLoad@1: i i d:Force i
-S_TendonLossSimple@1: d d
-S_TendonLossDetailed@1: d*10 b i d
+S_TendonObject@3: s:Name b i:Story i b L(b) L(b) s:Guid d:Length i:Section i:Strands i:Bonding i:NumPoints L(i):Joints L(o):Curves b i:NumSupports L(o):Supports L(o):Spans i:NumDrawing L(o):Drawing o:Load   # the load holds its losses as ETABS's does (S_TendonLoad@1 of ETABS: its loss type, then the percent, fixed and detailed records): Ehab's tendon-loss.FDB set Detailed and only that int went 2 to 3 (issue 784, 2026-12-21); the drawing points after all the spans, as ETABS's tendon keeps them: one span read them as its own before; SAFE 20.1's tendon-new.FDB has three spans of 13 numbers each, then 46 drawing points (Ehab, issue 784, 2026-12-17)
+S_TendonLossDetailed@1: d:Wobble d:Curvature d:ElasticShort d:AnchorSlip d:Creep d:Shrinkage d:Relaxation d d d b i d   # ETABS's ten, then three more: SAFE's Detailed defaults 0.001 0.15 0 0.25 5400 5400 2700 read back as wobble 0.039 /m, curvature 0.15, anchor slip 0.635 cm, creep, shrinkage 380 and relaxation 190 kg/cm2 (Ehab's tendon-loss.FDB, issue 784, 2026-12-21)
 S_FrameAutoMesh.19.16@1: b b b b b i d i d d b   # SAFE 20.1 writes it as ETABS 19.04 does, with no design record after
 # SAFE 20.1's detailing model (format 12): 351 bytes after the program's name and version, the components, then two
 # JSON texts (the components and the floor models) and eight bytes.
