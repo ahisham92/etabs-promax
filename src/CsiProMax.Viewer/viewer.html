@@ -4003,6 +4003,7 @@ function act(name) {
     if (k === "extrude" || k === "sections") { geometryDirty = true; geometryStamp++; } if (k === "fill") hiddenVersion++; if (k === "explorer") $("explorer").hidden = !opt.explorer; if (k === "side") $("right").hidden = !opt.side; syncTools(); return draw(); }
   if (name.startsWith("m:")) return modelAct(name.slice(2));
   if (name.startsWith("eto:")) return etoAct(name.slice(4));
+  if (name.startsWith("sop:")) return sapOptToggle(name.slice(4));
   if (name.startsWith("snap:")) return snapToggle(name.slice(5));
   if (name === "u:consistent") return consistentUnits();
   if (name === "u:form") return unitsForm();
@@ -4026,6 +4027,7 @@ function act(name) {
   if (name.startsWith("vals:")) return openValues(name.slice(5));
   if (name.startsWith("loads:")) return openLoads(name.slice(6));
   if (name.startsWith("edl:")) return etaDisplay(name.slice(4));
+  if (name.startsWith("sdl:")) return sapDisplay(name.slice(4));
   if (name.startsWith("xy:")) return openPlotFunctions(name.slice(3));
   if (name.startsWith("dshow:")) { const [, k, id] = name.split(":"); return showDesign(k, id); }
   if (name.startsWith("lay")) return document.querySelector(`[data-lay="${name.slice(3)}"]`).click();
@@ -4048,7 +4050,7 @@ function act(name) {
     case "theme:light": case "theme:dark": return setTheme(name === "theme:dark");
     case "bg": bg = bg === "black" ? "white" : "black"; try { localStorage.setItem(bgKey(), bg); } catch (e) {} colourDirty = true; if (P) buildTree(); syncTools(); return draw();
     case "plot": if (p) setMode(p, p.mode === "plot" ? "3d" : "plot"); return;
-    case "tables": if (etrOn() && P) return etrChooseTables(); return showTables($("dock").hidden);
+    case "tables": if (etrOn() && P) return etrChooseTables(); if (program === "sap2000" && P) return etrChooseTables(); return showTables($("dock").hidden);
     case "anim": res.anim = !res.anim && res.mode === "deformed"; syncResults(); return draw();
     case "selAll": for (const o of frames.concat(areas)) if (!p || !p.vis || p.vis[o.id]) sel.add(o.id); return selChanged();
     case "selNone": if (sel.size || selJ.size) prevSel = {f: [...sel], j: [...selJ]}; sel.clear(); selJ.clear(); return selChanged();
@@ -4132,6 +4134,7 @@ const viewerMenus = () => {
     Display: (() => {
       const has = re => Object.values(P ? P.tables : {}).some(t => t.rows && t.rows.length && re.test(norm(t.name))), plots = P ? Object.values(P.tables).some(t => t.rows && t.rows.length > 1) : false;
       if (program === "etabs") return etaDisplayMenu(has);
+      if (program === "sap2000" && window.cpmLive) return sapDisplayMenu(has);
       return [["Undeformed Shape", "r:model", "F4"], [program === "sap2000" ? "Show Load Assigns" : "Load Assigns", ["joint", "frame", "shell"].map(k => [loadWord(k) + "...", "loads:" + k, "", !loadTables(k).length])], 0, ["Deformed Shape...", "dlg:deformed", "F6", !disp.size], only(["etabs", "sap2000"], ["Mode Shapes...", "dlg:modes", "", !P || !modeCases().length]), ["Animate Deformed Shape", "anim", "", res.mode !== "deformed"], 0,
         ["Force/Stress Diagrams", [["Support/Spring Reactions...", "dlg:reactions", "", !reacts.size], ["Frame Forces and Moments...", "dlg:forces", "F8", !forces.size], ["Shell Forces/Stresses...", "dlg:shells", "", !shellRes.size],
           ...(program === "sap2000" ? [] : [["Pier and Spandrel Forces...", "vals:pier", "", !has(/pierforces|spandrelforces/)]]), only(["etabs", "sap2000"], ["Link Forces and Deformations...", "vals:link", "", !has(/link/)]), ["Spring Forces and Soil Pressures...", "vals:spring", "", !has(/spring|soilpressure/)],
@@ -4161,6 +4164,7 @@ function ticked(a) {
   if (a.startsWith("d:")) return tool === a;
   if (a === "m:etn:alive") return etn.alive;
   if (a.startsWith("eto:")) return etoTicked(a);
+  if (a.startsWith("sop:")) return sapOpt(a.slice(4));
   if (a === "m:etn:snapOnly") return !!hm.snapOnly;
   if (a === "m:ete:glue") return !!ete.glue;
   if (a === "m:ete:lockGrid") return !!ete.lockGrid;
@@ -4843,8 +4847,11 @@ function etrAllTables() { if (!tables || !Object.keys(tables).length) fillTables
 // ed: Edit > Interactive Database's Choose Tables for Interactive Editing (pictures Interactive Database/Choose Tables
 // for Interactive Editing, Choose Tables Edit menu): the model's editable tables, Selection Only, Show All Fields,
 // Expose All Input Tables (tables with no rows shown too), Show Named Set..., and OK opens Interactive Database Editing.
+// SAP2000 26.3 (Choose Tables for Display.jpg, 2026-12-17): the same tree, its Options/Preferences Data branch name,
+// only the tables the model uses, Selection Only and Show Unformatted, Save/Show/Delete Named Set (greyed), and
+// "Table Formats File..." with "Current Table Formats File: Program Default".
 function etrChooseTables(ed) {
-  const PK = ed ? eteIdbPicked : etrPicked;
+  const PK = ed ? eteIdbPicked : etrPicked, sapT = !ed && program === "sap2000";
   const all = ed ? Object.fromEntries(ed.names.map(n => [n, {name: n, rows: new Array(ed.counts.get(n) || 0)}])) : etrAllTables(), names = Object.keys(all).sort();
   const pats = (P.model.load_patterns || []).map(p => typeof p === "string" ? p : p.name).filter(Boolean);
   const cases = [...new Set(Object.values(P.tables).flatMap(t => tableCases(t).map(c => casePart(c).base)))].sort();
@@ -4854,10 +4861,10 @@ function etrChooseTables(ed) {
     <div class="etrCTb"><div class="etrTree" id="ctT"></div>
       <div class="etrCTr"><fieldset><legend>Load Patterns (Model Def.)</legend><button id="ctP">Select Load Patterns...</button><div id="ctPn"></div></fieldset>
         ${hasRes ? `<fieldset><legend>Load Cases (Results)</legend><button id="ctC">Select Load Cases...</button><div id="ctCn"></div></fieldset>` : ""}
-        <fieldset><legend>Options</legend><label><input type="checkbox" id="ctSel" ${sel.size || selJ.size ? "" : "disabled"}>Selection Only</label>${ed ? `<label><input type="checkbox" id="ctAll" disabled>Show All Fields</label><label><input type="checkbox" id="ctExp">Expose All Input Tables</label>` : `<label><input type="checkbox" id="ctUsed">Show if Used in Model</label><label><input type="checkbox" id="ctUnf">Show Unformatted</label>`}</fieldset>
-        <fieldset><legend>Named Sets</legend><button id="ctNS" ${ed ? "" : "disabled"}>Show Named Set...</button></fieldset>
+        <fieldset><legend>Options</legend><label><input type="checkbox" id="ctSel" ${sel.size || selJ.size ? "" : "disabled"}>Selection Only</label>${ed ? `<label><input type="checkbox" id="ctAll" disabled>Show All Fields</label><label><input type="checkbox" id="ctExp">Expose All Input Tables</label>` : `${sapT ? `<input type="checkbox" id="ctUsed" checked hidden>` : `<label><input type="checkbox" id="ctUsed">Show if Used in Model</label>`}<label><input type="checkbox" id="ctUnf">Show Unformatted</label>`}</fieldset>
+        <fieldset><legend>Named Sets</legend>${sapT ? `<button disabled>Save Named Set...</button>` : ""}<button id="ctNS" ${ed ? "" : "disabled"}>Show Named Set...</button>${sapT ? `<button disabled>Delete Named Set...</button>` : ""}</fieldset>
         <span></span><div class="etrOkC"><button id="ctOK" class="primary" disabled>OK</button><button id="ctCa">Cancel</button></div></div></div>
-    ${ed ? `<div class="etrCTf"><span>Click the OK button to interactively edit the selected tables</span></div>` : `<div class="etrCTf"><button id="ctFF">Table Format File...</button><span id="ctFn">Current Table Format File:  ${esc(etrFormatFile ? etrFormatFile.name : "None - Program Default")}</span></div>`}</div>`, [], {width: 760});
+    ${ed ? `<div class="etrCTf"><span>Click the OK button to interactively edit the selected tables</span></div>` : sapT ? `<div class="etrCTf"><button id="ctFF">Table Formats File...</button><span id="ctFn">Current Table Formats File:  ${esc(etrFormatFile ? etrFormatFile.name : "Program Default")}</span></div>` : `<div class="etrCTf"><button id="ctFF">Table Format File...</button><span id="ctFn">Current Table Format File:  ${esc(etrFormatFile ? etrFormatFile.name : "None - Program Default")}</span></div>`}</div>`, [], {width: 760});
   if (ed) q(d, ".dt b").textContent = "Choose Tables for Interactive Editing";
   const used = () => ed ? !q(d, "#ctExp").checked : q(d, "#ctUsed").checked;
   const tree = () => {
@@ -4875,7 +4882,7 @@ function etrChooseTables(ed) {
     T.innerHTML = etrTopOrder.filter(a => top.has(a)).map(a => { const A = top.get(a);
       // ETABS opens with the second level closed and draws each table as a black "Table:  <name>" line (Display/Show
       // Tables 1, 2; Display/Tables/Choose Tables - Frame Item Assignments hinge rows.jpg; Ahmed 2026-12-15).
-      return `${det(a, true)}<summary>${box(a, leaves(A))}${a}</summary>${[...A.entries()].map(([b, B]) => `${det(a + "/" + b, false)}<summary>${box(a + "/" + b, leaves(B))}${esc(b)}</summary>${[...B.entries()].map(([c, list]) =>
+      return `${det(a, true)}<summary>${box(a, leaves(A))}${a}</summary>${[...A.entries()].map(([b, B]) => `${det(a + "/" + b, false)}<summary>${box(a + "/" + b, leaves(B))}${esc(sapT && b === "Options and Preferences Data" ? "Options/Preferences Data" : b)}</summary>${[...B.entries()].map(([c, list]) =>
         `${det(a + "/" + b + "/" + c, false)}<summary class="blue">${box(a + "/" + b + "/" + c, list)}${esc(c)}</summary>${list.map(n => `<div class="leaf"><input type="checkbox" data-t="${esc(n)}" ${PK.has(n) ? "checked" : ""}><span data-tn="${esc(n)}">Table:&nbsp; ${esc(n)}</span></div>`).join("")}</details>`).join("")}</details>`).join("")}</details>`; }).join("");
     T.scrollTop = scroll;
     q(d, "#ctT").querySelectorAll("[data-part='1']").forEach(x => x.indeterminate = true);
@@ -7271,6 +7278,7 @@ function modelerMenus(m) {
   // ETABS 23.2's Detailing menu, item for item (etqDetailingMenu); the Engine's schedules in Engine Commands.
   if (etnOn()) m.Detailing = etqDetailingMenu();
   if (etnOn()) m.Select = etsSelectMenu();
+  if (program === "sap2000") m.Select = sapSelectMenu();
   if (etnOn()) m.View = etvViewMenu();
   if (program === "sap2000") m.View = sapViewMenu();
   if (etnOn()) m.Edit = eteEditMenu();
@@ -7300,6 +7308,7 @@ function modelerMenus(m) {
   }
   // ETABS 23.2's own Options menu; the Engine's view options in Engine Commands (Ctrl+Alt+E).
   if (etnOn()) m.Options = etoOptionsMenu(viewerMenus().Options);
+  if (program === "sap2000" && window.cpmLive) m.Options = sapOptionsMenu(of, viewerMenus().Options);
   if (program === "safe") m.Tools = [...(m.Tools || []), 0, ["SAFE Definition Tables...", "m:sf:"]];
   // ETABS: its own Design menu item for item (etgDesignMenu); the Engine's design-result windows are in Engine Commands
   // (Ctrl+Alt+E, etnCommands), as ETABS has no Engine Extras menu (Ahmed 2026-12-15).
@@ -10049,6 +10058,31 @@ function etoOptionsMenu(engine) {
     // The Engine's own view options are in Engine Commands (Ctrl+Alt+E), not in ETABS's menu (Ahmed 2026-12-15).
     ...etnStash("Options", engine || [])];
 }
+// ---- SAP2000 26.3's Options menu item for item, from the picture field/reference-forms/sap2000/Options/Options menu.jpg
+// (Ahmed's PC 2026-12-17). Dimensions/Tolerances and Colors > Display/Output are SAP2000's own tables (program_forms,
+// "Preferences - Dimensional", "Options - Colors - ..."). The ticks SAP2000 keeps in its own settings, not in the model,
+// are kept on this computer, on as the picture shows them on a new model. Database, Graphics Mode and 3D View Up
+// Direction submenus, Set Calculator Memory, Auto Save Model, Save Model Settings and Customize Keyboard Shortcuts
+// stay greyed until their own pictures are taken (never written from memory). ----
+const sapOptDefault = {AutoRefresh: true, BoundPlane: true, MomentTens: true, Sound: true, FloatProps: true, ScrollValues: true, ToolTips: false};
+const sapOpt = k => { const v = (etoLocal.sap || {})[k]; return v === undefined ? !!sapOptDefault[k] : !!v; };
+const sapOptNames = {AutoRefresh: "Auto Refresh", BoundPlane: "Show Bounding Plane", MomentTens: "Moment Diagrams on Tension Side", Sound: "Sound", FloatProps: "Show Floating Property Window", ScrollValues: "Show Result Values While Scrolling", ToolTips: "Show Tool Tips In Forms"};
+function sapOptToggle(k) { etoLocal.sap = {...(etoLocal.sap || {}), [k]: !sapOpt(k)}; etoSave(); return hmSay(`${sapOptNames[k]}: ${sapOpt(k) ? "on" : "off"}.`); }
+function sapOptionsMenu(forms, engine) {
+  const of = i => forms.findIndex(f => f.table === i), at = (label, table) => { const i = of(table); return [label, "m:oform:" + i, "", i < 0]; };
+  const t = k => [sapOptNames[k], "sop:" + k];
+  return [at("Dimensions/Tolerances...", "Preferences - Dimensional"), ["Colors", [at("Display...", "Options - Colors - Display"), at("Output...", "Options - Colors - Output")]], 0,
+    ["Set Program Default Display Units...", "u:form", "Ctrl+U"], ["Database", [], "", true], 0,
+    ["Graphics Mode", [], "", true], 0, ["Set Calculator Memory...", "", "", true], 0,
+    t("AutoRefresh"), 0, t("BoundPlane"), 0, t("MomentTens"), 0, t("Sound"), 0,
+    ["3D View Up Direction", [], "", true], 0,
+    ["Lock Model", "m:etn:lock"], ["Auto Save Model...", "", "", true], 0,
+    t("FloatProps"), t("ScrollValues"), t("ToolTips"), ["Show Model Explorer", "explorer"], 0,
+    ["Save Model Settings...", "", "", true], 0,
+    ["Customize Keyboard Shortcuts", "", "", true], ["Reset Toolbars", "eto:resetToolbars"],
+    // The Engine's own view options are in Engine Commands (Ctrl+Alt+E), not in SAP2000's menu.
+    ...etnStash("Options", engine || [])];
+}
 const etoGuidHidden = field => !!(typeof etoLocal !== "undefined" && etoLocal.hideGuids) && /^GUID$/i.test(String(field));
 function etoTicked(a) {
   if (a.startsWith("eto:t:")) return etoMisc(a.slice(6));
@@ -10466,10 +10500,172 @@ function etsSub(de) {
 function etsSelectMenu() {
   return [["Select", etsSub(false)], ["Deselect", etsSub(true)], 0, ["Invert Selection", "selInvert", "Ctrl+K"], 0, ["Get Previous Selection", "selPrev", "Ctrl+J", !prevSel.f.length && !prevSel.j.length], 0, ["Clear Selection", "selNone", "Ctrl+Q", !sel.size && !selJ.size]];
 }
+// ---- SAP2000 26.3's Select menu, item for item, from the pictures taken on Ahmed's PC 2026-12-17
+// (field/reference-forms/sap2000/Select): Select and Deselect with the same submenu (Pointer/Window, Poly, Intersecting
+// Poly, Intersecting Line, Coordinate Specification, Select Lines Parallel To, Properties, Assignments, Groups, Labels,
+// All), Select Using Tables, Invert Selection, Get Previous Selection and Clear Selection. Deselect, Invert and Clear are
+// greyed with nothing selected, as SAP2000 greys them. Select Lines Parallel To was not opened in the pictures, so its
+// submenu is greyed until it is pictured. Select changes no model, so nothing of it is saved. ----
+function sapSelSub(de) {
+  const t = k => "t:" + (de ? "d" : "s") + k, f = k => "m:sps:" + (de ? "d" : "s") + ":" + k;
+  return [["Pointer/Window", "t:select"], ["Poly", t("poly"), "Ctrl+Shift+O"], ["Intersecting Poly", t("ipoly"), "Ctrl+Shift+P"], ["Intersecting Line", "t:iline", "Ctrl+Shift+L"], 0,
+    ["Coordinate Specification", [["3D Box", f("box")], ["Specified Coordinate Range...", f("range")], 0, ["Click Joint in XY Plane", t("cxy")], ["Click Joint in XZ Plane", t("cxz")], ["Click Joint in YZ Plane", t("cyz")]]], 0,
+    ["Select Lines Parallel To", [], "", true], 0,
+    ["Properties", [["Material Properties...", f("material")], ["Frame Sections...", f("frame")], ["Cable Properties...", f("cable")], ["Tendon Properties...", f("tendon")], ["Area Sections...", f("area")], ["Solid Properties...", f("solid")], ["Link Properties...", f("link")], ["Frequency Dependent Link Properties...", f("fdlink")]]], 0,
+    ["Assignments", [["Joint Supports...", f("supports")], ["Joint Constraints...", f("constraints")]]], 0,
+    ["Groups...", f("groups"), "Ctrl+G"], ["Labels...", f("labels"), "Ctrl+B"], ["All", de ? "selNone" : "selAll", "Ctrl+A"]];
+}
+function sapSelectMenu() {
+  const none = !sel.size && !selJ.size;
+  return [["Select", sapSelSub(false)], ["Deselect", sapSelSub(true), "", none], 0, ["Select Using Tables", "m:sps:s:tables"], 0, ["Invert Selection", "selInvert", "Ctrl+K", none],
+    0, ["Get Previous Selection", "selPrev", "Ctrl+J", !prevSel.f.length && !prevSel.j.length], 0, ["Clear Selection", "selNone", "Ctrl+Q", none]];
+}
+// A SAP2000 list form (Select by Frame Section Properties, Select by Groups...): Filter with Clear Filter above the list,
+// then Select, Deselect and Close; the form stays open until Close.
+function sapSelList(title, legend, names, pick) {
+  const d = dialog(title, `<fieldset><legend>Filter</legend><div style="display:flex;gap:6px"><input id="esF" style="flex:1"><button id="esC">Clear Filter</button></div></fieldset>
+    <fieldset><legend>${esc(legend)}</legend><select id="esL" multiple size="14" style="width:100%;min-width:240px">${names.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join("")}</select></fieldset>`,
+    [["Select", x => { go(x, true); return false; }, true], ["Deselect", x => { go(x, false); return false; }, true], ["Close"]], {width: 360, float: true});
+  const go = (x, on) => { const chosen = [...q(x, "#esL").selectedOptions].map(op => op.value); if (!chosen.length) return hmSay("Pick at least one in the list.", true); Promise.resolve(pick(chosen)).then(r => etsApply(on, r.ids, r.joints)); };
+  const fl = q(d, "#esF"), paint = () => { const t = fl.value.toLowerCase(); q(d, "#esL").innerHTML = names.filter(n => n.toLowerCase().includes(t)).map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join(""); };
+  fl.oninput = paint; q(d, "#esC").onclick = () => { fl.value = ""; paint(); };
+  return d;
+}
+// The property each cable, tendon, solid or link has (SAP2000's own assignment rows).
+async function sapSelProps(kind, field) {
+  const names = [...new Set(frames.concat(areas).filter(o => o.other === kind).map(o => o.name))]; if (!names.length) return new Map();
+  const j = await hmRun("sap_object_data", {kind, objects: names}, true), out = new Map(), table = {cable: "Cable Section Assignments", tendon: "Tendon Section Assignments", solid: "Solid Property Assignments", link: "Link Property Assignments"}[kind];
+  for (const o of ((j && j.ok && j.result.objects) || [])) { const r = (((o.tables || {})[table]) || [])[0]; if (r && r[field]) out.set(o.object, String(r[field])); }
+  return out;
+}
+const sapSelBoth = (on, r) => etsApply(on, r.ids, r.joints);
+async function sapSelForm(a) {
+  const [mode, what] = a.split(":"), de = mode === "d", defs = await hmDefs(), objs = etsObjs(), ids = list => list.map(o => o.id);
+  const byName = (list, kinds) => objs.filter(o => kinds.includes(o.other || "") && list.includes(o.name));
+  switch (what) {
+    case "tables": return showTables(true), hmSay("Select Using Tables: pick rows in the table, then Select in model.");
+    case "box": return act("t:select"), hmSay("3D Box: drag a window round the objects to " + (de ? "deselect" : "select") + ".");
+    case "material": { const mats = (defs.materials || []).map(m => m.name || m); return sapSelList("Select by Material Properties", "Material Properties", mats, chosen => ({ids: ids(objs.filter(o => !o.other && chosen.includes(sectionMat.get(o.section) || ((defs.frame_sections || []).concat(defs.shell_sections || []).find(s => s.name === o.section) || {}).material)))})); }
+    case "frame": return sapSelList("Select by Frame Section Properties", "Frame Section Properties", ["None", ...(defs.frame_sections || []).map(s => s.name)].sort((x, y) => x.localeCompare(y)), chosen => ({ids: ids(frames.filter(o => !o.other && chosen.includes(o.section || "None")))}));
+    case "area": return sapSelList("Select by Area Sections", "Area Sections", ["None", ...(defs.shell_sections || []).map(s => s.name)].sort((x, y) => x.localeCompare(y)), chosen => ({ids: ids(areas.filter(o => !o.other && chosen.includes(o.section || "None")))}));
+    case "cable": case "tendon": case "solid": case "link": {
+      const field = {cable: "CableSect", tendon: "TendonSect", solid: "SolidProp", link: "LinkProp"}[what], word = {cable: "Cable Properties", tendon: "Tendon Properties", solid: "Solid Properties", link: "Link Properties"}[what];
+      return sapSelList("Select by " + word, word, await sapProps(what, true), async chosen => { const has = await sapSelProps(what, field); return {ids: ids(objs.filter(o => o.other === what && chosen.includes(has.get(o.name))))}; });
+    }
+    case "fdlink": {
+      const dd = (await hmRun("definition_data", {}, true)).result || {tables: {}}, gen = (dd.tables["Link Frequency Dependent Properties 01 - General"] || {}).rows || [];
+      const list = ["NULL", ...gen.map(r => r.Link).filter(n => n && n !== "NULL")]; // as Define > Frequency Dependent Links lists them
+      return sapSelList("Select by Frequency Dependent Link Properties", "Frequency Dependent Link Properties", list, async chosen => { const has = await sapSelProps("link", "LinkFDProp"); return {ids: ids(objs.filter(o => o.other === "link" && chosen.includes(has.get(o.name))))}; });
+    }
+    case "groups": {
+      const sd = (await hmRun("structure_definitions", {}, true)).result || {groups: []}, list = (sd.groups || []).map(g => g.name);
+      if (!list.some(n => /^all$/i.test(n))) list.unshift("ALL");
+      return sapSelList("Select by Groups", "Groups", list, async chosen => {
+        if (chosen.some(n => /^all$/i.test(n))) return {ids: ids(objs), joints: points.map(p => String(p[0]))};
+        const info = await etsInfo(), inG = x => (x.groups || []).some(g => chosen.includes(g));
+        return {ids: ids(objs.filter(o => inG(info.get(o.name) || {}))), joints: etsJointsOf(info)(x => x.kind === "joint" && inG(x))};
+      });
+    }
+    case "constraints": {
+      const xd = (await hmRun("extra_definitions", {}, true)).result || {constraints: []}, list = (xd.constraints || []).map(c => c.name);
+      return sapSelList("Select by Joint Constraints", "Joint Constraints", list, chosen => ({joints: [...new Set((xd.constraints || []).filter(c => chosen.includes(c.name)).flatMap(c => (c.joints || []).map(etsLabel)))].flatMap(n => points.filter(p => etsLabel(p[0]) === n).map(p => String(p[0])))}));
+    }
+    case "labels": return sapSelLabels();
+    case "range": return sapSelRange();
+    case "supports": return sapSelSupports();
+  }
+}
+// Select by Labels (picture Select by Labels.jpg): Object Type, the three Select Options, Object Label; Reset Form to
+// Default Values, Select, Deselect, Close. The increment and list options show their own rows when picked (not pictured).
+function sapSelLabels() {
+  const kinds = [["Joint", () => points.map(p => String(p[0]))], ["Frame", () => frames.filter(o => !o.other).map(o => etsLabel(o.name))], ["Cable", () => frames.filter(o => o.other === "cable").map(o => o.name)], ["Tendon", () => frames.filter(o => o.other === "tendon").map(o => o.name)],
+    ["Area", () => areas.filter(o => !o.other).map(o => etsLabel(o.name))], ["Solid", () => [...new Set(areas.filter(o => o.other === "solid").map(o => o.name))]], ["Link", () => frames.filter(o => o.other === "link").map(o => o.name)]];
+  const labels = k => [...new Set(kinds.find(x => x[0] === k)[1]())].sort((x, y) => x.localeCompare(y, undefined, {numeric: true}));
+  const d = dialog("Select by Labels", `<fieldset><legend>Select This Type of Object</legend><div class="g2"><span>Object Type</span><select id="slT">${opts(kinds.map(k => k[0]), "Joint")}</select></div></fieldset>
+    <fieldset><legend>Select Options</legend><label style="display:block"><input type="radio" name="slO" value="one" checked> Select a Single Object</label><label style="display:block"><input type="radio" name="slO" value="inc"> Select Multiple Objects by Specifying Increment</label><label style="display:block"><input type="radio" name="slO" value="list"> Select Multiple Objects from List</label></fieldset>
+    <fieldset><legend id="slLg">Select This Object</legend><div id="slB"></div></fieldset><div style="text-align:center"><button id="slR">Reset Form to Default Values</button></div>`,
+    [["Select", x => { go(x, true); return false; }, true], ["Deselect", x => { go(x, false); return false; }, true], ["Close"]], {width: 440, float: true});
+  const mode = () => q(d, "input[name=slO]:checked").value;
+  const paint = () => {
+    const l = labels(q(d, "#slT").value), m = mode(), o = opts(l, l[0] || "");
+    q(d, "#slLg").textContent = m === "one" ? "Select This Object" : "Select These Objects";
+    q(d, "#slB").innerHTML = m === "one" ? `<div class="g2"><span>Object Label</span><select id="slL">${o}</select></div>`
+      : m === "inc" ? `<div class="g2"><span>First Label</span><select id="slA">${o}</select><span>Last Label</span><select id="slZ">${opts(l, l[l.length - 1] || "")}</select><span>Increment</span><input id="slI" type="number" min="1" step="1" value="1"></div>`
+      : `<select id="slM" multiple size="10" style="width:100%">${o}</select>`;
+  };
+  const go = (x, on) => {
+    const k = q(x, "#slT").value, l = labels(k), m = mode();
+    let chosen = m === "one" ? [q(x, "#slL").value] : m === "list" ? [...q(x, "#slM").selectedOptions].map(op => op.value) : [];
+    if (m === "inc") { const a = l.indexOf(q(x, "#slA").value), z = l.indexOf(q(x, "#slZ").value), inc = Math.max(1, Math.round(+q(x, "#slI").value) || 1); for (let i = Math.min(a, z); i <= Math.max(a, z); i += inc) chosen.push(l[i]); }
+    chosen = chosen.filter(Boolean); if (!chosen.length) return hmSay("Pick a label first.", true);
+    if (k === "Joint") return etsApply(on, [], chosen);
+    const list = k === "Frame" ? frames.filter(o => !o.other && chosen.includes(etsLabel(o.name))) : k === "Area" ? areas.filter(o => !o.other && chosen.includes(etsLabel(o.name))) : frames.concat(areas).filter(o => o.other === k.toLowerCase() && chosen.includes(o.name));
+    etsApply(on, list.map(o => o.id), []);
+  };
+  q(d, "#slT").onchange = paint; d.querySelectorAll("input[name=slO]").forEach(r => r.onchange = paint);
+  q(d, "#slR").onclick = () => { q(d, "#slT").value = "Joint"; q(d, "input[name=slO][value=one]").checked = true; paint(); };
+  paint();
+  return d;
+}
+// Select by Specified Coordinate Range (picture): Coordinate System, Entirely or Partially Inside, the object types,
+// then X, Y and Z Coordinate Limits (Not Limited, Between Two Values, Outside of Two Values, At a Single Value).
+function sapSelRange() {
+  const types = ["Point", "Frame", "Cable", "Tendon", "Area", "Solid", "Link"], lims = [["none", "Not Limited"], ["between", "Between Two Values"], ["outside", "Outside of Two Values"], ["at", "At a Single Value"]], U = esc(lu() || hmU().l);
+  const axis = a => `<fieldset><legend>${a} Coordinate Limits</legend>${lims.map(([v, n]) => `<label style="display:block"><input type="radio" name="sr${a}" value="${v}" ${v === "none" ? "checked" : ""}> ${n}</label>`).join("")}<div class="g2" id="srV${a}" hidden><span>Value 1, ${U}</span><input id="sr${a}1" type="number" step="any" value="0"><span class="sr2">Value 2, ${U}</span><input class="sr2" id="sr${a}2" type="number" step="any" value="0"></div></fieldset>`;
+  const d = dialog("Select by Specified Coordinate Range", `<fieldset><legend>Coordinate System</legend><select id="srCS">${opts(["GLOBAL"], "GLOBAL")}</select></fieldset>
+    <fieldset><legend>Select All Objects That Are</legend><label style="display:block"><input type="radio" name="srIn" value="all" checked> Entirely Inside the Specified Selection Volume</label><label style="display:block"><input type="radio" name="srIn" value="part"> Entirely or Partially Inside the Specified Selection Volume</label></fieldset>
+    <fieldset><legend>Select These Types of Objects</legend>${types.map(t => `<label style="margin-right:10px"><input type="checkbox" data-t="${t}" checked> ${t}</label>`).join("")}</fieldset>
+    ${["X", "Y", "Z"].map(axis).join("")}<div style="text-align:center"><button id="srR">Reset Form to Default Values</button></div>`,
+    [["Select", x => { go(x, true); return false; }, true], ["Deselect", x => { go(x, false); return false; }, true], ["Close"]], {width: 520, float: true});
+  const sync = () => ["X", "Y", "Z"].forEach(a => { const v = q(d, `input[name=sr${a}]:checked`).value; q(d, "#srV" + a).hidden = v === "none"; d.querySelectorAll(`#srV${a} .sr2`).forEach(e => e.hidden = v === "at"); });
+  d.querySelectorAll("input[type=radio]").forEach(r => r.onchange = sync);
+  const inside = (x, i, c) => {
+    const v = q(x, `input[name=sr${"XYZ"[i]}]:checked`).value; if (v === "none") return true;
+    const a = L(1) ? +q(x, `#sr${"XYZ"[i]}1`).value / L(1) : 0, b = L(1) ? +q(x, `#sr${"XYZ"[i]}2`).value / L(1) : 0, lo = Math.min(a, b), hi = Math.max(a, b), t = tol() * 10;
+    return v === "at" ? Math.abs(c - a) <= t : v === "between" ? c >= lo - t && c <= hi + t : c <= lo + t || c >= hi - t;
+  };
+  const go = (x, on) => {
+    const want = new Set([...x.querySelectorAll("[data-t]:checked")].map(b => b.dataset.t)), part = q(x, "input[name=srIn]:checked").value === "part";
+    const ok = pts => { const f = q3 => [0, 1, 2].every(i => inside(x, i, q3[i])); return part ? pts.some(f) : pts.every(f); };
+    const kindOf = o => o.other ? o.other[0].toUpperCase() + o.other.slice(1) : o.type === "f" ? "Frame" : "Area";
+    const list = frames.concat(areas).filter(o => want.has(kindOf(o)) && ok(o.type === "f" ? [o.a, o.b] : o.pts || []));
+    const js = want.has("Point") ? points.filter(p => { const c = pointXyz.get(String(p[0])); return c && ok([c]); }).map(p => String(p[0])) : [];
+    etsApply(on, list.map(o => o.id), js);
+  };
+  q(d, "#srR").onclick = () => { d.querySelectorAll("[data-t]").forEach(b => b.checked = true); q(d, "input[name=srIn][value=all]").checked = true; ["X", "Y", "Z"].forEach(a => { q(d, `input[name=sr${a}][value=none]`).checked = true; q(d, `#sr${a}1`).value = q(d, `#sr${a}2`).value = 0; }); sync(); };
+  return d;
+}
+// Select Supported Joints (picture): Coordinate System (Joint Local), Supported DOFs U1-U3 and R1-R3, Include in
+// Selection (Restraints, Joint Springs, Line/Area/Solid Spring Support Joints, One-Joint Links), all ticked by default.
+async function sapSelSupports() {
+  const dofs = ["U1", "R1", "U2", "R2", "U3", "R3"], inc = [["rest", "Restraints"], ["jspr", "Joint Springs"], ["lspr", "Line Spring Support Joints"], ["aspr", "Area Spring Support Joints"], ["sspr", "Solid Spring Support Joints"], ["link1", "One-Joint Links"]];
+  const d = dialog("Select Supported Joints", `<fieldset><legend>Coordinate System</legend><select id="ssCS">${opts(["Joint Local"], "Joint Local")}</select></fieldset>
+    <fieldset><legend>Supported DOFs</legend><div class="gu" style="grid-template-columns:auto auto;gap:2px 40px">${dofs.map(x => `<label><input type="checkbox" data-d="${x}" checked> ${x}</label>`).join("")}</div></fieldset>
+    <fieldset><legend>Include in Selection</legend>${inc.map(([k, n]) => `<label style="display:block"><input type="checkbox" data-i="${k}" checked> ${n}</label>`).join("")}</fieldset><div style="text-align:center"><button id="ssR">Reset Form to Default Values</button></div>`,
+    [["Select", x => { go(x, true); return false; }, true], ["Deselect", x => { go(x, false); return false; }, true], ["Close"]], {width: 340, float: true});
+  // ETABS's restraint words (UX UY UZ RX RY RZ) are the joint local U1..R3 of a joint with default axes.
+  const word = {U1: "UX", U2: "UY", U3: "UZ", R1: "RX", R2: "RY", R3: "RZ"};
+  const go = async (x, on) => {
+    const dd = [...x.querySelectorAll("[data-d]:checked")].map(b => b.dataset.d), ii = new Set([...x.querySelectorAll("[data-i]:checked")].map(b => b.dataset.i));
+    if (!dd.length || !ii.size) return hmSay("Tick a DOF and a kind of support first.", true);
+    const info = await etsInfo(), js = new Set();
+    if (ii.has("rest")) etsJointsOf(info)(o => o.kind === "joint" && dd.some(k => String(o.restraint || "").toUpperCase().split(/\s+/).includes(word[k]))).forEach(n => js.add(n));
+    if (ii.has("jspr")) etsJointsOf(info)(o => o.kind === "joint" && !!o.spring).forEach(n => js.add(n));
+    const endsOf = list => list.forEach(o => (o.type === "f" ? [o.a, o.b] : o.pts || []).forEach(c => { const n = pointAt.get(key(...c)); if (n !== undefined) js.add(String(n)); }));
+    if (ii.has("lspr")) endsOf(frames.filter(o => !o.other && (info.get(o.name) || {}).spring));
+    if (ii.has("aspr")) endsOf(areas.filter(o => !o.other && (info.get(o.name) || {}).spring));
+    if (ii.has("sspr")) { const sd = await hmRun("sap_object_data", {kind: "solid", objects: [...new Set(areas.filter(o => o.other === "solid").map(o => o.name))]}, true); const sp = new Set(((sd.ok && sd.result.objects) || []).filter(o => ((o.tables || {})["Solid Spring Assignments"] || []).length).map(o => o.object)); endsOf(areas.filter(o => o.other === "solid" && sp.has(o.name))); }
+    if (ii.has("link1")) endsOf(frames.filter(o => o.other === "link" && key(...o.a) === key(...o.b)));
+    etsApply(on, [], [...js]);
+  };
+  q(d, "#ssR").onclick = () => d.querySelectorAll("input[type=checkbox]").forEach(b => b.checked = true);
+  return d;
+}
 // Ctrl+K, Ctrl+J, Ctrl+Q and Ctrl+G as ETABS has them.
 document.addEventListener("keydown", e => {
-  if (program !== "etabs" || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || (e.target.closest && e.target.closest("input, textarea, select"))) return;
-  const a = {k: "selInvert", j: "selPrev", q: "selNone", g: "m:ets:groups"}[e.key.toLowerCase()]; if (!a) return;
+  if ((program !== "etabs" && program !== "sap2000") || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || (e.target.closest && e.target.closest("input, textarea, select"))) return;
+  // SAP2000 26.3: the same keys, and Ctrl+B for Select > Labels (Select submenu.jpg).
+  const a = program === "sap2000" ? {k: "selInvert", j: "selPrev", q: "selNone", g: "m:sps:s:groups", b: "m:sps:s:labels"}[e.key.toLowerCase()] : {k: "selInvert", j: "selPrev", q: "selNone", g: "m:ets:groups"}[e.key.toLowerCase()]; if (!a) return;
   e.preventDefault(); act(a);
 });
 // ---- ETABS View menu, read from the 23.2 pictures (field/reference-forms/etabs/View) ----
@@ -11771,6 +11967,7 @@ async function modelAct(a) {
   if (a.startsWith("etq:")) return etqAct(a.slice(4));
   if (a.startsWith("etc:")) return etcAct(a.slice(4));
   if (a.startsWith("ets:")) return etsForm(a.slice(4));
+  if (a.startsWith("sps:")) return sapSelForm(a.slice(4));
   if (a.startsWith("etv:")) return etvAct(a.slice(4));
   if (a.startsWith("ete:")) return eteAct(a.slice(4));
   if (a.startsWith("eto:")) { await hmDefs(); return etoForm(a.slice(4)); }
@@ -12008,7 +12205,7 @@ function hmSapAssignMenu() {
     it("Assign to Group...", "group", "Ctrl+Shift+G"), 0,
     [...it("Update All Generated Hinge Properties", "updateHinges"), true], 0,
     it("Clear Display of Assigns", "clearDisplay"), 0,
-    it("Copy Assigns", "copy"), ["Paste Assigns", [[...it("Joint...", "pasteJ"), !sapCopied("j")], [...it("Frame/Cable/Tendon...", "pasteF"), !sapCopied("f")], [...it("Area...", "pasteA"), !sapCopied("a")],
+    [...it("Copy Assigns", "copy"), !sel.size && !selJ.size], ["Paste Assigns", [[...it("Joint...", "pasteJ"), !sapCopied("j")], [...it("Frame/Cable/Tendon...", "pasteF"), !sapCopied("f")], [...it("Area...", "pasteA"), !sapCopied("a")],
       [...it("Solid...", "pasteS"), true], [...it("Link...", "pasteL"), true]], "", !hm.copiedAssigns]];
 }
 // Its last items, from Joint Patterns to Paste Assigns.
@@ -13596,8 +13793,75 @@ async function sapDoPasteFrame(c, d, picked, gpick) {
   if (q(d, "#pG").checked) for (const g of gpick) { j = await hmRun("assign_group_data", {group: g, objects: to, joints: []}, true); if (!j.ok) return sapDone(j); }
   sapDone(j);
 }
+// SAP2000 26.3's Joint Assigns Paste Options and Area Assigns Paste Options (pictured 2026-12-17: Assign/Joint Assigns
+// Paste Options, Area Assigns Paste Options), "(Copied From Joint 1)" / "(Copied From Area 62)" in the title: the
+// assigns in one column, the loads in another, Selected Load Patterns and Groups, every box unticked and OK greyed until
+// one is ticked, as the frame form. Each box pastes the fields or SAP2000's own tables it names.
+const sapPasteOther = {
+  j: {title: "Joint", assigns: [["Constraints", ["constraint"]], ["Restraints", ["restraint"]], ["Local Axes", [/^Joint Local Axes/]], ["Springs", ["spring", /^Joint Spring/]], ["Added Mass", [/^Joint Added Mass/]],
+      ["Panel Zones", [/Panel Zone/]], ["Patterns", [/^Joint Pattern/]], ["Merge Numbers", [/^Joint Merge Number/]]],
+    loads: [["Joint Force", ["load:FORCE", /^Joint Loads - Force/]], ["Ground Displ", ["load:GROUNDDISP", /^Joint Loads - Ground Displacement/]], ["Veh Resp Comp", [/Vehicle Response Comp/i]]]},
+  a: {title: "Area", assigns: [["Sections", ["section"]], ["Stiffness Modifiers", ["modifiers"]], ["Local Axes", [/^Area Local Axes|^Area Assignments - Local Axes/]], ["Springs", ["spring", /^Area Spring/]], ["Added Mass", [/^Area Added Mass|^Area Assignments - Additional Mass/]],
+      ["Automatic Meshing", [/^Area Auto Mesh/]], ["Edge Constraints", [/^Area Edge Constraint/]], ["Material Temps", [/^Area Material Temperatures/]]],
+    loads: [["Gravity", [/^Area Loads - Gravity/]], ["Uniform", ["load:UNIFF", /^Area Loads - Uniform( \(|$)/]], ["Uniform to Frame", [/^Area Loads - Uniform To Frame/]], ["Surface Pressure", [/^Area Loads - Surface Pressure/]], ["Pore Pressure", [/^Area Loads - Pore Pressure/]],
+      ["Temperature", ["load:TEMP", /^Area Loads - Temperature/]], ["Strain", [/^Area Loads - Strain/]], ["Rotate", [/^Area Loads - Rotate/]], ["Wind Press Coeff", [/^Area Loads - Wind Pressure Coefficients/]], ["Veh Resp Comp", [/Vehicle Response Comp/i]]]}};
+async function hmSapPasteOther(kind) {
+  const c = sapCopied(kind) ? hm.copiedAssigns : null, cfg = sapPasteOther[kind];
+  if (!c) return hmSay(`Copy the assignments of one ${cfg.title.toLowerCase()} first (Assign > Copy Assigns).`, true);
+  const defs = await hmDefs(), pats = (defs.load_patterns || []).map(p => p.name || p), groups = (((await hmRun("structure_definitions", {}, true)).result || {}).groups || []).map(g => g.name).filter(n => n !== "ALL");
+  let picked = [...pats], gpick = [];
+  const col = (items, g) => items.map(([l], i) => `<label style="display:block;margin:3px 0"><input type="checkbox" data-p="${g}.${i}"> ${esc(l)}</label>`).join("");
+  const d = dialog(`${cfg.title} Assigns Paste Options (Copied From ${cfg.title} ${etsLabel(c.from)})`, `<div style="display:grid;grid-template-columns:auto auto auto;gap:10px;align-items:stretch">
+    <fieldset style="margin:0"><legend>${cfg.title} Assigns</legend>${col(cfg.assigns, "a")}<div style="text-align:center;margin-top:8px"><button data-all="a">Check/Uncheck All</button></div></fieldset>
+    <fieldset style="margin:0"><legend>${cfg.title} Loads</legend>${col(cfg.loads, "l")}${kind === "a" ? `<div style="text-align:center;margin-top:8px"><button data-all="l">Check/Uncheck All</button></div>` : ""}</fieldset>
+    <div style="display:flex;flex-direction:column;gap:8px"><fieldset style="margin:0;flex:1"><legend>Selected Load Patterns</legend><button id="pLoad" style="width:100%">Select Load</button><div id="pLN" style="margin:4px 0 40px"></div><button id="pLAll" style="width:100%">Select All</button></fieldset>
+      <fieldset style="margin:0"><legend>Groups</legend><label><input type="checkbox" id="pG"> Group Assigns</label><button id="pGs" style="width:100%;margin-top:4px" disabled>Select Groups...</button><div id="pGN" class="kv"></div></fieldset></div></div>
+    <div style="text-align:right;margin-top:8px"><button id="pAll">Check/Uncheck All</button></div>`,
+    [["OK", d => { sapDoPasteOther(kind, c, d, picked, gpick); return true; }, true], ["Cancel"]], {width: 600});
+  const ok = () => [...d.querySelectorAll("button")].find(b => b.textContent === "OK");
+  const count = () => { q(d, "#pLN").textContent = `${picked.length} of ${pats.length} Selected`; q(d, "#pGN").textContent = `${gpick.length} of ${groups.length} Selected`; q(d, "#pGs").disabled = !q(d, "#pG").checked;
+    const b = ok(); if (b) b.disabled = !d.querySelector("[data-p]:checked") && !(q(d, "#pG").checked && gpick.length); };
+  const flip = sel => { const xs = [...d.querySelectorAll(sel)], on = !xs.every(x => x.checked); xs.forEach(x => x.checked = on); count(); };
+  d.querySelectorAll("[data-p]").forEach(x => x.onchange = count); q(d, "#pG").onchange = count;
+  d.querySelectorAll("[data-all]").forEach(b => b.onclick = () => flip(`[data-p^="${b.dataset.all}."]`));
+  q(d, "#pAll").onclick = () => flip("[data-p]");
+  const pickList = (title, all, now, done) => dialog(title, `<select id="pL" multiple size="14" style="width:100%">${all.map(n => `<option ${now.includes(n) ? "selected" : ""}>${esc(n)}</option>`).join("")}</select>`,
+    [["OK", x => { done([...q(x, "#pL").selectedOptions].map(o => o.value)); count(); }], ["Cancel"]], {width: 300});
+  q(d, "#pLoad").onclick = () => pickList("Select Load Patterns", pats, picked, v => picked = v);
+  q(d, "#pLAll").onclick = () => { picked = [...pats]; count(); };
+  q(d, "#pGs").onclick = () => pickList("Select Groups", groups, gpick, v => gpick = v);
+  count();
+  return d;
+}
+async function sapDoPasteOther(kind, c, d, picked, gpick) {
+  const cfg = sapPasteOther[kind], to = kind === "j" ? [...selJ].filter(n => pointIdx.has(n)) : hmSelected("a"), o = c.o;
+  if (!to.length) return hmSay(`Select the ${kind === "j" ? "joints" : "areas"} to paste on first.`, true);
+  const keys = [...d.querySelectorAll("[data-p]:checked")].flatMap(x => { const [g, i] = x.dataset.p.split("."); return (g === "a" ? cfg.assigns : cfg.loads)[+i][1]; });
+  const has = k => keys.includes(k), allPats = picked.length === ((await hmDefs()).load_patterns || []).length;
+  const types = keys.filter(k => typeof k === "string" && k.startsWith("load:")).map(k => k.slice(5));
+  // A load the Engine keeps as an object load line (joint force, ground displacement, area uniform, temperature) is pasted
+  // by paste_object_loads in every pattern; its own table, where the model keeps it so, goes with the others.
+  const res = keys.filter(k => k instanceof RegExp), tables = {};
+  for (const [t, rows] of Object.entries(o.tables || {})) if (res.some(r => r.test(t))) tables[t] = (rows || []).filter(r => r.LoadPat == null || picked.includes(r.LoadPat));
+  if (types.length && !allPats) return hmSay("Joint Force, Ground Displ, Uniform and Temperature loads are pasted in every load pattern: Select All under Selected Load Patterns, or untick them.", true);
+  let j = {ok: true};
+  if (kind === "a" && has("section") && o.section) { j = await hmRun("set_section", {areas: to, section: o.section}, true); if (!j.ok) return hmSay(j.error, true); }
+  const args = {objects: to, tables};
+  if (has("restraint")) args.restraint = String(o.restraint || "").split(/[\s,]+/).filter(Boolean);
+  if (has("spring")) args.spring = o.spring || "";
+  if (has("modifiers")) args.modifiers = o.modifiers || {};
+  if (Object.keys(args).length > 2 || Object.keys(tables).length) { j = await hmRun(kind === "j" ? "assign_joint_data" : "assign_shell_data", args, true); if (!j.ok) return sapDone(j); }
+  if (kind === "j" && has("constraint")) {
+    const xd = (await hmRun("extra_definitions", {}, true)).result || {constraints: []}, from = etsLabel(c.from);
+    const cs = (xd.constraints || []).filter(x => (x.joints || []).some(n => etsLabel(n) === from)).map(x => x.name);
+    for (const name of cs.length ? cs : [""]) { j = await hmRun("assign_joint_constraint", {objects: to, constraint: name}, true); if (!j.ok) return sapDone(j); }
+  }
+  if (types.length) { j = await hmRun("paste_object_loads", {from: c.from, objects: to, types}, true); if (!j.ok) return sapDone(j); }
+  if (q(d, "#pG").checked) for (const g of gpick) { j = await hmRun("assign_group_data", {group: g, objects: kind === "j" ? [] : to, joints: kind === "j" ? to : []}, true); if (!j.ok) return sapDone(j); }
+  sapDone(j);
+}
 Object.assign(hmSapAssignForms, {jPatterns: () => hmSapAssignJointPatterns(), group: () => hmSapAssignGroups(), clearDisplay: () => hmSapClearAssignDisplay(), copy: () => hmSapCopyAssigns(), paste: () => hmSapPasteAssigns(),
-  pasteJ: () => hmSapPasteAssigns(), pasteA: () => hmSapPasteAssigns(), pasteF: () => hmSapPasteFrame()});
+  pasteJ: () => hmSapPasteOther("j"), pasteA: () => hmSapPasteOther("a"), pasteF: () => hmSapPasteFrame()});
 
 // ---- ETABS 23.2's own Assign menu and forms (Ahmed 2026-11-27: every form identical to ETABS, every option there and
 // working). The menu is item for item ETABS's (pictures field/reference-forms/etabs/Assign/00 *.jpg and each submenu's
@@ -14717,6 +14981,109 @@ function etaDisplayMenu(has) {
     ["Quick Hysteresis", [["Links...", "vals:link", "", !has(/hysteresis/)], ["Hinges...", "vals:hinge", "", !has(/hysteresis/)]]], 0,
     ["Static Pushover Curve...", "xy:pushover", "", !has(/pushover|capacitycurve/)], ["Hinge Results...", "vals:hinge", "", !has(/hinge/)], ["Floor Vibration Results", [["Vibration Response...", "vals:", "", !has(/floorvibration|walkingvibration/)]]], 0,
     ["Save Named Display...", "edl:save"], ["Show Named Display...", "edl:show", "", !etaNamed().length], 0, ["Show Tables...", "tables", "Ctrl+T"]];
+}
+// ---- SAP2000 26.3's Display menu, item for item, from the pictures taken on Ahmed's PC 2026-12-17
+// (field/reference-forms/sap2000/Display): Show Object Load Assigns opens SAP2000's Display Load Assigns forms for
+// joints, frames and areas (cable, tendon, solid and link greyed until the model has loads on them); the result items
+// are greyed until the run's results are there. Show Misc Object Assigns, Show Misc Element Assigns, Show Element Load
+// Assigns and Show Floor Vibration Results were not opened in the pictures, so their submenus are greyed until pictured. ----
+function sapDisplayMenu(has) {
+  const ld = k => !loadTables(k).length, other = k => !(P && Object.values(P.tables).some(t => t.rows && t.rows.length && new RegExp("^" + k + "loads").test(norm(t.name))));
+  return [["Show Undeformed Shape", "r:model", "F4"], ["Show Misc Object Assigns", [], "", true], ["Show Misc Element Assigns", [], "", true],
+    ["Show Object Load Assigns", [["Joint...", "sdl:joint", "", ld("joint")], ["Frame...", "sdl:frame", "", ld("frame")], ["Cable...", "sdl:cable", "", other("cable")], ["Tendon...", "sdl:tendon", "", other("tendon")],
+      ["Area...", "sdl:shell", "", ld("shell")], ["Solid...", "sdl:solid", "", other("solid")], ["Link...", "sdl:link", "", other("link")], 0, ["Load Pattern...", "sdl:pattern"], ["Load Case...", "sdl:case"]]],
+    ["Show Element Load Assigns", [], "", true], ["Show Paths...", "sdl:paths", "", true], 0,
+    ["Show Load Case Tree...", "sdl:tree"], 0,
+    ["Show Deformed Shape...", "dlg:deformed", "F6", !disp.size], ["Show Forces/Stresses", [["Joints...", "dlg:reactions", "", !reacts.size], ["Frames/Cables/Tendons...", "dlg:forces", "", !forces.size], ["Shells...", "dlg:shells", "", !shellRes.size], ["Links...", "vals:link", "", !has(/link/)]], "", !reacts.size && !forces.size && !shellRes.size],
+    ["Show Virtual Work Diagram...", "edl:energy", "", !forces.size], ["Show Influence Lines...", "vals:", "", !has(/influence/)], 0,
+    ["Show Response Spectrum Curves...", "xy:spectrum", "", !has(/responsespectrum/)], ["Show Plot Functions...", "xy:history", "F12", !has(/timehistory|historycase|plotfunction/)], 0,
+    ["Show Static Pushover Curve...", "xy:pushover", "", !has(/pushover|capacitycurve/)], ["Show Hinge Results...", "vals:hinge", "", !has(/hinge/)], 0,
+    ["Show Floor Vibration Results", [], "", true], 0,
+    ["Show Tables...", "tables", "Ctrl+T"], 0,
+    ["Save Named Display...", "edl:save"], ["Show Named Display...", "edl:show", "", !etaNamed().length], ["Show Named View...", "sdl:view", "", true]];
+}
+function sapDisplay(k) {
+  if (["joint", "frame", "shell"].includes(k)) return sapShowLoads(k);
+  if (k === "tree") return sapCaseTree();
+  if (k === "pattern" || k === "case") return sapShowLoadsBy(k);
+  return hmSay("SAP2000 shows nothing for this until the model has it.", true);
+}
+async function sapCaseTree() {
+  const a = await hmAnalysis();
+  const kids = p => a.load_cases.filter(c => (c.initial_case || c.modal_case || "") === p);
+  const branch = (p, depth) => kids(p).map(c => `<div style="padding-left:${depth * 18}px">${depth ? "└ " : ""}${esc(c.name)} <span class="kv" style="display:inline">(${esc(c.type)})</span></div>` + (depth < 8 ? branch(c.name, depth + 1) : "")).join("");
+  return dialog("Load Case Tree", `<fieldset><legend>Load Cases</legend><div class="scroll" style="max-height:50vh">${branch("", 0) || "<i>No load cases</i>"}</div></fieldset>`, [["OK"]], {width: 420});
+}
+// Load Pattern... / Load Case...: one pattern (or the first loaded pattern of one case) on the objects.
+async function sapShowLoadsBy(k) {
+  const pats = [...new Set(["joint", "frame", "shell"].flatMap(loadPatterns))];
+  const a = k === "case" ? await hmAnalysis() : null, list = k === "case" ? a.load_cases.filter(c => (c.loads || []).some(l => pats.includes(l.pattern))).map(c => c.name) : pats;
+  return dialog(k === "case" ? "Display Load Assigns - Load Case" : "Display Load Assigns - Load Pattern", `<fieldset><legend>${k === "case" ? "Load Case Name" : "Load Pattern Name"}</legend><select id="sbP">${opts(list.length ? list : [""], list[0])}</select></fieldset>`,
+    sapOkCloseApply(async d => {
+      const name = q(d, "#sbP").value, pat = k === "case" ? ((a.load_cases.find(c => c.name === name) || {}).loads || []).map(l => l.pattern).find(p => pats.includes(p)) : name;
+      const t = ["frame", "shell", "joint"].flatMap(loadTables).find(t => { const c = patCol(t.fields); return t.rows.some(r => c < 0 || String(r[c]) === pat); });
+      if (!t) { hmSay("There are no loads in " + name + ".", true); return false; }
+      sapLoadsShow(t, pat, true); return true;
+    }), {width: 320});
+}
+function sapLoadsShow(t, pat, values) {
+  res.mode = "loads"; res.lt = t.name; res.lpat = pat; const ns = loadValueCols(t); res.lf = (ns.find(n => /^(foverla|unifload|load|value|temp|temperature|force|fz|f3|pressure|multiplierz|cp)$/.test(norm(n.name))) || ns[0] || {}).name || "";
+  res.dvalues = res.values = values;
+  if ($("colour").value === "ratio") $("colour").value = "kind";
+  colourDirty = true; buildLoadsView(); syncResults(); panes.forEach(p => p.diagSig = null); syncTools(); draw();
+}
+// SAP2000 26.3's Display Load Assigns - Joint / Frame / Area Objects forms (pictures): the load pattern, the load types
+// in SAP2000's columns with their coordinate system, direction, distribution, face, component, surface or load step
+// boxes (open only beside the picked type), Show ... Values; OK, Close, Apply. A type is open only where the model has
+// such loads in the pattern, as SAP2000 greys the rest; OK and Apply grey with none. Contours and values show the same
+// loads (the Engine colours the objects by the value in both).
+function sapShowLoads(kind) {
+  const list = loadTables(kind), cs = ["Current Display System", "GLOBAL", "Local"], dirs = ["Gravity", "X", "Y", "Z", "1", "2", "3"], dist = ["One Way", "Two Way"];
+  const pats = [...new Set([...((P && P.model && P.model.load_patterns) || []).map(x => typeof x === "string" ? x : x.name || x[0]).filter(Boolean), ...loadPatterns(kind)])];
+  // [key, label, table name test, its boxes]
+  const types = {
+    joint: [[["force", "Forces", /force/, []], ["disp", "Displacements", /ground|displ/, []]]],
+    frame: [[["span", "Span Loading (Forces)", /point|distributed|trapezoid|uniform/, [["Coordinate System", cs]]], ["spanm", "Span Loading (Moments)", /point|distributed|trapezoid|uniform/, [["Coordinate System", cs]]],
+        ["grav", "Gravity Multipliers", /gravity/, [["Coordinate System", cs]]], ["wave", "Span Wave Loads", /wave/, [["Coordinate System", cs], ["Load Step", ["1"]]]], ["wind", "Open Structure Wind Loads", /openstructurewind|windparam/, [["Coordinate System", cs]]]],
+      [["tc", "Temperature Contours", /temp/, []], ["tv", "Temperature Values", /temp/, []], ["g22c", "Temperature Gradient 2-2 Contours", /temp/, []], ["g22", "Temperature Gradient 2-2 Values", /temp/, []],
+        ["g33c", "Temperature Gradient 3-3 Contours", /temp/, []], ["g33", "Temperature Gradient 3-3 Values", /temp/, []], ["def", "Deformation Load", /deformation/, []], ["tf", "Target Force", /targetforce/, []], ["strain", "Strain Loads", /strain/, [["Component", ["11", "12", "13"]]]]]],
+    shell: [[["uc", "Uniform Load Contours", /uniform(?!toframe|loadset)/, [["Coordinate System", cs], ["Direction", dirs]]], ["uv", "Uniform Load Values", /uniform(?!toframe|loadset)/, [["Coordinate System", cs]]], ["ur", "Uniform Load Resultants", /uniform(?!toframe|loadset)/, []],
+        ["ufc", "Uniform Load to Frame Contours", /uniformtoframe/, [["Coordinate System", cs], ["Direction", dirs], ["Distribution", dist]]], ["ufv", "Uniform Load to Frame Values", /uniformtoframe/, [["Coordinate System", cs], ["Distribution", dist]]],
+        ["ufr", "Uniform Load to Frame Resultants", /uniformtoframe/, [["Distribution", dist]]], ["grav", "Gravity Multipliers", /gravity/, [["Coordinate System", cs]]]],
+      [["spc", "Surface Pressure Contours", /surfacepressure/, [["Face", ["Top", "Bottom", "1", "2", "3", "4"]]]], ["spv", "Surface Pressure Values", /surfacepressure/, [["Face", ["Top", "Bottom", "1", "2", "3", "4"]]]], ["ppc", "Pore Pressure Contours", /porepressure/, []], ["ppv", "Pore Pressure Values", /porepressure/, []],
+        ["tc", "Temperature Contours", /temp/, []], ["tv", "Temperature Values", /temp/, []], ["g33c", "Temperature Gradient 3-3 Contours", /temp/, []], ["g33", "Temperature Gradient 3-3 Values", /temp/, []], ["strain", "Strain Loads", /strain/, [["Component", ["11", "22", "12", "13", "23"]]]],
+        ["rot", "Rotate Loads", /rotate/, []], ["wcc", "Wind Pressure Coefficient Contours", /windpressure|windcoef/, [["Surface", ["Windward", "Leeward"]]]], ["wcv", "Wind Pressure Coefficient Values", /windpressure|windcoef/, []]]],
+  }[kind];
+  const flat = types.flat();
+  const rowsOf = (t, pat) => { const c = patCol(t.fields); return t.rows.filter(r => c < 0 || String(r[c]) === pat); };
+  const word = (t, r, key) => { const s = t.fields.map((f, i) => norm(f) + "=" + norm(r[i])).join("|"); return key === "spanm" ? /moment/.test(s) : key === "span" ? !/moment/.test(s) : /g22/.test(key) ? /gradient22/.test(s) : /g33/.test(key) && kind === "frame" ? /gradient33/.test(s) : true; };
+  const tablesFor = (ty, pat) => list.filter(t => ty[2].test(norm(t.name)) && rowsOf(t, pat).some(r => word(t, r, ty[0])));
+  const title = "Display Load Assigns - " + {joint: "Joint", frame: "Frame", shell: "Area"}[kind] + " Objects";
+  const boxes = ty => ty[3].map(([n, o]) => `<div style="display:grid;grid-template-columns:110px 150px;margin-left:24px;align-items:center"><span class="kv">${n}</span><select data-b="${ty[0]}">${opts(o, o[0])}</select></div>`).join("");
+  const colHtml = c => c.map(ty => `<label style="display:block"><input type="radio" name="sdT" value="${ty[0]}"> ${esc(ty[1])}</label>${boxes(ty)}`).join("");
+  const patBox = `<fieldset><legend>Load Pattern Name</legend><select id="sdP">${opts(pats.length ? pats : [""], pats.includes(res.lpat) ? res.lpat : pats[0])}</select></fieldset>`;
+  const body = kind === "joint"
+    ? `${patBox}<fieldset><legend>Resolve Forces in this Coordinate System</legend><select id="sdR">${opts(["None (display as defined)", "GLOBAL"], "None (display as defined)")}</select></fieldset>
+      <fieldset><legend>Load Type</legend>${colHtml(types[0])}</fieldset><label><input type="checkbox" id="sdV" ${res.dvalues !== false ? "checked" : ""}> Show Loading Values</label>`
+    : `${patBox}<fieldset><legend>Load Type</legend><div style="display:grid;grid-template-columns:1fr 1fr;gap:0 18px"><div>${colHtml(types[0])}</div><div>${colHtml(types[1])}</div></div></fieldset>
+      ${kind === "frame" ? `<label style="display:block"><input type="checkbox" id="sdJ" checked> Show Joint Loads with Span Loads</label><label style="display:block"><input type="checkbox" id="sdV" ${res.dvalues !== false ? "checked" : ""}> Show Span Loading Values</label>` : ""}`;
+  const d = dialog(title, body, sapOkCloseApply(async d => {
+    const pat = q(d, "#sdP").value, on = q(d, "[name=sdT]:checked"); if (!on) return false;
+    const ty = flat.find(x => x[0] === on.value), t = tablesFor(ty, pat)[0];
+    if (!t) { hmSay("There are no such loads in " + pat + ".", true); return false; }
+    sapLoadsShow(t, pat, q(d, "#sdV") ? q(d, "#sdV").checked : true);
+    return true;
+  }), {width: kind === "joint" ? 340 : 640});
+  const sync = () => {
+    const pat = q(d, "#sdP").value; let first = null;
+    for (const ty of flat) { const r = q(d, `[name=sdT][value="${ty[0]}"]`), ok = tablesFor(ty, pat).length > 0; r.disabled = !ok; r.parentElement.style.color = ok ? "" : "#999"; if (!ok && r.checked) r.checked = false; if (ok && !first) first = r; }
+    if (!q(d, "[name=sdT]:checked") && first) first.checked = true;
+    const now = (q(d, "[name=sdT]:checked") || {}).value;
+    d.querySelectorAll("[data-b]").forEach(s => s.disabled = s.dataset.b !== now);
+    d.querySelectorAll(".df button").forEach(b => { if (/^(OK|Apply)$/.test(b.textContent.trim())) b.disabled = !now; });
+  };
+  q(d, "#sdP").onchange = sync; d.querySelectorAll("[name=sdT]").forEach(x => x.onchange = sync); sync();
+  return d;
 }
 function etaDisplay(k) {
   if (["joint", "frame", "shell"].includes(k)) return etaShowLoads(k);
