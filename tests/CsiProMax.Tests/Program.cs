@@ -1370,6 +1370,7 @@ foreach (var (name, body) in Safe20FrameTempTests.All()) Test(name, body);
 foreach (var (name, body) in Safe20StripNewTests.All()) Test(name, body);
 foreach (var (name, body) in Safe20NewSavesTests.All()) Test(name, body);
 foreach (var (name, body) in Safe20JointMassTests.All()) Test(name, body);
+foreach (var (name, body) in Safe20EdgeReleaseTests.All()) Test(name, body);
 foreach (var (name, body) in SdbSaveSweep.All()) Test(name, body);
 foreach (var (name, body) in SdbButtonTests.All()) Test(name, body);
 foreach (var (name, body) in SapMenusTests.All()) Test(name, body);
