@@ -772,7 +772,9 @@ public static class ModelTables
                 {
                     var area = m.Area(x.Label) ?? keptAreas.Find(k => k.Area.Label == x.Label).Area
                         ?? throw new ArgumentException($"{r.Name}, row {x.Row}: there is no area '{x.Label}' in {Areas}.");
-                    if (x.Section.Length > 0 && !m.ShellSections.Exists(s => s.Name == x.Section)) throw new ArgumentException($"{r.Name}, row {x.Row}: there is no slab or wall section '{x.Section}'.");
+                    // "None" is the program's own section of a null area or opening, as the export writes it back (every-option
+                    // recount on Ahmed's run copy, 2026-12-21: row 1436 refused the whole import).
+                    if (x.Section.Length > 0 && x.Section != "None" && !m.ShellSections.Exists(s => s.Name == x.Section)) throw new ArgumentException($"{r.Name}, row {x.Row}: there is no slab or wall section '{x.Section}'.");
                     if (m.StoryIndex(x.Story) < area.StoriesBelow.DefaultIfEmpty(0).Max()) throw new ArgumentException($"{r.Name}, row {x.Row}: {x.Label} reaches below the base from {x.Story}.");
                     var a = m.AreaAssigns.Find(y => y.Label == x.Label && y.Story == x.Story) ?? new AreaAssign { Label = x.Label, Story = x.Story, Extra = [ModelEdit.AreaAssignDefaults(area.Kind)] };
                     a.Section = x.Section.Length > 0 ? x.Section : null;
