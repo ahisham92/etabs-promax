@@ -151,6 +151,10 @@ public static class ToolPrograms
         // or time history case, so no function for one. The SAFE every-command test counted 40 define_function steps as
         // failures on Ehab's SAFE 20.1 file (Ahmed 2026-12-17: hide what SAFE has not, don't build it).
         ["define_function"] = new([Etabs, Sap], "response spectrum or time history functions", new Dictionary<string, string> { [Safe] = "its load cases are static, modal and hyperstatic only, with no response spectrum or time history case to use a function" }),
+        // SAFE 20.1's Draw and Define menus have no work plane (Ehab's pictures, issue 784, 2026-12-15), and no program file
+        // holds one: hidden on a SAFE model (Ahmed 2026-12-21). SAP2000 and ETABS keep the tool and its own refusal on a
+        // model saved into their files.
+        ["define_work_plane"] = new([Etabs, Sap], "work planes"),
         ["define_deck"] = new([Etabs, Safe], "deck sections", new Dictionary<string, string> { [Sap] = "its area sections are Shell, Plane and Asolid (Define > Section Properties > Area Sections): give the slab a shell section of its own thickness (define_shell_type) instead" }),
     };
 
