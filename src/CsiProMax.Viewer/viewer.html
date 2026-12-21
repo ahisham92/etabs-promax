@@ -4902,6 +4902,23 @@ function etrChooseTables(ed) {
   // ETABS lists the patterns alphabetically (pictures Show Tables 4-5).
   const pickPats = () => etrSelectList("Select Load Patterns", pats.slice().sort((a, b) => a.localeCompare(b)), etrPatSel, s => { etrPatSel = s; counts(); });
   q(d, "#ctP").onclick = pickPats; if (q(d, "#ctC")) q(d, "#ctC").onclick = () => etrSelectList("Select Load Cases", cases, etrCaseSel, s => { etrCaseSel = s; counts(); });
+  // SAFE 20.1 with results (picture Display/Choose Tables, - 2): titled "Choose Tables"; Load Cases (Results) has Select
+  // Load Cases..., Select Combos... (each with its count) and Modify/Show Options...; an Output Type box; Options has
+  // Selection Only alone; no Table Format File row. The menu item that opens it, and the Modify/Show Options form, are not
+  // pictured.
+  if (safeT && hasRes) {
+    const combos = new Set((P.model.combinations || []).map(String)), lc = cases.filter(c => !combos.has(c)), kc = cases.filter(c => combos.has(c));
+    q(d, ".dt b").textContent = "Choose Tables";
+    q(d, "#ctCn").insertAdjacentHTML("afterend", `<button id="ctK">Select Combos...</button><div id="ctKn"></div><button id="ctO">Modify/Show Options...</button>`);
+    q(d, "#ctC").closest("fieldset").insertAdjacentHTML("afterend", `<fieldset><legend>Output Type</legend><div style="min-height:60px"></div></fieldset>`);
+    q(d, "#ctUnf").closest("label").remove(); const ff = d.querySelector(".etrCTf"); if (ff) ff.style.display = "none";
+    const cnt = () => { q(d, "#ctCn").textContent = `${lc.filter(c => etrCaseSel.has(c)).length} of ${lc.length} Selected`; q(d, "#ctKn").textContent = `${kc.filter(c => etrCaseSel.has(c)).length} of ${kc.length} Selected`; };
+    const keep = (list, s) => { etrCaseSel = new Set([...[...etrCaseSel].filter(c => !list.includes(c)), ...s]); cnt(); };
+    q(d, "#ctC").onclick = () => etrSelectList("Select Load Cases", lc, new Set(lc.filter(c => etrCaseSel.has(c))), s => keep(lc, s));
+    q(d, "#ctK").onclick = () => etrSelectList("Select Combos", kc, new Set(kc.filter(c => etrCaseSel.has(c))), s => keep(kc, s));
+    q(d, "#ctO").onclick = () => hmSay("SAFE's Modify/Show Options form for result tables is not pictured yet.", true);
+    const was = counts; setTimeout(cnt, 0); q(d, "#ctP").onclick = () => etrSelectList("Select Load Patterns", pats.slice().sort((a, b) => a.localeCompare(b)), etrPatSel, s => { etrPatSel = s; was(); cnt(); });
+  }
   if (ed) {
     // Show All Fields is greyed until Expose All Input Tables is ticked (as pictured); Show Named Set... ticks a set's tables.
     q(d, "#ctExp").onchange = () => { q(d, "#ctAll").disabled = !q(d, "#ctExp").checked; if (q(d, "#ctAll").disabled) q(d, "#ctAll").checked = false; tree(); };
@@ -7324,6 +7341,8 @@ function modelerMenus(m) {
   if (etnOn()) { const seen = (m.Design || []).filter(x => x && x[1] !== "eng:design"); m.Design = [...etgDesignMenu(), ...etnStash("Design", seen)];
     m.Tools = etgToolsMenu((m.Tools || []).filter(Boolean)); }
   else if (fm.designs.length) m.Design = [...fm.designs.map(d => [d.name, [["View/Revise Preferences...", "m:pref:" + d.design], ...(d.design === "shear_wall" ? (d.overwrites || []).map(t => [/Spandrel/.test(t) ? "View/Revise Spandrel Overwrites..." : "View/Revise Pier Overwrites...", "m:dt:" + t]) : (d.overwrites || []).length ? [["View/Revise Overwrites...", "m:over:" + d.design, "", !hmSelected(d.design === "slab" ? "a" : "f").length]] : []), ...(program === "safe" && d.design === "slab" ? [["Select Design Combinations...", "m:safeCombos"]] : []), ...(window.cpmLive ? [["Start Design/Check...", "eng:design"]] : [])]]), 0, ...(m.Design || [])];
+  // SAFE 20.1: a selected beam opens Beam Design Overwrites too (Design/Beam Design Overwrites).
+  if (program === "safe") (m.Design || []).forEach(x => x && Array.isArray(x[1]) && x[1].forEach(y => { if (y && y[1] === "m:over:slab") y[3] = !hmSelected("a").length && !hmSelected("f").length; }));
   return m;
 }
 // ---- ETABS 23.2's Design menu and its preference forms (pictures in field/reference-forms/etabs/Design) ----
@@ -7846,6 +7865,7 @@ const hmColorNumber = hex => { const x = parseInt(hex.slice(1), 16); return ((x 
 // (or slabs') rows of the overwrite table of the design's code, as the program has it. ETABS's concrete frames have
 // one table for beams and one for columns: the columns' when every selected frame is a column.
 async function hmOverwrites(kind) {
+  if (program === "safe" && kind === "slab") { const all = [...sel].map(objOf).filter(Boolean); if (all.length && all.every(o => o.type === "f")) return safeBeamOverwrites(all); }
   const d = ((hm.forms || {}).designs || []).find(x => x.design === kind); if (!d) return;
   const slab = kind === "slab", objs = [...sel].map(objOf).filter(o => o && o.type === (slab ? "a" : "f"));
   if (!objs.length) return hmSay(slab ? "Select the slabs first." : "Select the frames first.", true);
@@ -7854,6 +7874,24 @@ async function hmOverwrites(kind) {
   const col = objs.every(o => (frames.find(f => f.name === o.name) || {}).kind === "column");
   const table = t.length > 1 ? t.find(x => (col ? /Column/ : /Beam/).test(x)) || t[0] : t[0];
   return hmAssignTable(table, slab ? "Area" : "Frame", `${table.replace(/ - .*$/, "").replace(/^Overwrites$/, d.name + " Overwrites")} for ${d.code || table.replace(/^.* - /, "")}`);
+}
+// SAFE 20.1's Beam Design Overwrites (Design > Concrete Slab Design > View/Revise Overwrites with beams selected;
+// Design/Beam Design Overwrites): Cover (From Section, From Preferences, Specified to Center of Steel with Top and
+// Bottom Cover), Live Load Reduction (Reduced Live Load Factor) and Design Option (Ignore PT When Designing This Beam).
+// No SAFE save shows the table a beam's overwrites go in, so OK with anything changed from the defaults is refused.
+function safeBeamOverwrites(objs) {
+  const u = etDU("secLen"), L = `<span class="un">${esc(u.label)}</span>`;
+  const d = dialog("Beam Design Overwrites", `<fieldset><legend>Cover</legend>
+      <label style="display:block"><input type="radio" name="boC" value="Section" checked> From Section</label>
+      <label style="display:block;margin-top:6px"><input type="radio" name="boC" value="Preferences"> From Preferences</label>
+      <label style="display:block;margin-top:6px"><input type="radio" name="boC" value="Specified"> Specified to Center of Steel</label>
+      <div class="ex" style="grid-template-columns:1fr 96px 30px;padding-left:34px"><span>Top Cover</span><input id="boT" type="number" step="any"><span>${L}</span><span>Bottom Cover</span><input id="boB" type="number" step="any"><span>${L}</span></div></fieldset>
+    <fieldset><legend>Live Load Reduction</legend><div class="ex" style="grid-template-columns:1fr 96px 30px"><span>Reduced Live Load Factor</span><input id="boL" type="number" step="any" value="1"><span></span></div></fieldset>
+    <fieldset><legend>Design Option</legend><label><input type="checkbox" id="boP"> Ignore PT When Designing This Beam</label></fieldset>`,
+    [["OK", d => { const c = q(d, "input[name=boC]:checked").value; if (c !== "Section" || +q(d, "#boL").value !== 1 || q(d, "#boP").checked) { formError(d, `Not written: no SAFE 20.1 save shows where SAFE keeps a beam's design overwrites yet, so nothing was done to the ${objs.length} selected beam${objs.length === 1 ? "" : "s"}.`); return false; } }], ["Cancel"]], {width: 460});
+  const on = () => { const sp = q(d, "input[name=boC]:checked").value === "Specified"; ["#boT", "#boB"].forEach(k => { q(d, k).disabled = !sp; q(d, k).closest(".ex").style.opacity = sp ? "" : ".55"; }); };
+  d.querySelectorAll("input[name=boC]").forEach(r => r.onchange = on); on();
+  return d;
 }
 // ETABS 23.2's own Analyze option forms, as pictured in field/reference-forms/etabs/Analyze/03-06 and 14-30 (forms recount
 // 2026-12-14): Active Degrees of Freedom (Full 3D, XZ Plane, YZ Plane, No Z Rotation pictures and UX..RZ), Advanced SAPFire
@@ -8977,6 +9015,9 @@ function safeDrawMenu() {
   // the beam/column submenu loses Quick Draw Braces and "Brace" in its names.
   const out = etnDrawMenu().filter(x => !x || !drop.has(x[1])).map(x => !x || !Array.isArray(x[1]) ? x
     : [x[0].replace("/Brace", ""), x[1].filter(y => !y || y[1] !== "d:qbrace").map(y => !y ? y : [y[0].replace("/Brace", ""), ...y.slice(1)]), ...x.slice(2)]);
+  // Draw Tendons, Draw Slab Rebar and Draw Design Strips draw by clicks, with their Properties of Object (pictured).
+  const clickDraw = {"m:ex:tendons": "d:stendon", "m:ex:slabrebar": "d:srebar", "m:ex:strips": "d:sstrip"};
+  out.forEach((x, i) => { if (x && clickDraw[x[1]]) out[i] = [x[0], clickDraw[x[1]], ...x.slice(2)]; });
   return out.filter((x, i) => x || (i > 0 && out[i - 1] && i < out.length - 1));
 }
 // ---- Engine Commands (Ctrl+Alt+E): the Engine's own items that ETABS's menus have not got. ETABS has no "Engine
@@ -18303,6 +18344,8 @@ function hmMaterialTime(st, row, setRow, pd, name, typeLabel) {
     q(t, "#tEf").disabled = !q(t, "#tE").checked; q(t, "#tCf").disabled = !q(t, "#tC").checked; q(t, "#tSf").disabled = !q(t, "#tS").checked;
     t.querySelectorAll("#tP input, #tP textarea, input[name=tCt], #tPlot").forEach(x => x.disabled = !on);
     q(t, "#tCn").disabled = !on || q(t, "input[name=tCt]:checked").value !== "Dirichlet Series";
+    // SAFE 20.1 leaves a greyed Factor and Number of Terms empty (Define/Time Dependent Properties for Concrete).
+    if (program === "safe") t.querySelectorAll("#tEf, #tCf, #tSf, #tCn").forEach(x => { if (x.disabled) { if (x.dataset.was === undefined) x.dataset.was = x.value; x.value = ""; } else if (x.dataset.was !== undefined) { if (x.value === "") x.value = x.dataset.was; delete x.dataset.was; } });
     t.querySelectorAll("#tP span").forEach(x => x.classList.toggle("dis", !on));
   };
   q(t, "#tT").onchange = params; ["#tE", "#tC", "#tS"].forEach(id => q(t, id).onchange = params); t.querySelectorAll("input[name=tCt]").forEach(r => r.onchange = params); params();
@@ -18535,7 +18578,7 @@ async function hmFrameImport(after) {
 // Type, Filter text) and Select Section Properties To Import, listed in natural order (HP8X36 before HP10X42). OK adds
 // each picked section by the file's sizes in the model's units; an auto select list brings the file's sections it lists.
 async function hmFrameImportData(after, shape) {
-  const u = hmU(), folder = (program === "sap2000" ? sapFolder() : etFnFolder()) + "Property Libraries\\";
+  const u = hmU(), folder = (program === "sap2000" ? sapFolder() : program === "safe" ? safeFolderDefault : etFnFolder()) + "Property Libraries\\";
   let pd = (await hmRun("property_definitions", {}, true)).result || {materials: []}, lib = null, picked = null;
   const mats = () => (pd.materials || []).map(m => m.name), typeOf = n => ((pd.materials || []).find(m => m.name === n) || {}).type || "";
   const d = dialog("Frame Section Property Import Data", `<fieldset><legend>Property File</legend><div style="display:grid;grid-template-columns:175px 1fr auto;gap:6px 8px;align-items:center">
@@ -18595,6 +18638,7 @@ async function hmFrameImportData(after, shape) {
     const t = setInterval(async () => { if ([...document.querySelectorAll(".dlg .dt b")].some(b => b.textContent === "Define Materials")) return;
       clearInterval(t); if (!d.isConnected) return; pd = (await hmRun("property_definitions", {}, true)).result || pd; fillMats(); }, 400); };
   q(d, "#imT").onchange = () => { fill(); fillMats(); }; q(d, "#imX").oninput = fill;
+  if (program === "safe") { q(d, "#imF").value = "AISC14"; fillMats(); load("AISC14"); return d; } // SAFE 20.1 opens on AISC14 (Define/Frame Section Property Import Data)
   fillMats(); load("AISC15");
   return d;
 }
@@ -18864,6 +18908,8 @@ async function hmFrameSection(s, after, copy, newShape) {
     d.querySelectorAll("input[name=jT]").forEach(r => r.onchange = jt); jt();
     const emb = d.querySelector("#sEmb"); if (emb) emb.onchange = () => { q(d, "#sM").value = encMat(); };
     const not = d.querySelector("#sNot"); if (not) not.onclick = () => hmNotional(extras, u);
+    // SAFE 20.1 shows the Auto size, 2 x Area / perimeter (14.4 in for 24 x 36 in, Define/Time Dependent Parameters).
+    if (not && program === "safe") not.onclick = () => { const m = dimsNow(); extras.NotAuto = shape === "Concrete Rectangular" && m.D > 0 && m.B > 0 ? String(m.D * m.B / (m.D + m.B)) : shape === "Concrete Circle" && m.D > 0 ? String(m.D / 2) : ""; hmNotional(extras, u); };
     const props = d.querySelector("#sProps");
     if (props) props.onclick = () => sp.special === "general" ? hmGeneralProps(q(d, "#sN").value, (d.querySelector("#sM") || {}).value, genProps || extras, o => genProps = o) : hmSectionProps(q(d, "#sN").value, shape, dimsNow(), (d.querySelector("#sM") || {}).value);
     const mb = d.querySelector("#sMod"), modText = () => { const t = d.querySelector("#sModT"); if (t) { const m = mods || (cur && cur.modifiers) || {}; t.textContent = Object.values(m).some(v => Math.abs(v - 1) > 1e-12) ? "Currently User Specified" : "Currently Default"; } };
@@ -18969,10 +19015,14 @@ function fsPropsForm(title, name, mat, vals, editable, shape, dims, done) {
   const DUs = {1: etDU("secLen"), 2: etDU("secArea"), 3: etDU("secLen3"), 4: etDU("secLen4"), 6: etDU("secLen6")}, pw = p => p === 1 ? DUs[1].l : `${DUs[p].l}${p}`;
   const pOf = k => (fsPropRows.find(r => r[0] === k) || [0, 0, 1])[2], n = (v, k) => v == null || v === "" ? "" : +(+DUs[pOf(k)].show(v)).toPrecision(6);
   const rows = fsPropRows.filter(r => editable ? r[0] !== "Cw" : vals[r[0]] != null || ["Area", "As2", "As3", "I33", "I22", "I23", "J"].includes(r[0]));
+  // SAFE 20.1 (Define/Frame Section Properties): Area to J without I23, the CG and PNA offsets, and no picture.
+  const safeProps = program === "safe" && !editable;
+  if (safeProps) rows.splice(0, rows.length, ...fsPropRows.filter(r => !["I23", "Cw", "SCOffset3", "SCOffset2"].includes(r[0])));
   const d = dialog(title, `<div style="display:grid;grid-template-columns:1fr 150px;gap:10px"><div><fieldset><legend>Property Name</legend><div style="display:grid;grid-template-columns:100px 1fr;gap:4px 8px;align-items:center"><span>Section Name</span><input class="grey" readonly value="${esc(name)}"><span>${editable ? "" : "Base Material"}</span><input class="grey" readonly value="${esc(mat || "")}"></div></fieldset>
       <fieldset><legend>Properties</legend><div style="max-height:270px;overflow:auto;border:1px solid #888"><table class="grid" id="fpP"><thead><tr><th>Item</th><th>Value</th></tr></thead><tbody>${rows.map(([k, l, p]) => `<tr title="${esc(fsPropTip[k] || "")}"><td>${l}, ${pw(p)}</td><td>${editable ? `<input data-k="${k}" type="number" step="any" value="${esc(n(vals[k], k))}">` : n(vals[k], k)}</td></tr>`).join("")}</tbody></table></div></fieldset></div>
       <div class="fspic" style="margin-top:28px">${shapeSvg(shape, dims)}</div></div>`,
     [["OK", x => { if (editable && done) { const o = {}; x.querySelectorAll("#fpP [data-k]").forEach(i => { if (i.value.trim() !== "") o[i.dataset.k] = String(DUs[pOf(i.dataset.k)].back(i.value.trim())); }); done(o); } }], ["Cancel"]], {width: 470});
+  if (safeProps) { q(d, ".fspic").remove(); q(d, ".fspic, div[style*='grid-template-columns:1fr 150px']").style.gridTemplateColumns = "1fr"; q(d, "#fpP").parentElement.style.maxHeight = "none"; d.style.width = "390px"; }
   return d;
 }
 // Show Section Properties...: the shape's properties as section_properties works them out.
@@ -23938,6 +23988,7 @@ async function hmExtras(what, direct) {
   const k = kinds[what]; if (!k) return;
   if (what === "classes" && program === "sap2000") return hmSapVehicleClasses(xd, again, k);
   const find = n => k.list.find(x => x.name === n);
+  if (direct && direct.seed) return k.form(direct.seed, direct.after || again); // SAFE's Draw Tendons: the clicked plan, filled in
   if (direct) return k.form(direct.name ? find(direct.name) : null, direct.after || again);
   listForm(k.title, "Defined", k.list.map(x => x.name), [
     ["Add New...", () => k.form(null, again)],
@@ -27533,6 +27584,8 @@ function etdDefaultCombos(defs, after) {
   const deflection = () => [sum([[D, 1]]), sum([[D, 1], [L, 1]])].filter(c => c.length);
   const kinds = [["stl", "Steel Frame Design", () => [["DStlS", strength(true)], ["DStlD", deflection()]]], ["cmp", "Composite Beam Design", () => [["DCmpS", strength(false)], ["DCmpD", deflection()]]],
     ["con", "Concrete Frame Design", () => [["DConS", strength(false)]]], ["wal", "Shear Wall Design", () => [["DWal", strength(false)]]], ["slb", "Concrete Slab Design", () => [["DSlb", strength(false)]]]];
+  // SAFE 20.1 (Define/Add Default Design Combinations): Concrete Slab/Beam Design and Composite Beam Design only.
+  if (program === "safe") kinds.splice(0, kinds.length, ["slb", "Concrete Slab/Beam Design", kinds[4][2]], kinds[1]);
   dialog("Add Default Design Combinations", `<fieldset><legend>Select Design Type for Load Combinations</legend>${kinds.map(([k, l]) => `<label style="display:block;margin:4px 0"><input type="checkbox" data-k="${k}"> ${l}</label>`).join("")}</fieldset>
     <label style="display:block;margin:8px 4px"><input type="checkbox" id="adU"> Convert to User Combinations (Editable)</label>`,
     [["OK", d => {
@@ -30376,6 +30429,7 @@ SAP_RS["Venezuela COVENIN 1756-2:2019"] = {
 // code or type with every parameter. A code's spectrum is worked out by the same calculation as SAP2000's form of that
 // code (SAP_RS), its parameters renamed to ETABS's fields; each was checked against the points ETABS lists in the pictures.
 const etFolderDefault = "C:\\Program Files\\Computers and Structures\\ETABS 23\\";
+const safeFolderDefault = "C:\\Program Files\\Computers and Structures\\SAFE 20\\"; // UNVERIFIED: the picture cuts the path off after "Computers and Structur..."
 const etFnFolder = () => { try { return localStorage.getItem("cpm.etFnFolder") || etFolderDefault; } catch (e) { return etFolderDefault; } };
 // ETABS's "Choose Function Type to Add" lists, in its order.
 const etRsOrder = ["ASCE7-10", "ASCE7-16", "ASCE7-22", "Chile Norma NCh2369-2003", "Chile Norma NCh433+DS61", "Chinese2010", "Colombia NSR-10", "Costa Rica Seismic Code 2010",
@@ -31404,6 +31458,27 @@ Object.assign(etabsCaseForms, (function () {
         ]}
       ]]},
 
+      // SAFE 20.1's Floor Cracking Analysis Parameters (Define/Floor Cracking Analysis Parameters, - 2). Its values are
+      // the form's own until a SAFE save shows where SAFE keeps them: OK on Load Case Data refuses a cracked analysis.
+      "safe-floor-cracking": {title: "Floor Cracking Analysis Parameters", width: 470,
+        def: {_FloorCrack: "No Cracked Analysis", _CrackLt: "Specified", _CrackAge: "", _CreepCoef: "", _ShrinkStrain: "", _AgingCoef: "", _CrackTol: 0.005, _CrackIter: 30}, cols: [[
+        {g: "Floor Cracking Analysis Options", items: [
+          {rad: "_FloorCrack", nofield: true, v: "No Cracked Analysis", l: "No Cracked Analysis"},
+          {rad: "_FloorCrack", nofield: true, v: "Cracked (Short Term)", l: "Cracked  (Short Term)"},
+          {rad: "_FloorCrack", nofield: true, v: "Cracked (Long Term)", l: "Cracked  (Long Term)"}]},
+        {g: "Long Term Cracking Options", on: "_FloorCrack=Cracked (Long Term)", items: [
+          {rad: "_CrackLt", nofield: true, v: "Material", l: "Creep and Shrinkage Parameters from Material Properties"},
+          {num: "_CrackAge", nofield: true, l: "Age, Days", indent: true, on: "_CrackLt=Material"},
+          {rad: "_CrackLt", nofield: true, v: "Specified", l: "Creep, Shrinkage and Aging Coefficient Specified Below"},
+          {num: "_CreepCoef", nofield: true, l: "Creep Coefficient", indent: true, on: "_CrackLt=Specified"},
+          {num: "_ShrinkStrain", nofield: true, l: "Shrinkage Strain", indent: true, on: "_CrackLt=Specified"},
+          {num: "_AgingCoef", nofield: true, l: "Aging Coefficient"}]},
+        {g: "Other Cracking Parameters", on: "_FloorCrack!=No Cracked Analysis", items: [
+          {num: "_CrackTol", nofield: true, l: "Relative Displacement Convergence Tolerance"},
+          {num: "_CrackIter", nofield: true, l: "Maximum Iterations"}]},
+        {g: "Note", grey: true, items: [{txt: "The cracking analysis is only done on concrete beams and slabs that have been designed and/or their reinforcement has been specified. All other objects are treated as linear."}]}
+      ]]},
+
       "results-saved-nls": {title: "Results Saved for Nonlinear Static Case", pic: "LC 3c Results Saved multiple states.jpg", cols: [[
         {g: "Results Saved", items: [{row: [
           {rad: "ResultsType", v: "Final State Only", l: "Final State Only"}, // UNVERIFIED value words
@@ -31575,6 +31650,7 @@ function etabsCaseState(form, name, tables) {
   const spec = etabsCaseForms.forms[form], rows = ((tables[spec.table] || {}).rows || []).filter(r => r.Name === name), st = {form, v: {}, vt: {}, lists: {}};
   const def = JSON.parse(JSON.stringify(spec.def || {}));
   if (program === "safe" && def.StiffType === "Nonlinear Case") def.StiffType = "Preset P-Delta"; // SAFE 20.1: Zero Initial Conditions (Load Case Data - 10)
+  if (program === "safe") { if (def.InitialCond) def.InitialCond = "Zero"; if ("NonlinCase" in def) def.NonlinCase = ""; if (def.ModalCase && /Nonlinear/.test(form)) def.ModalCase = ""; if (def.SolScheme) def.SolScheme = "Iterative Only"; if (/^(Linear|Nonlinear) Static$/.test(form)) def.loads = []; } // Load Case Data - 3, - 6, - 7: a new case starts with no loads
   for (const [k, x] of Object.entries(def)) { if (Array.isArray(x)) st.lists[k] = x; else if (x && typeof x === "object") st[k] = x; else st.v[k] = String(x); }
   const listKeys = new Set(Object.values(etabsCaseListOf).flat());
   if (rows.length) {
@@ -31662,9 +31738,19 @@ function safeCaseSpec(spec) {
     {rad: "StiffType", v: "Nonlinear Case", l: "Use Nonlinear Case  (Loads at End of Case NOT Included)"}, // UNVERIFIED value words
     {sel: "NonlinCase", l: "Nonlinear Case", o: "@nonlinear-cases", pre: [""], indent: true, on: "StiffType=Nonlinear Case"}]};
   // Its modal cases start from zero initial conditions and say "Advanced Load Data Does NOT Exist" (- 10, - 11).
-  const walk = x => Array.isArray(x) ? x.map(walk) : x && typeof x === "object" ? (x.g === "P-Delta/Nonlinear Stiffness" ? init : x.txt === "Advanced Load Data Does Exist" ? {...x, txt: "Advanced Load Data Does NOT Exist"}
+  // Nonlinear Static and Staged Construction (- 3 to - 5, - 7, - 8): the Modal Load Case box is greyed and empty, the
+  // Nonlinear Case box is empty, a Floor Cracking Analysis row sits above Nonlinear Parameters, which reads "Default -
+  // Iterative Only" (SAFE's Solution Scheme is Iterative Only, greyed: Nonlinear Parameters picture), and Staged
+  // Construction has no "Material Properties Are Time Dependent".
+  const crackRow = {row: [{out: "_FloorCrack", l: "Floor Cracking Analysis", v: "No Cracked Analysis"}, {btn: "Modify/Show...", sub: "safe-floor-cracking"}]};
+  const nlRow = x => Array.isArray(x.row) && x.row.some(y => y.out === "SolScheme");
+  const walk = x => Array.isArray(x) ? x.flatMap(y => nlRow(y || {}) ? [crackRow, walk(y)] : y && y.chk === "MatTimeDep" ? [] : [walk(y)]) : x && typeof x === "object" ? (x.g === "P-Delta/Nonlinear Stiffness" ? init : x.txt === "Advanced Load Data Does Exist" ? {...x, txt: "Advanced Load Data Does NOT Exist"}
+    : x.out === "SolScheme" ? {out: null, nofield: true, l: x.l, v: "Default - Iterative Only"}
+    : x.sel === "SolScheme" ? {...x, o: ["Iterative Only"], grey: true}
+    : x.sel === "ModalCase" ? {...x, pre: [""], o: [], grey: true}
+    : x.sel === "NonlinCase" ? {...x, pre: [""]}
     : x.items || x.row ? {...x, ...(x.items ? {items: walk(x.items)} : {}), ...(Array.isArray(x.row) ? {row: walk(x.row)} : {})} : x) : x;
-  const out = Array.isArray(spec.cols) ? {...spec, cols: walk(spec.cols)} : spec;
+  const out = Array.isArray(spec.cols) ? {...spec, cols: walk(spec.cols), ...(spec.type === "Nonlinear Staged Construction" ? {width: 780} : {})} : spec;
   safeCaseSpecs.set(spec, out); return out;
 }
 function etabsCaseBody(spec, st, ctx, sub) {
@@ -31701,7 +31787,7 @@ function etabsCaseBody(spec, st, ctx, sub) {
   const group = g => {
     if (!g.g && g.g !== "") return one(g, false);
     const at = items.length; items.push({_wrap: true, on: g.on, show: g.show, grey: g.grey});
-    if (g.pgrid) return `<fieldset data-ci="${at}" style="margin:0 0 8px"><legend>${esc(g.g)}</legend><table class="list" style="width:100%"><tbody>${g.items.map(it => { const w = items.length; items.push({_wrap: true, on: it.on, show: it.show}); return `<tr data-ci="${w}" title="${esc(it.d || "")}"><td style="width:62%">${esc(it.l)}</td><td>${ctl(it)}</td></tr>`; }).join("")}</tbody></table><p class="kv" id="ecHelp" style="min-height:2.4em;margin:6px 0 0"></p></fieldset>`;
+    if (g.pgrid) return `<fieldset data-ci="${at}" style="margin:0 0 8px"><legend>${esc(g.g)}</legend><table class="list" style="width:100%"><tbody>${g.items.map(it => { const w = items.length; items.push({_wrap: true, on: it.on, show: it.show, grey: it.grey}); return `<tr data-ci="${w}" title="${esc(it.d || "")}"><td style="width:62%">${esc(it.l)}</td><td>${ctl(it)}</td></tr>`; }).join("")}</tbody></table><p class="kv" id="ecHelp" style="min-height:2.4em;margin:6px 0 0"></p></fieldset>`;
     return `<fieldset data-ci="${at}" style="margin:0 0 8px">${g.g ? `<legend>${esc(g.g)}</legend>` : ""}<div style="display:grid;gap:5px">${g.items.map(it => one(it, false)).join("")}</div></fieldset>`;
   };
   const html = `<div style="display:flex;gap:12px;align-items:flex-start">${spec.cols.map(c => `<div style="flex:1;min-width:0">${c.map(group).join("")}</div>`).join("")}</div>`;
@@ -31886,6 +31972,7 @@ async function hmEtabsCase(c, form, after, copy) {
     const spec = etabsCaseForms.forms[st.form], b = etabsCaseBody(spec, st, ctx, false);
     const at = d ? {left: d.style.left, top: d.style.top} : null; if (d) d.close();
     d = dialog(spec.title, b.html, [["OK", d => { save(d); return false; }, true], ["Cancel"]], {width: spec.width || 700});
+    if (program === "safe" && safeCaseSpec(spec).width) d.style.width = safeCaseSpec(spec).width + "px";
     if (at) { d.style.left = at.left; d.style.top = at.top; }
     b.bind(d, {type: t => { const f = (etabsCaseForms.typeForm || {})[t] || t; switchTo(f); }, form: switchTo, button: it => button(it)}); b.sync(d);
   };
@@ -31904,6 +31991,7 @@ async function hmEtabsCase(c, form, after, copy) {
   const save = async d => {
     formError(d, "");
     const nm = (st.name || "").trim(); if (!nm) return formError(d, "Give the load case a name.");
+    if (program === "safe" && st.v._FloorCrack && st.v._FloorCrack !== "No Cracked Analysis") return formError(d, `Floor Cracking Analysis "${st.v._FloorCrack}" is not saved yet: no SAFE 20.1 save shows where SAFE keeps it.`);
     const args = etabsCaseModelArgs(st, nm, was);
     if (args) { const j = await hmRun("define_load_case", args, true); if (!j.ok) return formError(d, j.error); }
     else if (was && was !== nm) await hmRun("define_table_rows", {table: etabsCaseForms.forms[st.form].table, name: was, rows: []}, true);
@@ -37743,7 +37831,7 @@ async function draw3dClick(p, x, y, dbl) {
 const edx = {curves: [], refPts: [], refPlanes: [], dims: [], devs: [], umesh: [], devName: "", stack: null, stackShapes: null, linkProps: null};
 // What the Properties of Object box keeps for these draw commands, in the model's length unit.
 const edxS = {linkProp: "", linkOff: 0, dimOff: 0, gridOff: 0, wo: {W: 0, H: 0, B: 0, L: 0}, woLock: {W: false, H: false, B: false, L: false}, rpX: 0, rpY: 0, rpZ: 0, rplZ: 0, qaProp: "", qaAng: 0, qaX: 0, qaY: 0, qaTrim: true, stackAng: 0, stackTop: "", stackBot: ""};
-const edxKinds = ["link", "dim", "grid", "wopen", "refpt", "refpl", "devel", "stack", "qarea"];
+const edxKinds = ["link", "dim", "grid", "wopen", "refpt", "refpl", "devel", "stack", "qarea", "stendon", "srebar", "sstrip"];
 const edxCurveTypes = ["Straight Line", "Circular Curve", "Multilinear Curve", "Spline Curve", "Bezier Curve"];
 // Draw Beam's Line Drawing Type as ETABS 23.2 lists it (pc-captures/etabs-objects/misc, 2026-12-04), and the curve each makes.
 const edxLineTypes = ["Arc (3 Points)", "Arc (Center & 2 Points)", "Bezier", "Multilinear", "Spline", "Straight Line"];
@@ -37852,6 +37940,8 @@ function edxHint(p) {
   if (k === "refpt") return "Click a point in a plan view: a reference point goes there (with the Plan Offsets of Properties of Object).";
   if (k === "refpl") return "Click a story level in a plan or an elevation view: a reference plane goes at its height plus the Vertical Offset Z.";
   if (k === "devel") return `Click the points of developed elevation ${edx.devName} in order in a plan view; Enter, a right click or a double click ends it.`;
+  if (k === "stendon" || k === "sstrip") return `Click the points of the ${k === "stendon" ? "tendon" : "design strip"} in order in a plan view ${where}; Enter, a right click or a double click ends it.`;
+  if (k === "srebar") return hm.chain.length ? "Click the slab rebar's end point." : `Click the slab rebar's start point in a plan view ${where}, then its end point.`;
   if (k === "stack") return `Click the point the wall stack stands on (its local origin) ${where || "at a story level"}.`;
   if (k === "qarea") { const DL = etDU("secLen"); return `Click a point: a rectangular floor ${num(DL.show(edxS.qaX))} × ${num(DL.show(edxS.qaY))} ${DL.label} is drawn round it ${where}.`; }
   return "";
@@ -37866,7 +37956,7 @@ function edxPoint(p, x, y) {
 }
 async function edxClick(p, x, y, dbl) {
   const k = drawKind();
-  if (dbl) return k === "devel" ? edxEnter(p) : undefined;
+  if (dbl) return k === "devel" || k === "stendon" || k === "sstrip" ? edxEnter(p) : undefined;
   const s = edxPoint(p, x, y);
   if (!s) return hmSay(p.mode === "plan" || elevDraws(p) || p.mode === "3d" ? "Click a grid crossing, a joint or a point on a grid line." : edxHint(p), true);
   const st = p.mode === "plan" ? drawStories(p) : s.story ? [s.story] : [], q = s.q;
@@ -37899,6 +37989,7 @@ async function edxClick(p, x, y, dbl) {
     return hmRun("add_links", flat ? {links: [[a[0] + nx, a[1] + ny, q[0] + nx, q[1] + ny]], stories: st, property: prop} : {links: [[a[0] + nx, a[1] + ny, a[2], q[0] + nx, q[1] + ny, q[2]]], property: prop});
   }
   if (p.mode !== "plan" && k !== "refpl" && k !== "stack") return hmSay(edxHint(p) + " (in a plan view)", true);
+  if (safeDrawKinds.includes(k)) return safeDrawClick(p, q, st);
   if (k === "dim") {
     if (hm.chain.length < 2) { hm.chain.push(q); draw(); $("hint").textContent = edxHint(p); return; }
     const [a, b] = hm.chain; hm.chain = []; $("hint").textContent = edxHint(p);
@@ -37962,6 +38053,7 @@ function edxEnter(p) {
     return true;
   }
   if ((k === "beam" || k === "wall") && edxCurving() && hm.chain.length >= 2) { edxCurveDone(p); return true; }
+  if (k === "stendon" || k === "sstrip") { safeDrawDone(p); return true; }
   return false;
 }
 // The Line Drawing Type of Draw Beam/Column/Brace and Draw Walls (Properties of Object): a curve is drawn by its points,
@@ -38001,6 +38093,7 @@ async function edxLinkProp() {
 // opening sizes and X/Y Dimension are in ETABS's section length display unit (in for a U.S. model, as pictured), kept in
 // edxS in the model's units: row() shows a length, rowA() an angle as it is.
 async function edxBox(box) {
+  if (safeDrawKinds.includes(drawKind())) return safeDrawBox(box);
   const k = drawKind(), DL = etDU("secLen"), U = esc(DL.label), rowA = (l, id, v) => `<span>${l}</span><input id="${id}" value="${esc(String(v))}">`, row = (l, id, v) => rowA(l, id, DL.show(v)), ro = (l, v) => `<span>${l}</span><b style="font-weight:400">${esc(v)}</b>`;
   // No Stories row: as pictured (Draw Links, Quick Draw Area Around Point), the story choice is the status bar's.
   const grid = ro("Grid System", (hm.defs && hm.defs.grid_system) || "G1");
@@ -38046,6 +38139,85 @@ function edxStackLines(w, at, ang) {
   const t = ang * Math.PI / 180, co = Math.cos(t), si = Math.sin(t), k = perM();
   const put = (u, v) => { if (w.m3) u = -u; if (w.m2) v = -v; u *= k; v *= k; return [at[0] + u * co - v * si, at[1] + u * si + v * co, at[2] ?? 0]; };
   return (w.walls || []).map(r => [put(r[0], r[1]), put(r[2], r[3])]);
+}
+// SAFE 20.1's Draw Tendons, Draw Slab Rebar and Draw Design Strips: clicks in a plan view, with the docked Properties of
+// Object box row for row as pictured (Draw/Draw Tendons - Properties of Object, Draw Slab Rebar - ..., Draw Design
+// Strips - ...). A tendon and a strip run through their points (Enter, a right click or a double click ends them), a slab
+// rebar from its start to its end. They go in by draw_tendon, draw_slab_rebar and define_strip. The pictured defaults
+// are a U.S. model's (24 in rebar widths, -2 in offset, 72 in strip widths); a metric model gets the same lengths in its
+// units. The Strip Design Type list and the slab rebar's Maximum Spacing row are not pictured (Column Strip and Total
+// Number Bars are). What the tools have no field for is refused by name: Tendon Layer B, a strip whose end widths differ
+// from its start widths. "End With Left" is SAFE's own spelling.
+const safeDrawKinds = ["stendon", "srebar", "sstrip"];
+const safeDrawS = {tProp: "", tLayer: "A", tOffX: 0, tOffY: 0, rLayer: "A", rSize: "", rMat: "", rWL: null, rWR: null, rOff: null, rSpec: "Total Number Bars", rBars: 4, rSpace: null,
+  sLayer: "A", sType: "Column Strip", sWL: null, sWR: null, sEWL: null, sEWR: null};
+let safeDrawXd = null;
+async function safeDrawDefs() {
+  if (!safeDrawXd) { const j = await hmRun("extra_definitions", {}, true); safeDrawXd = (j && j.ok && j.result) || {tendon_sections: [], bar_sizes: [], rebar_materials: [], tendons: [], strips: []}; }
+  const S = safeDrawS, inch = 0.0254 * perM(), tl = (safeDrawXd.tendon_sections || []).map(t => t.name), bars = safeDrawXd.bar_sizes || [], mats = safeDrawXd.rebar_materials || [];
+  if (!tl.includes(S.tProp)) S.tProp = tl[0] || "";
+  if (!bars.includes(S.rSize)) S.rSize = bars.includes("#5") ? "#5" : bars[0] || "";
+  if (!mats.includes(S.rMat)) S.rMat = mats[0] || "";
+  if (S.rWL == null) { S.rWL = S.rWR = 24 * inch; S.rOff = -2 * inch; S.rSpace = 12 * inch; }
+  if (S.sWL == null) S.sWL = S.sWR = S.sEWL = S.sEWR = 72 * inch;
+  return safeDrawXd;
+}
+async function safeDrawBox(box) {
+  const k = drawKind(), DL = etDU("secLen"), U = esc(DL.label), S = safeDrawS, xd = await safeDrawDefs();
+  const ro = (l, v) => `<span>${l}</span><input class="grey" readonly value="${esc(v)}">`, sel = (l, id, list, v) => `<span>${l}</span><select id="${id}">${list.length ? opts(list, v) : `<option value="">(define one first)</option>`}</select>`;
+  const len = (l, id, v) => `<span>${l}, ${U}</span><input id="${id}" type="number" step="any" value="${esc(String(+(+DL.show(v)).toPrecision(6)))}">`;
+  const rows = k === "stendon" ? ro("Type of Object", "Tendon") + sel("Property", "sdP", (xd.tendon_sections || []).map(t => t.name), S.tProp) + sel("Tendon Layer", "sdTL", ["A", "B"], S.tLayer)
+      + len("Plan Offset X", "sdOX", S.tOffX) + len("Plan Offset Y", "sdOY", S.tOffY) + sel("Line Drawing Type", "sdLT", ["Straight Line"], "Straight Line")
+    : k === "srebar" ? ro("Type of Object", "Slab Rebar") + sel("Slab Rebar Layer", "sdRL", ["A", "B"], S.rLayer) + sel("Rebar Size", "sdRS", xd.bar_sizes || [], S.rSize) + sel("Rebar Material", "sdRM", xd.rebar_materials || [], S.rMat)
+      + len("Width Left", "sdWL", S.rWL) + len("Width Right", "sdWR", S.rWR) + len("Vert. Offset from Datum", "sdVO", S.rOff) + sel("Specification Type", "sdST", ["Total Number Bars", "Maximum Spacing"], S.rSpec)
+      + (S.rSpec === "Total Number Bars" ? `<span>Total Number Bars</span><input id="sdNB" type="number" min="1" step="1" value="${S.rBars}">` : len("Maximum Spacing", "sdMS", S.rSpace))
+    : ro("Type of Object", "Strip") + sel("Strip Layer", "sdSL", ["A", "B"], S.sLayer) + sel("Strip Design Type", "sdDT", ["Column Strip", "Middle Strip", "No Design"], S.sType)
+      + len("Start Width Left", "sdSWL", S.sWL) + len("Start Width Right", "sdSWR", S.sWR) + len("End With Left", "sdEWL", S.sEWL) + len("End Width Right", "sdEWR", S.sEWR);
+  box.hidden = false; $("similar").value = hm.similar;
+  box.innerHTML = `<div class="dt"><b>Properties of Object</b><button class="x" title="Close">&#10005;</button></div><div class="g2" style="padding:6px 8px">${rows}</div>`;
+  if (k === "srebar") box.querySelector("input.grey").style.color = "#888"; // SAFE greys Slab Rebar's Type of Object
+  const on = (id, f, num) => { const e = q(box, "#" + id); if (e) e.onchange = () => { const v = num ? parseFloat(e.value) : e.value; if (num && !isFinite(v)) return; f(num === "len" ? DL.back(v) : v); e.blur(); $("hint").textContent = hintText(); }; };
+  on("sdP", v => S.tProp = v); on("sdTL", v => S.tLayer = v); on("sdOX", v => S.tOffX = v, "len"); on("sdOY", v => S.tOffY = v, "len");
+  on("sdRL", v => S.rLayer = v); on("sdRS", v => S.rSize = v); on("sdRM", v => S.rMat = v); on("sdWL", v => S.rWL = v, "len"); on("sdWR", v => S.rWR = v, "len"); on("sdVO", v => S.rOff = v, "len");
+  on("sdST", v => { S.rSpec = v; safeDrawBox(box); }); on("sdNB", v => S.rBars = Math.max(1, Math.round(v)), true); on("sdMS", v => S.rSpace = v, "len");
+  on("sdSL", v => S.sLayer = v); on("sdDT", v => S.sType = v); on("sdSWL", v => S.sWL = v, "len"); on("sdSWR", v => S.sWR = v, "len"); on("sdEWL", v => S.sEWL = v, "len"); on("sdEWR", v => S.sEWR = v, "len");
+  pobjWire(box);
+}
+const safeNextName = (used, pre) => { const u = new Set(used); let n = 1; while (u.has(pre + n)) n++; return pre + n; };
+async function safeDrawClick(p, q, st) {
+  const k = drawKind(), last = hm.chain[hm.chain.length - 1];
+  if (k === "srebar") {
+    if (!hm.chain.length) { hm.chain = [q]; draw(); $("hint").textContent = edxHint(p); return; }
+    const a = hm.chain[0], S = safeDrawS; hm.chain = []; draw(); $("hint").textContent = edxHint(p);
+    if (Math.hypot(a[0] - q[0], a[1] - q[1]) < 1e-9) return hmSay("Click an end point away from the start point.", true);
+    const xd = await safeDrawDefs(); if (!S.rSize || !S.rMat) return hmSay("Define a rebar size and a rebar material first (Define menu).", true);
+    // SAFE's Vert. Offset from Datum is negative below the slab top (-2 in, as pictured); draw_slab_rebar takes the depth.
+    const args = {name: safeNextName((xd.slab_rebar || []).map(x => x.name || x), "SR"), story: st[0], from: [+a[0].toPrecision(12), +a[1].toPrecision(12)], to: [+q[0].toPrecision(12), +q[1].toPrecision(12)],
+      width_left: S.rWL, width_right: S.rWR, vertical_offset: +(-S.rOff).toPrecision(12), layer: S.rLayer, bar_size: S.rSize, material: S.rMat};
+    if (S.rSpec === "Total Number Bars") args.total_bars = S.rBars; else args.max_spacing = S.rSpace;
+    const j = await hmRun("draw_slab_rebar", args); if (j.ok) safeDrawXd = null; return;
+  }
+  if (!last || Math.hypot(last[0] - q[0], last[1] - q[1]) > 1e-6) hm.chain.push(q);
+  draw(); $("hint").textContent = edxHint(p);
+}
+async function safeDrawDone(p) {
+  const k = drawKind(), S = safeDrawS, pts = hm.chain.map(c => [+c[0].toPrecision(12), +c[1].toPrecision(12)]), st = drawStories(p);
+  hm.chain = []; draw();
+  if (pts.length < 2) return hmSay(`A ${k === "stendon" ? "tendon" : "design strip"} runs through two points at least.`, true);
+  const xd = await safeDrawDefs();
+  if (k === "stendon") {
+    if (S.tLayer !== "A") return hmSay("Tendon Layer B is not written: no SAFE 20.1 save shows where SAFE keeps a tendon's layer yet, so nothing was drawn.", true);
+    if (!S.tProp) return hmSay("Define a tendon section first (Define > Section Properties > Tendon Sections).", true);
+    // The clicks give the tendon's plan; its vertical profile, jacking and losses are SAFE's Tendon Data, which opens
+    // with the plan filled in (SAFE's own default profile is not pictured or saved, so the Engine does not make one up).
+    safeDrawXd = null;
+    return hmExtras("tendons", {seed: {name: safeNextName((xd.tendons || []).map(t => t.name), "T"), story: st[0], section: S.tProp, strands: 1, points: pts.map(c => [c[0] + S.tOffX, c[1] + S.tOffY]),
+      spans: [{length: 0, depth_left: 0, depth_low: 0, depth_right: 0, a: 0.1, b: 0.1, c: 0.5}]}, after: () => {}});
+  }
+  if (Math.abs(S.sEWL - S.sWL) > 1e-9 || Math.abs(S.sEWR - S.sWR) > 1e-9) return hmSay("A strip whose end widths differ from its start widths is not written yet (the Engine keeps one width each side), so nothing was drawn.", true);
+  const type = {"Column Strip": "Column", "Middle Strip": "Middle", "No Design": "No Design"}[S.sType];
+  const j = await hmRun("define_strip", {name: safeNextName((xd.strips || []).map(x => x.name), "Strip"), story: st[0], layer: S.sLayer, points: pts, width_left: S.sWL, width_right: S.sWR, design_type: type});
+  if (j.ok) safeDrawXd = null;
 }
 // Properties of Object's Top Story and Bottom Story (ETABS 23.2: the whole building when the stack is placed).
 function edxStackStories() {
