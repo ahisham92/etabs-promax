@@ -1203,6 +1203,7 @@ foreach (var (name, body) in StructureTests.All()) Test(name, body);
 foreach (var (name, body) in ExtrasTests.All()) Test(name, body);
 foreach (var (name, body) in SapSourceTests.All()) Test(name, body);
 foreach (var (name, body) in Sap24CodeTests.All()) Test(name, body);
+foreach (var (name, body) in Sap24OlderFormTests.All()) Test(name, body);
 foreach (var (name, body) in Sap24AreaWordsTests.All()) Test(name, body);
 foreach (var (name, body) in Sap24ReadBackTests.All()) Test(name, body);
 foreach (var (name, body) in EditTests.All()) Test(name, body);
