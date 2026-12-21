@@ -74,6 +74,7 @@ public sealed partial class EdbEdits
     {
         if (p.Check is not (0 or 1)) throw Refused($"the punching check {p.Check} of joint {joint}; ETABS 23.2's saves show Program Determined and No");
         if (p.Location is < 0 or > 9 || p.Reinforcement is < 0 or > 2 || p.Pattern is not (0 or 1)) throw Refused($"the punching overwrite of joint {joint} (location {p.Location}, reinforcement {p.Reinforcement}, pattern {p.Pattern})");
+        if (IsSafe20) { SetSafe20Punching(joint, p); return; }
         var (record, results, result, perimeter, openings) = PunchingOf(List(ObjectsSection, JointList, "joints"), joint);
         var etabs20 = result.Format == 1;
         if (etabs20 && Punching20Refusal(p) is { } why) throw Refused($"the punching overwrite of joint {joint}: {why}");
@@ -112,4 +113,23 @@ public sealed partial class EdbEdits
         }
         Changed();
     }
+
+    /// <summary>SAFE 20.1's punching overwrite: the check in joint field 49 and the location in field 197 of PunchResult@1,
+    /// its first result (Ehab's punching-ow.FDB: Interior 1 on joint 1, issue 784, 2026-12-17). SAFE 20.1's result keeps no
+    /// perimeter or reinforcement record, so a user perimeter or reinforcement is refused by name.</summary>
+    void SetSafe20Punching(string joint, Punching p)
+    {
+        if (p.Perimeter is not null || p.Reinforcement != 0)
+            throw Refused($"a user perimeter or reinforcement in the punching overwrite of joint {joint}; SAFE 20.1's saves show only its location");
+        var record = Find(List(ObjectsSection, JointList, "joints"), JName, joint, "joint", "Joint", 8);
+        var f = record.Items!;
+        if (f.Count <= 51 || f[JPunchCheck].Kind != Kind.Byte || f[JPunch] is not { Class: "PunchResults", Format: 2 } results
+            || results.Items![PunchOverwrites] is not { Class: "PunchResult", Format: 1, Items.Count: > Safe20PunchLocation } result)
+            throw Refused($"the punching overwrite of joint {joint}, whose punching record is not SAFE 20.1's PunchResult@1");
+        f[JPunchCheck].Number = p.Check;
+        result.Items[Safe20PunchLocation].Number = p.Location;
+        Changed();
+    }
+
+    const int Safe20PunchLocation = 197;
 }
