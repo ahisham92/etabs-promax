@@ -16,6 +16,8 @@ html,body{height:100%;margin:0}
 body{background:var(--chrome);color:var(--ink);font:12px/1.35 "Segoe UI",Tahoma,system-ui,sans-serif;display:flex;flex-direction:column;overflow:hidden;-webkit-font-smoothing:antialiased}
 button,select,input,textarea{font:inherit;color:var(--ink);background:var(--field);border:1px solid var(--line);border-radius:2px;padding:2px 6px}
 select{padding:1px 3px;height:22px}
+/* A list box (size or multiple) is as tall as its rows, as the programs' own lists are: the one-line height above is for drop-downs only. */
+select[multiple],select[size]:not([size="1"]){height:auto}
 input[type=text],input[type=number],input:not([type]){height:22px}
 button{cursor:pointer;background:var(--chrome2)}
 button:hover:not(:disabled){background:var(--hot);border-color:var(--hotline)}
@@ -4134,6 +4136,7 @@ const viewerMenus = () => {
     Display: (() => {
       const has = re => Object.values(P ? P.tables : {}).some(t => t.rows && t.rows.length && re.test(norm(t.name))), plots = P ? Object.values(P.tables).some(t => t.rows && t.rows.length > 1) : false;
       if (program === "etabs") return etaDisplayMenu(has);
+      if (program === "safe" && window.cpmLive) return safeDisplayMenu(has);
       if (program === "sap2000" && window.cpmLive) return sapDisplayMenu(has);
       return [["Undeformed Shape", "r:model", "F4"], [program === "sap2000" ? "Show Load Assigns" : "Load Assigns", ["joint", "frame", "shell"].map(k => [loadWord(k) + "...", "loads:" + k, "", !loadTables(k).length])], 0, ["Deformed Shape...", "dlg:deformed", "F6", !disp.size], only(["etabs", "sap2000"], ["Mode Shapes...", "dlg:modes", "", !P || !modeCases().length]), ["Animate Deformed Shape", "anim", "", res.mode !== "deformed"], 0,
         ["Force/Stress Diagrams", [["Support/Spring Reactions...", "dlg:reactions", "", !reacts.size], ["Frame Forces and Moments...", "dlg:forces", "F8", !forces.size], ["Shell Forces/Stresses...", "dlg:shells", "", !shellRes.size],
@@ -4851,7 +4854,9 @@ function etrAllTables() { if (!tables || !Object.keys(tables).length) fillTables
 // only the tables the model uses, Selection Only and Show Unformatted, Save/Show/Delete Named Set (greyed), and
 // "Table Formats File..." with "Current Table Formats File: Program Default".
 function etrChooseTables(ed) {
-  const PK = ed ? eteIdbPicked : etrPicked, sapT = !ed && program === "sap2000";
+  // SAFE 20.1 (picture Display/Choose Tables for Display): only the tables the model uses, no "Show if Used in Model",
+  // and each top branch with its count, "(0 of 53 tables selected)".
+  const PK = ed ? eteIdbPicked : etrPicked, sapT = !ed && program === "sap2000", safeT = !ed && program === "safe";
   const all = ed ? Object.fromEntries(ed.names.map(n => [n, {name: n, rows: new Array(ed.counts.get(n) || 0)}])) : etrAllTables(), names = Object.keys(all).sort();
   const pats = (P.model.load_patterns || []).map(p => typeof p === "string" ? p : p.name).filter(Boolean);
   const cases = [...new Set(Object.values(P.tables).flatMap(t => tableCases(t).map(c => casePart(c).base)))].sort();
@@ -4861,7 +4866,7 @@ function etrChooseTables(ed) {
     <div class="etrCTb"><div class="etrTree" id="ctT"></div>
       <div class="etrCTr"><fieldset><legend>Load Patterns (Model Def.)</legend><button id="ctP">Select Load Patterns...</button><div id="ctPn"></div></fieldset>
         ${hasRes ? `<fieldset><legend>Load Cases (Results)</legend><button id="ctC">Select Load Cases...</button><div id="ctCn"></div></fieldset>` : ""}
-        <fieldset><legend>Options</legend><label><input type="checkbox" id="ctSel" ${sel.size || selJ.size ? "" : "disabled"}>Selection Only</label>${ed ? `<label><input type="checkbox" id="ctAll" disabled>Show All Fields</label><label><input type="checkbox" id="ctExp">Expose All Input Tables</label>` : `${sapT ? `<input type="checkbox" id="ctUsed" checked hidden>` : `<label><input type="checkbox" id="ctUsed">Show if Used in Model</label>`}<label><input type="checkbox" id="ctUnf">Show Unformatted</label>`}</fieldset>
+        <fieldset><legend>Options</legend><label><input type="checkbox" id="ctSel" ${sel.size || selJ.size ? "" : "disabled"}>Selection Only</label>${ed ? `<label><input type="checkbox" id="ctAll" disabled>Show All Fields</label><label><input type="checkbox" id="ctExp">Expose All Input Tables</label>` : `${sapT || safeT ? `<input type="checkbox" id="ctUsed" checked hidden>` : `<label><input type="checkbox" id="ctUsed">Show if Used in Model</label>`}<label><input type="checkbox" id="ctUnf">Show Unformatted</label>`}</fieldset>
         <fieldset><legend>Named Sets</legend>${sapT ? `<button disabled>Save Named Set...</button>` : ""}<button id="ctNS" ${ed ? "" : "disabled"}>Show Named Set...</button>${sapT ? `<button disabled>Delete Named Set...</button>` : ""}</fieldset>
         <span></span><div class="etrOkC"><button id="ctOK" class="primary" disabled>OK</button><button id="ctCa">Cancel</button></div></div></div>
     ${ed ? `<div class="etrCTf"><span>Click the OK button to interactively edit the selected tables</span></div>` : sapT ? `<div class="etrCTf"><button id="ctFF">Table Formats File...</button><span id="ctFn">Current Table Formats File:  ${esc(etrFormatFile ? etrFormatFile.name : "Program Default")}</span></div>` : `<div class="etrCTf"><button id="ctFF">Table Format File...</button><span id="ctFn">Current Table Format File:  ${esc(etrFormatFile ? etrFormatFile.name : "None - Program Default")}</span></div>`}</div>`, [], {width: 760});
@@ -4882,7 +4887,8 @@ function etrChooseTables(ed) {
     T.innerHTML = etrTopOrder.filter(a => top.has(a)).map(a => { const A = top.get(a);
       // ETABS opens with the second level closed and draws each table as a black "Table:  <name>" line (Display/Show
       // Tables 1, 2; Display/Tables/Choose Tables - Frame Item Assignments hinge rows.jpg; Ahmed 2026-12-15).
-      return `${det(a, true)}<summary>${box(a, leaves(A))}${a}</summary>${[...A.entries()].map(([b, B]) => `${det(a + "/" + b, false)}<summary>${box(a + "/" + b, leaves(B))}${esc(sapT && b === "Options and Preferences Data" ? "Options/Preferences Data" : b)}</summary>${[...B.entries()].map(([c, list]) =>
+      const n = leaves(A), count = safeT ? `&nbsp; (${n.filter(k => PK.has(k)).length} of ${n.length} tables selected)` : "";
+      return `${det(a, true)}<summary>${box(a, n)}${a}${count}</summary>${[...A.entries()].map(([b, B]) => `${det(a + "/" + b, false)}<summary>${box(a + "/" + b, leaves(B))}${esc(sapT && b === "Options and Preferences Data" ? "Options/Preferences Data" : b)}</summary>${[...B.entries()].map(([c, list]) =>
         `${det(a + "/" + b + "/" + c, false)}<summary class="blue">${box(a + "/" + b + "/" + c, list)}${esc(c)}</summary>${list.map(n => `<div class="leaf"><input type="checkbox" data-t="${esc(n)}" ${PK.has(n) ? "checked" : ""}><span data-tn="${esc(n)}">Table:&nbsp; ${esc(n)}</span></div>`).join("")}</details>`).join("")}</details>`).join("")}</details>`; }).join("");
     T.scrollTop = scroll;
     q(d, "#ctT").querySelectorAll("[data-part='1']").forEach(x => x.indeterminate = true);
@@ -7279,6 +7285,7 @@ function modelerMenus(m) {
   if (etnOn()) m.Detailing = etqDetailingMenu();
   if (etnOn()) m.Select = etsSelectMenu();
   if (program === "sap2000") m.Select = sapSelectMenu();
+  if (program === "safe") m.Select = etsSelectMenu();
   if (etnOn()) m.View = etvViewMenu();
   if (program === "sap2000") m.View = sapViewMenu();
   if (etnOn()) m.Edit = eteEditMenu();
@@ -7314,7 +7321,7 @@ function modelerMenus(m) {
   // (Ctrl+Alt+E, etnCommands), as ETABS has no Engine Extras menu (Ahmed 2026-12-15).
   if (etnOn()) { const seen = (m.Design || []).filter(x => x && x[1] !== "eng:design"); m.Design = [...etgDesignMenu(), ...etnStash("Design", seen)];
     m.Tools = etgToolsMenu((m.Tools || []).filter(Boolean)); }
-  else if (fm.designs.length) m.Design = [...fm.designs.map(d => [d.name, [["View/Revise Preferences...", "m:pref:" + d.design], ...(d.design === "shear_wall" ? (d.overwrites || []).map(t => [/Spandrel/.test(t) ? "View/Revise Spandrel Overwrites..." : "View/Revise Pier Overwrites...", "m:dt:" + t]) : (d.overwrites || []).length ? [["View/Revise Overwrites...", "m:over:" + d.design, "", !hmSelected(d.design === "slab" ? "a" : "f").length]] : []), ...(window.cpmLive ? [["Start Design/Check...", "eng:design"]] : [])]]), 0, ...(m.Design || [])];
+  else if (fm.designs.length) m.Design = [...fm.designs.map(d => [d.name, [["View/Revise Preferences...", "m:pref:" + d.design], ...(d.design === "shear_wall" ? (d.overwrites || []).map(t => [/Spandrel/.test(t) ? "View/Revise Spandrel Overwrites..." : "View/Revise Pier Overwrites...", "m:dt:" + t]) : (d.overwrites || []).length ? [["View/Revise Overwrites...", "m:over:" + d.design, "", !hmSelected(d.design === "slab" ? "a" : "f").length]] : []), ...(program === "safe" && d.design === "slab" ? [["Select Design Combinations...", "m:safeCombos"]] : []), ...(window.cpmLive ? [["Start Design/Check...", "eng:design"]] : [])]]), 0, ...(m.Design || [])];
   return m;
 }
 // ---- ETABS 23.2's Design menu and its preference forms (pictures in field/reference-forms/etabs/Design) ----
@@ -7443,6 +7450,28 @@ const etgSpecs = {
     ["Wall Ductility Type", "DuctType", "", "Special Reinforced"], ["System Cd", "Cd", "", 5.5], ["Phi (Bending-Tension)", "PhiTen", "", 0.9], ["Phi (Shear)", "PhiShear", "", 0.8], ["Pmax Factor", "PMax", "", 0.8], ["Number of Curves", "NumCurves", "", 24],
     ["Number of Points", "NumPoints", "", 11], ["Edge Design PT-Max", "PTMax", "", 0.06], ["Edge Design PC-Max", "PCMax", "", 0.04], ["Section Design IP-Max", "IPMax", "", 0.04], ["Section Design IP-Min", "IPMin", "", 0.0025], ["Utilization Factor Limit", "DCLimit", "", 0.95]]},
 };
+// SAFE 20.1's Concrete Design Preferences for ACI 318-19 (pictures Design/Concrete Design Preferences for ACI 318-19
+// 1-6, Ehab's PC 2026-12-15): four tabs, grey heading rows, Item and Value only. The fields are SAFE's table "Concrete
+// Slab Design Preferences - ACI 318-19"; the rows its table has no field for are kept with the model ("~"). The P/T
+// allowable stresses are greyed until User Defined Allowable PT Stresses? is Yes, as pictured.
+const etgHead = label => [label, "", "", null, null, {head: true}];
+const etgPtOff = {off: v => v.UserStress !== "Yes"};
+etgSpecs["slab|ACI 318-19"] = {tabs: [
+  ["Factors", [etgHead("Resistance Factors:"), ["Phi Tension Controlled", "PhiTen", "", 0.9], ["Phi Compression Controlled", "PhiComp", "", 0.65], ["Phi Shear", "PhiShear", "", 0.75],
+    ["Increase Flexural Rebar For Enhanced Concrete Shear Capacity?", "~", "", "No", YN], ["Ignore Beneficial Pu In Slab Design?", "~", "", "Yes", YN]]],
+  ["Min. Cover for Slabs", [etgHead("Non-Prestressed Reinforcement"), ["Clear Cover Top", "CoverTop", "", 0.75, null, {u: "in"}], ["Clear Cover Bottom", "CoverBot", "", 0.75, null, {u: "in"}], ["Preferred Bar Size", "BarSize", "", "#6", "bars"],
+    ["Inner Slab Rebar Layer", "InnerLayer", "", "Layer B", ["Layer A", "Layer B"]], etgHead("Post Tensioning"), ["CGS of Tendon Top", "PTCGSTop", "", 1, null, {u: "in"}],
+    ["CGS of Tendon for Bottom of Exterior Bay", "PTCGSBotExt", "", 1.75, null, {u: "in"}], ["CGS of Tendon for Bottom of Interior Bay", "PTCGSBotInt", "", 1, null, {u: "in"}], etgHead("Minimum Reinforcement"),
+    ["Slab Type for Minimum Reinforcing", "SlabType", "", "Two Way", ["One Way", "Two Way"]]]],
+  ["Min. Cover for Beams", [etgHead("Non-Prestressed Reinforcement"), ["Beam Clear Cover Top", "~", "", 1.5, null, {u: "in", label: "Clear Cover Top"}], ["Beam Clear Cover Bottom", "~", "", 1.5, null, {u: "in", label: "Clear Cover Bottom"}],
+    ["Preferred Bar Size (Flexure)", "~", "", "#9", "bars"], ["Preferred Bar Size (Shear)", "~", "", "#4", "bars"], etgHead("Post Tensioning"), ["Beam CGS of Tendon Top", "~", "", 2, null, {u: "in", label: "CGS of Tendon Top"}], ["CGS of Tendon Bottom", "~", "", 2, null, {u: "in"}]]],
+  ["P/T Stress Check", [["User Defined Allowable PT Stresses?", "UserStress", "", "No", YN], etgHead("Initial Stresses (Transfer):"), ["Concrete Strength Ratio at Transfer f'ci / f'c", "InitConcRat", "", 0.8],
+    ["Top Fiber Tensile Stress / f'ci^(1/2)", "~", "", 3, null, etgPtOff], ["Bottom Fiber Tensile Stress / f'ci^(1/2)", "~", "", 3, null, etgPtOff], ["Extreme Fiber Compressive Stress / f'ci", "~", "", 0.6, null, etgPtOff], etgHead("Final Stresses:"),
+    ["Top Fiber Tensile Stress / f'c^(1/2)", "~", "", 6, null, etgPtOff], ["Bottom Fiber Tensile Stress / f'c^(1/2)", "~", "", 6, null, etgPtOff], ["Extreme Fiber Compressive Stress / f'c", "~", "", 0.6, null, etgPtOff], etgHead("Sustained Stresses:"),
+    ["Sustained Extreme Fiber Compressive Stress / f'c", "~", "", 0.45, null, {...etgPtOff, label: "Extreme Fiber Compressive Stress / f'c"}], ["Fraction of Live Load Considered", "LLFraction", "", 0.5]]]]};
+// SAFE 20.1's Design Code list starts ACI 318-19, 318-14, 318-11, 318-08, AS 3600-2018, AS 3600-09, BS 8110-97 (the
+// open list in picture 5); the rest follow from SAFE's own tables until the whole list is pictured.
+const etgSafeSlabCodes = ["ACI 318-19", "ACI 318-14", "ACI 318-11", "ACI 318-08", "AS 3600-2018", "AS 3600-09", "BS 8110-97"];
 // The Design Code lists, in ETABS 23.2's order (13, 22, 37, 42, 51, 62, 64, 67).
 const etgCodes = {
   steel: ["AISC 360-22", "AISC 360-16", "AISC 360-10", "AISC 360-05", "AISC LRFD 93", "AISC ASD 89", "AS 4100:2020", "AS 4100-1998", "BS 5950-2000", "CSA S16-24", "CSA S16-19", "CSA S16-14", "EN 1993-1-1:2022", "EN 1993-1-1:2005/A1:2014", "IS 800:2007", "Italian NTC 2018", "Italian NTC 2008", "KDS 14 31 00 : 2022", "KBC 2016", "KBC 2009", "NZS 3404:1997", "SP 16.13330.2017"],
@@ -7493,12 +7522,12 @@ async function etgPrefs(kind, code, tab) {
   if (!j.ok) return hmSay(j.error, true);
   const r = j.result, row = Object.fromEntries((r.items || []).map(x => [x.field, x.value])), e2k = r.e2k || {}, kept = r.kept || {};
   const defs = hm.defs || {}, rebars = (defs.materials || []).filter(m => /rebar/i.test(m.type || "")).map(m => m.name), stories = (defs.stories || []).map(s => s.name || s).filter(Boolean);
-  const tabs = etgItems(kind, code, r.items), wall = kind === "shear_wall", composite = kind === "composite";
+  const safeSlab = program === "safe" && kind === "slab", bars = safeSlab ? ((((await hmRun("definition_data", {}, true)) || {}).result || {}).rebar_sizes || []).map(b => String(b.name)) : [], tabs = etgItems(kind, code, r.items), wall = kind === "shear_wall", composite = kind === "composite" || safeSlab;
   const sameCode = etgNorm(code) === etgNorm(now);
   // The items with their values now (table, else the .e2k for the design's own code, else kept, else default).
   const all = [];
   tabs.forEach(([t, items], ti) => items.forEach(it => {
-    const [label, f, e, , ch] = it, choices = ch === "rebar" ? rebars : ch === "stories" ? stories : ch;
+    const [label, f, e, , ch] = it, choices = ch === "rebar" ? rebars : ch === "stories" ? stories : ch === "bars" ? [...new Set([String(etgDefault(it)), ...bars])] : ch;
     let v = f && f !== "~" && row[f] !== undefined && row[f] !== "" ? row[f] : e && sameCode && e2k[e] !== undefined ? etgFromE2k(e2k[e], choices) : kept[label] !== undefined ? kept[label] : null;
     const def = etgDefault(it);
     if (v === null) v = def === null ? "" : def;
@@ -7506,7 +7535,7 @@ async function etgPrefs(kind, code, tab) {
   }));
   const key = x => kind + "|" + code + "|" + x.label;
   const vals = () => { const o = {}; all.forEach(x => { if (x.f && x.f !== "~") o[x.f] = x.v; if (x.e) o[x.e] = x.v; }); return o; };
-  const unitLabel = x => x.more.u ? `${x.label}, ${etgUnit(x.more.u)}` : x.label;
+  const unitLabel = x => { const l = x.more.label || x.label; return x.more.u ? `${l}, ${etgUnit(x.more.u)}` : l; };
   let cur = 0, picked = new Set([0]), activeTab = wall ? Math.max(0, etgWallTabs.findIndex(t => t[1] && t[1].includes(code))) : 0;
   const wallCodes = t => etgWallTabs[t][1] || etgCodes.shear_wall;
   const css = `<style>.etgG{border-collapse:collapse;width:100%;font-size:12px;background:#fff}.etgG th{background:#f0f0f0;border:1px solid #a0a0a0;font-weight:normal;padding:3px}.etgG td{border:1px solid #a0a0a0;padding:0 4px;height:24px}
@@ -7518,32 +7547,37 @@ async function etgPrefs(kind, code, tab) {
   const color = x => etg.changed.has(key(x)) ? "r" : x.def !== null && etgSame(x.v, x.def) ? "b" : "k";
   const grid = () => {
     const t = composite ? activeTab : 0, list = shownIn(t), two = list.length + (composite ? 0 : 1) >= 10, num = i => two ? String(i).padStart(2, "0") : String(i);
+    // SAFE's grid has no number column, and grey heading rows (Resistance Factors:, Post Tensioning...).
+    if (safeSlab) return `<table class="etgG"><thead><tr><th>Item</th><th>Value</th></tr></thead><tbody>${list.map(x => { const n = all.indexOf(x), off = x.more.off && x.more.off(vals());
+      if (x.more.head) return `<tr class="off"><td class="l">${esc(x.label)}</td><td class="v"></td></tr>`;
+      return `<tr data-i="${n}" class="${off ? "off" : ""} ${picked.has(n) ? "sel" : ""}"><td class="l ${off ? "" : color(x)}">${esc(unitLabel(x))}</td><td class="v ${off ? "" : color(x)}">${x.choices && x.choices.length && !off ? `<select data-v="${n}">${opts(x.choices, x.v)}</select>` : `<input data-v="${n}" value="${esc(x.v)}" ${off ? "disabled" : ""}>`}</td></tr>`; }).join("")}</tbody></table>`;
     const codeRow = composite ? "" : `<tr data-i="code" class="${picked.has("code") ? "sel" : ""}"><td class="n">${cur === "code" ? "&#9654; " : ""}${num(1)}</td><td class="l">Design Code</td><td class="v b"><select id="etgCode">${opts(wall ? wallCodes(activeTab) : etgCodes[kind] || [], code)}</select></td></tr>`;
     return `<table class="etgG"><thead><tr><th></th><th>Item</th><th>Value</th></tr></thead><tbody>${codeRow}${list.map((x, i) => { const n = all.indexOf(x), off = x.more.off && x.more.off(vals());
       return `<tr data-i="${n}" class="${off ? "off" : ""} ${picked.has(n) ? "sel" : ""}"><td class="n">${cur === n ? "&#9654; " : ""}${num(i + (composite ? 1 : 2))}</td><td class="l">${esc(unitLabel(x))}</td><td class="v ${off ? "" : color(x)}">${x.choices && x.choices.length ? `<select data-v="${n}" ${off ? "disabled" : ""}>${opts(x.choices, x.v)}</select>` : `<input data-v="${n}" value="${esc(x.v)}" ${off ? "disabled" : ""}>`}</td></tr>`; }).join("")}</tbody></table>`;
   };
   const descOf = i => i === "code" ? etgDesc["Design Code"] : (all[i] && (all[i].more.d || etgDesc[all[i].label])) || (all[i] ? all[i].label : "");
-  const title = () => `${d.name} Preferences for ${wall ? (activeTab ? wallCodes(activeTab)[0] : code) : code}`;
+  const title = () => `${safeSlab ? "Concrete Design" : d.name} Preferences for ${wall ? (activeTab ? wallCodes(activeTab)[0] : code) : code}`;
+  const codeList = safeSlab ? [...etgSafeSlabCodes, ...(d.codes || []).map(c => etgDisplayCode(kind, c)).filter(c => !etgSafeSlabCodes.includes(c))] : etgCodes.composite;
   const tabBar = composite ? `<div class="etgTabs">${tabs.map((t, i) => `<button type="button" data-t="${i}" class="${i === activeTab ? "on" : ""}">${esc(t[0])}</button>`).join("")}</div>`
     : wall ? `<div class="etgTabs">${etgWallTabs.map((t, i) => `<button type="button" data-w="${i}" class="${i === activeTab ? "on" : ""}">${esc(t[0])}</button>`).join("")}</div>` : "";
   const scope = composite ? "Current Tab" : "Selected Items";
-  const body = `${css}<div style="display:grid;grid-template-columns:${composite ? "470px 34px" : "460px"} 1fr;gap:10px">
+  const body = `${css}<div style="display:grid;grid-template-columns:${safeSlab ? "470px" : composite ? "470px 34px" : "460px"} 1fr;gap:10px">
     <div><fieldset class="etgBox" style="padding:8px">${tabBar}<div class="etgWrap" id="etgWrap">${grid()}</div>
-      ${composite ? `<div style="display:flex;justify-content:center;gap:40px;align-items:center;margin-top:10px"><span>Design Code</span><select id="etgCode" style="width:160px">${opts(etgCodes.composite, code)}</select></div>` : ""}</fieldset>
+      ${composite ? `<div style="display:flex;justify-content:center;gap:40px;align-items:center;margin-top:10px"><span>Design Code</span><select id="etgCode" style="width:160px">${opts(codeList, code)}</select></div>` : ""}</fieldset>
       <div style="display:flex;gap:10px;margin-top:6px"><fieldset class="etgBox"><legend>Set To Default Values</legend><button type="button" id="etgDA">All Items</button> <button type="button" id="etgDS">${scope}</button></fieldset>
       <fieldset class="etgBox"><legend>Reset To Previous Values</legend><button type="button" id="etgRA">All Items</button> <button type="button" id="etgRS">${scope}</button></fieldset></div></div>
-    ${composite ? `<div style="align-self:center"><button type="button" id="etgMore" title="Edit the selected item's value">...</button></div>` : ""}
-    <div><fieldset class="etgBox"><legend>Item Description</legend><div class="etgDesc" id="etgDesc">${esc(descOf(composite ? all.indexOf(shownIn(activeTab)[0]) : "code"))}</div></fieldset>
+    ${composite && !safeSlab ? `<div style="align-self:center"><button type="button" id="etgMore" title="Edit the selected item's value">...</button></div>` : ""}
+    <div><fieldset class="etgBox"><legend>Item Description</legend><div class="etgDesc" id="etgDesc">${safeSlab ? "" : esc(descOf(composite ? all.indexOf(shownIn(activeTab)[0]) : "code"))}</div></fieldset>
       <fieldset class="etgBox" style="margin-top:8px"><legend>Explanation of Color Coding for Values</legend><div class="etgKey"><b style="color:#1515ff">Blue:</b><span>Default Value</span><b>Black:</b><span>Not a Default Value</span><b style="color:#e00000">Red:</b><span>Value that has changed during the current session</span></div></fieldset></div></div>`;
   const dlg = dialog(title(), body, [["OK", () => { etgSave(); }], ["Cancel"]], {width: composite ? 800 : 740});
-  if (composite) cur = all.indexOf(shownIn(activeTab)[0]); else cur = "code"; picked = new Set([cur]);
+  if (composite) cur = all.indexOf(shownIn(activeTab)[0]); else cur = "code"; picked = new Set(safeSlab ? [] : [cur]); // SAFE opens with no item picked and the description blank
   const redraw = () => { q(dlg, "#etgWrap").innerHTML = grid(); wire(); q(dlg, ".dt b").textContent = title(); };
   function wire() {
     dlg.querySelectorAll(".etgG tbody tr").forEach(tr => tr.onclick = e => {
       const i = tr.dataset.i === "code" ? "code" : +tr.dataset.i;
       if (e.ctrlKey) { picked.has(i) ? picked.delete(i) : picked.add(i); } else if (e.shiftKey && cur !== "code" && i !== "code") { const rows = [...dlg.querySelectorAll(".etgG tbody tr")].map(r => r.dataset.i === "code" ? "code" : +r.dataset.i); const a = rows.indexOf(cur), b = rows.indexOf(i); rows.slice(Math.min(a, b), Math.max(a, b) + 1).forEach(x => picked.add(x)); } else picked = new Set([i]);
       cur = i; q(dlg, "#etgDesc").textContent = descOf(i);
-      dlg.querySelectorAll(".etgG tbody tr").forEach(r => { const k = r.dataset.i === "code" ? "code" : +r.dataset.i; r.classList.toggle("sel", picked.has(k)); r.querySelector("td.n").innerHTML = (k === cur ? "&#9654; " : "") + r.querySelector("td.n").textContent.replace(/^▶\s*/, ""); });
+      dlg.querySelectorAll(".etgG tbody tr").forEach(r => { const k = r.dataset.i === "code" ? "code" : +r.dataset.i; r.classList.toggle("sel", picked.has(k)); if (r.querySelector("td.n")) r.querySelector("td.n").innerHTML = (k === cur ? "&#9654; " : "") + r.querySelector("td.n").textContent.replace(/^▶\s*/, ""); });
     });
     dlg.querySelectorAll("[data-v]").forEach(b => b.onchange = () => { const x = all[+b.dataset.v]; x.v = b.value.trim(); if (!etgSame(x.v, x.was) || x.v !== x.was) etg.changed.add(key(x)); redraw(); });
     const c = q(dlg, "#etgCode"); if (c) c.onchange = () => { const v = c.value; dlg.close(); etgPrefs(kind, v, activeTab); };
@@ -7574,6 +7608,28 @@ async function etgPrefs(kind, code, tab) {
     if (!Object.keys(args).length) return;
     hmRun("set_program_form", args).then(res => { if (res.ok) { hm.forms = null; hm.defs = null; hmSay(`${d.name} Preferences for ${code}: set.`); } });
   }
+}
+// SAFE 20.1's "Design Load Combinations Selection - Concrete Slab/Beam Design" (picture Design/Design Load Combinations
+// Selection, Ehab's PC 2026-12-15): a Strength tab with List of Combinations, Design Combinations, », « and Show...
+// (greyed until one is picked). The chosen ones are SAFE's own table rows (Concrete Slab Design Load Combination Data,
+// Combo Type Strength); the table's service rows are kept as they are.
+async function safeDesignCombos() {
+  const T = "SAFE | Concrete Slab Design Load Combination Data", dd = (await hmRun("definition_data", {}, true)).result || {}, t = (dd.tables || {})[T] || {rows: [], file_rows: []};
+  const now = (t.rows && t.rows.length ? t.rows : t.file_rows || []), other = now.filter(r => r["Combo Type"] !== "Strength"), chosen = new Set(now.filter(r => r["Combo Type"] === "Strength").map(r => r["Combo Name"]));
+  const combos = ((await hmDefs()).combinations || []).map(c => c.name || c);
+  const list = (id, xs) => `<select id="${id}" multiple size="13" style="width:100%">${xs.map(x => `<option>${esc(x)}</option>`).join("")}</select>`;
+  const d = dialog("Design Load Combinations Selection - Concrete Slab/Beam Design", `<div class="etdTabs" style="display:flex;gap:2px;margin-bottom:-1px"><button type="button" class="on">Strength</button></div>
+    <fieldset><legend>Choose Combinations</legend><div style="display:grid;grid-template-columns:1fr 90px 1fr;gap:8px;align-items:center;padding:4px 14px">
+      <div><div>List of Combinations</div>${list("scL", combos.filter(c => !chosen.has(c)))}</div>
+      <div style="display:grid;gap:8px"><button type="button" id="scAdd">&raquo;</button><button type="button" id="scRem">&laquo;</button><button type="button" id="scShow" disabled>Show...</button></div>
+      <div><div>Design Combinations</div>${list("scR", combos.filter(c => chosen.has(c)))}</div></div></fieldset>`,
+    [["OK", x => { const rows = [...other, ...[...q(x, "#scR").options].map(o => ({"Combo Type": "Strength", "Combo Name": o.value}))];
+      hmRun("define_table_rows", {table: T, name: "", rows}).then(r => { if (r.ok) hmSay("Concrete Slab/Beam Design: design combinations set."); }); }], ["Cancel"]], {width: 620});
+  const mv = (a, b) => [...q(d, a).selectedOptions].forEach(o => q(d, b).appendChild(o)), pick = () => [...q(d, "#scL").selectedOptions, ...q(d, "#scR").selectedOptions][0];
+  q(d, "#scAdd").onclick = () => mv("#scL", "#scR"); q(d, "#scRem").onclick = () => mv("#scR", "#scL");
+  ["#scL", "#scR"].forEach(id => q(d, id).addEventListener("change", () => { q(d, "#scShow").disabled = !pick(); }));
+  q(d, "#scShow").onclick = async () => { const o = pick(); if (!o) return; const c = ((await hmDefs()).combinations || []).find(x => x.name === o.value); if (c) hmEtabsCombo(c, () => {}); };
+  return d;
 }
 // ---- the other Design items ----
 // Design > Concrete Slab Design > View/Revise Punching Check Overwrites: ETABS 23.2 Ultimate's "Punching Shear Design
@@ -10411,6 +10467,12 @@ const etsObjs = () => frames.concat(areas).filter(o => !o.other || o.other === "
 const etsJointStory = n => { const q = pointXyz.get(String(n)); if (!q) return ""; const s = stories.find(x => Math.abs(x.elevation - q[2]) < 1e-6); return s ? s.name : ""; };
 const etsLabel = n => String(n).replace(/@.*$/, "");
 const etsKinds = [["Joints", "joint"], ["Columns", "column"], ["Beams", "beam"], ["Braces", "brace"], ["Null Lines", "nullframe"], ["Walls", "wall"], ["Floors", "floor"], ["Null Areas", "nullarea"], ["Openings", "opening"], ["Links", "link"], ["Null Links", "nulllink"]];
+// SAFE 20.1's Select by Object Type list, in its order (field/reference-forms/safe/Select, Ehab's PC 2026-12-15): no
+// links; its strips, tendons, support lines and slab rebar by layer, and slab panels. The Engine draws strips and tendons
+// but has no selectable object for them, slab panels, support lines or slab rebar, so those select nothing.
+const etsKindsSafe = [["Joints", "joint"], ["Columns", "column"], ["Beams", "beam"], ["Braces", "brace"], ["Null Lines", "nullframe"], ["Walls", "wall"], ["Floors", "floor"], ["Null Areas", "nullarea"], ["Openings", "opening"],
+  ["Strips Layer A", "stripA"], ["Strips Layer B", "stripB"], ["Strips Layer Other", "stripO"], ["Tendons Layer A", "tendonA"], ["Tendons Layer B", "tendonB"], ["Tendons Layer Other", "tendonO"], ["Slab Panels", "panel"],
+  ["Support Lines Layer A", "supportA"], ["Support Lines Layer B", "supportB"], ["Support Lines Layer Other", "supportO"], ["Slab Rebars Layer A", "rebarA"], ["Slab Rebars Layer B", "rebarB"], ["Slab Rebars Layer Other", "rebarO"]];
 function etsApply(on, objIds, jointNames) {
   if (on && (sel.size || selJ.size)) prevSel = {f: [...sel], j: [...selJ]};
   for (const id of objIds || []) on ? sel.add(id) : sel.delete(id);
@@ -10423,7 +10485,7 @@ function etsList(title, legend, names, pick, o) {
   o = o || {};
   const storyBox = o.story ? `<fieldset><legend>Select at This Story Level</legend><div class="g2"><span>Story</span><select id="esS">${opts(["All", ...stories.slice().reverse().map(s => s.name)], "All")}</select></div></fieldset>` : "";
   const filterBox = o.filter ? `<fieldset><legend>Filter</legend><div style="display:flex;gap:6px"><input id="esF" style="flex:1"><button id="esC">Clear Filter</button></div></fieldset>` : "";
-  const d = dialog(title, `${storyBox}${filterBox}<fieldset><legend>${esc(legend)}</legend><select id="esL" multiple size="16" style="width:100%;min-width:240px">${names.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join("")}</select></fieldset>`,
+  const d = dialog(title, `${storyBox}${filterBox}<fieldset><legend>${esc(legend)}</legend><select id="esL" multiple size="${o.rows || 16}" style="width:100%;min-width:240px">${names.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join("")}</select></fieldset>`,
     [["Select", x => { go(x, true); return false; }, true], ["Deselect", x => { go(x, false); return false; }, true], ["Close"]], {width: 360, float: true});
   const go = (x, on) => { const chosen = [...q(x, "#esL").selectedOptions].map(op => op.value); if (!chosen.length) return hmSay("Pick at least one in the list.", true); const st = o.story ? q(x, "#esS").value : "All"; Promise.resolve(pick(chosen, st)).then(r => etsApply(on, r.ids, r.joints)); };
   if (o.filter) { const f = q(d, "#esF"), paint = () => { const t = f.value.toLowerCase(); q(d, "#esL").innerHTML = names.filter(n => n.toLowerCase().includes(t)).map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join(""); }; f.oninput = paint; q(d, "#esC").onclick = () => { f.value = ""; paint(); }; }
@@ -10442,13 +10504,16 @@ async function etsForm(what) {
   const defs = await hmDefs(), objs = etsObjs(), byKind = k => objs.filter(o => k === "floor" ? o.kind === "floor" || o.kind === "ramp" : o.kind === k);
   const ids = list => list.map(o => o.id);
   switch (what) {
-    case "type": return etsList("Select by Object Type", "Object Type", etsKinds.map(k => k[0]), chosen => {
-      const ks = chosen.map(c => etsKinds.find(k => k[0] === c)[1]);
+    case "type": { const kinds = program === "safe" ? etsKindsSafe : etsKinds; return etsList("Select by Object Type", "Object Type", kinds.map(k => k[0]), chosen => {
+      const ks = chosen.map(c => kinds.find(k => k[0] === c)[1]);
       return {ids: ids(objs.filter(o => ks.some(k => k === "floor" ? o.kind === "floor" || o.kind === "ramp" : o.kind === k))), joints: ks.includes("joint") ? points.map(p => String(p[0])) : []};
-    });
+    }, {rows: program === "safe" ? kinds.length : 16}); }
     case "material": { const mats = (defs.materials || []).map(m => m.name || m); return etsList("Select by Material Property", "Material Properties", mats, chosen => ({ids: ids(objs.filter(o => chosen.includes(sectionMat.get(o.section) || ((defs.frame_sections || []).concat(defs.shell_sections || []).find(s => s.name === o.section) || {}).material)))}), {filter: true}); }
     case "frame": return etsList("Select by Frame Property", "Frame Properties", ["None", ...(defs.frame_sections || []).map(s => s.name)].sort((a, b) => a.localeCompare(b)), chosen => ({ids: ids(frames.filter(o => chosen.includes(o.section || "None")))}), {filter: true});
-    case "slab": case "deck": case "wall": { const word = {slab: "Slab", deck: "Deck", wall: "Wall"}[what], list = (defs.shell_sections || []).filter(s => s.kind === what).map(s => s.name); return etsList(`Select by ${word} Property`, `${word} Properties`, list, chosen => ({ids: ids(areas.filter(o => chosen.includes(o.section)))}), {filter: true}); }
+    case "slab": case "deck": case "wall": { const word = {slab: "Slab", deck: "Deck", wall: "Wall"}[what], list = (defs.shell_sections || []).filter(s => s.kind === what).map(s => s.name);
+      // SAFE 20.1's Select by Slab Property (picture Select/Select by Slab Property): "Slabs", None first, no filter.
+      if (program === "safe" && what === "slab") return etsList("Select by Slab Property", "Slabs", ["None", ...list], chosen => ({ids: ids(areas.filter(o => o.kind !== "wall" && chosen.includes(o.section || "None")))}));
+      return etsList(`Select by ${word} Property`, `${word} Properties`, list, chosen => ({ids: ids(areas.filter(o => chosen.includes(o.section)))}), {filter: true}); }
     case "link": { const pd = (await hmRun("property_definitions", {}, true)).result || {links: []}; return etsList("Select by Link/Support Property", "Link/Support Properties", (pd.links || []).map(l => l.name), chosen => ({ids: ids(frames.filter(o => o.kind === "link" && chosen.includes(o.section)))}), {filter: true}); }
     case "pspring": case "lspring": case "aspring": {
       const kind = {pspring: "point", lspring: "line", aspring: "area"}[what], pd = (await hmRun("property_definitions", {}, true)).result || {springs: []}, list = (pd.springs || []).filter(s => !s.kind || s.kind === kind).map(s => s.name);
@@ -10475,9 +10540,10 @@ async function etsForm(what) {
     case "sname": return etsList("Select by Shell Unique Names", "Shell Unique Names", areas.map(o => o.name), chosen => ({ids: ids(areas.filter(o => chosen.includes(o.name)))}), {filter: true});
     case "lname": return etsList("Select by Link Unique Names", "Link Unique Names", frames.filter(o => o.kind === "link").map(o => o.name), chosen => ({ids: ids(frames.filter(o => chosen.includes(o.name)))}), {filter: true});
     case "groups": {
-      const sd = (await hmRun("structure_definitions", {}, true)).result || {groups: []}, list = ["All", ...(sd.groups || []).map(g => g.name).filter(n => !/^all$/i.test(n))];
+      const sd = (await hmRun("structure_definitions", {}, true)).result || {groups: []}, all = program === "safe" ? "ALL" : "All", list = [all, ...(sd.groups || []).map(g => g.name).filter(n => !/^all$/i.test(n))];
+      // SAFE 20.1 spells its own group ALL (picture Select/Select by Groups); ETABS, All.
       return etsList("Select by Groups", "Groups", list, async chosen => {
-        if (chosen.includes("All")) return {ids: ids(objs), joints: points.map(p => String(p[0]))};
+        if (chosen.includes(all)) return {ids: ids(objs), joints: points.map(p => String(p[0]))};
         const info = await etsInfo(), inG = x => (x.groups || []).some(g => chosen.includes(g));
         return {ids: ids(objs.filter(o => inG(info.get(o.name) || {}))), joints: etsJointsOf(info)(x => x.kind === "joint" && inG(x))};
       });
@@ -10489,12 +10555,13 @@ function etsSub(de) {
   const p = de ? "m:ets:" : "m:ets:";
   const f = k => p + k;
   // Poly, Intersecting Poly and Coordinate Specification (Click Joint in XY/XZ/YZ Plane), pictures Select 01, 02, 05.
-  const t = k => "t:" + (de ? "d" : "s") + k;
+  const t = k => "t:" + (de ? "d" : "s") + k, safe = program === "safe";
   return [["Pointer/Window", "t:select"], ["Poly", t("poly"), de ? "" : "Shift+Ctrl+O"], ["Intersecting Poly", t("ipoly"), de ? "" : "Shift+Ctrl+P"], ["Intersecting Line", "t:iline", de ? "" : "Shift+Ctrl+L"], 0,
     ["Coordinate Specification", [["Click Joint in XY Plane", t("cxy")], ["Click Joint in XZ Plane", t("cxz")], ["Click Joint in YZ Plane", t("cyz")]]], 0,
     ["Object Type...", f("type")], 0,
-    ["Properties", [["Material Properties...", f("material")], 0, ["Frame Sections...", f("frame")], ["Slab Sections...", f("slab")], ["Deck Sections...", f("deck")], ["Wall Sections...", f("wall")], 0, ["Link/Support Properties...", f("link")], 0, ["Point Springs...", f("pspring")], ["Line Springs...", f("lspring")], ["Area Springs...", f("aspring")], 0, ["Panel Zones...", f("panel")]]], 0,
-    ["Labels", [["Pier Labels...", f("pier")], ["Spandrel Labels...", f("spandrel")], 0, ["Joint Labels...", f("jlabel")], ["Frame Labels...", f("flabel")], ["Shell Labels...", f("slabel")], 0, ["Joint Unique Names...", f("jname")], ["Frame Unique Names...", f("fname")], ["Shell Unique Names...", f("sname")], ["Link Unique Names...", f("lname")]]], 0,
+    // SAFE 20.1 (the same Select menu on SAFE's model) has no links, panel zones, piers or spandrels: those are left out there.
+    ["Properties", [["Material Properties...", f("material")], 0, ["Frame Sections...", f("frame")], ["Slab Sections...", f("slab")], ["Deck Sections...", f("deck")], ["Wall Sections...", f("wall")], ...(safe ? [] : [0, ["Link/Support Properties...", f("link")]]), 0, ["Point Springs...", f("pspring")], ["Line Springs...", f("lspring")], ["Area Springs...", f("aspring")], ...(safe ? [] : [0, ["Panel Zones...", f("panel")]])]], 0,
+    ["Labels", [...(safe ? [] : [["Pier Labels...", f("pier")], ["Spandrel Labels...", f("spandrel")], 0]), ["Joint Labels...", f("jlabel")], ["Frame Labels...", f("flabel")], ["Shell Labels...", f("slabel")], 0, ["Joint Unique Names...", f("jname")], ["Frame Unique Names...", f("fname")], ["Shell Unique Names...", f("sname")], ...(safe ? [] : [["Link Unique Names...", f("lname")]])]], 0,
     ["Groups...", f("groups"), de ? "" : "Ctrl+G"], 0, ["Stories...", f("stories")], 0, ["All", de ? "selNone" : "selAll", de ? "" : "Ctrl+A"]];
 }
 function etsSelectMenu() {
@@ -10663,7 +10730,7 @@ async function sapSelSupports() {
 }
 // Ctrl+K, Ctrl+J, Ctrl+Q and Ctrl+G as ETABS has them.
 document.addEventListener("keydown", e => {
-  if ((program !== "etabs" && program !== "sap2000") || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || (e.target.closest && e.target.closest("input, textarea, select"))) return;
+  if ((program !== "etabs" && program !== "sap2000" && program !== "safe") || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || (e.target.closest && e.target.closest("input, textarea, select"))) return;
   // SAP2000 26.3: the same keys, and Ctrl+B for Select > Labels (Select submenu.jpg).
   const a = program === "sap2000" ? {k: "selInvert", j: "selPrev", q: "selNone", g: "m:sps:s:groups", b: "m:sps:s:labels"}[e.key.toLowerCase()] : {k: "selInvert", j: "selPrev", q: "selNone", g: "m:ets:groups"}[e.key.toLowerCase()]; if (!a) return;
   e.preventDefault(); act(a);
@@ -11995,7 +12062,8 @@ async function modelAct(a) {
   if (a.startsWith("sa:")) return hmAssignStructure(a.slice(3));
   if (a.startsWith("ex:")) return hmExtras(a.slice(3));
   if (a.startsWith("sf:")) return hmSafeTables(a.slice(3));
-  if (a.startsWith("pref:")) { await hmDefs(); return hmPrefs(a.slice(5)); }
+  if (a.startsWith("pref:")) { await hmDefs(); if (program === "safe" && a === "pref:slab") return etgPrefs("slab"); return hmPrefs(a.slice(5)); }
+  if (a === "safeCombos") return safeDesignCombos();
   if (a.startsWith("pform:")) { await hmDefs(); return hmProgForm(+a.slice(6)); }
   if (a.startsWith("over:")) { await hmDefs(); return hmOverwrites(a.slice(5)); }
   if (a.startsWith("oform:")) { await hmDefs(); return hmProgForm(+a.slice(6), "options"); }
@@ -14982,6 +15050,16 @@ function etaDisplayMenu(has) {
     ["Static Pushover Curve...", "xy:pushover", "", !has(/pushover|capacitycurve/)], ["Hinge Results...", "vals:hinge", "", !has(/hinge/)], ["Floor Vibration Results", [["Vibration Response...", "vals:", "", !has(/floorvibration|walkingvibration/)]]], 0,
     ["Save Named Display...", "edl:save"], ["Show Named Display...", "edl:show", "", !etaNamed().length], 0, ["Show Tables...", "tables", "Ctrl+T"]];
 }
+// SAFE 20.1's Display menu: ETABS's (the same platform) without what SAFE has not (performance checks, energy, story
+// response, spectrum and hysteresis plots, pushover, hinges, diaphragm forces, floor vibration). The menu itself was not
+// pictured; Show Joint Loads, Show Frame Loads and Choose Tables were (field/reference-forms/safe/Display, Ehab's PC
+// 2026-12-15). Its result items stay greyed until the run's results are there.
+function safeDisplayMenu(has) {
+  const drop = /Performance Check|Energy|Story Response|Response Spectrum|Quick Hysteresis|Pushover|Hinge Results|Floor Vibration|Diaphragm Forces/;
+  const clean = list => { const out = list.filter(x => !x || !drop.test(x[0])).map(x => x && Array.isArray(x[1]) ? [x[0], clean(x[1]), ...x.slice(2)] : x);
+    return out.filter((x, i) => x || (i > 0 && out[i - 1] && i < out.length - 1)); };
+  return clean(etaDisplayMenu(has));
+}
 // ---- SAP2000 26.3's Display menu, item for item, from the pictures taken on Ahmed's PC 2026-12-17
 // (field/reference-forms/sap2000/Display): Show Object Load Assigns opens SAP2000's Display Load Assigns forms for
 // joints, frames and areas (cable, tendon, solid and link greyed until the model has loads on them); the result items
@@ -15101,8 +15179,12 @@ function etaShowLoads(kind) {
     frame: [["span", "Span Loading Applied Directly to the Frame Object (Forces)", /point|distributed|trapezoid|uniform/, "force"], ["spanm", "Span Loading Applied Directly to the Frame Object (Moments)", /point|distributed|trapezoid|uniform/, "moment"],
       ["trib", "All Loading that is Tributary to the Frame Object (Forces)", /tributary/], ["tribm", "All Loading that is Tributary to the Frame Object (Moments)", /tributary/], ["temp", "Temperature Values", /temp/, "temperature"],
       ["g22", "Temperature Gradient 2-2 Values", /temp/, "gradient22"], ["g33", "Temperature Gradient 3-3 values", /temp/, "gradient33"], ["wind", "Open Structure Wind Loads", /openstructurewind|windparam/]],
+    // SAFE 20.1's Show Frame Loads (picture Display/Show Frame Loads): the four span and tributary types, then the
+    // temperature at the top and at the bottom, no gradients or wind.
+    safeFrame: [["span", "Span Loading Applied Directly to the Frame Object (Forces)", /point|distributed|trapezoid|uniform/, "force"], ["spanm", "Span Loading Applied Directly to the Frame Object (Moments)", /point|distributed|trapezoid|uniform/, "moment"],
+      ["trib", "All Loading that is Tributary to the Frame Object (Forces)", /tributary/], ["tribm", "All Loading that is Tributary to the Frame Object (Moments)", /tributary/], ["temp", "Temperature Values at Top", /temp/, "temperature"], ["tempb", "Temperature Values at Bottom", /temp/, "temperature"]],
     shell: [["unif", "Uniform  Load Values", /uniform(?!loadset)/], ["temp", "Temperature Values", /temp/, "temperature"], ["g33", "Temperature Gradient 3-3 values", /temp/, "gradient"], ["wind", "Wind Pressure", /windpressure|windcoef/], ["nonu", "Non-Uniform Load", /nonuniform/], ["cont", "Show Contours in Plan View for Floor", /uniform|nonuniform/]],
-  }[kind];
+  }[program === "safe" && kind === "frame" ? "safeFrame" : kind];
   const dirs = ["Gravity", "X", "Y", "Z", "Local-1", "Local-2", "Local-3", "X Projected", "Y Projected", "Gravity Projected"];
   const rowsOf = (t, pat) => { const c = patCol(t.fields); return t.rows.filter(r => c < 0 || String(r[c]) === pat); };
   const word = (t, r, w) => { if (!w) return true; const s = t.fields.map((f, i) => norm(f) + "=" + norm(r[i])).join("|"); return w === "force" ? !/moment/.test(s) : w === "moment" ? /moment/.test(s) : w === "temperature" ? !/gradient/.test(s) : w === "gradient22" ? /gradient22/.test(s) : w === "gradient33" || w === "gradient" ? /gradient33/.test(s) : true; };
