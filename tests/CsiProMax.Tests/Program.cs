@@ -1375,6 +1375,7 @@ foreach (var (name, body) in SdbButtonTests.All()) Test(name, body);
 foreach (var (name, body) in SapMenusTests.All()) Test(name, body);
 foreach (var (name, body) in SapHingeFormTests.All()) Test(name, body);
 foreach (var (name, body) in SapSeismicFormsTests.All()) Test(name, body);
+foreach (var (name, body) in SafeDesignFormsTests.All()) Test(name, body);
 foreach (var (name, body) in SapSelectMenuTests.All()) Test(name, body);
 foreach (var (name, body) in SapPasteAssignsTests.All()) Test(name, body);
 foreach (var (name, body) in SapDisplayMenuTests.All()) Test(name, body);
