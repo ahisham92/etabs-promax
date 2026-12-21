@@ -1389,6 +1389,7 @@ foreach (var (name, body) in SafeSelectMenuTests.All()) Test(name, body);
 foreach (var (name, body) in SapPasteAssignsTests.All()) Test(name, body);
 foreach (var (name, body) in SafeDisplayMenuTests.All()) Test(name, body);
 foreach (var (name, body) in SapDisplayMenuTests.All()) Test(name, body);
+foreach (var (name, body) in SafeViewMenuTests.All()) Test(name, body);
 foreach (var (name, body) in SdbLateralTests.All()) Test(name, body);
 foreach (var (name, body) in SdbRowsTests.All()) Test(name, body);
 foreach (var (name, body) in SdbButtonList.All()) Test(name, body);
