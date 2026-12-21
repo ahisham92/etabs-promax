@@ -16,6 +16,8 @@ html,body{height:100%;margin:0}
 body{background:var(--chrome);color:var(--ink);font:12px/1.35 "Segoe UI",Tahoma,system-ui,sans-serif;display:flex;flex-direction:column;overflow:hidden;-webkit-font-smoothing:antialiased}
 button,select,input,textarea{font:inherit;color:var(--ink);background:var(--field);border:1px solid var(--line);border-radius:2px;padding:2px 6px}
 select{padding:1px 3px;height:22px}
+/* A list box (size or multiple) is as tall as its rows, as the programs' own lists are: the one-line height above is for drop-downs only. */
+select[multiple],select[size]:not([size="1"]){height:auto}
 input[type=text],input[type=number],input:not([type]){height:22px}
 button{cursor:pointer;background:var(--chrome2)}
 button:hover:not(:disabled){background:var(--hot);border-color:var(--hotline)}
@@ -7279,6 +7281,7 @@ function modelerMenus(m) {
   if (etnOn()) m.Detailing = etqDetailingMenu();
   if (etnOn()) m.Select = etsSelectMenu();
   if (program === "sap2000") m.Select = sapSelectMenu();
+  if (program === "safe") m.Select = etsSelectMenu();
   if (etnOn()) m.View = etvViewMenu();
   if (program === "sap2000") m.View = sapViewMenu();
   if (etnOn()) m.Edit = eteEditMenu();
@@ -10411,6 +10414,12 @@ const etsObjs = () => frames.concat(areas).filter(o => !o.other || o.other === "
 const etsJointStory = n => { const q = pointXyz.get(String(n)); if (!q) return ""; const s = stories.find(x => Math.abs(x.elevation - q[2]) < 1e-6); return s ? s.name : ""; };
 const etsLabel = n => String(n).replace(/@.*$/, "");
 const etsKinds = [["Joints", "joint"], ["Columns", "column"], ["Beams", "beam"], ["Braces", "brace"], ["Null Lines", "nullframe"], ["Walls", "wall"], ["Floors", "floor"], ["Null Areas", "nullarea"], ["Openings", "opening"], ["Links", "link"], ["Null Links", "nulllink"]];
+// SAFE 20.1's Select by Object Type list, in its order (field/reference-forms/safe/Select, Ehab's PC 2026-12-15): no
+// links; its strips, tendons, support lines and slab rebar by layer, and slab panels. The Engine draws strips and tendons
+// but has no selectable object for them, slab panels, support lines or slab rebar, so those select nothing.
+const etsKindsSafe = [["Joints", "joint"], ["Columns", "column"], ["Beams", "beam"], ["Braces", "brace"], ["Null Lines", "nullframe"], ["Walls", "wall"], ["Floors", "floor"], ["Null Areas", "nullarea"], ["Openings", "opening"],
+  ["Strips Layer A", "stripA"], ["Strips Layer B", "stripB"], ["Strips Layer Other", "stripO"], ["Tendons Layer A", "tendonA"], ["Tendons Layer B", "tendonB"], ["Tendons Layer Other", "tendonO"], ["Slab Panels", "panel"],
+  ["Support Lines Layer A", "supportA"], ["Support Lines Layer B", "supportB"], ["Support Lines Layer Other", "supportO"], ["Slab Rebars Layer A", "rebarA"], ["Slab Rebars Layer B", "rebarB"], ["Slab Rebars Layer Other", "rebarO"]];
 function etsApply(on, objIds, jointNames) {
   if (on && (sel.size || selJ.size)) prevSel = {f: [...sel], j: [...selJ]};
   for (const id of objIds || []) on ? sel.add(id) : sel.delete(id);
@@ -10423,7 +10432,7 @@ function etsList(title, legend, names, pick, o) {
   o = o || {};
   const storyBox = o.story ? `<fieldset><legend>Select at This Story Level</legend><div class="g2"><span>Story</span><select id="esS">${opts(["All", ...stories.slice().reverse().map(s => s.name)], "All")}</select></div></fieldset>` : "";
   const filterBox = o.filter ? `<fieldset><legend>Filter</legend><div style="display:flex;gap:6px"><input id="esF" style="flex:1"><button id="esC">Clear Filter</button></div></fieldset>` : "";
-  const d = dialog(title, `${storyBox}${filterBox}<fieldset><legend>${esc(legend)}</legend><select id="esL" multiple size="16" style="width:100%;min-width:240px">${names.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join("")}</select></fieldset>`,
+  const d = dialog(title, `${storyBox}${filterBox}<fieldset><legend>${esc(legend)}</legend><select id="esL" multiple size="${o.rows || 16}" style="width:100%;min-width:240px">${names.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join("")}</select></fieldset>`,
     [["Select", x => { go(x, true); return false; }, true], ["Deselect", x => { go(x, false); return false; }, true], ["Close"]], {width: 360, float: true});
   const go = (x, on) => { const chosen = [...q(x, "#esL").selectedOptions].map(op => op.value); if (!chosen.length) return hmSay("Pick at least one in the list.", true); const st = o.story ? q(x, "#esS").value : "All"; Promise.resolve(pick(chosen, st)).then(r => etsApply(on, r.ids, r.joints)); };
   if (o.filter) { const f = q(d, "#esF"), paint = () => { const t = f.value.toLowerCase(); q(d, "#esL").innerHTML = names.filter(n => n.toLowerCase().includes(t)).map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join(""); }; f.oninput = paint; q(d, "#esC").onclick = () => { f.value = ""; paint(); }; }
@@ -10442,13 +10451,16 @@ async function etsForm(what) {
   const defs = await hmDefs(), objs = etsObjs(), byKind = k => objs.filter(o => k === "floor" ? o.kind === "floor" || o.kind === "ramp" : o.kind === k);
   const ids = list => list.map(o => o.id);
   switch (what) {
-    case "type": return etsList("Select by Object Type", "Object Type", etsKinds.map(k => k[0]), chosen => {
-      const ks = chosen.map(c => etsKinds.find(k => k[0] === c)[1]);
+    case "type": { const kinds = program === "safe" ? etsKindsSafe : etsKinds; return etsList("Select by Object Type", "Object Type", kinds.map(k => k[0]), chosen => {
+      const ks = chosen.map(c => kinds.find(k => k[0] === c)[1]);
       return {ids: ids(objs.filter(o => ks.some(k => k === "floor" ? o.kind === "floor" || o.kind === "ramp" : o.kind === k))), joints: ks.includes("joint") ? points.map(p => String(p[0])) : []};
-    });
+    }, {rows: program === "safe" ? kinds.length : 16}); }
     case "material": { const mats = (defs.materials || []).map(m => m.name || m); return etsList("Select by Material Property", "Material Properties", mats, chosen => ({ids: ids(objs.filter(o => chosen.includes(sectionMat.get(o.section) || ((defs.frame_sections || []).concat(defs.shell_sections || []).find(s => s.name === o.section) || {}).material)))}), {filter: true}); }
     case "frame": return etsList("Select by Frame Property", "Frame Properties", ["None", ...(defs.frame_sections || []).map(s => s.name)].sort((a, b) => a.localeCompare(b)), chosen => ({ids: ids(frames.filter(o => chosen.includes(o.section || "None")))}), {filter: true});
-    case "slab": case "deck": case "wall": { const word = {slab: "Slab", deck: "Deck", wall: "Wall"}[what], list = (defs.shell_sections || []).filter(s => s.kind === what).map(s => s.name); return etsList(`Select by ${word} Property`, `${word} Properties`, list, chosen => ({ids: ids(areas.filter(o => chosen.includes(o.section)))}), {filter: true}); }
+    case "slab": case "deck": case "wall": { const word = {slab: "Slab", deck: "Deck", wall: "Wall"}[what], list = (defs.shell_sections || []).filter(s => s.kind === what).map(s => s.name);
+      // SAFE 20.1's Select by Slab Property (picture Select/Select by Slab Property): "Slabs", None first, no filter.
+      if (program === "safe" && what === "slab") return etsList("Select by Slab Property", "Slabs", ["None", ...list], chosen => ({ids: ids(areas.filter(o => o.kind !== "wall" && chosen.includes(o.section || "None")))}));
+      return etsList(`Select by ${word} Property`, `${word} Properties`, list, chosen => ({ids: ids(areas.filter(o => chosen.includes(o.section)))}), {filter: true}); }
     case "link": { const pd = (await hmRun("property_definitions", {}, true)).result || {links: []}; return etsList("Select by Link/Support Property", "Link/Support Properties", (pd.links || []).map(l => l.name), chosen => ({ids: ids(frames.filter(o => o.kind === "link" && chosen.includes(o.section)))}), {filter: true}); }
     case "pspring": case "lspring": case "aspring": {
       const kind = {pspring: "point", lspring: "line", aspring: "area"}[what], pd = (await hmRun("property_definitions", {}, true)).result || {springs: []}, list = (pd.springs || []).filter(s => !s.kind || s.kind === kind).map(s => s.name);
@@ -10475,9 +10487,10 @@ async function etsForm(what) {
     case "sname": return etsList("Select by Shell Unique Names", "Shell Unique Names", areas.map(o => o.name), chosen => ({ids: ids(areas.filter(o => chosen.includes(o.name)))}), {filter: true});
     case "lname": return etsList("Select by Link Unique Names", "Link Unique Names", frames.filter(o => o.kind === "link").map(o => o.name), chosen => ({ids: ids(frames.filter(o => chosen.includes(o.name)))}), {filter: true});
     case "groups": {
-      const sd = (await hmRun("structure_definitions", {}, true)).result || {groups: []}, list = ["All", ...(sd.groups || []).map(g => g.name).filter(n => !/^all$/i.test(n))];
+      const sd = (await hmRun("structure_definitions", {}, true)).result || {groups: []}, all = program === "safe" ? "ALL" : "All", list = [all, ...(sd.groups || []).map(g => g.name).filter(n => !/^all$/i.test(n))];
+      // SAFE 20.1 spells its own group ALL (picture Select/Select by Groups); ETABS, All.
       return etsList("Select by Groups", "Groups", list, async chosen => {
-        if (chosen.includes("All")) return {ids: ids(objs), joints: points.map(p => String(p[0]))};
+        if (chosen.includes(all)) return {ids: ids(objs), joints: points.map(p => String(p[0]))};
         const info = await etsInfo(), inG = x => (x.groups || []).some(g => chosen.includes(g));
         return {ids: ids(objs.filter(o => inG(info.get(o.name) || {}))), joints: etsJointsOf(info)(x => x.kind === "joint" && inG(x))};
       });
@@ -10489,12 +10502,13 @@ function etsSub(de) {
   const p = de ? "m:ets:" : "m:ets:";
   const f = k => p + k;
   // Poly, Intersecting Poly and Coordinate Specification (Click Joint in XY/XZ/YZ Plane), pictures Select 01, 02, 05.
-  const t = k => "t:" + (de ? "d" : "s") + k;
+  const t = k => "t:" + (de ? "d" : "s") + k, safe = program === "safe";
   return [["Pointer/Window", "t:select"], ["Poly", t("poly"), de ? "" : "Shift+Ctrl+O"], ["Intersecting Poly", t("ipoly"), de ? "" : "Shift+Ctrl+P"], ["Intersecting Line", "t:iline", de ? "" : "Shift+Ctrl+L"], 0,
     ["Coordinate Specification", [["Click Joint in XY Plane", t("cxy")], ["Click Joint in XZ Plane", t("cxz")], ["Click Joint in YZ Plane", t("cyz")]]], 0,
     ["Object Type...", f("type")], 0,
-    ["Properties", [["Material Properties...", f("material")], 0, ["Frame Sections...", f("frame")], ["Slab Sections...", f("slab")], ["Deck Sections...", f("deck")], ["Wall Sections...", f("wall")], 0, ["Link/Support Properties...", f("link")], 0, ["Point Springs...", f("pspring")], ["Line Springs...", f("lspring")], ["Area Springs...", f("aspring")], 0, ["Panel Zones...", f("panel")]]], 0,
-    ["Labels", [["Pier Labels...", f("pier")], ["Spandrel Labels...", f("spandrel")], 0, ["Joint Labels...", f("jlabel")], ["Frame Labels...", f("flabel")], ["Shell Labels...", f("slabel")], 0, ["Joint Unique Names...", f("jname")], ["Frame Unique Names...", f("fname")], ["Shell Unique Names...", f("sname")], ["Link Unique Names...", f("lname")]]], 0,
+    // SAFE 20.1 (the same Select menu on SAFE's model) has no links, panel zones, piers or spandrels: those are left out there.
+    ["Properties", [["Material Properties...", f("material")], 0, ["Frame Sections...", f("frame")], ["Slab Sections...", f("slab")], ["Deck Sections...", f("deck")], ["Wall Sections...", f("wall")], ...(safe ? [] : [0, ["Link/Support Properties...", f("link")]]), 0, ["Point Springs...", f("pspring")], ["Line Springs...", f("lspring")], ["Area Springs...", f("aspring")], ...(safe ? [] : [0, ["Panel Zones...", f("panel")]])]], 0,
+    ["Labels", [...(safe ? [] : [["Pier Labels...", f("pier")], ["Spandrel Labels...", f("spandrel")], 0]), ["Joint Labels...", f("jlabel")], ["Frame Labels...", f("flabel")], ["Shell Labels...", f("slabel")], 0, ["Joint Unique Names...", f("jname")], ["Frame Unique Names...", f("fname")], ["Shell Unique Names...", f("sname")], ...(safe ? [] : [["Link Unique Names...", f("lname")]])]], 0,
     ["Groups...", f("groups"), de ? "" : "Ctrl+G"], 0, ["Stories...", f("stories")], 0, ["All", de ? "selNone" : "selAll", de ? "" : "Ctrl+A"]];
 }
 function etsSelectMenu() {
@@ -10663,7 +10677,7 @@ async function sapSelSupports() {
 }
 // Ctrl+K, Ctrl+J, Ctrl+Q and Ctrl+G as ETABS has them.
 document.addEventListener("keydown", e => {
-  if ((program !== "etabs" && program !== "sap2000") || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || (e.target.closest && e.target.closest("input, textarea, select"))) return;
+  if ((program !== "etabs" && program !== "sap2000" && program !== "safe") || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || (e.target.closest && e.target.closest("input, textarea, select"))) return;
   // SAP2000 26.3: the same keys, and Ctrl+B for Select > Labels (Select submenu.jpg).
   const a = program === "sap2000" ? {k: "selInvert", j: "selPrev", q: "selNone", g: "m:sps:s:groups", b: "m:sps:s:labels"}[e.key.toLowerCase()] : {k: "selInvert", j: "selPrev", q: "selNone", g: "m:ets:groups"}[e.key.toLowerCase()]; if (!a) return;
   e.preventDefault(); act(a);
