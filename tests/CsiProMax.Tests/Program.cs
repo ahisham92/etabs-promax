@@ -1371,6 +1371,7 @@ foreach (var (name, body) in Safe20PunchingTests.All()) Test(name, body);
 foreach (var (name, body) in Safe20StripNewTests.All()) Test(name, body);
 foreach (var (name, body) in Safe20NewSavesTests.All()) Test(name, body);
 foreach (var (name, body) in Safe20JointMassTests.All()) Test(name, body);
+foreach (var (name, body) in Safe20SlabRebarTests.All()) Test(name, body);
 foreach (var (name, body) in Safe20TendonLossTests.All()) Test(name, body);
 foreach (var (name, body) in Safe20EdgeReleaseTests.All()) Test(name, body);
 foreach (var (name, body) in Safe20AreaMassTests.All()) Test(name, body);
