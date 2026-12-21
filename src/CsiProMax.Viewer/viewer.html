@@ -591,6 +591,13 @@ const asgItems = {
   o: [["pierNames", "Labels", "pier"], ["pierAxes", "Local Axes", "pieraxes"], ["spanNames", "Labels", "span"], ["spanAxes", "LocalAxes", "spanaxes"], ["linkUid", "Unique Names", "uid"], ["linkProps", "Properties", "section"], ["linkAxes", "Local Axes", "axes"],
     ["jAxes", "Local Axes", "jaxes"], ["cNames", "Labels", "label"], ["cSections", "Sections", "section"], ["tSections", "Sections", "section"], ["tAxes", "Local Axes", "axes"], ["sNames", "Labels", "label"], ["sSections", "Sections", "section"], ["sAxes", "Local Axes", "axes"], ["lNames", "Labels", "label"], ["lSections", "Sections", "section"], ["lAxes", "Local Axes", "axes"], ["tNames", "Labels", "label"]],
 };
+// SAFE 20.1's Other Assignments tab (Ehab's picture 2026-12-15, View/Set View Options - 3), one list per object kind.
+// Tendon Unique Names and Properties, Design Strip Labels and Slab Rebar Label are drawn; the rest are kept per window.
+asgItems.safeT = [["tNames", "Unique Names", "label"], ["tSections", "Properties", "section"], ["tStrands", "Number of Strands"], ["tSystem", "Tendon System"], ["tVpPts", "Vertical Profile Control Points"], ["tVpVals", "Vertical Profile Values"], ["tLen", "Total Length"], ["tJack", "Jacking Force"], ["tElong", "Elongation"]];
+asgItems.safeS = [["dsNames", "Labels"], ["dsUid", "Unique Names"], ["dsWidth", "Show Width"], ["dsSta", "Show Stations"]];
+asgItems.safeR = [["srNames", "Label"], ["srProps", "Properties"], ["srEach", "Show Each Rebar"], ["srSpacing", "Show Spacing and Offset"]];
+asgItems.safeL = [["slNames", "Labels"], ["slUid", "Unique Names"]];
+asgItems.safeP = [["spNames", "Labels"], ["spUid", "Unique Names"]];
 const opt = {grid: true, extrude: false, fill: true, supports: true, names: false, axes: true, joints: false, edges: true, see: true, sections: true, explorer: true, side: true,
   // The rest of Set Display Options, as read from ETABS 23.2's Set View Options and SAP2000 26.3's Display Options on
   // Ahmed's PC (2026-11-27): every box of every tab. Each is a key here, false unless the program ticks it at first.
@@ -986,6 +993,8 @@ function load(pack, keep) {
   // In the Modeler the model is made for one program, chosen at New Model (Ahmed 2026-11-26): the page offers what it has.
   program = window.cpmLive && /^(etabs|sap2000|safe)$/.test(man.target || "") ? man.target : /safe/i.test(man.program || "") ? "safe" : /sap/i.test(man.program || "") ? "sap2000" : "etabs";
   document.body.dataset.prog = program;
+  // SAFE 20.1 opens with Horizon, Support Lines, Slab Panels and Layer Other off (Set View Options picture 1).
+  if (program === "safe" && !safeViewOff.done) { safeViewOff.done = true; opt.horizon = false; safeViewOff.forEach(k => hidden.kind.add(k)); }
   bg = bgForTheme(); // white in the light theme, as ETABS 23, SAP2000 and SAFE open; black in the dark one
   points = m.points || [];
   pointIdx = new Map(points.map((p, i) => [String(p[0]), i]));
@@ -3071,12 +3080,14 @@ function drawPT(p, g, to, T) {
   g.lineWidth = 1; g.font = "10px Segoe UI, sans-serif"; g.textBaseline = "bottom"; g.textAlign = "left";
   for (const s of dstrips) {
     if (hidden.kind.has("strip")) break;
+    // SAFE's Layers to Show (Set View Options, General): layer A, B or any other layer.
+    if (hidden.kind.has(s.layer === "A" ? "layerA" : s.layer === "B" ? "layerB" : "layerO")) continue;
     if (s.pts.length < 2 || !near(s.pts, tol() * 10)) continue;
     const c = s.layer === "B" ? "#d9822b" : "#2f9e44";
     const off = (q, i, w) => { const a = s.pts[Math.max(0, i - 1)], b = s.pts[Math.min(s.pts.length - 1, i + 1)], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1; return [q[0] - dy / l * w, q[1] + dx / l * w, q[2]]; };
     g.strokeStyle = c; g.setLineDash([6, 4]); line(s.pts); g.setLineDash([]);
     g.globalAlpha = 0.85; line(s.pts.map((q, i) => off(q, i, s.wl)).concat(s.pts.map((q, i) => off(q, i, -s.wr)).reverse()), true); g.globalAlpha = 1;
-    if (opt.names) { const [x, y, , ok] = to(s.pts[0]); if (ok) { g.fillStyle = c; g.fillText(s.name, x + 3, y - 3); } }
+    if (opt.names || opt.dsNames) { const [x, y, , ok] = to(s.pts[0]); if (ok) { g.fillStyle = c; g.fillText(s.name, x + 3, y - 3); } }
   }
   // Openings: their outline crossed corner to corner, as ETABS draws an opening in a floor.
   g.strokeStyle = "#6b7280"; g.lineWidth = 1;
@@ -3098,7 +3109,7 @@ function drawPT(p, g, to, T) {
       const o = (q, w) => [q[0] + nx * w, q[1] + ny * w, q[2]];
       g.lineWidth = 1; g.globalAlpha = 0.7; line([o(a, s.wl), o(b, s.wl), o(b, -s.wr), o(a, -s.wr)], true); g.globalAlpha = 1;
     }
-    if (rebar ? opt.names : opt.fSlabRel) { const [x, y, , ok] = to(s.pts[0]); if (ok) { g.fillStyle = g.strokeStyle; g.fillText(rebar ? s.name : s.name + " " + s.what, x + 3, y - 3); } }
+    if (rebar ? opt.names || opt.srNames : opt.fSlabRel) { const [x, y, , ok] = to(s.pts[0]); if (ok) { g.fillStyle = g.strokeStyle; g.fillText(rebar ? s.name : s.name + " " + s.what, x + 3, y - 3); } }
   }
   // Tendons: their true profile in 3D and elevation; in plan, the tendons of the story's slab.
   g.strokeStyle = "#0fa3b1"; g.lineWidth = 2;
@@ -5177,6 +5188,34 @@ const dialogs = {
         </div></div>
         <div style="margin:8px 0 0">${cb("allWin", "Apply to All Windows")}</div>
         <div class="g1" style="justify-items:center;margin-top:6px"><button id="dDefaults" style="width:210px">Reset Form to Default Values</button><button id="dCurrent" style="width:210px">Reset Form to Current Window Settings</button></div>`;
+    } else if (program === "safe") {
+      // SAFE 20.1's Set View Options (Ehab's pictures 2026-12-15, View/Set View Options 1-3): ETABS's three tabs with
+      // SAFE's own boxes. General: SAFE's objects (tendons, design strips, slab rebar, support lines, slab panels), its
+      // shorter Other Special Items and the strip/tendon/rebar layers to show; Object Assignments: SAFE's lists; Other
+      // Assignments: Tendon, Design Strip, Slab Rebar, Support Line and Slab Panel objects.
+      title = "Set View Options"; width = 470;
+      const colours = [["kind", "Objects"], ["section", "Section Properties"], ["material", "Material Properties"], ["spring", "Spring Properties"], ["group", "Groups"], ["bw", "Black and White Printer Colors"], ["printer", "Color Printer Colors"]];
+      const vbc = colours.some(c => c[0] === $("colour").value) ? $("colour").value : "kind";
+      const only = (list, labels) => labels.map(l => list.find(it => it[1] === l)).filter(Boolean);
+      body = `<div class="itabs"><button data-page="g" class="on">General</button><button data-page="a">Object Assignments</button><button data-page="x">Other Assignments</button></div>
+        <div class="ipage on" data-page="g">
+          <fieldset><div class="g2" style="padding:4px 10px"><span>View by Colors of</span><select id="dCol">${opts(colours, vbc)}</select></div></fieldset>
+          <div style="display:grid;grid-template-columns:1fr 1.15fr;gap:0 8px;align-items:start">
+          ${box("Objects Present in View", [kb("joint", "Joint Objects"), inv("joints", "Invisible").replace("<label>", '<label style="padding-left:18px">'), kb("column", "Columns"), kb("beam", "Beams"), kb("brace", "Braces"), kb("nullframe", "All Null Frames"), kb("floor,ramp", "Floors"), kb("wall", "Walls"), kb("opening", "Openings"), kb("nullarea", "All Null Shells"), kb("tendon", "Tendon"), kb("strip", "Design Strips"), kb("rebar", "Slab Rebar"), kb("supportline", "Support Lines"), kb("slabpanel", "Slab Panels")])}
+          <div>${box("Special Effects", [cb("shrink", "Object Shrink"), cb("fill", "Object Fill"), cb("edges", "Object Edge"), cb("extrude", "Extrude Frames"), cb("extrudeA", "Extrude Shells")])}
+          ${box("Other Special Items", [cb("supports", "Joint Restraints and Springs"), cb("dims", "Dimension Lines"), cb("arch", "Architectural Plan Layers"), cb("horizon", "Horizon"), cb("amesh", "Shell Analysis Mesh"), cb("ribs", "Slab Internal Ribs"), cb("umesh", "Shell User Mesh")])}</div>
+          </div>
+          <fieldset><legend>Layers to Show for Tendons/Strips/Slab Rebars/Support Lines</legend><div style="display:grid;grid-template-columns:1fr 1fr 1fr">${kb("layerA", "Layer A")}${kb("layerB", "Layer B")}${kb("layerO", "Layer Other")}</div></fieldset></div>
+        <div class="ipage" data-page="a"><div style="display:grid;grid-template-columns:1fr 1fr;gap:0 8px;align-items:start">
+          <div>${box("Joint Assignments", items(only(asgItems.j, ["Labels", "Point Springs", "Additional Mass", "Floor Mesh Option"])))}${box("Shell Assignments", items(only(asgItems.a, ["Labels", "Sections", "Stiffness Modifiers", "Local Axes", "Area Springs", "Additional Mass", "Mesh Options", "Auto Edge Constraints", "Uniform Load Sets", "Insertion Point", "Edge Releases"])))}</div>
+          ${box("Frame Assignments", items(only(asgItems.f, ["Labels", "Sections", "Property Modifiers", "End Releases", "Slab Line Releases", "Partial Fixity", "Insertion Point", "Local Axes", "Output Stations", "Line Springs", "Additional Mass", "Mesh Options", "Floor Mesh Option", "Nonprismatic Parameters"])).concat([`<div style="height:12px"></div>`, cb("fGroup", "Group Name")]))}
+        </div></div>
+        <div class="ipage" data-page="x"><div style="display:grid;grid-template-columns:1fr 1fr;gap:0 8px;align-items:start">
+          <div>${box("Tendon Objects", items(asgItems.safeT))}${box("Support Line Objects", items(asgItems.safeL))}${box("Slab Panel Objects", items(asgItems.safeP))}</div>
+          <div>${box("Design Strip Objects", items(asgItems.safeS))}${box("Slab Rebar Objects", items(asgItems.safeR))}</div>
+        </div></div>
+        <div style="margin:8px 0 0">${cb("allWin", "Apply to All Windows")}</div>
+        <div class="g1" style="justify-items:center;margin-top:6px"><button id="dDefaults" style="width:190px">Set to Default View Options</button></div>`;
     } else {
       title = "Set View Options"; width = 470;
       const colours = [["kind", "Objects"], ["section", "Section Properties"], ["material", "Material Properties"], ["spring", "Spring Properties"], ["group", "Groups"], ["designtype", "Frame Design Type"], ["bw", "Black and White Printer Colors"], ["printer", "Color Printer Colors"], ["story", "Stories"]];
@@ -5203,10 +5242,10 @@ const dialogs = {
     dialog(title, body, [["OK", d => applyDisplay(d)], ["Close"], ["Apply", d => { applyDisplay(d); return false; }, true]], {width});
     const d = document.querySelector(".dlg:last-of-type");
     // Set to Default View Options / Reset Form to Default Values: the boxes as the program has them on a new model.
-    const defaults = {joints: false, supports: true, fill: true, edges: true, extrude: false, extrudeA: false, shrink: false, levels: true, dims: true, arch: true, horizon: true, grid: true, guide: true};
+    const defaults = {joints: false, supports: true, fill: true, edges: true, extrude: false, extrudeA: false, shrink: false, levels: true, dims: true, arch: true, horizon: program !== "safe", grid: true, guide: true};
     q(d, "#dDefaults").onclick = () => {
       d.querySelectorAll("[data-o]").forEach(x => { const v = defaults[x.dataset.o] || false; x.checked = x.dataset.inv ? !v : v; });
-      d.querySelectorAll("[data-k]").forEach(x => x.checked = true); d.querySelectorAll("[data-nv]").forEach(x => x.checked = false);
+      d.querySelectorAll("[data-k]").forEach(x => x.checked = !safeViewOff.includes(x.dataset.k)); d.querySelectorAll("[data-nv]").forEach(x => x.checked = false);
       if (q(d, "#dCol")) q(d, "#dCol").value = "kind"; const r = q(d, '[name=vbc][value="kind"]'); if (r) r.checked = true; const t = q(d, '[name=vt][value="standard"]'); if (t) t.checked = true;
     };
     if (q(d, "#dCurrent")) q(d, "#dCurrent").onclick = () => { d.close(); dialogs.display(); };
@@ -7281,6 +7320,7 @@ function modelerMenus(m) {
   if (program === "sap2000") m.Select = sapSelectMenu();
   if (etnOn()) m.View = etvViewMenu();
   if (program === "sap2000") m.View = sapViewMenu();
+  if (program === "safe") m.View = safeViewMenu();
   if (etnOn()) m.Edit = eteEditMenu();
   if (program === "sap2000") m.Edit = sapEditMenu(m.Edit);
   // ETABS 23.2's own Assign menu, item for item (hmEtabsAssignMenu); SAP2000's and SAFE's below.
@@ -10723,6 +10763,13 @@ function sapViewMenu() {
     ["Restore Previous Selection To View", "m:etv:restore", "", !etv.lastHidden.length], ["Show All", "showAll", "Ctrl+Shift+A", !anyHidden], 0,
     ["Refresh Window", "m:etv:refreshW", "Ctrl+Shift+W"], ["Refresh View", "m:etv:refreshV", "Ctrl+Shift+V"], ["DirectX View Settings", "m:etv:dx"]];
 }
+// ---- SAFE 20.1's View menu (Ehab's pictures 2026-12-15, field/reference-forms/safe/View): the menu itself is not
+// pictured, its forms are. SAFE runs on ETABS's platform, so it is ETABS's View menu with SAFE's form names: Set View
+// Limits (a plan box, no story range), Set View Options (SAFE's tabs), Set 3D View and DirectX View Settings as ETABS. ----
+const safeViewOff = ["supportline", "slabpanel", "layerO"];
+function safeViewMenu() {
+  return etvViewMenu().map(x => x && x[1] === "m:etv:limits" ? ["Set View Limits...", "m:etv:limits"] : x);
+}
 function sapViewAct(a) {
   if (a === "3d") return sapView3d();
   if (a === "2d") return sapView2d();
@@ -10949,16 +10996,18 @@ function etvLimits() {
   if (!P) return;
   const l = etv.limits || {x0: lo[0], x1: hi[0], y0: lo[1], y1: hi[1], top: topStory(), bot: stories.length ? stories[0].name : "", ignore: false};
   const names = stories.slice().reverse().map(s => s.name), U = esc(lu());
-  const d = dialog("Set Building View Limits", `<div style="display:flex;gap:12px"><fieldset style="flex:1"><legend>Plan Limits</legend><div style="display:flex;gap:10px"><div style="flex:1">
+  const safe = program === "safe";
+  const d = dialog(safe ? "Set View Limits" : "Set Building View Limits", `<div style="display:flex;gap:12px"><fieldset style="flex:1"><legend>Plan Limits</legend><div style="display:flex;gap:10px"><div style="flex:1">
     <fieldset><legend>Set X Axis Limits</legend><div class="g2"><span>Min</span><span><input id="blX0" value="${num(L(l.x0))}" style="width:80px"> ${U}</span><span>Max</span><span><input id="blX1" value="${num(L(l.x1))}" style="width:80px"> ${U}</span></div><button type="button" data-all="x" style="margin-left:60px">Show All</button></fieldset>
     <fieldset><legend>Set Y Axis Limits</legend><div class="g2"><span>Min</span><span><input id="blY0" value="${num(L(l.y0))}" style="width:80px"> ${U}</span><span>Max</span><span><input id="blY1" value="${num(L(l.y1))}" style="width:80px"> ${U}</span></div><button type="button" data-all="y" style="margin-left:60px">Show All</button></fieldset></div>
     <div><canvas id="blC" width="160" height="160" style="border:1px solid var(--line);background:#fff"></canvas><label style="display:block;margin-top:8px"><input type="checkbox" id="blI" ${l.ignore ? "checked" : ""}> Ignore Limits</label></div></div></fieldset></div>
-    <div style="display:flex;gap:12px;align-items:flex-start"><fieldset style="flex:1"><legend>Set Story Range</legend><div class="g2"><span>Top Story</span><select id="blT">${opts(names, l.top)}</select><span>Bottom Story</span><select id="blB">${opts(names, l.bot)}</select></div><button type="button" data-all="s" style="margin-left:150px">Show All</button></fieldset>
+    <div style="display:${safe ? "none" : "flex"};gap:12px;align-items:flex-start"><fieldset style="flex:1"><legend>Set Story Range</legend><div class="g2"><span>Top Story</span><select id="blT">${opts(names, l.top)}</select><span>Bottom Story</span><select id="blB">${opts(names, l.bot)}</select></div><button type="button" data-all="s" style="margin-left:150px">Show All</button></fieldset>
     <div style="display:flex;flex-direction:column;gap:8px;padding-top:14px"></div></div>`,
     [["OK", d => {
       const v = ["#blX0", "#blX1", "#blY0", "#blY1"].map(s => fnum(d, s)); if (!v.every(isFinite)) { formError(d, "Enter numbers for the limits."); return false; }
       if (v[0] > v[1] || v[2] > v[3]) { formError(d, "Min must not be more than Max."); return false; }
-      const top = q(d, "#blT").value, bot = q(d, "#blB").value; if (elevationOf(top) < elevationOf(bot)) { formError(d, "The top story must be above the bottom story."); return false; }
+      // SAFE's form has no story range (Set View Limits picture): every story shows.
+      const top = safe ? null : q(d, "#blT").value, bot = safe ? null : q(d, "#blB").value; if (!safe && elevationOf(top) < elevationOf(bot)) { formError(d, "The top story must be above the bottom story."); return false; }
       etv.limits = {x0: etvM(v[0]), x1: etvM(v[1]), y0: etvM(v[2]), y1: etvM(v[3]), top, bot, ignore: q(d, "#blI").checked};
       hiddenVersion++; panes.forEach(p => { p.sig = ""; p.vis = null; }); draw();
     }], ["Cancel"]], {width: 470});
@@ -24364,6 +24413,7 @@ async function hmGrids(system) {
   defs.grids_of = mine.map(asXY);
   // ETABS: a cartesian system opens ETABS 23.2's own Grid System Data (etGridData); a cylindrical one keeps this form.
   if (program === "etabs" && !cyl) return etGridData(defs, sys, first, mine);
+  if (program === "safe" && !cyl) return etGridData(defs, sys, first, mine); // SAFE 20.1 has the same form, with its own parts
   const data = {X: defs.grids_of.filter(g => g.direction === "X").map(g => ({label: g.label, at: g.coordinate, visible: g.visible !== false, bubble: g.bubble || "End"})).sort((a, b) => a.at - b.at),
     Y: defs.grids_of.filter(g => g.direction === "Y").map(g => ({label: g.label, at: g.coordinate, visible: g.visible !== false, bubble: g.bubble || "Start"})).sort((a, b) => a.at - b.at)};
   let spacing = false;
@@ -24428,18 +24478,25 @@ function etGridData(defs, sys, first, mine) {
   // The stories top first, the base last, as Story Data lists them.
   const stories = [...(defs.stories || []).map(s => s.name).reverse(), (defs.base || {}).name || "Base"], ranged = !!(sd.top_story || sd.bottom_story);
   const box = (id, v) => `<input id="${id}" type="number" step="any" value="${+(v || 0)}">`;
+  // SAFE 20.1's form (Ehab's pictures 2026-12-15, View/Set View Options 4-6; SAFE titles it Set View Options): no story
+  // range and no Reference Planes; Story Names and Model Datum, Story Heights, Reference Points are shown greyed, from
+  // the model's slab story; Reference Points... sits beside Quick Start New Rectangular Grids...
+  const safe = program === "safe", st = (defs.stories || [])[(defs.stories || []).length - 1] || {}, ro = v => `<input value="${esc(String(v))}" disabled style="width:110px">`;
+  const stH = +(st.height || 0), stZ = +(st.elevation ?? stH);
+  const safeMid = `<div><fieldset style="margin:0 0 6px" class="dis"><legend>Story Names</legend><div style="display:grid;grid-template-columns:1fr 120px;gap:4px;align-items:center"><span>Model Datum Name</span>${ro(st.name || "")}<span>Name of Story Above</span>${ro("")}<span>Name of Story Below</span>${ro((defs.base || {}).name || "Base")}</div></fieldset>
+        <fieldset style="margin:0" class="dis"><legend>Model Datum, Story Heights, Reference Points</legend><div style="display:grid;grid-template-columns:1fr 100px 24px;gap:4px;align-items:center"><span>Model Datum</span>${ro(num(L(stZ)))}<span>${ul}</span><span>Story Height Above</span>${ro(0)}<span>${ul}</span><span>Story Height Below</span>${ro(num(L(stH)))}<span>${ul}</span></div></fieldset></div>`;
   const table = (key, axis) => `<fieldset style="flex:1;margin:0"><legend>${axis} Grid Data</legend><div style="display:flex;gap:10px"><div class="scroll" style="flex:1;height:150px;border:1px solid var(--line);background:var(--field)"><table class="nmt" data-ax="${key}" style="table-layout:fixed"><colgroup><col style="width:22%"><col style="width:32%"><col style="width:22%"><col style="width:24%"></colgroup><thead><tr><th>Grid ID</th><th>${axis} <span class="nmord">Ordinate</span> (${ul})</th><th>Visible</th><th>Bubble Loc</th></tr></thead><tbody></tbody></table></div>
     <div style="display:flex;flex-direction:column;gap:6px;width:64px"><button type="button" data-add="${key}">Add</button><button type="button" data-del="${key}">Delete</button><button type="button" data-sort="${key}" style="margin-top:18px">Sort</button></div></div></fieldset>`;
-  const d = dialog("Grid System Data", `<div class="nmgs" style="display:grid;grid-template-columns:210px 220px 230px 1fr;gap:8px;align-items:stretch">
+  const d = dialog(safe ? "Set View Options" : "Grid System Data", `<div class="nmgs" style="display:grid;grid-template-columns:${safe ? "250px 330px 1fr" : "210px 220px 230px 1fr"};gap:8px;align-items:stretch">
       <div><fieldset style="margin:0 0 6px"><legend>Grid System Name</legend><input id="gN" value="${esc(sys)}" style="width:100%;box-sizing:border-box"></fieldset>
-        <fieldset style="margin:0"><legend>System Origin</legend><div style="display:grid;grid-template-columns:1fr 80px 24px;gap:4px;align-items:center"><span>Global X</span>${box("gOx", sd.origin_x)}<span>${ul}</span><span>Global Y</span>${box("gOy", sd.origin_y)}<span>${ul}</span><span>Rotation</span>${box("gOr", sd.rotation)}<span>deg</span></div></fieldset></div>
-      <fieldset style="margin:0"><legend>Story Range Option</legend><label style="display:block"><input type="radio" name="gR" value="all"${ranged ? "" : " checked"}>Default - All Stories</label><label style="display:block"><input type="radio" name="gR" value="user"${ranged ? " checked" : ""}>User Specified</label>
+        <fieldset style="margin:0${safe ? " 0 6px" : ""}"><legend>System Origin</legend><div style="display:grid;grid-template-columns:1fr 80px 24px;gap:4px;align-items:center"><span>Global X</span>${box("gOx", sd.origin_x)}<span>${ul}</span><span>Global Y</span>${box("gOy", sd.origin_y)}<span>${ul}</span><span>Rotation</span>${box("gOr", sd.rotation)}<span>deg</span></div></fieldset>${safe ? `<fieldset style="margin:0"><legend>Options</legend><div style="display:grid;grid-template-columns:auto 80px 20px;gap:4px;align-items:center"><span>Bubble Size</span><input id="gB" type="number" step="any" value="${sd.bubble_size > 0 ? +(sd.bubble_size * k).toFixed(6) : ""}"><span>${small}</span><span>Grid Color</span><span class="nmcol" style="width:80px"></span><span></span></div></fieldset>` : ""}</div>
+      ${safe ? safeMid : `<fieldset style="margin:0"><legend>Story Range Option</legend><label style="display:block"><input type="radio" name="gR" value="all"${ranged ? "" : " checked"}>Default - All Stories</label><label style="display:block"><input type="radio" name="gR" value="user"${ranged ? " checked" : ""}>User Specified</label>
         <div style="margin-left:22px"><span>Top Story</span><select id="gT" style="width:100%">${opts(stories, sd.top_story || stories[0])}</select><span>Bottom Story</span><select id="gBo" style="width:100%">${opts(stories, sd.bottom_story || stories[stories.length - 1])}</select></div></fieldset>
       <div><fieldset style="margin:0 0 6px"><legend>Click to Modify/Show:</legend><div style="display:flex;flex-direction:column;gap:4px;align-items:center"><button type="button" id="gRp" style="width:130px">Reference Points...</button><button type="button" id="gRl" style="width:130px">Reference Planes...</button></div></fieldset>
-        <fieldset style="margin:0"><legend>Options</legend><div style="display:grid;grid-template-columns:auto 80px 20px;gap:4px;align-items:center"><span>Bubble Size</span><input id="gB" type="number" step="any" value="${sd.bubble_size > 0 ? +(sd.bubble_size * k).toFixed(6) : ""}"><span>${small}</span><span>Grid Color</span><span class="nmcol" style="width:80px"></span><span></span></div></fieldset></div>
+        <fieldset style="margin:0"><legend>Options</legend><div style="display:grid;grid-template-columns:auto 80px 20px;gap:4px;align-items:center"><span>Bubble Size</span><input id="gB" type="number" step="any" value="${sd.bubble_size > 0 ? +(sd.bubble_size * k).toFixed(6) : ""}"><span>${small}</span><span>Grid Color</span><span class="nmcol" style="width:80px"></span><span></span></div></fieldset></div>`}
       <div id="gPic" style="border:1px solid var(--line);background:#fff"></div></div>
     <fieldset style="margin-top:6px" id="gRect"><legend>Rectangular Grids</legend><div style="display:flex;gap:24px;align-items:center;margin-bottom:4px"><label><input type="radio" name="gD" value="ord" checked>Display Grid Data as Ordinates</label><label><input type="radio" name="gD" value="sp">Display Grid Data as Spacing</label>
-        <button type="button" id="gQs" style="margin-left:auto">Quick Start New Rectangular Grids...</button></div>
+        <button type="button" id="gQs" style="margin-left:auto">Quick Start New Rectangular Grids...</button>${safe ? `<button type="button" id="gRp" style="width:140px">Reference Points...</button>` : ""}</div>
       <div style="display:flex;gap:10px">${table("x", "X")}${table("y", "Y")}</div></fieldset>
     <fieldset style="margin-top:6px"><legend>General Grids</legend><div style="display:flex;gap:10px"><div class="scroll" style="flex:1;height:120px;border:1px solid var(--line);background:var(--field)"><table class="nmt" id="gGen"><thead><tr><th>Grid ID</th><th>X1 (${ul})</th><th>Y1 (${ul})</th><th>X2 (${ul})</th><th>Y2 (${ul})</th><th>Visible</th><th>Bubble Loc</th></tr></thead><tbody></tbody></table></div>
       <div style="display:flex;flex-direction:column;gap:6px;width:64px;padding-top:30px"><button type="button" id="gGa">Add</button><button type="button" id="gGd">Delete</button><button type="button" id="gGs" style="margin-top:18px">Sort by ID</button></div></div></fieldset>`,
@@ -24452,7 +24509,7 @@ function etGridData(defs, sys, first, mine) {
     q(d, "#gPic").innerHTML = nmGridPicture(g); };
   const paintGen = () => { q(d, "#gGen tbody").innerHTML = general.map((r, i) => `<tr data-i="${i}"${i === general.length - 1 ? ' class="sel"' : ""}><td><input data-c="id" value="${esc(r.id)}"></td>${["x1", "y1", "x2", "y2"].map(c => `<td><input data-c="${c}" type="number" step="any" value="${r[c]}"></td>`).join("")}<td><select data-c="vis">${opts(["Yes", "No"], r.vis ? "Yes" : "No")}</select></td><td><select data-c="bub">${opts(["End", "Start"], r.bub)}</select></td></tr>`).join(""); };
   const readGen = () => d.querySelectorAll("#gGen tbody tr").forEach(tr => { const r = general[+tr.dataset.i]; r.id = q(tr, "[data-c=id]").value.trim(); ["x1", "y1", "x2", "y2"].forEach(c => r[c] = parseFloat(q(tr, `[data-c=${c}]`).value) || 0); r.vis = q(tr, "[data-c=vis]").value === "Yes"; r.bub = q(tr, "[data-c=bub]").value; });
-  const range = () => { const on = q(d, "[name=gR]:checked").value === "user"; q(d, "#gT").disabled = !on; q(d, "#gBo").disabled = !on; };
+  const range = () => { if (safe) return; const on = q(d, "[name=gR]:checked").value === "user"; q(d, "#gT").disabled = !on; q(d, "#gBo").disabled = !on; };
   d.querySelectorAll("[name=gR]").forEach(r => r.onchange = range); range();
   d.querySelectorAll("[name=gD]").forEach(r => r.onchange = () => { if (nmReadGrids(rect, g, !asSpacing())) return; refill(); });
   d.querySelectorAll("[data-add]").forEach(b => b.onclick = () => { nmReadGrids(rect, g, asSpacing()); const key = b.dataset.add, a = g[key], last = a[a.length - 1];
@@ -24462,7 +24519,7 @@ function etGridData(defs, sys, first, mine) {
   d.addEventListener("click", e => { const tr = e.target.closest(".nmt tbody tr"); if (tr) { tr.parentNode.querySelectorAll("tr").forEach(x => x.classList.toggle("sel", x === tr)); } });
   d.addEventListener("change", e => { if (e.target.closest("#gRect .nmt") && !nmReadGrids(rect, g, asSpacing())) q(d, "#gPic").innerHTML = nmGridPicture(g); });
   q(d, "#gRp").onclick = () => nmRefPoints(g, u);
-  q(d, "#gRl").onclick = () => nmRefPlanes(g, u);
+  if (!safe) q(d, "#gRl").onclick = () => nmRefPlanes(g, u);
   q(d, "#gQs").onclick = () => { nmReadGrids(rect, g, asSpacing()); nmQuickGrids(g, u, refill); };
   q(d, "#gGa").onclick = () => { readGen(); general.push({id: "", x1: 0, y1: 0, x2: 0, y2: 0, vis: true, bub: "End"}); paintGen(); };
   q(d, "#gGd").onclick = () => { readGen(); const tr = d.querySelector("#gGen tbody tr.sel"); if (tr) general.splice(+tr.dataset.i, 1); else general.pop(); paintGen(); };
@@ -24477,7 +24534,7 @@ function etGridData(defs, sys, first, mine) {
     if (![ox, oy, rz].every(isFinite)) return formError(d, "Give a number in every System Origin box.");
     // What changed of the system's own settings goes through define_grid_system first (it checks the story range), under
     // the name the system has now; then the lines, which may rename the first system.
-    const more = {}, user = q(d, "[name=gR]:checked").value === "user", top = user ? q(d, "#gT").value : null, bot = user ? q(d, "#gBo").value : null;
+    const more = {}, user = !safe && q(d, "[name=gR]:checked").value === "user", top = user ? q(d, "#gT").value : null, bot = user ? q(d, "#gBo").value : null;
     if (ox !== +(sd.origin_x || 0) || oy !== +(sd.origin_y || 0) || rz !== +(sd.rotation || 0)) Object.assign(more, {origin_x: ox, origin_y: oy, rotation: rz});
     if (top !== (sd.top_story || null) || bot !== (sd.bottom_story || null)) {
       if (user && stories.indexOf(top) > stories.indexOf(bot)) return formError(d, `The top story ${top} is below the bottom story ${bot}.`);
