@@ -19,6 +19,14 @@ public static class OlderProgram
     /// <summary>The ETABS version the Engine's forms were copied from, field by field.</summary>
     public static readonly Version FormsFrom = new(23, 2);
 
+    /// <summary>The SAP2000 version the Engine's SAP2000 forms were copied from (pictures and saves of SAP2000 26.3 on
+    /// Ahmed's PC). Measured against ETABS's 23.2, SAP2000 24 was never older, so what it has not (AssignHinge, Frame Hinge
+    /// Assigns 00, SSAbsLen kept at 0.1) failed instead of being named (Ehab's SAP2000 24 probes, issue #802, 2026-12-17).</summary>
+    public static readonly Version Sap2000FormsFrom = new(26, 3);
+
+    /// <summary>The version a program's forms were copied from: SAP2000 26.3, the others ETABS 23.2 as before.</summary>
+    public static Version FormsFromOf(CsiProgram program) => program.Key == CsiProgram.Sap2000.Key ? Sap2000FormsFrom : FormsFrom;
+
     /// <summary>The program's version as its link gives it ("" when it gives none).</summary>
     public static string VersionOf(ICsiLink link)
     {
@@ -27,17 +35,19 @@ public static class OlderProgram
     }
 
     /// <summary>True when the link's program is older than the version its forms were copied from (an unknown version is not older).</summary>
-    public static bool IsOlder(ICsiLink link) => IsOlder(VersionOf(link));
+    public static bool IsOlder(ICsiLink link) => IsOlder(VersionOf(link), FormsFromOf(link.Program));
 
-    public static bool IsOlder(string version)
+    public static bool IsOlder(string version) => IsOlder(version, FormsFrom);
+
+    public static bool IsOlder(string version, Version formsFrom)
     {
         var digits = new string(version.TakeWhile(c => char.IsDigit(c) || c == '.').ToArray()).Trim('.');
-        return Version.TryParse(digits.Contains('.') ? digits : digits + ".0", out var v) && v < FormsFrom;
+        return Version.TryParse(digits.Contains('.') ? digits : digits + ".0", out var v) && v < formsFrom;
     }
 
     /// <summary>The reason for something the program's version does not have, as the report lists it.</summary>
     public static string Why(ICsiLink link, string what) =>
-        $"{what}: {Marker} {link.Program.Name} ({VersionOf(link)}), by its own table and field list; the Engine's forms are {link.Program.Name} {FormsFrom}'s";
+        $"{what}: {Marker} {link.Program.Name} ({VersionOf(link)}), by its own table and field list; the Engine's forms are {link.Program.Name} {FormsFromOf(link.Program)}'s";
 
     /// <summary>
     /// The words an older ETABS writes in its tables for a choice the 23.2 form names in full, each as ETABS 20.0.0's own

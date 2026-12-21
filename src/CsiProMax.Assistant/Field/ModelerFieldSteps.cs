@@ -1114,9 +1114,11 @@ public static class ModelerFieldSteps
         {
             ctx.Tool("assign_joint_data", """{"objects":[""" + Q(support.Point + "@" + support.Story) + """],"spring":"CPM-PS"}""", null, "tool assign_joint_data, a spring under a support");
             ctx.Tool("assign_joint_data", """{"objects":[""" + Q(support.Point + "@" + support.Story) + """],"tables":{"Joint Assignments - Additional Mass":[{"MassXY":"1.5","MassZ":"0"}]}}""", null, "tool assign_joint_data, added mass by the program's assignment table");
-            // SAP2000's joint panel zone (its own table, PR 207), at the top of the support's column.
+            // SAP2000's joint panel zone (its own table, PR 207), at the top of the support's column. SAFE has no panel zones
+            // (assign_joint_data refuses one there, Ahmed 2026-12-21), so a SAFE model leaves the step out.
             var above = modeler.Stories().Count > 1 ? modeler.Stories()[1].Name : support.Story;
-            ctx.Tool("assign_joint_data", """{"objects":[""" + Q(support.Point + "@" + above) + """],"tables":{"Joint Panel Zone Assignments":[{"PZFrom":"Elastic","DoublerPl":"0","PZConnect":"Beams to Other Objects","AxesFrom":"Column"}]}}""",
+            if (modeler.Model.Target != CsiProMax.Model.ProgramOptions.Safe)
+                ctx.Tool("assign_joint_data", """{"objects":[""" + Q(support.Point + "@" + above) + """],"tables":{"Joint Panel Zone Assignments":[{"PZFrom":"Elastic","DoublerPl":"0","PZConnect":"Beams to Other Objects","AxesFrom":"Column"}]}}""",
                 null, "tool assign_joint_data, a joint panel zone");
         }
         ctx.Tool("define_link", """{"name":"CPM-LINK","type":"RUBBER ISOLATOR","dofs":{"U1":{"stiffness":500000},"U2":{"stiffness":1000,"damping":20},"U3":{"stiffness":1000,"damping":20}}}""", null, "tool define_link, a rubber isolator");
