@@ -8118,13 +8118,14 @@ function hmStoryGrid() {
   // SAFE 20.1's is "Edit Grid System Data": its Grid Systems box only (pictures Edit/Edit Grid System Data, Ehab's PC
   // 2026-12-15); its stories are not in this form.
   const safe = program === "safe";
-  const d = dialog(safe ? "Edit Grid System Data" : "Edit Story and Grid System Data", `<fieldset ${safe ? "hidden" : ""}><legend>Story Data</legend><div style="display:flex;gap:30px"><select id="sgSL" size="8" style="width:130px;height:110px"></select>
+  const d = dialog("Edit Story and Grid System Data", `<fieldset ${safe ? "hidden" : ""}><legend>Story Data</legend><div style="display:flex;gap:30px"><select id="sgSL" size="8" style="width:130px;height:110px"></select>
       <div style="display:flex;flex-direction:column;gap:6px;width:140px;margin-top:6px"><button id="sgS">Modify/Show Story Data...</button><span style="height:36px"></span><button id="sgQA">Quick Add Story</button><button id="sgSN">Set Story Names to Default</button></div></div></fieldset>
     <fieldset><legend>Grid Systems</legend><div style="display:flex;gap:30px"><select id="sgL" size="8" style="width:130px;height:110px"></select>
       <div style="display:flex;flex-direction:column;gap:6px;width:${safe ? 200 : 160}px"><button id="sgGA">Add New Grid System...</button><button id="sgG">Modify/Show Grid System...</button><button id="sgGD">Delete Grid System</button><span style="height:8px"></span>
         <button id="sgGC">Copy Existing Grid System...</button><span style="height:8px"></span><button id="sgDA">Add from .dxf File...</button><button id="sgDN">Add New from .dxf File...</button></div></div></fieldset>
     <div style="text-align:center;margin-top:8px"><button id="sgRV" style="width:90px">Refresh View</button></div>`,
     [["OK", d => { if (!changed) return; return submit(d, "define_stories", {stories: rows.map(r => ({name: r.name, height: r.height, was: r.was}))}); }], ["Cancel"]], {width: safe ? 520 : 340});
+  if (safe) d.querySelector(".dt b").textContent = "Edit Grid System Data";
   const paint = () => { q(d, "#sgSL").innerHTML = rows.slice().reverse().map(r => `<option>${esc(r.name)}</option>`).join("") + `<option>${esc((defs.base || {}).name || "Base")}</option>`; };
   q(d, "#sgQA").onclick = () => {
     const used = new Set(rows.map(r => r.name)); let i = rows.length + 1; while (used.has("Story" + i)) i++;

@@ -13,7 +13,7 @@ static class SafeEditMenuTests
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
             Check(html.Contains("if (program === \"safe\") m.Edit = safeEditMenu();", StringComparison.Ordinal), "SAFE models do not get SAFE's Edit menu");
             Check(html.Contains("eteEditMenu().filter(x => !x || x[0] !== \"Edit Links\").map(x => x && x[1] === \"m:storyGrid\" ? [\"Edit Grid Systems...\", \"m:storyGrid\"] : x)", StringComparison.Ordinal), "SAFE's Edit menu is not ETABS's less Edit Links, with Edit Grid Systems");
-            Check(html.Contains("dialog(safe ? \"Edit Grid System Data\" : \"Edit Story and Grid System Data\", `<fieldset ${safe ? \"hidden\" : \"\"}><legend>Story Data</legend>", StringComparison.Ordinal), "SAFE's Edit Grid System Data still shows stories");
+            Check(html.Contains("dialog(\"Edit Story and Grid System Data\", `<fieldset ${safe ? \"hidden\" : \"\"}><legend>Story Data</legend>", StringComparison.Ordinal) && html.Contains("if (safe) d.querySelector(\".dt b\").textContent = \"Edit Grid System Data\";", StringComparison.Ordinal), "SAFE's Edit Grid System Data still shows stories");
             Check(html.Contains("${program === \"safe\" ? \"\" : `<button data-page=\"story\">Story</button>`}", StringComparison.Ordinal), "SAFE's Replicate still has a Story tab");
         });
     }
