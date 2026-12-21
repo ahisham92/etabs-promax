@@ -33222,7 +33222,9 @@ function safeTemplateRefusal(f, kind) {
   if (nmSafeOwn.includes(kind)) return `SAFE's ${name} template is not built yet: where SAFE puts the ${kind === "base_mat" ? "mat, its point loads" : "footing, its loads"} and the soil springs needs a SAFE 20.1 save of this template. Start from Grid Only and draw it.`;
   const pt = q(f, '[data-k="add_pt"]');
   if (pt && pt.checked) return "Add P/T: SAFE's template tendons are not built yet (they need a SAFE 20.1 save of a template with P/T). Untick it and draw the tendons with Draw > Draw Tendons.";
-  return "";
+  // Ahmed 2026-12-17: never build SAFE from knowledge. Where SAFE puts the slab, drops and columns of a template is not
+  // read from a SAFE save yet, so these are refused by name too (asked of Ehab on #784).
+  return `SAFE's ${name} template is not built yet: where SAFE puts its slab, drop panels and columns needs a SAFE 20.1 save of this template. Start from Grid Only and draw it.`;
 }
 // The sections the Steel Deck and Staggered Truss templates make themselves (QuickTemplates.cs), and the build's key for
 // each pick of the form.
