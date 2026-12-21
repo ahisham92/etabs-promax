@@ -133,7 +133,10 @@ public static class ProgramForms
     public static IReadOnlyList<(string Item, string Table)> AnalysisForms(string target) => target switch
     {
         ProgramOptions.Sap2000 => [("Set Analysis Options...", "Analysis Options"), ("Set Active Degrees of Freedom...", "Active Degrees of Freedom")],
-        ProgramOptions.Safe => [("Automatic Mesh Settings for Floors...", "Analysis Options - Automatic Mesh Settings for Floors"), ("Cracking Analysis Options...", "Analysis Options - Cracking Analysis Options"), ("Advanced SAPFire Options...", "Analysis Options - SAPFire Options")],
+        // SAFE 20.1's (Ehab's pictures 2026-12-15, Analyze): the walls' mesh and the design and response recovery forms
+        // too, tables SAFE keeps (tables-safe.txt) with ETABS's fields.
+        ProgramOptions.Safe => [("Automatic Mesh Settings for Floors...", "Analysis Options - Automatic Mesh Settings for Floors"), ("Cracking Analysis Options...", "Analysis Options - Cracking Analysis Options"), ("Advanced SAPFire Options...", "Analysis Options - SAPFire Options"),
+            ("Automatic Rectangular Mesh Settings for Walls...", "Analysis Options - Automatic Rectangular Mesh Options for Walls"), ("Advanced Design and Response Recovery Options...", "Analysis Options - Design and Response Recovery Options")],
         _ =>
         [
             ("Set Active Degrees of Freedom...", "Analysis Options - Active Degrees of Freedom"),
