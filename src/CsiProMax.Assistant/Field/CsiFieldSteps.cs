@@ -307,8 +307,15 @@ public static class CsiFieldSteps
                     return $"{hinges} hinges";
                 });
             if (program.Key == CsiProgram.Sap2000.Key)
-                ctx.Step("SAP2000 knows every table and field the Modeler writes into the .s2k", () =>
+            {
+                // A SAP2000 older than the 26.3 the Engine's forms were copied from: a table or field it has not is named as
+                // not in that version, not failed (SAP2000 24.0.0 has no Frame Hinge Assigns 00, no HgeDistrTyp, SaveFibResp
+                // or LenOW* in table 04 and no AssignHinge in Hinges Def 01-04: Ehab's field test and probes, issue #802).
+                var notInVersion = new List<string>();
+                const string knows = "SAP2000 knows every table and field the Modeler writes into the .s2k";
+                ctx.Step(knows, () =>
                 {
+                    var older = OlderProgram.IsOlder(link);
                     var tables = CsiProMax.CsiTables.CsiTableText.Parse(File.ReadAllText(written));
                     var known = link.Tables().ToDictionary(t => t.Name.ToUpperInvariant(), t => t.Key);
                     var wrong = new List<string>();
@@ -331,9 +338,12 @@ public static class CsiFieldSteps
                         var bad = rows.SelectMany(r => r.Keys).Distinct().Where(f => !set.Contains(f)).ToList();
                         if (bad.Count > 0) wrong.Add($"'{table}' has no {string.Join(", ", bad)} (its fields: {string.Join(", ", fields)})");
                     }
+                    if (older) { notInVersion.AddRange(wrong); wrong.Clear(); }
                     FieldContext.Expect(wrong.Count == 0, string.Join(" | ", wrong));
-                    return $"{tables.Count} tables, every field known";
+                    return $"{tables.Count} tables, every field known{(notInVersion.Count > 0 ? $" but {notInVersion.Count} named as not in this version" : "")}";
                 });
+                if (notInVersion.Count > 0) OlderProgram.Name(ctx, link, knows, "the Modeler's .s2k", notInVersion);
+            }
         }
         // ---- the model must be changeable for the rest (a locked SAP2000 refused the pattern added by hand, 0.4.17) ----
         var locked = Read(ctx, "whether the model is locked", () => link.Info().Locked, false);

@@ -1059,6 +1059,10 @@ public static class PropertyTools
         if (restraint?.FirstOrDefault(r => !Dofs.Contains(r)) is { } bad) throw new ToolInputException($"'{bad}' is not one of {string.Join(", ", Dofs)}.");
         var spring = Spring(a, m0, "point");
         var tables = AssignRows(a);
+        // SAFE has no panel zones: SAFE 20.1's Assign > Joint offers restraints, springs, additional mass and floor meshing
+        // only (Ehab's pictures, issue 784, 2026-12-15), so a panel zone row is hidden on a SAFE model (Ahmed 2026-12-21).
+        if (m0.Target == ProgramOptions.Safe && tables?.Keys.FirstOrDefault(t => t.Contains("Panel Zone", StringComparison.OrdinalIgnoreCase)) is { } pz)
+            throw new ToolInputException($"{StructuralModel.TargetName(ProgramOptions.Safe)} has no panel zones: table '{pz}' is another program's, so it is hidden on a {StructuralModel.TargetName(ProgramOptions.Safe)} model.");
         if (restraint is null && spring is null && tables is null) throw new ToolInputException("Give what to assign: restraint, spring or tables.");
         if (tables is not null) Core(() => { AssignTables.Set(new PointAssign(), tables); return 0; });
         return Core(() => link.Edit(m =>

@@ -301,18 +301,7 @@ public sealed partial class EdbEdits
         // The strip's story number (series one story: 1; run copy N06 LVL 03-TOC 4, N07-N11 LVL 02-TOC 5).
         f[42].Number = fa[JStory].Number; f[43].Number = 1;
         strips.Add(strip);
-        // An end on a joint with nothing connected yet (a point drawn for the strip where nothing stands: every-button test
-        // 2026-12-06, CPM-STRIP) gets its lists of connected objects, of the kinds another joint's lists hold; it stays a
-        // point on its own, as the lone plan point PR 606 reads back.
-        foreach (var joint in new[] { a, b })
-            if (Connections(joint).Types.Items is null)
-            {
-                var like = joints.Select(Connections).FirstOrDefault(c => c.Types.Items is { Count: > 0 } && c.Numbers.Items is { Count: > 0 });
-                if (like.Types is null) throw NoTemplate("a joint with something connected");
-                var (types, numbers) = Connections(joint);
-                types.Items = []; numbers.Items = [];
-                lonely.Add((joint, like.Types.Items![0], like.Numbers.Items![0]));
-            }
+        StripEndsConnectable(joints, a, b);
         Connect(a, StripObject, strips.Count);
         Connect(b, StripObject, strips.Count);
         Changed();
@@ -354,7 +343,11 @@ public sealed partial class EdbEdits
             foreach (var k in new[] { 8, 9 })
                 if (station.Items![k].Items is { Count: > 17 } cut)
                 {
+                    // The cut's line across the strip and its width (fields 0 to 8) are the ones worked out for it, as SAFE 20.1
+                    // wrote them for CSA1 of strip-new.FDB (issue 784, 2026-12-17); the rest is the copied strip's.
                     var copy = Fresh(cutDesign);
+                    if (cut[17].Items is { Count: > 8 } worked)
+                        for (var e = 0; e <= 8; e++) copy.Items![e] = worked[e];
                     cut[17] = new Value { Kind = cut[17].Kind, Name = cut[17].Name, Class = copy.Class, Format = copy.Format, Items = copy.Items };
                 }
         g[10].Number = stations.Count;
@@ -364,9 +357,38 @@ public sealed partial class EdbEdits
         foreach (var span in f[35].Items ?? [])
             if (span.Items is { Count: > 12 } sp && sp[12].Items is { Count: > 1 } design) { design[0].Number = 0; design[1].Items = null; }
         strips.Add(strip);
+        // A strip drawn between two new points, as SAFE 20.1's own Draw > Design Strips put CSA1 on its new joints 37 and 54
+        // (Ehab's strip-new.FDB, issue 784, 2026-12-17): each joint lists the strip alone, holds 0 in field 15 and 1 first
+        // in field 20, and its plan point is left unselected.
+        foreach (var end in new[] { a, b }.Distinct())
+            if (added.Contains(end) && Connections(end).Types.Items is null)
+            {
+                var e = end.Items!;
+                if (e[15].Kind == Kind.Byte) e[15].Number = 0;
+                if (e[20].Items is { Count: > 0 } flags) flags[0].Number = 1;
+                var points = List(BaysSection, PointNameList, "plan points");
+                if (e[JNumber].Number >= 1 && e[JNumber].Number <= points.Count && points[(int)e[JNumber].Number - 1].Field("Selected") is { } selected) selected.Number = 0;
+            }
+        StripEndsConnectable(joints, a, b);
         Connect(a, StripObject, strips.Count);
         Connect(b, StripObject, strips.Count);
         Changed();
+    }
+
+    /// <summary>An end on a joint with nothing connected yet (a point drawn for the strip where nothing stands: every-button
+    /// test 2026-12-06, CPM-STRIP) gets its lists of connected objects, of the kinds another joint's lists hold; it stays a
+    /// point on its own, as the lone plan point PR 606 reads back.</summary>
+    void StripEndsConnectable(List<Value> joints, params Value[] ends)
+    {
+        foreach (var joint in ends)
+            if (Connections(joint).Types.Items is null)
+            {
+                var like = joints.Select(Connections).FirstOrDefault(c => c.Types.Items is { Count: > 0 } && c.Numbers.Items is { Count: > 0 });
+                if (like.Types is null) throw NoTemplate("a joint with something connected");
+                var (types, numbers) = Connections(joint);
+                types.Items = []; numbers.Items = [];
+                lonely.Add((joint, like.Types.Items![0], like.Numbers.Items![0]));
+            }
     }
 
     /// <summary>Takes a strip off: its record and its two joints' links to it, the exact undoing of AddStrip for the
@@ -419,7 +441,7 @@ public sealed partial class EdbEdits
     }
 
     const double OnLine = 1e-6;
-    const int MarkNormal = 0, MarkBandCorner = 1, MarkAreaCorner = 2, MarkFreeStart = 3, MarkFreeEnd = 4, MarkSupport = 6;
+    const int MarkNormal = 0, MarkBandCorner = 1, MarkAreaCorner = 2, MarkFreeStart = 3, MarkFreeEnd = 4, MarkSupport = 6, MarkStripSupport = 7;
 
     /// <summary>The station spacing and the cut offset of a new strip: the floor mesh's largest size and twice the merge
     /// tolerance (series 750 and 2 -> 4 mm; the run copy's N07-N11, 2026-12-05: 1 and 0.001 -> 0.002 m).</summary>
@@ -501,10 +523,16 @@ public sealed partial class EdbEdits
                 }
             }
         }
+        // SAFE 20.1 also supports a strip where a strip of the other direction crosses it, as a station of mark 7, and marks
+        // a column there 7 as well: CSA1 of Ehab's strip-new.FDB (issue 784, 2026-12-17) on no column line has its four
+        // supports where CSB5 to CSB8 cross it, and RC-PN's CSA5-CSA8 have 7 at their columns, which turn 6 once CSB5-CSB8
+        // are deleted (strip-nocross-base.FDB).
+        var stripSupports = IsSafe20 ? StripCrossings(x1, y1, x2, y2, length, tolerance) : [];
         // An end where no column stands (every-button test 2026-12-06: CPM-STRIP, drawn by hand on the run copy) is kept
         // as ETABS's N06 kept its ends, neither on a column: the start a station of its own (mark 3) counted with no
         // support, the end one (mark 4) numbered as the next support.
-        var (startFree, endFree) = (!supports.Any(t => t <= tolerance), !supports.Any(t => t >= length - tolerance));
+        var held = supports.Concat(stripSupports).ToList();
+        var (startFree, endFree) = (!held.Any(t => t <= tolerance), !held.Any(t => t >= length - tolerance));
         var (spacing, offset) = StripMesh();
 
         // Two rules, by the floor mesh. A general mesh (the series, mm): every corner of a floor or opening of the level
@@ -539,7 +567,7 @@ public sealed partial class EdbEdits
         }
 
         // Break points in order, a support winning over a corner at the same place.
-        var breaks = supports.Select(t => (t, mark: MarkSupport)).Concat(crossings.Select(t => (t, mark: MarkFreeEnd))).Concat(corners)
+        var breaks = supports.Select(t => (t, mark: MarkSupport)).Concat(stripSupports.Select(t => (t, mark: MarkStripSupport))).Concat(crossings.Select(t => (t, mark: MarkFreeEnd))).Concat(corners)
             .OrderBy(p => p.t).ThenByDescending(p => p.mark).ToList();
         var points = new List<(double t, int mark)>();
         foreach (var p in breaks)
@@ -551,15 +579,15 @@ public sealed partial class EdbEdits
         }
         else
         {
-            var first = points.FindIndex(p => p.mark == MarkSupport);
-            points[first] = (0, MarkSupport);
+            var first = points.FindIndex(p => p.mark is MarkSupport or MarkStripSupport);
+            points[first] = (0, points[first].mark);
         }
         if (endFree)
         {
             points.RemoveAll(p => p.t >= length - tolerance);
             points.Add((length, MarkFreeEnd));
         }
-        else points[^1] = (length, MarkSupport);
+        else points[^1] = (length, points.Last(p => p.mark is MarkSupport or MarkStripSupport).mark);
 
         var stations = new List<(double d, int mark)> { points[0] };
         for (var k = 1; k < points.Count; k++)
@@ -579,7 +607,7 @@ public sealed partial class EdbEdits
             var station = Blank("S_StripStation", 2);
             var s = station.Items!;
             SetDoubles(s, (0, d), (1, x1 + d / length * (x2 - x1)), (2, y1 + d / length * (y2 - y1)), (3, z));
-            if (mark is MarkSupport or MarkFreeEnd)
+            if (mark is MarkSupport or MarkStripSupport or MarkFreeEnd)
             {
                 support++;
                 s[4].Number = support;
@@ -618,6 +646,27 @@ public sealed partial class EdbEdits
             }
         }
         return (list, spacing);
+    }
+
+    /// <summary>Where the strips of the file cross a new strip's line (from x1, y1 along it), each within its own segment:
+    /// SAFE 20.1's supports of mark 7.</summary>
+    List<double> StripCrossings(double x1, double y1, double x2, double y2, double length, double tolerance)
+    {
+        var found = new List<double>();
+        double dx = x2 - x1, dy = y2 - y1;
+        foreach (var strip in List(ObjectsSection, StripList, "strips"))
+            foreach (var segment in strip.Items![5].Items ?? [])
+            {
+                var g = segment.Items!;
+                double ax = g[0].Double, ay = g[1].Double, ex = g[2].Double - ax, ey = g[3].Double - ay;
+                var cross = dx * ey - dy * ex;
+                if (Math.Abs(cross) <= 1e-9 * length * Math.Sqrt(ex * ex + ey * ey)) continue; // parallel
+                var t = ((ax - x1) * ey - (ay - y1) * ex) / cross; // along the new strip, 0 to 1
+                var u = ((ax - x1) * dy - (ay - y1) * dx) / cross; // along the other strip's segment, 0 to 1
+                if (t * length < -tolerance || t * length > length + tolerance || u < 0 || u > 1) continue;
+                found.Add(Math.Clamp(t * length, 0, length));
+            }
+        return found;
     }
 
     /// <summary>One of a cut's three empty stress checks: four zero records of 29 bytes (121, 501-507).</summary>
