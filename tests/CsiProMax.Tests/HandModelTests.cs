@@ -264,7 +264,7 @@ static class HandModelTests
             Ok(m, "delete_definition", """{"kind":"mass_source","name":"MsSrc2"}""");
             Check(CsiProMax.Lateral.MassSource.All(m.Model).Count <= 1, "Delete Mass Source took MsSrc2 out");
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
-            Check(html.Contains("if (program === \"sap2000\" || program === \"etabs\") return hmSapMass(a, again);") && html.Contains("free(program === \"etabs\" ? \"MsSrc\" : \"MSSSRC\")"), "the ETABS Mass Source list is not the several-sources one");
+            Check(html.Contains("if (program === \"sap2000\" || program === \"etabs\") return hmSapMass(a, again);") && html.Contains("free(program === \"sap2000\" ? \"MSSSRC\" : \"MsSrc\")"), "the ETABS Mass Source list is not the several-sources one");
         });
         yield return ("hand model: Edit Stories and Grid Systems lists every grid system and each line's system, and its Add New / Copy / Delete / Modify buttons go through define_grid_system (E4, E7 2026-12-14)", () =>
         {
