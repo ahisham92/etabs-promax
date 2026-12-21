@@ -49,8 +49,10 @@ public static partial class EdbModel
             foreach (var t in tendons)
             {
                 var points = TendonPoints(t);
+                // SAFE 20.1's tendon keeps no minimum radius (S_TendonObject@3, Ehab's tendon-new.FDB, issue 784): its line ends
+                // at the datum offset.
                 Line(["TENDON", Q(t.Field("Name")!.Text), Q(Story(t.Field("Story")!.Number)), "NUMPTS", points.Count.ToString(CultureInfo.InvariantCulture), .. points.Select(Q),
-                    "LAYER", Q("OTHER"), "DATUMOFFSET", "0", "MINCRADIUS", N(t.Field("MinRadius")!.Double)]);
+                    "LAYER", Q("OTHER"), "DATUMOFFSET", "0", .. t.Field("MinRadius") is { } r ? new[] { "MINCRADIUS", N(r.Double) } : []]);
             }
             Heading("TENDON HORIZONTAL LAYOUT");
             foreach (var t in tendons)
@@ -133,12 +135,14 @@ public static partial class EdbModel
 
         void TendonLoads()
         {
-            var tendons = Tendons4;
+            var tendons = Tendons4.Where(t => t.Field("Load") is { Class: "S_TendonLoad" } l && l.Field("Transfer") is not null).ToList();
             if (tendons.Count == 0) return;
             Heading("TENDON OBJECT LOADS");
             foreach (var t in tendons)
             {
-                if (t.Field("Load") is not { Class: "S_TendonLoad" } load) continue;
+                // SAFE 20.1's tendon load is a jacking force with two numbers before it and no named patterns (S_TendonLoad@1,
+                // tendon-new.FDB): no save names its fields yet, so it is carried as read and not written as text.
+                if (t.Field("Load") is not { Class: "S_TendonLoad" } load || load.Field("Transfer") is null) continue;
                 var (name, story) = (Q(t.Field("Name")!.Text), Q(Story(t.Field("Story")!.Number)));
                 var (transfer, final) = (load.Field("Transfer")!.Number, load.Field("Final")!.Number);
                 if (transfer <= 0 && final <= 0) continue;
