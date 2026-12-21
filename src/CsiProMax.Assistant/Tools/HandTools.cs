@@ -206,8 +206,11 @@ public static class HandTools
             }
             // Columns and walls over more than one story keep their ends where they are, as ETABS does (S02, Ahmed 2026-12-05).
             CsiProMax.Model.StorySpans.Keep(m, m.Stories.Select(x => x.Name).ToList(), list.Select(x => x.Name).ToList(), rename);
+            // Each story's level before the change, under its name after it, so a curve point on a story below stays there.
+            var levels = new Dictionary<string, double>(StringComparer.Ordinal);
+            for (var i = 0; i < m.Stories.Count; i++) if (!gone.Contains(m.Stories[i].Name)) levels[R(m.Stories[i].Name)] = m.Elevation(i);
             m.Stories = list;
-            CsiProMax.Model.EtabsObjects.FollowLevels(m);
+            CsiProMax.Model.EtabsObjects.FollowLevels(m, levels);
             StoryGridOptions.SetSplices(m, splices);
             return Done($"{rows.Count} stories above {baseName}" + (gone.Count > 0 ? $"; {gone.Count} deleted with {removed} objects on them" : ""));
         });
