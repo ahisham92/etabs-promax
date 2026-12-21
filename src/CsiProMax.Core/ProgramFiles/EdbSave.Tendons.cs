@@ -17,7 +17,7 @@ public static partial class EdbSave
 
     static string TendonKey(SlabDefs.Tendon t) => JsonSerializer.Serialize(t);
 
-    static void TendonPlan(StructuralModel was, StructuralModel now, Func<string, string, string?> joint, Action<string, Action<EdbEdits>> Do, Action<string> No)
+    static void TendonPlan(StructuralModel was, StructuralModel now, Func<string, string, string?> joint, Action<string, Action<EdbEdits>> Do, Action<string> No, bool safe20 = false)
     {
         var before = SlabDefs.Tendons(was).ToDictionary(t => (t.Name, t.Story), TendonKey);
         var after = SlabDefs.Tendons(now);
@@ -31,6 +31,15 @@ public static partial class EdbSave
         {
             if (before.TryGetValue((t.Name, t.Story), out var key) && key == TendonKey(t)) continue;
             var label = $"tendon {t.Name} at {t.Story}";
+            // SAFE 20.1: a tendon whose strands, jacking stress or losses alone changed is written in place, as SAFE 20.1
+            // saved tendon-2 and tendon-loss (EdbEdits.SetSafe20TendonLoad); anything else about it goes the ETABS way below.
+            if (safe20 && key is not null && SlabDefs.Tendons(was).Find(o => o.Name == t.Name && o.Story == t.Story) is { Jack: not null } old && t.Jack is { } jk && t.Loss is { } ls
+                && TendonKey(old with { Strands = t.Strands, Jack = old.Jack with { Stress = jk.Stress }, Loss = ls }) == TendonKey(t))
+            {
+                var (tn, ts, n, st) = (t.Name, t.Story, t.Strands, jk.Stress);
+                Do($"{label}: strands {n}, jacking {E2kText.Number(st)}, {ls.Method} losses", e => e.SetSafe20TendonLoad(tn, ts, n, st, ls));
+                continue;
+            }
             var si = now.StoryIndex(t.Story);
             if (si <= 0) { No($"{label} (not on a story above the base)"); continue; }
             var z = now.Elevation(si);
