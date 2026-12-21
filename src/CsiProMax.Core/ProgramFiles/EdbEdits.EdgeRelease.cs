@@ -22,7 +22,9 @@ public sealed partial class EdbEdits
     public void SetEdgeMomentRelease(string area, int edge)
     {
         var shell = List(ObjectsSection, ShellList, "areas").FirstOrDefault(v => v.Field("Name")?.Text == area) ?? throw new InvalidDataException($"The model has no area {area}.");
-        if (!Is(shell, "Shell", 30)) throw Refused($"area {area}, a {shell.Class} of format {shell.Format} (proven on Shell format 30)");
+        // SAFE 20.1's shell (format 28) keeps the same list of ShellEdgeRelease records: Ehab's area-edge-release.FDB, SAFE
+        // 20.1's Assign > Shell > Edge Releases on edge 1 of slab 1, changed the same two bytes (issue 784, 2026-12-21).
+        if (!Is(shell, "Shell", ShellFormat)) throw Refused($"area {area}, a {shell.Class} of format {shell.Format} (proven on Shell format 30 and SAFE 20.1's 28)");
         var edges = EdgeReleases(shell) ?? throw NoTemplate($"area {area}'s edge release records");
         if (edge < 1 || edge > edges.Count) throw Refused($"edge {edge} of area {area}, which has {edges.Count} edges");
         var r = edges[edge - 1];
