@@ -49,6 +49,9 @@ static class FieldNewerModelTests
                 var here = RealModelField.ProgramVersionHere(CsiProgram.Sap2000, gone, () => [sap24]);
                 Check(here == "24.0.0", "the one install's version when the window is gone: " + here);
                 Check(RealModelField.NewerThanProgram(RealModelField.SavedBy(path), here) == "26.3.0", "a 26.3 .SDB is newer than SAP2000 24");
+                Check(RealModelField.NeedsTranslator(CsiProgram.Sap2000, "14.2.4", here) && !RealModelField.NeedsTranslator(CsiProgram.Sap2000, "17.0.0", here)
+                    && !RealModelField.NeedsTranslator(CsiProgram.Sap2000, "14.2.4", "22.0.0") && !RealModelField.NeedsTranslator(CsiProgram.Etabs, "14.2.4", "23.2.0") && !RealModelField.NeedsTranslator(CsiProgram.Sap2000, null, here),
+                    "SAP2000 23 and newer need CSI's translator for v16 and older");
                 Check(RealModelField.ProgramVersionHere(CsiProgram.Sap2000, gone, () => [sap24, sap24 with { Number = new Version(26, 3, 0) }]) == "", "two installs and no window: no guess");
                 Check(RealModelField.ProgramVersionHere(CsiProgram.Sap2000, new MemoryEtabs(), () => [sap24]) == "23.2.0", "the link's own version comes first");
                 var said = RealModelField.VersionsSaid(CsiProgram.Sap2000, path, here);
