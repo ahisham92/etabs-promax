@@ -37,11 +37,11 @@ public sealed partial class EdbEdits
         ];
     }
 
-    /// <summary>A frame section's fillet radius (field 20), or null when the file has no steel I of that name.</summary>
+    /// <summary>A frame section's fillet radius (field 20, 21 in SAFE 20.1's), or null when the file has no steel I of that name.</summary>
     public static double? FilletOf(ProgramModel model, string name)
     {
         var x = model.Section(PropertiesSection).Field("FrameSections")?.Items?.FirstOrDefault(v => v.Field("Name")?.Text == name);
-        return x is not null && Is(x, "FrameSection", 19) && x.Items![8].Number == 1 ? x.Items[20].Double : null;
+        return x is null || x.Items![8].Number != 1 ? null : Is(x, "FrameSection", 19) ? x.Items[20].Double : Is(x, "FrameSection", 14) ? x.Items[21].Double : null; // one place later in SAFE 20.1's
     }
 
     /// <summary>The outline ETABS saved in U03: bottom-left corner at the origin, each fillet a 90° arc in 15° steps.</summary>

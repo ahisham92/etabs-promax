@@ -41,6 +41,24 @@ static class Safe20PunchingTests
             finally { File.Delete(output); }
         });
 
+        // His punch-edge.FDB of 2026-12-22: the same form with Location Type Edge 1.
+        var edge = Path.Combine(folder, "punch-edge.FDB");
+        if (File.Exists(edge))
+            yield return ("safe20 punching: joint 1 at the base made Edge 1 in RC-PN as SAFE 20.1 saved it", () =>
+            {
+                var lines = E2kWriter.Write(EdbSave.Open(start)).Split('\n').ToList();
+                lines.InsertRange(lines.FindIndex(l => l.StartsWith("$ GROUPS", StringComparison.Ordinal)), ["$ CONCRETE SLAB DESIGN PUNCHING OVERWRITES - GENERAL", "   " + Line.Replace("Interior", "Edge 1", StringComparison.Ordinal), ""]);
+                var output = Path.Combine(Path.GetTempPath(), "cpm-safe20-punching-edge.FDB");
+                try
+                {
+                    var r = EdbSave.Save(start, E2kReader.Read(string.Join("\n", lines)), output);
+                    Check(r.Written, "not written: " + string.Join(" | ", r.Refused));
+                    var diffs = ProgramFileDiff.Of(ProgramModel.Open(output), ProgramModel.Open(edge), new HashSet<int> { 1, 6, 8, 9, 10, 11 });
+                    Check(diffs.Count == 0, string.Join(" | ", diffs.Take(8).Select(d => $"{d.Section} {d.Path}: {d.Ours} / {d.Theirs}")));
+                }
+                finally { File.Delete(output); }
+            });
+
         yield return ("safe20 punching: a user perimeter on SAFE 20.1 is refused by name", () =>
         {
             var e = new EdbEdits(ProgramModel.Open(start));
