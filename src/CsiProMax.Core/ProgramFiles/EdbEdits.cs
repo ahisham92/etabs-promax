@@ -812,8 +812,23 @@ public sealed partial class EdbEdits
         var bays = noSection ? NullAreaBays() : FloorBays();
         var planPoints = corners.Select(c => c.Items![JNumber].Number).ToArray();
         var restoredBay = noSection ? null : RestoreDroppedFloorBay(bays, shells, planPoints);
-        if (restoredBay is null && bays.Any(b => b.Items![5].Items!.Select(v => v.Number).ToHashSet().SetEquals(planPoints)))
-            throw Refused("an area over a floor bay that exists already (a second level of the same panel)");
+        // The same panel a story up or down (add_slabs on two stories, a .dxf's floor at the base under one above it) stands
+        // on the bay the file has and keeps its label, as ETABS's own floors of one label on several stories share theirs
+        // in Ahmed's run copy (every-option rerun 2026-12-22: add_dxf_model 3d was refused on the run copy). One
+        // that starts at another corner gets a bay and label of its own (the run copy's F170 and F301, and five more such
+        // pairs); one whose corners go the other way round is not known.
+        if (restoredBay is null && bays.FindIndex(b => b.Items![5].Items!.Select(v => v.Number).SequenceEqual(planPoints)) is var same and >= 0)
+        {
+            var label = bays[same].Items![1].Text;
+            if (NewLabel is { Length: > 0 } asked && asked != label) throw Refused($"label {asked} on floor bay {label}");
+            if (shells.Any(s => s.Items![SOpening].Number == 0 && s.Items[SKind].Number == FloorKind && s.Items[SBay].Number == same + 1 && s.Items[SStory].Number == story))
+                throw Refused($"a second area on floor bay {label} on one story");
+            NewLabel = null;
+            restoredBay = same + 1;
+        }
+        bool SameWayRound(List<long> p) => Enumerable.Range(1, p.Count - 1).Any(k => p.Skip(k).Concat(p.Take(k)).SequenceEqual(planPoints));
+        if (restoredBay is null && bays.Any(b => b.Items![5].Items!.Select(v => v.Number).ToList() is var p && p.ToHashSet().SetEquals(planPoints) && !SameWayRound(p)))
+            throw Refused("an area over a floor bay that exists already, its corners in another order");
         Value bay;
         if (restoredBay is { } kept) bay = bays[kept - 1];
         else
@@ -875,7 +890,7 @@ public sealed partial class EdbEdits
         var wasSelected = bay.Field("Selected")!.Number;
         NewFloorDefaults(shell, bay, clockwise);
         if (noSection) NoSectionFloor(shell, template);
-        // A bay taken back keeps its own selection (R38: 0).
+        // A bay taken back or shared keeps its own selection (R38: 0).
         if (restoredBay is not null) bay.Field("Selected")!.Number = wasSelected;
         // None on the new floor of 12 corners (R38), as on a new floor of four; SAFE's floors keep one entry a corner there
         // (SAFE 20.1's own four-corner floors and SAFE 23.01's floors of 5 to 49 corners).
