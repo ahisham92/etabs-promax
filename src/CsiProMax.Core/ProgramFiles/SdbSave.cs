@@ -598,6 +598,16 @@ public static partial class SdbSave
     /// object the Engine deleted (its design procedure, its overwrites) go with it.</summary>
     static Dictionary<string, List<Dictionary<string, string>>> AsExported(Dictionary<string, List<Dictionary<string, string>>> file, Dictionary<string, List<Dictionary<string, string>>> engine, bool readBack = false)
     {
+        // A deleted solid takes the joints made with it and left with nothing connected, as SAP2000 does (X8d, 2026-12-22; SdbEdits.DeleteSolid); the Engine keeps them.
+        const string solidTable = "CONNECTIVITY - SOLID", jointTable = "JOINT COORDINATES";
+        if (!readBack && (file.GetValueOrDefault(solidTable) ?? []).Where(r => !(engine.GetValueOrDefault(solidTable) ?? []).Exists(x => S(x, "Solid") == S(r, "Solid"))).ToList() is { Count: > 0 } goneSolids)
+        {
+            static IEnumerable<string> JointsOf(Dictionary<string, string> r) => r.Where(kv => kv.Key.StartsWith("Joint", StringComparison.OrdinalIgnoreCase) && kv.Value.Length > 0).Select(kv => kv.Value);
+            var held = engine.Where(t => t.Key.StartsWith("CONNECTIVITY - ", StringComparison.OrdinalIgnoreCase)).SelectMany(t => t.Value).SelectMany(JointsOf).ToHashSet(StringComparer.Ordinal);
+            var own = goneSolids.SelectMany(JointsOf).Where(j => !held.Contains(j)).ToHashSet(StringComparer.Ordinal);
+            own.IntersectWith((file.GetValueOrDefault(jointTable) ?? []).Where(r => S(r, "SpecialJt") is "" or "No").Select(r => S(r, "Joint")));
+            foreach (var rows in engine.Values) rows.RemoveAll(r => r.TryGetValue("Joint", out var j) && own.Contains(j));
+        }
         // The Engine's end offsets row names its fields as the older .s2k does (Offset1, Offset2, RZ); SAP2000 26's export
         // and the .SDB reader say LengthI, LengthJ (button test, Ahmed 2026-12-05), with the rigid zone factor.
         if (engine.TryGetValue("FRAME OFFSET ALONG LENGTH ASSIGNMENTS", out var offs))
@@ -816,6 +826,8 @@ public static partial class SdbSave
             if (fields is not null && OnlyWhenUsed.TryGetValue(table, out var extra)) fields.UnionWith(extra);
             // A seismic code's row has a field only when its options use it (S04's S1 beside S03's row without one).
             if (fields is not null && (table.StartsWith("AUTO SEISMIC - ", StringComparison.OrdinalIgnoreCase) || table.StartsWith("AUTO WIND - ", StringComparison.OrdinalIgnoreCase))) fields.UnionWith(rows.SelectMany(r => r.Where(kv => kv.Value.Length > 0).Select(kv => kv.Key)));
+            // A hinge's scale factors are in its row only when it does not use the yield values (X3a and X3b beside S14b, 2026-12-22): dropped, the change was written as 1.
+            if (fields is not null && table.StartsWith("HINGES DEF ", StringComparison.OrdinalIgnoreCase)) fields.UnionWith(rows.SelectMany(r => r.Where(kv => kv.Value.Length > 0).Select(kv => kv.Key)));
             // A cable's added weight, projected load and geometry switches are not in an export whose cables have none: kept
             // when set, so a cable given one is refused by name rather than written without it (every-option test 2026-12-15).
             var used = table.Equals("CABLE SHAPE DATA", StringComparison.OrdinalIgnoreCase) ? new[] { "AddedWt", "ProjLoad", "UseDefGeom", "UseFrames" } : [];
@@ -870,6 +882,13 @@ public static partial class SdbSave
     /// the fields and companion rows the Engine does not hold (a new rectangle's concrete column row and time-dependent row,
     /// a new modal case's design options) with its own defaults. Every value the Engine does give must be the same in the
     /// file, so nothing of the Engine's is lost (button test, Ahmed 2026-12-05).</summary>
+    /// <summary>The diaphragm constraints the file has not got.</summary>
+    static HashSet<string> NewDiaphragms(Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> now)
+    {
+        const string table = "CONSTRAINT DEFINITIONS - DIAPHRAGM";
+        return (now.GetValueOrDefault(table) ?? []).Select(r => S(r, "Name")).Except((was.GetValueOrDefault(table) ?? []).Select(r => S(r, "Name"))).ToHashSet(StringComparer.Ordinal);
+    }
+
     static Dictionary<string, List<Dictionary<string, string>>> NewAsSaved(Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> back, Dictionary<string, List<Dictionary<string, string>>> engine)
     {
         // A new frame or area gets SAP2000's own default rows too (design procedure, auto mesh, load transfer: button test
@@ -880,6 +899,14 @@ public static partial class SdbSave
         string? KeyOf(Dictionary<string, string> r) => keys.FirstOrDefault(r.ContainsKey);
         var known = was.Values.SelectMany(rows => rows).SelectMany(r => keys.Where(r.ContainsKey).Select(k => k + "=" + r[k])).ToHashSet(StringComparer.Ordinal);
         var o = engine.ToDictionary(kv => kv.Key, kv => kv.Value.ToList(), StringComparer.OrdinalIgnoreCase);
+        // What an auto wind takes from a new diaphragm is SAP2000's own to work out (SdbEdits.WindsTakeDiaphragms).
+        if (NewDiaphragms(was, engine) is { Count: > 0 } made && back.TryGetValue(SdbWind.ExposureTable, out var exposures))
+        {
+            var kept = o.TryGetValue(SdbWind.ExposureTable, out var given) ? given : [];
+            kept.RemoveAll(r => made.Contains(S(r, "Diaphragm")));
+            kept.AddRange(exposures.Where(r => made.Contains(S(r, "Diaphragm"))));
+            o[SdbWind.ExposureTable] = kept;
+        }
         // A section given another shape is SAP2000's new section of that shape in the old one's place (P7 TRANSVERSE BEAMS,
         // 2026-12-14): its derived values and companion rows are SAP2000's, and only what the Engine set stays its own.
         const string generalTable = "FRAME SECTION PROPERTIES 01 - GENERAL";
@@ -1236,13 +1263,12 @@ public static partial class SdbSave
             // Its own self weight multiplier, as SAP2000's table edit sets it (SdbEdits.ProvenFields, x022).
             if (S(like, "SelfWtMult") != self) Do($"load pattern {name}: self weight multiplier {self}", e => e.SetField("LOAD PATTERN DEFINITIONS", e.FindRow("LOAD PATTERN DEFINITIONS", "LoadPat", name), "SelfWtMult", self));
         }
-        // A deleted pattern goes after its case and its loads (below, SdbEdits.DeleteLoadPattern; sap-cmd4 F01, F02). One with an
-        // auto lateral load keeps rows in other tables no save has shown deleted.
+        // A deleted pattern goes after its case and its loads (below, SdbEdits.DeleteLoadPattern; sap-cmd4 F01, F02), with
+        // its auto lateral load (X8h, 2026-12-22).
         var deletedPatterns = new List<string>();
         foreach (var name in wasPatterns.Keys.Where(n => !nowPatterns.ContainsKey(n)))
         {
             Handled("LOAD PATTERN DEFINITIONS", wasPatterns[name]);
-            if (S(wasPatterns[name], "AutoLoad") is { Length: > 0 } auto && auto != "None") { No($"deleting load pattern {name}, which has an auto lateral load"); continue; }
             owned.Add(("LoadPat", name));
             deletedPatterns.Add(name);
         }
@@ -1251,7 +1277,7 @@ public static partial class SdbSave
         var wasJoints = ByKey(was, "JOINT COORDINATES", "Joint");
         // Joints a new frame or area uses are made with it, as SAP2000 makes them (PR 531 AddJoint forObject).
         var usedByNew = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var (table, key) in new[] { ("CONNECTIVITY - FRAME", "Frame"), ("CONNECTIVITY - AREA", "Area"), ("CONNECTIVITY - SOLID", "Solid") })
+        foreach (var (table, key) in new[] { ("CONNECTIVITY - FRAME", "Frame"), ("CONNECTIVITY - AREA", "Area"), ("CONNECTIVITY - SOLID", "Solid"), ("CONNECTIVITY - CABLE", "Cable") })
         {
             var had = ByKey(was, table, key);
             foreach (var r in T(now, table).Where(r => !had.ContainsKey(S(r, key)))) foreach (var (k, v) in r) if (k.StartsWith("Joint", StringComparison.OrdinalIgnoreCase)) usedByNew.Add(v);
@@ -1518,11 +1544,26 @@ public static partial class SdbSave
                     default:
                         var i = new[] { "PI", "V2I", "V3I", "TI", "M2I", "M3I" }.Select(k => Yes(rb, k)).ToArray();
                         var j = new[] { "PJ", "V2J", "V3J", "TJ", "M2J", "M3J" }.Select(k => Yes(rb, k)).ToArray();
-                        if (rb.Keys.Any(k => k.EndsWith("Fix", StringComparison.OrdinalIgnoreCase) || k.StartsWith("Partial", StringComparison.OrdinalIgnoreCase)) && rb.Where(kv => kv.Key.Contains("Fix", StringComparison.OrdinalIgnoreCase)).Any(kv => kv.Value is not ("0" or "")))
-                        { No($"frame {frame}: partly fixed releases"); break; }
                         Do($"frame {frame}: releases", e => e.SetFrameReleases(frame, i, j));
                         break;
                 }
+            }
+        }
+
+        // The springs of partly fixed releases (X1c, 2026-12-22), after the releases they belong to.
+        {
+            const string table = "FRAME RELEASE ASSIGNMENTS 2 - PARTIAL FIXITY";
+            var a = ByKey(was, table, "Frame");
+            var b = ByKey(now, table, "Frame");
+            foreach (var frame in a.Keys.Union(b.Keys))
+            {
+                var (ra, rb) = (a.GetValueOrDefault(frame), b.GetValueOrDefault(frame));
+                if (ra is not null) Handled(table, ra);
+                if (rb is not null) Handled(table, rb);
+                if (ra is not null && rb is not null && Row(ra) == Row(rb) || rb is null && owned.Contains(("Frame", frame))) continue;
+                double[] End(string end) => [.. new[] { "P", "V2", "V3", "T", "M2", "M3" }.Select(k => rb is null || S(rb, k + end).Length == 0 ? 0 : D(rb, k + end))];
+                var (i, j) = (End("I"), End("J"));
+                Do($"frame {frame}: release springs {string.Join(" ", i.Select(N))} at I, {string.Join(" ", j.Select(N))} at J", e => e.SetFrameFixity(frame, i, j));
             }
         }
 
@@ -1726,6 +1767,13 @@ public static partial class SdbSave
                 if (owned.Contains(("Joint", j)) || owned.Contains(("Constraint", c))) continue; // a deleted joint or constraint takes its entries
                 Do($"joint {j}: out of constraint {c}", e => e.RemoveFromConstraint(j, c));
             }
+            // SAP2000 lists a new diaphragm in every auto wind of the model by itself (X12c, 2026-12-22): done here too, and what it
+            // works out for it is not the Engine's to give.
+            if (NewDiaphragms(was, now) is { Count: > 0 } made && T(was, "LOAD PATTERN DEFINITIONS").Any(r => S(r, "DesignType") == "Wind" && S(r, "AutoLoad") is not ("" or "None")))
+            {
+                foreach (var r in T(now, SdbWind.ExposureTable).Where(r => made.Contains(S(r, "Diaphragm")))) Handled(SdbWind.ExposureTable, r);
+                Do($"auto winds: diaphragm {string.Join(", ", made)}", e => e.WindsTakeDiaphragms());
+            }
         }
 
         // New loads on joints and frames (point and temperature), in any pattern.
@@ -1814,7 +1862,7 @@ public static partial class SdbSave
             var r = rows[0]; rows.ForEach(x => Handled("REBAR SIZES", x));
             Do($"add rebar size {name}", e => e.AddRebarSize(name, D(r, "Area"), D(r, "Diameter")));
         }
-        // A deleted rebar size (P15g CPM17; SdbEdits.DeleteRebarSize: the last one only).
+        // A deleted rebar size (P15g CPM17, X8c; SdbEdits.DeleteRebarSize).
         var nowRebar = Groups(now, "REBAR SIZES", "RebarID");
         foreach (var (name, rows) in wasRebar.Where(kv => !nowRebar.ContainsKey(kv.Key)))
         {
@@ -1822,8 +1870,7 @@ public static partial class SdbSave
             Delete($"delete rebar size {name}", e => e.DeleteRebarSize(name));
         }
         // Joint patterns (Define > Joint Patterns), as PatternDef.SetPattern adds one (sap-writer x033: JP2 after Default;
-        // SdbEdits.AddJointPattern). A deleted one is refused by name: no save shows it (0.4.113 SAP2000 report bug 2,
-        // define_table_rows CPM-JPAT, Ehab 2026-12-07).
+        // SdbEdits.AddJointPattern), and one deleted (X8g, 2026-12-22).
         {
             const string jp = "JOINT PATTERN DEFINITIONS";
             var a = ByKey(was, jp, "Pattern");
@@ -1836,7 +1883,12 @@ public static partial class SdbSave
                 owned.Add(("Pattern", name));
                 Do($"add joint pattern {name}", e => e.AddJointPattern(name));
             }
-            foreach (var (name, old) in a.Where(kv => !b.ContainsKey(kv.Key))) { Handled(jp, old); No($"deleting joint pattern {name} (Define > Joint Patterns: no SAP2000 26.3 save shows a joint pattern deleted)"); }
+            foreach (var (name, old) in a.Where(kv => !b.ContainsKey(kv.Key)))
+            {
+                Handled(jp, old);
+                if (now.Any(t => t.Key != jp && (t.Key.StartsWith("JOINT PATTERN", StringComparison.OrdinalIgnoreCase) && t.Value.Any(r => S(r, "Pattern") == name) || t.Value.Any(r => S(r, "JointPat") == name || S(r, "JtPattern") == name)))) No($"deleting joint pattern {name}, which the model's assignments use");
+                else Delete($"delete joint pattern {name}", e => e.DeleteJointPattern(name));
+            }
         }
         foreach (var (table, type, xKey, yKey) in new[] { ("FUNCTION - RESPONSE SPECTRUM - USER", "RS", "Period", "Accel"), ("FUNCTION - TIME HISTORY - USER", "TH", "Time", "Value"),
             ("FUNCTION - POWER SPECTRAL DENSITY - USER", "PSD", "Frequency", "Value"), ("FUNCTION - STEADY STATE - USER", "SS", "Frequency", "Value") })
@@ -2140,7 +2192,7 @@ public static partial class SdbSave
         }
         // New tendon sections (by strand area, as PropTendon.SetProp option 1 saves them: sdb-buttons-2 Q12).
         var wasTendons = ByKey(was, "TENDON SECTION DEFINITIONS", "TendonSect");
-        // A deleted tendon section (P15g CPM-TS; SdbEdits.DeleteTendonSection: the last one, no tendon using it).
+        // A deleted tendon section (P15g CPM-TS, X8b; SdbEdits.DeleteTendonSection, no tendon using it).
         foreach (var (name, r) in wasTendons.Where(kv => !ByKey(now, "TENDON SECTION DEFINITIONS", "TendonSect").ContainsKey(kv.Key)))
         {
             Handled("TENDON SECTION DEFINITIONS", r);
@@ -2168,7 +2220,10 @@ public static partial class SdbSave
             var area = S(r, "Specify") == "Diameter" && D(r, "Area") <= 0 ? Math.PI * D(r, "Diameter") * D(r, "Diameter") / 4 : D(r, "Area");
             if (area <= 0 || new[] { "AMod", "A2Mod", "A3Mod", "JMod", "I2Mod", "I3Mod", "MMod", "WMod" }.Any(k => r.ContainsKey(k) && D(r, k) != 1)) { No($"cable section {name}"); continue; }
             var material = T(was, "MATERIAL PROPERTIES 01 - GENERAL").Select(m => S(m, "Material")).FirstOrDefault(m => m.Equals(S(r, "Material"), StringComparison.OrdinalIgnoreCase)) ?? S(r, "Material");
-            DoSection($"add cable section {name} {N(area)} of {material}", e => e.AddCableSection(name, material, area));
+            // Its colour, when the row names one (X9a, 2026-12-22: Yellow and Gray8Dark); red otherwise, as C01 saved it.
+            long cc;
+            try { cc = S(r, "Color") is { Length: > 0 } cw ? Color(cw) : 255; } catch (InvalidDataException) { No($"cable section {name}'s colour {S(r, "Color")}"); continue; }
+            DoSection($"add cable section {name} {N(area)} of {material}", e => e.AddCableSection(name, material, area, cc));
         }
 
         // New cables between two joints, as CableObj.AddByCoord and SetCableData save them (sap-kinds-am C02, C03, 2026-12-06).
@@ -2185,6 +2240,14 @@ public static partial class SdbSave
                 // nothing else (P15i CPM-CAB4 from P15h, 2026-12-16), as for a frame (SdbEdits.ReverseCable).
                 if (S(had, "JointI") == S(r, "JointJ") && S(had, "JointJ") == S(r, "JointI")) Do($"reverse cable {name} (joint {S(r, "JointI")} to {S(r, "JointJ")})", e => e.ReverseCable(name));
                 else if (S(had, "JointI") != S(r, "JointI") || S(had, "JointJ") != S(r, "JointJ")) No($"a change to cable {name}");
+                // Another section (X9b, 2026-12-22): SdbEdits.SetCableSection, before a shape worked out with it.
+                if (T(was, "CABLE SECTION ASSIGNMENTS").FirstOrDefault(x => S(x, "Cable") == name) is { } sectWas && One("CABLE SECTION ASSIGNMENTS") is { } sectNow && Row(sectWas) != Row(sectNow))
+                {
+                    Handled("CABLE SECTION ASSIGNMENTS", sectWas);
+                    Handled("CABLE SECTION ASSIGNMENTS", sectNow);
+                    if (S(sectWas, "MatProp") != S(sectNow, "MatProp")) No($"cable {name}'s material overwrite {S(sectNow, "MatProp")}");
+                    else Do($"cable {name}: section {S(sectNow, "CableSect")}", e => e.SetCableSection(name, S(sectNow, "CableSect")));
+                }
                 // A new shape on a cable already there, as CableObj.SetCableData writes it (CableShapeChanged).
                 var before = T(was, "CABLE SHAPE DATA").FirstOrDefault(x => S(x, "Cable") == name);
                 var after = One("CABLE SHAPE DATA");
@@ -2217,7 +2280,7 @@ public static partial class SdbSave
             var length = T(now, "JOINT COORDINATES").Where(x => S(x, "Joint") == ji || S(x, "Joint") == jj).ToList() is { Count: 2 } ends
                 ? Math.Sqrt(Math.Pow(D(ends[0], "XorR") - D(ends[1], "XorR"), 2) + Math.Pow(D(ends[0], "Y") - D(ends[1], "Y"), 2) + Math.Pow(D(ends[0], "Z") - D(ends[1], "Z"), 2)) : 0;
             var value = shape is not null && S(shape, field).Length > 0 ? D(shape, field) : length;
-            if (shape is not null && (S(shape, "NumSegs") is not ("" or "1") || D(shape, "AddedWt") != 0 || D(shape, "ProjLoad") != 0 || S(shape, "UseDefGeom") is not ("" or "No" or "NO") || S(shape, "UseFrames") is not ("" or "No" or "NO")))
+            if (shape is not null && (S(shape, "NumSegs").Length > 0 && !(D(shape, "NumSegs") >= 1) || S(shape, "UseDefGeom") is not ("" or "No" or "NO") || S(shape, "UseFrames") is not ("" or "No" or "NO")))
             { No($"cable {name}'s shape {Row(shape)}"); continue; }
             if (stations is not null && (S(stations, "StationType") is not ("" or "MinNumSta") || S(stations, "AddAtElmInt") is "No" or "NO" || S(stations, "AddAtPtLoad") is "No" or "NO")) { No($"cable {name}'s output stations {Row(stations)}"); continue; }
             var min = stations is not null && S(stations, "MinNumSta").Length > 0 ? (long)D(stations, "MinNumSta") : 3;
@@ -2225,6 +2288,9 @@ public static partial class SdbSave
                 foreach (var x in T(now, t).Where(x => S(x, "Cable") == name)) Handled(t, x);
             var section = S(sect, "CableSect");
             Do($"add cable {name} from {ji} to {jj} ({section}, {type} {N(value)})", e => e.AddCable(name, ji, jj, section, type, value, min));
+            // More segments, an added weight or a projected load go on it as they do on a cable of the file (P15i, P22e, P22f; X9c on a slope).
+            if (shape is not null && (S(shape, "NumSegs").Length > 0 ? (int)D(shape, "NumSegs") : 1, Z(shape, "AddedWt"), Z(shape, "ProjLoad")) is var (pieces, more, load) && (pieces > 1 || more != 0 || load != 0))
+                Do($"cable {name}: {pieces} segments, added weight {N(more)}, projected load {N(load)}", e => e.SetCableShape(name, type, value, pieces, more, load));
         }
         foreach (var name in wasCablesDrawn.Keys.Where(n => !nowCablesDrawn.ContainsKey(n)))
         {
@@ -2888,13 +2954,14 @@ public static partial class SdbSave
             var (ji, jj) = (S(r, "JointI"), S(r, "JointJ"));
             var others = now.Where(kv => kv.Key is not ("CONNECTIVITY - LINK" or "LINK PROPERTY ASSIGNMENTS") && kv.Value.Any(x => S(x, "Link") == name)).Select(kv => kv.Key).ToList();
             if (prop.Length == 0 || ji.Length == 0 || jj.Length == 0 || ji == jj || others.Count > 0
-                || S(assign[0], "LinkFDProp") is not ("" or "None") || S(assign[0], "PropMod").Length > 0 && D(assign[0], "PropMod") != 1)
+                || S(assign[0], "PropMod").Length > 0 && D(assign[0], "PropMod") != 1)
             {
                 No($"new link {name} ({(ji == jj || jj.Length == 0 ? "one joint" : $"{ji} to {jj}")}{(prop.Length > 0 ? ", " + prop : ", no property")}" +
-                    $"{(others.Count > 0 ? "; " + string.Join(", ", others) : "")}): only a link between two joints with a property, no frequency dependent property and modifier 1 was in the saves (P19a)");
+                    $"{(others.Count > 0 ? "; " + string.Join(", ", others) : "")}): only a link between two joints with a property and modifier 1 was in the saves (P19a)");
                 continue;
             }
-            Do($"add link {name} from {ji} to {jj} ({prop})", e => e.AddLink(name, ji, jj, prop));
+            var fd = S(assign[0], "LinkFDProp") is { Length: > 0 } given && given != "None" ? given : null;
+            Do($"add link {name} from {ji} to {jj} ({prop}{(fd is null ? "" : ", " + fd)})", e => { e.AddLink(name, ji, jj, prop); if (fd is not null) e.SetLinkFdProperty(name, fd); });
         }
         // A link the file has, given another link property (LinkObj.SetProperty), is written as SAP2000 26.3 saved it in P20a
         // (pc-captures/sap-forms/P20, 2026-12-16; SdbEdits.SetLinkProperty) when that is all that changed: its frequency
@@ -2913,16 +2980,19 @@ public static partial class SdbSave
                 foreach (var x in T(now, t).Where(x => S(x, "Link") == name)) Handled(t, x);
             }
             var (pw, pn) = (T(was, "LINK PROPERTY ASSIGNMENTS").FirstOrDefault(x => S(x, "Link") == name), T(now, "LINK PROPERTY ASSIGNMENTS").FirstOrDefault(x => S(x, "Link") == name));
-            static bool Plain(Dictionary<string, string> a) => S(a, "LinkFDProp") is "" or "None" && (S(a, "PropMod").Length == 0 || D(a, "PropMod") == 1);
-            if (changed is ["LINK PROPERTY ASSIGNMENTS"] && pw is not null && pn is not null && S(pn, "LinkProp").Length > 0 && S(pw, "LinkProp") != S(pn, "LinkProp")
+            static bool Plain(Dictionary<string, string> a) => S(a, "PropMod").Length == 0 || D(a, "PropMod") == 1;
+            static string Fd(Dictionary<string, string> a) => S(a, "LinkFDProp") is { Length: > 0 } f ? f : "None";
+            if (changed is ["LINK PROPERTY ASSIGNMENTS"] && pw is not null && pn is not null && S(pn, "LinkProp").Length > 0 && (S(pw, "LinkProp") != S(pn, "LinkProp") || Fd(pw) != Fd(pn))
                 && Plain(pw) && Plain(pn) && T(was, "LINK PROPERTY ASSIGNMENTS").Count(x => S(x, "Link") == name) == 1 && T(now, "LINK PROPERTY ASSIGNMENTS").Count(x => S(x, "Link") == name) == 1)
             {
                 var (from, to) = (S(pw, "LinkProp"), S(pn, "LinkProp"));
-                Do($"link {name}'s property {from} -> {to}", e => e.SetLinkProperty(name, to));
+                if (from != to) Do($"link {name}'s property {from} -> {to}", e => e.SetLinkProperty(name, to));
+                // Its frequency dependent property (X4c, 2026-12-22).
+                if (Fd(pw) != Fd(pn)) Do($"link {name}'s frequency dependent property {Fd(pw)} -> {Fd(pn)}", e => e.SetLinkFdProperty(name, Fd(pn) == "None" ? null : Fd(pn)));
                 continue;
             }
             var what = pw is not null && pn is not null && S(pw, "LinkProp") != S(pn, "LinkProp") ? $"its property {S(pw, "LinkProp")} to {S(pn, "LinkProp")}, with {string.Join(", ", changed)}" : string.Join(", ", changed);
-            No($"a change to link {name} ({what}): no SAP2000 26.3 save shows a link changed but for its property (P20a)");
+            No($"a change to link {name} ({what}): no SAP2000 26.3 save shows a link changed but for its properties (P20a, X4c)");
         }
 
         NewObjects(was, now, refused, Handled, tendonsDone);
@@ -2947,10 +3017,11 @@ public static partial class SdbSave
                 if (hasR is not null) Handled(rt, hasR);
                 var r = hasR ?? [];
                 var level = S(r, "CalcMethod") is "" or "Exact" ? 0 : D(r, "CalcMethod");
-                if (SdbEdits.MovingResultGroups.Any(f => f != "Displs" && S(r, f).ToUpperInvariant() is not ("" or "ALL")) || r.Any(kv => kv.Value == "Yes" && kv.Key is not ("SectCut" or "Correspond" or "NegLoadsOK")))
-                    No("Moving Load Case Results Saved with a group for anything but displacements, or corresponding values of anything but frame forces (S02 and W8 have the rest)");
+                if (SdbEdits.MovingResultGroups.Any(f => f != "Displs" && !SdbEdits.MovingResultPlaces.Any(p => p.Field == f) && S(r, f).ToUpperInvariant() is not ("" or "ALL")) || r.Any(kv => kv.Value == "Yes" && kv.Key is not ("SectCut" or "Correspond" or "NegLoadsOK")))
+                    No("Moving Load Case Results Saved with a group for anything but displacements, reactions and frame forces, or corresponding values of anything but frame forces (S02, W8, X10a and X10b have the rest)");
                 else if (level != Math.Floor(level) || level < 0) No($"a moving load refinement level of {S(r, "CalcMethod")}");
-                else Do("Moving Load Case Results Saved", e => e.SetMovingResultsSaved(S(r, "SectCut") == "Yes", (int)level, S(r, "Displs") is { Length: > 0 } g ? g : "ALL", S(r, "Correspond") == "Yes", S(r, "NegLoadsOK") == "Yes"));
+                else Do("Moving Load Case Results Saved", e => e.SetMovingResultsSaved(S(r, "SectCut") == "Yes", (int)level, S(r, "Displs") is { Length: > 0 } g ? g : "ALL", S(r, "Correspond") == "Yes", S(r, "NegLoadsOK") == "Yes",
+                    S(r, "Reactions") is { Length: > 0 } gr ? gr : "ALL", S(r, "Frames") is { Length: > 0 } gf ? gf : "ALL"));
             }
         }
 
@@ -3002,8 +3073,11 @@ public static partial class SdbSave
         static string N(double v) => E2k.E2kText.Number(v + 0.0);
         List<(string, string)> general = [("DOFType", "Moment M3"), ("Symmetric", h.Symmetric ? "Yes" : "No"), ("BeyondE", h.Extrapolated ? "Extrapolated" : "To Zero"), ("FDType", h.Curvature ? "Moment-Curve" : "Moment-Rot"),
             ("UseYldForce", h.YieldForce ? "Yes" : "No"), ("UseYldDispl", h.YieldDispl ? "Yes" : "No")];
-        if (!h.YieldForce) { general.Add(("MRPosMoSF", N(h.ForceSF))); general.Add(("MRNegMoSF", N(h.ForceSF))); }
-        if (!h.YieldDispl) { general.Add(("MRPosRoSF", N(h.DisplSF))); general.Add(("MRNegRoSF", N(h.DisplSF))); }
+        if (!h.YieldForce) { general.Add(("MRPosMoSF", N(h.ForceSF))); general.Add(("MRNegMoSF", N(h.NegForceSF ?? h.ForceSF))); }
+        // A curvature's scale factor has a word of its own (X3b, 2026-12-22).
+        var turn = h.Curvature ? "MC" : "MR";
+        var by = h.Curvature ? "CuSF" : "RoSF";
+        if (!h.YieldDispl) { general.Add(($"{turn}Pos{by}", N(h.DisplSF))); general.Add(($"{turn}Neg{by}", N(h.NegDisplSF ?? h.DisplSF))); }
         general.AddRange([("LengthType", h.Relative ? "Relative" : "Absolute"), (h.Relative ? "SSRelLen" : "SSAbsLen", N(h.Length)), ("HysType", h.Kinematic ? "Kinematic" : "Isotropic")]);
         return [
             ("HINGES DEF 01 - OVERVIEW", [[("AssignHinge", "No"), ("DOFType", "Moment M3"), ("Behavior", "Deformation Controlled")]]),
@@ -3084,17 +3158,19 @@ public static partial class SdbSave
                 case "HINGES DEF 02":
                 {
                     var r = rows[0];
-                    if (rows.Count != 1 || !Only(r, "Symmetric", "BeyondE", "FDType", "UseYldForce", "UseYldDispl", "MRPosMoSF", "MRNegMoSF", "MRPosRoSF", "MRNegRoSF", "LengthType", "SSAbsLen", "SSRelLen", "HysType")
+                    if (rows.Count != 1 || !Only(r, "Symmetric", "BeyondE", "FDType", "UseYldForce", "UseYldDispl", "MRPosMoSF", "MRNegMoSF", "MRPosRoSF", "MRNegRoSF", "MCPosCuSF", "MCNegCuSF", "LengthType", "SSAbsLen", "SSRelLen", "HysType")
                         || !Word(r, "BeyondE", "To Zero") && !Word(r, "BeyondE", "Extrapolated") || !Word(r, "FDType", "Moment-Rot") && !Word(r, "FDType", "Moment-Curve")
                         || !Word(r, "HysType", "Isotropic") && !Word(r, "HysType", "Kinematic") || S(r, "LengthType") is not ("" or "Absolute" or "Relative")) return null;
                     double mp = 1, mn = 1, rp = 1, rn = 1;
                     var relative = S(r, "LengthType") == "Relative";
                     var length = relative ? 0.1 : 1.0;
-                    if (!Num(r, "MRPosMoSF", ref mp) || !Num(r, "MRNegMoSF", ref mn) || !Num(r, "MRPosRoSF", ref rp) || !Num(r, "MRNegRoSF", ref rn) || !Num(r, relative ? "SSRelLen" : "SSAbsLen", ref length)) return null;
+                    var curved = S(r, "FDType") == "Moment-Curve";
+                    if (!Num(r, "MRPosMoSF", ref mp) || !Num(r, "MRNegMoSF", ref mn) || !Num(r, curved ? "MCPosCuSF" : "MRPosRoSF", ref rp) || !Num(r, curved ? "MCNegCuSF" : "MRNegRoSF", ref rn) || !Num(r, relative ? "SSRelLen" : "SSAbsLen", ref length)) return null;
                     var (yf, yd) = (Flag(r, "UseYldForce", true), Flag(r, "UseYldDispl", true));
-                    if (!yf && mp != mn || !yd && rp != rn || !yd && S(r, "FDType") == "Moment-Curve") return null;
+                    if (curved && !yf || Flag(r, "Symmetric", true) && (!yf && mp != mn || !yd && rp != rn)) return null;
                     h = h with { Symmetric = Flag(r, "Symmetric", true), YieldForce = yf, YieldDispl = yd, ForceSF = yf ? 1 : mp, DisplSF = yd ? 1 : rp, Relative = relative, Length = length,
-                        Extrapolated = S(r, "BeyondE") == "Extrapolated", Kinematic = S(r, "HysType") == "Kinematic", Curvature = S(r, "FDType") == "Moment-Curve" };
+                        Extrapolated = S(r, "BeyondE") == "Extrapolated", Kinematic = S(r, "HysType") == "Kinematic", Curvature = curved,
+                        NegForceSF = yf || mp == mn ? null : mn, NegDisplSF = yd || rp == rn ? null : rn };
                     break;
                 }
                 case "HINGES DEF 03":

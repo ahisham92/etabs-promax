@@ -21,9 +21,13 @@ public sealed partial class SdbEdits
         public bool Kinematic { get; init; }
         /// <summary>Moment and curvature in place of moment and rotation (V4b's CPM-HG6).</summary>
         public bool Curvature { get; init; }
+        /// <summary>The negative side's scale factors when they are not the positive side's (X3a, 2026-12-22: moment 11 and 12,
+        /// rotation 0.01 and 0.02).</summary>
+        public double? NegForceSF { get; init; }
+        public double? NegDisplSF { get; init; }
     }
 
-    // Where the fields are in the 7410 bytes (S14a against S14b and P9; S10 FH7 for the rotation scale factor; P12 for the
+    // Where the fields are in the 7410 bytes (S14a against S14b and P9; S10 FH7 for the rotation scale factor; P12 and X3a for the
     // four scale factors, moment and rotation, positive then negative).
     const int HYieldForce = 37, HYieldDispl = 38, HScale = 39, HLength = 71, HRelative = 79, HCurve = 80, HDispl = 114, HForce = 191, HPositive = 350, HNegative = 379, HSymmetric = 461, HExtrapolated = 602, HKinematic = 646;
     // One whole number of each interaction surface says how the hinge was made: 2 and 3 by the window (P9, S10 FH6 to FH8), 4 by a table or the API.
@@ -36,10 +40,9 @@ public sealed partial class SdbEdits
         double At(int k) => BinaryPrimitives.ReadDoubleLittleEndian(b.AsSpan(k));
         double[] Some(int k, int n) => [.. Enumerable.Range(0, n).Select(i => At(k + 8 * i) + 0.0)]; // + 0.0: SAP2000 keeps -0 at -B
         if (b[HYieldForce] > 1 || b[HYieldDispl] > 1 || b[HRelative] > 1 || b[HSymmetric] > 1 || b[HExtrapolated] > 1 || b[HKinematic] > 1 || b[HCurve] is not (1 or 2)) return null;
-        // Different scale factors on the two sides have no save, and which pair is which is not shown.
-        if (At(HScale) != At(HScale + 16) || At(HScale + 8) != At(HScale + 24)) return null;
         var hinge = new HingeM3(b[HSymmetric] == 1, b[HYieldForce] == 1, b[HYieldDispl] == 1, At(HScale), At(HScale + 8), b[HRelative] == 1, At(HLength),
-            Some(HForce, 9), Some(HDispl, 9), Some(HPositive, 3), Some(HNegative, 3)) { Extrapolated = b[HExtrapolated] == 1, Kinematic = b[HKinematic] == 1, Curvature = b[HCurve] == 2 };
+            Some(HForce, 9), Some(HDispl, 9), Some(HPositive, 3), Some(HNegative, 3)) { Extrapolated = b[HExtrapolated] == 1, Kinematic = b[HKinematic] == 1, Curvature = b[HCurve] == 2,
+            NegForceSF = At(HScale) == At(HScale + 16) ? null : At(HScale + 16), NegDisplSF = At(HScale + 8) == At(HScale + 24) ? null : At(HScale + 24) };
         var mine = (byte[])b.Clone();
         foreach (var k in HingeMadeBy) if (mine[k] is 3 or 4) mine[k] = 2;
         var want = HingeM3Bytes();
@@ -54,7 +57,7 @@ public sealed partial class SdbEdits
         void At(int k, double v) => BinaryPrimitives.WriteDoubleLittleEndian(b.AsSpan(k), v);
         void Some(int k, double[] v) { for (var i = 0; i < v.Length; i++) At(k + 8 * i, v[i]); }
         b[HYieldForce] = (byte)(h.YieldForce ? 1 : 0); b[HYieldDispl] = (byte)(h.YieldDispl ? 1 : 0);
-        Some(HScale, [h.ForceSF, h.DisplSF, h.ForceSF, h.DisplSF]);
+        Some(HScale, [h.ForceSF, h.DisplSF, h.NegForceSF ?? h.ForceSF, h.NegDisplSF ?? h.DisplSF]);
         At(HLength, h.Length); b[HRelative] = (byte)(h.Relative ? 1 : 0);
         Some(HDispl, h.Displ); Some(HForce, h.Force); Some(HPositive, h.Positive); Some(HNegative, h.Negative);
         if (h.Displ[3] == 0) At(HDispl + 24, -0.0);
@@ -65,11 +68,12 @@ public sealed partial class SdbEdits
     static void Check(string name, HingeM3 h)
     {
         if (h.Force.Length != 9 || h.Displ.Length != 9 || h.Positive.Length != 3 || h.Negative.Length != 3) throw Refused($"hinge property {name} without its nine points and three acceptance values a side");
-        // No save shows the word SAP2000 gives a curvature's scale factor.
-        if (h.Curvature && !h.YieldDispl) throw Refused($"hinge property {name} by curvature with a scale factor of its own for it");
+        // X3b (2026-12-22) has a curvature's scale factor, the yield moment used; no save shows the word for the moment's with a curvature.
+        if (h.Curvature && !h.YieldForce) throw Refused($"hinge property {name} by curvature with a scale factor of its own for the moment");
+        if (h.Symmetric && (h.NegForceSF is not null || h.NegDisplSF is not null)) throw Refused($"symmetric hinge property {name} with other scale factors on its negative side");
         if (h.Symmetric && (Enumerable.Range(0, 4).Any(i => h.Force[i] != -h.Force[8 - i] || h.Displ[i] != -h.Displ[8 - i]) || Enumerable.Range(0, 3).Any(i => h.Negative[i] != -h.Positive[i])))
             throw Refused($"symmetric hinge property {name} whose negative side is not its positive side's");
-        if (!h.Force.Concat(h.Displ).Concat(h.Positive).Concat(h.Negative).Append(h.Length).Append(h.ForceSF).Append(h.DisplSF).All(double.IsFinite) || h.Length <= 0) throw Refused($"hinge property {name} with a length or value that is not a number");
+        if (!h.Force.Concat(h.Displ).Concat(h.Positive).Concat(h.Negative).Append(h.Length).Append(h.ForceSF).Append(h.DisplSF).Append(h.NegForceSF ?? 1).Append(h.NegDisplSF ?? 1).All(double.IsFinite) || h.Length <= 0) throw Refused($"hinge property {name} with a length or value that is not a number");
     }
 
     /// <summary>Adds a Moment M3 hinge property with the fields given, at the end of the list.</summary>

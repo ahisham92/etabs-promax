@@ -74,7 +74,9 @@ public sealed partial class SdbEdits
         List<Value> Lines(int k) => (holders[k].Items ?? []).Where(g => g.Class is not null).ToList();
         if (Lines(0).Count == 0 || Lines(1).Count == 0) throw NoTemplate($"grid lines in both X and Y of {system}");
         if (Lines(a).Any(g => g.Field("Coordinate")!.Double == coordinate)) throw new InvalidDataException($"{system} already has a {axis} grid line at {N(coordinate)}.");
-        var auto = CheckPlanLines(cs, system);
+        // Lines added by SAP2000's table have no plan line or elevation until its Grids form is used (X8a of P01, 2026-12-22): one more goes in as they did.
+        var tableMade = TableLines(cs).Count > 0;
+        var auto = tableMade ? 0 : CheckPlanLines(cs, system);
 
         // The line.
         var lines = holders[a].Items!;
@@ -95,7 +97,7 @@ public sealed partial class SdbEdits
         if (place >= 0) lines.Insert(place, g); else lines.Add(g);
         Count(holders[a]);
         cs.Items![2 + a].Number = Lines(a).Count;
-        RebuildPlanLines(cs, auto);
+        if (!tableMade) RebuildPlanLines(cs, auto);
     }
 
     /// <summary>Sets a grid system's bubble size, the BubbleSize field of its record that the Grid Lines table gives on the
@@ -120,11 +122,21 @@ public sealed partial class SdbEdits
         var g = lines.FirstOrDefault(l => l.Class is not null && l.Field("Coordinate")!.Double == coordinate && l.Field("GridID")!.Text == id)
             ?? throw new InvalidDataException($"{system} has no {axis} grid line {id} at {N(coordinate)}.");
         if (lines.Count(l => l.Class is not null) < 2) throw Refused($"deleting the last {axis} grid line of {system}, which the saves did not show");
-        var auto = CheckPlanLines(cs, system);
+        // A line SAP2000's table added has no plan line: it goes alone (X8i of X8a, 2026-12-22).
+        var alone = TableLines(cs).Contains(g);
+        var auto = alone ? 0 : CheckPlanLines(cs, system);
         lines.Remove(g);
         Count(holder);
         cs.Items![2 + a].Number = lines.Count(l => l.Class is not null);
-        RebuildPlanLines(cs, auto);
+        if (!alone) RebuildPlanLines(cs, auto);
+    }
+
+    /// <summary>The X and Y lines of a system without a plan line of their own, when every plan line there is belongs to another line.</summary>
+    static List<Value> TableLines(Value cs)
+    {
+        var plan = (cs.Field("GeneralGrids")?.Items ?? []).Select(g => g.Field("GridID")!.Text).ToHashSet(StringComparer.Ordinal);
+        var lines = GridLines(cs, 0).Select(l => (Line: l, Id: "X=" + Label(l.Field("Coordinate")!.Double))).Concat(GridLines(cs, 1).Select(l => (Line: l, Id: "Y=" + Label(l.Field("Coordinate")!.Double)))).ToList();
+        return plan.Count > 0 && plan.All(p => lines.Exists(l => l.Id == p)) ? lines.Where(l => !plan.Contains(l.Id)).Select(l => l.Line).ToList() : [];
     }
 
     /// <summary>Moves a Z grid line to a new ordinate, as SAP2000 26.3's Grids form does with Glue to Grid Lines off
@@ -457,18 +469,16 @@ public sealed partial class SdbEdits
         list[place] = changed;
     }
 
-    /// <summary>True for a link record whose bytes other than name, stiffness, damping, DOFs used and colour are those of
-    /// SAP2000's own new linear link (z004), with no fixed or nonlinear DOF and no coupling.</summary>
-    /// <summary>Takes a link property out of the file's list. Link objects and frequency dependent links name properties by
-    /// place, and no save shows those renumbered, so a model with link objects, or a property before another one that is
-    /// not a plain linear link, is refused.</summary>
+    /// <summary>Takes a link property out of the file's list. Link objects name theirs by place: a later
+    /// one's place moves down one (X4b of X4a, 2026-12-22: LP1 deleted, L1 and L2 on LP2). A property a link has is refused, as
+    /// SAP2000 keeps it.</summary>
     public void DeleteLinkProperty(string name)
     {
         Unlocked();
         var list = List("LinkProperties");
         var p = list.FindIndex(l => l.Field("Name")?.Text == name);
         if (p < 0) throw new InvalidDataException($"The file has no link property {name}.");
-        if (root.Field("Links")?.Items is { Count: > 0 }) throw Refused($"deleting link property {name} in a model with link objects; no save shows their properties renumbered");
+        LinkPropertyGoes(3, p + 1, $"link property {name}");
         list.RemoveAt(p);
         Recount("LinkProperties");
     }

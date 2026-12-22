@@ -4,8 +4,8 @@ using CsiProMax.Model;
 namespace CsiProMax.ProgramFiles;
 
 /// <summary>Curved frames in the .SDB: a straight frame made a Circular Arc - 3rd Point Coords curve, as SAP2000 26.3 saved
-/// it (sap-kinds-am V01, Ahmed's PC 2026-12-06, and P1's two other types; <see cref="SdbEdits.SetFrameCurve"/>). Every other
-/// curve change is refused by name: a change to a curve the file has, and a curve taken off. No save shows them.</summary>
+/// it (sap-kinds-am V01, Ahmed's PC 2026-12-06, and P1's two other types; <see cref="SdbEdits.SetFrameCurve"/>), and a curve
+/// changed (X2a, X2b, 2026-12-22). A curve taken off is refused by name: no save shows it.</summary>
 public static partial class SdbSave
 {
     const string CurveTable = "FRAME CURVE DATA";
@@ -28,19 +28,20 @@ public static partial class SdbSave
         foreach (var (name, c) in nowCurves)
         {
             handled(CurveTable, c);
-            if (wasCurves.TryGetValue(name, out var old))
+            var changed = wasCurves.TryGetValue(name, out var old);
+            if (old is not null)
             {
                 handled(CurveTable, old);
-                if (Row(old) != Row(c)) no($"a change to curved frame {name}'s curve ({Row(c)}): no SAP2000 save shows a curve changed");
-                continue;
+                if (Row(old) == Row(c)) continue;
             }
             if (SapCurve.Type(S(c, "CurveType")) is not { } type)
             {
                 no($"curved frame {name} of the type '{S(c, "CurveType")}', which SAP2000 26.3 does not have");
                 continue;
             }
-            if (!wasFrames.TryGetValue(name, out var of) || !nowFrames.TryGetValue(name, out var nf) || Yes(of, "IsCurved") || !Yes(nf, "IsCurved")
-                || of.Keys.Union(nf.Keys).Any(k => !k.Equals("IsCurved", StringComparison.OrdinalIgnoreCase) && S(of, k) != S(nf, k)))
+            Dictionary<string, string>? of = null, nf = null;
+            if (!changed && (!wasFrames.TryGetValue(name, out of) || !nowFrames.TryGetValue(name, out nf) || Yes(of, "IsCurved") || !Yes(nf, "IsCurved")
+                || of.Keys.Union(nf.Keys).Any(k => !k.Equals("IsCurved", StringComparison.OrdinalIgnoreCase) && S(of, k) != S(nf, k))))
             {
                 no($"curved frame {name}: only a straight frame of the file made curved, its joints kept, was in the saves (sap-kinds-am V01)");
                 continue;
@@ -54,13 +55,13 @@ public static partial class SdbSave
                 no($"curved frame {name} ({Row(c)}): a whole number of segments and a third point, with a radius for the type that has one, was in the saves");
                 continue;
             }
-            handled("CONNECTIVITY - FRAME", of);
-            handled("CONNECTIVITY - FRAME", nf);
+            if (of is not null) handled("CONNECTIVITY - FRAME", of);
+            if (nf is not null) handled("CONNECTIVITY - FRAME", nf);
             // SAP2000 drops the frame's design procedure and load transfer rows (V01).
             foreach (var t in new[] { "FRAME DESIGN PROCEDURES", "FRAME LOAD TRANSFER OPTIONS" })
                 foreach (var r in (was.GetValueOrDefault(t) ?? []).Where(r => S(r, "Frame") == name)) handled(t, r);
-            done.Add(name);
-            doStep($"frame {name}: {type} through ({N(x)}, {N(y)}, {N(z)}), {segments} segments", e => e.SetFrameCurve(name, x, y, z, segments, type, radius));
+            if (!changed) done.Add(name);
+            doStep($"frame {name}: {(changed ? "its curve now " : "")}{type} through ({N(x)}, {N(y)}, {N(z)}), {segments} segments", e => e.SetFrameCurve(name, x, y, z, segments, type, radius));
         }
         foreach (var (name, old) in wasCurves.Where(kv => !nowCurves.ContainsKey(kv.Key)))
         {
