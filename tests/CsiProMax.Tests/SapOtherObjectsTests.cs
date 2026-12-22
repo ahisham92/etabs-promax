@@ -155,8 +155,8 @@ static class SapOtherObjectsTests
                 Says(EtabsObjectTools.All, "set_curve", new { @object = beam.Label + "@" + beam.Story, type = t }, "SAP2000 has no");
             Says(EtabsObjectTools.All, "set_curve", new { @object = beam.Label + "@" + beam.Story, type = "Circular Arc - 3rd Point Coords", through = new[] { new[] { 3.0, 0.3, 3.2 } }, edge = 1 }, "SAP2000 has no floor edge curves");
             Says(EtabsObjectTools.All, "set_curve", new { @object = beam.Label + "@" + beam.Story, type = "Circular Arc - 3rd Point Coords", through = new[] { new[] { 3.0, 0.3, 3.2 } }, tension = 1 }, "SAP2000 has no spline tension");
-            Says(EtabsObjectTools.All, "set_curve", new { @object = beam.Label + "@" + beam.Story, type = "Parabolic Arc - 3rd Point Coords", through = new[] { new[] { 3.0, 0.3, 3.2 } } }, "no SAP2000 26.3 save shows");
-            Says(EtabsObjectTools.All, "set_curve", new { @object = beam.Label + "@" + beam.Story, type = "Circular Arc - Planar Point & Radius", through = new[] { new[] { 3.0, 0.3, 3.2 } } }, "no SAP2000 26.3 save shows");
+            Says(EtabsObjectTools.All, "set_curve", new { @object = beam.Label + "@" + beam.Story, type = "Parabolic Arc - 3rd Point Coords", through = new[] { new[] { 3.0, 0.3, 3.2 } }, radius = 2 }, "'radius' above 0 goes with");
+            Says(EtabsObjectTools.All, "set_curve", new { @object = beam.Label + "@" + beam.Story, type = "Circular Arc - Planar Point & Radius", through = new[] { new[] { 3.0, 0.3, 3.2 } } }, "'radius' above 0 goes with");
             Says(EtabsObjectTools.All, "set_curve", new { @object = beam.Label + "@" + beam.Story, type = "Circular Arc - 3rd Point Coords", through = new[] { new[] { 3.0, 0.3 } } }, "one 'through' point [x, y, z]");
             var etabs = new OfflineEtabs(Templates.ConcreteFrame("Etabs", [6, 5], [4], 2, 3.2));
             HandTools.All.Single(x => x.Name == "define_work_plane").Invoke(JsonDocument.Parse("""{"name":"WP1","points":[[0,0,0],[6,0,0],[0,6,3]]}""").RootElement, etabs);

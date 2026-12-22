@@ -8,17 +8,62 @@ namespace CsiProMax.Model;
 /// along the arc (both ends included), and the frame's length as the sum of the segments (0.5130951 m, the form's Curve
 /// Length 0.5131), not the true arc. The Engine keeps such a curve in <see cref="StructuralModel.Curves"/> with this type,
 /// its points [I, J, third point] and Extra ["NUMSEGS", n].
+/// The two other types are from P1 (Ahmed's PC, 2026-12-12), frames 1002 and 1003: a circular arc by its radius and a point its
+/// plane passes through, on the side of its centre (Extra ["NUMSEGS", n, "RADIUS", r]), and a parabola through a third point.
 /// </summary>
 public static class SapCurve
 {
-    /// <summary>SAP2000 26.3's word for the one curve type a save shows.</summary>
-    public const string CircularArc3rdPoint = "Circular Arc - 3rd Point Coords";
+    /// <summary>SAP2000 26.3's words for its curve types.</summary>
+    public const string CircularArc3rdPoint = "Circular Arc - 3rd Point Coords", PlanarRadius = "Circular Arc - Planar Point & Radius", Parabola = "Parabolic Arc - 3rd Point Coords";
 
     /// <summary>The number of segments SAP2000's form gives a new curve (V01: Number of Linear Segments 10).</summary>
     public const int DefaultSegments = 10;
 
-    /// <summary>SAP2000 26.3's other curve types (its FRAME CURVE DATA table help): no save shows their records yet.</summary>
-    public static readonly string[] NotSaved = ["Circular Arc - Planar Point & Radius", "Parabolic Arc - 3rd Point Coords"];
+    /// <summary>SAP2000 26.3's curve types and the whole number its record keeps for each (V01 2, P1 3 and 5).</summary>
+    public static readonly (string Name, long Code)[] Types = [(CircularArc3rdPoint, 2), (PlanarRadius, 3), (Parabola, 5)];
+
+    /// <summary>A curve type in SAP2000's own writing, or null when it has no such type.</summary>
+    public static string? Type(string type) => Types.FirstOrDefault(t => t.Name.Equals(type.Trim(), StringComparison.OrdinalIgnoreCase)).Name;
+
+    /// <summary>The radius of a curve given by one (RADIUS in its Extra), or null.</summary>
+    public static double? Radius(CurveData c)
+    {
+        var k = c.Extra.IndexOf("RADIUS");
+        return k >= 0 && k + 1 < c.Extra.Count && double.TryParse(c.Extra[k + 1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var r) ? r : null;
+    }
+
+    /// <summary>The points of a curve the Engine keeps, by its type.</summary>
+    public static List<double[]> Points(CurveData c) => Points(c.Type, c.Points[0], c.Points[2], c.Points[1], Segments(c), Radius(c) ?? 0);
+
+    /// <summary>The points of a curve of any of the three types.</summary>
+    public static List<double[]> Points(string type, double[] i, double[] third, double[] j, int segments, double radius)
+    {
+        if (segments < 1) throw new ArgumentException("A curved frame has one segment or more.");
+        var a = Sub(third, i); var b = Sub(j, i); var bb = Dot(b, b);
+        if (type == Parabola)
+        {
+            // P1's 1003: the quadratic through I, the third point and J, the third point at a.a / a.b of the way (a from I to it, b
+            // from I to J), its points equally spaced in that parameter.
+            var n = Cross(a, b);
+            var at = Dot(a, a) / Dot(a, b);
+            if (!(Dot(n, n) > 1e-18 * Dot(a, a) * bb) || !(at > 0 && at < 1)) throw new ArgumentException("The third point does not give a parabola between the frame's ends: it is on the frame's own line, or too far from its middle for the frame's length.");
+            var c2 = Scale(Sub(a, Scale(b, at)), 1 / (at * at - at));
+            var c1 = Sub(b, c2);
+            return [.. Enumerable.Range(0, segments + 1).Select(k => k == segments ? j : Add(i, Add(Scale(c1, (double)k / segments), Scale(c2, (double)k / segments * k / segments))))];
+        }
+        if (type != PlanarRadius) return Points(i, third, j, segments);
+        // P1's 1002: the shorter arc of that radius, its centre on the side of the point given.
+        var chord = Math.Sqrt(bb);
+        var side = Sub(a, Scale(b, Dot(a, b) / bb));
+        var ss = Math.Sqrt(Dot(side, side));
+        if (!(bb > 0) || !(ss > 1e-9 * chord)) throw new ArgumentException("The point given is on the frame's own line: it gives no plane for the arc.");
+        if (!(radius > chord / 2)) throw new ArgumentException("The radius is more than half the distance between the frame's ends.");
+        var up = Scale(side, 1 / ss);
+        var c = Add(Add(i, Scale(b, 0.5)), Scale(up, Math.Sqrt(radius * radius - bb / 4)));
+        var along = Scale(b, 1 / chord);
+        var half = Math.Asin(chord / 2 / radius);
+        return [.. Enumerable.Range(0, segments + 1).Select(k => -half + 2 * half * k / segments).Select(t => Add(c, Add(Scale(along, radius * Math.Sin(t)), Scale(up, -radius * Math.Cos(t)))))];
+    }
 
     /// <summary>The curve's segments (NUMSEGS in its Extra), the default when it has none.</summary>
     public static int Segments(CurveData c)

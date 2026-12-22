@@ -36,7 +36,7 @@ static class EngineCases
     /// The model's own objects and definitions for a SAP2000 or SAFE case: {FRAME}, {FRAME2}, {BEAM}, {BEAM2}, {COL},
     /// {AREA}, {AREA2}, {FLOOR}, {WALL}, {JOINT}, {JOINT2} (label@story), {POINT}, {POINT2} (joint names), {STORY},
     /// {TOP}, {BOTTOM} (the story above the base), {PATTERN}, {CASE}, {COMBO}, {FSEC}, {FSEC2}, {ASEC}, {MAT}, {CONC},
-    /// {GROUP} (ALL), and {X}, {Y}, {Z}, {ZTOP} with an optional "+n" or "-n" ({X+2}): a joint of the model's and the top's level.
+    /// {GROUP} (ALL), and {X}, {Y}, {Z}, {ZTOP} with an optional "+n" or "-n" ({X+2}): a joint of the model's and the top's level; "{BEAMMID}": a point by {BEAM}'s middle.
     /// </summary>
     public static string Fill(string steps, StructuralModel m)
     {
@@ -93,7 +93,18 @@ static class EngineCases
             // ZBOT: the base level; ZDOWN: from the top level down to the base (a move or copy by whole levels).
             var at = x.Groups[1].Value switch { "X" => pt.X, "Y" => pt.Y, "Z" => z, "ZBOT" => m.Stories[0].Elevation, "ZDOWN" => m.Stories[0].Elevation - zTop, _ => zTop };
             return N(at + (x.Groups[2].Success ? double.Parse(x.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture) : 0));
-        });
+        }).Replace("\"{BEAMMID}\"", BeamMiddle(m, beams.FirstOrDefault()));
+    }
+
+    /// <summary>"{BEAMMID}": the point [x, y, z] above {BEAM}'s middle by a twentieth of its length. A parabola's third point
+    /// has to be by the frame itself: P01's first beam is 0.48 m long, and a point 1 m away gives it none (2026-12-22).</summary>
+    static string BeamMiddle(StructuralModel m, LineAssign? beam)
+    {
+        if (beam is null || m.Lines.Find(l => l.Label == beam.Label) is not { } line) return "[0,0,0]";
+        double[] At(string joint) => m.Points.Find(p => p.Name == joint) is { } p ? [p.X, p.Y, m.Elevation(m.StoryIndex(beam.Story)) - p.Below] : [0, 0, 0];
+        var (i, j) = (At(line.PointI), At(line.PointJ));
+        var length = Math.Sqrt(i.Zip(j, (a, b) => (a - b) * (a - b)).Sum());
+        return $"[{N((i[0] + j[0]) / 2)},{N((i[1] + j[1]) / 2)},{N((i[2] + j[2]) / 2 + length / 20)}]";
     }
 
     /// <summary>The objects a tool made, from its answer: the first list of names in it.</summary>

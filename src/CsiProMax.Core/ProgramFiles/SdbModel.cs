@@ -971,7 +971,7 @@ public static class SdbModel
                         {
                             var fl = SdbEdits.FluidDamper(l);
                             Add(r, "FLDamper", fl ? "Yes" : "No", $"{from}.6 list of 30 [12] (P7 2, P9 1)");
-                            if (fl) { Add(r, "FLDLength", "2", "P7's"); Add(r, "FLDModulus", N(20394323.84444841), "P7's"); Add(r, "FLDArea", N(0.00065), "P7's"); }
+                            if (fl && SdbEdits.FluidValues(l)) { Add(r, "FLDLength", "2", "P7's"); Add(r, "FLDModulus", N(20394323.84444841), "P7's"); Add(r, "FLDArea", N(0.00065), "P7's"); }
                         }
                     }
                     if (nl is { } n)
@@ -1745,20 +1745,21 @@ public static class SdbModel
         /// <summary>A curved frame's row of FRAME CURVE DATA, as SAP2000 26.3 saved and exported it (sap-kinds-am V01, Ahmed's
         /// PC 2026-12-06: frame 1002 of the pile model made a Circular Arc - 3rd Point Coords through (26.25, 28.805, 20) with
         /// 10 segments in Edit > Edit Lines > Edit Curved Frame Geometry). The curve type is the whole number in the first 8
-        /// bytes of the curve data (2 for that type, the only one a save shows), the third point its next three numbers, and
-        /// the segments one less than the curve's point count (field 43: 11 for 10 segments). Radius is left out, as the
-        /// export left it for that type.</summary>
+        /// bytes of the curve data (2 for that type; P1's 1002 and 1003 are 3 and 5), the third point its next three numbers, and
+        /// the segments one less than the curve's point count (field 43: 11 for 10 segments). The radius is the number after
+        /// the third point, given for the type that has one.</summary>
         void FrameCurve(Value f, string from, string name)
         {
             var r = Row("FRAME CURVE DATA");
             Add(r, "Frame", name, from + ".Name");
             var data = f.Field("Curve")?.Items;
             if (data is not { Count: >= 4 }) { notes.Add($"Frame {name}'s curve data is not where the saves had it; left out."); return; }
-            Add(r, "CurveType", Word($"Frame {name} curve type", BitConverter.DoubleToInt64Bits(data[0].Double), (2, "Circular Arc - 3rd Point Coords")), from + ".Curve.0");
+            Add(r, "CurveType", Word($"Frame {name} curve type", BitConverter.DoubleToInt64Bits(data[0].Double), [.. SapCurve.Types.Select(t => ((int)t.Code, t.Name))]), from + ".Curve.0");
             Add(r, "NumSegs", (At(f, 43).Number - 1).ToString(CultureInfo.InvariantCulture), from + ".43 less 1");
             Add(r, "XGlobal", N(data[1].Double), from + ".Curve.1");
             Add(r, "YGlobal", N(data[2].Double), from + ".Curve.2");
             Add(r, "ZGlobal", N(data[3].Double), from + ".Curve.3");
+            if (data.Count > 4 && data[4].Double != 0) Add(r, "Radius", N(data[4].Double), from + ".Curve.4 (P1's 1002)");
         }
 
         void Cable(Value f, string from, string name)
@@ -1919,11 +1920,14 @@ public static class SdbModel
                 var name = p.Field("Name")!.Text;
                 var row = Row("LOAD PATTERN DEFINITIONS");
                 Add(row, "LoadPat", name, from + ".Name");
-                Add(row, "DesignType", Word($"Load pattern {name} type", p.Field("DesignType")!.Number, (1, "Dead"), (2, "Super Dead"), (3, "Live"), (5, "Quake"), (6, "Wind"), (8, "Other"), (14, "Wave"), (34, "Prestress")), from + ".DesignType"); // 5, 6: sap-vars w005, x001, x005; 14: y005; 2, 34: big test D19011
+                Add(row, "DesignType", Word($"Load pattern {name} type", p.Field("DesignType")!.Number, (1, "Dead"), (2, "Super Dead"), (3, "Live"), (5, "Quake"), (6, "Wind"), (8, "Other"), (14, "Wave"), (34, "Prestress"), (59, "Transportation")), from + ".DesignType"); // 5, 6: sap-vars w005, x001, x005; 14: y005; 2, 34: big test D19011
                 Add(row, "SelfWtMult", N(p.Field("SelfWeightMultiplier")!.Double), from + ".SelfWeightMultiplier");
                 Add(row, "GUID", p.Field("Guid")!.Text, from + ".Guid");
                 if (p.Field("Notes")!.Text is { Length: > 0 } note) Add(row, "Notes", note, from + ".Notes");
                 AutoSeismic(p, name, from, row);
+                // The wind values wait for a save with them away from their defaults (W14, asked 2026-12-22): said, never left out in silence.
+                if (p.Field("DesignType")!.Number == 6 && p.Items is { Count: > 5 } wf && wf[5].Bytes is { Length: 8 } wp && BitConverter.ToInt32(wp, 4) is > 0 and var w && w <= List(model, "AutoWindLoads").Count)
+                    notes.Add($"Load pattern {name} has SAP2000's auto wind load {List(model, "AutoWindLoads")[w - 1].Field("Code")?.Text}: it stays in the file as it is, and its values are not shown yet.");
             }
         }
 
@@ -1984,7 +1988,7 @@ public static class SdbModel
                 {
                     var b = hd.Bytes;
                     Add(row, "DesTypeOpt", Word($"Load case {name} design type option", BitConverter.ToInt32(b, 39), (0, "Prog Det"), (1, "User")), from + ".HystereticDamping[0] bytes 39-42");
-                    Add(row, "DesignType", Word($"Load case {name} design type", BitConverter.ToInt32(b, 35), (1, "Dead"), (2, "Super Dead"), (3, "Live"), (5, "Quake"), (6, "Wind"), (8, "Other"), (14, "Wave"), (34, "Prestress"), (9, "Vehicle Live")), from + ".HystereticDamping[0] bytes 35-38"); // 9: a moving load case (P17c)
+                    Add(row, "DesignType", Word($"Load case {name} design type", BitConverter.ToInt32(b, 35), (1, "Dead"), (2, "Super Dead"), (3, "Live"), (5, "Quake"), (6, "Wind"), (8, "Other"), (14, "Wave"), (34, "Prestress"), (59, "Transportation"), (9, "Vehicle Live")), from + ".HystereticDamping[0] bytes 35-38"); // 9: a moving load case (P17c)
                     // Whether the design action is the program's or the user's: the whole number at byte 47 (sap-vars w004, User with Short-Term Composite).
                     Add(row, "DesActOpt", Word($"Load case {name} design action option", BitConverter.ToInt32(b, 47), (0, "Prog Det"), (1, "User")), from + ".HystereticDamping[0] bytes 47-50");
                     Add(row, "DesignAct", Word($"Load case {name} design action", BitConverter.ToInt32(b, 43), (1, "Non-Composite"), (2, "Short-Term Composite"), (3, "Long-Term Composite"), (4, "Staged"), (5, "Other")), from + ".HystereticDamping[0] bytes 43-46");

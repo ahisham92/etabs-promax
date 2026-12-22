@@ -131,14 +131,14 @@ static class SdbCurveTests
             var out2 = Path.Combine(Path.GetTempPath(), "cpm-sapcurve-engine.sdb");
             Same("set_curve", SdbSave.Save(p01, link.Model, out2), out2);
 
-            // SAP2000's other types, and a curve taken off V01's frame, are refused by name.
-            foreach (var type in SapCurve.NotSaved)
+            // A type SAP2000 does not have, and a curve taken off V01's frame, are refused by name.
+            foreach (var type in new[] { "Spline Curve" })
             {
                 var other = Of(v01);
                 other["FRAME CURVE DATA"].Single(x => x["Frame"] == "1002")["CurveType"] = type;
                 var out3 = Path.Combine(Path.GetTempPath(), "cpm-sapcurve-other.sdb");
                 var r = SdbSave.Save(p01, other, out3);
-                if (r.Written || !r.Refused.Any(x => x.Contains("only Circular Arc - 3rd Point Coords", StringComparison.Ordinal))) failures.Add($"{type}: not refused by name: {string.Join(" | ", r.Refused.Take(3))}");
+                if (r.Written || !r.Refused.Any(x => x.Contains("does not have", StringComparison.Ordinal))) failures.Add($"{type}: not refused by name: {string.Join(" | ", r.Refused.Take(3))}");
                 if (File.Exists(out3)) File.Delete(out3);
             }
             var straight = Of(p01);

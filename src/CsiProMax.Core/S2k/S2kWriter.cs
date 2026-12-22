@@ -153,12 +153,13 @@ public static class S2kWriter
             var name = Name(f.Label, f.Story);
             frameNames[(f.Label, f.Story)] = name;
             lengths[name] = f.Length;
-            // A SAP2000 curved frame (set_curve, Circular Arc - 3rd Point Coords; sap-kinds-am V01): IsCurved and its curve row.
-            var sapCurve = m.Curves?.Find(c => c.Kind == "line" && c.Label == f.Label && c.Story == f.Story && c.Type == SapCurve.CircularArc3rdPoint && c.Points.Count >= 3);
+            // A SAP2000 curved frame (set_curve; sap-kinds-am V01, P1): IsCurved and its curve row.
+            var sapCurve = m.Curves?.Find(c => c.Kind == "line" && c.Label == f.Label && c.Story == f.Story && SapCurve.Type(c.Type) is not null && c.Points.Count >= 3);
             connect.Add(Row(("Frame", name), ("JointI", Joint(f.I)), ("JointJ", Joint(f.J)), ("IsCurved", sapCurve is null ? "No" : "Yes")));
             if (sapCurve is not null)
-                curves.Add(Row(("Frame", name), ("CurveType", SapCurve.CircularArc3rdPoint), ("NumSegs", SapCurve.Segments(sapCurve).ToString(CultureInfo.InvariantCulture)),
-                    ("XGlobal", N(sapCurve.Points[2][0])), ("YGlobal", N(sapCurve.Points[2][1])), ("ZGlobal", N(sapCurve.Points[2][2]))));
+                curves.Add([.. Row(("Frame", name), ("CurveType", sapCurve.Type), ("NumSegs", SapCurve.Segments(sapCurve).ToString(CultureInfo.InvariantCulture)),
+                    ("XGlobal", N(sapCurve.Points[2][0])), ("YGlobal", N(sapCurve.Points[2][1])), ("ZGlobal", N(sapCurve.Points[2][2]))),
+                    .. SapCurve.Radius(sapCurve) is { } radius ? Row(("Radius", N(radius))) : []]);
             Group(f.Story, "Frame", name);
             if (f.Section is { Length: > 0 } section && shapes.TryGetValue(section, out var shape))
                 frameSections.Add(Row(("Frame", name), ("SectionType", shape), ("AutoSelect", "N.A."), ("AnalSect", section), ("MatProp", "Default")));
