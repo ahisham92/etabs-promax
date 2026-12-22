@@ -42,6 +42,9 @@ public sealed class Lane
     public List<string> Frames { get; set; } = [];
     public double Offset { get; set; }
     public double Width { get; set; }
+    /// <summary>SAP2000's other Lane Definition Data fields by name (LoadGroup, DiscAlong, DiscAcross, DiscSpan, DiscSpanFac,
+    /// DiscLane, DiscLaneFac, LeftType, RightType, Color), as the file had them; empty for a lane made here.</summary>
+    public Dictionary<string, string> Data { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 }
 
 /// <summary>A vehicle: a standard one by name (HL-93K and the like), or a general one by its axles.</summary>
@@ -55,12 +58,22 @@ public sealed class Vehicle
     public List<Axle> Axles { get; set; } = [];
     /// <summary>A general vehicle's uniform load along its length (force per length), 0 for none.</summary>
     public double Uniform { get; set; }
+    /// <summary>A general vehicle's Vehicle Remains Fully in Path.</summary>
+    public bool StayInLane { get; set; }
 }
 
 public sealed class Axle
 {
     public double Load { get; set; }
+    /// <summary>The distance from the load before it (SAP2000's Minimum Distance).</summary>
     public double Spacing { get; set; }
+    /// <summary>SAP2000's Load Length Type (<see cref="ExtrasDefs.LoadLengthTypes"/>), or "" for a plain axle: the first one
+    /// leads and the others follow at fixed distances.</summary>
+    public string Type { get; set; } = "";
+    /// <summary>Variable Length: the Maximum Distance.</summary>
+    public double Max { get; set; }
+    /// <summary>The uniform load over this load's length, when it has a type.</summary>
+    public double Uniform { get; set; }
 }
 
 /// <summary>A vehicle class: the vehicles a moving load case moves, each with its scale factor.</summary>
@@ -197,7 +210,7 @@ public static class ExtrasDefs
 
     // ---- moving loads ----
 
-    public static Lane SetLane(StructuralModel m, string name, IReadOnlyList<string> frames, double offset, double width)
+    public static Lane SetLane(StructuralModel m, string name, IReadOnlyList<string> frames, double offset, double width, IReadOnlyDictionary<string, string>? data = null)
     {
         Name(name, "lane");
         if (frames.Count == 0) throw new ArgumentException("A lane runs along frames: name them, as label@story, in order.");
@@ -210,12 +223,37 @@ public static class ExtrasDefs
         }
         if (!double.IsFinite(offset)) throw new ArgumentException("The lane's offset is a number.");
         Positive(width, "lane width");
+        // A lane changed keeps the rest of what SAP2000 has for it.
+        var kept = m.Extras?.Lanes.Find(x => x.Name == name)?.Data;
         var lane = new Lane { Name = name, Frames = named, Offset = offset, Width = width };
+        foreach (var (k, v) in kept ?? []) lane.Data[k] = v;
+        foreach (var (k, v) in data ?? new Dictionary<string, string>()) lane.Data[k] = v;
         Replace(Of(m).Lanes, x => x.Name, lane);
         return lane;
     }
 
-    public static Vehicle SetVehicle(StructuralModel m, string name, string standard, double scale, IReadOnlyList<Axle> axles, double uniform)
+    /// <summary>SAP2000's Load Length Types of a general vehicle (Vehicles 3 - General Vehicles 2 - Loads, LoadType).</summary>
+    public static readonly string[] LoadLengthTypes = ["Leading Load", "Trailing Load", "Fixed Length", "Variable Length"];
+
+    /// <summary>A general vehicle by SAP2000's own loads, each with its Load Length Type (its Vehicle Data form).</summary>
+    static Vehicle ByLoads(StructuralModel m, string name, IReadOnlyList<Axle> loads, bool stay)
+    {
+        var v = new Vehicle { Name = name, StayInLane = stay };
+        foreach (var a in loads)
+        {
+            var type = Pick(LoadLengthTypes, a.Type, "load length type");
+            Positive(a.Load, "axle load");
+            Positive(a.Uniform, "uniform load");
+            var length = type is "Fixed Length" or "Variable Length";
+            if (length) Positive(a.Spacing, "minimum distance");
+            if (type == "Variable Length" && a.Max != 0 && a.Max < a.Spacing) throw new ArgumentException("A load's maximum distance is not less than its minimum distance.");
+            v.Axles.Add(new Axle { Type = type, Load = type == "Trailing Load" ? 0 : a.Load, Spacing = length ? a.Spacing : 0, Max = type == "Variable Length" ? a.Max : 0, Uniform = a.Uniform });
+        }
+        Replace(Of(m).Vehicles, x => x.Name, v);
+        return v;
+    }
+
+    public static Vehicle SetVehicle(StructuralModel m, string name, string standard, double scale, IReadOnlyList<Axle> axles, double uniform, bool stay = false)
     {
         Name(name, "vehicle");
         var v = new Vehicle { Name = name, Scale = scale };
@@ -223,6 +261,12 @@ public static class ExtrasDefs
         if (standard.Length > 0) v.Standard = Pick(StandardVehicles, standard, "standard vehicle");
         else
         {
+            if (axles.Any(a => a.Type.Length > 0))
+            {
+                if (Math.Abs(scale - 1) > 1e-12) throw new ArgumentException("A general vehicle has no scale factor in SAP2000; give its loads as they are.");
+                return ByLoads(m, name, axles, stay);
+            }
+            v.StayInLane = stay;
             if (axles.Count == 0) throw new ArgumentException("A general vehicle needs axles (each a load and its distance from the axle before it); a uniform load goes between them.");
             // SAP2000's general vehicle has its uniform load between axles and no scale factor of its own, so anything else
             // would not reach SAP2000 (Ahmed 2026-12-04: every Engine edit reaches the program).
