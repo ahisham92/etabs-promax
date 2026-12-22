@@ -10,6 +10,7 @@ using CsiProMax.Model;
 ///   its own: the save called that "other assignments" (EdbSave.SameRest).
 /// - Excel/table import of the grid lines put a second grid system's line "A" with the first's (ModelTables, Grids).
 /// - Story Data after a curved wall put the wall's bottom edge at its top (EtabsObjects.FollowLevels).
+/// - A save left an empty table list, so the next save with nothing changed was refused (ModelFile.Stamp).
 /// - Excel/table import of the area sections refused a null area's own section "None" (ModelTables, AreaSections).
 /// - A 3D template's column on a joint with nothing connected was refused for want of that joint's lists (EdbEdits.Connect).
 /// </summary>
@@ -68,6 +69,18 @@ static class EtabsRecount1221Tests
             var copy = ModelFile.FromJson(ModelFile.ToJson(m));
             ModelTables.Import(copy, tables);
             Check(copy.AreaAssigns.Single(x => x.Label == a.Label && x.Story == a.Story).Section == "None", "the area's section None did not come back");
+        });
+
+        yield return ("recount 12-21: an empty table list is no change of the model, a table with a row is", () =>
+        {
+            var m = Templates.ConcreteFrame("Stamp", [6, 5], [4], 3, 3.2);
+            m.DefinitionTables = null; m.Kept = null;
+            var none = ModelFile.Stamp(m);
+            m.DefinitionTables = new(StringComparer.OrdinalIgnoreCase); m.Kept = new();
+            Check(ModelFile.Stamp(m) == none, "an empty table list read as a change");
+            Check(m.DefinitionTables is not null, "the stamp changed the model itself");
+            m.DefinitionTables["CPM table"] = [new() { ["Name"] = "A" }];
+            Check(ModelFile.Stamp(m) != none, "a table with a row did not read as a change");
         });
 
         yield return ("recount 12-21: Story Data keeps a wall's curved bottom edge on the story below", () =>
