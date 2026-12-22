@@ -624,6 +624,46 @@ static partial class SdbSaves26Tests
             try { e.DeleteFrame("214"); } catch (Exception x) when (x.Message.Contains("CPM-STG")) { return; }
             throw new Exception("frame 214, which a stage names, went");
         });
+        // Quick Start's Parabolic Tendon 1 over two spans on a tendon drawn straight between its joints (S4a): made straight, then shaped again.
+        yield return ("sdb saves26: a tendon given S4a's two parabolic spans is SAP2000's own record, and saves through the Engine (CPM_SAP_SAVES26)", () =>
+        {
+            var flat = Path.Combine(Path.GetTempPath(), "cpm-s4a-" + Guid.NewGuid().ToString("N")[..8] + ".sdb");
+            try
+            {
+                var mine = ProgramModel.Open(Path.Combine(folder, "S4a.sdb"));
+                Value Tendon() => mine.Section(1).Field("Frames")!.Items!.First(f => f.Field("Name")?.Text == "1" && f.Field("PTTendon")?.Field("Segments")?.Items is { Count: > 0 });
+                var sap = ProgramModel.Open(Path.Combine(folder, "S4a.sdb")).Section(1).Field("Frames")!.Items!.First(f => f.Field("Name")?.Text == "1");
+                // Its seven calculator points as pictured (s4-parabolic1-2span-layout); no table has them, so the Engine's tendon has none.
+                var pt = sap.Field("PTTendon")!;
+                var calc = pt.Field("CalcPoints")!.Items!.Select(p => string.Join(" ", new[] { "Coord1", "Coord2", "Slope" }.Select(k => p.Field(k)!.Double.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture))));
+                Equal("calculator points", "0 0.3048 -0.5419|2.25 -0.3048 0|4.25 0.1385 0.4433|5 0.3048 0|5.75 0.1385 -0.4433|7.75 -0.3048 0|10 0.3048 0.5419", string.Join("|", calc));
+                foreach (var k in new[] { "CalcPlane", "NumCalcPoints", "CalcSegments" }) pt.Field(k)!.Number = 0;
+                pt.Field("CalcPoints")!.Items = null;
+                var segs = sap.Field("PTTendon")!.Field("Segments")!.Items!.Select(s => (s.Field("Type")!.Number, s.Field("X")!.Double, s.Field("Y")!.Double, s.Field("Z")!.Double)).ToList();
+                var e = new SdbEdits(mine);
+                e.SetTendonShape("1", 1.524, (0, 0, 5), [(SdbEdits.TendonLinear, 10, 0, 5)]);
+                mine.Write(flat);
+                var (_, x, y, z) = segs[0];
+                e.SetTendonShape("1", 1.524, (x, y, z), segs.Skip(1).ToList());
+                // Tendon Data cuts each half parabola in two (24 pieces here); a tendon that came in by its tables is cut in equal steps along
+                // its chord (P1-P3, S1-S2), and the Engine writes those: its points, their number, the pieces' lengths and their sum are left out.
+                var items = Tendon().Items!;
+                var at = items.FindIndex(v => v.Name == "CurvePoints");
+                foreach (var k in new[] { 18, at - 1, at, 45 }) sap.Items![k] = items[k];
+                if (Off(Tendon(), sap, "") is { } off) throw new Exception(off);
+                var r = SdbSave.Save(flat, ProgramModelOpen.ReadItself(Path.Combine(folder, "S4a.sdb"))!.Model, flat);
+                if (r.Refused.Count > 0) throw new Exception("refused: " + string.Join("; ", r.Refused.Take(4)));
+                if (Off(ProgramModel.Open(flat).Section(1).Field("Frames")!.Items!.First(f => f.Field("Name")?.Text == "1"), sap, "") is { } saved) throw new Exception("saved: " + saved);
+            }
+            finally { File.Delete(flat); }
+            // A number to a part in 10^12: SAP2000's points on a parabola carry its own last-digit rounding.
+            static string? Off(Value a, Value b, string path)
+            {
+                if (a.Kind == CsiProMax.ProgramFiles.RecordLayouts.Kind.Double) return Math.Abs(a.Double - b.Double) <= 1e-12 * Math.Max(1, Math.Abs(b.Double)) ? null : $"{path}: {a.Double:R}, SAP2000 {b.Double:R}";
+                if (a.Items is { } x && b.Items is { } y) return x.Count != y.Count ? $"{path}: {x.Count} items, SAP2000 {y.Count}" : x.Select((v, i) => Off(v, y[i], path + "/" + i)).FirstOrDefault(v => v is not null);
+                return a.Number == b.Number && a.Text == b.Text ? null : $"{path}: {a.Number} {a.Text}, SAP2000 {b.Number} {b.Text}";
+            }
+        });
         // What the Engine has no form for stays in the file: S08 saved unchanged keeps its stages, steady state and PSD cases,
         // and named sets and layers go into P01 through the Engine's own model.
         yield return ("sdb saves26: S08 saved from the Engine keeps its cases (CPM_SAP_SAVES26)", () => Saved(folder, "S08", null, "CASE - ", "LOAD CASE DEFINITIONS"));
