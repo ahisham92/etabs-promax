@@ -280,7 +280,7 @@ public sealed partial class SdbEdits
 
         var record = Blank("AutoSeismic", 8);
         var f = record.Items!;
-        if (f.Count != 14 || f[0].Kind != Kind.Int32 || f[1].Kind != Kind.Text) throw NoTemplate("the auto seismic record's layout as the saves showed it");
+        if (f.Count != 19 || f[0].Kind != Kind.Int32 || f[1].Kind != Kind.Text) throw NoTemplate("the auto seismic record's layout as the saves showed it");
         f[0].Number = saved.Number;
         SetText(f[1], saved.Word);
         foreach (var (field, cls, hex) in saved.Fields)
@@ -294,9 +294,7 @@ public sealed partial class SdbEdits
             else
             {
                 var bytes = Convert.FromHexString(hex!);
-                var raw = f[int.Parse(field, System.Globalization.CultureInfo.InvariantCulture)];
-                if (raw.Kind != Kind.Raw || raw.Bytes.Length != bytes.Length) throw NoTemplate($"the auto seismic record's field {field}");
-                raw.Bytes = bytes;
+                PutSeismicBlock(f, field, bytes);
             }
         }
         BinaryPrimitives.WriteDoubleLittleEndian(f[2].Bytes.AsSpan(47), zs.Max());

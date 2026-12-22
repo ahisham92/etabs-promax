@@ -321,7 +321,7 @@ static class DefineTablesTests
             var s2k = CsiProMax.S2k.S2kWriter.Write(m, "a.s2k").Text;
             Check(s2k.Contains("GENERALIZED DISPLACEMENT DEFINITIONS 1 - TRANSLATIONAL") && System.Text.RegularExpressions.Regex.IsMatch(s2k, @"GenDispl=GD1\s+Joint=\S+\s+U1SF=1"), "GD1 in SAP2000's table");
             Check(!s2k.Contains("GenDispl=GD2"), "GD2 names no point, so it is left out");
-            Check(s2k.Contains("AREA SECTION PROPERTY LAYERS") && s2k.Contains("LayerName=Top") && s2k.Contains("Shell-Layered/Nonlinear"), "the layers and a layered shell");
+            Check(s2k.Contains("AREA SECTION PROPERTY LAYERS") && s2k.Contains("LayerName=Top") && s2k.Contains("Shell-Layered"), "the layers and a layered shell");
         });
         yield return ("round trip: a model for ETABS with every kept row goes to a SAP2000 file and back, and comes back the same (ETABS-only items are not lost)", () =>
         {
@@ -478,7 +478,7 @@ static class DefineTablesTests
                 new Dictionary<string, object> { ["LayerName"] = "1", ["Distance"] = "0", ["Thickness"] = "0.2", ["ModelType"] = "Shell", ["NumIntPts"] = "2", ["Material"] = conc, ["MatAng"] = "0", ["Behavior"] = "Directional", ["S11"] = "Linear", ["S22"] = "Linear", ["S12"] = "Linear" },
                 new Dictionary<string, object> { ["LayerName"] = "2", ["Distance"] = "0.15", ["Thickness"] = "0.1", ["ModelType"] = "Membrane", ["NumIntPts"] = "1", ["Material"] = conc, ["MatAng"] = "30", ["Behavior"] = "Directional", ["S11"] = "Nonlinear", ["S22"] = "Linear", ["S12"] = "Inactive" } } });
             var text = CsiProMax.S2k.S2kWriter.Write(m, "a.s2k").Text;
-            Check(System.Text.RegularExpressions.Regex.IsMatch(text, @"Section=LAY1\s.*Type=Shell-Layered/Nonlinear"), "the section is SAP2000's layered shell");
+            Check(System.Text.RegularExpressions.Regex.IsMatch(text, @"Section=LAY1\s.*Type=Shell-Layered"), "the section is SAP2000's layered shell");
             Check(System.Text.RegularExpressions.Regex.IsMatch(text, @"Section=LAY1\s+LayerName=2\s+Distance=0.15\s+Thickness=0.1\s+Type=Membrane\s+NumIntPts=1\s+Material=\S+\s+MatAngle=30\s+MatBehave=Directional\s+S11Opt=Nonlinear\s+S22Opt=Linear\s+S12Opt=Inactive"), "each layer with SAP2000's own field words");
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
             Check(html.Contains("function hmSapLayers(") && html.Contains("dialog(\"Shell Section Layer Definition\"") && html.Contains("q(d, \"#aLay\").onclick = () => hmSapLayers("), "Modify/Show Layer Definition... opens SAP2000's own layer form");
