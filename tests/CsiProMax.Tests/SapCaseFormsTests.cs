@@ -51,7 +51,7 @@ static class SapCaseFormsTests
                 "Time Integration", "Hilber-Hughes-Taylor", "Number of Buckling Modes", "Eigenvalue Convergence Tolerance", "Frequency Step Data", "First Frequency", "Last Frequency", "Number of Increments",
                 "Set Additional Frequencies", "Hysteretic Damping", "Base Case", "Linear Case Name", "Reactions from this linear case are applied as loads to an unsupported structure for hyperstatic analysis.",
                 "Stage Definition", "Duration<br>(Days)", "Provide<br>Output", "Output<br>Label", "User<br>Comments", "Expand Stage Definition", "Data For Stage", "Operation", "Object Type", "Object Name", "Age At Add",
-                "Add Structure", "Expand Stage Data", "End of Final Stage", "Material Properties Are Time Dependent", "Staged Construction Staged Construction", "Linear Multi-step Static", "Steady-State",
+                "Add Structure", "Expand Stage Data", "End of Final Stage", "Material Properties Are Time Dependent", "Staged Construction Staged Construction", "+ \" Multi-step Static\"", "Steady-State",
                 "Paths, Vehicles and Vehicle Classes must first be defined in order for you to define a Moving Load Load Case.  Currently there are no Paths defined.", "Do you want to define Paths now?",
                 "hmExtras(\"lanes\")", "hmExtras(\"mcases\", {name: null, after})", "define_load_case", "define_hyperstatic_case");
         });
