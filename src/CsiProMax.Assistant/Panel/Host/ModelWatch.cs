@@ -48,6 +48,19 @@ internal static class ModelWatch
         catch (ArgumentException) { return "Untitled"; }
     }
 
+    /// <summary>
+    /// The model's file, "" for one never saved. SAP2000 and ETABS name a blank model "(Untitled)", often with a folder:
+    /// taken as a file, two blank windows were one model and shared one chat (Ahmed 2026-12-22, a chat for each window).
+    /// </summary>
+    internal static string SavedFile(string? file)
+    {
+        var path = (file ?? "").Trim();
+        var name = path[(path.LastIndexOfAny(['\\', '/']) + 1)..];
+        var dot = name.LastIndexOf('.');
+        if (dot > 0) name = name[..dot];
+        return name.Equals("(Untitled)", StringComparison.OrdinalIgnoreCase) ? "" : path;
+    }
+
     internal static void Read()
     {
         if (_link is not { } link || Interlocked.Exchange(ref _busy, 1) == 1) return;
@@ -59,7 +72,7 @@ internal static class ModelWatch
         }
         try
         {
-            var file = link.Info().File ?? "";
+            var file = SavedFile(link.Info().File);
             Problem = null;
             var next = new Model(file, TitleOf(file));
             var was = Current;

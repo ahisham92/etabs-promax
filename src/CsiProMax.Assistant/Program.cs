@@ -104,7 +104,7 @@ public static class Program
         info.ArgumentList.Add(Path.Combine(folder, "CsiProMax.dll"));
         for (var i = 0; i < args.Length; i++)
         {
-            if (args[i] is "--this-version" or "--no-focus") continue;
+            if (args[i] is "--this-version") continue;
             if (args[i] is "--installed-in" or "--after-pid") { i++; continue; }
             info.ArgumentList.Add(args[i]);
         }
@@ -300,15 +300,12 @@ public static class Program
             AppDomain.CurrentDomain.UnhandledException += (_, e) => Note("unhandled", e.ExceptionObject as Exception);
             CsiProMax.App.Start(link, etabsPid, demo);
             var window = new CsiProMax.Host.MainWindow();
-            // Started again to follow the program in use while the engineer works there: it shows without taking the keyboard from that program.
-            var quiet = args.Contains("--no-focus");
-            if (quiet) window.ShowActivated = false;
             // Started from a shortcut, Windows hands the window the shortcut's "minimised" (meant for dotnet's console):
             // the window comes up normal and in front.
             window.ContentRendered += (_, _) =>
             {
                 if (window.WindowState == System.Windows.WindowState.Minimized) window.WindowState = CsiProMax.App.Modeler ? System.Windows.WindowState.Maximized : System.Windows.WindowState.Normal;
-                if (!quiet) window.Activate();
+                window.Activate();
             };
             app.MainWindow = window;
 
@@ -319,6 +316,7 @@ public static class Program
                 {
                     var next = Start(exe, folder, args, Environment.ProcessId);
                     next.CreateNoWindow = true;
+                    window.KeepPlace = true;
                     Process.Start(next)?.Dispose();
                     window.Close();
                 }
@@ -332,56 +330,34 @@ public static class Program
                 {
                     var next = Start(exe, AppContext.BaseDirectory, args.Where(a => a != "--no-ai").ToArray(), Environment.ProcessId);
                     next.CreateNoWindow = true;
+                    window.KeepPlace = true;
                     Process.Start(next)?.Dispose();
                     window.Close();
                 }
                 catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException or InvalidOperationException) { Note("start again", ex); }
             };
-            // A version downloaded while an older window was busy, or by another window: used as soon as this one is idle.
-            window.ContentRendered += (_, _) => CsiProMax.App.SwitchWhenIdle();
             using var life = new CancellationTokenSource();
             var surface = new Thread(() =>
             {
                 while (WaitHandle.WaitAny([show, life.Token.WaitHandle]) == 0)
                     window.Dispatcher.BeginInvoke(new Action(() =>
                     {
-                        // Opened again from the Tools menu while a newer version is downloaded: this window gives way
-                        // to it, unless work is going on (then it comes forward, and switches when the work is done).
-                        if (!CsiProMax.App.IsBusy && Updater.NewestDownloaded(Updater.Current) is { } ready && CsiProMax.App.SwitchTo is { } go) go(ready);
-                        else
-                        {
-                            window.Surface();
-                            // The Modeler is its 3D view: double-clicked again, that window opens (or comes forward) too,
-                            // and a model file double-clicked goes to its page, which opens it.
-                            if (CsiProMax.App.Modeler)
-                                try { foreach (var f in FileHandover.Take(name)) CsiProMax.Host.ModelView.PendingOpens.Enqueue(f); CsiProMax.Host.ModelView.Open(); }
-                                catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { Note("modeler view", ex); }
-                        }
+                        // Opened again from the Tools menu: the open window comes forward as it is. A newer version that
+                        // is downloaded waits for the Update button (App.SwitchWhenIdle).
+                        window.Surface();
+                        // The Modeler is its 3D view: double-clicked again, that window opens (or comes forward) too,
+                        // and a model file double-clicked goes to its page, which opens it.
+                        if (CsiProMax.App.Modeler)
+                            try { foreach (var f in FileHandover.Take(name)) CsiProMax.Host.ModelView.PendingOpens.Enqueue(f); CsiProMax.Host.ModelView.Open(); }
+                            catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { Note("modeler view", ex); }
                         // Told to the start that asked: it ends, knowing a window answered.
                         try { shown.Set(); } catch (ObjectDisposedException) { }
                     }));
             }) { IsBackground = true, Name = "CsiProMax show" };
             surface.Start();
-            // When the program it works beside is closed, the window goes to another open CSI program window (ProgramFollow):
-            // started again beside it, in the same place, the way it takes an update. It never restarts on its own while
-            // its program is open: bringing another program to the front, or opening one, leaves it where it is (Ahmed
-            // 2026-12-17: with SAP2000 and CSI ProMax open, opening ETABS restarted CSI ProMax). Another program gets
-            // its own window from its Tools menu. Not the Modeler or the demo: they work beside no program.
-            Action<(int Pid, CsiProgram Program), bool> follow = (to, focus) =>
-            {
-                if (Environment.ProcessPath is not { } exe) return;
-                try
-                {
-                    var next = Start(exe, Updater.NewestDownloaded(Updater.Current) ?? AppContext.BaseDirectory, CsiProMax.Host.ProgramFollow.Args(args, to.Pid, to.Program), Environment.ProcessId);
-                    next.CreateNoWindow = true;
-                    if (!focus) next.ArgumentList.Add("--no-focus");
-                    Process.Start(next)?.Dispose();
-                    window.Close();
-                }
-                catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException or InvalidOperationException) { Note("follow " + to.Program.Name, ex); }
-            };
-            // Started from a CSI program window: when that one is closed, this goes to another CSI program window
-            // that is open, and closes only when there is none.
+            // Each window belongs to the one CSI program window it was opened from, with that window's model and chats
+            // (Ahmed 2026-12-22: "different chats for different programs and different models and windows"). When that
+            // program window is closed this one closes too; it never starts again beside another program window.
             if (etabsPid is { } watched)
                 _ = Task.Run(async () =>
                 {
@@ -389,7 +365,6 @@ public static class Program
                     if (!life.IsCancellationRequested)
                         _ = window.Dispatcher.BeginInvoke(new Action(() =>
                         {
-                            if (!demo && !modeler && CsiProMax.Host.ProgramFollow.Another(watched) is { } other) { follow(other, true); return; }
                             // The chats are saved as they go; the window says why it closes.
                             CsiProMax.ETABS.TaskDialog.Show("CSI ProMax", $"{program.Name} was closed, so CSI ProMax closes too. Your chats are saved: open {program.Name} and start CSI ProMax from its Tools menu to carry on.");
                             window.Close();
@@ -576,6 +551,29 @@ public static class Program
     internal static class Holder
     {
         internal static string File(string name) => Path.Combine(Path.GetDirectoryName(NoteFile)!, name + ".pid");
+
+        /// <summary>How many other CSI ProMax windows are open beside a CSI program window (each writes a file of its own while open).</summary>
+        internal static int OthersOpen(string? folder = null, Func<int, long, bool>? alive = null)
+        {
+            alive ??= (pid, ticks) =>
+            {
+                try { using var p = Process.GetProcessById(pid); return !p.HasExited && Parse(Line(pid, p.StartTime))?.Ticks == ticks; }
+                catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException) { return false; }
+            };
+            var open = 0;
+            try
+            {
+                foreach (var file in Directory.GetFiles(folder ?? Path.GetDirectoryName(NoteFile)!, "CsiProMax.*.pid"))
+                {
+                    // Named by the program window's process id; the Modeler's and the demo's windows are not chat columns.
+                    if (!int.TryParse(Path.GetFileName(file).Split('.')[1], out _)) continue;
+                    try { if (Parse(System.IO.File.ReadAllText(file)) is { } held && held.Pid != Environment.ProcessId && alive(held.Pid, held.Ticks)) open++; }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            return open;
+        }
 
         internal static void Write(string name)
         {

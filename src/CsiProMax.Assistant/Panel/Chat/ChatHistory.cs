@@ -150,6 +150,10 @@ internal static class ChatModelKeys
         return UnsavedPrefix + unsavedId + ":" + title;
     }
 
+    /// <summary>The same for as long as a program window is open, and never another window's (a process id is used again later).</summary>
+    public static string WindowId(int pid, DateTime started) =>
+        pid.ToString("x", System.Globalization.CultureInfo.InvariantCulture) + "-" + started.ToUniversalTime().Ticks.ToString("x", System.Globalization.CultureInfo.InvariantCulture);
+
     public static bool IsUnsaved(string key) => key.StartsWith(UnsavedPrefix, StringComparison.Ordinal);
 
     /// <summary>

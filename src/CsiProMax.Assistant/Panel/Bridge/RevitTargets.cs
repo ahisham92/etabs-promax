@@ -168,7 +168,8 @@ internal sealed class ETABSTargets
         var target = sessions.FirstOrDefault(s => s.Pid == chosen?.Pid);
         // A job given a model of its own (chat_jobs start with model=…) works on it, in whichever ETABS window it is open.
         if (target is null && _caller.Job is { Length: > 0 } given && JobModel?.Invoke(given) is { Length: > 0 } wanted
-            && sessions.SelectMany(s => s.Documents.Select(d => (Session: s, d.Title))).FirstOrDefault(x => string.Equals(x.Title, wanted, StringComparison.OrdinalIgnoreCase)) is { Session: not null } at)
+            // The chat's own window first: two windows can hold models with one name ("Untitled").
+            && sessions.OrderByDescending(s => s.Pid == _caller.PreferredPid).SelectMany(s => s.Documents.Select(d => (Session: s, d.Title))).FirstOrDefault(x => string.Equals(x.Title, wanted, StringComparison.OrdinalIgnoreCase)) is { Session: not null } at)
         {
             target = at.Session;
             chosen = _target = new Target(at.Session.Pid, at.Title);
