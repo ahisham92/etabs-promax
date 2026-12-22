@@ -134,6 +134,7 @@ public static partial class EdbSave
         LayerLines(target);
         TrapezoidLines(before, target);
         PipeWalls(target);
+        if (safe20) Safe20CircleBars(before, target);
         NonprismaticLines(before, target);
         OnceInGroups(target);
         VerticalBracesAsColumns(before, target);
@@ -991,7 +992,11 @@ public static partial class EdbSave
         + @"|^area .+: added mass [0-9]"
         // A second mass source: Define > Mass Source > Add New as SAFE 20.1 itself saved MsSrc2 (Ehab's mass-source.FDB, issue
         // 784, 2026-12-17), a copy of MsSrc1 with its own name, GUID and values (EdbEdits.AddMassSource).
-        + @"|^add mass source ",
+        + @"|^add mass source "
+        // A concrete trapezoid or circle and a steel I's fillet radius (and the steel I itself, "add steel " above): the
+        // FrameSection@14 records SAFE 20.1 itself saved (Ehab's sec-trapezoid, sec-circle, sec-steel-i and
+        // sec-steel-i-fillet.FDB, issue 784, 2026-12-22; EdbEdits.Safe20Sections.cs).
+        + @"|^add (trapezoid|circle) section |^frame section .+: fillet radius ",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     static List<(string What, Action<EdbEdits> Step)> Plan(StructuralModel was, StructuralModel now, EdbModel.ObjectNames names, List<string> refused, List<string> edits, Dictionary<string, string> autos, Func<string, bool> outlined)
@@ -1281,6 +1286,37 @@ public static partial class EdbSave
                 Do($"add nonprismatic section {f.Name} of {segments.Count} segment(s)", e => { e.AddNonprismaticSection(f.Name, segments, npSeed); e.SetFrameSectionModifiers(f.Name, npMods); });
                 continue;
             }
+            // SAFE 20.1's own steel I, trapezoid and circle (EdbEdits.Safe20Sections.cs, Ehab's four section saves of 2026-12-22),
+            // on a copy of a concrete column rectangle.
+            if (names.Safe20 && f.Shape is "Steel I/Wide Flange" or "Concrete Trapezoid" or "Concrete Circle")
+            {
+                var columns = was.FrameSections.Where(w => Rect(w) && outlined(w.Name) && DefineTables.Rebar(was, w.Name)?.GetValueOrDefault("TYPE") == "Column").ToList();
+                var column = columns.LastOrDefault(w => w.Material == f.Material) ?? columns.LastOrDefault();
+                if (column is null) { No($"frame section {f.Name} ({f.Shape}: the file has no concrete column rectangle to copy)"); continue; }
+                var safeMods = FrameModifiers(f.Lines);
+                if (f.Shape == "Steel I/Wide Flange")
+                {
+                    if (f.Number("D") is not { } h || f.Number("B") is not { } w || f.Number("TF") is not { } fl || f.Number("TW") is not { } web || (f.Number("BB") ?? f.Number("BBOTTOM")) is { } bw && bw != w || (f.Number("TFB") ?? f.Number("TFBOTTOM")) is { } bf && bf != fl)
+                    { No($"frame section {f.Name} ({f.Shape} with a bottom flange of its own, which no SAFE 20.1 save shows)"); continue; }
+                    if (EdbEdits.Safe20SteelIUnknown(h, w, fl, web, lengthM) is { } why) { refused.Add($"frame section {f.Name}: {why}"); continue; }
+                    Do($"add steel I {f.Name} {N(h)} x {N(w)} like {column.Name}", e => { e.AddSafe20SteelI(f.Name, column.Name, f.Material, h, w, fl, web, lengthM); e.SetFrameSectionModifiers(f.Name, safeMods); });
+                }
+                else if (f.Shape == "Concrete Circle")
+                {
+                    if (f.Number("D") is not { } dia) { No($"frame section {f.Name} ({f.Shape})"); continue; }
+                    var ring = DefineTables.Rebar(now, f.Name);
+                    if (ring is not null && ring.GetValueOrDefault("TYPE") == "Beam") { No($"frame section {f.Name} ({f.Shape} as a beam, which SAFE 20.1's form does not offer)"); continue; }
+                    if (EdbEdits.Safe20CircleUnknown(dia, lengthM) is { } why) { refused.Add($"frame section {f.Name}: {why}"); continue; }
+                    Do($"add circle section {f.Name} {N(dia)} like {column.Name}", e => { e.AddSafe20Circle(f.Name, column.Name, f.Material, dia, ring, lengthM); e.SetFrameSectionModifiers(f.Name, safeMods); });
+                }
+                else
+                {
+                    if (f.Number("D") is not { } h || f.Number("B") is not { } wt || f.Number("BB") is not { } wb) { No($"frame section {f.Name} ({f.Shape})"); continue; }
+                    if (EdbEdits.Safe20TrapezoidUnknown(h, wt, wb, lengthM) is { } why) { refused.Add($"frame section {f.Name}: {why}"); continue; }
+                    Do($"add trapezoid section {f.Name} {N(h)} x {N(wt)} / {N(wb)} like {column.Name}", e => { e.AddSafe20Trapezoid(f.Name, column.Name, f.Material, h, wt, wb, lengthM); e.SetFrameSectionModifiers(f.Name, safeMods); });
+                }
+                continue;
+            }
             // A steel angle (EdbEdits.AddSteelAngle, V01 and V04-V06 of the big test; every-button test 2026-12-06, CPM-ANGLE),
             // on the same copy as a steel I. ETABS's own values since 2026-12-22 (Ahmed: "it should be matched").
             if (f.Shape == "Steel Angle" && (was.FrameSections.LastOrDefault(Rect) ?? was.FrameSections.LastOrDefault()) is { } angleLike)
@@ -1399,7 +1435,7 @@ public static partial class EdbSave
             var shellMods = AreaModifiers(sp.Lines);
             // A slab of a slab or modelling type the file has none of (a drop panel, a ribbed slab, a plate): from a plain
             // slab, given its type, as ETABS 23.2 saved H11-H13 of batch H. A ribbed slab always so, for its ribs.
-            if (kind == "Slab" && (like is null || sp.Get("SLABTYPE") is "Ribbed" or "Waffle") && sp.Thickness is { } st && sp.Get("SLABTYPE") is { } slabType && sp.Get("MODELINGTYPE") is { } modeling
+            if (kind == "Slab" && (like is null || sp.Get("SLABTYPE") is "Ribbed" or "Waffle" || names.Safe20 && sp.Get("SLABTYPE") == "Stiff") && sp.Thickness is { } st && sp.Get("SLABTYPE") is { } slabType && sp.Get("MODELINGTYPE") is { } modeling
                 && was.ShellSections.Where(w => now.ShellSections.Any(n => n.Name == w.Name) && w.Get("PROPTYPE") == "Slab" && w.Get("SLABTYPE") == "Slab" && w.Get("MODELINGTYPE") is "ShellThin" or "ShellThick" && w.Get("ONEWAYLOADDIST") is null)
                     .OrderBy(w => w.Material == sp.Material ? 0 : 1).FirstOrDefault() is { } plain)
             {
@@ -3416,6 +3452,21 @@ public static partial class EdbSave
         foreach (var f in target.FrameSections.Where(f => f.Shape == "Steel Pipe"))
             foreach (var l in f.Lines.Where(l => l.Contains("SHAPE") && !l.Contains("T")))
                 for (var i = 0; i + 1 < l.Count; i += 2) if (l[i] == "TW") l[i] = "T";
+    }
+
+    /// <summary>A new concrete circle the Engine gave no bars takes the file's own concrete column's, eight in a circle, as
+    /// SAFE 20.1's form gives a new one (Ehab's sec-circle.FDB, 2026-12-22), so the file read back is the Engine's section.</summary>
+    static void Safe20CircleBars(StructuralModel before, StructuralModel target)
+    {
+        foreach (var f in target.FrameSections.Where(f => f.Shape == "Concrete Circle" && before.FrameSections.All(b => b.Name != f.Name)).ToList())
+        {
+            if (DefineTables.Rebar(target, f.Name) is not null || target.Materials.Find(x => x.Name == f.Material) is not { IsConcrete: true }) continue;
+            var columns = before.FrameSections.Where(w => w.Shape == "Concrete Rectangular" && DefineTables.Rebar(before, w.Name)?.GetValueOrDefault("TYPE") == "Column").ToList();
+            if ((columns.LastOrDefault(w => w.Material == f.Material) ?? columns.LastOrDefault()) is not { } column) continue;
+            var words = DefineTables.Rebar(before, column.Name)!.Where(kv => !kv.Key.StartsWith("NUMCONFINEBARS", StringComparison.Ordinal)).ToDictionary(kv => kv.Key, kv => kv.Value);
+            words["PATTERN"] = "C-8";
+            DefineTables.SetRebar(target, f.Name, words);
+        }
     }
 
     static void TrapezoidLines(StructuralModel before, StructuralModel target)
