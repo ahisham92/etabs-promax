@@ -58,7 +58,8 @@ public static partial class SdbSave
         var foundations = target.DefinitionTables?.GetValueOrDefault(SapFoundations.PropertyTable);
         if (foundations is not null) codes.AddRange(FoundationSteps(SapFoundations.Properties(opened), foundations,
             was.GetValueOrDefault("MATERIAL PROPERTIES 01 - GENERAL") is { Count: > 1 } mats ? mats[1].GetValueOrDefault("Material") : null));
-        return Save(file, Path.GetFileNameWithoutExtension(source), was, now, output, codes, shapes, foundations);
+        return Save(file, Path.GetFileNameWithoutExtension(source), was, now, output, codes, shapes, foundations,
+            target.LoadPatterns.Where(p => p.Auto is not null).Select(p => p.Name).ToHashSet(StringComparer.Ordinal));
     }
 
     /// <summary>Define > Foundation Properties: SAP2000's text file has no rows of them, so the Engine's own table is
@@ -465,7 +466,7 @@ public static partial class SdbSave
     }
 
     static Result Save(ProgramFile file, string title, Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> now, string output,
-        List<(string What, Action<SdbEdits>? Step, string? Refusal)>? codes = null, byte[]? shapes = null, List<Dictionary<string, string>>? foundations = null)
+        List<(string What, Action<SdbEdits>? Step, string? Refusal)>? codes = null, byte[]? shapes = null, List<Dictionary<string, string>>? foundations = null, IReadOnlySet<string>? coded = null)
     {
         var refused = new List<string>();
         var edits = new List<string>();
@@ -501,9 +502,9 @@ public static partial class SdbSave
 
         // The proof: the written file, read back, holds the Engine's tables.
         var back = Open(ProgramFile.Read(bytes), title);
-        var differ = Differences(Tables(back), NewAsSaved(was, Tables(back), AsExported(Tables(back), now, readBack: true)), addedPatterns);
+        var differ = Differences(WithoutAuto(Tables(back), coded), NewAsSaved(was, WithoutAuto(Tables(back), coded), AsExported(WithoutAuto(Tables(back), coded), now, readBack: true)), addedPatterns);
         // From SAP2000's own tables (no Engine model), the read-back is checked on SAP2000's tables too.
-        if (differ.Count > 0) { var text = Differences(CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(bytes)).Text), now, addedPatterns); if (text.Count < differ.Count) differ = text; }
+        if (differ.Count > 0) { var text = Differences(WithoutAuto(CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(bytes)).Text), coded), now, addedPatterns); if (text.Count < differ.Count) differ = text; }
         // The foundation properties, which the tables do not carry, read back as the Engine has them.
         if (foundations is not null)
         {
@@ -1158,7 +1159,9 @@ public static partial class SdbSave
         {
             if (wasPatterns.TryGetValue(name, out var old))
             {
-                if (Row(old) != Row(r)) No($"a change to load pattern {name}");
+                // The auto seismic code is its own step below (S03 to S05); every other field of the row is the pattern's.
+                static string But(Dictionary<string, string> x) => Row(x.Where(p => p.Key != "AutoLoad").ToDictionary(p => p.Key, p => p.Value, StringComparer.OrdinalIgnoreCase));
+                if (But(old) != But(r) || S(r, "DesignType") != "Quake" && S(old, "AutoLoad") != S(r, "AutoLoad")) No($"a change to load pattern {name}");
                 Handled("LOAD PATTERN DEFINITIONS", r); Handled("LOAD PATTERN DEFINITIONS", old);
                 continue;
             }
@@ -1185,18 +1188,8 @@ public static partial class SdbSave
             // A Quake or Wind pattern with no auto lateral load (AutoLoad=None in SAP2000's own export) is written like a
             // Live or Other one with its own type (sap-cmd C02 to C05, Ahmed 2026-12-06); an auto lateral load is not.
             var noAuto = !r.ContainsKey("AutoLoad") || type is "Quake" or "Wind" && S(r, "AutoLoad") == "None";
-            // A Quake pattern with an ASCE 7-16 auto seismic load: the pattern as above, then its row of "AUTO SEISMIC -
-            // ASCE 7-16" written by SdbEdits.SetAutoSeismicAsce716, which names any value no save has shown (sap-cmd2 D04,
-            // D06, Ahmed 2026-12-06). Any other code's auto load is not written.
-            SdbAsce716? asce716 = null;
-            if (!noAuto && type == "Quake" && S(r, "AutoLoad") == "ASCE 7-16"
-                && ByKey(now, "AUTO SEISMIC - ASCE 7-16", "LoadPat").TryGetValue(name, out var auto))
-            {
-                Handled("AUTO SEISMIC - ASCE 7-16", auto);
-                asce716 = new SdbAsce716(S(auto, "Dir"), D(auto, "PercentEcc"), S(auto, "PeriodCalc"), S(auto, "CtAndX"), S(auto, "UserZ") == "Yes",
-                    D(auto, "R"), D(auto, "Omega"), D(auto, "Cd"), D(auto, "I"), D(auto, "Ss"), D(auto, "S1"), D(auto, "TL"), S(auto, "SiteClass"), D(auto, "Fa"), D(auto, "Fv"));
-                noAuto = true;
-            }
+            // A Quake pattern with an auto seismic code: the pattern as above, then its code's row (SeismicRows, below).
+            if (type == "Quake" && SdbSeismic.Find(S(r, "AutoLoad")) is not null) noAuto = true;
             if (like is null || !noAuto) { No($"load pattern {name} ({type})"); continue; }
             long? designType = S(like, "DesignType").Equals(type, StringComparison.OrdinalIgnoreCase) ? null : type switch { "Super Dead" => 2, "Live" => 3, "Quake" => 5, "Wind" => 6, "Other" => 8, "Prestress" => 34, _ => -1 };
             if (designType == -1) { No($"load pattern {name} ({type})"); continue; }
@@ -1204,7 +1197,6 @@ public static partial class SdbSave
             addedPatterns.Add(name);
             owned.Add(("Case", name)); owned.Add(("LoadPat", name));
             Do($"add load pattern {name} ({type})", e => e.AddLoadPattern(name, from, designType));
-            if (asce716 is { } seismic) Do($"load pattern {name}: ASCE 7-16 auto seismic load", e => e.SetAutoSeismicAsce716(name, seismic));
             // Its own self weight multiplier, as SAP2000's table edit sets it (SdbEdits.ProvenFields, x022).
             if (S(like, "SelfWtMult") != self) Do($"load pattern {name}: self weight multiplier {self}", e => e.SetField("LOAD PATTERN DEFINITIONS", e.FindRow("LOAD PATTERN DEFINITIONS", "LoadPat", name), "SelfWtMult", self));
         }
@@ -2916,6 +2908,9 @@ public static partial class SdbSave
         }
 
         NewObjects(was, now, refused, Handled, tendonsDone);
+
+        // The auto seismic codes, after the patterns, constraints and functions their rows name.
+        SeismicRows(was, now, Handled, Do, No);
 
         // Every other difference is named.
         bool Owned(Dictionary<string, string> r) => r.Any(kv => owned.Contains((kv.Key, kv.Value)));

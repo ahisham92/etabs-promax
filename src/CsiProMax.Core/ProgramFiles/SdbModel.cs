@@ -1848,6 +1848,37 @@ public static class SdbModel
                 Add(row, "SelfWtMult", N(p.Field("SelfWeightMultiplier")!.Double), from + ".SelfWeightMultiplier");
                 Add(row, "GUID", p.Field("Guid")!.Text, from + ".Guid");
                 if (p.Field("Notes")!.Text is { Length: > 0 } note) Add(row, "Notes", note, from + ".Notes");
+                AutoSeismic(p, name, from, row);
+            }
+        }
+
+        // The pattern's auto seismic load as its row of SAP2000's own "AUTO SEISMIC - ..." table, and its eccentricity
+        // overrides (S03 to S05 of 2026-12-22, P1: SdbSeismic). A record with a byte no save explains gives no row.
+        void AutoSeismic(Value p, string name, string from, List<(string, string, string)> pattern)
+        {
+            if (p.Field("DesignType")!.Number != 5 || p.Items is not { Count: > 5 } pf || pf[5].Bytes is not { Length: 8 } place) return;
+            var at = BitConverter.ToInt32(place, 0);
+            var loads = List(model, "AutoSeismicLoads");
+            if (at < 1 || at > loads.Count || SdbSeismic.Read(loads[at - 1], n => n >= 1 && n <= List(model, "Functions").Count ? List(model, "Functions")[n - 1].Field("Name")?.Text : null) is not { } seismic)
+            {
+                if (at > 0) notes.Add($"Load pattern {name} has an auto seismic load with a value not learnt yet; its code is left out.");
+                return;
+            }
+            var source = $"AutoSeismicLoads[{at - 1}]";
+            var on = loads[at - 1].Field("EccDiaphragms")?.Items ?? []; var values = loads[at - 1].Field("EccValues")?.Items ?? [];
+            var overridden = loads[at - 1].Field("EccOverrides")?.Number == 1;
+            // S04's one diaphragm does not tell a value for each diaphragm from a value for each override.
+            if (overridden && on.Count != values.Count) { notes.Add($"Load pattern {name}'s eccentricity overrides are on some of its diaphragms only, which is not learnt yet; its auto seismic load is left out."); return; }
+            pattern.Insert(3, ("AutoLoad", seismic.Code.AutoLoad, from + ".5 -> " + source));
+            var row = Row(SdbSeismic.TableOf(seismic.Code));
+            Add(row, "LoadPat", name, from + ".Name");
+            foreach (var (field, value) in seismic.Row) Add(row, field, value, source);
+            for (var i = 0; overridden && i < on.Count; i++)
+            {
+                var over = Row("AUTO SEISMIC ECCENTRICITY OVERRIDES");
+                Add(over, "LoadPat", name, from + ".Name");
+                Add(over, "Diaphragm", Name(List(model, "Constraints"), (int)on[i].Number, $"Load pattern {name}'s eccentricity override"), source + ".EccDiaphragms");
+                Add(over, "Eccen", N(values[i].Double), source + ".EccValues");
             }
         }
 

@@ -173,6 +173,13 @@ static partial class SdbSaves26Tests
                     Equal(table, Rows(sap), Rows(read));
                 }
             });
+        // S03: 17 codes at their defaults; S04: Approximate, Y, Z, an elevation range and an eccentricity override; S05: user
+        // coefficients, site classes, Method 1, latitude and longitude, zip code.
+        foreach (var save in new[] { "S03", "S04", "S05" })
+        {
+            yield return ($"sdb saves26: {save}'s auto seismic loads written from their rows are {save} byte for byte", () => SeismicAgain(folder, save));
+            yield return ($"sdb saves26: {save}'s auto seismic loads save into P01", () => Saved(folder, "P01", save, "AUTO SEISMIC", "LOAD PATTERN DEFINITIONS"));
+        }
         yield return ("sdb saves26: section cuts on the Negative side are V3's, and read as its .$2k (CPM_SAP_SAVES26)", () =>
         {
             var model = ProgramModel.Open(Path.Combine(folder, "P01.sdb"));
@@ -219,6 +226,22 @@ static partial class SdbSaves26Tests
 
     /// <summary>Saves the model of <paramref name="from"/> (null: the file's own) over a copy of <paramref name="onto"/> as the Engine
     /// does, and wants the tables that start with <paramref name="tables"/> back as they were in it.</summary>
+    /// <summary>Every auto seismic load of a save written anew from its own row of SAP2000's table: the same bytes.</summary>
+    static void SeismicAgain(string folder, string save)
+    {
+        var tables = CsiProMax.CsiTables.CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(Path.Combine(folder, save + ".sdb"))).Text);
+        var over = tables.GetValueOrDefault("AUTO SEISMIC ECCENTRICITY OVERRIDES") ?? [];
+        var loads = tables.Where(t => t.Key.StartsWith("AUTO SEISMIC - ", StringComparison.Ordinal)).SelectMany(t => t.Value.Select(r => (t.Key, Row: r))).ToList();
+        var quakes = tables["LOAD PATTERN DEFINITIONS"].Count(r => r["DesignType"] == "Quake");
+        if (loads.Count != quakes) throw new Exception($"{loads.Count} of {quakes} auto seismic loads read");
+        Same(folder, save, save, e =>
+        {
+            foreach (var (table, row) in loads)
+                e.SetAutoSeismicRow(row["LoadPat"], table, row, over.Where(o => o["LoadPat"] == row["LoadPat"]).Select(o => (o["Diaphragm"], double.Parse(o["Eccen"], System.Globalization.CultureInfo.InvariantCulture))).ToList());
+        }, null);
+        Console.WriteLine($"  {save}: {loads.Count} auto seismic loads, the same bytes");
+    }
+
     static void Saved(string folder, string onto, string? from, params string[] tables)
     {
         var output = Path.Combine(Path.GetTempPath(), "cpm-s26-" + Guid.NewGuid().ToString("N")[..8] + ".sdb");
