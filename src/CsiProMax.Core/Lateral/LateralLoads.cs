@@ -673,6 +673,10 @@ public static class LateralLoads
         public static double Cu(double sd1) => sd1 >= 0.4 ? 1.4 : sd1 >= 0.3 ? 1.4 : sd1 >= 0.2 ? 1.5 - (sd1 - 0.2) : sd1 >= 0.15 ? 1.6 - (sd1 - 0.15) * 2 : sd1 >= 0.1 ? 1.7 - (sd1 - 0.1) * 2 : 1.7;
     }
 
+    /// <summary>UBC 97 Tables 16-Q and 16-R for a soil profile type and zone factor, without the near source factors.</summary>
+    internal static double UbcCa(string soil, double z) => Ubc.Ca(soil, z);
+    internal static double UbcCv(string soil, double z) => Ubc.Cv(soil, z);
+
     private static class Ubc
     {
         private static readonly double[] Zs = [0.075, 0.15, 0.2, 0.3, 0.4];
