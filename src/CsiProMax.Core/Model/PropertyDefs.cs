@@ -383,7 +383,11 @@ public static class PropertyDefs
             if (was is not null && oldC is null) throw new ArgumentException($"There is no slab or wall section '{was}'.");
             if (was is not null && was != name && m.ShellSections.Exists(x => x.Name == name)) throw new ArgumentException($"A section is already named '{name}'.");
             var two = new List<string> { "CONCMATERIALCOMP", Quote(c.Concrete), "STEELMATERIALCOMP", Quote(c.Steel) };
-            if (c.Length is { } len) two.AddRange(["WALLLENGTH", Number(len)]);
+            // A spandrel's length is left out by the caller, but ETABS keeps the one the wall had, or its form's own: Y02 of
+            // FINALSAVES4 (2026-12-22) still holds the 1200 mm Wall1 was made with after it was changed to Beam / Spandrel.
+            // The form starts at 1200 mm, or 150 in in inches; in feet no save shows it, so none is made up.
+            var length = c.Length ?? (c.Spandrel ? oldC?.Number("WALLLENGTH") ?? (m.Units.Length.ToUpperInvariant() switch { "IN" => 150, "FT" => null, _ => (double?)m.FromMetres(1.2) }) : null);
+            if (length is { } len) two.AddRange(["WALLLENGTH", Number(len)]);
             two.AddRange(["TOTALTHICK", Number(c.TotalThick), "PLATETHICK", Number(c.PlateThick), "FLANGEPLATETHICK", Number(c.FlangeThick), "TIEBARDIAMETER", Number(c.TieDiameter),
                 "TIEBARSPACING", Number(c.TieSpacing), "CSTIFFNESSMODIFIER1", Number(c.InPlane), "CSTIFFNESSMODIFIER2", Number(c.OutOfPlane), "ISPANDREL", Quote(c.Spandrel ? "Yes" : "No")]);
             var secC = oldC ?? new ShellSection();
