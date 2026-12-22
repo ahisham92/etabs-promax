@@ -170,3 +170,22 @@ safe20-RC-PN-asis.FDB with the one change, no analysis, then File > Save As. Rea
 - punch-check-no.FDB:       joint 1, the same form, Check Punching Shear No, the rest default. OK.
                             Read back: the Punching Shear - General table has 31 rows instead of 32, joint 1's row is gone.
 - punch-check-yes:          not in SAFE 20.1. The Check Punching Shear list has only Program Determined and No.
+- punch-perimeter.FDB:      joint 1, the same form, Perimeter = Specified Perimeter (the list: Auto, Specified Perimeter,
+                            Specified Support/Load Size), Specify..., the form's own 4 points accepted as they came:
+                            (-12,-12), (12,-12), (12,12), (-12,12) in, radius 0, Segment Is Null No. OK, OK.
+                            Read back: Perimeter=Specified Perimeter and 4 rows in Punching Shear - Perimeter.
+- punch-reinf.FDB:          joint 1, the same form, Reinforcement Allowed = Rebar Ties (the list: No, Rebar Ties,
+                            Stud Rails), Reinforcement Pattern Orthogonal (the list: Orthogonal, Radial), the values
+                            the form filled in left as they came: Fy 50000 lb/in2, Diameter 0.5 in, Spacing 3 in. OK.
+- slab-pref.FDB:            Design > Concrete Slab/Beam Design > View/Revise Preferences, Factors tab, Phi Shear
+                            0.75 to 0.7. OK. Typing in the cell opened the CSI Calculator, 0.7 accepted there.
+- slab-pref-code.FDB:       the same form, only Design Code ACI 318-19 to ACI 318-14. OK. With 318-14 the Factors tab
+                            loses its row "Increase Flexural Rebar For Enhanced Concrete She...".
+- slab-pref-cover.FDB:      the same form, Min. Cover for Slabs tab, Clear Cover Top 0.75 to 1. OK.
+- cracking.FDB:             Analyze > Cracking Analysis Options, Tension Reinforcing 0.0018 to 0.0025. OK.
+                            Read back: MinTenRat=0.0025.
+- sec-trapezoid-2.FDB:      Define > Section Properties > Frame Sections, Add New Property, Concrete Trapezoid,
+                            Depth 30, Width Top 24, Width Bottom 12 in, name FSec1, the rest default. OK, OK.
+  Note on the three slab-pref files: pressing OK in the preferences form also changes the Concrete Frame Design
+  Preferences row against the base: Design4BCCR No to Yes, SDC B to D, PhiCompSpir 0.75 to 0.65. In slab-pref.FDB
+  its PhiShrTor is 0.7 as well.
