@@ -93,6 +93,12 @@ public static class ModelerCheck
           const said = document.getElementById("hint").textContent;
           return dialogsOpen() === before && said.includes(it.label) && /not pictured yet/.test(said) ? {ok: "no form yet, said by name: " + said.slice(0, 120)} : {fail: "a form opened, or the Engine did not say why there is none: " + said};
         }])),
+        // SAP2000's Options and Display items with no picture yet (2026-12-22): no form, said by name.
+        ...Object.fromEntries(["sox:editfmt", "sox:keysxml", "sox:word", "sdl:o-cable", "sdl:o-tendon", "sdl:o-link", "sdl:e-cable", "sdl:e-tendon", "sdl:e-link", "sdl:l-cable", "sdl:l-tendon", "sdl:l-link"].map(k => [k, async it => {
+          const before = dialogsOpen(); await act(it.act); await wait(400);
+          const said = document.getElementById("hint").textContent;
+          return dialogsOpen() === before && /not pictured yet/.test(said) ? {ok: "no form yet, said by name: " + said.slice(0, 120)} : {fail: "a form opened, or the Engine did not say why there is none: " + said};
+        }])),
         "m:sapDevel": async () => {
           const before = dialogsOpen(); await act("m:sapDevel"); await wait(500);
           const said = document.getElementById("hint").textContent;
@@ -104,12 +110,6 @@ public static class ModelerCheck
           const before = dialogsOpen(); await act("m:etdPerf"); await wait(500);
           const said = document.getElementById("hint").textContent;
           return dialogsOpen() === before && /Performance Checks/.test(said) ? {ok: "no form yet, said by name: " + said.slice(0, 120)} : {fail: "a form opened, or the Engine did not say why there is none: " + said};
-        },
-        // SAP2000's View > Set Limits... is not pictured open yet (View menu.jpg, 2026-12-17): no form, said by name.
-        "m:sapV:limits": async it => {
-          const before = dialogsOpen(); await act("m:sapV:limits"); await wait(400);
-          const said = document.getElementById("hint").textContent;
-          return dialogsOpen() === before && said.includes("Set Limits...") && /not pictured yet/.test(said) ? {ok: "no form yet, said by name: " + said.slice(0, 120)} : {fail: "a form opened, or the Engine did not say why there is none: " + said};
         },
         "eng:clear": async () => {
           if (!engine.res) { const bad = await engineIn(); if (bad) return {fail: bad}; }
@@ -1046,7 +1046,7 @@ public static class ModelerCheck
             pick();
             if (it.act === "m:redo" && offNow(it.act)) { await hmRun("define_load_pattern", {name: "CPM-CHKREDO", type: "Other", self_weight: 0}, true); await hmRun("undo"); await wait(400); }
             // Items the program itself greys in this state (SAP2000 26.3 pictures: Assign > Frame > Path... with no path defined, Update All Generated Hinge Properties with no generated hinges, Paste Assigns before Copy Assigns; Draw Isolated and Strip Foundation until a foundation property of that type is defined, part 1 02a; the 23.2 Assign menu greys its Paste Assigns items the same way; 23.2 greys Define > Performance Checks... on a model without load combinations and Edit > Paste... while nothing is copied).
-            if (offNow(it.act) && ["m:sapa:fPath", "m:sapa:updateHinges", "m:sapa:paste", "m:sapa:pasteJ", "m:sapa:pasteF", "m:sapa:pasteA", "m:sapa:pasteS", "m:sapa:pasteL", "m:etn:geometry", "m:etn:messages", "m:etn:log", "m:eto:archPlan", "m:etc:start", "m:etc:interactive", "m:etc:info", "m:etc:verify", "m:etc:resetOw", "m:etc:delete", "m:eta:pasteJ", "m:eta:pasteF", "m:eta:pasteA", "m:eta:pasteL", "m:etf:p3dTxt", "m:etf:p3dStr", "m:ete:beamsToSlab", "m:ete:convertMesh", "m:ete:divLinks", "m:ete:revLinks", "m:etn:slabPanels", "m:etn:supportLines", "m:etn:lineGauge", "m:etn:quadGauge", "m:ete:removeJoints", "m:ete:reverseWall", "m:ete:wallOpenings", "m:ete:wallCurve", "m:etdPerf", "m:ete:paste", "d:sfoundI", "d:sfoundS", "m:etg:pierSections:shear_wall", "m:etg:pierOver:shear_wall", "m:etg:spandrelOver:shear_wall", "m:etg:combos:shear_wall", "m:etg:resetOver:shear_wall", "m:sapE:cable", "m:sapE:tendon"].includes(it.act)) return {ok: "greyed out, as the program greys it"};
+            if (offNow(it.act) && ["m:sapa:fPath", "m:sapa:updateHinges", "m:sapa:paste", "m:sapa:pasteJ", "m:sapa:pasteF", "m:sapa:pasteA", "m:sapa:pasteS", "m:sapa:pasteL", "m:etn:geometry", "m:etn:messages", "m:etn:log", "m:eto:archPlan", "m:etc:start", "m:etc:interactive", "m:etc:info", "m:etc:verify", "m:etc:resetOw", "m:etc:delete", "m:eta:pasteJ", "m:eta:pasteF", "m:eta:pasteA", "m:eta:pasteL", "m:etf:p3dTxt", "m:etf:p3dStr", "m:ete:beamsToSlab", "m:ete:convertMesh", "m:ete:divLinks", "m:ete:revLinks", "m:etn:slabPanels", "m:etn:supportLines", "m:etn:lineGauge", "m:etn:quadGauge", "m:ete:removeJoints", "m:ete:reverseWall", "m:ete:wallOpenings", "m:ete:wallCurve", "m:etdPerf", "m:ete:paste", "d:sfoundI", "d:sfoundS", "m:etg:pierSections:shear_wall", "m:etg:pierOver:shear_wall", "m:etg:spandrelOver:shear_wall", "m:etg:combos:shear_wall", "m:etg:resetOver:shear_wall", "m:sapE:cable", "m:sapE:tendon", "m:sapE:edgePoint"].includes(it.act)) return {ok: "greyed out, as the program greys it"};
             // The program (23.2) greys a design's result items until that design has run, and Start Design/Check until the model is analysed (Design/01-07 pictures).
             if (offNow(it.act) && (/^m:etg:(interactive|info|beam|null|change|reset|verify|passed|delete|copy|paste):/.test(it.act) || /^m:etc:(interactive|info|passed|delete)/.test(it.act) || (it.act === "eng:design" && program === "etabs" && !engine.res))) return {ok: "greyed out until the design has run, as the program greys it"};
             // SAFE's slab design overwrites (only checked under SAFE: the 23.2 Design menu pictured for the other program has no slab design) wait for the SAFE forms thread: the Engine keeps no SAFE assignment table rows yet.

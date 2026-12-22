@@ -96,6 +96,19 @@ $ AREA CURVE DATA
 
     public static IEnumerable<(string Name, Action Body)> All()
     {
+        // SAP2000's Edit > Change Labels: only the labels given change, two can be swapped, and a label in use is refused.
+        yield return ("etabs objects: labels are changed one by one, swapped, and a label in use is refused", () =>
+        {
+            var link = new OfflineEtabs(ModelerCheck.Scratch());
+            string[] Labels() => link.Model.LineAssigns.Select(f => f.Label + "@" + f.Story).ToArray();
+            var two = link.Model.Lines.Select(f => f.Label).Distinct().Take(2).ToArray();
+            var before = Labels();
+            Run(link, "relabel_objects", new { frames = new Dictionary<string, string> { [two[0]] = two[1], [two[1]] = two[0] } });
+            Check(Labels().SequenceEqual(before.Select(l => l.StartsWith(two[0] + "@", StringComparison.Ordinal) ? two[1] + l[two[0].Length..] : l.StartsWith(two[1] + "@", StringComparison.Ordinal) ? two[0] + l[two[1].Length..] : l)), "the two labels were not swapped");
+            var refused = false;
+            try { Run(link, "relabel_objects", new { frames = new Dictionary<string, string> { [two[0]] = two[1] } }); } catch (Exception ex) when (ex.Message.Contains("would be named", StringComparison.Ordinal)) { refused = true; }
+            Check(refused, "a label in use was given twice");
+        });
         yield return ("etabs objects: every object ETABS 23.2 wrote is read into the model, not left as unread lines", () =>
         {
             var m = E2kReader.Read(Full());

@@ -75,9 +75,9 @@ public static class EditTools
             "{\"type\":\"object\",\"required\":[\"objects\",\"outlines\"],\"properties\":{" + Objects + ",\"outlines\":{\"type\":\"array\",\"items\":{\"type\":\"array\",\"items\":{\"type\":\"array\",\"items\":{\"type\":\"number\"}}}}}}",
             Ask.Changes, ReplaceFloors, a => $"Reshape {a.Texts("objects").Count} floors into {a.Items("outlines").Count()}"),
         new("relabel_objects",
-            "Edit > Auto Relabel All: frames, floors and walls get the program's labels again (B, C, D, F, W by kind, from the lowest plan point up). An object something else names by its label (a group, an overwrite, a kept table row) keeps its label.",
-            """{"type":"object","properties":{}}""",
-            Ask.Changes, RelabelObjects, _ => "Auto Relabel All"),
+            "Edit > Auto Relabel All: frames, floors and walls get the program's labels again (B, C, D, F, W by kind, from the lowest plan point up). An object something else names by its label (a group, an overwrite, a kept table row) keeps its label. With 'frames' or 'areas' (each {\"B1\": \"F1\"}, label to new label) only those get those names (SAP2000's Edit > Change Labels).",
+            """{"type":"object","properties":{"frames":{"type":"object","additionalProperties":{"type":"string"}},"areas":{"type":"object","additionalProperties":{"type":"string"}}}}""",
+            Ask.Changes, RelabelObjects, a => a.TryGetProperty("frames", out _) || a.TryGetProperty("areas", out _) ? "Change Labels" : "Auto Relabel All"),
         new("add_template",
             "Edit > Add to Model from Template: adds a 2D Frame (type portal, concentric or eccentric), 2D Truss (sloped, vertical or pratt), 2D Wall (with 'opening' {l,h,b,d} or without) laid along a line from x, y at 'angle' degrees about Z, or a 3D structure (steel_deck, staggered_truss, flat_slab, flat_slab_perimeter_beams, waffle_slab, two_way_or_ribbed_slab) over the model's grid lines, on the stories from 'bottom_story' up to 'top_story' ('story' for a truss). Sections are the model's own: 2D columns/beams/braces, chords/diagonals/verticals or section; 3D 'use' maps column, beam, slab, drop (steel deck: lat_col, lat_bm, grav_col, grav_bm, sec_bm, deck; staggered truss t1..t12) to sections, with the rest in 'quick' as new_model takes it. Lengths in model units.",
             """{"type":"object","required":["kind"],"properties":{"kind":{"type":"string","enum":["2d_frame","2d_truss","2d_wall","steel_deck","staggered_truss","flat_slab","flat_slab_perimeter_beams","waffle_slab","two_way_or_ribbed_slab"]},"type":{"type":"string"},"top_story":{"type":"string"},"bottom_story":{"type":"string"},"story":{"type":"string"},"bays":{"type":"integer"},"bay_width":{"type":"number"},"gap_width":{"type":"number"},"divisions":{"type":"integer"},"length":{"type":"number"},"height":{"type":"number"},"columns":{"type":"string"},"beams":{"type":"string"},"braces":{"type":"string"},"chords":{"type":"string"},"diagonals":{"type":"string"},"verticals":{"type":"string"},"section":{"type":"string"},"opening":{"type":"object"},"restraints":{"type":"string","enum":["none","pinned","fixed"]},"x":{"type":"number"},"y":{"type":"number"},"angle":{"type":"number"},"use":{"type":"object"},"quick":{"type":"object"}}}""",
@@ -433,8 +433,13 @@ public static class EditTools
         // No SAP2000 26.3 save shows Edit > Change Labels' records yet, so it is refused by name on a model saved into an .SDB.
         if (link.Model.Target == ProgramOptions.Sap2000 && link.Model.OpenedFrom?.Path.EndsWith(".sdb", StringComparison.OrdinalIgnoreCase) == true)
             throw new ToolInputException($"{StructuralModel.TargetName(ProgramOptions.Sap2000)}'s objects here keep the names its own .SDB gives them: Edit > Change Labels on a model saved into a {StructuralModel.TargetName(ProgramOptions.Sap2000)} .SDB is not done by the Engine yet (no {StructuralModel.TargetName(ProgramOptions.Sap2000)} 26.3 save shows relabelled objects' records). Relabel in {StructuralModel.TargetName(ProgramOptions.Sap2000)} itself (Edit > Change Labels).");
+        Dictionary<string, string> Map(string name) => a.TryGetProperty(name, out var o) && o.ValueKind == JsonValueKind.Object
+            ? o.EnumerateObject().ToDictionary(p => p.Name, p => p.Value.ValueKind == JsonValueKind.String ? p.Value.GetString()!.Trim() : throw new ToolInputException($"'{name}' gives each label a new label.")) : [];
+        var frames = Map("frames");
+        var areas = Map("areas");
         return Core(() => link.Edit(m =>
         {
+            if (frames.Count + areas.Count > 0) return (JsonNode)new JsonObject { ["relabelled"] = ModelOps.ChangeLabels(m, frames, areas), ["kept"] = new JsonArray() };
             var (n, kept) = ModelOps.Relabel(m);
             return (JsonNode)new JsonObject { ["relabelled"] = n, ["kept"] = new JsonArray(kept.Select(k => (JsonNode)k).ToArray()) };
         }));
