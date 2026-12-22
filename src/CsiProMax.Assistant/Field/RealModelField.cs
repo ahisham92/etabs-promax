@@ -157,6 +157,17 @@ public static class RealModelField
         return Of(saved) is { } s && Of(program) is { } p && s > p ? saved : null;
     }
 
+    /// <summary>
+    /// True for a model of SAP2000 v16 or older in SAP2000 23 or newer, which no longer has the parts that read such files
+    /// (CSI's page wiki.csiamerica.com/x/qACbAg: SAPTRANS.zip has to be added by hand). Three 14.2 and 15.2 models counted as our
+    /// failures in Ehab's SAP2000 24 run (issue 802, 2026-12-22).
+    /// </summary>
+    internal static bool NeedsTranslator(CsiProgram program, string? saved, string here)
+    {
+        static int Major(string? v) => int.TryParse((v ?? "").Split('.')[0], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var n) ? n : 0;
+        return program.Key == CsiProgram.Sap2000.Key && Major(saved) is > 0 and <= 16 && Major(here) >= 23;
+    }
+
     /// <summary>One real model: a copy opened as it is, and the same copy through CSI ProMax and the Engine, compared.</summary>
     public static void One(FieldContext ctx, CsiProgram program, string original)
     {
@@ -186,7 +197,9 @@ public static class RealModelField
             var sub = new FieldContext(program, Path.Combine(folder, "as is"), new OfflineEtabs());
             Directory.CreateDirectory(sub.Folder);
             // Your own file, opened as it is: no Modeler is in it, so its own version and the program's are named.
-            using var window = ScratchProgram.Start(program, sub, copy) ?? throw new FieldCheckException($"{program.Name} could not open your model as it is ({VersionsSaid(program, copy, here)}): {Failed(sub)}");
+            using var window = ScratchProgram.Start(program, sub, copy) ?? throw (NeedsTranslator(program, SavedBy(copy), here)
+                ? new FieldSkipException($"{program.Name} {here} does not open models of v16 and older without CSI's own translator (SAPTRANS.zip, wiki.csiamerica.com/x/qACbAg): {VersionsSaid(program, copy, here)}")
+                : new FieldCheckException($"{program.Name} could not open your model as it is ({VersionsSaid(program, copy, here)}): {Failed(sub)}"));
             try
             {
                 var link = window.Link;

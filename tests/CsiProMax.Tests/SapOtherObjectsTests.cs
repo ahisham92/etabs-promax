@@ -91,6 +91,20 @@ static class SapOtherObjectsTests
             var sections = Rows(text, "TENDON SECTION DEFINITIONS").Select(r => r.GetValueOrDefault("TendonSect")).ToList();
             Check(sections.Contains("CPM-T15") && sections.Contains("CPM-TEN"), "both tendon sections in the one table: " + string.Join(",", sections));
         });
+        // Our cable and tendon were both "1" and SAP2000 24 kept the tendon alone (Ehab, issue 802, 2026-12-22).
+        yield return ("SAP2000 24 objects: a drawn cable and tendon never take each other's name, nor a frame's number", () =>
+        {
+            var m = S2kReader.Read(WithOthers(), "Others").Model;
+            m.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase);
+            m.DefinitionTables["Cable Section Definitions"] = [new Dictionary<string, string> { ["CableSect"] = "CAB" }];
+            m.DefinitionTables[SlabDefs.SapTendonTable] = [new Dictionary<string, string> { ["TendonSect"] = "TEN" }];
+            double[][] at = [[0, 0, 50], [5, 0, 50]];
+            var names = new[] { SapOtherObjects.Draw(m, "cable", at, "CAB"), SapOtherObjects.Draw(m, "tendon", at, "TEN"), SapOtherObjects.Draw(m, "cable", at, "CAB"), SapOtherObjects.Draw(m, "tendon", at, "TEN") };
+            Check(names.Distinct().Count() == 4 && !names.Any(n => m.Lines.Exists(l => l.Label == n)), "four names of their own: " + string.Join(", ", names));
+            var said = "";
+            try { SapOtherObjects.Draw(m, "cable", at, "CAB", "T1"); } catch (ArgumentException x) { said = x.Message; }
+            Check(said.Contains("a tendon 'T1' already", StringComparison.Ordinal), "a cable does not take the tendon's name: " + said);
+        });
         // The field test names what the program does not have of the .s2k, not only the counts (Ehab's SAP2000 24 run had
         // 37 of 52 joints, 63 of 71 frames, 12 of 14 areas, and no names).
         yield return ("SAP2000 24 objects: the field test names the joints, frames and areas of the .s2k the program does not have", () =>

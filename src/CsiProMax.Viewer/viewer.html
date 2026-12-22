@@ -10465,8 +10465,16 @@ async function etoForm(a) {
     q(d, '[data-c="ConstantLineThick"]').onchange = line; line();
     q(d, "#gpLine").onclick = () => etoLineThickness();
     q(d, "#gpChange").onclick = () => {
-      const f = dialog("Font", `<div class="g2"><span>Font</span><select id="ftN">${opts(["Arial", "Calibri", "Consolas", "Courier New", "Segoe UI", "Tahoma", "Times New Roman", "Verdana"], font)}</select></div>`,
-        [["OK", x => { font = q(x, "#ftN").value; q(d, "#gpFont").textContent = font; }], ["Cancel"]], {width: 300});
+      // The Windows Font box, as ETABS opens it (pictured 2026-12-22, B8-font). The Engine keeps the font's name.
+      const fonts = ["Arial", "Calibri", "Cambria", "Consolas", "Courier New", "Georgia", "Segoe UI", "Tahoma", "Times New Roman", "Verdana"], styles = ["Regular", "Italic", "Bold", "Bold Italic"], sizes = ["7", "8", "9", "10", "11", "12", "14", "16", "18", "20", "22", "24", "26", "28", "36", "48", "72"];
+      const col = (id, l, list, v) => `<div>${l}<input id="${id}T" value="${esc(v)}" style="width:100%;box-sizing:border-box;margin-top:2px"><select id="${id}" size="6" style="width:100%">${opts(list, v)}</select></div>`;
+      const f = dialog("Font", `<div style="display:grid;grid-template-columns:150px 115px 60px;gap:10px">${col("ftN", "Font:", fonts.includes(font) ? fonts : [font, ...fonts], font)}${col("ftS", "Font style:", styles, "Regular")}${col("ftZ", "Size:", sizes, "7")}</div>
+          <div style="display:grid;grid-template-columns:150px 185px;gap:10px;margin-top:12px"><fieldset style="margin:0"><legend>Effects</legend><label style="display:block"><input type="checkbox" id="ftK"> Strikeout</label><label style="display:block;margin-top:4px"><input type="checkbox" id="ftU"> Underline</label></fieldset>
+            <div><fieldset style="margin:0"><legend>Sample</legend><div id="ftX" style="height:44px;display:flex;align-items:center;justify-content:center;overflow:hidden">AaBbYyZz</div></fieldset><div style="margin-top:8px">Script:<select style="width:100%"><option>Western</option></select></div></div></div>`,
+        [["OK", x => { font = q(x, "#ftN").value || font; q(d, "#gpFont").textContent = font; }], ["Cancel"]], {width: 390});
+      const see = () => { const st = q(f, "#ftS").value; q(f, "#ftX").style.cssText += `;font-family:"${q(f, "#ftN").value.replace(/["\\;]/g, "")}";font-size:${Math.min(40, +q(f, "#ftZ").value || 8) * 96 / 72}px;font-weight:${/Bold/.test(st) ? 700 : 400};font-style:${/Italic/.test(st) ? "italic" : "normal"};text-decoration:${[q(f, "#ftK").checked && "line-through", q(f, "#ftU").checked && "underline"].filter(Boolean).join(" ") || "none"}`; };
+      for (const id of ["#ftN", "#ftS", "#ftZ"]) { q(f, id).onchange = () => { q(f, id + "T").value = q(f, id).value; see(); }; q(f, id + "T").onchange = () => { const o = [...q(f, id).options].find(o => o.value.toLowerCase() === q(f, id + "T").value.trim().toLowerCase()); if (o) q(f, id).value = o.value; q(f, id + "T").value = q(f, id).value; see(); }; }
+      q(f, "#ftK").onchange = q(f, "#ftU").onchange = see; see();
       return f;
     };
     return d;
@@ -10758,6 +10766,9 @@ async function etsInfo() {
 }
 const etsJointsOf = info => (pred) => points.filter(p => { const s = etsJointStory(p[0]); const x = info.get(etsLabel(p[0]) + "@" + s); return x && pred(x); }).map(p => String(p[0]));
 async function etsForm(what) {
+  // ETABS 23.2's own words and boxes (pictured 2026-12-22, B2-select-*): "Materials", "Slabs", "Walls"... with no Filter
+  // box, None among them, sorted by name; only frame sections and unique names have the Filter. SAFE keeps its own.
+  const et = program === "etabs", byName = l => [...new Set(l)].sort((a, b) => String(a).localeCompare(String(b)));
   const defs = await hmDefs(), objs = etsObjs(), byKind = k => objs.filter(o => k === "floor" ? o.kind === "floor" || o.kind === "ramp" : o.kind === k);
   const ids = list => list.map(o => o.id);
   switch (what) {
@@ -10765,29 +10776,30 @@ async function etsForm(what) {
       const ks = chosen.map(c => kinds.find(k => k[0] === c)[1]);
       return {ids: ids(objs.filter(o => ks.some(k => k === "floor" ? o.kind === "floor" || o.kind === "ramp" : o.kind === k))), joints: ks.includes("joint") ? points.map(p => String(p[0])) : []};
     }, {rows: program === "safe" ? kinds.length : 16}); }
-    case "material": { const mats = (defs.materials || []).map(m => m.name || m); return etsList("Select by Material Property", "Material Properties", mats, chosen => ({ids: ids(objs.filter(o => chosen.includes(sectionMat.get(o.section) || ((defs.frame_sections || []).concat(defs.shell_sections || []).find(s => s.name === o.section) || {}).material)))}), {filter: true}); }
+    case "material": { const mats = (defs.materials || []).map(m => m.name || m); return etsList("Select by Material Property", et ? "Materials" : "Material Properties", et ? byName(mats) : mats, chosen => ({ids: ids(objs.filter(o => chosen.includes(sectionMat.get(o.section) || ((defs.frame_sections || []).concat(defs.shell_sections || []).find(s => s.name === o.section) || {}).material)))}), {filter: !et}); }
     case "frame": return etsList("Select by Frame Property", "Frame Properties", ["None", ...(defs.frame_sections || []).map(s => s.name)].sort((a, b) => a.localeCompare(b)), chosen => ({ids: ids(frames.filter(o => chosen.includes(o.section || "None")))}), {filter: true});
     case "slab": case "deck": case "wall": { const word = {slab: "Slab", deck: "Deck", wall: "Wall"}[what], list = (defs.shell_sections || []).filter(s => s.kind === what).map(s => s.name);
       // SAFE 20.1's Select by Slab Property (picture Select/Select by Slab Property): "Slabs", None first, no filter.
       if (program === "safe" && what === "slab") return etsList("Select by Slab Property", "Slabs", ["None", ...list], chosen => ({ids: ids(areas.filter(o => o.kind !== "wall" && chosen.includes(o.section || "None")))}));
+      if (et) return etsList(`Select by ${word} Property`, word + "s", byName(["None", ...list]), chosen => ({ids: ids(areas.filter(o => chosen.includes(o.section) || (!o.section && chosen.includes("None") && (o.kind === "wall") === (what === "wall"))))}));
       return etsList(`Select by ${word} Property`, `${word} Properties`, list, chosen => ({ids: ids(areas.filter(o => chosen.includes(o.section)))}), {filter: true}); }
-    case "link": { const pd = (await hmRun("property_definitions", {}, true)).result || {links: []}; return etsList("Select by Link/Support Property", "Link/Support Properties", (pd.links || []).map(l => l.name), chosen => ({ids: ids(frames.filter(o => o.kind === "link" && chosen.includes(o.section)))}), {filter: true}); }
+    case "link": { const pd = (await hmRun("property_definitions", {}, true)).result || {links: []}; const ln = (pd.links || []).map(l => l.name); return etsList(et ? "Select by Link Property" : "Select by Link/Support Property", et ? "Links" : "Link/Support Properties", et ? byName(["None", ...ln]) : ln, chosen => ({ids: ids(frames.filter(o => o.kind === "link" && chosen.includes(o.section || "None")))}), {filter: !et}); }
     case "pspring": case "lspring": case "aspring": {
       const kind = {pspring: "point", lspring: "line", aspring: "area"}[what], pd = (await hmRun("property_definitions", {}, true)).result || {springs: []}, list = (pd.springs || []).filter(s => !s.kind || s.kind === kind).map(s => s.name);
       return etsList(`Select by ${{point: "Point", line: "Line", area: "Area"}[kind]} Spring Property`, `${{point: "Point", line: "Line", area: "Area"}[kind]} Springs`, list, async chosen => {
         const info = await etsInfo();
         if (kind === "point") return {joints: etsJointsOf(info)(x => x.kind === "joint" && chosen.includes(x.spring))};
         return {ids: ids((kind === "line" ? frames : areas).filter(o => chosen.includes((info.get(o.name) || {}).spring)))};
-      }, {filter: true});
+      }, {filter: !et});
     }
     case "panel": {
       const info = await etsInfo(), pz = x => { for (const [t, rows] of Object.entries(x.tables || {})) if (/panel zone/i.test(t)) for (const r of [].concat(rows)) { const v = r && (r.Property || r.PZProp || r.PanelZone); if (v) return String(v); } return ""; };
       const list = [...new Set([...info.values()].filter(x => x.kind === "joint").map(pz).filter(Boolean))];
-      return etsList("Select by Panel Zone Property", "Panel Zones", list, chosen => ({joints: etsJointsOf(info)(x => x.kind === "joint" && chosen.includes(pz(x)))}), {filter: true});
+      return etsList("Select by Panel Zone Property", "Panel Zones", list, chosen => ({joints: etsJointsOf(info)(x => x.kind === "joint" && chosen.includes(pz(x)))}), {filter: !et});
     }
     case "pier": case "spandrel": {
       const info = await etsInfo(), list = [...new Set([...info.values()].map(x => x[what]).filter(Boolean))].sort();
-      return etsList(`Select by ${what === "pier" ? "Pier" : "Spandrel"} Label`, `${what === "pier" ? "Pier" : "Spandrel"} Labels`, list, (chosen, st) => ({ids: ids(objs.filter(o => etsOnStory(o, st) && chosen.includes((info.get(o.name) || {})[what])))}), {story: true});
+      return etsList(`Select by ${what === "pier" ? "Pier" : "Spandrel"} Label`, et ? (what === "pier" ? "Piers" : "Spandrels") : `${what === "pier" ? "Pier" : "Spandrel"} Labels`, list, (chosen, st) => ({ids: ids(objs.filter(o => etsOnStory(o, st) && chosen.includes((info.get(o.name) || {})[what])))}), {story: true});
     }
     case "jlabel": return etsList("Select by Joint Label", "Joint Labels", [...new Set(points.map(p => etsLabel(p[0])))].sort((a, b) => a.localeCompare(b, undefined, {numeric: true})), (chosen, st) => ({joints: points.filter(p => chosen.includes(etsLabel(p[0])) && (st === "All" || etsJointStory(p[0]) === st)).map(p => String(p[0]))}), {story: true});
     case "flabel": return etsList("Select by Frame Label", "Frame Labels", [...new Set(frames.map(o => etsLabel(o.name)))].sort((a, b) => a.localeCompare(b, undefined, {numeric: true})), (chosen, st) => ({ids: ids(frames.filter(o => etsOnStory(o, st) && chosen.includes(etsLabel(o.name))))}), {story: true});
@@ -10795,7 +10807,7 @@ async function etsForm(what) {
     case "jname": return etsList("Select by Joint Unique Names", "Joint Unique Names", points.map(p => String(p[0])), chosen => ({joints: chosen}), {filter: true});
     case "fname": return etsList("Select by Frame Unique Names", "Frame Unique Names", frames.filter(o => o.kind !== "link").map(o => o.name), chosen => ({ids: ids(frames.filter(o => chosen.includes(o.name)))}), {filter: true});
     case "sname": return etsList("Select by Shell Unique Names", "Shell Unique Names", areas.map(o => o.name), chosen => ({ids: ids(areas.filter(o => chosen.includes(o.name)))}), {filter: true});
-    case "lname": return etsList("Select by Link Unique Names", "Link Unique Names", frames.filter(o => o.kind === "link").map(o => o.name), chosen => ({ids: ids(frames.filter(o => chosen.includes(o.name)))}), {filter: true});
+    case "lname": return etsList(et ? "Select by Link Unique Name" : "Select by Link Unique Names", "Link Unique Names", frames.filter(o => o.kind === "link").map(o => o.name), chosen => ({ids: ids(frames.filter(o => chosen.includes(o.name)))}), {filter: true});
     case "groups": {
       const sd = (await hmRun("structure_definitions", {}, true)).result || {groups: []}, all = program === "safe" ? "ALL" : "All", list = [all, ...(sd.groups || []).map(g => g.name).filter(n => !/^all$/i.test(n))];
       // SAFE 20.1 spells its own group ALL (picture Select/Select by Groups); ETABS, All.
@@ -11565,24 +11577,45 @@ function eteNextLabel(list) {
   const nextOf = s => /^\d+$/.test(s) ? String(+s + 1) : /^[A-Y]$/i.test(s) ? String.fromCharCode(s.charCodeAt(0) + 1) : /\d+$/.test(s) ? s.replace(/\d+$/, n => String(+n + 1)) : s + "1";
   let n = last ? nextOf(last) : "1"; while (taken.has(n)) n = nextOf(n); return n;
 }
-async function eteGridAtJoints() {
+// Edit > Add Grid Lines at Selected Joints (pictured 2026-12-22, B1-add-grid-lines): the grid system, Parallel To X (ticked),
+// Parallel To Y, At Angle(s) From X; OK, Close, Apply. A line parallel to X stands at the joint's Y.
+async function eteGridForm() {
+  if (!eteJoints().length) return hmSay("Select the joints to add grid lines at first.", true);
+  const defs = await hmDefs(), systems = ((defs && defs.grid_systems) || [((defs && defs.grid_system) || {}).name || "G1"]).map(x => x.name || x);
+  const go = async d => {
+    const along = q(d, "#gjX").checked, across = q(d, "#gjY").checked; formError(d, "");
+    if (!along && !across && !q(d, "#gjA").checked) { formError(d, "Tick at least one orientation."); return false; }
+    if (q(d, "#gjA").checked) { formError(d, "At Angle(s): grid lines at an angle are general grid lines, and the Engine does not write those yet. Add them in the program itself."); return false; }
+    if (q(d, "#gjS").value !== systems[0]) { formError(d, `Grid lines are added to ${systems[0]} here; use Edit Stories and Grid Systems for ${q(d, "#gjS").value}.`); return false; }
+    await eteGridAtJoints(across, along);
+  };
+  const d = dialog("Add Grid Lines at Selected Joints", `<fieldset><div style="display:grid;grid-template-columns:90px 1fr;align-items:center;padding:6px"><span>Grid System</span><select id="gjS">${opts(systems, systems[0])}</select></div></fieldset>
+    <fieldset><legend>Orientation</legend><label style="display:block;margin:4px 0"><input type="checkbox" id="gjX" checked> Parallel To&nbsp; X</label><label style="display:block;margin:4px 0"><input type="checkbox" id="gjY"> Parallel To&nbsp; Y</label>
+      <label style="display:block;margin:4px 0"><input type="checkbox" id="gjA"> At Angle(s) From&nbsp; X&nbsp; (Degrees, Semicolon Separator)</label><input id="gjT" disabled style="width:85%;margin:2px 0 4px 26px;box-sizing:border-box"></fieldset>`,
+    [["OK", d => { go(d).then(r => { if (r !== false) d.close(); }); return false; }], ["Close"], ["Apply", d => { go(d); return false; }, true]], {width: 380});
+  q(d, "#gjA").onchange = () => { q(d, "#gjT").disabled = !q(d, "#gjA").checked; };
+  return d;
+}
+async function eteGridAtJoints(wantX = true, wantY = true) {
   const js = eteJoints().map(n => pointXyz.get(String(n))).filter(Boolean); if (!js.length) return hmSay("Select the joints to add grid lines at first.", true);
   const t = tol() * 10, xs = [], ys = [], X = grids.X.slice(), Y = grids.Y.slice(), add = [];
   for (const at of js) {
-    if (!X.some(g => Math.abs(g.at - at[0]) <= t) && !xs.some(x => Math.abs(x - at[0]) <= t)) xs.push(at[0]);
-    if (!Y.some(g => Math.abs(g.at - at[1]) <= t) && !ys.some(y => Math.abs(y - at[1]) <= t)) ys.push(at[1]);
+    if (wantX && !X.some(g => Math.abs(g.at - at[0]) <= t) && !xs.some(x => Math.abs(x - at[0]) <= t)) xs.push(at[0]);
+    if (wantY && !Y.some(g => Math.abs(g.at - at[1]) <= t) && !ys.some(y => Math.abs(y - at[1]) <= t)) ys.push(at[1]);
   }
   for (const x of xs.sort((a, b) => a - b)) { const label = eteNextLabel(X); X.push({label}); add.push({label, direction: "X", coordinate: x}); }
   for (const y of ys.sort((a, b) => a - b)) { const label = eteNextLabel(Y); Y.push({label}); add.push({label, direction: "Y", coordinate: y}); }
-  if (!add.length) return hmSay("Each selected joint is already on a grid line both ways.");
+  if (!add.length) return hmSay("Each selected joint is already on a grid line " + (wantX && wantY ? "both ways." : "this way."));
   const j = await hmRun("add_grids", {grids: add}); if (j.ok) hmSay(`${add.length} grid line${add.length === 1 ? "" : "s"} added at the selected joints. Edit > Undo steps back.`);
 }
 function etePaste() {
   const U = esc(hmU().l);
-  const d = dialog("Paste Coordinates", `<fieldset><legend>Paste with Offsets</legend><div class="g2"><span>Delta X</span><span><input id="paX" value="0" style="width:110px"> ${U}</span><span>Delta Y</span><span><input id="paY" value="0" style="width:110px"> ${U}</span><span>Delta Z</span><span><input id="paZ" value="0" style="width:110px"> ${U}</span></div></fieldset>`,
+  // ETABS's own (pictured 2026-12-22, B1-paste-coordinates): Change Plan Coordinates By, Delta X and Delta Y only.
+  const et = program === "etabs";
+  const d = dialog("Paste Coordinates", `<fieldset><legend>${et ? "Change Plan Coordinates By" : "Paste with Offsets"}</legend><div class="g2"><span>Delta X</span><span><input id="paX" value="0" style="width:110px"> ${U}</span><span>Delta Y</span><span><input id="paY" value="0" style="width:110px"> ${U}</span>${et ? `<input type="hidden" id="paZ" value="0">` : `<span>Delta Z</span><span><input id="paZ" value="0" style="width:110px"> ${U}</span>`}</div></fieldset>`,
     [["OK", d => { go(d); return false; }], ["Cancel"]], {width: 300});
   async function go(d) {
-    const v = ["#paX", "#paY", "#paZ"].map(s => fnum(d, s)); if (!v.every(isFinite)) { formError(d, "Enter numbers for Delta X, Y and Z."); return; }
+    const v = ["#paX", "#paY", "#paZ"].map(s => fnum(d, s)); if (!v.every(isFinite)) { formError(d, et ? "Enter numbers for Delta X and Delta Y." : "Enter numbers for Delta X, Y and Z."); return; }
     const c = ete.clip; if (!c) { formError(d, "Nothing has been cut or copied: Edit > Copy or Cut first."); return; }
     if (c.cut) {
       // Cut took the objects off; Paste brings them back where they go, as one step after the cut.
@@ -11601,7 +11634,7 @@ async function eteAct(a) {
   if (a === "merge") return eteMerge();
   if (a === "divide") return eteDivide();
   if (a === "paste") return etePaste();
-  if (a === "gridAtJoints") return eteGridAtJoints();
+  if (a === "gridAtJoints") return program === "etabs" ? eteGridForm() : eteGridAtJoints();
   if (a === "glue") { ete.glue = !ete.glue; return hmSay(ete.glue ? "Glue Joints to Grids is on: a grid line moved in Edit Stories and Grid Systems takes its joints with it." : "Glue Joints to Grids is off."); }
   if (a === "lockGrid") { ete.lockGrid = !ete.lockGrid; return hmSay(ete.lockGrid ? "Lock Onscreen Grid System Edit is on: grid lines cannot be dragged in the windows." : "Lock Onscreen Grid System Edit is off."); }
   if (a === "copy" || a === "cut") {
@@ -14529,7 +14562,10 @@ async function etaCopyAssigns() {
     const pd = (await hmRun("property_definitions", {objects: list}, true)).result || {}, o = (pd.objects || [])[0];
     if (o) got[k] = {from: list[0], o};
   }
-  if (!Object.keys(got).length) return hmSay("Select one joint, frame or shell (one of each kind at most) to copy its assignments from.", true);
+  // A link: its property and local axes angle (Paste Link Assigns, pictured 2026-12-22, B6-paste-link-assigns).
+  const ln = edxSelLinks(), lk = ln.length === 1 && frames.find(f => f.other === "link" && f.name === ln[0]);
+  if (lk) got.l = {from: lk.name, o: {section: lk.section || "None", angle: lk.angle || 0}};
+  if (!Object.keys(got).length) return hmSay("Select one joint, frame, shell or link (one of each kind at most) to copy its assignments from.", true);
   hm.copiedAssigns = {etabs: got}; hmSay(`Copied the assignments of ${Object.values(got).map(x => x.from).join(", ")}. Assign > Paste Assigns puts them on the selection.`);
 }
 // The Assigns and Loads items of each kind's Paste form, as ETABS lists them, and the tables or fields each item carries.
@@ -14549,7 +14585,7 @@ const etaPasteItems = {
     ["Loads", [["Uniform Load Sets", ["Area Load Assignments - Uniform Load Sets"]], ["Uniform", ["load:shell_uniform"]], ["Non-Uniform", ["Area Load Assignments - Non-uniform"]], ["Temperature", ["load:shell_temperature"]], ["Wind Pressure Coefficients", ["Area Load Assignments - Wind Pressure Coefficients"]]]]]},
   j: {label: "Joints", groups: [["Assigns", [["Restraints", ["restraint"]], ["Springs", ["spring"]], ["Diaphragms", ["diaphragm"], true], ["Panel Zones", ["Joint Assignments - Panel Zone"]], ["Additional Mass", ["Joint Assignments - Additional Mass"]], ["Floor Meshing Options", ["Joint Assignments - Floor Meshing Option"]]]],
     ["Loads", [["Force", ["load:joint_force", "Joint Loads Assignments - Force"]], ["Ground Displacement", ["load:joint_displacement"]], ["Temperature", ["load:joint_temperature"]]]]]},
-  l: {label: "Links", groups: [["Assigns", [["Link Properties", []], ["Local Axes", []]]]]},
+  l: {label: "Links", groups: [["Assigns", [["Properties", ["section"]], ["Local Axes", ["angle"]]]]]},
 };
 function etaPaste(kind) {
   const c = etaCopied(kind) ? hm.copiedAssigns.etabs[kind] : null, spec = etaPasteItems[kind];
@@ -14577,12 +14613,16 @@ function etaPaste(kind) {
   return d;
 }
 async function etaDoPaste(kind, c, keys) {
-  const to = kind === "j" ? [...selJ].filter(n => pointIdx.has(n)) : kind === "l" ? [] : hmSelected(kind), o = c.o, has = k => keys.includes(k);
+  const to = kind === "j" ? [...selJ].filter(n => pointIdx.has(n)) : kind === "l" ? edxSelLinks() : hmSelected(kind), o = c.o, has = k => keys.includes(k);
   if (!to.length) return hmSay(`Select the ${({j: "joints", f: "frames", a: "shells", l: "links"})[kind]} to paste on first.`, true);
   const tables = Object.fromEntries(keys.filter(k => / - /.test(k) && !/Loads? Assignments/.test(k)).map(k => [k, (o.tables || {})[k] || []]));
   const loadTables = Object.fromEntries(keys.filter(k => /Loads? Assignments/.test(k)).map(k => [k, (o.tables || {})[k] || []]));
   const args = {objects: to, tables: {...tables, ...loadTables}};
   let j;
+  if (kind === "l") {
+    if (!keys.length) return;
+    return etaDone(await hmRun("assign_links", {links: to, ...(has("section") ? {property: o.section} : {}), ...(has("angle") ? {angle: o.angle} : {})}, true));
+  }
   if (kind === "f") {
     if (has("section") && o.section) { j = await hmRun("set_section", {frames: to, section: o.section}, true); if (!j.ok) return hmSay(j.error, true); }
     if (has("release_i")) Object.assign(args, {release_i: o.release_i || [], release_j: o.release_j || [], partial_fixity: o.partial_fixity || {}});
@@ -16697,8 +16737,10 @@ const etHgCss = `<style>.etH fieldset{margin:0 0 8px}.etH label{display:block;ma
 .etH input[type=text]{width:100%;box-sizing:border-box}.etH .dis{color:#999}.etH table.hp{border-collapse:collapse;background:#a8a8a8;font-size:11.5px}.etH table.hp th{background:#fff;font-weight:400;border:1px solid #333;padding:2px 8px}
 .etH table.hp td{border:1px solid #333;background:#fff;padding:0}.etH table.hp td input{border:0;width:100%;box-sizing:border-box;text-align:center;padding:2px}.etH table.hp td.pt{text-align:center;width:48px;padding:2px}
 .etH table.hp td.ro,.etH table.hp td input:disabled{background:#dcdcdc;color:#222}.etH .req{font-size:11.5px}.etH .req p{margin:2px 0}.etH .sw{display:inline-block;width:28px;height:14px;border:1px solid #888}
-.etH .btn{display:block;margin:6px auto}.etH button{white-space:nowrap}.etH input.bo:disabled,.etH .fdg input:disabled{color:transparent}.etH .hpbox{background:#a8a8a8;border:2px solid #333;overflow:auto}</style>`;
-const etHgN = v => { const x = +v; return isFinite(x) ? String(+x.toPrecision(6)) : "0"; };
+.etH .btn{display:block;margin:6px auto}.etH button{white-space:nowrap}.etH input[id^=op][id$=n]:disabled,.etH input.bo:disabled,.etH .fdg input:disabled{color:transparent}.etH .hpbox{background:#a8a8a8;border:2px solid #333;overflow:auto}</style>`;
+const etHgN = v => { const x = +v; return !isFinite(x) ? "0" : x && Math.abs(x) < 1e-4 ? (+x.toPrecision(6)).toExponential().toUpperCase().replace(/E-(\d)$/, "E-0$1") : String(+x.toPrecision(6)); };
+// The moment scale factor a hinge opens with: 1E-06 in a kN, m model (pictured 2026-12-22, B5), 0.0001 in the US one.
+const etHgOneM = () => { const u = hmU(); return /^kn$/i.test(u.f) && u.l === "m" ? "1E-06" : "0.0001"; };
 const etHgYes = v => /^(y|true|1)/i.test(String(v ?? ""));
 
 // The hinge's state from its rows, and its rows from the state.
@@ -16742,9 +16784,9 @@ function etHgNew(type, force, use) {
   const h = {type, force, s: {}, pts: [], forces: [], angles: [], curves: [], surf: [], fibers: [], use};
   const fam = etHgFamily(type), W = etHgW, S = h.s, def = etHgDefaults[use === "Concrete" ? "Concrete" : "Steel"];
   if (force) {
-    if (fam === "one") Object.assign(S, {IsSymmetric: W.yes, MaxType: W.maxType[0], RatioPos: "1", RatioNeg: "-1", ForcePos: "0", ForceNeg: "0", DropLoad: W.no, IOPos: "1", LSPos: "1", CPPos: "1", IONeg: "-1", LSNeg: "-1", CPNeg: "-1"});
+    if (fam === "one") Object.assign(S, {IsSymmetric: W.yes, MaxType: W.maxType[0], RatioPos: "1", RatioNeg: "-1", ForcePos: type === "Torsion T" ? etHgOneM() : "0", ForceNeg: type === "Torsion T" ? "-" + etHgOneM() : "0", DropLoad: W.no, IOPos: "0.5", LSPos: "0.8", CPPos: "1", IONeg: "-0.5", LSNeg: "-0.8", CPNeg: "-1"});
     if (type === "Torsion T") { delete S.MaxType; delete S.RatioPos; delete S.RatioNeg; }
-    if (fam === "int") { Object.assign(S, {CapFactor: "1", DropLoad: W.no, IO: "1", LS: "1", CP: "1", IntSurfType: W.surf[2]}); if (type === "Interacting M2-M3") Object.assign(S, {AxialForce: "0"}); else S.AxLoadDisp = W.axd[1]; etHgSurfDefault(h); }
+    if (fam === "int") { Object.assign(S, {CapFactor: "1", DropLoad: W.no, IO: "0.5", LS: "0.8", CP: "1", IntSurfType: W.surf[2]}); if (type === "Interacting M2-M3") Object.assign(S, {AxialForce: "0"}); else S.AxLoadDisp = W.axd[1]; etHgSurfDefault(h); }
     return h;
   }
   if (fam === "one") {
@@ -16752,8 +16794,8 @@ function etHgNew(type, force, use) {
     Object.assign(S, {IsSymmetric: W.yes, AddBC: W.no, AddCD: W.no, FDType: (mom ? W.mr : W.fd)[0], BeyondE: W.beyond[0], LengthType: W.len[0], SSRelLen: "0.1", IOPos: etHgN(def.ac[0]), LSPos: etHgN(def.ac[1]), CPPos: etHgN(def.ac[2]),
       IONeg: etHgN(-def.ac[0]), LSNeg: etHgN(-def.ac[1]), CPNeg: etHgN(-def.ac[2]), HysType: "Isotropic"});
     if (!tor) Object.assign(S, {UseYldForce: use === "User Defined" ? W.no : W.yes, UseYldDispl: use === "Steel" ? W.yes : W.no});
-    if (tor || use === "User Defined") Object.assign(S, {FDPosForSF: "0.0001", FDPosDispSF: "1"});
-    if (!tor && use === "User Defined") Object.assign(S, {FDNegForSF: "0.0001", FDNegDispSF: "1"});
+    if (tor || use === "User Defined") Object.assign(S, {FDPosForSF: etHgOneM(), FDPosDispSF: "1"});
+    if (!tor && use === "User Defined") Object.assign(S, {FDNegForSF: etHgOneM(), FDNegDispSF: "1"});
     if (!tor && use === "Concrete") Object.assign(S, {FDPosDispSF: "1", FDNegDispSF: "1"});
     h.pts = etHgPts.map((p, i) => ({p, f: def.pts[2 * i], d: def.pts[2 * i + 1]}));
   } else if (fam === "int") {
@@ -16794,11 +16836,11 @@ function etHgCurves(h) {
 // P-M2 or P-M3 (11 points from -1 to 1), P-M2-M3 doubly symmetric (5 curves from 0 to 90 degrees, 11 points each).
 function etHgSurfDefault(h) {
   const k = etHgKinds[h.type] || h.type;
-  if (h.type === "Interacting M2-M3") { Object.assign(h.s, {SymType: etHgW.sym3[1], M2SF: "0.0001", M3SF: "0.0001"}); h.surf = [0, 22.5, 45, 67.5, 90].map(a => ({curve: 1, p: 0, m2: +Math.cos(a * Math.PI / 180).toFixed(6), m3: +Math.sin(a * Math.PI / 180).toFixed(6)})); return; }
+  if (h.type === "Interacting M2-M3") { Object.assign(h.s, {SymType: etHgW.sym3[1], M2SF: etHgOneM(), M3SF: etHgOneM()}); h.surf = [0, 22.5, 45, 67.5, 90].map(a => ({curve: 1, p: 0, m2: +Math.cos(a * Math.PI / 180).toFixed(6), m3: +Math.sin(a * Math.PI / 180).toFixed(6)})); return; }
   const curve = (c, a) => Array.from({length: 11}, (_, i) => { const p = +(-1 + 0.2 * i).toFixed(6), m = +(1 - Math.abs(p)).toFixed(6); return {curve: c, p, m2: +(m * Math.cos(a * Math.PI / 180)).toFixed(6), m3: +(m * Math.sin(a * Math.PI / 180)).toFixed(6)}; });
-  if (/PM2M3/.test(k)) { Object.assign(h.s, {SymType: etHgW.sym3[1], NumCurves: "5", NumPoints: "11", PSF: "0.001", M2SF: "0.0001", M3SF: "0.0001", POvSFFirst: "-1", POvSFLast: "1", M2OvSFFirst: "0", M2OvSFLast: "0", M3OvSFFirst: "0", M3OvSFLast: "0"}); h.surf = [0, 22.5, 45, 67.5, 90].flatMap((a, i) => curve(i + 1, a)); return; }
+  if (/PM2M3/.test(k)) { Object.assign(h.s, {SymType: etHgW.sym3[1], NumCurves: "5", NumPoints: "11", PSF: "0.001", M2SF: etHgOneM(), M3SF: etHgOneM(), POvSFFirst: "-1", POvSFLast: "1", M2OvSFFirst: "0", M2OvSFLast: "0", M3OvSFFirst: "0", M3OvSFLast: "0"}); h.surf = [0, 22.5, 45, 67.5, 90].flatMap((a, i) => curve(i + 1, a)); return; }
   const m = /PM3/.test(k) ? "M3" : "M2";
-  Object.assign(h.s, {IsSymmetric: etHgW.yes, NumPoints: "11", PSF: "0.001", [m + "SF"]: "0.0001", POvSFFirst: "-1", POvSFLast: "1", [m + "OvSFFirst"]: "0", [m + "OvSFLast"]: "0"});
+  Object.assign(h.s, {IsSymmetric: etHgW.yes, NumPoints: "11", PSF: "0.001", [m + "SF"]: etHgOneM(), POvSFFirst: "-1", POvSFLast: "1", [m + "OvSFFirst"]: "0", [m + "OvSFLast"]: "0"});
   h.surf = curve(1, m === "M3" ? 90 : 0);
 }
 
@@ -17197,7 +17239,7 @@ function etHgMM(name, w) {
       <fieldset style="margin:0"><legend>Interaction Curve Plot</legend><div style="display:grid;grid-template-columns:170px 1fr;gap:12px"><canvas id="mmC" width="170" height="160" style="border:1px solid #999"></canvas>
         <div><label><input type="checkbox" id="mmH" checked> Highlight Current Point</label><div class="g" style="grid-template-columns:30px 100px;margin-top:50px"><span>M2</span><input type="text" id="mmV2" disabled><span>M3</span><input type="text" id="mmV3" disabled></div></div></div></fieldset></div></div>`,
     [["OK", x => { read(); const e = verify(); if (e) { formError(x, e); return false; } Object.assign(S, {SymType: W.sym3[symI()], M2SF: etHgN(q(d, "#mm2").value), M3SF: etHgN(q(d, "#mm3").value)}); w.surf = pts; }], ["Cancel"]], {width: 880});
-  q(d, `[name=mmS][value="${Math.max(0, W.sym3.indexOf(S.SymType))}"]`).checked = true; q(d, "#mm2").value = S.M2SF ?? "0.0001"; q(d, "#mm3").value = S.M3SF ?? "0.0001";
+  q(d, `[name=mmS][value="${Math.max(0, W.sym3.indexOf(S.SymType))}"]`).checked = true; q(d, "#mm2").value = S.M2SF ?? etHgOneM(); q(d, "#mm3").value = S.M3SF ?? etHgOneM();
   const symI = () => +q(d, "[name=mmS]:checked").value;
   const read = () => d.querySelectorAll("[data-p2]").forEach(i => pts[+i.dataset.p2].m2 = +i.value || 0) || d.querySelectorAll("[data-p3]").forEach(i => pts[+i.dataset.p3].m3 = +i.value || 0);
   const verify = () => { if (pts.length < 3) return "A minimum of 3 M2-M3 points are specified."; if (!(pts[0].m2 > 0 && pts[0].m3 === 0)) return "First point has M2 > 0 and M3 = 0.";
@@ -17215,7 +17257,8 @@ function etHgMM(name, w) {
     d.querySelectorAll("#mmT input").forEach(i => i.onchange = () => { read(); paint(); });
     const sf = q(d, "#mmI").checked ? [+q(d, "#mm2").value || 1, +q(d, "#mm3").value || 1] : [1, 1], P = full().map(([a, b]) => [a * sf[0], b * sf[1]]);
     etHgPlot(q(d, "#mmC"), P, {width: 3, color: "#333", hi: q(d, "#mmH").checked ? at : null});
-    q(d, "#mmV2").value = etHgN((pts[at] || {m2: 0}).m2 * sf[0]); q(d, "#mmV3").value = etHgN((pts[at] || {m3: 0}).m3 * sf[1]);
+    // The boxes are empty while the first point is current, as the forms open (pictured 2026-12-22, B5-M2-M3-user-surface).
+    if (!at) q(d, "#mmV2").value = q(d, "#mmV3").value = ""; else q(d, "#mmV2").value = etHgN((pts[at] || {m2: 0}).m2 * sf[0]); if (at) q(d, "#mmV3").value = etHgN((pts[at] || {m3: 0}).m3 * sf[1]);
   };
   q(d, "#mmN").onchange = () => { read(); const n = Math.max(3, Math.round(+q(d, "#mmN").value) || 3), sy = symI();
     pts.splice(0, pts.length, ...Array.from({length: n}, (_, i) => { const a = (sy === 1 ? i * 90 / (n - 1) : i * 360 / n) * Math.PI / 180; return {curve: 1, p: 0, m2: +Math.cos(a).toFixed(6), m3: +Math.sin(a).toFixed(6)}; })); at = 0; paint(); };
@@ -17231,7 +17274,7 @@ function etHgMM(name, w) {
 // points, each curve's points, the full curve plot.
 function etHgPM(name, w) {
   const u = hmU(), W = etHgW, S = w.s, m = w.type === "Interacting P-M3" ? "M3" : "M2", mk = m === "M3" ? "m3" : "m2";
-  let pts = w.surf.map(p => ({...p})), at = 1;
+  let pts = w.surf.map(p => ({...p})), at = 0;
   const d = dialog(`P-${m} Interaction Curve Definition for ${name}`, `${etHgCss}<div class="etH" style="display:grid;grid-template-columns:390px 1fr;gap:12px">
     <div><fieldset><legend>User Interaction Curve Options</legend><label><input type="checkbox" id="pmS"> Interaction Curve Is Symmetric</label>
       <div class="g" style="grid-template-columns:1fr 110px"><span id="pmNCl">Number of Curves</span><input type="text" id="pmNC" disabled><span>Number of Points on Each Curve</span><input type="text" id="pmNP"></div></fieldset>
@@ -17244,7 +17287,7 @@ function etHgPM(name, w) {
       <fieldset style="margin:0"><legend>Plot of Full Interaction Curve</legend><div style="display:grid;grid-template-columns:170px 1fr;gap:12px"><canvas id="pmC" width="170" height="150" style="border:1px solid #999"></canvas>
         <div><label><input type="checkbox" id="pmH" checked> Highlight Current Curve</label><div class="g" style="grid-template-columns:30px 100px 50px;margin-top:50px"><span>P</span><input type="text" id="pmVP" disabled><span>${u.f}</span><span>${m}</span><input type="text" id="pmVM" disabled><span>${u.f}-${u.l}</span></div></div></div></fieldset></div></div>`,
     [["OK", x => { read(); const e = verify(); if (e) { formError(x, e); return false; } Object.assign(S, {IsSymmetric: q(d, "#pmS").checked ? W.yes : W.no, NumPoints: String(np()), PSF: etHgN(q(d, "#pmSP").value), [m + "SF"]: etHgN(q(d, "#pmSM").value), POvSFFirst: etHgN(q(d, "#pmF1").value), POvSFLast: etHgN(q(d, "#pmL1").value), [m + "OvSFFirst"]: "0", [m + "OvSFLast"]: "0"}); w.surf = pts; }], ["Cancel"]], {width: 880});
-  q(d, "#pmS").checked = etHgYes(S.IsSymmetric ?? "Yes"); q(d, "#pmSP").value = S.PSF ?? "0.001"; q(d, "#pmSM").value = S[m + "SF"] ?? "0.0001"; q(d, "#pmF1").value = S.POvSFFirst ?? "-1"; q(d, "#pmL1").value = S.POvSFLast ?? "1"; q(d, "#pmF2").value = q(d, "#pmL2").value = "0";
+  q(d, "#pmS").checked = etHgYes(S.IsSymmetric ?? "Yes"); q(d, "#pmSP").value = S.PSF ?? "0.001"; q(d, "#pmSM").value = S[m + "SF"] ?? etHgOneM(); q(d, "#pmF1").value = S.POvSFFirst ?? "-1"; q(d, "#pmL1").value = S.POvSFLast ?? "1"; q(d, "#pmF2").value = q(d, "#pmL2").value = "0";
   let cur = 1;
   const nc = () => q(d, "#pmS").checked ? 1 : 2, np = () => Math.max(3, pts.filter(p => p.curve === 1).length);
   const mine = () => pts.filter(p => p.curve === cur);
@@ -17271,7 +17314,7 @@ function etHgPM(name, w) {
     const all = [...pts.filter(p => p.curve === 1)]; const other = nc() === 2 ? pts.filter(p => p.curve === 2).reverse() : all.map(p => ({...p, [mk]: -p[mk]})).reverse();
     etHgPlot(q(d, "#pmC"), [...all, ...other].map(p => [p[mk], p.p]), {color: "#333", width: 1});
     if (q(d, "#pmH").checked) etHgPlotOver(q(d, "#pmC"), [...all, ...other].map(p => [p[mk], p.p]), L.map(p => [p[mk], p.p]));
-    const sp = +q(d, "#pmSP").value || 0, sm = +q(d, "#pmSM").value || 0; q(d, "#pmVP").value = etHgN((L[at] || {p: 0}).p * sp); q(d, "#pmVM").value = etHgN(((L[at] || {})[mk] || 0) * sm);
+    const sp = +q(d, "#pmSP").value || 0, sm = +q(d, "#pmSM").value || 0; if (!at) q(d, "#pmVP").value = q(d, "#pmVM").value = ""; else q(d, "#pmVP").value = etHgN((L[at] || {p: 0}).p * sp); if (at) q(d, "#pmVM").value = etHgN(((L[at] || {})[mk] || 0) * sm);
   };
   q(d, "#pmNP").onchange = () => { read(); const n = Math.max(3, Math.round(+q(d, "#pmNP").value) || 3); pts = []; fixN(n); at = Math.min(at, n - 1); paint(); };
   const fixN = n => { const f = +q(d, "#pmF1").value, l = +q(d, "#pmL1").value; for (let c = 1; c <= nc(); c++) for (let i = 0; i < n; i++) { const p = f + (l - f) * i / (n - 1); pts.push({curve: c, p: +p.toFixed(6), m2: 0, m3: 0, [mk]: +((1 - Math.abs(2 * i / (n - 1) - 1)) * (c === 2 ? -1 : 1)).toFixed(6)}); } };
@@ -17310,7 +17353,7 @@ function etHgPMM(name, w) {
         <canvas id="pv3" width="170" height="140" style="border:1px solid #999"></canvas></div></fieldset></div></div>`,
     [["OK", x => { read(); const e = verify(); if (e) { formError(x, e); return false; } Object.assign(S, {SymType: W.sym3[symI()], NumCurves: String(nc()), NumPoints: String(np()), PSF: etHgN(q(d, "#psSP").value), M2SF: etHgN(q(d, "#psS2").value), M3SF: etHgN(q(d, "#psS3").value),
       POvSFFirst: etHgN(q(d, "#psF1").value), POvSFLast: etHgN(q(d, "#psL1").value), M2OvSFFirst: etHgN(q(d, "#psF2").value), M2OvSFLast: etHgN(q(d, "#psL2").value), M3OvSFFirst: etHgN(q(d, "#psF3").value), M3OvSFLast: etHgN(q(d, "#psL3").value)}); w.surf = pts; }], ["Cancel"]], {width: 1000});
-  q(d, `[name=psS][value="${Math.max(0, W.sym3.indexOf(S.SymType))}"]`).checked = true; q(d, "#psSP").value = S.PSF ?? "0.001"; q(d, "#psS2").value = S.M2SF ?? "0.0001"; q(d, "#psS3").value = S.M3SF ?? "0.0001"; q(d, "#psF1").value = S.POvSFFirst ?? "-1"; q(d, "#psL1").value = S.POvSFLast ?? "1";
+  q(d, `[name=psS][value="${Math.max(0, W.sym3.indexOf(S.SymType))}"]`).checked = true; q(d, "#psSP").value = S.PSF ?? "0.001"; q(d, "#psS2").value = S.M2SF ?? etHgOneM(); q(d, "#psS3").value = S.M3SF ?? etHgOneM(); q(d, "#psF1").value = S.POvSFFirst ?? "-1"; q(d, "#psL1").value = S.POvSFLast ?? "1";
   const symI = () => +q(d, "[name=psS]:checked").value, nc = () => Math.max(1, ...pts.map(p => p.curve)), np = () => pts.filter(p => p.curve === 1).length;
   const mine = () => pts.filter(p => p.curve === cur);
   const read = () => { const c = mine(); [["pp", "p"], ["p2", "m2"], ["p3", "m3"]].forEach(([a, k]) => d.querySelectorAll(`[data-${a}]`).forEach(i => c[+i.dataset[a]][k] = +i.value || 0)); };
@@ -17614,30 +17657,38 @@ function etHgFibers(name, h, defs) {
   paint();
   return d;
 }
-// Force Controlled (Brittle) hinges: built from ETABS's Force Controlled tables until the PC's pictures of these forms are
-// read (asked of the capture thread): the maximum allowed force as a proportion or a value, drops load, acceptance.
+// Force Controlled (Brittle) hinges, as ETABS 23.2 shows them (pictured 2026-12-22, B5-brittle-*): Maximum Allowed Force as a
+// proportion of yield or a value, each with Positive and Negative; the acceptance criteria; Hinge is Symmetric. Torsion has
+// only the user specified moment. An interacting hinge has a Capacity Factor and its interaction surface.
 function etHgForceForm(name, h) {
-  const u = hmU(), W = etHgW, S = {...h.s}, int = etHgFamily(h.type) === "int", tor = h.type === "Torsion T", mom = etHgMom(h.type), F = mom ? "Moment" : "Force", Fu = mom ? `${u.f}-${u.l}` : u.f;
-  const row = (k, l, un) => `<span>${l}</span><input type="text" data-k="${k}" value="${esc(S[k] ?? "")}"><span>${un || ""}</span>`;
-  const body = int ? `<fieldset><legend>Capacity</legend><div class="g" style="grid-template-columns:1fr 110px 50px">${row("CapFactor", "Capacity Factor")}</div><label><input type="checkbox" id="fcDL" ${etHgYes(S.DropLoad) ? "checked" : ""}> Drops Load</label></fieldset>
-      <fieldset><legend>Acceptance Criteria</legend><div class="g" style="grid-template-columns:1fr 110px 50px">${row("IO", "Immediate Occupancy")}${row("LS", "Life Safety")}${row("CP", "Collapse Prevention")}</div></fieldset>
-      <button class="btn" id="fcIS" style="width:300px">Modify/Show ${h.type.replace("Interacting ", "")} Interaction Surface Data...</button>`
-    : `<label><input type="checkbox" id="fcSy" ${etHgYes(S.IsSymmetric) ? "checked" : ""}> Symmetric</label>
-      ${tor ? "" : `<fieldset><legend>Maximum Allowed ${F}</legend><label><input type="radio" name="fcM" value="0" ${S.MaxType === W.maxType[1] ? "" : "checked"}> Proportion of Yield</label><label><input type="radio" name="fcM" value="1" ${S.MaxType === W.maxType[1] ? "checked" : ""}> Value</label></fieldset>`}
-      <fieldset><div class="g" style="grid-template-columns:1fr 110px 110px 50px"><span></span><span style="text-align:center">Positive</span><span style="text-align:center">Negative</span><span></span>
-        ${tor ? "" : `<span>Proportion</span><input type="text" data-k="RatioPos" value="${esc(S.RatioPos ?? "")}"><input type="text" data-k="RatioNeg" value="${esc(S.RatioNeg ?? "")}"><span></span>`}
-        <span>${F}</span><input type="text" data-k="ForcePos" value="${esc(S.ForcePos ?? "")}"><input type="text" data-k="ForceNeg" value="${esc(S.ForceNeg ?? "")}"><span>${Fu}</span>
-        ${["IO", "LS", "CP"].map(k => `<span>${{IO: "Immediate Occupancy", LS: "Life Safety", CP: "Collapse Prevention"}[k]}</span><input type="text" data-k="${k}Pos" value="${esc(S[k + "Pos"] ?? "")}"><input type="text" data-k="${k}Neg" value="${esc(S[k + "Neg"] ?? "")}"><span></span>`).join("")}</div></fieldset>
-      <label><input type="checkbox" id="fcDL" ${etHgYes(S.DropLoad) ? "checked" : ""}> Drops Load</label>`;
-  const d = dialog(`Hinge Property Data for ${name} - ${h.type} (Force Controlled)`, `${etHgCss}<div class="etH">${body}</div>`,
-    [["OK", () => { read(); h.s = S; h.surf = tmp.surf; }], ["Cancel"]], {width: 470});
+  const W = etHgW, S = {...h.s}, int = etHgFamily(h.type) === "int", tor = h.type === "Torsion T", mom = etHgMom(h.type), F = mom ? "Moment" : "Force", DF = etDU(mom ? "moment" : "force");
+  const ac = [["IO", "#00e600", "Immediate Occupancy"], ["LS", "#00e5e5", "Life Safety"], ["CP", "#ff1a1a", "Collapse Prevention"]], sw = c => `<span class="sw" style="background:${c}"></span>`;
+  const show = k => S[k] == null || S[k] === "" ? "" : /^Force/.test(k) ? etHgN(DF.show(S[k])) : S[k], box = k => `<input type="text" data-k="${k}" value="${esc(show(k))}">`;
+  const heads = `<span></span><span style="text-align:center">Positive</span><span style="text-align:center">Negative</span>`, pair = k => heads + `<span></span>${box(k + "Pos")}${box(k + "Neg")}`, grid = "grid-template-columns:1fr 95px 95px";
+  const body = int ? `<fieldset><legend>Force Control Parameters</legend><fieldset><legend>Capacity Factor Defining Lower Bound Strength</legend><div class="g" style="grid-template-columns:1fr 95px 60px"><span>Capacity Factor</span>${box("CapFactor")}<span></span></div>
+        <label style="margin-top:8px"><input type="checkbox" id="fcDL"> Hinge Loses All Load Carrying Capacity When Lower Bound Strength Is Reached</label></fieldset>
+      <fieldset><legend>Acceptance Criteria&nbsp;&nbsp; (with respect to Lower Bound Capacity)</legend><div class="g" style="grid-template-columns:36px 1fr 95px 60px">${ac.map(([k, c, l]) => `${sw(c)}<span>${l}</span>${box(k)}<span></span>`).join("")}</div></fieldset>
+      <button class="btn" id="fcIS" style="width:360px">Modify/Show ${h.type.replace("Interacting ", "")} Interaction Surface (Capacity) Data...</button></fieldset>`
+    : `<fieldset><legend>Force Control Parameters</legend><fieldset><legend>Maximum Allowed ${F}</legend><label ${tor ? `class="dis"` : ""}><input type="radio" name="fcM" value="0" ${tor ? "disabled" : ""}> Specified Proportion of Yield ${F}</label><div class="g" style="${grid}">${pair("Ratio")}</div>
+        <label style="margin-top:8px"><input type="radio" name="fcM" value="1"> User Specified ${F},&nbsp; ${DF.label}</label><div class="g" style="${grid}">${pair("Force")}</div>
+        <label style="margin-top:10px"><input type="checkbox" id="fcDL"> Hinge Loses All Load Carrying Capacity When Maximum ${F} Is Reached</label></fieldset>
+      <fieldset><legend>Acceptance Criteria&nbsp;&nbsp; (${F}/Maximum Allowed ${F})</legend><div class="g" style="grid-template-columns:36px 1fr 95px 95px"><span></span>${heads}${ac.map(([k, c, l]) => `${sw(c)}<span>${l}</span>${box(k + "Pos")}${box(k + "Neg")}`).join("")}</div></fieldset>
+      <label><input type="checkbox" id="fcSy" ${etHgYes(S.IsSymmetric) ? "checked" : ""}> Hinge is Symmetric&nbsp;&nbsp; (Tension Behavior Same as Compression Behavior)</label></fieldset>`;
+  const d = dialog(`Hinge Property Data for ${name} - ${h.type}`, `${etHgCss}<div class="etH">${body}</div>`,
+    [["OK", () => { read(); h.s = S; h.surf = tmp.surf; }], ["Cancel"]], {width: 560});
   const tmp = {type: h.type, s: S, surf: h.surf.map(p => ({...p}))};
-  const read = () => { d.querySelectorAll("[data-k]").forEach(i => { if (!i.disabled) S[i.dataset.k] = etHgN(i.value); }); S.DropLoad = q(d, "#fcDL").checked ? W.yes : W.no;
-    if (!int) { S.IsSymmetric = q(d, "#fcSy").checked ? W.yes : W.no; if (!tor) S.MaxType = W.maxType[+q(d, "[name=fcM]:checked").value]; if (etHgYes(S.IsSymmetric)) ["Ratio", "Force", "IO", "LS", "CP"].forEach(k => { if (S[k + "Pos"] != null) S[k + "Neg"] = etHgN(-S[k + "Pos"]); }); } };
-  const paint = () => { if (int) return; const sym = q(d, "#fcSy").checked, val = !tor && q(d, "[name=fcM]:checked").value === "1";
-    d.querySelectorAll("[data-k$=Neg]").forEach(i => i.disabled = sym); if (!tor) { d.querySelectorAll("[data-k^=Ratio]").forEach(i => i.disabled = val || (sym && /Neg/.test(i.dataset.k))); d.querySelectorAll("[data-k^=Force]").forEach(i => i.disabled = !val || (sym && /Neg/.test(i.dataset.k))); } };
-  d.querySelectorAll("input").forEach(i => i.addEventListener("change", paint));
-  if (int) q(d, "#fcIS").onclick = () => { read(); etHgSurf(name, tmp); };
+  q(d, "#fcDL").checked = etHgYes(S.DropLoad);
+  const read = () => {
+    d.querySelectorAll("[data-k]").forEach(i => { if (!i.disabled && i.value.trim() !== "") S[i.dataset.k] = etHgN(/^Force/.test(i.dataset.k) ? DF.back(i.value) : i.value); }); S.DropLoad = q(d, "#fcDL").checked ? W.yes : W.no;
+    if (int) return;
+    S.IsSymmetric = q(d, "#fcSy").checked ? W.yes : W.no; if (!tor) S.MaxType = W.maxType[+q(d, "[name=fcM]:checked").value];
+    if (etHgYes(S.IsSymmetric)) ["Ratio", "Force", "IO", "LS", "CP"].forEach(k => { if (S[k + "Pos"] != null) S[k + "Neg"] = etHgN(-S[k + "Pos"]); });
+  };
+  // A box that is not in use is grey and empty, as in the pictures.
+  const paint = () => { if (int) return; const sym = q(d, "#fcSy").checked, val = q(d, "[name=fcM]:checked").value === "1";
+    d.querySelectorAll("[data-k]").forEach(i => { const k = i.dataset.k, off = (sym && /Neg$/.test(k)) || (/^Ratio/.test(k) && val) || (/^Force/.test(k) && !val); if (off !== i.disabled) { i.disabled = off; i.value = off ? "" : show(k); } }); };
+  if (!int) { q(d, `[name=fcM][value="${tor || S.MaxType === W.maxType[1] ? 1 : 0}"]`).checked = true; d.querySelectorAll("[name=fcM],#fcSy").forEach(i => i.onchange = () => { read(); paint(); }); }
+  else q(d, "#fcIS").onclick = () => { read(); etHgSurf(name, tmp); };
   paint();
   return d;
 }
@@ -28383,7 +28434,7 @@ const etdNamedKinds = {
   fmod: {section: "NAMED FRAME MODIFIERS", word: "NAMEDFMODIFIER", list: "Named Frame Property Modifiers", legend: "Modifier", data: "Named Frame Property Modifier Data", label: "Modifier Name", base: "FMod", noun: "Modifier",
     rows: [["PROPMODA", "Cross-section (axial) Area"], ["PROPMODA2", "Shear Area in 2 direction"], ["PROPMODA3", "Shear Area in 3 direction"], ["PROPMODT", "Torsional Constant"], ["PROPMODI22", "Moment of Inertia about 2 axis"],
       ["PROPMODI33", "Moment of Inertia about 3 axis"], ["PROPMODM", "Mass"], ["PROPMODW", "Weight"]]},
-  shmod: {section: "NAMED SHELL MODIFIERS", word: "NAMEDSHMODIFIER", list: "Named Shell Property Modifiers", legend: "Modifier", data: "Named Shell Property Modifier Data", label: "Modifier Name", base: "ShMod", noun: "Modifier",
+  shmod: {section: "NAMED SHELL MODIFIERS", word: "NAMEDSHMODIFIER", list: "Named Shell Stiffness Modifiers", legend: "Modifier", data: "Named Shell Property Modifier Data", label: "Modifier Name", base: "ShMod", noun: "Modifier",
     rows: [["PROPMODF11", "Membrane f11 Direction"], ["PROPMODF22", "Membrane f22 Direction"], ["PROPMODF12", "Membrane f12 Direction"], ["PROPMODM11", "Bending m11 Direction"], ["PROPMODM22", "Bending m22 Direction"],
       ["PROPMODM12", "Bending m12 Direction"], ["PROPMODV13", "Shear v13 Direction"], ["PROPMODV23", "Shear v23 Direction"], ["PROPMODM", "Mass"], ["PROPMODW", "Weight"]]},
   frel: {section: "NAMED FRAME RELEASES", word: "NAMEDFRELEASE", list: "Named Frame End Releases", legend: "Releases", data: "Named Frame Release Data", label: "Frame Release Name", base: "FRel", noun: "Releases"},
@@ -35802,7 +35853,7 @@ function sapDivide() {
 // items SAP2000 has not got (Model for, the review pack's results, Tables from Excel .xlsx) left the menu. An item the
 // Engine has no form or writer for says so by name (sapFileNotYet), never a stand-in.
 const sapFileNotYet = {writer: "Advanced Report Writer...", emf: "Capture Enhanced Metafile", picture: "Capture Picture",
-  "i:strudlCuts": "Import > Modify STRUDL Section Cuts...", "x:sassi": "Export > SASSI House File", "x:dxf": "Export > AutoCAD .dxf File..."};
+  "x:sassi": "Export > SASSI House File"};
 const sapFileImport = [["SAP2000 MS Access Database .mdb File...", "m:sapf:i:mdb"], ["SAP2000 MS Excel Spreadsheet .xls File...", "m:sapf:i:xls"], ["SAP2000 .s2k Text File...", "m:sapf:i:s2k"], ["SAP2000 .XML File...", "m:sapf:i:xml"], 0,
   ["CIS/2 STEP File...", "m:etf:i:cis2"], ["Steel Detailing Neutral File...", "m:etf:i:sdnf"], ["FrameWorks Plus File...", "m:sapf:i:fwp"], 0,
   ["Revit .exr File...", "m:etf:i:exr"], ["AutoCAD .dxf File...", "m:etf:i:dxf3d"], ["IFC .ifc File...", "m:etf:i:ifc"], ["IGES .igs File...", "m:etf:i:iges"], 0,
@@ -35850,6 +35901,8 @@ async function sapFileAct(a) {
     case "report": return sapCreateReport();
     case "x:safe": return sapExportSafe();
     case "i:nastran": return sapNastran();
+    case "i:strudlCuts": return sapStrudlCuts();
+    case "x:dxf": return sapDxf();
   }
   if (sapFileOnly[a]) {
     const [title, word, ext] = sapFileOnly[a], p = await etiOpen(title, [[word, ext]], {name: etfModelName()});
@@ -35857,6 +35910,26 @@ async function sapFileAct(a) {
     return;
   }
   return hmSay(`File > ${sapFileNotYet[a] || a}: the Engine has no form or writer for it yet, so nothing was done.`, true);
+}
+// Import > Modify STRUDL Section Cuts: Import .gti File Section Cuts (pictured 2026-12-22, C9-import-strudl-section-cuts).
+function sapStrudlCuts() {
+  return dialog("Import .gti File Section Cuts", `<label style="display:block;margin:6px 0"><input type="radio" name="gtO" value="delete"> Delete Existing Section Cuts</label><label style="display:block;margin:6px 0"><input type="radio" name="gtO" value="import" checked> Import .gti file</label>
+      <div style="margin-top:34px;border:1px solid #555;background:#fff;height:120px;overflow:auto"></div><div style="border:1px solid #bbb;height:15px;margin-top:8px"></div>`,
+    [["Start", d => { formError(d, q(d, "[name=gtO]:checked").value === "import" ? "The Engine does not read section cuts from a .gti file yet, so nothing was done." : "No SAP2000 model with .gti section cuts has been read yet, so none are deleted here. Define > Section Cuts deletes a cut by name."); return false; }, true], ["Cancel"]], {width: 270});
+}
+// Export > AutoCAD .dxf File: the question on layer names, then DXF Export with its Assign Layers (pictured 2026-12-22, C9-export-dxf-*).
+// OK says so by name: no .dxf written by SAP2000 has been read yet.
+async function sapDxf() {
+  const kinds = [["Joints", "JOINTS"], ["Frames", "FRAMES"], ["NL Links", "NLLINKS"], ["Shells", "SHELLS"], ["Solid", "SOLIDS"], ["Text", "TEXT"]];
+  const form = more => {
+    const names = [...new Set([...kinds.map(k => k[1]), ...more])];
+    const d = dialog("DXF Export", `<fieldset><legend>Assign Layers</legend><div style="display:grid;grid-template-columns:80px 1fr;gap:9px;align-items:center;padding:4px 8px">${kinds.map(([l, v]) => `<span>${l}</span><select data-ly>${opts(names, v)}</select>`).join("")}</div></fieldset>
+        <div style="display:flex;gap:20px;justify-content:center;margin:12px 0 4px"><input id="dxN" style="width:110px"><button type="button" id="dxA">Add Layer</button></div>`,
+      [["OK", d => { formError(d, "The Engine does not write SAP2000's .dxf file yet, so nothing was written. Use File > Export in SAP2000 itself."); return false; }], ["Cancel"]], {width: 280});
+    q(d, "#dxA").onclick = () => { const n = q(d, "#dxN").value.trim(); if (!n || names.includes(n)) return; names.push(n); d.querySelectorAll("[data-ly]").forEach(x => x.insertAdjacentHTML("beforeend", `<option value="${esc(n)}">${esc(n)}</option>`)); q(d, "#dxN").value = ""; };
+    return d;
+  };
+  return dialog("SAP2000", `<p style="margin:10px 4px">Do you want to retrieve layer names from an existing DXF file?</p>`, [["Yes", d => { d.close(); etiOpen("Open DXF File", [["DXF Files (*.dxf)", "*.dxf"]], {name: etfModelName()}).then(async p => { if (!p) return; const j = await hmPost({tool: "read_text_file", args: {path: p.path}}).catch(() => null); form(j && j.ok && j.result && j.result.text ? [...etDxfParse(j.result.text).layers].map(String) : []); }); return false; }], ["No", () => { form([]); }]], {width: 440});
 }
 // ---- SAP2000 26.3's File forms pictured on 2026-12-22 (pc-captures/forms-1222 C9): Batch File Control, Print Tables, Report
 // Setup with its Output Options, Export to SAFE and the NASTRAN File Converter. ----
@@ -40626,8 +40699,8 @@ async function edxCurveForm(o, kind) {
   const ro = (t, v) => `<span>${t}</span><span><input value="${esc(num(v))}" readonly style="width:90px"> ${U}</span>`;
   const d = dialog(title, `<style>.ctF legend{color:#1f3fbf}.ctT{border-collapse:collapse;background:#fff;color:#000}.ctT td,.ctT th{border:1px solid #888;padding:1px 6px;text-align:center}.ctT input{width:80px;text-align:center;border:0}.ctT tr.on td{background:#cfe3ff}</style>
     <div class="ctF" style="display:grid;grid-template-columns:330px 1fr;gap:10px"><div><fieldset><legend>${slab || wall ? "Shell" : "Frame"} Object Information</legend><div class="g2"><span>Story; Label</span><select>${opts([(o.story || "") + "; " + label], (o.story || "") + "; " + label)}</select>
-      ${slab ? `<span>Edge</span><select id="ctE">${opts(o.pts.map((_, i) => String(i + 1)), "1")}</select>` : ""}<span>${slab ? "Edge Type" : wall ? "Curve Type" : "Frame Type"}</span><select id="ctT">${opts(types, st.type)}</select></div></fieldset>
-      <fieldset><legend>Start Joint Object</legend><div class="g2" id="ctS"></div></fieldset><fieldset><legend>End Joint Object</legend><div class="g2" id="ctJ"></div></fieldset></div>
+      ${slab ? `<span>Edge</span><select id="ctE">${opts(o.pts.map((_, i) => String(i + 1)), "1")}</select>` : ""}<span>${slab ? "Edge Type" : wall ? "Line Type" : "Frame Type"}</span><select id="ctT">${opts(types, st.type)}</select></div></fieldset>
+      <fieldset><legend>Start Joint Object${wall ? "&nbsp; (Bottom of Wall)" : ""}</legend><div class="g2" id="ctS"></div></fieldset><fieldset><legend>End Joint Object${wall ? "&nbsp; (Bottom of Wall)" : ""}</legend><div class="g2" id="ctJ"></div></fieldset></div>
       <div><fieldset id="ctPF" style="min-height:230px"><legend id="ctL"></legend><div id="ctP"></div></fieldset><fieldset id="ctMF"><legend id="ctML"></legend><div class="g2" id="ctM" style="grid-template-columns:auto 1fr auto 1fr"></div></fieldset>
       <div style="text-align:center;margin-top:6px"><button type="button" id="ctR">Refresh Window</button></div></div></div>`,
     [["OK", d => { go(d); return false; }, true], ["Cancel"]], {width: 820});
@@ -40658,18 +40731,19 @@ async function edxCurveForm(o, kind) {
       const ip = t === "Multilinear Curve" ? "IP" : "ICP", lab = t === "Multilinear Curve" ? "Number Internal Points  (Excludes Start and End)" : "Num. Internal Control Pts  (Excludes Start and End)";
       if (!st.rows.length) st.rows = defRows(t === "Bezier Curve" ? 2 : 1);
       P0.innerHTML = `<div class="g2"><span>${lab}</span><input id="ctN" value="${st.rows.length}" style="width:80px">${t === "Spline Curve" ? `<span>Spline Curve Tension</span><input id="ctTen" value="${st.tension}" style="width:80px">` : ""}</div>
-        <div style="display:flex;gap:10px;margin-top:6px"><div style="${fr ? "height:190px;background:#a0a0a0;border:1px solid #000;" : "max-height:190px;"}overflow:auto"><table class="ctT"><tr><th>Point</th><th>Global X (${U})</th><th>Global Y (${U})</th></tr><tr><td>Start</td><td>${num(a[0])}</td><td>${num(a[1])}</td></tr>
+        <div style="display:flex;gap:10px;margin-top:6px"><div style="${fr || wall ? "height:190px;background:#a0a0a0;border:1px solid #000;" : "max-height:190px;"}overflow:auto"><table class="ctT"><tr><th>Point</th><th>Global X (${U})</th><th>Global Y (${U})</th></tr><tr><td>Start</td><td>${num(a[0])}</td><td>${num(a[1])}</td></tr>
         ${st.rows.map((r, i) => `<tr data-r="${i}" class="${st.at === i ? "on" : ""}"><td>${ip} ${i + 1}</td><td><input data-x="${i}" value="${num(r[0])}"></td><td><input data-y="${i}" value="${num(r[1])}"></td></tr>`).join("")}<tr><td>End</td><td>${num(b[0])}</td><td>${num(b[1])}</td></tr></table></div>
-        <div style="display:grid;gap:4px;align-content:start"><button type="button" data-mv="-1" ${fr && t !== "Multilinear Curve" ? "disabled" : ""}>&#9650;</button><button type="button" data-mv="1" ${fr && t !== "Multilinear Curve" ? "disabled" : ""}>&#9660;</button><button type="button" id="ctAdd">Add Row</button><button type="button" id="ctIns" ${t === "Multilinear Curve" ? "" : "disabled"}>Insert Row</button><button type="button" id="ctDel" ${t === "Multilinear Curve" ? "" : "disabled"}>Delete Row</button><button type="button" id="ctRes" style="margin-top:12px">Reset Points</button></div></div>`;
+        <div style="display:grid;gap:4px;align-content:start"><button type="button" data-mv="-1" ${(fr || wall) && t !== "Multilinear Curve" ? "disabled" : ""}>&#9650;</button><button type="button" data-mv="1" ${(fr || wall) && t !== "Multilinear Curve" ? "disabled" : ""}>&#9660;</button><button type="button" id="ctAdd">Add Row</button><button type="button" id="ctIns" ${t === "Multilinear Curve" ? "" : "disabled"}>Insert Row</button><button type="button" id="ctDel" ${t === "Multilinear Curve" ? "" : "disabled"}>Delete Row</button><button type="button" id="ctRes" style="margin-top:12px">Reset Points</button></div></div>`;
     }
     const c = t === "Circular Curve" ? centre() : null;
     // ETABS 23.2 (pictures Frame Object Type Options 1-6 and the Bezier one, Ahmed's PC 2026-11-27 and 2026-12-14): a
     // frame shows Line Midpoint Coordinates only when Straight and Circle Center Point Coordinates when Circular; for a
     // Multilinear, Bezier or Spline curve there is no such box and the curve definition takes the column. The ▲▼
-    // buttons are greyed there for Bezier and Spline. Slab and wall edges keep the box (their curves are not pictured).
-    const box = !fr || t === "Straight" || t === "Circular Curve";
+    // buttons are greyed there for Bezier and Spline. A wall is the same (pictured 2026-12-22, B1-wall-curve-*), with Area Edge
+    // Midpoint Coordinates when straight. Slab edges keep the box (their curves are not pictured).
+    const box = slab || t === "Straight" || t === "Circular Curve";
     q(d, "#ctMF").style.display = box ? "" : "none"; q(d, "#ctPF").style.minHeight = box ? "230px" : "290px";
-    q(d, "#ctML").textContent = t === "Circular Curve" ? "Circle Center Point Coordinates" : slab ? "Area Edge Midpoint Coordinates" : "Line Midpoint Coordinates";
+    q(d, "#ctML").textContent = t === "Circular Curve" ? "Circle Center Point Coordinates" : slab || wall ? "Area Edge Midpoint Coordinates" : "Line Midpoint Coordinates";
     const at = t === "Circular Curve" ? (c ? c.c : [NaN, NaN]) : mid;
     q(d, "#ctM").innerHTML = `<span>Global X</span><span><input value="${isFinite(at[0]) ? num(at[0]) : ""}" readonly style="width:80px"> ${U}</span><span>Global Y</span><span><input value="${isFinite(at[1]) ? num(at[1]) : ""}" readonly style="width:80px"> ${U}</span>`;
     wire();
