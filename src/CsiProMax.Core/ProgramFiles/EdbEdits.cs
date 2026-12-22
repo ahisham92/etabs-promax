@@ -4016,6 +4016,15 @@ public sealed partial class EdbEdits
         Math.Abs(p.Field("X")!.Double - x) <= 1e-9 * Math.Max(1, Math.Abs(x)) && Math.Abs(p.Field("Y")!.Double - y) <= 1e-9 * Math.Max(1, Math.Abs(y))
         && Math.Abs(p.Field("DZ")!.Double - dz) <= 1e-9 * Math.Max(1, Math.Abs(dz)));
 
+    /// <summary>Gives a plan point another name, when the file still has it and no point has the new name.</summary>
+    public void RenamePlanPoint(string from, string to)
+    {
+        var points = List(BaysSection, PointNameList, "plan points");
+        if (points.Any(p => p.Field("Name")?.Text == to) || points.FirstOrDefault(p => p.Field("Name")?.Text == from) is not { } point) return;
+        SetText(point.Field("Name")!, to);
+        Changed();
+    }
+
     /// <summary>The plan point a joint stands on (its field holds the point's number from 1).</summary>
     Value PlanPoint(Value joint) => List(BaysSection, PointNameList, "plan points")[(int)joint.Items![JNumber].Number - 1];
 
