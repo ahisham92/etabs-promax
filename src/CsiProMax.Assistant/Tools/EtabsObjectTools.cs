@@ -75,8 +75,8 @@ public static class EtabsObjectTools
             "{\"type\":\"object\",\"required\":[\"links\",\"action\"],\"properties\":{" + Links + ",\"action\":{\"type\":\"string\",\"enum\":[\"reverse\",\"divide\",\"delete\"]},\"parts\":{\"type\":\"integer\"}}}",
             Ask.Changes, EditLinks, a => $"{a.Text("action")} {a.Texts("links").Count} links"),
         new("set_curve",
-            "Draw Beam (Line Drawing Type), Assign > Frame > Modify/Show Frame Type, Assign > Shell > Modify/Show Slab Edge Type: makes a beam ('object' label@story), a wall (Wall Object Curve Data: its plan line, top and bottom) or a floor's edge ('edge' n, from corner n to n + 1) curved, as ETABS: 'type' Straight Line, Circular Curve (one 'through' point on the arc), Multilinear Curve, Spline Curve or Bezier Curve ('through' points in order from I to J), in plan at the level. On a SAP2000 model (Edit > Edit Lines > Edit Curved Frame Geometry): any frame, 'type' Circular Arc - 3rd Point Coords or Parabolic Arc - 3rd Point Coords through one 'through' point [x, y, z] in global coordinates, or Circular Arc - Planar Point & Radius with 'radius' and a 'through' point in the arc's plane on the side of its centre, 'segments' straight segments (10, SAP2000's default).", // ETABS itself
-            """{"type":"object","required":["object","type"],"properties":{"object":{"type":"string"},"edge":{"type":"integer"},"type":{"type":"string","enum":["Straight Line","Circular Curve","Multilinear Curve","Spline Curve","Bezier Curve","Circular Arc - 3rd Point Coords","Circular Arc - Planar Point & Radius","Parabolic Arc - 3rd Point Coords"]},"through":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"tension":{"type":"number"},"radius":{"type":"number","description":"SAP2000's Circular Arc - Planar Point & Radius only."},"segments":{"type":"integer","description":"SAP2000 only: the curve's straight segments."}}}""",
+            "Draw Beam (Line Drawing Type), Assign > Frame > Modify/Show Frame Type, Assign > Shell > Modify/Show Slab Edge Type: makes a beam ('object' label@story), a wall (Wall Object Curve Data: its plan line, top and bottom) or a floor's edge ('edge' n, from corner n to n + 1) curved, as ETABS: 'type' Straight Line, Circular Curve (one 'through' point on the arc), Multilinear Curve, Spline Curve or Bezier Curve ('through' points in order from I to J), in plan at the level. On a SAP2000 model (Edit > Edit Lines > Edit Curved Frame Geometry): any frame, 'type' Circular Arc - 3rd Point Coords or Parabolic Arc - 3rd Point Coords through one 'through' point [x, y, z] in global coordinates, or Circular Arc - Planar Point & Radius with 'radius' and a 'through' point in the arc's plane on the side of its centre, 'segments' straight segments (10, SAP2000's default); Straight Frame, with nothing else, makes a curved one straight again.", // ETABS itself
+            """{"type":"object","required":["object","type"],"properties":{"object":{"type":"string"},"edge":{"type":"integer"},"type":{"type":"string","enum":["Straight Line","Straight Frame","Circular Curve","Multilinear Curve","Spline Curve","Bezier Curve","Circular Arc - 3rd Point Coords","Circular Arc - Planar Point & Radius","Parabolic Arc - 3rd Point Coords"]},"through":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"tension":{"type":"number"},"radius":{"type":"number","description":"SAP2000's Circular Arc - Planar Point & Radius only."},"segments":{"type":"integer","description":"SAP2000 only: the curve's straight segments."}}}""",
             Ask.Changes, SetCurve, a => $"Make {a.Text("object")} a {a.Text("type")}"),
         new("set_reference_geometry",
             "Draw > Draw Reference Points and Draw Reference Planes, and their Modify/Show forms: the model's whole list of reference 'points' ({x, y, visible}) and/or 'planes' ({z, label, visible}). A list given replaces the one there.",
@@ -269,6 +269,18 @@ public static class EtabsObjectTools
         var type = a.Need("type").Trim();
         if (a.TryGetProperty("edge", out _)) throw new ToolInputException($"{sap} has no floor edge curves ('edge'): it curves frames (Edit > Edit Lines > Edit Curved Frame Geometry).");
         if (a.TryGetProperty("tension", out _)) throw new ToolInputException($"{sap} has no spline tension: its curved frames are circular or parabolic arcs.");
+        // SAP2000's own word for a curve taken off (its form's Line Object Type; F1b, 2026-12-22).
+        if (type.Equals(SapCurve.Straight, StringComparison.OrdinalIgnoreCase))
+        {
+            if (a.TryGetProperty("through", out _) || a.TryGetProperty("radius", out _) || a.TryGetProperty("segments", out _)) throw new ToolInputException($"A {SapCurve.Straight} takes no 'through' point, radius or segments.");
+            var (l, s) = LabelAt(a.Need("object"));
+            return Core(() => link.Edit(m =>
+            {
+                if ((m.Curves?.RemoveAll(x => x.Kind == "line" && x.Label == l && x.Story == s) ?? 0) == 0) throw new ArgumentException($"There is no curved frame {l}@{s}.");
+                if (m.Curves!.Count == 0) m.Curves = null;
+                return (JsonNode)new JsonObject { ["object"] = l + "@" + s, ["type"] = SapCurve.Straight };
+            }));
+        }
         type = SapCurve.Type(type)
             ?? throw new ToolInputException($"{sap} has no '{type}' curve type: its curved frames (Edit > Edit Lines > Edit Curved Frame Geometry) are {string.Join(", ", SapCurve.Types.Select(t => t.Name))}.");
         var radius = 0.0;

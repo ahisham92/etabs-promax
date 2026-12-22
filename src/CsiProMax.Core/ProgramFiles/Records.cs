@@ -156,6 +156,23 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
             case Kind.Single: Need(at, 4, end); output.Add(new Value { Kind = f.Kind, Name = f.Name, Bytes = data[at..(at + 4)] }); return at + 4;
             case Kind.Double: Need(at, 8, end); output.Add(new Value { Kind = f.Kind, Name = f.Name, Bytes = data[at..(at + 8)] }); return at + 8;
             case Kind.Raw: Need(at, f.Size, end); output.Add(new Value { Kind = f.Kind, Name = f.Name, Bytes = data[at..(at + f.Size)] }); return at + f.Size;
+            case Kind.RawWithLists:
+            {
+                // One block of bytes, each list in it as its 0 byte; the lists that are there are kept beside, with their place.
+                var parts = new List<Value>();
+                foreach (var inner in f.Items!) at = Read(inner, at, parts, end);
+                using var block = new MemoryStream();
+                List<Value>? lists = null;
+                foreach (var part in parts)
+                {
+                    if (part.Kind != Kind.List || part.Items is null) { Write(part, block); continue; }
+                    part.Number = block.Length;
+                    (lists ??= []).Add(part);
+                    block.WriteByte(0);
+                }
+                output.Add(new Value { Kind = Kind.Raw, Name = f.Name, Bytes = block.ToArray(), Items = lists });
+                return at;
+            }
             case Kind.RawToRecord:
             {
                 var stop = NextKnownRecord(at, end);
@@ -412,6 +429,19 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
             case Kind.Int16: BinaryPrimitives.WriteInt16LittleEndian(buffer, (short)value.Number); output.Write(buffer[..2]); return;
             case Kind.Int32: BinaryPrimitives.WriteInt32LittleEndian(buffer, (int)value.Number); output.Write(buffer[..4]); return;
             case Kind.Int64: BinaryPrimitives.WriteInt64LittleEndian(buffer, value.Number); output.Write(buffer); return;
+            case Kind.Raw when value.Items is { Count: > 0 } lists:
+            {
+                // An R(...) block: each list in the place of its 0 byte.
+                var from = 0;
+                foreach (var list in lists.OrderBy(l => l.Number))
+                {
+                    output.Write(value.Bytes.AsSpan(from, (int)list.Number - from));
+                    Write(list, output);
+                    from = (int)list.Number + 1;
+                }
+                output.Write(value.Bytes.AsSpan(from));
+                return;
+            }
             case Kind.Single or Kind.Double or Kind.Raw: output.Write(value.Bytes); return;
             case Kind.Text: WriteLength(value.Bytes.Length, output); output.Write(value.Bytes); return;
             case Kind.GuidRecord:
