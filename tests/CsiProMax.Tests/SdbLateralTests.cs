@@ -337,7 +337,8 @@ static class SdbLateralTests
             Check(seismic.Select(x => x.Items![1].Text).SequenceEqual(["UBC97", "IBC2012"]), "seismic loads: " + string.Join(", ", seismic.Select(x => x.Items![1].Text)));
             Check(wind.Select(x => x.Items![1].Text).SequenceEqual(["ASCE 7-16"]), "wind loads: " + string.Join(", ", wind.Select(x => x.Items![1].Text)));
             int Number(Value x) => BitConverter.ToInt32(x.Items![2].Bytes, 2);
-            Check(Number(seismic[0]) == 2 && Number(wind[0]) == 3 && Number(seismic[1]) == 4, $"numbers {Number(seismic[0])} {Number(wind[0])} {Number(seismic[1])} (2, 3, 4: one count for both lists)");
+            // Each names its pattern by place, and a new pattern goes second: CPM-EQ2, CPM-W, CPM-EQ (SAP2000 drops the loads otherwise, EN4 2026-12-22).
+            Check(Number(seismic[0]) == 4 && Number(wind[0]) == 3 && Number(seismic[1]) == 2, $"numbers {Number(seismic[0])} {Number(wind[0])} {Number(seismic[1])} (4, 3, 2: the patterns' own places)");
             long Place(string name) => BitConverter.ToInt64(root.Field("LoadPatterns")!.Items!.Single(x => x.Field("Name")?.Text == name).Items![5].Bytes);
             Check(Place("CPM-EQ") == 1 && Place("CPM-EQ2") == 2 && Place("CPM-W") == 1L << 32, $"places {Place("CPM-EQ")} {Place("CPM-EQ2")} {Place("CPM-W")}");
         }
