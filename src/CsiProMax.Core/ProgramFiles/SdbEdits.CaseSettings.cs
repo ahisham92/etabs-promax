@@ -4,7 +4,7 @@ using static CsiProMax.ProgramFiles.RecordLayouts;
 
 namespace CsiProMax.ProgramFiles;
 
-// The settings of a history, response spectrum or buckling load case, and its loads: where a .SDB keeps each, for the reader
+// The settings of a nonlinear static, history, response spectrum or buckling load case, and its loads: where a .SDB keeps each, for the reader
 // and the writer both. Learnt from SAP2000 26.3's own saves V1 and V2 of the pile P01 (Ahmed's PC, 2026-12-22), in which every
 // field of these cases' tables has a value of its own, beside S06 and S07 with SAP2000's defaults.
 public sealed partial class SdbEdits
@@ -14,11 +14,37 @@ public sealed partial class SdbEdits
     /// <paramref name="Words"/> says what each number is).</summary>
     internal sealed record CaseField(int[] Types, string Table, string Field, string Block, int At, char Kind, params (int Number, string Word)[] Words);
 
-    public const string ModalHistory = "CASE - MODAL HISTORY ", DirectHistory = "CASE - DIRECT HISTORY ", Spectrum = "CASE - RESPONSE SPECTRUM ", BucklingCase = "CASE - BUCKLING ";
+    public const string ModalHistory = "CASE - MODAL HISTORY ", DirectHistory = "CASE - DIRECT HISTORY ", Spectrum = "CASE - RESPONSE SPECTRUM ", BucklingCase = "CASE - BUCKLING ",
+        StaticCase = "CASE - STATIC ";
+    const string LoadApplication = StaticCase + "2 - NONLINEAR LOAD APPLICATION", StaticNonlinear = StaticCase + "4 - NONLINEAR PARAMETERS";
 
     /// <summary>The fields in SAP2000's own order. In the load application block a place counts from <see cref="Disp"/>.</summary>
     internal static readonly CaseField[] CaseFields =
     [
+        // A nonlinear static case (2), and what a staged one (16) has of the same table: SAP2000 26.3's saves W5, W7 and W10 of
+        // the pile P01 (2026-12-22), one setting changed in each of W10's eight cases.
+        new([2], LoadApplication, "LoadApp", "SolutionControl", 141, 'i', (1, "Full Load"), (2, "Displ Ctrl")),
+        new([2], LoadApplication, "DisplType", "SolutionControl", 177, 'i', (1, "Conjugate"), (2, "Monitored")),
+        new([2], LoadApplication, "TargetDispl", "SolutionControl", 169, 'd'),
+        new([2], LoadApplication, "MonitorDOF", "Monitor", 8, 'b', (1, "U1"), (2, "U2"), (3, "U3")),
+        new([2], LoadApplication, "MonitorJt", "Monitor", 4, 'i'),
+        new([2, 16], StaticNonlinear, "GeoNonLin", "Nonlinearity", 1, 'b', (0, "None"), (1, "P-Delta"), (2, "Large Displ")),
+        new([2], StaticNonlinear, "ResultsSave", "SolutionControl", 145, 'b', (0, "Final State"), (1, "Multiple States")),
+        new([2], StaticNonlinear, "MinNumState", "SolutionControl", 146, 'i'),
+        new([2], StaticNonlinear, "MaxNumState", "SolutionControl", 150, 'i'),
+        new([2], StaticNonlinear, "PosIncOnly", "SolutionControl", 160, 'b'),
+        new([2, 16], StaticNonlinear, "MaxTotal", "SolutionControl", 76, 'i'),
+        new([2, 16], StaticNonlinear, "MaxNull", "SolutionControl", 72, 'i'),
+        new([2, 16], StaticNonlinear, "EvLumpTol", "SolutionControl", 96, 'd'),
+        new([2, 16], StaticNonlinear, "MaxEvPerStp", "SolutionControl", 233, 'i'),
+        new([2, 16], StaticNonlinear, "MaxIterCS", "SolutionControl", 112, 'i'),
+        new([2, 16], StaticNonlinear, "MaxIterNR", "SolutionControl", 116, 'i'),
+        new([2, 16], StaticNonlinear, "ItConvTol", "SolutionControl", 80, 'd'),
+        new([2, 16], StaticNonlinear, "TFMaxIter", "TargetForce", 0, 'i'),
+        new([2, 16], StaticNonlinear, "TFTol", "TargetForce", 0, 'd'),
+        new([2, 16], StaticNonlinear, "TFAccelFact", "TargetForce", 0, 'd'),
+        new([2, 16], StaticNonlinear, "TFNoStop", "TargetForce", 0, 'b'),
+        new([5, 6], ModalHistory + "1 - GENERAL", "HistoryType", "NonlinearDisp", 104, 'i', (1, "Transient"), (2, "Periodic")),
         new([5, 6], ModalHistory + "1 - GENERAL", "OutSteps", "SolutionControl", 44, 'i'),
         new([5, 6], ModalHistory + "1 - GENERAL", "StepSize", "SolutionControl", 48, 'd'),
         new([5, 6], ModalHistory + "1 - GENERAL", "ConstDamp", "NonlinearDisp", 92, 'd'),
@@ -64,13 +90,14 @@ public sealed partial class SdbEdits
     /// <summary>The fields SAP2000 keeps no choice for in any save: what its export says of every such case.</summary>
     internal static readonly (int[] Types, string Table, string Field, string Value)[] CaseWords =
     [
-        ([5, 6], ModalHistory + "1 - GENERAL", "HistoryType", "Transient"),
         ([8], DirectHistory + "5 - NONLINEAR PARAMETERS", "SolScheme", "Iterative Events"),
+        ([2, 16], StaticNonlinear, "SolScheme", "Iterative Events"),
     ];
 
     /// <summary>The raw bytes of a case's block, null when the record has another shape.</summary>
     internal static Value? CaseBlock(Value loadCase, string block) => block == "NonlinearDisp"
         ? loadCase.Field(block)?.Items is [{ Items: [_, _, _, { Kind: Kind.Raw } disp] }] ? disp : null
+        : block == "Monitor" ? loadCase.Field("NonlinearDisp")?.Items is [{ Items: [{ Kind: Kind.Raw } monitor, ..] }] ? monitor : null
         : loadCase.Field(block)?.Items is [{ Kind: Kind.Raw } raw] ? raw : null;
 
     static int Place(CaseField f) => f.Block == "NonlinearDisp" ? f.At - Disp : f.At;
@@ -81,14 +108,19 @@ public sealed partial class SdbEdits
     /// any but ABS, Newmark's alpha, and the line search's numbers when it is off.</summary>
     internal static string? CaseValue(Value loadCase, CaseField f)
     {
+        // The target force settings have names of their own in the record.
+        if (f.Block == "TargetForce")
+            return loadCase.Field(f.Block)?.Field(f.Field) is not { } own ? null : f.Kind == 'd' ? Say(own.Double) : f.Kind == 'b' ? own.Number != 0 ? "Yes" : "No" : own.Number.ToString(CultureInfo.InvariantCulture);
         if (CaseBlock(loadCase, f.Block) is not { } block || block.Bytes.Length < Place(f) + Size(f)) return null;
         int Whole(string field) => CaseFields.First(x => x.Field == field && x.Types.Contains((int)loadCase.Field("Type")!.Number)) is var o && CaseBlock(loadCase, o.Block) is { } b && b.Bytes.Length >= Place(o) + Size(o)
             ? o.Kind == 'i' ? BitConverter.ToInt32(b.Bytes, Place(o)) : b.Bytes[Place(o)] : 0;
         var newmark = f.Block == "Integration" && f.Field != "IntMethod" && Whole("IntMethod") == 1;
         if (f.Field is "GMCf1" or "GMCf2" or "PerRigid" && Whole("ModalCombo") == 3 || f.Field == "td" && Whole("ModalCombo") != 6 || f.Field == "ABSSF" && Whole("DirCombo") != 2
+            || f.Field is "DisplType" or "TargetDispl" && Whole("LoadApp") != 2 || f.Field is "MinNumState" or "MaxNumState" or "PosIncOnly" && Whole("ResultsSave") == 0
             || newmark && f.Field == "Alpha" || f.Field is "LSPerIter" or "LSTol" or "LSStepFact" && Whole("UseLineSrch") == 0) return null;
-        // Newmark's gamma and beta: SAP2000's 0.5 and 0.25 stand at two places of the record, and no save has other values.
-        if (newmark) return BitConverter.ToDouble(block.Bytes, f.Field == "Gamma" ? 4 : 12) is var g && g == BitConverter.ToDouble(block.Bytes, f.Field == "Gamma" ? 76 : 84) ? Say(g) : null;
+        // Newmark's own gamma and beta (W1: 0.6 and 0.3025); at 52 and 60 are Hilber-Hughes-Taylor's.
+        if (newmark) return Say(BitConverter.ToDouble(block.Bytes, f.Field == "Gamma" ? 4 : 12));
+        if (f.Field == "ConstDamp" && loadCase.Field("NonlinearDisp")!.Items![0].Items![3].Bytes is var kind && BitConverter.ToInt32(kind, DampingKind) != 4) return null;
         if (f.Kind == 'd') return Say(BitConverter.ToDouble(block.Bytes, Place(f)));
         var n = f.Kind == 'i' ? BitConverter.ToInt32(block.Bytes, Place(f)) : block.Bytes[Place(f)];
         if (f.Words.Length > 0) return f.Words.FirstOrDefault(w => w.Number == n).Word;
@@ -104,17 +136,28 @@ public sealed partial class SdbEdits
         var c = List("LoadCases").Find(x => x.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no load case {name}.");
         var type = (int)c.Field("Type")!.Number;
         // A choice first: whether the numbers that go with it are in use depends on it.
-        foreach (var (table, field, value) in values.OrderBy(v => v.Field is "IntMethod" or "ModalCombo" or "DirCombo" or "UseLineSrch" ? 0 : 1))
+        foreach (var (table, field, value) in values.OrderBy(v => v.Field is "IntMethod" or "ModalCombo" or "DirCombo" or "UseLineSrch" or "LoadApp" or "ResultsSave" ? 0 : 1))
         {
             Exception No() => Refused($"load case {name} with {field} {value}");
             if (CaseWords.Any(w => w.Types.Contains(type) && w.Table.Equals(table, StringComparison.OrdinalIgnoreCase) && w.Field == field && w.Value.Equals(value, StringComparison.OrdinalIgnoreCase))) continue;
             var f = CaseFields.FirstOrDefault(x => x.Types.Contains(type) && x.Table.Equals(table, StringComparison.OrdinalIgnoreCase) && x.Field == field) ?? throw No();
             if (SameSetting(CaseValue(c, f), value)) continue;
+            if (f.Block == "TargetForce")
+            {
+                var own = c.Field(f.Block)?.Field(f.Field) ?? throw NoTemplate("a load case record of the shape SAP2000 26.3 saved");
+                if (f.Kind == 'd' && double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var real)) SetDouble(own, real);
+                else if (f.Kind == 'i' && int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var whole)) own.Number = whole;
+                else if (f.Kind == 'b' && value.ToUpperInvariant() is "YES" or "NO") own.Number = value.Equals("Yes", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
+                else throw No();
+                continue;
+            }
             var block = CaseBlock(c, f.Block);
             if (block is null || block.Bytes.Length < Place(f) + Size(f)) throw NoTemplate("a load case record of the shape SAP2000 26.3 saved");
-            if (f.Block == "Integration" && f.Field != "IntMethod" && BitConverter.ToInt32(block.Bytes, 0) == 1) throw No(); // Newmark's own: CaseValue
             block.Bytes = (byte[])block.Bytes.Clone();
-            var at = block.Bytes.AsSpan(Place(f));
+            var newmark = f.Block == "Integration" && f.Field is "Gamma" or "Beta" && BitConverter.ToInt32(block.Bytes, 0) == 1;
+            var at = block.Bytes.AsSpan(newmark ? f.Field == "Gamma" ? 4 : 12 : Place(f));
+            // SAP2000 keeps a nonlinear modal history transient whatever it is given (V1).
+            if (field == "HistoryType" && type == 6 && !value.Equals("Transient", StringComparison.OrdinalIgnoreCase)) throw No();
             if (f.Kind == 'd')
             {
                 if (!double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var d)) throw No();
@@ -124,10 +167,18 @@ public sealed partial class SdbEdits
                 continue;
             }
             int n;
-            if (f.Words.Length > 0) n = f.Words.FirstOrDefault(w => w.Word.Equals(value, StringComparison.OrdinalIgnoreCase)) is { Word: not null } w ? w.Number : throw No();
+            // The monitored joint is kept by its place, from 1.
+            if (field == "MonitorJt")
+            {
+                n = List("Points").FindIndex(x => x.Field("Name")?.Text == value) + 1;
+                if (n == 0) throw new InvalidDataException($"The model has no joint {value} for load case {name} to monitor.");
+            }
+            else if (f.Words.Length > 0) n = f.Words.FirstOrDefault(w => w.Word.Equals(value, StringComparison.OrdinalIgnoreCase)) is { Word: not null } w ? w.Number : throw No();
             else if (f.Kind == 'b') n = value.ToUpperInvariant() switch { "YES" => 1, "NO" => 0, _ => throw No() };
             else if (!int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out n)) throw No();
             if (f.Kind == 'i') BinaryPrimitives.WriteInt32LittleEndian(at, n); else at[0] = (byte)n;
+            // Several states saved: five bytes beside the choice go with it (W10's NC and ND, W5's NL1).
+            if (field == "ResultsSave") foreach (var beside in new[] { 154, 155, 156, 158, 159 }) block.Bytes[beside] = (byte)n;
             // SAP2000 keeps an absolute direction factor of 1 for the combinations that use none (P16a, S07).
             if (field == "DirCombo" && n != 2) BinaryPrimitives.WriteDoubleLittleEndian(block.Bytes.AsSpan(35 - Disp), 1);
         }
