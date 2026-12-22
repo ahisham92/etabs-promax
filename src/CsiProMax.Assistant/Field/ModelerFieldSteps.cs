@@ -951,6 +951,9 @@ public static class ModelerFieldSteps
     /// beam, and a spring under a base joint. Their names start with CPM- so the program checks can find them.</summary>
     public static readonly string[] Shapes = ["CPM-W", "CPM-PIPE", "CPM-ANGLE"];
 
+    /// <summary>The steel shapes the steps make on a program's model: SAFE has no pipe or angle (ToolPrograms.SafeFrameShapes).</summary>
+    public static string[] ShapesOf(string target) => target == CsiProMax.Model.ProgramOptions.Safe ? ["CPM-W"] : Shapes;
+
     /// <summary>define_frame_shape's arguments for the steel pipe and angle above, by name: SAP2000's Auto Selection Sections
     /// form lists them too (SapFormRoundTrip.Define).</summary>
     internal static readonly Dictionary<string, string> SteelShape = new(StringComparer.Ordinal)
@@ -979,9 +982,14 @@ public static class ModelerFieldSteps
         ctx.Tool("define_frame_shape", """{"name":"CPM-W","shape":"Steel I/Wide Flange","material":"CPM-S355","dims":{"D":0.5,"B":0.2,"TF":0.016,"TW":0.01},"modifiers":{"I3MOD":0.9},"extras":{"Color":"Cyan","Notes":"field check","FilletRad":"0.012"}}""", null, "tool define_frame_shape, a steel I with a modifier, colour, notes and fillet radius");
         ctx.Tool("section_properties", """{"shape":"Steel I/Wide Flange","dims":{"D":0.5,"B":0.2,"TF":0.016,"TW":0.01}}""", a =>
             FieldContext.Expect(Math.Abs(a["A"]!.GetValue<double>() - (2 * 0.2 * 0.016 + 0.468 * 0.01)) < 1e-9, "the area of a 500x200 I is not 2*200*16 + 468*10 mm2: " + a.ToJsonString()), "tool section_properties, a steel I's area");
-        ctx.Tool("define_frame_shape", SteelShape["CPM-PIPE"], null, "tool define_frame_shape, a pipe");
-        ctx.Tool("define_frame_shape", SteelShape["CPM-ANGLE"], null, "tool define_frame_shape, an angle");
-        ctx.Refused("define_frame_shape", """{"name":"CPM-BAD","shape":"Steel Pipe","material":"CPM-S355","dims":{"D":0.3}}""", "needs TW", "tool define_frame_shape says no to a missing dimension");
+        // SAFE has no pipe, angle or nonprismatic section (ToolPrograms.SafeFrameShapes; Ehab's SAFE 20.1 picture, 2026-12-21),
+        // so a SAFE model leaves these steps out.
+        if (!IsSafe(modeler))
+        {
+            ctx.Tool("define_frame_shape", SteelShape["CPM-PIPE"], null, "tool define_frame_shape, a pipe");
+            ctx.Tool("define_frame_shape", SteelShape["CPM-ANGLE"], null, "tool define_frame_shape, an angle");
+            ctx.Refused("define_frame_shape", """{"name":"CPM-BAD","shape":"Steel Pipe","material":"CPM-S355","dims":{"D":0.3}}""", "needs TW", "tool define_frame_shape says no to a missing dimension");
+        }
         // The shapes the .e2k has no line for, kept by their ETABS table fields (FrameTableShapes); the ETABS part reads them back.
         var concTrap = modeler.Model.Materials.FirstOrDefault(m => m.IsConcrete)?.Name ?? "";
         ctx.Tool("define_frame_shape", """{"name":"CPM-TRAP","shape":"Concrete Trapezoid","material":""" + Q(concTrap) + ""","extras":{"t3":"0.6","t2":"0.4","t2b":"0.3","Color":"Red"}}""",
@@ -990,8 +998,9 @@ public static class ModelerFieldSteps
         // shapes above: a save into ETABS's .EDB refuses CPM-W and CPM-PIPE by name (their shear areas and outline are not
         // known exactly), and the nonprismatic section on them then failed for their refusal, not its own (every-command
         // test on 00-base and the run copy, 2026-12-16).
-        ctx.Tool("define_frame_shape", """{"name":"CPM-NP","shape":"Nonprismatic","rows":[{"StartSect":"CPM-B250x500","EndSect":"CPM-B250x500","LengthType":"Proportional","Length":"1","EI33Var":"Parabolic","EI22Var":"Linear"},{"StartSect":"CPM-B250x500","EndSect":"CPM-C400","LengthType":"Proportional","Length":"1","EI33Var":"Linear","EI22Var":"Linear"}]}""",
-            _ => FieldContext.Expect(NonprismaticSegments(modeler.Model, "CPM-NP") == 2, "CPM-NP does not have its 2 segments"), "tool define_frame_shape, a nonprismatic section of 2 segments");
+        if (!IsSafe(modeler))
+            ctx.Tool("define_frame_shape", """{"name":"CPM-NP","shape":"Nonprismatic","rows":[{"StartSect":"CPM-B250x500","EndSect":"CPM-B250x500","LengthType":"Proportional","Length":"1","EI33Var":"Parabolic","EI22Var":"Linear"},{"StartSect":"CPM-B250x500","EndSect":"CPM-C400","LengthType":"Proportional","Length":"1","EI33Var":"Linear","EI22Var":"Linear"}]}""",
+                _ => FieldContext.Expect(NonprismaticSegments(modeler.Model, "CPM-NP") == 2, "CPM-NP does not have its 2 segments"), "tool define_frame_shape, a nonprismatic section of 2 segments");
         // Copy to SD Section of the concrete beam section the steps made first (CPM-B250x500, a rectangle with beam rebar, as
         // ETABS 23.2 copied ConcBm in tonight's E1), not of CPM-ANGLE: a save into the .EDB refuses the angle by name (its
         // shear areas are not known exactly), and the copy then failed for that, not its own (every-command test, 2026-12-16).
@@ -1128,10 +1137,11 @@ public static class ModelerFieldSteps
             // Every frame section the model holds, the steel shapes above among them. On a model saved into ETABS's .EDB after
             // each change the shapes are not there when that save refused them by name (their own rows say so), and the
             // check asked for them all the same, failing for their refusal (every-command test, 2026-12-16).
+            var shapes = ShapesOf(modeler.Model.Target);
             var listed = a["frame_sections"]!.AsArray().Select(s => s!["name"]!.GetValue<string>()).ToHashSet(StringComparer.Ordinal);
             var held = modeler.Model.FrameSections.Select(s => s.Name).ToList();
-            FieldContext.Expect(held.All(listed.Contains) && Shapes.Where(held.Contains).All(listed.Contains) && (modeler.Model.OpenedFrom is not null || Shapes.All(held.Contains)),
-                "the new sections are not all listed: missing " + string.Join(", ", held.Concat(Shapes).Distinct().Where(x => !listed.Contains(x))));
+            FieldContext.Expect(held.All(listed.Contains) && shapes.Where(held.Contains).All(listed.Contains) && (modeler.Model.OpenedFrom is not null || shapes.All(held.Contains)),
+                "the new sections are not all listed: missing " + string.Join(", ", held.Concat(shapes).Distinct().Where(x => !listed.Contains(x))));
             FieldContext.Expect(a["springs"]!.AsArray().Count >= 2, "the springs are not listed");
         });
     }
