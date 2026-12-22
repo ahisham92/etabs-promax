@@ -60,11 +60,12 @@ static class Safe20PreferenceTests
         {
             var output = Path.Combine(Path.GetTempPath(), "cpm-safe20-pref-no.FDB");
             var no = Save(m => ProgramForms.Set(m, Slab, new Dictionary<string, string> { ["PhiTen"] = "0.8" }), output);
+            Check(!ProgramForms.Fields(ProgramOptions.Safe, Slab).Exists(x => x.Key == "PatLLF") && ProgramForms.Fields(ProgramOptions.Etabs, Slab).Exists(x => x.Key == "PatLLF"), "SAFE's slab preferences have no pattern live load factor, ETABS's have");
             Check(!no.Written && no.Refused.Any(x => x.Contains(Slab, StringComparison.Ordinal)), "PhiTen: " + string.Join(" | ", no.Refused));
             var ratio = Save(m => ProgramForms.Set(m, Cracking, new Dictionary<string, string> { ["MinCompRat"] = "0.001" }), output);
             Check(!ratio.Written && ratio.Refused.Any(x => x.Contains("MinCompRat", StringComparison.Ordinal)), "MinCompRat: " + string.Join(" | ", ratio.Refused));
             var same = Save(m => ProgramForms.Set(m, Cracking, new Dictionary<string, string> { ["MinTenRat"] = "0.0018" }), output);
-            Check(same.Refused.Count == 0 && !same.Written, "the file's own ratio: " + string.Join(" | ", same.Refused));
+            Check(same.Refused.Count == 0 && !same.Written && same.Held?.Contains(Cracking) == true, "the file's own ratio: " + string.Join(" | ", same.Refused));
         });
     }
 }

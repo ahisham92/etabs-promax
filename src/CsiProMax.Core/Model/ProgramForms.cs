@@ -241,7 +241,10 @@ public static class ProgramForms
     }
 
     public static List<FormField> Fields(string target, string table) =>
-        IsForm(table) && Catalog(target).TryGetValue(table, out var fields) ? fields
+        IsForm(table) && Catalog(target).TryGetValue(table, out var fields)
+            // SAFE's slab preferences have fewer items than ETABS's: SAFE's own table lists them (no pattern live load factor).
+            ? target == ProgramOptions.Safe && table.StartsWith("Concrete Slab Design Preferences - ", StringComparison.OrdinalIgnoreCase) && SafeTables.All.TryGetValue(table, out var own)
+                ? fields.Where(f => own.Any(o => o.Key.Equals(f.Key, StringComparison.OrdinalIgnoreCase))).ToList() : fields
             : throw new ArgumentException($"{(target == ProgramOptions.Sap2000 ? "SAP2000" : target == ProgramOptions.Safe ? "SAFE" : "ETABS")} has no form '{table}'.");
 
     /// <summary>

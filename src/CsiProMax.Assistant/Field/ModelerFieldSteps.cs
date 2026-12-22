@@ -1050,13 +1050,13 @@ public static class ModelerFieldSteps
         // Analyze and Design forms with the program's own items (Ahmed 2026-11-27): a design code's preferences and
         // Set Active Degrees of Freedom, as rows of the program's tables, put into the program with the model.
         ctx.Tool("program_forms", "{}", null, "tool program_forms, the Analyze and Design menu forms");
-        var (fDesign, fCode, fTable) = modeler.Model.Target switch
+        var (fDesign, fCode, fTable, fValues) = modeler.Model.Target switch
         {
-            "sap2000" => ("steel", "AISC 360-16", "Preferences - Steel Design - AISC 360-16"),
-            "safe" => ("slab", "ACI 318-19", "Concrete Slab Design Preferences - ACI 318-19"),
-            _ => ("steel", "AISC 360-16", "Steel Frame Design Preferences - AISC 360-16"),
+            "sap2000" => ("steel", "AISC 360-16", "Preferences - Steel Design - AISC 360-16", """{"PatLLF":"0.7"}"""),
+            "safe" => ("slab", "ACI 318-19", "Concrete Slab Design Preferences - ACI 318-19", """{"PhiShear":"0.7"}"""), // SAFE has no PatLLF in this table
+            _ => ("steel", "AISC 360-16", "Steel Frame Design Preferences - AISC 360-16", """{"PatLLF":"0.7"}"""),
         };
-        ctx.Tool("set_program_form", $$$"""{"design":{{{Q(fDesign)}}},"code":{{{Q(fCode)}}},"table":{{{Q(fTable)}}},"values":{"PatLLF":"0.7"}}""", null, "tool set_program_form, a design code and one of its preferences");
+        ctx.Tool("set_program_form", $$$"""{"design":{{{Q(fDesign)}}},"code":{{{Q(fCode)}}},"table":{{{Q(fTable)}}},"values":{{{fValues}}}}""", null, "tool set_program_form, a design code and one of its preferences");
         var dofTable = CsiProMax.Model.ProgramForms.AnalysisForms(modeler.Model.Target).Select(f => f.Table).FirstOrDefault(t => t.Contains("Degrees of Freedom", StringComparison.Ordinal));
         if (dofTable is not null)
             ctx.Tool("set_program_form", $$$"""{"table":{{{Q(dofTable)}}},"values":{"UX":"Yes","UY":"Yes","UZ":"Yes","RX":"Yes","RY":"Yes","RZ":"No"}}""", null, "tool set_program_form, Set Active Degrees of Freedom");
