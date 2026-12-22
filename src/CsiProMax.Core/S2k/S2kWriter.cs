@@ -1073,10 +1073,10 @@ public static class S2kWriter
                 To(prefix + " 1 - GENERAL", modalHist
                     ? Row(("Case", c.Name), ("HistoryType", "Transient"), ("OutSteps", d.Steps.ToString(CultureInfo.InvariantCulture)), ("StepSize", N(d.StepSize)), ("DampingType", "Constant"), ("ConstDamp", N(d.Damping)))
                     : Row(("Case", c.Name), ("OutSteps", d.Steps.ToString(CultureInfo.InvariantCulture)), ("StepSize", N(d.StepSize))));
-                // A direct history's acceleration is "Accel U1" with TransAccSF in SAP2000 26.3's own export (P16a CPM-THL).
+                // A history's acceleration is "Accel U1" with TransAccSF in SAP2000 26.3's own export (P16a CPM-THL, V1 ACC-LMH).
                 foreach (var l in d.Loads)
                     To(prefix + " 2 - LOAD ASSIGNMENTS", l.Kind == "accel"
-                        ? Row(("Case", c.Name), ("LoadType", "Accel"), ("LoadName", modalHist ? Dir(l.Name) : "Accel " + Dir(l.Name)), ("Function", l.Function ?? ""), (modalHist ? "LoadSF" : "TransAccSF", N(l.Factor)), ("TimeFactor", "1"), ("ArrivalTime", N(l.Arrival)), ("CoordSys", "GLOBAL"), ("Angle", N(l.Angle)))
+                        ? Row(("Case", c.Name), ("LoadType", "Accel"), ("LoadName", "Accel " + Dir(l.Name)), ("Function", l.Function ?? ""), ("TransAccSF", N(l.Factor)), ("TimeFactor", "1"), ("ArrivalTime", N(l.Arrival)), ("CoordSys", "GLOBAL"), ("Angle", N(l.Angle)))
                         : Row(("Case", c.Name), ("LoadType", "Load pattern"), ("LoadName", l.Name), ("Function", l.Function ?? ""), ("LoadSF", N(l.Factor)), ("TimeFactor", "1"), ("ArrivalTime", N(l.Arrival))));
                 return true;
             }

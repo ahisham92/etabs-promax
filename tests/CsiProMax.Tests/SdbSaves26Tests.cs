@@ -102,15 +102,70 @@ static partial class SdbSaves26Tests
                     e.AddResponseSpectrumCase(name, "MODAL", dir, 0, 0.05, 0, [("U1", "UNIFRS", 9.80665, 0)], modes);
                 foreach (var (name, type) in new[] { ("CB-ABS", 2), ("CB-SRSS", 3), ("CB-RNG", 4) }) e.AddCombination(name, type, [("DEAD", false, 1)]);
             }, null, guids: true));
+        // Every setting of those cases with a value of its own, and patterns and accelerations together in one history (V1, V2).
+        // Ahmed 2026-12-22: SAP2000 dropped all 28 seismic codes of EN-P01b.sdb, whose loads named their pattern by the place
+        // it had before the next pattern was added.
+        yield return ("sdb saves26: every auto lateral load names its pattern's own place, also after patterns are added and deleted (CPM_SAP_SAVES26)", () =>
+        {
+            foreach (var save in new[] { "S03", "S04", "S05" })
+            {
+                var m = ProgramModel.Open(Path.Combine(folder, save + ".sdb"));
+                Equal(save, "0", Astray(m));
+                var e = new SdbEdits(m);
+                e.AddLoadPattern("CPM-NEW", "Live");
+                Equal(save + " with a new pattern", "0", Astray(m));
+                e.DeleteLoadCase("CPM-NEW");
+                e.DeleteLoadPattern("CPM-NEW");
+                Equal(save + " with it deleted again", "0", Astray(m));
+            }
+            static string Astray(ProgramModel m)
+            {
+                var root = m.Section(1);
+                var patterns = root.Field("LoadPatterns")!.Items!;
+                return Enumerable.Range(0, patterns.Count).Count(k => (int)(BitConverter.ToInt64(patterns[k].Items![5].Bytes) & 0xFFFFFFFF) is > 0 and var at
+                    && BitConverter.ToInt32(root.Field("AutoSeismicLoads")!.Items![at - 1].Items![2].Bytes, 2) != k + 1).ToString();
+            }
+        });
+        yield return ("sdb saves26: every setting of history and buckling cases is V1 byte for byte (CPM_SAP_SAVES26)", () =>
+            Same(folder, "P01", "V1", e =>
+            {
+                const string modal = SdbEdits.ModalHistory, direct = SdbEdits.DirectHistory;
+                (string, string?, double, double)[] dead = [("DEAD", "UNIFTH", 1, 0)];
+                e.AddPatternCase("CPM-LMH", 5, "MODAL", 100, 0.1, dead);
+                e.SetCaseSettings("CPM-LMH", [(modal + "1 - GENERAL", "ConstDamp", "0.08")]);
+                e.AddPatternCase("CPM-FNA", 6, "MODAL", 100, 0.1, dead);
+                e.SetCaseSettings("CPM-FNA", [.. new[] { ("PeriodStat", "21"), ("DTMax", "0.021"), ("DTMin", "0.0011"), ("FConvTol", "2E-05"), ("EConvTol", "3E-05"), ("ForceItMax", "101"), ("ForceItMin", "3"), ("ConvFactor", "0.9") }
+                    .Select(x => (modal + "6 - NONLINEAR PARAMETERS", x.Item1, x.Item2))]);
+                e.AddPatternCase("CPM-NLD", 8, null, 100, 0.1, dead);
+                e.SetCaseSettings("CPM-NLD", [.. new[] { ("Gamma", "0.6"), ("Beta", "0.2475"), ("Alpha", "-0.1") }.Select(x => (direct + "4 - INTEGRATION PARAMETERS", x.Item1, x.Item2)),
+                    .. new[] { ("GeoNonLin", "P-Delta"), ("DTMax", "0.022"), ("DTMin", "0.0012"), ("EvLumpTol", "0.02"), ("MaxEvPerStp", "25"), ("MaxIterCS", "11"), ("MaxIterNR", "41"), ("ItConvTol", "0.0002"), ("UseLineSrch", "Yes"), ("LSPerIter", "20"), ("LSTol", "0.1"), ("LSStepFact", "1.618") }
+                    .Select(x => (direct + "5 - NONLINEAR PARAMETERS", x.Item1, x.Item2))]);
+                e.AddHistoryCase("CPM-LD", 7, null, 100, 0.1, [new(false, "DEAD", "UNIFTH", 1, 2, 3)]);
+                e.SetCaseSettings("CPM-LD", [(direct + "4 - INTEGRATION PARAMETERS", "IntMethod", "Newmark")]);
+                e.AddPatternCase("CPM-BUC", 10, null, 0, 0, [("DEAD", null, 1, 0), ("Live", null, 0.5, 0)]);
+                e.SetCaseSettings("CPM-BUC", [(SdbEdits.BucklingCase + "1 - GENERAL", "NumBuckMode", "9"), (SdbEdits.BucklingCase + "1 - GENERAL", "EigenTol", "2E-08")]);
+                foreach (var (name, type, steps) in new[] { ("ACC-LMH", 5, 120), ("ACC-FNA", 6, 130), ("ACC-NLD", 8, 140) })
+                    e.AddHistoryCase(name, type, "MODAL", steps, 0.05, [new(true, "U1", "UNIFTH", 9.80665, Angle: 30), new(false, "DEAD", "UNIFTH", 1.5, 2, 3)]);
+            }, null, without: "ConcreteOverwrites|Windows", guids: true, tables: true));
+        yield return ("sdb saves26: every setting of response spectrum cases is V2 byte for byte (CPM_SAP_SAVES26)", () =>
+            Same(folder, "P01", "V2", e =>
+            {
+                foreach (var (name, modes, dir, damp, ecc, angle) in new[] { ("RS-SRSS", "SRSS", "SRSS", 0.03, 0.0, 0.0), ("RS-ABS", "ABS", "SRSS", 0.05, 0, 30), ("RS-GMC", "GMC", "SRSS", 0.05, 0, 0), ("RS-NRC", "10 Percent", "SRSS", 0.05, 0.05, 0), ("RS-DSUM", "Double Sum", "SRSS", 0.05, 0, 0) })
+                    e.AddResponseSpectrumCase(name, "MODAL", dir, 0, damp, ecc, [("U1", "UNIFRS", 9.80665, angle)], modes);
+                e.SetCaseSettings("RS-GMC", [.. new[] { ("GMCf1", "2"), ("GMCf2", "33"), ("PerRigid", "ABS") }.Select(x => (SdbEdits.Spectrum + "1 - GENERAL", x.Item1, x.Item2))]);
+                e.SetCaseSettings("RS-DSUM", [(SdbEdits.Spectrum + "1 - GENERAL", "td", "30")]);
+                e.AddResponseSpectrumCase("RS-CQC3", "MODAL", "CQC3", 0, 0.05, 0, [("U1", "UNIFRS", 9.80665, 0), ("U2", "UNIFRS", 4.9, 0), ("U3", "UNIFRS", 3.3, 0)]);
+                foreach (var (name, type) in new[] { ("CB-ABS", 2), ("CB-SRSS", 3), ("CB-RNG", 4) }) e.AddCombination(name, type, [("DEAD", false, 1), ("ULT", true, 1.3)]);
+            }, null, without: "ConcreteOverwrites|Windows", guids: true, tables: true));
         // Those cases and combinations read as SAP2000's text file has them, and given to P01 through the Engine's own model.
-        foreach (var save in new[] { "S06", "S07" })
+        foreach (var save in new[] { "S06", "S07", "V1", "V2" })
             yield return ($"sdb saves26: the cases and combinations of {save} read as its .$2k and save into P01 through the Engine (CPM_SAP_SAVES26)", () =>
             {
                 Dictionary<string, List<Dictionary<string, string>>> Read(string sdb) => CsiProMax.CsiTables.CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(sdb)).Text);
-                static bool Mine(Dictionary<string, string> r) => r.Any(x => x.Key is "Case" or "ComboName" && (x.Value.StartsWith("CPM-", StringComparison.Ordinal) || x.Value.StartsWith("RS-", StringComparison.Ordinal) || x.Value.StartsWith("CB-", StringComparison.Ordinal)));
-                // What the file reader leaves out: settings with no other value in any save (their place is not shown), and the run flag.
-                string[] left = ["GUID", "RunCase", "AutoType", "GMCf1", "GMCf2", "PerRigid", "td"];
-                string Rows(Dictionary<string, List<Dictionary<string, string>>> t) => string.Join("\n", t.Where(kv => kv.Key is not ("CASE - DIRECT HISTORY 4 - INTEGRATION PARAMETERS" or "CASE - DIRECT HISTORY 5 - NONLINEAR PARAMETERS" or "CASE - MODAL HISTORY 6 - NONLINEAR PARAMETERS"))
+                static bool Mine(Dictionary<string, string> r) => r.Any(x => x.Key is "Case" or "ComboName" && (x.Value.StartsWith("CPM-", StringComparison.Ordinal) || x.Value.StartsWith("RS-", StringComparison.Ordinal) || x.Value.StartsWith("CB-", StringComparison.Ordinal) || x.Value.StartsWith("ACC-", StringComparison.Ordinal)));
+                // What the file reader leaves out: the run flag, whose place no save shows, and AutoType.
+                string[] left = ["GUID", "RunCase", "AutoType"];
+                string Rows(Dictionary<string, List<Dictionary<string, string>>> t) => string.Join("\n", t
                     .SelectMany(kv => kv.Value.Where(Mine).Select(r => kv.Key + " " + string.Join(";", r.Where(x => x.Value.Length > 0 && !left.Contains(x.Key)).OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => x.Key + "=" + x.Value)))).Order(StringComparer.Ordinal));
                 var sap = CsiProMax.CsiTables.CsiTableText.Parse(File.ReadAllText(Path.Combine(folder, save + ".$2k")));
                 Equal("read", Rows(sap), Rows(Read(Path.Combine(folder, save + ".sdb"))));
@@ -122,9 +177,27 @@ static partial class SdbSaves26Tests
                     var all = ProgramModelOpen.ReadItself(Path.Combine(folder, save + ".sdb"))!.Model;
                     engine.LoadCases.AddRange(all.LoadCases.Where(c => !engine.LoadCases.Exists(x => x.Name == c.Name)));
                     engine.Combos.AddRange(all.Combos.Where(c => !engine.Combos.Exists(x => x.Name == c.Name)));
+                    // The settings the Engine's own forms have no place for are kept as SAP2000's rows (define_table_rows).
+                    foreach (var (t, rows) in all.DefinitionTables ?? []) if (t.StartsWith("Case - ", StringComparison.OrdinalIgnoreCase)) (engine.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase))[t] = rows;
                     var r = SdbSave.Save(output, engine, output);
                     if (!r.Written || r.Refused.Count > 0) throw new Exception("refused: " + string.Join("; ", r.Refused.Take(4)));
                     Equal("saved", Rows(sap), Rows(Read(output)));
+                }
+                finally { File.Delete(output); }
+            });
+        // The settings and loads of cases the file already has, changed: S06's and S07's cases made V1's and V2's.
+        foreach (var (start, end) in new[] { ("S06", "V1"), ("S07", "V2") })
+            yield return ($"sdb saves26: the cases of {start} changed into {end}'s read as {end}'s .$2k (CPM_SAP_SAVES26)", () =>
+            {
+                static string Rows(Dictionary<string, List<Dictionary<string, string>>> t) => string.Join("\n", t.Where(kv => kv.Key.StartsWith("CASE - ", StringComparison.Ordinal))
+                    .SelectMany(kv => kv.Value.Select(r => kv.Key + " " + string.Join(";", r.Where(x => x.Value.Length > 0).OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => x.Key + "=" + x.Value)))).Order(StringComparer.Ordinal));
+                var output = Path.Combine(Path.GetTempPath(), "cpm-s26-" + Guid.NewGuid().ToString("N")[..8] + ".sdb");
+                try
+                {
+                    var want = CsiProMax.CsiTables.CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(Path.Combine(folder, end + ".sdb"))).Text);
+                    var r = SdbSave.Save(Path.Combine(folder, start + ".sdb"), want, output);
+                    if (!r.Written || r.Refused.Count > 0) throw new Exception("refused: " + string.Join("; ", r.Refused.Take(4)));
+                    Equal("saved", Rows(CsiProMax.CsiTables.CsiTableText.Parse(File.ReadAllText(Path.Combine(folder, end + ".$2k")))), Rows(CsiProMax.CsiTables.CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(output)).Text)));
                 }
                 finally { File.Delete(output); }
             });
@@ -305,15 +378,21 @@ static partial class SdbSaves26Tests
         throw new Exception($"{what}: missing {string.Join(" | ", w.Except(h).Take(3))}; extra {string.Join(" | ", h.Except(w).Take(3))}");
     }
 
-    static void Same(string folder, string before, string after, Action<SdbEdits> edit, Func<Value, bool, string>? guid, string? without = null, bool guids = false)
+    static void Same(string folder, string before, string after, Action<SdbEdits> edit, Func<Value, bool, string>? guid, string? without = null, bool guids = false, bool tables = false)
     {
         var mine = ProgramModel.Open(Path.Combine(folder, before + ".sdb"));
         var sap = ProgramModel.Open(Path.Combine(folder, after + ".sdb")).Section(1);
         edit(new SdbEdits(mine));
         if (without is not null) foreach (var root in new[] { mine.Section(1), sap }) Take(root);
+        if (tables) foreach (var root in new[] { mine.Section(1), sap }) 
+        {
+            foreach (var c in root.Field("LoadCases")!.Items!) AsImported(c);
+            // SAP2000's own mark on every frame, not a setting: all 2837 frames have it in every save of that session (V1, V2, W5), 901 in the others.
+            foreach (var f in root.Field("Frames")!.Items!) f.Items![33].Items![0].Number = 1;
+        }
         void Take(Value v)
         {
-            v.Items?.RemoveAll(x => x.Name == without);
+            v.Items?.RemoveAll(x => x.Name is { } n && without.Split('|').Contains(n));
             foreach (var x in v.Items ?? []) if (x.Kind is RecordLayouts.Kind.Group or RecordLayouts.Kind.Present) Take(x);
         }
         string? mineGuid = guid?.Invoke(mine.Section(1), false), sapGuid = guid?.Invoke(sap, true);
@@ -323,7 +402,23 @@ static partial class SdbSaves26Tests
         if (guids) (a, b) = (Guids().Replace(a, ""), Guids().Replace(b, ""));
         if (a == b) return;
         var at = Enumerable.Range(0, Math.Min(a.Length, b.Length)).FirstOrDefault(i => a[i] != b[i]);
-        throw new Exception($"{after}: the Engine wrote {a.Length} bytes, SAP2000 {b.Length}; first difference at {at}: {Hex(a, at)} / {Hex(b, at)}");
+        throw new Exception($"{after}: the Engine wrote {a.Length} bytes, SAP2000 {b.Length}; first difference at {at}: {Hex(a, at)} / {Hex(b, at)}, {Where(mine.Section(1), sap, "")}");
+    }
+
+    /// <summary>The place in the records where two files first differ.</summary>
+    static string? Where(Value a, Value b, string path)
+    {
+        if (a.Items is null || b.Items is null || a.Items.Count != b.Items.Count) return Bytes(a) == Bytes(b) || a.Name is "Guid" ? null : $"{path} ({a.Items?.Count} / {b.Items?.Count})";
+        for (var i = 0; i < a.Items.Count; i++) if (Where(a.Items[i], b.Items[i], $"{path}/{a.Items[i].Name ?? i.ToString()}") is { } at) return at;
+        return null;
+    }
+
+    /// <summary>A table import writes four ones at the end of each load entry and the run state "not run", which the API leaves
+    /// empty (v063, V1): emptied, so a case set by table and one set by the API are the same.</summary>
+    static void AsImported(Value loadCase)
+    {
+        foreach (var l in loadCase.Field("Loads")!.Items ?? []) Array.Clear(l.Items![8].Bytes, 33, 16);
+        Array.Clear(loadCase.Field("HystereticDamping")!.Items![0].Bytes, 71, 2);
     }
 
     /// <summary>The new case's GUID. In SAP2000's save the two things its window writes and its API does not (v063) are
