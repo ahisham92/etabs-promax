@@ -297,8 +297,11 @@ public static class SapLoadTables
                 var n = seen.GetValueOrDefault(k);
                 seen[k] = n + 1;
                 var merged = new Dictionary<string, string>(row, StringComparer.OrdinalIgnoreCase);
-                if (byKey.TryGetValue(k, out var over) && n < over.Count)
-                    foreach (var (f, v) in over[n])
+                // A load's own fields (its time factor, V1 of 2026-12-22) go to the load of that name, wherever it stands now.
+                static string LoadOf(Dictionary<string, string> r) => (r.GetValueOrDefault("LoadName") ?? "").Replace("Accel ", "", StringComparison.OrdinalIgnoreCase);
+                var from = !byKey.TryGetValue(k, out var over) ? null : n < over.Count && LoadOf(over[n]) == LoadOf(row) ? over[n] : LoadOf(row).Length > 0 ? over.Find(r => LoadOf(r) == LoadOf(row)) : n < over.Count ? over[n] : null;
+                if (from is not null)
+                    foreach (var (f, v) in from)
                     {
                         if (owned.Contains(f, StringComparer.OrdinalIgnoreCase)) continue;
                         // A pattern's type: SAP2000's own word (Hydrostatic, Vehicle Live, ...) while it means the model's type.

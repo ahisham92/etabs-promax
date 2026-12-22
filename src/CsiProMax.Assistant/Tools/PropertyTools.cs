@@ -80,6 +80,7 @@ public static class PropertyTools
             Ask.Changes, (a, e) =>
             {
                 var link = Offline(e);
+                if (ToolPrograms.SafeShapeRefusal(link.Model, Was(a) ?? a.Need("name"), a.Need("shape")) is { } noShape) throw new ToolInputException(noShape);
                 var dims = Values(a, "dims", true); var mods = Values(a, "modifiers", true);
                 Core(() => { PropertyDefs.CheckModifiers(PropertyDefs.FrameModifiers, mods); return 0; });
                 CheckExtras(a, PropertyDefs.FrameExtraFields(a.Need("shape")), "A " + a.Need("shape") + " section");
