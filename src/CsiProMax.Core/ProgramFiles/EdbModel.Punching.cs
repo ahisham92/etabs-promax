@@ -10,7 +10,9 @@ namespace CsiProMax.ProgramFiles;
 /// REINFTYPE "None", for each joint whose check, location, perimeter, effective depth or reinforcement is not the
 /// default, as P1-P8 list only the point set; and the user perimeter's corners (P8). A value no save shows is written as
 /// its number, so it never reads as another word. ETABS 20.0's PunchResult@1 is read the same way at its own places
-/// (EdbEdits.PunchPlaces, Ehab's U2a-U2c); there only the values those saves show have their words.
+/// (EdbEdits.PunchPlaces, Ehab's U2a-U2c); there only the values those saves show have their words. SAFE 20.1's
+/// is read at the places of Ehab's SAFE saves (EdbEdits.SetSafe20Punching);
+/// Stud Rails and Radial, which none of them shows, stay numbers there.
 /// </summary>
 public static partial class EdbModel
 {
@@ -30,27 +32,16 @@ public static partial class EdbModel
             foreach (var j in joints)
             {
                 var f = j.Items!;
-                // SAFE 20.1 keeps a point's punching overwrite in PunchResult@1: its check in joint field 49 as ETABS does, its
-                // location 5 bytes before the result's end (field 197 where ETABS 23.2's @3 has 270), and no perimeter or
-                // reinforcement records (Ehab's punching-ow.FDB, SAFE 20.1's own View/Revise Slab Punching Check Overwrites:
-                // joint 1 made Interior, field 197 from 0 to 1; issue 784, 2026-12-17).
-                if (Safe20)
-                {
-                    if (f.Count <= 51 || f[49].Kind != Kind.Byte || f[51] is not { Class: "PunchResults", Format: 2 } r20
-                        || r20.Items![34] is not { Class: "PunchResult", Format: 1, Items.Count: > 197 } result20) continue;
-                    long check20 = f[49].Number, location20 = result20.Items[197].Number;
-                    if (check20 == 0 && location20 == 0) continue;
-                    var (p20, s20) = Where(j);
-                    general.Add(["PUNCHINGSHEAROVERWRITES", Q(p20), Q(s20), "CHECK", Q(Word(PunchingChecks, check20)), "LOCTYPE", Q(Word(PunchingLocations, location20)),
-                        "PERIMETER", Q("Auto"), "EFFDEPTH", Q("Auto"), "REINFTYPE", Q("None")]);
-                    continue;
-                }
                 if (f.Count <= 51 || f[49].Kind != Kind.Byte || f[51] is not { Class: "PunchResults", Format: 2 } results
-                    || results.Items![34] is not { Class: "PunchResult", Format: 1 or 3 } result
-                    || EdbEdits.PunchPlaces(result.Format) is var at && (result.Items![at.Perimeter] is not { Class: "PunchPerimeter", Format: 1 } perimeter
-                    || result.Items[at.Openings] is not { Class: "PunchOpenings", Format: 1 } openings)) continue;
-                var r = result.Items;
-                var etabs20 = result.Format == 1;
+                    || results.Items![34] is not { Class: "PunchResult", Format: 1 or 3 } result) continue;
+                var at = EdbEdits.PunchPlaces(result.Format);
+                // SAFE 20.1's PunchResult@1 has its location and perimeter type at ETABS 20.0's places, but it keeps the user
+                // perimeter, the reinforcement and its spacing in PunchResults itself (EdbEdits.SetSafe20Punching, Ehab's saves).
+                if (Safe20 && results.Items.Count <= EdbEdits.Safe20PunchSpacing) continue;
+                var (own, rebars) = Safe20 ? (results.Items[EdbEdits.Safe20PunchPerimeter], results.Items[EdbEdits.Safe20PunchOpenings]) : (result.Items![at.Perimeter], result.Items[at.Openings]);
+                if (own is not { Class: "PunchPerimeter", Format: 1 } perimeter || rebars is not { Class: "PunchOpenings", Format: 1 } openings) continue;
+                var r = result.Items!;
+                var etabs20 = result.Format == 1 && !Safe20;
                 long check = f[49].Number, location = r[at.Location].Number, perimeterType = r[at.PerimeterType].Number, depth = perimeter.Items![15].Number, reinf = openings.Items![11].Number;
                 if (check == 0 && location == 0 && perimeterType == 0 && depth == 0 && reinf == 0) continue;
                 var (p, s) = Where(j);
@@ -61,9 +52,9 @@ public static partial class EdbModel
                 if (perimeterType == 2) words.AddRange(["USERXDIM", N(D(perimeter, 8)), "USERYDIM", N(D(perimeter, 9))]);
                 words.AddRange(["EFFDEPTH", Q(depth == 0 ? "Auto" : depth == 1 && !etabs20 ? "User" : depth.ToString(CultureInfo.InvariantCulture))]);
                 if (depth == 1) words.AddRange(["USERDEPTH", N(BitConverter.ToDouble(perimeter.Items.Skip(16).Take(8).Select(b => (byte)b.Number).ToArray()))]);
-                words.AddRange(["REINFTYPE", Q(Say(PunchingReinforcements, reinf, 0, 2))]);
+                words.AddRange(["REINFTYPE", Q(Safe20 && reinf == 2 ? "2" : Say(PunchingReinforcements, reinf, 0, 2))]);
                 if (reinf != 0)
-                    words.AddRange(["REINFPAT", Q(Say(PunchingPatterns, openings.Items[15].Number, 0)), "REINFFY", N(D(openings, 19)), "REINFDIA", N(D(openings, 20)), "REINFSPCG", N(D(results, 42))]);
+                    words.AddRange(["REINFPAT", Q(Safe20 && openings.Items[15].Number != 0 ? openings.Items[15].Number.ToString(CultureInfo.InvariantCulture) : Say(PunchingPatterns, openings.Items[15].Number, 0)), "REINFFY", N(D(openings, 19)), "REINFDIA", N(D(openings, 20)), "REINFSPCG", N(D(results, Safe20 ? EdbEdits.Safe20PunchSpacing : 42))]);
                 general.Add([.. words]);
                 if (perimeterType != 1) continue;
                 var pf = perimeter.Items;

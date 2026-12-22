@@ -131,6 +131,7 @@ public static partial class EdbSave
         SpliceWords(target);
         OptionWords(target);
         if (file.Program.StartsWith("SAFE", StringComparison.Ordinal)) SafeTables.IntoModel(target);
+        if (safe20) Safe20OptionWords(file, before, target); // EdbSave.Safe20Preferences.cs
         LlrfWords(target);
         LayerLines(target);
         TrapezoidLines(before, target);
@@ -147,7 +148,7 @@ public static partial class EdbSave
         HingesInFile(file, before, target);
         LoadSetLines(target);
         var wallReverses = WallReverses(file, before, target, names); // Reverse Wall Local 3 Axis (G03, E6)
-        refused.AddRange(TableRowRefusals(before, target));
+        refused.AddRange(TableRowRefusals(before, target, safe20));
         refused.AddRange(GeometryRefusals(before, target));
         // Joint constraints and moving loads are SAP2000's own (kept while the model was made for it): no ETABS input.
         static string EtabsExtras(StructuralModel m) => System.Text.Json.JsonSerializer.Serialize(m.Extras?.Strips ?? []);
@@ -575,7 +576,7 @@ public static partial class EdbSave
         differ.AddRange(DesignPrefRowDifferences(before, target, bytes));
         differ.AddRange(FrameRowDifferences(planned, names, bytes));
         differ = PanelEdgeDifferences(before, planned, names, bytes, differ);
-        if (safe20) differ.AddRange(SlabRebarDifferences(target, bytes));
+        if (safe20) differ.AddRange(SlabRebarDifferences(target, bytes).Concat(Safe20CrackingDifferences(before, target, bytes)));
         differ.AddRange(TargetRowDifferences(before, target, bytes));
         if (Releases(back) != Releases(target)) differ.Add("slab line releases: the file reads back " + Releases(back).Replace("\n", "; ") + ", the Engine has " + Releases(target).Replace("\n", "; "));
         // A joint with nothing but USERJOINT "Yes" (add_joints) has no line in the program's own text: ETABS 23.2 writes
@@ -589,7 +590,7 @@ public static partial class EdbSave
         }
         differ.RemoveAll(d => d.StartsWith(fileOnly, StringComparison.Ordinal) && (TendonUserJoint(d[fileOnly.Length..], target) || TendonDefaultLoad(d[fileOnly.Length..], target)));
         // Nothing to write and nothing differs: the definition-table rows that changed say what the file holds (EdbSave.HeldRows.cs).
-        if (nothingPlanned && differ.Count == 0) return new Result(false, edits, [], Held: HeldRows(before, target));
+        if (nothingPlanned && differ.Count == 0) return new Result(false, edits, [], Held: [.. HeldRows(before, target).Union(safe20 && target.DefinitionTables?.ContainsKey(CrackingTable) == true ? [CrackingTable] : [])]);
         if (nothingPlanned)
             return new Result(false, edits, differ.Select(d => d.Replace("only in the Engine: ", "the Engine's line ").Replace("only in the file: ", "the file's line ")
                 + " is a change the Engine has no step for, so it is not written into the .EDB yet").OrderBy(d => d.Contains("Engine's") ? 0 : 1).Take(12).ToList());
@@ -993,6 +994,10 @@ public static partial class EdbSave
         + @"|^area .+: added mass [0-9]"
         // A second mass source: Define > Mass Source > Add New as SAFE 20.1 itself saved MsSrc2 (Ehab's mass-source.FDB, issue
         // 784, 2026-12-17), a copy of MsSrc1 with its own name, GUID and values (EdbEdits.AddMassSource).
+        // The slab design preferences' shear factor, top clear cover and code, and the least tension rebar for cracking, as SAFE
+        // 20.1 itself saved slab-pref, slab-pref-cover, slab-pref-code and cracking (Ehab's saves, issue 784, 2026-12-22;
+        // EdbEdits.SetSafe20SlabPreference, SetSafe20DesignCode, SetAnalysisOption).
+        + @"|^slab design (preference|code) |^least tension rebar for cracking "
         + @"|^add mass source "
         // A concrete trapezoid or circle and a steel I's fillet radius (and the steel I itself, "add steel " above): the
         // FrameSection@14 records SAFE 20.1 itself saved (Ehab's sec-trapezoid, sec-circle, sec-steel-i and
@@ -2533,6 +2538,7 @@ public static partial class EdbSave
         LabelDeletePlan(was, now, lineDiffs, takenLines, afterLabels, No);
         // Active degrees of freedom and the merge tolerance (EdbSave.Options2.cs).
         OptionPlan(was, now, lineDiffs, takenLines, Do);
+        if (names.Safe20) { Safe20SlabPreferencePlan(was, now, lineDiffs, takenLines, Do, No); Safe20CrackingPlan(was, now, Do, No); }
         SpringDeletePlan(now, lineDiffs, takenLines, Delete); // point springs taken away (EdbSave.SpringDeletes.cs)
         LlrfPlan(was, now, lineDiffs, takenLines, Do, No);
         ConnectionPlan(was, now, Do);
@@ -3233,7 +3239,7 @@ public static partial class EdbSave
         return t.Count > 0 && t[0] is "LINELOAD" or "AREALOAD" or "SHELLLOAD" && E2kText.Value(t, "TYPE") == "STRAIN";
     }
 
-    public static List<string> TableRowRefusals(StructuralModel before, StructuralModel target)
+    public static List<string> TableRowRefusals(StructuralModel before, StructuralModel target, bool safe20 = false)
     {
         var said = new List<string>();
         var (a, b) = (before.DefinitionTables ?? [], target.DefinitionTables ?? []);
@@ -3254,6 +3260,12 @@ public static partial class EdbSave
             if (gone.Count == 0 && added.Count == 0) continue;
             // Steel preferences and pier overwrites are written from their rows (DesignPrefPlan) and read back field by field.
             if (DesignPrefTable(table) && b.ContainsKey(table)) continue;
+            if (safe20 && table.StartsWith(SlabPreferenceTable, StringComparison.OrdinalIgnoreCase) && now is [var items])
+            {
+                said.Add($"the {table} item{(items.Count > 1 ? "s" : "")} {string.Join(", ", items.Select(kv => kv.Key + " " + kv.Value))}, which no save of SAFE 20.1 shows, {(items.Count > 1 ? "are" : "is")} not written into the .FDB by the Engine yet");
+                continue;
+            }
+            if (safe20 && table.Equals(CrackingTable, StringComparison.OrdinalIgnoreCase)) continue; // Safe20CrackingPlan says each row
             fromText ??= CsiProMax.CsiTables.EtabsTableRows.Of(target);
             var said1 = fromText.FirstOrDefault(kv => kv.Key.Equals(table, StringComparison.OrdinalIgnoreCase)).Value ?? [];
             var shown = added.Where(r => !said1.Any(t => Holds(t, r)))

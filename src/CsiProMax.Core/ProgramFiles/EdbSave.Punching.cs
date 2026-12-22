@@ -47,7 +47,7 @@ public static partial class EdbSave
         edit = new EdbEdits.Punching(0, 0, null, 0, 0, 0, 0, 0);
         if (p is null) return null;
         var check = Array.IndexOf(EdbModel.PunchingChecks, p.Check);
-        if (check < 0) return $"CHECK \"{p.Check}\": no save of ETABS 23.2 shows where it keeps it (P3 shows No)";
+        if (check < 0) return $"CHECK \"{p.Check}\": SAFE 20.1 has only Program Determined and No, and no save of ETABS 23.2 shows where it keeps it (P3 shows No)";
         var location = Array.IndexOf(EdbModel.PunchingLocations, p.Location);
         if (location < 0) return $"LOCTYPE \"{p.Location}\": ETABS 23.2 keeps Edge 1 to 4 and Corner 1 to 4, so say which one";
         var reinf = Array.IndexOf(EdbModel.PunchingReinforcements, p.Reinforcement);
