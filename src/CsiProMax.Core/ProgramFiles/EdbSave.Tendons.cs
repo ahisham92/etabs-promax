@@ -44,6 +44,7 @@ public static partial class EdbSave
             if (si <= 0) { No($"{label} (not on a story above the base)"); continue; }
             var z = now.Elevation(si);
             if (Math.Abs(t.Datum - z) > 1e-9 * Math.Max(1, Math.Abs(z))) { No($"{label} at height {E2kText.Number(t.Datum)}, off its story's level {E2kText.Number(z)}"); continue; }
+            if (safe20 && (key is not null ? $"{label} changed otherwise than in its strands, jacking stress and losses in SAFE 20.1's own file" : EdbEdits.Safe20TendonRefusal(now, t)) is { } why) { No(why); continue; }
             var points = t.Points.Select(now.Point).ToList();
             if (points.Any(p => p is null) || points.Count != t.Plan.Count) { No($"{label} (a point it names is not in the model)"); continue; }
             var tendon = t;
@@ -59,7 +60,7 @@ public static partial class EdbSave
                 tendon = t with { Jack = new SlabDefs.TendonJack(transfer, final, 0, "J") };
             }
             var noJack = t.Jack is null;
-            Do($"{label}: {t.Section} x {t.Strands}", e =>
+            Do(safe20 ? $"draw {label}: {t.Section} x {t.Strands}" : $"{label}: {t.Section} x {t.Strands}", e =>
             {
                 var joints = new List<string>();
                 foreach (var p in points)
@@ -73,6 +74,7 @@ public static partial class EdbSave
                     }
                     joints.Add(j);
                 }
+                if (safe20) { e.DrawSafe20Tendon(tendon, joints); return; }
                 e.SetTendon(tendon.Name, tendon.Story, joints, tendon.Datum, tendon.Spans, tendon.Section, tendon.Strands, tendon.Bonded, noJack ? null : tendon.Jack, tendon.Loss, tendon.Jack);
             });
         }

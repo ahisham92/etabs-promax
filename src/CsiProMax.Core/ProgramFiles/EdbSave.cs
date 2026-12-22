@@ -974,6 +974,12 @@ public static partial class EdbSave
         // A tendon's strands, jacking stress and losses changed in place, as SAFE 20.1 saved tendon-2 and tendon-loss (Ehab's
         // saves, issue 784, 2026-12-21; EdbEdits.SetSafe20TendonLoad).
         + @"|^tendon .+ at .+: strands [0-9]+, jacking [-0-9.E+]+, (Percent|Fixed|Detailed) losses$"
+        // A tendon drawn: the S_TendonObject@3 record SAFE 20.1 itself saved, its two new joints joined to it (Ehab's
+        // tendon-new.FDB, issue 784, 2026-12-20; EdbEdits.DrawSafe20Tendon). Deleted: the same save the other way round, the
+        // tendon off the list and off its joints as ETABS deletes one (EdbEdits.DeleteTendon).
+        + @"|^draw tendon .+ at .+: .+ x [0-9]+$|^delete tendon .+ at "
+        // A strip taken off: his strip-new.FDB the other way round (issue 784, 2026-12-17; EdbEdits.CheckSafe20StripUncrossed).
+        + @"|^strip .+ taken off$"
         // An area's moment release along one edge: the ShellEdgeRelease record SAFE 20.1 itself saved for edge 1 of slab 1
         // (Ehab's area-edge-release.FDB, issue 784, 2026-12-21), the same record as ETABS's (EdbEdits.SetEdgeMomentRelease).
         + @"|^area .+: edge release edge [0-9]+ moment$"
