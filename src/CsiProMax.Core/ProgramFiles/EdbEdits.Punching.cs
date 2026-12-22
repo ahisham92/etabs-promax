@@ -87,8 +87,15 @@ public sealed partial class EdbEdits
         record.Items![JPunchCheck].Number = p.Check;
         r[at.Location].Number = p.Location;
         r[at.PerimeterType].Number = p.Perimeter is null ? 0 : 1;
-        var pf = perimeter.Items!;
-        if (p.Perimeter is { } corners)
+        SetPunchCorners(perimeter.Items!, p.Perimeter, etabs20);
+        SetPunchReinforcement(openings.Items!, results.Items![PunchSpacing], p);
+        Changed();
+    }
+
+    /// <summary>The user perimeter's corners in a PunchPerimeter's lists, or none (the program's own perimeter).</summary>
+    static void SetPunchCorners(List<Value> pf, IReadOnlyList<(double X, double Y)>? perimeter, bool etabs20)
+    {
+        if (perimeter is { } corners)
         {
             pf[0].Number = corners.Count;
             pf[1].Items = corners.Select(c => DoubleValue(c.X)).ToList();
@@ -102,34 +109,47 @@ public sealed partial class EdbEdits
             pf[0].Number = 0;
             for (var k = 1; k <= 7; k++) pf[k].Items = null;
         }
-        var o = openings.Items!;
-        o[11].Number = p.Reinforcement;
-        if (p.Reinforcement != 0)
-        {
-            o[15].Number = p.Pattern;
-            SetDouble(o[19], p.Fy);
-            SetDouble(o[20], p.Diameter);
-            SetDouble(results.Items![PunchSpacing], p.Spacing);
-        }
-        Changed();
     }
 
-    /// <summary>SAFE 20.1's punching overwrite: the check in joint field 49 and the location in field 197 of PunchResult@1,
-    /// its first result (Ehab's punching-ow.FDB: Interior 1 on joint 1, issue 784, 2026-12-17). SAFE 20.1's result keeps no
-    /// perimeter or reinforcement record, so a user perimeter or reinforcement is refused by name.</summary>
+    /// <summary>The shear reinforcement in a PunchOpenings, with its spacing's own field.</summary>
+    static void SetPunchReinforcement(List<Value> o, Value spacing, Punching p)
+    {
+        o[11].Number = p.Reinforcement;
+        if (p.Reinforcement == 0) return;
+        o[15].Number = p.Pattern;
+        SetDouble(o[19], p.Fy);
+        SetDouble(o[20], p.Diameter);
+        SetDouble(spacing, p.Spacing);
+    }
+
+    /// <summary>
+    /// SAFE 20.1's punching overwrite, from Ehab's saves of joint 1 of RC-PN (issue 784): the check in joint field 49 (No 1:
+    /// punch-check-no), the location in byte 197 of PunchResult@1, its first result (Interior 1: punching-ow; Edge 1 2:
+    /// punch-edge; Corner 1 6: punch-corner), the perimeter type in its byte 201 (Specified Perimeter 1: punch-perimeter), all
+    /// at ETABS 20.0's places. The corners and the reinforcement are not in that result but in PunchResults itself: the
+    /// PunchPerimeter in field 37, its lists filled as ETABS 23.2 fills them (punch-perimeter), the PunchOpenings in field 38
+    /// (byte 11 Rebar Ties 1, fields 19 and 20 the form's own 50000 and 0.5) and the spacing in field 44 (its 3:
+    /// punch-reinf). Stud Rails (2) and Radial (1) are in no SAFE save: they are the values ETABS's own saves show in
+    /// the same PunchOpenings@1 record (U2c, P5), whose location list and Rebar Ties SAFE's saves have confirmed.
+    /// </summary>
     void SetSafe20Punching(string joint, Punching p)
     {
-        if (p.Perimeter is not null || p.Reinforcement != 0)
-            throw Refused($"a user perimeter or reinforcement in the punching overwrite of joint {joint}; SAFE 20.1's saves show only its location");
         var record = Find(List(ObjectsSection, JointList, "joints"), JName, joint, "joint", "Joint", 8);
         var f = record.Items!;
-        if (f.Count <= 51 || f[JPunchCheck].Kind != Kind.Byte || f[JPunch] is not { Class: "PunchResults", Format: 2 } results
-            || results.Items![PunchOverwrites] is not { Class: "PunchResult", Format: 1, Items.Count: > Safe20PunchLocation } result)
+        if (f.Count <= 51 || f[JPunchCheck].Kind != Kind.Byte || f[JPunch] is not { Class: "PunchResults", Format: 2, Items.Count: > Safe20PunchSpacing } results
+            || results.Items[PunchOverwrites] is not { Class: "PunchResult", Format: 1, Items.Count: > Safe20PunchPerimeterType } result
+            || results.Items[Safe20PunchPerimeter] is not { Class: "PunchPerimeter", Format: 1 } perimeter || results.Items[Safe20PunchOpenings] is not { Class: "PunchOpenings", Format: 1 } openings)
             throw Refused($"the punching overwrite of joint {joint}, whose punching record is not SAFE 20.1's PunchResult@1");
+        if (perimeter.Items![15].Number != 0 || result.Items[Safe20PunchPerimeterType].Number > 1)
+            throw Refused($"the punching overwrite of joint {joint}, which has a user effective depth or support size");
         f[JPunchCheck].Number = p.Check;
         result.Items[Safe20PunchLocation].Number = p.Location;
+        result.Items[Safe20PunchPerimeterType].Number = p.Perimeter is null ? 0 : 1;
+        SetPunchCorners(perimeter.Items, p.Perimeter, etabs20: false);
+        SetPunchReinforcement(openings.Items!, results.Items[Safe20PunchSpacing], p);
         Changed();
     }
 
-    const int Safe20PunchLocation = 197;
+    const int Safe20PunchLocation = PunchLocation - Punch20Shift, Safe20PunchPerimeterType = PunchPerimeterType - Punch20Shift;
+    internal const int Safe20PunchPerimeter = 37, Safe20PunchOpenings = 38, Safe20PunchSpacing = 44;
 }

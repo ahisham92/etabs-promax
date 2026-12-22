@@ -7721,9 +7721,9 @@ async function safeDesignCombos() {
 // ---- the other Design items ----
 // Design > Concrete Slab Design > View/Revise Punching Check Overwrites: ETABS 23.2 Ultimate's "Punching Shear Design
 // Overwrites" (Design/punching-overwrites and its three lists, 2026-12-14), for the selected joints. Its lists are the
-// pictured ones. The Engine model keeps Check, Location Auto/Interior/Edge/Corner and the reinforcement; Edge 1-4,
-// Corner 1-4, a user effective depth, a specified perimeter or support size and openings are refused by name until a
-// save of ETABS 23.2 Ultimate with each set shows how ETABS writes them (asked of the PC, pc-captures/tonight/punching-ultimate).
+// pictured ones; SAFE 20.1's Check has no Yes (Ehab, issue 784, 2026-12-22). The Engine writes Check, Location and the
+// reinforcement as the saves show them; a specified perimeter's corners are given in Extra definitions > Punching Shear
+// Overwrites, and a user effective depth, support size and openings are refused by name until a save shows them.
 async function etgPunching() {
   const xd = (await hmRun("extra_definitions", {}, true)).result || {}, u = hmU();
   const pts = [...selJ].filter(n => pointXyz.has(n)).map(n => {
@@ -7737,8 +7737,8 @@ async function etgPunching() {
   const reinf = {None: "No", Ties: "Rebar Ties", "Stud Rails": "Stud Rails"}, back = {No: "None", "Rebar Ties": "Ties", "Stud Rails": "Stud Rails"};
   const row = (label, ctl, spec) => `<span>${label}</span>${ctl}${spec ? `<button type="button" disabled>Specify...</button>` : "<span></span>"}`;
   const d = dialog("Punching Shear Design Overwrites", `<fieldset><legend>Punching Shear Design Overwrite Options</legend><div style="display:grid;grid-template-columns:180px 180px 80px;gap:5px 8px;align-items:center;padding:4px 8px">
-    ${row("Check Punching Shear", `<select id="ppC">${opts(["Program Determined", "Yes", "No"], had ? had.check : "Program Determined")}</select>`)}
-    ${row("Location Type (See Tooltip)", `<select id="ppL" title="Auto lets the program decide; Edge 1-4 and Corner 1-4 name the slab edge or corner by the column's local axes">${opts(["Auto", "Interior", "Edge 1", "Edge 2", "Edge 3", "Edge 4", "Corner 1", "Corner 2", "Corner 3", "Corner 4"], had && /^(Auto|Interior)$/.test(had.location) ? had.location : "Auto")}</select>`)}
+    ${row("Check Punching Shear", `<select id="ppC">${opts(program === "safe" ? ["Program Determined", "No"] : ["Program Determined", "Yes", "No"], had ? had.check : "Program Determined")}</select>`)}
+    ${row("Location Type (See Tooltip)", `<select id="ppL" title="Auto lets the program decide; Edge 1-4 and Corner 1-4 name the slab edge or corner by the column's local axes">${opts(["Auto", "Interior", "Edge 1", "Edge 2", "Edge 3", "Edge 4", "Corner 1", "Corner 2", "Corner 3", "Corner 4"], had ? had.location : "Auto")}</select>`)}
     ${row("Perimeter", `<select id="ppP">${opts(["Auto", "Specified Perimeter", "Specified Support/Load Size"], had && had.perimeter && had.perimeter.length ? "Specified Perimeter" : "Auto")}</select>`, true)}
     ${row("Effective Depth", `<select id="ppE">${opts(["Auto", "User"], "Auto")}</select>`)}
     ${row("User Effective Depth Value", `<input id="ppEv" type="number" step="any" disabled>`)}
@@ -7750,8 +7750,7 @@ async function etgPunching() {
     ${row(`Reinforcement Spacing`, `<input id="ppRs" type="number" step="any" value="${r.spacing || ""}">`)}
   </div></fieldset>`, [["OK", x => {
     const loc = q(x, "#ppL").value, per = q(x, "#ppP").value;
-    if (/ [1-4]$/.test(loc)) return formError(x, `Location ${loc} is not written by the Engine yet: no save of ETABS 23.2 shows how it is kept.`), false;
-    if (per !== "Auto" || q(x, "#ppE").value !== "Auto" || q(x, "#ppO").value !== "Auto") return formError(x, "A specified perimeter, a user effective depth or user openings are not written by the Engine yet: no save of ETABS 23.2 shows how they are kept."), false;
+    if (per !== "Auto" || q(x, "#ppE").value !== "Auto" || q(x, "#ppO").value !== "Auto") return formError(x, "This form does not take a specified perimeter, a user effective depth or user openings yet."), false;
     const t = back[q(x, "#ppR").value], rf = {type: t, pattern: q(x, "#ppRp").value, fy: +q(x, "#ppRf").value || 0, diameter: +q(x, "#ppRd").value || 0, spacing: +q(x, "#ppRs").value || 0};
     (async () => { for (const p of pts) { const j = await hmRun("set_punching_overwrite", {point: p.point, story: p.story, check: q(x, "#ppC").value, location: loc, reinforcement: rf}, true); if (!j.ok) return formError(x, j.error); } x.close(); hmSay(`Punching overwrites set at ${pts.length} joint(s).`); })();
     return false;
