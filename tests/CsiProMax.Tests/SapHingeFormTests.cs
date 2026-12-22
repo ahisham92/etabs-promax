@@ -41,7 +41,7 @@ static class SapHingeFormTests
                 "Fiber Hinge Properties for Hinge ", "Only one P-M2-M3 curve is specified.", "A minimum of 8 P-M2-M3 curves are specified.", "FDOverBAx: \"0.3\", FDOverBBend: \"0.3\"",
                 // Frame sections pictured 2026-12-22: Cold Formed C, Z and Hat, Hybrid I, Precast I and U; Cover Plated I by name.
                 "Cold Formed C Section", "Cold Formed Hat Section", "Cold Formed Z Section", "Angle of Lip (Gamma)", "Built Up Hybrid I-Section", "Include Top Plate", "Include Bottom Plate",
-                "Precast Concrete I / Bulb Tee Girder", "Precast Concrete U Girder", "[\"Cover Plated I\", \"\"]",
+                "Precast Concrete I / Bulb Tee Girder", "Precast Concrete U Girder", "[\"Cover Plated I\", \"Cover\"]",
                 // OK refuses by name what no SAP2000 save shows.
                 "const why = sapHingeRefused(type, beh);", "hinge: no SAP2000 save shows its records yet, so the Engine does not write it.", "only SAP2000's Deformation Controlled Moment M3 hinge is written into a .SDB",
             })

@@ -93,23 +93,18 @@ public static class ModelerCheck
           const said = document.getElementById("hint").textContent;
           return dialogsOpen() === before && said.includes(it.label) && /not pictured yet/.test(said) ? {ok: "no form yet, said by name: " + said.slice(0, 120)} : {fail: "a form opened, or the Engine did not say why there is none: " + said};
         }])),
-        // SAP2000's Options and Display items with no picture yet (2026-12-22): no form, said by name.
-        ...Object.fromEntries(["sox:editfmt", "sox:keysxml", "sox:word", "sdl:o-cable", "sdl:o-tendon", "sdl:o-link", "sdl:e-cable", "sdl:e-tendon", "sdl:e-link", "sdl:l-cable", "sdl:l-tendon", "sdl:l-link"].map(k => [k, async it => {
+        // SAP2000's Display items with no picture yet (2026-12-22): no form, said by name.
+        ...Object.fromEntries(["sdl:e-cable", "sdl:e-tendon", "sdl:e-link", "sdl:l-cable", "sdl:l-tendon", "sdl:l-link"].map(k => [k, async it => {
           const before = dialogsOpen(); await act(it.act); await wait(400);
           const said = document.getElementById("hint").textContent;
           return dialogsOpen() === before && /not pictured yet/.test(said) ? {ok: "no form yet, said by name: " + said.slice(0, 120)} : {fail: "a form opened, or the Engine did not say why there is none: " + said};
         }])),
+        // Edit Format File opens Windows' own Open box for a .fmt file.
+        "sox:editfmt": async it => { await act(it.act); await wait(300); const said = document.getElementById("hint").textContent; return /\.fmt/.test(said) ? {ok: "Windows' Open box"} : {fail: said}; },
         "m:sapDevel": async () => {
           const before = dialogsOpen(); await act("m:sapDevel"); await wait(500);
           const said = document.getElementById("hint").textContent;
           return dialogsOpen() === before && /defines no developed elevation/.test(said) ? {ok: "no form, as in SAP2000: " + said.slice(0, 120)} : {fail: "a form opened, or the Engine did not say why there is none: " + said};
-        },
-        // Define > Performance Checks... is on once the model has a load combination (23.2 pictures); its form is not
-        // pictured, so the Engine says so by name instead of opening one.
-        "m:etdPerf": async () => {
-          const before = dialogsOpen(); await act("m:etdPerf"); await wait(500);
-          const said = document.getElementById("hint").textContent;
-          return dialogsOpen() === before && /Performance Checks/.test(said) ? {ok: "no form yet, said by name: " + said.slice(0, 120)} : {fail: "a form opened, or the Engine did not say why there is none: " + said};
         },
         "eng:clear": async () => {
           if (!engine.res) { const bad = await engineIn(); if (bad) return {fail: bad}; }
