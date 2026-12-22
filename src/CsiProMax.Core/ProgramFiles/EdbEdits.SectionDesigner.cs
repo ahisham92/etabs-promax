@@ -399,6 +399,7 @@ public sealed partial class EdbEdits
         var strips = List(ObjectsSection, StripList, "strips");
         var at = strips.FindIndex(s => s.Field("Name")?.Text == name);
         if (at < 0) throw new InvalidDataException($"The file has no strip {name}.");
+        if (IsSafe20) CheckSafe20StripUncrossed(strips[at], name);
         var joints = List(ObjectsSection, JointList, "joints");
         foreach (var j in strips[at].Items![6].Items ?? [])
             if (j.Number >= 1 && j.Number <= joints.Count) DisconnectStrip(joints[(int)j.Number - 1], at + 1);
