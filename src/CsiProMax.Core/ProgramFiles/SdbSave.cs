@@ -598,13 +598,19 @@ public static partial class SdbSave
     /// object the Engine deleted (its design procedure, its overwrites) go with it.</summary>
     static Dictionary<string, List<Dictionary<string, string>>> AsExported(Dictionary<string, List<Dictionary<string, string>>> file, Dictionary<string, List<Dictionary<string, string>>> engine, bool readBack = false)
     {
-        // A deleted solid takes the joints made with it and left with nothing connected, as SAP2000 does (X8d, 2026-12-22; SdbEdits.DeleteSolid); the Engine keeps them.
-        const string solidTable = "CONNECTIVITY - SOLID", jointTable = "JOINT COORDINATES";
-        if (!readBack && (file.GetValueOrDefault(solidTable) ?? []).Where(r => !(engine.GetValueOrDefault(solidTable) ?? []).Exists(x => S(x, "Solid") == S(r, "Solid"))).ToList() is { Count: > 0 } goneSolids)
+        // A deleted solid or cable takes the joints made with it and left with nothing connected, as SAP2000 does (X8d,
+        // 2026-12-22, SdbEdits.DeleteSolid; a cable is a line object, SdbEdits.DeleteFrame); the Engine keeps them.
+        const string jointTable = "JOINT COORDINATES";
+        List<Dictionary<string, string>> Gone(string table, string key)
+        {
+            var kept = (engine.GetValueOrDefault(table) ?? []).Select(r => S(r, key)).ToHashSet(StringComparer.Ordinal);
+            return (file.GetValueOrDefault(table) ?? []).Where(r => !kept.Contains(S(r, key))).ToList();
+        }
+        if (!readBack && Gone("CONNECTIVITY - SOLID", "Solid").Concat(Gone("CONNECTIVITY - CABLE", "Cable")).ToList() is { Count: > 0 } goneObjects)
         {
             static IEnumerable<string> JointsOf(Dictionary<string, string> r) => r.Where(kv => kv.Key.StartsWith("Joint", StringComparison.OrdinalIgnoreCase) && kv.Value.Length > 0).Select(kv => kv.Value);
             var held = engine.Where(t => t.Key.StartsWith("CONNECTIVITY - ", StringComparison.OrdinalIgnoreCase)).SelectMany(t => t.Value).SelectMany(JointsOf).ToHashSet(StringComparer.Ordinal);
-            var own = goneSolids.SelectMany(JointsOf).Where(j => !held.Contains(j)).ToHashSet(StringComparer.Ordinal);
+            var own = goneObjects.SelectMany(JointsOf).Where(j => !held.Contains(j)).ToHashSet(StringComparer.Ordinal);
             own.IntersectWith((file.GetValueOrDefault(jointTable) ?? []).Where(r => S(r, "SpecialJt") is "" or "No").Select(r => S(r, "Joint")));
             foreach (var rows in engine.Values) rows.RemoveAll(r => r.TryGetValue("Joint", out var j) && own.Contains(j));
         }
@@ -1493,6 +1499,16 @@ public static partial class SdbSave
             owned.Add(("Solid", name));
             Delete($"delete solid {name}", e => e.DeleteSolid(name));
         }
+        // Cables before the joints: a cable takes the joints made with it, as a frame does.
+        var wasCablesDrawn = ByKey(was, "CONNECTIVITY - CABLE", "Cable");
+        var nowCablesDrawn = ByKey(now, "CONNECTIVITY - CABLE", "Cable");
+        foreach (var name in wasCablesDrawn.Keys.Where(n => !nowCablesDrawn.ContainsKey(n)))
+        {
+            Handled("CONNECTIVITY - CABLE", wasCablesDrawn[name]);
+            foreach (var t in new[] { "CABLE SECTION ASSIGNMENTS", "CABLE SHAPE DATA", "CABLE OUTPUT STATION ASSIGNMENTS" })
+                foreach (var x in T(was, t).Where(x => S(x, "Cable") == name)) Handled(t, x);
+            Delete($"delete cable {name}", e => e.DeleteFrame(name));
+        }
         foreach (var name in wasJoints.Keys.Where(n => !nowJoints.ContainsKey(n)).OrderByDescending(n => n, Numeric))
         {
             Handled("JOINT COORDINATES", wasJoints[name]);
@@ -2231,8 +2247,6 @@ public static partial class SdbSave
         }
 
         // New cables between two joints, as CableObj.AddByCoord and SetCableData save them (sap-kinds-am C02, C03, 2026-12-06).
-        var wasCablesDrawn = ByKey(was, "CONNECTIVITY - CABLE", "Cable");
-        var nowCablesDrawn = ByKey(now, "CONNECTIVITY - CABLE", "Cable");
         // A cable's whole shape: segments, added weight, projected load (P22e, P22f) and the form's two switches (F3, 2026-12-22).
         void CableShape(string name, Dictionary<string, string> r, string type, double value)
         {
@@ -2296,13 +2310,6 @@ public static partial class SdbSave
             var section = S(sect, "CableSect");
             Do($"add cable {name} from {ji} to {jj} ({section}, {type} {N(value)})", e => e.AddCable(name, ji, jj, section, type, value, min));
             if (shaped) CableShape(name, shape!, type, value);
-        }
-        foreach (var name in wasCablesDrawn.Keys.Where(n => !nowCablesDrawn.ContainsKey(n)))
-        {
-            Handled("CONNECTIVITY - CABLE", wasCablesDrawn[name]);
-            foreach (var t in new[] { "CABLE SECTION ASSIGNMENTS", "CABLE SHAPE DATA", "CABLE OUTPUT STATION ASSIGNMENTS" })
-                foreach (var x in T(was, t).Where(x => S(x, "Cable") == name)) Handled(t, x);
-            Delete($"delete cable {name}", e => e.DeleteFrame(name));
         }
 
         // New lanes along frames, as the Lane Definition Data import saves them (sap-kinds-am L01/L02, 2026-12-06).
