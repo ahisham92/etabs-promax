@@ -1123,7 +1123,7 @@ public static partial class SdbSave
     // A grid line's label (GridID) is exported only when the line has one (SdbModel; SAP2000 26 sample): D19011's lines have
     // none, so dropping it wrote the Engine's new levels CPM-UP1 and CPM-UP2 as unlabelled Z lines, read back as Story3 and
     // Story4 (divide_frames levels on D19011, cloud .SDB option run 2026-12-17).
-    static readonly Dictionary<string, string[]> OnlyWhenUsed = new(StringComparer.OrdinalIgnoreCase) { ["MASS SOURCE"] = ["LoadPat", "Multiplier"], ["LOAD CASE DEFINITIONS"] = ["ModalCase", "BaseCase", "Scale"], ["LANE DEFINITION DATA"] = ["DiscSpanFac", "DiscLaneFac"], ["SECTION CUTS 1 - GENERAL"] = ["DesignType", "DesignAngle", "ElemSide", "AdvanceAxes", "GlobalX", "GlobalY", "GlobalZ", "AngleA", "AngleB", "AngleC"], ["VEHICLES 3 - GENERAL VEHICLES 2 - LOADS"] = ["InterAxle", "InterMinD", "InterMaxD"], ["GRID LINES"] = ["GridID", "TAngle", "AllVisible", "BubbleSize"] };
+    static readonly Dictionary<string, string[]> OnlyWhenUsed = new(StringComparer.OrdinalIgnoreCase) { ["MASS SOURCE"] = ["LoadPat", "Multiplier"], ["LOAD CASE DEFINITIONS"] = ["ModalCase", "BaseCase", "Scale"], ["BRIDGE RESPONSE"] = ["Correspond"], ["LANE DEFINITION DATA"] = ["DiscSpanFac", "DiscLaneFac"], ["SECTION CUTS 1 - GENERAL"] = ["DesignType", "DesignAngle", "ElemSide", "AdvanceAxes", "GlobalX", "GlobalY", "GlobalZ", "AngleA", "AngleB", "AngleC"], ["VEHICLES 3 - GENERAL VEHICLES 2 - LOADS"] = ["InterAxle", "InterMinD", "InterMaxD"], ["GRID LINES"] = ["GridID", "TAngle", "AllVisible", "BubbleSize"] };
 
     static bool Yes(Dictionary<string, string> r, string key) => S(r, key).Equals("Yes", StringComparison.OrdinalIgnoreCase);
     static string N(double v) => v.ToString("R", CultureInfo.InvariantCulture);
@@ -2237,16 +2237,16 @@ public static partial class SdbSave
             rows.ForEach(x => Handled("LANE DEFINITION DATA", x));
             // SAP2000 puts a lane's discretization on its first row (S02); a new lane has 3, 3, 1/4 of the span and 1/10 of the lane (L01).
             var first = rows[0];
-            string L(string f, string standard) => S(first, f) is { Length: > 0 } v ? v : standard;
             (double Along, double Across, bool Span, double SpanFac, bool Lane, double LaneFac) Disc(Dictionary<string, string> r) => (D(r, "DiscAlong"), D(r, "DiscAcross"),
                 S(r, "DiscSpan") == "Yes", S(r, "DiscSpanFac").Length > 0 ? D(r, "DiscSpanFac") : 4, S(r, "DiscLane") != "No", S(r, "DiscLaneFac").Length > 0 ? D(r, "DiscLaneFac") : 10);
             long Tint(Dictionary<string, string> r) => SdbModel.Colors.FirstOrDefault(c => c.Value.Equals(S(r, "Color"), StringComparison.OrdinalIgnoreCase)) is { Value: not null } c ? c.Key : -1;
-            void Data() { var d = Disc(first); var color = Tint(first); if (color < 0) No($"lane {name} in the color {S(first, "Color")}"); else Do($"lane {name}'s discretization and color", e => e.SetLaneData(name, d.Along, d.Across, d.Span, d.SpanFac, d.Lane, d.LaneFac, color)); }
-            if (L("LoadGroup", "Default") != "Default" || L("LeftType", "Interior") != "Interior" || L("RightType", "Interior") != "Interior") { No($"lane {name} with a load group or edge type other than Default and Interior"); if (wasLanes.TryGetValue(name, out var hadToo)) hadToo.ForEach(x => Handled("LANE DEFINITION DATA", x)); continue; }
+            static (string Group, bool Left, bool Right) Edges(Dictionary<string, string> r) => (S(r, "LoadGroup") is { Length: > 0 } g ? g : "Default", S(r, "LeftType").Equals("Exterior", StringComparison.OrdinalIgnoreCase), S(r, "RightType").Equals("Exterior", StringComparison.OrdinalIgnoreCase));
+            var edges = Edges(first);
+            void Data() { var d = Disc(first); var color = Tint(first); if (color < 0) No($"lane {name} in the color {S(first, "Color")}"); else Do($"lane {name}'s discretization and color", e => e.SetLaneData(name, d.Along, d.Across, d.Span, d.SpanFac, d.Lane, d.LaneFac, color, edges.Group, edges.Left, edges.Right)); }
             if (wasLanes.TryGetValue(name, out var had))
             {
                 had.ForEach(x => Handled("LANE DEFINITION DATA", x));
-                if (Disc(had[0]) != Disc(first) || S(had[0], "Color") != S(first, "Color")) Data();
+                if (Disc(had[0]) != Disc(first) || Edges(had[0]) != edges || S(had[0], "Color") != S(first, "Color")) Data();
                 if (had.Count != rows.Count || had.Zip(rows).Any(p => S(p.First, "Frame") != S(p.Second, "Frame") || D(p.First, "Offset") != D(p.Second, "Offset") || D(p.First, "Width") != D(p.Second, "Width"))) No($"a change to lane {name}");
                 continue;
             }
@@ -2255,7 +2255,7 @@ public static partial class SdbSave
             var (offset, width) = (D(rows[0], "Offset"), D(rows[0], "Width"));
             Do($"add lane {name} on {string.Join(", ", laneFrames)}", e => e.AddLane(name, laneFrames, offset, width));
             var made = Math.Min(Groups(now, "LANE DEFINITION DATA", "Lane").Keys.ToList().IndexOf(name), SdbEdits.LaneColors.Length - 1);
-            if (Disc(first) != (3, 3, true, 4, true, 10) || Tint(first) != SdbEdits.LaneColors[made]) Data();
+            if (Disc(first) != (3, 3, true, 4, true, 10) || edges != ("Default", false, false) || Tint(first) != SdbEdits.LaneColors[made]) Data();
         }
         // A deleted lane (P16b: the model's only lane; SdbEdits.DeleteLane refuses one while others stay).
         foreach (var (name, rows) in wasLanes.Where(kv => !Groups(now, "LANE DEFINITION DATA", "Lane").ContainsKey(kv.Key))) { rows.ForEach(x => Handled("LANE DEFINITION DATA", x)); Delete($"delete lane {name}", e => e.DeleteLane(name)); }
@@ -2356,11 +2356,13 @@ public static partial class SdbSave
         var nowCases = ByKey(now, "LOAD CASE DEFINITIONS", "Case");
         foreach (var (name, r) in ByKey(now, "CASE - MODAL 1 - GENERAL", "Case").Where(kv => !wasCases.ContainsKey(kv.Key)))
         {
-            var like = ByKey(was, "CASE - MODAL 1 - GENERAL", "Case").Values.FirstOrDefault(o => S(o, "ModeType") == S(r, "ModeType"));
+            var like = ByKey(was, "CASE - MODAL 1 - GENERAL", "Case").Values.OrderBy(o => S(o, "ModeType") == S(r, "ModeType") ? 0 : 1).FirstOrDefault();
+            // The first Ritz case of a file is a copy of an eigen one with the kind changed (W9: RITZ-ST beside MOD-ST).
+            var ritz = S(r, "ModeType").Equals("Ritz", StringComparison.OrdinalIgnoreCase);
             if (like is null) { No($"modal case {name}"); continue; }
             owned.Add(("Case", name));
             var from = S(like, "Case"); var (max, min) = ((int)D(r, "MaxNumModes"), (int)D(r, "MinNumModes"));
-            Do($"add modal case {name} ({max} modes) like {from}", e => e.AddModalCase(name, from, max, min));
+            Do($"add modal case {name} ({max} modes) like {from}", e => e.AddModalCase(name, from, max, min, ritz));
             // The copy takes the like case's run flag; the Engine's own goes in after (button test on the pile: RunCase No).
             if (nowCases.TryGetValue(name, out var def) && S(def, "RunCase") is { Length: > 0 } run && wasCases.TryGetValue(from, out var likeDef) && S(likeDef, "RunCase") != run)
                 Do($"modal case {name}: run {run}", e => e.SetField("LOAD CASE DEFINITIONS", e.FindRow("LOAD CASE DEFINITIONS", "Case", name), "RunCase", run));
@@ -2386,7 +2388,7 @@ public static partial class SdbSave
         {
             var rows = T(now, "CASE - STATIC 1 - LOAD ASSIGNMENTS").Where(x => S(x, "Case") == name).ToList();
             Handled("LOAD CASE DEFINITIONS", r);
-            if (rows.Count == 0 || rows.Any(x => S(x, "LoadType") != "Load pattern") || S(r, "InitialCond") != "Zero") { No($"linear static case {name} ({Row(r)})"); continue; }
+            if (rows.Count == 0 || rows.Any(x => S(x, "LoadType") != "Load pattern")) { No($"linear static case {name} ({Row(r)})"); continue; }
             rows.ForEach(x => Handled("CASE - STATIC 1 - LOAD ASSIGNMENTS", x));
             owned.Add(("Case", name));
             var loads = rows.Select(x => (S(x, "LoadName"), D(x, "LoadSF"))).ToList();
@@ -2454,18 +2456,35 @@ public static partial class SdbSave
             var rows = T(now, "CASE - STATIC 1 - LOAD ASSIGNMENTS").Where(x => S(x, "Case") == name).ToList();
             var geometric = T(now, "CASE - STATIC 4 - NONLINEAR PARAMETERS").Where(x => S(x, "Case") == name).Select(x => S(x, "GeoNonLin")).FirstOrDefault() ?? "None";
             Handled("LOAD CASE DEFINITIONS", r);
-            // Geometric nonlinearity none, P-Delta or P-Delta plus large displacements, and a start from another nonlinear
-            // static case (P15f: CPM-NL0, CPM-NLG2, CPM-NLI from CPM-NL0).
-            var initial = S(r, "InitialCond") is { Length: > 0 } ic ? ic : "Zero";
+            // Geometric nonlinearity none, P-Delta or P-Delta plus large displacements (P15f: CPM-NL0, CPM-NLG2), and the settings of
+            // W5 and W10. Where it starts from: CaseStarts.
             var geoKnown = geometric.ToUpperInvariant() is "NONE" or "P-DELTA" or "LARGE DISPL" or "P-DELTA AND LARGE DISPLACEMENTS" or "P-DELTA PLUS LARGE DISPLACEMENTS";
-            var fromCase = initial == "Zero" || nowCases.TryGetValue(initial, out var start) && S(start, "Type") == "NonStatic";
-            if (rows.Count == 0 || rows.Any(x => S(x, "LoadType") != "Load pattern") || !fromCase || !geoKnown)
+            if (rows.Count == 0 || rows.Any(x => S(x, "LoadType") != "Load pattern") || !geoKnown)
             { No($"nonlinear static case {name} ({Row(r)}, geometric nonlinearity {geometric})"); continue; }
+            var settings = NonlinearRows(now, name).Where(x => CaseSettingTables.Contains(x.Table)).SelectMany(x => x.Row.Where(kv => kv.Value.Length > 0 && kv.Key is not ("Case" or "GUID" or "GeoNonLin")).Select(kv => (x.Table, Field: kv.Key, kv.Value))).ToList();
+            if (settings.Find(x => !SdbEdits.CaseFields.Any(f => f.Types.Contains(2) && f.Table.Equals(x.Table, StringComparison.OrdinalIgnoreCase) && f.Field == x.Field) && x.Field != "SolScheme") is { Field: not null } odd)
+            { No($"nonlinear static case {name} with {odd.Field} {odd.Value} (no SAP2000 26.3 save has it)"); continue; }
             rows.ForEach(x => Handled("CASE - STATIC 1 - LOAD ASSIGNMENTS", x));
             owned.Add(("Case", name));
             var loads = rows.Select(x => (S(x, "LoadName"), D(x, "LoadSF"))).ToList();
-            Do($"add nonlinear static case {name} with geometric nonlinearity {geometric}{(initial == "Zero" ? "" : " from " + initial)}: {string.Join(", ", loads.Select(l => N(l.Item2) + " " + l.Item1))}",
-                e => e.AddNonlinearStaticCase(name, loads, geometric, initial));
+            Do($"add nonlinear static case {name} with geometric nonlinearity {geometric}{(settings.Count == 0 ? "" : ", " + string.Join(", ", settings.Select(x => $"{x.Field} {x.Value}")))}: {string.Join(", ", loads.Select(l => N(l.Item2) + " " + l.Item1))}",
+                e =>
+                {
+                    e.AddNonlinearStaticCase(name, loads, geometric);
+                    if (settings.Count > 0) e.SetCaseSettings(name, settings);
+                    if (S(r, "RunCase").Equals("No", StringComparison.OrdinalIgnoreCase)) e.SetField("LOAD CASE DEFINITIONS", e.FindRow("LOAD CASE DEFINITIONS", "Case", name), "RunCase", "No");
+                });
+        }
+        CaseStarts(wasCases, nowCases, Do, No);
+        // A new case's place in the automatic design combinations, where the Engine's model has one (a case taken from another file).
+        const string limitStates = "AUTO COMBINATION OPTION DATA 02 - USER DATA";
+        foreach (var r in T(now, limitStates).Where(r => !wasCases.ContainsKey(S(r, "LCName")) && owned.Contains(("Case", S(r, "LCName")))).ToList())
+        {
+            var (design, kind) = (S(r, "DesignType").ToUpperInvariant() switch { "STEEL" => 1, "CONCRETE" => 2, _ => 0 }, S(r, "LSType").ToUpperInvariant() switch { "STRENGTH" => 1, "DEFLECTION" => 2, _ => 0 });
+            Handled(limitStates, r);
+            var name = S(r, "LCName");
+            if (design == 0 || kind == 0) No($"load case {name} in the automatic combinations ({Row(r)})");
+            else Do($"load case {name} in the automatic {S(r, "DesignType")} {S(r, "LSType")} combinations", e => e.UseInLimitState(name, design, kind));
         }
         {
             var a = T(was, "CASE - STATIC 1 - LOAD ASSIGNMENTS").GroupBy(r => S(r, "Case")).ToDictionary(g => g.Key, g => g.ToList());
@@ -2924,10 +2943,10 @@ public static partial class SdbSave
                 if (hasR is not null) Handled(rt, hasR);
                 var r = hasR ?? [];
                 var level = S(r, "CalcMethod") is "" or "Exact" ? 0 : D(r, "CalcMethod");
-                if (SdbEdits.MovingResultGroups.Any(f => S(r, f).ToUpperInvariant() is not ("" or "ALL")) || S(r, "NegLoadsOK") == "Yes" || r.Any(kv => kv.Value == "Yes" && kv.Key != "SectCut"))
-                    No("Moving Load Case Results Saved for a group, with corresponding values or with loads allowed to reduce the response (S02 has the section cuts and the refinement level)");
+                if (SdbEdits.MovingResultGroups.Any(f => f != "Displs" && S(r, f).ToUpperInvariant() is not ("" or "ALL")) || r.Any(kv => kv.Value == "Yes" && kv.Key is not ("SectCut" or "Correspond" or "NegLoadsOK")))
+                    No("Moving Load Case Results Saved with a group for anything but displacements, or corresponding values of anything but frame forces (S02 and W8 have the rest)");
                 else if (level != Math.Floor(level) || level < 0) No($"a moving load refinement level of {S(r, "CalcMethod")}");
-                else Do("Moving Load Case Results Saved", e => e.SetMovingResultsSaved(S(r, "SectCut") == "Yes", (int)level));
+                else Do("Moving Load Case Results Saved", e => e.SetMovingResultsSaved(S(r, "SectCut") == "Yes", (int)level, S(r, "Displs") is { Length: > 0 } g ? g : "ALL", S(r, "Correspond") == "Yes", S(r, "NegLoadsOK") == "Yes"));
             }
         }
 
