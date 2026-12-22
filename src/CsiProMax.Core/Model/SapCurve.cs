@@ -16,6 +16,9 @@ public static class SapCurve
     /// <summary>SAP2000 26.3's words for its curve types.</summary>
     public const string CircularArc3rdPoint = "Circular Arc - 3rd Point Coords", PlanarRadius = "Circular Arc - Planar Point & Radius", Parabola = "Parabolic Arc - 3rd Point Coords";
 
+    /// <summary>The form's Line Object Type of a frame with no curve: what set_curve takes to make a curved frame straight again.</summary>
+    public const string Straight = "Straight Frame";
+
     /// <summary>The number of segments SAP2000's form gives a new curve (V01: Number of Linear Segments 10).</summary>
     public const int DefaultSegments = 10;
 
@@ -42,10 +45,12 @@ public static class SapCurve
         var a = Sub(third, i); var b = Sub(j, i); var bb = Dot(b, b);
         if (type == Parabola)
         {
-            // P1's 1003: the quadratic through I, the third point and J, the third point at a.a / a.b of the way (a from I to it, b
-            // from I to J), its points equally spaced in that parameter.
+            // The quadratic through I, the third point and J, its points equally spaced in the parameter that has the third point
+            // where it stands along the chord, a.b / b.b (a from I to it, b from I to J): F9's PB-1 and PB-2, F1a's CV-PAR and S1c,
+            // 2026-12-22. A curve level throughout has it at a.a / a.b instead (P1's 1003, the one level save).
             var n = Cross(a, b);
-            var at = Dot(a, a) / Dot(a, b);
+            var level = Math.Abs(a[2]) + Math.Abs(b[2]) < 1e-9 * Math.Sqrt(bb);
+            var at = level ? Dot(a, a) / Dot(a, b) : Dot(a, b) / bb;
             if (!(Dot(n, n) > 1e-18 * Dot(a, a) * bb) || !(at > 0 && at < 1)) throw new ArgumentException("The third point does not give a parabola between the frame's ends: it is on the frame's own line, or too far from its middle for the frame's length.");
             var c2 = Scale(Sub(a, Scale(b, at)), 1 / (at * at - at));
             var c1 = Sub(b, c2);

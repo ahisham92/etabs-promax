@@ -2455,6 +2455,68 @@ public sealed partial class SdbEdits
         Recount("CoordSystems");
     }
 
+    /// <summary>A line of a general grid: its two points in the system's plan, an arc's centre (F8 GC), and its looks (F8 GA: a
+    /// colour of the user's).</summary>
+    public sealed record GeneralLine(string Id, double X1, double Y1, double X2, double Y2, bool Primary, long Color, double Bubble, bool SwitchBubble, bool Visible, (double X, double Y)? Centre = null, bool OwnColor = false);
+
+    /// <summary>Adds a general system (Convert to General Grid) with its straight lines, as SAP2000 26.3 saved F5's GEN1 (Ahmed's PC,
+    /// 2026-12-22): type 3, no X, Y or Z lines, the lines in the list a Cartesian system keeps its plan lines in, in order, and
+    /// the bubble size SAP2000 gives a system of its own (8 ft).</summary>
+    public void AddGeneralSystem(string name, double x, double y, double z, double aboutZ, double aboutY, double aboutX, IReadOnlyList<GeneralLine> gridLines)
+    {
+        var like = List("CoordSystems").SelectMany(s => s.Field("GeneralGrids")?.Items ?? []).FirstOrDefault(g => g.Class is not null) ?? throw NoTemplate("a plan grid line to copy");
+        AddCoordinateSystem(name, x, y, z, aboutZ, aboutY, aboutX);
+        var c = List("CoordSystems")[^1];
+        var f = c.Items!;
+        f[1].Number = 3;
+        foreach (var i in new[] { 15, 16, 17, 31 }) f[i].Number = 0;
+        f[33].Number = 1;
+        f[34].Number = 1;
+        SetDouble(c.Field("BubbleSize")!, like.Items![14].Double);
+        SetGeneralLines(c, like, gridLines);
+    }
+
+    /// <summary>Turns a system of the file into a general one, or gives a general one other lines, as SAP2000 26.3 did with S09b's
+    /// CSYS1 (F8b) and with GLOBAL in its window (S5a, 2026-12-22): type 3 and the lines in the list of plan lines. Its X, Y and Z
+    /// lines stay in the file as they were; a plan line on one of them keeps its place and axis, and the end its bubble is at.</summary>
+    public void SetGeneralSystem(string name, IReadOnlyList<GeneralLine> gridLines)
+    {
+        var c = Find(List("CoordSystems"), 0, name, "coordinate system", "COORDSYSTEMARRAY", 1);
+        var like = List("CoordSystems").SelectMany(s => s.Field("GeneralGrids")?.Items ?? []).FirstOrDefault(g => g.Class is not null) ?? throw NoTemplate("a plan grid line to copy");
+        c.Items![1].Number = 3;
+        SetGeneralLines(c, like, gridLines);
+    }
+
+    void SetGeneralLines(Value c, Value like, IReadOnlyList<GeneralLine> gridLines)
+    {
+        var f = c.Items!;
+        var holder = c.Field("GeneralGrids")!;
+        f[30].Number = gridLines.Count;
+        if (gridLines.Count == 0) { holder.Items = null; return; }
+        List<Value> Axis(string list) => (c.Field(list)?.Items ?? []).Where(g => g.Class is not null).ToList();
+        var (xs, ys, levels) = (Axis("XGrids"), Axis("YGrids"), Axis("ZGrids").Count);
+        // The X or Y line a plan line lies on: its place in its list from 1, its axis, and the end its bubble is at.
+        (int Place, int Axis, long End) On(GeneralLine l)
+        {
+            if (l.Centre is not null) return (0, 0, 2);
+            var x = l.X1 == l.X2 ? xs.FindIndex(g => g.Field("Coordinate")!.Double == l.X1) : -1;
+            if (x >= 0) return (x + 1, 1, xs[x].Items![16].Number);
+            var y = l.Y1 == l.Y2 ? ys.FindIndex(g => g.Field("Coordinate")!.Double == l.Y1) : -1;
+            return y >= 0 ? (y + 1, 2, ys[y].Items![16].Number) : (0, 0, 2);
+        }
+        holder.Items = [.. gridLines.Select(l =>
+        {
+            var g = Clone(like);
+            SetText(g.Field("GridID")!, l.Id);
+            foreach (var (k, v) in new[] { (3, 0), (4, l.X1), (5, l.Y1), (6, l.X2), (7, l.Y2), (8, l.Centre?.X ?? 0), (9, l.Centre?.Y ?? 0), (14, l.Bubble) }) SetDouble(g.Items![k], v);
+            g.Field("Color")!.Number = l.Color;
+            var (place, axis, end) = On(l);
+            foreach (var (k, v) in new[] { (1, place), (2, axis), (10, l.Centre is null ? 1 : 2), (11, l.Primary ? 1 : 2), (13, l.OwnColor ? 1 : 0), (15, l.SwitchBubble ? 1 : 0), (16, (int)end), (17, Math.Max(2, levels)), (18, 1), (19, l.Visible ? 1 : 0), (20, 0), (21, 1) }) g.Items![k].Number = v;
+            return g;
+        })];
+        Count(holder);
+    }
+
     /// <summary>Adds a joint given in a coordinate system of the model, as PointObj.AddCartesian with a system name does
     /// (sap-vars v083: (1, 1, 1) in CSYS2). The joint is kept in global coordinates, origin + R p, the sum taken as
     /// SAP2000 takes it to the last bit.</summary>
@@ -2907,8 +2969,9 @@ public sealed partial class SdbEdits
         var c = list.FindIndex(x => x.Field("Name")?.Text == name);
         if (c < 0) throw new InvalidDataException($"The model has no constraint {name}.");
         // An auto load keeps its rigid diaphragms by their constraint's place (P1's winds, S04's Q-ECC); no save shows one renumbered.
-        var used = (root.Field("AutoWindLoads")?.Items ?? []).Select(w => w.Field("Exposure")?.Field("Diaphragms")).Concat((root.Field("AutoSeismicLoads")?.Items ?? []).Select(q => q.Field("EccDiaphragms")));
-        if (used.Any(d => d?.Items?.Any(x => x.Number >= c + 1) == true)) throw Refused($"deleting constraint {name} while an auto wind or seismic load is on it or on a diaphragm after it");
+        var used = (root.Field("AutoWindLoads")?.Items ?? []).Select(w => w.Field("Exposure")?.Field("Diaphragms")).Concat((root.Field("AutoSeismicLoads")?.Items ?? []).Select(q => q.Field("EccDiaphragms")))
+            .Concat((root.Field("LoadCases")?.Items ?? []).Select(x => x.Field("HystereticDamping")?.Items?.FirstOrDefault()?.Items?.Find(l => l.Name == "EccDiaphragms")));
+        if (used.Any(d => d?.Items?.Any(x => x.Number >= c + 1) == true)) throw Refused($"deleting constraint {name} while an auto wind or seismic load or a response spectrum case is on it or on a diaphragm after it");
         list.RemoveAt(c);
         Recount("Constraints");
         if (root.Field("ConstraintJoints")?.Items is not { } joints) return;

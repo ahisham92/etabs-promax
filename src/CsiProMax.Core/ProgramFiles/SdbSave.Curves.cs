@@ -5,7 +5,7 @@ namespace CsiProMax.ProgramFiles;
 
 /// <summary>Curved frames in the .SDB: a straight frame made a Circular Arc - 3rd Point Coords curve, as SAP2000 26.3 saved
 /// it (sap-kinds-am V01, Ahmed's PC 2026-12-06, and P1's two other types; <see cref="SdbEdits.SetFrameCurve"/>). Every other
-/// curve change is refused by name: a change to a curve the file has, and a curve taken off. No save shows them.</summary>
+/// curve change is refused by name: a change to a curve the file has. A curve taken off is F1b's (2026-12-22, <see cref="SdbEdits.SetFrameStraight"/>).</summary>
 public static partial class SdbSave
 {
     const string CurveTable = "FRAME CURVE DATA";
@@ -39,7 +39,10 @@ public static partial class SdbSave
                 no($"curved frame {name} of the type '{S(c, "CurveType")}', which SAP2000 26.3 does not have");
                 continue;
             }
-            if (!wasFrames.TryGetValue(name, out var of) || !nowFrames.TryGetValue(name, out var nf) || Yes(of, "IsCurved") || !Yes(nf, "IsCurved")
+            // A frame drawn since the file was read is added straight, then curved.
+            if (!nowFrames.TryGetValue(name, out var nf) || !Yes(nf, "IsCurved")) { no($"a curve on frame {name}, which the model does not have or has as a straight one"); continue; }
+            var of = wasFrames.GetValueOrDefault(name) ?? new(nf) { ["IsCurved"] = "No" };
+            if (Yes(of, "IsCurved")
                 || of.Keys.Union(nf.Keys).Any(k => !k.Equals("IsCurved", StringComparison.OrdinalIgnoreCase) && S(of, k) != S(nf, k)))
             {
                 no($"curved frame {name}: only a straight frame of the file made curved, its joints kept, was in the saves (sap-kinds-am V01)");
@@ -65,7 +68,20 @@ public static partial class SdbSave
         foreach (var (name, old) in wasCurves.Where(kv => !nowCurves.ContainsKey(kv.Key)))
         {
             handled(CurveTable, old);
-            if (nowFrames.ContainsKey(name)) no($"curved frame {name} made straight again: no SAP2000 save shows a curve taken off");
+            if (!nowFrames.TryGetValue(name, out var nf)) continue; // deleted with its frame
+            if (!wasFrames.TryGetValue(name, out var of) || Yes(nf, "IsCurved")
+                || of.Keys.Union(nf.Keys).Any(k => !k.Equals("IsCurved", StringComparison.OrdinalIgnoreCase) && S(of, k) != S(nf, k)))
+            {
+                no($"curved frame {name} made straight again with another change to it: only the curve taken off, its joints kept, was in the saves (F1b)");
+                continue;
+            }
+            handled("CONNECTIVITY - FRAME", of);
+            handled("CONNECTIVITY - FRAME", nf);
+            // A straight frame has its design procedure and load transfer rows again (F1b).
+            foreach (var t in new[] { "FRAME DESIGN PROCEDURES", "FRAME LOAD TRANSFER OPTIONS" })
+                foreach (var r in (now.GetValueOrDefault(t) ?? []).Where(r => S(r, "Frame") == name)) handled(t, r);
+            done.Add(name);
+            doStep($"frame {name}: straight again", e => e.SetFrameStraight(name));
         }
         return done;
     }

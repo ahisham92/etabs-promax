@@ -55,6 +55,8 @@ public static class DefineTables
         // Define > Coordinate Systems/Grids: the systems other than GLOBAL and their grid lines (GLOBAL's grids are the model's own).
         ["Coordinate Systems"] = ["Name", "Type", "X", "Y", "Z", "AboutZ", "AboutY", "AboutX"],
         ["Grid Lines"] = ["CoordSys", "AxisDir", "GridID", "XRYZCoord", "TAngle", "LineType", "LineColor", "Visible", "BubbleLoc", "AllVisible", "BubbleSize"],
+        // Convert to General Grid: a general system's lines in plan (F5, 2026-12-22).
+        ["General Grids"] = ["CoordSys", "GridID", "LineType", "X1", "Y1", "X2", "Y2", "XC", "YC", "PrimaryGrid", "LineColor", "ColorByUser", "BubbleSize", "SwitchBub", "Visible"],
         // Define > Named Property Sets > Area Modifiers and Define > Moving Loads > Moving Load Case Results Saved, by
         // SAP2000 26.3's own table and field names (live-bridge/program-tables/sap26-editable-fields.txt; pictured
         // Define/Named Property Sets and Define/Moving Loads, Ahmed's PC 2026-12-17). Bridge Response is one row for the

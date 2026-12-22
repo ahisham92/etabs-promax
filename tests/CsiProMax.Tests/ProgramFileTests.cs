@@ -136,6 +136,29 @@ static class ProgramFileTests
             written.SetLength(0); RecordReader.Write(section, written);
             Check(new RecordReader(written.ToArray(), layouts).ReadSection(1, 0, (int)written.Length).Items![0].Items![0].Field("Height")!.Double == 4.0, "a changed value is written and read again");
         });
+        yield return ("record layouts: R(...) reads a block whose lists are empty as plain bytes, and keeps a list that is there in its place", () =>
+        {
+            var layouts = RecordLayouts.Parse("Section@1: R(x2 L(i) L(d) x2) b");
+            foreach (var filled in new[] { false, true })
+            {
+                var body = new MemoryStream();
+                body.Write([5, 6]);
+                if (filled) { body.WriteByte(1); body.Write(BitConverter.GetBytes(1)); body.Write(BitConverter.GetBytes(3)); body.WriteByte(1); body.Write(BitConverter.GetBytes(1)); body.Write(BitConverter.GetBytes(0.5)); }
+                else body.Write([0, 0]);
+                body.Write([7, 8, 9]);
+                var data = body.ToArray();
+                var section = new RecordReader(data, layouts).ReadSection(1, 0, data.Length);
+                var block = section.Items![0];
+                Check(block.Kind == RecordLayouts.Kind.Raw && block.Bytes.AsSpan().SequenceEqual(new byte[] { 5, 6, 0, 0, 7, 8 }), "the block's bytes stay in their places");
+                Check(filled ? block.Items is { Count: 2 } l && l[0].Number == 2 && l[0].Items![0].Number == 3 && l[1].Number == 3 && l[1].Items![0].Double == 0.5 : block.Items is null, "its lists, with their places");
+                foreach (var v in new[] { section, section.Clone() })
+                {
+                    var written = new MemoryStream();
+                    RecordReader.Write(v, written);
+                    Check(written.ToArray().AsSpan().SequenceEqual(data), "written back byte for byte");
+                }
+            }
+        });
         yield return ("a model file opened for change: a list item removed, the section table moved, the other sections kept as read", () =>
         {
             var layouts = RecordLayouts.Parse("""

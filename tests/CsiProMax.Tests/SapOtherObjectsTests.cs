@@ -163,7 +163,7 @@ static class SapOtherObjectsTests
             Says(EditTools.All, "relabel_objects", new { frames = new Dictionary<string, string> { [beam.Label] = "NEW1" } }, "Edit > Change Labels");
             Says(EtabsObjectTools.All, "add_links", new { links = new[] { new[] { 0.0, 0, 6, 0 } }, stories = new[] { beam.Story } }, "draw_sap_object");
             // SAP2000's curved frames are Circular Arc - 3rd Point Coords (sap-kinds-am V01): ETABS's types, floor edges and
-            // spline tension are not SAP2000's, and its two other types have no save yet.
+            // spline tension are not SAP2000's.
             Says(EtabsObjectTools.All, "set_curve", new { @object = beam.Label + "@" + beam.Story, type = "Circular Curve", through = new[] { new[] { 3.0, 0.3 } } }, "SAP2000 has no 'Circular Curve' curve type");
             foreach (var t in new[] { "Straight Line", "Multilinear Curve", "Spline Curve", "Bezier Curve" })
                 Says(EtabsObjectTools.All, "set_curve", new { @object = beam.Label + "@" + beam.Story, type = t }, "SAP2000 has no");
