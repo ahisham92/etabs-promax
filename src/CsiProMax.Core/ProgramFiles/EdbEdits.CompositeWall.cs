@@ -16,8 +16,11 @@ namespace CsiProMax.ProgramFiles;
 /// wall length (1200 mm; 150 in an inch file, where the form and ETABS's own .e2k give WALLLENGTH 150), 9 and 10 the
 /// in-plane and out-of-plane stiffness modifiers (both 1). The record's own wall thickness (field 41) stays the default
 /// wall's (250 in W01, with a total of 300).
-/// So a pair of fields W01 shows equal is written only when the Engine's two values are equal too; otherwise, and for a
-/// spandrel, it is refused by name until a save with two different values shows which is which.
+/// Y01 and Y02 of FINALSAVES4 (2026-12-22, Wall1 made in the form on Ahmed's run copy) place three more: with
+/// CSTIFFNESSMODIFIER1 0.7 and CSTIFFNESSMODIFIER2 0.5 field 9 is 0.7 and field 10 is 0.5, and changing the wall to
+/// Beam / Spandrel turns byte 5 to 1 and nothing else.
+/// A pair of fields these saves show equal is written only when the Engine's two values are equal too; otherwise it is
+/// refused by name until a save with two different values shows which is which.
 /// </summary>
 public sealed partial class EdbEdits
 {
@@ -30,13 +33,11 @@ public sealed partial class EdbEdits
     /// <summary>Why the writer cannot write this composite wall exactly, or null: each field W01 does not place.</summary>
     public static string? CompositeWallRefusal(CompositeWallOf c)
     {
-        if (c.Spandrel) return "a composite wall used as a spandrel (ISPANDREL Yes): W01 of FINALSAVES2 shows only a wall (the byte at field 5 of CompositeWallData 0)";
         // ETABS keeps a length in every composite wall (field 8; its own .e2k always gives WALLLENGTH, a spandrel's too):
         // without one the file would hold the form's default, which the Engine's model does not say.
         if (c.Length is null) return "a composite wall without WALLLENGTH: the file always keeps one (field 8 of CompositeWallData), and the Engine's model gives none";
         if (c.PlateThick != c.FlangeThick) return $"a composite wall with PLATETHICK {N(c.PlateThick)} and FLANGEPLATETHICK {N(c.FlangeThick)} unequal: W01 has both 12, so which of fields 0 and 1 of CompositeWallData is the web plate is not known";
         if (c.TotalThick != c.TieSpacing) return $"a composite wall with TOTALTHICK {N(c.TotalThick)} and TIEBARSPACING {N(c.TieSpacing)} unequal: W01 has both 300, so which of fields 2 and 4 of CompositeWallData is the total thickness is not known";
-        if (c.InPlane != c.OutOfPlane) return $"a composite wall with CSTIFFNESSMODIFIER1 {N(c.InPlane)} and CSTIFFNESSMODIFIER2 {N(c.OutOfPlane)} unequal: W01 has both 1, so which of fields 9 and 10 of CompositeWallData is in-plane is not known";
         return null;
     }
 
@@ -68,7 +69,7 @@ public sealed partial class EdbEdits
         SetDouble(d[2], c.TotalThick);
         SetDouble(d[3], c.TieDiameter);
         SetDouble(d[4], c.TieSpacing);
-        d[5].Number = 0;
+        d[5].Number = c.Spandrel ? 1 : 0;
         d[6].Number = concrete;
         d[7].Number = steel;
         SetDouble(d[8], c.Length!.Value);
@@ -107,7 +108,7 @@ public sealed partial class EdbEdits
 
     /// <summary>The .e2k words of a composite wall's second line from its CompositeWallData (EdbModel's reader), in the order
     /// ETABS 23.2's own .e2k gives them (tests/samples/etabs23-forms-scratch.e2k, Wall2). Where W01 shows two fields equal
-    /// (web and flange plates, total thickness and tie spacing, the two modifiers) the first of each pair is read as the
+    /// (web and flange plates, total thickness and tie spacing) the first of each pair is read as the
     /// first word; a file with two different values reads them so until a save shows which is which.</summary>
     public static List<string> CompositeWallWords(Value data, Func<long, string> material)
     {
@@ -115,6 +116,6 @@ public sealed partial class EdbEdits
         string Q(string s) => CsiProMax.E2k.E2kText.Quote(s);
         return ["CONCMATERIALCOMP", Q(material(d[6].Number)), "STEELMATERIALCOMP", Q(material(d[7].Number)), "WALLLENGTH", N(d[8].Double), "TOTALTHICK", N(d[2].Double),
             "PLATETHICK", N(d[0].Double), "FLANGEPLATETHICK", N(d[1].Double), "TIEBARDIAMETER", N(d[3].Double), "TIEBARSPACING", N(d[4].Double),
-            "CSTIFFNESSMODIFIER1", N(d[9].Double), "CSTIFFNESSMODIFIER2", N(d[10].Double), "ISPANDREL", Q(d[5].Number == 0 ? "No" : d[5].Number.ToString(System.Globalization.CultureInfo.InvariantCulture))];
+            "CSTIFFNESSMODIFIER1", N(d[9].Double), "CSTIFFNESSMODIFIER2", N(d[10].Double), "ISPANDREL", Q(d[5].Number switch { 0 => "No", 1 => "Yes", var n => n.ToString(System.Globalization.CultureInfo.InvariantCulture) })];
     }
 }
