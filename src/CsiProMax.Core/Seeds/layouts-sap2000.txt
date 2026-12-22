@@ -131,7 +131,10 @@ TYNLStageAutoParameter@3: x25
 INTEGRATIONARRAY@1: x180
 SOLUTIONCONTROLARRAY@5: x257
 NONLINEARITYARRAY@2: x5
-TARGETFORCEARRAY@1: d i x19
+# The two lists are a case's damping by mode (Modal Damping Overrides) and at each frequency (Interpolated Damping), W2 and W3 of 2026-12-22.
+TARGETFORCEARRAY@1: d:TFTol i:TFMaxIter b:TFNoStop d:TFAccelFact i:NumModes L(o):Modes i:NumFrequencies L(o):Frequencies
+MDARRAY@1: i i:Mode d:Damping
+FDARRAY@1: d:Frequency d:Damping
 DDARRAY@2: x48 b i   # SAP2000 26: five more bytes (0, then 1 here)
 DDARRAY@1: x48
 # Frequencies asked for beside the even ones: two lists of numbers, blank but on a steady state case with loads (V5, 2026-12-22).
@@ -183,15 +186,15 @@ S_BridgeMiscParameters@4: x32 L(o):FoundationProperties x11 L(o):Lanes L(o):Vehi
 S_BridgeFoundationSpring@2: b s:Name i i L(i) L(d) d d o:Entity
 ExternalEntityManager.cEntityWrapper@1: s:Name s:Guid i i s:Type L(O):References b b s:Component s:Version i b L(b):Xml
 ExternalEntityManager.cReferencedItem@1: i s s:Guid
-S_Lane@4: s:Name s i b b i:NumPoints L(o):Points i i:Color L(b) d i:NumFrames L(o):Frames d:DiscAlong d:DiscAcross b:DiscSpan b:DiscLane d:DiscSpanFac d:DiscLaneFac d i i i   # sap-kinds-am L01 (Lane Definition Data: BTN LANE on frame 97, offset 1, width 2.5) and L02 (frames 97, 98)
+S_Lane@4: s:Name s i b b i:NumPoints L(o):Points i i:Color L(b) i i:LoadGroup i:NumFrames L(o):Frames d:DiscAlong d:DiscAcross b:DiscSpan b:DiscLane d:DiscSpanFac d:DiscLaneFac b:LeftEdge b:RightEdge x2 i i i i   # sap-kinds-am L01 (Lane Definition Data: BTN LANE on frame 97, offset 1, width 2.5) and L02 (frames 97, 98); W4 (2026-12-22): the load group by place from 1 (0 Default), and 1 for an exterior left edge; W12: the right edge the byte after
 S_LaneLayoutPoint@3: d:X d:Y d:Z d:Width d d d d L(b)   # the lane's centre line: each frame's I and J joint (L02: the shared joint 0.001 off on each side), its width
-S_Vehicle@5: s:Name s:Type x63 i:NumAxles L(o):Axles x79 s:Source x148   # P1: standard vehicle HL-93K, scale 1, in Tonf and m (four S_WD axles, then two S_CurveM and "Program Default", Source here, in what follows them; "User Defined" in S02 of 2026-12-22); P17a (2026-12-16): the vehicle SAP2000 26.3 kept for a Vehicles 1 row with Type blank has three axles, the same 67 bytes before them and 243 after
+S_Vehicle@5: s:Name s:Type x63 i:NumAxles L(o):Axles x73 b:StayInLane x5 s:Source x148   # P1: standard vehicle HL-93K, scale 1, in Tonf and m (four S_WD axles, then two S_CurveM and "Program Default", Source here, in what follows them; "User Defined" in S02 of 2026-12-22); P17a (2026-12-16): the vehicle SAP2000 26.3 kept for a Vehicles 1 row with Type blank has three axles, the same 67 bytes before them and 243 after
 S_WD@1: i:LoadType d:Uniform d:Axle i i d d d:MinDistance d:MaxDistance   # one load of a vehicle (P1 four, P17a three): 1 leading, 2 trailing, 3 fixed length, 4 variable length (P2 against its Vehicles 3 rows); the last one is followed by the vehicle's 243 bytes
 S_VClass@1: s:Name b b i:NumVehicles L(o):Vehicles   # P1: the class SAP2000 26.3 makes with each vehicle, of its name
 S_VC@1: i:Vehicle d:Scale   # the vehicle by place (from 1) and its scale factor
 S_LO@1: i:Frame d:Offset d:Width   # one per frame of a lane: the frame's 1-based place, offset, width
 S_BridgeMiscParameters@3: x43
-S_BR@2: x41 i:RefinementLevel d b b:SectionCuts x8 L(o):HingeProperties Z(L(o):FrameHinges) x6   # P9 (2026-12-14): the 64th byte is the list of hinge properties (CPM-H9 and the generated 213H1); the frame hinge assignments follow a byte 1 (SAP2000 26 sample; 0 in the 24 one)
+S_BR@2: i:DisplacementGroup x31 b:FrameCorrespondence x5 i:RefinementLevel d b:Reduce b:SectionCuts x8 L(o):HingeProperties Z(L(o):FrameHinges) x6   # P9 (2026-12-14): the 64th byte is the list of hinge properties (CPM-H9 and the generated 213H1); the frame hinge assignments follow a byte 1 (SAP2000 26 sample; 0 in the 24 one)
 S_SteelPreferences@10: s:Code x1206   # SAP2000 26; the steel overwrites follow only when the byte after it is 1 (big test D19011, 2026-12-05: 16 frames)
 S_SteelPreferences@8: s:Code x1199
 S_ConcretePreferences@17: s:Code x1093   # SAP2000 26; the concrete overwrites follow only when the byte after it is 1
