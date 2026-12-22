@@ -858,6 +858,32 @@ public static class ModelOps
         return (lineMap.Count(x => x.Key != x.Value) + areaMap.Count(x => x.Key != x.Value), kept);
     }
 
+    /// <summary>
+    /// SAP2000's Edit > Change Labels: the frames and areas named get the names given. A name something else uses (a group,
+    /// an overwrite, a kept table row) or that another object has is refused, and nothing changes.
+    /// </summary>
+    public static int ChangeLabels(StructuralModel m, IReadOnlyDictionary<string, string> frames, IReadOnlyDictionary<string, string> areas)
+    {
+        var other = JsonSerializer.Serialize(new object?[] { m.Passthrough.Where(r => r.Heading != PropertyDefs.HingeHeading).ToList(), m.DefinitionTables, m.Carried, m.Kept, m.Extras,
+            m.LineAssigns.Select(a => a.Tables), m.AreaAssigns.Select(a => a.Tables) }, new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
+        void Look(IReadOnlyDictionary<string, string> map, IReadOnlyCollection<string> have, string word)
+        {
+            foreach (var (was, now) in map)
+            {
+                if (!have.Contains(was)) throw new ArgumentException($"There is no {word} {was}.");
+                if (string.IsNullOrWhiteSpace(now)) throw new ArgumentException($"Give {word} {was} a name.");
+                if (other.Contains("\\\"" + was + "\\\"", StringComparison.Ordinal) || other.Contains("\"" + was + "\"", StringComparison.Ordinal))
+                    throw new ArgumentException($"{was} is named by something else in the model (a group, an overwrite or a table row), so it keeps its name. Nothing was changed.");
+            }
+            var after = have.Select(n => map.GetValueOrDefault(n) ?? n).GroupBy(n => n, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1);
+            if (after is not null) throw new ArgumentException($"Two {word}s would be named {after.Key}. Nothing was changed.");
+        }
+        Look(frames, m.Lines.Select(l => l.Label).Distinct().ToList(), "frame");
+        Look(areas, m.Areas.Select(a => a.Label).Distinct().ToList(), "area");
+        RenameLabels(m, frames, areas);
+        return frames.Count + areas.Count;
+    }
+
     /// <summary>Gives frames (<paramref name="lineMap"/>) and areas (<paramref name="areaMap"/>) new labels, all at once,
     /// with their assignments, loads and hinges.</summary>
     public static void RenameLabels(StructuralModel m, IReadOnlyDictionary<string, string> lineMap, IReadOnlyDictionary<string, string> areaMap)

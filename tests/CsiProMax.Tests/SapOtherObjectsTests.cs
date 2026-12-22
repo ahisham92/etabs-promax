@@ -146,6 +146,7 @@ static class SapOtherObjectsTests
             }
             Says(HandTools.All, "define_work_plane", new { name = "WP1", points = new[] { new[] { 0.0, 0, 0 }, new[] { 6.0, 0, 0 }, new[] { 0.0, 6, 3 } } }, "SAP2000 has no work planes");
             Says(EditTools.All, "relabel_objects", new { }, "Edit > Change Labels");
+            Says(EditTools.All, "relabel_objects", new { frames = new Dictionary<string, string> { [beam.Label] = "NEW1" } }, "Edit > Change Labels");
             Says(EtabsObjectTools.All, "add_links", new { links = new[] { new[] { 0.0, 0, 6, 0 } }, stories = new[] { beam.Story } }, "draw_sap_object");
             // SAP2000's curved frames are Circular Arc - 3rd Point Coords (sap-kinds-am V01): ETABS's types, floor edges and
             // spline tension are not SAP2000's, and its two other types have no save yet.
