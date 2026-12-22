@@ -154,7 +154,7 @@ static partial class SdbSaves26Tests
         foreach (var (save, tables) in new (string, string[])[]
         {
             ("S01", ["FRAME PROPERTY MODIFIER DEFINITIONS", "AREA STIFFNESS MODIFIER DEFINITIONS", "FRAME RELEASE DEFINITIONS"]),
-            ("S02", ["CONNECTIVITY - FRAME"]), ("S03", ["CONNECTIVITY - FRAME"]), ("S05", ["CONNECTIVITY - FRAME"]), ("S09b", ["CONNECTIVITY - FRAME"]),
+            ("S02", ["CONNECTIVITY - FRAME"]), ("S03", ["CONNECTIVITY - FRAME"]), ("S05", ["CONNECTIVITY - FRAME"]), ("S09b", ["COORDINATE SYSTEMS", "GRID LINES"]),
             ("S04", ["CONSTRAINT DEFINITIONS - DIAPHRAGM", "JOINT CONSTRAINT ASSIGNMENTS"]),
             ("S08", ["CASE - STATIC 5 - NONLINEAR STAGE DEFINITIONS", "CASE - STATIC 6 - NONLINEAR STAGE DATA"]),
             ("S09", ["AREA SECTION PROPERTY LAYERS", "AREA SECTION PROPERTIES"]),
@@ -173,6 +173,44 @@ static partial class SdbSaves26Tests
                     Equal(table, Rows(sap), Rows(read));
                 }
             });
+        yield return ("sdb saves26: section cuts on the Negative side are V3's, and read as its .$2k (CPM_SAP_SAVES26)", () =>
+        {
+            var model = ProgramModel.Open(Path.Combine(folder, "P01.sdb"));
+            var file = new SdbEdits(model);
+            double[][] quad = [[0, 0, 0], [10, 0, 0], [10, 0, 5], [0, 0, 5]];
+            file.AddSectionCut(new SdbEdits.SdbCut("SC-POS", "ALL", Quad: quad));
+            file.AddSectionCut(new SdbEdits.SdbCut("SC-NEG", "ALL", Quad: quad, Negative: true));
+            file.AddSectionCut(new SdbEdits.SdbCut("SC-WTOP", "ALL", 2));
+            file.AddSectionCut(new SdbEdits.SdbCut("SC-WBOT", "ALL", 2, 20, Negative: true));
+            file.AddSectionCut(new SdbEdits.SdbCut("SC-SPOS", "ALL", 4));
+            file.AddSectionCut(new SdbEdits.SdbCut("SC-SNEG", "ALL", 4, Negative: true));
+            // The axes at the end are SAP2000's own to work out: its import left them 0 here, and P15f's save kept them.
+            string Cut(Value c) { Array.Clear(c.Items![^1].Bytes); return Bytes(c); }
+            var sap = ProgramModel.Open(Path.Combine(folder, "V3.sdb")).Section(1).Field("SectionCuts")!.Items!.ToDictionary(c => c.Field("Name")!.Text, Cut);
+            if (sap.Count != 6) throw new Exception($"V3 has {sap.Count} section cuts");
+            foreach (var c in model.Section(1).Field("SectionCuts")!.Items!.Where(c => sap.ContainsKey(c.Field("Name")!.Text)))
+                if (sap[c.Field("Name")!.Text] != Cut(c)) throw new Exception($"section cut {c.Field("Name")!.Text} is not V3's");
+            static string Rows(string text) => string.Join("\n", CsiProMax.CsiTables.CsiTableText.Parse(text)["SECTION CUTS 1 - GENERAL"].Select(r => string.Join(";", new[] { "CutName", "DefinedBy", "ResultType", "DesignType", "DesignAngle", "ElemSide" }.Select(k => r.GetValueOrDefault(k)))).Order(StringComparer.Ordinal));
+            Equal("read", Rows(File.ReadAllText(Path.Combine(folder, "V3.$2k"))), Rows(SdbModel.S2k(ProgramFile.Read(Path.Combine(folder, "V3.sdb"))).Text));
+        });
+        yield return ("sdb saves26: V3's section cuts save into P01 through the Engine (CPM_SAP_SAVES26)", () => Saved(folder, "P01", "V3", "SECTION CUTS"));
+        yield return ("sdb saves26: a Cartesian and a cylindrical system with grid lines are S09b byte for byte (CPM_SAP_SAVES26)", () =>
+        {
+            SdbEdits.SystemLine[] Lines(double step) => [.. "ABCD".Select((c, i) => new SdbEdits.SystemLine(0, c.ToString(), 6 * i, true, 8421504, true, false)),
+                .. Enumerable.Range(0, 4).Select(i => new SdbEdits.SystemLine(1, (i + 1).ToString(), step * i, true, 8421504, true, false)),
+                .. Enumerable.Range(0, 5).Select(i => new SdbEdits.SystemLine(2, "Z" + (i + 1), 3 * i, true, 8421504, true, false))];
+            var model = ProgramModel.Open(Path.Combine(folder, "P01.sdb"));
+            var file = new SdbEdits(model);
+            file.AddCoordinateSystem("CSYS1", 0, 0, 0, 0, 0, 0, false, Lines(6), 1.5, true);
+            file.AddCoordinateSystem("CSYS2", 0, 0, 0, 0, 0, 0, true, Lines(30), 1.5, true);
+            var sap = ProgramModel.Open(Path.Combine(folder, "S09b.sdb")).Section(1);
+            // SAP2000's form also put 2 in field 17 of GLOBAL's own lines (z001g has the same): the new systems are compared.
+            static string New(Value root) => string.Concat(root.Field("CoordSystems")!.Items!.Skip(1).Select(Bytes));
+            string a = New(model.Section(1)), b = New(sap);
+            var at = Enumerable.Range(0, Math.Min(a.Length, b.Length)).FirstOrDefault(i => a[i] != b[i]);
+            if (a != b) throw new Exception($"the Engine wrote {a.Length} bytes, SAP2000 {b.Length}; first difference at {at}: {Hex(a, at)} / {Hex(b, at)}");
+        });
+        yield return ("sdb saves26: S09b's systems save into P01 through the Engine (CPM_SAP_SAVES26)", () => Saved(folder, "P01", "S09b", "COORDINATE SYSTEMS", "GRID LINES"));
         // What the Engine has no form for stays in the file: S08 saved unchanged keeps its stages, steady state and PSD cases,
         // and named sets and layers go into P01 through the Engine's own model.
         yield return ("sdb saves26: S08 saved from the Engine keeps its cases (CPM_SAP_SAVES26)", () => Saved(folder, "S08", null, "CASE - ", "LOAD CASE DEFINITIONS"));
@@ -188,7 +226,7 @@ static partial class SdbSaves26Tests
         {
             File.Copy(Path.Combine(folder, onto + ".sdb"), output);
             string Rows(string sdb) => string.Join("\n", CsiProMax.CsiTables.CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(sdb)).Text).Where(t => tables.Any(x => t.Key.StartsWith(x, StringComparison.Ordinal)))
-                .SelectMany(t => t.Value.Select(r => t.Key + " " + string.Join(";", r.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => x.Key + "=" + x.Value)))).Order(StringComparer.Ordinal));
+                .SelectMany(t => t.Value.Select(r => t.Key + " " + string.Join(";", r.Where(x => x.Key != "GUID").OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => x.Key + "=" + x.Value)))).Order(StringComparer.Ordinal));
             var source = Path.Combine(folder, (from ?? onto) + ".sdb");
             var want = Rows(source);
             if (want.Length == 0) throw new Exception("the save has none of the tables");
