@@ -994,7 +994,7 @@ public static partial class EdbSave
         + @"|^area .+: added mass [0-9]"
         // A second mass source: Define > Mass Source > Add New as SAFE 20.1 itself saved MsSrc2 (Ehab's mass-source.FDB, issue
         // 784, 2026-12-17), a copy of MsSrc1 with its own name, GUID and values (EdbEdits.AddMassSource).
-        // The slab design preferences' shear factor, clear covers and code, and the least tension rebar for cracking, as SAFE
+        // The slab design preferences' shear factor, top clear cover and code, and the least tension rebar for cracking, as SAFE
         // 20.1 itself saved slab-pref, slab-pref-cover, slab-pref-code and cracking (Ehab's saves, issue 784, 2026-12-22;
         // EdbEdits.SetSafe20SlabPreference, SetSafe20DesignCode, SetAnalysisOption).
         + @"|^slab design (preference|code) |^least tension rebar for cracking "
@@ -3260,6 +3260,11 @@ public static partial class EdbSave
             if (gone.Count == 0 && added.Count == 0) continue;
             // Steel preferences and pier overwrites are written from their rows (DesignPrefPlan) and read back field by field.
             if (DesignPrefTable(table) && b.ContainsKey(table)) continue;
+            if (safe20 && table.StartsWith(SlabPreferenceTable, StringComparison.OrdinalIgnoreCase) && now is [var items])
+            {
+                said.Add($"the {table} item{(items.Count > 1 ? "s" : "")} {string.Join(", ", items.Select(kv => kv.Key + " " + kv.Value))}, which no save of SAFE 20.1 shows, {(items.Count > 1 ? "are" : "is")} not written into the .FDB by the Engine yet");
+                continue;
+            }
             if (safe20 && table.Equals(CrackingTable, StringComparison.OrdinalIgnoreCase)) continue; // Safe20CrackingPlan says each row
             fromText ??= CsiProMax.CsiTables.EtabsTableRows.Of(target);
             var said1 = fromText.FirstOrDefault(kv => kv.Key.Equals(table, StringComparison.OrdinalIgnoreCase)).Value ?? [];

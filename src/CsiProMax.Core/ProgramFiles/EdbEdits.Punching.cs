@@ -129,11 +129,13 @@ public sealed partial class EdbEdits
     /// at ETABS 20.0's places. The corners and the reinforcement are not in that result but in PunchResults itself: the
     /// PunchPerimeter in field 37, its lists filled as ETABS 23.2 fills them (punch-perimeter), the PunchOpenings in field 38
     /// (byte 11 Rebar Ties 1, fields 19 and 20 the form's own 50000 and 0.5) and the spacing in field 44 (its 3:
-    /// punch-reinf). Stud Rails (2) and Radial (1) are in no SAFE save: they are the values ETABS's own saves show in
-    /// the same PunchOpenings@1 record (U2c, P5), whose location list and Rebar Ties SAFE's saves have confirmed.
+    /// punch-reinf). Stud Rails and the Radial pattern are in no SAFE save, so they are refused by name until one shows them (Ahmed
+    /// 2026-12-17: SAFE is written only from SAFE's own output).
     /// </summary>
     void SetSafe20Punching(string joint, Punching p)
     {
+        if (p.Reinforcement == 2) throw Refused($"the punching overwrite of joint {joint}: REINFTYPE \"Stud Rails\" (SAFE 20.1's saves show None and Rebar Ties only, punch-reinf)");
+        if (p.Reinforcement != 0 && p.Pattern != 0) throw Refused($"the punching overwrite of joint {joint}: REINFPAT \"Radial\" (SAFE 20.1's saves show Orthogonal only, punch-reinf)");
         var record = Find(List(ObjectsSection, JointList, "joints"), JName, joint, "joint", "Joint", 8);
         var f = record.Items!;
         if (f.Count <= 51 || f[JPunchCheck].Kind != Kind.Byte || f[JPunch] is not { Class: "PunchResults", Format: 2, Items.Count: > Safe20PunchSpacing } results

@@ -18,7 +18,7 @@ public sealed partial class EdbEdits
     (Value Slab, Value Frame) Safe20DesignPreferences()
     {
         var s = Model.Section(8);
-        if (!IsSafe20 || s.Field("ConcreteSlab") is not { Class: "ConcreteSlabPreferences", Format: 12, Items.Count: > 108 } slab || s.Field("Concrete") is not { Class: "ConcretePreferences", Format: 12, Items.Count: > Safe20FramePhiShear } frame)
+        if (!IsSafe20 || s.Field("ConcreteSlab") is not { Class: "ConcreteSlabPreferences", Format: 12, Items.Count: > 107 } slab || s.Field("Concrete") is not { Class: "ConcretePreferences", Format: 12, Items.Count: > Safe20FramePhiShear } frame)
             throw NoTemplate("SAFE 20.1's slab and frame design preferences");
         return (slab, frame);
     }
@@ -27,7 +27,7 @@ public sealed partial class EdbEdits
     public void SetSafe20SlabPreference(string word, double value)
     {
         var (slab, frame) = Safe20DesignPreferences();
-        if (EdbModel.Safe20SlabPreferenceFields.FirstOrDefault(f => f.Word == word) is not { Word: not null } field) throw Refused($"the slab design preference {word}; SAFE 20.1's saves show Phi Shear and the clear covers");
+        if (EdbModel.Safe20SlabPreferenceFields.FirstOrDefault(f => f.Word == word) is not { Word: not null } field) throw Refused($"the slab design preference {word}; SAFE 20.1's saves show Phi Shear and the top clear cover");
         if (!double.IsFinite(value) || value < 0 || word == "PHISHEARACI" && value is (<= 0 or > 1)) throw Refused($"the slab design preference {word} {N(value)}");
         SetDouble(slab.Items![field.Field], value);
         if (word == "PHISHEARACI") SetDouble(frame.Items![Safe20FramePhiShear], value);
