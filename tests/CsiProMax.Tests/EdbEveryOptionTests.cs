@@ -134,6 +134,7 @@ static class EdbEveryOptionTests
         ("set_live_load_reduction Code", """set_live_load_reduction|{"method":"Code","code":"ASCE7-10"}"""),
         ("set_live_load_reduction User", """set_live_load_reduction|{"method":"User","rate":0.0086,"min_area":14,"default_min":false,"single":0.5,"multiple":0.4,"all_forces":true}"""),
         ("set_live_load_reduction Stories", """set_live_load_reduction|{"method":"Stories","stories":[[1,1],[2,0.9],[3,0.8]]}"""),
+        ("set_live_load_reduction Stories all_forces", """set_live_load_reduction|{"method":"Stories","all_forces":true,"stories":[[1,1],[2,0.8]]}"""),
         ("set_live_load_reduction Curves", """set_live_load_reduction|{"method":"Curves","curves":[{"dl_ll":1,"points":[[0,1],[100,0.6]]}]}"""),
         ("set_connection_preferences code", """set_connection_preferences|{"code":"AISC 360-16"}"""),
     ];

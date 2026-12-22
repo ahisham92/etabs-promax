@@ -237,7 +237,8 @@ public static partial class EdbModel
                     }
                     break;
                 case 4:
-                    Line("RLLF", "METHOD", Q("USERSTORIES"));
+                    // COLUMNALLFORCES "YES" with no minimums before it (X05 of FINALSAVES3, 2026-12-22).
+                    Line(["RLLF", "METHOD", Q("USERSTORIES"), .. Mins().SkipWhile(w => w != "COLUMNALLFORCES")]);
                     if (llrf.Items![16].Items is [var counts, var reductions])
                         for (var r = 0; r < Math.Min(I(llrf, 15), Math.Min(counts.Items?.Count ?? 0, reductions.Items?.Count ?? 0)); r++)
                             Line("RLLF", "NUMSTORY", counts.Items![r].Number.ToString(CultureInfo.InvariantCulture), "REDFACTOR", N(reductions.Items![r].Double));

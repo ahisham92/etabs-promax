@@ -50,7 +50,6 @@ static class EdbLlrfTests
                     // Fields 1 to 16 (method, code, user values, least factors, curves, stories); 8-10 are the same in both.
                     for (var k = 1; k <= 16; k++)
                     {
-                        if (k == 11 && save is "E1" or "E4") continue; // None and Stories show no "use default minimum" in the text, so it is left as it was
                         if (D(ours.Items![k]) != D(theirs.Items![k])) throw new Exception($"{save} field {k}: ours {D(ours.Items[k])}, ETABS's {D(theirs.Items[k])}");
                     }
                     from = output;

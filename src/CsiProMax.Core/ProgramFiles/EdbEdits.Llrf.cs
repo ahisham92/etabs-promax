@@ -35,8 +35,8 @@ public sealed partial class EdbEdits
         f[1].Number = s.Method;
         // Application to Columns: field 10, 1 for "Apply to All Forces/Components" (F1, ETABS 23.2 Ultimate 2026-12-14:
         // ASCE7-10 code with All Forces, 1; E1-E5 Axial Load Only, 0; W07 of FINALSAVES2 the same with ASCE7-05). Shown
-        // with a code only; the others' is not seen.
-        if (s.AllForces && s.Method is not (1 or 2 or 3)) throw Refused($"live load reduction method {s.Method} applied to all column forces; the saves show it with a code");
+        // with stories too (X05 of FINALSAVES3, ETABS Plus 23.2 2026-12-22: User Defined By Stories Supported, 1); None's is not seen.
+        if (s.AllForces && s.Method is not (1 or 2 or 3 or 4)) throw Refused($"live load reduction method {s.Method} applied to all column forces; no save shows it with no reduction method");
         f[10].Number = s.AllForces ? 1 : 0;
         // A new model's code is 0 until the form's OK, which puts the program's default there (00-base 0, E1 3).
         if (f[2].Number == 0) f[2].Number = 3;
@@ -45,6 +45,7 @@ public sealed partial class EdbEdits
             f[11].Number = s.DefaultMin ? 1 : 0;
             if (!s.DefaultMin) { SetDouble(f[5], s.Single); SetDouble(f[6], s.Multiple); }
         }
+        else f[11].Number = 0; // None and Stories have no minimums: E1 took 00-base's 1 to 0, X05 VD02's
         // The form's OK tidies what the other methods keep, as E1 shows after 00-base: a curve with no points is not
         // counted and has no DL/LL (00-base 1 curve [0, -, -, 1], E1 0 curves [0, -, -, 0]), and the stories block is
         // there with no rows (0 / 0) where the model had none.
