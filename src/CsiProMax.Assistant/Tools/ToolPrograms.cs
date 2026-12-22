@@ -232,6 +232,17 @@ public static class ToolPrograms
         // SAP2000 26.3 has no deck sections, named spring properties, auto hinges by line, named grid systems, vertical or
         // moved mass, or stories (its base is a Z level).
         new("add_template", "kind", "steel_deck", [Etabs, Safe]),
+        new("add_template", "sap", null, [Sap]),
+        new("add_template", "kind", "sap_beam", [Sap]),
+        new("add_template", "kind", "sap_2d_trusses", [Sap]),
+        new("add_template", "kind", "sap_3d_trusses", [Sap]),
+        new("add_template", "kind", "sap_2d_frames", [Sap]),
+        new("add_template", "kind", "sap_3d_frames", [Sap]),
+        new("add_template", "kind", "sap_wall", [Sap]),
+        new("add_template", "kind", "sap_flat_slab", [Sap]),
+        new("add_template", "kind", "sap_shells", [Sap]),
+        new("add_template", "kind", "sap_staircases", [Sap]),
+        new("add_template", "kind", "sap_storage", [Sap]),
         new("new_model", "template", "steel_deck", [Etabs, Safe]),
         new("assign_frame_data", "spring", null, [Etabs, Safe]),
         new("assign_frame_data", "hinge_lines", null, [Etabs]),

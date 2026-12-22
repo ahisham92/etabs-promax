@@ -79,8 +79,8 @@ public static class EditTools
             """{"type":"object","properties":{"frames":{"type":"object","additionalProperties":{"type":"string"}},"areas":{"type":"object","additionalProperties":{"type":"string"}}}}""",
             Ask.Changes, RelabelObjects, a => a.TryGetProperty("frames", out _) || a.TryGetProperty("areas", out _) ? "Change Labels" : "Auto Relabel All"),
         new("add_template",
-            "Edit > Add to Model from Template: adds a 2D Frame (type portal, concentric or eccentric), 2D Truss (sloped, vertical or pratt), 2D Wall (with 'opening' {l,h,b,d} or without) laid along a line from x, y at 'angle' degrees about Z, or a 3D structure (steel_deck, staggered_truss, flat_slab, flat_slab_perimeter_beams, waffle_slab, two_way_or_ribbed_slab) over the model's grid lines, on the stories from 'bottom_story' up to 'top_story' ('story' for a truss). Sections are the model's own: 2D columns/beams/braces, chords/diagonals/verticals or section; 3D 'use' maps column, beam, slab, drop (steel deck: lat_col, lat_bm, grav_col, grav_bm, sec_bm, deck; staggered truss t1..t12) to sections, with the rest in 'quick' as new_model takes it. Lengths in model units.",
-            """{"type":"object","required":["kind"],"properties":{"kind":{"type":"string","enum":["2d_frame","2d_truss","2d_wall","steel_deck","staggered_truss","flat_slab","flat_slab_perimeter_beams","waffle_slab","two_way_or_ribbed_slab"]},"type":{"type":"string"},"top_story":{"type":"string"},"bottom_story":{"type":"string"},"story":{"type":"string"},"bays":{"type":"integer"},"bay_width":{"type":"number"},"gap_width":{"type":"number"},"divisions":{"type":"integer"},"length":{"type":"number"},"height":{"type":"number"},"columns":{"type":"string"},"beams":{"type":"string"},"braces":{"type":"string"},"chords":{"type":"string"},"diagonals":{"type":"string"},"verticals":{"type":"string"},"section":{"type":"string"},"opening":{"type":"object"},"restraints":{"type":"string","enum":["none","pinned","fixed"]},"x":{"type":"number"},"y":{"type":"number"},"angle":{"type":"number"},"use":{"type":"object"},"quick":{"type":"object"}}}""",
+            "Edit > Add to Model from Template: adds a 2D Frame (type portal, concentric or eccentric), 2D Truss (sloped, vertical or pratt), 2D Wall (with 'opening' {l,h,b,d} or without) laid along a line from x, y at 'angle' degrees about Z, or a 3D structure (steel_deck, staggered_truss, flat_slab, flat_slab_perimeter_beams, waffle_slab, two_way_or_ribbed_slab) over the model's grid lines, on the stories from 'bottom_story' up to 'top_story' ('story' for a truss). Sections are the model's own: 2D columns/beams/braces, chords/diagonals/verticals or section; 3D 'use' maps column, beam, slab, drop (steel deck: lat_col, lat_bm, grav_col, grav_bm, sec_bm, deck; staggered truss t1..t12) to sections, with the rest in 'quick' as new_model takes it. Lengths in model units. On a SAP2000 model, kind sap_... is one of SAP2000's own templates with 'sap' as new_model takes it (type, values, rows, restraints, gridlines, origin), its sections the model's own.",
+            """{"type":"object","required":["kind"],"properties":{"kind":{"type":"string","enum":["2d_frame","2d_truss","2d_wall","steel_deck","staggered_truss","flat_slab","flat_slab_perimeter_beams","waffle_slab","two_way_or_ribbed_slab","sap_beam","sap_2d_trusses","sap_3d_trusses","sap_2d_frames","sap_3d_frames","sap_wall","sap_flat_slab","sap_shells","sap_staircases","sap_storage"]},"sap":{"type":"object"},"type":{"type":"string"},"top_story":{"type":"string"},"bottom_story":{"type":"string"},"story":{"type":"string"},"bays":{"type":"integer"},"bay_width":{"type":"number"},"gap_width":{"type":"number"},"divisions":{"type":"integer"},"length":{"type":"number"},"height":{"type":"number"},"columns":{"type":"string"},"beams":{"type":"string"},"braces":{"type":"string"},"chords":{"type":"string"},"diagonals":{"type":"string"},"verticals":{"type":"string"},"section":{"type":"string"},"opening":{"type":"object"},"restraints":{"type":"string","enum":["none","pinned","fixed"]},"x":{"type":"number"},"y":{"type":"number"},"angle":{"type":"number"},"use":{"type":"object"},"quick":{"type":"object"}}}""",
             Ask.Changes, AddTemplate, a => $"Add a {a.Text("kind")} from a template"),
         new("merge_joints",
             "Edit > Merge Joints: the joints named that lie within 'tolerance' of each other in plan become one; frames, slabs, walls, joint assignments and loads follow it, and a frame left with both ends at one joint is taken off.",
@@ -449,6 +449,18 @@ public static class EditTools
     {
         var link = Offline(e);
         var kind = a.Need("kind").ToLowerInvariant();
+        // SAP2000's own templates, on a SAP2000 model (its New Model forms, pictured 2026-12-22).
+        if (SapTemplates.Kinds.Contains(kind))
+        {
+            if (link.Model.Target != "sap2000") throw new ToolInputException($"The {kind} template is SAP2000's: the model is for {link.Model.Target}.");
+            var form = ModelerTools.SapForm(a, link.Model.Title, kind);
+            return Core(() => link.Edit(m =>
+            {
+                var made = SapTemplates.AddTo(m, form);
+                SapFoundations.Take(m, made.Model);
+                return (JsonNode)new JsonObject { ["joints"] = made.Joints, ["frames"] = made.Frames, ["areas"] = made.Areas, ["coordinate_system"] = made.System };
+            }));
+        }
         return Core(() => link.Edit(m =>
         {
             List<string> Range()
