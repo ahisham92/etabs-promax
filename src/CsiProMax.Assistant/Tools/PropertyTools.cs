@@ -264,7 +264,7 @@ public static class PropertyTools
             """{"type":"object","required":["kind","points"],"properties":{"kind":{"type":"string","enum":["isolated","strip"]},"property":{"type":"string","description":"A foundation property (sap_foundation_properties) whose values are used; values given here win."},"points":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"material":{"type":"string"},"lx":{"type":"number"},"ly":{"type":"number"},"l1":{"type":"number"},"l2":{"type":"number"},"thickness":{"type":"number"},"mesh_size":{"type":"number"},"ks":{"type":"number"},"rotation":{"type":"number"}}}""",
             Ask.Changes, DrawSapFoundation, a => a.Text("kind") == "strip" ? "Draw a strip foundation" : $"Draw {a.Items("points").Count()} isolated footings"),
         new("sap_foundation_properties",
-            "SAP2000's Define > Foundation Properties: lists the foundation properties (Isolated Footing and Combined Footing types); 'set' adds or changes one ({name, type, material, lx, ly, l1, l2, t, mesh_size, soil_cover, layers: [[thickness, Ks, shear factor], ...]}, in m and kN; 'was' renames), 'delete' takes one off by name. SAP2000's .s2k holds no rows of them, so the Engine keeps them with its model.",
+            "SAP2000's Define > Foundation Properties: lists the foundation properties; 'set' adds or changes one ({name, type, material, soil_cover, layers: [[thickness, Ks, shear factor], ...]} and, by type, Isolated Footing: lx, ly, t, mesh_size; Combined Footing: ly, l1, l2, t, mesh_size; Pile Group: t, ox, oy, mesh_size, pile_material, nx, ny, d, h, sx, sy, ax, ay (degrees), end_spring; Pile Pier: d, h, end_spring; Pile Shaft: d, hollow ('True'/'False'), wall_t, h, db, hb, end_spring; in m and kN; end_spring is six words for Ux;Uy;Uz;Rx;Ry;Rz, each Fixed, Free or a stiffness; 'was' renames), 'delete' takes one off by name. SAP2000's .s2k holds no rows of them, so the Engine keeps them with its model.",
             """{"type":"object","properties":{"set":{"type":"object"},"was":{"type":"string"},"delete":{"type":"string"}}}""",
             Ask.Changes, SapFoundationProperties, a => a.TryGetProperty("delete", out _) ? $"Delete foundation property {a.Text("delete")}" : a.TryGetProperty("set", out _) ? "Set a foundation property" : "List the foundation properties"),
         new("extrude_along_path",
@@ -804,21 +804,32 @@ public static class PropertyTools
             if (del.Length > 0) { if (rows.RemoveAll(r => r.GetValueOrDefault("Name") == del) == 0) throw new ToolInputException($"There is no foundation property '{del}'."); return List(m); }
             if (set.ValueKind != JsonValueKind.Object) throw new ToolInputException("set is the property's values: {name, type, ...}.");
             var type = set.Text("type", "Isolated Footing");
-            if (type is not ("Isolated Footing" or "Combined Footing")) throw new ToolInputException("The Engine draws Isolated Footing and Combined Footing properties (SAP2000's shallow footings); pile groups, piers and shafts are not in it.");
+            if (!SapFoundations.PropertyTypes.Contains(type)) throw new ToolInputException($"The foundation types are {string.Join(", ", SapFoundations.PropertyTypes)}.");
             var row = SapFoundations.Default(type);
             var name = set.Text("name", row["Name"]).Trim();
             if (name.Length == 0) throw new ToolInputException("Give the property a name.");
             row["Name"] = name;
             static string N(double v) => v.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
-            foreach (var (key, field) in new[] { ("lx", "Lx"), ("ly", "Ly"), ("l1", "L1"), ("l2", "L2"), ("t", "T"), ("mesh_size", "MeshSize"), ("soil_cover", "SoilCover") })
+            foreach (var (key, field) in new[] { ("lx", "Lx"), ("ly", "Ly"), ("l1", "L1"), ("l2", "L2"), ("t", "T"), ("mesh_size", "MeshSize"), ("soil_cover", "SoilCover"),
+                ("ox", "Ox"), ("oy", "Oy"), ("nx", "Nx"), ("ny", "Ny"), ("d", "D"), ("h", "H"), ("sx", "Sx"), ("sy", "Sy"), ("ax", "Ax"), ("ay", "Ay"), ("wall_t", "WallT"), ("db", "Db"), ("hb", "Hb") })
                 if (set.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.Number)
                 {
                     if (!row.ContainsKey(field)) continue;
                     var x = v.GetDouble();
-                    if (!(x > 0) && field is not ("L1" or "L2" or "SoilCover")) throw new ToolInputException($"{field} is more than 0.");
+                    if (!(x > 0) && field is not ("L1" or "L2" or "SoilCover" or "Ox" or "Oy" or "Ax" or "Ay" or "Hb")) throw new ToolInputException($"{field} is more than 0.");
+                    if (field is "Nx" or "Ny" && x != Math.Round(x)) throw new ToolInputException($"{field} is a whole number of piles.");
                     row[field] = N(x);
                 }
             if (set.Text("material").Length > 0) row["Material"] = set.Text("material");
+            if (set.Text("pile_material").Length > 0 && row.ContainsKey("PileMaterial")) row["PileMaterial"] = set.Text("pile_material");
+            if (set.Text("hollow").Length > 0 && row.ContainsKey("Hollow")) { row["Hollow"] = set.Text("hollow").Equals("False", StringComparison.OrdinalIgnoreCase) ? "False" : "True"; if (row["Hollow"] == "False") row.Remove("WallT"); }
+            if (set.Text("end_spring").Length > 0 && row.ContainsKey("EndSpring"))
+            {
+                var ends = set.Text("end_spring").Split(';');
+                if (ends.Length != 6 || ends.Any(x => x is not ("Fixed" or "Free") && !(double.TryParse(x, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var k) && k >= 0)))
+                    throw new ToolInputException("end_spring is six words for Ux;Uy;Uz;Rx;Ry;Rz, each Fixed, Free or a stiffness.");
+                row["EndSpring"] = string.Join(";", ends);
+            }
             if (set.TryGetProperty("layers", out var ls) && ls.ValueKind == JsonValueKind.Array)
             {
                 var layers = ls.EnumerateArray().Select(l => l.EnumerateArray().Select(x => x.GetDouble()).ToArray()).ToList();

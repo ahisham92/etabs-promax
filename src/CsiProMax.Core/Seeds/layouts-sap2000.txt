@@ -184,8 +184,8 @@ S_BridgeMiscParameters@4: x32 L(o):FoundationProperties x11 L(o):Lanes L(o):Vehi
 # added in 01_properties): its name, then SAP2000's foundation component's own record, whose values are kept as XML text
 # (FootingLx, FootingLy, FootingTh, Layers "Ks,thickness,shear factor|...") and whose material is named by its GUID.
 S_BridgeFoundationSpring@2: b s:Name i i L(i) L(d) d d o:Entity
-ExternalEntityManager.cEntityWrapper@1: s:Name s:Guid i i s:Type L(O):References b b s:Component s:Version i b L(b):Xml
-ExternalEntityManager.cReferencedItem@1: i s s:Guid
+ExternalEntityManager.cEntityWrapper@1: s:Name s:Guid i i s:Type L(O):References s:Component s:Version i b L(b):Xml
+ExternalEntityManager.cReferencedItem@1: i s s:Guid b b   # P2 (2026-12-14): the two bytes are the item's, there after each of two
 S_Lane@4: s:Name s i b b i:NumPoints L(o):Points i i:Color L(b) i i:LoadGroup i:NumFrames L(o):Frames d:DiscAlong d:DiscAcross b:DiscSpan b:DiscLane d:DiscSpanFac d:DiscLaneFac b:LeftEdge b:RightEdge x2 i i i i   # sap-kinds-am L01 (Lane Definition Data: BTN LANE on frame 97, offset 1, width 2.5) and L02 (frames 97, 98); W4 (2026-12-22): the load group by place from 1 (0 Default), and 1 for an exterior left edge; W12: the right edge the byte after
 S_LaneLayoutPoint@3: d:X d:Y d:Z d:Width d d d d L(b)   # the lane's centre line: each frame's I and J joint (L02: the shared joint 0.001 off on each side), its width
 S_Vehicle@5: s:Name s:Type x63 i:NumAxles L(o):Axles x73 b:StayInLane x5 s:Source x148   # P1: standard vehicle HL-93K, scale 1, in Tonf and m (four S_WD axles, then two S_CurveM and "Program Default", Source here, in what follows them; "User Defined" in S02 of 2026-12-22); P17a (2026-12-16): the vehicle SAP2000 26.3 kept for a Vehicles 1 row with Type blank has three axles, the same 67 bytes before them and 243 after
@@ -297,7 +297,7 @@ SECTIONCUTQUADARRAY@1: L(d):X L(d):Y L(d):Z   # P15f CPM-SC13: the four corners'
 # is chosen, so the sizes are the same for each code tried (ASCE 7-16 and 7-10 wind, ASCE 7-16 quake, other speeds,
 # exposures, angles and site values). The fields inside the blocks are not split yet.
 AutoWind@14: i s:Code x96 o:Exposure o:BridgeAngles
-AutoExposure@1: x693
+AutoExposure@1: i L(i):Diaphragms L(d) L(d):X L(d):Y L(d) L(d) L(d) L(d) L(d) L(d):TribHeight x679   # P1 (2026-12-12): one item a rigid diaphragm (its constraint's place); the ten lists are empty in a model without one (P12, D05)
 S_WindBridgeAngles@2: x121
 # The code records are shared with response spectrum functions (FUNCSHUNARRAY); each is given the smaller of the two
 # sizes seen and the parent keeps the rest as a raw block after it.

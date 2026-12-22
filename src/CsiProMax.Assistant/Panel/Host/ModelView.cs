@@ -227,6 +227,8 @@ internal static class ModelView
                 return (Encoding.UTF8.GetBytes(Pack.LiveViewerHtml(Content(link), revision, chat: AiMode.On)), "text/html; charset=utf-8");
             case "pending-open":
                 return (Encoding.UTF8.GetBytes((PendingOpens.TryDequeue(out var file) ? new JsonObject { ["path"] = file } : new JsonObject()).ToJsonString()), "application/json");
+            case "pc-info":
+                return (Encoding.UTF8.GetBytes(Assistant.PcInfo.Json(Csi.Name).ToJsonString()), "application/json");
             case "app-menu":
                 return (Encoding.UTF8.GetBytes(MainWindow.AppMenu().ToJsonString()), "application/json");
             case "model":

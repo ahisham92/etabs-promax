@@ -2762,7 +2762,7 @@ public static partial class SdbSave
             }
             // A new frequency dependent link with the window's defaults (its "01 - General" row only: colour, GUID, notes),
             // or the deletion of one, is written (P1 CPM-FD1, pc-captures/tonight 2026-12-14), and so are frequency points of
-            // U1 ("02 - Details", S14c FD1, 2026-12-22). Points of another direction have no save yet and stay refused by name.
+            // U1 to R3 ("02 - Details", S14c FD1 and V4's three, 2026-12-22). Points between two directions have no save and stay refused by name.
             if (what.StartsWith("frequency dependent link property ", StringComparison.Ordinal))
             {
                 var fd = what["frequency dependent link property ".Length..].Split(" (")[0];
@@ -2772,16 +2772,16 @@ public static partial class SdbSave
                 var (had, has) = (Of(was), Of(now));
                 var general = has.Where(x => x.Table.Equals("LINK FREQUENCY DEPENDENT PROPERTIES 01 - GENERAL", StringComparison.OrdinalIgnoreCase)).Select(x => x.Row).ToList();
                 var details = has.Where(x => x.Table.Equals("LINK FREQUENCY DEPENDENT PROPERTIES 02 - DETAILS", StringComparison.OrdinalIgnoreCase)).Select(x => x.Row).ToList();
+                static string Of2(Dictionary<string, string> d, string what) => (S(d, "DOF").StartsWith("R", StringComparison.OrdinalIgnoreCase) ? "Rot" : "Trans") + what;
                 bool Nought(string v) => v.Length == 0 || Value(v) == "0";
                 if (general.Count == 1 && general.Count + details.Count == has.Count && S(general[0], "Color").Length > 0
                     && general[0].All(kv => kv.Value.Length == 0 || kv.Key is "Link" or "Color" or "GUID" or "Notes")
-                    // Points of U1 only, as S14c saved them; another direction has no save yet.
-                    && details.All(d => S(d, "DOF").Equals("U1", StringComparison.OrdinalIgnoreCase) && S(d, "Frequency").Length > 0
-                        && d.All(kv => kv.Key is "Link" or "DOF" or "Frequency" or "TransK" or "TransC" || Nought(kv.Value))))
+                    && details.All(d => SdbEdits.FdDofs.Contains(S(d, "DOF").ToUpperInvariant()) && S(d, "Frequency").Length > 0
+                        && d.All(kv => kv.Key is "Link" or "DOF" or "Frequency" || kv.Key == Of2(d, "K") || kv.Key == Of2(d, "C") || Nought(kv.Value))))
                 {
                     var r = general[0];
                     double Of1(Dictionary<string, string> d, string k) => S(d, k).Length == 0 ? 0 : D(d, k);
-                    var points = details.Select(d => new SdbEdits.FdPoint(D(d, "Frequency"), Of1(d, "TransK"), Of1(d, "TransC"))).ToList();
+                    var points = details.Select(d => new SdbEdits.FdPoint(D(d, "Frequency"), Of1(d, Of2(d, "K")), Of1(d, Of2(d, "C")), S(d, "DOF").ToUpperInvariant())).ToList();
                     if (had.Count == 0) Do($"add frequency dependent link property {fd}", e => e.AddFdLink(fd, Color(S(r, "Color")), S(r, "GUID"), S(r, "Notes"), points));
                     else Do($"frequency dependent link property {fd}'s values", e => e.SetFdLink(fd, Color(S(r, "Color")), S(r, "GUID"), S(r, "Notes"), points));
                     continue;
@@ -2995,11 +2995,11 @@ public static partial class SdbSave
     public static (string Table, (string Key, string Value)[][] Rows)[] HingeM3Rows(SdbEdits.HingeM3 h)
     {
         static string N(double v) => E2k.E2kText.Number(v + 0.0);
-        List<(string, string)> general = [("DOFType", "Moment M3"), ("Symmetric", h.Symmetric ? "Yes" : "No"), ("BeyondE", "To Zero"), ("FDType", "Moment-Rot"),
+        List<(string, string)> general = [("DOFType", "Moment M3"), ("Symmetric", h.Symmetric ? "Yes" : "No"), ("BeyondE", h.Extrapolated ? "Extrapolated" : "To Zero"), ("FDType", h.Curvature ? "Moment-Curve" : "Moment-Rot"),
             ("UseYldForce", h.YieldForce ? "Yes" : "No"), ("UseYldDispl", h.YieldDispl ? "Yes" : "No")];
         if (!h.YieldForce) { general.Add(("MRPosMoSF", N(h.ForceSF))); general.Add(("MRNegMoSF", N(h.ForceSF))); }
         if (!h.YieldDispl) { general.Add(("MRPosRoSF", N(h.DisplSF))); general.Add(("MRNegRoSF", N(h.DisplSF))); }
-        general.AddRange([("LengthType", h.Relative ? "Relative" : "Absolute"), (h.Relative ? "SSRelLen" : "SSAbsLen", N(h.Length)), ("HysType", "Isotropic")]);
+        general.AddRange([("LengthType", h.Relative ? "Relative" : "Absolute"), (h.Relative ? "SSRelLen" : "SSAbsLen", N(h.Length)), ("HysType", h.Kinematic ? "Kinematic" : "Isotropic")]);
         return [
             ("HINGES DEF 01 - OVERVIEW", [[("AssignHinge", "No"), ("DOFType", "Moment M3"), ("Behavior", "Deformation Controlled")]]),
             ("HINGES DEF 02 - NONINTERACTING - DEFORM CONTROL - GENERAL", [[.. general]]),
@@ -3080,14 +3080,16 @@ public static partial class SdbSave
                 {
                     var r = rows[0];
                     if (rows.Count != 1 || !Only(r, "Symmetric", "BeyondE", "FDType", "UseYldForce", "UseYldDispl", "MRPosMoSF", "MRNegMoSF", "MRPosRoSF", "MRNegRoSF", "LengthType", "SSAbsLen", "SSRelLen", "HysType")
-                        || !Word(r, "BeyondE", "To Zero") || !Word(r, "FDType", "Moment-Rot") || !Word(r, "HysType", "Isotropic") || S(r, "LengthType") is not ("" or "Absolute" or "Relative")) return null;
+                        || !Word(r, "BeyondE", "To Zero") && !Word(r, "BeyondE", "Extrapolated") || !Word(r, "FDType", "Moment-Rot") && !Word(r, "FDType", "Moment-Curve")
+                        || !Word(r, "HysType", "Isotropic") && !Word(r, "HysType", "Kinematic") || S(r, "LengthType") is not ("" or "Absolute" or "Relative")) return null;
                     double mp = 1, mn = 1, rp = 1, rn = 1;
                     var relative = S(r, "LengthType") == "Relative";
                     var length = relative ? 0.1 : 1.0;
                     if (!Num(r, "MRPosMoSF", ref mp) || !Num(r, "MRNegMoSF", ref mn) || !Num(r, "MRPosRoSF", ref rp) || !Num(r, "MRNegRoSF", ref rn) || !Num(r, relative ? "SSRelLen" : "SSAbsLen", ref length)) return null;
                     var (yf, yd) = (Flag(r, "UseYldForce", true), Flag(r, "UseYldDispl", true));
-                    if (!yf && mp != mn || !yd && rp != rn) return null;
-                    h = h with { Symmetric = Flag(r, "Symmetric", true), YieldForce = yf, YieldDispl = yd, ForceSF = yf ? 1 : mp, DisplSF = yd ? 1 : rp, Relative = relative, Length = length };
+                    if (!yf && mp != mn || !yd && rp != rn || !yd && S(r, "FDType") == "Moment-Curve") return null;
+                    h = h with { Symmetric = Flag(r, "Symmetric", true), YieldForce = yf, YieldDispl = yd, ForceSF = yf ? 1 : mp, DisplSF = yd ? 1 : rp, Relative = relative, Length = length,
+                        Extrapolated = S(r, "BeyondE") == "Extrapolated", Kinematic = S(r, "HysType") == "Kinematic", Curvature = S(r, "FDType") == "Moment-Curve" };
                     break;
                 }
                 case "HINGES DEF 03":

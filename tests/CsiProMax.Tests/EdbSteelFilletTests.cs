@@ -28,7 +28,7 @@ static class EdbSteelFilletTests
                 }
                 Check(off.Count == 0, string.Join(" | ", off.Take(12)));
             });
-        yield return ("edb steel fillet: the outline with no fillet gives the plain I's properties, and a fillet radius is refused by name", () =>
+        yield return ("edb steel fillet: the outline with no fillet gives the plain I's properties, and a radius ETABS was not seen to make is refused by name", () =>
         {
             double d = 0.5, b = 0.2, tf = 0.016, tw = 0.01, hw = d - 2 * tf;
             var v = EdbEdits.FilletValues(d, b, tf, tw, 0).ToDictionary(x => x.Field, x => x.Value);
@@ -40,8 +40,12 @@ static class EdbSteelFilletTests
             foreach (var (k, w) in want) Check(Math.Abs(v[k] - w) <= 1e-12 * Math.Abs(w), $"{k}: {v[k]} / {w}");
             Check(EdbEdits.FilletRefusal.StartsWith("fillet radius:", StringComparison.Ordinal) && EdbEdits.FilletRefusal.Contains("J/As2/As3"), EdbEdits.FilletRefusal);
             var source = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Core/ProgramFiles/EdbSave.DefinitionNotes.cs"));
-            Check(source.Contains("refused.Add($\"frame section {name}: {EdbEdits.FilletRefusal}", StringComparison.Ordinal) && !source.Contains("e.SetSteelFillet(", StringComparison.Ordinal),
-                "the save plan does not refuse the fillet radius by name");
+            Check(source.Contains("refused.Add($\"frame section {name}: {EdbEdits.FilletRefusal}", StringComparison.Ordinal),
+                "the save plan does not refuse an unknown fillet radius by name");
+            // The rolled sizes ETABS 23.2 made with their radii (SWEEP16, 2026-12-22), in metres and in millimetres; no others.
+            foreach (var (h, w, f, t, r) in new[] { (300.0, 150.0, 10.7, 7.1, 15.0), (290.0, 300.0, 14.0, 8.5, 27.0), (300.0, 300.0, 19.0, 11.0, 27.0), (500.0, 200.0, 16.0, 10.0, 12.0) })
+                Check(EdbEdits.FilletKnown(0.001, h, w, f, t, r) && EdbEdits.FilletKnown(1, h / 1000, w / 1000, f / 1000, t / 1000, r / 1000), $"{h} x {w} with radius {r} is not known");
+            Check(!EdbEdits.FilletKnown(1, 0.5, 0.2, 0.016, 0.01, 0.0133) && !EdbEdits.FilletKnown(0.001, 300, 150, 10.7, 7.1, 15.0004) && !EdbEdits.FilletKnown(0.0254, 12, 6, 0.4, 0.3, 0.6), "a size ETABS was not seen to make is taken");
         });
     }
 }

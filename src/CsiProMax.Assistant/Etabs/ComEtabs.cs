@@ -631,6 +631,15 @@ public sealed class ComEtabs : ICsiLink, IDisposable
         // "Story Definitions" on in the 0.4.59 full test, although it reads it).
         n = keys.Length == names.Length ? keys.Length : Math.Min(n, Math.Min(keys.Length, names.Length));
         var list = Enumerable.Range(0, n).Select(i => new TableName(keys[i], names[i], i < empty.Length && empty[i], i < import.Length ? import[i] : -1)).ToList();
+        // SAP2000 24 called every table but the design preferences empty after rows went in through its tables, the load cases and patterns
+        // of the model it had just analysed among them, and the run brought no result back (Ehab's field test, issue #802, 2026-12-21: four
+        // Verification models). No analysed model is without a load case and a pattern: then the word "empty" is not taken for any table but
+        // a design one's (one for each code there is), and each table asked for says itself whether it has rows.
+        static bool Is(TableName t, string name) => name.Equals(t.Name, StringComparison.OrdinalIgnoreCase) || name.Equals(t.Key, StringComparison.OrdinalIgnoreCase);
+        if (list.Exists(t => t.Empty && Is(t, "Load Case Definitions")) && list.Exists(t => t.Empty && Is(t, "Load Pattern Definitions")))
+            list = list.Select(t => t.Empty && !DesignOnly(t.Name) ? t with { Empty = false } : t).ToList();
+        static bool DesignOnly(string name) => name.StartsWith("Preferences", StringComparison.OrdinalIgnoreCase) || name.StartsWith("Overwrites", StringComparison.OrdinalIgnoreCase)
+            || name.Contains("Design", StringComparison.OrdinalIgnoreCase);
         // ETABS 23's GetAllTables left out every "Story ..." table (Story Definitions, Story Drifts) that it reads and
         // GetAvailableTables lists (0.4.59 and 0.4.60 full tests): the tables with data are added from there.
         if (all == 0)

@@ -66,8 +66,16 @@ public static partial class EdbSave
                 edits.Add(fillet);
                 continue;
             }
-            // Refused by name (Ahmed 2026-12-14 22:48 UTC, every gap accepted as "not exact" must be identical): the
-            // outline properties are ETABS's to 1e-13 on U03, but its J and shear areas with a fillet are not known exactly.
+            var lengthM = ModelUnits.LengthM(target.Units.Length) ?? 1;
+            if (EdbEdits.FilletKnown(lengthM, d, b, tf, tw, r))
+            {
+                var step = $"frame section {name}: fillet radius {N(r)}";
+                plan.Add((step, e => e.SetSteelFillet(name, d, b, tf, tw, r, lengthM)));
+                edits.Add(step);
+                continue;
+            }
+            // Refused by name (Ahmed 2026-12-14 22:48 UTC, every gap accepted as "not exact" must be identical): ETABS's J
+            // and shear areas with a fillet have no known rule, only its own values for the sizes it was seen to make.
             refused.Add($"frame section {name}: {EdbEdits.FilletRefusal} (radius {N(r)})");
         }
         foreach (var ((kind, name), text) in notes.OrderBy(x => x.Key.Kind, StringComparer.Ordinal).ThenBy(x => x.Key.Name, StringComparer.Ordinal))

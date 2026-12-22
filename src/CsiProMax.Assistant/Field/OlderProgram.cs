@@ -68,6 +68,8 @@ public static class OlderProgram
         ("Independent", "Independent of P and V"),          // Hinge Definitions - Parametric, DefOption
         // ETABS 20.0.0's own tables in the 0.4.114 rerun (Ehab's PC, 2026-12-13, docs/test-reports/0.4.114/RERUN-2026-12-13.md):
         ("Independent", "Independent of P"),                // Hinge Definitions - Parametric - Steel PM2M3, DefOption
+        ("Z Projected", "Z Proj"),                          // SAP2000 24.0.0's Area Loads - Uniform, Dir (issue #802, 2026-12-21)
+        ("+X", "X"), ("+Y", "Y"),                           // SAP2000 24.0.0's Frame Local Axes Assignments 2 - Advanced, CoordDir1 and CoordDir2 (the same)
         ("Create All Sets", "Create All"),                  // Load Pattern Definitions - Auto Wind - ASCE 7-16, ASCECase
         // ETABS 20.0.0 shows a fiber's default stress-strain curve blank in Hinge Definitions - Fiber PM3 / PM2M3, and SSC1
         // in the same table read for editing (0.4.114 rerun on Ehab's PC, 2026-12-13, edits 80 and 81).

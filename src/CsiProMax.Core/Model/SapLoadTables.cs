@@ -283,7 +283,9 @@ public static class SapLoadTables
             if (parsed.Count != 1) continue;
             var (name, made) = parsed.First();
             var full = Full(name);
-            if (full is null || !live.Remove(full, out var kept)) continue;
+            if (full is null) continue;
+            var other = OtherDamping(live, full);
+            if (!live.Remove(full, out var kept)) { if (other.Count == 0) continue; kept = []; }
             var owned = ModelOwned.GetValueOrDefault(full) ?? [Fields[full][0]];
             var key = Fields[full][0];
             var out_ = new List<Dictionary<string, string>>();
@@ -307,6 +309,7 @@ public static class SapLoadTables
                             && merged.TryGetValue(f, out var now) && S2kReader.PatternType(v) != S2kReader.PatternType(now)) continue;
                         merged[f] = v;
                     }
+                if (other.Contains(k)) { merged.Remove("ConstDamp"); merged.Remove("DampingType"); }
                 out_.Add(merged);
             }
             // Rows of what the model does not hold (a case of a type it has no place for) go in after the model's.
@@ -317,6 +320,13 @@ public static class SapLoadTables
         foreach (var (full, rows) in live.OrderBy(x => x.Key, StringComparer.Ordinal))
             tables.Add(Table(full.ToUpperInvariant(), full, rows));
     }
+
+    /// <summary>The cases of a modal history or response spectrum general table whose damping is interpolated or proportional: SAP2000's
+    /// own export says no constant one for them (W2 CPM-LMH, W3 RS-SRSS and RS-ABS, 2026-12-22).</summary>
+    private static HashSet<string> OtherDamping(Dictionary<string, List<Dictionary<string, string>>> live, string full) =>
+        full is not ("Case - Modal History 1 - General" or "Case - Response Spectrum 1 - General") ? []
+        : live.Where(t => t.Key.StartsWith(full[..^"1 - General".Length], StringComparison.OrdinalIgnoreCase) && (t.Key.EndsWith("Interpolated Damping", StringComparison.OrdinalIgnoreCase) || t.Key.EndsWith("Proportional Damping", StringComparison.OrdinalIgnoreCase)))
+            .SelectMany(t => t.Value).Select(r => r.GetValueOrDefault("Case") ?? "").ToHashSet(StringComparer.Ordinal);
 
     private static string Table(string name, string full, List<Dictionary<string, string>> rows)
     {
