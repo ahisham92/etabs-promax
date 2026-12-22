@@ -10,11 +10,11 @@ namespace CsiProMax.ProgramFiles;
 /// shows them:
 /// - area, centroidal inertias, product of inertia (ETABS's sign), principal inertias and angle, section moduli to each
 ///   face, plastic moduli and radii in closed form, equal to V01 to the last digits;
-/// - fields 27 and 28 the centroid's offset from the box centre, fields 29 and 30 the plastic (equal-area) axis's offset
-///   (V01 0.0404999476, ETABS finds it by iteration; the closed form gives 0.0405);
+/// - fields 27 and 28 the centroid's offset from the box centre, fields 29 and 30 the plastic axis's offset, which ETABS
+///   finds by a search (PlasticAxis; V01 0.0404999476 where the exact axis is 0.0405);
 /// - the torsion constant by ETABS's own mesh (MeshTorsion, as for the steel I): 6.2159600645e-8, V01 6.2159600645e-8;
-/// - the shear areas by ETABS's strips (StripShearArea, as for the steel I): As2 equal to ETABS on most of SWEEP2's
-///   angles (AN01-AN20, 2026-12-15) but 9e-6 off on AN01 and 6e-3 off on V06's CPM-ANG5, As3 within 6e-5 only;
+/// - the shear areas by ETABS's slices and triangles (OutlineShearArea), equal to ETABS on SWEEP2's angles of 30 mm and
+///   up and on SWEEP5 to SWEEP9's (2026-12-22);
 /// - the warping constant (field 68) tmin^3/36 ((d - tf/2)^3 + (b - tw/2)^3), with the thinner leg's thickness for both
 ///   legs as ETABS does, exact to V01 and V04-V06;
 /// - fields 31 and 32 the shear centre as ETABS works it out (AngleShearCentre): each leg a rectangle to the other leg's
@@ -23,17 +23,25 @@ namespace CsiProMax.ProgramFiles;
 /// Unequal legs and thicknesses (every-button test 2026-12-06, request V2, README-21-V2.txt): field 12 is the vertical
 /// leg d, 13 the horizontal leg b, 14 and 18 tf (the horizontal leg's thickness), 15 and 16 tw (the vertical leg's).
 /// Like AddSteelSection, the outline and bars are left for ETABS to draw again.
-/// Refused by name in the save plan since Ahmed 2026-12-14 22:48 UTC (every gap accepted earlier as "not exact" must be
-/// identical): the shear areas are not yet ETABS's own, so EdbSave does not call AddSteelAngle (AngleRefusal);
-/// an angle ETABS wrote itself is read and kept unchanged.
+/// Written again since Ahmed 2026-12-22 ("it should be matched"); refused by name from 2026-12-14 until then. Sizes
+/// outside what ETABS was seen to follow stay refused by name (AngleUnknown); an angle ETABS wrote is kept unchanged.
 /// </summary>
 public sealed partial class EdbEdits
 {
-    /// <summary>Why the Engine does not write a new steel angle: the refusal's own words (EdbSave.cs, the tests).</summary>
-    public const string AngleRefusal = "ETABS's shear areas for an angle are not known exactly"; // ETABS itself
+    /// <summary>Why a steel angle of these sizes is not written, or null: two thicknesses (ETABS's torsion constant was 1.6%
+    /// off the mesh's on one of them, 100 x 100 x 10 x 3.25), smaller or thinner than anything ETABS was seen to follow the
+    /// rules on, or a corner that stands on a slice line only by rounding.</summary>
+    public static string? AngleUnknown(double d, double b, double tf, double tw, double lengthM) =>
+        !ByRule(lengthM) ? NotMadeInEtabs(lengthM, "L", d, b, tf, tw)
+        : Math.Abs(tf - tw) > 1e-9 * tf ? $"{SteelSizeRefusal} an angle with two thicknesses"
+        : Math.Min(d, b) * lengthM < 0.0299 ? $"{SteelSizeRefusal} an angle under 30 mm"
+        : tf < 0.0099 * Math.Max(d, b) ? $"{SteelSizeRefusal} an angle thinner than 1/100 of its leg"
+        : Math.Abs(1 - tf / d - tw / b) < 0.025 ? $"{SteelSizeRefusal} an angle whose inner corner is in line with its ends"
+        : OutlineRounding(AngleOutline(d, b, tf, tw)) ? $"{SteelSizeRefusal} a corner on one of its slice lines ({N(d)} x {N(b)} x {N(tf)})"
+        : null;
 
     /// <summary>Adds a steel angle with a vertical leg d of thickness tw and a horizontal leg b of thickness tf, in a steel material.</summary>
-    public void AddSteelAngle(string name, string like, string material, double d, double b, double tf, double tw)
+    public void AddSteelAngle(string name, string like, string material, double d, double b, double tf, double tw, double lengthM)
     {
         var sections = Model.Section(PropertiesSection).Field("FrameSections")?.Items ?? throw NoTemplate("the frame section list");
         if (sections.Any(s => s.Field("Name")?.Text == name)) throw Refused($"a second frame section named {name}");
@@ -44,6 +52,7 @@ public sealed partial class EdbEdits
         if (mi < 0) throw new InvalidDataException($"The model has no material {material}.");
         if (materials[mi].Field("Type")!.Number != SteelType) throw Refused($"a steel angle in {material}, which is not a steel");
         if (d <= 0 || b <= 0 || tf <= 0 || tw <= 0 || tf >= d || tw >= b) throw Refused($"a steel angle of sizes {N(d)} {N(b)} {N(tf)} {N(tw)}");
+        if (AngleUnknown(d, b, tf, tw, lengthM) is { } unknown) throw Refused($"frame section {name}: {unknown}");
         var section = Fresh(sibling);
         var s = section.Items!;
         SetText(s[0], name);
@@ -51,7 +60,7 @@ public sealed partial class EdbEdits
         s[8].Number = 4;
         for (var k = 12; k <= 32; k++) if (s[k].Kind == Kind.Double) SetDouble(s[k], 0);
         // V01, V04-V06: 12 the vertical leg d, 13 the horizontal leg b, 14 and 18 tf, 15 and 16 tw, 17 0, 19 0.02.
-        foreach (var (k, v) in new[] { (12, d), (13, b), (14, tf), (15, tw), (16, tw), (17, 0.0), (18, tf), (19, 0.02) }) SetDouble(s[k], v);
+        foreach (var (k, v) in new[] { (12, d), (13, b), (14, tf), (15, tw), (16, tw), (17, 0.0), (18, tf), (19, 0.02 / lengthM) }) SetDouble(s[k], v);
         // The heel at the origin: the horizontal leg b x tf along x, the vertical leg tw x (d - tf) above it along y.
         var (bottom, upright) = (b * tf, tw * (d - tf));
         var area = bottom + upright;
@@ -60,14 +69,15 @@ public sealed partial class EdbEdits
         var i33 = b * tf * tf * tf / 12 + bottom * Sq(tf / 2 - cy) + tw * Math.Pow(d - tf, 3) / 12 + upright * Sq(tf + (d - tf) / 2 - cy);
         var i22 = tf * b * b * b / 12 + bottom * Sq(b / 2 - cx) + (d - tf) * tw * tw * tw / 12 + upright * Sq(tw / 2 - cx);
         var i23 = -(bottom * (b / 2 - cx) * (tf / 2 - cy) + upright * (tw / 2 - cx) * (tf + (d - tf) / 2 - cy));   // ETABS's sign (V01-V06 +)
-        // The equal-area (plastic) axes from the heel.
-        var py = bottom >= area / 2 ? area / 2 / b : tf + (area / 2 - bottom) / tw;
-        var px = d * tw >= area / 2 ? area / 2 / d : tw + (area / 2 - d * tw) / tf;
+        // The plastic axes from the heel, as ETABS's search leaves them.
+        var py = PlasticAxis(y => y <= tf ? b * y : bottom + tw * (y - tf), area, d, cy);
+        var px = PlasticAxis(x => x <= tw ? d * x : d * tw + tf * (x - tw), area, b, cx);
         var z33 = PlasticBands([(0, tf, b), (tf, d, tw)], py);
         var z22 = PlasticBands([(0, tw, d), (tw, b, tf)], px);
         var j = MeshTorsion([0, tw, b], [0, tf, d], (x, y) => x <= tw || y <= tf, area);
-        var as2 = StripShearArea(i33, [(0, tf, b), (tf, d, tw)]);   // not ETABS's on every angle (AN01, V06)
-        var as3 = StripShearArea(i22, [(0, tw, d), (tw, b, tf)]);   // within 6e-5 of ETABS only
+        var outline = AngleOutline(d, b, tf, tw);
+        var as2 = OutlineShearArea(outline, false, i33);
+        var as3 = OutlineShearArea(outline, true, i22);
         var (f31, f32) = AngleShearCentre(d, b, tf, tw);
         var (mean, half) = ((i33 + i22) / 2, Math.Sqrt(Sq((i33 - i22) / 2) + i23 * i23));
         // V01 -45, V04 -66.019 (d 0.15, b 0.1), V06 ANG5 with b > d: the major axis's angle less 90 degrees.
@@ -83,6 +93,7 @@ public sealed partial class EdbEdits
             (68, Math.Pow(Math.Min(tf, tw), 3) / 36 * (Math.Pow(d - tf / 2, 3) + Math.Pow(b - tw / 2, 3))),
         };
         foreach (var (index, value) in values) if (s[index].Kind == Kind.Double) SetDouble(s[index], value);
+        if (lengthM == 1) foreach (var (index, value) in MetreSize("L", d, b, tf, tw) ?? []) SetDouble(s[index], value);
         if (section.Field("Polygons") is { } polygons) polygons.Items = null;
         if (section.Field("Rebars") is { } rebars) { rebars.Items = null; s[90].Number = 0; }
         section.Field("Color")!.Number = NewColour;
