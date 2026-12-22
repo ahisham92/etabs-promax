@@ -165,3 +165,8 @@ safe20-RC-PN-asis.FDB with the one change, no analysis, then File > Save As. Rea
 - punch-edge.FDB:           joint 1 (Select > Select > Labels > Joint Labels), Design > Concrete Slab/Beam Design >
                             View/Revise Slab Punching Check Overwrites, Location Type Edge 1 (the list: Auto, Interior,
                             Edge 1-4, Corner 1-4), the rest default. OK.
+- punch-corner.FDB:         joint 1, the same form, Location Type Corner 1, the rest default. OK.
+                            Read back: LocationType=Corner 1.
+- punch-check-no.FDB:       joint 1, the same form, Check Punching Shear No, the rest default. OK.
+                            Read back: the Punching Shear - General table has 31 rows instead of 32, joint 1's row is gone.
+- punch-check-yes:          not in SAFE 20.1. The Check Punching Shear list has only Program Determined and No.
