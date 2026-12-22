@@ -380,10 +380,16 @@ public sealed partial class SdbEdits
 
     /// <summary>The restraints SAP2000's saves showed with the code it keeps beside them: all six fixed (32) and the three
     /// translations pinned (33) (sap-writer x001, x003); a roller, U3 alone, 35, and U1 with U3 or U2 with U3, 31 (SAP2000 26.3's
-    /// own underground section templates with holes and trucks: 96 rollers and 12 of the two others in three saves).</summary>
-    static long? RestraintCode(bool[] r) => string.Concat(r.Select(x => x ? '1' : '0')) switch
+    /// own underground section templates with holes and trucks: 96 rollers and 12 of the two others in three saves). The other
+    /// mixes are its saves X1a to X1a6 of P1 (2026-12-22), and the code goes by the translations: all three with every rotation
+    /// 32, all three otherwise 33 (111101, 111001), U3 alone 35 with rotations too (001110), one or two that hold U1 or U2 31
+    /// (100000, 010000, 110000). Rotations with no translation were not in a save.</summary>
+    static long? RestraintCode(bool[] r) => (r[0], r[1], r[2]) switch
     {
-        "111111" => 32, "111000" => 33, "001000" => 35, "101000" or "011000" => 31, _ => null,
+        (true, true, true) => r[3] && r[4] && r[5] ? 32 : 33,
+        (false, false, true) => 35,
+        (false, false, false) => null,
+        _ => 31,
     };
 
     /// <summary>Restrains a joint, or frees it, as PointObj.SetRestraint does: a fixed or pinned joint with no restraint gets a
@@ -405,7 +411,7 @@ public sealed partial class SdbEdits
                 // big-test D03 (D19011 joint 76, fixed to pinned): the joint's record keeps its place, with the new switches
                 // and code.
                 var had = list[(int)place - 1];
-                var code2 = RestraintCode(restrained) ?? throw Refused("a restraint other than fixed, pinned, U3 alone, U1 with U3 or U2 with U3; the code SAP2000 keeps for it is not known yet");
+                var code2 = RestraintCode(restrained) ?? throw Refused("a restraint of rotations only; the code SAP2000 keeps for it is not in a save");
                 var sw = had.Field("Restrained")!.Items ?? throw NoTemplate("a restraint's six switches");
                 for (var i = 0; i < 6; i++) sw[i].Number = restrained[i] ? 1 : 0;
                 had.Items![3].Number = code2;
@@ -419,7 +425,7 @@ public sealed partial class SdbEdits
             return;
         }
         if (!restrained.Any(x => x)) return;
-        var code = RestraintCode(restrained) ?? throw Refused("a restraint other than fixed, pinned, U3 alone, U1 with U3 or U2 with U3; the code SAP2000 keeps for it is not known yet");
+        var code = RestraintCode(restrained) ?? throw Refused("a restraint of rotations only; the code SAP2000 keeps for it is not in a save");
         var template = list.LastOrDefault(r => Is(r, "TYRestraint", 1)) ?? Shapes("Restraints").LastOrDefault(r => Is(r, "TYRestraint", 1)) ?? throw NoTemplate("a restraint");
         var record = Clone(template);
         record.Field("Point")!.Number = points.IndexOf(p) + 1;
@@ -1011,6 +1017,36 @@ public sealed partial class SdbEdits
         for (var i = 0; i < 6; i++) codes[i].Number = (iEnd[i] ? 1 : 0) + (jEnd[i] ? 2 : 0);
     }
 
+    /// <summary>The springs of a frame's partly fixed releases, as FrameObj.SetReleases keeps them (SAP2000 26.3's save X1c of
+    /// P1, 2026-12-22: frame 214 with 100 on M2 and 200 on M3 at both ends): a record with the frame's place and a table of the
+    /// six actions (P V2 V3 T M2 M3) by the two ends. All zeros take the record out.</summary>
+    public void SetFrameFixity(string frame, double[] iEnd, double[] jEnd)
+    {
+        if (iEnd.Length != 6 || jEnd.Length != 6) throw new ArgumentException("Partial fixity is six springs per end: P V2 V3 T M2 M3.");
+        Unlocked();
+        var f = Find(List("Frames"), FName, frame, "frame", "S_LINEOBJECTS", 4);
+        var codes = f.Items![FReleases].Items ?? throw NoTemplate("a frame's releases");
+        for (var i = 0; i < 6; i++)
+            if (iEnd[i] != 0 && (codes[i].Number & 1) == 0 || jEnd[i] != 0 && (codes[i].Number & 2) == 0) throw new InvalidDataException($"Frame {frame} has a spring on {"P V2 V3 T M2 M3".Split(' ')[i]}, which is not released at that end.");
+        var place = FramePlace(frame);
+        var had = root.Field("FrameFixities")?.Items?.FirstOrDefault(x => x.Field("Frame")?.Number == place);
+        if (iEnd.Concat(jEnd).All(x => x == 0))
+        {
+            if (had is null) return;
+            var all = root.Field("FrameFixities")!;
+            all.Items!.Remove(had);
+            if (all.Items.Count == 0) { all.Items = null; all.Rows = all.Columns = 0; } else Count(all);
+            return;
+        }
+        var r = had ?? Blank("TYFFixity", 1);
+        r.Items![0].Number = 1;
+        r.Field("Frame")!.Number = place;
+        var table = r.Field("Springs")!;
+        table.Items = Enumerable.Range(0, 12).Select(k => { var d = new Value { Kind = Kind.Double, Bytes = new byte[8] }; SetDouble(d, (k % 2 == 0 ? iEnd : jEnd)[k / 2]); return d; }).ToList();
+        (table.Rows, table.Columns) = (6, 2);
+        if (had is null) Append("FrameFixities", r, "Frame", place, "partial fixity", atEnd: true);
+    }
+
     /// <summary>Gives a frame end length offsets in metres and a rigid zone factor, as FrameObj.SetEndLengthOffset does
     /// with no automatic offsets (x049: 0.2 and 0.2 on the 6 m frame 31, factor 0.5): the block of field 17 keeps them as
     /// parts of the length from byte 3 and the factor from byte 19.</summary>
@@ -1452,6 +1488,7 @@ public sealed partial class SdbEdits
             && Item(points, (int)j, "joint").Items![JFree].Number == 0
             && !(root.Field("JointForceLoads")?.Items ?? []).Any(r => r.Field("Point")?.Number == j)).ToList();
         foreach (var j in joints) Disconnect(Item(points, (int)j, "joint"), AreaObject, place);
+        StagedObjectGoes(StagedArea, place, $"area {areas[place - 1].Field("Name")!.Text}");
         areas.RemoveAt(place - 1);
         Renumbered(AreaObject, place);
         var list = root.Field("Areas")!;
@@ -1541,13 +1578,12 @@ public sealed partial class SdbEdits
         count.Number = list.Count;
     }
 
-    /// <summary>Deletes the last rebar size, as the Rebar Sizes table's delete does (P15g, 2026-12-15: CPM17). One that is
-    /// not the last, or that a frame section names, is refused: no save shows the sizes after it move.</summary>
+    /// <summary>Deletes a rebar size, as the Rebar Sizes table's delete does (P15g, 2026-12-15: CPM17, the last; X8c, 2026-12-22:
+    /// one before the last, nothing else changed: sections name theirs by name). One a frame section names is refused.</summary>
     public void DeleteRebarSize(string name)
     {
         var sizes = List("RebarSizes");
         var r = sizes.FirstOrDefault(x => x.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no rebar size {name}.");
-        if (r != sizes[^1]) throw Refused($"deleting rebar size {name}, which is not the last; no save shows the sizes after it move");
         if (List("FrameSections").Any(f => Names(f).Contains(name))) throw Refused($"deleting rebar size {name}, which a frame section uses");
         sizes.Remove(r);
         Recount("RebarSizes");
@@ -1623,6 +1659,28 @@ public sealed partial class SdbEdits
         foreach (var (c, block) in cuts)
             if (BinaryPrimitives.ReadInt32LittleEndian(block.AsSpan(6)) is var at && at > place) { BinaryPrimitives.WriteInt32LittleEndian(block.AsSpan(6), at - 1); SetCutBlock(c, block); }
         StagedObjectGoes(0, place, $"group {name}");
+        // A lane's load group (W4) and the groups moving load results are saved for (W8, X10a, X10b) are places in the list too.
+        foreach (var lane in root.Field("BridgeMisc")?.Field("Lanes")?.Items ?? [])
+            if (lane.Field("LoadGroup") is { } of)
+            {
+                if (of.Number == place) throw Refused($"deleting group {name}, which lane {lane.Field("Name")?.Text} has as its load group");
+                if (of.Number > place) of.Number--;
+            }
+        if (root.Field("BR") is { } br)
+        {
+            if (br.Field("DisplacementGroup") is { } shown)
+            {
+                if (shown.Number == place) throw Refused($"deleting group {name}, which moving load displacements are saved for");
+                if (shown.Number > place) shown.Number--;
+            }
+            if (br.Items![1].Bytes is { Length: 31 } kept)
+                for (var at = 0; at < 28; at += 4)
+                {
+                    var of = BitConverter.ToInt32(kept, at);
+                    if (of == place) throw Refused($"deleting group {name}, which moving load results are saved for");
+                    if (of > place) SetBytes(br.Items[1], at, BitConverter.GetBytes(of - 1));
+                }
+        }
         groups.Remove(g);
         Recount("Groups");
     }
@@ -1637,7 +1695,8 @@ public sealed partial class SdbEdits
         var sections = List("FrameSections");
         var s = sections.FirstOrDefault(v => v.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no frame section {name}.");
         var place = sections.IndexOf(s) + 1;
-        var frames = List("Frames");
+        // Cables (field 42 2) and tendons (3) are in the frames' list, but their sections are their own lists'.
+        var frames = List("Frames").Where(f => f.Items?[FCurved].Number is 0 or 1).ToList();
         if (frames.Any(f => f.Items?[FSection].Number == place)) throw Refused($"deleting section {name}, which a frame uses");
         // Areas name their area section in a field also called Section, and frames theirs at FSection: both are left to
         // their own lists here, so an area's section place is never taken for a frame section's.
@@ -2970,6 +3029,7 @@ public sealed partial class SdbEdits
         if (c < 0) throw new InvalidDataException($"The model has no constraint {name}.");
         // An auto load keeps its rigid diaphragms by their constraint's place (P1's winds, S04's Q-ECC); no save shows one renumbered.
         var used = (root.Field("AutoWindLoads")?.Items ?? []).Select(w => w.Field("Exposure")?.Field("Diaphragms")).Concat((root.Field("AutoSeismicLoads")?.Items ?? []).Select(q => q.Field("EccDiaphragms")))
+            .Concat((root.Field("AutoSeismicLoads")?.Items ?? []).Select(q => q.Field("User")?.Field("Diaphragms")))
             .Concat((root.Field("LoadCases")?.Items ?? []).Select(x => x.Field("HystereticDamping")?.Items?.FirstOrDefault()?.Items?.Find(l => l.Name == "EccDiaphragms")));
         if (used.Any(d => d?.Items?.Any(x => x.Number >= c + 1) == true)) throw Refused($"deleting constraint {name} while an auto wind or seismic load or a response spectrum case is on it or on a diaphragm after it");
         list.RemoveAt(c);
@@ -2989,6 +3049,19 @@ public sealed partial class SdbEdits
         var p = Clone(template);
         SetText(p.Field("Name")!, name);
         list.Add(p);
+        Recount("JointPatterns");
+    }
+
+    /// <summary>Takes out a joint pattern (X8g, 2026-12-22: the second of three beside Default; nothing else changed). Default stays, as
+    /// in SAP2000; the caller refuses one a table of the model names.</summary>
+    public void DeleteJointPattern(string name)
+    {
+        Unlocked();
+        var list = List("JointPatterns");
+        var p = list.FindIndex(x => x.Field("Name")?.Text == name);
+        if (p < 0) throw new InvalidDataException($"The model has no joint pattern {name}.");
+        if (p == 0) throw Refused($"deleting joint pattern {name}, SAP2000's own first one");
+        list.RemoveAt(p);
         Recount("JointPatterns");
     }
 
@@ -3746,14 +3819,14 @@ public sealed partial class SdbEdits
     void RemoveJoint(int place)
     {
         var points = List("Points");
-        // Link objects name their joints by place (sap2000-objects part 3, read since 2026-12-14); no save shows them
-        // renumbered when a joint goes, so a model with links keeps every joint.
-        if (root.Field("Links")?.Items is { Count: > 0 })
-            throw Refused($"deleting joint {points[place - 1].Items![JName].Text} in a model with link objects; no SAP2000 26.3 save shows the links' joints renumbered");
+        // Link objects name their joints by place, as frames do (X4d of X4a, 2026-12-22: a joint before L1's and L2's).
+        if ((root.Field("Links")?.Items ?? []).FirstOrDefault(l => (l.Field("Joints")?.Items ?? []).Any(j => j.Number == place)) is { } tied)
+            throw Refused($"deleting joint {points[place - 1].Items![JName].Text}, which link {tied.Items![0].Text} is on");
         points.RemoveAt(place - 1);
         Recount("Points");
         void Down(Value? v) { if (v is not null && v.Number > place) v.Number--; }
         foreach (var fr in root.Field("Frames")?.Items ?? []) { Down(fr.Items![FJointI]); Down(fr.Items[FJointJ]); }
+        foreach (var l in root.Field("Links")?.Items ?? []) foreach (var j in l.Field("Joints")?.Items ?? []) Down(j);
         foreach (var a in root.Field("Areas")?.Items ?? []) foreach (var j in a.Items![AJoints].Items ?? []) Down(j);
         foreach (var so in root.Field("Solids")?.Items ?? []) foreach (var j in so.Field("Joints")?.Items ?? []) Down(j);
         if (root.Field("Restraints") is { Items: { } restraints } rl)
@@ -3946,14 +4019,17 @@ public sealed partial class SdbEdits
         }
     }
 
-    /// <summary>Deletes the last tendon section, as PropTendon.Delete does (P15g, 2026-12-15: CPM-TS). Tendons name sections
-    /// by place, so one that is not the last is refused; the caller refuses one a tendon uses.</summary>
+    /// <summary>Deletes a tendon section, as PropTendon.Delete does (P15g, 2026-12-15: CPM-TS, the last; X8b, 2026-12-22: one
+    /// before the last). Tendons name sections by place, as frames do theirs: a later one's moves down one. One a tendon uses is refused.</summary>
     public void DeleteTendonSection(string name)
     {
         Unlocked();
         var list = SectionPlace(1).Items?.FirstOrDefault(x => x.Name == "TendonSections");
         var t = list?.Items?.FirstOrDefault(x => x.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no tendon section {name}.");
-        if (t != list!.Items![^1]) throw Refused($"deleting tendon section {name}, which is not the last; tendons name sections by place and no save shows them renumbered");
+        var place = list!.Items!.IndexOf(t) + 1;
+        var tendons = (root.Field("Frames")?.Items ?? []).Where(x => x.Items![FCurved].Number == 3).ToList();
+        if (tendons.Find(x => x.Items![FSection].Number == place) is { } user) throw Refused($"deleting tendon section {name}, which tendon {user.Items![FName].Text} uses");
+        foreach (var x in tendons) if (x.Items![FSection].Number > place) x.Items[FSection].Number--;
         list.Items.Remove(t);
         Count(list);
         // The last one gone, the list is gone too, as in a model that never had one (P15g).
@@ -4370,6 +4446,25 @@ public sealed partial class SdbEdits
             foreach (var m in source.Field("LoadPatterns")?.Items ?? []) places.Add(m);
         if (places.Any(v => v.Number == place)) throw Refused($"deleting load pattern {name}, which a load case, a load or a mass source still uses");
         foreach (var v in places) if (v.Number > place) v.Number--;
+        // Its auto wind goes with it and the later ones move up (X8h of P1, 2026-12-22); an auto seismic load is kept the same way.
+        if (patterns[p].Items![5].Bytes is { Length: 8 } auto)
+            foreach (var (wind, list) in new[] { (true, "AutoWindLoads"), (false, "AutoSeismicLoads") })
+            {
+                int Place(byte[] b) => BitConverter.ToInt32(b, wind ? 4 : 0);
+                var at = Place(auto);
+                if (at <= 0) continue;
+                var loads = List(list);
+                if (at > loads.Count) throw NoTemplate($"load pattern {name}'s auto load {at}");
+                loads.RemoveAt(at - 1);
+                Recount(list);
+                foreach (var other in patterns.Where(o => o != patterns[p]))
+                    if (other.Items![5].Bytes is { Length: 8 } b && Place(b) > at)
+                    {
+                        var moved = (byte[])b.Clone();
+                        BitConverter.GetBytes(Place(b) - 1).CopyTo(moved, wind ? 4 : 0);
+                        other.Items[5].Bytes = moved;
+                    }
+            }
         patterns.RemoveAt(p);
         for (var k = 0; k < patterns.Count; k++) patterns[k].Items![PatternPlace].Number = k;
         AutoLoadPlaces();

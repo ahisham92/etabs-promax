@@ -150,23 +150,30 @@ public sealed partial class SdbEdits
         s.Field("EdgeConstraint")!.Number = on ? -1 : 0;
     }
 
-    /// <summary>Deletes the last solid, as SolidObj.Delete does (S06): its joints no longer list it, and a joint made with
-    /// it and left with nothing connected goes too.</summary>
+    /// <summary>Deletes a solid, as SolidObj.Delete does (S06, the last; X8d, 2026-12-22: the second of three): its joints no longer
+    /// list it, a joint made with it and left with nothing connected goes too, and the later solids' places in their joints and
+    /// springs move down one.</summary>
     public void DeleteSolid(string name)
     {
         Unlocked();
         var points = List("Points");
         var solids = List("Solids");
         var s = Find(solids, 0, name, "solid", "S_SOLIDOBJECTS", 3);
-        if (s != solids[^1]) throw Refused($"deleting solid {name}, which is not the last one; the places of the solids after it would move, which the saves did not show");
-        if ((root.Field("SolidSprings")?.Items ?? []).Any(r => r.Field("Solid")?.Number == solids.Count)) SetSolidSprings(name, []);
-        var place = solids.Count;
+        var place = solids.IndexOf(s) + 1;
+        // A group keeps its solids by place in a list no save has shown.
+        if (place < solids.Count && (root.Field("Groups")?.Items ?? []).Where(g => g.Items is { Count: > 28 }).FirstOrDefault(g => g.Items!.Skip(22).Take(7).Any(k => k.Items is [_, { Items.Count: > 0 }])) is { } group)
+            throw Refused($"deleting solid {name}, before others, while group {group.Field("Name")?.Text} has objects of a kind no save shows in a group");
+        if ((root.Field("SolidSprings")?.Items ?? []).Any(r => r.Field("Solid")?.Number == place)) SetSolidSprings(name, []);
         var joints = (s.Field("Joints")!.Items ?? throw NoTemplate("a solid's joints")).Select(j => j.Number).Distinct().ToList();
         var orphans = joints.Where(j => Item(points, (int)j, "joint").Items![JTypes].Items?.Count == 1
             && Item(points, (int)j, "joint").Items![JFree].Number == 0
             && !(root.Field("JointForceLoads")?.Items ?? []).Any(r => r.Field("Point")?.Number == j)).ToList();
         foreach (var j in joints) Disconnect(Item(points, (int)j, "joint"), SolidObject, place);
         solids.RemoveAt(place - 1);
+        foreach (var p in points)
+            for (var k = 0; k < (p.Items![JTypes].Items?.Count ?? 0); k++)
+                if (p.Items[JTypes].Items![k].Number == SolidObject && p.Items[JObjects].Items![k].Number > place) p.Items[JObjects].Items![k].Number--;
+        foreach (var r in root.Field("SolidSprings")?.Items ?? []) if (r.Field("Solid") is { } at && at.Number > place) at.Number--;
         var list = root.Field("Solids")!;
         if (solids.Count == 0) { list.Items = null; list.Rows = list.Columns = 0; }
         else Recount("Solids");

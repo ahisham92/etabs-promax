@@ -123,16 +123,23 @@ public sealed partial class SdbEdits
     /// <summary>The results a group is picked for in Moving Load Case Results Saved, by SAP2000's own field names.</summary>
     internal static readonly string[] MovingResultGroups = ["Displs", "Reactions", "Frames", "ShellRes", "ShellStr", "PlnAsoStr", "SolidStr", "LinkFD"];
 
+    /// <summary>Where BR's field 1 keeps the group of a kind of result: the reactions' at byte 0 (X10a), the frame forces' at 4 (X10b, 2026-12-22).
+    /// The five kinds after them have no save with a group.</summary>
+    internal static readonly (string Field, int At)[] MovingResultPlaces = [("Reactions", 0), ("Frames", 4)];
+
     /// <summary>Moving Load Case Results Saved: whether section cuts are saved and the refinement level, 0 Exact (S02); the group
-    /// displacements are kept for, corresponding values of frame forces, and loads allowed to reduce the response (W8).</summary>
-    public void SetMovingResultsSaved(bool sectionCuts, int refinement, string displacements = "ALL", bool frameCorrespondence = false, bool reduce = false)
+    /// displacements, reactions and frame forces are kept for (W8, X10a, X10b), corresponding values of frame forces, and loads allowed to reduce the response (W8).</summary>
+    public void SetMovingResultsSaved(bool sectionCuts, int refinement, string displacements = "ALL", bool frameCorrespondence = false, bool reduce = false, string reactions = "ALL", string frames = "ALL")
     {
         Unlocked();
         var br = root.Field("BR") ?? throw NoTemplate("Moving Load Case Results Saved's place");
         br.Field("SectionCuts")!.Number = sectionCuts ? 1 : 0;
         br.Field("RefinementLevel")!.Number = refinement;
-        var group = displacements.Equals("ALL", StringComparison.OrdinalIgnoreCase) ? 1 : List("Groups").FindIndex(x => x.Field("Name")?.Text == displacements) + 1;
-        if (group == 0) throw new InvalidDataException($"The model has no group {displacements}.");
+        int Group(string name) => name.Equals("ALL", StringComparison.OrdinalIgnoreCase) ? 1 : List("Groups").FindIndex(x => x.Field("Name")?.Text == name) is var at and >= 0 ? at + 1
+            : throw new InvalidDataException($"The model has no group {name}.");
+        var group = Group(displacements);
+        SetBytes(br.Items![1], 0, BitConverter.GetBytes(Group(reactions)));
+        SetBytes(br.Items[1], 4, BitConverter.GetBytes(Group(frames)));
         (br.Field("DisplacementGroup") ?? throw NoTemplate("Moving Load Case Results Saved's displacement group")).Number = group;
         br.Field("FrameCorrespondence")!.Number = frameCorrespondence ? 1 : 0;
         br.Field("Reduce")!.Number = reduce ? 1 : 0;

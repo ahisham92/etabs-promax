@@ -9,8 +9,11 @@ namespace CsiProMax.ProgramFiles;
 public sealed partial class SdbEdits
 {
     /// <summary>One operation of a stage, in SAP2000's words: Add Structure (with an age), Remove Structure or Load Objects (a load
-    /// pattern with its factor), on a group or a frame.</summary>
+    /// pattern with its factor), on a group, a frame or an area (X5e of S08, 2026-12-22: area 62 removed).</summary>
     public sealed record StageOperation(string Operation, string ObjType, string ObjName, double Age = 0, string LoadName = "", double Factor = 0);
+
+    /// <summary>The number of an area among a stage's object types (0 a group, 1 a frame).</summary>
+    internal const int StagedArea = 4;
 
     /// <summary>One stage of a staged construction case.</summary>
     public sealed record Stage(double Duration, IReadOnlyList<StageOperation> Operations, bool Output = false, string OutputName = "", string Comment = "");
@@ -45,8 +48,8 @@ public sealed partial class SdbEdits
             var rows = s.Operations.Select(o =>
             {
                 var code = o.Operation.ToUpperInvariant() switch { "ADD STRUCTURE" => 1, "REMOVE STRUCTURE" => 2, "LOAD OBJECTS" => 4, _ => throw Refused($"{what} with the operation {o.Operation} (Add Structure, Remove Structure and Load Objects are in SAP2000's saves)") };
-                var kind = o.ObjType.ToUpperInvariant() switch { "GROUP" => 0, "FRAME" => 1, _ => throw Refused($"{what} on the {o.ObjType} {o.ObjName} (groups and frames are in SAP2000's saves)") };
-                var place = (kind == 0 ? groups.FindIndex(x => x.Field("Name")?.Text == o.ObjName) : frames.FindIndex(x => x.Items![FName].Text == o.ObjName)) + 1;
+                var kind = o.ObjType.ToUpperInvariant() switch { "GROUP" => 0, "FRAME" => 1, "AREA" => StagedArea, _ => throw Refused($"{what} on the {o.ObjType} {o.ObjName} (groups, frames and areas are in SAP2000's saves)") };
+                var place = (kind != 1 ? (kind == 0 ? groups : List("Areas")).FindIndex(x => x.Field("Name")?.Text == o.ObjName) : frames.FindIndex(x => x.Items![FName].Text == o.ObjName)) + 1;
                 if (place == 0) throw new InvalidDataException($"The model has no {o.ObjType.ToLowerInvariant()} {o.ObjName} for {what}.");
                 var pattern = code == 4 ? patterns.FindIndex(x => x.Field("Name")?.Text == o.LoadName) + 1 : 0;
                 if (code == 4 && pattern == 0) throw new InvalidDataException($"The model has no load pattern {o.LoadName} for {what}.");
@@ -181,7 +184,7 @@ public sealed partial class SdbEdits
         .SelectMany(c => (c.Field("NonlinearDisp")?.Items is [{ } d] ? d.Field("Stages")?.Items ?? [] : [])
             .SelectMany(s => s.Items is { Count: 13 } i && i[9].Items is { } types && i[10].Items is { } names ? names.Where((_, k) => types[k].Number == 1) : []));
 
-    /// <summary>Before a group or frame goes: refused when a staged case names it, the later ones point one lower.</summary>
+    /// <summary>Before a group, frame or area goes: refused when a staged case names it, the later ones point one lower.</summary>
     void StagedObjectGoes(int kind, int place, string what)
     {
         var all = StagedObjects(kind).ToList();

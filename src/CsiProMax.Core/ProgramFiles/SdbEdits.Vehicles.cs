@@ -71,24 +71,28 @@ public sealed partial class SdbEdits
         Count(classes);
     }
 
-    /// <summary>Deletes a vehicle with the class of its name that holds only it (as AddStandardVehicle made them). Classes
-    /// and moving cases name them by place, and no save shows those renumbered, so only the last vehicle and the last
-    /// class are taken out; any other is refused.</summary>
+    /// <summary>Deletes a vehicle with the class of its name that holds only it (as AddStandardVehicle made them). Classes name
+    /// vehicles by place and moving cases classes: the later places move down one (X8e2 of X8e1, 2026-12-22: the second of three;
+    /// the cases' places by analogy, as every other place in the file). One another class or a moving case uses is refused.</summary>
     public void DeleteVehicle(string name)
     {
         Unlocked();
         var misc = root.Field("BridgeMisc");
         var vehicles = misc?.Field("Vehicles")?.Items ?? throw new InvalidDataException($"The file has no vehicle {name}.");
         var classes = misc!.Field("VehicleClasses")?.Items ?? [];
-        if (vehicles.Count == 0 || vehicles[^1].Field("Name")?.Text != name) throw Refused($"deleting vehicle {name}, which is not the last vehicle; no save shows the classes' vehicle places renumbered");
-        if (classes.Count == 0 || classes[^1].Field("Name")?.Text != name || classes[^1].Field("Vehicles")?.Items is not { Count: 1 }
-            || classes.Take(classes.Count - 1).Any(c => (c.Field("Vehicles")?.Items ?? []).Any(v => v.Field("Vehicle")?.Number == vehicles.Count)))
+        var v = vehicles.FindIndex(x => x.Field("Name")?.Text == name) + 1;
+        if (v == 0) throw new InvalidDataException($"The file has no vehicle {name}.");
+        var c = classes.FindIndex(x => x.Field("Name")?.Text == name) + 1;
+        IEnumerable<Value> Held(Value cls) => (cls.Field("Vehicles")?.Items ?? []).Select(x => x.Field("Vehicle")).OfType<Value>();
+        if (c == 0 || Held(classes[c - 1]).Count() != 1 || Held(classes[c - 1]).First().Number != v || classes.Where((_, i) => i != c - 1).Any(x => Held(x).Any(n => n.Number == v)))
             throw Refused($"deleting vehicle {name}, which another vehicle class holds");
-        if ((root.Field("LoadCases")?.Items ?? []).Count > 0 && References(root.Field("LoadCases")!, classes.Count, "VehicleClass"))
-            throw Refused($"deleting vehicle {name}, whose class a moving load case uses");
-        vehicles.RemoveAt(vehicles.Count - 1);
+        var assigned = (root.Field("LoadCases")?.Items ?? []).SelectMany(x => x.Field("MovingAssignments")?.Items ?? []).Select(a => a.Field("Class")).OfType<Value>().ToList();
+        if (assigned.Exists(a => a.Number == c)) throw Refused($"deleting vehicle {name}, whose class a moving load case uses");
+        foreach (var a in assigned) if (a.Number > c) a.Number--;
+        vehicles.RemoveAt(v - 1);
         Count(misc.Field("Vehicles")!);
-        classes.RemoveAt(classes.Count - 1);
+        classes.RemoveAt(c - 1);
         Count(misc.Field("VehicleClasses")!);
+        foreach (var n in classes.SelectMany(Held)) if (n.Number > v) n.Number--;
     }
 }

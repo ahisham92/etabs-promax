@@ -97,6 +97,18 @@ static class Sap24OwnImportTests
                 Check(OlderProgram.Same(form, held, older: true) && !OlderProgram.Same(form, held, older: false), form);
             Check(!OlderProgram.Same("+Y", "X", older: true), "another axis is another choice");
         });
+        yield return ("the field test leaves out a model SAP2000 24 needs CSI's translator for, and rows it changes itself (issue #802, 2026-12-22)", () =>
+        {
+            foreach (var (why, kind) in new[]
+            {
+                ("SAP2000 24.0.0 does not open models of v16 and older without CSI's own translator (SAPTRANS.zip, wiki.csiamerica.com/x/qACbAg): FLAT SLAB.SDB's header says SAP2000 14.2.4 saved it", SkipAudit.Why.PcSetUpWithoutIt),
+                ("SAP2000 24.0.0 changes 6 itself on any import, its own tables' as well as the text file's (each row was put back through its tables and came back changed): x", SkipAudit.Why.ProgramsOwnChange),
+            })
+                Check(SkipAudit.Of(why) == kind && SkipAudit.Allowed(kind), why);
+            // Every form check of a SAP2000 24 table takes its shorter words: none compares with words of its own.
+            foreach (var file in new[] { "SapFormRoundTrip.cs", "SapAssignRoundTrip.cs" })
+                Check(!File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Sap2000", file)).Contains("static bool Same("), file);
+        });
         yield return ("SAP2000 24 real models: a material that lost a Grade it had, or another field, is not SAP2000's own change", () =>
         {
             string[] lost = [

@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text.Json.Nodes;
 using CsiProMax.Assistant.Etabs;
 using CsiProMax.Model;
@@ -69,6 +68,8 @@ public static class SapAssignRoundTrip
             ctx.Step($"SAP2000 form {form}: SAP2000 holds every value the Engine's form set", () =>
             {
                 if (!FieldTest.IsLive(link)) throw new FieldSkipException("no CSI program is behind this stand-in, so there is no SAP2000 table to read back");
+                // SAP2000 24 writes "Z Proj" and "X" where 26.3 writes "Z Projected" and "+X": the same choice (Ehab's rerun, issue #802, 2026-12-22).
+                var older = OlderProgram.IsOlder(link);
                 TableData? data;
                 string? blank;
                 try { data = SapReadBack.Read(link, table, out blank); }
@@ -79,19 +80,11 @@ public static class SapAssignRoundTrip
                 int Col(string f) => Array.FindIndex(fields, x => x.Equals(f, StringComparison.OrdinalIgnoreCase));
                 var missing = row.Keys.Where(f => Col(f) < 0).ToList();
                 FieldContext.Expect(missing.Count == 0, $"{table} has no field {string.Join(", ", missing)} ({string.Join(", ", fields)})");
-                var best = data.Rows.Select(r => (r, wrong: row.Where(kv => !Same(kv.Value, Col(kv.Key) < r.Length ? r[Col(kv.Key)] : null)).Select(kv => $"{kv.Key} form {kv.Value}, SAP2000 {r[Col(kv.Key)]}").ToList()))
+                var best = data.Rows.Select(r => (r, wrong: row.Where(kv => !OlderProgram.Same(kv.Value, Col(kv.Key) < r.Length ? r[Col(kv.Key)] : null, older)).Select(kv => $"{kv.Key} form {kv.Value}, SAP2000 {r[Col(kv.Key)]}").ToList()))
                     .OrderBy(x => x.wrong.Count).FirstOrDefault();
                 FieldContext.Expect(best.r is not null, $"{table}: SAP2000 has no rows");
                 FieldContext.Expect(best.wrong.Count == 0, $"{table}: the nearest row differs: {string.Join("; ", best.wrong)}");
                 return $"{table}: a row with every value the form set";
             });
-    }
-
-    private static bool Same(string want, string? got)
-    {
-        if (got is null) return false;
-        if (double.TryParse(want, NumberStyles.Float, CultureInfo.InvariantCulture, out var a) && double.TryParse(got, NumberStyles.Float, CultureInfo.InvariantCulture, out var b))
-            return Math.Abs(a - b) <= 1e-6 * Math.Max(1, Math.Max(Math.Abs(a), Math.Abs(b)));
-        return string.Equals(want.Trim(), got.Trim(), StringComparison.OrdinalIgnoreCase);
     }
 }
