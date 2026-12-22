@@ -3283,14 +3283,14 @@ public static partial class EdbSave
             static string Rows(List<Dictionary<string, string>> rows) => string.Join("\n", rows.Select(r => string.Join("|", r.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => kv.Key + "=" + kv.Value))));
             if (Rows(k0) == Rows(k1)) continue;
             // The live load reduction's method and values are written from their RLLF lines (EdbSave.Llrf, tonight's E1-E5);
-            // only its Application to Columns choice is in no save (2026-12-14).
+            // only its Application to Columns choice with the method None is in no save (2026-12-22).
             if (key == LlrfKept)
             {
                 if (!k1.Any(r => r.GetValueOrDefault("Row") == "Form"))
                     said.Add($"a change to {what} is not written into the .EDB by the Engine: its rows hold no form row to write");
                 else if (k1.Any(r => r.GetValueOrDefault("Row") == "Form" && r.GetValueOrDefault("Columns") is { Length: > 0 } c && c != "Axial Load Only"
-                    && r.GetValueOrDefault("Method") is not ("Code" or "User" or "Curves")))
-                    said.Add($"{what}' Application to Columns \"All Forces/Components\" with no code, user or curve method is not written into the .EDB by the Engine yet: only F1's (with a code) is seen");
+                    && r.GetValueOrDefault("Method") is not ("Code" or "User" or "Curves" or "Stories")))
+                    said.Add($"{what}' Application to Columns \"All Forces/Components\" with no reduction method is not written into the .EDB by the Engine yet: the program's own saves show it with a method (F1, X05)");
                 continue;
             }
             // Beam-Beam Partial Depth's bolt spacing alone is written (U2, EdbSave.Llrf ConnectionPlan).

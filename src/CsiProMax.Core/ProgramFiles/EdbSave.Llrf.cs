@@ -49,7 +49,8 @@ public static partial class EdbSave
                 }
                 break;
             case "Stories":
-                lines.Add(["RLLF", "METHOD", E2kText.Quote("USERSTORIES")]);
+                // X05 (2026-12-22): RLLF METHOD "USERSTORIES" COLUMNALLFORCES "YES", with no minimums between.
+                lines.Add(["RLLF", "METHOD", E2kText.Quote("USERSTORIES"), .. mins.SkipWhile(w => w != "COLUMNALLFORCES")]);
                 foreach (var r in rows.Where(r => r.GetValueOrDefault("Row") == "Stories"))
                     lines.Add(["RLLF", "NUMSTORY", I((int)Math.Round(Num(r, "Number", 1))), "REDFACTOR", N(Num(r, "Reduction", 1))]);
                 break;
