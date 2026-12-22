@@ -242,6 +242,13 @@ public static class SapFormRoundTrip
                     absent.AddRange(leftOut.Select(x => $"{table} {name}: {x}"));
                     var key = Array.FindIndex(fields, f => f.Equals(DefineKey(table), StringComparison.OrdinalIgnoreCase));
                     var mine = data.Rows.Where(r => key >= 0 && key < r.Length && r[key] == name).ToList();
+                    // SAP2000 24 skips a symmetric hinge's negative points when it reads them and works them out itself: all nine are there to compare
+                    // (Ehab's field test, issue #802, 2026-12-21; the two reads of 2026-12-17 had five).
+                    if (older && mine.Count == rows0.Length && rows.Length < rows0.Length && leftOut.Count > 0)
+                    {
+                        rows = rows0;
+                        absent.RemoveAll(x => leftOut.Any(l => x.EndsWith(l, StringComparison.Ordinal)));
+                    }
                     if (mine.Count != rows.Length) { wrong.Add($"{table}: SAP2000 has {mine.Count} rows for {name}, the form set {rows.Length}"); continue; }
                     for (var i = 0; i < rows.Length; i++)
                         foreach (var (field, value) in rows[i])

@@ -50,6 +50,21 @@ static partial class SdbSaves26Tests
         yield return ("sdb saves26: a Moment M3 hinge's values changed is S14b byte for byte (CPM_SAP_SAVES26)", () =>
             Same(folder, "S14a", "S14b", e => e.SetHingeM3("H1", SdbSave.DefaultHingeM3 with { Symmetric = false, Length = 0.1,
                 Force = [-0.2, -0.2, -1.25, -1, 0, 1.1, 1.25, 0.2, 0.2], Positive = [0.01, 0.02, 0.03], Negative = [-0.01, -0.02, -0.03] }), null));
+        // P1 to P3 of 2026-12-12 and 14 (copied as PP1 to PP3): auto winds on a rigid diaphragm, and a foundation property whose
+        // record names two things. The reader refused both files whole until 2026-12-22.
+        foreach (var save in new[] { "PP1", "PP2", "PP3" }.Where(x => File.Exists(Path.Combine(folder, x + ".sdb"))))
+            yield return ($"sdb saves26: {save}'s winds on a diaphragm are read, and its constraint is not deleted from under them (CPM_SAP_SAVES26)", () =>
+            {
+                var file = ProgramFile.Read(Path.Combine(folder, save + ".sdb"));
+                var model = ProgramModel.Open(file);
+                var winds = model.Section(1).Field("AutoWindLoads")!.Items!.Where(w => w.Field("Exposure")?.Field("Diaphragms")?.Items is { Count: 1 }).ToList();
+                if (winds.Count == 0) throw new Exception("no wind on a diaphragm");
+                if (Math.Abs(winds[0].Field("Exposure")!.Field("Y")!.Items![0].Double - 28.755) > 1e-9 || Math.Abs(winds[0].Field("Exposure")!.Field("TribHeight")!.Items![0].Double - 45) > 1e-9) throw new Exception("the diaphragm's place is not the export's");
+                var refused = false;
+                try { new SdbEdits(model).DeleteConstraint("D1"); } catch (Exception ex) when (ex.Message.Contains("auto wind", StringComparison.Ordinal)) { refused = true; }
+                if (!refused) throw new Exception("D1 was deleted from under its winds");
+                if (SdbModel.S2k(file).Text.Length == 0) throw new Exception("no text");
+            });
         yield return ("sdb saves26: a frequency dependent link with a point of U1 is S14c's (CPM_SAP_SAVES26)", () =>
         {
             var sap = ProgramModel.Open(Path.Combine(folder, "S14c.sdb")).Section(1).Field("FDLinkProperties")!.Items![0];
@@ -59,7 +74,7 @@ static partial class SdbSaves26Tests
         });
         // Every hinge of S10, S14a, S14b and the link of S14c: read as SAP2000's own text file has them, then given to P01 by
         // those rows alone, saved into its .SDB and read back the same.
-        foreach (var save in new[] { "S10", "S14a", "S14b", "S14c" })
+        foreach (var save in new[] { "S10", "S14a", "S14b", "S14c", "V4a", "V4b" })
             yield return ($"sdb saves26: the hinges and frequency link of {save} read as its .$2k and save into P01 (CPM_SAP_SAVES26)", () =>
             {
                 var start = Path.Combine(folder, "P01.sdb");

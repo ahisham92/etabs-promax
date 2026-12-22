@@ -281,7 +281,7 @@ public static class RealModelField
         ctx.Step(title + "the model tables after the round trip through the text file alone are read and compared", () =>
         {
             FieldContext.Expect(File.Exists(analysed), $"the Engine's analysed model is not there to compare ({analysed})");
-            var b = Packs.PackCopy.Read(program, analysed, ModelTables);
+            var b = Packs.PackCopy.Read(program, analysed, l => ModelTables(l, a.Model.Keys));
             FieldContext.Expect(b.Value is not null, "the Engine's model could not be read from a copy: " + b.Said);
             throughText = b.Value!;
             lostByText = Compare(a.Model, throughText, model: true);
@@ -305,7 +305,7 @@ public static class RealModelField
                 FieldContext.Expect(string.IsNullOrEmpty(st["error"]?.GetValue<string>()), "the run with the carried rows stopped: " + st["error"]);
                 if (st["pack"] is JsonObject p2) carriedPack = p2;
                 var file = st["analysed_file"]?.GetValue<string>() ?? "";
-                var b = Packs.PackCopy.Read(program, file, ModelTables);
+                var b = Packs.PackCopy.Read(program, file, l => ModelTables(l, a.Model.Keys));
                 FieldContext.Expect(b.Value is not null, "the Engine's model could not be read from a copy: " + b.Said);
                 var lost = Compare(a.Model, b.Value!, model: true);
                 File.WriteAllLines(Path.Combine(folder, "model table differences after the carry step.txt"), lost.Count > 0 ? lost : ["none"]);
@@ -463,8 +463,13 @@ public static class RealModelField
     }
 
     /// <summary>Every model table (the ones the program can import), as the program gives it.</summary>
-    public static Dictionary<string, TableData> ModelTables(ICsiLink link)
+    /// <param name="link">The program with the model open.</param>
+    /// <param name="also">Tables to read whatever the list says of them: SAP2000 24 lists "Auto Wave 3 - Wave Characteristics - General" and
+    /// "Area Section Property - Time Dependent" as not importable, or empty, once a model is analysed, so three examples were said to have lost
+    /// tables that SAP2000's own export of the same files still held (Ehab's field test, issue #802, 2026-12-21).</param>
+    public static Dictionary<string, TableData> ModelTables(ICsiLink link, IEnumerable<string>? also = null)
     {
+        var wanted = (also ?? []).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var all = new Dictionary<string, TableData>(StringComparer.OrdinalIgnoreCase);
         // One read session: the tables are listed once and the display selection is set once, where each table read
         // alone asked for the patterns, the model file and the selection again (the 0.4.70 full test sat 24 minutes in
@@ -472,7 +477,7 @@ public static class RealModelField
         using var session = PackSession.Start(link);
         // Except the design preferences: ETABS 23.2 lists those of every code not in use as empty and still gives each a
         // row, which the model holds and the round trip must bring back too (0.4.73).
-        foreach (var t in link.Tables().Where(t => (!t.Empty || t.Name.Contains("Preferences", StringComparison.OrdinalIgnoreCase)) && (t.Import > 0 || t.Import < 0 && !IsResult(t.Key))))
+        foreach (var t in link.Tables().Where(t => wanted.Contains(t.Key) || (!t.Empty || t.Name.Contains("Preferences", StringComparison.OrdinalIgnoreCase)) && (t.Import > 0 || t.Import < 0 && !IsResult(t.Key))))
             try { Mark("  model table " + t.Key); var d = link.ReadTable(t.Key, null, null); if (d.Rows.Count > 0) all[t.Key] = d; }
             catch (Exception ex) when (ex is EtabsException or InvalidOperationException) { }
         return all;
@@ -698,6 +703,10 @@ public static class RealModelField
                 why = $"section {gp[0]}'s library file is pointed to SAP2000's own install folder";
             else if (g.Table == AutoCombo && ap is { Length: 2 } && gp.Length == 2 && gp[1].Equals("Yes", StringComparison.OrdinalIgnoreCase) && ap[1].Equals("No", StringComparison.OrdinalIgnoreCase))
                 why = $"design type {gp[0]}'s AutoGen is reset to No (SAP2000's import: no limit state is defined for it)";
+            // A preference left blank by the version that saved the model: SAP2000 24 fills in its own default (Example 1-029a's ACI 318-08).
+            else if (g.Table.StartsWith("Preferences - ", StringComparison.OrdinalIgnoreCase) && ap is not null && ap.Length == gp.Length
+                     && Enumerable.Range(0, gp.Length).All(k => gp[k] == ap[k] || gp[k].Length == 0) && Enumerable.Range(0, gp.Length).Where(k => gp[k] != ap[k]).Select(k => ap[k]).ToList() is { Count: > 0 } filled)
+                why = $"a preference with no value gets SAP2000's own default ({string.Join(", ", filled)})";
             if (why is null) continue;
             used.Add(i); if (partner >= 0) used.Add(partner);
             own.Add($"{g.Table}: {why}");
