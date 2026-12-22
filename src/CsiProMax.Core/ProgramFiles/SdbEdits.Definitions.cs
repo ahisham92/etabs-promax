@@ -492,8 +492,11 @@ public sealed partial class SdbEdits
         return (BitConverter.ToDouble(a, LinkNonlinearKAt + 8 * dof), BitConverter.ToDouble(b, LinkB30At + 8 * dof), BitConverter.ToDouble(b, LinkB30At + 8 * (6 + dof)));
     }
 
-    /// <summary>A damper's fluid damper flag (P7, P9: [12] of the list of 30 is 2 with one, 1 without).</summary>
-    public static bool FluidDamper(Value link) => BitConverter.ToDouble(Written(link.Items![6]), LinkB30At + 8 * 12) == 2;
+    /// <summary>A damper's fluid damper flag (P7, P9: [12] of the list of 30 is 2 with one, 1 without; P1's CPM-SLDMP, made by table, 0 and exported as Yes).</summary>
+    public static bool FluidDamper(Value link) => BitConverter.ToDouble(Written(link.Items![6]), LinkB30At + 8 * 12) is 2 or 0;
+
+    /// <summary>True when a damper holds P7's fluid damper length, modulus and area, false when it holds none (P1).</summary>
+    public static bool FluidValues(Value link) => BitConverter.ToDouble(Written(link.Items![6]), LinkB30At + 8 * 13) != 0;
 
     /// <summary>PDM2I, PDM2J, PDM3I, PDM3J (P7, P9).</summary>
     public static double[] LinkPDelta(Value link) => Written(link.Items![6]) is var b ? [.. Enumerable.Range(0, 4).Select(i => BitConverter.ToDouble(b, LinkPDeltaAt + 8 * i))] : [];
@@ -531,12 +534,12 @@ public sealed partial class SdbEdits
             if (f == 6 && mine.Length >= LinkPDeltaAt + 32) Array.Clear(mine, LinkPDeltaAt, 32); // P-delta, read on its own (P7, P9)
             if (f == 6 && LinkTypeByte(link) == 2 && mine.Length >= LinkB30At + 128)
             {
-                // A damper's TransC, CExp and fluid damper values (P7, P9), read on their own; only P7's fluid damper values pass.
+                // A damper's TransC, CExp and fluid damper values (P7, P9), read on their own; only P7's fluid damper values pass, or none (P1).
                 var tb = Written(t.Items![6]);
                 var fluid = mine.AsSpan(LinkB30At + 8 * 13, 24).ToArray();
                 var proven = new byte[24];
                 BitConverter.TryWriteBytes(proven.AsSpan(0), 2.0); BitConverter.TryWriteBytes(proven.AsSpan(8), 20394323.84444841); BitConverter.TryWriteBytes(proven.AsSpan(16), 0.00065);
-                if (!fluid.AsSpan().SequenceEqual(proven)) return false;
+                if (!fluid.AsSpan().SequenceEqual(proven) && fluid.Any(x => x != 0)) return false;
                 tb.AsSpan(LinkB30At, 128).CopyTo(mine.AsSpan(LinkB30At));
             }
             if (f == 3 && mine.Length >= LinkWeightAt + 8) { Array.Clear(mine, LinkMassAt, 8); Array.Clear(mine, LinkWeightAt, 8); } // mass and weight are read on their own

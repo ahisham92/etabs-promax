@@ -167,6 +167,13 @@ public sealed partial class SdbEdits
             ("HINGES DEF 10 - INTERACTING - FORCE CONTROL", ["DOFType=\"Interacting P-M2-M3\" CapFactor=1 DropLoad=No IO=0.5 LS=0.8 CP=1"]),
             ("HINGES DEF 11 - INTERACTING - INTERACTION SURFACE - GENERAL", ["DOFType=\"Interacting P-M2-M3\" IntType=\"Conc: ACI 318-02\" PCurve=Elastic-Plastic"]),
         ]),
+        // P1's CPM-FH1 (2026-12-12)
+        new("Axial P", [(0, "01"), (71, "9a9999999999b9"), (79, "01"), (145, "00")],
+        [
+            ("HINGES DEF 02 - NONINTERACTING - DEFORM CONTROL - GENERAL", ["DOFType=\"Axial P\" Symmetric=Yes BeyondE=\"To Zero\" FDType=Force-Displ UseYldForce=Yes UseYldDispl=Yes LengthType=Relative SSRelLen=0.1 HysType=Isotropic"]),
+            ("HINGES DEF 03 - NONINTERACTING - DEFORM CONTROL - FORCE-DEFORM", ["FDPoint=-E Force=-0.2 Displ=-8", "FDPoint=-D Force=-0.2 Displ=-6", "FDPoint=-C Force=-1.25 Displ=-6", "FDPoint=-B Force=-1 Displ=0", "FDPoint=A Force=0 Displ=0", "FDPoint=B Force=1 Displ=0", "FDPoint=C Force=1.25 Displ=6", "FDPoint=D Force=0.2 Displ=6", "FDPoint=E Force=0.2 Displ=8"]),
+            ("HINGES DEF 04 - NONINTERACTING - DEFORM CONTROL - ACCEPTANCE", ["ACPoint=IO ACPos=2 ACNeg=-2", "ACPoint=LS ACPos=4 ACNeg=-4", "ACPoint=CP ACPos=6 ACNeg=-6"]),
+        ]),
         // H-FCM3
         new("Force Controlled Moment M3", [(4, "01"), (71, "9a9999999999b9"), (79, "01"), (145, "00"), (642, "01"), (3847, "04"), (4691, "04"), (5535, "04"), (5923, "04")],
         [
