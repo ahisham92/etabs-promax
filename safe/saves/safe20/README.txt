@@ -141,3 +141,27 @@ given in t, kg, m and cm; what was typed in the form is in the base's own units 
                           shortening 0, creep 5400 psi = 380 kg/cm2, shrinkage 5400 psi = 380 kg/cm2, relaxation
                           2700 psi = 190 kg/cm2. Read back: LossMethod=Detailed with those values; strands 2 and jacking
                           151,863 t/m2 as tendon-new.FDB.
+
+First batch of Ahmed's one list on #784 (2026-12-22, section 1). SAFE 20.1.0's own window, each from
+safe20-RC-PN-asis.FDB with the one change, no analysis, then File > Save As. Read back through SAFE's API in Ton-m-C.
+
+- slab-rebar-widths.FDB:    Draw > Draw Slab Rebar, Width Right 24 -> 36 in, the rest SAFE's defaults, the same line as
+                            slab-rebar.FDB (grid B to C). Read back: WidthLeft 0.6096 m, WidthRight 0.9144 m.
+- slab-rebar-spacing-2.FDB: the same bar, Specification Type Max. Bar Spacing, 12 -> 8 in. Read back: BarNumType=Max
+                            Spacing, MaxSpacing 0.2032 m, TotalBars 6 (not typed; slab-rebar-spacing.FDB at 12 in has 4).
+- sec-steel-i.FDB:          Define > Section Properties > Frame Sections > Add New Property, the Steel I picture. Name
+                            FSec1, A992Fy50, form defaults: depth 18, flanges 10 x 1 top and bottom, web 0.5, Fillet
+                            Radius 0 in. OK, OK.
+- sec-steel-i-fillet.FDB:   the same section, Fillet Radius 0.5 in. Read back: FilletRad 0.0127 m.
+- sec-trapezoid.FDB:        Add New Property, Section Shape Concrete Trapezoid. FSec1, 4000Psi, defaults 36 / top 24 /
+                            bottom 18 in, Column Section. OK, OK.
+- sec-circle.FDB:           Add New Property, Section Shape Concrete Circle. FSec1, 4000Psi, default diameter 36 in,
+                            Column Section (Beam Section is greyed). OK, OK.
+- slab-stiff.FDB:           Define > Section Properties > Slab Sections > Add New Property. Slab2, 4000Psi, Shell-Thin,
+                            Type Stiff, default thickness 8 in. OK, OK.
+- slab-waffle.FDB:          the same form, Type Waffle, defaults: overall depth 8, slab thickness 4, stem 6 top and 6
+                            bottom, rib spacing 36 and 36 in. OK, OK. The Type list: Slab, Drop, Stiff, Ribbed, Waffle,
+                            Mat, Footing.
+- punch-edge.FDB:           joint 1 (Select > Select > Labels > Joint Labels), Design > Concrete Slab/Beam Design >
+                            View/Revise Slab Punching Check Overwrites, Location Type Edge 1 (the list: Auto, Interior,
+                            Edge 1-4, Corner 1-4), the rest default. OK.
