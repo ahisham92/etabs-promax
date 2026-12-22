@@ -1811,13 +1811,14 @@ public static class SdbModel
                 var type = c.Field("Type")!.Number;
                 var row = Row("LOAD CASE DEFINITIONS");
                 Add(row, "Case", name, from + ".Name");
-                Add(row, "Type", Word($"Load case {name} type", type, (1, "LinStatic"), (2, "NonStatic"), (3, "LinModal"), (4, "LinRespSpec"), (7, "LinDirHist"), (13, "LinMSStat"), (14, "Hyperstatic"), (9, "LinMoving")), from + ".Type"); // 13: a wave pattern's own case (sap-vars y005); 4, 7: P16a; 9: P17c
+                Add(row, "Type", Word($"Load case {name} type", type, (1, "LinStatic"), (2, "NonStatic"), (3, "LinModal"), (4, "LinRespSpec"), (5, "LinModHist"), (6, "NonModHist"), (7, "LinDirHist"), (8, "NonDirHist"), (10, "LinBuckling"), (13, "LinMSStat"), (14, "Hyperstatic"), (9, "LinMoving")), from + ".Type"); // 13: a wave pattern's own case (sap-vars y005); 4, 7: P16a; 9: P17c
                 // The initial condition: the first number of the block after the type, the case it starts from (1-based),
                 // 0 for zero (sap-vars v063: LS2 from NL1). An RS case has none in SAP2000's export but its modal case,
                 // the place at bytes 4-7 (P17a CPM-RSM on CPM-MOD); a hyperstatic case its base case at bytes 8-11 (P17a CPM-HYP).
                 var initial = BitConverter.ToInt32(At(c, 6).Bytes, 0);
                 if (type == 4) Add(row, "ModalCase", Name(cases, BitConverter.ToInt32(At(c, 6).Bytes, 4), $"Load case {name}'s modal case"), from + ".6 bytes 4-7 -> LoadCases");
                 else Add(row, "InitialCond", initial == 0 ? "Zero" : Name(cases, initial, $"Load case {name}'s initial case"), from + ".6 bytes 0-3 -> LoadCases");
+                if (type is 5 or 6) Add(row, "ModalCase", Name(cases, BitConverter.ToInt32(At(c, 6).Bytes, 4), $"Load case {name}'s modal case"), from + ".6 bytes 4-7 -> LoadCases (S06)");
                 if (type == 14) Add(row, "BaseCase", Name(cases, BitConverter.ToInt32(At(c, 6).Bytes, 8), $"Load case {name}'s base case"), from + ".6 bytes 8-11 -> LoadCases");
                 // Design type and action, and whether each is the program's or the user's, and whether the case is run:
                 // whole numbers in the hysteretic damping block (sap-vars v060, v061, v062; the types are the load
@@ -1856,7 +1857,8 @@ public static class SdbModel
                     }
                 }
                 if (type == 9) MovingCase(c, name, from);
-                if (type is 4 or 7) { SpectrumOrHistory(c, from, name, type); continue; }
+                if (type is >= 4 and <= 8) { SpectrumOrHistory(c, from, name, type); continue; }
+                if (type == 10) { Buckling(c, from, name); continue; }
                 if (type is not (1 or 2)) continue; // a nonlinear static case lists its loads in the same table (SAP2000 26.3 export)
                 // A nonlinear static case's geometric nonlinearity: the second byte of its nonlinearity block, 1 for P-Delta
                 // (sap-kinds-am N01, ULT-NL), 0 as in every linear case, 2 for P-Delta plus large displacements, which
@@ -1936,7 +1938,8 @@ public static class SdbModel
                     var g = Row("CASE - RESPONSE SPECTRUM 1 - GENERAL");
                     Add(g, "Case", name, from + ".Name");
                     var dir = disp.Bytes[31];
-                    Add(g, "DirCombo", Word($"RS case {name} direction combination", dir, (1, "SRSS"), (2, "ABS")), from + ".NonlinearDisp byte 31");
+                    Add(g, "DirCombo", Word($"RS case {name} direction combination", dir, (1, "SRSS"), (2, "ABS"), (3, "CQC3")), from + ".NonlinearDisp byte 31");
+                    Add(g, "ModalCombo", Word($"RS case {name} modal combination", BitConverter.ToInt32(disp.Bytes, 43), [.. SdbEdits.ModalCombos.Select((x, i) => ((long)(i + 1), x))]), from + ".NonlinearDisp bytes 43-46 (S07)");
                     if (dir == 2) Add(g, "ABSSF", N(BitConverter.ToDouble(disp.Bytes, 35)), from + ".NonlinearDisp bytes 35-42");
                     Add(g, "ConstDamp", N(BitConverter.ToDouble(disp.Bytes, 92)), from + ".NonlinearDisp bytes 92-99");
                     Add(g, "EccenRatio", N(BitConverter.ToDouble(hd.Bytes, 55)), from + ".HystereticDamping bytes 55-62");
@@ -1954,10 +1957,19 @@ public static class SdbModel
                 }
                 return;
             }
+            var modalHistory = type is 5 or 6;
+            var history = modalHistory ? "CASE - MODAL HISTORY " : "CASE - DIRECT HISTORY ";
             if (c.Field("SolutionControl")?.Items is [{ Kind: Kind.Raw, Bytes.Length: >= 56 } sc])
             {
-                var g = Row("CASE - DIRECT HISTORY 1 - GENERAL");
+                var g = Row(history + "1 - GENERAL");
                 Add(g, "Case", name, from + ".Name");
+                // S06 CPM-LMH and CPM-FNA: transient, with SAP2000's damping of 0.05, which two places of the record hold (which
+                // of them the case uses is not shown, so another value gives no row field).
+                if (modalHistory)
+                {
+                    Add(g, "HistoryType", "Transient", from + " (as S06)");
+                    if (PlainDamping(c)) Add(g, "ConstDamp", "0.05", from + ".NonlinearDisp bytes 92-99 and .HystereticDamping bytes 12-19");
+                }
                 Add(g, "OutSteps", BitConverter.ToInt32(sc.Bytes, 44).ToString(CultureInfo.InvariantCulture), from + ".SolutionControl bytes 44-47");
                 Add(g, "StepSize", N(BitConverter.ToDouble(sc.Bytes, 48)), from + ".SolutionControl bytes 48-55");
             }
@@ -1965,16 +1977,45 @@ public static class SdbModel
             {
                 var l = loads[k]; var lf = $"{from}.Loads[{k}]";
                 var twelve = At(l, 3).Bytes.Concat(BitConverter.GetBytes((int)At(l, 4).Number)).ToArray();
-                var r = Row("CASE - DIRECT HISTORY 2 - LOAD ASSIGNMENTS");
+                var r = Row(history + "2 - LOAD ASSIGNMENTS");
                 Add(r, "Case", name, from + ".Name");
-                Add(r, "LoadType", "Accel", lf + ".LoadType");
-                Add(r, "LoadName", "Accel " + Word($"History case {name} direction", l.Field("LoadPattern")!.Number, (1, "U1"), (2, "U2"), (3, "U3")), lf + ".LoadPattern");
+                // A load pattern (1, S06) or a ground acceleration (2, P16a). Before S06 every load was read as an acceleration.
+                var pattern = l.Field("LoadType")!.Number == 1;
+                Add(r, "LoadType", Word($"History case {name} load type", l.Field("LoadType")!.Number, (1, "Load pattern"), (2, "Accel")), lf + ".LoadType");
+                if (pattern) Add(r, "LoadName", Name(patterns, l.Field("LoadPattern")!.Number, $"History case {name}'s pattern"), lf + ".LoadPattern -> LoadPatterns");
+                else Add(r, "LoadName", "Accel " + Word($"History case {name} direction", l.Field("LoadPattern")!.Number, (1, "U1"), (2, "U2"), (3, "U3")), lf + ".LoadPattern");
                 Add(r, "Function", Name(functions, BitConverter.ToInt32(twelve, 0), $"History case {name}'s function"), lf + ".3 bytes 0-3 -> Functions");
-                Add(r, "TransAccSF", N(l.Field("ScaleFactor")!.Double), lf + ".ScaleFactor");
+                Add(r, pattern ? "LoadSF" : "TransAccSF", N(l.Field("ScaleFactor")!.Double), lf + ".ScaleFactor");
                 Add(r, "TimeFactor", N(BitConverter.ToDouble(twelve, 4)), lf + ".3 bytes 4-7 and .4");
                 Add(r, "ArrivalTime", N(BitConverter.ToDouble(At(l, 8).Bytes, 0)), lf + ".8 bytes 0-7");
+                if (pattern) continue;
                 Add(r, "CoordSys", "GLOBAL", lf);
                 Add(r, "Angle", "0", lf);
+            }
+        }
+
+        static bool PlainDamping(Value c) => c.Field("NonlinearDisp")?.Items is [{ Items: [{ Kind: Kind.Raw, Bytes.Length: >= 100 } disp] }] && BitConverter.ToDouble(disp.Bytes, 92) == 0.05
+            && c.Field("HystereticDamping")?.Items is [{ Kind: Kind.Raw, Bytes.Length: >= 20 } hd] && BitConverter.ToDouble(hd.Bytes, 12) == 0.05;
+
+        // A buckling case (type 10) as S06 saved CPM-BUC: its modes at byte 40 of the solution control and its load patterns.
+        void Buckling(Value c, string from, string name)
+        {
+            if (c.Field("SolutionControl")?.Items is [{ Kind: Kind.Raw, Bytes.Length: >= 56 } sc])
+            {
+                var g = Row("CASE - BUCKLING 1 - GENERAL");
+                Add(g, "Case", name, from + ".Name");
+                Add(g, "NumBuckMode", BitConverter.ToInt32(sc.Bytes, 40).ToString(CultureInfo.InvariantCulture), from + ".SolutionControl bytes 40-43");
+                Add(g, "EigenTol", N(BitConverter.ToDouble(sc.Bytes, 12)), from + ".SolutionControl bytes 12-19");
+            }
+            var loads = List(c, "Loads");
+            for (var k = 0; k < loads.Count; k++)
+            {
+                var l = loads[k]; var lf = $"{from}.Loads[{k}]";
+                var r = Row("CASE - BUCKLING 2 - LOAD ASSIGNMENTS");
+                Add(r, "Case", name, from + ".Name");
+                Add(r, "LoadType", Word($"Buckling case {name} load type", l.Field("LoadType")!.Number, (1, "Load pattern")), lf + ".LoadType");
+                if (l.Field("LoadType")!.Number == 1) Add(r, "LoadName", Name(patterns, l.Field("LoadPattern")!.Number, $"Buckling case {name}'s pattern"), lf + ".LoadPattern -> LoadPatterns");
+                Add(r, "LoadSF", N(l.Field("ScaleFactor")!.Double), lf + ".ScaleFactor");
             }
         }
 
@@ -1993,7 +2034,7 @@ public static class SdbModel
                     var cf = $"{from}.Cases[{k}]";
                     var row = Row("COMBINATION DEFINITIONS");
                     Add(row, "ComboName", name, from + ".Name");
-                    if (k == 0) Add(row, "ComboType", Word($"Combination {name} type", c.Field("Type")!.Number, (0, "Linear Add"), (1, "Envelope")), from + ".Type"); // 1: big test D19011 (Wind-E)
+                    if (k == 0) Add(row, "ComboType", Word($"Combination {name} type", c.Field("Type")!.Number, (0, "Linear Add"), (1, "Envelope"), (2, "Abs Add"), (3, "SRSS"), (4, "Range Add")), from + ".Type"); // 1: big test D19011 (Wind-E)
                     // A combination's item is a load case (its first number 0, as every item compared has it).
                     // An item is a load case (first number 0) or a combination (1: big test D19011, 0-PT-Hyperstatic in DStlS1).
                     var kind = At(item, 0).Number;

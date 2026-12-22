@@ -7,8 +7,11 @@ using CsiProMax.ProgramFiles;
 /// P22a) with one change made in the window or by SAP2000's tables. The Engine's edit of the model before must give what
 /// SAP2000 saved (the file's own save log, GUIDs and window state aside), and the file must read as its .$2k has it.
 /// CPM_SAP_SAVES26 = a folder with P01.sdb, P22a.sdb and the S*.sdb and S*.$2k files.</summary>
-static class SdbSaves26Tests
+static partial class SdbSaves26Tests
 {
+    [System.Text.RegularExpressions.GeneratedRegex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")]
+    private static partial System.Text.RegularExpressions.Regex Guids();
+
     public static IEnumerable<(string, Action)> All()
     {
         if (Environment.GetEnvironmentVariable("CPM_SAP_SAVES26") is not { Length: > 0 } folder) yield break;
@@ -81,6 +84,49 @@ static class SdbSaves26Tests
                 }
                 finally { File.Delete(output); }
             });
+        yield return ("sdb saves26: histories of a load pattern and buckling are S06 byte for byte (CPM_SAP_SAVES26)", () =>
+            Same(folder, "P01", "S06", e =>
+            {
+                (string, string?, double, double)[] dead = [("DEAD", "UNIFTH", 1, 0)];
+                e.AddPatternCase("CPM-LMH", 5, "MODAL", 100, 0.1, dead);
+                e.AddPatternCase("CPM-FNA", 6, "MODAL", 100, 0.1, dead);
+                e.AddPatternCase("CPM-NLD", 8, null, 100, 0.1, dead);
+                e.AddPatternCase("CPM-LD", 7, null, 100, 0.1, dead);
+                e.AddPatternCase("CPM-BUC", 10, null, 0, 0, [("DEAD", null, 1, 0)]);
+            }, null, guids: true));
+        yield return ("sdb saves26: the modal, CQC3 and absolute, SRSS and range combinations are S07 byte for byte (CPM_SAP_SAVES26)", () =>
+            Same(folder, "P01", "S07", e =>
+            {
+                foreach (var (name, modes, dir) in new[] { ("RS-SRSS", "SRSS", "SRSS"), ("RS-ABS", "ABS", "SRSS"), ("RS-GMC", "GMC", "SRSS"), ("RS-NRC", "10 Percent", "SRSS"), ("RS-DSUM", "Double Sum", "SRSS"), ("RS-CQC3", "CQC", "CQC3") })
+                    e.AddResponseSpectrumCase(name, "MODAL", dir, 0, 0.05, 0, [("U1", "UNIFRS", 9.80665, 0)], modes);
+                foreach (var (name, type) in new[] { ("CB-ABS", 2), ("CB-SRSS", 3), ("CB-RNG", 4) }) e.AddCombination(name, type, [("DEAD", false, 1)]);
+            }, null, guids: true));
+        // Those cases and combinations read as SAP2000's text file has them, and given to P01 through the Engine's own model.
+        foreach (var save in new[] { "S06", "S07" })
+            yield return ($"sdb saves26: the cases and combinations of {save} read as its .$2k and save into P01 through the Engine (CPM_SAP_SAVES26)", () =>
+            {
+                Dictionary<string, List<Dictionary<string, string>>> Read(string sdb) => CsiProMax.CsiTables.CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(sdb)).Text);
+                static bool Mine(Dictionary<string, string> r) => r.Any(x => x.Key is "Case" or "ComboName" && (x.Value.StartsWith("CPM-", StringComparison.Ordinal) || x.Value.StartsWith("RS-", StringComparison.Ordinal) || x.Value.StartsWith("CB-", StringComparison.Ordinal)));
+                // What the file reader leaves out: settings with no other value in any save (their place is not shown), and the run flag.
+                string[] left = ["GUID", "RunCase", "AutoType", "GMCf1", "GMCf2", "PerRigid", "td"];
+                string Rows(Dictionary<string, List<Dictionary<string, string>>> t) => string.Join("\n", t.Where(kv => kv.Key is not ("CASE - DIRECT HISTORY 4 - INTEGRATION PARAMETERS" or "CASE - DIRECT HISTORY 5 - NONLINEAR PARAMETERS" or "CASE - MODAL HISTORY 6 - NONLINEAR PARAMETERS"))
+                    .SelectMany(kv => kv.Value.Where(Mine).Select(r => kv.Key + " " + string.Join(";", r.Where(x => x.Value.Length > 0 && !left.Contains(x.Key)).OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => x.Key + "=" + x.Value)))).Order(StringComparer.Ordinal));
+                var sap = CsiProMax.CsiTables.CsiTableText.Parse(File.ReadAllText(Path.Combine(folder, save + ".$2k")));
+                Equal("read", Rows(sap), Rows(Read(Path.Combine(folder, save + ".sdb"))));
+                var output = Path.Combine(Path.GetTempPath(), "cpm-s26-" + Guid.NewGuid().ToString("N")[..8] + ".sdb");
+                try
+                {
+                    File.Copy(Path.Combine(folder, "P01.sdb"), output);
+                    var engine = ProgramModelOpen.ReadItself(output)!.Model;
+                    var all = ProgramModelOpen.ReadItself(Path.Combine(folder, save + ".sdb"))!.Model;
+                    engine.LoadCases.AddRange(all.LoadCases.Where(c => !engine.LoadCases.Exists(x => x.Name == c.Name)));
+                    engine.Combos.AddRange(all.Combos.Where(c => !engine.Combos.Exists(x => x.Name == c.Name)));
+                    var r = SdbSave.Save(output, engine, output);
+                    if (!r.Written || r.Refused.Count > 0) throw new Exception("refused: " + string.Join("; ", r.Refused.Take(4)));
+                    Equal("saved", Rows(sap), Rows(Read(output)));
+                }
+                finally { File.Delete(output); }
+            });
     }
 
     static void Equal(string what, string want, string have)
@@ -90,7 +136,7 @@ static class SdbSaves26Tests
         throw new Exception($"{what}: missing {string.Join(" | ", w.Except(h).Take(3))}; extra {string.Join(" | ", h.Except(w).Take(3))}");
     }
 
-    static void Same(string folder, string before, string after, Action<SdbEdits> edit, Func<Value, bool, string>? guid, string? without = null)
+    static void Same(string folder, string before, string after, Action<SdbEdits> edit, Func<Value, bool, string>? guid, string? without = null, bool guids = false)
     {
         var mine = ProgramModel.Open(Path.Combine(folder, before + ".sdb"));
         var sap = ProgramModel.Open(Path.Combine(folder, after + ".sdb")).Section(1);
@@ -99,9 +145,11 @@ static class SdbSaves26Tests
         string? mineGuid = guid?.Invoke(mine.Section(1), false), sapGuid = guid?.Invoke(sap, true);
         string a = Text(mine.Section(1)), b = Text(sap);
         if (guid is not null) a = a.Replace(mineGuid!, sapGuid!);
+        // The program's GUIDs are its own.
+        if (guids) (a, b) = (Guids().Replace(a, ""), Guids().Replace(b, ""));
         if (a == b) return;
         var at = Enumerable.Range(0, Math.Min(a.Length, b.Length)).FirstOrDefault(i => a[i] != b[i]);
-        throw new Exception($"{after}: the Engine wrote {a.Length} bytes, SAP2000 {b.Length}; first difference at {at}");
+        throw new Exception($"{after}: the Engine wrote {a.Length} bytes, SAP2000 {b.Length}; first difference at {at}: {Hex(a, at)} / {Hex(b, at)}");
     }
 
     /// <summary>The new case's GUID. In SAP2000's save the two things its window writes and its API does not (v063) are
@@ -116,6 +164,8 @@ static class SdbSaves26Tests
         }
         return c.Items![1].Text;
     }
+
+    static string Hex(string s, int at) => Convert.ToHexString(System.Text.Encoding.Latin1.GetBytes(s.Substring(Math.Max(0, at - 12), Math.Min(36, s.Length - Math.Max(0, at - 12)))));
 
     static string Text(Value root)
     {

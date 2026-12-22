@@ -1308,8 +1308,18 @@ public sealed partial class SdbEdits
     /// <summary>Adds a combination after the last one, as RespCombo.Add and SetCaseList do: linear (x028: COMB2 = 1.2 DEAD +
     /// 1.6 LIVE) or envelope (x029: ENV1 of case DEAD and combination COMB1). The record is a copy of a combination with no
     /// design flags and no results (the base's COMB1); each entry names a load case or, in an envelope, a combination.</summary>
-    public void AddCombination(string name, bool envelope, IReadOnlyList<(string Name, bool IsCombination, double Factor)> entries)
+    public void AddCombination(string name, bool envelope, IReadOnlyList<(string Name, bool IsCombination, double Factor)> entries) => AddCombination(name, envelope ? 1 : 0, entries);
+
+    /// <summary>The combination types by their number in the file: 2 to 4 as S07 saved CB-ABS, CB-SRSS and CB-RNG (SAP2000 26.3,
+    /// 2026-12-22). They are an envelope's record with the type's number, field 22 at 1 and field 28 at 0 (1 for Range Add).</summary>
+    internal static readonly string[] ComboTypes = ["Linear Add", "Envelope", "Abs Add", "SRSS", "Range Add"];
+
+    /// <summary><see cref="AddCombination(string, bool, IReadOnlyList{ValueTuple{string, bool, double}})"/> for any of <see cref="ComboTypes"/>.</summary>
+    public void AddCombination(string name, int type, IReadOnlyList<(string Name, bool IsCombination, double Factor)> entries)
     {
+        if (type is < 0 or > 4) throw Refused($"combination {name} of type {type}");
+        var envelope = type > 0;
+        if (type > 1 && entries.Any(x => x.IsCombination)) throw Refused($"a combination in the {ComboTypes[type]} combination {name}; only load cases were in the save (S07)");
         Unlocked();
         if (entries.Count == 0) throw Refused("a combination with nothing in it");
         var combos = List("Combinations");
@@ -1324,7 +1334,8 @@ public sealed partial class SdbEdits
             ?? throw NoTemplate("a linear combination with no design flags and no results");
         var c = Fresh(template);
         SetText(c.Field("Name")!, name);
-        c.Field("Type")!.Number = envelope ? (c.Items![3].Kind == Kind.Text ? 1 : 256) : 0;
+        if (type > 1 && c.Items![3].Kind != Kind.Text) throw NoTemplate("a combination record of the shape SAP2000 26.3 saved");
+        c.Field("Type")!.Number = envelope ? (c.Items![3].Kind == Kind.Text ? type : 256) : 0;
         var like = template.Field("Cases")!.Items!.First(e => Is(e, "CLARRAY", 1) && e.Items![0].Number == 0);
         var list = new List<Value>();
         foreach (var (entry, isCombination, factor) in entries)
@@ -1347,12 +1358,13 @@ public sealed partial class SdbEdits
         // big-test pile P18 (BT-COMB = 1.4 DEAD in a model whose combinations carry design flags): a new combination has
         // field 16 at 0 and field 22 at the largest case type among its cases, as SetCaseLoads keeps it.
         if (c.Items![16].Kind is Kind.Int32 or Kind.Int16 or Kind.Byte) c.Items[16].Number = 0;
-        if (!envelope) c.Items[22].Number = list.Max(e => (long)BinaryPrimitives.ReadInt32LittleEndian(CaseBytes(cases[(int)e.Field("Case")!.Number - 1]).AsSpan(CaseType)));
+        if (!envelope || type > 1) c.Items[22].Number = list.Max(e => (long)BinaryPrimitives.ReadInt32LittleEndian(CaseBytes(cases[(int)e.Field("Case")!.Number - 1]).AsSpan(CaseType)));
         // Field 23's middle byte and field 24 tell an envelope (1 and 0) from a linear combination (0 and 1).
         var b23 = (byte[])c.Items![23].Bytes.Clone();
         b23[1] = (byte)(envelope ? 1 : 0);
         c.Items[23].Bytes = b23;
         c.Items[24].Number = envelope ? 0 : 1;
+        if (type > 1) { c.Items[8].Number = 0; c.Items[28].Number = type == 4 ? 1 : 0; }
         combos.Add(c);
         Recount("Combinations");
     }
@@ -1976,6 +1988,68 @@ public sealed partial class SdbEdits
         Count(list);
     }
 
+    /// <summary>The modal combinations by their number from 1, in SAP2000's words.</summary>
+    internal static readonly string[] ModalCombos = ["CQC", "SRSS", "ABS", "GMC", "10 Percent", "Double Sum"];
+
+    /// <summary>Adds a history case of load patterns, or a buckling case, as S06 saved CPM-LMH (5, linear modal), CPM-FNA (6,
+    /// nonlinear modal), CPM-LD (7, linear direct), CPM-NLD (8, nonlinear direct) and CPM-BUC (10) with SAP2000's own
+    /// settings (SAP2000 26.3, 2026-12-22). The record is the linear static case <see cref="AddStaticCase"/> makes, with
+    /// the type's number, no second name, field 5 0, case code 2 (5 for buckling); a modal history names its modal case at
+    /// bytes 4-7 of field 6; a direct history has byte 75 of the load application block 0. A history's steps and step size
+    /// are at bytes 44 and 48 of the solution control, and each load has the function's place, the time factor and the
+    /// arrival time where a ground acceleration has them (<see cref="AddLinearHistoryCase"/>). Buckling's six modes are
+    /// the 6 at byte 40 every case has.</summary>
+    public void AddPatternCase(string name, int type, string? modalCase, int steps, double stepSize, IReadOnlyList<(string Pattern, string? Function, double Factor, double Arrival)> loads)
+    {
+        if (type is not (5 or 6 or 7 or 8 or 10)) throw Refused($"load case {name} of type {type}");
+        if (loads.Count == 0) throw new ArgumentException("A case needs at least one load.");
+        var history = type != 10;
+        if (history && (steps < 1 || !(stepSize > 0))) throw Refused($"history case {name} with {steps} steps of {stepSize}");
+        var modal = 0;
+        if (type is 5 or 6)
+        {
+            var cases = List("LoadCases");
+            modal = cases.FindIndex(x => x.Field("Name")?.Text == modalCase) + 1;
+            if (modal == 0) throw new InvalidDataException($"The model has no load case {modalCase}.");
+            if (cases[modal - 1].Field("Type")?.Number != 3) throw Refused($"modal history case {name} on {modalCase}, which is not a modal case");
+        }
+        var functions = List("Functions");
+        var places = loads.Select(l => history ? functions.FindIndex(x => x.Field("Name")?.Text == l.Function) + 1 : 0).ToList();
+        if (history && places.IndexOf(0) is >= 0 and var none) throw new InvalidDataException($"The model has no function {loads[none].Function}.");
+        var states = LimitStateLists();
+        AddStaticCase(name, [.. loads.Select(l => (l.Pattern, l.Factor))]);
+        AddLimitStateEntries(states);
+        var c = List("LoadCases")[^1];
+        var block = c.Field("NonlinearDisp")?.Items is [{ Items: [{ Kind: Kind.Raw, Bytes.Length: > 75 } disp] }] ? disp : null;
+        var control = c.Field("SolutionControl")?.Items is [{ Kind: Kind.Raw, Bytes.Length: >= 56 } sc] ? sc : null;
+        var items = c.Field("Loads")!.Items!;
+        if (c.Items![5].Kind is not (Kind.Int32 or Kind.Int16 or Kind.Byte) || block is null || control is null || c.Items[6] is not { Kind: Kind.Raw, Bytes.Length: >= 8 } six || items.Count != loads.Count
+            || items.Any(e => e.Items is not [{ Kind: Kind.Int32 }, _, _, { Kind: Kind.Double, Bytes.Length: 8 }, { Kind: Kind.Int32 }, _, _, _, { Kind: Kind.Raw, Bytes.Length: 49 }]))
+            throw NoTemplate("a load case record of the shape SAP2000 26.3 saved");
+        SetText(c.Field("Name2")!, "");
+        c.Field("Type")!.Number = type;
+        c.Items[5].Number = 0;
+        six.Bytes = (byte[])six.Bytes.Clone();
+        BinaryPrimitives.WriteInt32LittleEndian(six.Bytes.AsSpan(4), modal);
+        BinaryPrimitives.WriteInt32LittleEndian(CaseBytes(c).AsSpan(CaseType2), history ? 2 : 5);
+        if (type is 7 or 8) { block.Bytes = (byte[])block.Bytes.Clone(); block.Bytes[75] = 0; }
+        if (!history) return;
+        control.Bytes = (byte[])control.Bytes.Clone();
+        BinaryPrimitives.WriteInt32LittleEndian(control.Bytes.AsSpan(44), steps);
+        BinaryPrimitives.WriteDoubleLittleEndian(control.Bytes.AsSpan(48), stepSize);
+        for (var i = 0; i < items.Count; i++)
+        {
+            var twelve = new byte[12];
+            BinaryPrimitives.WriteInt32LittleEndian(twelve, places[i]);
+            BinaryPrimitives.WriteDoubleLittleEndian(twelve.AsSpan(4), 1); // the time factor
+            items[i].Items![3].Bytes = twelve[..8];
+            items[i].Items![4].Number = BinaryPrimitives.ReadInt32LittleEndian(twelve.AsSpan(8));
+            var last = new byte[49];
+            BinaryPrimitives.WriteDoubleLittleEndian(last, loads[i].Arrival);
+            items[i].Items![8].Bytes = last;
+        }
+    }
+
     /// <summary>Adds a response spectrum case on a modal case, as LoadCases.ResponseSpectrum.SetCase, SetModalCase,
     /// SetLoads, SetDirComb, SetDampConstant and SetEccentricity do (P16a CPM-RSX and CPM-RSY on MODAL, P17a CPM-RSM on
     /// CPM-MOD, SAP2000 26.3, Ahmed's PC 2026-12-16). The record is the linear static case <see cref="AddStaticCase"/>
@@ -1984,18 +2058,22 @@ public sealed partial class SdbEdits
     /// (1 SRSS, 2 ABS) with its factor as a double at byte 35 (1 for SRSS, the ABS factor), the constant damping at byte 92;
     /// the eccentricity at byte 55 of the case's own block; each load type 2, its direction 1 to 3 in the pattern's place,
     /// the function's place in the first four bytes of the next block, the angle in the entry's sixth item. The design
-    /// limit states take entries (0, 2) and (0, 0). Only the CQC modal combination, global loads and a time factor of 1
-    /// were in the saves; others are refused.</summary>
+    /// limit states take entries (0, 2) and (0, 0). The modal combination is the whole number at byte 43 of the load
+    /// application block (<see cref="ModalCombos"/>, S07 RS-SRSS to RS-DSUM, 2026-12-22) and CQC3 is direction 3 (S07
+    /// RS-CQC3), all with SAP2000's GMC factors (1 and 0), rigid response SRSS and td 60. Only global loads and a time
+    /// factor of 1 were in the saves; others are refused.</summary>
     public void AddResponseSpectrumCase(string name, string modalCase, string dirCombo, double absFactor, double damping, double eccentricity,
-        IReadOnlyList<(string Direction, string Function, double Factor, double Angle)> loads)
+        IReadOnlyList<(string Direction, string Function, double Factor, double Angle)> loads, string modalCombo = "CQC")
     {
         if (loads.Count == 0) throw new ArgumentException("A case needs at least one load.");
         var cases = List("LoadCases");
         var modal = cases.FindIndex(x => x.Field("Name")?.Text == modalCase) + 1;
         if (modal == 0) throw new InvalidDataException($"The model has no load case {modalCase}.");
         if (cases[modal - 1].Field("Type")?.Number != 3) throw Refused($"response spectrum case {name} on {modalCase}, which is not a modal case");
-        var dir = dirCombo.ToUpperInvariant() switch { "SRSS" => 1, "ABS" => 2, _ => 0 };
-        if (dir == 0) throw Refused($"response spectrum case {name} with direction combination {dirCombo} (only SRSS and ABS were in SAP2000's saves)");
+        var dir = dirCombo.ToUpperInvariant() switch { "SRSS" => 1, "ABS" => 2, "CQC3" => 3, _ => 0 };
+        if (dir == 0) throw Refused($"response spectrum case {name} with direction combination {dirCombo} (only SRSS, ABS and CQC3 were in SAP2000's saves)");
+        var modes = Array.FindIndex(ModalCombos, x => x.Equals(modalCombo, StringComparison.OrdinalIgnoreCase)) + 1;
+        if (modes == 0) throw Refused($"response spectrum case {name} with modal combination {modalCombo}");
         var patterns = List("LoadPatterns");
         if (patterns.Count == 0) throw NoTemplate("a load pattern");
         var functions = List("Functions");
@@ -2028,7 +2106,8 @@ public sealed partial class SdbEdits
         BinaryPrimitives.WriteDoubleLittleEndian(bytes.AsSpan(55), eccentricity);
         block.Bytes = (byte[])block.Bytes.Clone();
         block.Bytes[31] = (byte)dir;
-        BinaryPrimitives.WriteDoubleLittleEndian(block.Bytes.AsSpan(35), dir == 1 ? 1 : absFactor);
+        BinaryPrimitives.WriteDoubleLittleEndian(block.Bytes.AsSpan(35), dir == 2 ? absFactor : 1);
+        BinaryPrimitives.WriteInt32LittleEndian(block.Bytes.AsSpan(43), modes);
         BinaryPrimitives.WriteDoubleLittleEndian(block.Bytes.AsSpan(92), damping);
         var items = new List<Value>();
         foreach (var (direction, function, factor, angle) in entries)

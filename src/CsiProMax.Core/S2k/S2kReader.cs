@@ -801,10 +801,11 @@ public static partial class S2kReader
                     { MaxModes = (int)(mo is null ? 12 : D(mo, "MaxNumModes", 12)), MinModes = (int)(mo is null ? 1 : D(mo, "MinNumModes", 1)) }
                     : null,
                 "LinRespSpec" => spectrum[name].FirstOrDefault() is var sp
-                    ? new CaseDef(name, "Response Spectrum", Mixed(spectrumLoads[name]).Select(l => l with { Kind = "accel", Name = Dir(l.Name) }).ToList())
+                    ? new CaseDef(name, "Response Spectrum", // SAP2000 26.3 writes no LoadType on these rows (S07, 2026-12-22): they are all accelerations, with TransAccSF.
+                        Mixed(spectrumLoads[name].Select(x => new Dictionary<string, string>(x, x.Comparer) { ["LoadType"] = "Acceleration" })).ToList())
                     {
                         ModalCase = modalCase,
-                        ModalCombo = sp is null ? "CQC" : S(sp, "ModalCombo", "CQC"), DirCombo = sp is null ? "SRSS" : S(sp, "DirCombo", "SRSS"),
+                        ModalCombo = sp is null ? "CQC" : S(sp, "ModalCombo", "CQC") is "10 Percent" ? "NRC 10 Percent" : S(sp, "ModalCombo", "CQC"), DirCombo = sp is null ? "SRSS" : S(sp, "DirCombo", "SRSS"),
                         Damping = sp is null ? 0.05 : D(sp, "ConstDamp", 0.05), Eccentricity = sp is null ? 0 : D(sp, "EccenRatio"),
                     }
                     : null,
