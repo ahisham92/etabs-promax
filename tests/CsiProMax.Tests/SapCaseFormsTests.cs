@@ -50,10 +50,38 @@ static class SapCaseFormsTests
                 "Geometric Nonlinearity Parameters", "P-Delta plus Large Displacements", "Load Application", "Full Load", "Results Saved", "Final State Only", "Nonlinear Parameters", "Default",
                 "Time Integration", "Hilber-Hughes-Taylor", "Number of Buckling Modes", "Eigenvalue Convergence Tolerance", "Frequency Step Data", "First Frequency", "Last Frequency", "Number of Increments",
                 "Set Additional Frequencies", "Hysteretic Damping", "Base Case", "Linear Case Name", "Reactions from this linear case are applied as loads to an unsupported structure for hyperstatic analysis.",
-                "Stage Definition", "Duration (Days)", "Provide Output", "Output Label", "User Comments", "Expand Stage Definition", "Data For Stage", "Operation", "Object Type", "Object Name", "Age At Add",
-                "Add Structure", "Expand Stage Data", "End of Final Stage Only", "Material Properties Are Time Dependent", "Staged Construction Staged Construction", "Linear Multi-step Static", "Steady-State",
+                "Stage Definition", "Duration<br>(Days)", "Provide<br>Output", "Output<br>Label", "User<br>Comments", "Expand Stage Definition", "Data For Stage", "Operation", "Object Type", "Object Name", "Age At Add",
+                "Add Structure", "Expand Stage Data", "End of Final Stage", "Material Properties Are Time Dependent", "Staged Construction Staged Construction", "Linear Multi-step Static", "Steady-State",
                 "Paths, Vehicles and Vehicle Classes must first be defined in order for you to define a Moving Load Load Case.  Currently there are no Paths defined.", "Do you want to define Paths now?",
                 "hmExtras(\"lanes\")", "hmExtras(\"mcases\", {name: null, after})", "define_load_case", "define_hyperstatic_case");
+        });
+        yield return ("sap forms: Load Case Data's sub-forms are SAP2000 26.3's own, as pictured 2026-12-22, and every value is kept", () =>
+        {
+            var v = Viewer();
+            Has(v, "the sub-forms", "dialog(\"Modal Damping\"", "<legend>${legend}</legend>", "\"Constant Damping for all Modes\"", "\"Interpolated Damping by Period or Frequency\"", "\"Mass and Stiffness Proportional Damping by Coefficient\"",
+                "\"Modal Damping Overrides\"", "Interpolated by Period", "Interpolated by Frequency", "dialog(\"Nonlinear Parameters\"", "\"SolutionControl\"", "Static Period", "Energy Convergence Tolerance (Relative)",
+                "Iterative Event-to-Event", "Maximum Total Steps (Static Only)", "Use Correction for Large Unbalance (Static Only)", "\"Target Force Iteration\"", "Continue Analysis If No Convergence", "Reset To Defaults",
+                "dialog(\"Direct Integration Damping\"", "\"Viscous Proportional Damping\"", "Specify As Period Ratio, T / T_mode, for This Mode", "Include Additional Modal Damping", "Recalculate<br>Coefficients",
+                "dialog(\"Time Integration Parameters\"", "Hilber - Hughes - Taylor", "Chung and Hulbert", "dialog(\"Hysteretic Damping\"", "Constant Hysteretic Damping for all Frequencies",
+                "Additional Frequencies for ${name}", "Signed Fractional Deviation", "Frequency (Hz)", "dialog(\"Results Saved for Nonlinear Static Load Cases\"", "Two or More Times In Each Stage",
+                "Minimum Number of Steps for Analysis of Time Dependent Items", "StagedConst: \"Staged Construction\", LinMSStat: \"Multi-step Static\", LinSteady: \"Steady-State\", LinPower: \"Power Spectral Density\"");
+            Has(Body(v, "async function hmSapCase("), "Load Case Data", "Nonlinear Modal History (FNA)", "\"Time Factor\"", "\"Arrival Time\"", "\"Phase Angle\"", "\"Coord Sys\"", "Show Stages In Tree View...", "of ${stages.length}", "sapPut(t, name, now)");
+        });
+        yield return ("sap forms: a case's interpolated damping and a staged case, kept as SAP2000's rows, go into the .s2k as SAP2000 writes them (W2, W7)", () =>
+        {
+            var m = CsiProMax.Assistant.ModelerCheck.Scratch();
+            m.Target = CsiProMax.Model.ProgramOptions.Sap2000;
+            CsiProMax.Model.AnalysisDefs.SetFunction(m, new CsiProMax.Model.FunctionDef("UNIFRS", "spectrum", [(0, 1), (1, 1)]));
+            CsiProMax.Model.AnalysisDefs.SetCase(m, new CsiProMax.Model.CaseDef("RSI", "Response Spectrum", [new CsiProMax.Model.CaseLoad("accel", "U1", 9.80665, "UNIFRS", 0, 0)]) { ModalCase = "Modal", Damping = 0.05 }, null);
+            static Dictionary<string, string> R(params string[] kv) => kv.Chunk(2).ToDictionary(x => x[0], x => x[1]);
+            CsiProMax.Model.DefineTables.Set(m, "Case - Response Spectrum 3 - Interpolated Damping", "RSI", [R("Frequency", "10", "Damping", "0.02")]);
+            CsiProMax.Model.DefineTables.Set(m, "Load Case Definitions", "STG", [R("Type", "StagedConst", "InitialCond", "Zero", "RunCase", "Yes")]);
+            CsiProMax.Model.DefineTables.Set(m, "Case - Static 6 - Nonlinear Stage Data", "STG", [R("Stage", "1", "Operation", "Add Structure", "ObjType", "Group", "ObjName", "ALL", "Age", "0")]);
+            var t = CsiProMax.CsiTables.CsiTableText.Parse(CsiProMax.S2k.S2kWriter.Write(m).Text);
+            Dictionary<string, string> Row(string table, string name) => t[table].Find(r => r.GetValueOrDefault("Case") == name) ?? throw new Exception($"{table} has no {name}");
+            if (Row("CASE - RESPONSE SPECTRUM 1 - GENERAL", "RSI").Keys.Any(k => k is "ConstDamp" or "DampingType")) throw new Exception("an interpolated damping goes in with a constant one too");
+            if (Row("CASE - RESPONSE SPECTRUM 3 - INTERPOLATED DAMPING", "RSI")["Frequency"] != "10") throw new Exception("the frequency of the damping is lost");
+            if (Row("LOAD CASE DEFINITIONS", "STG")["Type"] != "StagedConst" || Row("CASE - STATIC 6 - NONLINEAR STAGE DATA", "STG")["Operation"] != "Add Structure") throw new Exception("the staged case is lost");
         });
         yield return ("sap forms: the Define menu has no Moving Load Cases item, so Load Cases is the way to a moving case", () =>
         {

@@ -25042,6 +25042,7 @@ function etGridData(defs, sys, first, mine) {
 // the .s2k carries to SAP2000 as they are.
 let sapLoadFields = {};
 const sapRows = async () => { const j = await hmPost({tool: "definition_data", args: {}}).catch(() => null); if (j && j.ok && j.result && j.result.sap_load_fields) sapLoadFields = j.result.sap_load_fields; return (j && j.ok && j.result && j.result.tables) || {}; };
+const sapRowsAll = (tables, table) => (tables[table] || {}).rows || [];
 const sapRowsOf = (tables, table, key, name) => ((tables[table] || {}).rows || []).filter(r => r[key] === name);
 const sapPut = (table, name, rows) => hmRun("define_table_rows", {table, name, rows}, true);
 // The Type list as SAP2000 26.3 shows it: the short list with More..., then the whole list.
@@ -32379,14 +32380,16 @@ function hmEtabsStageTree(st) {
 // Data laid out as SAP2000 shows it: Load Case Name with Set Def Name, Notes, Load Case Type with Design..., then the
 // parts of each type. The Load Case Type list is SAP2000's own (Static, Staged Construction, Multi-step Static, Modal,
 // Response Spectrum, Time History, Moving Load, Buckling, Steady State, Power Spectral Density, Hyperstatic); a Moving
-// Load case is the Engine's moving case (no Moving Load Cases item in the Define menu, as in SAP2000 26.3). A value the
-// Engine does not keep is shown at SAP2000's default and greyed, so nothing it shows is lost on OK.
+// Load case is the Engine's moving case (no Moving Load Cases item in the Define menu, as in SAP2000 26.3). What
+// the Engine's own case has no field for is kept as SAP2000's table rows, and a staged construction, multi-step static, steady
+// state or power spectral density case lives in those rows alone (SapLoadTables; pictures and saves of 2026-12-22).
 const sapCaseFams = ["Static", "Staged Construction", "Multi-step Static", "Modal", "Response Spectrum", "Time History", "Moving Load", "Buckling", "Steady State", "Power Spectral Density", "Hyperstatic"];
 const sapCaseShown = t => /^Modal - /.test(t) ? "Modal" : t;
 async function hmSapCases() {
-  const a = await hmAnalysis(), xd = (await hmRun("extra_definitions", {}, true)).result || {};
+  const a = await hmAnalysis(), xd = (await hmRun("extra_definitions", {}, true)).result || {}, tables = await sapRows();
   const again = () => { const x = document.querySelector(".dlg:last-of-type"); if (x) x.close(); hmSapCases(); };
-  const all = a.load_cases.map(c => ({name: c.name, type: c.type, c})).concat((xd.moving_cases || []).map(m => ({name: m.name, type: "Moving Load", moving: true})));
+  const all = a.load_cases.map(c => ({name: c.name, type: c.type, c})).concat((xd.moving_cases || []).map(m => ({name: m.name, type: "Moving Load", moving: true})))
+    .concat(sapRowsAll(tables, "Load Case Definitions").filter(r => sapRowCases[r.Type] && !a.load_cases.some(c => c.name === r.Case)).map(r => ({name: r.Case, type: sapRowCases[r.Type], c: {name: r.Case, type: sapRowCases[r.Type], sapType: r.Type}})));
   let pick = all.length ? 0 : -1;
   const d = dialog("Define Load Cases", `<div style="display:flex;gap:10px"><fieldset style="flex:1;margin:0"><legend>Load Cases</legend><div style="display:flex;gap:6px;align-items:center">
       <div class="scroll" style="flex:1;max-height:46vh;min-height:200px"><table class="list hmgrid"><thead><tr><th>Load Case Name</th><th>Load Case Type</th></tr></thead><tbody id="kL"></tbody></table></div>
@@ -32406,7 +32409,7 @@ async function hmSapCases() {
     add: () => hmSapCase(null, a, xd, again),
     copy: () => cur() && open(cur(), true),
     mod: () => cur() && open(cur()),
-    del: () => { const x = cur(); if (!x) return; (x.moving ? hmRun("define_moving_case", {name: x.name, delete: true}, true) : x.type === "Hyperstatic" ? hmRun("define_hyperstatic_case", {name: x.name, delete: true}, true) : hmRun("delete_definition", {kind: "load_case", name: x.name}, true)).then(j => j.ok ? again() : hmSay(j.error, true)); },
+    del: () => { const x = cur(); if (!x) return; (x.c && x.c.sapType ? sapCaseRowsOut(x.name, tables) : x.moving ? hmRun("define_moving_case", {name: x.name, delete: true}, true) : x.type === "Hyperstatic" ? hmRun("define_hyperstatic_case", {name: x.name, delete: true}, true) : hmRun("delete_definition", {kind: "load_case", name: x.name}, true)).then(j => j.ok ? again() : hmSay(j.error, true)); },
     tree: () => {
       const kids = p => a.load_cases.filter(c => (c.initial_case || c.modal_case || "") === p);
       const branch = (p, depth) => kids(p).map(c => `<div style="padding-left:${depth * 18}px">${depth ? "└ " : ""}${esc(c.name)} <span class="kv" style="display:inline">(${esc(sapCaseShown(c.type))})</span></div>` + (depth < 8 ? branch(c.name, depth + 1) : "")).join("");
@@ -32417,126 +32420,499 @@ async function hmSapCases() {
   paint();
   return d;
 }
+// The sub-forms of SAP2000 26.3's Load Case Data, from the pictures of 2026-12-22 (Ahmed's PC): each takes its values,
+// keeps a changed copy and hands it back on OK. The values are SAP2000's own table fields ("Case - ..." of
+// SapLoadTables), so the .s2k and the .SDB carry them; the words are those of SAP2000's own saves (W1 to W7).
+const sapCaseNum = x => { const v = +x; return x === "" || x == null || !isFinite(v) ? "" : v !== 0 && Math.abs(v) < 0.01 ? v.toExponential(3).toUpperCase().replace(/E([+-])(\d)$/, "E$10$2") : sapNum(v); };
+const sapCaseNo = what => sapMessage(`${what} is not pictured in SAP2000 yet, so the Engine has no form for it. Set it in SAP2000 itself for now.`);
+const sapCaseFs = (legend, body, style) => `<fieldset style="margin:0 0 8px${style ? ";" + style : ""}"><legend>${legend}</legend>${body}</fieldset>`;
+const sapCaseLines = list => `<div style="display:grid;grid-template-columns:1fr 100px;gap:5px 14px;align-items:center">${list.map(([k, l, v, off]) => `<span${off ? ' class="kv"' : ""}>${l}</span>${k === "+no" ? `<select data-p="${v[0]}">${opts(["No", "Yes"], v[1])}</select>` : `<input ${k ? `data-p="${k}"` : ""} ${off ? 'class="grey" disabled' : ""} value="${off ? "" : esc(sapCaseNum(v))}">`}`).join("")}</div>`;
+// A box's number, or the form's own words when it is none.
+const sapCaseRead = (d, sel) => { const v = parseFloat(q(d, sel).value); if (!isFinite(v)) throw new Error("Give a number in every box."); return String(v); };
+const sapCaseOk = (d, f) => { try { f(); return true; } catch (e) { formError(d, e.message); return false; } };
+// A list of one or two numbers with its row of boxes on top and Add, Modify, Delete beside it.
+function sapCaseList(at, heads, rows, first, changed, off) {
+  let pick = rows.length ? 0 : -1;
+  const paint = () => {
+    const top = rows[pick] || first;
+    const spare = off ? (off[1] ? ["", `<th class="kv">${off[0]}</th>`] : [`<th class="kv">${off[0]}</th>`, ""]) : ["", ""], gap = t => t.replace("<th", "<td").replace(/>.*/, `><input class="grey" disabled></td>`), low = t => t && "<td></td>";
+    const put2 = (cells, f) => off && off[1] ? cells[0] + f(spare[1]) + cells.slice(1).join("") : f(spare[0]) + cells.join("");
+    at.innerHTML = `<div style="display:flex;gap:14px"><table class="list hmgrid" style="flex:1;align-self:flex-start"><thead><tr>${put2(heads.map(h => `<th>${h}</th>`), t => t)}</tr><tr class="edit">${put2(heads.map((h, i) => `<td><input data-c="${i}" value="${esc(i ? (top[i] === "0" ? "0" : sapCaseNum(top[i]) || "0") : heads.length > 1 && h === "Mode" ? top[i] : sapCaseNum(top[i]))}"></td>`), t => t && gap(t))}</tr></thead>
+      <tbody>${rows.map((r, k) => `<tr data-i="${k}" class="${k === pick ? "on" : ""}">${put2(r.map((x, i) => `<td>${esc(heads[i] === "Mode" ? x : sapCaseNum(x))}</td>`), low)}</tr>`).join("")}</tbody></table>
+      <div style="display:flex;flex-direction:column;gap:6px;width:70px"><button data-b="add">Add</button><button data-b="mod" ${pick < 0 ? "disabled" : ""}>Modify</button><button data-b="del" ${pick < 0 ? "disabled" : ""}>Delete</button></div></div>`;
+    const read = () => heads.map((h, i) => parseFloat(q(at, `[data-c="${i}"]`).value)), put = r => { if (r.some(x => !isFinite(x))) return false; return r.map(String); };
+    at.querySelectorAll("tbody tr").forEach(tr => tr.onclick = () => { pick = +tr.dataset.i; paint(); });
+    q(at, "[data-b=add]").onclick = () => { const r = put(read()); if (r) { rows.push(r); if (heads.length > 1) rows.sort((a, b) => a[0] - b[0]); pick = rows.indexOf(r); if (changed) changed(); paint(); } };
+    q(at, "[data-b=mod]").onclick = () => { const r = put(read()); if (r) { rows[pick] = r; if (changed) changed(); paint(); } };
+    q(at, "[data-b=del]").onclick = () => { rows.splice(pick, 1); pick = Math.min(pick, rows.length - 1); if (changed) changed(); paint(); };
+  };
+  paint();
+}
+// Modal Damping: constant or interpolated, with overrides by mode. {kind, damp, inter: [[frequency, damping]], over: [[mode, damping]]}.
+// SAP2000 keeps a frequency also where the damping was given by period (W2, W3). The proportional choice has no picture of its boxes.
+function sapModalDamping(md, save) {
+  const st = JSON.parse(JSON.stringify(md)); let by = "f";
+  const d = dialog("Modal Damping", `<div>${sapCaseFs("Modal Damping Type", [["C", "Constant Damping for all Modes"], ["I", "Interpolated Damping by Period or Frequency"], ["P", "Mass and Stiffness Proportional Damping by Coefficient"]].map(([v, l]) => `<label style="display:block"><input type="radio" name="mdT" value="${v}" ${st.kind === v ? "checked" : ""}> ${l}</label>`).join(""))}
+    <div id="mdB"></div><div style="display:grid;grid-template-columns:1.9fr 1fr;gap:12px">${sapCaseFs("Modal Damping Overrides", `<div id="mdO"></div>`)}<div id="mdK"></div></div></div>`,
+    [["OK", d => sapCaseOk(d, () => { if (st.kind === "C") st.damp = +sapCaseRead(d, "#mdV"); if (st.kind === "I" && st.inter.length < 1) throw new Error("Add at least one frequency with its damping."); save(st); })], ["Cancel"]], {width: 440});
+  dfInto(d, "#mdK");
+  const paint = () => {
+    const b = q(d, "#mdB");
+    if (st.kind === "C") b.innerHTML = sapCaseFs("Constant Modal Damping", `<div style="display:grid;grid-template-columns:1fr 110px;padding-left:16px;align-items:center"><span>Constant Damping for all Modes</span><input id="mdV" value="${esc(sapCaseNum(st.damp))}"></div>`);
+    else if (st.kind === "P") b.innerHTML = sapCaseFs("Mass and Stiffness Proportional Damping by Coefficient", `<p class="kv">SAP2000's boxes for this choice are not pictured yet. The case keeps the values it has.</p>`);
+    else {
+      b.innerHTML = sapCaseFs("Interpolated Modal Damping", `<div style="display:flex;gap:40px;margin-bottom:6px"><label><input type="radio" name="mdBy" value="p" ${by === "p" ? "checked" : ""}> Interpolated by Period</label><label><input type="radio" name="mdBy" value="f" ${by === "f" ? "checked" : ""}> Interpolated by Frequency</label></div><div id="mdI"></div>`);
+      const shown = st.inter.map(r => by === "p" ? [String(1 / r[0]), r[1]] : [...r]);
+      sapCaseList(q(d, "#mdI"), [by === "p" ? "Period" : "Frequency", "Damping"], shown, ["", "0"], () => { st.inter = shown.filter(r => +r[0] > 0).map(r => by === "p" ? [String(1 / r[0]), r[1]] : [...r]); }, by === "p" ? ["Frequency", 1] : ["Period", 0]);
+      b.querySelectorAll("[name=mdBy]").forEach(r => r.onchange = () => { by = r.value; paint(); });
+    }
+  };
+  d.querySelectorAll("[name=mdT]").forEach(r => r.onchange = () => {
+    if (r.value === "P" && md.kind !== "P") { q(d, `[name=mdT][value=${st.kind}]`).checked = true; return sapCaseNo("Mass and Stiffness Proportional Damping by Coefficient"); }
+    st.kind = r.value; paint();
+  });
+  sapCaseList(q(d, "#mdO"), ["Mode", "Damping"], st.over, ["1", "0"]);
+  paint();
+  return d;
+}
+// Nonlinear Parameters: of a nonlinear modal (FNA) history, a nonlinear direct history, or a nonlinear static or staged case.
+const sapCaseNl = {
+  fna: {PeriodStat: "0", DTMax: "0", DTMin: "0", FConvTol: "1E-05", EConvTol: "1E-05", ForceItMax: "100", ForceItMin: "2", ConvFactor: "1"},
+  direct: {DTMax: "0", DTMin: "0", EvLumpTol: "0.01", MaxEvPerStp: "24", MaxIterCS: "10", MaxIterNR: "40", ItConvTol: "0.0001"},
+  static: {MaxTotal: "200", MaxNull: "50", EvLumpTol: "0.01", MaxEvPerStp: "24", MaxIterCS: "10", MaxIterNR: "40", ItConvTol: "0.0001", TFMaxIter: "10", TFTol: "0.01", TFAccelFact: "1", TFNoStop: "No"},
+};
+const sapCaseNlSame = (kind, row) => Object.entries(sapCaseNl[kind]).every(([k, v]) => row[k] == null || row[k] === "" || row[k] === v || +row[k] === +v);
+function sapNonlinearPar(kind, row, save) {
+  const def = sapCaseNl[kind], of = v => k => v[k] == null || v[k] === "" ? def[k] : v[k];
+  const lines = (v, list) => list.map(([k, l]) => [k, l, v(k)]), whole = x => String(Math.round(+x));
+  const off = ["Use Line Search", "Max Line Searches per Iteration", "Line-search Acceptance Tol. (Relative)", "Line-search Step Factor", "Stop when Exceed Max Events per Step", "Minimum Event Step Size", "Maximum Null Events per Step", "Use Correction for Large Unbalance (Static Only)"].map(l => ["", l, "", true]);
+  const body = v => kind === "fna" ? sapCaseFs("SolutionControl", sapCaseLines(lines(v, [["PeriodStat", "Static Period"], ["DTMax", "Maximum Substep Size"], ["DTMin", "Minimum Substep Size"], ["FConvTol", "Force Convergence Tolerance (Relative)"], ["EConvTol", "Energy Convergence Tolerance (Relative)"], ["ForceItMax", "Maximum Iteration Limit"], ["ForceItMin", "Minimum Iteration Limit"], ["ConvFactor", "Convergence Factor"]])))
+    : sapCaseFs("Solution Control", `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px"><span>Solution Scheme</span><select style="width:170px"><option>Iterative Event-to-Event</option></select></div>`
+      + sapCaseLines([...lines(v, [...(kind === "static" ? [["MaxTotal", "Maximum Total Steps (Static Only)"], ["MaxNull", "Maximum Null Steps (Static Only)"]] : [["DTMax", "Maximum Substep Size"], ["DTMin", "Minimum Substep Size"]]), ["EvLumpTol", "Event Lumping Tolerance (Relative)"], ["MaxEvPerStp", "Maximum Events per Step"], ["MaxIterCS", "Maximum Constant-Stiff Iterations per Step"], ["MaxIterNR", "Maximum Newton-Raphson Iter. per Step"], ["ItConvTol", "Iteration Convergence Tolerance (Relative)"]]), ...off]))
+      + (kind === "static" ? sapCaseFs("Target Force Iteration", sapCaseLines([...lines(v, [["TFMaxIter", "Maximum Iterations per Stage"], ["TFTol", "Convergence Tolerance (Relative)"], ["TFAccelFact", "Acceleration Factor"]]), ["+no", "Continue Analysis If No Convergence", ["TFNoStop", v("TFNoStop")]]])) : "");
+  const d = dialog("Nonlinear Parameters", `<div><div id="npB">${body(of(row))}</div><div style="text-align:center;margin-top:10px"><button id="npR">Reset To Defaults</button></div><div id="npK"></div></div>`,
+    [["OK", d => sapCaseOk(d, () => { const r = {...row}; Object.keys(def).forEach(k => { const x = q(d, `[data-p=${k}]`); r[k] = x.tagName === "SELECT" ? x.value : sapCaseRead(d, `[data-p=${k}]`); }); if (kind !== "fna") r.SolScheme = r.SolScheme || "Iterative Events"; save(r); })], ["Cancel"]], {width: 440});
+  dfInto(d, "#npK", true);
+  // Counts have no point in SAP2000's boxes (200, 24, 10), but 101. and 3. in the FNA form.
+  const plain = () => ["MaxTotal", "MaxNull", "MaxEvPerStp", "MaxIterCS", "MaxIterNR", "TFMaxIter"].forEach(k => { const x = q(d, `[data-p=${k}]`); if (x) x.value = whole(x.value); });
+  plain(); q(d, "#npR").onclick = () => { q(d, "#npB").innerHTML = body(k => def[k]); plain(); };
+  return d;
+}
+// Direct Integration Damping: the viscous proportional part. SAP2000's coefficients from two periods or frequencies (W2: periods
+// 0.9 and 0.2 s at 0.04 and 0.05 give 0.4243 and 0.002753) are Rayleigh's.
+function sapDirectDamping(row, save) {
+  const st = {SpecifyType: "Direct", MassCoeff: "0", StiffCoeff: "0", ...row}, w = [["Direct", "Direct Specification"], ["Period", "Specify Damping by Period"], ["Frequency", "Specify Damping by Frequency"]];
+  if (st.SpecifyType === "Period") [1, 2].forEach(i => { if (+st["Period" + i] > 0) st["Frequency" + i] = String(1 / st["Period" + i]); });
+  if (st.SpecifyType === "Frequency") [1, 2].forEach(i => { if (+st["Frequency" + i] > 0) st["Period" + i] = String(1 / st["Frequency" + i]); });
+  const box = (id, unit) => `<span style="white-space:nowrap"><input id="${id}" style="width:86px"> ${unit || ""}</span>`;
+  const d = dialog("Direct Integration Damping", `<div>${sapCaseFs("Viscous Proportional Damping", `<div style="display:grid;grid-template-columns:1fr 130px 130px;gap:6px 14px;align-items:center"><span></span><span style="text-align:center">Mass Proportional<br>Coefficient</span><span style="text-align:center">Stiffness Proportional<br>Coefficient</span>
+      ${w.map(([v, l]) => `<label><input type="radio" name="ddT" value="${v}" ${st.SpecifyType === v ? "checked" : ""}> ${l}</label>${box("ddM" + v, v === "Direct" ? "1/sec" : "")}${box("ddK" + v, v === "Direct" ? "sec" : "")}`).join("")}
+      <label class="kv" style="grid-column:1 / span 2;margin-left:16px"><input type="checkbox" disabled> Specify As Period Ratio, T / T_mode, for This Mode</label><input class="grey" disabled style="width:86px"></div>
+    <div style="display:grid;grid-template-columns:60px 1fr 1fr 90px 100px;gap:6px 10px;align-items:center;margin-top:10px"><span></span><span>Period</span><span>Frequency</span><span>Damping</span><span></span>
+      ${[1, 2].map(i => `<span>${i === 1 ? "First" : "Second"}</span>${box("ddP" + i, "sec")}${box("ddF" + i, "cyc/sec")}${box("ddD" + i)}${i === 1 ? `<button id="ddR" style="grid-row:2 / span 2;grid-column:5">Recalculate<br>Coefficients</button>` : ""}`).join("")}</div>`)}
+    ${sapCaseFs("Additional Modal Damping", `<label><input id="ddA" type="checkbox"> Include Additional Modal Damping</label><div class="kv" style="display:grid;grid-template-columns:1fr 150px;gap:6px;margin:6px 0 0 24px;align-items:center"><span>Modal Load Case</span><input class="grey" disabled><label><input type="checkbox" disabled> Maximum Considered Modal Frequency</label><input class="grey" disabled></div><div style="text-align:center;margin-top:10px"><button disabled>Modify/Show Modal Damping Parameters...</button></div>`)}<div id="ddK"></div></div>`,
+    [["OK", d => sapCaseOk(d, () => { read(); const t = st.SpecifyType, r = {SpecifyType: t, MassCoeff: st.MassCoeff, StiffCoeff: st.StiffCoeff}; if (t !== "Direct") [1, 2].forEach(i => { r[t + i] = st[t + i]; r["Damping" + i] = st["Damping" + i]; }); save(r); })], ["Cancel"]], {width: 590});
+  dfInto(d, "#ddK", true);
+  const paint = () => {
+    const t = st.SpecifyType;
+    w.forEach(([v]) => [["M", "MassCoeff"], ["K", "StiffCoeff"]].forEach(([c, k]) => { const x = q(d, `#dd${c}${v}`); x.value = v === t ? (v === "Direct" ? String(+(+st[k]).toPrecision(8)) : sapCaseNum(st[k])) : ""; x.disabled = v !== t; x.readOnly = v !== "Direct"; x.className = v === "Direct" && v === t ? "" : "grey"; }));
+    [1, 2].forEach(i => [["P", "Period"], ["F", "Frequency"], ["D", "Damping"]].forEach(([c, k]) => { const x = q(d, `#dd${c}${i}`), on = t !== "Direct" && (k === "Damping" || k === t); x.disabled = t === "Direct"; x.readOnly = !on; x.className = on ? "" : "grey"; x.value = t === "Direct" ? "" : sapCaseNum(st[k + i]); }));
+    q(d, "#ddR").disabled = t === "Direct";
+  };
+  const read = () => {
+    const t = st.SpecifyType;
+    if (t === "Direct") { st.MassCoeff = sapCaseRead(d, "#ddMDirect"); st.StiffCoeff = sapCaseRead(d, "#ddKDirect"); return; }
+    [1, 2].forEach(i => {
+      // A box left as it was shown keeps its full number.
+      const keep = (id, k) => { if (q(d, id).value !== sapCaseNum(st[k])) st[k] = sapCaseRead(d, id); if (!(+st[k] >= 0)) throw new Error("Give a number in every box."); };
+      keep(`#dd${t[0]}${i}`, t + i); keep(`#ddD${i}`, "Damping" + i);
+      if (!(+st[t + i] > 0)) throw new Error(`Give a ${t.toLowerCase()} above 0.`);
+      st[(t === "Period" ? "Frequency" : "Period") + i] = String(1 / st[t + i]);
+    });
+    const [w1, w2] = [1, 2].map(i => 2 * Math.PI * st["Frequency" + i]), [x1, x2] = [+st.Damping1, +st.Damping2], den = w2 * w2 - w1 * w1;
+    if (Math.abs(den) < 1e-12) throw new Error(`The two ${t === "Period" ? "periods" : "frequencies"} must differ.`);
+    st.MassCoeff = String(2 * w1 * w2 * (x1 * w2 - x2 * w1) / den); st.StiffCoeff = String(2 * (x2 * w2 - x1 * w1) / den);
+  };
+  d.querySelectorAll("[name=ddT]").forEach(r => r.onchange = () => { st.SpecifyType = r.value; paint(); });
+  q(d, "#ddR").onclick = () => sapCaseOk(d, () => { read(); formError(d, ""); paint(); });
+  q(d, "#ddA").onchange = () => { q(d, "#ddA").checked = false; sapCaseNo("Additional modal damping"); };
+  paint();
+  return d;
+}
+// Time Integration Parameters. Hilber-Hughes-Taylor: gamma and beta follow alpha (-0.1 gives 0.6 and 0.3025, pictured). SAP2000's
+// table words are known for Newmark and Hilber-Hughes-Taylor only (W1), so OK refuses the other three by name.
+const sapCaseMethods = [["Newmark", "Newmark", ["Gamma", "Beta"]], ["Wilson", "Wilson", ["Theta"]], ["Collocation", "Collocation", ["Gamma", "Beta", "Theta"]], ["HilberHughesTaylor", "Hilber - Hughes - Taylor", ["Gamma", "Beta", "Alpha"]], ["ChungHulbert", "Chung and Hulbert", ["Gamma", "Beta", "Alpha", "AlphaM"]]];
+function sapTimeIntegration(row, save) {
+  const st = {IntMethod: "HilberHughesTaylor", Gamma: "0.5", Beta: "0.25", Alpha: "0", ...row};
+  const d = dialog("Time Integration Parameters", `<div>${sapCaseFs("Method", `<div style="display:grid;grid-template-columns:1fr 70px 90px;gap:6px 12px;align-items:center">${sapCaseMethods.map(([v, l, ps]) => ps.map((p, i) => `${i ? "<span></span>" : `<label><input type="radio" name="tiM" value="${v}" ${st.IntMethod === v ? "checked" : ""}> ${l}</label>`}<span data-l="${v}">${p === "AlphaM" ? "Alpha-m" : p}</span><input data-m="${v}" data-f="${p}">`).join("")).join("")}</div>`)}<div id="tiK"></div></div>`,
+    [["OK", d => sapCaseOk(d, () => { if (!["Newmark", "HilberHughesTaylor"].includes(st.IntMethod)) throw new Error(`SAP2000's word for ${sapCaseMethods.find(m => m[0] === st.IntMethod)[1]} is not in a SAP2000 save yet, so it cannot be kept. Choose it in SAP2000 itself for now.`); read(); save(st.IntMethod === "Newmark" ? {IntMethod: st.IntMethod, Gamma: st.Gamma, Beta: st.Beta} : {IntMethod: st.IntMethod, Gamma: st.Gamma, Beta: st.Beta, Alpha: st.Alpha}); })], ["Cancel"]], {width: 390});
+  dfInto(d, "#tiK", true);
+  const hht = () => { const a = +st.Alpha; st.Gamma = String(+(0.5 - a).toPrecision(12)); st.Beta = String(+((1 - a) * (1 - a) / 4).toPrecision(12)); };
+  const read = () => { if (st.IntMethod === "Newmark") ["Gamma", "Beta"].forEach(f => st[f] = sapCaseRead(d, `[data-m=Newmark][data-f=${f}]`)); else { const a = +sapCaseRead(d, "[data-m=HilberHughesTaylor][data-f=Alpha]"); if (a > 0 || a < -1 / 3) throw new Error("Alpha is from -1/3 to 0."); st.Alpha = String(a); hht(); } };
+  const paint = () => {
+    if (st.IntMethod === "HilberHughesTaylor") hht();
+    d.querySelectorAll("[data-m]").forEach(x => { const on = x.dataset.m === st.IntMethod, own = on && x.dataset.m === "HilberHughesTaylor" && x.dataset.f !== "Alpha"; x.disabled = !on || own; x.className = !on || own ? "grey" : ""; x.value = on ? st[x.dataset.f] ?? "" : ""; });
+    d.querySelectorAll("[data-l]").forEach(x => x.className = x.dataset.l === st.IntMethod ? "" : "kv");
+  };
+  d.querySelectorAll("[name=tiM]").forEach(r => r.onchange = () => { st.IntMethod = r.value; if (r.value === "Newmark") { st.Gamma = "0.5"; st.Beta = "0.25"; } paint(); });
+  q(d, "[data-m=HilberHughesTaylor][data-f=Alpha]").onchange = e => { if (isFinite(parseFloat(e.target.value))) { st.Alpha = String(parseFloat(e.target.value)); paint(); } };
+  paint();
+  return d;
+}
+// Hysteretic Damping of a steady state or power spectral density case.
+function sapHysteretic(row, save) {
+  const r = {MassCoeff: "0", StiffCoeff: "0.05", ...row};
+  const d = dialog("Hysteretic Damping", `<div>${sapCaseFs("Hysteretic Damping Type", `<label style="display:block"><input type="radio" name="hdT" checked> Constant Hysteretic Damping for all Frequencies</label><label style="display:block"><input id="hdI" type="radio" name="hdT"> Interpolated Hysteretic Damping by Frequency</label>`)}
+    ${sapCaseFs("Constant Hysteretic Damping", `<div style="display:grid;grid-template-columns:1fr 90px 90px;gap:6px 12px;align-items:end"><span></span><span style="text-align:center">Mass<br>Proportional<br>Coefficient</span><span style="text-align:center">Stiffness<br>Proportional<br>Coefficient</span><span style="padding-left:20px">Constant Coefficients</span><input data-p="MassCoeff" value="${esc(r.MassCoeff)}"><input data-p="StiffCoeff" value="${esc(r.StiffCoeff)}"></div>`)}<div id="hdK"></div></div>`,
+    [["OK", d => sapCaseOk(d, () => save({MassCoeff: sapCaseRead(d, "[data-p=MassCoeff]"), StiffCoeff: sapCaseRead(d, "[data-p=StiffCoeff]")}))], ["Cancel"]], {width: 400});
+  dfInto(d, "#hdK", true);
+  q(d, "#hdI").onchange = () => { q(d, "[name=hdT]").checked = true; sapCaseNo("Interpolated Hysteretic Damping by Frequency"); };
+  return d;
+}
+// Additional Frequencies of a steady state or power spectral density case.
+function sapAddFrequencies(name, af, modals, save) {
+  const st = JSON.parse(JSON.stringify(af));
+  const part = (id, on, label, head) => `<label style="display:block;margin-top:6px"><input id="${id}C" type="checkbox" ${on ? "checked" : ""}> ${label}</label><div id="${id}L" style="margin-left:20px"></div>`;
+  const d = dialog(`Additional Frequencies for ${name}`, `<div>${sapCaseFs("Modal Frequencies are from this Load Case", `<div style="display:grid;grid-template-columns:1fr 130px;align-items:center"><b>Modal Case</b><select id="afM">${opts(modals, st.modal || modals[0])}</select></div>`)}
+    ${sapCaseFs("Add Options", `<label style="display:block"><input id="afF" type="checkbox" ${st.freq ? "checked" : ""}> Add Modal Frequencies</label>${part("afD", st.dev, "Add Deviations from Modal Frequencies")}${part("afS", st.spec, "Add Specified Frequencies")}`)}<div id="afK"></div></div>`,
+    [["OK", d => { st.modal = q(d, "#afM").value; st.freq = q(d, "#afF").checked; save(st); }], ["Cancel"]], {width: 340});
+  dfInto(d, "#afK", true);
+  const paint = () => [["afD", "dev", "devs", "Signed Fractional Deviation"], ["afS", "spec", "specs", "Frequency (Hz)"]].forEach(([id, on, list, head]) => {
+    sapCaseList(q(d, `#${id}L`), [head], st[list], [""]);
+    q(d, `#${id}L`).querySelectorAll("input,button").forEach(x => x.disabled = x.disabled || !st[on]); q(d, `#${id}L`).className = st[on] ? "" : "kv";
+    q(d, `#${id}C`).onchange = e => { st[on] = e.target.checked; paint(); };
+  });
+  paint();
+  return d;
+}
+// Results Saved for Nonlinear Static Load Cases, as a staged construction case shows it. Only the first choice's word is in a
+// SAP2000 save (S08), so OK refuses the others by name.
+function sapStageResults(row, save) {
+  const list = ["End of Final Stage", "End of Each Stage", "Start and End of Each Stage", "Two or More Times In Each Stage"], was = row.StageSave || list[0], at = Math.max(0, list.findIndex(x => x.toLowerCase() === was.toLowerCase()));
+  const d = dialog("Results Saved for Nonlinear Static Load Cases", `<div>${sapCaseFs("Results Saved", list.map((l, i) => `<label style="display:block"><input type="radio" name="srT" value="${i}" ${i === at ? "checked" : ""}> ${l}</label>`).join("") + `<div style="display:grid;grid-template-columns:1fr 70px;gap:6px;margin:4px 0 0 20px"><span class="srN">Minimum Number of Steps for Application of Instantaneous Load</span><input class="srB"><span class="srN">Minimum Number of Steps for Analysis of Time Dependent Items</span><input class="srB"></div>`)}<div id="srK"></div></div>`,
+    [["OK", d => sapCaseOk(d, () => { const i = +q(d, "[name=srT]:checked").value; if (i !== at) { if (i) throw new Error(`SAP2000's word for "${list[i]}" is not in a SAP2000 save yet, so it cannot be kept. Choose it in SAP2000 itself for now.`); row.StageSave = list[0]; } save({...row, StageSave: row.StageSave || list[0]}); })], ["Cancel"]], {width: 450});
+  dfInto(d, "#srK", true);
+  const paint = () => { const on = q(d, "[name=srT]:checked").value === "3"; d.querySelectorAll(".srB").forEach((x, i) => { x.disabled = !on; x.className = "srB" + (on ? "" : " grey"); x.value = on ? row[i ? "StageMinTD" : "StageMinIns"] || "1" : ""; }); d.querySelectorAll(".srN").forEach(x => x.className = "srN" + (on ? "" : " kv")); };
+  d.querySelectorAll("[name=srT]").forEach(r => r.onchange = paint); paint();
+  return d;
+}
+
+// The case types the Engine keeps only as SAP2000's own rows, with SAP2000's word for each in Load Case Definitions (S08, y005).
+const sapRowCases = {StagedConst: "Staged Construction", LinMSStat: "Multi-step Static", LinSteady: "Steady-State", LinPower: "Power Spectral Density"};
+const sapRowCaseType = {"Staged Construction": "StagedConst", "Multi-step Static": "LinMSStat", "Steady State": "LinSteady", "Power Spectral Density": "LinPower"};
+const sapCaseTables = () => Object.keys(sapLoadFields).filter(t => t.startsWith("Case - "));
+// Every row SAP2000 keeps of a case, taken out (a case the Engine keeps as rows only, or the settings of a deleted one).
+async function sapCaseRowsOut(name, tables) {
+  for (const t of [...sapCaseTables(), "Load Case Definitions"]) if (sapRowsOf(tables, t, "Case", name).length) { const j = await sapPut(t, name, []); if (!j.ok) return j; }
+  return {ok: true};
+}
+
 async function hmSapCase(c, a, xd, after, copy) {
-  const defs = await hmDefs();
-  let type = c ? c.type : "Linear Static", fam = c && c.type === "Hyperstatic" ? "Hyperstatic" : c ? sapCaseFamOf(c.type) : "Static", solution = /Direct/.test(type) ? "D" : "M", sapOnly = null;
-  let loads = c ? c.loads.map(l => ({...l})) : [], damping = c ? c.damping : 0.05, pickL = -1;
+  const defs = await hmDefs(), tables = await sapRows(), rowOnly = c && sapRowCases[c.sapType], sd = (await hmRun("structure_definitions", {}, true)).result || {};
+  let type = c ? c.type : "Linear Static", fam = !c ? "Static" : rowOnly ? Object.keys(sapRowCaseType).find(k => sapRowCaseType[k] === c.sapType) : c.type === "Hyperstatic" ? "Hyperstatic" : sapCaseFamOf(c.type), solution = /Direct/.test(type) ? "D" : "M", sapOnly = null;
+  let loads = c ? (c.loads || []).map(l => ({...l})) : [], damping = c && c.damping != null ? c.damping : 0.05, pickL = -1, adv = false;
   const fns = k => a.functions.filter(f => f.kind === k).map(f => f.name);
-  const modals = a.load_cases.filter(x => x.type.startsWith("Modal")).map(x => x.name), nonlinear = a.load_cases.filter(x => x.type.startsWith("Nonlinear") && (!c || x.name !== c.name)).map(x => x.name);
+  const others = a.load_cases.filter(x => !c || x.name !== c.name), modals = a.load_cases.filter(x => x.type.startsWith("Modal")).map(x => x.name);
+  const nonlinear = others.filter(x => x.type === "Nonlinear Static" || x.type === "Nonlinear Direct History").map(x => x.name), fnas = others.filter(x => x.type === "Nonlinear Modal History (FNA)").map(x => x.name);
   const linears = a.load_cases.filter(x => x.type === "Linear Static").map(x => x.name), base = c && c.type === "Hyperstatic" ? ((xd.hyperstatic_cases || []).find(h => h.name === c.name) || {}).base_case : null;
   let n = 1; while (a.load_cases.some(x => x.name === "ACASE" + n)) n++;
-  const defName = "ACASE" + n, ms = a.mass_source.name || "MSSSRC1";
-  const fs = (id, legend, body, style) => `<fieldset id="${id}" style="margin:0 0 6px${style ? ";" + style : ""}"><legend>${legend}</legend>${body}</fieldset>`;
+  const defName = "ACASE" + n, ms = a.mass_source.name || "MSSSRC1", masses = (a.mass_sources || []).map(x => typeof x === "string" ? x : x.name).filter(Boolean);
+  // SAP2000's own rows of the case, without its name: what the form shows beyond the Engine's case, and what OK puts back.
+  const had = c ? Object.fromEntries([...sapCaseTables(), "Load Case Definitions"].map(t => [t, sapRowsOf(tables, t, "Case", c.name).map(r => { const x = {...r}; delete x.Case; return x; })])) : {};
+  const rows = t => had[t] || [], row = t => rows(t)[0] || {}, defRow = {...row("Load Case Definitions")};
+  const isRs = c && c.type === "Response Spectrum", mdT = isRs ? "Case - Response Spectrum" : "Case - Modal History", hist = /Direct/.test(type) ? "Case - Direct History" : "Case - Modal History";
+  let md = {kind: rows(mdT + " 3 - Interpolated Damping").length ? "I" : rows(mdT + " 4 - Proportional Damping").length ? "P" : "C", damp: damping, inter: rows(mdT + " 3 - Interpolated Damping").map(r => [r.Frequency || String(1 / r.Period), r.Damping]), over: rows(mdT + " 5 - Damping Overrides").map(r => [r.Mode, r.Damping])};
+  const mdProp = rows(mdT + " 4 - Proportional Damping");
+  let visc = row("Case - Direct History 3 - Viscous Proportional Damping"), integ = row("Case - Direct History 4 - Integration Parameters"), nlDir = row("Case - Direct History 5 - Nonlinear Parameters"), nlFna = row("Case - Modal History 6 - Nonlinear Parameters"), nlSt = {...row("Case - Static 4 - Nonlinear Parameters")};
+  const freqT = c && c.sapType === "LinPower" ? "Case - Power Spectral Density" : "Case - Steady State", fg = row(freqT + " 1 - General"), fa = row(freqT + " 3 - Added Frequencies General");
+  let hyst = {MassCoeff: "0", StiffCoeff: "0.05", ...row(freqT + " 6 - Constant Damping")}, af = {modal: defRow.ModalCase || "", freq: fa.AddMFreq === "Yes", dev: fa.AddMDev === "Yes", spec: fa.AddSpFreq === "Yes", devs: rows(freqT + " 4 - Added Frequency Deviations").map(r => [r.Deviation]), specs: rows(freqT + " 5 - Added Specified Frequencies").map(r => [r.Frequency])};
+  // The loads' own fields, laid beside the Engine's loads as SAP2000's rows have them, or read from the rows alone.
+  const loadRow = r => { const acc = /^acc/i.test(r.LoadType || (isRs ? "Accel" : "")); return {...(acc ? {accel: String(r.LoadName || "").replace(/^Accel /, "")} : {pattern: r.LoadName}), factor: +(acc ? r.TransAccSF ?? r.LoadSF : r.LoadSF) || 0, function: r.Function, angle: +r.Angle || 0, arrival: +r.ArrivalTime || 0, time: +(r.TimeFactor ?? 1), phase: +r.PhaseAngle || 0, cs: r.CoordSys || "GLOBAL"}; };
+  if (rowOnly) loads = rows(c.sapType === "LinMSStat" ? "Case - Multistep Static 1 - Load Assignments" : freqT + " 2 - Load Assignments").map(loadRow);
+  else rows((isRs ? "Case - Response Spectrum" : hist) + " 2 - Load Assignments").map(loadRow).forEach(r => { const l = loads.find(x => (x.accel || x.pattern) === (r.accel || r.pattern) && x.time == null); if (l) { l.time = r.time; l.cs = r.cs; } });
+  loads.forEach(l => { l.time = l.time ?? 1; l.cs = l.cs || "GLOBAL"; l.phase = l.phase || 0; });
+  // The stages of a staged construction case: each its definition and its operations.
+  let stages = rows("Case - Static 5 - Nonlinear Stage Definitions").map(s => ({...s, ops: rows("Case - Static 6 - Nonlinear Stage Data").filter(o => o.Stage === s.Stage).map(o => ({...o}))})), pickS = stages.length ? 0 : -1, pickO = -1;
+  const fs = (id, legend, body, style) => `<fieldset id="${id}" style="margin:0 0 6px${style ? ";" + style : ""}"><legend style="white-space:nowrap">${legend}</legend>${body}</fieldset>`;
   const radio = (nm, v, l, on, dis) => `<label style="display:block"><input type="radio" name="${nm}" value="${v}" ${on ? "checked" : ""} ${dis ? "disabled" : ""}> ${l}</label>`;
-  const grey = (l, v) => `<div style="display:flex;justify-content:space-between;align-items:center;margin:3px 0"><span>${l}</span><input class="grey" readonly disabled style="width:110px" value="${esc(v)}"></div>`;
-  const shown = (l, v, b) => `<div style="display:flex;gap:8px;align-items:center;margin:3px 0"><span style="flex:1">${l}</span><input id="${b}V" class="grey" readonly style="width:120px;text-align:center" value="${esc(v)}"><button id="${b}" ${b === "cDmp" ? "" : "disabled"}>Modify/Show...</button></div>`;
-  const d = dialog("Load Case Data", `<div style="display:grid;grid-template-columns:1fr 1fr;gap:0 8px">
-      <div style="display:grid;grid-template-columns:1fr 150px;gap:6px">${fs("cNm", "Load Case Name", `<div style="display:flex;gap:6px"><input id="cN" style="flex:1" value="${esc(c ? (copy ? c.name + " copy" : c.name) : defName)}"><button id="cDef" style="white-space:nowrap">Set Def Name</button></div>`)}
-        ${fs("cNo", "Notes", `<button disabled title="The Engine does not keep a load case's notes yet">Modify/Show...</button>`)}</div>
-      ${fs("cTy", "Load Case Type", `<div style="display:flex;gap:6px"><select id="cF" style="flex:1">${opts(sapCaseFams, fam)}</select><button disabled title="Design load case options are set in the Design menu">Design...</button></div>`)}
+  const shown = (l, v, b) => `<div style="display:flex;gap:8px;align-items:center;margin:3px 0"><span style="flex:1">${l}</span><input id="${b}V" class="grey" readonly style="width:145px;text-align:center" value="${esc(v)}"><button id="${b}">Modify/Show...</button></div>`;
+  const g1 = row("Case - Response Spectrum 1 - General"), m1 = row("Case - Modal 1 - General"), b1 = row("Case - Buckling 1 - General"), h1 = row("Case - Modal History 1 - General");
+  const d = dialog("Load Case Data", `<div id="cAll" style="display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:0 8px">
+      <div style="display:grid;grid-template-columns:minmax(0,1fr) 124px;gap:6px">${fs("cNm", "Load Case Name", `<div style="display:flex;gap:6px"><input id="cN" style="flex:1;min-width:0" value="${esc(c ? (copy ? c.name + " copy" : c.name) : defName)}"><button id="cDef" style="white-space:nowrap">Set Def Name</button></div>`)}
+        ${fs("cNo", "Notes", `<div style="text-align:center"><button id="cNotes">Modify/Show...</button></div>`)}</div>
+      ${fs("cTy", "Load Case Type", `<div style="display:flex;gap:6px"><select id="cF" style="flex:1;min-width:0">${opts(sapCaseFams, fam)}</select><button id="cDes">Design...</button></div>`)}
       <div id="cLeft">
-        ${fs("cInit", "", `<div id="cIr0"></div><div style="display:flex;gap:6px;align-items:center"><span id="cIr1" style="flex:1"></span><select id="cI" style="width:120px">${opts([["", ""], ...nonlinear.map(x => [x, x])], c && c.initial_case || nonlinear[0] || "")}</select></div><div class="kv" style="display:flex;gap:10px;margin-left:8px"><span>Important Note:</span><span id="cInote"></span></div>`)}
+        ${fs("cInit", "", `<div id="cIr0"></div><div style="display:flex;gap:6px;align-items:center"><span id="cIr1" style="flex:1"></span><select id="cI" style="width:120px"></select></div><div class="kv" style="display:flex;gap:10px;margin-left:8px"><span style="white-space:nowrap">Important Note:</span><span id="cInote"></span></div>`)}
         ${fs("cBase", "Base Case", `<div style="display:flex;justify-content:space-between;align-items:center"><span>Linear Case Name</span><select id="cBc" style="width:180px">${opts(linears, base || linears[0])}</select></div><p class="kv" style="margin:4px 0 0">Note:  Reactions from this linear case are applied as loads to an unsupported structure for hyperstatic analysis.</p>`)}
         ${fs("cMC", "Modal Combination", `<div style="display:flex;gap:8px"><div>${[["CQC", "CQC"], ["SRSS", "SRSS"], ["ABS", "Absolute"], ["GMC", "GMC"], ["NRC 10 Percent", "NRC 10 Percent"], ["Double Sum", "Double Sum"]].map(([v, l]) => radio("cMcb", v, l, (c && c.modal_combo || "CQC") === v)).join("")}</div>
-          <div style="flex:1">${grey("GMC  f1", "1.")}${grey("GMC  f2", "0.")}<div style="display:flex;justify-content:space-between;align-items:center"><span>Periodic + Rigid Type</span><select disabled style="width:110px"><option>SRSS</option></select></div></div></div>`)}
-        ${fs("cMLC", "Modal Load Case", `<div style="display:flex;justify-content:space-between;align-items:center"><span id="cMcL">Use Modes from Case</span><select id="cMc" style="width:140px">${opts(modals.map(m => [m, m]), c && c.modal_case || modals[0])}</select></div><div id="cMcR">${radio("cAcc", "std", "Standard - Acceleration Loading", true, true)}${radio("cAcc", "adv", "Advanced - Displacement Inertia Loading", false, true)}</div>`)}
-        ${fs("cModes", "Number of Modes", `<div style="display:grid;grid-template-columns:1fr 110px;gap:4px;padding-left:16px"><span>Maximum Number of Modes</span><input id="cMx" type="number" value="${c ? c.max_modes : 12}"><span>Minimum Number of Modes</span><input id="cMn" type="number" value="${c ? c.min_modes : 1}"></div>`)}
-        ${fs("cLA", "Loads Applied", `<div id="cLAg"></div><label id="cAdvL"><input type="checkbox" disabled> Show Advanced Load Parameters</label>`)}
-        ${fs("cTS", "Time Step Data", `<div style="display:grid;grid-template-columns:1fr 110px;gap:4px;padding-left:16px"><span>Number of Output Time Steps</span><input id="cS" type="number" value="${c ? c.steps : 100}"><span>Output Time Step Size</span><input id="cSz" type="number" step="any" value="${c ? c.step_size : 0.1}"></div>`)}
-        ${fs("cFS", "Frequency Step Data", `<div style="display:flex;gap:8px"><div style="display:grid;grid-template-columns:110px 80px;gap:4px"><span>First Frequency</span><input class="grey" disabled value="0."><span>Last Frequency</span><input class="grey" disabled value="1."><span>Number of Increments</span><input class="grey" disabled value="1"></div>
-          <div><button disabled>Set Additional Frequencies</button><div class="kv">Modal Case:  None<br>Add Modal Frequencies?  No<br>Num Modal Freq Deviations:  0<br>Num Specified Frequencies:  0</div></div></div>`)}
-        ${fs("cStg", "Stage Definition", `<table class="list hmgrid"><tr><th>Stage No.</th><th>Duration (Days)</th><th>Provide Output</th><th>Output Label</th><th>User Comments</th></tr><tr><td></td><td></td><td>Yes</td><td></td><td></td></tr></table><label><input type="checkbox" disabled> Expand Stage Definition</label>`)}
-        ${fs("cStD", "Data For Stage", `<table class="list hmgrid"><tr><th>Operation</th><th>Object Type</th><th>Object Name</th><th>Age At Add</th><th>Type</th><th>Name</th><th>Scale Factor</th></tr><tr><td>Add Structure</td><td>Group</td><td>ALL</td><td>0</td><td></td><td></td><td>1</td></tr></table><label><input type="checkbox" disabled> Expand Stage Data</label>`)}
-        ${fs("cBk", "Other Parameters", `<div style="display:grid;grid-template-columns:1fr 110px;gap:4px"><span>Number of Buckling Modes</span><input id="cBn" type="number" value="${c && c.type === "Buckling" ? c.max_modes : 6}"><span>Eigenvalue Convergence Tolerance</span><input class="grey" disabled value="1.000E-09"></div>`)}
-        ${fs("cMo", "Other Parameters", `<div style="display:grid;grid-template-columns:1fr 110px;gap:4px"><span>Frequency Shift (Center)</span><input class="grey" disabled value="0."><span>Cutoff Frequency (Radius)</span><input class="grey" disabled value="0."><span>Convergence Tolerance</span><input class="grey" disabled value="1.000E-09"></div><label><input type="checkbox" checked disabled> Allow Automatic Frequency Shifting</label>`)}
-        ${fs("cOP", "Other Parameters", `<div id="cOPb"></div>`)}
+          <div style="flex:1;display:grid;grid-template-columns:1fr 110px;gap:4px 10px;align-content:start;align-items:center;justify-items:end"><span>GMC  f1</span><input id="cG1" value="${esc(sapCaseNum(g1.GMCf1 ?? 1))}" style="width:100%;box-sizing:border-box"><span>GMC  f2</span><input id="cG2" value="${esc(sapCaseNum(g1.GMCf2 ?? 0))}" style="width:100%;box-sizing:border-box"><span>Periodic + Rigid Type</span><select id="cPR" style="width:110px">${opts([["SRSS", "SRSS"], ["ABS", "Absolute"]], g1.PerRigid || "SRSS")}</select></div></div>`)}
+        ${fs("cMLC", "Modal Load Case", `<div style="display:flex;justify-content:space-between;align-items:center"><span id="cMcL">Use Modes from Case</span><select id="cMc" style="width:140px">${opts(modals.map(m => [m, m]), c && c.modal_case || modals[0])}</select></div><div id="cMcR">${radio("cAcc", "std", "Standard - Acceleration Loading", true)}${radio("cAcc", "adv", "Advanced - Displacement Inertia Loading", false)}</div>`)}
+        ${fs("cModes", "Number of Modes", `<div style="display:grid;grid-template-columns:1fr 110px;gap:4px;padding-left:16px"><span>Maximum Number of Modes</span><input id="cMx" type="number" value="${c && c.max_modes != null ? c.max_modes : 12}"><span>Minimum Number of Modes</span><input id="cMn" type="number" value="${c && c.min_modes != null ? c.min_modes : 1}"></div>`)}
       </div>
       <div id="cRight">
-        <div id="cTop" style="gap:0 8px;grid-template-columns:1fr 1fr">${fs("cAT", "Analysis Type", `<div id="cATb"></div>`, "grid-column:1")}
+        <div id="cTop" style="gap:0 8px;grid-template-columns:minmax(0,1fr) minmax(0,1.35fr)">${fs("cAT", "Analysis Type", `<div id="cATb"></div>`, "grid-column:1")}
         ${fs("cSol", "Solution Type", `<div id="cSolb"></div>`, "grid-column:2;grid-row:1 / span 2")}
         ${fs("cTM", "Type of Modes", radio("cSm", "Modal - Eigen", "Eigen Vectors", type !== "Modal - Ritz") + radio("cSm", "Modal - Ritz", "Ritz Vectors", type === "Modal - Ritz"))}
-        ${fs("cDC", "Directional Combination", [["SRSS", "SRSS"], ["CQC3", "CQC3"], ["ABS", "Absolute"]].map(([v, l]) => radio("cDcb", v, l, (c && c.dir_combo || "SRSS") === v)).join("") + `<div style="display:flex;justify-content:space-between"><span class="kv">Scale Factor</span><input class="grey" disabled style="width:80px"></div>`)}
-        ${fs("cGeo", "Geometric Nonlinearity Parameters", [["None", "None"], ["P-Delta", "P-Delta"], ["P-Delta and Large Displacements", "P-Delta plus Large Displacements"]].map(([v, l]) => radio("cG", v, l, (c && c.geometric || "None") === v)).join(""))}
-        ${fs("cHT", "History Type", `<div style="display:flex;gap:10px"><div>${radio("cHt", "T", "Transient", true)}${radio("cHt", "P", "Periodic", false, true)}</div><label id="cColl"><input type="checkbox" disabled> Consider Collapse</label></div>`, "grid-column:1")}</div>
-        ${fs("cMS", "Mass Source", `<select id="cMSs" disabled style="width:100%"></select>`)}
-        ${fs("cEcc", "Diaphragm Eccentricity", `<div style="display:grid;grid-template-columns:1fr 90px;gap:4px;align-items:center"><span>Eccentricity Ratio</span><input class="grey" disabled value="0."><span>Override Eccentricities</span><button disabled>Override...</button></div>`)}
-      </div></div>`,
-    [["OK", d => ok(d), true], ["Cancel"]], {width: 820});
+        ${fs("cDC", "Directional Combination", [["SRSS", "SRSS"], ["CQC3", "CQC3"], ["ABS", "Absolute"]].map(([v, l]) => radio("cDcb", v, l, (c && c.dir_combo || "SRSS") === v)).join("") + `<div style="display:flex;justify-content:space-between;align-items:center;margin-left:20px"><span id="cSFl" class="kv">Scale Factor</span><input id="cSF" class="grey" disabled style="width:70px"></div>`)}
+        ${fs("cGeo", "Geometric Nonlinearity Parameters", [["None", "None"], ["P-Delta", "P-Delta"], ["P-Delta and Large Displacements", "P-Delta plus Large Displacements"]].map(([v, l]) => radio("cG", v, l, (c && !rowOnly && c.geometric || {"P-Delta": "P-Delta", "Large Displ": "P-Delta and Large Displacements"}[nlSt.GeoNonLin] || "None") === v)).join(""), "grid-column:1 / span 2")}
+        ${fs("cHT", "History Type", `<div style="display:flex;gap:10px"><div id="cHTb"></div><label id="cColl"><input id="cCol" type="checkbox"> Consider Collapse</label></div>`, "grid-column:1")}</div>
+        ${fs("cMS", "Mass Source", `<div id="cMSb"></div>`)}
+        ${fs("cShow", "Show Stages", `<div style="text-align:center"><button id="cTree">Show Stages In Tree View...</button></div>`)}
+        ${fs("cEcc", "Diaphragm Eccentricity", `<div style="display:grid;grid-template-columns:1fr 80px;gap:6px;align-items:center"><span>Eccentricity Ratio</span><input id="cEc" value="${esc(sapCaseNum(isRs && c.eccentricity || 0))}"><span>Override Eccentricities</span><button id="cOv">Override...</button></div>`)}
+      </div>
+      <div id="cWide" style="grid-column:1 / span 2">
+        ${fs("cStD", "Data For Stage", `<div id="cStDg"></div>`)}
+      </div>
+      <div id="cLeft2">
+        ${fs("cLA", "Loads Applied", `<div id="cLAg"></div>`)}
+        ${fs("cStg", "Stage Definition", `<div id="cStgg"></div>`)}
+        ${fs("cTS", "Time Step Data", `<div style="display:grid;grid-template-columns:1fr 110px;gap:4px;padding-left:16px"><span>Number of Output Time Steps</span><input id="cS" type="number" value="${c && c.steps != null ? c.steps : 100}"><span>Output Time Step Size</span><input id="cSz" type="number" step="any" value="${c && c.step_size != null ? c.step_size : 0.1}"></div>`)}
+        ${fs("cFS", "Frequency Step Data", `<div style="display:flex;gap:10px"><div style="display:grid;grid-template-columns:135px 70px;gap:4px;padding-left:12px"><span>First Frequency</span><input id="cF1" value="${esc(sapCaseNum(fg.FirstFreq ?? 0))}"><span>Last Frequency</span><input id="cF2" value="${esc(sapCaseNum(fg.LastFreq ?? 1))}"><span>Number of Increments</span><input id="cFn" value="${esc(fg.NumFreqInc ?? "1")}"></div>
+          <div><button id="cAF">Set Additional Frequencies</button><div class="kv" id="cAFt"></div></div></div>`)}
+        ${fs("cBk", "Other Parameters", `<div style="display:grid;grid-template-columns:1fr 110px;gap:4px"><span>Number of Buckling Modes</span><input id="cBn" type="number" value="${c && c.type === "Buckling" ? c.max_modes : 6}"><span>Eigenvalue Convergence Tolerance</span><input id="cBt" value="${b1.EigenTol ? esc(sapCaseNum(b1.EigenTol)) : "1.000E-09"}"></div>`)}
+        ${fs("cMo", "Other Parameters", `<div style="display:grid;grid-template-columns:1fr 110px;gap:4px"><span>Frequency Shift (Center)</span><input id="cEs" value="${esc(sapCaseNum(m1.EigenShift ?? 0))}"><span>Cutoff Frequency (Radius)</span><input id="cEc2" value="${esc(sapCaseNum(m1.EigenCutoff ?? 0))}"><span>Convergence Tolerance</span><input id="cEt" value="${m1.EigenTol ? esc(sapCaseNum(m1.EigenTol)) : "1.000E-09"}"></div><label><input id="cAs" type="checkbox" ${m1.AutoShift === "No" ? "" : "checked"}> Allow Automatic Frequency Shifting</label>`)}
+        ${fs("cOP", "Other Parameters", `<div id="cOPb"></div>`)}
+      </div>
+      <div id="cOk" style="align-self:end"></div></div>`,
+    [["OK", d => { ok(d); return false; }, true], ["Cancel"]], {width: 800});
+  dfInto(d, "#cOk");
+  const nlOn = () => { const x = q(d, "[name=cAL]:checked"); return x ? x.value === "N" : type.startsWith("Nonlinear"); };
   const ttl = () => {
-    const nl = q(d, "[name=cAL]:checked") && q(d, "[name=cAL]:checked").value === "N";
+    const nl = nlOn();
     return fam === "Static" ? (nl ? "Nonlinear Static" : "Linear Static") : fam === "Staged Construction" ? "Staged Construction Staged Construction" : fam === "Multi-step Static" ? "Linear Multi-step Static"
-      : fam === "Time History" ? (nl ? "Nonlinear " : "Linear ") + (solution === "D" ? "Direct Integration History" : solution === "F" ? "Frequency Domain History" : "Modal History") : fam === "Steady State" ? "Steady-State" : fam;
+      : fam === "Time History" ? (solution === "M" && nl ? "Nonlinear Modal History (FNA)" : (nl ? "Nonlinear " : "Linear ") + (solution === "D" ? "Direct Integration History" : solution === "F" ? "Frequency Domain History" : "Modal History")) : fam === "Steady State" ? "Steady-State" : fam;
   };
   const typeNow = () => {
-    const nl = q(d, "[name=cAL]:checked") && q(d, "[name=cAL]:checked").value === "N";
-    sapOnly = ["Staged Construction", "Multi-step Static", "Steady State", "Power Spectral Density"].includes(fam) || (fam === "Time History" && solution === "F") ? ttl() : null;
+    const nl = nlOn();
+    sapOnly = fam === "Time History" && solution === "F" ? ttl() : null;
     return fam === "Static" ? (nl ? "Nonlinear Static" : "Linear Static") : fam === "Modal" ? q(d, "[name=cSm]:checked").value : fam === "Response Spectrum" ? "Response Spectrum" : fam === "Buckling" ? "Buckling"
       : fam === "Time History" ? (nl ? (solution === "D" ? "Nonlinear Direct History" : "Nonlinear Modal History (FNA)") : (solution === "D" ? "Linear Direct History" : "Linear Modal History")) : fam;
   };
-  const ok = d => {
-    const name = q(d, "#cN").value.trim(); type = typeNow();
-    if (sapOnly) { formError(d, `The Engine does not keep ${sapOnly} load cases yet, so this case cannot be added.`); return false; }
-    if (fam === "Hyperstatic") return submit(d, "define_hyperstatic_case", {name, base_case: q(d, "#cBc").value}, after);
-    const init = q(d, "[name=cIr]:checked").value === "1" ? q(d, "#cI").value || undefined : undefined;
-    return submit(d, "define_load_case", {name, was: c && !copy && c.name !== name ? c.name : undefined, type, loads: loads.map(l => l.accel ? {accel: l.accel, factor: +l.factor, function: l.function || undefined, angle: +l.angle || 0, arrival: +l.arrival || 0} : {pattern: l.pattern, factor: +l.factor, function: l.function || undefined, arrival: +l.arrival || 0}),
-      initial_case: init, max_modes: type === "Buckling" ? parseInt(q(d, "#cBn").value) || 6 : parseInt(q(d, "#cMx").value) || 12, min_modes: parseInt(q(d, "#cMn").value) || 1, modal_case: q(d, "#cMc").value || "MODAL",
-      modal_combo: q(d, "[name=cMcb]:checked").value, dir_combo: q(d, "[name=cDcb]:checked").value, damping, eccentricity: 0, steps: parseInt(q(d, "#cS").value) || 100, step_size: fnum(d, "#cSz"), geometric: q(d, "[name=cG]:checked").value}, after);
+  const num = id => { const v = parseFloat(q(d, id).value); if (!isFinite(v)) throw new Error("Give a number in every box."); return v; };
+  const accelRow = l => l.accel ? {LoadType: "Accel", LoadName: "Accel " + l.accel, TransAccSF: String(l.factor), CoordSys: l.cs, Angle: String(+l.angle || 0)} : {LoadType: "Load pattern", LoadName: l.pattern, LoadSF: String(l.factor)};
+  // What each table of the case holds on OK; a table left out of the answer keeps no rows of the case.
+  const rowsNow = () => {
+    const out = {}, one = (t, r) => { if (Object.keys(r).length) out[t] = [r]; }, keep = (t, r) => ({...row(t), ...r}), g = q(d, "[name=cG]:checked").value;
+    const def = {...defRow}, mass = q(d, "#cMSs") && q(d, "#cMSs").value; if (mass && mass !== "Previous") def.MassSource = mass; else delete def.MassSource;
+    const geo = {"None": "None", "P-Delta": "P-Delta"}[g] || "Large Displ", dampT = fam === "Response Spectrum" ? "Case - Response Spectrum" : "Case - Modal History";
+    if (fam === "Response Spectrum" || type === "Linear Modal History" || type === "Nonlinear Modal History (FNA)") {
+      if (md.kind === "I") out[dampT + " 3 - Interpolated Damping"] = md.inter.map(([f, x]) => ({Frequency: f, Damping: x}));
+      if (md.kind === "P") out[dampT + " 4 - Proportional Damping"] = mdProp;
+      if (md.over.length) out[dampT + " 5 - Damping Overrides"] = md.over.map(([m, x]) => ({Mode: m, Damping: x}));
+    }
+    // A load's coordinate system and time factor are SAP2000's own; the rest of the row is the Engine's.
+    const timed = t => { if (loads.some(l => +l.time !== 1 || l.cs !== "GLOBAL")) out[t] = loads.map(l => ({...accelRow(l), Function: l.function || "", ...(fam === "Response Spectrum" ? {} : {TimeFactor: String(l.time), ArrivalTime: String(+l.arrival || 0)})})); };
+    if (fam === "Response Spectrum") {
+      const f1 = num("#cG1"), f2 = num("#cG2"), pr = q(d, "#cPR").value, abs = q(d, "[name=cDcb]:checked").value === "ABS", r = keep("Case - Response Spectrum 1 - General", {});
+      ["GMCf1", "GMCf2", "PerRigid", "ABSSF", "ModalCombo", "DirCombo", "ConstDamp", "EccenRatio"].forEach(k => delete r[k]);
+      if (q(d, "[name=cMcb]:checked").value !== "ABS") Object.assign(r, {GMCf1: String(f1), GMCf2: String(f2), PerRigid: pr});
+      if (abs) r.ABSSF = String(num("#cSF"));
+      one("Case - Response Spectrum 1 - General", r); timed("Case - Response Spectrum 2 - Load Assignments");
+      if (rows("Case - Response Spectrum 6 - Eccentricity Overrides").length) out["Case - Response Spectrum 6 - Eccentricity Overrides"] = rows("Case - Response Spectrum 6 - Eccentricity Overrides");
+    }
+    if (type === "Linear Modal History" && q(d, "[name=cHt]:checked").value === "P") one("Case - Modal History 1 - General", {HistoryType: "Periodic"});
+    if (/Modal History/.test(type)) timed("Case - Modal History 2 - Load Assignments");
+    if (type === "Nonlinear Modal History (FNA)") one("Case - Modal History 6 - Nonlinear Parameters", nlFna);
+    if (/Direct History/.test(type)) {
+      timed("Case - Direct History 2 - Load Assignments");
+      if (visc.SpecifyType && (visc.SpecifyType !== "Direct" || +visc.MassCoeff || +visc.StiffCoeff)) one("Case - Direct History 3 - Viscous Proportional Damping", visc);
+      one("Case - Direct History 4 - Integration Parameters", integ);
+      if (type.startsWith("Nonlinear")) one("Case - Direct History 5 - Nonlinear Parameters", {...nlDir, ...(Object.keys(nlDir).length || geo !== "None" ? {GeoNonLin: geo} : {})});
+    }
+    if (type === "Nonlinear Static") { one("Case - Static 4 - Nonlinear Parameters", {...nlSt, ...(Object.keys(nlSt).length ? {GeoNonLin: geo} : {})}); one("Case - Static 2 - Nonlinear Load Application", row("Case - Static 2 - Nonlinear Load Application")); if (rows("Case - Static 7 - Additional Controlled Displacements").length) out["Case - Static 7 - Additional Controlled Displacements"] = rows("Case - Static 7 - Additional Controlled Displacements"); }
+    if (type === "Modal - Eigen" || type === "Modal - Ritz") {
+      const r = {EigenShift: String(num("#cEs")), EigenCutoff: String(num("#cEc2")), EigenTol: String(num("#cEt")), AutoShift: q(d, "#cAs").checked ? "Yes" : "No"};
+      if (Object.keys(m1).length || +r.EigenShift || +r.EigenCutoff || +r.EigenTol !== 1e-9 || r.AutoShift === "No") one("Case - Modal 1 - General", r);
+      ["Case - Modal 2 - Load Assignments - Eigen", "Case - Modal 3 - Load Assignments - Ritz"].forEach(t => { if (rows(t).length) out[t] = rows(t); });
+    }
+    if (type === "Buckling" && (b1.EigenTol || num("#cBt") !== 1e-9)) one("Case - Buckling 1 - General", {EigenTol: String(num("#cBt"))});
+    const own = sapRowCaseType[fam];
+    if (own) {
+      Object.assign(def, {Type: own, DesignType: def.DesignType || "Other", RunCase: def.RunCase || "Yes"});
+      const init = q(d, "[name=cIr]:checked").value === "1" && q(d, "#cI").value || "Zero"; def.InitialCond = init; delete def.ModalCase;
+      if (own === "StagedConst") {
+        if (!stages.length) throw new Error("Add at least one stage.");
+        one("Case - Static 4 - Nonlinear Parameters", {SolScheme: "Iterative Events", ...sapCaseNl.static, StageSave: "End of Final Stage", StageMinIns: "1", StageMinTD: "1", ...nlSt, GeoNonLin: geo, TimeDepMat: q(d, "#cTd").checked ? "Yes" : "No"});
+        out["Case - Static 5 - Nonlinear Stage Definitions"] = stages.map((s, i) => { const x = {...s, Stage: String(i + 1)}; delete x.ops; return x; });
+        out["Case - Static 6 - Nonlinear Stage Data"] = stages.flatMap((s, i) => s.ops.map(o => ({...o, Stage: String(i + 1)})));
+      } else if (own === "LinMSStat") {
+        if (!loads.length) throw new Error("Add at least one load.");
+        const was = rows("Case - Multistep Static 1 - Load Assignments"); out["Case - Multistep Static 1 - Load Assignments"] = loads.map((l, i) => ({...(was[i] && was[i].LoadName === l.pattern ? was[i] : {}), ...accelRow(l)}));
+      } else {
+        const t = own === "LinPower" ? "Case - Power Spectral Density" : "Case - Steady State";
+        if (af.freq || af.dev || af.spec) { def.ModalCase = af.modal; one(t + " 3 - Added Frequencies General", {AddMFreq: af.freq ? "Yes" : "No", AddMDev: af.dev ? "Yes" : "No", AddSpFreq: af.spec ? "Yes" : "No"}); } else if (af.modal && defRow.ModalCase) def.ModalCase = af.modal;
+        if (af.dev && af.devs.length) out[t + " 4 - Added Frequency Deviations"] = af.devs.map(([x]) => ({Deviation: x}));
+        if (af.spec && af.specs.length) out[t + " 5 - Added Specified Frequencies"] = af.specs.map(([x]) => ({Frequency: x}));
+        if (num("#cF2") <= num("#cF1")) throw new Error("The last frequency must be above the first.");
+        one(t + " 1 - General", {SolType: fg.SolType || "Direct", FirstFreq: String(num("#cF1")), LastFreq: String(num("#cF2")), NumFreqInc: String(Math.max(1, Math.round(num("#cFn")))), DampingType: fg.DampingType || "Constant"});
+        if (loads.length) out[t + " 2 - Load Assignments"] = loads.map(l => ({...accelRow(l), Function: l.function || "", PhaseAngle: String(+l.phase || 0)}));
+        if (rows(freqT + " 7 - Interpolated Damping").length && t === freqT) out[t + " 7 - Interpolated Damping"] = rows(freqT + " 7 - Interpolated Damping"); else one(t + " 6 - Constant Damping", hyst);
+      }
+    } else if (!Object.keys(def).length || !(defRow.Case || Object.keys(defRow).length || def.Notes || def.MassSource)) return out;
+    if (Object.keys(def).length) out["Load Case Definitions"] = [def];
+    return out;
+  };
+  const ok = async d => {
+    const name = q(d, "#cN").value.trim(), was = c && !copy ? c.name : null; type = typeNow(); formError(d, "");
+    let put;
+    if (sapOnly) return formError(d, `No SAP2000 save has shown a ${sapOnly} load case yet, so this case cannot be added.`);
+    if (fam === "Response Spectrum" && q(d, "[name=cAcc]:checked").value === "adv") return formError(d, `SAP2000's word for "Advanced - Displacement Inertia Loading" is not in a SAP2000 save yet, so it cannot be kept. Choose it in SAP2000 itself for now.`);
+    try { put = rowsNow(); } catch (e) { return formError(d, e.message); }
+    const own = sapRowCaseType[fam], fail = j => { formError(d, j.error); return false; };
+    if (own) {
+      if (!name) return formError(d, "Give the load case a name.");
+      const taken = name !== was && [...a.load_cases.map(x => x.name), ...sapRowsAll(tables, "Load Case Definitions").map(r => r.Case)].includes(name);
+      if (taken) return formError(d, `There is already a load case named ${name}.`);
+      if (was && !rowOnly) { const j = await hmRun("delete_definition", {kind: "load_case", name: was}, true); if (!j.ok) return fail(j); }
+    } else {
+      if (was && rowOnly) { const j = await sapCaseRowsOut(was, tables); if (!j.ok) return fail(j); }
+      const init = q(d, "[name=cIr]:checked").value === "1" ? q(d, "#cI").value || undefined : undefined;
+      const j = fam === "Hyperstatic" ? await hmRun("define_hyperstatic_case", {name, base_case: q(d, "#cBc").value}, true)
+        : await hmRun("define_load_case", {name, was: was && !rowOnly && was !== name ? was : undefined, type, loads: loads.map(l => l.accel ? {accel: l.accel, factor: +l.factor, function: l.function || undefined, angle: +l.angle || 0, arrival: +l.arrival || 0} : {pattern: l.pattern, factor: +l.factor, function: l.function || undefined, arrival: +l.arrival || 0}),
+          initial_case: init, max_modes: type === "Buckling" ? parseInt(q(d, "#cBn").value) || 6 : parseInt(q(d, "#cMx").value) || 12, min_modes: parseInt(q(d, "#cMn").value) || 1, modal_case: q(d, "#cMc").value || "MODAL",
+          modal_combo: q(d, "[name=cMcb]:checked").value, dir_combo: q(d, "[name=cDcb]:checked").value, damping, eccentricity: fam === "Response Spectrum" ? parseFloat(q(d, "#cEc").value) || 0 : 0, steps: parseInt(q(d, "#cS").value) || 100, step_size: fnum(d, "#cSz"), geometric: q(d, "[name=cG]:checked").value}, true);
+      if (!j.ok) return fail(j);
+    }
+    // SAP2000's own rows after the case itself; only the tables that have or had rows of it.
+    if (was && was !== name && own) { const j = await sapCaseRowsOut(was, tables); if (!j.ok) return fail(j); }
+    for (const t of ["Load Case Definitions", ...sapCaseTables()]) {
+      const now = put[t] || [], before = was ? rows(t) : [];
+      if (!now.length && !before.length || was === name && JSON.stringify(now) === JSON.stringify(before)) continue;
+      const j = await sapPut(t, name, now); if (!j.ok) return fail(j);
+    }
+    d.close(); hmSay((hm.state && hm.state.undo ? "Done: " + hm.state.undo : "Done") + ". Edit > Undo steps back."); if (after) after();
   };
   // Loads Applied: the row typed at the top, then Add / Modify / Delete, as SAP2000's grid of Load Type, Load Name,
-  // Function (a spectrum, history, steady state or PSD) and Scale Factor.
+  // Function (a spectrum, history, steady state or PSD) and Scale Factor; Show Advanced Load Parameters adds a history's Time
+  // Factor and Arrival Time, or a steady state or PSD case's Phase Angle, then Coord Sys and Angle, over the whole width.
+  const canAdv = () => ["Response Spectrum", "Time History", "Steady State", "Power Spectral Density"].includes(fam);
   const grid = () => {
     const rs = fam === "Response Spectrum", fnKind = rs ? "spectrum" : fam === "Time History" ? "history" : fam === "Steady State" ? "steady" : fam === "Power Spectral Density" ? "psd" : null;
-    const canAccel = rs || fam === "Time History" || type === "Modal - Ritz", head = fnKind ? "Scale Factor" : "Scale";
+    const canAccel = canAdv() || type === "Modal - Ritz", head = fnKind ? "Scale Factor" : "Scale", wide = adv && canAdv();
     const kinds = [...(rs ? [] : [["pattern", "Load Pattern"]]), ...(canAccel ? [["accel", "Accel"]] : [])];
-    const top = pickL >= 0 && loads[pickL] ? loads[pickL] : rs ? {accel: "U1", factor: 1} : {pattern: (defs.load_patterns[0] || {}).name, factor: 1};
-    const nm = top.accel ? ["U1", "U2", "U3"] : defs.load_patterns.map(p => p.name);
-    q(d, "#cLAg").innerHTML = `<div style="display:flex;gap:8px"><table class="list hmgrid" style="flex:1"><thead><tr><th>Load Type</th><th>Load Name</th>${fnKind ? "<th>Function</th>" : ""}<th>${head}</th></tr>
-        <tr class="edit"><td><select id="lK">${opts(kinds, top.accel ? "accel" : "pattern")}</select></td><td><select id="lN">${opts(nm, top.accel || top.pattern)}</select></td>${fnKind ? `<td><select id="lF">${opts(fns(fnKind), top.function || fns(fnKind)[0])}</select></td>` : ""}<td><input id="lS" type="number" step="any" value="${top.factor}"></td></tr></thead>
-        <tbody>${loads.map((l, i) => `<tr data-i="${i}" class="${i === pickL ? "on" : ""}"><td>${l.accel ? "Accel" : "Load Pattern"}</td><td>${esc(l.accel || l.pattern)}</td>${fnKind ? `<td>${esc(l.function || "")}</td>` : ""}<td class="r">${num(+l.factor)}</td></tr>`).join("")}</tbody></table>
-      <div style="display:flex;flex-direction:column;gap:6px;width:70px"><button id="lAdd">Add</button><button id="lMod" ${pickL < 0 ? "disabled" : ""}>Modify</button><button id="lDel" ${pickL < 0 ? "disabled" : ""}>Delete</button></div></div>`;
-    const row = () => { const k = q(d, "#lK").value, o = k === "accel" ? {accel: q(d, "#lN").value, factor: fnum(d, "#lS")} : {pattern: q(d, "#lN").value, factor: fnum(d, "#lS")}; if (fnKind) o.function = q(d, "#lF").value; return o; };
-    q(d, "#lK").onchange = () => { const k = q(d, "#lK").value; q(d, "#lN").innerHTML = opts(k === "accel" ? ["U1", "U2", "U3"] : defs.load_patterns.map(p => p.name)); };
-    q(d, "#lAdd").onclick = () => { loads.push(row()); pickL = -1; grid(); };
-    q(d, "#lMod").onclick = () => { if (loads[pickL]) loads[pickL] = row(); grid(); };
-    q(d, "#lDel").onclick = () => { loads.splice(pickL, 1); pickL = -1; grid(); };
+    const more = !wide ? [] : [...(fam === "Time History" ? [["time", "Time Factor"], ["arrival", "Arrival Time"]] : rs ? [] : [["phase", "Phase Angle"]]), ["cs", "Coord Sys"], ["angle", "Angle"]];
+    const top = pickL >= 0 && loads[pickL] ? loads[pickL] : rs ? {accel: "U1", factor: 1, time: 1, cs: "GLOBAL"} : {pattern: (defs.load_patterns[0] || {}).name, factor: 1, time: 1, cs: "GLOBAL"};
+    const nm = top.accel ? ["U1", "U2", "U3"] : defs.load_patterns.map(p => p.name), systems = [...new Set(["GLOBAL", ...((hm.defs || defs).coordinate_systems || []), top.cs || "GLOBAL"])];
+    const say = (l, k) => k === "cs" ? esc(l.cs || "GLOBAL") : sapCaseNum(+l[k] || 0) || "0.";
+    const buttons = `<button id="lAdd">Add</button><button id="lMod" ${pickL < 0 ? "disabled" : ""}>Modify</button><button id="lDel" ${pickL < 0 ? "disabled" : ""}>Delete</button>`;
+    const tick = `<label id="cAdvL"><input id="cAdv" type="checkbox" ${wide ? "checked" : ""}> Show Advanced Load Parameters</label>`;
+    (wide ? q(d, "#cWide") : q(d, "#cLeft2")).prepend(q(d, "#cLA"));
+    // The left column runs down beside the right one unless a grid over the whole width parts them.
+    const parted = wide || fam === "Staged Construction", place = (id, v) => q(d, id).style.gridArea = v;
+    q(d, "#cWide").hidden = !parted; q(d, "#cAll").style.gridTemplateRows = parted ? "" : "auto min-content 1fr";
+    place("#cRight", parted ? "2 / 2" : "2 / 2 / span 2 / 3"); place("#cLeft2", parted ? "4 / 1" : "3 / 1"); place("#cOk", parted ? "4 / 2" : "3 / 2");
+    q(d, "#cLAg").innerHTML = (type === "Modal - Eigen" ? "" : `<div style="display:flex;gap:14px"><table class="list hmgrid" style="flex:1;align-self:flex-start"><thead><tr><th>Load Type</th><th>Load Name</th>${fnKind ? "<th>Function</th>" : ""}<th>${head}</th>${more.map(m => `<th>${m[1]}</th>`).join("")}</tr>
+        <tr class="edit"><td>${rs ? `<input id="lK" class="grey" readonly value="Accel" style="width:60px">` : `<select id="lK">${opts(kinds, top.accel ? "accel" : "pattern")}</select>`}</td><td><select id="lN">${opts(nm, top.accel || top.pattern)}</select></td>${fnKind ? `<td><select id="lF">${opts(fns(fnKind), top.function || fns(fnKind)[0])}</select></td>` : ""}<td><input id="lS" value="${esc(sapCaseNum(top.factor))}" style="width:70px"></td>
+        ${more.map(([k]) => k === "cs" ? `<td><select id="l_cs">${opts(systems, top.cs || "GLOBAL")}</select></td>` : `<td><input id="l_${k}" value="${say(top, k)}" style="width:60px"></td>`).join("")}</tr></thead>
+        <tbody>${loads.map((l, i) => `<tr data-i="${i}" class="${i === pickL ? "on" : ""}"><td>${l.accel ? "Accel" : "Load Pattern"}</td><td>${esc(l.accel || l.pattern)}</td>${fnKind ? `<td>${esc(l.function || "")}</td>` : ""}<td>${sapCaseNum(+l.factor)}</td>${more.map(([k]) => `<td>${say(l, k)}</td>`).join("")}</tr>`).join("")}</tbody></table>
+      ${wide ? "" : `<div style="display:flex;flex-direction:column;gap:8px;width:80px;padding-top:36px">${buttons}</div>`}</div>`)
+      + (["Static", "Buckling"].includes(fam) ? "" : wide ? `<div style="display:flex;gap:18px;align-items:center;margin-top:6px">${tick}<span style="flex:1"></span>${buttons}</div>` : tick);
+    if (q(d, "#cAdv")) q(d, "#cAdv").onchange = () => { if (!canAdv()) { q(d, "#cAdv").checked = false; return sapCaseNo(`Show Advanced Load Parameters of a ${fam} case`); } adv = !adv; grid(); };
+    if (type === "Modal - Eigen") return;
+    const kindNow = () => rs ? "accel" : q(d, "#lK").value;
+    const read = () => { const k = kindNow(), o = {...(k === "accel" ? {accel: q(d, "#lN").value} : {pattern: q(d, "#lN").value}), factor: parseFloat(q(d, "#lS").value) || 0, time: 1, arrival: 0, angle: 0, phase: 0, cs: "GLOBAL", ...(pickL >= 0 && !wide ? (({time, arrival, angle, phase, cs}) => ({time, arrival, angle, phase, cs}))(loads[pickL]) : {})}; if (fnKind) o.function = q(d, "#lF").value; more.forEach(([m]) => o[m] = m === "cs" ? q(d, "#l_cs").value : parseFloat(q(d, "#l_" + m).value) || 0); return o; };
+    if (!rs) q(d, "#lK").onchange = () => { const k = kindNow(); q(d, "#lN").innerHTML = opts(k === "accel" ? ["U1", "U2", "U3"] : defs.load_patterns.map(p => p.name)); };
+    q(d, "#lAdd").onclick = () => { loads.push(read()); pickL = loads.length - 1; grid(); };
+    q(d, "#lMod").onclick = () => { if (loads[pickL]) loads[pickL] = read(); grid(); };
+    q(d, "#lDel").onclick = () => { loads.splice(pickL, 1); pickL = Math.min(pickL, loads.length - 1); grid(); };
     d.querySelectorAll("#cLAg tbody tr").forEach(tr => tr.onclick = () => { pickL = +tr.dataset.i; grid(); });
   };
+  // Stage Definition and Data For Stage. The operations and object types are those SAP2000's saves have shown (W7).
+  let wideS = false, wideD = false;
+  const stageGrids = () => {
+    const s = stages[pickS], top = s || {Duration: "", Output: "Yes", OutputName: "", Comment: ""}, any = !!s;
+    q(d, "#cStgg").innerHTML = `<div style="display:flex;gap:10px"><div style="flex:1;${wideS ? "min-height:220px" : ""}"><table class="list hmgrid" style="width:100%"><thead><tr><th>Stage<br>No.</th><th>Duration<br>(Days)</th><th>Provide<br>Output</th><th>Output<br>Label</th><th>User<br>Comments</th></tr>
+        <tr class="edit"><td>${any ? pickS + 1 : ""}</td><td><input id="sD" style="width:50px" value="${esc(sapCaseNum(top.Duration))}"></td><td><select id="sO">${opts(["Yes", "No"], top.Output || "Yes")}</select></td><td><input id="sL" style="width:70px" value="${esc(top.OutputName || "")}"></td><td><input id="sC" style="width:80px" value="${esc(top.Comment || "")}"></td></tr></thead>
+        <tbody>${stages.map((x, i) => `<tr data-i="${i}" class="${i === pickS ? "on" : ""}"><td>${i + 1}</td><td>${sapCaseNum(x.Duration)}</td><td>${esc(x.Output || "")}</td><td>${esc(x.OutputName || "")}</td><td>${esc(x.Comment || "")}</td></tr>`).join("")}</tbody></table></div>
+      <div style="display:flex;flex-direction:column;gap:5px;width:70px"><div style="display:flex;gap:6px;justify-content:center"><button id="sUp" ${pickS < 1 ? "disabled" : ""}>&#9650;</button><button id="sDn" ${!any || pickS > stages.length - 2 ? "disabled" : ""}>&#9660;</button></div><button id="sAdd">Add</button>${["Copy", "Modify", "Insert", "Delete"].map(x => `<button id="s${x}" ${any ? "" : "disabled"}>${x}</button>`).join("")}</div></div>
+      <label><input id="sW" type="checkbox" ${wideS ? "checked" : ""}> Expand Stage Definition</label>`;
+    const read = () => { const r = {Duration: String(parseFloat(q(d, "#sD").value) || 0), Output: q(d, "#sO").value}; if (r.Output === "Yes" && q(d, "#sL").value.trim()) r.OutputName = q(d, "#sL").value.trim(); if (q(d, "#sC").value.trim()) r.Comment = q(d, "#sC").value.trim(); return r; };
+    const put = (at, x) => { stages.splice(at, 0, x); pickS = at; pickO = -1; stageGrids(); };
+    q(d, "#sAdd").onclick = () => put(stages.length, {...read(), ops: []}); q(d, "#sInsert").onclick = () => put(pickS, {...read(), ops: []});
+    q(d, "#sCopy").onclick = () => put(stages.length, {...s, ops: s.ops.map(o => ({...o}))}); q(d, "#sModify").onclick = () => { stages[pickS] = {...read(), ops: s.ops}; stageGrids(); };
+    q(d, "#sDelete").onclick = () => { stages.splice(pickS, 1); pickS = Math.min(pickS, stages.length - 1); pickO = -1; stageGrids(); };
+    q(d, "#sUp").onclick = () => { stages.splice(pickS - 1, 0, stages.splice(pickS, 1)[0]); pickS--; stageGrids(); }; q(d, "#sDn").onclick = () => { stages.splice(pickS + 1, 0, stages.splice(pickS, 1)[0]); pickS++; stageGrids(); };
+    q(d, "#sW").onchange = () => { wideS = !wideS; stageGrids(); };
+    d.querySelectorAll("#cStgg tbody tr").forEach(tr => tr.onclick = () => { pickS = +tr.dataset.i; pickO = -1; stageGrids(); });
+    q(d, "#cStD legend").textContent = any ? `Data For Stage ${pickS + 1}  (${sapCaseNum(s.Duration)} days;  Output: ${s.Output === "Yes" ? (s.OutputName || "") : "None"}${s.Comment ? ";  " + s.Comment : ""})` : "Data For Stage";
+    opGrid(s && s.ops[pickO] || {Operation: "Add Structure", ObjType: "Group", ObjName: "ALL", Age: "0"});
+  };
+  const opGrid = o => {
+    const s = stages[pickS], load = o.Operation === "Load Objects", age = o.Operation === "Add Structure", groups = ["ALL", ...(sd.groups || []).map(g => g.name).filter(g => !/^all$/i.test(g))];
+    const td = (on, body) => `<td>${on ? body : `<input class="grey" disabled style="width:60px">`}</td>`;
+    q(d, "#cStDg").innerHTML = `<div style="${wideD ? "min-height:200px" : ""}"><table class="list hmgrid" style="width:100%"><thead><tr><th>Operation</th><th>Object Type</th><th>Object Name</th><th>Age At Add</th><th>Type</th><th>Name</th><th>Scale Factor</th></tr>
+        <tr class="edit"><td><select id="oO">${opts([...new Set(["Add Structure", "Remove Structure", "Load Objects", o.Operation])], o.Operation)}</select></td><td><select id="oT">${opts([...new Set(["Group", "Frame", o.ObjType])], o.ObjType)}</select></td><td>${o.ObjType === "Group" ? `<select id="oN">${opts([...new Set([...groups, o.ObjName || "ALL"])], o.ObjName || "ALL")}</select>` : `<input id="oN" style="width:80px" value="${esc(o.ObjName || "")}">`}</td>
+          ${td(age, `<input id="oA" style="width:50px" value="${esc(o.Age === "0" ? "0" : sapCaseNum(o.Age))}">`)}${td(load, `<select id="oL"><option>Load Pattern</option></select>`)}${td(load, `<select id="oP">${opts(defs.load_patterns.map(p => p.name), o.LoadName)}</select>`)}${td(load, `<input id="oS" style="width:60px" value="${esc(sapCaseNum(o.LoadSF ?? 1))}">`)}</tr></thead>
+        <tbody>${((s && s.ops) || []).map((x, i) => `<tr data-i="${i}" class="${i === pickO ? "on" : ""}"><td>${esc(x.Operation)}</td><td>${esc(x.ObjType || "")}</td><td>${esc(x.ObjName || "")}</td><td>${sapCaseNum(x.Age)}</td><td>${x.LoadType ? esc(x.LoadType.replace(/^Load pattern$/, "Load Pattern")) : ""}</td><td>${esc(x.LoadName || "")}</td><td>${sapCaseNum(x.LoadSF ?? x.TransAccSF)}</td></tr>`).join("")}</tbody></table></div>
+      <div style="display:flex;gap:10px;align-items:center;margin-top:6px"><label><input id="oW" type="checkbox" ${wideD ? "checked" : ""}> Expand Stage Data</label><span style="margin-left:14px">Stage:</span>${[["&lt;&lt;", 0], ["&lt;", Math.max(0, pickS - 1)]].map(([l, to]) => `<button data-s="${to}" ${s ? "" : "disabled"}>${l}</button>`).join("")}<input readonly style="width:34px;text-align:right" value="${pickS + 1}">${[["&gt;", Math.min(stages.length - 1, pickS + 1)], ["&gt;&gt;", stages.length - 1]].map(([l, to]) => `<button data-s="${to}" ${s ? "" : "disabled"}>${l}</button>`).join("")}<span>of ${stages.length}</span><span style="flex:1"></span>
+        <button id="oAdd" ${s ? "" : "disabled"}>Add</button><button id="oMod" ${pickO < 0 ? "disabled" : ""}>Modify</button><button id="oDel" ${pickO < 0 ? "disabled" : ""}>Delete</button></div>`;
+    const read = () => { const x = {Operation: q(d, "#oO").value, ObjType: q(d, "#oT").value, ObjName: q(d, "#oN").value.trim()}; if (x.Operation === "Add Structure") x.Age = String(q(d, "#oA") ? parseFloat(q(d, "#oA").value) || 0 : 0); if (x.Operation === "Load Objects") Object.assign(x, {LoadType: "Load pattern", LoadName: q(d, "#oP") ? q(d, "#oP").value : (defs.load_patterns[0] || {}).name, LoadSF: String(q(d, "#oS") ? parseFloat(q(d, "#oS").value) || 0 : 1)}); return x; };
+    ["#oO", "#oT"].forEach(i => q(d, i).onchange = () => { const x = read(); if (i === "#oT") x.ObjName = x.ObjType === "Group" ? "ALL" : ""; opGrid(x); });
+    const named = x => { if (x.ObjName) return true; formError(d, "Give the object's name."); return false; };
+    q(d, "#oAdd").onclick = () => { const x = read(); if (named(x)) { s.ops.push(x); pickO = s.ops.length - 1; stageGrids(); } }; q(d, "#oMod").onclick = () => { const x = read(); if (named(x)) { s.ops[pickO] = x; stageGrids(); } };
+    q(d, "#oDel").onclick = () => { s.ops.splice(pickO, 1); pickO = Math.min(pickO, s.ops.length - 1); stageGrids(); };
+    q(d, "#oW").onchange = () => { wideD = !wideD; opGrid(read()); };
+    d.querySelectorAll("#cStDg [data-s]").forEach(b => b.onclick = () => { pickS = +b.dataset.s; pickO = -1; stageGrids(); });
+    d.querySelectorAll("#cStDg tbody tr").forEach(tr => tr.onclick = () => { pickO = +tr.dataset.i; stageGrids(); });
+  };
+  const damps = () => md.kind === "I" ? "Interpolated Damping" : md.kind === "P" ? "Proportional Damping" : "Constant at " + sapCaseNum(damping);
   const paint = () => {
     type = typeNow();
     d.querySelector(".dt b").textContent = "Load Case Data - " + ttl();
     const show = (id, on) => q(d, id).hidden = !on;
-    const hist = fam === "Time History", nlHist = hist && type.startsWith("Nonlinear"), stat = fam === "Static", nlStat = type === "Nonlinear Static";
-    const stiff = ["Static", "Multi-step Static", "Modal", "Buckling", "Steady State", "Power Spectral Density"].includes(fam) && !nlStat;
+    const his = fam === "Time History", nlHist = his && type.startsWith("Nonlinear"), stat = fam === "Static", nlStat = type === "Nonlinear Static", staged = fam === "Staged Construction", freq = fam === "Steady State" || fam === "Power Spectral Density";
+    const stiff = ["Static", "Multi-step Static", "Modal", "Buckling", "Steady State", "Power Spectral Density"].includes(fam) && !nlStat || type === "Linear Direct History";
     show("#cInit", !["Response Spectrum", "Hyperstatic", "Moving Load"].includes(fam)); show("#cBase", fam === "Hyperstatic"); show("#cMC", fam === "Response Spectrum");
-    show("#cMLC", fam === "Response Spectrum" || hist || nlStat); show("#cMcR", fam === "Response Spectrum"); show("#cModes", fam === "Modal"); show("#cLA", !["Hyperstatic", "Staged Construction", "Moving Load"].includes(fam));
-    show("#cAdvL", !["Static", "Buckling"].includes(fam)); show("#cLAg", type !== "Modal - Eigen"); show("#cTS", hist); show("#cFS", fam === "Steady State" || fam === "Power Spectral Density"); show("#cStg", fam === "Staged Construction"); show("#cStD", fam === "Staged Construction");
-    show("#cBk", fam === "Buckling"); show("#cMo", fam === "Modal"); show("#cOP", ["Response Spectrum", "Staged Construction", "Steady State", "Power Spectral Density"].includes(fam) || hist || nlStat);
-    show("#cAT", stat || hist || fam === "Multi-step Static"); show("#cSol", hist || fam === "Steady State" || fam === "Power Spectral Density"); show("#cTM", fam === "Modal"); show("#cDC", fam === "Response Spectrum");
-    q(d, "#cTop").style.display = hist ? "grid" : "block";
-    show("#cGeo", nlStat || nlHist || fam === "Staged Construction"); show("#cHT", hist); show("#cEcc", fam === "Response Spectrum"); show("#cColl", nlHist);
+    show("#cMLC", fam === "Response Spectrum" || his || nlStat); show("#cMcR", fam === "Response Spectrum"); show("#cModes", fam === "Modal"); show("#cLA", !["Hyperstatic", "Staged Construction", "Moving Load"].includes(fam));
+    show("#cTS", his); show("#cFS", freq); show("#cStg", staged); show("#cStD", staged); show("#cShow", staged);
+    show("#cBk", fam === "Buckling"); show("#cMo", fam === "Modal"); show("#cOP", ["Response Spectrum", "Staged Construction"].includes(fam) || freq || his || nlStat);
+    show("#cAT", stat || his || fam === "Multi-step Static"); show("#cSol", his || freq); show("#cTM", fam === "Modal"); show("#cDC", fam === "Response Spectrum");
+    q(d, "#cTop").style.display = his ? "grid" : "block";
+    show("#cGeo", nlStat || type === "Nonlinear Direct History" || staged); show("#cHT", his); show("#cEcc", fam === "Response Spectrum"); show("#cColl", type === "Nonlinear Direct History");
+    q(d, "#cHT").style.gridColumn = type === "Nonlinear Direct History" ? "1 / span 2" : "1"; q(d, "#cSol").style.gridRow = type === "Nonlinear Direct History" ? "1" : "1 / span 2";
+    // A staged case: its stages take the place of the loads, with the geometric options beside them and the stage's data over the whole width.
+    if (staged) q(d, "#cLeft").append(q(d, "#cStg")); else q(d, "#cLeft2").prepend(q(d, "#cStg"));
     q(d, "#cInit legend").textContent = stiff ? "Stiffness to Use" : "Initial Conditions";
-    q(d, "#cIr0").innerHTML = radio("cIr", "0", stiff ? "Zero Initial Conditions - Unstressed State" : "Zero Initial Conditions - Start from Unstressed State", !(c && c.initial_case));
-    q(d, "#cIr1").innerHTML = radio("cIr", "1", stiff ? "Stiffness at End of Nonlinear Case" : type === "Linear Modal History" ? "Continue from State at End of Modal History" : "Continue from State at End of Nonlinear Case", !!(c && c.initial_case && nonlinear.length), !nonlinear.length || type === "Linear Modal History");
-    q(d, "#cI").disabled = !nonlinear.length || type === "Linear Modal History";
+    const modalH = /Modal History/.test(type), list = type === "Nonlinear Modal History (FNA)" ? fnas : type === "Linear Modal History" ? [] : nonlinear, start = c && (rowOnly ? defRow.InitialCond !== "Zero" && defRow.InitialCond : c.initial_case) || "";
+    q(d, "#cIr0").innerHTML = radio("cIr", "0", stiff ? "Zero Initial Conditions - Unstressed State" : "Zero Initial Conditions - Start from Unstressed State", !(start && list.includes(start)));
+    q(d, "#cIr1").innerHTML = radio("cIr", "1", stiff ? "Stiffness at End of Nonlinear Case" : modalH ? "Continue from State at End of Modal History" : "Continue from State at End of Nonlinear Case", !!(start && list.includes(start)), !list.length);
+    q(d, "#cI").innerHTML = opts(list, start || list[0]);
+    const initOn = () => q(d, "#cI").disabled = !list.length || q(d, "[name=cIr]:checked").value === "0"; initOn(); d.querySelectorAll("[name=cIr]").forEach(r => r.onchange = initOn);
     q(d, "#cInote").textContent = stiff ? "Loads from the Nonlinear Case are NOT included in the current case" : "Loads from this previous case are included in the current case";
     q(d, "#cMcL").textContent = nlStat ? "All Modal Loads Applied Use Modes from Case" : fam === "Response Spectrum" ? "Use Modes from this Modal Load Case" : "Use Modes from Case";
-    q(d, "#cMLC").disabled = type === "Nonlinear Direct History";
+    q(d, "#cMLC").disabled = /Direct History/.test(type);
     const nl = type.startsWith("Nonlinear");
-    q(d, "#cATb").innerHTML = fam === "Multi-step Static" ? `<div style="display:flex;gap:16px">${radio("cAL", "L", "Linear", true)}${radio("cAL", "N", "Nonlinear", false, true)}</div>` : radio("cAL", "L", "Linear", !nl) + radio("cAL", "N", "Nonlinear", nl);
-    q(d, "#cSolb").innerHTML = hist ? radio("cSs", "M", "Modal", solution === "M") + radio("cSs", "D", "Direct Integration", solution === "D") + radio("cSs", "F", "Frequency Domain", solution === "F", nl)
-      : radio("cSs", "M", "Modal", false, true) + radio("cSs", "D", "Direct", true);
-    q(d, "#cMSs").innerHTML = opts([nl || fam === "Staged Construction" ? "Previous" : ["Response Spectrum", "Time History"].includes(fam) ? `Previous  (${ms})` : ms]);
-    q(d, "#cMSs").disabled = !(nl || fam === "Staged Construction");
-    q(d, "#cOPb").innerHTML = fam === "Response Spectrum" || type === "Linear Modal History" ? shown("Modal Damping", "Constant at " + num(damping), "cDmp")
-      : fam === "Staged Construction" ? shown("Results Saved", "End of Final Stage Only", "cRs") + shown("Nonlinear Parameters", "Default", "cNp") + `<label><input type="checkbox" disabled> Material Properties Are Time Dependent</label>`
-      : nlStat ? shown("Load Application", "Full Load", "cLap") + shown("Results Saved", "Final State Only", "cRs") + shown("Nonlinear Parameters", "Default", "cNp")
-      : fam === "Steady State" || fam === "Power Spectral Density" ? shown("Hysteretic Damping", "Constant", "cHd")
-      : hist ? shown("Damping", "None", "cDmpN") + shown("Time Integration", "Hilber-Hughes-Taylor", "cTi") + shown("Nonlinear Parameters", "Default", "cNp") : "";
-    if (q(d, "#cDmp")) q(d, "#cDmp").onclick = () => dialog("Modal Damping", `<fieldset><legend>Constant Damping for All Modes</legend><input id="mdV" type="number" step="any" value="${damping}"></fieldset>`, [["OK", x => { damping = fnum(x, "#mdV") || 0; paint(); }], ["Cancel"]], {width: 300});
-    d.querySelectorAll("[name=cAL],[name=cSs],[name=cSm]").forEach(r => r.onchange = () => { if (r.name === "cSs") solution = r.value; paint(); });
-    grid();
+    q(d, "#cATb").innerHTML = fam === "Multi-step Static" ? `<div style="display:flex;gap:16px">${radio("cAL", "L", "Linear", true)}${radio("cAL", "N", "Nonlinear", false)}</div>` : radio("cAL", "L", "Linear", !nl) + radio("cAL", "N", "Nonlinear", nl);
+    q(d, "#cSolb").innerHTML = his ? radio("cSs", "M", "Modal", solution === "M") + radio("cSs", "D", "Direct Integration", solution === "D") + (nl ? "" : radio("cSs", "F", "Frequency Domain", solution === "F"))
+      : `<div style="display:flex;gap:30px">${radio("cSs", "M", "Modal", false, true)}${radio("cSs", "D", "Direct", true)}</div>`;
+    const per = type === "Linear Modal History"; q(d, "#cHTb").innerHTML = radio("cHt", "T", "Transient", !(per && h1.HistoryType === "Periodic")) + radio("cHt", "P", "Periodic", per && h1.HistoryType === "Periodic", !per);
+    const pickMass = nlStat || type === "Nonlinear Direct History" || staged;
+    q(d, "#cMSb").innerHTML = pickMass ? `<select id="cMSs" style="width:100%">${opts(["Previous", ...(masses.length ? masses : [ms])], defRow.MassSource || "Previous")}</select>`
+      : `<input class="grey" readonly style="width:100%;box-sizing:border-box" value="${esc(fam === "Response Spectrum" || modalH ? `Previous  (${ms})` : ms)}">`;
+    const nlText = (k, r) => sapCaseNlSame(k, r) ? "Default" : "User Defined", saved = {"final state": "Final State Only", "multiple states": "Multiple States"}[(nlSt.ResultsSave || "Final State").toLowerCase()] || nlSt.ResultsSave, app = {"displ ctrl": "Displ Control"}[(row("Case - Static 2 - Nonlinear Load Application").LoadApp || "").toLowerCase()] || "Full Load";
+    q(d, "#cOPb").innerHTML = fam === "Response Spectrum" || modalH ? shown("Modal Damping", damps(), "cDmp") + (nlHist ? shown("Nonlinear Parameters", nlText("fna", nlFna), "cNp") : "")
+      : staged ? shown("Results Saved", (nlSt.StageSave || "End of Final Stage") + (/final/i.test(nlSt.StageSave || "final") ? " Only" : ""), "cRs") + shown("Nonlinear Parameters", nlText("static", nlSt), "cNp") + `<label><input id="cTd" type="checkbox" ${nlSt.TimeDepMat === "Yes" ? "checked" : ""}> Material Properties Are Time Dependent</label>`
+      : nlStat ? shown("Load Application", app, "cLap") + shown("Results Saved", saved, "cRs") + shown("Nonlinear Parameters", nlText("static", nlSt), "cNp")
+      : freq ? shown("Hysteretic Damping", "Constant", "cHd")
+      : his ? shown("Damping", visc.SpecifyType && (visc.SpecifyType !== "Direct" || +visc.MassCoeff || +visc.StiffCoeff) ? "Proportional Damping" : "None", "cDmpN") + shown("Time Integration", {Newmark: "Newmark"}[integ.IntMethod] || "Hilber-Hughes-Taylor", "cTi") + (nlHist ? shown("Nonlinear Parameters", nlText("direct", nlDir), "cNp") : "") : "";
+    const on = (id, f) => { if (q(d, id)) q(d, id).onclick = f; };
+    on("#cDmp", () => sapModalDamping({...md, damp: damping}, x => { md = x; damping = x.damp; paint(); }));
+    on("#cNp", () => modalH ? sapNonlinearPar("fna", nlFna, x => { nlFna = x; paint(); }) : his ? sapNonlinearPar("direct", nlDir, x => { nlDir = x; paint(); }) : sapNonlinearPar("static", nlSt, x => { nlSt = {...x, TimeDepMat: staged && q(d, "#cTd").checked ? "Yes" : x.TimeDepMat}; if (!staged) delete nlSt.TimeDepMat; paint(); }));
+    on("#cRs", () => staged ? sapStageResults({...nlSt}, x => { nlSt = x; paint(); }) : sapCaseNo("Results Saved of a nonlinear static case"));
+    on("#cLap", () => sapCaseNo("Load Application")); on("#cHd", () => rows(freqT + " 7 - Interpolated Damping").length ? sapCaseNo("Interpolated Hysteretic Damping by Frequency") : sapHysteretic(hyst, x => { hyst = x; }));
+    on("#cDmpN", () => sapDirectDamping(visc, x => { visc = x; paint(); })); on("#cTi", () => sapTimeIntegration(integ, x => { integ = x; paint(); }));
+    q(d, "#cAFt").innerHTML = `Modal Case:  ${esc(af.modal || "None")}<br>Add Modal Frequencies?  ${af.freq ? "Yes" : "No"}<br>Num Modal Freq Deviations:  ${af.dev ? af.devs.length : 0}<br>Num Specified Frequencies:  ${af.spec ? af.specs.length : 0}`;
+    const abs = () => { const y = q(d, "[name=cDcb]:checked").value === "ABS", x = q(d, "#cSF"); x.disabled = !y; x.className = y ? "" : "grey"; q(d, "#cSFl").className = y ? "" : "kv"; x.value = y ? x.value || sapCaseNum(g1.ABSSF ?? 1) : ""; }; abs(); d.querySelectorAll("[name=cDcb]").forEach(r => r.onchange = abs);
+    d.querySelectorAll("[name=cAL],[name=cSs],[name=cSm]").forEach(r => r.onchange = () => {
+      if (r.name === "cAL" && fam === "Multi-step Static") { q(d, "[name=cAL][value=L]").checked = true; return sapCaseNo("A nonlinear multi-step static case"); }
+      if (r.name === "cSs") solution = r.value; if (r.name === "cAL" && r.value === "N" && solution === "F") solution = "M"; paint(); });
+    grid(); if (staged) stageGrids();
   };
   q(d, "#cDef").onclick = () => { q(d, "#cN").value = defName; };
+  q(d, "#cNotes").onclick = () => sapNotes("Load Case Notes", q(d, "#cN").value, defRow.Notes || "", async t => { if (t) defRow.Notes = t; else delete defRow.Notes; return {ok: true}; });
+  q(d, "#cDes").onclick = () => sapCaseNo("Design... of a load case"); q(d, "#cTree").onclick = () => sapCaseNo("Show Stages In Tree View");
+  q(d, "#cOv").onclick = () => sapCaseNo("Override Eccentricities of a response spectrum case"); q(d, "#cCol").onchange = () => { q(d, "#cCol").checked = false; sapCaseNo("Consider Collapse"); };
+  q(d, "#cAF").onclick = () => sapAddFrequencies(q(d, "#cN").value, af, modals, x => { af = x; paint(); });
   q(d, "#cF").onchange = () => {
     const f = q(d, "#cF").value;
     // SAP2000 26.3 asks for paths first (pictured 07 Moving Load needs paths message): Yes opens Define Paths.
@@ -32546,9 +32922,10 @@ async function hmSapCase(c, a, xd, after, copy) {
         [["Yes", () => { d.close(); hmExtras("lanes"); }], ["No"]], {width: 420});
       d.close(); return hmExtras("mcases", {name: null, after});
     }
-    fam = f; if (fam === "Response Spectrum") loads = loads.filter(l => l.accel); else if (!(fam === "Time History" || type === "Modal - Ritz")) loads = loads.filter(l => !l.accel);
-    pickL = -1; paint();
+    fam = f; if (fam === "Response Spectrum") loads = loads.filter(l => l.accel); else if (!(canAdv() || type === "Modal - Ritz")) loads = loads.filter(l => !l.accel);
+    pickL = -1; adv = false; paint();
   };
+  if (loads.length) pickL = 0; adv = canAdv() && loads.some(l => +l.time !== 1 || +l.arrival || +l.phase || +l.angle || l.cs !== "GLOBAL");
   paint();
   return d;
 }
