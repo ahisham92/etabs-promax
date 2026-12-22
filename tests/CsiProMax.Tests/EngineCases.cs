@@ -146,7 +146,7 @@ static class EngineCases
                 {
                     var parts = step.Split('|');
                     var why = NotIn(() => ctx.Call(parts[1], MergeSame(Vars(parts[2], vars))), Text, parts[3], parts[4]);
-                    if (raw == all[^1] && Text() == before) return Outcome(why) switch { "WRITTEN" => "answered: ", "SKIPPED" => "", _ => "not in this program: " } + why;
+                    if (raw == all[^1] && (Text() == before || Outcome(why) == "SKIPPED")) return Outcome(why) switch { "WRITTEN" => "answered: ", "SKIPPED" => "", _ => "not in this program: " } + why;
                     continue;
                 }
                 if (step.StartsWith("REFUSED|", StringComparison.Ordinal))
