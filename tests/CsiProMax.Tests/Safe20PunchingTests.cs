@@ -97,6 +97,13 @@ static class Safe20PunchingTests
         {
             Check(EdbSave.PunchingOf(new SlabDefs.Punching("1", "Story1", Perimeter: [[0, 0, 1], [1, 0], [1, 1]]), out _)?.Contains("rounded corner", StringComparison.Ordinal) == true, "a rounded corner is not refused");
             Check(EdbSave.PunchingOf(new SlabDefs.Punching("1", "Story1", "Yes"), out _)?.Contains("only Program Determined and No", StringComparison.Ordinal) == true, "Yes is not refused");
+            // In no SAFE save yet: Stud Rails and the Radial pattern.
+            foreach (var (type, pattern, word) in new[] { (2, 0, "Stud Rails"), (1, 1, "Radial") })
+            {
+                var refused = "";
+                try { new EdbEdits(ProgramModel.Open(start)).SetPunching("1", new EdbEdits.Punching(0, 0, null, type, pattern, 50000, 0.5, 3)); } catch (Exception ex) { refused = ex.Message; }
+                Check(refused.Contains(word, StringComparison.Ordinal) && refused.Contains("SAFE 20.1", StringComparison.Ordinal), word + " is not refused by name: " + refused);
+            }
         });
     }
 }
