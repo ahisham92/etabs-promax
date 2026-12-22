@@ -7,10 +7,26 @@ namespace CsiProMax.ProgramFiles;
 /// so a link with any of them is refused by name.</summary>
 public sealed partial class SdbEdits
 {
+    /// <summary>A frequency point of a link's U1 term: its frequency, stiffness and damping.</summary>
+    public readonly record struct FdPoint(double Frequency, double K, double C);
+
+    /// <summary>The U1 frequency points of a link as S14c saved FD1 (SAP2000 26.3, 2026-12-22), an empty list for P1's default
+    /// link, or null when its record says anything else.</summary>
+    public static List<FdPoint>? FdPoints(Value link)
+    {
+        if (IsDefaultFdLink(link)) return [];
+        if (link.Class != "NLLINKFDPROPARRAY" || link.Format != 1 || link.Field("Terms")?.Items is not { Count: 21 } terms || terms[0].Items is not { Count: 4 } t) return null;
+        var n = (int)t[0].Number;
+        var lists = t.Skip(1).Select(l => l.Items?.Select(v => v.Double).ToList() ?? []).ToList();
+        if (n < 1 || lists.Any(l => l.Count != n)) return null;
+        List<FdPoint> points = [.. Enumerable.Range(0, n).Select(i => new FdPoint(lists[0][i], lists[1][i], lists[2][i]))];
+        return Same(link, points) ? points : null;
+    }
+
     /// <summary>P1's CPM-FD1 after its colour: a list of 21 blocks (the 6x6 upper triangle by rows), the first with a 0
     /// and one point of zeros in each of its three lists, the other 20 with a 0 and three empty lists; then 21 bytes of
     /// 0 and one more 0. The colour follows, then a last byte, 1.</summary>
-    static byte[] FdLinkRecord(string name, string guid, string notes, long color)
+    static byte[] FdLinkRecord(string name, string guid, string notes, long color, IReadOnlyList<FdPoint>? points = null)
     {
         using var s = new MemoryStream();
         using var w = new BinaryWriter(s);
@@ -22,6 +38,18 @@ public sealed partial class SdbEdits
         for (var i = 0; i < 21; i++)
         {
             Class("FDPROPARRAY");
+            if (points is { Count: > 0 })
+            {
+                // S14c: the U1 term counts its points and holds their frequencies, stiffnesses and dampings; every other
+                // term counts 0 and holds one 0 in each list.
+                w.Write(i == 0 ? points.Count : 0);
+                foreach (var list in i > 0 ? [[0.0], [0.0], [0.0]] : new double[][] { [.. points.Select(p => p.Frequency)], [.. points.Select(p => p.K)], [.. points.Select(p => p.C)] })
+                {
+                    w.Write((byte)1); w.Write(list.Length);
+                    foreach (var v in list) w.Write(v);
+                }
+                continue;
+            }
             w.Write(0);
             for (var l = 0; l < 3; l++)
             {
@@ -29,7 +57,9 @@ public sealed partial class SdbEdits
                 else w.Write((byte)0);
             }
         }
-        w.Write((byte)1); w.Write(21); w.Write(new byte[21]);
+        w.Write((byte)1); w.Write(21);
+        w.Write((byte)(points is { Count: > 0 } ? 1 : 0)); // the first of 21 flags: U1 has points (S14c)
+        w.Write(new byte[20]);
         w.Write((byte)0);
         w.Write((int)color);
         w.Write((byte)1);
@@ -48,22 +78,37 @@ public sealed partial class SdbEdits
     /// window's defaults, with no frequency points.</summary>
     public static bool IsDefaultFdLink(Value link)
     {
-        if (link.Class != "NLLINKFDPROPARRAY" || link.Format != 1) return false;
-        var mine = FdLinkRecord(link.Field("Name")!.Text, link.Field("Guid")!.Text, link.Field("Notes")!.Text, link.Field("Color")!.Number);
+        return link.Class == "NLLINKFDPROPARRAY" && link.Format == 1 && Same(link, null);
+    }
+
+    static bool Same(Value link, IReadOnlyList<FdPoint>? points)
+    {
+        var mine = FdLinkRecord(link.Field("Name")!.Text, link.Field("Guid")!.Text, link.Field("Notes")!.Text, link.Field("Color")!.Number, points);
         using var s = new MemoryStream();
         RecordReader.Write(link, s);
         return s.ToArray().AsSpan().SequenceEqual(mine);
     }
 
     /// <summary>Adds a frequency dependent link property with SAP2000's defaults (P1's CPM-FD1) at the end of the list.</summary>
-    public void AddFdLink(string name, long color, string guid = "", string notes = "")
+    public void AddFdLink(string name, long color, string guid = "", string notes = "", IReadOnlyList<FdPoint>? points = null)
     {
         Unlocked();
         var list = FdLinks($"frequency dependent link property {name}", create: true);
         if (list.Any(l => l.Field("Name")?.Text.Equals(name, StringComparison.OrdinalIgnoreCase) == true))
             throw new InvalidDataException($"The model already has a frequency dependent link property {name}.");
-        list.Add(Model.Layouts.ReadRecord(FdLinkRecord(name, guid, notes, color), Model.Version));
+        list.Add(Model.Layouts.ReadRecord(FdLinkRecord(name, guid, notes, color, points), Model.Version));
         Recount("FDLinkProperties");
+    }
+
+    /// <summary>Gives a frequency dependent link other U1 points, colour, GUID and notes: the record SAP2000 makes with them (S14c).</summary>
+    public void SetFdLink(string name, long color, string guid, string notes, IReadOnlyList<FdPoint> points)
+    {
+        Unlocked();
+        var list = FdLinks($"frequency dependent link property {name}", create: false);
+        var p = list.FindIndex(l => l.Field("Name")?.Text == name);
+        if (p < 0) throw new InvalidDataException($"The file has no frequency dependent link property {name}.");
+        if (FdPoints(list[p]) is null) throw Refused($"a change to frequency dependent link property {name}, whose record has more than U1 points");
+        list[p] = Model.Layouts.ReadRecord(FdLinkRecord(name, guid, notes, color, points), Model.Version);
     }
 
     /// <summary>Takes out a frequency dependent link property. Link objects may name one by place and no save shows them

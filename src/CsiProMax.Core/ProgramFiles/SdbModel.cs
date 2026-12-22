@@ -888,13 +888,23 @@ public static class SdbModel
             {
                 var l = links[i];
                 var name = l.Field("Name")!.Text;
-                if (!SdbEdits.IsDefaultFdLink(l)) { notes.Add($"Frequency dependent link property {name} has frequency points; they are not learnt yet, so it is left out."); continue; }
+                if (SdbEdits.FdPoints(l) is not { } points) { notes.Add($"Frequency dependent link property {name} has frequency points in more than U1; they are not learnt yet, so it is left out."); continue; }
                 var from = $"FDLinkProperties[{i}]";
                 var g = Row("LINK FREQUENCY DEPENDENT PROPERTIES 01 - GENERAL");
                 Add(g, "Link", name, from + ".Name");
                 Add(g, "Color", Color($"Frequency dependent link {name}", l.Field("Color")!.Number), from + ".Color");
                 if (l.Field("Guid")!.Text is { Length: > 0 } guid) Add(g, "GUID", guid, from + ".Guid");
                 if (l.Field("Notes")!.Text is { Length: > 0 } note) Add(g, "Notes", note, from + ".Notes");
+                foreach (var p in points)
+                {
+                    // S14c (2026-12-22): one row a point.
+                    var d = Row("LINK FREQUENCY DEPENDENT PROPERTIES 02 - DETAILS");
+                    Add(d, "Link", name, from + ".Name");
+                    Add(d, "DOF", "U1", from + ".Terms[0]");
+                    Add(d, "Frequency", N(p.Frequency), from + ".Terms[0].1");
+                    Add(d, "TransK", N(p.K), from + ".Terms[0].2");
+                    Add(d, "TransC", N(p.C), from + ".Terms[0].3");
+                }
             }
         }
 
@@ -1314,14 +1324,26 @@ public static class SdbModel
                 var name = h.Field("Name")!.Text;
                 // A hinge SAP2000 generated for a frame (P12: kind 2 at byte 7395 of the record) is its own, not input.
                 if (h.Items?[^1].Bytes is { Length: 7410 } gb && BitConverter.ToInt32(gb, 7395) == 2) continue;
-                if (!SdbEdits.IsSeedHingeM3(h)) { notes.Add($"Hinge property {name} is not SAP2000's default Moment M3 hinge; its fields are not learnt yet, so it is left out."); continue; }
-                foreach (var (table, rows) in SdbSave.DefaultHingeM3Rows)
+                if (SdbEdits.KindOf(h) is { } kind)
+                {
+                    // One of the window's other hinge types with SAP2000's values (S10, 2026-12-22).
+                    foreach (var (table, rows) in kind.Tables)
+                        foreach (var fields in rows)
+                        {
+                            var r = Row(table);
+                            Add(r, "HingeName", name, $"BR.HingeProperties[{i}].Name");
+                            foreach (var (k, v) in SdbEdits.HingeKind.Fields(fields)) Add(r, k, v, $"BR.HingeProperties[{i}] as S10's {kind.What}");
+                        }
+                    continue;
+                }
+                if (SdbEdits.ReadHingeM3(h) is not { } m3) { notes.Add($"Hinge property {name} is not a Moment M3 hinge of known fields or one of SAP2000's default hinges; its fields are not learnt yet, so it is left out."); continue; }
+                foreach (var (table, rows) in SdbSave.HingeM3Rows(m3))
                     foreach (var fields in rows)
                     {
                         var r = Row(table);
                         Add(r, "HingeName", name, $"BR.HingeProperties[{i}].Name");
                         if (fields[0].Key != "AssignHinge") Add(r, "AssignHinge", "No", "the Engine's tables' column (a hinge not made by Assign)");
-                        foreach (var (k, v) in fields) Add(r, k, v, $"BR.HingeProperties[{i}] as P9's CPM-H9");
+                        foreach (var (k, v) in fields) Add(r, k, v, $"BR.HingeProperties[{i}] (P9 CPM-H9, S14a and S14b H1)");
                     }
             }
         }
@@ -1444,6 +1466,13 @@ public static class SdbModel
             var a = Row("TENDON SECTION ASSIGNMENTS");
             Add(a, "Tendon", name, from + ".Name");
             Add(a, "TendonSect", Name(Nested(model, "TendonSections")?.Items ?? [], f.Field("Section")!.Number, $"Tendon {name}'s section"), from + ".Section -> TendonSections");
+            // Its local axis angle, kept as a frame's: only a tendon turned has a row (S11 CPM-TN at 30, 2026-12-22).
+            if (BitConverter.ToDouble(f.Items![34].Bytes, 0) is var turned && turned != 0)
+            {
+                var la = Row("TENDON LOCAL AXES ASSIGNMENTS 1 - TYPICAL");
+                Add(la, "Tendon", name, from + ".Name");
+                Add(la, "Angle", N(turned), from + ".34 bytes 0-7");
+            }
             var g = Row("TENDON LAYOUT DATA 01 - GENERAL");
             Add(g, "Tendon", name, from + ".Name");
             Add(g, "MaxDiscLen", N(pt.Field("MaxDiscLength")!.Double), from + ".PTTendon.MaxDiscLength");
@@ -2306,7 +2335,8 @@ public static class SdbModel
                 double At8(int k) => BitConverter.ToDouble(block, k);
                 var cut = type is >= 1 and <= 4 && block[2] == 0 && block.AsSpan(0, 2).SequenceEqual(SdbEdits.CutByGroup.AsSpan(0, 2))
                     ? new SdbEdits.SdbCut(name, "", type, At8(18), block[31] == 1, At8(32), At8(40), At8(48), At8(56), At8(64), At8(72)) : null;
-                var known = cut is not null && block.AsSpan(14, 4).SequenceEqual(SdbEdits.CutByGroup.AsSpan(14, 4)) && block.AsSpan(26, 5).SequenceEqual(SdbEdits.CutByGroup.AsSpan(26, 5)) && block.AsSpan(80).SequenceEqual(SdbEdits.CutByGroup.AsSpan(80))
+                var advanced = cut is { Type: 1, DefaultLoc: true, A: 0, B: 0, C: 0 } && SdbEdits.IsCutAdvanced(c);
+                var known = cut is not null && block.AsSpan(14, 4).SequenceEqual(SdbEdits.CutByGroup.AsSpan(14, 4)) && block.AsSpan(26, 5).SequenceEqual(SdbEdits.CutByGroup.AsSpan(26, 5)) && (advanced || block.AsSpan(80).SequenceEqual(SdbEdits.CutByGroup.AsSpan(80)))
                     && (tail.SequenceEqual(SdbEdits.CutTail) || tail.SequenceEqual(SdbEdits.CutTailWindow) || tail.SequenceEqual(SdbEdits.CutAxes(cut)));
                 var group = known ? Name(groups, BitConverter.ToInt32(block, 6), $"Section cut {name}'s group") : null;
                 if (group is null || cut is null)
@@ -2322,6 +2352,12 @@ public static class SdbModel
                 Add(row, "DefaultLoc", cut.DefaultLoc ? "Yes" : "No", from + ".1 byte 31");
                 // The window keeps the default location it worked out at 32-55 (Q06-Q08): shown only for a user location.
                 if (!cut.DefaultLoc) { Add(row, "GlobalX", N(cut.X), from + ".1 bytes 32-39"); Add(row, "GlobalY", N(cut.Y), from + ".1 bytes 40-47"); Add(row, "GlobalZ", N(cut.Z), from + ".1 bytes 48-55"); }
+                if (advanced)
+                {
+                    var axes = Row("SECTION CUTS 2 - ADVANCED LOCAL AXES");
+                    Add(axes, "SectionCut", name, from + ".Name");
+                    foreach (var (k, v) in StructureExtras.CutAxesDefault) Add(axes, k, v, from + ".4 bytes 49-56, .Vector1 and .Vector2 (S11 SC-ADV)");
+                }
                 if (type == 1)
                 {
                     if (cut.A != 0) Add(row, "AngleA", N(cut.A), from + ".1 bytes 56-63");
@@ -2337,7 +2373,8 @@ public static class SdbModel
             }
         }
 
-        // A cut by one quadrilateral, analysis results at the default place, as SAP2000 26.3 saved and exported CPM-SC13 (P15f,
+        // A cut by quadrilaterals (one in P15f, two in S11 of 2026-12-22, which also kept the default location it worked out in
+        // the 24 bytes after the first), analysis results at the default place, as SAP2000 26.3 saved and exported CPM-SC13 (P15f,
         // 2026-12-15): DefinedBy=Quad with its group, and Section Cuts 3 rows of the four corners (SectionCut, X, Y, Z).
         // Anything else is not learnt yet and is left out, with a note.
         bool QuadCut(Value c, string from, string name)
@@ -2345,12 +2382,11 @@ public static class SdbModel
             var raw = c.Items![1].Bytes;
             var after = c.Items[4].Bytes;
             var quads = c.Field("Quads")!.Items!;
-            var q = quads[0];
-            var xyz = new[] { "X", "Y", "Z" }.Select(k => q.Field(k)?.Items?.Select(v => BitConverter.ToDouble(v.Bytes)).ToArray() ?? []).ToArray();
-            var plain = quads.Count == 1 && c.Field("NumQuads")!.Number == 1 && raw.Length == 26 && raw[0] == 1 && raw[1] == 1 && raw[2] == 1
+            var xyz = quads.Select(q => new[] { "X", "Y", "Z" }.Select(k => q.Field(k)?.Items?.Select(v => BitConverter.ToDouble(v.Bytes)).ToArray() ?? []).ToArray()).ToArray();
+            var plain = c.Field("NumQuads")!.Number == quads.Count && raw.Length == 26 && raw[0] == 1 && raw[1] == 1 && raw[2] == 1
                 && BitConverter.ToInt32(raw, 10) == 1 && raw.AsSpan(14).IndexOfAnyExcept((byte)0) < 0 && raw.AsSpan(3, 3).IndexOfAnyExcept((byte)0) < 0
-                && after.Length == 57 && after[0] == 1 && after.AsSpan(1).IndexOfAnyExcept((byte)0) < 0
-                && c.Items[^1].Bytes.AsSpan().SequenceEqual(SdbEdits.CutTailWindow) && xyz.All(a => a.Length == 4);
+                && after.Length == 57 && after[0] == 1 && after.AsSpan(25).IndexOfAnyExcept((byte)0) < 0
+                && c.Items[^1].Bytes.AsSpan().SequenceEqual(SdbEdits.CutTailWindow) && xyz.All(q => q.All(a => a.Length == 4));
             var group = plain ? Name(List(model, "Groups"), BitConverter.ToInt32(raw, 6), $"Section cut {name}'s group") : null;
             if (group is null) { notes.Add($"Section cut {name} is by quadrilaterals of a kind not learnt yet; left out."); return true; }
             var row = Row("SECTION CUTS 1 - GENERAL");
@@ -2359,13 +2395,14 @@ public static class SdbModel
             Add(row, "Group", group, from + ".1 bytes 6-9 -> Groups");
             Add(row, "ResultType", "Analysis", from + ".1 bytes 10-13");
             Add(row, "DefaultLoc", "Yes", from + ".4 byte 0");
+            for (var n = 0; n < quads.Count; n++)
             for (var k = 0; k < 4; k++)
             {
                 var corner = Row("SECTION CUTS 3 - QUADRILATERAL DEFINITIONS");
                 Add(corner, "SectionCut", name, from + ".Name");
-                Add(corner, "X", N(xyz[0][k]), $"{from}.Quads[0].X[{k}]");
-                Add(corner, "Y", N(xyz[1][k]), $"{from}.Quads[0].Y[{k}]");
-                Add(corner, "Z", N(xyz[2][k]), $"{from}.Quads[0].Z[{k}]");
+                Add(corner, "X", N(xyz[n][0][k]), $"{from}.Quads[{n}].X[{k}]");
+                Add(corner, "Y", N(xyz[n][1][k]), $"{from}.Quads[{n}].Y[{k}]");
+                Add(corner, "Z", N(xyz[n][2][k]), $"{from}.Quads[{n}].Z[{k}]");
             }
             return true;
         }

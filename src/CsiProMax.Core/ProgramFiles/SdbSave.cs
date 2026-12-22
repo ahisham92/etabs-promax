@@ -1908,18 +1908,24 @@ public static partial class SdbSave
         var nowCuts = ByKey(now, "SECTION CUTS 1 - GENERAL", "CutName");
         // A cut's quadrilateral corners, four rows a quadrilateral, as SAP2000 26.3 exports them (P15f CPM-SC13).
         static List<Dictionary<string, string>> CutCorners(Dictionary<string, List<Dictionary<string, string>>> t, string cut) => t.GetValueOrDefault("SECTION CUTS 3 - QUADRILATERAL DEFINITIONS")?.Where(q => S(q, "SectionCut") == cut).ToList() ?? [];
+        const string CutAxesTable = "SECTION CUTS 2 - ADVANCED LOCAL AXES";
+        static Dictionary<string, string>? Advanced(Dictionary<string, List<Dictionary<string, string>>> t, string cut) => t.GetValueOrDefault(CutAxesTable)?.FirstOrDefault(q => S(q, "SectionCut") == cut);
         static string CornerText(List<Dictionary<string, string>> rows) => string.Join(";", rows.Select(q => $"{Value(S(q, "X"))},{Value(S(q, "Y"))},{Value(S(q, "Z"))}"));
         foreach (var (name, r) in nowCuts)
         {
             Handled("SECTION CUTS 1 - GENERAL", r);
             var corners = CutCorners(now, name);
             foreach (var q in corners) Handled("SECTION CUTS 3 - QUADRILATERAL DEFINITIONS", q);
+            var advancedRow = Advanced(now, name);
+            if (advancedRow is not null) Handled(CutAxesTable, advancedRow);
             if (wasCuts.TryGetValue(name, out var old))
             {
                 Handled("SECTION CUTS 1 - GENERAL", old);
                 var oldCorners = CutCorners(was, name);
                 foreach (var q in oldCorners) Handled("SECTION CUTS 3 - QUADRILATERAL DEFINITIONS", q);
-                if (Row(old) != Row(r) || CornerText(oldCorners) != CornerText(corners)) No($"a change to section cut {name}");
+                var oldAdvanced = Advanced(was, name);
+                if (oldAdvanced is not null) Handled(CutAxesTable, oldAdvanced);
+                if (Row(old) != Row(r) || CornerText(oldCorners) != CornerText(corners) || (oldAdvanced is null) != (advancedRow is null) || oldAdvanced is not null && Row(oldAdvanced) != Row(advancedRow!)) No($"a change to section cut {name}");
                 continue;
             }
             bool Zero(string k) => !r.ContainsKey(k) || Value(S(r, k)) == "0";
@@ -1929,28 +1935,32 @@ public static partial class SdbSave
             // What P15f showed (2026-12-15): by a group, analysis or wall/spandrel/slab design, at the default place or a
             // user one, turned about one axis; a design cut's element side Positive. Quadrilateral cuts, advanced axes and
             // the Engine's other element sides were not in the save.
-            // One quadrilateral, analysis results at the default place, not turned: as P15f saved CPM-SC13.
+            // Quadrilaterals, analysis results at the default place, not turned: as P15f saved CPM-SC13 and S11 its two-
+            // quadrilateral SC-2Q (2026-12-22). Advanced local axes: SAP2000's defaults on an analysis cut by a group (S11 SC-ADV).
+            var advanced = Yes(r, "AdvanceAxes") || advancedRow is not null;
+            if (advancedRow is not null && !StructureExtras.CutAxesDefault.All(kv => !advancedRow.ContainsKey(kv.Key) || S(advancedRow, kv.Key).Equals(kv.Value, StringComparison.OrdinalIgnoreCase) || Value(S(advancedRow, kv.Key)) == kv.Value))
+            { No($"section cut {name}'s advanced local axes ({Row(advancedRow)}; SAP2000 26.3 save S11 showed its defaults only)"); continue; }
             var quad = S(r, "DefinedBy").StartsWith("Quad", StringComparison.OrdinalIgnoreCase);
             if (quad)
             {
-                var plain = corners.Count == 4 && !design && !Yes(r, "AdvanceAxes") && (!r.ContainsKey("DefaultLoc") || Yes(r, "DefaultLoc"))
+                var plain = corners.Count > 0 && corners.Count % 4 == 0 && !design && !advanced && (!r.ContainsKey("DefaultLoc") || Yes(r, "DefaultLoc"))
                     && Zero("AngleA") && Zero("AngleB") && Zero("AngleC") && (!r.ContainsKey("DesignAngle") || Zero("DesignAngle"))
                     && (S(r, "ElemSide") is not { Length: > 0 } qs || qs.Equals("Positive", StringComparison.OrdinalIgnoreCase));
-                if (!plain) { No($"section cut {name} ({Row(r)}; SAP2000 26.3 save P15f showed one quadrilateral for analysis at the default place only)"); continue; }
+                if (!plain) { No($"section cut {name} ({Row(r)}; SAP2000 26.3 saves P15f and S11 showed quadrilaterals for analysis at the default place, side Positive, only)"); continue; }
                 var qcut = new SdbEdits.SdbCut(name, S(r, "Group"), Quad: corners.Select(q => new[] { D(q, "X"), D(q, "Y"), D(q, "Z") }).ToList());
-                Do($"add section cut {name} by a quadrilateral", e => e.AddSectionCut(qcut));
+                Do($"add section cut {name} by {(corners.Count == 4 ? "a quadrilateral" : $"{corners.Count / 4} quadrilaterals")}", e => e.AddSectionCut(qcut));
                 continue;
             }
-            if (!S(r, "DefinedBy").Equals("Group", StringComparison.OrdinalIgnoreCase) || type == 0 || Yes(r, "AdvanceAxes") || !Zero("NumQuads")
+            if (!S(r, "DefinedBy").Equals("Group", StringComparison.OrdinalIgnoreCase) || type == 0 || !Zero("NumQuads")
                 || S(r, "ElemSide") is { Length: > 0 } side && !side.Equals("Positive", StringComparison.OrdinalIgnoreCase)
                 || !design && r.ContainsKey("DesignAngle") && !Zero("DesignAngle"))
-            { No($"section cut {name} ({Row(r)}; SAP2000 26.3 save P15f showed cuts by a group only, without advanced axes or another element side)"); continue; }
+            { No($"section cut {name} ({Row(r)}; SAP2000 26.3 save P15f showed cuts by a group only, without another element side)"); continue; }
             var cut = new SdbEdits.SdbCut(name, S(r, "Group"), type, design ? Num("DesignAngle") : 0, !r.ContainsKey("DefaultLoc") || Yes(r, "DefaultLoc"),
-                Num("GlobalX"), Num("GlobalY"), Num("GlobalZ"), design ? 0 : Num("AngleA"), design ? 0 : Num("AngleB"), design ? 0 : Num("AngleC"));
+                Num("GlobalX"), Num("GlobalY"), Num("GlobalZ"), design ? 0 : Num("AngleA"), design ? 0 : Num("AngleB"), design ? 0 : Num("AngleC"), Advanced: advanced);
             if (cut.DefaultLoc && (cut.X != 0 || cut.Y != 0 || cut.Z != 0)) cut = cut with { X = 0, Y = 0, Z = 0 };
             Do($"add section cut {name} by group {cut.Group}", e => e.AddSectionCut(cut));
         }
-        foreach (var (name, r) in wasCuts) if (!nowCuts.ContainsKey(name)) { Handled("SECTION CUTS 1 - GENERAL", r); foreach (var q in CutCorners(was, name)) Handled("SECTION CUTS 3 - QUADRILATERAL DEFINITIONS", q); Delete($"delete section cut {name}", e => e.DeleteSectionCut(name)); }
+        foreach (var (name, r) in wasCuts) if (!nowCuts.ContainsKey(name)) { Handled("SECTION CUTS 1 - GENERAL", r); foreach (var q in CutCorners(was, name)) Handled("SECTION CUTS 3 - QUADRILATERAL DEFINITIONS", q); if (Advanced(was, name) is { } ar) Handled(CutAxesTable, ar); Delete($"delete section cut {name}", e => e.DeleteSectionCut(name)); }
         // New frame and shell sections, like one of the same shape and material.
         var wasFrameSections = ByKey(was, "FRAME SECTION PROPERTIES 01 - GENERAL", "SectionName");
         var nowFrameSections = ByKey(now, "FRAME SECTION PROPERTIES 01 - GENERAL", "SectionName");
@@ -2640,12 +2650,19 @@ public static partial class SdbSave
             {
                 var hinge = what["frame hinge property ".Length..].Split(" (")[0];
                 bool Has(Dictionary<string, List<Dictionary<string, string>>> t) => t.Any(kv => kv.Key.StartsWith("HINGES DEF ", StringComparison.OrdinalIgnoreCase) && kv.Value.Any(r => S(r, "HingeName") == hinge));
-                if (!Has(was) && Has(now) && IsDefaultHingeM3(now, hinge)) { Do($"add hinge property {hinge}", e => e.AddDefaultHingeM3(hinge)); continue; }
+                if (Has(now) && HingeM3Of(now, hinge) is { } m3)
+                {
+                    if (!Has(was)) { Do($"add hinge property {hinge}", e => e.AddHingeM3(hinge, m3)); continue; }
+                    // The points, acceptance and general fields of a Moment M3 hinge changed (S14b from S14a, 2026-12-22).
+                    if (HingeM3Of(was, hinge) is not null) { Do($"hinge property {hinge}'s values", e => e.SetHingeM3(hinge, m3)); continue; }
+                }
+                // SAP2000's other hinge types, with its own values (S10, 2026-12-22).
+                if (!Has(was) && Has(now) && HingeKindOf(now, hinge, whole: true) is { } hk) { Do($"add hinge property {hinge} ({hk.What})", e => e.AddHingeOfKind(hinge, hk)); continue; }
                 if (Has(was) && !Has(now)) { Delete($"delete hinge property {hinge}", e => e.DeleteHingeProperty(hinge)); continue; }
             }
             // A new frequency dependent link with the window's defaults (its "01 - General" row only: colour, GUID, notes),
-            // or the deletion of one, is written (P1 CPM-FD1, pc-captures/tonight 2026-12-14). Frequency points ("02 -
-            // Details") and a changed colour have no save yet and stay refused by name.
+            // or the deletion of one, is written (P1 CPM-FD1, pc-captures/tonight 2026-12-14), and so are frequency points of
+            // U1 ("02 - Details", S14c FD1, 2026-12-22). Points of another direction have no save yet and stay refused by name.
             if (what.StartsWith("frequency dependent link property ", StringComparison.Ordinal))
             {
                 var fd = what["frequency dependent link property ".Length..].Split(" (")[0];
@@ -2653,11 +2670,20 @@ public static partial class SdbSave
                     [.. t.Where(kv => kv.Key.StartsWith("LINK FREQUENCY DEPENDENT PROPERTIES", StringComparison.OrdinalIgnoreCase))
                         .SelectMany(kv => kv.Value.Where(r => S(r, "Link") == fd).Select(r => (kv.Key, r)))];
                 var (had, has) = (Of(was), Of(now));
-                if (had.Count == 0 && has.Count == 1 && has[0].Table.Equals("LINK FREQUENCY DEPENDENT PROPERTIES 01 - GENERAL", StringComparison.OrdinalIgnoreCase)
-                    && S(has[0].Row, "Color").Length > 0 && has[0].Row.All(kv => kv.Value.Length == 0 || kv.Key is "Link" or "Color" or "GUID" or "Notes"))
+                var general = has.Where(x => x.Table.Equals("LINK FREQUENCY DEPENDENT PROPERTIES 01 - GENERAL", StringComparison.OrdinalIgnoreCase)).Select(x => x.Row).ToList();
+                var details = has.Where(x => x.Table.Equals("LINK FREQUENCY DEPENDENT PROPERTIES 02 - DETAILS", StringComparison.OrdinalIgnoreCase)).Select(x => x.Row).ToList();
+                bool Nought(string v) => v.Length == 0 || Value(v) == "0";
+                if (general.Count == 1 && general.Count + details.Count == has.Count && S(general[0], "Color").Length > 0
+                    && general[0].All(kv => kv.Value.Length == 0 || kv.Key is "Link" or "Color" or "GUID" or "Notes")
+                    // Points of U1 only, as S14c saved them; another direction has no save yet.
+                    && details.All(d => S(d, "DOF").Equals("U1", StringComparison.OrdinalIgnoreCase) && S(d, "Frequency").Length > 0
+                        && d.All(kv => kv.Key is "Link" or "DOF" or "Frequency" or "TransK" or "TransC" || Nought(kv.Value))))
                 {
-                    var r = has[0].Row;
-                    Do($"add frequency dependent link property {fd}", e => e.AddFdLink(fd, Color(S(r, "Color")), S(r, "GUID"), S(r, "Notes")));
+                    var r = general[0];
+                    double Of1(Dictionary<string, string> d, string k) => S(d, k).Length == 0 ? 0 : D(d, k);
+                    var points = details.Select(d => new SdbEdits.FdPoint(D(d, "Frequency"), Of1(d, "TransK"), Of1(d, "TransC"))).ToList();
+                    if (had.Count == 0) Do($"add frequency dependent link property {fd}", e => e.AddFdLink(fd, Color(S(r, "Color")), S(r, "GUID"), S(r, "Notes"), points));
+                    else Do($"frequency dependent link property {fd}'s values", e => e.SetFdLink(fd, Color(S(r, "Color")), S(r, "GUID"), S(r, "Notes"), points));
                     continue;
                 }
                 if (had.Count > 0 && has.Count == 0) { Delete($"delete frequency dependent link property {fd}", e => e.DeleteFdLink(fd)); continue; }
@@ -2689,6 +2715,7 @@ public static partial class SdbSave
         // T01 on D19011, sap-kind-abcm P01-B2 on the pile model, 2026-12-06). Any other new tendon is refused by name with
         // what the saves did not show; a change to a tendon the file has is left to the comparison below.
         var wasTendonObjects = ByKey(was, "CONNECTIVITY - TENDON", "Tendon");
+        const string TendonAxes = "TENDON LOCAL AXES ASSIGNMENTS 1 - TYPICAL";
         var tendonsDone = new HashSet<string>(StringComparer.Ordinal);
         foreach (var (name, r) in ByKey(now, "CONNECTIVITY - TENDON", "Tendon").Where(kv => kv.Key.Length > 0 && !wasTendonObjects.ContainsKey(kv.Key)))
         {
@@ -2708,8 +2735,12 @@ public static partial class SdbSave
             // SapOtherObjects.ByFrame): a new tendon's Local Axis Rotation 30 in "Tendon Local Axes Assignments 1" was
             // saved without it and said Saved (Draw Tendon on D19011, cloud .SDB run 2026-12-17), so those count too.
             static bool OfTendon(Dictionary<string, string> x, string n) => S(x, "Tendon") == n || S(x, "Frame") == n && S(x, "Tendon").Equals("Yes", StringComparison.OrdinalIgnoreCase);
-            var others = now.Where(kv => kv.Key is not ("CONNECTIVITY - TENDON" or "TENDON SECTION ASSIGNMENTS" or "TENDON LAYOUT DATA 01 - GENERAL" or "TENDON LAYOUT DATA 02 - SEGMENTS")
+            var others = now.Where(kv => kv.Key is not ("CONNECTIVITY - TENDON" or "TENDON SECTION ASSIGNMENTS" or "TENDON LAYOUT DATA 01 - GENERAL" or "TENDON LAYOUT DATA 02 - SEGMENTS" or TendonAxes)
                 && kv.Value.Any(x => OfTendon(x, name))).Select(kv => kv.Key).ToList();
+            // Its local axis angle is kept as a frame's (S11 CPM-TN at 30 against P20c's at 0, 2026-12-22); advanced axes are not learnt.
+            var axes = T(now, TendonAxes).Where(x => OfTendon(x, name)).ToList();
+            if (axes.Any(x => Yes(x, "AdvanceAxes")) || axes.Count > 1) others.Add(TendonAxes);
+            var angle = axes.Count == 1 && S(axes[0], "Angle").Length > 0 ? D(axes[0], "Angle") : 0;
             // Segments after the start: Linear, or a Parabola Intermediate Point and its Parabola End Point (sap-tendon-shapes
             // P1-P3, S1-S2 on the pile model and D19011, sloping and level, Ehab 2026-12-07); the last ends at joint J.
             var kinds = segs.Skip(1).Select(x => EdbTendonKind(S(x, "SegType"))).ToList();
@@ -2720,7 +2751,7 @@ public static partial class SdbSave
             { No($"tendon {name} ({string.Join(", ", segs.Select(x => S(x, "SegType")))}{(others.Count > 0 ? "; " + string.Join(", ", others) : "")}): only a tendon from joint I to joint J of linear and parabola segments, load group ALL, was in the saves"); continue; }
             var section = S(sect, "TendonSect");
             var path = segs.Skip(1).Select((x, k) => (kinds[k], D(x, "XGlobal"), D(x, "YGlobal"), D(x, "ZGlobal"))).ToList();
-            Do($"add tendon {name} from {ji} to {jj} ({section}{(path.Count > 1 ? $", {path.Count} segments" : "")})", e => e.AddTendon(name, ji, jj, section, maxDisc, path));
+            Do($"add tendon {name} from {ji} to {jj} ({section}{(path.Count > 1 ? $", {path.Count} segments" : "")})", e => { e.AddTendon(name, ji, jj, section, maxDisc, path); if (angle != 0) e.SetFrameLocalAngle(name, angle); });
         }
 
         // A tendon the file has given another section (TendonObj.SetProperty, P20d from P20c, 2026-12-16): SAP2000 changed
@@ -2829,16 +2860,32 @@ public static partial class SdbSave
         // Ground displacements and frame gravity loads were here until the P1 save (2026-12-14) showed their records.
     ];
 
-    /// <summary>The rows of a Moment M3 hinge with SAP2000's Steel defaults, as P9's .\$2k gives CPM-H9 (pc-captures/sap-forms,
-    /// 2026-12-14), in SAP2000's words; the overview row is the Engine's own (SAP2000 exports none).</summary>
-    public static readonly (string Table, (string Key, string Value)[][] Rows)[] DefaultHingeM3Rows =
-    [
-        ("HINGES DEF 01 - OVERVIEW", [[("AssignHinge", "No"), ("DOFType", "Moment M3"), ("Behavior", "Deformation Controlled")]]),
-        ("HINGES DEF 02 - NONINTERACTING - DEFORM CONTROL - GENERAL", [[("DOFType", "Moment M3"), ("Symmetric", "Yes"), ("BeyondE", "To Zero"), ("FDType", "Moment-Rot"), ("UseYldForce", "Yes"), ("UseYldDispl", "Yes"), ("LengthType", "Absolute"), ("SSAbsLen", "1"), ("HysType", "Isotropic")]]),
-        ("HINGES DEF 03 - NONINTERACTING - DEFORM CONTROL - FORCE-DEFORM", [.. new[] { ("-E", "-0.2", "-8"), ("-D", "-0.2", "-6"), ("-C", "-1.25", "-6"), ("-B", "-1", "0"), ("A", "0", "0"), ("B", "1", "0"), ("C", "1.25", "6"), ("D", "0.2", "6"), ("E", "0.2", "8") }
-            .Select(p => new[] { ("DOFType", "Moment M3"), ("FDPoint", p.Item1), ("Force", p.Item2), ("Displ", p.Item3) })]),
-        ("HINGES DEF 04 - NONINTERACTING - DEFORM CONTROL - ACCEPTANCE", [.. new[] { ("IO", "2"), ("LS", "4"), ("CP", "6") }.Select(p => new[] { ("DOFType", "Moment M3"), ("ACPoint", p.Item1), ("ACPos", p.Item2), ("ACNeg", "-" + p.Item2) })]),
-    ];
+    /// <summary>The rows of a Moment M3 hinge as SAP2000 exports them (P9's CPM-H9, pc-captures/sap-forms, 2026-12-14; S14a, S14b
+    /// and S10's FH7, 2026-12-22), in SAP2000's words; the overview row is the Engine's own (SAP2000 exports none).</summary>
+    public static (string Table, (string Key, string Value)[][] Rows)[] HingeM3Rows(SdbEdits.HingeM3 h)
+    {
+        static string N(double v) => E2k.E2kText.Number(v + 0.0);
+        List<(string, string)> general = [("DOFType", "Moment M3"), ("Symmetric", h.Symmetric ? "Yes" : "No"), ("BeyondE", "To Zero"), ("FDType", "Moment-Rot"),
+            ("UseYldForce", h.YieldForce ? "Yes" : "No"), ("UseYldDispl", h.YieldDispl ? "Yes" : "No")];
+        if (!h.YieldForce) { general.Add(("MRPosMoSF", N(h.ForceSF))); general.Add(("MRNegMoSF", N(h.ForceSF))); }
+        if (!h.YieldDispl) { general.Add(("MRPosRoSF", N(h.DisplSF))); general.Add(("MRNegRoSF", N(h.DisplSF))); }
+        general.AddRange([("LengthType", h.Relative ? "Relative" : "Absolute"), (h.Relative ? "SSRelLen" : "SSAbsLen", N(h.Length)), ("HysType", "Isotropic")]);
+        return [
+            ("HINGES DEF 01 - OVERVIEW", [[("AssignHinge", "No"), ("DOFType", "Moment M3"), ("Behavior", "Deformation Controlled")]]),
+            ("HINGES DEF 02 - NONINTERACTING - DEFORM CONTROL - GENERAL", [[.. general]]),
+            ("HINGES DEF 03 - NONINTERACTING - DEFORM CONTROL - FORCE-DEFORM", [.. HingePoints.Select((p, i) => new[] { ("DOFType", "Moment M3"), ("FDPoint", p), ("Force", N(h.Force[i])), ("Displ", N(h.Displ[i])) })]),
+            ("HINGES DEF 04 - NONINTERACTING - DEFORM CONTROL - ACCEPTANCE", [.. HingeLimits.Select((p, i) => new[] { ("DOFType", "Moment M3"), ("ACPoint", p), ("ACPos", N(h.Positive[i])), ("ACNeg", N(h.Negative[i])) })]),
+        ];
+    }
+
+    static readonly string[] HingePoints = ["-E", "-D", "-C", "-B", "A", "B", "C", "D", "E"], HingeLimits = ["IO", "LS", "CP"];
+
+    /// <summary>SAP2000's default Moment M3 hinge: its Steel values (P9's CPM-H9).</summary>
+    public static readonly SdbEdits.HingeM3 DefaultHingeM3 = new(true, true, true, 1, 1, false, 1,
+        [-0.2, -0.2, -1.25, -1, 0, 1, 1.25, 0.2, 0.2], [-8, -6, -6, 0, 0, 0, 6, 6, 8], [2, 4, 6], [-2, -4, -6]);
+
+    /// <summary>The rows of <see cref="DefaultHingeM3"/>.</summary>
+    public static readonly (string Table, (string Key, string Value)[][] Rows)[] DefaultHingeM3Rows = HingeM3Rows(DefaultHingeM3);
 
     /// <summary>A new hinge the Engine gives in some of its tables only (define_table_rows one table at a time, every-command
     /// rerun 2026-12-15), with SAP2000's Steel defaults in those, is SAP2000's default Moment M3 hinge in the others too, as
@@ -2849,48 +2896,106 @@ public static partial class SdbSave
         static IEnumerable<string> Names(Dictionary<string, List<Dictionary<string, string>>> t) => t.Where(kv => kv.Key.StartsWith("HINGES DEF ", StringComparison.OrdinalIgnoreCase))
             .SelectMany(kv => kv.Value.Select(r => S(r, "HingeName"))).Where(n => n.Length > 0);
         var added = false;
-        foreach (var hinge in Names(now).Except(Names(was)).Distinct().ToList())
+        // A table's rows of a hinge as one text, to see whether they are already the ones wanted.
+        static string All(IEnumerable<Dictionary<string, string>> rows) => string.Join("\n", rows.Select(Row));
+        foreach (var hinge in Names(now).Distinct().ToList())
         {
-            if (!IsDefaultHingeM3(now, hinge)) continue;
-            foreach (var (table, rows) in DefaultHingeM3Rows)
+            var (before, after) = (HingeRowsOf(was, hinge), HingeRowsOf(now, hinge));
+            if (before.Count == after.Count && before.All(x => after.Any(y => y.Table == x.Table && All(y.Rows) == All(x.Rows)))) continue;
+            var whole = HingeM3Of(now, hinge) is { } m3 ? HingeM3Rows(m3)
+                : HingeKindOf(now, hinge, whole: false)?.Tables.Select(t => (t.Table, Rows: t.Rows.Select(r => SdbEdits.HingeKind.Fields(r).ToArray()).ToArray())).ToArray();
+            if (whole is null) continue;
+            foreach (var (table, rows) in whole)
             {
-                if (now.Any(kv => kv.Key.Equals(table, StringComparison.OrdinalIgnoreCase) && kv.Value.Any(r => S(r, "HingeName") == hinge))) continue;
-                DefineTables.Set(target, table, hinge, rows.Select(r =>
+                // Every table SAP2000 has for the hinge, and each row with the fields the file gives back (AssignHinge, DOFType).
+                var want = rows.Select(r =>
                 {
-                    var d = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["HingeName"] = hinge, ["AssignHinge"] = "No" };
+                    var d = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["HingeName"] = hinge };
+                    if (HingeM3Of(now, hinge) is not null) d["AssignHinge"] = "No";
                     foreach (var (k, v) in r) d[k] = v;
                     return d;
-                }).ToList());
+                }).ToList();
+                if (after.Any(x => x.Table == table && All(x.Rows) == All(want))) continue;
+                DefineTables.Set(target, table, hinge, want);
                 added = true;
             }
         }
         return added;
     }
 
-    /// <summary>True when the Engine's rows of a hinge are exactly <see cref="DefaultHingeM3Rows"/> (an AssignHinge "No" and
-    /// empty fields aside), in every HINGES DEF table.</summary>
-    static bool IsDefaultHingeM3(Dictionary<string, List<Dictionary<string, string>>> now, string hinge)
+    static bool SameValue(string a, string b) => a.Equals(b, StringComparison.OrdinalIgnoreCase)
+        || double.TryParse(a, NumberStyles.Float, CultureInfo.InvariantCulture, out var x) && double.TryParse(b, NumberStyles.Float, CultureInfo.InvariantCulture, out var y) && Math.Abs(x - y) < 1e-9;
+
+    static List<(string Table, List<Dictionary<string, string>> Rows)> HingeRowsOf(Dictionary<string, List<Dictionary<string, string>>> t, string hinge) =>
+        [.. t.Where(kv => kv.Key.StartsWith("HINGES DEF ", StringComparison.OrdinalIgnoreCase)).Select(kv => (kv.Key.ToUpperInvariant(), kv.Value.Where(r => S(r, "HingeName") == hinge).ToList())).Where(x => x.Item2.Count > 0)];
+
+    /// <summary>The Moment M3 hinge that the rows of a hinge say, a table it has no rows in taken as SAP2000's defaults; null when
+    /// they say anything the saves did not show (another type, beyond E extrapolated, different scale factors a side...).</summary>
+    static SdbEdits.HingeM3? HingeM3Of(Dictionary<string, List<Dictionary<string, string>>> t, string hinge)
     {
-        static double? Num(string v) => double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : null;
-        foreach (var (table, rows) in now.Where(kv => kv.Key.StartsWith("HINGES DEF ", StringComparison.OrdinalIgnoreCase)))
-        {
-            var mine = rows.Where(r => S(r, "HingeName") == hinge).ToList();
-            var want = DefaultHingeM3Rows.FirstOrDefault(x => x.Table.Equals(table, StringComparison.OrdinalIgnoreCase)).Rows;
-            if (want is null) { if (mine.Count > 0) return false; continue; }
-            if (mine.Count != want.Length) return false;
-            for (var i = 0; i < want.Length; i++)
+        var h = DefaultHingeM3 with { Force = [.. DefaultHingeM3.Force], Displ = [.. DefaultHingeM3.Displ], Positive = [.. DefaultHingeM3.Positive], Negative = [.. DefaultHingeM3.Negative] };
+        static bool Num(Dictionary<string, string> r, string k, ref double v) => S(r, k).Length == 0 || double.TryParse(S(r, k), NumberStyles.Float, CultureInfo.InvariantCulture, out v);
+        // Each field of a row is one this reads, or empty.
+        static bool Only(Dictionary<string, string> r, params string[] keys) => S(r, "DOFType") is "" or "Moment M3" && S(r, "AssignHinge") is "" or "No"
+            && r.All(kv => kv.Value.Length == 0 || kv.Key is "HingeName" or "DOFType" or "AssignHinge" || keys.Contains(kv.Key, StringComparer.OrdinalIgnoreCase));
+        static bool Word(Dictionary<string, string> r, string k, string only) => S(r, k).Length == 0 || S(r, k).Equals(only, StringComparison.OrdinalIgnoreCase);
+        static bool Flag(Dictionary<string, string> r, string k, bool d) => S(r, k).Length == 0 ? d : Yes(r, k);
+        foreach (var (table, rows) in HingeRowsOf(t, hinge))
+            switch (table[..13])
             {
-                foreach (var (k, v) in mine[i])
+                case "HINGES DEF 01":
+                    if (rows.Count != 1 || !Only(rows[0], "Behavior") || !Word(rows[0], "Behavior", "Deformation Controlled")) return null;
+                    break;
+                case "HINGES DEF 02":
                 {
-                    if (k is "HingeName" or "AssignHinge" && (k == "HingeName" || v == "No")) continue;
-                    if (v.Length == 0) continue;
-                    var w = want[i].FirstOrDefault(x => x.Key.Equals(k, StringComparison.OrdinalIgnoreCase)).Value;
-                    if (w is null || !(w == v || Num(w) is { } a && Num(v) is { } b && Math.Abs(a - b) < 1e-9)) return false;
+                    var r = rows[0];
+                    if (rows.Count != 1 || !Only(r, "Symmetric", "BeyondE", "FDType", "UseYldForce", "UseYldDispl", "MRPosMoSF", "MRNegMoSF", "MRPosRoSF", "MRNegRoSF", "LengthType", "SSAbsLen", "SSRelLen", "HysType")
+                        || !Word(r, "BeyondE", "To Zero") || !Word(r, "FDType", "Moment-Rot") || !Word(r, "HysType", "Isotropic") || S(r, "LengthType") is not ("" or "Absolute" or "Relative")) return null;
+                    double mp = 1, mn = 1, rp = 1, rn = 1;
+                    var relative = S(r, "LengthType") == "Relative";
+                    var length = relative ? 0.1 : 1.0;
+                    if (!Num(r, "MRPosMoSF", ref mp) || !Num(r, "MRNegMoSF", ref mn) || !Num(r, "MRPosRoSF", ref rp) || !Num(r, "MRNegRoSF", ref rn) || !Num(r, relative ? "SSRelLen" : "SSAbsLen", ref length)) return null;
+                    var (yf, yd) = (Flag(r, "UseYldForce", true), Flag(r, "UseYldDispl", true));
+                    if (!yf && mp != mn || !yd && rp != rn) return null;
+                    h = h with { Symmetric = Flag(r, "Symmetric", true), YieldForce = yf, YieldDispl = yd, ForceSF = yf ? 1 : mp, DisplSF = yd ? 1 : rp, Relative = relative, Length = length };
+                    break;
                 }
-                if (want[i].Any(x => !mine[i].ContainsKey(x.Key) && x.Key is not ("LengthType" or "SSAbsLen"))) return false;
+                case "HINGES DEF 03":
+                    // A symmetric hinge may be given by its positive side only, as older SAP2000 exports it: checked with the rest below.
+                    foreach (var r in rows)
+                    {
+                        var p = Array.IndexOf(HingePoints, S(r, "FDPoint").ToUpperInvariant());
+                        if (p < 0 || !Only(r, "FDPoint", "Force", "Displ") || !Num(r, "Force", ref h.Force[p]) || !Num(r, "Displ", ref h.Displ[p])) return null;
+                    }
+                    if (rows.Select(r => S(r, "FDPoint")).Distinct().Count() != rows.Count || rows.Count is not (5 or 9)) return null;
+                    if (rows.Count == 5) { if (rows.Any(r => S(r, "FDPoint").StartsWith('-'))) return null; for (var i = 0; i < 4; i++) (h.Force[i], h.Displ[i]) = (0.0 - h.Force[8 - i], 0.0 - h.Displ[8 - i]); }
+                    break;
+                case "HINGES DEF 04":
+                    if (rows.Count != 3 || rows.Select(r => S(r, "ACPoint")).Distinct().Count() != 3) return null;
+                    foreach (var r in rows)
+                    {
+                        var p = Array.IndexOf(HingeLimits, S(r, "ACPoint").ToUpperInvariant());
+                        if (p < 0 || !Only(r, "ACPoint", "ACPos", "ACNeg") || !Num(r, "ACPos", ref h.Positive[p])) return null;
+                        h.Negative[p] = 0.0 - h.Positive[p];
+                        if (!Num(r, "ACNeg", ref h.Negative[p])) return null;
+                    }
+                    break;
+                default: return null;
             }
-        }
-        return true;
+        return h;
+    }
+
+    /// <summary>The one of S10's hinge types (<see cref="SdbEdits.HingeKinds"/>) whose rows a hinge's are, in all of its tables or,
+    /// when not whole, in those it has; null when a value is another or more than one type fits.</summary>
+    static SdbEdits.HingeKind? HingeKindOf(Dictionary<string, List<Dictionary<string, string>>> t, string hinge, bool whole)
+    {
+        var mine = HingeRowsOf(t, hinge).Where(x => !x.Table.StartsWith("HINGES DEF 01", StringComparison.Ordinal)).ToList();
+        bool Fits(SdbEdits.HingeKind kind) => mine.Count > 0 && (!whole || mine.Count == kind.Tables.Length) && mine.All(x =>
+            kind.Tables.FirstOrDefault(k => k.Table.Equals(x.Table, StringComparison.OrdinalIgnoreCase)).Rows is { } want && want.Length == x.Rows.Count && want.Select((row, i) => (Row: SdbEdits.HingeKind.Fields(row), i)).All(w =>
+                x.Rows[w.i].All(kv => kv.Value.Length == 0 || kv.Key == "HingeName" || kv.Key == "AssignHinge" && kv.Value == "No" || w.Row.Any(f => f.Key.Equals(kv.Key, StringComparison.OrdinalIgnoreCase) && SameValue(f.Value, kv.Value)))
+                && w.Row.All(f => S(x.Rows[w.i], f.Key).Length > 0)));
+        var fits = SdbEdits.HingeKinds.Where(Fits).ToList();
+        return fits.Count == 1 ? fits[0] : null;
     }
 
     /// <summary>Each object of <see cref="UncapturedObjects"/> that differs between the file's tables and the Engine's: the

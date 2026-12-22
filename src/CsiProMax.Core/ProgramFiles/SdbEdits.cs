@@ -2816,6 +2816,19 @@ public sealed partial class SdbEdits
     internal static readonly byte[] CutTailWindow = Convert.FromHexString("010300000003000000000000000000F03F000000000000000000000000000000000000000000000000000000000000F03F000000000000000000000000000000000000000000000000000000000000F03F");
     internal static readonly byte[] CutTail = Convert.FromHexString("010300000003000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000");
 
+    /// <summary>What S11's SC-ADV (SAP2000 26.3, 2026-12-22) has where every other cut has zeros: the last 8 bytes of its
+    /// block (-1, then local plane 31) and the first four numbers of its two vectors: Coord Dir (1), GLOBAL (1), then Z (3)
+    /// for the axis, and X (1) and Y (2) for the plane.</summary>
+    internal static readonly byte[] CutAdvancedEnd = Convert.FromHexString("FFFFFFFF1F000000");
+    internal static readonly int[] CutAdvancedAxis = [1, 1, 3, 0], CutAdvancedPlane = [1, 1, 1, 2];
+
+    /// <summary>True for a cut whose advanced local axes are SAP2000's defaults, as S11 saved SC-ADV.</summary>
+    internal static bool IsCutAdvanced(Value c) =>
+        c.Items![4].Bytes.AsSpan(49).SequenceEqual(CutAdvancedEnd) && Vector(c, "Vector1", CutAdvancedAxis) && Vector(c, "Vector2", CutAdvancedPlane);
+
+    static bool Vector(Value c, string field, int[] first) =>
+        c.Field(field)?.Items is { Count: 8 } v && Enumerable.Range(0, 4).All(k => v[k].Number == first[k]) && v.Skip(4).All(x => x.Double == 0);
+
     /// <summary>Adds a section cut defined by a group, for analysis results at the default location, as the Section Cuts
     /// 1 - General table import does (x062: SCUT1 by G2). The group's place is bytes 6 to 9: SAP2000's own window saves
     /// on the pile model put 1 there for ALL, 2 for TRANSVERSE BEAMS and 3 for LONGITUDAL BEAMS (sdb-buttons-2 Q06-Q08).
@@ -2825,7 +2838,8 @@ public sealed partial class SdbEdits
     /// <summary>A section cut by a group: its result type (1 Analysis, 2 Wall, 3 Spandrel, 4 Slab design), the wall design
     /// angle, a user location and the analysis cut's rotation about Z (A), Y (B) or X (C), in degrees.</summary>
     public sealed record SdbCut(string Name, string Group, int Type = 1, double DesignAngle = 0, bool DefaultLoc = true,
-        double X = 0, double Y = 0, double Z = 0, double A = 0, double B = 0, double C = 0, IReadOnlyList<double[]>? Quad = null);
+        double X = 0, double Y = 0, double Z = 0, double A = 0, double B = 0, double C = 0, IReadOnlyList<double[]>? Quad = null,
+        bool Advanced = false);
 
     /// <summary>Adds a section cut by a group as the Section Cuts 1 - General import saves it (P15f, pile P01, 2026-12-15:
     /// cuts SC4-SC21). The 88-byte block: byte 2 0 (by group), bytes 6-9 the group's place, 10-13 the result type
@@ -2848,13 +2862,18 @@ public sealed partial class SdbEdits
         if (list.Any(c => c.Field("Name")?.Text.Equals(name, StringComparison.OrdinalIgnoreCase) == true)) throw new InvalidDataException($"The model already has a section cut {name}.");
         // A cut by a quadrilateral, as SAP2000 26.3 saved CPM-SC13 (P15f, 2026-12-15): byte 2 1, the group's place still at
         // 6-9, NumQuads 1, one SECTIONCUTQUADARRAY of its four corners' X, Y and Z, the default location and unit axes.
-        // Only that was in the save: one quadrilateral, analysis results at the default place, not turned.
-        if (cut.Quad is { } quad && (quad.Count != 4 || quad.Any(p => p.Length != 3) || cut is not { Type: 1, DefaultLoc: true, A: 0, B: 0, C: 0 }))
-            throw Refused($"section cut {name} by quadrilaterals other than one of four corners for analysis results at the default place; P15f showed that only");
+        // S11 (2026-12-22, SC-2Q) has two: NumQuads 2 and two SECTIONCUTQUADARRAY, the rest the same. Only that was in the
+        // saves: quadrilaterals of four corners, analysis results at the default place, not turned.
+        if (cut.Quad is { } quad && (quad.Count == 0 || quad.Count % 4 != 0 || quad.Any(p => p.Length != 3) || cut is not { Type: 1, DefaultLoc: true, A: 0, B: 0, C: 0, Advanced: false }))
+            throw Refused($"section cut {name} by quadrilaterals other than ones of four corners for analysis results at the default place; P15f and S11 showed that only");
+        // Advanced local axes as SAP2000 26.3 saved SC-ADV (S11): its defaults, axis 1 to coordinate Z and plane 31 to X and Y.
+        if (cut.Advanced && cut is not { Type: 1, DefaultLoc: true, A: 0, B: 0, C: 0 })
+            throw Refused($"section cut {name} with advanced local axes on a design cut, a user location or a turned cut; S11 showed an analysis cut at the default place only");
         var c = Blank("SECTIONCUTARRAY", 1);
         SetText(c.Field("Name")!, name);
         var block = (byte[])CutByGroup.Clone();
-        if (cut.Quad is not null) { block[2] = 1; BinaryPrimitives.WriteInt32LittleEndian(block.AsSpan(26), 1); }
+        if (cut.Quad is not null) { block[2] = 1; BinaryPrimitives.WriteInt32LittleEndian(block.AsSpan(26), cut.Quad.Count / 4); }
+        if (cut.Advanced) CutAdvancedEnd.CopyTo(block, 80);
         BinaryPrimitives.WriteInt32LittleEndian(block.AsSpan(6), g + 1);
         BinaryPrimitives.WriteInt32LittleEndian(block.AsSpan(10), cut.Type);
         BinaryPrimitives.WriteDoubleLittleEndian(block.AsSpan(18), cut.DesignAngle);
@@ -2866,18 +2885,22 @@ public sealed partial class SdbEdits
         {
             var vec = Blank("TYVectorSpecification", 1);
             vec.Items![1].Number = 1;
+            if (cut.Advanced) for (var k = 0; k < 4; k++) vec.Items[k].Number = (v == "Vector1" ? CutAdvancedAxis : CutAdvancedPlane)[k];
             c.Items![c.Items.FindIndex(x => x.Name == v)] = new Value { Kind = Kind.Record, Name = v, Class = vec.Class, Format = vec.Format, Items = vec.Items };
         }
         if (cut.Quad is { } corners)
         {
-            var q = Blank("SECTIONCUTQUADARRAY", 1);
-            for (var k = 0; k < 3; k++) SetDoubles(q.Field(new[] { "X", "Y", "Z" }[k])!, corners.Select(p => p[k]).ToList());
             var quads = c.Field("Quads")!;
-            quads.Items = [q];
+            quads.Items = [.. corners.Chunk(4).Select(four =>
+            {
+                var q = Blank("SECTIONCUTQUADARRAY", 1);
+                for (var k = 0; k < 3; k++) SetDoubles(q.Field(new[] { "X", "Y", "Z" }[k])!, four.Select(p => p[k]).ToList());
+                return q;
+            })];
             quads.Rows = 1;
-            quads.Columns = 1;
+            quads.Columns = quads.Items.Count;
         }
-        SetBytes(c.Items![^1], 0, cut.Quad is not null ? CutTailWindow : cut is { Type: 1, DefaultLoc: true, X: 0, Y: 0, Z: 0, A: 0, B: 0, C: 0 } ? CutTail : CutAxes(cut));
+        SetBytes(c.Items![^1], 0, cut.Quad is not null || cut.Advanced ? CutTailWindow : cut is { Type: 1, DefaultLoc: true, X: 0, Y: 0, Z: 0, A: 0, B: 0, C: 0 } ? CutTail : CutAxes(cut));
         list.Add(c);
         Recount("SectionCuts");
     }
@@ -3535,11 +3558,6 @@ public sealed partial class SdbEdits
     void RemoveJoint(int place)
     {
         var points = List("Points");
-        // A joint in a constraint (a diaphragm's floor joint): no SAP2000 26.3 save shows whether it goes with its objects
-        // or stays with its constraint entry, so it is refused by name. Before, its entry was left naming a joint that was
-        // gone (0.4.115 every-command test on P01: D1_CPM-Roof's joints after the template's objects were deleted).
-        if ((root.Field("ConstraintJoints")?.Items ?? []).Any(x => x.Field("Point")?.Number == place))
-            throw Refused($"deleting joint {points[place - 1].Items![JName].Text}, which is in a constraint, with its objects; no SAP2000 26.3 save shows a constrained joint deleted");
         // Link objects name their joints by place (sap2000-objects part 3, read since 2026-12-14); no save shows them
         // renumbered when a joint goes, so a model with links keeps every joint.
         if (root.Field("Links")?.Items is { Count: > 0 })
@@ -3555,6 +3573,14 @@ public sealed partial class SdbEdits
             restraints.RemoveAll(r => r.Field("Point")?.Number == place);
             foreach (var r in restraints) Down(r.Field("Point"));
             if (restraints.Count == 0) { rl.Items = null; rl.Rows = rl.Columns = 0; } else Count(rl);
+        }
+        // A joint in a constraint (a diaphragm's floor joint) goes with its objects, and its entries with it; the constraint
+        // stays (S13b from S13a, 2026-12-22: the four joints of the deleted area CPM-S13A, in CPM-DIA).
+        if (root.Field("ConstraintJoints") is { Items: { } constrained } cl)
+        {
+            constrained.RemoveAll(x => x.Field("Point")?.Number == place);
+            foreach (var x in constrained) Down(x.Field("Point"));
+            if (constrained.Count == 0) { cl.Items = null; cl.Rows = cl.Columns = 0; } else Count(cl);
         }
         foreach (var r in root.Field("JointForceLoads")?.Items ?? []) Down(r.Field("Point"));
         foreach (var r in root.Field("JointGroundDisplacements")?.Items ?? []) Down(r.Field("Point"));
