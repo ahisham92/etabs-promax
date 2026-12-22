@@ -300,16 +300,28 @@ public static class SapOtherObjects
         if (!props.Contains(property, StringComparer.Ordinal)) throw new ArgumentException($"There is no {What(kind)} '{property}'. The model has: {string.Join(", ", props)}.");
 
         var have = List(m).Where(o => o.Kind == kind).Select(o => o.Name).Concat(Kept(m, Connectivity(kind)).Select(r => r.GetValueOrDefault(Key(kind)) ?? "")).ToHashSet(StringComparer.Ordinal);
+        // A cable and a tendon have different names in SAP2000: SAP2000 24 opened our cable 1 and tendon 1 with no cable, its log
+        // saying "Tendon 1 already exists in database; earlier version has been overwritten", and with the cable renamed it had
+        // both (Ehab, issue 802, 2026-12-22). A number given here also keeps clear of the frames', which the .SDB has in the
+        // same list as cables and tendons.
+        var others = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (kind is "cable" or "tendon")
+        {
+            foreach (var l in m.Lines) others.TryAdd(l.Label, "frame");
+            var other = kind == "cable" ? "tendon" : "cable";
+            foreach (var r in Kept(m, Connectivity(other))) if (r.GetValueOrDefault(Key(other)) is { Length: > 0 } n) others.TryAdd(n, other);
+        }
         if (name is { Length: > 0 })
         {
             if (have.Contains(name)) throw new ArgumentException($"There is a {kind} '{name}' already.");
+            if (others.TryGetValue(name, out var taken) && taken != "frame") throw new ArgumentException($"There is a {taken} '{name}' already: SAP2000's cables and tendons have different names.");
         }
         else
         {
             // SAP2000 numbers a new object by how many of its kind there are (an extrude beside solid S1 made solids 2 and 3,
             // Ahmed's PC 2026-12-04), past any number taken.
             var n = Math.Max(have.Count, have.Select(h => int.TryParse(h, NumberStyles.None, CultureInfo.InvariantCulture, out var v) ? v : 0).DefaultIfEmpty(0).Max()) + 1;
-            while (have.Contains(n.ToString(CultureInfo.InvariantCulture))) n++;
+            while (n.ToString(CultureInfo.InvariantCulture) is var next && (have.Contains(next) || others.ContainsKey(next))) n++;
             name = n.ToString(CultureInfo.InvariantCulture);
         }
 

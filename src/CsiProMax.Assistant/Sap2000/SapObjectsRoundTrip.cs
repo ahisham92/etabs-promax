@@ -52,7 +52,11 @@ public static class SapObjectsRoundTrip
         // A cable and a tendon section (SapFormRoundTrip defines the link property and the solid property).
         ctx.Tool("define_table_rows", new JsonObject { ["table"] = "Cable Section Definitions", ["name"] = Cable, ["rows"] = new JsonArray(new JsonObject { ["Material"] = "CPM-C35", ["Specify"] = "Diameter", ["Diameter"] = "0.025" }) }.ToJsonString(),
             null, "SAP2000 form Cable Section Data: a cable section for the drawn cable");
-        ctx.Tool("define_table_rows", new JsonObject { ["table"] = "Tendon Section Definitions", ["name"] = Tendon, ["rows"] = new JsonArray(new JsonObject { ["ModelOpt"] = "Loads", ["PreType"] = "Post Tension", ["Material"] = "CPM-C35", ["Specify"] = "Area", ["Area"] = "0.0001" }) }.ToJsonString(),
+        // Its material is a tendon one: SAP2000 24 said "Material CPM-C35 is not a tendon material; default value used" (Ehab, issue
+        // 802, 2026-12-22). A grade too, as SAP2000 drops a tendon material without one.
+        ctx.Tool("define_material_data", """{"name":"CPM-A416","type":"Tendon","grade":"CPM-A416","values":{"WEIGHTPERVOLUME":77,"E":196500000,"U":0.3,"FY":1675000,"FU":1862000}}""", null,
+            "tool define_material_data, a tendon material for the drawn tendon's section");
+        ctx.Tool("define_table_rows", new JsonObject { ["table"] = "Tendon Section Definitions", ["name"] = Tendon, ["rows"] = new JsonArray(new JsonObject { ["ModelOpt"] = "Loads", ["PreType"] = "Post Tension", ["Material"] = "CPM-A416", ["Specify"] = "Area", ["Area"] = "0.0001" }) }.ToJsonString(),
             null, "SAP2000 form Tendon Section Data: a tendon section for the drawn tendon");
 
         // One bay of the model: four base joints and the four above them, so every object ends on joints its frames have
