@@ -997,7 +997,7 @@ static class ExtrasTests
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
             foreach (var part in new[] {
                 // Frame Object Type Options 1-6 and the Bezier picture: the midpoint box only for Straight and Circular.
-                "const box = !fr || t === \"Straight\" || t === \"Circular Curve\";", "q(d, \"#ctMF\").style.display = box ? \"\" : \"none\";",
+                "const box = slab || t === \"Straight\" || t === \"Circular Curve\";", "q(d, \"#ctMF\").style.display = box ? \"\" : \"none\";",
                 // Interactive Database Editing window and its File menu; Import Options 2's "Joins".
                 "q(d, \"#idTools\").innerHTML = [[\"copy\", \"Copy\", \"&#128203;\"], [\"paste\", \"Paste\", \"&#128196;\"], [\"pasteInsert\", \"Paste Insert\", \"&#8689;\"], [\"pasteAppend\", \"Paste Append\", \"&#8690;\"], 0,",
                 "[\"delRow\", \"Delete Row\", \"&#10007;\"], [\"appRows\", \"Append Blank Rows\", \"&#8863;\"], 0, [\"find\", \"Find\"", "[\"Apply to Model\", cmd.apply, true, null, \"Ctrl+A\"], 0, [\"Undo Last Apply\", cmd.undoApply, true]",
@@ -1017,6 +1017,17 @@ static class ExtrasTests
                 Check(html.Contains(part, StringComparison.Ordinal), "the recount's forms lack " + part);
             Check(!html.Contains("id=\"nuN\" placeholder=\"Name\"", StringComparison.Ordinal), "Named Units Sets still has a Name box");
             Check(!html.Contains("<span title=\"The Engine draws the whole rectangle; trim it with Edit > Edit Shells\">", StringComparison.Ordinal), "Trim at Slab Edges is still greyed at No");
+        });
+
+        // The pictures of 2026-12-22 (pc-captures/forms-1222, groups B1 to B8 and C9).
+        yield return ("extras: ETABS Select lists, Add Grid Lines, Paste Coordinates, wall curve, Paste Link Assigns and brittle hinges, SAP2000 .dxf and .gti forms as pictured 2026-12-22", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            foreach (var part in new[] { "\"Select by Link Property\"", "\"Select by Link Unique Name\"", "et ? \"Materials\"", "dialog(\"Add Grid Lines at Selected Joints\"", "At Angle(s) From", "\"Change Plan Coordinates By\"",
+                "wall ? \"Line Type\"", "(Bottom of Wall)", "\"Named Shell Stiffness Modifiers\"", "[[\"Properties\", [\"section\"]], [\"Local Axes\", [\"angle\"]]]", "hmRun(\"assign_links\", {links: to,",
+                "Specified Proportion of Yield ${F}", "Hinge is Symmetric", "Capacity Factor Defining Lower Bound Strength", "Interaction Surface (Capacity) Data...", "IOPos: \"0.5\", LSPos: \"0.8\", CPPos: \"1\"",
+                "case \"x:dxf\": return sapDxf();", "case \"i:strudlCuts\": return sapStrudlCuts();", "[\"NL Links\", \"NLLINKS\"]", "Delete Existing Section Cuts" })
+                Check(html.Contains(part, StringComparison.Ordinal), "the forms pictured 2026-12-22 lack " + part);
         });
 
         yield return ("extras: ETABS Design Select Design Groups and Design Load Combinations Selection as pictured (Design 14-16)", () =>
