@@ -35,7 +35,7 @@ static class Safe20SectionTests
             {
                 PropertyDefs.SetShape(m, "FSec1", null, "Steel I/Wide Flange", "A992Fy50", steel);
                 var f = m.FrameSections.Find(x => x.Name == "FSec1")!;
-                PropertyDefs.SetFrameExtras(f, new Dictionary<string, string> { ["FilletRad"] = "0.5" });
+                PropertyDefs.SetFrameExtras(f, new Dictionary<string, string> { ["FilletRad"] = "0.5", ["Color"] = "Magenta" });
             }),
             ("sec-trapezoid", m => FrameTableShapes.Set(m, "FSec1", null, "Concrete Trapezoid", "4000Psi", new Dictionary<string, string> { ["t3"] = "36", ["t2"] = "24", ["t2b"] = "18" })),
             ("sec-circle", m => PropertyDefs.SetShape(m, "FSec1", null, "Concrete Circle", "4000Psi", new Dictionary<string, double> { ["D"] = 36 })),

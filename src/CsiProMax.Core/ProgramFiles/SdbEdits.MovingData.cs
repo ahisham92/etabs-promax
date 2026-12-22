@@ -21,7 +21,6 @@ public sealed partial class SdbEdits
     {
         Unlocked();
         if (loads.Count == 0) throw new ArgumentException("A general vehicle has at least one load.");
-        if (stayInLane) throw Refused($"vehicle {name}: Vehicle Remains Fully in Path (in every save it is No)");
         var misc = root.Field("BridgeMisc");
         var vehicles = misc?.Field("Vehicles") ?? throw NoTemplate("the vehicles' place");
         var classes = misc.Field("VehicleClasses") ?? throw NoTemplate("the vehicle classes' place");
@@ -59,16 +58,21 @@ public sealed partial class SdbEdits
         }).ToList();
         Count(list);
         v.Field("NumAxles")!.Number = loads.Count;
+        v.Field("StayInLane")!.Number = stayInLane ? 1 : 0;
     }
 
     /// <summary>A lane's discretization and colour (S02, P23b: DiscSpan is the switch before DiscLane, its factor 4 when never used).
-    /// Every save has the same length along and across, so two different ones are refused: which comes first is not seen.</summary>
-    public void SetLaneData(string name, double along, double across, bool span, double spanFactor, bool lane, double laneFactor, long color)
+    /// W4: the length along the lane is first; its load group by place, 0 for Default; its edges a byte each, 1 when exterior (W12 the right one).</summary>
+    public void SetLaneData(string name, double along, double across, bool span, double spanFactor, bool lane, double laneFactor, long color, string group = "Default", bool leftExterior = false, bool rightExterior = false)
     {
         Unlocked();
         var l = root.Field("BridgeMisc")?.Field("Lanes")?.Items?.Find(x => x.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no lane {name}.");
         if (along <= 0 || across <= 0 || spanFactor <= 0 || laneFactor <= 0) throw new ArgumentException("A lane's discretization lengths and factors are above 0.");
-        if (Math.Abs(along - across) > 1e-9 * along) throw Refused($"lane {name} with another discretization length along than across");
+        var place = group.Equals("Default", StringComparison.OrdinalIgnoreCase) ? 0 : List("Groups").FindIndex(x => x.Field("Name")?.Text == group) + 1;
+        if (place == 0 && !group.Equals("Default", StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException($"The model has no group {group}.");
+        l.Field("LoadGroup")!.Number = place;
+        l.Field("LeftEdge")!.Number = leftExterior ? 1 : 0;
+        l.Field("RightEdge")!.Number = rightExterior ? 1 : 0;
         SetDouble(l.Field("DiscAlong")!, along);
         SetDouble(l.Field("DiscAcross")!, across);
         l.Field("DiscSpan")!.Number = span ? 1 : 0;
@@ -119,12 +123,18 @@ public sealed partial class SdbEdits
     /// <summary>The results a group is picked for in Moving Load Case Results Saved, by SAP2000's own field names.</summary>
     internal static readonly string[] MovingResultGroups = ["Displs", "Reactions", "Frames", "ShellRes", "ShellStr", "PlnAsoStr", "SolidStr", "LinkFD"];
 
-    /// <summary>Moving Load Case Results Saved (S02): whether section cuts are saved, and the refinement level (0 Exact).</summary>
-    public void SetMovingResultsSaved(bool sectionCuts, int refinement)
+    /// <summary>Moving Load Case Results Saved: whether section cuts are saved and the refinement level, 0 Exact (S02); the group
+    /// displacements are kept for, corresponding values of frame forces, and loads allowed to reduce the response (W8).</summary>
+    public void SetMovingResultsSaved(bool sectionCuts, int refinement, string displacements = "ALL", bool frameCorrespondence = false, bool reduce = false)
     {
         Unlocked();
         var br = root.Field("BR") ?? throw NoTemplate("Moving Load Case Results Saved's place");
         br.Field("SectionCuts")!.Number = sectionCuts ? 1 : 0;
         br.Field("RefinementLevel")!.Number = refinement;
+        var group = displacements.Equals("ALL", StringComparison.OrdinalIgnoreCase) ? 1 : List("Groups").FindIndex(x => x.Field("Name")?.Text == displacements) + 1;
+        if (group == 0) throw new InvalidDataException($"The model has no group {displacements}.");
+        (br.Field("DisplacementGroup") ?? throw NoTemplate("Moving Load Case Results Saved's displacement group")).Number = group;
+        br.Field("FrameCorrespondence")!.Number = frameCorrespondence ? 1 : 0;
+        br.Field("Reduce")!.Number = reduce ? 1 : 0;
     }
 }

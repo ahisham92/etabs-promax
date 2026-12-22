@@ -130,6 +130,7 @@ public static partial class EdbSave
         PunchingDefaults(target); // EdbSave.Punching.cs
         SpliceWords(target);
         OptionWords(target);
+        if (file.Program.StartsWith("SAFE", StringComparison.Ordinal)) SafeTables.IntoModel(target);
         LlrfWords(target);
         LayerLines(target);
         TrapezoidLines(before, target);
@@ -995,8 +996,9 @@ public static partial class EdbSave
         + @"|^add mass source "
         // A concrete trapezoid or circle and a steel I's fillet radius (and the steel I itself, "add steel " above): the
         // FrameSection@14 records SAFE 20.1 itself saved (Ehab's sec-trapezoid, sec-circle, sec-steel-i and
-        // sec-steel-i-fillet.FDB, issue 784, 2026-12-22; EdbEdits.Safe20Sections.cs).
-        + @"|^add (trapezoid|circle) section |^frame section .+: fillet radius ",
+        // sec-steel-i-fillet.FDB, issue 784, 2026-12-22; EdbEdits.Safe20Sections.cs). A section's colour is the Color
+        // field each of them has.
+        + @"|^add (trapezoid|circle) section |^frame section .+: (fillet radius |colour )",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     static List<(string What, Action<EdbEdits> Step)> Plan(StructuralModel was, StructuralModel now, EdbModel.ObjectNames names, List<string> refused, List<string> edits, Dictionary<string, string> autos, Func<string, bool> outlined)
@@ -1455,6 +1457,7 @@ public static partial class EdbSave
                     if (waffle is not null) e.AddWaffleSlabProperty(sp.Name, plain.Name, modeling, st, waffle);
                     else e.AddSlabPropertyOfType(sp.Name, plain.Name, slabType, modeling, st, ribs);
                     if (otherMat) e.SetSectionMaterial(sp.Name, spMat, frame: false);
+                    if (sp.Get("ONEWAYLOADDIST") == "Yes" && slabType == "Slab") e.SetSlabOneWay(sp.Name, true); // the plain slab copied has none
                     e.SetShellPropertyModifiers(sp.Name, shellMods);
                 });
                 continue;

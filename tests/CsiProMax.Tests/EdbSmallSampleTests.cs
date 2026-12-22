@@ -131,6 +131,32 @@ static class EdbSmallSampleTests
             var theirFrames = Open(Path.Combine(samples, "edits2", "29-new-column.EDB")).Section(4).Items![1].Items!;
             Check(Dump(oursFrames[^1]) == Dump(theirFrames[^1]), "the column differs from ETABS's frame 43");
         });
+        yield return ("edb edits: a column on a level whose joints all carry loads takes its joint from another level and is ETABS's own (28 to 29 of series 2)", () =>
+        {
+            // The staggered truss template on 00-base (2026-12-22): Story2's joints all carry floors, and its new columns were refused.
+            // Here a force on every joint at 3000 leaves none of that level to copy; the new joints must still be ETABS's 29 and 30.
+            var m = Open(Path.Combine(samples, "edits2", "28-joint-spring.EDB"));
+            var taken = m.Section(4).Items![0].Items!.Where(j => j.Items is { Count: > 20 } && j.Items[9].Double == 3000).ToList();
+            Check(taken.Count > 0, "no joint at 3000");
+            foreach (var j in taken) j.Items![36].Items ??= [];
+            new EdbEdits(m).AddColumn(3000, 0, 3000, 6000, "COL400");
+            var ours = m.Section(4).Items![0].Items!;
+            var theirs = Open(Path.Combine(samples, "edits2", "29-new-column.EDB")).Section(4).Items![0].Items!;
+            for (var k = ours.Count - 2; k < ours.Count; k++) Check(Dump(ours[k]) == Dump(theirs[k]), $"joint {k + 1} differs from ETABS's at " + Diff(ours[k], theirs[k]));
+        });
+        yield return ("edb edits: a new one-way membrane slab is ETABS's own Plank1 of 00-base (staggered truss template on the run copy, 2026-12-22)", () =>
+        {
+            var m = Open(Path.Combine(samples, "edits", "00-base.EDB"));
+            var e = new EdbEdits(m);
+            Value Slab(string name) => m.Section(2).Field("Shells")!.Items!.Single(x => x.Field("Name")?.Text == name);
+            e.AddSlabPropertyOfType("CPM-PLANK", "Slab1", "Slab", "Membrane", Slab("Plank1").Field("SlabThickness")!.Double, null);
+            e.SetSlabOneWay("CPM-PLANK", true);
+            var (ours, theirs) = (Slab("CPM-PLANK").Items!, Slab("Plank1").Items!);
+            Check(ours.Count == theirs.Count, "the record's length");
+            // The program's own first slabs, Slab1 as Plank1, keep 0 in these two; a slab made later has its thickness there (series 2's 19).
+            for (var k = 0; k < ours.Count; k++)
+                if (ours[k].Name is not ("Name" or "Color" or "Guid" or "MembraneThickness" or "BendingThickness")) Check(Dump(ours[k]) == Dump(theirs[k]), $"field {k} {ours[k].Name}: {Dump(ours[k])}, ETABS {Dump(theirs[k])}");
+        });
         foreach (var (file, below, above) in new[] { ("B01-brace-story1-to-story2", "2", "22"), ("B02-brace-base-to-story1", "1", "8") })
             if (File.Exists(Path.Combine(samples, "braces-first", file + ".EDB")))
                 yield return ($"edb edits: the first brace in a model with none is ETABS's own ({file} of braces-first)", () =>

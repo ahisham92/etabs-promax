@@ -979,15 +979,25 @@ public static class ModelerFieldSteps
         ctx.Tool("define_material_data", """{"name":"CPM-S355","type":"Steel","grade":"S355","values":{"WEIGHTPERVOLUME":77,"E":210000000,"U":0.3,"FY":355000,"FU":510000,"STRAINATHARDENING":0.02,"CPTENSION":0.06},"texts":{"HYSTYPE":"Kinematic","SSTYPE":"Simple"},"tables":{"Damping Parameters":[{"ModalRatio":"0.02"}],"General":[{"Notes":"CPM field test steel"}]}}""",
             _ => FieldContext.Expect(modeler.Model.Materials.Exists(m => m.Name == "CPM-S355" && m.Type == "Steel" && m.Tables is not null), "CPM-S355 is not a steel with its table rows in the model"));
         ctx.Refused("define_material_data", """{"name":"CPM-BAD","type":"Steel","values":{"E":200000000,"FY":355000,"FU":100}}""", "Fu at least Fy", "tool define_material_data says no to Fu below Fy");
-        ctx.Tool("define_frame_shape", """{"name":"CPM-W","shape":"Steel I/Wide Flange","material":"CPM-S355","dims":{"D":0.5,"B":0.2,"TF":0.016,"TW":0.01},"modifiers":{"I3MOD":0.9},"extras":{"Color":"Cyan","Notes":"field check","FilletRad":"0.012"}}""", null, "tool define_frame_shape, a steel I with a modifier, colour, notes and fillet radius");
+        // The sizes in the model's own length unit: in 00-base, a model in millimetres, 0.5 made a steel I half a millimetre
+        // deep, refused for its size (every-command rerun, 2026-12-22).
+        string InModelUnits(string json)
+        {
+            var part = JsonNode.Parse(json)!;
+            var perMetre = 1 / (CsiProMax.Model.ModelUnits.LengthM(modeler.Model.Units.Length) ?? 1);
+            foreach (var (key, size) in part["dims"]!.AsObject().ToList()) part["dims"]![key] = Math.Round(size!.GetValue<double>() * perMetre, 9);
+            if (part["extras"]?["FilletRad"] is { } radius) part["extras"]!["FilletRad"] = CsiProMax.E2k.E2kText.Number(Math.Round(double.Parse(radius.GetValue<string>(), System.Globalization.CultureInfo.InvariantCulture) * perMetre, 9));
+            return part.ToJsonString();
+        }
+        ctx.Tool("define_frame_shape", InModelUnits("""{"name":"CPM-W","shape":"Steel I/Wide Flange","material":"CPM-S355","dims":{"D":0.5,"B":0.2,"TF":0.016,"TW":0.01},"modifiers":{"I3MOD":0.9},"extras":{"Color":"Cyan","Notes":"field check","FilletRad":"0.012"}}"""), null, "tool define_frame_shape, a steel I with a modifier, colour, notes and fillet radius");
         ctx.Tool("section_properties", """{"shape":"Steel I/Wide Flange","dims":{"D":0.5,"B":0.2,"TF":0.016,"TW":0.01}}""", a =>
             FieldContext.Expect(Math.Abs(a["A"]!.GetValue<double>() - (2 * 0.2 * 0.016 + 0.468 * 0.01)) < 1e-9, "the area of a 500x200 I is not 2*200*16 + 468*10 mm2: " + a.ToJsonString()), "tool section_properties, a steel I's area");
         // SAFE has no pipe, angle or nonprismatic section (ToolPrograms.SafeFrameShapes; Ehab's SAFE 20.1 picture, 2026-12-21),
         // so a SAFE model leaves these steps out.
         if (!IsSafe(modeler))
         {
-            ctx.Tool("define_frame_shape", SteelShape["CPM-PIPE"], null, "tool define_frame_shape, a pipe");
-            ctx.Tool("define_frame_shape", SteelShape["CPM-ANGLE"], null, "tool define_frame_shape, an angle");
+            ctx.Tool("define_frame_shape", InModelUnits(SteelShape["CPM-PIPE"]), null, "tool define_frame_shape, a pipe");
+            ctx.Tool("define_frame_shape", InModelUnits(SteelShape["CPM-ANGLE"]), null, "tool define_frame_shape, an angle");
             ctx.Refused("define_frame_shape", """{"name":"CPM-BAD","shape":"Steel Pipe","material":"CPM-S355","dims":{"D":0.3}}""", "needs TW", "tool define_frame_shape says no to a missing dimension");
         }
         // The shapes the .e2k has no line for, kept by their ETABS table fields (FrameTableShapes); the ETABS part reads them back.
