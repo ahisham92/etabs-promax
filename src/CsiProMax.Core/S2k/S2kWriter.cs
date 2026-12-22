@@ -942,7 +942,7 @@ public static class S2kWriter
             // A layered section's layers, kept as ETABS's table rows, go into SAP2000's layer table, and the section is
             // SAP2000's layered shell.
             var layerRows = (m.DefinitionTables?.GetValueOrDefault(s.IsWall ? "Wall Property Definitions - Layers" : "Slab Property Definitions - Layers") ?? []).Where(r => r.GetValueOrDefault("Name") == s.Name).ToList();
-            var modelling = layerRows.Count > 0 ? "Shell-Layered/Nonlinear" : (s.Get("MODELINGTYPE") ?? "ShellThin").ToLowerInvariant() switch
+            var modelling = layerRows.Count > 0 ? "Shell-Layered" /* SAP2000 26.3's own word (S09, 2026-12-22) */ : (s.Get("MODELINGTYPE") ?? "ShellThin").ToLowerInvariant() switch
             {
                 "membrane" => "Membrane", "shellthick" => "Shell-Thick", "layered" => "Shell-Thin", _ => "Shell-Thin",
             };

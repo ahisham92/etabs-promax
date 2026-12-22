@@ -81,7 +81,7 @@ public sealed partial class SdbEdits
         var monitored = points.FindIndex(p => p.Field("Z")!.Double == top) + 1;
         if (monitor is { Length: > 0 } && points[monitored - 1].Field("Name")?.Text != monitor)
             throw Refused($"nonlinear case {name} monitoring joint {monitor}; SAP2000's Convert monitors the first joint at the highest Z, {points[monitored - 1].Field("Name")?.Text}");
-        var disp = loadCase.Field("NonlinearDisp")?.Items is [{ Items: [{ Kind: Kind.Raw } raw] }] && raw.Bytes.Length > MonitoredJoint + 4 ? raw.Bytes : throw NoTemplate("the case's monitored joint");
+        var disp = loadCase.Field("NonlinearDisp")?.Items is [{ Items: [{ Kind: Kind.Raw } raw, ..] }] && raw.Bytes.Length > MonitoredJoint + 4 ? raw.Bytes : throw NoTemplate("the case's monitored joint");
         BinaryPrimitives.WriteInt32LittleEndian(disp.AsSpan(MonitoredJoint), monitored);
 
         // The design limit states list the new case unchosen (N02: an entry of 0 in both of the pile model's).

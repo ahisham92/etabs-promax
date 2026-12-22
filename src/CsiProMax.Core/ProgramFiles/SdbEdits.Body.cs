@@ -25,7 +25,7 @@ public sealed partial class SdbEdits
         var switches = c.Items![3];
         switches.Items = ints.Take(6).Select(b => new Value { Kind = Kind.Byte, Number = b }).ToList();
         switches.Rows = 1; switches.Columns = 6;
-        SetBytes(c.Items[4], 0, [.. ints.Skip(6), .. BodyRest]);
+        SetConstraintRest(c, [.. ints.Skip(6), .. BodyRest]);
         list.Add(c);
         Recount("Constraints");
     }
@@ -33,8 +33,8 @@ public sealed partial class SdbEdits
     /// <summary>A body constraint's six degrees of freedom, or null when the record is not one as P1 shows it.</summary>
     internal static bool[]? BodyDofs(Value c)
     {
-        if (c.Field("Type")?.Number != 1 || c.Field("Axis")?.Number != 0 || c.Items is not { Count: > 4 } || c.Items[3].Items is not { Count: 6 } six) return null;
-        var rest = c.Items[4].Bytes;
+        if (c.Field("Type")?.Number != 1 || c.Field("Axis")?.Number != 0 || c.Items is not { Count: 13 } || c.Items[3].Items is not { Count: 6 } six) return null;
+        var rest = ConstraintRest(c);
         if (rest.Length != 18 + BodyRest.Length || !rest.AsSpan(18).SequenceEqual(BodyRest)) return null;
         var ints = six.Select(v => (byte)v.Number).Concat(rest.Take(18)).ToArray();
         var dofs = new bool[6];
