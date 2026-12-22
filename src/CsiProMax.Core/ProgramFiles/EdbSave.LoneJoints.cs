@@ -16,6 +16,10 @@ public static partial class EdbSave
         var kept = (now.Links ?? []).Select(k => k.Label).ToHashSet();
         ends.UnionWith((was.Links ?? []).Where(k => kept.Contains(k.Label)).SelectMany(k => new[] { k.PointI, k.PointJ }));
         foreach (var ((point, story), unique) in names.Joints.Where(j => was.Point(j.Key.Point) is not null && now.Point(j.Key.Point) is null && !ends.Contains(j.Key.Point)).OrderBy(j => j.Key.Point, StringComparer.Ordinal).ThenBy(j => j.Key.Story, StringComparer.Ordinal).ToList())
-            step($"joint {point} at {story}: taken out (nothing stands on it)", e => e.RemoveLoneJoint(unique));
+        {
+            var (x, y, below) = (was.Point(point)!.X, was.Point(point)!.Y, was.Point(point)!.Below);
+            var again = now.Points.Any(p => p.X == x && p.Y == y && p.Below == below && was.Point(p.Name) is null);
+            step($"joint {point} at {story}: taken out (nothing stands on it)", e => e.RemoveLoneJoint(unique, again));
+        }
     }
 }

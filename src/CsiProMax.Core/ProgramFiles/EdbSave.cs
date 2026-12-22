@@ -22,6 +22,19 @@ public static partial class EdbSave
     /// the Engine drops them too (<see cref="DropLoneJoints"/>).</summary>
     public sealed record Result(bool Written, IReadOnlyList<string> Edits, IReadOnlyList<string> Refused, StructuralModel? Saved = null, IReadOnlyList<string>? Dropped = null, IReadOnlyList<string>? Held = null);
 
+    /// <summary>A new plan point of the Engine at exactly the place of one it no longer has (joints merged and an object
+    /// drawn there again before one save): the writer draws the object on the file's point still there, under its old name,
+    /// so that point takes the Engine's name (every-command test on Ahmed's run copy, 2026-12-22: merge_joints then a flat
+    /// slab from a template was refused as POINT "20957" only in the Engine and POINT "830" only in the file).</summary>
+    static void RenameReusedPoints(StructuralModel before, StructuralModel target, EdbEdits writer)
+    {
+        var had = before.Points.Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
+        var has = target.Points.Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
+        var gone = before.Points.Where(p => !has.Contains(p.Name)).ToLookup(p => (p.X, p.Y, p.Below));
+        foreach (var p in target.Points.Where(p => !had.Contains(p.Name)))
+            if (gone[(p.X, p.Y, p.Below)].FirstOrDefault() is { } old) writer.RenamePlanPoint(old.Name, p.Name);
+    }
+
     /// <summary>A POINT line whose plan point no joint assignment, frame, area or carried line of <paramref name="m"/> names.</summary>
     static bool LonePlanPoint(string line, StructuralModel m)
     {
@@ -457,6 +470,7 @@ public static partial class EdbSave
             }
         }
         if (refused.Count > 0) return new Result(false, edits, refused);
+        RenameReusedPoints(before, target, writer);
         WallReverseLabels(wallReverses, target);
         var bytes = model.Write();
 
