@@ -56,7 +56,7 @@ public sealed partial class EdbEdits
         var sibling = shells.FirstOrDefault(s => Is(s, "ShellProperty", 10) && s.Items!.Count > 50 && s.Items[4].Number == 3 && s.Items[5].Number == 0 && s.Items[6].Number == 1
             && s.Field("MembraneThickness")!.Double == 0 && s.Field("BendingThickness")!.Double == 0 && s.Field("LayerCount")?.Number == 0 && !IsWallAutoSelect(s)
             && s.Field("CompositeWall") is { Class: "CompositeWallData", Format: 2, Items.Count: 11 })
-            ?? throw Refused($"composite wall {name}: the file has no wall property left at the program's defaults (as Wall1 of the default model) with its Composite Shear Wall Data to copy");
+            ?? PlainWallAtDefaults(shells) ?? throw Refused($"composite wall {name}: the file has no plain wall property with its Composite Shear Wall Data to copy");
         var copy = Fresh(sibling);
         SetText(copy.Field("Name")!, name);
         copy.Items![CompositeModelField].Number = CompositeModel;
@@ -76,6 +76,31 @@ public sealed partial class EdbEdits
         SetDouble(d[10], c.OutOfPlane);
         shells.Add(copy);
         Changed();
+    }
+
+    /// <summary>A plain wall property of the file set back to the program's defaults, for a file with none left at them. X01
+    /// of FINALSAVES3 (2026-12-22: CPM-CW1 added in the form to Ahmed's run copy, whose seven walls all have thicknesses and
+    /// modifiers of their own) holds what every one of those walls holds but these: no notes, membrane and bending
+    /// thickness 0, the ten modifiers 1, wall thickness 0.25 m (250 mm in W01), field 46 at 0 and the time dependent
+    /// size at 1. A file in inches or feet, whose default thickness no save shows, gives null.</summary>
+    Value? PlainWallAtDefaults(List<Value> shells)
+    {
+        var unit = MillimetresPerUnit();
+        if (Math.Abs(unit - 25.4) < 1e-6 || Math.Abs(unit - 304.8) < 1e-6) return null;
+        var like = shells.FirstOrDefault(s => Is(s, "ShellProperty", 10) && s.Items!.Count > 50 && s.Items[4].Number == 3 && s.Items[5].Number == 0 && s.Items[6].Number == 1
+            && s.Field("LayerCount")?.Number == 0 && !IsWallAutoSelect(s) && s.Field("Modifiers")?.Items is { Count: 10 } && s.Field("TimeDependent")?.Items is { Count: 5 }
+            && s.Items[41].Kind == Kind.Double && s.Field("CompositeWall") is { Class: "CompositeWallData", Format: 2, Items.Count: 11 });
+        if (like is null) return null;
+        var plain = Fresh(like);
+        var p = plain.Items!;
+        SetText(plain.Field("Notes")!, "");
+        SetDouble(plain.Field("MembraneThickness")!, 0);
+        SetDouble(plain.Field("BendingThickness")!, 0);
+        foreach (var m in plain.Field("Modifiers")!.Items!) SetDouble(m, 1);
+        SetDouble(p[41], 250 / unit);
+        p[46].Number = 0;
+        SetDouble(plain.Field("TimeDependent")!.Items![1], 1);
+        return plain;
     }
 
     const int CompositeModelField = 6;
