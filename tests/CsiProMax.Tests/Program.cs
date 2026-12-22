@@ -1367,6 +1367,7 @@ foreach (var (name, body) in Etabs20MomentBeamTests.All()) Test(name, body);
 foreach (var (name, body) in Etabs20UltimateSavesTests.All()) Test(name, body);
 foreach (var (name, body) in EtabsRecount1221Tests.All()) Test(name, body);
 foreach (var (name, body) in EtabsFinalSaves3Tests.All()) Test(name, body);
+foreach (var (name, body) in EtabsFinalSaves4Tests.All()) Test(name, body);
 foreach (var (name, body) in BrowserTimeLimitTests.All()) Test(name, body);
 foreach (var (name, body) in Safe20StripOverwriteTests.All()) Test(name, body);
 foreach (var (name, body) in Safe20TendonPropTests.All()) Test(name, body);

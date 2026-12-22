@@ -574,10 +574,11 @@ public static class ModelOps
         static bool Even(ObjectLoad l) => E2k.E2kText.Unquote(E2k.E2kText.Value(l.Tokens, "TYPE") ?? "") == "TRAPF"
             && E2k.E2kText.TryNumber(E2k.E2kText.Value(l.Tokens, "FSTART"), out var a) && E2k.E2kText.TryNumber(E2k.E2kText.Value(l.Tokens, "FEND"), out var b) && a == b
             && E2k.E2kText.TryNumber(E2k.E2kText.Value(l.Tokens, "RDSTART"), out var from) && from == 0 && E2k.E2kText.TryNumber(E2k.E2kText.Value(l.Tokens, "RDEND"), out var to) && to == 1;
-        // The load's TYPE that is not kept as it is names the refusal (run copy 2026-12-17: B412's UNIFM, a uniform
-        // moment about axis 1, which turns round with the frame; no save shows what ETABS does with it).
+        // A uniform moment keeps its direction and value as well, even about axis 1, which turns round with the frame
+        // (Y03a/Y03b of FINALSAVES4, 2026-12-22: B412@LVL 04-TOC's Facade 43 in direction 1 on the run copy).
+        // The load's TYPE that is not kept as it is names the refusal.
         var held = m.LineLoads.Where(l => l.Object == o.Label && l.Story == o.Story && !(pointForcesStay && Even(l))).Select(l => E2k.E2kText.Unquote(E2k.E2kText.Value(l.Tokens, "TYPE") ?? ""))
-            .FirstOrDefault(t => !(t.Equals("UNIFF", StringComparison.OrdinalIgnoreCase) || (pointForcesStay && t.Equals("POINTF", StringComparison.OrdinalIgnoreCase)) || t.Equals("TEMPERATURE", StringComparison.OrdinalIgnoreCase) || t.Equals("TEMP", StringComparison.OrdinalIgnoreCase)));
+            .FirstOrDefault(t => !(t.Equals("UNIFF", StringComparison.OrdinalIgnoreCase) || (pointForcesStay && (t.Equals("POINTF", StringComparison.OrdinalIgnoreCase) || t.Equals("UNIFM", StringComparison.OrdinalIgnoreCase))) || t.Equals("TEMPERATURE", StringComparison.OrdinalIgnoreCase) || t.Equals("TEMP", StringComparison.OrdinalIgnoreCase)));
         if (held is not null)
             throw new ArgumentException($"{o} has a load ({held}) that no save shows reversed: take it off first, or reverse it in the program.");
         var assign = m.LineAssigns.First(a => a.Label == o.Label && a.Story == o.Story);
