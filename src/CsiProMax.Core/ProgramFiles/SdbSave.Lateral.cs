@@ -11,7 +11,7 @@ public static partial class SdbSave
     // the code: 54 of the 0.4.113 every-command test's failures, 24 on the pile model and 30 on D19011 (Ehab 2026-12-07).
     // SAP2000 keeps a code as its own auto lateral record and works the forces out when it runs, so the forces are never
     // written as joint loads: the code is written as SAP2000's record where SAP2000 26.3's saves show every byte of it
-    // (SdbEdits.SetAutoWindAsce7, SetAutoSeismicRow), and refused by name, with the reason, where they do not.
+    // (SdbEdits.SetAutoWindRow, SetAutoSeismicRow), and refused by name, with the reason, where they do not.
 
     const string JointForces = "JOINT LOADS - FORCE";
 
@@ -39,27 +39,10 @@ public static partial class SdbSave
             var sap = LateralCodes.Sap2000.GetValueOrDefault(d.Kind + "|" + d.Code);
             if (sap is null) { list.Add((what, null, $"{what} is not one SAP2000 26.3 has")); continue; }
             var why = new List<string>();
-            if (kind == "wind" && d.Code is "ASCE 7-16" or "ASCE 7-10" or "ASCE 7-05" && Wind(d, why) is { } wind)
+            if (kind == "wind" && SdbWind.Find(sap) is { } windCode && WindRow(d, windCode, why) is { } wind)
             {
-                list.Add((what + ", as SAP2000's own auto wind load", e => e.SetAutoWindAsce7(p.Name, wind), null));
+                list.Add((what + ", as SAP2000's own auto wind load", e => e.SetAutoWindRow(p.Name, windCode.Table, wind.Row, wind.Forces), null));
                 continue;
-            }
-            if (kind == "wind" && d.Code == "ASCE 7-22" && Wind722(d, why) is { } w722)
-            {
-                list.Add((what + ", as SAP2000's own auto wind load", e => e.SetAutoWind722(p.Name, w722), null));
-                continue;
-            }
-            if (kind == "wind" && sap is "Eurocode1 2005" or "IS875-1987" or "IS 875-2015" && OtherWind(d, sap, why) is { } other)
-            {
-                list.Add((what + ", as SAP2000's own auto wind load", e => e.SetAutoWindOther(p.Name, other), null));
-                continue;
-            }
-            if (kind == "wind" && sap == "User")
-            {
-                // P1's CPM-W-USER had no loads: user wind with loads given has no save yet.
-                foreach (var key in new[] { "TopStory", "BottomStory" }) if (Value(d, key).Length > 0) why.Add($"{key} {Value(d, key)} (SAP2000 keeps its own top and bottom)");
-                if (Value(d, "Loads").Trim().Length == 0 && why.Count == 0) { list.Add((what + ", as SAP2000's own auto wind load", e => e.SetAutoWindUser(p.Name), null)); continue; }
-                why.Add($"the loads {Value(d, "Loads")} (P1's user wind had none)");
             }
             if (kind == "seismic" && sap == "User Loads" && SavedSeismic(d, why) is not null)
             {
@@ -78,12 +61,12 @@ public static partial class SdbSave
         return list;
     }
 
-    /// <summary>Takes the auto seismic rows and the AutoLoad word of these patterns out of a set of tables: the Engine keeps
+    /// <summary>Takes the auto seismic and wind rows and the AutoLoad word of these patterns out of a set of tables: the Engine keeps
     /// their code itself (set_lateral_load), so its tables have none to compare.</summary>
     static Dictionary<string, List<Dictionary<string, string>>> WithoutAuto(Dictionary<string, List<Dictionary<string, string>>> tables, IReadOnlySet<string>? patterns)
     {
         if (patterns is null || patterns.Count == 0) return tables;
-        foreach (var t in tables.Keys.Where(t => t.StartsWith("AUTO SEISMIC", StringComparison.OrdinalIgnoreCase)).ToList())
+        foreach (var t in tables.Keys.Where(t => t.StartsWith("AUTO SEISMIC", StringComparison.OrdinalIgnoreCase) || t.StartsWith("AUTO WIND", StringComparison.OrdinalIgnoreCase)).ToList())
         {
             tables[t] = tables[t].Where(r => !patterns.Contains(S(r, "LoadPat"))).ToList();
             if (tables[t].Count == 0) tables.Remove(t);
@@ -100,88 +83,74 @@ public static partial class SdbSave
     static double? Number(LateralDef d, string key) =>
         double.TryParse(Value(d, key), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : null;
 
-    /// <summary>ASCE 7-16 or 7-10 wind in SAP2000's words, or null with each value no save has shown named in
-    /// <paramref name="why"/>. SAP2000 keeps the speed in mph; the defaults it keeps are SdbWindAsce7's.</summary>
-    static SdbWindAsce7? Wind(LateralDef d, List<string> why)
+    /// <summary>The Engine's wind code as a row of SAP2000's own table (SdbWind), or null with each value SAP2000's record has no
+    /// place for, or no save has shown, named in <paramref name="why"/>. SAP2000 keeps ASCE's speed in mph and the others' in m/s.</summary>
+    static (Dictionary<string, string> Row, List<SdbUserWind> Forces)? WindRow(LateralDef d, SdbWind.Code code, List<string> why)
     {
-        void Only(string key, double saved) { if (Number(d, key) is not { } v || Math.Abs(v - saved) > 1e-9) why.Add($"{key} {Value(d, key)} (SAP2000 keeps {N(saved)})"); }
-        Only("Cpw", 0.8); Only("Cpl", 0.5); Only("Kzt", 1); Only("Kd", 0.85); Only("G", 0.85);
-        // ASCE 7-16's Ke and ASCE 7-05's importance have no field in SAP2000's ASCE 7-16 and 7-10 wind (Auto Wind - ASCE 7-16:
-        // ExposeFrom ... Kzt, GustFactor, Kd, SolidRatio, ExpWidth): only the values that change nothing.
-        // (A SAP2000 model does not offer Ke on these editions, LateralCodes.Sap2000Lacks: only a value given is checked.)
-        if (Value(d, "Ke").Length > 0) Only("Ke", 1);
-        if (Value(d, "Iw").Length > 0) Only("Iw", 1);
+        var row = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var forces = new List<SdbUserWind>();
+        foreach (var key in new[] { "TopStory", "BottomStory" }) if (Value(d, key).Length > 0) why.Add($"{key} {Value(d, key)} (SAP2000 keeps its own top and bottom; its form has the elevations)");
+        if (code.User)
+        {
+            // "D1 11 12 13": the diaphragm, FX, FY and MZ at the model's origin, or with the point's X and Y behind them.
+            foreach (var item in Value(d, "Loads").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                var words = item.Split(new[] { ' ', ',', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+                var numbers = words.Skip(1).Select(w => double.TryParse(w, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : double.NaN).ToArray();
+                if (numbers.Length is not (3 or 5) || numbers.Any(double.IsNaN)) { why.Add($"the loads {item} (a diaphragm with FX, FY, MZ and the point's X and Y)"); continue; }
+                forces.Add(new(words[0], numbers[0], numbers[1], numbers[2], numbers.Length == 5 ? numbers[3] : 0, numbers.Length == 5 ? numbers[4] : 0));
+            }
+            return why.Count > 0 ? null : (row, forces);
+        }
+        void Put(string field, string key)
+        {
+            if (Number(d, key) is { } v) row[field] = N(v); else why.Add($"{key} {Value(d, key)} (not a number)");
+        }
         if (Value(d, "Width").Length > 0) why.Add($"the exposure width {Value(d, "Width")} (the saves kept SAP2000's width from the diaphragms)");
-        foreach (var key in new[] { "TopStory", "BottomStory" }) if (Value(d, key).Length > 0) why.Add($"{key} {Value(d, key)} (the saves kept SAP2000's own top and bottom)");
         var speed = Number(d, "Speed");
         var unit = Value(d, "SpeedUnit").ToLowerInvariant();
-        double? mph = speed is not { } s ? null : unit switch { "mph" => s, "m/s" => s / 0.44704, "km/h" => s / 1.609344, _ => null };
-        if (mph is null) why.Add($"the wind speed {Value(d, "Speed")} {Value(d, "SpeedUnit")}");
-        var exposure = Value(d, "Exposure").Trim().ToUpperInvariant();
-        if (exposure is not ("B" or "C")) why.Add($"exposure {exposure} (the saves showed B and C)");
-        var angle = Number(d, "Angle");
-        if (angle is null) why.Add($"the wind angle {Value(d, "Angle")}");
-        if (!int.TryParse(Value(d, "ASCECase"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var @case) || @case is < 1 or > 5) why.Add($"the ASCE case {Value(d, "ASCECase")}");
-        var e1 = Number(d, "ASCEe1"); var e2 = Number(d, "ASCEe2");
-        if (e1 is null || e2 is null) why.Add("the case's eccentricities");
-        if (why.Count > 0) return null;
-        var values = new SdbWindAsce7(d.Code, angle!.Value, mph!.Value, exposure, @case, e1!.Value, e2!.Value);
-        // ASCE 7-10's record is ASCE 7-16's (AutoWind@14, the same table fields): sap-vars x007 against x001, the same
-        // table import of each, differ only in the code's number and word, so every value goes where 7-16's does (Ehab 2026-12-07).
-        return values;
-    }
-
-    /// <summary>ASCE 7-22 wind in SAP2000's words (P12, P14b), or null with each value those saves did not place named.
-    /// The Engine's case 5 is SAP2000's Create All Cases; its case 2 at angle 0 with a positive e1 is SAP2000's 2x(+e1),
-    /// which keeps e2 0. SAP2000's across-wind Cps keep their 0.8 and 0.5 (the Engine has none).</summary>
-    static SdbEdits.SdbWind722? Wind722(LateralDef d, List<string> why)
-    {
-        double Need(string key) { if (Number(d, key) is { } v) return v; why.Add($"{key} {Value(d, key)} (not a number)"); return 0; }
-        if (Value(d, "Width").Length > 0) why.Add($"the exposure width {Value(d, "Width")} (the saves kept SAP2000's width from the diaphragms)");
-        foreach (var key in new[] { "TopStory", "BottomStory" }) if (Value(d, key).Length > 0) why.Add($"{key} {Value(d, key)} (the saves kept SAP2000's own top and bottom)");
-        var speed = Number(d, "Speed");
-        double? mph = speed is not { } s ? null : Value(d, "SpeedUnit").ToLowerInvariant() switch { "mph" => s, "m/s" => s / 0.44704, "km/h" => s / 1.609344, _ => null };
-        if (mph is null) why.Add($"the wind speed {Value(d, "Speed")} {Value(d, "SpeedUnit")}");
-        double angle = Need("Angle"), cpw = Need("Cpw"), cpl = Need("Cpl"), ke = Need("Ke"), kzt = Need("Kzt"), g = Need("G"), kd = Need("Kd"), e1 = Need("ASCEe1"), e2 = Need("ASCEe2");
-        if (Math.Abs(g - kd) > 1e-12) why.Add($"G {Value(d, "G")} and Kd {Value(d, "Kd")} apart (P14b changed both alike, so which place is which is not shown)");
-        var @case = Value(d, "ASCECase").Trim();
-        var sapCase = @case == "5" ? 13 : @case == "2" && angle == 0 && e1 > 0 ? 3 : 0;
-        if (sapCase == 0) why.Add($"ASCE case {@case} at angle {Value(d, "Angle")} (the saves showed Create All Cases and 2x(+e1) only)");
-        if (sapCase == 3) e2 = 0;
-        return why.Count > 0 ? null : new(angle, mph!.Value, Value(d, "Exposure"), ke, kzt, g, sapCase, e1, e2, cpw, cpl);
-    }
-
-    /// <summary>Eurocode 1 2005 or IS 875 wind in SAP2000's words (P12 and P14, 2026-12-14), or null with each value those
-    /// saves did not place named in <paramref name="why"/>. SAP2000 keeps the speed in m/s.</summary>
-    static SdbEdits.SdbWindOther? OtherWind(LateralDef d, string sap, List<string> why)
-    {
-        double Need(string key) { if (Number(d, key) is { } v) return v; why.Add($"{key} {Value(d, key)} (not a number)"); return 0; }
-        if (Value(d, "Width").Length > 0) why.Add($"the exposure width {Value(d, "Width")} (the saves kept SAP2000's width from the diaphragms)");
-        foreach (var key in new[] { "TopStory", "BottomStory" }) if (Value(d, key).Length > 0) why.Add($"{key} {Value(d, key)} (the saves kept SAP2000's own top and bottom)");
-        var speed = Number(d, "Speed");
-        double? ms = speed is not { } s ? null : Value(d, "SpeedUnit").ToLowerInvariant() switch { "m/s" => s, "km/h" => s / 3.6, "mph" => s * 0.44704, _ => null };
-        if (ms is null) why.Add($"the wind speed {Value(d, "Speed")} {Value(d, "SpeedUnit")}");
-        double angle = Need("Angle"), cpw = Need("Cpw"), cpl = Need("Cpl");
-        if (sap == "Eurocode1 2005")
+        double? metres = speed is not { } s ? null : unit switch { "mph" => s * 0.44704, "m/s" => s, "km/h" => s / 3.6, _ => null };
+        var asce = code.Table.StartsWith("ASCE", StringComparison.Ordinal);
+        if (metres is not { } ms) why.Add($"the wind speed {Value(d, "Speed")} {Value(d, "SpeedUnit")}");
+        else row["WindSpeed"] = N(!asce ? ms : unit switch { "mph" => speed!.Value, "km/h" => speed!.Value / 1.609344, _ => speed!.Value / 0.44704 });
+        Put("Angle", "Angle");
+        if (asce)
         {
-            var terrain = Value(d, "Terrain").Trim().ToUpperInvariant() switch { "II" => 2, "III" => 3, _ => 0 };
-            if (terrain == 0) why.Add($"terrain {Value(d, "Terrain")} (P14 showed II and III: a save with another terrain is missing)");
-            double co = Need("Co"), cscd = Need("CsCd"), rho = Need("Rho");
-            return why.Count > 0 ? null : new(sap, angle, cpw, cpl, ms!.Value, terrain, Orography: co, Density: rho, Structural: cscd);
+            var later = code.Table == "ASCE 7-22";
+            Put(later ? "WindwardCpAlongWind" : "WindwardCp", "Cpw"); Put(later ? "LeewardCpAlongWind" : "LeewardCp", "Cpl");
+            Put("Kzt", "Kzt"); Put("Kd", "Kd"); Put("GustFactor", "G"); Put("E1", "ASCEe1"); Put("E2", "ASCEe2");
+            row["Exposure"] = Value(d, "Exposure").Trim().ToUpperInvariant();
+            var @case = Value(d, "ASCECase").Trim();
+            if (later)
+            {
+                Put("Ke", "Ke");
+                // The Engine's case 5 is SAP2000's Create All Cases; its case 2 at angle 0 with a positive e1 is SAP2000's 2x(+e1), which keeps e2 0.
+                var name = @case == "5" ? "Create All Cases" : @case == "2" && Number(d, "Angle") == 0 && Number(d, "ASCEe1") > 0 ? "2x(+e1)" : null;
+                if (name is null) why.Add($"ASCE case {@case} at angle {Value(d, "Angle")} (the saves showed Create All Cases and 2x(+e1) only)"); else row["ASCECase"] = name;
+                if (@case == "2") row["E2"] = "0";
+            }
+            else
+            {
+                // SAP2000's importance factor (W14a: "I" in every one of these editions' tables).
+                if (Value(d, "Iw").Length > 0) Put("I", "Iw");
+                // ASCE 7-16's Ke has no field in SAP2000's table: only the value that changes nothing.
+                if (Value(d, "Ke").Length > 0 && Number(d, "Ke") != 1) why.Add($"Ke {Value(d, "Ke")} (SAP2000's {code.Table} has none)");
+                row["ASCECase"] = @case;
+                // SAP2000 keeps 0 for an eccentricity the case has not: e1 and e2 in cases 1 and 3, e2 in case 2 (D05).
+                if (@case is "1" or "3") row["E1"] = "0";
+                if (@case is "1" or "2" or "3") row["E2"] = "0";
+            }
+            return why.Count > 0 ? null : (row, forces);
         }
-        var category = Value(d, "Category").Trim() switch { "2" => 2, "3" => 3, _ => 0 };
-        if (category == 0) why.Add($"terrain category {Value(d, "Category")} (P14 showed 2 and 3: a save with another category is missing)");
-        double k1 = Need("k1"), k3 = Need("k3");
-        // IS 875-2015's importance factor (k4) kept SAP2000's 1.15 in P12 and P14; its place is not shown. IS875-1987 has none.
-        // IS 875-2015's importance factor (k4): SAP2000's list 1.00, 1.15, 1.30 kept by place, 1.15 (P12) and 1.30 (P14b) seen.
-        var importance = 2;
-        if (sap == "IS 875-2015")
+        Put("WindwardCp", "Cpw"); Put("LeewardCp", "Cpl");
+        if (code.Table == "EUROCODE1 2005") { row["TerrainCat"] = Value(d, "Terrain").Trim(); Put("OroFact", "Co"); Put("StructFact", "CsCd"); Put("AirDensity", "Rho"); }
+        else if (code.Table is "IS875-1987" or "IS 875-2015")
         {
-            var k4 = Number(d, "k4");
-            importance = k4 is { } k && Math.Abs(k - 1.15) < 1e-9 ? 2 : k4 is { } k2 && Math.Abs(k2 - 1.3) < 1e-9 ? 3 : 0;
-            if (importance == 0) why.Add($"k4 {Value(d, "k4")} (SAP2000's importance factor list is 1.00, 1.15, 1.30; the saves showed 1.15 and 1.30)");
+            row["TerrainCat"] = Value(d, "Category").Trim(); Put("k1", "k1"); Put("k3", "k3");
+            if (code.Table == "IS 875-2015") Put("ImportanceFac", "k4");
         }
-        return why.Count > 0 ? null : new(sap, angle, cpw, cpl, ms!.Value, category, K1: k1, K3: k3, ImportanceClass: importance);
+        else why.Add($"the code {code.Table}, whose values are given in SAP2000's own form");
+        return why.Count > 0 ? null : (row, forces);
     }
 
     // The period SAP2000 kept in every P1 record: its own (Prog Calc) with the steel moment frame's Ct and x it shows.
@@ -310,6 +279,52 @@ public static partial class SdbSave
             var eccentricities = oversNow.Select(o => (S(o, "Diaphragm"), D(o, "Eccen"))).ToList();
             var values = row ?? new Dictionary<string, string>();
             step($"load pattern {name}: the {code.AutoLoad} auto seismic load", e => e.SetAutoSeismicRow(name, code.Table, values, eccentricities));
+        }
+    }
+
+    /// <summary>Auto wind rows typed in by a person get SAP2000's own words and its defaults for what they leave out, as its export
+    /// of the saved file has them (real-file test 2026-12-22).</summary>
+    static void WindsAsExported(Dictionary<string, List<Dictionary<string, string>>> engine)
+    {
+        foreach (var table in engine.Keys.Where(t => t.StartsWith("AUTO WIND - ", StringComparison.OrdinalIgnoreCase)).ToList())
+            if (SdbWind.Find(table) is { } code)
+                engine[table] = engine[table].Select(r => SdbWind.AsExported(code, r) ?? r).ToList();
+        // A diaphragm of the Engine becomes one constraint for each level it is on, "D1_Z3": where there is one, D1 means it.
+        var constraints = (engine.GetValueOrDefault("CONSTRAINT DEFINITIONS - DIAPHRAGM") ?? []).Select(r => S(r, "Name")).ToList();
+        foreach (var r in engine.GetValueOrDefault("AUTO WIND - USER") ?? [])
+            if (S(r, "Diaphragm") is { Length: > 0 } d && !constraints.Contains(d) && constraints.Where(c => c.StartsWith(d + "_", StringComparison.Ordinal)).ToList() is [var level]) r["Diaphragm"] = level;
+        if (engine.TryGetValue("LOAD PATTERN DEFINITIONS", out var patterns))
+            engine["LOAD PATTERN DEFINITIONS"] = patterns.Select(r => S(r, "DesignType").Equals("Wind", StringComparison.OrdinalIgnoreCase) && SdbWind.Find(S(r, "AutoLoad")) is { } code && code.Word != S(r, "AutoLoad")
+                ? new Dictionary<string, string>(r, StringComparer.OrdinalIgnoreCase) { ["AutoLoad"] = code.Word } : r).ToList();
+    }
+
+    /// <summary>The auto wind loads of SAP2000's own tables: a pattern whose code or row is not the file's gets its record
+    /// written anew (SdbEdits.SetAutoWindRow; W14a to W14c of 2026-12-22). What SAP2000 works out for each diaphragm
+    /// (the exposure table) and a bridge wind's skew angles stay as they are, and a change of them is named.</summary>
+    static void WindRows(Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> now,
+        Action<string, Dictionary<string, string>> handled, Action<string, Action<SdbEdits>> step, Action<string> no)
+    {
+        const string patterns = "LOAD PATTERN DEFINITIONS";
+        static List<(string Table, Dictionary<string, string> Row)> Rows(Dictionary<string, List<Dictionary<string, string>>> t, string name) =>
+            t.Where(kv => kv.Key.StartsWith("AUTO WIND - ", StringComparison.OrdinalIgnoreCase)).SelectMany(kv => kv.Value.Where(r => S(r, "LoadPat") == name).Select(r => (kv.Key, r))).ToList();
+        foreach (var r in now.GetValueOrDefault(patterns) ?? [])
+        {
+            if (S(r, "DesignType") != "Wind") continue;
+            var name = S(r, "LoadPat");
+            var old = (was.GetValueOrDefault(patterns) ?? []).FirstOrDefault(x => S(x, "LoadPat") == name);
+            var (rowsWas, rowsNow) = (Rows(was, name), Rows(now, name));
+            string Code(Dictionary<string, string>? p) => p is not null && SdbWind.Find(S(p, "AutoLoad")) is { } c ? c.Table : p is null || S(p, "AutoLoad") == "None" ? "" : S(p, "AutoLoad");
+            var (codeWas, codeNow) = (Code(old), Code(r));
+            if (codeNow.Length == 0 && codeWas.Length == 0 && rowsNow is [var only]) codeNow = SdbWind.Find(only.Table)?.Table ?? "";
+            static string All(IEnumerable<(string, Dictionary<string, string>)> rows) => string.Join("\n", rows.Select(x => Row(x.Item2)).Order(StringComparer.Ordinal));
+            var own = rowsNow.Where(x => codeNow.Length > 0 && SdbWind.Find(x.Table)?.Table == codeNow).Select(x => x.Row).ToList();
+            if (codeWas == codeNow && All(rowsWas) == All(rowsNow)) continue;
+            foreach (var (table, x) in rowsWas.Concat(rowsNow)) handled(table, x);
+            if (codeNow.Length == 0) { no($"taking the auto wind load {codeWas} off load pattern {name} (no SAP2000 26.3 save shows one taken off)"); continue; }
+            if (SdbWind.Find(codeNow) is not { } code) { no($"load pattern {name}: the auto wind load {codeNow}"); continue; }
+            var forces = code.User ? own.Where(o => S(o, "Diaphragm").Length > 0).Select(o => new SdbUserWind(S(o, "Diaphragm"), D(o, "FX"), D(o, "FY"), D(o, "MZ"), D(o, "X"), D(o, "Y"))).ToList() : [];
+            var values = code.User ? [] : own.FirstOrDefault() ?? [];
+            step($"load pattern {name}: the {code.Word} auto wind load", e => e.SetAutoWindRow(name, code.Table, values, forces));
         }
     }
 }

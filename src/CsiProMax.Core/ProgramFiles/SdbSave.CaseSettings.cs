@@ -76,10 +76,11 @@ public static partial class SdbSave
         foreach (var (name, r) in nowCases)
         {
             var type = SettingsType(S(r, "Type"));
-            if (type == 0) continue;
             var old = wasCases.GetValueOrDefault(name);
-            // A new nonlinear static case is added by its own step (Plan), a new staged one is in no save's own change.
-            if (old is null && type is 2 or 16) continue;
+            if (S(r, "Type").ToUpperInvariant() is "LINSTEADY" or "LINPOWER") { FrequencyCase(name, r, old, was, now, handled, own, step, no); continue; }
+            if (type == 0) continue;
+            // A new nonlinear static case is added by its own step (Plan).
+            if (old is null && type is 2) continue;
             if (old is not null && S(old, "Type") != S(r, "Type")) continue;
             var rows = NonlinearRows(now, name).Where(x => !x.Table.Equals(definitions, StringComparison.OrdinalIgnoreCase)).ToList();
             var rowsWas = NonlinearRows(was, name).Where(x => !x.Table.Equals(definitions, StringComparison.OrdinalIgnoreCase)).ToList();
@@ -94,12 +95,35 @@ public static partial class SdbSave
                 handled(definitions, r);
                 own(name);
             }
-            // A staged case's stages and their operations stay as the file has them.
+            // A staged case's stages and their operations (S08, V5), then its other settings as any case's.
             if (type == 16)
             {
-                static bool Stage(string t) => t.StartsWith(SdbEdits.StaticCase + "5", StringComparison.OrdinalIgnoreCase) || t.StartsWith(SdbEdits.StaticCase + "6", StringComparison.OrdinalIgnoreCase);
-                if (All(rows.Where(x => Stage(x.Table))) != All(rowsWas.Where(x => Stage(x.Table)))) { no($"{what} with other stages than the file's (no SAP2000 26.3 save changes them)"); continue; }
+                static bool Stage(string t) => t.StartsWith(StageTable, StringComparison.OrdinalIgnoreCase) || t.StartsWith(OperationTable, StringComparison.OrdinalIgnoreCase);
+                var changed = All(rows.Where(x => Stage(x.Table))) != All(rowsWas.Where(x => Stage(x.Table)));
+                var stages = StagesOf([.. rows.Where(x => Stage(x.Table))], out var wrong);
+                if (changed && wrong is not null) { no($"{what} with {wrong}"); continue; }
                 rows.RemoveAll(x => Stage(x.Table)); rowsWas.RemoveAll(x => Stage(x.Table));
+                var said = $"{stages.Count} stage{(stages.Count == 1 ? "" : "s")} ({string.Join("; ", stages.Select(g => string.Join(", ", g.Operations.Select(q => $"{q.Operation} {q.ObjName}{(q.LoadName.Length > 0 ? $" {N(q.Factor)} {q.LoadName}" : "")}"))))})";
+                if (old is null)
+                {
+                    var given = rows.Where(x => CaseSettingTables.Contains(x.Table)).SelectMany(x => x.Row.Where(kv => kv.Value.Length > 0 && kv.Key is not ("Case" or "GUID")).Select(kv => (x.Table, Field: kv.Key, kv.Value))).ToList();
+                    if (rows.FirstOrDefault(x => !CaseSettingTables.Contains(x.Table)) is { Table: not null } more) { no($"{what}: {more.Table} ({Row(more.Row)}; no SAP2000 26.3 save has it)"); continue; }
+                    // The results saved at the end of each stage or in between, and time dependent materials: only SAP2000's defaults are in the saves.
+                    given.RemoveAll(x => StageDefaults.TryGetValue(x.Field, out var usual) && SdbEdits.SameSetting(usual, x.Value));
+                    if (given.Find(x => !SdbEdits.CaseFields.Any(f => f.Types.Contains(16) && f.Table.Equals(x.Table, StringComparison.OrdinalIgnoreCase) && f.Field.Equals(x.Field, StringComparison.OrdinalIgnoreCase))
+                        && !SdbEdits.CaseWords.Any(w => w.Types.Contains(16) && w.Field == x.Field && w.Value.Equals(x.Value, StringComparison.OrdinalIgnoreCase))) is { Field: not null } odd) { no($"{what} with {odd.Field} {odd.Value} (no SAP2000 26.3 save has it)"); continue; }
+                    step($"add {what}: {said}", e =>
+                    {
+                        e.AddStagedCase(name, stages);
+                        if (given.Count > 0) e.SetCaseSettings(name, given);
+                        if (S(r, "RunCase").Equals("No", StringComparison.OrdinalIgnoreCase)) e.SetField(definitions, e.FindRow(definitions, "Case", name), "RunCase", "No");
+                    });
+                    continue;
+                }
+                if (changed) step($"{what}: {said}", e => e.SetStages(name, stages));
+                rows.RemoveAll(x => rowsWas.Exists(w => w.Table.Equals(x.Table, StringComparison.OrdinalIgnoreCase) && Row(w.Row) == Row(x.Row)));
+                rowsWas.RemoveAll(w => !rows.Exists(x => x.Table.Equals(w.Table, StringComparison.OrdinalIgnoreCase)));
+                if (rows.Count == 0) continue;
             }
             if (rows.FirstOrDefault(x => !CaseSettingTables.Contains(x.Table) && !SdbEdits.CaseDamping.IsTable(type, x.Table) && !x.Table.Equals(loadTable, StringComparison.OrdinalIgnoreCase)) is { Table: not null } other)
             { no($"{what}: {other.Table} ({Row(other.Row)}; no SAP2000 26.3 save has it)"); continue; }
@@ -153,6 +177,145 @@ public static partial class SdbSave
                 if (S(r, "RunCase").Equals("No", StringComparison.OrdinalIgnoreCase)) e.SetField(definitions, e.FindRow(definitions, "Case", name), "RunCase", "No");
             });
         }
+    }
+
+    /// <summary>The rows of staged construction, steady state and power spectral density cases as SAP2000 exports them: what a row leaves
+    /// out is SAP2000's default (S08), and what its own choices do not use is left out (V5).</summary>
+    static void KeptCasesAsExported(Dictionary<string, List<Dictionary<string, string>>> engine)
+    {
+        const string definitions = "LOAD CASE DEFINITIONS";
+        if (!engine.TryGetValue(definitions, out var cases) || !cases.Exists(c => S(c, "Type").ToUpperInvariant() is "STAGEDCONST" or "LINSTEADY" or "LINPOWER")) return;
+        static void Fill(Dictionary<string, string> r, params (string Field, string Value)[] defaults) { foreach (var (f, v) in defaults) if (S(r, f).Length == 0) r[f] = v; }
+        static void Drop(Dictionary<string, string> r, params string[] fields) { foreach (var f in fields) r.Remove(f); }
+        List<Dictionary<string, string>> Of(string table, string name, bool one = false)
+        {
+            if (!engine.TryGetValue(table, out var rows)) { if (!one) return []; engine[table] = rows = []; }
+            for (var i = 0; i < rows.Count; i++) if (S(rows[i], "Case") == name) rows[i] = new(rows[i], StringComparer.OrdinalIgnoreCase);
+            var own = rows.Where(x => S(x, "Case") == name).ToList();
+            if (own.Count == 0 && one) { own.Add(new(StringComparer.OrdinalIgnoreCase) { ["Case"] = name }); rows.Add(own[0]); }
+            return own;
+        }
+        engine[definitions] = cases = cases.Select(c => new Dictionary<string, string>(c, StringComparer.OrdinalIgnoreCase)).ToList();
+        foreach (var c in cases)
+        {
+            var (type, name) = (S(c, "Type").ToUpperInvariant(), S(c, "Case"));
+            if (type is not ("STAGEDCONST" or "LINSTEADY" or "LINPOWER")) continue;
+            Fill(c, ("DesTypeOpt", "Prog Det"), ("DesignType", "Other"), ("DesActOpt", "Prog Det"), ("RunCase", "Yes"));
+            if (type == "STAGEDCONST")
+            {
+                Fill(c, ("InitialCond", "Zero"), ("DesignAct", "Staged"));
+                var settings = Of(StaticNonlinear, name, one: true)[0];
+                Fill(settings, [("GeoNonLin", "None"), .. NonlinearDefaults[StaticNonlinear].Where(d => d.Key is not ("GeoNonLin" or "ResultsSave")).Select(d => (d.Key, d.Value))]);
+                foreach (var (field, usual) in StageDefaults) if (SdbEdits.SameSetting(S(settings, field), usual)) settings.Remove(field);
+                foreach (var x in Of(StageTable, name)) Fill(x, ("Duration", "0"), ("Output", "No"));
+                foreach (var x in Of(OperationTable, name))
+                {
+                    Fill(x, ("ObjType", "Group"));
+                    var operation = S(x, "Operation").ToUpperInvariant();
+                    if (operation == "ADD STRUCTURE") Fill(x, ("Age", "0")); else Drop(x, "Age");
+                    if (operation == "LOAD OBJECTS") Fill(x, ("LoadType", "Load pattern"), ("LoadSF", "1")); else Drop(x, "LoadType", "LoadName", "LoadSF");
+                }
+                continue;
+            }
+            var prefix = $"CASE - {(type == "LINSTEADY" ? "STEADY STATE" : "POWER SPECTRAL DENSITY")} ";
+            Fill(Of(prefix + "1 - GENERAL", name, one: true)[0], ("SolType", "Direct"), ("FirstFreq", "0"), ("LastFreq", "1"), ("NumFreqInc", "1"), ("DampingType", "Constant"));
+            if (!engine.Any(t => t.Key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) && t.Key.EndsWith("INTERPOLATED DAMPING", StringComparison.OrdinalIgnoreCase) && t.Value.Exists(x => S(x, "Case") == name)))
+                Fill(Of(prefix + "6 - CONSTANT DAMPING", name, one: true)[0], ("MassCoeff", "0"), ("StiffCoeff", "0.05"));
+            var loads = Of(prefix + "2 - LOAD ASSIGNMENTS", name);
+            foreach (var l in loads)
+            {
+                Fill(l, ("PhaseAngle", "0"));
+                if (!S(l, "LoadType").StartsWith("Acc", StringComparison.OrdinalIgnoreCase)) { Fill(l, ("LoadType", "Load pattern"), ("LoadSF", "1")); continue; }
+                l["LoadType"] = "Accel";
+                if (S(l, "LoadName") is "U1" or "U2" or "U3") l["LoadName"] = "Accel " + S(l, "LoadName");
+                if (S(l, "TransAccSF").Length == 0 && l.Remove("LoadSF", out var factor)) l["TransAccSF"] = factor;
+                Fill(l, ("TransAccSF", "1"), ("CoordSys", "GLOBAL"), ("Angle", "0"));
+            }
+            // The design action is the program's own: Other with no load, Non-Composite with loads (S08, V5).
+            if (S(c, "DesActOpt").Equals("Prog Det", StringComparison.OrdinalIgnoreCase)) c["DesignAct"] = loads.Count == 0 ? "Other" : "Non-Composite";
+            // SAP2000 shows the modal case in place of a start (W7).
+            if (S(c, "ModalCase").Length > 0) c.Remove("InitialCond"); else Fill(c, ("InitialCond", "Zero"));
+        }
+    }
+
+    const string StaticNonlinear = SdbEdits.StaticCase + "4 - NONLINEAR PARAMETERS";
+    const string StageTable = SdbEdits.StaticCase + "5 - NONLINEAR STAGE DEFINITIONS", OperationTable = SdbEdits.StaticCase + "6 - NONLINEAR STAGE DATA";
+
+    /// <summary>What every staged case of the saves has of its results saved and time dependent materials.</summary>
+    static readonly Dictionary<string, string> StageDefaults = new(StringComparer.OrdinalIgnoreCase) { ["StageSave"] = "End of Final Stage", ["StageMinIns"] = "1", ["StageMinTD"] = "1", ["TimeDepMat"] = "No" };
+
+    /// <summary>The stages the rows of SAP2000's two stage tables give, in the stages' order; <paramref name="wrong"/> says what no save shows.</summary>
+    static List<SdbEdits.Stage> StagesOf(List<(string Table, Dictionary<string, string> Row)> rows, out string? wrong)
+    {
+        List<Dictionary<string, string>> Of(string table) => rows.Where(x => x.Table.Equals(table, StringComparison.OrdinalIgnoreCase)).Select(x => x.Row).ToList();
+        List<Dictionary<string, string>> stages = [.. Of(StageTable).OrderBy(x => D(x, "Stage"))], operations = Of(OperationTable);
+        string? odd = null;
+        if (stages.Count == 0) odd = "no stage";
+        else if (stages.Select((x, i) => D(x, "Stage") == i + 1).Contains(false)) odd = "stages not numbered from 1 on";
+        else if (operations.Find(o => !stages.Exists(x => S(x, "Stage") == S(o, "Stage"))) is { } lost) odd = $"an operation of stage {S(lost, "Stage")}, which is not there";
+        foreach (var x in stages) if (x.FirstOrDefault(kv => kv.Value.Length > 0 && kv.Key is not ("Case" or "Stage" or "Duration" or "Output" or "OutputName" or "Comment" or "GUID")) is { Key: not null } f) odd ??= $"{f.Key} {f.Value} in stage {S(x, "Stage")}";
+        foreach (var o in operations)
+        {
+            var at = $"stage {S(o, "Stage")}: {S(o, "Operation")} {S(o, "ObjName")}";
+            if (o.FirstOrDefault(kv => kv.Value.Length > 0 && kv.Key is not ("Case" or "Stage" or "Operation" or "ObjType" or "ObjName" or "Age" or "LoadType" or "LoadName" or "LoadSF" or "GUID")) is { Key: not null } f) odd ??= $"{f.Key} {f.Value} in {at}";
+            if (S(o, "Operation").ToUpperInvariant() is not ("ADD STRUCTURE" or "REMOVE STRUCTURE" or "LOAD OBJECTS")) odd ??= $"{at} (Add Structure, Remove Structure and Load Objects are in SAP2000's saves)";
+            if (S(o, "ObjType").ToUpperInvariant() is not ("GROUP" or "FRAME")) odd ??= $"{at}, a {S(o, "ObjType")} (groups and frames are in SAP2000's saves)";
+            if (S(o, "Operation").Equals("Load Objects", StringComparison.OrdinalIgnoreCase) && !S(o, "LoadType").Equals("Load pattern", StringComparison.OrdinalIgnoreCase)) odd ??= $"{at} with load type {S(o, "LoadType")}";
+        }
+        wrong = odd is null ? null : odd + (odd.StartsWith("no ", StringComparison.Ordinal) ? "" : " (no SAP2000 26.3 save has it)");
+        return [.. stages.Select(x => new SdbEdits.Stage(D(x, "Duration"),
+            [.. operations.Where(o => S(o, "Stage") == S(x, "Stage")).Select(o => new SdbEdits.StageOperation(S(o, "Operation"), S(o, "ObjType"), S(o, "ObjName"), S(o, "Age").Length > 0 ? D(o, "Age") : 0,
+                S(o, "LoadName"), S(o, "LoadSF").Length > 0 ? D(o, "LoadSF") : S(o, "LoadName").Length > 0 ? 1 : 0))],
+            S(x, "Output").Equals("Yes", StringComparison.OrdinalIgnoreCase), S(x, "OutputName"), S(x, "Comment")))];
+    }
+
+    /// <summary>A steady state or power spectral density case that is new or not as the file has it (S08, V5, W7).</summary>
+    static void FrequencyCase(string name, Dictionary<string, string> r, Dictionary<string, string>? old, Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> now,
+        Action<string, Dictionary<string, string>> handled, Action<string> own, Action<string, Action<SdbEdits>> step, Action<string> no)
+    {
+        const string definitions = "LOAD CASE DEFINITIONS";
+        var steady = S(r, "Type").Equals("LinSteady", StringComparison.OrdinalIgnoreCase);
+        if (old is not null && S(old, "Type") != S(r, "Type")) return;
+        List<(string Table, Dictionary<string, string> Row)> Of(Dictionary<string, List<Dictionary<string, string>>> t) => NonlinearRows(t, name).Where(x => !x.Table.Equals(definitions, StringComparison.OrdinalIgnoreCase)).ToList();
+        List<(string Table, Dictionary<string, string> Row)> rows = Of(now), rowsWas = Of(was);
+        static string All(IEnumerable<(string Table, Dictionary<string, string> Row)> x) => string.Join("\n", x.Select(y => y.Table.ToUpperInvariant() + Row(y.Row)));
+        if (old is not null && All(rows) == All(rowsWas) && S(r, "ModalCase") == S(old, "ModalCase") && S(r, "DesignAct") == S(old, "DesignAct")) return;
+        foreach (var (t, x) in rows.Concat(rowsWas)) handled(t, x);
+        var what = $"{S(r, "Type")} load case {name}";
+        if (old is null) { handled(definitions, r); own(name); }
+        else foreach (var key in new[] { "ModalCase", "InitialCond", "DesignAct" }) if (S(r, key).Length > 0) old[key] = S(r, key); else old.Remove(key);
+        var prefix = $"CASE - {(steady ? "STEADY STATE" : "POWER SPECTRAL DENSITY")} ";
+        List<Dictionary<string, string>> Rows(string table) => rows.Where(x => x.Table.Equals(prefix + table, StringComparison.OrdinalIgnoreCase)).Select(x => x.Row).ToList();
+        List<Dictionary<string, string>> general = Rows("1 - GENERAL"), loads = Rows("2 - LOAD ASSIGNMENTS"), damping = Rows("6 - CONSTANT DAMPING");
+        if (rows.Count != general.Count + loads.Count + damping.Count || general.Count > 1 || damping.Count > 1)
+        { no($"{what}: {string.Join(", ", rows.Select(x => x.Table).Distinct())} (frequencies by first, last and number, constant damping and loads are in SAP2000's saves)"); return; }
+        var g = general.FirstOrDefault() ?? new(StringComparer.OrdinalIgnoreCase);
+        var d = damping.FirstOrDefault() ?? new(StringComparer.OrdinalIgnoreCase);
+        string? odd = null;
+        void Only(Dictionary<string, string> x, params string[] known) { foreach (var kv in x) if (kv.Value.Length > 0 && kv.Key is not ("Case" or "GUID") && !known.Contains(kv.Key, StringComparer.OrdinalIgnoreCase)) odd ??= $"{kv.Key} {kv.Value}"; }
+        Only(g, "SolType", "FirstFreq", "LastFreq", "NumFreqInc", "DampingType");
+        Only(d, "MassCoeff", "StiffCoeff");
+        foreach (var l in loads) Only(l, "LoadType", "LoadName", "Function", "LoadSF", "TransAccSF", "PhaseAngle", "CoordSys", "Angle");
+        var modes = S(g, "SolType").Equals("Modal", StringComparison.OrdinalIgnoreCase);
+        if (!modes && S(g, "SolType").ToUpperInvariant() is not ("" or "DIRECT")) odd ??= $"SolType {S(g, "SolType")}";
+        if (S(g, "DampingType").ToUpperInvariant() is not ("" or "CONSTANT")) odd ??= $"DampingType {S(g, "DampingType")}";
+        if (loads.Find(l => S(l, "CoordSys").ToUpperInvariant() is not ("" or "GLOBAL")) is { } system) odd ??= $"a load in {S(system, "CoordSys")}";
+        bool Accel(Dictionary<string, string> l) => S(l, "LoadType").StartsWith("Acc", StringComparison.OrdinalIgnoreCase);
+        static string Way(string s) => s.ToUpperInvariant().Replace("ACCEL ", "");
+        if (loads.Find(l => Accel(l) ? Way(S(l, "LoadName")) is not ("U1" or "U2" or "U3") : !S(l, "LoadType").Equals("Load pattern", StringComparison.OrdinalIgnoreCase)) is { } strange) odd ??= $"the load {Row(strange)}";
+        if (odd is not null) { no($"{what} with {odd} (no SAP2000 26.3 save has it)"); return; }
+        double Or(Dictionary<string, string> x, string key, double none) => S(x, key).Length > 0 ? D(x, key) : none;
+        var list = loads.Select(l => new SdbEdits.PhasedLoad(Accel(l), Accel(l) ? Way(S(l, "LoadName")) : S(l, "LoadName"), S(l, "Function"), Accel(l) ? Or(l, "TransAccSF", Or(l, "LoadSF", 1)) : Or(l, "LoadSF", 1), Or(l, "PhaseAngle", 0), Or(l, "Angle", 0))).ToList();
+        // SAP2000's own defaults, S08: 0 to 1 in one step, damping 0 and 0.05.
+        double first = Or(g, "FirstFreq", 0), last = Or(g, "LastFreq", 1), mass = Or(d, "MassCoeff", 0), stiffness = Or(d, "StiffCoeff", 0.05);
+        var steps = (int)Or(g, "NumFreqInc", 1);
+        var modal = S(r, "ModalCase");
+        step($"{(old is null ? "add " : "")}{what}: {N(first)} to {N(last)} in {steps}, {(modes ? "by modes of " + modal : "directly")}, {list.Count} loads", e =>
+        {
+            if (old is null) e.AddFrequencyCase(name, steady ? 11 : 12);
+            e.SetFrequencyCase(name, modes, modal, first, last, steps, mass, stiffness, list);
+            if (old is null && S(r, "RunCase").Equals("No", StringComparison.OrdinalIgnoreCase)) e.SetField(definitions, e.FindRow(definitions, "Case", name), "RunCase", "No");
+        });
     }
 
     /// <summary>Where each case starts from, zero or the end of another (W1, W9), for new cases and those whose start changed, after every
