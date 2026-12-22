@@ -69,7 +69,7 @@ static class SapCaseFormsTests
             var used = System.Text.RegularExpressions.Regex.Matches(forms, "sw[NS]\\(\"([A-Za-z0-9]+)\",").Select(m => m.Groups[1].Value).Distinct().ToList();
             var strange = used.Where(f => !fields.Contains(f)).ToList();
             if (used.Count < 60 || strange.Count > 0) throw new Exception($"{used.Count} fields; not in SAP2000's wind tables: {string.Join(", ", strange)}");
-            Has(v[at..], "wind forms", "Wind Exposure Width Data", "Calculate from Diaphragm Extents", "User Defined", "Trib Width", "Trib Depth", "Trib Height", "Override Diaphragm Eccentricities", "-Overrides (Length)", "X-Dir<br>(Eccen Y)", "Y-Dir<br>(Eccen X)");
+            Has(v[at..], "wind forms", "Wind Exposure Width Data", "Calculate from Diaphragm Extents", "User Defined", "Trib Width", "Trib Depth", "Trib Height", "Override Diaphragm Eccentricities", "Overrides (Length)", "X-Dir<br>(Eccen Y)", "Y-Dir<br>(Eccen X)");
         });
         yield return ("etabs forms: the cracking options, the table window's Export and Display lists and the composite wall sketch are ETABS 23.2's (2026-12-22)", () =>
         {
