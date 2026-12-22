@@ -892,7 +892,7 @@ public static class SdbModel
             {
                 var l = links[i];
                 var name = l.Field("Name")!.Text;
-                if (SdbEdits.FdPoints(l) is not { } points) { notes.Add($"Frequency dependent link property {name} has frequency points in more than U1; they are not learnt yet, so it is left out."); continue; }
+                if (SdbEdits.FdPoints(l) is not { } points) { notes.Add($"Frequency dependent link property {name} has frequency points between two directions; they are not learnt yet, so it is left out."); continue; }
                 var from = $"FDLinkProperties[{i}]";
                 var g = Row("LINK FREQUENCY DEPENDENT PROPERTIES 01 - GENERAL");
                 Add(g, "Link", name, from + ".Name");
@@ -904,10 +904,12 @@ public static class SdbModel
                     // S14c (2026-12-22): one row a point.
                     var d = Row("LINK FREQUENCY DEPENDENT PROPERTIES 02 - DETAILS");
                     Add(d, "Link", name, from + ".Name");
-                    Add(d, "DOF", "U1", from + ".Terms[0]");
-                    Add(d, "Frequency", N(p.Frequency), from + ".Terms[0].1");
-                    Add(d, "TransK", N(p.K), from + ".Terms[0].2");
-                    Add(d, "TransC", N(p.C), from + ".Terms[0].3");
+                    var term = from + $".Terms[{Array.IndexOf(SdbEdits.FdDofs, p.Dof)}]";
+                    var turn = p.Dof[0] == 'R'; // V4: a rotation's are RotK and RotC
+                    Add(d, "DOF", p.Dof, term);
+                    Add(d, "Frequency", N(p.Frequency), term + ".1");
+                    Add(d, turn ? "RotK" : "TransK", N(p.K), term + ".2");
+                    Add(d, turn ? "RotC" : "TransC", N(p.C), term + ".3");
                 }
             }
         }
