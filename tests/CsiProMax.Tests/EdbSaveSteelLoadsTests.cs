@@ -15,6 +15,7 @@ static class EdbSaveSteelLoadsTests
         var folder = Environment.GetEnvironmentVariable("CPM_BIG_TEST");
         if (string.IsNullOrEmpty(folder)) yield break;
         var copy = Path.Combine(folder, "models", "run-copy.EDB");
+        var saves = Path.Combine(folder, "etabs-saves", "run-copy");   // ETABS's own saves of the same sections
 
         StructuralModel Written(string name, Action<StructuralModel> change)
         {
@@ -79,7 +80,7 @@ static class EdbSaveSteelLoadsTests
         // Steel angles as define_frame_shape makes them (every-button test 2026-12-06: CPM-ANGLE refused on the run copy), each
         // record against ETABS 23.2's own save of the same angle: V01 equal legs, V04 unequal legs, V05 unequal thicknesses,
         // V06 both, either leg the longer (README-20-V.txt, README-21-V2.txt).
-        yield return ("edb save steel: new steel angles (CPM-ANGLE, CPM-ANG2 to 5) are refused by name (shear areas and shear centre not ETABS's own)", () =>
+        yield return ("edb save steel: new steel angles (CPM-ANGLE, CPM-ANG2 to 5) are ETABS's own records (V01, V04 to V06); a size ETABS was not seen to make in metres is refused by name", () =>
         {
             var output = Path.Combine(Path.GetTempPath(), "cpm-steel-loads-angle.EDB");
             var model = EdbSave.Open(copy);
@@ -93,12 +94,25 @@ static class EdbSaveSteelLoadsTests
             };
             foreach (var g in angles)
                 PropertyDefs.SetShape(model, g.Name, null, "Steel Angle", "CPM-S355", new Dictionary<string, double> { ["D"] = g.D, ["B"] = g.B, ["TF"] = g.Tf, ["TW"] = g.Tw });
-            // Refused by name (Ahmed 2026-12-14 22:48 UTC: every gap accepted as "not exact" must be identical): the shear
-            // areas (V01 0.002%, unequal legs up to 1.5% below ETABS) and the shear centre (31, 32: 0.3-2.6%) are not ETABS's own.
             var r = EdbSave.Save(copy, model, output);
-            Check(!r.Written, "written with approximate shear areas and shear centre");
+            Check(r.Written, "not written: " + string.Join(" | ", r.Refused));
+            var made = ProgramModel.Open(output).Section(2).Field("FrameSections")!.Items!;
             foreach (var g in angles)
-                Check(r.Refused.Any(x => x.StartsWith($"frame section {g.Name}: {EdbEdits.AngleRefusal}", StringComparison.Ordinal)), $"{g.Name} not refused by name: " + string.Join(" | ", r.Refused));
+            {
+                var file = Path.Combine(saves, g.Save + ".EDB");
+                if (!File.Exists(file)) continue;
+                var ours = made.Single(x => x.Field("Name")!.Text == g.Name).Items!;
+                var theirs = ProgramModel.Open(file).Section(2).Field("FrameSections")!.Items!.First(x => x.Items![8].Number == 4 && Math.Abs(x.Items[12].Double - g.D) + Math.Abs(x.Items[13].Double - g.B) + Math.Abs(x.Items[14].Double - g.Tf) < 1e-9).Items!;
+                for (var k = 9; k < Math.Min(ours.Count, theirs.Count); k++)
+                    if (k != 52 && ours[k].Kind == RecordLayouts.Kind.Double && theirs[k].Kind == RecordLayouts.Kind.Double
+                        && Math.Abs(ours[k].Double - theirs[k].Double) > 1e-9 * Math.Max(Math.Abs(theirs[k].Double), k is >= 27 and <= 32 ? g.D : k == 38 ? theirs[37].Double : 1e-9))
+                        throw new Exception($"{g.Name} field {k}: {ours[k].Double:R}, ETABS {theirs[k].Double:R}");
+            }
+            model = EdbSave.Open(copy);
+            model.Materials.Add(new Material { Name = "CPM-S355", Lines = lines });
+            PropertyDefs.SetShape(model, "CPM-ANGLE", null, "Steel Angle", "CPM-S355", new Dictionary<string, double> { ["D"] = 0.1013, ["B"] = 0.1013, ["TF"] = 0.0107, ["TW"] = 0.0107 });
+            r = EdbSave.Save(copy, model, output);
+            Check(!r.Written && r.Refused.Any(x => x.StartsWith($"frame section CPM-ANGLE: {EdbEdits.SteelSizeRefusal} this size in a model that is not in millimetres", StringComparison.Ordinal)), "a size ETABS was not seen to make: " + string.Join(" | ", r.Refused));
             File.Delete(output);
         });
 
