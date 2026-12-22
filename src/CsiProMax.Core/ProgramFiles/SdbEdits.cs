@@ -2385,7 +2385,17 @@ public sealed partial class SdbEdits
     /// v080: CSYS2 at (1, 2, 3) turned 10 degrees about Z, 20 about Y, 30 about X). The record is a copy of the first
     /// system with its grids emptied, its own 1-based place kept, the origin, the angles in degrees and the turn matrix
     /// R = Rz Ry Rx by rows.</summary>
-    public void AddCoordinateSystem(string name, double x, double y, double z, double aboutZ, double aboutY, double aboutX)
+    public void AddCoordinateSystem(string name, double x, double y, double z, double aboutZ, double aboutY, double aboutX) =>
+        AddCoordinateSystem(name, x, y, z, aboutZ, aboutY, aboutX, false, [], null, true);
+
+    /// <summary>A grid line of a new system: its axis (0 X or R, 1 Y or T, 2 Z), label, place (an angle in degrees for T) and looks.</summary>
+    public sealed record SystemLine(int Axis, string Id, double At, bool Primary, long Color, bool Visible, bool BubbleAtStart);
+
+    /// <summary>Adds a system, Cartesian or cylindrical, with its grid lines, as SAP2000 26.3 saved S09b's CSYS1 and CSYS2
+    /// (2026-12-22): the lines in order and their counts, no plan lines or developed elevations of its own, fields 15 to 17
+    /// at 0 and 33 at 1, each line as the Grids form leaves a new one (AddGridLine) with 2 in its field 17.</summary>
+    public void AddCoordinateSystem(string name, double x, double y, double z, double aboutZ, double aboutY, double aboutX, bool cylindrical,
+        IReadOnlyList<SystemLine> gridLines, double? bubbleSize, bool allVisible)
     {
         var systems = List("CoordSystems");
         if (systems.Any(c => c.Field("Name")?.Text.Equals(name, StringComparison.OrdinalIgnoreCase) == true))
@@ -2418,8 +2428,34 @@ public sealed partial class SdbEdits
         SetDouble(f[13], aboutZ);
         var m = Turn(aboutZ, aboutY, aboutX);
         var table = f[29].Items ?? throw Refused("a coordinate system with no turn matrix");
-        for (var i = 0; i < 9; i++) SetDouble(table[i], m[i]);
+        for (var i = 0; i < 9; i++) SetDouble(table[i], m[i] + 0.0); // -0 as 0 (S09b)
         f[33].Number = systems.Count + 1;
+        f[1].Number = cylindrical ? 2 : 1;
+        if (gridLines.Count > 0)
+        {
+            var like = systems.SelectMany(s => new[] { "XGrids", "YGrids", "ZGrids" }.SelectMany(g => s.Field(g)?.Items ?? [])).FirstOrDefault(g => g.Class is not null) ?? throw NoTemplate("a grid line to copy");
+            for (var axis = 0; axis < 3; axis++)
+            {
+                var mine = gridLines.Where(l => l.Axis == axis).OrderBy(l => l.At).ToList();
+                if (mine.Count == 0) continue;
+                var holder = c.Field(axis switch { 0 => "XGrids", 1 => "YGrids", _ => "ZGrids" })!;
+                holder.Items = [.. mine.Select(l =>
+                {
+                    var g = Clone(like);
+                    SetText(g.Field("GridID")!, l.Id);
+                    SetDouble(g.Field("Coordinate")!, l.At);
+                    g.Field("Color")!.Number = l.Color;
+                    foreach (var (k, v) in new[] { (1, 0), (2, 0), (11, l.Primary ? 1 : 2), (15, l.BubbleAtStart ? 1 : 0), (16, 2), (17, 2), (19, l.Visible ? 1 : 0) }) g.Items![k].Number = v;
+                    return g;
+                })];
+                Count(holder);
+                f[2 + axis].Number = mine.Count;
+            }
+            foreach (var i in new[] { 15, 16, 17 }) f[i].Number = 0;
+            f[33].Number = 1;
+            if (bubbleSize is { } size) SetDouble(c.Field("BubbleSize")!, size);
+            f[34].Number = allVisible ? 1 : 0;
+        }
         systems.Add(c);
         Recount("CoordSystems");
     }
@@ -2922,10 +2958,11 @@ public sealed partial class SdbEdits
     public void AddSectionCut(string name, string group) => AddSectionCut(new SdbCut(name, group));
 
     /// <summary>A section cut by a group: its result type (1 Analysis, 2 Wall, 3 Spandrel, 4 Slab design), the wall design
-    /// angle, a user location and the analysis cut's rotation about Z (A), Y (B) or X (C), in degrees.</summary>
+    /// angle, a user location, the element side of a design cut or one by quadrilaterals (V3, 2026-12-22: 1 at bytes 14 to
+    /// 17 for Negative, which SAP2000 calls Bottom too, 0 for Positive or Top) and the analysis cut's rotation about Z (A), Y (B) or X (C), in degrees.</summary>
     public sealed record SdbCut(string Name, string Group, int Type = 1, double DesignAngle = 0, bool DefaultLoc = true,
         double X = 0, double Y = 0, double Z = 0, double A = 0, double B = 0, double C = 0, IReadOnlyList<double[]>? Quad = null,
-        bool Advanced = false);
+        bool Advanced = false, bool Negative = false);
 
     /// <summary>Adds a section cut by a group as the Section Cuts 1 - General import saves it (P15f, pile P01, 2026-12-15:
     /// cuts SC4-SC21). The 88-byte block: byte 2 0 (by group), bytes 6-9 the group's place, 10-13 the result type
@@ -2963,6 +3000,8 @@ public sealed partial class SdbEdits
         BinaryPrimitives.WriteInt32LittleEndian(block.AsSpan(6), g + 1);
         BinaryPrimitives.WriteInt32LittleEndian(block.AsSpan(10), cut.Type);
         BinaryPrimitives.WriteDoubleLittleEndian(block.AsSpan(18), cut.DesignAngle);
+        if (cut.Negative && cut.Type == 1 && cut.Quad is null) throw Refused($"the negative side of section cut {name}, an analysis cut by a group, which has no side");
+        block[14] = (byte)(cut.Negative ? 1 : 0);
         block[31] = (byte)(cut.DefaultLoc ? 1 : 0);
         var at = 32;
         foreach (var v in new[] { cut.X, cut.Y, cut.Z, cut.A, cut.B, cut.C }) { BinaryPrimitives.WriteDoubleLittleEndian(block.AsSpan(at), v); at += 8; }

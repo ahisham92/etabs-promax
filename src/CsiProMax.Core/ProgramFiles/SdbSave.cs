@@ -664,8 +664,10 @@ public static partial class SdbSave
                 {
                     foreach (var k in new[] { "AngleA", "AngleB", "AngleC" }) if (Value(S(c, k)) is "0" or "") c.Remove(k);
                     if (!c.ContainsKey("DesignAngle")) c["DesignAngle"] = "0";
-                    if (S(c, "ElemSide").Length == 0) c["ElemSide"] = "Positive";
                 }
+                // The side of a design cut and of one by quadrilaterals, in the program's words (V3: Top is Positive, Bottom Negative).
+                if (S(c, "ResultType").Equals("Design", StringComparison.OrdinalIgnoreCase) || S(c, "DefinedBy").StartsWith("Quad", StringComparison.OrdinalIgnoreCase))
+                    c["ElemSide"] = S(c, "ElemSide").ToUpperInvariant() switch { "" or "TOP" or "POSITIVE" => "Positive", "BOTTOM" or "NEGATIVE" => "Negative", _ => S(c, "ElemSide") };
                 return c;
             }).ToList();
         // SAP2000's joint pattern Default is in every model and is never deleted: a model the Engine took from other tables
@@ -678,14 +680,18 @@ public static partial class SdbSave
         // They are the grid system's, so on both sides they sit on the first row, with the Engine's value or the file's.
         if (engine.TryGetValue("GRID LINES", out var lines) && lines.Count > 0)
         {
-            var fileFirst = (file.GetValueOrDefault("GRID LINES") ?? []).FirstOrDefault() ?? [];
-            foreach (var k in new[] { "AllVisible", "BubbleSize" })
+            engine["GRID LINES"] = [.. lines.GroupBy(r => S(r, "CoordSys"), StringComparer.OrdinalIgnoreCase).SelectMany(system =>
             {
-                var v = lines.Select(r => r.GetValueOrDefault(k)).FirstOrDefault(x => x is not null) ?? fileFirst.GetValueOrDefault(k);
-                lines = lines.Select(r => r.ContainsKey(k) ? r.Where(kv => kv.Key != k).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase) : r).ToList();
-                if (v is not null) lines[0] = new Dictionary<string, string>(lines[0], StringComparer.OrdinalIgnoreCase) { [k] = v };
-            }
-            engine["GRID LINES"] = lines;
+                var own = system.ToList();
+                var fileFirst = (file.GetValueOrDefault("GRID LINES") ?? []).FirstOrDefault(r => S(r, "CoordSys").Equals(system.Key, StringComparison.OrdinalIgnoreCase)) ?? [];
+                foreach (var k in new[] { "AllVisible", "BubbleSize" })
+                {
+                    var v = own.Select(r => r.GetValueOrDefault(k)).FirstOrDefault(x => x is not null) ?? fileFirst.GetValueOrDefault(k);
+                    own = own.Select(r => r.ContainsKey(k) ? r.Where(kv => kv.Key != k).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase) : r).ToList();
+                    if (v is not null) own[0] = new Dictionary<string, string>(own[0], StringComparer.OrdinalIgnoreCase) { [k] = v };
+                }
+                return own;
+            })];
         }
         // A frame the file gives a centroid insertion row (D19011 frame 41: it has an offsets record) keeps that row beside
         // the Engine's new one when the Engine sets a cardinal point (the merge keeps the file's row the Engine never
@@ -1082,7 +1088,7 @@ public static partial class SdbSave
     // A grid line's label (GridID) is exported only when the line has one (SdbModel; SAP2000 26 sample): D19011's lines have
     // none, so dropping it wrote the Engine's new levels CPM-UP1 and CPM-UP2 as unlabelled Z lines, read back as Story3 and
     // Story4 (divide_frames levels on D19011, cloud .SDB option run 2026-12-17).
-    static readonly Dictionary<string, string[]> OnlyWhenUsed = new(StringComparer.OrdinalIgnoreCase) { ["MASS SOURCE"] = ["LoadPat", "Multiplier"], ["LOAD CASE DEFINITIONS"] = ["ModalCase", "BaseCase", "Scale"], ["GRID LINES"] = ["GridID"] };
+    static readonly Dictionary<string, string[]> OnlyWhenUsed = new(StringComparer.OrdinalIgnoreCase) { ["MASS SOURCE"] = ["LoadPat", "Multiplier"], ["LOAD CASE DEFINITIONS"] = ["ModalCase", "BaseCase", "Scale"], ["GRID LINES"] = ["GridID", "TAngle", "AllVisible", "BubbleSize"] };
 
     static bool Yes(Dictionary<string, string> r, string key) => S(r, key).Equals("Yes", StringComparison.OrdinalIgnoreCase);
     static string N(double v) => v.ToString("R", CultureInfo.InvariantCulture);
@@ -1944,18 +1950,18 @@ public static partial class SdbSave
             {
                 var plain = corners.Count > 0 && corners.Count % 4 == 0 && !design && !advanced && (!r.ContainsKey("DefaultLoc") || Yes(r, "DefaultLoc"))
                     && Zero("AngleA") && Zero("AngleB") && Zero("AngleC") && (!r.ContainsKey("DesignAngle") || Zero("DesignAngle"))
-                    && (S(r, "ElemSide") is not { Length: > 0 } qs || qs.Equals("Positive", StringComparison.OrdinalIgnoreCase));
-                if (!plain) { No($"section cut {name} ({Row(r)}; SAP2000 26.3 saves P15f and S11 showed quadrilaterals for analysis at the default place, side Positive, only)"); continue; }
-                var qcut = new SdbEdits.SdbCut(name, S(r, "Group"), Quad: corners.Select(q => new[] { D(q, "X"), D(q, "Y"), D(q, "Z") }).ToList());
+                    && S(r, "ElemSide") is "" or "Positive" or "Negative";
+                if (!plain) { No($"section cut {name} ({Row(r)}; SAP2000 26.3 saves P15f and S11 showed quadrilaterals for analysis at the default place only)"); continue; }
+                var qcut = new SdbEdits.SdbCut(name, S(r, "Group"), Quad: corners.Select(q => new[] { D(q, "X"), D(q, "Y"), D(q, "Z") }).ToList(), Negative: S(r, "ElemSide") == "Negative");
                 Do($"add section cut {name} by {(corners.Count == 4 ? "a quadrilateral" : $"{corners.Count / 4} quadrilaterals")}", e => e.AddSectionCut(qcut));
                 continue;
             }
             if (!S(r, "DefinedBy").Equals("Group", StringComparison.OrdinalIgnoreCase) || type == 0 || !Zero("NumQuads")
-                || S(r, "ElemSide") is { Length: > 0 } side && !side.Equals("Positive", StringComparison.OrdinalIgnoreCase)
+                || S(r, "ElemSide") is { Length: > 0 } side && side != "Positive" && !(design && side == "Negative")
                 || !design && r.ContainsKey("DesignAngle") && !Zero("DesignAngle"))
             { No($"section cut {name} ({Row(r)}; SAP2000 26.3 save P15f showed cuts by a group only, without another element side)"); continue; }
             var cut = new SdbEdits.SdbCut(name, S(r, "Group"), type, design ? Num("DesignAngle") : 0, !r.ContainsKey("DefaultLoc") || Yes(r, "DefaultLoc"),
-                Num("GlobalX"), Num("GlobalY"), Num("GlobalZ"), design ? 0 : Num("AngleA"), design ? 0 : Num("AngleB"), design ? 0 : Num("AngleC"), Advanced: advanced);
+                Num("GlobalX"), Num("GlobalY"), Num("GlobalZ"), design ? 0 : Num("AngleA"), design ? 0 : Num("AngleB"), design ? 0 : Num("AngleC"), Advanced: advanced, Negative: design && S(r, "ElemSide") == "Negative");
             if (cut.DefaultLoc && (cut.X != 0 || cut.Y != 0 || cut.Z != 0)) cut = cut with { X = 0, Y = 0, Z = 0 };
             Do($"add section cut {name} by group {cut.Group}", e => e.AddSectionCut(cut));
         }
@@ -2487,11 +2493,32 @@ public static partial class SdbSave
             }
         }
 
+        // A new coordinate system with its own grid lines (Define > Coordinate Systems/Grids > Add New System; S09b CSYS1 and CSYS2).
+        var newSystems = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        {
+            var had = ByKey(was, "COORDINATE SYSTEMS", "Name");
+            foreach (var (name, r) in ByKey(now, "COORDINATE SYSTEMS", "Name").Where(kv => !had.ContainsKey(kv.Key)))
+            {
+                newSystems.Add(name);
+                Handled("COORDINATE SYSTEMS", r);
+                var rows = T(now, "GRID LINES").Where(g => S(g, "CoordSys").Equals(name, StringComparison.OrdinalIgnoreCase)).ToList();
+                foreach (var g in rows) Handled("GRID LINES", g);
+                var cylindrical = S(r, "Type").Equals("Cylindrical", StringComparison.OrdinalIgnoreCase);
+                if (rows.Find(g => S(g, "AxisDir") == "T" && S(g, "TAngle").Length == 0 || S(g, "AxisDir") is not ("X" or "Y" or "Z" or "R" or "T")) is { } odd) { No($"grid line {Row(odd)}"); continue; }
+                double Of(string k) => S(r, k).Length == 0 ? 0 : D(r, k);
+                var lines = rows.Select(g => new SdbEdits.SystemLine(S(g, "AxisDir") switch { "X" or "R" => 0, "Y" or "T" => 1, _ => 2 }, S(g, "GridID"), D(g, S(g, "AxisDir") == "T" ? "TAngle" : "XRYZCoord"),
+                    S(g, "LineType") is "" or "Primary", Color(S(g, "LineColor") is { Length: > 0 } c ? c : "Gray8Dark"), S(g, "Visible") != "No", S(g, "BubbleLoc") == "Start")).ToList();
+                double? bubble = rows.Select(g => S(g, "BubbleSize")).FirstOrDefault(v => v.Length > 0) is { } b ? double.Parse(b, CultureInfo.InvariantCulture) : null;
+                var shown = !rows.Exists(g => S(g, "AllVisible") == "No");
+                Do($"add {(cylindrical ? "cylindrical" : "Cartesian")} system {name} with {lines.Count} grid lines", e => e.AddCoordinateSystem(name, Of("X"), Of("Y"), Of("Z"), Of("AboutZ"), Of("AboutY"), Of("AboutX"), cylindrical, lines, bubble, shown));
+            }
+        }
+
         // Grid lines (Define > Coordinate Systems/Grids): new and deleted lines of a system the file has.
         {
-            static string Key(Dictionary<string, string> r) => S(r, "CoordSys") + "|" + S(r, "AxisDir") + "|" + Value(S(r, "XRYZCoord")) + "|" + S(r, "GridID");
+            static string Key(Dictionary<string, string> r) => S(r, "CoordSys") + "|" + S(r, "AxisDir") + "|" + Value(S(r, S(r, "AxisDir") == "T" ? "TAngle" : "XRYZCoord")) + "|" + S(r, "GridID");
             var a = T(was, "GRID LINES").GroupBy(Key).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
-            var b = T(now, "GRID LINES").GroupBy(Key).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+            var b = T(now, "GRID LINES").Where(r => !newSystems.Contains(S(r, "CoordSys"))).GroupBy(Key).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
             // A system's bubble size and all-visible flag ride on its first line: compared without them.
             static string Line(Dictionary<string, string> r) => Row(r.Where(kv => kv.Key is not ("BubbleSize" or "AllVisible")).ToDictionary(kv => kv.Key, kv => kv.Value));
             // A Z line at a new level, the rest of it the same (Define Stories in the Engine moves a story's level; SAP2000's
@@ -2511,6 +2538,7 @@ public static partial class SdbSave
             {
                 if (a.TryGetValue(key, out var old)) { if (Line(old) == Line(r)) { Handled("GRID LINES", r); Handled("GRID LINES", old); } continue; }
                 Handled("GRID LINES", r);
+                if (S(r, "AxisDir") is "R" or "T") { No($"grid line {S(r, "GridID")} on a cylindrical system the file has"); continue; }
                 var (cs, axis, id, at) = (S(r, "CoordSys"), S(r, "AxisDir"), S(r, "GridID"), D(r, "XRYZCoord"));
                 var (type, colour, visible, bubble) = (S(r, "LineType"), S(r, "LineColor"), S(r, "Visible"), S(r, "BubbleLoc"));
                 Do($"add grid line {id} {axis} {N(at)} in {cs}", e => e.AddGridLine(cs, axis, id, at, type.Length == 0 || type == "Primary", Color(colour.Length == 0 ? "Gray8Dark" : colour), !visible.Equals("No", StringComparison.OrdinalIgnoreCase), bubble.Length == 0 ? null : bubble == "Start"));
@@ -2520,6 +2548,7 @@ public static partial class SdbSave
             foreach (var (key, old) in a.Where(kv => !b.ContainsKey(kv.Key)))
             {
                 Handled("GRID LINES", old);
+                if (S(old, "AxisDir") is "R" or "T") { No($"deleting grid line {S(old, "GridID")} of a cylindrical system"); continue; }
                 var (cs, axis, id, at) = (S(old, "CoordSys"), S(old, "AxisDir"), S(old, "GridID"), D(old, "XRYZCoord"));
                 Delete($"delete grid line {id} {axis} {N(at)} in {cs}", e => e.DeleteGridLine(cs, axis, id, at));
             }
@@ -2527,7 +2556,7 @@ public static partial class SdbSave
                 if (b.ContainsKey(Key(r)) && a.ContainsKey(Key(r)) && Line(a[Key(r)]) == Line(b[Key(r)])) Handled("GRID LINES", r);
             // A system's bubble size changed (define_grids bubble_size, every-option test 2026-12-15): it rides on the
             // system's first line on both sides (AsExported), so the first rows that give it are compared.
-            foreach (var cs in T(now, "GRID LINES").Select(r => S(r, "CoordSys")).Distinct(StringComparer.OrdinalIgnoreCase))
+            foreach (var cs in T(now, "GRID LINES").Select(r => S(r, "CoordSys")).Distinct(StringComparer.OrdinalIgnoreCase).Where(x => !newSystems.Contains(x)))
             {
                 string? Size(Dictionary<string, List<Dictionary<string, string>>> t) => T(t, "GRID LINES").Where(r => S(r, "CoordSys").Equals(cs, StringComparison.OrdinalIgnoreCase)).Select(r => S(r, "BubbleSize")).FirstOrDefault(v => v.Length > 0);
                 if (Size(was) is { } before && Size(now) is { } after && Math.Abs(double.Parse(before, CultureInfo.InvariantCulture) - double.Parse(after, CultureInfo.InvariantCulture)) > 1e-9)
