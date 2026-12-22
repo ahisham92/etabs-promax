@@ -2,8 +2,8 @@ using CsiProMax.ProgramFiles;
 /// <summary>ETABS 23.2's own rules for a steel I's As2, a pipe's torsion constant and shear areas and an angle's shear
 /// centre (fields 31/32), checked against the values ETABS gave in the sweeps of 2026-12-15 (SWEEP2: PI01-PI30 plain I with
 /// equal and unequal flanges, PP01-PP20 pipes, AN01-AN20 angles, N mm, PropFrame.GetSectProps and the saved .EDB; V01-V06
-/// of the big test, m). The numbers are ETABS's, copied in full, so the tests run without the saves. The new sections stay
-/// refused in the save plan (SteelIShearRefusal, PipeTorsionRefusal, AngleRefusal) until the last rules are known.</summary>
+/// of the big test, m). The numbers are ETABS's, copied in full, so the tests run without the saves. The rules found on
+/// 2026-12-22, which let the sections be written again, are in EdbExactRefusalTests.</summary>
 static class EdbSteelShearTests
 {
     static void Check(bool condition, string what) { if (!condition) throw new Exception(what); }

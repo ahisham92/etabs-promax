@@ -9,19 +9,26 @@ namespace CsiProMax.ProgramFiles;
 /// </summary>
 public sealed partial class EdbEdits
 {
-    /// <summary>Why the Engine does not write a new trapezoid (Ahmed 2026-12-14 22:48 UTC: every gap accepted earlier as
-    /// "not exact" must be identical). Since 2026-12-17 the torsion constant is ETABS's own where the grid cuts no corner
-    /// (TrapezoidTorsion), but the plastic neutral axis (field 30, and so Z33) is ETABS's iteration, up to 0.013 mm from
-    /// the exact one on K04/K05 by a rule not known, and As3 with the top wider than half the bottom is up to 0.27% below
-    /// the strip rule (K05 W1-W3, W5, K04 T4). So EdbSave refuses a new trapezoid by name and does not call
-    /// AddTrapezoidSection. A trapezoid ETABS wrote is kept unchanged.</summary>
-    public const string TrapezoidRefusal = "ETABS's plastic neutral axis/shear area for a trapezoid are not known exactly"; // ETABS itself
+    /// <summary>
+    /// Why a trapezoid of these sizes is not written, or null. Written again since Ahmed 2026-12-22 ("it should be
+    /// matched"), when the last rules were found from 123 trapezoids made in ETABS 23.2 (SWEEP5 to SWEEP8): the plastic axis
+    /// (PlasticAxis), As3 with a wider bottom (OutlineShearArea) and how a cut corner of the torsion mesh is split. Refused
+    /// by name from 2026-12-14 until then. Still not known: a side so upright that ETABS's torsion mesh joins points
+    /// (its slope under 0.72 of an element, or two points of the mesh within 2% of one), and a wide side over 4 times the other.
+    /// </summary>
+    public static string? TrapezoidUnknown(double depth, double top, double bottom, double lengthM)
+    {
+        const string words = SteelSizeRefusal;
+        if (!ByRule(lengthM)) return NotMadeInEtabs(lengthM, "T", depth, top, bottom);
+        double slope = Math.Abs(top - bottom) / 2, wide = Math.Max(top, bottom), element = Math.Sqrt(depth * (top + bottom) / 800);
+        if (slope < 0.72 * element || slope < 0.0101 * wide) return $"{words} a trapezoid this close to a rectangle";
+        if (OutlineRounding(TrapezoidOutline(depth, top, bottom))) return $"{words} a corner on one of its slice lines ({N(depth)} x {N(top)} x {N(bottom)})";
+        if (bottom > 4 * top) return $"{words} a bottom over 4 times the top";
+        TrapezoidTorsion(depth, top, bottom, out _, out var closest);
+        return closest < 0.02 ? $"{words} these sizes (the torsion constant)" : null;
+    }
 
     const int TrapezoidShape = 62;
-
-    /// <summary>Trapezoids are refused until their PNA and As3 are the program's own (Ahmed 2026-12-14). Only
-    /// tests turn it off, to measure the fit against the program's saves.</summary>
-    public static bool TrapezoidRefused { get; set; } = true;
 
     /// <summary>
     /// Adds a concrete trapezoid (depth, top width, bottom width) as a copy of a concrete column rectangle with an outline
@@ -30,18 +37,12 @@ public sealed partial class EdbEdits
     /// places them (corners on the faces' cover lines, the copy's bar counts along the top and the sides, evenly), and the
     /// properties: area, inertia, moduli and radii exact; shear areas as I² over 50 equal strips of Q at the strip's centre
     /// squared times its height over its mean width (all of K04 to the 15th digit, the definitions thread 2026-12-05);
-    /// the torsion constant by ETABS's own mesh (TrapezoidTorsion, 2026-12-17: all eleven of K04 and K05 to 2e-14).
-    /// Still not ETABS's own, so it stays refused (TrapezoidRefusal): the plastic neutral axis is the exact one, where
-    /// ETABS's own sits up to 0.013 mm away (its Z33 is the exact integral about its own axis, to the last digit, so only
-    /// the axis is missing); with the top wider than half the bottom As3 is up to 0.27% above ETABS's (W1, W2, W3, W5,
-    /// K04's T4); and J where the grid cuts a cell's corner off rests on six sizes only. A section stronger about axis 2
-    /// is refused too, its principal angle being unseen.
+    /// the torsion constant by ETABS's own mesh (TrapezoidTorsion), the plastic axis by its search (PlasticAxis) with Z33 the
+    /// exact integral about it, and the shear areas by its slices and triangles (OutlineShearArea). A section stronger about
+    /// axis 2 is refused, its principal angle being unseen.
     /// </summary>
-    public void AddTrapezoidSection(string name, string like, double depth, double top, double bottom)
+    public void AddTrapezoidSection(string name, string like, double depth, double top, double bottom, double lengthM)
     {
-        // Refused until the plastic neutral axis and the wider-bottom As3 are the program's own (Ahmed 2026-12-14 22:48 UTC:
-        // "we need everything to be identical"; the gap accepted 2026-12-05 is withdrawn).
-        if (TrapezoidRefused) throw Refused($"trapezoid {name}, whose plastic neutral axis (and As3 with a wider bottom) is not yet the program's own");
         var sections = Model.Section(PropertiesSection).Field("FrameSections")?.Items ?? throw NoTemplate("the frame section list");
         if (sections.Any(s => s.Field("Name")?.Text == name)) throw Refused($"a second frame section named {name}");
         var sibling = sections.FirstOrDefault(s => s.Field("Name")?.Text == like) ?? throw new InvalidDataException($"The model has no frame section {like}.");
@@ -50,6 +51,7 @@ public sealed partial class EdbEdits
             || sibling.Field("Rebars")?.Items is not { Count: > 0 } barTemplates)
             throw Refused($"a trapezoid like {like}, which is not a concrete column rectangle with an outline and bars");
         if (depth <= 0 || top <= 0 || bottom <= 0) throw Refused($"a trapezoid {N(depth)} x {N(top)} x {N(bottom)}");
+        if (TrapezoidUnknown(depth, top, bottom, lengthM) is { } unknown) throw Refused($"frame section {name}: {unknown}");
 
         double d = depth, b = top, bb = bottom, w = Math.Max(b, bb), slope = (b - bb) / d;
         var area = d * (b + bb) / 2;
@@ -57,21 +59,20 @@ public sealed partial class EdbEdits
         var i33 = d * d * d * (b * b + 4 * b * bb + bb * bb) / (36 * (b + bb));
         var i22 = d * (b + bb) * (b * b + bb * bb) / 48;
         if (i22 > i33) throw Refused($"a trapezoid stronger about axis 2 (I22 {N(i22)} over I33 {N(i33)}); K04 showed only the other way");
-        // Plastic neutral axis: half the area below it.
-        var yp = slope == 0 ? d / 2 : (-bb + Math.Sqrt(bb * bb + slope * area)) / slope;
         double Below(double p) => bb * p + slope * p * p / 2;
         double Moment(double a, double c) => bb * (c * c - a * a) / 2 + slope * (c * c * c - a * a * a) / 3;
+        var yp = PlasticAxis(Below, area, d, yc);
         var z33 = Moment(yp, d) - yp * (area - Below(yp)) - (Moment(0, yp) - yp * Below(yp));
         var z22 = d * (b * b + b * bb + bb * bb) / 12;
-        var (as2, as3) = TrapezoidShearAreas(d, b, bb, i33, i22);
+        var outline = TrapezoidOutline(d, b, bb);
+        var (as2, as3) = (OutlineShearArea(outline, false, i33), OutlineShearArea(outline, true, i22));
 
         var section = Fresh(sibling);
         var s = section.Items!;
         SetText(s[0], name);
         s[8].Number = TrapezoidShape;
-        SetDouble(s[12], d);
-        SetDouble(s[13], b);
-        SetDouble(s[17], bb);
+        // Fields 14, 15, 16, 18 and 19 are not the trapezoid's: 0.15, 0.2, 0.2, 0.15 and 0.02 m on every one ETABS made.
+        foreach (var (k, v) in new[] { (12, d), (13, b), (14, 0.15 / lengthM), (15, 0.2 / lengthM), (16, 0.2 / lengthM), (17, bb), (18, 0.15 / lengthM), (19, 0.02 / lengthM) }) SetDouble(s[k], v);
         s[62].Number = 0;
         s[93].Number = 1;
         foreach (var (index, value) in new (int, double)[]
@@ -81,6 +82,7 @@ public sealed partial class EdbEdits
             (47, Math.Sqrt(i33 / area)), (48, Math.Sqrt(i22 / area)), (50, i33), (51, i22), (52, 90),
         })
             SetDouble(s[index], value);
+        if (lengthM == 1) foreach (var (index, value) in MetreSize("T", depth, top, bottom) ?? []) SetDouble(s[index], value);
 
         // The outline, from the bounding box's lower left: bottom left, top left, top right, bottom right.
         var polygon = section.Field("Polygons")!.Items![0];
@@ -130,7 +132,8 @@ public sealed partial class EdbEdits
 
     /// <summary>A trapezoid's shear areas as ETABS 23.2 works them (the definitions thread, 2026-12-05): I² over the sum,
     /// over 50 equal strips across the shear direction, of the first moment of the part beyond the strip's centre, squared,
-    /// times the strip's height over its mean width.</summary>
+    /// times the strip's height over its mean width. ETABS's own As3 with the bottom wider than the top differs
+    /// (OutlineShearArea).</summary>
     public static (double As2, double As3) TrapezoidShearAreas(double depth, double top, double bottom, double i33, double i22)
     {
         const int strips = 50;
@@ -182,13 +185,13 @@ public sealed partial class EdbEdits
     /// the program on every size whose grid cuts no cell to five corners: K04 T1 and T5, K05 W1, W4 and W5 (mm) and 14 of
     /// SAP2000's 40 (m), all to 2e-14.
     /// A cell cut to five corners (a corner cut off) is split in two through one of its cut points, along the grid: across
-    /// at the cut point on its side when the cut point on its top or bottom lies within a quarter of the cell's width of
-    /// the cut-off corner, else along at that point. That matches ETABS on all six such sizes of K04 and K05 (T2, T3,
-    /// T4, W2, W3, W6) to 3e-14, but the quarter is only known to lie between 0.241 and 0.276 (W6), and SAP2000's 26
-    /// such sizes in m are not matched (up to 0.8% off), so <paramref name="cutCorners"/> says how many such cells there
-    /// were: a writer takes the value as the program's own only when it is 0.
+    /// at the cut point on its side when the shares of the cell's width and height that are cut off add up to less than 1,
+    /// else along at the cut point on its top or bottom: ETABS's own on K04, K05 and all SWEEP5 to SWEEP8's trapezoids but
+    /// the ones TrapezoidUnknown names (2026-12-22). SAP2000's 26 such sizes in m are not checked against it, so
+    /// <paramref name="cutCorners"/> says how many such cells there were. <paramref name="closest"/> is the distance between
+    /// the two closest points of the mesh over h: ETABS joins points that are too close.
     /// </summary>
-    public static double TrapezoidTorsion(double depth, double top, double bottom, out int cutCorners)
+    public static double TrapezoidTorsion(double depth, double top, double bottom, out int cutCorners, out double closest)
     {
         double d = depth, b = top, bb = bottom, w = Math.Max(b, bb), area = d * (b + bb) / 2, h = Math.Sqrt(area / 400);
         (double X, double Y)[] outline = [((w - bb) / 2, 0), ((w + bb) / 2, 0), ((w + b) / 2, d), ((w - b) / 2, d)];
@@ -256,10 +259,17 @@ public sealed partial class EdbEdits
                 var cuts = piece.Where(p => !cell.Any(c => Same(p, c))).ToList();
                 var onSide = cuts.First(p => OnSide(p) && !OnEnd(p));
                 var onEnd = cuts.First(p => OnEnd(p) && !OnSide(p));
-                var across = Math.Abs(onEnd.X - corner.X) < (xs[i + 1] - xs[i]) / 4;
+                // The shares of the cell's width and height that are cut off (98 trapezoids of ETABS's, 2026-12-22).
+                var across = Math.Abs(onEnd.X - corner.X) / (xs[i + 1] - xs[i]) + Math.Abs(onSide.Y - corner.Y) / (ys[j + 1] - ys[j]) < 1;
                 (double, double, double)[] halves = across ? [(0, 1, -onSide.Y), (0, -1, onSide.Y)] : [(1, 0, -onEnd.X), (-1, 0, onEnd.X)];
                 foreach (var half in halves) Add(Clip(piece, [half]));
             }
+
+        // The closest two points of the mesh, as a share of h (TrapezoidTorsionKnown).
+        closest = double.MaxValue;
+        for (var p = 0; p < points.Count; p++)
+            for (var q = 0; q < p; q++)
+                closest = Math.Min(closest, Math.Sqrt(Sq(points[p].X - points[q].X) + Sq(points[p].Y - points[q].Y)) / h);
 
         // The warping function: four-node elements by two by two Gauss points, triangles exactly, about the centroid.
         double cx = w / 2, cy = d * (bb + 2 * b) / (3 * (b + bb));
@@ -326,5 +336,5 @@ public sealed partial class EdbEdits
     }
 
     /// <summary>The torsion constant as the program works it out (TrapezoidTorsion), for the .s2k writer and AddTrapezoidSection.</summary>
-    public static double TrapezoidTorsion(double depth, double top, double bottom) => TrapezoidTorsion(depth, top, bottom, out _);
+    public static double TrapezoidTorsion(double depth, double top, double bottom) => TrapezoidTorsion(depth, top, bottom, out _, out _);
 }
