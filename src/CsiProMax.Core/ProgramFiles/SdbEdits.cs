@@ -1234,7 +1234,7 @@ public sealed partial class SdbEdits
     /// <summary>Adds an eigen modal case after the last case, a copy of a modal case of the model with its number of modes,
     /// as LoadCases.ModalEigen.SetCase and SetNumberModes do (sap-writer x026: MODAL2 with 20 and 1 modes): no name of
     /// a pattern beside it (Name2 empty, field 5 0), no run block, its own place.</summary>
-    public void AddModalCase(string name, string like, int maxModes, int minModes)
+    public void AddModalCase(string name, string like, int maxModes, int minModes, bool ritz = false)
     {
         Unlocked();
         var cases = List("LoadCases");
@@ -1242,7 +1242,7 @@ public sealed partial class SdbEdits
         var template = cases.FirstOrDefault(c => c.Field("Name")?.Text == like) ?? throw new InvalidDataException($"The model has no load case {like}.");
         if (!Is(template, "ANALYSISCASEARRAY", 9) || template.Field("Type")!.Number != 3) throw Refused($"a modal case like {like}, which is not a modal case");
         var control = template.Field("SolutionControl") is { Class: "SOLUTIONCONTROLARRAY", Format: 5, Items: [{ Kind: Kind.Raw } raw] } ? raw : throw NoTemplate("a modal case's solution control");
-        if (BinaryPrimitives.ReadInt32LittleEndian(control.Bytes.AsSpan(8)) != 1) throw Refused($"a modal case like {like}, which is not an eigen case");
+        if (BinaryPrimitives.ReadInt32LittleEndian(control.Bytes.AsSpan(8)) is not (1 or 2)) throw Refused($"a modal case like {like}, which is neither an eigen nor a Ritz case");
         if (minModes < 1 || maxModes < minModes) throw Refused($"{minModes} to {maxModes} modes");
         // Each design limit state that lists every case takes an entry of 0 and 0 (P17a CPM-MOD); an empty list stays empty.
         var states = LimitStateLists();
@@ -1254,6 +1254,7 @@ public sealed partial class SdbEdits
         var b = (byte[])sc.Bytes.Clone();
         BinaryPrimitives.WriteInt32LittleEndian(b.AsSpan(0), maxModes);
         BinaryPrimitives.WriteInt32LittleEndian(b.AsSpan(4), minModes);
+        BinaryPrimitives.WriteInt32LittleEndian(b.AsSpan(8), ritz ? 2 : 1); // W9's MOD-ST and RITZ-ST differ in this alone
         sc.Bytes = b;
         var bytes = CaseBytes(c);
         Array.Clear(bytes, CaseHasResults, CaseRunEnd - CaseHasResults);
@@ -2160,6 +2161,18 @@ public sealed partial class SdbEdits
                 states.Add((state, sf[2], list));
             }
         return states;
+    }
+
+    /// <summary>Puts a load case in an automatic design combination limit state (design 1 steel, 2 concrete; kind 1 strength, 2 deflection):
+    /// its entry's second number becomes 2, as for every case a limit state uses (y002; W9's LS-ST).</summary>
+    public void UseInLimitState(string name, int design, int kind)
+    {
+        Unlocked();
+        var place = List("LoadCases").FindIndex(x => x.Field("Name")?.Text == name);
+        if (place < 0) throw new InvalidDataException($"The model has no load case {name}.");
+        var list = (root.Field("ComboOptions")?.Items ?? []).Where(o => o.Items![0].Number == design).SelectMany(o => o.Field("LimitStates")?.Items ?? []).FirstOrDefault(s => s.Items![0].Number == kind)?.Field("CaseSelection")?.Items;
+        if (list is null || place >= list.Count) throw NoTemplate("a design limit state's case list with that case");
+        list[place].Items![1].Number = 2;
     }
 
     /// <summary>An RS case's entry in the first limit state is (0, 2), in the others (0, 0) (P16a, P17a: first = 2).</summary>
@@ -3686,6 +3699,16 @@ public sealed partial class SdbEdits
         }
         foreach (var r in root.Field("JointForceLoads")?.Items ?? []) Down(r.Field("Point"));
         foreach (var r in root.Field("JointGroundDisplacements")?.Items ?? []) Down(r.Field("Point"));
+        // The joint a nonlinear static case monitors is a place too (W5, W10); when it goes itself, the case monitors SAP2000's
+        // own choice for a new case, the first joint at the highest Z.
+        foreach (var c in root.Field("LoadCases")?.Items ?? [])
+            if (c.Field("Type")?.Number == 2 && CaseBlock(c, "Monitor") is { Bytes.Length: > MonitoredJoint + 4 } monitor && BitConverter.ToInt32(monitor.Bytes, MonitoredJoint) is var watched && watched >= place)
+            {
+                if (watched > place) watched--;
+                else if (points.Count > 0) watched = points.FindIndex(p => p.Field("Z")!.Double == points.Max(q => q.Field("Z")!.Double)) + 1;
+                monitor.Bytes = (byte[])monitor.Bytes.Clone();
+                BinaryPrimitives.WriteInt32LittleEndian(monitor.Bytes.AsSpan(MonitoredJoint), watched);
+            }
         foreach (var g in root.Field("Groups")?.Items ?? [])
             if (g.Items?[GroupObjects(JointObject)].Items is [var n, { Items: { } l } holder])
             {

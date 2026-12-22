@@ -144,6 +144,97 @@ public static class SafeTables
         else m.Combos.Add(new LoadCombo { Name = name, Lines = lines });
     }
 
+    /// <summary>
+    /// The group, bar size and slab and wall property rows of SAFE's own forms as the model's own definitions, for a save
+    /// into SAFE's .FDB: the rows alone gave that save nothing to write (SAFE 20.1 every-command test on Ehab's RC-PN,
+    /// CPM-SF-GRP, CPM-SF-B22 and CPM-SF-SLAB, 2026-12-22). A row taken so is the model's from then on and leaves the
+    /// form's rows, so it can't undo a later change; until the save, taking the row out still brings the model's own back.
+    /// </summary>
+    public static void IntoModel(StructuralModel m)
+    {
+        foreach (var (full, rows) in Of(m).ToList())
+        {
+            bool Take(Dictionary<string, string> row)
+            {
+                if (row.GetValueOrDefault("Name") is not { Length: > 0 } name) return false;
+                string? Field(string f) => row.GetValueOrDefault(f);
+                switch (Bare(full))
+                {
+                    case "Group Definitions": return DefineGroup(m, name, Field);
+                    case "Slab Property Definitions": return DefineShell(m, name, false, Field);
+                    case "Wall Property Definitions - Specified": return DefineShell(m, name, true, Field);
+                    case "Reinforcing Bar Sizes":
+                        if (Value(Field("Area")) is not { } area || Value(Field("Diameter")) is not { } diameter || area <= 0 || diameter <= 0) return false;
+                        DefineTables.SetRebarSize(m, name, area, diameter);
+                        return true;
+                    default: return false;
+                }
+            }
+            rows.RemoveAll(Take);
+            if (rows.Count == 0) m.DefinitionTables!.Remove(full);
+        }
+        if (m.DefinitionTables is { Count: 0 }) m.DefinitionTables = null;
+    }
+
+    static double? Value(string? v) => double.TryParse(v, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var d) ? d : null;
+
+    /// <summary>
+    /// A row of SAFE's Group Definitions as the model's group, its colour and design flags on lines of their own as an
+    /// .FDB read gives them (EdbObjects); its members stay. The group All is SAFE's own.
+    /// </summary>
+    static bool DefineGroup(StructuralModel m, string name, Func<string, string?> field)
+    {
+        if (name.Equals("All", StringComparison.OrdinalIgnoreCase)) return false;
+        var section = m.Passthrough.Find(r => r.Heading == GroupDefs.Heading);
+        if (section is null) m.Passthrough.Add(section = new RawSection { Heading = GroupDefs.Heading, After = "AREA ASSIGNS" });
+        var quoted = E2k.E2kText.Quote(name);
+        int At(Func<List<string>, bool> which) => section.Lines.FindIndex(l => E2k.E2kText.Tokenize(l) is { Count: >= 2 } t && t[0] == "GROUP" && E2k.E2kText.Unquote(t[1]) == name && which(t));
+        var own = At(t => t.Count == 2 || t[2] == "COLOR");
+        var color = field("Color");
+        if (own < 0)
+        {
+            own = At(_ => true) is >= 0 and var first ? first : section.Lines.Count;
+            section.Lines.Insert(own, "  " + E2k.E2kText.Line(["GROUP", quoted, "COLOR", E2k.E2kText.Quote(color ?? "Red")]));
+        }
+        else if (color is not null) section.Lines[own] = "  " + E2k.E2kText.Line(["GROUP", quoted, "COLOR", E2k.E2kText.Quote(color)]);
+        foreach (var (label, word) in new[] { ("Steel Design?", "STEELDESIGN"), ("Concrete Design?", "CONCRETEDESIGN"), ("Composite Design?", "COMPOSITEDESIGN") })
+        {
+            if (field(label) is not { } value) continue;
+            var on = value.Equals("Yes", StringComparison.OrdinalIgnoreCase);
+            var at = At(t => t.Count == 3 && t[2] == word);
+            if (on && at < 0) section.Lines.Insert(own + 1, "  " + E2k.E2kText.Line(["GROUP", quoted, word]));
+            else if (!on && at >= 0) section.Lines.RemoveAt(at);
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// A row of SAFE's Slab or Wall Property Definitions as the model's section, as define_shell_type makes it. A ribbed or
+    /// waffle slab (its ribs are not in this table), a layered one, and a row whose material or thickness the model can't
+    /// tell stay the form's row alone.
+    /// </summary>
+    static bool DefineShell(StructuralModel m, string name, bool wall, Func<string, string?> field)
+    {
+        var old = m.ShellSections.Find(s => s.Name == name);
+        if (old is not null && (old.Get("PROPTYPE") ?? "").Equals("Wall", StringComparison.OrdinalIgnoreCase) != wall) return false;
+        var type = field("Property Type") ?? old?.Get("SLABTYPE") ?? "Slab";
+        var modeling = (field("Modeling Type") ?? old?.Get("MODELINGTYPE") ?? (wall ? "ShellThin" : "ShellThick")).Replace("-", "");
+        var material = field("Material") ?? old?.Material;
+        var thickness = Value(field(wall ? "Wall Thickness" : "Slab Thickness")) ?? old?.Thickness;
+        if (!wall && type is not ("Slab" or "Drop" or "Stiff" or "Mat" or "Footing") || modeling is not ("ShellThin" or "ShellThick" or "Membrane")) return false;
+        if (material is null || !m.Materials.Exists(x => x.Name == material) || thickness is not > 0) return false;
+        var oneWay = (field("One Way Load Distribution?") ?? old?.Get("ONEWAYLOADDIST") ?? "No").Equals("Yes", StringComparison.OrdinalIgnoreCase);
+        var section = PropertyDefs.SetShellType(m, name, null, wall, type, modeling, thickness.Value, material, oneWay);
+        var modifiers = new Dictionary<string, double>();
+        foreach (var key in PropertyDefs.ShellModifiers)
+        {
+            var label = key switch { "MMOD" => "Mass Modifier", "WMOD" => "Weight Modifier", _ => key[..3].ToLowerInvariant() + " Modifier" };
+            if (Value(field(label)) is { } v) modifiers[key] = v;
+        }
+        if (modifiers.Count > 0) PropertyDefs.SetModifiers(section.Lines, PropertyDefs.ShellModifiers, modifiers);
+        return true;
+    }
+
     /// <summary>The model's SAFE form tables with their rows.</summary>
     public static IEnumerable<(string Full, List<Dictionary<string, string>> Rows)> Of(StructuralModel m) =>
         (m.DefinitionTables ?? []).Where(t => Has(t.Key) && t.Value.Count > 0).Select(t => (Full(t.Key)!, t.Value));

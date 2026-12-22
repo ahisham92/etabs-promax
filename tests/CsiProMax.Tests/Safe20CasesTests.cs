@@ -35,6 +35,33 @@ static class Safe20CasesTests
             Check(!m.LoadPatterns.Exists(p => p.Name == "~LLRF"), "SAFE's automatic pattern was made by the Engine");
         });
 
+        static void Rows(CsiProMax.Model.StructuralModel m)
+        {
+            var concrete = m.Materials.First(x => x.IsConcrete).Name;
+            CsiProMax.Model.DefineTables.Set(m, "SAFE | Group Definitions", "CPM-SF-GRP", [new() { ["Color"] = "Red", ["Steel Design?"] = "No", ["Concrete Design?"] = "Yes", ["Composite Design?"] = "No" }]);
+            CsiProMax.Model.DefineTables.Set(m, "SAFE | Reinforcing Bar Sizes", "CPM-SF-B22", [new() { ["Diameter"] = "0.022", ["Area"] = "0.00038" }]);
+            CsiProMax.Model.DefineTables.Set(m, "SAFE | Slab Property Definitions", "CPM-SF-SLAB", [new() { ["Modeling Type"] = "Shell-Thin", ["Property Type"] = "Slab", ["Material"] = concrete, ["Slab Thickness"] = "0.23", ["m11 Modifier"] = "0.5", ["Mass Modifier"] = "1" }]);
+        }
+
+        yield return ("safe20 cases: SAFE's own group, bar size, slab and wall rows become the model's own for a save into the .FDB", () =>
+        {
+            var made = new CsiProMax.Model.StructuralModel { Target = CsiProMax.Model.ProgramOptions.Safe };
+            CsiProMax.Model.ModelEdit.AddConcrete(made, "C30", 30000, 26000000, 25);
+            Rows(made);
+            Check(!CsiProMax.Model.DefineTables.RebarSizes(made).Exists(b => b.Name == "CPM-SF-B22"), "a row is the form's until the save");
+            CsiProMax.Model.SafeTables.IntoModel(made);
+            Check(made.DefinitionTables is null, "the rows taken are left with the form");
+            Check(CsiProMax.Model.GroupDefs.Groups(made) is [{ Name: "CPM-SF-GRP", Color: "Red", Members.Count: 0 }] && made.Passthrough.SelectMany(p => p.Lines).Any(l => l.Trim() == "GROUP  \"CPM-SF-GRP\"  CONCRETEDESIGN" || l.Contains("CONCRETEDESIGN")), "the group row made no group");
+            Check(CsiProMax.Model.DefineTables.RebarSizes(made).Exists(b => b.Name == "CPM-SF-B22"), "the bar row made no bar size");
+            Check(made.ShellSections.Find(s => s.Name == "CPM-SF-SLAB") is { } slab && slab.Thickness == 0.23 && slab.Get("MODELINGTYPE") == "ShellThin" && slab.Number("M11MOD") == 0.5, "the slab row made no slab property");
+            CsiProMax.Model.DefineTables.Set(made, "SAFE | Group Definitions", "CPM-SF-GRP", [new() { ["Concrete Design?"] = "No" }]);
+            CsiProMax.Model.SafeTables.IntoModel(made);
+            Check(!made.Passthrough.SelectMany(p => p.Lines).Any(l => l.Contains("CONCRETEDESIGN")), "the group's flag stayed");
+            CsiProMax.Model.DefineTables.Set(made, "SAFE | Wall Property Definitions - Specified", "CPM-SF-WALL", [new() { ["Modeling Type"] = "Shell-Thin", ["Material"] = "C30", ["Wall Thickness"] = "0.3" }]);
+            CsiProMax.Model.SafeTables.IntoModel(made);
+            Check(made.ShellSections.Find(s => s.Name == "CPM-SF-WALL") is { } wall && wall.Get("PROPTYPE") == "Wall" && wall.Number("WALLTHICKNESS") == 0.3, "the wall row made no wall property");
+        });
+
         if (Environment.GetEnvironmentVariable("CPM_SAFE20_OWN") is not { Length: > 0 } folder) yield break;
         var start = Path.Combine(folder, "safe20-RC-PN-asis.FDB");
         if (!File.Exists(start)) yield break;
@@ -48,6 +75,23 @@ static class Safe20CasesTests
             EdbModel.Read(file);
             return ProgramModel.Open(file);
         }
+
+        yield return ("safe20 cases: the group, bar size and slab rows are saved into SAFE 20.1's own file and read back", () =>
+        {
+            var work = Path.Combine(Path.GetTempPath(), "cpm-safe-rows-" + Guid.NewGuid().ToString("N") + ".FDB");
+            try
+            {
+                var m = EdbModel.Read(ProgramFile.Read(File.ReadAllBytes(start)));
+                Rows(m);
+                var r = EdbSave.Save(start, m, work);
+                Check(r.Written, "not written: " + string.Join("; ", r.Refused));
+                var back = EdbModel.Read(ProgramFile.Read(File.ReadAllBytes(work)));
+                Check(CsiProMax.Model.GroupDefs.Groups(back).Exists(g => g.Name == "CPM-SF-GRP") && back.Passthrough.SelectMany(p => p.Lines).Any(l => l.Contains("CPM-SF-GRP") && l.Contains("CONCRETEDESIGN")), "the group is not in the file with its design flag");
+                Check(CsiProMax.Model.DefineTables.RebarSizes(back).Exists(b => b.Name == "CPM-SF-B22"), "the bar size is not in the file");
+                Check(back.ShellSections.Find(s => s.Name == "CPM-SF-SLAB") is { } slab && Math.Abs((slab.Thickness ?? 0) - 0.23) < 1e-9 && slab.Number("M11MOD") == 0.5, "the slab property is not in the file as set");
+            }
+            finally { File.Delete(work); }
+        });
 
         yield return ("safe20 cases: a Modal - Eigen case of 12 to 3 modes is the file's own with its two mode counts changed", () =>
         {

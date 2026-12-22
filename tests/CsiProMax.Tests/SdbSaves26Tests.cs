@@ -329,6 +329,39 @@ static partial class SdbSaves26Tests
             }
             finally { File.Delete(output); }
         });
+        // The load case, lane and vehicle settings of Ahmed's 2026-12-22 afternoon saves, each beside SAP2000's own export of the same file.
+        for (var i = 1; i <= 12; i++)
+        {
+            var save = "W" + i;
+            yield return ($"sdb saves26: {save}'s cases and moving load data read as SAP2000 exports them (CPM_SAP_SAVES26)", () => AsExported(folder, save));
+        }
+        // And every setting of theirs written by the Engine over the file each was made from.
+        foreach (var (onto, from) in new[] { ("V1", "W1"), ("V1", "W2"), ("V2", "W3"), ("P01", "W5"), ("W5", "W10"), ("W10", "W5"), ("V1", "W11"), ("W11", "V1") })
+            yield return ($"sdb saves26: {from}'s cases save into {onto} through the Engine (CPM_SAP_SAVES26)", () => Saved(folder, onto, from, "CASE - ", "LOAD CASE DEFINITIONS"));
+        yield return ("sdb saves26: a nonlinear static case keeps its monitored joint when an earlier joint goes (CPM_SAP_SAVES26)", () =>
+        {
+            var mine = ProgramModel.Open(Path.Combine(folder, "W10.sdb"));
+            var e = new SdbEdits(mine);
+            string Watched() => string.Join(";", CsiProMax.CsiTables.CsiTableText.Parse(SdbModel.S2k(mine.Section(1), mine.File.Program, mine.File.Version).Text)["CASE - STATIC 2 - NONLINEAR LOAD APPLICATION"].Select(r => r["Case"] + "=" + r["MonitorJt"]));
+            var before = Watched();
+            var frames = CsiProMax.CsiTables.CsiTableText.Parse(SdbModel.S2k(mine.Section(1), mine.File.Program, mine.File.Version).Text)["CONNECTIVITY - FRAME"];
+            var joints = mine.Section(1).Field("Points")!.Items!.Count;
+            foreach (var f in frames.Where(f => f["JointI"] != "932" && f["JointJ"] != "932" && f["JointI"] != "183" && f["JointJ"] != "183"))
+            {
+                try { e.DeleteFrame(f["Frame"]); } catch (InvalidDataException) { continue; } catch (NotSupportedException) { continue; }
+                if (mine.Section(1).Field("Points")!.Items!.Count < joints) break;
+            }
+            if (mine.Section(1).Field("Points")!.Items!.Count == joints) throw new Exception("no joint went with a frame");
+            Equal("monitored joints", before, Watched());
+        });
+        // W9's two histories have no load, which the Engine gives no case for.
+        yield return ("sdb saves26: W9's starts from a nonlinear case save into W5 through the Engine (CPM_SAP_SAVES26)", () => Saved(folder, "W5", "W9", ["NLD-ST", "LD-ST"], "CASE - ", "LOAD CASE DEFINITIONS"));
+        yield return ("sdb saves26: a direct history starts from a nonlinear static case as in W9 (CPM_SAP_SAVES26)", () => Same(folder, "W9", "W9", e =>
+        {
+            foreach (var c in new[] { "LS-ST", "NL2", "MOD-ST", "RITZ-ST", "BUC-ST", "NLD-ST", "LD-ST" }) { e.SetInitialCase(c, null); e.SetInitialCase(c, "NL1"); }
+        }, null));
+        foreach (var w in new[] { "W4", "W12" }) yield return ($"sdb saves26: {w}'s lanes and vehicles save into S02 through the Engine (CPM_SAP_SAVES26)", () => Saved(folder, "S02", w, "VEHICLES", "LANE DEF", "BRIDGE RESPONSE"));
+        yield return ("sdb saves26: W8's moving load results save into W4 through the Engine (CPM_SAP_SAVES26)", () => Saved(folder, "W4", "W8", "BRIDGE RESPONSE"));
         // What the Engine has no form for stays in the file: S08 saved unchanged keeps its stages, steady state and PSD cases,
         // and named sets and layers go into P01 through the Engine's own model.
         yield return ("sdb saves26: S08 saved from the Engine keeps its cases (CPM_SAP_SAVES26)", () => Saved(folder, "S08", null, "CASE - ", "LOAD CASE DEFINITIONS"));
@@ -353,22 +386,42 @@ static partial class SdbSaves26Tests
         Console.WriteLine($"  {save}: {loads.Count} auto seismic loads, the same bytes");
     }
 
-    static void Saved(string folder, string onto, string? from, params string[] tables)
+    /// <summary>The case, lane and vehicle rows read from a save are the ones in SAP2000's own export of it. Not read: AutoType, which is
+    /// None in every save; how a staged case saves its stages (one save, at its defaults); and a direct history's modal damping, empty.</summary>
+    static void AsExported(string folder, string save)
+    {
+        string[] left = ["AutoType", "GUID", "StageSave", "StageMinIns", "StageMinTD", "TimeDepMat"];
+        string Rows(string text) => string.Join("\n", CsiProMax.CsiTables.CsiTableText.Parse(text).Where(t => t.Key.StartsWith("CASE - ", StringComparison.Ordinal) || t.Key.StartsWith("LANE DEF", StringComparison.Ordinal)
+                || t.Key.StartsWith("VEHICLES", StringComparison.Ordinal) || t.Key == "LOAD CASE DEFINITIONS")
+            .SelectMany(t => t.Value.Select(r => t.Key + " " + string.Join(";", r.Where(x => !left.Contains(x.Key) && x.Value.Length > 0).OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => x.Key + "=" + x.Value)))).Order(StringComparer.Ordinal));
+        Equal("read", Rows(File.ReadAllText(Path.Combine(folder, save + ".$2k"))), Rows(SdbModel.S2k(ProgramFile.Read(Path.Combine(folder, save + ".sdb"))).Text));
+    }
+
+    static void Saved(string folder, string onto, string? from, params string[] tables) => Saved(folder, onto, from, [], tables);
+
+    static void Saved(string folder, string onto, string? from, string[] without, params string[] tables)
     {
         var output = Path.Combine(Path.GetTempPath(), "cpm-s26-" + Guid.NewGuid().ToString("N")[..8] + ".sdb");
         try
         {
             File.Copy(Path.Combine(folder, onto + ".sdb"), output);
             string Rows(string sdb) => string.Join("\n", CsiProMax.CsiTables.CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(sdb)).Text).Where(t => tables.Any(x => t.Key.StartsWith(x, StringComparison.Ordinal)))
-                .SelectMany(t => t.Value.Select(r => t.Key + " " + string.Join(";", r.Where(x => x.Key != "GUID").OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => x.Key + "=" + x.Value)))).Order(StringComparer.Ordinal));
+                .SelectMany(t => t.Value.Where(r => !without.Contains(r.GetValueOrDefault("Case"))).Select(r => t.Key + " " + string.Join(";", r.Where(x => x.Key != "GUID").OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => x.Key + "=" + x.Value)))).Order(StringComparer.Ordinal));
             var source = Path.Combine(folder, (from ?? onto) + ".sdb");
+            if (without.Length > 0)
+            {
+                var less = ProgramModel.Open(source);
+                foreach (var name in without) new SdbEdits(less).DeleteLoadCase(name);
+                less.Write(source = output + ".from.sdb");
+            }
             var want = Rows(source);
             if (want.Length == 0) throw new Exception("the save has none of the tables");
-            var r = SdbSave.Save(output, ProgramModelOpen.ReadItself(source)!.Model, output);
+            var m = ProgramModelOpen.ReadItself(source)!.Model;
+            var r = SdbSave.Save(output, m, output);
             if (r.Refused.Count > 0) throw new Exception("refused: " + string.Join("; ", r.Refused.Take(4)));
             Equal("saved", want, Rows(output));
         }
-        finally { File.Delete(output); }
+        finally { File.Delete(output); File.Delete(output + ".from.sdb"); }
     }
 
     static void Equal(string what, string want, string have)

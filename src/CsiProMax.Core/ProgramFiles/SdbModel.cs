@@ -1456,12 +1456,16 @@ public static class SdbModel
         {
             if (model.Field("BR") is not { } br) return;
             var (cuts, level) = (br.Field("SectionCuts")!.Number, br.Field("RefinementLevel")!.Number);
-            if (cuts == 0 && level == 0) return;
+            var (group, frames, reduce) = (br.Field("DisplacementGroup")?.Number ?? 1, br.Field("FrameCorrespondence")?.Number ?? 0, br.Field("Reduce")!.Number);
+            if (cuts == 0 && level == 0 && group == 1 && frames == 0 && reduce == 0) return;
             var row = Row("BRIDGE RESPONSE");
-            foreach (var f in SdbEdits.MovingResultGroups) Add(row, f, "ALL", "ALL in every save");
+            foreach (var f in SdbEdits.MovingResultGroups)
+                if (f == "Displs") Add(row, f, Name(List(model, "Groups"), group, "Moving Load Case Results Saved's displacement group"), "BR.DisplacementGroup -> Groups (W8)");
+                else Add(row, f, "ALL", "ALL in every save");
+            if (frames != 0) Add(row, "Correspond", "Yes", "BR.FrameCorrespondence (W8)");
             Add(row, "SectCut", Yes(cuts), "BR.SectionCuts");
             Add(row, "CalcMethod", level == 0 ? "Exact" : N(level), "BR.RefinementLevel");
-            Add(row, "NegLoadsOK", "No", "No in every save");
+            Add(row, "NegLoadsOK", Yes(reduce), "BR.Reduce (W8)");
         }
 
         /// <summary>The floor vibration excitation sets (S02's exset, 2026-12-22).</summary>
@@ -1496,7 +1500,7 @@ public static class SdbModel
                     // A general vehicle's loads as SAP2000 exports them (P2, P17b, S02).
                     var g = Row("VEHICLES 2 - GENERAL VEHICLES 1 - GENERAL");
                     Add(g, "VehName", v.Field("Name")!.Text, $"BridgeMisc.Vehicles[{i}].Name");
-                    Add(g, "StayInLane", "No", "No for every general vehicle in the saves");
+                    Add(g, "StayInLane", Yes(v.Field("StayInLane")!.Number), $"BridgeMisc.Vehicles[{i}].StayInLane (W4)");
                     var loads = List(v, "Axles");
                     for (var k = 0; k < loads.Count; k++)
                     {
@@ -1554,7 +1558,8 @@ public static class SdbModel
                     Add(row, "Offset", N(los[k].Field("Offset")!.Double), from + ".Offset");
                     var own = $"BridgeMisc.Lanes[{i}]";
                     var (span, disc) = (lane.Field("DiscSpan")!.Number, lane.Field("DiscLane")!.Number);
-                    Add(row, "LoadGroup", "Default", "Default for every lane in the saves");
+                    var group = lane.Field("LoadGroup")!.Number;
+                    Add(row, "LoadGroup", group == 0 ? "Default" : Name(List(model, "Groups"), group, $"Lane {name}'s load group"), own + ".LoadGroup -> Groups (W4)");
                     if (k > 0) continue; // the rest is on the first frame's row (L02)
                     Add(row, "DiscAlong", N(lane.Field("DiscAlong")!.Double), own + ".DiscAlong");
                     Add(row, "DiscAcross", N(lane.Field("DiscAcross")!.Double), own + ".DiscAcross");
@@ -1562,8 +1567,8 @@ public static class SdbModel
                     if (span != 0) Add(row, "DiscSpanFac", N(lane.Field("DiscSpanFac")!.Double), own + ".DiscSpanFac");
                     Add(row, "DiscLane", Yes(disc), own + ".DiscLane");
                     if (disc != 0) Add(row, "DiscLaneFac", N(lane.Field("DiscLaneFac")!.Double), own + ".DiscLaneFac");
-                    Add(row, "LeftType", "Interior", "Interior for every lane in the saves");
-                    Add(row, "RightType", "Interior", "Interior for every lane in the saves");
+                    Add(row, "LeftType", Word($"Lane {name}'s left edge", lane.Field("LeftEdge")!.Number, (0, "Interior"), (1, "Exterior")), own + ".LeftEdge (W4)");
+                    Add(row, "RightType", Word($"Lane {name}'s right edge", lane.Field("RightEdge")!.Number, (0, "Interior"), (1, "Exterior")), own + ".RightEdge (W12)");
                     Add(row, "Color", Color($"Lane {name}", lane.Field("Color")!.Number), own + ".Color");
                 }
             }
@@ -1966,7 +1971,8 @@ public static class SdbModel
                 // the place at bytes 4-7 (P17a CPM-RSM on CPM-MOD); a hyperstatic case its base case at bytes 8-11 (P17a CPM-HYP).
                 var initial = BitConverter.ToInt32(At(c, 6).Bytes, 0);
                 if (type == 4) Add(row, "ModalCase", Name(cases, BitConverter.ToInt32(At(c, 6).Bytes, 4), $"Load case {name}'s modal case"), from + ".6 bytes 4-7 -> LoadCases");
-                else Add(row, "InitialCond", initial == 0 ? "Zero" : Name(cases, initial, $"Load case {name}'s initial case"), from + ".6 bytes 0-3 -> LoadCases");
+                // A steady state or PSD case solved by modes shows its modal case in place of a start (W7).
+                else if (type is not (11 or 12) || BitConverter.ToInt32(At(c, 6).Bytes, 4) == 0) Add(row, "InitialCond", initial == 0 ? "Zero" : Name(cases, initial, $"Load case {name}'s initial case"), from + ".6 bytes 0-3 -> LoadCases");
                 if (type is 5 or 6 || type is 11 or 12 && BitConverter.ToInt32(At(c, 6).Bytes, 4) != 0) Add(row, "ModalCase", Name(cases, BitConverter.ToInt32(At(c, 6).Bytes, 4), $"Load case {name}'s modal case"), from + ".6 bytes 4-7 -> LoadCases (S06)");
                 if (type == 14) Add(row, "BaseCase", Name(cases, BitConverter.ToInt32(At(c, 6).Bytes, 8), $"Load case {name}'s base case"), from + ".6 bytes 8-11 -> LoadCases");
                 // Design type and action, and whether each is the program's or the user's, and whether the case is run:
@@ -1980,9 +1986,9 @@ public static class SdbModel
                     // Whether the design action is the program's or the user's: the whole number at byte 47 (sap-vars w004, User with Short-Term Composite).
                     Add(row, "DesActOpt", Word($"Load case {name} design action option", BitConverter.ToInt32(b, 47), (0, "Prog Det"), (1, "User")), from + ".HystereticDamping[0] bytes 47-50");
                     Add(row, "DesignAct", Word($"Load case {name} design action", BitConverter.ToInt32(b, 43), (1, "Non-Composite"), (2, "Short-Term Composite"), (3, "Long-Term Composite"), (4, "Staged"), (5, "Other")), from + ".HystereticDamping[0] bytes 43-46");
-                    // Byte 92 is proven for the static, nonlinear, modal and hyperstatic (D19011) cases only: the wave pattern's own multi-step
+                    // Byte 92 is proven for the static, nonlinear, modal and hyperstatic (D19011), response spectrum, history, buckling, steady state and PSD (W1, W3, W7) cases only: the wave pattern's own multi-step
                     // case has 1 there too while SAP2000 shows it not run (sap-vars y005), so its run flag is elsewhere.
-                    if (type is 1 or 2 or 3 or 14) Add(row, "RunCase", b[92] != 0 ? "Yes" : "No", from + ".HystereticDamping[0] byte 92");
+                    if (type is 1 or 2 or 3 or 14 or (>= 4 and <= 8) or 10 or 11 or 12 or 16) Add(row, "RunCase", b[92] != 0 ? "Yes" : "No", from + ".HystereticDamping[0] byte 92");
                 }
                 Add(row, "GUID", c.Field("Guid")!.Text, from + ".Guid");
                 if (c.Field("Notes")!.Text is { Length: > 0 } note) Add(row, "Notes", note, from + ".Notes");
@@ -2008,18 +2014,10 @@ public static class SdbModel
                 if (type == 9) MovingCase(c, name, from);
                 if (type is >= 4 and <= 8) { SpectrumOrHistory(c, from, name, type); continue; }
                 if (type == 10) { Buckling(c, from, name); continue; }
-                if (type == 16) { Stages(c, from, name); continue; }
+                if (type == 16) { Settings(c, from, name, 16); Stages(c, from, name); continue; }
                 if (type is 11 or 12) { SteadyOrPower(c, from, name, type == 11 ? "STEADY STATE" : "POWER SPECTRAL DENSITY"); continue; }
                 if (type is not (1 or 2)) continue; // a nonlinear static case lists its loads in the same table (SAP2000 26.3 export)
-                // A nonlinear static case's geometric nonlinearity: the second byte of its nonlinearity block, 1 for P-Delta
-                // (sap-kinds-am N01, ULT-NL), 0 as in every linear case, 2 for P-Delta plus large displacements, which
-                // SAP2000's export calls "Large Displ" (P15f CPM-NLG2). Other values were in no save and give no row.
-                if (type == 2 && c.Field("Nonlinearity") is { Items: [{ Kind: Kind.Raw, Bytes.Length: > 1 } nl] } && nl.Bytes[1] is 0 or 1 or 2)
-                {
-                    var p = Row("CASE - STATIC 4 - NONLINEAR PARAMETERS");
-                    Add(p, "Case", name, from + ".Name");
-                    Add(p, "GeoNonLin", nl.Bytes[1] switch { 1 => "P-Delta", 2 => "Large Displ", _ => "None" }, from + ".Nonlinearity[0] byte 1");
-                }
+                if (type == 2) Settings(c, from, name, 2);
                 var loads = List(c, "Loads");
                 for (var k = 0; k < loads.Count; k++)
                 {
@@ -2083,6 +2081,7 @@ public static class SdbModel
             var functions = List(model, "Functions");
             var loads = List(c, "Loads");
             Settings(c, from, name, (int)type);
+            Damping(c, from, name, (int)type);
             if (type == 4)
             {
                 for (var k = 0; k < loads.Count; k++)
@@ -2122,13 +2121,15 @@ public static class SdbModel
 
         // A steady state (type 11) and a power spectral density case (type 12) as SAP2000 26.3 saved CPM-SS and CPM-PSD, at its
         // defaults (S08) and with frequencies, damping and two loads (V5, 2026-12-22). Every save solved directly, so where
-        // the record keeps the solution type is not shown and it is left out of the row.
+        // the record keeps the solution type came from W7, the same two cases solved by modes (1; 2 directly).
         void SteadyOrPower(Value c, string from, string name, string kind)
         {
             var functions = List(model, "Functions");
             var steps = At(c, 24).Bytes;
             var g = Row($"CASE - {kind} 1 - GENERAL");
             Add(g, "Case", name, from + ".Name");
+            if (SdbEdits.CaseBlock(c, "NonlinearDisp") is { Bytes.Length: >= 79 } solve)
+                Add(g, "SolType", Word($"Load case {name} solution type", BitConverter.ToInt32(solve.Bytes, 75), (1, "Modal"), (2, "Direct")), from + ".NonlinearDisp bytes 75-78 (W7)");
             Add(g, "FirstFreq", N(BitConverter.ToDouble(steps, 0)), from + ".24 bytes 0-7");
             Add(g, "LastFreq", N(BitConverter.ToDouble(steps, 8)), from + ".24 bytes 8-15");
             Add(g, "NumFreqInc", BitConverter.ToInt32(steps, 16).ToString(CultureInfo.InvariantCulture), from + ".24 bytes 16-19");
@@ -2168,8 +2169,22 @@ public static class SdbModel
                 Add(g, "Case", name, from + ".Name");
                 foreach (var w in SdbEdits.CaseWords.Where(w => w.Types.Contains(type) && w.Table == table.Key)) Add(g, w.Field, w.Value, from + " (every save)");
                 foreach (var f in table)
-                    if (SdbEdits.CaseValue(c, f) is { } value) Add(g, f.Field, value, $"{from}.{f.Block} byte {f.At}");
+                    if (SdbEdits.CaseValue(c, f) is { } value) Add(g, f.Field, f.Field == "MonitorJt" ? int.Parse(value, CultureInfo.InvariantCulture) is > 0 and var j && j <= points.Count ? points[j - 1].Field("Name")!.Text : "" : value, $"{from}.{f.Block} byte {f.At}");
             }
+        }
+
+        /// <summary>A history's or response spectrum's damping other than constant, and its overrides by mode, in SAP2000's own
+        /// tables (W2, W3 of 2026-12-22).</summary>
+        void Damping(Value c, string from, string name, int type)
+        {
+            if (SdbEdits.CaseDamping.Of(c) is not { } d) return;
+            foreach (var (table, rows) in d.Rows(type))
+                foreach (var fields in rows)
+                {
+                    var r = Row(table);
+                    Add(r, "Case", name, from + ".Name");
+                    foreach (var (field, value) in fields) Add(r, field, value, from + " damping (W2, W3)");
+                }
         }
 
         // A staged construction case (type 16) as S08 and V5 saved CPM-STG: stages that add the group ALL (1), take a frame away (2)

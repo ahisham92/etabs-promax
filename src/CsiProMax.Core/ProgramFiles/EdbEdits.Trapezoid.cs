@@ -203,10 +203,10 @@ public sealed partial class EdbEdits
             double a = -(q.Y - p.Y), c = q.X - p.X;
             sides[k] = (a, c, -(a * p.X + c * p.Y));
         }
-        double[] Cut(double[] breaks) => breaks.Zip(breaks.Skip(1)).SelectMany((p, i) =>
-            Lines(p.First, p.Second, Math.Max(1, (int)Math.Ceiling((p.Second - p.First) / h - 1e-9))).Skip(i == 0 ? 0 : 1)).ToArray();
+        double[] Cut(double[] breaks) => MeshLines(breaks, h);
         var xs = Cut(new[] { 0, (w - bb) / 2, (w - b) / 2, (w + b) / 2, (w + bb) / 2, w }.Distinct().OrderBy(v => v).ToArray());
         var ys = Cut([0, d]);
+        var triangles = OutlineTriangles(TrapezoidOutline(d, b, bb));
         var tolerance = 1e-9 * h;
         var nodes = new Dictionary<(long, long), int>();
         var points = new List<(double X, double Y)>();
@@ -250,6 +250,8 @@ public sealed partial class EdbEdits
                 List<(double X, double Y)> cell = [(xs[i], ys[j]), (xs[i + 1], ys[j]), (xs[i + 1], ys[j + 1]), (xs[i], ys[j + 1])];
                 var piece = Clip(cell, sides);
                 if (piece.Count == 0 || Area(piece) <= 1e-12 * h * h) continue;
+                // A whole cell whose centre the rounding puts in neither triangle is left out, as in MeshTorsion.
+                if (piece.Count == 4 && Math.Abs(Area(piece) - Area(cell)) < 1e-9 * h * h && !InTriangles(triangles, xs[i], xs[i + 1], ys[j], ys[j + 1])) continue;
                 if (piece.Count != 5) { Add(piece); continue; }
                 cutCorners++;
                 bool Same((double X, double Y) p, (double X, double Y) q) => Math.Abs(p.X - q.X) <= tolerance && Math.Abs(p.Y - q.Y) <= tolerance;
