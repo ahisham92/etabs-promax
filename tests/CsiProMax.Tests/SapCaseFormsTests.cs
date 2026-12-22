@@ -55,6 +55,43 @@ static class SapCaseFormsTests
                 "Paths, Vehicles and Vehicle Classes must first be defined in order for you to define a Moving Load Load Case.  Currently there are no Paths defined.", "Do you want to define Paths now?",
                 "hmExtras(\"lanes\")", "hmExtras(\"mcases\", {name: null, after})", "define_load_case", "define_hyperstatic_case");
         });
+        yield return ("sap forms: every wind code of SAP2000 26.3's list has its own form, and each box fills a field its table has (2026-12-22)", () =>
+        {
+            var v = Viewer();
+            var codes = System.Text.RegularExpressions.Regex.Matches(Body(v, "const sapWindCodes")[..v[v.IndexOf("const sapWindCodes", StringComparison.Ordinal)..].IndexOf("]];", StringComparison.Ordinal)], "\\[\"[^\"]*\", \"([^\"]+)\"\\]").Select(m => m.Groups[1].Value).Where(c => c != "User").ToList();
+            if (codes.Count != 30) throw new Exception("30 wind codes, not " + codes.Count);
+            var at = v.IndexOf("const sapWindABCD", StringComparison.Ordinal);
+            var forms = v[at..v.IndexOf("async function sapDiaphragms(", StringComparison.Ordinal)];
+            // The ones made in a loop or from another's form are named by their year or their title.
+            var missing = codes.Where(c => !forms.Contains("\"" + c + "\"", StringComparison.Ordinal) && !(c is "NBCC 2015" or "NBCC 2020" && forms.Contains("[\"2015\", \"2020\"]", StringComparison.Ordinal))).ToList();
+            if (missing.Count > 0) throw new Exception("no wind form: " + string.Join(", ", missing));
+            var fields = codes.SelectMany(c => CsiProMax.Model.SapLoadTables.Fields["Auto Wind - " + c]).ToHashSet(StringComparer.Ordinal);
+            var used = System.Text.RegularExpressions.Regex.Matches(forms, "sw[NS]\\(\"([A-Za-z0-9]+)\"").Select(m => m.Groups[1].Value).Distinct().ToList();
+            var strange = used.Where(f => !fields.Contains(f)).ToList();
+            if (used.Count < 60 || strange.Count > 0) throw new Exception($"{used.Count} fields; not in SAP2000's wind tables: {string.Join(", ", strange)}");
+            Has(v[at..], "wind forms", "Wind Exposure Width Data", "Calculate from Diaphragm Extents", "User Defined", "Trib Width", "Trib Depth", "Trib Height", "Override Diaphragm Eccentricities", "-Overrides (Length)", "X-Dir<br>(Eccen Y)", "Y-Dir<br>(Eccen X)");
+        });
+        yield return ("etabs forms: the cracking options, the table window's Export and Display lists and the composite wall sketch are ETABS 23.2's (2026-12-22)", () =>
+        {
+            var v = Viewer();
+            Has(v, "cracking options", "(program === \"safe\" || program === \"etabs\") && /Cracking/i.test(t)");
+            Has(v, "table window", "\"In Word as RTF File\"", "\"In Text Editor\"", "\"In Text Editor w/ No Splits\"", "\"In Default Browser as HTML\"", "[\"Exit\", () => d.close()]");
+            if (v.Contains("\"To Text File\"", StringComparison.Ordinal)) throw new Exception("Export has To Excel only");
+            Has(v, "composite wall", "(wallForm ? wpic : pic)(wall)");
+        });
+        yield return ("sap forms: the five foundation types have SAP2000 26.3's forms, and their values are kept (2026-12-22)", () =>
+        {
+            var v = Viewer();
+            Has(Body(v, "const sapFoundRows"), "foundation rows", "Pile Cap", "Overhang, Ox", "Number of Piles - Nx", "Pile Vertical Length, H", "Batter Angle Along X - Ax", "Pile End Spring", "Pier Pile", "Shaft is Hollow", "Wall Thickness, T", "Base Diameter, Db", "Base Length, Hb", "Set at column points");
+            Has(v, "foundation sub-forms", "Pile End Restraint", "Translation Along Z (Vertical)", "Partial Fixity", "Quick Start Parameters", "Average Ks", "Ks Depth Ratio");
+            foreach (var type in CsiProMax.Model.SapFoundations.PropertyTypes)
+            {
+                var strange = CsiProMax.Model.SapFoundations.Default(type).Keys.Except(CsiProMax.Model.SapFoundations.PropertyFields).ToList();
+                if (strange.Count > 0) throw new Exception(type + ": " + string.Join(", ", strange));
+                var why = CsiProMax.ProgramFiles.SdbEdits.FoundationRefusal(CsiProMax.Model.SapFoundations.Default(type));
+                if ((why is null) == type.StartsWith("Pile", StringComparison.Ordinal)) throw new Exception(type + ": the .SDB save writes the footings and refuses the pile types by name; it said " + (why ?? "nothing"));
+            }
+        });
         yield return ("sap forms: Load Case Data's sub-forms are SAP2000 26.3's own, as pictured 2026-12-22, and every value is kept", () =>
         {
             var v = Viewer();

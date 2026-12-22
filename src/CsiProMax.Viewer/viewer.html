@@ -5055,8 +5055,22 @@ function etrTableViewer(list, opt) {
   const save = (body, name, type) => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([body], {type})); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); };
   const csv = n => { const t = all[n], f = etrFormatOf(t), cols = f.order.filter(i => f.visible[i] && !etoGuidHidden(t.fields[i])); return [cols.map(i => t.fields[i]), ...etrRowsOf(t, opt).map(r => cols.map(i => r[i] ?? ""))].map(r => r.map(v => /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : v).join(",")).join("\r\n"); };
   const model = ((P.manifest || {}).model || "model").replace(/[\\/:*?"<>|]/g, "-"), fileOf = n => n.replace(/[\\/:*?"<>|]/g, "-");
-  const exportTo = names => [["To Excel", () => names.forEach(n => save(csv(n), `${model} - ${fileOf(n)}.csv`, "text/csv"))], ["To Text File", () => save(text(names), `${model} - ${names.length > 1 ? "Tables" : fileOf(names[0])}.txt`, "text/plain")]]; // UNVERIFIED: the submenu items (picture asked for)
-  const display = names => [["As Text", () => { const w = window.open(""); if (w) { w.document.write(`<pre>${esc(text(names))}</pre>`); w.document.close(); } }]]; // UNVERIFIED
+  // The File menu's lists as the programs have them (pictured 2026-12-22, B8): Export > To Excel; Display > In Word as RTF
+  // File, In Text Editor, In Text Editor w/ No Splits, In Default Browser as HTML. The text editor's own is split into
+  // blocks of columns no wider than 130 letters; "w/ No Splits" keeps each table in one block.
+  const exportTo = names => [["To Excel", () => names.forEach(n => save(csv(n), `${model} - ${fileOf(n)}.csv`, "text/csv"))]];
+  const grid = n => { const t = all[n], f = etrFormatOf(t), cols = f.order.filter(i => f.visible[i] && !etoGuidHidden(t.fields[i])); return [cols.map(i => String(t.fields[i])), ...etrRowsOf(t, opt).map(r => cols.map(i => String(r[i] ?? "")))]; };
+  const plain = (names, most) => names.map(n => {
+    const g = grid(n), w = g[0].map((_, c) => g.reduce((m, r) => Math.max(m, r[c].length), 0) + 2), blocks = [];
+    g[0].forEach((_, c) => { const b = blocks[blocks.length - 1]; if (b && b.reduce((x, i) => x + w[i], 0) + w[c] <= most) b.push(c); else blocks.push([c]); });
+    return `TABLE:  "${n}"\n\n` + blocks.map((b, i) => (i ? `TABLE:  "${n}", part ${i + 1} of ${blocks.length}\n\n` : "") + g.map(r => b.map(c => r[c].padEnd(w[c])).join("").trimEnd()).join("\n")).join("\n\n");
+  }).join("\n\n\n");
+  const rtf = names => { const x = v => v.replace(/[\\{}]/g, "\\$&").replace(/[^\x00-\x7f]/g, c => `\\u${c.charCodeAt(0) > 32767 ? c.charCodeAt(0) - 65536 : c.charCodeAt(0)}?`);
+    return `{\\rtf1\\ansi\\deff0{\\fonttbl{\\f0 Arial;}}\\landscape\\paperw15840\\paperh12240\\margl720\\margr720\\fs16\n` + names.map(n => { const g = grid(n), w = Math.max(600, Math.floor(14400 / Math.max(1, g[0].length))), edge = g[0].map((_, i) => `\\clbrdrt\\brdrs\\clbrdrl\\brdrs\\clbrdrb\\brdrs\\clbrdrr\\brdrs\\cellx${w * (i + 1)}`).join("");
+      return `\\pard\\b Table: ${x(n)}\\b0\\par\n` + g.map((r, i) => `\\trowd${i ? "" : "\\trhdr"}${edge}\\pard\\intbl ${r.map(v => (i ? "" : "\\b ") + x(v) + (i ? "" : "\\b0") + "\\cell ").join("")}\\row`).join("\n") + "\\pard\\par\n"; }).join("") + "}"; };
+  const page = names => `<!DOCTYPE html><meta charset="utf-8"><title>${esc(model)}</title><style>body{font:12px Arial}table{border-collapse:collapse;margin:4px 0 18px}th,td{border:1px solid #888;padding:2px 6px}</style>` + names.map(n => { const g = grid(n); return `<b>Table: ${esc(n)}</b><table><tr>${g[0].map(v => `<th>${esc(v)}</th>`).join("")}</tr>${g.slice(1).map(r => `<tr>${r.map(v => `<td>${esc(v)}</td>`).join("")}</tr>`).join("")}</table>`; }).join("");
+  const show2 = html => { const w = window.open(""); if (w) { w.document.write(html); w.document.close(); } };
+  const display = names => { const name = `${model} - ${names.length > 1 ? "Tables" : fileOf(names[0])}`; return [["In Word as RTF File", () => save(rtf(names), name + ".rtf", "application/rtf")], ["In Text Editor", () => show2(`<title>${esc(name)}</title><pre>${esc(plain(names, 130))}</pre>`)], ["In Text Editor w/ No Splits", () => show2(`<title>${esc(name)}</title><pre>${esc(plain(names, Infinity))}</pre>`)], ["In Default Browser as HTML", () => show2(page(names))]]; };
   const fmtFile = (names) => save(JSON.stringify({program: "ETABS", formats: Object.fromEntries(names.map(n => [n, etrFormatOf(all[n])]))}, null, 1), `${model} table formats.json`, "application/json");
   const loadFmt = names => { const inp = document.createElement("input"); inp.type = "file"; inp.onchange = () => inp.files[0] && inp.files[0].text().then(s => { try { const j = JSON.parse(s).formats || {}; names.forEach(n => { if (j[n]) etrFmt[n] = j[n]; }); show(); } catch (e) { } }); inp.click(); };
   const menus = {
@@ -5065,7 +5079,7 @@ function etrTableViewer(list, opt) {
       ["Save Current Table Format to Table Formats File", () => fmtFile([cur])], ["Save All Table Formats to Table Formats File", () => fmtFile(list)], 0,
       ["Apply Format from File to Current Table", () => loadFmt([cur])], ["Apply Formats from File to All Tables", () => loadFmt(list)], 0,
       ["Apply Default Format to Current Table", () => { delete etrFmt[cur]; show(); }], ["Apply Default Format to All Tables", () => { list.forEach(n => delete etrFmt[n]); show(); }], 0,
-      ["Add Tables", add], ["Remove Current Table", () => { list = list.filter(n => n !== cur); if (!list.length) return d.close(); cur = list[0]; q(d, "#tvPick").innerHTML = opts(list, cur); show(); }]],
+      ["Add Tables", add], ["Remove Current Table", () => { list = list.filter(n => n !== cur); if (!list.length) return d.close(); cur = list[0]; q(d, "#tvPick").innerHTML = opts(list, cur); show(); }], 0, ["Exit", () => d.close()]],
     edit: () => [["Auto Width for All Columns", () => q(d, "#tvG table").classList.add("auto"), true, null, "Ctrl+W"], ["Reset Default Column Widths", () => q(d, "#tvG table").classList.remove("auto")], 0,
       ["Maximize Form Size (Toggle)", () => { wide = !wide; Object.assign(d.style, wide ? {left: "4px", top: "4px", width: (innerWidth - 8) + "px", height: (innerHeight - 8) + "px"} : {width: "900px", height: ""}); paint(); }, true, null, "Ctrl+M"]],
     ffs: () => [["Format Table...", () => etrTableFormat(all[cur], "Format", show)], ["Filter Table...", () => etrTableFormat(all[cur], "Filter", show)], ["Sort Table...", () => etrTableFormat(all[cur], "Sort", show)]],
@@ -8063,25 +8077,29 @@ function etnOptionForm(f, was) {
     return true;
   }
   // SAFE 20.1's Reinforcement Options For Cracking Analysis (Ehab's picture 2026-12-15, Analyze/Reinforcement Options For
-  // Cracking Analysis): Reinforcement Source (User Specified Rebar/Designed Slab Rebar, or Quick Tension Rebar
+  // Cracking Analysis), and ETABS 23.2's, the same form (Ahmed's PC 2026-12-22, B7): Reinforcement Source (User Specified Rebar/Designed Slab Rebar, or Quick Tension Rebar
   // Specification with top and bottom bar size and spacing, greyed until picked) and the smallest reinforcing ratios.
-  if (program === "safe" && /Cracking/i.test(t)) {
+  if ((program === "safe" || program === "etabs") && /Cracking/i.test(t)) {
     const quick = /^quick/i.test(was.ReinfSource || ""), bars = ((hm.defs || {}).rebar_sizes || []).map(b => b.name || b);
-    const bar = (id, v) => `<select id="${id}" style="width:130px">${opts(bars.includes(v) || !v ? bars : [v, ...bars], v || bars[0] || "")}</select>`;
+    if (program === "etabs" && !bars.length) bars.push("16");
+    // ETABS shows the spacing in its section length unit, 16 at 300 mm to start with (B7); SAFE in the model's unit.
+    const D = program === "etabs" ? etDU("secLen") : null, sp = v => D ? (+v > 0 ? D.show(v) : D.show(etInM(300 / 25.4, D, hmU()))) : v || "", first = D && bars.includes("16") ? "16" : bars[0];
+    const bar = (id, v) => `<select id="${id}" style="width:130px">${opts(bars.includes(v) || !v ? bars : [v, ...bars], v || first || "")}</select>`;
     const d = dialog("Reinforcement Options For Cracking Analysis", `<fieldset><legend>Reinforcement Source</legend>
         <label style="display:block;margin:4px"><input type="radio" name="crS" value="User and Designed" ${quick ? "" : "checked"}> User Specified Rebar/Designed Slab Rebar</label>
-        <div style="display:grid;grid-template-columns:190px 140px 110px;gap:5px 8px;align-items:center"><label style="margin:4px"><input type="radio" name="crS" value="Quick" ${quick ? "checked" : ""}> Quick Tension Rebar Specification</label><span style="text-align:center">Bar Size</span><span style="text-align:center">Spacing (${esc(L)})</span>
-          <span class="crQ" style="padding-left:28px">Top Reinforcing</span>${bar("crTB", was.TopBarSize)}<input id="crTS" type="number" step="any" value="${esc(was.TopSpacing || "")}" style="width:100px">
-          <span class="crQ" style="padding-left:28px">Bottom Reinforcing</span>${bar("crBB", was.BotBarSize)}<input id="crBS" type="number" step="any" value="${esc(was.BotSpacing || "")}" style="width:100px"></div></fieldset>
+        <div style="display:grid;grid-template-columns:190px 140px 110px;gap:5px 8px;align-items:center"><label style="margin:4px"><input type="radio" name="crS" value="Quick" ${quick ? "checked" : ""}> Quick Tension Rebar Specification</label><span style="text-align:center">Bar Size</span><span style="text-align:center">Spacing (${esc(D ? D.label : L)})</span>
+          <span class="crQ" style="padding-left:28px">Top Reinforcing</span>${bar("crTB", was.TopBarSize)}<input id="crTS" type="number" step="any" value="${esc(sp(was.TopSpacing))}" style="width:100px">
+          <span class="crQ" style="padding-left:28px">Bottom Reinforcing</span>${bar("crBB", was.BotBarSize)}<input id="crBS" type="number" step="any" value="${esc(sp(was.BotSpacing))}" style="width:100px"></div></fieldset>
       <fieldset><legend>Minimum Reinforcing Ratios Used for Cracking Analysis</legend><div style="display:grid;grid-template-columns:1fr 120px;gap:5px 8px;align-items:center;padding:2px 6px">
         <span>Tension Reinforcing</span><input id="crT" type="number" step="any" value="${esc(was.MinTenRat || "0.0018")}"><span>Compression Reinforcing</span><input id="crC" type="number" step="any" value="${esc(was.MinCompRat || "0")}"></div></fieldset>`,
       [["OK", d => {
         const qk = q(d, "[name=crS]:checked").value === "Quick", v = {ReinfSource: qk ? "Quick" : "User and Designed", MinTenRat: q(d, "#crT").value, MinCompRat: q(d, "#crC").value};
         if (!(+v.MinTenRat >= 0 && +v.MinCompRat >= 0)) { formError(d, "The ratios must be 0 or more."); return false; }
-        if (qk) { Object.assign(v, {TopBarSize: q(d, "#crTB").value, TopSpacing: q(d, "#crTS").value, BotBarSize: q(d, "#crBB").value, BotSpacing: q(d, "#crBS").value}); if (!(+v.TopSpacing > 0 && +v.BotSpacing > 0)) { formError(d, "Give a spacing above 0 for the top and bottom bars."); return false; } }
+        if (qk) { Object.assign(v, {TopBarSize: q(d, "#crTB").value, TopSpacing: q(d, "#crTS").value, BotBarSize: q(d, "#crBB").value, BotSpacing: q(d, "#crBS").value}); if (!(+v.TopSpacing > 0 && +v.BotSpacing > 0)) { formError(d, "Give a spacing above 0 for the top and bottom bars."); return false; } if (D) { v.TopSpacing = String(D.back(v.TopSpacing)); v.BotSpacing = String(D.back(v.BotSpacing)); } }
         return send(d, v, "Reinforcement Options For Cracking Analysis");
       }], ["Cancel"]], {width: 540});
-    const sync = () => { const on = q(d, "[name=crS]:checked").value === "Quick"; ["#crTB", "#crTS", "#crBB", "#crBS"].forEach(x => q(d, x).disabled = !on); d.querySelectorAll(".crQ").forEach(x => x.style.opacity = on ? "" : ".55"); };
+    // The quick boxes are greyed and blank until picked.
+    const sync = () => { const on = q(d, "[name=crS]:checked").value === "Quick"; ["#crTB", "#crTS", "#crBB", "#crBS"].forEach(x => { const b = q(d, x); if (b.disabled !== !on || !b.dataset.had) { if (on) { if (b.dataset.had && !b.value) b.value = b.dataset.had; } else { b.dataset.had = b.value || " "; b.value = ""; } } b.disabled = !on; }); d.querySelectorAll(".crQ").forEach(x => x.style.opacity = on ? "" : ".55"); };
     d.querySelectorAll("[name=crS]").forEach(r => r.onchange = sync); sync();
     return true;
   }
@@ -9412,8 +9430,9 @@ async function sapFoundListForm() {
   ], n => { const r = rows.find(x => x.Name === n); if (r) sapFoundForm(r, r.Type, row => save(row, r.Name)); });
   // Foundations as SAP2000 lists them (pictured Define/foundations/define-foundation-properties-CPM-FOOT.jpg, P7
   // 2026-12-14): a grid with Name and Type columns, Type "Isolated" for an Isolated Footing. The list box behind it keeps
-  // the picked name for the Click to: buttons. (A Combined Footing's Type word is not pictured: it keeps its type's name.)
-  const list = q(d, "#hmList"), typeWord = t => t === "Isolated Footing" ? "Isolated" : t;
+  // the picked name for the Click to: buttons. A Pile Shaft reads "Isolated" there too (2026-12-22, C5).
+  // (A Combined Footing's Type word is not pictured: it keeps its type's name.)
+  const list = q(d, "#hmList"), typeWord = t => t === "Combined Footing" ? t : "Isolated";
   list.style.display = "none";
   const grid = document.createElement("div");
   grid.style.cssText = "border:1px solid #888;background:#fff;height:180px;overflow:auto;min-width:220px";
@@ -9429,7 +9448,7 @@ async function sapFoundListForm() {
 // Advanced Foundation Properties (pictured Define/foundations/advanced-foundation-types.jpg, P7 2026-12-14): one white
 // panel with the "Shallow Footings" (Isolated Footing, Combined Footing) and "Deep Footings" (Pile Group, Pile Pier, Pile
 // Shaft) headings, each type a picture with its name under it, Isolated Footing picked first. Every type is open as in
-// SAP2000; the pile types have no pictured property form, so OK on one says so by name and makes nothing.
+// SAP2000 and has its own property form (pictured 2026-12-22, C5).
 const sapFoundPic = {
   "Isolated Footing": '<rect x="10" y="16" width="36" height="24" fill="#2f6fa8"/><rect x="16" y="22" width="24" height="6" fill="#0b3a66"/><rect x="25" y="8" width="6" height="8" fill="#9fb8cc"/>',
   "Combined Footing": '<rect x="10" y="16" width="36" height="24" fill="#5b6e80"/><rect x="14" y="22" width="28" height="5" fill="#0b3a66"/><rect x="17" y="10" width="5" height="6" fill="#d8dee4"/><rect x="34" y="10" width="5" height="6" fill="#d8dee4"/>',
@@ -9445,7 +9464,6 @@ function sapFoundTypeForm(then) {
     [["OK", d => {
       const t = (d.querySelector("[data-t].on") || {}).dataset?.t;
       if (!t) { formError(d, "Click a footing type."); return false; }
-      if (/^Pile/.test(t)) { formError(d, `${t}: SAP2000's ${t} property form is not in the Engine yet (it has not been pictured on the reference PC). Define it in SAP2000 itself for now.`); return false; }
       then(t);
     }], ["Cancel"]], {width: 520});
   const pick = b => d.querySelectorAll("[data-t]").forEach(x => { const on = x === b; x.classList.toggle("on", on); x.querySelector("span").style.cssText = on ? "font-size:11px;background:#3399ff;color:#fff" : "font-size:11px"; x.querySelector("svg").style.background = on ? "#9cc9f2" : ""; });
@@ -9453,79 +9471,143 @@ function sapFoundTypeForm(then) {
   pick(q(d, "[data-t='Isolated Footing']"));
   return d;
 }
+// Each type's rows as its form shows them (Isolated: P7 2026-12-14; the others: 2026-12-22, C5), with SAP2000's defaults in m
+// and kN: a heading, or [field, label, default, kind]: l a length, n a whole number, a an angle, m a material, b True or
+// False, x worked out (greyed), e the end spring, s the soil layers. A pile's stiffness-free defaults, its five soil
+// layers (Ks 18000 to 36000 kN/m3) and the end restraint (Rotation About Y and Z free) are the pictures' own.
+const sapSoil5 = t => [18000, 22500, 27000, 31500, 36000].map(k => `${t},${k},0.1`).join(";"), sapEndFixed = "Fixed;Fixed;Fixed;Fixed;Free;Free";
+const sapFoundSoil = d => ["Soil Properties", ["SoilCover", "Soil Cover, Sc", 1, "l"], ["Layers", "Layer Properties", d, "s"]];
+const sapFoundRows = {
+  "Isolated Footing": {says: "Name of isolated footing.", rows: ["General", ["Name", "Name", "Isolated Footing"], "Footing", ["Material", "Footing Material", "", "m"], ["Lx", "Total Length, Lx", 4, "l"], ["Ly", "Total Width, Ly", 4, "l"], ["T", "Thickness, T", 1, "l"], ["MeshSize", "Max Mesh Size", 1, "l"], ...sapFoundSoil("2,18000,0.1;2,36000,0.1")]},
+  "Combined Footing": {says: "Name of combined footing.", rows: ["General", ["Name", "Name", "Combined Footing"], "Footing", ["Material", "Footing Material", "", "m"], ["Ly", "Total Width, Ly", 4.5, "l"], ["L1", "Left Cantilever, L1", 2.5, "l"], ["L2", "Right Cantilever, L2", 2.5, "l"], ["T", "Thickness, T", 1, "l"], ["MeshSize", "Max Mesh Size", 1, "l"],
+    ["_S", "Spacing, S", () => "Set at column points", "x"], ...sapFoundSoil("2,18000,0.1;2,36000,0.1")]},
+  "Pile Group": {says: "Name of pile group foundation.", rows: ["General", ["Name", "Name", "Pile Group"], "Pile Cap", ["Material", "Footing Material", "", "m"], ["_Lx", "Total Length, Lx", v => (v("Nx") - 1) * v("Sx") + 2 * v("Ox"), "x"], ["_Ly", "Total Width, Ly", v => (v("Ny") - 1) * v("Sy") + 2 * v("Oy"), "x"],
+    ["T", "Thickness, T", 1, "l"], ["Ox", "Overhang, Ox", 0.5, "l"], ["Oy", "Overhang, Oy", 0.5, "l"], ["MeshSize", "Max Mesh Size", 1, "l"],
+    "Pile Group", ["PileMaterial", "Pile Material", "", "m"], ["Nx", "Number of Piles - Nx", 3, "n"], ["Ny", "Number of Piles - Ny", 3, "n"], ["D", "Pile Diameter, D", 0.5, "l"], ["H", "Pile Vertical Length, H", 15, "l"], ["Sx", "Pile Spacing - Sx", 1.5, "l"], ["Sy", "Pile Spacing - Sy", 1.5, "l"],
+    ["Ax", "Batter Angle Along X - Ax", 0, "a"], ["Ay", "Batter Angle Along Y - Ay", 0, "a"], ["EndSpring", "Pile End Spring", sapEndFixed, "e"], ...sapFoundSoil(sapSoil5(3.4))]},
+  "Pile Pier": {says: "", rows: ["General", ["Name", "Name", "Pile Pier"], "Pier Pile", ["Material", "Material", "", "m"], ["D", "Diameter, D", 1, "l"], ["H", "Length, H", 12.5, "l"], ["EndSpring", "End Spring", sapEndFixed, "e"], ...sapFoundSoil(sapSoil5(2.9))]},
+  "Pile Shaft": {says: "Name of shaft foundation.", rows: ["General", ["Name", "Name", "Pile Shaft"], "Shaft", ["Material", "Material", "", "m"], ["D", "Diameter, D", 3, "l"], ["Hollow", "Shaft is Hollow", "True", "b"], ["WallT", "Wall Thickness, T", 0.6, "l"], ["H", "Length, H", 12.5, "l"], ["Db", "Base Diameter, Db", 5, "l"], ["Hb", "Base Length, Hb", 1.5, "l"], ["EndSpring", "End Spring", sapEndFixed, "e"], ...sapFoundSoil(sapSoil5(2.9))]}};
+// The line under the grid, for the rows a picture shows it of.
+const sapFoundSays = {Layers: "Values of lateral modulus of subgrade reaction in soil layers.", EndSpring: "Values of springs at the pile end to represent lateral and vertical subgrade modulus of soil.", Hollow: "Select True if shaft is hollow, False if solid."};
+// The Parametric Definitions picture of each type: its plan over its section in the ground, with its sizes' names.
+function sapFoundDrawing(type) {
+  const dim = (x1, y1, x2, y2, t, tx, ty) => `<path d="M${x1} ${y1}L${x2} ${y2}" stroke="#333" stroke-width=".7"/>${x1 === x2 ? `<path d="M${x1 - 3} ${y1}h6M${x2 - 3} ${y2}h6" stroke="#333" stroke-width=".7"/>` : `<path d="M${x1} ${y1 - 3}v6M${x2} ${y2 - 3}v6" stroke="#333" stroke-width=".7"/>`}<text x="${tx}" y="${ty}" font-size="7">${t}</text>`;
+  const axes = (x, y, v) => `<path d="M${x} ${y}h14M${x} ${y}v-14" stroke="#14407a" stroke-width="1.2"/><text x="${x + 15}" y="${y + 3}" font-size="6">X</text><text x="${x + 2}" y="${y - 13}" font-size="6">${v}</text>`;
+  const ground = `<defs><linearGradient id="sfG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ececec"/><stop offset=".55" stop-color="#cfd2d5"/><stop offset="1" stop-color="#30404f"/></linearGradient></defs><rect x="20" y="92" width="220" height="50" fill="url(#sfG)"/>`, C = "#6b7f92", L = "#c9d5e0";
+  const rect = (x, y, w, h, f) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${f}"/>`;
+  const body = type === "Isolated Footing" ? rect(95, 20, 70, 45, C) + rect(119, 32, 22, 22, L) + dim(95, 12, 165, 12, "Lx", 126, 10) + dim(84, 20, 84, 65, "Ly", 72, 45) + axes(130, 43, "Y") + ground + rect(95, 106, 70, 17, C) + rect(119, 82, 22, 24, L) + dim(84, 92, 84, 106, "Sc", 72, 102) + dim(84, 106, 84, 123, "T", 74, 117) + axes(130, 106, "Z")
+    : type === "Combined Footing" ? rect(60, 28, 140, 45, C) + rect(83, 40, 21, 21, L) + rect(155, 40, 21, 21, L) + dim(60, 12, 200, 12, "Lx", 126, 10) + dim(60, 22, 94, 22, "L1", 72, 20) + dim(94, 22, 165, 22, "S", 128, 20) + dim(165, 22, 200, 22, "L2", 178, 20) + dim(50, 28, 50, 73, "Ly", 38, 53) + axes(94, 51, "Y") + ground + rect(60, 106, 140, 17, C) + rect(83, 84, 21, 22, L) + rect(155, 84, 21, 22, L) + dim(50, 92, 50, 106, "Sc", 38, 102) + dim(50, 106, 50, 123, "T", 40, 117) + axes(94, 106, "Z")
+    : type === "Pile Group" ? rect(98, 20, 64, 45, C) + [107, 130, 153].flatMap(x => [29, 56].map(y => `<circle cx="${x}" cy="${y}" r="4.5" fill="none" stroke="${L}"/>`)).join("") + rect(120, 33, 20, 20, L) + dim(98, 7, 162, 7, "Lx", 126, 5) + dim(130, 15, 153, 15, "Sx", 137, 13) + dim(153, 15, 162, 15, "Ox", 154, 13) + dim(88, 20, 88, 65, "Ly", 76, 45) + dim(172, 20, 172, 29, "Oy", 176, 27) + dim(172, 29, 172, 56, "Sy", 176, 45) + dim(102, 72, 112, 72, "D", 105, 80) + axes(130, 43, "Y") + ground + `<path d="M104 118l-6 22h8l6-22zM126 118h8v22h-8zM148 118l6 22h8l-6-22z" fill="${C}"/>` + rect(98, 105, 64, 13, C) + rect(120, 84, 20, 21, L) + dim(88, 92, 88, 105, "Sc", 76, 101) + dim(88, 105, 88, 118, "T", 79, 114) + dim(176, 105, 176, 140, "H", 180, 125) + `<text x="112" y="136" font-size="7" fill="#fff">A</text><text x="143" y="136" font-size="7" fill="#fff">A</text>` + axes(130, 105, "Z")
+    : type === "Pile Pier" ? `<circle cx="130" cy="42" r="11" fill="${C}"/>` + dim(104, 31, 104, 53, "D", 94, 45) + axes(130, 42, "Y") + ground + rect(120, 102, 20, 40, C) + dim(104, 92, 104, 102, "Sc", 92, 99) + dim(104, 102, 104, 142, "H", 94, 124) + axes(130, 102, "Z")
+    : `<circle cx="130" cy="42" r="9" fill="none" stroke="${C}" stroke-width="6"/>` + dim(100, 30, 100, 54, "D", 90, 45) + dim(112, 48, 112, 54, "T", 106, 47) + axes(130, 42, "Y") + ground + `<path d="M122 102h16v32l5 8h-26l5-8z" fill="${C}"/>` + dim(100, 92, 100, 102, "Sc", 88, 99) + dim(100, 102, 100, 142, "H", 90, 124) + dim(150, 134, 150, 142, "Hb", 154, 141) + `<text x="125" y="139" font-size="6" fill="#fff">Db</text>` + axes(130, 102, "Z");
+  return `<svg width="100%" viewBox="0 0 260 150">${body}</svg>`;
+}
+// Model 3D of the pile types, to scale (the footings' pane is empty in every picture).
+function sapFoundModel(type, v) {
+  if (!/^Pile/.test(type)) return "";
+  const H = v("H") + (type === "Pile Shaft" ? 0 : type === "Pile Group" ? v("T") : 0), w = type === "Pile Group" ? (v("Nx") - 1) * v("Sx") + (v("Ny") - 1) * v("Sy") + 2 * (v("Ox") + v("Oy")) : Math.max(v("D"), v("Db") || 0);
+  const k = Math.min(230 / (H + w * .3), 150 / w), P = (x, y, z) => [160 + (x - y) * .8 * k, 90 + (x + y) * .35 * k - z * k], f = p => p.map(n => n.toFixed(1)).join(" ");
+  const cyl = (x, y, r0, z0, r1, z1, top) => { const [ax, ay] = P(x, y, z0), [bx, by] = P(x, y, z1), a = r0 * k, b = r1 * k; return `<path d="M${ax - a} ${ay}L${bx - b} ${by}A${b} ${b * .4} 0 0 0 ${bx + b} ${by}L${ax + a} ${ay}Z" fill="#46525f"/>${top ? `<ellipse cx="${ax}" cy="${ay}" rx="${a}" ry="${a * .4}" fill="#222a33"/>` : ""}`; };
+  const box = (lx, ly, z0, z1) => { const a = lx / 2, b = ly / 2; return `<path d="M${f(P(-a, b, z0))}L${f(P(a, b, z0))}L${f(P(a, b, z1))}L${f(P(-a, b, z1))}Z" fill="#46525f"/><path d="M${f(P(a, b, z0))}L${f(P(a, -b, z0))}L${f(P(a, -b, z1))}L${f(P(a, b, z1))}Z" fill="#37424d"/><path d="M${f(P(-a, -b, z0))}L${f(P(a, -b, z0))}L${f(P(a, b, z0))}L${f(P(-a, b, z0))}Z" fill="#5c6b79"/>`; };
+  const L = Math.max(w * .6, H * .12), axes = z => [[P(L, 0, z), "#d22"], [P(0, -L, z), "#2c2"], [P(0, 0, z + L), "#22d"]].map(([q2, c]) => `<path d="M${f(P(0, 0, z))}L${f(q2)}" stroke="${c}"/>`).join("");
+  if (type === "Pile Pier") return cyl(0, 0, v("D") / 2, 0, v("D") / 2, -H, 1) + axes(0);
+  if (type === "Pile Shaft") { const zb = -(H - v("Hb")); return cyl(0, 0, v("D") / 2, zb, v("Db") / 2, -H) + cyl(0, 0, v("D") / 2, 0, v("D") / 2, zb, 1) + axes(0); }
+  const piles = []; for (let i = 0; i < v("Nx"); i++) for (let j = 0; j < v("Ny"); j++) { const x = (i - (v("Nx") - 1) / 2) * v("Sx"), y = (j - (v("Ny") - 1) / 2) * v("Sy"); piles.push([x + y, cyl(x, y, v("D") / 2, -v("T"), v("D") / 2, -v("T") - v("H"))]); }
+  const cx = (v("Nx") - 1) * v("Sx") + 2 * v("Ox"), cy = (v("Ny") - 1) * v("Sy") + 2 * v("Oy");
+  return piles.sort((a, b) => a[0] - b[0]).map(x => x[1]).join("") + box(cx, cy, 0, -v("T")) + box(v("T") / 2, v("T") / 2, v("T") / 2, 0) + axes(v("T") / 2);
+}
+// A foundation property's form as SAP2000 26.3 shows it: Parametric Definitions (its picture) over Parameters (a grid of
+// headings and rows, with the picked row's name and description under it), and the Model 3D pane with its toolbar.
 async function sapFoundForm(row, type, save) {
-  const strip = type === "Combined Footing", r = row || {}, defs = await hmDefs(), U = esc(hmU().l);
-  const def = strip ? {Name: "Combined Footing", Ly: 4.5, L1: 2.5, L2: 2.5, T: 1, MeshSize: 1, SoilCover: 1} : {Name: "Isolated Footing", Lx: 4, Ly: 4, T: 1, MeshSize: 1, SoilCover: 1};
-  const si = k => r[k] !== undefined && r[k] !== "" ? +r[k] : def[k];
-  let layers = (r.Layers || "2,18000,0.1;2,36000,0.1").split(";").map(l => l.split(",").map(Number));
-  const box = (id, k, label) => `<span>${label} (${U})</span><input id="${id}" type="number" step="any" value="${+sapM(si(k)).toPrecision(8)}" style="width:110px">`;
-  const mats = defs.materials.map(m => m.name);
-  const layerText = () => `<Click to Modify (${layers.length} values)>`;
-  // Isolated Footing Foundation Property as SAP2000 26.3 shows it (pictured Define/foundations/isolated-footing-defaults.jpg
-  // and isolated-footing-CPM-FOOT-values.jpg, P7 2026-12-14): Parametric Definitions (the footing's plan and section with
-  // Lx, Ly, Sc and T) over Parameters, a grid of General, Footing and Soil Properties rows with the picked row's name and
-  // description under it, and the Model 3D pane on the right with its toolbar. Only the Name row's description is
-  // pictured ("Name of isolated footing."); the others show their name alone. The Combined Footing keeps its plain form
-  // (not pictured yet).
-  const iso = !strip;
-  const fRow = (label, cell, desc) => `<div class="sfr" data-l="${esc(label)}" data-d="${esc(desc || "")}"><span>${esc(label)}</span>${cell}</div>`;
-  const cellBox = (id, k) => `<input id="${id}" type="number" step="any" value="${+sapM(si(k)).toPrecision(8)}">`;
-  const isoBody = () => `<style>.sfI .sfg{border:1px solid #888;background:#fff;height:200px;overflow:auto;font-size:12px}.sfI .sfh{background:#eef2f7;font-weight:700;padding:1px 4px}.sfI .sfr{display:grid;grid-template-columns:1fr 1fr;padding:0 4px 0 22px}
-    .sfI .sfr input,.sfI .sfr select,.sfI .sfr button{border:0;background:none;padding:0;font:inherit;text-align:left;width:100%}.sfI .sfr.on{background:#cfe3f7}.sfI .sfdesc{border:1px solid #888;background:#f4f4f4;height:42px;padding:2px 4px;margin-top:4px;font-size:12px}</style>
-    <div class="sfI" style="display:grid;grid-template-columns:290px 1fr;gap:10px">
-      <div><fieldset><legend>Parametric Definitions</legend><div style="background:#fff;border:1px solid #888"><svg width="100%" viewBox="0 0 260 150">
-        <rect x="95" y="20" width="70" height="45" fill="#6b7f92"/><rect x="117" y="32" width="18" height="18" fill="#c9d5e0"/><path d="M95 42h70M130 20v45" stroke="#fff" stroke-dasharray="3 2" stroke-width=".6"/>
-        <path d="M95 12h70M95 9v6M165 9v6M84 20v45M81 20h6M81 65h6" stroke="#333" stroke-width=".7"/><text x="127" y="10" font-size="7">Lx</text><text x="72" y="45" font-size="7">Ly</text>
-        <path d="M126 41h14M126 41v-14" stroke="#14407a" stroke-width="1.2"/><text x="141" y="44" font-size="6">x</text><text x="128" y="27" font-size="6">y</text>
-        <rect x="20" y="95" width="220" height="38" fill="#e6e6e6"/><rect x="20" y="125" width="220" height="12" fill="#30404f"/><rect x="95" y="106" width="70" height="17" fill="#6b7f92"/><rect x="118" y="84" width="16" height="22" fill="#c9d5e0"/>
-        <path d="M84 95v11M84 106v17M81 95h6M81 106h6M81 123h6" stroke="#333" stroke-width=".7"/><text x="72" y="103" font-size="7">Sc</text><text x="74" y="118" font-size="7">T</text>
-        <path d="M126 106h14M126 106v-16" stroke="#14407a" stroke-width="1.2"/><text x="141" y="110" font-size="6">x</text><text x="128" y="90" font-size="6">z</text></svg></div></fieldset>
-      <fieldset><legend>Parameters</legend><div class="sfg">
-        <div class="sfh">&#8744; General</div>${fRow("Name", `<input id="sfName" value="${esc(r.Name || def.Name)}">`, "Name of isolated footing.")}
-        <div class="sfh">&#8744; Footing</div>${fRow("Footing Material", `<select id="sfMat">${opts(mats, r.Material && mats.includes(r.Material) ? r.Material : mats.includes("4000Psi") ? "4000Psi" : mats[0])}</select>`)}
-        ${fRow(`Total Length, Lx (${hmU().l})`, cellBox("sfLx", "Lx"))}${fRow(`Total Width, Ly (${hmU().l})`, cellBox("sfLy", "Ly"))}${fRow(`Thickness, T (${hmU().l})`, cellBox("sfT", "T"))}${fRow(`Max Mesh Size (${hmU().l})`, cellBox("sfMesh", "MeshSize"))}
-        <div class="sfh">&#8744; Soil Properties</div>${fRow(`Soil Cover, Sc (${hmU().l})`, cellBox("sfSc", "SoilCover"))}${fRow("Layer Properties", `<button type="button" id="sfLay">${esc(layerText())}</button>`)}
-      </div><div class="sfdesc"><b id="sfDl">Name</b><div id="sfDd">Name of isolated footing.</div></div></fieldset></div>
+  const S = sapFoundRows[type], r = row || {}, defs = await hmDefs(), U = hmU().l, rows = S.rows.filter(x => Array.isArray(x)), mats = defs.materials.map(m => m.name), mat0 = mats.includes("4000Psi") ? "4000Psi" : (defs.materials.find(m => /conc/i.test(m.type || "")) || {name: mats[0]}).name;
+  const st = {}; for (const [k, , def, kind] of rows) if (kind !== "x") st[k] = r[k] !== undefined && r[k] !== "" ? r[k] : kind === "m" ? mat0 : def;
+  let layers = String(st.Layers).split(";").map(l => l.split(",").map(Number));
+  const num = k => parseFloat(st[k]), text = {s: () => `<Click to Modify (${layers.length} values)>`, e: () => "<Click to Modify...>"}, show = v => +sapM(v).toPrecision(8);
+  const cell = ([k, , def, kind]) => kind === "m" ? `<select data-f="${k}">${opts(mats.includes(st[k]) ? mats : [st[k], ...mats], st[k])}</select>` : kind === "b" ? `<select data-f="${k}">${opts(["True", "False"], st[k])}</select>`
+    : kind === "s" || kind === "e" ? `<button type="button" data-f="${k}">${esc(text[kind]())}</button>` : kind === "x" ? `<span data-x="${k}"></span>`
+    : kind === "l" ? `<input data-f="${k}" type="number" step="any" value="${show(+st[k])}">` : `<input data-f="${k}" ${kind ? 'type="number" step="any"' : ""} value="${esc(st[k])}">`;
+  const unit = kind => kind === "l" || kind === "x" ? ` (${U})` : kind === "a" ? " (deg)" : "";
+  const d = dialog(`${type} Foundation Property`, `<style>.sfI .sfg{border:1px solid #888;background:#fff;height:230px;overflow:auto;font-size:12px}.sfI .sfh{background:#eef2f7;font-weight:700;padding:1px 4px}.sfI .sfr{display:grid;grid-template-columns:145px 1fr;padding:0 2px 0 18px;white-space:nowrap}
+    .sfI .sfr input,.sfI .sfr select,.sfI .sfr button{border:0;background:none;padding:0;font:inherit;text-align:left;width:100%}.sfI .sfr.on{background:#cfe3f7}.sfI .sfr.x{color:#888}.sfI .sfdesc{border:1px solid #888;background:#f4f4f4;height:46px;padding:2px 4px;margin-top:4px;font-size:12px}</style>
+    <div class="sfI" style="display:grid;grid-template-columns:310px 1fr;gap:10px">
+      <div><fieldset><legend>Parametric Definitions</legend><div style="background:#fff;border:1px solid #888">${sapFoundDrawing(type)}</div></fieldset>
+      <fieldset><legend>Parameters</legend><div class="sfg">${S.rows.map(x => Array.isArray(x) ? `<div class="sfr${x[3] === "x" ? " x" : ""}" data-r="${x[0]}"><span>${esc(x[1] + unit(x[3]))}</span>${cell(x)}</div>` : `<div class="sfh">&#8744; ${esc(x)}</div>`).join("")}</div>
+      <div class="sfdesc"><b id="sfDl">Name</b><div id="sfDd">${esc(S.says)}</div></div></fieldset></div>
       <fieldset style="margin:0"><legend>Model 3D</legend><div style="display:flex;gap:2px;margin-bottom:3px">${["&#8853;", "&#8854;", "&#8981;", "&#9635;", "&#8635;", "&#9636;", "&#9638;"].map(g => `<button type="button" disabled style="width:20px;height:18px;padding:0;font-size:11px">${g}</button>`).join("")}</div>
-        <div style="background:#fff;border:1px solid #888;height:420px"></div></fieldset></div>`;
-  const d = dialog(`${strip ? "Combined" : "Isolated"} Footing Foundation Property`, iso ? isoBody() : `<fieldset><legend>Parameters</legend><div class="g2">
-      <b style="grid-column:1/3">General</b><span>Name</span><input id="sfName" value="${esc(r.Name || def.Name)}" style="width:180px">
-      <b style="grid-column:1/3">Footing</b><span>Footing Material</span><select id="sfMat">${opts(mats, r.Material && mats.includes(r.Material) ? r.Material : mats.includes("4000Psi") ? "4000Psi" : mats[0])}</select>
-      ${strip ? box("sfLy", "Ly", "Total Width, Ly") + box("sfL1", "L1", "Left Cantilever, L1") + box("sfL2", "L2", "Right Cantilever, L2") : box("sfLx", "Lx", "Total Length, Lx") + box("sfLy", "Ly", "Total Width, Ly")}
-      ${box("sfT", "T", "Thickness, T")}${box("sfMesh", "MeshSize", "Max Mesh Size")}
-      ${strip ? `<span>Spacing, S (${U})</span><input value="Set at column points" disabled style="width:180px">` : ""}
-      <b style="grid-column:1/3">Soil Properties</b>${box("sfSc", "SoilCover", "Soil Cover, Sc")}<span>Layer Properties</span><button type="button" id="sfLay">${esc(layerText())}</button></div></fieldset>`,
+        <div style="background:#fff;border:1px solid #888;height:450px"><svg id="sf3" width="100%" height="100%" viewBox="0 0 320 340"></svg></div></fieldset></div>`,
     [["OK", d => {
-      const n = id => parseFloat(q(d, id).value), m = id => n(id) / sapM(1), name = q(d, "#sfName").value.trim();
-      if (!name) { formError(d, "Give the foundation a name."); return false; }
-      const vals = strip ? {ly: m("#sfLy"), l1: m("#sfL1"), l2: m("#sfL2")} : {lx: m("#sfLx"), ly: m("#sfLy")};
-      Object.assign(vals, {t: m("#sfT"), mesh_size: m("#sfMesh"), soil_cover: m("#sfSc")});
-      if (!Object.values(vals).every(isFinite)) { formError(d, "Enter a number in each box."); return false; }
-      save(Object.assign({name, type, material: q(d, "#sfMat").value, layers}, vals)).then(j => { if (j && j.ok) d.close(); else if (j) formError(d, j.error); });
+      formError(d, "");
+      if (!String(st.Name).trim()) return formError(d, "Give the foundation a name."), false;
+      const vals = {}, key = {MeshSize: "mesh_size", SoilCover: "soil_cover", PileMaterial: "pile_material", WallT: "wall_t", EndSpring: "end_spring"};
+      for (const [k, l, , kind] of rows) {
+        if (kind === "x" || kind === "s" || (k === "WallT" && st.Hollow === "False")) continue;
+        if ("lna".includes(kind || "-") && !isFinite(num(k))) return formError(d, `Give a number in "${l}".`), false;
+        vals[key[k] || k.toLowerCase()] = "lna".includes(kind || "-") ? num(k) : String(st[k]).trim();
+      }
+      save({...vals, type, layers}).then(j => { if (j && j.ok) d.close(); else if (j) formError(d, j.error); });
       return false;
-    }, true], ["Cancel"]], {width: iso ? 760 : 420});
-  q(d, "#sfLay").onclick = () => sapLayersForm(layers, l => { layers = l; q(d, "#sfLay").textContent = layerText(); });
+    }, true], ["Cancel"]], {width: 800});
+  const paint = () => {
+    for (const [k, , f, kind] of rows) if (kind === "x") { const v = f(num); q(d, `[data-x=${k}]`).textContent = typeof v === "number" ? (isFinite(v) ? show(v) : "") : v; }
+    const wall = q(d, "[data-r=WallT]"); if (wall) wall.style.display = st.Hollow === "False" ? "none" : "";
+    let svg = ""; try { svg = sapFoundModel(type, num); } catch (e) { } q(d, "#sf3").innerHTML = /NaN|Infinity/.test(svg) ? "" : svg;
+  };
+  for (const [k, , , kind] of rows) { const x = q(d, `[data-f="${k}"]`); if (!x) continue;
+    if (kind === "s") x.onclick = () => sapLayersForm(layers, l => { layers = l; x.textContent = text.s(); });
+    else if (kind === "e") x.onclick = () => sapEndRestraint(st[k], v => { st[k] = v; });
+    else x.addEventListener("input", () => { st[k] = kind === "l" ? parseFloat(x.value) / sapM(1) : x.value; paint(); }); }
   // The picked row is shown in the box under the grid: its name and, where pictured, its description.
-  d.querySelectorAll(".sfr").forEach(x => x.addEventListener("focusin", () => { d.querySelectorAll(".sfr").forEach(y => y.classList.toggle("on", y === x)); q(d, "#sfDl").textContent = x.dataset.l.replace(/\s*\(.*\)$/, ""); q(d, "#sfDd").textContent = x.dataset.d; }));
+  d.querySelectorAll(".sfr").forEach(x => x.addEventListener("focusin", () => { const k = x.dataset.r; d.querySelectorAll(".sfr").forEach(y => y.classList.toggle("on", y === x)); q(d, "#sfDl").textContent = rows.find(y => y[0] === k)[1]; q(d, "#sfDd").textContent = k === "Name" ? S.says : sapFoundSays[k] || ""; }));
+  paint();
   return d;
 }
-// Soil Layer Properties (A0a): Layer Thickness (m), Ks (kN/m3), Shear Factor; Add Row, Delete Row. Quick Start... is not
-// in the Engine (greyed).
+// Pile End Restraint (C5): Restraint Type Free, Fixed or Partial Fixity for each of the six directions, and the stiffness
+// of a partial one. Kept as six words separated by ";", a partial one by its stiffness in kN and m.
+function sapEndRestraint(text, then) {
+  const st = String(text).split(";"), F = hmU(), k = i => sapConv(1, {f: "kN", l: "m"}, F, 1, i < 3 ? -1 : 1, 0), L = [["Translation Along X", "Ux"], ["Translation Along Y", "Uy"], ["Translation Along Z (Vertical)", "Uz"], ["Rotation About X", "Rx"], ["Rotation About Y", "Ry"], ["Rotation About Z (Vertical)", "Rz"]];
+  const d = dialog("Pile End Restraint", `<fieldset style="margin:0;padding:14px"><div style="display:grid;grid-template-columns:1fr 30px 110px 100px;gap:8px;align-items:center"><span></span><span></span><span>Restraint Type</span><span>Stiffness, ${esc(F.f)}/${esc(F.l)}</span>
+      ${L.map(([a, b], i) => { const p = !/^F/.test(st[i]); return `<span>${a}</span><span>${b}</span><select data-e="${i}">${opts(["Free", "Fixed", "Partial Fixity"], p ? "Partial Fixity" : st[i])}</select><input data-v="${i}" value="${p ? +(+st[i] * k(i)).toPrecision(8) : 0}" ${p ? "" : 'style="visibility:hidden"'}>`; }).join("")}</div></fieldset>`,
+    [["OK", d => {
+      const out = []; for (let i = 0; i < 6; i++) { const w = q(d, `[data-e="${i}"]`).value, v = parseFloat(q(d, `[data-v="${i}"]`).value); if (w !== "Partial Fixity") { out.push(w); continue; } if (!(v >= 0)) { formError(d, `Give the stiffness of ${L[i][1]}.`); return false; } out.push(String(v / k(i))); }
+      then(out.join(";"));
+    }], ["Cancel"]], {width: 480});
+  d.querySelectorAll("[data-e]").forEach(x => x.onchange = () => { q(d, `[data-v="${x.dataset.e}"]`).style.visibility = x.value === "Partial Fixity" ? "" : "hidden"; });
+  return d;
+}
+// Soil Layer Properties (A0a): Layer Thickness (m), Ks (kN/m3), Shear Factor; Add Row, Delete Row, Quick Start.
 function sapLayersForm(layers, then) {
   let rows = layers.map(l => l.slice()), at = 0;
-  const d = dialog("Soil Layer Properties", `<table class="grid" id="slT" style="width:100%"></table><div style="text-align:center;margin:8px 0">
-      <button type="button" id="slAdd">Add Row</button> <button type="button" id="slDel">Delete Row</button><br><button type="button" disabled title="Not in the Engine yet" style="margin-top:6px">Quick Start...</button></div>`,
-    [["OK", d => { read(); if (!rows.length || rows.some(r => !(r[0] > 0) || !(r[1] > 0) || !isFinite(r[2]))) { formError(d, "Each layer has a thickness and Ks more than 0, and a shear factor."); return false; } then(rows); }], ["Cancel"]], {width: 420});
   const L = esc(hmU().l), F = esc(hmU().f);
+  const d = dialog("Soil Layer Properties", `<div style="background:#a0a0a0;border:1px solid #444;height:200px;overflow:auto"><table class="grid" id="slT" style="width:100%;background:#fff"></table></div><div style="text-align:center;margin:30px 0 8px">
+      <button type="button" id="slAdd" style="width:90px">Add Row</button> <button type="button" id="slDel" style="width:90px">Delete Row</button><br><button type="button" id="slQ" style="margin-top:8px;width:188px">Quick Start...</button></div>`,
+    [["OK", d => { read(); if (!rows.length || rows.some(r => !(r[0] > 0) || !(r[1] > 0) || !isFinite(r[2]))) { formError(d, "Each layer has a thickness and Ks more than 0, and a shear factor."); return false; } then(rows); }], ["Cancel"]], {width: 420});
   function read() { d.querySelectorAll("#slT tr[data-i]").forEach(tr => { const i = +tr.dataset.i, v = [...tr.querySelectorAll("input")].map(x => parseFloat(x.value)); rows[i] = [v[0] / sapM(1), v[1] / sapKs(1), v[2]]; }); }
   function paint() {
-    q(d, "#slT").innerHTML = `<tr><th></th><th>Layer Thickness, ${L}</th><th>Ks, ${F}/${L}3</th><th>Shear Factor</th></tr>` + rows.map((r, i) => `<tr data-i="${i}"${i === at ? ' class="on"' : ""}><td>${i + 1}</td>
+    q(d, "#slT").innerHTML = `<tr><th></th><th>Layer Thickness, ${L}</th><th>Ks, ${F}/${L}&sup3;</th><th>Shear Factor</th></tr>` + rows.map((r, i) => `<tr data-i="${i}"${i === at ? ' class="on"' : ""}><td>${i + 1}</td>
       <td><input type="number" step="any" value="${+sapM(r[0]).toPrecision(8)}" style="width:90px"></td><td><input type="number" step="any" value="${+sapKs(r[1]).toPrecision(8)}" style="width:90px"></td><td><input type="number" step="any" value="${r[2]}" style="width:70px"></td></tr>`).join("");
     d.querySelectorAll("#slT tr[data-i]").forEach(tr => tr.onclick = () => { at = +tr.dataset.i; });
   }
   q(d, "#slAdd").onclick = () => { read(); rows.push(rows.length ? rows[rows.length - 1].slice() : [2, 18000, 0.1]); at = rows.length - 1; paint(); };
   q(d, "#slDel").onclick = () => { read(); if (rows.length > 1) { rows.splice(at, 1); at = Math.max(0, at - 1); } paint(); };
+  q(d, "#slQ").onclick = () => { read(); sapSoilQuick(rows, x => { rows = x; at = 0; paint(); }); };
   paint();
+  return d;
+}
+// Quick Start (C5): the soil as one depth, a number of layers, the average Ks and how many times stiffer the last layer
+// is than the first. Its pictured values for 4 m in 2 layers, average 27000 and ratio 2 are the default layers 18000 and
+// 36000, and the pile types' five layers rise evenly between the same two, so the layers are equal and Ks goes evenly.
+function sapSoilQuick(rows, then) {
+  const depth = rows.reduce((a, r) => a + r[0], 0), avg = rows.reduce((a, r) => a + r[1], 0) / rows.length, U = hmU();
+  const L = [["Total Depth", ` (${U.l})`, +sapM(depth).toPrecision(8), "Total depth for all soil layers."], ["Number of Layers", "", rows.length], ["Average Ks", ` (${U.f}/${U.l}\u00b3)`, +sapKs(avg).toPrecision(8)], ["Ks Depth Ratio", "", +(rows[rows.length - 1][1] / rows[0][1]).toPrecision(8)], ["Shear Factor", "", rows[0][2]]];
+  const d = dialog("Quick Start", `<style>.sqG .r{display:grid;grid-template-columns:1fr 1fr;padding:0 4px 0 22px}.sqG .r input{border:0;background:none;width:100%;padding:0;font:inherit}.sqG .r.on{background:#cfe3f7}</style><div class="sqG" style="border:1px solid #888;background:#fff;height:240px;font-size:12px"><div style="background:#eef2f7;font-weight:700;padding:1px 4px">&#8744; Quick Start Parameters</div>
+      ${L.map((x, i) => `<div class="r" data-q="${i}"><span>${esc(x[0] + x[1])}</span><input type="number" step="any" value="${x[2]}"></div>`).join("")}</div><div style="border:1px solid #888;background:#f4f4f4;height:46px;padding:2px 4px;margin-top:4px;font-size:12px"><b id="sqL"></b><div id="sqD"></div></div>`,
+    [["OK", d => {
+      const [t, n, k, r, s] = [...d.querySelectorAll(".sqG input")].map(x => parseFloat(x.value));
+      if (!(t > 0) || !(k > 0) || !(r > 0) || !isFinite(s) || !(n >= 1) || n !== Math.round(n) || n > 200) { formError(d, "Give a depth, an average Ks and a ratio more than 0, and a whole number of layers."); return false; }
+      const top = 2 * k / sapKs(1) / (1 + r); then(Array.from({length: n}, (_, i) => [t / sapM(1) / n, n === 1 ? k / sapKs(1) : top * (1 + (r - 1) * i / (n - 1)), s]));
+    }], ["Cancel"]], {width: 340});
+  const pick = i => { d.querySelectorAll("[data-q]").forEach(x => x.classList.toggle("on", +x.dataset.q === i)); q(d, "#sqL").textContent = L[i][0] + L[i][1]; q(d, "#sqD").textContent = L[i][3] || ""; };
+  d.querySelectorAll("[data-q]").forEach(x => x.addEventListener("focusin", () => pick(+x.dataset.q))); pick(0);
   return d;
 }
 // Draw > Draw Isolated Foundation: a click on a joint or point puts the footing there; Draw Strip Foundation: the column
@@ -19166,15 +19248,24 @@ function hmCswData(now, mats, u, done, wallForm) {
   const val = (k, dflt) => now[k] !== "" && now[k] != null ? now[k] : dflt, sh = (k, dflt) => esc(DL.show(val(k, dflt))), L = `<span class="un">${esc(DL.label)}</span>`, i = '<span class="info">i</span>';
   const pic = w => w ? `<svg width="420" height="190" viewBox="0 0 420 190" style="background:#fff"><path d="M40 40h310v8H40zM40 160h310v8H40zM350 30h8v148h-8z" fill="#e5a4a4" stroke="#933"/><path d="M40 48h310v112H40z" fill="#eee" stroke="#999"/>${[90, 140, 190, 240, 290].map(x => `<path d="M${x} 52v104" stroke="#333" stroke-dasharray="8 5" stroke-width="2"/>`).join("")}<path d="M180 105h50M180 105V60" stroke="#0a0" stroke-width="2"/><path d="M180 105V60" stroke="#00f" stroke-width="2"/><text x="182" y="58" fill="#00f" font-size="13">3</text><text x="232" y="110" fill="#0a0" font-size="13">2</text><text x="190" y="20" font-size="14">L</text><text x="199" y="24" font-size="9">w</text><text x="8" y="108" font-size="13">t</text><text x="15" y="112" font-size="9">sc</text><text x="248" y="34" font-size="12">s</text><g font-size="12" font-family="monospace"><text x="364" y="96">Infill</text><text x="364" y="110">concrete</text><text x="364" y="175">Flange</text><text x="364" y="188">plate</text><text x="160" y="184">Web    Tie</text><text x="160" y="196">plate  bars</text></g></svg>`
     : `<svg width="420" height="190" viewBox="0 0 420 190" style="background:#fff"><path d="M150 18h130v8H150zM150 164h130v8H150zM150 26h8v138h-8zM272 26h8v138h-8z" fill="#e5a4a4" stroke="#933"/><path d="M158 26h114v138H158z" fill="#eee" stroke="#999"/><path d="M160 70h110M160 120h110" stroke="#333" stroke-dasharray="8 5" stroke-width="2"/><path d="M212 95V20" stroke="#0a0" stroke-width="2"/><path d="M212 95h50" stroke="#00f" stroke-width="2"/><text x="215" y="18" fill="#0a0" font-size="13">2</text><text x="265" y="100" fill="#00f" font-size="13">3</text><text x="100" y="100" font-size="13">h</text><text x="108" y="104" font-size="9">CB</text><text x="290" y="186" font-size="13">b</text><text x="297" y="190" font-size="9">CB</text><g font-size="12" font-family="monospace"><text x="300" y="20">Flange</text><text x="300" y="33">plate</text><text x="300" y="50">Web</text><text x="300" y="63">plate</text><text x="300" y="112">Tie</text><text x="300" y="125">bars</text><text x="300" y="150">Infill</text><text x="300" y="163">concrete</text></g></svg>`;
-  const d = dialog("Composite Shear Wall Data", `<div id="cwP" style="display:flex;justify-content:center;border:1px solid #ccc;margin-bottom:6px">${pic(wall)}</div>
-    <fieldset><legend>General Data</legend><div class="cwg">${i}<span>Usage</span><span class="rowb" style="gap:18px"><label><input type="radio" name="cwU" value="Wall" ${wall ? "checked" : ""}> Wall / Pier</label><label><input type="radio" name="cwU" value="Beam" ${wall ? "" : "checked"}> Beam / Spandrel</label></span><span></span>
+  // The Wall Property Data form's sketches have no local axes and name every size (CW9 to CW11, 2026-12-22).
+  const T = (x, y, t, sub) => `<text x="${x}" y="${y}" font-family="monospace" font-size="13">${t}${sub ? `<tspan font-size="9" dy="4">${sub}</tspan>` : ""}</text>`, line = p => `<path d="${p}" stroke="#333" fill="none" stroke-width=".8"/>`, hatch = `<defs><pattern id="cwH" width="5" height="5" patternUnits="userSpaceOnUse"><rect width="5" height="5" fill="#e58a8a"/><path d="M0 5L5 0" stroke="#933" stroke-width=".8"/></pattern><pattern id="cwC" width="22" height="20" patternUnits="userSpaceOnUse"><rect width="22" height="20" fill="#e4e4e4"/><path d="M4 5h4l-2 3zM14 14l4-1-1 3z" fill="none" stroke="#333" stroke-width=".7"/><circle cx="15" cy="5" r=".7"/><circle cx="7" cy="15" r=".7"/></pattern></defs>`;
+  const wpic = w => `<svg width="420" height="215" viewBox="0 0 420 215" style="background:#fff">${hatch}` + (w
+    ? `<rect x="42" y="62" width="280" height="100" fill="url(#cwC)"/><path d="M42 56h280v7H42zM42 161h280v7H42zM322 51h7v122h-7z" fill="url(#cwH)" stroke="#933"/><path d="M93 64v96M152 64v96M211 64v96M270 64v96" stroke="#111" stroke-width="2" stroke-dasharray="14 9"/>`
+      + line("M42 18V104l-9 5 18 5-9 5V180M42 22h287M329 16v34M211 38v14M270 38v14M211 44h59M12 56h26M12 168h26M28 56v112M75 38v18M75 63v14M66 148v13M66 168v14M300 74h22M329 74h12M286 104h52M270 134L250 196h-10M192 164L176 196h-10M326 148l22 40h8") + '<circle cx="286" cy="104" r="2.5"/><circle cx="270" cy="134" r="2.5"/><circle cx="192" cy="164" r="2.5"/><circle cx="326" cy="148" r="2.5"/>'
+      + T(160, 15, "L", "w") + T(236, 42, "s") + T(80, 46, "t", "pw") + T(72, 184, "t", "pw") + T(338, 68, "t", "pf") + T(4, 116, "t", "sc") + T(342, 104, "Infill") + T(342, 119, "concrete") + T(358, 192, "Flange") + T(358, 207, "plate") + T(136, 194, "Web") + T(118, 209, "plate") + T(214, 194, "Tie") + T(206, 209, "bars")
+    : `<rect x="158" y="24" width="104" height="164" fill="url(#cwC)"/><path d="M148 18h124v7H148zM148 186h124v7H148zM152 25h7v161h-7zM261 25h7v161h-7z" fill="url(#cwH)" stroke="#933"/><path d="M160 76h100M160 136h100" stroke="#111" stroke-width="2" stroke-dasharray="14 9"/>`
+      + line("M105 18h38M105 193h38M112 18v175M130 76h18M130 136h18M137 76v60M134 25h10M140 4v14M140 25v14M152 197v14M268 197v14M152 204h116M120 160h32M159 160h14M266 21L292 12h8M265 60L292 50h8M240 136L292 128h8M236 172h66") + '<circle cx="240" cy="136" r="2.5"/><circle cx="236" cy="172" r="2.5"/><circle cx="266" cy="21" r="2.5"/><circle cx="265" cy="60" r="2.5"/>'
+      + T(302, 16, "Flange") + T(302, 30, "plate") + T(302, 54, "Web") + T(302, 68, "plate") + T(302, 132, "Tie") + T(302, 146, "bars") + T(306, 172, "Infill") + T(306, 187, "concrete") + T(78, 108, "h", "CB") + T(124, 108, "s") + T(114, 40, "t", "pf") + T(118, 174, "t", "pw") + T(274, 208, "b", "CB")) + "</svg>";
+  const d = dialog("Composite Shear Wall Data", `<div id="cwP" style="display:flex;justify-content:center;border:1px solid #ccc;margin-bottom:6px">${(wallForm ? wpic : pic)(wall)}</div>
+    <fieldset><legend>General Data</legend><div class="cwg">${i}<span>Usage</span><span class="rowb" style="gap:10px;white-space:nowrap;grid-column:3/5;margin-left:-14px"><label style="flex:none"><input type="radio" name="cwU" value="Wall" ${wall ? "checked" : ""}> Wall / Pier</label><label style="flex:none;margin-left:16px"><input type="radio" name="cwU" value="Beam" ${wall ? "" : "checked"}> Beam / Spandrel</label></span>
       <span></span><span>Concrete Material</span><select id="cwC">${opts(conc, val("ConcMat", conc[0]))}</select><span></span><span></span><span>Steel Material</span><select id="cwS">${opts(steel, val("SteelMat", steel[0]))}</select><span></span></div></fieldset>
     <fieldset><legend>Property Data</legend><div class="cwg">${i}<span id="cwL1">Length, Lw</span><input data-k="Lw" type="number" step="any" value="${wallForm ? "" : sh("Lw", inM(150))}" ${wallForm ? "disabled" : ""}>${wallForm ? `<span class="un" style="color:#999">${esc(DL.label)}</span>` : L}<span></span><span id="cwL2">Overall Thickness, tsc</span><input data-k="tsc" type="number" step="any" value="${sh("tsc", inM(12))}">${L}
       <span></span><span>Web Plate Thickness, tpw</span><input data-k="tpw" type="number" step="any" value="${sh("tpw", inM(0.5))}">${L}<span></span><span>Flange Plate Thickness, tpf</span><input data-k="tpf" type="number" step="any" value="${sh("tpf", inM(0.5))}">${L}
       <span></span><span>Tie Bar Diameter, dtie</span><input data-k="dtie" type="number" step="any" value="${sh("dtie", inM(0.625))}">${L}<span></span><span>Tie Bar Spacing, S</span><input data-k="TieSpacing" type="number" step="any" value="${sh("TieSpacing", inM(12))}">${L}</div></fieldset>
     <fieldset><legend>Cracked Concrete Stiffness Modifiers</legend><div class="cwg">${i}<span>${wallForm ? "In-Plane Stiffness" : "Axial Stiffness (EA)"}</span><input data-k="EAMod" type="number" step="any" value="${esc(val("EAMod", 1))}"><span></span><span></span><span>${wallForm ? "Out-of-Plane Stiffness" : "Bending Stiffness (EI)"}</span><input data-k="EIMod" type="number" step="any" value="${esc(val("EIMod", 1))}"><span></span></div></fieldset>`,
     [["Ok", x => { const o = {Usage: q(x, "input[name=cwU]:checked").value, ConcMat: q(x, "#cwC").value, SteelMat: q(x, "#cwS").value}; x.querySelectorAll("[data-k]").forEach(n => { const t = n.value.trim(); o[n.dataset.k] = lens.includes(n.dataset.k) && isFinite(parseFloat(t)) ? String(DL.back(t)) : t; }); if (wallForm) o.Lw = val("Lw", inTo(150, u)); done(o); }], ["Cancel"]], {width: 500});
-  const on = () => { const w = q(d, "input[name=cwU]:checked").value === "Wall"; q(d, "#cwP").innerHTML = pic(w); q(d, "#cwL1").textContent = w ? "Length, Lw" : "Height, hcb"; q(d, "#cwL2").textContent = w ? "Overall Thickness, tsc" : "Overall Thickness, bcb"; };
+  const on = () => { const w = q(d, "input[name=cwU]:checked").value === "Wall"; q(d, "#cwP").innerHTML = (wallForm ? wpic : pic)(w); q(d, "#cwL1").textContent = w ? "Length, Lw" : "Height, hcb"; q(d, "#cwL2").textContent = w ? "Overall Thickness, tsc" : "Overall Thickness, bcb"; };
   d.querySelectorAll("input[name=cwU]").forEach(r => r.onchange = on); on();
   return d;
 }
@@ -24028,13 +24119,13 @@ async function hmSapMovingResults() {
   const items = [["Displs", "DisplsC", "Displacements"], ["Reactions", "ReactionsC", "Reactions"], ["Frames", "Correspond", "Frame Forces"], ["ShellRes", "ShellResC", "Shell Resultants"], ["ShellStr", "ShellStrC", "Shell Stresses"],
     ["PlnAsoStr", "PlnAsoStrC", "Plane/Asolid Stresses"], ["SolidStr", "SolidStrC", "Solid Stresses"], ["LinkFD", "LinkFDC", "Link Forces/Deformations"]];
   const on = k => (r[k] || "ALL") !== "None", yes = k => /^y/i.test(r[k] || "");
-  const exact = !r.CalcMethod || /^exact/i.test(r.CalcMethod);
+  const exact = /^exact/i.test(r.CalcMethod || ""); // SAP2000 opens at Refinement Level 4 (2026-12-22)
   const d = dialog("Moving Load Case Results Saved", `<fieldset><legend>Results Saved for All Moving Load Cases</legend><div style="display:grid;grid-template-columns:1fr 120px 90px;gap:4px 8px;align-items:center">
       <span></span><span style="text-align:center">Select Group</span><span style="text-align:center">Correspondence</span>
       ${items.map(([g, c, l]) => `<label><input type="checkbox" data-on="${g}" ${on(g) ? "checked" : ""}> ${l}</label><select data-g="${g}">${opts(groups, on(g) ? r[g] || "ALL" : "ALL")}</select><span style="text-align:center"><input type="checkbox" data-c="${c}" ${yes(c) ? "checked" : ""}></span>`).join("")}
       <label><input type="checkbox" id="mrSC" ${yes("SectCut") ? "checked" : ""}> Section Cuts</label></div></fieldset>
     <fieldset><legend>Method of Calculation</legend><label style="display:block"><input type="radio" name="mrM" value="Exact" ${exact ? "checked" : ""}> Exact</label>
-      <div style="display:flex;gap:8px;align-items:center"><label><input type="radio" name="mrM" value="Level" ${exact ? "" : "checked"}> Refinement Level</label><input id="mrL" type="number" min="1" step="1" style="width:80px" value="${exact ? "" : esc(r.CalcMethod)}"></div>
+      <div style="display:flex;gap:8px;align-items:center"><label><input type="radio" name="mrM" value="Level" ${exact ? "" : "checked"}> Refinement Level</label><input id="mrL" type="number" min="1" step="1" style="width:80px" value="${exact ? "" : esc(r.CalcMethod || "4")}"></div>
       <label style="display:block"><input type="checkbox" id="mrNeg" ${yes("NegLoadsOK") ? "checked" : ""}> Allow loads to reduce response severity.</label></fieldset>`,
     [["OK", dlg => {
       const row = {};
@@ -25383,6 +25474,7 @@ function sapSeisFramed(p, table, code, row, after) {
   const v = sapSeisValues(spec, code, row, p.lateral), was = {...v}, base = sapSeisValues(spec, code, null, null);
   const calc = () => { if (!spec.calc) return; const n = {}; Object.keys(v).forEach(k => n[k] = parseFloat(v[k])); Object.entries(spec.calc(n)).forEach(([k, x]) => v[k] = isFinite(x) ? String(+x.toPrecision(5)) : ""); };
   calc();
+  let ecc = null; // the diaphragm eccentricity overrides as changed here; null when left alone
   const b = etabsBody(spec, v, {stories: [], lists: {}});
   const d = dialog(spec.title, b.html, [["OK", d => { ok(d); return false; }, true], ["Cancel"]], {width: spec.width || 760});
   // OK and Cancel stand where SAP2000's do: under a column, side by side or one over the other, or under both columns.
@@ -25396,7 +25488,7 @@ function sapSeisFramed(p, table, code, row, after) {
     const a = x.dataset.act;
     if (a === "resetz") { v.MaxZ = was.MaxZ || ""; v.MinZ = was.MinZ || ""; b.sync(d); }
     else if (a === "calc") { calc(); b.sync(d); }
-    else if (a === "ecc") sapMessage("Override Diaph. Eccen.: SAP2000's own form for the diaphragm eccentricity overrides is not pictured yet, so its words are not known. Set them in SAP2000 itself for now.");
+    else if (a === "ecc") (ecc ? Promise.resolve(ecc) : sapRows().then(t => sapRowsOf(t, sapEccTable, "LoadPat", p.name).map(r => { const c = {...r}; delete c.LoadPat; return c; }))).then(L => sapEccOverrides(p.name, v.Dir, L, x => { ecc = x; }));
   });
   // A box's label as the form shows it (a choice's own words, or the label beside a box).
   const label = k => {
@@ -25455,6 +25547,7 @@ function sapSeisFramed(p, table, code, row, after) {
       const j = await sapPut(table, p.name, [out]);
       if (!j.ok) return formError(d, j.error);
     }
+    if (ecc) { const k = await sapPut(sapEccTable, p.name, ecc); if (!k.ok) return formError(d, k.error); }
     d.close(); if (after) after();
   };
   return d;
@@ -25465,7 +25558,7 @@ const sapOutFields = ["TUsed", "CoeffUsed", "WeightUsed", "BaseShear", "FtUsed",
 async function hmSapLateral(p, after) {
   const tables = await sapRows(), table = sapAutoTable(p.type, p.auto), fields = sapLoadFields[table];
   if (!fields) return sapMessage(`SAP2000 26.3 has no table for the ${p.auto} code.`);
-  if (p.type === "Wind" && p.auto === "API 4F 2013") return sapApi4fWind(p, table, {...(sapRowsOf(tables, table, "LoadPat", p.name)[0] || {})}, after);
+  if (p.type === "Wind" && p.auto === "User") return sapExposureWidths(p, table, {}, 0, after);
   if (p.type === "Wind" && sapWindForms[p.auto]) return sapWindFramed(p, table, {...(sapRowsOf(tables, table, "LoadPat", p.name)[0] || {})}, after, sapWindForms[p.auto]);
   // The auto seismic codes as SAP2000 26.3 frames them (pictured 2026-12-17); User Loads only where SAP2000 allows it.
   if (p.type === "Quake" && sapSeisForms[p.auto]) return sapSeisFramed(p, table, p.auto, {...(sapRowsOf(tables, table, "LoadPat", p.name)[0] || {})}, after);
@@ -25478,130 +25571,255 @@ async function hmSapLateral(p, after) {
       sapPut(table, p.name, Object.keys(out).length ? [out] : []).then(j => { if (!j.ok) return formError(d, j.error); d.close(); if (after) after(); }); return false; }, true], ["Cancel"]], {width: 560});
   return d;
 }
-// SAP2000 26.3's API 4F 2013 Wind Load Pattern (pictured Define/load-patterns/API 4F 2013 Wind Load Pattern.jpg, P14
-// 2026-12-15): Exposure and Pressure Coefficients (Exposure from Extents of Rigid Diaphragms, greyed there; Exposure
-// from Area Objects), Wind Exposure Parameters (Wind Direction Angle 0.), Wind Coefficients (Ref. Wind Velocity (Knots)
-// 93., SSL Multiplier, Alpha 1., Shielding Factor 0.85), Exposure Height (Program Calculated; User Specified with Reset
-// Defaults, Maximum and Minimum Global Z greyed until then), OK and Cancel. Each box writes its field of SAP2000's
-// "Auto Wind - API 4F 2013" row (Angle, WindVel, SSLMult, ShieldFact, UserZ Yes/No, MaxZ, MinZ). ExposeFrom keeps the
-// row's own word: SAP2000's word for the other choice is not in a save yet, so a change of it is refused by name.
-// As pictured, neither exposure button is ticked when the form opens (left so, the row keeps its ExposeFrom), and OK
-// and Cancel stand one over the other on the right under Wind Coefficients, not in a footer (recount 2026-12-15b).
-function sapApi4fWind(p, table, row, after) {
-  const v = (k, d) => row[k] != null && row[k] !== "" ? sapPt(row[k]) : d, diaph = /diaph/i.test(row.ExposeFrom || ""), user = row.UserZ === "Yes";
-  const box = (label, id, val, dis) => `<span ${dis ? 'class="dis" style="font-style:italic;color:#888"' : ""}>${label}</span><input id="${id}" value="${esc(val)}" style="width:90px" ${dis ? "disabled" : ""}>`;
-  const d = dialog("API 4F 2013 Wind Load Pattern", `<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
-    <div><fieldset style="margin:0 0 8px"><legend>Exposure and Pressure Coefficients</legend><label style="display:block" class="${diaph ? "" : "dis"}"><input type="radio" name="awE" value="d" ${diaph ? "" : "disabled"}> Exposure from Extents of Rigid Diaphragms</label>
-        <label style="display:block"><input type="radio" name="awE" value="a"> Exposure from Area Objects</label></fieldset>
-      <fieldset style="margin:0 0 8px;min-height:120px"><legend>Wind Exposure Parameters</legend><div style="display:grid;grid-template-columns:1fr auto;gap:6px 10px;align-items:center">${box("Wind Direction Angle", "awA", v("Angle", "0."))}</div></fieldset>
-      <fieldset style="margin:0"><legend>Exposure Height</legend><div style="display:grid;grid-template-columns:1fr auto;gap:6px 10px;align-items:center">
-        <label><input type="radio" name="awZ" value="No" ${user ? "" : "checked"}> Program Calculated</label><span></span>
-        <label><input type="radio" name="awZ" value="Yes" ${user ? "checked" : ""}> User Specified</label><button type="button" id="awR">Reset Defaults</button>
-        ${box("Maximum Global Z", "awMax", v("MaxZ", ""), !user)}${box("Minimum Global Z", "awMin", v("MinZ", ""), !user)}</div></fieldset></div>
-    <div><fieldset style="margin:0;min-height:200px"><legend>Wind Coefficients</legend><div style="display:grid;grid-template-columns:1fr auto;gap:6px 10px;align-items:center">
-      ${box("Ref. Wind Velocity (Knots)", "awV", v("WindVel", "93."))}${box("SSL Multiplier, Alpha", "awS", v("SSLMult", "1."))}${box("Shielding Factor", "awF", v("ShieldFact", "0.85"))}</div></fieldset>
-      <div style="display:flex;flex-direction:column;align-items:center;gap:8px;margin-top:14px"><button type="button" id="awOk" class="primary" style="width:80px">OK</button><button type="button" id="awCx" style="width:80px">Cancel</button></div></div></div>`,
+// SAP2000 26.3's framed wind forms, every code of its Auto Lateral Load Pattern list, each as pictured on Ahmed's PC on
+// 2026-12-22 (C4: a new pattern's form, so each box shows SAP2000's own default). Each box writes its field of SAP2000's
+// "Auto Wind - <code>" row, and only a field the row already had or that was changed: a box left at the pictured value on
+// a row without that field stays blank in the row, so SAP2000 keeps its own default. The boxes keep the row's own numbers
+// (the P1 and P12 saves keep the speed in the unit the label names).
+// Items: [type, field, label, pictured value, options, more]: n a number box, s a list, t a line of text, c a tick
+// (Yes / No), r a line of choices, h a small line under the one above. more: ind indents the label, gap leaves room above it, unit after the box,
+// on(value) says when it is live (greyed and blank when not), show(value) when it is there at all. A list's choice is a
+// word or [table word, word shown]; the choices no picture opened (terrain, exposure and structure categories, IS 875's
+// importance factors) are the code's own (AS/NZS 1170.2, EN 1991-1-4, IS 875 Part 3, KBC, NTC); one whose SAP2000 word no save has shown starts "?" and is refused by name.
+const sapWindABCD = ["B", "C", "D"], sapWindFA = "Exposure from Frame and Area Objects", sapWindAO = "Exposure from Area Objects";
+const swN = (k, l, v, more) => ["n", k, l, v, null, more], swS = (k, l, v, o, more) => ["s", k, l, v, o, more];
+const swAngle = swN("Angle", "Wind Direction Angle", "0."), swCp = (q = "Cp", w = "0.8", l = "0.5") => [swN("Windward" + q, "Windward Coeff, " + q, w), swN("Leeward" + q, "Leeward Coeff, " + q, l)];
+// ASCE 7-02 to 7-16 keep the wind case as a number: 1 to 4, and 5 for Create All Cases (S02's CPM-W8 set, P1's 7-05).
+const swCase = (l, e1, e2) => [swS("ASCECase", l, "5", [["1", "1"], ["2", "2"], ["3", "3"], ["4", "4"], ["5", "Create All Cases"]]), swN("E1", e1, "0.15"), swN("E2", e2, "0.15")];
+const swNbccCase = [swS("ASCECase", "Case (NBCC Fig. A-4.1.7.9(1))", "Create All Cases", ["a", "b", "c", "d", "Create All Cases"]), swN("E1", "e1 Ratio  (NBCC Fig. A-4.1.7.9(1))", "0.15"), swN("E2", "e2 Ratio  (NBCC Fig. A-4.1.7.9(1))", "0.15")];
+const swSolid = swN("SolidRatio", "Solid / Gross Area Ratio", "", {on: () => false, black: 1}), swUser = {show: v => v("Terrain") === "User"};
+const swNbccTerrain = [swS("Terrain", "Terrain Type", "Open", ["Open", "Rough", "User", "Open(Dynamic)", "Rough(Dynamic)"], {gap: 1}), swN("Cew", "Ce Windward", "1.", swUser), swN("Cel", "Ce Leeward", "1.", swUser)];
+// SP 20.13330.2016 Table 11.1: the wind pressure w0 of each wind district, kPa (the form shows it greyed: 0.17 in Ia).
+const sapWindSp20 = {Ia: 0.17, I: 0.23, II: 0.3, III: 0.38, IV: 0.48, V: 0.6, VI: 0.73, VII: 0.85};
+const swAcross = {on: v => v("AcrossWind") === "Yes"}, swDyn = v => v("LoadType") !== "Static", swDynU = {on: v => swDyn(v) && v("UserDynamic") === "Yes"};
+const sapWindForms = {
+  "API 4F 2013": {title: "API 4F 2013 Wind Load Pattern", other: sapWindFA, frames: 1, params: [swAngle], coeffs: [swN("WindVel", "Ref. Wind Velocity (Knots)", "93."), swN("SSLMult", "SSL Multiplier, Alpha", "1."), swN("ShieldFact", "Shielding Factor", "0.85")]},
+  "ASCE 7-22": {title: "ASCE 7-22 Wind Load Pattern", width: 720, other: sapWindFA, right: 1,
+    params: [swAngle, ["t", "", "Wind Pressure Coefficient, Cp"],
+      swN("WindwardCpAlongWind", "Windward, Along Wind Direction", "0.8", {ind: 1}), swN("LeewardCpAlongWind", "Leeward, Along Wind Direction", "0.5", {ind: 1}),
+      swN("WindwardCpAcrossWind", "Windward, Across Wind Direction", "0.8", {ind: 1}), swN("LeewardCpAcrossWind", "Leeward, Across Wind Direction", "0.5", {ind: 1}),
+      // The picture cuts the list after "4x(-e1, -e2)"; "Create All Cases" is SAP2000's own word (P12).
+      swS("ASCECase", "Case  (ASCE 7-22 Fig. 27.3-8)", "Create All Cases", ["1x", "1y", "2x(+e1)", "2x(-e1)", "2y(+e1)", "2y(-e1)", "3x", "3y", "4x(+e1, +e2)", "4x(-e1, -e2)", "Create All Cases"], {gap: 1}),
+      swN("E1", "e1  (ASCE 7-22 Fig. 27.3-8)", "0.15"), swN("E2", "e2  (ASCE 7-22 Fig. 27.3-8)", "0.15")],
+    coeffs: [swN("WindSpeed", "Wind Speed (mph)", "70."), swS("Exposure", "Exposure Type", "B", sapWindABCD), swN("Ke", "Ground Elevation Factor", "1."),
+      swN("Kzt", "Topographical Factor, Kzt", "1."), swN("GustFactor", "Gust Factor", "0.85"), swN("Kd", "Directionality Factor, Kd", "0.85"), swN("SolidRatio", "Solid / Gross Area Ratio", "", {on: () => false})]},
+  "AS-NZS 1170 2 2011": {title: "AS/NZS 1170.2:2011 Wind Load Pattern", other: sapWindAO,
+    params: [swAngle, ...swCp(), swN("Ka", "Area Reduction Factor, Ka", "1."), swN("Kc", "Combination Factor, Kc", "1."), swN("Kl", "Local Pressure Factor, Kl", "1."), swN("Kp", "Porous Cladding Factor, Kp", "1."), swS("ASCECase", "Torsional Moment", "All Cases", ["All Cases"])],
+    coeffs: [swN("WindSpeed", "Regional Wind Speed, Vr (m/s)", "50."), swS("TerrainCat", "Terrain Category", "2", ["1", "2", "3", "4"]), swN("Md", "Directional Multiplier, Md", "1.", {gap: 1}), swN("Ms", "Shielding Multiplier, Ms", "1."), swN("Mt", "Topographic Multiplier, Mt", "1."), swN("Cdyn", "Dynamic Resp. Factor, Cdyn", "1.")]},
+  "AS-NZS 1170 2 2002": {title: "AS/NZS 1170.2:2002 Wind Load Pattern", other: sapWindAO,
+    params: [swAngle, ...swCp(), swN("Ka", "Area Reduction Factor, Ka", "1."), swN("Kc", "Combination Factor, Kc", "1."), swN("Kl", "Local Pressure Factor, Kl", "1."), swN("Kp", "Porous Cladding Factor, Kp", "1.")],
+    coeffs: [swN("WindSpeed", "Regional Wind Speed, Vr (m/s)", "50."), swS("TerrainCat", "Terrain Category", "2", ["1", "2", "3", "4"]), swN("Md", "Directional Multiplier, Md", "1.", {gap: 1}), swN("Ms", "Shielding Multiplier, Ms", "1."), swN("Mt", "Topographic Multiplier, Mt", "1."), swN("Cdyn", "Dynamic Resp. Factor, Cdyn", "1."), ["c", "CycloneReg", "Cyclone Region", "No"]]},
+  "BOCA96": {title: "BOCA 96", other: sapWindAO, params: [swAngle, ...swCp()],
+    coeffs: [swN("WindSpeed", "Wind Speed (mph)", "70."), swS("Exposure", "Exposure Category", "B", ["A", "B", "C", "D"]), swN("I", "Importance Factor", "1."), ["t", "", "Gust Response Factor, Gh"],
+      ["r", "GhType", "", "", [["", "Per Code"], ["?", "User Defined"]], {ind: 1, down: 1}], swN("Gh", "", "", {on: v => v("GhType") === "?"})]},
+  "BS6399-95": {title: "BS 6399-95", other: sapWindAO, params: [swAngle, swN("WindwardCp", "Front Coeff, Cp", "0.8"), swN("LeewardCp", "Rear Coeff, Cp", "0.5")],
+    coeffs: [swN("Ve", "Effec Speed, Ve (m/sec)", "30."), swN("Ca", "Size Effect Factor, Ca", "1."), swN("Cr", "Dyn Augment Factor, Cr", "0.25", {gap: 1})]},
+  // SAP2000's Chinese 2012 form fills the table it still calls Chinese 2010. Building Width is the diaphragms' extent.
+  "Chinese 2010": {title: "Chinese 2012 Wind Load Pattern", other: sapWindAO, bottom: 1, width: 640,
+    params: [swAngle, swN("BldgWidth", "Building Width, B", "w"), swN("ShapeCoeff", "Shape Coefficient, \u00b5s", "0.5"), swN("BldgDepth", "Building Depth, D", "", swAcross),
+      swS("ComboType", "Combination Type", "All", ["1", "2", "3", "4", "All"]), ["c", "IsTower", "Tower Structure", "No"]],
+    coeffs: [swN("WindSpeed", "Basic Wind Pres, kN/m^2", "0.45"), swS("GrndRough", "Ground Roughness", "B", ["A", "B", "C", "D"])],
+    more: [["Across Wind", [["c", "AcrossWind", "Consider Across Wind Effect", "No"], swN("CornerRatio", "Corner Modification Ratio b/B", "0.", swAcross), ["h", "", "(+ chamfer, - concave)", "", null, swAcross], swN("LatPeriod", "Lateral Period, sec", "", swAcross)]],
+      ["Torsion Wind", [["c", "TorsionWind", "Consider Torsion Wind Effect", "No"], swN("TorsPeriod", "Torsion Period, sec", "", {on: v => v("TorsionWind") === "Yes"})]],
+      ["T1 Source", [["r", "T1Source", "", "", [["", "Modal Analysis"], ["?", "User Defined, sec"]]], swN("UserT1", "", "", {on: v => v("T1Source") === "?"})]],
+      ["Phi Z Source", [["r", "PhiZSource", "", "", [["?", "Modal Analysis"], ["", "Z/H Ratio"]]]]],
+      ["Other Parameters", [swN("DampRatio", "Damping Ratio", "0.05")]]]},
+  "Eurocode1 2005": {title: "Eurocode1 2005 Wind Load Pattern", other: sapWindAO, params: [swAngle, ...swCp()],
+    coeffs: [swN("WindSpeed", "Wind Velocity, Vb (m/s)", "35."), swS("TerrainCat", "Terrain Category", "II", ["0", "I", "II", "III", "IV"]), swN("OroFact", "Orography Factor, Co(z)", "1.", {gap: 1}), swN("TurbFact", "Turbulence Factor, k1", "1."), swN("StructFact", "Structural Factor, CsCd", "1."), swN("AirDensity", "Air Density, Rho (kg/m3)", "1.25")]},
+  "IS875-1987": {title: "IS875 1987 Wind Load Pattern", other: sapWindAO, params: [swAngle, ...swCp()],
+    coeffs: [swN("WindSpeed", "Wind Speed, Vb (m/s)", "50."), swS("TerrainCat", "Terrain Category", "2", ["1", "2", "3", "4"]), swS("StructClass", "Structure Class", "B", ["A", "B", "C"], {gap: 1}), swN("k1", "Risk Coefficient (k1 Factor)", "1."), swN("k3", "Topography (k3 Factor)", "1.")]},
+  "IS 875-2015": {title: "IS 875-2015 Wind Load Pattern", other: sapWindAO, params: [swAngle, ...swCp()],
+    coeffs: [swN("WindSpeed", "Wind Speed, Vb (m/s)", "50."), swS("TerrainCat", "Terrain Category", "2", ["1", "2", "3", "4"]), swS("ImportanceFac", "Importance Factor", "1.15", ["1", "1.15", "1.3"], {gap: 1}), swN("k1", "Risk Coefficient (k1 Factor)", "1."), swN("k3", "Topography (k3 Factor)", "1.")]},
+  "KBC 2016": {title: "KBC 2016 Wind Load Pattern", other: sapWindAO, params: [swAngle, ...swCp()],
+    coeffs: [swN("WindSpeed", "Wind Velocity, V0 (m/s)", "35."), swS("ExposureCat", "Exposure Category", "C", ["A", "B", "C", "D"]), swN("GustFactor", "Gust Factor, Gf", "1.", {gap: 1}), swN("Topographic", "Topographic Factor, Kzt", "1."), swN("Importance", "Importance Factor, Iw", "1.")]},
+  "Mexican": {title: "Mexican Wind Load Pattern", other: sapWindAO, params: [swAngle, ...swCp("Cp", "0.8", "0.4")], coeffs: [swN("WindVel", "Wind Velocity, Vd (m/s)", "35.")]},
+  "NBCC95": {title: "NBCC 95", other: sapWindAO, params: [swAngle, ...swCp()], coeffs: [swN("VelPressure", "Velocity Pressure (kPa)", "0.7"), swN("Cg", "Gust Effect Factor, cg", "2.")]},
+  "NBCC 2005": {title: "NBCC 2005  Wind Load Pattern", other: sapWindAO, params: [swAngle, ...swCp()], coeffs: [swN("VelPressure", "Velocity Pressure (kPa)", "0.7"), swN("Cg", "Gust Effect Factor, cg", "2."), swN("Iw", "Importance Factor, Iw", "1.", {gap: 1})]},
+  "NBCC 2010": {title: "NBCC 2010  Wind Load Pattern", other: sapWindAO, params: [swAngle, ...swCp()], coeffs: [swN("VelPressure", "Velocity Pressure (kPa)", "0.7"), swN("Cg", "Gust Effect Factor, cg", "2."), swN("Iw", "Importance Factor, Iw", "1.", {gap: 1}), ...swNbccTerrain]},
+  "SP 20.13330.2016": {title: "SP 20.13330.2016 Wind Load Pattern", other: sapWindAO, bottom: 1, width: 700, units: 1, legends: ["Loading Options", "Wind Parameters"],
+    first: [swS("LoadType", "Loading Type", "Dynamic", ["Dynamic", "Static"])],
+    params: [swN("Angle", "Wind Direction Angle", "0.", {unit: "deg"}), swN("Cp", "Coefficient, Cp", "0.8")],
+    coeffs: [swS("WindDist", "Wind District", "Ia", [...Object.keys(sapWindSp20), "User Defined"]), swN("WindPres", "Wind Pressure", "", {unit: "kPa", on: v => v("WindDist") === "User Defined", says: v => String(sapWindSp20[v("WindDist")] ?? "")}),
+      swS("Terrain", "Terrain Type", "A", ["A", "B", "C"]), swS("StructType", "Structure Type", "Building", ["Building", "Other"])],
+    more: [["Dynamic Wind Parameters", [["r", "UserDynamic", "", "No", [["No", "Program Calculated"], ["Yes", "User Specified"]], {on: swDyn}], swS("LogDecr", "Logarithmic Decrement", "0.30", [["0.15", "0.15"], ["0.3", "0.30"]], {on: swDyn}),
+      swN("Width", "Building Width", "0.", {unit: "L", keep: 1, ...swDynU}), swN("Depth", "Building Depth", "0.", {unit: "L", keep: 1, ...swDynU}), swN("Zeq", "Equivalent Height, Zeq", "0.", {unit: "L", keep: 1, ...swDynU}), swN("LimitFreq", "Limit Frequency", "0.", {unit: "Hz", keep: 1, ...swDynU}),
+      swS("ModalCase", "Modal Load Case", "", "modal", {on: swDyn}), swN("FirstMode", "First Valuable Mode", "0.", {keep: 1, ...swDynU})], swDyn]]},
+  "TS 498-97": {title: "Turkish TS 498-97 Wind Load Pattern", other: sapWindAO, params: [swAngle, ...swCp()], coeffs: [swN("WindSpeed", "Wind Speed, V (m/s)", "30."), swN("CoeffDyn", "Coefficient of Dyn., Cr", "1.")]}};
+sapWindForms["API 4F"] = {...sapWindForms["API 4F 2013"], title: "API 4F 2008 Wind Load Pattern"};
+sapWindForms["ITALIAN NTC 2018"] = {title: "Italian NTC 2018 Wind Load Pattern", other: sapWindAO, params: [swAngle, ...swCp()],
+  coeffs: [swN("WindSpeed", "Wind Velocity, vr (m/s)", "35."), swS("ExposureCat", "Exposure Category", "III", ["I", "II", "III", "IV", "V"]), swN("TopoFact", "Topography Factor, ct", "1.", {gap: 1}), swN("DynCoeff", "Dynamic Coefficient, cd", "1.")]};
+sapWindForms["ITALIAN NTC 2008"] = {...sapWindForms["ITALIAN NTC 2018"], title: "Italian NTC 2008 Wind Load Pattern"};
+for (const y of ["2015", "2020"]) sapWindForms["NBCC " + y] = {title: `NBCC ${y}  Wind Load Pattern`, other: sapWindAO, params: [swAngle, ...swCp(), ...swNbccCase],
+  coeffs: [swN("VelPressure", "Velocity Pressure (kPa)", "0.7"), swN("Cg", "Gust Effect Factor, Cg", "2."), swN("Iw", "Importance Factor, Iw", "1.", {gap: 1}), swN("Ct", "Topographic Factor, Ct", "1."), ...swNbccTerrain]};
+for (const [k, t] of [["UBC97", "UBC 97"], ["UBC94", "UBC 94"]]) sapWindForms[k] = {title: t, other: sapWindAO, params: [swAngle, ...swCp("Cq")],
+  coeffs: [swN("WindSpeed", "Wind Speed (mph)", "70."), swS("Exposure", "Exposure Type", "B", sapWindABCD), swN("I", "Importance Factor", "1.", {gap: 1})]};
+{ const speed = swN("WindSpeed", "Wind Speed (mph)", "70."), exp = v => swS("Exposure", "Exposure Type", v, sapWindABCD), I = swN("I", "Importance Factor", "1.", {gap: 1}), kzt = gap => swN("Kzt", "Topographical Factor, Kzt", "1.", gap ? {gap: 1} : null), gust = gap => swN("GustFactor", "Gust Factor", "0.85", gap ? {gap: 1} : null), kd = swN("Kd", "Directionality Factor, Kd", "0.85");
+  const add = (k, title, other, params, coeffs) => sapWindForms[k] = {title, other, params: [swAngle, ...swCp(), ...params], coeffs: [speed, ...coeffs]};
+  add("ASCE7-88", "ASCE 7-88", sapWindAO, [], [exp("B"), I, gust(1)]);
+  add("ASCE7-95", "ASCE 7-95", sapWindAO, [], [exp("B"), I, kzt(), gust()]);
+  add("ASCE7-02", "ASCE 7-02", sapWindFA, swCase("Case  (ASCE 7-02 Fig. 6-9)", "e1  (ASCE 7-02 Fig. 6-9)", "e2  (ASCE 7-02 Fig. 6-9)"), [exp("B"), I, kzt(), gust(), kd, swSolid]);
+  add("ASCE7-05", "ASCE 7-05 Wind Load Pattern", sapWindFA, swCase("Case  (ASCE 7-05 Fig. 6-9)", "e1 Ratio  (ASCE 7-05 Fig. 6-9)", "e2 Ratio  (ASCE 7-05 Fig. 6-9)"), [exp("C"), I, kzt(), gust(), kd, swSolid]);
+  add("ASCE7-10", "ASCE 7-10 Wind Load Pattern", sapWindFA, swCase("Case (ASCE 7-10 Fig. 27.4-8)", "e1 Ratio  (ASCE 7-10 Fig. 27.4-8)", "e2 Ratio  (ASCE 7-10 Fig. 27.4-8)"), [exp("B"), kzt(1), gust(), kd, swSolid]);
+  add("ASCE 7-16", "ASCE 7-16 Wind Load Pattern", sapWindFA, swCase("Case (ASCE 7-16 Fig. 27.3-8)", "e1 Ratio  (ASCE 7-16 Fig. 27.3-8)", "e2 Ratio  (ASCE 7-16 Fig. 27.3-8)"), [exp("B"), kzt(1), gust(), kd, swSolid]); }
+// The rigid diaphragms of the model (diaphragm constraints about Z) with their level, the middle of their extents, and
+// their extents across and along a wind direction: what "Calculate from Diaphragm Extents" shows. As pictured 2026-12-22
+// on one diaphragm (Trib Width its Y extent, Trib Depth its X extent, X and Y the middles, Trib Height the model's own
+// height) and in P1's table rows. With more than one diaphragm how SAP2000 shares the height is not known: it is left blank.
+async function sapDiaphragms(angle) {
+  const x = await hmPost({tool: "extra_definitions", args: {}}).catch(() => null), all = ((x && x.ok && x.result.constraints) || []).filter(c => c.type === "Diaphragm" && (!c.axis || c.axis === "Z") && !c.semi_rigid);
+  const a = (+angle || 0) * Math.PI / 180, u = [Math.cos(a), Math.sin(a)], span = (P, f) => { const v = P.map(f); return Math.max(...v) - Math.min(...v); }, mid = (P, i) => (Math.max(...P.map(p => p[i])) + Math.min(...P.map(p => p[i]))) / 2;
+  const at = new Map(points.map(p => [etsLabel(p[0]), p])), zs = points.map(p => +p[3]);
+  return all.map(c => {
+    const P = (c.joints || []).map(j => at.get(etsLabel(j))).filter(Boolean).map(p => [+p[1], +p[2], +p[3]]);
+    if (!P.length) return {name: c.name};
+    return {name: c.name, z: Math.max(...P.map(p => p[2])), x: mid(P, 0), y: mid(P, 1), width: span(P, p => -p[0] * u[1] + p[1] * u[0]), depth: span(P, p => p[0] * u[0] + p[1] * u[1]), height: all.length === 1 ? Math.max(...zs) - Math.min(...zs) : null};
+  });
+}
+// SAP2000 26.3's Wind Exposure Width Data (pictured 2026-12-22, C4), and the User Defined wind loads form that has the
+// same title and grid: Edit > Cut, Copy, Paste; Exposure Width; a grid of one line for each diaphragm.
+const sapExposeTable = "Auto Wind Exposure For Horizontal Diaphragms";
+async function sapExposureWidths(p, table, row, angle, after) {
+  const loads = p.auto === "User", tables = await sapRows(), kept = sapRowsOf(tables, loads ? table : sapExposeTable, "LoadPat", p.name), dia = await sapDiaphragms(angle), n = v => v == null || v === "" || !isFinite(+v) ? "" : sapPt(+(+v).toPrecision(10));
+  const cols = loads ? [["FX", "FX"], ["FY", "FY"], ["MZ", "MZ"], ["X", "X-Ord"], ["Y", "Y-Ord"]] : [["X", "X-Ord"], ["Y", "Y-Ord"], ["TribWidth", "Trib Width"], ["TribDepth", "Trib Depth"], ["TribHeight", "Trib Height"]];
+  const mode = row.ExpWidth && !/^from diaph/i.test(row.ExpWidth) ? "u" : "c";
+  const val = (r, k) => { const own = kept.find(x => x.Diaphragm === r.name); if (own && (loads || mode === "u") && own[k] != null && own[k] !== "") return own[k]; return {X: r.x, Y: r.y, TribWidth: r.width, TribDepth: r.depth, TribHeight: r.height}[k] ?? (loads ? 0 : null); };
+  const blank = Math.max(0, 16 - dia.length);
+  const d = dialog("Wind Exposure Width Data", `<style>.swG{border-collapse:collapse;width:100%;font-size:12px}.swG th,.swG td{border:1px solid #888;height:17px;padding:0 4px;text-align:center;font-weight:400}.swG td{color:#00008b}.swG td:nth-child(-n+2),.swG .ro td{background:#f0f0f0}.swG input{border:0;width:100%;box-sizing:border-box;text-align:center;color:inherit;background:none;padding:0;font:inherit}</style>
+    <div style="position:relative;margin:-4px 0 6px"><button type="button" id="ewE" style="border:0;background:none;padding:2px 8px">Edit</button><div id="ewM" hidden style="position:absolute;z-index:5;background:#fff;border:1px solid #888;box-shadow:2px 2px 4px #0004">
+      ${[["Cut", "X"], ["Copy", "C"], ["Paste", "V"]].map(([l, k]) => `<button type="button" data-ed="${l}" ${l === "Copy" ? "" : "disabled"} style="display:flex;justify-content:space-between;gap:20px;border:0;background:none;width:130px;padding:3px 10px 3px 26px"><span>${l}</span><span>Ctrl+${k}</span></button>`).join("")}</div></div>
+    <fieldset style="margin:0"><legend>Exposure Width</legend><div style="background:#a0a0a0;border:1px solid #444;height:320px;overflow:auto"><table class="swG" style="background:#fff"><thead><tr><th>Diaphragm</th><th>Diaphragm Z</th>${cols.map(c => `<th>${c[1]}</th>`).join("")}</tr></thead>
+      <tbody>${dia.map((r, i) => `<tr data-i="${i}"><td>${esc(r.name)}</td><td>${esc(n(r.z))}</td>${cols.map(c => `<td><input data-c="${c[0]}" value="${esc(n(val(r, c[0])))}"></td>`).join("")}</tr>`).join("")}${`<tr><td></td><td></td>${cols.map(() => "<td></td>").join("")}</tr>`.repeat(blank)}</tbody></table></div>
+      ${loads ? "" : `<label style="display:block;margin:8px 0 4px"><input type="radio" name="ewW" value="c" ${mode === "c" ? "checked" : ""}> Calculate from Diaphragm Extents</label><label style="display:block"><input type="radio" name="ewW" value="u" ${mode === "u" ? "checked" : ""}> User Defined</label>`}</fieldset>`,
     [["OK", d => {
-      formError(d, "");
-      const nums = {Angle: "#awA", WindVel: "#awV", SSLMult: "#awS", ShieldFact: "#awF"}, out = {...row}; delete out.LoadPat;
-      for (const [k, id] of Object.entries(nums)) { const n = parseFloat(q(d, id).value); if (!isFinite(n)) return formError(d, "Give a number in each box."), false; out[k] = String(n); }
-      const ex = q(d, "input[name=awE]:checked");
-      if (ex && (ex.value === "d") !== diaph) return formError(d, "The exposure choice: SAP2000's word for it is not in a SAP2000 save yet, so it is kept as it was. Change it in SAP2000 itself for now."), false;
-      const uz = q(d, "input[name=awZ]:checked").value; out.UserZ = uz;
-      if (uz === "Yes") { const mx = parseFloat(q(d, "#awMax").value), mn = parseFloat(q(d, "#awMin").value); if (!isFinite(mx) || !isFinite(mn) || mx <= mn) return formError(d, "Give the maximum and minimum global Z, the maximum above the minimum."), false; out.MaxZ = String(mx); out.MinZ = String(mn); }
-      sapPut(table, p.name, [out]).then(j => { if (!j.ok) return formError(d, j.error); d.close(); if (after) after(); });
+      const pick = loads ? "u" : q(d, "input[name=ewW]:checked").value;
+      if (!loads && pick === "c") { if (mode === "c") return true; after({ExpWidth: "From diaphs"}, []); return true; }
+      if (!loads && mode === "c") return formError(d, "User Defined: SAP2000's word for it is not in a SAP2000 save yet, so it cannot be kept. Choose it in SAP2000 itself for now."), false;
+      const rows = [];
+      for (const tr of d.querySelectorAll("tr[data-i]")) {
+        const r = dia[+tr.dataset.i], own = kept.find(x => x.Diaphragm === r.name), o = own ? {...own} : {Diaphragm: r.name}; delete o.LoadPat;
+        for (const c of tr.querySelectorAll("[data-c]")) { const v = parseFloat(c.value); if (!isFinite(v)) return formError(d, `Give a number in each box of ${r.name}.`), false; o[c.dataset.c] = String(v); }
+        rows.push(o);
+      }
+      if (!loads) { after(null, rows); return true; }
+      sapPut(table, p.name, rows).then(j => { if (!j.ok) return formError(d, j.error); d.close(); if (after) after(); });
       return false;
-    }, true], ["Cancel"]], {width: 640});
-  const paint = () => { const u = q(d, "input[name=awZ]:checked").value === "Yes"; ["#awMax", "#awMin"].forEach(id => { q(d, id).disabled = !u; q(d, id).previousElementSibling.style.cssText = u ? "" : "font-style:italic;color:#888"; }); q(d, "#awR").disabled = !u; };
-  d.querySelectorAll("input[name=awZ]").forEach(x => x.onchange = paint);
-  q(d, "#awR").onclick = () => { q(d, "#awMax").value = v("MaxZ", ""); q(d, "#awMin").value = v("MinZ", ""); };
-  // The footer's OK and Cancel (Enter and Escape still work through them) are hidden; the pictured ones press them.
-  const df = q(d, ".df"); df.style.display = "none";
-  q(d, "#awOk").onclick = () => df.querySelector('[data-b="0"]').click(); q(d, "#awCx").onclick = () => df.querySelector('[data-b="1"]').click();
-  paint();
+    }], ["Cancel"]], {width: 600});
+  const live = () => { const on = loads || q(d, "input[name=ewW]:checked").value === "u"; d.querySelectorAll("[data-c]").forEach(x => x.readOnly = !on); d.querySelectorAll(".swG tbody tr").forEach(t => t.classList.toggle("ro", !on)); };
+  d.querySelectorAll("input[name=ewW]").forEach(x => x.onchange = live); live();
+  const menu = on => { q(d, "#ewM").hidden = !on; };
+  q(d, "#ewE").onclick = e => { e.stopPropagation(); menu(q(d, "#ewM").hidden); }; d.addEventListener("click", () => menu(false));
+  const copy = () => navigator.clipboard && navigator.clipboard.writeText([["Diaphragm", "Diaphragm Z", ...cols.map(c => c[1])], ...[...d.querySelectorAll("tr[data-i]")].map(t => [...t.children].map(c => c.querySelector("input") ? c.querySelector("input").value : c.textContent))].map(r => r.join("\t")).join("\n")).catch(() => {});
+  q(d, "[data-ed=Copy]").onclick = copy;
+  d.addEventListener("keydown", e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "c" && !String(getSelection())) copy(); });
   return d;
 }
-// SAP2000 26.3's framed wind forms past API 4F 2013 (recount 2026-12-15b), each as pictured on P14 2026-12-15
-// (Define/load-patterns/ASCE 7-22 Wind Load Pattern - Case list.jpg, NBCC 2020 Wind Load Pattern - Terrain list.jpg).
-// Each box writes the same field of SAP2000's "Auto Wind - <code>" row that the plain table-field form wrote, and only
-// a field the row already had or that was changed: a box left at the pictured value on a row without that field stays
-// blank in the row, so SAP2000 keeps its own default (as "Blank = SAP2000's own default" did). Items: [type, field,
-// label, pictured value, options]: n a number box, s a list, t a line of text; "ind" indents the label.
-// Unverified (not in the pictures): ASCE 7-22's Case list past "4x(-e1, -e2)" (the picture cuts it; "Create All Cases"
-// is SAP2000's own word from the P12 save) and the table's words for its cases; Exposure Type's list (only C shows;
-// B, C, D are ASCE 7-22 26.7.3's); NBCC 2020's Case list (only "a" shows). Whether SAP2000 stores the speed and
-// velocity pressure in the units the labels name is not shown either: the boxes keep the row's own numbers.
-const sapWindForms = {
-  "ASCE 7-22": {title: "ASCE 7-22 Wind Load Pattern", width: 720, other: "Exposure from Frame and Area Objects", heightLeft: false, stacked: false,
-    params: [["n", "Angle", "Wind Direction Angle", "30."], ["t", "", "Wind Pressure Coefficient, Cp"],
-      ["n", "WindwardCpAlongWind", "Windward, Along Wind Direction", "0.9", "ind"], ["n", "LeewardCpAlongWind", "Leeward, Along Wind Direction", "0.6", "ind"],
-      ["n", "WindwardCpAcrossWind", "Windward, Across Wind Direction", "0.7", "ind"], ["n", "LeewardCpAcrossWind", "Leeward, Across Wind Direction", "0.4", "ind"],
-      ["s", "ASCECase", "Case  (ASCE 7-22 Fig. 27.3-8)", "Create All Cases", ["1x", "1y", "2x(+e1)", "2x(-e1)", "2y(+e1)", "2y(-e1)", "3x", "3y", "4x(+e1, +e2)", "4x(-e1, -e2)", "Create All Cases"]],
-      ["n", "E1", "e1  (ASCE 7-22 Fig. 27.3-8)", ""], ["n", "E2", "e2  (ASCE 7-22 Fig. 27.3-8)", ""]],
-    coeffs: [["n", "WindSpeed", "Wind Speed (mph)", "120"], ["s", "Exposure", "Exposure Type", "C", ["B", "C", "D"]], ["n", "Ke", "Ground Elevation Factor", "0.95"],
-      ["n", "Kzt", "Topographical Factor, Kzt", "1.1"], ["n", "GustFactor", "Gust Factor", "0.9"], ["n", "Kd", "Directionality Factor, Kd", "0.9"], ["n", "SolidRatio", "Solid / Gross Area Ratio", "", "diaphGrey"]],
-    extra: ["ExpWidth"]},
-  "NBCC 2020": {title: "NBCC 2020  Wind Load Pattern", width: 660, other: "Exposure from Area Objects", heightLeft: true, stacked: true,
-    params: [["n", "Angle", "Wind Direction Angle", "30"], ["n", "WindwardCp", "Windward Coeff, Cp", "0.9"], ["n", "LeewardCp", "Leeward Coeff, Cp", "0.6"],
-      ["s", "ASCECase", "Case (NBCC Fig. A-4.1.7.9(1))", "a", ["a"]], ["n", "E1", "e1 Ratio  (NBCC Fig. A-4.1.7.9(1))", "0.2"], ["n", "E2", "e2 Ratio  (NBCC Fig. A-4.1.7.9(1))", "0.1"]],
-    coeffs: [["n", "VelPressure", "Velocity Pressure (kPa)", "0.8"], ["n", "Cg", "Gust Effect Factor, Cg", "2.5"], ["n", "Iw", "Importance Factor, Iw", "1.15"], ["n", "Ct", "Topographic Factor, Ct", "1.1"],
-      ["s", "Terrain", "Terrain Type", "Open", ["Open", "Rough", "User", "Open(Dynamic)", "Rough(Dynamic)"]]],
-    // Ce windward and leeward (Cew, Cel) are row fields SAP2000 shows on a form not pictured yet.
-    extra: ["ExpWidth", "Cew", "Cel"]}};
-function sapWindFramed(p, table, row, after, S) {
-  const has = k => row[k] != null && row[k] !== "", diaph = has("ExposeFrom") ? /diaph/i.test(row.ExposeFrom) : true, user = row.UserZ === "Yes";
-  const extra = Object.fromEntries(S.extra.map(k => [k, has(k) ? String(row[k]) : ""]));
-  const grey = "font-style:italic;color:#888";
-  const item = ([t, k, l, v, o]) => {
-    if (t === "t") return `<span style="grid-column:1/3">${esc(l)}</span>`;
-    const dis = o === "diaphGrey" && diaph, val = has(k) ? String(row[k]) : v;
-    const lab = `<span style="white-space:nowrap;${o === "ind" ? "padding-left:36px;" : ""}${dis ? grey : ""}">${esc(l)}</span>`;
-    return lab + (t === "s" ? `<select data-wk="${k}" style="width:100px">${opts(o, val)}</select>` : `<input data-wk="${k}" data-num value="${esc(val)}" style="width:90px" ${dis ? "disabled" : ""}>`);
+async function sapWindFramed(p, table, row, after, S) {
+  const has = k => row[k] != null && row[k] !== "", api = !!S.frames, dia = api ? [] : await sapDiaphragms(row.Angle || 0), diaph = has("ExposeFrom") ? /diaph/i.test(row.ExposeFrom) : !api, user = row.UserZ === "Yes";
+  const U = esc(hmU().l), modals = ((await hmDefs()).load_cases || []).filter(c => /^modal/i.test(c.type || "")).map(c => c.name), widths = {}; let expose = null;
+  // The pictured value: "w" is the diaphragms' own width, and "" of the modal case list the first modal case.
+  const start = ([t, k, , v, o]) => v === "w" ? (dia.length && dia[0].width != null ? sapPt(+Math.max(...dia.map(x => x.width || 0)).toPrecision(8)) : "") : o === "modal" ? modals[0] || "" : v;
+  const all = [...(S.first || []), ...S.params, ...S.coeffs, ...(S.more || []).flatMap(g => g[1])].filter(i => i[1]);
+  const st = {}, was = {}; // each field as the form holds it
+  for (const i of all) {
+    const [t, k, , , o] = i; let v = start(i); was[k] = v;
+    if (has(k)) { v = String(row[k]); if (t === "n") v = sapPt(v); if (t === "s" && Array.isArray(o)) { const m = o.map(x => [].concat(x)[0]).find(x => x === v || (x !== "" && isFinite(+x) && +x === +v)); if (m) v = m; } if (t === "r") { const m = o.find(x => x[1] === v || (x[0] && x[0] === v)); v = m ? m[0] : v; } was[k] = v; }
+    st[k] = v;
+  }
+  const get = k => st[k], grey = "font-style:italic;color:#888";
+  const item = i => {
+    const [t, k, l, , o, M = {}] = i, m = M || {}, lab = `<span data-wl="${k}" style="white-space:nowrap;${m.ind ? "padding-left:36px;" : ""}">${esc(l)}</span>`, wrap = c => `<div class="swi" data-wi="${all.indexOf(i)}" style="display:grid;grid-template-columns:1fr auto${S.units ? " 24px" : ""};gap:6px;align-items:center;margin-top:${m.gap ? 12 : 5}px">${c}${S.units ? `<span>${m.unit === "L" ? U : esc(m.unit || "")}</span>` : ""}</div>`;
+    if (t === "t") return `<div style="margin-top:5px">${esc(l)}</div>`;
+    if (t === "h") return `<div data-wh style="padding-left:20px;margin-top:-4px;font-size:11px">${esc(l)}</div>`;
+    if (t === "c") return `<div class="swi" data-wi="${all.indexOf(i)}" style="margin-top:5px"><label><input type="checkbox" data-wk="${k}" ${st[k] === "Yes" ? "checked" : ""}> ${esc(l)}</label></div>`;
+    if (t === "r") return `<div class="swi" data-wi="${all.indexOf(i)}" style="margin-top:5px;${m.ind ? "padding-left:16px;" : ""}${m.down ? "" : "display:flex;gap:18px"}">${o.map(x => `<label style="${m.down ? "display:block" : ""}"><input type="radio" name="sw_${k}" data-wk="${k}" value="${esc(x[0])}" ${st[k] === x[0] ? "checked" : ""}> ${esc(x[1])}</label>`).join("")}</div>`;
+    if (t === "s") { const L = (o === "modal" ? modals : o).map(x => Array.isArray(x) ? x : [x, x]); if (st[k] !== "" && !L.some(x => x[0] === st[k])) L.push([st[k], st[k]]); return wrap(lab + `<select data-wk="${k}" style="width:100px">${L.map(x => `<option value="${esc(x[0])}" ${x[0] === st[k] ? "selected" : ""}>${esc(x[1])}</option>`).join("")}</select>`); }
+    return wrap(lab + `<input data-wk="${k}" data-num value="${esc(st[k])}" style="width:90px">`);
   };
-  const grid = items => `<div style="display:grid;grid-template-columns:1fr auto;gap:6px 10px;align-items:center">${items.map(item).join("")}</div>`;
-  const zbox = (l, id, k) => `<span id="${id}L" style="padding-left:20px">${l}</span><input id="${id}" value="${esc(has(k) ? String(row[k]) : "")}" style="width:90px">`;
-  const height = `<fieldset style="margin:0"><legend>Exposure Height</legend><div style="display:grid;grid-template-columns:1fr auto;gap:6px 10px;align-items:center">
-      <label><input type="radio" name="swZ" value="No" ${user ? "" : "checked"}> Program Calculated</label><span></span>
-      <label><input type="radio" name="swZ" value="Yes" ${user ? "checked" : ""}> User Specified</label><button type="button" id="swR">Reset Defaults</button>
-      ${zbox("Maximum Global&nbsp; Z", "swMax", "MaxZ")}${zbox("Minimum Global&nbsp; Z", "swMin", "MinZ")}</div></fieldset>`;
-  const okc = S.stacked ? `<div style="display:flex;flex-direction:column;align-items:center;gap:8px;margin-top:auto;padding:20px 0 8px"><button type="button" id="swOk" class="primary" style="width:80px">OK</button><button type="button" id="swCx" style="width:80px">Cancel</button></div>`
-    : `<div style="display:flex;justify-content:space-around;margin-top:14px"><button type="button" id="swOk" class="primary" style="width:80px">OK</button><button type="button" id="swCx" style="width:80px">Cancel</button></div>`;
+  const zs = points.map(x => +x[3]), top = zs.length ? sapPt(Math.max(...zs)) : "", bottom = zs.length ? sapPt(Math.min(...zs)) : "";
+  const zbox = (l, id, k) => `<span id="${id}L" style="padding-left:20px">${l}</span><input id="${id}" value="${esc(has(k) ? sapPt(row[k]) : S.units ? (k === "MaxZ" ? top : bottom) : "")}" style="width:90px">${S.units ? `<span>${U}</span>` : ""}`;
+  const height = `<fieldset style="margin:0"><legend>Exposure Height</legend><div style="display:grid;grid-template-columns:1fr auto${S.units ? " 24px" : ""};gap:6px 10px;align-items:center">
+      <label style="white-space:nowrap"><input type="radio" name="swZ" value="No" ${user ? "" : "checked"}> Program Calculated</label><span></span>${S.units ? "<span></span>" : ""}
+      <label><input type="radio" name="swZ" value="Yes" ${user ? "checked" : ""}> User Specified</label>${S.units ? "<span></span><span></span>" : `<button type="button" id="swR">Reset Defaults</button>`}
+      ${zbox("Maximum Global" + (S.units ? " Z" : "&nbsp; Z"), "swMax", "MaxZ")}${zbox("Minimum Global" + (S.units ? " Z" : "&nbsp; Z"), "swMin", "MinZ")}</div></fieldset>`;
+  const btns = side => `<div style="display:flex;${side ? "justify-content:center;gap:40px" : "flex-direction:column;align-items:center;gap:8px;margin-top:auto"};padding:16px 0 8px"><button type="button" id="swOk" class="primary" style="width:80px">OK</button><button type="button" id="swCx" style="width:80px">Cancel</button></div>`;
+  const leg = S.legends || ["Exposure and Pressure Coefficients", "Wind Coefficients"], group = (l, items, h, dead) => `<fieldset ${dead ? "data-dead" : ""} style="margin:0 0 8px;${h ? `min-height:${h}px` : ""}"><legend>${esc(l)}</legend>${items.map(item).join("")}</fieldset>`;
+  const fa = S.other === sapWindFA;
   const d = dialog(S.title, `<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
-    <div><fieldset style="margin:0 0 8px"><legend>Exposure and Pressure Coefficients</legend><label style="display:block"><input type="radio" name="swE" value="d" ${diaph ? "checked" : ""}> Exposure from Extents of Rigid Diaphragms</label>
-        <label style="display:block"><input type="radio" name="swE" value="a" ${diaph ? "" : "checked"}> ${esc(S.other)}</label></fieldset>
-      <fieldset style="margin:0 0 8px"><legend>Wind Exposure Parameters</legend>${grid(S.params)}<div style="text-align:center;margin-top:14px"><button type="button" id="swX" style="min-width:200px">Modify/Show Exposure Widths...</button></div></fieldset>
-      ${S.heightLeft ? height : ""}</div>
-    <div style="display:flex;flex-direction:column"><fieldset style="margin:0 0 8px"><legend>Wind Coefficients</legend>${grid(S.coeffs)}</fieldset>${S.heightLeft ? "" : height}${okc}</div></div>`,
+    <div style="display:flex;flex-direction:column"><fieldset style="margin:0 0 8px;min-height:${S.units ? 0 : 92}px"><legend>${esc(leg[0])}</legend>${(S.first || []).map(item).join("")}<label style="display:block;margin:3px 0;${api && !diaph ? grey : ""}"><input type="radio" name="swE" value="d" ${diaph ? "checked" : ""} ${api && !diaph ? "disabled" : ""}> Exposure from Extents of Rigid Diaphragms</label>
+        <label style="display:block;margin:3px 0"><input type="radio" name="swE" value="a" ${diaph ? "" : "checked"}> ${esc(S.other)}</label>
+        ${fa ? `<div id="swFA" style="padding-left:22px"><label style="display:block"><input type="checkbox" id="swFa"> Include Area Objects</label><label style="display:block"><input type="checkbox" id="swFf" ${api ? "checked" : ""}> Include Frame Objects (Open Structure)</label></div>` : ""}</fieldset>
+      <fieldset style="margin:0 0 8px;flex:1;display:flex;flex-direction:column;${S.units ? "" : "min-height:190px"}"><legend>Wind Exposure Parameters</legend><div id="swP">${S.params.map(item).join("")}</div>${api ? "" : `<div style="text-align:center;margin-top:auto;padding-top:14px"><button type="button" id="swX" style="min-width:190px">Modify/Show Exposure Widths...</button></div>`}</fieldset>
+      ${S.right ? "" : height}</div>
+    <div style="display:flex;flex-direction:column">${group(leg[1], S.coeffs, S.bottom ? 0 : 190)}${(S.more || []).map(g => group(g[0], g[1], 0, g[2])).join("")}${S.right ? height : ""}${S.bottom ? "" : btns(S.right)}</div></div>${S.bottom ? btns(true) : ""}`,
     [["OK", d => {
       formError(d, "");
       const out = {...row}; delete out.LoadPat;
-      for (const x of d.querySelectorAll("[data-wk]")) {
-        const k = x.dataset.wk, v = x.value.trim();
-        if (v === x.dataset.was && !has(k)) continue; // left as pictured on a row without it: SAP2000's own default
-        if ("num" in x.dataset && v !== "" && !isFinite(parseFloat(v))) return formError(d, `Give a number in "${x.previousElementSibling.textContent}".`), false;
-        if (v === "") delete out[k]; else out[k] = "num" in x.dataset ? String(parseFloat(v)) : v;
+      for (const i of all) {
+        const [t, k, l, , o] = i, v = String(st[k]).trim(), name = l || (Array.isArray(o) && (o.find(x => x[0] === v) || [])[1]) || k;
+        if (v === was[k]) continue; // left as it was, or as pictured on a row without it: SAP2000's own default
+        if (v === "?") return formError(d, `"${name}": SAP2000's word for it is not in a SAP2000 save yet, so it cannot be kept. Choose it in SAP2000 itself for now.`), false;
+        if (t === "n" && v !== "" && !isFinite(parseFloat(v))) return formError(d, `Give a number in "${name}".`), false;
+        if (v === "") delete out[k]; else out[k] = t === "n" ? String(parseFloat(v)) : v;
       }
-      for (const [k, v] of Object.entries(extra)) { if (v === "") delete out[k]; else out[k] = v; }
-      // The exposure keeps the row's own word: SAP2000's words for it are not in a save yet, as with API 4F 2013.
-      if ((q(d, "input[name=swE]:checked").value === "d") !== diaph) return formError(d, "The exposure choice: SAP2000's word for it is not in a SAP2000 save yet, so it is kept as it was. Change it in SAP2000 itself for now."), false;
+      if (S.units && st.WindDist !== was.WindDist && sapWindSp20[st.WindDist]) out.WindPres = String(sapWindSp20[st.WindDist]);
+      // The exposure keeps the row's own word: SAP2000's words for the other choice are not in a save yet.
+      if ((q(d, "input[name=swE]:checked").value === "d") !== diaph || (fa && api && (q(d, "#swFa").checked || !q(d, "#swFf").checked))) return formError(d, "The exposure choice: SAP2000's word for it is not in a SAP2000 save yet, so it is kept as it was. Change it in SAP2000 itself for now."), false;
       const uz = q(d, "input[name=swZ]:checked").value;
       if (uz === "Yes" || has("UserZ")) out.UserZ = uz;
       if (uz === "Yes") { const mx = parseFloat(q(d, "#swMax").value), mn = parseFloat(q(d, "#swMin").value); if (!isFinite(mx) || !isFinite(mn) || mx <= mn) return formError(d, "Give the maximum and minimum global Z, the maximum above the minimum."), false; out.MaxZ = String(mx); out.MinZ = String(mn); }
-      sapPut(table, p.name, Object.keys(out).length ? [out] : []).then(j => { if (!j.ok) return formError(d, j.error); d.close(); if (after) after(); });
+      else { delete out.MaxZ; delete out.MinZ; }
+      Object.assign(out, widths);
+      (async () => {
+        const j = await sapPut(table, p.name, Object.keys(out).length ? [out] : []); if (!j.ok) return formError(d, j.error);
+        if (expose) { const k = await sapPut(sapExposeTable, p.name, expose); if (!k.ok) return formError(d, k.error); }
+        d.close(); if (after) after();
+      })();
       return false;
-    }, true], ["Cancel"]], {width: S.width});
-  d.querySelectorAll("[data-wk]").forEach(x => x.dataset.was = x.value.trim());
-  const paint = () => { const u = q(d, "input[name=swZ]:checked").value === "Yes"; ["#swMax", "#swMin"].forEach(id => { q(d, id).disabled = !u; q(d, id + "L").style.cssText = "padding-left:20px;" + (u ? "" : grey); }); q(d, "#swR").disabled = !u; };
-  d.querySelectorAll("input[name=swZ]").forEach(x => x.onchange = paint);
-  q(d, "#swR").onclick = () => { q(d, "#swMax").value = has("MaxZ") ? String(row.MaxZ) : ""; q(d, "#swMin").value = has("MinZ") ? String(row.MinZ) : ""; };
-  // SAP2000's exposure widths form is not pictured yet: the button shows the row's fields that the pictured form has no
-  // box for, by their table names, so they can still be set as the plain table-field form let them be.
-  q(d, "#swX").onclick = () => dialog("Modify/Show Exposure Widths", `<p class="kv" style="margin-top:0">SAP2000's own form for this is not pictured yet: these are the pattern's table fields. Blank = SAP2000's own default.</p>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px 14px">${S.extra.map(k => `<span>${esc(k)}</span><input data-xk="${esc(k)}" value="${esc(extra[k])}">`).join("")}</div>`,
-    [["OK", x => { x.querySelectorAll("[data-xk]").forEach(i => extra[i.dataset.xk] = i.value.trim()); }], ["Cancel"]], {width: 380});
+    }, true], ["Cancel"]], {width: S.width || 660});
+  // What each choice greys, blanks and hides.
+  const paint = () => {
+    const u = q(d, "input[name=swZ]:checked").value === "Yes", frames = q(d, "input[name=swE]:checked").value === "a";
+    ["#swMax", "#swMin"].forEach(id => { q(d, id).disabled = !u; q(d, id + "L").style.cssText = "padding-left:20px;" + (u ? "" : grey); }); if (!S.units) q(d, "#swR").disabled = !u;
+    if (fa) q(d, "#swFA").hidden = !frames;
+    d.querySelectorAll("[data-wi]").forEach(w => {
+      const i = all[+w.dataset.wi], m = i[5] || {}, off = (m.on && !m.on(get)) || (fa && !api && frames && !!w.closest("#swP")), box = w.querySelectorAll("[data-wk]"), lab = w.querySelector("[data-wl]");
+      if (m.show) w.style.display = m.show(get) ? "grid" : "none";
+      box.forEach(x => x.disabled = !!off);
+      if (lab) lab.style.color = off && !m.black ? "#888" : "";
+      if (i[0] === "n") box[0].value = off ? (m.says ? m.says(get) : m.keep ? st[i[1]] : "") : st[i[1]];
+    });
+    d.querySelectorAll("[data-wh]").forEach(x => x.style.color = swAcross.on(get) ? "" : "#888");
+    d.querySelectorAll("[data-dead]").forEach(x => x.querySelector("legend").style.color = swDyn(get) ? "" : "#888");
+  };
+  d.querySelectorAll("[data-wk]").forEach(x => { const set = () => { if (x.type === "radio" && !x.checked) return; st[x.dataset.wk] = x.type === "checkbox" ? (x.checked ? "Yes" : "No") : x.value; }; x.addEventListener("input", set); x.addEventListener("change", () => { set(); if (x.type !== "text") paint(); }); });
+  d.querySelectorAll("input[name=swZ],input[name=swE]").forEach(x => x.addEventListener("change", paint));
+  if (!S.units) q(d, "#swR").onclick = () => { q(d, "#swMax").value = top; q(d, "#swMin").value = bottom; };
+  if (!api) q(d, "#swX").onclick = () => sapExposureWidths(p, table, row, st.Angle, (w, rows) => { if (w && (sapLoadFields[table] || []).includes("ExpWidth")) Object.assign(widths, w); expose = rows; });
   // The footer's OK and Cancel (Enter and Escape still work through them) are hidden; the pictured ones press them.
   const df = q(d, ".df"); df.style.display = "none";
   q(d, "#swOk").onclick = () => df.querySelector('[data-b="0"]').click(); q(d, "#swCx").onclick = () => df.querySelector('[data-b="1"]').click();
+  paint();
+  return d;
+}
+// SAP2000 26.3's Override Diaphragm Eccentricities (pictured 2026-12-22, C4: X and Y): the pattern's own eccentricity of
+// a diaphragm, in length units, across its direction. Kept in "Auto Seismic Eccentricity Overrides" (S04: LoadPat,
+// Diaphragm, Eccen).
+const sapEccTable = "Auto Seismic Eccentricity Overrides";
+async function sapEccOverrides(name, dir, rows, then) {
+  const y = /^Y/i.test(dir), L = rows.map(r => ({...r})), names = (await sapDiaphragms(0)).map(c => c.name); let pick = -1;
+  for (const r of L) if (!names.includes(r.Diaphragm)) names.push(r.Diaphragm);
+  const d = dialog("Override Diaphragm Eccentricities", `<fieldset style="margin:0"><legend>${y ? "Y" : "X"}-Overrides (Length)</legend><div style="display:grid;grid-template-columns:150px 90px auto;column-gap:0;align-items:end">
+      <span style="text-align:center">Diaphragm</span><span style="text-align:center">${y ? "Y-Dir<br>(Eccen X)" : "X-Dir<br>(Eccen Y)"}</span><span></span>
+      <select id="eoD">${opts(names, names[0])}</select><input id="eoV" value="0" style="box-sizing:border-box;width:100%"><span></span>
+      <div id="eoL" style="grid-column:1/3;height:110px;border:1px solid #888;background:linear-gradient(#888,#888) 150px 0/1px 100% no-repeat #fff;overflow:auto"></div>
+      <div style="display:flex;flex-direction:column;gap:8px;padding-left:12px;align-self:center"><button type="button" id="eoA">Add</button><button type="button" id="eoM">Modify</button><button type="button" id="eoX">Delete</button></div></div></fieldset>`,
+    [["OK", () => { then(L); }], ["Cancel"]], {width: 400});
+  const paint = () => { q(d, "#eoL").innerHTML = L.map((r, i) => `<div data-i="${i}" style="display:grid;grid-template-columns:150px 1fr;cursor:default;${i === pick ? "background:#3399ff;color:#fff" : ""}"><span style="padding:0 3px">${esc(r.Diaphragm)}</span><span style="padding:0 5px">${esc(sapPt(r.Eccen))}</span></div>`).join("");
+    d.querySelectorAll("#eoL [data-i]").forEach(x => x.onclick = () => { pick = +x.dataset.i; q(d, "#eoD").value = L[pick].Diaphragm; q(d, "#eoV").value = L[pick].Eccen; paint(); }); };
+  const read = () => { formError(d, ""); const D = q(d, "#eoD").value, v = parseFloat(q(d, "#eoV").value); if (!D) return formError(d, "There is no rigid diaphragm to override: define a diaphragm constraint first."), null; if (!isFinite(v)) return formError(d, "Give the eccentricity as a number."), null; return {Diaphragm: D, Eccen: String(v)}; };
+  q(d, "#eoA").onclick = () => { const r = read(); if (!r) return; if (L.some(x => x.Diaphragm === r.Diaphragm)) return formError(d, `${r.Diaphragm} has an override already: use Modify.`); L.push(r); pick = L.length - 1; paint(); };
+  q(d, "#eoM").onclick = () => { if (pick < 0) return; const r = read(); if (!r) return; if (L.some((x, i) => i !== pick && x.Diaphragm === r.Diaphragm)) return formError(d, `${r.Diaphragm} has an override already.`); L[pick] = {...L[pick], ...r}; paint(); };
+  q(d, "#eoX").onclick = () => { if (pick < 0) return; L.splice(pick, 1); pick = -1; paint(); };
   paint();
   return d;
 }
