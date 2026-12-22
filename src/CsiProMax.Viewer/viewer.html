@@ -23833,11 +23833,12 @@ function sapReleaseForm(K, r, name, was, save) {
 }
 // Define > Moving Loads > Paths... (SAP2000 26.3 Plus: Define Paths, Path Data, Move Path). A path is the Engine's lane:
 // its frames in order, each with its centerline offset; SAP2000's own Lane Definition Data keeps the discretization
-// (DiscAlong 3, DiscSpan Yes, DiscSpanFac 10 as pictured) and a width the Plus form does not show.
+// (DiscAlong 3, DiscLane Yes, DiscLaneFac 10: S02 of 2026-12-22) and a width the Plus form does not show.
 function hmSapPaths(xd, again) {
   const names = xd.lanes.map(l => l.name), find = n => xd.lanes.find(l => l.name === n);
   const one = (c, copy) => {
     const u = hmU(), name = c && !copy ? c.name : sapNextName("PATH", names), was = c && !copy ? c.name : null;
+    const dat = (c && c.data) || {}, disc = {al: dat.DiscAlong != null ? +dat.DiscAlong : sapConv(3, {f: "kN", l: "m"}, u, 0, 1, 0), on: !/^n/i.test(dat.DiscLane || ""), fac: +dat.DiscLaneFac || 10};
     let items = (c ? c.frames : hmSelected("f")).map(f => ({frame: f, offset: c ? c.offset : 0}));
     const d = dialog("Path Data", `<fieldset><div style="display:flex;align-items:center;gap:10px"><b style="width:90px">Path Name</b><input id="pN" style="flex:1" value="${esc(name)}"><span>Display Color</span><button id="pC" style="width:22px;height:16px;padding:0;background:#ff0"></button></div></fieldset>
       <fieldset><div style="display:flex;gap:10px"><div style="display:grid;grid-template-columns:110px 110px;gap:2px 4px;align-content:start"><span>Frame</span><span>Centerline Offset</span>
@@ -23845,17 +23846,18 @@ function hmSapPaths(xd, again) {
         <div style="display:flex;flex-direction:column;gap:4px;padding-top:14px"><button id="pAdd">Add</button><button id="pIns">Insert</button><button id="pMod">Modify</button><button id="pDel">Delete</button></div></div>
         <div style="display:flex;gap:8px;margin-top:8px"><button id="pRev">Reverse Order</button><button id="pSgn">Reverse Sign</button><button id="pMove">Move Path...</button></div></fieldset>
       <fieldset><legend>Discretization</legend><div style="display:grid;grid-template-columns:auto 80px auto;gap:4px 8px;align-items:center">
-        <span>Maximum Discretization Length</span><input id="pDL" type="number" step="any" value="${+sapConv(3, {f: "kN", l: "m"}, u, 0, 1, 0).toPrecision(6)}"><span></span>
-        <label><input type="checkbox" id="pDS" checked> Discretization Length Not Greater Than 1/</label><input id="pDF" type="number" step="any" value="10"><span>of Path Length</span></div></fieldset>`,
+        <span>Maximum Discretization Length</span><input id="pDL" type="number" step="any" value="${+disc.al.toPrecision(6)}"><span></span>
+        <label><input type="checkbox" id="pDS" ${disc.on ? "checked" : ""}> Discretization Length Not Greater Than 1/</label><input id="pDF" type="number" step="any" value="${disc.fac}"><span>of Path Length</span></div></fieldset>`,
       [["OK", dlg => {
         const n = q(dlg, "#pN").value.trim(); if (!n) { formError(dlg, "Give the path a name."); return false; }
         if (n !== was && names.includes(n)) { formError(dlg, `'${n}' is already defined.`); return false; }
         if (!items.length) { formError(dlg, "Add a frame to the path."); return false; }
         // The Engine keeps one centerline offset a path, as the .SDB saves so far show (sap-kinds-am L01/L02).
         if (new Set(items.map(x => x.offset)).size > 1) { formError(dlg, "The Engine keeps one centerline offset for a whole path: give every frame the same offset."); return false; }
-        // Only SAP2000's own discretization defaults are written so far (L01: 3 m, 1/10 of the path).
-        if (Math.abs(sapConv(fnum(dlg, "#pDL"), u, {f: "kN", l: "m"}, 0, 1, 0) - 3) > 1e-9 || !q(dlg, "#pDS").checked || fnum(dlg, "#pDF") !== 10) { formError(dlg, "Only SAP2000's own discretization (3 m, not greater than 1/10 of the path length) is kept so far."); return false; }
-        return submit(dlg, "define_lane", {name: n, frames: items.map(x => x.frame), offset: items[0].offset, width: c ? c.width : 3}, again);
+        const al = fnum(dlg, "#pDL"), on = q(dlg, "#pDS").checked, fac = fnum(dlg, "#pDF");
+        if (!(al > 0) || on && !(fac > 0)) { formError(dlg, "The discretization length and the fraction of the path length are above 0."); return false; }
+        const same = Math.abs(al - disc.al) < 1e-5 * disc.al && on === disc.on && (!on || fac === disc.fac);
+        return submit(dlg, "define_lane", {name: n, frames: items.map(x => x.frame), offset: items[0].offset, width: c ? c.width : 3, ...(same ? {} : {disc_along: al, disc_lane: on ? fac : 0})}, again);
       }, true], ["Cancel"]], {width: 470});
     const paint = () => { q(d, "#pLF").innerHTML = items.map((x, i) => `<option value="${i}">${esc(x.frame)}</option>`).join(""); q(d, "#pLO").innerHTML = items.map((x, i) => `<option value="${i}">${x.offset}</option>`).join("");
       const pick = q(d, "#pLF").selectedIndex >= 0; q(d, "#pIns").disabled = q(d, "#pMod").disabled = q(d, "#pDel").disabled = !pick; };
@@ -23878,15 +23880,16 @@ function hmSapPaths(xd, again) {
     del: n => hmRun("define_lane", {name: n, delete: true}, true).then(j => j.ok ? again() : hmSay(j.error, true))}, {addLabel: "Add New Path Defined From Frames..."});
 }
 // Define > Moving Loads > Vehicles... (SAP2000 26.3 Plus: Define Vehicles with Add Vehicle..., and Vehicle Data, a general
-// vehicle by its loads). Load Length Type is one of SAP2000's four (Vehicles 3 - General Vehicles 2 - Loads, LoadType); the
-// Engine keeps a general vehicle as axles at fixed distances with one uniform load, so a row of another type is refused.
+// vehicle by its loads). Load Length Type is one of SAP2000's four (Vehicles 3 - General Vehicles 2 - Loads, LoadType); each
+// load keeps its own type, distances, uniform load and axle load (2026-12-22, from S02 and P2).
 const sapLoadLengthTypes = ["Leading Load", "Trailing Load", "Fixed Length", "Variable Length"];
 function hmSapVehicles(xd, again) {
   const names = xd.vehicles.map(v => v.name), find = n => xd.vehicles.find(v => v.name === n);
   const one = (c, copy) => {
     let units = hmU();
     const name = c && !copy ? c.name : sapNextName("VEH", names);
-    let items = c && !c.standard ? c.axles.map((a, i) => ({type: "Fixed Length", min: i ? a.spacing : 0, max: "", unif: c.uniform, axle: a.load})) : [];
+    // A plain axle vehicle made here is a leading load and fixed lengths; SAP2000's own loads keep their type (S02, P2).
+    let items = c && !c.standard ? c.axles.map((a, i) => a.type ? {type: a.type, min: a.spacing, max: a.max || "", unif: a.uniform, axle: a.load} : {type: i ? "Fixed Length" : "Leading Load", min: i ? a.spacing : 0, max: "", unif: i ? c.uniform : 0, axle: a.load}) : [];
     const d = dialog("Vehicle Data", `<div style="display:flex;gap:8px"><fieldset style="flex:1"><legend>Vehicle name</legend><input id="vN" style="width:100%" value="${esc(name)}" ${c && !copy ? "disabled" : ""}></fieldset>
         <fieldset><legend>Units</legend><select id="vU" style="width:120px">${opts(sapUnitNames, sapUnitName(units))}</select></fieldset></div>
       <fieldset><legend>Load Elevation</legend><div style="height:40px;background:#000"></div></fieldset>
@@ -23899,9 +23902,10 @@ function hmSapVehicles(xd, again) {
         const n = q(dlg, "#vN").value.trim(); if (!n) { formError(dlg, "Give the vehicle a name."); return false; }
         if (!(c && !copy) && names.includes(n)) { formError(dlg, `'${n}' is already defined.`); return false; }
         if (!items.length) { formError(dlg, "Add a load to the vehicle."); return false; }
-        if (items.some(x => x.type !== "Fixed Length") || new Set(items.map(x => x.unif)).size > 1 || q(dlg, "#vStay").checked) { formError(dlg, "The Engine keeps a general vehicle as Fixed Length loads with one uniform load, not remaining fully in the path, so far."); return false; }
+        // Vehicle Remains Fully in Path is No in every save so far, so its place in the file is not known.
+        if (q(dlg, "#vStay").checked) { formError(dlg, "Vehicle Remains Fully in Path is not kept so far."); return false; }
         const u = hmU(), F = v => sapConv(v, units, u, 1, 0, 0), L = v => sapConv(v, units, u, 0, 1, 0);
-        return submit(dlg, "define_vehicle", {name: n, scale: 1, axles: items.map((x, i) => ({load: F(x.axle), spacing: i ? L(x.min) : 0})), uniform: sapConv(items[0].unif, units, u, 1, -1, 0)}, again);
+        return submit(dlg, "define_vehicle", {name: n, scale: 1, axles: items.map(x => ({type: x.type, load: F(x.axle), spacing: L(x.min), max: L(parseFloat(x.max) || 0), uniform: sapConv(x.unif, units, u, 1, -1, 0)}))}, again);
       }, true], ["Cancel"]], {width: 470});
     const row = () => ({type: q(d, "#vT").value, min: parseFloat(q(d, "#vMin").value) || 0, max: q(d, "#vMax").value, unif: parseFloat(q(d, "#vUn").value) || 0, axle: parseFloat(q(d, "#vAx").value) || 0});
     const paint = () => { q(d, "#vL").innerHTML = items.map((x, i) => `<option value="${i}">${esc(x.type)} | ${x.min} | ${x.max} | ${x.unif} | ${x.axle}</option>`).join(""); const pick = q(d, "#vL").selectedIndex >= 0; q(d, "#vIns").disabled = q(d, "#vMod").disabled = q(d, "#vDel").disabled = !pick; q(d, "#vMax").disabled = q(d, "#vT").value !== "Variable Length"; };
@@ -23912,7 +23916,7 @@ function hmSapVehicles(xd, again) {
     q(d, "#vIns").onclick = () => { if (at() >= 0) { items.splice(at(), 0, row()); paint(); } };
     q(d, "#vMod").onclick = () => { if (at() >= 0) { items[at()] = row(); paint(); } };
     q(d, "#vDel").onclick = () => { if (at() >= 0) { items.splice(at(), 1); paint(); } };
-    q(d, "#vU").onchange = () => { const nu = sapUnitOf(q(d, "#vU").value); items.forEach(x => { x.min = sapConv(x.min, units, nu, 0, 1, 0); x.unif = sapConv(x.unif, units, nu, 1, -1, 0); x.axle = sapConv(x.axle, units, nu, 1, 0, 0); }); units = nu; paint(); };
+    q(d, "#vU").onchange = () => { const nu = sapUnitOf(q(d, "#vU").value); items.forEach(x => { x.min = sapConv(x.min, units, nu, 0, 1, 0); if (x.max !== "") x.max = sapConv(parseFloat(x.max) || 0, units, nu, 0, 1, 0); x.unif = sapConv(x.unif, units, nu, 1, -1, 0); x.axle = sapConv(x.axle, units, nu, 1, 0, 0); }); units = nu; paint(); };
     paint();
     return d;
   };

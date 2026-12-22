@@ -627,11 +627,39 @@ public static partial class SdbSave
         }
         // SAP2000 26.3 makes a vehicle class of each new vehicle's name holding it at scale 1 (P1, pc-captures/tonight
         // 2026-12-14); the Engine's define_vehicle makes none, so the Engine's side gets it as the file will.
-        if (engine.TryGetValue("VEHICLES 1 - STANDARD VEHICLES", out var vehicleRows) && vehicleRows.Count > 0)
+        // A lane made here has no data of its own but its frames, width and offset: SAP2000 gives it the rest (sap-kinds-am L01,
+        // P17a, P17e, P23a), and a discretization given here (S02) keeps the other fields at SAP2000's.
+        if (engine.TryGetValue("LANE DEFINITION DATA", out var laneRows))
+        {
+            var place = 0;
+            engine["LANE DEFINITION DATA"] = laneRows.GroupBy(r => S(r, "Lane"), StringComparer.Ordinal).SelectMany(g =>
+            {
+                var rows = g.Select(r => new Dictionary<string, string>(r, StringComparer.OrdinalIgnoreCase)).ToList();
+                foreach (var r in rows) if (S(r, "LoadGroup").Length == 0) r["LoadGroup"] = "Default";
+                foreach (var (field, value) in new[] { ("DiscAlong", "3"), ("DiscAcross", "3"), ("DiscSpan", "Yes"), ("DiscSpanFac", "4"), ("DiscLane", "Yes"), ("DiscLaneFac", "10"), ("LeftType", "Interior"), ("RightType", "Interior"),
+                    ("Color", SdbModel.Colors[SdbEdits.LaneColors[Math.Min(place, SdbEdits.LaneColors.Length - 1)]]) })
+                    if (S(rows[0], field).Length == 0) rows[0][field] = value;
+                foreach (var field in new[] { "DiscSpan", "DiscLane" }) if (S(rows[0], field) == "No") rows[0].Remove(field + "Fac");
+                place++;
+                return rows;
+            }).ToList();
+        }
+        const string generalTable = "VEHICLES 2 - GENERAL VEHICLES 1 - GENERAL", loadsTable = "VEHICLES 3 - GENERAL VEHICLES 2 - LOADS";
+        if (engine.TryGetValue(loadsTable, out var loadRows))
+        {
+            // A general vehicle as SAP2000 exports it (P2, P17b, S02): no count of its loads, a maximum distance on a variable
+            // length only, no axle on the trailing load, and none of the empty trailing load the Engine's plain axles end with.
+            engine[loadsTable] = loadRows.Where(r => !(S(r, "LoadType") == "Trailing Load" && S(r, "InterAxle").Length > 0 && D(r, "InterUnif") == 0)).Select(r =>
+                r.Where(kv => !(S(r, "LoadType") == "Trailing Load" && kv.Key.Equals("InterAxle", StringComparison.OrdinalIgnoreCase)
+                    || S(r, "LoadType") == "Fixed Length" && kv.Key.Equals("InterMaxD", StringComparison.OrdinalIgnoreCase))).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase)).ToList();
+            engine[generalTable] = (engine.GetValueOrDefault(generalTable) ?? []).Select(r => r.Where(kv => !kv.Key.Equals("NumInter", StringComparison.OrdinalIgnoreCase)).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase)).ToList();
+        }
+        var vehicleRows = (engine.GetValueOrDefault("VEHICLES 1 - STANDARD VEHICLES") ?? []).Concat(engine.GetValueOrDefault(generalTable) ?? []).ToList();
+        if (vehicleRows.Count > 0)
         {
             var classRows = (engine.GetValueOrDefault("VEHICLES 4 - VEHICLE CLASSES") ?? []).ToList();
             var fileClasses = (file.GetValueOrDefault("VEHICLES 4 - VEHICLE CLASSES") ?? []).Select(r => S(r, "VehClass")).ToHashSet(StringComparer.Ordinal);
-            var fileVehicles = (file.GetValueOrDefault("VEHICLES 1 - STANDARD VEHICLES") ?? []).Select(r => S(r, "VehName")).ToHashSet(StringComparer.Ordinal);
+            var fileVehicles = (file.GetValueOrDefault("VEHICLES 1 - STANDARD VEHICLES") ?? []).Concat(file.GetValueOrDefault(generalTable) ?? []).Select(r => S(r, "VehName")).ToHashSet(StringComparer.Ordinal);
             foreach (var v in vehicleRows.Select(r => S(r, "VehName")))
                 if (!classRows.Any(r => S(r, "VehClass") == v) && (!fileVehicles.Contains(v) || fileClasses.Contains(v)))
                     classRows.Add(new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["VehClass"] = v, ["VehName"] = v, ["ScaleFactor"] = "1" });
@@ -782,6 +810,8 @@ public static partial class SdbSave
             // (SdbModel.MassSource, x032), which a file whose mass sources take no loads has not got. Dropping them took the
             // Engine's patterns away and the change was not written (define_mass_source, 0.4.115 every-command test).
             if (fields is not null && OnlyWhenUsed.TryGetValue(table, out var extra)) fields.UnionWith(extra);
+            // A seismic code's row has a field only when its options use it (S04's S1 beside S03's row without one).
+            if (fields is not null && table.StartsWith("AUTO SEISMIC - ", StringComparison.OrdinalIgnoreCase)) fields.UnionWith(rows.SelectMany(r => r.Where(kv => kv.Value.Length > 0).Select(kv => kv.Key)));
             // A cable's added weight, projected load and geometry switches are not in an export whose cables have none: kept
             // when set, so a cable given one is refused by name rather than written without it (every-option test 2026-12-15).
             var used = table.Equals("CABLE SHAPE DATA", StringComparison.OrdinalIgnoreCase) ? new[] { "AddedWt", "ProjLoad", "UseDefGeom", "UseFrames" } : [];
@@ -1086,10 +1116,11 @@ public static partial class SdbSave
     // A hyperstatic case names its base case there too (P17a BaseCase=CPM-PT8), and the Engine's scale other than 1 goes
     // in as Scale for the save to refuse by name: dropped, a file with no hyperstatic case lost both (every-option test,
     // define_hyperstatic_case on P01 and D19011, 2026-12-16).
+    // A lane's discretization factors and a vehicle load's axle and distances are on the rows that use them (S02, P2, 2026-12-22).
     // A grid line's label (GridID) is exported only when the line has one (SdbModel; SAP2000 26 sample): D19011's lines have
     // none, so dropping it wrote the Engine's new levels CPM-UP1 and CPM-UP2 as unlabelled Z lines, read back as Story3 and
     // Story4 (divide_frames levels on D19011, cloud .SDB option run 2026-12-17).
-    static readonly Dictionary<string, string[]> OnlyWhenUsed = new(StringComparer.OrdinalIgnoreCase) { ["MASS SOURCE"] = ["LoadPat", "Multiplier"], ["LOAD CASE DEFINITIONS"] = ["ModalCase", "BaseCase", "Scale"], ["GRID LINES"] = ["GridID", "TAngle", "AllVisible", "BubbleSize"] };
+    static readonly Dictionary<string, string[]> OnlyWhenUsed = new(StringComparer.OrdinalIgnoreCase) { ["MASS SOURCE"] = ["LoadPat", "Multiplier"], ["LOAD CASE DEFINITIONS"] = ["ModalCase", "BaseCase", "Scale"], ["LANE DEFINITION DATA"] = ["DiscSpanFac", "DiscLaneFac"], ["VEHICLES 3 - GENERAL VEHICLES 2 - LOADS"] = ["InterAxle", "InterMinD", "InterMaxD"], ["GRID LINES"] = ["GridID", "TAngle", "AllVisible", "BubbleSize"] };
 
     static bool Yes(Dictionary<string, string> r, string key) => S(r, key).Equals("Yes", StringComparison.OrdinalIgnoreCase);
     static string N(double v) => v.ToString("R", CultureInfo.InvariantCulture);
@@ -2202,9 +2233,18 @@ public static partial class SdbSave
         foreach (var (name, rows) in Groups(now, "LANE DEFINITION DATA", "Lane"))
         {
             rows.ForEach(x => Handled("LANE DEFINITION DATA", x));
+            // SAP2000 puts a lane's discretization on its first row (S02); a new lane has 3, 3, 1/4 of the span and 1/10 of the lane (L01).
+            var first = rows[0];
+            string L(string f, string standard) => S(first, f) is { Length: > 0 } v ? v : standard;
+            (double Along, double Across, bool Span, double SpanFac, bool Lane, double LaneFac) Disc(Dictionary<string, string> r) => (D(r, "DiscAlong"), D(r, "DiscAcross"),
+                S(r, "DiscSpan") == "Yes", S(r, "DiscSpanFac").Length > 0 ? D(r, "DiscSpanFac") : 4, S(r, "DiscLane") != "No", S(r, "DiscLaneFac").Length > 0 ? D(r, "DiscLaneFac") : 10);
+            long Tint(Dictionary<string, string> r) => SdbModel.Colors.FirstOrDefault(c => c.Value.Equals(S(r, "Color"), StringComparison.OrdinalIgnoreCase)) is { Value: not null } c ? c.Key : -1;
+            void Data() { var d = Disc(first); var color = Tint(first); if (color < 0) No($"lane {name} in the color {S(first, "Color")}"); else Do($"lane {name}'s discretization and color", e => e.SetLaneData(name, d.Along, d.Across, d.Span, d.SpanFac, d.Lane, d.LaneFac, color)); }
+            if (L("LoadGroup", "Default") != "Default" || L("LeftType", "Interior") != "Interior" || L("RightType", "Interior") != "Interior") { No($"lane {name} with a load group or edge type other than Default and Interior"); if (wasLanes.TryGetValue(name, out var hadToo)) hadToo.ForEach(x => Handled("LANE DEFINITION DATA", x)); continue; }
             if (wasLanes.TryGetValue(name, out var had))
             {
                 had.ForEach(x => Handled("LANE DEFINITION DATA", x));
+                if (Disc(had[0]) != Disc(first) || S(had[0], "Color") != S(first, "Color")) Data();
                 if (had.Count != rows.Count || had.Zip(rows).Any(p => S(p.First, "Frame") != S(p.Second, "Frame") || D(p.First, "Offset") != D(p.Second, "Offset") || D(p.First, "Width") != D(p.Second, "Width"))) No($"a change to lane {name}");
                 continue;
             }
@@ -2212,6 +2252,8 @@ public static partial class SdbSave
             var laneFrames = rows.Select(x => S(x, "Frame")).ToList();
             var (offset, width) = (D(rows[0], "Offset"), D(rows[0], "Width"));
             Do($"add lane {name} on {string.Join(", ", laneFrames)}", e => e.AddLane(name, laneFrames, offset, width));
+            var made = Math.Min(Groups(now, "LANE DEFINITION DATA", "Lane").Keys.ToList().IndexOf(name), SdbEdits.LaneColors.Length - 1);
+            if (Disc(first) != (3, 3, true, 4, true, 10) || Tint(first) != SdbEdits.LaneColors[made]) Data();
         }
         // A deleted lane (P16b: the model's only lane; SdbEdits.DeleteLane refuses one while others stay).
         foreach (var (name, rows) in wasLanes.Where(kv => !Groups(now, "LANE DEFINITION DATA", "Lane").ContainsKey(kv.Key))) { rows.ForEach(x => Handled("LANE DEFINITION DATA", x)); Delete($"delete lane {name}", e => e.DeleteLane(name)); }
@@ -2238,6 +2280,27 @@ public static partial class SdbSave
                 var vn = S(r, "VehName"); var type = S(r, "Type"); var scale = r.ContainsKey("ScaleFactor") ? D(r, "ScaleFactor") : 1;
                 newVehicles.Add(vn);
                 Do($"add vehicle {vn} ({type})", e => e.AddStandardVehicle(vn, type, scale));
+            }
+            // General vehicles by their loads (S02 of 2026-12-22, P2).
+            {
+                static double Or0(Dictionary<string, string> r, string f) => S(r, f).Length > 0 ? D(r, f) : 0;
+                const string gt = "VEHICLES 2 - GENERAL VEHICLES 1 - GENERAL", lt = "VEHICLES 3 - GENERAL VEHICLES 2 - LOADS";
+                var (hadG, hasG) = (ByKey(was, gt, "VehName"), ByKey(now, gt, "VehName"));
+                foreach (var vn in hadG.Keys.Union(hasG.Keys).ToList())
+                {
+                    List<Dictionary<string, string>> LoadsOf(Dictionary<string, List<Dictionary<string, string>>> t) => T(t, lt).Where(r => S(r, "VehName") == vn).ToList();
+                    var (hadL, hasL) = (LoadsOf(was), LoadsOf(now));
+                    var isNew = !hadG.ContainsKey(vn);
+                    if (!isNew && hasG.TryGetValue(vn, out var same) && Row(same) == Row(hadG[vn]) && hadL.Select(Row).SequenceEqual(hasL.Select(Row))) continue;
+                    if (!isNew) Handled(gt, hadG[vn]);
+                    foreach (var r in hadL.Concat(hasL)) Handled(lt, r);
+                    if (!hasG.TryGetValue(vn, out var g)) { goneVehicles.Add(vn); Do($"delete vehicle {vn}", e => e.DeleteVehicle(vn)); continue; }
+                    Handled(gt, g);
+                    if (isNew) newVehicles.Add(vn);
+                    var loads = hasL.Select(r => new SdbEdits.VehicleLoad(S(r, "LoadType"), Or0(r, "InterUnif"), Or0(r, "InterAxle"), Or0(r, "InterMinD"), Or0(r, "InterMaxD"))).ToList();
+                    var stay = S(g, "StayInLane") == "Yes";
+                    Do($"{(isNew ? "add" : "change")} general vehicle {vn} ({loads.Count} loads)", e => e.SetGeneralVehicle(vn, loads, stay));
+                }
             }
             var (goneC, addedC) = Diff(T(was, ct), T(now, ct));
             foreach (var r in goneC) { Handled(ct, r); if (!(goneVehicles.Contains(S(r, "VehClass")) && S(r, "VehName") == S(r, "VehClass"))) No($"deleting or changing vehicle class {S(r, "VehClass")}"); }
@@ -2908,6 +2971,33 @@ public static partial class SdbSave
         }
 
         NewObjects(was, now, refused, Handled, tendonsDone);
+
+        // Floor vibration excitation sets and Moving Load Case Results Saved (S02, 2026-12-22), after the joints and cases.
+        {
+            const string ft = "FLOOR VIBRATION EXCITATION SETS", rt = "BRIDGE RESPONSE";
+            var (hadF, hasF) = (ByKey(was, ft, "Name"), ByKey(now, ft, "Name"));
+            foreach (var (name, r) in hadF.Where(kv => !hasF.ContainsKey(kv.Key))) { Handled(ft, r); Do($"delete floor vibration set {name}", e => e.DeleteFloorVibrationSet(name)); }
+            foreach (var (name, r) in hasF)
+            {
+                if (hadF.TryGetValue(name, out var old) && Row(old) == Row(r)) continue;
+                if (old is not null) Handled(ft, old);
+                Handled(ft, r);
+                if (S(r, "Type") is not ("" or "Walking") || S(r, "Function").Length == 0) { No($"floor vibration set {name} that is not Walking and Active (S02 has only that)"); continue; }
+                Do($"floor vibration set {name}", e => e.SetFloorVibrationSet(name, S(r, "Ejoint"), S(r, "Rjoint"), S(r, "Function"), S(r, "ModalCase"), D(r, "Damping"), D(r, "LastFreq")));
+            }
+            var (hadR, hasR) = (T(was, rt).FirstOrDefault(), T(now, rt).FirstOrDefault());
+            if (Row(hadR ?? []) != Row(hasR ?? []))
+            {
+                if (hadR is not null) Handled(rt, hadR);
+                if (hasR is not null) Handled(rt, hasR);
+                var r = hasR ?? [];
+                var level = S(r, "CalcMethod") is "" or "Exact" ? 0 : D(r, "CalcMethod");
+                if (SdbEdits.MovingResultGroups.Any(f => S(r, f).ToUpperInvariant() is not ("" or "ALL")) || S(r, "NegLoadsOK") == "Yes" || r.Any(kv => kv.Value == "Yes" && kv.Key != "SectCut"))
+                    No("Moving Load Case Results Saved for a group, with corresponding values or with loads allowed to reduce the response (S02 has the section cuts and the refinement level)");
+                else if (level != Math.Floor(level) || level < 0) No($"a moving load refinement level of {S(r, "CalcMethod")}");
+                else Do("Moving Load Case Results Saved", e => e.SetMovingResultsSaved(S(r, "SectCut") == "Yes", (int)level));
+            }
+        }
 
         // The auto seismic codes, after the patterns, constraints and functions their rows name.
         SeismicRows(was, now, Handled, Do, No);

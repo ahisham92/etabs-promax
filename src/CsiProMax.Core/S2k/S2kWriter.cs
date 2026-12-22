@@ -542,7 +542,7 @@ public static class S2kWriter
                 {
                     var fat = f.LastIndexOf('@');
                     if (fat <= 0 || !frameNames.TryGetValue((f[..fat], f[(fat + 1)..]), out var frame)) { notes.Add($"The lane {lane.Name} names the frame {f}, which is not in the model; left out."); continue; }
-                    lanes.Add(Row(("Lane", lane.Name), ("LaneFrom", "Frame"), ("Frame", frame), ("Width", N(lane.Width)), ("Offset", N(lane.Offset)))); // SAP2000 26.3's fields and order (sap-kinds-am L01)
+                    lanes.Add([("Lane", lane.Name), ("LaneFrom", "Frame"), ("Frame", frame), ("Width", N(lane.Width)), ("Offset", N(lane.Offset)), .. LaneData(lane, f == lane.Frames[0])]); // SAP2000 26.3's fields and order (sap-kinds-am L01)
                 }
             Add(tables, "LANE DEFINITION DATA", lanes);
             // SAP2000 26's vehicle tables (0.4.40): standard vehicles, general vehicles and their loads, and classes.
@@ -550,8 +550,9 @@ public static class S2kWriter
             // A general vehicle as SAP2000's form has it: a leading load (the first axle), one row per further axle at its
             // distance with the uniform load over that length, and a trailing load (0.4.40's field keys).
             Add(tables, "VEHICLES 2 - GENERAL VEHICLES 1 - GENERAL", extras.Vehicles.Where(v => v.Standard.Length == 0).Select(v => Row(("VehName", v.Name),
-                ("NumInter", Math.Max(0, v.Axles.Count - 1).ToString(CultureInfo.InvariantCulture)), ("StayInLane", "Yes"))));
+                ("NumInter", Math.Max(0, v.Axles.Count - 1).ToString(CultureInfo.InvariantCulture)), ("StayInLane", v.StayInLane ? "Yes" : "No"))));
             Add(tables, "VEHICLES 3 - GENERAL VEHICLES 2 - LOADS", extras.Vehicles.Where(v => v.Standard.Length == 0).SelectMany(v =>
+                v.Axles.Any(a => a.Type.Length > 0) ? v.Axles.Select(a => VehicleLoad(v.Name, a)) :
                 v.Axles.Select((a, i) => i == 0
                     ? Row(("VehName", v.Name), ("LoadType", "Leading Load"), ("InterUnif", "0"), ("InterAxle", N(a.Load)))
                     : Row(("VehName", v.Name), ("LoadType", "Fixed Length"), ("InterUnif", N(v.Uniform)), ("InterAxle", N(a.Load)), ("InterMinD", N(a.Spacing)), ("InterMaxD", N(a.Spacing))))
@@ -1337,6 +1338,23 @@ public static class S2kWriter
     /// <summary>SAP2000's None section of a frame or area (no section at all).</summary>
     private static bool IsNone(string? section) => string.Equals(section, "None", StringComparison.OrdinalIgnoreCase);
     private static IReadOnlyList<(string, string)> Row(params (string, string)[] pairs) => pairs;
+
+    /// <summary>Lane Definition Data's fields after a lane's frame, width and offset, in SAP2000 26.3's order (S02 of 2026-12-22);
+    /// all but the load group are on the row of the lane's first frame (sap-kinds-am L02).</summary>
+    internal static readonly string[] LaneFields = ["LoadGroup", "DiscAlong", "DiscAcross", "DiscSpan", "DiscSpanFac", "DiscLane", "DiscLaneFac", "LeftType", "RightType", "Color"];
+
+    static IEnumerable<(string, string)> LaneData(Lane lane, bool first) => LaneFields.Where(k => (first || k == "LoadGroup") && lane.Data.TryGetValue(k, out var v) && v.Length > 0).Select(k => (k, lane.Data[k]));
+
+    /// <summary>One load of a general vehicle as SAP2000 exports it (P2, S02): a trailing load has no axle, and only a fixed or
+    /// variable length has a distance.</summary>
+    static IReadOnlyList<(string, string)> VehicleLoad(string vehicle, Axle a)
+    {
+        var row = new List<(string, string)> { ("VehName", vehicle), ("LoadType", a.Type), ("InterUnif", N(a.Uniform)) };
+        if (a.Type != "Trailing Load") row.Add(("InterAxle", N(a.Load)));
+        if (a.Type is "Fixed Length" or "Variable Length") row.Add(("InterMinD", N(a.Spacing)));
+        if (a.Type == "Variable Length" && a.Max != 0) row.Add(("InterMaxD", N(a.Max)));
+        return row;
+    }
 
     /// <summary>SAP2000's own rows of a section table (DefineTables.SapHinges) put over the rows the writer made: a
     /// section SAP2000 holds in a shape the Engine has no geometry for goes back as SAP2000 had it.</summary>

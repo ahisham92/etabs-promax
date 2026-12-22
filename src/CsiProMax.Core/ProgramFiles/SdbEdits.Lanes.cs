@@ -19,7 +19,7 @@ public sealed partial class SdbEdits
 
     /// <summary>The colours SAP2000 26.3 gave the first six lanes: Red (L01), Magenta (P17a), Red (P17e), then Gray, Blue
     /// and Green (P23a, 2026-12-17: lanes 4 to 6 on frames 216 to 218).</summary>
-    static readonly long[] LaneColors = [255, 16711935, 255, 8421504, 16711680, 65280];
+    internal static readonly long[] LaneColors = [255, 16711935, 255, 8421504, 16711680, 65280];
 
     /// <summary>The middle number of a load case's k-th lane factor record (0, number, 1.0) as the saves show it for up to
     /// six lanes: 1 for the first, 2 after (L01, P17a, P17e, P23a); a moving load case's records, its MultiLane factors, are

@@ -40,24 +40,38 @@ public static class ExtraTools
                 return new JsonObject { ["assigned"] = ExtrasDefs.AssignConstraint(m, joints, a.Text("constraint")) };
             }), a => a.Text("constraint").Length > 0 ? $"Assign the constraint {a.Text("constraint")}" : "Take joints out of their constraints"),
         new("define_lane",
-            "Adds, changes or deletes a lane for moving loads (SAP2000 Define > Moving Loads > Lanes): along frames (label@story, in order), at an offset from them, of a width.",
-            """{"type":"object","required":["name"],"properties":{"name":{"type":"string"},"frames":{"type":"array","items":{"type":"string"}},"offset":{"type":"number"},"width":{"type":"number"}""" + Del + "}}",
+            "Adds, changes or deletes a lane for moving loads (SAP2000 Define > Moving Loads > Lanes): along frames (label@story, in order), at an offset from them, of a width. disc_along: the maximum discretization length (along and across); disc_lane and disc_span: not longer than 1/this of the lane or span length (0: not used).",
+            """{"type":"object","required":["name"],"properties":{"name":{"type":"string"},"frames":{"type":"array","items":{"type":"string"}},"offset":{"type":"number"},"width":{"type":"number"},"disc_along":{"type":"number"},"disc_lane":{"type":"number"},"disc_span":{"type":"number"}""" + Del + "}}",
             Ask.Changes, (a, e) => SapCore(e, m =>
             {
                 var name = a.Need("name");
                 if (a.Flag("delete")) { ExtrasDefs.DeleteMoving(m, "lane", name); return new JsonObject { ["deleted"] = name }; }
-                var l = ExtrasDefs.SetLane(m, name, a.Texts("frames"), a.Number("offset", 0), a.Number("width", 0));
+                var data = new Dictionary<string, string>();
+                string Num(double v) => v.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+                if (Has(a, "disc_along"))
+                {
+                    if (a.Number("disc_along") <= 0) throw new ToolInputException("disc_along is a length above 0.");
+                    data["DiscAlong"] = data["DiscAcross"] = Num(a.Number("disc_along"));
+                }
+                foreach (var (key, field) in new[] { ("disc_lane", "DiscLane"), ("disc_span", "DiscSpan") })
+                    if (Has(a, key))
+                    {
+                        if (a.Number(key) < 0) throw new ToolInputException($"{key} is 0 or more.");
+                        data[field] = a.Number(key) > 0 ? "Yes" : "No";
+                        data[field + "Fac"] = a.Number(key) > 0 ? Num(a.Number(key)) : "";
+                    }
+                var l = ExtrasDefs.SetLane(m, name, a.Texts("frames"), a.Number("offset", 0), a.Number("width", 0), data);
                 return new JsonObject { ["lane"] = l.Name, ["frames"] = l.Frames.Count };
             }), a => $"{(a.Flag("delete") ? "Delete" : "Define")} the lane {a.Text("name")}"),
         new("define_vehicle",
-            "Adds, changes or deletes a vehicle (Define > Moving Loads > Vehicles): a standard one (standard: HL-93K, HL-93M, HL-93S, HS20-44, HS15-44, H20-44, H15-44, P5..P13) or a general one by its axles, front to back, each {load, spacing from the axle before}, and a uniform load along it. scale multiplies it.",
-            """{"type":"object","required":["name"],"properties":{"name":{"type":"string"},"standard":{"type":"string"},"scale":{"type":"number"},"axles":{"type":"array","items":{"type":"object","properties":{"load":{"type":"number"},"spacing":{"type":"number"}}}},"uniform":{"type":"number"}""" + Del + "}}",
+            "Adds, changes or deletes a vehicle (Define > Moving Loads > Vehicles): a standard one (standard: HL-93K, HL-93M, HL-93S, HS20-44, HS15-44, H20-44, H15-44, P5..P13) or a general one by its axles, front to back, each {load, spacing from the axle before}, and a uniform load along it; or by SAP2000's own loads when each has a type (Leading Load, Trailing Load, Fixed Length, Variable Length) with load, spacing (minimum distance), max and uniform. scale multiplies a standard one.",
+            """{"type":"object","required":["name"],"properties":{"name":{"type":"string"},"standard":{"type":"string"},"scale":{"type":"number"},"axles":{"type":"array","items":{"type":"object","properties":{"load":{"type":"number"},"spacing":{"type":"number"},"type":{"type":"string"},"max":{"type":"number"},"uniform":{"type":"number"}}}},"uniform":{"type":"number"},"stay_in_lane":{"type":"boolean"}""" + Del + "}}",
             Ask.Changes, (a, e) => SapCore(e, m =>
             {
                 var name = a.Need("name");
                 if (a.Flag("delete")) { ExtrasDefs.DeleteMoving(m, "vehicle", name); return new JsonObject { ["deleted"] = name }; }
-                var axles = Has(a, "axles") ? a.Items("axles").Select(x => new Axle { Load = x.Number("load"), Spacing = x.Number("spacing", 0) }).ToList() : [];
-                var v = ExtrasDefs.SetVehicle(m, name, a.Text("standard"), a.Number("scale", 1), axles, a.Number("uniform", 0));
+                var axles = Has(a, "axles") ? a.Items("axles").Select(x => new Axle { Load = x.Number("load", 0), Spacing = x.Number("spacing", 0), Type = x.Text("type"), Max = x.Number("max", 0), Uniform = x.Number("uniform", 0) }).ToList() : [];
+                var v = ExtrasDefs.SetVehicle(m, name, a.Text("standard"), a.Number("scale", 1), axles, a.Number("uniform", 0), a.Flag("stay_in_lane"));
                 return new JsonObject { ["vehicle"] = v.Name, ["standard"] = v.Standard, ["axles"] = v.Axles.Count };
             }), a => $"{(a.Flag("delete") ? "Delete" : "Define")} the vehicle {a.Text("name")}"),
         new("define_vehicle_class",
@@ -312,11 +326,12 @@ public static class ExtraTools
             {
                 ["name"] = c.Name, ["type"] = c.Type, ["axis"] = c.Axis, ["dofs"] = Strings(c.Dofs), ["tolerance"] = c.Tolerance, ["semi_rigid"] = c.SemiRigid, ["multi_level"] = c.MultiLevel, ["joints"] = Strings(c.Joints),
             }).ToArray()),
-            ["lanes"] = new JsonArray(x.Lanes.Select(l => (JsonNode)new JsonObject { ["name"] = l.Name, ["frames"] = Strings(l.Frames), ["offset"] = l.Offset, ["width"] = l.Width }).ToArray()),
+            ["lanes"] = new JsonArray(x.Lanes.Select(l => (JsonNode)new JsonObject { ["name"] = l.Name, ["frames"] = Strings(l.Frames), ["offset"] = l.Offset, ["width"] = l.Width, ["data"] = new JsonObject(l.Data.Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)kv.Value))) }).ToArray()),
             ["vehicles"] = new JsonArray(x.Vehicles.Select(v => (JsonNode)new JsonObject
             {
-                ["name"] = v.Name, ["standard"] = v.Standard, ["scale"] = v.Scale, ["uniform"] = v.Uniform,
-                ["axles"] = new JsonArray(v.Axles.Select(a => (JsonNode)new JsonObject { ["load"] = a.Load, ["spacing"] = a.Spacing }).ToArray()),
+                ["name"] = v.Name, ["standard"] = v.Standard, ["scale"] = v.Scale, ["uniform"] = v.Uniform, ["stay_in_lane"] = v.StayInLane,
+                ["axles"] = new JsonArray(v.Axles.Select(a => (JsonNode)(a.Type.Length == 0 ? new JsonObject { ["load"] = a.Load, ["spacing"] = a.Spacing }
+                    : new JsonObject { ["type"] = a.Type, ["load"] = a.Load, ["spacing"] = a.Spacing, ["max"] = a.Max, ["uniform"] = a.Uniform })).ToArray()),
             }).ToArray()),
             ["vehicle_classes"] = new JsonArray(x.VehicleClasses.Select(c => (JsonNode)new JsonObject
             {
