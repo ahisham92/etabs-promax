@@ -569,9 +569,14 @@ public static class ModelOps
         if (!o.Line) throw new ArgumentException($"{o} is a slab or wall; Reverse Frame Connectivity reverses frames.");
         var line = m.Line(o.Label)!;
         if (line.StoriesBelowI != 0 || line.Kind == LineKind.Column) throw new ArgumentException($"{o} is a {(line.Kind == LineKind.Column ? "column" : "frame from the story below")}; the Modeler keeps it running upward.");
+        // A force of one size along the whole beam is the same from either end, also where its line gives it as a
+        // trapezoid: ETABS 23.2 kept its record (X06 of FINALSAVES3, 2026-12-22: B1@Story2's Dead 12 to 12, 0 to 1).
+        static bool Even(ObjectLoad l) => E2k.E2kText.Unquote(E2k.E2kText.Value(l.Tokens, "TYPE") ?? "") == "TRAPF"
+            && E2k.E2kText.TryNumber(E2k.E2kText.Value(l.Tokens, "FSTART"), out var a) && E2k.E2kText.TryNumber(E2k.E2kText.Value(l.Tokens, "FEND"), out var b) && a == b
+            && E2k.E2kText.TryNumber(E2k.E2kText.Value(l.Tokens, "RDSTART"), out var from) && from == 0 && E2k.E2kText.TryNumber(E2k.E2kText.Value(l.Tokens, "RDEND"), out var to) && to == 1;
         // The load's TYPE that is not kept as it is names the refusal (run copy 2026-12-17: B412's UNIFM, a uniform
         // moment about axis 1, which turns round with the frame; no save shows what ETABS does with it).
-        var held = m.LineLoads.Where(l => l.Object == o.Label && l.Story == o.Story).Select(l => E2k.E2kText.Unquote(E2k.E2kText.Value(l.Tokens, "TYPE") ?? ""))
+        var held = m.LineLoads.Where(l => l.Object == o.Label && l.Story == o.Story && !(pointForcesStay && Even(l))).Select(l => E2k.E2kText.Unquote(E2k.E2kText.Value(l.Tokens, "TYPE") ?? ""))
             .FirstOrDefault(t => !(t.Equals("UNIFF", StringComparison.OrdinalIgnoreCase) || (pointForcesStay && t.Equals("POINTF", StringComparison.OrdinalIgnoreCase)) || t.Equals("TEMPERATURE", StringComparison.OrdinalIgnoreCase) || t.Equals("TEMP", StringComparison.OrdinalIgnoreCase)));
         if (held is not null)
             throw new ArgumentException($"{o} has a load ({held}) that no save shows reversed: take it off first, or reverse it in the program.");
