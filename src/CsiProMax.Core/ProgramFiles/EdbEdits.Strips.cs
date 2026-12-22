@@ -92,6 +92,18 @@ public sealed partial class EdbEdits
         foreach (var st in hits) st[7].Number = Mark(to);
     }
 
+    /// <summary>A SAFE 20.1 strip can be taken off when no strip of the other layer carries a mark (6 or 7) at a station where
+    /// this one crosses it: Ehab's strip-new.FDB (issue 784, 2026-12-17) added CSA1 across four strips and changed nothing of
+    /// theirs, so taking it off is the base file again. What SAFE does with a mark left by a strip that goes no save shows.</summary>
+    void CheckSafe20StripUncrossed(Value strip, string name)
+    {
+        static bool Same(double a, double b) => Math.Abs(a - b) <= 1e-6 * Math.Max(1, Math.Abs(a));
+        var own = StripStationsOf(strip.Items!).Where(st => st[7].Number is 6 or 7).Select(st => (X: st[1].Double, Y: st[2].Double)).ToList();
+        foreach (var other in List(ObjectsSection, StripList, "strips").Where(o => o != strip && o.Items is { Count: > StripLayer } g && g[StripLayer].Number != strip.Items![StripLayer].Number))
+            if (StripStationsOf(other.Items!).Any(st => st[7].Number is 6 or 7 && own.Any(p => Same(p.X, st[1].Double) && Same(p.Y, st[2].Double))))
+                throw Refused($"strip {name} taken off in SAFE 20.1's own file while strip {other.Field("Name")?.Text} is marked where it crosses it (no save shows that yet)");
+    }
+
     /// <summary>A joint's link to strip number <paramref name="number"/> taken off; a joint left with nothing has no lists
     /// (E4: CPM-SA3 and CPM-SB3).</summary>
     void DisconnectStrip(Value joint, int number)
