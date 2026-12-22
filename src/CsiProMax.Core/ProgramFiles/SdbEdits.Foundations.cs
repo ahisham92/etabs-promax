@@ -191,9 +191,11 @@ public sealed partial class SdbEdits
         var p = list.FirstOrDefault(x => x.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no foundation property {name}.");
         if (root.Field("FoundationAssemblies")?.Items is { Count: > 0 })
             throw Refused($"deleting foundation property {name} in a model with foundations drawn; a SAP2000 26.3 save of a property deleted beside drawn foundations is needed");
-        if (list.Count == 1) throw Refused($"deleting foundation property {name}, the model's last; a SAP2000 26.3 save of the list emptied is needed");
         list.Remove(p);
-        Count(holder!);
+        // The last one gone: SAP2000 writes no list at all, as in a model that never had one (S12b, SAP2000 26.3, Ahmed's PC
+        // 2026-12-22: P22a with CPM-FOOT3, its only footing, deleted; nothing else in the file differs).
+        if (list.Count == 0) { holder!.Items = null; holder.Rows = 0; holder.Columns = 0; }
+        else Count(holder!);
     }
 
     static string? Tag(string xml, string tag) => Regex.Match(xml, $"<{tag}>([^<]*)</{tag}>") is { Success: true } m ? m.Groups[1].Value : null;

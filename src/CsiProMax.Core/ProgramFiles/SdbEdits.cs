@@ -1701,17 +1701,19 @@ public sealed partial class SdbEdits
         SetCaseLoads(name, loads);
     }
 
-    /// <summary>A new linear static case of its own (Define > Load Cases > Add New, not the case a new pattern brings).
-    /// Every other new case takes an entry in each design limit state's case list that lists every case, by its kind
-    /// (N01 nonlinear 0/0, P16a/P17a response spectrum 0/2 then 0/0, a pattern's case by its design type), but no SAP2000
-    /// save showed a linear static case added on such a model (the pile's two limit states; sap-vars v063 has none). So
-    /// there it is refused by name rather than written with its lists a case short (cloud .SDB option run on P01,
-    /// 2026-12-17: the case's later delete found the list one short); a model whose lists are empty (D19011) takes it.</summary>
+    /// <summary>A new linear static case of its own (Define > Load Cases > Add New, not the case a new pattern brings):
+    /// <see cref="AddStaticCase"/>, plus an entry of 0 and 0 in each design limit state's case list that lists every case
+    /// (S12a, SAP2000 26.3, Ahmed's PC 2026-12-22: LS-NEW with Bollard 1 on the pile P01, both limit states). A model
+    /// whose lists are empty (D19011) keeps them empty. Field 5 is 0 for a case of its own and 1 for the one a pattern brought
+    /// (S12a, and sap-vars v063 LS2 through the API). The load entry's last 49 bytes and the run state stay empty, as the
+    /// API leaves them in v063; the window writes four ones and "not run" there.</summary>
     public void AddOwnStaticCase(string name, IReadOnlyList<(string Pattern, double Factor)> loads)
     {
-        if (LimitStateLists().Count > 0)
-            throw Refused($"linear static case {name} on a model whose design limit states list every case: no SAP2000 26.3 save showed the new case's entry there");
+        var states = LimitStateLists();
         AddStaticCase(name, loads);
+        if (List("LoadCases")[^1].Items![5] is not { Kind: Kind.Int32 or Kind.Int16 or Kind.Byte } own) throw NoTemplate("a load case record of the shape SAP2000 26.3 saved");
+        own.Number = 0;
+        AddLimitStateEntries(states);
     }
 
     /// <summary>A new case after the last: a copy of the model's last linear static case of one pattern with no run block
