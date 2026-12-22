@@ -189,7 +189,7 @@ public static class ExtraTools
             }), a => $"{(a.Flag("delete") ? "Delete" : "Define")} the hyperstatic case {a.Text("name")}"),
         new("set_punching_overwrite",
             "Adds, changes or deletes a punching shear overwrite at a point of a slab (Design > Concrete Slab Design > Punching Shear Overwrites), for ETABS and SAFE: " + // ETABS itself
-            "point and story (the column or load point on the slab's story); check: Program Determined, Yes or No; location: Auto, Interior, Edge 1 to Edge 4 or Corner 1 to Corner 4; " +
+            "point and story (the column or load point on the slab's story); check: Program Determined, No or Yes (SAFE has no Yes); location: Auto, Interior, Edge 1 to Edge 4 or Corner 1 to Corner 4; " +
             "perimeter: the critical perimeter's corners about the point [[x, y] or [x, y, corner radius], ...], left out for the program's own; " +
             "reinforcement: {type: None, Rebar Ties or Stud Rails, pattern: Radial or Orthogonal, fy, diameter, spacing}.",
             """{"type":"object","required":["point","story"],"properties":{"point":{"type":"string"},"story":{"type":"string"},"check":{"type":"string","enum":["Program Determined","Yes","No"]},""" +
@@ -199,6 +199,7 @@ public static class ExtraTools
             {
                 var point = a.Need("point"); var story = a.Need("story");
                 if (a.Flag("delete")) { SlabDefs.DeletePunching(m, point, story); return new JsonObject { ["deleted"] = point + "@" + story }; }
+                if (ToolPrograms.SafePunchingCheckRefusal(m, a.Text("check", "Program Determined")) is { } noCheck) throw new ToolInputException(noCheck);
                 var r = Has(a, "reinforcement") ? a.GetProperty("reinforcement") : default;
                 var p = SlabDefs.SetPunching(m, new SlabDefs.Punching(point, story, a.Text("check", "Program Determined"), a.Text("location", "Auto"),
                     Has(a, "perimeter") ? a.Items("perimeter").Select(c => c.EnumerateArray().Select(v => v.GetDouble()).ToArray()).ToList() : null,
@@ -386,7 +387,7 @@ public static class ExtraTools
                 ["perimeter"] = p.Perimeter is null ? null : new JsonArray(p.Perimeter.Select(c => (JsonNode)new JsonArray(c[0], c[1], c[2])).ToArray()),
                 ["reinforcement"] = new JsonObject { ["type"] = p.Reinforcement, ["pattern"] = p.Pattern, ["fy"] = p.Fy, ["diameter"] = p.Diameter, ["spacing"] = p.Spacing },
             }).ToArray()),
-            ["punching_checks"] = Strings(SlabDefs.PunchingChecks), ["punching_locations"] = Strings(SlabDefs.PunchingLocations),
+            ["punching_checks"] = Strings(SlabDefs.PunchingChecks.Where(c => ToolPrograms.SafePunchingCheckRefusal(m, c) is null)), ["punching_locations"] = Strings(SlabDefs.PunchingLocations),
             ["punching_reinforcements"] = Strings(SlabDefs.PunchingReinforcements), ["punching_patterns"] = Strings(SlabDefs.PunchingPatterns),
             ["openings"] = new JsonArray(SlabDefs.Openings(m).Select(o => (JsonNode)new JsonObject
             {
