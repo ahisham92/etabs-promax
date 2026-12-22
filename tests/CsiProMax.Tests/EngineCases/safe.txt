@@ -250,9 +250,9 @@ sap_object_data kind=tendon	sap_object_data|{"kind":"tendon"}
 sap_object_data kind=solid	sap_object_data|{"kind":"solid"}
 sap_object_data kind=link	sap_object_data|{"kind":"link"}
 sap_object_data objects	sap_object_data|{"objects":["{BEAM}"]}
-set_detailing_rules form=slab	set_detailing_rules|{"form":"slab","values":{"main":{"curt":"rules","checkDev":true},"long":{"maxSp":0.2}}}
-set_detailing_rules form=column	set_detailing_rules|{"form":"column","values":{"main":{"curt":"rules","checkDev":true},"long":{"maxSp":0.2}}}
-set_detailing_rules form=wall	set_detailing_rules|{"form":"wall","values":{"main":{"curt":"rules","checkDev":true},"long":{"maxSp":0.2}}}
+set_detailing_rules form=slab	NOTIN|set_detailing_rules|{"form":"slab","values":{"main":{"curt":"rules","checkDev":true},"long":{"maxSp":0.2}}}|-|skipped: reinforcement detailing is left out of the every-command tests (Ahmed 2026-12-06 18:44 Cairo); its rules are the Engine\'s own tables
+set_detailing_rules form=column	NOTIN|set_detailing_rules|{"form":"column","values":{"main":{"curt":"rules","checkDev":true},"long":{"maxSp":0.2}}}|-|skipped: reinforcement detailing is left out of the every-command tests (Ahmed 2026-12-06 18:44 Cairo); its rules are the Engine\'s own tables
+set_detailing_rules form=wall	NOTIN|set_detailing_rules|{"form":"wall","values":{"main":{"curt":"rules","checkDev":true},"long":{"maxSp":0.2}}}|-|skipped: reinforcement detailing is left out of the every-command tests (Ahmed 2026-12-06 18:44 Cairo); its rules are the Engine\'s own tables
 set_display_units temperature=F	set_display_units|{"force":"N","length":"mm","temperature":"F"}
 set_live_load_reduction method=None	set_live_load_reduction|{"method":"None","code":"ASCE7-10","default_min":true}
 set_live_load_reduction method=User	set_live_load_reduction|{"method":"User","code":"ASCE7-10","default_min":true}

@@ -130,6 +130,7 @@ public static partial class EdbSave
         PunchingDefaults(target); // EdbSave.Punching.cs
         SpliceWords(target);
         OptionWords(target);
+        if (file.Program.StartsWith("SAFE", StringComparison.Ordinal)) SafeTables.IntoModel(target);
         LlrfWords(target);
         LayerLines(target);
         TrapezoidLines(before, target);
