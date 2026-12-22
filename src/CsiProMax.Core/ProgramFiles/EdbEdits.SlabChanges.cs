@@ -3,11 +3,12 @@ namespace CsiProMax.ProgramFiles;
 public sealed partial class EdbEdits
 {
     /// <summary>A plain or drop slab property's modelling type: field 6 of its record, 1 ShellThin and 2 ShellThick, as
-    /// ETABS 23.2 saved a plate (H13 of batch H: a ShellThick slab from a ShellThin one differs there only).</summary>
+    /// ETABS 23.2 saved a plate (H13 of batch H: a ShellThick slab from a ShellThin one differs there only), and 3 Membrane, as 00-base's own Plank1 is (SetSlabOneWay; the staggered truss
+    /// template's planks on the run copy, 2026-12-22).</summary>
     public void SetSlabModeling(string name, string modeling)
     {
         var p = SlabRecord(name);
-        p.Items![6].Number = modeling switch { "ShellThin" => 1, "ShellThick" => 2, _ => throw Refused($"modelling type {modeling}; the proven ones are ShellThin and ShellThick") };
+        p.Items![6].Number = modeling switch { "ShellThin" => 1, "ShellThick" => 2, "Membrane" => 3, _ => throw Refused($"modelling type {modeling}; the proven ones are ShellThin, ShellThick and Membrane") };
         Changed();
     }
 

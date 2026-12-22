@@ -120,12 +120,13 @@ public sealed partial class EdbEdits
     /// <summary>Adds a slab property of a slab type and modelling type as ETABS 23.2 saved them from a plain slab (batch H,
     /// 2026-12-05): a drop panel (H12: slab type 1 in the deck record's field 19, every thickness the drop's), a plate
     /// (H13: modelling type ShellThick, field 6 = 2) and a ribbed slab (H11: slab type 3, membrane and bending thickness
-    /// 0, the overall depth in SlabThickness and the slab thickness, spacing, rib widths and rib axis in fields 28-33).</summary>
+    /// 0, the overall depth in SlabThickness and the slab thickness, spacing, rib widths and rib axis in fields 28-33).
+    /// A membrane slab is modelling type 3, as 00-base's own Plank1 (SetSlabModeling).</summary>
     public void AddSlabPropertyOfType(string name, string like, string slabType, string modeling, double thickness, Ribs? ribs)
     {
         // SAFE 20.1 also keeps a mat (5) and a footing (6) so (its saves of CPM-M30 and CPM-F24, safe20-edits5, Ehab 2026-12-06).
         var type = slabType switch { "Slab" => 0, "Drop" => 1, "Ribbed" => 3, "Mat" when IsSafe20 => 5, "Footing" when IsSafe20 => 6, _ => throw Refused($"slab type {slabType}; the proven ones are Slab, Drop and Ribbed") };
-        var model = modeling switch { "ShellThin" => 1, "ShellThick" => 2, _ => throw Refused($"modelling type {modeling}; the proven ones are ShellThin and ShellThick") };
+        var model = modeling switch { "ShellThin" => 1, "ShellThick" => 2, "Membrane" when type == 0 => 3, _ => throw Refused($"modelling type {modeling}; the proven ones are ShellThin and ShellThick, and Membrane for a plain slab") };
         if (thickness <= 0) throw Refused($"a thickness of {N(thickness)}");
         if ((type == 3) != (ribs is not null)) throw Refused(type == 3 ? "a ribbed slab without its ribs" : "ribs on a slab that is not ribbed");
         if (ribs is not null && (ribs.ParallelTo is not (1 or 2) || ribs.OverallDepth <= thickness || ribs.WidthTop <= 0 || ribs.WidthBottom <= 0 || ribs.Spacing <= ribs.WidthTop))

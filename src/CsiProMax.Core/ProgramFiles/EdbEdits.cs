@@ -315,7 +315,14 @@ public sealed partial class EdbEdits
         {
             if (story == baseLevel) return joints.LastOrDefault(j => Alone(j, story)) ?? FromShapes(story);
             if (OnStoryOrNear(joints, story, Alone) is { } alone) return alone;
-            if (OnStoryOrNear(joints, story, Framed) is not { } framed) return FromShapes(story);
+            // A level whose joints all carry a floor or a load has neither: the joint is copied from the nearest other level, as on a
+            // story with no joint yet (template staggered_truss on 00-base, whose Story2 has two floors, 2026-12-22).
+            if (OnStoryOrNear(joints, story, Framed) is not { } framed)
+            {
+                if (OnStoryOrNear(joints, story, Alone, evenIfJointsThere: true) is { } far) return far;
+                if (OnStoryOrNear(joints, story, Framed, evenIfJointsThere: true) is not { } farFramed) return FromShapes(story);
+                framed = farFramed;
+            }
             madeAlone.Add(framed);
             return framed;
         }
@@ -400,6 +407,8 @@ public sealed partial class EdbEdits
                 types.Items!.RemoveRange(1, types.Items.Count - 1);
                 numbers.Items!.RemoveRange(1, numbers.Items.Count - 1);
             }
+            // Field 20's first flag is 1 on the top story's joints only (29 of series 2): a joint copied from another level gets its own.
+            if (story != baseLevel && f[JStory].Number != story && f[20].Items is { Count: > 0 } marks) marks[0].Number = story == 1 ? 1 : 0;
             SetText(f[JName], FirstFreeNumber(joints, JName));
             f[JNumber].Number = point;
             f[JStory].Number = story;
@@ -4472,11 +4481,12 @@ public sealed partial class EdbEdits
     static InvalidDataException Refused(string what) => new($"Not changed without the program: {what}.");
     /// <summary>A joint to copy for a new one on a story: one of that story's own, or, on a story with none yet (a story
     /// just added, as the every-button run's CPM-Roof, 2026-12-05), the nearest other story's above the base, the copy
-    /// then taking the new story's number and level.</summary>
-    static Value? OnStoryOrNear(List<Value> joints, int story, Func<Value, int, bool> ok)
+    /// then taking the new story's number and level. A story with joints none of which will do gives none, unless
+    /// evenIfJointsThere.</summary>
+    static Value? OnStoryOrNear(List<Value> joints, int story, Func<Value, int, bool> ok, bool evenIfJointsThere = false)
     {
         if (joints.LastOrDefault(j => ok(j, story)) is { } own) return own;
-        if (joints.Any(j => Is(j, "Joint", 8) && j.Items![JStory].Number == story)) return null;
+        if (!evenIfJointsThere && joints.Any(j => Is(j, "Joint", 8) && j.Items![JStory].Number == story)) return null;
         var baseLevel = joints.Where(j => Is(j, "Joint", 8)).Select(j => (int)j.Items![JStory].Number).DefaultIfEmpty(0).Max();
         foreach (var other in Enumerable.Range(1, Math.Max(0, baseLevel - 1)).Where(st => st != story).OrderBy(st => Math.Abs(st - story)))
             if (joints.LastOrDefault(j => ok(j, other)) is { } near) return near;
