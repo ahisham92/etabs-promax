@@ -18,6 +18,13 @@ Standing rules: never change or remove anything another user added unless Ahmed 
 
 ## Releases
 
+### 0.4.119 (2026-12-22, ETABS and SAP2000 finalized, everything on main, on Ahmed's ask 2026-12-22 13:46 Cairo): PR 1068, 1070, 1071, 1072, 1073, 1074, 1075, 1076, 1077, 1078, 1079, 1080, 1081, 1082, 1083, 1084, 1085, 1086, 1087, 1088, 1089, 1090, 1091, 1092, 1093
+- ETABS .EDB: steel I (with fillet), angle, pipe and trapezoid sections are written with ETABS 23.2's own values (PR 1080, 1083, 1088); composite wall options and objects drawn on just-merged joints (PR 1068, 1070, 1073); the remaining forms from the 2026-12-22 pictures (PR 1082, 1093).
+- SAP2000 .SDB: every auto seismic code, histories, buckling, spectra, combinations, vehicles and lanes, section cuts, hinges, links and nonlinear settings (PR 1071, 1072, 1075 to 1079, 1086, 1090); forms from the 2026-12-22 pictures (PR 1082, 1091, 1093); Ehab's SAP2000 24 findings (PR 1087, 1092).
+- SAFE 20.1 .FDB: tendons, strips, slab rebar, slab types and sections from Ehab's saves (PR 1081, 1084, 1085, 1089).
+- Several windows also from an outside chat: calls run on the chosen model (PR 1074).
+- Known gaps, refused by name: ETABS section sizes ETABS was not seen to make (metre models, fillet radii) and general grid lines; SAP2000 seismic codes KDS 41 17 00-2019, TSC-2018 and Italian NTC until their values are given, pile foundation types, and form options no SAP2000 save shows. The SAP2000 24 fixes wait for Ehab's rerun.
+
 ### 0.4.118 (2026-12-22, everything on main, on Ahmed's ask 2026-12-22 08:49 Cairo to publish once the several-windows check was done): PR 962, 965, 966, 967, 968, 969, 970, 971, 972, 973, 974, 975, 976, 977, 978, 980, 981, 982, 983, 984, 985, 986, 987, 988, 989, 990, 991, 992, 993, 994, 996, 997, 998, 999, 1000, 1002, 1004, 1005, 1006, 1007, 1008, 1009, 1010, 1011, 1012, 1013, 1014, 1015, 1016, 1017, 1018, 1019, 1020, 1021, 1022, 1023, 1024, 1025, 1027, 1028, 1029, 1030, 1031, 1032, 1033, 1034, 1035, 1036, 1037, 1038, 1039, 1040, 1041, 1042, 1043, 1044, 1045, 1046, 1047, 1048, 1049, 1050, 1051, 1052, 1053, 1054, 1055, 1056, 1057, 1058, 1059, 1060, 1061, 1062, 1063, 1064, 1065, 1066, 1067
 - Several CSI ProMax windows: each stays with the program window it was opened from, with its own model and chat, and none restarts by itself (PR 976, 1067).
 - ETABS .EDB: more of what ETABS 23.2 saved is written (punching overwrites, composite walls, design section cuts, spline and circular edges, floors of section None), and three causes of every later save being refused are fixed (PR 962 to 975, 1037, 1062 to 1065).
