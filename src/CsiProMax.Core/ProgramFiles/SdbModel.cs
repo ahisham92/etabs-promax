@@ -639,8 +639,9 @@ public static class SdbModel
                         var r = Row("GENERAL GRIDS");
                         Add(r, "CoordSys", name, from + ".Name");
                         Add(r, "GridID", line.Field("GridID")!.Text, at + ".GridID");
-                        Add(r, "LineType", Word("General grid line type", At(line, 10).Number, (1, "Straight")), at + ".10");
+                        Add(r, "LineType", Word("General grid line type", At(line, 10).Number, (1, "Straight"), (2, "Arc")), at + ".10"); // F8 GC, 2026-12-22
                         foreach (var (k, field) in new[] { (4, "X1"), (5, "Y1"), (6, "X2"), (7, "Y2") }) Add(r, field, N(At(line, k).Double), $"{at}.{k}");
+                        if (At(line, 10).Number == 2) { Add(r, "XC", N(At(line, 8).Double), at + ".8"); Add(r, "YC", N(At(line, 9).Double), at + ".9"); }
                         Add(r, "PrimaryGrid", At(line, 11).Number == 2 ? "No" : "Yes", at + ".11");
                         Add(r, "LineColor", Color("Grid line", line.Field("Color")!.Number), at + ".Color");
                         Add(r, "ColorByUser", Yes(At(line, 13).Number), at + ".13");
@@ -648,6 +649,8 @@ public static class SdbModel
                         Add(r, "SwitchBub", Yes(At(line, 15).Number), at + ".15");
                         Add(r, "Visible", Yes(At(line, 19).Number), at + ".19");
                     }
+                // A system turned General keeps its X, Y and Z lines in the file, and SAP2000's tables no longer show them (F8b, S5a, 2026-12-22).
+                if (At(cs, 1).Number == 3) continue;
                 var first = true;
                 foreach (var (axis, list) in new[] { (cylindrical ? "R" : "X", "XGrids"), (cylindrical ? "T" : "Y", "YGrids"), ("Z", "ZGrids") })
                 {
@@ -1803,7 +1806,8 @@ public static class SdbModel
             var tail = At(f, 49).Bytes;
             var shape = Row("CABLE SHAPE DATA");
             Add(shape, "Cable", name, from + ".Name");
-            Add(shape, "CableType", Word($"Cable {name} type", d[2].Number, (6, "Maximum Vertical Sag"), (8, "Undeformed Length")), from + ".Cable.2"); // C03, C02
+            Add(shape, "CableType", Word($"Cable {name} type", d[2].Number, (1, "Minimum Tension At I-End"), (2, "Minimum Tension At J-End"), (3, "Tension At I-End"), (4, "Tension At J-End"), (5, "Horizontal Tension Component"),
+                (6, "Maximum Vertical Sag"), (7, "Low-Point Vertical Sag"), (8, "Undeformed Length"), (9, "Undeformed Relative Length")), from + ".Cable.2"); // C03, C02, F9
             Add(shape, "NumSegs", d[0].Number.ToString(CultureInfo.InvariantCulture), from + ".Cable.0");
             string[] keys = ["TensionI", "TensionJ", "TensionHorz", "SagMax", "SagLow"];
             for (var k = 0; k < keys.Length; k++) Add(shape, keys[k], N(d[3 + k].Double), $"{from}.Cable.{3 + k}");

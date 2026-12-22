@@ -176,8 +176,12 @@ public sealed partial class SdbEdits
     static readonly byte[] CableObjectSeed = Convert.FromHexString("010D535F4C494E454F424A4543545304000000033133390000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002463353739306261662D343836322D346664372D386263392D613338623031336136356366000000000102000000010000007D1C000001000000000000000000000000000000000000000000000000000000020000000300000000000000000000E03F0300000000000000000000000000000000000000000000000000000000000000000000000014400000000000001440000000000000000000000000000001000100000000000000000000000000000000000000000000000000000000000001060000000000000000000000000000000000000000000000000000000100010A00000001010101010101010101010A000000010101010101010101010000000000000000000C00000001155459566563746F7253706563696669636174696F6E01000000010000000100000003000000010000000000000000000000000000000000F03F00000000000000000000000000000000010300000003000000000000000000F03F0000000000000080000000000000000000000000000000000000000000000000000000000000F0BF0000000000000000000000000000F03F0000000000000000010300000003000000000000000000F03F0000000000000080000000000000000000000000000000000000000000000000000000000000F0BF0000000000000000000000000000F03F0000000000000000010A0000000000000000000000000000000000000000000200000011000000011100000001075459506F696E740100000000000000000044400000000000003E40000000000000344001075459506F696E740100000000000000002844400000000000003E40000000000000344001075459506F696E740100000000000000005044400000000000003E40000000000000344001075459506F696E740100000000000000007844400000000000003E40000000000000344001075459506F696E74010000000000000000A044400000000000003E40000000000000344001075459506F696E74010000000000000000C844400000000000003E40000000000000344001075459506F696E74010000000000000000F044400000000000003E40000000000000344001075459506F696E740100000000000000001845400000000000003E40000000000000344001075459506F696E740100000000000000004045400000000000003E40000000000000344001075459506F696E740100000000000000006845400000000000003E40000000000000344001075459506F696E740100000000000000009045400000000000003E40000000000000344001075459506F696E74010000000000000000B845400000000000003E40000000000000344001075459506F696E74010000000000000000E045400000000000003E40000000000000344001075459506F696E740100000000000000000846400000000000003E40000000000000344001075459506F696E740100000000000000003046400000000000003E40000000000000344001075459506F696E740100000000000000005846400000000000003E40000000000000344001075459506F696E740100000000000000008046400000000000003E4000000000000034400110000000000000000000D43F000000000000D43F000000000000D43F000000000000D43F000000000000D43F000000000000D43F000000000000D43F000000000000D43F000000000000D43F000000000000D43F000000000000D43F000000000000D43F000000000000D43F000000000000D43F000000000000D43F000000000000D43F000000000000000000000000010E535F505454656E646F6E44617461010000000000000000FCA9F1D24D62F83F0100000000000000000000000000010B535F4361626C654461746101000000010000000008000000A09A655A8580F13FA09A655A8580F13F52E8A8C9CC7FF13F10F82B2CE8F6963F10F82B2CE8F6963F0000000000000000000000000000000000000000000000000000000000000000000000000000001440000000000000F03F010B535F437572766544617461010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000050000000900000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000");
 
     /// <summary>The cable types the saves showed, by the code SAP2000 keeps (C02: 8 Undeformed Length; C03: 6 Maximum
-    /// Vertical Sag). Each other type is refused until a save shows its code.</summary>
-    static readonly Dictionary<string, int> CableTypeCodes = new(StringComparer.OrdinalIgnoreCase) { ["Undeformed Length"] = 8, ["Maximum Vertical Sag"] = 6 };
+    /// Vertical Sag; F9 CB-1 to CB-7, 2026-12-22: the other seven, in the order of SAP2000's list).</summary>
+    static readonly Dictionary<string, int> CableTypeCodes = new(StringComparer.OrdinalIgnoreCase) 
+    {
+        ["Minimum Tension At I-End"] = 1, ["Minimum Tension At J-End"] = 2, ["Tension At I-End"] = 3, ["Tension At J-End"] = 4, ["Horizontal Tension Component"] = 5,
+        ["Maximum Vertical Sag"] = 6, ["Low-Point Vertical Sag"] = 7, ["Undeformed Length"] = 8, ["Undeformed Relative Length"] = 9,
+    };
 
     /// <summary>A cable section's weight and axial stiffness per length: its material's unit weight and E times its area.</summary>
     (double W, double EA) CableWeight(Value sect)
@@ -203,7 +207,19 @@ public sealed partial class SdbEdits
     {
         var (h, l0) = (0.0, chord);
         for (var k = 0; k < (projected != 0 ? 30 : 1); k++)
-            (h, l0) = code == 8 ? Catenary.ForLength(chord, w + added + projected * chord / l0, ea, value) : Catenary.ForSag(chord, w + added + projected * chord / l0, ea, value);
+            
+        {
+            var all = w + added + projected * chord / l0;
+            (h, l0) = code switch
+            {
+                1 or 2 => Catenary.ForLeastTension(chord, all, ea),
+                3 or 4 => Catenary.ForTension(chord, all, ea, value, true),
+                5 => Catenary.ForTension(chord, all, ea, value, false),
+                8 => Catenary.ForLength(chord, all, ea, value),
+                9 => Catenary.ForLength(chord, all, ea, value * chord),
+                _ => Catenary.ForSag(chord, all, ea, value), // a level cable's low point is its middle, where its sag is the most
+            };
+        }
         var wt = w + added + projected * chord / l0;
         var v = wt * l0 / 2;
         var tension = Math.Sqrt(h * h + v * v);
@@ -211,8 +227,8 @@ public sealed partial class SdbEdits
         var data = c.Field("Cable")!.Items!;
         data[0].Number = segments;
         data[2].Number = code;
-        SetDouble(data[3], tension); SetDouble(data[4], tension); SetDouble(data[5], h);
-        SetDouble(data[6], code == 6 ? value : sag); SetDouble(data[7], code == 6 ? value : sag);
+        SetDouble(data[3], code == 3 ? value : tension); SetDouble(data[4], code == 4 ? value : tension); SetDouble(data[5], code == 5 ? value : h);
+        SetDouble(data[6], code == 6 ? value : sag); SetDouble(data[7], code is 6 or 7 ? value : sag);
         var f = c.Items!;
         var tail = (byte[])f[49].Bytes.Clone();
         BitConverter.TryWriteBytes(tail.AsSpan(0), added);
@@ -463,6 +479,24 @@ static class Catenary
 
     public static (double H, double L0) ForLength(double span, double w, double ea, double l0) =>
         (Solve(h => Span(h, l0, w, ea) - span, 1e-9, 1e9), l0);
+
+    /// <summary>The undeformed length whose end tension is the least: shorter and the cable is taut, longer and it is heavy (F9 CB-1).</summary>
+    public static (double H, double L0) ForLeastTension(double span, double w, double ea)
+    {
+        double T(double l0) => Math.Sqrt(Math.Pow(ForLength(span, w, ea, l0).H, 2) + Math.Pow(w * l0 / 2, 2));
+        double a = span, b = 3 * span, g = (Math.Sqrt(5) - 1) / 2;
+        for (var k = 0; k < 90; k++) { double p = b - g * (b - a), q = a + g * (b - a); if (T(p) < T(q)) b = q; else a = p; }
+        return ForLength(span, w, ea, (a + b) / 2);
+    }
+
+    /// <summary>The taut cable whose end tension (or its horizontal part) is the one given (F9 CB-3, CB-5).</summary>
+    public static (double H, double L0) ForTension(double span, double w, double ea, double tension, bool end)
+    {
+        double T(double l0) { var h = ForLength(span, w, ea, l0).H; return end ? Math.Sqrt(h * h + Math.Pow(w * l0 / 2, 2)) : h; }
+        var longest = end ? ForLeastTension(span, w, ea).L0 : 3 * span;
+        if (tension < T(longest)) throw new NotSupportedException($"No cable {span:G6} long between its ends has a tension of {tension:G6}: the least is {T(longest):G6}.");
+        return ForLength(span, w, ea, Solve(l => T(l) - tension, span / (1 + tension / ea) * 0.99, longest));
+    }
 
     public static (double H, double L0) ForSag(double span, double w, double ea, double sag)
     {

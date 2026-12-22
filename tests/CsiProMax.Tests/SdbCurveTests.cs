@@ -99,6 +99,31 @@ static class SdbCurveTests
             catch (ToolInputException x) { Check(x.Message.Contains("SAP2000 curve type", StringComparison.Ordinal), x.Message); }
         });
 
+        yield return ("SAP2000 parabolic frame: the third point stands along the chord where it is, on a curve that is not level (F9 PB-1, PB-2, S1c)", () =>
+        {
+            var pb = SapCurve.Points(SapCurve.Parabola, [0, 70, 30], [3, 70, 32], [10, 70, 30], 10, 0);
+            Check(Math.Abs(pb[1][0] - 1) < 1e-12 && Math.Abs(pb[1][2] - 30.857142857142858) < 1e-12 && Math.Abs(pb[5][2] - 32.38095238095238) < 1e-12, "PB-1's points");
+            var high = SapCurve.Points(SapCurve.Parabola, [0, 75, 30], [3, 75, 40], [10, 75, 30], 10, 0);
+            Check(Math.Abs(high[3][2] - 40) < 1e-12 && Math.Abs(high[5][2] - 41.904761904761905) < 1e-12, "PB-2's points");
+            var deep = SapCurve.Points(SapCurve.Parabola, [-5, -12, 6], [0, 0, 0], [5, -12, 6], 10, 0);
+            Check(Math.Abs(deep[1][1] + 7.68) < 1e-12 && Math.Abs(deep[5][1]) < 1e-12, "S1c's points");
+        });
+        yield return ("SAP2000 general grid: GLOBAL converted goes into the .s2k as a General system with no Grid Lines rows, and its lines come back as the plan's grids", () =>
+        {
+            var link = new OfflineEtabs(Templates.ConcreteFrame("Sap", [6, 5], [4], 2, 3.2));
+            link.Model.Target = ProgramOptions.Sap2000;
+            static object Grid(string id, double x1, double y1, double x2, double y2, params (string, string)[] more) =>
+                new Dictionary<string, string> { ["CoordSys"] = "GLOBAL", ["GridID"] = id, ["LineType"] = more.Length > 0 ? "Arc" : "Straight", ["X1"] = x1 + "", ["Y1"] = y1 + "", ["X2"] = x2 + "", ["Y2"] = y2 + "", ["PrimaryGrid"] = "Yes", ["LineColor"] = "Red", ["ColorByUser"] = "Yes", ["BubbleSize"] = "1.25" }
+                    .Concat(more.Select(p => KeyValuePair.Create(p.Item1, p.Item2))).ToDictionary(p => p.Key, p => p.Value);
+            DefineTools.All.Single(x => x.Name == "define_table_rows").Invoke(JsonDocument.Parse(JsonSerializer.Serialize(new { table = "General Grids", name = "GLOBAL", rows = new[] { Grid("A", 0, 0, 0, 4), Grid("1", 0, 0, 11, 0), Grid("R", 0, 0, 12, 0, ("XC", "6"), ("YC", "0")) } })).RootElement, link);
+            var text = S2kWriter.Write(link.Model).Text;
+            var t = CsiTableText.Parse(text);
+            Check(t["COORDINATE SYSTEMS"].Single(r => r["Name"] == "GLOBAL")["Type"] == "General" && !t.ContainsKey("GRID LINES"), "GLOBAL is General, with no Grid Lines rows");
+            Check(t["GENERAL GRIDS"].Count == 3 && t["GENERAL GRIDS"].Single(r => r["GridID"] == "R")["XC"] == "6", "the arc's centre");
+            var back = S2kReader.Read(text, "t").Model;
+            Check(back.Grids.Count == 2 && back.Grids.Any(g => g.Label == "A" && g.Direction == "X") && back.Grids.Any(g => g.Label == "1" && g.Direction == "Y"), "the plan's grids: " + string.Join(", ", back.Grids.Select(g => g.Label)));
+            Check(S2kWriter.Write(back).Text.Contains("Type=General", StringComparison.Ordinal), "still General");
+        });
         yield return ("SAP2000 general grid: a coordinate system of type General and its lines go into the .s2k and come back", () =>
         {
             var link = new OfflineEtabs(Templates.ConcreteFrame("Sap", [6, 5], [4], 2, 3.2));

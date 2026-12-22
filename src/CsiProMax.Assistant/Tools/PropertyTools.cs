@@ -1191,7 +1191,7 @@ public static class PropertyTools
                     var (i, j) = PropertyDefs.ReleasesOf(l);
                     list.Add(new JsonObject
                     {
-                        ["object"] = x, ["kind"] = "frame", ["section"] = l.Section,
+                        ["object"] = x, ["kind"] = "frame", ["section"] = l.Section, ["loads"] = m.LineLoads.Count(q => q.Object == label && q.Story == story),
                         ["release_i"] = new JsonArray(i.Select(r => (JsonNode)r).ToArray()), ["release_j"] = new JsonArray(j.Select(r => (JsonNode)r).ToArray()),
                         ["partial_fixity"] = new JsonObject(PropertyDefs.PartialFixity(l).Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)kv.Value))),
                         ["angle"] = double.TryParse(PropertyDefs.Value(l.Extra, "ANG"), System.Globalization.CultureInfo.InvariantCulture, out var ang) ? ang : 0,

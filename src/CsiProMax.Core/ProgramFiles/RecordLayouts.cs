@@ -49,6 +49,13 @@ public sealed class RecordLayouts
 
     public sealed record Field(Kind Kind, string? Name = null, IReadOnlyList<Field>? Items = null, int Size = 0);
 
+    /// <summary>The bytes a field of an R(...) block takes with its lists empty.</summary>
+    static int BlockSize(Field f) => f.Kind switch
+    {
+        Kind.Raw => f.Size, Kind.Byte or Kind.List => 1, Kind.Int16 => 2, Kind.Int32 or Kind.Single => 4, Kind.Int64 or Kind.Double => 8,
+        _ => throw new FormatException($"A {f.Kind} has no place in an R(...) block."),
+    };
+
     readonly Dictionary<(string Class, int Format), IReadOnlyList<Field>> layouts = new();
     readonly Dictionary<int, IReadOnlyList<Field>> sections = new();
 
@@ -199,7 +206,7 @@ public sealed class RecordLayouts
                 fields.Add(new Field(t switch
                 {
                     "L(" => Kind.List, "N(" => Kind.ListNoFlag, "M(" => Kind.Table, "Z(" => Kind.Present, "Y(" => Kind.Otherwise, "K(" => Kind.Cube, "T(" => Kind.Tail, "F(" => Kind.FirstOfList, "R(" => Kind.RawWithLists, "E(" => Kind.RestOfList, _ => Kind.Group,
-                }, groupName, Items: inner));
+                }, groupName, Items: inner, Size: t == "R(" ? inner.Sum(BlockSize) : 0));
                 continue;
             }
             if (t.Length > 1 && t[0] == 'x' && int.TryParse(t.AsSpan(1), NumberStyles.None, CultureInfo.InvariantCulture, out var size))
