@@ -115,5 +115,26 @@ static class SafeHiddenTests
             Run(etabs, "assign_joint_data", $$$"""{"objects":["{{{e.Point}}}@{{{e.Story}}}"],"tables":{"Joint Panel Zone Assignments":[{"PZFrom":"Elastic","DoublerPl":"0"}]}}""");
             Run(safe, "assign_joint_data", $$$"""{"objects":["{{{joint.Point}}}@{{{joint.Story}}}"],"tables":{"Joint Assignments - Additional Mass":[{"MassXY":"1.5","MassZ":"0"}]}}""");
         });
+
+        yield return ("SAFE hidden: the frame section shapes SAFE 20.1's Section Shape list has not are refused on a SAFE model, kept on ETABS (Ehab's picture, 2026-12-21)", () =>
+        {
+            var safe = Model("safe");
+            foreach (var shape in new[] { "Steel Pipe", "Steel Angle", "Steel Tube", "Nonprismatic", "SD Section" })
+            {
+                Refused(safe, "define_frame_shape", new JsonObject { ["name"] = "CPM-S", ["shape"] = shape }.ToJsonString(), $"SAFE has no {shape} section");
+                Check(ToolPrograms.SafeShapeRefusal(Model("etabs").Model, "CPM-S", shape) is null, "ETABS takes a " + shape);
+            }
+            foreach (var shape in ToolPrograms.SafeFrameShapes)
+                Check(ToolPrograms.SafeShapeRefusal(safe.Model, "CPM-S", shape) is null, "SAFE takes a " + shape);
+            // The Engine's own form offers the same list.
+            var page = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            Check(page.Contains("const safeShapes = [" + string.Join(", ", ToolPrograms.SafeFrameShapes.Select(x => "\"" + x + "\"")) + "];"), "the form's safeShapes is the tool's list");
+            // A section a file came with stays changeable.
+            var steel = Model("safe");
+            var mat = steel.Model.Materials.FirstOrDefault(m => m.Type == "Steel")?.Name;
+            if (mat is null) { mat = "CPM-ST"; Run(steel, "define_material_data", """{"name":"CPM-ST","type":"Steel","values":{"E":200000000,"FY":355000,"FU":510000}}"""); }
+            PropertyDefs.SetShape(steel.Model, "CPM-HELD", null, "Steel Pipe", mat, new Dictionary<string, double> { ["D"] = 0.3, ["TW"] = 0.01 });
+            Check(ToolPrograms.SafeShapeRefusal(steel.Model, "CPM-HELD", "Steel Pipe") is null, "a pipe the file holds can be changed");
+        });
     }
 }
