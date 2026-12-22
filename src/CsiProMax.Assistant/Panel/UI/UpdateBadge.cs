@@ -36,7 +36,7 @@ internal static class UpdateBadge
     /// <summary>
     /// The button at the top of the window: shown only while a newer version is known and not running yet. Its text
     /// names that version; null when this is the newest known (no button). One click installs it and the window
-    /// switches to it by itself, with the CSI program left open.
+    /// moves to it, with the CSI program left open.
     /// </summary>
     public static string? TopButton(Version current, string? latest, string? downloaded)
     {

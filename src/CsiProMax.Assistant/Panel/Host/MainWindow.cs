@@ -26,8 +26,11 @@ internal sealed class MainWindow : Window
     {
         _open = this;
         // The version that is running, where it cannot be mistaken for one that is only out or downloaded.
-        // And the program it works beside now: the window follows the program in use (ProgramFollow), so it says which.
-        Title = $"{CsiProMax.App.Product} {Update.Updater.CurrentText}" + (CsiProMax.App.Modeler || CsiProMax.App.Demo ? "" : " with " + Csi.Name);
+        // And the program and the model it works beside: several windows can be open, each for its own (Ahmed 2026-12-22).
+        ShowName(ModelWatch.Current?.Title);
+        void Named(string path, string title) => ShowName(title);
+        ModelWatch.Changed += Named;
+        Closed += (_, _) => ModelWatch.Changed -= Named;
         MinWidth = 340;
         MinHeight = 420;
         if (Brand.Icon is { } icon) Icon = icon;
@@ -72,7 +75,7 @@ internal sealed class MainWindow : Window
         if (!CsiProMax.App.Modeler) layout.Children.Add(top);
         // Under the menu, across the whole window: the Update bar, there only while a newer version is out or downloaded
         // (Ahmed: "at the top very clear so that it is a one click"). One click downloads when needed, then this window
-        // switches by itself when no work is running. The small button above stays for "Check for updates".
+        // switches when no work is running. The small button above stays for "Check for updates".
         _updateBar = UpdateBar.Build(() =>
         {
             CsiProMax.App.CheckForUpdatesInteractive();
@@ -98,6 +101,9 @@ internal sealed class MainWindow : Window
         Closing += (_, _) => Remember();
         Closed += (_, _) => { Handle = IntPtr.Zero; _open = null; };
     }
+
+    private void ShowName(string? model) =>
+        Title = WindowPlace.TitleFor(CsiProMax.App.Product, Update.Updater.CurrentText, CsiProMax.App.Modeler || CsiProMax.App.Demo ? null : Csi.Name, model);
 
     private readonly Button _updateBar;
 
@@ -498,7 +504,28 @@ internal sealed class MainWindow : Window
         Focus();
     }
 
+    /// <summary>Set when this window starts again in the same place (an update asked for, the chat switched on or off).</summary>
+    internal bool KeepPlace { get; set; }
+
+    /// <summary>The place given beside other open windows: not remembered when the user did not move the window.</summary>
+    private Rect? _stepped;
+
     private void Place()
+    {
+        PlaceFirst();
+        if (CsiProMax.App.Modeler || CsiProMax.App.Reopened) return;
+        var others = CsiProMax.Assistant.Program.Holder.OthersOpen();
+        if (others == 0) return;
+        var area = SystemParameters.WorkArea;
+        // A window on a second screen steps within the whole desktop; one on the first keeps above its taskbar.
+        var first = Left >= area.Left - 10 && Left < area.Right;
+        WindowState = WindowState.Normal;
+        (Left, Top, Height) = WindowPlace.Beside(Left, Top, Height, others, first ? area.Left : SystemParameters.VirtualScreenLeft, area.Top,
+            first ? area.Bottom : SystemParameters.VirtualScreenTop + SystemParameters.VirtualScreenHeight);
+        _stepped = new Rect(Left, Top, Width, Height);
+    }
+
+    private void PlaceFirst()
     {
         var area = SystemParameters.WorkArea;
         // The Modeler is a program: it opens full screen, every time (its window is not the narrow chat column).
@@ -549,6 +576,8 @@ internal sealed class MainWindow : Window
         {
             var b = WindowState == WindowState.Normal ? new Rect(Left, Top, Width, Height) : RestoreBounds;
             if (b.IsEmpty) return;
+            if (!KeepPlace && _stepped is { } given && WindowState == WindowState.Normal && Math.Abs(b.Left - given.Left) < 2 && Math.Abs(b.Top - given.Top) < 2
+                && Math.Abs(b.Width - given.Width) < 2 && Math.Abs(b.Height - given.Height) < 2) return;
             Directory.CreateDirectory(Path.GetDirectoryName(PlaceFile)!);
             var c = System.Globalization.CultureInfo.InvariantCulture;
             File.WriteAllText(PlaceFile, string.Join(";", b.Left.ToString("0", c), b.Top.ToString("0", c), b.Width.ToString("0", c), b.Height.ToString("0", c),

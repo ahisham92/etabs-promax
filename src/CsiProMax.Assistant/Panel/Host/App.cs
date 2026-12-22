@@ -171,7 +171,7 @@ public static class App
         // ETABS's version, for the bug reports and the system prompt: asked off the window's thread.
         try { ETABSYear = link.Info().Version; } catch (Exception) { }
         // Updates are looked for a moment after the window opens, not after the other background work: a version that
-        // is out is downloaded and switched to while the engineer is still reading the first screen.
+        // is out is downloaded early, and the window's Update button offers it.
         var updates = Task.Run(async () =>
         {
             try { await Task.Delay(UpdateDelay, stop).ConfigureAwait(false); } catch (OperationCanceledException) { return; }
@@ -231,12 +231,23 @@ public static class App
 
     private static int _switching;
 
+    private static DateTime? _switchAsked;
+
+    /// <summary>How long a click on Update counts: a slow download is still switched to, a version that comes out later is not.</summary>
+    internal static readonly TimeSpan AskedFor = TimeSpan.FromMinutes(30);
+
+    /// <summary>True when the user asked this window to move to the newer version (<paramref name="asked"/>: when they clicked).</summary>
+    internal static bool SwitchAsked(DateTime? asked, DateTime now) => asked is { } at && now - at >= TimeSpan.Zero && now - at < AskedFor;
+
     /// <summary>
     /// Switches this window to the newest downloaded version as soon as no work is running (a chat answering, a tool,
-    /// a test). An update is not left "downloaded" for someone to close and reopen a window: it is put to use.
+    /// a test). Only after the user clicked Update or Switch in this window (<see cref="SwitchAsked"/>): an open window
+    /// never restarts on its own (Ahmed 2026-12-22: "no need for restart ... it connects smoothly without restarting"),
+    /// and a window opened from now on starts on the newest version anyway (Launcher.NewestApp, Program.Newer).
     /// </summary>
     internal static void SwitchWhenIdle()
     {
+        if (!SwitchAsked(_switchAsked, DateTime.UtcNow)) return;
         if (NoUpdate || SwitchTo is null || Updater.NewestDownloaded(Updater.Current) is null) return;
         if (Interlocked.Exchange(ref _switching, 1) == 1) return;
         var stop = _life?.Token ?? CancellationToken.None;
@@ -286,7 +297,7 @@ public static class App
                 first = false;
                 try { ActivityLog.Note("update_check", $"{ex.GetType().Name}: {ex.Message}"); } catch (Exception) { }
             }
-            // A version this or another window downloaded, and work that was running then: switched to now.
+            // A version the user asked this window to move to, downloaded meanwhile by this or another window.
             if (_switching == 0) SwitchWhenIdle();
             try { await Task.Delay(LoopTick, stop).ConfigureAwait(false); }
             catch (OperationCanceledException) { return; }
@@ -296,6 +307,7 @@ public static class App
     /// <summary>Check now (Settings, the version button): runs in the background with the update window open from the start.</summary>
     internal static void CheckForUpdatesInteractive()
     {
+        _switchAsked = DateTime.UtcNow;
         if (UpdateProgress.Current is { } running && !running.Snapshot.IsFinal && running.Snapshot.Stage != UpdateStage.Idle)
         {
             running.Surfaced = true;
