@@ -276,6 +276,7 @@ public static partial class EdbSave
                 before = WithTables(E2kReader.Read(movedText), before);
             }
         }
+        var takenNames = TakenPointNames(before, planned, names); // EdbSave.LoneJoints.cs
         // A story's joint moved with the wall corner, beams and column top on it (G02b, ETABS 23.2 Ultimate 2026-12-14).
         var storyJointMoves = new List<StoryJointMove>();
         if (!file.Program.StartsWith("SAFE", StringComparison.Ordinal)) (before, storyJointMoves) = StoryJointMoves(before, planned, names);
@@ -369,6 +370,7 @@ public static partial class EdbSave
         NotesPlan(planned, file, plan, edits, refused);
         SpandrelMultistoryPlan(before, target, plan, edits);
         if (lineLabels.Count + areaLabels.Count > 0) { plan.Insert(0, ($"relabel {lineLabels.Count} frames and {areaLabels.Count} areas", e => e.RenameLabels(lineLabels, areaLabels))); edits.Insert(0, $"relabel {lineLabels.Count} frames and {areaLabels.Count} areas"); }
+        for (var i = takenNames.Count - 1; i >= 0; i--) { plan.Insert(0, takenNames[i]); edits.Insert(0, takenNames[i].What); }
         // The renames go last: every other step names the stories as the file still does (a story renamed and given
         // another height, a new model saved into the program's own generic file: Story1 3 m to L1 3.5 m, Ehab 2026-12-07).
         foreach (var (from, to) in renamed) { plan.Add(($"rename story {from} to {to}", e => e.RenameStory(from, to))); edits.Add($"rename story {from} to {to}"); }
