@@ -625,11 +625,12 @@ public static class SdbModel
                 var from = $"CoordSystems[{c}]";
                 var row = Row("COORDINATE SYSTEMS");
                 Add(row, "Name", name, from + ".Name");
-                // 1 on every system of every sample, all Cartesian (a system added by the API too, sap-vars v080).
-                Add(row, "Type", Word($"Coordinate system {name} type", At(cs, 1).Number, (1, "Cartesian")), from + ".1");
+                // 1 Cartesian; 2 Cylindrical (S09b CSYS2, 2026-12-22), whose X lines are its R ones and Y lines its T ones, at angles.
+                var cylindrical = At(cs, 1).Number == 2;
+                Add(row, "Type", Word($"Coordinate system {name} type", At(cs, 1).Number, (1, "Cartesian"), (2, "Cylindrical")), from + ".1");
                 foreach (var f in new[] { "X", "Y", "Z", "AboutZ", "AboutY", "AboutX" }) Add(row, f, N(cs.Field(f)!.Double), $"{from}.{f}");
                 var first = true;
-                foreach (var (axis, list) in new[] { ("X", "XGrids"), ("Y", "YGrids"), ("Z", "ZGrids") })
+                foreach (var (axis, list) in new[] { (cylindrical ? "R" : "X", "XGrids"), (cylindrical ? "T" : "Y", "YGrids"), ("Z", "ZGrids") })
                 {
                     var guides = List(cs, list);
                     for (var g = 0; g < guides.Count; g++)
@@ -641,7 +642,7 @@ public static class SdbModel
                         Add(r, "CoordSys", name, from + ".Name");
                         Add(r, "AxisDir", axis, from + "." + list);
                         if (guide.Field("GridID")!.Text is { Length: > 0 } id) Add(r, "GridID", id, at + ".GridID"); // a grid line with no label has no GridID in the export (SAP2000 26 sample)
-                        Add(r, "XRYZCoord", N(guide.Field("Coordinate")!.Double), at + ".Coordinate");
+                        Add(r, axis == "T" ? "TAngle" : "XRYZCoord", N(guide.Field("Coordinate")!.Double), at + ".Coordinate");
                         // Line type, shown or not and the bubble's end (sap-vars v131: Secondary, not visible, at the start).
                         Add(r, "LineType", Word("Grid line type", At(guide, 11).Number, (1, "Primary"), (2, "Secondary")), at + ".11");
                         Add(r, "LineColor", Color("Grid line", guide.Field("Color")!.Number), at + ".Color");
@@ -2499,7 +2500,7 @@ public static class SdbModel
                 var cut = type is >= 1 and <= 4 && block[2] == 0 && block.AsSpan(0, 2).SequenceEqual(SdbEdits.CutByGroup.AsSpan(0, 2))
                     ? new SdbEdits.SdbCut(name, "", type, At8(18), block[31] == 1, At8(32), At8(40), At8(48), At8(56), At8(64), At8(72)) : null;
                 var advanced = cut is { Type: 1, DefaultLoc: true, A: 0, B: 0, C: 0 } && SdbEdits.IsCutAdvanced(c);
-                var known = cut is not null && block.AsSpan(14, 4).SequenceEqual(SdbEdits.CutByGroup.AsSpan(14, 4)) && block.AsSpan(26, 5).SequenceEqual(SdbEdits.CutByGroup.AsSpan(26, 5)) && (advanced || block.AsSpan(80).SequenceEqual(SdbEdits.CutByGroup.AsSpan(80)))
+                var known = cut is not null && BitConverter.ToInt32(block, 14) is 0 or 1 && (type != 1 || block[14] == 0) && block.AsSpan(26, 5).SequenceEqual(SdbEdits.CutByGroup.AsSpan(26, 5)) && (advanced || block.AsSpan(80).SequenceEqual(SdbEdits.CutByGroup.AsSpan(80)))
                     && (tail.SequenceEqual(SdbEdits.CutTail) || tail.SequenceEqual(SdbEdits.CutTailWindow) || tail.SequenceEqual(SdbEdits.CutAxes(cut)));
                 var group = known ? Name(groups, BitConverter.ToInt32(block, 6), $"Section cut {name}'s group") : null;
                 if (group is null || cut is null)
@@ -2531,7 +2532,7 @@ public static class SdbModel
                 {
                     Add(row, "DesignType", type switch { 2 => "Wall", 3 => "Spandrel", _ => "Slab" }, from + ".1 bytes 10-13");
                     Add(row, "DesignAngle", N(cut.DesignAngle), from + ".1 bytes 18-25");
-                    Add(row, "ElemSide", "Positive", "fixed: Positive on every design cut of P15f");
+                    Add(row, "ElemSide", block[14] == 1 ? "Negative" : "Positive", from + ".1 bytes 14-17 (V3)");
                 }
             }
         }
@@ -2547,9 +2548,9 @@ public static class SdbModel
             var quads = c.Field("Quads")!.Items!;
             var xyz = quads.Select(q => new[] { "X", "Y", "Z" }.Select(k => q.Field(k)?.Items?.Select(v => BitConverter.ToDouble(v.Bytes)).ToArray() ?? []).ToArray()).ToArray();
             var plain = c.Field("NumQuads")!.Number == quads.Count && raw.Length == 26 && raw[0] == 1 && raw[1] == 1 && raw[2] == 1
-                && BitConverter.ToInt32(raw, 10) == 1 && raw.AsSpan(14).IndexOfAnyExcept((byte)0) < 0 && raw.AsSpan(3, 3).IndexOfAnyExcept((byte)0) < 0
+                && BitConverter.ToInt32(raw, 10) == 1 && raw[14] <= 1 && raw.AsSpan(15).IndexOfAnyExcept((byte)0) < 0 && raw.AsSpan(3, 3).IndexOfAnyExcept((byte)0) < 0
                 && after.Length == 57 && after[0] == 1 && after.AsSpan(25).IndexOfAnyExcept((byte)0) < 0
-                && c.Items[^1].Bytes.AsSpan().SequenceEqual(SdbEdits.CutTailWindow) && xyz.All(q => q.All(a => a.Length == 4));
+                && (c.Items[^1].Bytes.AsSpan().SequenceEqual(SdbEdits.CutTailWindow) || c.Items[^1].Bytes.AsSpan().SequenceEqual(SdbEdits.CutTail)) && xyz.All(q => q.All(a => a.Length == 4));
             var group = plain ? Name(List(model, "Groups"), BitConverter.ToInt32(raw, 6), $"Section cut {name}'s group") : null;
             if (group is null) { notes.Add($"Section cut {name} is by quadrilaterals of a kind not learnt yet; left out."); return true; }
             var row = Row("SECTION CUTS 1 - GENERAL");
@@ -2558,6 +2559,7 @@ public static class SdbModel
             Add(row, "Group", group, from + ".1 bytes 6-9 -> Groups");
             Add(row, "ResultType", "Analysis", from + ".1 bytes 10-13");
             Add(row, "DefaultLoc", "Yes", from + ".4 byte 0");
+            Add(row, "ElemSide", raw[14] == 1 ? "Negative" : "Positive", from + ".1 bytes 14-17 (V3 SC-NEG and SC-POS)");
             for (var n = 0; n < quads.Count; n++)
             for (var k = 0; k < 4; k++)
             {
