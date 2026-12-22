@@ -55,6 +55,7 @@ static class SapSuperTTests
             int a0 = html.IndexOf("function sapGirderShape"), a1 = html.IndexOf("function sapGirderSvg");
             var js = html[a0..a1].Replace("function sapGirderShape", "globalThis.sapGirderShape = function").Replace("function sapSuperTUnknown", "globalThis.sapSuperTUnknown = function")
                 .Replace("function sapGirderProps", "globalThis.sapGirderProps = function")
+                + "\nglobalThis.sapGirders = {\"PC Conc Super-T Girder\": {}};" // the list of girder forms, which stands before these functions in the page
                 + "\nconst v = {B1: .84, B2: .814, B3: .674, B4: .1, B5: 0, B6: 0, BL: .995, BR: .995, D1: 1.225, D2: .26, D3: .064, D4: .075, D5: 0, T1: .1, T2: .1, C1: .02, C2: .02};"
                 + "\nconst p = sapGirderProps(\"PC Conc Super-T Girder\", v, false); console.log([p.A, p.I33, p.I22, p.S33Top, p.S33Bot, p.S22Left, p.CG2, sapSuperTUnknown(v, false, \"Chamfer\", false).length, sapSuperTUnknown({...v, B5: .01}, true, \"Radius\", true).length].join(\" \"));";
             var file = Path.Combine(Path.GetTempPath(), "cpm-supert-" + Guid.NewGuid().ToString("N")[..8] + ".js");

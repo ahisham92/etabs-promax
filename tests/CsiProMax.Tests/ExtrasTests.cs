@@ -963,7 +963,7 @@ static class ExtrasTests
         yield return ("extras: ETABS Display forms follow the recount (plugins, named displays, pattern order, force values, shell load directions)", () =>
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
-            foreach (var part in new[] { "[\"#epMod\", \"#epDel\"].forEach(s => { q(d, s).disabled = none || !picked; });", "q(d, \"#ndC\").disabled = q(d, \"#ndD\").disabled = !list.length;",
+            foreach (var part in new[] { "[\"#epMod\", \"#epDel\"].forEach(s => { q(d, s).disabled = none || !picked || !!(list[at] || {}).own; });", "q(d, \"#ndC\").disabled = q(d, \"#ndD\").disabled = !list.length;",
                 "pats.slice().sort((a, b) => a.localeCompare(b))", "res.values = res.fValues = q(d, \"#dVals\").checked;", "d.querySelectorAll(\"[data-dir]\").forEach(s => {" })
                 Check(html.Contains(part, StringComparison.Ordinal), "a Display form lacks " + part);
         });
