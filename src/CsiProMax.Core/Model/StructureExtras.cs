@@ -11,6 +11,18 @@ namespace CsiProMax.Model;
 /// </summary>
 public static class StructureExtras
 {
+    /// <summary>The Section Cuts 2 - Advanced Local Axes row of a SAP2000 cut with its advanced axes on and nothing else set, as
+    /// SAP2000 26.3 exports it (S11 SC-ADV, 2026-12-22): the axis to coordinate Z, plane 31 to X and Y.</summary>
+    public static readonly KeyValuePair<string, string>[] CutAxesDefault = [
+        new("LocalPlane", "31"), new("AxOption1", "Coord Dir"), new("AxCoordSys", "GLOBAL"), new("AxCoordDir", "Z"), new("AxVecJt1", "None"), new("AxVecJt2", "None"),
+        new("PlOption1", "Coord Dir"), new("PlCoordSys", "GLOBAL"), new("CoordDir1", "X"), new("CoordDir2", "Y"), new("PlVecJt1", "None"), new("PlVecJt2", "None"),
+        new("AxVecX", "0"), new("AxVecY", "0"), new("AxVecZ", "0"), new("PlVecX", "0"), new("PlVecY", "0"), new("PlVecZ", "0")];
+
+    /// <summary>True when a cut has an element side to report: one by quadrilaterals or for design. SAP2000 26.3 keeps and
+    /// exports none for an analysis cut by a group, even when its table was given one (P15f CPM-SC15, S11 SC-ADV).</summary>
+    public static bool CutHasSide(IReadOnlyDictionary<string, string> x) =>
+        x.TryGetValue("DefinedBy", out var by) && by.StartsWith("Quad", StringComparison.OrdinalIgnoreCase) || x.TryGetValue("ResultType", out var rt) && rt.StartsWith("Design", StringComparison.OrdinalIgnoreCase);
+
     public const string GroupTable = "Group Definitions", CutTable = "Section Cut Definitions", SpandrelTable = "Spandrel Label Definitions";
 
     /// <summary>Link/Support Property Data's Total Mass and Weight, Factors For Line and Area Springs and notes.</summary>

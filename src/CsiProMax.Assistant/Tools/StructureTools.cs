@@ -372,6 +372,7 @@ public static class StructureTools
         var quadText = "";
         if (quads && a.TryGetProperty("quads", out var qa) && qa.ValueKind == JsonValueKind.Array)
             quadText = string.Join("|", qa.EnumerateArray().Select(qd => string.Join(";", qd.EnumerateArray().Select(pt => string.Join(",", pt.EnumerateArray().Select(v => Number(v.GetDouble())))))));
+        var unused = false;
         Core(link, m =>
         {
             RemoveLines(m, CutHeading, t => t[0] == "SECTIONCUT" && Unquote(t[1]) == name);
@@ -386,17 +387,21 @@ public static class StructureTools
                 ["ResultLoc"] = user ? "User" : "Default", ["LocX"] = user ? N("x") : "0", ["LocY"] = user ? N("y") : "0", ["LocZ"] = user ? N("z") : "0",
                 ["RotAboutZ"] = N("rot_z"), ["RotAboutY"] = N("rot_y"), ["RotAboutX"] = N("rot_x"),
             });
-            // SAP2000's own Section Cut Data fields, only when given.
+            // SAP2000's own Section Cut Data fields, only when given. An analysis cut by a group has no element side: SAP2000
+            // keeps none even when given one (P15f CPM-SC15), so the answer says it was not used.
+            var sided = quads || a.Text("result_type", "").StartsWith("Design", StringComparison.OrdinalIgnoreCase);
             var sap = new Dictionary<string, string>();
             if (quads) { sap["DefinedBy"] = "Quadrilateral"; sap["Quads"] = quadText; }
             if (a.Text("design_type", "") is { Length: > 0 } dt) sap["DesignType"] = dt;
             if (a.TryGetProperty("design_angle", out _)) sap["DesignAngle"] = N("design_angle");
-            if (a.Text("elem_side", "") is { Length: > 0 } es) sap["ElemSide"] = es;
+            if (a.Text("elem_side", "") is { Length: > 0 } es) { if (sided) sap["ElemSide"] = es; else unused = true; }
             if (a.Flag("advanced_axes")) sap["AdvanceAxes"] = "Yes";
             if (sap.Count > 0) StructureExtras.Set(m, StructureExtras.CutTable, name, sap);
             return 0;
         });
-        return new JsonObject { ["section_cut"] = name, ["group"] = group };
+        var done = new JsonObject { ["section_cut"] = name, ["group"] = group };
+        if (unused) done["note"] = "elem_side was not used: only a cut by quadrilaterals or a design cut has an element side.";
+        return done;
     }
 
     private static JsonNode Definitions(StructuralModel m) => new JsonObject

@@ -98,10 +98,8 @@ static class SapMenusTests
                     Check(cab.Name is not null, "the cable was not read back");
                     Check(cab.Points.All(q => Math.Abs(q[1] - (pt.Y + 0.25)) < 1e-6), "the cable is not 0.25 off the clicked line");
                 }));
-            // A new tendon's Local Axis Rotation: no SAP2000 26.3 save shows its record, so the .SDB save refuses it by name
-            // (it said Saved and left the row out until the cloud .SDB run of 2026-12-17; capture asked in
-            // pc-captures/tonight/sap-file-edit-view-needs.md). Once a save shows it, this becomes a written-and-read-back check.
-            yield return ($"sap menus: Draw Tendon with Local Axis Rotation 30 on {name} is refused by name, not saved without it", () =>
+            // A new tendon's Local Axis Rotation is written as SAP2000 26.3 saved it (S11 CPM-TN at 30, 2026-12-22) and read back.
+            yield return ($"sap menus: Draw Tendon with Local Axis Rotation 30 on {name} is written and read back", () =>
             {
                 var work = Path.Combine(Path.GetTempPath(), "cpm-menus-" + Guid.NewGuid().ToString("N")[..8] + ".sdb");
                 File.Copy(model, work);
@@ -120,7 +118,9 @@ static class SapMenusTests
                         if (r.IsError) throw new Exception($"{tool} failed: " + r.Text[..Math.Min(300, r.Text.Length)]);
                     }
                     var said = CsiProMax.ProgramFiles.SdbSave.Save(work, m, work);
-                    Check(!said.Written && said.Refused.Any(x => x.Contains("TENDON LOCAL AXES ASSIGNMENTS 1 - TYPICAL", StringComparison.Ordinal)), "not refused by name: " + string.Join("; ", said.Edits.Concat(said.Refused)));
+                    Check(said.Written && said.Refused.Count == 0, "refused: " + string.Join("; ", said.Refused));
+                    var row = SapOtherObjects.Kept(ProgramModelOpen.ReadItself(work)!.Model, "Tendon Local Axes Assignments 1 - Typical").FirstOrDefault(r => r.GetValueOrDefault("Tendon") == "MNU TEN");
+                    Check(row?.GetValueOrDefault("Angle") == "30", "the angle did not come back from the file");
                 }
                 finally { File.Delete(work); }
             });
