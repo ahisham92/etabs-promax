@@ -19,6 +19,9 @@ internal static class ModelWatch
     /// <summary>The model open now; null before ETABS answered once.</summary>
     public static Model? Current { get; private set; }
 
+    /// <summary>The program's version as it last said it ("26.3.0"), "" before it answered: read again and again, since a busy start answers nothing.</summary>
+    public static string Version { get; private set; } = "";
+
     /// <summary>True when the last change looked like Save As: a model with no file got one, and nothing else changed.</summary>
     public static bool SavedAs { get; private set; }
 
@@ -61,6 +64,23 @@ internal static class ModelWatch
         return name.Equals("(Untitled)", StringComparison.OrdinalIgnoreCase) ? "" : path;
     }
 
+    /// <summary>
+    /// The title of the model open now, looked at again when it is not <paramref name="expected"/>: a model just opened or
+    /// saved under another name is seen by the regular look only seconds later. Null when no model is known.
+    /// </summary>
+    internal static async Task<string?> TitleNow(string expected, CancellationToken ct)
+    {
+        for (var look = 0; look < 2 && !Same(Current?.Title, expected); look++)
+        {
+            if (look > 0) await Task.Delay(1000, ct).ConfigureAwait(false); // the regular look was at it
+            // Never waited for long: a program at work answers when it is done.
+            await Task.WhenAny(Task.Run(Read, ct), Task.Delay(3000, ct)).ConfigureAwait(false);
+        }
+        return Current?.Title;
+    }
+
+    internal static bool Same(string? a, string? b) => a is not null && b is not null && string.Equals(a.Trim(), b.Trim(), StringComparison.OrdinalIgnoreCase);
+
     internal static void Read()
     {
         if (_link is not { } link || Interlocked.Exchange(ref _busy, 1) == 1) return;
@@ -72,7 +92,9 @@ internal static class ModelWatch
         }
         try
         {
-            var file = SavedFile(link.Info().File);
+            var info = link.Info();
+            if (!string.IsNullOrWhiteSpace(info.Version)) Version = info.Version;
+            var file = SavedFile(info.File);
             Problem = null;
             var next = new Model(file, TitleOf(file));
             var was = Current;

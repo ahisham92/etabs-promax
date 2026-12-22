@@ -21,7 +21,7 @@ public static class App
     public static BridgeServer? Bridge { get; private set; }
 
     /// <summary>ETABS's version as it says it ("23.2.0"), "" before ETABS answered.</summary>
-    internal static string ETABSYear { get; private set; } = "";
+    internal static string ETABSYear => Host.ModelWatch.Version;
 
     /// <summary>ETABS's own main window (not ours), to tell when a dialog or a long operation holds it; zero when unknown.</summary>
     internal static IntPtr MainWindow { get; private set; }
@@ -72,7 +72,7 @@ public static class App
         Host.ModelWatch.Start(link);
         DropForeignHistory();
         var registry = ToolRegistry.CreateDefault(Modeler, link.Program);
-        Bridge = new BridgeServer(registry, Dispatcher, ETABSYear);
+        Bridge = new BridgeServer(registry, Dispatcher, () => ETABSYear);
         Bridge.Start();
         _started = true;
         // The local server carries the 3D view and hand modelling too, so it runs with the AI chat off as well.
@@ -168,8 +168,6 @@ public static class App
 
     private static async Task BackgroundStartAsync(ICsiLink link, CancellationToken stop)
     {
-        // ETABS's version, for the bug reports and the system prompt: asked off the window's thread.
-        try { ETABSYear = link.Info().Version; } catch (Exception) { }
         // Updates are looked for a moment after the window opens, not after the other background work: a version that
         // is out is downloaded early, and the window's Update button offers it.
         var updates = Task.Run(async () =>
