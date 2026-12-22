@@ -18,6 +18,13 @@ Standing rules: never change or remove anything another user added unless Ahmed 
 
 ## Releases
 
+### 0.4.118 (2026-12-22, everything on main, on Ahmed's ask 2026-12-22 08:49 Cairo to publish once the several-windows check was done): PR 962, 965, 966, 967, 968, 969, 970, 971, 972, 973, 974, 975, 976, 977, 978, 980, 981, 982, 983, 984, 985, 986, 987, 988, 989, 990, 991, 992, 993, 994, 996, 997, 998, 999, 1000, 1002, 1004, 1005, 1006, 1007, 1008, 1009, 1010, 1011, 1012, 1013, 1014, 1015, 1016, 1017, 1018, 1019, 1020, 1021, 1022, 1023, 1024, 1025, 1027, 1028, 1029, 1030, 1031, 1032, 1033, 1034, 1035, 1036, 1037, 1038, 1039, 1040, 1041, 1042, 1043, 1044, 1045, 1046, 1047, 1048, 1049, 1050, 1051, 1052, 1053, 1054, 1055, 1056, 1057, 1058, 1059, 1060, 1061, 1062, 1063, 1064, 1065, 1066, 1067
+- Several CSI ProMax windows: each stays with the program window it was opened from, with its own model and chat, and none restarts by itself (PR 976, 1067).
+- ETABS .EDB: more of what ETABS 23.2 saved is written (punching overwrites, composite walls, design section cuts, spline and circular edges, floors of section None), and three causes of every later save being refused are fixed (PR 962 to 975, 1037, 1062 to 1065).
+- SAP2000 .SDB: solids, cables, lanes and moving cases, fillet I sections, section cuts by a quadrilateral (PR 977 to 986, 997, 1004, 1005, 1032 to 1036, 1066); forms and menus as SAP2000 26.3 has them (PR 988 to 1002, 1014, 1038).
+- SAFE .FDB: many more changes written for SAFE 20.1 and 22.7 (PR 1000, 1006 to 1054); forms and menus as SAFE 20.1 has them (PR 1048 to 1061); tools SAFE has not are hidden.
+- Known gaps: ETABS trapezoid sections are still refused by name (PR 993); SAP2000 fillet I sections are written with a named shear-area gap (PR 997).
+
 ### 0.4.117 (2026-12-17, SAP2000 round finalized, everything on main, on Ahmed's ask 2026-12-16 15:34 Cairo to publish after the SAP2000 round): PR 922, 923, 924, 925, 926, 927, 928, 929, 930, 931, 932, 933, 934, 935, 936, 937, 938, 939, 940, 941, 942, 943, 944, 945, 946, 947, 948, 949, 950, 951, 952, 953, 954, 955, 956, 957, 958, 959, 960, 961, 963
 - SAP2000: option rows pass 110 of 110 on P01 and 112 of 112 on D19011 (recount on main e1c89488 plus PR 963); SAP2000 24 fixes PR 925, 927, 928, 929; D19011 grid rows PR 963.
 
