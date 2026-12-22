@@ -23,6 +23,8 @@
     <EmbeddedResource Include="Seeds/layouts-etabs.txt" LogicalName="layouts-etabs.txt" />
     <!-- Layout lines kept in files of their own, read with layouts-etabs.txt (RecordLayouts.Shipped). -->
     <EmbeddedResource Include="Seeds/layouts-etabs.*.txt" LogicalName="%(Filename)%(Extension)" />
+    <!-- Section sizes ETABS 23.2 made in a model in metres, with its own values where the rules differ (EdbEdits.MetreSizes). -->
+    <EmbeddedResource Include="Seeds/sections-metres-etabs.txt" LogicalName="sections-metres-etabs.txt" />
     <EmbeddedResource Include="Seeds/defaults-etabs.txt" LogicalName="defaults-etabs.txt" />
     <EmbeddedResource Include="Seeds/records-etabs.txt" LogicalName="records-etabs.txt" />
     <EmbeddedResource Include="Seeds/layouts-sap2000.txt" LogicalName="layouts-sap2000.txt" />

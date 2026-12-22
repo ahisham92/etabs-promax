@@ -9,36 +9,42 @@ namespace CsiProMax.ProgramFiles;
 /// outline left out (ETABS saved a steel I with none in sample H01 and draws it again itself), and the properties:
 /// area, inertia, section and plastic moduli, radii and the I's warping constant (field 68) in closed form, exact to
 /// ETABS's own. The I's torsion constant is ETABS's mesh (IShapeTorsion), equal on all five I sizes of T02 and T04.
-/// ETABS's own rules found from the sweeps of ETABS 23.2 (SWEEP FR01-FR12, SWEEP2 PI01-PI30 and PP01-PP20, 2026-12-15):
-/// - shear area As2 of a steel I (equal or unequal flanges): 50 equal strips across the depth (StripShearArea), equal to
-///   ETABS on all 30 PI sizes, CPM-W of T02 and FR01/FR08 to rounding (2e-15);
+/// ETABS's own rules, found from the sections made in ETABS 23.2 (SWEEP2 and SWEEP3 of 2026-12-15 and 16, SWEEP5 to
+/// SWEEP9 of 2026-12-22, about 800 sections in all):
+/// - the shear areas of a steel I: OutlineShearArea;
 /// - a pipe's torsion constant: the polar moment of the 24-sided polygon on each circle (PipeTorsion), and its shear
-///   areas 3 I / (R^2 + R r + r^2) (PipeShearArea): all 20 PP pipes and CPM-PIPE to rounding (2e-14).
-/// Still not known, so a new steel I or pipe stays refused by name (Ahmed 2026-12-14 22:48 UTC: every gap must be
-/// identical; SteelIShearRefusal, PipeTorsionRefusal):
-/// - the I's As3: the same strips across the width come within 1e-4 of ETABS (PI01-PI30) but not to rounding;
-/// - As2 in a file in metres: T04's I1 and I3 (and V06's angle CPM-ANG5) are 6e-5 to 6e-3 off the strip rule that every
-///   millimetre sample keeps;
-/// - the pipe's outline fields (34 the outline's area, 50-52 its principal inertias and angle): ETABS draws each circle
-///   with 24 to 32 sides by a rule not known (SWEEP2's pipes in mm fit 2 round(R / 4 mm) kept within 24 to 32, but
-///   CPM-PIPE has 32 and the run copy's D800-D1200 have 24).
+///   areas 3 I / (R^2 + R r + r^2) (PipeShearArea);
+/// - a pipe's outline fields (34 the outline's area, 50 and 51 its principal inertias): the polygons ETABS draws, with one
+///   side to every half inch of each circle, an even number from 24 to 32 (PipeSides): 156 of 156 pipes to rounding.
+///   Field 52, the angle of a round shape's principal axes, is only ETABS's own rounding, so 0 is written.
+/// Written again since Ahmed 2026-12-22 ("it should be matched"); refused by name from 2026-12-14 until then. Sizes
+/// outside what ETABS was seen to follow (SteelIUnknown, PipeUnknown) stay refused by name.
 /// A section ETABS wrote is read and kept as before.
 /// </summary>
 public sealed partial class EdbEdits
 {
+    /// <summary>What the refusal of a steel section says first; the reason follows.</summary>
+    public const string SteelSizeRefusal = "ETABS's own values are not known exactly for"; // ETABS itself
+
+    /// <summary>Why a steel I of these sizes is not written, or null: thinner than anything ETABS was seen to follow the
+    /// rules on (a flange of 5 mm on 1000 mm is not), or a corner that stands on a slice line only by rounding.</summary>
+    public static string? SteelIUnknown(double d, double b, double tf, double tw, double lengthM) =>
+        !ByRule(lengthM) ? NotMadeInEtabs(lengthM, "I", d, b, tf, tw)
+        : Math.Min(d, b) * lengthM < 0.04 ? $"{SteelSizeRefusal} a steel I under 40 mm"
+        : tf < 0.0075 * b ? $"{SteelSizeRefusal} a flange thinner than 1/133 of its width"
+        : tw < Math.Max(d, b) / 500 ? $"{SteelSizeRefusal} a web thinner than 1/500 of the section"
+        : (b - tw) / 2 < 0.0075 * b ? $"{SteelSizeRefusal} a web almost as wide as the flange"
+        : OutlineRounding(IOutline(d, b, tf, tw, b, tf), 50) ? $"{SteelSizeRefusal} a corner on one of its slice lines ({N(d)} x {N(b)} x {N(tf)} x {N(tw)})"
+        : null;
+
+    /// <summary>Why a steel pipe of these sizes is not written, or null: in a model in metres ETABS draws a circle under about
+    /// 45 mm in radius with fewer sides than in millimetres (22 on 60.3 x 4 and 76.1 x 5, SWEEP10), by a rule not known yet.</summary>
+    public static string? PipeUnknown(double d, double t, double lengthM) =>
+        ByRule(lengthM) || (lengthM == 1 && d / 2 - t >= 0.045) ? null : $"{SteelSizeRefusal} a pipe this small, or in these units ({N(d)} x {N(t)})";
+
     /// <summary>Adds a steel I (d, bf, tf, tw; bottom flange the same) or pipe (d, t) of a steel material.</summary>
-    public void AddSteelSection(string name, string like, string material, bool pipe, double d, double b, double tf, double tw) =>
-        throw Refused($"frame section {name}: {(pipe ? PipeTorsionRefusal : SteelIShearRefusal)}");
-
-    /// <summary>Why a new steel I is not written (Ahmed 2026-12-14): its As3 (and As2 in a file in metres) is not ETABS's rule.</summary>
-    public const string SteelIShearRefusal = "ETABS's shear areas for a steel I are not known exactly"; // ETABS itself
-
-    /// <summary>Why a new steel pipe is not written: its torsion constant and shear areas are ETABS's own (2026-12-15), but
-    /// the outline's number of sides (24 to 32), and so fields 34 and 50-52, are not known.</summary>
-    public const string PipeTorsionRefusal = "ETABS's outline values for a pipe (24 to 32 sides) are not known exactly"; // ETABS itself
-
-    /// <summary>The writer, kept for when ETABS's last rules are known (As3, the pipe's outline); not called.</summary>
-    void AddSteelSectionApproximate(string name, string like, string material, bool pipe, double d, double b, double tf, double tw)
+    /// <param name="lengthM">The model's length unit in metres: ETABS's number of sides on a pipe goes by its real size.</param>
+    public void AddSteelSection(string name, string like, string material, bool pipe, double d, double b, double tf, double tw, double lengthM)
     {
         var sections = Model.Section(PropertiesSection).Field("FrameSections")?.Items ?? throw NoTemplate("the frame section list");
         if (sections.Any(s => s.Field("Name")?.Text == name)) throw Refused($"a second frame section named {name}");
@@ -49,20 +55,25 @@ public sealed partial class EdbEdits
         if (mi < 0) throw new InvalidDataException($"The model has no material {material}.");
         if (materials[mi].Field("Type")!.Number != SteelType) throw Refused($"a steel section in {material}, which is not a steel");
         if (d <= 0 || tw <= 0 || (!pipe && (b <= 0 || tf <= 0 || 2 * tf >= d || tw >= b)) || (pipe && 2 * tw >= d)) throw Refused($"a steel section of sizes {N(d)} {N(b)} {N(tf)} {N(tw)}");
+        if ((pipe ? PipeUnknown(d, tw, lengthM) : SteelIUnknown(d, b, tf, tw, lengthM)) is { } unknown) throw Refused($"frame section {name}: {unknown}");
         var section = Fresh(sibling);
         var s = section.Items!;
         SetText(s[0], name);
         s[FrameSectionMaterial].Number = mi + 1;
         s[8].Number = pipe ? 7 : 1;
         for (var k = 12; k <= 32; k++) if (s[k].Kind == Kind.Double) SetDouble(s[k], 0);
-        double area, area2, j, i33, i22, as2, as3, s33, s22, z33, z22, cw = 0;
+        double area, area2, j, i33, i22, as2, as3, s33, s22, z33, z22, cw = 0, outline33 = 0;
         if (pipe)
         {
-            // T02 CPM-PIPE: 12, 13 the diameter, 14 and 18 the radius, 15 the wall, 16 0.2 and 19 0.02 as ETABS left them.
-            foreach (var (k, v) in new[] { (12, d), (13, d), (14, d / 2), (15, tw), (16, 0.19999999999999998), (17, 0.0), (18, d / 2), (19, 0.02) }) SetDouble(s[k], v);
-            double di = d - 2 * tw, x = 2 * Math.PI / 32;
+            // T02 CPM-PIPE and the sweeps' pipes: 12, 13 the diameter, 15 the wall; 14, 16, 18 and 19 are the same lengths on
+            // every pipe, 0.15, 0.2, 0.15 and 0.02 m.
+            foreach (var (k, v) in new[] { (12, d), (13, d), (14, 0.15 / lengthM), (15, tw), (16, 0.2 / lengthM), (17, 0.0), (18, 0.15 / lengthM), (19, 0.02 / lengthM) }) SetDouble(s[k], v);
+            double di = d - 2 * tw, r = d / 2, ri = di / 2;
+            int sides = PipeSides(r * lengthM), inner = PipeSides(ri * lengthM);
+            static double Turn(int n) => 2 * Math.PI / n;
             area = Math.PI / 4 * (d * d - di * di);
-            area2 = area * Math.Sin(x) / x;
+            area2 = sides / 2.0 * Math.Sin(Turn(sides)) * r * r - inner / 2.0 * Math.Sin(Turn(inner)) * ri * ri;
+            outline33 = PolygonPolar(sides, r) / 2 - PolygonPolar(inner, ri) / 2;
             i33 = i22 = Math.PI / 64 * (Math.Pow(d, 4) - Math.Pow(di, 4));
             j = PipeTorsion(d, tw);
             as2 = as3 = PipeShearArea(d, tw, i33);
@@ -71,16 +82,17 @@ public sealed partial class EdbEdits
         }
         else
         {
-            // T02 CPM-W: 12 depth, 13 and 17 the flange widths, 14 and 18 the flange thicknesses, 15 the web, 16 b - tw + tw
-            // (0.2), 19 0.02, as ETABS left them.
-            foreach (var (k, v) in new[] { (12, d), (13, b), (14, tf), (15, tw), (16, b), (17, b), (18, tf), (19, 0.02) }) SetDouble(s[k], v);
+            // 12 depth, 13 and 17 the flange widths, 14 and 18 the flange thicknesses, 15 the web; 16 and 19 are 0.2 and 0.02 m on
+            // every steel I ETABS made.
+            foreach (var (k, v) in new[] { (12, d), (13, b), (14, tf), (15, tw), (16, 0.2 / lengthM), (17, b), (18, tf), (19, 0.02 / lengthM) }) SetDouble(s[k], v);
             var hw = d - 2 * tf;
             area = area2 = 2 * b * tf + hw * tw;
             i33 = (b * d * d * d - (b - tw) * hw * hw * hw) / 12;
             i22 = (2 * tf * b * b * b + hw * tw * tw * tw) / 12;
             j = IShapeTorsion(d, b, tf, tw);
-            as2 = StripShearArea(i33, [(0, tf, b), (tf, d - tf, tw), (d - tf, d, b)]);
-            as3 = StripShearArea(i22, [(0, b, 2 * tf), ((b - tw) / 2, (b + tw) / 2, hw)]);   // within 1e-4 of ETABS only
+            var outline = IOutline(d, b, tf, tw, b, tf);
+            as2 = OutlineShearArea(outline, false, i33);
+            as3 = OutlineShearArea(outline, true, i22);
             s33 = i33 / (d / 2); s22 = i22 / (b / 2);
             z33 = b * tf * (d - tf) + tw * hw * hw / 4;
             z22 = tf * b * b / 2 + hw * tw * tw / 4;
@@ -89,10 +101,11 @@ public sealed partial class EdbEdits
         var values = new (int, double)[]
         {
             (33, area), (34, area2), (35, j), (36, i33), (37, i22), (38, 0), (39, as2), (40, as3), (41, s33), (42, s33), (43, s22), (44, s22),
-            (45, z33), (46, z22), (47, Math.Sqrt(i33 / area)), (48, Math.Sqrt(i22 / area)), (50, Math.Max(i33, i22)), (51, Math.Min(i33, i22)),
+            (45, z33), (46, z22), (47, Math.Sqrt(i33 / area)), (48, Math.Sqrt(i22 / area)), (50, pipe ? outline33 : Math.Max(i33, i22)), (51, pipe ? outline33 : Math.Min(i33, i22)),
             (52, pipe ? 0 : i33 >= i22 ? 90 : 0), (68, cw),
         };
         foreach (var (index, value) in values) if (s[index].Kind == Kind.Double) SetDouble(s[index], value);
+        if (!pipe && lengthM == 1) foreach (var (index, value) in MetreSize("I", d, b, tf, tw) ?? []) SetDouble(s[index], value);
         if (section.Field("Polygons") is { } polygons) polygons.Items = null;
         if (section.Field("Rebars") is { } rebars) { rebars.Items = null; s[90].Number = 0; }
         section.Field("Color")!.Number = NewColour;
@@ -100,7 +113,7 @@ public sealed partial class EdbEdits
         Changed();
     }
 
-    /// <summary>ETABS 23.2's shear area of a section made of bands across one axis (from, to, width; bands may overlap and
+    /// <summary>The 50-strip shear area (what OutlineShearArea is without its triangles) of a section made of bands across one axis (from, to, width; bands may overlap and
     /// their widths add): the axis cut into 50 equal strips, each strip's width its area over its height, Q the first moment
     /// about the centroid of the part beyond the strip's middle, As = I^2 / sum of Q^2 / width * height. A rectangle gives
     /// 5/6 A (1 - 1.4e-7), ETABS's own to the last digits (SWEEP SW, the run copy's beams); a steel I's As2 is ETABS's on
@@ -128,10 +141,21 @@ public sealed partial class EdbEdits
     /// 0.97738717249403... on every pipe of SWEEP2 (PP01-PP20) and T02/T04, thin or thick, to rounding.</summary>
     public static double PipeTorsion(double d, double t)
     {
-        const int n = 24;
-        double a = 2 * Math.PI / n, r = d / 2, ri = r - t;
-        return n / 12.0 * Math.Sin(a) * (2 + Math.Cos(a)) * (Math.Pow(r, 4) - Math.Pow(ri, 4));
+        double r = d / 2;
+        return PolygonPolar(24, r) - PolygonPolar(24, r - t);
     }
+
+    // The polar moment about its centre of the regular polygon of n sides with its corners on a circle.
+    static double PolygonPolar(int n, double radius)
+    {
+        var a = 2 * Math.PI / n;
+        return n / 12.0 * Math.Sin(a) * (2 + Math.Cos(a)) * Math.Pow(radius, 4);
+    }
+
+    /// <summary>The number of sides ETABS 23.2 draws a pipe's circle with (each circle on its own): two for every whole
+    /// inch of its length, to the nearest, from 24 to 32. SWEEP8's pipes changed at radii of 50.54, 54.55, 58.65 and
+    /// 62.7 mm (24, 26, 28, 30, 32 sides), and all 156 pipes made on 2026-12-22 follow it, whatever the units shown.</summary>
+    public static int PipeSides(double radiusM) => Math.Clamp(2 * (int)Math.Floor(2 * Math.PI * radiusM / 0.0254 + 0.5), 24, 32);
 
     /// <summary>ETABS 23.2's shear areas of a pipe (both the same): 3 I / (R^2 + R r + r^2), that is I times the wall over
     /// the first moment of the half ring, (2 t) I / (2/3 (R^3 - r^3)); A/2 for a thin wall. SWEEP2 PP01-PP20 and CPM-PIPE to
