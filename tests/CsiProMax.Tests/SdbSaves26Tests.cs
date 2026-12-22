@@ -1,3 +1,4 @@
+using CsiProMax.Model;
 using CsiProMax.Assistant;
 using CsiProMax.Assistant.Etabs;
 using CsiProMax.Assistant.Tools;
@@ -218,6 +219,43 @@ static partial class SdbSaves26Tests
             if (a != b) throw new Exception($"the Engine wrote {a.Length} bytes, SAP2000 {b.Length}; first difference at {at}: {Hex(a, at)} / {Hex(b, at)}");
         });
         yield return ("sdb saves26: S09b's systems save into P01 through the Engine (CPM_SAP_SAVES26)", () => Saved(folder, "P01", "S09b", "COORDINATE SYSTEMS", "GRID LINES"));
+        // Moving loads: a general vehicle, a lane's data, results saved and a floor vibration set (S02).
+        yield return ("sdb saves26: S02's vehicle, lane, results saved and vibration set are byte for byte (CPM_SAP_SAVES26)", () =>
+            Same(folder, "P01", "S02", e =>
+            {
+                e.AddLane("CPM-LANE2", ["214"], 0, 3);
+                e.SetLaneData("CPM-LANE2", 3, 3, false, 4, true, 10, 16711935);
+                e.SetGeneralVehicle("VEH1", [new("Fixed Length", 0, 10, 5, 0), new("Fixed Length", 0, 10, 5, 0)], false);
+                e.SetFloorVibrationSet("exset", "2", "4", "UNIFSS", "MODAL", 0.05, 20);
+                e.SetMovingResultsSaved(true, 4);
+            }, null, "ConcreteOverwrites")); // SAP2000 worked one number of a concrete design overwrite out again in that session
+        yield return ("sdb saves26: S02's moving load rows are SAP2000's own (CPM_SAP_SAVES26)", () =>
+        {
+            static string Rows(string text) => string.Join("\n", CsiProMax.CsiTables.CsiTableText.Parse(text).Where(t => t.Key.StartsWith("VEHICLES", StringComparison.Ordinal) || t.Key.StartsWith("LANE DEF", StringComparison.Ordinal) || t.Key.StartsWith("FLOOR VIB", StringComparison.Ordinal))
+                .SelectMany(t => t.Value.Select(r => t.Key + " " + string.Join(";", r.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => x.Key + "=" + x.Value)))));
+            Equal("read", Rows(File.ReadAllText(Path.Combine(folder, "S02.$2k"))), Rows(SdbModel.S2k(ProgramFile.Read(Path.Combine(folder, "S02.sdb"))).Text));
+        });
+        yield return ("sdb saves26: S02's moving load data saves into P01 through the Engine (CPM_SAP_SAVES26)", () => Saved(folder, "P01", "S02", "VEHICLES", "LANE DEF", "FLOOR VIB", "BRIDGE RESPONSE"));
+        yield return ("sdb saves26: a general vehicle and a lane changed in the Engine reach the .sdb (CPM_SAP_SAVES26)", () =>
+        {
+            var output = Path.Combine(Path.GetTempPath(), "cpm-s26-" + Guid.NewGuid().ToString("N")[..8] + ".sdb");
+            try
+            {
+                File.Copy(Path.Combine(folder, "S02.sdb"), output);
+                var m = ProgramModelOpen.ReadItself(output)!.Model;
+                var lane = m.Extras!.Lanes.Single();
+                ExtrasDefs.SetVehicle(m, "VEH1", "", 1, [new Axle { Type = "Leading Load", Load = 35 }, new Axle { Type = "Fixed Length", Load = 145, Spacing = 4.3 }, new Axle { Type = "Variable Length", Load = 145, Spacing = 4.3, Max = 9, Uniform = 9.3 }, new Axle { Type = "Trailing Load", Uniform = 9.3 }], 0);
+                ExtrasDefs.SetVehicle(m, "TRUCK", "", 1, [new Axle { Load = 35 }, new Axle { Load = 145, Spacing = 4.3 }], 0);
+                ExtrasDefs.SetLane(m, lane.Name, lane.Frames, lane.Offset, lane.Width, new Dictionary<string, string> { ["DiscAlong"] = "1.5", ["DiscAcross"] = "1.5", ["DiscSpan"] = "Yes", ["DiscSpanFac"] = "8" });
+                var r = SdbSave.Save(output, m, output);
+                if (r.Refused.Count > 0) throw new Exception("refused: " + string.Join("; ", r.Refused.Take(4)));
+                var x = ProgramModelOpen.ReadItself(output)!.Model.Extras!;
+                if (!(x.Vehicles.Find(v => v.Name == "VEH1")!.Axles is [{ Load: 35 }, { Load: 145, Spacing: 4.3 }, { Type: "Variable Length", Max: 9, Uniform: 9.3 }, { Type: "Trailing Load", Uniform: 9.3 }])) throw new Exception("the changed vehicle");
+                if (!(x.Vehicles.Find(v => v.Name == "TRUCK")!.Axles is [{ Type: "Leading Load", Load: 35 }, { Type: "Fixed Length", Load: 145, Spacing: 4.3 }] && x.VehicleClasses.Exists(c => c.Name == "TRUCK"))) throw new Exception("the new vehicle and its class");
+                if (!(x.Lanes.Single().Data is { } d && d["DiscAlong"] == "1.5" && d["DiscSpanFac"] == "8" && d["DiscLaneFac"] == "10")) throw new Exception("the lane's discretization");
+            }
+            finally { File.Delete(output); }
+        });
         // What the Engine has no form for stays in the file: S08 saved unchanged keeps its stages, steady state and PSD cases,
         // and named sets and layers go into P01 through the Engine's own model.
         yield return ("sdb saves26: S08 saved from the Engine keeps its cases (CPM_SAP_SAVES26)", () => Saved(folder, "S08", null, "CASE - ", "LOAD CASE DEFINITIONS"));
@@ -272,7 +310,12 @@ static partial class SdbSaves26Tests
         var mine = ProgramModel.Open(Path.Combine(folder, before + ".sdb"));
         var sap = ProgramModel.Open(Path.Combine(folder, after + ".sdb")).Section(1);
         edit(new SdbEdits(mine));
-        if (without is not null) foreach (var root in new[] { mine.Section(1), sap }) root.Items!.RemoveAll(v => v.Name == without);
+        if (without is not null) foreach (var root in new[] { mine.Section(1), sap }) Take(root);
+        void Take(Value v)
+        {
+            v.Items?.RemoveAll(x => x.Name == without);
+            foreach (var x in v.Items ?? []) if (x.Kind is RecordLayouts.Kind.Group or RecordLayouts.Kind.Present) Take(x);
+        }
         string? mineGuid = guid?.Invoke(mine.Section(1), false), sapGuid = guid?.Invoke(sap, true);
         string a = Text(mine.Section(1)), b = Text(sap);
         if (guid is not null) a = a.Replace(mineGuid!, sapGuid!);

@@ -239,13 +239,21 @@ public static partial class S2kReader
         {
             var frames = lane.Where(r => frameAt.ContainsKey(S(r, "Frame"))).Select(r => frameAt[S(r, "Frame")]).Select(f => f.Label + "@" + f.Story).ToList();
             var first = lane.First();
-            if (frames.Count > 0) Try("Lane " + lane.Key, () => ExtrasDefs.SetLane(m, lane.Key, frames, D(first, "Offset"), D(first, "Width")));
+            if (frames.Count > 0) Try("Lane " + lane.Key, () => ExtrasDefs.SetLane(m, lane.Key, frames, D(first, "Offset"), D(first, "Width"),
+                S2kWriter.LaneFields.Where(k => S(first, k).Length > 0).ToDictionary(k => k, k => S(first, k))));
         }
         foreach (var r in use("VEHICLES 1 - STANDARD VEHICLES"))
             Try("Vehicle " + S(r, "VehName"), () => ExtrasDefs.SetVehicle(m, S(r, "VehName"), S(r, "Type"), D(r, "ScaleFactor", 1), [], 0));
-        use("VEHICLES 2 - GENERAL VEHICLES 1 - GENERAL");
+        var stays = use("VEHICLES 2 - GENERAL VEHICLES 1 - GENERAL").Where(r => S(r, "StayInLane").Equals("Yes", StringComparison.OrdinalIgnoreCase)).Select(r => S(r, "VehName")).ToHashSet(StringComparer.Ordinal);
         foreach (var v in use("VEHICLES 3 - GENERAL VEHICLES 2 - LOADS").GroupBy(r => S(r, "VehName")))
         {
+            // Rows as SAP2000 exports them (S02 of 2026-12-22, P2, P17b) keep each load's own length type; only an .s2k from
+            // here gives its empty trailing load an axle.
+            if (!v.Any(r => S(r, "LoadType").StartsWith("Trailing", StringComparison.OrdinalIgnoreCase) && S(r, "InterAxle").Length > 0))
+            {
+                Try("Vehicle " + v.Key, () => ExtrasDefs.SetVehicle(m, v.Key, "", 1, v.Select(r => new Axle { Type = S(r, "LoadType"), Load = D(r, "InterAxle"), Spacing = D(r, "InterMinD"), Max = D(r, "InterMaxD"), Uniform = D(r, "InterUnif") }).ToList(), 0, stays.Contains(v.Key)));
+                continue;
+            }
             var axles = new List<Axle>();
             var uniform = 0.0;
             foreach (var r in v)
@@ -255,7 +263,7 @@ public static partial class S2kReader
                 else if (kind.StartsWith("Trailing", StringComparison.OrdinalIgnoreCase)) continue;
                 else { axles.Add(new Axle { Load = D(r, "InterAxle"), Spacing = D(r, "InterMinD", D(r, "InterMaxD")) }); uniform = Math.Max(uniform, D(r, "InterUnif")); }
             }
-            Try("Vehicle " + v.Key, () => ExtrasDefs.SetVehicle(m, v.Key, "", 1, axles, uniform));
+            Try("Vehicle " + v.Key, () => ExtrasDefs.SetVehicle(m, v.Key, "", 1, axles, uniform, stays.Contains(v.Key)));
         }
         foreach (var c in use("VEHICLES 4 - VEHICLE CLASSES").GroupBy(r => S(r, "VehClass")))
             Try("Vehicle class " + c.Key, () => ExtrasDefs.SetVehicleClass(m, c.Key, c.Select(r => new ClassVehicle { Vehicle = S(r, "VehName"), Scale = D(r, "ScaleFactor", 1) }).ToList()));

@@ -224,6 +224,8 @@ public static class SdbModel
             CableSections();
             Lanes();
             Vehicles();
+            MovingResults();
+            FloorVibrationSets();
             HingeProperties();
             FrameHinges();
             Areas();
@@ -1448,6 +1450,39 @@ public static class SdbModel
             }
         }
 
+        /// <summary>Moving Load Case Results Saved (S02, 2026-12-22), in SAP2000's own Bridge Response fields; SAP2000's export
+        /// leaves the table out, so it is here only when it is not as a new model has it.</summary>
+        void MovingResults()
+        {
+            if (model.Field("BR") is not { } br) return;
+            var (cuts, level) = (br.Field("SectionCuts")!.Number, br.Field("RefinementLevel")!.Number);
+            if (cuts == 0 && level == 0) return;
+            var row = Row("BRIDGE RESPONSE");
+            foreach (var f in SdbEdits.MovingResultGroups) Add(row, f, "ALL", "ALL in every save");
+            Add(row, "SectCut", Yes(cuts), "BR.SectionCuts");
+            Add(row, "CalcMethod", level == 0 ? "Exact" : N(level), "BR.RefinementLevel");
+            Add(row, "NegLoadsOK", "No", "No in every save");
+        }
+
+        /// <summary>The floor vibration excitation sets (S02's exset, 2026-12-22).</summary>
+        void FloorVibrationSets()
+        {
+            var all = List(model, "FloorVibrations");
+            for (var i = 0; i < all.Count; i++)
+            {
+                var (x, from) = (all[i], $"FloorVibrations[{i}]");
+                var row = Row("FLOOR VIBRATION EXCITATION SETS");
+                Add(row, "Name", x.Field("Name")!.Text, from + ".Name");
+                Add(row, "Type", Word("Excitation type", x.Field("Type")!.Number, (1, "Walking")), from + ".Type");
+                Add(row, "Ejoint", x.Field("ExcitationJoint")!.Text, from + ".ExcitationJoint");
+                Add(row, "Rjoint", x.Field("ResponseJoint")!.Text, from + ".ResponseJoint");
+                if (x.Field("Active")!.Number != 0) Add(row, "Function", x.Field("Function")!.Text, from + ".Function");
+                Add(row, "ModalCase", x.Field("ModalCase")!.Text, from + ".ModalCase");
+                Add(row, "Damping", N(x.Field("Damping")!.Double), from + ".Damping");
+                Add(row, "LastFreq", N(x.Field("LastFrequency")!.Number), from + ".LastFrequency");
+            }
+        }
+
         void Vehicles()
         {
             var misc = model.Field("BridgeMisc");
@@ -1456,7 +1491,26 @@ public static class SdbModel
             {
                 var v = vehicles[i];
                 var type = v.Field("Type")!.Text;
-                if (type == "GEN") continue; // a general vehicle's axles are not read yet (P2 holds one)
+                if (type == "GEN")
+                {
+                    // A general vehicle's loads as SAP2000 exports them (P2, P17b, S02).
+                    var g = Row("VEHICLES 2 - GENERAL VEHICLES 1 - GENERAL");
+                    Add(g, "VehName", v.Field("Name")!.Text, $"BridgeMisc.Vehicles[{i}].Name");
+                    Add(g, "StayInLane", "No", "No for every general vehicle in the saves");
+                    var loads = List(v, "Axles");
+                    for (var k = 0; k < loads.Count; k++)
+                    {
+                        var (at, code) = ($"BridgeMisc.Vehicles[{i}].Axles[{k}]", loads[k].Field("LoadType")!.Number);
+                        var l = Row("VEHICLES 3 - GENERAL VEHICLES 2 - LOADS");
+                        Add(l, "VehName", v.Field("Name")!.Text, $"BridgeMisc.Vehicles[{i}].Name");
+                        Add(l, "LoadType", Word("Load length type", code, SdbEdits.LoadTypes), at + ".LoadType");
+                        Add(l, "InterUnif", N(loads[k].Field("Uniform")!.Double), at + ".Uniform");
+                        if (code != 2) Add(l, "InterAxle", N(loads[k].Field("Axle")!.Double), at + ".Axle");
+                        if (code >= 3) Add(l, "InterMinD", N(loads[k].Field("MinDistance")!.Double), at + ".MinDistance");
+                        if (code == 4 && loads[k].Field("MaxDistance")!.Double != 0) Add(l, "InterMaxD", N(loads[k].Field("MaxDistance")!.Double), at + ".MaxDistance");
+                    }
+                    continue;
+                }
                 var row = Row("VEHICLES 1 - STANDARD VEHICLES");
                 Add(row, "VehName", v.Field("Name")!.Text, $"BridgeMisc.Vehicles[{i}].Name");
                 Add(row, "Type", type, $"BridgeMisc.Vehicles[{i}].Type");
@@ -1479,7 +1533,8 @@ public static class SdbModel
         }
 
         /// <summary>Lanes defined from frames (sap-kinds-am L01/L02, SAP2000 26.3, 2026-12-06): one row per frame, its
-        /// offset and width. The discretization, load group, edge types and colour are not tied to the export yet.</summary>
+        /// offset and width, and the lane's discretization and colour (S02 of 2026-12-22, P23b). Its load group and edge
+        /// types are Default and Interior in every save.</summary>
         void Lanes()
         {
             var all = model.Field("BridgeMisc")?.Field("Lanes")?.Items ?? [];
@@ -1497,6 +1552,19 @@ public static class SdbModel
                     Add(row, "Frame", Name(frames, los[k].Field("Frame")!.Number, $"Lane {name}'s frame"), from + ".Frame -> Frames");
                     Add(row, "Width", N(los[k].Field("Width")!.Double), from + ".Width");
                     Add(row, "Offset", N(los[k].Field("Offset")!.Double), from + ".Offset");
+                    var own = $"BridgeMisc.Lanes[{i}]";
+                    var (span, disc) = (lane.Field("DiscSpan")!.Number, lane.Field("DiscLane")!.Number);
+                    Add(row, "LoadGroup", "Default", "Default for every lane in the saves");
+                    if (k > 0) continue; // the rest is on the first frame's row (L02)
+                    Add(row, "DiscAlong", N(lane.Field("DiscAlong")!.Double), own + ".DiscAlong");
+                    Add(row, "DiscAcross", N(lane.Field("DiscAcross")!.Double), own + ".DiscAcross");
+                    Add(row, "DiscSpan", Yes(span), own + ".DiscSpan");
+                    if (span != 0) Add(row, "DiscSpanFac", N(lane.Field("DiscSpanFac")!.Double), own + ".DiscSpanFac");
+                    Add(row, "DiscLane", Yes(disc), own + ".DiscLane");
+                    if (disc != 0) Add(row, "DiscLaneFac", N(lane.Field("DiscLaneFac")!.Double), own + ".DiscLaneFac");
+                    Add(row, "LeftType", "Interior", "Interior for every lane in the saves");
+                    Add(row, "RightType", "Interior", "Interior for every lane in the saves");
+                    Add(row, "Color", Color($"Lane {name}", lane.Field("Color")!.Number), own + ".Color");
                 }
             }
         }

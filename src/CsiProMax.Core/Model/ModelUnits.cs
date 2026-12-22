@@ -215,11 +215,11 @@ public static partial class ModelUnits
         if (m.Extras is { } x)
         {
             foreach (var c in x.Constraints) c.Tolerance = S(c.Tolerance, Dim.Len);
-            foreach (var lane in x.Lanes) { lane.Offset = S(lane.Offset, Dim.Len); lane.Width = S(lane.Width, Dim.Len); }
+            foreach (var lane in x.Lanes) { lane.Offset = S(lane.Offset, Dim.Len); lane.Width = S(lane.Width, Dim.Len); foreach (var k in new[] { "DiscAlong", "DiscAcross" }) if (lane.Data.TryGetValue(k, out var t) && double.TryParse(t, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var d)) lane.Data[k] = S(d, Dim.Len).ToString("R", System.Globalization.CultureInfo.InvariantCulture); }
             foreach (var v in x.Vehicles)
             {
                 v.Uniform = S(v.Uniform, Dim.PerLen);
-                foreach (var axle in v.Axles) { axle.Load = S(axle.Load, Dim.Force); axle.Spacing = S(axle.Spacing, Dim.Len); }
+                foreach (var axle in v.Axles) { axle.Load = S(axle.Load, Dim.Force); axle.Spacing = S(axle.Spacing, Dim.Len); axle.Max = S(axle.Max, Dim.Len); axle.Uniform = S(axle.Uniform, Dim.PerLen); }
             }
             foreach (var s in x.Strips)
             {
