@@ -18,7 +18,7 @@ public static partial class S2kReader
         MassSourceOf(m, use("MASS SOURCE"));
         RebarSizes(m, use("REBAR SIZES"), notes);
         Groups(m, use("GROUPS 1 - DEFINITIONS"), use("GROUPS 2 - ASSIGNMENTS"), joints, jointAt, frameAt, areaAt, stories);
-        Cuts(m, use("SECTION CUTS 1 - GENERAL"), use("SECTION CUTS 3 - QUADRILATERAL DEFINITIONS"));
+        Cuts(m, use("SECTION CUTS 1 - GENERAL"), use("SECTION CUTS 2 - ADVANCED LOCAL AXES"), use("SECTION CUTS 3 - QUADRILATERAL DEFINITIONS"));
         Constraints(m, use, t, joints, jointAt, notes);
         Springs(m, use("JOINT SPRING ASSIGNMENTS 1 - UNCOUPLED"), joints, jointAt, notes);
         Links(m, use, t, notes);
@@ -32,7 +32,7 @@ public static partial class S2kReader
     /// location and axes of its Section Cut Data form, and its quadrilaterals. Before, a SAP2000 file's section cuts were
     /// not read, so a model opened from SAP2000 lost them (Ahmed 2026-12-04: no modelling gap in and out).
     /// </summary>
-    private static void Cuts(StructuralModel m, List<Dictionary<string, string>> rows, List<Dictionary<string, string>> quads)
+    private static void Cuts(StructuralModel m, List<Dictionary<string, string>> rows, List<Dictionary<string, string>> axes, List<Dictionary<string, string>> quads)
     {
         foreach (var r in rows.Where(r => S(r, "CutName").Length > 0))
         {
@@ -58,7 +58,8 @@ public static partial class S2kReader
                     : mine.Chunk(4).Select(g => g.ToList());
                 values["Quads"] = string.Join("|", byQuad.Select(g => string.Join(";", g.Select(q => $"{S(q, "X", "0")},{S(q, "Y", "0")},{S(q, "Z", "0")}"))));
             }
-            if (S(r, "AdvanceAxes").Equals("Yes", StringComparison.OrdinalIgnoreCase)) values["AdvanceAxes"] = "Yes";
+            // SAP2000 26.3 says it with a row in Section Cuts 2, not with a field of Section Cuts 1 (S11 SC-ADV, 2026-12-22).
+            if (S(r, "AdvanceAxes").Equals("Yes", StringComparison.OrdinalIgnoreCase) || axes.Any(q => S(q, "SectionCut") == name)) values["AdvanceAxes"] = "Yes";
             foreach (var k in new[] { "DesignType", "DesignAngle", "ElemSide" }) if (S(r, k).Length > 0) values[k] = S(r, k);
             StructureExtras.Set(m, StructureExtras.CutTable, name, values);
         }

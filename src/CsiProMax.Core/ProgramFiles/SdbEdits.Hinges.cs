@@ -139,7 +139,7 @@ public sealed partial class SdbEdits
         var list = HingeProperties();
         var p = list.FindIndex(h => h.Field("Name")?.Text == name);
         if (p < 0) throw new InvalidDataException($"The file has no hinge property {name}.");
-        if (p != list.Count - 1 || !IsSeedHingeM3(list[p])) throw Refused($"deleting hinge property {name}; only the last one, as AddDefaultHingeM3 makes it, can be taken out (no save shows hinges renumbered)");
+        if (p != list.Count - 1 || ReadHingeM3(list[p]) is null && KindOf(list[p]) is null) throw Refused($"deleting hinge property {name}; only the last one, of a type SAP2000 was seen to save, can be taken out (no save shows hinges renumbered)");
         list.RemoveAt(p);
         Count(root.Field("BR")!.Field("HingeProperties")!);
     }

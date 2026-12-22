@@ -583,8 +583,12 @@ public static class S2kWriter
                     ("DefaultLoc", user ? "No" : "Yes"), ("GlobalX", V("LocX", "0")), ("GlobalY", V("LocY", "0")), ("GlobalZ", V("LocZ", "0")),
                     ("AngleA", V("RotAboutZ", "0")), ("AngleB", V("RotAboutY", "0")), ("AngleC", V("RotAboutX", "0")), ("AdvanceAxes", V("AdvanceAxes", "No")), ("NumQuads", Quads(x).Count.ToString(CultureInfo.InvariantCulture)))
                     // SAP2000's design axes and reported side, when the form set them.
-                    .Concat(new[] { "DesignType", "DesignAngle", "ElemSide" }.Where(x.ContainsKey).Select(k => (k, x[k]))).ToList();
+                    .Concat(new[] { "DesignType", "DesignAngle", "ElemSide" }.Where(k => x.ContainsKey(k) && (k != "ElemSide" || StructureExtras.CutHasSide(x))).Select(k => (k, x[k]))).ToList();
             }));
+        // Advanced local axes: SAP2000's defaults, a row in Section Cuts 2 as 26.3 exports them (S11 SC-ADV, 2026-12-22).
+        var cutAxes = cuts.Where(c => StructureExtras.Get(m, StructureExtras.CutTable, c.Name).GetValueOrDefault("AdvanceAxes") is "Yes" or "YES")
+            .Select(c => (IReadOnlyList<(string, string)>)[("SectionCut", c.Name), .. StructureExtras.CutAxesDefault.Select(kv => (kv.Key, kv.Value))]).ToList();
+        if (cutAxes.Count > 0) Add(tables, "SECTION CUTS 2 - ADVANCED LOCAL AXES", cutAxes);
         // Quadrilateral cutting planes: 4 points each, as Section Cut Data's Quadrilateral Cutting Planes grid has them. SAP2000
         // 26.3 exports them as SectionCut, X, Y, Z, four rows a quadrilateral, and DefinedBy=Quad (P15f CPM-SC13, 2026-12-15).
         var quadRows = cuts.SelectMany(c => Quads(StructureExtras.Get(m, StructureExtras.CutTable, c.Name)).SelectMany(qd => qd.Select(pt =>

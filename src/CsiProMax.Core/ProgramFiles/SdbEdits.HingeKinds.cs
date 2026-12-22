@@ -1,0 +1,192 @@
+using System.Buffers.Binary;
+using System.Globalization;
+namespace CsiProMax.ProgramFiles;
+
+/// <summary>Hinge properties other than SAP2000's default Moment M3, from the saves of 2026-12-22 (Ahmed's PC,
+/// pc-captures/tonight/results/SAPSAVES26): S14a and S14b (a Moment M3 hinge by its tables, then not symmetric with another
+/// curve and acceptance), S10 (the window's other hinge types with their defaults, and the fibre and force controlled ones by
+/// table). A Moment M3 hinge is read and written field by field; the other types only as S10 saved them, a changed value
+/// refused by name.</summary>
+public sealed partial class SdbEdits
+{
+    /// <summary>What a deformation controlled Moment M3 hinge says in Hinges Def 02 to 04: symmetric, the yield moment and
+    /// rotation used or the scale factors given, the hinge length (absolute or relative), the nine points -E to E and the
+    /// three acceptance values of each side.</summary>
+    public sealed record HingeM3(bool Symmetric, bool YieldForce, bool YieldDispl, double ForceSF, double DisplSF, bool Relative, double Length,
+        double[] Force, double[] Displ, double[] Positive, double[] Negative);
+
+    // Where the fields are in the 7410 bytes (S14a against S14b and P9; S10 FH7 for the rotation scale factor; P12 for the
+    // four scale factors, moment and rotation, positive then negative).
+    const int HYieldForce = 37, HYieldDispl = 38, HScale = 39, HLength = 71, HRelative = 79, HDispl = 114, HForce = 191, HPositive = 350, HNegative = 379, HSymmetric = 461;
+    // One whole number of each interaction surface says how the hinge was made: 2 and 3 by the window (P9, S10 FH6 to FH8), 4 by a table or the API.
+    static readonly int[] HingeMadeBy = [3847, 4691, 5535, 5923];
+
+    /// <summary>The Moment M3 fields of a hinge property, or null when its bytes are not a Moment M3 hinge's of those fields.</summary>
+    internal static HingeM3? ReadHingeM3(Value h)
+    {
+        if (h.Items?[^1].Bytes is not { Length: 7410 } b) return null;
+        double At(int k) => BinaryPrimitives.ReadDoubleLittleEndian(b.AsSpan(k));
+        double[] Some(int k, int n) => [.. Enumerable.Range(0, n).Select(i => At(k + 8 * i) + 0.0)]; // + 0.0: SAP2000 keeps -0 at -B
+        if (b[HYieldForce] > 1 || b[HYieldDispl] > 1 || b[HRelative] > 1 || b[HSymmetric] > 1) return null;
+        // Different scale factors on the two sides have no save, and which pair is which is not shown.
+        if (At(HScale) != At(HScale + 16) || At(HScale + 8) != At(HScale + 24)) return null;
+        var hinge = new HingeM3(b[HSymmetric] == 1, b[HYieldForce] == 1, b[HYieldDispl] == 1, At(HScale), At(HScale + 8), b[HRelative] == 1, At(HLength),
+            Some(HForce, 9), Some(HDispl, 9), Some(HPositive, 3), Some(HNegative, 3));
+        var mine = (byte[])b.Clone();
+        foreach (var k in HingeMadeBy) if (mine[k] is 3 or 4) mine[k] = 2;
+        var want = HingeM3Bytes();
+        PutHingeM3(want, hinge);
+        // The sign of the 0 at -B is not a field.
+        if (BinaryPrimitives.ReadDoubleLittleEndian(mine.AsSpan(HDispl + 24)) == 0) BinaryPrimitives.WriteDoubleLittleEndian(mine.AsSpan(HDispl + 24), -0.0);
+        return mine.AsSpan().SequenceEqual(want) ? hinge : null;
+    }
+
+    static void PutHingeM3(byte[] b, HingeM3 h)
+    {
+        void At(int k, double v) => BinaryPrimitives.WriteDoubleLittleEndian(b.AsSpan(k), v);
+        void Some(int k, double[] v) { for (var i = 0; i < v.Length; i++) At(k + 8 * i, v[i]); }
+        b[HYieldForce] = (byte)(h.YieldForce ? 1 : 0); b[HYieldDispl] = (byte)(h.YieldDispl ? 1 : 0);
+        Some(HScale, [h.ForceSF, h.DisplSF, h.ForceSF, h.DisplSF]);
+        At(HLength, h.Length); b[HRelative] = (byte)(h.Relative ? 1 : 0);
+        Some(HDispl, h.Displ); Some(HForce, h.Force); Some(HPositive, h.Positive); Some(HNegative, h.Negative);
+        if (h.Displ[3] == 0) At(HDispl + 24, -0.0);
+        b[HSymmetric] = (byte)(h.Symmetric ? 1 : 0);
+    }
+
+    static void Check(string name, HingeM3 h)
+    {
+        if (h.Force.Length != 9 || h.Displ.Length != 9 || h.Positive.Length != 3 || h.Negative.Length != 3) throw Refused($"hinge property {name} without its nine points and three acceptance values a side");
+        if (h.Symmetric && (Enumerable.Range(0, 4).Any(i => h.Force[i] != -h.Force[8 - i] || h.Displ[i] != -h.Displ[8 - i]) || Enumerable.Range(0, 3).Any(i => h.Negative[i] != -h.Positive[i])))
+            throw Refused($"symmetric hinge property {name} whose negative side is not its positive side's");
+        if (!h.Force.Concat(h.Displ).Concat(h.Positive).Concat(h.Negative).Append(h.Length).Append(h.ForceSF).Append(h.DisplSF).All(double.IsFinite) || h.Length <= 0) throw Refused($"hinge property {name} with a length or value that is not a number");
+    }
+
+    /// <summary>Adds a Moment M3 hinge property with the fields given, at the end of the list.</summary>
+    public void AddHingeM3(string name, HingeM3 hinge)
+    {
+        Check(name, hinge);
+        AddDefaultHingeM3(name);
+        PutHingeM3(HingeProperties()[^1].Items![^1].Bytes, hinge);
+    }
+
+    /// <summary>Gives a Moment M3 hinge property other fields, as S14b did to S14a's H1. Hinges SAP2000 generated from it for
+    /// frames keep a copy of its curve, and no save shows them changed, so a hinge assigned to frames is refused.</summary>
+    public void SetHingeM3(string name, HingeM3 hinge)
+    {
+        Unlocked();
+        Check(name, hinge);
+        var list = HingeProperties();
+        var p = list.FindIndex(h => h.Field("Name")?.Text == name);
+        if (p < 0) throw new InvalidDataException($"The file has no hinge property {name}.");
+        if (ReadHingeM3(list[p]) is null) throw Refused($"a change to hinge property {name}, which is not a Moment M3 hinge of known fields");
+        if (list.Any(h => h.Items?[^1].Bytes is { Length: 7410 } g && BinaryPrimitives.ReadInt32LittleEndian(g.AsSpan(7395)) == 2 && BinaryPrimitives.ReadInt32LittleEndian(g.AsSpan(7391)) == p + 1))
+            throw Refused($"a change to hinge property {name}, which frames have; no save shows their generated hinges changed");
+        PutHingeM3(list[p].Items![^1].Bytes, hinge);
+    }
+
+    /// <summary>One of S10's other hinge types: its name, the bytes that differ from the default Moment M3 hinge's, and the rows
+    /// SAP2000 26.3 exports for it, each "field=value ..." without its hinge name.</summary>
+    public sealed record HingeKind(string What, (int At, string Hex)[] Bytes, (string Table, string[] Rows)[] Tables)
+    {
+        /// <summary>The rows of a table as fields and values.</summary>
+        public static List<(string Key, string Value)> Fields(string row) =>
+            [.. System.Text.RegularExpressions.Regex.Matches(row, "(\\w+)=(?:\"([^\"]*)\"|(\\S+))").Select(m => (m.Groups[1].Value, m.Groups[2].Success ? m.Groups[2].Value : m.Groups[3].Value))];
+    }
+
+    /// <summary>The hinge types of S10, with the values SAP2000 26.3 gives them.</summary>
+    public static readonly HingeKind[] HingeKinds =
+    [
+        // FH1
+        new("Interacting P-M2", [(0, "07"), (71, "9a9999999999b9"), (79, "01"), (145, "00"), (274, "f03f"), (282, "f03f")],
+        [
+            ("HINGES DEF 06 - INTERACTING - DEFORM CONTROL - GENERAL", ["DOFType=\"Interacting P-M2\" FDType=Moment-Rot LengthType=Relative SSRelLen=0.1 SFType=Yield BeyondE=\"To Zero\" PMSym=Yes"]),
+            ("HINGES DEF 07 - INTERACTING - DEFORM CONTROL - FS AND ANGS", ["AxForce=0 Angle=0"]),
+            ("HINGES DEF 08 - INTERACTING - DEFORM CONTROL - FORCE-DEFORM", ["AxForce=0 Angle=0 FDPoint=A MomRatio=0 RCRatio=0", "AxForce=0 Angle=0 FDPoint=B MomRatio=1 RCRatio=0", "AxForce=0 Angle=0 FDPoint=C MomRatio=1.25 RCRatio=6", "AxForce=0 Angle=0 FDPoint=D MomRatio=0.2 RCRatio=6", "AxForce=0 Angle=0 FDPoint=E MomRatio=0.2 RCRatio=8"]),
+            ("HINGES DEF 09 - INTERACTING - DEFORM CONTROL - ACCEPTANCE", ["AxForce=0 Angle=0 ACPoint=IO AC=2", "AxForce=0 Angle=0 ACPoint=LS AC=4", "AxForce=0 Angle=0 ACPoint=CP AC=6"]),
+            ("HINGES DEF 11 - INTERACTING - INTERACTION SURFACE - GENERAL", ["DOFType=\"Interacting P-M2\" IntType=\"Steel: ASCE 41-13\" PCurve=Elastic-Plastic"]),
+        ]),
+        // FH2
+        new("Interacting P-M3", [(0, "08"), (71, "9a9999999999b9"), (79, "01"), (145, "00")],
+        [
+            ("HINGES DEF 06 - INTERACTING - DEFORM CONTROL - GENERAL", ["DOFType=\"Interacting P-M3\" FDType=Moment-Rot LengthType=Relative SSRelLen=0.1 SFType=Yield BeyondE=\"To Zero\" PMSym=Yes"]),
+            ("HINGES DEF 07 - INTERACTING - DEFORM CONTROL - FS AND ANGS", ["AxForce=0 Angle=90"]),
+            ("HINGES DEF 08 - INTERACTING - DEFORM CONTROL - FORCE-DEFORM", ["AxForce=0 Angle=90 FDPoint=A MomRatio=0 RCRatio=0", "AxForce=0 Angle=90 FDPoint=B MomRatio=1 RCRatio=0", "AxForce=0 Angle=90 FDPoint=C MomRatio=1.25 RCRatio=6", "AxForce=0 Angle=90 FDPoint=D MomRatio=0.2 RCRatio=6", "AxForce=0 Angle=90 FDPoint=E MomRatio=0.2 RCRatio=8"]),
+            ("HINGES DEF 09 - INTERACTING - DEFORM CONTROL - ACCEPTANCE", ["AxForce=0 Angle=90 ACPoint=IO AC=2", "AxForce=0 Angle=90 ACPoint=LS AC=4", "AxForce=0 Angle=90 ACPoint=CP AC=6"]),
+            ("HINGES DEF 11 - INTERACTING - INTERACTION SURFACE - GENERAL", ["DOFType=\"Interacting P-M3\" IntType=\"Steel: ASCE 41-13\" PCurve=Elastic-Plastic"]),
+        ]),
+        // FH3
+        new("Interacting M2-M3", [(0, "09"), (71, "9a9999999999b9"), (79, "01"), (145, "00")],
+        [
+            ("HINGES DEF 06 - INTERACTING - DEFORM CONTROL - GENERAL", ["DOFType=\"Interacting M2-M3\" FDType=Moment-Rot LengthType=Relative SSRelLen=0.1 SFType=Yield BeyondE=\"To Zero\" PMMorMMSym=Circular"]),
+            ("HINGES DEF 07 - INTERACTING - DEFORM CONTROL - FS AND ANGS", ["Angle=0"]),
+            ("HINGES DEF 08 - INTERACTING - DEFORM CONTROL - FORCE-DEFORM", ["AxForce=0 Angle=0 FDPoint=A MomRatio=0 RCRatio=0", "AxForce=0 Angle=0 FDPoint=B MomRatio=1 RCRatio=0", "AxForce=0 Angle=0 FDPoint=C MomRatio=1.25 RCRatio=6", "AxForce=0 Angle=0 FDPoint=D MomRatio=0.2 RCRatio=6", "AxForce=0 Angle=0 FDPoint=E MomRatio=0.2 RCRatio=8"]),
+            ("HINGES DEF 09 - INTERACTING - DEFORM CONTROL - ACCEPTANCE", ["AxForce=0 Angle=0 ACPoint=IO AC=2", "AxForce=0 Angle=0 ACPoint=LS AC=4", "AxForce=0 Angle=0 ACPoint=CP AC=6"]),
+            ("HINGES DEF 11 - INTERACTING - INTERACTION SURFACE - GENERAL", ["DOFType=\"Interacting M2-M3\" IntType=\"Steel: ASCE 41-13\" PForM2M3=0"]),
+        ]),
+        // FH4
+        new("Interacting P-M2-M3", [(0, "0a"), (71, "9a9999999999b9"), (79, "01"), (145, "00")],
+        [
+            ("HINGES DEF 06 - INTERACTING - DEFORM CONTROL - GENERAL", ["DOFType=\"Interacting P-M2-M3\" FDType=Moment-Rot LengthType=Relative SSRelLen=0.1 SFType=Yield BeyondE=\"To Zero\" PMMorMMSym=Circular"]),
+            ("HINGES DEF 07 - INTERACTING - DEFORM CONTROL - FS AND ANGS", ["AxForce=0 Angle=0"]),
+            ("HINGES DEF 08 - INTERACTING - DEFORM CONTROL - FORCE-DEFORM", ["AxForce=0 Angle=0 FDPoint=A MomRatio=0 RCRatio=0", "AxForce=0 Angle=0 FDPoint=B MomRatio=1 RCRatio=0", "AxForce=0 Angle=0 FDPoint=C MomRatio=1.25 RCRatio=6", "AxForce=0 Angle=0 FDPoint=D MomRatio=0.2 RCRatio=6", "AxForce=0 Angle=0 FDPoint=E MomRatio=0.2 RCRatio=8"]),
+            ("HINGES DEF 09 - INTERACTING - DEFORM CONTROL - ACCEPTANCE", ["AxForce=0 Angle=0 ACPoint=IO AC=2", "AxForce=0 Angle=0 ACPoint=LS AC=4", "AxForce=0 Angle=0 ACPoint=CP AC=6"]),
+            ("HINGES DEF 11 - INTERACTING - INTERACTION SURFACE - GENERAL", ["DOFType=\"Interacting P-M2-M3\" IntType=\"Steel: ASCE 41-13\" PCurve=Elastic-Plastic"]),
+        ]),
+        // FH5
+        new("Parametric Steel P-M2-M3", [(0, "0e"), (71, "9a9999999999b9"), (79, "01"), (145, "00")],
+        [
+            ("HINGES DEF 19A - STEEL PARAMETRIC PM2M3 - FACTORS", ["FDType=Moment-Rot UseYldForce=Yes UseYldDispl=Yes"]),
+            ("HINGES DEF 19B - STEEL PARAMETRIC PM2M3 - YIELD SURFACE", ["AlphaT2=2 AlphaC2=2 AlphaT3=2 AlphaC3=2 Beta=1.1 Gamma=1.4"]),
+            ("HINGES DEF 19C - STEEL PARAMETRIC PM2M3 - FORCE DEFORMATION", ["CurveShape=EPP StrngthLoss=None DETens=9 DEComp=9 DEBend2=9 DEBend3=9"]),
+            ("HINGES DEF 19D - STEEL PARAMETRIC PM2M3 - CYCLIC DEGRADATION", ["CycDegType=None"]),
+            ("HINGES DEF 19E - STEEL PARAMETRIC PM2M3 - DEFORMATION CAPACITY", ["DefCapType=\"Independent of P\" IOInd=2 LSInd=4 CPInd=6 RatioAxis2=1"]),
+        ]),
+        // FH6
+        new("Parametric Concrete P-M2-M3", [(0, "0d"), (38, "00"), (71, "9a9999999999b9"), (79, "01"), (114, "9a999999999999bfb81e85eb51b88ebfb81e85eb51b88ebf"), (145, "00"), (162, "b81e85eb51b88e3fb81e85eb51b88e3f9a9999999999993f"), (207, "9a9999999999f1"), (239, "9a9999999999f1"), (350, "fa7e6abc7493683ffa7e6abc7493883fb81e85eb51b88e3f"), (379, "fa7e6abc749368bffa7e6abc749388bfb81e85eb51b88ebf"), (3847, "03"), (4691, "03"), (5535, "03"), (5923, "03")],
+        [
+            ("HINGES DEF 18A - CONC PARAMETRIC PM2M3 - FACTORS", ["FDType=Moment-Rot UseYldForce=Yes DispSFTens=1 DispSFComp=1 DispSFBd2MR=1 DispSFBd3MR=1"]),
+            ("HINGES DEF 18B - CONC PARAMETRIC PM2M3 - YIELD SURFACE", ["AlphaT2=2 AlphaC2=2 AlphaT3=2 AlphaC3=2 Beta=1.1 Gamma=1.4"]),
+            ("HINGES DEF 18C - CONC PARAMETRIC PM2M3 - FORCE DEFORMATION", ["CurveShape=EPP StrngthLoss=No FBalance=0.25 DETens=9 DEComp=9 DEBend2=9 DEBend3=9"]),
+            ("HINGES DEF 18D - CONC PARAMETRIC PM2M3 - CYCLIC DEGRADATION", ["CycDegType=None"]),
+            ("HINGES DEF 18E - CONC PARAMETRIC PM2M3 - DEFORMATION CAPACITY", ["DefCapType=\"Independent of P and V\" IOInd=2 LSInd=4 CPInd=6 RatioAxis2=1"]),
+        ]),
+        // FH8
+        new("Force Controlled Interacting P-M2-M3", [(0, "0a"), (4, "01"), (38, "00"), (71, "9a9999999999b9"), (79, "01"), (114, "9a999999999999bfb81e85eb51b88ebfb81e85eb51b88ebf"), (145, "00"), (162, "b81e85eb51b88e3fb81e85eb51b88e3f9a9999999999993f"), (207, "9a9999999999f1"), (239, "9a9999999999f1"), (350, "fa7e6abc7493683ffa7e6abc7493883fb81e85eb51b88e3f"), (379, "fa7e6abc749368bffa7e6abc749388bfb81e85eb51b88ebf"), (3847, "03"), (4691, "03"), (5535, "03"), (5923, "03")],
+        [
+            ("HINGES DEF 10 - INTERACTING - FORCE CONTROL", ["DOFType=\"Interacting P-M2-M3\" CapFactor=1 DropLoad=No IO=0.5 LS=0.8 CP=1"]),
+            ("HINGES DEF 11 - INTERACTING - INTERACTION SURFACE - GENERAL", ["DOFType=\"Interacting P-M2-M3\" IntType=\"Conc: ACI 318-02\" PCurve=Elastic-Plastic"]),
+        ]),
+        // H-FCM3
+        new("Force Controlled Moment M3", [(4, "01"), (71, "9a9999999999b9"), (79, "01"), (145, "00"), (642, "01"), (3847, "04"), (4691, "04"), (5535, "04"), (5923, "04")],
+        [
+            ("HINGES DEF 05 - NONINTERACTING - FORCE CONTROL", ["DOFType=\"Moment M3\" Symmetric=Yes DropLoad=Yes MaxType=Ratio RatioPos=1 IOPos=0.5 LSPos=0.8 CPPos=1"]),
+        ]),
+        // H-FPMM
+        new("Fiber P-M2-M3", [(0, "0b"), (71, "9a9999999999b9"), (79, "01"), (145, "00"), (3847, "04"), (4691, "04"), (5535, "04"), (5923, "04")],
+        [
+            ("HINGES DEF 13 - FIBER - GENERAL", ["HingeType=\"Fiber P-M2-M3\" DefType=\"From Section\" LengthType=Relative SSRelLen=0.1"]),
+        ]),
+        // H-FPM3
+        new("Fiber P-M3", [(0, "0c"), (71, "9a9999999999b9"), (79, "01"), (145, "00"), (3847, "04"), (4691, "04"), (5535, "04"), (5923, "04")],
+        [
+            ("HINGES DEF 13 - FIBER - GENERAL", ["HingeType=\"Fiber P-M3\""]),
+        ]),
+    ];
+
+    static byte[] KindBytes(HingeKind kind)
+    {
+        var b = HingeM3Bytes();
+        foreach (var (at, hex) in kind.Bytes) Convert.FromHexString(hex).CopyTo(b, at);
+        return b;
+    }
+
+    /// <summary>Which of S10's hinge types a hinge property is, or null.</summary>
+    internal static HingeKind? KindOf(Value h) => h.Items?[^1].Bytes is { Length: 7410 } b ? HingeKinds.FirstOrDefault(k => b.AsSpan().SequenceEqual(KindBytes(k))) : null;
+
+    /// <summary>Adds a hinge property of one of S10's types with SAP2000's values, at the end of the list.</summary>
+    public void AddHingeOfKind(string name, HingeKind kind)
+    {
+        AddDefaultHingeM3(name);
+        KindBytes(kind).CopyTo(HingeProperties()[^1].Items![^1].Bytes, 0);
+    }
+}
