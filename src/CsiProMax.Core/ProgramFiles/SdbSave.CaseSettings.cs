@@ -108,8 +108,6 @@ public static partial class SdbSave
                 {
                     var given = rows.Where(x => CaseSettingTables.Contains(x.Table)).SelectMany(x => x.Row.Where(kv => kv.Value.Length > 0 && kv.Key is not ("Case" or "GUID")).Select(kv => (x.Table, Field: kv.Key, kv.Value))).ToList();
                     if (rows.FirstOrDefault(x => !CaseSettingTables.Contains(x.Table)) is { Table: not null } more) { no($"{what}: {more.Table} ({Row(more.Row)}; no SAP2000 26.3 save has it)"); continue; }
-                    // The results saved at the end of each stage or in between, and time dependent materials: only SAP2000's defaults are in the saves.
-                    given.RemoveAll(x => StageDefaults.TryGetValue(x.Field, out var usual) && SdbEdits.SameSetting(usual, x.Value));
                     if (given.Find(x => !SdbEdits.CaseFields.Any(f => f.Types.Contains(16) && f.Table.Equals(x.Table, StringComparison.OrdinalIgnoreCase) && f.Field.Equals(x.Field, StringComparison.OrdinalIgnoreCase))
                         && !SdbEdits.CaseWords.Any(w => w.Types.Contains(16) && w.Field == x.Field && w.Value.Equals(x.Value, StringComparison.OrdinalIgnoreCase))) is { Field: not null } odd) { no($"{what} with {odd.Field} {odd.Value} (no SAP2000 26.3 save has it)"); continue; }
                     step($"add {what}: {said}", e =>
@@ -212,8 +210,7 @@ public static partial class SdbSave
             {
                 Fill(c, ("InitialCond", "Zero"), ("DesignAct", "Staged"));
                 var settings = Of(StaticNonlinear, name, one: true)[0];
-                Fill(settings, [("GeoNonLin", "None"), .. NonlinearDefaults[StaticNonlinear].Where(d => d.Key is not ("GeoNonLin" or "ResultsSave")).Select(d => (d.Key, d.Value))]);
-                foreach (var (field, usual) in StageDefaults) if (SdbEdits.SameSetting(S(settings, field), usual)) settings.Remove(field);
+                Fill(settings, [("GeoNonLin", "None"), ("StageSave", "End of Final Stage"), ("StageMinIns", "1"), ("StageMinTD", "1"), ("TimeDepMat", "No"), .. NonlinearDefaults[StaticNonlinear].Where(d => d.Key is not ("GeoNonLin" or "ResultsSave")).Select(d => (d.Key, d.Value))]);
                 foreach (var x in Of(StageTable, name)) Fill(x, ("Duration", "0"), ("Output", "No"));
                 foreach (var x in Of(OperationTable, name))
                 {
@@ -248,9 +245,6 @@ public static partial class SdbSave
     const string StaticNonlinear = SdbEdits.StaticCase + "4 - NONLINEAR PARAMETERS";
     const string StageTable = SdbEdits.StaticCase + "5 - NONLINEAR STAGE DEFINITIONS", OperationTable = SdbEdits.StaticCase + "6 - NONLINEAR STAGE DATA";
 
-    /// <summary>What every staged case of the saves has of its results saved and time dependent materials.</summary>
-    static readonly Dictionary<string, string> StageDefaults = new(StringComparer.OrdinalIgnoreCase) { ["StageSave"] = "End of Final Stage", ["StageMinIns"] = "1", ["StageMinTD"] = "1", ["TimeDepMat"] = "No" };
-
     /// <summary>The stages the rows of SAP2000's two stage tables give, in the stages' order; <paramref name="wrong"/> says what no save shows.</summary>
     static List<SdbEdits.Stage> StagesOf(List<(string Table, Dictionary<string, string> Row)> rows, out string? wrong)
     {
@@ -266,7 +260,7 @@ public static partial class SdbSave
             var at = $"stage {S(o, "Stage")}: {S(o, "Operation")} {S(o, "ObjName")}";
             if (o.FirstOrDefault(kv => kv.Value.Length > 0 && kv.Key is not ("Case" or "Stage" or "Operation" or "ObjType" or "ObjName" or "Age" or "LoadType" or "LoadName" or "LoadSF" or "GUID")) is { Key: not null } f) odd ??= $"{f.Key} {f.Value} in {at}";
             if (S(o, "Operation").ToUpperInvariant() is not ("ADD STRUCTURE" or "REMOVE STRUCTURE" or "LOAD OBJECTS")) odd ??= $"{at} (Add Structure, Remove Structure and Load Objects are in SAP2000's saves)";
-            if (S(o, "ObjType").ToUpperInvariant() is not ("GROUP" or "FRAME")) odd ??= $"{at}, a {S(o, "ObjType")} (groups and frames are in SAP2000's saves)";
+            if (S(o, "ObjType").ToUpperInvariant() is not ("GROUP" or "FRAME" or "AREA")) odd ??= $"{at}, a {S(o, "ObjType")} (groups, frames and areas are in SAP2000's saves)";
             if (S(o, "Operation").Equals("Load Objects", StringComparison.OrdinalIgnoreCase) && !S(o, "LoadType").Equals("Load pattern", StringComparison.OrdinalIgnoreCase)) odd ??= $"{at} with load type {S(o, "LoadType")}";
         }
         wrong = odd is null ? null : odd + (odd.StartsWith("no ", StringComparison.Ordinal) ? "" : " (no SAP2000 26.3 save has it)");

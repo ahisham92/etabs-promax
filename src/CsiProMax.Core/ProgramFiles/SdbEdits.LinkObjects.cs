@@ -66,7 +66,29 @@ public sealed partial class SdbEdits
         link.Items![3].Number = prop + 1;
     }
 
-    /// <summary>True for a link that is, but for its name, GUID, two joints, property, length and local axes, P19a's CPM-L1:
+    /// <summary>Gives a link a frequency dependent property by name, or none (null): its 1-based place in that list in field 4,
+    /// 0 for none (X4c of X4a, 2026-12-22: FD1 given to L1, nothing else changed).</summary>
+    public void SetLinkFdProperty(string name, string? property)
+    {
+        Unlocked();
+        var link = List("Links").FirstOrDefault(l => l.Items is { Count: > 0 } f && f[0].Text == name) ?? throw new InvalidDataException($"The model has no link {name}.");
+        if (!Is(link, "S_NLLINKOBJECTS", 3)) throw Refused($"link {name}'s frequency dependent property, a {link.Class} of format {link.Format}: X4c showed format 3 only");
+        var place = 0;
+        if (property is not null && (place = (root.Field("FDLinkProperties")?.Items ?? []).FindIndex(x => x.Field("Name")?.Text == property) + 1) == 0) throw new InvalidDataException($"The model has no frequency dependent link property {property}.");
+        link.Items![4].Number = place;
+    }
+
+    /// <summary>A property at a 1-based place is going: the links' later places (field 3 the property, 4 the frequency
+    /// dependent one) move down one, and one that has it is refused.</summary>
+    void LinkPropertyGoes(int field, int place, string what)
+    {
+        var links = root.Field("Links")?.Items ?? [];
+        if (links.Any(l => !Is(l, "S_NLLINKOBJECTS", 3))) throw Refused($"deleting {what} in a model whose links are of a record not seen");
+        if (links.FirstOrDefault(l => l.Items![field].Number == place) is { } user) throw Refused($"deleting {what}, which link {user.Items![0].Text} has");
+        foreach (var l in links) if (l.Items![field].Number > place) l.Items[field].Number--;
+    }
+
+    /// <summary>True for a link that is, but for its name, GUID, two joints, properties, length and local axes, P19a's CPM-L1:
     /// a link between two joints with SAP2000's defaults, the one kind the .SDB writer adds (AddLink) and SdbModel reads
     /// as table rows.</summary>
     public static bool IsPlainLink(Value link)
@@ -75,7 +97,9 @@ public sealed partial class SdbEdits
         if (f[2].Items is not [{ Number: > 0 }, { Number: > 0 }, { Number: 0 }]) return false;
         var copy = Clone(link);
         var seed = RecordReaderSeed();
-        foreach (var k in new[] { 0, 1, 2, 3, 6, 15, 16 }) copy.Items![k] = seed.Items![k];
+        foreach (var k in new[] { 0, 1, 2, 3, 4, 6, 15, 16 }) copy.Items![k] = seed.Items![k];
+        // The first of field 10's marks is 1 as drawn and 0 once SAP2000 has saved the opened file again (X4b and X4d of X4a, 2026-12-22): the same link.
+        if (copy.Items![10].Items is [{ Number: 0 or 1 }, ..] marks && seed.Items![10].Items is [var mark, ..]) marks[0] = mark;
         using var a = new MemoryStream();
         using var b = new MemoryStream();
         RecordReader.Write(copy, a);

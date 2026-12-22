@@ -44,9 +44,9 @@ public static partial class SdbSave
                 list.Add((what + ", as SAP2000's own auto wind load", e => e.SetAutoWindRow(p.Name, windCode.Table, wind.Row, wind.Forces), null));
                 continue;
             }
-            if (kind == "seismic" && sap == "User Loads" && SavedSeismic(d, why) is not null)
+            if (kind == "seismic" && sap == "User Loads" && UserSeismic(d, why) is { } user)
             {
-                list.Add((what + ", as SAP2000's own auto seismic load", e => e.SetAutoSeismicSaved(p.Name, sap, null), null));
+                list.Add((what + ", as SAP2000's own auto seismic load", e => e.SetUserSeismicLoads(p.Name, user.Forces, user.Ecc), null));
                 continue;
             }
             if (kind == "seismic" && sap != "User Loads" && SdbSeismic.Find(sap) is not null && SeismicRow(d, why) is { } row)
@@ -92,14 +92,7 @@ public static partial class SdbSave
         foreach (var key in new[] { "TopStory", "BottomStory" }) if (Value(d, key).Length > 0) why.Add($"{key} {Value(d, key)} (SAP2000 keeps its own top and bottom; its form has the elevations)");
         if (code.User)
         {
-            // "D1 11 12 13": the diaphragm, FX, FY and MZ at the model's origin, or with the point's X and Y behind them.
-            foreach (var item in Value(d, "Loads").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-            {
-                var words = item.Split(new[] { ' ', ',', '\t' }, StringSplitOptions.RemoveEmptyEntries);
-                var numbers = words.Skip(1).Select(w => double.TryParse(w, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : double.NaN).ToArray();
-                if (numbers.Length is not (3 or 5) || numbers.Any(double.IsNaN)) { why.Add($"the loads {item} (a diaphragm with FX, FY, MZ and the point's X and Y)"); continue; }
-                forces.Add(new(words[0], numbers[0], numbers[1], numbers[2], numbers.Length == 5 ? numbers[3] : 0, numbers.Length == 5 ? numbers[4] : 0));
-            }
+            forces.AddRange(DiaphragmForces(d, why).Select(x => x.Force));
             return why.Count > 0 ? null : (row, forces);
         }
         void Put(string field, string key)
@@ -168,7 +161,6 @@ public static partial class SdbSave
     static readonly Dictionary<string, (string Key, string Saved)[]> SeismicSavedValues = new(StringComparer.Ordinal)
     {
         ["User Coefficient"] = [("Dir", "X"), ("C", "0.1"), ("K", "1")],
-        ["User Loads"] = [("Loads", "")],
         // ASCE 7-22: P18b's row "Auto Seismic - ASCE 7-22" (pc-captures/sap-forms/P18, 2026-12-16), each field left blank:
         // Method 2, R 8, Omega 3, Cd 5.5, I 1, Sds 1.93, Sd1 1.45, S1 0.869, TL 1, SiteClass DEFAULT.
         ["ASCE 7-22"] = [.. Period, ("R", "8"), ("Omega", "3"), ("Cd", "5.5"), ("I", "1"), ("SDS", "1.93"), ("SD1", "1.45"), ("S1", "0.869"), ("TL", "1"), ("SiteClass", "DEFAULT")],
@@ -185,11 +177,31 @@ public static partial class SdbSave
         ["IS 1893:2016"] = Is1893, ["IS 1893:2002"] = Is1893,
     };
 
-    /// <summary>User Loads at P1's values, or null with each other value named in <paramref name="why"/>.</summary>
-    static double? SavedSeismic(LateralDef d, List<string> why)
+    /// <summary>The Loads a person gave a user wind or seismic load, "D1 11 12 13; D2 21 22 23 4 5": the diaphragm, FX, FY and MZ,
+    /// with the point's X and Y behind them or not.</summary>
+    static List<(SdbUserWind Force, bool Point)> DiaphragmForces(LateralDef d, List<string> why)
     {
-        Changed(d, why, (key, v, saved) => why.Add($"{key} {v} (SAP2000's P1 save kept {saved})"));
-        return why.Count > 0 ? null : Number(d, "Ecc") ?? 0.05;
+        var forces = new List<(SdbUserWind, bool)>();
+        foreach (var item in Value(d, "Loads").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var words = item.Split(new[] { ' ', ',', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+            var numbers = words.Skip(1).Select(w => double.TryParse(w, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : double.NaN).ToArray();
+            if (numbers.Length is not (3 or 5) || numbers.Any(double.IsNaN)) { why.Add($"the loads {item} (a diaphragm with FX, FY, MZ and the point's X and Y)"); continue; }
+            forces.Add((new(words[0], numbers[0], numbers[1], numbers[2], numbers.Length == 5 ? numbers[3] : 0, numbers.Length == 5 ? numbers[4] : 0), numbers.Length == 5));
+        }
+        return forces;
+    }
+
+    /// <summary>User Loads as SAP2000 keeps them (P1; X7 and X7b, 2026-12-22): with no point given the loads are at each
+    /// diaphragm's centre of mass with the code's eccentricity, one for the pattern; with a point for every load, there. Null
+    /// with what SAP2000's record has no place for named in <paramref name="why"/>.</summary>
+    static (List<SdbUserWind> Forces, double? Ecc)? UserSeismic(LateralDef d, List<string> why)
+    {
+        foreach (var key in new[] { "TopStory", "BottomStory" }) if (Value(d, key).Length > 0) why.Add($"{key} {Value(d, key)} (SAP2000 keeps its own top and bottom)");
+        var forces = DiaphragmForces(d, why);
+        if (forces.Any(x => x.Point) && !forces.TrueForAll(x => x.Point)) why.Add("loads at a point and at the centre of mass in one pattern");
+        if (Value(d, "Ecc").Length > 0 && Number(d, "Ecc") is null) why.Add($"Ecc {Value(d, "Ecc")} (not a number)");
+        return why.Count > 0 ? null : ([.. forces.Select(x => x.Force)], forces.Count == 0 || forces[0].Point ? null : Number(d, "Ecc") ?? 0.05);
     }
 
     /// <summary>Each value of a code that is not SAP2000's default, with the range of stories the Engine alone has refused.</summary>
@@ -269,12 +281,24 @@ public static partial class SdbSave
             var (codeWas, codeNow) = (Code(old), Code(r));
             // A row with no AutoLoad on its pattern (SAP2000's own export leaves UBC97 Isolated's out) names the code itself.
             if (codeNow.Length == 0 && rowsNow is [var only]) codeNow = SdbSeismic.Find(only.Table)?.Table ?? "";
+            if (rowsNow.Count > 0 && rowsNow.TrueForAll(x => x.Table.Equals(SdbSeismic.UserTable, StringComparison.OrdinalIgnoreCase)) || codeNow.Replace(" ", "").Equals("USERLOADS", StringComparison.OrdinalIgnoreCase)) codeNow = SdbSeismic.UserWord;
             var row = rowsNow.Where(x => SdbSeismic.Find(x.Table)?.Table == codeNow && codeNow.Length > 0).Select(x => x.Row).FirstOrDefault();
             static string All(IEnumerable<Dictionary<string, string>> rows) => string.Join("\n", rows.Select(Row).Order(StringComparer.Ordinal));
             if (codeWas == codeNow && All(rowsWas.Select(x => x.Row)) == All(rowsNow.Select(x => x.Row)) && All(oversWas) == All(oversNow)) continue;
             foreach (var (table, x) in rowsWas.Concat(rowsNow)) handled(table, x);
             foreach (var x in oversWas.Concat(oversNow)) handled(overrides, x);
             if (codeNow.Length == 0) { no($"taking the auto seismic load {codeWas} off load pattern {name} (no SAP2000 26.3 save shows one taken off)"); continue; }
+            // User Loads: a row for each diaphragm, at its centre of mass or at a point (X7, X7b, 2026-12-22).
+            if (codeNow == SdbSeismic.UserWord)
+            {
+                var own = rowsNow.Where(x => x.Table.Equals(SdbSeismic.UserTable, StringComparison.OrdinalIgnoreCase) && S(x.Row, "Diaphragm").Length > 0).Select(x => x.Row).ToList();
+                var mass = own.Select(x => S(x, "AppPoint") != "User").Distinct().ToList();
+                var ecc = own.Where(x => S(x, "AppPoint") != "User").Select(x => S(x, "AddEcc").Length > 0 ? D(x, "AddEcc") : 0.05).Distinct().ToList();
+                if (mass.Count > 1 || ecc.Count > 1) { no($"load pattern {name}: User Loads at a point on one diaphragm and the centre of mass, or another eccentricity, on another (SAP2000 keeps one for the pattern)"); continue; }
+                var loads = own.Select(o => new SdbUserWind(S(o, "Diaphragm"), Z(o, "FX"), Z(o, "FY"), Z(o, "MZ"), Z(o, "X"), Z(o, "Y"))).ToList();
+                step($"load pattern {name}: the {SdbSeismic.UserWord} auto seismic load", e => e.SetUserSeismicLoads(name, loads, ecc.Count == 0 ? null : ecc[0]));
+                continue;
+            }
             if (SdbSeismic.Find(codeNow) is not { } code) { no($"load pattern {name}: the auto seismic load {codeNow}"); continue; }
             var eccentricities = oversNow.Select(o => (S(o, "Diaphragm"), D(o, "Eccen"))).ToList();
             var values = row ?? new Dictionary<string, string>();
@@ -289,9 +313,18 @@ public static partial class SdbSave
         foreach (var table in engine.Keys.Where(t => t.StartsWith("AUTO WIND - ", StringComparison.OrdinalIgnoreCase)).ToList())
             if (SdbWind.Find(table) is { } code)
                 engine[table] = engine[table].Select(r => SdbWind.AsExported(code, r) ?? r).ToList();
+        // A user seismic load says where it acts: the centre of mass with SAP2000's 0.05, or the point given (X7, X7b).
+        foreach (var r in engine.GetValueOrDefault(SdbSeismic.UserTable) ?? [])
+        {
+            if (S(r, "Diaphragm").Length == 0) continue;
+            if (S(r, "AppPoint").Length == 0) r["AppPoint"] = S(r, "X").Length + S(r, "Y").Length > 0 ? "User" : "CM";
+            var mass = S(r, "AppPoint") != "User";
+            foreach (var key in mass ? new[] { "FX", "FY", "MZ" } : ["FX", "FY", "MZ", "X", "Y"]) if (S(r, key).Length == 0) r[key] = "0";
+            if (mass) { if (S(r, "AddEcc").Length == 0) r["AddEcc"] = "0.05"; r.Remove("X"); r.Remove("Y"); } else r.Remove("AddEcc");
+        }
         // A diaphragm of the Engine becomes one constraint for each level it is on, "D1_Z3": where there is one, D1 means it.
         var constraints = (engine.GetValueOrDefault("CONSTRAINT DEFINITIONS - DIAPHRAGM") ?? []).Select(r => S(r, "Name")).ToList();
-        foreach (var r in engine.GetValueOrDefault("AUTO WIND - USER") ?? [])
+        foreach (var r in (engine.GetValueOrDefault("AUTO WIND - USER") ?? []).Concat(engine.GetValueOrDefault(SdbSeismic.UserTable) ?? []))
             if (S(r, "Diaphragm") is { Length: > 0 } d && !constraints.Contains(d) && constraints.Where(c => c.StartsWith(d + "_", StringComparison.Ordinal)).ToList() is [var level]) r["Diaphragm"] = level;
         if (engine.TryGetValue("LOAD PATTERN DEFINITIONS", out var patterns))
             engine["LOAD PATTERN DEFINITIONS"] = patterns.Select(r => S(r, "DesignType").Equals("Wind", StringComparison.OrdinalIgnoreCase) && SdbWind.Find(S(r, "AutoLoad")) is { } code && code.Word != S(r, "AutoLoad")

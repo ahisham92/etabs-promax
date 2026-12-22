@@ -123,6 +123,8 @@ static class SdbSeismic
     {
         "2" => f[2].Kind == Kind.Raw && f[2].Bytes.Length == 71 && f[7].Kind == Kind.Raw ? [.. f[2].Bytes, .. new byte[7], .. f[7].Bytes] : null,
         "10" => f[15].Bytes,
+        // User Loads' own block (X7, 2026-12-22): 51 zero bytes in every other code's record.
+        "User" => f.FirstOrDefault(v => v.Name == "User")?.Items is [{ Number: 0 }, { Items: null }, { Items: null }, { Items: null }, { Number: 0 }, { Items: null }, { Items: null }, { Items: null }, { Kind: Kind.Raw } rest] ? [.. new byte[11], .. rest.Bytes] : null,
         _ => f.FirstOrDefault(v => v.Name == name)?.Items is [{ Kind: Kind.Raw } raw] ? raw.Bytes : null,
     };
 
@@ -209,6 +211,40 @@ static class SdbSeismic
             if (key == "MethodType") order.Add("RSFunc");
         }
         return (code, order.Where(row.ContainsKey).Select(k => (k, row[k])).ToList());
+    }
+
+    internal const string UserTable = "AUTO SEISMIC - USER LOADS", UserWord = "USER LOADS";
+    const int UserNumber = 10, AtCentreOfMass = 140;
+
+    /// <summary>A User Loads record (X7 and X7b of P1, 2026-12-22): the forces on each diaphragm, at its centre of mass with an
+    /// eccentricity (byte 140 of ASCE 7-16's block 1) or at a point; null when the record is another code's or a byte of it is one
+    /// no save explains.</summary>
+    internal static List<List<(string Field, string Value)>>? ReadUserLoads(Value record, Func<int, string?> diaphragm)
+    {
+        if (record.Items is not { Count: 19 } f || f[0].Number != UserNumber || f.FirstOrDefault(v => v.Name == "User")?.Items is not { Count: 9 } u) return null;
+        foreach (var (name, saved) in SdbEdits.SeismicTemplate("User Loads"))
+        {
+            if (name == "User") continue;
+            if (Block(f, name) is not { } b || b.Length != saved.Length) return null;
+            for (var i = 0; i < saved.Length; i++)
+                if (b[i] != saved[i] && !(name == "2" && (i is >= 2 and < 6 or >= 47 and < 71) || name == "ASCE716" && i == AtCentreOfMass && b[i] <= 1)) return null;
+        }
+        var count = (int)u[0].Number;
+        if (new[] { 1, 2, 3, 5, 6, 7 }.Any(k => (u[k].Items?.Count ?? 0) != count) || u[4].Number != 0 || u[8].Bytes.Any(x => x != 0)) return null;
+        static string N(double v) => v.ToString("R", CultureInfo.InvariantCulture);
+        var mass = Block(f, "ASCE716")![AtCentreOfMass] == 1;
+        var rows = new List<List<(string, string)>>();
+        for (var i = 0; i < count; i++)
+        {
+            if (diaphragm((int)u[1].Items![i].Number) is not { } name) return null;
+            string At(int k) => N(u[k].Items![i].Double);
+            List<(string, string)> row = [("Diaphragm", name), ("AppPoint", mass ? "CM" : "User")];
+            if (mass) row.Add(("AddEcc", N(BitConverter.ToDouble(Block(f, "2")!, 63))));
+            row.AddRange([("FX", At(5)), ("FY", At(6)), ("MZ", At(7))]);
+            if (!mass) row.AddRange([("X", At(2)), ("Y", At(3))]);
+            rows.Add(row);
+        }
+        return rows;
     }
 
     /// <summary>The bytes of a row, by block, from the code's defaults; each value no save has a place for is named in
@@ -363,6 +399,29 @@ public sealed partial class SdbEdits
             else PutSeismicBlock(fields, name, bytes);
         PutEccentricities(pattern, fields, eccentricities ?? []);
         PutAutoLoad(pattern, pf, record, wind: false);
+    }
+
+    /// <summary>Gives a Quake pattern SAP2000's User Loads with a force on each diaphragm named (X7 and X7b of P1, 2026-12-22): at
+    /// the centre of mass with an eccentricity (<paramref name="eccentricity"/>), or each at a point of its own when that is null.</summary>
+    public void SetUserSeismicLoads(string pattern, IReadOnlyList<SdbUserWind> forces, double? eccentricity)
+    {
+        var constraints = root.Field("Constraints") is { Items.Count: > 0 } ? List("Constraints") : [];
+        var places = forces.Select(x => constraints.FindIndex(c => c.Field("Name")!.Text == x.Diaphragm && c.Field("Type")?.Number == 2) is var at and >= 0 ? at + 1
+            : throw Refused($"the user seismic load of {pattern} on {x.Diaphragm}, which is not a diaphragm of the model")).ToList();
+        if (places.Distinct().Count() != places.Count) throw Refused($"the user seismic load of {pattern} with two loads on one diaphragm");
+        SetAutoSeismicSaved(pattern, "User Loads", eccentricity, f =>
+        {
+            if (forces.Count == 0) return;
+            var at = f.FindIndex(v => v.Name == "User");
+            var user = new Value { Kind = Kind.Record, Name = "User", Class = "UserSeismicLoads", Format = 1, Items = Blank("UserSeismicLoads", 1).Items };
+            var u = user.Items!;
+            u[0].Number = forces.Count;
+            u[1].Items = places.Select(p => new Value { Kind = Kind.Int32, Number = p }).ToList(); u[1].Rows = 1; u[1].Columns = places.Count;
+            foreach (var (k, of) in new (int, Func<SdbUserWind, double>)[] { (2, x => eccentricity is null ? x.X : 0), (3, x => eccentricity is null ? x.Y : 0), (5, x => x.Fx), (6, x => x.Fy), (7, x => x.Mz) })
+                SetDoubles(u[k], forces.Select(of).ToList());
+            f[at] = user;
+            f.First(x => x.Name == "ASCE716").Items![0].Bytes[140] = (byte)(eccentricity is null ? 0 : 1);
+        });
     }
 
     /// <summary>The eccentricity overrides. S04's model had one diaphragm: every load keeps a value for it, 0 without an override,

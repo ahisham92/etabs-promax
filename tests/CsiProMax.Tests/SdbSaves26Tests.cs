@@ -668,6 +668,37 @@ static partial class SdbSaves26Tests
         // and named sets and layers go into P01 through the Engine's own model.
         yield return ("sdb saves26: S08 saved from the Engine keeps its cases (CPM_SAP_SAVES26)", () => Saved(folder, "S08", null, "CASE - ", "LOAD CASE DEFINITIONS"));
         yield return ("sdb saves26: S01's named sets save into P01 through the Engine (CPM_SAP_SAVES26)", () => Saved(folder, "P01", "S01", "FRAME PROPERTY MODIFIER", "AREA STIFFNESS MODIFIER", "FRAME RELEASE DEFINITIONS"));
+        // The X saves (Ahmed's PC, 2026-12-22 evening), each one change made by SAP2000's own tables or API: supports of every mix (X1),
+        // curves changed (X2), hinges (X3), links (X4), stages (X5), seismic User Loads (X7), definitions deleted that were not the last (X8),
+        // cables on a slope (X9) and the wind choices no save had (X12). The rows read are SAP2000's own export of the file, and those rows
+        // saved into the file it was made from give its records.
+        if (File.Exists(Path.Combine(folder, "X10a.sdb"))) yield return ("sdb xsaves: a group deleted leaves a lane and moving load results on their own (CPM_SAP_SAVES26)", () => GroupBeforeAUsedOneGoes(folder));
+        foreach (var (onto, from) in new[] { ("P01", "X1a"), ("P01", "X1a2"), ("P01", "X1a3"), ("P01", "X1a4"), ("P01", "X1a5"), ("P01", "X1a6"), ("P01", "X1c"), ("P1", "X2a"), ("P1", "X2b"), ("S14b", "X3a"), ("S14b", "X3b"), ("S14b", "X3c"),
+                     ("X3c", "X3d"), ("S14c", "X4a"), ("X4a", "X4b"), ("X4a", "X4c"), ("X4a", "X4d"), ("S08", "X5a"), ("S08", "X5b"), ("S08", "X5e"), ("P1", "X7"), ("X7", "X7b"), ("X7b", "X7"), ("X8a", "X8b"), ("X8a", "X8c"),
+                     ("X8a", "X8d"), ("X8e1", "X8e2"), ("X8a", "X8f"), ("X8a", "X8g"), ("P1", "X8h"), ("X8a", "X8i"), ("P01", "X9a"), ("X9a", "X9b"), ("X9a", "X9c"), ("P12", "X12a"), ("P12", "X12b"), ("P1", "X12c"), ("W4", "X10a"), ("W4", "X10b"), ("X10a", "X10b") })
+        {
+            if (!File.Exists(Path.Combine(folder, from + ".sdb"))) continue;
+            yield return ($"sdb xsaves: {from} reads as SAP2000 exports it (CPM_SAP_SAVES26)", () => ReadsAsExported(folder, from));
+            yield return ($"sdb xsaves: {onto} changed into {from} gives its rows and records (CPM_SAP_SAVES26)", () => BecomesThe(folder, onto, from));
+        }
+    }
+
+    /// <summary>X10a with a group before CPM-LG deleted: the lane and the moving load reactions still name CPM-LG, which cannot go itself.</summary>
+    static void GroupBeforeAUsedOneGoes(string folder)
+    {
+        var mine = ProgramModel.Open(Path.Combine(folder, "X10a.sdb"));
+        var e = new SdbEdits(mine);
+        string Used()
+        {
+            var t = CsiProMax.CsiTables.CsiTableText.Parse(SdbModel.S2k(mine.Section(1), mine.File.Program, mine.File.Version).Text);
+            return string.Join(";", t["LANE DEFINITION DATA"].Select(r => r.GetValueOrDefault("LoadGroup"))) + "/" + t["BRIDGE RESPONSE"][0]["Reactions"];
+        }
+        var before = Used();
+        if (!before.Contains("CPM-LG/CPM-LG")) throw new Exception(before);
+        e.DeleteGroup(mine.Section(1).Field("Groups")!.Items![1].Field("Name")!.Text);
+        Equal("groups", before, Used());
+        try { e.DeleteGroup("CPM-LG"); } catch (InvalidOperationException) { return; } catch (Exception x) when (x.Message.Contains("CPM-LG")) { return; }
+        throw new Exception("CPM-LG, which a lane and the reactions name, went");
     }
 
     /// <summary>Saves the model of <paramref name="from"/> (null: the file's own) over a copy of <paramref name="onto"/> as the Engine
@@ -689,10 +720,10 @@ static partial class SdbSaves26Tests
     }
 
     /// <summary>The case, lane and vehicle rows read from a save are the ones in SAP2000's own export of it. Not read: AutoType, which is
-    /// None in every save; how a staged case saves its stages (one save, at its defaults); and a direct history's modal damping, empty.</summary>
+    /// None in every save, and a direct history's modal damping, empty.</summary>
     static void AsExported(string folder, string save)
     {
-        string[] left = ["AutoType", "GUID", "StageSave", "StageMinIns", "StageMinTD", "TimeDepMat"];
+        string[] left = ["AutoType", "GUID"];
         string Rows(string text) => string.Join("\n", CsiProMax.CsiTables.CsiTableText.Parse(text).Where(t => t.Key.StartsWith("CASE - ", StringComparison.Ordinal) || t.Key.StartsWith("LANE DEF", StringComparison.Ordinal)
                 || t.Key.StartsWith("VEHICLES", StringComparison.Ordinal) || t.Key == "LOAD CASE DEFINITIONS")
             .SelectMany(t => t.Value.Select(r => t.Key + " " + string.Join(";", r.Where(x => !left.Contains(x.Key) && x.Value.Length > 0).OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => x.Key + "=" + x.Value)))).Order(StringComparer.Ordinal));
@@ -724,6 +755,71 @@ static partial class SdbSaves26Tests
             Equal("saved", want, Rows(output));
         }
         finally { File.Delete(output); File.Delete(output + ".from.sdb"); }
+    }
+
+    static string XRows(IEnumerable<KeyValuePair<string, List<Dictionary<string, string>>>> tables, Func<string, string, bool>? without = null) => string.Join("\n", tables
+        .SelectMany(t => t.Value.Select(r => t.Key + " " + string.Join(";", r.Where(x => x.Key != "GUID" && x.Value.Length > 0 && without?.Invoke(t.Key, x.Key) != true).OrderBy(x => x.Key, StringComparer.Ordinal)
+            .Select(x => x.Key + "=" + (double.TryParse(x.Value, System.Globalization.CultureInfo.InvariantCulture, out var n) ? (n + 0.0).ToString("G10", System.Globalization.CultureInfo.InvariantCulture) : x.Value))))).Order(StringComparer.Ordinal));
+
+    /// <summary>The tables the X saves change, read from the .sdb, are the rows of SAP2000's own export beside it.</summary>
+    static void ReadsAsExported(string folder, string save)
+    {
+        string[] tables = ["JOINT RESTRAINT", "FRAME RELEASE", "FRAME CURVE", "HINGES DEF 02", "HINGES DEF 03", "HINGES DEF 04", "LINK PROPERTY", "CONNECTIVITY - LINK", "CONNECTIVITY - CABLE", "CONNECTIVITY - SOLID", "LINK PROPERTY ASSIGN", "CASE - STATIC 6", "CASE - STATIC 5",
+            "AUTO SEISMIC", "AUTO WIND", "TENDON SECTION", "CABLE", "REBAR SIZES", "SOLID", "VEHICLES", "LANE DEF", "JOINT PATTERN DEF", "LOAD PATTERN", "GRID LINES", "LOAD CASE DEF", "COMBINATION"];
+        // What a reader needs no words for: how SAP2000's import assigns a hinge, a Mexican wind's fields its export leaves out, what
+        // SAP2000 works out from a section's area, a cable's settings at nought, and a wind's row with nothing but its name (P12's own
+        // export was made without its hinges).
+        if (save.StartsWith("X12", StringComparison.Ordinal)) tables = [.. tables.Where(x => !x.StartsWith("HINGES", StringComparison.Ordinal))];
+        static bool Without(string table, string field) => field == "AssignHinge" || field == "AutoType" || field == "InitialCond" && table == "LOAD CASE DEFINITIONS" || field is "Diameter" or "ModelOpt" or "PreType" or "Specify" && table is "TENDON SECTION DEFINITIONS" or "CABLE SECTION DEFINITIONS" || field == "DOFType" && table[..13] is "HINGES DEF 03" or "HINGES DEF 04" || table == "AUTO WIND - MEXICAN" && field is "Angle" or "WindwardCp" or "LeewardCp" or "MaxZ" or "MinZ";
+        string Rows(string text) => string.Join("\n", XRows(CsiProMax.CsiTables.CsiTableText.Parse(text).Where(t => tables.Any(x => t.Key.StartsWith(x, StringComparison.Ordinal))), Without)
+            .Split('\n').Where(x => !x.StartsWith("AUTO WIND EXPOSURE", StringComparison.Ordinal) || x.Contains(';'))
+            .Select(x => x.StartsWith("CABLE SHAPE", StringComparison.Ordinal) ? x.Replace("AddedWt=0;", "").Replace("ProjLoad=0;", "").Replace(";UseDefGeom=No", "").Replace(";UseFrames=No", "") : x).Order(StringComparer.Ordinal));
+        Equal("read", Rows(File.ReadAllText(Path.Combine(folder, save + ".$2k"))), Rows(SdbModel.S2k(ProgramFile.Read(Path.Combine(folder, save + ".sdb"))).Text));
+    }
+
+    /// <summary>Saves every row of <paramref name="from"/> over a copy of <paramref name="onto"/> as the Engine does: no refusal, the same rows
+    /// back in every table, and the same records but what SAP2000 writes by itself when it opens and saves a file.</summary>
+    static void BecomesThe(string folder, string onto, string from)
+    {
+        var output = Path.Combine(Path.GetTempPath(), "cpm-s26-" + Guid.NewGuid().ToString("N")[..8] + ".sdb");
+        try
+        {
+            Dictionary<string, List<Dictionary<string, string>>> Read(string sdb) => CsiProMax.CsiTables.CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(sdb)).Text);
+            var source = Path.Combine(folder, from + ".sdb");
+            // SAP2000 gave P1's own coordinate system its three lines at nought when it opened the file: not the change.
+            Dictionary<string, List<Dictionary<string, string>>> Lines(Dictionary<string, List<Dictionary<string, string>>> t) { if (onto == "P1") t["GRID LINES"].RemoveAll(x => x["CoordSys"] == "CPM-CS1"); return t; }
+            var r = SdbSave.Save(Path.Combine(folder, onto + ".sdb"), Lines(Read(source)), output);
+            if (!r.Written || r.Refused.Count > 0) throw new Exception("refused: " + string.Join("; ", r.Refused.Take(4)));
+            // SAP2000's own catenary stops at 1e-7; and it drops the concrete overwrites of P1's curved frames when it opens the file.
+            string Rows(string sdb) => XRows(Lines(Read(sdb)).Where(t => !(onto == "P1" && t.Key.StartsWith("OVERWRITES", StringComparison.Ordinal))), (t, f) => t == "CABLE SHAPE DATA" && f is "SagMax" || f.StartsWith("Tension", StringComparison.Ordinal));
+            Equal("saved", Rows(source), Rows(output));
+            var found = new List<string>();
+            Differ(ProgramModel.Open(output).Section(1), ProgramModel.Open(source).Section(1), "", found);
+            // P1 has an HL-93K of an older form, which SAP2000 made a general vehicle when it opened the file.
+            if (onto == "P1") found.RemoveAll(x => x.StartsWith("/BridgeMisc/Vehicles/", StringComparison.Ordinal));
+            if (found.Count > 0) throw new Exception($"records: {found.Count} differ: " + string.Join(" | ", found.Take(6)));
+        }
+        finally { File.Delete(output); }
+    }
+
+    /// <summary>What SAP2000 writes by itself when a file is opened and saved again, seen in saves that changed something else, and what it
+    /// works out for itself: the middle of a diaphragm's joints (5 to 11 of a constraint).</summary>
+    [System.Text.RegularExpressions.GeneratedRegex("^/(SaveLog|Windows|CoordSystems|DevelopedElevations)|Guid$|/HystereticDamping|/AdditionalFrequencies|/Comment$|/ConcreteOverwrites|^/Points/\\d+/21|^/Frames/\\d+/(33|45|51|52|53)|^/Solids/\\d+/16|^/Links/\\d+/10|^/21/LinkProperties/\\d+/10/1|^/GeneralReferenceLines/\\d+/3|/ExposureHeight|/Curve/4$|^/Constraints/\\d+/(5|6|7|8|9|11)$")]
+    private static partial System.Text.RegularExpressions.Regex ByItself();
+
+    /// <summary>The fields where two records differ. A hinge property's marks 2, 3 and 4 say only whether the window, a table or a copy made it;
+    /// an auto wind's byte 22 whether a table did, 363 on is a TS wind's second speed, and 572 on SP 20's pressure, which a table leaves in its own units.</summary>
+    static void Differ(Value a, Value b, string path, List<string> found)
+    {
+        if (ByItself().IsMatch(path) || Bytes(a) == Bytes(b)) return;
+        if (a.Items is null || b.Items is null || a.Items.Count != b.Items.Count)
+        {
+            if (a.Kind == RecordLayouts.Kind.Double && b.Kind == RecordLayouts.Kind.Double && Math.Abs(a.Double - b.Double) < 2e-6) return;
+            if (a.Bytes is { Length: > 40 } x && b.Bytes is { } y && x.Length == y.Length) { if (string.Join(",", Enumerable.Range(0, x.Length).Where(i => x[i] != y[i] && !(path.StartsWith("/AutoWindLoads/", StringComparison.Ordinal) && (path.EndsWith("/2", StringComparison.Ordinal) ? i == 22 : i is >= 572 and < 580 or >= 363 and < 371)) && !(path.StartsWith("/BR/HingeProperties/", StringComparison.Ordinal) && x[i] is 2 or 3 or 4 && y[i] is 2 or 3 or 4)).Take(12).Select(i => $"{i}:{x[i]}>{y[i]}")) is { Length: > 0 } at) found.Add($"{path} bytes {at}"); return; }
+            found.Add($"{path} {(a.Items is null ? $"{a.Text}{a.Number}/{a.Double} to {b.Text}{b.Number}/{b.Double} {Convert.ToHexString(a.Bytes ?? [])[..Math.Min(40, 2 * (a.Bytes?.Length ?? 0))]}" : $"{a.Items.Count} to {b.Items?.Count}")}");
+            return;
+        }
+        for (var i = 0; i < a.Items.Count; i++) Differ(a.Items[i], b.Items[i], $"{path}/{a.Items[i].Name ?? i.ToString()}", found);
     }
 
     static void Equal(string what, string want, string have)

@@ -122,8 +122,8 @@ public sealed partial class SdbEdits
         list[p] = Model.Layouts.ReadRecord(FdLinkRecord(name, guid, notes, color, points), Model.Version);
     }
 
-    /// <summary>Takes out a frequency dependent link property. Link objects may name one by place and no save shows them
-    /// renumbered, so a model with link objects is refused, as for link properties. With none left the list is written
+    /// <summary>Takes out a frequency dependent link property. Link objects name one by place (X4c), and a later
+    /// place moves down one, as for a link property (X4b, 2026-12-22); one a link has is refused. With none left the list is written
     /// as none (0), as every file without one has it.</summary>
     public void DeleteFdLink(string name)
     {
@@ -131,7 +131,7 @@ public sealed partial class SdbEdits
         var list = FdLinks($"deleting frequency dependent link property {name}", create: false);
         var p = list.FindIndex(l => l.Field("Name")?.Text == name);
         if (p < 0) throw new InvalidDataException($"The file has no frequency dependent link property {name}.");
-        if (root.Field("Links")?.Items is { Count: > 0 }) throw Refused($"deleting frequency dependent link property {name} in a model with link objects; no save shows their properties renumbered");
+        LinkPropertyGoes(4, p + 1, $"frequency dependent link property {name}");
         list.RemoveAt(p);
         if (list.Count == 0) { root.Field("FDLinkProperties")!.Items = null; root.Field("FDLinkProperties")!.Columns = 0; }
         else Recount("FDLinkProperties");

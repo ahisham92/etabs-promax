@@ -1479,10 +1479,12 @@ public static class SdbModel
             if (model.Field("BR") is not { } br) return;
             var (cuts, level) = (br.Field("SectionCuts")!.Number, br.Field("RefinementLevel")!.Number);
             var (group, frames, reduce) = (br.Field("DisplacementGroup")?.Number ?? 1, br.Field("FrameCorrespondence")?.Number ?? 0, br.Field("Reduce")!.Number);
-            if (cuts == 0 && level == 0 && group == 1 && frames == 0 && reduce == 0) return;
+            var kept = br.Items![1].Bytes is { Length: 31 } b ? SdbEdits.MovingResultPlaces.ToDictionary(p => p.Field, p => (long)BitConverter.ToInt32(b, p.At)) : [];
+            if (cuts == 0 && level == 0 && group == 1 && frames == 0 && reduce == 0 && kept.Values.All(k => k == 1)) return;
             var row = Row("BRIDGE RESPONSE");
             foreach (var f in SdbEdits.MovingResultGroups)
                 if (f == "Displs") Add(row, f, Name(List(model, "Groups"), group, "Moving Load Case Results Saved's displacement group"), "BR.DisplacementGroup -> Groups (W8)");
+                else if (kept.TryGetValue(f, out var place) && place != 1) Add(row, f, Name(List(model, "Groups"), place, $"Moving Load Case Results Saved's group for {f}"), "BR.1 -> Groups (X10a, X10b)");
                 else Add(row, f, "ALL", "ALL in every save");
             if (frames != 0) Add(row, "Correspond", "Yes", "BR.FrameCorrespondence (W8)");
             Add(row, "SectCut", Yes(cuts), "BR.SectionCuts");
@@ -1641,8 +1643,11 @@ public static class SdbModel
             // default (centroid, no offsets), and then for every frame (D19011: 185 rows; the samples: no table).
             static bool IsTendon(Value f) => f.Field("PTTendon") is { Items: not null } pt && pt.Field("Segments")?.Items is { Count: > 0 };
             // A cable is kept in the frames' list too: field 51 is 5 as on a tendon, with no tendon segments (sap-kinds-am C02).
-            // A curved frame made by SAP2000's tables has a 5 there too, and a 1 in field 42 where a cable has 2 (F1a, 2026-12-22).
-            static bool IsCable(Value f) => !IsTendon(f) && At(f, 51).Number == 5 && At(f, 42).Number != 1;
+            // A curved frame has 5 there too once SAP2000 has opened and saved it again (X2a, 2026-12-22), so field 42 tells
+            // them apart: 0 straight, 1 curved, 2 a cable, 3 a tendon.
+            static bool IsCable(Value f) => !IsTendon(f) && At(f, 42).Number == 2;
+            string[] FixityForces = ["P", "V2", "V3", "T", "M2", "M3"];
+            var fixities = (Nested(model, "FrameFixities")?.Items ?? []).Where(x => x.Field("Springs")?.Items is { Count: 12 }).ToDictionary(x => x.Field("Frame")!.Number, x => x.Field("Springs")!.Items!);
             var anyInsertion = frames.Any(f => !IsTendon(f) && !IsCable(f) && At(f, 40).Number != 10);
             var anyOffset = frames.Any(f => !IsTendon(f) && !IsCable(f) && (BitConverter.ToDouble(At(f, 17).Bytes, 3) != 0 || BitConverter.ToDouble(At(f, 17).Bytes, 11) != 0));
             for (var i = 0; i < frames.Count; i++)
@@ -1709,6 +1714,16 @@ public static class SdbModel
                     string[] forces = ["P", "V2", "V3", "T", "M2", "M3"];
                     foreach (var (end, bit) in new[] { ("I", 1L), ("J", 2L) })
                         for (var k = 0; k < 6; k++) Add(r, forces[k] + end, Yes(releases[k].Number & bit), $"{from}.Releases[{k}] bit {(bit == 1 ? 0 : 1)}");
+                }
+                // Partly fixed releases: a record of its own per frame, the springs of the six forces by the two ends (X1c). SAP2000
+                // writes the released ends that have one.
+                if (fixities.GetValueOrDefault(i + 1L) is { } springs)
+                {
+                    var r = Row("FRAME RELEASE ASSIGNMENTS 2 - PARTIAL FIXITY");
+                    Add(r, "Frame", name, from + ".Name");
+                    foreach (var (end, bit) in new[] { ("I", 0), ("J", 1) })
+                        for (var k = 0; k < 6; k++)
+                            if (springs[2 * k + bit].Double != 0) Add(r, FixityForces[k] + end, N(springs[2 * k + bit].Double), $"FrameFixities (frame {i + 1}).Springs[{k},{bit}]");
                 }
                 // Insertion point: the cardinal point is field 40 (D19011: 8 top center, 10 centroid). The joint offsets,
                 // mirrors and transform are 0 or No on every frame there, so not tied to bytes yet.
@@ -1930,7 +1945,7 @@ public static class SdbModel
                 var p = Row("LINK PROPERTY ASSIGNMENTS");
                 Add(p, "Link", name, from + ".Name");
                 Add(p, "LinkProp", Name(props, l.Field("Property")!.Number, $"Link {name}'s property"), from + ".Property -> LinkProperties");
-                Add(p, "LinkFDProp", "None", from + " (P19a: none)");
+                Add(p, "LinkFDProp", l.Items![4].Number == 0 ? "None" : Name(List(model, "FDLinkProperties"), l.Items[4].Number, $"Link {name}'s frequency dependent property"), from + ".4 -> FDLinkProperties (P19a: 0; X4c: 1)");
                 Add(p, "PropMod", "1", from + " (P19a: 1)");
             }
         }
@@ -1985,6 +2000,18 @@ public static class SdbModel
             if (p.Field("DesignType")!.Number != 5 || p.Items is not { Count: > 5 } pf || pf[5].Bytes is not { Length: 8 } place) return;
             var at = BitConverter.ToInt32(place, 0);
             var loads = List(model, "AutoSeismicLoads");
+            // User Loads: a row for each diaphragm (X7, X7b).
+            if (at >= 1 && at <= loads.Count && SdbSeismic.ReadUserLoads(loads[at - 1], n => Name(List(model, "Constraints"), n, $"Load pattern {name}'s diaphragm")) is { } own)
+            {
+                pattern.Insert(3, ("AutoLoad", SdbSeismic.UserWord, $"{from}.5 -> AutoSeismicLoads[{at - 1}]"));
+                foreach (var fields in own)
+                {
+                    var r = Row(SdbSeismic.UserTable);
+                    Add(r, "LoadPat", name, from + ".Name");
+                    foreach (var (field, value) in fields) Add(r, field, value, $"AutoSeismicLoads[{at - 1}].User");
+                }
+                return;
+            }
             if (at < 1 || at > loads.Count || SdbSeismic.Read(loads[at - 1], n => n >= 1 && n <= List(model, "Functions").Count ? List(model, "Functions")[n - 1].Field("Name")?.Text : null) is not { } seismic)
             {
                 if (at > 0) notes.Add($"Load pattern {name} has an auto seismic load with a value not learnt yet; its code is left out.");
@@ -2264,7 +2291,7 @@ public static class SdbModel
                 Add(d, "Duration", N(s.Field("Duration")!.Double), sf + ".Duration");
                 Add(d, "Output", Yes(s.Field("Output")!.Number), sf + ".Output");
                 if (s.Field("Name")!.Text.Trim() is { Length: > 0 } output) Add(d, "OutputName", output, sf + ".Name");
-                if (s.Field("Comment")!.Text is { Length: > 0 } comment) Add(d, "Comment", comment, sf + ".Comment");
+                if (s.Field("Comment")!.Text.Trim() is { Length: > 0 } comment) Add(d, "Comment", comment, sf + ".Comment");
                 List<Value> operations = List(s, "Operations"), types = List(s, "ObjTypes"), objects = List(s, "Objects"), ages = List(s, "Ages"),
                     loadTypes = At(s, 9).Items ?? [], loadNames = At(s, 10).Items ?? [], factors = List(s, "Factors");
                 for (var j = 0; j < operations.Count; j++)
@@ -2272,15 +2299,15 @@ public static class SdbModel
                     var operation = operations[j].Number switch { 1 => "Add Structure", 2 => "Remove Structure", 4 => "Load Objects", _ => null };
                     var group = j < types.Count && types[j].Number == 0;
                     var loaded = operation == "Load Objects";
-                    if (operation is null || j >= types.Count || types[j].Number is not (0 or 1) || j >= objects.Count || j >= ages.Count || !group && objects[j].Number > frames.Count
+                    if (operation is null || j >= types.Count || types[j].Number is not (0 or 1 or SdbEdits.StagedArea) || j >= objects.Count || j >= ages.Count || !group && objects[j].Number > (types[j].Number == 1 ? frames : areas).Count
                         || loaded && (j >= loadTypes.Count || loadTypes[j].Number != 1 || j >= loadNames.Count || j >= factors.Count))
                     { notes.Add($"Staged case {name}, stage {stage}: operation {operations[j].Number} is not learnt yet; left out."); continue; }
                     var r = Row("CASE - STATIC 6 - NONLINEAR STAGE DATA");
                     Add(r, "Case", name, from + ".Name");
                     Add(r, "Stage", stage, sf);
                     Add(r, "Operation", operation, $"{sf}.Operations[{j}]");
-                    Add(r, "ObjType", group ? "Group" : "Frame", $"{sf}.ObjTypes[{j}]");
-                    Add(r, "ObjName", Name(group ? groups : frames, objects[j].Number, $"Staged case {name}'s object"), $"{sf}.Objects[{j}]");
+                    Add(r, "ObjType", group ? "Group" : types[j].Number == 1 ? "Frame" : "Area", $"{sf}.ObjTypes[{j}]");
+                    Add(r, "ObjName", Name(group ? groups : types[j].Number == 1 ? frames : areas, objects[j].Number, $"Staged case {name}'s object"), $"{sf}.Objects[{j}]");
                     if (operation == "Add Structure") Add(r, "Age", N(ages[j].Double), $"{sf}.Ages[{j}]");
                     if (!loaded) continue;
                     Add(r, "LoadType", "Load pattern", $"{sf}.9[{j}] (1)");

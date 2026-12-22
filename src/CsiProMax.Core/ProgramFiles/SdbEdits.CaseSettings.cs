@@ -40,6 +40,11 @@ public sealed partial class SdbEdits
         new([2, 16], StaticNonlinear, "MaxIterCS", "SolutionControl", 112, 'i'),
         new([2, 16], StaticNonlinear, "MaxIterNR", "SolutionControl", 116, 'i'),
         new([2, 16], StaticNonlinear, "ItConvTol", "SolutionControl", 80, 'd'),
+        // A staged case's results saved and time dependent materials (X5a and X5b of S08, 2026-12-22).
+        new([16], StaticNonlinear, "StageSave", "SolutionControl", 221, 'b', (0, "End of Final Stage"), (1, "End of Each Stage")),
+        new([16], StaticNonlinear, "StageMinIns", "SolutionControl", 225, 'i'),
+        new([16], StaticNonlinear, "StageMinTD", "SolutionControl", 229, 'i'),
+        new([16], StaticNonlinear, "TimeDepMat", "Nonlinearity", 0, 'b'),
         new([2, 16], StaticNonlinear, "TFMaxIter", "TargetForce", 0, 'i'),
         new([2, 16], StaticNonlinear, "TFTol", "TargetForce", 0, 'd'),
         new([2, 16], StaticNonlinear, "TFAccelFact", "TargetForce", 0, 'd'),

@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text.Json.Nodes;
 using CsiProMax.Assistant.Etabs;
 using static CsiProMax.Assistant.FieldParts;
@@ -115,12 +114,14 @@ public static class SapFormRoundTrip
                 catch (EtabsException ex) { throw new FieldCheckException($"{table}: SAP2000 did not read it back ({ex.Message})"); }
                 // No field names read back is said as that, not as a row the form set that SAP2000 does not have (Ehab's SAP2000 24, #802).
                 if (data is null) throw new FieldCheckException(blank!);
+                // SAP2000 24 writes "Z Proj" where 26.3 writes "Z Projected": the same choice (Ehab's rerun, issue #802, 2026-12-22).
+                var older = OlderProgram.IsOlder(link);
                 var fields = data.Fields.ToArray();
                 var pat = Array.FindIndex(fields, f => f.Equals("LoadPat", StringComparison.OrdinalIgnoreCase));
                 var mine = data.Rows.Where(r => pat < 0 || (pat < r.Length && r[pat] == LoadPattern)).ToList();
                 var wrong = new List<string>();
                 foreach (var want in rows)
-                    if (!mine.Any(r => want.All(kv => Array.FindIndex(fields, f => f.Equals(kv.Key, StringComparison.OrdinalIgnoreCase)) is var at && at >= 0 && at < r.Length && Same(kv.Value, r[at]))))
+                    if (!mine.Any(r => want.All(kv => Array.FindIndex(fields, f => f.Equals(kv.Key, StringComparison.OrdinalIgnoreCase)) is var at && at >= 0 && at < r.Length && OlderProgram.Same(kv.Value, r[at], older))))
                         wrong.Add($"no row with {string.Join(", ", want.Select(kv => kv.Key + "=" + kv.Value))}; SAP2000 has {(mine.Count == 0 ? "none" : string.Join(" | ", mine.Take(3).Select(r => string.Join(", ", fields.Zip(r, (f, v) => f + "=" + v)))))}");
                 // None in the pattern: what the read said with it (the rows it gave, the patterns SAP2000 would not show).
                 var read = mine.Count == 0 && ComEtabs.LastRead is { } last && last.Contains("'" + table + "'", StringComparison.OrdinalIgnoreCase) ? $" (the read: {last})" : "";
@@ -307,6 +308,7 @@ public static class SapFormRoundTrip
             ctx.Step($"SAP2000 form {group.Key}: SAP2000 holds every value the Engine's form set on area {used.Area}", () =>
             {
                 if (!FieldTest.IsLive(link)) throw new FieldSkipException("no CSI program is behind this stand-in, so there is no SAP2000 table to read back");
+                var older = OlderProgram.IsOlder(link);
                 var wrong = new List<string>();
                 foreach (var (_, table, _, row) in group)
                 {
@@ -320,13 +322,13 @@ public static class SapFormRoundTrip
                     var mine = data.Rows.Where(r => key >= 0 && key < r.Length && r[key] == used.Area).ToList();
                     if (mine.Count == 0) { wrong.Add($"{table}: SAP2000 has no row for area {used.Area}"); continue; }
                     // The row of the area that matches best (an edge or face table has several).
-                    var first = mine.OrderByDescending(r => row.Count(kv => Same(kv.Value.Replace("{mat}", used.Material), Array.FindIndex(data.Fields.ToArray(), f => f.Equals(kv.Key, StringComparison.OrdinalIgnoreCase)) is var at && at >= 0 && at < r.Length ? r[at] : null))).First();
+                    var first = mine.OrderByDescending(r => row.Count(kv => OlderProgram.Same(kv.Value.Replace("{mat}", used.Material), Array.FindIndex(data.Fields.ToArray(), f => f.Equals(kv.Key, StringComparison.OrdinalIgnoreCase)) is var at && at >= 0 && at < r.Length ? r[at] : null, older))).First();
                     foreach (var (field, value0) in row)
                     {
                         var value = value0.Replace("{mat}", used.Material);
                         var at = Array.FindIndex(data.Fields.ToArray(), f => f.Equals(field, StringComparison.OrdinalIgnoreCase));
                         var got = at >= 0 && at < first.Length ? first[at] : null;
-                        if (!Same(value, got)) wrong.Add($"{table} {used.Area} {field}: form {value}, SAP2000 {got ?? "(no field)"}");
+                        if (!OlderProgram.Same(value, got, older)) wrong.Add($"{table} {used.Area} {field}: form {value}, SAP2000 {got ?? "(no field)"}");
                     }
                 }
                 FieldContext.Expect(wrong.Count == 0, string.Join("; ", wrong.Take(12)) + (wrong.Count > 12 ? $"; and {wrong.Count - 12} more" : ""));
@@ -335,12 +337,4 @@ public static class SapFormRoundTrip
     }
 
     private static string DefineKey(string table) => CsiProMax.Model.DefineTables.Tables.TryGetValue(table, out var f) ? f[0].Key : "Name";
-
-    private static bool Same(string want, string? got)
-    {
-        if (got is null) return false;
-        if (double.TryParse(want, NumberStyles.Float, CultureInfo.InvariantCulture, out var a) && double.TryParse(got, NumberStyles.Float, CultureInfo.InvariantCulture, out var b))
-            return Math.Abs(a - b) <= 1e-6 * Math.Max(1, Math.Max(Math.Abs(a), Math.Abs(b)));
-        return string.Equals(want.Trim(), got.Trim(), StringComparison.OrdinalIgnoreCase);
-    }
 }
