@@ -50,6 +50,30 @@ static partial class SdbSaves26Tests
         yield return ("sdb saves26: a Moment M3 hinge's values changed is S14b byte for byte (CPM_SAP_SAVES26)", () =>
             Same(folder, "S14a", "S14b", e => e.SetHingeM3("H1", SdbSave.DefaultHingeM3 with { Symmetric = false, Length = 0.1,
                 Force = [-0.2, -0.2, -1.25, -1, 0, 1.1, 1.25, 0.2, 0.2], Positive = [0.01, 0.02, 0.03], Negative = [-0.01, -0.02, -0.03] }), null));
+        if (File.Exists(Path.Combine(folder, "PP1.sdb")))
+            yield return ("sdb saves26: P1's arc by radius, parabola, axial hinge and damper made by table are read as exported, and the two curves made on P01 are P1's (CPM_SAP_SAVES26)", () =>
+            {
+                var file = ProgramFile.Read(Path.Combine(folder, "PP1.sdb"));
+                static string Rows(Dictionary<string, List<Dictionary<string, string>>> t) => string.Join("\n", t.Where(kv => kv.Key == "FRAME CURVE DATA" || kv.Key.StartsWith("LINK PROPERTY DEFINITIONS", StringComparison.Ordinal)
+                        || kv.Key.StartsWith("HINGES DEF", StringComparison.Ordinal) && !kv.Key.StartsWith("HINGES DEF 01", StringComparison.Ordinal)
+                        || kv.Key == "LOAD PATTERN DEFINITIONS" && kv.Value.RemoveAll(r => r["DesignType"] != "Transportation") > 0)
+                    .SelectMany(kv => kv.Value.Select(r => kv.Key + " " + string.Join(";", r.Where(x => x.Value.Length > 0 && x.Key is not ("AssignHinge" or "GUID") && !(x.Key == "DOFType" && kv.Key[..13] is "HINGES DEF 03" or "HINGES DEF 04"))
+                        .OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => x.Key + "=" + x.Value)))).Order(StringComparer.Ordinal));
+                Equal("read", Rows(CsiProMax.CsiTables.CsiTableText.Parse(File.ReadAllText(Path.Combine(folder, "PP1.$2k")))), Rows(CsiProMax.CsiTables.CsiTableText.Parse(SdbModel.S2k(file).Text)));
+                var model = ProgramModel.Open(Path.Combine(folder, "P01.sdb"));
+                var e = new SdbEdits(model);
+                e.SetFrameCurve("1002", 26.25, 30, 20, 10, CsiProMax.Model.SapCurve.PlanarRadius, 0.5);
+                e.SetFrameCurve("1003", 26.75, 28.9, 20, 10, CsiProMax.Model.SapCurve.Parabola);
+                static Value Frame(ProgramModel m, string name) => m.Section(1).Field("Frames")!.Items!.Single(f => f.Field("Name")!.Text == name);
+                foreach (var name in new[] { "1002", "1003" })
+                {
+                    var (mine, sap) = (Frame(model, name), Frame(ProgramModel.Open(file), name));
+                    if (Bytes(mine.Field("Curve")!) != Bytes(sap.Field("Curve")!)) throw new Exception($"{name}: the curve data is not P1's");
+                    double[] Numbers(Value f) => [f.Items![18].Double, .. f.Field("CurvePoints")!.Items!.SelectMany(p => p.Items!.Select(v => v.Double))];
+                    var (a, b) = (Numbers(mine), Numbers(sap));
+                    if (a.Length != b.Length || a.Zip(b).Any(x => Math.Abs(x.First - x.Second) > 1e-11)) throw new Exception($"{name}: {string.Join(" ", a)} / {string.Join(" ", b)}");
+                }
+            });
         // P1 to P3 of 2026-12-12 and 14 (copied as PP1 to PP3): auto winds on a rigid diaphragm, and a foundation property whose
         // record names two things. The reader refused both files whole until 2026-12-22.
         foreach (var save in new[] { "PP1", "PP2", "PP3" }.Where(x => File.Exists(Path.Combine(folder, x + ".sdb"))))

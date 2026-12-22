@@ -467,7 +467,7 @@ public static class EtabsObjects
         if (c.Points.Count < 2) return c.Points;
         if (c.Type == "Circular Curve" && c.Points.Count >= 3) return Arc(c.Points[0], c.Points[1], c.Points[2]);
         // A SAP2000 curved frame as SAP2000 keeps it: its own segments in space ([I, J, third point]; sap-kinds-am V01).
-        if (c.Type == SapCurve.CircularArc3rdPoint && c.Points.Count >= 3) return SapCurve.Points(c.Points[0], c.Points[2], c.Points[1], SapCurve.Segments(c));
+        if (SapCurve.Type(c.Type) is not null && c.Points.Count >= 3) return SapCurve.Points(c);
         if (c.Type == "Bezier Curve" && c.Points.Count >= 3)
         {
             // A Bezier curve on its control points (de Casteljau): it starts at I, ends at J and passes near the others.
