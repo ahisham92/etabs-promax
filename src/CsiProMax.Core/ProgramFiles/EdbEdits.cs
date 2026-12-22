@@ -4012,6 +4012,9 @@ public sealed partial class EdbEdits
         return index;
     }
 
+    /// <summary>Two lengths the writer takes as one place.</summary>
+    internal static bool SamePlace(double a, double b) => Math.Abs(a - b) <= 1e-9 * Math.Max(1, Math.Abs(b));
+
     static Value? PointAt(List<Value> points, double x, double y, double dz = 0) => points.FirstOrDefault(p =>
         Math.Abs(p.Field("X")!.Double - x) <= 1e-9 * Math.Max(1, Math.Abs(x)) && Math.Abs(p.Field("Y")!.Double - y) <= 1e-9 * Math.Max(1, Math.Abs(y))
         && Math.Abs(p.Field("DZ")!.Double - dz) <= 1e-9 * Math.Max(1, Math.Abs(dz)));

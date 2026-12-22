@@ -51,7 +51,10 @@ static class EdbMergeJointsTests
             }
             finally { Directory.Delete(folder, true); }
         });
-        yield return ("edb save: a floor drawn where a joint was just merged away is written in the same save (run copy, 2026-12-22)", () =>
+        // Two joints merged and a floor drawn before one save: at the merged joint's place, under a new name, and elsewhere,
+        // under the name the merge freed (add_template on the run copy).
+        foreach (var (what, third, x) in new[] { ("where a joint was just merged away", ",[1095,1090]", "1090.001"), ("elsewhere, under a merged joint's freed name,", "", "1080") })
+        yield return ($"edb save: a floor drawn {what} is written in the same save (run copy, 2026-12-22)", () =>
         {
             var work = Path.Combine(Path.GetTempPath(), "cpm-mergedraw-" + Guid.NewGuid().ToString("N") + ".EDB");
             File.Copy(Path.Combine(samples, "edits", "00-base.EDB"), work);
@@ -62,12 +65,12 @@ static class EdbMergeJointsTests
                 var ctx = new CsiProMax.Assistant.FieldContext(CsiProMax.Assistant.Etabs.CsiProgram.Etabs, Path.GetTempPath(), engine);
                 ctx.Offer(HandModel.Tools.Values);
                 void Save(string when) { var said = engine.SaveIntoOpenedFile() ?? ""; if (!said.StartsWith("Saved", StringComparison.Ordinal)) throw new Exception($"{when}: {said}"); }
-                ctx.Call("add_joints", """{"points":[[1090,1090],[1090.001,1090],[1095,1090]],"stories":["Story2"]}""");
+                ctx.Call("add_joints", $$"""{"points":[[1090,1090],[1090.001,1090]{{third}}],"stories":["Story2"]}""");
                 Save("the joints");
                 ctx.Call("merge_joints", """{"joints":["10","11"],"tolerance":0.01}""");
                 if (engine.Model.Points.Any(p => p.Name == "11")) throw new Exception("joint 11 not merged away: " + string.Join(", ", engine.Model.Points.Select(p => p.Name)));
-                ctx.Call("add_slabs", """{"outlines":[[[1090.001,1090],[1094,1090],[1094,1094],[1090.001,1094]]],"stories":["Story2"],"section":"Slab1"}""");
-                if (!engine.Model.Points.Any(p => p.X == 1090.001 && p.Name != "11")) throw new Exception("the floor's corner has no new name");
+                ctx.Call("add_slabs", $$"""{"outlines":[[[{{x}},1090],[1094,1090],[1094,1094],[{{x}},1094]]],"stories":["Story2"],"section":"Slab1"}""");
+                if (engine.Model.Points.Any(p => p.Name == "11") != (third.Length == 0)) throw new Exception("the floor's corners: " + string.Join(", ", engine.Model.Points.Select(p => p.Name)));
                 Save("the floor on the merged joint's place");
                 var again = EdbSave.Save(work, EdbSave.Open(work), work + ".2.EDB");
                 if (again.Refused.Count > 0 || again.Edits.Count > 0) throw new Exception("third save: " + string.Join(" | ", again.Refused.Concat(again.Edits)));
