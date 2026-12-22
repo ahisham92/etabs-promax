@@ -192,6 +192,7 @@ public static partial class EdbModel
             FloorVibrationSets();
             TableSets();
             SteelPreference();
+            Safe20SlabPreferences(); // EdbModel.Safe20Preferences.cs
             StripOverwrites();
             PunchingOverwrites(); // EdbModel.Punching.cs
             Tail();

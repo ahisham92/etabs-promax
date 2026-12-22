@@ -24,8 +24,13 @@ public sealed partial class EdbEdits
     /// <summary>The colour SAFE 20.1 gave FSec1 in each of the four saves.</summary>
     const int Safe20SectionColour = 16711935;
 
-    /// <summary>The torsion constant of the 36 x 24 / 18 trapezoid of sec-trapezoid.FDB.</summary>
-    const double Safe20TrapezoidTorsion = 71361.97997090341;
+    /// <summary>The torsion constants of the trapezoids of the saves: sec-trapezoid.FDB's 36 x 24 / 18 and
+    /// sec-trapezoid-2.FDB's 30 x 24 / 12 (depth, top, bottom).</summary>
+    static readonly (double D, double Top, double Bottom, double J)[] Safe20Trapezoids = [(36, 24, 18, 71361.97997090341), (30, 24, 12, 37376.114679747974)];
+
+    /// <summary>The torsion constant of a trapezoid in the proportion of one of the saves, or null.</summary>
+    static double? Safe20TrapezoidTorsion(double depth, double top, double bottom) =>
+        Safe20Trapezoids.Where(t => Math.Abs(top / depth - t.Top / t.D) < 1e-9 && Math.Abs(bottom / depth - t.Bottom / t.D) < 1e-9).Select(t => (double?)(t.J * Math.Pow(depth / t.D, 4))).FirstOrDefault();
 
     /// <summary>Why SAFE 20.1's file does not get a steel I of these sizes, or null (thin parts as ETABS's rules were tested).</summary>
     public static string? Safe20SteelIUnknown(double d, double b, double tf, double tw, double lengthM) =>
@@ -45,8 +50,8 @@ public sealed partial class EdbEdits
     public static string? Safe20TrapezoidUnknown(double depth, double top, double bottom, double lengthM) =>
         NotInches(lengthM) ? NotInchesText("a trapezoid")
         : depth <= 0 || top <= 0 || bottom <= 0 ? $"a trapezoid {N(depth)} x {N(top)} x {N(bottom)}"
-        : Math.Abs(top / depth - 2.0 / 3) > 1e-9 || Math.Abs(bottom / depth - 0.5) > 1e-9
-            ? $"{Safe20SectionRefusal} the torsion constant of a trapezoid {N(depth)} x {N(top)} x {N(bottom)} (the save is 36 x 24 x 18; only that proportion is written)"
+        : Safe20TrapezoidTorsion(depth, top, bottom) is null
+            ? $"{Safe20SectionRefusal} the torsion constant of a trapezoid {N(depth)} x {N(top)} x {N(bottom)} (the saves are 36 x 24 x 18 and 30 x 24 x 12; only those proportions are written)"
         : null;
 
     /// <summary>Why SAFE 20.1's file does not get a circle of this diameter, or null.</summary>
@@ -125,7 +130,7 @@ public sealed partial class EdbEdits
         SetDouble(s[29], yc - d / 2);
         SetDouble(s[31], yp - d / 2);
         var outline = TrapezoidOutline(d, b, bb);
-        Safe20Values(section, area, area, Safe20TrapezoidTorsion * Math.Pow(d / 36, 4), i33, i22, Safe20ShearArea(outline, false, i33), Safe20ShearArea(outline, true, i22),
+        Safe20Values(section, area, area, Safe20TrapezoidTorsion(d, b, bb)!.Value, i33, i22, Safe20ShearArea(outline, false, i33), Safe20ShearArea(outline, true, i22),
             d - yc, yc, w / 2, z33, d * (b * b + b * bb + bb * bb) / 12, i33, i22);
         Safe20Outline(section, outline, steel: false);
         if (section.Field("TimeDependent") is { Items: { Count: > 1 } time }) SetDouble(time[1], 1);

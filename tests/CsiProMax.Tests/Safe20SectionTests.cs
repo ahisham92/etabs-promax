@@ -38,6 +38,7 @@ static class Safe20SectionTests
                 PropertyDefs.SetFrameExtras(f, new Dictionary<string, string> { ["FilletRad"] = "0.5", ["Color"] = "Magenta" });
             }),
             ("sec-trapezoid", m => FrameTableShapes.Set(m, "FSec1", null, "Concrete Trapezoid", "4000Psi", new Dictionary<string, string> { ["t3"] = "36", ["t2"] = "24", ["t2b"] = "18" })),
+            ("sec-trapezoid-2", m => FrameTableShapes.Set(m, "FSec1", null, "Concrete Trapezoid", "4000Psi", new Dictionary<string, string> { ["t3"] = "30", ["t2"] = "24", ["t2b"] = "12" })),
             ("sec-circle", m => PropertyDefs.SetShape(m, "FSec1", null, "Concrete Circle", "4000Psi", new Dictionary<string, double> { ["D"] = 36 })),
         };
         foreach (var (save, define) in saves)
@@ -58,6 +59,8 @@ static class Safe20SectionTests
                     bool Same(ProgramFileDiff.Difference d) =>
                         d.Path.EndsWith("/Guid", StringComparison.Ordinal)
                         || d.Path.EndsWith("/PrincipalAngle", StringComparison.Ordinal) && save is "sec-circle" or "sec-steel-i-fillet"
+                        // 90 and -90 are the same axes: the sign is that of SAFE's rounding of the inertia product (sec-trapezoid-2).
+                        || d.Path.EndsWith("/PrincipalAngle", StringComparison.Ordinal) && Number(d.Ours) is { } ours && Number(d.Theirs) is { } angle && Math.Abs(Math.Abs(ours - angle) - 180) < 1e-8
                         || d.Path.Contains("/ShellProperty@8/43", StringComparison.Ordinal)
                         || Number(d.Ours) is { } a && Number(d.Theirs) is { } b && Math.Abs(a - b) <= 1e-8 * Math.Max(1, Math.Abs(b));
                     static double? Number(string v) => double.TryParse(v, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var x) ? x : null;

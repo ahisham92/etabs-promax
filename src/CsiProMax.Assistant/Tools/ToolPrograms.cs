@@ -175,6 +175,14 @@ public static class ToolPrograms
     public static readonly string[] SafeFrameShapes = ["Steel I/Wide Flange", "Steel Channel", "Steel Castellated", "Steel Cellular", "Concrete Rectangular", "Concrete Trapezoid", "Concrete Circle", "Concrete Tee", "Concrete L", "General", "Auto Select"];
 
     /// <summary>
+    /// The refusal of a punching check Yes on a SAFE model: SAFE 20.1's Check Punching Shear list has Program Determined and
+    /// No only (Ehab's punch-check-no save and his list of the form, issue 784, 2026-12-22). Null otherwise.
+    /// </summary>
+    public static string? SafePunchingCheckRefusal(StructuralModel model, string check) =>
+        model.Target == Safe && check.Trim().Equals("Yes", StringComparison.OrdinalIgnoreCase)
+            ? $"{StructuralModel.TargetName(Safe)} has no punching check Yes: its Check Punching Shear offers Program Determined and No." : null;
+
+    /// <summary>
     /// The refusal of a frame section shape SAFE has not (a steel pipe or angle, a nonprismatic section, ...), on a SAFE
     /// model; null otherwise. A section the model already holds in that shape can still be changed, so a file that came with
     /// one is not locked.
