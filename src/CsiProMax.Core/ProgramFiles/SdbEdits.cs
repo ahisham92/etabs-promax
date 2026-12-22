@@ -379,9 +379,12 @@ public sealed partial class SdbEdits
     // ---------------------------------------------------------------- restraints and rebar sizes
 
     /// <summary>The restraints SAP2000's saves showed with the code it keeps beside them: all six fixed (32) and the three
-    /// translations pinned (33) (sap-writer x001, x003).</summary>
-    static long? RestraintCode(bool[] r) =>
-        r.All(x => x) ? 32 : r.Take(3).All(x => x) && !r.Skip(3).Any(x => x) ? 33 : null;
+    /// translations pinned (33) (sap-writer x001, x003); a roller, U3 alone, 35, and U1 with U3 or U2 with U3, 31 (SAP2000 26.3's
+    /// own underground section templates with holes and trucks: 96 rollers and 12 of the two others in three saves).</summary>
+    static long? RestraintCode(bool[] r) => string.Concat(r.Select(x => x ? '1' : '0')) switch
+    {
+        "111111" => 32, "111000" => 33, "001000" => 35, "101000" or "011000" => 31, _ => null,
+    };
 
     /// <summary>Restrains a joint, or frees it, as PointObj.SetRestraint does: a fixed or pinned joint with no restraint gets a
     /// restraint record after the last one and the record's 1-based place (x001, x003); freeing a restrained joint takes its
@@ -402,7 +405,7 @@ public sealed partial class SdbEdits
                 // big-test D03 (D19011 joint 76, fixed to pinned): the joint's record keeps its place, with the new switches
                 // and code.
                 var had = list[(int)place - 1];
-                var code2 = RestraintCode(restrained) ?? throw Refused("a restraint other than fixed or pinned; the code SAP2000 keeps for it is not known yet");
+                var code2 = RestraintCode(restrained) ?? throw Refused("a restraint other than fixed, pinned, U3 alone, U1 with U3 or U2 with U3; the code SAP2000 keeps for it is not known yet");
                 var sw = had.Field("Restrained")!.Items ?? throw NoTemplate("a restraint's six switches");
                 for (var i = 0; i < 6; i++) sw[i].Number = restrained[i] ? 1 : 0;
                 had.Items![3].Number = code2;
@@ -416,7 +419,7 @@ public sealed partial class SdbEdits
             return;
         }
         if (!restrained.Any(x => x)) return;
-        var code = RestraintCode(restrained) ?? throw Refused("a restraint other than fixed or pinned; the code SAP2000 keeps for it is not known yet");
+        var code = RestraintCode(restrained) ?? throw Refused("a restraint other than fixed, pinned, U3 alone, U1 with U3 or U2 with U3; the code SAP2000 keeps for it is not known yet");
         var template = list.LastOrDefault(r => Is(r, "TYRestraint", 1)) ?? Shapes("Restraints").LastOrDefault(r => Is(r, "TYRestraint", 1)) ?? throw NoTemplate("a restraint");
         var record = Clone(template);
         record.Field("Point")!.Number = points.IndexOf(p) + 1;
@@ -994,18 +997,18 @@ public sealed partial class SdbEdits
 
     // ---------------------------------------------------------------- frame and area assignments
 
-    /// <summary>Releases a frame's end actions at both ends, as FrameObj.SetReleases does with no springs (sap-writer x045:
-    /// M3 at both ends of frame 31): each of the six actions (P V2 V3 T M2 M3) keeps 3 when released at both ends and 0
-    /// when held. A release at one end only was not in the saves and is refused.</summary>
+    /// <summary>Releases a frame's end actions, as FrameObj.SetReleases does with no springs: each of the six actions (P V2 V3 T
+    /// M2 M3) keeps 1 when released at I, 2 at J, 3 at both (sap-writer x045: M3 at both ends of frame 31) and 0 when held. D19011
+    /// as SAP2000 saved it has 64 frames released at I alone (T, M2 and M3, or M2 and M3), and 2 is J in SAP2000's named release
+    /// sets, whose six numbers are the same (S01).</summary>
     public void SetFrameReleases(string frame, bool[] iEnd, bool[] jEnd)
     {
         if (iEnd.Length != 6 || jEnd.Length != 6) throw new ArgumentException("Releases are six switches per end: P V2 V3 T M2 M3.");
-        if (!iEnd.SequenceEqual(jEnd)) throw Refused("a release at one end only; only the same release at both ends was in the saves");
         Unlocked();
         var f = Find(List("Frames"), FName, frame, "frame", "S_LINEOBJECTS", 4);
         var codes = f.Items![FReleases].Items ?? throw NoTemplate("a frame's releases");
-        if (codes.Count != 6 || codes.Any(c => c.Number is not (0 or 3))) throw Refused($"frame {frame}'s releases, which hold codes not seen");
-        for (var i = 0; i < 6; i++) codes[i].Number = iEnd[i] ? 3 : 0;
+        if (codes.Count != 6 || codes.Any(c => c.Number is < 0 or > 3)) throw Refused($"frame {frame}'s releases, which hold codes not seen");
+        for (var i = 0; i < 6; i++) codes[i].Number = (iEnd[i] ? 1 : 0) + (jEnd[i] ? 2 : 0);
     }
 
     /// <summary>Gives a frame end length offsets in metres and a rigid zone factor, as FrameObj.SetEndLengthOffset does
@@ -1568,7 +1571,8 @@ public sealed partial class SdbEdits
         foreach (var c in List("LoadCases"))
             foreach (var l in c.Field("Loads")?.Items ?? [])
             {
-                if (l.Field("LoadType")?.Number != 2) continue;
+                // A pattern's load names a function in a history, steady state or power spectral density case (V1, V5); 0 is none.
+                if (l.Field("LoadType")?.Number != 2 && !(l.Items is { Count: 9 } p && p[3] is { Kind: Kind.Double, Bytes.Length: 8 } n && BinaryPrimitives.ReadInt32LittleEndian(n.Bytes) != 0)) continue;
                 if (!Is(l, "LAARRAY", 2) || l.Items is not { Count: 9 } || l.Items[3] is not { Kind: Kind.Double, Bytes.Length: 8 })
                     throw Refused($"deleting function {name}: case {c.Field("Name")?.Text} has a load of a shape not seen");
                 var at = BinaryPrimitives.ReadInt32LittleEndian(l.Items[3].Bytes);
@@ -1618,6 +1622,7 @@ public sealed partial class SdbEdits
         }
         foreach (var (c, block) in cuts)
             if (BinaryPrimitives.ReadInt32LittleEndian(block.AsSpan(6)) is var at && at > place) { BinaryPrimitives.WriteInt32LittleEndian(block.AsSpan(6), at - 1); SetCutBlock(c, block); }
+        StagedObjectGoes(0, place, $"group {name}");
         groups.Remove(g);
         Recount("Groups");
     }
@@ -3616,6 +3621,7 @@ public sealed partial class SdbEdits
             throw Refused($"deleting frame {name} at or before a frame with a gravity load; no SAP2000 26.3 save shows those renumbered");
         var hinges = HingeList();
         if (hinges.Count != frames.Count) throw NoTemplate("a hinge assignment for every frame");
+        if (StagedObjects(1).FirstOrDefault(x => x.Place.Number == place) is { Place: not null } staged) throw Refused($"deleting frame {name}, which a stage of load case {staged.Case} names");
         var ends = new[] { frame.Items![FJointI].Number, frame.Items[FJointJ].Number };
         // A joint left with nothing connected is deleted with the frame, and every later joint moves down (pile P02). One
         // with a load is refused: the saves showed none. Its restraint goes with it (P02: joint 153).
@@ -3668,6 +3674,7 @@ public sealed partial class SdbEdits
         hinges.RemoveAt(place - 1);
         Count(Hinges());
         Renumbered(FrameObject, place);
+        StagedObjectGoes(1, place, $"frame {name}");
         foreach (var end in orphans.OrderDescending()) RemoveJoint((int)end);
     }
 
@@ -4285,7 +4292,7 @@ public sealed partial class SdbEdits
             if (v.Items is null) return;
             foreach (var item in v.Items)
             {
-                if (item.Name == "LoadPattern" && item.Items is null && item.Kind is Kind.Int32) places.Add(item);
+                if (item.Name == "LoadPattern" && item.Items is null && item.Kind is Kind.Int32 && v.Field("LoadType") is not { Number: not 1 }) places.Add(item); // an acceleration keeps its direction there (P16a)
                 Collect(item);
             }
         }
@@ -4295,6 +4302,7 @@ public sealed partial class SdbEdits
         foreach (var (list, at) in new[] { ("FramePointLoads", 1), ("FrameTemperatureLoads", 2) })
             foreach (var l in root.Field(list)?.Items ?? [])
                 if (l.Items is { } f && f.Count > at && f[at].Kind is Kind.Int32) places.Add(f[at]);
+        places.AddRange(StagedPatterns());
         foreach (var source in root.Field("MassSources")?.Items ?? [])
             foreach (var m in source.Field("LoadPatterns")?.Items ?? []) places.Add(m);
         if (places.Any(v => v.Number == place)) throw Refused($"deleting load pattern {name}, which a load case, a load or a mass source still uses");
@@ -4359,6 +4367,7 @@ public sealed partial class SdbEdits
         foreach (var (list, at) in new[] { ("FramePointLoads", 1), ("FrameTemperatureLoads", 2) })
             foreach (var l in root.Field(list)?.Items ?? [])
                 if (l.Items is { } f && f.Count > at && f[at].Kind is Kind.Int32 && f[at].Number >= 2) f[at].Number++;
+        foreach (var p in StagedPatterns()) if (p.Number >= 2) p.Number++;
         foreach (var source in root.Field("MassSources")?.Items ?? [])
             foreach (var p in source.Field("LoadPatterns")?.Items ?? [])
                 if (p.Number >= 2) p.Number++;

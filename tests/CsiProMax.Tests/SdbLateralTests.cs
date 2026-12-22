@@ -292,7 +292,7 @@ static class SdbLateralTests
             var r = SdbSave.Save(work, engine.Model, work);
             Check(r.Written, "not written: " + string.Join("; ", r.Refused));
             var mine = ProgramModel.Open(work).Section(1).Field("AutoWindLoads")!.Items!.Single().Items!;
-            // P12 as a whole is not read here (its AASHTO records carry bridge values no layout knows yet), so the record
+            // P12 as a whole is not read here (it was made before its AASHTO records had a layout), so the record
             // is found in its bytes: 08 "AutoWind", format 14, the code's number and word, then the rest of the record.
             var data = CsiProMax.ProgramFiles.ProgramFile.Read(p12).Data;
             var head = new List<byte> { 8 }; head.AddRange(System.Text.Encoding.ASCII.GetBytes("AutoWind")); head.AddRange(BitConverter.GetBytes(14));
@@ -345,7 +345,13 @@ static class SdbLateralTests
         finally { File.Delete(work); }
     }
 
-    static byte[] Bytes(Value v) => v.Items is { } items ? items.SelectMany(Bytes).ToArray() : v.Bytes;
+    static byte[] Bytes(Value v)
+    {
+        // As the file has them, a list with its count too: the record's own fields one after another.
+        using var ms = new MemoryStream();
+        foreach (var x in v.Items ?? [v]) RecordReader.Write(x, ms);
+        return ms.ToArray();
+    }
 
     static string Hex(Value v) => v.Items is { } items ? string.Join("|", items.Select(Hex)) : v.Kind == RecordLayouts.Kind.Text ? v.Text
         : v.Kind == RecordLayouts.Kind.Int32 ? v.Number.ToString(System.Globalization.CultureInfo.InvariantCulture) : Convert.ToHexString(v.Bytes);

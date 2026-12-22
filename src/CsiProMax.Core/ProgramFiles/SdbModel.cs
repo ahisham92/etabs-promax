@@ -1925,9 +1925,30 @@ public static class SdbModel
                 Add(row, "GUID", p.Field("Guid")!.Text, from + ".Guid");
                 if (p.Field("Notes")!.Text is { Length: > 0 } note) Add(row, "Notes", note, from + ".Notes");
                 AutoSeismic(p, name, from, row);
-                // The wind values wait for a save with them away from their defaults (W14, asked 2026-12-22): said, never left out in silence.
-                if (p.Field("DesignType")!.Number == 6 && p.Items is { Count: > 5 } wf && wf[5].Bytes is { Length: 8 } wp && BitConverter.ToInt32(wp, 4) is > 0 and var w && w <= List(model, "AutoWindLoads").Count)
-                    notes.Add($"Load pattern {name} has SAP2000's auto wind load {List(model, "AutoWindLoads")[w - 1].Field("Code")?.Text}: it stays in the file as it is, and its values are not shown yet.");
+                AutoWind(p, name, from, row);
+            }
+        }
+
+        // The pattern's auto wind load as its rows of SAP2000's own "AUTO WIND - ..." tables (P12, P14, W14a to W14c: SdbWind).
+        void AutoWind(Value p, string name, string from, List<(string, string, string)> pattern)
+        {
+            if (p.Field("DesignType")!.Number != 6 || p.Items is not { Count: > 5 } pf || pf[5].Bytes is not { Length: 8 } place) return;
+            var at = BitConverter.ToInt32(place, 4);
+            var loads = List(model, "AutoWindLoads");
+            if (at <= 0 || at > loads.Count) return;
+            var constraints = List(model, "Constraints");
+            if (SdbWind.Read(loads[at - 1], n => n >= 1 && n <= constraints.Count ? constraints[n - 1].Field("Name")?.Text : null) is not { } wind)
+            {
+                notes.Add($"Load pattern {name} has SAP2000's auto wind load {loads[at - 1].Field("Code")?.Text} with a value not learnt yet: it stays in the file as it is, and its values are not shown.");
+                return;
+            }
+            var source = $"AutoWindLoads[{at - 1}]";
+            pattern.Insert(3, ("AutoLoad", wind.Code.Word, from + ".5 -> " + source));
+            foreach (var (table, fields) in wind.Rows)
+            {
+                var row = Row(table);
+                Add(row, "LoadPat", name, from + ".Name");
+                foreach (var (field, value) in fields) Add(row, field, value, source);
             }
         }
 

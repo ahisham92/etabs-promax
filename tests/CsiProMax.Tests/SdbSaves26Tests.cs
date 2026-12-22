@@ -74,6 +74,52 @@ static partial class SdbSaves26Tests
                     if (a.Length != b.Length || a.Zip(b).Any(x => Math.Abs(x.First - x.Second) > 1e-11)) throw new Exception($"{name}: {string.Join(" ", a)} / {string.Join(" ", b)}");
                 }
             });
+        // Every wind code's own values (W14a and W14b on P12's 31 codes, saved as W14a2 and W14b) and a user wind's forces (W14c on P1).
+        if (File.Exists(Path.Combine(folder, "W14a2.sdb")))
+        {
+            static string Winds(Dictionary<string, List<Dictionary<string, string>>> t) => string.Join("\n", t.Where(kv => kv.Key.StartsWith("AUTO WIND", StringComparison.Ordinal))
+                .SelectMany(kv => kv.Value.Where(r => r.Count > 1).Select(r => kv.Key + " " + string.Join(";", r
+                    // The export leaves a Mexican wind's angle, Cps and elevations out; SAP2000's form has them.
+                    .Where(x => x.Value.Length > 0 && !(kv.Key == "AUTO WIND - MEXICAN" && x.Key is "Angle" or "WindwardCp" or "LeewardCp" or "MaxZ" or "MinZ"))
+                    .OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => x.Key + "=" + (double.TryParse(x.Value, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v.ToString("G12", System.Globalization.CultureInfo.InvariantCulture) : x.Value)))))
+                .Concat(t["LOAD PATTERN DEFINITIONS"].Where(r => r["DesignType"] == "Wind").Select(r => r["LoadPat"] + " " + r.GetValueOrDefault("AutoLoad"))).Order(StringComparer.Ordinal));
+            foreach (var save in new[] { "W14a2", "W14b", "W14c", "PP1" })
+                yield return ($"sdb saves26: {save}'s auto winds read as SAP2000's own tables have them (CPM_SAP_SAVES26)", () =>
+                    Equal("read", Winds(CsiProMax.CsiTables.CsiTableText.Parse(File.ReadAllText(Path.Combine(folder, save + ".$2k")))), Winds(CsiProMax.CsiTables.CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(Path.Combine(folder, save + ".sdb"))).Text))));
+            foreach (var (from, to) in new[] { ("W14b", "W14a2"), ("W14a2", "W14b"), ("PP1", "W14c") })
+                yield return ($"sdb saves26: {to}'s auto winds written into {from} are {to}'s records byte for byte (CPM_SAP_SAVES26)", () =>
+                {
+                    var model = ProgramModel.Open(Path.Combine(folder, from + ".sdb"));
+                    var sap = ProgramModel.Open(Path.Combine(folder, to + ".sdb"));
+                    var rows = CsiProMax.CsiTables.CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(Path.Combine(folder, to + ".sdb"))).Text);
+                    var e = new SdbEdits(model);
+                    static double Of(Dictionary<string, string> r, string key) => double.Parse(r[key], System.Globalization.CultureInfo.InvariantCulture);
+                    foreach (var (table, own) in rows.Where(kv => kv.Key.StartsWith("AUTO WIND - ", StringComparison.Ordinal)))
+                        foreach (var r in own)
+                            if (table == "AUTO WIND - USER") e.SetAutoWindRow(r["LoadPat"], table, new Dictionary<string, string>(), [new(r["Diaphragm"], Of(r, "FX"), Of(r, "FY"), Of(r, "MZ"), Of(r, "X"), Of(r, "Y"))]);
+                            else e.SetAutoWindRow(r["LoadPat"], table, r);
+                    var (mine, theirs) = (model.Section(1).Field("AutoWindLoads")!.Items!, sap.Section(1).Field("AutoWindLoads")!.Items!);
+                    if (mine.Count != theirs.Count) throw new Exception($"{mine.Count} winds, not {theirs.Count}");
+                    var bad = new List<string>();
+                    for (var i = 0; i < mine.Count; i++)
+                    {
+                        var word = theirs[i].Items![1].Text;
+                        byte[][] Blocks(Value w) => [w.Items![2].Bytes, w.Items[3].Items![11].Bytes, w.Items[4].Items![4].Bytes];
+                        var (a, b) = (Blocks(mine[i]), Blocks(theirs[i]));
+                        for (var k = 0; k < 3; k++)
+                            for (var n = 0; n < a[k].Length; n++)
+                                // Whether the form or a table made it (22), and the pressure SP 20 alone uses (572: in a table's units once its row was sent again); a TS wind's second speed.
+                                if (a[k][n] != b[k][n] && !(k == 0 && n == 22) && !(k == 1 && n is >= 572 and < 580) && !(k == 1 && n is >= 363 and < 371 && word == "TS 498-97")) { bad.Add($"{word}: block {k} byte {n}: {a[k][n]:X2}, not {b[k][n]:X2}"); break; }
+                        for (var list = 1; list <= 10; list++)
+                            if (string.Join(" ", (mine[i].Items![3].Items![list].Items ?? []).Select(v => v.Kind == RecordLayouts.Kind.Double ? v.Double.ToString("G12") : v.Number.ToString())) is var x
+                                && string.Join(" ", (theirs[i].Items![3].Items![list].Items ?? []).Select(v => v.Kind == RecordLayouts.Kind.Double ? v.Double.ToString("G12") : v.Number.ToString())) is var y && x != y) bad.Add($"{word}: list {list}: {x}, not {y}");
+                        for (var list = 1; list <= 3; list++) if (Bytes(mine[i].Items![4].Items![list]) != Bytes(theirs[i].Items![4].Items![list])) bad.Add($"{word}: skew {list}");
+                    }
+                    if (bad.Count > 0) throw new Exception(string.Join("; ", bad.Take(12)));
+                    // And the file it makes is read again, with the same rows.
+                    Equal("written", Winds(rows), Winds(CsiProMax.CsiTables.CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(model.Write())).Text)));
+                });
+        }
         // P1 to P3 of 2026-12-12 and 14 (copied as PP1 to PP3): auto winds on a rigid diaphragm, and a foundation property whose
         // record names two things. The reader refused both files whole until 2026-12-22.
         foreach (var save in new[] { "PP1", "PP2", "PP3" }.Where(x => File.Exists(Path.Combine(folder, x + ".sdb"))))
@@ -401,6 +447,34 @@ static partial class SdbSaves26Tests
         }, null));
         foreach (var w in new[] { "W4", "W12" }) yield return ($"sdb saves26: {w}'s lanes and vehicles save into S02 through the Engine (CPM_SAP_SAVES26)", () => Saved(folder, "S02", w, "VEHICLES", "LANE DEF", "BRIDGE RESPONSE"));
         yield return ("sdb saves26: W8's moving load results save into W4 through the Engine (CPM_SAP_SAVES26)", () => Saved(folder, "W4", "W8", "BRIDGE RESPONSE"));
+        // Staged construction, steady state and power spectral density cases: made at SAP2000's defaults (S08 from P01) and changed (V5 from S08, W7 from V5).
+        yield return ("sdb saves26: a staged, a steady state and a power spectral density case are S08's byte for byte (CPM_SAP_SAVES26)", () => SameCases(folder, "P01", "S08", e =>
+        {
+            e.AddStagedCase("CPM-STG", [new(0, [new("Add Structure", "Group", "ALL")])]);
+            e.AddFrequencyCase("CPM-SS", 11);
+            e.AddFrequencyCase("CPM-PSD", 12);
+        }));
+        yield return ("sdb saves26: stages, frequencies, damping and phased loads are V5's byte for byte (CPM_SAP_SAVES26)", () => SameCases(folder, "S08", "V5", e =>
+        {
+            e.SetStages("CPM-STG", [new(10, [new("Add Structure", "Group", "ALL", 3), new("Load Objects", "Group", "ALL", 0, "DEAD", 1.1)], true, "ONE", "first"),
+                new(20, [new("Load Objects", "Group", "ALL", 0, "Live", 0.7), new("Remove Structure", "Frame", "214")])]);
+            e.SetFrequencyCase("CPM-SS", false, "MODAL", 0.5, 12, 24, 0.01, 0.04, [new(false, "DEAD", "CPM-FSS", 1.5), new(true, "U1", "CPM-FSS", 9.80665, 15, 30)]);
+            e.SetFrequencyCase("CPM-PSD", false, "MODAL", 0.6, 13, 26, 0.02, 0.03, [new(false, "DEAD", "CPM-FPSD", 1.5), new(true, "U1", "CPM-FPSD", 9.80665, 15, 30)]);
+        }));
+        foreach (var (onto, from) in new[] { ("P01", "S08"), ("S08", "V5"), ("V5", "S08"), ("P01", "V5"), ("V5", "W7"), ("W7", "V5") })
+            yield return ($"sdb saves26: {from}'s stages and frequency cases save into {onto} through the Engine (CPM_SAP_SAVES26)", () => Saved(folder, onto, from, "CASE - ", "LOAD CASE DEFINITIONS"));
+        yield return ("sdb saves26: a stage keeps its frame and its patterns when an earlier frame goes and a pattern comes (CPM_SAP_SAVES26)", () =>
+        {
+            var mine = ProgramModel.Open(Path.Combine(folder, "V5.sdb"));
+            var e = new SdbEdits(mine);
+            string Stages() => string.Join(";", CsiProMax.CsiTables.CsiTableText.Parse(SdbModel.S2k(mine.Section(1), mine.File.Program, mine.File.Version).Text)["CASE - STATIC 6 - NONLINEAR STAGE DATA"].Select(r => r["ObjName"] + " " + r.GetValueOrDefault("LoadName")));
+            var before = Stages();
+            e.DeleteFrame(mine.Section(1).Field("Frames")!.Items![0].Field("Name")!.Text);
+            e.AddLoadPattern("CPM-NEW", "Live");
+            Equal("stages", before, Stages());
+            try { e.DeleteFrame("214"); } catch (Exception x) when (x.Message.Contains("CPM-STG")) { return; }
+            throw new Exception("frame 214, which a stage names, went");
+        });
         // What the Engine has no form for stays in the file: S08 saved unchanged keeps its stages, steady state and PSD cases,
         // and named sets and layers go into P01 through the Engine's own model.
         yield return ("sdb saves26: S08 saved from the Engine keeps its cases (CPM_SAP_SAVES26)", () => Saved(folder, "S08", null, "CASE - ", "LOAD CASE DEFINITIONS"));
@@ -495,6 +569,27 @@ static partial class SdbSaves26Tests
         if (a == b) return;
         var at = Enumerable.Range(0, Math.Min(a.Length, b.Length)).FirstOrDefault(i => a[i] != b[i]);
         throw new Exception($"{after}: the Engine wrote {a.Length} bytes, SAP2000 {b.Length}; first difference at {at}: {Hex(a, at)} / {Hex(b, at)}, {Where(mine.Section(1), sap, "")}");
+    }
+
+    /// <summary>The load cases of <paramref name="before"/> after an edit are those of <paramref name="after"/>, but the program's own GUIDs, the
+    /// run state a file opened again gets, and SAP2000's empty lists of added frequencies. The functions are given: V5 added its own.</summary>
+    static void SameCases(string folder, string before, string after, Action<SdbEdits> edit)
+    {
+        var mine = ProgramModel.Open(Path.Combine(folder, before + ".sdb"));
+        var sap = ProgramModel.Open(Path.Combine(folder, after + ".sdb")).Section(1);
+        mine.Section(1).Field("Functions")!.Items = sap.Field("Functions")!.Items;
+        edit(new SdbEdits(mine));
+        string Case(Value c)
+        {
+            AsImported(c);
+            c.Field("Guid")!.Bytes = [];
+            c.Items!.RemoveAll(x => x.Name == "AdditionalFrequencies");
+            return Bytes(c);
+        }
+        List<Value> a = mine.Section(1).Field("LoadCases")!.Items!, b = sap.Field("LoadCases")!.Items!;
+        if (a.Count != b.Count) throw new Exception($"{a.Count} cases, {after} has {b.Count}");
+        for (var i = 0; i < a.Count; i++)
+            if (Case(a[i]) is var x && Case(b[i]) is var y && x != y) throw new Exception($"{b[i].Field("Name")!.Text} is not {after}'s: {x.Length} / {y.Length} bytes, {Where(a[i], b[i], "")} at {Enumerable.Range(0, Math.Min(x.Length, y.Length)).FirstOrDefault(k => x[k] != y[k])}");
     }
 
     /// <summary>The place in the records where two files first differ.</summary>
