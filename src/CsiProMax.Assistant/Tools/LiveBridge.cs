@@ -453,7 +453,10 @@ public static class LiveBridge
     /// written (.s2k and .f2k "File written by CSI ProMax ... on 2026-12-04 08:06") and the .e2k's "$ File" line left out.</summary>
     internal static bool Same(string a, string b)
     {
-        static string Plain(string t) => string.Join("\n", MeshedDelta.Normal(t).Split('\n').Where(l => !l.Contains("written by CSI ProMax", StringComparison.Ordinal)));
+        // The .s2k's first line has the second it was written ("File model.s2k was saved on ... by CSI ProMax"): two writes on either side of a
+        // second were a change where there was none (CI, 2026-12-22).
+        static string Plain(string t) => string.Join("\n", MeshedDelta.Normal(t).Split('\n').Where(l => !l.Contains("written by CSI ProMax", StringComparison.Ordinal)
+            && !(l.Contains(" was saved on ", StringComparison.Ordinal) && l.TrimEnd().EndsWith("by CSI ProMax", StringComparison.Ordinal))));
         return Plain(a) == Plain(b);
     }
 

@@ -1322,7 +1322,6 @@ public sealed partial class SdbEdits
     {
         if (type is < 0 or > 4) throw Refused($"combination {name} of type {type}");
         var envelope = type > 0;
-        if (type > 1 && entries.Any(x => x.IsCombination)) throw Refused($"a combination in the {ComboTypes[type]} combination {name}; only load cases were in the save (S07)");
         Unlocked();
         if (entries.Count == 0) throw Refused("a combination with nothing in it");
         var combos = List("Combinations");
@@ -1339,37 +1338,70 @@ public sealed partial class SdbEdits
         SetText(c.Field("Name")!, name);
         if (type > 1 && c.Items![3].Kind != Kind.Text) throw NoTemplate("a combination record of the shape SAP2000 26.3 saved");
         c.Field("Type")!.Number = envelope ? (c.Items![3].Kind == Kind.Text ? type : 256) : 0;
-        var like = template.Field("Cases")!.Items!.First(e => Is(e, "CLARRAY", 1) && e.Items![0].Number == 0);
+        ComboEntries(c, entries);
+        // big-test pile P18 (BT-COMB = 1.4 DEAD in a model whose combinations carry design flags): a new combination has
+        // field 16 at 0 and field 22 at the largest case type among its cases, as SetCaseLoads keeps it.
+        if (c.Items![16].Kind is Kind.Int32 or Kind.Int16 or Kind.Byte) c.Items[16].Number = 0;
+        if (type > 1) { c.Items[8].Number = 0; c.Items[28].Number = type == 4 && !HasSpectrum(c) ? 1 : 0; }
+        combos.Add(c);
+        Recount("Combinations");
+    }
+
+    /// <summary>Whether a combination envelopes: any type but Linear Add, or a linear one that takes in such a combination.</summary>
+    bool Envelopes(Value combo) => combo.Field("Type")!.Number != 0 || (combo.Field("Cases")?.Items ?? []).Any(e => e.Items![0].Number == 1 && Envelopes(List("Combinations")[(int)e.Field("Case")!.Number - 1]));
+
+    /// <summary>Whether a response spectrum case is in a combination, itself or through another combination.</summary>
+    bool HasSpectrum(Value combo) => (combo.Field("Cases")?.Items ?? []).Any(e => e.Items![0].Number == 1
+        ? HasSpectrum(List("Combinations")[(int)e.Field("Case")!.Number - 1]) : List("LoadCases")[(int)e.Field("Case")!.Number - 1].Field("Type")?.Number == 4);
+
+    /// <summary>Gives a combination its load cases and combinations, in any type of combination, as SAP2000 26.3 keeps them in all 225
+    /// of D19011's and in V2's CB-ABS, CB-SRSS and CB-RNG (2026-12-22): an entry's third number is 4 in a combination that is not
+    /// Linear Add, and in a linear one 0 for a case, 1 for a combination that only adds and 4 for one that envelopes; its fifth is
+    /// -1 for a combination. Field 22 is the largest design type among them, field 23's middle byte whether it envelopes, field
+    /// 24 is 1 for a linear combination of load cases only. A response spectrum case counts as enveloping (its entry's third
+    /// number is 4 in any combination, and fields 24 and 28 are 0 even where it comes in through another combination), field
+    /// 18 is 1 where one is named directly, and field 21 is 1 with a Quake case and 2 with a Wind case named directly: what
+    /// SAP2000 put there itself on opening the Engine's files (EN4, EN5, 2026-12-22).</summary>
+    void ComboEntries(Value c, IReadOnlyList<(string Name, bool IsCombination, double Factor)> entries)
+    {
+        List<Value> combos = List("Combinations"), cases = List("LoadCases");
+        var linear = c.Field("Type")!.Number == 0;
+        var like = (c.Field("Cases")?.Items ?? []).FirstOrDefault(e => Is(e, "CLARRAY", 1)) ?? throw NoTemplate($"an entry of combination {c.Field("Name")?.Text}");
+        if (c.Items![22].Kind is not (Kind.Int32 or Kind.Int16 or Kind.Byte) || c.Items[23] is not { Kind: Kind.Raw, Bytes.Length: 3 }) throw NoTemplate("a combination record of the shape SAP2000 26.3 saved");
         var list = new List<Value>();
+        long design = 0, lateral = 0, spectra = 0;
         foreach (var (entry, isCombination, factor) in entries)
         {
-            if (isCombination && !envelope) throw Refused("a combination in a linear combination; only one in an envelope was in the saves");
-            var place = isCombination ? combos.FindIndex(x => x.Field("Name")?.Text == entry) : cases.FindIndex(x => x.Field("Name")?.Text == entry);
+            var from = isCombination ? combos : cases;
+            var place = from.FindIndex(x => x.Field("Name")?.Text == entry);
             if (place < 0) throw new InvalidDataException($"The model has no {(isCombination ? "combination" : "load case")} {entry}.");
+            if (isCombination && from[place] == c) throw new InvalidDataException($"Combination {entry} cannot use itself.");
             var e = Clone(like);
             e.Items![0].Number = isCombination ? 1 : 0;
             e.Field("Case")!.Number = place + 1;
-            e.Items[2].Number = envelope ? 4 : 0;
+            var spectrum = !isCombination && from[place].Field("Type")?.Number == 4;
+            e.Items[2].Number = !linear || spectrum ? 4 : !isCombination ? 0 : Envelopes(from[place]) ? 4 : 1;
             e.Items[4].Number = isCombination ? -1 : 0;
             SetDouble(e.Field("ScaleFactor")!, factor);
+            var kind = isCombination ? from[place].Items![22].Number : BinaryPrimitives.ReadInt32LittleEndian(CaseBytes(from[place]).AsSpan(CaseType));
+            design = Math.Max(design, kind);
+            if (spectrum) spectra = 1;
+            if (!isCombination && kind is 5 or 6) lateral = Math.Max(lateral, kind - 4);
             list.Add(e);
         }
         var cl = c.Field("Cases")!;
         cl.Items = list;
         Count(cl);
         c.Field("NumCases")!.Number = list.Count;
-        // big-test pile P18 (BT-COMB = 1.4 DEAD in a model whose combinations carry design flags): a new combination has
-        // field 16 at 0 and field 22 at the largest case type among its cases, as SetCaseLoads keeps it.
-        if (c.Items![16].Kind is Kind.Int32 or Kind.Int16 or Kind.Byte) c.Items[16].Number = 0;
-        if (!envelope || type > 1) c.Items[22].Number = list.Max(e => (long)BinaryPrimitives.ReadInt32LittleEndian(CaseBytes(cases[(int)e.Field("Case")!.Number - 1]).AsSpan(CaseType)));
-        // Field 23's middle byte and field 24 tell an envelope (1 and 0) from a linear combination (0 and 1).
-        var b23 = (byte[])c.Items![23].Bytes.Clone();
-        b23[1] = (byte)(envelope ? 1 : 0);
+        c.Items[18].Number = spectra;
+        c.Items[21].Number = lateral;
+        c.Items[22].Number = design;
+        var b23 = (byte[])c.Items[23].Bytes.Clone();
+        var spectral = HasSpectrum(c);
+        b23[1] = (byte)(Envelopes(c) || spectral ? 1 : 0);
         c.Items[23].Bytes = b23;
-        c.Items[24].Number = envelope ? 0 : 1;
-        if (type > 1) { c.Items[8].Number = 0; c.Items[28].Number = type == 4 ? 1 : 0; }
-        combos.Add(c);
-        Recount("Combinations");
+        c.Items[24].Number = linear && !entries.Any(x => x.IsCombination) && !spectral ? 1 : 0;
+        if (spectral) c.Items[28].Number = 0;
     }
 
     // ---------------------------------------------------------------- deleting
@@ -1931,65 +1963,9 @@ public sealed partial class SdbEdits
     /// application block 0, the output steps and step size at bytes 44 and 48 of the solution control, and the loads:
     /// each entry load type 2, its direction 1 to 3 in the pattern's place, the function's place (1-based) in the four
     /// bytes after it, the time factor in the eight after those, the arrival time in the first eight bytes of the entry's
-    /// last block, whose bytes 33, 37, 41 and 45 are 0. A time factor other than 1, an angle or a system other than
-    /// global were not in the save and are refused.</summary>
-    public void AddLinearHistoryCase(string name, int steps, double stepSize, IReadOnlyList<(string Direction, string Function, double Factor, double Arrival)> loads)
-    {
-        if (loads.Count == 0) throw new ArgumentException("A case needs at least one load.");
-        if (steps < 1 || stepSize <= 0) throw Refused($"history case {name} with {steps} steps of {stepSize}");
-        var patterns = List("LoadPatterns");
-        if (patterns.Count == 0) throw NoTemplate("a load pattern");
-        var functions = List("Functions");
-        var entries = new List<(int Direction, int Function, double Factor, double Arrival)>();
-        foreach (var (direction, function, factor, arrival) in loads)
-        {
-            var d = direction.ToUpperInvariant() switch { "U1" => 1, "U2" => 2, "U3" => 3, _ => 0 };
-            if (d == 0) throw Refused($"history case {name} with a load {direction} (only ground accelerations U1, U2 and U3 were in SAP2000's save)");
-            var f = functions.FindIndex(x => x.Field("Name")?.Text == function) + 1;
-            if (f == 0) throw new InvalidDataException($"The model has no function {function}.");
-            entries.Add((d, f, factor, arrival));
-        }
-        var states = LimitStateLists();
-        AddStaticCase(name, [(patterns[0].Field("Name")!.Text, 1)]);
-        AddLimitStateEntries(states);
-        var c = List("LoadCases")[^1];
-        var block = c.Field("NonlinearDisp")?.Items is [{ Items: [_, _, _, { Kind: Kind.Raw, Bytes.Length: > 75 - Disp } disp] }] ? disp : null;
-        var control = c.Field("SolutionControl")?.Items is [{ Kind: Kind.Raw, Bytes.Length: >= 56 } sc] ? sc : null;
-        var list = c.Field("Loads")!;
-        if (c.Items![5].Kind is not (Kind.Int32 or Kind.Int16 or Kind.Byte) || block is null || control is null
-            || list.Items is not [{ Items: [{ Kind: Kind.Int32 }, _, _, { Kind: Kind.Double, Bytes.Length: 8 }, { Kind: Kind.Int32 }, _, _, _, { Kind: Kind.Raw, Bytes.Length: 49 }] } first])
-            throw NoTemplate("a load case record of the shape SAP2000 26.3 saved");
-        SetText(c.Field("Name2")!, "");
-        c.Field("Type")!.Number = 7;
-        c.Items[5].Number = 0;
-        var bytes = CaseBytes(c);
-        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(CaseType), 5);
-        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(CaseType2), 2);
-        block.Bytes = (byte[])block.Bytes.Clone(); block.Bytes[75 - Disp] = 0;
-        control.Bytes = (byte[])control.Bytes.Clone();
-        BinaryPrimitives.WriteInt32LittleEndian(control.Bytes.AsSpan(44), steps);
-        BinaryPrimitives.WriteDoubleLittleEndian(control.Bytes.AsSpan(48), stepSize);
-        var items = new List<Value>();
-        foreach (var (direction, function, factor, arrival) in entries)
-        {
-            var e = Clone(first);
-            e.Field("LoadType")!.Number = 2;
-            e.Field("LoadPattern")!.Number = direction;
-            var twelve = new byte[12];
-            BinaryPrimitives.WriteInt32LittleEndian(twelve, function);
-            BinaryPrimitives.WriteDoubleLittleEndian(twelve.AsSpan(4), 1); // the time factor
-            e.Items![3].Bytes = twelve[..8];
-            e.Items[4].Number = BinaryPrimitives.ReadInt32LittleEndian(twelve.AsSpan(8));
-            SetDouble(e.Field("ScaleFactor")!, factor);
-            var last = new byte[49];
-            BinaryPrimitives.WriteDoubleLittleEndian(last, arrival);
-            e.Items[8].Bytes = last;
-            items.Add(e);
-        }
-        list.Items = items;
-        c.Field("NumLoads")!.Number = items.Count;
-        Count(list);
-    }
+    /// last block, whose bytes 33, 37, 41 and 45 are 0. An angle and a time factor: <see cref="AddHistoryCase"/>.</summary>
+    public void AddLinearHistoryCase(string name, int steps, double stepSize, IReadOnlyList<(string Direction, string Function, double Factor, double Arrival)> loads) =>
+        AddHistoryCase(name, 7, null, steps, stepSize, [.. loads.Select(l => new TimedLoad(true, l.Direction, l.Function, l.Factor, 1, l.Arrival))]);
 
     /// <summary>Where the second part of a case's load application block starts, after its number of stages and their list
     /// (S08, 2026-12-22): the byte places named in this file count from the start of the block of a case with no stages.</summary>
@@ -2214,7 +2190,7 @@ public sealed partial class SdbEdits
         Unlocked();
         var cases = List("LoadCases");
         var c = cases.FirstOrDefault(x => x.Field("Name")?.Text == loadCase) ?? throw new InvalidDataException($"The model has no load case {loadCase}.");
-        if (!Is(c, "ANALYSISCASEARRAY", 9) || c.Field("Type")?.Number != 1) throw Refused($"the loads of case {loadCase}, which is not a linear static case");
+        if (!Is(c, "ANALYSISCASEARRAY", 9) || c.Field("Type")?.Number is not (1 or 10)) throw Refused($"the loads of case {loadCase}, which is not a linear static or buckling case");
         var list = c.Field("Loads")!;
         if (list.Items is not { Count: > 0 } old || old.Any(l => !Is(l, "LAARRAY", 2) || l.Field("LoadType")?.Number != 1 || l.Items![8].Kind != Kind.Raw))
             throw Refused($"the loads of case {loadCase}, which hold entries other than load patterns");
@@ -2264,7 +2240,8 @@ public sealed partial class SdbEdits
         }
         var bytes = CaseBytes(c);
         BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(CaseType), (int)CaseCodes[caseType].Type);
-        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(CaseType2), (int)CaseCodes[types[0]].Second);
+        // A buckling case's design action is Other whatever its loads (S06, V1 CPM-BUC).
+        if (c.Field("Type")!.Number == 1) BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(CaseType2), (int)CaseCodes[types[0]].Second);
         list.Items = entries;
         list.Rows = 1;
         list.Columns = entries.Count;
@@ -4298,6 +4275,7 @@ public sealed partial class SdbEdits
         foreach (var v in places) if (v.Number > place) v.Number--;
         patterns.RemoveAt(p);
         for (var k = 0; k < patterns.Count; k++) patterns[k].Items![PatternPlace].Number = k;
+        AutoLoadPlaces();
         Recount("LoadPatterns");
     }
 
@@ -4375,6 +4353,7 @@ public sealed partial class SdbEdits
         pattern.Items[15].Number = 0;
         patterns.Insert(1, pattern);
         for (var k = 0; k < patterns.Count; k++) patterns[k].Items![PatternPlace].Number = k;
+        AutoLoadPlaces();
         Recount("LoadPatterns");
         var place = 2;
 

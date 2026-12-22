@@ -795,6 +795,7 @@ public static partial class SdbSave
             foreach (var c in cables)
                 if (!stations.Exists(x => S(x, "Cable") == S(c, "Cable")) && fileStations.Find(x => S(x, "Cable") == S(c, "Cable")) is { } given) stations.Add(new(given, StringComparer.OrdinalIgnoreCase));
         }
+        CasesAsExported(file, engine);
         var o = new Dictionary<string, List<Dictionary<string, string>>>(StringComparer.OrdinalIgnoreCase);
         foreach (var (table, rows) in engine)
         {
@@ -805,7 +806,8 @@ public static partial class SdbSave
                     if (fileLinks.Find(x => S(x, "Link") == S(r, "Link") && S(x, "DOF") == S(r, "DOF")) is { } had)
                         foreach (var k in new[] { "Color", "StiffDFact", "DJ", "TransCE", "FLDamper" })
                             if (!r.ContainsKey(k) && had.TryGetValue(k, out var v)) r[k] = v;
-            var fields = file.TryGetValue(table, out var f) && f.Count > 0 ? f.SelectMany(r => r.Keys).ToHashSet(StringComparer.OrdinalIgnoreCase) : null;
+            // A history, spectrum or buckling case's rows are already as SAP2000 exports them (CasesAsExported): every other field stays, to be written or refused.
+            var fields = !CaseSettingTables.Contains(table) && !TimedLoadTables.Contains(table) && file.TryGetValue(table, out var f) && f.Count > 0 ? f.SelectMany(r => r.Keys).ToHashSet(StringComparer.OrdinalIgnoreCase) : null;
             // Fields SAP2000's export has only when a row uses them: a mass source from loads names its patterns and factors
             // (SdbModel.MassSource, x032), which a file whose mass sources take no loads has not got. Dropping them took the
             // Engine's patterns away and the change was not written (define_mass_source, 0.4.115 every-command test).
@@ -1117,10 +1119,11 @@ public static partial class SdbSave
     // in as Scale for the save to refuse by name: dropped, a file with no hyperstatic case lost both (every-option test,
     // define_hyperstatic_case on P01 and D19011, 2026-12-16).
     // A lane's discretization factors and a vehicle load's axle and distances are on the rows that use them (S02, P2, 2026-12-22).
+    // A section cut's design type and angle are on design cuts only: a file with analysis cuts alone lost a new design cut's (2026-12-22).
     // A grid line's label (GridID) is exported only when the line has one (SdbModel; SAP2000 26 sample): D19011's lines have
     // none, so dropping it wrote the Engine's new levels CPM-UP1 and CPM-UP2 as unlabelled Z lines, read back as Story3 and
     // Story4 (divide_frames levels on D19011, cloud .SDB option run 2026-12-17).
-    static readonly Dictionary<string, string[]> OnlyWhenUsed = new(StringComparer.OrdinalIgnoreCase) { ["MASS SOURCE"] = ["LoadPat", "Multiplier"], ["LOAD CASE DEFINITIONS"] = ["ModalCase", "BaseCase", "Scale"], ["LANE DEFINITION DATA"] = ["DiscSpanFac", "DiscLaneFac"], ["VEHICLES 3 - GENERAL VEHICLES 2 - LOADS"] = ["InterAxle", "InterMinD", "InterMaxD"], ["GRID LINES"] = ["GridID", "TAngle", "AllVisible", "BubbleSize"] };
+    static readonly Dictionary<string, string[]> OnlyWhenUsed = new(StringComparer.OrdinalIgnoreCase) { ["MASS SOURCE"] = ["LoadPat", "Multiplier"], ["LOAD CASE DEFINITIONS"] = ["ModalCase", "BaseCase", "Scale"], ["LANE DEFINITION DATA"] = ["DiscSpanFac", "DiscLaneFac"], ["SECTION CUTS 1 - GENERAL"] = ["DesignType", "DesignAngle", "ElemSide", "AdvanceAxes", "GlobalX", "GlobalY", "GlobalZ", "AngleA", "AngleB", "AngleC"], ["VEHICLES 3 - GENERAL VEHICLES 2 - LOADS"] = ["InterAxle", "InterMinD", "InterMaxD"], ["GRID LINES"] = ["GridID", "TAngle", "AllVisible", "BubbleSize"] };
 
     static bool Yes(Dictionary<string, string> r, string key) => S(r, key).Equals("Yes", StringComparison.OrdinalIgnoreCase);
     static string N(double v) => v.ToString("R", CultureInfo.InvariantCulture);
@@ -1564,14 +1567,14 @@ public static partial class SdbSave
                     || kept.Count < old.Count && kept.Count == rows.Count && Entries(kept) == Entries(rows) && Head(old) == Head(rows);
                 static string Head(List<Dictionary<string, string>> rs) => S(rs.FirstOrDefault(r => S(r, "ComboType") != "") ?? [], "ComboType") is { Length: > 0 } t ? t : "Linear Add";
                 if (same) continue;
-                // A linear combination given new cases (the first row's options unchanged): Convert Combos to Nonlinear
+                // A combination given new cases or combinations (the first row's options unchanged): a linear one's is Convert Combos to Nonlinear
                 // Cases when its one entry is a new nonlinear static case at 1 (sap-kind-cd N02, N03), else its new list.
                 var entriesNow = rows.Select(r => (S(r, "CaseName"), D(r, "ScaleFactor"))).ToList();
                 static string Options(Dictionary<string, string> r) => Row(r.Where(kv => kv.Key is not ("CaseName" or "ScaleFactor" or "GUID" or "CaseType")).ToDictionary(kv => kv.Key, kv => kv.Value));
                 var caseNamesNow = ByKey(now, "LOAD CASE DEFINITIONS", "Case");
                 var caseNamesWas = ByKey(was, "LOAD CASE DEFINITIONS", "Case");
-                if (Head(old) != "Linear Add" || Head(rows) != "Linear Add" || Options(old[0]) != Options(rows[0])) { No($"a change to combination {name}"); continue; }
-                if (entriesNow is [(var nl, 1.0)] && !caseNamesWas.ContainsKey(nl) && caseNamesNow.TryGetValue(nl, out var nlDef) && S(nlDef, "Type").Equals("NonStatic", StringComparison.OrdinalIgnoreCase))
+                if (!Head(old).Equals(Head(rows), StringComparison.OrdinalIgnoreCase) || Options(old[0]) != Options(rows[0])) { No($"a change to combination {name}"); continue; }
+                if (Head(old) == "Linear Add" && entriesNow is [(var nl, 1.0)] && !caseNamesWas.ContainsKey(nl) && caseNamesNow.TryGetValue(nl, out var nlDef) && S(nlDef, "Type").Equals("NonStatic", StringComparison.OrdinalIgnoreCase))
                 {
                     if (NonlinearStatic(now, nl, out var nlMonitor) is not { } nlLoads) { No($"nonlinear static case {nl} ({Row(nlDef)})"); continue; }
                     NonlinearRows(now, nl).ForEach(x => Handled(x.Table, x.Row));
@@ -1580,9 +1583,8 @@ public static partial class SdbSave
                     Do($"convert combination {combo} to the nonlinear static case {nl}: {string.Join(", ", nlLoads.Select(l => N(l.Factor) + " " + l.Pattern))}", e => e.ConvertComboToNonlinear(combo, nl, nlLoads, nlMonitor));
                     continue;
                 }
-                if (entriesNow.Any(x => !caseNamesWas.ContainsKey(x.Item1) || comboNames.Contains(x.Item1))) { No($"a change to combination {name}"); continue; }
                 var comboName = name;
-                Do($"combination {comboName}: {string.Join(", ", entriesNow.Select(x => N(x.Item2) + " " + x.Item1))}", e => e.SetCombinationCases(comboName, entriesNow));
+                Do($"combination {comboName}: {string.Join(", ", entriesNow.Select(x => N(x.Item2) + " " + x.Item1))}", e => e.SetCombinationEntries(comboName, [.. entriesNow.Select(x => (x.Item1, comboNames.Contains(x.Item1), x.Item2))]));
                 continue;
             }
             var type = S(rows[0], "ComboType");
@@ -2363,89 +2365,19 @@ public static partial class SdbSave
             if (nowCases.TryGetValue(name, out var def) && S(def, "RunCase") is { Length: > 0 } run && wasCases.TryGetValue(from, out var likeDef) && S(likeDef, "RunCase") != run)
                 Do($"modal case {name}: run {run}", e => e.SetField("LOAD CASE DEFINITIONS", e.FindRow("LOAD CASE DEFINITIONS", "Case", name), "RunCase", run));
         }
-        // A new response spectrum case (SdbEdits.AddResponseSpectrumCase, byte for byte with P16a CPM-RSX, CPM-RSY and
-        // CPM-RSA and P17a CPM-RSM), a new linear direct integration history case (AddLinearHistoryCase, P16a CPM-THL) and a
-        // new hyperstatic case (AddHyperstaticCase, P17a CPM-HYP). What those saves did not show stays refused by name.
-        foreach (var (name, r) in nowCases.Where(kv => !wasCases.ContainsKey(kv.Key) && S(kv.Value, "Type").ToUpperInvariant() is "LINRESPSPEC" or "LINDIRHIST" or "HYPERSTATIC" or "LINMODHIST" or "NONMODHIST" or "NONDIRHIST" or "LINBUCKLING"))
+        // A new hyperstatic case (AddHyperstaticCase, P17a CPM-HYP). What that save did not show stays refused by name.
+        foreach (var (name, r) in nowCases.Where(kv => !wasCases.ContainsKey(kv.Key) && S(kv.Value, "Type").Equals("Hyperstatic", StringComparison.OrdinalIgnoreCase)))
         {
-            var rows = NonlinearRows(now, name);
-            rows.ForEach(x => Handled(x.Table, x.Row));
+            NonlinearRows(now, name).ForEach(x => Handled(x.Table, x.Row));
             owned.Add(("Case", name));
-            var type = S(r, "Type").ToUpperInvariant();
-            List<Dictionary<string, string>> Of(string table) => rows.Where(x => x.Table.Equals(table, StringComparison.OrdinalIgnoreCase)).Select(x => x.Row).ToList();
-            bool Global(Dictionary<string, string> x) => S(x, "CoordSys").ToUpperInvariant() is "" or "GLOBAL";
-            // Every field a row gives, of those named, is SAP2000's own value.
-            bool Usual(Dictionary<string, string> x, params (string Key, string Value)[] usual) => usual.All(u => S(x, u.Key).Length == 0 || SameValue(S(x, u.Key), u.Value));
-            bool Dir(Dictionary<string, string> x) => Way(S(x, "LoadName")) is "U1" or "U2" or "U3";
-            static string Way(string s) => s.ToUpperInvariant().Replace("ACCEL ", "");
-            if (type == "HYPERSTATIC")
-            {
-                var baseCase = S(r, "BaseCase");
-                var scale = S(r, "Scale") is { Length: > 0 } sf ? D(r, "Scale") : 1;
-                if (scale != 1) { No($"hyperstatic case {name} with scale {N(scale)} (SAP2000's hyperstatic case has no scale factor)"); continue; }
-                if (baseCase.Length == 0 || !nowCases.TryGetValue(baseCase, out var b) || S(b, "Type") != "LinStatic") { No($"hyperstatic case {name} on {baseCase} (only a linear static base case was in SAP2000's save, P17a)"); continue; }
-                Do($"add hyperstatic case {name} on {baseCase}", e => e.AddHyperstaticCase(name, baseCase));
-                continue;
-            }
-            if (type == "LINRESPSPEC")
-            {
-                var g = Of("CASE - RESPONSE SPECTRUM 1 - GENERAL").FirstOrDefault();
-                var loads = Of("CASE - RESPONSE SPECTRUM 2 - LOAD ASSIGNMENTS");
-                var modal = S(r, "ModalCase");
-                var dir = g is null ? "" : S(g, "DirCombo").ToUpperInvariant();
-                if (g is null || loads.Count == 0 || !(S(g, "ModalCombo").Length == 0 || SdbEdits.ModalCombos.Contains(S(g, "ModalCombo"), StringComparer.OrdinalIgnoreCase)) || dir is not ("SRSS" or "ABS" or "CQC3")
-                    // The GMC factors, the rigid response and td: SAP2000's own values only (S07 has no other).
-                    || !Usual(g, ("GMCf1", "1"), ("GMCf2", "0"), ("PerRigid", "SRSS"), ("td", "60")) || S(g, "DampingType").ToUpperInvariant() is not ("" or "CONSTANT")
-                    || !nowCases.TryGetValue(modal, out var mc) || S(mc, "Type") != "LinModal" || loads.Any(x => !Global(x) || !Dir(x) || S(x, "LoadType").ToUpperInvariant() is not ("" or "ACCELERATION" or "ACCEL")))
-                { No($"response spectrum case {name} ({(modal.Length == 0 ? "the Engine's row names no modal case" : Row(r))}; only SAP2000's GMC factors, constant damping and global U1, U2, U3 loads on a modal case were in SAP2000's saves, P16a, P17a and S07)"); continue; }
-                var abs = S(g, "ABSSF") is { Length: > 0 } ? D(g, "ABSSF") : 0;
-                var modes = S(g, "ModalCombo") is { Length: > 0 } mw ? mw : "CQC";
-                var (damping, ecc) = (D(g, "ConstDamp"), D(g, "EccenRatio"));
-                var list = loads.Select(x => (Way(S(x, "LoadName")), S(x, "Function"), S(x, "TransAccSF") is { Length: > 0 } ? D(x, "TransAccSF") : D(x, "LoadSF"), S(x, "Angle") is { Length: > 0 } ? D(x, "Angle") : 0)).ToList();
-                Do($"add response spectrum case {name} on {modal}: {dir}, damping {N(damping)}, eccentricity {N(ecc)}, {string.Join(", ", list.Select(l => $"{l.Item1} {l.Item2} {N(l.Item3)}{(l.Item4 != 0 ? $" at {N(l.Item4)}" : "")}"))}",
-                    e => e.AddResponseSpectrumCase(name, modal, dir, abs, damping, ecc, list, modes));
-                continue;
-            }
-            // Histories of load patterns and buckling, with SAP2000's own settings (SdbEdits.AddPatternCase, S06 of 2026-12-22).
-            var words = type switch { "LINMODHIST" => (5, "CASE - MODAL HISTORY "), "NONMODHIST" => (6, "CASE - MODAL HISTORY "), "LINDIRHIST" => (7, "CASE - DIRECT HISTORY "), "NONDIRHIST" => (8, "CASE - DIRECT HISTORY "), _ => (10, "CASE - BUCKLING ") };
-            if (type != "LINDIRHIST" || Of("CASE - DIRECT HISTORY 2 - LOAD ASSIGNMENTS").Any(x => S(x, "LoadType").Equals("Load pattern", StringComparison.OrdinalIgnoreCase)))
-            {
-                var (number, table) = words;
-                var g = Of(table + "1 - GENERAL").FirstOrDefault();
-                var loads = Of(table + "2 - LOAD ASSIGNMENTS");
-                var modal = S(r, "ModalCase");
-                var others = rows.Where(x => x.Table.StartsWith("CASE - ", StringComparison.OrdinalIgnoreCase) && !x.Table.Equals(table + "1 - GENERAL", StringComparison.OrdinalIgnoreCase) && !x.Table.Equals(table + "2 - LOAD ASSIGNMENTS", StringComparison.OrdinalIgnoreCase)).ToList();
-                var known = g is not null && loads.Count > 0 && S(r, "InitialCond").ToUpperInvariant() is "" or "ZERO"
-                    && loads.All(x => S(x, "LoadType").Equals("Load pattern", StringComparison.OrdinalIgnoreCase) && Usual(x, ("TimeFactor", "1"), ("Angle", "0")) && Global(x))
-                    && (number is not (5 or 6) || nowCases.TryGetValue(modal, out var mc) && S(mc, "Type") == "LinModal")
-                    && (number == 10 ? Usual(g!, ("NumBuckMode", "6"), ("EigenTol", "1E-09"))
-                        : number is 5 or 6 ? Usual(g!, ("HistoryType", "Transient"), ("DampingType", "Constant"), ("ConstDamp", "0.05"))
-                        : Usual(g!, ("VDampType", ""), ("MDampType", "")))
-                    && others.All(x => x.Table.ToUpperInvariant() switch
-                    {
-                        "CASE - DIRECT HISTORY 4 - INTEGRATION PARAMETERS" => Usual(x.Row, ("IntMethod", "HilberHughesTaylor"), ("Gamma", "0"), ("Beta", "0"), ("Alpha", "0")),
-                        "CASE - DIRECT HISTORY 5 - NONLINEAR PARAMETERS" => Usual(x.Row, ("GeoNonLin", "None"), ("SolScheme", "Iterative Events"), ("DTMax", "0"), ("DTMin", "0"), ("EvLumpTol", "0.01"), ("MaxEvPerStp", "24"), ("MaxIterCS", "10"), ("MaxIterNR", "40"), ("ItConvTol", "0.0001"), ("UseLineSrch", "No")),
-                        "CASE - MODAL HISTORY 6 - NONLINEAR PARAMETERS" => Usual(x.Row, ("PeriodStat", "0"), ("DTMax", "0"), ("DTMin", "0"), ("FConvTol", "0.00001"), ("EConvTol", "0.00001"), ("ForceItMax", "100"), ("ForceItMin", "2"), ("ConvFactor", "1")),
-                        _ => false,
-                    });
-                if (!known) { No($"load case {name} ({Row(r)}; a history or buckling case of load patterns from zero, with SAP2000's own damping, integration and six buckling modes, is all S06 showed)"); continue; }
-                var (steps, size) = number == 10 ? (0, 0.0) : ((int)D(g!, "OutSteps"), D(g!, "StepSize"));
-                var list = loads.Select(x => (S(x, "LoadName"), number == 10 ? null : S(x, "Function"), D(x, "LoadSF"), S(x, "ArrivalTime") is { Length: > 0 } ? D(x, "ArrivalTime") : 0)).ToList();
-                Do($"add {S(r, "Type")} case {name}: {string.Join(", ", list.Select(l => N(l.Item3) + " " + l.Item1 + (l.Item2 is { } f ? " " + f : "")))}", e => e.AddPatternCase(name, number, modal, steps, size, list));
-                continue;
-            }
-            {
-                var g = Of("CASE - DIRECT HISTORY 1 - GENERAL").FirstOrDefault();
-                var loads = Of("CASE - DIRECT HISTORY 2 - LOAD ASSIGNMENTS");
-                if (g is null || loads.Count == 0 || S(r, "InitialCond").ToUpperInvariant() is not ("" or "ZERO") || loads.Any(x => !Global(x) || !Dir(x) || S(x, "LoadType").ToUpperInvariant() != "ACCEL" || (S(x, "TimeFactor") is { Length: > 0 } && D(x, "TimeFactor") != 1) || (S(x, "Angle") is { Length: > 0 } && D(x, "Angle") != 0))
-                    || Of("CASE - DIRECT HISTORY 4 - INTEGRATION PARAMETERS").Any(x => S(x, "IntMethod").ToUpperInvariant() is not ("" or "HILBERHUGHESTAYLOR") || D(x, "Alpha") != 0))
-                { No($"direct integration history case {name} ({Row(r)}; only global U1, U2, U3 accelerations with time factor 1 from zero were in SAP2000's save, P16a)"); continue; }
-                var steps = (int)D(g, "OutSteps"); var size = D(g, "StepSize");
-                var list = loads.Select(x => (Way(S(x, "LoadName")), S(x, "Function"), S(x, "TransAccSF") is { Length: > 0 } ? D(x, "TransAccSF") : D(x, "LoadSF"), S(x, "ArrivalTime") is { Length: > 0 } ? D(x, "ArrivalTime") : 0)).ToList();
-                Do($"add direct integration history case {name}: {steps} steps of {N(size)}, {string.Join(", ", list.Select(l => $"{l.Item1} {l.Item2} {N(l.Item3)} from {N(l.Item4)}"))}",
-                    e => e.AddLinearHistoryCase(name, steps, size, list));
-            }
+            var baseCase = S(r, "BaseCase");
+            var scale = S(r, "Scale") is { Length: > 0 } sf ? D(r, "Scale") : 1;
+            if (scale != 1) { No($"hyperstatic case {name} with scale {N(scale)} (SAP2000's hyperstatic case has no scale factor)"); continue; }
+            if (baseCase.Length == 0 || !nowCases.TryGetValue(baseCase, out var b) || S(b, "Type") != "LinStatic") { No($"hyperstatic case {name} on {baseCase} (only a linear static base case was in SAP2000's save, P17a)"); continue; }
+            Do($"add hyperstatic case {name} on {baseCase}", e => e.AddHyperstaticCase(name, baseCase));
         }
+        // History, response spectrum and buckling cases, new or changed (SdbSave.CaseSettings.cs).
+        CaseRows(was, now, Handled, name => owned.Add(("Case", name)), Do, No);
         foreach (var name in wasCases.Keys.Where(n => !nowCases.ContainsKey(n))) { owned.Add(("Case", name)); owned.Add(("LCName", name)); Delete($"delete load case {name}", e => e.DeleteLoadCase(name)); }
         foreach (var name in deletedPatterns) Delete($"delete load pattern {name}", e => e.DeleteLoadPattern(name));
         // A new linear static case with its own loads (not the case a new pattern brings): SdbEdits.AddStaticCase.

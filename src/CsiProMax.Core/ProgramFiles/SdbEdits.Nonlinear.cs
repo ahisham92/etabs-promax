@@ -92,31 +92,14 @@ public sealed partial class SdbEdits
 
     /// <summary>Gives a linear combination a new list of load cases and factors, as RespCombo.SetCaseList does after the
     /// window's Convert (N02: ULT left holding ULT-NL at 1, its field 22 the case's type). Entries copy the
-    /// combination's first case entry; one naming a combination is refused (not seen).</summary>
-    public void SetCombinationCases(string combo, IReadOnlyList<(string Case, double Factor)> entries)
+    /// combination's first case entry.</summary>
+    public void SetCombinationCases(string combo, IReadOnlyList<(string Case, double Factor)> entries) => SetCombinationEntries(combo, [.. entries.Select(x => (x.Case, false, x.Factor))]);
+
+    /// <summary>The same for a combination of any type, whose entries may be combinations.</summary>
+    public void SetCombinationEntries(string combo, IReadOnlyList<(string Name, bool IsCombination, double Factor)> entries)
     {
         Unlocked();
         if (entries.Count == 0) throw Refused($"combination {combo} with nothing in it");
-        var c = List("Combinations").FirstOrDefault(x => x.Field("Name")?.Text == combo) ?? throw new InvalidDataException($"The model has no combination {combo}.");
-        if (c.Field("Type")!.Number != 0) throw Refused($"changing the cases of combination {combo}, which is not Linear Add");
-        var old = c.Field("Cases")?.Items ?? [];
-        var like = old.FirstOrDefault(e => Is(e, "CLARRAY", 1) && e.Items![0].Number == 0) ?? throw NoTemplate($"a case entry of combination {combo}");
-        if (c.Items![22].Kind is not (Kind.Int32 or Kind.Int16 or Kind.Byte)) throw Refused($"changing combination {combo}, a combination of a shape not seen");
-        var cases = List("LoadCases");
-        var list = new List<Value>();
-        foreach (var (name, factor) in entries)
-        {
-            var place = cases.FindIndex(x => x.Field("Name")?.Text == name);
-            if (place < 0) throw Refused($"combination {combo} naming {name}, which is not a load case of the model");
-            var e = Clone(like);
-            e.Field("Case")!.Number = place + 1;
-            SetDouble(e.Field("ScaleFactor")!, factor);
-            list.Add(e);
-        }
-        var cl = c.Field("Cases")!;
-        cl.Items = list;
-        Count(cl);
-        c.Field("NumCases")!.Number = list.Count;
-        c.Items[22].Number = list.Max(e => (long)BinaryPrimitives.ReadInt32LittleEndian(CaseBytes(cases[(int)e.Field("Case")!.Number - 1]).AsSpan(CaseType)));
+        ComboEntries(List("Combinations").FirstOrDefault(x => x.Field("Name")?.Text == combo) ?? throw new InvalidDataException($"The model has no combination {combo}."), entries);
     }
 }
