@@ -34015,30 +34015,32 @@ function sapTplIcon(t) {
     "Pipes and Plates": `<path ${gr} d="M8 18l22-8q8 0 8 8t-8 8L8 34q-4 0-4-8t4-8z"/><ellipse cx="30" cy="18" rx="4" ry="8" transform="rotate(-20 30 18)" fill="#dcdcdc" stroke="#f4f4f4" stroke-width=".6"/><path ${gr} d="M14 30v10q0 3 6 3t6-3V27"/><ellipse cx="20" cy="40" rx="6" ry="3" fill="#dcdcdc" stroke="#f4f4f4" stroke-width=".6"/>`}[t];
   return `<svg viewBox="0 0 48 48" width="44" height="44"><rect width="48" height="48" fill="#000"/>${body || ""}</svg>`;
 }
-function hmNewSap() {
+// add: Edit > Add to Model From Template opens the same New Model form (pictured 2026-12-22) with the three Initialize choices,
+// Blank and Grid Only greyed; the template goes into the model open now.
+function hmNewSap(add) {
   const sd = sapNewDefaults();
   // Laid out as pictured (File/New Model.jpg, re-taken 2026-12-14): New Model Initialization on the left with a greyed
   // list beside Initialize Model from Saved Settings, Project Information as its own frame on the right.
   const d = dialog("New Model", `<div style="display:grid;grid-template-columns:1fr 180px;gap:8px"><fieldset style="margin:0"><legend>New Model Initialization</legend>
       <div style="display:flex;justify-content:space-between;align-items:center"><label class="dis"><input type="radio" name="si" value="saved" disabled>Initialize Model from Saved Settings</label><select disabled style="width:150px"></select></div>
-      <label style="display:block"><input type="radio" name="si" value="file">Initialize Model from an Existing File</label>
-      <label style="display:block"><input type="radio" name="si" value="default" checked>Initialize Model from Default Settings</label>
+      <label style="display:block" class="${add ? "dis" : ""}"><input type="radio" name="si" value="file" ${add ? "disabled" : ""}>Initialize Model from an Existing File</label>
+      <label style="display:block" class="${add ? "dis" : ""}"><input type="radio" name="si" value="default" checked ${add ? "disabled" : ""}>Initialize Model from Default Settings</label>
       <div class="nmf nmin"><span>Default Units</span><select id="siU">${opts([["KN, m, C", "KN, m, C"], ["Kip, ft, F", "Kip, ft, F"], ["Kip, in, F", "Kip, in, F"], ["lb, ft, F", "lb, ft, F"], ["lb, in, F", "lb, in, F"], ["N, mm, C", "N, mm, C"], ["N, m, C", "N, m, C"], ["KN, mm, C", "KN, mm, C"], ["Kgf, mm, C", "Kgf, mm, C"], ["Kgf, m, C", "Kgf, m, C"], ["Tonf, mm, C", "Tonf, mm, C"], ["Tonf, m, C", "Tonf, m, C"]], sd.units || "KN, m, C")}</select><span></span>
       <span>Default Materials</span><select id="siM">${opts(nmLists.region, sd.region || "United States")}</select><span></span></div>
       <label style="display:block;margin-left:22px"><input type="checkbox" id="siSave" ${sd.save === false ? "" : "checked"}> Save Options as Default</label></fieldset>
     <fieldset style="margin:0"><legend>Project Information</legend><div style="text-align:center;margin-top:28px"><button type="button" id="siP">Modify/Show Information...</button></div></fieldset></div>
-    <fieldset><legend>Select Template</legend><div class="nmobj" style="display:grid;grid-template-columns:repeat(6,84px);justify-content:start;gap:8px 14px">${sapTemplates.map(t => `<button type="button" data-s="${esc(t)}">${sapTplIcon(t)}<span>${esc(t)}</span></button>`).join("")}</div></fieldset>`,
+    <fieldset><legend>Select Template</legend><div class="nmobj" style="display:grid;grid-template-columns:repeat(6,84px);justify-content:start;gap:8px 14px">${sapTemplates.map(t => `<button type="button" data-s="${esc(t)}" ${add && /^(Blank|Grid Only)$/.test(t) ? "disabled" : ""}>${sapTplIcon(t)}<span>${esc(t)}</span></button>`).join("")}</div></fieldset>`,
     [], {width: 760}); // no OK or Cancel: SAP2000 has only the title bar's close (pictured)
   q(d, "#siP").onclick = () => { const t = (P && P.manifest && P.manifest.model) || "Model";
     dialog("Project Information", `<div class="g2"><span>Model Name</span><input id="piN" value="${esc(t)}"></div>`, [["OK", p => { if (P && P.manifest) P.manifest.model = q(p, "#piN").value.trim() || t; }], ["Cancel"]], {width: 380}); };
   const units = () => { const [f, l, t] = q(d, "#siU").value.split(", "); return {force: f === "KN" ? "kN" : f === "Kgf" ? "kgf" : f, length: l, temp: t, l: {m: 1, mm: 0.001, ft: 0.3048, in: 0.0254}[l], L: l}; };
   d.querySelectorAll("[data-s]").forEach(b => b.onclick = () => {
     try { localStorage.setItem("cpm.sapNewModel", JSON.stringify(q(d, "#siSave").checked ? {units: q(d, "#siU").value, region: q(d, "#siM").value, save: true} : {...sd, save: false})); } catch (e) {}
-    const t = b.dataset.s, u = units();
+    const t = b.dataset.s, u = {...units(), ...(add ? {add} : {})};
     if (t === "Blank" || t === "Grid Only") return sapGrid(d, t, u);
     if (t === "Beam") return sapBeam(d, u);
     if (sapTpls[t]) return sapTplForm(d, t, u);
-    if (t === "Solid Models") return sapSolidModels(d);
+    if (t === "Solid Models") return sapSolidModels(d, u);
     formError(d, `The ${t} template comes with the next update: start from Grid Only and draw it.`);
   });
 }
@@ -34083,30 +34085,32 @@ const sapTpls = {
       [[0, 10, 0, 0], [4, 8, 0.3, 0.3], [8, 6, 0.3, 0.3], [12, 4, 0.3, 0.3], [16, 2, 0.3, 1], [18, 2, 0, 1], [20, 2, 0, 1], [22, 2, 0, 1]],
       [[0, 10, 0, 0], [5, 8, 0, 1], [10, 6, 0, 1], [15, 4, 0, 1], [20, 2, 0, 1]],
       [[0, 4, 0, 0], [5, 4, 0, 0.5], [10, 4, 0, 0.5], [15, 4, 0, 0.5], [20, 4, 0, 0.5]],
-      [[0, 4, 0.3, 0], [5, 4, 0.3, 0.5], [10, 4, 0.3, 0.5], [15, 4, 0.3, 0.5], [20, 4, 0.3, 0.5]]].map((def, n) => ["Transmission Tower " + (n + 1), {f: [], rows: ["Elevation", "Width", "a[H]", "b[W]"], def, s: [["chords", "Chords", "f"], ["braces", "Braces", "f"]]}]))}},
-  "2D Frames": {k: "sap_2d_frames", label: "2D Frames Type", grid: false, types: Object.fromEntries([["Portal", "Portal Frames"], ["Braced (Concentric)", "Braced (Concentric) Frames"], ["Braced (Eccentric)", "Braced (Eccentric) Frames"]].map(([t]) => [t, {
+      [[0, 4, 0.3, 0], [5, 4, 0.3, 0.5], [10, 4, 0.3, 0.5], [15, 4, 0.3, 0.5], [20, 4, 0.3, 0.5]]].map((def, n) => ["Transmission Tower " + (n + 1), {f: [], rows: ["Elevation", "Width", "a[H]", "b[W]"], def, s: [["chords", "Chords", "f"], ["braces", "Braces", "f"]]}])),
+    // Pictured 2026-12-22; its fifth row is cut off there (20. and a two-digit CD), so that row is UNVERIFIED.
+    "Guyed Tower": {f: [], rows: ["Elevation", "Width", "a[H]", "b[W]", "CD"], def: [[0, 4, 0, 0, 0], [5, 4, 0, 0.5, 0], [10, 4, 0, 0.5, 0], [15, 4, 0, 0.5, 0], [20, 4, 0, 0.5, 20]], s: [["chords", "Chords", "f"], ["braces", "Braces", "f"], ["cables", "Cables", "f"]]}}},
+  "2D Frames": {k: "sap_2d_frames", label: "2D Frame Type", grid: false, types: Object.fromEntries([["Portal", "Portal Frames"], ["Braced (Concentric)", "Braced (Concentric) Frames"], ["Braced (Eccentric)", "Braced (Eccentric) Frames"]].map(([t]) => [t, {
     f: [sapN("stories", "Number of Stories", 2), sapL("story_height", "Story Height", 3), sapN("bays", "Number of Bays", t === "Portal" ? 2 : 3), sapL("bay_width", "Bay Width", 6), ...(t === "Braced (Eccentric)" ? [sapL("gap_width", "Gap Width", 1)] : [])],
     s: [["beams", "Beams", "f"], ["columns", "Columns", "f"], ...(t === "Portal" ? [] : [["braces", "Braces", "f"]])]}]))},
-  "3D Frames": {k: "sap_3d_frames", label: "3D Frames Type", grid: false, types: Object.fromEntries(["Open Frame Building", "Perimeter Frame Building", "Beam-Slab Building", "Flat Plate Building"].map(t => [t, {
+  "3D Frames": {k: "sap_3d_frames", label: "3D Frame Type", grid: false, types: Object.fromEntries(["Open Frame Building", "Perimeter Frame Building", "Beam-Slab Building", "Flat Plate Building"].map(t => [t, {
     f: [sapN("stories", "Number of Stories", t === "Open Frame Building" ? 2 : 10), sapL("story_height", "Story Height", 3), sapN("bays_x", "Number of Bays, X", t === "Open Frame Building" ? 3 : 5), sapL("bay_width_x", "Bay Width, X", 6), sapN("bays_y", "Number of Bays, Y", t === "Open Frame Building" ? 2 : 3), sapL("bay_width_y", "Bay Width, Y", 6),
       ...(/Slab|Plate/.test(t) ? [sapN("divisions_x", "Number of Divisions, X", 4), sapN("divisions_y", "Number of Divisions, Y", 4)] : [])],
     s: [...(t === "Flat Plate Building" ? [] : [["beams", "Beams", "f"]]), ["columns", "Columns", "f"], ...(/Slab|Plate/.test(t) ? [["areas", "Areas", "a"]] : [])]}]))},
   "Wall": {k: "sap_wall", label: "", grid: false, title: "Shear Wall", types: {"Shear Wall": {f: [sapN("divisions_x", "Number of Divisions, X", 6), sapL("width_x", "Division Width, X", 1), sapN("divisions_z", "Number of Divisions, Z", 6), sapL("width_z", "Division Width, Z", 1)], s: [["areas", "Areas", "w"]]}}},
   "Flat Slab": {k: "sap_flat_slab", label: "", grid: false, title: "Slab", types: {"Slab": {f: [sapN("divisions_x", "Number of Divisions, X", 3), sapL("width_x", "Division Width, X", 8), sapN("divisions_y", "Number of Divisions, Y", 3), sapL("width_y", "Division Width, Y", 8), sapL("middle_strip_x", "Middle Strip Width, X", 4), sapL("middle_strip_y", "Middle Strip Width, Y", 4)], s: [["areas", "Areas", "a"]]}}},
   "Shells": {k: "sap_shells", label: "Shell Type", grid: true, types: {
-    "Cylinder": {grid: false, f: [sapL("height", "Cylinder Height", 4), sapN("divisions_z", "Num. of Divisions, Z", 4), sapL("radius", "Radius", 2), sapN("divisions_angular", "Num. of Divisions, Angular", 16)], s: [["areas", "Areas", "a"]]},
+    "Cylinder": {f: [sapL("height", "Cylinder Height", 4), sapN("divisions_z", "Num. of Divisions, Z", 4), sapL("radius", "Radius", 2), sapN("divisions_angular", "Num. of Divisions, Angular", 16)], s: [["areas", "Areas", "a"]]},
     "Barrel Shell": {f: [sapL("length", "Length, L", 8), sapN("divisions_axial", "Num. of Divisions, Axial", 8), sapA("roll_down_angle", "Roll Down Angle, T", 90), sapN("divisions_angular", "Num. of Divisions, Angular", 8), sapL("radius", "Radius, R", 1)], s: [["areas", "Areas", "a"]]},
     "Multi-Bay Cylindrical Shell": {f: [sapL("length", "Length, L", 8), sapN("divisions_axial", "Num. of Divisions, Axial", 8), sapA("roll_down_angle", "Roll Down Angle, T", 90), sapN("divisions_angular", "Num. of Divisions, Angular", 8), sapL("radius", "Radius, R", 1), sapN("bays_y", "Number of Bays, Y", 3)], s: [["areas", "Areas", "a"]]},
     "Hyperbolic Paraboloid": {f: [sapL("span_x", "Span Length, Lx", 20), sapN("divisions_x", "Number of Divisions, X", 8), sapL("span_y", "Span Length, Ly", 20), sapN("divisions_y", "Number of Divisions, Y", 8), sapL("h1", "Height, H1", 10), sapL("h2", "Height, H2", 15)], s: [["areas", "Areas", "a"], ["columns", "Columns", "f"]]},
-    "Partial Sphere": {f: [sapA("ty1", "Start Angle, Ty1", 30), sapA("ty2", "End Angle, Ty2", 135), sapA("tz1", "Start Angle, Tz1", 0), sapA("tz2", "End Angle, Tz2", 270), sapL("radius", "Radius, R", 20), sapN("divisions_angular", "Num of Divisions, Angular", 30), sapN("divisions_z", "Num of Divisions, Z", 10)], s: [["areas", "Areas", "a"]]},
-    "Spherical Dome": {f: [sapL("radius", "Radius, R", 10), sapN("divisions_angular", "Num of Divisions, Angular", 16), sapA("roll_down_angle", "Roll Down Angle, T", 90), sapN("divisions_z", "Num of Divisions, Z", 8)], s: [["areas", "Areas", "a"]]},
-    "Parabolic Dome": {f: [sapL("start_x", "Start X", 5), sapL("end_x", "End X", 20), sapA("tz1", "Start Angle, Tz1", 0), sapA("tz2", "End Angle, Tz2", 360), ["c", "Constant, C (C.z = X²)", "L", 30], sapN("divisions_angular", "Num of Divisions, Angular", 15), sapN("divisions_z", "Num of Divisions, Z", 10)], s: [["areas", "Areas", "a"]]}}},
+    "Partial Sphere": {f: [sapA("ty1", "Start Angle, Ty1", 30), sapA("ty2", "End Angle, Ty2", 135), sapA("tz1", "Start Angle, Tz1", 0), sapA("tz2", "End Angle, Tz2", 270), sapL("radius", "Radius, R", 20), sapN("divisions_angular", "Num. of Divisions, Angular", 30), sapN("divisions_z", "Num. of Divisions, Z", 10)], s: [["areas", "Areas", "a"]]},
+    "Spherical Dome": {f: [sapL("radius", "Radius, R", 10), sapN("divisions_angular", "Num. of Divisions, Angular", 16), sapA("roll_down_angle", "Roll Down Angle, T", 90), sapN("divisions_z", "Num. of Divisions, Z", 8)], s: [["areas", "Areas", "a"]]},
+    "Parabolic Dome": {f: [sapL("start_x", "Start X", 5), sapL("end_x", "End X", 20), sapA("tz1", "Start Angle, Tz1", 0), sapA("tz2", "End Angle, Tz2", 360), ["c", "Constant, C [C.z=x^2]", "L", 30], sapN("divisions_angular", "Num. of Divisions, Angular", 15), sapN("divisions_z", "Num. of Divisions, Z", 10)], s: [["areas", "Areas", "a"]]}}},
   "Staircases": {k: "sap_staircases", label: "Staircase Type", grid: true, types: {
     ...Object.fromEntries(["Staircase 1", "Staircase 2"].map(t => [t, {f: [sapN("stories", "Number of Stories", 4), sapL("story_height", "Story Height, +/-", 3), sapL("left_width", "Left Level Width, -X", 3), sapL("stair_length", "Stair Projected Length", 6), sapL("right_width", "Right Level Width, +X", 3),
       sapL("opening", "Opening Btw. Stairs", 1), sapL("width_1", t === "Staircase 1" ? "Width 1, -Y" : "Stair Width 1, -Y", 2), sapL("width_2", "Stair Width 2, +Y", 2), sapL("max_mesh", "Max Mesh Spacing", 0.5)], s: [["areas", "Areas", "a"]]}])),
     "Spiral Staircase": {f: [sapA("t1", "Start Angle, T1", 45), sapA("t2", "End Angle, T2", 765), sapN("divisions_angular", "Num. of Divisions, Angular", 72), sapN("divisions_radial", "Num. of Divisions, Radial", 4), sapL("inner_radius", "Inner Radius, Ri", 3), sapL("outer_radius", "Outer Radius, Ro", 6), sapL("total_height", "Total Height, +/-", 12)], s: [["areas", "Areas", "a"]]}}},
   "Storage Structures": {k: "sap_storage", label: "Storage Structure Type", grid: true, types: Object.fromEntries([["Water Tower Type 1", [[0, 3], [15, 3], [16, 10], [21, 10], [23, 2]]], ["Water Tower Type 2", [[0, 6], [5, 3], [15, 3], [18, 15], [19, 15], [23, 2]]], ["Circular Silo", [[0, 3], [8, 10], [27, 10], [30, 8]]]].map(([t, def]) => [t, {
-    f: [sapN("divisions_angular", "Num of Divisions, Angular", 16), sapL("max_spacing_z", "Max Spacing, Surface Z", 1)], rows: ["Elevation", "Diameter"], def, s: [["areas", "Areas", "w"]]}]))},
+    f: [sapN("divisions_angular", "Num. of Divisions, Angular", 16), sapL("max_spacing_z", "Max Spacing, Surface Z", 1)], rows: ["Elevation", "Diameter"], def, s: [["areas", "Areas", "w"]]}]))},
   "Underground Concrete": {k: "sap_underground", label: "Underground Concrete Structures", grid: true, title: "Underground Concrete Structures", types: {
     "Top Slab": {f: [...ugPlan, ugT.top, ...ugSoil], s: [], trucks: true, holes: true},
     "Bottom Slab": {f: [...ugPlan, ugT.bottom, ugT.k, ...ugSoil], s: [], holes: true},
@@ -34115,76 +34119,316 @@ const sapTpls = {
     "Bottom Section": {f: [...ugPlan, ...ugBox, ugT.bottom, ugT.wall, ugT.k, ...ugSoil], s: [], holes: true},
     "3-Sided Bridge": {f: [["opening_axis_y", "Opening Axis", "xy", 0], ...ugPlan, ...ugBox, ugT.top, ugT.wall, sapL("haunch", "Haunch Size", 0), ...ugSoil], s: [], trucks: true}}},
 };
-function sapTplForm(parent, name, u) {
-  const tpl = sapTpls[name], types = Object.keys(tpl.types);
-  const frames = ["Default", "SteelBm", "SteelCol", "ConcBm", "ConcCol", "ConcBm1", "ConcCol1"], shells = ["Default", "Slab1", "Wall1", "Drop1", "Plank1"];
-  const shown = (v, kind) => kind === "L" || sapPer[kind] ? +(v / sapScale(u, kind)).toFixed(4) : v;
-  const body = () => {
-    const t = q(f, "#stT") ? q(f, "#stT").value : types[0], ty = tpl.types[t], grid = "grid" in ty ? ty.grid : tpl.grid;
-    const tr = (r, i) => `<tr>${r.map((v, c) => `<td>${c === 6 ? `<select data-tk="${c}"><option value="0"${v ? "" : " selected"}>No</option><option value="1"${v ? " selected" : ""}>Yes</option></select>` : `<input data-tk="${c}" type="number" step="any" value="${c < 4 ? shown(v, "L") : c === 4 ? +(v / sapScale(u, "f")).toFixed(4) : v}">`}</td>`).join("")}</tr>`;
-    const pick = (c, v, a, b) => `<select data-hk="${c}"><option value="0"${v ? "" : " selected"}>${a}</option><option value="1"${v ? " selected" : ""}>${b}</option></select>`;
-    const hr = r => `<tr>${r.map((v, c) => `<td>${c === 0 ? pick(c, v, "Rectangular", "Circular") : c === 5 ? pick(c, v, "No", "Yes") : `<input data-hk="${c}" type="number" step="any" value="${shown(v, "L")}">`}</td>`).join("")}</tr>`;
-    q(f, "#stP").innerHTML = `<div class="nmf">${ty.f.map(([k, l, kind, v]) => `<span>${esc(l)}</span>${kind === "xy" ? `<select data-sk="${k}" data-kind="xy"><option value="0"${v ? "" : " selected"}>X</option><option value="1"${v ? " selected" : ""}>Y</option></select>` : kind === "b" ? `<input data-sk="${k}" data-kind="b" type="checkbox"${v ? " checked" : ""}>` : `<input data-sk="${k}" data-kind="${kind}" type="number" step="${kind === "n" ? 1 : "any"}" value="${shown(v, kind)}">`}<span>${sapUnit(u, kind)}</span>`).join("")}</div>
-      ${ty.rows ? `<table class="grid" id="stR"><tr>${ty.rows.map((h, c) => `<th>${h}${c < 2 ? ` (${u.L})` : ""}</th>`).join("")}</tr>${ty.def.map(r => `<tr>${r.map((v, c) => `<td><input type="number" step="any" value="${c < 2 ? shown(v, "L") : v}"></td>`).join("")}</tr>`).join("")}</table>
-        <div class="nmrow"><button type="button" id="stAdd">Add Row</button><button type="button" id="stDel">Delete Last Row</button></div>` : ""}
-      ${ty.trucks ? `<fieldset><legend>Truck Load</legend><table class="grid" id="stK"><tr>${["X Center", "Y Center", "X Size", "Y Size"].map(h => `<th>${h} (${u.L})</th>`).join("")}<th>Total Load (${u.force})</th><th>Load</th><th>Active</th></tr>${ugTrucks.map(tr).join("")}</table>
-        <div class="nmrow"><button type="button" id="stKAdd">Add Truck</button><button type="button" id="stKDel">Delete Last Truck</button></div></fieldset>` : ""}
-      ${ty.holes ? `<fieldset><legend>Hole Data</legend><table class="grid" id="stH"><tr><th>Type</th>${["X Center", "Y Center", "X Size", "Y Size"].map(h => `<th>${h} (${u.L})</th>`).join("")}<th>Active</th></tr>${ugHoles.map(hr).join("")}</table>
-        <div class="nmrow"><button type="button" id="stHAdd">Add Hole</button><button type="button" id="stHDel">Delete Last Hole</button></div></fieldset>` : ""}`;
-    if (q(f, "#stHAdd")) { q(f, "#stHAdd").onclick = () => q(f, "#stH").insertAdjacentHTML("beforeend", hr(ugHoles[0])); q(f, "#stHDel").onclick = () => { const r = f.querySelectorAll("#stH tr"); if (r.length > 1) r[r.length - 1].remove(); }; }
-    if (q(f, "#stKAdd")) { q(f, "#stKAdd").onclick = () => q(f, "#stK").insertAdjacentHTML("beforeend", tr(ugTrucks[0])); q(f, "#stKDel").onclick = () => { const r = f.querySelectorAll("#stK tr"); if (r.length > 1) r[r.length - 1].remove(); }; }
-    q(f, "#stS").innerHTML = `<div class="nmf">${ty.s.map(([k, l, kind]) => `<span>${esc(l)}</span><select data-ss="${k}">${opts(kind === "f" ? frames : shells, "Default")}</select><span></span>`).join("")}</div>`;
-    q(f, "#stS").closest("fieldset").hidden = !ty.s.length;
-    q(f, "#stG").hidden = !grid;
-    if (q(f, "#stAdd")) { q(f, "#stAdd").onclick = () => q(f, "#stR").insertAdjacentHTML("beforeend", `<tr>${ty.rows.map(() => `<td><input type="number" step="any"></td>`).join("")}</tr>`); q(f, "#stDel").onclick = () => { const r = f.querySelectorAll("#stR tr"); if (r.length > 3) r[r.length - 1].remove(); }; }
-  };
-  if (name === "2D Trusses") return sapTruss2dForm(parent, tpl, u, shown, frames);
-  const f = dialog(tpl.title || name, `${types.length > 1 ? `<fieldset><legend>${esc(tpl.label)}</legend><select id="stT">${opts(types, types[0])}</select></fieldset>` : ""}
-    <div class="nmcols"><fieldset><legend>Parameters</legend><div id="stP"></div></fieldset><fieldset><legend>Section Properties</legend><div id="stS"></div></fieldset></div>
-    <fieldset><legend>Options</legend><label><input type="checkbox" id="stRs" checked>Restraints</label> <label id="stG"><input type="checkbox" id="stGl" checked>Gridlines</label></fieldset>`,
-    [["OK", f => { sapTplOk(parent, f, tpl, u); return false; }, true], ["Cancel"]], {width: 620});
-  if (q(f, "#stT")) q(f, "#stT").onchange = body;
-  body();
+// ---- SAP2000 26.3's template forms, laid out as its own (pictured on Ahmed's PC: pc-captures/templates of 2026-12-04 for
+// 2D and 3D Frames, Shear Wall, Slab, Shells, Staircases and Storage Structures; forms-1222 C2 and C8 of 2026-12-22 for the
+// trusses, the towers, their Parametric Definition and Locate Origin). One layout for all: the type list and the template's
+// picture on the left with Parametric Definition under it; "<type> Dimensions" on the right, its boxes two to a row without
+// units, then Use Custom Grid Spacing and Locate with Edit Grid..., or Locate Origin... (with Add Row and Delete Row on
+// Storage Structures); Section Properties, each list with its "+"; Restraints, and Gridlines where the origin is located.
+// Lengths show SAP2000's trailing dot ("3."), counts and angles do not. ----
+const sapTplWords = {"Braced (Concentric)": ["Braced [Concentric]", "Braced Frame [Concentric]"], "Braced (Eccentric)": ["Braced [Eccentric]", "Braced Frame [Eccentric]"], "Portal": ["Portal", "Portal Frame"],
+  "Staircase 1": ["Staircase Type 1"], "Staircase 2": ["Staircase Type 2"], "Multi-Bay Cylindrical Shell": ["Multi-bay Cylindrical Shell"],
+  ...Object.fromEntries([1, 2, 3, 4].map(n => ["Transmission Tower " + n, ["Transmission Tower " + n, "Transmission Tower Type " + n]]))};
+const sapTplWord = t => (sapTplWords[t] || [t])[0], sapTplDim = t => { const w = sapTplWords[t] || [t]; return (w[1] || w[0]) + " Dimensions"; };
+// Parametric Definition: "<type>Parameters" (SAP2000 leaves no space there), the drawing and OK.
+function sapTplParametric(f, t) {
+  const svg = sapTplDrawing(t);
+  if (!svg) return formError(f, `Parametric Definition: SAP2000's drawing for ${sapTplWord(t)} is not pictured yet, so the Engine has none.`);
+  dialog(sapTplWord(t) + "Parameters", `<fieldset><div style="border:1px solid #555;background:#fff;line-height:0">${svg}</div></fieldset>`, [["OK"]], {width: 420});
 }
-// SAP2000 26.3's 2D Trusses (pictured New Model - 2D Trusses, and its type list): 2D Truss Type with the truss picture
-// under it on the left; "<type> Dimensions" (the boxes two to a row, no unit labels, Use Custom Grid Spacing and Locate
-// with Edit Grid... greyed) and Section Properties (Chords, Braces, each with "+") on the right; Restraints, OK, Cancel.
-// Lengths show a whole number with SAP2000's trailing dot ("3."), counts as plain whole numbers ("3"), as pictured.
-function sapTruss2dForm(parent, tpl, u, shown, frames) {
-  const types = Object.keys(tpl.types);
-  const pic = t => { // the truss in white on black, as SAP2000 draws it
-    const c = q(f, "#stPic"), x = c.getContext("2d"); x.fillStyle = "#000"; x.fillRect(0, 0, c.width, c.height);
-    x.strokeStyle = "#888"; x.strokeRect(38, 8, 68, 64); x.strokeStyle = "#fff"; x.lineWidth = 1.2;
-    const L = (a, b, c2, d2) => { x.beginPath(); x.moveTo(a, b); x.lineTo(c2, d2); x.stroke(); };
-    const y0 = 58, y1 = 30, xs = [48, 64, 80, 96];
-    if (t === "Pratt Truss") { const ys = [y0 - 8, y1, y1 - 6, y1, y0 - 8]; [44, 56, 72, 88, 100].forEach((p, i, a) => { L(p, y0, p, ys[i]); if (i) { L(a[i - 1], y0, p, y0); L(a[i - 1], ys[i - 1], p, ys[i]); L(i < 3 ? a[i - 1] : p, i < 3 ? ys[i - 1] : ys[i], i < 3 ? p : a[i - 1], y0); } }); return; }
-    const top = t === "Vertical Truss" ? xs : [56, 72, 88];
-    L(xs[0], y0, xs[3], y0); L(top[0], y1, top[top.length - 1], y1);
-    if (t === "Vertical Truss") { xs.forEach(p => L(p, y0, p, y1)); [0, 1, 2].forEach(i => L(xs[i], y0, xs[i + 1], y1)); }
-    else { [0, 1, 2].forEach(i => { L(xs[i], y0, top[i], y1); L(top[i], y1, xs[i + 1], y0); }); }
-    x.fillStyle = "#fff"; [xs[0], xs[3]].forEach(p => { x.beginPath(); x.arc(p, y0 + 2, 1.6, 0, 7); x.fill(); });
+function sapTplDrawing(t) {
+  const L = (d, c, w) => `<path d="${d}" fill="none" stroke="${c || "#22f"}" stroke-width="${w || 1}"/>`, T = (x, y, s, more) => `<text x="${x}" y="${y}" font-size="10" ${more || ""}>${s}</text>`, G = d => `<path d="${d}" fill="#ddd" stroke="#22f"/>`;
+  const dim = (x1, y1, x2, y2, s, dx, dy) => `<path d="M${x1} ${y1}L${x2} ${y2}" stroke="#000" marker-start="url(#tpA)" marker-end="url(#tpA)"/>` + T((x1 + x2) / 2 + (dx || 0), (y1 + y2) / 2 + (dy || -3), s, 'text-anchor="middle"');
+  const foot = l => l.map(([x, s]) => T(x, 206, s, 'font-weight="bold" text-decoration="underline" text-anchor="middle"')).join("");
+  const wrap = b => `<svg viewBox="0 0 360 236" width="100%"><defs><marker id="tpA" viewBox="0 0 6 6" refX="5" refY="3" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L6 3L0 6z"/></marker></defs>${b}</svg>`;
+  const axes = (x, y, a, b) => `<path d="M${x} ${y}H${x + 52}M${x} ${y}V${y - 52}" stroke="#d00"/><circle cx="${x}" cy="${y}" r="3" fill="none" stroke="#22f"/>` + T(x + 54, y + 9, a || "x", 'font-weight="bold"') + T(x - 4, y - 56, b || "y", 'font-weight="bold"');
+  const m = /^Transmission Tower (\d)$/.exec(t), guyed = t === "Guyed Tower";
+  if (m || guyed) {
+    const n = guyed ? 4 : +m[1], tri = n === 4, c = guyed ? 95 : 85, taper = n < 3, lev = guyed ? [165, 118, 72, 28] : n === 1 ? [170, 138, 106, 74, 53, 33] : n === 2 ? [168, 130, 78, 29] : [172, 114, 66, 20];
+    const w = lev.map((y, i) => guyed ? 20 : taper ? (n === 1 ? [45, 36, 28, 21, 21, 21][i] : 53 - 25 * i / 3) : 32);
+    let e = lev.map((y, i) => (i ? L(`M${c - w[i]} ${y}H${c + w[i]}`) : "") + (i ? L(`M${c - w[i - 1]} ${lev[i - 1]}L${c - w[i]} ${y}M${c + w[i - 1]} ${lev[i - 1]}L${c + w[i]} ${y}`) : "")).join("");
+    for (let i = 1; i < lev.length; i++) {
+      const y0 = lev[i - 1], y1 = lev[i], a = w[i - 1], b = w[i];
+      e += n === 2 || (n === 1 && i > 3) ? L(`M${c - a} ${y0}L${c + b} ${y1}M${c + a} ${y0}L${c - b} ${y1}`) : n === 1 ? L(`M${c - a + 3} ${y0 - 10}L${c - b + 14} ${y1}M${c + a - 3} ${y0 - 10}L${c + b - 14} ${y1}`) : L(`M${c - a} ${y0}L${c} ${y1}L${c + a} ${y0}`);
+    }
+    const base = lev[0], up = lev[lev.length - 1];
+    if (guyed) e += L(`M13 ${base}L${c - 20} ${up}`) + dim(13, base + 10, c - 20, base + 10, "CDₙ", 0, 12);
+    e += dim(c - w[0], base + 10, c + w[0], base + 10, "W₁", 0, guyed ? 12 : -2) + dim(c - w[w.length - 1], up - 8, c + w[w.length - 1], up - 8, "Wₙ") + dim(guyed ? 60 : 16, base, guyed ? 60 : 16, up, "Zₙ", 7, 0) + dim(guyed ? 68 : 30, base, guyed ? 68 : 30, lev[1], "Zᵢ", 6, 4) + T(c - 4, lev[1] + 11, "Wᵢ");
+    const px = 192, py = 126;
+    const plan = tri ? L(`M${px} ${py - 40}L${px - 36} ${py + 18}H${px + 36}zM${px - 18} ${py - 11}H${px + 18}L${px} ${py + 18}z`) + dim(px - 36, py + 28, px + 36, py + 28, "Wᵢ", 0, 13) + dim(px - 48, py + 8, px - 14, py - 48, "Wᵢ", -9, -3)
+      : L(`M${px - 32} ${py - 38}h64v76h-64z`) + (n === 3 ? L(`M${px} ${py - 38}L${px + 32} ${py}L${px} ${py + 38}L${px - 32} ${py}z`) : L(`M${px - 18} ${py - 24}h36v48h-36zM${px} ${py - 24}L${px + 18} ${py}L${px} ${py + 24}L${px - 18} ${py}zM${px - 32} ${py - 38}L${px - 18} ${py - 24}M${px + 32} ${py - 38}L${px + 18} ${py - 24}M${px - 32} ${py + 38}L${px - 18} ${py + 24}M${px + 32} ${py + 38}L${px + 18} ${py + 24}`)) + dim(px - 32, py + 48, px + 32, py + 48, "Wᵢ", 0, 13) + dim(px - 40, py - 38, px - 40, py + 38, "Wᵢ", -10, 3);
+    const bx = 262, brace = L(`M${bx} 164V95H${bx + 64}V164M${bx} 150L${bx + 24} 95M${bx + 64} 150L${bx + 40} 95`) + dim(bx, 72, bx + 64, 72, "Wᵢ₊₁") + dim(bx, 86, bx + 24, 86, "bW") + dim(bx + 40, 86, bx + 64, 86, "bW") + dim(bx + 76, 95, bx + 76, 164, "H", 8, 3) + dim(bx + 58, 150, bx + 58, 164, "aH", -10, 3);
+    return wrap(`${T(148, 20, "<tspan font-weight=\"bold\">Zᵢ</tspan> : Elevation at level i")}${T(148, 39, "<tspan font-weight=\"bold\">Wᵢ</tspan>: Width at level i")}${guyed ? T(148, 57, "<tspan font-weight=\"bold\">CDᵢ</tspan>: Cable Distance at level i") : ""}${e}${axes(px, py)}${plan}${brace}${foot([[85, "Elevation"], [192, "Plan"], [294, "Typical Brace"]])}`);
+  }
+  const says = l => l.map(([k, s], i) => T(150, 14 + i * 13, `<tspan font-weight="bold">${k}:</tspan> ${s}`)).join("");
+  if (t === "Prism 1") return wrap(says([["LBX", "Bottom Length, X"], ["LTX", "Top Length, X"], ["m", "Number of Divisions, X"], ["n", "Number of Divisions, Y"], ["p", "Number of Divisions, Z"]])
+    + G("M32 180L63 58H92L152 180z") + L("M40 150H137M48 119H122M56 88H107M56 180L70 58M80 180L78 58M104 180L84 58M128 180L88 58", "#777", .7) + dim(63, 52, 92, 52, "LTX") + dim(32, 190, 152, 190, "LBX", 0, 11) + dim(22, 58, 22, 180, "H", -7, 3) + dim(160, 150, 160, 180, "p div", 12, 3) + T(36, 200, "m div")
+    + G("M218 100H290V178H218z") + L("M232 124H258V154H232zM218 100L232 124M290 100L258 124M290 178L258 154M218 178L232 154", "#22f") + L("M242 100V178M250 100V178M218 134H290M218 144H290", "#777", .7) + dim(218, 190, 290, 190, "LBX", 0, 11) + dim(218, 94, 232, 94, "dX") + dim(300, 124, 300, 154, "LTY", -1, -18) + dim(312, 100, 312, 178, "LBY", 12, 3) + dim(300, 154, 300, 178, "dY", 10, 3) + T(196, 150, "n div")
+    + T(30, 172, "z", 'fill="#d00"') + T(168, 190, "x", 'fill="#d00"') + T(212, 92, "y", 'fill="#d00"') + foot([[92, "Section"], [254, "Plan"]]));
+  if (t === "Thick Arch" || t === "Variable Arch") {
+    const v = t === "Variable Arch", cx = 250, cy = 172;
+    const P = (r, a) => `${(cx + r * Math.cos(a * Math.PI / 180)).toFixed(1)} ${(cy - r * Math.sin(a * Math.PI / 180)).toFixed(1)}`;
+    const band = (r1, r2) => G(`M${P(r2, 45)}A${r2} ${r2} 0 0 0 ${P(r2, 135)}L${P(r1, 135)}A${r1} ${r1} 0 0 1 ${P(r1, 45)}z`), rays = [54, 63, 72, 81, 90, 99, 108, 117, 126].map(a => `M${P(55, a)}L${P(90, a)}`).join("");
+    const sec = v ? G("M48 70H78V84H48z") + G("M48 84H78L136 180H48z") + L("M58 70V84M68 70V84M48 116H97M48 148H117M62 84L78 180M70 84L108 180", "#777", .7) + dim(48, 62, 78, 62, "W2") + dim(48, 190, 136, 190, "W1", 0, 11) + dim(38, 84, 38, 180, "H1", -8, 3) + dim(38, 70, 38, 84, "H2", -8, 3) + T(48, 201, "n div")
+      : G("M42 78H86V180H42z") + L("M53 78V180M64 78V180M75 78V180M42 95H86M42 112H86M42 129H86M42 146H86M42 163H86", "#777", .7) + dim(42, 190, 86, 190, "W", 0, 11) + dim(32, 78, 32, 180, "H", -7, 3) + T(50, 70, "n div");
+    return wrap(says([["T1", "Start Angle, Z"], ["T2", "End Angle, Z"], ["m", "Number of Divisions, Angular"], ["n", "Number of Divisions, Radial"], ["p", "Number of Divisions, Z"]]) + sec + dim(v ? 146 : 96, 150, v ? 146 : 96, 180, "p div", 14, 3) + T(38, 60, "z", 'fill="#d00"') + T(v ? 160 : 118, 184, "r", 'fill="#d00"')
+      + band(55, 90) + (v ? band(55, 72) : "") + L(rays, "#777", .7) + L(`M${cx} ${cy}L${P(55, 45)}M${cx} ${cy}L${P(55, 135)}`, "#333", .7) + dim(cx, cy, ...P(90, 65).split(" ").map(Number), "R", 9, 12) + axes(cx, cy) + T(cx + 26, cy - 9, "T1") + T(cx - 18, cy - 20, "T2") + T(cx - 40, 78, "m div") + T(cx - 78, 134, v ? "W1" : "W") + (v ? T(cx + 70, 128, "W2") : "") + foot([[v ? 92 : 64, "Section"], [250, "Plan"]]));
+  }
+  return "";
+}
+// Coord System Location And Orientation (pictured 2026-12-22: forms-1222 C8-locate-origin-2D/3D): the system's name greyed,
+// 2D or 3D (2D greys Global Z and the turns about Y and X), the origin and its rotations in degrees. at is
+// [X, Y, Z, about Z, about Y, about X] in m and degrees.
+function sapLocateOrigin(name, at, u, then) {
+  const L = u.l && typeof u.l === "number" ? u.l : 1, d3 = [at[2], at[4], at[5]].some(v => v);
+  const row = (l, i) => `<span>${l}</span><input data-lo="${i}" type="text" inputmode="decimal" value="${sapPt(+(at[i] / (i < 3 ? L : 1)).toFixed(6))}" style="width:90px">`, grid = r => `<div style="display:grid;grid-template-columns:1fr 90px;gap:8px;align-items:center">${r}</div>`;
+  const d = dialog("Coord System Location And Orientation", `<fieldset><legend>Coordinate System Name</legend><input class="grey" readonly value="${esc(name)}" style="width:100%"></fieldset>
+    <fieldset><legend>Option</legend><label style="margin-right:80px"><input type="radio" name="loO" value="2" ${d3 ? "" : "checked"}> 2D</label><label><input type="radio" name="loO" value="3" ${d3 ? "checked" : ""}> 3D</label></fieldset>
+    <fieldset><legend>Origin Location</legend>${grid(row("Global&nbsp; X", 0) + row("Global&nbsp; Y", 1) + row("Global&nbsp; Z", 2))}</fieldset>
+    <fieldset><legend>Origin Orientation - Rotations in Degrees</legend>${grid(row("about&nbsp; Global&nbsp; Z", 3) + row("about&nbsp; Global&nbsp; Y", 4) + row("about&nbsp; Global&nbsp; X", 5))}</fieldset>`,
+    [["OK", d => {
+      const three = q(d, "[name=loO]:checked").value === "3", v = [0, 1, 2, 3, 4, 5].map(i => !three && [2, 4, 5].includes(i) ? 0 : parseFloat(q(d, `[data-lo="${i}"]`).value));
+      if (!v.every(isFinite)) return formError(d, "Give a number in each box."), false;
+      if (v.slice(3).filter(x => x).length > 1) return formError(d, "Give one rotation at a time: the order in which SAP2000 turns about two axes together has not been checked yet."), false;
+      then(v.map((x, i) => i < 3 ? x * L : x));
+    }], ["Cancel"]], {width: 290});
+  const sync = () => { const three = q(d, "[name=loO]:checked").value === "3"; [2, 4, 5].forEach(i => { const b = q(d, `[data-lo="${i}"]`); b.disabled = !three; if (!three) b.value = ""; else if (!b.value) b.value = "0."; }); };
+  d.querySelectorAll("[name=loO]").forEach(r => r.onchange = sync); sync();
+  return d;
+}
+// What the form's lists of sections hold: Default and the new model's own (New Model), or the sections of the model open now
+// (Edit > Add to Model From Template, pictured 2026-12-22 with FSEC1 and no Default). A "+" opens the section list there.
+function sapTplSections(u, kind) {
+  if (u.add) return opts(kind === "f" ? u.add.frames : u.add.areas, (kind === "f" ? u.add.frames : u.add.areas)[0] || "");
+  return opts(kind === "f" ? ["Default", "SteelBm", "SteelCol", "ConcBm", "ConcCol", "ConcBm1", "ConcCol1"] : ["Default", "Slab1", "Wall1", "Drop1", "Plank1"], "Default");
+}
+const sapTplShown = (u, v, kind) => kind === "L" || sapPer[kind] || kind === "f" ? +(v / sapScale(u, kind)).toFixed(4) : v;
+function sapTplForm(parent, name, u) {
+  const tpl = sapTpls[name], types = Object.keys(tpl.types), one = types.length === 1;
+  if (name === "Underground Concrete") return sapUgForm(parent, tpl, u);
+  if (name === "Pipes and Plates") return sapPipesForm(parent, tpl, u);
+  let origin = [0, 0, 0, 0, 0, 0];
+  const icon = t => {
+    const m = /^Transmission Tower|^Guyed/.test(t), twod = name === "2D Trusses";
+    if (!m && !twod) return sapTplIcon(name).replace(/width="44" height="44"/, 'width="62" height="62"');
+    if (m) return `<svg viewBox="0 0 48 48" width="62" height="62"><path d="${/[12]$/.test(t) ? "M14 44L21 6H27L34 44M16 34H32M18 24H30M20 15H28M14 44L32 34M34 44L16 34M16 34L30 24M32 34L18 24M18 24L28 15M30 24L20 15" : "M19 44V6H29V44M19 34H29M19 24H29M19 15H29M19 44L24 34L29 44M19 34L24 24L29 34M19 24L24 15L29 24" + (/^G/.test(t) ? "M4 40L19 6M44 40L29 6" : "")}" fill="none" stroke="#fff" stroke-width=".8"/></svg>`;
+    const top = t === "Vertical Truss" ? [8, 18.7, 29.3, 40] : [13.3, 24, 34.7], xs = [8, 18.7, 29.3, 40];
+    const lines = t === "Pratt Truss" ? "M6 36H42M6 36V28L18 14L42 24V36M12 36V21M18 36V14M26 36V17M34 36V21M6 36L12 21L18 36M42 36L34 21L26 36" : `M8 34H40M${top[0]} 14H${top[top.length - 1]}` + (t === "Vertical Truss" ? xs.map(x => `M${x} 34V14`).join("") + [0, 1, 2].map(i => `M${xs[i]} 34L${xs[i + 1]} 14M${xs[i + 1]} 34L${xs[i]} 14`).join("") : [0, 1, 2].map(i => `M${xs[i]} 34L${top[i]} 14L${xs[i + 1]} 34`).join(""));
+    return `<svg viewBox="0 0 48 48" width="62" height="62"><path d="${lines}" fill="none" stroke="#fff"/><path d="M8 35l-2 3h4zM40 35l-2 3h4z" fill="#fff"/></svg>`;
   };
+  const typeOf = () => one ? types[0] : q(f, "#stT").value;
+  const rowHtml = (r, i) => `<tr><th style="text-align:right;width:20px">${i + 1}</th>${r.map((v, c) => `<td><input value="${esc(c < 2 || c === 4 ? sapPt(sapTplShown(u, v, "L")) : String(v))}" style="width:100%;border:0;text-align:center;color:#22a;box-sizing:border-box"></td>`).join("")}</tr>`;
+  const number = () => f.querySelectorAll("#stR tr").forEach((r, i) => { if (i) r.firstElementChild.textContent = i; });
   const body = () => {
-    const t = q(f, "#stT").value, ty = tpl.types[t];
-    q(f, "#stDL").textContent = t + " Dimensions";
-    q(f, "#stP").innerHTML = `<div style="display:grid;grid-template-columns:auto 70px auto 70px;gap:8px 10px;align-items:center">${ty.f.map(([k, l, kind, v]) => `<span style="text-align:right">${esc(l)}</span>${kind === "n" ? `<input data-sk="${k}" data-kind="${kind}" type="number" step="1" value="${shown(v, kind)}">` : `<input data-sk="${k}" data-kind="${kind}" type="text" inputmode="decimal" value="${sapPt(shown(v, kind))}">`}`).join("")}</div>
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px"><label><input type="checkbox" id="stCG"> Use Custom Grid Spacing and Locate</label><button type="button" id="stEG" disabled style="width:110px">Edit Grid...</button></div>`;
-    q(f, "#stS").innerHTML = `<div style="display:grid;grid-template-columns:auto 1fr auto;gap:8px 8px;align-items:center">${ty.s.map(([k, l]) => `<span style="text-align:right;min-width:70px">${esc(l)}</span><select data-ss="${k}">${opts(frames, "Default")}</select><button type="button" data-plus style="width:22px;padding:0">+</button>`).join("")}</div>`;
-    sapTplLive(f, "#stCG", "#stEG");
-    pic(t);
+    const t = typeOf(), ty = tpl.types[t], located = "grid" in ty ? ty.grid : tpl.grid;
+    q(f, "#stDL").textContent = sapTplDim(t);
+    q(f, "#stPic").innerHTML = `<div style="border:1px solid #777;line-height:0">${icon(t)}</div>`;
+    q(f, "#stPD").style.display = located && !(name === "Shells" && t === "Cylinder") ? "" : "none";
+    q(f, "#stG").hidden = !located;
+    q(f, "#stP").innerHTML = `<div style="display:grid;grid-template-columns:1fr 60px 1fr 60px;gap:8px 8px;align-items:center">${ty.f.map(([k, l, kind, v]) => `<span style="text-align:right">${esc(l)}</span><input data-sk="${k}" data-kind="${kind}" type="text" inputmode="decimal" value="${kind === "L" ? sapPt(sapTplShown(u, v, kind)) : v}" style="width:100%;box-sizing:border-box">`).join("")}</div>
+      ${ty.rows ? `<div style="max-height:104px;overflow-y:scroll;margin-top:8px;border:1px solid #333"><table class="grid" id="stR" style="width:100%"><tr><th></th>${ty.rows.map(h => `<th>${h}</th>`).join("")}</tr>${ty.def.map(rowHtml).join("")}</table></div>` : ""}
+      <div style="display:flex;gap:8px;align-items:center;margin-top:12px">${located ? `<button type="button" id="stLO">Locate Origin...</button>${name === "Storage Structures" ? `<span style="flex:1"></span><button type="button" id="stAdd">Add Row</button><button type="button" id="stDel">Delete Row</button>` : ""}`
+        : `<label style="flex:1"><input type="checkbox" id="stCG"> Use Custom Grid Spacing and Locate</label><button type="button" id="stEG" disabled style="width:110px">Edit Grid...</button>`}</div>`;
+    q(f, "#stS").innerHTML = `<div style="display:grid;grid-template-columns:90px minmax(0,190px) 24px;gap:8px;align-items:center">${ty.s.map(([k, l, kind]) => `<span style="text-align:right">${esc(l)}</span><select data-ss="${k}">${sapTplSections(u, kind)}</select><button type="button" data-plus="${kind}" style="width:22px;padding:0">+</button>`).join("")}</div>`;
+    if (located) q(f, "#stLO").onclick = () => sapLocateOrigin(u.add ? u.add.system : "CSYS1", origin, u, v => { origin = v; });
+    else sapTplLive(f, "#stCG", "#stEG");
+    sapTplPlus(f, u);
+    if (q(f, "#stAdd")) {
+      // Add Row: a row under the last one, as SAP2000's grid adds it, on the last row's values until they are changed.
+      q(f, "#stAdd").onclick = () => { const all = f.querySelectorAll("#stR tr"), last = all[all.length - 1]; q(f, "#stR").insertAdjacentHTML("beforeend", last.outerHTML); [...last.querySelectorAll("input")].forEach((x, i, a) => { f.querySelectorAll("#stR tr")[all.length].querySelectorAll("input")[i].value = x.value; }); number(); };
+      q(f, "#stDel").onclick = () => { const all = f.querySelectorAll("#stR tr"); if (all.length > 3) (picked && picked.isConnected ? picked : all[all.length - 1]).remove(); picked = null; number(); };
+      q(f, "#stR").onfocusin = e => { picked = e.target.closest("tr"); };
+    }
   };
-  const f = dialog("2D Trusses", `<div style="display:grid;grid-template-columns:150px 1fr;gap:12px">
-      <div><fieldset style="margin:0"><legend>2D Truss Type</legend><select id="stT" style="width:100%">${opts(types, types[0])}</select></fieldset>
-        <canvas id="stPic" width="144" height="80" style="display:block;margin-top:6px"></canvas></div>
-      <div><fieldset style="margin:0 0 8px"><legend id="stDL"></legend><div id="stP"></div></fieldset><fieldset style="margin:0"><legend>Section Properties</legend><div id="stS"></div></fieldset></div></div>
-    <label style="display:block;margin-top:8px"><input type="checkbox" id="stRs" checked> Restraints</label>
-    <div hidden><span id="stG"></span><input type="checkbox" id="stGl" checked></div>`,
-    [["OK", f => { const ty = tpl.types[q(f, "#stT").value]; q(f, "#stG").hidden = !("grid" in ty ? ty.grid : tpl.grid); sapTplOk(parent, f, tpl, u); return false; }, true], ["Cancel"]], {width: 600});
-  q(f, "#stT").onchange = body;
+  let picked = null;
+  const f = dialog(tpl.title || name, `<div style="display:grid;grid-template-columns:150px 1fr;gap:12px">
+      <div style="display:flex;flex-direction:column">${one ? "" : `<fieldset style="margin:0 0 8px"><legend>${esc(tpl.label)}</legend><select id="stT" style="width:100%">${opts(types.map(t => [t, sapTplWord(t)]), types[0])}</select></fieldset>`}
+        <div id="stPic" style="background:#000;height:76px;display:flex;align-items:center;justify-content:center"></div><button type="button" id="stPD" style="margin-top:10px">Parametric Definition</button>
+        <div style="margin-top:auto;padding-top:12px"><label style="display:block"><input type="checkbox" id="stRs" checked> Restraints</label><label id="stG" style="display:block"><input type="checkbox" id="stGl" checked> Gridlines</label></div></div>
+      <div><fieldset style="margin:0 0 8px"><legend id="stDL"></legend><div id="stP"></div></fieldset><fieldset style="margin:0"><legend>Section Properties</legend><div id="stS"></div></fieldset></div></div>`,
+    [["OK", f => {
+      if (typeOf() === "Guyed Tower") return formError(f, "Guyed Tower: no SAP2000 model of it has been read yet (its cables and their stay points), so none is made. Transmission Tower 1 to 4 are."), false;
+      sapTplOk(parent, f, tpl, u, origin); return false;
+    }, true], ["Cancel"]], {width: 660});
+  q(f, "#stPD").onclick = () => sapTplParametric(f, typeOf());
+  if (!one) q(f, "#stT").onchange = () => { formError(f, ""); body(); };
   body();
   return f;
 }
-async function sapTplOk(parent, f, tpl, u) {
+// The "+" beside each section list: the model's own sections form when adding to a model; a model not made yet has none.
+function sapTplPlus(f, u) {
+  f.querySelectorAll("[data-plus]").forEach(b => b.onclick = () => u.add ? (b.dataset.plus === "f" || !b.dataset.plus ? hmSapFrameSections() : hmSapAreaSections())
+    : formError(f, "+: SAP2000's section form for a model not made yet is not in the Engine. Make the model with Default, then define the sections (Define > Section Properties)."));
+}
+// SAP2000 26.3's Underground Concrete Structures (pictured 2026-12-04, pc-captures/templates tpl-ug*): the six structures as
+// buttons, then <structure> Properties, Loading Data and Truck Load as tabs; Restraints, Gridlines, Locate Origin... and Units
+// at the foot. A loading the structure does not take is greyed, as pictured for each one.
+const ugTakes = {"Top Slab": "qc", "Bottom Slab": "qcw", "Riser": "kgpe", "Top Section": "kgqpec", "Bottom Section": "kgqpec", "3-Sided Bridge": "kgqpec"};
+function sapUgForm(parent, tpl, u) {
+  const types = Object.keys(tpl.types); let type = types[0], tab = 0, origin = [0, 0, 0, 0, 0, 0];
+  const num = (k, l, kind, v, off) => `<span style="text-align:right">${l}</span><input data-sk="${k}" data-kind="${kind}" type="text" inputmode="decimal" value="${sapTplShown(u, v, kind)}" ${off ? "disabled" : ""} style="width:100%;box-sizing:border-box">`;
+  const four = h => `<div style="display:grid;grid-template-columns:1fr 70px 1fr 70px;gap:8px;align-items:center">${h}</div>`, soil = Object.fromEntries(ugSoil.map(s => [s[0], s]));
+  const loads = () => {
+    const takes = ugTakes[type], off = c => !takes.includes(c), b = (k, l, c) => `<label class="${off(c) ? "dis" : ""}"><input type="checkbox" data-inc="${k}" checked ${off(c) ? "disabled" : ""}> ${l}</label>`, n = (k, l, c) => num(k, l, soil[k][2], soil[k][3], off(c));
+    const box = (l, c, h) => `<fieldset style="margin:0" class="${off(c) ? "dis" : ""}"><legend>${l}</legend>${h}</fieldset>`, two = h => `<div style="display:grid;grid-template-columns:1fr 70px;gap:8px;align-items:center;margin-top:6px">${h}</div>`;
+    return `<div style="display:flex;flex-direction:column;gap:8px"><fieldset style="margin:0"><legend>Soil Properties</legend>${four(num("soil_unit_weight", "Unit Weight of Soil", "w", soil.soil_unit_weight[3]) + num("overburden", "Depth of Overburden", "L", soil.overburden[3]) + n("ka", "k<sub>a</sub>", "k"))}</fieldset>
+      ${box("Water Table", "g", `<label><input type="checkbox" data-sk="water_table" data-kind="b" checked ${off("g") ? "disabled" : ""}> Consider Water Table</label>${four(n("water_unit_weight", "Unit Weight of Water", "g") + n("water_depth", "Distance Below Grade", "g"))}`)}
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">${box("Traffic Loading", "q", b("traffic", "Include Traffic Loading", "q") + two(n("traffic_q", "Equivalent Surcharge, q", "q")))}${box("LL Surcharge Pressure (Lateral)", "p", b("surcharge", "Include LL Surcharge Pressure", "p") + two(n("surcharge_p", "Surcharge Pressure, p", "p")))}
+      ${box("Top Structure Loading", "w", b("top", "Include Top Structure Loading", "w") + two(n("top_structure_w", "Equivalent Distributed Load, w", "w")))}</div>
+      <div style="display:flex;gap:30px">${b("earth", "Include Lateral Earth Pressure", "e")}${b("cover", "Include Cover Soil Loading", "c")}</div></div>`;
+  };
+  const pick = (a, c, v, list) => `<select data-${a}="${c}" style="border:0;color:#22a">${list.map((l, i) => `<option value="${i}" ${+v === i ? "selected" : ""}>${l}</option>`).join("")}</select>`, cell = (a, c, v) => `<input data-${a}="${c}" value="${v}" style="width:100%;border:0;text-align:center;color:#22a;box-sizing:border-box">`;
+  const holeRow = (r, i) => `<tr><th>${i + 1}</th>${r.map((v, c) => `<td>${c === 0 ? pick("hk", c, v, ["Rectangular", "Circular"]) : c === 5 ? pick("hk", c, v, ["No", "Yes"]) : cell("hk", c, sapTplShown(u, v, "L"))}</td>`).join("")}</tr>`;
+  const truckRow = (r, i) => `<tr><th>${i + 1}</th>${r.map((v, c) => `<td>${c === 6 ? pick("tk", c, v, ["No", "Yes"]) : cell("tk", c, c < 4 ? sapTplShown(u, v, "L") : c === 4 ? sapTplShown(u, v, "f") : v)}</td>`).join("")}</tr>`;
+  const table = (id, heads, rows, h) => `<div style="height:${h}px;overflow:auto;background:#a0a0a0;border:1px solid #333;margin-top:8px"><table class="grid" id="${id}" style="width:100%;background:#fff"><tr><th></th>${heads.map(x => `<th>${x}</th>`).join("")}</tr>${rows}</table></div>`;
+  // Update: the table takes the number of rows typed, new ones on the first row's defaults.
+  const update = (box, id, row, first) => { const n = parseInt(q(f, box).value), t = q(f, id); if (!(n >= 0 && n <= 200)) return formError(f, "Give a number of rows from 0 to 200."); let have = t.querySelectorAll("tr").length - 1; while (have > n) { t.querySelectorAll("tr")[have--].remove(); } while (have < n) t.insertAdjacentHTML("beforeend", row(first, have++)); };
+  const paint = () => {
+    const ty = tpl.types[type], own = ty.f.filter(x => !soil[x[0]]);
+    q(f, "#stT").value = type;
+    q(f, "#ugK").innerHTML = types.map(t => `<button type="button" data-ug="${esc(t)}" class="${t === type ? "p" : ""}">${t}</button>`).join("");
+    q(f, "#ugTabs").innerHTML = [type + " Properties", "Loading Data", "Truck Load"].map((t, i) => `<button type="button" data-ugt="${i}" class="${i === tab ? "on" : ""}">${t}</button>`).join("");
+    q(f, "#ug0").innerHTML = `<fieldset style="margin:0"><legend>${type}</legend><fieldset style="margin:0 0 8px"><legend>Structure Properties</legend>${four(own.map(([k, l, kind, v]) => kind === "xy" ? `<span style="text-align:right">${l}</span><select data-sk="${k}" data-kind="xy"><option value="0">X</option><option value="1">Y</option></select><span></span><span></span>`
+        : num(k, l, kind, v) + (k === "bottom_thickness" && ty.f.some(x => x[0] === "wall_thickness") || !["top_thickness", "haunch", "wall_thickness", "k_spring", "bottom_thickness"].includes(k) ? "" : "")).join(""))}</fieldset>
+      ${ty.holes ? `<fieldset style="margin:0"><legend>Hole Data</legend><div style="display:flex;gap:10px;align-items:center;padding-left:60px"><span>Number of Holes</span><input id="ugHN" value="2" style="width:60px"><button type="button" id="ugHU">Update</button></div>${table("stH", ["Type", "X Center", "Y Center", "X Size", "Y Size", "Active"], ugHoles.map(holeRow).join(""), 110)}</fieldset>` : ""}</fieldset>`;
+    q(f, "#ug1").innerHTML = loads();
+    q(f, "#ug2").innerHTML = `<fieldset style="margin:0"><legend>Truck Data</legend><fieldset style="margin:0"><legend>Truck Loading Data</legend><div style="display:flex;gap:10px;align-items:center;padding-left:60px"><span>Number of Trucks</span><input id="ugTN" value="2" style="width:60px"><button type="button" id="ugTU">Update</button></div>${table("stK", ["X Center", "Y Center", "X Size", "Y Size", "Total Load", "Load", "Active"], ugTrucks.map(truckRow).join(""), 230)}</fieldset></fieldset>`;
+    f.querySelectorAll("[data-ug]").forEach(b => b.onclick = () => { type = b.dataset.ug; tab = 0; formError(f, ""); paint(); });
+    f.querySelectorAll("[data-ugt]").forEach(b => b.onclick = () => { tab = +b.dataset.ugt; show(); });
+    if (q(f, "#ugHU")) q(f, "#ugHU").onclick = () => update("#ugHN", "#stH", holeRow, ugHoles[0]);
+    q(f, "#ugTU").onclick = () => update("#ugTN", "#stK", truckRow, ugTrucks[0]);
+    show();
+  };
+  const show = () => { [0, 1, 2].forEach(i => { q(f, "#ug" + i).style.display = i === tab ? "" : "none"; }); f.querySelectorAll("[data-ugt]").forEach(b => b.classList.toggle("on", +b.dataset.ugt === tab)); };
+  const f = dialog(tpl.title, `<input type="hidden" id="stT"><div id="ugK" style="display:grid;grid-template-columns:repeat(6,1fr);gap:8px"></div><div class="tabs" id="ugTabs" style="display:flex;gap:2px;margin-top:10px"></div>
+    <div style="border:1px solid #bbb;padding:10px;min-height:330px"><div id="ug0"></div><div id="ug1"></div><div id="ug2"></div></div>
+    <div style="display:flex;gap:26px;align-items:center;margin-top:10px"><label><input type="checkbox" id="stRs" checked> Restraints</label><label id="stG"><input type="checkbox" id="stGl" checked> Gridlines</label><span style="flex:1"></span><button type="button" id="ugLO">Locate Origin...</button><label>Units <select id="ugU">${opts(sapUnitNames, sapUnitNames.find(n => n.startsWith((u.force === "kN" ? "KN" : u.force === "kgf" ? "Kgf" : u.force) + ", " + u.length + ",")) || "KN, m, C")}</select></label></div>`,
+    [["OK", f => {
+      // Every loading box is ticked in the saves read; what SAP2000 leaves out with one unticked is not known yet.
+      const no = [...f.querySelectorAll("[data-inc]")].find(x => !x.disabled && !x.checked);
+      if (no) return formError(f, `${no.parentElement.textContent.trim()} unticked: no SAP2000 model without it has been read yet, so none is made. Make it ticked and delete its load pattern after.`), false;
+      if (!u.add && (ugTakes[type] === "kgpe" || type === "Bottom Slab" || type === "Bottom Section") && [...f.querySelectorAll("#stK [data-tk='6']")].some(x => x.value === "1")) return formError(f, "Truck Load: a truck stands on a top slab, a top section or a 3-sided bridge."), false;
+      sapTplOk(parent, f, tpl, u, origin); return false;
+    }, true], ["Cancel"]], {width: 640});
+  q(f, "#ugLO").onclick = () => sapLocateOrigin(u.add ? u.add.system : "CSYS1", origin, u, v => { origin = v; });
+  // Units: the numbers shown change to the units picked, as SAP2000's box does.
+  q(f, "#ugU").onchange = () => {
+    const [F, len, temp] = q(f, "#ugU").value.split(", "), to = {...u, force: F === "KN" ? "kN" : F === "Kgf" ? "kgf" : F, length: len, temp, l: {m: 1, mm: 0.001, cm: 0.01, ft: 0.3048, in: 0.0254}[len] || 1, L: len};
+    const turn = (x, kind) => { const v = parseFloat(x.value); if (isFinite(v)) x.value = +(v * sapScale(u, kind) / sapScale(to, kind)).toPrecision(8); };
+    f.querySelectorAll("[data-sk]").forEach(x => { if (x.dataset.kind === "L" || sapPer[x.dataset.kind]) turn(x, x.dataset.kind); });
+    f.querySelectorAll("[data-hk]").forEach(x => { if (+x.dataset.hk >= 1 && +x.dataset.hk <= 4) turn(x, "L"); });
+    f.querySelectorAll("[data-tk]").forEach(x => { if (+x.dataset.tk < 4) turn(x, "L"); else if (+x.dataset.tk === 4) turn(x, "f"); });
+    Object.assign(u, to);
+  };
+  paint();
+  return f;
+}
+// SAP2000 26.3's Plates and Pipes Templates (pictured 2026-12-04, pc-captures/templates/batch3 and batch5): Add Component by
+// category and type with Define and Add..., the components added with Modify..., Add Copy..., Delete and Undo Delete, Locate...,
+// Auto Add Area Sections and Auto Add Constraints (greyed until a component is added) and the Model Preview. Add New Component
+// is a property list (General, Dimensions, Meshing Options) beside the Parametric Definition. SAP2000's own OK froze with
+// components in the list on 2026-12-04, so one Straight pipe (read from its save) is what the Engine builds; others are refused.
+const sapPipeRad = ["Number of Radial Meshes", 24], sapPipeAlong = v => ["Mesh Size Along Length (m)", v];
+const sapPipeParts = {
+  "Pipes": {
+    "Straight": ["PipeStraight", ["Close Ends", "No"], [["Diameter, D (m)", .3], ["Length, L (m)", .6], ["Pipe Thickness (m)", .01]], [sapPipeRad, sapPipeAlong(.06)]],
+    "Bent Sharply": ["PipeBentSharply", 0, [["Diameter, D (m)", .3], ["Length, L1 (m)", .9], ["Length, L2 (m)", .6], ["Pipe Thickness (m)", .01], ["Angle, T (deg)", 45]], [sapPipeRad, sapPipeAlong(.06)]],
+    "Bent Arc": ["PipeBentArc", 0, [["Diameter, D (m)", .3], ["Length, L1 (m)", .9], ["Length, L2 (m)", .6], ["Pipe Thickness (m)", .01], ["Bend Radius, R (m)", .6], ["Angle, T (deg)", 60]], [sapPipeRad, sapPipeAlong(.06)]],
+    "Unequal S Bend": ["PipeUnequalSBend", 0, [["Diameter, D (m)", .3], ["Length, L1 (m)", .6], ["Length, L2 (m)", .9], ["Pipe Thickness (m)", .01], ["Radius, R (m)", .6]], [sapPipeRad, sapPipeAlong(.06)]],
+    "Single U Bend": ["PipeSingleUBend", 0, [["Diameter, D (m)", .3], ["Length, L1 (m)", .9], ["Length, L2 (m)", 1.2], ["Pipe Thickness (m)", .01], ["Radius, R (m)", .6]], [sapPipeRad, sapPipeAlong(.09)]]},
+  "Tubes": {
+    "Straight": ["TubeStraight", 0, [["Width, A (m)", .2], ["Height, B (m)", .3], ["Length, L (m)", .6], ["Tube Thickness (m)", .01]], [sapPipeAlong(.06), ["Mesh Size Along Section (m)", .04]]],
+    "Bent Sharply": ["TubeBentSharply", 0, [["Width, A (m)", .2], ["Height, B (m)", .3], ["Length, L1 (m)", .6], ["Length, L2 (m)", .9], ["Tube Thickness (m)", .01], ["Angle, T (deg)", 60]], [["Mesh Size Along Section (m)", .04], sapPipeAlong(.06)]]},
+  "Transitions": {
+    "Pipe to Pipe": ["TransitionPipePipe", 0, [["Pipe1 Diameter, D1 (m)", .3], ["Pipe2 Diameter, D2 (m)", .2], ["Pipe1 Length, L1 (m)", .3], ["Pipe2 Length, L3 (m)", .45], ["Joint Length, L2 (m)", .15], ["Thickness (m)", .01]], [sapPipeRad, sapPipeAlong(.03)]]},
+  "Rectangular Plates": {
+    "Without Hole": ["PlateRectangle", 0, [["Width, W (m)", .6], ["Height, H (m)", .4], ["Plate Thickness (m)", .025]], [["Mesh Size Along Width (m)", .04], ["Mesh Size Along Height (m)", .04]]],
+    "With Rectangular Hole": ["PlateRectangleHoleRectangle", ["Close Hole", "No"], [["Width, W (m)", .6], ["Height, H (m)", .4], ["Hole Width, W1 (m)", .3], ["Hole Height, H1 (m)", .2], ["Plate Thickness (m)", .025]], [["Meshes Outside Hole", 2], ["Mesh Size Along Width (m)", .04], ["Mesh Size Along Height (m)", .04]]],
+    "With Circular Hole": ["PlateRectangleHoleCircle", ["Close Hole", "No"], [["Width, W (m)", .6], ["Height, H (m)", .4], ["Radius, R (m)", .15], ["Plate Thickness (m)", .025]], [["Meshes Outside Hole", 2], ["Mesh Size Along Width (m)", .04], ["Mesh Size Along Height (m)", .04]]]},
+  "Circular Plates": {
+    "Without Hole": ["PlateCircle", 0, [["Radius, R (m)", .3], ["Plate Thickness (m)", .04]], [["Max Mesh Size (m)", .06]]],
+    "With Rectangular Hole": ["PlateCircleHoleRectangle", 0, [["Radius, R (m)", .4], ["Hole Width, W (m)", .2], ["Hole Height, H (m)", .2], ["Plate Thickness (m)", .01]], [["Max Mesh Size (m)", .08]]],
+    "With Circular Hole": ["PlateCircleHoleCircle", 0, [["Inner Radius, R1 (m)", .3], ["Outer Radius, R2 (m)", .4], ["Plate Thickness (m)", .04]], [["Max Mesh Size (m)", .06]]]},
+  "Connections": {
+    "Pipe and Rectangular Plate": ["ConnectionPipeRectPlate", 0, [["Plate Width, W (m)", .8], ["Plate Height, H (m)", .6], ["Plate Thickness (m)", .04], ["Pipe Diameter, D (m)", .3], ["Pipe Length, L (m)", .6], ["Pipe Thickness (m)", .01], ["Angle, T (deg)", 90]], [sapPipeAlong(.06)]],
+    "Pipe and Circular Plate": ["ConnectionPipeCirclePlate", 0, [["Plate Radius, R (m)", .3], ["Plate Thickness (m)", .04], ["Pipe Diameter, D (m)", .3], ["Pipe Length, L (m)", .3], ["Pipe Thickness (m)", .01], ["Angle, T (deg)", 90]], [sapPipeRad, sapPipeAlong(.03)]],
+    "Pipe with Two Pipe Branches": ["ConnectionPipePipePipe", 0, {"Main Pipe": [["Main Diameter, D1 (m)", .3], ["Length1, L1 (m)", .6], ["Length2, L2 (m)", .6], ["Pipe Thickness (m)", .01]], "Branch Pipes": [["Pipe Diameter, D2 (m)", .2], ["Pipe Thickness (m)", .01], ["Branch 1 Length, L3 (m)", .4], ["Branch 2 Length, L4 (m)", .4], ["Angle, T (deg)", 120]]}, [sapPipeRad, sapPipeAlong(.08)]]}};
+// The components' own drawings, in SAP2000's grey: a run of pipe along a path, or a plate with its hole.
+function sapPipeDrawing(cat, type) {
+  const pipe = (d, w) => `<path d="${d}" fill="none" stroke="#5d717c" stroke-width="${w}"/><path d="${d}" fill="none" stroke="#b9c6cc" stroke-width="${w * .55}"/><path d="${d}" fill="none" stroke="#444" stroke-width=".7" stroke-dasharray="8 3 2 3"/>`, axes = (x, y) => `<path d="M${x} ${y}h44M${x} ${y}v-44" stroke="#d33" fill="none"/><text x="${x + 46}" y="${y + 9}" fill="#d33">1</text><text x="${x - 10}" y="${y - 40}" fill="#d33">2</text>`, plate = s => `<g fill="#cfdadd" stroke="#555">${s}</g>`, T = (x, y, s) => `<text x="${x}" y="${y}">${s}</text>`;
+  const S = {
+    "Pipes|Straight": pipe("M50 170H210", 24) + axes(50, 170) + T(126, 200, "L") + T(170, 152, "D"), "Pipes|Bent Sharply": pipe("M50 200H210L250 130", 24) + axes(210, 200) + T(120, 228, "L1") + T(205, 158, "L2") + T(226, 196, "T"),
+    "Pipes|Bent Arc": pipe("M60 200H170Q200 200 210 170L225 120", 22) + axes(190, 200) + T(110, 228, "L1") + T(240, 150, "L2") + T(180, 180, "R") + T(212, 186, "T"), "Pipes|Unequal S Bend": pipe("M70 120V170A36 36 0 0 0 142 170V150A36 36 0 0 1 214 150V210", 18) + axes(142, 160) + T(44, 148, "L1") + T(232, 190, "L2") + T(108, 176, "R") + T(178, 150, "R"),
+    "Pipes|Single U Bend": pipe("M110 210V160A45 45 0 0 1 200 160V230", 14) + axes(155, 160) + T(84, 190, "L1") + T(216, 200, "L2") + T(170, 146, "R") + T(118, 238, "D"),
+    "Tubes|Straight": plate('<path d="M50 155H200V185H50z"/><path d="M230 155h20v30h-20z" fill="#fff"/>') + axes(50, 170) + T(120, 205, "L") + T(236, 204, "A") + T(256, 174, "B"), "Tubes|Bent Sharply": plate('<path d="M50 190H200L240 120L262 132L214 212H50z"/><path d="M60 110h18v30h-18z" fill="#fff"/>') + axes(206, 202) + T(120, 232, "L1") + T(62, 154, "A") + T(84, 128, "B") + T(222, 196, "T"),
+    "Transitions|Pipe to Pipe": `<path d="M50 145H130L170 160H250V180H170L130 195H50z" fill="#8a9ba4" stroke="#444"/>` + axes(50, 170) + T(84, 222, "L1") + T(146, 222, "L2") + T(206, 222, "L3") + T(26, 174, "D1") + T(256, 174, "D2"),
+    "Rectangular Plates|Without Hole": plate('<path d="M90 120H210V200H90z"/>') + axes(150, 160) + T(146, 222, "W") + T(68, 164, "H"), "Rectangular Plates|With Rectangular Hole": plate('<path d="M90 120H210V200H90z"/><path d="M112 138H188V182H112z" fill="#fff"/>') + axes(150, 160) + T(146, 222, "W") + T(68, 164, "H") + T(158, 150, "W1") + T(116, 170, "H1"),
+    "Rectangular Plates|With Circular Hole": plate('<path d="M90 120H210V200H90z"/><circle cx="150" cy="160" r="30" fill="#fff"/>') + axes(150, 160) + T(146, 222, "W") + T(68, 164, "H") + T(156, 150, "R"),
+    "Circular Plates|Without Hole": plate('<circle cx="150" cy="160" r="48"/>') + axes(150, 160) + T(172, 148, "R"), "Circular Plates|With Rectangular Hole": plate('<circle cx="150" cy="160" r="48"/><path d="M130 140h40v40h-40z" fill="#fff"/>') + axes(150, 160) + T(146, 176, "W") + T(134, 162, "H") + T(182, 140, "R"), "Circular Plates|With Circular Hole": plate('<circle cx="150" cy="160" r="48"/><circle cx="150" cy="160" r="32" fill="#fff"/>') + axes(150, 160) + T(124, 156, "R1") + T(162, 156, "R2"),
+    "Connections|Pipe and Rectangular Plate": pipe("M140 150L196 84", 20) + `<path d="M110 156H190" stroke="#222" stroke-width="3"/>` + plate('<path d="M110 170H190V220H110z"/><ellipse cx="150" cy="195" rx="16" ry="10" fill="#fff"/>') + axes(150, 195) + T(146, 238, "W") + T(196, 200, "H") + T(150, 108, "L") + T(206, 84, "D") + T(178, 148, "T"), "Connections|Pipe and Circular Plate": pipe("M140 150L196 84", 20) + `<path d="M116 156H184" stroke="#222" stroke-width="3"/>` + plate('<circle cx="150" cy="198" r="28"/><ellipse cx="150" cy="198" rx="15" ry="9" fill="#fff"/>') + axes(150, 198) + T(150, 108, "L") + T(206, 84, "D") + T(164, 184, "R") + T(178, 148, "T"),
+    "Connections|Pipe with Two Pipe Branches": pipe("M90 110V210", 26) + pipe("M96 158H150", 14) + pipe("M84 166L44 190", 14) + axes(90, 160) + `<circle cx="220" cy="160" r="16" fill="#fff" stroke="#444"/>` + pipe("M236 160H284", 12) + pipe("M208 170L172 196", 12) + T(60, 122, "L2") + T(98, 226, "D1") + T(104, 200, "L1") + T(126, 184, "L3") + T(40, 168, "L4") + T(236, 194, "T")};
+  return `<svg viewBox="0 0 300 320" width="100%" font-size="11">${S[cat + "|" + type] || ""}</svg>`;
+}
+function sapPipesForm(parent, tpl, u) {
+  const parts = [], gone = []; let origin = [0, 0, 0, 0, 0, 0];
+  const f = dialog(tpl.title, `<div style="display:grid;grid-template-columns:420px 1fr;gap:16px"><div style="display:flex;flex-direction:column">
+      <fieldset style="margin:0 0 8px"><legend>Add Component</legend><div style="display:grid;grid-template-columns:140px 1fr;gap:10px;align-items:center"><span>Component Category</span><select id="ppC">${opts(Object.keys(sapPipeParts), "Pipes")}</select><span>Component Type</span><select id="ppT"></select></div><div style="text-align:right;margin-top:8px"><button type="button" id="ppA" style="width:130px">Define and Add...</button></div></fieldset>
+      <fieldset style="margin:0 0 10px"><legend>Edit Components</legend><div style="display:grid;grid-template-columns:1fr 130px;gap:14px"><select id="ppL" size="9" style="width:100%"></select><div style="display:flex;flex-direction:column;gap:12px"><button type="button" data-pp="mod">Modify...</button><button type="button" data-pp="copy">Add Copy...</button><button type="button" data-pp="del">Delete</button><button type="button" data-pp="undo">Undo Delete</button></div></div></fieldset>
+      <div><button type="button" id="ppLo" style="width:125px">Locate...</button></div><label style="margin-top:12px"><input type="checkbox" id="ppS" checked disabled> Auto Add Area Sections</label><label style="margin-top:8px"><input type="checkbox" id="ppK" checked disabled> Auto Add Constraints</label></div>
+    <fieldset style="margin:0"><legend>Model Preview</legend><div id="ppV" style="background:#fff;border:1px solid #555;height:380px;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;overflow:auto"></div></fieldset></div>`,
+    [["OK", f => {
+      if (!parts.length) return formError(f, "Add a component first (Define and Add...)."), false;
+      const p = parts[0];
+      if (parts.length > 1 || p.cat !== "Pipes" || p.type !== "Straight" || p.v["Close Ends"] === "Yes") return formError(f, `${parts.length > 1 ? "More than one component" : p.cat + " " + p.type + (p.v["Close Ends"] === "Yes" ? " with closed ends" : "")}: SAP2000's own model of it has not been read yet (its form stopped answering on OK), so none is made. One Straight pipe with open ends is.`), false;
+      if (u.add) return formError(f, "Add to Model From Template: no SAP2000 save shows how Pipes and Plates are added to a model yet. Make the pipe with File > New Model."), false;
+      if (origin.some(x => x)) return formError(f, "Locate...: the pipe is built at the model's origin only for now."), false;
+      const g = k => +p.v[k];
+      (async () => {
+        const title = (P && P.manifest && P.manifest.model) || "Model";
+        const j = await hmRun("new_model", {title, program: "sap2000", template: tpl.k, sap: {type: "Straight Pipe", gridlines: true, values: {diameter: g("Diameter, D (m)"), length: g("Length, L (m)"), thickness: g("Pipe Thickness (m)"), radial_meshes: g("Number of Radial Meshes"), mesh_size: g("Mesh Size Along Length (m)")}}}, true);
+        if (!j.ok) return formError(f, j.error);
+        await hmRun("set_display_units", {force: u.force, length: u.length, temperature: u.temp}, true); f.close(); parent.close(); hmSay("New SAP2000 model: Pipes and Plates.");
+      })();
+      return false;
+    }, true], ["Cancel"]], {width: 1000});
+  const paint = pick => {
+    q(f, "#ppL").innerHTML = parts.map((p, i) => `<option value="${i}" ${i === pick ? "selected" : ""}>${esc(p.v.Name)}</option>`).join("");
+    f.querySelectorAll("[data-pp]").forEach(b => { b.disabled = b.dataset.pp === "undo" ? !gone.length : !parts.length; });
+    ["#ppS", "#ppK"].forEach(x => { q(f, x).disabled = !parts.length; });
+    q(f, "#ppV").innerHTML = parts.map(p => `<div style="width:${parts.length > 1 ? 45 : 90}%">${sapPipeDrawing(p.cat, p.type)}</div>`).join("");
+  };
+  const types = () => { q(f, "#ppT").innerHTML = opts(Object.keys(sapPipeParts[q(f, "#ppC").value])); };
+  const names = () => parts.map(p => p.v.Name);
+  // Add New Component: the component's properties in groups, the picked one said below, and its drawing.
+  const component = (cat, type, now, then) => {
+    const [base, close, dims, mesh] = sapPipeParts[cat][type], groups = {General: [["Name", sapNextName(base, names())], ...(close ? [close] : [])], ...(Array.isArray(dims) ? {Dimensions: dims} : dims), "Meshing Options": mesh};
+    const id = (g, k) => g === "Branch Pipes" && k === "Pipe Thickness (m)" ? "Branch " + k : k;
+    const c = dialog("Add New Component", `<div style="display:grid;grid-template-columns:1fr 1fr;gap:14px"><fieldset style="margin:0"><legend>Component Parameters</legend><div style="height:280px;overflow:auto;border:1px solid #888;background:#fff"><table style="width:100%;border-collapse:collapse">${Object.entries(groups).map(([g, l]) => `<tr><td colspan="2" style="background:#f1f4fa"><b>&#8964; ${g}</b></td></tr>` + l.map(([k, v]) => `<tr><td data-say style="padding-left:20px;border-bottom:1px solid #eee;width:60%">${k}</td><td style="border-bottom:1px solid #eee">${/^Close/.test(k) ? `<select data-pv="${esc(id(g, k))}" style="width:100%;border:0">${opts(["No", "Yes"], now ? now[id(g, k)] : v)}</select>` : `<input data-pv="${esc(id(g, k))}" value="${esc(now ? now[id(g, k)] : v)}" style="width:100%;border:0;box-sizing:border-box">`}</td></tr>`).join("")).join("")}</table></div>
+        <div style="border:1px solid #888;height:58px;padding:4px;margin-top:6px"><b id="pvN">Name</b><div id="pvS">Name to identify the component in the sub model.</div></div></fieldset><fieldset style="margin:0"><legend>Parametric Definition</legend><div style="background:#fff">${sapPipeDrawing(cat, type)}</div></fieldset></div><button type="button" id="pvL" style="margin-top:10px">Locate in Model...</button>`,
+      [["OK", c => {
+        const v = {}; for (const x of c.querySelectorAll("[data-pv]")) { const k = x.dataset.pv; if (k !== "Name" && !/^Close/.test(k) && !(parseFloat(x.value) > 0)) return formError(c, `${k} is a number above 0.`), false; v[k] = x.value.trim(); }
+        if (!v.Name) return formError(c, "Give the component a name."), false;
+        if (names().includes(v.Name) && !(now && now.Name === v.Name)) return formError(c, `There is a component ${v.Name} already.`), false;
+        then(v);
+      }], ["Cancel"]], {width: 760});
+    c.querySelectorAll("[data-pv]").forEach(x => x.onfocus = () => { q(c, "#pvN").textContent = x.dataset.pv.replace(/ \((m|deg)\)$/, ""); q(c, "#pvS").textContent = x.dataset.pv === "Name" ? "Name to identify the component in the sub model." : ""; });
+    q(c, "#pvL").onclick = () => sapLocateOrigin("GLOBAL", origin, u, v => { origin = v; });
+    return c;
+  };
+  q(f, "#ppC").onchange = types; types();
+  q(f, "#ppA").onclick = () => { const cat = q(f, "#ppC").value, type = q(f, "#ppT").value; component(cat, type, null, v => { parts.push({cat, type, v}); paint(parts.length - 1); }); };
+  f.querySelectorAll("[data-pp]").forEach(b => b.onclick = () => {
+    const i = Math.max(0, q(f, "#ppL").selectedIndex), p = parts[i];
+    if (b.dataset.pp === "undo") { parts.push(gone.pop()); return paint(parts.length - 1); }
+    if (b.dataset.pp === "del") { gone.push(...parts.splice(i, 1)); return paint(0); }
+    if (b.dataset.pp === "copy") return component(p.cat, p.type, {...p.v, Name: sapNextName(sapPipeParts[p.cat][p.type][0], names())}, v => { parts.push({cat: p.cat, type: p.type, v}); paint(parts.length - 1); });
+    component(p.cat, p.type, p.v, v => { p.v = v; paint(i); });
+  });
+  q(f, "#ppLo").onclick = () => sapLocateOrigin("GLOBAL", origin, u, v => { origin = v; });
+  paint(0);
+  return f;
+}
+async function sapTplOk(parent, f, tpl, u, origin, more) {
   formError(f, "");
   const values = {}, sections = {}, rows = [];
   for (const x of f.querySelectorAll("[data-sk]")) {
@@ -34211,7 +34455,13 @@ async function sapTplOk(parent, f, tpl, u) {
       values[`hole${i + 1}_${ugHoleKeys[c]}`] = c >= 1 && c <= 4 ? n * u.l : n;
     }
   for (const tr of f.querySelectorAll("#stR tr")) { const i = tr.querySelectorAll("input"); if (i.length < 2 || (i[0].value === "" && i[1].value === "")) continue; const v = [...i].map(x => parseFloat(x.value)); if (!v.every(isFinite)) return formError(f, "Give a number in each box of each row."); rows.push(v.map((x, c) => c < 2 ? x * u.l : x)); }
-  const sap = {type: q(f, "#stT") ? q(f, "#stT").value : Object.keys(tpl.types)[0], values, sections, restraints: q(f, "#stRs").checked, gridlines: !q(f, "#stG").hidden && q(f, "#stGl").checked, ...(rows.length ? {rows} : {})};
+  const sap = {type: q(f, "#stT") ? q(f, "#stT").value : Object.keys(tpl.types)[0], values, sections, restraints: !more && q(f, "#stRs").checked, gridlines: !more && (q(f, "#stG").hidden || q(f, "#stGl").checked), ...(origin && origin.some(v => v) ? {origin} : {}), ...(rows.length ? {rows} : {}), ...(more || {})};
+  // Edit > Add to Model From Template: the same form adds to the model open now, on its own sections.
+  if (u.add) {
+    const a = await hmRun("add_template", {kind: tpl.k, sap}, true); if (!a.ok) return formError(f, a.error);
+    f.close(); parent.close(); const r = a.result || {};
+    return hmSay(`${sapTplWord(sap.type)} added: ${r.joints} joints, ${r.frames} frames, ${r.areas} areas${r.coordinate_system ? `; its grid lines are in ${r.coordinate_system}` : ""}.`);
+  }
   const title = (P && P.manifest && P.manifest.model) || "Model";
   let j = await hmRun("new_model", {title, program: "sap2000", template: tpl.k, sap}, true); if (!j.ok) return formError(f, j.error);
   j = await hmRun("set_display_units", {force: u.force, length: u.length, temperature: u.temp}, true); if (!j.ok) return formError(f, j.error);
@@ -34230,14 +34480,14 @@ function sapGrid(d, t, u) {
 // 2026-12-14): Solid Model Type (Thick Arch, Variable Arch, Prism 1, Block) with the solid's picture under it and
 // Parametric Definition (not on Block), "<type> Dimensions" two boxes to a row with SAP2000's starting values as shown
 // there, Locate Origin..., Section Properties (Solids, Default, "+"), Restraints and Gridlines, OK and Cancel. The
-// Engine's New Model has no solid template yet, so OK says so by name and makes nothing; Parametric Definition and
-// Locate Origin... (their forms are not pictured) say so too.
+// Engine's New Model has no solid template yet, so OK says so by name and makes nothing. Parametric Definition and
+// Locate Origin... open as pictured on 2026-12-22.
 const sapSolidTypes = {
   "Thick Arch": [["Height, H", "20."], ["Thickness, W", "2."], ["Start Angle, T1", "45"], ["End Angle, T2", "135"], ["Outer Radius, R", "20."], ["Num. of Divisions, Radial", "3"], ["Num. of Divisions, Angular", "20"], ["Num. of Divisions, Z", "10"]],
   "Variable Arch": [["Bottom Height, H1", "20."], ["Top Height, H2", "10."], ["Bottom Thickness, W1", "12."], ["Top Thickness, W2", "4."], ["Start Angle, T1", "45"], ["End Angle, T2", "135"], ["Outer Radius, R", "40."], ["Num. of Divisions, Radial", "3"], ["Num. of Divisions, Angular", "20"], ["Num. of Divisions, Bot. Z", "10"], ["Num. of Divisions, Top Z", "5"]],
   "Prism 1": [["Bottom Length, X", "20."], ["Bottom Length, Y", "30."], ["Top Length, X", "15."], ["Top Length, Y", "15."], ["Top Offset, dX", "3."], ["Top Offset, dY", "3."], ["Height, H", "20."], ["Number of Divisions, Z", "4"], ["Number of Divisions, X", "3"], ["Number of Divisions, Y", "5"]],
   "Block": [["Bottom Length, X", "40."], ["Bottom Length, Y", "40."], ["Height", "50."], ["Number of Divisions, Z", "10"], ["Number of Divisions, X", "5"], ["Number of Divisions, Y", "8"]]};
-function sapSolidModels(parent) {
+function sapSolidModels(parent, u) {
   const types = Object.keys(sapSolidTypes);
   const f = dialog("Solid Models", `<div style="display:grid;grid-template-columns:170px 1fr;gap:12px">
       <div style="display:flex;flex-direction:column"><fieldset style="margin:0"><legend>Solid Model Type</legend><select id="smT" style="width:100%">${opts(types, types[0])}</select></fieldset>
@@ -34263,8 +34513,9 @@ function sapSolidModels(parent) {
     pic(t);
   };
   q(f, "#smT").onchange = body;
-  q(f, "#smPD").onclick = () => formError(f, "Parametric Definition: SAP2000's picture of the solid's dimensions is not in the Engine yet (not pictured).");
-  q(f, "#smLO").onclick = () => formError(f, "Locate Origin...: SAP2000's form for the solid's origin is not in the Engine yet (not pictured).");
+  let origin = [0, 0, 0, 0, 0, 0];
+  q(f, "#smPD").onclick = () => sapTplParametric(f, q(f, "#smT").value);
+  q(f, "#smLO").onclick = () => sapLocateOrigin(u && u.add ? u.add.system : "CSYS1", origin, u || {l: 1}, v => { origin = v; });
   f.querySelectorAll("[data-plus]").forEach(b => b.onclick = () => formError(f, "+: SAP2000's solid property form for a model not made yet is not in the Engine. Define the solid properties after the model is made (Define > Section Properties > Solid Properties)."));
   body();
   return f;
@@ -34290,12 +34541,13 @@ function sapBeam(d, u) {
       <div><fieldset style="margin:0 0 8px"><legend>Beam Dimensions</legend><div style="display:grid;grid-template-columns:auto 70px auto 70px;gap:8px 10px;align-items:center">
           <span style="text-align:right">Number of Spans</span><input id="bN" type="number" value="2"><span style="text-align:right">Span Length</span><input id="bL" type="text" inputmode="decimal" value="${sapPt(u.L === "m" ? 6 : +(6 / u.l).toFixed(3))}"></div>
         <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px"><label><input type="checkbox" id="bC"> Use Custom Grid Spacing and Locate</label><button type="button" id="bEG" disabled style="width:110px">Edit Grid...</button></div></fieldset>
-      <fieldset style="margin:0"><legend>Section Properties</legend><div style="display:grid;grid-template-columns:auto 1fr auto;gap:8px;align-items:center"><span style="text-align:right;min-width:70px">Beams</span><select><option>Default</option></select><button type="button" data-plus style="width:22px;padding:0">+</button></div></fieldset></div></div>
+      <fieldset style="margin:0"><legend>Section Properties</legend><div style="display:grid;grid-template-columns:auto 1fr auto;gap:8px;align-items:center"><span style="text-align:right;min-width:70px">Beams</span><select data-ss="beams">${u.add ? sapTplSections(u, "f") : "<option>Default</option>"}</select><button type="button" data-plus style="width:22px;padding:0">+</button></div></fieldset></div></div>
     <label style="display:block;margin-top:8px"><input type="checkbox" id="bR" checked> Restraints</label>`,
     [["OK", b => { const n = Math.max(1, parseInt(q(b, "#bN").value) || 1), L = fnum(b, "#bL"); if (!(L > 0)) return formError(b, "The span length must be above 0."), false;
+      if (u.add) { sapTplOk(d, b, {k: "sap_beam", types: {Beam: 1}}, u, null, {values: {spans: n, span_length: L * u.l}, restraints: q(b, "#bR").checked, gridlines: true}); return false; }
       nmBuild(d, {init: {}, kind: "beam", grids: {x: Array.from({length: n + 1}, (_, i) => ({id: String(i + 1), at: i * L, visible: true})), y: [{id: "1", at: 0, visible: true}]}, stories: [{name: "Story1", height: 3 / u.l}], u},
         {restraints: q(b, "#bR").checked ? "pinned" : "none"}, b); return false; }, true], ["Cancel"]], {width: 600});
-  sapTplLive(b, "#bC", "#bEG");
+  sapTplLive(b, "#bC", "#bEG"); sapTplPlus(b, u);
   // The beam in white on black, its supports marked, as SAP2000 draws it.
   const c = q(b, "#bPic"), x = c.getContext("2d"); x.fillStyle = "#000"; x.fillRect(0, 0, c.width, c.height);
   x.strokeStyle = "#888"; x.strokeRect(24, 4, 48, 40); x.strokeStyle = "#fff"; x.beginPath(); x.moveTo(28, 24); x.lineTo(68, 24); x.stroke();
@@ -34510,7 +34762,7 @@ async function hmExport(kind) {
 // Join Frames, Trim/Extend Frames, Edit Curved Frame Geometry, Edit Cable Geometry and Edit Tendon Profile (the last
 // two greyed with no cable or tendon selected). Edit Points, Areas, Solids and Extrude as pictured on 2026-12-22. A form not pictured yet says so by
 // name (sapEditNotYet), never a stand-in. ----
-const sapEditNotYet = {template: "Add to Model From Template...", curved: "Edit Lines > Edit Curved Frame Geometry...", cable: "Edit Lines > Edit Cable Geometry...",
+const sapEditNotYet = {curved: "Edit Lines > Edit Curved Frame Geometry...", cable: "Edit Lines > Edit Cable Geometry...",
   tendon: "Edit Lines > Edit Tendon Profile..."};
 function sapEditMenu(engine) {
   const s = hm.state || {}, objs = eteObjects().length, any = objs || selJ.size, fr = hmSelected("f"), ar = hmSelected("a");
@@ -34528,8 +34780,14 @@ function sapEditMenu(engine) {
     ["Select Duplicates", "m:sapE:selDup"], ["Merge Duplicates...", "m:sapE:mergeDup", "", !any], 0,
     ["Change Labels...", "m:sapE:labels"]];
 }
+// Edit > Add to Model From Template: the sections of this model and the next free coordinate system name for its forms.
+async function sapAddTemplate() {
+  const defs = await hmDefs(), t = await sapRows().catch(() => ({})), used = ((t && t["Coordinate Systems"] || {}).rows || t && t["Coordinate Systems"] || []).map(r => r.Name);
+  return hmNewSap({frames: (defs.frame_sections || []).map(s => s.name || s), areas: (defs.shell_sections || []).map(s => s.name || s), system: sapNextName("CSYS", used)});
+}
 async function sapEditAct(a) {
   switch (a) {
+    case "template": return sapAddTemplate();
     case "replicate": return sapReplicate();
     case "move": return sapMove();
     case "divide": return sapDivide();
