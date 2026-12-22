@@ -138,21 +138,32 @@ public sealed partial class SdbEdits
         Raw(7, bytes.AsSpan(78));
     }
 
-    /// <summary>The next auto load number (the general block's bytes 2 to 5): one count for the auto seismic and the auto
-    /// wind records together, 2 in a model with none (D04, D05), 5 to 28 in the order P1 made them (2026-12-14).</summary>
-    int AutoLoadNumber()
+    /// <summary>Puts each auto lateral load's own pattern place (1-based, the general block's bytes 2 to 5) right after
+    /// the patterns moved: 48 of 48 loads of D04 to D06, S03 to S05 and W6 have it. Taken for a count before, so a pattern
+    /// added or deleted left them pointing at another pattern, and SAP2000 26.3 dropped every auto lateral load of the
+    /// file on opening it (EN4, 2026-12-22: 28 seismic codes gone).</summary>
+    void AutoLoadPlaces()
     {
-        var max = 1;
-        foreach (var r in List("AutoSeismicLoads", create: true).Concat(List("AutoWindLoads", create: true)))
-            max = Math.Max(max, r.Items is { Count: > 2 } x && x[2].Bytes.Length >= 6 ? BitConverter.ToInt32(x[2].Bytes, 2) : throw NoTemplate("an auto load record's number"));
-        return max + 1;
+        var patterns = List("LoadPatterns");
+        for (var k = 0; k < patterns.Count; k++)
+        {
+            if (patterns[k].Items is not { Count: > 5 } pf || pf[5].Kind != Kind.Double || pf[5].Bytes.Length != 8) continue;
+            var both = BitConverter.ToInt64(pf[5].Bytes);
+            foreach (var (list, at) in new[] { ("AutoSeismicLoads", (int)(both & 0xFFFFFFFF)), ("AutoWindLoads", (int)(both >> 32)) })
+            {
+                if (at == 0) continue;
+                if (root.Field(list)?.Items is not { } loads || at < 0 || at > loads.Count || loads[at - 1].Items is not { Count: > 2 } f || f[2].Bytes.Length < 6)
+                    throw NoTemplate($"load pattern {patterns[k].Field("Name")?.Text}'s auto load {at}");
+                BinaryPrimitives.WriteInt32LittleEndian(f[2].Bytes.AsSpan(2), k + 1);
+            }
+        }
     }
 
     /// <summary>Puts an auto load record in its list and its place in the pattern's field 5: the first whole number for
     /// an auto seismic load, the second for an auto wind load, each 1-based in its own list, as SAP2000 26.3's P1 save
     /// keeps 17 seismic and 8 wind loads side by side (2026-12-14: CPM-EQ-ULOAD 1 ... CPM-EQ-UCOEF 17, CPM-W-A705 1 ...
-    /// CPM-W710 8). A pattern that has one already gets the new record in the old one's place, with the old one's
-    /// number, so no other pattern's place moves.</summary>
+    /// CPM-W710 8). A pattern that has one already gets the new record in the old one's place, so no other pattern's
+    /// place moves.</summary>
     void PutAutoLoad(string pattern, List<Value> pf, Value record, bool wind)
     {
         var name = wind ? "AutoWindLoads" : "AutoSeismicLoads";
@@ -161,20 +172,18 @@ public sealed partial class SdbEdits
         int seismicAt = (int)(both & 0xFFFFFFFF), windAt = (int)(both >> 32);
         if ((wind ? seismicAt : windAt) != 0) throw Refused($"an auto {(wind ? "wind" : "seismic")} load on {pattern}, which has an auto {(wind ? "seismic" : "wind")} load");
         var at = wind ? windAt : seismicAt;
-        var general = record.Items![2].Bytes;
         if (at > 0)
         {
             if (at > loads.Count || loads[at - 1].Items is not { Count: > 2 } old || old[2].Bytes.Length < 6) throw NoTemplate($"load pattern {pattern}'s auto load {at}");
-            BinaryPrimitives.WriteInt32LittleEndian(general.AsSpan(2), BitConverter.ToInt32(old[2].Bytes, 2));
             loads[at - 1] = record;
         }
         else
         {
-            BinaryPrimitives.WriteInt32LittleEndian(general.AsSpan(2), AutoLoadNumber());
             loads.Add(record);
             Recount(name);
             at = loads.Count;
         }
         pf[5].Bytes = BitConverter.GetBytes(wind ? (long)at << 32 : at);
+        AutoLoadPlaces();
     }
 }
