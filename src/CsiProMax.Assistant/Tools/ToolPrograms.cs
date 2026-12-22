@@ -168,6 +168,24 @@ public static class ToolPrograms
             : $"{StructuralModel.TargetName(Safe)} has no {type} load case: its Define > Load Cases offers {string.Join(", ", SafeCaseTypes)}, Nonlinear Staged Construction and Hyperstatic (define_hyperstatic_case).";
 
     /// <summary>
+    /// The frame section shapes SAFE's Define > Section Properties > Frame Sections > Add New Property offers: the whole
+    /// Section Shape list of Ehab's SAFE 20.1 picture (Frame Property Shape Type, 2026-12-21). The Engine's own form has
+    /// the same list (safeShapes in viewer.html).
+    /// </summary>
+    public static readonly string[] SafeFrameShapes = ["Steel I/Wide Flange", "Steel Channel", "Steel Castellated", "Steel Cellular", "Concrete Rectangular", "Concrete Trapezoid", "Concrete Circle", "Concrete Tee", "Concrete L", "General", "Auto Select"];
+
+    /// <summary>
+    /// The refusal of a frame section shape SAFE has not (a steel pipe or angle, a nonprismatic section, ...), on a SAFE
+    /// model; null otherwise. A section the model already holds in that shape can still be changed, so a file that came with
+    /// one is not locked.
+    /// </summary>
+    public static string? SafeShapeRefusal(StructuralModel model, string name, string shape) =>
+        model.Target != Safe || SafeFrameShapes.Contains(shape, StringComparer.OrdinalIgnoreCase)
+            || !(FrameTableShapes.Is(shape) || PropertyDefs.Shape(shape) is not null)
+            || model.FrameSections.Exists(s => s.Name == name && s.Shape == shape) ? null
+            : $"{StructuralModel.TargetName(Safe)} has no {shape} section: its Add New Property offers {string.Join(", ", SafeFrameShapes)}.";
+
+    /// <summary>
     /// The definition table families SAFE has not (none of SAFE's own .f2k exports or its forms has them): nonlinear hinges,
     /// link types other than Linear and their acceptance criteria, functions, auto seismic, wind and notional loads, the
     /// response spectrum, time history and buckling case tables, and shell uniform load sets. The SAFE every-command test ran
