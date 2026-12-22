@@ -56,6 +56,16 @@ public static partial class EdbSave
         foreach (var (name, (d, b, tf, tw, r)) in fillets.OrderBy(x => x.Key, StringComparer.Ordinal))
         {
             if (EdbEdits.FilletOf(opened, name) == r) continue;
+            // SAFE 20.1's fillet is known from its own save (EdbEdits.Safe20Sections.cs, Ehab 2026-12-22).
+            if (EdbEdits.IsSafe20File(opened))
+            {
+                if (EdbEdits.FilletOf(opened, name) is null && r == 0) continue;
+                if (EdbEdits.Safe20FilletUnknown(d, b, tf, tw, r) is { } why) { refused.Add($"frame section {name}: {why}"); continue; }
+                var fillet = $"frame section {name}: fillet radius {N(r)}";
+                plan.Add((fillet, e => e.SetSafe20Fillet(name, d, b, tf, tw, r)));
+                edits.Add(fillet);
+                continue;
+            }
             var lengthM = ModelUnits.LengthM(target.Units.Length) ?? 1;
             if (EdbEdits.FilletKnown(lengthM, d, b, tf, tw, r))
             {

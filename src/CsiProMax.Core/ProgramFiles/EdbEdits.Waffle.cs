@@ -9,7 +9,9 @@ namespace CsiProMax.ProgramFiles;
 /// 4 in the deck record's field 19, the overall depth in the membrane, bending and slab thicknesses (unlike a ribbed slab,
 /// whose membrane and bending thicknesses are 0), and fields 28-32: slab thickness, spacing along axis 1, spacing along
 /// axis 2, stem width at the top and at the bottom. Field 33 (a ribbed slab's rib axis) keeps the plain slab's value, as
-/// ETABS kept it.
+/// ETABS kept it. SAFE 20.1's own waffle slab (slab-waffle.FDB, Ehab 2026-12-22: overall depth 8, slab 4, stems 6 and 6,
+/// spacings 36 and 36) has the same slab type 4 and the overall depth in SlabThickness, with membrane and bending thickness
+/// 0 as its ribbed slab has; its ribs are the values every slab of the file holds, in the fields a ribbed slab uses.
 /// </summary>
 public sealed partial class EdbEdits
 {
@@ -19,11 +21,13 @@ public sealed partial class EdbEdits
 
     const int WaffleSlab = 4;
 
+    /// <summary>The colour SAFE 20.1 gave Slab2 in Ehab's slab-stiff and slab-waffle.FDB.</summary>
+    const int Safe20SlabColour = 16711935;
+
     /// <summary>Adds a waffle slab property of the given slab thickness from a plain slab property of ETABS 23.2's format
-    /// (FS21 of FINALSAVES). SAFE 20.1's slab records are of another format, and no SAFE save of a waffle slab is read yet.</summary>
+    /// (FS21 of FINALSAVES) or of SAFE 20.1's (slab-waffle.FDB).</summary>
     public void AddWaffleSlabProperty(string name, string like, string modeling, double thickness, WaffleRibs ribs)
     {
-        if (IsSafe20) throw Refused("a waffle slab in SAFE 20.1's file, whose slab records no waffle save shows yet");
         var model = modeling switch { "ShellThin" => 1, "ShellThick" => 2, _ => throw Refused($"a waffle slab of modelling type {modeling}; the proven ones are ShellThin and ShellThick") };
         if (!(thickness > 0)) throw Refused($"a thickness of {N(thickness)}");
         if (!(ribs.OverallDepth > thickness) || !(ribs.WidthTop > 0) || !(ribs.WidthBottom > 0) || !(ribs.Spacing1 > ribs.WidthTop) || !(ribs.Spacing2 > ribs.WidthTop))
@@ -36,8 +40,8 @@ public sealed partial class EdbEdits
         if (d[19].Number != 0 && d[19].Number != WaffleSlab) throw Refused($"a waffle slab like {like}, of another slab type");
         d[19].Number = WaffleSlab;
         f[6].Number = model;
-        copy.Field("Color")!.Number = NewColour;
-        foreach (var field in new[] { "MembraneThickness", "BendingThickness", "SlabThickness" }) SetDouble(copy.Field(field)!, ribs.OverallDepth);
+        copy.Field("Color")!.Number = IsSafe20 ? Safe20SlabColour : NewColour;
+        foreach (var field in new[] { "MembraneThickness", "BendingThickness", "SlabThickness" }) SetDouble(copy.Field(field)!, IsSafe20 && field != "SlabThickness" ? 0 : ribs.OverallDepth);
         SetDouble(f[28], thickness);
         SetDouble(f[29], ribs.Spacing1);
         SetDouble(f[30], ribs.Spacing2);
