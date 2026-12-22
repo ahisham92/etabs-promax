@@ -46,7 +46,7 @@ public static class SapCurve
             // from I to J), its points equally spaced in that parameter.
             var n = Cross(a, b);
             var at = Dot(a, a) / Dot(a, b);
-            if (!(Dot(n, n) > 1e-18 * Dot(a, a) * bb) || !(at > 0 && at < 1)) throw new ArgumentException("The third point does not give a parabola between the frame's ends.");
+            if (!(Dot(n, n) > 1e-18 * Dot(a, a) * bb) || !(at > 0 && at < 1)) throw new ArgumentException("The third point does not give a parabola between the frame's ends: it is on the frame's own line, or too far from its middle for the frame's length.");
             var c2 = Scale(Sub(a, Scale(b, at)), 1 / (at * at - at));
             var c1 = Sub(b, c2);
             return [.. Enumerable.Range(0, segments + 1).Select(k => k == segments ? j : Add(i, Add(Scale(c1, (double)k / segments), Scale(c2, (double)k / segments * k / segments))))];
