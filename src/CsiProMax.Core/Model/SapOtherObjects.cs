@@ -94,7 +94,8 @@ public static class SapOtherObjects
     /// <summary>
     /// Sets a tendon's profile, as SAP2000's Tendon Data form and TendonObj.SetTendonData do: its points from I to J, the
     /// first "Start of Tendon", each after it Linear, a parabola (its intermediate point then its end point) or a circle (the
-    /// same). The first point must be at joint I and the last at J. Keeps MaxDiscLen and LoadGroup (SAP2000's defaults when
+    /// same). The ends stand at joints I and J or square to them across the line between them: SAP2000's Quick Start puts
+    /// both 0.3048 m above their joints (save S4a, 2026-12-22). Keeps MaxDiscLen and LoadGroup (SAP2000's defaults when
     /// the tendon has none: 1.524 m, ALL).
     /// </summary>
     public static void SetTendonProfile(StructuralModel m, string name, IReadOnlyList<(string SegType, double[] Point)> points, double? maxDiscLength = null, string? loadGroup = null)
@@ -114,8 +115,10 @@ public static class SapOtherObjects
             if (w.EndsWith("End Point", StringComparison.Ordinal) && w != "Linear" && (i == 0 || points[i - 1].SegType != w.Replace("End", "Intermediate", StringComparison.Ordinal)))
                 throw new ArgumentException($"Point {i + 1}, a {w}, follows its {w.Replace("End", "Intermediate", StringComparison.Ordinal)}.");
         }
-        static bool Same(double[] a, double[] b) => Math.Abs(a[0] - b[0]) < 1e-6 && Math.Abs(a[1] - b[1]) < 1e-6 && Math.Abs(a[2] - b[2]) < 1e-6;
-        if (tendon.Points.Count == 2 && (!Same(points[0].Point, tendon.Points[0]) || !Same(points[^1].Point, tendon.Points[1])))
+        double[] pi = tendon.Points[0], pj = tendon.Points[^1];
+        double Along(double[] p) => (p[0] - pi[0]) * (pj[0] - pi[0]) + (p[1] - pi[1]) * (pj[1] - pi[1]) + (p[2] - pi[2]) * (pj[2] - pi[2]);
+        var whole = Along(pj);
+        if (tendon.Points.Count == 2 && whole > 0 && (Math.Abs(Along(points[0].Point) / whole) > 1e-6 || Math.Abs(Along(points[^1].Point) / whole - 1) > 1e-6))
             throw new ArgumentException($"The profile starts at the tendon's joint I ({string.Join(", ", tendon.Points[0])}) and ends at its joint J ({string.Join(", ", tendon.Points[1])}).");
         var general = Rows(m, "tendon", name, "Tendon Layout Data 01 - General").FirstOrDefault() ?? [];
         var g = new Dictionary<string, string>(StringComparer.Ordinal)

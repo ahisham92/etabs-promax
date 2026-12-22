@@ -2944,8 +2944,6 @@ public static partial class SdbSave
             var (ji, jj) = (S(r, "JointI"), S(r, "JointJ"));
             var ends = new[] { ji, jj }.Select(j => nowJoints.TryGetValue(j, out var jr) ? Xyz(jr) : ((double, double, double)?)null).ToList();
             var maxDisc = general is not null && S(general, "MaxDiscLen").Length > 0 ? D(general, "MaxDiscLen") : 1.524;
-            static bool At(Dictionary<string, string> sg, (double X, double Y, double Z)? p) =>
-                p is { } q && Math.Abs(D(sg, "XGlobal") - q.X) < 1e-6 && Math.Abs(D(sg, "YGlobal") - q.Y) < 1e-6 && Math.Abs(D(sg, "ZGlobal") - q.Z) < 1e-6;
             // Other tables of the tendon (its loads, modifiers, output stations...) were not in the saves.
             // SAP2000 keys some tendon tables by Frame with Tendon=Yes (local axes, tension limits, temperatures, loads:
             // SapOtherObjects.ByFrame): a new tendon's Local Axis Rotation 30 in "Tendon Local Axes Assignments 1" was
@@ -2959,15 +2957,31 @@ public static partial class SdbSave
             var angle = axes.Count == 1 && S(axes[0], "Angle").Length > 0 ? D(axes[0], "Angle") : 0;
             // Segments after the start: Linear, or a Parabola Intermediate Point and its Parabola End Point (sap-tendon-shapes
             // P1-P3, S1-S2 on the pile model and D19011, sloping and level, Ehab 2026-12-07); the last ends at joint J.
-            var kinds = segs.Skip(1).Select(x => EdbTendonKind(S(x, "SegType"))).ToList();
-            var shapeOk = segs.Count >= 2 && S(segs[0], "SegType").Equals("Start of Tendon", StringComparison.OrdinalIgnoreCase) && kinds.All(k => k > 0)
-                && Enumerable.Range(0, kinds.Count).All(k => kinds[k] != SdbEdits.TendonParabolaMid || k + 1 < kinds.Count && kinds[k + 1] == SdbEdits.TendonParabolaEnd)
-                && Enumerable.Range(0, kinds.Count).All(k => kinds[k] != SdbEdits.TendonParabolaEnd || k > 0 && kinds[k - 1] == SdbEdits.TendonParabolaMid);
-            if (sect is null || !shapeOk || !At(segs[0], ends[0]) || !At(segs[^1], ends[1]) || general is not null && S(general, "LoadGroup") is not ("" or "ALL" or "All") || others.Count > 0)
+            // Its ends may stand off the joints, square to the line between them (S4a, 2026-12-22): AddTendon checks that.
+            var path = TendonPath(segs);
+            if (sect is null || path is null || ends.Contains(null) || general is not null && S(general, "LoadGroup") is not ("" or "ALL" or "All") || others.Count > 0)
             { No($"tendon {name} ({string.Join(", ", segs.Select(x => S(x, "SegType")))}{(others.Count > 0 ? "; " + string.Join(", ", others) : "")}): only a tendon from joint I to joint J of linear and parabola segments, load group ALL, was in the saves"); continue; }
             var section = S(sect, "TendonSect");
-            var path = segs.Skip(1).Select((x, k) => (kinds[k], D(x, "XGlobal"), D(x, "YGlobal"), D(x, "ZGlobal"))).ToList();
-            Do($"add tendon {name} from {ji} to {jj} ({section}{(path.Count > 1 ? $", {path.Count} segments" : "")})", e => { e.AddTendon(name, ji, jj, section, maxDisc, path); if (angle != 0) e.SetFrameLocalAngle(name, angle); });
+            var start = (D(segs[0], "XGlobal"), D(segs[0], "YGlobal"), D(segs[0], "ZGlobal"));
+            Do($"add tendon {name} from {ji} to {jj} ({section}{(path.Count > 1 ? $", {path.Count} segments" : "")})", e => { e.AddTendon(name, ji, jj, section, maxDisc, path, start); if (angle != 0) e.SetFrameLocalAngle(name, angle); });
+        }
+
+        // A tendon the file has given another shape in Tendon Data (Quick Start, the Parabolic Calculator or its points typed;
+        // S4a, 2026-12-22). Its load group is kept: another group is left to the comparison below.
+        const string Layout1 = "TENDON LAYOUT DATA 01 - GENERAL", Layout2 = "TENDON LAYOUT DATA 02 - SEGMENTS";
+        foreach (var name in wasTendonObjects.Keys.Where(n => n.Length > 0 && !tendonsDone.Contains(n)))
+        {
+            List<Dictionary<string, string>> Of(Dictionary<string, List<Dictionary<string, string>>> t, string table) => T(t, table).Where(x => S(x, "Tendon") == name).ToList();
+            var (a, b, ga, gb) = (Of(was, Layout2), Of(now, Layout2), Of(was, Layout1).FirstOrDefault(), Of(now, Layout1).FirstOrDefault());
+            if (b.Count == 0 || gb is null || ga is null || S(ga, "LoadGroup") != S(gb, "LoadGroup")) continue;
+            static string Say(Dictionary<string, string> x) => string.Join(" ", S(x, "SegType"), S(x, "XGlobal"), S(x, "YGlobal"), S(x, "ZGlobal"));
+            if (a.Select(Say).SequenceEqual(b.Select(Say)) && S(ga, "MaxDiscLen") == S(gb, "MaxDiscLen")) continue;
+            var path = TendonPath(b);
+            if (path is null) continue;
+            foreach (var x in a.Concat(b)) Handled(Layout2, x);
+            Handled(Layout1, ga); Handled(Layout1, gb);
+            var (start, disc) = ((D(b[0], "XGlobal"), D(b[0], "YGlobal"), D(b[0], "ZGlobal")), D(gb, "MaxDiscLen"));
+            Do($"tendon {name}: a new shape of {path.Count} segment{(path.Count == 1 ? "" : "s")}", e => e.SetTendonShape(name, disc, start, path));
         }
 
         // A tendon the file has given another section (TendonObj.SetProperty, P20d from P20c, 2026-12-16): SAP2000 changed
@@ -3313,6 +3327,18 @@ public static partial class SdbSave
             refused.Add($"new {what}{(added.Count == 1 ? "" : "s")} {string.Join(", ", added.Take(10))}{(added.Count > 10 ? $" and {added.Count - 10} more" : "")} " +
                 $"{(added.Count == 1 ? "is" : "are")} not written into the .SDB by the Engine yet: no SAP2000 save shows a new {what}'s records (needs a SAP2000 26.3 save of {save})");
         }
+    }
+
+    /// <summary>A tendon's segments after its start, as SdbEdits takes them; null when one is of a kind no save has shown
+    /// (a circle) or a parabola lacks its middle or end point.</summary>
+    static List<(long Type, double X, double Y, double Z)>? TendonPath(List<Dictionary<string, string>> segs)
+    {
+        if (segs.Count < 2 || !S(segs[0], "SegType").Equals("Start of Tendon", StringComparison.OrdinalIgnoreCase)) return null;
+        var kinds = segs.Skip(1).Select(x => EdbTendonKind(S(x, "SegType"))).ToList();
+        for (var k = 0; k < kinds.Count; k++)
+            if (kinds[k] <= 0 || kinds[k] == SdbEdits.TendonParabolaMid && (k + 1 == kinds.Count || kinds[k + 1] != SdbEdits.TendonParabolaEnd)
+                || kinds[k] == SdbEdits.TendonParabolaEnd && (k == 0 || kinds[k - 1] != SdbEdits.TendonParabolaMid)) return null;
+        return segs.Skip(1).Select((x, k) => ((long)kinds[k], D(x, "XGlobal"), D(x, "YGlobal"), D(x, "ZGlobal"))).ToList();
     }
 
     /// <summary>The settings of the nonlinear static case SAP2000 26.3's Convert Combos to Nonlinear Cases makes (sap-kind-cd
