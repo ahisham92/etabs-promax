@@ -194,7 +194,7 @@ internal sealed class UpdateWindow : Window
             // A detail on "updated" is the restart note: what of the new version shows only after ETABS restarts.
             UpdateStage.Updated => s.Detail is { } note ? $"Updated to {s.Version}. {note}" : $"Updated to {s.Version}. You can keep working; no restart needed.",
             UpdateStage.UpToDate => s.Detail ?? $"{Product} {Updater.CurrentText} is up to date.",
-            UpdateStage.RestartNeeded => s.Detail ?? $"Downloaded. This window opens again on the new version by itself as soon as no work is running; {Csi.Name} stays open.",
+            UpdateStage.RestartNeeded => s.Detail ?? $"Downloaded. Click Switch at the top of this window to move to it; {Csi.Name} stays open.",
             UpdateStage.Failed => s.Detail ?? "The update didn't finish. Nothing changed; it is tried again later.",
             UpdateStage.Cancelled => s.Detail ?? "The update was cancelled.",
             UpdateStage.Available => $"{Product} {s.Version} is available. Use Update on the ribbon to install it now.",

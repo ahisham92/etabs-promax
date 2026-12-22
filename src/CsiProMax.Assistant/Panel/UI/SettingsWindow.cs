@@ -676,7 +676,7 @@ public sealed class SettingsWindow : Window
     {
         var page = new StackPanel();
         page.Children.Add(Place("AutoUpdate", _autoUpdate));
-        page.Children.Add(Hint($"New versions install while {Csi.Name} stays open and switch over when no job is running."));
+        page.Children.Add(Hint($"New versions download while {Csi.Name} stays open. An open window moves to one when you click Switch at its top; a window you open starts on the newest."));
         var tests = Check("Get test builds before they are released to everyone (only on the PC that runs the field test)");
         tests.IsChecked = _settings.TestBuilds;
         tests.Click += (_, _) => _settings.TestBuilds = tests.IsChecked == true;
