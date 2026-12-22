@@ -581,7 +581,7 @@ static partial class EdbEditsTests
             Check(shell[22].Double == 36e6 && shell[23].Double == 24000 && shell[24].Double == 9000 && shell[25].Double == 3000 && shell[26].Double == 2.16e14, "area, perimeter, centroid, polar moment");
             Check(Numbers(shell[7].Items![1].Items![4]) == "12000 12000" && Numbers(shell[7].Items![1].Items![5]) == "0 6000", "the second edge");
             Check(Connected(List(back, 4, 0)[1]) == ("2 2 2 3 3", "1 2 6 1 2"), "joint 2 lists both areas");
-            Refused(() => new EdbEdits(back).AddArea(["2", "3", "6", "5"], "SLAB200"), "exists already", "a second slab on the same bay");
+            Refused(() => new EdbEdits(back).AddArea(["2", "3", "6", "5"], "SLAB200"), "on one story", "a second slab on the same bay");
             // Clockwise corners are kept since tonight's E5 (CPM-FCW): over the same bay they are refused as a second slab.
             Refused(() => new EdbEdits(back).AddArea(["2", "5", "6", "3"], "SLAB200"), "exists already", "clockwise joints on the same bay");
             Refused(() => new EdbEdits(back).AddArea(["1", "2", "5"], "SLAB200"), "four edge releases", "a triangle on a model whose floors keep no fourth edge release (R13 proved three corners on one that does)");

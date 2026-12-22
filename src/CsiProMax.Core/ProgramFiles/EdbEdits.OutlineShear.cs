@@ -125,11 +125,15 @@ public sealed partial class EdbEdits
             if (width <= 0) continue;
             var m = (int)Math.Floor(p + close);
             double x = p - m, y = 1 - x;
-            if (x < close)
+            var under = lines[m] - (At(triangle.OrderBy(At).ElementAt(1)) - low);
+            // The running sum just short of the corner: the corner is in the slice after the line, counted like any other corner
+            // inside a slice (SWEEP13, 2026-12-22: 122 angles in mm, 60 x 60 x 6 among them, As2 and As3 equal to ETABS's).
+            if (x < close && under < 0) (x, y) = (0, 1);
+            else if (x < close)
             {
                 // The corner stands on a slice line. When the running sum puts the line just past it, the corner is still in the
                 // slice before, which then counts the full width.
-                if (lines[m] > At(triangle.OrderBy(At).ElementAt(1)) - low && before >= 1 - close)
+                if (under > 0 && before >= 1 - close)
                 {
                     area[m - 1] += width * 0.5 / before;
                     moment[m - 1] += width * (p - 1 / 3.0) - width * (p - 0.5 - (p / 2 - 1 / 3.0) / before);

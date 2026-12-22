@@ -30,15 +30,28 @@ public sealed partial class EdbEdits
 {
     /// <summary>Why a steel angle of these sizes is not written, or null: two thicknesses (ETABS's torsion constant was 1.6%
     /// off the mesh's on one of them, 100 x 100 x 10 x 3.25), smaller or thinner than anything ETABS was seen to follow the
-    /// rules on, or a corner that stands on a slice line only by rounding.</summary>
+    /// rules on, or an inner corner on a slice line that ETABS was not seen to make (AngleOnLine).</summary>
     public static string? AngleUnknown(double d, double b, double tf, double tw, double lengthM) =>
         !ByRule(lengthM) ? NotMadeInEtabs(lengthM, "L", d, b, tf, tw)
         : Math.Abs(tf - tw) > 1e-9 * tf ? $"{SteelSizeRefusal} an angle with two thicknesses"
         : Math.Min(d, b) * lengthM < 0.0299 ? $"{SteelSizeRefusal} an angle under 30 mm"
         : tf < 0.0099 * Math.Max(d, b) ? $"{SteelSizeRefusal} an angle thinner than 1/100 of its leg"
         : Math.Abs(1 - tf / d - tw / b) < 0.025 ? $"{SteelSizeRefusal} an angle whose inner corner is in line with its ends"
-        : OutlineRounding(AngleOutline(d, b, tf, tw)) ? $"{SteelSizeRefusal} a corner on one of its slice lines ({N(d)} x {N(b)} x {N(tf)})"
+        : AngleOnLine(d, tf) && AngleInMm(d, b, tf) is null ? $"{SteelSizeRefusal} a corner on one of its slice lines ({N(d)} x {N(b)} x {N(tf)})"
         : null;
+
+    // Whether the inner corner stands on a slice line across the depth that the running sum puts just past it (90 x 90 x 9:
+    // line 10 at 9.000000000000002). ETABS's As2 is then up to 1.4e-4 under the slices', by a rule not found, so those angles
+    // are written with ETABS's own As2 (AngleInMm) or refused. The other 222 of SWEEP13 follow the rule.
+    static bool AngleOnLine(double d, double tf)
+    {
+        double share = tf / d * 100;
+        var k = (int)Math.Round(share);
+        return Math.Abs(share - k) < 1e-6 && SliceLines(d)[k] > tf;
+    }
+
+    // ETABS's own values for such an angle in a model in millimetres (SWEEP13 and SWEEP15 of 2026-12-22), or null.
+    static (int Field, double Value)[]? AngleInMm(double d, double b, double t) => MetreSize("LM", d / 1000, b / 1000, t / 1000);
 
     /// <summary>Adds a steel angle with a vertical leg d of thickness tw and a horizontal leg b of thickness tf, in a steel material.</summary>
     public void AddSteelAngle(string name, string like, string material, double d, double b, double tf, double tw, double lengthM)
@@ -74,8 +87,8 @@ public sealed partial class EdbEdits
         var px = PlasticAxis(x => x <= tw ? d * x : d * tw + tf * (x - tw), area, b, cx);
         var z33 = PlasticBands([(0, tf, b), (tf, d, tw)], py);
         var z22 = PlasticBands([(0, tw, d), (tw, b, tf)], px);
-        var j = MeshTorsion([0, tw, b], [0, tf, d], (x, y) => x <= tw || y <= tf, area);
         var outline = AngleOutline(d, b, tf, tw);
+        var j = MeshTorsion([0, tw, b], [0, tf, d], outline, area);
         var as2 = OutlineShearArea(outline, false, i33);
         var as3 = OutlineShearArea(outline, true, i22);
         var (f31, f32) = AngleShearCentre(d, b, tf, tw);
@@ -93,7 +106,8 @@ public sealed partial class EdbEdits
             (68, Math.Pow(Math.Min(tf, tw), 3) / 36 * (Math.Pow(d - tf / 2, 3) + Math.Pow(b - tw / 2, 3))),
         };
         foreach (var (index, value) in values) if (s[index].Kind == Kind.Double) SetDouble(s[index], value);
-        if (lengthM == 1) foreach (var (index, value) in MetreSize("L", d, b, tf, tw) ?? []) SetDouble(s[index], value);
+        var own = lengthM == 1 ? MetreSize("L", d, b, tf, tw) : AngleOnLine(d, tf) ? AngleInMm(d, b, tf) : null;
+        foreach (var (index, value) in own ?? []) SetDouble(s[index], value);
         if (section.Field("Polygons") is { } polygons) polygons.Items = null;
         if (section.Field("Rebars") is { } rebars) { rebars.Items = null; s[90].Number = 0; }
         section.Field("Color")!.Number = NewColour;

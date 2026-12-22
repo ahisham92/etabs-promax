@@ -55,6 +55,12 @@ static class EdbExactRefusalTests
         ("SWEEP8 AD03", 200, 300, 199, 100.5, 49835.58744397241, 49809.337658027995, 466537626.04563653, 448832890.3185036, 198018294.38410544, 4487512.1862598965, 2980116.5832186756),
         ("SWEEP9 AH52", 200, 300, 100, 157.5, 36058.31386671318, 36504.39408275245, 200483942.73699203, 309988274.84631157, 141403688.5245902, 3123984.375, 2118281.25),
         ("SWEEP9 AH97", 200, 300, 100, 292.5, 49370.54297343013, 49189.98945860956, 459945589.7544399, 433751626.78006315, 197476265.82278478, 4389609.375, 2962031.25),
+        // The inner corner on a slice line that the running sum puts just short of it.
+        // XA010: ETABS leaves one cell out of the torsion mesh (EdbEdits.MeshTorsion).
+        ("SWEEP13 XA010", 45, 60, 9, 9, 388.5865101459431, 492.7855557204417, 22171.212238760352, 295862.625, 141152.625, 13446.000039342218, 8067.60000001508),
+        ("SWEEP13 XA022", 60, 60, 6, 6, 320.9426236861892, 320.97108982435594, 8055.8842435328725, 233285.68421052632, 233285.68421052632, 9822.600000059281, 9822.600000059281),
+        ("SWEEP13 XA024", 60, 60, 12, 12, 678.3157065372194, 678.4025416275701, 59594.60809822395, 407232.00000000006, 407232.00000000006, 18057.600000004648, 18057.600000004648),
+        ("SWEEP13 XA051", 65, 60, 9, 9, 530.8986557594573, 500.1136132776108, 27383.847319493318, 334915.448275862, 410710.448275862, 14275.938461561169, 16536.600001651765),
     ];
 
     // Trapezoid: depth, top width, bottom width.
@@ -157,7 +163,7 @@ static class EdbExactRefusalTests
             var bad = new List<string>();
             void Same(string what, double ours, double theirs) { if (Math.Abs(ours / theirs - 1) > 1e-8) bad.Add($"{what}: {ours:R}, ETABS {theirs:R}"); }
             foreach (var s in SteelI.Where(s => s.B == s.Bb && s.Tf == s.Tfb)) Same(s.Name, EdbEdits.IShapeTorsion(s.D, s.B, s.Tf, s.Tw), s.J);
-            foreach (var s in Angles) Same(s.Name, EdbEdits.MeshTorsion([0, s.Tw, s.B], [0, s.Tf, s.D], (x, y) => x <= s.Tw || y <= s.Tf, s.B * s.Tf + (s.D - s.Tf) * s.Tw), s.J);
+            foreach (var s in Angles) Same(s.Name, EdbEdits.MeshTorsion([0, s.Tw, s.B], [0, s.Tf, s.D], EdbEdits.AngleOutline(s.D, s.B, s.Tf, s.Tw), s.B * s.Tf + (s.D - s.Tf) * s.Tw), s.J);
             foreach (var s in Trapezoids) Same(s.Name, EdbEdits.TrapezoidTorsion(s.D, s.B, s.Bb), s.J);
             Check(bad.Count == 0, string.Join("; ", bad));
         });
@@ -187,7 +193,12 @@ static class EdbExactRefusalTests
             // In metres only the sizes ETABS was seen to make, whatever the rules say.
             Check(EdbEdits.SteelIUnknown(0.5013, 0.2, 0.016, 0.01, 1)!.Contains("not in millimetres", StringComparison.Ordinal), "a metre size ETABS was not seen to make");
             Check(EdbEdits.AngleUnknown(0.1, 0.1, 0.01, 0.01, 1) is null && EdbEdits.AngleUnknown(4, 4, 0.5, 0.5, 0.0254) is not null, "angles in metres and in inches");
-            Check(EdbEdits.PipeUnknown(60.3, 4, 0.001) is null && EdbEdits.PipeUnknown(0.3, 0.01, 1) is null && EdbEdits.PipeUnknown(0.0603, 0.004, 1) is not null, "pipes");
+            Check(EdbEdits.PipeUnknown(60.3, 4, 0.001) is null && EdbEdits.PipeUnknown(0.3, 0.01, 1) is null && EdbEdits.PipeUnknown(0.0603, 0.004, 1) is null, "pipes");
+            Check(EdbEdits.PipeUnknown(0.07635, 0.002, 1) is not null && EdbEdits.PipeUnknown(4, 0.25, 0.0254) is not null, "a circle between 38.15 and 38.2 mm in metres, a pipe in inches");
+            // SWEEP12 and SWEEP14, models in metres: 22 sides up to 38.15 mm in radius, 24 from 38.2 mm; in millimetres never under 24.
+            Check(EdbEdits.PipeSides(0.03815, 1) == 22 && EdbEdits.PipeSides(0.0382, 1) == 24 && EdbEdits.PipeSides(0.0508, 1) == 26 && EdbEdits.PipeSides(0.03, 0.001) == 24, "a pipe's sides");
+            // An inner corner on a slice line that ETABS's running sum puts just past it, on a size ETABS was not seen to make.
+            Check(EdbEdits.AngleUnknown(60, 60, 6, 6, 0.001) is null && EdbEdits.AngleUnknown(90, 90, 9, 9, 0.001) is null && EdbEdits.AngleUnknown(90, 137, 9, 9, 0.001)!.Contains("slice lines", StringComparison.Ordinal), "an angle with its corner on a slice line");
             Check(EdbEdits.TrapezoidUnknown(600, 300, 310, 0.001)!.Contains("close to a rectangle", StringComparison.Ordinal), "300 over 310");
             Check(EdbEdits.TrapezoidUnknown(600, 300, 3000, 0.001)!.Contains("over 4 times", StringComparison.Ordinal), "300 over 3000");
             Check(EdbEdits.TrapezoidUnknown(2000, 300, 200, 0.001) is not null && EdbEdits.TrapezoidUnknown(4000, 300, 200, 0.001) is not null, "two sizes with ETABS's torsion constant 1e-4 off");
