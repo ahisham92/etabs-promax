@@ -64,15 +64,17 @@ public static class S2kWriter
         Add(tables, "ACTIVE DEGREES OF FREEDOM", new[] { "UX", "UY", "UZ", "RX", "RY", "RZ" }.Select(dofKey => (dofKey, activeDof?.GetValueOrDefault(dofKey) is { Length: > 0 } dofOn ? dofOn : "Yes")).ToList());
         // GLOBAL, then the other systems Define > Coordinate Systems/Grids keeps (DefineTables.SapHinges "Coordinate Systems").
         var otherSystems = (m.DefinitionTables?.GetValueOrDefault("Coordinate Systems") ?? []).Where(r => !(r.GetValueOrDefault("Name") ?? "").Equals("GLOBAL", StringComparison.OrdinalIgnoreCase)).ToList();
-        Add(tables, "COORDINATE SYSTEMS", new[] { Row(("Name", "GLOBAL"), ("Type", "Cartesian"), ("X", "0"), ("Y", "0"), ("Z", "0"), ("AboutZ", "0"), ("AboutY", "0"), ("AboutX", "0")) }
+        // GLOBAL converted to a general grid (S5a, 2026-12-22): its lines are General Grids rows, and it has no Grid Lines rows.
+        var generalGlobal = (m.DefinitionTables?.GetValueOrDefault("General Grids") ?? []).Any(r => (r.GetValueOrDefault("CoordSys") ?? "").Equals("GLOBAL", StringComparison.OrdinalIgnoreCase));
+        Add(tables, "COORDINATE SYSTEMS", new[] { Row(("Name", "GLOBAL"), ("Type", generalGlobal ? "General" : "Cartesian"), ("X", "0"), ("Y", "0"), ("Z", "0"), ("AboutZ", "0"), ("AboutY", "0"), ("AboutX", "0")) }
             .Concat(otherSystems.Select(r => (IReadOnlyList<(string, string)>)DefineTables.SapHinges["Coordinate Systems"].Where(r.ContainsKey).Select(f => (f, r[f])).ToList())));
 
         // Grids: the plan grids, and a Z grid line at each story level so the levels can still be found in SAP2000.
         var grids = new List<IReadOnlyList<(string, string)>>();
-        foreach (var g in m.Grids)
+        foreach (var g in m.Grids.Where(_ => !generalGlobal))
             grids.Add(Row(("CoordSys", "GLOBAL"), ("AxisDir", g.Direction == "Y" ? "Y" : "X"), ("GridID", g.Label), ("XRYZCoord", N(g.Coordinate)),
                 ("LineType", "Primary"), ("LineColor", "Gray8Dark"), ("Visible", GridWord(g, "VISIBLE", "Yes")), ("BubbleLoc", GridWord(g, "BUBBLELOC", g.Direction == "Y" ? "Start" : "End"))));
-        for (var i = 0; i < m.Stories.Count; i++)
+        for (var i = 0; i < m.Stories.Count && !generalGlobal; i++)
             grids.Add(Row(("CoordSys", "GLOBAL"), ("AxisDir", "Z"), ("GridID", m.Stories[i].Name), ("XRYZCoord", N(m.Elevation(i))),
                 ("LineType", "Primary"), ("LineColor", "Gray8Dark"), ("Visible", "Yes"), ("BubbleLoc", "End")));
         // The other systems' grid lines, as their Define Grid System Data form keeps them.

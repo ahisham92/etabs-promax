@@ -176,8 +176,12 @@ public sealed partial class SdbEdits
     static readonly byte[] CableObjectSeed = Convert.FromHexString("010D535F4C494E454F424A4543545304000000033133390000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002463353739306261662D343836322D346664372D386263392D613338623031336136356366000000000102000000010000007D1C000001000000000000000000000000000000000000000000000000000000020000000300000000000000000000E03F0300000000000000000000000000000000000000000000000000000000000000000000000014400000000000001440000000000000000000000000000001000100000000000000000000000000000000000000000000000000000000000001060000000000000000000000000000000000000000000000000000000100010A00000001010101010101010101010A000000010101010101010101010000000000000000000C00000001155459566563746F7253706563696669636174696F6E01000000010000000100000003000000010000000000000000000000000000000000F03F00000000000000000000000000000000010300000003000000000000000000F03F0000000000000080000000000000000000000000000000000000000000000000000000000000F0BF0000000000000000000000000000F03F0000000000000000010300000003000000000000000000F03F0000000000000080000000000000000000000000000000000000000000000000000000000000F0BF0000000000000000000000000000F03F0000000000000000010A0000000000000000000000000000000000000000000200000011000000011100000001075459506F696E740100000000000000000044400000000000003E40000000000000344001075459506F696E740100000000000000002844400000000000003E40000000000000344001075459506F696E740100000000000000005044400000000000003E40000000000000344001075459506F696E740100000000000000007844400000000000003E40000000000000344001075459506F696E74010000000000000000A044400000000000003E40000000000000344001075459506F696E74010000000000000000C844400000000000003E40000000000000344001075459506F696E74010000000000000000F044400000000000003E40000000000000344001075459506F696E740100000000000000001845400000000000003E40000000000000344001075459506F696E740100000000000000004045400000000000003E40000000000000344001075459506F696E740100000000000000006845400000000000003E40000000000000344001075459506F696E740100000000000000009045400000000000003E40000000000000344001075459506F696E74010000000000000000B845400000000000003E40000000000000344001075459506F696E74010000000000000000E045400000000000003E40000000000000344001075459506F696E740100000000000000000846400000000000003E40000000000000344001075459506F696E740100000000000000003046400000000000003E40000000000000344001075459506F696E740100000000000000005846400000000000003E40000000000000344001075459506F696E740100000000000000008046400000000000003E4000000000000034400110000000000000000000D43F000000000000D43F000000000000D43F000000000000D43F000000000000D43F000000000000D43F000000000000D43F000000000000D43F000000000000D43F000000000000D43F000000000000D43F000000000000D43F000000000000D43F000000000000D43F000000000000D43F000000000000D43F000000000000000000000000010E535F505454656E646F6E44617461010000000000000000FCA9F1D24D62F83F0100000000000000000000000000010B535F4361626C654461746101000000010000000008000000A09A655A8580F13FA09A655A8580F13F52E8A8C9CC7FF13F10F82B2CE8F6963F10F82B2CE8F6963F0000000000000000000000000000000000000000000000000000000000000000000000000000001440000000000000F03F010B535F437572766544617461010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000050000000900000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000");
 
     /// <summary>The cable types the saves showed, by the code SAP2000 keeps (C02: 8 Undeformed Length; C03: 6 Maximum
-    /// Vertical Sag). Each other type is refused until a save shows its code.</summary>
-    static readonly Dictionary<string, int> CableTypeCodes = new(StringComparer.OrdinalIgnoreCase) { ["Undeformed Length"] = 8, ["Maximum Vertical Sag"] = 6 };
+    /// Vertical Sag; F9 CB-1 to CB-7, 2026-12-22: the other seven, in the order of SAP2000's list).</summary>
+    static readonly Dictionary<string, int> CableTypeCodes = new(StringComparer.OrdinalIgnoreCase) 
+    {
+        ["Minimum Tension At I-End"] = 1, ["Minimum Tension At J-End"] = 2, ["Tension At I-End"] = 3, ["Tension At J-End"] = 4, ["Horizontal Tension Component"] = 5,
+        ["Maximum Vertical Sag"] = 6, ["Low-Point Vertical Sag"] = 7, ["Undeformed Length"] = 8, ["Undeformed Relative Length"] = 9,
+    };
 
     /// <summary>A cable section's weight and axial stiffness per length: its material's unit weight and E times its area.</summary>
     (double W, double EA) CableWeight(Value sect)
@@ -195,13 +199,27 @@ public sealed partial class SdbEdits
     /// within 2e-8 of SAP2000's). Its 17 curve points and 16 piece lengths: the inextensible catenary of the undeformed
     /// length at 16 equal arc lengths, and their chords, the curve's length their sum (P22e: SAP2000's own catenary
     /// parameter is an iterate, so the points come within about 2.5e-7 of its, as its tensions do; SAP2000 works a cable's
-    /// shape out again when it opens the file, cable-check X1, X2).</summary>
-    void Shape(Value c, int code, double value, double chord, double w, double ea, int segments = 1, double added = 0, double projected = 0, bool curve = false, double rise = 0)
+    /// shape out again when it opens the file, cable-check X1, X2).
+    /// Use Deformed Geometry (F3 CB-DEF and CB-SAGD, 2026-12-22): byte 32 of field 49 is 1 and the points are the stretched
+    /// cable's, at equal undeformed lengths. Model Cable Using Straight Frame Objects (F3 CB-FRM): the second cable field is 1, the
+    /// curve is the chord alone, each end carries half the weight, with no horizontal tension and no sag.</summary>
+    void Shape(Value c, int code, double value, double chord, double w, double ea, int segments = 1, double added = 0, double projected = 0, bool curve = false, double rise = 0, bool deformed = false, bool frames = false)
     {
-        if (Math.Abs(rise) > 1e-9 * chord) { SlopingShape(c, code, value, chord, rise, w, ea, segments, added, projected, curve); return; }
+        if (Math.Abs(rise) > 1e-9 * chord) { SlopingShape(c, code, value, chord, rise, w, ea, segments, added, projected, curve, deformed, frames); return; }
         var (h, l0) = (0.0, chord);
         for (var k = 0; k < (projected != 0 ? 30 : 1); k++)
-            (h, l0) = code == 8 ? Catenary.ForLength(chord, w + added + projected * chord / l0, ea, value) : Catenary.ForSag(chord, w + added + projected * chord / l0, ea, value);
+        {
+            var all = w + added + projected * chord / l0;
+            (h, l0) = code switch
+            {
+                1 or 2 => Catenary.ForLeastTension(chord, all, ea),
+                3 or 4 => Catenary.ForTension(chord, all, ea, value, true),
+                5 => Catenary.ForTension(chord, all, ea, value, false),
+                8 => Catenary.ForLength(chord, all, ea, value),
+                9 => Catenary.ForLength(chord, all, ea, value * chord),
+                _ => Catenary.ForSag(chord, all, ea, value), // a level cable's low point is its middle, where its sag is the most
+            };
+        }
         var wt = w + added + projected * chord / l0;
         var v = wt * l0 / 2;
         var tension = Math.Sqrt(h * h + v * v);
@@ -209,21 +227,39 @@ public sealed partial class SdbEdits
         var data = c.Field("Cable")!.Items!;
         data[0].Number = segments;
         data[2].Number = code;
-        SetDouble(data[3], tension); SetDouble(data[4], tension); SetDouble(data[5], h);
-        SetDouble(data[6], code == 6 ? value : sag); SetDouble(data[7], code == 6 ? value : sag);
+        SetDouble(data[3], code == 3 ? value : tension); SetDouble(data[4], code == 4 ? value : tension); SetDouble(data[5], code == 5 ? value : h);
+        SetDouble(data[6], code == 6 ? value : sag); SetDouble(data[7], code is 6 or 7 ? value : sag);
         var f = c.Items!;
         var tail = (byte[])f[49].Bytes.Clone();
         BitConverter.TryWriteBytes(tail.AsSpan(0), added);
         BitConverter.TryWriteBytes(tail.AsSpan(8), projected);
         BitConverter.TryWriteBytes(tail.AsSpan(tail.Length - 16), l0);
         BitConverter.TryWriteBytes(tail.AsSpan(tail.Length - 8), l0 / chord);
+        // A cable whose switches were on has points that are not the plain cable's: they are laid out again below.
+        var switched = tail[^17] != 0 || data[1].Number != 0;
+        tail[^17] = (byte)(deformed ? 1 : 0);
+        data[1].Number = frames ? 1 : 0;
         f[49].Bytes = tail;
+        if (frames)
+        {
+            SetDouble(data[3], wt * l0 / 2); SetDouble(data[4], wt * l0 / 2); SetDouble(data[5], 0); SetDouble(data[6], 0); SetDouble(data[7], 0);
+            var two = f[f.FindIndex(x => x.Name == "CurvePoints")];
+            two.Items = [two.Items![0], two.Items[^1]];
+            Count(two);
+            f[43].Number = 2;
+            f[45].Items = [f[45].Items![0]];
+            Count(f[45]);
+            SetDouble(f[45].Items![0], chord);
+            SetDouble(f[FLength], chord);
+            return;
+        }
         // A new cable (AddCable, C02, C03) keeps its 16 equal pieces along the chord, as those saves have them.
         if (!curve) return;
-        if (code == 8 && Math.Abs(l0 - chord) < 1e-12 * chord) { StraightPieces(c, segments); return; }
+        var straight = !deformed && Math.Abs(l0 - chord) < 1e-12 * chord;
+        if (straight && (code == 8 || switched)) { StraightPieces(c, segments); return; }
         // The curve: catenary parameter a with 2a sinh(span / 2a) = L0, from the I end along the chord, z down.
         var points = f[f.FindIndex(x => x.Name == "CurvePoints")].Items!;
-        if (points.Count < 2 || l0 <= chord) return;
+        if (points.Count < 2 || l0 <= chord && !deformed) return;
         var pieces = Pieces(c, segments);
         var endPoint = points[^1];
         double lo = 1e-6 * chord, hi = 1e9 * chord;
@@ -240,6 +276,13 @@ public sealed partial class SdbEdits
             var t = l0 * k / pieces - l0 / 2;
             var along = k == 0 ? 0 : k == pieces ? chord : shape?[k].Along ?? chord / 2 + a * Math.Asinh(t / a);
             var down = k == 0 || k == pieces ? 0 : shape?[k].Down ?? low - a * Math.Sqrt(1 + t / a * (t / a));
+            if (deformed && k > 0 && k < pieces)
+            {
+                // The elastic catenary at s along its undeformed length: H constant, V less the weight up to there.
+                var s = l0 * k / pieces;
+                along = h * s / ea + h / wt * (Math.Asinh(v / h) - Math.Asinh((v - wt * s) / h));
+                down = (v * s - wt * s * s / 2) / ea + (Math.Sqrt(h * h + v * v) - Math.Sqrt(h * h + (v - wt * s) * (v - wt * s))) / wt;
+            }
             pts[k] = (x0 + ux * along, y0 + uy * along, z0 - down);
             var q = points[k].Items!;
             SetDouble(q[0], pts[k].X); SetDouble(q[1], pts[k].Y); SetDouble(q[2], pts[k].Z);
@@ -299,13 +342,15 @@ public sealed partial class SdbEdits
     /// saved one 10 m long and 2 m up (X9a to X9c of P01, 2026-12-22): the same fields as a level cable's, the elastic
     /// catenary between the two ends, which comes within 1e-7 of its tensions and sag. The largest sag is measured straight
     /// down from the chord; the low point's from the lower end, 0 when the lower end is the low point (X9a).</summary>
-    void SlopingShape(Value c, int code, double value, double chord, double rise, double w, double ea, int segments, double added, double projected, bool curve)
+    void SlopingShape(Value c, int code, double value, double chord, double rise, double w, double ea, int segments, double added, double projected, bool curve, bool deformed, bool frames)
     {
+        if (deformed || frames) throw Refused("a sloping cable on its deformed geometry or by straight frame objects: F3's were level");
+        if (code is not (6 or 8 or 9)) throw Refused("a sloping cable by its tension or its low point's sag: F9's were level");
         if (projected != 0) throw Refused("a projected load on a sloping cable: no SAP2000 26.3 save shows one");
         var span = Math.Sqrt(chord * chord - rise * rise);
         if (!(span > 1e-6 * chord)) throw Refused("a vertical cable: no SAP2000 26.3 save shows one");
         var wt = w + added;
-        var l0 = code == 8 ? value : Catenary.SlopingLength(span, rise, wt, ea, value);
+        var l0 = code == 8 ? value : code == 9 ? value * chord : Catenary.SlopingLength(span, rise, wt, ea, value);
         var (h, v, sag, low) = Catenary.Sloping(span, rise, wt, ea, l0);
         var data = c.Field("Cable")!.Items!;
         data[0].Number = segments;
@@ -396,9 +441,10 @@ public sealed partial class SdbEdits
 
     /// <summary>Sets the shape of a cable already in the model, as CableObj.SetCableData does: the same record fields AddCable
     /// writes for a new one (C02, C03), with its segments, added weight and projected load (P15i, P22e, P22f).</summary>
-    public void SetCableShape(string name, string cableType, double value, int segments = 1, double added = 0, double projected = 0)
+    public void SetCableShape(string name, string cableType, double value, int segments = 1, double added = 0, double projected = 0, bool deformed = false, bool frames = false)
     {
         if (segments < 1) throw new ArgumentException("A cable has at least one segment.");
+        if (CableSwitches(cableType, segments, added, projected, deformed, frames) is { } why) throw Refused($"cable {name} {why}");
         // Projected load (P22f CPM-CAB3, CPM-CAB4): tensions within 2e-8 of SAP2000's; the curve points are the cable
         // under its weight per length plus the projected load per chord length (ProjectedCurve), within 2e-6 m of
         // SAP2000's (5e-7 at p 0.05, 1.9e-6 at p 0.3; the uniform catenary was 3e-5 off). SAP2000's exact rule for the
@@ -414,8 +460,16 @@ public sealed partial class SdbEdits
         var chord = Math.Sqrt(dx * dx + dy * dy + dz * dz);
         var sections = SectionPlace(0).Items?.FirstOrDefault(x => x.Name == "CableSections")?.Items ?? [];
         var (w, ea) = CableWeight(Item(sections, (int)f[FSection].Number, "cable section"));
-        Shape(c, code, value, chord, w, ea, segments, added, projected, curve: true, rise: dz);
+        if (frames && Math.Abs(value - chord) > 1e-9 * chord) throw Refused($"cable {name} modelled by straight frame objects and longer or shorter than its chord: F3's was its chord's length");
+        Shape(c, code, value, chord, w, ea, segments, added, projected, curve: true, rise: dz, deformed: deformed, frames: frames);
     }
+
+    /// <summary>What of the two switches no save shows with the rest of a cable's shape (F3, 2026-12-22), or null.</summary>
+    internal static string? CableSwitches(string cableType, int segments, double added, double projected, bool deformed, bool frames) =>
+        deformed && frames ? "both on its deformed geometry and by straight frame objects: no SAP2000 26.3 save shows the two together"
+        : deformed && projected != 0 ? "on its deformed geometry with a projected load: no SAP2000 26.3 save shows its points"
+        : frames && (segments != 1 || added != 0 || projected != 0 || !cableType.Equals("Undeformed Length", StringComparison.OrdinalIgnoreCase)) ? "modelled by straight frame objects: the save showed one of type Undeformed Length, in one segment, with no added weight or projected load"
+        : null;
 
     /// <summary>Reverses a cable, as EditFrame.ChangeConnectivity(cable, J, I) does (P15i CPM-CAB4 from P15h, 2026-12-16):
     /// the joints swap and both axes tables are worked from J to I, as for a frame; its curve points, shape and
@@ -552,6 +606,24 @@ static class Catenary
         double lo = chord * 0.5, hi = chord * 2 + 4 * sag;
         for (var k = 0; k < 100; k++) { var m = (lo + hi) / 2; if (Sloping(span, rise, w, ea, m).Sag < sag) lo = m; else hi = m; }
         return (lo + hi) / 2;
+    }
+
+    /// <summary>The undeformed length whose end tension is the least: shorter and the cable is taut, longer and it is heavy (F9 CB-1).</summary>
+    public static (double H, double L0) ForLeastTension(double span, double w, double ea)
+    {
+        double T(double l0) => Math.Sqrt(Math.Pow(ForLength(span, w, ea, l0).H, 2) + Math.Pow(w * l0 / 2, 2));
+        double a = span, b = 3 * span, g = (Math.Sqrt(5) - 1) / 2;
+        for (var k = 0; k < 90; k++) { double p = b - g * (b - a), q = a + g * (b - a); if (T(p) < T(q)) b = q; else a = p; }
+        return ForLength(span, w, ea, (a + b) / 2);
+    }
+
+    /// <summary>The taut cable whose end tension (or its horizontal part) is the one given (F9 CB-3, CB-5).</summary>
+    public static (double H, double L0) ForTension(double span, double w, double ea, double tension, bool end)
+    {
+        double T(double l0) { var h = ForLength(span, w, ea, l0).H; return end ? Math.Sqrt(h * h + Math.Pow(w * l0 / 2, 2)) : h; }
+        var longest = end ? ForLeastTension(span, w, ea).L0 : 3 * span;
+        if (tension < T(longest)) throw new NotSupportedException($"No cable {span:G6} long between its ends has a tension of {tension:G6}: the least is {T(longest):G6}.");
+        return ForLength(span, w, ea, Solve(l => T(l) - tension, span / (1 + tension / ea) * 0.99, longest));
     }
 
     public static (double H, double L0) ForSag(double span, double w, double ea, double sag)

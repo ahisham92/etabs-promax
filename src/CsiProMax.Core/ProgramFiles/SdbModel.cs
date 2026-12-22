@@ -629,8 +629,28 @@ public static class SdbModel
                 Add(row, "Name", name, from + ".Name");
                 // 1 Cartesian; 2 Cylindrical (S09b CSYS2, 2026-12-22), whose X lines are its R ones and Y lines its T ones, at angles.
                 var cylindrical = At(cs, 1).Number == 2;
-                Add(row, "Type", Word($"Coordinate system {name} type", At(cs, 1).Number, (1, "Cartesian"), (2, "Cylindrical")), from + ".1");
+                Add(row, "Type", Word($"Coordinate system {name} type", At(cs, 1).Number, (1, "Cartesian"), (2, "Cylindrical"), (3, "General")), from + ".1");
                 foreach (var f in new[] { "X", "Y", "Z", "AboutZ", "AboutY", "AboutX" }) Add(row, f, N(cs.Field(f)!.Double), $"{from}.{f}");
+                // A general system's lines (F5 GEN1, 2026-12-22). A Cartesian one keeps its plan lines here too, and SAP2000 has no row for those.
+                if (At(cs, 1).Number == 3)
+                    foreach (var (line, g) in List(cs, "GeneralGrids").Select((x, n) => (x, n)).Where(x => x.x.Class is not null))
+                    {
+                        var at = $"{from}.GeneralGrids[{g}]";
+                        var r = Row("GENERAL GRIDS");
+                        Add(r, "CoordSys", name, from + ".Name");
+                        Add(r, "GridID", line.Field("GridID")!.Text, at + ".GridID");
+                        Add(r, "LineType", Word("General grid line type", At(line, 10).Number, (1, "Straight"), (2, "Arc")), at + ".10"); // F8 GC, 2026-12-22
+                        foreach (var (k, field) in new[] { (4, "X1"), (5, "Y1"), (6, "X2"), (7, "Y2") }) Add(r, field, N(At(line, k).Double), $"{at}.{k}");
+                        if (At(line, 10).Number == 2) { Add(r, "XC", N(At(line, 8).Double), at + ".8"); Add(r, "YC", N(At(line, 9).Double), at + ".9"); }
+                        Add(r, "PrimaryGrid", At(line, 11).Number == 2 ? "No" : "Yes", at + ".11");
+                        Add(r, "LineColor", Color("Grid line", line.Field("Color")!.Number), at + ".Color");
+                        Add(r, "ColorByUser", Yes(At(line, 13).Number), at + ".13");
+                        Add(r, "BubbleSize", N(At(line, 14).Double), at + ".14");
+                        Add(r, "SwitchBub", Yes(At(line, 15).Number), at + ".15");
+                        Add(r, "Visible", Yes(At(line, 19).Number), at + ".19");
+                    }
+                // A system turned General keeps its X, Y and Z lines in the file, and SAP2000's tables no longer show them (F8b, S5a, 2026-12-22).
+                if (At(cs, 1).Number == 3) continue;
                 var first = true;
                 foreach (var (axis, list) in new[] { (cylindrical ? "R" : "X", "XGrids"), (cylindrical ? "T" : "Y", "YGrids"), ("Z", "ZGrids") })
                 {
@@ -1775,7 +1795,8 @@ public static class SdbModel
             Add(r, "XGlobal", N(data[1].Double), from + ".Curve.1");
             Add(r, "YGlobal", N(data[2].Double), from + ".Curve.2");
             Add(r, "ZGlobal", N(data[3].Double), from + ".Curve.3");
-            if (data.Count > 4 && BitConverter.DoubleToInt64Bits(data[0].Double) == 3) Add(r, "Radius", N(data[4].Double), from + ".Curve.4 (P1's 1002)");
+            // The other types' records can hold a radius SAP2000 does not use or show (F1a's parabola: 5.5).
+            if (data.Count > 4 && data[4].Double != 0 && BitConverter.DoubleToInt64Bits(data[0].Double) == 3) Add(r, "Radius", N(data[4].Double), from + ".Curve.4 (P1's 1002)");
         }
 
         void Cable(Value f, string from, string name)
@@ -1800,7 +1821,8 @@ public static class SdbModel
             var tail = At(f, 49).Bytes;
             var shape = Row("CABLE SHAPE DATA");
             Add(shape, "Cable", name, from + ".Name");
-            Add(shape, "CableType", Word($"Cable {name} type", d[2].Number, (6, "Maximum Vertical Sag"), (8, "Undeformed Length")), from + ".Cable.2"); // C03, C02
+            Add(shape, "CableType", Word($"Cable {name} type", d[2].Number, (1, "Minimum Tension At I-End"), (2, "Minimum Tension At J-End"), (3, "Tension At I-End"), (4, "Tension At J-End"), (5, "Horizontal Tension Component"),
+                (6, "Maximum Vertical Sag"), (7, "Low-Point Vertical Sag"), (8, "Undeformed Length"), (9, "Undeformed Relative Length")), from + ".Cable.2"); // C03, C02, F9
             Add(shape, "NumSegs", d[0].Number.ToString(CultureInfo.InvariantCulture), from + ".Cable.0");
             string[] keys = ["TensionI", "TensionJ", "TensionHorz", "SagMax", "SagLow"];
             for (var k = 0; k < keys.Length; k++) Add(shape, keys[k], N(d[3 + k].Double), $"{from}.Cable.{3 + k}");
@@ -1809,6 +1831,9 @@ public static class SdbModel
             // Added weight and projected load: the first two doubles of field 49 (P22f CPM-CAB1/2 and CPM-CAB3/4, 2026-12-17).
             if (tail.Length >= 32 && BitConverter.ToDouble(tail, 0) is var added and not 0) Add(shape, "AddedWt", N(added), from + ".49 bytes 0-7 (P22f)");
             if (tail.Length >= 32 && BitConverter.ToDouble(tail, 8) is var projected and not 0) Add(shape, "ProjLoad", N(projected), from + ".49 bytes 8-15 (P22f)");
+            // The form's two switches (F3 CB-DEF and CB-FRM, 2026-12-22), kept when on.
+            if (tail.Length >= 32 && tail[^17] != 0) Add(shape, "UseDefGeom", "Yes", from + $".49 byte {tail.Length - 17} (F3)");
+            if (d[1].Number != 0) Add(shape, "UseFrames", "Yes", from + ".Cable.1 (F3)");
         }
 
         void Areas()
@@ -2150,6 +2175,15 @@ public static class SdbModel
                     Add(r, "Angle", N(At(l, 6).Double), lf + ".6");
                     Add(r, "TransAccSF", N(l.Field("ScaleFactor")!.Double), lf + ".ScaleFactor");
                 }
+                // Override Eccentricities (F7 RS-NRC, 2026-12-22): the diaphragms' places among the constraints and a value for each.
+                if (c.Field("HystereticDamping")?.Items?[0].Items is { Count: > 0 } lists && lists.Find(x => x.Name == "EccDiaphragms")?.Items is { } on && lists.Find(x => x.Name == "EccValues")?.Items is { } values && on.Count == values.Count)
+                    for (var k = 0; k < on.Count; k++)
+                    {
+                        var r = Row(SdbEdits.SpectrumOverrides);
+                        Add(r, "Case", name, from + ".Name");
+                        Add(r, "Diaphragm", Name(List(model, "Constraints"), on[k].Number, $"RS case {name}'s diaphragm"), from + $".HystereticDamping.EccDiaphragms[{k}] -> Constraints");
+                        Add(r, "Eccen", N(values[k].Double), from + $".HystereticDamping.EccValues[{k}]");
+                    }
                 return;
             }
             var history = type is 5 or 6 ? SdbEdits.ModalHistory : SdbEdits.DirectHistory;

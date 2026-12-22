@@ -789,7 +789,7 @@ public static partial class SdbSave
                             if (!r.ContainsKey(k) && k is not ("CableType" or "NumSegs" or "SagMax" or "Material" or "Area" or "StationType" or "MinNumSta")) r[k] = v;
                             // The values SAP2000 works out from the one a cable's type is given by: the file's, once the type matches.
                             else if (table == "CABLE SHAPE DATA" && S(had, "CableType").Equals(S(r, "CableType"), StringComparison.OrdinalIgnoreCase)
-                                && k is "TensionI" or "TensionJ" or "TensionHorz" or "SagMax" or "SagLow" or "UnDefLength" or "UnDefRelLen" && !k.Equals(CableField(S(r, "CableType")), StringComparison.OrdinalIgnoreCase)) r[k] = v;
+                                && k is "TensionI" or "TensionJ" or "TensionHorz" or "SagMax" or "SagLow" or "UnDefLength" or "UnDefRelLen" && (S(r, "CableType").StartsWith("Minimum", StringComparison.OrdinalIgnoreCase) || !k.Equals(CableField(S(r, "CableType")), StringComparison.OrdinalIgnoreCase))) r[k] = v;
         // A cable drawn with no shape set gets SAP2000's own: the Engine writes it as Undeformed Length at its chord, and the
         // file then holds the tensions and sags worked out from it (every-option test 2026-12-15: 16 cable options failed
         // the read-back on the drawn cable before their own change).
@@ -1066,7 +1066,8 @@ public static partial class SdbSave
         var field = CableField(S(after, "CableType"));
         if (field is null || S(after, field).Length == 0) return before is null || S(before, "CableType").Equals(S(after, "CableType"), StringComparison.OrdinalIgnoreCase) ? null : double.NaN;
         if (before is not null && S(before, "CableType").Equals(S(after, "CableType"), StringComparison.OrdinalIgnoreCase) && Math.Abs(D(before, field) - D(after, field)) <= 1e-12 * Math.Max(1, Math.Abs(D(after, field)))
-            && S(before, "NumSegs") == S(after, "NumSegs") && Z(before, "AddedWt") == Z(after, "AddedWt") && Z(before, "ProjLoad") == Z(after, "ProjLoad")) return null;
+            && S(before, "NumSegs") == S(after, "NumSegs") && Z(before, "AddedWt") == Z(after, "AddedWt") && Z(before, "ProjLoad") == Z(after, "ProjLoad")
+            && Yes(before, "UseDefGeom") == Yes(after, "UseDefGeom") && Yes(before, "UseFrames") == Yes(after, "UseFrames")) return null;
         return D(after, field);
     }
 
@@ -1301,23 +1302,25 @@ public static partial class SdbSave
         var nowFrames = ByKey(now, "CONNECTIVITY - FRAME", "Frame");
         var wasSections = ByKey(was, "FRAME SECTION ASSIGNMENTS", "Frame");
         var nowSections = ByKey(now, "FRAME SECTION ASSIGNMENTS", "Frame");
-        var curvedDone = Curves(was, now, wasFrames, nowFrames, Do, No, Handled);
+        // The curves go after the frames they are on, so a frame drawn and curved before the save is added first (F1a, 2026-12-22).
+        var curveSteps = new List<(string Name, Action<SdbEdits> Edit)>();
+        var curvedDone = Curves(was, now, wasFrames, nowFrames, (step, edit) => curveSteps.Add((step, edit)), No, Handled);
         foreach (var (name, r) in nowFrames)
         {
             Handled("CONNECTIVITY - FRAME", r);
-            if (curvedDone.Contains(name)) continue;
+            var curveDone = curvedDone.Contains(name);
             var section = nowSections.TryGetValue(name, out var s) ? S(s, "AnalSect") : "";
             if (s is not null) Handled("FRAME SECTION ASSIGNMENTS", s);
             if (!wasFrames.TryGetValue(name, out var old))
             {
                 var (ji, jj) = (S(r, "JointI"), S(r, "JointJ"));
-                if (section.Length == 0 || Yes(r, "IsCurved")) { No($"frame {name}"); continue; }
+                if (section.Length == 0 || Yes(r, "IsCurved") && !curveDone) { No($"frame {name}"); continue; }
                 owned.Add(("Frame", name));
                 Do($"add frame {name} from joint {ji} to {jj}, {section}", e => e.AddFrame(ji, jj, section, name));
                 continue;
             }
             Handled("CONNECTIVITY - FRAME", old);
-            if (Row(old) != Row(r))
+            if (!curveDone && Row(old) != Row(r))
             {
                 // Reverse (Edit > Reverse Frames): the same frame from its other end, as SAP2000's ChangeConnectivity(J, I)
                 // does it in place (SdbEdits.ReverseFrame, D19011 N08): its groups, insertion point and loads stay.
@@ -1344,6 +1347,7 @@ public static partial class SdbSave
                 }
             }
         }
+        foreach (var (step, edit) in curveSteps) Do(step, edit);
         foreach (var name in wasFrames.Keys.Where(n => !nowFrames.ContainsKey(n)).OrderByDescending(n => n, Numeric))
         {
             Handled("CONNECTIVITY - FRAME", wasFrames[name]);
@@ -2229,6 +2233,14 @@ public static partial class SdbSave
         // New cables between two joints, as CableObj.AddByCoord and SetCableData save them (sap-kinds-am C02, C03, 2026-12-06).
         var wasCablesDrawn = ByKey(was, "CONNECTIVITY - CABLE", "Cable");
         var nowCablesDrawn = ByKey(now, "CONNECTIVITY - CABLE", "Cable");
+        // A cable's whole shape: segments, added weight, projected load (P22e, P22f) and the form's two switches (F3, 2026-12-22).
+        void CableShape(string name, Dictionary<string, string> r, string type, double value)
+        {
+            var (segments, added, projected, deformed, frames) = (S(r, "NumSegs").Length > 0 ? (int)D(r, "NumSegs") : 1, Z(r, "AddedWt"), Z(r, "ProjLoad"), Yes(r, "UseDefGeom"), Yes(r, "UseFrames"));
+            if (SdbEdits.CableSwitches(type, segments, added, projected, deformed, frames) is { } why) { No($"cable {name} {why}"); return; }
+            Do($"cable {name}: shape {type} {N(value)}, {segments} segments, added weight {N(added)}, projected load {N(projected)}{(deformed ? ", deformed geometry" : "")}{(frames ? ", straight frame objects" : "")}",
+                e => e.SetCableShape(name, type, value, segments, added, projected, deformed, frames));
+        }
         foreach (var (name, r) in nowCablesDrawn)
         {
             Handled("CONNECTIVITY - CABLE", r);
@@ -2259,13 +2271,7 @@ public static partial class SdbSave
                     {
                         // Segments, added weight and projected load (P15i, P22e, P22f, 2026-12-17): SdbEdits.SetCableShape.
                         if (S(after, "NumSegs") is { Length: > 0 } segs && !(D(after, "NumSegs") >= 1)) No($"cable {name} in {segs} segments");
-                        else if (S(after, "UseDefGeom") is not ("" or "No" or "NO") || S(after, "UseFrames") is not ("" or "No" or "NO"))
-                            No($"cable {name}'s shape {Row(after)} (no SAP2000 26.3 save shows a cable modelled on its deformed geometry or by frames)");
-                        else
-                        {
-                            var (segments, added, projected) = (S(after, "NumSegs").Length > 0 ? (int)D(after, "NumSegs") : 1, Z(after, "AddedWt"), Z(after, "ProjLoad"));
-                            Do($"cable {name}: shape {S(after, "CableType")} {N(given)}, {segments} segments, added weight {N(added)}, projected load {N(projected)}", e => e.SetCableShape(name, S(after, "CableType"), given, segments, added, projected));
-                        }
+                        else CableShape(name, after, S(after, "CableType"), given);
                     }
                 }
                 continue;
@@ -2275,22 +2281,21 @@ public static partial class SdbSave
             var stations = One("CABLE OUTPUT STATION ASSIGNMENTS");
             if (sect is null || S(sect, "MatProp") is not ("" or "Default" or "DEFAULT")) { No($"cable {name} with no section or with a material overwrite"); continue; }
             var type = shape is null ? "Undeformed Length" : S(shape, "CableType");
-            var field = type.Equals("Maximum Vertical Sag", StringComparison.OrdinalIgnoreCase) ? "SagMax" : "UnDefLength";
+            var field = CableField(type) ?? "UnDefLength";
             var (ji, jj) = (S(r, "JointI"), S(r, "JointJ"));
             var length = T(now, "JOINT COORDINATES").Where(x => S(x, "Joint") == ji || S(x, "Joint") == jj).ToList() is { Count: 2 } ends
                 ? Math.Sqrt(Math.Pow(D(ends[0], "XorR") - D(ends[1], "XorR"), 2) + Math.Pow(D(ends[0], "Y") - D(ends[1], "Y"), 2) + Math.Pow(D(ends[0], "Z") - D(ends[1], "Z"), 2)) : 0;
-            var value = shape is not null && S(shape, field).Length > 0 ? D(shape, field) : length;
-            if (shape is not null && (S(shape, "NumSegs").Length > 0 && !(D(shape, "NumSegs") >= 1) || S(shape, "UseDefGeom") is not ("" or "No" or "NO") || S(shape, "UseFrames") is not ("" or "No" or "NO")))
-            { No($"cable {name}'s shape {Row(shape)}"); continue; }
+            var value = shape is not null && S(shape, field).Length > 0 ? D(shape, field) : field == "UnDefRelLen" ? 1 : length;
+            // Anything but one segment of the cable's own weight is set on the new cable after it is added, as on one the file has.
+            var shaped = shape is not null && (S(shape, "NumSegs") is not ("" or "1") || Z(shape, "AddedWt") != 0 || Z(shape, "ProjLoad") != 0 || Yes(shape, "UseDefGeom") || Yes(shape, "UseFrames"));
+            if (shaped && S(shape!, "NumSegs").Length > 0 && !(D(shape!, "NumSegs") >= 1)) { No($"cable {name} in {S(shape!, "NumSegs")} segments"); continue; }
             if (stations is not null && (S(stations, "StationType") is not ("" or "MinNumSta") || S(stations, "AddAtElmInt") is "No" or "NO" || S(stations, "AddAtPtLoad") is "No" or "NO")) { No($"cable {name}'s output stations {Row(stations)}"); continue; }
             var min = stations is not null && S(stations, "MinNumSta").Length > 0 ? (long)D(stations, "MinNumSta") : 3;
             foreach (var t in new[] { "CABLE SECTION ASSIGNMENTS", "CABLE SHAPE DATA", "CABLE OUTPUT STATION ASSIGNMENTS" })
                 foreach (var x in T(now, t).Where(x => S(x, "Cable") == name)) Handled(t, x);
             var section = S(sect, "CableSect");
             Do($"add cable {name} from {ji} to {jj} ({section}, {type} {N(value)})", e => e.AddCable(name, ji, jj, section, type, value, min));
-            // More segments, an added weight or a projected load go on it as they do on a cable of the file (P15i, P22e, P22f; X9c on a slope).
-            if (shape is not null && (S(shape, "NumSegs").Length > 0 ? (int)D(shape, "NumSegs") : 1, Z(shape, "AddedWt"), Z(shape, "ProjLoad")) is var (pieces, more, load) && (pieces > 1 || more != 0 || load != 0))
-                Do($"cable {name}: {pieces} segments, added weight {N(more)}, projected load {N(load)}", e => e.SetCableShape(name, type, value, pieces, more, load));
+            if (shaped) CableShape(name, shape!, type, value);
         }
         foreach (var name in wasCablesDrawn.Keys.Where(n => !nowCablesDrawn.ContainsKey(n)))
         {
@@ -2573,12 +2578,46 @@ public static partial class SdbSave
         var newSystems = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         {
             var had = ByKey(was, "COORDINATE SYSTEMS", "Name");
+            // A general grid's lines: straight ones and arcs, in the program's colours or the user's (F5 GEN1, F8 GEN2, 2026-12-22); null when refused.
+            string[] given = ["Blue", "Green", "Cyan"]; // the colours SAP2000 gave F5's three lines, in turn
+            List<SdbEdits.GeneralLine>? General(string name)
+            {
+                var own = T(now, "GENERAL GRIDS").Where(g => S(g, "CoordSys").Equals(name, StringComparison.OrdinalIgnoreCase)).ToList();
+                foreach (var g in own) Handled("GENERAL GRIDS", g);
+                static bool Arc(Dictionary<string, string> g) => S(g, "LineType").Equals("Arc", StringComparison.OrdinalIgnoreCase);
+                if (own.Find(g => !(Arc(g) ? S(g, "XC").Length > 0 && S(g, "YC").Length > 0 : S(g, "LineType") is "" or "Straight" or "STRAIGHT")) is { } other) { No($"general grid {name}'s line {S(other, "GridID")} ({Row(other)}): it is neither straight nor an arc with a centre"); return null; }
+                return own.Select((g, n) => new SdbEdits.GeneralLine(S(g, "GridID"), D(g, "X1"), D(g, "Y1"), D(g, "X2"), D(g, "Y2"), !S(g, "PrimaryGrid").Equals("No", StringComparison.OrdinalIgnoreCase),
+                    Color(S(g, "LineColor") is { Length: > 0 } lc ? lc : given[n % 3]), D(g, "BubbleSize"), Yes(g, "SwitchBub"), !S(g, "Visible").Equals("No", StringComparison.OrdinalIgnoreCase), Arc(g) ? (D(g, "XC"), D(g, "YC")) : null, Yes(g, "ColorByUser"))).ToList();
+            }
+            static bool IsGeneral(Dictionary<string, string> r) => S(r, "Type").Equals("General", StringComparison.OrdinalIgnoreCase);
+            // A system the file has turned General, or a general one's lines changed (F8b CSYS1, S5a GLOBAL).
+            foreach (var (name, r) in ByKey(now, "COORDINATE SYSTEMS", "Name").Where(kv => IsGeneral(kv.Value) && had.ContainsKey(kv.Key)))
+            {
+                newSystems.Add(name);
+                string Lines(Dictionary<string, List<Dictionary<string, string>>> t) => string.Join("\n", T(t, "GENERAL GRIDS").Where(g => S(g, "CoordSys").Equals(name, StringComparison.OrdinalIgnoreCase)).Select(Row));
+                static string Place(Dictionary<string, string> x) => Row(x.Where(kv => kv.Key != "Type").ToDictionary(kv => kv.Key, kv => kv.Value));
+                var before = had[name];
+                if (Place(before) != Place(r)) { No($"general system {name} turned or moved ({Row(r)})"); continue; }
+                Handled("COORDINATE SYSTEMS", before); Handled("COORDINATE SYSTEMS", r);
+                foreach (var t in new[] { was, now }) foreach (var g in T(t, "GRID LINES").Where(g => S(g, "CoordSys").Equals(name, StringComparison.OrdinalIgnoreCase))) Handled("GRID LINES", g);
+                foreach (var g in T(was, "GENERAL GRIDS").Where(g => S(g, "CoordSys").Equals(name, StringComparison.OrdinalIgnoreCase))) Handled("GENERAL GRIDS", g);
+                var same = IsGeneral(before) && Lines(was) == Lines(now);
+                if (General(name) is { } drawn && !same) Do($"{(IsGeneral(before) ? "general grid" : "convert to general grid")} {name} with {drawn.Count} lines", e => e.SetGeneralSystem(name, drawn));
+            }
             foreach (var (name, r) in ByKey(now, "COORDINATE SYSTEMS", "Name").Where(kv => !had.ContainsKey(kv.Key)))
             {
                 newSystems.Add(name);
                 Handled("COORDINATE SYSTEMS", r);
                 var rows = T(now, "GRID LINES").Where(g => S(g, "CoordSys").Equals(name, StringComparison.OrdinalIgnoreCase)).ToList();
                 foreach (var g in rows) Handled("GRID LINES", g);
+                if (IsGeneral(r))
+                {
+                    if (rows.Count > 0) { No($"general grid {name} with Z grid lines: SAP2000 26.3 refuses Grid Lines rows on a general system (F8, 2026-12-22)"); continue; }
+                    double At0(string k) => S(r, k).Length == 0 ? 0 : D(r, k);
+                    var fresh = General(name);
+                    if (fresh is not null) Do($"add general grid {name} with {fresh.Count} lines", e => e.AddGeneralSystem(name, At0("X"), At0("Y"), At0("Z"), At0("AboutZ"), At0("AboutY"), At0("AboutX"), fresh));
+                    continue;
+                }
                 var cylindrical = S(r, "Type").Equals("Cylindrical", StringComparison.OrdinalIgnoreCase);
                 if (rows.Find(g => S(g, "AxisDir") == "T" && S(g, "TAngle").Length == 0 || S(g, "AxisDir") is not ("X" or "Y" or "Z" or "R" or "T")) is { } odd) { No($"grid line {Row(odd)}"); continue; }
                 double Of(string k) => S(r, k).Length == 0 ? 0 : D(r, k);
@@ -2593,7 +2632,7 @@ public static partial class SdbSave
         // Grid lines (Define > Coordinate Systems/Grids): new and deleted lines of a system the file has.
         {
             static string Key(Dictionary<string, string> r) => S(r, "CoordSys") + "|" + S(r, "AxisDir") + "|" + Value(S(r, S(r, "AxisDir") == "T" ? "TAngle" : "XRYZCoord")) + "|" + S(r, "GridID");
-            var a = T(was, "GRID LINES").GroupBy(Key).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+            var a = T(was, "GRID LINES").Where(r => !newSystems.Contains(S(r, "CoordSys"))).GroupBy(Key).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
             var b = T(now, "GRID LINES").Where(r => !newSystems.Contains(S(r, "CoordSys"))).GroupBy(Key).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
             // A system's bubble size and all-visible flag ride on its first line: compared without them.
             static string Line(Dictionary<string, string> r) => Row(r.Where(kv => kv.Key is not ("BubbleSize" or "AllVisible")).ToDictionary(kv => kv.Key, kv => kv.Value));

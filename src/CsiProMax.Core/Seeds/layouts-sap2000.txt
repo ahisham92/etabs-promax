@@ -139,7 +139,9 @@ DDARRAY@2: x48 b i   # SAP2000 26: five more bytes (0, then 1 here)
 DDARRAY@1: x48
 # Frequencies asked for beside the even ones: two lists of numbers, blank but on a steady state case with loads (V5, 2026-12-22).
 ADDITIONALFREQUENCIESARRAY@1: x7 L(d) x4 L(d)
-HYSTERETICDAMPINGARRAY@1: x142
+# A response spectrum case's eccentricity overrides (F7, 2026-12-22: RS-NRC, 0.5 on CPM-DIA), as an auto seismic load keeps
+# them: a byte (1 with overrides), an i, the diaphragms by place and their values; both lists empty on every case before.
+HYSTERETICDAMPINGARRAY@1: R(x63 b i L(i):EccDiaphragms L(d):EccValues x72)
 S_SSIControlParameters@1: x45
 S_WaveFieldParameters@1: x45 L(o):CompositionRatios
 S_WaveCompositionRatio@1: d*6

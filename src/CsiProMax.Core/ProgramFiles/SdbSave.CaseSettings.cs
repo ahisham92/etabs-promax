@@ -123,7 +123,8 @@ public static partial class SdbSave
                 rowsWas.RemoveAll(w => !rows.Exists(x => x.Table.Equals(w.Table, StringComparison.OrdinalIgnoreCase)));
                 if (rows.Count == 0) continue;
             }
-            if (rows.FirstOrDefault(x => !CaseSettingTables.Contains(x.Table) && !SdbEdits.CaseDamping.IsTable(type, x.Table) && !x.Table.Equals(loadTable, StringComparison.OrdinalIgnoreCase)) is { Table: not null } other)
+            if (rows.FirstOrDefault(x => !CaseSettingTables.Contains(x.Table) && !SdbEdits.CaseDamping.IsTable(type, x.Table) && !x.Table.Equals(loadTable, StringComparison.OrdinalIgnoreCase)
+                && !(type == 4 && x.Table.Equals(SdbEdits.SpectrumOverrides, StringComparison.OrdinalIgnoreCase))) is { Table: not null } other)
             { no($"{what}: {other.Table} ({Row(other.Row)}; no SAP2000 26.3 save has it)"); continue; }
             var settings = rows.Where(x => CaseSettingTables.Contains(x.Table)).SelectMany(x => x.Row.Where(kv => kv.Value.Length > 0 && kv.Key is not ("Case" or "GUID")).Select(kv => (x.Table, Field: kv.Key, kv.Value))).ToList();
             string Said(IEnumerable<(string Table, string Field, string Value)> list) => string.Join(", ", list.Select(x => $"{x.Field} {x.Value}"));
@@ -144,8 +145,13 @@ public static partial class SdbSave
             var loads = loadRows.Select(x => new SdbEdits.TimedLoad(Accel(x), Accel(x) ? Way(S(x, "LoadName")) : S(x, "LoadName"), S(x, "Function"), Accel(x) ? Or(x, "TransAccSF", Or(x, "LoadSF", 1)) : Or(x, "LoadSF", 1),
                 Or(x, "TimeFactor", 1), Or(x, "ArrivalTime", 0), Or(x, "Angle", 0))).ToList();
             string Loads() => string.Join(", ", loads.Select(l => $"{N(l.Factor)} {l.Name}{(l.Function.Length > 0 ? " " + l.Function : "")}{(l.Angle != 0 ? $" at {N(l.Angle)}" : "")}{(l.TimeFactor != 1 ? $", time x {N(l.TimeFactor)}" : "")}{(l.Arrival != 0 ? $", from {N(l.Arrival)}" : "")}"));
+            // A spectrum case's own diaphragm eccentricities (F7, 2026-12-22).
+            static List<(string, double)> Overrides(IEnumerable<(string Table, Dictionary<string, string> Row)> x) => [.. x.Where(y => y.Table.Equals(SdbEdits.SpectrumOverrides, StringComparison.OrdinalIgnoreCase)).Select(y => (S(y.Row, "Diaphragm"), D(y.Row, "Eccen")))];
+            var (eccen, eccenWas) = (Overrides(rows), Overrides(rowsWas));
+            string Eccentricities() => eccen.Count == 0 ? "no eccentricity overrides" : "eccentricity " + string.Join(", ", eccen.Select(x => $"{N(x.Item2)} on {x.Item1}"));
             if (old is not null)
             {
+                if (!eccen.SequenceEqual(eccenWas)) step($"{what}: {Eccentricities()}", e => e.SetSpectrumOverrides(name, eccen));
                 // The file's own settings are left as they are: only what differs is set.
                 var changed = settings.Where(x => !rowsWas.Any(w => w.Table.Equals(x.Table, StringComparison.OrdinalIgnoreCase) && SdbEdits.SameSetting(S(w.Row, x.Field), x.Value))).ToList();
                 var gone = rowsWas.Where(w => CaseSettingTables.Contains(w.Table)).SelectMany(w => w.Row.Where(kv => kv.Value.Length > 0 && !rows.Any(x => x.Table.Equals(w.Table, StringComparison.OrdinalIgnoreCase))).Select(_ => w.Table)).Distinct().ToList();
@@ -163,7 +169,7 @@ public static partial class SdbSave
             if (general.Count == 0) { no($"{what} with no general row"); continue; }
             var modal = S(r, "ModalCase");
             if (type is 4 or 5 or 6 && (!nowCases.TryGetValue(modal, out var mc) || S(mc, "Type") != "LinModal")) { no($"{what} ({(modal.Length == 0 ? "the Engine's row names no modal case" : modal + " is not a modal case")})"); continue; }
-            step($"add {what}{(type is 4 or 5 or 6 ? " on " + modal : "")}: {Loads()}; {Said(settings)}", e =>
+            step($"add {what}{(type is 4 or 5 or 6 ? " on " + modal : "")}: {Loads()}; {Said(settings)}{(eccen.Count > 0 ? "; " + Eccentricities() : "")}", e =>
             {
                 if (type == 4)
                     e.AddResponseSpectrumCase(name, modal, general.GetValueOrDefault("DirCombo", "SRSS"), Or(general, "ABSSF", 0), Or(general, "ConstDamp", 0.05), Or(general, "EccenRatio", 0),
@@ -172,6 +178,7 @@ public static partial class SdbSave
                 else e.AddHistoryCase(name, type, modal, (int)D(general, "OutSteps"), D(general, "StepSize"), loads);
                 if (damping.Interpolated.Count > 0 || damping.Proportional is not null || damping.Overrides.Count > 0) e.SetCaseDamping(name, damping);
                 e.SetCaseSettings(name, settings);
+                if (eccen.Count > 0) e.SetSpectrumOverrides(name, eccen);
                 if (S(r, "RunCase").Equals("No", StringComparison.OrdinalIgnoreCase)) e.SetField(definitions, e.FindRow(definitions, "Case", name), "RunCase", "No");
             });
         }
