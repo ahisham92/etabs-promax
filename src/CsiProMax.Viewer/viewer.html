@@ -18305,6 +18305,7 @@ async function hmSapMaterial(m, after, copy, preset, options) {
     if (st.type === "Aluminum") setRow("Aluminum Data", {...row("Aluminum Data"), AlumType: q(d, "#mAt").value, Alloy: q(d, "#mAl").value.trim()});
     if (!advanced) { st.name = q(d, "#mN").value.trim(); st.grade = q(d, "#mGr").value.trim(); setRow("General", {...row("General"), Color: q(d, "#mC").value}); }
     if (uni) delete V.U;
+    if (st.onTemp) { const t = parseFloat(q(d, "#mTp").value); if (!isFinite(t)) return formError(d, "The property temperature is a number."), false; if (st.temps.includes(t)) return formError(d, `There are properties at ${t} degrees already.`), false; st.onTemp(t); return; }
     if (advanced) { options.saved = true; return; }
     if (q(d, "#mAdv").checked) { sapMatAdvanced = true; setTimeout(() => hmSapMaterialOptions(st, after, done)); return; }
     return done(d);
@@ -18319,7 +18320,7 @@ async function hmSapMaterial(m, after, copy, preset, options) {
           <fieldset style="margin:0"><legend>Coeff of Thermal Expansion</legend><div class="g2"><span>A</span><input id="mA" value="${esc(fmt(V.A ?? ""))}"></div></fieldset>
           ${uni ? "" : `<fieldset style="margin:0"><legend>Shear Modulus</legend><div class="g2"><span>G</span><input id="mGm" class="grey" readonly></div></fieldset>`}</div>`}
         <div style="display:flex;flex-direction:column;gap:8px">
-          <div style="display:flex;gap:8px"><fieldset style="margin:0;flex:1"><legend>Material Type</legend><input class="grey" readonly value="${esc(sapMatTypeName(st.type))}"></fieldset><fieldset style="margin:0;flex:1"><legend>Symmetry Type</legend><input class="grey" readonly value="${sym}"></fieldset></div>
+          <div style="display:flex;gap:8px"><fieldset style="margin:0;flex:1"><legend>Material Type</legend><input class="grey" readonly value="${esc(sapMatTypeName(st.type))}"></fieldset><fieldset style="margin:0;flex:1"><legend>Symmetry Type</legend><input class="grey" readonly value="${sym}"></fieldset>${st.onTemp ? `<fieldset style="margin:0;flex:1.3"><legend>Property Temperature</legend><div class="g2"><span>Degrees ${esc(tempUnit(mu))}</span><input id="mTp" value="${esc(sapPt(st.temp))}"></div></fieldset>` : ""}</div>
           <div style="display:flex;gap:8px">${weight}${unitsBox}</div>${otherBox}
           <fieldset style="margin:0"><legend>Advanced Material Property Data</legend><div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">
             <button id="mNl">Uniaxial Nonlinear Data...</button><button id="mDamp">Material Damping Properties...</button><button id="mCoup">Coupled Nonlinear Data...</button><button id="mTime">Time Dependent Properties...</button></div></fieldset></div></div>`,
@@ -18368,6 +18369,7 @@ async function hmSapMaterial(m, after, copy, preset, options) {
       return c;
     };
   }
+  if (st.onTemp && st.units && st.units !== q(d, "#mUn").value) { q(d, "#mUn").value = st.units; q(d, "#mUn").onchange(); }
   st.row = row; st.setRow = setRow; st.notes = notes; st.pd = pd; st.done = done; d._st = st;
   return d;
 }
@@ -18375,7 +18377,7 @@ async function hmSapMaterial(m, after, copy, preset, options) {
 // temperature dependence, and Modify/Show Material Properties... for the advanced Material Property Data.
 async function hmSapMaterialOptions(st, after, done) {
   if (!st.row) { const h = await hmSapMaterial(null, after, false, null, null); return h; }
-  const uni = /Rebar|Tendon/.test(st.type), row = st.row, setRow = st.setRow;
+  const uni = /Rebar|Tendon/.test(st.type), row = st.row, setRow = st.setRow; let temps = null;
   const d = dialog("Material Property Options", `<div class="g2"><b>Material Name</b><input id="oN" value="${esc(st.name)}"><span>${"Material Grade"}</span><input id="oG" value="${esc(st.grade || "")}"><span>Material Notes</span><button id="oNo">Modify/Show...</button></div>
     <fieldset><legend>Options</legend><div class="g2"><span>Material Type</span><select disabled>${opts([sapMatTypeName(st.type)], sapMatTypeName(st.type))}</select>
       <span>Directional Symmetry Type</span><select id="oS">${uni ? opts(["Uniaxial"], "Uniaxial") : opts(sapSymTypes, row("General").SymType || "Isotropic")}</select>
@@ -18383,10 +18385,10 @@ async function hmSapMaterialOptions(st, after, done) {
       <label class="kv"><input type="checkbox" id="oTD" ${row("General").TempDepend === "Yes" ? "checked" : ""}> Material Properties are Temperature Dependent</label><input id="mC" type="hidden" value="${esc(row("General").Color || "")}"></fieldset>
     <div style="text-align:center;margin-top:6px"><button id="oP">Modify/Show Material Properties...</button></div>`,
     [["OK", x => {
-      // Material Properties are Temperature Dependent is live, as in SAP2000 (Materials 4, recount 2026-12-15). Its data
-      // form (each property by temperature) is not pictured yet, so a change of it is refused by name; a material read
-      // with it (TempDepend=Yes, as P4's CPM-TD) keeps it as read.
-      if (q(x, "#oTD").checked !== (row("General").TempDepend === "Yes")) return formError(x, "Material Properties are Temperature Dependent: SAP2000's form for the properties at each temperature is not in the Engine yet (not pictured), so this is not changed. Change it in SAP2000 itself for now."), false;
+      // Material Properties are Temperature Dependent and its forms are SAP2000's (Materials 4, recount 2026-12-15; the
+      // temperatures' form pictured 2026-12-22, C6). No save of a change of them is known yet, so it is refused by name; a
+      // material read with it (TempDepend=Yes, as P4's CPM-TD) keeps it as read.
+      if (temps && temps.changed || q(x, "#oTD").checked !== (row("General").TempDepend === "Yes")) return formError(x, "Material Properties are Temperature Dependent: the Engine does not save properties at more than one temperature yet (no SAP2000 26.3 save of the change is known), so this is not changed. Change it in SAP2000 itself for now."), false;
       st.name = q(x, "#oN").value.trim(); st.grade = q(x, "#oG").value.trim(); setRow("General", {...row("General"), Color: q(x, "#mC").value, SymType: symOf(x)}); return done(x);
     }], ["Cancel"]], {width: 420});
   // SAP2000 26.3 lists Isotropic, Orthotropic and Anisotropic for every type but rebar and tendon (Uniaxial) (pictured
@@ -18395,8 +18397,25 @@ async function hmSapMaterialOptions(st, after, done) {
   const swatch = () => q(d, "#oC").style.background = matColorCss(q(d, "#mC").value); swatch();
   q(d, "#oC").onclick = () => hmColor(q(d, "#mC").value, c => { q(d, "#mC").value = c; swatch(); });
   q(d, "#oNo").onclick = () => { st.name = q(d, "#oN").value.trim(); st.notes(); };
-  q(d, "#oP").onclick = () => { st.name = q(d, "#oN").value.trim(); setRow("General", {...row("General"), SymType: symOf(d)}); hmSapMaterial(null, after, false, null, st); };
+  q(d, "#oP").onclick = () => { st.name = q(d, "#oN").value.trim(); setRow("General", {...row("General"), SymType: symOf(d)});
+    if (q(d, "#oTD").checked) sapMatTemperatures(st, uni ? "Uniaxial" : q(d, "#oS").value, after, temps, t => { temps = t; }); else hmSapMaterial(null, after, false, null, st); };
   return d;
+}
+// Temperature Dependent Material Properties (pictured 2026-12-22, C6): the temperatures that hold a set of properties; Add
+// Properties at New Temperature, Add Copy, Modify/Show, Delete (greyed with one). Each opens Material Property Data with
+// its Property Temperature box.
+function sapMatTemperatures(st, sym, after, was, then) {
+  const copy = x => JSON.parse(JSON.stringify(x)), T = was ? copy(was.list) : [{t: 0, values: copy(st.values), tables: copy(st.tables)}]; let at = 0, changed = !!(was && was.changed);
+  const d = dialog("Temperature Dependent Material Properties", `<div style="display:grid;grid-template-columns:1fr 100px 100px;gap:8px"><fieldset style="margin:0"><legend>Material Name</legend><input class="grey" readonly style="width:100%;box-sizing:border-box" value="${esc(st.name)}"></fieldset><fieldset style="margin:0"><legend>Material Type</legend><input class="grey" readonly style="width:100%;box-sizing:border-box" value="${esc(sapMatTypeName(st.type))}"></fieldset><fieldset style="margin:0"><legend>Symmetry Type</legend><input class="grey" readonly style="width:100%;box-sizing:border-box" value="${esc(sym)}"></fieldset></div>
+    <div style="display:grid;grid-template-columns:130px 1fr;gap:12px;margin-top:8px"><fieldset style="margin:0"><legend>Temperatures</legend><select id="mtL" size="10" style="width:100%;height:190px"></select></fieldset>
+      <div style="display:flex;flex-direction:column;gap:8px;align-items:center"><fieldset style="margin:0;width:100%;box-sizing:border-box"><legend>Click to:</legend><div style="display:flex;flex-direction:column;gap:6px"><button type="button" id="mtA">Add Properties at New Temperature...</button><button type="button" id="mtC">Add Copy of Properties at Selected Temperature...</button><button type="button" id="mtM">Modify/Show Properties at Selected Temperature...</button><button type="button" id="mtD">Delete Properties at Selected Temperature</button></div></fieldset>
+        <select id="mtU" style="width:110px">${opts(sapUnitNames, sapUnitName(hmU()))}</select><button type="button" id="mtO" class="primary" style="width:70px">OK</button><button type="button" id="mtX" style="width:70px">Cancel</button></div></div>`, [], {width: 560});
+  const paint = () => { q(d, "#mtL").innerHTML = T.map((x, i) => `<option value="${i}"${i === at ? " selected" : ""}>${sapPt(x.t)}</option>`).join(""); q(d, "#mtD").disabled = T.length < 2; };
+  const open = (from, i) => { const o = {...st, values: copy(from.values), tables: copy(from.tables), temp: from.t, temps: T.filter((x, k) => k !== i).map(x => x.t), units: q(d, "#mtU").value, keep: true, onTemp: t => { const n = {t, values: o.values, tables: o.tables}; if (i < 0) T.push(n); else T[i] = n; T.sort((a, b) => a.t - b.t); at = T.indexOf(n); changed = true; paint(); }}; hmSapMaterial(null, after, false, null, o); };
+  q(d, "#mtL").onchange = () => { at = +q(d, "#mtL").value; }; q(d, "#mtA").onclick = () => open({...T[0], t: 0}, -1); q(d, "#mtC").onclick = () => open(T[at], -1); q(d, "#mtM").onclick = () => open(T[at], at);
+  q(d, "#mtL").ondblclick = q(d, "#mtM").onclick; q(d, "#mtD").onclick = () => { T.splice(at, 1); at = Math.max(0, at - 1); changed = true; paint(); };
+  q(d, "#mtX").onclick = () => d.close(); q(d, "#mtO").onclick = () => { then({list: T, changed}); d.close(); };
+  paint(); return d;
 }
 const sapSymTypes = ["Isotropic", "Orthotropic", "Anisotropic"];
 // Define Materials as SAP2000 has it: the list, Click to: buttons and Show Advanced Properties.
@@ -23948,7 +23967,7 @@ const sapNamedKinds = {
   fmod: {table: "Frame Property Modifier Definitions", list: "Frame Property Modifiers", legend: "Modifiers", unit: "Modifier", data: "Frame Property Modifier Data", label: "Modifier Name", base: "FMOD",
     rows: [["AMod", "Cross-section (axial) Area"], ["AS2Mod", "Shear Area in 2 direction"], ["AS3Mod", "Shear Area in 3 direction"], ["JMod", "Torsional Constant"], ["I22Mod", "Moment of Inertia about 2 axis"],
       ["I33Mod", "Moment of Inertia about 3 axis"], ["MassMod", "Mass"], ["WeightMod", "Weight"]]},
-  // The Area Modifiers list was not pictured; its title follows its data form's, "Area Stiffness Modifier Data" (UNVERIFIED).
+  // The Area Modifiers list is "Area Stiffness Modifiers" (pictured 2026-12-22, C7).
   amod: {table: "Area Stiffness Modifier Definitions", list: "Area Stiffness Modifiers", legend: "Modifiers", unit: "Modifier", data: "Area Stiffness Modifier Data", label: "Modifier Name", base: "AMOD",
     rows: [["f11", "Membrane f11 Modifier"], ["f22", "Membrane f22 Modifier"], ["f12", "Membrane f12 Modifier"], ["m11", "Bending  m11 Modifier"], ["m22", "Bending  m22 Modifier"], ["m12", "Bending  m12 Modifier"],
       ["v13", "Shear  v13 Modifier"], ["v23", "Shear  v23 Modifier"], ["MassMod", "Mass Modifier"], ["WeightMod", "Weight Modifier"]]},
@@ -24965,12 +24984,53 @@ async function hmSapGridSystems() {
     return d;
   };
   const find = n => cs.find(r => r.Name === n);
-  // Convert to General Grid is live, as in SAP2000 (pictured Coordinate Grid Systems 1). With it ticked, Modify/Show
-  // System... would open SAP2000's general grid form, which is not pictured yet: it says so by name and changes nothing.
+  // Convert to General Grid (pictured Coordinate Grid Systems 1; its forms C6, 2026-12-22): ticked, Modify/Show System...
+  // opens the general grid's own Grid System Data. A general grid is not saved by the Engine yet, so its OK says so.
   const general = () => q(d, "#cgGen").checked;
-  const noGeneral = () => formError(d, "Convert to General Grid: SAP2000's general grid form is not in the Engine yet (not pictured), so the system is not converted. Untick it to show the system's grid data.");
-  const d = listForm("Coordinate/Grid Systems", "Systems", names, [["Add New System...", () => location(null)], ["Add Copy of System...", n => n && location(find(n) || {Name: n, Type: "Cartesian"}, true)], ["Modify/Show System...", n => n && (general() ? noGeneral() : gridData(n))],
-    ["Delete System", n => n && n !== "GLOBAL" && hmRun("define_table_rows", {table: "Grid Lines", name: n, rows: []}, true).then(() => hmRun("define_table_rows", {table: "Coordinate Systems", name: n, rows: []})).then(j => j.ok && again())]], n => general() ? noGeneral() : gridData(n),
+  const generalGrid = n => {
+    const lines = dir => n === "GLOBAL" ? (defs.grids || []).filter(g => g.direction === dir).map(g => [g.label, g.coordinate]) : gl.filter(r => r.CoordSys === n && r.AxisDir === dir).map(r => [r.GridID, +r.XRYZCoord]);
+    const X = lines("X"), Y = lines("Y"), Z = lines("Z"), of = (L, i) => L.length ? L[i ? L.length - 1 : 0][1] : 0, u = hmU(), size = +(2.4384 * (uLen[u.l] || 1)).toPrecision(5);
+    if (n === "GLOBAL") { let z = (defs.base || {}).elevation || 0; Z.push(["Z1", z]); (defs.stories || []).forEach((s, i) => { z += +s.height; Z.push(["Z" + (i + 2), +z.toFixed(6)]); }); }
+    const mk = (id, a) => ({id, a, second: false, hide: false, flip: false, size, color: "Gray8Dark"});
+    // SAP2000 lists the lines by name, 1, 2 then A, B; each runs from the first to the last line across it.
+    const G = [...Y.map(([id, y]) => mk(id, [of(X, 0), y, of(X, 1), y])), ...X.map(([id, x]) => mk(id, [x, of(Y, 0), x, of(Y, 1)]))]; let at = 0;
+    const d = dialog("Grid System Data", `<div style="display:flex;justify-content:space-around;align-items:center;border:1px solid var(--line,#ccc);padding:10px"><b>System Name</b><input id="ggN" value="${esc(n)}"></div>
+      <div style="display:grid;grid-template-columns:1fr 164px;gap:12px;margin-top:8px"><fieldset style="margin:0"><legend>Grid lines in Plan</legend><div style="display:grid;grid-template-columns:110px 1fr;gap:10px"><select id="ggL" size="8" style="height:130px"></select><fieldset style="margin:0;align-self:start"><legend>Click to:</legend><div style="display:flex;flex-direction:column;gap:6px"><button type="button" id="ggA">Add New Grid Line...</button><button type="button" id="ggM">Modify/Show Grid Line...</button><button type="button" id="ggD">Delete Grid Line</button></div></fieldset></div></fieldset>
+        <div style="display:flex;flex-direction:column;gap:12px"><fieldset style="margin:0"><legend>Z Grid Lines</legend><button type="button" id="ggZ" style="width:100%">Define Z Grid Lines...</button></fieldset><button type="button" id="ggC">Coordinate System...</button><button type="button" id="ggO" class="primary" style="align-self:center;width:60px">OK</button><button type="button" id="ggX" style="align-self:center;width:60px">Cancel</button></div></div>`, [], {width: 540});
+    const paint = () => { q(d, "#ggL").innerHTML = G.map((g, i) => `<option value="${i}"${i === at ? " selected" : ""}>${esc(g.id)}</option>`).join(""); };
+    const line = i => {
+      const g = i < 0 ? mk(String(Math.max(0, ...G.map(x => +x.id || 0)) + 1), [0, 0, 0, 0]) : {...G[i], a: [...G[i].a]};
+      const all = k => `<input type="checkbox" data-all="${k}" style="justify-self:center">`, c = dialog("Grid Line", `<style>.ggl{display:grid;gap:7px;align-items:center}</style><div style="text-align:center;padding:8px">Grid Line ID &nbsp;&nbsp;<input id="glI" value="${esc(g.id)}" style="width:90px"></div><fieldset style="margin:0"><legend>Type of Grid Line</legend><label><input type="radio" checked> Straight Line</label> &nbsp;&nbsp; <label style="color:#999"><input type="radio" disabled> Arc</label></fieldset>
+        <div style="display:grid;grid-template-columns:150px 1fr;gap:8px;margin-top:8px"><fieldset style="margin:0"><legend>Plan Coordinates</legend><div class="ggl" style="grid-template-columns:30px 1fr">${["X1", "Y1", "X2", "Y2"].map((l, k) => `<span>${l}</span><input data-c="${k}" value="${sapPt(g.a[k])}" style="width:100%;box-sizing:border-box">`).join("")}${["XC", "YC"].map(l => `<span style="color:#999">${l}</span><input disabled style="width:100%;box-sizing:border-box">`).join("")}</div></fieldset>
+          <fieldset style="margin:0"><legend>Options</legend><div class="ggl" style="grid-template-columns:1fr 70px"><span></span><u>Apply to All</u><label><input type="radio" name="glT" value="0"${g.second ? "" : " checked"}> Primary Line</label>${all("p")}<label><input type="radio" name="glT" value="1"${g.second ? " checked" : ""}> Secondary Line</label>${all("s")}<label><input type="checkbox" id="glH"${g.hide ? " checked" : ""}> Hide Grid Line</label>${all("h")}<label><input type="checkbox" id="glB"${g.flip ? " checked" : ""}> Switch Bubble Location</label>${all("b")}
+            <span>Bubble Size <input id="glS" value="${sapPt(g.size)}" style="width:70px"></span>${all("z")}<span>Color <button type="button" id="glC" style="width:70px;height:16px;background:${matColorCss(g.color)}"></button></span>${all("c")}</div></fieldset></div>`,
+        [["OK", c => {
+          const id = q(c, "#glI").value.trim(), a = [0, 1, 2, 3].map(k => parseFloat(q(c, `[data-c="${k}"]`).value)), sz = parseFloat(q(c, "#glS").value); if (!id) return formError(c, "Give the grid line an ID."), false;
+          if (!a.every(isFinite) || !(sz > 0)) return formError(c, "The coordinates are numbers and the bubble size is above 0."), false; if (a[0] === a[2] && a[1] === a[3]) return formError(c, "The two points of the line are the same."), false; if (G.some((x, k) => k !== i && x.id === id)) return formError(c, `There is a grid line ${id} already.`), false;
+          Object.assign(g, {id, a, second: q(c, "[name=glT]:checked").value === "1", hide: q(c, "#glH").checked, flip: q(c, "#glB").checked, size: sz}); if (i < 0) { G.push(g); at = G.length - 1; } else G[i] = g;
+          const on = k => q(c, `[data-all="${k}"]`).checked; G.forEach(x => { if (on(g.second ? "s" : "p")) x.second = g.second; if (on("h")) x.hide = g.hide; if (on("b")) x.flip = g.flip; if (on("z")) x.size = g.size; if (on("c")) x.color = g.color; }); paint();
+        }], ["Cancel"]], {width: 440});
+      q(c, "#glC").onclick = () => hmColor(g.color, v => { g.color = v; q(c, "#glC").style.background = matColorCss(v); });
+    };
+    const zLines = () => {
+      const L = Z.map(([id, z]) => ({id, z, type: "Primary", vis: "Yes", bub: "End"})); let k = 0, spacing = false;
+      const c = dialog("Define Grid System Data", `<style>#gzT td{padding:0;text-align:center}#gzT input,#gzT select{border:0;width:100%;box-sizing:border-box;text-align:center;background:none;appearance:none}#gzT tr.on td:first-child{background:#07c}#gzT tr.on td:first-child input{color:#fff}</style><div style="display:grid;grid-template-columns:1fr 160px;gap:12px"><div><div style="border:1px solid var(--line,#ccc);padding:10px"><b style="margin-right:120px">System Name</b><input class="grey" disabled value="${esc(n)}"></div>
+          <fieldset style="margin:8px 0 0"><legend>Z Grid Data</legend><div style="display:grid;grid-template-columns:1fr 60px;gap:12px"><div style="height:330px;border:1px solid #888;background:#fff;overflow:auto"><table class="list hmgrid" id="gzT" style="width:100%"></table></div><div style="display:flex;flex-direction:column;gap:8px;margin-top:20px"><button type="button" id="gzA">Add</button><button type="button" id="gzD">Delete</button></div></div></fieldset></div>
+        <div style="display:flex;flex-direction:column;gap:12px"><fieldset style="margin:0"><legend>Display Grids as</legend><label><input type="radio" name="gzS" value="0" checked> Ordinates</label> <label><input type="radio" name="gzS" value="1"> Spacing</label></fieldset><span style="flex:1"></span><label><input type="checkbox" id="gzH"> Hide All Grid Lines</label><label><input type="checkbox" id="gzG"> Glue to Grid Lines</label><div>Bubble Size <input id="gzB" style="width:70px" value="${sapPt(size)}"></div><span style="flex:1"></span><button type="button" id="gzR">Reorder Ordinates</button><button type="button" id="gzL">Locate System Origin...</button></div></div>`,
+        [["OK", () => { Z.splice(0, Z.length, ...L.map(x => [x.id, x.z])); }], ["Cancel"]], {width: 680});
+      const paintZ = () => { q(c, "#gzT").innerHTML = `<tr><th>Grid ID</th><th>${spacing ? "Spacing" : "Ordinate"} (${esc(u.l)})</th><th>Line Type</th><th>Visible</th><th>Bubble Loc</th></tr>` + L.map((x, i) => `<tr data-i="${i}" class="${i === k ? "on" : ""}"><td><input data-f="id" value="${esc(x.id)}"></td><td><input data-f="z" value="${spacing ? +((L[i + 1] || x).z - x.z).toFixed(6) : x.z}"></td>${[["type", ["Primary", "Secondary"]], ["vis", ["Yes", "No"]], ["bub", ["End", "Start"]]].map(([f, o]) => `<td><select data-f="${f}">${opts(o, x[f])}</select></td>`).join("")}</tr>`).join(""); };
+      q(c, "#gzT").onclick = e => { const r = e.target.closest("[data-i]"); if (r) { k = +r.dataset.i; c.querySelectorAll("#gzT tr").forEach(x => x.classList.toggle("on", x === r)); } };
+      q(c, "#gzT").onchange = e => { const i = +e.target.closest("[data-i]").dataset.i, f = e.target.dataset.f, v = f === "z" ? parseFloat(e.target.value) : e.target.value; if (f !== "z") L[i][f] = v; else if (isFinite(v)) { if (!spacing) L[i].z = v; else { const by = v - ((L[i + 1] || L[i]).z - L[i].z); L.slice(i + 1).forEach(x => { x.z = +(x.z + by).toFixed(6); }); } } paintZ(); };
+      q(c, "#gzA").onclick = () => { const l = L[L.length - 1], p = L[L.length - 2]; L.push({id: "Z" + (L.length + 1), z: l ? l.z + (p ? l.z - p.z : 3) : 0, type: "Primary", vis: "Yes", bub: "End"}); k = L.length - 1; paintZ(); }; q(c, "#gzD").onclick = () => { L.splice(k, 1); k = Math.max(0, k - 1); paintZ(); };
+      q(c, "#gzR").onclick = () => { L.sort((a, b) => a.z - b.z); paintZ(); }; q(c, "#gzL").onclick = () => q(d, "#ggC").onclick(); c.querySelectorAll("[name=gzS]").forEach(x => x.onchange = () => { spacing = q(c, "[name=gzS]:checked").value === "1"; paintZ(); }); paintZ();
+    };
+    q(d, "#ggL").onchange = () => { at = +q(d, "#ggL").value; }; q(d, "#ggL").ondblclick = q(d, "#ggM").onclick = () => G.length && line(at); q(d, "#ggA").onclick = () => line(-1); q(d, "#ggD").onclick = () => { G.splice(at, 1); at = Math.max(0, at - 1); paint(); };
+    q(d, "#ggZ").onclick = zLines; q(d, "#ggC").onclick = () => n === "GLOBAL" ? formError(d, "GLOBAL is the model's own system: it has no origin to move.") : location(find(n)); q(d, "#ggX").onclick = () => d.close();
+    q(d, "#ggO").onclick = () => formError(d, "Convert to General Grid: the Engine does not save a general grid yet (no SAP2000 26.3 save of one is known), so the system stays as it is. Cancel, then untick it to change the system's grid data.");
+    paint(); return d;
+  };
+  const d = listForm("Coordinate/Grid Systems", "Systems", names, [["Add New System...", () => location(null)], ["Add Copy of System...", n => n && location(find(n) || {Name: n, Type: "Cartesian"}, true)], ["Modify/Show System...", n => n && (general() ? generalGrid(n) : gridData(n))],
+    ["Delete System", n => n && n !== "GLOBAL" && hmRun("define_table_rows", {table: "Grid Lines", name: n, rows: []}, true).then(() => hmRun("define_table_rows", {table: "Coordinate Systems", name: n, rows: []})).then(j => j.ok && again())]], n => general() ? generalGrid(n) : gridData(n),
     `<label style="display:block;margin-top:10px"><input type="checkbox" id="cgGen"> Convert to General Grid</label>`);
   q(d, "#cgGen").onchange = () => formError(d, "");
   const L = q(d, "#hmList"), delB = d.querySelectorAll("[data-a]")[3], st = () => { delB.disabled = !L.value || L.value === "GLOBAL"; };
@@ -25807,10 +25867,10 @@ async function sapWindFramed(p, table, row, after, S) {
 // Diaphragm, Eccen).
 const sapEccTable = "Auto Seismic Eccentricity Overrides";
 async function sapEccOverrides(name, dir, rows, then) {
-  const y = /^Y/i.test(dir), L = rows.map(r => ({...r})), names = (await sapDiaphragms(0)).map(c => c.name); let pick = -1;
+  const y = /^Y/i.test(dir), rs = dir === "case", L = rows.map(r => ({...r})), names = (await sapDiaphragms(0)).map(c => c.name); let pick = -1;
   for (const r of L) if (!names.includes(r.Diaphragm)) names.push(r.Diaphragm);
-  const d = dialog("Override Diaphragm Eccentricities", `<fieldset style="margin:0"><legend>${y ? "Y" : "X"}-Overrides (Length)</legend><div style="display:grid;grid-template-columns:150px 90px auto;column-gap:0;align-items:end">
-      <span style="text-align:center">Diaphragm</span><span style="text-align:center">${y ? "Y-Dir<br>(Eccen X)" : "X-Dir<br>(Eccen Y)"}</span><span></span>
+  const d = dialog("Override Diaphragm Eccentricities", `<fieldset style="margin:0"><legend>${rs ? "" : y ? "Y-" : "X-"}Overrides (Length)</legend><div style="display:grid;grid-template-columns:150px 90px auto;column-gap:0;align-items:end">
+      <span style="text-align:center">Diaphragm</span><span style="text-align:center">${rs ? "Eccentricity" : y ? "Y-Dir<br>(Eccen X)" : "X-Dir<br>(Eccen Y)"}</span><span></span>
       <select id="eoD">${opts(names, names[0])}</select><input id="eoV" value="0" style="box-sizing:border-box;width:100%"><span></span>
       <div id="eoL" style="grid-column:1/3;height:110px;border:1px solid #888;background:linear-gradient(#888,#888) 150px 0/1px 100% no-repeat #fff;overflow:auto"></div>
       <div style="display:flex;flex-direction:column;gap:8px;padding-left:12px;align-self:center"><button type="button" id="eoA">Add</button><button type="button" id="eoM">Modify</button><button type="button" id="eoX">Delete</button></div></div></fieldset>`,
@@ -32841,7 +32901,7 @@ async function hmSapCase(c, a, xd, after, copy) {
   const rows = t => had[t] || [], row = t => rows(t)[0] || {}, defRow = {...row("Load Case Definitions")};
   const isRs = c && c.type === "Response Spectrum", mdT = isRs ? "Case - Response Spectrum" : "Case - Modal History", hist = /Direct/.test(type) ? "Case - Direct History" : "Case - Modal History";
   let md = {kind: rows(mdT + " 3 - Interpolated Damping").length ? "I" : rows(mdT + " 4 - Proportional Damping").length ? "P" : "C", damp: damping, inter: rows(mdT + " 3 - Interpolated Damping").map(r => [r.Frequency || String(1 / r.Period), r.Damping]), over: rows(mdT + " 5 - Damping Overrides").map(r => [r.Mode, r.Damping])};
-  const mdProp = rows(mdT + " 4 - Proportional Damping");
+  const mdProp = rows(mdT + " 4 - Proportional Damping"); let rsEcc = rows("Case - Response Spectrum 6 - Eccentricity Overrides");
   let visc = row("Case - Direct History 3 - Viscous Proportional Damping"), integ = row("Case - Direct History 4 - Integration Parameters"), nlDir = row("Case - Direct History 5 - Nonlinear Parameters"), nlFna = row("Case - Modal History 6 - Nonlinear Parameters"), nlSt = {...row("Case - Static 4 - Nonlinear Parameters")};
   const freqT = c && c.sapType === "LinPower" ? "Case - Power Spectral Density" : "Case - Steady State", fg = row(freqT + " 1 - General"), fa = row(freqT + " 3 - Added Frequencies General");
   let hyst = {MassCoeff: "0", StiffCoeff: "0.05", ...row(freqT + " 6 - Constant Damping")}, af = {modal: defRow.ModalCase || "", freq: fa.AddMFreq === "Yes", dev: fa.AddMDev === "Yes", spec: fa.AddSpFreq === "Yes", devs: rows(freqT + " 4 - Added Frequency Deviations").map(r => [r.Deviation]), specs: rows(freqT + " 5 - Added Specified Frequencies").map(r => [r.Frequency])};
@@ -32927,7 +32987,7 @@ async function hmSapCase(c, a, xd, after, copy) {
       if (q(d, "[name=cMcb]:checked").value !== "ABS") Object.assign(r, {GMCf1: String(f1), GMCf2: String(f2), PerRigid: pr});
       if (abs) r.ABSSF = String(num("#cSF"));
       one("Case - Response Spectrum 1 - General", r); timed("Case - Response Spectrum 2 - Load Assignments");
-      if (rows("Case - Response Spectrum 6 - Eccentricity Overrides").length) out["Case - Response Spectrum 6 - Eccentricity Overrides"] = rows("Case - Response Spectrum 6 - Eccentricity Overrides");
+      rsEcc = rsEcc.map(({Diaphragm, Eccen}) => ({Diaphragm, Eccen})); if (rsEcc.length || rows("Case - Response Spectrum 6 - Eccentricity Overrides").length) out["Case - Response Spectrum 6 - Eccentricity Overrides"] = rsEcc;
     }
     if (type === "Linear Modal History" && q(d, "[name=cHt]:checked").value === "P") one("Case - Modal History 1 - General", {HistoryType: "Periodic"});
     if (/Modal History/.test(type)) timed("Case - Modal History 2 - Load Assignments");
@@ -33130,7 +33190,7 @@ async function hmSapCase(c, a, xd, after, copy) {
   q(d, "#cDef").onclick = () => { q(d, "#cN").value = defName; };
   q(d, "#cNotes").onclick = () => sapNotes("Load Case Notes", q(d, "#cN").value, defRow.Notes || "", async t => { if (t) defRow.Notes = t; else delete defRow.Notes; return {ok: true}; });
   q(d, "#cDes").onclick = () => sapCaseNo("Design... of a load case"); q(d, "#cTree").onclick = () => sapCaseNo("Show Stages In Tree View");
-  q(d, "#cOv").onclick = () => sapCaseNo("Override Eccentricities of a response spectrum case"); q(d, "#cCol").onchange = () => { q(d, "#cCol").checked = false; sapCaseNo("Consider Collapse"); };
+  q(d, "#cOv").onclick = () => sapEccOverrides("", "case", rsEcc, L => { rsEcc = L; formError(d, ""); }); q(d, "#cCol").onchange = () => { q(d, "#cCol").checked = false; sapCaseNo("Consider Collapse"); };
   q(d, "#cAF").onclick = () => sapAddFrequencies(q(d, "#cN").value, af, modals, x => { af = x; paint(); });
   q(d, "#cF").onchange = () => {
     const f = q(d, "#cF").value;
@@ -34987,7 +35047,11 @@ async function sapCableForm() {
     if (S.sec && S.sec !== secRow.CableSect) { const x = await hmRun("assign_sap_object_data", {kind: "cable", objects: [name], tables: {"Cable Section Assignments": [{...secRow, CableSect: S.sec}]}}, true); if (!x.ok) return formError(d, x.error); }
     d.close(); hmSay("Done: " + ((hm.state && hm.state.undo) || "cable geometry") + ". Edit > Undo steps back.");
   };
-  show(); return d;
+  show();
+  // A cable kept by its tension or sag opens on that value, the rest worked out from it.
+  const kept = +(sh[["", "", "TensionI", "TensionJ", "TensionHorz", "SagMax", "SagLow", "UnDefLength", "UnDefRelLen"][S.t]] || 0);
+  if (kept > 0) { q(d, given()).value = kept * (S.t < 5 ? fk() : S.t < 8 ? k() : 1); calc(); } else if (!given()) calc();
+  return d;
 }
 
 // Tendon Data For Line Object: the tendon's points and segment types, its section, loads, axes angle, discretization and group.
@@ -35026,10 +35090,10 @@ const sapQuickTendons = [["Straight Tendon 1", "M2 10H52", "M2 10H98"], ["Straig
   ["Parabolic Tendon 1", "M2 4Q27 28 52 4", "M2 4Q22 26 38 11 50 -1 62 11 78 26 98 4"], ["Parabolic Tendon 2", "M2 16Q27 -8 52 16", "M2 16Q50 -8 98 16"], ["Parabolic Tendon 3", "M2 5Q34 5 52 15", "M2 5Q60 5 98 15"], ["Parabolic Tendon 4", "M2 15Q22 5 52 5", "M2 15Q40 5 98 5"], ["Circular Tendon 1", "M2 4Q27 28 52 4", "M2 4Q50 28 98 4"], ["Circular Tendon 2", "M2 16Q27 -8 52 16", "M2 16Q50 -8 98 16"]];
 function sapTendonQuick(angle, spans, setAngle, then) {
   const svg = (w, p) => `<svg width="${w}" height="20" viewBox="0 0 ${w} 20" style="border:1px solid #777;background:#fff"><path d="${p}" fill="none" stroke="#333"/>${w > 60 ? '<path d="M50 1V19" stroke="#aaa"/>' : ""}</svg>`;
-  const d = dialog("Tendon Quick Start Templates", `${sapGeoCss}<div class="sapGeo"><div style="display:grid;grid-template-columns:1fr 100px;gap:8px"><fieldset><legend>Define Tendon In This Tendon Line Object Local Plane</legend><div style="display:flex;gap:8px;align-items:center">Plane <select id="tqP" style="width:60px">${opts(["1-2", "1-3"], "1-2")}</select> Angle <input type="text" id="tqA" disabled style="width:70px" value="${sapPt(angle)}"><button type="button" id="tqM">Modify Axes...</button></div></fieldset>
+  const d = dialog("Tendon Quick Start Templates", `${sapGeoCss}<div class="sapGeo"><div style="display:grid;grid-template-columns:1fr 128px;gap:8px"><fieldset><legend>Define Tendon In This Tendon Line Object Local Plane</legend><div style="display:flex;gap:8px;align-items:center">Plane <select id="tqP" style="width:60px">${opts(["1-2", "1-3"], "1-2")}</select> Angle <input type="text" id="tqA" disabled style="width:70px" value="${sapPt(angle)}"><button type="button" id="tqM">Modify Axes...</button></div></fieldset>
         <fieldset><legend>Number of Spans</legend><select id="tqN" style="width:100%">${opts(Array.from({length: 10}, (_, i) => String(i + 1)), String(spans))}</select></fieldset></div>
       <fieldset style="min-height:350px"><legend>Select A Quick Start Option</legend><div class="r" style="grid-template-columns:1fr 74px 106px;gap:7px 10px"><span></span><span style="text-align:center">Single Span</span><span style="text-align:center">Multiple Span</span>${sapQuickTendons.map(([n, a, b], i) => `<label><input type="radio" name="tqO" value="${i}"${i ? "" : " checked"}> ${n}</label>${svg(54, a)}${svg(100, b)}`).join("")}</div></fieldset></div>`,
-    [["OK", d => { const i = +q(d, "[name=tqO]:checked").value; if (i || q(d, "#tqN").value !== "1") { formError(d, `${sapQuickTendons[i][0]}${q(d, "#tqN").value !== "1" ? " over " + q(d, "#tqN").value + " spans" : ""}: no SAP2000 26.3 picture shows the points this option gives, so the Engine does not make them. Give the points in Tendon Layout Data.`); return false; } then(); }], ["Cancel"]], {width: 480});
+    [["OK", d => { const i = +q(d, "[name=tqO]:checked").value; if (i || q(d, "#tqN").value !== "1") { formError(d, `${sapQuickTendons[i][0]}${q(d, "#tqN").value !== "1" ? " over " + q(d, "#tqN").value + " spans" : ""}: no SAP2000 26.3 picture shows the points this option gives, so the Engine does not make them. Give the points in Tendon Layout Data.`); return false; } then(); }], ["Cancel"]], {width: 510});
   q(d, "#tqM").onclick = () => sapTendonAxis(sapGeoNum(d, "#tqA") || 0, a => { setAngle(a); q(d, "#tqA").value = sapPt(a); }); return d;
 }
 function sapTendonCalculator(name, len, U, units, angle, setAngle, quick) {
