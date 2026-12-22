@@ -29,11 +29,13 @@ internal static class ConnectorTools
             Schema("""{"type":"object","properties":{}}""")),
         new("use_etabs_model",
             $"Chooses which open {Csi.Name} model the other tools act on, by its name (part of the name is enough). Optionally narrow by {Csi.Name} version when the same model is open in two versions. " +
-            $"With etabsVersion alone it chooses that {Csi.Name} window, also one with no model open yet (then open one with open_etabs_model).",
+            $"Two windows with the same model name and version: give window, the number list_etabs_models shows. " +
+            $"With window or etabsVersion alone it chooses that {Csi.Name} window, also one with no model open yet (then open one with open_etabs_model).",
             Schema($$$$"""
                 {"type":"object","properties":{
                   "model":{"type":"string","description":"Model name as shown in {{{{Csi.Name}}}}'s title bar, or part of it. Left out: the {{{{Csi.Name}}}} window itself (etabsVersion), with whichever model is active in it."},
-                  "etabsVersion":{"type":"string","description":"Optional, e.g. 2024"}}}
+                  "window":{"type":"integer","description":"Optional: the window's number from list_etabs_models"},
+                  "etabsVersion":{"type":"string","description":"Optional, e.g. 23.2.0"}}}
                 """)),
         new(OpenTool,
             $"Opens {Csi.AName} model from its file path ({string.Join(", ", CsiProMax.Assistant.Tools.CsiTools.ModelFiles(Csi.Program))}) in a connected {Csi.Name} window and makes it the model the other tools act on. " +

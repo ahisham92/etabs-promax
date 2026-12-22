@@ -40,7 +40,10 @@ internal sealed class ETABSTargets
     private static readonly string Folder = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "CsiProMax");
 
-    private static string SessionsFolder => Path.Combine(Folder, "sessions");
+    /// <summary>For the tests: another folder than the PC's own.</summary>
+    internal static string? SessionsOverride;
+
+    private static string SessionsFolder => SessionsOverride ?? Path.Combine(Folder, "sessions");
 
     // The ETABS session and model Claude is working on. Null until chosen, or picked automatically when only one is open.
     // Kept as one immutable record so concurrent tool calls never see a pid from one choice and a model from another.
@@ -243,6 +246,14 @@ internal sealed class ETABSTargets
         var wanted = arguments is not null && arguments.TryGetValue("model", out var m) ? m.GetString() ?? "" : "";
         var version = arguments is not null && arguments.TryGetValue("etabsVersion", out var v) ? v.ToString() : null;
 
+        // The window's own number (list_etabs_models): the one thing that differs between two windows of one version, each
+        // with a model of the same name (two blank ones are both "Untitled").
+        if (arguments is not null && arguments.TryGetValue("window", out var w) && w.ToString().Trim() is { Length: > 0 } number)
+        {
+            sessions = sessions.Where(s => s.Pid.ToString(System.Globalization.CultureInfo.InvariantCulture) == number).ToList();
+            if (sessions.Count == 0) return Text($"No connected window has the number {number}. Call list_etabs_models for the windows open now.", true);
+        }
+
         // No model named: the ETABS window itself, also one with no model open yet.
         if (wanted.Trim().Length == 0)
         {
@@ -252,8 +263,8 @@ internal sealed class ETABSTargets
             _target = new Target(window.Pid, null);
             var active = window.Documents.FirstOrDefault(d => d.Active).Title ?? window.Documents.FirstOrDefault().Title;
             return Text(window.Documents.Count == 0
-                ? $"Now working in {Csi.Name} {window.ETABSVersion}. It has no model open: open one with {ConnectorTools.OpenTool} (its file path)."
-                : $"Now working in {Csi.Name} {window.ETABSVersion}, on the model active in it ('{active}').", false);
+                ? $"Now working in {window.Name} {window.ETABSVersion}. It has no model open: open one with {ConnectorTools.OpenTool} (its file path)."
+                : $"Now working in {window.Name} {window.ETABSVersion}, on the model active in it ('{active}').", false);
         }
 
         var matches = sessions
@@ -268,11 +279,12 @@ internal sealed class ETABSTargets
             return Text($"No open model matches '{wanted}'. A model that is not open yet: {ConnectorTools.OpenTool} with its file path.\n" + Describe(sessions), true);
         if (matches.Count > 1)
             return Text($"'{wanted}' matches more than one open model. Ask the user which one.\n" +
-                string.Join("\n", matches.Select(x => $"- {x.Title} ({Csi.Name} {x.Session.ETABSVersion})")), true);
+                string.Join("\n", matches.Select(x => $"- {x.Title} ({x.Session.Name} {x.Session.ETABSVersion}, window {x.Session.Pid})")) +
+                "\nThen call use_etabs_model with that window's number (window).", true);
 
         _target = new Target(matches[0].Session.Pid, matches[0].Title);
         Touched?.Invoke(_caller.Job, matches[0].Title);
-        return Text($"Now working on '{matches[0].Title}' in {Csi.Name} {matches[0].Session.ETABSVersion}.", false);
+        return Text($"Now working on '{matches[0].Title}' in {matches[0].Session.Name} {matches[0].Session.ETABSVersion}.", false);
     }
 
     /// <summary>
@@ -289,8 +301,8 @@ internal sealed class ETABSTargets
         var mine = fit.Where(i => windows[i].Pid == current).ToList();
         if (mine.Count == 1) return (mine[0], "");
         return (-1, asked
-            ? $"More than one {Csi.Name} {version!.Trim()} window is open. Ask the user to close one, or choose a model that is open in the one meant (use_etabs_model)."
-            : $"Several {Csi.Name} windows are open. Give etabsVersion to say which one.");
+            ? $"More than one {Csi.Name} {version!.Trim()} window is open. Ask the user which, and choose it with use_etabs_model and its number (window, from list_etabs_models)."
+            : $"Several {Csi.Name} windows are open. Choose one first with use_etabs_model (its window number or etabsVersion, from list_etabs_models).");
     }
 
     /// <summary>Opens a model from its path in an ETABS window (a workshared one as a detached copy) and works on it.</summary>
@@ -338,7 +350,7 @@ internal sealed class ETABSTargets
         foreach (var s in sessions)
         {
             var current = s.Pid == chosen?.Pid ? " (current)" : "";
-            sb.AppendLine($"- {s.Name} {s.ETABSVersion}{current}{(s.Busy ? " (busy right now)" : "")}" +
+            sb.AppendLine($"- {s.Name} {s.ETABSVersion} (window {s.Pid}){current}{(s.Busy ? " (busy right now)" : "")}" +
                           (s.Blocked is { } why ? $" (waiting: {why}; ask the user to deal with it in {s.Name})" : ""));
             if (s.Documents.Count == 0) sb.AppendLine("    no model open");
             foreach (var d in s.Documents)
@@ -399,6 +411,8 @@ internal sealed class ETABSTargets
                         d.TryGetProperty("path", out var dp) ? dp.GetString() ?? "" : "",
                         d.TryGetProperty("active", out var da) && da.GetBoolean())).ToList()
                     : [];
+                // The version as the window knows it now: its file was written before the program had answered.
+                if (p.RootElement.TryGetProperty("etabsVersion", out var pv) && pv.ValueKind == JsonValueKind.String && pv.GetString() is { Length: > 0 } now) version = now;
                 var busy = p.RootElement.TryGetProperty("busy", out var b) && b.ValueKind == JsonValueKind.True;
                 var blocked = p.RootElement.TryGetProperty("blocked", out var bl) && bl.ValueKind == JsonValueKind.String ? bl.GetString() : null;
                 found.Add(new Session(pid, pipe, version, busy, blocked, docs, program));
