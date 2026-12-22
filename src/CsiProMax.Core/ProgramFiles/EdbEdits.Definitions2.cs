@@ -124,8 +124,9 @@ public sealed partial class EdbEdits
     /// A membrane slab is modelling type 3, as 00-base's own Plank1 (SetSlabModeling).</summary>
     public void AddSlabPropertyOfType(string name, string like, string slabType, string modeling, double thickness, Ribs? ribs)
     {
+        // SAFE 20.1 keeps a stiff slab (2) with membrane and bending thickness 0 (its own slab-stiff.FDB, Ehab 2026-12-22).
         // SAFE 20.1 also keeps a mat (5) and a footing (6) so (its saves of CPM-M30 and CPM-F24, safe20-edits5, Ehab 2026-12-06).
-        var type = slabType switch { "Slab" => 0, "Drop" => 1, "Ribbed" => 3, "Mat" when IsSafe20 => 5, "Footing" when IsSafe20 => 6, _ => throw Refused($"slab type {slabType}; the proven ones are Slab, Drop and Ribbed") };
+        var type = slabType switch { "Slab" => 0, "Drop" => 1, "Stiff" when IsSafe20 => 2, "Ribbed" => 3, "Mat" when IsSafe20 => 5, "Footing" when IsSafe20 => 6, _ => throw Refused($"slab type {slabType}; the proven ones are Slab, Drop and Ribbed") };
         var model = modeling switch { "ShellThin" => 1, "ShellThick" => 2, "Membrane" when type == 0 => 3, _ => throw Refused($"modelling type {modeling}; the proven ones are ShellThin and ShellThick, and Membrane for a plain slab") };
         if (thickness <= 0) throw Refused($"a thickness of {N(thickness)}");
         if ((type == 3) != (ribs is not null)) throw Refused(type == 3 ? "a ribbed slab without its ribs" : "ribs on a slab that is not ribbed");
@@ -140,6 +141,12 @@ public sealed partial class EdbEdits
         d[19].Number = type;
         copy.Items[6].Number = model;
         copy.Field("Color")!.Number = NewColour; // Gray8Dark, as ETABS gave H11-H13
+        if (type == 2)
+        {
+            copy.Field("Color")!.Number = Safe20SlabColour;
+            SetDouble(copy.Field("MembraneThickness")!, 0);
+            SetDouble(copy.Field("BendingThickness")!, 0);
+        }
         if (ribs is not null)
         {
             SetDouble(copy.Field("MembraneThickness")!, 0);

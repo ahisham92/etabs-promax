@@ -14,15 +14,17 @@ namespace CsiProMax.ProgramFiles;
 /// in the material list: A615Gr60 is 2), 0 for Total Number Bars or 1 for Max. Bar Spacing, the number of bars, 12 and
 /// 12 (the spacing SAFE kept in every save), the widths 24 and 24, the vertical offset -2, two bytes 0, two lists of ten
 /// bytes 1, a GUID and the layer (A 1, B 2).
-/// What the saves do not tell apart stays refused by name: the two width fields (left and right were 24 in each save),
-/// the two spacing fields (12 in each), a layer other than A or B, and a file in units other than lb-in.
+/// His saves of 2026-12-22 told the rest apart: slab-rebar-widths.FDB (24 left, 36 right: the left width comes first) and
+/// slab-rebar-spacing-2.FDB (at most 8 in apart: both spacing fields 8, and 6 bars, the two widths over the spacing, as
+/// the 4 at 12 in). A spacing that does not divide the width stays refused by name, how SAFE rounds the bars being in no
+/// save, and so do a layer other than A or B and a file in units other than lb-in.
 /// </summary>
 public sealed partial class EdbEdits
 {
     const int SlabRebarList = 11;
     const string SlabRebarClass = "SlabRebar";
     const int SlabRebarFormat = 3;
-    /// <summary>The spacing SAFE 20.1 kept in both spacing fields of every save (12 in, its default).</summary>
+    /// <summary>The spacing SAFE 20.1 kept in both spacing fields of every save (12 in, its default) that counts its bars.</summary>
     const double Safe20RebarSpacing = 12;
 
     /// <summary>Why a slab rebar object can't be written into SAFE 20.1's file as its saves show it, or null.</summary>
@@ -30,13 +32,19 @@ public sealed partial class EdbEdits
     {
         if (!m.Units.Length.Equals("IN", StringComparison.OrdinalIgnoreCase)) return $"slab rebar {b.Name} in a file whose length unit is {m.Units.Length} (SAFE 20.1's saves are in inches)";
         if (b.Layer is not ("A" or "B")) return $"slab rebar {b.Name} on layer {b.Layer} (SAFE 20.1's saves show layers A and B)";
-        if (Math.Abs(b.WidthLeft - b.WidthRight) > 1e-9) return $"slab rebar {b.Name} wider on one side ({N(b.WidthLeft)} left, {N(b.WidthRight)} right): which of SAFE 20.1's two width fields is the left one is in no save";
-        if (b.TotalBars <= 0 && Math.Abs(b.MaxSpacing - Safe20RebarSpacing) > 1e-9) return $"slab rebar {b.Name} at most {N(b.MaxSpacing)} apart: SAFE 20.1's saves show only its default spacing of 12 in, in two fields not yet told apart";
+        if (b.TotalBars <= 0 && Safe20RebarBars(b) is null) return $"slab rebar {b.Name} at most {N(b.MaxSpacing)} apart over a width of {N(b.WidthLeft + b.WidthRight)}: how SAFE 20.1 rounds the number of bars is in no save (its own divide the width evenly)";
         if (m.StoryIndex(b.Story) <= 0) return $"slab rebar {b.Name} on story {b.Story}";
         if (DefineTables.RebarSizes(m).FindIndex(x => x.Name == b.BarSize) < 0) return $"slab rebar {b.Name}'s bar size {b.BarSize}, which the file's Reinforcing Bar Sizes do not list";
         if (m.Materials.FindIndex(x => x.Name == b.Material) < 0) return $"slab rebar {b.Name}'s material {b.Material}";
         return null;
         static string N(double d) => d.ToString("0.######", CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>The bars SAFE 20.1 counts at a largest spacing: the two widths over it, or null when that is no whole number.</summary>
+    static int? Safe20RebarBars(SlabDefs.SlabRebar b)
+    {
+        var bars = b.MaxSpacing > 0 ? (b.WidthLeft + b.WidthRight) / b.MaxSpacing : 0;
+        return bars >= 1 - 1e-9 && Math.Abs(bars - Math.Round(bars)) < 1e-6 ? (int)Math.Round(bars) : null;
     }
 
     /// <summary>Adds a slab rebar object, or changes the one of that name in place (its GUID kept).</summary>
@@ -54,6 +62,7 @@ public sealed partial class EdbEdits
         Value Doubles(params double[] d) => new() { Kind = Kind.List, Items = d.Select(Dbl).ToList() };
         Value Ones() => new() { Kind = Kind.List, Items = Enumerable.Range(0, 10).Select(_ => new Value { Kind = Kind.Byte, Number = 1 }).ToList() };
         var total = b.TotalBars > 0;
+        var spacing = total ? Safe20RebarSpacing : b.MaxSpacing;
         var fresh = new Value
         {
             Kind = Kind.Record, Class = SlabRebarClass, Format = SlabRebarFormat,
@@ -62,8 +71,8 @@ public sealed partial class EdbEdits
                 new Value { Kind = Kind.Byte, Number = 1 }, Name(b.Name), I32(story), I32(1), I32(2),
                 Doubles(b.From[0], b.To[0]), Doubles(b.From[1], b.To[1]), Doubles(z, z),
                 I32(DefineTables.RebarSizes(m).FindIndex(x => x.Name == b.BarSize) + 1), I32(m.Materials.FindIndex(x => x.Name == b.Material) + 1),
-                I32(total ? 0 : 1), I32(total ? b.TotalBars : 4),
-                Dbl(Safe20RebarSpacing), Dbl(Safe20RebarSpacing), Dbl(b.WidthLeft), Dbl(b.WidthRight), Dbl(b.VerticalOffset),
+                I32(total ? 0 : 1), I32(total ? b.TotalBars : Safe20RebarBars(b)!.Value),
+                Dbl(spacing), Dbl(spacing), Dbl(b.WidthLeft), Dbl(b.WidthRight), Dbl(b.VerticalOffset),
                 Byte0(), Byte0(), Ones(), Ones(), Name(guid), I32(b.Layer == "B" ? 2 : 1),
             ],
         };

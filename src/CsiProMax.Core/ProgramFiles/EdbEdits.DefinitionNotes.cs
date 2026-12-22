@@ -46,13 +46,18 @@ public sealed partial class EdbEdits
     /// <summary>A frame section's colour number (null when the file has no such section of the proven format).</summary>
     public static int? FrameColourOf(ProgramModel model, string name)
     {
-        try { return (int)new EdbEdits(model).DefinitionRecord("frame section", name).Field("Color")!.Number; }
+        try { return (int)new EdbEdits(model).ColouredSection(name).Field("Color")!.Number; }
         catch (InvalidDataException) { return null; }
     }
 
     public void SetFrameSectionColour(string name, int colour)
     {
-        DefinitionRecord("frame section", name).Field("Color")!.Number = colour;
+        ColouredSection(name).Field("Color")!.Number = colour;
         Changed();
     }
+
+    // SAFE 20.1's sections are of format 14, their Color the same number by name (RC-PN's COL red, ConcBm yellow, and
+    // magenta on each section Ehab added on 2026-12-22). Which field holds their notes is in no save, so only the colour.
+    Value ColouredSection(string name) =>
+        IsSafe20 && FrameSectionRecord(name) is var own && Is(own, "FrameSection", 14) ? own : DefinitionRecord("frame section", name);
 }

@@ -542,16 +542,19 @@ public static partial class EdbModel
         static IEnumerable<string> ShapeSizes(Value f, bool steel)
         {
             var t3 = f.Field("T3")!.Double; var t2 = f.Field("T2")!.Double;
+            // The bottom flange is one place later in SAFE 20.1's format 14, which has the web twice (Ehab's sec-steel-i and
+            // sec-trapezoid, 2026-12-22).
+            var bottom = f.Format == 14 ? 18 : 17;
             return f.Field("Shape")!.Number switch
             {
                 // I: depth, top width, top flange, web; the bottom flange (fields 17 and 18) only when it differs.
-                1 when D(f, 17) == t2 && D(f, 18) == D(f, 14) => ["D", N(t3), "B", N(t2), "TF", N(D(f, 14)), "TW", N(D(f, 15))],
-                1 => ["D", N(t3), "B", N(t2), "TF", N(D(f, 14)), "TW", N(D(f, 15)), "BB", N(D(f, 17)), "TFB", N(D(f, 18))],
+                1 when D(f, bottom) == t2 && D(f, bottom + 1) == D(f, 14) => ["D", N(t3), "B", N(t2), "TF", N(D(f, 14)), "TW", N(D(f, 15))],
+                1 => ["D", N(t3), "B", N(t2), "TF", N(D(f, 14)), "TW", N(D(f, 15)), "BB", N(D(f, bottom)), "TFB", N(D(f, bottom + 1))],
                 8 => ["D", N(t3), "B", N(t2)],
                 9 => ["D", N(t3)],
                 7 => ["D", N(t3), "T", N(D(f, 15))],
                 4 when steel => ["D", N(t3), "B", N(t2), "TF", N(D(f, 14)), "TW", N(D(f, 15))],
-                62 => ["D", N(t3), "B", N(t2), "BB", N(D(f, 17))],
+                62 => ["D", N(t3), "B", N(t2), "BB", N(D(f, bottom))],
                 _ => ["D", N(t3), "B", N(t2)],
             };
         }
@@ -748,9 +751,9 @@ public static partial class EdbModel
                             words.AddRange(["SLABTYPE", Q("Ribbed"), "OVERALLDEPTH", N(s.Field("SlabThickness")!.Double), "SLABTHICKNESS", N(D(s, 28)), "SLABRIBWIDTHTOP", N(D(s, 31)),
                                 "SLABRIBWIDTHBOTTOM", N(D(s, 32)), "SLABRIBSPACING", N(D(s, 29)), "SLABRIBPARALLELTOAXIS", I(s, 33).ToString(CultureInfo.InvariantCulture)]);
                         // A waffle slab: its ribs both ways (fields 28-32, FS21 of FINALSAVES, EdbEdits.Waffle.cs), in the
-                        // Engine's words for them (PropertyDefs.SetShellType). Only the format FS21 shows (10); SAFE 20.1's
-                        // format 8 keeps its fields elsewhere and reads as before.
-                        else if (kind == 1 && I(deck, 19) == WaffleSlab && s.Format >= 10)
+                        // Engine's words for them (PropertyDefs.SetShellType). The formats FS21 (10) and SAFE 20.1's own
+                        // slab-waffle.FDB (8, Ehab 2026-12-22) show, with the same fields.
+                        else if (kind == 1 && I(deck, 19) == WaffleSlab && s.Format is 8 or >= 10)
                             words.AddRange(["SLABTYPE", Q("Waffle"), "OVERALLDEPTH", N(s.Field("SlabThickness")!.Double), "SLABTHICKNESS", N(D(s, 28)), "SLABRIBWIDTHTOP", N(D(s, 31)),
                                 "SLABRIBWIDTHBOTTOM", N(D(s, 32)), "SLABRIBSPACINGDIR1", N(D(s, 29)), "SLABRIBSPACINGDIR2", N(D(s, 30))]);
                         else if (kind == 1) words.AddRange(["SLABTYPE", Q(Word(SlabTypes, I(deck, 19))), "SLABTHICKNESS", N(s.Field("SlabThickness")!.Double)]);

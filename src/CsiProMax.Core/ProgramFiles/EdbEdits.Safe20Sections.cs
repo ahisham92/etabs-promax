@@ -1,0 +1,296 @@
+using static CsiProMax.ProgramFiles.RecordLayouts;
+
+namespace CsiProMax.ProgramFiles;
+
+/// <summary>
+/// New steel I, concrete trapezoid and concrete circle frame sections in SAFE 20.1's own file, from Ehab's four saves of
+/// RC-PN (issue 784, 2026-12-22): sec-steel-i.FDB (18 x 10 x 1 x 0.5), sec-steel-i-fillet.FDB (the same with a fillet radius
+/// of 0.5), sec-trapezoid.FDB (36 x 24 / 18) and sec-circle.FDB (36). SAFE keeps them in FrameSection format 14: the web
+/// is written again in fields 16 and 17, so the bottom flange, the fillet radius and every value from the area on are one
+/// place later than in ETABS 23.2's format 19. What the saves gave, each to rounding:
+/// - the shear areas by the rule ETABS follows (OutlineShearArea) from SAFE's own outline, and a corner that a slice line's
+///   running sum falls short of counts as past the line (the fillet save's corner at 5.5 in);
+/// - a steel I's torsion constant (2 b tf^3 + (d - tf) tw^3) / 3, the same with a fillet, which has no mesh;
+/// - a fillet drawn as three chords of 30 degrees, every property from that outline;
+/// - a circle drawn with 24 sides, its torsion constant 2 I and its shear areas 0.9 of its area.
+/// A trapezoid's torsion constant follows no rule known yet, so only sizes in the proportion of the save (6 : 4 : 3) are
+/// written, theirs being the save's times the size to the fourth power. The rest is refused by name.
+/// </summary>
+public sealed partial class EdbEdits
+{
+    /// <summary>What a refusal of a section in SAFE 20.1's file says first; the reason follows.</summary>
+    public const string Safe20SectionRefusal = "SAFE 20.1's own values are in no save for";
+
+    /// <summary>The colour SAFE 20.1 gave FSec1 in each of the four saves.</summary>
+    const int Safe20SectionColour = 16711935;
+
+    /// <summary>The torsion constant of the 36 x 24 / 18 trapezoid of sec-trapezoid.FDB.</summary>
+    const double Safe20TrapezoidTorsion = 71361.97997090341;
+
+    /// <summary>Why SAFE 20.1's file does not get a steel I of these sizes, or null (thin parts as ETABS's rules were tested).</summary>
+    public static string? Safe20SteelIUnknown(double d, double b, double tf, double tw, double lengthM) =>
+        NotInches(lengthM) ? NotInchesText("a steel I")
+        : d <= 0 || b <= 0 || tf <= 0 || tw <= 0 || 2 * tf >= d || tw >= b ? $"a steel I {N(d)} x {N(b)} x {N(tf)} x {N(tw)}"
+        : tf < 0.0075 * b || tw < Math.Max(d, b) / 500 || (b - tw) / 2 < 0.0075 * b ? $"{Safe20SectionRefusal} a steel I with parts this thin ({N(d)} x {N(b)} x {N(tf)} x {N(tw)})"
+        : OutlineRounding(PastLines(IOutline(d, b, tf, tw, b, tf))) ? $"{Safe20SectionRefusal} a corner on one of its slice lines ({N(d)} x {N(b)} x {N(tf)} x {N(tw)})"
+        : null;
+
+    /// <summary>Why SAFE 20.1's file does not get this fillet radius, or null.</summary>
+    public static string? Safe20FilletUnknown(double d, double b, double tf, double tw, double r) =>
+        r < 0 || r > (b - tw) / 2 || r > d / 2 - tf ? $"a fillet radius of {N(r)}"
+        : r > 0 && OutlineRounding(PastLines(Safe20FilletClockwise(d, b, tf, tw, r))) ? $"{Safe20SectionRefusal} a corner of the fillet on one of its slice lines (radius {N(r)})"
+        : null;
+
+    /// <summary>Why SAFE 20.1's file does not get a trapezoid of these sizes, or null.</summary>
+    public static string? Safe20TrapezoidUnknown(double depth, double top, double bottom, double lengthM) =>
+        NotInches(lengthM) ? NotInchesText("a trapezoid")
+        : depth <= 0 || top <= 0 || bottom <= 0 ? $"a trapezoid {N(depth)} x {N(top)} x {N(bottom)}"
+        : Math.Abs(top / depth - 2.0 / 3) > 1e-9 || Math.Abs(bottom / depth - 0.5) > 1e-9
+            ? $"{Safe20SectionRefusal} the torsion constant of a trapezoid {N(depth)} x {N(top)} x {N(bottom)} (the save is 36 x 24 x 18; only that proportion is written)"
+        : null;
+
+    /// <summary>Why SAFE 20.1's file does not get a circle of this diameter, or null.</summary>
+    public static string? Safe20CircleUnknown(double diameter, double lengthM) =>
+        NotInches(lengthM) ? NotInchesText("a circle") : diameter <= 0 ? $"a circle of diameter {N(diameter)}" : null;
+
+    static bool NotInches(double lengthM) => Math.Abs(lengthM - 0.0254) > 1e-9;
+    static string NotInchesText(string what) => $"{Safe20SectionRefusal} {what} in a file whose length unit is not the inch";
+
+    /// <summary>Adds a steel I of equal flanges (sec-steel-i.FDB) to SAFE 20.1's file, on a copy of one of its concrete
+    /// column rectangles; a fillet radius comes after it (SetSafe20Fillet).</summary>
+    public void AddSafe20SteelI(string name, string like, string material, double d, double b, double tf, double tw, double lengthM)
+    {
+        if (Safe20SteelIUnknown(d, b, tf, tw, lengthM) is { } unknown) throw Refused($"frame section {name}: {unknown}");
+        var section = Safe20Section(name, like, material, steel: true);
+        var s = section.Items!;
+        s[8].Number = 1;
+        foreach (var (k, v) in new[] { (12, d), (13, b), (14, tf), (15, tw), (16, tw), (17, tw), (18, b), (19, tf), (69, tf * b * b * b / 24 * (d - tf) * (d - tf)) }) SetDouble(s[k], v);
+        // The concrete values the form gives a steel section, and no bars.
+        var c = s[7].Items!;
+        c[14].Number = c[15].Number = 3;
+        c[13].Number = 8;
+        section.Field("Rebars")!.Items = null;
+        s[86].Number = 0;
+        if (section.Field("TimeDependent") is { Items: { Count: > 4 } time } && time[4].Items is { Count: > 16 } creep)
+        {
+            SetDouble(time[1], 1);
+            foreach (var (k, v) in new[] { (1, 20.0), (2, 20.0), (3, 20.0), (7, 40.0), (8, 40.0), (16, 10.0) }) SetDouble(creep[k], v);
+        }
+        Safe20SteelValues(section, d, b, tf, tw, 0);
+        Model.Section(PropertiesSection).Field("FrameSections")!.Items!.Add(section);
+        Changed();
+    }
+
+    /// <summary>Gives a steel I of SAFE 20.1's file its fillet radius (sec-steel-i-fillet.FDB).</summary>
+    public void SetSafe20Fillet(string name, double d, double b, double tf, double tw, double r)
+    {
+        if (!IsSafe20) throw Refused($"frame section {name}: {FilletRefusal}");
+        var section = FrameSectionRecord(name);
+        if (!Is(section, "FrameSection", 14) || section.Items![8].Number != 1) throw Refused($"a fillet radius on {name}, which is not a steel I");
+        if (Safe20FilletUnknown(d, b, tf, tw, r) is { } unknown) throw Refused($"frame section {name}: {unknown}");
+        Safe20SteelValues(section, d, b, tf, tw, r);
+        Changed();
+    }
+
+    // The fillet radius, outline and properties of a steel I.
+    void Safe20SteelValues(Value section, double d, double b, double tf, double tw, double r)
+    {
+        SetDouble(section.Items![21], r);
+        var p = Safe20IOutline(d, b, tf, tw, r);
+        var (area, xc, yc, i33, i22, _) = OutlineProperties(p);
+        var clockwise = r > 0 ? Safe20FilletClockwise(d, b, tf, tw, r) : IOutline(d, b, tf, tw, b, tf);
+        Safe20Values(section, area, area, (2 * b * tf * tf * tf + (d - tf) * tw * tw * tw) / 3, i33, i22, Safe20ShearArea(clockwise, false, i33), Safe20ShearArea(clockwise, true, i22),
+            d / 2, d / 2, b / 2, Plastic(p, 1, yc), Plastic(p, 0, xc), i33, i22);
+        Safe20Outline(section, p, steel: true);
+    }
+
+    /// <summary>Adds a concrete trapezoid (sec-trapezoid.FDB) to SAFE 20.1's file, its bars as ETABS's form places them
+    /// (AddTrapezoidSection), which the save's twelve bars follow.</summary>
+    public void AddSafe20Trapezoid(string name, string like, string material, double depth, double top, double bottom, double lengthM)
+    {
+        if (Safe20TrapezoidUnknown(depth, top, bottom, lengthM) is { } unknown) throw Refused($"frame section {name}: {unknown}");
+        var section = Safe20Section(name, like, material, steel: false);
+        var s = section.Items!;
+        double d = depth, b = top, bb = bottom, w = Math.Max(b, bb), slope = (b - bb) / d;
+        s[8].Number = TrapezoidShape;
+        foreach (var (k, v) in new[] { (12, d), (13, b), (18, bb) }) SetDouble(s[k], v);
+        var area = d * (b + bb) / 2;
+        var yc = d * (bb + 2 * b) / (3 * (b + bb));
+        var i33 = d * d * d * (b * b + 4 * b * bb + bb * bb) / (36 * (b + bb));
+        var i22 = d * (b + bb) * (b * b + bb * bb) / 48;
+        double Below(double p) => bb * p + slope * p * p / 2;
+        double Moment(double a, double c) => bb * (c * c - a * a) / 2 + slope * (c * c * c - a * a * a) / 3;
+        var yp = PlasticAxis(Below, area, d, yc);
+        var z33 = Moment(yp, d) - yp * (area - Below(yp)) - (Moment(0, yp) - yp * Below(yp));
+        SetDouble(s[29], yc - d / 2);
+        SetDouble(s[31], yp - d / 2);
+        var outline = TrapezoidOutline(d, b, bb);
+        Safe20Values(section, area, area, Safe20TrapezoidTorsion * Math.Pow(d / 36, 4), i33, i22, Safe20ShearArea(outline, false, i33), Safe20ShearArea(outline, true, i22),
+            d - yc, yc, w / 2, z33, d * (b * b + b * bb + bb * bb) / 12, i33, i22);
+        Safe20Outline(section, outline, steel: false);
+        if (section.Field("TimeDependent") is { Items: { Count: > 1 } time }) SetDouble(time[1], 1);
+
+        var c = s[7].Items!;
+        int alongTop = (int)c[14].Number, alongSide = (int)c[15].Number;
+        if (alongTop < 2 || alongSide < 2) throw Refused($"bars of {like} ({alongTop} along the top, {alongSide} along the sides)");
+        var inset = Safe20BarInset(c);
+        var cos = d / Math.Sqrt(d * d + (b - bb) * (b - bb) / 4);
+        double Left(double y) => (w - bb) / 2 - (b - bb) / 2 * y / d + inset * cos;
+        double Right(double y) => w - Left(y);
+        var (yTop, yBottom) = (d - inset, inset);
+        var bars = new List<(double X, double Y)>();
+        for (var k = 0; k < alongTop; k++) bars.Add((Left(yTop) + k * (Right(yTop) - Left(yTop)) / (alongTop - 1), yTop));
+        for (var k = 1; k < alongSide - 1; k++) { var y = yTop - k * (yTop - yBottom) / (alongSide - 1); bars.Add((Right(y), y)); }
+        for (var k = 0; k < alongTop; k++) bars.Add((Right(yBottom) - k * (Right(yBottom) - Left(yBottom)) / (alongTop - 1), yBottom));
+        for (var k = 1; k < alongSide - 1; k++) { var y = yBottom + k * (yTop - yBottom) / (alongSide - 1); bars.Add((Left(y), y)); }
+        Safe20Bars(section, bars);
+        Model.Section(PropertiesSection).Field("FrameSections")!.Items!.Add(section);
+        Changed();
+    }
+
+    /// <summary>Adds a concrete circle (sec-circle.FDB) to SAFE 20.1's file: a column section, its bars evenly round the
+    /// cover line from the right side on.</summary>
+    /// <param name="rebar">The section's bars in the .e2k's words (PATTERN C-8, COVER...), or null for the copied column's.</param>
+    public void AddSafe20Circle(string name, string like, string material, double diameter, IReadOnlyDictionary<string, string>? rebar, double lengthM)
+    {
+        if (Safe20CircleUnknown(diameter, lengthM) is { } unknown) throw Refused($"frame section {name}: {unknown}");
+        var section = Safe20Section(name, like, material, steel: false);
+        var s = section.Items!;
+        double d = diameter, r = d / 2;
+        s[8].Number = 9;
+        foreach (var (k, v) in new[] { (12, d), (13, d), (18, 0.0) }) SetDouble(s[k], v);
+        var c = s[7].Items!;
+        c[10].Number = 2;                                                   // the bars in a circle
+        c[13].Number = 8;
+        c[14].Number = c[15].Number = 3;
+        const int sides = 24;
+        var outline = Enumerable.Range(0, sides).Select(k => (Math.PI * (1 - 2.0 * k / sides)) is var a ? (r + r * Math.Cos(a), r + r * Math.Sin(a)) : default).ToArray();
+        double area = Math.PI * d * d / 4, inertia = Math.PI * d * d * d * d / 64, drawn = OutlineProperties(outline).I33;
+        Safe20Values(section, area, OutlineProperties(outline).A, 2 * inertia, inertia, inertia, 0.9 * area, 0.9 * area, r, r, r, d * d * d / 6, d * d * d / 6, drawn, drawn);
+        SetDouble(section.Field("PrincipalAngle")!, 0);                     // of a round shape only the program's own rounding
+        Safe20Outline(section, outline, steel: false);
+        if (section.Field("TimeDependent") is { Items: { Count: > 1 } time }) SetDouble(time[1], r);
+        Model.Section(PropertiesSection).Field("FrameSections")!.Items!.Add(section);
+        if (rebar is not null) SetConcreteRebar(name, rebar);
+        var (count, ring) = ((int)c[13].Number, r - Safe20BarInset(c));
+        if (count < 3 || ring <= 0) throw Refused($"{count} bars in circle {name}");
+        Safe20Bars(section, Enumerable.Range(0, count).Select(k => (r + ring * Math.Cos(2 * Math.PI * k / count), r + ring * Math.Sin(2 * Math.PI * k / count))).ToList());
+        Changed();
+    }
+
+    // A copy of a concrete column rectangle of SAFE 20.1's file under a new name and material, with what every one of the four saves has.
+    Value Safe20Section(string name, string like, string material, bool steel)
+    {
+        if (!IsSafe20) throw Refused($"frame section {name} in a file other than SAFE 20.1's");
+        var sections = Model.Section(PropertiesSection).Field("FrameSections")?.Items ?? throw NoTemplate("the frame section list");
+        if (sections.Any(x => x.Field("Name")?.Text == name)) throw Refused($"a second frame section named {name}");
+        var sibling = sections.FirstOrDefault(x => x.Field("Name")?.Text == like) ?? throw new InvalidDataException($"The model has no frame section {like}.");
+        if (!Is(sibling, "FrameSection", 14) || sibling.Field("Shape")!.Number != 8 || sibling.Items![7] is not { Class: "ConcreteProperties", Items: { Count: > 22 } c } || c[3].Number != 1
+            || sibling.Field("Polygons")?.Items is not [{ Items: { Count: > 9 } } polygon] || polygon.Field("Points")?.Items is not { Count: > 0 } || polygon.Field("Curves")?.Items is not { Count: > 0 }
+            || sibling.Field("Rebars")?.Items is not { Count: > 0 })
+            throw Refused($"a section like {like}, which is not a concrete column rectangle with an outline and bars");
+        var (number, type) = MaterialOf(material);
+        if (type != (steel ? SteelType : ConcreteType)) throw Refused($"frame section {name} in {material}, which is not a {(steel ? "steel" : "concrete")}");
+        var section = Fresh(sibling);
+        SetText(section.Items![0], name);
+        section.Items[FrameSectionMaterial].Number = number;
+        polygon = section.Field("Polygons")!.Items![0];
+        polygon.Items![0].Number = number;
+        section.Items[63].Number = 0;
+        section.Field("Color")!.Number = Safe20SectionColour;
+        return section;
+    }
+
+    // The properties, one place after ETABS's: area 34 to principal angle 53.
+    static void Safe20Values(Value section, double area, double drawnArea, double j, double i33, double i22, double as2, double as3, double toTop, double toBottom, double toSide, double z33, double z22, double drawn33, double drawn22)
+    {
+        var s = section.Items!;
+        foreach (var (index, value) in new (int, double)[]
+        {
+            (34, area), (35, drawnArea), (36, j), (37, i33), (38, i22), (39, 0), (40, as2), (41, as3), (42, i33 / toTop), (43, i33 / toBottom), (44, i22 / toSide), (45, i22 / toSide),
+            (46, z33), (47, z22), (48, Math.Sqrt(i33 / area)), (49, Math.Sqrt(i22 / area)), (51, Math.Max(drawn33, drawn22)), (52, Math.Min(drawn33, drawn22)), (53, i33 >= i22 ? 90 : 0),
+        })
+            SetDouble(s[index], value);
+    }
+
+    // The outline's corners and sides, each a straight line from one corner to the next.
+    static void Safe20Outline(Value section, (double X, double Y)[] corners, bool steel)
+    {
+        var polygon = section.Field("Polygons")!.Items![0];
+        polygon.Items![5].Number = corners.Length;
+        polygon.Items[9].Number = steel ? 0 : 1;
+        var (point, curve) = (polygon.Field("Points")!.Items![0], polygon.Field("Curves")!.Items![0]);
+        polygon.Field("Points")!.Items = corners.Select(p =>
+        {
+            var v = Fresh(point);
+            SetDouble(v.Field("X")!, p.X);
+            SetDouble(v.Field("Y")!, p.Y);
+            return v;
+        }).ToList();
+        polygon.Field("Curves")!.Items = corners.Select((p, k) =>
+        {
+            var (v, q) = (Fresh(curve), corners[(k + 1) % corners.Length]);
+            SetDouble(v.Items![4].Items![0], p.X); SetDouble(v.Items[4].Items![1], q.X);
+            SetDouble(v.Items[5].Items![0], p.Y); SetDouble(v.Items[5].Items![1], q.Y);
+            return v;
+        }).ToList();
+    }
+
+    static void Safe20Bars(Value section, List<(double X, double Y)> bars)
+    {
+        var template = section.Field("Rebars")!.Items![0];
+        var area = Safe20Area(section.Items![7].Items![20]);
+        section.Field("Rebars")!.Items = bars.Select(p =>
+        {
+            var bar = Fresh(template);
+            SetDouble(bar.Field("X")!, p.X);
+            SetDouble(bar.Field("Y")!, p.Y);
+            SetDouble(bar.Field("Area")!, area);
+            SetDouble(bar.Field("Diameter")!, Math.Sqrt(4 * area / Math.PI));
+            return bar;
+        }).ToList();
+        section.Items![86].Number = bars.Count;
+    }
+
+    static double Safe20Area(Value v) => v.Kind == Kind.Single ? BitConverter.ToSingle(v.Bytes) : v.Double;
+
+    // From the face to the middle of a bar: the cover, the tie and half the bar.
+    static double Safe20BarInset(List<Value> c) =>
+        c[12].Double + Math.Sqrt(4 * Safe20Area(c[22]) / Math.PI) + Math.Sqrt(4 * Safe20Area(c[20]) / Math.PI) / 2;
+
+    // A steel I's outline as SAFE 20.1 writes it, from the top left on; each fillet a 90 degree arc in 30 degree steps.
+    static (double X, double Y)[] Safe20IOutline(double d, double b, double tf, double tw, double r)
+    {
+        IEnumerable<(double, double)> Arc(double cx, double cy, double from) =>
+            r == 0 ? [(cx, cy)] : Enumerable.Range(0, 4).Select(k => (cx + r * Math.Cos((from + 30 * k) * Math.PI / 180), cy + r * Math.Sin((from + 30 * k) * Math.PI / 180)));
+        double right = b / 2 + tw / 2, left = b / 2 - tw / 2;
+        return [(0, d), (b, d), (b, d - tf), .. Arc(right + r, d - tf - r, 90), .. Arc(right + r, tf + r, 180), (b, tf), (b, 0), (0, 0), (0, tf),
+            .. Arc(left - r, tf + r, 270), .. Arc(left - r, d - tf - r, 0), (0, d - tf)];
+    }
+
+    // The outline with fillets from the corner its triangles start at, the third point of the first fillet: the one start
+    // of the 24 that gives both of the save's shear areas.
+    static (double X, double Y)[] Safe20FilletClockwise(double d, double b, double tf, double tw, double r)
+    {
+        var p = Safe20IOutline(d, b, tf, tw, r);
+        return [.. p[5..], .. p[..5]];
+    }
+
+    static double Safe20ShearArea((double X, double Y)[] clockwise, bool acrossWidth, double inertia) =>
+        OutlineShearArea(PastLines(clockwise, !acrossWidth, acrossWidth), acrossWidth, inertia);
+
+    // The outline for OutlineShearArea: a corner the slice lines' running sum falls just short of is put past the line, by
+    // two millionths of a slice, which is where the save's shear area counts it.
+    static (double X, double Y)[] PastLines((double X, double Y)[] outline, bool up = true, bool across = true)
+    {
+        double Past(double v, double low, double size)
+        {
+            var lines = SliceLines(size);
+            double s = v - low, share = s / size * 100;
+            var k = (int)Math.Round(share);
+            return k is > 0 and < 100 && Math.Abs(share - k) < 1e-6 && lines[k] < s ? v + 2e-6 * size / 100 : v;
+        }
+        double x = outline.Min(p => p.X), y = outline.Min(p => p.Y), w = outline.Max(p => p.X) - x, h = outline.Max(p => p.Y) - y;
+        return outline.Select(p => (across ? Past(p.X, x, w) : p.X, up ? Past(p.Y, y, h) : p.Y)).ToArray();
+    }
+}
