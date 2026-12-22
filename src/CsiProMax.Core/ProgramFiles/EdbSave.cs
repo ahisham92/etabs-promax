@@ -1420,6 +1420,7 @@ public static partial class EdbSave
                     if (waffle is not null) e.AddWaffleSlabProperty(sp.Name, plain.Name, modeling, st, waffle);
                     else e.AddSlabPropertyOfType(sp.Name, plain.Name, slabType, modeling, st, ribs);
                     if (otherMat) e.SetSectionMaterial(sp.Name, spMat, frame: false);
+                    if (sp.Get("ONEWAYLOADDIST") == "Yes" && slabType == "Slab") e.SetSlabOneWay(sp.Name, true); // the plain slab copied has none
                     e.SetShellPropertyModifiers(sp.Name, shellMods);
                 });
                 continue;

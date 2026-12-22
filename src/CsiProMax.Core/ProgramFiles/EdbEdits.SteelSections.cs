@@ -15,7 +15,7 @@ namespace CsiProMax.ProgramFiles;
 /// - a pipe's torsion constant: the polar moment of the 24-sided polygon on each circle (PipeTorsion), and its shear
 ///   areas 3 I / (R^2 + R r + r^2) (PipeShearArea);
 /// - a pipe's outline fields (34 the outline's area, 50 and 51 its principal inertias): the polygons ETABS draws, with one
-///   side to every half inch of each circle, an even number from 24 to 32 (PipeSides): 156 of 156 pipes to rounding.
+///   side to every half inch of each circle, an even number from 24 to 32 (PipeSides; 22 on the smallest ones in metres).
 ///   Field 52, the angle of a round shape's principal axes, is only ETABS's own rounding, so 0 is written.
 /// Written again since Ahmed 2026-12-22 ("it should be matched"); refused by name from 2026-12-14 until then. Sizes
 /// outside what ETABS was seen to follow (SteelIUnknown, PipeUnknown) stay refused by name.
@@ -37,10 +37,14 @@ public sealed partial class EdbEdits
         : OutlineRounding(IOutline(d, b, tf, tw, b, tf), 50) ? $"{SteelSizeRefusal} a corner on one of its slice lines ({N(d)} x {N(b)} x {N(tf)} x {N(tw)})"
         : null;
 
-    /// <summary>Why a steel pipe of these sizes is not written, or null: in a model in metres ETABS draws a circle under about
-    /// 45 mm in radius with fewer sides than in millimetres (22 on 60.3 x 4 and 76.1 x 5, SWEEP10), by a rule not known yet.</summary>
-    public static string? PipeUnknown(double d, double t, double lengthM) =>
-        ByRule(lengthM) || (lengthM == 1 && d / 2 - t >= 0.045) ? null : $"{SteelSizeRefusal} a pipe this small, or in these units ({N(d)} x {N(t)})";
+    /// <summary>Why a steel pipe of these sizes is not written, or null: a circle whose number of sides is not known (between
+    /// 38.15 and 38.2 mm in radius in a model in metres), or a model in neither millimetres nor metres.</summary>
+    public static string? PipeUnknown(double d, double t, double lengthM)
+    {
+        static bool Between(double r) => r > SmallCircle.Below + 1e-9 && r < SmallCircle.From - 1e-9;
+        return ByRule(lengthM) || (lengthM == 1 && !Between(d / 2) && !Between(d / 2 - t)) ? null
+            : $"{SteelSizeRefusal} a pipe of this size in these units ({N(d)} x {N(t)})";
+    }
 
     /// <summary>Adds a steel I (d, bf, tf, tw; bottom flange the same) or pipe (d, t) of a steel material.</summary>
     /// <param name="lengthM">The model's length unit in metres: ETABS's number of sides on a pipe goes by its real size.</param>
@@ -69,7 +73,7 @@ public sealed partial class EdbEdits
             // every pipe, 0.15, 0.2, 0.15 and 0.02 m.
             foreach (var (k, v) in new[] { (12, d), (13, d), (14, 0.15 / lengthM), (15, tw), (16, 0.2 / lengthM), (17, 0.0), (18, 0.15 / lengthM), (19, 0.02 / lengthM) }) SetDouble(s[k], v);
             double di = d - 2 * tw, r = d / 2, ri = di / 2;
-            int sides = PipeSides(r * lengthM), inner = PipeSides(ri * lengthM);
+            int sides = PipeSides(r * lengthM, lengthM), inner = PipeSides(ri * lengthM, lengthM);
             static double Turn(int n) => 2 * Math.PI / n;
             area = Math.PI / 4 * (d * d - di * di);
             area2 = sides / 2.0 * Math.Sin(Turn(sides)) * r * r - inner / 2.0 * Math.Sin(Turn(inner)) * ri * ri;
@@ -155,7 +159,12 @@ public sealed partial class EdbEdits
     /// <summary>The number of sides ETABS 23.2 draws a pipe's circle with (each circle on its own): two for every whole
     /// inch of its length, to the nearest, from 24 to 32. SWEEP8's pipes changed at radii of 50.54, 54.55, 58.65 and
     /// 62.7 mm (24, 26, 28, 30, 32 sides), and all 156 pipes made on 2026-12-22 follow it, whatever the units shown.</summary>
-    public static int PipeSides(double radiusM) => Math.Clamp(2 * (int)Math.Floor(2 * Math.PI * radiusM / 0.0254 + 0.5), 24, 32);
+    public static int PipeSides(double radiusM, double lengthM = 0.001) =>
+        lengthM == 1 && radiusM < SmallCircle.Below + 1e-9 ? 22 : Math.Clamp(2 * (int)Math.Floor(2 * Math.PI * radiusM / 0.0254 + 0.5), 24, 32);
+
+    // In a model in metres a circle of 38.15 mm in radius or less has 22 sides and one of 38.2 mm or more follows the rule above
+    // (SWEEP12 and SWEEP14 of 2026-12-22: 222 circles from 4 to 305 mm); in between ETABS was not seen.
+    static readonly (double Below, double From) SmallCircle = (0.03815, 0.0382);
 
     /// <summary>ETABS 23.2's shear areas of a pipe (both the same): 3 I / (R^2 + R r + r^2), that is I times the wall over
     /// the first moment of the half ring, (2 t) I / (2/3 (R^3 - r^3)); A/2 for a thin wall. SWEEP2 PP01-PP20 and CPM-PIPE to
@@ -171,23 +180,25 @@ public sealed partial class EdbEdits
     /// thickness, web height between flanges, flange thickness) cut into ceil(length / h). Equal to ETABS on CPM-W and
     /// CPM-I1 to I4 of the big test (T02, T04) to about 1e-10.</summary>
     public static double IShapeTorsion(double d, double b, double tf, double tw) =>
-        MeshTorsion([-b / 2, -tw / 2, tw / 2, b / 2], [-d / 2, -d / 2 + tf, d / 2 - tf, d / 2], (x, y) => Math.Abs(y) >= d / 2 - tf || Math.Abs(x) <= tw / 2, 2 * b * tf + (d - 2 * tf) * tw);
+        MeshTorsion([0, (b - tw) / 2, (b + tw) / 2, b], [0, tf, d - tf, d], IOutline(d, b, tf, tw, b, tf), 2 * b * tf + (d - 2 * tf) * tw);
 
     /// <summary>ETABS's mesh for the torsion constant of a section made of rectangles (IShapeTorsion; the steel angle
-    /// of V01 too): breaks across x and y between the parts, each part cut into ceil(length / h) with h = sqrt(A / 400),
-    /// inside(x, y) saying whether a cell is part of the section; coordinates are taken from the centroid.</summary>
-    public static double MeshTorsion(double[] xBreaks, double[] yBreaks, Func<double, double, bool> inside, double area)
+    /// of V01 too): breaks across x and y between the parts, each part cut into ceil(length / h) with h = sqrt(A / 400).
+    /// A cell is part of the section when its centre is in one of the triangles the outline is cut into (OutlineTriangles).
+    /// Where a centre falls on the line between two triangles, the computer's rounding can put it in neither, and ETABS then
+    /// leaves the cell out: J is up to 1.5% low on about 1 size in 100 (90 x 60 x 9 has all its cells, 45 x 60 x 9 not). The same
+    /// arithmetic in the same order loses the same cells: all 568 angles in mm of SWEEP13 and SWEEP15 (2026-12-22).</summary>
+    public static double MeshTorsion(double[] xBreaks, double[] yBreaks, (double X, double Y)[] clockwise, double area)
     {
         var h = Math.Sqrt(area / 400);
-        int Cut(double len) => Math.Max(1, (int)Math.Ceiling(len / h - 1e-9));
-        double[] Along(double[] breaks) => breaks.Zip(breaks.Skip(1)).SelectMany((p, i) => Lines(p.First, p.Second, Cut(p.Second - p.First)).Skip(i == 0 ? 0 : 1)).ToArray();
-        var (xs, ys) = (Along(xBreaks), Along(yBreaks));
-        bool Inside(double x, double y) => inside(x, y);
+        var (xs, ys) = (MeshLines(xBreaks, h), MeshLines(yBreaks, h));
+        var triangles = OutlineTriangles(clockwise);
+        bool Inside(int i, int k) => InTriangles(triangles, xs[i], xs[i + 1], ys[k], ys[k + 1]);
         // The centroid of the cells (0 for a doubly symmetric section such as the I).
         double cellArea = 0, cx = 0, cy = 0;
         for (var i = 0; i < xs.Length - 1; i++)
             for (var k = 0; k < ys.Length - 1; k++)
-                if (Inside((xs[i] + xs[i + 1]) / 2, (ys[k] + ys[k + 1]) / 2))
+                if (Inside(i, k))
                 {
                     var a = (xs[i + 1] - xs[i]) * (ys[k + 1] - ys[k]);
                     cellArea += a; cx += a * (xs[i] + xs[i + 1]) / 2; cy += a * (ys[k] + ys[k + 1]) / 2;
@@ -201,7 +212,7 @@ public sealed partial class EdbEdits
         var count = 0;
         for (var i = 0; i < nx - 1; i++)
             for (var k = 0; k < ny - 1; k++)
-                if (Inside((xs[i] + xs[i + 1]) / 2, (ys[k] + ys[k + 1]) / 2))
+                if (Inside(i, k))
                 {
                     elements.Add((i, k));
                     foreach (var (a, c) in new[] { (i, k), (i + 1, k), (i + 1, k + 1), (i, k + 1) }) if (id[a, c] < 0) id[a, c] = count++;
@@ -249,5 +260,19 @@ public sealed partial class EdbEdits
         return polar - work;
     }
 
-    static IEnumerable<double> Lines(double from, double to, int parts) => Enumerable.Range(0, parts + 1).Select(i => i == parts ? to : from + (to - from) * i / parts);
+    // The mesh lines from the first break to the last: each part cut into ceil(length / h), the lines worked out in ETABS's order.
+    static double[] MeshLines(double[] breaks, double h) => [breaks[0], .. breaks.Zip(breaks.Skip(1)).SelectMany(p =>
+    {
+        var parts = Math.Max(1, (int)Math.Ceiling((p.Second - p.First) / h));
+        return Enumerable.Range(1, parts).Select(k => k == parts ? p.Second : p.First + (double)k / parts * (p.Second - p.First));
+    })];
+
+    // Whether the centre of a cell is in one of the triangles, by the cross product from each side's first corner. A centre on
+    // the line between two triangles can come out in neither, as it does in ETABS: do not reorder this arithmetic.
+    static bool InTriangles(List<(double X, double Y)[]> triangles, double x0, double x1, double y0, double y1)
+    {
+        var c = (X: (x0 + x1 + x1 + x0) / 4, Y: (y0 + y0 + y1 + y1) / 4);
+        double Side((double X, double Y) a, (double X, double Y) b) => (b.X - a.X) * (c.Y - a.Y) - (b.Y - a.Y) * (c.X - a.X);
+        return triangles.Any(t => Side(t[0], t[1]) <= 0 && Side(t[1], t[2]) <= 0 && Side(t[2], t[0]) <= 0);
+    }
 }

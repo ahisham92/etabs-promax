@@ -9,9 +9,10 @@ namespace CsiProMax.ProgramFiles;
 /// be matched"). In millimetres the rules give ETABS's values. In metres the sizes are no whole numbers, and where a corner
 /// meets one of the program's slice lines the last digit of the computer's own rounding decides what ETABS counts: up to 0.7%
 /// on a shear area, and on a few angles most of a plastic modulus. That cannot be told from the size, so a metre model gets
-/// a section only when ETABS itself was seen to make that size (SWEEP10 and SWEEP11 of 2026-12-22 and the earlier saves of
+/// a section only when ETABS itself was seen to make that size (SWEEP10, SWEEP11 and SWEEP14 of 2026-12-22 and the earlier saves of
 /// the run copy); any other size is refused by name. The list is Seeds/sections-metres-etabs.txt: shape, sizes in mm, then
-/// "record field=value" in metres for the values that are not the rule's.
+/// "record field=value" in metres for the values that are not the rule's. Its LM lines are angles in a model in millimetres
+/// (upright leg, flat leg, thickness), with ETABS's own values in millimetres (EdbEdits.SteelAngle, AngleOnLine).
 /// </summary>
 public sealed partial class EdbEdits
 {
