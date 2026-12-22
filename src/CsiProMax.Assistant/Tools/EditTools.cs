@@ -43,13 +43,13 @@ public static class EditTools
             """{"type":"object","required":["areas","section"],"properties":{"areas":{"type":"array","items":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"description":"[[x, y, z], ...], three corners or more"},"section":{"type":"string","description":"The section, for a floor or ramp (and a wall when no wall_section is given)."},"wall_section":{"type":"string","description":"The section an area that comes out a wall takes."}}}""",
             Ask.Changes, AddAreasByPoints, a => $"Draw {a.Items("areas").Count()} areas"),
         new("replicate_objects",
-            "Edit > Replicate: copies frames, slabs and walls with their sections, assignments, loads and hinges. mode 'linear': 'number' copies, each dx, dy on from the last; mode 'radial': 'number' copies turned about (cx, cy), each 'angle' degrees on; mode 'mirror': one copy mirrored about the plan line (x1, y1)-(x2, y2); mode 'story': onto each of 'stories', in the same place. delete_original takes the originals off after (Delete Original Objects).",
-            "{\"type\":\"object\",\"required\":[\"objects\",\"mode\"],\"properties\":{" + Objects + ",\"mode\":{\"type\":\"string\",\"enum\":[\"linear\",\"radial\",\"mirror\",\"story\"]},\"dx\":{\"type\":\"number\"},\"dy\":{\"type\":\"number\"},\"dz\":{\"type\":\"number\",\"description\":\"linear: up by this each copy, to another story's level (Paste).\"},\"number\":{\"type\":\"integer\"},\"cx\":{\"type\":\"number\"},\"cy\":{\"type\":\"number\"},\"angle\":{\"type\":\"number\"},\"x1\":{\"type\":\"number\"},\"y1\":{\"type\":\"number\"},\"x2\":{\"type\":\"number\"},\"y2\":{\"type\":\"number\"},\"stories\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"delete_original\":{\"type\":\"boolean\"},\"skip\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"description\":\"Replicate Assigns options left off the copies, as 'Frames:Hinges', 'Shells:Diaphragms', 'Frames:Distributed' (loads) ...\"}}}",
-            Ask.Changes, Replicate, a => $"Replicate {a.Texts("objects").Count} objects"),
+            "Edit > Replicate: copies frames, slabs, walls and links ('links', by label) with their sections, assignments, loads and hinges. mode 'linear': 'number' copies, each dx, dy on from the last; mode 'radial': 'number' copies turned about (cx, cy), each 'angle' degrees on; mode 'mirror': one copy mirrored about the plan line (x1, y1)-(x2, y2); mode 'story': onto each of 'stories', in the same place. delete_original takes the originals off after (Delete Original Objects).",
+            "{\"type\":\"object\",\"required\":[\"mode\"],\"properties\":{" + Objects + ",\"links\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"description\":\"ETABS link objects, by label.\"},\"mode\":{\"type\":\"string\",\"enum\":[\"linear\",\"radial\",\"mirror\",\"story\"]},\"dx\":{\"type\":\"number\"},\"dy\":{\"type\":\"number\"},\"dz\":{\"type\":\"number\",\"description\":\"linear: up by this each copy, to another story's level (Paste).\"},\"number\":{\"type\":\"integer\"},\"cx\":{\"type\":\"number\"},\"cy\":{\"type\":\"number\"},\"angle\":{\"type\":\"number\"},\"x1\":{\"type\":\"number\"},\"y1\":{\"type\":\"number\"},\"x2\":{\"type\":\"number\"},\"y2\":{\"type\":\"number\"},\"stories\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"delete_original\":{\"type\":\"boolean\"},\"skip\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"description\":\"Replicate Assigns options left off the copies, as 'Frames:Hinges', 'Shells:Diaphragms', 'Frames:Distributed' (loads) ...\"}}}",
+            Ask.Changes, Replicate, a => $"Replicate {a.Texts("objects").Count + a.Texts("links").Count} objects"),
         new("move_objects",
-            "Edit > Move Joints/Frames/Shells: moves frames, slabs and walls by dx, dy in plan and dz up (dz must reach another story's level), with their sections, assignments, loads and hinges.",
-            "{\"type\":\"object\",\"required\":[\"objects\"],\"properties\":{" + Objects + ",\"dx\":{\"type\":\"number\"},\"dy\":{\"type\":\"number\"},\"dz\":{\"type\":\"number\"}}}",
-            Ask.Changes, MoveObjects, a => $"Move {a.Texts("objects").Count} objects"),
+            "Edit > Move Joints/Frames/Shells: moves frames, slabs, walls and links ('links', by label) by dx, dy in plan and dz up (dz must reach another story's level), with their sections, assignments, loads and hinges.",
+            "{\"type\":\"object\",\"required\":[],\"properties\":{" + Objects + ",\"links\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"description\":\"ETABS link objects, by label.\"},\"dx\":{\"type\":\"number\"},\"dy\":{\"type\":\"number\"},\"dz\":{\"type\":\"number\"}}}",
+            Ask.Changes, MoveObjects, a => $"Move {a.Texts("objects").Count + a.Texts("links").Count} objects"),
         new("add_wall_openings",
             "Draw > Draw Floor/Wall Objects > Draw Wall Openings: openings in walls (an area in the wall's plane marked an opening). Each is either 'corners' [[x, y, z], ...] in one upright plane, or in a wall: 'wall' (label@story) with 'from' (along the wall from its first corner), 'sill' (up from its bottom), 'width' and 'height'. Edit > Edit Shells > Divide Walls for Openings then meshes the wall round them.",
             """{"type":"object","required":["openings"],"properties":{"openings":{"type":"array","items":{"type":"object","properties":{"corners":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"wall":{"type":"string"},"from":{"type":"number"},"sill":{"type":"number"},"width":{"type":"number"},"height":{"type":"number"}}}}}}""",
@@ -196,35 +196,100 @@ public static class EditTools
 
     private static JsonArray Names(IEnumerable<ModelOps.Obj> list) => new(list.Select(x => (JsonNode)x.ToString()).ToArray());
 
+    /// <summary>The 'links' of Replicate and Move, by label; none given is none.</summary>
+    private static List<LinkObject> FindLinks(JsonElement a, StructuralModel m) => Core(() => a.Texts("links").Distinct(StringComparer.OrdinalIgnoreCase)
+        .Select(n => EtabsObjects.Link(m, n) ?? throw new ArgumentException($"There is no link {n}.")).ToList());
+
+    /// <summary>The objects of a call that may name only links.</summary>
+    private static List<ModelOps.Obj> FindBeside(JsonElement a, StructuralModel m, List<LinkObject> links) => links.Count > 0 && a.Texts("objects").Count == 0 ? [] : Find(a, m);
+
     private static JsonNode Replicate(JsonElement a, ICsiLink e)
     {
         var link = Offline(e);
-        var objects = Find(a, link.Model);
+        var links = FindLinks(a, link.Model);
+        var objects = FindBeside(a, link.Model, links);
         var mode = a.Need("mode");
         var delete = a.TryGetProperty("delete_original", out var d) && d.ValueKind == JsonValueKind.True;
         return Core(() => link.Edit(m =>
         {
+            double dx = a.Number("dx", 0), dy = a.Number("dy", 0), dz = a.Number("dz", 0), cx = a.Number("cx", 0), cy = a.Number("cy", 0), angle = a.Number("angle", 90);
+            double x1 = a.Number("x1", 0), y1 = a.Number("y1", 0), x2 = a.Number("x2", 0), y2 = a.Number("y2", 1);
+            var number = a.Whole("number", 1);
             var made = mode switch
             {
-                "linear" => Math.Abs(a.Number("dz", 0)) > 0 ? ModelOps.ReplicateLinear(m, objects, a.Number("dx", 0), a.Number("dy", 0), a.Number("dz", 0), a.Whole("number", 1)) : ModelOps.ReplicateLinear(m, objects, a.Number("dx", 0), a.Number("dy", 0), a.Whole("number", 1)),
-                "radial" => ModelOps.ReplicateRadial(m, objects, a.Number("cx", 0), a.Number("cy", 0), a.Number("angle", 90), a.Whole("number", 1)),
-                "mirror" => ModelOps.ReplicateMirror(m, objects, a.Number("x1", 0), a.Number("y1", 0), a.Number("x2", 0), a.Number("y2", 1)),
+                "linear" when objects.Count == 0 => Count(number),
+                "linear" => Math.Abs(dz) > 0 ? ModelOps.ReplicateLinear(m, objects, dx, dy, dz, number) : ModelOps.ReplicateLinear(m, objects, dx, dy, number),
+                "radial" => ModelOps.ReplicateRadial(m, objects, cx, cy, angle, number),
+                "mirror" => ModelOps.ReplicateMirror(m, objects, x1, y1, x2, y2),
+                "story" when objects.Count == 0 => [],
                 "story" => ModelOps.ReplicateStories(m, objects, Stories(a, m)),
                 _ => throw new ArgumentException("mode is linear, radial, mirror or story."),
             };
             var skip = a.Texts("skip");
             foreach (var o in made) ModelOps.StripCopy(m, o, skip);
+            var madeLinks = new List<LinkObject>();
+            foreach (var k in links)
+                switch (mode)
+                {
+                    case "linear":
+                        for (var n = 1; n <= number; n++) madeLinks.Add(EtabsObjects.CopyTo(m, k, (x, y) => (x + dx * n, y + dy * n), dz * n));
+                        break;
+                    case "radial":
+                        for (var n = 1; n <= number; n++)
+                        {
+                            var (s, c) = Math.SinCos(angle * n * Math.PI / 180);
+                            madeLinks.Add(EtabsObjects.CopyTo(m, k, (x, y) => (cx + (x - cx) * c - (y - cy) * s, cy + (x - cx) * s + (y - cy) * c), 0));
+                        }
+                        break;
+                    case "mirror":
+                        double ux = x2 - x1, uy = y2 - y1, l2 = ux * ux + uy * uy;
+                        madeLinks.Add(EtabsObjects.CopyTo(m, k, (x, y) => { var t = ((x - x1) * ux + (y - y1) * uy) / l2; return (2 * (x1 + t * ux) - x, 2 * (y1 + t * uy) - y); }, 0));
+                        break;
+                    case "story":
+                        // A link is on the story of its upper end.
+                        var top = Math.Max(m.StoryIndex(k.StoryI), m.StoryIndex(k.StoryJ));
+                        foreach (var to in Stories(a, m).Where(x => m.StoryIndex(x) != top)) madeLinks.Add(EtabsObjects.CopyTo(m, k, (x, y) => (x, y), m.Elevation(m.StoryIndex(to)) - m.Elevation(top)));
+                        break;
+                }
+            if (made.Count + madeLinks.Count == 0) throw new ArgumentException("Each object is already on the stories given: name other stories to replicate to.");
+            // Replicate Assigns > Links: Properties and Local Axes (Edit/Replicate/Replicate Assigns 6 Links.jpg).
+            foreach (var k in madeLinks)
+            {
+                if (skip.Contains("Links:Properties", StringComparer.OrdinalIgnoreCase)) k.Property = null;
+                if (skip.Contains("Links:Local Axes", StringComparer.OrdinalIgnoreCase)) k.Angle = 0;
+            }
             // Delete Original Objects: the copies stay, the objects copied go.
-            if (delete) foreach (var o in objects) ModelOps.Remove(m, o);
-            return (JsonNode)new JsonObject { ["made"] = Names(made) };
+            if (delete) { foreach (var o in objects) ModelOps.Remove(m, o); EtabsObjects.Delete(m, links.Select(k => k.Label)); }
+            var answer = new JsonObject { ["made"] = Names(made) };
+            if (madeLinks.Count > 0) answer["links"] = LinkNames(madeLinks);
+            return (JsonNode)answer;
         }));
+
+        static List<ModelOps.Obj> Count(int n) => n is >= 1 and <= 100 ? [] : throw new ArgumentException("The number of copies is from 1 to 100.");
     }
+
+    private static JsonArray LinkNames(IEnumerable<LinkObject> list) => new(list.Select(k => (JsonNode)k.Label).ToArray());
 
     private static JsonNode MoveObjects(JsonElement a, ICsiLink e)
     {
         var link = Offline(e);
-        var objects = Find(a, link.Model);
-        return Core(() => link.Edit(m => (JsonNode)new JsonObject { ["moved"] = Names(ModelOps.Move(m, objects, a.Number("dx", 0), a.Number("dy", 0), a.Number("dz", 0))) }));
+        var links = FindLinks(a, link.Model);
+        var objects = FindBeside(a, link.Model, links);
+        double dx = a.Number("dx", 0), dy = a.Number("dy", 0), dz = a.Number("dz", 0);
+        return Core(() => link.Edit(m =>
+        {
+            var answer = new JsonObject { ["moved"] = Names(objects.Count == 0 ? [] : ModelOps.Move(m, objects, dx, dy, dz)) };
+            if (links.Count == 0) return (JsonNode)answer;
+            // A moved link keeps its label: only its joints change.
+            foreach (var k in links)
+            {
+                var at = EtabsObjects.CopyTo(m, k, (x, y) => (x + dx, y + dy), dz);
+                (k.PointI, k.StoryI, k.PointJ, k.StoryJ) = (at.PointI, at.StoryI, at.PointJ, at.StoryJ);
+                EtabsObjects.Links(m).Remove(at);
+            }
+            answer["links"] = LinkNames(links);
+            return answer;
+        }));
     }
 
     private static JsonNode AddWallOpenings(JsonElement a, ICsiLink e)
