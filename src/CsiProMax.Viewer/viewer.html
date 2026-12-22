@@ -35802,10 +35802,8 @@ function sapDivide() {
 // submenu.jpg, File/Export submenu.jpg; Perform3D Text File and Structure greyed as pictured). The Engine's own file
 // items SAP2000 has not got (Model for, the review pack's results, Tables from Excel .xlsx) left the menu. An item the
 // Engine has no form or writer for says so by name (sapFileNotYet), never a stand-in.
-const sapFileNotYet = {batch: "Batch File Control...", printTables: "Print Tables...", reportSetup: "Report Setup...", report: "Create Report",
-  writer: "Advanced Report Writer...", emf: "Capture Enhanced Metafile", picture: "Capture Picture",
-  "i:fwp": "Import > FrameWorks Plus File...", "i:nastran": "Import > NASTRAN .dat File...", "i:strudlCuts": "Import > Modify STRUDL Section Cuts...", "i:strucad": "Import > StruCAD*3D File...", "i:sacs": "Import > SACS File...",
-  "x:safe": "Export > SAFE .F2k Text File...", "x:fwp": "Export > FrameWorks Plus File...", "x:sassi": "Export > SASSI House File", "x:dxf": "Export > AutoCAD .dxf File..."};
+const sapFileNotYet = {writer: "Advanced Report Writer...", emf: "Capture Enhanced Metafile", picture: "Capture Picture",
+  "i:strudlCuts": "Import > Modify STRUDL Section Cuts...", "x:sassi": "Export > SASSI House File", "x:dxf": "Export > AutoCAD .dxf File..."};
 const sapFileImport = [["SAP2000 MS Access Database .mdb File...", "m:sapf:i:mdb"], ["SAP2000 MS Excel Spreadsheet .xls File...", "m:sapf:i:xls"], ["SAP2000 .s2k Text File...", "m:sapf:i:s2k"], ["SAP2000 .XML File...", "m:sapf:i:xml"], 0,
   ["CIS/2 STEP File...", "m:etf:i:cis2"], ["Steel Detailing Neutral File...", "m:etf:i:sdnf"], ["FrameWorks Plus File...", "m:sapf:i:fwp"], 0,
   ["Revit .exr File...", "m:etf:i:exr"], ["AutoCAD .dxf File...", "m:etf:i:dxf3d"], ["IFC .ifc File...", "m:etf:i:ifc"], ["IGES .igs File...", "m:etf:i:iges"], 0,
@@ -35847,9 +35845,132 @@ async function sapFileAct(a) {
     case "x:s2k": return etfChooseTables("s2k");
     case "x:xls": return etfChooseTables("excel");
     case "printSetup": return sapPrintSetup();
+    case "batch": return sapBatch();
+    case "printTables": return etfChooseTables("print");
+    case "reportSetup": return sapReportSetup();
+    case "report": return sapCreateReport();
+    case "x:safe": return sapExportSafe();
+    case "i:nastran": return sapNastran();
+  }
+  if (sapFileOnly[a]) {
+    const [title, word, ext] = sapFileOnly[a], p = await etiOpen(title, [[word, ext]], {name: etfModelName()});
+    if (p) hmSay(`${title}: the Engine has no ${a[0] === "x" ? "writer" : "reader"} for this file yet, so nothing was done.`, true);
+    return;
   }
   return hmSay(`File > ${sapFileNotYet[a] || a}: the Engine has no form or writer for it yet, so nothing was done.`, true);
 }
+// ---- SAP2000 26.3's File forms pictured on 2026-12-22 (pc-captures/forms-1222 C9): Batch File Control, Print Tables, Report
+// Setup with its Output Options, Export to SAFE and the NASTRAN File Converter. ----
+// Batch File Control: the model files to be run one after the other, with their load cases and what to keep.
+function sapBatch() {
+  const L = sapBatch.list = sapBatch.list || []; let at = -1;
+  const d = dialog("Batch File Control", `<style>.sbC input[type=text]{box-sizing:border-box;width:100%}.sbC fieldset{margin:0;min-width:0}.sbC legend{white-space:nowrap}.sbL{height:180px;border:1px solid #888;background:#fff;overflow:auto;white-space:nowrap}.sbL div{padding:1px 4px;cursor:default}.sbL .on{background:#0a64c8;color:#fff}</style><div class="sbC" style="display:flex;flex-direction:column;gap:8px">
+      <div style="display:grid;grid-template-columns:1fr 260px;gap:8px"><fieldset><legend>Text Batch File Name</legend><input type="text" id="sbF" disabled value="${esc(sapBatch.file || "")}"><div style="display:flex;justify-content:space-between;margin-top:6px"><button type="button" id="sbE">Browse For Existing Batch</button><button type="button" id="sbN">Specify New Batch File</button></div></fieldset>
+        <fieldset><legend>Save and Run</legend><div style="display:flex;flex-direction:column;gap:6px"><button type="button" id="sbS">Save Current Batch File List to Text File</button><button type="button" id="sbR">Run Models in Current Batch File List</button></div></fieldset></div>
+      <fieldset><legend>List of Model Files to be Run in Batch Mode</legend><div style="display:grid;grid-template-columns:1fr 98px 110px 64px;gap:2px 3px;align-items:end"><span style="padding-left:6px">SAP2000 Filename (Full Path)</span><span style="white-space:nowrap;font-size:11.5px">Load Cases to Run</span><span style="white-space:nowrap;font-size:11.5px">Options for Analysis Files</span><span></span>
+          <input type="text" id="sbP"><select id="sbC">${opts(["All", "Selected"], "All")}</select><select id="sbO">${opts(["Save All", "Save Recovery Only", "Delete All"], "Save All")}</select><span></span><div class="sbL" data-c="0"></div><div class="sbL" data-c="1"></div><div class="sbL" data-c="2"></div>
+          <div style="display:flex;flex-direction:column;gap:6px;align-items:center"><button type="button" id="sbU" title="Move up">&#11014;</button><button type="button" id="sbW" title="Move down">&#11015;</button><span style="height:6px"></span><button type="button" id="sbA" style="width:52px">Add</button><button type="button" id="sbM" style="width:52px;padding:3px 0">Modify</button><button type="button" id="sbD" style="width:52px">Delete</button></div></div>
+        <div style="margin:8px 0 0 80px"><button type="button" id="sbB" style="width:190px">Browse For Model Files...</button></div></fieldset>
+      <div style="display:flex;align-items:end;gap:12px"><fieldset style="width:310px"><legend>Advanced Command Line Switches&nbsp; (/R and /D only)</legend><input type="text" id="sbX"></fieldset><span style="flex:1"></span><button type="button" id="sbH">Change Filename Path</button><button type="button" id="sbG">Done</button></div></div>`, [], {width: 670});
+  const paint = () => {
+    d.querySelectorAll(".sbL").forEach(b => { b.innerHTML = L.map((r, i) => `<div data-i="${i}" class="${i === at ? "on" : ""}">${esc(r[+b.dataset.c])}</div>`).join(""); });
+    ["#sbM", "#sbD", "#sbH"].forEach(x => { q(d, x).disabled = at < 0; }); q(d, "#sbS").disabled = !L.length || !sapBatch.file; q(d, "#sbR").disabled = !L.length;
+  };
+  const read = () => { const p = q(d, "#sbP").value.trim(); if (!/\.sdb$/i.test(p)) { formError(d, "Give the model file's full path, ending in .sdb."); return null; } formError(d, ""); return [p, q(d, "#sbC").value, q(d, "#sbO").value]; };
+  d.querySelectorAll(".sbL").forEach(b => b.onclick = e => { const r = e.target.closest("[data-i]"); if (!r) return; at = +r.dataset.i; q(d, "#sbP").value = L[at][0]; q(d, "#sbC").value = L[at][1]; q(d, "#sbO").value = L[at][2]; paint(); });
+  q(d, "#sbA").onclick = () => { const r = read(); if (r) { L.push(r); at = L.length - 1; paint(); } }; q(d, "#sbM").onclick = () => { const r = read(); if (r) { L[at] = r; paint(); } }; q(d, "#sbD").onclick = () => { L.splice(at, 1); at = Math.min(at, L.length - 1); paint(); };
+  const move = by => { const to = at + by; if (at < 0 || to < 0 || to >= L.length) return; [L[at], L[to]] = [L[to], L[at]]; at = to; paint(); }; q(d, "#sbU").onclick = () => move(-1); q(d, "#sbW").onclick = () => move(1);
+  q(d, "#sbB").onclick = () => etiOpen("Model File", [["SAP2000 Model Files (*.sdb)", "*.sdb"]], {name: "Model"}).then(p => { if (p && p.path) q(d, "#sbP").value = p.path; });
+  q(d, "#sbH").onclick = () => { const p = q(d, "#sbP").value.trim(), dir = p.replace(/[^\\/]*$/, ""); L.forEach(r => { r[0] = dir + r[0].split(/[\\/]/).pop(); }); paint(); };
+  const why = "SAP2000's batch file is its own text file, and no copy of one is known yet, so the Engine does not read, write or run it. Analyze > Run runs the open model.";
+  q(d, "#sbE").onclick = () => formError(d, why); q(d, "#sbN").onclick = () => etfSaveAs("Batch File", [["Text Files (*.txt)", "txt"]], "Batch").then(p => { if (p) { sapBatch.file = p; q(d, "#sbF").value = p; paint(); } });
+  q(d, "#sbS").onclick = q(d, "#sbR").onclick = () => formError(d, why); q(d, "#sbG").onclick = () => d.close();
+  paint(); return d;
+}
+// The tables as a document: rich text, HTML, or text in columns (split to a page's width, or not).
+const sapDocRows = async names => { const j = await hmRun("model_tables", {rows: names}, true); if (!j.ok) return j; const got = j.result.rows || j.result.data || j.result.tables; return {ok: true, tables: (Array.isArray(got) ? got : Object.values(got)).filter(t => t && t.fields && names.includes(t.name)).map(t => ({name: t.name, fields: t.fields.map(f => f.name || f), units: t.units || t.fields.map(f => f.unit || ""), rows: t.rows.map(r => Array.isArray(r) ? r : t.fields.map(f => r[f.name || f]))}))}; };
+function sapDoc(tables, type, o) {
+  const cell = v => v == null ? "" : String(v), title = (t, i) => `Table ${i + 1}: ${t.name}`, info = o.cover || null;
+  if (type === "html") return `<!doctype html><meta charset="utf-8"><title>${esc(o.title)}</title><style>body{font:11px Arial}table{border-collapse:collapse;margin:0 0 18px}td,th{border:1px solid #999;padding:2px 6px}h3{font-size:13px;margin:12px 0 4px}@page{size:${o.landscape ? "landscape" : "portrait"}}</style>`
+    + (info ? `<h1>${esc(o.title)}</h1><table>${info.map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`).join("")}</table>` : "") + (o.contents ? `<ul>${tables.map((t, i) => `<li><a href="#t${i}">${esc(title(t, i))}</a></li>`).join("")}</ul>` : "")
+    + tables.map((t, i) => `<h3 id="t${i}">${esc(title(t, i))}</h3><table><tr>${t.fields.map(f => `<th>${esc(f)}</th>`).join("")}</tr>${t.units.some(Boolean) ? `<tr>${t.units.map(u => `<td>${esc(cell(u))}</td>`).join("")}</tr>` : ""}${t.rows.map(r => `<tr>${r.map(v => `<td>${esc(cell(v))}</td>`).join("")}</tr>`).join("")}</table>`).join("");
+  if (type === "rtf") {
+    const R = s => cell(s).replace(/[\\{}]/g, "\\$&").replace(/[^\x00-\x7f]/g, c => `\\u${c.charCodeAt(0) > 32767 ? c.charCodeAt(0) - 65536 : c.charCodeAt(0)}?`), wide = o.landscape ? 13680 : 9360;
+    const row = (cells, bold) => `\\trowd\\trgaph60${cells.map((_, i) => `\\clbrdrt\\brdrs\\clbrdrl\\brdrs\\clbrdrb\\brdrs\\clbrdrr\\brdrs\\cellx${Math.round(wide * (i + 1) / cells.length)}`).join("")}\\pard\\intbl\\fs14 ${cells.map(c => (bold ? "\\b " : "") + R(c) + (bold ? "\\b0" : "") + "\\cell").join(" ")}\\row\n`;
+    return `{\\rtf1\\ansi\\deff0{\\fonttbl{\\f0 Arial;}}${o.landscape ? "\\paperw15840\\paperh12240\\landscape" : "\\paperw12240\\paperh15840"}\\margl1080\\margr1080\n` + (info ? `\\pard\\fs36\\b ${R(o.title)}\\b0\\par\n${info.map(x => row(x)).join("")}\\pard\\page\n` : "")
+      + tables.map((t, i) => `\\pard\\fs20\\b ${R(title(t, i))}\\b0\\par\n${row(t.fields, true)}${t.units.some(Boolean) ? row(t.units) : ""}${t.rows.map(r => row(r)).join("")}\\pard\\par\n`).join("") + "}";
+  }
+  const W = o.split ? o.landscape ? 130 : 95 : Infinity, pad = (s, w) => cell(s).padStart(w);
+  return (info ? o.title + "\n\n" + info.map(([k, v]) => k + ": " + v).join("\n") + "\n\n\n" : "") + tables.map((t, i) => {
+    const w = t.fields.map((f, c) => Math.max(cell(f).length, cell(t.units[c]).length, ...t.rows.slice(0, 5000).map(r => cell(r[c]).length)) + 2), parts = []; let now = [], used = 0;
+    w.forEach((x, c) => { if (now.length && used + x > W) { parts.push(now); now = [0]; used = w[0]; } now.push(c); used += x; }); parts.push(now);
+    return parts.map((p, k) => `${title(t, i)}${parts.length > 1 ? `, Part ${k + 1} of ${parts.length}` : ""}\n` + [t.fields, t.units, ...t.rows].map(r => p.map(c => pad(r[c], w[c])).join("")).join("\n") + "\n").join("\n");
+  }).join("\n\n");
+}
+async function sapDocOut(d, tables, type, o) {
+  const j = await sapDocRows(tables); if (!j.ok) return formError(d, j.error); if (!j.tables.length) return formError(d, "The tables picked have no rows.");
+  if (o.printer) { const w = open("", "_blank"); if (!w) return formError(d, "The browser stopped the print window: allow pop-ups for this page."); w.document.write(sapDoc(j.tables, "html", o)); w.document.close(); w.print(); if (d.close) d.close(); return; }
+  const ext = type === "html" ? "html" : type === "rtf" ? "rtf" : "txt", path = await etfSaveAs(o.box, [[({html: "HTML Files", rtf: "Rich Text Files", txt: "Text Files"})[ext] + ` (*.${ext})`, ext]], etfModelName()); if (!path) return;
+  const r = await hmRun("write_export_file", {path, text: sapDoc(j.tables, type, o)}, true); if (!r.ok) return formError(d, r.error); if (d.close) d.close(); hmSay("Saved " + ((r.result || {}).saved || path) + " (" + j.tables.length + " tables).");
+}
+// Report Setup: what Create Report writes; kept for the session as SAP2000 keeps it with the model.
+const sapReportOpt = {contents: "", type: "rtf", group: "ALL", landscape: false, cover: true, links: true, filter: false, pats: null, cases: null, out: null};
+function sapOutputOptions() {
+  const O = sapReportOpt.out || {}, any = O.enable !== false, R = (n, L, off) => L.map(([t, on], i) => `<label style="display:block${off === i ? ";color:#999" : ""}"><input type="radio" name="oo${n}" value="${i}"${(O[n] === undefined ? on : O[n] === i) ? " checked" : ""}${off === i ? " disabled" : ""}> ${t}</label>`).join(""), F = (t, b) => `<fieldset style="margin:0"><legend style="white-space:nowrap">${t}</legend>${b}</fieldset>`;
+  const step = (n, off) => R(n, [["Envelopes", 1], ["Step-by-Step"], ["Last Step"]], off), modes = k => `<div style="display:flex;gap:4px;align-items:center">Mode <input id="oo${k}1" disabled style="width:42px" value="${esc(O[k + 1] || "")}"> to <input id="oo${k}2" disabled style="width:42px" value="${esc(O[k + 2] || "")}"></div><label style="display:block;margin-top:14px"><input type="checkbox" id="oo${k}A"${O[k + "A"] === false ? "" : " checked"}> All Modes</label>`;
+  const d = dialog("Output Options", `<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px">${F("Mode Shapes", modes("M"))}${F("Base Reactions Location", ["X", "Y", "Z"].map(a => `<div style="display:flex;gap:8px;align-items:center;margin-bottom:3px">Global ${a} <input id="ooG${a}" style="width:70px" value="${esc(O["G" + a] || "0")}"> ${esc(hmU().l)}</div>`).join(""))}${F("Buckling Modes", modes("B"))}
+      ${F("Modal History Results", step("mh", 2))}${F("Nonlinear Static Results", step("ns", 2))}${F("Steady State Results", R("ss", [["Envelopes", 1], ["At Frequencies"]]) + `<select id="ooPh" style="margin-top:4px">${opts(["In and Out of Phase"], "In and Out of Phase")}</select>`)}${F("Direct History Results", step("dh", 2))}${F("Multi-step Static Results", step("ms"))}${F("Power Spectral Density Results", R("ps", [["RMS", 1], ["sqrt(PSD)"]]))}
+      ${F("Load Combos", R("lc", [["Envelopes", 1], ["Correspondence"], ["Multiple values, &nbsp;if possible"]]))}${F("Bridge Design Results", R("bd", [["Controlling Combo"], ["All Combos", 1]]))}<div><label style="display:block;margin:14px"><input type="checkbox" id="ooE"${any ? " checked" : ""}> Enable All Options</label><div style="display:flex;gap:14px;justify-content:center;margin-top:24px"><button type="button" id="ooK" class="primary">OK</button><button type="button" id="ooX">Cancel</button></div></div></div>`, [], {width: 660});
+  const sync = () => ["M", "B"].forEach(k => ["1", "2"].forEach(i => { q(d, `#oo${k}${i}`).disabled = q(d, `#oo${k}A`).checked; })); q(d, "#ooMA").onchange = q(d, "#ooBA").onchange = sync; sync();
+  q(d, "#ooX").onclick = () => d.close(); q(d, "#ooK").onclick = () => { const o = {enable: q(d, "#ooE").checked}; d.querySelectorAll("[type=radio]:checked").forEach(x => { o[x.name.slice(2)] = +x.value; }); d.querySelectorAll("input[id]").forEach(x => { if (x.type === "checkbox") o[x.id.slice(2)] = x.checked; else if (x.type === "text") o[x.id.slice(2)] = x.value; }); sapReportOpt.out = o; d.close(); };
+  return d;
+}
+async function sapReportSetup() {
+  const S = sapReportOpt, defs = await hmDefs(), names = x => (x || []).map(p => p.name || p), pats = names(defs.load_patterns), cases = [...names(defs.load_cases), ...names(defs.combinations)], groups = ["ALL", ...(((await hmRun("structure_definitions", {}, true)).result || {}).groups || []).map(g => g.name).filter(n => n !== "ALL")];
+  let pp = new Set((S.pats || []).filter(p => pats.includes(p))), pc = new Set((S.cases || []).filter(p => cases.includes(p)));
+  const F = (t, b) => `<fieldset style="margin:0;min-width:0"><legend>${t}</legend>${b}</fieldset>`, types = [["rtf", "RTF File&nbsp; (Microsoft Word)"], ["html", "HTML File"], ["printer", "Text To Printer"], ["txt", "Text File&nbsp; (No Pictures)"], ["wide", "Text File With No Splits&nbsp; (No Pictures)"]], chk = (id, on, t) => `<label style="display:block;white-space:nowrap"><input type="checkbox" id="${id}"${on ? " checked" : ""}> ${t}</label>`;
+  const d = dialog("Report Setup Data", `<div style="display:flex;flex-direction:column;gap:8px">${F("Report Contents File", `<label style="display:block"><input type="radio" name="rsF" value=""${S.contents ? "" : " checked"}> Default File</label><label style="display:block"><input type="radio" name="rsF" value="1"${S.contents ? " checked" : ""}> User Specified</label><div style="display:flex;gap:4px;margin:4px 0 0 20px"><input id="rsFn" disabled style="flex:1" value="${esc(S.contents)}"><button type="button" id="rsFb">Browse..</button></div>`)}
+      ${F("Table Format File", `<div style="display:flex;gap:4px;margin-left:20px"><input disabled style="flex:1" value="Default File"><button type="button" id="rsTb">Browse..</button></div>`)}
+      <div style="display:grid;grid-template-columns:340px 230px 1fr;gap:10px"><div style="display:flex;flex-direction:column;gap:8px">${F("Report Output Type", types.map(([v, t]) => `<label style="display:block"><input type="radio" name="rsO" value="${v}"${S.type === v ? " checked" : ""}> ${t}</label>`).join(""))}${F("Report Group", `<select id="rsG" style="width:100%">${opts(groups, S.group)}</select>`)}
+          ${F("Report Page Orientation", `<label style="margin-right:50px"><input type="radio" name="rsP" value=""${S.landscape ? "" : " checked"}> Portrait</label><label><input type="radio" name="rsP" value="1"${S.landscape ? " checked" : ""}> Landscape</label>`)}${F("Report Items", chk("rsC", S.cover, "Include Cover Page&nbsp; (Based on Project Information)") + chk("rsH", S.links, "Include Hyperlinked Contents&nbsp; (RTF and HTML)") + chk("rsI", S.filter, "Include Filter Criteria String Beneath Table Titles"))}</div>
+        <div style="display:flex;flex-direction:column;gap:8px">${F("Load Patterns (Model Definition)", `<button type="button" id="rsL" style="width:100%">Select Load Patterns...</button><div id="rsLn"></div>`)}${F("Load Cases/Combos (Results)", `<button type="button" id="rsK" style="width:100%">Select Load Cases/Combos...</button><div id="rsKn"></div>`)}${F("Output Options", `<button type="button" id="rsM" style="width:100%">Modify/Show Output Options...</button>`)}${F("Output Selections", `<input disabled style="width:100%;box-sizing:border-box"><button type="button" disabled style="width:100%;margin-top:6px">Modify/Show Output Selection...</button><div>0 of 0 Selected</div>`)}</div>
+        <div style="display:flex;flex-direction:column;gap:10px;align-items:center;justify-content:end;padding-bottom:50px"><button type="button" id="rsOk" class="primary" style="width:64px">OK</button><button type="button" id="rsX" style="width:64px">Cancel</button></div></div></div>`, [], {width: 740});
+  const count = () => { q(d, "#rsLn").textContent = `${pp.size} of ${pats.length} Selected`; q(d, "#rsKn").textContent = `${pc.size} of ${cases.length} Selected`; q(d, "#rsFb").disabled = !q(d, "[name=rsF]:checked").value; }; count(); d.querySelectorAll("[name=rsF]").forEach(x => x.onchange = count);
+  q(d, "#rsL").onclick = () => etrSelectList("Select Load Patterns", pats, pp, s => { pp = s; count(); }); q(d, "#rsK").onclick = () => etrSelectList("Select Load Cases/Combos", cases, pc, s => { pc = s; count(); }); q(d, "#rsM").onclick = sapOutputOptions;
+  const own = () => formError(d, "SAP2000's report contents and table format files are its own .xml files: the Engine writes its report with the default ones."); q(d, "#rsFb").onclick = own; q(d, "#rsTb").onclick = own; q(d, "#rsX").onclick = () => d.close();
+  q(d, "#rsOk").onclick = () => { if (q(d, "[name=rsF]:checked").value) return own(); Object.assign(S, {type: q(d, "[name=rsO]:checked").value, group: q(d, "#rsG").value, landscape: !!q(d, "[name=rsP]:checked").value, cover: q(d, "#rsC").checked, links: q(d, "#rsH").checked, filter: q(d, "#rsI").checked, pats: [...pp], cases: [...pc]}); d.close(); };
+  return d;
+}
+// Create Report: the model definition tables as Report Setup says. The results' tables stay SAP2000's own.
+async function sapCreateReport() {
+  const j = await hmRun("model_tables", {}, true); if (!j.ok) return hmSay(j.error, true); const S = sapReportOpt, info = ((await hmRun("project_information", {}, true)).result || {});
+  const cover = S.cover ? (Array.isArray(info.fields) ? info.fields.map(f => [f.label || f.key, f.value || f.text || ""]) : Object.entries(info.fields || {}).map(([k, v]) => v && typeof v === "object" ? [v.label || k, v.value || v.text || ""] : [k, v || ""])).filter(x => x[1]) : null;
+  const say = {close() {}, querySelector: () => null}, names = j.result.tables.filter(t => t.rows > 0).map(t => t.name);
+  try { await sapDocOut(say, names, S.type === "printer" ? "html" : S.type, {title: etfModelName(), cover, contents: S.links, landscape: S.landscape, split: S.type !== "wide", printer: S.type === "printer", box: "Create Report"}); } catch (e) { hmSay("The report could not be written: " + e.message, true); }
+}
+// Export > SAFE .F2k Text File: "Export to SAFE", the areas at one elevation with their loads.
+async function sapExportSafe() {
+  const defs = await hmDefs(), cases = (defs.load_cases || []).filter(c => !/^Modal/i.test(c.type || "")).map(c => c.name || c); let picked = new Set(), z = (defs.base || {}).elevation || 0;
+  const at = [[(defs.base || {}).name || "Base", z], ...(defs.stories || []).map(s => [s.name, z = +(z + +s.height).toFixed(6)])];
+  const d = dialog("Export to SAFE", `<div style="border:1px solid var(--line,#ccc);padding:18px 14px"><div style="display:flex;justify-content:space-between;align-items:center"><span>Elevation of Objects to Export</span><input id="xeZ" value="0" style="width:92px"></div><label style="display:block;margin-top:8px"><input type="radio" name="xeL" checked> Export Area Loads Only</label><label style="display:block;color:#999"><input type="radio" name="xeL" disabled> Export Area Loads and Loads from Above</label>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:34px"><span>Load Cases to Export</span><button type="button" id="xeC">Select Cases...</button></div></div>`,
+    [["OK", f => {
+      const v = parseFloat(q(f, "#xeZ").value), s = at.find(x => Math.abs(x[1] - v) < 1e-3); if (!isFinite(v)) return formError(f, "The elevation is a number."), false;
+      if (!s) return formError(f, `The model has no level at ${v}: its levels are at ${at.map(x => x[1]).join(", ")}.`), false;
+      etfSaveAs("Export SAFE .F2k Text File", [["SAFE text file (*.F2k)", "f2k"]], etfModelName()).then(p => { if (p) { const x = pickParts(p); submit(f, "save_safe_file", {story: s[0], name: x.name, folder: x.folder}, k => hmSay("Exported " + ((k.result && k.result.file) || p))); } }); return false;
+    }, true], ["Cancel"]], {width: 400});
+  q(d, "#xeC").onclick = () => etrSelectList("Select Load Cases", cases, picked, s => { picked = s; }); return d;
+}
+// Import > NASTRAN .dat File: the "NASTRAN Input File" converter.
+function sapNastran() {
+  const d = dialog("NASTRAN Input File -", `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><b style="font:800 34px Arial;letter-spacing:-2px;background:repeating-linear-gradient(#222 0 2px,#bbb 2px 4px);color:#fff;padding:0 22px">CSI</b><div style="text-align:right"><i style="font:italic bold 17px Georgia,serif">NASTRAN File Converter</i><div style="margin-top:6px">Nastran Data Units <select id="naU">${opts(sapUnitNames, sapUnitName(hmU()))}</select></div></div></div>
+    <div style="height:180px;border:1px solid #888;background:#fff;margin:6px 0 14px;overflow:auto" id="naT"></div><input disabled id="naS" style="width:100%;box-sizing:border-box" value="Press 'Read File...' to start."><div style="display:flex;flex-direction:column;gap:6px;align-items:center;margin-top:12px"><button type="button" id="naR" style="width:116px">Read File...</button><button type="button" disabled style="width:116px">Convert Data...</button><div style="display:flex;gap:16px"><button type="button" disabled style="width:50px">OK</button><button type="button" id="naX">Cancel</button></div></div>`, [], {width: 350});
+  q(d, "#naX").onclick = () => d.close();
+  q(d, "#naR").onclick = () => etiOpen("NASTRAN File", [["NASTRAN Files (*.dat)", "*.dat"], ["All Files (*.*)", "*.*"]], {name: "Model"}).then(p => { if (p) formError(d, "The Engine has no reader of NASTRAN files yet, so nothing was read. Import it in SAP2000 and open the saved .sdb."); });
+  return d;
+}
+// These open only a file box in SAP2000, with no form (C9 notes): the Engine asks for the file and says it cannot read or write it.
+const sapFileOnly = {"i:fwp": ["FWP Model File to Open", "FWP Model File (*.SFC)", "*.SFC"], "i:strucad": ["Select StruCAD*3D File to Import", "All Files (*.*)", "*.*"], "i:sacs": ["Select SACS File to Import", "All Files (*.*)", "*.*"], "x:fwp": ["FWP Model File to Update", "FWP Model File (*.SFC)", "*.SFC"]};
 // SAP2000's File > Print Setup for Graphics is Windows' own Print box (pictured 2026-12-17: File/Print Setup for
 // Graphics.jpg): Printer (Name, Properties..., Status, Type, Where, Comment, Print to file), Print range (All; Pages
 // from/to and Selection greyed) and Copies (Number of copies, Collate greyed). A page cannot list the PC's printers, so
@@ -36546,7 +36667,7 @@ async function etfExportMore(kind) {
 // next time, as ETABS keeps them.
 const etfCTGroups = ["System Data", "Property Definitions", "Load Pattern Definitions", "Other Definitions", "Load Case Definitions", "Connectivity Data", "Joint Assignments", "Frame Assignments", "Area Assignments", "Options and Preferences Data", "Miscellaneous Data"];
 const etfCTGroupsAll = ["System Data", "Property Definitions", "Load Pattern Definitions", "Other Definitions", "Load Case Definitions", "Connectivity Data", "Joint Assignments", "Frame Assignments", "Tendon Assignments", "Area Assignments", "Link Assignments", "Line Gauge Assignments", "Quad Gauge Assignments", "Slab Rebar Assignments", "Options and Preferences Data", "Miscellaneous Data"];
-const etfCTTitle = {excel: "Choose Tables for Export to Excel", access: "Choose Tables for Export to Access", text: "Choose Tables for Export to Text File", xml: "Choose Tables for Export to XML File", s2k: "Choose Tables for Export to Text File"};
+const etfCTTitle = {excel: "Choose Tables for Export to Excel", access: "Choose Tables for Export to Access", text: "Choose Tables for Export to Text File", xml: "Choose Tables for Export to XML File", s2k: "Choose Tables for Export to Text File", print: "Choose Tables for Printing"};
 let etfCTPicked = new Set(), etfCTPats = null;
 function etfCTPlace(name) {
   const n = String(name).toLowerCase();
@@ -36578,6 +36699,17 @@ async function etfChooseTables(kind) {
   if (sap) {
     q(d, "#exUsed").closest("label").style.display = "none";
     q(d, "#exNS").closest("fieldset").innerHTML = `<legend>Named Sets</legend>${["Save Named Set...", "Show Named Set...", "Delete Named Set..."].map(t => `<button disabled style="display:block;margin:3px auto;min-width:150px">${t}</button>`).join("")}<button id="exNS" hidden disabled></button>`;
+  }
+  // SAP2000's File > Print Tables (pictured 2026-12-22, C9): Output Type, and Print to Printer or to File, whose default
+  // swaps with the type: a file for RTF and HTML, the printer for text; the Table Formats File under the tree.
+  if (kind === "print") {
+    const tick = (id, t, more) => `<label style="display:block"><input type="checkbox" id="${id}" ${more || ""}>${t}</label>`;
+    q(d, "#exOpen").closest("fieldset").outerHTML = `<fieldset><legend>Output Type</legend>${[["rtf", "RTF&nbsp; File"], ["txt", "TXT File"], ["wide", "TXT File w/o Splits"], ["html", "HTML File"]].map(([v, t], i) => `<label style="display:block"><input type="radio" name="exO" value="${v}"${i ? "" : " checked"}>${t}</label>`).join("")}</fieldset>
+      <fieldset><legend>Options</legend>${tick("exSel", "Selection Only", hasSel ? "" : "disabled")}${tick("exPr", "Print to Printer")}${tick("exFi", "Print to File")}${tick("exLa", "Print Landscape")}${tick("exFc", "Filter Criteria")}${tick("exHy", "Hyperlinked Contents")}<input type="checkbox" id="exUsed" hidden><input type="checkbox" id="exAll" hidden></fieldset>`;
+    const type = () => q(d, "[name=exO]:checked").value, swap = () => { const text = /txt|wide/.test(type()); q(d, "#exPr").disabled = !text; q(d, "#exPr").checked = text; q(d, "#exFi").checked = !text; };
+    d.querySelectorAll("[name=exO]").forEach(x => x.onchange = swap); swap(); q(d, "#exPr").onchange = () => { q(d, "#exFi").checked = !q(d, "#exPr").checked; }; q(d, "#exFi").onchange = () => { if (q(d, "#exPr").disabled) q(d, "#exFi").checked = true; else q(d, "#exPr").checked = !q(d, "#exFi").checked; };
+    q(d, ".etrCT").insertAdjacentHTML("beforeend", `<div style="margin-top:6px"><button type="button" id="exTf">Table Formats File...</button> &nbsp; Current Table Formats File:&nbsp; Program Default</div>`);
+    q(d, "#exTf").onclick = () => formError(d, "SAP2000's table formats file is its own .xml file: the Engine prints the tables with the program's default formats.");
   }
   const shown = n => (q(d, "#exAll").checked || rows.get(n) > 0) && !(q(d, "#exUsed").checked && !(rows.get(n) > 0));
   const tree = () => {
@@ -36626,6 +36758,12 @@ async function etfChooseTables(kind) {
 // Access: the Engine has no writer of an Access database, so nothing is written and the form says so.
 function etfCTExport(d, kind, tables, pats) {
   if (!tables.length) { formError(d, "Pick a table at least."); return; }
+  if (kind === "print") {
+    if (q(d, "#exSel").checked || etfCTPats.sel.size !== pats.length) return formError(d, "Print Tables prints whole tables for now: untick Selection Only and select every load pattern, or use File > Export for part of them.");
+    if (q(d, "#exFc").checked) return formError(d, "Filter Criteria: the Engine keeps no filter on a table, so there is none to print.");
+    const type = q(d, "[name=exO]:checked").value;
+    return sapDocOut(d, tables, type, {title: etfModelName(), contents: q(d, "#exHy").checked, landscape: q(d, "#exLa").checked, split: type !== "wide", printer: q(d, "#exPr").checked, box: "Print Tables to File"});
+  }
   if (kind === "access") { formError(d, "The Engine cannot write an Access database (.accdb or .mdb), so nothing was written. ETABS Database Tables to Excel, Text or XML write the same tables."); return; }
   const args = {tables};
   if (etfCTPats.sel.size !== pats.length || pats.some(p => !etfCTPats.sel.has(p))) args.load_patterns = pats.filter(p => etfCTPats.sel.has(p));

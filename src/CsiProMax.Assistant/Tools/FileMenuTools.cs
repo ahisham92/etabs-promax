@@ -30,7 +30,9 @@ public static class FileMenuTools
     public static readonly string[] GeometryExtensions = [".dxf", ".dwg", ".igs", ".iges", ".stl", ".obj", ".ifc", ".sdnf", ".stp", ".step", ".html", ".htm", ".mtl",
         // Options > Database > Write Table and Field Keys To XML File and Edit Format File: the program's Windows Save As
         // and Open boxes pick the path, the Engine writes the .xml there (Ahmed 2026-12-15: every form identical).
-        ".xml"];
+        ".xml",
+        // SAP2000's File > Print Tables to a file and Create Report (pictured 2026-12-22, forms-1222 C9).
+        ".rtf", ".txt"];
 
     public static IReadOnlyList<Tool> All { get; } =
     [
@@ -43,7 +45,7 @@ public static class FileMenuTools
             """{"type":"object","required":["path","format"],"properties":{"path":{"type":"string"},"format":{"type":"string","enum":["text","xml","s2k"]},"tables":{"type":"array","items":{"type":"string"}},""" + RowSchema + "}}",
             Ask.Always, ExportTables, a => $"Export the model's tables to {Path.GetFileName(a.Text("path"))}"),
         new("write_export_file",
-            "Writes a file the Engine's page made of the model (File > Export: .dxf, .igs, .stl, .obj, .ifc, .sdnf, .html; Options > Database: the table and field keys .xml and an edited format file .xml) at 'path'. Only those file types.",
+            "Writes a file the Engine's page made of the model (File > Export: .dxf, .igs, .stl, .obj, .ifc, .sdnf, .html; Options > Database: the table and field keys .xml and an edited format file .xml; File > Print Tables and Create Report: .rtf, .html, .txt) at 'path'. Only those file types.",
             """{"type":"object","required":["path","text"],"properties":{"path":{"type":"string"},"text":{"type":"string"}}}""",
             Ask.Always, WriteExport, a => $"Write {Path.GetFileName(a.Text("path"))}"),
         new("write_picture_file",
