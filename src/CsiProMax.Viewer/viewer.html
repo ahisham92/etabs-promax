@@ -34761,9 +34761,8 @@ async function hmExport(kind) {
 // Edit submenus with nothing selected, Merge Duplicates until duplicates are selected. Edit Lines holds Divide Frames,
 // Join Frames, Trim/Extend Frames, Edit Curved Frame Geometry, Edit Cable Geometry and Edit Tendon Profile (the last
 // two greyed with no cable or tendon selected). Edit Points, Areas, Solids and Extrude as pictured on 2026-12-22. A form not pictured yet says so by
-// name (sapEditNotYet), never a stand-in. ----
-const sapEditNotYet = {curved: "Edit Lines > Edit Curved Frame Geometry...", cable: "Edit Lines > Edit Cable Geometry...",
-  tendon: "Edit Lines > Edit Tendon Profile..."};
+// name (sapEditNotYet, none now), never a stand-in. ----
+const sapEditNotYet = {};
 function sapEditMenu(engine) {
   const s = hm.state || {}, objs = eteObjects().length, any = objs || selJ.size, fr = hmSelected("f"), ar = hmSelected("a");
   const ext = (engine.find(x => x && x[0] === "Extrude") || ["Extrude", []])[1];
@@ -34779,6 +34778,392 @@ function sapEditMenu(engine) {
     ["Edit Solids", [["Divide Solids...", "m:sapE:divSolids"]], "", !kinds.has("solid")], 0,
     ["Select Duplicates", "m:sapE:selDup"], ["Merge Duplicates...", "m:sapE:mergeDup", "", !any], 0,
     ["Change Labels...", "m:sapE:labels"]];
+}
+// ---- Edit > Edit Lines > Edit Curved Frame Geometry, Edit Cable Geometry and Edit Tendon Profile: SAP2000 26.3's own forms
+// (Ahmed's PC 2026-12-22, pc-captures/forms-1222 C2). The tables and drawings are worked out here as the forms show them; OK
+// writes what a SAP2000 save has shown (set_curve, set_cable_tendon_shape) and refuses the rest by its name. ----
+const sapGeoCss = `<style>.sapGeo{display:flex;flex-direction:column;gap:8px}.sapGeo fieldset{margin:0;min-width:0}.sapGeo legend,.sapGeo button,.sapGeo .r>span{white-space:nowrap}.sapGeo .tb th{text-align:center}.sapGeo .tb select{appearance:none;border:0;background:none;text-align:center;padding:0}.sapGeo .tb input{border:0;background:none;text-align:center;padding:0;color:inherit}.sapGeo .r{display:grid;align-items:center;gap:5px 6px}.sapGeo input[type=text]{width:100%;box-sizing:border-box}.sapGeo input:disabled{color:#888}
+  .sapGeo .tb{border:1px solid #333;background:#9f9f9f;overflow-y:scroll}.sapGeo .tb table{width:100%;background:#fff}.sapGeo .tb td{text-align:center;color:#1a1a8c}.sapGeo .pv{background:#ececec;border:1px solid #777}
+  .sapGeo .mb{display:flex;gap:2px;margin:-4px 0 0;position:relative}.sapGeo .mb>button{background:none;border:0;padding:2px 8px}.sapGeo .mb .dd{position:absolute;top:22px;z-index:9;background:#fff;border:1px solid #888;box-shadow:2px 2px 6px #0003;display:flex;flex-direction:column;min-width:170px}.sapGeo .mb .dd button{background:none;border:0;text-align:left;padding:4px 12px;display:flex;justify-content:space-between}</style>`;
+// The forms' menus: File > Export To Excel; Edit > Copy (Ctrl+C) and Select All (Ctrl+A), on the form's table.
+function sapGeoMenu(d, names, name) {
+  const bar = q(d, ".mb"), tb = () => q(d, ".tb table"), text = (sep, all) => [...tb().rows].filter(r => all || !all).map(r => [...r.cells].map(c => c.textContent).join(sep)).join("\r\n");
+  const acts = {"Export To Excel": () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["\ufeff" + text(",")], {type: "text/csv"})); a.download = name + ".csv"; a.click(); },
+    "Copy": () => { const s = String(getSelection()); navigator.clipboard && navigator.clipboard.writeText(s && tb().contains(getSelection().anchorNode) ? s : text("\t")).catch(() => {}); },
+    "Select All": () => getSelection().selectAllChildren(tb())};
+  bar.innerHTML = names.map(n => `<button type="button" data-m="${n}">${n}</button>`).join("");
+  const off = () => bar.querySelectorAll(".dd").forEach(x => x.remove());
+  bar.querySelectorAll("[data-m]").forEach(b => b.onclick = e => {
+    e.stopPropagation(); const was = bar.querySelector(".dd"), same = was && was.dataset.of === b.dataset.m; off(); if (same) return;
+    const m = document.createElement("div"); m.className = "dd"; m.dataset.of = b.dataset.m; m.style.left = b.offsetLeft + "px";
+    m.innerHTML = (b.dataset.m === "File" ? [["Export To Excel", ""]] : [["Copy", "Ctrl+C"], ["Select All", "Ctrl+A"]]).map(([l, k]) => `<button type="button" data-a="${l}"><span>${l}</span><span>${k}</span></button>`).join("");
+    m.querySelectorAll("button").forEach(x => x.onclick = () => { off(); acts[x.dataset.a](); }); bar.appendChild(m);
+  });
+  d.addEventListener("click", off);
+}
+const sapV = {sub: (a, b) => a.map((v, i) => v - b[i]), add: (a, b, k) => a.map((v, i) => v + b[i] * (k ?? 1)), dot: (a, b) => a.reduce((s, v, i) => s + v * b[i], 0), len: a => Math.hypot(...a),
+  cross: (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]};
+// The arc from I to J through a third point, n + 1 points equally spaced in angle (as SapCurve.Points works it out for the save).
+function sapArc(i, t, j, n) {
+  const V = sapV, a = V.sub(t, i), b = V.sub(j, i), k = V.cross(a, b), kk = V.dot(k, k), aa = V.dot(a, a), bb = V.dot(b, b);
+  if (!(kk > 1e-18 * aa * bb)) return null;
+  const c = V.add(i, V.add(V.cross(k, a).map(v => v * bb), V.cross(b, k), aa), 1 / (2 * kk)), r = V.len(V.sub(i, c)), u = V.sub(i, c).map(v => v / r), w = V.cross(k.map(v => v / Math.sqrt(kk)), u), dj = V.sub(j, c);
+  let s = Math.atan2(V.dot(dj, w), V.dot(dj, u)); if (s < 0) s += 2 * Math.PI;
+  return Array.from({length: n + 1}, (_, m) => V.add(V.add(c, u, r * Math.cos(s * m / n)), w, r * Math.sin(s * m / n)));
+}
+// Planar Point & Radius: the arc of that radius in the plane of the point, bulging away from it (pictured: ends -5 and 5 at
+// Y -12, Z 6, radius 10, planar point 0, 0, 0: the middle at Y -13.1983, Z 6.5992). The arc's middle point, or null.
+function sapArcMiddle(i, t, j, r) {
+  const V = sapV, m = V.add(i, V.sub(j, i), 0.5), e = V.sub(j, i), L = V.len(e), p = V.sub(t, m), up = V.add(p, e, -V.dot(p, e) / (L * L)), n = V.len(up);
+  return n > 1e-9 * L && r >= L / 2 ? V.add(m, up, -(r - Math.sqrt(r * r - L * L / 4)) / n) : null;
+}
+// Planar View: the points seen square to their own plane, the chord in cyan.
+function sapGeoView(pts, w, h) {
+  if (!pts || pts.length < 2) return "";
+  const V = sapV, a = pts[0], b = pts[pts.length - 1], e = V.sub(b, a), L = V.len(e) || 1, u = e.map(v => v / L); let up = [0, 0, 0], far = 0;
+  for (const p of pts) { const d = V.sub(p, a), o = V.add(d, u, -V.dot(d, u)), l = V.len(o); if (l > far) { far = l; up = o.map(v => v / l); } }
+  if (up[2] < 0 || !up[2] && up[1] < 0) up = up.map(v => -v);
+  const f = pts.map(p => { const d = V.sub(p, a); return [V.dot(d, u), V.dot(d, up)]; }), xs = f.map(p => p[0]), ys = f.map(p => p[1]), x0 = Math.min(...xs), y0 = Math.min(...ys), sx = Math.max(...xs) - x0 || 1, sy = Math.max(...ys) - y0, k = Math.min(w * 0.72 / sx, h * 0.72 / (sy || 1e-9));
+  const X = p => (w / 2 + (p[0] - x0 - sx / 2) * k).toFixed(1) + "," + (h / 2 - (p[1] - y0 - sy / 2) * k).toFixed(1);
+  return `<svg viewBox="0 0 ${w} ${h}" style="width:100%;height:100%">${pts.length > 2 ? `<polyline points="${f.map(X).join(" ")}" fill="none" stroke="#ee0" stroke-width="1.5"/>` : ""}<polyline points="${X(f[0])} ${X(f[f.length - 1])}" stroke="#0ee" stroke-width="1.5"/></svg>`;
+}
+// The units list of these forms: every length shown is in the chosen set, the model keeps its own.
+function sapGeoUnits() { const u = hmU(), at = sapUnitName(u); return {u, at, html: id => `<select id="${id}" style="width:100%">${opts(sapUnitNames, at)}</select>`, k: s => { const f = lenK[u.l], t = lenK[String(s).split(", ")[1]]; return f && t ? t / f : 1; }, fk: s => { const f = forceK[u.f.toLowerCase()], t = forceK[String(s).split(", ")[0].toLowerCase()]; return f && t ? t / f : 1; }}; }
+async function sapGeoSystems() { const t = await sapRows().catch(() => ({})), r = sapRowsAll(t || {}, "Coordinate Systems"); return [...new Set(["GLOBAL", ...r.map(x => x.Name)])].filter(Boolean); }
+const sapGeoNum = (d, id) => { const v = String(q(d, id).value).trim(); return v !== "" && isFinite(+v) ? +v : NaN; };
+const sapGeoRow = (label, box, unit) => `<span>${label}</span>${box}${unit === undefined ? "" : `<span>${unit}</span>`}`;
+const sapGeoXYZ = (ids, on) => ids.map(id => `<input type="text" id="${id}"${on ? "" : " disabled"}>`).join("");
+
+// Curved Frame Geometry.
+async function sapCurvedForm() {
+  const name = hmSelected("f")[0], o = [...sel].map(objOf).find(x => x && x.type === "f" && x.name === name) || [...sel].map(objOf).find(x => x && x.type === "f" && !x.other);
+  if (!name || !o) return hmSay("Select a frame object first.", true);
+  const defs = await hmDefs(), U = sapGeoUnits(), systems = await sapGeoSystems(), held = ((P && (P.model || (P.rawPack || {}).model) || {}).curves || []).filter(c => c[0] === name).map(c => ({type: c[3], n: c[4].length - 1, mid: c[4][c[4].length >> 1]}))[0] || null;
+  const joints = [...pointIdx.keys()].map(String), kinds = ["Circular Arc - 3rd Point ID", "Circular Arc - 3rd Point Coords", "Circular Arc - Planar Point & Radius", "Parabolic Arc - 3rd Point ID", "Parabolic Arc - 3rd Point Coords"];
+  const I = o.a.slice(0, 3), J = o.b.slice(0, 3), S = {type: held ? "Curved Frame" : "Straight Frame", curve: held ? held.type : kinds[0], sec: o.section, n: held ? held.n : 10, r: U.u.l === "m" ? 10 : +(10 * lenK[U.u.l]).toPrecision(4), at: held ? held.mid : [0, 0, 0], id: joints[0], units: U.at};
+  const d = dialog("Curved Frame Geometry", `${sapGeoCss}<div class="sapGeo"><div class="mb"></div>
+    <div style="display:grid;grid-template-columns:410px 330px;gap:8px"><div style="display:flex;flex-direction:column;gap:8px">
+      <fieldset style="height:206px"><legend>Line Object Parameters</legend><div class="r" style="grid-template-columns:110px 1fr">
+        ${sapGeoRow("Line Object Type", `<select id="gT">${opts(["Straight Frame", "Curved Frame"], S.type)}</select>`)}${sapGeoRow("Curve Type", `<select id="gC"></select>`)}${sapGeoRow("Section Property", `<select id="gS">${opts((defs.frame_sections || []).map(s => s.name || s), S.sec)}</select>`)}</div>
+        <div class="r" style="grid-template-columns:110px 1fr 1fr 1fr;margin-top:8px"><span></span><span style="text-align:center">X</span><span style="text-align:center">Y</span><span style="text-align:center">Z</span>
+          <span>Start</span>${sapGeoXYZ(["gI0", "gI1", "gI2"])}<span>End</span>${sapGeoXYZ(["gJ0", "gJ1", "gJ2"])}</div><div id="g3" style="margin-top:5px"></div></fieldset>
+      <fieldset><legend>Line Object Meshing</legend>${["Keep as Single Object", "Break into Multiple Equal Length Objects", "Break into Multiple Objects with Equal Projected Length on Chord"].map((l, i) => `<label style="display:block"><input type="radio" name="gM" value="${i}"${i ? "" : " checked"}${i === 2 ? " disabled" : ""}> ${l}</label>`).join("")}</fieldset></div>
+      <div style="display:flex;flex-direction:column;gap:8px"><fieldset style="flex:1"><legend id="gPL">Curve Parameters</legend><div id="gP"></div></fieldset>
+        <div style="display:grid;grid-template-columns:1fr 130px;gap:8px"><fieldset style="min-height:44px"><legend>Coordinate System</legend><select id="gSy" style="width:100%">${opts(systems, "GLOBAL")}</select></fieldset><fieldset><legend>Units</legend>${U.html("gU")}</fieldset></div></div></div>
+    <div style="display:grid;grid-template-columns:1fr 170px;gap:8px"><fieldset><legend>Computed Point Coordinates for Linear Segments</legend>
+        <div id="gG" style="margin-bottom:4px"><label><input type="radio" name="gGe" checked> Use Undeformed Geometry for Cable Object</label> <label><input type="radio" name="gGe"> Use Deformed Geometry for Cable Object</label></div><div class="tb" style="height:200px" id="gTb"></div></fieldset>
+      <div style="display:flex;flex-direction:column;gap:8px"><fieldset><legend>Planar View</legend><div class="pv" id="gV" style="height:150px"></div></fieldset><div style="display:flex;gap:10px;justify-content:center"><button id="gOk" class="primary">OK</button><button id="gNo">Cancel</button></div></div></div></div>`, [], {width: 780});
+  sapGeoMenu(d, ["File", "Edit"], "Curved Frame Geometry");
+  const curved = () => S.type === "Curved Frame", k = () => U.k(S.units), num = v => sapPt(+(+v).toFixed(4));
+  const shape = () => {
+    if (!curved()) return {pts: [I, J]};
+    if (/^Parabolic/.test(S.curve)) return {why: `${S.curve}: no picture shows how SAP2000 places its points, so the Engine does not work them out.`};
+    if (!(Number.isInteger(S.n) && S.n >= 1)) return {why: "Number of Linear Segments is a whole number of 1 or more."};
+    let t = S.at; if (/ID$/.test(S.curve)) { const p = points[pointIdx.get(S.id)]; if (!p) return {why: "Pick the 3rd point."}; t = p.slice(1, 4); }
+    if (/Radius$/.test(S.curve)) { t = sapArcMiddle(I, t, J, S.r); if (!t) return {why: "The radius is half the chord's length or more, and the planar point is off the line between the ends."}; }
+    const pts = sapArc(I, t, J, S.n); return pts ? {pts, t} : {why: "The 3rd point is on the straight line between the frame's ends: that is a straight frame."};
+  };
+  const table = () => {
+    const r = shape(), pts = r.pts || []; formError(d, r.why || "");
+    q(d, "#gTb").innerHTML = `<table class="grid"><tr><th style="width:36px">Pt.</th><th>X</th><th>Y</th><th>Z</th></tr>${pts.map((p, i) => `<tr><th>${i}</th>${p.map(v => `<td>${num(v * k())}</td>`).join("")}</tr>`).join("")}</table>`;
+    q(d, "#gV").innerHTML = sapGeoView(pts, 150, 150);
+    const l = q(d, "#gL"); if (l) l.value = pts.length ? num(pts.slice(1).reduce((s, p, i) => s + sapV.len(sapV.sub(p, pts[i])), 0) * k()) : "";
+    return r;
+  };
+  const read = () => {
+    if (!curved()) return;
+    S.n = +q(d, "#gN").value; if (q(d, "#gR")) S.r = sapGeoNum(d, "#gR") / k();
+    if (q(d, "#g30")) S.at = [0, 1, 2].map(i => sapGeoNum(d, "#g3" + i) / k()); if (q(d, "#g3I")) S.id = q(d, "#g3I").value;
+  };
+  const body = () => {
+    const c = curved(), g = q(d, "#gC"); g.innerHTML = c ? opts(kinds, S.curve) : ""; g.disabled = !c;
+    [I, J].forEach((p, e) => p.forEach((v, i) => { q(d, `#g${"IJ"[e]}${i}`).value = num(v * k()); }));
+    q(d, "#g3").innerHTML = !c ? "" : / ID$/.test(S.curve) ? `<div class="r" style="grid-template-columns:90px 1fr"><span>3rd Point Id</span><select id="g3I">${opts(joints, S.id)}</select></div>` : `<div class="r" style="grid-template-columns:110px 1fr 1fr 1fr"><span>3rd Point</span>${sapGeoXYZ(["g30", "g31", "g32"], true)}</div>`;
+    if (q(d, "#g30")) S.at.forEach((v, i) => { q(d, "#g3" + i).value = num(v * k()); });
+    q(d, "#gPL").textContent = c ? "Curve Parameters" : ""; q(d, "#gG").style.display = c ? "none" : "";
+    q(d, "#gP").innerHTML = !c ? "" : `<div style="display:grid;grid-template-columns:1fr 84px;gap:8px"><div class="r" style="grid-template-columns:1fr 60px;align-content:start">${sapGeoRow("Number of Linear Segments", `<input type="text" id="gN" value="${S.n}">`)}${/Radius$/.test(S.curve) ? sapGeoRow("Radius", `<input type="text" id="gR" value="${num(S.r * k())}">`) : ""}${sapGeoRow("Curve Length", `<input type="text" id="gL" disabled>`)}</div>
+      <div style="display:flex;flex-direction:column;gap:6px"><button type="button" id="gRe">Refresh</button><button type="button" id="gTC">T/C Limits...</button></div></div>`;
+    // The two boxes are empty frames for a curve, as pictured; a straight frame's hold the system and the units.
+    ["#gSy", "#gU"].forEach(s => { const x = q(d, s), f = x.closest("fieldset"); x.style.display = c ? "none" : ""; f.querySelector("legend").style.visibility = c ? "hidden" : ""; });
+    d.querySelectorAll("[name=gM]").forEach((x, i) => { x.disabled = i === 2 || i === 1 && !c; if (!c) x.checked = !i; });
+    q(d, "#gOk").disabled = !c && !held; if (c) { q(d, "#gRe").onclick = () => { read(); table(); }; q(d, "#gTC").onclick = () => hmSapFrameTCLimits(); }
+    table();
+  };
+  q(d, "#gT").onchange = e => { read(); S.type = e.target.value; body(); }; q(d, "#gC").onchange = e => { read(); S.curve = e.target.value; body(); };
+  q(d, "#gU").onchange = e => { S.units = e.target.value; body(); };
+  d.addEventListener("change", e => { if (/^(gN|gR|g3[012I])$/.test(e.target.id)) { read(); table(); } });
+  q(d, "#gNo").onclick = () => d.close();
+  q(d, "#gOk").onclick = async () => {
+    read(); if (!curved()) return formError(d, "A curved frame made straight again is not saved by the Engine yet: no SAP2000 26.3 save shows it. Delete the frame and draw it straight.");
+    const r = table(); if (!r.t) return;
+    if (q(d, "[name=gM][value='1']").checked) return formError(d, "Break into Multiple Equal Length Objects is not done by the Engine yet: no SAP2000 26.3 save shows the objects it makes. Keep as Single Object works.");
+    // SAP2000's table has no word for a point picked by its Id: its three types are 3rd Point Coords, Planar Point & Radius and
+    // Parabolic. An Id is the joint's own coordinates; Planar Point & Radius has no save yet.
+    if (/Radius$/.test(S.curve)) return formError(d, "Circular Arc - Planar Point & Radius is not saved by the Engine yet: no SAP2000 26.3 save shows its records. Use Circular Arc - 3rd Point Coords.");
+    const j = await hmRun("set_curve", {object: name, type: kinds[1], through: [r.t], segments: S.n}, true); if (!j.ok) return formError(d, j.error);
+    const s = q(d, "#gS").value; if (s && s !== o.section) { const e = await hmRun("set_section", {frames: [name], section: s}, true); if (!e.ok) return formError(d, e.error); }
+    d.close(); hmSay("Done: " + ((hm.state && hm.state.undo) || "curved frame geometry") + ". Edit > Undo steps back.");
+  };
+  body(); return d;
+}
+
+// The elastic catenary of a cable of undeformed length s0 between I and J: H and the vertical force at I (up), solved so the
+// end lands on J. w is the weight along the undeformed length, EA the stiffness; lengths and forces in the model's units.
+function sapCatenary(h, v, s0, w, EA) {
+  if (!(w > 0) || !(EA > 0) || !(s0 > 0)) return null;
+  const at = (H, V, s) => { const e = V - w * s; return [H * s / EA + H / w * (Math.asinh(V / H) - Math.asinh(e / H)), -(V * s - w * s * s / 2) / EA - H / w * (Math.hypot(1, V / H) - Math.hypot(1, e / H))]; };
+  // V for a given H by the end's height (it falls as V grows), then H by the end's span (it grows with H).
+  const Vof = H => { let a = -1e3 * (w * s0 + H), b = 1e3 * (w * s0 + H); for (let i = 0; i < 90; i++) { const m = (a + b) / 2; at(H, m, s0)[1] > v ? a = m : b = m; } return (a + b) / 2; };
+  let lo = 1e-9 * w * s0, hi = w * s0; for (let i = 0; i < 80 && at(hi, Vof(hi), s0)[0] < h; i++) hi *= 2;
+  for (let i = 0; i < 90; i++) { const m = (lo + hi) / 2; at(m, Vof(m), s0)[0] < h ? lo = m : hi = m; }
+  const H = (lo + hi) / 2, V = Vof(H), pts = Array.from({length: 65}, (_, i) => at(H, V, s0 * i / 64)), c = Math.hypot(h, v);
+  // The sag is measured down from the chord; the low point's sag is below the lower end (below I in a level cable).
+  let len = 0, sag = 0, low = 0; pts.forEach((p, i) => { if (i) len += Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]); sag = Math.max(sag, v * p[0] / (h || 1) - p[1]); low = Math.max(low, Math.min(0, v) - p[1]); });
+  return {H, V, TI: Math.hypot(H, V), TJ: Math.hypot(H, V - w * s0), len, sag, low, chord: c, at: s => at(H, V, s)};
+}
+// Cable Geometry.
+const sapCableWords = ["Minimum Tension At I-End", "Minimum Tension At J-End", "Tension At I-End", "Tension At J-End", "Horizontal Tension Component", "Maximum Vertical Sag", "Low-Point Vertical Sag", "Undeformed Length", "Relative Undeformed Length"];
+async function sapCableForm() {
+  const name = sapXSelected("cable")[0]; if (!name) return hmSay("Select a cable object first.", true);
+  const o = [...sel].map(objOf).find(x => x && x.other === "cable" && x.name === name), defs = await hmDefs(), U = sapGeoUnits(), {obj} = await sapXNow([name], "cable"), sh = sapXRow(obj, "Cable Shape Data"), secRow = sapXRow(obj, "Cable Section Assignments");
+  const secs = sapRowsAll(await sapRows(), "Cable Section Definitions"), I = o.a.slice(0, 3), J = o.b.slice(0, 3), V = sapV, e = V.sub(J, I), hz = Math.hypot(e[0], e[1]), chord = V.len(e), dir = hz ? [e[0] / hz, e[1] / hz] : [1, 0];
+  const S = {t: Math.max(0, sapCableWords.indexOf(String(sh.CableType || "Undeformed Length").replace("Undeformed Relative", "Relative Undeformed"))), sec: secRow.CableSect || (secs[0] || {}).CableSect || "", n: +(sh.NumSegs || 1), aw: +(sh.AddedWt || 0), pl: +(sh.ProjLoad || 0), units: U.at, def: false, s0: +(sh.UnDefLength || 0) || +(sh.UnDefRelLen || 0) * chord || chord};
+  const fix = (id, dis) => `<input type="text" id="${id}"${dis ? " disabled" : ""}>`;
+  const d = dialog("Cable Geometry", `${sapGeoCss}<div class="sapGeo"><div class="mb"></div><div style="display:grid;grid-template-columns:410px 380px;gap:8px"><div style="display:flex;flex-direction:column;gap:8px">
+      <fieldset><legend>Line Object Parameters</legend><div class="r" style="grid-template-columns:125px 1fr">${sapGeoRow("Line Object Type", `<select id="cT">${opts(["Cable"], "Cable")}</select>`)}${sapGeoRow("Cable Type", `<select id="cC">${opts(sapCableWords.map((w, i) => [String(i), "Cable - " + w]), String(S.t))}</select>`)}${sapGeoRow("Section Property", `<select id="cS">${opts(secs.map(r => r.CableSect), S.sec)}</select>`)}</div>
+        <div class="r" style="grid-template-columns:125px 1fr 1fr 1fr;margin:10px 0"><span></span><span style="text-align:center">X</span><span style="text-align:center">Y</span><span style="text-align:center">Z</span><span>Start</span>${sapGeoXYZ(["cI0", "cI1", "cI2"])}<span>End</span>${sapGeoXYZ(["cJ0", "cJ1", "cJ2"])}</div>
+        <label><input type="checkbox" id="cF"${sh.UseFrames === "Yes" ? " checked" : ""}> Model Cable Using Straight Frame Objects</label></fieldset>
+      <fieldset><legend>Line Object Meshing</legend>${["Keep as Single Object", "Break into Multiple Equal Length Objects", "Break into Multiple Objects with Equal Projected Length on Chord"].map((l, i) => `<label style="display:block"><input type="radio" name="cM" value="${i}"${i ? "" : " checked"}> ${l}</label>`).join("")}</fieldset></div>
+      <div style="display:flex;flex-direction:column;gap:8px"><fieldset><legend>Cable Parameters</legend><div class="r" style="grid-template-columns:1fr 80px 80px">
+          ${sapGeoRow("Number of Cable Segments", fix("cN"), `<button type="button" id="cR">Refresh</button>`)}${sapGeoRow("Added Weight Per Unit Length", fix("cAW"), "")}${sapGeoRow("Projected Uniform Gravity Load", fix("cPL"), "")}${sapGeoRow("Tension At I-End", fix("cTI"), "")}${sapGeoRow("Tension At J-End", fix("cTJ"), "")}${sapGeoRow("Horizontal Tension Component", fix("cH"), "")}
+          <span></span><span style="text-align:center">Deformed</span><span style="text-align:center">Undeformed</span>${sapGeoRow("Maximum Vertical Sag", fix("cSM") + fix("cSMu", 1))}${sapGeoRow("Low-Point Vertical Sag", fix("cSL") + fix("cSLu", 1))}${sapGeoRow("Length", fix("cLd", 1) + fix("cL"))}${sapGeoRow("Relative Length", fix("cRd", 1) + fix("cRL"))}</div></fieldset>
+        <div style="display:grid;grid-template-columns:1fr 140px;gap:8px"><fieldset><legend>Coordinate System</legend><select disabled style="width:100%"><option>GLOBAL</option></select></fieldset><fieldset><legend>Units</legend>${U.html("cU")}</fieldset></div></div></div>
+    <div style="display:grid;grid-template-columns:1fr 185px;gap:8px"><fieldset><legend id="cTL"></legend><div style="margin-bottom:4px"><label><input type="radio" name="cG" value="u" checked> Use Undeformed Geometry for Cable Object</label> <label><input type="radio" name="cG" value="d"> Use Deformed Geometry for Cable Object</label></div><div class="tb" id="cTb" style="height:196px"></div></fieldset>
+      <div style="display:flex;flex-direction:column;gap:8px"><fieldset><legend>Planar View</legend><div class="pv" id="cV" style="height:165px"></div></fieldset><div style="display:flex;gap:10px;justify-content:center"><button id="cOk" class="primary">OK</button><button id="cNo">Cancel</button></div></div></div></div>`, [], {width: 826});
+  sapGeoMenu(d, ["File", "Edit"], "Cable Geometry");
+  if (sh.UseDefGeom === "Yes") { q(d, "[name=cG][value=d]").checked = true; S.def = true; }
+  const k = () => U.k(S.units), fk = () => U.fk(S.units), num = v => isFinite(v) ? sapPt(+(+v).toFixed(4)) : "";
+  // Which boxes each type leaves open: its own value (none for a minimum tension, which the form finds); the rest are read.
+  const boxOf = [null, null, "#cTI", "#cTJ", "#cH", "#cSM", "#cSL", "#cL", "#cRL"], given = () => boxOf[S.t];
+  const solve = s0 => { const r = secs.find(x => x.CableSect === S.sec) || {}, m = (defs.materials || []).find(x => x.name === r.Material) || {}, A = +r.Area || 0; return sapCatenary(hz, e[2], s0, A * (m.unit_weight || 0) + S.aw + S.pl * chord / s0 * (hz / chord || 1), A * (m.elastic_modulus || 0)); };
+  // The undeformed length that gives the type's own value: tensions fall and sags grow as the cable gets longer.
+  const find = (f, v, falls) => { let a = chord * 0.9, b = chord * 4; for (let i = 0; i < 70; i++) { const m = (a + b) / 2, c = solve(m); if (!c) return NaN; (falls ? f(c) > v : f(c) < v) ? a = m : b = m; } const m = (a + b) / 2, c = solve(m); return Math.abs(f(c) - v) < 1e-4 * Math.max(1e-6, Math.abs(v)) + 1e-9 ? m : NaN; };
+  const least = f => { let a = chord * 0.99, b = chord * 4; for (let i = 0; i < 120; i++) { const x = a + (b - a) / 3, y = b - (b - a) / 3; f(solve(x)) < f(solve(y)) ? b = y : a = x; } return (a + b) / 2; };
+  let now = null;
+  const calc = () => {
+    S.n = +q(d, "#cN").value; S.aw = sapGeoNum(d, "#cAW") / fk() * k(); S.pl = sapGeoNum(d, "#cPL") / fk() * k(); S.sec = q(d, "#cS").value; formError(d, "");
+    if (!(Number.isInteger(S.n) && S.n >= 1)) return formError(d, "Number of Cable Segments is a whole number of 1 or more.");
+    if (!(S.aw >= 0) || !(S.pl >= 0)) return formError(d, "The added weight and the projected load are numbers of 0 or more.");
+    if (!solve(chord)) return formError(d, "The cable's section has no area, weight or stiffness, so its shape cannot be worked out.");
+    const v = given() ? sapGeoNum(d, given()) : 0; if (!isFinite(v)) return formError(d, `${sapCableWords[S.t]} needs a number.`);
+    S.v = v; const s = [() => least(c => c.TI), () => least(c => c.TJ), () => find(c => c.TI, v / fk(), true), () => find(c => c.TJ, v / fk(), true), () => find(c => c.H, v / fk(), true), () => find(c => c.sag, v / k()), () => find(c => c.low, v / k()), () => v / k(), () => v * chord][S.t]();
+    if (!(s > 0)) return formError(d, `No cable between these two points has a ${sapCableWords[S.t]} of ${v}.`);
+    S.s0 = s; show(); return true;
+  };
+  const show = () => {
+    now = solve(S.s0); const c = now || {}, F = fk(), L = k(), set = (id, v) => { if (id !== given() || document.activeElement !== q(d, id)) q(d, id).value = num(v); };
+    [I, J].forEach((p, i) => p.forEach((v, a) => { q(d, `#c${"IJ"[i]}${a}`).value = num(v * L); }));
+    q(d, "#cN").value = S.n; set("#cAW", S.aw * F / L); set("#cPL", S.pl * F / L); set("#cTI", c.TI * F); set("#cTJ", c.TJ * F); set("#cH", c.H * F); set("#cSM", c.sag * L); set("#cSL", c.low * L); set("#cL", S.s0 * L); set("#cRL", S.s0 / chord); set("#cLd", c.len * L); set("#cRd", c.len / chord);
+    boxOf.filter(Boolean).forEach(b => { q(d, b).disabled = b !== given(); });
+    // The undeformed cable is the same catenary without stretch; one no longer than its chord is the straight line (pictured).
+    const free = S.s0 > chord * (1 + 1e-9) ? sapCatenary(hz, e[2], S.s0, 1, 1e12) : null, pick = S.def ? now : free;
+    set("#cSMu", free ? free.sag * L : 0); set("#cSLu", free ? free.low * L : 0);
+    const at = Array.from({length: 17}, (_, i) => pick ? pick.at(S.s0 * i / 16) : [hz * i / 16, e[2] * i / 16]), len = S.def && now ? now.len : pick ? S.s0 : chord;
+    const pts = at.map(p => [I[0] + dir[0] * p[0], I[1] + dir[1] * p[0], I[2] + p[1]]);
+    q(d, "#cTL").textContent = `Computed Point Coordinates for Linear Segments  (${S.def ? "Deformed" : "Undeformed"} Cable Geometry)`;
+    q(d, "#cTb").innerHTML = `<table class="grid"><tr><th style="width:34px">Pt.</th>${["X", "Y", "Z", "Sag", "Distance", "Rel. Dist."].map(h => `<th>${h}</th>`).join("")}</tr>${pts.map((p, i) => `<tr><th>${i}</th>${[...p.map(v => v * L), Math.max(0, (hz ? e[2] * at[i][0] / hz : 0) - at[i][1]) * L, len * i / 16 * L, i / 16].map(v => `<td>${num(v)}</td>`).join("")}</tr>`).join("")}</table>`;
+    q(d, "#cV").innerHTML = sapGeoView(pts, 160, 160);
+  };
+  q(d, "#cR").onclick = calc; q(d, "#cC").onchange = x => { S.t = +x.target.value; show(); if (!given()) calc(); }; q(d, "#cU").onchange = x => { S.units = x.target.value; show(); };
+  d.querySelectorAll("[name=cG]").forEach(x => x.onchange = () => { S.def = q(d, "[name=cG][value=d]").checked; show(); });
+  d.addEventListener("change", x => { if (/^c(N|AW|PL|TI|TJ|H|SM|SL|L|RL|S)$/.test(x.target.id)) calc(); });
+  q(d, "#cNo").onclick = () => d.close();
+  q(d, "#cOk").onclick = async () => {
+    if (!calc()) return;
+    if (S.def || q(d, "#cF").checked) return formError(d, `${S.def ? "Use Deformed Geometry for Cable Object" : "Model Cable Using Straight Frame Objects"} is not saved by the Engine yet: no SAP2000 26.3 save shows it.`);
+    if (!q(d, "[name=cM][value='0']").checked) return formError(d, "Breaking a cable into objects is not done by the Engine yet: no SAP2000 26.3 save shows the objects it makes. Keep as Single Object works.");
+    const v = [now.TI, now.TJ, now.TI, now.TJ, now.H, now.sag, now.low, S.s0, S.s0 / chord][S.t];
+    const j = await hmRun("set_cable_tendon_shape", {kind: "cable", objects: [name], cable_type: String(S.t + 1), value: +v.toPrecision(10), segments: S.n, added_weight: S.aw, projected_load: S.pl}, true); if (!j.ok) return formError(d, j.error);
+    if (S.sec && S.sec !== secRow.CableSect) { const x = await hmRun("assign_sap_object_data", {kind: "cable", objects: [name], tables: {"Cable Section Assignments": [{...secRow, CableSect: S.sec}]}}, true); if (!x.ok) return formError(d, x.error); }
+    d.close(); hmSay("Done: " + ((hm.state && hm.state.undo) || "cable geometry") + ". Edit > Undo steps back.");
+  };
+  show(); return d;
+}
+
+// Tendon Data For Line Object: the tendon's points and segment types, its section, loads, axes angle, discretization and group.
+const sapTendonSegs = ["Linear", "Parabola Intermediate Point", "Parabola End Point", "Circle Intermediate Point", "Circle End Point"];
+// The points of a tendon's profile, each segment cut no longer than max: straight, or the parabola or arc through its three points.
+function sapTendonLine(rows, max) {
+  const V = sapV, out = [rows[0].p], cut = (a, b, f) => { const n = Math.max(1, Math.ceil(V.len(V.sub(b, a)) / max - 1e-9)); for (let i = 1; i <= n; i++) out.push(f(i / n)); };
+  for (let i = 1; i < rows.length; i++) {
+    const a = rows[i - 1].p, m = rows[i].p, b = (rows[i + 1] || {}).p, w = rows[i].t;
+    if (/Intermediate/.test(w) && b) {
+      if (/^Circle/.test(w)) { const n = Math.max(4, Math.ceil((V.len(V.sub(m, a)) + V.len(V.sub(b, m))) / max)), arc = sapArc(a, m, b, n); if (arc) { out.push(...arc.slice(1)); i++; continue; } }
+      // The parabola over the chord: its middle point at its own place along the chord.
+      const e = V.sub(b, a), t = V.dot(V.sub(m, a), e) / (V.dot(e, e) || 1), up = V.add(V.sub(m, a), e, -t), c = t > 0 && t < 1 ? 1 / (t * (1 - t)) : 0;
+      cut(a, b, s => V.add(V.add(a, e, s), up, c * s * (1 - s))); i++; continue;
+    }
+    cut(a, m, s => V.add(a, V.sub(m, a), s));
+  }
+  return out;
+}
+function sapTendonAxis(angle, then) {
+  const d = dialog("Tendon Local Axis", `<fieldset><legend>Angle from Default Direction</legend><div style="display:grid;grid-template-columns:1fr 80px;gap:8px;align-items:center"><span>Angle in Degrees</span><input type="text" id="taA" value="${sapPt(angle)}"></div></fieldset>`,
+    [["OK", d => { const a = sapGeoNum(d, "#taA"); if (!isFinite(a)) { formError(d, "The angle is a number."); return false; } then(a); }], ["Cancel"]], {width: 260});
+  return d;
+}
+function sapTendonMove(systems, U, units, then) {
+  const k = U.k(units), d = dialog("Move Tendon", `${sapGeoCss}<div class="sapGeo"><fieldset style="min-height:80px"><legend>Coordinate System</legend><select id="tmS" style="width:100%">${opts(systems, "GLOBAL")}</select></fieldset>
+      <fieldset><legend>Tendon Move Options</legend><label style="display:block"><input type="radio" name="tmO" value="by" checked> Move by Specified Distance</label><label style="display:block"><input type="radio" name="tmO" value="to"> Move Start to Specified Coords</label></fieldset>
+      <fieldset><legend id="tmL"></legend><div class="r" style="grid-template-columns:1fr 90px">${["X", "Y", "Z"].map(a => `<span class="tmA" data-a="${a}"></span><input type="text" id="tm${a}" value="0.">`).join("")}</div></fieldset></div>`,
+    [["OK", d => { const v = ["X", "Y", "Z"].map(a => sapGeoNum(d, "#tm" + a) / k); if (!v.every(isFinite)) { formError(d, "The three values are numbers."); return false; }
+      if (q(d, "#tmS").value !== "GLOBAL") { formError(d, "The Engine moves a tendon in the GLOBAL system."); return false; } const e = then(q(d, "[name=tmO]:checked").value, v); if (e) { formError(d, e); return false; } }], ["Cancel"]], {width: 260});
+  const sync = () => { const by = q(d, "[name=tmO]:checked").value === "by"; q(d, "#tmL").textContent = by ? "Change Coordinates By:" : "Change Start Coordinates To:"; d.querySelectorAll(".tmA").forEach(x => { x.textContent = (by ? "Delta  " : "") + x.dataset.a; }); };
+  d.querySelectorAll("[name=tmO]").forEach(x => x.onchange = sync); sync(); return d;
+}
+// The two pictures of a quick start option, single and multiple span.
+const sapQuickTendons = [["Straight Tendon 1", "M2 10H52", "M2 10H98"], ["Straight Tendon With Bends 1", "M2 4L27 16 52 4", "M2 4L26 16 50 4 74 16 98 4"], ["Straight Tendon With Bends 2", "M2 4L18 16H36L52 4", "M2 4L16 16H34L50 4 66 16H84L98 4"],
+  ["Parabolic Tendon 1", "M2 4Q27 28 52 4", "M2 4Q22 26 38 11 50 -1 62 11 78 26 98 4"], ["Parabolic Tendon 2", "M2 16Q27 -8 52 16", "M2 16Q50 -8 98 16"], ["Parabolic Tendon 3", "M2 5Q34 5 52 15", "M2 5Q60 5 98 15"], ["Parabolic Tendon 4", "M2 15Q22 5 52 5", "M2 15Q40 5 98 5"], ["Circular Tendon 1", "M2 4Q27 28 52 4", "M2 4Q50 28 98 4"], ["Circular Tendon 2", "M2 16Q27 -8 52 16", "M2 16Q50 -8 98 16"]];
+function sapTendonQuick(angle, spans, setAngle, then) {
+  const svg = (w, p) => `<svg width="${w}" height="20" viewBox="0 0 ${w} 20" style="border:1px solid #777;background:#fff"><path d="${p}" fill="none" stroke="#333"/>${w > 60 ? '<path d="M50 1V19" stroke="#aaa"/>' : ""}</svg>`;
+  const d = dialog("Tendon Quick Start Templates", `${sapGeoCss}<div class="sapGeo"><div style="display:grid;grid-template-columns:1fr 100px;gap:8px"><fieldset><legend>Define Tendon In This Tendon Line Object Local Plane</legend><div style="display:flex;gap:8px;align-items:center">Plane <select id="tqP" style="width:60px">${opts(["1-2", "1-3"], "1-2")}</select> Angle <input type="text" id="tqA" disabled style="width:70px" value="${sapPt(angle)}"><button type="button" id="tqM">Modify Axes...</button></div></fieldset>
+        <fieldset><legend>Number of Spans</legend><select id="tqN" style="width:100%">${opts(Array.from({length: 10}, (_, i) => String(i + 1)), String(spans))}</select></fieldset></div>
+      <fieldset style="min-height:350px"><legend>Select A Quick Start Option</legend><div class="r" style="grid-template-columns:1fr 74px 106px;gap:7px 10px"><span></span><span style="text-align:center">Single Span</span><span style="text-align:center">Multiple Span</span>${sapQuickTendons.map(([n, a, b], i) => `<label><input type="radio" name="tqO" value="${i}"${i ? "" : " checked"}> ${n}</label>${svg(54, a)}${svg(100, b)}`).join("")}</div></fieldset></div>`,
+    [["OK", d => { const i = +q(d, "[name=tqO]:checked").value; if (i || q(d, "#tqN").value !== "1") { formError(d, `${sapQuickTendons[i][0]}${q(d, "#tqN").value !== "1" ? " over " + q(d, "#tqN").value + " spans" : ""}: no SAP2000 26.3 picture shows the points this option gives, so the Engine does not make them. Give the points in Tendon Layout Data.`); return false; } then(); }], ["Cancel"]], {width: 480});
+  q(d, "#tqM").onclick = () => sapTendonAxis(sapGeoNum(d, "#tqA") || 0, a => { setAngle(a); q(d, "#tqA").value = sapPt(a); }); return d;
+}
+function sapTendonCalculator(name, len, U, units, angle, setAngle, quick) {
+  let k = U.k(units), rows; const word = units.split(", ")[1], start = () => { rows = [[0, "Specified", 0, "Specified", 0], [len, "Specified", 0, "Specified", 0]]; };
+  start();
+  const d = dialog("Define Parabolic Tendon Layout For Line Object " + name, `${sapGeoCss}<div class="sapGeo"><div class="mb"></div><div style="display:grid;grid-template-columns:1fr 200px;gap:8px"><fieldset><legend>Define Tendon In This Tendon Line Object Local Plane</legend><div style="display:flex;gap:8px;align-items:center">Plane <select id="tcP" style="width:60px">${opts(["1-2", "1-3"], "1-2")}</select> Angle <input type="text" id="tcA" disabled style="width:80px" value="${sapPt(angle)}"><button type="button" id="tcM">Modify Axes...</button></div></fieldset>
+        <fieldset><legend>Number of Control Points</legend><div class="r" style="grid-template-columns:1fr 70px"><span>Number of Points</span><input type="text" id="tcN" value="2"></div></fieldset></div>
+      <fieldset><legend>Tendon Layout Data</legend><div class="tb" id="tcT" style="height:180px;overflow-y:auto"></div><div style="font-size:12px;margin:4px 0">Notes: &nbsp; 1. This form defines parabolic tendons in the tendon object local 1-2 or 1-3 plane.<br><span style="margin-left:43px">2. Use the Modify Axes button to rotate the tendon object local 2 and 3 axes about the 1 axis.</span></div>
+        <div style="display:grid;grid-template-columns:1fr 150px;gap:10px"><div id="tcV" style="height:150px;border:1px solid #777;background:#fff"></div><div><div class="r" style="grid-template-columns:60px 1fr"><span>Units</span><select id="tcU">${opts(sapUnitNames, units)}</select><span>Distance</span><input type="text" id="tcD"><span>Coord 1</span><input type="text" id="tc1" disabled><span>Coord 2</span><input type="text" id="tc2" disabled><span>Slope</span><input type="text" id="tc3" disabled></div>
+          ${["No Snap", "Snap to Local 1 Axis", "Snap to Tendon", "Snap to Points"].map((l, i) => `<label style="display:block"><input type="radio" name="tcS"${i === 3 ? " checked" : ""}> ${l}</label>`).join("")}</div></div></fieldset>
+      <div style="display:grid;grid-template-columns:180px 160px 1fr;gap:8px"><fieldset><legend>Template (Num Spans)</legend><button type="button" id="tcQ">Quick Start</button> <select id="tcQN" style="width:52px">${opts(Array.from({length: 10}, (_, i) => String(i + 1)), "1")}</select></fieldset><fieldset><legend>Calculated Results</legend><button type="button" id="tcC">Clear</button> <button type="button" id="tcR">Refresh</button></fieldset>
+        <fieldset><legend>Close Form</legend><div style="display:flex;gap:8px;align-items:center"><label style="flex:1;white-space:normal"><input type="checkbox" id="tcK" checked> Use Calculated Results for This Tendon</label><button type="button" id="tcG" class="primary">Done</button></div></fieldset></div></div>`, [], {width: 620});
+  sapGeoMenu(d, ["Edit"], "Tendon Layout");
+  const paint = () => {
+    const word = q(d, "#tcU").value.split(", ")[1]; k = U.k(q(d, "#tcU").value);
+    const sel2 = (i, c, v) => `<select data-i="${i}" data-c="${c}" style="width:100%">${opts(["Specified", "Calculated"], v)}</select>`;
+    q(d, "#tcT").innerHTML = `<table class="grid"><tr><th>Point</th><th>Coord 1</th><th>Coord 2 Type</th><th>Coord 2</th><th>Slope Type</th><th>Slope</th></tr><tr><td></td><td>${word}</td><td></td><td>${word}</td><td></td><td>${word} / ${word}</td></tr>${rows.map((r, i) => `<tr><td style="background:${i ? i === rows.length - 1 ? "#f0f" : "#fff" : "#0f0"}">${i + 1}</td>
+      <td><input type="text" data-i="${i}" data-c="0" value="${sapPt(+(r[0] * k).toFixed(4))}"></td><td>${sel2(i, 1, r[1])}</td><td><input type="text" data-i="${i}" data-c="2" value="${sapPt(+(r[2] * k).toFixed(4))}"></td><td>${sel2(i, 3, r[3])}</td><td><input type="text" data-i="${i}" data-c="4" value="${sapPt(r[4])}"></td></tr>`).join("")}</table>`;
+    q(d, "#tcV").innerHTML = `<svg viewBox="0 0 380 150" style="width:100%;height:100%"><path d="M20 75H360" stroke="#222" stroke-width="2"/><circle cx="20" cy="75" r="4" fill="#0f0" stroke="#222"/><circle cx="360" cy="75" r="4" fill="#f0f" stroke="#222"/><path d="M10 135V112M10 135H34M7 117L10 111 13 117M29 132L35 135 29 138" fill="none" stroke="#222"/><text x="8" y="107" font-size="10">2</text><text x="38" y="138" font-size="10">1</text></svg>`;
+  };
+  d.addEventListener("change", e => { const t = e.target; if (t.dataset.i !== undefined) { const c = +t.dataset.c, v = c % 2 ? t.value : +t.value / (c < 3 ? k : 1); if (c % 2 || isFinite(v)) rows[+t.dataset.i][c] = v; paint(); } else if (t.id === "tcU") paint();
+    else if (t.id === "tcN") { const n = Math.min(50, Math.max(2, Math.round(+t.value) || 2)); t.value = n; rows = Array.from({length: n}, (_, i) => [len * i / (n - 1), "Specified", 0, "Specified", 0]); paint(); } });
+  const flat = () => rows.every(r => !r[2] && !r[4] && r[1] === "Specified" && r[3] === "Specified"), why = "No SAP2000 26.3 picture shows the parabolas it calculates between control points off the straight line, so the Engine does not work them out. Give the parabolas in Tendon Layout Data.";
+  q(d, "#tcM").onclick = () => sapTendonAxis(sapGeoNum(d, "#tcA") || 0, a => { setAngle(a); q(d, "#tcA").value = sapPt(a); });
+  q(d, "#tcQ").onclick = () => quick(+q(d, "#tcQN").value, () => { start(); q(d, "#tcN").value = 2; paint(); }); q(d, "#tcC").onclick = () => { start(); q(d, "#tcN").value = 2; formError(d, ""); paint(); }; q(d, "#tcR").onclick = () => formError(d, flat() ? "" : why);
+  q(d, "#tcG").onclick = () => { if (q(d, "#tcK").checked && !flat()) return formError(d, why); d.close(); };
+  paint(); return d;
+}
+function sapTendonTable(name, line, systems, U, units) {
+  const d = dialog("Tabulated Tendon Profile For Line Object " + name, `${sapGeoCss}<div class="sapGeo"><div class="mb"></div><div style="display:grid;grid-template-columns:1fr 150px;gap:10px"><fieldset><legend>Tabular Data</legend><div class="tb" id="ttT" style="height:320px"></div></fieldset>
+      <div style="display:flex;flex-direction:column;gap:10px"><fieldset style="min-height:120px"><legend>Coordinate System</legend><select style="width:100%">${opts(systems.slice(0, 1), "GLOBAL")}</select></fieldset><fieldset><legend>Units</legend><select id="ttU" style="width:100%">${opts(sapUnitNames, units)}</select></fieldset><span style="flex:1"></span><button type="button" id="ttX">Send Table To Excel</button><button type="button" id="ttD" style="align-self:center">Done</button></div></div></div>`, [], {width: 620});
+  sapGeoMenu(d, ["Edit"], "Tendon Profile"); q(d, "#ttD").onclick = () => d.close();
+  const paint = () => { const un = q(d, "#ttU").value, k = U.k(un), w = un.split(", ")[1]; let s = 0; const n = v => sapPt(+(v * k).toFixed(4));
+    q(d, "#ttT").innerHTML = `<table class="grid"><tr><th>Point</th><th>X</th><th>Y</th><th>Z</th><th>Distance</th></tr><tr><td></td>${`<td>${w}</td>`.repeat(4)}</tr>${line.map((p, i) => { if (i) s += sapV.len(sapV.sub(p, line[i - 1])); return `<tr><td>${i + 1}</td>${p.map(v => `<td>${n(v)}</td>`).join("")}<td>${n(s)}</td></tr>`; }).join("")}</table>`; };
+  q(d, "#ttU").onchange = paint; paint();
+  q(d, "#ttX").onclick = () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["\ufeff" + [...q(d, "#ttT table").rows].map(r => [...r.cells].map(c => c.textContent).join(",")).join("\r\n")], {type: "text/csv"})); a.download = "Tendon Profile.csv"; a.click(); };
+  return d;
+}
+// Tendon Load: the load pattern's jacking force or stress and losses, kept with the tendon until its form's OK.
+const sapPtBig = v => { const t = String(+(+v).toPrecision(8)); return /\./.test(t) ? t : t + "."; };
+function sapTendonLoad(defs, U, units, was, then) {
+  // SAP2000's own defaults are in its U.S. sizes: 220.6 ksi, 0.001/ft, 0.25 in, 5, 7 and 5 ksi (pictured in KN, m: 1520914.6, 3.281E-03, 6.350E-03, 34473.79, 48263.31).
+  const k = U.k(units), fk = U.fk(units), st = fk / (k * k), si = (v, m) => v * m, L0 = lenK[U.u.l] || 1, F0 = (forceK[U.u.f.toLowerCase()] || 1) / (L0 * L0), r = was || {LoadPat: "", JackFrom: "I-End", LoadType: "Stress", Stress: 1520914.6 * F0, Force: 0, Curvature: 0.15, Wobble: 0.003281 / L0, LossAnchor: 0.00635 * L0, LossEShort: 0, LossCreep: 34473.79 * F0, LossShrink: 48263.31 * F0, LossSRelax: 34473.79 * F0};
+  const [f, l] = units.split(", "), s = `${f}/${l}2`, tlN = v => Math.abs(v) >= 1e4 ? sapPtBig(v) : sapPt(+(+v || 0).toPrecision(8)), box = (id, v) => `<input type="text" id="${id}" value="${tlN(v)}">`, pats = (defs.load_patterns || []).map(p => p.name || p);
+  const d = dialog("Tendon Load", `${sapGeoCss}<div class="sapGeo"><div style="display:grid;grid-template-columns:1fr 130px;gap:8px"><fieldset><legend>Load Pattern Name</legend><div style="display:flex;gap:6px"><button type="button" id="tlP" style="width:24px;padding:0">+</button><select id="tlN" style="flex:1">${opts(pats, r.LoadPat || pats[0])}</select></div></fieldset><fieldset><legend>Units</legend><select disabled style="width:100%"><option>${esc(units)}</option></select></fieldset></div>
+      <div style="display:grid;grid-template-columns:1fr 90px 120px;gap:8px"><fieldset><legend>Jack From This Location</legend>${[["I-End", "I-End (Start) of Tendon"], ["J-End", "J-End (End) of Tendon"], ["Both Ends", "Both Ends Simultaneously"]].map(([v, t]) => `<label style="display:block"><input type="radio" name="tlJ" value="${v}"${r.JackFrom === v ? " checked" : ""}> ${t}</label>`).join("")}</fieldset>
+        <fieldset><legend>Load Type</legend>${["Force", "Stress"].map(v => `<label style="display:block"><input type="radio" name="tlT" value="${v}"${r.LoadType === v ? " checked" : ""}> ${v}</label>`).join("")}</fieldset><fieldset><legend>Tendon Load</legend><div id="tlVL" style="text-align:center"></div><input type="text" id="tlV"></fieldset></div>
+      <fieldset><legend>Friction and Anchorage Losses</legend><div class="r" style="grid-template-columns:1fr 100px"><span>Curvature Coefficient  (Unitless)</span>${box("tlC", r.Curvature)}<span>Wobble Coefficient  (1/${l})</span>${box("tlW", r.Wobble / k)}<span>Anchorage Set Slip  (${l})</span>${box("tlA", r.LossAnchor * k)}</div></fieldset>
+      <fieldset><legend>Other Loss Parameters</legend><div class="r" style="grid-template-columns:1fr 100px"><span>Elastic Shortening Stress  (${s})</span>${box("tlE", r.LossEShort * st)}<span>Creep Stress  (${s})</span>${box("tlCr", r.LossCreep * st)}<span>Shrinkage Stress  (${s})</span>${box("tlS", r.LossShrink * st)}<span>Steel Relaxation Stress  (${s})</span>${box("tlR", r.LossSRelax * st)}</div>
+        <p style="color:#8ab0d8;font-size:12px;margin:6px 0 0">When tendons are modeled as elements, the Other Loss Parameters (elastic, creep, shrinkage, and relaxation losses) apply in addition to the losses computed by analysis.</p></fieldset>
+      <div style="display:grid;grid-template-columns:180px 1fr;gap:8px"><fieldset><legend>Options</legend><label style="display:block"><input type="radio" name="tlO" value="replace" checked> Replace Existing Loads</label><label style="display:block"><input type="radio" name="tlO" value="delete"> Delete Existing Loads</label></fieldset>
+        <div style="display:flex;flex-direction:column;gap:8px;align-items:center;justify-content:end"><button type="button" id="tlL">Show Prestress Losses</button><div style="display:flex;gap:16px"><button type="button" id="tlK" class="primary">OK</button><button type="button" id="tlX">Cancel</button></div></div></div></div>`, [], {width: 450});
+  const val = {Force: r.Force * fk, Stress: r.Stress * st}, type = () => q(d, "[name=tlT]:checked").value, sync = () => { q(d, "#tlVL").textContent = `${type()}  (${type() === "Force" ? f : s})`; q(d, "#tlV").value = tlN(val[type()]); };
+  d.querySelectorAll("[name=tlT]").forEach(x => x.onchange = sync); q(d, "#tlV").onchange = () => { val[type()] = sapGeoNum(d, "#tlV"); }; sync();
+  q(d, "#tlP").onclick = () => hmAct("loadPatterns"); q(d, "#tlX").onclick = () => d.close(); q(d, "#tlL").onclick = () => formError(d, "SAP2000 shows the prestress losses of a tendon in its own window: the Engine does not work them out.");
+  q(d, "#tlK").onclick = () => {
+    const g = {Curvature: sapGeoNum(d, "#tlC"), Wobble: sapGeoNum(d, "#tlW") * k, LossAnchor: sapGeoNum(d, "#tlA") / k, LossEShort: sapGeoNum(d, "#tlE") / st, LossCreep: sapGeoNum(d, "#tlCr") / st, LossShrink: sapGeoNum(d, "#tlS") / st, LossSRelax: sapGeoNum(d, "#tlR") / st}, v = sapGeoNum(d, "#tlV");
+    if (!isFinite(v) || !Object.values(g).every(isFinite)) return formError(d, "Every box needs a number.");
+    then({LoadPat: q(d, "#tlN").value, JackFrom: q(d, "[name=tlJ]:checked").value, LoadType: type(), Force: 0, Stress: 0, [type()]: type() === "Force" ? v / fk : v / st, ...g, gone: q(d, "[name=tlO]:checked").value === "delete"}); d.close();
+  };
+  return d;
+}
+async function sapTendonForm() {
+  const name = sapXSelected("tendon")[0]; if (!name) return hmSay("Select a tendon object first.", true);
+  const T1 = "Tendon Layout Data 01 - General", T2 = "Tendon Layout Data 02 - Segments", TL = "Tendon Loads - Tension Force Or Stress", TA = "Tendon Local Axes Assignments 1 - Typical";
+  const o = [...sel].map(objOf).find(x => x && x.other === "tendon" && x.name === name), defs = await hmDefs(), U = sapGeoUnits(), systems = await sapGeoSystems(), {obj} = await sapXNow([name], "tendon"), secs = await sapXDefRows("Tendon Section Definitions", "TendonSect"), gen = sapXRow(obj, T1), seg = sapXRows(obj, T2);
+  const I = o.a.slice(0, 3), J = o.b.slice(0, 3), groups = [...new Set(["ALL", ...(((await hmRun("structure_definitions", {}, true)).result || {}).groups || []).map(x => x.name), gen.LoadGroup])].filter(Boolean), sec0 = sapXRow(obj, "Tendon Section Assignments").TendonSect || "", a0 = +(sapXRow(obj, TA).Angle || 0);
+  const rows0 = seg.length > 1 ? seg.map(r => ({t: r.SegType, p: [+r.XGlobal, +r.YGlobal, +r.ZGlobal]})) : [{t: "Start of Tendon", p: I}, {t: "Linear", p: J}];
+  let rows = rows0.map(r => ({...r, p: [...r.p]})), at = 0, units = U.at, angle = a0, max = +(gen.MaxDiscLen || 1.524 * (lenK[U.u.l] || 1)), loads = sapXRows(obj, TL).map(r => ({...r})), changed = new Set();
+  const line = () => sapTendonLine(rows, max), k = () => U.k(units), n4 = v => sapPt(+(+v).toFixed(4));
+  const d = dialog("Tendon Data For Line Object " + name, `${sapGeoCss}<style>.tdO{padding:3px 4px!important}#tdL tr.on td{background:#000;color:#fff}</style><div class="sapGeo" style="display:grid;grid-template-columns:680px 180px;gap:10px"><div style="display:flex;flex-direction:column;gap:8px">
+      <fieldset><legend>Tendon Layout Data</legend><div style="display:grid;grid-template-columns:1fr 92px;gap:14px"><div><div style="display:grid;grid-template-columns:46px 1fr 88px 88px 96px;text-align:center;font-size:12px"><span>Point<br>ID</span><span>Segment Type<br>From Point (n - 1) to Point(n)</span>${["X", "Y", "Z"].map(a => `<span>${a} Coord<br><span class="tdU"></span></span>`).join("")}
+          <input type="text" id="tdI" disabled><select id="tdT"></select>${["tdX", "tdY", "tdZ"].map(i => `<input type="text" id="${i}" style="text-align:right">`).join("")}</div><div class="tb" id="tdL" style="height:130px"></div>
+        <div style="color:#888;font-size:12px;margin-top:6px">Notes: &nbsp; 1. Parabolic and circular 'intermediate point' segments use points (n-1), (n) and (n+1).<br><span style="margin-left:43px">2. Parabolic and circular 'end point' segments use points (n-2), (n-1) and (n).</span></div></div>
+        <div style="display:flex;flex-direction:column;gap:8px"><button type="button" id="tdQ" class="tdO">Quick Start...</button><button type="button" id="tdP" class="tdO">Parabolic Calculator...</button><button type="button" id="tdA" class="tdO">Insert Above</button><button type="button" id="tdB" class="tdO">Insert Below</button><button type="button" id="tdM" class="tdO">Modify</button><button type="button" id="tdD" class="tdO">Delete</button><span style="flex:1"></span><button type="button" id="tdDA" class="tdO">Delete All</button></div></div></fieldset>
+      <fieldset><legend>Tendon Layout Display</legend><div style="display:grid;grid-template-columns:1fr 205px;gap:12px"><div><div id="tdV" style="height:170px;border:1px solid #777;background:#fff"></div><div style="display:flex;gap:8px;align-items:center;margin:8px 0"><span style="flex:1;color:#888;font-size:12px">Double Click Picture For Expanded Display</span><button type="button" id="tdR">Refresh Plot</button><button type="button" id="tdS">Show Table...</button></div>
+          <fieldset><legend>Mouse Pointer Location</legend><div style="display:grid;grid-template-columns:repeat(4,1fr);gap:2px 4px;text-align:center"><span>Distance</span><span>X</span><span>Y</span><span>Z</span><input type="text" id="tdm">${["tdmX", "tdmY", "tdmZ"].map(i => `<input type="text" id="${i}" disabled>`).join("")}</div></fieldset></div>
+        <div style="display:flex;flex-direction:column;gap:8px"><fieldset><legend>Tendon Layout Display Options</legend>${["X-Y", "X-Z", "Y-Z"].map((v, i) => `<label style="display:block"><input type="radio" name="tdAx" value="${v}"${i ? "" : " checked"}> Show&nbsp; ${v} Axes</label>`).join("")}</fieldset><fieldset><legend>Snap Option</legend><label style="display:block"><input type="radio" name="tdSn" value=""> No Snap</label><label style="display:block"><input type="radio" name="tdSn" value="1" checked> Snap To Tendon</label></fieldset>
+          <fieldset><legend>Units</legend>${U.html("tdUn")}</fieldset><fieldset><legend>Move</legend><button type="button" id="tdMv" style="display:block;margin:auto">Move Tendon...</button></fieldset></div></div></fieldset></div>
+    <div style="display:flex;flex-direction:column;gap:8px"><fieldset><legend>Tendon End Point Objects</legend><div class="r" style="grid-template-columns:50px 1fr"><span style="background:#0ff">I-End</span><input type="text" disabled value="${esc(String(pointAt.get(key(...I)) ?? ""))}"><span style="background:#880">J-End</span><input type="text" disabled value="${esc(String(pointAt.get(key(...J)) ?? ""))}"></div></fieldset>
+      <fieldset><legend>Tendon Section</legend><div class="r" style="grid-template-columns:1fr 54px"><select id="tdSe" style="grid-row:span 2">${opts(secs, sec0)}</select><button type="button" id="tdSA" class="tdO">Add...</button><button type="button" id="tdSS" class="tdO">Show.</button></div></fieldset>
+      <fieldset><legend>Tendon Loads</legend><div class="r" style="grid-template-columns:1fr 54px"><div style="grid-row:span 2" id="tdLo"></div><button type="button" id="tdLA" class="tdO">Add...</button><button type="button" id="tdLS" class="tdO">Show.</button></div></fieldset>
+      <fieldset><legend>Tendon Local Axes Angle</legend><div class="r" style="grid-template-columns:1fr 72px"><input type="text" id="tdAn" disabled><button type="button" id="tdAM" class="tdO">Modify...</button></div></fieldset>
+      <fieldset><legend>Max. Tendon Discretization</legend><div class="r" style="grid-template-columns:50px 1fr"><span>Length</span><input type="text" id="tdMx"></div></fieldset><fieldset><legend>Group Loaded By Tendon</legend><select id="tdG" style="width:100%">${opts(groups, gen.LoadGroup || "ALL")}</select></fieldset>
+      <fieldset style="flex:1"><legend>Coordinate System</legend><select id="tdC" style="width:100%">${opts(systems, "GLOBAL")}</select></fieldset><div style="display:flex;gap:16px;justify-content:center"><button type="button" id="tdOk" class="primary">OK</button><button type="button" id="tdNo">Cancel</button></div></div></div>`, [], {width: 900});
+  const row = () => { const r = rows[at]; q(d, "#tdI").value = at + 1; q(d, "#tdT").innerHTML = at ? opts(sapTendonSegs, r.t) : ""; q(d, "#tdT").disabled = !at; ["tdX", "tdY", "tdZ"].forEach((id, i) => { q(d, "#" + id).value = n4(r.p[i] * k()); }); };
+  const plot = () => {
+    const ax = q(d, "[name=tdAx]:checked").value.split("-").map(a => "XYZ".indexOf(a)), pts = line(), W = 440, H = 170, xs = pts.map(p => p[ax[0]]), ys = pts.map(p => p[ax[1]]), x0 = Math.min(...xs), y0 = Math.min(...ys), sx = Math.max(...xs) - x0, sy = Math.max(...ys) - y0, s = Math.min(396 / (sx || 1e-9), 110 / (sy || 1e-9), 1e6);
+    const X = p => [W / 2 + (p[ax[0]] - x0 - sx / 2) * s, 88 - (p[ax[1]] - y0 - sy / 2) * s], c = (p, f) => { const [x, y] = X(p); return `<circle cx="${x}" cy="${y}" r="4.5" fill="${f}" stroke="#222"/>`; };
+    q(d, "#tdV").innerHTML = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:100%"><polyline points="${pts.map(p => X(p).join(",")).join(" ")}" fill="none" stroke="#222" stroke-width="2"/>${rows.slice(1, -1).map(r => c(r.p, "#fff")).join("")}${c(rows[0].p, "#0f0")}${c(rows[rows.length - 1].p, "#f0f")}
+      <path d="M12 157V132M12 157H40M9 138L12 131 15 138M34 154L41 157 34 160" fill="none" stroke="#222"/><text x="9" y="127" font-size="11">${"XYZ"[ax[1]]}</text><text x="45" y="153" font-size="11">${"XYZ"[ax[0]]}</text></svg>`;
+    q(d, "#tdV").firstElementChild.onmousemove = e => {
+      const b = e.currentTarget.getBoundingClientRect(), m = [(e.clientX - b.left) * W / b.width, (e.clientY - b.top) * H / b.height]; let g = 0, best = null, dist = 0;
+      pts.forEach((p, i) => { if (i) g += sapV.len(sapV.sub(p, pts[i - 1])); const x = X(p), l = Math.hypot(x[0] - m[0], x[1] - m[1]); if (!best || l < best.l) best = {l, p, g}; });
+      const snap = q(d, "[name=tdSn]:checked").value, free = [0, 0, 0]; free[ax[0]] = (m[0] - W / 2) / s + x0 + sx / 2; free[ax[1]] = (88 - m[1]) / s + y0 + sy / 2;
+      q(d, "#tdm").value = snap ? n4(best.g * k()) : ""; ["X", "Y", "Z"].forEach((a, i) => { q(d, "#tdm" + a).value = snap ? n4(best.p[i] * k()) : ax.includes(i) ? n4(free[i] * k()) : ""; });
+    };
+  };
+  const show = () => {
+    d.querySelectorAll(".tdU").forEach(x => { x.textContent = units.split(", ")[1]; });
+    q(d, "#tdL").innerHTML = `<table class="grid">${rows.map((r, i) => `<tr data-i="${i}" class="${i === at ? "on" : ""}"><td style="width:46px;background:${i ? i === rows.length - 1 ? "#f0f" : "#fff" : "#0f0"};color:#000">${i + 1}</td><td style="text-align:left">${r.t}</td>${r.p.map(v => `<td style="width:86px">${n4(v * k())}</td>`).join("")}</tr>`).join("")}</table>`;
+    q(d, "#tdA").disabled = !at; q(d, "#tdB").disabled = false; q(d, "#tdD").disabled = !at || rows.length < 3; q(d, "#tdDA").disabled = rows.length < 3; q(d, "#tdAn").value = sapPt(angle); q(d, "#tdMx").value = sapPt(+(max * k()).toFixed(4));
+    q(d, "#tdLo").innerHTML = loads.length ? `<select id="tdLP" style="width:100%">${opts(loads.map(l => l.LoadPat), loads[0].LoadPat)}</select>` : `<input type="text" disabled value="None">`; q(d, "#tdLS").disabled = !loads.length; row(); plot();
+  };
+  const typed = () => { const p = ["tdX", "tdY", "tdZ"].map(i => sapGeoNum(d, "#" + i) / k()); if (!p.every(isFinite)) { formError(d, "The point's coordinates are numbers."); return null; } formError(d, ""); return {t: at ? q(d, "#tdT").value : "Start of Tendon", p}; };
+  q(d, "#tdL").onclick = e => { const r = e.target.closest("tr"); if (r) { at = +r.dataset.i; show(); } };
+  q(d, "#tdM").onclick = () => { const r = typed(); if (r) { rows[at] = r; show(); } };
+  q(d, "#tdA").onclick = () => { const r = typed(); if (r) { rows.splice(at, 0, r); show(); } };
+  q(d, "#tdB").onclick = () => { const r = typed(); if (r) { if (!at) r.t = "Linear"; rows.splice(at + 1, 0, r); at++; show(); } };
+  q(d, "#tdD").onclick = () => { rows.splice(at, 1); at = Math.min(at, rows.length - 1); show(); };
+  q(d, "#tdDA").onclick = () => { rows = [{t: "Start of Tendon", p: I}, {t: "Linear", p: J}]; at = 0; show(); };
+  const setAngle = a => { angle = a; show(); }, quick = (n, then) => sapTendonQuick(angle, n, setAngle, () => { q(d, "#tdDA").onclick(); if (then) then(); });
+  q(d, "#tdQ").onclick = () => quick(1); q(d, "#tdP").onclick = () => sapTendonCalculator(name, sapV.len(sapV.sub(J, I)), U, units, angle, setAngle, quick);
+  q(d, "#tdAM").onclick = () => sapTendonAxis(angle, setAngle); q(d, "#tdS").onclick = () => sapTendonTable(name, line(), systems, U, units); q(d, "#tdR").onclick = plot;
+  q(d, "#tdV").ondblclick = () => dialog("Tendon Layout Display", `<div style="background:#fff;height:420px">${q(d, "#tdV").innerHTML}</div>`, [["OK"]], {width: 1000});
+  q(d, "#tdMv").onclick = () => sapTendonMove(systems, U, units, (how, v) => { const by = how === "by" ? v : sapV.sub(v, rows[0].p); rows = rows.map(r => ({...r, p: sapV.add(r.p, by)})); show(); });
+  d.querySelectorAll("[name=tdAx]").forEach(x => x.onchange = plot); q(d, "#tdUn").onchange = e => { units = e.target.value; show(); };
+  q(d, "#tdMx").onchange = () => { const v = sapGeoNum(d, "#tdMx") / k(); if (v > 0) { max = v; formError(d, ""); plot(); } else formError(d, "The discretization length is a number above 0."); };
+  q(d, "#tdSA").onclick = q(d, "#tdSS").onclick = () => hmSapRodSections("tendon");
+  const load = was => sapTendonLoad(defs, U, units, was, r => { changed.add(r.LoadPat); loads = loads.filter(l => l.LoadPat !== r.LoadPat); if (!r.gone) loads.push(r); show(); });
+  q(d, "#tdLA").onclick = () => load(null); q(d, "#tdLS").onclick = () => load(loads.find(l => l.LoadPat === q(d, "#tdLP").value));
+  q(d, "#tdNo").onclick = () => d.close();
+  q(d, "#tdOk").onclick = async () => {
+    const same = (a, b) => sapV.len(sapV.sub(a, b)) < 1e-6 * (1 + sapV.len(a)), err = r => { if (!r.ok) formError(d, r.error); return !r.ok; };
+    if (!same(rows[0].p, rows0[0].p) || !same(rows[rows.length - 1].p, rows0[rows0.length - 1].p)) return formError(d, "The tendon's first point stays at its I-End joint and its last at its J-End joint. To move the whole tendon use Edit > Move.");
+    const geo = rows.map(r => r.t + r.p), group = q(d, "#tdG").value;
+    if (JSON.stringify(geo) !== JSON.stringify(rows0.map(r => r.t + r.p)) || group !== (gen.LoadGroup || "ALL") || max !== +(gen.MaxDiscLen || 0)) if (err(await hmRun("set_cable_tendon_shape", {kind: "tendon", objects: [name], points: rows.map(r => r.p), seg_types: rows.map(r => r.t), max_disc_length: max, load_group: group}, true))) return;
+    const s = q(d, "#tdSe").value, tables = {}; if (s && s !== sec0) tables["Tendon Section Assignments"] = [{TendonSect: s}]; if (angle !== a0) tables[TA] = angle ? [{Angle: String(angle), AdvanceAxes: "No"}] : [];
+    if (Object.keys(tables).length && err(await hmRun("assign_sap_object_data", {kind: "tendon", objects: [name], tables}, true))) return;
+    for (const p of changed) { const l = loads.find(x => x.LoadPat === p), row = l ? [Object.fromEntries([["LoadType", l.LoadType], [l.LoadType, String(+(+l[l.LoadType]).toPrecision(10))], ["JackFrom", l.JackFrom], ...["Curvature", "Wobble", "LossAnchor", "LossEShort", "LossCreep", "LossShrink", "LossSRelax"].map(f => [f, String(+(+l[f] || 0).toPrecision(10))])])] : [];
+      if (await sapLdSet(d, TL, [name], p, l ? "replace" : "delete", row) === false) return; }
+    d.close(); hmSay("Done: " + ((hm.state && hm.state.undo) || "tendon data") + ". Edit > Undo steps back.");
+  };
+  show(); return d;
 }
 // Edit > Add to Model From Template: the sections of this model and the next free coordinate system name for its forms.
 async function sapAddTemplate() {
@@ -34801,6 +35186,9 @@ async function sapEditAct(a) {
     case "divSolids": return sapDivideSolids();
     case "mergeDup": return sapMergeDuplicates();
     case "labels": return sapChangeLabels();
+    case "curved": return sapCurvedForm();
+    case "cable": return sapCableForm();
+    case "tendon": return sapTendonForm();
     case "connect": case "disconnect": case "edgePoint": return sapEdPlain(a);
   }
   return hmSay(`Edit > ${sapEditNotYet[a] || a}: SAP2000's form for it is not pictured yet, so the Engine has none and nothing was changed.`, true);
