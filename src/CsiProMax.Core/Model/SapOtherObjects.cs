@@ -137,7 +137,7 @@ public static class SapOtherObjects
     /// added weight and projected load. SAP2000 works the other values out itself when it opens the file; the Engine
     /// writes the one given and leaves the rest as the row had them.
     /// </summary>
-    public static void SetCableShape(StructuralModel m, string name, string cableType, double value, int? segments = null, double? addedWeight = null, double? projectedLoad = null)
+    public static void SetCableShape(StructuralModel m, string name, string cableType, double value, int? segments = null, double? addedWeight = null, double? projectedLoad = null, bool? deformedGeometry = null, bool? straightFrames = null)
     {
         if (!List(m).Any(o => o.Kind == "cable" && o.Name == name)) throw new ArgumentException($"There is no cable '{name}'.");
         var t = Array.FindIndex(CableTypes, c => c.Equals(cableType, StringComparison.OrdinalIgnoreCase));
@@ -152,6 +152,8 @@ public static class SapOtherObjects
         if (segments is { } s) row["NumSegs"] = s < 1 ? throw new ArgumentException("A cable has 1 segment or more.") : s.ToString(CultureInfo.InvariantCulture);
         if (addedWeight is { } w) row["AddedWt"] = Num(w);
         if (projectedLoad is { } pl) row["ProjLoad"] = Num(pl);
+        if (deformedGeometry is { } dg) row["UseDefGeom"] = dg ? "Yes" : "No";
+        if (straightFrames is { } sf) row["UseFrames"] = sf ? "Yes" : "No";
         Set(m, "cable", [name], new Dictionary<string, List<Dictionary<string, string>>> { ["Cable Shape Data"] = [row] });
     }
 

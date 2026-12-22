@@ -16,6 +16,9 @@ public static class SapCurve
     /// <summary>SAP2000 26.3's words for its curve types.</summary>
     public const string CircularArc3rdPoint = "Circular Arc - 3rd Point Coords", PlanarRadius = "Circular Arc - Planar Point & Radius", Parabola = "Parabolic Arc - 3rd Point Coords";
 
+    /// <summary>The form's Line Object Type of a frame with no curve: what set_curve takes to make a curved frame straight again.</summary>
+    public const string Straight = "Straight Frame";
+
     /// <summary>The number of segments SAP2000's form gives a new curve (V01: Number of Linear Segments 10).</summary>
     public const int DefaultSegments = 10;
 
@@ -46,6 +49,8 @@ public static class SapCurve
             // from I to J), its points equally spaced in that parameter.
             var n = Cross(a, b);
             var at = Dot(a, a) / Dot(a, b);
+            // A point as far off as F1a's CV-PAR (2026-12-22: 13.4 m off a 10 m chord, level with its middle) is the parabola's own middle.
+            if (!(at > 0 && at < 1) && Math.Abs(Dot(a, b) / bb - 0.5) < 1e-9) at = 0.5;
             if (!(Dot(n, n) > 1e-18 * Dot(a, a) * bb) || !(at > 0 && at < 1)) throw new ArgumentException("The third point does not give a parabola between the frame's ends: it is on the frame's own line, or too far from its middle for the frame's length.");
             var c2 = Scale(Sub(a, Scale(b, at)), 1 / (at * at - at));
             var c1 = Sub(b, c2);

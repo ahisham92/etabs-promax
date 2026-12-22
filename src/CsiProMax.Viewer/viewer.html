@@ -24899,11 +24899,12 @@ async function hmSapGridSystems() {
         const n = q(d, "#cN").value.trim(); if (!n) { formError(d, "Give the system a name."); return false; }
         if ((!src || copy) && names.some(x => x.toUpperCase() === n.toUpperCase())) { formError(d, "There is a system " + n + " already."); return false; }
         const three = q(d, "[name=cO]:checked").value === "3D", f = id => String(fnum(d, id) || 0);
-        const r = {Name: n, Type: "Cartesian", X: f("#cX"), Y: f("#cY"), Z: three ? f("#cZ") : "0", AboutZ: f("#cRz"), AboutY: three ? f("#cRy") : "0", AboutX: three ? f("#cRx") : "0"};
+        const r = {Name: n, Type: src && src.Type || "Cartesian", X: f("#cX"), Y: f("#cY"), Z: three ? f("#cZ") : "0", AboutZ: f("#cRz"), AboutY: three ? f("#cRy") : "0", AboutX: three ? f("#cRx") : "0"};
         const j = await hmRun("define_table_rows", {table: "Coordinate Systems", name: n, rows: [r]}, true); if (!j.ok) { formError(d, j.error); return false; }
-        if (copy && src) { const lines = gl.filter(x => x.CoordSys === src.Name).map(x => ({...x, CoordSys: n})); if (lines.length) { await hmRun("define_table_rows", {table: "Grid Lines", name: n, rows: lines}, true); gl.push(...lines); } }
+        if (copy && src) { const lines = gl.filter(x => x.CoordSys === src.Name).map(x => ({...x, CoordSys: n})); if (lines.length) { await hmRun("define_table_rows", {table: "Grid Lines", name: n, rows: lines}, true); gl.push(...lines); }
+          const plan = gen.filter(x => x.CoordSys === src.Name).map(x => ({...x, CoordSys: n})); if (plan.length) { await hmRun("define_table_rows", {table: "General Grids", name: n, rows: plan}, true); gen.push(...plan); } }
         d.close();
-        if (!src || copy) { cs.push(r); names.push(n); return gridData(n, true); }
+        if (!src || copy) { cs.push(r); names.push(n); return isGeneral(n) ? generalGrid(n) : gridData(n, true); }
         again();
       }, true], ["Cancel"]], {width: 300});
     const sync = () => { const three = q(d, "[name=cO]:checked").value === "3D"; ["#cZ", "#cRy", "#cRx"].forEach(x => { q(d, x).disabled = !three; q(d, x).style.visibility = three ? "" : "hidden"; }); };
@@ -25035,15 +25036,16 @@ async function hmSapGridSystems() {
   };
   const find = n => cs.find(r => r.Name === n);
   // Convert to General Grid (pictured Coordinate Grid Systems 1; its forms C6, 2026-12-22): ticked, Modify/Show System...
-  // opens the general grid's own Grid System Data. A general grid is not saved by the Engine yet, so its OK says so.
-  const general = () => q(d, "#cgGen").checked;
+  // opens the general grid's own Grid System Data, kept as SAP2000's General Grids rows (F5, 2026-12-22).
+  const general = () => q(d, "#cgGen").checked, isGeneral = n => /^general/i.test((find(n) || {}).Type || ""), gen = (dd.tables["General Grids"] || {}).rows || [];
   const generalGrid = n => {
     const lines = dir => n === "GLOBAL" ? (defs.grids || []).filter(g => g.direction === dir).map(g => [g.label, g.coordinate]) : gl.filter(r => r.CoordSys === n && r.AxisDir === dir).map(r => [r.GridID, +r.XRYZCoord]);
     const X = lines("X"), Y = lines("Y"), Z = lines("Z"), of = (L, i) => L.length ? L[i ? L.length - 1 : 0][1] : 0, u = hmU(), size = +(2.4384 * (uLen[u.l] || 1)).toPrecision(5);
     if (n === "GLOBAL") { let z = (defs.base || {}).elevation || 0; Z.push(["Z1", z]); (defs.stories || []).forEach((s, i) => { z += +s.height; Z.push(["Z" + (i + 2), +z.toFixed(6)]); }); }
-    const mk = (id, a) => ({id, a, second: false, hide: false, flip: false, size, color: "Gray8Dark"});
+    const mk = (id, a) => ({id, a, second: false, hide: false, flip: false, size, color: "Gray8Dark", own: false}), no = v => /^no/i.test(v || ""), yes = v => /^yes/i.test(v || "");
     // SAP2000 lists the lines by name, 1, 2 then A, B; each runs from the first to the last line across it.
     const G = [...Y.map(([id, y]) => mk(id, [of(X, 0), y, of(X, 1), y])), ...X.map(([id, x]) => mk(id, [x, of(Y, 0), x, of(Y, 1)]))]; let at = 0;
+    if (isGeneral(n)) G.splice(0, G.length, ...gen.filter(r => r.CoordSys === n).map(r => ({id: r.GridID, a: [+r.X1, +r.Y1, +r.X2, +r.Y2], second: no(r.PrimaryGrid), hide: no(r.Visible), flip: yes(r.SwitchBub), size: +r.BubbleSize || size, color: r.LineColor || "Gray8Dark", own: yes(r.ColorByUser)})));
     const d = dialog("Grid System Data", `<div style="display:flex;justify-content:space-around;align-items:center;border:1px solid var(--line,#ccc);padding:10px"><b>System Name</b><input id="ggN" value="${esc(n)}"></div>
       <div style="display:grid;grid-template-columns:1fr 164px;gap:12px;margin-top:8px"><fieldset style="margin:0"><legend>Grid lines in Plan</legend><div style="display:grid;grid-template-columns:110px 1fr;gap:10px"><select id="ggL" size="8" style="height:130px"></select><fieldset style="margin:0;align-self:start"><legend>Click to:</legend><div style="display:flex;flex-direction:column;gap:6px"><button type="button" id="ggA">Add New Grid Line...</button><button type="button" id="ggM">Modify/Show Grid Line...</button><button type="button" id="ggD">Delete Grid Line</button></div></fieldset></div></fieldset>
         <div style="display:flex;flex-direction:column;gap:12px"><fieldset style="margin:0"><legend>Z Grid Lines</legend><button type="button" id="ggZ" style="width:100%">Define Z Grid Lines...</button></fieldset><button type="button" id="ggC">Coordinate System...</button><button type="button" id="ggO" class="primary" style="align-self:center;width:60px">OK</button><button type="button" id="ggX" style="align-self:center;width:60px">Cancel</button></div></div>`, [], {width: 540});
@@ -25058,9 +25060,9 @@ async function hmSapGridSystems() {
           const id = q(c, "#glI").value.trim(), a = [0, 1, 2, 3].map(k => parseFloat(q(c, `[data-c="${k}"]`).value)), sz = parseFloat(q(c, "#glS").value); if (!id) return formError(c, "Give the grid line an ID."), false;
           if (!a.every(isFinite) || !(sz > 0)) return formError(c, "The coordinates are numbers and the bubble size is above 0."), false; if (a[0] === a[2] && a[1] === a[3]) return formError(c, "The two points of the line are the same."), false; if (G.some((x, k) => k !== i && x.id === id)) return formError(c, `There is a grid line ${id} already.`), false;
           Object.assign(g, {id, a, second: q(c, "[name=glT]:checked").value === "1", hide: q(c, "#glH").checked, flip: q(c, "#glB").checked, size: sz}); if (i < 0) { G.push(g); at = G.length - 1; } else G[i] = g;
-          const on = k => q(c, `[data-all="${k}"]`).checked; G.forEach(x => { if (on(g.second ? "s" : "p")) x.second = g.second; if (on("h")) x.hide = g.hide; if (on("b")) x.flip = g.flip; if (on("z")) x.size = g.size; if (on("c")) x.color = g.color; }); paint();
+          const on = k => q(c, `[data-all="${k}"]`).checked; G.forEach(x => { if (on(g.second ? "s" : "p")) x.second = g.second; if (on("h")) x.hide = g.hide; if (on("b")) x.flip = g.flip; if (on("z")) x.size = g.size; if (on("c")) { x.color = g.color; x.own = g.own; } }); paint();
         }], ["Cancel"]], {width: 440});
-      q(c, "#glC").onclick = () => hmColor(g.color, v => { g.color = v; q(c, "#glC").style.background = matColorCss(v); });
+      q(c, "#glC").onclick = () => hmColor(g.color, v => { g.color = v; g.own = true; q(c, "#glC").style.background = matColorCss(v); });
     };
     const zLines = () => {
       const L = Z.map(([id, z]) => ({id, z, type: "Primary", vis: "Yes", bub: "End"})); let k = 0, spacing = false;
@@ -25076,11 +25078,23 @@ async function hmSapGridSystems() {
     };
     q(d, "#ggL").onchange = () => { at = +q(d, "#ggL").value; }; q(d, "#ggL").ondblclick = q(d, "#ggM").onclick = () => G.length && line(at); q(d, "#ggA").onclick = () => line(-1); q(d, "#ggD").onclick = () => { G.splice(at, 1); at = Math.max(0, at - 1); paint(); };
     q(d, "#ggZ").onclick = zLines; q(d, "#ggC").onclick = () => n === "GLOBAL" ? formError(d, "GLOBAL is the model's own system: it has no origin to move.") : location(find(n)); q(d, "#ggX").onclick = () => d.close();
-    q(d, "#ggO").onclick = () => formError(d, "Convert to General Grid: the Engine does not save a general grid yet (no SAP2000 26.3 save of one is known), so the system stays as it is. Cancel, then untick it to change the system's grid data.");
+    q(d, "#ggO").onclick = async () => {
+      const name = q(d, "#ggN").value.trim(), src = find(n);
+      if (n === "GLOBAL") return formError(d, "GLOBAL's grid lines are the model's plan grid and levels, which the Engine keeps Cartesian. Add a new system (Add New System...) and convert that one.");
+      if (!name) return formError(d, "Give the system a name."); if (name !== n && names.some(x => x.toUpperCase() === name.toUpperCase())) return formError(d, "There is a system " + name + " already.");
+      if (Z.length) return formError(d, "A general grid with Z grid lines is not saved by the Engine yet: no SAP2000 26.3 save shows them in one. Delete them in Define Z Grid Lines... first.");
+      if (G.some(g => g.own)) return formError(d, "A general grid line in a colour of your own is not saved by the Engine yet: no SAP2000 26.3 save shows one. The lines keep the program's colours.");
+      const put = (table, name, rows) => hmRun("define_table_rows", {table, name, rows}, true), steps = [];
+      if (name !== n) steps.push(["General Grids", n, []], ["Grid Lines", n, []], ["Coordinate Systems", n, []]); else steps.push(["Grid Lines", n, []]);
+      steps.push(["Coordinate Systems", name, [{...src, Name: name, Type: "General"}]], ["General Grids", name, G.map(g => ({CoordSys: name, GridID: g.id, LineType: "Straight", X1: String(g.a[0]), Y1: String(g.a[1]), X2: String(g.a[2]), Y2: String(g.a[3]), PrimaryGrid: g.second ? "No" : "Yes", LineColor: g.color, ColorByUser: "No", BubbleSize: String(g.size), SwitchBub: g.flip ? "Yes" : "No", Visible: g.hide ? "No" : "Yes"}))]);
+      const has = {"Coordinate Systems": x => cs.some(r => r.Name === x), "Grid Lines": x => gl.some(r => r.CoordSys === x), "General Grids": x => gen.some(r => r.CoordSys === x)};
+      for (const [t, x, rows] of steps) { if (!rows.length && !has[t](x)) continue; const j = await put(t, x, rows); if (!j.ok) return formError(d, j.error); }
+      again();
+    };
     paint(); return d;
   };
-  const d = listForm("Coordinate/Grid Systems", "Systems", names, [["Add New System...", () => location(null)], ["Add Copy of System...", n => n && location(find(n) || {Name: n, Type: "Cartesian"}, true)], ["Modify/Show System...", n => n && (general() ? generalGrid(n) : gridData(n))],
-    ["Delete System", n => n && n !== "GLOBAL" && hmRun("define_table_rows", {table: "Grid Lines", name: n, rows: []}, true).then(() => hmRun("define_table_rows", {table: "Coordinate Systems", name: n, rows: []})).then(j => j.ok && again())]], n => general() ? generalGrid(n) : gridData(n),
+  const d = listForm("Coordinate/Grid Systems", "Systems", names, [["Add New System...", () => location(null)], ["Add Copy of System...", n => n && location(find(n) || {Name: n, Type: "Cartesian"}, true)], ["Modify/Show System...", n => n && (general() || isGeneral(n) ? generalGrid(n) : gridData(n))],
+    ["Delete System", n => n && n !== "GLOBAL" && hmRun("define_table_rows", {table: isGeneral(n) ? "General Grids" : "Grid Lines", name: n, rows: []}, true).then(() => hmRun("define_table_rows", {table: "Coordinate Systems", name: n, rows: []})).then(j => j.ok && again())]], n => general() || isGeneral(n) ? generalGrid(n) : gridData(n),
     `<label style="display:block;margin-top:10px"><input type="checkbox" id="cgGen"> Convert to General Grid</label>`);
   q(d, "#cgGen").onchange = () => formError(d, "");
   const L = q(d, "#hmList"), delB = d.querySelectorAll("[data-a]")[3], st = () => { delB.disabled = !L.value || L.value === "GLOBAL"; };
@@ -34927,6 +34941,20 @@ function sapArcMiddle(i, t, j, r) {
   const V = sapV, m = V.add(i, V.sub(j, i), 0.5), e = V.sub(j, i), L = V.len(e), p = V.sub(t, m), up = V.add(p, e, -V.dot(p, e) / (L * L)), n = V.len(up);
   return n > 1e-9 * L && r >= L / 2 ? V.add(m, up, -(r - Math.sqrt(r * r - L * L / 4)) / n) : null;
 }
+// The centre of the circle through three points, or null when they are in line.
+function sapArcCentre(i, t, j) {
+  const V = sapV, a = V.sub(t, i), b = V.sub(j, i), k = V.cross(a, b), kk = V.dot(k, k), aa = V.dot(a, a), bb = V.dot(b, b);
+  return kk > 1e-18 * aa * bb ? V.add(i, V.add(V.cross(k, a).map(v => v * bb), V.cross(b, k), aa), 1 / (2 * kk)) : null;
+}
+// The parabola from I to J through a third point, n + 1 points equally spaced along its parameter (SapCurve.Points, from SAP2000's
+// own saves P1 and F1a), or null.
+function sapParabola(i, t, j, n) {
+  const V = sapV, a = V.sub(t, i), b = V.sub(j, i), k = V.cross(a, b), aa = V.dot(a, a), ab = V.dot(a, b), bb = V.dot(b, b); let at = aa / ab;
+  if (!(at > 0 && at < 1) && Math.abs(ab / bb - 0.5) < 1e-9) at = 0.5;
+  if (!(V.dot(k, k) > 1e-18 * aa * bb) || !(at > 0 && at < 1)) return null;
+  const c2 = V.add(a, b, -at).map(v => v / (at * at - at)), c1 = V.sub(b, c2);
+  return Array.from({length: n + 1}, (_, m) => m === n ? j : V.add(V.add(i, c1, m / n), c2, m / n * m / n));
+}
 // Planar View: the points seen square to their own plane, the chord in cyan.
 function sapGeoView(pts, w, h) {
   if (!pts || pts.length < 2) return "";
@@ -34964,14 +34992,17 @@ async function sapCurvedForm() {
         <div id="gG" style="margin-bottom:4px"><label><input type="radio" name="gGe" checked> Use Undeformed Geometry for Cable Object</label> <label><input type="radio" name="gGe"> Use Deformed Geometry for Cable Object</label></div><div class="tb" style="height:200px" id="gTb"></div></fieldset>
       <div style="display:flex;flex-direction:column;gap:8px"><fieldset><legend>Planar View</legend><div class="pv" id="gV" style="height:150px"></div></fieldset><div style="display:flex;gap:10px;justify-content:center"><button id="gOk" class="primary">OK</button><button id="gNo">Cancel</button></div></div></div></div>`, [], {width: 780});
   sapGeoMenu(d, ["File", "Edit"], "Curved Frame Geometry");
+  // A frame curved by its radius opens on that radius, its planar point the arc's own centre.
+  if (held && /Radius$/.test(held.type)) { const c = sapArcCentre(I, held.mid, J); if (c) { S.at = c.map(v => +v.toFixed(6)); S.r = +sapV.len(sapV.sub(I, c)).toPrecision(9); } }
   const curved = () => S.type === "Curved Frame", k = () => U.k(S.units), num = v => sapPt(+(+v).toFixed(4));
   const shape = () => {
     if (!curved()) return {pts: [I, J]};
-    if (/^Parabolic/.test(S.curve)) return {why: `${S.curve}: no picture shows how SAP2000 places its points, so the Engine does not work them out.`};
     if (!(Number.isInteger(S.n) && S.n >= 1)) return {why: "Number of Linear Segments is a whole number of 1 or more."};
     let t = S.at; if (/ID$/.test(S.curve)) { const p = points[pointIdx.get(S.id)]; if (!p) return {why: "Pick the 3rd point."}; t = p.slice(1, 4); }
+    const given = t;
+    if (/^Parabolic/.test(S.curve)) { const pts = sapParabola(I, t, J, S.n); return pts ? {pts, t} : {why: "The 3rd point gives no parabola between the frame's ends: it is on the frame's own line, or too far from its middle."}; }
     if (/Radius$/.test(S.curve)) { t = sapArcMiddle(I, t, J, S.r); if (!t) return {why: "The radius is half the chord's length or more, and the planar point is off the line between the ends."}; }
-    const pts = sapArc(I, t, J, S.n); return pts ? {pts, t} : {why: "The 3rd point is on the straight line between the frame's ends: that is a straight frame."};
+    const pts = sapArc(I, t, J, S.n); return pts ? {pts, t: given} : {why: "The 3rd point is on the straight line between the frame's ends: that is a straight frame."};
   };
   const table = () => {
     const r = shape(), pts = r.pts || []; formError(d, r.why || "");
@@ -35004,13 +35035,12 @@ async function sapCurvedForm() {
   d.addEventListener("change", e => { if (/^(gN|gR|g3[012I])$/.test(e.target.id)) { read(); table(); } });
   q(d, "#gNo").onclick = () => d.close();
   q(d, "#gOk").onclick = async () => {
-    read(); if (!curved()) return formError(d, "A curved frame made straight again is not saved by the Engine yet: no SAP2000 26.3 save shows it. Delete the frame and draw it straight.");
-    const r = table(); if (!r.t) return;
+    read(); const r = curved() ? table() : {}; if (curved() && !r.t) return;
     if (q(d, "[name=gM][value='1']").checked) return formError(d, "Break into Multiple Equal Length Objects is not done by the Engine yet: no SAP2000 26.3 save shows the objects it makes. Keep as Single Object works.");
-    // SAP2000's table has no word for a point picked by its Id: its three types are 3rd Point Coords, Planar Point & Radius and
-    // Parabolic. An Id is the joint's own coordinates; Planar Point & Radius has no save yet.
-    if (/Radius$/.test(S.curve)) return formError(d, "Circular Arc - Planar Point & Radius is not saved by the Engine yet: no SAP2000 26.3 save shows its records. Use Circular Arc - 3rd Point Coords.");
-    const j = await hmRun("set_curve", {object: name, type: kinds[1], through: [r.t], segments: S.n}, true); if (!j.ok) return formError(d, j.error);
+    // SAP2000's table has no word for a point picked by its Id: an Id is the joint's own coordinates. Straight again is F1b's
+    // save, the radius and the parabola F1a's (2026-12-22).
+    const type = !curved() ? "Straight Frame" : S.curve.replace("3rd Point ID", "3rd Point Coords");
+    const j = await hmRun("set_curve", {object: name, type, ...(curved() ? {through: [r.t], segments: S.n, ...(/Radius$/.test(S.curve) ? {radius: S.r} : {})} : {})}, true); if (!j.ok) return formError(d, j.error);
     const s = q(d, "#gS").value; if (s && s !== o.section) { const e = await hmRun("set_section", {frames: [name], section: s}, true); if (!e.ok) return formError(d, e.error); }
     d.close(); hmSay("Done: " + ((hm.state && hm.state.undo) || "curved frame geometry") + ". Edit > Undo steps back.");
   };
@@ -35090,10 +35120,14 @@ async function sapCableForm() {
   q(d, "#cNo").onclick = () => d.close();
   q(d, "#cOk").onclick = async () => {
     if (!calc()) return;
-    if (S.def || q(d, "#cF").checked) return formError(d, `${S.def ? "Use Deformed Geometry for Cable Object" : "Model Cable Using Straight Frame Objects"} is not saved by the Engine yet: no SAP2000 26.3 save shows it.`);
+    // The two switches as F3 saved them (2026-12-22): what that save does not show with them is said here, before anything changes.
+    const fr = q(d, "#cF").checked;
+    if (S.def && fr) return formError(d, "Use Deformed Geometry for Cable Object and Model Cable Using Straight Frame Objects: no SAP2000 26.3 save shows the two together. Pick one.");
+    if (S.def && S.pl) return formError(d, "Use Deformed Geometry for Cable Object with a projected load: no SAP2000 26.3 save shows its points.");
+    if (fr && (S.t !== 7 || S.n !== 1 || S.aw || S.pl || Math.abs(S.s0 - chord) > 1e-6 * chord)) return formError(d, "Model Cable Using Straight Frame Objects: SAP2000 26.3's save shows it for Cable - Undeformed Length, at the length between the two ends, in one segment and with no added load. Set those first.");
     if (!q(d, "[name=cM][value='0']").checked) return formError(d, "Breaking a cable into objects is not done by the Engine yet: no SAP2000 26.3 save shows the objects it makes. Keep as Single Object works.");
     const v = [now.TI, now.TJ, now.TI, now.TJ, now.H, now.sag, now.low, S.s0, S.s0 / chord][S.t];
-    const j = await hmRun("set_cable_tendon_shape", {kind: "cable", objects: [name], cable_type: String(S.t + 1), value: +v.toPrecision(10), segments: S.n, added_weight: S.aw, projected_load: S.pl}, true); if (!j.ok) return formError(d, j.error);
+    const j = await hmRun("set_cable_tendon_shape", {kind: "cable", objects: [name], cable_type: String(S.t + 1), value: +v.toPrecision(10), segments: S.n, added_weight: S.aw, projected_load: S.pl, deformed_geometry: S.def, straight_frames: fr}, true); if (!j.ok) return formError(d, j.error);
     if (S.sec && S.sec !== secRow.CableSect) { const x = await hmRun("assign_sap_object_data", {kind: "cable", objects: [name], tables: {"Cable Section Assignments": [{...secRow, CableSect: S.sec}]}}, true); if (!x.ok) return formError(d, x.error); }
     d.close(); hmSay("Done: " + ((hm.state && hm.state.undo) || "cable geometry") + ". Edit > Undo steps back.");
   };

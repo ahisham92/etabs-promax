@@ -620,10 +620,10 @@ public static class PropertyTools
 
     internal const string CableTendonShapeText =
         "SAP2000's cable shape (Cable Data) and tendon profile (Tendon Data). kind cable: cable_type, one of SAP2000's 9 words (Minimum Tension At I-End, Minimum Tension At J-End, Tension At I-End, Tension At J-End, Horizontal Tension Component, Maximum Vertical Sag, Low-Point Vertical Sag, Undeformed Length, Undeformed Relative Length) or its number 1 to 9, " +
-        "with value (the tension, sag or length that type takes), and optional segments, added_weight, projected_load (Engine only; SAP2000 works out the other values when it opens the model). " +
+        "with value (the tension, sag or length that type takes), and optional segments, added_weight, projected_load, deformed_geometry (Use Deformed Geometry for Cable Object), straight_frames (Model Cable Using Straight Frame Objects) (Engine only; SAP2000 works out the other values when it opens the model). " +
         "kind tendon: points [[x, y, z], ...] from joint I to joint J with seg_types, one per point: the first 'Start of Tendon', then Linear, or a parabola ('Parabola Intermediate Point' then 'Parabola End Point') or a circle ('Circle Intermediate Point' then 'Circle End Point'); optional max_disc_length and load_group. " +
         "objects: the cables or tendons. In the Engine it goes into the .s2k; a tendon in a live SAP2000 through TendonObj.SetTendonData.";
-    internal const string CableTendonShapeSchema = """{"type":"object","required":["kind","objects"],"properties":{"kind":{"type":"string","enum":["cable","tendon"]},"objects":{"type":"array","items":{"type":"string"}},"cable_type":{"type":"string"},"value":{"type":"number"},"segments":{"type":"integer"},"added_weight":{"type":"number"},"projected_load":{"type":"number"},"points":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"seg_types":{"type":"array","items":{"type":"string"}},"max_disc_length":{"type":"number"},"load_group":{"type":"string"}}}""";
+    internal const string CableTendonShapeSchema = """{"type":"object","required":["kind","objects"],"properties":{"kind":{"type":"string","enum":["cable","tendon"]},"objects":{"type":"array","items":{"type":"string"}},"cable_type":{"type":"string"},"value":{"type":"number"},"segments":{"type":"integer"},"added_weight":{"type":"number"},"projected_load":{"type":"number"},"deformed_geometry":{"type":"boolean"},"straight_frames":{"type":"boolean"},"points":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"seg_types":{"type":"array","items":{"type":"string"}},"max_disc_length":{"type":"number"},"load_group":{"type":"string"}}}""";
     internal static string CableTendonShapeSays(JsonElement a) => $"Set the shape of {a.Texts("objects").Count} {a.Text("kind")}s";
 
     /// <summary>set_cable_tendon_shape: SapOtherObjects.SetCableShape/SetTendonProfile on the Engine's model, or TendonObj.SetTendonData in a live SAP2000.</summary>
@@ -644,7 +644,8 @@ public static class PropertyTools
                 foreach (var n in names)
                     if (kind == "cable")
                         SapOtherObjects.SetCableShape(m, n, a.Need("cable_type"), a.Number("value"), a.TryGetProperty("segments", out _) ? a.Whole("segments", 1) : null,
-                            a.TryGetProperty("added_weight", out _) ? a.Number("added_weight") : null, a.TryGetProperty("projected_load", out _) ? a.Number("projected_load") : null);
+                            a.TryGetProperty("added_weight", out _) ? a.Number("added_weight") : null, a.TryGetProperty("projected_load", out _) ? a.Number("projected_load") : null,
+                            a.TryGetProperty("deformed_geometry", out _) ? a.Flag("deformed_geometry") : null, a.TryGetProperty("straight_frames", out _) ? a.Flag("straight_frames") : null);
                     else
                         SapOtherObjects.SetTendonProfile(m, n, segs.Zip(points).ToList(), a.TryGetProperty("max_disc_length", out _) ? a.Number("max_disc_length") : null,
                             a.Text("load_group") is { Length: > 0 } g ? g : null);

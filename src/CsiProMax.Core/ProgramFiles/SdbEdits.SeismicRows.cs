@@ -387,4 +387,33 @@ public sealed partial class SdbEdits
         on.Items = diaphragms.Select((_, i) => new Value { Kind = Kind.Int32, Number = i + 1 }).ToList(); on.Rows = 1; on.Columns = diaphragms.Count;
         SetDoubles(Field("EccValues"), diaphragms.Select(c => rows.First(r => r.Diaphragm == c.Field("Name")!.Text).Eccen).ToList());
     }
+
+    /// <summary>The table of a response spectrum case's own diaphragm eccentricities.</summary>
+    public const string SpectrumOverrides = "CASE - RESPONSE SPECTRUM 6 - ECCENTRICITY OVERRIDES";
+
+    /// <summary>A response spectrum case's Override Eccentricities, as SAP2000 26.3 saved F7's RS-NRC (Ahmed's PC, 2026-12-22): in
+    /// the case's settings block the tick (byte 63), the diaphragm's place among the constraints and its 0.5; a case with none has
+    /// the block without them. With more than one diaphragm, or one behind another constraint, the save does not tell the
+    /// places, so an override is written only where every diaphragm has one, as an auto seismic load's.</summary>
+    public void SetSpectrumOverrides(string name, IReadOnlyList<(string Diaphragm, double Eccen)> rows)
+    {
+        Unlocked();
+        var c = List("LoadCases").FirstOrDefault(x => x.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no load case {name}.");
+        var block = c.Field("HystereticDamping")?.Items is { Count: > 0 } h && h[0] is { Kind: Kind.Raw, Bytes.Length: 142 } b ? b : throw Refused($"the eccentricity overrides of {name}, whose settings are not as the save showed");
+        if (rows.Count > 0)
+        {
+            var constraints = root.Field("Constraints") is { Items.Count: > 0 } ? List("Constraints") : [];
+            var diaphragms = constraints.Where(x => x.Field("Type")?.Number == 2).ToList();
+            foreach (var (on, _) in rows)
+                if (!diaphragms.Any(x => x.Field("Name")!.Text == on)) throw Refused($"the eccentricity override of {name} on {on}, which is not a diaphragm of the model");
+            if (diaphragms.Any(x => rows.Count(r => r.Diaphragm == x.Field("Name")!.Text) != 1) || constraints.Take(diaphragms.Count).Any(x => x.Field("Type")?.Number != 2))
+                throw Refused($"the eccentricity override of {name} on {string.Join(" and ", rows.Select(r => r.Diaphragm))} only: a save with more than one diaphragm, or one behind another constraint, is missing");
+            rows = [.. diaphragms.Select(x => rows.First(r => r.Diaphragm == x.Field("Name")!.Text))];
+        }
+        block.Bytes = (byte[])block.Bytes.Clone();
+        block.Bytes[63] = (byte)(rows.Count > 0 ? 1 : 0);
+        Value List6(string list, int at, Func<int, Value> item) => new() { Kind = Kind.List, Name = list, Number = at, Rows = 1, Columns = rows.Count, Items = [.. Enumerable.Range(0, rows.Count).Select(item)] };
+        Value Double6(double v) { var d = new Value { Kind = Kind.Double, Bytes = new byte[8] }; SetDouble(d, v); return d; }
+        block.Items = rows.Count == 0 ? null : [List6("EccDiaphragms", 68, i => new Value { Kind = Kind.Int32, Number = i + 1 }), List6("EccValues", 69, i => Double6(rows[i].Eccen))];
+    }
 }

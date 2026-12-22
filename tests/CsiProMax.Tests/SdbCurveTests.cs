@@ -85,6 +85,9 @@ static class SdbCurveTests
             var frame = curve[0]["Frame"];
             Check(t["CONNECTIVITY - FRAME"].Count(x => x["IsCurved"] == "Yes") == 1 && t["CONNECTIVITY - FRAME"].Single(x => x["IsCurved"] == "Yes")["Frame"] == frame, "IsCurved Yes on that frame only");
             Check(double.Parse(curve[0]["YGlobal"], CultureInfo.InvariantCulture) == mid[1], "the third point's Y");
+            EtabsObjectTools.All.Single(x => x.Name == "set_curve").Invoke(JsonDocument.Parse(JsonSerializer.Serialize(new { @object = f.Label + "@" + f.Story, type = "Straight Frame" })).RootElement, link);
+            t = CsiTableText.Parse(S2kWriter.Write(link.Model).Text);
+            Check((t.GetValueOrDefault("FRAME CURVE DATA") ?? []).Count == 0 && t["CONNECTIVITY - FRAME"].All(x => x["IsCurved"] == "No"), "straight again");
 
             var etabs = new OfflineEtabs(Templates.ConcreteFrame("Etabs", [6, 5], [4], 2, 3.2));
             var b = Physical.Frames(etabs.Model).First(x => x.Kind == LineKind.Beam);
@@ -96,7 +99,24 @@ static class SdbCurveTests
             catch (ToolInputException x) { Check(x.Message.Contains("SAP2000 curve type", StringComparison.Ordinal), x.Message); }
         });
 
-        yield return ("SDB curved frame: Circular Arc - 3rd Point Coords on frame 1002 gives SAP2000's own V01, by its tables and by set_curve; other types are refused (CPM_SAP_KINDS)", () =>
+        yield return ("SAP2000 general grid: a coordinate system of type General and its lines go into the .s2k and come back", () =>
+        {
+            var link = new OfflineEtabs(Templates.ConcreteFrame("Sap", [6, 5], [4], 2, 3.2));
+            link.Model.Target = ProgramOptions.Sap2000;
+            void Rows(string table, object[] rows) => DefineTools.All.Single(x => x.Name == "define_table_rows").Invoke(JsonDocument.Parse(JsonSerializer.Serialize(new { table, name = "CSYS1", rows })).RootElement, link);
+            Rows("Coordinate Systems", [new { Name = "CSYS1", Type = "General", X = "0", Y = "0", Z = "0", AboutZ = "0", AboutY = "0", AboutX = "0" }]);
+            Rows("General Grids", [new { CoordSys = "CSYS1", GridID = "A", LineType = "Straight", X1 = "0", Y1 = "0", X2 = "0", Y2 = "12", PrimaryGrid = "Yes", LineColor = "Gray8Dark", ColorByUser = "No", BubbleSize = "1.5", SwitchBub = "No", Visible = "Yes" }]);
+            var text = S2kWriter.Write(link.Model).Text;
+            foreach (var x in new[] { text, S2kWriter.Write(S2kReader.Read(text, "t").Model).Text })
+            {
+                var t = CsiTableText.Parse(x);
+                Check(t["COORDINATE SYSTEMS"].Single(r => r["Name"] == "CSYS1")["Type"] == "General", "the system's type");
+                var line = (t.GetValueOrDefault("GENERAL GRIDS") ?? []).SingleOrDefault();
+                Check(line is not null && line["CoordSys"] == "CSYS1" && line["GridID"] == "A" && line["Y2"] == "12" && line["PrimaryGrid"] == "Yes", "GENERAL GRIDS: " + (line is null ? "none" : string.Join(" ", line)));
+            }
+        });
+
+        yield return ("SDB curved frame: Circular Arc - 3rd Point Coords on frame 1002 gives SAP2000's own V01, by its tables and by set_curve; other types are refused, and it is made straight again (CPM_SAP_KINDS)", () =>
         {
             var dir = Environment.GetEnvironmentVariable("CPM_SAP_KINDS");
             var p01 = Environment.GetEnvironmentVariable("CPM_SAP_P01");
@@ -131,7 +151,7 @@ static class SdbCurveTests
             var out2 = Path.Combine(Path.GetTempPath(), "cpm-sapcurve-engine.sdb");
             Same("set_curve", SdbSave.Save(p01, link.Model, out2), out2);
 
-            // A type SAP2000 does not have, and a curve taken off V01's frame, are refused by name.
+            // A type SAP2000 does not have is refused by name; a curve taken off V01's frame is saved (F1b, 2026-12-22).
             foreach (var type in new[] { "Spline Curve" })
             {
                 var other = Of(v01);
@@ -144,7 +164,8 @@ static class SdbCurveTests
             var straight = Of(p01);
             var out4 = Path.Combine(Path.GetTempPath(), "cpm-sapcurve-straight.sdb");
             var back = SdbSave.Save(v01, straight, out4);
-            if (back.Written || !back.Refused.Any(x => x.Contains("made straight again", StringComparison.Ordinal))) failures.Add("a curve taken off was not refused by name: " + string.Join(" | ", back.Refused.Take(3)));
+            if (!back.Written) failures.Add("a curve taken off was refused: " + string.Join(" | ", back.Refused.Take(3)));
+            else if (Rows(Of(out4), "FRAME CURVE DATA", "1002").Length > 0 || Rows(Of(out4), "CONNECTIVITY - FRAME", "1002") != Rows(straight, "CONNECTIVITY - FRAME", "1002") || Rows(Of(out4), "FRAME DESIGN PROCEDURES", "1002") != Rows(straight, "FRAME DESIGN PROCEDURES", "1002")) failures.Add("the frame made straight again is not P01's");
             if (File.Exists(out4)) File.Delete(out4);
             if (failures.Count > 0) throw new Exception(string.Join("\n", failures));
         });

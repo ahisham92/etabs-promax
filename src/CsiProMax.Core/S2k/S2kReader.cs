@@ -89,6 +89,7 @@ public static partial class S2kReader
             m.DefinitionTables[keepTable] = keptRows;
         }
         KeepSap("Coordinate Systems", otherSystems);
+        KeepSap("General Grids", Use("GENERAL GRIDS"));
 
         // Joints.
         var joints = new Dictionary<string, Xyz>(StringComparer.OrdinalIgnoreCase);

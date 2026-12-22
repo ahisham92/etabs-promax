@@ -120,6 +120,96 @@ static partial class SdbSaves26Tests
                     Equal("written", Winds(rows), Winds(CsiProMax.CsiTables.CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(model.Write())).Text)));
                 });
         }
+        // F1a to F7 of 2026-12-22 evening: the forms' own saves, each made by SAP2000's tables on P01 (F7 on V2).
+        if (File.Exists(Path.Combine(folder, "F1a.sdb")))
+        {
+            static string Rows(Dictionary<string, List<Dictionary<string, string>>> t, params string[] tables) => string.Join("\n", tables.SelectMany(k => (t.GetValueOrDefault(k) ?? [])
+                .Select(r => k + " " + string.Join(";", r.Where(x => x.Value.Length > 0 && x.Key != "GUID").OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => x.Key + "=" + (double.TryParse(x.Value, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v.ToString("G10", System.Globalization.CultureInfo.InvariantCulture) : x.Value))))).Order(StringComparer.Ordinal));
+            Dictionary<string, List<Dictionary<string, string>>> Read(string path) => CsiProMax.CsiTables.CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(path)).Text);
+            Dictionary<string, List<Dictionary<string, string>>> Sap(string name) => CsiProMax.CsiTables.CsiTableText.Parse(File.ReadAllText(Path.Combine(folder, name + ".$2k")));
+            // The tables of a save written into the file before it, and what was written read again.
+            void Written(string from, string to, params string[] tables)
+            {
+                var output = Path.Combine(Path.GetTempPath(), $"cpm-{to}-{Guid.NewGuid():N}.sdb");
+                try
+                {
+                    var r = SdbSave.Save(Path.Combine(folder, from + ".sdb"), Read(Path.Combine(folder, to + ".sdb")), output);
+                    if (!r.Written) throw new Exception($"{to}'s tables on {from}: refused: {string.Join(" | ", r.Refused.Take(5))}");
+                    Equal("written", Rows(Sap(to), tables), Rows(Read(output), tables));
+                }
+                finally { if (File.Exists(output)) File.Delete(output); }
+            }
+            string[] curved = ["CONNECTIVITY - FRAME", "FRAME CURVE DATA", "CONNECTIVITY - CABLE", "FRAME DESIGN PROCEDURES", "FRAME LOAD TRANSFER OPTIONS", "FRAME SECTION ASSIGNMENTS"];
+            foreach (var save in new[] { "F1a", "F1b" })
+                yield return ($"sdb saves26: {save}'s curves made by table are read as curved frames, not cables (CPM_SAP_SAVES26)", () => Equal("read", Rows(Sap(save), curved), Rows(Read(Path.Combine(folder, save + ".sdb")), curved)));
+            yield return ("sdb saves26: a curved frame made straight again is F1b's record byte for byte (CPM_SAP_SAVES26)", () =>
+            {
+                static string Frame(ProgramModel m) => Bytes(m.Section(1).Field("Frames")!.Items!.Single(f => f.Field("Name")!.Text == "CV-PAR"));
+                var model = ProgramModel.Open(Path.Combine(folder, "F1a.sdb"));
+                new SdbEdits(model).SetFrameStraight("CV-PAR");
+                Equal("CV-PAR", Frame(ProgramModel.Open(Path.Combine(folder, "F1b.sdb"))), Frame(model));
+            });
+            yield return ("sdb saves26: three frames drawn and curved in one save, and one made straight again and curved again, are saved (CPM_SAP_SAVES26)", () =>
+            {
+                Written("P01", "F1a", curved);
+                Written("F1a", "F1b", curved);
+                Written("F1b", "F1a", curved);
+            });
+            string[] cables = ["CONNECTIVITY - CABLE", "CABLE SHAPE DATA", "CABLE SECTION ASSIGNMENTS", "CABLE OUTPUT STATION ASSIGNMENTS"];
+            // SAP2000 writes the values not used as 0 and No once a cable uses one; its tensions and sags are iterates.
+            string Cables(Dictionary<string, List<Dictionary<string, string>>> t) => string.Join("\n", cables.SelectMany(k => t[k].Select(r => k + " " + string.Join(";", r.Where(x => x.Value is not ("" or "0" or "No") && x.Key != "GUID").OrderBy(x => x.Key, StringComparer.Ordinal)
+                .Select(x => x.Key + "=" + (double.TryParse(x.Value, System.Globalization.CultureInfo.InvariantCulture, out var v) ? Math.Round(v, 5).ToString("G6", System.Globalization.CultureInfo.InvariantCulture) : x.Value))))).Order(StringComparer.Ordinal));
+            yield return ("sdb saves26: F3's cables on their deformed geometry, by straight frame objects and by sag are read as SAP2000's tables have them, and written into P01 (CPM_SAP_SAVES26)", () =>
+            {
+                Equal("read", Cables(Sap("F3")), Cables(Read(Path.Combine(folder, "F3.sdb"))));
+                var output = Path.Combine(Path.GetTempPath(), $"cpm-F3-{Guid.NewGuid():N}.sdb");
+                try
+                {
+                    var r = SdbSave.Save(Path.Combine(folder, "P01.sdb"), Read(Path.Combine(folder, "F3.sdb")), output);
+                    if (!r.Written) throw new Exception("refused: " + string.Join(" | ", r.Refused.Take(5)));
+                    Equal("written", Cables(Sap("F3")), Cables(Read(output)));
+                    // The points and pieces of each cable, and the bytes of its switches.
+                    static Dictionary<string, Value> Of(string path) => ProgramModel.Open(path).Section(1).Field("Frames")!.Items!.Where(f => f.Field("Name")!.Text.StartsWith("CB-", StringComparison.Ordinal)).ToDictionary(f => f.Field("Name")!.Text);
+                    var (mine, sap) = (Of(output), Of(Path.Combine(folder, "F3.sdb")));
+                    // CB-SAG has no switch: a new cable keeps its pieces along the chord, as SAP2000's API saves one (C03).
+                    foreach (var (name, s) in sap.Where(kv => kv.Key != "CB-SAG"))
+                    {
+                        static double[] Numbers(Value f) => [f.Items![18].Double, f.Items[43].Number, .. f.Field("CurvePoints")!.Items!.SelectMany(p => p.Items!.Select(v => v.Double)), .. f.Items[45].Items!.Select(v => v.Double), f.Items[49].Bytes[^17], f.Field("Cable")!.Items![1].Number];
+                        var (a, b) = (Numbers(mine[name]), Numbers(s));
+                        if (a.Length != b.Length || a.Zip(b).Any(x => Math.Abs(x.First - x.Second) > 1e-6)) throw new Exception($"{name}: {string.Join(" ", a)} / {string.Join(" ", b)}");
+                    }
+                }
+                finally { if (File.Exists(output)) File.Delete(output); }
+            });
+            yield return ("sdb saves26: F5's general grid is read as SAP2000's tables have it, and written into P01 record for record (CPM_SAP_SAVES26)", () =>
+            {
+                string[] grids = ["COORDINATE SYSTEMS", "GENERAL GRIDS", "GRID LINES"];
+                Equal("read", Rows(Sap("F5"), grids), Rows(Read(Path.Combine(folder, "F5.sdb")), grids));
+                Written("P01", "F5", grids);
+                static string System(ProgramModel m) => Bytes(m.Section(1).Field("CoordSystems")!.Items!.Single(c => c.Field("Name")!.Text == "GEN1"));
+                var model = ProgramModel.Open(Path.Combine(folder, "P01.sdb"));
+                new SdbEdits(model).AddGeneralSystem("GEN1", 0, 0, 0, 0, 0, 0, [new("GA", 0, 0, 0, 12, true, 16711680, 1.5, false, true), new("GB", 6, 0, 6, 12, true, 65280, 1.5, false, false), new("GC", 0, 0, 12, 12, true, 16776960, 1.5, true, true)]);
+                Equal("GEN1", System(ProgramModel.Open(Path.Combine(folder, "F5.sdb"))), System(model));
+            });
+            yield return ("sdb saves26: F7's spectrum case with a diaphragm eccentricity of its own opens, is read, and is written into V2 as SAP2000 saved it; its diaphragm is not deleted from under it (CPM_SAP_SAVES26)", () =>
+            {
+                string[] spectra = [SdbEdits.SpectrumOverrides, "CASE - RESPONSE SPECTRUM 1 - GENERAL", "CONSTRAINT DEFINITIONS - DIAPHRAGM"];
+                Equal("read", Rows(Sap("F7"), spectra), Rows(Read(Path.Combine(folder, "F7.sdb")), spectra));
+                Written("V2", "F7", spectra);
+                Written("F7", "V2", "CASE - RESPONSE SPECTRUM 1 - GENERAL", SdbEdits.SpectrumOverrides);
+                static string Case(ProgramModel m) => Bytes(m.Section(1).Field("LoadCases")!.Items!.Single(c => c.Field("Name")!.Text == "RS-NRC").Field("HystereticDamping")!);
+                var sap = ProgramModel.Open(Path.Combine(folder, "F7.sdb"));
+                var before = Case(sap);
+                var e = new SdbEdits(sap);
+                var refused = false;
+                try { e.DeleteConstraint("CPM-DIA"); } catch (Exception x) when (x.Message.Contains("response spectrum case", StringComparison.Ordinal)) { refused = true; }
+                if (!refused) throw new Exception("the diaphragm of a case's eccentricity was deleted");
+                e.SetSpectrumOverrides("RS-NRC", []);
+                if (Case(sap) == before) throw new Exception("the override was not taken off");
+                e.SetSpectrumOverrides("RS-NRC", [("CPM-DIA", 0.5)]);
+                Equal("RS-NRC", before, Case(sap));
+            });
+        }
         // P1 to P3 of 2026-12-12 and 14 (copied as PP1 to PP3): auto winds on a rigid diaphragm, and a foundation property whose
         // record names two things. The reader refused both files whole until 2026-12-22.
         foreach (var save in new[] { "PP1", "PP2", "PP3" }.Where(x => File.Exists(Path.Combine(folder, x + ".sdb"))))

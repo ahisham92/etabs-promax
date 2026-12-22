@@ -629,8 +629,25 @@ public static class SdbModel
                 Add(row, "Name", name, from + ".Name");
                 // 1 Cartesian; 2 Cylindrical (S09b CSYS2, 2026-12-22), whose X lines are its R ones and Y lines its T ones, at angles.
                 var cylindrical = At(cs, 1).Number == 2;
-                Add(row, "Type", Word($"Coordinate system {name} type", At(cs, 1).Number, (1, "Cartesian"), (2, "Cylindrical")), from + ".1");
+                Add(row, "Type", Word($"Coordinate system {name} type", At(cs, 1).Number, (1, "Cartesian"), (2, "Cylindrical"), (3, "General")), from + ".1");
                 foreach (var f in new[] { "X", "Y", "Z", "AboutZ", "AboutY", "AboutX" }) Add(row, f, N(cs.Field(f)!.Double), $"{from}.{f}");
+                // A general system's lines (F5 GEN1, 2026-12-22). A Cartesian one keeps its plan lines here too, and SAP2000 has no row for those.
+                if (At(cs, 1).Number == 3)
+                    foreach (var (line, g) in List(cs, "GeneralGrids").Select((x, n) => (x, n)).Where(x => x.x.Class is not null))
+                    {
+                        var at = $"{from}.GeneralGrids[{g}]";
+                        var r = Row("GENERAL GRIDS");
+                        Add(r, "CoordSys", name, from + ".Name");
+                        Add(r, "GridID", line.Field("GridID")!.Text, at + ".GridID");
+                        Add(r, "LineType", Word("General grid line type", At(line, 10).Number, (1, "Straight")), at + ".10");
+                        foreach (var (k, field) in new[] { (4, "X1"), (5, "Y1"), (6, "X2"), (7, "Y2") }) Add(r, field, N(At(line, k).Double), $"{at}.{k}");
+                        Add(r, "PrimaryGrid", At(line, 11).Number == 2 ? "No" : "Yes", at + ".11");
+                        Add(r, "LineColor", Color("Grid line", line.Field("Color")!.Number), at + ".Color");
+                        Add(r, "ColorByUser", Yes(At(line, 13).Number), at + ".13");
+                        Add(r, "BubbleSize", N(At(line, 14).Double), at + ".14");
+                        Add(r, "SwitchBub", Yes(At(line, 15).Number), at + ".15");
+                        Add(r, "Visible", Yes(At(line, 19).Number), at + ".19");
+                    }
                 var first = true;
                 foreach (var (axis, list) in new[] { (cylindrical ? "R" : "X", "XGrids"), (cylindrical ? "T" : "Y", "YGrids"), ("Z", "ZGrids") })
                 {
@@ -1621,7 +1638,8 @@ public static class SdbModel
             // default (centroid, no offsets), and then for every frame (D19011: 185 rows; the samples: no table).
             static bool IsTendon(Value f) => f.Field("PTTendon") is { Items: not null } pt && pt.Field("Segments")?.Items is { Count: > 0 };
             // A cable is kept in the frames' list too: field 51 is 5 as on a tendon, with no tendon segments (sap-kinds-am C02).
-            static bool IsCable(Value f) => !IsTendon(f) && At(f, 51).Number == 5;
+            // A curved frame made by SAP2000's tables has a 5 there too, and a 1 in field 42 where a cable has 2 (F1a, 2026-12-22).
+            static bool IsCable(Value f) => !IsTendon(f) && At(f, 51).Number == 5 && At(f, 42).Number != 1;
             var anyInsertion = frames.Any(f => !IsTendon(f) && !IsCable(f) && At(f, 40).Number != 10);
             var anyOffset = frames.Any(f => !IsTendon(f) && !IsCable(f) && (BitConverter.ToDouble(At(f, 17).Bytes, 3) != 0 || BitConverter.ToDouble(At(f, 17).Bytes, 11) != 0));
             for (var i = 0; i < frames.Count; i++)
@@ -1759,7 +1777,8 @@ public static class SdbModel
             Add(r, "XGlobal", N(data[1].Double), from + ".Curve.1");
             Add(r, "YGlobal", N(data[2].Double), from + ".Curve.2");
             Add(r, "ZGlobal", N(data[3].Double), from + ".Curve.3");
-            if (data.Count > 4 && data[4].Double != 0) Add(r, "Radius", N(data[4].Double), from + ".Curve.4 (P1's 1002)");
+            // The other types' records can hold a radius SAP2000 does not use or show (F1a's parabola: 5.5).
+            if (data.Count > 4 && data[4].Double != 0 && BitConverter.DoubleToInt64Bits(data[0].Double) == 3) Add(r, "Radius", N(data[4].Double), from + ".Curve.4 (P1's 1002)");
         }
 
         void Cable(Value f, string from, string name)
@@ -1793,6 +1812,9 @@ public static class SdbModel
             // Added weight and projected load: the first two doubles of field 49 (P22f CPM-CAB1/2 and CPM-CAB3/4, 2026-12-17).
             if (tail.Length >= 32 && BitConverter.ToDouble(tail, 0) is var added and not 0) Add(shape, "AddedWt", N(added), from + ".49 bytes 0-7 (P22f)");
             if (tail.Length >= 32 && BitConverter.ToDouble(tail, 8) is var projected and not 0) Add(shape, "ProjLoad", N(projected), from + ".49 bytes 8-15 (P22f)");
+            // The form's two switches (F3 CB-DEF and CB-FRM, 2026-12-22), kept when on.
+            if (tail.Length >= 32 && tail[^17] != 0) Add(shape, "UseDefGeom", "Yes", from + $".49 byte {tail.Length - 17} (F3)");
+            if (d[1].Number != 0) Add(shape, "UseFrames", "Yes", from + ".Cable.1 (F3)");
         }
 
         void Areas()
@@ -2122,6 +2144,15 @@ public static class SdbModel
                     Add(r, "Angle", N(At(l, 6).Double), lf + ".6");
                     Add(r, "TransAccSF", N(l.Field("ScaleFactor")!.Double), lf + ".ScaleFactor");
                 }
+                // Override Eccentricities (F7 RS-NRC, 2026-12-22): the diaphragms' places among the constraints and a value for each.
+                if (c.Field("HystereticDamping")?.Items?[0].Items is { Count: > 0 } lists && lists.Find(x => x.Name == "EccDiaphragms")?.Items is { } on && lists.Find(x => x.Name == "EccValues")?.Items is { } values && on.Count == values.Count)
+                    for (var k = 0; k < on.Count; k++)
+                    {
+                        var r = Row(SdbEdits.SpectrumOverrides);
+                        Add(r, "Case", name, from + ".Name");
+                        Add(r, "Diaphragm", Name(List(model, "Constraints"), on[k].Number, $"RS case {name}'s diaphragm"), from + $".HystereticDamping.EccDiaphragms[{k}] -> Constraints");
+                        Add(r, "Eccen", N(values[k].Double), from + $".HystereticDamping.EccValues[{k}]");
+                    }
                 return;
             }
             var history = type is 5 or 6 ? SdbEdits.ModalHistory : SdbEdits.DirectHistory;
