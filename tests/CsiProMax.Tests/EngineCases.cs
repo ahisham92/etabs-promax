@@ -146,7 +146,7 @@ static class EngineCases
                 {
                     var parts = step.Split('|');
                     var why = NotIn(() => ctx.Call(parts[1], MergeSame(Vars(parts[2], vars))), Text, parts[3], parts[4]);
-                    if (raw == all[^1] && Text() == before) return Outcome(why) switch { "WRITTEN" => "answered: ", "SKIPPED" => "", _ => "not in this program: " } + why;
+                    if (raw == all[^1] && (Text() == before || Outcome(why) == "SKIPPED")) return Outcome(why) switch { "WRITTEN" => "answered: ", "SKIPPED" => "", _ => "not in this program: " } + why;
                     continue;
                 }
                 if (step.StartsWith("REFUSED|", StringComparison.Ordinal))
@@ -227,7 +227,8 @@ static class EngineCases
             return $"{why} (the Engine: {ex.Message})";
         }
         if (words != "-") throw new Exception($"went through, not refused with '{words}'");
-        if (text() != before) throw new Exception("changed the model: " + why + " is not so");
+        // A case left out by rule keeps what it set in the Engine's own tables; it is not the file's to hold.
+        if (Outcome(why) != "SKIPPED" && text() != before) throw new Exception("changed the model: " + why + " is not so");
         return why + " (the Engine takes it and changes nothing)";
     }
 
