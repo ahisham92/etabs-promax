@@ -75,6 +75,38 @@ static class SapTemplateTests
                 }
         });
 
+        yield return ("sap2000 templates: Locate Origin and Add to Model From Template place the template on the model's own sections", () =>
+        {
+            // Pictured 2026-12-22 (forms-1222, C2 and C8). A new model located at X 10, Y 5, turned 90 degrees about Z.
+            var link = new OfflineEtabs(ModelEdit.New("x"));
+            var m = Model(link, "sap_2d_trusses", new { type = "Sloped Truss", origin = new[] { 10.0, 5, 0, 90, 0, 0 } });
+            var g = Geometry(S2kWriter.Write(m, "a.s2k").Text);
+            Check(g.Joints.Contains("(10,0.5,0)") && g.Joints.Contains("(10,9.5,0)") && g.Joints.Count == 7, $"the truss is turned about its origin and moved: {string.Join(" ", g.Joints.Take(4))}");
+            Check(m.DefinitionTables!["Coordinate Systems"].Single()["Name"] == "CSYS1" && m.DefinitionTables["Grid Lines"].Count(r => r["AxisDir"] == "X") == 7, "its grid lines are in CSYS1");
+            RoundTrip(m, "located truss");
+
+            // Added to that model: one joint is shared (the truss's end at the origin of the wall), the rest are new.
+            var add = EditTools.All.Single(x => x.Name == "add_template");
+            JsonObject Add(object a) => (JsonObject)add.Invoke(JsonDocument.Parse(JsonSerializer.Serialize(a)).RootElement, link);
+            var frame = m.FrameSections[0].Name; var shell = m.ShellSections[0].Name; int frames = m.LineAssigns.Count, areas = m.AreaAssigns.Count;
+            var r = Add(new { kind = "sap_2d_frames", sap = new { type = "Portal", sections = new { beams = frame, columns = frame }, origin = new[] { 16.0, 0.5, 0, 0, 0, 0 } } });
+            Check((int)r["frames"]! == 10 && (int)r["joints"]! == 8 && (string)r["coordinate_system"]! == "CSYS2", $"portal: 10 frames on 8 new joints, one shared, its grid in CSYS2 ({r.ToJsonString()})");
+            Check(link.Model.LineAssigns.Count == frames + 10 && link.Model.LineAssigns.TakeLast(10).All(l => l.Section == frame), "on the model's own section");
+            r = Add(new { kind = "sap_shells", sap = new { type = "Barrel Shell", sections = new { areas = shell }, gridlines = false, origin = new[] { 0.0, 0, 20, 0, 0, 0 } } });
+            Check((int)r["areas"]! == 64 && link.Model.AreaAssigns.Count == areas + 64 && (string)r["coordinate_system"]! == "", $"barrel: 64 areas, no grid lines ({r.ToJsonString()})");
+            r = Add(new { kind = "sap_beam", sap = new { sections = new { beams = frame }, origin = new[] { 0.0, 40, 0, 0, 0, 0 } } });
+            Check((int)r["frames"]! == 2, "a beam of two spans");
+            RoundTrip(link.Model, "the model with all three");
+            foreach (var (bad, says) in new (object, string)[] {
+                (new { kind = "sap_wall", sap = new { sections = new { areas = "No such" } } }, "no area section"),
+                (new { kind = "sap_wall", sap = new { sections = new { areas = shell }, origin = new[] { 0.0, 0, 0, 10, 10, 0 } } }, "one rotation at a time"),
+                (new { kind = "sap_underground", sap = new { type = "Riser" } }, "New Model") })
+            {
+                string? why = null; try { Add(bad); } catch (Exception e) { why = e.Message; }
+                Check(why?.Contains(says) == true, $"refused by name: {says} ({why})");
+            }
+        });
+
         yield return ("sap2000 templates: 2D Frames, 3D Frames, Wall and Flat Slab make SAP2000's counts", () =>
         {
             var link = new OfflineEtabs(ModelEdit.New("x"));
