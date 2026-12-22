@@ -7,20 +7,30 @@ namespace CsiProMax.ProgramFiles;
 /// so a link with any of them is refused by name.</summary>
 public sealed partial class SdbEdits
 {
-    /// <summary>A frequency point of a link's U1 term: its frequency, stiffness and damping.</summary>
-    public readonly record struct FdPoint(double Frequency, double K, double C);
+    /// <summary>A frequency point of one direction of a link: its frequency, stiffness and damping.</summary>
+    public readonly record struct FdPoint(double Frequency, double K, double C, string Dof = "U1");
 
-    /// <summary>The U1 frequency points of a link as S14c saved FD1 (SAP2000 26.3, 2026-12-22), an empty list for P1's default
+    /// <summary>The first six of a link's 21 terms, and of its 21 flags: V4 (2026-12-22) saved U2 at the second place and R3 at
+    /// the sixth. The other 15 are the terms between two directions, which no save showed.</summary>
+    public static readonly string[] FdDofs = ["U1", "U2", "U3", "R1", "R2", "R3"];
+
+    /// <summary>The frequency points of a link as S14c and V4 saved them (SAP2000 26.3, 2026-12-22), direction by direction, an empty list for P1's default
     /// link, or null when its record says anything else.</summary>
     public static List<FdPoint>? FdPoints(Value link)
     {
         if (IsDefaultFdLink(link)) return [];
-        if (link.Class != "NLLINKFDPROPARRAY" || link.Format != 1 || link.Field("Terms")?.Items is not { Count: 21 } terms || terms[0].Items is not { Count: 4 } t) return null;
-        var n = (int)t[0].Number;
-        var lists = t.Skip(1).Select(l => l.Items?.Select(v => v.Double).ToList() ?? []).ToList();
-        if (n < 1 || lists.Any(l => l.Count != n)) return null;
-        List<FdPoint> points = [.. Enumerable.Range(0, n).Select(i => new FdPoint(lists[0][i], lists[1][i], lists[2][i]))];
-        return Same(link, points) ? points : null;
+        if (link.Class != "NLLINKFDPROPARRAY" || link.Format != 1 || link.Field("Terms")?.Items is not { Count: 21 } terms) return null;
+        List<FdPoint> points = [];
+        for (var k = 0; k < FdDofs.Length; k++)
+        {
+            if (terms[k].Items is not { Count: 4 } t) return null;
+            var n = (int)t[0].Number;
+            if (n == 0) continue;
+            var lists = t.Skip(1).Select(l => l.Items?.Select(v => v.Double).ToList() ?? []).ToList();
+            if (n < 1 || lists.Any(l => l.Count != n)) return null;
+            points.AddRange(Enumerable.Range(0, n).Select(i => new FdPoint(lists[0][i], lists[1][i], lists[2][i], FdDofs[k])));
+        }
+        return points.Count > 0 && Same(link, points) ? points : null;
     }
 
     /// <summary>P1's CPM-FD1 after its colour: a list of 21 blocks (the 6x6 upper triangle by rows), the first with a 0
@@ -40,10 +50,11 @@ public sealed partial class SdbEdits
             Class("FDPROPARRAY");
             if (points is { Count: > 0 })
             {
-                // S14c: the U1 term counts its points and holds their frequencies, stiffnesses and dampings; every other
-                // term counts 0 and holds one 0 in each list.
-                w.Write(i == 0 ? points.Count : 0);
-                foreach (var list in i > 0 ? [[0.0], [0.0], [0.0]] : new double[][] { [.. points.Select(p => p.Frequency)], [.. points.Select(p => p.K)], [.. points.Select(p => p.C)] })
+                // S14c and V4: the term of a direction with points counts them and holds their frequencies, stiffnesses and
+                // dampings; every other term counts 0 and holds one 0 in each list.
+                var mine = i < FdDofs.Length ? points.Where(p => p.Dof == FdDofs[i]).ToList() : [];
+                w.Write(mine.Count);
+                foreach (var list in mine.Count == 0 ? [[0.0], [0.0], [0.0]] : new double[][] { [.. mine.Select(p => p.Frequency)], [.. mine.Select(p => p.K)], [.. mine.Select(p => p.C)] })
                 {
                     w.Write((byte)1); w.Write(list.Length);
                     foreach (var v in list) w.Write(v);
@@ -58,8 +69,8 @@ public sealed partial class SdbEdits
             }
         }
         w.Write((byte)1); w.Write(21);
-        w.Write((byte)(points is { Count: > 0 } ? 1 : 0)); // the first of 21 flags: U1 has points (S14c)
-        w.Write(new byte[20]);
+        // 21 flags: which directions have points (S14c U1, V4 U2 and R3).
+        for (var i = 0; i < 21; i++) w.Write((byte)(i < FdDofs.Length && points is not null && points.Any(p => p.Dof == FdDofs[i]) ? 1 : 0));
         w.Write((byte)0);
         w.Write((int)color);
         w.Write((byte)1);
@@ -100,14 +111,14 @@ public sealed partial class SdbEdits
         Recount("FDLinkProperties");
     }
 
-    /// <summary>Gives a frequency dependent link other U1 points, colour, GUID and notes: the record SAP2000 makes with them (S14c).</summary>
+    /// <summary>Gives a frequency dependent link other points, colour, GUID and notes: the record SAP2000 makes with them (S14c).</summary>
     public void SetFdLink(string name, long color, string guid, string notes, IReadOnlyList<FdPoint> points)
     {
         Unlocked();
         var list = FdLinks($"frequency dependent link property {name}", create: false);
         var p = list.FindIndex(l => l.Field("Name")?.Text == name);
         if (p < 0) throw new InvalidDataException($"The file has no frequency dependent link property {name}.");
-        if (FdPoints(list[p]) is null) throw Refused($"a change to frequency dependent link property {name}, whose record has more than U1 points");
+        if (FdPoints(list[p]) is null) throw Refused($"a change to frequency dependent link property {name}, whose record has points between two directions");
         list[p] = Model.Layouts.ReadRecord(FdLinkRecord(name, guid, notes, color, points), Model.Version);
     }
 

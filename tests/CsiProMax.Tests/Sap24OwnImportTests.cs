@@ -71,14 +71,31 @@ static class Sap24OwnImportTests
             Check(own.Any(o => o.Contains("AutoValSize 0 is worked out by SAP2000 (0.25)")), "AutoValSize");
             Check(own.Any(o => o.Contains("design type Steel's AutoGen is reset to No")), "AutoGen");
         });
-        yield return ("SAP2000 24 real models: what no capture explains still fails (a table gone whole, a preference filled)", () =>
+        yield return ("SAP2000 24 real models: what no capture explains still fails (a table gone whole); a preference with no value gets SAP2000's default", () =>
         {
             var (_, ts) = RealModelField.ProgramOwnImport(CsiProgram.Sap2000, Ts500);
             Check(ts.Count == 1 && ts[0].StartsWith("Auto Wave 3"), "TS 500: " + string.Join(" | ", ts));
             var (_, ex) = RealModelField.ProgramOwnImport(CsiProgram.Sap2000, Ex1029a);
-            Check(ex.Count == 4 && ex.Any(x => x.StartsWith("Area Section Property - Time Dependent")) && ex.Count(x => x.StartsWith("Preferences - Concrete Design")) == 2, "Example 1-029a: " + string.Join(" | ", ex));
+            Check(ex.Count == 2 && ex.All(x => x.EndsWith("the table is gone (1 rows)")), "Example 1-029a: " + string.Join(" | ", ex));
+            var (_, other) = RealModelField.ProgramOwnImport(CsiProgram.Sap2000, ["Preferences - X: row Envelopes|Yes|C is gone", "Preferences - X: row Envelopes|Yes|D was added"]);
+            Check(other.Count == 2, "a preference that had a value and has another is a loss");
             var (_, aa) = RealModelField.ProgramOwnImport(CsiProgram.Sap2000, Aa2015);
             Check(aa.Count == 1 && aa[0].Contains("the table is gone"), "AA 2015: " + string.Join(" | ", aa));
+        });
+        yield return ("SAP2000 24 lists every table but the design ones empty after a table import: the results are still asked for (issue #802, 2026-12-21)", () =>
+        {
+            var list = CsiProMax.Assistant.Etabs.ComEtabs.ListTables(new AllEmptyLists(true), "SAP2000");
+            bool Empty(string name) => list.Single(t => t.Name == name).Empty;
+            Check(!Empty("Base Reactions") && !Empty("Load Case Definitions"), "a result table is asked for");
+            Check(Empty("Steel Design 1 - Summary Data - AISC 360-10") && !Empty("Preferences - Steel Design - AISC 360-10"), "a design table keeps the program's word");
+            var right = CsiProMax.Assistant.Etabs.ComEtabs.ListTables(new AllEmptyLists(false), "SAP2000");
+            Check(right.Single(t => t.Name == "Base Reactions").Empty, "a model not analysed yet: the program's word stands");
+        });
+        yield return ("SAP2000 24's shorter words are the form's own choices (issue #802, 2026-12-21)", () =>
+        {
+            foreach (var (form, held) in new[] { ("Z Projected", "Z Proj"), ("+Y", "Y"), ("+X", "X") })
+                Check(OlderProgram.Same(form, held, older: true) && !OlderProgram.Same(form, held, older: false), form);
+            Check(!OlderProgram.Same("+Y", "X", older: true), "another axis is another choice");
         });
         yield return ("SAP2000 24 real models: a material that lost a Grade it had, or another field, is not SAP2000's own change", () =>
         {
@@ -95,4 +112,16 @@ static class Sap24OwnImportTests
             Check(ownEtabs.Count == 0 && restEtabs.Count == Aisc.Length, "ETABS: nothing is taken as the program's own");
         });
     }
+}
+
+/// <summary>SAP2000 24's table list as the runs with carried rows had it: every table empty but a preference one, or only the results.</summary>
+public sealed class AllEmptyLists(bool all)
+{
+    public int GetAllTables(ref int n, ref string[] keys, ref string[] names, ref int[] import, ref bool[] empty)
+    {
+        keys = ["Load Case Definitions", "Load Pattern Definitions", "Base Reactions", "Steel Design 1 - Summary Data - AISC 360-10", "Preferences - Steel Design - AISC 360-10"];
+        names = [.. keys]; import = [2, 2, 0, 0, 2]; empty = [all, all, true, true, false]; n = keys.Length;
+        return 0;
+    }
+    public int GetAvailableTables(ref int n, ref string[] keys, ref string[] names, ref int[] import) => 1;
 }
