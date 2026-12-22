@@ -1055,7 +1055,7 @@ public static class S2kWriter
             case "Response Spectrum":
                 // SAP2000 26 keeps a case's modal case in "Load Case Definitions", not in the case's own table (0.4.40).
                 defs.Add(Row(("Case", c.Name), ("Type", "LinRespSpec"), ("InitialCond", "Zero"), ("ModalCase", d.ModalCase), ("DesignType", "Quake"), ("RunCase", "Yes")));
-                To("CASE - RESPONSE SPECTRUM 1 - GENERAL", Row(("Case", c.Name), ("ModalCombo", d.ModalCombo), ("DirCombo", d.DirCombo), ("DampingType", "Constant"), ("ConstDamp", N(d.Damping)), ("EccenRatio", N(d.Eccentricity))));
+                To("CASE - RESPONSE SPECTRUM 1 - GENERAL", Row(("Case", c.Name), ("ModalCombo", d.ModalCombo == "NRC 10 Percent" ? "10 Percent" : d.ModalCombo), ("DirCombo", d.DirCombo), ("DampingType", "Constant"), ("ConstDamp", N(d.Damping)), ("EccenRatio", N(d.Eccentricity))));
                 foreach (var l in d.Loads)
                     To("CASE - RESPONSE SPECTRUM 2 - LOAD ASSIGNMENTS", Row(("Case", c.Name), ("LoadType", "Acceleration"), ("LoadName", Dir(l.Name)), ("CoordSys", "GLOBAL"), ("Angle", N(l.Angle)), ("TransAccSF", N(l.Factor)), ("Function", l.Function ?? "")));
                 return true;
@@ -1064,9 +1064,11 @@ public static class S2kWriter
                 var modalHist = type.Contains("Modal");
                 var sapType = type switch { "Linear Modal History" => "LinModHist", "Nonlinear Modal History (FNA)" => "NonModHist", "Linear Direct History" => "LinDirHist", _ => "NonDirHist" };
                 var prefix = modalHist ? "CASE - MODAL HISTORY" : "CASE - DIRECT HISTORY";
+                // The program's design type: the first load pattern's (S06, 2026-12-22), Quake for a ground acceleration.
+                var design = d.Loads.FirstOrDefault() is { Kind: not "accel" } p1 ? patternTypes.GetValueOrDefault(p1.Name, "Other") : "Quake";
                 defs.Add(modalHist
-                    ? Row(("Case", c.Name), ("Type", sapType), ("InitialCond", initial), ("ModalCase", d.ModalCase), ("DesignType", "Quake"), ("RunCase", "Yes"))
-                    : Row(("Case", c.Name), ("Type", sapType), ("InitialCond", initial), ("DesignType", "Quake"), ("RunCase", "Yes")));
+                    ? Row(("Case", c.Name), ("Type", sapType), ("InitialCond", initial), ("ModalCase", d.ModalCase), ("DesignType", design), ("RunCase", "Yes"))
+                    : Row(("Case", c.Name), ("Type", sapType), ("InitialCond", initial), ("DesignType", design), ("RunCase", "Yes")));
                 To(prefix + " 1 - GENERAL", modalHist
                     ? Row(("Case", c.Name), ("HistoryType", "Transient"), ("OutSteps", d.Steps.ToString(CultureInfo.InvariantCulture)), ("StepSize", N(d.StepSize)), ("DampingType", "Constant"), ("ConstDamp", N(d.Damping)))
                     : Row(("Case", c.Name), ("OutSteps", d.Steps.ToString(CultureInfo.InvariantCulture)), ("StepSize", N(d.StepSize))));
@@ -1090,7 +1092,7 @@ public static class S2kWriter
                 return true;
             }
             case "Buckling":
-                defs.Add(Row(("Case", c.Name), ("Type", "LinBuckling"), ("InitialCond", initial), ("DesignType", "Other"), ("RunCase", "Yes")));
+                defs.Add(Row(("Case", c.Name), ("Type", "LinBuckling"), ("InitialCond", initial), ("DesignType", patternTypes.GetValueOrDefault(d.Loads.FirstOrDefault()?.Name ?? "", "Other")), ("RunCase", "Yes")));
                 To("CASE - BUCKLING 1 - GENERAL", Row(("Case", c.Name), ("NumBuckMode", d.MaxModes.ToString(CultureInfo.InvariantCulture)), ("EigenTol", "1E-09")));
                 foreach (var l in d.Loads) To("CASE - BUCKLING 2 - LOAD ASSIGNMENTS", Row(("Case", c.Name), ("LoadType", "Load pattern"), ("LoadName", l.Name), ("LoadSF", N(l.Factor))));
                 return true;
