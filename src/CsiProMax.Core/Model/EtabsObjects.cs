@@ -239,6 +239,28 @@ public static class EtabsObjects
         return made;
     }
 
+    /// <summary>
+    /// Edit > Copy and Paste, Replicate and Move of a link: a copy whose ends are the link's own, moved in plan by
+    /// <paramref name="to"/> and up by <paramref name="dz"/>, with its property, local axis and what else it carries. An
+    /// end that lands between two stories is a joint that far below the story above. Cut and Copy are on in ETABS 23.2 with
+    /// only a link selected (Edit/edit-links-reverse.jpg, Ahmed 2026-12-22: the forms that still differed).
+    /// </summary>
+    public static LinkObject CopyTo(StructuralModel m, LinkObject k, Func<double, double, (double X, double Y)> to, double dz)
+    {
+        var ends = Ends(m, k) ?? throw new ArgumentException($"Link {k.Label}'s ends are not in the model.");
+        var (xi, yi) = to(ends.I[0], ends.I[1]);
+        var (xj, yj) = to(ends.J[0], ends.J[1]);
+        double zi = ends.I[2] + dz, zj = ends.J[2] + dz, tol = ModelEdit.Tolerance * 10;
+        bool Same(double x, double y, double z, double[] p) => Math.Abs(x - p[0]) <= ModelEdit.Tolerance && Math.Abs(y - p[1]) <= ModelEdit.Tolerance && Math.Abs(z - p[2]) <= tol;
+        if (Same(xi, yi, zi, ends.I) && Same(xj, yj, zj, ends.J)) throw new ArgumentException($"Link {k.Label} would be copied onto itself: give an offset or another story.");
+        if (Math.Min(zi, zj) < m.Elevation(0) - tol) throw new ArgumentException($"Link {k.Label} would go below the model's base.");
+        var (pi, si) = JointAt(m, xi, yi, zi);
+        var (pj, sj) = JointAt(m, xj, yj, zj);
+        var made = AddAt(m, pi, si, pj, sj, k.Property, k.Angle);
+        made.Extra = [.. k.Extra]; made.AssignExtra = k.AssignExtra.Select(l => l.ToList()).ToList();
+        return made;
+    }
+
     /// <summary>After Story Data changes: links on a story taken away go, a renamed story's links follow it; so do curves.</summary>
     public static void StoriesChanged(StructuralModel m, IReadOnlyDictionary<string, string> renamed, IReadOnlySet<string> gone)
     {

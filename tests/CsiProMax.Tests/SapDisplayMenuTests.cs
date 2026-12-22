@@ -29,13 +29,35 @@ static class SapDisplayMenuTests
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
             InOrder(Fn(html, "function sapDisplayMenu(has)"), "Display menu", "[\"Show Undeformed Shape\", \"r:model\", \"F4\"]", "[\"Show Misc Object Assigns\"", "[\"Show Misc Element Assigns\"",
-                "[\"Show Object Load Assigns\", [[\"Joint...\"", "[\"Frame...\"", "[\"Cable...\"", "[\"Tendon...\"", "[\"Area...\"", "[\"Solid...\"", "[\"Link...\"", "[\"Load Pattern...\"", "[\"Load Case...\"",
+                "[\"Show Object Load Assigns\", [[\"Joint...\"", "[\"Frame...\", \"sdl:frame\"", "[\"Cable...\", \"sdl:cable\"", "[\"Tendon...\", \"sdl:tendon\"", "[\"Area...\", \"sdl:shell\"", "[\"Solid...\", \"sdl:solid\"", "[\"Link...\", \"sdl:link\"", "[\"Load Pattern...\"", "[\"Load Case...\"",
                 "[\"Show Element Load Assigns\"", "[\"Show Paths...\"", "[\"Show Load Case Tree...\"", "[\"Show Deformed Shape...\", \"dlg:deformed\", \"F6\"", "[\"Show Forces/Stresses\"",
                 "[\"Show Virtual Work Diagram...\"", "[\"Show Influence Lines...\"", "[\"Show Response Spectrum Curves...\"", "[\"Show Plot Functions...\", \"xy:history\", \"F12\"",
-                "[\"Show Static Pushover Curve...\"", "[\"Show Hinge Results...\"", "[\"Show Floor Vibration Results\"", "[\"Show Tables...\", \"tables\", \"Ctrl+T\"]",
+                "[\"Show Static Pushover Curve...\"", "[\"Show Hinge Results...\"", "[\"Show Floor Vibration Results...\"", "[\"Show Tables...\", \"tables\", \"Ctrl+T\"]",
                 "[\"Save Named Display...\"", "[\"Show Named Display...\"", "[\"Show Named View...\"");
             Check(html.Contains("if (program === \"sap2000\" && window.cpmLive) return sapDisplayMenu(has);", StringComparison.Ordinal), "the SAP2000 Display menu is not used on SAP2000 models");
             Check(html.Contains("if (name.startsWith(\"sdl:\")) return sapDisplay(name.slice(4));", StringComparison.Ordinal), "the Display actions are not wired");
+        });
+        // The forms pictured 2026-12-22 (Edit, View, Select, Options and Display menus): each title and its groups and words.
+        yield return ("sap2000 forms: the Edit, View, Select, Options and Display forms of the 2026-12-22 pictures have SAP2000's titles and boxes", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            void Form(string head, params string[] words)
+            {
+                var body = Fn(html, head);
+                foreach (var w in words) Check(body.Contains(w, StringComparison.Ordinal), head + " lacks " + w);
+            }
+            Form("function sapGridAtPoints(", "Add Grid Lines at Selected Points", "Constant X", "Constant Y", "Constant Z");
+            Form("function sapMergeJoints(", "Merge Selected Points", "Merge Tolerance");
+            Form("function sapAlign(", "Align Selected Points", "Align Points to X-Ordinate", "Align Points to Nearest Line");
+            Form("function sapTrim(", "Trim or Extend Selected Frames", "Trim Frames", "Extend Frames");
+            Form("function sapDivideAreas(", "Divide Selected Areas", "Divide Area Using General Divide Tool Based on Selected Points and Frames", "Local Axes for Added Points", "Restraints and Constraints for Added Points");
+            Form("function sapDivideSolids(", "Divide Selected Solids", "Number of Solids Between Faces");
+            Form("function sapExpandAreas(", "Expand or Shrink Selected Areas", "Offset All Area Edges", "Offset Distance (Positive Distance Expands)");
+            Form("function sapMergeDuplicates(", "\"MergeDuplicates\"", "Assignments that Can Be Merged", "Keep Assignments on Oldest Object");
+            Form("function sapChangeLabels(", "Interactive Name Change", "Choose A Named Item Type", "Auto Relabel Control", "Minimum Number of Digits", "relabel_objects");
+            Form("function sapLimits(", "Set Limits", "Set Axis Limits", "Draw Limits on Plane", "Ignore Limit Settings", "Apply to All Windows");
+            Form("function sapLinesParallel(", "Select Lines Parallel to Coordinate Axes or Plane", "Compare Line Orientation To", "Tolerance Angle");
+            Form("async function sapOptAct(", "Set Database Table Formats File", "Set Table Name Source", "Graphics Mode Settings", "Set Calculator Memory", "Model Auto Save Options", "Save Model Settings");
         });
         yield return ("sap display: Display Load Assigns forms and SAP2000's Choose Tables (Named Sets, Table Formats File, Options/Preferences Data)", () =>
         {

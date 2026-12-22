@@ -7,23 +7,42 @@ namespace CsiProMax.ProgramFiles;
 /// CPM-W with 0.012 in U03 of request 17 (2026-12-06): the radius in field 20 and the properties of the outline with
 /// the four fillets drawn as 15° chords. Area, inertia, section and plastic moduli and radii follow that outline to
 /// within 1e-13 of ETABS's (FilletValues). ETABS's rule for the torsion constant and the shear areas with a fillet is
-/// not known exactly (El Darwish-Johnston's increase was 0.13% over ETABS's J on CPM-W, the shear areas without the
-/// fillet As2 -0.03% and As3 -1.6%), so a fillet radius is refused by name (Ahmed 2026-12-14 22:48 UTC: every gap
-/// accepted earlier as "not exact" must now be identical; the gap he accepted 2026-12-06 12:50 UTC is withdrawn).
+/// not known exactly, and every value must be identical (Ahmed 2026-12-14 22:48 UTC, 2026-12-22: "it should be
+/// matched"), so those come from ETABS's own: the IF lines (metres) and IFM lines (millimetres) of
+/// Seeds/sections-metres-etabs.txt, the rolled sizes ETABS 23.2 made with their radii in SWEEP16. A size it was not
+/// seen to make is refused by name.
 /// The warping constant does not change with the fillet (U03).
 /// </summary>
 public sealed partial class EdbEdits
 {
     /// <summary>Why a fillet radius is not written: the refusal's own words (EdbSave.DefinitionNotes.cs, the tests).</summary>
-    public const string FilletRefusal = "fillet radius: ETABS's J/As2/As3 rule is not known exactly"; // ETABS itself
+    public const string FilletRefusal = "fillet radius: ETABS was not seen to make this size with this radius, and its J/As2/As3 rule is not known exactly"; // ETABS itself
 
-    /// <summary>Refused by name: ETABS's J, As2 and As3 with a fillet are not known exactly (Ahmed 2026-12-14).</summary>
-    public void SetSteelFillet(string name, double d, double b, double tf, double tw, double r) =>
-        throw Refused($"frame section {name}: {FilletRefusal}");
+    /// <summary>ETABS's own values, by record field, for a steel I with this fillet radius in a model whose length unit is
+    /// <paramref name="lengthM"/> metres; null when it was not seen to make it.</summary>
+    static (int Field, double Value)[]? FilletSize(double lengthM, double d, double b, double tf, double tw, double r) =>
+        lengthM == 1 ? MetreSize("IF", d, b, tf, tw, r)
+        : ByRule(lengthM) ? MetreSize("IFM", d / 1000, b / 1000, tf / 1000, tw / 1000, r / 1000)
+        : null;
+
+    /// <summary>Whether the fillet radius can be written with ETABS's own values.</summary>
+    public static bool FilletKnown(double lengthM, double d, double b, double tf, double tw, double r) => FilletSize(lengthM, d, b, tf, tw, r) is not null;
+
+    /// <summary>Gives a steel I its fillet radius, with ETABS's own values for the size.</summary>
+    /// <param name="lengthM">The model's length unit in metres; read from the file's own mesh size when not given.</param>
+    public void SetSteelFillet(string name, double d, double b, double tf, double tw, double r, double? lengthM = null)
+    {
+        var own = FilletSize(lengthM ?? Math.Round(MillimetresPerUnit(), 9) / 1000, d, b, tf, tw, r) ?? throw Refused($"frame section {name}: {FilletRefusal}");
+        var section = Model.Section(PropertiesSection).Field("FrameSections")?.Items?.FirstOrDefault(v => v.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no frame section {name}.");
+        if (!Is(section, "FrameSection", 19) || section.Items![8].Number != 1) throw Refused($"a fillet radius on {name}, which is not a steel I of the proven format");
+        foreach (var (field, value) in FilletValues(d, b, tf, tw, r).Concat(own)) SetDouble(section.Items[field], value);
+        if (section.Field("Polygons") is { } polygons) polygons.Items = null; // drawn again by ETABS, as a new section's
+        Changed();
+    }
 
     /// <summary>The fields of a steel I with fillets that are ETABS's own to 1e-13 (U03): 20 the radius, 33/34 area,
     /// 36/37 inertia, 41-44 section moduli, 45/46 plastic moduli, 47/48 radii of gyration, 50/51 principal inertia.
-    /// J (35) and the shear areas (39, 40) are not among them; kept for when ETABS's rule for those is known.</summary>
+    /// J (35) and the shear areas (39, 40) are not among them: those are ETABS's own (FilletSize).</summary>
     public static (int Field, double Value)[] FilletValues(double d, double b, double tf, double tw, double r)
     {
         var p = FilletOutline(d, b, tf, tw, r);

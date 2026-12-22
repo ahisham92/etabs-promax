@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using CsiProMax.Assistant;
 using CsiProMax.Assistant.Etabs;
 using CsiProMax.Assistant.Tools;
 using CsiProMax.E2k;
@@ -18,7 +19,7 @@ static class EtabsObjectsTests
     static string Sample(string name) => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "samples", name));
 
     static JsonObject Run(OfflineEtabs link, string tool, object args) =>
-        (JsonObject)EtabsObjectTools.All.Single(x => x.Name == tool).Invoke(JsonDocument.Parse(JsonSerializer.Serialize(args)).RootElement, link);
+        (JsonObject)EtabsObjectTools.All.Concat(EditTools.All).First(x => x.Name == tool).Invoke(JsonDocument.Parse(JsonSerializer.Serialize(args)).RootElement, link);
 
     static StructuralModel Again(StructuralModel m) => E2kReader.Read(E2kWriter.Write(m));
 
@@ -95,6 +96,19 @@ $ AREA CURVE DATA
 
     public static IEnumerable<(string Name, Action Body)> All()
     {
+        // SAP2000's Edit > Change Labels: only the labels given change, two can be swapped, and a label in use is refused.
+        yield return ("etabs objects: labels are changed one by one, swapped, and a label in use is refused", () =>
+        {
+            var link = new OfflineEtabs(ModelerCheck.Scratch());
+            string[] Labels() => link.Model.LineAssigns.Select(f => f.Label + "@" + f.Story).ToArray();
+            var two = link.Model.Lines.Select(f => f.Label).Distinct().Take(2).ToArray();
+            var before = Labels();
+            Run(link, "relabel_objects", new { frames = new Dictionary<string, string> { [two[0]] = two[1], [two[1]] = two[0] } });
+            Check(Labels().SequenceEqual(before.Select(l => l.StartsWith(two[0] + "@", StringComparison.Ordinal) ? two[1] + l[two[0].Length..] : l.StartsWith(two[1] + "@", StringComparison.Ordinal) ? two[0] + l[two[1].Length..] : l)), "the two labels were not swapped");
+            var refused = false;
+            try { Run(link, "relabel_objects", new { frames = new Dictionary<string, string> { [two[0]] = two[1] } }); } catch (Exception ex) when (ex.Message.Contains("would be named", StringComparison.Ordinal)) { refused = true; }
+            Check(refused, "a label in use was given twice");
+        });
         yield return ("etabs objects: every object ETABS 23.2 wrote is read into the model, not left as unread lines", () =>
         {
             var m = E2kReader.Read(Full());
@@ -486,6 +500,62 @@ $ AREA CURVE DATA
             Check(whole.SequenceEqual([(102500.0, 101000.0), (102500.0, 103000.0), (104500.0, 101000.0), (104500.0, 103000.0)]), "not trimmed: " + string.Join(" ", whole));
             var off = Corners(new { at = new[] { 200000.0, 200000 }, x = 2000.0, y = 2000.0, stories = new[] { "Story2" }, section = "Slab1", trim = true });
             Check(off.SequenceEqual([(199000.0, 199000.0), (199000.0, 201000.0), (201000.0, 199000.0), (201000.0, 201000.0)]), "on no floor: " + string.Join(" ", off));
+        });
+
+        yield return ("etabs objects: a link is copied, replicated by story and moved as Edit does, alone or beside a frame", () =>
+        {
+            // ETABS 23.2 has Cut and Copy on with only a link selected (Edit/edit-links-reverse.jpg, Ahmed 2026-12-22).
+            var link = new OfflineEtabs(E2kReader.Read(Sample("etabs23-objects-forms-scratch.e2k")));
+            var m = link.Model;
+            Run(link, "add_links", new { links = new[] { new[] { 0.0, 0, 0, 6000 } }, stories = new[] { "Story2" }, property = "Link1" });
+            Run(link, "assign_links", new { links = new[] { "K2" }, angle = 45.0 });
+            (double[] I, double[] J) At(string k) => EtabsObjects.Ends(m, EtabsObjects.Link(m, k)!)!.Value;
+            var from = At("K2");
+            var made = Run(link, "replicate_objects", new { objects = Array.Empty<string>(), links = new[] { "K2" }, mode = "linear", dx = 1500.0, dy = 0.0, dz = 0.0, number = 2 })["links"]!.AsArray().Select(x => x!.GetValue<string>()).ToList();
+            Check(made.SequenceEqual(["K3", "K4"]), "two copies: " + string.Join(",", made));
+            Check(At("K4").I[0] == from.I[0] + 3000 && At("K4").J[1] == from.J[1] && EtabsObjects.Link(m, "K4") is { Property: "Link1", Angle: 45 }, "the second copy is 3000 along X, with the property and angle");
+            var down = Run(link, "replicate_objects", new { links = new[] { "K2" }, mode = "story", stories = new[] { "Story1" }, skip = new[] { "Links:Local Axes" } })["links"]!.AsArray()[0]!.GetValue<string>();
+            Check(EtabsObjects.Link(m, down) is { StoryI: "Story1", StoryJ: "Story1", Angle: 0, Property: "Link1" }, "on Story1, without its angle");
+            var count = EtabsObjects.Links(m).Count;
+            Run(link, "move_objects", new { links = new[] { "K2" }, dx = 0.0, dy = 500.0, dz = 0.0 });
+            Check(EtabsObjects.Links(m).Count == count && At("K2").I[1] == from.I[1] + 500 && EtabsObjects.Link(m, "K2")!.Angle == 45, "moved, the same link");
+            var beam = m.AddBeam(0, 9000, 6000, 9000, "Story2", m.FrameSections.Select(f => f.Name).FirstOrDefault() ?? "None");
+            var both = Run(link, "replicate_objects", new { objects = new[] { beam.Label + "@Story2" }, links = new[] { "K2" }, mode = "linear", dx = 20000.0 });
+            Check(both["made"]!.AsArray().Count == 1 && both["links"]!.AsArray().Count == 1, "a frame and a link together");
+            try { Run(link, "replicate_objects", new { links = new[] { "K2" }, mode = "linear" }); throw new Exception("copied over"); }
+            catch (Exception ex) when (ex.Message.Contains("onto itself")) { }
+            Check(EtabsObjects.Links(E2kReader.Read(E2kWriter.Write(m))).Count == EtabsObjects.Links(m).Count, "all in the .e2k");
+        });
+
+        yield return ("etabs objects: the PC's own plug-ins and cores, for Tools > Add/Show Plugins and the thread count forms", () =>
+        {
+            var root = Path.Combine(Path.GetTempPath(), "cpm-pc-info-" + Guid.NewGuid().ToString("N"));
+            var dll = Path.Combine(root, "CsiProMaxPlugin.dll");
+            var own = Path.Combine(root, "programs", "ETABS 23", "BucklingFEMTool", "BucklingFEM.dll");
+            Directory.CreateDirectory(Path.GetDirectoryName(own)!);
+            Directory.CreateDirectory(Path.Combine(root, "ETABS 22"));
+            Directory.CreateDirectory(Path.Combine(root, "ETABS 23"));
+            try
+            {
+                File.WriteAllText(dll, "");
+                File.WriteAllText(Path.Combine(root, "ETABS 22", "ETABS.ini"), "[PlugIn]\r\n NumberPlugIns=1\r\n PlugInName=Old\r\n PlugInMenuText=Old\r\n PlugInPath=C:\\old.dll\r\n");
+                File.WriteAllText(Path.Combine(root, "ETABS 23", "ETABS.ini"), $"[A]\r\n x=1\r\n[PlugIn]\r\n NumberPlugIns=2\r\n PlugInName=CsiProMaxPlugin\r\n PlugInMenuText=CSI ProMax\r\n PlugInPath={dll}\r\n PlugInName=Gone\r\n PlugInMenuText=Gone\r\n PlugInPath={root}/no.dll\r\n[B]\r\n PlugInName=Not this\r\n");
+                var list = PcInfo.ProgramPlugIns("ETABS", root, Path.Combine(root, "programs"));
+                Check(list.Count == 2 && list[0] == new PcInfo.Listed("CsiProMaxPlugin", "CSI ProMax", dll, true) && list[1] is { Name: "Gone", Found: false }, "the newest version's list: " + string.Join(" | ", list));
+                File.WriteAllText(own, "");
+                Check(PcInfo.ProgramPlugIns("ETABS", root, Path.Combine(root, "programs"))[0] == new PcInfo.Listed("BucklingFEM", "BucklingFEM", own, true, true), "the one the program lists itself comes first");
+                Check(PcInfo.ProgramPlugIns("SAFE", root, root).Count == 0, "none for a program not there");
+            }
+            finally { Directory.Delete(root, true); }
+            // Six fast cores and eight others, as Windows lists them (48 bytes a core), with a record of another kind between.
+            var bytes = new byte[15 * 48];
+            for (var n = 0; n < 15; n++)
+            {
+                BitConverter.GetBytes(n == 7 ? 3 : 0).CopyTo(bytes, n * 48);
+                BitConverter.GetBytes(48).CopyTo(bytes, n * 48 + 4);
+                bytes[n * 48 + 9] = (byte)(n < 6 ? 1 : 0);
+            }
+            Check(PcInfo.Cores(bytes) == (14, 6), "14 cores, 6 of them fast: " + PcInfo.Cores(bytes));
         });
     }
 }

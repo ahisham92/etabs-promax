@@ -30,11 +30,18 @@ static class SapHingeFormTests
                 "<legend>Fiber Definition Options</legend>", "Default From Section", "Define/Show Fibers...", "sapHingePic(st, \"fiberLen\", 0.1)",
                 // Parametric Concrete (9 to 13) and Steel (14).
                 "Hinge Property Data for a Parametric ${kind} P-M2-M3 Hinge  (${esc(name)})", "Relative Hinge Length", "<legend>Force Scale Factors</legend>", "Use Yield Forces", "<legend>Deformation Scale Factors</legend>", "Use Yield Deformations",
-                "Modify/Show Yield Surface Shape Parameters...", "Modify/Show Force-Deformation Relationship...", "Yield Surface Shape for Parametric P-M2-M3 Hinge", "P Exponent for P-M2 Interaction", "Tension, AlphaT2", "Compression, AlphaC3",
-                "M Exponent for M-M Interaction", "{AlphaT2: 2, AlphaC2: 2, AlphaT3: 2, AlphaC3: 2, Beta: 1.1, Gamma: 1.4}", "<legend>2-D Interaction Curve</legend>", "Force-Deformation Data for Parametric Concrete P-M2-M3 Hinge",
-                "Include Strength Loss (M2 and M3 only)", "Axial Force at Balance Point/Comp SF", "Force - Deformation Data (For Information Only - Not Editable - Edit Parameters on Left Side of Form)", "Modify/Show Cyclic Degradation Parameters...",
-                "Modify/Show Deformation Capacities...", "Cyclic Degradation Parameters for Parametric P-M2-M3 Hinge", "Based on BUCDE Points", "Energy<br>Degradation Factor", "Deformation Capacity for Parametric Concrete P-M2-M3 Hinge",
-                "Independent of P and V", "Dependent on P and V", "<legend>P and V Values on which Capacity Depends</legend>", "Deformation Capacity/Deformation SF for Bending about Axis 3", "Ratio of Axis 2 Capacity to Axis 3 Capacity (same for all levels)",
+                "Modify/Show Yield Surface Shape Parameters...", "Modify/Show Force-Deformation Relationship...", "Yield Surface Shape for Parametric P-M2-M3 Hinge", "P Exponent for P-M2 Interaction", "Tension,  AlphaT2", "Compression,  AlphaC3",
+                "M Exponent for M-M Interaction", "AlphaT2: \"2\", AlphaC2: \"2\", AlphaT3: \"2\", AlphaC3: \"2\", Beta: \"1.1\", Gamma: \"1.4\"", "<legend>2-D Interaction Curve</legend>", "Force-Deformation Data for Parametric ${kind} P-M2-M3 Hinge",
+                "Include Strength Loss&nbsp; (M2 and M3 only)", "Axial Force at Balance Point/Comp SF", "Force - Deformation Data&nbsp; (For Information Only - Not Editable -${program === \"sap2000\" ? \" \" : \"\"}Edit Parameters on Left Side of Form)", "Modify/Show Cyclic Degradation Parameters...",
+                "Modify/Show Deformation Capacities...", "Cyclic Degradation Parameters for Parametric P-M2-M3 Hinge", "Based on BUCDE Points", "Energy<br>Degradation Factor", "Deformation Capacity for Parametric ${kind} P-M2-M3 Hinge",
+                "Independent of ${dep}", "Dependent on ${dep}", "P and V Values on which Capacity Depends", "Deformation Capacity/Deformation SF for Bending about Axis 3", "Ratio of Axis 2 Capacity to Axis 3 Capacity&nbsp; (same for all levels)",
+                // The forms pictured 2026-12-22: steel hinge, axial forces, angles, fibers and the user interaction surface.
+                "etHgYield(name, par)", "etHgParFD(name, par, !conc)", "This Number of Axial Force Values Is Specified", "This Number of Angles Is Specified", "Angle in Degrees", "Order Rows",
+                "Specify curves at angles of 0° and 90°.", "Specify curves at angles of 0°, 90°, 180° and 270°.", "Define Fibers for Hinge ", "Overlay Section on Plot", "Clean Fiber Data", "Delete Incomplete Rows",
+                "Fiber Hinge Properties for Hinge ", "Only one P-M2-M3 curve is specified.", "A minimum of 8 P-M2-M3 curves are specified.", "FDOverBAx: \"0.3\", FDOverBBend: \"0.3\"",
+                // Frame sections pictured 2026-12-22: Cold Formed C, Z and Hat, Hybrid I, Precast I and U; Cover Plated I by name.
+                "Cold Formed C Section", "Cold Formed Hat Section", "Cold Formed Z Section", "Angle of Lip (Gamma)", "Built Up Hybrid I-Section", "Include Top Plate", "Include Bottom Plate",
+                "Precast Concrete I / Bulb Tee Girder", "Precast Concrete U Girder", "[\"Cover Plated I\", \"\"]",
                 // OK refuses by name what no SAP2000 save shows.
                 "const why = sapHingeRefused(type, beh);", "hinge: no SAP2000 save shows its records yet, so the Engine does not write it.", "only SAP2000's Deformation Controlled Moment M3 hinge is written into a .SDB",
             })
