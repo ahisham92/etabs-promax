@@ -25578,6 +25578,7 @@ async function hmSapLateral(p, after) {
 // (the P1 and P12 saves keep the speed in the unit the label names).
 // Items: [type, field, label, pictured value, options, more]: n a number box, s a list, t a line of text, c a tick
 // (Yes / No), r a line of choices, h a small line under the one above. more: ind indents the label, gap leaves room above it, unit after the box,
+// (The diaphragm choice is greyed in a model with no rigid diaphragm constraint, and always in API 4F.)
 // on(value) says when it is live (greyed and blank when not), show(value) when it is there at all. A list's choice is a
 // word or [table word, word shown]; the choices no picture opened (terrain, exposure and structure categories, IS 875's
 // importance factors) are the code's own (AS/NZS 1170.2, EN 1991-1-4, IS 875 Part 3, KBC, NTC); one whose SAP2000 word no save has shown starts "?" and is refused by name.
@@ -25714,7 +25715,7 @@ async function sapExposureWidths(p, table, row, angle, after) {
   return d;
 }
 async function sapWindFramed(p, table, row, after, S) {
-  const has = k => row[k] != null && row[k] !== "", api = !!S.frames, dia = api ? [] : await sapDiaphragms(row.Angle || 0), diaph = has("ExposeFrom") ? /diaph/i.test(row.ExposeFrom) : !api, user = row.UserZ === "Yes";
+  const has = k => row[k] != null && row[k] !== "", api = !!S.frames, dia = api ? [] : await sapDiaphragms(row.Angle || 0), diaph = has("ExposeFrom") ? /diaph/i.test(row.ExposeFrom) : dia.length > 0, user = row.UserZ === "Yes";
   const U = esc(hmU().l), modals = ((await hmDefs()).load_cases || []).filter(c => /^modal/i.test(c.type || "")).map(c => c.name), widths = {}; let expose = null;
   // The pictured value: "w" is the diaphragms' own width, and "" of the modal case list the first modal case.
   const start = ([t, k, , v, o]) => v === "w" ? (dia.length && dia[0].width != null ? sapPt(+Math.max(...dia.map(x => x.width || 0)).toPrecision(8)) : "") : o === "modal" ? modals[0] || "" : v;
@@ -25745,7 +25746,7 @@ async function sapWindFramed(p, table, row, after, S) {
   const leg = S.legends || ["Exposure and Pressure Coefficients", "Wind Coefficients"], group = (l, items, h, dead) => `<fieldset ${dead ? "data-dead" : ""} style="margin:0 0 8px;${h ? `min-height:${h}px` : ""}"><legend>${esc(l)}</legend>${items.map(item).join("")}</fieldset>`;
   const fa = S.other === sapWindFA;
   const d = dialog(S.title, `<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
-    <div style="display:flex;flex-direction:column"><fieldset style="margin:0 0 8px;min-height:${S.units ? 0 : 92}px"><legend>${esc(leg[0])}</legend>${(S.first || []).map(item).join("")}<label style="display:block;margin:3px 0;${api && !diaph ? grey : ""}"><input type="radio" name="swE" value="d" ${diaph ? "checked" : ""} ${api && !diaph ? "disabled" : ""}> Exposure from Extents of Rigid Diaphragms</label>
+    <div style="display:flex;flex-direction:column"><fieldset style="margin:0 0 8px;min-height:${S.units ? 0 : 92}px"><legend>${esc(leg[0])}</legend>${(S.first || []).map(item).join("")}<label style="display:block;margin:3px 0;${!dia.length && !diaph ? grey : ""}"><input type="radio" name="swE" value="d" ${diaph ? "checked" : ""} ${!dia.length && !diaph ? "disabled" : ""}> Exposure from Extents of Rigid Diaphragms</label>
         <label style="display:block;margin:3px 0"><input type="radio" name="swE" value="a" ${diaph ? "" : "checked"}> ${esc(S.other)}</label>
         ${fa ? `<div id="swFA" style="padding-left:22px"><label style="display:block"><input type="checkbox" id="swFa"> Include Area Objects</label><label style="display:block"><input type="checkbox" id="swFf" ${api ? "checked" : ""}> Include Frame Objects (Open Structure)</label></div>` : ""}</fieldset>
       <fieldset style="margin:0 0 8px;flex:1;display:flex;flex-direction:column;${S.units ? "" : "min-height:190px"}"><legend>Wind Exposure Parameters</legend><div id="swP">${S.params.map(item).join("")}</div>${api ? "" : `<div style="text-align:center;margin-top:auto;padding-top:14px"><button type="button" id="swX" style="min-width:190px">Modify/Show Exposure Widths...</button></div>`}</fieldset>

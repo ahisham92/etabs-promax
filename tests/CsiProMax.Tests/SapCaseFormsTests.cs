@@ -66,7 +66,7 @@ static class SapCaseFormsTests
             var missing = codes.Where(c => !forms.Contains("\"" + c + "\"", StringComparison.Ordinal) && !(c is "NBCC 2015" or "NBCC 2020" && forms.Contains("[\"2015\", \"2020\"]", StringComparison.Ordinal))).ToList();
             if (missing.Count > 0) throw new Exception("no wind form: " + string.Join(", ", missing));
             var fields = codes.SelectMany(c => CsiProMax.Model.SapLoadTables.Fields["Auto Wind - " + c]).ToHashSet(StringComparer.Ordinal);
-            var used = System.Text.RegularExpressions.Regex.Matches(forms, "sw[NS]\\(\"([A-Za-z0-9]+)\"").Select(m => m.Groups[1].Value).Distinct().ToList();
+            var used = System.Text.RegularExpressions.Regex.Matches(forms, "sw[NS]\\(\"([A-Za-z0-9]+)\",").Select(m => m.Groups[1].Value).Distinct().ToList();
             var strange = used.Where(f => !fields.Contains(f)).ToList();
             if (used.Count < 60 || strange.Count > 0) throw new Exception($"{used.Count} fields; not in SAP2000's wind tables: {string.Join(", ", strange)}");
             Has(v[at..], "wind forms", "Wind Exposure Width Data", "Calculate from Diaphragm Extents", "User Defined", "Trib Width", "Trib Depth", "Trib Height", "Override Diaphragm Eccentricities", "-Overrides (Length)", "X-Dir<br>(Eccen Y)", "Y-Dir<br>(Eccen X)");
