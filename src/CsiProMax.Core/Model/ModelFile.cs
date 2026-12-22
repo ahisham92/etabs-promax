@@ -96,7 +96,12 @@ public static class ModelFile
         model.OpenedFrom = null;
         try
         {
-            var json = ToJson(FromJson(ToJson(model)));
+            var copy = FromJson(ToJson(model));
+            // An empty table list says nothing: a save leaves one and the next edit takes it away, which read as a change
+            // the program's file has no place for (define_stories sent back as it was, Ahmed's run copy, 2026-12-22).
+            if (copy.DefinitionTables is { Count: 0 }) copy.DefinitionTables = null;
+            if (copy.Kept is { Count: 0 }) copy.Kept = null;
+            var json = ToJson(copy);
             return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(json)));
         }
         finally { model.OpenedFrom = was; }
