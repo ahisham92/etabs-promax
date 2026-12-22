@@ -1303,8 +1303,10 @@ public static partial class EdbSave
                 var unequal = !sp && (f.Get("BB") is not null || f.Get("TFB") is not null);
                 if (sd is not { } dd || sb is not { } bb || stw is not { } tww || double.IsNaN(stf) || unequal) { No($"frame section {f.Name} ({f.Shape})"); continue; }
                 var smods = FrameModifiers(f.Lines);
-                if ((sp ? EdbEdits.PipeUnknown(dd, tww, lengthM) : EdbEdits.SteelIUnknown(dd, bb, stf, tww, lengthM)) is { } steelUnknown) { refused.Add($"frame section {f.Name}: {steelUnknown}"); continue; }
-                Do($"add {(sp ? "steel pipe" : "steel I")} {f.Name} {N(dd)} x {N(sp ? tww : bb)} like {anyLike.Name}", e => { e.AddSteelSection(f.Name, anyLike.Name, f.Material, sp, dd, bb, stf, tww, lengthM); e.SetFrameSectionModifiers(f.Name, smods); });
+                // Its fillet radius, when ETABS's own values for it are known (NotesPlan refuses the others by name).
+                var fillet = !sp && RowFillets(now).TryGetValue(f.Name, out var fr) && EdbEdits.FilletKnown(lengthM, dd, bb, stf, tww, fr.R) ? fr.R : 0;
+                if ((sp ? EdbEdits.PipeUnknown(dd, tww, lengthM) : fillet > 0 ? null : EdbEdits.SteelIUnknown(dd, bb, stf, tww, lengthM)) is { } steelUnknown) { refused.Add($"frame section {f.Name}: {steelUnknown}"); continue; }
+                Do($"add {(sp ? "steel pipe" : "steel I")} {f.Name} {N(dd)} x {N(sp ? tww : bb)} like {anyLike.Name}", e => { e.AddSteelSection(f.Name, anyLike.Name, f.Material, sp, dd, bb, stf, tww, lengthM, fillet); e.SetFrameSectionModifiers(f.Name, smods); });
                 continue;
             }
             // From a rectangle of the same material and the same kind of rebar (beam or column), so the copy's other values are

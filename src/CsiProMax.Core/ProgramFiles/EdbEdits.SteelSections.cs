@@ -48,7 +48,8 @@ public sealed partial class EdbEdits
 
     /// <summary>Adds a steel I (d, bf, tf, tw; bottom flange the same) or pipe (d, t) of a steel material.</summary>
     /// <param name="lengthM">The model's length unit in metres: ETABS's number of sides on a pipe goes by its real size.</param>
-    public void AddSteelSection(string name, string like, string material, bool pipe, double d, double b, double tf, double tw, double lengthM)
+    /// <param name="fillet">A steel I's fillet radius, one <see cref="FilletKnown"/> knows, or 0.</param>
+    public void AddSteelSection(string name, string like, string material, bool pipe, double d, double b, double tf, double tw, double lengthM, double fillet = 0)
     {
         var sections = Model.Section(PropertiesSection).Field("FrameSections")?.Items ?? throw NoTemplate("the frame section list");
         if (sections.Any(s => s.Field("Name")?.Text == name)) throw Refused($"a second frame section named {name}");
@@ -59,7 +60,8 @@ public sealed partial class EdbEdits
         if (mi < 0) throw new InvalidDataException($"The model has no material {material}.");
         if (materials[mi].Field("Type")!.Number != SteelType) throw Refused($"a steel section in {material}, which is not a steel");
         if (d <= 0 || tw <= 0 || (!pipe && (b <= 0 || tf <= 0 || 2 * tf >= d || tw >= b)) || (pipe && 2 * tw >= d)) throw Refused($"a steel section of sizes {N(d)} {N(b)} {N(tf)} {N(tw)}");
-        if ((pipe ? PipeUnknown(d, tw, lengthM) : SteelIUnknown(d, b, tf, tw, lengthM)) is { } unknown) throw Refused($"frame section {name}: {unknown}");
+        // With a fillet every value the rules do not give is ETABS's own for that size and radius, set last.
+        if ((pipe ? PipeUnknown(d, tw, lengthM) : fillet > 0 ? null : SteelIUnknown(d, b, tf, tw, lengthM)) is { } unknown) throw Refused($"frame section {name}: {unknown}");
         var section = Fresh(sibling);
         var s = section.Items!;
         SetText(s[0], name);
@@ -115,6 +117,7 @@ public sealed partial class EdbEdits
         section.Field("Color")!.Number = NewColour;
         sections.Add(section);
         Changed();
+        if (!pipe && fillet > 0) SetSteelFillet(name, d, b, tf, tw, fillet, lengthM);
     }
 
     /// <summary>The 50-strip shear area (what OutlineShearArea is without its triangles) of a section made of bands across one axis (from, to, width; bands may overlap and
