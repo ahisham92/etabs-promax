@@ -78,7 +78,7 @@ public sealed partial class SdbEdits
 
         var record = Blank("AutoSeismic", 8);
         var f = record.Items!;
-        if (f.Count != 14 || f[0].Kind != Kind.Int32 || f[1].Kind != Kind.Text) throw NoTemplate("the auto seismic record's layout as the saves showed it");
+        if (f.Count != 19 || f[0].Kind != Kind.Int32 || f[1].Kind != Kind.Text) throw NoTemplate("the auto seismic record's layout as the saves showed it");
         f[0].Number = 27;
         SetText(f[1], "ASCE 7-16");
         foreach (var (field, hex) in Asce716Record)
@@ -92,9 +92,7 @@ public sealed partial class SdbEdits
             }
             else
             {
-                var raw = f[int.Parse(field, CultureInfo.InvariantCulture)];
-                if (raw.Kind != Kind.Raw || raw.Bytes.Length != bytes.Length) throw NoTemplate($"the auto seismic record's field {field}");
-                raw.Bytes = bytes;
+                PutSeismicBlock(f, field, bytes);
             }
         }
         // Ss, S1, Fa and Fv where the saves showed them in ASCE 7-16's block: Ss 1.5 and S1 0.6 in sap-vars x006 against x005
@@ -122,6 +120,22 @@ public sealed partial class SdbEdits
         BinaryPrimitives.WriteDoubleLittleEndian(f[2].Bytes.AsSpan(47), zs.Max());
         BinaryPrimitives.WriteDoubleLittleEndian(f[2].Bytes.AsSpan(55), zs.Min());
         PutAutoLoad(pattern, pf, record, wind: false);
+    }
+
+    /// <summary>Puts one of the record's own blocks in, by the number the saved records name it with: "2" is the general
+    /// block, which holds the eccentricity overrides (none: seven zero bytes from byte 71) in its middle, and "10" the
+    /// block between IBC2012's and NBCC2015's.</summary>
+    static void PutSeismicBlock(List<Value> f, string field, byte[] bytes)
+    {
+        void Raw(int at, ReadOnlySpan<byte> b)
+        {
+            if (f[at].Kind != Kind.Raw || f[at].Bytes.Length != b.Length) throw NoTemplate($"the auto seismic record's field {field}");
+            f[at].Bytes = b.ToArray();
+        }
+        if (field == "10") { Raw(15, bytes); return; }
+        if (field != "2" || bytes.Length != 322 || bytes.AsSpan(71, 7).IndexOfAnyExcept((byte)0) >= 0) throw NoTemplate($"the auto seismic record's field {field}");
+        Raw(2, bytes.AsSpan(0, 71));
+        Raw(7, bytes.AsSpan(78));
     }
 
     /// <summary>The next auto load number (the general block's bytes 2 to 5): one count for the auto seismic and the auto

@@ -2070,6 +2070,39 @@ public static partial class SdbSave
             DoSection($"add shell section {name}{(type is null ? "" : " " + type)} {N(t)}{(bend == t ? "" : "/" + N(bend))} like {from}{(material is null ? "" : " in " + material)}", e => e.AddShellSection(name, from, type, t, bend, colour.Length > 0 ? Color(colour) : null, material));
         }
         foreach (var name in wasShells.Keys.Where(n => !ByKey(now, "AREA SECTION PROPERTIES", "Section").ContainsKey(n))) { owned.Add(("Section", name)); Delete($"delete area section {name}", e => e.DeleteShellSection(name)); }
+        // The layers of a layered shell, new or changed (S09, SdbEdits.SetShellLayers).
+        foreach (var section in T(now, "AREA SECTION PROPERTY LAYERS").Select(r => S(r, "Section")).Distinct())
+        {
+            List<Dictionary<string, string>> Layers(Dictionary<string, List<Dictionary<string, string>>> t) => [.. T(t, "AREA SECTION PROPERTY LAYERS").Where(r => S(r, "Section") == section)];
+            var (had, has) = (Layers(was), Layers(now));
+            if (had.Select(Row).SequenceEqual(has.Select(Row))) continue;
+            foreach (var r in had.Concat(has)) Handled("AREA SECTION PROPERTY LAYERS", r);
+            if (has.Find(r => S(r, "MatBehave") is not ("" or "Directional")) is { } other) { No($"layer {S(other, "LayerName")} of section {section} with material behaviour {S(other, "MatBehave")} (S09 has only Directional)"); continue; }
+            var layers = has.Select(r => new SdbEdits.ShellLayer(S(r, "LayerName"), D(r, "Distance"), D(r, "Thickness"), S(r, "Type"), (int)D(r, "NumIntPts"), S(r, "Material"), D(r, "MatAngle"), S(r, "S11Opt"), S(r, "S22Opt"), S(r, "S12Opt"))).ToList();
+            DoSection($"the {layers.Count} layers of section {section}", e => e.SetShellLayers(section, layers));
+        }
+        // Named property sets, new or changed (S01). Nothing refers to one: SAP2000 copies its values to an object.
+        foreach (var (table, area) in new[] { ("FRAME PROPERTY MODIFIER DEFINITIONS", false), ("AREA STIFFNESS MODIFIER DEFINITIONS", true), ("FRAME RELEASE DEFINITIONS", false) })
+        {
+            var had = ByKey(was, table, "Name");
+            foreach (var (name, r) in ByKey(now, table, "Name"))
+            {
+                if (had.TryGetValue(name, out var old) && Row(old) == Row(r)) continue;
+                if (old is not null) Handled(table, old);
+                Handled(table, r);
+                if (table.StartsWith("FRAME RELEASE", StringComparison.Ordinal))
+                {
+                    bool Free(string f) => S(r, f).Equals("Yes", StringComparison.OrdinalIgnoreCase);
+                    var six = SdbEdits.ReleaseWords.Select(w => (Free(w + "I"), Free(w + "J"), S(r, $"Stiff{w}I").Length > 0 ? D(r, $"Stiff{w}I") : 0, S(r, $"Stiff{w}J").Length > 0 ? D(r, $"Stiff{w}J") : 0)).ToArray();
+                    Do($"named release set {name}", e => e.SetNamedReleases(name, six));
+                }
+                else
+                {
+                    var values = (area ? SdbEdits.AreaModifierFields : SdbEdits.FrameModifierFields).Select(f => S(r, f).Length > 0 ? D(r, f) : 1).ToArray();
+                    Do($"named {(area ? "area" : "frame")} modifier set {name}", e => e.SetNamedModifiers(name, area, values));
+                }
+            }
+        }
         // New tendon sections (by strand area, as PropTendon.SetProp option 1 saves them: sdb-buttons-2 Q12).
         var wasTendons = ByKey(was, "TENDON SECTION DEFINITIONS", "TendonSect");
         // A deleted tendon section (P15g CPM-TS; SdbEdits.DeleteTendonSection: the last one, no tendon using it).

@@ -918,6 +918,8 @@ public sealed partial class SdbEdits
         {
             Field($"ShellSections[{i}].Material", shells[i].Field("Material"));
             Field($"ShellSections[{i}].RebarMaterial", shells[i].Field("RebarMaterial"));
+            var layers = shells[i].Field("Layers")?.Items ?? [];
+            for (var k = 0; k < layers.Count; k++) Field($"ShellSections[{i}].Layers[{k}].Material", layers[k].Field("Material"));
         }
         var solids = root.Field("SolidProperties")?.Items ?? [];
         for (var i = 0; i < solids.Count; i++) Field($"SolidProperties[{i}].Material", solids[i].Field("Material"));
@@ -1181,7 +1183,7 @@ public sealed partial class SdbEdits
     /// by PropArea.SetShell_1 beside P01's Shell-Thin SLAB 350 MM). Plate-Thin is in no save, so it is left out.</summary>
     public static readonly IReadOnlyDictionary<string, (int Code, int Drill)> ShellTypes = new Dictionary<string, (int, int)>
     {
-        ["Shell-Thin"] = (4, 1), ["Shell-Thick"] = (1, 1), ["Membrane"] = (2, 1), ["Plate-Thick"] = (3, 0),
+        ["Shell-Thin"] = (4, 1), ["Shell-Thick"] = (1, 1), ["Membrane"] = (2, 1), ["Plate-Thick"] = (3, 0), ["Shell-Layered"] = (7, 0), // its layers: SetShellLayers (S09)
     };
 
     /// <summary>Adds a shell section after the last one, a copy of another of any learnt shell type given the new type
@@ -1201,10 +1203,11 @@ public sealed partial class SdbEdits
         if (type is not null)
         {
             var (code, drill) = ShellTypes.TryGetValue(type, out var t) ? t : throw Refused($"a {type} shell section (no SAP2000 26.3 save shows one made)");
-            if (code != template.Field("Type")!.Number && !ShellTypes.Values.Any(x => x.Code == template.Field("Type")!.Number && x.Drill == template.Items![28].Number))
+            if (code != template.Field("Type")!.Number && !ShellTypes.Values.Any(x => x.Code == template.Field("Type")!.Number && x.Drill == template.Field("DrillDOF")!.Number))
                 throw Refused($"a {type} shell section like {like}, whose shell type code {template.Field("Type")!.Number} is not learnt");
             copy.Field("Type")!.Number = code;
-            copy.Items![28].Number = drill;
+            copy.Field("DrillDOF")!.Number = drill;
+            if (code != 7 && copy.Field("Layers") is { Items: not null } layers) { layers.Items = null; layers.Rows = layers.Columns = 0; copy.Field("NumLayers")!.Number = 0; }
         }
         SetMaterialOf(copy, material);
         SetText(copy.Items![1], ""); // PropArea.SetShell_1 gives no GUID (D19011 Q11)
@@ -1906,7 +1909,7 @@ public sealed partial class SdbEdits
         AddStaticCase(name, loads);
         AddLimitStateEntries(states);
         var c = List("LoadCases")[^1];
-        var block = c.Field("NonlinearDisp")?.Items is [{ Items: [{ Kind: Kind.Raw } disp] }] ? disp : null;
+        var block = c.Field("NonlinearDisp")?.Items is [{ Items: [{ Kind: Kind.Raw } disp, ..] }] ? disp : null;
         if (c.Items![5].Kind is not (Kind.Int32 or Kind.Int16 or Kind.Byte) || c.Items[6] is not { Kind: Kind.Raw, Bytes.Length: > 4 } six
             || c.Field("Nonlinearity")?.Items is not [{ Kind: Kind.Raw, Bytes.Length: > 1 } nonlinear] || block is not { Bytes.Length: >= 8 })
             throw NoTemplate("a load case record of the shape SAP2000 26.3 saved");
@@ -1950,7 +1953,7 @@ public sealed partial class SdbEdits
         AddStaticCase(name, [(patterns[0].Field("Name")!.Text, 1)]);
         AddLimitStateEntries(states);
         var c = List("LoadCases")[^1];
-        var block = c.Field("NonlinearDisp")?.Items is [{ Items: [{ Kind: Kind.Raw, Bytes.Length: > 75 } disp] }] ? disp : null;
+        var block = c.Field("NonlinearDisp")?.Items is [{ Items: [_, _, _, { Kind: Kind.Raw, Bytes.Length: > 75 - Disp } disp] }] ? disp : null;
         var control = c.Field("SolutionControl")?.Items is [{ Kind: Kind.Raw, Bytes.Length: >= 56 } sc] ? sc : null;
         var list = c.Field("Loads")!;
         if (c.Items![5].Kind is not (Kind.Int32 or Kind.Int16 or Kind.Byte) || block is null || control is null
@@ -1962,7 +1965,7 @@ public sealed partial class SdbEdits
         var bytes = CaseBytes(c);
         BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(CaseType), 5);
         BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(CaseType2), 2);
-        block.Bytes = (byte[])block.Bytes.Clone(); block.Bytes[75] = 0;
+        block.Bytes = (byte[])block.Bytes.Clone(); block.Bytes[75 - Disp] = 0;
         control.Bytes = (byte[])control.Bytes.Clone();
         BinaryPrimitives.WriteInt32LittleEndian(control.Bytes.AsSpan(44), steps);
         BinaryPrimitives.WriteDoubleLittleEndian(control.Bytes.AsSpan(48), stepSize);
@@ -1987,6 +1990,10 @@ public sealed partial class SdbEdits
         c.Field("NumLoads")!.Number = items.Count;
         Count(list);
     }
+
+    /// <summary>Where the second part of a case's load application block starts, after its number of stages and their list
+    /// (S08, 2026-12-22): the byte places named in this file count from the start of the block of a case with no stages.</summary>
+    internal const int Disp = 25;
 
     /// <summary>The modal combinations by their number from 1, in SAP2000's words.</summary>
     internal static readonly string[] ModalCombos = ["CQC", "SRSS", "ABS", "GMC", "10 Percent", "Double Sum"];
@@ -2020,7 +2027,7 @@ public sealed partial class SdbEdits
         AddStaticCase(name, [.. loads.Select(l => (l.Pattern, l.Factor))]);
         AddLimitStateEntries(states);
         var c = List("LoadCases")[^1];
-        var block = c.Field("NonlinearDisp")?.Items is [{ Items: [{ Kind: Kind.Raw, Bytes.Length: > 75 } disp] }] ? disp : null;
+        var block = c.Field("NonlinearDisp")?.Items is [{ Items: [_, _, _, { Kind: Kind.Raw, Bytes.Length: > 75 - Disp } disp] }] ? disp : null;
         var control = c.Field("SolutionControl")?.Items is [{ Kind: Kind.Raw, Bytes.Length: >= 56 } sc] ? sc : null;
         var items = c.Field("Loads")!.Items!;
         if (c.Items![5].Kind is not (Kind.Int32 or Kind.Int16 or Kind.Byte) || block is null || control is null || c.Items[6] is not { Kind: Kind.Raw, Bytes.Length: >= 8 } six || items.Count != loads.Count
@@ -2032,7 +2039,7 @@ public sealed partial class SdbEdits
         six.Bytes = (byte[])six.Bytes.Clone();
         BinaryPrimitives.WriteInt32LittleEndian(six.Bytes.AsSpan(4), modal);
         BinaryPrimitives.WriteInt32LittleEndian(CaseBytes(c).AsSpan(CaseType2), history ? 2 : 5);
-        if (type is 7 or 8) { block.Bytes = (byte[])block.Bytes.Clone(); block.Bytes[75] = 0; }
+        if (type is 7 or 8) { block.Bytes = (byte[])block.Bytes.Clone(); block.Bytes[75 - Disp] = 0; }
         if (!history) return;
         control.Bytes = (byte[])control.Bytes.Clone();
         BinaryPrimitives.WriteInt32LittleEndian(control.Bytes.AsSpan(44), steps);
@@ -2090,7 +2097,7 @@ public sealed partial class SdbEdits
         AddStaticCase(name, [(patterns[0].Field("Name")!.Text, 1)]);
         AddLimitStateEntries(states, first: 2);
         var c = List("LoadCases")[^1];
-        var block = c.Field("NonlinearDisp")?.Items is [{ Items: [{ Kind: Kind.Raw, Bytes.Length: >= 100 } disp] }] ? disp : null;
+        var block = c.Field("NonlinearDisp")?.Items is [{ Items: [_, _, _, { Kind: Kind.Raw, Bytes.Length: >= 100 - Disp } disp] }] ? disp : null;
         var list = c.Field("Loads")!;
         if (c.Items![5].Kind is not (Kind.Int32 or Kind.Int16 or Kind.Byte) || block is null || c.Items[6] is not { Kind: Kind.Raw, Bytes.Length: >= 8 } six
             || list.Items is not [{ Items: [{ Kind: Kind.Int32 }, _, _, { Kind: Kind.Double, Bytes.Length: 8 }, { Kind: Kind.Int32 }, _, { Kind: Kind.Double }, _, { Kind: Kind.Raw, Bytes.Length: 49 }] } first])
@@ -2105,10 +2112,10 @@ public sealed partial class SdbEdits
         BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(CaseType2), 2);
         BinaryPrimitives.WriteDoubleLittleEndian(bytes.AsSpan(55), eccentricity);
         block.Bytes = (byte[])block.Bytes.Clone();
-        block.Bytes[31] = (byte)dir;
-        BinaryPrimitives.WriteDoubleLittleEndian(block.Bytes.AsSpan(35), dir == 2 ? absFactor : 1);
-        BinaryPrimitives.WriteInt32LittleEndian(block.Bytes.AsSpan(43), modes);
-        BinaryPrimitives.WriteDoubleLittleEndian(block.Bytes.AsSpan(92), damping);
+        block.Bytes[31 - Disp] = (byte)dir;
+        BinaryPrimitives.WriteDoubleLittleEndian(block.Bytes.AsSpan(35 - Disp), dir == 2 ? absFactor : 1);
+        BinaryPrimitives.WriteInt32LittleEndian(block.Bytes.AsSpan(43 - Disp), modes);
+        BinaryPrimitives.WriteDoubleLittleEndian(block.Bytes.AsSpan(92 - Disp), damping);
         var items = new List<Value>();
         foreach (var (direction, function, factor, angle) in entries)
         {
@@ -2506,7 +2513,7 @@ public sealed partial class SdbEdits
                 Kind.Double => new Value { Kind = f.Kind, Name = f.Name, Bytes = new byte[8] },
                 Kind.Text => new Value { Kind = f.Kind, Name = f.Name, Bytes = [] },
                 Kind.Raw => new Value { Kind = f.Kind, Name = f.Name, Bytes = new byte[f.Size] },
-                Kind.Byte or Kind.Int16 or Kind.Int32 or Kind.Int64 or Kind.List or Kind.Record => new Value { Kind = f.Kind, Name = f.Name },
+                Kind.Byte or Kind.Int16 or Kind.Int32 or Kind.Int64 or Kind.List or Kind.Record or Kind.Table => new Value { Kind = f.Kind, Name = f.Name },
                 _ => throw NoTemplate($"a blank field of kind {f.Kind}"),
             });
         }
@@ -2822,7 +2829,7 @@ public sealed partial class SdbEdits
         var switches = c.Items![3];
         switches.Items = Enumerable.Range(0, 6).Select(_ => new Value { Kind = Kind.Byte }).ToList();
         switches.Rows = 1; switches.Columns = 6;
-        SetBytes(c.Items[4], 0, DiaphragmZ);
+        SetConstraintRest(c, DiaphragmZ);
         list.Add(c);
         Recount("Constraints");
     }

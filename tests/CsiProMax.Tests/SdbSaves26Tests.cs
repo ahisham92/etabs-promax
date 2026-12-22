@@ -127,6 +127,76 @@ static partial class SdbSaves26Tests
                 }
                 finally { File.Delete(output); }
             });
+        yield return ("sdb saves26: named modifier and release sets are S01 byte for byte (CPM_SAP_SAVES26)", () =>
+            Same(folder, "P01", "S01", e =>
+            {
+                e.SetNamedModifiers("FMOD1", false, [1, 1, 1, 0.5, 1, 0.35, 1, 1]);
+                e.SetNamedModifiers("AMOD1", true, [1, 1, 1, 0.25, 0.25, 1, 1, 1, 1, 1]);
+                (bool, bool, double, double) no = (false, false, 0, 0);
+                e.SetNamedReleases("FREL1", [no, no, no, no, no, (true, true, 0, 0)]);
+                e.SetNamedReleases("FREL2", [no, no, no, no, no, (true, false, 1000, 0)]);
+            }, null, guids: true));
+        yield return ("sdb saves26: the layers given to a layered section are S09's (CPM_SAP_SAVES26)", () =>
+        {
+            var model = ProgramModel.Open(Path.Combine(folder, "S09.sdb"));
+            Value Layers(string name) => model.Section(1).Field("ShellSections")!.Items!.First(x => x.Field("Name")!.Text == name).Field("Layers")!;
+            var want = Bytes(Layers("LAY1"));
+            const double bar = 0.0006633333333333334;
+            var file = new SdbEdits(model);
+            file.SetShellLayers("LAY1", [new("other", 0, 1, "Shell", 1, "35/45", 0, "Linear", "Linear", "Linear")]);
+            if (Bytes(Layers("LAY1")) == want) throw new Exception("the layers did not change");
+            file.SetShellLayers("LAY1", [new("ConcM", 0, 0.3, "Membrane", 5, "35/45", 0, "Nonlinear", "Nonlinear", "Nonlinear"), new("ConcP", 0, 0.3, "Plate", 5, "35/45", 0, "Linear", "Linear", "Linear"),
+                new("Bar1", 0, bar, "Shell", 1, "A615Gr60", 0, "Nonlinear", "Inactive", "Inactive"), new("Bar2", 0, bar, "Shell", 1, "A615Gr60", 90, "Nonlinear", "Inactive", "Inactive")]);
+            if (Bytes(Layers("LAY1")) != want) throw new Exception("LAY1's layers are not S09's");
+        });
+        // The files the Engine could not open before 2026-12-22 (named sets, a vehicle with lengths, a floor vibration set, eccentricity
+        // overrides, stages, steady state and PSD loads, layers): what each added reads as SAP2000's own text file has it.
+        foreach (var (save, tables) in new (string, string[])[]
+        {
+            ("S01", ["FRAME PROPERTY MODIFIER DEFINITIONS", "AREA STIFFNESS MODIFIER DEFINITIONS", "FRAME RELEASE DEFINITIONS"]),
+            ("S02", ["CONNECTIVITY - FRAME"]), ("S03", ["CONNECTIVITY - FRAME"]), ("S05", ["CONNECTIVITY - FRAME"]), ("S09b", ["CONNECTIVITY - FRAME"]),
+            ("S04", ["CONSTRAINT DEFINITIONS - DIAPHRAGM", "JOINT CONSTRAINT ASSIGNMENTS"]),
+            ("S08", ["CASE - STATIC 5 - NONLINEAR STAGE DEFINITIONS", "CASE - STATIC 6 - NONLINEAR STAGE DATA"]),
+            ("S09", ["AREA SECTION PROPERTY LAYERS", "AREA SECTION PROPERTIES"]),
+            ("V5", ["CASE - STEADY STATE 1 - GENERAL", "CASE - STEADY STATE 2 - LOAD ASSIGNMENTS", "CASE - STEADY STATE 6 - CONSTANT DAMPING",
+                "CASE - POWER SPECTRAL DENSITY 1 - GENERAL", "CASE - POWER SPECTRAL DENSITY 2 - LOAD ASSIGNMENTS", "CASE - POWER SPECTRAL DENSITY 6 - CONSTANT DAMPING", "FUNCTION - STEADY STATE - USER"]),
+        })
+            yield return ($"sdb saves26: {save} opens and reads as its .$2k (CPM_SAP_SAVES26)", () =>
+            {
+                var read = CsiProMax.CsiTables.CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(Path.Combine(folder, save + ".sdb"))).Text);
+                var sap = CsiProMax.CsiTables.CsiTableText.Parse(File.ReadAllText(Path.Combine(folder, save + ".$2k")));
+                foreach (var table in tables)
+                {
+                    // Every save solved its steady state directly, so the solution type's place is not shown.
+                    string Rows(Dictionary<string, List<Dictionary<string, string>>> t) => string.Join("\n", (t.GetValueOrDefault(table) ?? []).Select(r => string.Join(";", r.Where(x => x.Value.Length > 0 && x.Key != "SolType").OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => x.Key + "=" + x.Value))).Order(StringComparer.Ordinal));
+                    if (!sap.ContainsKey(table)) throw new Exception($"{save}.$2k has no {table}");
+                    Equal(table, Rows(sap), Rows(read));
+                }
+            });
+        // What the Engine has no form for stays in the file: S08 saved unchanged keeps its stages, steady state and PSD cases,
+        // and named sets and layers go into P01 through the Engine's own model.
+        yield return ("sdb saves26: S08 saved from the Engine keeps its cases (CPM_SAP_SAVES26)", () => Saved(folder, "S08", null, "CASE - ", "LOAD CASE DEFINITIONS"));
+        yield return ("sdb saves26: S01's named sets save into P01 through the Engine (CPM_SAP_SAVES26)", () => Saved(folder, "P01", "S01", "FRAME PROPERTY MODIFIER", "AREA STIFFNESS MODIFIER", "FRAME RELEASE DEFINITIONS"));
+    }
+
+    /// <summary>Saves the model of <paramref name="from"/> (null: the file's own) over a copy of <paramref name="onto"/> as the Engine
+    /// does, and wants the tables that start with <paramref name="tables"/> back as they were in it.</summary>
+    static void Saved(string folder, string onto, string? from, params string[] tables)
+    {
+        var output = Path.Combine(Path.GetTempPath(), "cpm-s26-" + Guid.NewGuid().ToString("N")[..8] + ".sdb");
+        try
+        {
+            File.Copy(Path.Combine(folder, onto + ".sdb"), output);
+            string Rows(string sdb) => string.Join("\n", CsiProMax.CsiTables.CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(sdb)).Text).Where(t => tables.Any(x => t.Key.StartsWith(x, StringComparison.Ordinal)))
+                .SelectMany(t => t.Value.Select(r => t.Key + " " + string.Join(";", r.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => x.Key + "=" + x.Value)))).Order(StringComparer.Ordinal));
+            var source = Path.Combine(folder, (from ?? onto) + ".sdb");
+            var want = Rows(source);
+            if (want.Length == 0) throw new Exception("the save has none of the tables");
+            var r = SdbSave.Save(output, ProgramModelOpen.ReadItself(source)!.Model, output);
+            if (r.Refused.Count > 0) throw new Exception("refused: " + string.Join("; ", r.Refused.Take(4)));
+            Equal("saved", want, Rows(output));
+        }
+        finally { File.Delete(output); }
     }
 
     static void Equal(string what, string want, string have)

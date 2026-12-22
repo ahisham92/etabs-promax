@@ -565,10 +565,11 @@ public static partial class S2kReader
             var c = Enumerable.Range(1, count).Select(i => S(r, "Joint" + i.ToString(CultureInfo.InvariantCulture))).Where(joints.ContainsKey).Select(j => joints[j]).ToList();
             if (c.Count >= 3 && AreaKindOf(c) == AreaKind.Wall && sectionOf.TryGetValue(S(r, "Area"), out var s)) upright.Add(s);
         }
+        var layers = use("AREA SECTION PROPERTY LAYERS").ToLookup(r => S(r, "Section"), StringComparer.Ordinal);
         foreach (var r in use("AREA SECTION PROPERTIES"))
         {
             var name = S(r, "Section");
-            var modelling = S(r, "Type") switch { "Shell-Thick" => "ShellThick", "Membrane" => "Membrane", "Shell-Layered/Nonlinear" => "Layered", _ => "ShellThin" };
+            var modelling = S(r, "Type") switch { "Shell-Thick" => "ShellThick", "Membrane" => "Membrane", "Shell-Layered" or "Shell-Layered/Nonlinear" => "Layered", _ => "ShellThin" };
             var thickness = D(r, "Thickness", D(r, "BendThick"));
             // Plane, Asolid and the plate shells: an Engine shell section of the same name (so the areas keep it) and
             // SAP2000's own row, which goes back to SAP2000 as it was.
@@ -584,6 +585,13 @@ public static partial class S2kReader
             try
             {
                 var sec = PropertyDefs.SetShellType(m, name, m.ShellSections.Exists(x => x.Name == name) ? name : null, upright.Contains(name) || !sectionOf.ContainsValue(name) && S(r, "Color") == "Red", PropertyDefs.SlabTypes.FirstOrDefault(x => x.Equals(S(r, "SlabType"), StringComparison.OrdinalIgnoreCase)) ?? "Slab", modelling, thickness, S(r, "Material"), false);
+                // The layers of a layered shell, as the rows the layer form and the .s2k writer use.
+                if (layers.Contains(name))
+                    DefineTables.Set(m, sec.IsWall ? "Wall Property Definitions - Layers" : "Slab Property Definitions - Layers", name, [.. layers[name].Select(l => new Dictionary<string, string>(StringComparer.Ordinal)
+                    {
+                        ["LayerName"] = S(l, "LayerName"), ["Distance"] = S(l, "Distance"), ["Thickness"] = S(l, "Thickness"), ["ModelType"] = S(l, "Type"), ["NumIntPts"] = S(l, "NumIntPts"), ["Material"] = S(l, "Material"),
+                        ["MatAng"] = S(l, "MatAngle"), ["Behavior"] = S(l, "MatBehave"), ["S11"] = S(l, "S11Opt"), ["S22"] = S(l, "S22Opt"), ["S12"] = S(l, "S12Opt"),
+                    })]);
                 var mods = new Dictionary<string, double>();
                 foreach (var (k, key) in new[] { ("F11MOD", "F11Mod"), ("F22MOD", "F22Mod"), ("F12MOD", "F12Mod"), ("M11MOD", "M11Mod"), ("M22MOD", "M22Mod"), ("M12MOD", "M12Mod"), ("V13MOD", "V13Mod"), ("V23MOD", "V23Mod"), ("MMOD", "MMod"), ("WMOD", "WMod") })
                     mods[k] = D(r, key, 1);
