@@ -40,6 +40,18 @@ static class EtabsFinalSaves4Tests
             Check(refused, "not refused where no save shows it");
         });
 
+        yield return ("finalsaves4: a composite spandrel given no length keeps the wall's, or ETABS's 1200 mm", () =>
+        {
+            var m = Templates.ConcreteFrame("Spandrel", [6], [4], 1, 3);
+            var concrete = m.Materials[0].Name;
+            PropertyDefs.CompositeWall Data(double? length, bool spandrel) => new(concrete, concrete, length, 0.3, 0.012, 0.012, 0.016, 0.3, 1, 1, spandrel);
+            double? Length(string name, string? was, PropertyDefs.CompositeWall c) => PropertyDefs.SetShellType(m, name, was, true, "", "Composite", 0.3, concrete, false, null, c).Number("WALLLENGTH");
+            var metres = m.FromMetres(1.2);
+            Check(Length("W1", null, Data(null, true)) is { } made && Math.Abs(made - metres) < 1e-9, "a new spandrel");
+            Check(Length("W2", null, Data(2, false)) == 2 && Length("W2", "W2", Data(null, true)) == 2, "a wall changed to a spandrel");
+            Check(Length("W3", null, Data(null, false)) is null, "a wall with no length is not given one");
+        });
+
         if (!File.Exists(At("Y01")) || !File.Exists(At("Y03b"))) yield break;
         foreach (var (save, inPlane, outOfPlane, spandrel) in new[] { ("Y01", 0.7, 0.5, false), ("Y02", 1.0, 1.0, true) })
             yield return ($"finalsaves4: composite wall Wall1 ({(spandrel ? "spandrel" : "modifiers 0.7 / 0.5")}) is ETABS's {save}", () =>
