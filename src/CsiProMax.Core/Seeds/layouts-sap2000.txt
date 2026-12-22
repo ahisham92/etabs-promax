@@ -298,7 +298,7 @@ SECTIONCUTQUADARRAY@1: L(d):X L(d):Y L(d):Z   # P15f CPM-SC13: the four corners'
 # exposures, angles and site values). The fields inside the blocks are not split yet.
 AutoWind@14: i s:Code x96 o:Exposure o:BridgeAngles
 AutoExposure@1: i L(i):Diaphragms L(d) L(d):X L(d):Y L(d) L(d) L(d) L(d) L(d) L(d):TribHeight x679   # P1 (2026-12-12): one item a rigid diaphragm (its constraint's place); the ten lists are empty in a model without one (P12, D05)
-S_WindBridgeAngles@2: x121
+S_WindBridgeAngles@2: x3 L(d):Angles L(d):Transverse L(d):Longitudinal x115   # three switches, the skew angles with their two coefficients (AASHTO, CSA S6 and IRC 6 at 0 to 90, W14a 2026-12-22; empty for every other code), then the bridge values
 # The code records are shared with response spectrum functions (FUNCSHUNARRAY); each is given the smaller of the two
 # sizes seen and the parent keeps the rest as a raw block after it.
 # The eccentricity overrides sit inside the general block, S04's Q-ECC (2026-12-22): the tick, the diaphragms by their

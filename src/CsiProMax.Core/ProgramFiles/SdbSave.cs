@@ -796,6 +796,8 @@ public static partial class SdbSave
                 if (!stations.Exists(x => S(x, "Cable") == S(c, "Cable")) && fileStations.Find(x => S(x, "Cable") == S(c, "Cable")) is { } given) stations.Add(new(given, StringComparer.OrdinalIgnoreCase));
         }
         CasesAsExported(file, engine);
+        WindsAsExported(engine);
+        KeptCasesAsExported(engine);
         var o = new Dictionary<string, List<Dictionary<string, string>>>(StringComparer.OrdinalIgnoreCase);
         foreach (var (table, rows) in engine)
         {
@@ -807,13 +809,13 @@ public static partial class SdbSave
                         foreach (var k in new[] { "Color", "StiffDFact", "DJ", "TransCE", "FLDamper" })
                             if (!r.ContainsKey(k) && had.TryGetValue(k, out var v)) r[k] = v;
             // A history, spectrum or buckling case's rows are already as SAP2000 exports them (CasesAsExported): every other field stays, to be written or refused.
-            var fields = !CaseSettingTables.Contains(table) && !TimedLoadTables.Contains(table) && file.TryGetValue(table, out var f) && f.Count > 0 ? f.SelectMany(r => r.Keys).ToHashSet(StringComparer.OrdinalIgnoreCase) : null;
+            var fields = !CaseSettingTables.Contains(table) && !TimedLoadTables.Contains(table) && !WholeCaseTable(table) && file.TryGetValue(table, out var f) && f.Count > 0 ? f.SelectMany(r => r.Keys).ToHashSet(StringComparer.OrdinalIgnoreCase) : null;
             // Fields SAP2000's export has only when a row uses them: a mass source from loads names its patterns and factors
             // (SdbModel.MassSource, x032), which a file whose mass sources take no loads has not got. Dropping them took the
             // Engine's patterns away and the change was not written (define_mass_source, 0.4.115 every-command test).
             if (fields is not null && OnlyWhenUsed.TryGetValue(table, out var extra)) fields.UnionWith(extra);
             // A seismic code's row has a field only when its options use it (S04's S1 beside S03's row without one).
-            if (fields is not null && table.StartsWith("AUTO SEISMIC - ", StringComparison.OrdinalIgnoreCase)) fields.UnionWith(rows.SelectMany(r => r.Where(kv => kv.Value.Length > 0).Select(kv => kv.Key)));
+            if (fields is not null && (table.StartsWith("AUTO SEISMIC - ", StringComparison.OrdinalIgnoreCase) || table.StartsWith("AUTO WIND - ", StringComparison.OrdinalIgnoreCase))) fields.UnionWith(rows.SelectMany(r => r.Where(kv => kv.Value.Length > 0).Select(kv => kv.Key)));
             // A cable's added weight, projected load and geometry switches are not in an export whose cables have none: kept
             // when set, so a cable given one is refused by name rather than written without it (every-option test 2026-12-15).
             var used = table.Equals("CABLE SHAPE DATA", StringComparison.OrdinalIgnoreCase) ? new[] { "AddedWt", "ProjLoad", "UseDefGeom", "UseFrames" } : [];
@@ -1222,8 +1224,8 @@ public static partial class SdbSave
             // A Quake or Wind pattern with no auto lateral load (AutoLoad=None in SAP2000's own export) is written like a
             // Live or Other one with its own type (sap-cmd C02 to C05, Ahmed 2026-12-06); an auto lateral load is not.
             var noAuto = !r.ContainsKey("AutoLoad") || type is "Quake" or "Wind" && S(r, "AutoLoad") == "None";
-            // A Quake pattern with an auto seismic code: the pattern as above, then its code's row (SeismicRows, below).
-            if (type == "Quake" && SdbSeismic.Find(S(r, "AutoLoad")) is not null) noAuto = true;
+            // A Quake or Wind pattern with an auto lateral code: the pattern as above, then its code's row (SeismicRows and WindRows, below).
+            if (type == "Quake" && SdbSeismic.Find(S(r, "AutoLoad")) is not null || type == "Wind" && SdbWind.Find(S(r, "AutoLoad")) is not null) noAuto = true;
             if (like is null || !noAuto) { No($"load pattern {name} ({type})"); continue; }
             long? designType = S(like, "DesignType").Equals(type, StringComparison.OrdinalIgnoreCase) ? null : type switch { "Super Dead" => 2, "Live" => 3, "Quake" => 5, "Wind" => 6, "Other" => 8, "Prestress" => 34, _ => -1 };
             if (designType == -1) { No($"load pattern {name} ({type})"); continue; }
@@ -1500,6 +1502,8 @@ public static partial class SdbSave
                 // align_joints redraw the moved frames under new labels, button test qc-1715, 2026-12-06).
                 if (rb is null && owned.Contains(("Frame", frame))) continue;
                 // A new frame's are set once the plan has added it (a brace drawn pinned, every-command test 2026-12-06).
+                // Releases taken off are x045's change the other way: the six numbers are 0 again, as the base has them.
+                if (rb is null && what is not ("local axis angle" or "modifiers")) { Do($"frame {frame}: releases none", e => e.SetFrameReleases(frame, new bool[6], new bool[6])); continue; }
                 if (rb is null) { No($"frame {frame}: {what} taken off"); continue; }
                 switch (what)
                 {
@@ -2952,6 +2956,7 @@ public static partial class SdbSave
 
         // The auto seismic codes, after the patterns, constraints and functions their rows name.
         SeismicRows(was, now, Handled, Do, No);
+        WindRows(was, now, Handled, Do, No);
 
         // Every other difference is named.
         bool Owned(Dictionary<string, string> r) => r.Any(kv => owned.Contains((kv.Key, kv.Value)));
@@ -3200,6 +3205,9 @@ public static partial class SdbSave
             ["MaxIterCS"] = "10", ["MaxIterNR"] = "40", ["ItConvTol"] = "0.0001", ["TFMaxIter"] = "10", ["TFTol"] = "0.01", ["TFAccelFact"] = "1", ["TFNoStop"] = "No",
         },
     };
+
+    /// <summary>The stage, steady state and power spectral density tables: every field stays, to be written or refused.</summary>
+    static bool WholeCaseTable(string table) => new[] { StageTable, OperationTable, "CASE - STEADY STATE", "CASE - POWER SPECTRAL DENSITY" }.Any(t => table.StartsWith(t, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Every row the tables give for a load case, by table.</summary>
     static List<(string Table, Dictionary<string, string> Row)> NonlinearRows(Dictionary<string, List<Dictionary<string, string>>> now, string name) =>
