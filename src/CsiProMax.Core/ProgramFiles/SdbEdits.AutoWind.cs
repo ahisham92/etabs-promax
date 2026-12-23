@@ -83,12 +83,19 @@ static class SdbWind
         new("AS-NZS 1170 2 2011", 21, "AS/NZS 1170.2:2011", Start + "Ka=1   Kc=1   Kl=1   Kp=1   ASCECase=\"No Torsion\"   UserZ=No   WindSpeed=50   TerrainCat=2   Md=1   Ms=1   Mt=1   Cdyn=1" + End, As1170),
         new("BOCA96", 3, "BOCA96", Start + "UserZ=No   WindSpeed=70   Exposure=B   I=1   GhType=\"Per code\"" + End, [.. Common, new("WindSpeed", 'E', 84), new("Exposure", 'E', 92, (1, "A"), (2, "B"), (3, "C"), (4, "D")), new("I", 'E', 96)]),
         new("BS6399-95", 4, "BS6399-95", Start + "UserZ=No   Ve=30   Ca=1   Cr=0.25" + End, [.. Common, new("Ve", 'E', 221), new("Ca", 'E', 229), new("Cr", 'E', 237)]),
+        // China's: C1b (its defaults) and C1c to C1e (every value moved, phi z by the modal analysis, a user T1), SAP2000 26.3, 2026-12-23. Its own
+        // values are read by Chinese below: the tower's depth and the across and torsion winds' are said only where they are on.
+        new("Chinese 2010", 10, "CHINESE2010", "ExposeFrom=Diaphragms   Angle=0   BldgWidth=1   ShapeCoeff=1   ComboType=1   IsTower=No   UserZ=No   WindSpeed=0.45   GrndRough=B   AcrossWind=No   TorsionWind=No   PhiZSource=\"Z/H Ratio\"   T1Source=\"Modal Analysis\"   DampRatio=0.05" + End,
+            From, new("Angle", 'G', 10), new("BldgWidth", 'E', 261), new("ShapeCoeff", 'E', 269), new("WindSpeed", 'E', 253), new("GrndRough", 'E', 277, (1, "A"), (2, "B"), (3, "C"), (4, "D")),
+            new("ComboType", 'E', 201, (1, "1"), (2, "2"), (3, "3"), (4, "4")) { Guessed = ["2", "4"] },
+            new("PhiZSource", 'E', 289, (0, "Modal Analysis"), (1, "Z/H Ratio")), new("T1Source", 'E', 293, (0, "Modal Analysis"), (1, "User")), new("DampRatio", 'E', 281)),
         new("CSA S6-14", 31, "CSA S6-14", "Superstructure=Yes   Substructure=Yes   Vertical=Yes   GrndElev=0   SuperZProg=Yes   q=0.7   Cg=2   CeProg=Yes   ChStruct=2   ChLiveLoad=1.2   Cv=1",
             new("GrndElev", 'E', 662), new("q", 'E', 48), new("Cg", 'B', 46), new("ChStruct", 'B', 63), new("ChLiveLoad", 'B', 71), new("Cv", 'B', 79)),
         new("EUROCODE1 2005", 17, "EUROCODE1 2005", Start + "UserZ=No   WindSpeed=35   TerrainCat=II   OroFact=1   TurbFact=1   AirDensity=1.25   StructFact=1" + End,
             [.. Common, new("WindSpeed", 'E', 435), new("TerrainCat", 'E', 443, (0, "0"), (1, "I"), (2, "II"), (3, "III"), (4, "IV")), new("OroFact", 'E', 447), new("TurbFact", 'E', 455), new("AirDensity", 'E', 427), new("StructFact", 'E', 463)]),
         new("IRC 6-2017", 34, "IRC:6-2017", "Superstructure=Yes   Substructure=Yes   Vertical=Yes   GrndElev=0   SuperZProg=Yes   SubZProg=Yes   vb=33   Terrain=Plain   G=2   CDSuper=1.5   CDSub=1.5   CL=0.75",
-            new("GrndElev", 'E', 662), new("vb", 'E', 435), new("G", 'B', 22), new("CDSuper", 'B', 30), new("CDSub", 'B', 38), new("CL", 'B', 79)),
+            // The terrain is where IS 875 keeps its category: Plain 0, Obstructions 1 (C1g, 2026-12-23).
+            new("GrndElev", 'E', 662), new("vb", 'E', 435), new("Terrain", 'E', 379, (0, "Plain"), (1, "Obstructions")), new("G", 'B', 22), new("CDSuper", 'B', 30), new("CDSub", 'B', 38), new("CL", 'B', 79)),
         new("IS875-1987", 13, "IS875 1987", Start + "UserZ=No   WindSpeed=50   TerrainCat=2   k1=1   k3=1" + End, Is875),
         // The importance factor by its place in SAP2000's list (1.00, 1.15, 1.30): 2 in P12, 3 for 1.30 in P14b.
         new("IS 875-2015", 26, "IS 875-2015", Start + "UserZ=No   WindSpeed=50   TerrainCat=2   ImportanceFac=1.15   k1=1   k3=1" + End, [.. Is875, new("ImportanceFac", 'E', 383, (1, "1"), (2, "1.15"), (3, "1.3")) { Guessed = ["1"] }]),
@@ -112,6 +119,17 @@ static class SdbWind
         new("UBC94", 1, "UBC94", StartCq + "UserZ=No   WindSpeed=70   Exposure=B   I=1" + End, [.. CommonCq, new("WindSpeed", 'E', 0), new("Exposure", 'E', 8, (1, "B"), (2, "C"), (3, "D")), new("I", 'E', 12)]),
         new("UBC97", 2, "UBC97", StartCq + "UserZ=No   WindSpeed=70   Exposure=B   I=1" + End, [.. CommonCq, new("WindSpeed", 'E', 20), new("Exposure", 'E', 28, (1, "B"), (2, "C"), (3, "D")), new("I", 'E', 32)]),
         new("USER", 11, "USER", ""),
+    ];
+
+    /// <summary>The byte of the general block that is 1 when a wind's exposure widths are the user's own (C1f of P1, 2026-12-23: ASCE 7-16, ExpWidth User).</summary>
+    const int UserWidth = 95;
+
+    /// <summary>China's yes and no choices, each before the number that goes with it, by the row's order: the field the number comes after in
+    /// SAP2000's export, and which choices bring it (C1c, 2026-12-23).</summary>
+    static readonly (string Field, int At, string Value, string After, string[] UsedBy)[] Chinese =
+    [
+        ("IsTower", 327, "BldgDepth", "BldgWidth", ["IsTower", "AcrossWind", "TorsionWind"]), ("IsCircular", 345, "CornerRatio", "AcrossWind", ["AcrossWind"]),
+        ("AcrossWind", 336, "LatPeriod", "AcrossWind", ["AcrossWind"]), ("TorsionWind", 354, "TorsPeriod", "TorsionWind", ["TorsionWind"]),
     ];
 
     internal const string AnglesTable = "AUTO WIND ANGLES", ExposureTable = "AUTO WIND EXPOSURE FOR HORIZONTAL DIAPHRAGMS";
@@ -175,10 +193,10 @@ static class SdbWind
         {
             if (diaphragm((int)ex[1].Items![i].Number) is not { } name) return null;
             string At(int list) => N(ex[list].Items![i].Double);
-            if (ex[6].Items![i].Double != 0) return null;
+            if (code.User && ex[6].Items![i].Double != 0) return null;
             if (code.User) rows.Add((TableOf(code), [("Diaphragm", name), ("FX", At(7)), ("FY", At(8)), ("MZ", At(9)), ("X", At(3)), ("Y", At(4))]));
             else if (At(7) != "0" || At(8) != "0" || At(9) != "0") return null;
-            else rows.Add((ExposureTable, [("Diaphragm", name), ("X", At(3)), ("Y", At(4)), ("TribWidth", At(2)), ("TribDepth", "0"), ("TribHeight", At(10))]));
+            else rows.Add((ExposureTable, [("Diaphragm", name), ("X", At(3)), ("Y", At(4)), ("TribWidth", At(2)), ("TribDepth", At(6)), ("TribHeight", At(10))]));
         }
         if (code.User && count == 0) rows.Add((TableOf(code), []));
         var skew = ba.Skip(1).Take(3).Select(l => (l.Items ?? []).Select(v => v.Double).ToArray()).ToArray();
@@ -196,6 +214,8 @@ static class SdbWind
         void Know(char block, int at, int count) { for (var i = 0; i < count; i++) blocks[block].Known.Add(at + i); }
         // The pattern's number, where the record came from, the elevation range and its flag; and SP 20's pressure (in the model's units).
         Know('G', 2, 4); Know('G', 22, 1); Know('G', 26, 17); Know('E', 572, 8);
+        // Whether the widths, depths and heights the wind meets are the user's own (C1f, 2026-12-23); a user wind's record always has it.
+        if (!code.User) { if (g[UserWidth] > 1) return null; Know('G', UserWidth, 1); }
         if (code.Table == "TS 498-97") Know('E', 363, 8);
         if (code.Table is "IS875-1987" or "IS 875-2015") { Know('E', 177, 8); Know('E', 383, 4); }
         var row = new Dictionary<string, string>(code.Defaults, StringComparer.OrdinalIgnoreCase);
@@ -219,6 +239,11 @@ static class SdbWind
             Know('E', 104, 9);
         }
         if (code.Places.Contains(Terrain)) Know('E', 68, 16);
+        if (code.Table == "Chinese 2010")
+        {
+            Know('E', 297, 8); // the user's T1
+            foreach (var x in Chinese) { if (e[x.At] > 1) return null; row[x.Field] = e[x.At] == 1 ? "Yes" : "No"; Know('E', x.At, 1); if (x.Value.Length > 0) Know('E', x.At + 1, 8); }
+        }
         foreach (var (now, was, known) in blocks.Values)
             for (var i = 0; i < was.Length; i++) if (now[i] != was[i] && !known.Contains(i)) return null;
         if (g[26] is not (0 or 1)) return null;
@@ -227,8 +252,16 @@ static class SdbWind
         {
             if (key == "UserZ" && g[26] == 1) fields.AddRange([("UserZ", "Yes"), ("MaxZ", N(BitConverter.ToDouble(g, 27))), ("MinZ", N(BitConverter.ToDouble(g, 35)))]);
             // As SAP2000's own export, a Mexican wind's angle and Cps are left out where they are the defaults.
+            else if (key == "ExpWidth") fields.Add((key, g[UserWidth] == 1 ? "User" : row[key]));
             else if (!(code.Table == "MEXICAN" && key is "Angle" or "WindwardCp" or "LeewardCp") || !SdbSeismic.Same(row[key], code.Defaults[key])) fields.Add((key, row[key]));
             if (key == "GhType" && e[104] == 1) fields.Add(("Gh", N(BitConverter.ToDouble(e, 105))));
+            // The tower's depth, and the across and the torsion wind's own numbers, where they are used (C1c).
+            foreach (var x in Chinese) if (x.After == key && x.UsedBy.Any(u => row.GetValueOrDefault(u) == "Yes"))
+            {
+                if (x.Field == "IsCircular") fields.Add((x.Field, row[x.Field]));
+                if (x.Value.Length > 0) fields.Add((x.Value, N(BitConverter.ToDouble(e, x.At + 1))));
+            }
+            if (key == "T1Source" && row[key] == "User") fields.Add(("UserT1", N(BitConverter.ToDouble(e, 297))));
             if (key == "Terrain" && row[key] == "User") fields.AddRange([("Cew", N(BitConverter.ToDouble(e, 68))), ("Cel", N(BitConverter.ToDouble(e, 76)))]);
         }
         return fields;
@@ -321,6 +354,31 @@ static class SdbWind
             }
             else if (row.ContainsKey("Cew") || row.ContainsKey("Cel")) why.Add("Cew and Cel (the User terrain's only)");
         }
+        done.Add("ExpWidth");
+        if (Get("ExpWidth") is { Length: > 0 } width)
+        {
+            var own = width.Equals("User", StringComparison.OrdinalIgnoreCase) || width.Equals("From User", StringComparison.OrdinalIgnoreCase);
+            if (code.User || code.Bridge || !own && !width.Equals("From diaphs", StringComparison.OrdinalIgnoreCase)) why.Add($"ExpWidth {width} (the saves had From diaphs and User)");
+            else g[UserWidth] = (byte)(own ? 1 : 0);
+        }
+        if (code.Table == "Chinese 2010")
+        {
+            foreach (var x in Chinese)
+            {
+                done.Add(x.Field); done.Add(x.Value);
+                if (row.TryGetValue(x.Field, out var on))
+                {
+                    if (on.ToUpperInvariant() is not ("YES" or "NO")) why.Add($"{x.Field} {on} (Yes or No)");
+                    else e[x.At] = (byte)(on.Equals("Yes", StringComparison.OrdinalIgnoreCase) ? 1 : 0);
+                }
+                if (x.Value.Length > 0 && row.ContainsKey(x.Value)) { if (Num(x.Value) is { } d) Double(e, x.At + 1, d); else why.Add($"{x.Value} {Get(x.Value)} (not a number)"); }
+            }
+            // C1c turned the tower, the across and the torsion wind on together: apart, which byte is whose is by their order beside their numbers. No save has a circular one.
+            if (new[] { e[327], e[336], e[354] }.Distinct().Count() > 1) guessed?.Add("the tower, the across wind and the torsion wind not all on or off together");
+            if (e[345] == 1) guessed?.Add("IsCircular Yes");
+            done.Add("UserT1");
+            if (row.ContainsKey("UserT1")) { if (Num("UserT1") is { } t1) { Double(e, 297, t1); BinaryPrimitives.WriteInt32LittleEndian(e.AsSpan(293), 1); } else why.Add($"UserT1 {Get("UserT1")} (not a number)"); }
+        }
         if (code.Table == "TS 498-97" && row.ContainsKey("WindSpeed") && Num("WindSpeed") is { } speed) Double(e, 363, speed);
         if (code.Table == "SP 20.13330.2016")
         {
@@ -342,6 +400,9 @@ static class SdbWind
 
 /// <summary>The forces of a user wind on one diaphragm, at a point of it (the row of SAP2000's "AUTO WIND - USER" table).</summary>
 public sealed record SdbUserWind(string Diaphragm, double Fx, double Fy, double Mz, double X, double Y);
+
+/// <summary>The exposure of one diaphragm to a wind whose widths are the user's own; a value left out keeps SAP2000's from the diaphragm.</summary>
+public sealed record SdbWindWidth(string Diaphragm, double? X, double? Y, double? Width, double? Depth, double? Height);
 
 public sealed partial class SdbEdits
 {
@@ -375,7 +436,7 @@ public sealed partial class SdbEdits
     /// to the model's auto wind list and puts its place (1-based) in the second whole number of the pattern's field 5 (x004:
     /// WIND1 1, WIND2 2; D05: 1 to 12), where an auto seismic load has its own in the first. A pattern that has one keeps
     /// what its record says of each diaphragm. <paramref name="forces"/>: a user wind's (W14c, 2026-12-22).</summary>
-    public void SetAutoWindRow(string pattern, string code, IReadOnlyDictionary<string, string> row, IReadOnlyList<SdbUserWind>? forces = null)
+    public void SetAutoWindRow(string pattern, string code, IReadOnlyDictionary<string, string> row, IReadOnlyList<SdbUserWind>? forces = null, IReadOnlyList<SdbWindWidth>? widths = null)
     {
         Unlocked();
         var c = SdbWind.Find(code) ?? throw Refused($"an auto wind load of the code {code} on {pattern}; no SAP2000 26.3 save shows its record");
@@ -416,8 +477,12 @@ public sealed partial class SdbEdits
         var at = (int)(BitConverter.ToInt64(pf[5].Bytes) >> 32);
         var loads = root.Field("AutoWindLoads")?.Items ?? [];
         var had = at > 0 && at <= loads.Count && loads[at - 1].Items is { Count: 5 } old && old[3].Items is { Count: 12 } h ? h : null;
+        // Widths that were the user's own and are the diaphragms' again are worked out anew.
+        if (had is not null && loads[at - 1].Items![2].Bytes[UserWidthAt] == 1 && g[UserWidthAt] == 0 && !c.User) { had = null; ListDiaphragms(ex, zs.Max() - zs.Min()); }
         if (had is not null)
             for (var i = 1; i <= 10; i++) ex[i] = i is 7 or 8 or 9 && !c.User ? Zeros(had[i]) : Clone(had[i]);
+        else if (g[UserWidthAt] == 0 && !c.User) ListDiaphragms(ex, zs.Max() - zs.Min());
+        if (widths is { Count: > 0 }) PutWidths(pattern, ex, widths, zs.Max() - zs.Min());
         if (forces is { Count: > 0 }) PutUserWind(pattern, ex, forces, zs.Max() - zs.Min());
         // The first number is how many diaphragms the lists have (0 on P01, 1 on P1).
         ex[0].Number = ex[1].Items?.Count ?? 0;
@@ -492,6 +557,23 @@ public sealed partial class SdbEdits
         var own = (root.Field("ConstraintJoints")?.Items ?? []).Where(r => r.Field("Constraint")?.Number == constraint)
             .Select(r => (int)r.Field("Point")!.Number).Where(n => n >= 1 && n <= points.Count).Select(n => points[n - 1]).ToList();
         return own.Count == 0 ? (0, 0) : (own.Average(p => p.Field("X")!.Double), own.Average(p => p.Field("Y")!.Double));
+    }
+
+    const int UserWidthAt = 95;
+
+    /// <summary>A wind's own exposure widths by diaphragm (C1f, 2026-12-23): width, X, Y, depth and height in lists 2, 3, 4, 6 and 10.</summary>
+    void PutWidths(string pattern, List<Value> ex, IReadOnlyList<SdbWindWidth> widths, double height)
+    {
+        var constraints = root.Field("Constraints") is { Items.Count: > 0 } ? List("Constraints") : [];
+        int PlaceOf(string name) => constraints.FindIndex(x => x.Field("Type")?.Number == 2 && x.Field("Name")!.Text == name) is >= 0 and var at ? at + 1 : throw Refused($"the exposure of wind {pattern} on {name}, which is not a diaphragm of the model");
+        if (widths.Any(x => ex[1].Items?.Exists(v => v.Number == PlaceOf(x.Diaphragm)) != true)) ListDiaphragms(ex, height);
+        foreach (var x in widths)
+        {
+            var place = PlaceOf(x.Diaphragm);
+            var i = ex[1].Items?.FindIndex(v => v.Number == place) ?? -1;
+            if (i < 0) throw NoTemplate($"the height of the diaphragm {x.Diaphragm} (it has no joints)");
+            foreach (var (list, value) in new[] { (2, x.Width), (3, x.X), (4, x.Y), (6, x.Depth), (10, x.Height) }) if (value is { } v) SetDouble(ex[list].Items![i], v);
+        }
     }
 
     /// <summary>A user wind's forces in the exposure block's lists (W14c on P1's diaphragm D1): the diaphragm's place among the

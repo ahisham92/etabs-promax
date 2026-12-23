@@ -205,7 +205,7 @@ public sealed partial class SdbEdits
     /// (P12, pc-captures/sap-forms 2026-12-14: CPM-H10 at 0.05 on the steel I frames CPM-F1 to CPM-F9 of P01). SAP2000 adds
     /// one S_Hinge to the frame's hinge record, with the hinge it generates for the frame, and generates that hinge at the
     /// end of the list of hinge properties: the property's record named frame + "H1", its yield moment and rotation used
-    /// (bytes 37 and 38 of the record 0) and given, and three whole numbers at its end (the hinge's number on its frame, 1, then 2 and the frame's place from 1; Y1a, whose property was the second, has 1 too).
+    /// (bytes 37 and 38 of the record 0) and given, and three whole numbers at its end (1, 2 and the frame's place from 1; every hinge has 1, a frame's second and third too, C2g 2026-12-23).
     /// The generated values fit all 9 P12 frames to the last bit: moment SF = EffFy Z33 (the material's expected yield
     /// stress, 1.1 Fy for A992), rotation SF = M L / (6 (E I33)), L the frame's length, the same on both sides.
     /// A property whose scale factors are given gives them to the generated hinge as they are, on a section of any kind (Y1a,
@@ -222,15 +222,18 @@ public sealed partial class SdbEdits
         var props = HingeProperties();
         var prop = props.FirstOrDefault(h => h.Field("Name")?.Text == hinge) ?? throw new InvalidDataException($"The model has no hinge property {hinge}.");
         if (IsGenerated(prop) || ReadHingeM3(prop) is not { } given) throw Refused($"hinge {hinge} on frame {frame}: only Moment M3 hinges were assigned in a save (P12, Y1a)");
-        if (f[FCurved].Number != 0) throw Refused($"a hinge on the curved frame {frame}; P12's frames were straight");
+        if (f[FCurved].Number != 0) NotProven($"a hinge on the curved frame {frame}, written as on a straight one");
         var hinges = HingeList();
         if (hinges.Count != frames.Count) throw NoTemplate("a hinge assignment for every frame");
         var assign = hinges[place - 1];
-        if (!Is(assign, "S_FrameHingeAssign", 2) || assign.Field("DistType")!.Number is not (0 or 1) || assign.Field("Hinges")!.Items is { Count: > 0 })
-            throw Refused($"a hinge on frame {frame}, which has one already; P12 assigned frames with none");
+        var had = assign.Field("Hinges")!.Items?.Count ?? 0;
+        // A frame's second hinge and later ones: generated names H2, H3 go on from the first's (C2g, 2026-12-23: two on B2, three on B3),
+        // and the frame keeps one S_Hinge and one result per hinge, in the order they were given.
+        if (!Is(assign, "S_FrameHingeAssign", 2) || (had == 0 ? assign.Field("DistType")!.Number is not (0 or 1) : assign.Field("DistType")!.Number != 5 || assign.Field("Results")!.Items?.Count != had))
+            throw Refused($"a hinge on frame {frame}, whose hinges are not user defined");
         // The generated hinge: the property's record, renamed, its yield values given.
         var generated = Clone(prop);
-        var name = frame + "H1";
+        var name = frame + "H" + (had + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
         if (props.Any(h => h.Field("Name")?.Text == name)) throw Refused($"a hinge on frame {frame}: the model has a hinge property {name} already");
         SetText(generated.Field("Name")!, name);
         PutHingeM3(generated.Items![^1].Bytes, ForFrame(given, record, frame, null));
@@ -309,10 +312,10 @@ public sealed partial class SdbEdits
         // The kind of the section's material: 1 on P12's steel frames, 2 on Y1a's concrete one.
         if (OnConcrete(place) && item.Field("ASCE4113")?.Items?[0].Bytes is { Length: 162 } asce) asce[113] = 2;
         assign.Field("DistType")!.Number = 5;
-        assign.Field("Generated")!.Number = 1;
-        SetList(assign.Field("Hinges")!, [item]);
+        assign.Field("Generated")!.Number = (assign.Field("Hinges")!.Items?.Count ?? 0) + 1;
+        SetList(assign.Field("Hinges")!, [.. assign.Field("Hinges")!.Items ?? [], item]);
         var result = Blank("S_FrameHingeResult", 3);
-        SetList(assign.Field("Results")!, [result]);
+        SetList(assign.Field("Results")!, [.. assign.Field("Results")!.Items ?? [], result]);
     }
 
     // A frame's hinge record as every frame of P01, P15b and D19011 has it: DistType 1, no hinges, and after the absolute

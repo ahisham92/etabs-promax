@@ -231,9 +231,10 @@ public static class SourceTables
     {
         var ra = a?.Rows ?? []; var rb = b?.Rows ?? [];
         if (ra.Count != rb.Count) return false;
-        if (ra.Count == 0) return true;
+        // The same rows in the same order, as most tables of a save are, need no sorting and rounding.
+        if (ra.Zip(rb).All(p => p.First.Pairs.SequenceEqual(p.Second.Pairs))) return true;
         var counts = new Dictionary<string, int>(StringComparer.Ordinal);
-        foreach (var r in ra) counts[Sig(r)] = counts.GetValueOrDefault(Sig(r)) + 1;
+        foreach (var r in ra) { var s = Sig(r); counts[s] = counts.GetValueOrDefault(s) + 1; }
         foreach (var r in rb)
         {
             var s = Sig(r);

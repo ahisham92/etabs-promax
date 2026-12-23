@@ -32,16 +32,22 @@ public sealed partial class SdbEdits
 
     /// <summary>Takes a frame's temperature load out, as FrameObj.DeleteLoadTemperature does (P16b: frame 213 in DEAD, the
     /// only one): the record goes, and the list with it when it was the last.</summary>
-    public void DeleteFrameTemperature(string frame, string pattern)
+    public void DeleteFrameTemperature(string frame, string pattern) => DeleteFrameTemperature(frame, pattern, null, null);
+
+    /// <summary>The same for one of several on a frame in one pattern, by its type and value; which record goes first when two are the same does not matter.</summary>
+    public void DeleteFrameTemperature(string frame, string pattern, string? type, double? value)
     {
         Unlocked();
         var place = FramePlace(frame);
         var pat = PatternPlace1(pattern);
         var holder = root.Field("FrameTemperatureLoads") ?? throw NoTemplate("the frame temperature loads' place");
         var loads = holder.Items ?? [];
-        var mine = loads.Where(r => Is(r, "TYTLoad", 1) && r.Field("Frame")?.Number == place && r.Items![2].Number == pat).ToList();
+        var mine = loads.Where(r => Is(r, "TYTLoad", 1) && r.Field("Frame")?.Number == place && r.Items![2].Number == pat
+            && (type is null || TemperatureTypes.ElementAtOrDefault((int)r.Items[4].Number - 1) is { } t && t.Equals(type, StringComparison.OrdinalIgnoreCase))
+            && (value is not { } v || Math.Abs(r.Items[5].Double - v) <= 1e-9 * Math.Max(1, Math.Abs(v)))).ToList();
         if (mine.Count == 0) throw new InvalidDataException($"Frame {frame} has no temperature load in {pattern}.");
-        if (mine.Count > 1) throw Refused($"frame {frame}'s {mine.Count} temperature loads in {pattern}");
+        // No save took one of several out; the record is its own, so it goes as the only one did.
+        if (mine.Count > 1 && value is null) throw Refused($"frame {frame}'s {mine.Count} temperature loads in {pattern}");
         loads.Remove(mine[0]);
         if (loads.Count == 0) { holder.Items = null; holder.Rows = holder.Columns = 0; } else Count(holder);
     }

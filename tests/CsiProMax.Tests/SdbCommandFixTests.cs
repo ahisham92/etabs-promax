@@ -111,13 +111,6 @@ static class SdbCommandFixTests
         {
             var work = Path.Combine(Path.GetTempPath(), "cpm-trap-" + Guid.NewGuid().ToString("N")[..8] + ".sdb");
             File.Copy(model, work);
-            // Trapezoids are refused until J and the shear areas are SAP2000's own (Ahmed 2026-12-14); the rest of FSEC2 is
-            // still checked here with the refusal off.
-            var refusal = "";
-            try { new SdbEdits(ProgramModel.Open(work)).AddTrapezoidSection("CPM-TQ", "x", 0.5, 0.4, 0.3); }
-            catch (InvalidDataException x) { refusal = x.Message; }
-            Check(refusal.Contains("trapezoid CPM-TQ", StringComparison.Ordinal), "a trapezoid was not refused by name: " + refusal);
-            SdbEdits.TrapezoidRefused = false;
             try
             {
                 var engine = new OfflineEtabs();
@@ -140,11 +133,12 @@ static class SdbCommandFixTests
                 var trap = back["FRAME SECTION PROPERTIES 01 - GENERAL"].FirstOrDefault(r => r.GetValueOrDefault("SectionName") == "FSEC2");
                 double V(Dictionary<string, string> r, string k) => double.Parse(r[k], System.Globalization.CultureInfo.InvariantCulture);
                 static bool Near(double a, double b) => Math.Abs(a - b) <= 1e-12 * Math.Max(1, Math.Abs(b));
-                // P1.$2k's FSEC2, SAP2000 26.3's own numbers (all but J and the shear areas, whose method is not learnt).
+                // P1.$2k's FSEC2, SAP2000 26.3's own numbers ; J within 0.7% and the shear areas within 0.02% (SdbSave.SapTrapezoid).
                 Check(trap is not null && trap["Shape"] == "Trapezoidal" && trap["t3"] == "0.4572" && trap["t2"] == "0.4064" && trap["t2b"] == "0.3048"
                     && Near(V(trap, "Area"), 0.16258032) && Near(V(trap, "I33"), 0.0028127730509403424) && Near(V(trap, "I22"), 0.0017481719875200002)
                     && Near(V(trap, "S33Top"), 0.0129195612576) && Near(V(trap, "S33Bot"), 0.01174505568872727) && Near(V(trap, "Z33"), 0.018488439748568865)
-                    && Near(V(trap, "Z22"), 0.014551712832000002) && Near(V(trap, "R33"), 0.1315325861697009) && Near(V(trap, "CGOffset2"), 0.010885714285714304),
+                    && Near(V(trap, "Z22"), 0.014551712832000002) && Near(V(trap, "R33"), 0.1315325861697009) && Near(V(trap, "CGOffset2"), 0.010885714285714304)
+                    && Math.Abs(V(trap, "TorsConst") / 0.003595054158162638 - 1) < 0.007 && Math.Abs(V(trap, "AS2") / 0.14514389536013514 - 1) < 2e-4,
                     "FSEC2 read back: " + Show("FRAME SECTION PROPERTIES 01 - GENERAL", "FSEC2"));
                 Check(Show("FRAME SECTION PROPERTIES 13 - TIME DEPENDENT", "FSEC2") == "SectionName=FSEC2 TypeSize=Auto AutoSFSize=1", "FSEC2's time-dependent row: " + Show("FRAME SECTION PROPERTIES 13 - TIME DEPENDENT", "FSEC2"));
                 Check(Show("FRAME SECTION PROPERTIES 01 - GENERAL", "JST1") == "SectionName=JST1 Shape=Joist", "JST1's general row: " + Show("FRAME SECTION PROPERTIES 01 - GENERAL", "JST1"));
@@ -157,7 +151,7 @@ static class SdbCommandFixTests
                     "CPM-JENV's joist row: " + Show("FRAME SECTION PROPERTIES 10 - STEEL JOIST GENERAL", "CPM-JENV"));
                 Check(Show("FRAME SECTION PROPERTIES 11 - STEEL JOIST DATA", "CPM-JENV") == "", "an envelope joist has no capacity rows");
             }
-            finally { SdbEdits.TrapezoidRefused = true; File.Delete(work); }
+            finally { File.Delete(work); }
         });
 
         // New I, Box/Tube and Pipe sections (were refused in the .SDB; Ahmed 2026-12-14: every form button applies its change).
@@ -271,20 +265,22 @@ static class SdbCommandFixTests
                     (47, 1.0657894736842106E-06, 0), (48, 2.865833333333334E-06, 0), (49, 7.342543859649127E-07, 0), (54, 2.356194490192345, 0), (62, 0, 0), (63, 4.763194444444446E-11, 0)], 0.0095),
                 ("CPM-TEE", "Tee", 0.2, 0.15, 0.012, 0.008, [(22, 0, 0), (23, 0.048479418886198555, 0), (24, 0, 0), (25, 0.045283475504850706, 0),
                     (27, 0.003304, 0), (28, 1.1577429333333333E-07, 0), (29, 1.2645085933817598E-05, 0), (30, 3.3830213333333327E-06, 0), (31, 0.0016, 0), (32, 0.0014999999999999998, 0),
-                    (33, 0.00015202997333333337, 1e-6), (34, 7.0508E-05, 0), (35, 0.061864409685861745, 0), (36, 0.03199870104304692, 0), (39, 0, 0), (40, 0.05152058111380145, 0),
+                    (33, 0.00015202997333333337, 0), (34, 7.0508E-05, 0), (35, 0.061864409685861745, 0), (36, 0.03199870104304692, 0), (39, 0, 0), (40, 0.05152058111380145, 0),
                     (43, 0.0002454375641820974, 0), (44, 8.516389698096388E-05, 0), (45, 4.5106951111111105E-05, 0), (46, 4.5106951111111105E-05, 0),
                     (47, 0, 0), (54, 0, 0), (62, 0, 0), (63, 1.4434190577777776E-10, 0)], 0.00944),
             };
             // P5's unequal angle and second tee, torsion constants SAP2000's own; a channel and an angle with two leg thicknesses
             // are refused until their warping constants are learnt.
-            foreach (var (shape, d, b, tf, tw, j) in new[] { ("Angle", 0.15, 0.09, 0.01, 0.01, 7.421666666666667e-08), ("Tee", 0.25, 0.2, 0.015, 0.01, 2.9671458333333326e-07), ("Tee", 0.1, 0.1, 0.008, 0.006, 2.315522666666667e-08) })
+            foreach (var (shape, d, b, tf, tw, j) in new[] { ("Angle", 0.15, 0.09, 0.01, 0.01, 7.421666666666667e-08), ("Tee", 0.25, 0.2, 0.015, 0.01, 2.9671458333333326e-07), ("Tee", 0.1, 0.1, 0.008, 0.006, 2.315522666666667e-08),
+                // A web thicker than the flange: the API's CPM-ZT0 and ZT12, and DC-T1 (2026-12-23).
+                ("Tee", 0.3499, 0.2652, 0.0162, 0.0189, 1.1153452223835E-06), ("Tee", 0.2928, 0.1627, 0.0085, 0.0092, 1.0624411343366668E-07), ("Tee", 0.8, 0.6, 0.2, 0.3, 0.0066235) })
             {
                 var x = SdbSave.ShapedFields(SdbSave.ShapeCode(shape)!.Value, new() { ["t3"] = d.ToString("R", CultureInfo.InvariantCulture), ["t2"] = b.ToString("R", CultureInfo.InvariantCulture), ["tf"] = tf.ToString("R", CultureInfo.InvariantCulture), ["tw"] = tw.ToString("R", CultureInfo.InvariantCulture) })!;
                 Check(Math.Abs(x["J"] - j) <= 1e-12 * j, $"{shape} {d}x{b}: J SAP2000 {j:R}, made {x["J"]:R}");
             }
             // Channels and angles of two thicknesses as SAP2000 26.3's API gave them (pc-captures/tonight/sap-sectprops.csv,
-            // 2026-12-14): a channel's area, I33, torsion and warping constants to the last digits; an angle's torsion constant
-            // with two thicknesses is learnt, its warping constant is not, so it stays refused.
+            // 2026-12-14): a channel's area, I33, torsion and warping constants to the last digits; an angle's torsion
+            // and warping constants with two thicknesses too (2026-12-23).
             foreach (var (name, d, b, tf, tw, area, i33, j, cw) in new[] {
                 ("CPM-ZC0", 0.215, 0.1097, 0.0149, 0.0046, 0.004120980000000001, 3.521878228659998E-05, 2.2713504118199998E-07, 3.9141805133761195E-08),
                 ("CPM-ZC1", 0.3415, 0.0668, 0.018, 0.0043, 0.00371845, 7.31988025427083E-05, 2.2365314801233328E-07, 3.19065420854035E-08),
@@ -297,10 +293,11 @@ static class SdbCommandFixTests
                 foreach (var (k, want) in new[] { ("Area", area), ("I33", i33), ("J", j), ("Cw", cw) })
                     Check(x is not null && Math.Abs(x[k] - want) <= 1e-12 * want, $"{name} {k}: SAP2000 {want:R}, made {(x is null ? double.NaN : x[k]):R}");
             }
-            foreach (var (d, b, tf, tw, j) in new[] { (0.1233, 0.1852, 0.0049, 0.024, 5.226341561123334E-07), (0.1994, 0.1631, 0.0077, 0.014, 1.968688995723333E-07), (0.0812, 0.1491, 0.0175, 0.012, 2.8568102937500004E-07) })
+            foreach (var (d, b, tf, tw, j, cw) in new[] { (0.1233, 0.1852, 0.0049, 0.024, 5.226341561123334E-07, 4.0073703717524986E-10), (0.1994, 0.1631, 0.0077, 0.014, 1.968688995723333E-07, 4.4066909121984963E-10), (0.0812, 0.1491, 0.0175, 0.012, 2.8568102937500004E-07, 3.525859107019602E-10) })
             {
                 Check(Math.Abs(SdbSave.AngleTorsion(d, b, tf, tw) - j) <= 1e-12 * j, $"angle {d}x{b} tf {tf} tw {tw}: J SAP2000 {j:R}, made {SdbSave.AngleTorsion(d, b, tf, tw):R}");
-                Check(SdbSave.ShapedFields(4, new() { ["t3"] = d.ToString("R", CultureInfo.InvariantCulture), ["t2"] = b.ToString("R", CultureInfo.InvariantCulture), ["tf"] = tf.ToString("R", CultureInfo.InvariantCulture), ["tw"] = tw.ToString("R", CultureInfo.InvariantCulture) }) is null, $"an angle of two thicknesses {d}x{b} is written");
+                var l = SdbSave.ShapedFields(4, new() { ["t3"] = d.ToString("R", CultureInfo.InvariantCulture), ["t2"] = b.ToString("R", CultureInfo.InvariantCulture), ["tf"] = tf.ToString("R", CultureInfo.InvariantCulture), ["tw"] = tw.ToString("R", CultureInfo.InvariantCulture) })!;
+                Check(l["J"] == SdbSave.AngleTorsion(d, b, tf, tw) && Math.Abs(l["Cw"] - cw) <= 1e-12 * cw, $"angle {d}x{b}: Cw SAP2000 {cw:R}, made {l["Cw"]:R}");
             }
             var file = ProgramFile.Read(model);
             var rows = CsiTableText.Parse(SdbModel.S2k(file).Text)["FRAME SECTION PROPERTIES 01 - GENERAL"];
@@ -372,13 +369,13 @@ static class SdbCommandFixTests
             finally { File.Delete(work); }
         });
 
-        // SAP2000's Cold Formed Pipe and Box tiles (P10, 2026-12-14): their rows are SAP2000's own words; a .SDB model
-        // refuses them by name (records not learnt) and keeps the file unchanged.
-        yield return ($"sdb commands: a Cold Formed Pipe and Box row keep SAP2000's words and {Path.GetFileName(model)} refuses them by name", () =>
+        // SAP2000's Cold Formed Pipe and Box tiles (P10, 2026-12-14): their rows are SAP2000's own words, and a .SDB model
+        // is saved with them and reads them back with SAP2000's own properties (2026-12-23).
+        yield return ($"sdb commands: a Cold Formed Pipe row keeps SAP2000's words and {Path.GetFileName(model)} saves it", () =>
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
             Check(html.Contains("[\"I Section\", \"Sap Cold Formed I\"], [\"Tee Section\", \"Sap Cold Formed T\"], [\"Angle Section\", \"Sap Cold Formed L\"], [\"Box section\", \"Sap Cold Formed Box\"], [\"Pipe section\", \"Sap Cold Formed Pipe\"]") && html.Contains("\"Half Top Flange Width (B)\"") && html.Contains("\"Lip Depth (d)\"") && html.Contains("title: \"Cold Formed Pipe Section\"") && html.Contains("\"Outside Diameter (D)\""), "the Cold Formed Pipe and Box tiles are not open");
-            Check(html.Contains("if (spec.dimsOf) return formError(d, `${name} is not written"), "the Cold Formed forms write estimated properties (exact or refused)");
+            Check(html.Contains("calc: [\"Cold Formed Box\", {}]") && !html.Contains("spec.dimsOf"), "the Cold Formed forms do not use SAP2000's own properties");
             var work = Path.Combine(Path.GetTempPath(), "cpm-cf-" + Guid.NewGuid().ToString("N")[..8] + ".sdb");
             File.Copy(model, work);
             try
@@ -390,11 +387,9 @@ static class SdbCommandFixTests
                     ["Material"] = mat, ["Shape"] = "Cold Formed Pipe", ["t3"] = "0.2286", ["tw"] = "0.001524", ["Area"] = "0.001087191567151591", ["TorsConst"] = "1.4014853250301456E-05", ["I33"] = "7.007426625150728E-06", ["I22"] = "7.007426625150728E-06" } } })).RootElement, engine);
                 var text = CsiProMax.S2k.S2kWriter.Write(engine.Model).Text;
                 Check(text.Contains("SectionName=CPM-CFPIPE") && text.Contains("Shape=\"Cold Formed Pipe\""), "the .s2k has no Cold Formed Pipe row");
-                var before = File.ReadAllBytes(work);
-                string said;
-                try { said = engine.SaveIntoOpenedFile() ?? ""; } catch (Exception e) { said = e.Message; }
-                Check(!said.StartsWith("Saved", StringComparison.Ordinal) && said.Contains("CPM-CFPIPE") && said.Contains("Cold Formed Pipe"), "not refused by name: " + said);
-                Check(File.ReadAllBytes(work).SequenceEqual(before), "the .SDB changed after a refusal");
+                engine.SaveIntoOpenedFile();
+                var back = CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(work)).Text)["FRAME SECTION PROPERTIES 01 - GENERAL"].FirstOrDefault(r => r.GetValueOrDefault("SectionName") == "CPM-CFPIPE") ?? throw new Exception("the saved .SDB has no CPM-CFPIPE");
+                Check(back["Shape"] == "Cold Formed Pipe" && Math.Abs(double.Parse(back["TorsConst"], CultureInfo.InvariantCulture) / 1.4014853250301456E-05 - 1) < 1e-6, "not read back: " + back["Shape"] + " " + back["TorsConst"]);
             }
             finally { File.Delete(work); }
         });

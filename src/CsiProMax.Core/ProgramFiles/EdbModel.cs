@@ -22,13 +22,16 @@ namespace CsiProMax.ProgramFiles;
 public static partial class EdbModel
 {
     /// <summary>The model in the file, as far as the sections this version knows go.</summary>
-    public static StructuralModel Read(ProgramFile file)
+    /// <param name="loneJoints">Also the joints that stand on their own (PutLoneJoints): for the model the Engine shows, not
+    /// for a save's comparison, which goes by the program's own text.</param>
+    public static StructuralModel Read(ProgramFile file, bool loneJoints = false)
     {
         var writer = MakeWriter(file);
         var model = E2kReader.Read(writer.Write());
         writer.PutSlabLineReleases(model);
         writer.PutAssignRows(model);
         writer.PutDisplayColours(model);
+        if (loneJoints) writer.PutLoneJoints(model);
         return model;
     }
 
