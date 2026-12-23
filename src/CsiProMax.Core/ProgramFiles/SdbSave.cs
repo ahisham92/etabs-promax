@@ -233,9 +233,9 @@ public static partial class SdbSave
             // Flange on top (full width), web below it; y from the top.
             double af = b * tf, aw = (d - tf) * tw, a = af + aw, yt = (af * tf / 2 + aw * (tf + (d - tf) / 2)) / a;
             double i1 = tf * b * b * b / 12, i2 = (d - tf) * tw * tw * tw / 12, ysc = (i1 * tf / 2 + i2 * (tf + (d - tf) / 2)) / (i1 + i2);
-            // Roark's T: flange b tf³ (1/3 - 0.21 tf/b), stem (d - tf) tw³ (1/3 - 0.105 tw/(d - tf)), and 0.15 (tw/tf) tf⁴ for the
-            // joint (CPM-TEE, T2, T3 of P4/P5 to the last digits).
-            f["J"] = Plate(b, tf, 0.21) + Plate(d - tf, tw, 0.105) + 0.15 * tw / tf * Math.Pow(tf, 4);
+            // Roark's T: flange b tf³ (1/3 - 0.21 tf/b), stem (d - tf) tw³ (1/3 - 0.105 tw/(d - tf)), and 0.15 (tmin/tmax) tmax⁴ for the
+            // joint (CPM-TEE, T2, T3 of P4/P5, and the 30 of SAP2000's API with DC-T1, whose web may be the thicker, 2026-12-23).
+            f["J"] = Plate(b, tf, 0.21) + Plate(d - tf, tw, 0.105) + 0.15 * Math.Min(tf, tw) * Math.Pow(Math.Max(tf, tw), 3);
             f["As3"] = b * tf * 5 / 6;
             f["23"] = d / 2 - yt; f["25"] = yt - ysc; f["40"] = yt;
             f["Cw"] = Math.Pow(b * tf, 3) / 144 + Math.Pow((d - tf / 2) * tw, 3) / 36;
@@ -3066,6 +3066,10 @@ public static partial class SdbSave
             foreach (var cs in T(now, "GRID LINES").Select(r => S(r, "CoordSys")).Distinct(StringComparer.OrdinalIgnoreCase).Where(x => !newSystems.Contains(x)))
             {
                 string? Size(Dictionary<string, List<Dictionary<string, string>>> t) => T(t, "GRID LINES").Where(r => S(r, "CoordSys").Equals(cs, StringComparison.OrdinalIgnoreCase)).Select(r => S(r, "BubbleSize")).FirstOrDefault(v => v.Length > 0);
+                // Its Hide All Grid Lines, on the same first line: a change was passed over without a word (2026-12-23).
+                Dictionary<string, string>? First(Dictionary<string, List<Dictionary<string, string>>> t) => T(t, "GRID LINES").Find(r => S(r, "CoordSys").Equals(cs, StringComparison.OrdinalIgnoreCase) && S(r, "AllVisible").Length > 0);
+                if (First(was) is { } shownBefore && First(now) is { } shownAfter && Yes(shownBefore, "AllVisible") != Yes(shownAfter, "AllVisible"))
+                    Do($"grid system {cs}: all grid lines {(Yes(shownAfter, "AllVisible") ? "shown" : "hidden")}", e => e.ChangeRow("GRID LINES", shownBefore, new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["AllVisible"] = S(shownAfter, "AllVisible") }));
                 if (Size(was) is { } before && Size(now) is { } after && Math.Abs(double.Parse(before, CultureInfo.InvariantCulture) - double.Parse(after, CultureInfo.InvariantCulture)) > 1e-9)
                 {
                     foreach (var r in T(now, "GRID LINES").Where(r => S(r, "CoordSys").Equals(cs, StringComparison.OrdinalIgnoreCase) && r.ContainsKey("BubbleSize"))) Handled("GRID LINES", r);
