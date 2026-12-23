@@ -17,14 +17,18 @@ public sealed partial class EdbEdits
         double Num(string key) => double.Parse(words[key], NumberStyles.Float, CultureInfo.InvariantCulture);
         long Whole(string key) => long.Parse(words[key], NumberStyles.Integer, CultureInfo.InvariantCulture);
         var column = words.GetValueOrDefault("TYPE") == "Column";
-        var switched = column != (c[3].Number == 1);
+        // A General section that stands for an L or a mirrored tee has no Section Type here, its Notes say it, and no bars are drawn in it.
+        var general = s.Field("Shape")!.Number == GeneralShape;
+        var switched = !general && column != (c[3].Number == 1);
         string Drawn() => string.Join("|", new[] { 12, 13, 14, 15, 20, 22 }.Where(k => k < c.Count).Select(k => c[k].Number + ":" + Convert.ToHexString(c[k].Bytes)));
         var (drawn, bar) = (Drawn(), c.Count > 21 ? Convert.ToHexString(c[20].Bytes) : "");
         foreach (var (key, value) in words)
         {
             switch (key)
             {
-                case "TYPE": case "TRANSREINF" when value == "TIES": break;
+                case "TYPE": break;
+                // Ties or spiral beside the bar layout, as the program's own API numbers them (1, 2); every column seen has ties.
+                case "TRANSREINF" when column && value is "TIES" or "SPIRAL": c[11].Number = value == "SPIRAL" ? 2 : 1; break;
                 case "LONGBARMATERIAL": c[1].Number = Index(value); break;
                 case "CONFINEBARMATERIAL": c[2].Number = Index(value); break;
                 case "COVERTOP" when !column: SetDouble(c[4], Num(key)); break;
@@ -39,9 +43,10 @@ public sealed partial class EdbEdits
                 case "CONFINEBARSPACING" when column: SetDouble(c[23], Num(key)); break;
                 case "NUMCONFINEBARS3" when column: c[24].Number = Whole(key); break;
                 case "NUMCONFINEBARS2" when column: c[25].Number = Whole(key); break;
-                case "DESIGNCHECK" when column && value == "DESIGN": c[16].Number = 1; break;
+                case "DESIGNCHECK" when column && value is "DESIGN" or "CHECK": c[16].Number = value == "DESIGN" ? 1 : 0; break;
                 case "PATTERN" when column:
                     var p = value.Split('-');
+                    if (p[0] == "C" && s.Field("Shape")!.Number == 8) throw Refused($"a ring of bars ({value}) on section {name}, a rectangle, which the program lays out in rows");
                     if (p is ["C", var n] && long.TryParse(n, out var bars)) c[13].Number = bars;
                     else if (p is ["R", var n3, var n2] && long.TryParse(n3, out var b3) && long.TryParse(n2, out var b2)) { c[15].Number = b3; c[14].Number = b2; }
                     else throw Refused($"bar pattern {value}");
@@ -55,7 +60,7 @@ public sealed partial class EdbEdits
         // The text has one bar area for the column: its corner bars, which were the same bar, stay the same.
         if (column && c.Count > 21 && Convert.ToHexString(c[21].Bytes) == bar && Convert.ToHexString(c[20].Bytes) != bar) SetDouble(c[21], Num("LONGBARAREA"));
         if (switched) SetSafeSectionType(s, c, column); // SAFE's Section Type; ETABS's file refuses it
-        if (column && s.Field("Shape")!.Number != ConcreteTeeShape && (switched || Drawn() != drawn))
+        if (column && !general && s.Field("Shape")!.Number is not (ConcreteTeeShape or ConcreteLShape) && (switched || Drawn() != drawn))
         {
             // The bar sizes by name are the ones of these areas, where the model has them (every column section of the programs' own
             // files, 2026-12-23); an area no size has leaves the name as it was.

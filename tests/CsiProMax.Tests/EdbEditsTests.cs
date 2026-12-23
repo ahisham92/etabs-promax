@@ -1018,7 +1018,10 @@ static partial class EdbEditsTests
             var p = back.Section(8).All("SteelPreferences").Single();
             Check(p.Field("Code")!.Text == "AISC 360-16" && p.Items![6].Number == 1 && p.Items[9].Number == 4 && p.Field("SystemR")!.Double == 8
                 && p.Field("SystemCd")!.Double == 5.5 && p.Field("SRLimit")!.Double == 0.9, "360-16's frame type, category, R, Cd; the limit set after");
-            Refused(() => new EdbEdits(back).SetSteelCode("Eurocode 3-2005"), "360-22 to 360-16", "a code pair no save showed");
+            // Another code is the name alone, as ETABS's own picks are (edits3 180, 182); no save showed this pair, so it is said.
+            var other = new EdbEdits(back);
+            other.SetSteelCode("CSA S16-19");
+            Check(Open(back.Write()).Section(8).All("SteelPreferences").Single().Field("Code")!.Text == "CSA S16-19" && other.Unproven.Any(n => n.Contains("design code")), "another code is written, and said to be not proven");
         });
 
         yield return ("EDB edits (series 3): program options, one by one, as ETABS 23.2 kept them", () =>
@@ -1036,7 +1039,8 @@ static partial class EdbEditsTests
             Check(s1[29].Items![17].Number == 1 && s1[7].Items![14].Number == 9 && s1[11].Items![4].Items![0].Number == 16711935, "crosshairs on, font 9, magenta");
             Check(back.Section(8).All("SteelPreferences").Single().Field("Code")!.Text == "AISC 360-10" && s1[2].Field("Title1")!.Text == "Test Co", "the steel code and the company");
             Check(s1[8].Items![1].Bytes.Take(5).SequenceEqual(new byte[] { 0xF0, 0xF0, 0xF0, 0, 0xFF }), "the background Gray1Light, the rest of the block kept");
-            Refused(() => new EdbEdits(back).SetOption("steel-code", "AISC 360-22"), "360-22 to 360-16", "a code no save showed");
+            new EdbEdits(back).SetOption("steel-code", "AISC 360-22");
+            Check(Open(back.Write()).Section(8).All("SteelPreferences").Single().Field("Code")!.Text == "AISC 360-22", "a code no save showed is the name alone too");
             Refused(() => new EdbEdits(back).SetWallMesh("1", 2, 3), "a floor", "meshing a floor as a wall");
             Refused(() => new EdbEdits(back).SetConcreteSectionRebar("BM300x500", "beam-cover-top", 50), "not a concrete section", "a section without its concrete data");
             Refused(() => new EdbEdits(back).SetOption("units", "kN"), "the proven ones", "an option not proven");

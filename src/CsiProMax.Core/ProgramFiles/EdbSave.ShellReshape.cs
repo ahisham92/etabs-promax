@@ -12,8 +12,10 @@ public static partial class EdbSave
     {
         var (kind, n) = (sp.Get("PROPTYPE"), sp.Name);
         if (old.Get("PROPTYPE") != kind) return false;
-        var (from, to) = (WithoutKeys(old.Lines, AreaModifierKeys), WithoutKeys(sp.Lines, AreaModifierKeys));
-        if (from == to) return false; // the modifiers alone
+        // The notional size is a step of its own (SectionChangePlan).
+        string[] apart = [NotionalWord, .. AreaModifierKeys];
+        var (from, to) = (WithoutKeys(old.Lines, apart), WithoutKeys(sp.Lines, apart));
+        if (from == to && kind != "Deck") return false; // the modifiers alone
         void Rest(string what)
         {
             if (sp.Material is { Length: > 0 } material && material != old.Material) Do($"{what} material {material}", e => e.SetSectionMaterial(n, material, frame: false));
@@ -22,17 +24,18 @@ public static partial class EdbSave
         }
         if (kind == "Deck")
         {
+            if (from == to) { Rest($"deck property {n}"); return true; }
             if (EdbEdits.DeckTypeCode(sp.Get("DECKTYPE")) == 0) return false;
             var deck = DeckOf(sp);
             Do($"deck property {n} changed ({sp.Get("DECKTYPE")})", e => e.SetDeckForm(n, deck));
             Rest($"deck property {n}");
             return true;
         }
-        if (kind is not ("Slab" or "Wall") || IsWallAutoSelect(sp) || IsWallAutoSelect(old) || old.Get("NOTIONALUSERVALUE") != sp.Get("NOTIONALUSERVALUE")) return false;
+        if (kind is not ("Slab" or "Wall") || IsWallAutoSelect(sp) || IsWallAutoSelect(old)) return false;
         var slabType = kind == "Slab" ? sp.Get("SLABTYPE") ?? "Slab" : null;
         if (Layered(sp))
         {
-            if (LayersOf(sp, No) is not { } layers) return true;
+            if (LayersOf(sp, No, changed: true) is not { } layers) return true;
             Do($"{kind.ToLowerInvariant()} property {n} of {layers.Count} layers", e => e.SetShellLayers(n, slabType, layers));
             Rest($"{kind.ToLowerInvariant()} property {n}");
             return true;
