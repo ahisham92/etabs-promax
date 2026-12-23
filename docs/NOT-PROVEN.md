@@ -60,24 +60,23 @@ so ("Not proven: ..."). An item leaves this list when a save of the program show
 | Localized floor meshing turned off | The second byte beside the merging's own, 1 in every file | The tick taken off, saved |
 | SAFE: Set Analysis Options (mesh, SAPFire, design and response recovery, cracking's source and spacings) and the two inclination tolerances | ETABS 23.2's saves of each option (edits3, tables-b); SAFE's file holds the same records with the same values | Each form with one value changed, saved in SAFE |
 | SAFE: the slab design preferences' bar size, inner layer, slab type, user stress limits, strength ratio at transfer and live load fraction | The record's order beside the covers and tendon distances, and its values in every SAFE file (#6, 2, 2, 0, 0.8, 0.5: the form's own) | The six changed one at a time in SAFE, saved |
+| A pier or spandrel label changed on a frame, a pier label taken off a wall, a diaphragm changed on a joint | The place each object's own label is kept in, by the labels it has; 0 is what an object with none holds | Each changed and taken off, saved |
+| Floor cracking taken off a frame or an area; an area's joint offsets in its own axes | An object never considered, which has no such record (AS1a); the frame's own axes word, and the area's record in global axes (AS1a) | Assign > Shell > Floor Cracking set back to No; joint offsets given in Local, saved |
 | A hinge of one component with a stress scale factor, or with BRB hardening values of its own | GP9a: 37 hinges with a value of its own in every other field, equal field for field | The same hinge made in ETABS |
 | A parametric hinge with an energy degradation factor other than 1 | GP9b: every other value; ETABS did not take the factor given there (above 1) | One with a factor of 0.9 |
 | A user interaction surface of a P-M2, an M2-M3 or a circular hinge, or with a moment at its ends; the user's scale factor for curvature | GP9d and GP9e: user surfaces of five and seven curves of P-M2-M3, equal point by point (ETABS skipped the points of the other kinds) | One of each made on the form |
 | An interacting P-M3 hinge | P-M2's record with its own moment, as SAP2000's saves keep the two | One made in ETABS |
 | A force controlled hinge of the types axial, shear V2 and V3, moment M2, P-M2, P-M3 and M2-M3, and a proportion of its own on the negative side | GP9e: moment M3, torsion and P-M2-M3 by proportion and by force, equal field for field | One of each type; the negative proportion given above 0 |
-| A joint's supports given a set no save shows, such as UX RX or UZ RX RY | The numbers of the sets seen: all six 32, the three translations 33, the three rotations 34, UZ with neither UX nor UY 35, UX RY's kind of mix 31 | A joint of each of the 63 sets, saved (PC script AS1) |
-| A frame's automatic mesh given or taken off, into at least a number of pieces, or its table's other ticks and largest length | The mesh fields of frames in ETABS's own files; the ticks by the order of the form | Frame Auto Mesh Options with each tick alone, saved (AS1) |
-| A wall's mesh changed to automatic or to the default; a floor cut at grid lines | The options walls and floors of ETABS's files hold; the grid tick of SAFE 20.1's RC-PN, between beams and walls and the size | One wall of each and a floor cut at grid lines (AS1) |
-| A pier or spandrel label changed on a frame, a pier label taken off a wall, a spandrel label on a wall, a diaphragm taken off an area or changed on a joint | The place each object's own label is kept in, by the labels it has; 0 is what an object with none holds. A wall's spandrel is the field after its pier | Each given, changed and taken off, saved (GP10, AS1) |
-| The rebar ratio for creep given to a frame that had no record of it, or taken off a frame or wall | The record of one that has a ratio, and of one that has none | A ratio given and taken off (AS1) |
-| End length offsets or joint offsets taken off a frame | A frame with none, which has no such record | Offsets given and taken off (AS1) |
-| A load in global X or Y on a frame or an area, or in a local direction on an area | The direction numbers of the loads in ETABS's files (local 1 to 3, Y 5, gravity 6), X by its place before Y | A load in each direction, saved (AS1) |
-| A second point load, uniform load, temperature or ground displacement on an object that has one | The lists they are kept in, each new one after the last; ETABS's own second line load | A second one of each, saved (AS1) |
 
-Still not written: layers on a SAFE 20.1 slab or wall (its file has shown no layer record); an automatic rigid zone of a SAFE wall, or of a beam or column section: every section of every file seen has No, so which of its many zero bytes it is cannot be told, and a wrong one would change something else; a turned polygon or line of bars and the Caltrans shapes (no save shows them); and bars along the sides of a tee, an L, a box,
+Still not written: thickness overwrites by corner in SAFE 20.1 (its area record shows no place for their kind), slab rib locations, an area's Rigid Diaphragm and Mass Only mesh and a frame's Include in Mesh (AS1 did not take the first two; no save shows the third), layers on a SAFE 20.1 slab or wall (its file has shown no layer record); an automatic rigid zone of a SAFE wall, or of a beam or column section: every section of every file seen has No, so which of its many zero bytes it is cannot be told, and a wrong one would change something else; a turned polygon or line of bars and the Caltrans shapes (no save shows them); and bars along the sides of a tee, an L, a box,
 a cross and a sector, which ETABS itself drops as it reads its own .e2k (SDBAR): the Engine says so, and to draw them as bar shapes, which it keeps.
 
 Proven since (2026-12-23, ETABS 23.2 on Ahmed's PC):
+- Every assignment and object load of ETABS's own three saves of them (AS1a given, AS1b changed, AS1c taken off, on 26 frames, 27 areas and 69
+  joints of 00-base): the Engine writes each save from the one before it, equal field by field (EdbAssignKindTests). All 63 sets of joint
+  supports, frame and wall meshes, end and joint offsets, insertion points, column splices, rebar ratios for creep, tension and compression
+  limits, material overwrites, floor cracking, thickness overwrites, edge releases with their stiffnesses, a wall and a floor made openings,
+  loads in every direction and a second load beside a first.
 - Links from the link form with two or three nonlinear directions: damper, Wen, multilinear elastic and plastic (Kinematic and Takeda), and a
   friction isolator with U3 and U1's damping (GP4). A multilinear plastic link with another hysteresis type is refused by name.
 - A link property, a point, line or area spring and a load pattern's type changed after they were saved, a damper and a Wen link with nothing
@@ -200,7 +199,7 @@ built one after another in one file by `Safe20UnprovenTests` (set `CPM_SAFE_UNPR
 | A grid line moved, or its bubble's side and the line shown or hidden changed | ETABS's grid line record (its series 3 save 166), which SAFE's file has in the same shape; objects on the line stay where they are | One grid line moved, one hidden, in SAFE |
 | Display colours, table sets | ETABS's records | One of each |
 | A load case already in the file, changed: its loads (added, taken off, factor, pattern), its start, its P-Delta or large displacements, a modal case's number of modes; a linear, modal or staged case that starts from a nonlinear one (SAFE 20.1 and 22.7) | The fields a new case is given: 8 the start, 17 and 18 the loads, 29 the modes, 30 the geometric nonlinearity. ETABS's saves hold the nonlinear case's place in field 8 of a linear case (`SWEEP17m`: Dead, Live, PX on P-DELTA) and of a staged one (`b5-staged-initcase`), with every other value as from zero | Dead made 1.2 Dead + 0.5 Live from a nonlinear case NL1, NL1 made P-Delta, Modal made to start from NL1 |
-| SAFE 20.1: a frame's automatic mesh, output stations by spacing, rebar ratio for creep, line loads in global X or Y; an area's mesh option, insertion point at the top, material overwrite, local axis angle, loads in any direction but down; a joint's supports other than pinned and fixed; a ground displacement taken off | ETABS's own fields of the same records, which SAFE's file has in the same places (its frame 8 places earlier from the curve on); the slab's mesh from RC-PN itself, which is cut at beams, walls and grid lines | One of each changed in SAFE 20.1, saved |
+| SAFE 20.1: a frame's automatic mesh, output stations by spacing, rebar ratio for creep, line loads in global X or Y, tension and compression limits, material overwrite, floor cracking, joint offsets and stiffness transform; an area's mesh option, insertion point, floor cracking, joint offsets, an edge released in other directions or with a stiffness, material overwrite, local axis angle, loads in any direction but down; a joint's supports other than pinned and fixed; a ground displacement taken off, a temperature | ETABS's own fields of the same records (AS1a to AS1c), which SAFE's file has in the same places (its frame 8 places earlier from the curve on); the slab's mesh from RC-PN itself, which is cut at beams, walls and grid lines | One of each changed in SAFE 20.1, saved |
 | A hyperstatic case given another base case or support | Field 10, as a new one; Springs and Restraints in field 11, as `case-hyper` and `case-hyper-restraints` | One given another base case |
 | A load case made another type: Linear Static, Nonlinear Static, Staged Construction, Modal - Eigen, Modal - Ritz or Hyperstatic (SAFE 20.1 and 22.7) | The record the writer makes for a new case of that type, put in the old one's place under its name and GUID, so combinations and cases that name it still do. | A linear case made nonlinear, then modal | One given another base case |
 | A Nonlinear Staged Construction case, new or given other stages (SAFE 20.1 and 22.7): each stage's name, duration, output, comment and operations on a group or story, results saved, step limits, start | ETABS 23.2's own saves (`tables-a-SC-A` to `SC-C`, `b5-staged-initcase`), whose load case record is SAFE's. Remove Structure and Load Objects If Added are 2 and 3 as in SAP2000's saves, whose Add Structure and Load Objects are ETABS's 1 and 4. Refused by name at OK: other objects, results saved two or more times a stage, time dependent materials, other nonlinear parameters | One case of two stages, with each of the four operations |
@@ -481,9 +480,31 @@ What would prove it, from any PC with SAFE (20.1, and 22 or 23):
 
 An Engine Run of a larger SAFE model also shows it: `results read trace.txt` beside the run copy says for each call and load case
 whether it was the same, and by which element it was not. With a proof, `SolvedResults.EachCase` goes back to one check of each kind.
+
+## Spectra and time functions by code (ETABS)
+
+ETABS 23.2's own saves FN1 to FN4 (2026-12-23) hold 471 functions of every table it has, and the Engine writes each of them the same
+byte for byte (`EdbFunctionCodesTests`). What they do not show:
+
+| What | Written from | What would prove it |
+| --- | --- | --- |
 | KBC 2016's Fv on ETABS with Ss under 0.3: the form takes Fv from the table's column of Ss, at most 0.3, as ETABS does | ETABS's F219 to F226, all with Ss 0.58, where Fv is the column of 0.3 and not S1's 0.25; SAP2000 takes S1's | A KBC 2016 function with Ss 0.15 and one with S1 0.4, site class SD |
 | Mexico CFE-93 and CFE-2008: soil I and III in zones A, C and D | The code's own table; soil II of every zone and all three of zone B are ETABS's (F245 to F275) | One function of each |
 | SP 14.13330.2014: soil I at 8 and 9, soil III and IV at 8 and 9 (one step of seismicity lower or higher), and the nonlinear soil factor | ETABS's soil I, III and IV at 7 and soil II at 6 to 9 (F360 to F373) | Those functions |
 | SNiP KR 20-02:2018: Tc of soil I, and the height of the vertical spectrum (3% above ETABS's one) | ETABS's soils II and III (F355 to F359); the vertical's turn at 0.45 s and its fall are ETABS's | A vertical function with ag 1 and one with ag 0.4, soil I and II |
 | Eurocode 8-2004, vertical: ETABS's one save of it (F126) has a plateau 1.2 times the code's (S of ground B), and the form keeps to the code's S = 1 | EN 1998-1, 3.2.2.5 (5) | A vertical function made in ETABS's own form |
 | KDS 41 17 00: the long period | SAP2000's TL of 5 s, which its form and file show; ETABS's functions made by its table turn at 8 s (F227 to F244) | A function made in ETABS's own form |
+| NCh2369 and Peru E.030 zones 1 and 2; NCh433 zones 2 and 3; Peru 2014 zones 1, 3 and 4; TSC-2007 zones 2 to 4; Venezuela zones 1, 2 and 4 to 7; NSR-10 groups 1 to 3; Guatemala's distance of 2 km or less | The list's order, with the numbers of the choices ETABS saved | One function with each |
+| Site class SF of KBC, S6 of KDS and ZF of TSC-2018 | The list's order | One function with each, with its own Fa and Fv |
+| Eurocode 8-2004: spectrum type 2; Singapore's ground types C and S1 | The list's order (type 1, and Singapore's D as 2, are ETABS's) | One function with each |
+| NCh2369: where its damping is kept | SAP2000's record | A function with a damping of 0.03 set in ETABS's form |
+| KBC 2016: site class SC and SD with rock less than 20 m down | SAP2000's function for SC | One of each |
+
+These stay User Defined points of the same curve, and the save says so, because no save shows how ETABS keeps them: a site by latitude and
+longitude, zip code or island; a site class F without its own coefficients; ASCE 7-22's vertical spectrum; Eurocode 8 for other countries than CEN Default
+(Norway, Portugal and Singapore too, unless S, Tb, Tc and Td are given); the Italian 3274's SLD levels; KDS's zone User; Mexico CFE-2008 with I 0.9 or
+0.7; Peru 2014's A1 and A2; SNiP's soil I; TSC-2018 with an R, D or I; Venezuela's factors 0.65 and 0.85. A function of each made in ETABS's own form
+would show it.
+
+ETABS leaves 18 of these tables out of its own .e2k (NBCC, the Italian codes, KBC, KDS, Mexico, NEHRP 97, NZS 1170). One of those made in the
+Engine goes into an exported .e2k as User Defined points. One read from an .EDB has no points there, and an .e2k does not carry it, as with ETABS's own export.

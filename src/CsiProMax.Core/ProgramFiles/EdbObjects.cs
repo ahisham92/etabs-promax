@@ -41,6 +41,7 @@ public static partial class EdbModel
         new("POINT ASSIGNS", "POINTASSIGN", "USERJOINT", "Joint", "field 15", "1 Yes"),
         new("POINT OBJECT LOADS", "POINTLOAD", "FORCE", "JointForceLoad", "field 2, field 4, field 5", "pattern place; FX FY FZ MX MY MZ (those not 0); field 5 1 is the program's own (automatic wind) and not written"),
         new("POINT OBJECT LOADS", "POINTLOAD", "GROUNDDISP", "JointGroundDisplacementLoad", "field 2, field 4", "pattern place; UX UY UZ RX RY RZ (those not 0), in the joint's second list (L09)"),
+        new("POINT OBJECT LOADS", "POINTLOAD", "TEMP", "JointTemperatureLoad", "LoadPattern, T", "LC pattern, T, in the joint's third list (AS1a)"),
         new("LINE ASSIGNS", "LINEASSIGN", "line story", "Frame", "LineBay, Story, Kind2", "bay place in the list Kind2 names (1 column, 2 beam, 3 brace, 4 null line)"),
         new("LINE ASSIGNS", "LINEASSIGN", "SECTION", "Frame", "Section", "1-based place in the frame sections; an auto select list is in the 8 bytes after it (the first number), and Section is then the size analysed"),
         new("LINE ASSIGNS", "LINEASSIGN", "PROPMOD*", "FrameModifier", "field 10", "A As2 As3 J I22 I33 M W, those not 1"),
@@ -59,7 +60,8 @@ public static partial class EdbModel
         new("AREA ASSIGNS", "AREAASSIGN", "ANG", "Shell", "Angle", "degrees, written when not 0"),
         new("AREA ASSIGNS", "AREAASSIGN", "OBJMESHTYPE", "Shell", "WallMesh, field 40", "wall: -2 AUTOMESH, -1 AUTOMESH MESHVERT field 50 MESHHORIZ field 49, else DEFAULT; floor field 40: 0 DEFAULT, -2 NOAUTOMESH, -3 MESHN1XN2 fields 46 47, -4 AUTOMESH MESHAT fields 41 42, MAXMESHSIZE field 45 when field 44 is 1, 5 none"),
         new("AREA ASSIGNS", "AREAASSIGN", "ADDRESTRAINT", "Shell", "field 52", "a floor 1 Yes, 0 No (format 26 has no such byte: Yes); a wall always Yes"),
-        new("AREA ASSIGNS", "AREAASSIGN", "CARDINALPOINT", "Shell", "InsertionTop", "1 TOP, 0 MIDDLE"),
+        new("AREA ASSIGNS", "AREAASSIGN", "CARDINALPOINT", "Shell", "InsertionTop", "1 TOP, 0 MIDDLE, -1 BOTTOM"),
+        new("AREA ASSIGNS", "AREAASSIGN", "TRANSFORMSTIFFNESSFOROFFSETS", "Shell", "the third after InsertionTop", "1 Yes, 0 No"),
         new("FRAME OBJECT LOADS", "LINELOAD", "TEMP", "TemperatureLoad", "LoadPattern, T", "LC pattern, T"),
         new("FRAME OBJECT LOADS", "LINELOAD", "UNIFF UNIFM TRAPF TRAPM", "FrameDistributedLoad", "ForceOrMoment, Dir, field 7, RDStart, RDEnd, FStart, FEnd", "1 force 2 moment; Dir 1 2 3 local, 6 GRAV; field 7 1 uniform"),
         new("SHELL OBJECT LOADS", "AREALOAD", "UNIFLOADSET", "Shell", "LoadSet (four bytes); format 26: the last byte of the Hinge record", "1-based place in the shell uniform load sets"),
@@ -76,10 +78,7 @@ public static partial class EdbModel
     public static readonly IReadOnlyList<string> Unread =
     [
         "LINEASSIGN RIGIDZONE in Frame format 16 and older: only format 17 has shown a user rigid zone factor (tables-a)",
-        "AREAASSIGN TRANSFORMSTIFFNESSFOROFFSETS: only \"No\" seen, so it ties to no field",
-        "AREAASSIGN MESHAT of a floor's auto mesh: fields 41 and 42 are 1 in every file seen, so which is BEAMS and which WALLS, and whether field 43 is GRIDS, is not proven by a 0",
         "LINEASSIGN COLSPLICEHEIGHT: only 0 seen, so the height field (the double after ColumnSplice) is not proven by a value",
-        "line, area and point loads in directions other than those seen (local 1 2 3 and gravity)",
         "SHELLPROP ONEWAYLOADDIST \"No\": only the \"Yes\" of a membrane slab is seen (field 5 of the shell property)",
         "DIMLINE DEFAULTSYSTEM when a model has more than one grid system: written as the first, as every file seen has it; the field that picks another is not proven",
         "DIMLINE of a DimensionLine record of another shape than the small sample's four (fields 0 to 7: 0, GUID, 1, 0, ten 1, ten 1, 1, 1)",
@@ -334,6 +333,18 @@ public static partial class EdbModel
                         if (values[i].Double != 0) words.AddRange([Displacements[i], N(values[i].Double)]);
                     Line([.. words]);
                 }
+            PointTemperatures();
+        }
+
+        // Temperatures (Assign > Joint Loads > Temperature), the joint's third list (AS1a, 2026-12-23).
+        void PointTemperatures()
+        {
+            foreach (var j in joints)
+                foreach (var load in Records(j, EdbEdits.JTemperatures).Where(l => l.Class == "JointTemperatureLoad"))
+                {
+                    var (p, s) = Where(j);
+                    Line("POINTLOAD", Q(p), Q(s), "TYPE", Q("TEMP"), "LC", Q(Name(patterns, load.Field("LoadPattern")!.Number)), "T", N(load.Field("T")!.Double));
+                }
         }
 
         static readonly string[] Displacements = ["UX", "UY", "UZ", "RX", "RY", "RZ"];
@@ -472,8 +483,9 @@ public static partial class EdbModel
                 // ETABS 23.2 keeps a frame's line spring as the 1-based place of its property in field 25 (FINALSAVES FS20).
                 if (f.Format is var fof && (fof == 17 || SafeFile && fof == 14) && I(f, 25) is var lspring && lspring > 0) words.AddRange(["SPRINGPROP", Q(Name(SpringNames("Unknown8"), lspring))]);
                 Line([.. words]);
-                // Local offsets (system -1); Global joint offsets (system 1, A02 of request 18) are the Insertion Point row.
-                if (Child(f, "FrameOffset") is { } offset && offset.Items![8].Number != 1) Line("LINEASSIGN", Q(LineName(f)), Q(Story(f.Field("Story")!.Number)), "OFFSETSYS", "LOCAL");
+                // Local with offsets of 0 (system -1, as SetInsertionPoint leaves it); joint offsets that are not 0, Global (A02 of request 18) or
+                // Local (AS1a), are the Insertion Point row.
+                if (Child(f, "FrameOffset") is { } offset && offset.Items![8].Number != 1 && EdbEdits.FrameOffsetsOf(f) is null) Line("LINEASSIGN", Q(LineName(f)), Q(Story(f.Field("Story")!.Number)), "OFFSETSYS", "LOCAL");
             }
             // A beam's connection type (ETABS 20.0's FrameMomentBeam@5), on lines of its own after every frame's, as ETABS
             // 20.0's own .e2k of Ehab's U1a has it. Only U1a's record has words; any other says "unknown", so it never reads
@@ -588,7 +600,7 @@ public static partial class EdbModel
                 // (REBARRATIOUSER 0.004 after ADDRESTRAINT in ETABS 23.2's .e2k, wall 240 of the big test, 2026-12-05).
                 if (s.Field("RebarRatio") is { Class: "ShellRebarRatio" } wallRatio && I(wallRatio, 6) == 1 && List(wallRatio, 31) is { Count: > 0 } wr)
                     words.AddRange(["REBARRATIOUSER", N(wr[0].Double)]);
-                words.AddRange(["CARDINALPOINT", Q(s.Field("InsertionTop")!.Number != 0 ? "TOP" : "MIDDLE"), "TRANSFORMSTIFFNESSFOROFFSETS", Q("No")]);
+                words.AddRange(["CARDINALPOINT", Q(s.Field("InsertionTop")!.Number switch { > 0 => "TOP", 0 => "MIDDLE", _ => "BOTTOM" }), "TRANSFORMSTIFFNESSFOROFFSETS", Q(I(s, s.Items.IndexOf(s.Field("InsertionTop")!) + 3) == 1 ? "Yes" : "No")]);
                 Line([.. words]);
                 AreaUserMesh(s);
             }
@@ -596,8 +608,8 @@ public static partial class EdbModel
 
         // 5: global Y (T03 of the big test, 2026-12-06). 10: gravity on a frame as SAFE 20.1 keeps it (its own save of a
         // line load drawn on a beam, Ehab 2026-12-06; SAFE keeps gravity on an area as 6, as ETABS does).
-        // 4: global X, by its place before Y (no file seen has one; a load the Engine writes in X is read back by it, 2026-12-23).
-        string? Direction(long dir) => dir switch { 1 => "1", 2 => "2", 3 => "3", 4 => "X", 5 => "Y", 6 => "GRAV", 10 when program.Trim() == "SAFE" => "GRAV", _ => null };
+        // AS1a (2026-12-23) has a load in each: 4 X, 5 Y, 6 gravity, and projected 7 X, 8 Y, 9 gravity.
+        string? Direction(long dir) => dir switch { 1 => "1", 2 => "2", 3 => "3", 4 => "X", 5 => "Y", 6 => "GRAV", 7 => "XPROJ", 8 => "YPROJ", 9 => "GRAVPROJ", 10 when program.Trim() == "SAFE" => "GRAV", _ => null };
 
         void FrameLoads()
         {

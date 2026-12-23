@@ -325,9 +325,9 @@ public static class AnalysisDefs
             "joint_force" => [.. new[] { "TYPE", Quote("FORCE") }, .. lc, .. Pick("fx", "fy", "fz", "mx", "my", "mz")],
             "joint_displacement" => [.. new[] { "TYPE", Quote("GROUNDDISP") }, .. lc, .. Pick("ux", "uy", "uz", "rx", "ry", "rz")],
             // A frame's or shell's temperature is "T" in ETABS 23.2's own .e2k (edits3 129: AREALOAD ... TYPE "TEMP" LC "Dead"
-            // T 25; series 2, 37: LINELOAD ... T 20), the word its .EDB reads back as (EdbObjects); a joint's stays "TEMP".
+            // T 25; series 2, 37: LINELOAD ... T 20), the word its .EDB reads back as (EdbObjects), and so is a joint's (AS1a: POINTLOAD "214" "Base" TYPE "TEMP" LC "Dead" T 10.5).
             "joint_temperature" or "frame_temperature" or "shell_temperature" =>
-                [.. new[] { "TYPE", Quote("TEMP") }, .. lc, kind == "joint_temperature" ? "TEMP" : "T", Number(G("temperature")), .. v.ContainsKey("gradient") ? new[] { "TEMPGRAD", Number(G("gradient")) } : []],
+                [.. new[] { "TYPE", Quote("TEMP") }, .. lc, "T", Number(G("temperature")), .. v.ContainsKey("gradient") ? new[] { "TEMPGRAD", Number(G("gradient")) } : []],
             "frame_strain" or "shell_strain" => [.. new[] { "TYPE", Quote("STRAIN") }, .. lc, "STRAIN", Number(G("strain")), "COMPONENT", Quote(dir.Length > 0 ? dir : "11")],
             // A point moment's value is MVAL, as ETABS 23.2's own .e2k writes it (T03 of the big test, 2026-12-06).
             "frame_point" => [.. new[] { "TYPE", Quote(v.ContainsKey("moment") ? "POINTM" : "POINTF"), "DIR", Quote(dir) }, .. lc, v.ContainsKey("moment") ? "MVAL" : "FVAL", Number(v.ContainsKey("moment") ? G("moment") : G("value")), "RDIST", Number(G("distance", 0.5))],
