@@ -144,6 +144,26 @@ public sealed partial class SdbEdits
                 if (BinaryPrimitives.ReadInt32LittleEndian(b.AsSpan(k)) is var at && at >= from) BinaryPrimitives.WriteInt32LittleEndian(b.AsSpan(k), at + by);
     }
 
+    /// <summary>A frame at a place from 1 goes: the hinges SAP2000 generated for it go with it, and those of the later frames name their
+    /// frame by its new place (a generated hinge ends with its frame's place, P12 and Y1a). No save shows a frame with a hinge deleted.</summary>
+    void GeneratedHingesAfter(string frame, int place, Value assign)
+    {
+        if (root.Field("BR")?.Field("HingeProperties")?.Items is not { Count: > 0 } list) return;
+        static Span<byte> FrameOf(Value h) => h.Items![^1].Bytes.AsSpan(h.Items[^1].Bytes.Length - 11, 4);
+        foreach (var x in assign.Field("Hinges")?.Items ?? [])
+        {
+            if (x.Items?[0].Bytes is not { Length: 56 } b) throw Refused($"deleting frame {frame}, whose hinge is of a form no save shows");
+            var own = BinaryPrimitives.ReadInt32LittleEndian(b.AsSpan(4));
+            NotProven($"frame {frame} deleted with its hinge");
+            if (own < 1 || own > list.Count || !Generated(list[own - 1])) continue;
+            list.RemoveAt(own - 1);
+            HingePlaces(own + 1, -1);
+        }
+        foreach (var h in list.Where(Generated))
+            if (BinaryPrimitives.ReadInt32LittleEndian(FrameOf(h)) is var at && at > place) BinaryPrimitives.WriteInt32LittleEndian(FrameOf(h), at - 1);
+        Count(root.Field("BR")!.Field("HingeProperties")!);
+    }
+
     /// <summary>Adds a Moment M3 hinge property with SAP2000's Steel defaults (P9's CPM-H9) after the others, before the hinges generated
     /// for frames (Y1d, 2026-12-23: CPM-H10B after CPM-H10 and before CPM-F1H1).</summary>
     public void AddDefaultHingeM3(string name)

@@ -821,6 +821,25 @@ static partial class SdbSaves26Tests
             e.DeleteFrameSection("GONE");
             Equal("after", "AUTO1=I3 AUTO2=I6 AUTO3=I6 B1=AUTO3", Now());
         });
+        if (File.Exists(Path.Combine(folder, "Y1d.sdb"))) yield return ("sdb saves26: the hinges generated for frames go with their frame and name the later frames by their new places (CPM_SAP_SAVES26)", () =>
+        {
+            var model = ProgramModel.Open(Path.Combine(folder, "Y1d.sdb"));
+            var e = new SdbEdits(model);
+            var root = model.Section(1);
+            var frames = root.Field("Frames")!.Items!;
+            var list = root.Field("BR")!.Field("HingeProperties")!.Items!;
+            string Now() => string.Join(" ", list.Select(h => (Name: h.Field("Name")!.Text, Bytes: h.Items![^1].Bytes)).Where(h => BitConverter.ToInt32(h.Bytes, h.Bytes.Length - 15) == 2)
+                .Select(h => h.Name + "=" + frames[BitConverter.ToInt32(h.Bytes, h.Bytes.Length - 11) - 1].Field("Name")!.Text));
+            string all = string.Join(" ", Enumerable.Range(1, 9).Select(k => $"CPM-F{k}H1=CPM-F{k}"));
+            Equal("before", all, Now());
+            var plain = frames.First(f => !f.Field("Name")!.Text.StartsWith("CPM-F", StringComparison.Ordinal)).Field("Name")!.Text;
+            e.DeleteFrame(plain);
+            Equal("a frame before them gone", all, Now());
+            e.DeleteFrame("CPM-F3");
+            Equal("a frame with a hinge gone", all.Replace(" CPM-F3H1=CPM-F3", ""), Now());
+            var rows = CsiProMax.CsiTables.CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(model.Write())).Text)["FRAME HINGE ASSIGNS 02 - USER DEFINED PROPERTIES"];
+            if (rows.Count != 8 || !e.Unproven.Any(u => u.Contains("CPM-F3"))) throw new Exception($"{rows.Count} hinges on frames; not proven: {string.Join("; ", e.Unproven)}");
+        });
         // W9's two histories have no load, which the Engine gives no case for.
         yield return ("sdb saves26: W9's starts from a nonlinear case save into W5 through the Engine (CPM_SAP_SAVES26)", () => Saved(folder, "W5", "W9", ["NLD-ST", "LD-ST"], "CASE - ", "LOAD CASE DEFINITIONS"));
         yield return ("sdb saves26: a direct history starts from a nonlinear static case as in W9 (CPM_SAP_SAVES26)", () => Same(folder, "W9", "W9", e =>
