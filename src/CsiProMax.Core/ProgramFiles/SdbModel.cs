@@ -1159,7 +1159,10 @@ public static class SdbModel
                 var name = j.Field("Name")!.Text;
                 var row = Row("FRAME SECTION PROPERTIES 10 - STEEL JOIST GENERAL");
                 Add(row, "SectionName", name, from + ".Name");
-                Add(row, "Material", Name(materials, j.Field("Material")!.Number, $"Joist {name}'s material"), from + ".Material -> Materials");
+                // The material SAP2000 exports is its section record's (JST1, DC-J*: 1, A992Fy50, in 30 saves); the joist record's own number
+                // is 5 in all of them, no place of A992Fy50 among the materials (2026-12-23).
+                var own = List(model, "FrameSections").FindIndex(s => s.Field("Name")?.Text == name && s.Field("Shape")!.Number == 15);
+                if (own >= 0) Add(row, "Material", Name(materials, List(model, "FrameSections")[own].Field("Material")!.Number, $"Joist {name}'s material"), $"FrameSections[{own}].Material -> Materials");
                 Add(row, "Color", Color($"Joist {name}", j.Field("Color")!.Number), from + ".Color");
                 // 2: Envelope (P4 CPM-JENV, 2026-12-14), with its capacities and spans in this row and no table 11 rows.
                 var envelope = j.Field("JoistType")!.Number == 2;

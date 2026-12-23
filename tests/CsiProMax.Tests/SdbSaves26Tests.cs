@@ -50,6 +50,23 @@ static partial class SdbSaves26Tests
         yield return ("sdb saves26: a Moment M3 hinge's values changed is S14b byte for byte (CPM_SAP_SAVES26)", () =>
             Same(folder, "S14a", "S14b", e => e.SetHingeM3("H1", SdbSave.DefaultHingeM3 with { Symmetric = false, Length = 0.1,
                 Force = [-0.2, -0.2, -1.25, -1, 0, 1.1, 1.25, 0.2, 0.2], Positive = [0.01, 0.02, 0.03], Negative = [-0.01, -0.02, -0.03] }), null));
+        if (File.Exists(Path.Combine(folder, "C1b.sdb")) && File.Exists(Path.Combine(folder, "C1b.$2k")))
+        {
+            static string Rows(Dictionary<string, List<Dictionary<string, string>>> t, string table) => string.Join("\n", (t.GetValueOrDefault(table) ?? []).Select(r => string.Join(";", r.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => kv.Key + "=" + kv.Value))).Order(StringComparer.Ordinal));
+            static Dictionary<string, List<Dictionary<string, string>>> Read(byte[] sdb) => CsiProMax.CsiTables.CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(sdb)).Text);
+            const string joist = "FRAME SECTION PROPERTIES 10 - STEEL JOIST GENERAL", beam = "FRAME SECTION PROPERTIES 03 - CONCRETE BEAM", column = "FRAME SECTION PROPERTIES 02 - CONCRETE COLUMN";
+            yield return ("sdb saves26: a steel joist's material reads as C1b's .$2k has it, and a new joist keeps the material it is given (CPM_SAP_SAVES26)", () =>
+            {
+                var model = ProgramModel.Open(Path.Combine(folder, "C1b.sdb"));
+                Equal("read", Rows(CsiProMax.CsiTables.CsiTableText.Parse(File.ReadAllText(Path.Combine(folder, "C1b.$2k"))), joist), Rows(Read(File.ReadAllBytes(Path.Combine(folder, "C1b.sdb"))), joist));
+                // Any joist like JST1 is of the first steel I's material before this, whatever it was given.
+                var e = new SdbEdits(model);
+                foreach (var material in new[] { "A992Fy50", "A53GrB" }) e.AddJoistSection("J-" + material, material, 0.3, 0.01, 2e-5, [new(3, 1, 1, 1e-5)]);
+                var made = Read(model.Write())[joist];
+                foreach (var material in new[] { "A992Fy50", "A53GrB" }) Equal(material, material, made.Single(r => r["SectionName"] == "J-" + material)["Material"]);
+                if (!e.Unproven.Any(x => x.Contains("J-A53GrB")) || e.Unproven.Any(x => x.Contains("J-A992Fy50"))) throw new Exception("not proven: " + string.Join("; ", e.Unproven));
+            });
+        }
         if (File.Exists(Path.Combine(folder, "PP1.sdb")))
             yield return ("sdb saves26: P1's arc by radius, parabola, axial hinge and damper made by table are read as exported, and the two curves made on P01 are P1's (CPM_SAP_SAVES26)", () =>
             {
