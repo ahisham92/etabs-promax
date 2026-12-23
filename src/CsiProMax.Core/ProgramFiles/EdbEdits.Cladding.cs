@@ -122,6 +122,7 @@ public sealed partial class EdbEdits
         foreach (var k in new[] { SUniformLoads, SNonUniformLoads, STemperatureLoads }) f[ShellField(shell, k)].Items = null;
         var design = shell.Field("SlabDesign")!;
         f[f.IndexOf(design)] = new Value { Kind = design.Kind, Name = design.Name, Class = RecordReader.NothingObject };
+        NoEdgeReleases(shell);
         shells.Add(shell);
         foreach (var j in corners) Connect(j, AreaObject, shells.Count);
         Changed();

@@ -1308,6 +1308,7 @@ public sealed partial class EdbEdits
             g[g.IndexOf(design)] = new Value { Kind = design.Kind, Name = design.Name, Class = RecordReader.NothingObject };
         }
         ClearAreaMass(shell);
+        NoEdgeReleases(shell);
         shells.Add(shell);
         Changed();
         return name;
@@ -3043,6 +3044,12 @@ public sealed partial class EdbEdits
             throw NoTemplate("a diaphragm of format 1");
         if (diaphragms.Any(d => d.Field("Name")!.Text == name)) throw Refused($"a second diaphragm named {name}");
         var stories = Stories();
+        // The base keeps the entries of a diaphragm ETABS deleted (RN3, 2026-12-23), so it may have some to spare: the new one takes the first.
+        if (stories.Count > 1 && stories[^1] is { Items: { } based } && Enumerable.Range(StoryDiaphragmFirst, StoryDiaphragms - StoryDiaphragmFirst + 1).All(k => based[k].Items?.Count > diaphragms.Count))
+        {
+            stories = stories.SkipLast(1).ToList();
+            NotProvenInEtabs($"diaphragm {name} added after one was deleted");
+        }
         foreach (var story in stories)
         {
             if (!Is(story, "Story", 3)) throw Refused($"story {story.Field("Name")?.Text} of format {story.Format}; the series had format 3");
@@ -4176,7 +4183,12 @@ public sealed partial class EdbEdits
     }
     // SAFE 20.1's section 3 holds eight lists, as ETABS 19.04's, and keeps its floor bays in the seventh (its own save 03
     // of a slab, Ehab 2026-12-06), where ETABS 23.2 has them in the eighth.
-    List<Value> FloorBays() => List(BaysSection, IsSafe20 ? Safe20FloorBayList : FloorBayList, "floor bays");
+    List<Value> FloorBays()
+    {
+        // The last floor's delete takes ETABS's list out; a floor drawn again in the same save starts it again.
+        if (!IsSafe20 && Model.Section(BaysSection).Items is { } lists && lists.Count > FloorBayList && lists[FloorBayList] is { Kind: Kind.List, Items: null } none) none.Items = [];
+        return List(BaysSection, IsSafe20 ? Safe20FloorBayList : FloorBayList, "floor bays");
+    }
     const int Safe20FloorBayList = 6;
 
     /// <summary>The stories of the model's one tower, top first, as joints and frames number them (1-based).</summary>
@@ -4239,7 +4251,9 @@ public sealed partial class EdbEdits
 
     Value FrameTemplate(List<Value> frames, int section)
     {
-        bool Plain(Value f) => Is(f, "Frame", 17) && f.Items![FKind].Number == BeamKind && f.Items[FModifier].Class is null && f.Items[FOffset].Class is null
+        // A null line has a beam's kind too, but its label is in a list of its own: a beam copied from one read back as "#23"
+        // (SAFE 22.7's B1-060001, whose every beam has a load and whose null lines have none, 2026-12-23).
+        bool Plain(Value f) => Is(f, "Frame", 17) && f.Items![FKind].Number == BeamKind && f.Field("Kind2")?.Number != NullLineKind2 && f.Items[FModifier].Class is null && f.Items[FOffset].Class is null
             && f.Items[FRebarRatio].Class is null && f.Items[FPointLoads].Items is null && f.Items[FLoads].Items is null && f.Items[FLoads2].Items is null
             && f.Items[FJoints].Items?.Count == 2 && f.Items[FCurve].Class == "CurveData";
         return frames.LastOrDefault(f => Plain(f) && f.Items![FSection].Number == section) ?? frames.LastOrDefault(Plain)
@@ -4253,7 +4267,7 @@ public sealed partial class EdbEdits
     /// without it, each of those fields as ETABS keeps it on a beam with nothing assigned.</summary>
     static Value? BareBeam(List<Value> frames)
     {
-        if (frames.LastOrDefault(f => Is(f, "Frame", 17) && f.Items![FKind].Number == BeamKind && f.Items[FJoints].Items?.Count == 2 && f.Items[FCurve].Class == "CurveData") is not { } like) return null;
+        if (frames.LastOrDefault(f => Is(f, "Frame", 17) && f.Items![FKind].Number == BeamKind && f.Field("Kind2")?.Number != NullLineKind2 && f.Items[FJoints].Items?.Count == 2 && f.Items[FCurve].Class == "CurveData") is not { } like) return null;
         var bare = like.Clone();
         foreach (var at in new[] { FModifier, FOffset, FRebarRatio, FPointLoads, FLoads, FLoads2 })
             bare.Items![at] = new Value { Kind = bare.Items[at].Kind, Name = bare.Items[at].Name };
