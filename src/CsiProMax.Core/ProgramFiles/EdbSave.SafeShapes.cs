@@ -96,7 +96,10 @@ public static partial class EdbSave
             if (!tee && !bare && (mine is null || was is null || was.GetValueOrDefault("TYPE") == type)) continue;
             if (target.Materials.Find(x => x.Name == f.Material) is not { IsConcrete: true }) continue; // refused by name in SafeShapePlan
             // Its own words, then the nearest section's of that type.
-            var like = others.Where(w => w.Words!.GetValueOrDefault("TYPE") == type).OrderBy(w => w.Material == f.Material ? 0 : 1).FirstOrDefault().Words;
+            // A ring of bars is a circle's: a rectangle given a round column's was refused on the run copy (2026-12-23).
+            bool Fits(string kind, IReadOnlyDictionary<string, string> w) => w.GetValueOrDefault("TYPE") == kind && (f.Shape == "Concrete Circle" || w.GetValueOrDefault("PATTERN")?.StartsWith("C-", StringComparison.Ordinal) != true);
+            if (bare && was is null && !others.Exists(w => Fits(type, w.Words!))) type = "Beam";
+            var like = others.Where(w => Fits(type, w.Words!)).OrderBy(w => w.Material == f.Material ? 0 : 1).FirstOrDefault().Words;
             var words = new Dictionary<string, string>(StringComparer.Ordinal) { ["TYPE"] = type };
             void Fill(IReadOnlyDictionary<string, string>? from) { foreach (var (k, v) in from ?? new Dictionary<string, string>()) words.TryAdd(k, v); }
             Fill(mine);
