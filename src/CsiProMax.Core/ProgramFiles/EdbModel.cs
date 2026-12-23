@@ -927,7 +927,7 @@ public static partial class EdbModel
             foreach (var l in Records(s2, 9))
             {
                 var name = Q(l.Field("Name")!.Text);
-                Line("LINKPROP", name, "TYPE", Q(I(l, 3) switch { 1 => "LINEAR", 2 => "DAMPER", 3 => "GAP", 4 => "HOOK", 5 => "PLASTIC (WEN)", 6 => "RUBBER ISOLATOR", 7 => "FRICTION ISOLATOR", 8 => "MULTILINEAR ELASTIC", var t => "TYPE" + t }));
+                Line("LINKPROP", name, "TYPE", Q(I(l, 3) switch { 1 => "LINEAR", 2 => "DAMPER", 3 => "GAP", 4 => "HOOK", 5 => "PLASTIC (WEN)", 6 => "RUBBER ISOLATOR", 7 => "FRICTION ISOLATOR", 8 => "MULTILINEAR ELASTIC", 9 => "MULTILINEAR PLASTIC", var t => "TYPE" + t }));
                 // Per degree of freedom: fixed (list 12), or active (list 17) with its stiffness on the diagonal of the
                 // coupled 6 x 6 matrix (list 13, the upper triangle column by column: U1, U1U2, U2, U1U3, ...).
                 var fixedDofs = List(l, 12); var active = List(l, 17); var k = List(l, 13);
@@ -1291,9 +1291,10 @@ public static partial class EdbModel
             }
         }
 
-        // 12, 32 and 35 from ETABS 23.2's own save of Notional, Prestress-Final and Prestress-Transfer patterns (L08, 2026-12-05).
-        internal static readonly string[] PatternTypes = [.. new[] { "", "Dead", "Super Dead", "Live", "Reducible Live", "Seismic", "Wind", "Snow", "Other", "", "Temperature", "Roof Live", "Notional" },
-            .. Enumerable.Repeat("", 19), "Prestress-Final", "", "", "Prestress-Transfer"];
+        // 12, 32 and 35 from ETABS 23.2's own save of Notional, Prestress-Final and Prestress-Transfer patterns (L08, 2026-12-05);
+        // 13, 33, 36 and 37 from its save of the other four (LC0, 2026-12-23). They are not the numbers of CSI's API past 13.
+        internal static readonly string[] PatternTypes = [.. new[] { "", "Dead", "Super Dead", "Live", "Reducible Live", "Seismic", "Wind", "Snow", "Other", "", "Temperature", "Roof Live", "Notional", "Pattern Live" },
+            .. Enumerable.Repeat("", 18), "Prestress-Final", "Construction", "", "Prestress-Transfer", "Pattern Live - Auto", "Seismic (Drift)"];
 
         /// <summary>Load patterns, not the program's own (a name starting "~"), then the definitions of their automatic
         /// seismic and wind loads (SEISMIC, WIND and WINDEXPOSURE lines).</summary>
@@ -1790,6 +1791,12 @@ public static partial class EdbModel
                             "MASSSOURCE", Q(MassSourceName(Text(c.Field("MassSourceGuid"))) ?? "Previous"));
                         Stages(name, c);
                         StagedOptions(name, c);
+                        break;
+                    // The case ETABS makes with a Pattern Live - Auto pattern, in the words of its own .e2k (LC0, 2026-12-23).
+                    case 4:
+                        Line("LOADCASE", name, "TYPE", Q(ModelEdit.MultiStepStatic));
+                        foreach (var l in loads.Where(l => l.Field("LoadType")!.Number == 1))
+                            Line(["LOADCASE", name, "LOADPAT", Q(Name(patterns, l.Field("LoadName")!.Number)), .. D(l, 18) == 1 ? Array.Empty<string>() : ["SF", N(D(l, 18))]]);
                         break;
                     default:
                         Line("LOADCASE", name, "TYPE", Q("Type" + type), "INITCOND", init);

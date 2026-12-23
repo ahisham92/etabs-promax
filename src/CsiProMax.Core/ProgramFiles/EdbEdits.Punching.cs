@@ -13,7 +13,7 @@ namespace CsiProMax.ProgramFiles;
 /// - user perimeter: byte 274 at 1 and the PunchPerimeter (field 278) holding the corners: its count, then the x and
 ///   y lists, and five more lists of zeros for corners of radius 0 (P8, four corners at +-400). No save shows a rounded
 ///   corner, so a radius other than 0 is refused by name.
-/// - reinforcement: PunchOpenings (field 279) byte 11 (None 0, Rebar Ties 1, Stud Rails 2), byte 15 the pattern
+/// - reinforcement: PunchOpenings (field 279) field 8 (None 0, Rebar Ties 1, Stud Rails 2), field 9 the pattern
 ///   (Orthogonal 0, Radial 1), fields 19 and 20 the yield stress and bar diameter, and the spacing in PunchResults field
 ///   42 (P5 Stud Rails Radial, P6 Rebar Ties Orthogonal, both 420, 12 and 100), in the file's own units.
 /// ETABS's table also set joint field 50 and PunchResults' Index on every joint (P1-P7, FS26); the form's save P8 did
@@ -43,7 +43,15 @@ public sealed partial class EdbEdits
     /// <summary>A point's punching overwrite as the writer can set it: check 0 Program Determined or 1 No, location 0-9,
     /// the user perimeter's corners (x, y) or null for ETABS's own, reinforcement 0-2 with its pattern (1 Radial) and
     /// size. A reinforcement of 0 leaves the pattern and size as the joint has them, as the .e2k does not say them.</summary>
-    public sealed record Punching(int Check, int Location, IReadOnlyList<(double X, double Y)>? Perimeter, int Reinforcement, int Pattern, double Fy, double Diameter, double Spacing, double? Depth = null, (double X, double Y, double Angle)? Size = null);
+    public sealed record Punching(int Check, int Location, IReadOnlyList<PunchCorner>? Perimeter, int Reinforcement, int Pattern, double Fy, double Diameter, double Spacing, double? Depth = null, (double X, double Y, double Angle)? Size = null, IReadOnlyList<PunchOpening>? Openings = null);
+
+    /// <summary>A corner of the user perimeter: its radius in list 6 and whether the segment that starts at it is null in list 5
+    /// (F6-radius of 2026-12-23: 55 at the first corner, 65 and null at the third).</summary>
+    public readonly record struct PunchCorner(double X, double Y, double Radius = 0, bool Null = false);
+
+    /// <summary>An opening of the punching check's own, about the point: shape 0 a rectangle (width, height, angle) or 1 a
+    /// circle (diameter), as F6-opening of 2026-12-23 holds them in the PunchOpenings' seven lists.</summary>
+    public readonly record struct PunchOpening(int Shape, double X, double Y, double Width, double Height, double Angle, double Diameter);
 
     /// <summary>The specified support size's angle, in degrees: the PunchPerimeter's field 10 and bytes 11 to 14 are the eight
     /// bytes of one number (P7: 15).</summary>
@@ -103,6 +111,8 @@ public sealed partial class EdbEdits
         r[at.Location].Number = p.Location;
         r[at.PerimeterType].Number = p.Perimeter is not null ? 1 : p.Size is not null ? 2 : 0;
         SetPunchCorners(perimeter.Items!, p.Perimeter, etabs20);
+        SetPunchOpenings(perimeter.Items!, openings.Items!, p.Openings);
+        if (etabs20 && PunchNew(p)) NotProvenInEtabs("a punching opening, rounded corner or null segment in an ETABS 20 file"); // ETABS itself
         var own = perimeter.Items!;
         if (p.Size is { } size)
         {
@@ -124,7 +134,7 @@ public sealed partial class EdbEdits
     }
 
     /// <summary>The user perimeter's corners in a PunchPerimeter's lists, or none (the program's own perimeter).</summary>
-    static void SetPunchCorners(List<Value> pf, IReadOnlyList<(double X, double Y)>? perimeter, bool etabs20)
+    static void SetPunchCorners(List<Value> pf, IReadOnlyList<PunchCorner>? perimeter, bool etabs20)
     {
         if (perimeter is { } corners)
         {
@@ -132,8 +142,8 @@ public sealed partial class EdbEdits
             pf[1].Items = corners.Select(c => DoubleValue(c.X)).ToList();
             pf[2].Items = corners.Select(c => DoubleValue(c.Y)).ToList();
             // ETABS 23.2 (P8) fills lists 3, 4, 6 and 7 with zeros; ETABS 20.0 (U2b) only list 6, and leaves 3, 4 and 7 empty.
-            foreach (var k in new[] { 3, 4, 6, 7 }) pf[k].Items = etabs20 && k != 6 ? null : corners.Select(_ => DoubleValue(0)).ToList();
-            pf[5].Items = corners.Select(_ => new Value { Kind = Kind.Byte }).ToList();
+            foreach (var k in new[] { 3, 4, 6, 7 }) pf[k].Items = etabs20 && k != 6 ? null : corners.Select(c => DoubleValue(k == 6 ? c.Radius : 0)).ToList();
+            pf[5].Items = corners.Select(c => new Value { Kind = Kind.Byte, Number = c.Null ? 1 : 0 }).ToList();
         }
         else
         {
@@ -142,14 +152,29 @@ public sealed partial class EdbEdits
         }
     }
 
+    static bool PunchNew(Punching p) => p.Openings is { Count: > 0 } || p.Perimeter?.Any(c => c.Radius != 0 || c.Null) == true;
+
+    /// <summary>The openings the engineer gives for the check (Openings Specified: the PunchPerimeter's byte 24), or none.</summary>
+    static void SetPunchOpenings(List<Value> pf, List<Value> o, IReadOnlyList<PunchOpening>? openings)
+    {
+        var list = openings ?? [];
+        pf[PunchOpeningsGiven].Number = list.Count > 0 ? 1 : 0;
+        o[0].Number = list.Count;
+        o[1].Items = list.Count == 0 ? null : list.Select(x => new Value { Kind = Kind.Int32, Number = x.Shape }).ToList();
+        Func<PunchOpening, double>[] of = [x => x.X, x => x.Y, x => x.Width, x => x.Height, x => x.Angle, x => x.Diameter];
+        for (var k = 0; k < of.Length; k++) o[2 + k].Items = list.Count == 0 ? null : list.Select(x => DoubleValue(of[k](x))).ToList();
+    }
+
+    internal const int PunchOpeningsGiven = 24, PunchReinforcement = 8, PunchPattern = 9, PunchFy = 10, PunchDiameter = 11;
+
     /// <summary>The shear reinforcement in a PunchOpenings, with its spacing's own field.</summary>
     static void SetPunchReinforcement(List<Value> o, Value spacing, Punching p)
     {
-        o[11].Number = p.Reinforcement;
+        o[PunchReinforcement].Number = p.Reinforcement;
         if (p.Reinforcement == 0) return;
-        o[15].Number = p.Pattern;
-        SetDouble(o[19], p.Fy);
-        SetDouble(o[20], p.Diameter);
+        o[PunchPattern].Number = p.Pattern;
+        SetDouble(o[PunchFy], p.Fy);
+        SetDouble(o[PunchDiameter], p.Diameter);
         SetDouble(spacing, p.Spacing);
     }
 
@@ -159,8 +184,8 @@ public sealed partial class EdbEdits
     /// punch-edge; Corner 1 6: punch-corner), the perimeter type in its byte 201 (Specified Perimeter 1: punch-perimeter), all
     /// at ETABS 20.0's places. The corners and the reinforcement are not in that result but in PunchResults itself: the
     /// PunchPerimeter in field 37, its lists filled as ETABS 23.2 fills them (punch-perimeter), the PunchOpenings in field 38
-    /// (byte 11 Rebar Ties 1, fields 19 and 20 the form's own 50000 and 0.5) and the spacing in field 44 (its 3:
-    /// punch-reinf). Stud Rails (2) and the Radial pattern (byte 15 at 1) are in no SAFE save: they are written as ETABS 23.2
+    /// (field 8 Rebar Ties 1, fields 10 and 11 the form's own 50000 and 0.5) and the spacing in field 44 (its 3:
+    /// punch-reinf). Stud Rails (2) and the Radial pattern (field 9 at 1) are in no SAFE save: they are written as ETABS 23.2
     /// and 20.0 keep them in the same PunchOpenings@1 (P5, U2c), and the save says they are not proven in SAFE (Ahmed 2026-12-23).
     /// </summary>
     void SetSafe20Punching(string joint, Punching p)
@@ -184,6 +209,8 @@ public sealed partial class EdbEdits
         result.Items![at.Location].Number = p.Location;
         result.Items![at.PerimeterType].Number = p.Perimeter is null ? 0 : 1;
         SetPunchCorners(perimeter.Items, p.Perimeter, etabs20: false);
+        SetPunchOpenings(perimeter.Items, openings.Items!, p.Openings);
+        if (PunchNew(p)) NotProven("a punching opening, rounded corner or null segment");
         SetPunchReinforcement(openings.Items!, results.Items[Safe20PunchSpacing], p);
         Changed();
     }
@@ -203,7 +230,8 @@ public sealed partial class EdbEdits
         if (result.Items[at.PerimeterType].Number == 1) SetPunchCorners(perimeter.Items!, null, etabs20: false);
         result.Items[at.PerimeterType].Number = 0;
         perimeter.Items![15].Number = 0;
-        openings.Items![11].Number = 0;
+        SetPunchOpenings(perimeter.Items!, openings.Items!, null);
+        openings.Items![PunchReinforcement].Number = 0;
     }
 
     internal const int Safe20PunchPerimeter = 37, Safe20PunchOpenings = 38, Safe20PunchSpacing = 44;
