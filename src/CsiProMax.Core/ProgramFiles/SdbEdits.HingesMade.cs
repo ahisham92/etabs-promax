@@ -29,9 +29,10 @@ public sealed partial class SdbEdits
     /// property has 1). One that is not symmetric has its negative one without its sign.</summary>
     void ForceControlledOn(HingeBody h, string what, Value record, string frame)
     {
+        var t = h.AfterGroups;
+        if (HingeBody.Int(t, 4) == 2) { NotProven($"{what}: a force controlled hinge with a user specified force, put on the frame with that force as it is"); return; }
         var yields = SteelOf(record, frame);
         var (force, negative, _, _) = YieldIn(h.Type, yields, frame);
-        var t = h.AfterGroups;
         HingeBody.Put(t, 4, 2);
         HingeBody.Put(t, 24, h.Type == 4 ? 1 : HingeBody.Dbl(t, 8) * force); // SAP2000 has 1 for T whatever the ratio (NQ4Z1: 0.9)
         HingeBody.Put(t, 32, h.Symmetric ? -HingeBody.Dbl(t, 24) : HingeBody.Dbl(t, 16) * (negative ?? force));
