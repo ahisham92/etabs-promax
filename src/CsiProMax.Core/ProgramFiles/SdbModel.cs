@@ -44,7 +44,6 @@ public static class SdbModel
         ["LOAD CASE DEFINITIONS"] = ["AutoType"],
         ["SECTION CUTS 1 - GENERAL"] = ["GlobalX", "GlobalY", "GlobalZ", "AngleA", "AngleB", "AngleC", "AdvanceAxes", "DesignType", "DesignAngle", "ElemSide", "NumQuads"],
         ["TENDON SECTION DEFINITIONS"] = ["ModelOpt", "PreType", "Specify", "Diameter"],
-        ["MATERIAL PROPERTIES 03G - OTHER DATA"] = ["FAngle", "DAngle"],
         ["FRAME INSERTION POINT ASSIGNMENTS"] = ["CoordSys", "JtOffsetXI", "JtOffsetYI", "JtOffsetZI", "JtOffsetXJ", "JtOffsetYJ", "JtOffsetZJ", "Mirror2", "Mirror3", "Transform"],
         ["FRAME OFFSET ALONG LENGTH ASSIGNMENTS"] = ["Type"],
         ["MATERIAL PROPERTIES 01 - GENERAL"] = ["GUID (SAP2000 24 leaves it empty)"],
@@ -738,7 +737,7 @@ public static class SdbModel
                 var from = $"Materials[{i}]";
                 var name = m.Field("Name")!.Text;
                 var type = m.Field("Type")!.Number;
-                var typeWord = Word($"Material {name} type", type, (1, "Steel"), (2, "Concrete"), (3, "Other"), (6, "Rebar"), (7, "Tendon")); // 3: big test D19011 (2026-12-05)
+                var typeWord = Word($"Material {name} type", type, (1, "Steel"), (2, "Concrete"), (3, "Other"), (4, "Aluminum"), (5, "ColdFormed"), (6, "Rebar"), (7, "Tendon")); // 3: big test D19011 (2026-12-05); 4 and 5: SC1e (2026-12-23)
                 var sym = m.Field("SymType")!.Number;
                 var row = Row("MATERIAL PROPERTIES 01 - GENERAL");
                 Add(row, "Material", name, from + ".Name");
@@ -847,6 +846,38 @@ public static class SdbModel
                         acceptance = s.Field("Acceptance"); accFrom = sf + ".Acceptance";
                         break;
                     }
+                    case 4:
+                    {
+                        // SC1e's SC alumin (6061-T6, 2026-12-23). The record's names Fcy, Fty and Ftu hold the export's Ftu, Fty and
+                        // Fcy, in that order (SdbEdits.AddLibraryMaterial); the alloy is shown with its temper.
+                        var s = h.Field("Aluminum")!;
+                        var sf = hf + ".Aluminum";
+                        var r = Row("MATERIAL PROPERTIES 03C - ALUMINUM DATA");
+                        Add(r, "Material", name, from + ".Name");
+                        Temp(r);
+                        Add(r, "AlumType", Word($"Material {name} aluminum type", s.Field("AlloyType")!.Number, (1, "Wrought"), (2, "Cast")), sf + ".AlloyType");
+                        var temper = string.Concat(new[] { s.Field("Temper")!.Text, At(s, 3).Text }.Where(t => t != "~NothingString~"));
+                        Add(r, "Alloy", s.Field("Alloy")!.Text + (temper.Length > 0 ? "-" + temper : ""), $"{sf}.Alloy, {sf}.Temper and {sf}.3");
+                        foreach (var (k, f) in new[] { ("Fcy", "Ftu"), ("Fty", "Fty"), ("Ftu", "Fcy"), ("Fsu", "Fsu") }) Add(r, k, N(s.Field(f)!.Double), $"{sf}.{f}");
+                        Add(r, "SSHysType", Word("Hysteresis", s.Field("SSHysType")!.Number, (1, "Kinematic")), sf + ".SSHysType");
+                        Add(r, "CoupModType", coupled, hf + "." + (22 - off));
+                        acceptance = s.Field("Acceptance"); accFrom = sf + ".Acceptance";
+                        break;
+                    }
+                    case 5:
+                    {
+                        // SC1e's SC cold (A653 SQ Grade 33, 2026-12-23).
+                        var s = h.Field("ColdFormed")!;
+                        var sf = hf + ".ColdFormed";
+                        var r = Row("MATERIAL PROPERTIES 03D - COLD FORMED DATA");
+                        Add(r, "Material", name, from + ".Name");
+                        Temp(r);
+                        foreach (var k in new[] { "Fy", "Fu" }) Add(r, k, N(s.Field(k)!.Double), $"{sf}.{k}");
+                        Add(r, "SSHysType", Word("Hysteresis", s.Field("SSHysType")!.Number, (1, "Kinematic")), sf + ".SSHysType");
+                        Add(r, "CoupModType", coupled, hf + "." + (22 - off));
+                        acceptance = s.Field("Acceptance"); accFrom = sf + ".Acceptance";
+                        break;
+                    }
                     case 7:
                     {
                         var s = h.Field("Tendon")!;
@@ -867,13 +898,15 @@ public static class SdbModel
                     {
                         // Other (big test D19011: "Default Material" and "Unknown", both Takeda): the hysteresis is the
                         // whole number in bytes 4-7 of the first field (2, as concrete's Takeda). The two angles are 0
-                        // on both, so which is which is not proven yet.
+                        // in every save (SC1e too), so they are read in a concrete's order.
                         var o = h.Field("Other")!;
                         var of = hf + ".Other";
                         var r = Row("MATERIAL PROPERTIES 03G - OTHER DATA");
                         Add(r, "Material", name, from + ".Name");
                         Temp(r);
                         Add(r, "SSHysType", Word("Hysteresis", BitConverter.ToInt32(At(o, 0).Bytes, 4), (2, "Takeda")), of + ".0 bytes 4-7");
+                        Add(r, "FAngle", N(At(o, 2).Double), of + ".2");
+                        Add(r, "DAngle", N(At(o, 3).Double), of + ".3");
                         Add(r, "CoupModType", coupled, hf + "." + (22 - off));
                         acceptance = o.Field("Acceptance"); accFrom = of + ".Acceptance";
                         break;
@@ -883,15 +916,15 @@ public static class SdbModel
                 // Coupled von Mises: the yield stress (the material record's 33rd field, 0-based); the export lists it for steel,
                 // rebar and tendon, not for concrete.
                 // A steel, rebar or tendon material whose coupled model is none has no row (sap-vars v110, v112).
-                if (type is 1 or 6 or 7 && At(h, 22 - off).Number == 2)
+                if (type is 1 or 4 or 5 or 6 or 7 && At(h, 22 - off).Number == 2)
                 {
                     var r = Row("MATERIAL PROPERTIES 03J - COUPLED NONLINEAR VON MISES DATA");
                     Add(r, "Material", name, from + ".Name");
                     // The yield stress shown is the material's expected yield (EffFy; a tendon's Fy), not the number kept
                     // after the hardening fields: when those are edited that number changes and the export's does not
                     // (sap-vars v113 to v115; on every other sample the two are equal).
-                    var yield = type switch { 1 => h.Field("Steel")!.Field("EffFy")!, 6 => h.Field("Rebar")!.Field("EffFy")!, _ => h.Field("Tendon")!.Field("Fy")! };
-                    Add(r, "YieldStress", N(yield.Double), hf + (type switch { 1 => ".Steel.EffFy", 6 => ".Rebar.EffFy", _ => ".Tendon.Fy" }));
+                    var yield = type switch { 1 => h.Field("Steel")!.Field("EffFy")!, 4 => h.Field("Aluminum")!.Field("Ftu")!, 5 => h.Field("ColdFormed")!.Field("Fy")!, 6 => h.Field("Rebar")!.Field("EffFy")!, _ => h.Field("Tendon")!.Field("Fy")! };
+                    Add(r, "YieldStress", N(yield.Double), hf + (type switch { 1 => ".Steel.EffFy", 4 => ".Aluminum.Ftu", 5 => ".ColdFormed.Fy", 6 => ".Rebar.EffFy", _ => ".Tendon.Fy" }));
                     // Hardening: one byte each (sap-vars v113 to v115).
                     // Each on/off byte is followed by its numbers, given only when on (sap-vars v113 to v115).
                     Add(r, "LinIsoHard", Yes(At(h, 25 - off).Number), hf + "." + (25 - off));
@@ -922,15 +955,11 @@ public static class SdbModel
                         Temp(r);
                     foreach (var (k, f) in new[] { ("IOTens", "IOTension"), ("LSTens", "LSTension"), ("CPTens", "CPTension"), ("IOComp", "IOCompression"), ("LSComp", "LSCompression"), ("CPComp", "CPCompression") })
                         Add(r, k, N(acceptance.Field(f)!.Double), $"{accFrom}.{f}");
-                    // Ignore tension is a concrete setting: the export gives it for concrete only, and only when on
-                    // (a tendon's record holds a 1 there that the export does not show).
+                    // Ignore tension is a concrete setting, kept in the concrete record's own byte after its acceptance strains: SC1l's
+                    // 35/45 has 1 there and the export says Yes, its 4000Psi 0 and No (2026-12-23).
                     // An Other material gives it as Yes or No (D19011: No on both).
                     if (type == 3) Add(r, "IgnoreTens", Yes(acceptance.Field("IgnoreTension")!.Number), accFrom + ".IgnoreTension");
-                    if (type == 2)
-                    {
-                        if (acceptance.Field("IgnoreTension")!.Number != 0) Add(r, "IgnoreTens", "Yes", accFrom + ".IgnoreTension");
-                        else notes.Add($"Concrete {name} does not ignore tension; how the export says so is not learnt yet, so it is left out.");
-                    }
+                    if (type == 2) Add(r, "IgnoreTens", Yes(At(h.Field("Concrete")!, 42).Number), hf + ".Concrete.42");
                 }
                 }
             }
@@ -980,72 +1009,20 @@ public static class SdbModel
             }
         }
 
-        // Linear link properties (NLLINKPROPARRAY@5, sap-writer-z z004/z005): the stiffness and damping diagonals of the
-        // DOFs used. A link whose other bytes differ from SAP2000's new linear link (mass, weight, fixed or nonlinear
-        // DOFs, couplings) is left out and named, as its other fields are not learnt yet.
+        // Link properties (NLLINKPROPARRAY@5; SdbEdits.ReadLink says which saves showed each field). One whose record holds more than the
+        // fields say is left out and named.
         void Links()
         {
             var links = model.Field("LinkProperties")?.Items ?? [];
-            string[] dofs = ["U1", "U2", "U3", "R1", "R2", "R3"];
-            int[] diagonal = [0, 2, 5, 9, 14, 20];
             for (var i = 0; i < links.Count; i++)
             {
                 var l = links[i];
                 var name = l.Field("Name")!.Text;
-                if (!SdbEdits.IsPlainLinearLink(l)) { notes.Add($"Link property {name} is not a plain linear link; its fields are not learnt yet, so it is left out."); continue; }
-                var from = $"LinkProperties[{i}]";
-                var g = Row("LINK PROPERTY DEFINITIONS 01 - GENERAL");
-                Add(g, "Link", name, from + ".Name");
-                var rubber = SdbEdits.LinkTypeByte(l) == 6;
-                var damper = SdbEdits.LinkTypeByte(l) == 2;
-                Add(g, "LinkType", rubber ? "Rubber Isolator" : damper ? "Damper - Exponential" : "Linear", from + ".3 (type byte: 1 Linear, 2 Damper - Exponential, 6 Rubber Isolator, P1, P9)");
-                var (lm, lw) = SdbEdits.LinkMassWeight(l);
-                Add(g, "Mass", N(lm), from + ".3 bytes 4-11 (P1)");
-                Add(g, "Weight", N(lw), from + ".3 bytes 41-48 (P1)");
-                foreach (var f in new[] { "RotInert1", "RotInert2", "RotInert3" }) Add(g, f, "0", "fixed (plain linear link)");
-                Add(g, "DefLength", "1", "fixed (plain linear link)");
-                Add(g, "DefArea", "1", "fixed (plain linear link)");
-                var pdm = SdbEdits.LinkPDelta(l);
-                var pdmNames = new[] { "PDM2I", "PDM2J", "PDM3I", "PDM3J" };
-                for (var q = 0; q < 4; q++) Add(g, pdmNames[q], N(pdm[q]), $"{from}.6 bytes {250 + 8 * q} (P7, P9)");
-                if (rubber || damper) { Add(g, "StiffLOpt", "Effective from Zero", "P1's (same bytes as a linear link)"); Add(g, "StiffDOpt", "Initial", "P1's (same bytes as a linear link)"); }
-                Add(g, "StiffDFact", "1", "fixed (plain linear link)");
-                Add(g, "Color", Color($"Link {name}", l.Field("Color")!.Number), from + ".Color");
-                var k = l.Field("Stiffness")!.Items!; var c = l.Field("Damping")!.Items!;
-                for (var d = 0; d < 6; d++)
+                if (SdbEdits.ReadLink(l) is not { } link) { notes.Add($"Link property {name} is of a kind whose fields are not learnt yet, so it is left out."); continue; }
+                foreach (var (table, fields) in SdbEdits.LinkRows(name, link, Color($"Link {name}", link.Color)))
                 {
-                    if (l.Field("Dofs")!.Items![d].Number == 0) continue;
-                    var r = Row(rubber ? "LINK PROPERTY DEFINITIONS 07 - RUBBER ISOLATOR" : damper ? "LINK PROPERTY DEFINITIONS 04 - DAMPER" : "LINK PROPERTY DEFINITIONS 02 - LINEAR");
-                    Add(r, "Link", name, from + ".Name");
-                    Add(r, "DOF", dofs[d], from + ".Dofs");
-                    Add(r, "Fixed", "No", from + ".Fixed");
-                    var nl = SdbEdits.RubberNonlinear(l, d);
-                    var dn = SdbEdits.DamperNonlinear(l, d);
-                    if (damper) Add(r, "NonLinear", dn is null ? "No" : "Yes", from + ".Fixed (the list after the DOFs used: nonlinear DOFs, P9)");
-                    if (rubber) Add(r, "NonLinear", nl is null ? "No" : "Yes", from + ".Fixed (the list after the DOFs used: nonlinear U2/U3, P7)");
-                    var t = d < 3 ? "Trans" : "Rot";
-                    var (ke, ce) = rubber || damper ? SdbEdits.LinkEffective(l, d) : (k[diagonal[d]].Double, c[diagonal[d]].Double);
-                    Add(r, t + "KE", N(ke), rubber || damper ? $"{from}.3 effective stiffness [{d}] (P1)" : $"{from}.Stiffness[{diagonal[d]}]");
-                    Add(r, t + "CE", N(ce), rubber || damper ? $"{from}.3 effective damping [{d}] (P1)" : $"{from}.Damping[{diagonal[d]}]");
-                    if (d is 1 or 2) Add(r, "DJ", "0", "fixed (plain linear link)");
-                    if (dn is { } dd)
-                    {
-                        Add(r, "TransK", N(dd.K), $"{from}.3 nonlinear stiffness [{d}] (P9)");
-                        Add(r, "TransC", N(dd.C), $"{from}.6 list of 30 [{d}] (P9)");
-                        Add(r, "CExp", N(dd.Exp), $"{from}.6 list of 30 [{6 + d}] (P9)");
-                        if (d == 0)
-                        {
-                            var fl = SdbEdits.FluidDamper(l);
-                            Add(r, "FLDamper", fl ? "Yes" : "No", $"{from}.6 list of 30 [12] (P7 2, P9 1)");
-                            if (fl && SdbEdits.FluidValues(l)) { Add(r, "FLDLength", "2", "P7's"); Add(r, "FLDModulus", N(20394323.84444841), "P7's"); Add(r, "FLDArea", N(0.00065), "P7's"); }
-                        }
-                    }
-                    if (nl is { } n)
-                    {
-                        Add(r, "TransK", N(n.K), $"{from}.3 nonlinear stiffness [{d}] (P7)");
-                        Add(r, "TransYield", N(n.Yield), $"{from}.6 list of 30 [{d - 1}] (P7)");
-                        Add(r, "Ratio", N(n.Ratio), $"{from}.6 list of 30 [{d + 1}] (P7)");
-                    }
+                    var r = Row(table);
+                    foreach (var (field, value, at) in fields) Add(r, field, value, $"LinkProperties[{i}].{at}");
                 }
             }
         }
@@ -3507,10 +3484,8 @@ public static class SdbModel
             }
         }
 
-        /// <summary>Options > Dimensions/Tolerances: the record's 80 raw bytes, by place. The fine grid and nudge are
-        /// both 0.25 in the file compared, and the select tolerance and smallest font both 3, so which of each pair
-        /// is first is taken from the export's order (FineGrid before Nudge, SelectTol before MinFont); the provenance
-        /// says so.</summary>
+        /// <summary>Options > Dimensions/Tolerances: the record's 80 raw bytes, by place. The fine grid and nudge, and the select
+        /// tolerance and smallest font, are the same in most files; SC1d has them apart (0.31 and 0.37, 5 and 7, 2026-12-23).</summary>
         void Dimensions()
         {
             if (model.Field("Dimensions") is not { Items: [{ Kind: Kind.Raw } raw] } || raw.Bytes.Length != 80) return;
@@ -3519,14 +3494,14 @@ public static class SdbModel
             string I(int at) => BitConverter.ToInt32(b, at).ToString(CultureInfo.InvariantCulture);
             var row = Row("PREFERENCES - DIMENSIONAL");
             Add(row, "MergeTol", D(0), "Dimensions.0 bytes 0-7");
-            Add(row, "FineGrid", D(16), "Dimensions.0 bytes 16-23 (or 24-31: the same in the file compared)");
-            Add(row, "Nudge", D(24), "Dimensions.0 bytes 24-31 (or 16-23: the same in the file compared)");
-            Add(row, "SelectTol", I(32), "Dimensions.0 bytes 32-35 (or 60-63: the same in the file compared)");
+            Add(row, "FineGrid", D(16), "Dimensions.0 bytes 16-23");
+            Add(row, "Nudge", D(24), "Dimensions.0 bytes 24-31");
+            Add(row, "SelectTol", I(32), "Dimensions.0 bytes 32-35");
             Add(row, "SnapTol", I(36), "Dimensions.0 bytes 36-39");
             Add(row, "SLineThick", I(40), "Dimensions.0 bytes 40-43");
             Add(row, "PLineThick", I(44), "Dimensions.0 bytes 44-47");
             Add(row, "MaxFont", I(56), "Dimensions.0 bytes 56-59");
-            Add(row, "MinFont", I(60), "Dimensions.0 bytes 60-63 (or 32-35: the same in the file compared)");
+            Add(row, "MinFont", I(60), "Dimensions.0 bytes 60-63");
             Add(row, "AutoZoom", I(52), "Dimensions.0 bytes 52-55");
             Add(row, "ShrinkFact", I(64), "Dimensions.0 bytes 64-67");
             Add(row, "TextFileLen", I(76), "Dimensions.0 bytes 76-79");
