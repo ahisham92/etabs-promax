@@ -4,7 +4,8 @@ using static CsiProMax.ProgramFiles.RecordLayouts;
 namespace CsiProMax.ProgramFiles;
 
 /// <summary>
-/// Concrete Tee and General frame sections in SAFE's own file, 20.1 (FrameSection format 14) and 22.7 (format 19).
+/// Concrete Tee, L and General frame sections in SAFE's own file, 20.1 (FrameSection format 14) and 22.7 (format 19), and Concrete
+/// Tee and L in ETABS 23.2's, whose record is SAFE 22.7's format 19: no ETABS save of either is at hand, so there they are not proven.
 /// - The tee: SAFE 20.1's own TEE1 and TEE2 (Ehab's last-values-1, 2026-12-23; the test "a concrete tee is the record SAFE 20.1
 ///   itself saved" gives the record field for field). Its shape number is 40, its flange is at the top, and with Ignore Flange for
 ///   Area, Weight and Mass its two areas are the web's below the flange. Not seen in a save, so said to be not proven: other sizes'
@@ -108,6 +109,25 @@ public sealed partial class EdbEdits
         return Part(b, tf, 0.21, 12) + Part(d - tf, tw, 0.105, 192) + (tee ? 0.15 : 0.07) * thin * thick * thick * thick;
     }
 
+    // The design flange of a section's record. SAFE's layout names its fields; ETABS's reads the same bytes as a block of its own, whose first
+    // number has the Ignore Flange byte as its last one, and the width and depth at its end.
+    const long EtabsFlangeByte = 1L << 24;
+    static (bool Ignored, Value Width, Value Depth)? FlangeOf(Value time) =>
+        time.Field("Flange") is { } tick ? (tick.Number == 1, time.Field("FlangeWidth")!, time.Field("FlangeDepth")!)
+        : time.Items is { Count: 5 } t && t[4].Items is { Count: 18 } block ? ((block[0].Number & EtabsFlangeByte) != 0, block[16], block[17]) : null;
+
+    /// <summary>Whether a section of either program's file has Ignore Flange for Area, Weight and Mass.</summary>
+    internal static bool FlangeIgnored(Value section) => section.Field("TimeDependent") is { } time && FlangeOf(time) is { Ignored: true };
+
+    static void SetFlange(Value time, bool ignored, double width, double depth)
+    {
+        if (FlangeOf(time) is not { } flange) return;
+        if (time.Field("Flange") is { } tick) tick.Number = ignored ? 1 : 0;
+        else time.Items![4].Items![0].Number = time.Items[4].Items![0].Number & ~EtabsFlangeByte | (ignored ? EtabsFlangeByte : 0);
+        SetDouble(flange.Width, width);
+        SetDouble(flange.Depth, depth);
+    }
+
     /// <summary>Why SAFE's file does not get a tee or L of these sizes, or null: only sizes that are none.</summary>
     public static string? TeeUnknown(string shape, double d, double b, double tf, double tw, double tip) =>
         d > 0 && b > 0 && tf > 0 && tw > 0 && tip > 0 && tf < d && tw < b && tip < b ? null : $"a {shape} {N(d)} x {N(b)} x {N(tf)} x {N(tw)}{(tip == tw ? "" : $" ({N(tip)} at its tip)")}";
@@ -150,16 +170,14 @@ public sealed partial class EdbEdits
         s[7].Items![3].Number = 2;
         s[7].Items![14].Number = s[7].Items![15].Number = 4;
         NoDrawnBars(section);
-        var time = section.Field("TimeDependent") is { } t && t.Field("Flange") is not null ? t : throw NoTemplate($"the design data of frame section {like}");
+        var time = section.Field("TimeDependent") is { } t && FlangeOf(t) is not null ? t : throw NoTemplate($"the design data of frame section {like}");
         // The notional size: twice the whole area over the outline's length. The design flange is the section's own until its form says another.
         SetDouble(time.Items![1], 2 * area / outline.Select((p, k) => Math.Sqrt(Sq(p.X - outline[(k + 1) % outline.Length].X) + Sq(p.Y - outline[(k + 1) % outline.Length].Y))).Sum());
-        time.Field("Flange")!.Number = ignoreFlange ? 1 : 0;
-        SetDouble(time.Field("FlangeWidth")!, b);
-        SetDouble(time.Field("FlangeDepth")!, tf);
+        SetFlange(time, ignoreFlange, b, tf);
         Model.Section(PropertiesSection).Field("FrameSections")!.Items!.Add(section);
         // SAFE's own: TEE1 and T-m3, and an L with no tick or the one about axis 2, in inches.
         var seen = Math.Abs(inch - 1) < 1e-6 && (d, b, tf, tw, tip) == (30, 30, 8, 8, 8) && (tee ? ignoreFlange != three : !ignoreFlange && !three);
-        if (!IsSafe20 || !seen) NotProven($"{shape} {name}");
+        if (!IsSafe20 || !seen) NoSaveShows($"{shape} {name}");
         Changed();
     }
 
@@ -183,7 +201,7 @@ public sealed partial class EdbEdits
         NoDrawnBars(section);
         if (section.Field("TimeDependent") is { Items: { Count: > 1 } time }) SetDouble(time[1], 1);
         Model.Section(PropertiesSection).Field("FrameSections")!.Items!.Add(section);
-        NotProven(said ?? $"General section {name}");
+        NoSaveShows(said ?? $"General section {name}");
         Changed();
     }
 
@@ -210,11 +228,11 @@ public sealed partial class EdbEdits
     // A copy of a concrete section of the file under a new name and material.
     Value SafeShapeCopy(string name, string like, string material)
     {
-        if (!IsSafe20 && !IsSafe227) throw Refused($"frame section {name} in a file other than SAFE's own");
+        if (!IsSafe20 && !IsSafe227 && !IsEtabsFile) throw Refused($"frame section {name} in this program's file");
         var sections = Model.Section(PropertiesSection).Field("FrameSections")?.Items ?? throw NoTemplate("the frame section list");
         if (sections.Any(x => x.Field("Name")?.Text == name)) throw Refused($"a second frame section named {name}");
         var sibling = sections.FirstOrDefault(x => x.Field("Name")?.Text == like) ?? throw new InvalidDataException($"The model has no frame section {like}.");
-        if (!Is(sibling, "FrameSection", IsSafe227 ? 19 : 14) || sibling.Items![7] is not { Class: "ConcreteProperties", Items.Count: > 22 }) throw Refused($"a section like {like}, which has no concrete data");
+        if (!Is(sibling, "FrameSection", IsSafe20 ? 14 : 19) || sibling.Items![7] is not { Class: "ConcreteProperties", Items.Count: > 22 }) throw Refused($"a section like {like}, which has no concrete data");
         var section = Fresh(sibling);
         SetText(section.Items![0], name);
         section.Items[FrameSectionMaterial].Number = MaterialOf(material).Number;
@@ -233,12 +251,12 @@ public sealed partial class EdbEdits
     void SetSafeSectionType(Value section, List<Value> c, bool column)
     {
         var name = section.Items![0].Text;
-        if (!IsSafe20 && !IsSafe227) throw Refused($"section {name}'s rebar changed between beam and column");
+        if (!IsSafe20 && !IsSafe227 && section.Field("Shape")!.Number is not (ConcreteTeeShape or ConcreteLShape)) throw Refused($"section {name}'s rebar changed between beam and column");
         // A tee's or L's own bars have no form of their own: SAFE does not design a column, and no save shows how they would be drawn.
-        if (column && section.Field("Shape")!.Number is ConcreteTeeShape or ConcreteLShape) { c[3].Number = 1; NotProven($"section {name} made a column, with no bars drawn"); return; }
+        if (column && section.Field("Shape")!.Number is ConcreteTeeShape or ConcreteLShape) { c[3].Number = 1; NoSaveShows($"section {name} made a column, with no bars drawn"); return; }
         if (column && section.Field("Shape")!.Number is not (8 or 9 or TrapezoidShape)) throw Refused($"section {name} as a column: no save shows a column's bars in this shape");
         c[3].Number = column ? 1 : 2;
-        NotProven($"section {name} made a {(column ? "column" : "beam")}");
+        NoSaveShows($"section {name} made a {(column ? "column" : "beam")}");
         if (!column || section.Field("Rebars")?.Items is { Count: > 0 }) return;
         var bar = Model.Section(PropertiesSection).Field("FrameSections")!.Items!.Select(x => x.Field("Rebars")?.Items?.FirstOrDefault()).FirstOrDefault(b => b is not null)
             ?? throw Refused($"section {name} as a column: the file has no column section whose bars show how they are kept");

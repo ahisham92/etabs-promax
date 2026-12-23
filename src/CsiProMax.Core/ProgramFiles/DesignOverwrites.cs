@@ -16,10 +16,23 @@ namespace CsiProMax.ProgramFiles;
 // An overwrite no save has shown is refused by its name, or written and said to be not proven (docs/NOT-PROVEN.md).
 
 /// <summary>How an overwrite is kept in its record.</summary>
-internal enum OverwriteType { Number, YesNo, FrameType, CoverType, Material }
+internal enum OverwriteType { Number, YesNo, FrameType, CoverType, Material, Choice, Section, Is }
+
+/// <summary>How the record tells a user's value from the program's own: its sign turned; a value there only when it is the
+/// user's; or the value as it is, 0 when there is none.</summary>
+internal enum OverwriteForm { Turned, Own, Plain }
 
 /// <summary>One overwrite: the program's table field, its place in the record, and whether an ETABS save has shown it.</summary>
-internal sealed record DesignOverwrite(string Key, int At, OverwriteType Type = OverwriteType.Number, bool Proven = true);
+internal sealed record DesignOverwrite(string Key, int At, OverwriteType Type = OverwriteType.Number, bool Proven = true)
+{
+    /// <summary>The field's name in the record, for a record whose fields are named.</summary>
+    public string? Field { get; init; }
+    public OverwriteForm Form { get; init; }
+    /// <summary>The program's list of an item picked from one, in the order of its numbers from 1.</summary>
+    public string[] List { get; init; } = [];
+
+    public Value? Of(Value record) => Field is { } name ? record.Field(name) : At >= 0 && record.Items is { } f && f.Count > At ? f[At] : null;
+}
 
 public static partial class EdbModel
 {
@@ -30,8 +43,8 @@ public static partial class EdbModel
     [
         new("FrameType", 9, OverwriteType.FrameType), new("LLRF", 14), new("LMajor", 15), new("LMinor", 16), new("KMajor", 17), new("KMinor", 18), new("CmMajor", 19), new("CmMinor", 20),
         new("DnsMajor", 21), new("DnsMinor", 22), new("DsMajor", 23), new("DsMinor", 24),
-        // Seen only as the program's own, which follows the preferences: 2 is Yes and 1 is No. A user's is that number turned.
-        new("MinEcc", 25, OverwriteType.YesNo, false), new("IgnorePu", 26, OverwriteType.YesNo, false),
+        // A user's Yes is -2 and No -1; the design section is its number turned (OW05, OW12 and OW19, 2026-12-23).
+        new("MinEcc", 25, OverwriteType.YesNo), new("IgnorePu", 26, OverwriteType.YesNo), new("Torsion", 27, OverwriteType.YesNo), new("DesignSect", 8, OverwriteType.Section),
     ];
 
     internal const int SlabCoverPair = 111;
@@ -42,42 +55,68 @@ public static partial class EdbModel
         new("LLRF", 116), new("DoDesign", 118, OverwriteType.YesNo), new("IgnorePT", 119, OverwriteType.YesNo),
     ];
 
+    /// <summary>The kinds of frame overwrite tables: the design, and the start of the table's name, the same for every code.</summary>
+    static (string Kind, string Prefix, DesignOverwrite[] Items)[] FrameOverwriteDesigns =>
+    [
+        ("concrete", ConcreteBeamOverwrites, ConcreteFrameOverwrites), ("concrete", ConcreteColumnOverwrites, ConcreteFrameOverwrites), ("steel", SteelOverwrites, SteelFrameOverwrites),
+        ("composite", CompositeBeamOverwrites, CompositeFrameBeamOverwrites), ("composite_column", CompositeColumnOverwrites, CompositeFrameColumnOverwrites),
+    ];
+
+    internal static readonly string[] FrameOverwriteKinds = [ConcreteBeamOverwrites, ConcreteColumnOverwrites, SteelOverwrites, CompositeBeamOverwrites, CompositeColumnOverwrites];
+
+    static string OverwritePrefix(string table) => FrameOverwriteKinds.FirstOrDefault(p => table.StartsWith(p, StringComparison.OrdinalIgnoreCase)) ?? "";
+
     /// <summary>The overwrites an object table holds, or none when the Engine does not write that table.</summary>
     internal static DesignOverwrite[] OverwritesOf(string table) =>
-        table.StartsWith(ConcreteBeamOverwrites, StringComparison.OrdinalIgnoreCase) || table.StartsWith(ConcreteColumnOverwrites, StringComparison.OrdinalIgnoreCase) ? ConcreteFrameOverwrites
-        : table.Equals(ProgramForms.SlabOverwrites, StringComparison.OrdinalIgnoreCase) ? SlabOverwrites : [];
+        table.Equals(ProgramForms.SlabOverwrites, StringComparison.OrdinalIgnoreCase) ? SlabOverwrites
+        : FrameOverwriteDesigns.FirstOrDefault(x => table.StartsWith(x.Prefix, StringComparison.OrdinalIgnoreCase)).Items ?? [];
 
-    // A code's frame types in the order of ETABS's own list, whose numbers the record holds from 1. ACI's 2, 3 and 4 are in PR00 to
-    // PR05; its 1 is SAP2000's Sway Special too. AS 3600-2018 and BS 8110 have shorter lists of their own (PR06, PR07).
-    static readonly string[] AciFrameTypes = ["Sway Special", "Sway Intermediate", "Sway Ordinary", "Non Sway"];
-    static readonly Dictionary<string, string[]> FrameTypesOfCode = new(StringComparer.OrdinalIgnoreCase)
+    /// <summary>The overwrite a table's field is, by the code's own name for it; null when its place is not known.</summary>
+    internal static DesignOverwrite? OverwriteOf(string table, string key)
     {
-        ["ACI 318-08"] = AciFrameTypes, ["ACI 318-11"] = AciFrameTypes, ["ACI 318-14"] = AciFrameTypes, ["ACI 318-19"] = AciFrameTypes, ["ACI 318-25"] = AciFrameTypes, ["AS 3600-09"] = AciFrameTypes,
-        ["AS 3600-2018"] = ["", "Sway Ordinary"], ["BS 8110-97"] = ["", "Non Sway"],
-    };
+        var prefix = OverwritePrefix(table);
+        if (prefix.Length > 0 && OtherPlaces.Any(x => x.Prefix == prefix && x.Key == key && table[prefix.Length..].TrimStart().StartsWith(x.Code, StringComparison.OrdinalIgnoreCase))) return null;
+        var items = OverwritesOf(table);
+        return Array.Find(items, x => x.Key == key) ?? (OverwriteNames.GetValueOrDefault(prefix)?.GetValueOrDefault(key) is { } name ? Array.Find(items, x => x.Key == name) : null);
+    }
 
     /// <summary>The choices the Engine can write for a code's frame type, in the program's order.</summary>
-    internal static string[] FrameTypesFor(string table) => FrameTypesOfCode.GetValueOrDefault(table[(table.IndexOf(" - ", StringComparison.Ordinal) + 3)..]) ?? [];
+    internal static string[] FrameTypesFor(string table)
+    {
+        var prefix = OverwritePrefix(table);
+        var design = FrameOverwriteDesigns.FirstOrDefault(x => x.Prefix == prefix).Kind;
+        var code = table[prefix.Length..].Trim();
+        return FrameTypeLists.FirstOrDefault(x => x.Design == design && x.Codes.Contains(code, StringComparer.OrdinalIgnoreCase)).Types ?? [];
+    }
 
-    /// <summary>The start of the overwrite tables of each design the Engine writes.</summary>
-    static readonly (string Kind, string Prefix)[] OverwriteTablesOfDesign = [("concrete", ConcreteBeamOverwrites), ("concrete", ConcreteColumnOverwrites)];
+    static string[] ListOf(string table, DesignOverwrite x) => x.Type == OverwriteType.FrameType ? FrameTypesFor(table) : x.List;
+
+    /// <summary>The overwrite table of a design's code, by ETABS's own name of the table.</summary>
+    static string? OverwriteTable(string kind, string prefix, string code) => ProgramForms.OverwriteTables(ProgramOptions.Etabs, kind, code).FirstOrDefault(t => t.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Another code picked for a design that has overwrites: the file keeps them, at the same places, so the rows go under the
-    /// new code's table, as its form shows them. A choice keeps its number in the list; one the new code's list lacks is left out.</summary>
+    /// new code's table and its own names, as its form shows them. A frame type keeps its number in the list; an item or a
+    /// type the new code lacks is left out.</summary>
     internal static void OverwritesFollowCode(StructuralModel m, string kind, string code)
     {
         if (m.Target != ProgramOptions.Etabs) return;
-        foreach (var prefix in OverwriteTablesOfDesign.Where(x => x.Kind == kind).Select(x => x.Prefix))
+        foreach (var prefix in FrameOverwriteDesigns.Where(x => x.Kind == kind).Select(x => x.Prefix))
         {
-            if (!AssignTables.Tables.TryGetValue(prefix + code, out var known)) continue;
+            if (OverwriteTable(kind, prefix, code) is not { } to || !AssignTables.Tables.TryGetValue(to, out var known)) continue;
             foreach (var a in m.LineAssigns)
             {
-                if (a.Tables?.Keys.FirstOrDefault(t => t.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) is not { } old || old.Equals(prefix + code, StringComparison.OrdinalIgnoreCase)) continue;
-                var row = a.Tables[old][0].Where(kv => known.Fields.Any(f => f.Key == kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value);
-                if (row.TryGetValue("FrameType", out var type) && Array.IndexOf(FrameTypesFor(old), type) is var at && at >= 0)
-                    if (at < FrameTypesFor(prefix + code).Length && FrameTypesFor(prefix + code)[at].Length > 0) row["FrameType"] = FrameTypesFor(prefix + code)[at]; else row.Remove("FrameType");
+                if (a.Tables?.Keys.FirstOrDefault(t => t.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) is not { } old || old.Equals(to, StringComparison.OrdinalIgnoreCase)) continue;
+                var row = new Dictionary<string, string>();
+                foreach (var (key, value) in a.Tables[old][0])
+                {
+                    var item = OverwriteOf(old, key);
+                    var name = known.Fields.Any(f => f.Key == key) && OverwriteOf(to, key) == item ? key : item is null ? null : known.Fields.FirstOrDefault(f => OverwriteOf(to, f.Key) == item).Key;
+                    if (name is null) continue;
+                    if (item?.Type != OverwriteType.FrameType) row[name] = value;
+                    else if (Array.IndexOf(FrameTypesFor(old), value) is >= 0 and var at && at < FrameTypesFor(to).Length) row[name] = FrameTypesFor(to)[at];
+                }
                 a.Tables.Remove(old);
-                if (row.Count > 0) a.Tables[prefix + code] = [row];
+                if (row.Count > 0) a.Tables[to] = [row];
                 else if (a.Tables.Count == 0) a.Tables = null;
             }
         }
@@ -85,77 +124,95 @@ public static partial class EdbModel
 
     /// <summary>The lists of an overwrite table's fields that are picked, as the program has them, for the form.</summary>
     public static Dictionary<string, string[]> OverwriteChoices(string table) =>
-        OverwritesOf(table).Where(x => x.Type is OverwriteType.YesNo or OverwriteType.CoverType or OverwriteType.FrameType).Select(x => (x.Key, List: x.Type switch
+        (AssignTables.Tables.TryGetValue(table, out var known) ? known.Fields.Select(f => f.Key) : []).Select(key => (Key: key, Item: OverwriteOf(table, key)))
+        .Where(x => x.Item is { Type: OverwriteType.YesNo or OverwriteType.CoverType or OverwriteType.FrameType or OverwriteType.Choice or OverwriteType.Is }).Select(x => (x.Key, List: x.Item!.Type switch
         {
             OverwriteType.CoverType => ["From Preferences", "User Specified"],
-            OverwriteType.FrameType => FrameTypesFor(table).Where(t => t.Length > 0).Prepend("Program Determined").ToArray(),
-            _ => x.Key == "DoDesign" ? ["Yes", "No"] : x.Key == "IgnorePT" ? ["No", "Yes"] : new[] { "Program Determined", "Yes", "No" },
+            OverwriteType.FrameType or OverwriteType.Choice => ListOf(table, x.Item).Prepend("Program Determined").ToArray(),
+            _ => x.Key is "DoDesign" or "CompSteelGirder" ? ["Yes", "No"] : x.Key == "IgnorePT" || x.Item.Form == OverwriteForm.Plain ? ["No", "Yes"] : new[] { "Program Determined", "Yes", "No" },
         })).Where(x => x.List.Length > 1).ToDictionary(x => x.Key, x => x.List);
 
     static bool Unset(string text) => text.Length == 0 || text.Equals("Program Determined", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>An object's overwrites by field, as numbers of the record; the items the file has no known place or number for in
-    /// <paramref name="unknown"/>. A field left to the program is not in the list.</summary>
-    internal static Dictionary<string, double> OverwriteValues(Assign? a, string prefix, IReadOnlyList<string> materials, List<string>? unknown = null)
+    /// <summary>An object's overwrites by item, as numbers of the record (a material or a section by its place in the names from
+    /// 1); the items the file has no known place or number for in <paramref name="unknown"/>. An item left to the program is
+    /// not in the list.</summary>
+    internal static Dictionary<string, double> OverwriteValues(Assign? a, string prefix, OverwriteNamesOf names, List<string>? unknown = null)
     {
         var o = new Dictionary<string, double>(StringComparer.Ordinal);
         foreach (var (table, rows) in a?.Tables ?? [])
         {
             if (!table.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) || rows is not [var row, ..]) continue;
-            var items = OverwritesOf(table);
             foreach (var (key, value) in row)
             {
                 var text = (value ?? "").Trim();
                 if (Unset(text) || key is "Type" or "UniqueName") continue;
-                var item = Array.Find(items, x => x.Key == key);
+                var item = OverwriteOf(table, key);
                 double? number = item?.Type switch
                 {
                     OverwriteType.Number when E2kText.TryNumber(text, out var d) && d >= 0 => d,
-                    OverwriteType.YesNo when text is "Yes" or "No" => prefix == ProgramForms.SlabOverwrites ? text == "Yes" ? 1 : 0 : text == "Yes" ? 2 : 1,
-                    OverwriteType.FrameType when Array.IndexOf(FrameTypesFor(table), text) is >= 0 and var at => at + 1,
+                    OverwriteType.YesNo or OverwriteType.Is when text is "Yes" or "No" => prefix == ProgramForms.SlabOverwrites || item.Form != OverwriteForm.Turned ? text == "Yes" ? 1 : 0 : text == "Yes" ? 2 : 1,
+                    OverwriteType.FrameType or OverwriteType.Choice when Array.IndexOf(ListOf(table, item), text) is >= 0 and var at => at + 1,
                     OverwriteType.CoverType when text is "From Preferences" or "User Specified" => text == "User Specified" ? 1 : 0,
-                    OverwriteType.Material when materials.ToList().IndexOf(text) is >= 0 and var m => m + 1,
+                    OverwriteType.Material when names.Materials.IndexOf(text) is >= 0 and var m => m + 1,
+                    OverwriteType.Section when names.Sections.IndexOf(text) is >= 0 and var s => s + 1,
                     _ => null,
                 };
                 if (number is not { } n) { unknown?.Add($"{key} {text}"); continue; }
-                if (!IsProgramsOwn(prefix, key, n)) o[key] = n;
+                if (!IsProgramsOwn(prefix, item!, n)) o[item!.Key] = n;
             }
-            // A cover is the slab's own only with User Specified; the file keeps the numbers beside From Preferences too.
+            // A cover is the slab's own only with User Specified; the file keeps the numbers beside From Preferences too. The
+            // same for a composite beam's depth and width limits beside No.
             if (prefix == ProgramForms.SlabOverwrites && !o.ContainsKey("CoverType")) foreach (var k in o.Keys.Where(k => k.EndsWith("Cov", StringComparison.Ordinal)).ToList()) o.Remove(k);
+            foreach (var part in new[] { "Depth", "Width" }) if (!o.ContainsKey("Res" + part)) { o.Remove("Max" + part); o.Remove("Min" + part); }
         }
         return o;
     }
 
+    /// <summary>The names an overwrite's material and section are picked from.</summary>
+    internal sealed record OverwriteNamesOf(List<string> Materials, List<string> Sections);
+
     /// <summary>What a slab and a frame have with no overwrite: a factor of 0 for a frame, 1 for a slab, designed, tendons counted.</summary>
-    static bool IsProgramsOwn(string prefix, string key, double n) => prefix != ProgramForms.SlabOverwrites ? n == 0
-        : key switch { "LLRF" => n is 1 or 0, "DoDesign" => n == 1, "IgnorePT" or "CoverType" => n == 0, _ => false };
+    static bool IsProgramsOwn(string prefix, DesignOverwrite x, double n) => prefix != ProgramForms.SlabOverwrites
+        ? x.Form != OverwriteForm.Own && (x.Key == "CompSteelGirder" ? n == 1 : n == 0)
+        : x.Key switch { "LLRF" => n is 1 or 0, "DoDesign" => n == 1, "IgnorePT" or "CoverType" => n == 0, _ => false };
 
     /// <summary>Whether the file's overwrites are the Engine's. A slab cover the Engine gives no value for stays as the file has it.</summary>
     internal static bool SameOverwrites(Dictionary<string, double> file, Dictionary<string, double> ours) =>
         file.Keys.All(k => ours.ContainsKey(k) || k.EndsWith("Cov", StringComparison.Ordinal) && ours.ContainsKey("CoverType")) && ours.All(x => file.TryGetValue(x.Key, out var y) && Math.Abs(x.Value - y) <= 1e-9 * Math.Max(1, Math.Abs(y)));
 
-    /// <summary>The kinds of overwrite tables: the start of the table's name, the same for every code.</summary>
-    internal static readonly string[] FrameOverwriteKinds = [ConcreteBeamOverwrites, ConcreteColumnOverwrites];
-
     internal sealed partial class Writer
     {
-        /// <summary>The overwrites a frame's concrete design record holds, as the row of the model's own code.</summary>
+        /// <summary>The overwrites a frame's design record holds, as the row of the model's own code.</summary>
         void PutFrameOverwrites(StructuralModel model, LineAssign a, Value frame)
         {
-            if (!program.StartsWith("ETABS", StringComparison.Ordinal) || EdbEdits.FrameDesignOf(frame) is not { Items: { } d }) return; // ETABS itself
+            if (!program.StartsWith("ETABS", StringComparison.Ordinal)) return; // ETABS itself
             var column = frame.Items![EdbEdits.FKindAt].Number == EdbEdits.ColumnKindNumber;
-            var table = (column ? ConcreteColumnOverwrites : ConcreteBeamOverwrites) + ProgramForms.Code(model, "concrete");
-            if (!AssignTables.Tables.TryGetValue(table, out var known)) return;
+            // A composite beam's frame has a steel design record too (OW01), so its own is looked for first.
+            var (kind, prefix, record) = EdbEdits.CompositeOverwriteOf(s8, frame, false) is { } beam ? ("composite", CompositeBeamOverwrites, beam)
+                : EdbEdits.CompositeOverwriteOf(s8, frame, true) is { } post ? ("composite_column", CompositeColumnOverwrites, post)
+                : EdbEdits.SteelDesignOf(frame) is { } steel ? ("steel", SteelOverwrites, steel)
+                : EdbEdits.FrameDesignOf(frame) is { } concrete ? ("concrete", column ? ConcreteColumnOverwrites : ConcreteBeamOverwrites, concrete) : ("", "", null);
+            if (record is null || OverwriteTable(kind, prefix, ProgramForms.Code(model, kind)) is not { } table || !AssignTables.Tables.TryGetValue(table, out var known)) return;
             var row = new Dictionary<string, string>();
-            foreach (var x in ConcreteFrameOverwrites)
+            foreach (var (key, _) in known.Fields)
             {
-                var v = d[x.At];
-                var number = v.Kind == Kind.Double ? v.Double : v.Number;
-                if (number >= 0 || !known.Fields.Any(f => f.Key == x.Key)) continue;
-                var types = FrameTypesFor(table);
-                var text = x.Type switch { OverwriteType.YesNo => number == -2 ? "Yes" : "No", OverwriteType.FrameType => -number <= types.Length ? types[(int)-number - 1] : "", _ => N(-number) };
-                if (text.Length > 0) row[x.Key] = text;
+                if (key == "Type" || OverwriteOf(table, key) is not { } x || x.Of(record) is not { } v) continue;
+                if (x.Form == OverwriteForm.Own) { if (v.Items is not [{ } own, ..]) continue; v = own; }
+                var number = v.Kind == RecordLayouts.Kind.Double ? v.Double : v.Number;
+                if (x.Form == OverwriteForm.Turned) { if (number >= 0) continue; number = -number; }
+                var text = x.Type switch
+                {
+                    OverwriteType.YesNo => x.Form == OverwriteForm.Turned ? number == 2 ? "Yes" : "No" : number == 1 ? "Yes" : "No",
+                    OverwriteType.Is => N(number) == x.List[0] ? "Yes" : "No",
+                    OverwriteType.FrameType or OverwriteType.Choice => ListOf(table, x) is var list && number >= 1 && number <= list.Length ? list[(int)number - 1] : "",
+                    OverwriteType.Section => number >= 1 && number <= frameSections.Count ? frameSections[(int)number - 1] : "",
+                    _ => N(number),
+                };
+                if (text.Length == 0 || x.Form == OverwriteForm.Plain && (x.Key == "CompSteelGirder" ? text == "Yes" : text is "No" or "0")) continue;
+                row[key] = text;
             }
+            foreach (var part in new[] { "Depth", "Width" }) if (!row.ContainsKey("Res" + part)) { row.Remove("Max" + part); row.Remove("Min" + part); }
             if (row.Count > 0) AssignTables.Set(a, new Dictionary<string, List<Dictionary<string, string>>> { [table] = [row] });
         }
 
@@ -186,24 +243,160 @@ public sealed partial class EdbEdits
 
     internal static Value? FrameDesignOf(Value frame) => FrameDesign(frame) is { Items.Count: > 26 } d ? d : null;
 
-    /// <summary>A frame's concrete overwrites: each one given is the user's (its sign turned); any other goes back to the program,
-    /// which works its own out again.</summary>
-    internal void SetFrameOverwrites(string frame, string table, IReadOnlyDictionary<string, double> values)
+    /// <summary>A frame's overwrites: each one given is the user's; any other goes back to the program, which works its own out
+    /// again.</summary>
+    internal void SetFrameOverwrites(string frame, string kind, IReadOnlyDictionary<string, double> values, EdbModel.OverwriteNamesOf names)
     {
         var record = Find(List(ObjectsSection, FrameList, "frames"), FName, frame, "frame", "Frame", 17);
-        var d = (FrameDesign(record) ?? NewFrameDesign(frame, record)).Items!;
-        foreach (var x in EdbModel.OverwritesOf(table))
+        var d = kind == EdbModel.SteelOverwrites ? SteelDesignOf(record) ?? NewSteelDesign(frame, record)
+            : kind == EdbModel.CompositeBeamOverwrites ? CompositeDesign(frame, record, false) : kind == EdbModel.CompositeColumnOverwrites ? CompositeDesign(frame, record, true)
+            : FrameDesign(record) ?? NewFrameDesign(frame, record);
+        long SectionNumber(double place) => (Model.Section(PropertiesSection).Field("FrameSections")?.Items ?? []).FindIndex(s => s.Field("Name")?.Text == names.Sections[(int)place - 1]) is >= 0 and var at
+            ? at + 1 : throw Refused($"the design section {names.Sections[(int)place - 1]}, which the file has not");
+        foreach (var x in EdbModel.OverwritesOf(kind))
         {
-            var whole = d[x.At].Kind != Kind.Double;
-            if (whole == (x.Type == OverwriteType.Number)) throw NoTemplate($"frame {frame}'s {x.Key} overwrite of the PR00 shape");
-            var now = whole ? d[x.At].Number : d[x.At].Double;
-            // Left to the program: 1 until ETABS works its own out; a choice keeps the number it had, as the program's.
-            var to = values.TryGetValue(x.Key, out var user) ? -user : now >= 0 ? now : whole && x.Type != OverwriteType.FrameType ? -now : 1;
-            if (to == now) continue;
-            if (whole) d[x.At].Number = (long)to; else SetDouble(d[x.At], to);
-            if (!x.Proven) NoSaveShows($"frame {frame}'s design overwrite {x.Key}");
+            var v = x.Of(d) ?? throw NoTemplate($"frame {frame}'s {x.Key} overwrite");
+            var given = values.TryGetValue(x.Key, out var user);
+            if (given && x.Type == OverwriteType.Section) user = SectionNumber(user);
+            var changed = false;
+            if (x.Form == OverwriteForm.Own)
+            {
+                if (!given) { changed = v.Items is not null; v.Items = null; }
+                else
+                {
+                    var inner = v.Items is [{ } had] ? had : OwnValue(x.Field!, kind);
+                    changed = v.Items is null || (inner.Kind == Kind.Double ? inner.Double : inner.Number) != user;
+                    if (inner.Kind == Kind.Double) SetDouble(inner, user); else inner.Number = (long)user;
+                    v.Items = [inner];
+                }
+            }
+            else
+            {
+                var whole = v.Kind != Kind.Double;
+                if (whole == (x.Type == OverwriteType.Number)) throw NoTemplate($"frame {frame}'s {x.Key} overwrite of the shape the saves have");
+                var now = whole ? v.Number : v.Double;
+                double to;
+                if (x.Type == OverwriteType.Is) to = given && user == 1 ? E2kText.TryNumber(x.List[0], out var is_) ? is_ : now : E2kText.TryNumber(x.List[0], out var was) && now == was ? 1 : now;
+                else if (x.Form == OverwriteForm.Plain) to = given ? user : x.Key == "CompSteelGirder" ? 1 : x.Key[..3] is "Max" or "Min" ? now : 0;
+                // Left to the program: a design section is the frame's own; a choice of a concrete frame keeps the number it had; the rest
+                // are what ETABS gave a frame with no overwrite, until it works its own out.
+                else to = given ? -user : now >= 0 ? now : x.Type == OverwriteType.Section ? record.Items![FSection].Number
+                    : x.Field is not null ? DefaultOverwrite(kind, x, record) : whole && x.Type != OverwriteType.FrameType ? -now : 1;
+                changed = to != now;
+                if (changed) { if (whole) v.Number = (long)to; else SetDouble(v, to); }
+            }
+            if (changed && !x.Proven) NoSaveShows($"frame {frame}'s design overwrite {x.Key}");
         }
         Changed();
+    }
+
+    // The records of a frame with no overwrite, by design: the seeds of records-etabs.txt.
+    static string OverwriteSeed(string kind) => kind == EdbModel.SteelOverwrites ? "SteelFrameDesign@1" : kind == EdbModel.CompositeBeamOverwrites ? "CompositeOverwrite@26" : "CompositeColumnData@4";
+
+    double DefaultOverwrite(string kind, DesignOverwrite x, Value frame)
+    {
+        // A steel frame's absolute deflection limits are its length over the ratio's own limit (OW00's frame 5: 35 over 120, 360 and 240).
+        if (kind == EdbModel.SteelOverwrites && x.Key.EndsWith("Abs", StringComparison.Ordinal))
+            return LengthOf(frame) / DefaultOverwrite(kind, Array.Find(EdbModel.OverwritesOf(kind), y => y.Key == x.Key[..^3] + "Rat")!, frame);
+        var seed = SeedRecord(OverwriteSeed(kind), "frame");
+        var v = x.Of(kind == EdbModel.SteelOverwrites ? SteelRecord(seed)! : seed)!;
+        return v.Kind == Kind.Double ? v.Double : v.Number;
+    }
+
+    /// <summary>The distance between a frame's ends, in the file's length unit.</summary>
+    double LengthOf(Value frame)
+    {
+        var joints = List(ObjectsSection, 0, "joints");
+        var ends = frame.Items![FJoints].Items!.Select(j => joints[(int)j.Number - 1]).ToList();
+        double Along(string axis) => ends[1].Field(axis)!.Double - ends[0].Field(axis)!.Double;
+        return Math.Sqrt(Math.Pow(Along("X"), 2) + Math.Pow(Along("Y"), 2) + Math.Pow(Along("Z"), 2));
+    }
+
+    /// <summary>The value an overwrite that is there only when it is the user's holds: a byte for Yes and No, a number of a list,
+    /// or a number. From the record's own layout.</summary>
+    static Value OwnValue(string field, string kind) => new()
+    {
+        Kind = Array.Find(EdbModel.OverwritesOf(kind), x => x.Field == field)!.Type switch { OverwriteType.YesNo => Kind.Byte, OverwriteType.Number => Kind.Double, _ => Kind.Int32 },
+    };
+
+    const string SteelDesignHolder = "62D90D52-DE5C-423A-A7B1-ED30A2599826", SteelDesignRecord = "C7CA06FE-8519-42D1-B95F-15CF00FFCF38";
+    const int CompositeBeamProcedure = 3, CompositeColumnProcedure = 13, SteelProcedure = 1;
+
+    static Value? SteelRecord(Value holder) => holder.Items is not { } f ? null : f.FirstOrDefault(v => SteelDesignRecord.Equals(v.Class, StringComparison.OrdinalIgnoreCase) && v.Format == 3) ?? f.Select(SteelRecord).FirstOrDefault(v => v is not null);
+
+    /// <summary>A frame's steel design record, in its auto mesh record as the concrete one is (OW00), or null.</summary>
+    internal static Value? SteelDesignOf(Value frame) =>
+        frame.Field("AutoMesh") is { Items: { Count: > 11 } mesh } && SteelDesignHolder.Equals(mesh[11].Class, StringComparison.OrdinalIgnoreCase) ? SteelRecord(mesh[11]) : null;
+
+    Value NewSteelDesign(string frame, Value record)
+    {
+        if (IsSafe20 || record.Field("AutoMesh")?.Items is not { Count: > 11 } mesh || mesh[11].Class != RecordReader.NothingObject || Math.Abs(record.Items![FDesignProcedure].Number) != SteelProcedure)
+            throw NoTemplate($"frame {frame}'s steel design record (the frame is not designed as steel in the file)");
+        mesh[11] = Named(Fresh(SeedRecord("SteelFrameDesign@1", "frame")), mesh[11].Name);
+        var d = SteelDesignOf(record)!;
+        d.Field("DesignSect")!.Number = record.Items[FSection].Number;
+        foreach (var x in EdbModel.OverwritesOf(EdbModel.SteelOverwrites).Where(x => x.Key.EndsWith("Abs", StringComparison.Ordinal))) SetDouble(x.Of(d)!, DefaultOverwrite(EdbModel.SteelOverwrites, x, record));
+        NoSaveShows($"design overwrites of frame {frame}, which had no design record of its own");
+        return d;
+    }
+
+    /// <summary>The design sections the frames' design records hold: a number of the section list, turned when it is the user's.</summary>
+    IEnumerable<Value> DesignSectionNumbers()
+    {
+        foreach (var f in List(ObjectsSection, FrameList, "frames"))
+        {
+            if (FrameDesign(f) is { } d && d.Items![8].Kind == Kind.Int32) yield return d.Items[8];
+            if (SteelDesignOf(f)?.Field("DesignSect") is { } s) yield return s;
+        }
+        foreach (var column in new[] { false, true })
+            foreach (var o in CompositeList(Model.Section(DesignSection), column)?.Items ?? [])
+            {
+                if (o.Field("DesignSect") is { } s) yield return s;
+                if (o.Field("BottomTeeSection") is { } t) yield return t;
+            }
+    }
+
+    /// <summary>A new frame copied from another has none of its design overwrites.</summary>
+    static void NoOverwrites(Value frame)
+    {
+        if (frame.Format != 17 || frame.Items is not { Count: > 12 } f || frame.Field("AutoMesh")?.Items is not { Count: > 11 } mesh) return;
+        var (concrete, steel) = (FrameDesignOf(frame), SteelDesignOf(frame));
+        bool Has(Value? d, string kind) => d is not null && EdbModel.OverwritesOf(kind).Any(x => x.Of(d) is { } v && (v.Kind == Kind.Double ? v.Double : v.Number) < 0);
+        if (Has(concrete, EdbModel.ConcreteBeamOverwrites) || Has(steel, EdbModel.SteelOverwrites)) mesh[11] = new Value { Kind = mesh[11].Kind, Name = mesh[11].Name, Class = RecordReader.NothingObject };
+        if (Math.Abs(f[FDesignProcedure].Number) is CompositeBeamProcedure or CompositeColumnProcedure && f[12].Kind == Kind.Double) SetDouble(f[12], 0);
+    }
+
+    /// <summary>A composite frame's place (from 1) in its design's list of overwrites: the low half of the frame's field 12.</summary>
+    static int CompositePlace(Value frame) => (int)(BitConverter.DoubleToInt64Bits(frame.Items![12].Double) & 0xFFFFFFFF);
+
+    static Value? CompositeList(Value design, bool column) => column ? design.Field("CompositeColumnOverwrites") : design.Field("Composite")?.Field("Overwrites");
+
+    /// <summary>A composite beam's or column's overwrites, in the design section's list, or null.</summary>
+    internal static Value? CompositeOverwriteOf(Value design, Value frame, bool column) =>
+        frame.Items is { Count: > 12 } f && f[12].Kind == Kind.Double && Math.Abs(f[FDesignProcedure].Number) == (column ? CompositeColumnProcedure : CompositeBeamProcedure)
+            && CompositeList(design, column)?.Items is { } list && CompositePlace(frame) is >= 1 and var p && p <= list.Count && list[p - 1].Class == (column ? "CompositeColumnData" : "CompositeOverwrite") ? list[p - 1] : null;
+
+    Value CompositeDesign(string frame, Value record, bool column)
+    {
+        var what = column ? "composite column" : "composite beam";
+        if (Math.Abs(record.Items![FDesignProcedure].Number) != (column ? CompositeColumnProcedure : CompositeBeamProcedure)) throw NoTemplate($"frame {frame}'s {what} design (the frame is not designed as one in the file)");
+        var holder = CompositeList(Model.Section(DesignSection), column) ?? throw NoTemplate($"the list of {what} overwrites of ETABS 23.2's file"); // ETABS itself
+        var list = holder.Items ??= [];
+        if (CompositeOverwriteOf(Model.Section(DesignSection), record, column) is { } has)
+        {
+            // Each save has one such frame, so the place in a longer list is what the number says, not what a save showed.
+            if (list.Count > 1) NoSaveShows($"frame {frame}'s place in the list of {what} overwrites");
+            return has;
+        }
+        var made = Fresh(SeedRecord(OverwriteSeed(column ? EdbModel.CompositeColumnOverwrites : EdbModel.CompositeBeamOverwrites), "frame"));
+        made.Field("DesignSect")!.Number = record.Items[FSection].Number;
+        // The seed's depth and width limits, 44 and 18 in, in the file's length unit.
+        var inch = 0.0254 / (ModelUnits.LengthM(EdbModel.LengthUnits.ElementAtOrDefault((int)Model.Section(1).Items![1].Items![1].Number) ?? "") ?? throw NoTemplate("the file's length unit"));
+        if (!column) foreach (var key in new[] { "MaxDepth", "MaxWidth" }) SetDouble(made.Field(key)!, made.Field(key)!.Double * inch);
+        list.Add(made);
+        SetDouble(record.Items[12], BitConverter.Int64BitsToDouble((BitConverter.DoubleToInt64Bits(record.Items[12].Double) & ~0xFFFFFFFFL) | (uint)list.Count));
+        NoSaveShows($"design overwrites of frame {frame}, which had no {what} design record of its own");
+        return made;
     }
 
     /// <summary>A slab's design overwrites (PR00 to PR07: the cover type and rebar material in field 111, then the values).</summary>
@@ -226,7 +419,7 @@ public sealed partial class EdbEdits
 
 public static partial class EdbSave
 {
-    static IReadOnlyList<string> MaterialNames(StructuralModel m) => m.Materials.Select(x => x.Name).ToList();
+    static EdbModel.OverwriteNamesOf MaterialNames(StructuralModel m) => new(m.Materials.Select(x => x.Name).ToList(), m.FrameSections.Select(x => x.Name).ToList());
 
     /// <summary>An object's overwrite rows without what the Engine writes into the record: the rest is refused by its name.</summary>
     static Dictionary<string, string>? OverwritesNotWritten(string table, List<Dictionary<string, string>> rows)
@@ -234,7 +427,7 @@ public static partial class EdbSave
         var items = EdbModel.OverwritesOf(table);
         if (items.Length == 0 || rows is not [var row]) return rows.FirstOrDefault();
         var left = row.Where(kv => kv.Key != "Type" && kv.Value is { Length: > 0 } v && !v.Equals("Program Determined", StringComparison.OrdinalIgnoreCase)
-            && !(items.FirstOrDefault(x => x.Key == kv.Key) is { } x && (x.Type != OverwriteType.FrameType || EdbModel.FrameTypesFor(table).Contains(v)))).ToDictionary(kv => kv.Key, kv => kv.Value);
+            && !(EdbModel.OverwriteOf(table, kv.Key) is { } x && (x.Type != OverwriteType.FrameType || EdbModel.FrameTypesFor(table).Contains(v)))).ToDictionary(kv => kv.Key, kv => kv.Value);
         return left.Count > 0 ? left : null;
     }
 
@@ -249,9 +442,10 @@ public static partial class EdbSave
             {
                 var unknown = new List<string>();
                 var to = EdbModel.OverwriteValues(a, kind, materials, unknown);
+                if (unknown.Count > 0) No($"frame {a.Label} at {a.Story}: design overwrite {string.Join(", ", unknown)}");
                 if (EdbModel.SameOverwrites(EdbModel.OverwriteValues(wasLines.GetValueOrDefault((a.Label, a.Story)), kind, materials), to)) continue;
                 var (label, story) = (a.Label, a.Story);
-                Do($"frame {label} at {story}: {kind[..^3].ToLowerInvariant()}, {Say(to)}", e => e.SetFrameOverwrites(frame(label, story) ?? throw new NotSupportedException($"frame {label} at {story}: its design overwrites (the frame was not made)"), kind, to));
+                Do($"frame {label} at {story}: {kind[..^3].ToLowerInvariant()}, {Say(to)}", e => e.SetFrameOverwrites(frame(label, story) ?? throw new NotSupportedException($"frame {label} at {story}: its design overwrites (the frame was not made)"), kind, to, materials));
             }
         var wasAreas = was.AreaAssigns.GroupBy(a => (a.Label, a.Story)).ToDictionary(g => g.Key, g => g.First());
         foreach (var a in now.AreaAssigns)
