@@ -319,6 +319,8 @@ public static partial class EdbSave
                     reversedText = Regex.Replace(reversedText, @"""" + Regex.Escape(r.From) + @"""(\s+)""" + Regex.Escape(r.Story) + @"""", m => $"\"{r.To}\"{m.Groups[1].Value}\"{r.Story}\"");
                     names.Frames[(r.To, r.Story)] = names.Frames[(r.From, r.Story)];
                     names.Frames.Remove((r.From, r.Story));
+                    // The further frames on its line go with it (reverse_frames after add_dxf_model on 00-base, 2026-12-23).
+                    if (names.Seconds.Remove((r.From, r.Story), out var along)) names.Seconds[(r.To, r.Story)] = along;
                 }
             }
             before = WithTables(E2kReader.Read(reversedText), before);
@@ -438,7 +440,9 @@ public static partial class EdbSave
         {
             var what = $"reverse beam {r.To} at {r.Story} (joint {r.PointJ} to {r.PointI})";
             var unique = names.Frames[(r.To, r.Story)];
-            plan.Insert(0, (what, e => { e.NewLabel = r.To; e.ReverseFrame(unique); e.NewLabel = null; }));
+            var seconds = names.Seconds.GetValueOrDefault((r.To, r.Story));
+            if (seconds is not null) what += ", with the second frame on it" + NotProvenMark;
+            plan.Insert(0, (what, e => { e.NewLabel = r.To; e.ReverseFrame(unique, seconds); e.NewLabel = null; }));
             edits.Insert(0, what);
         }
         WallReversePlan(wallReverses, plan, edits);
@@ -2911,13 +2915,15 @@ public static partial class EdbSave
         foreach (var grp in engineOnly.Where(x => x.Words.Count > 3 && x.Words[0] == "HINGEASSIGN").GroupBy(x => (Uq(x.Words[1]), Uq(x.Words[2]))).ToList())
         {
             var hingeLines = grp.Where(x => E2kText.Value(x.Words, "AUTOHINGETYPE") is not null).ToList();
-            if (hingeLines.Count == 0 || !names.Frames.TryGetValue(grp.Key, out var fname)
+            // A frame this same save adds (replicate_objects of a beam with a hinge, 00-base 2026-12-23) takes its hinge once it is made.
+            var fname = names.Frames.GetValueOrDefault(grp.Key);
+            if (hingeLines.Count == 0 || (fname is null && !now.LineAssigns.Exists(a => (a.Label, a.Story) == grp.Key))
                 || hingeLines.Any(a => Number(a.Words, "RDISTANCE") is null || E2kText.Value(a.Words, "DOF") is null)) continue;
             foreach (var a in hingeLines)
             {
                 var rd = Number(a.Words, "RDISTANCE")!.Value;
                 var dofName = Uq(E2kText.Value(a.Words, "DOF")!);
-                Do($"add hinge on frame {grp.Key.Item1} at {grp.Key.Item2}, {dofName} at {N(rd)}", e => e.AddFrameHinge(fname, rd, dofName));
+                Do($"add hinge on frame {grp.Key.Item1} at {grp.Key.Item2}, {dofName} at {N(rd)}", e => e.AddFrameHinge(fname ?? newFrames.GetValueOrDefault(grp.Key) ?? throw new NotSupportedException($"frame {grp.Key.Item1} at {grp.Key.Item2} was not made in this save"), rd, dofName));
             }
             foreach (var x in grp) takenLines.Add(x.Text);
         }
@@ -2990,6 +2996,11 @@ public static partial class EdbSave
             if (E2kText.Tokenize(d["only in the file: ".Length..]) is { Count: 5 } gt && gt[2] is "LINE" or "AREA"
                 && (gt[2] == "LINE" ? was.LineAssigns.Exists(a => a.Label == E2kText.Unquote(gt[3]) && a.Story == E2kText.Unquote(gt[4])) && !now.LineAssigns.Exists(a => a.Label == E2kText.Unquote(gt[3]) && a.Story == E2kText.Unquote(gt[4]))
                     : was.AreaAssigns.Exists(a => a.Label == E2kText.Unquote(gt[3]) && a.Story == E2kText.Unquote(gt[4])) && !now.AreaAssigns.Exists(a => a.Label == E2kText.Unquote(gt[3]) && a.Story == E2kText.Unquote(gt[4]))))
+                followed.Add(d);
+        // The hinges of a frame this save deletes are in its own record and go with it (replicate_objects delete_original).
+        foreach (var d in diffs.Where(d => d.StartsWith("only in the file: HINGEASSIGN ", StringComparison.Ordinal)))
+            if (E2kText.Tokenize(d["only in the file: ".Length..]) is { Count: > 2 } ht && (E2kText.Unquote(ht[1]), E2kText.Unquote(ht[2])) is var hinged
+                && was.LineAssigns.Exists(a => (a.Label, a.Story) == hinged) && !now.LineAssigns.Exists(a => (a.Label, a.Story) == hinged))
                 followed.Add(d);
         foreach (var d in diffs)
         {
