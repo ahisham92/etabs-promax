@@ -3174,6 +3174,13 @@ public static partial class SdbSave
             var whole = HingeM3Of(now, hinge) is { } m3 ? HingeM3Rows(m3)
                 : HingeKindOf(now, hinge, whole: false)?.Tables.Select(t => (t.Table, Rows: t.Rows.Select(r => SdbEdits.HingeKind.Fields(r).ToArray()).ToArray())).ToArray();
             if (whole is null) continue;
+            // The overview row the hinge form gives (AssignHinge, type, behaviour) says nothing the type's own tables do not, and a
+            // .SDB read back gives none for these types (S10), so it is not kept beside them.
+            if (HingeM3Of(now, hinge) is null && after.FirstOrDefault(x => x.Table.StartsWith("HINGES DEF 01", StringComparison.Ordinal)) is { Table: { } overview })
+            {
+                DefineTables.Set(target, overview, hinge, []);
+                added = true;
+            }
             foreach (var (table, rows) in whole)
             {
                 // Every table SAP2000 has for the hinge, and each row with the fields the file gives back (AssignHinge, DOFType).
