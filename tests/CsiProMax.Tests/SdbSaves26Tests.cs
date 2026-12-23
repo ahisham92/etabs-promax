@@ -1072,7 +1072,10 @@ static partial class SdbSaves26Tests
         {
             foreach (var save in new[] { "Y1a", "HO1", "HO2", "HO3", "HO4", "HO5" }) SameTables(folder, save, "FRAME HINGE ASSIGNS 09");
             string Own(string file) => Bytes(HingesOf(ProgramModel.Open(file).Section(1))[1].Field("Overwrites")!);
-            foreach (var save in new[] { "HO1", "HO2", "HO4" })
+            // The hinges of the file, the one generated for B2 last: HO3 and HO5 may not drop load, so its curve is another there.
+            static string Hinges(string file) => string.Join("\n", ProgramModel.Open(file).Section(1).Field("BR")!.Field("HingeProperties")!.Items!.Select(h => h.Field("Name")!.Text + " " + Convert.ToHexString(h.Items![^1].Bytes)));
+            if (Hinges(Path.Combine(folder, "HO3.sdb")) == Hinges(Path.Combine(folder, "Y1a.sdb"))) throw new Exception("HO3's hinge is Y1a's");
+            foreach (var save in new[] { "HO1", "HO2", "HO3", "HO4", "HO5" })
             {
                 var output = Path.Combine(Path.GetTempPath(), "cpm-ho-" + Guid.NewGuid().ToString("N")[..8] + ".sdb");
                 try
@@ -1080,16 +1083,17 @@ static partial class SdbSaves26Tests
                     File.Copy(Path.Combine(folder, "Y1a.sdb"), output);
                     var r = SdbSave.Save(output, ProgramModelOpen.ReadItself(Path.Combine(folder, save + ".sdb"))!.Model, output);
                     if (r.Refused.Count > 0) throw new Exception($"{save} refused: " + string.Join("; ", r.Refused.Take(4)));
-                    Equal(save, Own(Path.Combine(folder, save + ".sdb")), Own(output));
+                    // Under "no load drop" the ratio is not shown, so the Engine has none to write (HO5's 0.27).
+                    string Seen(string file) => save == "HO5" ? Own(file)[..^16] : Own(file);
+                    Equal(save, Seen(Path.Combine(folder, save + ".sdb")), Seen(output));
+                    Equal(save + "'s hinges", Hinges(Path.Combine(folder, save + ".sdb")), Hinges(output));
                     // And back to the defaults.
                     r = SdbSave.Save(output, ProgramModelOpen.ReadItself(Path.Combine(folder, "Y1a.sdb"))!.Model, output);
                     if (r.Refused.Count > 0) throw new Exception($"{save} back refused: " + string.Join("; ", r.Refused.Take(4)));
+                    Equal(save + " and back", Hinges(Path.Combine(folder, "Y1a.sdb")), Hinges(output));
                 }
                 finally { File.Delete(output); }
             }
-            try { new SdbEdits(ProgramModel.Open(Path.Combine(folder, "Y1a.sdb"))).SetHingeOverwrites("B2", false, null, null, true, null); }
-            catch (Exception x) when (x.Message.Contains("curves")) { return; }
-            throw new Exception("hinges that may not drop load were written with the old curve");
         });
         yield return ("sdb followers: axes by two joints turn when one of the joints moves, and it is not deleted; axes in another system are not written as GLOBAL (CPM_SAP_SAVES26)", () =>
         {

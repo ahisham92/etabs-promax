@@ -227,7 +227,6 @@ public sealed partial class SdbEdits
         if (hinges.Count != frames.Count) throw NoTemplate("a hinge assignment for every frame");
         var assign = hinges[place - 1];
         var had = assign.Field("Hinges")!.Items?.Count ?? 0;
-        if (assign.Field("Overwrites")?.Items is { Count: 5 } own && own[3].Number != 0) throw Refused($"a hinge on frame {frame}, whose hinges may not drop load: SAP2000 makes another curve for those (HO3)");
         // A frame's second hinge and later ones: generated names H2, H3 go on from the first's (C2g, 2026-12-23: two on B2, three on B3),
         // and the frame keeps one S_Hinge and one result per hinge, in the order they were given.
         if (!Is(assign, "S_FrameHingeAssign", 2) || (had == 0 ? assign.Field("DistType")!.Number is not (0 or 1) : assign.Field("DistType")!.Number != 5 || assign.Field("Results")!.Items?.Count != had))
@@ -237,7 +236,7 @@ public sealed partial class SdbEdits
         var name = frame + "H" + (had + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
         if (props.Any(h => h.Field("Name")?.Text == name)) throw Refused($"a hinge on frame {frame}: the model has a hinge property {name} already");
         SetText(generated.Field("Name")!, name);
-        PutHingeM3(generated.Items![^1].Bytes, ForFrame(given, record, frame, null));
+        PutHingeM3(generated.Items![^1].Bytes, ForFrame(given, record, frame, null, MayNotDrop(assign)));
         PlaceUserHinge(assign, generated, props.IndexOf(prop) + 1, place, relativeDistance, given.YieldForce && given.YieldDispl);
     }
 
@@ -271,8 +270,9 @@ public sealed partial class SdbEdits
 
     /// <summary>A property's fields as the hinge generated from it on a frame has them: its own scale factors, or, where it uses the yield
     /// values, those the hinge has already (<paramref name="had"/>, Y1d) or the ones SAP2000 works out of a steel I section (P12).</summary>
-    HingeM3 ForFrame(HingeM3 given, Value record, string frame, (HingeM3 Property, HingeM3 Generated)? had)
+    HingeM3 ForFrame(HingeM3 given, Value record, string frame, (HingeM3 Property, HingeM3 Generated)? had, bool noDrop)
     {
+        if (noDrop) return WithoutDrop(ForFrame(given, record, frame, had, false));
         // The frame's own record of its hinge is P12's, of a moment M3: one of another direction would be written as M3.
         if (given.Direction != 6) throw Refused($"a {given.DofType} hinge on frame {frame}: only Moment M3 hinges were assigned in a save (P12, Y1a)");
         if (!given.YieldForce && !given.YieldDispl) return given;
@@ -284,6 +284,13 @@ public sealed partial class SdbEdits
         return given with { YieldForce = false, YieldDispl = false, ForceSF = given.YieldForce ? moment : given.ForceSF, NegForceSF = given.YieldForce ? null : given.NegForceSF,
             DisplSF = given.YieldDispl ? rotation : given.DisplSF, NegDisplSF = given.YieldDispl ? null : given.NegDisplSF };
     }
+
+    /// <summary>A frame's hinge overwrite "no load drop" (HO3 and HO5, 2026-12-23).</summary>
+    static bool MayNotDrop(Value assign) => assign.Field("Overwrites")?.Items is { Count: 5 } over && over[3].Number != 0;
+
+    /// <summary>The hinge SAP2000 generates for a frame whose hinges may not drop load: points D and E keep C's force, on both sides, and the
+    /// curve goes on past E (HO3 against Y1a: the property itself stays as it is, and so do the displacements).</summary>
+    static HingeM3 WithoutDrop(HingeM3 h) => h with { Force = [h.Force[2], h.Force[2], .. h.Force[2..7], h.Force[6], h.Force[6]], Extrapolated = true };
 
     /// <summary>The yield moment and rotation about axis 3 of a straight steel I frame (P12).</summary>
     (double Moment, double Rotation) YieldOf(Value record, string frame)
@@ -360,7 +367,8 @@ public sealed partial class SdbEdits
 
     /// <summary>A frame's hinge overwrites (Assign > Frame > Hinge Overwrites), each value where SAP2000 26.3 put it in HO1 to HO5 (2026-12-23): whether the
     /// frame is divided at its hinges, the relative length there, whether a hinge length overwrite is used instead, and the limiting negative stiffness
-    /// ratio. A null keeps the file's. Hinges that may not drop load are refused: SAP2000 makes the generated hinge's whole curve again for them (HO3).</summary>
+    /// ratio. A null keeps the file's. When the hinges may no longer drop load, or may again, the frame's generated hinges are made again from their
+    /// properties (HO3).</summary>
     public void SetHingeOverwrites(string frame, bool divide, double? length, bool? useOverwrite, bool noDrop, double? ratio)
     {
         Unlocked();
@@ -370,9 +378,26 @@ public sealed partial class SdbEdits
         var assign = hinges[frames.IndexOf(Find(frames, FName, frame, "frame", "S_LINEOBJECTS", 4))];
         if (assign.Field("Overwrites")?.Items is not { Count: 5 } over) throw NoTemplate("a frame's hinge overwrites");
         if (assign.Field("Hinges")?.Items is not { Count: > 0 }) throw Refused($"hinge overwrites on frame {frame}, which has no hinge");
-        if (noDrop != (over[3].Number != 0)) throw Refused($"{(noDrop ? "keeping" : "letting")} the hinges of frame {frame} {(noDrop ? "from dropping" : "drop")} load: SAP2000 makes their curves again");
         if (length is { } l && !(l is > 0 and <= 1)) throw Refused($"a relative length of {l} at the hinges of frame {frame}");
         if (ratio is { } r && !(r is > 0 and <= 1)) throw Refused($"a limiting negative stiffness ratio of {r} on frame {frame}");
+        if (noDrop != MayNotDrop(assign))
+        {
+            var list = HingeProperties();
+            var again = new List<(byte[] Bytes, HingeM3 Hinge)>();
+            foreach (var b in assign.Field("Hinges")!.Items!.Select(h => h.Items![0].Bytes))
+            {
+                var (property, generated) = (BinaryPrimitives.ReadInt32LittleEndian(b), BinaryPrimitives.ReadInt32LittleEndian(b.AsSpan(4)));
+                if (generated == 0) continue; // SAP2000 generated none for this frame (W14a2's concrete frames)
+                var (had, own) = (Item(list, property, "hinge property"), Item(list, generated, "generated hinge"));
+                if (ReadHingeM3(had) is not { } given || ReadGeneratedM3(own) is not { } made) throw Refused($"\"no load drop\" changed on frame {frame}, whose hinge {had.Field("Name")?.Text} is not a Moment M3 hinge of known fields");
+                again.Add((own.Items![^1].Bytes, ForFrame(given, frames[hinges.IndexOf(assign)], frame, (given, made), noDrop)));
+                // HO3's curve goes straight down from C to D, and level from D to E.
+                if (given.Displ[1] != given.Displ[2] || given.Displ[7] != given.Displ[6] || given.Force[0] != given.Force[1] || given.Force[8] != given.Force[7] || given.Symmetric || given.Extrapolated)
+                    NotProven($"\"no load drop\" changed on frame {frame} with the curve of hinge {had.Field("Name")?.Text}");
+            }
+            foreach (var (bytes, h) in again) PutHingeM3(bytes, h);
+            over[3].Number = noDrop ? 1 : 0;
+        }
         over[0].Number = divide ? 1 : 0;
         if (length is { } len) SetDouble(over[1], len);
         if (useOverwrite is { } use) over[2].Number = use ? 1 : 0;
