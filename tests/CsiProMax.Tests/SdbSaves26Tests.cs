@@ -66,6 +66,11 @@ static partial class SdbSaves26Tests
                 foreach (var material in new[] { "A992Fy50", "A53GrB" }) Equal(material, material, made.Single(r => r["SectionName"] == "J-" + material)["Material"]);
                 if (!e.Unproven.Any(x => x.Contains("J-A53GrB")) || e.Unproven.Any(x => x.Contains("J-A992Fy50"))) throw new Exception("not proven: " + string.Join("; ", e.Unproven));
             });
+            yield return ("sdb saves26: a concrete beam's covers and areas read as C1b's .$2k has them, not as a column (CPM_SAP_SAVES26)", () =>
+            {
+                var (sap, mine) = (CsiProMax.CsiTables.CsiTableText.Parse(File.ReadAllText(Path.Combine(folder, "C1b.$2k"))), Read(File.ReadAllBytes(Path.Combine(folder, "C1b.sdb"))));
+                foreach (var table in new[] { beam, column }) Equal(table, Rows(sap, table), Rows(mine, table));
+            });
         }
         if (File.Exists(Path.Combine(folder, "PP1.sdb")))
             yield return ("sdb saves26: P1's arc by radius, parabola, axial hinge and damper made by table are read as exported, and the two curves made on P01 are P1's (CPM_SAP_SAVES26)", () =>
