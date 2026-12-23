@@ -745,7 +745,10 @@ public static partial class EdbSave
         if (t.Count < 2) return false;
         return t[0] switch
         {
-            "POINT" or "POINTASSIGN" or "POINTLOAD" => ends.Contains(t[1].Trim('"')),
+            "POINT" => ends.Contains(t[1].Trim('"')),
+            // A support or a load of a joint the file still has is a loss, not a joint that went (the lowest story deleted took 9 supports
+            // of 00-base's and 413 of the run copy's without a word, 2026-12-23).
+            "POINTASSIGN" or "POINTLOAD" => ends.Contains(t[1].Trim('"')) && !(t.Count > 2 && (t[0] == "POINTLOAD" || t.Contains("RESTRAINT")) && stands(t[1].Trim('"'), t[2].Trim('"'))),
             // A deleted floor's or column's own corner takes its punching overwrite with it, when no object left stands on the
             // point at that story (Ahmed's SAFE 22.7 file 2, whose floor corners have overwrites: replace_floors, 2026-12-23).
             // The overwrite is the joint's, so what stands on the same plan point at another story does not keep it (ETABS's FS26).
@@ -754,6 +757,33 @@ public static partial class EdbSave
             _ => false,
         };
     }
+
+    /// <summary>The joints under a deleted story keep their supports and mesh flags. A column of that story takes its foot with it, and
+    /// the joint that comes down in its place has neither (the lowest story of 00-base and the run copy, 2026-12-23).</summary>
+    static void UnderDeletedStories(StructuralModel was, StructuralModel now, List<(string What, Action<EdbEdits> Step)> plan, List<string> edits)
+    {
+        var kept = now.Stories.Select(s => s.Name).ToHashSet(StringComparer.Ordinal);
+        var under = Enumerable.Range(0, was.Stories.Count - 1).Where(i => kept.Contains(was.Stories[i].Name) && !kept.Contains(was.Stories[i + 1].Name)).Select(i => was.Stories[i].Name).ToHashSet(StringComparer.Ordinal);
+        var joints = now.PointAssigns.Where(a => under.Contains(a.Story) && now.Point(a.Point) is not null && StandsAt(now, a.Point, a.Story)).ToList();
+        if (joints.Count == 0) return;
+        plan.Insert(0, ("keep a support's record", e => e.KeepRestraintRecord()));
+        var what = $"supports and mesh flags of {joints.Count} joints under the deleted story";
+        plan.Add((what, e =>
+        {
+            foreach (var a in joints)
+            {
+                var p = now.Point(a.Point)!;
+                if (e.JointAt(p.X, p.Y, now.Elevation(now.StoryIndex(a.Story)), p.Below) is not { } joint) continue; // the read-back names it
+                var set = (a.Restraint ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                if (set.Count > 0) e.SetRestraint(joint, set);
+                e.SetJointInFloorMesh(joint, InMesh(a));
+            }
+        }));
+        edits.Add(what);
+    }
+
+    static bool InMesh(PointAssign? a) => a?.Extra.Any(l => l.FindIndex(w => w.Equals("INCLUDEINANALYSISMESH", StringComparison.OrdinalIgnoreCase)) is >= 0 and var i
+        && i + 1 < l.Count && E2kText.Unquote(l[i + 1]).Equals("Yes", StringComparison.OrdinalIgnoreCase)) == true;
 
     /// <summary>Whether a frame's end or an area's corner is at this plan point on this story.</summary>
     public static bool StandsAt(StructuralModel m, string point, string story)
@@ -909,7 +939,7 @@ public static partial class EdbSave
                     var key = string.Join(" ", t.Take(3));
                     if (!assigns.TryGetValue(key, out var pairs)) assigns[key] = pairs = [];
                     for (var i = 3; i + 1 < t.Count; i += 2)
-                        pairs.Add(t[i] == "RELEASE" && ReleaseMasks(E2kText.Unquote(t[i + 1])) is { } rm ? "RELEASE \"" + ReleaseText(rm.M2, rm.M3) + "\"" : t[i] + " " + t[i + 1]);
+                        pairs.Add(t[i] == "RELEASE" && ReleaseMasks(E2kText.Unquote(t[i + 1])) is { } rm ? "RELEASE \"" + ReleaseText(rm) + "\"" : t[i] + " " + t[i + 1]);
                     if ((t.Count - 3) % 2 == 1) pairs.Add(t[^1]);
                     continue;
                 }
@@ -938,37 +968,30 @@ public static partial class EdbSave
         return Regex.Matches(file, words).Zip(Regex.Matches(engine, words)).All(x => x.First.Value == x.Second.Value || !storyNow.Contains(E2kText.Unquote(x.First.Groups[2].Value)));
     }
 
-    /// <summary>The moment releases a RELEASE word names as M2 and M3 end masks (1 I, 2 J, 3 both), or null for any other
-    /// direction. ETABS 23.2 writes M2 and M3 at both ends as "PINNED" (R30, 2026-12-05).</summary>
-    internal static (int M2, int M3)? ReleaseMasks(string? text)
+    static readonly string[] ReleaseDirections = ["P", "V2", "V3", "T", "M2", "M3"];
+
+    /// <summary>The releases a RELEASE word names as end masks (1 I, 2 J, 3 both) of P, V2, V3, T, M2 and M3, or null when it names
+    /// something else. ETABS 23.2 writes M2 and M3 at both ends as "PINNED" (R30, 2026-12-05).</summary>
+    public static int[]? ReleaseMasks(string? text)
     {
         if (text is not { Length: > 0 }) return null;
-        var (m2, m3) = (0, 0);
-        foreach (var w in text.Split(' ', StringSplitOptions.RemoveEmptyEntries))
-            switch (w.ToUpperInvariant())
-            {
-                case "PINNED": m2 |= 3; m3 |= 3; break;
-                case "M2I": m2 |= 1; break;
-                case "M2J": m2 |= 2; break;
-                case "M3I": m3 |= 1; break;
-                case "M3J": m3 |= 2; break;
-                default: return null;
-            }
-        return m2 + m3 == 0 ? null : (m2, m3);
+        var masks = new int[6];
+        foreach (var w in text.ToUpperInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries))
+            if (w == "PINNED") { masks[4] = 3; masks[5] = 3; }
+            else if (w[^1] is 'I' or 'J' && Array.IndexOf(ReleaseDirections, w[..^1]) is >= 0 and var k) masks[k] |= w[^1] == 'I' ? 1 : 2;
+            else return null;
+        return masks.All(m => m == 0) ? null : masks;
     }
 
-    /// <summary>A RELEASE word as ETABS 23.2 writes it: "PINNED" for M2 and M3 at both ends (R30), else the I end's then
-    /// the J end's, M2 before M3 ("M2I" in R31, "M3I M3J" in series 2).</summary>
-    internal static string ReleaseText(int m2, int m3)
-    {
-        if (m2 == 3 && m3 == 3) return "PINNED";
-        var words = new List<string>();
-        if ((m2 & 1) != 0) words.Add("M2I");
-        if ((m3 & 1) != 0) words.Add("M3I");
-        if ((m2 & 2) != 0) words.Add("M2J");
-        if ((m3 & 2) != 0) words.Add("M3J");
-        return string.Join(" ", words);
-    }
+    /// <summary>A RELEASE word as ETABS 23.2 writes it: "PINNED" for M2 and M3 at both ends alone (R30), else each direction's I end
+    /// and J end in turn ("M2I" in R31, "M3I M3J" in series 2, "TI M2I M2J M3I M3J" in its save of ETABS 20.2's Default).</summary>
+    public static string ReleaseText(int[] masks) =>
+        masks is [0, 0, 0, 0, 3, 3] ? "PINNED"
+            : string.Join(" ", masks.SelectMany((m, k) => new[] { (m & 1) != 0 ? ReleaseDirections[k] + "I" : "", (m & 2) != 0 ? ReleaseDirections[k] + "J" : "" }).Where(w => w.Length > 0));
+
+    /// <summary>Only the moments and the torsion at I were seen in a file (R30, R31, ETABS 20.2's Default): P, V2, V3 and the torsion at J
+    /// go by the same order, which the named release sets have too (N01), so the save says so.</summary>
+    static string ReleaseSaid(int[] masks) => masks[0] + masks[1] + masks[2] > 0 || (masks[3] & 2) != 0 ? NotProvenMark : "";
 
     static double Polygon2(IReadOnlyList<(double X, double Y)> c) => Enumerable.Range(0, c.Count).Sum(i => c[i].X * c[(i + 1) % c.Count].Y - c[(i + 1) % c.Count].X * c[i].Y);
 
@@ -1993,7 +2016,7 @@ public static partial class EdbSave
             var key = (a.Label, a.Story);
             if (Text(a.Extra, "RELEASE") is { } rel)
             {
-                if (ReleaseMasks(rel) is { } m) Do($"new frame {a.Label} at {a.Story}: release {rel}", e => { if (newFrames.GetValueOrDefault(key) is { } f) e.SetFrameReleases(f, m.M2, m.M3); });
+                if (ReleaseMasks(rel) is { } m) Do($"new frame {a.Label} at {a.Story}: release {rel}{ReleaseSaid(m)}", e => { if (newFrames.GetValueOrDefault(key) is { } f) e.SetFrameReleases(f, m); });
                 else No($"new frame {a.Label} at {a.Story}: release {rel}");
             }
             // A new frame's stiffness modifiers (a beam rebuilt after its joint moved keeps its own: SAFE 20.1's
@@ -2201,9 +2224,10 @@ public static partial class EdbSave
             if (!modsWas.SequenceEqual(modsNow)) Do($"{label}: modifiers {string.Join(" ", modsNow.Select(N))}", e => e.SetFrameModifiers(unique, modsNow));
             var (relWas, relNow) = (Text(old.Extra, "RELEASE"), Text(a.Extra, "RELEASE"));
             var (masksWas, masksNow) = (ReleaseMasks(relWas), ReleaseMasks(relNow));
-            if (relWas != relNow && !(masksWas is not null && masksWas == masksNow))
+            if (relWas != relNow && !(masksWas is not null && masksNow is not null && masksWas.SequenceEqual(masksNow)))
             {
-                if (relWas is null && masksNow is { } m) Do($"{label}: release {relNow}", e => e.SetFrameReleases(unique, m.M2, m.M3));
+                if ((relWas is null || masksWas is not null) && (relNow is null || masksNow is not null))
+                    Do($"{label}: release {relNow ?? "none"}{(relWas is null ? ReleaseSaid(masksNow!) : NotProvenMark)}", e => e.SetFrameReleases(unique, masksNow ?? new int[6], over: true));
                 else No($"{label}: release {relNow ?? "none"} (was {relWas ?? "none"})");
             }
             var (pierWas, pierNow) = (Text(old.Extra, "PIER"), Text(a.Extra, "PIER"));
@@ -2943,6 +2967,9 @@ public static partial class EdbSave
             takenLines.Add(g.Text);
             foreach (var m in all) takenLines.Add(m.Text);
         }
+        var leftStories = was.Stories.Select(st => st.Name).Where(n => now.Stories.All(st => st.Name != n)).ToList();
+        var wasGroupPoints = leftStories.Count == 0 ? [] : Lines(was).Keys.Where(l => l.StartsWith("GROUP ", StringComparison.Ordinal)).Select(E2kText.Tokenize)
+            .Where(t => t.Count == 5 && t[2] == "POINT").Select(t => (Uq(t[1]), Uq(t[3]), Uq(t[4]))).ToHashSet();
         // Members the Engine put into a group the file has (define_group / assign_group_data on objects the file has,
         // every-button test 2026-12-06: GROUP "Drop" AREA "F57").
         foreach (var byGroup in engineOnly.Where(x => x.Words.Count == 5 && x.Words[0] == "GROUP" && x.Words[2] is "POINT" or "LINE" or "AREA" && FileHas("GROUP", x.Words[1])).GroupBy(x => x.Words[1]).ToList())
@@ -2952,6 +2979,7 @@ public static partial class EdbSave
             // Members this same save makes (a floor redrawn by replace floors, then relabelled; a frame or wall drawn
             // new): put in by the name the writer gives them, once they are in (every-button test 2026-12-06, Ahmed:
             // GROUP "Drop" AREA "F57" after replace floors).
+            var fallen = new List<(string, string)>();
             // A joint too: a column deleted, saved and brought back by Undo has its joints made again, and they were in the
             // group with it (delete_objects then undone on SAFE 20.1's RC-PN, 2026-12-23: GROUP "PunchingCheck" POINT "1").
             var lateF = new List<(string, string)>(); var lateA = new List<(string, string)>(); var lateJ = new List<(string, string)>();
@@ -2961,6 +2989,9 @@ public static partial class EdbSave
                 if (m[2] == "LINE" && planned.Contains(("frame", key.Item1, key.Item2))) lateF.Add(key);
                 else if (m[2] == "AREA" && planned.Contains(("area", key.Item1, key.Item2))) lateA.Add(key);
                 else if (m[2] == "LINE" && names.Frames.TryGetValue(key, out var fn)) gf.Add(fn);
+                // The joint here can go for the one that comes down from a deleted story (the run copy's Tunnel ROOF) or stay itself (S05's
+                // 908), so the group takes whichever is here once the story is deleted (2026-12-23).
+                else if (m[2] == "POINT" && leftStories.Any(st => wasGroupPoints.Contains((gname, key.Item1, st)))) { fallen.Add(key); taken.Add(text); continue; }
                 else if (m[2] == "POINT" && names.Joints.TryGetValue(key, out var jn)) gj.Add(jn);
                 else if (m[2] == "AREA" && names.Areas.TryGetValue(key, out var an)) ga.Add(an);
                 else if (m[2] == "POINT" && was.Point(key.Item1) is null && now.Point(key.Item1) is not null && now.StoryIndex(key.Item2) >= 0) lateJ.Add(key);
@@ -2968,6 +2999,9 @@ public static partial class EdbSave
                 taken.Add(text);
             }
             if (taken.Count == 0) continue;
+            if (fallen.Count > 0)
+                storyDeletes.Add(($"group {gname}: {fallen.Count} joint(s) under the deleted story", e => e.AddToGroup(gname, [.. fallen.Select(k => now.Point(k.Item1) is { } p
+                    ? e.JointAt(p.X, p.Y, now.Elevation(now.StoryIndex(k.Item2)), p.Below) : null).OfType<string>()], [], [])));
             if (gj.Count + gf.Count + ga.Count > 0) Do($"group {gname}: {gj.Count + gf.Count + ga.Count} member(s) added", e => e.AddToGroup(gname, gj, gf, ga));
             if (lateF.Count + lateA.Count + lateJ.Count > 0)
                 Late($"group {gname}: {lateF.Count + lateA.Count + lateJ.Count} new member(s) added", e => e.AddToGroup(gname,
@@ -3205,6 +3239,7 @@ public static partial class EdbSave
         plan.InsertRange(0, deletes.OrderBy(d => d.Order).Select(d => (d.What, d.Step)));
         foreach (var d in afterLabels) { plan.Add(d); edits.Add(d.What); }
         foreach (var d in storyDeletes) { plan.Add(d); edits.Add(d.What); }
+        if (storyDeletes.Count > 0) UnderDeletedStories(was, now, plan, edits);
         return plan;
     }
 
