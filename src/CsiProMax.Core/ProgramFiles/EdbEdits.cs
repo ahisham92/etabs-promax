@@ -2062,7 +2062,8 @@ public sealed partial class EdbEdits
         if (!Is(p, "ShellProperty", 10) && !(IsSafe20 && Is(p, "ShellProperty", 8))) throw Refused($"property {name}, which is not of the proven format");
         var fields = new[] { "MembraneThickness", "BendingThickness", "SlabThickness" };
         // SAFE 22.7's own stiff slabs hold their thickness in all three; one the Engine wrote before 2026-12-23 may hold 0 in the first two.
-        if (IsSafe227) fields = [.. fields.Where(f => p.Field(f)!.Double != 0)];
+        // ETABS's own Slab1, made through its tables, holds 0 there and keeps it (00-base, as a wall in L13a).
+        if (!IsSafe20) fields = [.. fields.Where(f => p.Field(f)!.Double != 0)];
         if (fields.Select(f => p.Field(f)!.Double).Distinct().Count() != 1) throw Refused($"a new thickness for {name}, whose membrane, bending and slab thicknesses differ");
         foreach (var field in fields) SetDouble(p.Field(field)!, thickness);
         Changed();

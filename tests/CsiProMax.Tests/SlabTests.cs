@@ -169,7 +169,7 @@ static class SlabTests
             // A waffle slab (ETABS 23.2's Slab Property Data, Type Waffle): both spacings; a layered slab has no material of its own.
             Run(link, "define_shell_type", new { kind = "slab", name = "WAF", slab_type = "Waffle", thickness = 4, material = "4000Psi", overall_depth = 8, rib_width_top = 6, rib_width_bottom = 6, rib_spacing = 36, rib_spacing_2 = 30 });
             var waf = m.ShellSections.Single(x => x.Name == "WAF");
-            Check(waf.Get("SLABTYPE") == "Waffle" && waf.Number("SLABRIBSPACINGDIR1") == 36 && waf.Number("SLABRIBSPACINGDIR2") == 30 && waf.Number("SLABRIBPARALLELTOAXIS") is null, "the waffle's two spacings: " + string.Join(" ", waf.Lines[0]));
+            Check(waf.Get("SLABTYPE") == "Waffle" && waf.Number("SLABRIBSPACING1") == 36 && waf.Number("SLABRIBSPACING2") == 30 && waf.Number("SLABRIBPARALLELTOAXIS") is null, "the waffle's two spacings: " + string.Join(" ", waf.Lines[0]));
             var wafOut = Run(link, "property_definitions", new { });
             Check(wafOut.ToJsonString().Contains("\"rib_spacing_2\":30"), "property_definitions gives the second spacing");
             Refused(link, "define_shell_type", new { kind = "slab", name = "WAF2", slab_type = "Waffle", thickness = 4, material = "4000Psi" }, "waffle");
