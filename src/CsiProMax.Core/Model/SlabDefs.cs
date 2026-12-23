@@ -100,6 +100,8 @@ public static class SlabDefs
     public static List<TendonSection> TendonSectionList(StructuralModel m)
     {
         var own = OwnTendonSections(m);
+        // Tendon1 of no material is the blank ETABS model's, not SAP2000's (S4a's own list is TEN1 alone; form check 2026-12-23).
+        if (m.Target == ProgramOptions.Sap2000) own.RemoveAll(t => t.Material.Trim().Length == 0);
         foreach (var r in m.DefinitionTables?.GetValueOrDefault(SapTendonTable) ?? [])
             if (r.GetValueOrDefault("TendonSect") is { Length: > 0 } name && !own.Exists(t => t.Name == name))
                 own.Add(new TendonSection(name, r.GetValueOrDefault("Material") ?? "", double.TryParse(r.GetValueOrDefault("Area"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var a) ? a : 0));

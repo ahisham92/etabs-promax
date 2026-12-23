@@ -1193,6 +1193,7 @@ Test("results: a large Engine run reads its result tables for at most 6 minutes,
     Check(!CsiProMax.Assistant.Tools.Pack.PastBudget(), "the budget is left set after a pack");
 });
 foreach (var (name, body) in CdtSdkTests.All()) Test(name, body);
+foreach (var (name, body) in EngineLookTests.All()) Test(name, body);
 foreach (var (name, body) in NoLockTests.All()) Test(name, body);
 foreach (var (name, body) in HandModelTests.All()) Test(name, body);
 foreach (var (name, body) in AiModeTests.All()) Test(name, body);
@@ -1430,6 +1431,8 @@ foreach (var (name, body) in EdbModelTests.All()) Test(name, body);
 foreach (var (name, body) in SafeFileMenuTests.All()) Test(name, body);
 foreach (var (name, body) in SdbModelTests.All()) Test(name, body);
 foreach (var (name, body) in SdbTemperatureMaterialTests.All()) Test(name, body);
+foreach (var (name, body) in SapFormsRoundB.All()) Test(name, body);
+foreach (var (name, body) in SapFormsRoundC.All()) Test(name, body);
 foreach (var (name, body) in SdbEditsTests.All()) Test(name, body);
 foreach (var (name, body) in SdbCommandCaptureTests.All()) Test(name, body);
 foreach (var (name, body) in SdbBodyTests.All()) Test(name, body);
