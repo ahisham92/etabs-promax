@@ -238,6 +238,7 @@ public static class SdbModel
             Combinations();
             ComboOptions();
             LinkLoads();
+            FrameStrainLoads();
             MassSource();
             JointLoads();
             GroundDisplacementsAndGravity();
@@ -2709,19 +2710,49 @@ public static class SdbModel
                 Add(row, "CoordSys", LoadSystem(l.Field("CoordSys")!.Number, "A link gravity load's coordinate system"), from + ".CoordSys -> CoordSystems");
                 foreach (var way in "XYZ") Add(row, "Multiplier" + way, N(l.Field(way.ToString())!.Double), $"{from}.{way}");
             }
-            foreach (var (list, table, names) in new[] { ("LinkDeformationLoads", "LINK LOADS - DEFORMATION", new[] { "U1", "U2", "U3", "R1", "R2", "R3" }), ("LinkTargetForceLoads", "LINK LOADS - TARGET FORCE", ["P", "V2", "V3", "T", "M2", "M3"]) })
+            SixPartLoads("LinkDeformationLoads", "LINK LOADS - DEFORMATION", SdbEdits.DeformationNames, Start);
+            SixPartLoads("LinkTargetForceLoads", "LINK LOADS - TARGET FORCE", SdbEdits.TargetForceNames, Start);
+        }
+
+        /// <summary>The deformations or target forces of links or frames: which of the six a load has, each one's value and, for a force, where it is.</summary>
+        void SixPartLoads(string list, string table, string[] names, Func<string, Value, string, string, List<(string Key, string Value, string From)>> start)
+        {
+            var loads = model.Field(list)?.Items ?? [];
+            for (var i = 0; i < loads.Count; i++)
             {
-                var loads = model.Field(list)?.Items ?? [];
-                for (var i = 0; i < loads.Count; i++)
-                {
-                    var (l, from) = (loads[i], $"{list}[{i}]");
-                    var row = Start(table, l, "Link", from);
-                    var (on, values, places) = (List(l, "Include"), List(l, "Values"), l.Field("RelLoc")?.Items ?? []);
-                    for (var k = 0; k < 6; k++) Add(row, "Include" + names[k], on[k].Number != 0 ? "Yes" : "No", $"{from}.Include[{k}]");
-                    for (var k = 0; k < 6; k++) if (on[k].Number != 0) Add(row, names[k], N(values[k].Double), $"{from}.Values[{k}]");
-                    for (var k = 0; k < places.Count; k++) if (on[k].Number != 0) Add(row, "RelLoc" + names[k], N(places[k].Double), $"{from}.RelLoc[{k}]");
-                }
+                var (l, from) = (loads[i], $"{list}[{i}]");
+                var row = start(table, l, "Link", from);
+                var (on, values, places) = (List(l, "Include"), List(l, "Values"), l.Field("RelLoc")?.Items ?? []);
+                for (var k = 0; k < 6; k++) Add(row, "Include" + names[k], on[k].Number != 0 ? "Yes" : "No", $"{from}.Include[{k}]");
+                for (var k = 0; k < 6; k++) if (on[k].Number != 0) Add(row, names[k], N(values[k].Double), $"{from}.Values[{k}]");
+                for (var k = 0; k < places.Count; k++) if (on[k].Number != 0) Add(row, "RelLoc" + names[k], N(places[k].Double), $"{from}.RelLoc[{k}]");
             }
+        }
+
+        /// <summary>The strain, deformation and target force loads of frames (Q1b to Q1d, 2026-12-23).</summary>
+        void FrameStrainLoads()
+        {
+            List<(string Key, string Value, string From)> Start(string table, Value l, string field, string from)
+            {
+                var row = Row(table);
+                Add(row, "Frame", Object(frames, l.Field(field)!.Number, "A frame load's frame"), $"{from}.{field} -> Frames");
+                Add(row, "LoadPat", Name(patterns, l.Field("Pattern")!.Number, "A frame load's pattern"), from + ".Pattern -> LoadPatterns");
+                return row;
+            }
+            var strains = model.Field("FrameStrainLoads")?.Items ?? [];
+            for (var i = 0; i < strains.Count; i++)
+            {
+                var (l, from) = (strains[i], $"FrameStrainLoads[{i}]");
+                var row = Start("FRAME LOADS - STRAIN", l, "Frame", from);
+                var kind = (int)l.Field("Component")!.Number;
+                var known = kind >= 1 && kind <= SdbEdits.StrainComponents.Length;
+                Add(row, "Component", known ? SdbEdits.StrainComponents[kind - 1] : Word("Frame strain load component", kind), from + ".Component");
+                Add(row, kind > 3 ? "Curvature" : "Strain", N(l.Field("Value")!.Double), from + ".Value");
+                var by = l.Field("JtPattern")!.Number;
+                Add(row, "JtPattern", by > 0 ? Name(List(model, "JointPatterns"), by, "A frame strain load's joint pattern") : "None", from + ".JtPattern -> JointPatterns");
+            }
+            SixPartLoads("FrameDeformationLoads", "FRAME LOADS - DEFORMATION", SdbEdits.DeformationNames, Start);
+            SixPartLoads("FrameTargetForceLoads", "FRAME LOADS - TARGET FORCE", SdbEdits.TargetForceNames, Start);
         }
 
         void MassSource()
@@ -2929,7 +2960,7 @@ public static class SdbModel
                     for (var k = 0; k < 6; k++) Add(body, keys[k], dofs[k] ? "Yes" : "No", from + ".3-4 (P1)");
                     continue;
                 }
-                // A plate, rod, beam, equal, local or line constraint, in the same places (SdbEdits.Constraints.cs, 2026-12-23).
+                // A plate, rod, beam, equal, local, weld or line constraint, in the same places (SdbEdits.Constraints.cs, 2026-12-23).
                 if (SdbEdits.OtherConstraint(c) is { } other)
                 {
                     known.Add(i + 1);
@@ -2939,6 +2970,7 @@ public static class SdbModel
                     if (other.Axis.Length > 0) Add(of, "Axis", other.Axis, from + ".Axis");
                     var keys = Array.Find(SdbEdits.ConstraintKinds, k => k.Name == other.Kind).Dofs;
                     for (var k = 0; k < keys.Length; k++) Add(of, keys[k], Yes(other.Dofs[k] ? 1 : 0), from + ".3-4");
+                    if (other.Kind == "Weld") Add(of, "Tolerance", N(other.Tolerance), from + ".4 bytes 22-29");
                     continue;
                 }
                 // A diaphragm: its axis 1 to 4 (X, Y, Z, Auto), its system's place and one for each level or not (DD1, 2026-12-23);
@@ -2949,7 +2981,7 @@ public static class SdbModel
                 Array.Clear(plain, SdbEdits.ConstraintSystem, 4);
                 if (c.Field("Type")?.Number != 2 || c.Field("Axis")?.Number is not (>= 1 and <= 4) || !rest.AsSpan().SequenceEqual(plain))
                 {
-                    notes.Add($"Constraint {name} is of a kind not learnt yet (a weld, or a record of another shape); left out.");
+                    notes.Add($"Constraint {name} is of a kind not learnt yet (a record of another shape); left out.");
                     continue;
                 }
                 known.Add(i + 1);
