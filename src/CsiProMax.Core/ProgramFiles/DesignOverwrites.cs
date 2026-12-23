@@ -130,8 +130,9 @@ public static partial class EdbModel
     static bool IsProgramsOwn(string prefix, string key, double n) => prefix != ProgramForms.SlabOverwrites ? n == 0
         : key switch { "LLRF" => n is 1 or 0, "DoDesign" => n == 1, "IgnorePT" or "CoverType" => n == 0, _ => false };
 
-    internal static bool SameOverwrites(Dictionary<string, double> a, Dictionary<string, double> b) =>
-        a.Count == b.Count && a.All(x => b.TryGetValue(x.Key, out var y) && Math.Abs(x.Value - y) <= 1e-9 * Math.Max(1, Math.Abs(y)));
+    /// <summary>Whether the file's overwrites are the Engine's. A slab cover the Engine gives no value for stays as the file has it.</summary>
+    internal static bool SameOverwrites(Dictionary<string, double> file, Dictionary<string, double> ours) =>
+        file.Keys.All(k => ours.ContainsKey(k) || k.EndsWith("Cov", StringComparison.Ordinal) && ours.ContainsKey("CoverType")) && ours.All(x => file.TryGetValue(x.Key, out var y) && Math.Abs(x.Value - y) <= 1e-9 * Math.Max(1, Math.Abs(y)));
 
     /// <summary>The kinds of overwrite tables: the start of the table's name, the same for every code.</summary>
     internal static readonly string[] FrameOverwriteKinds = [ConcreteBeamOverwrites, ConcreteColumnOverwrites];
@@ -272,7 +273,7 @@ public static partial class EdbSave
         void Check(string what, Assign mine, Assign? theirs, string kind)
         {
             var (ours, file) = (EdbModel.OverwriteValues(mine, kind, materials), EdbModel.OverwriteValues(theirs, kind, materials));
-            if (!EdbModel.SameOverwrites(ours, file)) said.Add($"read back: {what} {kind.TrimEnd(' ', '-')} is {string.Join(" ", file)}, the Engine's {string.Join(" ", ours)}");
+            if (!EdbModel.SameOverwrites(file, ours)) said.Add($"read back: {what} {kind.TrimEnd(' ', '-')} is {string.Join(" ", file)}, the Engine's {string.Join(" ", ours)}");
         }
         var lines = back.LineAssigns.GroupBy(a => (a.Label, a.Story)).ToDictionary(g => g.Key, g => g.First());
         foreach (var a in target.LineAssigns) foreach (var kind in EdbModel.FrameOverwriteKinds) Check($"frame {a.Label} at {a.Story}", a, lines.GetValueOrDefault((a.Label, a.Story)), kind);
