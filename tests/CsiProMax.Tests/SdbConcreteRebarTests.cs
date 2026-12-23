@@ -132,6 +132,24 @@ static class SdbConcreteRebarTests
             Check(After("DC.sdb", "DC-R1", e => Circle(e, "DC-R1", true)) == Concrete(dc2, "DC-R1"), "DC2's DC-R1");
             Check(After("P01.sdb", "LONGITUDAL BEAMS", e => e.SetBeamRebar("LONGITUDAL BEAMS", "A615Gr60", "A615Gr60", 0.071, 0.083, (0.0011, 0.0013, 0.0012, 0.0014))) == Concrete(c1b, "LONGITUDAL BEAMS"), "C1b's beam");
         });
+        yield return ("sdb joists: seven joists made one after another are DJ's joist records byte for byte, each section naming its own place (CPM_SAP_SAVES26)", () =>
+        {
+            var (m, dj) = (ProgramModel.Open(At("P01.sdb")), ProgramModel.Open(At("DJ.sdb")));
+            static List<Value> List(ProgramModel x) => x.Section(1).Field("Joists")!.Items!;
+            static string Bytes(Value v) { using var ms = new MemoryStream(); RecordReader.Write(v, ms); return Convert.ToHexString(ms.ToArray()); }
+            var e = new SdbEdits(m);
+            foreach (var j in List(dj)) e.AddJoistSection(j.Field("Name")!.Text, "A992Fy50", 0.254, 0.0074, 1.2e-5, [], j.Field("Color")!.Number, (2, 1, 2.4, 4.8));
+            // SAP2000's import by table also keeps the area it worked out (field 5), which its form leaves 0 (P4).
+            foreach (var (mine, sap) in List(m).Zip(List(dj)))
+            {
+                Array.Clear(sap.Items![5].Bytes);
+                Check(Bytes(mine) == Bytes(sap), sap.Field("Name")!.Text);
+                var (a, b) = (Section(m, sap.Field("Name")!.Text), Section(dj, sap.Field("Name")!.Text));
+                Check(a.Field("Material")!.Number == b.Field("Material")!.Number && a.Items![6].Number == b.Items![6].Number, $"{sap.Field("Name")!.Text}: material {a.Field("Material")!.Number}, place {a.Items![6].Number}");
+            }
+            e.DeleteFrameSection("DC-JTruss");
+            Check(Section(m, "DC-JK").Items![6].Number == 3 && Section(m, "DC-JUser").Items![6].Number == 1, "a deleted joist leaves the later ones' places");
+        });
         yield return ("sdb rebar: the column, beam and joist tables read as SAP2000 exported them (DC, DC2, C1b, DJ, CPM_SAP_SAVES26)", () =>
         {
             foreach (var save in new[] { "DC", "DC2", "C1b", "DJ" })
