@@ -1175,7 +1175,7 @@ Test("results: a table read a load case at a time stops at its budget and keeps 
     var at = link.IndexOf("private TableData ReadParts(", StringComparison.Ordinal);
     var body = link.Substring(at, link.IndexOf("LastRead = ", at, StringComparison.Ordinal) - at);
     Check(body.Contains("watch.Elapsed > PagedTableBudget") && body.Contains("break;"), "the read a case at a time has no time budget");
-    Check(body.Contains("catch (EtabsException ex) when (rows.Count > 0)"), "one case that fails still empties the whole table");
+    Check(body.Contains("catch (EtabsException ex) when (all.Rows > 0)"), "one case that fails still empties the whole table");
     var pack = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Assistant", "Tools", "Pack.cs"));
     Check(pack.Contains("notes.AddRange(Etabs.ComEtabs.TakeCuts());"), "the pack does not say which tables were cut short");
     Check(CsiProMax.Assistant.Etabs.ComEtabs.TakeCuts() is { Count: 0 }, "cuts are left from before");
