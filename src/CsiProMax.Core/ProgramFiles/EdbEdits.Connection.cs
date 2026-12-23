@@ -12,10 +12,10 @@ namespace CsiProMax.ProgramFiles;
 ///   holds the form's own numbers (1.5, 1.25, 3, 2.5, 7/8 ...), and one in mm or m 25 mm for each inch. Not proven.
 /// The whole numbers just before a name (1, 3, 4) are the record's own version numbers, not a preference: with the first
 /// one changed ETABS 23.2 says "Error opening connection design data" and puts every block back to its defaults (NP02,
-/// 2026-12-23). So a place is never counted back from a name, and Number of Bolt Column, N is named, not written, until a
-/// save shows where it is.
-/// Bolt Types, Hole Types, the anchor rods' material and heads, the schedule's Default Mode and the Combinations are the
-/// same in every file and have no name, so nothing shows where they are.
+/// 2026-12-23). So a place is never counted back from a name.
+/// - W30 (ETABS 23.2, 2026-12-23, one change on each list, with pictures of the lists): Bolt Types, Hole Types, Number of Bolt
+///   Column, N, the anchor rods' material and heads are the place in the form's list, from 0; the schedule's Default Mode is a word;
+///   a combination picked for the connection design has it in its own record. Proven.
 /// </summary>
 public sealed partial class EdbEdits
 {
@@ -30,7 +30,24 @@ public sealed partial class EdbEdits
 
     // How a row's value is kept: a length; the 1/16 weld number, which the file scales as a length of 25 mm to the inch
     // (4 is 100 mm, 6 is 150 mm); a plain number; a word; Yes/No.
-    enum ConnectionAs { Length, Weld, Number, Word, YesNo }
+    enum ConnectionAs { Length, Weld, Number, Word, YesNo, Pick }
+
+    // The form's lists in its order (W30's pictures); the box cuts the slip-critical names and the grades short. Seen in a save: A325-N 1,
+    // A325-X 2, the last A490-SC 8, OVS 1, 2 columns 1, the last grade 2, Heavy Square 1.
+    static readonly Dictionary<string, string[]> ConnectionLists = new(StringComparer.Ordinal)
+    {
+        ["Bolt Types"] = ["A307", "A325-N", "A325-X", "A490-N", "A490-X", "A325-SC Class A", "A325-SC Class B", "A490-SC Class A", "A490-SC Class B"],
+        ["Hole Types"] = ["STD", "OVS"], ["Number of Bolt Column, N"] = ["1 column", "2 columns"],
+        ["Anchor Rod Material [ASTM]"] = ["F1554 Gr36", "F1554 Gr55", "F1554 Gr105"], ["Anchor Rod Heads and Nuts"] = ["Square", "Heavy Square", "Hex", "Heavy Hex"],
+    };
+    static readonly Dictionary<string, string> ConnectionModes = new(StringComparer.Ordinal)
+    {
+        ["Auto"] = "AutoDepth", ["Horizontal"] = "Horizontal", ["Partial Depth with Top"] = "PartialDepthWithTop", ["Full Depth"] = "FullDepth", ["Partial Depth"] = "PartialDepth",
+    };
+
+    /// <summary>True for the rows whose place ETABS's own saves show (U2, W30) or that it read and kept (NP02).</summary>
+    public static bool ConnectionProven(string group, string item) => group.Length == 0 || group == "Combinations" || group == "Schedule" && item is "Horizontal" or "Default Mode"
+        || group == "Beam-Beam|Partial Depth" && item == "Bolt Spacing, S" || ConnectionLists.ContainsKey(item);
 
     static (int At, ConnectionAs As)? ConnectionPlace(string group, string item)
     {
@@ -48,6 +65,7 @@ public sealed partial class EdbEdits
         if (footing)
             return item switch
             {
+                "Anchor Rod Heads and Nuts" => (29, ConnectionAs.Pick), "Anchor Rod Material [ASTM]" => (31, ConnectionAs.Pick),
                 "Anchor Rod Size" => (28, ConnectionAs.Word), "Pedestal Material" => (30, ConnectionAs.Word), "Embedment Length, hef" => (32, ConnectionAs.Length),
                 "Width Increment, dN" => (34, ConnectionAs.Length), "Height Increment, dB" => (35, ConnectionAs.Length), "Min Width, Nmin" => (36, ConnectionAs.Length),
                 "Min Height, Bmin" => (37, ConnectionAs.Length), "Max Width, Nmax" => (38, ConnectionAs.Length), "Max Height, Bmax" => (39, ConnectionAs.Length),
@@ -57,6 +75,8 @@ public sealed partial class EdbEdits
         if (!beam && !column) return null;
         return item switch
         {
+            "Bolt Types" => (1, ConnectionAs.Pick), "Hole Types" => (3, ConnectionAs.Pick),
+            "Number of Bolt Column, N" when column && !group.EndsWith("Moment Major Axis", StringComparison.Ordinal) => (35, ConnectionAs.Pick),
             "Offset, G" => (26, ConnectionAs.Length), "Length, Leh" => (27, ConnectionAs.Length), "Length, Lev" => (28, ConnectionAs.Length), "Bolt Spacing, S" => (29, ConnectionAs.Length),
             "Length, a" => (31, ConnectionAs.Length), "Pref. Number of Bolts, n" => (33, ConnectionAs.Number),
             "Plate Offset, b" when beam => (32, ConnectionAs.Length), "Offset, Gt" when beam => (34, ConnectionAs.Length), "Coping Depth, dct" when beam => (35, ConnectionAs.Length),
@@ -71,18 +91,20 @@ public sealed partial class EdbEdits
     public static bool ConnectionKnown(string group, string item, string value)
     {
         if (group.Length == 0) return item == "Design Code" && value.StartsWith("AISC 360-", StringComparison.Ordinal);
+        if (group == "Combinations") return value == "Yes";
+        if (group == "Schedule" && item == "Default Mode") return ConnectionModes.ContainsKey(value);
         if (group == "Schedule") return item is "Horizontal" or "Partial" && E2kText.TryNumber(value, out var d) && d >= 0;
         if (!ConnectionBlocks.ContainsKey(group) || ConnectionPlace(group, item) is not { } place) return false;
         return place.As switch
         {
             ConnectionAs.Word => value.Length > 0,
-            ConnectionAs.YesNo => value is "Yes" or "No",
+            ConnectionAs.YesNo => value is "Yes" or "No", ConnectionAs.Pick => ConnectionLists[item].Contains(value),
             _ => E2kText.TryNumber(value, out var n) && n >= 0 && (n > 0 || item is "Plate Offset, b"),
         };
     }
 
     /// <summary>Whether the file holds this row's value already.</summary>
-    public static bool ConnectionHolds(ProgramModel model, string group, string item, string value, double lengthM) =>
+    public static bool ConnectionHolds(ProgramModel model, string group, string item, string value, double lengthM) => group == "Combinations" ? value == "Yes" && ConnectionCombo(model, item)?.Number == 1 :
         ConnectionKnown(group, item, value) && ConnectionField(model, group, item) is { } field && ConnectionValue(group, item, value, lengthM) is var (text, number)
         && (field.Kind == Kind.Text ? field.Text == text : field.Kind == Kind.Double ? Math.Abs(field.Double - number) <= 1e-9 * Math.Abs(number) : field.Number == number);
 
@@ -92,11 +114,11 @@ public sealed partial class EdbEdits
         var record = model.Section(10).Field("AutoDB")?.Field("Model");
         if (record is null || !Is(record, "AutoDeskModel", 13) || record.Items is not { Count: > 878 } f) return null;
         if (group.Length == 0) return record.Field("SteelCode");
-        if (group == "Schedule") return f.FindIndex(v => v.Name == "DepthOption") is var option and >= 0 ? f[option + (item == "Horizontal" ? 1 : 2)] : null;
+        if (group == "Schedule") return f.FindIndex(v => v.Name == "DepthOption") is var option and >= 0 ? f[option + (item == "Default Mode" ? 0 : item == "Horizontal" ? 1 : 2)] : null;
         if (ConnectionPlace(group, item) is not { } place) return null;
         var name = f.FindIndex(v => v.Name == "ConnectionName" && v.Text == ConnectionBlocks[group]);
         if (name < 0 || name + place.At >= f.Count) return null;
-        var kind = place.As switch { ConnectionAs.Word => Kind.Text, ConnectionAs.YesNo => Kind.Byte, _ => Kind.Double };
+        var kind = place.As switch { ConnectionAs.Word => Kind.Text, ConnectionAs.YesNo => Kind.Byte, ConnectionAs.Pick => Kind.Int32, _ => Kind.Double };
         return f[name + place.At] is { } field && field.Kind == kind ? field : null;
     }
 
@@ -106,11 +128,11 @@ public sealed partial class EdbEdits
         E2kText.TryNumber(value, out var number);
         double Length() => Math.Round(number * 0.0254 / lengthM, 9); // 80 mm typed as 3.1496... in comes back as 80
         if (group.Length == 0) return (value.Replace(' ', '_').Replace('-', '_'), 0);
-        if (group == "Schedule") return ("", Length());
+        if (group == "Schedule") return item == "Default Mode" ? (ConnectionModes[value], 0) : ("", Length());
         return ConnectionPlace(group, item)!.Value.As switch
         {
             ConnectionAs.Word => (value, 0),
-            ConnectionAs.YesNo => ("", value == "Yes" ? 1 : 0),
+            ConnectionAs.YesNo => ("", value == "Yes" ? 1 : 0), ConnectionAs.Pick => ("", Array.IndexOf(ConnectionLists[item], value)),
             ConnectionAs.Length => ("", Length()),
             ConnectionAs.Weld => ("", Math.Abs(lengthM - 0.0254) < 1e-9 ? number : Math.Round(number * 0.025 / lengthM, 9)),
             _ => ("", number),
@@ -122,6 +144,7 @@ public sealed partial class EdbEdits
     public void SetConnectionPreference(string group, string item, string value, double lengthM)
     {
         if (!ConnectionKnown(group, item, value)) throw Refused($"the steel connection preference {group} {item} {value}");
+        if (group == "Combinations") { SetCombinationConnection(item, true); return; }
         var field = ConnectionField(Model, group, item) ?? throw NoTemplate($"the steel connection preferences ({group} {item})");
         var (text, number) = ConnectionValue(group, item, value, lengthM);
         var f = Model.Section(10).Field("AutoDB")!.Field("Model")!.Items!;
@@ -135,6 +158,17 @@ public sealed partial class EdbEdits
         if (Math.Abs(lengthM - 0.001) < 1e-12)
             foreach (var k in RoundedOnOk)
                 if (f[k].Kind == Kind.Double && f[k] != field) SetDouble(f[k], Math.Round(f[k].Double, 1, MidpointRounding.AwayFromZero));
+        Changed();
+    }
+
+    // A combination's use by the connection design: 1 strength, 0 none, the sixth of its design kinds (W30e's CONN1).
+    static Value? ConnectionCombo(ProgramModel model, string name) =>
+        model.Section(LoadsSection).Items![ComboList].Items?.FirstOrDefault(c => c.Items![0].Text == name) is { Format: 10, Items.Count: > 21 } combo ? combo.Items[21] : null;
+
+    /// <summary>Select Design Combinations of the steel connection design: takes a combination in or out (W30e, 2026-12-23).</summary>
+    public void SetCombinationConnection(string name, bool design)
+    {
+        (ConnectionCombo(Model, name) ?? throw NoTemplate($"the combination {name}")).Number = design ? 1 : 0;
         Changed();
     }
 
