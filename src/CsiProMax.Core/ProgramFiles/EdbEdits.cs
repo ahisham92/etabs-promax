@@ -4258,6 +4258,7 @@ public sealed partial class EdbEdits
         var frame = template.Clone();
         NewGuids(frame);
         NoReleaseOrPier(frame); // the column copied can be a template's released one
+        Safe20NewFrame(frame);
         var g = frame.Items!;
         SetText(g[FName], name);
         g[FBay].Number = line == 0 ? columnBays.Count : line;
@@ -4285,6 +4286,7 @@ public sealed partial class EdbEdits
             && f.Items[FJoints].Items?.Count == 2 && f.Items[Safe20FramePointLoads].Items is null && f.Items[Safe20FrameLoads].Items is null && f.Items[FModifier - 8].Class is null);
         if (column is null) return null;
         var beam = column.Clone();
+        Safe20NewFrame(beam);
         var f = beam.Items!;
         f[FKind].Number = BeamKind;
         f[FKind + 1].Number = 2;
