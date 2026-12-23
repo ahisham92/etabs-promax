@@ -1687,6 +1687,10 @@ public static partial class SdbSave
         foreach (var (kind, table, key, list) in NamedInPlace)
         {
             var names = RenamedInPlace(was, now, table, key);
+            // A section whose other settings the Engine left behind with the old name is made anew, with the program's own.
+            if (kind.EndsWith("section", StringComparison.Ordinal))
+                foreach (var (old, name) in names.ToList())
+                    if (was.Any(t => t.Key.Contains(" SECTION PROPERT", StringComparison.OrdinalIgnoreCase) && t.Value.Exists(r => S(r, key) == old) && now.GetValueOrDefault(t.Key)?.Exists(r => S(r, key) == name) != true)) names.Remove(old);
             if (names.Count == 0) continue;
             was = WithNames(was, kind, names);
             foreach (var (old, name) in names) Do($"rename {kind} {old} to {name}", e => e.RenameInPlace(kind, list, old, name));
