@@ -75,6 +75,8 @@ static class Sap24OwnImportTests
         {
             var (_, ts) = RealModelField.ProgramOwnImport(CsiProgram.Sap2000, Ts500);
             Check(ts.Count == 1 && ts[0].StartsWith("Auto Wave 3"), "TS 500: " + string.Join(" | ", ts));
+            var (made, none) = RealModelField.ProgramOwnImport(CsiProgram.Sap2000, Ts500, waves: false);
+            Check(none.Count == 0 && made.Any(x => x.Contains("no load pattern of the model is a wave load")), "TS 500 has no wave load: " + string.Join(" | ", none));
             var (_, ex) = RealModelField.ProgramOwnImport(CsiProgram.Sap2000, Ex1029a);
             Check(ex.Count == 2 && ex.All(x => x.EndsWith("the table is gone (1 rows)")), "Example 1-029a: " + string.Join(" | ", ex));
             var (_, other) = RealModelField.ProgramOwnImport(CsiProgram.Sap2000, ["Preferences - X: row Envelopes|Yes|C is gone", "Preferences - X: row Envelopes|Yes|D was added"]);
@@ -90,6 +92,15 @@ static class Sap24OwnImportTests
             Check(Empty("Steel Design 1 - Summary Data - AISC 360-10") && !Empty("Preferences - Steel Design - AISC 360-10"), "a design table keeps the program's word");
             var right = CsiProMax.Assistant.Etabs.ComEtabs.ListTables(new AllEmptyLists(false), "SAP2000");
             Check(right.Single(t => t.Name == "Base Reactions").Empty, "a model not analysed yet: the program's word stands");
+        });
+        yield return ("a section's library path alone is not put back into SAP2000: that table loses every result in SAP2000 24 (issue #802, 2026-12-23)", () =>
+        {
+            const string sections = "Frame Section Properties 01 - General";
+            static Dictionary<string, CsiProMax.Model.TableCarry.Table> Of(string file, string depth) => new() { [sections] = new(["SectionName", "FileName", "t3"], [["W14", file, depth]]) };
+            var before = Of(@"C:\Temp\sections8.pro", "14");
+            Check(CsiProMax.Model.TableCarry.Measure("sap2000", before, Of(@"C:\Program Files\SAP2000 24\sections8.pro", "14")).Count == 0, "the path alone");
+            var changed = CsiProMax.Model.TableCarry.Measure("sap2000", before, Of(@"C:\Program Files\SAP2000 24\sections8.pro", "12"));
+            Check(changed.Rows[sections].Single() is { } row && row["t3"] == "14" && !row.ContainsKey("FileName"), "a changed depth still goes back, without the path");
         });
         yield return ("SAP2000 24's shorter words are the form's own choices (issue #802, 2026-12-21)", () =>
         {

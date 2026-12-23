@@ -1,3 +1,4 @@
+using System.Globalization;
 using static CsiProMax.ProgramFiles.RecordLayouts;
 
 namespace CsiProMax.ProgramFiles;
@@ -56,19 +57,56 @@ public sealed partial class SdbEdits
     public void AddVehicleClass(string name, string vehicle, double scale)
     {
         Unlocked();
-        if (Math.Abs(scale - 1) > 1e-12) throw Refused($"vehicle class {name}: {vehicle} at scale {scale}; only scale 1 is in the saves (P17a)");
+        SetVehicleClass(name, [(vehicle, scale)]);
+    }
+
+    /// <summary>Adds a vehicle class, or gives one the model has other vehicles: one record of <see cref="VehicleClassSeed"/> for each vehicle, with
+    /// its place and scale. The saves show one vehicle at scale 1 (P17a); more, other scales and a changed class are not proven.</summary>
+    public void SetVehicleClass(string name, IReadOnlyList<(string Vehicle, double Scale)> held)
+    {
+        Unlocked();
+        if (held.Count == 0) throw new ArgumentException("A vehicle class holds a vehicle.");
         var misc = root.Field("BridgeMisc");
         var vehicles = misc?.Field("Vehicles")?.Items ?? [];
         var classes = misc?.Field("VehicleClasses") ?? throw NoTemplate("the vehicle classes' place");
-        var place = vehicles.FindIndex(v => v.Field("Name")?.Text == vehicle);
-        if (place < 0) throw new InvalidDataException($"The model has no vehicle {vehicle}.");
         classes.Items ??= [];
-        if (classes.Items.Any(c => c.Field("Name")?.Text == name)) throw new InvalidDataException($"The model already has a vehicle class {name}.");
-        var c = Model.Layouts.ReadRecord(VehicleClassSeed, Model.Version);
-        SetText(c.Field("Name")!, name);
-        c.Field("Vehicles")!.Items![0].Field("Vehicle")!.Number = place + 1;
-        classes.Items.Add(c);
-        Count(classes);
+        var c = classes.Items.Find(x => x.Field("Name")?.Text == name);
+        if (c is null)
+        {
+            c = Model.Layouts.ReadRecord(VehicleClassSeed, Model.Version);
+            SetText(c.Field("Name")!, name);
+            classes.Items.Add(c);
+            Count(classes);
+        }
+        var list = c.Field("Vehicles")!;
+        var seed = Model.Layouts.ReadRecord(VehicleClassSeed, Model.Version).Field("Vehicles")!.Items![0];
+        list.Items = held.Select(h =>
+        {
+            var place = vehicles.FindIndex(v => v.Field("Name")?.Text == h.Vehicle);
+            if (place < 0) throw new InvalidDataException($"The model has no vehicle {h.Vehicle}.");
+            var x = Clone(seed);
+            x.Field("Vehicle")!.Number = place + 1;
+            SetDouble(x.Items!.First(i => i.Kind == Kind.Double), h.Scale);
+            return x;
+        }).ToList();
+        Count(list);
+        if (c.Items!.FirstOrDefault(x => x.Name?.StartsWith("Num", StringComparison.Ordinal) == true) is { } count) count.Number = held.Count;
+    }
+
+    /// <summary>Deletes a vehicle class no moving load case uses; the cases' places after it move down one, as <see cref="DeleteVehicle"/>
+    /// moves them. No save shows a class deleted on its own.</summary>
+    public void DeleteVehicleClass(string name)
+    {
+        Unlocked();
+        var holder = root.Field("BridgeMisc")?.Field("VehicleClasses");
+        var at = holder?.Items?.FindIndex(x => x.Field("Name")?.Text == name) ?? -1;
+        if (at < 0) throw new InvalidDataException($"The model has no vehicle class {name}.");
+        var assigned = (root.Field("LoadCases")?.Items ?? []).SelectMany(x => x.Field("MovingAssignments")?.Items ?? []).Select(a => a.Field("Class")).OfType<Value>().ToList();
+        if (assigned.Exists(a => a.Number == at + 1)) throw Refused($"deleting vehicle class {name}, which a moving load case uses");
+        foreach (var a in assigned) if (a.Number > at + 1) a.Number--;
+        holder!.Items!.RemoveAt(at);
+        if (holder.Items.Count == 0) { holder.Items = null; holder.Rows = holder.Columns = 0; } else Count(holder);
+        NotProven($"vehicle class {name} deleted");
     }
 
     /// <summary>Deletes a vehicle with the class of its name that holds only it (as AddStandardVehicle made them). Classes name
