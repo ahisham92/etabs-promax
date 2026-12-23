@@ -159,7 +159,7 @@ public static class StoryKeep
         foreach (var u in m.UserMeshes ?? []) if (Area(u.Label, u.Story) is var (l, s)) (u.Label, u.Story) = (l, s);
 
         // Lines kept as text: groups, hinges, design overwrites, strips, auto loads. An object is named by its label and story, one
-        // after the other; a story alone comes after STORY, TOPSTORY, BOTTOMSTORY or a pier's label.
+        // after the other; a story alone comes after STORY, TOPSTORY, BOTTOMSTORY or the label of a pier, a strip or a tendon.
         bool Words(List<string> t)
         {
             var changed = false;
@@ -170,11 +170,11 @@ public static class StoryKeep
                 if (k + 1 < t.Count && E2k.E2kText.IsQuoted(t[k + 1]) && E2k.E2kText.Unquote(t[k + 1]) is var story)
                 {
                     var word = k > 1 ? t[k - 1] : t[0];
-                    var to = word.StartsWith("POINT", StringComparison.Ordinal) || word == "JOINT" ? Point(name, story)
+                    var to = word.StartsWith("POINT", StringComparison.Ordinal) || word.StartsWith("PUNCHING", StringComparison.Ordinal) || word == "JOINT" ? Point(name, story)
                         : word.StartsWith("AREA", StringComparison.Ordinal) ? Area(name, story) : Line(name, story) ?? Area(name, story);
                     if (to is var (l, s)) { (t[k], t[k + 1], changed) = (E2k.E2kText.Quote(l), E2k.E2kText.Quote(s), true); k++; continue; }
                 }
-                if (name == kept.Gone && (t[k - 1] is "STORY" or "TOPSTORY" or "BOTTOMSTORY" || k == 2 && t[0].EndsWith("DATA", StringComparison.Ordinal))) (t[k], changed) = (E2k.E2kText.Quote(kept.Above), true);
+                if (name == kept.Gone && (t[k - 1] is "STORY" or "TOPSTORY" or "BOTTOMSTORY" || k == 2 && (t[0].EndsWith("DATA", StringComparison.Ordinal) || t[0].EndsWith("OVERWRITES", StringComparison.Ordinal) || t[0].StartsWith("TENDON", StringComparison.Ordinal)))) (t[k], changed) = (E2k.E2kText.Quote(kept.Above), true);
             }
             return changed;
         }
