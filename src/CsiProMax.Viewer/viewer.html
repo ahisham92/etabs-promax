@@ -22468,7 +22468,7 @@ async function hmSapTendonLimits() {
     d => {
       const t = q(d, "#sxTl").checked, c = q(d, "#sxCl").checked, tv = sapXNum(q(d, "#sxTv").value), cv = sapXNum(q(d, "#sxCv").value);
       if (t && (tv === null || tv < 0)) return "The tension limit needs a number of 0 or more.";
-      if (c && (cv === null || cv < 0)) return "The compression limit needs a number of 0 or more.";
+      if (c && (cv === null || cv > 0)) return "The compression limit needs a number of 0 or less."; // -11 in SAP2000's own save (TQ2, 2026-12-23)
       return sapXRun("assign_sap_object_data", {kind: "tendon", objects: names, tables: {[T]: !t && !c ? [] : [{TensLimit: t ? "Yes" : "No", CompLimit: c ? "Yes" : "No", Tension: t ? String(tv) : "0", Compression: c ? String(cv) : "0"}]}});
     }, {width: 420, sync: d => { q(d, "#sxTv").disabled = !q(d, "#sxTl").checked; q(d, "#sxCv").disabled = !q(d, "#sxCl").checked; }});
 }

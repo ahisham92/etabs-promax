@@ -1828,7 +1828,7 @@ public static class SdbModel
             var g = Row("TENDON LAYOUT DATA 01 - GENERAL");
             Add(g, "Tendon", name, from + ".Name");
             Add(g, "MaxDiscLen", N(pt.Field("MaxDiscLength")!.Double), from + ".PTTendon.MaxDiscLength");
-            Add(g, "LoadGroup", Name(List(model, "Groups"), pt.Field("LoadGroup")!.Number, $"Tendon {name}'s load group"), from + ".PTTendon.LoadGroup -> Groups");
+            if (pt.Field("LoadGroup") is { } loads) Add(g, "LoadGroup", Name(List(model, "Groups"), loads.Number, $"Tendon {name}'s load group"), from + ".PTTendon.LoadGroup -> Groups");
             var segments = List(pt, "Segments");
             for (var k = 0; k < segments.Count; k++)
             {
