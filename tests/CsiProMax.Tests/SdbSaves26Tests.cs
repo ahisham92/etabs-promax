@@ -27,6 +27,29 @@ static partial class SdbSaves26Tests
                 e.AddAreaSpring("62", new Dictionary<string, string> { ["Type"] = "Simple", ["Stiffness"] = "15.5", ["SimpleType"] = "Compression Only", ["Face"] = "Bottom", ["Dir1Type"] = "Normal To Face", ["NormalDir"] = "Inward" });
                 e.AddAreaSpring("63", new Dictionary<string, string> { ["Type"] = "Simple", ["Stiffness"] = "16.5", ["SimpleType"] = "Tension and Compression", ["Face"] = "Top", ["Dir1Type"] = "Normal To Face", ["NormalDir"] = "Outward" });
             }),
+            // Q6 (2026-12-23): springs by a link property, along an axis and a vector, and the loads in other systems and by joint patterns.
+            ("Q6a", "Q6d", "AreaSprings", e =>
+            {
+                foreach (var row in new[]
+                {
+                    "Area=63 Type=Link_Property LinkProp=Q-L2 Face=Bottom Dir1Type=Normal_To_Face NormalDir=Inward Axis2Angle=0", "Area=64 Type=Link_Property LinkProp=Q-L1 Face=Top Dir1Type=Normal_To_Face NormalDir=Outward Axis2Angle=25",
+                    "Area=66 Type=Simple Stiffness=11 SimpleType=Tension_and_Compression Face=Bottom Dir1Type=Object_Axes Dir=3", "Area=67 Type=Simple Stiffness=12 SimpleType=Compression_Only Face=Top Dir1Type=Object_Axes Dir=-1",
+                    "Area=68 Type=Simple Stiffness=13 SimpleType=Tension_Only Face=2 Dir1Type=Object_Axes Dir=2", "Area=70 Type=Link_Property LinkProp=Q-L2 Face=Bottom Dir1Type=Object_Axes Dir=-3 Axis2Angle=35",
+                    "Area=71 Type=Simple Stiffness=14 SimpleType=Tension_and_Compression Face=Bottom Dir1Type=User_Vector CoordSys=GLOBAL VecX=1 VecY=2 VecZ=3", "Area=72 Type=Simple Stiffness=15 SimpleType=Tension_and_Compression Face=Bottom Dir1Type=User_Vector CoordSys=Q-CS VecX=0.1 VecY=0.2 VecZ=0.3",
+                    "Area=73 Type=Link_Property LinkProp=Q-L1 Face=Top Dir1Type=User_Vector CoordSys=Object_Local VecX=0 VecY=0.5 VecZ=0.7 Axis2Angle=45",
+                })
+                {
+                    var r = row.Split(' ').Select(x => x.Split('=')).ToDictionary(x => x[0], x => x[1].Replace('_', ' '));
+                    e.AddAreaSpring(r["Area"], r);
+                }
+            }),
+            ("Q6d", "Q6e", "AreaTemperatureLoads", e => { e.AddAreaTemperature("63", "Q-P", 3, "Gradient", "None"); e.AddAreaTemperature("64", "DEAD", 16, "Temperature", "Q-J2"); e.AddAreaTemperature("66", "Q-P", 4, "Gradient", "Q-J1"); }),
+            ("Q6f", "Q6g", "AreaGravityLoads", e => e.AddAreaGravity("63", "Q-P", 0.1, 0.2, -1.3, "Q-CS")),
+            ("Q6f", "Q6g", "AreaUniformToFrameLoads", e =>
+            {
+                e.AddAreaToFrame("63", "Q-P", 2, 5, "Two way", "Q-CS"); e.AddAreaToFrame("64", "Q-P", 3, 7, "One way");
+                e.AddAreaToFrame("66", "Q-P", 4, 11, "One way"); e.AddAreaToFrame("67", "Q-P", 5, 3, "Two way", "Local");
+            }),
         })
             if (File.Exists(Path.Combine(folder, before + ".sdb")) && File.Exists(Path.Combine(folder, after + ".sdb")))
                 yield return ($"sdb saves26: {list} added to {before} are {after}'s records (CPM_SAP_SAVES26)", () =>
@@ -43,6 +66,17 @@ static partial class SdbSaves26Tests
                     var export = Path.Combine(folder, after + ".$2k");
                     if (File.Exists(export) && Rows(SdbModel.S2k(ProgramFile.Read(Path.Combine(folder, after + ".sdb"))).Text) is var read && Rows(File.ReadAllText(export)) is var said && read != said) throw new Exception($"{table} read: {read}\nSAP2000: {said}");
                 });
+        // Q6f: the in-plane shear let go on edge 2 of area 63 and the direct force on edge 3 of 64, which were the wrong way round until then.
+        if (File.Exists(Path.Combine(folder, "Q6e.sdb")) && File.Exists(Path.Combine(folder, "Q6f.sdb")))
+            yield return ("sdb saves26: edges released in-plane and direct are Q6f's records (CPM_SAP_SAVES26)", () =>
+            {
+                var (ours, sap) = (ProgramModel.Open(Path.Combine(folder, "Q6e.sdb")), ProgramModel.Open(Path.Combine(folder, "Q6f.sdb")));
+                var e = new SdbEdits(ours);
+                e.SetEdgeReleases("63", [(2, "In-plane", 1100)]);
+                e.SetEdgeReleases("64", [(3, "Direct", 1200)]);
+                static string Of(ProgramModel m) => string.Join("\n", m.Section(1).Field("Areas")!.Items!.Where(a => a.Field("Name")!.Text is "63" or "64").Select(a => Bytes(a.Field("EdgeReleases")!)));
+                if (Of(ours) != Of(sap)) throw new Exception($"{Of(ours)}\nSAP2000: {Of(sap)}");
+            });
         // DA (2026-12-23): two channels of one size, the second with Include Shear Center Offset in Analysis off, and two angles with
         // legs of two thicknesses, made by SAP2000's table on P01.
         if (File.Exists(Path.Combine(folder, "DA.sdb")))
