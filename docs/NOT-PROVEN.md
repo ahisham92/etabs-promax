@@ -509,7 +509,7 @@ ETABS opened 395 functions the Engine wrote (EF1.EDB, 2026-12-23) with the value
 User Defined points now because ETABS's own curve is another: Peru E.030's irregular structure (ETABS takes a quarter off R again at each
 opening: 7 became 5.25, and its save held 3.94), NBCC 2015 (its save puts Sa(5.0) where F(5.0) is, so 5 s is wrong when the file is opened
 again), SNiP's vertical spectrum (it does not follow ag), a country's own Eurocode 8 values (it has its own), SP 14 at seismicity 9 with soil
-III or IV (it gives nought, and the form gives no spectrum), and TSC-2018, which has no curve without R, D and I. The first two happen to a function made in ETABS's own form too.
+III or IV (it gives nought, and the form gives no spectrum), and TSC-2018, which has no curve without R, D and I. The first two are ETABS's own saves of functions made by its own tables too.
 
 ETABS leaves 18 of these tables out of its own .e2k (NBCC, the Italian codes, KBC, KDS, Mexico, NEHRP 97, NZS 1170). One of those made in the
 Engine goes into an exported .e2k as User Defined points. One read from an .EDB has no points there, and an .e2k does not carry it, as with ETABS's own export.
