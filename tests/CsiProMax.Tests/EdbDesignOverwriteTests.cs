@@ -88,7 +88,7 @@ static class EdbDesignOverwriteTests
                     {
                         // A slab's cover is its own only with User Specified.
                         Dictionary<string, string> With(string v) => key.EndsWith("Cov", StringComparison.Ordinal) ? new() { ["CoverType"] = "User Specified", [key] = v } : new() { [key] = v };
-                        foreach (var v in (picks.GetValueOrDefault(key)?.Reverse() ?? (key.EndsWith("Cov", StringComparison.Ordinal) ? ["31", "42.5"] : ["0.83", "0.71"])).Append(""))
+                        foreach (var v in (picks.TryGetValue(key, out var listed) ? Enumerable.Reverse(listed) : key.EndsWith("Cov", StringComparison.Ordinal) ? ["31", "42.5"] : ["0.83", "0.71"]).Append(""))
                         {
                             var before = EdbSave.Open(work);
                             var mine = kind == "slab" ? (Assign)before.AreaAssigns.Single(a => a.Label == ((AreaAssign)at).Label && a.Story == at.Story) : before.LineAssigns.Single(a => a.Label == ((LineAssign)at).Label && a.Story == at.Story);
