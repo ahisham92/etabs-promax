@@ -111,12 +111,38 @@ public static class Combos
             (r.Texts.Select((t, k) => (t.Name, k)).Where(x => x.Name is not ("LoadCase" or "StepType")).Select(x => x.k).ToList(),
              r.Numbers.Select((n, k) => (n.Name, k)).Where(x => x.Name is "ObjSta" or "ElmSta").Select(x => x.k).ToList());
 
+        /// <summary>
+        /// A row's step, empty for a load case with none: ETABS 23.2's results calls name it "Single Value" (every capture
+        /// and Ahmed's run copy, 2026-12-23), which was taken for a step, so no combination of theirs was built.
+        /// </summary>
+        private static string Step(string s) => s.Trim() is var t && t.Equals("Single Value", StringComparison.OrdinalIgnoreCase) ? "" : t;
+
+        private (NumericResults.Read Read, List<int> Take, List<int> Texts, List<int> Stations) _first;
+        private readonly List<(string[][] Texts, double[][] Stations, int[] To)> _places = [];
+
+        /// <summary>
+        /// The combination's row of each row of a load case, -1 for none. Load cases laid out alike (most are) share it: matching
+        /// half a million shell rows by name takes longer than adding them up (Ahmed 2026-12-23).
+        /// </summary>
+        private int[] Places(NumericResults.Read r, List<int> texts, List<int> stations)
+        {
+            var t = texts.Select(k => r.Texts[k].Values).ToArray();
+            var s = stations.Select(k => r.Numbers[k].Values).ToArray();
+            static bool Same<T>(T[][] a, T[][] b) => a.Length == b.Length && a.Zip(b).All(p => ReferenceEquals(p.First, p.Second) || p.First.AsSpan().SequenceEqual(p.Second));
+            foreach (var had in _places) if (had.To.Length == r.Rows && Same(had.Texts, t) && Same(had.Stations, s)) return had.To;
+            if (Row.Count == 0) for (var j = 0; j < _first.Take.Count; j++) Row.TryAdd(Key(_first.Read, _first.Take[j], _first.Texts, _first.Stations), j);
+            var to = new int[r.Rows];
+            for (var i = 0; i < to.Length; i++) to[i] = Row.TryGetValue(Key(r, i, texts, stations), out var j) ? j : -1;
+            _places.Add((t, s, to));
+            return to;
+        }
+
         /// <summary>A load case's results on the combination's rows (the rows set by the first load case met).</summary>
         public Part Of(string name)
         {
             var r = Case(name);
             var st = r.Texts.FindIndex(t => t.Name == "StepType");
-            var steps = st < 0 ? [] : r.Texts[st].Values.Select(v => v.Trim()).Where(v => v.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            var steps = st < 0 ? [] : r.Texts[st].Values.Select(Step).Where(v => v.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             if (steps.Any(s => !s.Equals("Max", StringComparison.OrdinalIgnoreCase) && !s.Equals("Min", StringComparison.OrdinalIgnoreCase)))
                 throw new NotBuilt($"the load case {name} has {string.Join(", ", steps)} steps, which a combination of it is not built from");
             var (tk, sk) = KeyFields(r);
@@ -129,16 +155,18 @@ public static class Combos
                 Stations = sk.Select(k => (r.Numbers[k].Name, take.Select(i => r.Numbers[k].Values[i]).ToArray())).ToList();
                 Fields = values.Select(v => v.Name).ToArray();
                 Rows = take.Count;
-                for (var j = 0; j < take.Count; j++) Row.TryAdd(Key(r, take[j], tk, sk), j);
+                _first = (r, take, tk, sk);
             }
+            var to = Places(r, tk, sk);
             var part = new Part(Rows, Fields.Length) { Multi = steps.Count > 0 };
             var at = Fields.Select(f => values.FindIndex(v => v.Name == f)).ToArray();
             var seenMax = new bool[Rows];
             var seenMin = new bool[Rows];
             for (var i = 0; i < r.Rows; i++)
             {
-                if (!Row.TryGetValue(Key(r, i, tk, sk), out var j)) continue;
-                var step = st < 0 ? "" : r.Texts[st].Values[i].Trim();
+                var j = to[i];
+                if (j < 0) continue;
+                var step = st < 0 ? "" : Step(r.Texts[st].Values[i]);
                 var isMin = step.Equals("Min", StringComparison.OrdinalIgnoreCase);
                 for (var f = 0; f < Fields.Length; f++)
                 {
