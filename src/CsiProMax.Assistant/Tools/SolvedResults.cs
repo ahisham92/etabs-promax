@@ -291,15 +291,30 @@ internal sealed class SolvedResults
         return null;
     }
 
-    /// <summary>The load case each class of a call is checked on: the first of its class.</summary>
+    private readonly Dictionary<string, bool> _moves = new(StringComparer.Ordinal);
+
+    /// <summary>Whether a load case moves any joint.</summary>
+    private bool Moves(string loadCase)
+    {
+        lock (_lock)
+        {
+            if (_moves.TryGetValue(loadCase, out var had)) return had;
+            var c = _y.Case(loadCase)!;
+            try { return _moves[loadCase] = Enumerable.Range(0, c.Steps).Any(s => _y.GetDisplacements(c, s)?.Any(j => j.Any(x => x != 0)) == true); }
+            finally { _y.Dispose(); }
+        }
+    }
+
+    /// <summary>The load case each class of a call is checked on: the first of its class that moves the model.</summary>
     internal IEnumerable<(string Class, int Case)> Checks(string call)
     {
         List<string> todo;
         lock (_lock) todo = _calls.TryGetValue(call, out var c) ? c.Where(x => x.Value == Waiting).Select(x => x.Key).ToList() : [];
         foreach (var k in todo)
         {
-            var at = _cases.FindIndex(c => ClassOf(call, c) == k);
-            if (at >= 0) yield return (k, at);
+            var of = Enumerable.Range(0, _cases.Count).Where(i => ClassOf(call, _cases[i]) == k).ToList();
+            // zeros are the same however they are worked out: a load case with nothing in it proves nothing of the others
+            if (of.Count > 0) yield return (k, of.FirstOrDefault(i => Moves(_cases[i]), of[0]));
         }
     }
 
@@ -392,8 +407,8 @@ internal sealed class SolvedResults
             }
             else
             {
-                var plain = _cases.FindIndex(c => ClassOf(call, c) == Plain);
-                if (plain < 0 || !NumericResults.InFolder(_folder, call, plain)) throw new IOException($"the program's own rows of {call} are not in the results folder");
+                var plain = Enumerable.Range(0, _cases.Count).FirstOrDefault(i => ClassOf(call, _cases[i]) == Plain && NumericResults.InFolder(_folder, call, i), -1);
+                if (plain < 0) throw new IOException($"the program's own rows of {call} are not in the results folder");
                 var api = NumericResults.Load(_folder, call, plain);
                 string[] T(string n) => api.Texts.FirstOrDefault(t => t.Name == n).Values ?? [];
                 double[] N(string n) => api.Numbers.FirstOrDefault(t => t.Name == n).Values ?? [];

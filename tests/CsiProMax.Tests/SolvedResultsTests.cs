@@ -114,6 +114,21 @@ static class SolvedResultsTests
         return worst;
     }
 
+    /// <summary>A load case's joint movements and reactions set to nothing in the program's own files.</summary>
+    static void Quiet(string folder, string loadCase)
+    {
+        List<(string File, long From, long Length)> blocks;
+        using (var y = EtabsY.EtabsResults.Open(Path.Combine(folder, "m5.EDB")))
+            blocks = y.Case(loadCase).Segments.SelectMany(s => s.Value.Select(x => (y.BasePath + "." + s.Key.TrimStart('.'), x.Start, x.Length))).Where(x => File.Exists(x.Item1)).ToList();
+        Check(blocks.Count > 0, "the load case has results in the files");
+        foreach (var (file, from, length) in blocks)
+        {
+            using var f = File.OpenWrite(file);
+            f.Position = from;
+            f.Write(new byte[Math.Min(length, f.Length - from)]);
+        }
+    }
+
     public static IEnumerable<(string, Action)> All()
     {
         yield return ("results worked out at once: every joint, frame and shell result of a small model is ETABS's own, and is said to be not proven until the run has checked it (Ahmed 2026-12-23)", () => With((folder, fake, link) =>
@@ -232,6 +247,18 @@ static class SolvedResultsTests
             }
         }));
 
+        yield return ("results worked out at once: a load case with nothing in it proves nothing, so another of its class is checked", () => With((folder, fake, link) =>
+        {
+            // Dead gives nothing (its pattern at a factor of 0, no movement), and the program's own values are not the ones worked out.
+            Quiet(folder, "Dead");
+            fake.Factor = (c, _) => c == "Dead" ? 0 : 1;
+            fake.Changed = (call, _) => call is "FrameForce" or "AreaForceShell" ? 0 : 1;
+            var w = Writer(folder);
+            w.Fast(link, Calls); w.Prove(link, true); w.Prove(link, false);
+            foreach (var call in new[] { "FrameForce", "AreaForceShell" })
+                Check(!w.Solved!.Has(call, "Live"), $"{call} differs in every load case that has a value, and is not taken as proven: " + string.Join("; ", w.SolvedNotes.Where(n => n.StartsWith(call))));
+        }));
+
         yield return ("results worked out at once: the run shows them first, and the Engine says when they are not proven yet", () =>
         {
             var root = SourceText.Root();
@@ -274,6 +301,16 @@ namespace ETABSv1
         /// <summary>What an element's values are multiplied by, for a program that works it out otherwise.</summary>
         public Func<string, string, double> Changed = (_, _) => 1;
 
+        /// <summary>The factor of a load case's pattern.</summary>
+        public Func<string, string, double> Factor = (_, _) => 1;
+        /// <summary>Gives a load case the rows another has.</summary>
+        public void Copy(string call, string from, string to)
+        {
+            var (fields, rows) = _tables[call];
+            var lc = Array.IndexOf(fields, "LoadCase");
+            rows.AddRange(rows.Where(r => r[lc] == from).Select(r => r.Select((x, i) => i == lc ? to : x).ToArray()).ToList());
+        }
+
         public SolvedFake(IEnumerable<string> lines)
         {
             List<string[]> rows = [];
@@ -295,7 +332,7 @@ namespace ETABSv1
         public int GetLoads(string Name, ref int NumberLoads, ref string[] LoadType, ref string[] LoadName, ref double[] SF)
         {
             if (Name is "Modal" or "MODAL" or "P-DELTA") return 1;
-            NumberLoads = 1; LoadType = ["Load"]; LoadName = [Name]; SF = [1];
+            NumberLoads = 1; LoadType = ["Load"]; LoadName = [Name]; SF = [Factor(Name, "")];
             return 0;
         }
 
