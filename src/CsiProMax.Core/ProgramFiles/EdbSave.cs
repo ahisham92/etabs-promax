@@ -1284,9 +1284,10 @@ public static partial class EdbSave
             var weightChanged = Math.Abs(old.SelfWeight - p.SelfWeight) > 1e-12;
             if (!typeChanged && !weightChanged) continue;
             var nt = Array.FindIndex(PatternTypes, t => t.Equals(p.Type, StringComparison.OrdinalIgnoreCase));
-            if (typeChanged && (nt <= 0 || p.Extra.Count > 0 || old.Extra.Count > 0)) { No($"changing load pattern {p.Name} from {old.Type} to {p.Type}"); continue; }
+            var newNotional = typeChanged && nt == 12 ? Notional(p) : null;
+            if (typeChanged && (nt <= 0 || p.Extra.Count > 0 && newNotional is null || old.Extra.Count > 0 && Notional(old) is null)) { No($"changing load pattern {p.Name} from {old.Type} to {p.Type}"); continue; }
             var (pn, sw) = (p.Name, p.SelfWeight);
-            if (typeChanged) Do($"load pattern {pn}: type {p.Type} (was {old.Type})", e => e.ChangeLoadPattern(pn, nt, weightChanged ? sw : null));
+            if (typeChanged) Do($"load pattern {pn}: type {p.Type} (was {old.Type})", e => { e.ChangeLoadPattern(pn, nt, weightChanged ? sw : null); if (newNotional is { } n) e.SetNotional(pn, n.Base, n.Ratio, n.Dir); });
             else Do($"load pattern {pn}: self weight {E2kText.Number(sw)}", e => e.ChangeLoadPattern(pn, null, sw));
         }
         // A notional pattern the file has, with another base pattern, ratio or direction: its fields 12-14 (J02).
@@ -2823,44 +2824,63 @@ public static partial class EdbSave
             var rowLinks = RowLinks(was, now);
             var acceptLinks = AcceptLinks(was, now);
             var linearLike = PropertyDefs.Links(was).FirstOrDefault(x => x.Type == "LINEAR")?.Name;
-            foreach (var (key, lines) in nowLinks)
+            // How a link of a model is added, by its lines or its form's rows: what is said of it, the step (under a name of the
+            // caller's), and whether the rows say every value. A null step says why not in its place.
+            (string What, Action<EdbEdits, string>? Add, bool FromRows) LinkStep(StructuralModel m, string link, List<string> lines, bool rows)
             {
-                var link = key.Trim('"');
-                if (wasLinks.TryGetValue(key, out var old))
-                {
-                    if (!old.SequenceEqual(lines)) No($"changing link property {link}");
-                    // Its force acceptance criteria, given after the link was saved (EdbSave.LinkAccept.cs).
-                    else if (acceptLinks.TryGetValue(link, out var accept)) Do($"force acceptance criteria of link {link}", e => e.SetLinearLinkAcceptance(link, accept));
-                    continue;
-                }
-                var def = PropertyDefs.Links(now).Find(x => x.Name == link);
+                var def = PropertyDefs.Links(m).Find(x => x.Name == link);
                 var dofs = def?.Dofs.Select(kv => (Dof: Array.IndexOf(LinkDofNames, kv.Key), kv.Value.Stiff, kv.Value.Damp)).ToList();
-                // A gap, hook or rubber isolator the Engine holds with linear values only (no nonlinear words) is
-                // ETABS's record of that type with its nonlinear flags off (H02, H03, H06).
-                var type = def?.Type switch { "LINEAR" => 1, "GAP" => 3, "HOOK" => 4, "RUBBER ISOLATOR" => 6, "FRICTION ISOLATOR" => 7, _ => 0 };
+                // A link of any type the Engine holds with its effective values only (no nonlinear words) is ETABS's record of
+                // that type with its nonlinear flags off (H02, H03, H06).
+                var type = Array.IndexOf(PropertyDefs.LinkTypes, def?.Type) + 1;
+                var kind = def?.Type.ToLowerInvariant();
                 // A linear link the Engine holds as its Linear row (coupled terms, fixed directions, shear distance,
                 // force acceptance criteria) is written from it, as ETABS saved CPM-LLIN (batch I, I01).
                 // A SAFE file with no linear link of its own takes the program's Link1 (P0155 062530, SAFE 22.7, 2026-12-23).
-                if (rowLinks.Contains(link) && def?.Type == "LINEAR" && (linearLike is not null || now.Target == "safe") && LinearLinkFromRows(now, link, out _) is { } linear)
-                { Do($"add linear link {link} from its rows", e => e.AddLinearLinkFromRows(link, linearLike, linear)); continue; }
+                if (rows && def?.Type == "LINEAR" && (linearLike is not null || now.Target == "safe") && LinearLinkFromRows(m, link, out _) is { } linear)
+                    return ($"linear link {link} from its rows", (e, n) => e.AddLinearLinkFromRows(n, linearLike, linear), true);
                 // A nonlinear link the Engine holds as its form's rows is written from them (batch I, I01).
-                if (rowLinks.Contains(link) && def is not null && linearLike is not null && lines.All(l => LinkWords.IsMatch(l)) && LinkFromRows(now, link, out _) is { } spec)
-                { Do($"add {def.Type.ToLowerInvariant()} link {link}", e => e.AddNonlinearLink(link, linearLike, spec.Type, spec.Common, spec.Dirs)); continue; }
+                if (rows && def is not null && linearLike is not null && lines.All(l => LinkWords.IsMatch(l)) && LinkFromRows(m, link, out _) is { } spec)
+                    return ($"{kind} link {link}", (e, n) => e.AddNonlinearLink(n, linearLike, spec.Type, spec.Common, spec.Dirs), true);
                 // A link SAP2000's forms made (kept while the model was made for SAP2000, set_model_program) is the same
                 // link in ETABS's own form, field for field (SapLinkRows): written from those rows, read back as them.
-                if (def is not null && linearLike is not null && lines.All(l => LinkWords.IsMatch(l)) && SapLinkRows(now, link, out var sapWhy) is { } sapRows)
+                if (def is not null && linearLike is not null && lines.All(l => LinkWords.IsMatch(l)) && SapLinkRows(m, link, out var sapWhy) is { } sapRows)
                 {
-                    if (sapWhy is null && SapLinkFromRows(now, link, out sapWhy) is { } sap)
-                    {
-                        if (sap.Linear is { } lin) Do($"add linear link {link} from SAP2000's form", e => e.AddLinearLinkFromRows(link, linearLike, lin));
-                        else Do($"add {sapRows.Table[EtabsLinkTables.Prefix.Length..].ToLowerInvariant()} link {link} from SAP2000's form", e => e.AddNonlinearLink(link, linearLike, sap.Nonlinear!.Value.Type, sap.Nonlinear.Value.Common, sap.Nonlinear.Value.Dirs));
-                    }
-                    else No($"link property {link} ({def.Type}: {sapWhy})");
+                    if (sapWhy is null && SapLinkFromRows(m, link, out sapWhy) is { } sap)
+                        return sap.Linear is { } lin ? ($"linear link {link} from SAP2000's form", (e, n) => e.AddLinearLinkFromRows(n, linearLike, lin), true)
+                            : ($"{sapRows.Table[EtabsLinkTables.Prefix.Length..].ToLowerInvariant()} link {link} from SAP2000's form", (e, n) => e.AddNonlinearLink(n, linearLike, sap.Nonlinear!.Value.Type, sap.Nonlinear.Value.Common, sap.Nonlinear.Value.Dirs), true);
+                    return ($"link property {link} ({def.Type}: {sapWhy})", null, false);
+                }
+                if (def is null || type == 0 || linearLike is null || dofs!.Any(d => d.Dof < 0) || lines.Any(l => !LinkWords.IsMatch(l) && !FixedWords(l)))
+                    return ($"link property {link} ({def?.Type ?? "?"})", null, false);
+                return ($"{kind} link {link}", (e, n) => e.AddLinearLink(n, linearLike!, dofs!, type), false);
+            }
+            bool Friction(string link) => PropertyDefs.Links(now).Find(x => x.Name == link)?.Type == "FRICTION ISOLATOR";
+            static bool FixedWords(string line) => E2kText.Tokenize(line) is { Count: 6 } t && t[2] == "DOF" && t[4] == "FIXED";
+            foreach (var (key, lines) in nowLinks)
+            {
+                var link = key.Trim('"');
+                var rows = rowLinks.Contains(link);
+                if (wasLinks.TryGetValue(key, out var old))
+                {
+                    // Its force acceptance criteria, given after the link was saved (EdbSave.LinkAccept.cs).
+                    if (old.SequenceEqual(lines) && acceptLinks.TryGetValue(link, out var accept)) { Do($"force acceptance criteria of link {link}", e => e.SetLinearLinkAcceptance(link, accept)); continue; }
+                    if (old.SequenceEqual(lines) && !rows) continue;
+                    var made = LinkStep(now, link, lines, rows);
+                    if (made.Add is null) { No("changing " + made.What); continue; }
+                    // One value of a link the file has: what its lines do not say stays as the file has it (EdbEdits.LinkChanges.cs).
+                    var sameType = PropertyDefs.Links(was).Find(x => x.Name == link)?.Type == PropertyDefs.Links(now).Find(x => x.Name == link)?.Type;
+                    var before = !made.FromRows && sameType ? LinkStep(was, link, old, false) : default;
+                    if (!made.FromRows && sameType && before.Add is null) { No("changing " + before.What); continue; }
+                    var held = lines.Where(FixedWords).Select(l => Array.IndexOf(LinkDofNames, E2kText.Unquote(E2kText.Tokenize(l)[3]))).ToHashSet();
+                    if (held.Count > 0 && lines.Where(FixedWords).Except(old).Any()) { No($"changing link property {link} (a direction made fixed by its line)"); continue; }
+                    if (!made.FromRows && !sameType && Friction(link)) { var add = made.Add; made.Add = (e, n) => { add(e, n); e.SetFrictionAxial(n); }; }
+                    Do($"link property {link}: {made.What[..made.What.IndexOf(" link", StringComparison.Ordinal)]}, changed", e => e.ChangeLinkProperty(link, before.Add, made.Add, made.FromRows, held));
                     continue;
                 }
-                if (def is null || type == 0 || linearLike is null || dofs!.Any(d => d.Dof < 0) || lines.Any(l => !LinkWords.IsMatch(l)))
-                { No($"link property {link} ({def?.Type ?? "?"})"); continue; }
-                Do($"add {def.Type.ToLowerInvariant()} link {link}", e => e.AddLinearLink(link, linearLike!, dofs!, type));
+                var step = LinkStep(now, link, lines, rows);
+                if (step.Add is null || lines.Any(FixedWords) && !step.FromRows) No(step.Add is null ? step.What : $"link property {link} (a fixed direction)");
+                else Do("add " + step.What, e => { step.Add(e, link); if (!step.FromRows && Friction(link)) e.SetFrictionAxial(link); });
             }
             foreach (var key in wasLinks.Keys.Where(k => !nowLinks.ContainsKey(k)))
             {
@@ -3030,12 +3050,29 @@ public static partial class EdbSave
                     var (lu1, lu2, lu3, lr1) = (Number(w, "U1") ?? 0, Number(w, "U2") ?? 0, Number(w, "U3") ?? 0, Number(w, "R1") ?? 0);
                     Do($"add line spring {name}", e => e.AddLineSpring(name, lu1, lu2, lu3, lr1)); takenLines.Add(text); break;
                 }
-                // One the file has with other stiffnesses: the same four fields (EdbEdits.LineSprings.cs), into SAFE's file only.
-                case "LINESPRING" when (names.Safe20 || names.Safe227) && FileHas("LINESPRING", w[1]) && LineSpringWords(w) is { Count: >= 4 and <= 10 } ls && ls.Count % 2 == 0 && Enumerable.Range(0, (ls.Count - 2) / 2).All(k => ls[2 + 2 * k] is "U1" or "U2" or "U3" or "R1"):
+                // One the file has with other stiffnesses: the same four fields (EdbEdits.LineSprings.cs).
+                case "LINESPRING" when FileHas("LINESPRING", w[1]) && LineSpringWords(w) is { Count: >= 4 and <= 10 } ls && ls.Count % 2 == 0 && Enumerable.Range(0, (ls.Count - 2) / 2).All(k => ls[2 + 2 * k] is "U1" or "U2" or "U3" or "R1"):
                 {
                     var stiffness = new[] { "U1", "U2", "U3", "R1" }.Select(k => Number(w, k) ?? 0).ToList();
                     Do($"line spring {name}: stiffness", e => e.SetLineSpringStiffness(name, stiffness)); takenLines.Add(text);
                     takenLines.UnionWith(lineDiffs.Where(d => d.StartsWith("only in the file: LINESPRING " + w[1] + " ", StringComparison.Ordinal)));
+                    break;
+                }
+                // An area or point spring the file has, given other stiffnesses (EdbEdits.SpringChanges.cs, 2026-12-23).
+                case "AREASPRING" when FileHas("AREASPRING", w[1]) && w.Skip(2).Where((_, k) => k % 2 == 0).All(k => k is "U1" or "U2" or "U3" or "STIFFNESSOPTION") && Uq(E2kText.Value(w, "STIFFNESSOPTION") ?? "USERDEFINED") == "USERDEFINED":
+                {
+                    var stiffness = new[] { "U1", "U2", "U3" }.Select(k => Number(w, k) ?? 0).ToList();
+                    Do($"area spring {name}: stiffness", e => e.SetAreaSpringStiffness(name, stiffness)); takenLines.Add(text);
+                    takenLines.UnionWith(lineDiffs.Where(d => d.StartsWith("only in the file: AREASPRING " + w[1] + " ", StringComparison.Ordinal)));
+                    break;
+                }
+                case "POINTSPRING" when Uq(E2kText.Value(w, "NONLINEARSPECOPTION") ?? "") == "QUICK" && FileHas("POINTSPRING", w[1])
+                    && w.Skip(2).Where((_, k) => k % 2 == 0).All(k => k is "NONLINEARSPECOPTION" or "UX" or "UY" or "UZ" or "RX" or "RY" or "RZ")
+                    && lineDiffs.Any(d => d.StartsWith("only in the file: POINTSPRING " + w[1] + " NONLINEARSPECOPTION \"QUICK\"", StringComparison.Ordinal)):
+                {
+                    var stiffness = new[] { "UX", "UY", "UZ", "RX", "RY", "RZ" }.Select(k => Number(w, k) ?? 0).ToList();
+                    Do($"point spring {name}: stiffness", e => e.SetPointSpringStiffness(name, stiffness)); takenLines.Add(text);
+                    takenLines.UnionWith(lineDiffs.Where(d => d.StartsWith("only in the file: POINTSPRING " + w[1] + " NONLINEARSPECOPTION", StringComparison.Ordinal)));
                     break;
                 }
                 case "POINTSPRING" when Uq(E2kText.Value(w, "NONLINEARSPECOPTION") ?? "") == "QUICK" && !FileHas("POINTSPRING", w[1]):
