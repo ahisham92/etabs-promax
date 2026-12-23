@@ -423,6 +423,17 @@ public static class SapOtherObjects
         }
     }
 
+    /// <summary>Gives a general reference line another name; its points, curves, colour and lengths stay.</summary>
+    public static void RenameReferenceLine(StructuralModel m, string old, string name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException("A general reference line has a name.");
+        var names = ReferenceLines(m).Select(l => l.Name).ToList();
+        if (!names.Contains(old)) throw new ArgumentException($"There is no general reference line '{old}'.");
+        if (names.Exists(n => n.Equals(name, StringComparison.OrdinalIgnoreCase))) throw new ArgumentException($"There is a general reference line '{name}' already.");
+        foreach (var t in ReferenceLineTables)
+            foreach (var r in Kept(m, t).Where(r => r.GetValueOrDefault("GRLName") == old)) r["GRLName"] = name;
+    }
+
     /// <summary>The general reference lines the model has, by name, with their plan points.</summary>
     public static List<(string Name, List<double[]> Plan)> ReferenceLines(StructuralModel m) =>
         Kept(m, ReferenceLineTables[0]).Select(r => r.GetValueOrDefault("GRLName") ?? "").Where(n => n.Length > 0).Distinct(StringComparer.Ordinal)
