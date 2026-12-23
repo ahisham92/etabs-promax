@@ -2098,9 +2098,12 @@ public sealed partial class EdbEdits
         SafeTopAndBottom(record.Items![ShellField(record, STemperatureLoads)].Items![^1], top, bottom);
     }
 
-    /// <summary>The same on a beam or column. SAFE 22.7's own files show it; SAFE 20.1's record is taken as the same.</summary>
+    /// <summary>The same on a beam or column. SAFE 22.7's own files show the two. SAFE 20.1 itself saved a frame's one
+    /// temperature, set by its API, in T with the two at 0 (Ehab's frame-temp.FDB, 2026-12-14), so that is written the same;
+    /// two that differ go where SAFE 22.7 has them, and are said to be not proven.</summary>
     public void AddSafeFrameTemperature(string frame, string pattern, double top, double bottom)
     {
+        if (IsSafe20 && top == bottom) { AddFrameTemperatureLoad(frame, pattern, top); return; }
         AddFrameTemperatureLoad(frame, pattern, 0);
         SafeTopAndBottom(FindFrame(frame).Field("TemperatureLoads")!.Items![^1], top, bottom);
         if (IsSafe20) NotProven($"temperature on frame {frame}");

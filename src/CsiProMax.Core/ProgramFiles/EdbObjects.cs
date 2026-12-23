@@ -14,6 +14,11 @@ namespace CsiProMax.ProgramFiles;
 /// </summary>
 public static partial class EdbModel
 {
+    /// <summary>The change at the top and at the bottom in a temperature load of SAFE's file: its last two numbers, or the one in T
+    /// when both are 0, as SAFE 20.1 saved a frame's temperature set by its API (frame-temp.FDB, 2026-12-14).</summary>
+    internal static (double Top, double Bottom) SafeTopAndBottom(Value load) =>
+        (load.Items![^3].Double, load.Items[^2].Double) is var (top, bottom) && top == 0 && bottom == 0 && load.Field("T")!.Double is var t ? (t, t) : (top, bottom);
+
     /// <summary>Where each item of the text file comes from: the heading, the line's first word, the item's word, the
     /// record class and its field (a name from the layouts, or a place), and how the value is turned. A writer of the
     /// .edb reads this the other way round.</summary>
@@ -626,8 +631,8 @@ public static partial class EdbModel
         }
 
         // SAFE keeps the change at the top and at the bottom (EdbSave.SafeTemperatures.cs), ETABS one temperature.
-        List<string> TemperatureWords(Value l) => (Safe20 || Safe227) && l.Format == 2
-            ? EdbSave.SafeTemperatureWords(l.Items![^3].Double, l.Items[^2].Double) : ["T", N(l.Field("T")!.Double)];
+        List<string> TemperatureWords(Value l) => (Safe20 || Safe227) && l.Format == 2 && SafeTopAndBottom(l) is var (top, bottom)
+            ? EdbSave.SafeTemperatureWords(top, bottom) : ["T", N(l.Field("T")!.Double)];
 
         void ShellLoads()
         {
