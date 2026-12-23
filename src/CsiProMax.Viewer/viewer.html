@@ -3660,9 +3660,12 @@ function rightClick(p, x, y, shift, cx, cy) {
   const {j, id} = shift ? {j: null, id: idAt(p, x, y)} : pickAt(p, x, y, 8);
   // The information leaves the selection as it is (only Esc and Clear Selection clear it); the menu acts on the object.
   if (j) return jointInfo(j);
+  // What is drawn over a floor (a tendon, strip, slab rebar, panel, support line or gauge) comes before the floor itself.
+  // One that lies along a beam gives the beam: Shift and a right click lists it in the menu.
+  const over = overlayAt(p, x, y); if (over && !shift && !(id && objOf(id)?.type === "f")) return overlayInfo(over);
   if (id && !shift) return infoWindow(id);
   if (id && !sel.has(id)) { sel.clear(); selJ.clear(); sel.add(id); selChanged(); }
-  contextMenu(p, cx ?? x, cy ?? y, id);
+  contextMenu(p, cx ?? x, cy ?? y, id, over);
 }
 function selChanged() { selVersion++; showPick(); if (!$("dock").hidden) { if ($("tsel").checked) drawTable(); else markRows(); } draw(); }
 
@@ -4238,7 +4241,7 @@ function hideMenus() { document.querySelectorAll(".menu.open").forEach(m => m.cl
 document.addEventListener("pointerdown", e => { if (!e.target.closest(".menu") && !e.target.closest(".ctx")) hideMenus(); });
 
 // ---- the right-click menu ----
-function contextMenu(p, x, y, id) {
+function contextMenu(p, x, y, id, over) {
   hideMenus(); hideTip();
   const doc = p.el.ownerDocument, o = objOf(id), m = doc.createElement("div"); m.className = "ctx"; // in the window the view is in
   const items = o ? [["Object Information...", () => infoWindow(id)], ["Show in Tables", () => showInTable(o)], ["Comment on It...", () => { showTab("comments"); opt.side = true; $("right").hidden = false; $("text").focus(); }], window.cpmChat ? ["Ask the Chat About It...", () => chatAbout(o)] : null, 0,
@@ -4246,6 +4249,7 @@ function contextMenu(p, x, y, id) {
       o.story ? ["Open Its Story in Plan", () => setStory(o.story)] : null, 0, ["Clear Selection", () => act("selNone")], ["Show All Objects", () => act("showAll"), !hidden.objs.size]]
     : window.cpmLive && etnOn() ? etabsBgMenu(p)
     : [["Restore Full View", () => fit(p)], ["Set Display Options...", () => dialogs.display()], 0, ["Plan View", () => setMode(p, "plan")], ["Elevation View", () => setMode(p, "elev")], ["3-D View", () => setMode(p, "3d")], ["Perspective", () => act("persp"), p.mode !== "3d"], 0, ["Show Tables", () => showTables(true)], ["Show All Objects", () => act("showAll"), !hidden.objs.size && !hidden.kind.size]];
+  if (over) items.unshift([`${{tendons: "Tendon", strips: "Design Strip", slabrebar: "Slab Rebar", slabpanels: "Slab Panel", supportlines: "Support Line", line_gauge: "Line Strain Gauge", quad_gauge: "Quad Strain Gauge"}[over.what]} ${over.name}...`, () => overlayInfo(over)], 0);
   m.innerHTML = (o ? `<div class="head">${esc(describe(o))}</div>` : "") + items.filter(i => i !== null).map((i, n) => i ? `<div class="mi ${i[2] ? "off" : ""}${i[3] ? " tick" : ""}" data-n="${n}">${esc(i[0])}</div>` : "<hr>").join("");
   const list = items.filter(i => i !== null);
   m.querySelectorAll("[data-n]").forEach(el => el.onclick = () => { hideMenus(); list[+el.dataset.n][1](); });
@@ -8903,8 +8907,8 @@ function etnAct(a) {
   if (a === "messages") return etnMessages();
   if (a === "log") return etnRunWindow(etn.last, true);
   // ETABS 23.2 Ultimate has these four on in its Draw menu (Draw/draw-menu-ultimate.jpg, Ahmed's PC 2026-12-14). They are
-  // drawn by clicks and kept with the Engine's model (panelKinds; Ahmed 2026-12-23): the save names them, since no file
-  // we have shows where the .EDB keeps them.
+  // drawn by clicks (panelKinds; Ahmed 2026-12-23). The strain gauges go into the .EDB; the slab panels and support lines
+  // stay with the Engine's model and the save names them, since no file we have shows where the .EDB keeps them.
   const panelOf = {slabPanels: "d:spanel", supportLines: "d:suppline", lineGauge: "d:lgauge", quadGauge: "d:qgauge"};
   if (panelOf[a]) return act(panelOf[a]);
   if (a === "lock") {
@@ -9158,8 +9162,8 @@ function etnMessages() {
 // ETABS 23.2's Draw menu in its order and words (pictures "00 Draw menu", "01 Draw Floor-Wall submenu", "02 Draw
 // Beam-Column-Brace submenu", and ETABS 23.2 Ultimate's "draw-menu-ultimate" and "draw-floor-wall-submenu", Ahmed's PC
 // 2026-12-14). Draw Section Cut is greyed until there are results, as ETABS greys it. Ultimate's Draw Tendons, Draw Slab
-// Rebar and Draw Design Strips open the Engine's tendon, slab rebar and design strip forms; Draw Slab Panels, Draw
-// Support Lines and the two strain gauges have nothing in the Engine yet, so they are greyed. Links, dimension lines,
+// Rebar, Draw Design Strips, Draw Slab Panels, Draw Support Lines and the two strain gauges draw by clicks with a
+// Properties of Object box (drawByClicks, panelKinds; 2026-12-23). Links, dimension lines,
 // reference points and planes, developed elevations, wall stacks and cladding go into the model through
 // EtabsObjectTools (Ahmed 2026-12-04); Working Planes... opens the work planes. Draw Circular Floors, the Engine's own,
 // is in Engine Commands (Ctrl+Alt+E): ETABS has no Engine Extras menu (Ahmed 2026-12-15).
@@ -24766,11 +24770,15 @@ async function hmExtras(what, direct) {
       dialog("Tendon Section Data", `<div class="g2"><span>Section Name</span><input id="xN" value="${esc(c ? c.name : "Tendon" + (xd.tendon_sections.length + 1))}" ${c ? "disabled" : ""}><span>Material</span><select id="xM">${opts(xd.tendon_materials, c ? c.material : xd.tendon_materials[0])}</select><span>Strand area, ${u.l}²</span><input id="xA" type="number" step="any" value="${c ? c.strand_area : ""}"></div>${xd.tendon_materials.length ? "" : '<p class="kv">Define a Tendon material first (Define > Material Properties).</p>'}`,
         [["OK", d => submit(d, "define_tendon_section", {name: q(d, "#xN").value.trim(), material: q(d, "#xM").value, strand_area: fnum(d, "#xA")}, after), true], ["Cancel"]], {width: 400})},
     tendons: {title: "Draw Tendons", list: xd.tendons, tool: "draw_tendon", form: (c, after) => {
-      const sp = c ? c.spans : [{length: 0, depth_left: 0, depth_low: 0, depth_right: 0, a: 0.1, b: 0.1, c: 0.5}], j = c && c.jacking, l = c && c.losses;
+      const sp = c ? c.spans : [{length: 0, depth_left: 0, depth_low: 0, depth_right: 0, a: 0.1, b: 0.1, c: 0.5}], j = c && c.jacking;
+      // A new tendon starts with the jacking and fixed losses the program gives one itself, from the J end (ETABS's W07,
+      // SAFE's tendon-new; 2026-12-23): left empty, OK refused the form, and a jacking without losses stopped the save.
+      const own = (!c || c.fresh) && program !== "sap2000" && (xd.prestress_transfer_patterns || []).length && (xd.prestress_final_patterns || []).length ? xd.default_jacking : null;
+      const l = (c && c.losses) || (own ? {method: "Fixed", stressing: own.stressing, long_term: own.long_term, curvature: 0.07} : null);
       const dd = dialog("Tendon Data", `<div class="g2"><span>Tendon Name</span><input id="xN" value="${esc(c ? c.name : "T" + (xd.tendons.length + 1))}" ${c ? "disabled" : ""}><span>Story (slab)</span><select id="xSt">${opts(xd.stories, c ? c.story : xd.slab_story)}</select><span>Tendon section</span><select id="xS">${opts(xd.tendon_sections.map(t => t.name), c ? c.section : "")}</select><span>Number of strands</span><input id="xK" type="number" value="${c ? c.strands : 1}"><span>Bonded</span><input id="xB" type="checkbox" ${c && c.bonded ? "checked" : ""}></div>
         <fieldset><legend>Plan, through the points (x y, one per line)</legend><textarea id="xP" rows="3" style="width:100%">${c ? c.points.map(p => p.join(" ")).join("\n") : "0 0\n8 0"}</textarea></fieldset>
         <fieldset><legend>Vertical profile, span by span (depth of the tendon below the slab top, ${u.l}; length 0: the rest)</legend><table class="list hmgrid" id="xV"><tr><th>Length</th><th>Depth left</th><th>Depth low point</th><th>Depth right</th><th>A</th><th>B</th><th>C</th></tr>${sp.map(s => `<tr>${["length", "depth_left", "depth_low", "depth_right", "a", "b", "c"].map(k => `<td><input data-k="${k}" type="number" step="any" value="${s[k]}"></td>`).join("")}</tr>`).join("")}</table><button type="button" id="xAdd">Add span</button></fieldset>
-        <fieldset><legend>Jacking</legend><div class="g2"><span>Transfer load pattern</span><select id="xJT">${opts([["", "None (no jacking load)"]].concat(xd.prestress_transfer_patterns.map(p => [p, p])), j ? j.transfer_pattern : (xd.prestress_transfer_patterns[0] || ""))}</select><span>Final load pattern</span><select id="xJF">${opts(xd.prestress_final_patterns, j ? j.final_pattern : xd.prestress_final_patterns[0])}</select><span>Jacking stress, ${u.f}/${u.l}²</span><input id="xJS" type="number" step="any" value="${j ? j.stress : ""}"><span>Jack from</span><select id="xJE">${opts([["I", "I end"], ["J", "J end"], ["Both", "Both ends"]], j ? j.end : "Both")}</select></div></fieldset>
+        <fieldset><legend>Jacking</legend><div class="g2"><span>Transfer load pattern</span><select id="xJT">${opts([["", "None (no jacking load)"]].concat(xd.prestress_transfer_patterns.map(p => [p, p])), j ? j.transfer_pattern : (xd.prestress_transfer_patterns[0] || ""))}</select><span>Final load pattern</span><select id="xJF">${opts(xd.prestress_final_patterns, j ? j.final_pattern : xd.prestress_final_patterns[0])}</select><span>Jacking stress, ${u.f}/${u.l}²</span><input id="xJS" type="number" step="any" value="${j ? j.stress : own ? own.stress : ""}"><span>Jack from</span><select id="xJE">${opts([["I", "I end"], ["J", "J end"], ["Both", "Both ends"]], j ? j.end : own ? "J" : "Both")}</select></div></fieldset>
         <fieldset><legend>Losses</legend><div class="g2"><span>Method</span><select id="xLM">${opts([["", "None"], ["Fixed", "Fixed stress"], ["Percent", "Percentage of the jacking stress"], ["Detailed", "Detailed calculation"]], l ? l.method : "")}</select><span>Stressing losses</span><input id="xLS" type="number" step="any" value="${l ? l.stressing : 0}"><span>Long-term losses</span><input id="xLT" type="number" step="any" value="${l ? l.long_term : 0}"></div>
           <div class="g2" title="Detailed calculation only"><span>Curvature coefficient</span><input id="xLC" type="number" step="any" value="${l ? l.curvature || 0 : 0.07}"><span>Wobble coefficient</span><input id="xLW" type="number" step="any" value="${l ? l.wobble || 0 : 0}"><span>Anchorage set slip</span><input id="xLA" type="number" step="any" value="${l ? l.anchor_slip || 0 : 0}"><span>Elastic shortening stress</span><input id="xLE" type="number" step="any" value="${l ? l.elastic_shortening || 0 : 0}"><span>Creep stress</span><input id="xLCr" type="number" step="any" value="${l ? l.creep || 0 : 0}"><span>Shrinkage stress</span><input id="xLSh" type="number" step="any" value="${l ? l.shrinkage || 0 : 0}"><span>Steel relaxation stress</span><input id="xLR" type="number" step="any" value="${l ? l.relaxation || 0 : 0}"></div></fieldset>`,
         [["OK", d => {
@@ -24781,6 +24789,7 @@ async function hmExtras(what, direct) {
           if (q(d, "#xLM").value) args.losses = q(d, "#xLM").value === "Detailed"
             ? {method: "Detailed", curvature: fnum(d, "#xLC"), wobble: fnum(d, "#xLW"), anchor_slip: fnum(d, "#xLA"), elastic_shortening: fnum(d, "#xLE"), creep: fnum(d, "#xLCr"), shrinkage: fnum(d, "#xLSh"), relaxation: fnum(d, "#xLR")}
             : {method: q(d, "#xLM").value, stressing: fnum(d, "#xLS"), long_term: fnum(d, "#xLT")};
+          if (program === "safe" && c && c.layer) args.layer = c.layer; // the Tendon Layer of SAFE's Draw Tendons (2026-12-23)
           return submit(d, "draw_tendon", args, after); }, true], ["Cancel"]], {width: 620});
       q(dd, "#xAdd").onclick = () => { const rows = dd.querySelectorAll("#xV tr"), last = rows[rows.length - 1], row = last.cloneNode(true); row.querySelector('[data-k="length"]').value = 0; last.after(row); };
       return dd; }},
@@ -41687,11 +41696,58 @@ async function panelDone(p) {
   // A gauge belongs to the story its highest point is at, as every other object does.
   const top = Math.max(...pts.map(c => c[2])), story = x.n ? (stories.find(s => s.z >= top - 1e-6) || {name: panelS.story}).name : panelS.story;
   const j = await hmRun("draw_panel_object", {kind: x.kind, story, points: pts, ...(panelS.prop[k] ? {property: panelS.prop[k]} : {}), ...(k === "lgauge" && panelS.angle ? {angle: panelS.angle} : {})});
-  if (j.ok) hmSay(`${x.type} ${j.result.name} drawn. It stays with the Engine's model: no file shows where ${progLabel(program)} keeps it, so the save leaves it out and says so.`);
+  // The gauges go into the .EDB and the .e2k (GA1 and GA3, 2026-12-23); only the panels and support lines stay behind.
+  if (j.ok) hmSay(`${x.type} ${j.result.name} drawn. ` + (x.table ? "Right click it for its information. Edit > Undo steps back." : `It stays with the Engine's model: no file shows where ${progLabel(program)} keeps it, so the save leaves it out and says so.`));
 }
 // The strain gauge properties: a list, then each one's data by ETABS 23.2's own table columns (Direction, Type for a quad
-// gauge, Enable Acceptance and the IO, LS and CP values each way, Color, Notes). U1, Shear and Pier are
-// ETABS's own words (GA1.e2k, 2026-12-23); the others follow its result tables' names (docs/NOT-PROVEN.md).
+// gauge, Enable Acceptance and the IO, LS and CP values each way, Color, Notes). Every direction and type is ETABS's own
+// word (GA3.e2k, 2026-12-23). The forms' layout is in no picture (docs/NOT-PROVEN.md). ETABS drops the six values of a
+// property whose acceptance is off, and a rotation gauge's values are no strains, so the box's title names neither.
+// A property's colour for the form: the file's #rrggbb, or the name ETABS's table gives it (Red, Blue, Green in GA1 and
+// GA3); red with none, blue for a quad gauge, as the save writes them. Before 2026-12-23 a named colour turned red on OK.
+function gaugeColor(c, quad) {
+  if (/^#[0-9a-f]{6}$/i.test(c || "")) return c;
+  const g = document.createElement("canvas").getContext("2d"); g.fillStyle = quad ? "#0000ff" : "#ff0000";
+  const named = {green: "#00ff00"}[String(c || "").toLowerCase()] || c; if (named) g.fillStyle = named; // ETABS's Green is the full one
+  return g.fillStyle;
+}
+// What was drawn over the model (tendons, design strips, slab rebar, slab panels, support lines, strain gauges) under the
+// pointer: ETABS opens an object's information by a right click on it, as its help says for a tendon and a strip (Draw
+// Tendons, Draw Design Strips; 2026-12-23). The nearest line within 5 px, or null.
+function overlayAt(p, x, y) {
+  if (!P || !p.M || !window.cpmLive || program === "sap2000") return null;
+  const z = p.mode === "plan" ? elevationOf(p.story) : null, all = [];
+  const on = pts => p.mode === "plan" ? z !== null && Math.abs(pts[0][2] - z) <= tol() * 10 : p.mode === "elev" && p.line ? pts.every(q => onLine(q, p.line)) : true;
+  if (!hidden.kind.has("tendon")) for (const t of tendons) if (t.pts.length > 1 && (p.mode === "plan" ? t.story === p.story : on(t.pts))) all.push(["tendons", t.name, t.pts, false]);
+  if (!hidden.kind.has("strip")) for (const s of dstrips) if (s.pts.length > 1 && on(s.pts)) all.push(["strips", s.name, s.pts, false]);
+  if (p.mode !== "elev") for (const o of edx.panels || []) {
+    if (o.pts.length < 2 || (p.mode === "plan" && o.story !== p.story) || (o.kind === "slab_rebar" && hidden.kind.has("rebar"))) continue;
+    all.push([{slab_rebar: "slabrebar", slab_panel: "slabpanels", support_line: "supportlines"}[o.kind] || o.kind, o.name, o.pts, o.kind === "slab_panel" || o.kind === "quad_gauge"]);
+  }
+  let best = null, bd = 5;
+  for (const [what, name, pts, closed] of all) {
+    const s = pts.map(p.M.to); if (closed) s.push(s[0]);
+    for (let i = 1; i < s.length; i++) {
+      const [a, b] = [s[i - 1], s[i]]; if (!a[3] || !b[3]) continue;
+      const dx = b[0] - a[0], dy = b[1] - a[1], l = dx * dx + dy * dy, t = l ? Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / l)) : 0, d = Math.hypot(a[0] + t * dx - x, a[1] + t * dy - y);
+      if (d < bd) { bd = d; best = {what, name}; }
+    }
+  }
+  return best;
+}
+const overlayInfo = o => /_gauge$/.test(o.what) ? gaugeInfo(o.what, o.name) : hmExtras(o.what, {name: o.name});
+// A strain gauge's information: its story and joints, and its property and a line gauge's local axis angle to change
+// (ETABS 23.2's Line and Quad Gauge Object Connectivity, Assignments - Properties and - Local Axes). The form has no picture.
+async function gaugeInfo(kind, name) {
+  const k = Object.keys(panelKinds).find(z => panelKinds[z].kind === kind), x = panelKinds[k], xd = (await hmRun("extra_definitions", {}, true)).result; if (!xd) return;
+  const o = (xd.panel_objects || []).find(v => v.kind === kind && v.name === name); if (!o) return;
+  const names = await panelProps(k), line = k === "lgauge", u = hmU();
+  return dialog(`${x.type} Object Information`, `<div class="g2"><span>Name</span><input class="grey" readonly value="${esc(name)}"><span>Story</span><input class="grey" readonly value="${esc(o.story)}"><span>Property</span><select id="giP">${opts(["None"].concat(names), o.property || "None")}</select>${line ? `<span>Local Axis, deg</span><input id="giA" type="number" step="any" value="${o.angle}">` : ""}</div>
+    <fieldset><legend>Joints, ${esc(u.l)}</legend><table class="list"><tr><th></th><th>X</th><th>Y</th><th>Z</th></tr>${o.points.map((c, i) => `<tr><td>${i + 1}</td>${c.map(v => `<td>${num(v)}</td>`).join("")}</tr>`).join("")}</table></fieldset>`,
+    [["OK", d => { const p = q(d, "#giP").value, a = line ? fnum(d, "#giA") : 0; if (!isFinite(a)) return formError(d, "The local axis angle is a number.");
+      return submit(d, "draw_panel_object", {kind, name, story: o.story, points: o.points, ...(p === "None" ? {} : {property: p}), ...(a ? {angle: a} : {})}); }, true],
+     ["Delete", d => submit(d, "draw_panel_object", {kind, name, delete: true})], ["Cancel"]], {width: 360});
+}
 async function gaugeProps(k, after) {
   const x = panelKinds[k], names = await panelProps(k), again = async () => { await gaugeProps(k, after); }, done = () => after && after();
   return listForm(`Define ${x.type} Properties`, "Properties", names, [
@@ -41704,8 +41760,8 @@ async function gaugeProps(k, after) {
     const cell = (id, v) => `<td><input id="${id}" type="number" step="any" value="${esc(v ?? "")}" style="width:90px"></td>`;
     const d = dialog(`${x.type} Property Data`, `<fieldset><legend>General Data</legend><div class="g2"><span>Property Name</span><input id="gpN" value="${esc(n || (qd ? "QGauge" : "LGauge") + i)}" ${n ? "disabled" : ""}>
         ${qd ? `<span>Type</span><select id="gpT">${opts(["Shear", "Rotation"], r.Type || "Shear")}</select>` : ""}<span>Direction</span><select id="gpD">${opts(qd ? ["Pier", "Spandrel"] : ["U1", "U2", "U3", "R1", "R2", "R3"], r.Direction || (qd ? "Pier" : "U1"))}</select>
-        <span>Display Color</span><input id="gpC" type="color" value="${/^#[0-9a-f]{6}$/i.test(r.Color || "") ? r.Color : "#ff0000"}"><span>Property Notes</span><input id="gpM" value="${esc(r.Notes || "")}"></div></fieldset>
-      <fieldset><legend>Acceptance Criteria (Strain)</legend><label><input type="checkbox" id="gpE" ${on ? "checked" : ""}> Enable Acceptance Criteria</label>
+        <span>Display Color</span><input id="gpC" type="color" value="${gaugeColor(r.Color, qd)}"><span>Property Notes</span><input id="gpM" value="${esc(r.Notes || "")}"></div></fieldset>
+      <fieldset><legend>Acceptance Criteria</legend><label><input type="checkbox" id="gpE" ${on ? "checked" : ""}> Enable Acceptance Criteria</label>
         <table class="list hmgrid"><tr><th></th><th>Positive</th><th>Negative</th></tr>${[["Immediate Occupancy", "IO"], ["Life Safety", "LS"], ["Collapse Prevention", "CP"]].map(([w, a]) => `<tr><td>${w}</td>${cell("gp" + a + "P", r[a + "Pos"])}${cell("gp" + a + "N", r[a + "Neg"])}</tr>`).join("")}</table></fieldset>`,
       [["OK", async d => {
         const name = q(d, "#gpN").value.trim(), en = q(d, "#gpE").checked, row = {Direction: q(d, "#gpD").value, Enable: en ? "Yes" : "No", Color: q(d, "#gpC").value, Notes: q(d, "#gpM").value.trim()};
@@ -42134,12 +42190,16 @@ async function safeDrawDone(p) {
     // The clicks give the tendon's plan; its vertical profile, jacking and losses are SAFE's Tendon Data, which opens
     // with the plan filled in (SAFE's own default profile is not pictured or saved, so the Engine does not make one up).
     safeDrawXd = null;
-    return hmExtras("tendons", {seed: {name: safeNextName((xd.tendons || []).map(t => t.name), "T"), story: st[0], section: S.tProp, layer: S.tLayer, strands: 1, points: pts.map(c => [c[0] + S.tOffX, c[1] + S.tOffY]),
-      spans: [{length: 0, depth_left: 0, depth_low: 0, depth_right: 0, a: 0.1, b: 0.1, c: 0.5}]}, after: () => {}});
+    return hmExtras("tendons", {seed: {fresh: true, name: safeNextName((xd.tendons || []).map(t => t.name), "T"), story: st[0], section: S.tProp, layer: S.tLayer, strands: 1, points: pts.map(c => [c[0] + S.tOffX, c[1] + S.tOffY]),
+      spans: [{length: 0, depth_left: 0, depth_low: 0, depth_right: 0, a: 0.1, b: 0.1, c: 0.5}]}, after: () => {
+        // ETABS jacks every tendon by a Prestress-Transfer and a Prestress-Final pattern (W07), so a save without them stops: say it now.
+        if (program !== "sap2000" && !((xd.prestress_transfer_patterns || []).length && (xd.prestress_final_patterns || []).length))
+          hmSay("The tendon is drawn. Define a Prestress-Transfer and a Prestress-Final load pattern before you save: the program's file keeps a jacking for every tendon.", true);
+      }});
   }
   const type = {"Column Strip": "Column", "Middle Strip": "Middle", "No Design": "No Design"}[S.sType];
   const j = await hmRun("define_strip", {name: safeNextName((xd.strips || []).map(x => x.name), "Strip"), story: st[0], layer: S.sLayer, points: pts, width_left: S.sWL, width_right: S.sWR, end_width_left: S.sEWL, end_width_right: S.sEWR, design_type: type});
-  if (j.ok) safeDrawXd = null;
+  if (j.ok) { safeDrawXd = null; if (pts.length > 2) hmSay(`Strip ${j.result.strip} drawn through ${pts.length} points. No file shows how ${progLabel(program)} keeps a strip of more than one segment, so the save into its own file refuses it: draw one strip for each segment, or save the text file.`, true); }
 }
 // Properties of Object's Top Story and Bottom Story (ETABS 23.2: the whole building when the stack is placed).
 function edxStackStories() {

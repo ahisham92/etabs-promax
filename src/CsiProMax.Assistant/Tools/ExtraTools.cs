@@ -287,7 +287,7 @@ public static class ExtraTools
                 if (kind.PropertyTable is not null && m.Target == ProgramOptions.Safe) throw new ArgumentException($"{StructuralModel.TargetName(ProgramOptions.Safe)} has no strain gauges.");
                 if (a.Flag("delete")) { PanelObjects.Delete(m, kind, a.Need("name")); return new JsonObject { ["deleted"] = a.Text("name") }; }
                 var o = PanelObjects.Set(m, kind, a.Text("name"), a.Need("story"), a.Items("points").Select(p => p.EnumerateArray().Select(v => v.GetDouble()).ToArray()).ToList(), a.Text("property"), a.Number("angle", 0));
-                return new JsonObject { ["kind"] = kind.Key, ["name"] = o.Name, ["story"] = o.Story, ["points"] = o.Points.Count, ["note"] = "Not proven: kept with the Engine's model, not written into the program's own file yet." };
+                return new JsonObject { ["kind"] = kind.Key, ["name"] = o.Name, ["story"] = o.Story, ["points"] = o.Points.Count, ["note"] = kind.Plan ? "Not proven: kept with the Engine's model, not written into the program's own file yet." : "It goes into the program's own file with a save." };
             }), a => $"{(a.Flag("delete") ? "Delete" : "Draw")} the {a.Text("kind").Replace('_', ' ')} {a.Text("name")}".TrimEnd()),
         new("extra_definitions",
             "What the joint constraint, moving load, design strip, tendon, punching and opening forms show: the constraint types, axes and standard vehicles, and the model's constraints (with their joints), lanes, vehicles, vehicle classes, moving load cases, strips, tendon sections, tendons (with each tendon's 3D shape), punching overwrites, openings, slab line releases and slab rebar.",
@@ -403,6 +403,7 @@ public static class ExtraTools
                 ["name"] = r.Line, ["story"] = r.Story, ["shear_left"] = r.ShearLeft, ["moment_left"] = r.MomentLeft, ["shear_right"] = r.ShearRight, ["moment_right"] = r.MomentRight,
                 ["points"] = SlabDefs.NullLines(m).Find(l => l.Name == r.Line) is { } l ? new JsonArray(new JsonArray(l.I[0], l.I[1]), new JsonArray(l.J[0], l.J[1])) : null,
             }).ToArray()),
+            ["default_jacking"] = ProgramFiles.EdbSave.DefaultJacking(m.Units) is { } dj ? new JsonObject { ["stress"] = dj.Stress, ["stressing"] = dj.Stressing, ["long_term"] = dj.LongTerm } : null,
             ["panel_objects"] = new JsonArray(PanelObjects.Kinds.SelectMany(k => PanelObjects.All(m, k).Select(o => (JsonNode)new JsonObject
             {
                 ["kind"] = k.Key, ["name"] = o.Name, ["story"] = o.Story, ["property"] = o.Property, ["angle"] = o.Angle,
