@@ -220,6 +220,7 @@ do not show is written from the nearest of them, and the save names it:
 | A surface pressure on an area whose corners are turned over | S9ug: pressures on areas as drawn | The same area saved after Reverse Local 3 |
 | A link reversed | N08: a frame reversed, its two joints changed places and its axes worked out again | One link given Reverse Connectivity |
 | A hinge on a curved frame | Y1a and C2g, straight beams (SAP2000 did not take the curve row in C2h) | One hinge on a beam drawn as an arc |
+| "No load drop" on a frame with a parametric concrete hinge, or taken off one with an interacting hinge of angles between 0 and 90 | NL1b to NL7: every other hinge kind, on and off, byte for byte | A concrete frame with a parametric concrete hinge, with and without the overwrite |
 | A Chinese 2010 wind with its three building switches not all alike, or a circular building | C1b to C1e | The Auto Wind form with one switch changed at a time |
 | A history's ground acceleration about an axis, or in another coordinate system | C1k: the same of a response spectrum | A time history case with Accel R1 and with Coord Sys CSYS1 |
 | A history in the frequency domain, periodic, or with a padding factor other than 2 | C1j: a transient one | One of each |
