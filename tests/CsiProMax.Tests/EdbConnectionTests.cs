@@ -66,6 +66,11 @@ static class EdbConnectionTests
                 string? Of(string g, string i) => said.FirstOrDefault(r => (string?)r!["Group"] == g && (string?)r["Item"] == i)?["Value"]?.ToString();
                 Check(Of("Beam-Beam|Partial Depth", "Bolt Types") == "A490-SC Class B" && Of("Beam-Beam|Partial Depth", "Hole Types") == "OVS" && Of("Schedule", "Default Mode") == "Full Depth" && Of("Column-Footing", "Anchor Rod Heads and Nuts") == "Heavy Square"
                     && Of("Beam-Column|Beam Column Shear Major Axis", "Number of Bolt Column, N") == "2 columns", said.ToJsonString());
+                // Shown in other units, the form still reads the file's lengths in the file's own.
+                var own = said.ToJsonString();
+                link.ShowIn(new CsiProMax.Model.Units { Force = "KIP", Length = "FT", Temperature = "F" });
+                said = CsiProMax.Assistant.Tools.EtabsDesignTools.All.First(t => t.Name == "design_settings").Run(System.Text.Json.JsonSerializer.SerializeToElement(new { }), link)["connection"]!.AsArray();
+                Check(said.ToJsonString() == own, "in feet: " + said.ToJsonString());
             });
 
         // W30 of 2026-12-23: ETABS's own saves, each a few more changes of the form's lists on the one before.
