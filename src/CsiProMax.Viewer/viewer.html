@@ -22153,7 +22153,7 @@ async function sapXFaceSprings(kind) {
       <div class="sapx-l"><span>${sapXRadio("sxDir", "axis", `Parallel to ${area ? "Area" : "Solid"} Object Local Axis`, dir0 === "axis")}</span><span class="sapx-b"><select id="sxAxis" style="width:110px">${opts(["1 Axis", "2 Axis", "3 Axis"].map((l, i) => [String(i + 1), l]), /^-?[123]$/.test(now.Dir || "") ? String(Math.abs(+now.Dir)) : "1")}</select></span></div>
       <div class="sapx-l"><span>${sapXRadio("sxDir", "normal", `Normal to Specified ${area ? "Area" : "Solid"} Object Face`, dir0 === "normal")}</span><span class="sapx-b"><select id="sxNorm" style="width:110px">${opts(["Inward", "Outward"], now.NormalDir || "Inward")}</select></span></div>
       ${sapXRadio("sxDir", "vector", "User Specified Direction Vector", dir0 === "vector")}
-      ${sapXLine("Coordinate System", `<select id="sxCs" style="width:180px">${opts([[area ? "Local" : "Local", area ? "Area Local Axes" : "Solid Local Axes"], ...csys], now.CoordSys || "Local")}</select>`, undefined, "sapx-in")}
+      ${sapXLine("Coordinate System", `<select id="sxCs" style="width:180px">${opts([["Object Local", area ? "Area Local Axes" : "Solid Local Axes"], ...csys], now.CoordSys && now.CoordSys !== "Local" ? now.CoordSys : "Object Local")}</select>`, undefined, "sapx-in")}
       ${["1", "2", "3"].map((c, i) => sapXLine(`Local ${c} Component`, sapXIn("sxV" + c, now["Vec" + "XYZ"[i]] ?? (i === 0 ? 1 : 0)), undefined, "sapx-in")).join("")}</fieldset>
     <fieldset style="margin:0"><legend>Options</legend>${sapXRadio("sxOpt", "add", "Add to Existing Springs", false)}${sapXRadio("sxOpt", "replace", "Replace Existing Springs", true)}${sapXRadio("sxOpt", "delete", "Delete Existing Springs", false)}</fieldset>`;
   const rowOf = d => {
