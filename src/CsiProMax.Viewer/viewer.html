@@ -16659,8 +16659,8 @@ function hmSapHingeDeform(name, type, own) {
       <div><canvas id="hPl" width="90" height="80" style="border:1px solid #999;background:#fff"></canvas><label style="display:block;margin-top:6px"><input type="checkbox" id="hSy" ${/^no/i.test(g.Symmetric || "") ? "" : "checked"}> Symmetric</label></div></div></fieldset>
     <fieldset style="margin:0 0 6px"><legend>Load Carrying Capacity Beyond Point E</legend><label style="display:block"><input type="radio" name="hBe" value="To Zero" ${/extrap/i.test(g.BeyondE || "") ? "" : "checked"}> Drops To Zero</label><label style="display:block"><input type="radio" name="hBe" value="Is Extrapolated" ${/extrap/i.test(g.BeyondE || "") ? "checked" : ""}> Is Extrapolated</label></fieldset>
     <fieldset style="margin:0 0 6px"><legend>Scaling for ${mom ? "Moment and Rotation" : "Force and Disp"}</legend><div style="display:grid;grid-template-columns:1fr 70px 70px 70px;gap:3px 6px;align-items:center"><span></span><span></span><span style="text-align:center">Positive</span><span style="text-align:center">Negative</span>
-      <label><input type="checkbox" id="hYF" ${/^y/i.test(g.UseYldForce || "") ? "checked" : ""}> Use Yield ${mom ? "Moment" : "Force"}</label><span>${mom ? "Moment SF" : "Force SF"}</span>${sf("hFp", g[pre + "PosForSF"] ?? g[pre + "PosMoSF"])}${sf("hFn", g[pre + "NegForSF"] ?? g[pre + "NegMoSF"])}
-      <label><input type="checkbox" id="hYD" ${/^y/i.test(g.UseYldDispl || "") ? "checked" : ""}> Use Yield ${mom ? "Rotation" : "Disp"}</label><span>${mom ? "Rotation SF" : "Disp SF"}</span>${sf("hDp", g[pre + "PosDisSF"] ?? g[pre + "PosRoSF"])}${sf("hDn", g[pre + "NegDisSF"] ?? g[pre + "NegRoSF"])}<span style="padding-left:20px">(Steel Objects Only)</span></div></fieldset>
+      <label><input type="checkbox" id="hYF" ${/^y/i.test(g.UseYldForce || "") ? "checked" : ""}> Use Yield ${mom ? "Moment" : "Force"}</label><span>${mom ? "Moment SF" : "Force SF"}</span>${sf("hFp", g[pre + "PosForSF"] ?? g[pre + "PosMoSF"] ?? g.MCPosMoSF ?? g.SSPosStrsSF)}${sf("hFn", g[pre + "NegForSF"] ?? g[pre + "NegMoSF"] ?? g.MCNegMoSF ?? g.SSNegStrsSF)}
+      <label><input type="checkbox" id="hYD" ${/^y/i.test(g.UseYldDispl || "") ? "checked" : ""}> Use Yield ${mom ? "Rotation" : "Disp"}</label><span>${mom ? "Rotation SF" : "Disp SF"}</span>${sf("hDp", g[pre + "PosDisSF"] ?? g[pre + "PosRoSF"] ?? g.MCPosCuSF ?? g.SSPosStnSF)}${sf("hDn", g[pre + "NegDisSF"] ?? g[pre + "NegRoSF"] ?? g.MCNegCuSF ?? g.SSNegStnSF)}<span style="padding-left:20px">(Steel Objects Only)</span></div></fieldset>
     <fieldset style="margin:0"><legend>Acceptance Criteria (Plastic ${mom ? "Rotation" : "Disp"}/SF)</legend><div style="display:grid;grid-template-columns:16px 1fr 80px 80px;gap:3px 6px;align-items:center"><span></span><span></span><span style="text-align:center">Positive</span><span style="text-align:center">Negative</span>
       ${[["#0e0", "Immediate Occupancy"], ["#0dd", "Life Safety"], ["#e00", "Collapse Prevention"]].map(([c, l], i) => `<span style="background:${c};height:12px"></span><span>${l}</span><input data-acp="${i}" type="number" step="any" value="${ac[i][0]}"><input data-acn="${i}" type="number" step="any" value="${ac[i][1]}">`).join("")}</div>
       <label style="display:block;margin-top:4px"><input type="checkbox" id="hSAC"> Show Acceptance Criteria on Plot</label></fieldset></div>
@@ -16671,7 +16671,9 @@ function hmSapHingeDeform(name, type, own) {
       read(); const sym = q(d, "#hSy").checked, ty = +q(d, "[name=hTy]:checked").value;
       Object.assign(g, {Symmetric: sym ? "Yes" : "No", BeyondE: q(d, "[name=hBe]:checked").value, FDType: ssVal[ty], UseYldForce: q(d, "#hYF").checked ? "Yes" : "No", UseYldDispl: q(d, "#hYD").checked ? "Yes" : "No", HysType: q(d, "#hHy").value});
       const put = (k, id) => { const v = q(d, id).value; if (v === "" || q(d, id).disabled) delete g[k]; else g[k] = String(+v); };
-      const F = mom ? ["MRPosMoSF", "MRNegMoSF", "MRPosRoSF", "MRNegRoSF"] : ["FDPosForSF", "FDNegForSF", "FDPosDisSF", "FDNegDisSF"];
+      // A hinge by curvature, or by stress and strain, has fields of its own for the same four (Y2a, 2026-12-23).
+      const sfs = [["MRPosMoSF", "MRNegMoSF", "MRPosRoSF", "MRNegRoSF"], ["MCPosMoSF", "MCNegMoSF", "MCPosCuSF", "MCNegCuSF"], ["FDPosForSF", "FDNegForSF", "FDPosDisSF", "FDNegDisSF"], ["SSPosStrsSF", "SSNegStrsSF", "SSPosStnSF", "SSNegStnSF"]];
+      const F = sfs[(mom ? 0 : 2) + ty]; sfs.flat().forEach(k => { if (!F.includes(k)) delete g[k]; });
       put(F[0], "#hFp"); put(F[1], "#hFn"); put(F[2], "#hDp"); put(F[3], "#hDn");
       if (ty === 1) { g.LengthType = q(d, "#hRel").checked ? "Relative" : "Absolute"; g[q(d, "#hRel").checked ? "SSRelLen" : "SSAbsLen"] = String(+q(d, "#hLen").value || 0); delete g[q(d, "#hRel").checked ? "SSAbsLen" : "SSRelLen"]; }
       d.querySelectorAll("[data-pv]").forEach(i => g[i.dataset.pv] = String(+i.value || 0));
@@ -25996,7 +25998,7 @@ async function sapWindFramed(p, table, row, after, S) {
   const d = dialog(S.title, `<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
     <div style="display:flex;flex-direction:column"><fieldset style="margin:0 0 8px;min-height:${S.units ? 0 : 92}px"><legend>${esc(leg[0])}</legend>${(S.first || []).map(item).join("")}<label style="display:block;margin:3px 0;${!dia.length && !diaph ? grey : ""}"><input type="radio" name="swE" value="d" ${diaph ? "checked" : ""} ${!dia.length && !diaph ? "disabled" : ""}> Exposure from Extents of Rigid Diaphragms</label>
         <label style="display:block;margin:3px 0"><input type="radio" name="swE" value="a" ${diaph ? "" : "checked"}> ${esc(S.other)}</label>
-        ${fa ? `<div id="swFA" style="padding-left:22px"><label style="display:block"><input type="checkbox" id="swFa"> Include Area Objects</label><label style="display:block"><input type="checkbox" id="swFf" ${api ? "checked" : ""}> Include Frame Objects (Open Structure)</label></div>` : ""}</fieldset>
+        ${fa ? `<div id="swFA" style="padding-left:22px"><label style="display:block"><input type="checkbox" id="swFa" ${/area/i.test(row.ExposeFrom || "") ? "checked" : ""}> Include Area Objects</label><label style="display:block"><input type="checkbox" id="swFf" ${api || /frame/i.test(row.ExposeFrom || "") ? "checked" : ""}> Include Frame Objects (Open Structure)</label></div>` : ""}</fieldset>
       <fieldset style="margin:0 0 8px;flex:1;display:flex;flex-direction:column;${S.units ? "" : "min-height:190px"}"><legend>Wind Exposure Parameters</legend><div id="swP">${S.params.map(item).join("")}</div>${api ? "" : `<div style="text-align:center;margin-top:auto;padding-top:14px"><button type="button" id="swX" style="min-width:190px">Modify/Show Exposure Widths...</button></div>`}</fieldset>
       ${S.right ? "" : height}</div>
     <div style="display:flex;flex-direction:column">${group(leg[1], S.coeffs, S.bottom ? 0 : 190)}${(S.more || []).map(g => group(g[0], g[1], 0, g[2])).join("")}${S.right ? height : ""}${S.bottom ? "" : btns(S.right)}</div></div>${S.bottom ? btns(true) : ""}`,
@@ -26011,8 +26013,11 @@ async function sapWindFramed(p, table, row, after, S) {
         if (v === "") delete out[k]; else out[k] = t === "n" ? String(parseFloat(v)) : v;
       }
       if (S.units && st.WindDist !== was.WindDist && sapWindSp20[st.WindDist]) out.WindPres = String(sapWindSp20[st.WindDist]);
-      // The exposure keeps the row's own word: SAP2000's words for the other choice are not in a save yet.
-      if ((q(d, "input[name=swE]:checked").value === "d") !== diaph || (fa && api && (q(d, "#swFa").checked || !q(d, "#swFf").checked))) return formError(d, "The exposure choice: SAP2000's word for it is not in a SAP2000 save yet, so it is kept as it was. Change it in SAP2000 itself for now."), false;
+      // What the wind is on, in the words the .SDB save knows (Y6c, 2026-12-23; the areas and both are not proven, and the save says so).
+      const onD = q(d, "input[name=swE]:checked").value === "d", onA = !fa || q(d, "#swFa").checked, onF = fa && q(d, "#swFf").checked;
+      if (!onD && !onA && !onF) return formError(d, "Tick the area objects, the frame objects or both for the exposure."), false;
+      const from = onD ? "Diaphragms" : onA && onF ? "Area and Frame Objects" : onF ? "Frame Objects" : "Area Objects";
+      if (has("ExposeFrom") || onD !== diaph || (fa && !onD)) out.ExposeFrom = from;
       const uz = q(d, "input[name=swZ]:checked").value;
       if (uz === "Yes" || has("UserZ")) out.UserZ = uz;
       if (uz === "Yes") { const mx = parseFloat(q(d, "#swMax").value), mn = parseFloat(q(d, "#swMin").value); if (!isFinite(mx) || !isFinite(mn) || mx <= mn) return formError(d, "Give the maximum and minimum global Z, the maximum above the minimum."), false; out.MaxZ = String(mx); out.MinZ = String(mn); }

@@ -243,14 +243,7 @@ public sealed partial class SdbEdits
         if (frames)
         {
             SetDouble(data[3], wt * l0 / 2); SetDouble(data[4], wt * l0 / 2); SetDouble(data[5], 0); SetDouble(data[6], 0); SetDouble(data[7], 0);
-            var two = f[f.FindIndex(x => x.Name == "CurvePoints")];
-            two.Items = [two.Items![0], two.Items[^1]];
-            Count(two);
-            f[43].Number = 2;
-            f[45].Items = [f[45].Items![0]];
-            Count(f[45]);
-            SetDouble(f[45].Items![0], chord);
-            SetDouble(f[FLength], chord);
+            ChordAlone(c, chord);
             return;
         }
         // A new cable (AddCable, C02, C03) keeps its 16 equal pieces along the chord, as those saves have them.
@@ -288,6 +281,20 @@ public sealed partial class SdbEdits
             SetDouble(q[0], pts[k].X); SetDouble(q[1], pts[k].Y); SetDouble(q[2], pts[k].Z);
         }
         PieceLengths(c);
+    }
+
+    /// <summary>The curve of a cable modelled by straight frame objects: its two ends and one piece (F3 CB-FRM, Y4f).</summary>
+    void ChordAlone(Value cable, double chord)
+    {
+        var f = cable.Items!;
+        var two = f[f.FindIndex(x => x.Name == "CurvePoints")];
+        two.Items = [two.Items![0], two.Items[^1]];
+        Count(two);
+        f[43].Number = 2;
+        f[45].Items = [f[45].Items![0]];
+        Count(f[45]);
+        SetDouble(f[45].Items![0], chord);
+        SetDouble(f[FLength], chord);
     }
 
     /// <summary>As many pieces as 16 rounded up to a whole number per segment (P22e: 16 for 2, 4 and 8 segments, 18 for 3;
@@ -341,38 +348,70 @@ public sealed partial class SdbEdits
     /// <summary>The shape of a cable whose ends are at different heights, J above I by <paramref name="rise"/>, as SAP2000 26.3
     /// saved one 10 m long and 2 m up (X9a to X9c of P01, 2026-12-22): the same fields as a level cable's, the elastic
     /// catenary between the two ends, which comes within 1e-7 of its tensions and sag. The largest sag is measured straight
-    /// down from the chord; the low point's from the lower end, 0 when the lower end is the low point (X9a).</summary>
+    /// down from the chord; the low point's from the lower end, 0 when the lower end is the low point (X9a). Y4a and Y4c to Y4g
+    /// (2026-12-23) are the rest: a projected load, the types by low point and by tension, both switches, and a vertical cable.</summary>
     void SlopingShape(Value c, int code, double value, double chord, double rise, double w, double ea, int segments, double added, double projected, bool curve, bool deformed, bool frames)
     {
-        if (deformed || frames) throw Refused("a sloping cable on its deformed geometry or by straight frame objects: F3's were level");
-        if (code is not (6 or 8 or 9)) throw Refused("a sloping cable by its tension or its low point's sag: F9's were level");
-        if (projected != 0) throw Refused("a projected load on a sloping cable: no SAP2000 26.3 save shows one");
-        var span = Math.Sqrt(chord * chord - rise * rise);
-        if (!(span > 1e-6 * chord)) throw Refused("a vertical cable: no SAP2000 26.3 save shows one");
-        var wt = w + added;
-        var l0 = code == 8 ? value : code == 9 ? value * chord : Catenary.SlopingLength(span, rise, wt, ea, value);
-        var (h, v, sag, low) = Catenary.Sloping(span, rise, wt, ea, l0);
+        var span = Math.Sqrt(Math.Max(0, chord * chord - rise * rise));
+        var vertical = !(span > 1e-6 * chord);
+        if (vertical && (code is not (8 or 9) || Math.Abs((code == 9 ? value * chord : value) - chord) > 1e-9 * chord || projected != 0 || deformed || frames))
+            throw Refused("a vertical cable but as long as the height between its ends: Y4g showed that one only");
+        // A projected load p is spread along the cable as p x span / L0, as for a level one: Y4a's end forces add up to it.
+        double L0(double all) => code switch
+        {
+            8 => value,
+            9 => value * chord,
+            1 or 2 => Catenary.SlopingLeast(span, rise, all, ea, atJ: code == 2),
+            3 or 4 or 5 => Catenary.SlopingTension(span, rise, all, ea, value, code - 3),
+            7 => Catenary.SlopingLow(span, rise, all, ea, value),
+            _ => Catenary.SlopingLength(span, rise, all, ea, value),
+        };
+        var l0 = chord;
+        for (var k = 0; k < (projected != 0 ? 12 : 1); k++) l0 = L0(w + added + projected * span / l0);
+        var wt = w + added + projected * span / l0;
+        // Hung from its upper end alone, a vertical cable has no tension at its lower one (Y4g).
+        var (h, v, sag, low) = vertical ? (0.0, rise > 0 ? 0.0 : -wt * l0, 0.0, 0.0) : Catenary.Sloping(span, rise, wt, ea, l0);
+        // By straight frame objects (Y4f): no horizontal tension, half the weight at each end and the weight of half the rise more at the upper one.
+        if (frames) (h, v, sag, low) = (0, -wt * (l0 - rise) / 2, 0, 0);
         var data = c.Field("Cable")!.Items!;
         data[0].Number = segments;
         data[2].Number = code;
-        SetDouble(data[3], Math.Sqrt(h * h + v * v));
-        SetDouble(data[4], Math.Sqrt(h * h + (v + wt * l0) * (v + wt * l0)));
-        SetDouble(data[5], h);
+        SetDouble(data[3], code == 3 ? value : Math.Sqrt(h * h + v * v));
+        SetDouble(data[4], code == 4 ? value : Math.Sqrt(h * h + (v + wt * l0) * (v + wt * l0)));
+        SetDouble(data[5], code == 5 ? value : h);
         SetDouble(data[6], code == 6 ? value : sag);
-        SetDouble(data[7], low);
+        SetDouble(data[7], code == 7 ? value : low);
+        data[1].Number = frames ? 1 : 0;
         var f = c.Items!;
         var tail = (byte[])f[49].Bytes.Clone();
         BitConverter.TryWriteBytes(tail.AsSpan(0), added);
-        BitConverter.TryWriteBytes(tail.AsSpan(8), 0.0);
+        BitConverter.TryWriteBytes(tail.AsSpan(8), projected);
         BitConverter.TryWriteBytes(tail.AsSpan(tail.Length - 16), l0);
         BitConverter.TryWriteBytes(tail.AsSpan(tail.Length - 8), l0 / chord);
+        tail[^17] = (byte)(deformed ? 1 : 0);
         f[49].Bytes = tail;
+        if (frames) { ChordAlone(c, chord); return; }
         if (!curve) return;
-        if (l0 <= chord * (1 + 1e-12)) { StraightPieces(c, segments); return; }
+        if (l0 <= chord * (1 + 1e-12) && !deformed) { StraightPieces(c, segments); return; }
         // As a level cable's: the inextensible catenary of the undeformed length at equal arc lengths.
         var points = f[f.FindIndex(x => x.Name == "CurvePoints")].Items!;
         if (points.Count < 2) return;
         var pieces = Pieces(c, segments);
+        if (deformed || projected != 0)
+        {
+            var (first, last) = (points[0].Items!.Select(x => x.Double).ToArray(), points[^1].Items!.Select(x => x.Double).ToArray());
+            var hung = deformed ? null : ProjectedCurve(l0, span, rise, w + added, projected, pieces);
+            for (var k = 1; k < pieces; k++)
+            {
+                // Deformed (Y4e, Y4e2): the elastic catenary at equal undeformed lengths, as for a level cable.
+                var (x, z) = hung?[k] ?? Catenary.SlopingPoint(h, v, wt, ea, l0 * k / pieces);
+                SetDouble(points[k].Items![0], first[0] + (last[0] - first[0]) * x / span);
+                SetDouble(points[k].Items![1], first[1] + (last[1] - first[1]) * x / span);
+                SetDouble(points[k].Items![2], first[2] + z);
+            }
+            PieceLengths(c);
+            return;
+        }
         var flat = Math.Sqrt(l0 * l0 - rise * rise);
         double lo = 1e-6 * chord, hi = 1e9 * chord;
         for (var k = 0; k < 300; k++) { var m = Math.Sqrt(lo * hi); if (2 * m * Math.Sinh(span / (2 * m)) > flat) lo = m; else hi = m; }
@@ -408,6 +447,44 @@ public sealed partial class SdbEdits
     /// undeformed length l0 between its ends, its own and added weight w per length along it and the projected load p per
     /// length along the chord, at equal lengths along it: H constant, V(s) = V0 - w s - p x(s), x' = H / T, z' = V / T,
     /// V0 = (w l0 + p chord) / 2, H such that it ends at the chord. Along and down from the I end at each piece end.</summary>
+    /// <summary>The same for a sloping cable: H and V at the I end found together, so that it ends at the span and the rise. Along and up
+    /// from the I end. By the level cable's rule; the one save of a sloping cable with a projected load (Y4a) is as long as its chord.</summary>
+    static (double Along, double Up)[] ProjectedCurve(double l0, double span, double rise, double w, double p, int pieces)
+    {
+        const int Steps = 40;
+        (double Along, double Up)[] Walk(double h, double v0)
+        {
+            var ds = l0 / pieces / Steps;
+            var points = new (double, double)[pieces + 1];
+            double x = 0, z = 0, s = 0;
+            (double, double) F(double ss, double xx) { var v = v0 + w * ss + p * xx; var t = Math.Sqrt(h * h + v * v); return (h / t, v / t); }
+            for (var k = 1; k <= pieces; k++)
+            {
+                for (var n = 0; n < Steps; n++, s += ds)
+                {
+                    var (ax, az) = F(s, x);
+                    var (bx, bz) = F(s + ds / 2, x + ds / 2 * ax);
+                    var (cx, cz) = F(s + ds / 2, x + ds / 2 * bx);
+                    var (dx, dz) = F(s + ds, x + ds * cx);
+                    x += ds / 6 * (ax + 2 * bx + 2 * cx + dx);
+                    z += ds / 6 * (az + 2 * bz + 2 * cz + dz);
+                }
+                points[k] = (x, z);
+            }
+            return points;
+        }
+        double AtI(double h)
+        {
+            double a = -1e3 * (h + w * l0 + p * span), b = -a;
+            for (var k = 0; k < 70; k++) { var m = (a + b) / 2; if (Walk(h, m)[pieces].Up < rise) a = m; else b = m; }
+            return (a + b) / 2;
+        }
+        double lo = 1e-6 * (w * l0 + p * span), hi = 1e6 * (w * l0 + p * span);
+        for (var k = 0; k < 60; k++) { var m = Math.Sqrt(lo * hi); if (Walk(m, AtI(m))[pieces].Along < span) lo = m; else hi = m; }
+        var at = Math.Sqrt(lo * hi);
+        return Walk(at, AtI(at));
+    }
+
     static (double Along, double Down)[] ProjectedCurve(double l0, double chord, double w, double p, int pieces)
     {
         const int Steps = 400;
@@ -473,15 +550,12 @@ public sealed partial class SdbEdits
 
     /// <summary>Reverses a cable, as EditFrame.ChangeConnectivity(cable, J, I) does (P15i CPM-CAB4 from P15h, 2026-12-16):
     /// the joints swap and both axes tables are worked from J to I, as for a frame; its curve points, shape and
-    /// tensions stay. Only a level cable was seen: a sloping one is refused.</summary>
+    /// tensions stay, a sloping cable's too (Y4b, 2026-12-23), until SAP2000 works them out again.</summary>
     public void ReverseCable(string name)
     {
         Unlocked();
         var f = Find(List("Frames"), FName, name, "cable", "S_LINEOBJECTS", 4).Items!;
         if (f.FindIndex(x => x.Name == "Cable") is var at and >= 0 && f[at].Items is null) throw Refused($"reversing {name} as a cable: it is not one");
-        var points = List("Points");
-        var (i, j) = (Item(points, (int)f[FJointI].Number, "joint").Items!, Item(points, (int)f[FJointJ].Number, "joint").Items!);
-        if (Math.Abs(j[JZ].Double - i[JZ].Double) > 0) throw Refused($"reversing sloping cable {name}: the save showed a level one only");
         ReverseFrame(name);
     }
 
@@ -605,6 +679,52 @@ static class Catenary
         var chord = Math.Sqrt(span * span + rise * rise);
         double lo = chord * 0.5, hi = chord * 2 + 4 * sag;
         for (var k = 0; k < 100; k++) { var m = (lo + hi) / 2; if (Sloping(span, rise, w, ea, m).Sag < sag) lo = m; else hi = m; }
+        return (lo + hi) / 2;
+    }
+
+    /// <summary>How far along and up from the I end the stretched cable is, s along its undeformed length.</summary>
+    public static (double Along, double Up) SlopingPoint(double h, double v, double w, double ea, double s) =>
+        (h * s / ea + h / w * (Math.Asinh((v + w * s) / h) - Math.Asinh(v / h)),
+         (v * s + w * s * s / 2) / ea + (2 * v * s + w * s * s) / (Math.Sqrt(h * h + v * v) + Math.Sqrt(h * h + (v + w * s) * (v + w * s))));
+
+    /// <summary>The undeformed length that puts a sloping cable's low point this far below its lower end (Y4c, 2026-12-23).</summary>
+    public static double SlopingLow(double span, double rise, double w, double ea, double low)
+    {
+        var chord = Math.Sqrt(span * span + rise * rise);
+        double lo = chord * 0.5, hi = chord * 2 + 4 * low;
+        for (var k = 0; k < 100; k++) { var m = (lo + hi) / 2; if (Sloping(span, rise, w, ea, m).Low < low) lo = m; else hi = m; }
+        return (lo + hi) / 2;
+    }
+
+    /// <summary>A sloping cable's tension at its I end (0), its J end (1) or level (2).</summary>
+    static double SlopingPull(double span, double rise, double w, double ea, double l0, int where)
+    {
+        var (h, v, _, _) = Sloping(span, rise, w, ea, l0);
+        return where == 2 ? h : where == 0 ? Math.Sqrt(h * h + v * v) : Math.Sqrt(h * h + (v + w * l0) * (v + w * l0));
+    }
+
+    /// <summary>The undeformed length whose tension at one end is the least, as for a level cable (F9 CB-1, CB-2).</summary>
+    public static double SlopingLeast(double span, double rise, double w, double ea, bool atJ)
+    {
+        var chord = Math.Sqrt(span * span + rise * rise);
+        double a = chord, b = 3 * chord, g = (Math.Sqrt(5) - 1) / 2;
+        for (var k = 0; k < 60; k++)
+        {
+            double p = b - g * (b - a), q = a + g * (b - a);
+            if (SlopingPull(span, rise, w, ea, p, atJ ? 1 : 0) < SlopingPull(span, rise, w, ea, q, atJ ? 1 : 0)) b = q; else a = p;
+        }
+        return (a + b) / 2;
+    }
+
+    /// <summary>The taut sloping cable with this tension at its I end (0, Y4d of 2026-12-23), its J end (1) or level (2).</summary>
+    public static double SlopingTension(double span, double rise, double w, double ea, double tension, int where)
+    {
+        var chord = Math.Sqrt(span * span + rise * rise);
+        var longest = where == 2 ? 3 * chord : SlopingLeast(span, rise, w, ea, where == 1);
+        var least = SlopingPull(span, rise, w, ea, longest, where);
+        if (tension < least) throw new NotSupportedException($"No cable {chord:G6} long between its ends has a tension of {tension:G6}: the least is {least:G6}.");
+        double lo = chord / (1 + tension / ea) * 0.99, hi = longest;
+        for (var k = 0; k < 100; k++) { var m = (lo + hi) / 2; if (SlopingPull(span, rise, w, ea, m, where) > tension) lo = m; else hi = m; }
         return (lo + hi) / 2;
     }
 

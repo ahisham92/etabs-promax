@@ -45,11 +45,22 @@ public sealed partial class SdbEdits
             NegForceSF = At(HScale) == At(HScale + 16) ? null : At(HScale + 16), NegDisplSF = At(HScale + 8) == At(HScale + 24) ? null : At(HScale + 24) };
         var mine = (byte[])b.Clone();
         foreach (var k in HingeMadeBy) if (mine[k] is 3 or 4) mine[k] = 2;
+        HingeUnits(mine, true);
         var want = HingeM3Bytes();
         PutHingeM3(want, hinge);
         // The sign of the 0 at -B is not a field.
         if (BinaryPrimitives.ReadDoubleLittleEndian(mine.AsSpan(HDispl + 24)) == 0) BinaryPrimitives.WriteDoubleLittleEndian(mine.AsSpan(HDispl + 24), -0.0);
         return mine.AsSpan().SequenceEqual(want) ? hinge : null;
+    }
+
+    /// <summary>The fields of a hinge generated for a frame: a property's but for the four whole numbers that say whose it is.</summary>
+    static HingeM3? ReadGeneratedM3(Value h)
+    {
+        var copy = Clone(h);
+        if (copy.Items?[^1].Bytes is not { Length: 7410 } b) return null;
+        b = copy.Items[^1].Bytes = (byte[])b.Clone();
+        HingeM3Bytes().AsSpan(7387, 16).CopyTo(b.AsSpan(7387));
+        return ReadHingeM3(copy);
     }
 
     static void PutHingeM3(byte[] b, HingeM3 h)
@@ -68,8 +79,6 @@ public sealed partial class SdbEdits
     static void Check(string name, HingeM3 h)
     {
         if (h.Force.Length != 9 || h.Displ.Length != 9 || h.Positive.Length != 3 || h.Negative.Length != 3) throw Refused($"hinge property {name} without its nine points and three acceptance values a side");
-        // X3b (2026-12-22) has a curvature's scale factor, the yield moment used; no save shows the word for the moment's with a curvature.
-        if (h.Curvature && !h.YieldForce) throw Refused($"hinge property {name} by curvature with a scale factor of its own for the moment");
         if (h.Symmetric && (h.NegForceSF is not null || h.NegDisplSF is not null)) throw Refused($"symmetric hinge property {name} with other scale factors on its negative side");
         if (h.Symmetric && (Enumerable.Range(0, 4).Any(i => h.Force[i] != -h.Force[8 - i] || h.Displ[i] != -h.Displ[8 - i]) || Enumerable.Range(0, 3).Any(i => h.Negative[i] != -h.Positive[i])))
             throw Refused($"symmetric hinge property {name} whose negative side is not its positive side's");
@@ -81,11 +90,11 @@ public sealed partial class SdbEdits
     {
         Check(name, hinge);
         AddDefaultHingeM3(name);
-        PutHingeM3(HingeProperties()[^1].Items![^1].Bytes, hinge);
+        PutHingeM3(HingeProperties().First(h => h.Field("Name")?.Text == name).Items![^1].Bytes, hinge);
     }
 
-    /// <summary>Gives a Moment M3 hinge property other fields, as S14b did to S14a's H1. Hinges SAP2000 generated from it for
-    /// frames keep a copy of its curve, and no save shows them changed, so a hinge assigned to frames is refused.</summary>
+    /// <summary>Gives a Moment M3 hinge property other fields, as S14b did to S14a's H1. The hinges generated from it for frames
+    /// take the same values, their own yield values kept (Y1b and Y1d, 2026-12-23).</summary>
     public void SetHingeM3(string name, HingeM3 hinge)
     {
         Unlocked();
@@ -94,8 +103,20 @@ public sealed partial class SdbEdits
         var p = list.FindIndex(h => h.Field("Name")?.Text == name);
         if (p < 0) throw new InvalidDataException($"The file has no hinge property {name}.");
         if (ReadHingeM3(list[p]) is null) throw Refused($"a change to hinge property {name}, which is not a Moment M3 hinge of known fields");
-        if (list.Any(h => h.Items?[^1].Bytes is { Length: 7410 } g && BinaryPrimitives.ReadInt32LittleEndian(g.AsSpan(7395)) == 2 && BinaryPrimitives.ReadInt32LittleEndian(g.AsSpan(7391)) == p + 1))
-            throw Refused($"a change to hinge property {name}, which frames have; no save shows their generated hinges changed");
+        var had = ReadHingeM3(list[p])!;
+        var frames = List("Frames");
+        var changes = new List<(byte[] Bytes, HingeM3 Hinge)>();
+        foreach (var b in HingesOnFrames().Where(b => BinaryPrimitives.ReadInt32LittleEndian(b) == p + 1))
+        {
+            // 0: SAP2000 generated none for this frame (W14a2's concrete frames).
+            if (BinaryPrimitives.ReadInt32LittleEndian(b.AsSpan(4)) == 0) continue;
+            var g = Item(list, BinaryPrimitives.ReadInt32LittleEndian(b.AsSpan(4)), "generated hinge");
+            var bytes = g.Items![^1].Bytes;
+            if (ReadGeneratedM3(g) is not { } own) throw Refused($"a change to hinge property {name}: the hinge {g.Field("Name")?.Text} generated from it is not of known fields");
+            var frame = Item(frames, BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(7399)), "frame");
+            changes.Add((bytes, ForFrame(hinge, frame, frame.Items![FName].Text, (had, own))));
+        }
+        foreach (var (bytes, h) in changes) PutHingeM3(bytes, h);
         PutHingeM3(list[p].Items![^1].Bytes, hinge);
     }
 
@@ -203,12 +224,20 @@ public sealed partial class SdbEdits
     }
 
     /// <summary>Which of S10's hinge types a hinge property is, or null.</summary>
-    internal static HingeKind? KindOf(Value h) => h.Items?[^1].Bytes is { Length: 7410 } b ? HingeKinds.FirstOrDefault(k => b.AsSpan().SequenceEqual(KindBytes(k))) : null;
+    internal static HingeKind? KindOf(Value h)
+    {
+        if (h.Items?[^1].Bytes is not { Length: 7410 } b) return null;
+        b = (byte[])b.Clone();
+        HingeUnits(b, true);
+        return HingeKinds.FirstOrDefault(k => b.AsSpan().SequenceEqual(KindBytes(k)));
+    }
 
     /// <summary>Adds a hinge property of one of S10's types with SAP2000's values, at the end of the list.</summary>
     public void AddHingeOfKind(string name, HingeKind kind)
     {
         AddDefaultHingeM3(name);
-        KindBytes(kind).CopyTo(HingeProperties()[^1].Items![^1].Bytes, 0);
+        var b = HingeProperties().First(h => h.Field("Name")?.Text == name).Items![^1].Bytes;
+        KindBytes(kind).CopyTo(b, 0);
+        if (InKn) HingeUnits(b, false);
     }
 }
