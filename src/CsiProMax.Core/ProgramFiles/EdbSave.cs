@@ -2991,7 +2991,7 @@ public static partial class EdbSave
         CutPlan(was, now, Do, No);
         TendonPlan(was, now, Joint, Do, No, names.Safe20 || names.Safe227);
         FloorVibrationPlan(was, now, Joint, Do, No);
-        PerformanceCheckPlan(was, now, Do);
+        PerformanceCheckPlan(was, now, (what, step) => Delete(-1, what, step), Do);
         HingeDefinitionPlan(was, now, Do);
         ParametricHingePlan(was, now, Do);
         ForceControlledPlan(was, now, Do);
