@@ -1453,7 +1453,7 @@ public static partial class SdbSave
             bool Alike(string a, string b) => a.Equals(b, StringComparison.OrdinalIgnoreCase)
                 || double.TryParse(a, NumberStyles.Float, CultureInfo.InvariantCulture, out var x) && double.TryParse(b, NumberStyles.Float, CultureInfo.InvariantCulture, out var y) && Math.Abs(x - y) <= 1e-9 * Math.Max(Math.Abs(x), Math.Abs(y));
             var to = want.Where(kv => fields(kv.Key) && kv.Value.Length > 0 && held.TryGetValue(kv.Key, out var v) && !Alike(v, kv.Value)).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase);
-            if (to.Count > 0) e.ChangeRow(table, held, to);
+            if (to.Count > 0) e.ChangeRow(table, held, to, ownOnly: true);
         }
     }
 
