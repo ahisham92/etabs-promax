@@ -279,6 +279,7 @@ public static class S2kWriter
         foreach (var x in m.LineAssigns)
         {
             if (!frameNames.TryGetValue((x.Label, x.Story), out var name)) continue;
+            foreach (var second in x.Seconds ?? []) notes.Add($"Frame {name} has a second frame on its line ({second.Section ?? "no section"}), which was left out: draw it in SAP2000 if it is meant.");
             // Design > ... > View/Revise Overwrites: SAP2000's own overwrite tables, a row per frame.
             foreach (var (owTable, owRows) in (x.Tables ?? []).Where(t => ProgramForms.IsSapOverwrite(t.Key) && t.Value.Count > 0))
                 (overwrites.TryGetValue(owTable, out var owList) ? owList : overwrites[owTable] = []).Add(new[] { ("Frame", name) }.Concat(ProgramForms.OverwriteCatalog(ProgramOptions.Sap2000)[owTable].Where(f => owRows[0].ContainsKey(f.Key)).Select(f => (f.Key, owRows[0][f.Key]))).ToList());
