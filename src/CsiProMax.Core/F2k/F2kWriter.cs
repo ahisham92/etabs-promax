@@ -670,11 +670,11 @@ public static class F2kWriter
                 var rows = new List<IReadOnlyList<(string, string)>>
                 {
                     Row(("Name", st.Name), ("Number Segments", I(pts.Count - 1)), ("Strip Start Point", pts[0]), ("Segment End Point", pts[1]),
-                        ("Start Width Left", N(st.WidthLeft)), ("Start Width Right", N(st.WidthRight)), ("End Width Left", N(st.WidthLeft)), ("End Width Right", N(st.WidthRight)), ("Auto Widen", "No"), ("Layer", st.Layer)),
+                        ("Start Width Left", N(st.WidthLeft)), ("Start Width Right", N(st.WidthRight)), ("End Width Left", N(st.WidthAt(1).Left)), ("End Width Right", N(st.WidthAt(1).Right)), ("Auto Widen", "No"), ("Layer", st.Layer)),
                 };
                 // A strip of more segments: a row for each further segment end, with its widths.
                 for (var n = 2; n < pts.Count; n++)
-                    rows.Add(Row(("Name", st.Name), ("Segment End Point", pts[n]), ("End Width Left", N(st.WidthLeft)), ("End Width Right", N(st.WidthRight))));
+                    rows.Add(Row(("Name", st.Name), ("Segment End Point", pts[n]), ("End Width Left", N(st.WidthAt(n).Left)), ("End Width Right", N(st.WidthAt(n).Right))));
                 return rows;
             })));
 

@@ -101,6 +101,80 @@ public sealed partial class SdbEdits
         if (!tableMade) RebuildPlanLines(cs, auto);
     }
 
+    /// <summary>A grid line, and the developed elevation of a Z line, as SAP2000 26.3 made them in a model with none (SF1-link, below).</summary>
+    const string GridLineSf1 = "0107535F475549444502000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001000000010000008080800000FC87F4DBD781034000020000000000000001000000010001",
+        ZElevationSf1 = "010C444556454C455641525241590100000001045A3E3E31010000000000000000000000000000010000000300000000000000000000000103000000000000000000000000000000000000000000000000000000010A00000001010101010101010101010C444953504C4159415252415902000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000103000000000000000000000000000000000000000000000000000000010300000000000000000000000000000000000000000000000000000001030000000000000000000000000000000000000000000000000000000103000000000000000000000000000000000000000000000000000000010300000000000000000000000000000000000000000000000000000000000000000000000103000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000011D535F4C6F61645061747465726E4F626A65637441737369676E446174610200000000000000FEFFFFFF0100000001000000000001000000000100000000010000000001000000000000010000000000010000000100000000010000000000000100000000010000000000000100010000000A00000000010000000A00000003000000000001000000FEFFFFFF0001000000000100000000010000000001000000000001000000010000000000010000000100000000010000000001000000000100000000";
+
+    /// <summary>Gives a system with no grid lines its first ones. SAP2000 26.3 did it to SF1, a model made with no grid, when
+    /// it was opened on the screen (SF1 and SF1-link, Ahmed's PC, 2026-12-23: X 0 and 12, Y 0 and 12, Z 0 and 3): the lines in their three lists
+    /// with their counts, fields 18 to 20 of the system at 1, a plan line for each X and Y line with the number of Z lines in its
+    /// field 17, and a developed elevation for every line, the Z ones last.</summary>
+    public void FirstGridLines(string system, IReadOnlyList<SystemLine> gridLines)
+    {
+        var cs = GridSystem(system);
+        var f = cs.Items!;
+        if (List("CoordSystems").IndexOf(cs) != 0 || f[1].Number != 1 || Enumerable.Range(0, 3).Any(k => GridLines(cs, k).Count > 0)) throw Refused($"the first grid lines of {system}: the save showed the global system with none");
+        if (Enumerable.Range(0, 2).Any(k => !gridLines.Any(l => l.Axis == k))) throw Refused($"the first grid lines of {system} without both X and Y lines");
+        if (gridLines.GroupBy(l => (l.Axis, l.At)).Any(g => g.Count() > 1)) throw new InvalidDataException($"{system} is given two grid lines at one place.");
+        var elevations = List("DevelopedElevations", create: true);
+        if (elevations.Count > 0) throw Refused($"the first grid lines of {system} in a model that has developed elevations");
+        Value Seed(string hex) => Model.Layouts.ReadRecord(Convert.FromHexString(hex), Model.Version);
+        var like = Seed(GridLineSf1);
+        SetDouble(like.Items![14], cs.Field("BubbleSize")!.Double);
+        for (var axis = 0; axis < 3; axis++)
+        {
+            var mine = gridLines.Where(l => l.Axis == axis).OrderBy(l => l.At).ToList();
+            f[2 + axis].Number = mine.Count;
+            if (mine.Count == 0) continue;
+            var holder = cs.Field(axis switch { 0 => "XGrids", 1 => "YGrids", _ => "ZGrids" })!;
+            holder.Items = [.. mine.Select(l =>
+            {
+                var g = Clone(like);
+                SetText(g.Field("GridID")!, l.Id);
+                SetDouble(g.Field("Coordinate")!, l.At);
+                g.Field("Color")!.Number = l.Color;
+                foreach (var (k, v) in new[] { (11, l.Primary ? 1 : 2), (15, l.BubbleAtStart ? 1 : 0), (19, l.Visible ? 1 : 0) }) g.Items![k].Number = v;
+                return g;
+            })];
+            Count(holder);
+        }
+        foreach (var i in new[] { 18, 19, 20 }) SetDouble(f[i], 1);
+        // One plan line each way and one Z elevation to build the rest from.
+        var general = cs.Field("GeneralGrids")!;
+        general.Items = [.. new[] { 1, 2 }.Select(k => { var p = Clone(like); p.Items![2].Number = k; p.Items[17].Number = f[4].Number; return p; })];
+        var zs = GridLines(cs, 2);
+        elevations.AddRange(Enumerable.Range(0, Math.Max(zs.Count, 1)).Select(k =>
+        {
+            var e = Seed(ZElevationSf1);
+            SetText(e.Field("Name")!, "Z>>" + (k + 1).ToString(CultureInfo.InvariantCulture));
+            if (k < zs.Count) SetDouble(e.Field("Coordinate")!, zs[k].Field("Coordinate")!.Double);
+            return e;
+        }));
+        RebuildPlanLines(cs, 0);
+        if (zs.Count > 0) return;
+        elevations.RemoveAt(elevations.Count - 1);
+        var list = root.Field("DevelopedElevations")!;
+        if (elevations.Count == 0) { list.Items = null; list.Rows = list.Columns = 0; } else Recount("DevelopedElevations");
+    }
+
+    /// <summary>Gives an X, Y or Z line another label, type, colour, visibility or bubble end: the fields <see cref="AddGridLine"/>
+    /// sets on a new line. Its plan line is named by its place and takes only the bubble end, as when SAP2000 builds it.</summary>
+    public void ChangeGridLine(string system, string axis, string from, double coordinate, string id, bool primary, long color, bool visible, bool bubbleAtStart)
+    {
+        var cs = GridSystem(system);
+        var a = axis.ToUpperInvariant() switch { "X" => 0, "Y" => 1, _ => 2 };
+        var g = GridLines(cs, a).Where(l => l.Field("Coordinate")!.Double == coordinate && l.Field("GridID")!.Text == from).ToList() is [var only] ? only
+            : throw new InvalidDataException($"{system} has no single {axis} grid line {from} at {N(coordinate)}.");
+        SetText(g.Field("GridID")!, id);
+        g.Items![11].Number = primary ? 1 : 2;
+        g.Field("Color")!.Number = color;
+        g.Items[19].Number = visible ? 1 : 0;
+        g.Items[15].Number = bubbleAtStart ? 1 : 0;
+        if (a == 2) return;
+        var label = (a == 0 ? "X=" : "Y=") + Label(coordinate);
+        foreach (var p in (cs.Field("GeneralGrids")?.Items ?? []).Where(p => p.Field("GridID")!.Text == label)) p.Items![15].Number = g.Items[15].Number;
+    }
+
     /// <summary>Sets a grid system's bubble size, the BubbleSize field of its record that the Grid Lines table gives on the
     /// system's first line (sap-vars v131: 3.25); nothing else in the system depends on it.</summary>
     public void SetGridBubbleSize(string system, double size)
@@ -199,6 +273,10 @@ public sealed partial class SdbEdits
         var m = Turn(aboutZ, aboutY, aboutX);
         var table = f[29].Items ?? throw Refused("a coordinate system with no turn matrix");
         for (var i = 0; i < 9; i++) SetDouble(table[i], m[i] + 0.0);
+        // A joint defined in it stays where it is in GLOBAL, so its three numbers in the system are worked out again.
+        var place = systems.IndexOf(c) + 1;
+        foreach (var j in List("Points").Where(p => Is(p, "S_POINTOBJECTS", 3) && p.Items![JSystem].Number == place).Select(p => p.Items!))
+            SetPlace(j, j[JX].Double, j[JY].Double, j[JZ].Double);
     }
 
     /// <summary>The X and Y lines of a system without a plan line of their own, when every plan line there is belongs to another line.</summary>
