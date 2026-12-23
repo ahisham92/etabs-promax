@@ -4023,6 +4023,7 @@ public sealed partial class EdbEdits
     /// it on the first change after the model had been analysed (11 of series 2).</summary>
     void Changed()
     {
+        changes++;
         var items = Model.Section(DesignSection).Items;
         if (items is { Count: > 12 } && items[12].Kind == Kind.Group && items[12].Items is { Count: 8 } wall && wall[7].Kind == Kind.Byte) wall[7].Number = 0;
         // The program gave every rebar without a GUID one of its own on that save too.

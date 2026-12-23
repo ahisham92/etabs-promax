@@ -77,6 +77,9 @@ public sealed partial class EdbEdits
         Changed();
     }
 
+    List<Value>? wallSections; // DeleteAreaAnywhere's, of the model as it was after this many changes
+    int changes, wallSectionsAt;
+
     /// <summary>Deletes a floor, wall or opening anywhere in the area list, as ETABS 23.2 did with F57 (area 1 of 1380,
     /// in groups All and Drop, R11) and F664 (R12): later areas move up one, groups drop it, its bay goes when no other
     /// area of the same bay list uses it, and corners nothing else uses go as the beam's ends did.</summary>
@@ -138,7 +141,10 @@ public sealed partial class EdbEdits
         RenumberLoadOwners(shells, number);
         RenumberInGroups(groups, "NAreas", number);
         // Each wall section's list of the areas that use it (field 10) is renumbered (R11).
-        foreach (var w in Enumerable.Range(1, Model.SectionCount).SelectMany(n => Model.Section(n).All("WallSection")))
+        // They are looked for once for a run of area deletes: the whole model read through for each of a story's 480 areas was minutes
+        // of a story delete on the run copy (2026-12-23). Any other edit in between (Changed) has them looked for again.
+        if (wallSections is null || wallSectionsAt != changes) wallSections = Enumerable.Range(1, Model.SectionCount).SelectMany(n => Model.Section(n).All("WallSection")).ToList();
+        foreach (var w in wallSections)
             if (w.Format == 3 && w.Items!.Count > 10 && w.Items[10].Items is { } users)
             {
                 users.RemoveAll(u => u.Number == number);
@@ -161,6 +167,7 @@ public sealed partial class EdbEdits
         foreach (var joint in orphans.OrderByDescending(n => n)) RemoveJoint(joint, joints, frames, shells, groups);
         DropOrphanPoints(joints);
         Changed();
+        wallSectionsAt = changes;
     }
 
     void DropOrphanPoints(List<Value> joints)
