@@ -449,6 +449,61 @@ static class SolvedResultsTests
             finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
         });
 
+        // Ahmed's large model, timed run of 2026-12-23: 5,318 of 120,000 elements' joint forces were not ETABS's until these two were known.
+        yield return ("a tie ETABS makes along mesh edges holds a wall's corner as a frame does", () => With((folder, _, _) =>
+        {
+            var file = Path.Combine(folder, "m5.Y_");
+            var m = CsiProMax.ProgramFiles.SolvedMembers.Open(file);
+            Check(m.Shells.Any(s => s.Joints.Any(j => m.Framed[j])) && m.Framed.Any(f => !f), "the model has corners with a frame and without");
+            // every frame named as ETABS names its own ties
+            var b = File.ReadAllBytes(file);
+            foreach (var name in m.Frames.Select(f => f.Frame.Name).Distinct())
+            {
+                byte[] had = [.. BitConverter.GetBytes(name.Length), .. System.Text.Encoding.Unicode.GetBytes(name)];
+                for (int at = 0, i; (i = b.AsSpan(at).IndexOf(had)) >= 0; at += i + 1) if (at + i >= 16 && BitConverter.ToInt32(b, at + i - 24) == 0x1B59) b[at + i + 4] = (byte)'@';
+            }
+            File.WriteAllBytes(file, b);
+            var tied = CsiProMax.ProgramFiles.SolvedMembers.Open(file);
+            Check(tied.Frames.Count == 0, $"{tied.Frames.Count} frames still have results of their own");
+            Check(tied.Framed.SequenceEqual(m.Framed), "the same corners are held");
+        }));
+
+        yield return ("a triangle takes three quarters of the membrane force of the P-delta case it starts from", () => With((folder, _, _) =>
+        {
+            var m = CsiProMax.ProgramFiles.SolvedMembers.Open(Path.Combine(folder, "m5.Y_"));
+            using var y = EtabsY.EtabsResults.Open(Path.Combine(folder, "m5.EDB"));
+            var u = y.GetDisplacements(y.Case("PX"))!;
+            var start = y.GetDisplacements(y.Case("Dead"))!.Select(d => d.Select(v => 1e4 * v).ToArray()).ToArray(); // made large: a floor carries little
+            var none = new double[m.Patterns.Count];
+            double Z(int j) => m.Xyz[3 * j + 2];
+            var at = Enumerable.Range(0, m.Shells.Count).First(k => m.Shells[k].Joints.All(j => Math.Abs(Z(j) - Z(m.Shells[k].Joints[0])) < 1e-9)); // of the floor
+            m.Shells[at] = m.Shells[at] with { Joints = m.Shells[at].Joints[..3], Axes = null, Loads = [] };
+            var s = new CsiProMax.ProgramFiles.SolvedShells(m);
+            double[] with = new double[24], without = new double[24], force = new double[32];
+            Check(s.Joints(at, u, start, none, with) && s.Joints(at, u, null, none, without) && s.Work(at, start, none, force), "the triangle");
+            double Mean(int c) => (force[c] + force[8 + c] + force[16 + c]) / 3; // F11, F22 and F12 along X and Y
+            var j3 = m.Shells[at].Joints;
+            double X(int k) => m.Xyz[3 * j3[k % 3]];
+            double Y(int k) => m.Xyz[3 * j3[k % 3] + 1];
+            var twice = (X(1) - X(0)) * (Y(2) - Y(0)) - (Y(1) - Y(0)) * (X(2) - X(0));
+            var dx = Enumerable.Range(0, 3).Select(k => (Y(k + 1) - Y(k + 2)) / twice).ToArray();
+            var dy = Enumerable.Range(0, 3).Select(k => (X(k + 2) - X(k + 1)) / twice).ToArray();
+            var most = 0.0;
+            for (var a = 0; a < 3; a++)
+            {
+                double gx = 0, gy = 0;
+                for (var k = 0; k < 3; k++) { gx += dx[k] * u[j3[k]][a]; gy += dy[k] * u[j3[k]][a]; }
+                for (var k = 0; k < 3; k++)
+                {
+                    var due = 0.75 * Math.Abs(twice) / 2 * (dx[k] * (Mean(0) * gx + Mean(2) * gy) + dy[k] * (Mean(2) * gx + Mean(1) * gy));
+                    var got = with[6 * k + a] - without[6 * k + a];
+                    most = Math.Max(most, Math.Abs(due));
+                    Check(Math.Abs(got - due) <= 1e-9 * with.Max(Math.Abs) + 1e-6 * Math.Abs(due), $"joint {k + 1}, axis {a + 1}: {got}, {due} due");
+                }
+            }
+            Check(most > 1e-6 * with.Max(Math.Abs), "the membrane force counts for something");
+        }));
+
         yield return ("a thick shell made stiff in shear is the thin shell ETABS proved, whichever way it is worked out", () => With((folder, _, _) =>
         {
             var m = CsiProMax.ProgramFiles.SolvedMembers.Open(Path.Combine(folder, "m5.Y_"));

@@ -602,9 +602,11 @@ public static class EngineRun
             NumericResults.Writer? numeric = null;
             List<string> wantedCalls = [];
             var shown = false;
+            // The story, modal and design tables shown first: what the model keeps when the program stops answering after them.
+            Pack.Built? back = null;
             if (need > 0 && !CheckLoss && copyName is not null && stamp is not null)
             {
-                var caseNames = window.Link.LoadCases();
+                var caseNames = NumericResults.Shown(window.Link.LoadCases(), _model!.Model.LoadCases.Select(c => c.Name));
                 wantedCalls = window.Link.Tables().Where(t => !t.Empty && Pack.Later(t)).Select(t => NumericResults.CallFor(t.Name)).OfType<string>().Distinct().ToList();
                 if (wantedCalls.Count > 0)
                 {
@@ -651,6 +653,7 @@ public static class EngineRun
                         buildCombos: CheckLoss ? null : Combos.Of(_model!.Model.Combos), quick: true);
                     try { Packs.PackLife.Write(packFile, pageFile, first.Zip, first.Content); }
                     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { lock (Gate) Lines.Add($"The first results could not be saved to {packFile}: {ex.Message}"); }
+                    back = first;
                     lock (Gate)
                     {
                         _first = first.Content;
@@ -669,7 +672,7 @@ public static class EngineRun
             HashSet<string> numericCalls = new(StringComparer.Ordinal);
             if (numeric is not null)
             {
-                Say($"Reading the joint and member results of {window.Link.LoadCases().Count} load cases that are not worked out from the displacements");
+                Say("Reading the joint and member results that are not worked out from the displacements");
                 try
                 {
                     numeric.Prove(window.Link, first: false);
@@ -694,9 +697,15 @@ public static class EngineRun
             var budgetWas = Pack.ResultsBudget;
             if (need > 0 && !CheckLoss) Pack.ResultsBudget = Pack.LargeMostTime;
             try { built = Pack.Build(window.Link, [], [], [], null, comments, by: "CSI ProMax Engine", instabilities: true, helpers: numeric is null ? helpers : null, modelStamp: _startStamp, later: numericCalls.Count > 0 ? ByNumbers : readLater ? Pack.Later : null, envelopes: true, objectCasesOnly: need > 0 && !CheckLoss, buildCombos: need > 0 && !CheckLoss ? Combos.Of(_model!.Model.Combos) : null); }
+            // The large timed run of 2026-12-23: ETABS stopped answering near the end, and an hour's results were thrown away.
+            catch (Exception ex) when (back is not null && !_cancel && ex is (EtabsException or InvalidOperationException))
+            {
+                built = back!;
+                lock (Gate) Lines.Add($"The other result tables could not all be read, so the model keeps the results shown so far: {ex.Message}");
+            }
             finally { oneRead?.Dispose(); Pack.Reading = null; Pack.ResultsBudget = budgetWas; if (traceWas is null) Pack.TraceFile = null; }
             try { if (numeric is not null) { var said = new List<string>(); numericCalls = numeric.Finish(window.Link, said); lock (Gate) Lines.AddRange(said); } }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { lock (Gate) Lines.Add($"The results folder could not be finished: {ex.Message}"); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or EtabsException or InvalidOperationException) { lock (Gate) Lines.Add($"The results folder could not be finished: {ex.Message}"); }
             finally { if (helpers is not null) { Say($"Closing the {helpers.Asked} helper window{(helpers.Asked == 1 ? "" : "s")}"); helpers.Dispose(); helpers = null; } }
             // Nothing dropped (Ahmed 2026-12-02, "without missing anything"): a result table the time limit ended is read
             // again for the load cases only, which the program gives fast; its combinations are built from them.
@@ -708,6 +717,7 @@ public static class EngineRun
                     lock (Gate) Lines.Add($"{again.Count} result tables the time limit ended were read for the load cases: {string.Join(", ", again.Take(8))}{(again.Count > 8 ? ", ..." : "")}.");
                 }
             }
+            catch (Exception ex) when (!_cancel && ex is (EtabsException or InvalidOperationException)) { lock (Gate) Lines.Add("The result tables the time limit ended could not be read again: " + ex.Message); }
             finally { envelopes.Dispose(); }
             // What came back against what the program holds, while it is still open: "results check.txt" beside the run copy.
             try

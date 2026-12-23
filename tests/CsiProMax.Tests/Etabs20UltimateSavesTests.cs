@@ -29,7 +29,7 @@ static class Etabs20UltimateSavesTests
     const string Joint = "23", Frame = "10", Point = "5", Story = "Story2";
     static readonly EdbEdits.Punching Studs = new(0, 0, null, 2, 0, 345, 10, 100);
     static readonly EdbEdits.Punching Edge1 = new(0, 2, null, 0, 0, 0, 0, 0);
-    static readonly EdbEdits.Punching UserPerimeter = new(0, 0, [(-400, -400), (400, -400), (400, 400), (-400, 400)], 0, 0, 0, 0, 0);
+    static readonly EdbEdits.Punching UserPerimeter = new(0, 0, [new(-400, -400), new(400, -400), new(400, 400), new(-400, 400)], 0, 0, 0, 0, 0);
 
     public static IEnumerable<(string, Action)> All()
     {
