@@ -7,15 +7,15 @@ namespace CsiProMax.ProgramFiles;
 /// <summary>
 /// Advanced local axes of frames, areas and links (Assign > ... > Local Axes, Advanced; Ahmed 2026-12-23). Each record keeps
 /// after its angle a byte that says they are used, the local plane, and a vector record (TYVectorSpecification) of the kind S11's section cut SC-ADV
-/// showed: the choice (1 Coord Dir, 2 Two Joints, 3 User Vector), the coordinate system's place, two directions or joint
-/// places, and the user vector. Objects never given any keep SAP2000's defaults there: plane 12 to Z then X for a frame or link, 32 to Z then Y for an
+/// showed: the choice (1 Coord Dir, 2 Two Joints, 3 User Vector), the coordinate system's place, two directions, the places of two joints
+/// (two whole numbers; AX1, 2026-12-23: the directions stay beside them), and the user vector. Objects never given any keep SAP2000's defaults there: plane 12 to Z then X for a frame or link, 32 to Z then Y for an
 /// area, and those give back exactly the axes SAP2000 saved for them. C2c to C2e (2026-12-23) show directions and a user vector.
 /// </summary>
 public sealed partial class SdbEdits
 {
-    /// <summary>A vector of an object's advanced axes: its choice, its two directions (1 X, 2 Y, 3 Z, negative the other way) or
-    /// joint places (0 the object's centre), and its own X, Y, Z.</summary>
-    public sealed record AxisVector(int Choice, long One, long Two, double[] Xyz);
+    /// <summary>A vector of an object's advanced axes: its choice, its two directions (1 X, 2 Y, 3 Z, negative the other way), its own
+    /// X, Y, Z, and the places of its two joints (0 the object's centre).</summary>
+    public sealed record AxisVector(int Choice, long One, long Two, double[] Xyz, int FirstJoint = 0, int SecondJoint = 0);
 
     /// <summary>An object's advanced axes: its plane, the vector its plane follows and, for a link, the one axis 1 follows when it has no length.</summary>
     public sealed record AdvancedAxes(int Plane, AxisVector InPlane, AxisVector? Axis);
@@ -38,7 +38,18 @@ public sealed partial class SdbEdits
     static double LengthOf(double[] v) => Math.Sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
     static double[] Unit(double[] v) { var r = 1 / LengthOf(v); return [v[0] * r, v[1] * r, v[2] * r]; }
 
-    static AxisVector ReadVector(Value v) => new((int)v.Items![0].Number, v.Items[2].Number, v.Items[3].Number, [v.Items[5].Double, v.Items[6].Double, v.Items[7].Double]);
+    static AxisVector ReadVector(Value v) => new((int)v.Items![0].Number, v.Items[2].Number, v.Items[3].Number, [v.Items[5].Double, v.Items[6].Double, v.Items[7].Double], VectorJoints(v).First, VectorJoints(v).Second);
+
+    /// <summary>The places of the two joints a vector record names, 0 for none.</summary>
+    static (int First, int Second) VectorJoints(Value v) => v.Items![4].Bytes is { Length: 8 } b ? (BinaryPrimitives.ReadInt32LittleEndian(b), BinaryPrimitives.ReadInt32LittleEndian(b.AsSpan(4))) : (0, 0);
+
+    static void PutVectorJoints(Value v, int first, int second)
+    {
+        var b = new byte[8];
+        BinaryPrimitives.WriteInt32LittleEndian(b, first);
+        BinaryPrimitives.WriteInt32LittleEndian(b.AsSpan(4), second);
+        v.Items![4].Bytes = b;
+    }
 
     static void PutVector(Value v, AxisVector a)
     {
@@ -46,6 +57,7 @@ public sealed partial class SdbEdits
         // Written as 1 (GLOBAL), a vector in another system would turn the object with no word.
         if (v.Items![1].Number > 1) throw Refused("a change to advanced axes in a coordinate system other than GLOBAL");
         (v.Items![0].Number, v.Items[1].Number, v.Items[2].Number, v.Items[3].Number) = (a.Choice, 1, a.One, a.Two);
+        PutVectorJoints(v, a.FirstJoint, a.SecondJoint);
         for (var k = 0; k < 3; k++) SetDouble(v.Items[5 + k], a.Xyz[k]);
     }
 
@@ -55,7 +67,7 @@ public sealed partial class SdbEdits
         string V(string k) => row.TryGetValue(k, out var v) ? v.Trim() : "";
         long Way(string w) => w.TrimStart('+', '-').ToUpperInvariant() switch { "X" => 1, "Y" => 2, "Z" => 3, _ => throw Refused($"{kind.ToLowerInvariant()} {name}'s advanced axes along {(w.Length == 0 ? "no direction" : w)}") } * (w.StartsWith('-') ? -1 : 1);
         double Num(string k) => double.TryParse(V(k), NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : 0;
-        long Joint(string k) => V(k) is "" or "None" or "0" ? 0 : PointPlace(V(k));
+        int Joint(string k) => V(k) is "" or "None" or "0" ? 0 : (int)PointPlace(V(k));
         var had = DefaultAxes(kind);
         AxisVector One(string pre, string d1, string? d2, AxisVector d)
         {
@@ -68,7 +80,7 @@ public sealed partial class SdbEdits
             return choice switch
             {
                 1 => Directions(1),
-                2 => d with { Choice = 2, One = Joint(pre + "VecJt1"), Two = Joint(pre + "VecJt2") },
+                2 => Directions(2) with { FirstJoint = Joint(pre + "VecJt1"), SecondJoint = Joint(pre + "VecJt2") }, // and beside two joints (AX1)
                 3 => Directions(3), // the directions stay beside a vector of the user's own (C2c F-AY)
                 _ => throw Refused($"{kind.ToLowerInvariant()} {name}'s advanced axes by {V(pre + "Option1")}"),
             };
@@ -91,11 +103,9 @@ public sealed partial class SdbEdits
             row[pre + "Option1"] = v.Choice is >= 1 and <= 3 ? AxisChoices[v.Choice - 1] : v.Choice.ToString(CultureInfo.InvariantCulture);
             // SAP2000's export has every field, whichever its choice uses (C2c, C2e, 2026-12-23).
             row[pre + "CoordSys"] = own > 1 && system is not null ? system(own) : "GLOBAL";
-            var d = pre == "Ax" ? DefaultAxes(kind).Axis! : DefaultAxes(kind).InPlane;
-            var ways = v.Choice == 2 ? d : v;
-            if (pre == "Ax") row["AxCoordDir"] = Way(ways.One);
-            else (row["CoordDir1"], row["CoordDir2"]) = (Way(ways.One), Way(ways.Two));
-            (row[pre + "VecJt1"], row[pre + "VecJt2"]) = v.Choice == 2 ? (Joint(v.One), Joint(v.Two)) : ("None", "None");
+            if (pre == "Ax") row["AxCoordDir"] = Way(v.One);
+            else (row["CoordDir1"], row["CoordDir2"]) = (Way(v.One), Way(v.Two));
+            (row[pre + "VecJt1"], row[pre + "VecJt2"]) = v.Choice == 2 ? (Joint(v.FirstJoint), Joint(v.SecondJoint)) : ("None", "None");
             for (var k = 0; k < 3; k++) row[pre + "Vec" + "XYZ"[k]] = N(v.Xyz[k]);
         }
         if (at.Axis is { } axis) Put("Ax", ReadVector(record.Items[axis]), record.Items[axis].Items![1].Number);
@@ -132,7 +142,7 @@ public sealed partial class SdbEdits
         double[] At(long place) => place == 0 ? centre : Item(List("Points"), (int)place, "joint").Items is { } p ? [p[JX].Double, p[JY].Double, p[JZ].Double] : centre;
         if (v.Choice == 1) return new[] { v.One, v.Two }.Where(w => w != 0).Select(UnitOf).FirstOrDefault(Usable);
         if (v.Choice == 3) return Usable(v.Xyz) ? v.Xyz : null;
-        var (a, b) = (At(v.One), At(v.Two));
+        var (a, b) = (At(v.FirstJoint), At(v.SecondJoint));
         double[] d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
         return Usable(d) ? d : null;
     }
@@ -227,7 +237,8 @@ public sealed partial class SdbEdits
         var m = AxesAtPlaces(kind, record, PlacesOf(kind, record));
         SetAxes(f[at.Axes], m);
         SetAxes(f[at.Axes2], m);
-        // Directions, a user's vector and an angle alone are as SAP2000 saved them (C2c to C2e, 2026-12-23); between two joints is not.
-        if (axes.InPlane.Choice == 2 || axes.Axis?.Choice == 2) NotProven($"{kind.ToLowerInvariant()} {name}'s local axes {(advanced is null ? $"at {N(degrees)} degrees" : "by the advanced form")}");
+        // Directions, a user's vector and an angle alone are as SAP2000 saved them (C2c to C2e, 2026-12-23), and so is a frame's or an area's plane
+        // by two joints (AX1); a link's, and one with the object's own centre for a joint, are not.
+        if (axes.InPlane is { Choice: 2 } two && (kind == "Link" || two.FirstJoint == 0 || two.SecondJoint == 0) || axes.Axis?.Choice == 2) NotProven($"{kind.ToLowerInvariant()} {name}'s local axes {(advanced is null ? $"at {N(degrees)} degrees" : "by the advanced form")}");
     }
 }
