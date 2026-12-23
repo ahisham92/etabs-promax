@@ -255,7 +255,7 @@ public static class Pack
         JsonObject? checks, JsonArray? comments, int mostRows = DefaultMostRows, string by = "", bool withTables = true,
         IReadOnlyList<string>? designFiles = null, bool instabilities = false, JsonObject? auto = null, string? fileAs = null, bool zip = true, Packs.PackHelpers? helpers = null, string? modelStamp = null, bool quick = false, Func<TableName, bool>? later = null,
         bool envelopes = false, IReadOnlyList<string>? objectCombos = null, bool objectCasesOnly = false, Func<TableName, bool>? leaveOut = null,
-        IReadOnlyDictionary<string, Combos.Def>? buildCombos = null)
+        IReadOnlyDictionary<string, Combos.Def>? buildCombos = null, bool onlyLater = false)
     {
         // Every table is listed once and read once while the pack is written (with the checks before it, when the caller
         // started the session): the program is not asked again for what it gave already.
@@ -313,6 +313,8 @@ public static class Pack
         timing.Step("drawing");
 
         var known = withTables ? e.Tables() : [];
+        // The first thing a large model's run shows: the model with the tables read when they are opened, and no other.
+        if (onlyLater && later is not null) known = known.Where(later).ToList();
         // Tables a caller leaves out (leaveOut), named in the notes.
         if (leaveOut is not null && known.Where(t => !t.Empty && leaveOut(t)).Select(t => t.Name).Distinct().ToList() is { Count: > 0 } out1)
         {
@@ -376,7 +378,9 @@ public static class Pack
             model["wall_labels"] = DesignResults.WallLabels(e, known, notes);
         else if (e is OfflineEtabs) model["wall_labels"] = DesignResults.WallLabels(e, [], notes);
 
-        var content = new JsonObject { ["manifest"] = manifest, ["model"] = model, ["checks"] = checks, ["comments"] = comments ?? [], ["tables"] = tables };
+        // The comments and checks are copied in: a run writes several packs with the same ones, and a node can only be in one
+        // ("The node already has a parent" stopped the timed Run of a small model on Ahmed's PC, 2026-12-23).
+        var content = new JsonObject { ["manifest"] = manifest, ["model"] = model, ["checks"] = checks?.DeepClone(), ["comments"] = comments?.DeepClone() ?? new JsonArray(), ["tables"] = tables };
         // What stops the analysis, as the checker found it when the pack was made: the Viewer lists and marks it.
         if (instabilities && !quick && frames.Count + areas.Count <= StabilityPackLimit)
         {
