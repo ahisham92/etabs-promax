@@ -318,6 +318,24 @@ static class SolvedResultsTests
             Check(Math.Abs(kept / mine - 1) < 1e-6, $"{kept} read from ETABS, {mine} worked out");
         }));
 
+        yield return ("results worked out at once: a combination keeps both rows of a member at one station (each side of a point load)", () =>
+        {
+            static NumericResults.Read Frame(string[] steps, double[] v2) => new()
+            {
+                Rows = v2.Length, Texts = [("Elm", v2.Select(_ => "B1").ToArray()), ("StepType", steps)],
+                Numbers = [("ElmSta", v2.Select((_, i) => i % 3 == 0 ? 0.0 : 2).ToArray()), ("V2", v2)],
+            };
+            var cases = new Dictionary<string, NumericResults.Read>
+            {
+                ["P"] = Frame(["Single Value", "Single Value", "Single Value"], [-5, -5, 5]),
+                ["W"] = Frame(["Max", "Max", "Max", "Min", "Min", "Min"], [1, 1, 2, -1, -1, -2]),
+            };
+            var defs = Combos.Of([new() { Name = "C", Lines = [["LOADCASE", "\"P\"", "SF", "2"], ["LOADCASE", "\"W\"", "SF", "1"]] }, new() { Name = "D", Lines = [["LOADCASE", "\"P\"", "SF", "2"]] }]);
+            double[] V2(string combo) => Combos.Build("FrameForce", combo, defs, c => cases[c]).Numbers.First(n => n.Name == "V2").Values;
+            Check(V2("D").SequenceEqual([-10.0, -10, 10]), "one load case: " + string.Join(", ", V2("D")));
+            Check(V2("C").SequenceEqual([-9.0, -11, -9, -11, 12, 8]), "with one that has a largest and a smallest: " + string.Join(", ", V2("C")));
+        });
+
         yield return ("results worked out at once: the run shows them first, and the Engine says when they are not proven yet", () =>
         {
             var root = SourceText.Root();
