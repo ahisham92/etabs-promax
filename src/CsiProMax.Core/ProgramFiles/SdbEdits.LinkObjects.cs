@@ -127,18 +127,8 @@ public sealed partial class SdbEdits
     public void AddLinkDeformation(string link, string pattern, IReadOnlyList<double?> values, IReadOnlyList<double>? places = null)
     {
         Unlocked();
-        if (values.Count != 6 || places is { Count: not 6 }) throw new ArgumentException("A link's load has six values.");
-        var r = Blank(places is null ? "TYDefLoad" : "TYTFLoad", 1);
-        r.Items![0].Number = 1;
         var place = LinkPlace(link);
-        r.Field("Link")!.Number = place;
-        r.Field("Pattern")!.Number = PatternPlace1(pattern);
-        var include = r.Field("Include")!;
-        include.Items = [.. values.Select(v => new Value { Kind = RecordLayouts.Kind.Byte, Number = v is null ? 0 : 1 })];
-        Count(include);
-        SetDoubles(r.Field("Values")!, [.. values.Select(v => v ?? 0)]);
-        // A force the load does not have keeps a relative distance of 1 (C2f).
-        if (places is not null) SetDoubles(r.Field("RelLoc")!, [.. places.Select((p, i) => values[i] is null ? 1 : p)]);
+        var r = SixPartLoad(place, pattern, values, places);
         Append(places is null ? "LinkDeformationLoads" : "LinkTargetForceLoads", r, "Link", place, "a link load", atEnd: true);
     }
 

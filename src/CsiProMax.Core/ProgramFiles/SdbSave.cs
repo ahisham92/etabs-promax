@@ -605,6 +605,10 @@ public static partial class SdbSave
             if (t.TryGetValue(t1, out var angles)) t[t1] = [.. angles.Where(r => D(r, "Angle") != 0).Select(r => new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { [kind] = S(r, kind), ["Angle"] = S(r, "Angle") })];
             if (t.TryGetValue(t2, out var advanced)) t[t2] = [.. advanced.Select(r => SdbEdits.PlainAxesRow(kind, r))];
         }
+        // A strain load says the same, and its value under Strain or Curvature, whichever its component is.
+        if (t.TryGetValue("FRAME LOADS - STRAIN", out var strained))
+            t["FRAME LOADS - STRAIN"] = [.. strained.Select(r => new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["Frame"] = S(r, "Frame"), ["LoadPat"] = S(r, "LoadPat"), ["Component"] = S(r, "Component"),
+                [Curved(r) ? "Curvature" : "Strain"] = S(r, Curved(r) ? "Curvature" : "Strain") is { Length: > 0 } v ? v : "0", ["JtPattern"] = S(r, "JtPattern") is { Length: > 0 } by ? by : "None" })];
         // A temperature load says which joint pattern multiplies it, None for none (C1h, C1i).
         if (t.TryGetValue("FRAME LOADS - TEMPERATURE", out var heated) && heated.Exists(r => S(r, "JtPattern").Length == 0))
             t["FRAME LOADS - TEMPERATURE"] = [.. heated.Select(r => S(r, "JtPattern").Length > 0 ? r : new Dictionary<string, string>(r, StringComparer.OrdinalIgnoreCase) { ["JtPattern"] = "None" })];
@@ -623,12 +627,13 @@ public static partial class SdbSave
         // (X, Y, Z); one whose system the model has not is left to be refused by name (Ahmed 2026-12-23).
         Plain(file);
         Plain(engine);
-        // A link's load says of each of its six parts whether it is there, as SAP2000's export does (C2f).
-        foreach (var (table, names) in new[] { ("LINK LOADS - DEFORMATION", new[] { "U1", "U2", "U3", "R1", "R2", "R3" }), ("LINK LOADS - TARGET FORCE", ["P", "V2", "V3", "T", "M2", "M3"]) })
+        // A link's or a frame's load says of each of its six parts whether it is there, as SAP2000's export does (C2f).
+        foreach (var (table, on6, names) in new[] { ("LINK LOADS - DEFORMATION", "Link", SdbEdits.DeformationNames), ("LINK LOADS - TARGET FORCE", "Link", SdbEdits.TargetForceNames),
+            ("FRAME LOADS - DEFORMATION", "Frame", SdbEdits.DeformationNames), ("FRAME LOADS - TARGET FORCE", "Frame", SdbEdits.TargetForceNames) })
             if (engine.TryGetValue(table, out var linkRows))
                 engine[table] = [.. linkRows.Select(r =>
                 {
-                    var c = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["Link"] = S(r, "Link"), ["LoadPat"] = S(r, "LoadPat") };
+                    var c = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { [on6] = S(r, on6), ["LoadPat"] = S(r, "LoadPat") };
                     foreach (var k in names)
                     {
                         var on = S(r, "Include" + k) is { Length: > 0 } said ? said.Equals("Yes", StringComparison.OrdinalIgnoreCase) : S(r, k).Length > 0;
@@ -1240,6 +1245,8 @@ public static partial class SdbSave
     }
 
     static string S(Dictionary<string, string> r, string key) => r.TryGetValue(key, out var v) ? v : "";
+    /// <summary>Whether a frame strain load's component is a curvature.</summary>
+    static bool Curved(Dictionary<string, string> r) => S(r, "Component").StartsWith("Curvature", StringComparison.OrdinalIgnoreCase);
     static double D(Dictionary<string, string> r, string key) =>
         double.TryParse(S(r, key), NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : throw new InvalidDataException($"{key} is not a number ({S(r, key)}) in {Row(r)}");
     static bool TwoFlanges(Dictionary<string, string> r) => Num(r, "t2b") > 0 && Num(r, "t2b") != Num(r, "t2") || Num(r, "tfb") > 0 && Num(r, "tfb") != Num(r, "tf");
@@ -2051,7 +2058,7 @@ public static partial class SdbSave
         }
 
         // New loads on joints and frames (point and temperature), in any pattern.
-        foreach (var table in new[] { "JOINT LOADS - FORCE", "FRAME LOADS - POINT", "FRAME LOADS - TEMPERATURE", "JOINT LOADS - GROUND DISPLACEMENT", "FRAME LOADS - GRAVITY" })
+        foreach (var table in new[] { "JOINT LOADS - FORCE", "FRAME LOADS - POINT", "FRAME LOADS - TEMPERATURE", "JOINT LOADS - GROUND DISPLACEMENT", "FRAME LOADS - GRAVITY", "FRAME LOADS - STRAIN", "FRAME LOADS - DEFORMATION", "FRAME LOADS - TARGET FORCE" })
         {
             var (gone, added) = Diff(T(was, table), T(now, table));
             // A joint force of the file changed or taken away (a code's story forces given again, set_lateral_load on D19011,
@@ -2094,8 +2101,9 @@ public static partial class SdbSave
             {
                 var on = S(r, S(r, "Frame").Length > 0 ? "Frame" : "Joint");
                 string[] fields = table switch { "FRAME LOADS - POINT" => ["RelDist", S(r, "Moment").Length > 0 ? "Moment" : "Force"], "FRAME LOADS - GRAVITY" => ["MultiplierX", "MultiplierY", "MultiplierZ"],
+                    "FRAME LOADS - STRAIN" => [Curved(r) ? "Curvature" : "Strain"], "FRAME LOADS - TARGET FORCE" => [.. SdbEdits.TargetForceNames.Where(k => S(r, k).Length > 0)], "FRAME LOADS - DEFORMATION" => [.. SdbEdits.DeformationNames.Where(k => S(r, k).Length > 0)],
                     "JOINT LOADS - FORCE" => ["F1", "F2", "F3", "M1", "M2", "M3"], _ => ["U1", "U2", "U3", "R1", "R2", "R3"] };
-                long? way = Directions.TryGetValue(S(r, "Dir"), out var w) ? w : null;
+                long? way = Directions.TryGetValue(S(r, "Dir"), out var w) ? w : table == "FRAME LOADS - STRAIN" ? Array.IndexOf(SdbEdits.StrainComponents, S(r, "Component")) + 1 : null;
                 Do($"{on}: take off a load in {S(r, "LoadPat")} ({table})", e => e.DeleteLoad(table, on, S(r, "LoadPat"), way, Values(r, fields)));
             }
             foreach (var r in added)
@@ -2124,6 +2132,18 @@ public static partial class SdbSave
                         // P1: FrameObj.SetLoadGravity in GLOBAL (SdbEdits.AddFrameGravity).
                         var gf = S(r, "Frame"); var (mx, my, mz) = (D(r, "MultiplierX"), D(r, "MultiplierY"), D(r, "MultiplierZ"));
                         Do($"frame {gf}: gravity {N(mx)} {N(my)} {N(mz)} in {pattern}", e => e.AddFrameGravity(gf, pattern, mx, my, mz, S(r, "CoordSys")));
+                        break;
+                    case "FRAME LOADS - STRAIN":
+                        var sf = S(r, "Frame"); var (part, strain) = (S(r, "Component"), D(r, Curved(r) ? "Curvature" : "Strain")); var sby = S(r, "JtPattern");
+                        if (!SdbEdits.StrainComponents.Contains(part, StringComparer.OrdinalIgnoreCase)) { No($"frame strain load {Row(r)}"); break; }
+                        Do($"frame {sf}: {part} {N(strain)} in {pattern}{(sby is "" or "None" ? "" : $" by {sby}")}", e => e.AddFrameStrain(sf, pattern, part, strain, sby));
+                        break;
+                    case "FRAME LOADS - DEFORMATION" or "FRAME LOADS - TARGET FORCE":
+                        var (df, forces) = (S(r, "Frame"), table == "FRAME LOADS - TARGET FORCE");
+                        var six = forces ? SdbEdits.TargetForceNames : SdbEdits.DeformationNames;
+                        double?[] parts = [.. six.Select(k => S(r, k).Length > 0 ? D(r, k) : (double?)null)];
+                        double[]? where = forces ? [.. six.Select(k => S(r, "RelLoc" + k).Length > 0 ? D(r, "RelLoc" + k) : 0.5)] : null;
+                        Do($"frame {df}: {(forces ? "target force" : "deformation")} {string.Join(" ", six.Where((_, i) => parts[i] is not null).Select(k => $"{k} {S(r, k)}"))} in {pattern}", e => e.AddFrameDeformation(df, pattern, parts, where));
                         break;
                     default:
                         var ft = S(r, "Frame"); var (heat, t) = Temperature(r); var jp = S(r, "JtPattern");
