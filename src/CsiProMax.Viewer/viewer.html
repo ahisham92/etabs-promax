@@ -13743,7 +13743,7 @@ async function hmSapCableTargetForce() {
 async function hmSapTendonForce() {
   const s = await sapLdStart("tendon"); if (!s) return; const {names, defs, u} = s, st = `${u.f}/${u.l}²`;
   const si = u.f === "kN" && u.l === "m", def = {stress: si ? 1500000 : 0, curv: 0.15, wob: si ? 0.003 : 0, slip: si ? 0.006 : 0, es: 0, cr: si ? 35000 : 0, sh: si ? 48000 : 0, re: si ? 35000 : 0};
-  const jack = [["I-End", "I-End (Start) of Tendon"], ["J-End", "J-End (End) of Tendon"], ["Both Ends", "Both Ends Simultaneously"]];
+  const jack = [["I-End", "I-End (Start) of Tendon"], ["J-End", "J-End (End) of Tendon"], ["Both", "Both Ends Simultaneously"]];
   const row = (l, id, v, unit) => `<span>${l}</span><input id="${id}" value="${v}" style="width:95px"><span class="u">${esc(unit)}</span>`;
   const g = rows => `<div style="display:grid;grid-template-columns:270px 100px 50px;gap:6px 8px;align-items:center">${rows}</div>`;
   const d = dialog("Assign Tendon Load", `${sapFormCss}<div class="sapF">
@@ -14334,6 +14334,11 @@ function hmSapFrameHingeOverwrites() {
 // Assigns 00 - Hinge Distribution Type and 02 - User Defined Properties rows; auto hinges go through the native hinges.
 const sapHgeTypes = [["Nonlinear Beam Column", "Nonlinear Beam Column"], ["Distributed Plasticity", "Distributed Plasticity"], ["Equal Spacing", "Equal Spacing"], ["Continuous Spring Support", "Continuous Spring Support (Piles or Grade Beams)"], ["User Defined", "User Defined"]];
 const sapHgeLoc = ["Relative To Clear Length", "Distance From I End Offset", "Distance From J End Offset"], sapHgeLen = ["None", "Relative", "Absolute"];
+// A hinge's place in the form's boxes and in SAP2000's own table (NQ1, 2026-12-23): DistFromEnd for a distance from an end offset, RelLen or
+// AbsLen for the length overwrite, and only the numbers the choice uses.
+const sapHgeIn = r => ({...r, DistType: r.DistType || "RelDist", RelDist: r.RelDist || "0", AbsDist: r.DistFromEnd || r.AbsDist || "0", LenOWType: ({RelLen: "Relative", AbsLen: "Absolute"})[r.LenOWType] || r.LenOWType || "None", LenOWRel: r.LenOWRel || "0", LenOWAbs: r.LenOWAbs || "0", SaveFibResp: r.SaveFibResp || "Yes"});
+const sapHgeOut = r => { const rel = r.DistType === "RelDist", len = r.LenOWType || "None";
+  return {...r, RelDist: rel ? r.RelDist || "0" : "", DistFromEnd: rel ? "" : r.AbsDist || "0", AbsDist: "", LenOWType: ({Relative: "RelLen", Absolute: "AbsLen"})[len] || len, LenOWRel: len === "Relative" ? r.LenOWRel || "0" : "", LenOWAbs: len === "Absolute" ? r.LenOWAbs || "0" : ""}; };
 const sapHgePic = {
   "Nonlinear Beam Column": `<line x1="40" y1="30" x2="400" y2="30" stroke="#000" stroke-width="5"/><circle cx="80" cy="30" r="9" fill="#999" stroke="#000" stroke-width="3"/><circle cx="360" cy="30" r="9" fill="#999" stroke="#000" stroke-width="3"/><path d="M40 52v14M40 59h80M120 52v14M320 52v14M320 59h80M400 52v14" stroke="#000"/><text x="45" y="72" font-size="11">Hinge Length</text><text x="325" y="72" font-size="11">Hinge Length</text>`,
   "Distributed Plasticity": `<line x1="40" y1="30" x2="400" y2="30" stroke="#000" stroke-width="5"/>${[40, 112, 220, 328, 400].map(x => `<circle cx="${x}" cy="30" r="9" fill="#999" stroke="#000" stroke-width="3"/>`).join("")}<path d="M40 60h360${[40, 50, 140, 300, 390, 400].map(x => `M${x} 54v12`).join("")}" stroke="#000"/><text x="200" y="76" font-size="11">Weights</text>`,
@@ -14349,7 +14354,7 @@ async function hmSapFrameHinges() {
   const T0 = "Frame Hinge Assigns 00 - Hinge Distribution Type", T2 = "Frame Hinge Assigns 02 - User Defined Properties";
   const count = now.reduce((s, o) => s + Math.max((o.hinges || []).length, [T2, ...sapAutoTables].reduce((k, T) => k + ((o.tables || {})[T] || []).length, 0)), 0);
   const first = names.length === 1 ? own(names[0]) : {}, r0 = (first[T0] || [])[0] || {};
-  let type = (sapHgeTypes.find(t => t[0] === r0.HgeDistrTyp) || sapHgeTypes[0])[0], rows = names.length === 1 ? (first[T2] || []).map(r => ({...r})) : [], pick = -1, adv = false;
+  let type = (sapHgeTypes.find(t => t[0] === r0.HgeDistrTyp) || sapHgeTypes[0])[0], rows = names.length === 1 ? (first[T2] || []).map(sapHgeIn) : [], pick = -1, adv = false;
   const avail = v => `<select id="hAv" style="width:220px">${opts(["None", ...props], v || "None")}</select>`;
   const hingePart = `<div class="hgS" style="display:grid;grid-template-columns:110px 220px 1fr;gap:8px 10px;align-items:center"><span>Selected Hinge</span><span id="hSel" style="border:1px solid #444;padding:3px 6px;background:#f0f0f0">No Hinge Is Selected</span><button disabled style="width:230px">Modify/Show Auto Properties...</button>
     <span>Available Hinges</span>${avail()}<span></span><span></span><label style="grid-column:2/4"><input type="checkbox" id="hFib" checked> Save individual fiber response for Fiber Hinges</label></div>`;
@@ -14374,9 +14379,9 @@ async function hmSapFrameHinges() {
         if (type === "Equal Spacing") { const n = q(d, "[name=hS]:checked").value === "num"; t0.SpaceType = n ? "Number of Hinges" : "Maximum Spacing"; t0.MaxSpace = n ? "0" : q(d, "#hMax").value.trim() || "0"; t0.NumHgeSpace = n ? q(d, "#hNum").value.trim() || "0" : "0"; t0.HngAtEnds = q(d, "#hEnds").checked ? "Yes" : "No"; if (!(+(n ? t0.NumHgeSpace : t0.MaxSpace) > 0)) { formError(d, n ? "The number of hinges is 1 or more." : "The maximum spacing is more than 0."); return false; } }
         if (av !== "None") list = [{HgeDistrTyp: type, AssignProp: av, GenHinge: "", SaveFibResp: fib, DistType: "RelDist", RelDist: "0", AbsDist: "0", LenOWType: "None", LenOWRel: "0", LenOWAbs: "0"}];
       }
-      const autoRows = list.filter(r => r.AssignProp === "Auto" && r.Auto), user = list.filter(r => r.AssignProp !== "Auto").map(r => { const x = {...r}; delete x.Auto; return x; });
+      const autoRows = list.filter(r => r.AssignProp === "Auto" && r.Auto), user = list.filter(r => r.AssignProp !== "Auto").map(r => { const x = sapHgeOut(r); delete x.Auto; return x; });
       const auto = autoRows.filter(r => sapAutoNative(r.Auto.dof)).map(r => ({at: +r.RelDist || 0, dof: sapAutoNative(r.Auto.dof)}));
-      const at = r => ({...r.Auto.row, HgeDistrTyp: type, SaveFibResp: r.SaveFibResp || "Yes", DistType: r.DistType, RelDist: r.RelDist, AbsDist: r.AbsDist, LenOWType: r.LenOWType || "None", LenOWRel: r.LenOWRel || "0", LenOWAbs: r.LenOWAbs || "0"});
+      const at = r => sapHgeOut({...r.Auto.row, HgeDistrTyp: type, SaveFibResp: r.SaveFibResp || "Yes", DistType: r.DistType, RelDist: r.RelDist, AbsDist: r.AbsDist, LenOWType: r.LenOWType || "None", LenOWRel: r.LenOWRel || "0", LenOWAbs: r.LenOWAbs || "0"});
       const tablesOf = n => { const t = {[T0]: [t0], [T2]: add ? [...(own(n)[T2] || []), ...user] : user};
         for (const T of sapAutoTables) { const mine = autoRows.filter(r => r.Auto.table === T).map(at), was = add ? own(n)[T] || [] : []; t[T] = [...was, ...mine]; }
         return t; };
@@ -14398,7 +14403,7 @@ async function hmSapFrameHinges() {
     else {
       const head = ["Hinge Property", "Location Type", "Relative<br>Distance", `Absolute<br>Distance<br>${u.l}`, ...(adv ? ["Length<br>Overwrite Type", "Relative<br>Length", `Absolute<br>Length<br>${u.l}`, "Save Individual<br>Fiber Response?"] : [])];
       const cols = adv ? "170px 180px 90px 90px 110px 90px 90px 110px" : "190px 220px 100px 100px";
-      const loc = r => r.DistType === "AbsDistI" ? sapHgeLoc[1] : r.DistType === "AbsDistJ" ? sapHgeLoc[2] : sapHgeLoc[0];
+      const loc = r => r.DistType === "IEndOffset" ? sapHgeLoc[1] : r.DistType === "JEndOffset" ? sapHgeLoc[2] : sapHgeLoc[0];
       const fmt = r => [r.AssignProp === "Auto" ? `Auto ${r.Auto ? r.Auto.dof : ""}`.trim() : r.AssignProp, loc(r), r.DistType === "RelDist" ? r.RelDist : "", r.DistType === "RelDist" ? "" : r.AbsDist, ...(adv ? [r.LenOWType || "None", r.LenOWType === "Relative" ? r.LenOWRel : "", r.LenOWType === "Absolute" ? r.LenOWAbs : "", r.SaveFibResp || "Yes"] : [])];
       box.innerHTML = lg + `<div style="display:flex;gap:16px"><div><div style="display:grid;grid-template-columns:${cols};text-align:center;font-size:12px;align-items:end">${head.map(h => `<span>${h}</span>`).join("")}</div>
         <div id="uIn" style="display:grid;grid-template-columns:${cols};gap:1px"><select id="uP">${opts(["Auto", ...props], "Auto")}</select><select id="uL">${opts(sapHgeLoc, sapHgeLoc[0])}</select><input id="uR" value="0"><input id="uA" disabled>${adv ? `<select id="uO">${opts(sapHgeLen, "None")}</select><input id="uOR" disabled><input id="uOA" disabled><select id="uF">${opts(["Yes", "No"], "Yes")}</select>` : ""}</div>
@@ -14413,7 +14418,7 @@ async function hmSapFrameHinges() {
         const l = q(d, "#uL").value, rel = l === sapHgeLoc[0], R = q(d, "#uR").value.trim(), A = q(d, "#uA").value.trim();
         if (rel && !(+R >= 0 && +R <= 1 && R !== "")) { formError(d, "The relative distance is from 0 to 1."); return null; }
         if (!rel && !(+A >= 0 && A !== "")) { formError(d, "The absolute distance is 0 or more."); return null; }
-        const r = {AssignProp: q(d, "#uP").value, GenHinge: "", DistType: rel ? "RelDist" : l === sapHgeLoc[1] ? "AbsDistI" : "AbsDistJ", RelDist: rel ? R : "0", AbsDist: rel ? "0" : A,
+        const r = {AssignProp: q(d, "#uP").value, GenHinge: "", DistType: rel ? "RelDist" : l === sapHgeLoc[1] ? "IEndOffset" : "JEndOffset", RelDist: rel ? R : "0", AbsDist: rel ? "0" : A,
           LenOWType: adv ? q(d, "#uO").value : old?.LenOWType || "None", LenOWRel: adv && q(d, "#uO").value === "Relative" ? q(d, "#uOR").value.trim() || "0" : old?.LenOWRel || "0",
           LenOWAbs: adv && q(d, "#uO").value === "Absolute" ? q(d, "#uOA").value.trim() || "0" : old?.LenOWAbs || "0", SaveFibResp: adv ? q(d, "#uF").value : old?.SaveFibResp || "Yes"};
         if (r.AssignProp === "Auto") { if (!rel) { formError(d, "An auto hinge is placed by its relative distance."); return null; } r.Auto = await sapAutoHinge(old?.Auto); if (!r.Auto) return null; }
@@ -14424,7 +14429,7 @@ async function hmSapFrameHinges() {
       q(d, "#uDel").onclick = () => { if (pick < 0) return; rows.splice(pick, 1); pick = -1; paint(); };
       q(d, "#uAdv").onchange = () => { adv = q(d, "#uAdv").checked; paint(); };
       d.querySelectorAll("#uList [data-i]").forEach(x => x.onclick = () => { pick = +x.dataset.i; const r = rows[pick]; paint();
-        q(d, "#uP").value = r.AssignProp; q(d, "#uL").value = r.DistType === "AbsDistI" ? sapHgeLoc[1] : r.DistType === "AbsDistJ" ? sapHgeLoc[2] : sapHgeLoc[0];
+        q(d, "#uP").value = r.AssignProp; q(d, "#uL").value = r.DistType === "IEndOffset" ? sapHgeLoc[1] : r.DistType === "JEndOffset" ? sapHgeLoc[2] : sapHgeLoc[0];
         if (adv) { q(d, "#uO").value = r.LenOWType || "None"; q(d, "#uOR").value = r.LenOWRel || ""; q(d, "#uOA").value = r.LenOWAbs || ""; q(d, "#uF").value = r.SaveFibResp || "Yes"; }
         ins(); if (r.DistType === "RelDist") q(d, "#uR").value = r.RelDist; else q(d, "#uA").value = r.AbsDist; });
       ins();
@@ -14450,8 +14455,8 @@ async function hmSapFrameHinges() {
     rows = at.map(a => ({AssignProp: p, Auto: p === "Auto" ? {type: "From Tables In ASCE 41-17", table: sapAutoT + "19 - Auto ASCE 41-17 - Steel Beam", label: "Table 9-7.1 (Steel Beams - Flexure)", dof: "M3", row: {DOF: "M3", BeyondE: "Drops"}} : undefined, GenHinge: "", DistType: "RelDist", RelDist: String(+a.toFixed(4)), AbsDist: "0", LenOWType: "None", LenOWRel: "0", LenOWAbs: "0", SaveFibResp: "Yes"}));
     type = "User Defined"; q(d, "[name=hT][value='User Defined']").checked = true; pick = -1; paint();
   };
-  q(d, "#hFill").onclick = () => { type = "User Defined"; q(d, "[name=hT][value='User Defined']").checked = true; rows = (first[T2] || []).map(r => ({...r}));
-    for (const T of sapAutoTables) for (const x of first[T] || []) { const ty = Object.keys(sapAutoTypes).find(k => sapAutoTypes[k].some(t => sapAutoT + t[2] === T)), row = {...x};
+  q(d, "#hFill").onclick = () => { type = "User Defined"; q(d, "[name=hT][value='User Defined']").checked = true; rows = (first[T2] || []).map(sapHgeIn);
+    for (const T of sapAutoTables) for (const x0 of first[T] || []) { const x = sapHgeIn(x0); const ty = Object.keys(sapAutoTypes).find(k => sapAutoTypes[k].some(t => sapAutoT + t[2] === T)), row = {...x};
       rows.push({AssignProp: "Auto", Auto: {type: ty, table: T, label: (sapAutoTypes[ty].find(t => sapAutoT + t[2] === T) || [""])[0], dof: x.DOF || "P", row}, GenHinge: "", DistType: x.DistType || "RelDist", RelDist: x.RelDist || "0", AbsDist: x.AbsDist || "0", LenOWType: x.LenOWType || "None", LenOWRel: x.LenOWRel || "0", LenOWAbs: x.LenOWAbs || "0", SaveFibResp: x.SaveFibResp || "Yes"}); }
     if (!rows.some(r => r.AssignProp === "Auto")) for (const h of (now[0] || {}).hinges || []) rows.push({AssignProp: "Auto", Auto: {type: "From Tables In ASCE 41-17", table: sapAutoT + "19 - Auto ASCE 41-17 - Steel Beam", label: "", dof: h.dof, row: {DOF: h.dof, BeyondE: "Drops"}}, GenHinge: "", DistType: "RelDist", RelDist: String(h.at), AbsDist: "0", LenOWType: "None", LenOWRel: "0", LenOWAbs: "0", SaveFibResp: "Yes"});
     pick = -1; paint(); };
@@ -22658,7 +22663,7 @@ async function hmSapTendonLimits() {
     d => {
       const t = q(d, "#sxTl").checked, c = q(d, "#sxCl").checked, tv = sapXNum(q(d, "#sxTv").value), cv = sapXNum(q(d, "#sxCv").value);
       if (t && (tv === null || tv < 0)) return "The tension limit needs a number of 0 or more.";
-      if (c && (cv === null || cv < 0)) return "The compression limit needs a number of 0 or more.";
+      if (c && (cv === null || cv > 0)) return "The compression limit needs a number of 0 or less."; // -11 in SAP2000's own save (TQ2, 2026-12-23)
       return sapXRun("assign_sap_object_data", {kind: "tendon", objects: names, tables: {[T]: !t && !c ? [] : [{TensLimit: t ? "Yes" : "No", CompLimit: c ? "Yes" : "No", Tension: t ? String(tv) : "0", Compression: c ? String(cv) : "0"}]}});
     }, {width: 420, sync: d => { q(d, "#sxTv").disabled = !q(d, "#sxTl").checked; q(d, "#sxCv").disabled = !q(d, "#sxCl").checked; }});
 }
@@ -25767,13 +25772,12 @@ async function hmEtabsStories() {
   const defs = await hmDefs(), u = hmU();
   let rows = defs.stories.map(s => ({name: s.name, height: s.height, was: s.name, master: !!s.master, similar: s.similar_to || "", splice: !!s.splice, spliceH: s.splice_height || 0, color: s.color || ""})).reverse(), base = {...defs.base};
   const reps = [];   // [from story, new story] pairs to replicate after OK (Add Story > Replicate New Story > From Existing Story)
-  let keep = false;  // Delete Story > Keep Existing Structure at Story was used
+  const keep = [];   // stories deleted with Delete Story > Keep Existing Structure at Story
   const d = dialog("Story Data", `<div style="border:1px solid #888;background:#fff;height:46vh;overflow:auto"><table class="list hmgrid" id="stT" style="width:100%"></table></div>
     <div style="margin:4px 0 8px">Note:  Right Click on Grid for Options</div><div style="text-align:center"><button id="stRV" style="width:90px">Refresh View</button></div>`,
     [["OK", async d => {
-      if (keep) { formError(d, "Delete Story > Keep Existing Structure at Story is not in the Engine yet: what ETABS 23.2 does with the objects on the story is being captured. Use Delete Existing Structure at Story, or Cancel."); return false; }
       const names = new Set(defs.stories.map(s => s.name));
-      const j = await hmRun("define_stories", {base_name: base.name, base_elevation: base.elevation, stories: rows.slice().reverse().map(r => ({name: r.name.trim(), height: r.height, was: r.was && names.has(r.was) ? r.was : undefined,
+      const j = await hmRun("define_stories", {base_name: base.name, base_elevation: base.elevation, keep_structure: keep.length ? keep : undefined, stories: rows.slice().reverse().map(r => ({name: r.name.trim(), height: r.height, was: r.was && names.has(r.was) ? r.was : undefined,
         master: r.master, similar_to: r.master ? "None" : r.similar || "None", splice: r.splice, splice_height: r.splice ? +r.spliceH || 0 : 0, color: r.color || ""}))}, true);
       if (!j.ok) { formError(d, j.error); return false; }
       for (const [from, to] of reps) {
@@ -25838,13 +25842,15 @@ async function hmEtabsStories() {
         paint();
       }], ["Cancel"]], {width: 360});
   };
-  const del = structure => { if (rows.length < 2 || !rows[at]) return; if (!structure) keep = true; rows.splice(at, 1); at = Math.max(0, Math.min(at, rows.length - 1)); paint(); };
+  // Keep: the story above takes the height, so no elevation changes (ETABS 23.2's saves ST2K and ST3K, 2026-12-23). A story similar to the
+  // one that goes is similar to none.
+  const del = structure => { const r = rows[at]; if (rows.length < 2 || !r || !structure && !at) return; if (!structure) { rows[at - 1].height = +(rows[at - 1].height + r.height).toFixed(9); if (r.was) keep.push(r.was); } rows.splice(at, 1); rows.forEach(x => { if (x.similar === r.name) x.similar = ""; }); at = Math.max(0, Math.min(at, rows.length - 1)); paint(); };
   const copy = () => { const r = rows[at]; if (!r) return; clip = {...r}; try { navigator.clipboard.writeText([r.name, r.height].join("\t")); } catch (e) {} };
   const paste = () => { const r = rows[at]; if (!r || !clip) return; Object.assign(r, {height: clip.height, master: clip.master, similar: clip.master ? "" : clip.similar, splice: clip.splice, spliceH: clip.spliceH, color: clip.color}); paint(); };
   q(d, "#stT").oncontextmenu = e => {
     e.preventDefault(); const tr = e.target.closest("[data-i]"); if (tr) { at = +tr.dataset.i; paint(); }
     popMenu({getBoundingClientRect: () => ({left: e.clientX, bottom: e.clientY})}, [["Copy", copy, true, null, "Ctrl+C"], ["Paste", paste, !!clip, null, "Ctrl+V"], 0,
-      ["Add Story", [["Keep Existing Story Heights", addHeights], ["Keep Existing Story Elevations", addElevation]]], ["Delete Story", [["Delete  Existing Structure at Story", () => del(true), rows.length > 1], ["Keep  Existing Structure at Story", () => del(false), rows.length > 1]]], 0,
+      ["Add Story", [["Keep Existing Story Heights", addHeights], ["Keep Existing Story Elevations", addElevation]]], ["Delete Story", [["Delete  Existing Structure at Story", () => del(true), rows.length > 1], ["Keep  Existing Structure at Story", () => del(false), rows.length > 1 && at > 0]]], 0,
       ["Set Story Names to Default", () => { rows.slice().reverse().forEach((r, i) => r.name = "Story" + (i + 1)); paint(); }]]);
   };
   q(d, "#stRV").onclick = () => act("m:etv:refreshV");
@@ -34487,7 +34493,8 @@ async function hmSapCase(c, a, xd, after, copy) {
   let hyst = {MassCoeff: "0", StiffCoeff: "0.05", ...row(isFh ? FH + "3 - Constant Damping" : freqT + " 6 - Constant Damping")}, af = {modal: defRow.ModalCase || "", freq: fa.AddMFreq === "Yes", dev: fa.AddMDev === "Yes", spec: fa.AddSpFreq === "Yes", devs: rows(freqT + " 4 - Added Frequency Deviations").map(r => [r.Deviation]), specs: rows(freqT + " 5 - Added Specified Frequencies").map(r => [r.Frequency])};
   let hystI = rows(isFh ? FH + "4 - Interpolated Damping" : freqT + " 7 - Interpolated Damping");
   // The loads' own fields, laid beside the Engine's loads as SAP2000's rows have them, or read from the rows alone.
-  const loadRow = r => { const acc = /^acc/i.test(r.LoadType || (isRs ? "Accel" : "")); return {...(acc ? {accel: String(r.LoadName || "").replace(/^Accel /, "")} : {pattern: r.LoadName}), factor: +(acc ? r.TransAccSF ?? r.LoadSF : r.LoadSF) || 0, function: r.Function, angle: +r.Angle || 0, arrival: +r.ArrivalTime || 0, time: +(r.TimeFactor ?? 1), phase: +r.PhaseAngle || 0, cs: r.CoordSys || "GLOBAL", range: r.StepRange || "All", first: r.FirstStep || "", last: r.LastStep || "", start: r.StartStep || "1", extra: r.Extrapolate || "Last Step"}; };
+  // A response spectrum's row says no type: a load pattern of its Displacement Inertia Loading has LoadSF, an acceleration TransAccSF (DIL2, 2026-12-23).
+  const loadRow = r => { const acc = /^acc/i.test(r.LoadType || (isRs && !(r.LoadSF && !r.TransAccSF && !r.RotAccSF) ? "Accel" : "")); return {...(acc ? {accel: String(r.LoadName || "").replace(/^Accel /, "")} : {pattern: r.LoadName}), factor: +(acc ? r.TransAccSF ?? r.LoadSF : r.LoadSF) || 0, function: r.Function, angle: +r.Angle || 0, arrival: +r.ArrivalTime || 0, time: +(r.TimeFactor ?? 1), phase: +r.PhaseAngle || 0, cs: r.CoordSys || "GLOBAL", range: r.StepRange || "All", first: r.FirstStep || "", last: r.LastStep || "", start: r.StartStep || "1", extra: r.Extrapolate || "Last Step"}; };
   if (rowOnly) loads = rows(/MSStat$/.test(c.sapType) ? "Case - Multistep Static 1 - Load Assignments" : isFh ? FH + "2 - Load Assignments" : freqT + " 2 - Load Assignments").map(loadRow);
   else rows((isRs ? "Case - Response Spectrum" : hist) + " 2 - Load Assignments").map(loadRow).forEach(r => { const l = loads.find(x => (x.accel || x.pattern) === (r.accel || r.pattern) && x.time == null); if (l) { l.time = r.time; l.cs = r.cs; } });
   loads.forEach(l => { l.time = l.time ?? 1; l.cs = l.cs || "GLOBAL"; l.phase = l.phase || 0; });
@@ -34506,7 +34513,7 @@ async function hmSapCase(c, a, xd, after, copy) {
         ${fs("cBase", "Base Case", `<div style="display:flex;justify-content:space-between;align-items:center"><span>Linear Case Name</span><select id="cBc" style="width:180px">${opts(linears, base || linears[0])}</select></div><p class="kv" style="margin:4px 0 0">Note:  Reactions from this linear case are applied as loads to an unsupported structure for hyperstatic analysis.</p>`)}
         ${fs("cMC", "Modal Combination", `<div style="display:flex;gap:8px"><div>${[["CQC", "CQC"], ["SRSS", "SRSS"], ["ABS", "Absolute"], ["GMC", "GMC"], ["NRC 10 Percent", "NRC 10 Percent"], ["Double Sum", "Double Sum"]].map(([v, l]) => radio("cMcb", v, l, (c && c.modal_combo || "CQC") === v)).join("")}</div>
           <div style="flex:1;display:grid;grid-template-columns:1fr 110px;gap:4px 10px;align-content:start;align-items:center;justify-items:end"><span>GMC  f1</span><input id="cG1" value="${esc(sapCaseNum(g1.GMCf1 ?? 1))}" style="width:100%;box-sizing:border-box"><span>GMC  f2</span><input id="cG2" value="${esc(sapCaseNum(g1.GMCf2 ?? 0))}" style="width:100%;box-sizing:border-box"><span>Periodic + Rigid Type</span><select id="cPR" style="width:110px">${opts([["SRSS", "SRSS"], ["ABS", "Absolute"]], g1.PerRigid || "SRSS")}</select></div></div>`)}
-        ${fs("cMLC", "Modal Load Case", `<div style="display:flex;justify-content:space-between;align-items:center"><span id="cMcL">Use Modes from Case</span><select id="cMc" style="width:140px">${opts(modals.map(m => [m, m]), c && c.modal_case || modals[0])}</select></div><div id="cMcR">${radio("cAcc", "std", "Standard - Acceleration Loading", true)}${radio("cAcc", "adv", "Advanced - Displacement Inertia Loading", false)}</div>`)}
+        ${fs("cMLC", "Modal Load Case", `<div style="display:flex;justify-content:space-between;align-items:center"><span id="cMcL">Use Modes from Case</span><select id="cMc" style="width:140px">${opts(modals.map(m => [m, m]), c && c.modal_case || modals[0])}</select></div><div id="cMcR">${radio("cAcc", "std", "Standard - Acceleration Loading", !(isRs && loads.some(l => l.pattern)))}${radio("cAcc", "adv", "Advanced - Displacement Inertia Loading", isRs && loads.some(l => l.pattern))}</div>`)}
         ${fs("cModes", "Number of Modes", `<div style="display:grid;grid-template-columns:1fr 110px;gap:4px;padding-left:16px"><span>Maximum Number of Modes</span><input id="cMx" type="number" value="${c && c.max_modes != null ? c.max_modes : 12}"><span>Minimum Number of Modes</span><input id="cMn" type="number" value="${c && c.min_modes != null ? c.min_modes : 1}"></div>`)}
       </div>
       <div id="cRight">
@@ -34550,7 +34557,7 @@ async function hmSapCase(c, a, xd, after, copy) {
   // The case type of a case kept as SAP2000's own rows only.
   const rowType = () => type === "Frequency Domain History" ? "LinFreqHist" : fam === "Multi-step Static" && nlOn() ? "NonMSStat" : sapRowCaseType[fam];
   const num = id => { const v = parseFloat(q(d, id).value); if (!isFinite(v)) throw new Error("Give a number in every box."); return v; };
-  const accelRow = l => l.accel ? {LoadType: "Accel", LoadName: "Accel " + l.accel, TransAccSF: String(l.factor), CoordSys: l.cs, Angle: String(+l.angle || 0)} : {LoadType: "Load pattern", LoadName: l.pattern, LoadSF: String(l.factor)};
+  const accelRow = l => l.pattern && fam === "Response Spectrum" ? {LoadName: l.pattern, Function: l.function || "", Angle: "0", LoadSF: String(l.factor)} : l.accel ? {LoadType: "Accel", LoadName: "Accel " + l.accel, TransAccSF: String(l.factor), CoordSys: l.cs, Angle: String(+l.angle || 0)} : {LoadType: "Load pattern", LoadName: l.pattern, LoadSF: String(l.factor)};
   // What each table of the case holds on OK; a table left out of the answer keeps no rows of the case.
   const rowsNow = () => {
     const out = {}, one = (t, r) => { if (Object.keys(r).length) out[t] = [r]; }, keep = (t, r) => ({...row(t), ...r}), g = q(d, "[name=cG]:checked").value;
@@ -34645,7 +34652,6 @@ async function hmSapCase(c, a, xd, after, copy) {
   const ok = async d => {
     const name = q(d, "#cN").value.trim(), was = c && !copy ? c.name : null; type = typeNow(); formError(d, "");
     let put;
-    if (fam === "Response Spectrum" && q(d, "[name=cAcc]:checked").value === "adv") return formError(d, `SAP2000's word for "Advanced - Displacement Inertia Loading" is not in a SAP2000 save yet, so it cannot be kept. Choose it in SAP2000 itself for now.`);
     try { put = rowsNow(); } catch (e) { return formError(d, e.message); }
     const own = rowType(), fail = j => { formError(d, j.error); return false; };
     if (own) {
@@ -34704,16 +34710,16 @@ async function hmSapCase(c, a, xd, after, copy) {
     }];
   };
   const grid = () => {
-    const rs = fam === "Response Spectrum", below = type === "Modal - Ritz" || adv && (canStep() || canTarget()), nlMs = canStep() && nlOn(), fnKind = rs ? "spectrum" : fam === "Time History" ? "history" : fam === "Steady State" ? "steady" : fam === "Power Spectral Density" ? "psd" : null;
-    const canAccel = canAdv(), head = fnKind ? "Scale Factor" : "Scale", wide = adv && (canAdv() || canStep());
+    const rs = fam === "Response Spectrum", inertia = rs && q(d, "[name=cAcc]:checked").value === "adv", below = type === "Modal - Ritz" || adv && (canStep() || canTarget()), nlMs = canStep() && nlOn(), fnKind = rs ? "spectrum" : fam === "Time History" ? "history" : fam === "Steady State" ? "steady" : fam === "Power Spectral Density" ? "psd" : null;
+    const canAccel = canAdv(), head = fnKind ? "Scale Factor" : "Scale", wide = adv && !inertia && (canAdv() || canStep());
     if (below && pickL >= (canStep() ? loads : modalLoads[type === "Modal - Ritz" ? "R" : "E"]).length) pickL = -1;
     const kinds = [...(rs ? [] : [["pattern", "Load Pattern"]]), ...(canAccel ? [["accel", "Accel"]] : [])];
     const more = !wide || canStep() ? [] : [...(fam === "Time History" ? [["time", "Time Factor"], ["arrival", "Arrival Time"]] : rs ? [] : [["phase", "Phase Angle"]]), ["cs", "Coord Sys"], ["angle", "Angle"]];
-    const top = pickL >= 0 && loads[pickL] ? loads[pickL] : rs ? {accel: "U1", factor: 1, time: 1, cs: "GLOBAL"} : {pattern: (defs.load_patterns[0] || {}).name, factor: 1, time: 1, cs: "GLOBAL"};
+    const top = pickL >= 0 && loads[pickL] ? loads[pickL] : rs && !inertia ? {accel: "U1", factor: 1, time: 1, cs: "GLOBAL"} : {pattern: (defs.load_patterns[0] || {}).name, factor: 1, time: 1, cs: "GLOBAL"};
     const nm = top.accel ? ["U1", "U2", "U3"] : defs.load_patterns.map(p => p.name), systems = [...new Set(["GLOBAL", ...((hm.defs || defs).coordinate_systems || []), top.cs || "GLOBAL"])];
     const say = (l, k) => k === "cs" ? esc(l.cs || "GLOBAL") : sapCaseNum(+l[k] || 0) || "0.";
     const buttons = `<button id="lAdd">Add</button><button id="lMod" ${pickL < 0 ? "disabled" : ""}>Modify</button><button id="lDel" ${pickL < 0 ? "disabled" : ""}>Delete</button>`;
-    const tick = `<label id="cAdvL"><input id="cAdv" type="checkbox" ${wide ? "checked" : ""}> Show Advanced Load Parameters</label>`;
+    const tick = `<label id="cAdvL"><input id="cAdv" type="checkbox" ${wide ? "checked" : ""} ${inertia ? "disabled" : ""}> Show Advanced Load Parameters</label>`;
     (wide ? q(d, "#cWide") : q(d, "#cLeft2")).prepend(q(d, "#cLA"));
     // The left column runs down beside the right one unless a grid over the whole width parts them.
     const parted = wide || fam === "Staged Construction", place = (id, v) => q(d, id).style.gridArea = v;
@@ -34729,14 +34735,14 @@ async function hmSapCase(c, a, xd, after, copy) {
       return live();
     }
     q(d, "#cLAg").innerHTML = (type === "Modal - Eigen" ? "" : `<div style="display:flex;gap:14px"><table class="list hmgrid" style="flex:1;align-self:flex-start"><thead><tr><th>Load Type</th><th>Load Name</th>${fnKind ? "<th>Function</th>" : ""}<th>${head}</th>${more.map(m => `<th>${m[1]}</th>`).join("")}</tr>
-        <tr class="edit"><td>${rs ? `<input id="lK" class="grey" readonly value="Accel" style="width:60px">` : `<select id="lK">${opts(kinds, top.accel ? "accel" : "pattern")}</select>`}</td><td><select id="lN">${opts(nm, top.accel || top.pattern)}</select></td>${fnKind ? `<td><select id="lF">${opts(fns(fnKind), top.function || fns(fnKind)[0])}</select></td>` : ""}<td><input id="lS" value="${esc(sapCaseNum(top.factor))}" style="width:70px"></td>
+        <tr class="edit"><td>${rs ? `<input id="lK" class="grey" readonly value="${inertia ? "Load Inertia" : "Accel"}" style="width:${inertia ? 80 : 60}px">` : `<select id="lK">${opts(kinds, top.accel ? "accel" : "pattern")}</select>`}</td><td><select id="lN">${opts(nm, top.accel || top.pattern)}</select></td>${fnKind ? `<td><select id="lF">${opts(fns(fnKind), top.function || fns(fnKind)[0])}</select></td>` : ""}<td><input id="lS" value="${esc(sapCaseNum(top.factor))}" style="width:70px"></td>
         ${more.map(([k]) => k === "cs" ? `<td><select id="l_cs">${opts(systems, top.cs || "GLOBAL")}</select></td>` : `<td><input id="l_${k}" value="${say(top, k)}" style="width:60px"></td>`).join("")}</tr></thead>
-        <tbody>${loads.map((l, i) => `<tr data-i="${i}" class="${i === pickL ? "on" : ""}"><td>${l.accel ? "Accel" : "Load Pattern"}</td><td>${esc(l.accel || l.pattern)}</td>${fnKind ? `<td>${esc(l.function || "")}</td>` : ""}<td>${sapCaseNum(+l.factor)}</td>${more.map(([k]) => `<td>${say(l, k)}</td>`).join("")}</tr>`).join("")}</tbody></table>
+        <tbody>${loads.map((l, i) => `<tr data-i="${i}" class="${i === pickL ? "on" : ""}"><td>${l.accel ? "Accel" : inertia ? "Load Inertia" : "Load Pattern"}</td><td>${esc(l.accel || l.pattern)}</td>${fnKind ? `<td>${esc(l.function || "")}</td>` : ""}<td>${sapCaseNum(+l.factor)}</td>${more.map(([k]) => `<td>${say(l, k)}</td>`).join("")}</tr>`).join("")}</tbody></table>
       ${wide ? "" : `<div style="display:flex;flex-direction:column;gap:8px;width:80px;padding-top:36px">${buttons}</div>`}</div>`)
       + (["Static", "Buckling"].includes(fam) ? "" : wide ? `<div style="display:flex;gap:18px;align-items:center;margin-top:6px">${tick}<span style="flex:1"></span>${buttons}</div>` : tick);
     if (q(d, "#cAdv")) q(d, "#cAdv").onchange = () => { adv = !adv; grid(); };
     if (type === "Modal - Eigen") return;
-    const kindNow = () => rs ? "accel" : q(d, "#lK").value;
+    const kindNow = () => inertia ? "pattern" : rs ? "accel" : q(d, "#lK").value;
     const read = () => { const k = kindNow(), o = {...(k === "accel" ? {accel: q(d, "#lN").value} : {pattern: q(d, "#lN").value}), factor: parseFloat(q(d, "#lS").value) || 0, time: 1, arrival: 0, angle: 0, phase: 0, cs: "GLOBAL", ...(pickL >= 0 && !wide ? (({time, arrival, angle, phase, cs}) => ({time, arrival, angle, phase, cs}))(loads[pickL]) : {})}; if (fnKind) o.function = q(d, "#lF").value; more.forEach(([m]) => o[m] = m === "cs" ? q(d, "#l_cs").value : parseFloat(q(d, "#l_" + m).value) || 0); return o; };
     if (!rs) q(d, "#lK").onchange = () => { const k = kindNow(); q(d, "#lN").innerHTML = opts(k === "accel" ? ["U1", "U2", "U3"] : defs.load_patterns.map(p => p.name)); };
     q(d, "#lAdd").onclick = () => { loads.push(read()); pickL = loads.length - 1; grid(); };
@@ -34832,6 +34838,8 @@ async function hmSapCase(c, a, xd, after, copy) {
     on("#cFhI", () => sapFrequencyIntegration(fhI, x => { fhI = x; paint(); }));
     on("#cDmpN", () => sapDirectDamping(visc, dirMd, modals, (x, more) => { visc = x; dirMd = more; paint(); })); on("#cTi", () => sapTimeIntegration(integ, x => { integ = x; paint(); }));
     q(d, "#cAFt").innerHTML = `Modal Case:  ${esc(af.modal || "None")}<br>Add Modal Frequencies?  ${af.freq ? "Yes" : "No"}<br>Num Modal Freq Deviations:  ${af.dev ? af.devs.length : 0}<br>Num Specified Frequencies:  ${af.spec ? af.specs.length : 0}`;
+    // The two choices take loads of different kinds, so the list starts again with the other kind.
+    d.querySelectorAll("[name=cAcc]").forEach(r => r.onchange = () => { loads = []; pickL = -1; grid(); });
     const abs = () => { const y = q(d, "[name=cDcb]:checked").value === "ABS", x = q(d, "#cSF"); x.disabled = !y; x.className = y ? "" : "grey"; q(d, "#cSFl").className = y ? "" : "kv"; x.value = y ? x.value || sapCaseNum(g1.ABSSF ?? 1) : ""; }; abs(); d.querySelectorAll("[name=cDcb]").forEach(r => r.onchange = abs);
     d.querySelectorAll("[name=cAL],[name=cSs],[name=cSm]").forEach(r => r.onchange = () => {
       if (r.name === "cSs") solution = r.value; if (r.name === "cAL" && r.value === "N" && solution === "F") solution = "M"; paint(); });
@@ -36952,7 +36960,7 @@ function sapTendonLoad(defs, U, units, was, then) {
   const k = U.k(units), fk = U.fk(units), st = fk / (k * k), si = (v, m) => v * m, L0 = lenK[U.u.l] || 1, F0 = (forceK[U.u.f.toLowerCase()] || 1) / (L0 * L0), r = was || {LoadPat: "", JackFrom: "I-End", LoadType: "Stress", Stress: 1520914.6 * F0, Force: 0, Curvature: 0.15, Wobble: 0.003281 / L0, LossAnchor: 0.00635 * L0, LossEShort: 0, LossCreep: 34473.79 * F0, LossShrink: 48263.31 * F0, LossSRelax: 34473.79 * F0};
   const [f, l] = units.split(", "), s = `${f}/${l}2`, tlN = v => Math.abs(v) >= 1e4 ? sapPtBig(v) : sapPt(+(+v || 0).toPrecision(8)), box = (id, v) => `<input type="text" id="${id}" value="${tlN(v)}">`, pats = (defs.load_patterns || []).map(p => p.name || p);
   const d = dialog("Tendon Load", `${sapGeoCss}<div class="sapGeo"><div style="display:grid;grid-template-columns:1fr 130px;gap:8px"><fieldset><legend>Load Pattern Name</legend><div style="display:flex;gap:6px"><button type="button" id="tlP" style="width:24px;padding:0">+</button><select id="tlN" style="flex:1">${opts(pats, r.LoadPat || pats[0])}</select></div></fieldset><fieldset><legend>Units</legend><select disabled style="width:100%"><option>${esc(units)}</option></select></fieldset></div>
-      <div style="display:grid;grid-template-columns:1fr 90px 120px;gap:8px"><fieldset><legend>Jack From This Location</legend>${[["I-End", "I-End (Start) of Tendon"], ["J-End", "J-End (End) of Tendon"], ["Both Ends", "Both Ends Simultaneously"]].map(([v, t]) => `<label style="display:block"><input type="radio" name="tlJ" value="${v}"${r.JackFrom === v ? " checked" : ""}> ${t}</label>`).join("")}</fieldset>
+      <div style="display:grid;grid-template-columns:1fr 90px 120px;gap:8px"><fieldset><legend>Jack From This Location</legend>${[["I-End", "I-End (Start) of Tendon"], ["J-End", "J-End (End) of Tendon"], ["Both", "Both Ends Simultaneously"]].map(([v, t]) => `<label style="display:block"><input type="radio" name="tlJ" value="${v}"${r.JackFrom === v ? " checked" : ""}> ${t}</label>`).join("")}</fieldset>
         <fieldset><legend>Load Type</legend>${["Force", "Stress"].map(v => `<label style="display:block"><input type="radio" name="tlT" value="${v}"${r.LoadType === v ? " checked" : ""}> ${v}</label>`).join("")}</fieldset><fieldset><legend>Tendon Load</legend><div id="tlVL" style="text-align:center"></div><input type="text" id="tlV"></fieldset></div>
       <fieldset><legend>Friction and Anchorage Losses</legend><div class="r" style="grid-template-columns:1fr 100px"><span>Curvature Coefficient  (Unitless)</span>${box("tlC", r.Curvature)}<span>Wobble Coefficient  (1/${l})</span>${box("tlW", r.Wobble / k)}<span>Anchorage Set Slip  (${l})</span>${box("tlA", r.LossAnchor * k)}</div></fieldset>
       <fieldset><legend>Other Loss Parameters</legend><div class="r" style="grid-template-columns:1fr 100px"><span>Elastic Shortening Stress  (${s})</span>${box("tlE", r.LossEShort * st)}<span>Creep Stress  (${s})</span>${box("tlCr", r.LossCreep * st)}<span>Shrinkage Stress  (${s})</span>${box("tlS", r.LossShrink * st)}<span>Steel Relaxation Stress  (${s})</span>${box("tlR", r.LossSRelax * st)}</div>
