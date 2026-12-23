@@ -58,6 +58,19 @@ static partial class SdbSaves26Tests
                     if (code == 2) edit.SetShearCentreOffset(r["SectionName"], r["IncludeSCAn"] == "Yes");
                     Compare(r["SectionName"] + " (no steel to copy)", Section(seeded, r["SectionName"]), Section(sap, r["SectionName"]), "", wrong);
                 }
+                // DA's tubes from that I record too, and the pile's own STEEL PIPE made again beside it (a file with no tube or pipe, D19011).
+                foreach (var r in CsiProMax.CsiTables.CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(Path.Combine(folder, "DA.sdb"))).Text)[table].Where(r => r["SectionName"].StartsWith("DA-BX", StringComparison.Ordinal)))
+                {
+                    edit.AddShapedSection(r["SectionName"], null, 6, SdbSave.ShapedFields(6, r)!, Section(sap, r["SectionName"]).Field("Color")!.Number, r["Material"]);
+                    Compare(r["SectionName"] + " (no steel to copy)", Section(seeded, r["SectionName"]), Section(sap, r["SectionName"]), "", wrong);
+                }
+                foreach (var r in now[table].Where(r => r["Shape"] == "Pipe" && r["SectionName"].StartsWith("STEEL PIPE", StringComparison.Ordinal)).ToList())
+                {
+                    var own = Section(seeded, r["SectionName"]);
+                    edit.AddShapedSection("CPM " + r["SectionName"], null, 7, SdbSave.ShapedFields(7, r)!, own.Field("Color")!.Number, r["Material"]);
+                    foreach (var k in new[] { "Shape", "Material", "T3", "Tw", "T2", "Area", "J", "I33", "I22", "As2", "As3", "S33Top", "S22Left", "Z33", "Z22", "R33", "R22", "TimeDependent" })
+                        Compare(r["SectionName"] + " (no pipe to copy) ", Section(seeded, "CPM " + r["SectionName"]).Field(k)!, own.Field(k)!, k, wrong);
+                }
                 if (wrong.Count > 0) throw new Exception(string.Join("; ", wrong));
             });
         yield return ("sdb saves26: a new linear static case where the limit states list every case is S12a byte for byte (CPM_SAP_SAVES26)", () =>

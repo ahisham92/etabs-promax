@@ -228,6 +228,7 @@ Area, inertias, moduli, radii, and an I's torsion and warping constants are SAP2
 | A trapezoid's shear areas | Read off the 40 between their proportions: within 0.01%. One width under 0.14 of the other, or a top 2 to 2.4 times the bottom, is past them and the gap is not known | Trapezoids of those proportions |
 | A steel I whose fillet ends on one of the 100 lines SAP2000 slices the depth at: its shear area along 2 | ETABS's outline rule, up to 1.2% off on three of P22g; within 0.07% on every other size | Why these differ |
 | A steel I with a fillet radius and flanges of two sizes: its shear areas | The same rule, 0.31% and 0.02% off on the one saved (DA-FU) | More such sections |
+| A pipe or a tee in a file with no steel section to copy | SAP2000's own I record (P19c) with the shape and sizes set, as its eight tubes in DA came out the same | A pipe and a tee added in SAP2000 to a file with concrete sections only |
 | A fillet radius in a model whose length unit is not the metre | SAP2000 draws a chord per 0.01 of arc in metres | One made in a model in mm or inches |
 
 ## SAP2000 26.3's cold formed sections (.SDB)
