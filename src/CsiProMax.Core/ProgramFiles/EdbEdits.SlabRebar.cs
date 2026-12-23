@@ -9,20 +9,21 @@ namespace CsiProMax.ProgramFiles;
 /// slab-rebar.FDB (SAFE's defaults: layer A, #5, A615Gr60, 24 in each side, vertical offset -2 in, 4 bars),
 /// slab-rebar-b.FDB (layer B), slab-rebar-size.FDB (#6) and slab-rebar-spacing.FDB (Max. Bar Spacing, SAFE's 12 in).
 /// Each object is one SlabRebar@3 record in the twelfth list of section 4 (empty, flag 0, in a model with none):
-/// byte 1, its name, the story (1-based, Base is 0), 1, the point count 2, X, Y and Z of its two ends (Z the story's
+/// byte 1, its name, the story (counted from the top, as a joint's: RB1 below), 1, the point count 2, X, Y and Z of its two ends (Z the story's
 /// elevation), the bar size (1-based in Define > Reinforcing Bar Sizes: #5 is 4, #6 is 5), the rebar material (1-based
 /// in the material list: A615Gr60 is 2), 0 for Total Number Bars or 1 for Max. Bar Spacing, the number of bars, 12 and
 /// 12 (the spacing SAFE kept in every save), the widths 24 and 24, the vertical offset -2, two bytes 0, two lists of ten
-/// bytes 1, a GUID and the layer (A 1, B 2).
+/// bytes 1, a GUID and the layer (A 1, B 2, Other 0).
 /// His saves of 2026-12-22 told the rest apart: slab-rebar-widths.FDB (24 left, 36 right: the left width comes first) and
 /// slab-rebar-spacing-2.FDB (at most 8 in apart: both spacing fields 8, and 6 bars, the two widths over the spacing, as
 /// the 4 at 12 in). slab-rebar-spacing-3.FDB (2026-12-23, at most 7 in apart over 48 in) has 7 bars: a spacing that does not
 /// divide the width is rounded up, field 12 keeps the 7 asked for and field 13 the 48/7 the bars really have. A layer other
 /// than A or B stays refused by name. No save is in another unit than lb-in: there SAFE's 12 in is written in the file's
 /// own unit, said to be not proven (Ahmed 2026-12-23: metric models are the normal case).
-/// Also without a save, ETABS 23.2's own .EDB takes the same record. Its section 4 has the same twelve lists, the twelfth empty in every
-/// ETABS file we have (Ultimate's P0 too), and each record carries its own format number, which ETABS 23.2 reads in the
-/// older files it opens. ETABS keeps the offset as SAFE does, negative below the slab top.
+/// ETABS 23.2 writes the same record into its own .EDB (its own save RB1, 2026-12-23: slab rebar on Story2 of two stories, put
+/// in through its tables). It told two more things: the story is counted from the top (Story2 is 1), and ETABS keeps the
+/// vertical offset as the depth below the slab top, 50 for 50, where SAFE keeps it negative. Its layer came out as Other
+/// (0); ETABS's table refused A and B, so those two are said to be not proven in ETABS, and so is a number of bars.
 /// </summary>
 public sealed partial class EdbEdits
 {
@@ -35,7 +36,7 @@ public sealed partial class EdbEdits
     /// <summary>Why a slab rebar object can't be written into SAFE 20.1's file as its saves show it, or null.</summary>
     public static string? Safe20SlabRebarRefusal(StructuralModel m, SlabDefs.SlabRebar b)
     {
-        if (b.Layer is not ("A" or "B")) return $"slab rebar {b.Name} on layer {b.Layer} (SAFE 20.1's saves show layers A and B)";
+        if (b.Layer is not ("A" or "B" or "Other")) return $"slab rebar {b.Name} on layer {b.Layer} (the programs' own saves show layers A and B, and Other)";
         if (b.TotalBars <= 0 && Safe20RebarBars(b) is null) return $"slab rebar {b.Name} at most {E2k.E2kText.Number(b.MaxSpacing)} apart over a width of {E2k.E2kText.Number(b.WidthLeft + b.WidthRight)}: no number of bars comes out of it";
         if (m.StoryIndex(b.Story) <= 0) return $"slab rebar {b.Name} on story {b.Story}";
         if (DefineTables.RebarSizes(m).FindIndex(x => x.Name == b.BarSize) < 0) return $"slab rebar {b.Name}'s bar size {b.BarSize}, which the file's Reinforcing Bar Sizes do not list";
@@ -58,14 +59,15 @@ public sealed partial class EdbEdits
         var lengthM = ModelUnits.LengthM(m.Units.Length) ?? 0.0254;
         var inches = Math.Abs(lengthM - 0.0254) < 1e-9;
         if (!inches || IsSafe227) NotProven($"slab rebar {b.Name} {(inches ? "in SAFE 22.7's file" : "in a file whose length unit is not the inch")}");
-        // The story is taken as counted from the bottom, a tendon's and a joint's are from the top: the saves have one story,
-        // where the two are the same number.
+        if (b.Layer == "Other") NotProven($"slab rebar {b.Name} on layer Other");
+        // Counted from the top in ETABS's own save (RB1); SAFE's saves have one story, where both ways give the same number.
         if (Stories().Count > 2) NotProven($"slab rebar {b.Name} in a file of more than one story");
         var list = Model.Section(ObjectsSection).Items![SlabRebarList];
         var items = list.Items ?? [];
         var record = items.FirstOrDefault(r => r.Class == SlabRebarClass && r.Items?[1].Text == b.Name);
-        var story = m.StoryIndex(b.Story);
-        var z = m.Elevation(story);
+        var level = m.StoryIndex(b.Story);
+        var story = m.Stories.Count - level;
+        var z = m.Elevation(level);
         var guid = record?.Field("Guid")?.Text ?? Guid.NewGuid().ToString("D");
         Value Name(string text) { var v = new Value { Kind = Kind.Text }; SetText(v, text); return v; }
         Value Doubles(params double[] d) => new() { Kind = Kind.List, Items = d.Select(Dbl).ToList() };
@@ -81,8 +83,8 @@ public sealed partial class EdbEdits
                 Doubles(b.From[0], b.To[0]), Doubles(b.From[1], b.To[1]), Doubles(z, z),
                 I32(DefineTables.RebarSizes(m).FindIndex(x => x.Name == b.BarSize) + 1), I32(m.Materials.FindIndex(x => x.Name == b.Material) + 1),
                 I32(total ? 0 : 1), I32(total ? b.TotalBars : Safe20RebarBars(b)!.Value),
-                Dbl(spacing), Dbl(total ? spacing : (b.WidthLeft + b.WidthRight) / Safe20RebarBars(b)!.Value), Dbl(b.WidthLeft), Dbl(b.WidthRight), Dbl(IsSafe20 || IsSafe227 ? b.VerticalOffset : -b.VerticalOffset),
-                Byte0(), Byte0(), Ones(), Ones(), Name(guid), I32(b.Layer == "B" ? 2 : 1),
+                Dbl(spacing), Dbl(total ? spacing : (b.WidthLeft + b.WidthRight) / Safe20RebarBars(b)!.Value), Dbl(b.WidthLeft), Dbl(b.WidthRight), Dbl(b.VerticalOffset),
+                Byte0(), Byte0(), Ones(), Ones(), Name(guid), I32(b.Layer switch { "A" => 1, "B" => 2, _ => 0 }),
             ],
         };
         if (record is not null) items[items.IndexOf(record)] = fresh;
@@ -105,18 +107,17 @@ public sealed partial class EdbEdits
     public static List<SlabDefs.SlabRebar> Safe20SlabRebars(ProgramModel file, StructuralModel m)
     {
         var found = new List<SlabDefs.SlabRebar>();
-        var down = IsSafe20File(file) || Safe227Records.Is(file.File.Program, file.Version) ? 1 : -1; // an ETABS model takes the depth below the slab top, not a negative offset
         if (file.Section(ObjectsSection).Items is not { Count: > SlabRebarList } lists) return found;
         var sizes = DefineTables.RebarSizes(m);
         foreach (var r in lists[SlabRebarList].Items ?? [])
         {
             if (r.Class != SlabRebarClass || r.Items is not { Count: 23 } f) continue;
             string At(List<string> names, double i) => i >= 1 && i <= names.Count ? names[(int)i - 1] : "";
-            var story = (int)f[2].Number;
+            var story = m.Stories.Count - (int)f[2].Number;
             var x = f[5].Items!; var y = f[6].Items!;
             var total = f[10].Number == 0;
-            found.Add(new SlabDefs.SlabRebar(f[1].Text ?? "", story >= 0 && story < m.Stories.Count ? m.Stories[story].Name : "",
-                [x[0].Double, y[0].Double], [x[^1].Double, y[^1].Double], f[14].Double, f[15].Double, f[16].Double == 0 ? 0 : down * f[16].Double, f[22].Number == 2 ? "B" : "A",
+            found.Add(new SlabDefs.SlabRebar(f[1].Text ?? "", story > 0 && story < m.Stories.Count ? m.Stories[story].Name : "",
+                [x[0].Double, y[0].Double], [x[^1].Double, y[^1].Double], f[14].Double, f[15].Double, f[16].Double, f[22].Number switch { 1 => "A", 2 => "B", _ => "Other" },
                 At(sizes.Select(s => s.Name).ToList(), f[8].Number), At(m.Materials.Select(s => s.Name).ToList(), f[9].Number),
                 total ? (int)f[11].Number : 0, total ? 0 : f[12].Double));
         }
