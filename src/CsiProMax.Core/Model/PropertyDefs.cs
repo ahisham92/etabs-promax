@@ -164,7 +164,8 @@ public static class PropertyDefs
                 }
                 // A word the file's own line does not have (a SAFE 22.7 concrete's ENERGYDEGFACT) stays out unless it is given:
                 // the file did not read it back, so every change to the material was refused (fault hunt, 2026-12-23).
-                bool Has(string k) => oldLine is null || old!.Type != type || oldLine.Contains(k) || values.ContainsKey(k) || texts.ContainsKey(k);
+                // The energy factor is the Concrete hysteresis's own: the program writes it on that line only, and always (2026-12-23).
+                bool Has(string k) => k == "ENERGYDEGFACT" ? Val("HYSTYPE") == Quote("Concrete") : oldLine is null || old!.Type != type || oldLine.Contains(k) || values.ContainsKey(k) || texts.ContainsKey(k);
                 lines.Add([.. keys.Where(Has).SelectMany(k => new[] { k, Val(k) })]);
             }
         }

@@ -391,8 +391,8 @@ public static partial class EdbModel
                     case 1: Steel(name, m.Field("Steel")!, m); break;
                     case 2: Concrete(name, m.Field("Concrete")!, m); break;
                     case 3: Other(name, m); break;
-                    case 6: Rebar(name, m.Field("Rebar")!); break;
-                    case 7: Tendon(name, m.Field("Tendon")!); break;
+                    case 6: Rebar(name, m.Field("Rebar")!, m); break;
+                    case 7: Tendon(name, m.Field("Tendon")!, m); break;
                 }
             }
         }
@@ -412,16 +412,25 @@ public static partial class EdbModel
             if (user) CurvePoints(name, m.Field("SSCurve2"));
         }
 
-        void Rebar(string name, Value s)
+        void Rebar(string name, Value s, Value m)
         {
             Line("MATERIAL", name, "FY", N(D(s, 0)), "FU", N(D(s, 1)), "FYE", N(D(s, 2)), "FUE", N(D(s, 3)));
+            ModalRatio(name, m);
             Line(["MATERIAL", name, "HYSTYPE", Q(Word(HysTypes, I(s, 5))), "SSTYPE", Q(I(s, 4) switch { 1 => "Simple", 2 => "Park", _ => "User" }),
                 "STRAINATHARDENING", N(D(s, 8)), "STRAINATULTIMATE", N(D(s, 9)), "FINALSLOPE", N(D(s, 10)), .. Acceptance(s.Field("Acceptance")!)]);
         }
 
-        void Tendon(string name, Value s)
+        // A rebar's and a tendon's modal damping ratio, on the word a steel's and a concrete's have (series 3, 149b: the same
+        // damping record on every material); without it a ratio given to one was written and not read back (2026-12-23).
+        void ModalRatio(string name, Value m)
+        {
+            if (m.Field("Damping") is { Items: not null } damping && damping.Items[0].Double != 0) Line("MATERIAL", name, "MODALRATIO", N(damping.Items[0].Double));
+        }
+
+        void Tendon(string name, Value s, Value m)
         {
             Line("MATERIAL", name, "FY", N(D(s, 0)), "FU", N(D(s, 1)));
+            ModalRatio(name, m);
             Line(["MATERIAL", name, "HYSTYPE", Q(Word(HysTypes, I(s, 3))), "SSTYPE", Q(I(s, 2) switch { 1 => "250ksi", 2 => "270ksi", _ => "User" }),
                 "FINALSLOPE", N(D(s, 5)), .. Acceptance(s.Field("Acceptance")!)]);
         }
@@ -436,7 +445,7 @@ public static partial class EdbModel
             // A user curve (type 0) has no strain at f'c, ultimate strain or final slope on that line: its points follow it
             // as STRAIN STRESS POINTID lines (CUSER in the tables-a capture, 2026-12-04).
             var user = c.Field("SSCurveType")!.Number is not (1 or 2);
-            Line(["MATERIAL", name, "HYSTYPE", Q(Word(HysTypes, hys)), .. hys == 4 ? ["ENERGYDEGFACT", N(D(c.Field("Hysteresis")!, 4))] : Array.Empty<string>(), "SSTYPE", Q(c.Field("SSCurveType")!.Number switch { 1 => "Simple", 2 => "Mander", _ => "User" }),
+            Line(["MATERIAL", name, "HYSTYPE", Q(Word(HysTypes, hys)), .. hys == 4 ? ["ENERGYDEGFACT", N(D(c.Field("Hysteresis")!, 7))] : Array.Empty<string>(), "SSTYPE", Q(c.Field("SSCurveType")!.Number switch { 1 => "Simple", 2 => "Mander", _ => "User" }),
                 .. user ? Array.Empty<string>() : ["STRAINATFC", N(D(c, 6)), "STRAINATULTIMATE", N(D(c, 7)), "FINALSLOPE", N(D(c, 8))], .. Acceptance(c.Field("Acceptance")!)]);
             if (user) CurvePoints(name, m.Field("SSCurve2"));
         }
@@ -603,7 +612,7 @@ public static partial class EdbModel
                 if (I(c, 3) == 1)
                 {
                     var circle = f.Field("Shape")!.Number == 9;
-                    words.AddRange(["TYPE", Q("Column"), "PATTERN", Q(circle ? $"C-{I(c, 13)}" : $"R-{I(c, 15)}-{I(c, 14)}"), "TRANSREINF", Q("TIES"),
+                    words.AddRange(["TYPE", Q("Column"), "PATTERN", Q(circle ? $"C-{I(c, 13)}" : $"R-{I(c, 15)}-{I(c, 14)}"), "TRANSREINF", Q(I(c, 11) == 2 ? "SPIRAL" : "TIES"),
                         "DESIGNCHECK", Q(I(c, 16) == 1 ? "DESIGN" : "CHECK"), "COVER", N(D(c, 12)), "LONGBARAREA", N(D(c, 20)), "CONFINEBARAREA", N(D(c, 22)), "CONFINEBARSPACING", N(D(c, 23))]);
                     if (!circle) words.AddRange(["NUMCONFINEBARS3", I(c, 24).ToString(CultureInfo.InvariantCulture), "NUMCONFINEBARS2", I(c, 25).ToString(CultureInfo.InvariantCulture)]);
                 }
