@@ -43,6 +43,42 @@ static class EdbSecondFrameTests
             Check(back.Section == "W18X46", "read back " + back.Section);
             File.Delete(output);
         });
+        const string w32 = "/mnt/project-files/pc-captures/tonight/results/NP1223/W32/W32.EDB", small = "/tmp/models/etabs-small-00-base.EDB";
+        if (File.Exists(w32) && File.Exists(small))
+            yield return ("dxf import of a 3D model: lines on a column and a beam and a new brace, given twice, are as ETABS's own import (W32; needs the capture)", () =>
+            {
+                var output = Path.Combine(Path.GetTempPath(), "cpm-dxf-3d.EDB");
+                var link = new OfflineEtabs(EdbSave.Open(small));
+                var k = link.Model.Elevation(1) / 3;
+                double[] L(params double[] v) => [.. v.Select(x => x * k)];
+                EtabsObjectTools.All.First(t => t.Name == "add_dxf_model").Invoke(JsonSerializer.SerializeToElement(new { kind = "3d", frames = new[] { L(0, 0, 0, 0, 0, 3), L(6, 0, 6, 0, 0, 6), L(0, 0, 0, 6, 0, 3), L(0, 0, 0, 6, 0, 3) },
+                    areas = Array.Empty<double[][]>(), beam = "A-LatBm", column = "A-LatCol", brace = "A-LatCol", floor = "Deck1", wall = "Wall1" }), link);
+                var r = EdbSave.Save(small, link.Model, output);
+                Check(r.Written && r.Refused.Count == 0, "not written: " + string.Join(" | ", r.Refused));
+                static string Say(StructuralModel m) => string.Join("\n", m.LineAssigns.Select(a => $"{a.Label}@{a.Story} {a.Section} {string.Join(" ", a.Extra.SelectMany(l => l))} {a.Seconds?.Count ?? 0}")
+                    .Concat(m.PointAssigns.Select(a => $"{a.Point}@{a.Story} {a.Restraint}")).Order(StringComparer.Ordinal));
+                var (ours, theirs) = (Say(EdbSave.Open(output)), Say(EdbSave.Open(w32)));
+                Check(ours == theirs, string.Join("; ", ours.Split('\n').Except(theirs.Split('\n'))) + " against ETABS's " + string.Join("; ", theirs.Split('\n').Except(ours.Split('\n'))));
+                File.Delete(output);
+            });
+        if (File.Exists(small))
+            yield return ("dxf import of a floor plan: joints, columns, openings and strips are made and saved (needs the model)", () =>
+            {
+                var output = Path.Combine(Path.GetTempPath(), "cpm-dxf-plan.EDB");
+                var link = new OfflineEtabs(EdbSave.Open(small));
+                var k = link.Model.Elevation(1) / 3;
+                EtabsObjectTools.All.First(t => t.Name == "add_dxf_model").Invoke(JsonSerializer.SerializeToElement(new { kind = "plan", story = "Story2", frames = Array.Empty<double[]>(), areas = Array.Empty<double[][]>(), column = "A-LatCol",
+                    joints = new[] { new[] { k, k } }, columns = new[] { new[] { 3 * k, 3 * k, 30 } }, openings = new[] { new[] { new[] { 4 * k, k }, new[] { 5 * k, k }, new[] { 5 * k, 2 * k }, new[] { 4 * k, 2 * k } } },
+                    strips = new[] { new { layer = "B", points = new[] { new[] { 0, 6 * k }, new[] { 12 * k, 6 * k } }, left = k, right = 2 * k } } }), link);
+                var r = EdbSave.Save(small, link.Model, output);
+                Check(r.Written && r.Refused.Count == 0, "not written: " + string.Join(" | ", r.Refused));
+                var back = EdbSave.Open(output);
+                Check(back.LineAssigns.Any(a => a.Section == "A-LatCol" && a.Story == "Story2" && a.Extra.Any(l => CsiProMax.E2k.E2kText.Value(l, "ANG") == "30")), "the column");
+                Check(SlabDefs.Openings(back).Count() == 1, "the opening");
+                Check(SlabDefs.Strips(back).Any(x => x.Name == "CSB1" && x.Layer == "B" && x.Story == "Story2"), "the strip");
+                Check(back.Points.Any(q => Math.Abs(q.X - k) < 1e-6 * k && Math.Abs(q.Y - k) < 1e-6 * k), "the joint");
+                File.Delete(output);
+            });
         yield return ("second frame: a DXF line over B1 is written as FP1's frame, saved again with nothing changed, given another section, and taken off with its beam (needs the capture)", () =>
         {
             if (!File.Exists(Base) || !File.Exists(Saved)) return;
