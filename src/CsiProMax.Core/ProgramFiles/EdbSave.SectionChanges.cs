@@ -73,6 +73,8 @@ public static partial class EdbSave
             if (was.FrameSections.Find(w => w.Name == f.Name) is not { } old) continue;
             var kind = f.Shape == "Concrete Rectangular" && old.Shape == f.Shape && OtherKind(was, now, f.Name, safe);
             if (!kind && SafeOrRectangle(f, old, safe)) continue;
+            // What a tee's or L's line does not say: its web at the tip, Ignore Flange and the Mirror ticks.
+            kind |= !safe && f.Shape == old.Shape && SafeShape(f.Shape, safe) && SafeShapeLeft(was, now, f).Count > 0;
             if (!kind && SectionLine(f) == SectionLine(old) || !kind && f.Shape == old.Shape && SectionLine(f).Replace(f.Material, old.Material, StringComparison.Ordinal) == SectionLine(old)) continue;
             if (f.Shape == "SD Section" && old.Shape == "SD Section") continue;
             var passing = EdbEdits.Passing(f.Name);

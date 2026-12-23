@@ -6,7 +6,7 @@ using static CsiProMax.ProgramFiles.RecordLayouts;
 namespace CsiProMax.ProgramFiles;
 
 /// <summary>
-/// A tee or L with a Mirror tick in SAFE 22.7's file (Ahmed 2026-12-23: build what waits for a save, so that it is right when it is
+/// A tee or L with a Mirror tick in SAFE 22.7's and ETABS 23.2's file, which share the record (Ahmed 2026-12-23: build what waits for a save, so that it is right when it is
 /// tested). SAFE 20.1's save shows where it keeps the ticks (EdbEdits.SafeShapes.cs), but the bytes of that place are laid out another way
 /// in SAFE 22.7's record, and no file of it holds a tick. So the section goes in as a General section, whose record is known, with the
 /// area, inertias, shear areas, moduli and offsets of the shape as it stands, mirrored: the analysis is that of the L or the tee. Its
@@ -62,8 +62,10 @@ public sealed partial class EdbEdits
     /// <summary>Adds the General section that stands for a tee or L with a Mirror tick. Its Notes are written with the other notes (EdbSave.NotesPlan).</summary>
     internal void AddSafeStandIn(string name, string like, string material, StandIn it)
     {
+        var program = IsEtabsFile ? "ETABS" : "SAFE"; // ETABS itself
+        var whose = program + "'s";
         var row = it.Values(OutlineShearArea);
-        AddSafeGeneral(name, like, material, row.ToDictionary(x => x.Key, x => N(x.Value)), $"{it.Shape} {name}, mirrored, is in SAFE's file as a General section with its stiffness, area and offsets: no save shows where this SAFE keeps the Mirror tick. The Engine still opens it as a {it.Shape}. For its beam design, pick {it.Shape} in SAFE's form");
+        AddSafeGeneral(name, like, material, row.ToDictionary(x => x.Key, x => N(x.Value)), $"{it.Shape} {name}, mirrored, is in {whose} file as a General section with its stiffness, area and offsets: no save shows where this {program} keeps the Mirror tick. The Engine still opens it as a {it.Shape}. For its {(it.Column && IsEtabsFile ? "column" : "beam")} design, pick {it.Shape} in {whose} form");
         var section = FrameSectionRecord(name);
         if (section.Field("TimeDependent") is not { Items: { Count: > 1 } time }) return;
         // The notional size, as the tee's: twice the area over the outline's length. An L's outline is as long as its box; a tapered web's slope is left out.
