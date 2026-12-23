@@ -17,6 +17,9 @@ public sealed partial class EdbEdits
         var joints = List(ObjectsSection, JointList, "joints");
         var frames = List(ObjectsSection, FrameList, "frames");
         var shells = List(ObjectsSection, ShellList, "areas");
+        // Taken already by a delete before this step, with the object that stood on it (template undone after a save on a SAFE 22.7
+        // model, command test, 2026-12-23): the read-back still checks the whole model.
+        if (!joints.Exists(j => j.Items![JName].Text == unique)) return;
         var joint = Find(joints, JName, unique, "joint", "Joint", 8);
         foreach (var j in joints) if (!Is(j, "Joint", 8)) throw Refused($"joint {j.Items![JName].Text} of format {j.Format}");
         var number = joints.IndexOf(joint) + 1;

@@ -382,7 +382,12 @@ static class EngineCoverageTests
         Directory.CreateDirectory(folderRun);
         Directory.CreateDirectory(reportFolder);
         var rows = new List<(string Tool, string Outcome, string Detail)>();
-        var live = Path.Combine(reportFolder, $"fdb-commands-{Path.GetFileNameWithoutExtension(model)}.txt");
+        // CPM_SAFE_COMMANDS_SHARD=k/n, as CPM_SAP_COMMANDS_SHARD (SdbButtonTests): this run saves only every n-th changing command from
+        // the k-th (0-based), so n runs side by side cover them all sooner; every command still runs.
+        var shard = (Environment.GetEnvironmentVariable("CPM_SAFE_COMMANDS_SHARD") ?? "0/1").Split('/').Select(int.Parse).ToArray();
+        var part = shard[1] > 1 ? $"-{shard[0]}of{shard[1]}" : "";
+        var (counter, unsaved) = (-1, new List<string>());
+        var live = Path.Combine(reportFolder, $"fdb-commands-{Path.GetFileNameWithoutExtension(model)}{part}.txt");
         File.WriteAllText(live, "");
         void Row(string t, string o, string d) { rows.Add((t, o, d)); File.AppendAllText(live, $"{t}\t{o}\t{d.Replace('\n', ' ')}\n"); }
         var ctx = new FieldContext(CsiProgram.Safe, folderRun, new MemoryEtabs());
@@ -396,7 +401,8 @@ static class EngineCoverageTests
             if (!started || engine.Model.Target != "safe") return json;
             foreach (var type in new[] { "Dead", "Live" })
                 if (!engine.Model.LoadPatterns.Exists(p => p.Name == type) && engine.Model.LoadPatterns.Find(p => p.Type == type) is { } own)
-                    json = System.Text.RegularExpressions.Regex.Replace(json, @"(?<!""type""\s*:\s*)(\\?)""" + type + @"\\?""", x => x.Groups[1].Value + "\"" + own.Name + x.Groups[1].Value + "\"", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                    // Also in a text of the model's own (edit_model_text), whose quotes are written \u0022 in the input.
+                    json = System.Text.RegularExpressions.Regex.Replace(json, @"(?<!""type""\s*:\s*)(\\?""|\\u0022)" + type + @"\1", x => x.Groups[1].Value + own.Name + x.Groups[1].Value, System.Text.RegularExpressions.RegexOptions.IgnoreCase);
             return json;
         };
         ctx.BeforeTool = _ => { if (reloadBeforeNext) { reloadBeforeNext = false; Reload(); } };
@@ -416,7 +422,12 @@ static class EngineCoverageTests
             var now = Text();
             // The model's own tables brought back into it with what it has kept: nothing may change (ModelerFieldSteps.Tables).
             if (now == last && (name is "import_tables_file" or "import_tables_excel")) { Row(name, "answered", "the model's own tables read back change nothing"); return; }
+            if (++counter % shard[1] != shard[0]) { unsaved.Add(name); return; }
+            // With the other parts' commands before it: this one put back what they changed.
+            if (now == last && unsaved.Count > 0) { Row(name, "answered", "back to what the file holds, after " + string.Join(", ", unsaved.Distinct())); unsaved.Clear(); return; }
             if (now == last) { Row(name, "FAILED", "not tested: the step changed nothing in the Engine model"); return; }
+            var with = unsaved.Count == 0 ? "" : " [with " + string.Join(", ", unsaved.Distinct()) + " of the other parts]";
+            unsaved.Clear();
             try
             {
                 var said = engine.SaveIntoOpenedFile() ?? "";
@@ -437,9 +448,9 @@ static class EngineCoverageTests
                     dd = " DIFF -" + string.Join(" | ", a.Where(x => !sb.Contains(x)).Take(4)) + " +" + string.Join(" | ", b.Where(x => !sa.Contains(x)).Take(4));
                 }
                 // The file and the Engine's model of a refusal, to look at it on its own.
-                File.Copy(work, Path.Combine(reportFolder, $"refused-{rows.Count}-{name}.FDB"), overwrite: true);
-                File.WriteAllText(Path.Combine(reportFolder, $"refused-{rows.Count}-{name}.json"), now);
-                Row(name, "FAILED", "refused: " + ex.Message + dd); reloadBeforeNext = true;
+                File.Copy(work, Path.Combine(reportFolder, $"refused{part}-{rows.Count}-{name}.FDB"), overwrite: true);
+                File.WriteAllText(Path.Combine(reportFolder, $"refused{part}-{rows.Count}-{name}.json"), now);
+                Row(name, "FAILED", "refused: " + ex.Message + dd + with); reloadBeforeNext = true;
             }
         };
         try

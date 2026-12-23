@@ -103,6 +103,7 @@ built one after another in one file by `Safe20UnprovenTests` (set `CPM_SAFE_UNPR
 | A second temperature load on a floor that has one | ETABS keeps a frame's second temperature as a record after the first (E2, 2026-12-14) | A floor given two temperatures |
 | A wall property's thickness or modelling type changed | The thicknesses a new wall property gets (`CPM-W8` from Wall1) and a slab's modelling type | One wall property made thicker |
 | Punching: Edge 2, Edge 4, Corner 2 and Corner 4 | The places counted on from Edge 1 and 3, Corner 1 and 3 | One of each |
+| Another design code than ACI 318-14 or 318-19 | `slab-pref-code`, where SAFE changed the code's two names and no factor: each code's values stand beside each other in the record | The code changed to BS 8110-97 |
 | Slab design preferences for post-tensioning (PTCGSTop, PTCGSBotExt, PTCGSBotInt); the cracking option MinCompRat | The same record's fields in the order of SAFE's table | One of them changed |
 | Design strips made None, or taken off, with strips crossing them | Ehab's strips | A strip crossing two others, made None |
 | Tendons: another slab depth, other spans, no jacking, a model in kN and m | `tendon-new` and `tendon-layer-b` | A tendon in a slab that is not 10 in deep |
@@ -112,7 +113,7 @@ built one after another in one file by `Safe20UnprovenTests` (set `CPM_SAFE_UNPR
 | Tendons and slab rebar moved with their story (a height changed, a story added or deleted below) | The elevations their records hold | One tendon and one slab rebar, the story's height changed |
 | Slab rebar drawn in a model that is not in inches | Ehab's slab rebar saves, SAFE's 12 in default spacing turned into the file's unit | One drawn in a metric SAFE model |
 | A steel I with two different flanges and a fillet | `sec-steel-i-2` and `sec-steel-i-fillet` together | The same made in SAFE |
-| A linear link added from its table rows (SAFE's own forms have no links) | ETABS's link record | One in a SAFE model |
+| A linear link added from its table rows (SAFE's own forms have no links) | ETABS's link record, and SAFE's own Link1 in a file that has no link | One in a SAFE model |
 | Display colours, table sets | ETABS's records | One of each |
 | A design strip whose width at its end, or on its left and right, differs | ETABS's strip record: the four widths, start left and right, end left and right | A strip 1 m wide at its start and 2 m at its end |
 | The size of a point load (Load Size X, Y, for punching) | The two lengths after a joint load's moments in real SAFE 22.7 files | One load of 300 x 500, to say which of the two is X |
@@ -141,6 +142,12 @@ stay not proven for SAFE 22.7, which nobody has opened a file of ours in yet:
   tendon on layer Other. A hyperstatic case with scale 1.1. A section cut turned about Z.
 - A floor's temperature: SAFE read ours, and showed a fault with it. SAFE keeps a top and a bottom temperature, not one with a
   gradient, and a uniform one was written elsewhere until then. Both are now written where SAFE reads them.
+
+SAFE 20.1 also saved our file again with nothing changed (`safe20-not-proven-saved.FDB`, 2026-12-23), and all 33 changes are in it as we wrote
+them. The program put four small things its own way, now written so: a point left behind by a moved beam end is taken out, a new rebar or
+tendon material gets its placeholder curve, a beam's design is concrete, and a new column on an added story is marked on that story. It also showed
+where Springs and Restraints of a hyperstatic case are. SAFE keeps the bars drawn in a column section and a trapezoid's torsion constant
+as they are in the file and does not work them out again, so that save cannot prove those two rows.
 
 Not known: SAFE's exact rule for a trapezoid's torsion constant. About 25,000 meshes and closed formulas were tried on 2026-12-23; none gives all
 three saves to the digit.
@@ -304,9 +311,9 @@ it makes in such a file as not proven, except those SAFE 22.7 was seen to make. 
 | Output stations of a copied frame other than three or every 0.5 m | ETABS 23.2's save of a beam with at least 5 | One beam and one column with each |
 | A concrete circle | Six circles of a real model saved by ETABS 22.7, 0.8 to 1.5 m | A circle made in SAFE 22.7 |
 | A wall reversed; a wall property's thickness or modelling type changed | ETABS 23.2's G03 and E6 for the wall; the thicknesses a new wall property gets for the property | Reverse Wall Local 3 Axis on one wall, and one wall property made thicker, in SAFE 22.7 |
-| Slab rebar, tendons, punching overwrites, slab design preferences, cracking options | SAFE 20.1's own saves, at the places SAFE 22.7's record has them | The same made in SAFE 22.7 |
+| Slab rebar, tendons, punching overwrites, slab design preferences and design code, cracking options | SAFE 20.1's own saves, at the places SAFE 22.7's record has them | The same made in SAFE 22.7 |
 | SRSS and absolute add combinations | SAFE 20.1's saves | One of each |
-| Hyperstatic support: Springs is kept as 1, as in ETABS 23.2; SAFE 20.1 keeps Springs as 0 and Restraints as 1 | ETABS 23.2 | A hyperstatic case with each |
+| A hyperstatic case on Restraints, or of a scale other than 1 | SAFE 20.1's saves (Springs is as SAFE 20.1 and ETABS 23.2 keep it) | One of each |
 
 ## SAFE's joint and member results shown right after a Run
 

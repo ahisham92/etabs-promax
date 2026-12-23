@@ -99,6 +99,9 @@ public static partial class EdbSave
         if (HoldsSlabRebar(file)) TakeSlabRebars(model, records);
         if (HoldsGauges(file)) TakeGauges(model, records);
         TakeConnection(model, records);
+        // What SAFE's own forms set and its text has no line for: without it, saving a file opened here took an area spring's
+        // nonlinear option and a slab's orthotropic thicknesses out of it (P0155 061520, 2026-12-23).
+        EdbSafeValues.Take(model, records);
         return model;
     }
 
@@ -172,7 +175,8 @@ public static partial class EdbSave
         refused.AddRange(KeptExtraRefusals(before, target)); // slab rebar, SAP2000's own objects (EdbSave.KeptExtras.cs)
         // ETABS keeps every wall with joints added where restraints are (a wall has no such switch in the file): a new
         // wall the Engine gave "No" reads back "Yes", as each of the 481 walls of Ahmed's run copy does.
-        foreach (var a in target.AreaAssigns.Where(a => !names.Areas.ContainsKey((a.Label, a.Story)) && target.Areas.Find(x => x.Label == a.Label)?.Kind == AreaKind.Wall))
+        // Also under a label the file's own wall has until a relabel in the same save (W19 of P0155 062530, SAFE 22.7, 2026-12-23).
+        foreach (var a in target.AreaAssigns.Where(a => target.Areas.Find(x => x.Label == a.Label)?.Kind == AreaKind.Wall))
             foreach (var l in a.Extra)
                 for (var i = 0; i + 1 < l.Count; i += 2)
                     if (l[i] == "ADDRESTRAINT") l[i + 1] = "\"Yes\"";
@@ -367,6 +371,12 @@ public static partial class EdbSave
                 if (before.Line(n.Label) is { Kind: LineKind.Beam, StoriesBelowI: 0 } w && w.PointI != n.PointI && w.PointJ != n.PointJ
                     && before.Point(w.PointI)?.Below != planned.Point(n.PointI)?.Below && before.Point(w.PointJ)?.Below != planned.Point(n.PointJ)?.Below && !lineKeys.Contains(LineKey(before, w)))
                     lineLabels[n.Label] = "CPM~gone~" + n.Label;
+        // The same for a wall or floor whose label now stands for one at another place, in a way no reshape writes (a wall divided
+        // and Auto Relabel All in one save: W42 is another piece, the same test, 2026-12-23).
+        if (safe20 || safe227)
+            foreach (var a in planned.Areas.Where(a => !areaLabels.ContainsKey(a.Label) && !areaLabels.ContainsValue(a.Label)))
+                if (before.Areas.Find(x => x.Label == a.Label) is { } w && w.Kind == a.Kind && !areaKeys.Contains(AreaKey(before, w)) && Unreshapable(before, planned, w, a, true) && !SameCorners(w, a))
+                    areaLabels[a.Label] = "CPM~gone~" + a.Label;
         var clash = planned.Lines.Select(l => l.Label).Where(l => !lineLabels.ContainsValue(l) && lineLabels.ContainsKey(l))
             .Concat(planned.Areas.Select(a => a.Label).Where(l => !areaLabels.ContainsValue(l) && areaLabels.ContainsKey(l))).ToList();
         // A new object under a label the relabel took away (relabel_objects then a new wall W259 where W259 became W300,
@@ -2658,7 +2668,8 @@ public static partial class EdbSave
                 var type = def?.Type switch { "LINEAR" => 1, "GAP" => 3, "HOOK" => 4, "RUBBER ISOLATOR" => 6, "FRICTION ISOLATOR" => 7, _ => 0 };
                 // A linear link the Engine holds as its Linear row (coupled terms, fixed directions, shear distance,
                 // force acceptance criteria) is written from it, as ETABS saved CPM-LLIN (batch I, I01).
-                if (rowLinks.Contains(link) && def?.Type == "LINEAR" && linearLike is not null && LinearLinkFromRows(now, link, out _) is { } linear)
+                // A SAFE file with no linear link of its own takes the program's Link1 (P0155 062530, SAFE 22.7, 2026-12-23).
+                if (rowLinks.Contains(link) && def?.Type == "LINEAR" && (linearLike is not null || now.Target == "safe") && LinearLinkFromRows(now, link, out _) is { } linear)
                 { Do($"add linear link {link} from its rows", e => e.AddLinearLinkFromRows(link, linearLike, linear)); continue; }
                 // A nonlinear link the Engine holds as its form's rows is written from them (batch I, I01).
                 if (rowLinks.Contains(link) && def is not null && linearLike is not null && lines.All(l => LinkWords.IsMatch(l)) && LinkFromRows(now, link, out _) is { } spec)
@@ -3322,9 +3333,9 @@ public static partial class EdbSave
         {
             // Define > Load Cases > Hyperstatic (request 12, H01): a base case the file has, scale 1, on springs.
             var (baseCase, sf, support) = Hyperstatic(c);
-            if (baseCase is null || sf != 1 && now.Target != "safe" || support is not (null or "Springs") || was.LoadCases.All(x => x.Name != baseCase) && now.LoadPatterns.All(p => p.Name != baseCase))
+            if (baseCase is null || sf != 1 && now.Target != "safe" || support is not (null or "Springs") && !(support == "Restraints" && now.Target == "safe") || was.LoadCases.All(x => x.Name != baseCase) && now.LoadPatterns.All(p => p.Name != baseCase))
             { No($"{what} (base {baseCase ?? "none"}, scale {sf}, {support})"); return; }
-            Do($"add hyperstatic case {name} of {baseCase}", e => e.AddHyperstaticCase(name, baseCase, sf));
+            Do($"add hyperstatic case {name} of {baseCase}", e => e.AddHyperstaticCase(name, baseCase, sf, support == "Restraints"));
             return;
         }
         // A nonlinear static case may start from another nonlinear static case (G5a-nl-chain, EdbEdits.CaseStart.cs).

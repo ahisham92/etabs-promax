@@ -136,8 +136,10 @@ static class Safe227Tests
         {
             var frame = EdbSave.Open(path).LineAssigns[0];
             var back = Saved(path, m => m.LineLoads.Add(new LineLoad { Object = frame.Label, Story = frame.Story,
-                Tokens = ["TYPE", "\"TEMP\"", "LC", CsiProMax.E2k.E2kText.Quote(m.LoadPatterns.First(p => !p.Name.StartsWith('~')).Name), "T", "15", "TEMPGRAD", "7"] }), "temperature gradient on frame");
-            Check(back.LineLoads.Any(l => l.Object == frame.Label && l.Tokens.Contains("TEMPGRAD") && l.Tokens[^1] == "7"), "the gradient reads otherwise");
+                Tokens = ["TYPE", "\"TEMP\"", "LC", CsiProMax.E2k.E2kText.Quote(m.LoadPatterns.First(p => !p.Name.StartsWith('~')).Name), "T", "15", "TEMPGRAD", "7"] }), $"frame {frame.Label} at {frame.Story}: temperature ");
+            // SAFE keeps the temperature at the top and at the bottom, 15 between them (Ehab, 2026-12-23).
+            static double Of(LineLoad l, string word) => double.Parse(CsiProMax.E2k.E2kText.Value(l.Tokens, word)!, System.Globalization.CultureInfo.InvariantCulture);
+            Check(back.LineLoads.Any(l => l.Object == frame.Label && l.Tokens.Contains("TEMPTOP") && Of(l, "TEMPTOP") > Of(l, "TEMPBOT") && Math.Abs(Of(l, "TEMPTOP") + Of(l, "TEMPBOT") - 30) < 1e-6), "the gradient reads otherwise");
         });
 
         foreach (var kind in new[] { LineKind.Beam, LineKind.Column })
@@ -153,7 +155,7 @@ static class Safe227Tests
                     {
                         made = ModelOps.Copy(m, new ModelOps.Obj(true, from.Label, from.Story), 0.37, 0.41);
                         Word(m.LineAssigns.First(a => a.Label == made.Label && a.Story == made.Story).Extra, word, value, other);
-                    }, "new frame");
+                    }, "new ");
                     var extra = back.LineAssigns.First(a => a.Label == made.Label && a.Story == made.Story).Extra.SelectMany(l => l).ToList();
                     Check(CsiProMax.E2k.E2kText.Value(extra, word) == value && !extra.Contains(other), string.Join(" ", extra));
                 }
@@ -168,7 +170,7 @@ static class Safe227Tests
                 Saved(path, m =>
                 {
                     m.LoadPatterns.Add(new LoadPattern { Name = "CPM-LP", Type = "Live" });
-                    var floor = m.AreaAssigns.First(a => m.Areas.First(x => x.Label == a.Label).Kind == AreaKind.Floor && a.Section is { Length: > 0 } s && !s.Equals("Opening", StringComparison.OrdinalIgnoreCase) && !s.Equals("None", StringComparison.OrdinalIgnoreCase));
+                    var floor = m.AreaAssigns.First(a => m.Area(a.Label)?.Kind == AreaKind.Floor && a.Section is { Length: > 0 } s && !s.Equals("Opening", StringComparison.OrdinalIgnoreCase) && !s.Equals("None", StringComparison.OrdinalIgnoreCase));
                     m.AreaLoads.Add(new AreaLoad { Object = floor.Label, Story = floor.Story, Tokens = ["TYPE", "\"UNIFF\"", "DIR", "\"GRAV\"", "LC", "\"CPM-LP\"", "FVAL", "2"] });
                 }, "", output => File.Copy(output, with));
                 Saved(with, m =>
