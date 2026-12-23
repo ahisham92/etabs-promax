@@ -19,11 +19,11 @@ static class EdbPunchingTests
             Check(EdbSave.PunchingOf(new SlabDefs.Punching("1", "S", "Program Determined", "Corner 1", null, "Stud Rails", "Radial", 420, 12, 100), out e) is null
                 && e.Check == 0 && e.Location == 6 && e.Reinforcement == 2 && e.Pattern == 1 && e.Fy == 420 && e.Spacing == 100, "studs, Corner 1");
             Check(EdbSave.PunchingOf(new SlabDefs.Punching("1", "S", Location: "Interior", Reinforcement: "Rebar Ties", Pattern: "Orthogonal", Fy: 1, Diameter: 1, Spacing: 1), out e) is null && e.Location == 1 && e.Reinforcement == 1 && e.Pattern == 0, "ties");
-            Check(EdbSave.PunchingOf(new SlabDefs.Punching("1", "S", Perimeter: [[-400, -400, 0], [400, -400, 0], [400, 400, 0]]), out e) is null && e.Perimeter!.Count == 3 && e.Perimeter[1] == (400, -400), "user perimeter");
+            Check(EdbSave.PunchingOf(new SlabDefs.Punching("1", "S", Perimeter: [[-400, -400, 0], [400, -400, 0], [400, 400, 0]]), out e) is null && e.Perimeter!.Count == 3 && e.Perimeter[1] == new EdbEdits.PunchCorner(400, -400), "user perimeter");
             Check(EdbSave.PunchingOf(new SlabDefs.Punching("1", "S", Depth: 180, Size: [600, 500, 15]), out e) is null && e.Depth == 180 && e.Size == (600, 500, 15), "user depth and support size");
             Check(EdbSave.PunchingOf(new SlabDefs.Punching("1", "S", "Yes"), out _) is { } yes && yes.Contains("CHECK \"Yes\""), "Yes refused");
             Check(EdbSave.PunchingOf(new SlabDefs.Punching("1", "S", Location: "Edge"), out _) is { } edge && edge.Contains("Edge 1 to 4"), "bare Edge refused");
-            Check(EdbSave.PunchingOf(new SlabDefs.Punching("1", "S", Perimeter: [[-1, -1, 0.1], [1, -1, 0], [1, 1, 0]]), out _) is { } round && round.Contains("rounded"), "radius refused");
+            Check(EdbSave.PunchingOf(new SlabDefs.Punching("1", "S", Perimeter: [[-1, -1, 0.1], [1, -1, 0], [1, 1, 0, 1]]), out e) is null && e.Perimeter![0].Radius == 0.1 && !e.Perimeter[0].Null && e.Perimeter[2].Null, "a radius and a null segment");
         });
 
         // The saves themselves, where they are on this machine: each reads back as ETABS's own .e2k line.
@@ -45,6 +45,53 @@ static class EdbPunchingTests
                 foreach (var loc in new[] { "Edge 2", "Corner 1", "Interior" })
                     Check(fs26.Any(l => l.StartsWith("PUNCHINGSHEAROVERWRITES", StringComparison.Ordinal) && l.Contains($"LOCTYPE \"{loc}\"")), "FS26 " + loc);
             });
+
+        const string f6 = "/mnt/project-files/pc-captures/tonight/results/PUNCHING/";
+        if (File.Exists(f6 + "F6-opening.EDB"))
+            yield return ("edb save punching: openings, a rounded corner and a null segment as ETABS's own F6 saves have them, read and written (needs the capture)", () =>
+            {
+                static List<string> Lines(IEnumerable<string> all) => all.Select(Normal).Where(l => l.StartsWith("PUNCHING", StringComparison.Ordinal)).ToList();
+                static List<string> Read(string edb) => Lines(EdbModel.E2k(ProgramFile.Read(edb)).Split('\n'));
+                // ETABS's .e2k loses a circle's diameter (WIDTH 0); its .EDB has it (160).
+                var opening = Lines(File.ReadAllLines(f6 + "F6-opening.e2k")).Select(l => l.Replace("\"Circle\" XOFFSET -600 YOFFSET 120 WIDTH 0", "\"Circle\" XOFFSET -600 YOFFSET 120 WIDTH 160", StringComparison.Ordinal)).ToList();
+                var radius = Lines(File.ReadAllLines(f6 + "F6-radius.e2k"));
+                Check(Read(f6 + "F6-opening.EDB").SequenceEqual(opening), string.Join(" | ", Read(f6 + "F6-opening.EDB")));
+                Check(Read(f6 + "F6-radius.EDB").SequenceEqual(radius), string.Join(" | ", Read(f6 + "F6-radius.EDB")));
+                // The file before them with the two set in the Engine: the same lines, and the same records at the joint.
+                var output = Path.Combine(Path.GetTempPath(), "cpm-punch-openings.EDB");
+                string Save(string from, params SlabDefs.Punching[] set)
+                {
+                    var model = EdbSave.Open(from);
+                    foreach (var p in set) SlabDefs.SetPunching(model, p);
+                    var r = EdbSave.Save(from, model, output);
+                    Check(r.Written, string.Join(" | ", r.Refused));
+                    return output;
+                }
+                var ours = Save(f6 + "F6-0.EDB", new SlabDefs.Punching("5", "Story2", Location: "Interior",
+                    Openings: [new(false, -450, -350, 310, 210, 15), new(true, -600, 120, 160)]));
+                Check(Read(ours).SequenceEqual(opening), string.Join(" | ", Read(ours)));
+                static List<string> Holes(string edb) => ProgramModel.Open(ProgramFile.Read(edb)).Section(4).All("PunchOpenings").Where(v => v.Items![0].Number > 0)
+                    .Select(v => string.Join(" ", v.Items!.Select(i => i.Items is { } l ? "[" + string.Join(",", l.Select(x => x.Kind == RecordLayouts.Kind.Double ? x.Double : x.Number)) + "]" : i.Kind == RecordLayouts.Kind.Double ? i.Double.ToString() : i.Number.ToString()))).ToList();
+                Check(Holes(ours).Count == 1 && Holes(ours).SequenceEqual(Holes(f6 + "F6-opening.EDB")), string.Join(" | ", Holes(ours)) + " / " + string.Join(" | ", Holes(f6 + "F6-opening.EDB")));
+                ours = Save(f6 + "F6-0.EDB", new SlabDefs.Punching("4", "Story2", Perimeter: [[-410, -420, 55], [430, -420, 0], [430, 440, 65, 1], [-410, 440, 0]]), new SlabDefs.Punching("5", "Story2", Location: "Interior"));
+                Check(Read(ours).SequenceEqual(radius), string.Join(" | ", Read(ours)));
+                // Taken away again.
+                var back = EdbSave.Open(f6 + "F6-opening.EDB");
+                SlabDefs.DeletePunching(back, "5", "Story2");
+                var gone = EdbSave.Save(f6 + "F6-opening.EDB", back, output);
+                Check(gone.Written && !Read(output).Any(l => l.Contains("PUNCHINGSHEAROPENINGS")), string.Join(" | ", gone.Refused));
+                File.Delete(output);
+            });
+
+        yield return ("edb save punching: the perimeter, support size, depth and openings change with the units", () =>
+        {
+            var m = ModelEdit.New("Punching");
+            m.Units = new Units { Force = "KN", Length = "MM", Temperature = "C" };
+            m.AddStory("S1", 3000); m.AddColumn(0, 0, "S1", "C");
+            SlabDefs.SetPunching(m, new SlabDefs.Punching(m.Points[0].Name, "S1", Perimeter: [[-400, -500, 50], [400, -500], [400, 500, 0, 1]], Depth: 180, Openings: [new(false, 300, 200, 100, 150, 15)]));
+            var p = SlabDefs.PunchingList(ModelUnits.Convert(m, new Units { Force = "KN", Length = "M", Temperature = "C" }))[0];
+            Check(p.Perimeter![0].SequenceEqual([-0.4, -0.5, 0.05]) && p.Perimeter[2].SequenceEqual([0.4, 0.5, 0, 1]) && p.Depth == 0.18 && p.Openings![0] == new SlabDefs.PunchOpening(false, 0.3, 0.2, 0.1, 0.15, 15), string.Join(";", p.Perimeter.Select(k => string.Join(",", k))) + " " + p.Depth + " " + p.Openings![0]);
+        });
 
         if (File.Exists(pu + "P7.EDB"))
             yield return ("edb save punching: P0 with P7's support size reads back as ETABS's own P7 line, a user depth beside it as U1's words (needs the capture)", () =>

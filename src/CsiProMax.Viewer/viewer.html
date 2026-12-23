@@ -8001,8 +8001,8 @@ async function safeDesignCombos() {
 // Overwrites" (Design/punching-overwrites and its three lists, 2026-12-14), for the selected joints. Its lists are the
 // pictured ones; SAFE 20.1's Check has no Yes (Ehab, issue 784, 2026-12-22). Specify... opens the pictured Punching Shear
 // Specified Perimeter or Punching Shear User Specified Support/Load Size (2026-12-23): the .EDB keeps the size as P7 has it
-// and the user effective depth as U1 has it. User openings, a corner's radius and a null segment are refused by name until a
-// save shows them. Reinforcement starts at what ETABS's own file holds before it is set: Orthogonal, 345 MPa, 10 and 75 mm (P0).
+// and the user effective depth as U1 has it. A corner's radius, a null segment (F6-radius) and the check's own openings
+// (F6-opening) are kept since 2026-12-23; the openings' form is not pictured, so it has the columns of the program's table. Reinforcement starts at what ETABS's own file holds before it is set: Orthogonal, 345 MPa, 10 and 75 mm (P0).
 // The forms show mm and MPa, or in and ksi in a US model, whatever the model's own units are.
 const etgPunchU = () => { const u = hmU(), us = /^(in|ft)$/i.test(u.l), F = {n: 1, kn: 1000, kgf: 9.80665, tonf: 9806.65, lb: 4.4482216152605, kip: 4448.2216152605}[u.f.toLowerCase()] || 1000, L = {mm: .001, cm: .01, m: 1, in: .0254, ft: .3048}[u.l] || 1;
   const len = L / (us ? .0254 : .001), str = F / (L * L) / 1e6 / (us ? 6.894757293168 : 1), n = v => +(+v).toPrecision(10);
@@ -8025,8 +8025,7 @@ function etgPunchPerimeter(now, U, done) {
       if (rows.length < 3) return formError(x, "The specified perimeter needs at least three points."), false;
       const P = rows.map(r => [+r[0], +r[1]]), n = P.length, side = (a, b, c) => Math.sign((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]));
       for (let i = 0; i < n; i++) for (let j = i + 2; j < n; j++) { if (i === 0 && j === n - 1) continue; const a = P[i], b = P[i + 1], c = P[j], e = P[(j + 1) % n]; if (side(a, b, c) * side(a, b, e) < 0 && side(c, e, a) * side(c, e, b) < 0) return formError(x, `The polygon edges can not cross each other: segments ${i + 1} and ${j + 1} do.`), false; }
-      if (rows.some(r => r[3] === "Yes")) return formError(x, "A null segment is not kept yet: no save of ETABS shows one."), false; // ETABS itself
-      done(rows.map(r => r.slice(0, 3).map(Number)));
+      done(rows.map(r => [...r.slice(0, 3).map(Number), r[3] || "No"]));
     }], ["Cancel"]], {width: 620});
   // The last row is the new point's, as the pictured grid's empty one: typing in it adds the point.
   const paint = () => {
@@ -8039,6 +8038,23 @@ function etgPunchPerimeter(now, U, done) {
       x.onchange = () => { if (!rows[i]) { if (x.value.trim() === "") return; rows.push([0, 0, 0, "No"]); } rows[i][k] = x.value.trim(); if (k < 2 && rows[i][0] === "" && rows[i][1] === "") rows.splice(i, 1); paint(); }; });
   };
   q(d, "#pvR").onclick = () => { rows = start.map(p => p.slice()); pick = -1; paint(); };
+  paint(); return d;
+}
+function etgPunchOpenings(now, U, done) {
+  const rows = now.map(r => r.slice());
+  const d = dialog("Punching Shear Specified Openings", `<style>#poG th{font-weight:400;padding:2px}#poG td{border:1px solid #ccc;padding:0}#poG input,#poG select{width:100%;border:0;background:transparent;text-align:center;box-sizing:border-box;font:inherit}</style>
+    <table id="poG" style="width:100%;border-collapse:collapse;table-layout:fixed"><thead><tr><th>Opening</th><th>Shape</th><th>X Offset (${U.l})</th><th>Y Offset (${U.l})</th><th>Width (${U.l})</th><th>Height (${U.l})</th><th>Angle (deg)</th><th>Diameter (${U.l})</th></tr></thead><tbody></tbody></table>
+    <div style="margin-top:6px"><button type="button" id="poA">Add</button> <button type="button" id="poD">Delete Last</button></div>`,
+    [["OK", x => {
+      if (rows.some(r => r.slice(1).some(v => v === "" || !isFinite(+v)) || (r[0] === "Circle" ? !(+r[6] > 0) : !(+r[3] > 0) || !(+r[4] > 0)))) return formError(x, "Each opening has its offsets, and a width and height, or a diameter, more than 0."), false;
+      done(rows.map(r => [r[0], ...r.slice(1).map(Number)]));
+    }], ["Cancel"]], {width: 640});
+  const paint = () => {
+    q(d, "#poG tbody").innerHTML = rows.map((r, i) => `<tr><td style="text-align:center;background:#eee">${i + 1}</td><td><select data-i="${i}" data-k="0">${opts(["Rectangle", "Circle"], r[0])}</select></td>${[1, 2, 3, 4, 5, 6].map(k => { const off = r[0] === "Circle" ? k > 2 && k < 6 : k === 6; return `<td><input data-i="${i}" data-k="${k}" value="${off ? "" : r[k]}" ${off ? "disabled" : ""}></td>`; }).join("")}</tr>`).join("");
+    d.querySelectorAll("#poG [data-k]").forEach(x => { x.onchange = () => { rows[+x.dataset.i][+x.dataset.k] = x.value.trim(); if (x.dataset.k === "0") paint(); }; });
+  };
+  q(d, "#poA").onclick = () => { rows.push(["Rectangle", 0, 0, 0, 0, 0, 0]); paint(); };
+  q(d, "#poD").onclick = () => { rows.pop(); paint(); };
   paint(); return d;
 }
 async function etgPunching() {
@@ -8056,7 +8072,8 @@ async function etgPunching() {
   // The size as the file holds it before it is set (P0: 250 x 250 mm); the perimeter's own four points as pictured.
   const std = U.us ? {size: [10, 10, 0], fy: 50, dia: .5, sp: 3, c: 16} : {size: [250, 250, 0], fy: 345, dia: 10, sp: 75, c: 400};
   let size = had && had.support_size ? [U.show(had.support_size[0]), U.show(had.support_size[1]), had.support_size[2]] : std.size;
-  let per = had && had.perimeter ? had.perimeter.map(k => [U.show(k[0]), U.show(k[1]), U.show(k[2] || 0), "No"]) : [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(k => [k[0] * std.c, k[1] * std.c, 0, "No"]);
+  let per = had && had.perimeter ? had.perimeter.map(k => [U.show(k[0]), U.show(k[1]), U.show(k[2] || 0), k[3] ? "Yes" : "No"]) : [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(k => [k[0] * std.c, k[1] * std.c, 0, "No"]);
+  let holes = (had && had.openings || []).map(h => [h.shape, U.show(h.x), U.show(h.y), U.show(h.width || 0), U.show(h.height || 0), h.angle || 0, U.show(h.diameter || 0)]);
   const row = (label, ctl, spec) => `<span>${label}</span>${ctl}${spec ? `<button type="button" id="${spec}" disabled>Specify...</button>` : "<span></span>"}`;
   const d = dialog("Punching Shear Design Overwrites", `<fieldset><legend>Punching Shear Design Overwrite Options</legend><div style="display:grid;grid-template-columns:180px 180px 80px;gap:5px 8px;align-items:center;padding:4px 8px">
     ${row("Check Punching Shear", `<select id="ppC">${opts(["Program Determined", "No"], had ? had.check : "Program Determined")}</select>`)}
@@ -8064,7 +8081,7 @@ async function etgPunching() {
     ${row("Perimeter", `<select id="ppP">${opts(["Auto", "Specified Perimeter", "Specified Support/Load Size"], had && had.perimeter ? "Specified Perimeter" : had && had.support_size ? "Specified Support/Load Size" : "Auto")}</select>`, "ppPs")}
     ${row("Effective Depth", `<select id="ppE">${opts(["Auto", "Specified"], had && had.effective_depth ? "Specified" : "Auto")}</select>`)}
     ${row("User Effective Depth Value", `<input id="ppEv" title="${U.l}" value="${had && had.effective_depth ? U.show(had.effective_depth) : ""}">`)}
-    ${row("Openings", `<select id="ppO">${opts(["Auto", "Specified"], "Auto")}</select>`, "ppOs")}
+    ${row("Openings", `<select id="ppO">${opts(["Auto", "Specified"], had && had.openings ? "Specified" : "Auto")}</select>`, "ppOs")}
     ${row("Reinforcement Allowed", `<select id="ppR">${opts(["No", "Rebar Ties", "Stud Rails"], reinf[r.type] || "No")}</select>`)}
     ${row("Reinforcement Pattern", `<select id="ppRp">${opts(["Orthogonal", "Radial"], set ? r.pattern : "Orthogonal")}</select>`)}
     ${row(`Reinforcement Fy`, `<input id="ppRf" title="${U.s}" value="${set ? U.showS(r.fy) : std.fy}">`)}
@@ -8072,22 +8089,25 @@ async function etgPunching() {
     ${row(`Reinforcement Spacing`, `<input id="ppRs" title="${U.l}" value="${set ? U.show(r.spacing) : std.sp}">`)}
   </div></fieldset>`, [["OK", x => {
     const loc = q(x, "#ppL").value, how = q(x, "#ppP").value, depth = q(x, "#ppE").value === "Specified" ? U.keep(+q(x, "#ppEv").value) : null, t = back[q(x, "#ppR").value];
-    if (q(x, "#ppO").value !== "Auto") return formError(x, "Specified openings are not kept yet: no save of ETABS shows one. Leave Openings at Auto."), false; // ETABS itself
+    const own = q(x, "#ppO").value === "Specified";
+    if (own && !holes.length) return formError(x, "Give the openings with Specify..., or leave Openings at Auto."), false;
     if (depth !== null && !(depth > 0)) return formError(x, `The user effective depth is a number more than 0 (${U.l}).`), false;
     const rf = {type: t, pattern: q(x, "#ppRp").value || "Orthogonal", fy: U.keepS(+q(x, "#ppRf").value) || 0, diameter: U.keep(+q(x, "#ppRd").value) || 0, spacing: U.keep(+q(x, "#ppRs").value) || 0};
     const args = {check: q(x, "#ppC").value, location: loc, reinforcement: rf};
-    if (how === "Specified Perimeter") args.perimeter = per.map(p => [U.keep(p[0]), U.keep(p[1]), U.keep(p[2])]); else if (how !== "Auto") args.support_size = [U.keep(size[0]), U.keep(size[1]), size[2]];
+    if (how === "Specified Perimeter") args.perimeter = per.map(p => [U.keep(p[0]), U.keep(p[1]), U.keep(p[2]), ...(p[3] === "Yes" ? [1] : [])]); else if (how !== "Auto") args.support_size = [U.keep(size[0]), U.keep(size[1]), size[2]];
     if (depth !== null) args.effective_depth = depth;
+    if (own) args.openings = holes.map(h => h[0] === "Circle" ? {shape: h[0], x: U.keep(h[1]), y: U.keep(h[2]), diameter: U.keep(h[6])} : {shape: h[0], x: U.keep(h[1]), y: U.keep(h[2]), width: U.keep(h[3]), height: U.keep(h[4]), angle: h[5]});
     // All at the defaults is no overwrite at all: ETABS keeps no line for such a point (FS26's point 22).
-    const none = args.check === "Program Determined" && loc === "Auto" && how === "Auto" && depth === null && t === "None";
+    const none = args.check === "Program Determined" && loc === "Auto" && how === "Auto" && depth === null && !own && t === "None";
     (async () => { for (const p of pts) { if (none && !(xd.punching_overwrites || []).some(c => c.point === p.point && c.story === p.story)) continue; const j = none ? await hmRun("set_punching_overwrite", {point: p.point, story: p.story, delete: true}, true) : await hmRun("set_punching_overwrite", {point: p.point, story: p.story, ...args}, true); if (!j.ok) return formError(x, j.error); } x.close(); hmSay(`Punching overwrites set at ${pts.length} joint(s).`); })();
     return false;
   }, true], ["Cancel"]], {width: 520});
   // A box not in use is grey and empty, as pictured; its value comes back when it is.
   const last = {}; const box = (id, on) => { const e = q(d, id); if (!on && !e.disabled) { last[id] = e.value; e.value = ""; } else if (on && e.disabled) e.value = last[id] ?? e.value; e.disabled = !on; };
-  const sync = () => { const on = q(d, "#ppR").value !== "No"; ["#ppRp", "#ppRf", "#ppRd", "#ppRs"].forEach(k => box(k, on)); box("#ppEv", q(d, "#ppE").value !== "Auto"); q(d, "#ppPs").disabled = q(d, "#ppP").value === "Auto"; };
-  ["#ppR", "#ppE", "#ppP"].forEach(k => q(d, k).onchange = sync);
-  q(d, "#ppPs").onclick = () => q(d, "#ppP").value === "Specified Perimeter" ? etgPunchPerimeter(per, U, v => { per = v.map(p => [...p, "No"]); }) : etgPunchSize(size, U, v => { size = v; });
+  const sync = () => { const on = q(d, "#ppR").value !== "No"; ["#ppRp", "#ppRf", "#ppRd", "#ppRs"].forEach(k => box(k, on)); box("#ppEv", q(d, "#ppE").value !== "Auto"); q(d, "#ppPs").disabled = q(d, "#ppP").value === "Auto"; q(d, "#ppOs").disabled = q(d, "#ppO").value === "Auto"; };
+  ["#ppR", "#ppE", "#ppP", "#ppO"].forEach(k => q(d, k).onchange = sync);
+  q(d, "#ppOs").onclick = () => etgPunchOpenings(holes, U, v => { holes = v; });
+  q(d, "#ppPs").onclick = () => q(d, "#ppP").value === "Specified Perimeter" ? etgPunchPerimeter(per, U, v => { per = v; }) : etgPunchSize(size, U, v => { size = v; });
   sync(); return d;
 }
 async function etgAct(s) {

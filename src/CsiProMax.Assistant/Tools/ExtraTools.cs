@@ -194,10 +194,11 @@ public static class ExtraTools
         new("set_punching_overwrite",
             "Adds, changes or deletes a punching shear overwrite at a point of a slab (Design > Concrete Slab Design > Punching Shear Overwrites), for ETABS and SAFE: " + // ETABS itself
             "point and story (the column or load point on the slab's story); check: Program Determined or No; location: Auto, Interior, Edge 1 to Edge 4 or Corner 1 to Corner 4; " +
-            "perimeter: the critical perimeter's corners about the point [[x, y] or [x, y, corner radius], ...], left out for the program's own; or support_size: the specified support/load size [x, y, angle in degrees]; effective_depth: the user effective depth, left out for the program's own; " +
+            "perimeter: the critical perimeter's corners about the point [[x, y] or [x, y, corner radius] or [x, y, corner radius, 1 when the segment from it is null], ...], left out for the program's own; or support_size: the specified support/load size [x, y, angle in degrees]; effective_depth: the user effective depth, left out for the program's own; " +
+            "openings: the openings the check takes instead of the program's own, their centres about the point [{shape: Rectangle or Circle, x, y, width, height, angle in degrees, or diameter}]; " +
             "reinforcement: {type: None, Rebar Ties or Stud Rails, pattern: Radial or Orthogonal, fy, diameter, spacing}.",
             """{"type":"object","required":["point","story"],"properties":{"point":{"type":"string"},"story":{"type":"string"},"check":{"type":"string","enum":["Program Determined","No"]},""" +
-            """ "location":{"type":"string","enum":["Auto","Interior","Edge 1","Edge 2","Edge 3","Edge 4","Corner 1","Corner 2","Corner 3","Corner 4"]},"perimeter":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"support_size":{"type":"array","items":{"type":"number"}},"effective_depth":{"type":"number"},""" +
+            """ "location":{"type":"string","enum":["Auto","Interior","Edge 1","Edge 2","Edge 3","Edge 4","Corner 1","Corner 2","Corner 3","Corner 4"]},"perimeter":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"support_size":{"type":"array","items":{"type":"number"}},"effective_depth":{"type":"number"},"openings":{"type":"array","items":{"type":"object","required":["shape","x","y"],"properties":{"shape":{"type":"string","enum":["Rectangle","Circle"]},"x":{"type":"number"},"y":{"type":"number"},"width":{"type":"number"},"height":{"type":"number"},"angle":{"type":"number"},"diameter":{"type":"number"}}}},""" +
             """ "reinforcement":{"type":"object","properties":{"type":{"type":"string","enum":["None","Rebar Ties","Stud Rails"]},"pattern":{"type":"string","enum":["Radial","Orthogonal"]},"fy":{"type":"number"},"diameter":{"type":"number"},"spacing":{"type":"number"}}}""" + Del + "}}",
             Ask.Changes, (a, e) => Core(e, m =>
             {
@@ -205,16 +206,19 @@ public static class ExtraTools
                 if (a.Flag("delete")) { SlabDefs.DeletePunching(m, point, story); return new JsonObject { ["deleted"] = point + "@" + story }; }
                 if (ToolPrograms.SafePunchingCheckRefusal(m, a.Text("check", "Program Determined")) is { } noCheck) throw new ToolInputException(noCheck);
                 // SAFE's files say neither yet: its .f2k and .FDB writers have no proven place for them (2026-12-23).
-                if (m.Target == "safe" && (Has(a, "support_size") || Has(a, "effective_depth"))) throw new ToolInputException("A specified support size or effective depth is not written into SAFE's files yet: no save of SAFE shows where it keeps them."); // SAFE itself
+                if (m.Target == "safe" && (Has(a, "support_size") || Has(a, "effective_depth") || Has(a, "openings"))) throw new ToolInputException("A specified support size, effective depth or opening is not written into SAFE's files yet: no save of SAFE shows where it keeps them."); // SAFE itself
                 var r = Has(a, "reinforcement") ? a.GetProperty("reinforcement") : default;
                 var p = SlabDefs.SetPunching(m, new SlabDefs.Punching(point, story, a.Text("check", "Program Determined"), a.Text("location", "Auto"),
                     Has(a, "perimeter") ? a.Items("perimeter").Select(c => c.EnumerateArray().Select(v => v.GetDouble()).ToArray()).ToList() : null,
                     Has(a, "reinforcement") ? r.Text("type", "None") : "None", Has(a, "reinforcement") ? r.Text("pattern", "Radial") : "Radial",
                     Has(a, "reinforcement") ? r.Number("fy", 0) : 0, Has(a, "reinforcement") ? r.Number("diameter", 0) : 0, Has(a, "reinforcement") ? r.Number("spacing", 0) : 0,
-                    Has(a, "effective_depth") ? a.Number("effective_depth", 0) : null, Has(a, "support_size") ? a.Items("support_size").Select(v => v.GetDouble()).ToArray() : null));
+                    Has(a, "effective_depth") ? a.Number("effective_depth", 0) : null, Has(a, "support_size") ? a.Items("support_size").Select(v => v.GetDouble()).ToArray() : null,
+                    Has(a, "openings") ? a.Items("openings").Select(o => o.Text("shape", "Rectangle").Equals("Circle", StringComparison.OrdinalIgnoreCase)
+                        ? new SlabDefs.PunchOpening(true, o.Number("x", 0), o.Number("y", 0), o.Number("diameter", 0))
+                        : new SlabDefs.PunchOpening(false, o.Number("x", 0), o.Number("y", 0), o.Number("width", 0), o.Number("height", 0), o.Number("angle", 0))).ToList() : null));
                 return new JsonObject
                 {
-                    ["punching_overwrite"] = p.Name, ["check"] = p.Check, ["location"] = p.Location, ["perimeter"] = p.Perimeter is not null ? $"{p.Perimeter.Count} corners" : p.Size is { } s ? $"support size {s[0]} x {s[1]} at {s[2]} degrees" : "program's own", ["effective_depth"] = p.Depth is { } d ? d : "program's own",
+                    ["punching_overwrite"] = p.Name, ["check"] = p.Check, ["location"] = p.Location, ["perimeter"] = p.Perimeter is not null ? $"{p.Perimeter.Count} corners" : p.Size is { } s ? $"support size {s[0]} x {s[1]} at {s[2]} degrees" : "program's own", ["effective_depth"] = p.Depth is { } d ? d : "program's own", ["openings"] = p.Openings is { } holes ? $"{holes.Count} given" : "program's own",
                     ["reinforcement"] = p.Reinforcement == "None" ? "none" : $"{p.Reinforcement}, {p.Pattern}, fy {p.Fy}, diameter {p.Diameter} at {p.Spacing}",
                 };
             }), a => $"{(a.Flag("delete") ? "Delete" : "Set")} the punching overwrite at {a.Text("point")}"),
@@ -396,7 +400,9 @@ public static class ExtraTools
             ["punching_overwrites"] = new JsonArray(SlabDefs.PunchingList(m).Select(p => (JsonNode)new JsonObject
             {
                 ["name"] = p.Name, ["point"] = p.Point, ["story"] = p.Story, ["check"] = p.Check, ["location"] = p.Location,
-                ["perimeter"] = p.Perimeter is null ? null : new JsonArray(p.Perimeter.Select(c => (JsonNode)new JsonArray(c[0], c[1], c[2])).ToArray()),
+                ["perimeter"] = p.Perimeter is null ? null : new JsonArray(p.Perimeter.Select(c => (JsonNode)new JsonArray(c.Select(v => (JsonNode)v).ToArray())).ToArray()),
+                ["openings"] = p.Openings is null ? null : new JsonArray(p.Openings.Select(o => (JsonNode)(o.Circle ? new JsonObject { ["shape"] = "Circle", ["x"] = o.X, ["y"] = o.Y, ["diameter"] = o.Width }
+                    : new JsonObject { ["shape"] = "Rectangle", ["x"] = o.X, ["y"] = o.Y, ["width"] = o.Width, ["height"] = o.Height, ["angle"] = o.Angle })).ToArray()),
                 ["support_size"] = p.Size is { } s ? new JsonArray(s[0], s[1], s[2]) : null, ["effective_depth"] = p.Depth,
                 ["reinforcement"] = new JsonObject { ["type"] = p.Reinforcement, ["pattern"] = p.Pattern, ["fy"] = p.Fy, ["diameter"] = p.Diameter, ["spacing"] = p.Spacing },
             }).ToArray()),
