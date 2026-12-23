@@ -287,6 +287,11 @@ public static class DefineTables
                     "AREA", E2kText.Number(area), "AS2", E2kText.Number(area), "AS3", E2kText.Number(area), "I33", E2kText.Number(i33), "I22", E2kText.Number(i33 / 100), "J", E2kText.Number(i33 / 1000)], .. mods];
                 return;
             }
+            // A cold formed section given by its sizes alone: its properties are worked out as SAP2000 does, so the Engine's
+            // section and the .s2k row have them (2026-12-23).
+            if (row.GetValueOrDefault("Shape") is { } cold && ProgramFiles.SdbSave.ColdFormedCodes.ContainsKey(cold) && !(D("Area") > 0) && ProgramFiles.SdbSave.ColdFormedFields(cold, row) is { } own)
+                foreach (var (k, field) in new[] { ("Area", "Area"), ("TorsConst", "J"), ("I33", "I33"), ("I22", "I22"), ("I23", "47"), ("AS2", "As2"), ("AS3", "As3") })
+                    row[k] = E2kText.Number(own.GetValueOrDefault(field));
             sec.Lines = [["MATERIAL", E2kText.Quote(material), "SHAPE", E2kText.Quote("General"), "D", E2kText.Number(D("t3") > 0 ? D("t3") : 1), "B", E2kText.Number(D("t2") > 0 ? D("t2") : 1),
                 "AREA", E2kText.Number(D("Area")), "AS2", E2kText.Number(D("AS2")), "AS3", E2kText.Number(D("AS3")), "I33", E2kText.Number(D("I33")), "I22", E2kText.Number(D("I22")), "J", E2kText.Number(D("TorsConst"))], .. mods];
         }

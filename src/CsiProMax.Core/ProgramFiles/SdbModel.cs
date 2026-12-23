@@ -1048,7 +1048,9 @@ public static class SdbModel
                 }
                 Add(row, "Material", Name(materials, s.Field("Material")!.Number, $"Section {name}'s material"), from + ".Material -> Materials");
                 // 28: the Trapezoidal FSEC2 of the SAP2000 26.3 save P1 (2026-12-14).
-                Add(row, "Shape", Word($"Section {name} shape", shape, (1, "I/Wide Flange"), (2, "Channel"), (3, "Tee"), (4, "Angle"), (6, "Box/Tube"), (7, "Pipe"), (8, "Rectangular"), (9, "Circle"), (10, "General"), (23, "Built Up I"), (28, "Trapezoidal")), from + ".Shape"); // 6: big test D19011; 2 to 4: P4 2026-12-14
+                Add(row, "Shape", Word($"Section {name} shape", shape, (1, "I/Wide Flange"), (2, "Channel"), (3, "Tee"), (4, "Angle"), (6, "Box/Tube"), (7, "Pipe"), (8, "Rectangular"), (9, "Circle"), (10, "General"), (23, "Built Up I"), (28, "Trapezoidal"),
+                    // P6, P9 and P10 (pc-captures/sap-forms, 2026-12-14).
+                    (17, "Cold Formed C"), (19, "Cold Formed Z"), (20, "Cold Formed L"), (22, "Cold Formed Hat"), (29, "Cold Formed Box"), (30, "Cold Formed Pipe"), (31, "Cold Formed I"), (32, "Cold Formed T")), from + ".Shape"); // 6: big test D19011; 2 to 4: P4 2026-12-14
                 // The dimensions each shape's row gives, as the export writes them.
                 string[] dims = shape switch
                 {
@@ -1062,6 +1064,8 @@ public static class SdbModel
                     _ => [],
                 };
                 foreach (var d in dims) Add(row, d.ToLowerInvariant(), N(s.Field(d)!.Double), $"{from}.{d}");
+                var cold = SdbSave.ColdFormedCodes.FirstOrDefault(x => x.Value == shape).Key;
+                if (cold is not null) foreach (var (k, at) in SdbSave.ColdFormedSizes(cold)) { var v = int.TryParse(at, out var i19) ? At(s, i19) : s.Field(at)!; Add(row, k, N(v.Double), $"{from}.{at}"); }
                 if (shape is 1 or 2 or 3 or 4 or 6) Add(row, "FilletRadius", N(At(s, 18).Double), from + ".18 (sap-vars v120; a box's: 0 on D19011; channel, tee, angle: P4)");
                 foreach (var (k, f) in new[] { ("Area", "Area"), ("TorsConst", "J"), ("I33", "I33"), ("I22", "I22"), ("AS2", "As2"), ("AS3", "As3"), ("S33Top", "S33Top"), ("S33Bot", "S33Bot"),
                     ("S22Left", "S22Left"), ("S22Right", "S22Right"), ("Z33", "Z33"), ("Z22", "Z22"), ("R33", "R33"), ("R22", "R22"), ("Cw", "Cw") })
@@ -1071,7 +1075,7 @@ public static class SdbModel
                 foreach (var (k, at) in new[] { ("I23", 47), ("CGOffset3", 22), ("CGOffset2", 23), ("EccV2", 24), ("EccV3", 25) })
                     Add(row, k, N(At(s, at).Double), $"{from}.{at}");
                 // A channel's Include Shear Center Offset in Analysis: field 76, 1 Yes (P5 CPM-C2 Yes, CPM-C4 No, 2026-12-14).
-                if (shape == 2) Add(row, "IncludeSCAn", At(s, 76).Number != 0 ? "Yes" : "No", from + ".76");   // P5 CPM-C2/C4
+                if (shape is 2 or 17 or 22) Add(row, "IncludeSCAn", At(s, 76).Number != 0 ? "Yes" : "No", from + ".76");   // P5 CPM-C2/C4
                 Add(row, "Color", Color($"Section {name}", s.Field("Color")!.Number), from + ".Color");
                 var file = s.Field("LibraryFile")!.Text;
                 Add(row, "FromFile", file.Length > 0 ? "Yes" : "No", from + ".LibraryFile");

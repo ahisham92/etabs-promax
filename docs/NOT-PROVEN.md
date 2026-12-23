@@ -77,6 +77,16 @@ model settings (.sdbi, the whole model file) are the same, and Capture Picture h
 | Pipes and Plates' Straight pipe added to a model, or placed by Locate Origin | The pipe's own new model (2026-12-04), and the wall S9ug and beam S9beam added to a model: section and material by name, the grid in a new CSYS | The pipe added to a model that has objects |
 | Advanced Report Writer (Create Custom Report and its forms): where each control stands, the look of the report it writes. Its table formats and named reports are the Engine's own files, as SAP2000's .fmt is binary; Access .mdb files are refused by name | The help's page of every form | The pictures and SF1d.rtf of 2026-12-23, not yet matched |
 
+## SAP2000 26.3's cold formed sections (.SDB)
+
+The eight shapes (C, Z, L, Hat, Box, Pipe, I and T) are written with SAP2000's own values: all 64 sections it made and saved on
+2026-12-23 (DA: lips at 50 to 90 degrees, angles without lips, two flange widths) come out to 11 digits, but for this:
+
+| What | Built from | What a save would show |
+| --- | --- | --- |
+| A Cold Formed Z whose lips are not at 90 degrees: its warping constant | The middle line's own, which is SAP2000's at 90 degrees; on DA's five sloped ones it is up to 0.4% off, by a rule not found | More Z sections with sloped lips, for the rule |
+| A Cold Formed C or Hat with Include Shear Center Offset in Analysis unticked | A steel channel's tick (P5), the same field of the same record | One of each unticked |
+
 ## SAFE forms built without a picture or a save
 
 Ahmed 2026-12-23: the last 15 of SAFE 20.1's 127 forms are built from the best evidence, so OK works in every one, and are
