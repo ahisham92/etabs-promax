@@ -684,13 +684,11 @@ public static class Pack
     {
         var caseList = cases.Count > 0 ? cases : e.LoadCases();
         var comboList = combos.Count > 0 ? combos : e.Combos();
-        string[]? fields = null;
-        var rows = new List<string[]>((int)Math.Min(guess, int.MaxValue / 2));
-        void Add(TableData part) { fields ??= part.Fields.ToArray(); rows.AddRange(part.Rows); }
-        foreach (var c in caseList) Add(timing.Read(e, t, [c], []));
-        foreach (var c in comboList) Add(timing.Read(e, t, [], [c]));
-        lock (notes) notes.Add($"'{t.Name}' ({rows.Count:N0} rows) was read one load case or combination at a time ({caseList.Count + comboList.Count} parts).");
-        return new TableData(fields ?? [], rows);
+        var all = new TablePieces();
+        foreach (var c in caseList) all.Add(timing.Read(e, t, [c], []));
+        foreach (var c in comboList) all.Add(timing.Read(e, t, [], [c]));
+        lock (notes) notes.Add($"'{t.Name}' ({all.Rows:N0} rows) was read one load case or combination at a time ({caseList.Count + comboList.Count} parts).");
+        return all.Whole();
     }
 
     /// <summary>The rows <paramref name="t"/> would have when that is more than <see cref="HeavyMostRows"/>; otherwise null.</summary>
