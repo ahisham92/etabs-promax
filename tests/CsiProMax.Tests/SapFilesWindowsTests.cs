@@ -306,6 +306,13 @@ static class SapFilesWindowsTests
         });
 
         yield return ("sap2000 files and windows: Advanced Report Writer reads its tables from an exported file, and its forms are SAP2000's own as pictured", () =>
+        yield return ("sap2000 files and windows: a .dxf of selected objects says a selected tendon is not in it", () =>
+        {
+            var m = S2kReader.Read(Small.Replace("TABLE:  \"CONNECTIVITY - FRAME\"", "TABLE:  \"CONNECTIVITY - TENDON\"\n   Tendon=T1   JointI=1   JointJ=2\n\nTABLE:  \"CONNECTIVITY - FRAME\"", StringComparison.Ordinal), "tendon").Model; m.Target = "sap2000";
+            bool Said(string kind, string name) => SapDxf.Write(m, null, new Dictionary<string, IReadOnlyCollection<string>> { [kind] = [name] }).Notes.Any(n => n.Contains("tendon", StringComparison.OrdinalIgnoreCase));
+            Check(Said("Tendon", "T1") && !Said("Frame", "1"), "said of a tendon that is picked, and only then");
+        });
+
         yield return ("sap2000 files and windows: a new model started from a file keeps none of its objects' joints, group members or overwrite rows", () =>
         {
             const string last = "           Joint=10   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1   Y=2   Z=0\n";
