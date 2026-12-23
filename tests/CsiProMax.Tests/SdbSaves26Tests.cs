@@ -816,7 +816,7 @@ static partial class SdbSaves26Tests
             Dictionary<string, List<Dictionary<string, string>>> Read(string sdb) => CsiProMax.CsiTables.CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(sdb)).Text);
             var source = Path.Combine(folder, from + ".sdb");
             // SAP2000 gave P1's own coordinate system its three lines at nought when it opened the file: not the change.
-            Dictionary<string, List<Dictionary<string, string>>> Lines(Dictionary<string, List<Dictionary<string, string>>> t) { if (onto == "Y1p") t["GRID LINES"].Clear(); if (onto == "P1") t["GRID LINES"].RemoveAll(x => x["CoordSys"] == "CPM-CS1"); return t; }
+            Dictionary<string, List<Dictionary<string, string>>> Lines(Dictionary<string, List<Dictionary<string, string>>> t) { if (onto == "Y1p" && t.TryGetValue("GRID LINES", out var lines)) lines.Clear(); if (onto == "P1") t["GRID LINES"].RemoveAll(x => x["CoordSys"] == "CPM-CS1"); return t; }
             var r = SdbSave.Save(Path.Combine(folder, onto + ".sdb"), Lines(Read(source)), output);
             if (!r.Written || r.Refused.Count > 0) throw new Exception("refused: " + string.Join("; ", r.Refused.Take(4)));
             // SAP2000's own catenary stops at 1e-7; and it drops the concrete overwrites of P1's curved frames when it opens the file.

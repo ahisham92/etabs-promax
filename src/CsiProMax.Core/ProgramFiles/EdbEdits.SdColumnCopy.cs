@@ -16,8 +16,7 @@ namespace CsiProMax.ProgramFiles;
 ///   field B), and RectBar1 (type 32, RECT REBAR) of the bars' material, D - 2 cover - 2 tie by B - 2 cover - 2 tie
 ///   (SdRectBars.Layout), four corner bars and four edge bars of the section's size as the rebar list holds it (index,
 ///   area, diameter), the edge spacings and side counts, the bar count and the tie bar.
-/// SD2's copy of BM300x500, made through the form, holds the properties and fibre hinge worked out instead; those are not
-/// written (the squash load is not ETABS's own to the last digit in all saves, SdRectBars).
+/// A column to be designed gets its properties and fibre hinge worked out instead (W10 and SD2's FSec1, 2026-12-23).
 /// </summary>
 public sealed partial class EdbEdits
 {
@@ -54,7 +53,6 @@ public sealed partial class EdbEdits
         if (c[CpLongMaterial].Number < 1 || c[CpLongMaterial].Number > materials.Count) throw NoTemplate($"the bar material of {source}");
         int along3 = (int)c[CpAlong3].Number, along2 = (int)c[CpAlong2].Number;
         if (along3 < 2 || along2 < 2) throw Refused($"{source} to a section designer section with fewer than 2 bars along a side");
-        if (c[CpDesign].Number != 0) throw Refused($"{source} to a section designer section with reinforcement to be designed; SWEEP's one-click copies were of columns to be checked");
         double d = f[FsT3].Double, b = f[FsT2].Double;
         if (!(d > 0) || !(b > 0)) throw Refused($"{source} ({N(d)} x {N(b)}) to a section designer section");
         var layout = SdRectBars.Layout(d, b, c[CpCover].Double, D(tie, "Diameter"), D(bar, "Diameter"), along3, along2);
@@ -66,8 +64,9 @@ public sealed partial class EdbEdits
 
         var entry = SdOneShape(name, material, 9, "Rectangle1", new double[6], d / 2, b / 2, b / 2);
         var s = entry.Items!;
-        s[3].Number = 2; s[4].Number = 0; s[11].Number = 0; s[12].Number = 1; s[18].Number = 1;
-        s[13].Items = [DoubleValue(1)];
+        var design = c[CpDesign].Number != 0;
+        s[3].Number = 2; s[4].Number = 0;
+        if (!design) SdCheckHinge(s);
         // The half width is the corner turned by the section's 90 degrees, in doubles (SWEEP FSec4: 150.00000000000003).
         var halfWidth = b / 2 + d / 2 * Math.Cos(Math.PI / 2);
         SetDoubles(s[38].Items!, (13, -d / 2), (14, d / 2), (15, -halfWidth), (16, halfWidth));
@@ -97,6 +96,28 @@ public sealed partial class EdbEdits
         list.Items.Add(entry);
         copy.Items[FsShape].Number = SdShape;
         copy.Items[FsSdIndex].Number = list.Items.Count;
+        // To be designed (W10 of FINALSAVES2, one click on BM300x500 of 00-base; SD2's FSec1 through the form is the same): ETABS
+        // works the properties and the fibre hinge out at once.
+        if (design)
+        {
+            var m = materials[(int)material - 1];
+            var fc = m.Field("Concrete")?.Field("Fc")?.Double ?? throw NoTemplate($"the f'c of {source}'s concrete");
+            var fy = materials[(int)c[CpLongMaterial].Number - 1].Field("Rebar")?.Field("Fy")?.Double ?? throw NoTemplate($"the yield stress of {source}'s bars");
+            halfWidth = SdRectangleProperties(copy, entry, d, b);
+            SdRectangleShape(rectangle, d, b);
+            // The concrete's colour and the bits of 3, as E1's rectangle to be designed; the bars' shape has no colour of its own
+            // and its material names the bar size (W10).
+            var concrete = rectangle[9].Items![0].Items!;
+            concrete[1].Number = 6908265;
+            SetDouble(concrete[7], BitConverter.Int64BitsToDouble(3));
+            g[4].Number = 0;
+            g[27].Number = 1;
+            g[28].Items = [new Value { Kind = Kind.Int32, Number = 1 }, new Value { Kind = Kind.Int32, Name = "Index", Number = 2 }];
+            var steel = g[8].Items![0];
+            steel.Items![3] = Named(SdBar(bar, c[CpLongSize].Number), steel.Items[3].Name);
+            var (yield, squash) = SdRectBars.Hinge(d * b, fc, fy, D(bar, "Area"), layout.Count);
+            SetDoubles(s[38].Items!, (5, yield), (6, squash), (11, squash / 2), (15, -halfWidth), (16, halfWidth));
+        }
         sections.Add(copy);
         Changed();
 

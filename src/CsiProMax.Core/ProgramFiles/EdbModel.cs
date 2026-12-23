@@ -67,6 +67,8 @@ public static partial class EdbModel
     {
         /// <summary>The file's default design combinations (Is Auto, field 48), which ETABS's .e2k leaves out (K06).</summary>
         public HashSet<string> AutoCombos { get; init; } = [];
+        /// <summary>The further frames on a line that has one already, in the file's order (LineAssign.Seconds).</summary>
+        public Dictionary<(string Label, string Story), List<string>> Seconds { get; init; } = [];
         /// <summary>The file is SAFE 20.1's own (format 19.16): steps proven on its saves only, such as a group renamed in place.</summary>
         public bool Safe20 { get; init; }
     }
@@ -603,7 +605,7 @@ public static partial class EdbModel
         }
 
         // S_SDSection@5 and S_SDSectionObject@2 fields (V03, V03b of the big test, 2026-12-06).
-        const int SdFrame = 1, SdDesign = 3, SdAngle = 6, SdSteel = 1, SdConcrete = 2, SdSolidRectangle = 9;
+        const int SdFrame = 1, SdDesign = 3, SdAngle = 6, SdSteel = 1, SdConcrete = 2, SdSolidRectangle = 9, SdRectRebar = 32;
 
         /// <summary>
         /// The SDSECTION lines of a concrete section designer section of solid rectangles, as ETABS 23.2's .e2k wrote FSec1
@@ -620,6 +622,12 @@ public static partial class EdbModel
             for (var i = 0; i < shapes.Count; i++)
             {
                 var shape = shapes[i];
+                if (shape is { Class: "S_SDSectionObject", Format: 2 } && shape.Field("ShapeType")!.Number == SdRectRebar)
+                {
+                    if (SdRectRebarLines(shape, i + 1) is not { } bars) return null;
+                    o.AddRange(bars);
+                    continue;
+                }
                 if (shape is not { Class: "S_SDSectionObject", Format: 2 } || shape.Field("ShapeType")!.Number != SdSolidRectangle || shape.Field("Solid") is not { Class: "S_SDSolidObject" } solid) return null;
                 if ((shape.Field("RebarMaterial")!.Items ?? []) is not [{ Class: "S_SDMaterialModel" } mm]) return null;
                 var mat = Material(I(mm, 0));
@@ -627,6 +635,30 @@ public static partial class EdbModel
                 o.Add(["SHAPE", (i + 1).ToString(CultureInfo.InvariantCulture), "MATERIAL", Q(mat), "SHAPETYPE", Q("CONCRETE RECTANGULAR"),
                     "D", N(solid.Field("Width")!.Double), "B", N(solid.Field("Depth")!.Double), "XC", N(shape.Field("X")!.Double), "YC", N(shape.Field("Y")!.Double)]);
             }
+            return o;
+        }
+
+        /// <summary>A rebar rectangle's lines, as the .e2k of SWEEP and SD2 (2026-12-14) writes them: its size and place, the bar size
+        /// and count of each edge (edge 1 is the record's second side), each corner's size, and the ties'.</summary>
+        List<List<string>>? SdRectRebarLines(Value shape, int number)
+        {
+            if (shape.Field("RebarObject") is not { Class: "S_SDRebarObject", Items: { Count: > 11 } r } || (shape.Field("Material")!.Items ?? []) is not [{ Class: "S_SDMaterialModel" } mm]) return null;
+            var (mat, sizes) = (Material(I(mm, 0)), Records(s2, 1));
+            string? Size(Value? bar) => bar?.Items is { Count: > 1 } b && b[1].Number is >= 1 and var at && at <= sizes.Count ? sizes[(int)at - 1].Field("Name")?.Text : null;
+            if (mat.Length == 0 || r[6].Items is not { Count: 4 } corners || r[7].Items is not { Count: 4 } edges || r[10].Items is not { Count: 4 } counts || Size(r[^1]) is not { } tie) return null;
+            var n = number.ToString(CultureInfo.InvariantCulture);
+            var o = new List<List<string>> { new() { "SHAPE", n, "MATERIAL", Q(mat), "SHAPETYPE", Q("RECT REBAR"), "D", N(r[0].Double), "B", N(r[1].Double), "XC", N(shape.Field("X")!.Double), "YC", N(shape.Field("Y")!.Double) } };
+            for (var k = 0; k < 4; k++)
+            {
+                if (Size(edges[(k + 1) % 4]) is not { } size) return null;
+                o.Add(["SHAPE", n, "EDGE", (k + 1).ToString(CultureInfo.InvariantCulture), "EDGEBARSIZE", Q(size), "EDGEBARNUMBER", counts[(k + 1) % 4].Number.ToString(CultureInfo.InvariantCulture)]);
+            }
+            for (var k = 0; k < 4; k++)
+            {
+                if (Size(corners[k]) is not { } size) return null;
+                o.Add(["SHAPE", n, "CORNER", (k + 1).ToString(CultureInfo.InvariantCulture), "CORNERBARSIZE", Q(size)]);
+            }
+            o.Add(["SHAPE", n, "TIEBARSIZE", Q(tie)]);
             return o;
         }
 

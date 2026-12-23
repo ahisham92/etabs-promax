@@ -67,16 +67,12 @@ public static partial class EdbSave
                 continue;
             }
             var lengthM = ModelUnits.LengthM(target.Units.Length) ?? 1;
-            if (EdbEdits.FilletKnown(lengthM, d, b, tf, tw, r))
-            {
-                var step = $"frame section {name}: fillet radius {N(r)}";
-                plan.Add((step, e => e.SetSteelFillet(name, d, b, tf, tw, r, lengthM)));
-                edits.Add(step);
-                continue;
-            }
-            // Refused by name (Ahmed 2026-12-14 22:48 UTC, every gap accepted as "not exact" must be identical): ETABS's J
-            // and shear areas with a fillet have no known rule, only its own values for the sizes it was seen to make.
-            refused.Add($"frame section {name}: {EdbEdits.FilletRefusal} (radius {N(r)})");
+            if (r < 0 || r > (b - tw) / 2 || r > d / 2 - tf) { refused.Add($"frame section {name}: a fillet radius of {N(r)}, which does not fit between its web and flanges"); continue; }
+            // ETABS's own values for the sizes it was seen to make; by the rules, and said to be not proven, for the others
+            // (Ahmed 2026-12-23; refused by name from 2026-12-14 until then).
+            var step = $"frame section {name}: fillet radius {N(r)}{(EdbEdits.FilletKnown(lengthM, d, b, tf, tw, r) ? "" : $" ({EdbEdits.FilletRefusal}){NotProvenMark}")}";
+            plan.Add((step, e => e.SetSteelFillet(name, d, b, tf, tw, r, lengthM)));
+            edits.Add(step);
         }
         foreach (var ((kind, name), text) in notes.OrderBy(x => x.Key.Kind, StringComparer.Ordinal).ThenBy(x => x.Key.Name, StringComparer.Ordinal))
         {

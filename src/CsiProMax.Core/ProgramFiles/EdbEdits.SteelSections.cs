@@ -18,15 +18,16 @@ namespace CsiProMax.ProgramFiles;
 ///   side to every half inch of each circle, an even number from 24 to 32 (PipeSides; 22 on the smallest ones in metres).
 ///   Field 52, the angle of a round shape's principal axes, is only ETABS's own rounding, so 0 is written.
 /// Written again since Ahmed 2026-12-22 ("it should be matched"); refused by name from 2026-12-14 until then. Sizes
-/// outside what ETABS was seen to follow (SteelIUnknown, PipeUnknown) stay refused by name.
+/// outside what ETABS was seen to follow (SteelIUnknown, PipeUnknown) are written by the same rules and said to be not proven
+/// (Ahmed 2026-12-23).
 /// A section ETABS wrote is read and kept as before.
 /// </summary>
 public sealed partial class EdbEdits
 {
-    /// <summary>What the refusal of a steel section says first; the reason follows.</summary>
+    /// <summary>Why a steel section is not proven, said first; the reason follows.</summary>
     public const string SteelSizeRefusal = "ETABS's own values are not known exactly for"; // ETABS itself
 
-    /// <summary>Why a steel I of these sizes is not written, or null: thinner than anything ETABS was seen to follow the
+    /// <summary>Why a steel I of these sizes is not proven, or null: thinner than anything ETABS was seen to follow the
     /// rules on (a flange of 5 mm on 1000 mm is not), or a corner that stands on a slice line only by rounding.</summary>
     public static string? SteelIUnknown(double d, double b, double tf, double tw, double lengthM) =>
         !ByRule(lengthM) ? NotMadeInEtabs(lengthM, "I", d, b, tf, tw)
@@ -37,7 +38,7 @@ public sealed partial class EdbEdits
         : OutlineRounding(IOutline(d, b, tf, tw, b, tf), 50) ? $"{SteelSizeRefusal} a corner on one of its slice lines ({N(d)} x {N(b)} x {N(tf)} x {N(tw)})"
         : null;
 
-    /// <summary>Why a steel pipe of these sizes is not written, or null: a circle whose number of sides is not known (between
+    /// <summary>Why a steel pipe of these sizes is not proven, or null: a circle whose number of sides is not known (between
     /// 38.15 and 38.2 mm in radius in a model in metres), or a model in neither millimetres nor metres.</summary>
     public static string? PipeUnknown(double d, double t, double lengthM)
     {
@@ -60,8 +61,8 @@ public sealed partial class EdbEdits
         if (mi < 0) throw new InvalidDataException($"The model has no material {material}.");
         if (materials[mi].Field("Type")!.Number != SteelType) throw Refused($"a steel section in {material}, which is not a steel");
         if (d <= 0 || tw <= 0 || (!pipe && (b <= 0 || tf <= 0 || 2 * tf >= d || tw >= b)) || (pipe && 2 * tw >= d)) throw Refused($"a steel section of sizes {N(d)} {N(b)} {N(tf)} {N(tw)}");
-        // With a fillet every value the rules do not give is ETABS's own for that size and radius, set last.
-        if ((pipe ? PipeUnknown(d, tw, lengthM) : fillet > 0 ? null : SteelIUnknown(d, b, tf, tw, lengthM)) is { } unknown) throw Refused($"frame section {name}: {unknown}");
+        // A size outside what ETABS was seen to follow (SteelIUnknown, PipeUnknown) is written by the same rules since Ahmed
+        // 2026-12-23; the save says "not proven" beside it.
         var section = Fresh(sibling);
         var s = section.Items!;
         SetText(s[0], name);
