@@ -31,8 +31,10 @@ public static class TableCarry
     /// <summary>One table as the program gives it: field names and rows of values in that order.</summary>
     public sealed record Table(IReadOnlyList<string> Fields, IReadOnlyList<string[]> Rows);
 
-    /// <summary>Fields that only number or tag an object for the program's own bookkeeping: never carried, never keys.</summary>
-    private static readonly HashSet<string> Bookkeeping = new(StringComparer.OrdinalIgnoreCase) { "GUID", "ObjGUID", "UniqueName", "UniqueNameI", "UniqueNameJ" };
+    /// <summary>Fields that only number or tag an object for the program's own bookkeeping: never carried, never keys. CaseStatus is
+    /// a load case's run state ("Not Run", then "Finished"): it alone put every row of SAP2000's Load Case Definitions back in each of
+    /// Ehab's SAP2000 24 runs (issue #802, 2026-12-23).</summary>
+    private static readonly HashSet<string> Bookkeeping = new(StringComparer.OrdinalIgnoreCase) { "GUID", "ObjGUID", "UniqueName", "UniqueNameI", "UniqueNameJ", "CaseStatus" };
 
     /// <summary>
     /// Tables never carried. Program Control holds the program's current units (the units it shows, not the model's) and

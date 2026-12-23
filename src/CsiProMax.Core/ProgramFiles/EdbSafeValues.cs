@@ -15,7 +15,7 @@ namespace CsiProMax.ProgramFiles;
 /// - a slab's effective thicknesses 1, 2 and 12: the three thicknesses after the waffle ribs (8 in or 0.2 m in every
 ///   property, whatever its own thickness), and Orthotropic the yes/no after them.
 /// - a case's floor cracking: its CrackSec record, which holds the form's own defaults (30 iterations, 0.005, creep 2,
-///   shrinkage 0.0005, aging 0.8).
+///   shrinkage 0.0005, aging 0.8); its two yes/no say whether creep and shrinkage are the user's, and the age is before them.
 /// - 2D Plate (UZ, RX, RY only): the run record's six active degrees of freedom, as ETABS keeps a plane model's.
 /// docs/NOT-PROVEN.md lists them with the save that settles each, and what is still kept beside the file.
 /// </summary>
@@ -27,6 +27,11 @@ public static class EdbSafeValues
     static readonly string[] Cracks = ["No Cracked Analysis", "Cracked (Short Term)", "Cracked (Long Term)"];
     // The fields of CrackSec format 4 (SAFE 20.1): the kind, the iterations, the tolerance, creep, shrinkage, aging.
     static readonly (int At, string Field)[] Crack = [(1, "Maximum Iterations"), (2, "Relative Convergence Tolerance"), (5, "Creep Coefficient"), (6, "Shrinkage Strain"), (9, "Aging Coefficient")];
+    // How a long term crack's creep and shrinkage are given: the two yes/no after them (1 in every file, beside the form's
+    // own user values 2 and 0.0005), both 0 for the materials' own; the age is the days before them (2000 in every file).
+    static readonly string[] CreepFrom = ["From Material Properties", "User Specified"];
+    const string Creep = "Creep and Shrinkage Option", Age = "Age";
+    internal const int CrackAge = 4, CreepUser = 7, ShrinkageUser = 8;
     const string OptionU2 = "Nonlinear Option for U2", Plate = "Two Dimensional Only";
     // The forms' own tables by their whole names: SAFE's line springs have a table of the model too, of the same name.
     const string Slabs = SafeKept.Prefix + SafeKept.Slabs, CrackedCase = SafeKept.Prefix + SafeKept.CrackedCase, LineSprings = SafeKept.Prefix + SafeKept.LineSprings, Modeling = SafeKept.Prefix + SafeKept.Modeling;
@@ -67,6 +72,12 @@ public static class EdbSafeValues
             {
                 var row = Named(new() { ["Cracking Analysis"] = Cracks[kind] }, name);
                 foreach (var (at, field) in Crack.Take(kind == 2 ? 5 : 2)) row[field] = E2kText.Number(k.Items[at].Kind == Kind.Double ? k.Items[at].Double : k.Items[at].Number);
+                if (kind == 2)
+                {
+                    var user = k.Items[CreepUser].Number != 0 || k.Items[ShrinkageUser].Number != 0;
+                    row[Creep] = CreepFrom[user ? 1 : 0];
+                    if (!user) row[Age] = E2kText.Number(k.Items[CrackAge].Double);
+                }
                 rows.Add(new(CrackedCase, name, row));
             }
         if (Dof(file) is { } dof && dof.Select(x => x.Number != 0).SequenceEqual(PlateDof)) rows.Add(new(Modeling, "", new() { [Plate] = "Yes" }));
@@ -85,8 +96,8 @@ public static class EdbSafeValues
     }
 
     /// <summary>
-    /// The steps that make the file say what the model does. A value the file has no known place for (a crack's creep from
-    /// the material, a drop panel) makes no step: it stays beside the file (SafeKept.Write).
+    /// The steps that make the file say what the model does. A value the file has no known place for (a drop
+    /// panel) makes no step: it stays beside the file (SafeKept.Write).
     /// </summary>
     /// <param name="renamed">Line springs renamed in the same save, the file's name to the new one.</param>
     public static IEnumerable<(string What, Action<EdbEdits> Step)> Plan(StructuralModel target, ProgramModel file, IReadOnlyDictionary<string, string> renamed)
@@ -129,7 +140,7 @@ public static class EdbSafeValues
             var fields = table switch
             {
                 Slabs => all.GetValueOrDefault("Orthotropic?") == "Yes" ? ["Orthotropic?", .. Thicknesses] : [],
-                CrackedCase => Array.IndexOf(Cracks, all.GetValueOrDefault("Cracking Analysis")) switch { 1 => ["Cracking Analysis", .. Crack.Take(2).Select(c => c.Field)], 2 => ["Cracking Analysis", .. Crack.Select(c => c.Field)], _ => [] },
+                CrackedCase => Array.IndexOf(Cracks, all.GetValueOrDefault("Cracking Analysis")) switch { 1 => ["Cracking Analysis", .. Crack.Take(2).Select(c => c.Field)], 2 => ["Cracking Analysis", Creep, .. all.GetValueOrDefault(Creep) == CreepFrom[0] ? [Age] : Array.Empty<string>(), .. Crack.Select(c => c.Field)], _ => [] },
                 LineSprings => all.GetValueOrDefault(OptionU2) == Options[3] ? [OptionU2, .. Plastic] : [],
                 Modeling => all.GetValueOrDefault(Plate) == "Yes" ? [Plate] : [],
                 _ when !SafeKept.Own(table) => [],
@@ -177,6 +188,8 @@ public static class EdbSafeValues
     internal static IReadOnlyList<string> PlasticFields => Plastic;
     internal static IReadOnlyList<string> ThicknessFields => Thicknesses;
     internal static IReadOnlyList<(int At, string Field)> CrackFields => Crack;
+    /// <summary>1 when creep and shrinkage are the user's values, 0 from the materials, -1 not said.</summary>
+    internal static int CreepOption(IReadOnlyDictionary<string, string> row) => Array.IndexOf(CreepFrom, row.GetValueOrDefault(Creep));
     internal static int CrackKind(string? word) => Math.Max(0, Array.IndexOf(Cracks, word));
 }
 
@@ -222,6 +235,8 @@ public sealed partial class EdbEdits
         var c = Model.Section(6).All("LoadCase").FirstOrDefault(p => p.Field("Name")?.Text == name) ?? throw NoTemplate($"load case {name}");
         var k = EdbSafeValues.CrackOf(c) ?? throw NoTemplate($"load case {name}'s floor cracking record of format 4");
         k.Items![0].Number = EdbSafeValues.CrackKind(row.GetValueOrDefault("Cracking Analysis"));
+        if (EdbSafeValues.CreepOption(row) is >= 0 and var user) k.Items[EdbSafeValues.CreepUser].Number = k.Items[EdbSafeValues.ShrinkageUser].Number = user;
+        if (E2kText.TryNumber(row.GetValueOrDefault("Age"), out var age)) SetDouble(k.Items[EdbSafeValues.CrackAge], age);
         foreach (var (at, field) in EdbSafeValues.CrackFields)
             if (E2kText.TryNumber(row.GetValueOrDefault(field), out var v))
                 if (k.Items[at].Kind == Kind.Double) SetDouble(k.Items[at], v); else k.Items[at].Number = (long)Math.Round(v);

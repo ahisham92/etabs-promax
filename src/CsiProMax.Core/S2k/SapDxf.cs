@@ -135,7 +135,7 @@ public static class SapDxf
         }
 
         var notes = new List<string>();
-        if (T("CONNECTIVITY - TENDON").Count > 0 && only is null) notes.Add("The tendons are not in the drawing: SAP2000's form has no layer for them.");
+        if (T("CONNECTIVITY - TENDON").Exists(r => Picked("Tendon", S(r, "Tendon")))) notes.Add("The tendons are not in the drawing: SAP2000's form has no layer for them.");
         if (written.ContainsKey("Cable")) notes.Add("A cable is a straight line between its ends on the frames' layer, as in SAP2000's own.");
         if (!Off(layer["Frame"]) && T("CONNECTIVITY - FRAME").Exists(r => S(r, "IsCurved").Equals("Yes", StringComparison.OrdinalIgnoreCase))) notes.Add("A curved frame is a straight line between its ends.");
 

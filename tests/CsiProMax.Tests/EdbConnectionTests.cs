@@ -38,6 +38,25 @@ static class EdbConnectionTests
                 Check(!EdbEdits.ConnectionKnown(g, i, v), $"{g} {i} {v} guessed");
         });
 
+        const string w30Folder = "/mnt/project-files/pc-captures/tonight/results/NP1223/W30/";
+        if (File.Exists(w30Folder + "W30e.EDB"))
+            yield return ("edb connection preferences: ETABS's own W30 saves open with what was picked in its form, and W30-0 saved by us with the same picks is W30a (needs the capture)", () =>
+            {
+                static string Rows(CsiProMax.Model.StructuralModel m) => string.Join("; ", (m.Kept?.GetValueOrDefault("model|STEEL CONNECTION PREFERENCES") ?? []).Select(r => $"{r["Group"]} {r["Item"]}={r["Value"]}".Trim()));
+                Check(Rows(EdbSave.Open(w30Folder + "W30-0.EDB")) == "", "W30-0 has " + Rows(EdbSave.Open(w30Folder + "W30-0.EDB")));
+                var e = Rows(EdbSave.Open(w30Folder + "W30e.EDB"));
+                Check(e == "Schedule Default Mode=Partial Depth; Beam-Beam|Partial Depth Bolt Types=A490-SC Class B; Beam-Beam|Partial Depth Hole Types=OVS; Beam-Beam|Horizontal Bolt Types=A325-X; Beam-Column|Beam Column Shear Major Axis Number of Bolt Column, N=2 columns; Column-Footing Anchor Rod Material [ASTM]=F1554 Gr 105; Column-Footing Anchor Rod Heads and Nuts=Heavy Square", e);
+                var model = EdbSave.Open(w30Folder + "W30-0.EDB");
+                model.Kept = EdbSave.Open(w30Folder + "W30a.EDB").Kept;
+                var output = Path.Combine(Path.GetTempPath(), "cpm-w30a.EDB");
+                var r = EdbSave.Save(w30Folder + "W30-0.EDB", model, output);
+                Check(r.Written && EdbSave.NotProven(r.Edits).Count == 0, string.Join(" | ", r.Refused.Concat(r.Edits)));
+                var (a, b) = (Items(ProgramModel.ReadOnly(ProgramFile.Read(output))), Items(ProgramModel.ReadOnly(ProgramFile.Read(w30Folder + "W30a.EDB"))));
+                var off = a.Zip(b).Where(p => p.First != p.Second && !p.First.Contains("Guid")).Select(p => p.First + " / " + p.Second).ToList();
+                File.Delete(output);
+                Check(off.Count == 0, string.Join("; ", off.Take(8)));
+            });
+
         // ETABS's own file in inches (its 23.2 save of an ETABS 2016 example): the form's defaults set on it change nothing.
         const string inches = "/mnt/project-files/edb-older-versions/older-pairs/etabs16.0-Example01-saved-23.2.EDB";
         if (File.Exists(inches))
@@ -66,6 +85,11 @@ static class EdbConnectionTests
                 string? Of(string g, string i) => said.FirstOrDefault(r => (string?)r!["Group"] == g && (string?)r["Item"] == i)?["Value"]?.ToString();
                 Check(Of("Beam-Beam|Partial Depth", "Bolt Types") == "A490-SC Class B" && Of("Beam-Beam|Partial Depth", "Hole Types") == "OVS" && Of("Schedule", "Default Mode") == "Full Depth" && Of("Column-Footing", "Anchor Rod Heads and Nuts") == "Heavy Square"
                     && Of("Beam-Column|Beam Column Shear Major Axis", "Number of Bolt Column, N") == "2 columns", said.ToJsonString());
+                // Shown in other units, the form still reads the file's lengths in the file's own.
+                var own = said.ToJsonString();
+                link.ShowIn(new CsiProMax.Model.Units { Force = "KIP", Length = "FT", Temperature = "F" });
+                said = CsiProMax.Assistant.Tools.EtabsDesignTools.All.First(t => t.Name == "design_settings").Run(System.Text.Json.JsonSerializer.SerializeToElement(new { }), link)["connection"]!.AsArray();
+                Check(said.ToJsonString() == own, "in feet: " + said.ToJsonString());
             });
 
         // W30 of 2026-12-23: ETABS's own saves, each a few more changes of the form's lists on the one before.
@@ -76,7 +100,7 @@ static class EdbConnectionTests
             {
                 foreach (var (from, to, rows) in new (string, string, (string, string, string)[])[]
                 {
-                    ("-0", "a", [("Beam-Beam|Partial Depth", "Bolt Types", "A490-SC Class B"), ("Beam-Beam|Partial Depth", "Hole Types", "OVS"), ("Column-Footing", "Anchor Rod Material [ASTM]", "F1554 Gr105"),
+                    ("-0", "a", [("Beam-Beam|Partial Depth", "Bolt Types", "A490-SC Class B"), ("Beam-Beam|Partial Depth", "Hole Types", "OVS"), ("Column-Footing", "Anchor Rod Material [ASTM]", "F1554 Gr 105"),
                         ("Column-Footing", "Anchor Rod Heads and Nuts", "Heavy Square"), ("Beam-Column|Beam Column Shear Major Axis", "Number of Bolt Column, N", "2 columns"), ("Schedule", "Default Mode", "Full Depth")]),
                     ("a", "b", [("Beam-Beam|Horizontal", "Bolt Types", "A325-X"), ("Schedule", "Default Mode", "Horizontal")]),
                     ("b", "c", [("Schedule", "Default Mode", "Partial Depth with Top")]), ("c", "d", [("Schedule", "Default Mode", "Partial Depth")]),
@@ -128,6 +152,15 @@ static class EdbConnectionTests
                 foreach (var (g, i, v) in All0().Where(r => r.Group.Length > 0))
                     edits.SetConnectionPreference(g, i, CsiProMax.E2k.E2kText.TryNumber(v, out var n) ? CsiProMax.E2k.E2kText.Number(n + 1) : v == "Yes" ? "No" : v, 0.001);
                 Check(Versions(m) == was, was + " -> " + Versions(m));
+            });
+        if (File.Exists(small))
+            yield return ("edb connection preferences: a length set in one row is not rounded by the next row (needs the model)", () =>
+            {
+                var m = ProgramModel.Open(small);
+                var edits = new EdbEdits(m);
+                edits.SetConnectionPreference("Beam-Beam|Full Depth", "Plate Thickness, T", "0.3125", 0.001);
+                edits.SetConnectionPreference("Beam-Beam|Full Depth", "Bolt Spacing, S", "4", 0.001);
+                Check(EdbEdits.ConnectionHolds(m, "Beam-Beam|Full Depth", "Plate Thickness, T", "0.3125", 0.001), "a 7.9375 mm plate is not kept");
             });
         if (File.Exists(small))
             yield return ("edb connection preferences: every row is written, said as not proven, and changes its own place only (needs the model)", () =>

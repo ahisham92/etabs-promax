@@ -80,6 +80,11 @@ static class EdbSaveFormRowsTests
                             ctx.Call("define_frame_shape", """{"name":"CPM-W","shape":"Steel I/Wide Flange","material":"CPM-S355","dims":{"D":0.5,"B":0.2,"TF":0.016,"TW":0.01},"modifiers":{"I3MOD":0.9},"extras":{"Color":"Cyan","Notes":"field check","FilletRad":"0.0133"}}""");
                             Save();
                             Check(engine.LastSave.Contains("Not proven") && engine.LastSave.Contains("fillet radius"), engine.LastSave);
+                            // On two different flanges no radius is written: said by name, not dropped (2026-12-23).
+                            ctx.Call("define_frame_shape", """{"name":"CPM-W2","shape":"Steel I/Wide Flange","material":"CPM-S355","dims":{"D":0.5,"B":0.2,"TF":0.016,"TW":0.01,"BBOTTOM":0.25,"TFBOTTOM":0.02},"extras":{"FilletRad":"0.012"}}""");
+                            var said = "saved with no word";
+                            try { Save(); } catch (Exception ex) { said = ex.Message; }
+                            Check(said.Contains("CPM-W2") && said.Contains("fillet radius"), said);
                             break;
                         case "deck":
                             ctx.Call("define_deck", """{"name":"CPM-DECK","deck_type":"Filled","slab_material":""" + Q(conc) + ""","deck_material":""" + Q(engine.Model.Materials.First(m => m.Type == "Steel").Name) + ""","slab_depth":0.0875,"rib_depth":0.075,"rib_width_top":0.175,"rib_width_bottom":0.125,"rib_spacing":0.3,"shear_thickness":0.001,"unit_weight":0.11,"stud_diameter":0.019,"stud_height":0.15,"stud_fu":400000,"extras":{"Notes":"field test"}}""");

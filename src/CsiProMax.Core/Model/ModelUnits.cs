@@ -20,7 +20,8 @@ public static partial class ModelUnits
     {
         public static readonly Dim None = new(0, 0), Len = new(0, 1), Area = new(0, 2), Vol = new(0, 3), Inertia = new(0, 4), Force = new(1, 0),
             PerLen = new(1, -1), Stress = new(1, -2), UnitWeight = new(1, -3), Moment = new(1, 1), MassPerVol = new(1, -4), MassPerLen = new(1, -2),
-            MassPerArea = new(1, -3), Mass = new(1, -1), Temp = new(0, 0, 1), PerTemp = new(0, 0, -1), PerLength = new(0, -1);
+            MassPerArea = new(1, -3), Mass = new(1, -1), Temp = new(0, 0, 1), PerTemp = new(0, 0, -1), PerLength = new(0, -1),
+            TempGradient = new(0, -1, 1); // a temperature change through the depth, per length
         public bool IsNone => F == 0 && L == 0 && T == 0;
     }
 
@@ -195,7 +196,8 @@ public static partial class ModelUnits
         }
         foreach (var a in m.PointAssigns.Cast<Assign>().Concat(m.LineAssigns).Concat(m.AreaAssigns))
         {
-            foreach (var line in a.Extra) Tokens(line, k => k.Equals("LENGTHOFFI", StringComparison.OrdinalIgnoreCase) || k.Equals("LENGTHOFFJ", StringComparison.OrdinalIgnoreCase) || k.Equals("MAXSTASPC", StringComparison.OrdinalIgnoreCase) ? Dim.Len : Dim.None, K);
+            // A further frame on the same line has its own lengths (its longest station spacing, its end offsets).
+            foreach (var line in a.Extra.Concat((a as LineAssign)?.Seconds?.SelectMany(f => f.Extra) ?? [])) Tokens(line, k => k.Equals("LENGTHOFFI", StringComparison.OrdinalIgnoreCase) || k.Equals("LENGTHOFFJ", StringComparison.OrdinalIgnoreCase) || k.Equals("MAXSTASPC", StringComparison.OrdinalIgnoreCase) ? Dim.Len : Dim.None, K);
             Tables(a.Tables, K);
         }
         foreach (var l in m.PointLoads) Tokens(l.Tokens, k => PointLoadDim(l.Tokens, k), K);
@@ -255,8 +257,8 @@ public static partial class ModelUnits
             {
                 "UNIFF" or "TRAPF" => Dim.PerLen, "UNIFM" or "TRAPM" => Dim.Force, "POINTF" => Dim.Force, "POINTM" => Dim.Moment, "TEMP" or "TEMPERATURE" => Dim.Temp, _ => Dim.None,
             },
-            "T" when type.StartsWith("TEMP", StringComparison.Ordinal) => Dim.Temp,
-            "TEMPGRAD" => new Dim(0, -1, 1), // degrees over the depth
+            "T" or "TEMPTOP" or "TEMPBOT" when type.StartsWith("TEMP", StringComparison.Ordinal) => Dim.Temp,
+            "TEMPGRAD" => Dim.TempGradient,
             "DIST" or "DSTART" or "DEND" or "ABSDIST" => Dim.Len,
             _ => Dim.None,
         };
@@ -268,8 +270,8 @@ public static partial class ModelUnits
         return key.ToUpperInvariant() switch
         {
             "FVAL" => type switch { "UNIFF" or "UNIFLOADSET" => Dim.Stress, "TEMP" or "TEMPERATURE" => Dim.Temp, _ => type.StartsWith("UNIF", StringComparison.Ordinal) ? Dim.Stress : Dim.None },
-            "T" when type.StartsWith("TEMP", StringComparison.Ordinal) => Dim.Temp,
-            "TEMPGRAD" => new Dim(0, -1, 1), // degrees over the depth
+            "T" or "TEMPTOP" or "TEMPBOT" when type.StartsWith("TEMP", StringComparison.Ordinal) => Dim.Temp,
+            "TEMPGRAD" => Dim.TempGradient,
             _ => Dim.None,
         };
     }

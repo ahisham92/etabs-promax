@@ -120,7 +120,11 @@ public static class PropertyDefs
         if (!uniaxial && u >= 0.5) throw new ArgumentException("Poisson's ratio U must be below 0.5.");
         var lines = new List<List<string>>
         {
-            new() { "TYPE", Quote(type), "GRADE", Quote(grade ?? old?.Get("GRADE") ?? type), "WEIGHTPERVOLUME", Number(Get("WEIGHTPERVOLUME", 0)) },
+            // A material the file gives no grade (SAFE 20.1's RC-PN 4000Psi) keeps none: its type was put there, which the file
+            // did not read back, so every change to the material was refused (real-file fault hunt, 2026-12-23).
+            grade is null && old is not null && old.Type == type && old.Get("GRADE") is null
+                ? new() { "TYPE", Quote(type), "WEIGHTPERVOLUME", Number(Get("WEIGHTPERVOLUME", 0)) }
+                : new() { "TYPE", Quote(type), "GRADE", Quote(grade ?? old?.Get("GRADE") ?? type), "WEIGHTPERVOLUME", Number(Get("WEIGHTPERVOLUME", 0)) },
             uniaxial ? new() { "SYMTYPE", Quote("Uniaxial"), "E", Number(e), "A", Number(Get("A", 1.17e-5)) }
                      : new() { "SYMTYPE", Quote("Isotropic"), "E", Number(e), "U", Number(u), "A", Number(Get("A", type == "Concrete" ? 9.9e-6 : 1.17e-5)) },
         };
@@ -158,7 +162,10 @@ public static class PropertyDefs
                     var at = oldLine?.IndexOf(k) ?? -1;
                     return at >= 0 && at + 1 < oldLine!.Count ? oldLine[at + 1] : defaults[k];
                 }
-                lines.Add([.. keys.SelectMany(k => new[] { k, Val(k) })]);
+                // A word the file's own line does not have (a SAFE 22.7 concrete's ENERGYDEGFACT) stays out unless it is given:
+                // the file did not read it back, so every change to the material was refused (fault hunt, 2026-12-23).
+                bool Has(string k) => oldLine is null || old!.Type != type || oldLine.Contains(k) || values.ContainsKey(k) || texts.ContainsKey(k);
+                lines.Add([.. keys.Where(Has).SelectMany(k => new[] { k, Val(k) })]);
             }
         }
         else if (old?.Lines.FirstOrDefault(l => l.Count > 0 && l[0] == "HYSTYPE") is { } keep) lines.Add(keep);

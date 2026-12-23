@@ -334,6 +334,10 @@ public static class CaseTools
         var was = a.Text("was") is { Length: > 0 } w ? w : null;
         return link.Edit(m => Core(() =>
         {
+            // "Modal" on a model whose case is MODAL is that case, not a second one: with both, the SAP2000 save stopped
+            // on the two names (every-command run on D19011, 2026-12-23).
+            string Same(string name) => m.LoadCases.Exists(x => x.Name == name) ? name : m.LoadCases.Find(x => x.Name.Equals(name, StringComparison.OrdinalIgnoreCase))?.Name ?? name;
+            c = c with { Name = was is null ? Same(c.Name) : c.Name, ModalCase = Same(c.ModalCase), InitialCase = c.InitialCase is { } from ? Same(from) : null };
             var wasOff = was is not null && was != c.Name && !RunCases.Runs(m, was);
             AnalysisDefs.SetCase(m, c, was);
             if (was is not null) SafeKept.RenameCase(m, was, c.Name);

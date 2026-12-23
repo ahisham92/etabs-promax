@@ -15,8 +15,9 @@ public static partial class EdbModel
         ("PTCGSTOP", "PTCGSTop", 110), ("PTCGSBOTEXT", "PTCGSBotExt", 111), ("PTCGSBOTINT", "PTCGSBotInt", 112)
     ];
 
-    /// <summary>The ones SAFE's own saves changed; the others are not proven in SAFE.</summary>
-    internal static readonly string[] Safe20ShownSlabPreferences = ["PHISHEARACI", "COVERTOP"];
+    /// <summary>The ones SAFE's own saves changed, and the three SAFE 20.1 read back from our file (Phi Tension, Phi Compression
+    /// and Clear Cover Bottom, Ehab 2026-12-23, issue 784); the others are not proven in SAFE.</summary>
+    internal static readonly string[] Safe20ShownSlabPreferences = ["PHISHEARACI", "COVERTOP", "PHITENACI", "PHICOMPACI", "COVERBOT"];
 
     /// <summary>How many places later than SAFE 20.1's record (format 12) a slab preferences record keeps those items: SAFE
     /// 22.7's format 16 has five more numbers before them (4, 1.7, 0.85, 0.9, 0.65 in every file, then the items in the same

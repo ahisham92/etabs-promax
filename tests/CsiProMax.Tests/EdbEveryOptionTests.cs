@@ -182,6 +182,40 @@ static class EdbEveryOptionTests
         var onlyCases = Environment.GetEnvironmentVariable("CPM_EVERY_OPTION_ONLY") is { Length: > 0 } rx ? new System.Text.RegularExpressions.Regex(rx) : null;
         // The ETABS cases kept in EngineCases/etabs.txt too, which the coverage test reads (Ehab 2026-12-07).
         foreach (var (n, st) in Cases.Concat(EngineCases.Read("etabs"))) if (onlyCases is null || onlyCases.IsMatch(n)) cases.Add((n, map.Aggregate(st, (t, kv) => t.Replace(kv.Key, kv.Value))));
+        // CPM_EVERY_OPTION_SHARD=k/n: only every n-th case from the k-th (0-based) after the setup, so n runs side by side
+        // cover them all sooner (Ahmed 2026-12-23: the whole run in parallel parts). Each case makes what it needs itself.
+        if ((Environment.GetEnvironmentVariable("CPM_EVERY_OPTION_SHARD") ?? "").Split('/') is [var k0, var n0] && int.TryParse(k0, out var part) && int.TryParse(n0, out var parts0) && parts0 > 0)
+        {
+            var first = setup.Count > 0 ? 1 : 0;
+            cases = cases.Where((_, i) => i < first || (i - first) % parts0 == part).ToList();
+        }
+        // CPM_EVERY_OPTION_DONE=<a live report>: the cases it has rows for are left out, so a stopped part goes on where it was.
+        if (Environment.GetEnvironmentVariable("CPM_EVERY_OPTION_DONE") is { Length: > 0 } doneFile)
+        {
+            var done = File.ReadAllLines(doneFile).Select(l => l.Split('\t')[0]).Where(n => !n.StartsWith("test setup", StringComparison.Ordinal)).ToHashSet();
+            cases = cases.Where(c => !done.Contains(c.Name)).ToList();
+        }
+        // CPM_EVERY_OPTION_REOPEN=1: after each written case the .EDB is opened again as the Engine opens any file, and its
+        // text must hold every line the Engine's model has, and no other: LOST rows name what differs (Ahmed 2026-12-23).
+        var reopen = Environment.GetEnvironmentVariable("CPM_EVERY_OPTION_REOPEN") == "1";
+        void Reopened(string name)
+        {
+            if (!reopen) return;
+            try
+            {
+                var file = new CsiProMax.Assistant.Etabs.OfflineEtabs();
+                file.Replace(CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(work)!.Model, "");
+                // The model shown in other units differs in every number: only that the file opens is told then.
+                if (file.Model.Units.Length != engine.Model.Units.Length || file.Model.Units.Force != engine.Model.Units.Force) { Row(name, "REOPENED", "opens again (shown in other units, not compared)"); return; }
+                // Compared as the save compares its own read-back (words in any order), here on the file opened anew. A joint on
+                // its own has no line in ETABS's text (EdbSave: USERJOINT), so its line is the Engine's only; a
+                // tendon's points have one in the file only (EdbSave.Tendons).
+                var differ = CsiProMax.ProgramFiles.EdbSave.Differences(file.Model, engine.Model)
+                    .Where(d => !(System.Text.RegularExpressions.Regex.IsMatch(d, @"POINTASSIGN\s+""[^""]*""\s+""[^""]*""\s+USERJOINT\s+""Yes""\s*$"))).ToList();
+                Row(name, differ.Count == 0 ? "REOPENED" : "LOST", differ.Count == 0 ? "the same model" : $"{differ.Count} lines differ: {string.Join(" / ", differ.Take(4))}");
+            }
+            catch (Exception ex) { Row(name, "LOST", "does not open again: " + ex.Message); }
+        }
         Directory.CreateDirectory(report);
         var live = Path.Combine(report, "every-option-live.txt");
         File.WriteAllText(live, "");
@@ -258,6 +292,7 @@ static class EdbEveryOptionTests
                 else
                 {
                     Row(name, "WRITTEN", $"{said} ({watch.Elapsed.TotalSeconds:0.0} s)");
+                    Reopened(name);
                     ReopenCheck.Row(name, engine.Model, work);
                     // CPM_EVERY_OPTION_KEEP=<folder>: a copy of the .EDB each written case made, for opening in the program itself.
                     if (Environment.GetEnvironmentVariable("CPM_EVERY_OPTION_KEEP") is { Length: > 0 } keepDir)
