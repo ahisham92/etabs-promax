@@ -568,20 +568,26 @@ public static class SdbModel
             }
         }
 
-        /// <summary>The thirteen items SAP2000's export lists, in its order. Only the company name's place is proven;
-        /// the other items are written (with no data) only when every other text of the record is empty.</summary>
-        static readonly string[] ProjectItems = ["Company Name", "Client Name", "Project Name", "Project Number", "Model Name", "Model Description",
-            "Revision Number", "Frame Type", "Engineer", "Checker", "Supervisor", "Issue Code", "Design Code"];
-
+        /// <summary>The thirteen items SAP2000's export lists are the record's first thirteen texts, in the same order
+        /// (save PI1 of 2026-12-23, a different word typed in each). An empty one is exported with no data.</summary>
         void ProjectInformation()
         {
             if (model.Field("ProjectInfo") is not { Items.Count: > 0 } info) return;
             var texts = Items(info);
-            var row = Row("PROJECT INFORMATION");
-            Add(row, "Item", ProjectItems[0], "fixed");
-            if (texts[0].Text.Length > 0) Add(row, "Data", texts[0].Text, "ProjectInfo.CompanyName");
-            if (texts.Skip(1).Any(t => t.Text.Length > 0)) { notes.Add("The project information has items other than the company name; their places are not learnt yet, so they are left out."); return; }
-            foreach (var item in ProjectItems.Skip(1)) Add(Row("PROJECT INFORMATION"), "Item", item, "fixed (ProjectInfo.1-16 empty)");
+            for (var i = 0; i < CsiProMax.Model.ProjectInformation.SapItems.Count; i++)
+            {
+                var row = Row("PROJECT INFORMATION");
+                Add(row, "Item", CsiProMax.Model.ProjectInformation.SapItems[i], "fixed");
+                if (texts[i].Text.Length > 0) Add(row, "Data", texts[i].Text, "ProjectInfo." + i.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            }
+            // The rows added by the user follow, in the form's order (PI2).
+            if (model.Field("ProjectInfoByUser") is { } own)
+                foreach (var r in Items(own))
+                {
+                    var row = Row("PROJECT INFORMATION");
+                    Add(row, "Item", r.Items![0].Text, "ProjectInfoByUser.0");
+                    if (r.Items[1].Text.Length > 0) Add(row, "Data", r.Items[1].Text, "ProjectInfoByUser.1");
+                }
         }
 
         /// <summary>Draw > Draw/Edit General Reference Line (sap-kinds-am R01 and sap-kind-abcm S00-C1, SAP2000 26.3,

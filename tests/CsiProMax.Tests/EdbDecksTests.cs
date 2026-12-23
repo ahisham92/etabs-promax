@@ -45,7 +45,7 @@ static class EdbDecksTests
                 var unfilled = Line("FS08", "CPM-DK3");
                 Check(unfilled.Contains("DECKTYPE \"Unfilled\" DECKMATERIAL \"A992Fy50\" DECKRIBDEPTH 65") && !unfilled.Contains("CONCMATERIAL") && !unfilled.Contains("SHEARSTUD"), unfilled);
                 var solid = Line("FS09", "CPM-DK4");
-                Check(solid.Contains("DECKTYPE \"SolidSlab\" CONCMATERIAL \"4000Psi\" DECKSLABDEPTH 130 SHEARSTUDDIAM 16") && !solid.Contains("DECKMATERIAL") && !solid.Contains("DECKRIB"), solid);
+                Check(solid.Contains("DECKTYPE \"Solid Slab\" CONCMATERIAL \"4000Psi\" DECKSLABDEPTH 130 SHEARSTUDDIAM 16") && !solid.Contains("DECKMATERIAL") && !solid.Contains("DECKRIB"), solid);
             });
         }
     }
