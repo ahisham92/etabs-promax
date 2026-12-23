@@ -38,6 +38,9 @@ so ("Not proven: ..."). An item leaves this list when a save of the program show
 | SAFE 22.7: the old results cleared when a model that was run is changed (cases and combinations marked not run, the run's own ~LLRF pattern and case taken off) | ETABS 23.2's two pairs of one model run and then unlocked; two unlocked SAFE 22.7 files keep ~LLRF and the marks | One SAFE 22.7 model saved after its run, then unlocked and saved again |
 | SAFE 22.7: an edge release given or taken off | ETABS's E1 and SAFE 20.1's area-edge-release.FDB, the same record | Edge 1 of one slab released for moment in SAFE 22.7, saved |
 | A punching opening, rounded corner or null segment in an ETABS 20 file, and a rounded corner or null segment in SAFE | ETABS 23.2's own saves (F6-opening, F6-radius), whose records the older files share | One perimeter with a radius of 55 and a null segment, and one opening, in ETABS 20 and in SAFE, saved |
+| SAFE: a slab in use made stiff, mat, footing, ribbed, waffle or a membrane, and a deck given another type or other values (SAFE 20.1 and 22.7) | ETABS 23.2's own changes of each (GP5b), in the same fields of SAFE's record | One slab made a mat and one ribbed, and a deck's slab depth changed, in SAFE, saved |
+| SAFE 22.7: layers put on a slab or wall in use | ETABS's own layered slab and wall (L10 to L12), the same record | A wall changed to layers in SAFE 22.7, saved |
+| A slab or wall of a steel or other material that is not a concrete | The place in the material list a concrete one has | One slab in a steel material, saved |
 | A diaphragm added to a model ETABS has deleted one from | ETABS's own added diaphragm (24 of series 2); the base keeps a deleted one's entries (RN3), which the new one takes | A diaphragm deleted and another added in ETABS, saved |
 | A section cut by a group turned about Z, or turned at the default place; a Spandrel or Slab design cut at a place or an angle of its own | The turns side by side in the record (FS10, FS11, SC1) and the Wall design cut's place, angle and turned axes (E1) | GP10a: one of each by ETABS's own table |
 | A spandrel label deleted, and the wall or beam that has it left with none | ETABS's own delete of a group before another (RN3): every place after it goes down one | GP10b: labels on walls and a beam, the first two deleted |
@@ -56,7 +59,7 @@ so ("Not proven: ..."). An item leaves this list when a save of the program show
 | SAFE: Set Analysis Options (mesh, SAPFire, design and response recovery, cracking's source and spacings) and the two inclination tolerances | ETABS 23.2's saves of each option (edits3, tables-b); SAFE's file holds the same records with the same values | Each form with one value changed, saved in SAFE |
 | SAFE: the slab design preferences' bar size, inner layer, slab type, user stress limits, strength ratio at transfer and live load fraction | The record's order beside the covers and tendon distances, and its values in every SAFE file (#6, 2, 2, 0, 0.8, 0.5: the form's own) | The six changed one at a time in SAFE, saved |
 
-Still not written: a turned polygon or line of bars and the Caltrans shapes (no save shows them); and bars along the sides of a tee, an L, a box,
+Still not written: layers on a SAFE 20.1 slab or wall (its file has shown no layer record), a ribbed or waffle slab of layers, and a wall's automatic rigid zone (script GP8 asks ETABS for both of the last two); a turned polygon or line of bars and the Caltrans shapes (no save shows them); and bars along the sides of a tee, an L, a box,
 a cross and a sector, which ETABS itself drops as it reads its own .e2k (SDBAR): the Engine says so, and to draw them as bar shapes, which it keeps.
 
 Proven since (2026-12-23, ETABS 23.2 on Ahmed's PC):
