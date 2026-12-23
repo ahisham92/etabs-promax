@@ -308,6 +308,8 @@ public static class EngineRun
             // (MeshedDelta, Ahmed 2026-11-28 "Build it, with a check"), before the copy's own files are cleared.
             var meshBase = copyName is null ? null : MeshedDelta.BaseFile(folder, copyName, ScratchProgram.ModelExtension(program));
             if (meshBase is not null) MeshedDelta.Remove(meshBase);
+            // SAP2000 takes the whole model again each time: putting the changed tables in lost every result (MeshedDelta.For).
+            if (!MeshedDelta.For(program)) meshBase = null;
             if (meshBase is not null && meshed is null) KeepAsBase(Path.Combine(folder, copyName! + ScratchProgram.ModelExtension(program)), MeshStampFile(folder, copyName!), meshBase);
             // The kept copy was analysed as this same model and nobody unlocked it since: its results are read as they are,
             // with no analysis again (Ahmed 2026-11-28: the results of a finished analysis were lost when the Engine was
