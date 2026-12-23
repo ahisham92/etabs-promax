@@ -1723,6 +1723,12 @@ public static partial class EdbModel
                         foreach (var l in loads.Where(l => l.Field("LoadType")!.Number == 2))
                             Line([.. new[] { "LOADCASE", name, "ACCEL", Q(Word(["", "U1", "U2", "U3"], l.Field("LoadName")!.Number)), "FUNC", Q(Name(functions, I(l, 5))), "SF", N(D(l, 18)) },
                                 .. SpectrumAngle(l) is var angle && angle != 0 ? new[] { "ANGLE", N(angle) } : []]);
+                        // How it is combined, in ETABS's own words, said when it is not CQC and SRSS (GP5, EdbEdits.CaseRecords.cs).
+                        if (Records(c, 20).FirstOrDefault(v => v.Class == "ControlDisplacement") is { } combined)
+                        {
+                            if (I(combined, 9) is > 1 and var modes) Line("LOADCASE", name, "MODECOMBO", Q(Word(["", "CQC", "SRSS", "ABS", "GMC", "NRC10", "DoubleSum"], modes)));
+                            if (I(combined, 7) is > 1 and var ways) Line("LOADCASE", name, "DIRCOMBO", Q(Word(["", "SRSS", "ABS", "CQC3"], ways)));
+                        }
                         // The constant modal damping is field 25 (RSX of edits3/179: 0.03 there, the hysteretic record's 0.05 apart).
                         Line("LOADCASE", name, "MODALDAMPTYPE", Q("Constant"), "CONSTDAMP", N(D(c, 25)));
                         Line("LOADCASE", name, "ECCENRATIOTYPICAL", N(BitConverter.ToDouble(Bytes(c.Items![47], c.Items![48]), 4)));
@@ -1768,30 +1774,24 @@ public static partial class EdbModel
                         if (c.Items!.FirstOrDefault(v => v.Class == "SolutionControl") is { } buckling)
                             Line("LOADCASE", name, "NUMBUCKLINGMODES", N(I(buckling, 7)), "EIGENTOL", N(buckling.Field("EigenTolerance")!.Double));
                         break;
-                    case 9:
-                        // Linear modal history (request 10, C04): ETABS writes the output steps line twice, around the damping.
-                        Line("LOADCASE", name, "TYPE", Q("Linear Modal History"), "MODALCASE", Q(Name(cases, I(c, 9))));
-                        foreach (var l in loads.Where(l => l.Field("LoadType")!.Number == 2))
-                            Line("LOADCASE", name, "ACCEL", Q(Word(["", "U1", "U2", "U3"], l.Field("LoadName")!.Number)), "FUNC", Q(Name(functions, I(l, 5))), "SF", N(D(l, 18)));
-                        if (c.Items!.FirstOrDefault(v => v.Class == "SolutionControl") is { } history)
+                    case 9 or 10 or 11 or 12:
+                        // The time histories: linear modal (request 10, C04), Nonlinear Modal (FNA), linear direct (W05) and
+                        // nonlinear direct integration (GP3b, 2026-12-23; EdbEdits.CaseRecords.cs). ETABS writes the output steps
+                        // line twice, around the damping. A direct integration case has no constant damping of its own ("None").
                         {
-                            string[] steps = ["LOADCASE", name, "NUMBEROUTPUTSTEPS", N(I(history, 8)), "OUTPUTSTEPSIZE", N(D(history, 9))];
-                            Line(steps);
-                            if (c.Items!.FirstOrDefault(v => v.Class == "HystereticDamping") is { } hd)
-                                Line("LOADCASE", name, "MODALDAMPTYPE", Q("Constant"), "CONSTDAMP", N(hd.Field("DampingRatio")!.Double));
-                            Line(steps);
+                            var onModes = type is 9 or 10;
+                            string[] kind = ["LOADCASE", name, "TYPE", Q(type switch { 9 => "Linear Modal History", 10 => "Nonlinear Modal History (FNA)", 11 => "Linear Direct History", _ => "Nonlinear Direct History" })];
+                            Line([.. kind, .. type != 9 ? new[] { "INITCOND", init } : [], .. onModes ? new[] { "MODALCASE", Q(Name(cases, I(c, 9))) } : []]);
+                            foreach (var l in loads.Where(l => l.Field("LoadType")!.Number is 1 or 2))
+                                Line([.. l.Field("LoadType")!.Number == 2 ? new[] { "LOADCASE", name, "ACCEL", Q(Word(["", "U1", "U2", "U3"], l.Field("LoadName")!.Number)) } : ["LOADCASE", name, "LOADPAT", Q(Name(patterns, l.Field("LoadName")!.Number))],
+                                    "FUNC", Q(Name(functions, I(l, 5))), "SF", N(D(l, 18)), .. D(l, 19) != 0 ? new[] { "ARRIVALTIME", N(D(l, 19)) } : [], .. SpectrumAngle(l) is var turned && turned != 0 ? new[] { "ANGLE", N(turned) } : []]);
+                            if (type == 12 && c.Items![30] is { Class: "Nonlinearity" } large && large.Field("Type")!.Number is 256 or 512) Line("LOADCASE", name, "NLGEOMTYPE", Q(large.Field("Type")!.Number == 512 ? "LargeDispl" : "PDelta"));
+                            string[] steps = c.Items!.FirstOrDefault(v => v.Class == "SolutionControl") is { } history ? ["LOADCASE", name, "NUMBEROUTPUTSTEPS", N(I(history, 8)), "OUTPUTSTEPSIZE", N(D(history, 9))] : [];
+                            if (steps.Length > 0) Line(steps);
+                            if (onModes || I(c, 21) == 4) Line("LOADCASE", name, "MODALDAMPTYPE", Q("Constant"), "CONSTDAMP", N(D(c, 25)));
+                            else Line("LOADCASE", name, "MODALDAMPTYPE", Q("None"));
+                            if (type == 9 && steps.Length > 0) Line(steps);
                         }
-                        break;
-                    case 11:
-                        // Linear direct integration history (W05, EdbEdits.DirectHistory.cs): as a modal history, with each load's arrival time.
-                        Line("LOADCASE", name, "TYPE", Q("Linear Direct History"), "INITCOND", init);
-                        foreach (var l in loads.Where(l => l.Field("LoadType")!.Number == 2))
-                            Line([.. new[] { "LOADCASE", name, "ACCEL", Q(Word(["", "U1", "U2", "U3"], l.Field("LoadName")!.Number)), "FUNC", Q(Name(functions, I(l, 5))), "SF", N(D(l, 18)) },
-                                .. D(l, 19) != 0 ? new[] { "ARRIVALTIME", N(D(l, 19)) } : []]);
-                        if (c.Items!.FirstOrDefault(v => v.Class == "SolutionControl") is { } direct)
-                            Line("LOADCASE", name, "NUMBEROUTPUTSTEPS", N(I(direct, 8)), "OUTPUTSTEPSIZE", N(D(direct, 9)));
-                        if (c.Items!.FirstOrDefault(v => v.Class == "HystereticDamping") is { } dd)
-                            Line("LOADCASE", name, "CONSTDAMP", N(dd.Field("DampingRatio")!.Double));
                         break;
                     case 3:
                         Line("LOADCASE", name, "TYPE", Q("Nonlinear Static Staged Construction"), "INITCOND", I(c, 8) > 0 ? init : Q("NONE"),
@@ -1864,7 +1864,7 @@ public static partial class EdbModel
                 var name = Q(c.Field("Name")!.Text);
                 var type = c.Field("Type")!.Number;
                 var notes = Text(c.Field("Notes"));
-                Line("COMBO", name, "TYPE", Q(type switch { 0 => "Linear Add", 1 => "Envelope", 2 => "Absolute Add", 3 => "SRSS", _ => "Type" + type }),
+                Line("COMBO", name, "TYPE", Q(type switch { 0 => "Linear Add", 1 => "Envelope", 2 => "Absolute Add", 3 => "SRSS", 4 => "Range Add", _ => "Type" + type }),
                     notes is null ? "" : "NOTES", notes is null ? "" : Q(notes));
                 var first = c.Format == 8 ? 15 : 16;
                 for (var k = c.Format == 8 ? 1 : 0; k < 9; k++)
