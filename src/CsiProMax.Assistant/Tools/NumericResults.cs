@@ -48,6 +48,17 @@ internal static class NumericResults
     /// The order the calls are read in: what the Engine draws first (displacements, reactions, member forces), then the
     /// shells, with the strains and the shells' joint forces last (each as many rows as the shell forces).
     /// </summary>
+    /// <summary>
+    /// The load cases whose results are read: not the ones the program makes for itself ("~P-Delta", "~LLRF"), which it
+    /// never shows. ETABS refused most calls for them and did not come back from one within three minutes (the large
+    /// timed run of 2026-12-23). One the model itself has under such a name is kept.
+    /// </summary>
+    internal static List<string> Shown(IEnumerable<string> cases, IEnumerable<string> own)
+    {
+        var mine = own.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return cases.Where(c => !c.StartsWith('~') || mine.Contains(c)).ToList();
+    }
+
     private static readonly string[] Order = ["JointDispl", "JointReact", "FrameForce", "FrameJointForce", "AreaForceShell", "AreaStressShell", "AreaStrainShell", "AreaJointForceShell"];
 
     /// <summary>
