@@ -19,7 +19,7 @@ static class Safe20SectionTests
             Check(EdbEdits.Safe20SteelIUnknown(18, 10, 1, 0.5, inch) is null && EdbEdits.Safe20SteelIUnknown(21.1, 8.3, 0.7, 0.43, inch) is null, "a steel I of other sizes");
             Check(EdbEdits.Safe20SteelIUnknown(450, 250, 25, 12, 0.001)?.Contains("not the inch") == true, "a steel I in mm");
             Check(EdbEdits.Safe20FilletUnknown(18, 10, 1, 0.5, 0.5) is null && EdbEdits.Safe20FilletUnknown(18, 10, 1, 0.5, 6) is not null, "a fillet wider than the flange");
-            Check(EdbEdits.Safe20TrapezoidUnknown(18, 12, 9, inch) is null && EdbEdits.Safe20TrapezoidUnknown(30, 24, 18, inch)?.Contains("torsion constant") == true, "a trapezoid of another proportion");
+            Check(EdbEdits.Safe20TrapezoidUnknown(18, 12, 9, inch) is null && EdbEdits.Safe20TrapezoidUnknown(30, 24, 18, inch) is null && EdbEdits.Safe20TrapezoidUnknown(30, 24, 18, 0.001) is not null, "a trapezoid of another proportion, or in mm");
         });
         if (Environment.GetEnvironmentVariable("CPM_SAFE20_OWN") is not { Length: > 0 } folder) yield break;
         var start = Path.Combine(folder, "safe20-RC-PN-asis.FDB");
@@ -39,6 +39,13 @@ static class Safe20SectionTests
             }),
             ("sec-trapezoid", m => FrameTableShapes.Set(m, "FSec1", null, "Concrete Trapezoid", "4000Psi", new Dictionary<string, string> { ["t3"] = "36", ["t2"] = "24", ["t2b"] = "18" })),
             ("sec-trapezoid-2", m => FrameTableShapes.Set(m, "FSec1", null, "Concrete Trapezoid", "4000Psi", new Dictionary<string, string> { ["t3"] = "30", ["t2"] = "24", ["t2b"] = "12" })),
+            ("sec-trapezoid-3", m => FrameTableShapes.Set(m, "FSec1", null, "Concrete Trapezoid", "4000Psi", new Dictionary<string, string> { ["t3"] = "24", ["t2"] = "20", ["t2b"] = "18" })),
+            ("sec-circle-2", m => PropertyDefs.SetShape(m, "FSec1", null, "Concrete Circle", "4000Psi", new Dictionary<string, double> { ["D"] = 12 })),
+            ("sec-steel-i-2", m =>
+            {
+                PropertyDefs.SetShape(m, "FSec1", null, "Steel I/Wide Flange", "A992Fy50", new Dictionary<string, double>(steel) { ["BBOTTOM"] = 14, ["TFBOTTOM"] = 1.5 });
+                PropertyDefs.SetFrameExtras(m.FrameSections.Find(x => x.Name == "FSec1")!, new Dictionary<string, string> { ["Notes"] = "field check" });
+            }),
             ("sec-circle", m => PropertyDefs.SetShape(m, "FSec1", null, "Concrete Circle", "4000Psi", new Dictionary<string, double> { ["D"] = 36 })),
         };
         foreach (var (save, define) in saves)
@@ -58,9 +65,11 @@ static class Safe20SectionTests
                     // the angle of a circle's principal axes. Field 43 of the slabs already there is SAFE's to fill in.
                     bool Same(ProgramFileDiff.Difference d) =>
                         d.Path.EndsWith("/Guid", StringComparison.Ordinal)
-                        || d.Path.EndsWith("/PrincipalAngle", StringComparison.Ordinal) && save is "sec-circle" or "sec-steel-i-fillet"
+                        || d.Path.EndsWith("/PrincipalAngle", StringComparison.Ordinal) && save is "sec-circle" or "sec-circle-2" or "sec-steel-i-fillet"
                         // 90 and -90 are the same axes: the sign is that of SAFE's rounding of the inertia product (sec-trapezoid-2).
                         || d.Path.EndsWith("/PrincipalAngle", StringComparison.Ordinal) && Number(d.Ours) is { } ours && Number(d.Theirs) is { } angle && Math.Abs(Math.Abs(ours - angle) - 180) < 1e-8
+                        // sec-trapezoid-3's section has the next colour of SAFE's list, and its As3 5e-8 more from one slice line's rounding.
+                        || save == "sec-trapezoid-3" && (d.Path.EndsWith("/Color", StringComparison.Ordinal) || d.Path.EndsWith("/As3", StringComparison.Ordinal) && Number(d.Ours) is { } as3 && Number(d.Theirs) is { } own && Math.Abs(as3 - own) < 1e-7 * own)
                         || d.Path.Contains("/ShellProperty@8/43", StringComparison.Ordinal)
                         || Number(d.Ours) is { } a && Number(d.Theirs) is { } b && Math.Abs(a - b) <= 1e-8 * Math.Max(1, Math.Abs(b));
                     static double? Number(string v) => double.TryParse(v, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var x) ? x : null;

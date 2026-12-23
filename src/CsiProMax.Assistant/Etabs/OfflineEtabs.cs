@@ -497,11 +497,11 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
             throw new EtabsException($"{name} was changed by someone else since the Engine read it (saved in {program}?), so it is not written over. Open it again, or Save As.");
         if (OpenIn(from.Path, own) is { } window)
             throw new EtabsException($"{name} is open in {window}, so the Engine does not write the file. Make the change in that window (CSI ProMax's tools there put it in through {program}'s own tables), or close the model there and save again.");
-        bool written; IReadOnlyList<string> edits, refused; StructuralModel? saved; IReadOnlyList<string>? dropped = null, held = null;
+        bool written; IReadOnlyList<string> edits, refused; StructuralModel? saved; IReadOnlyList<string>? dropped = null, held = null, unproven = null;
         try
         {
             if (sap) { var r = CsiProMax.ProgramFiles.SdbSave.Save(from.Path, ForSave, from.Path, blankShapes); (written, edits, refused, saved) = (r.Written, r.Edits, r.Refused, r.Saved); }
-            else { var r = CsiProMax.ProgramFiles.EdbSave.Save(from.Path, ForSave, from.Path, blankShapes); (written, edits, refused, saved) = (r.Written, r.Edits, r.Refused, r.Saved); dropped = r.Dropped; held = r.Held; }
+            else { var r = CsiProMax.ProgramFiles.EdbSave.Save(from.Path, ForSave, from.Path, blankShapes); (written, edits, refused, saved) = (r.Written, r.Edits, r.Refused, r.Saved); dropped = r.Dropped; held = r.Held; unproven = r.Unproven; }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException or InvalidOperationException or ArgumentException or KeyNotFoundException)
         { throw new EtabsException($"The model could not be saved into {name}: {ex.Message}."); }
@@ -594,13 +594,22 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
                 if (Model.LineAssigns.Find(x => x.Label == n.Name && x.Story == n.Story) is { Extra.Count: 0 } mine
                     && saved.LineAssigns.Find(x => x.Label == n.Name && x.Story == n.Story) is { } theirs && theirs.Section == mine.Section)
                     mine.Extra = theirs.Extra.Select(x => x.ToList()).ToList();
+        // A floor made an opening keeps none of the floor's own assignments in the file (its mesh, diaphragm and restraint):
+        // the model takes what the file says of it, so the next save does not read them as a change (SAFE 20.1, 2026-12-23).
+        if (own == CsiProgram.Safe && saved is not null)
+            foreach (var a in Model.AreaAssigns.Where(SlabDefs.IsOpening))
+                if (saved.AreaAssigns.Find(x => x.Label == a.Label && x.Story == a.Story) is { } f && SlabDefs.IsOpening(f))
+                {
+                    a.Extra = f.Extra.Select(x => x.ToList()).ToList();
+                    (a.Section, a.Diaphragm) = (f.Section, f.Diaphragm);
+                }
         // The joints a delete left alone, which the program deletes with the object.
         if (dropped is { Count: > 0 }) CsiProMax.ProgramFiles.EdbSave.DropLoneJoints(Model, dropped);
         Model.OpenedFrom = new OpenedFromFile { Path = from.Path, WrittenUtc = File.GetLastWriteTimeUtc(from.Path), Stamp = ModelFile.Stamp(Model) };
         Unsaved = false; Revision++;
         var changes = edits.Count(e => !e.StartsWith("results cleared", StringComparison.Ordinal));
         var cleared = changes < edits.Count ? ", and its analysis results cleared as " + program + " does when a model is unlocked" : "";
-        return LastSave = written ? $"Saved {changes} change(s) into {name}{cleared}{CsiProMax.ProgramFiles.EdbSave.NotProvenSaid(edits, program.ToString())}{engineOnly}"
+        return LastSave = written ? $"Saved {changes} change(s) into {name}{cleared}{CsiProMax.ProgramFiles.EdbSave.NotProvenSaid(edits, program.ToString(), unproven)}{engineOnly}"
             : rowsHeld ? $"{name} already holds the model: the rows of {string.Join("; ", held!.Take(6))}{(held!.Count > 6 ? $" and {held.Count - 6} more" : "")} {HeldSaid}, and the file read back is the model; nothing to save{engineOnly}"
             : $"{name} already holds the model; nothing to save{engineOnly}";
     }

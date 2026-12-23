@@ -424,7 +424,7 @@ public static class F2kWriter
                     shapeOf[s.Name] = "Steel I/Wide Flange";
                     double b = s.Number("B") ?? 0, tf = s.Number("TF") ?? 0;
                     steel.Add([.. Row(("Name", s.Name), ("Material", s.Material), ("From File?", "No"), ("Total Depth", N(s.Number("D") ?? 0)), ("Top Flange Width", N(b)), ("Top Flange Thickness", N(tf)),
-                        ("Web Thickness", N(s.Number("TW") ?? 0)), ("Bottom Flange Width", N(s.Number("BBOTTOM") ?? b)), ("Bottom Flange Thickness", N(s.Number("TFBOTTOM") ?? tf))), .. FrameMods(s)]);
+                        ("Web Thickness", N(s.Number("TW") ?? 0)), ("Bottom Flange Width", N(s.Number("BBOTTOM") ?? s.Number("BB") ?? b)), ("Bottom Flange Thickness", N(s.Number("TFBOTTOM") ?? s.Number("TFB") ?? tf))), .. FrameMods(s)]);
                 }
                 else if (s.Shape is "Concrete Tee" or "Concrete L")
                 {
@@ -926,7 +926,7 @@ public static class F2kWriter
             ("Number Control Points", "2"), ("Curve Point Number", "1"), ("Global X", N(t.Plan[0][0])), ("Global Y", N(t.Plan[0][1])),
             ("Number Vertical Spans", I(t.Spans.Count)), ("Datum Offset", "0"), ("First Support Type", "None"), ("Span Number", "1"));
         if (t.Spans.Count > 0) first.AddRange(Span(t.Spans[0]));
-        first.Add(("Layer", "Other"));
+        first.Add(("Layer", t.Layer));
         yield return first;
         for (var i = 1; i < pts.Count; i++)
         {

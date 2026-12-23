@@ -358,6 +358,9 @@ public static class DefineTables
     {
         // SAFE's own definition and option tables ("SAFE | ..."): SafeTables, by SAFE's field names.
         if (SafeTables.Full(table) is { } safe) { SafeTables.Set(m, safe, name, rows); return; }
+        // A SAFE model's pattern given by the shared table's row is the model's pattern, as SAFE's own row makes it: the row alone
+        // reached no file of SAFE's (every-option test on RC-PN, 2026-12-23).
+        if (m.Target == ProgramOptions.Safe && table.Equals("Load Pattern Definitions", StringComparison.OrdinalIgnoreCase) && rows is [var pattern] && SafeTables.DefinePattern(m, name.Trim(), pattern)) return;
         // SAP2000's own load tables (Define > Load Patterns, Load Cases, Load Combinations): SapLoadTables.
         if (SapLoadTables.Full(table) is { } sapLoad) { Set(m, sapLoad, SapLoadTables.Fields[sapLoad].Select(f => (f, f)).ToArray(), name, rows); return; }
         if (!Tables.TryGetValue(table, out var fields)) throw new ArgumentException($"There is no definition table '{table}'. The tables: {string.Join(", ", Tables.Keys)}.");
@@ -471,7 +474,7 @@ public static class DefineTables
     }
 
     /// <summary>A rebar size's area as its REBARDEFINITION line says it, or null.</summary>
-    private static string? RebarArea(StructuralModel m, string bar) =>
+    internal static string? RebarArea(StructuralModel m, string bar) =>
         (m.Passthrough.Find(x => x.Heading == "REBAR DEFINITIONS")?.Lines ?? []).Select(E2kText.Tokenize)
             .FirstOrDefault(t => t.Count > 1 && t[0] == "REBARDEFINITION" && E2kText.Unquote(t[1]) == bar) is { } line ? E2kText.Value(line, "AREA") : null;
 

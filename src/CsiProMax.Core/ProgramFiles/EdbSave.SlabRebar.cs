@@ -46,7 +46,7 @@ public static partial class EdbSave
             if (was.TryGetValue(b.Name, out var old) && RebarKey(old) == RebarKey(b)) continue;
             var what = $"slab rebar {b.Name} {(old is null ? "drawn" : "changed")}";
             if (EdbEdits.Safe20SlabRebarRefusal(target, b) is { } why) { refused.Add($"{what}: {why}"); continue; }
-            if (!safe20 || !EdbEdits.SlabRebarProven(target, b)) what += NotProvenMark;
+            if (!safe20 || !EdbEdits.SlabRebarProven(target)) what += NotProvenMark;
             plan.Add((what, e => e.SetSafe20SlabRebar(target, b)));
             edits.Add(what);
         }

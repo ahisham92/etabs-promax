@@ -31,13 +31,15 @@ static class EdbSectionCutTurnTests
             Check(read[1] is { TurnY: 0, TurnX: 10 } && cuts[1].Items![17].Double == 10, "the turn about X does not read back");
             Check(EdbSectionCuts.Lines(read[0]!).Single() == "SECTIONCUT \"CPM-SCY\" DEFINEDBY \"Group\" GROUP \"All\" CUTFOR \"Analysis\" X 1000 Y 2000 Z 3000 ROTABOUTZ 0 ROTABOUTYY 10 ROTABOUTXXX 0", "FS10's words");
             Check(EdbSectionCuts.Parse("CPM-SCX", EdbSectionCuts.Lines(TurnX)) == TurnX, "FS11's own line does not parse back");
-            // A turn at the default place, or about Z, is not in any save: named.
+            // A turn at the default place, or about Z, is not in any save: the first is named, the second refused here and
+            // written, not proven, into SAFE 20.1's file only (Ahmed 2026-12-23).
+            static bool Throws(Action a) { try { a(); return false; } catch (Exception) { return true; } }
             Check(EdbSectionCuts.Parse("C", ["SECTIONCUT \"C\" DEFINEDBY \"Group\" GROUP \"All\" CUTFOR \"Analysis\" ROTABOUTZ 0 ROTABOUTYY 10 ROTABOUTXXX 0"]) is null, "a turn at the default place was taken");
-            Check(EdbSectionCuts.Parse("C", ["SECTIONCUT \"C\" DEFINEDBY \"Group\" GROUP \"All\" CUTFOR \"Analysis\" X 1 Y 2 Z 3 ROTABOUTZ 10 ROTABOUTYY 0 ROTABOUTXXX 0"]) is null, "a turn about Z was taken");
+            Check(EdbSectionCuts.Parse("C", ["SECTIONCUT \"C\" DEFINEDBY \"Group\" GROUP \"All\" CUTFOR \"Analysis\" X 1 Y 2 Z 3 ROTABOUTZ 10 ROTABOUTYY 0 ROTABOUTXXX 0"]) is { TurnZ: 10 } z && Throws(() => e.AddSectionCut(z)), "a turn about Z was taken into ETABS's file");
             new EdbEdits(ProgramModel.Open(ProgramFile.Read(m.Write()))).RemoveSectionCut("CPM-SCY");
         });
 
-        yield return ("edb save: the Engine's analysis cut row at a user place turned about Y is FS10's words; a turn about Z is not", () =>
+        yield return ("edb save: the Engine's analysis cut row at a user place turned about Y is FS10's words; a turn at the default place is not", () =>
         {
             static StructuralModel With(Dictionary<string, string> row)
             {
@@ -51,7 +53,7 @@ static class EdbSectionCutTurnTests
             var y = With(new() { ["ResultType"] = "Analysis", ["ResultLoc"] = "User", ["LocX"] = "1000", ["LocY"] = "2000", ["LocZ"] = "3000", ["RotAboutZ"] = "0", ["RotAboutY"] = "10", ["RotAboutX"] = "0" });
             cutWords.Invoke(null, [y]);
             Check(Said(y) == "SECTIONCUT \"C\" DEFINEDBY \"Group\" GROUP \"G\" CUTFOR \"Analysis\" X 1000 Y 2000 Z 3000 ROTABOUTZ 0 ROTABOUTYY 10 ROTABOUTXXX 0", "turn about Y: " + Said(y));
-            foreach (var other in new[] { With(new() { ["ResultLoc"] = "User", ["LocX"] = "1", ["RotAboutZ"] = "10" }), With(new() { ["RotAboutY"] = "10" }) })
+            foreach (var other in new[] { With(new() { ["RotAboutZ"] = "10" }), With(new() { ["RotAboutY"] = "10" }) })
             {
                 cutWords.Invoke(null, [other]);
                 Check(Said(other) == "SECTIONCUT \"C\" GROUP \"G\"", "not proven, put in ETABS's words: " + Said(other));

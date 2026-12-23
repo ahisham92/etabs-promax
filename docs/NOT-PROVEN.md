@@ -11,7 +11,7 @@ so ("Not proven: ..."). An item leaves this list when a save of the program show
 | Steel Connection Design preferences, all but Beam-Beam Partial Depth's bolt spacing (U2) | The record's own names, and the form's defaults against a file of ETABS's in inches | One changed value on each tab, OK, save (needs the steel connection licence) |
 | Steel I, angle, pipe and concrete trapezoid sizes outside what ETABS was seen to make: models in metres or inches, very thin or small parts, an angle with two thicknesses, a trapezoid almost a rectangle | The rules that give ETABS's values in mm | The same sizes made in ETABS, their section properties. Shear areas can be 0.7% off, the torsion constant 1.6% |
 | A steel I fillet radius ETABS was not seen to make | The 372 rolled sizes of SWEEP16: As2 within 1.2%, As3 within 0.04%, J within 1.1% | The same size and radius made in ETABS |
-| Slab rebar (Draw > Draw Slab Rebar) in ETABS's .EDB, and in SAFE a spacing that does not divide the width or a file not in inches | SAFE 20.1's own slab rebar record (Ehab's six saves); ETABS 23.2's section 4 has the same twelve lists | One slab rebar drawn in ETABS Ultimate, saved |
+| Slab rebar (Draw > Draw Slab Rebar) in ETABS's .EDB, and in SAFE a file not in inches | SAFE 20.1's own slab rebar record (Ehab's six saves); ETABS 23.2's section 4 has the same twelve lists | One slab rebar drawn in ETABS Ultimate, saved |
 
 Still not written, because nothing we have shows where the file keeps them: the steel connection's Bolt Types, Hole Types, Anchor
 Rod Material, Anchor Rod Heads and Nuts, the plate schedule's Default Mode and the Combinations; and Section Designer sections
@@ -25,3 +25,29 @@ and pictures of their Properties of Object boxes, would place them.
 Forms built without a picture of the program's own: SAP2000's Consider Collapse and a direct history's damping Specify As Period
 Ratio (both go into the .s2k; where the .SDB keeps them is not known, so that save refuses them by name), and the
 tendon Quick Start's Parabolic 2 to 4 and circular shapes; ETABS's At Angle(s) grid lines (length and label).
+
+## SAFE 20.1's own file (.FDB)
+
+SAFE was only ever seen saving the changes in Ehab's files (branch `ehab/safe20-own-saves`). These are written from the
+nearest record: ETABS's save of the same thing where it keeps the same record, SAFE's own table or .f2k otherwise. They are
+built one after another in one file by `Safe20UnprovenTests` (set `CPM_SAFE_UNPROVEN_OUT` to keep it), for someone with SAFE
+20.1 to open once.
+
+| What | Built from | What a save would show |
+| --- | --- | --- |
+| Frames: added mass, partial fixity, insertion point, end offsets, output stations, line spring | ETABS's Frame record, whose fields SAFE keeps 8 places earlier from field 127 on | One beam with each, set in SAFE |
+| A brace, a column drawn between two points, a column above another one, a beam's end moved to another joint, a sloping wall deleted | ETABS's saves (R41, M03, S02) | The same drawn in SAFE |
+| Column sections: bar sizes | ETABS's column bar record | A column section with other longitudinal and tie bars |
+| A story added | ETABS's S01 and S02 | A second story in a SAFE model |
+| Floors: three corners, a corner moved, reversed, made an opening | Floors of 4 to 49 corners in SAFE files; ETABS's G03, E5, FS17 | A triangle, Reshape, Reverse (if SAFE has it) and Opening on one floor |
+| A second uniform load of one pattern on a floor, a temperature gradient | ETABS's load records | Both on one floor |
+| A null line and its slab line release | ETABS's R27 to R29 | One drawn in SAFE |
+| Punching: Stud Rails, the Radial pattern, Edge 2 to 4 and Corner 2 to 4 | ETABS 20.0 and 23.2 (P5, U2c), the same PunchOpenings record; the places counted on from Ehab's Edge 1 and Corner 1 | `punch-reinf-2`, `punch-edge-3`, `punch-corner-3` |
+| Slab design preferences other than phi shear, Clear Cover Top and the code | The same record's fields in the order of SAFE's table | `slab-pref-2`: Clear Cover Bottom |
+| Design strips: None, Column or Middle where the strips crossing are not all marked, another rebar material, a column beside the strip's line | Ehab's strips | A strip crossing two unmarked ones, made Column |
+| Tendons: another slab depth or place, no jacking, layer Other | `tendon-new` and `tendon-layer-b` | A tendon in a slab that is not 10 in deep |
+| A trapezoid of a size SAFE was not seen to make | ETABS's torsion rule; SAFE's own constant was 1.3%, 4.1% and 1.0% more on its three saves, by a rule not found | Two more sizes |
+| Hyperstatic case with a scale other than 1, a section cut turned about Z, display colours, table sets | ETABS's records | One of each |
+
+Not written into SAFE 20.1's file: section sizes in a model not in inches, a steel I with two flanges and a fillet radius,
+and the trapezoid torsion rule itself.

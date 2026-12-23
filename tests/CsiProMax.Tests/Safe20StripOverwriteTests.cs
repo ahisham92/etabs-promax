@@ -38,6 +38,7 @@ static class Safe20StripOverwriteTests
             ("strip-ov-design", "DESIGN  \"Yes\"  IGNOREPT  \"No\"", "DESIGN  \"No\""),
             ("strip-ov-ignorept", "IGNOREPT  \"No\"", "IGNOREPT  \"Yes\""),
             ("strip-ov-llrf", "RLLF  1 ", "RLLF  0.5 "),
+            ("strip-layer", "LAYER  \"A\"", "LAYER  \"B\""),
         })
             yield return ($"safe20 strip overwrites: CSA5 {file} written into SAFE 20.1's RC-PN as SAFE 20.1 saved it", () =>
             {
@@ -85,14 +86,14 @@ static class Safe20StripOverwriteTests
         yield return ("safe20 strip overwrites: strip-ov-type's CSA5 made Column again is base-tablesave", () =>
             Whole("strip-ov-type", "base-tablesave", "CSA5", "\"Middle\"", "\"Column\""));
 
-        yield return ("safe20 strip overwrites: None with strips crossing it is refused by name (no save shows it yet)", () =>
+        yield return ("safe20 strip overwrites: None with strips crossing it is written and said to be not proven", () =>
         {
             var text = E2kWriter.Write(EdbSave.Open(start)).Replace(Base, Base.Replace("DESIGNTYPE  \"Column\"  ", ""));
             var output = Path.Combine(Path.GetTempPath(), "cpm-safe20-strip-none-crossed.FDB");
             try
             {
                 var r = EdbSave.Save(start, E2kReader.Read(text), output);
-                Check(!r.Written && r.Refused.Any(x => x.Contains("CSA5", StringComparison.Ordinal)), "None not refused: " + string.Join(" | ", r.Refused));
+                Check(r.Written && (r.Unproven ?? []).Any(x => x.Contains("CSA5", StringComparison.Ordinal)), "None: " + string.Join(" | ", r.Refused.Concat(r.Unproven ?? [])));
             }
             finally { File.Delete(output); }
         });

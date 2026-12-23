@@ -215,8 +215,10 @@ public sealed partial class EdbEdits
         var frames = List(ObjectsSection, FrameList, "frames");
         var shells = List(ObjectsSection, ShellList, "areas");
         foreach (var j in joints) if (!Is(j, "Joint", 8)) throw Refused($"joint {j.Items![JName].Text} of format {j.Format}");
-        foreach (var f in frames) if (!Is(f, "Frame", 17)) throw Refused($"frame {f.Items![FName].Text} of format {f.Format}");
-        foreach (var s in shells) if (!Is(s, "Shell", 30)) throw Refused($"area {s.Items![SName].Text} of format {s.Format}");
+        // SAFE 20.1's Frame@14 and Shell@28 keep the fields a new story touches where ETABS's do (the ones SetStoryHeight moves
+        // there); no save of SAFE's own shows a story added (Ahmed 2026-12-23).
+        foreach (var f in frames) if (!Is(f, "Frame", FrameFormat)) throw Refused($"frame {f.Items![FName].Text} of format {f.Format}");
+        foreach (var s in shells) if (!Is(s, "Shell", ShellFormat)) throw Refused($"area {s.Items![SName].Text} of format {s.Format}");
         foreach (var a in Model.Section(LoadsSection).All("AutoSeismicLoad")) if (a.Format != 10) throw Refused($"an auto seismic load of format {a.Format}");
         foreach (var a in Model.Section(LoadsSection).All("AutoWindLoad")) if (a.Format != 11) throw Refused($"an auto wind load of format {a.Format}");
 
@@ -300,8 +302,9 @@ public sealed partial class EdbEdits
 
         foreach (var bay in spans) bay.Items![6].Number++;
         foreach (var j in joints) { if (j.Items![JStory].Number >= number) j.Items[JStory].Number++; if (k == 0 && j.Items[20].Items is { Count: > 0 } flags) flags[0].Number = 0; }
-        foreach (var f in frames) { if (f.Items![FStory].Number >= number) f.Items[FStory].Number++; if (k == 0 && f.Items[127].Items is { Count: > 0 } flags) flags[0].Number = 0; }
+        foreach (var f in frames) { if (f.Items![FStory].Number >= number) f.Items[FStory].Number++; if (k == 0 && f.Items[FAt(127)].Items is { Count: > 0 } flags) flags[0].Number = 0; }
         foreach (var s in shells) { if (s.Items![SStory].Number >= number) s.Items[SStory].Number++; if (k == 0 && s.Items[64].Items is { Count: > 0 } flags) flags[0].Number = 0; }
+        foreach (var n in TendonStories()) if (n.Number >= number) n.Number++;
         foreach (var w in Model.Section(DesignSection).All("WallOverwrite")) if (w.Field("StoryNumber") is { Number: > 0 } n && n.Number >= number) n.Number++;
         foreach (var a in Model.Section(LoadsSection).All("AutoSeismicLoad")) foreach (var i in new[] { 20, 22 }) if (a.Items![i].Number >= number) a.Items[i].Number++;
         foreach (var a in Model.Section(LoadsSection).All("AutoWindLoad")) foreach (var i in new[] { 11, 13 }) if (a.Items![i].Number >= number) a.Items[i].Number++;
@@ -347,8 +350,15 @@ public sealed partial class EdbEdits
         }
         SetDouble(story.Field("Elevation")!, underElevation + height);
         BitConverter.GetBytes(underElevation + height).CopyTo(guide.Items![2].Bytes, GuideOrdinate);
+        NotProven($"story {name} added");
         Changed();
     }
+
+    /// <summary>The story number each tendon keeps, counted from the top as a joint's: it moves with a story added or deleted
+    /// above it (a tendon on Story1 read as on no story once a story was put on top, 2026-12-23).</summary>
+    IEnumerable<Value> TendonStories() => (Model.Section(ObjectsSection).Items is { Count: > EdbModel.TendonList } all ? all[EdbModel.TendonList].Items ?? [] : [])
+        .Select(t => t.Field("Story")).OfType<Value>();
+
     /// <summary>Deletes the top story once the objects on it are gone, as ETABS 23.2 saved S04 of Ahmed's run copy (Edit
     /// Stories > Delete Story > Delete Existing Structure at Story, ROOF-TOC): the story record and its level guide go, the
     /// tower's counts drop by one, every story number below goes one up, and what is on the new top story is on the top
@@ -470,6 +480,7 @@ public sealed partial class EdbEdits
         foreach (var j in joints) { if (j.Items![JStory].Number > number) j.Items[JStory].Number--; if (k == 0 && j.Items[JStory].Number == 1 && j.Items[20].Items is { Count: > 0 } flags) flags[0].Number = 1; }
         foreach (var f in frames) { if (f.Items![FStory].Number > number) f.Items[FStory].Number--; if (k == 0 && f.Items[FStory].Number == 1 && f.Items[8].Number != 3 && f.Items[127].Items is { Count: > 0 } flags) flags[0].Number = 1; }
         foreach (var sh in shells) { if (sh.Items![SStory].Number > number) sh.Items[SStory].Number--; if (k == 0 && sh.Items[SStory].Number == 1 && sh.Items[64].Items is { Count: > 0 } flags) flags[0].Number = 1; }
+        foreach (var n in TendonStories()) if (n.Number > number) n.Number--;
         foreach (var w in Model.Section(DesignSection).All("WallOverwrite")) if (w.Field("StoryNumber") is { Number: > 0 } n && n.Number > number) n.Number--;
         foreach (var a in Model.Section(LoadsSection).All("AutoSeismicLoad")) foreach (var i in new[] { 20, 22 }) if (a.Items![i].Number > number) a.Items[i].Number--;
         foreach (var a in Model.Section(LoadsSection).All("AutoWindLoad")) foreach (var i in new[] { 11, 13 }) if (a.Items![i].Number > number) a.Items[i].Number--;
