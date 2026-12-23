@@ -1275,7 +1275,14 @@ public static class S2kWriter
         var top = Math.Max(y, d - y);
         var z33 = b * tf * (d - tf / 2 - y) + bb * tfb * (y - tfb / 2) + tw * (Math.Pow(Math.Max(0, d - tf - y), 2) + Math.Pow(Math.Max(0, y - tfb), 2)) / 2;
         var z22 = (tf * b * b + tfb * bb * bb + hw * tw * tw) / 4;
-        return new Props(area, j, i33, i22, d * tw, (b * tf + bb * tfb) * 5 / 6, i33 / top, i22 / (Math.Max(b, bb) / 2), z33, z22);
+        var made = new Props(area, j, i33, i22, d * tw, (b * tf + bb * tfb) * 5 / 6, i33 / top, i22 / (Math.Max(b, bb) / 2), z33, z22);
+        if (b == bb && tf == tfb) return made;
+        // Flanges of two sizes: the plastic modulus is about the line that halves the area, not the centroid, and the two sides have
+        // moduli of their own: SAP2000 26.3's on DA-UI0 to DA-UI7 to 1e-15 (its save DA, 2026-12-23; about the centroid Z33 was up to 27% over).
+        double half = area / 2, web = half - bb * tfb;
+        var yp = web < 0 ? half / bb : web <= hw * tw ? tfb + web / tw : d - half / b;
+        double Side(double from, double to, double width) => width * (Math.Abs(to - yp) * (to - yp) - Math.Abs(from - yp) * (from - yp)) / 2;
+        return made with { Z33 = Side(0, tfb, bb) + Side(tfb, d - tf, tw) + Side(d - tf, d, b), S33Top = i33 / (d - y), S33Bot = i33 / y };
     }
 
     private static string? Get(List<List<string>> lines, string key)
