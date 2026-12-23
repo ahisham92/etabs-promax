@@ -10,7 +10,7 @@ public static partial class SdbSave
     static readonly HashSet<string> CaseSettingTables = SdbEdits.CaseFields.Select(f => f.Table).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
     static readonly HashSet<string> TimedLoadTables = new(StringComparer.OrdinalIgnoreCase)
-        { SdbEdits.ModalHistory + "2 - LOAD ASSIGNMENTS", SdbEdits.DirectHistory + "2 - LOAD ASSIGNMENTS", SdbEdits.Spectrum + "2 - LOAD ASSIGNMENTS" };
+        { SdbEdits.ModalHistory + "2 - LOAD ASSIGNMENTS", SdbEdits.DirectHistory + "2 - LOAD ASSIGNMENTS", SdbEdits.Spectrum + "2 - LOAD ASSIGNMENTS", SdbEdits.FrequencyHistory + "2 - LOAD ASSIGNMENTS" };
 
     /// <summary>The type number of a case the tables above belong to, 0 for any other.</summary>
     static int SettingsType(string word) => word.ToUpperInvariant() switch
@@ -58,8 +58,8 @@ public static partial class SdbSave
                 else if (S(c, "LoadType").StartsWith("Acc", StringComparison.OrdinalIgnoreCase))
                 {
                     c["LoadType"] = "Accel";
-                    if (S(c, "LoadName") is "U1" or "U2" or "U3") c["LoadName"] = "Accel " + S(c, "LoadName");
-                    if (S(c, "TransAccSF").Length == 0 && c.Remove("LoadSF", out var sf)) c["TransAccSF"] = sf;
+                    if (SdbEdits.AccelWays.Contains(S(c, "LoadName"))) c["LoadName"] = "Accel " + S(c, "LoadName");
+                    if (S(c, "TransAccSF").Length == 0 && S(c, "RotAccSF").Length == 0 && c.Remove("LoadSF", out var sf)) c[S(c, "LoadName").Contains('R') ? "RotAccSF" : "TransAccSF"] = sf;
                 }
                 return c;
             }).ToList();
@@ -79,6 +79,7 @@ public static partial class SdbSave
         {
             var type = SettingsType(S(r, "Type"));
             var old = wasCases.GetValueOrDefault(name);
+            if (S(r, "Type").ToUpperInvariant() is "LINFREQHIST") { FrequencyHistoryCase(name, r, old, was, now, handled, own, step, no); continue; }
             if (S(r, "Type").ToUpperInvariant() is "LINSTEADY" or "LINPOWER") { FrequencyCase(name, r, old, was, now, handled, own, step, no); continue; }
             if (S(r, "Type").ToUpperInvariant() is "LINMSSTAT" or "NONMSSTAT") { MultiStepCase(name, r, old, was, now, handled, own, step, no); continue; }
             if (type == 0) continue;
@@ -149,11 +150,9 @@ public static partial class SdbSave
             var loadRows = rows.Where(x => x.Table.Equals(loadTable, StringComparison.OrdinalIgnoreCase)).Select(x => x.Row).ToList();
             bool Accel(Dictionary<string, string> x) => type == 4 || S(x, "LoadType").StartsWith("Acc", StringComparison.OrdinalIgnoreCase);
             if (loadRows.Count == 0 && type != 16) { no($"{what} with no load"); continue; }
-            if (loadRows.Find(x => S(x, "CoordSys").ToUpperInvariant() is not ("" or "GLOBAL") || S(x, "RotAccSF").Length > 0
-                || (Accel(x) ? Way(S(x, "LoadName")) is not ("U1" or "U2" or "U3") || type is 2 or 10 : !S(x, "LoadType").Equals("Load pattern", StringComparison.OrdinalIgnoreCase))) is { } bad)
-            { no($"{what} with the load {Row(bad)} (load patterns and global U1, U2 and U3 accelerations are in SAP2000's saves)"); continue; }
-            var loads = loadRows.Select(x => new SdbEdits.TimedLoad(Accel(x), Accel(x) ? Way(S(x, "LoadName")) : S(x, "LoadName"), S(x, "Function"), Accel(x) ? Or(x, "TransAccSF", Or(x, "LoadSF", 1)) : Or(x, "LoadSF", 1),
-                Or(x, "TimeFactor", 1), Or(x, "ArrivalTime", 0), Or(x, "Angle", 0))).ToList();
+            if (loadRows.Find(x => (Accel(x) ? !SdbEdits.AccelWays.Contains(Way(S(x, "LoadName"))) || type is 2 or 10 : !S(x, "LoadType").Equals("Load pattern", StringComparison.OrdinalIgnoreCase))) is { } bad)
+            { no($"{what} with the load {Row(bad)} (load patterns and accelerations U1 to R3 are in SAP2000's saves)"); continue; }
+            var loads = loadRows.Select(x => LoadOf(x, Accel(x))).ToList();
             string Loads() => string.Join(", ", loads.Select(l => $"{N(l.Factor)} {l.Name}{(l.Function.Length > 0 ? " " + l.Function : "")}{(l.Angle != 0 ? $" at {N(l.Angle)}" : "")}{(l.TimeFactor != 1 ? $", time x {N(l.TimeFactor)}" : "")}{(l.Arrival != 0 ? $", from {N(l.Arrival)}" : "")}"));
             // A spectrum case's own diaphragm eccentricities (F7, 2026-12-22).
             static List<(string, double)> Overrides(IEnumerable<(string Table, Dictionary<string, string> Row)> x) => [.. x.Where(y => y.Table.Equals(SdbEdits.SpectrumOverrides, StringComparison.OrdinalIgnoreCase)).Select(y => (S(y.Row, "Diaphragm"), D(y.Row, "Eccen")))];
@@ -184,8 +183,12 @@ public static partial class SdbSave
             step($"add {what}{(type is 4 or 5 or 6 ? " on " + modal : "")}: {Loads()}; {Said(settings)}{(eccen.Count > 0 ? "; " + Eccentricities() : "")}", e =>
             {
                 if (type == 4)
+                {
                     e.AddResponseSpectrumCase(name, modal, general.GetValueOrDefault("DirCombo", "SRSS"), Or(general, "ABSSF", 0), Or(general, "ConstDamp", 0.05), Or(general, "EccenRatio", 0),
                         loads.Select(l => (l.Name, l.Function, l.Factor, l.Angle)).ToList(), general.GetValueOrDefault("ModalCombo", "CQC"));
+                    // Accelerations in another coordinate system (C1k, 2026-12-23).
+                    if (loads.Exists(l => !l.System.Equals("GLOBAL", StringComparison.OrdinalIgnoreCase))) e.SetTimedLoads(name, loads);
+                }
                 else if (type == 10) e.AddPatternCase(name, 10, null, 0, 0, loads.Select(l => (l.Name, (string?)null, l.Factor, 0.0)).ToList());
                 else e.AddHistoryCase(name, type, modal, (int)D(general, "OutSteps"), D(general, "StepSize"), loads);
                 if (damping.Interpolated.Count > 0 || damping.Proportional is not null || damping.Overrides.Count > 0) e.SetCaseDamping(name, damping);
@@ -281,6 +284,60 @@ public static partial class SdbSave
             [.. operations.Where(o => S(o, "Stage") == S(x, "Stage")).Select(o => new SdbEdits.StageOperation(S(o, "Operation"), S(o, "ObjType"), S(o, "ObjName"), S(o, "Age").Length > 0 ? D(o, "Age") : 0,
                 S(o, "LoadName"), S(o, "LoadSF").Length > 0 ? D(o, "LoadSF") : S(o, "LoadName").Length > 0 ? 1 : 0))],
             S(x, "Output").Equals("Yes", StringComparison.OrdinalIgnoreCase), S(x, "OutputName"), S(x, "Comment")))];
+    }
+
+    /// <summary>One load of a history or spectrum case from its row: a pattern's factor is LoadSF, an acceleration's TransAccSF, a rotation's RotAccSF (C1k).</summary>
+    static SdbEdits.TimedLoad LoadOf(Dictionary<string, string> x, bool accel)
+    {
+        double Or(string key, double none) => S(x, key).Length > 0 ? D(x, key) : none;
+        var way = S(x, "LoadName").ToUpperInvariant().Replace("ACCEL ", "");
+        return new(accel, accel ? way : S(x, "LoadName"), S(x, "Function"), accel ? Or(way.StartsWith('R') ? "RotAccSF" : "TransAccSF", Or("LoadSF", 1)) : Or("LoadSF", 1),
+            Or("TimeFactor", 1), Or("ArrivalTime", 0), Or("Angle", 0), S(x, "CoordSys") is { Length: > 0 } system ? system : "GLOBAL");
+    }
+
+    /// <summary>A linear history in the frequency domain that is new or not as the file has it (C1j, 2026-12-23).</summary>
+    static void FrequencyHistoryCase(string name, Dictionary<string, string> r, Dictionary<string, string>? old, Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> now,
+        Action<string, Dictionary<string, string>> handled, Action<string> own, Action<string, Action<SdbEdits>> step, Action<string> no)
+    {
+        const string definitions = "LOAD CASE DEFINITIONS";
+        if (old is not null && S(old, "Type") != S(r, "Type")) return;
+        List<(string Table, Dictionary<string, string> Row)> Of(Dictionary<string, List<Dictionary<string, string>>> t) => NonlinearRows(t, name).Where(x => !x.Table.Equals(definitions, StringComparison.OrdinalIgnoreCase)).ToList();
+        List<(string Table, Dictionary<string, string> Row)> rows = Of(now), rowsWas = Of(was);
+        static string All(IEnumerable<(string Table, Dictionary<string, string> Row)> x) => string.Join("\n", x.Select(y => y.Table.ToUpperInvariant() + Row(y.Row)));
+        if (old is not null && All(rows) == All(rowsWas)) return;
+        foreach (var (t, x) in rows.Concat(rowsWas)) handled(t, x);
+        var what = $"LinFreqHist load case {name}";
+        if (old is null) { handled(definitions, r); own(name); }
+        List<Dictionary<string, string>> Rows(string table) => rows.Where(x => x.Table.Equals(SdbEdits.FrequencyHistory + table, StringComparison.OrdinalIgnoreCase)).Select(x => x.Row).ToList();
+        List<Dictionary<string, string>> general = Rows("1 - GENERAL"), loads = Rows("2 - LOAD ASSIGNMENTS"), damping = Rows("3 - CONSTANT DAMPING"), integration = Rows("5 - INTEGRATION PARAMETERS");
+        if (rows.Count != general.Count + loads.Count + damping.Count + integration.Count || general.Count > 1 || damping.Count > 1 || integration.Count > 1)
+        { no($"{what}: {string.Join(", ", rows.Select(x => x.Table).Distinct())} (its general, load, constant damping and integration rows are in SAP2000's save)"); return; }
+        Dictionary<string, string> First(List<Dictionary<string, string>> x) => x.FirstOrDefault() ?? new(StringComparer.OrdinalIgnoreCase);
+        var (g, d, i) = (First(general), First(damping), First(integration));
+        string? odd = null;
+        void Only(Dictionary<string, string> x, params string[] known) { foreach (var kv in x) if (kv.Value.Length > 0 && kv.Key is not ("Case" or "GUID") && !known.Contains(kv.Key, StringComparer.OrdinalIgnoreCase)) odd ??= $"{kv.Key} {kv.Value}"; }
+        Only(g, "HistoryType", "OutSteps", "StepSize", "DampingType");
+        Only(d, "MassCoeff", "StiffCoeff");
+        Only(i, "SubSteps", "PadFact", "TimeStepAdj");
+        foreach (var l in loads) Only(l, "LoadType", "LoadName", "Function", "LoadSF", "TransAccSF", "RotAccSF", "TimeFactor", "ArrivalTime", "CoordSys", "Angle");
+        if (S(g, "HistoryType").ToUpperInvariant() is not ("" or "TRANSIENT" or "PERIODIC")) odd ??= $"HistoryType {S(g, "HistoryType")}";
+        if (S(g, "DampingType").ToUpperInvariant() is not ("" or "CONSTANT")) odd ??= $"DampingType {S(g, "DampingType")}";
+        if (S(i, "TimeStepAdj").ToUpperInvariant() is not ("" or "NONE")) odd ??= $"TimeStepAdj {S(i, "TimeStepAdj")}";
+        if (S(r, "IncludeSSI").Equals("Yes", StringComparison.OrdinalIgnoreCase)) odd ??= "soil-structure interaction";
+        bool Accel(Dictionary<string, string> l) => S(l, "LoadType").StartsWith("Acc", StringComparison.OrdinalIgnoreCase);
+        if (loads.Find(l => Accel(l) ? !SdbEdits.AccelWays.Contains(S(l, "LoadName").ToUpperInvariant().Replace("ACCEL ", "")) : !S(l, "LoadType").Equals("Load pattern", StringComparison.OrdinalIgnoreCase)) is { } strange) odd ??= $"the load {Row(strange)}";
+        if (loads.Count == 0) odd ??= "no load";
+        if (odd is not null) { no($"{what} with {odd} (no SAP2000 26.3 save has it)"); return; }
+        double Or(Dictionary<string, string> x, string key, double none) => S(x, key).Length > 0 ? D(x, key) : none;
+        // What a row leaves out is what SAP2000's records keep there with no such case: no mass part, 0.05, one sub-step, padding 2.
+        var settings = new SdbEdits.FrequencyHistorySettings(S(g, "HistoryType").Equals("Periodic", StringComparison.OrdinalIgnoreCase), (int)Or(g, "OutSteps", 100), Or(g, "StepSize", 0.1),
+            Or(d, "MassCoeff", 0), Or(d, "StiffCoeff", 0.05), (int)Or(i, "SubSteps", 1), Or(i, "PadFact", 2));
+        var list = loads.Select(l => LoadOf(l, Accel(l))).ToList();
+        step($"{(old is null ? "add " : "")}{what}: {settings.Steps} steps of {N(settings.StepSize)}, damping {N(settings.Mass)} and {N(settings.Stiffness)}, {settings.SubSteps} sub-steps, padding {N(settings.PadFactor)}, {string.Join(", ", list.Select(l => $"{N(l.Factor)} {l.Name} {l.Function}"))}", e =>
+        {
+            if (old is null) e.AddFrequencyHistory(name, settings, list); else e.SetFrequencyHistory(name, settings, list);
+            if (old is null && S(r, "RunCase").Equals("No", StringComparison.OrdinalIgnoreCase)) e.SetField(definitions, e.FindRow(definitions, "Case", name), "RunCase", "No");
+        });
     }
 
     /// <summary>A steady state or power spectral density case that is new or not as the file has it (S08, V5, W7).</summary>
