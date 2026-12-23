@@ -242,7 +242,7 @@ public static partial class EdbModel
             // (2026-12-14): E1 None, E2 User (USERUBC97), E3 Curves, E4 Stories, E5 Code (EdbEdits.Llrf).
             // 0 is a new model's code not set yet (00-base, 23.2): the program writes its default, ASCE7-10. 2 is ASCE7-05
             // (W07 of FINALSAVES2, ETABS Plus 23.2 2026-12-17: Tributary Area ASCE7-05 with All Forces/Components).
-            var code = I(llrf, 2) switch { 0 or 3 => "ASCE7-10", 2 => "ASCE7-05", 6 => "Eurocode 1991:2002", 12 => "UBC97", var m => "Method" + m };
+            var code = I(llrf, 2) switch { 0 or 3 => "ASCE7-10", 2 => "ASCE7-05", var m => EdbEdits.LlrfCodeNumbers.FirstOrDefault(c => c.Value == m).Key ?? "Method" + m };
             // Field 10 is Application to Columns, 1 All Forces/Components: COLUMNALLFORCES "YES" after the minimums (F1, 2026-12-14).
             string[] Mins() => [.. I(llrf, 11) == 1 ? ["USEDEFAULTMIN", Q("YES")] : new[] { "USEDEFAULTMIN", Q("NO"), "MINSINGLE", N(D(llrf, 5)), "MINMULTI", N(D(llrf, 6)) },
                 .. I(llrf, 10) == 1 ? new[] { "COLUMNALLFORCES", Q("YES") } : []];

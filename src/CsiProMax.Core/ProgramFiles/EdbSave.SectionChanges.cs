@@ -132,7 +132,7 @@ public static partial class EdbSave
         foreach (var (d, frame) in now.FrameSections.Select(f => ((Definition)f, true)).Concat(now.ShellSections.Select(s => ((Definition)s, false))))
         {
             var old = frame ? was.FrameSections.Find(w => w.Name == d.Name) : (Definition?)was.ShellSections.Find(w => w.Name == d.Name);
-            if (old is null || SameNumber(d.Number(NotionalWord), old.Number(NotionalWord)) && !(frame && madeAnew.Contains(d.Name))) continue;
+            if (old is null || SameNumber(d.Number(NotionalWord), old.Number(NotionalWord)) && !(frame && (madeAnew.Contains(d.Name) || d.Number(NotionalWord) is not null && d.Get("SHAPE") != old.Get("SHAPE")))) continue;
             var (name, value) = (d.Name, d.Number(NotionalWord));
             Do($"{(frame ? "frame section" : "shell property")} {name}: notional size {(value is { } v ? N(v) : "automatic")}{NotProvenMark}", e => e.SetNotionalSize(name, frame, value));
         }
