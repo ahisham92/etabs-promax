@@ -53,7 +53,7 @@ static class EdbSdShapesTests
     {
         yield return ("edb section designer: the values of a mixed section are ETABS's own (E9)", () =>
         {
-            var shapes = SdShapes.Read(Lines(E9).Skip(1).ToList(), 0.001, out var why) ?? throw new InvalidOperationException(why);
+            var shapes = SdShapes.Read(Lines(E9).Skip(1).ToList(), out var why) ?? throw new InvalidOperationException(why);
             double e = 199947.98 / 24855.578, g = e * 1.2 / 1.3;
             var v = SdShapes.Work(shapes, s => s.Material == "4000Psi" ? 1 : e, s => s.Material == "4000Psi" ? 1 : 344.7379 / 27.57903);
             // ETABS's own frame record of E9's FSec1. Its shear areas, by its own slices, are 0.5% and 3% from ours.
@@ -68,12 +68,12 @@ static class EdbSdShapesTests
         yield return ("edb section designer: torsion of touching rectangles and of a square as a polygon", () =>
         {
             string Square(string at, string x) => $"SHAPE {at} MATERIAL \"C\" SHAPETYPE \"CONCRETE RECTANGULAR\" D 300 B 300 XC {x} YC 0";
-            var two = SdShapes.Read(Lines(Square("1", "-150") + "\n" + Square("2", "150")), 0.001, out _)!;
+            var two = SdShapes.Read(Lines(Square("1", "-150") + "\n" + Square("2", "150")), out _)!;
             Check(Math.Abs(SdShapes.Torsion(two, _ => 1) / EdbEdits.RectangleTorsion(300, 600) - 1) < 0.005, "two squares side by side are not one 300 x 600");
-            var apart = SdShapes.Read(Lines(Square("1", "-200") + "\n" + Square("2", "200")), 0.001, out _)!;
+            var apart = SdShapes.Read(Lines(Square("1", "-200") + "\n" + Square("2", "200")), out _)!;
             Check(Math.Abs(SdShapes.Torsion(apart, _ => 1) / (2 * EdbEdits.RectangleTorsion(300, 300)) - 1) < 0.005, "two squares apart are not twice one");
             // Steel on concrete counts once, in place of the concrete.
-            var on = SdShapes.Read(Lines(Square("1", "0") + "\nSHAPE 2 MATERIAL \"S\" SHAPETYPE \"STEEL I/WIDE FLANGE\" D 200 B 100 TF 10 TW 10 XC 0 YC 0"), 0.001, out _)!;
+            var on = SdShapes.Read(Lines(Square("1", "0") + "\nSHAPE 2 MATERIAL \"S\" SHAPETYPE \"STEEL I/WIDE FLANGE\" D 200 B 100 TF 10 TW 10 XC 0 YC 0"), out _)!;
             Check(Math.Abs(SdShapes.Work(on, s => s.Material == "S" ? 8 : 1).Area - (90000 + 7 * 3800)) < 1e-3, "the steel's area");
         });
 
@@ -81,31 +81,97 @@ static class EdbSdShapesTests
         {
             foreach (var (line, says) in new[]
             {
-                ("SHAPE 1 MATERIAL \"C\" SHAPETYPE \"CONC TEE\" D 600 B 500 TF 150 TW 200 XC 0 YC 0", "CONC TEE"), ("SHAPE 1 MATERIAL \"C\" SHAPETYPE \"CONCRETE RECTANGULAR\" D 600 B 300 XC 0 YC 0 ROT 30", "ROT"),
+                ("SHAPE 1 MATERIAL \"C\" REBARMATERIAL \"R\" SHAPETYPE \"CONC TEE\" D 600 B 500 TF 150 TW 200 XC 0 YC 0", "bars of its own"), ("SHAPE 1 MATERIAL \"C\" SHAPETYPE \"CONC TEE\" D 100 B 500 TF 150 TW 200 XC 0 YC 0", "sizes"),
+                ("SHAPE 1 MATERIAL \"C\" SHAPETYPE \"CALTRANS\" D 600", "CALTRANS"), ("SHAPE 1 MATERIAL \"C\" SHAPETYPE \"CONCRETE CIRCLE\" D 600 XC 0 YC 0 SKEW 3", "SKEW"),
                 ("SHAPE 1 MATERIAL \"C\" SHAPETYPE \"CONCRETE RECTANGULAR\" D 0 B 300 XC 0 YC 0", "sizes"), ("SHAPE 1 SHAPETYPE \"REF POINT\" XC 0 YC 0", "area"),
             })
-                Check(SdShapes.Read(Lines(line), 0.001, out var why) is null && why.Contains(says), $"{line}: {why}");
+                Check(SdShapes.Read(Lines(line), out var why) is null && why.Contains(says), $"{line}: {why}");
+        });
+
+        yield return ("edb section designer: every shape's area, inertias, plastic moduli and torsion are ETABS's own (SDALL)", () =>
+        {
+            // ETABS 23.2's own section properties of SDALL's sections, 2026-12-23: area, I33, I22, Z33, Z22, J.
+            foreach (var (line, theirs) in new (string, double[])[]
+            {
+                ("\"CONCRETE RECTANGULAR\" D 600 B 300 XC 0 YC 0 ROT 30", [180000, 4.3875e+09, 2.3625e+09, 24032205, 16875000, 3.70869833e+09]),
+                ("\"CONCRETE CIRCLE\" D 500 XC 0 YC 0", [195090.322, 3.02876229e+09, 3.02876229e+09, 20633180, 20633180, 6.05710169e+09]),
+                ("\"CONC TEE\" D 600 B 500 TF 150 TW 200 XC 0 YC 0", [165000, 5.34119318e+09, 1.8625e+09, 25593750, 13875000, 1.76652927e+09]),
+                ("\"CONC BOX\" D 800 B 600 TF 150 TW 200 XC 0 YC 0", [380000, 2.35166667e+10, 1.40666667e+10, 83500000, 67000000, 2.89824167e+10]),
+                ("\"CONC PIPE\" D 600 T 150 XC 0 YC 0", [210697.048, 5.88791395e+09, 5.88785831e+09, 31197367.6, 31197194.1, 1.17736225e+10]),
+                ("\"CONC CROSS\" D 700 B 600 TW 200 TF 150 XC 0 YC 0", [200000, 5.82916667e+09, 3.06666667e+09, 26750000, 19000000, 2.42056681e+09]),
+                ("\"WALL STRAIGHT\" B 1500 T 200 XC 0 YC 0", [300000, 5.625e+10, 1e+09, 112500000, 15000000, 3.66874482e+09]),
+                ("\"SECTOR\" R 300 SA 120 ROTN 90 XC 0 YC 0", [93679.366, 414085748, 1.22880209e+09, 5171959.4, 8918862.83, 1.15432369e+09]),
+                ("\"STEEL I/WIDE FLANGE\" D 500 B 200 TF 16 TW 10 XC 0 YC 0", [11080, 460365493, 21372333.3, 2096360, 331700, 692307.723]),
+                ("\"STEEL CHANNEL\" D 300 B 100 TF 16 TW 10 XC 0 YC 0", [5880, 80633760, 5642469.39, 633960, 144588, 342485.629]),
+                ("\"STEEL TEE\" D 250 B 200 TF 16 TW 10 XC 0 YC 0", [5540, 31864820.2, 10686166.7, 298455.5, 165850, 344410.768]),
+                ("\"STEEL ANGLE\" D 150 B 100 TF 12 TW 12 XC 0 YC 0", [2856, 6556337.55, 2366937.55, 117132, 56341.44, 134663.16]),
+                ("\"STEEL TUBE\" D 300 B 200 TF 12 TW 10 XC 0 YC 0", [10320, 134631360, 65864000, 1072080, 764400, 137448652]),
+                ("\"STEEL PIPE\" D 300 T 10 XC 0 YC 0", [9110.6187, 95889261.8, 95889261.8, 833281.442, 833238.997, 189036736]),
+                ("\"PLATE\" B 300 T 20 XC 0 YC 0", [6000, 200000, 45000000, 30000, 450000, 767298.967]),
+                ("\"STEEL ROD\" D 50 XC 0 YC 0", [1963.49541, 306796.158, 306796.158, 20633.18, 20633.18, 605710.169]),
+            })
+            {
+                var shapes = SdShapes.Read(Lines("SHAPE 1 MATERIAL \"C\" SHAPETYPE " + line), out var why) ?? throw new InvalidOperationException(line + ": " + why);
+                var v = SdShapes.Work(shapes, _ => 1);
+                double[] ours = [v.Area, v.I33, v.I22, v.Z33, v.Z22, SdShapes.Torsion(shapes, _ => 1)];
+                for (var i = 0; i < 6; i++) Check(Math.Abs(ours[i] / theirs[i] - 1) < (i == 5 ? 5.1e-3 : 1e-4), $"{line}: value {i} is {ours[i]} for ETABS's {theirs[i]}");
+            }
+            // S24: an I in a rectangle, each counted by its E.
+            var mixed = SdShapes.Work(SdShapes.Read(Lines("SHAPE 1 MATERIAL \"C\" SHAPETYPE \"CONCRETE RECTANGULAR\" D 600 B 600 XC 0 YC 0\nSHAPE 2 MATERIAL \"S\" SHAPETYPE \"STEEL I/WIDE FLANGE\" D 300 B 200 TF 16 TW 10 XC 0 YC 0"), out _)!, s => s.Material == "S" ? 199947.98 / 24855.578 : 1);
+            Check(Math.Abs(mixed.I33 / 1.18230345e10 - 1) < 1e-6 && Math.Abs(mixed.I22 / 1.09504377e10 - 1) < 1e-6, $"S24: {mixed.I33}, {mixed.I22}");
         });
 
         const string small = "/tmp/models/etabs-small-00-base.EDB", e9 = "/mnt/project-files/pc-captures/tonight/results/E9/E9.EDB";
         if (File.Exists(e9))
             yield return ("edb section designer: E9's six shapes read as ETABS's own .e2k says them (needs the capture)", () => Same(EdbSave.Open(e9), "FSec1", E9));
 
+        const string all = "/mnt/project-files/pc-captures/tonight/results/SDALL/SDALL-1.EDB", allLines = "/mnt/project-files/pc-captures/tonight/notproven/SDALL.e2k";
+        if (File.Exists(all) && File.Exists(allLines))
+            yield return ("edb section designer: all 25 sections of SDALL read as their .e2k says them (needs the capture)", () =>
+            {
+                var m = EdbSave.Open(all);
+                foreach (var (name, text) in Sections(allLines)) Same(m, name, text);
+            });
+
+        if (File.Exists(small) && File.Exists(all) && File.Exists(allLines))
+            yield return ("edb section designer: all 25 sections of SDALL written with ETABS's own shape records (needs the captures)", () =>
+            {
+                var output = Path.Combine(Path.GetTempPath(), "cpm-sd-all.EDB");
+                var (model, source) = WithSteel(small, output);
+                var sections = Sections(allLines);
+                Check(sections.Count == 27, $"{sections.Count} sections");
+                sections.RemoveAll(s => s.Name.StartsWith("NP-"));
+                foreach (var (name, text) in sections)
+                {
+                    model.FrameSections.Add(new FrameSection { Name = name, Lines = [["MATERIAL", text.Contains("DESIGNTYPE \"STEEL\"") ? "\"A992Fy50\"" : "\"4000Psi\"", "SHAPE", "\"SD Section\""]] });
+                    SectionDesigner.Set(model, name, Lines(text));
+                }
+                var r = EdbSave.Save(source, model, output);
+                Check(r.Written && r.Refused.Count == 0, "not written: " + string.Join(" | ", r.Refused));
+                // The turned rectangle and the L are said as not proven, the others are ETABS's own.
+                Check(EdbSave.NotProven(r.Edits).Count == 2, string.Join("; ", EdbSave.NotProven(r.Edits)));
+                var back = EdbSave.Open(output);
+                foreach (var (name, text) in sections) Same(back, name, text);
+
+                Value Shapes(string file, string name) => ProgramModel.ReadOnly(ProgramFile.Read(file)).Section(2).All("S_SDSection").First(s => s.Field("Name")!.Text == name).Field("Shapes")!;
+                foreach (var (name, _) in sections)
+                    foreach (var (ours, theirs) in Shapes(output, name).Items!.Zip(Shapes(all, name).Items!))
+                    {
+                        var differ = new List<string>();
+                        foreach (var field in new[] { "ShapeType", "X", "Y", "ZOrder", "StructSteel", "RebarObject", "Solid", "PieArc", "Ref", "NumParts", "Parts" }) Differ(field, ours.Field(field)!, theirs.Field(field)!, differ);
+                        // An angle's and a pipe's sizes are as V03 and V03b hold them; the plain rectangle of the Other section has no bar lists there.
+                        differ.RemoveAll(d => name is "S19-ANG" or "S21-SP" && d.StartsWith("StructSteel") || name == "S25-BARS" && d.StartsWith("Solid") && d.EndsWith("4 for 0"));
+                        Check(differ.Count == 0, $"{name}: {string.Join(", ", differ)}");
+                    }
+                foreach (var f in new[] { output, output + ".like.EDB" }) File.Delete(f);
+            });
+
         if (File.Exists(small))
-            yield return ("edb section designer: sections of any shapes are written, said as not proven, and read back whole (needs the model)", () =>
+            yield return ("edb section designer: sections of any shapes are written and read back whole (needs the model)", () =>
             {
                 var output = Path.Combine(Path.GetTempPath(), "cpm-sd-shapes.EDB");
-                var model = EdbSave.Open(small);
+                var (model, source) = WithSteel(small, output);
                 (string Name, string Material, string Text)[] drawn = [("SD-E9", "4000Psi", E9), ("SD-MIX", "4000Psi", Bars(model, Mixed)), ("SD-STEEL", "A992Fy50", Steel)];
-                // A steel section to copy, where the file has none.
-                if (model.FrameSections.All(f => f.Shape != "Steel I/Wide Flange"))
-                {
-                    model.FrameSections.Add(new FrameSection { Name = "SD-LIKE", Lines = [["MATERIAL", "\"A992Fy50\"", "SHAPE", "\"Steel I/Wide Flange\"", "D", "400", "B", "200", "TF", "16", "TW", "10"]] });
-                    var with = output + ".like.EDB";
-                    Check(EdbSave.Save(small, model, with).Written, "the steel section");
-                    model = EdbSave.Open(with);
-                }
-                var source = File.Exists(output + ".like.EDB") ? output + ".like.EDB" : small;
                 foreach (var (name, material, text) in drawn)
                 {
                     model.FrameSections.Add(new FrameSection { Name = name, Lines = [["MATERIAL", $"\"{material}\"", "SHAPE", "\"SD Section\""]] });
@@ -113,7 +179,7 @@ static class EdbSdShapesTests
                 }
                 var r = EdbSave.Save(source, model, output);
                 Check(r.Written && r.Refused.Count == 0, "not written: " + string.Join(" | ", r.Refused));
-                Check(EdbSave.NotProven(r.Edits).Count == 3, string.Join("; ", r.Edits));
+                Check(EdbSave.NotProven(r.Edits).Count == 0, string.Join("; ", r.Edits));
                 var back = EdbSave.Open(output);
                 foreach (var (name, _, text) in drawn) Same(back, name, text);
 
@@ -128,6 +194,27 @@ static class EdbSdShapesTests
                 Check(EdbSave.Save(output, again, output + ".2.EDB").Edits.Count == 0, "written again with no change");
                 foreach (var f in new[] { output, output + ".2.EDB", output + ".like.EDB" }) File.Delete(f);
             });
+    }
+
+    // The model with a steel section to copy, and the file it is in, where the model has none.
+    static (StructuralModel Model, string File) WithSteel(string file, string output)
+    {
+        var model = EdbSave.Open(file);
+        if (model.FrameSections.Any(f => f.Shape == "Steel I/Wide Flange")) return (model, file);
+        model.FrameSections.Add(new FrameSection { Name = "SD-LIKE", Lines = [["MATERIAL", "\"A992Fy50\"", "SHAPE", "\"Steel I/Wide Flange\"", "D", "400", "B", "200", "TF", "16", "TW", "10"]] });
+        Check(EdbSave.Save(file, model, output + ".like.EDB").Written, "the steel section");
+        return (EdbSave.Open(output + ".like.EDB"), output + ".like.EDB");
+    }
+
+    // Each section of an .e2k, by its SDSECTION lines.
+    static List<(string Name, string Text)> Sections(string e2k) => [.. File.ReadAllLines(e2k).Select(l => l.Trim()).Where(l => l.StartsWith("SDSECTION")).Select(l => l["SDSECTION".Length..].Trim())
+        .Select(l => (Name: l[1..l.IndexOf('"', 1)], Text: l[(l.IndexOf('"', 1) + 1)..].Trim())).GroupBy(l => l.Name).Select(g => (g.Key, string.Join("\n", g.Select(l => l.Text))))];
+
+    static void Differ(string at, Value a, Value b, List<string> differ)
+    {
+        if (a.Items is { Count: > 0 } x && b.Items is { Count: > 0 } y && x.Count == y.Count) for (var i = 0; i < x.Count; i++) Differ($"{at}.{i}", x[i], y[i], differ);
+        else if ((a.Items?.Count ?? 0) != (b.Items?.Count ?? 0)) differ.Add($"{at}: {a.Items?.Count ?? 0} for {b.Items?.Count ?? 0}");
+        else if (a.Items is null && (a.Kind.ToString() == "Double" ? Math.Abs(a.Double - b.Double) > 1e-7 * Math.Max(1, Math.Abs(b.Double)) : a.Number != b.Number)) differ.Add($"{at}: {a.Number}, {a.Double} for {b.Number}, {b.Double}");
     }
 
     // The file's own bar names in place of the .e2k's.

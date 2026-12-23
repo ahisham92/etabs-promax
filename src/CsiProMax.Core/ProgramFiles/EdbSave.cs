@@ -1461,14 +1461,14 @@ public static partial class EdbSave
             var (fn, fm) = (f.Name, FrameModifiers(f.Lines));
             if (SdOneRectangle(now, f) is not { } r)
             {
-                // Any other shapes, by the records E9, V03, V03b, SD2 and a real model hold (Ahmed 2026-12-23).
+                // Any other shapes, by the records E9, V03, V03b, SD2, SDALL and a real model hold (Ahmed 2026-12-23).
                 if (SdDrawnShapes(now, f, out _) is not { } drawn) continue;
                 var from = drawn.Steel ? was.FrameSections.FirstOrDefault(x => x.Shape is "Steel I/Wide Flange" or "Steel Pipe" or "Steel Tube" or "Steel Angle")?.Name
                     : was.FrameSections.Where(Rectangle).OrderBy(c => outlined(c.Name) ? 0 : 1).FirstOrDefault()?.Name;
                 if (from is null) { No($"frame section {fn} (SD Section: the file has no {(drawn.Steel ? "steel section" : "concrete rectangle")} to copy)"); continue; }
-                Do($"draw section designer section {fn} of {drawn.Shapes.Count} shape{(drawn.Shapes.Count == 1 ? "" : "s")}{NotProvenMark}", e =>
+                Do($"draw section designer section {fn} of {drawn.Shapes.Count} shape{(drawn.Shapes.Count == 1 ? "" : "s")}{(SdShapes.Seen(drawn.Shapes) && (!drawn.Steel || drawn.Type == 1) ? "" : NotProvenMark)}", e =>
                 {
-                    e.AddSdShapes(fn, from, f.Material, drawn.Shapes, drawn.Steel, drawn.Design, lengthM);
+                    e.AddSdShapes(fn, from, f.Material, drawn.Shapes, drawn.Steel, drawn.Design, lengthM, drawn.Type);
                     e.SetFrameSectionModifiers(fn, fm);
                 });
                 sdWritten.Add(E2kText.Quote(fn));
@@ -1476,7 +1476,7 @@ public static partial class EdbSave
             }
             var like = was.FrameSections.Where(Rectangle).OrderBy(c => outlined(c.Name) ? 0 : 1).FirstOrDefault()?.Name;
             if (like is null) { No($"frame section {fn} (SD Section: the file has no concrete rectangle to copy)"); continue; }
-            Do($"draw section designer section {fn} {N(r.D)} x {N(r.B)}{(r.Design || r.B > r.D ? NotProvenMark : "")}", e =>
+            Do($"draw section designer section {fn} {N(r.D)} x {N(r.B)}", e =>
             {
                 e.AddSdConcreteRectangle(fn, like, r.Material, r.D, r.B, r.Design, lengthM);
                 e.SetFrameSectionModifiers(fn, fm);
