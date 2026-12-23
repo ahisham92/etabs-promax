@@ -2,19 +2,17 @@ namespace CsiProMax.ProgramFiles;
 
 public sealed partial class SdbEdits
 {
-    /// <summary>A column's bars in a circle or along its sides, and its spiral or ties. SAP2000 offers a rectangular column both
-    /// arrangements and a round one the circle; a spiral goes with the circle only (its PropFrame.SetRebarColumn: Pattern 1
-    /// rectangular, 2 circular; ConfineType 1 ties, 2 spiral, for Pattern 2). The record's ReinfConfig keeps 1 and 2 as that Pattern
-    /// (P21, x018), so LateralReinf 2 is taken as the spiral: no save shows one, nor a rectangle with a circle of bars.</summary>
+    /// <summary>A column's bars in a circle or along its sides, and its spiral or ties, as PropFrame.SetRebarColumn saved them in
+    /// SAP2000 26.3 (DC and DC2, 2026-12-23): ReinfConfig 1 along the sides, 2 in a circle; LateralReinf 1 ties, 2 a spiral, which
+    /// goes with a circle only (DC-R4 asked for one along the sides and got ties). A rectangle and a trapezoid take both
+    /// arrangements, a round column the circle alone (DC-C2 along the sides was refused), and what the other arrangement had stays
+    /// in the record. A tee is a beam: SAP2000 refused a column's rebar on DC-T1.</summary>
     void RebarArrangement(string section, Value concrete, bool circular, bool spiral)
     {
-        var round = List("FrameSections").First(s => s.Field("Name")?.Text == section).Field("Shape")!.Number == 9;
-        if (round && !circular) throw Refused($"column rebar of {section}: SAP2000 gives a round column a circle of bars, not bars along its sides");
-        Value pattern = concrete.Field("ReinfConfig")!, lateral = concrete.Field("LateralReinf")!;
-        long to = circular ? 2 : 1, ties = spiral ? 2 : 1;
-        if (pattern.Number == to && lateral.Number == ties) return;
-        if (circular && !round) NotProven($"column rebar of {section}: a circle of bars in a rectangular column");
-        if (spiral) NotProven($"column rebar of {section}: a spiral");
-        pattern.Number = to; lateral.Number = ties;
+        var shape = List("FrameSections").First(s => s.Field("Name")?.Text == section).Field("Shape")!.Number;
+        if (shape == 9 && !circular) throw Refused($"column rebar of {section}: SAP2000 itself gives a round column a circle of bars only, not bars along its sides (R-n3-n2); give C-n");
+        if (shape is not (8 or 9 or 28)) throw Refused($"column rebar of {section}: SAP2000 itself gives it to a rectangle, a circle and a trapezoid only; give this section a beam's rebar");
+        concrete.Field("ReinfConfig")!.Number = circular ? 2 : 1;
+        concrete.Field("LateralReinf")!.Number = spiral ? 2 : 1;
     }
 }
