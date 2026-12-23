@@ -80,6 +80,28 @@ static class EdbDisplayUnitsSaveTests
             }
             finally { File.Delete(work); Directory.Delete(folder, true); }
         });
+        // A code load up to a story drawn in the same save (every command of the run copy in one save, 2026-12-23: "The model
+        // has no story CPM-Roof"): written once the story is there.
+        yield return ("edb save: a new story and a seismic load up to it go into one save", () =>
+        {
+            var work = Path.Combine(Path.GetTempPath(), "cpm-eqstory-" + Guid.NewGuid().ToString("N") + ".EDB");
+            var folder = Path.Combine(Path.GetTempPath(), "cpm-eqstory-" + Guid.NewGuid().ToString("N"));
+            File.Copy(small, work); Directory.CreateDirectory(folder);
+            try
+            {
+                var engine = new CsiProMax.Assistant.Etabs.OfflineEtabs();
+                engine.Replace(CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(work)!.Model, "");
+                var ctx = new CsiProMax.Assistant.FieldContext(CsiProMax.Assistant.Etabs.CsiProgram.Etabs, folder, engine);
+                foreach (var tools in new[] { EtabsTools.All, ModelerTools.All, ProgramTools.Modeler, HandTools.All, LateralTools.All }) ctx.Offer(tools);
+                ctx.Call("add_stories", """{"stories":[{"name":"CPM-Top","height":3500}]}""");
+                ctx.Call("set_lateral_load", """{"name":"CPM-EQT","code":"ASCE 7-16"}""");
+                var said = engine.SaveIntoOpenedFile() ?? "";
+                if (!said.StartsWith("Saved", StringComparison.Ordinal)) throw new Exception(said);
+                var back = CsiProMax.E2k.E2kWriter.Write(CsiProMax.ProgramFiles.EdbSave.Open(work)).Split('\n');
+                if (!back.Any(l => l.Contains("SEISMIC", StringComparison.Ordinal) && l.Contains("CPM-EQT", StringComparison.Ordinal) && l.Contains("CPM-Top", StringComparison.Ordinal))) throw new Exception("the seismic load up to CPM-Top is not in the file");
+            }
+            finally { File.Delete(work); Directory.Delete(folder, true); }
+        });
         // The mass source by a new name is written in its record's Name (0.4.113 bug 9); moving its mass is said by name.
         yield return ("edb save: the mass source renamed is written; moving its mass centroid is said", () =>
         {
