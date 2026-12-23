@@ -181,7 +181,7 @@ public sealed partial class SdbEdits
             write();
             if (Gives(before.Text, source.Table, row, field, text))
             {
-                if (source.Table.Equals("MATERIAL PROPERTIES 02 - BASIC MECHANICAL PROPERTIES", StringComparison.OrdinalIgnoreCase)) UniaxialAsTableImport();
+                if (source.Table.Equals("MATERIAL PROPERTIES 02 - BASIC MECHANICAL PROPERTIES", StringComparison.OrdinalIgnoreCase) && !FillingNew) UniaxialAsTableImport();
                 return source.From;
             }
             leaf.Bytes = kept;
@@ -189,6 +189,10 @@ public sealed partial class SdbEdits
         }
         throw Refused($"{source.Table} {field} = {text}: the value is not one the file's {source.From} is known to hold");
     }
+
+    /// <summary>True while a definition just added gets the rest of its values: SAP2000 adds a material without touching the others, as no
+    /// table is imported (C2g keeps A615Gr60's and A416Gr270's second and third directions beside its new steel, 2026-12-23).</summary>
+    internal bool FillingNew { get; set; }
 
     /// <summary>SAP2000 26.3 writes back every row of Material Properties 02 when one is edited (sap-writer x014: "4 of 4
     /// records successfully read"). A rebar or tendon row has only E1 and A1, so their second and third E and A, and their
