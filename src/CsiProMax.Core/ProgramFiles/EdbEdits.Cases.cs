@@ -159,10 +159,11 @@ public sealed partial class EdbEdits
     /// <summary>The combination types as the file keeps them (Combo field 4): SAFE 20.1's own saves of one combination of
     /// each type through its API (RespCombo.Add 0 to 3, Ehab's PC, 2026-12-14) read 0 Linear Add, 1 Envelope, 2 Absolute
     /// Add, 3 SRSS, and differ from the linear add in that field only.</summary>
-    public const int LinearAddCombo = 0, EnvelopeCombo = 1, AbsoluteAddCombo = 2, SrssCombo = 3;
+    public const int LinearAddCombo = 0, EnvelopeCombo = 1, AbsoluteAddCombo = 2, SrssCombo = 3, RangeAddCombo = 4;
 
     /// <summary>A combination of the given type (<see cref="LinearAddCombo"/> to <see cref="SrssCombo"/>). Absolute add and
-    /// SRSS are written into SAFE 20.1's own file only, the type as SAFE 20.1 saved it; ETABS's are not learnt yet.</summary>
+    /// SRSS keep the type as SAFE 20.1 saved it, range add the next one (RespCombo.Add 0 to 4), as ETABS 23.2 saved
+    /// one of each (GP1, 2026-12-23).</summary>
     public void AddCombination(string name, IReadOnlyList<(string Name, bool Combo, double Scale)> loads, int type)
     {
         var envelope = type == EnvelopeCombo;
@@ -200,16 +201,47 @@ public sealed partial class EdbEdits
             Changed();
             return;
         }
-        if (type is AbsoluteAddCombo or SrssCombo && IsSafe227)
-        {
-            // The type is the number SAFE 20.1 and SAFE 22.7 both keep; the flags after it stay as a linear add's.
-            f[4].Number = type;
-            NotProven($"{(type == SrssCombo ? "SRSS" : "absolute add")} combination {name}");
-        }
-        else if (type is AbsoluteAddCombo or SrssCombo) throw Refused($"an {(type == SrssCombo ? "SRSS" : "absolute add")} combination in {Model.File.Program.Trim()}'s own file (learnt for SAFE 20.1 only)");
+        if (type is < LinearAddCombo or > RangeAddCombo) throw Refused($"a combination of type {type}");
+        // ETABS 23.2's own absolute add, SRSS and range add (GP ABS, GP SRSS, GP RANGE; tonight/results/GAPS/GP1, 2026-12-23):
+        // types 2, 3 and 4, with 40 and 42 as an envelope has them and 36 as a linear add.
+        f[4].Number = type;
         f[36].Number = envelope ? 0 : 1;
-        f[40].Number = envelope ? 1 : 0;
-        f[42].Number = loads.Any(l => l.Combo) || envelope ? 0 : 1;
+        f[40].Number = type != LinearAddCombo ? 1 : 0;
+        f[42].Number = loads.Any(l => l.Combo) || type != LinearAddCombo ? 0 : 1;
+        Changed();
+    }
+
+    /// <summary>A combination the file has given another type or other loads (Modify/Show Combo): one made anew, of which only the
+    /// type, the loads and the flags that follow them go into the old record, so its place, GUID, notes and design choices stay
+    /// (2026-12-23: every such change was refused).</summary>
+    public void ChangeCombination(string name, IReadOnlyList<(string Name, bool Combo, double Scale)> loads, int type)
+    {
+        var combos = Model.Section(LoadsSection).Items![ComboList].Items ?? throw NoTemplate("the combination list");
+        var old = combos.Find(c => c.Items![0].Text == name) ?? throw new InvalidDataException($"The model has no combination {name}.");
+        // One that takes this one in, itself or through others, cannot be taken in by it.
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var look = new Queue<string>(loads.Where(l => l.Combo).Select(l => l.Name));
+        while (look.TryDequeue(out var inner))
+        {
+            if (inner == name) throw Refused($"combination {name}, which would take itself in");
+            if (seen.Add(inner) && combos.Find(c => c.Items![0].Text == inner)?.Items![6].Items is { } its)
+                foreach (var l in its.Where(l => l.Items![0].Number == 1 && l.Items[1].Number > 0 && l.Items[1].Number <= combos.Count)) look.Enqueue(combos[(int)l.Items![1].Number - 1].Items![0].Text);
+        }
+        AddCombination(Passing(name), loads, type);
+        var made = combos[^1];
+        combos.RemoveAt(combos.Count - 1);
+        foreach (var k in old.Format == 8 ? new[] { 4, 5, 6 } : [4, 5, 6, 36, 40, 42]) old.Items![k] = made.Items![k];
+        Changed();
+    }
+
+    /// <summary>Before the deletes of the same save: takes the load cases and combinations that go out of a combination that stays and is changed after.</summary>
+    public void FreeCombination(string name, IReadOnlyCollection<(string Name, bool Combo)> gone)
+    {
+        var items = Model.Section(LoadsSection).Items!;
+        var (combos, cases) = (items[ComboList].Items!, List(LoadsSection, LoadCaseList, "load cases"));
+        var record = combos.Find(c => c.Items![0].Text == name) ?? throw new InvalidDataException($"The model has no combination {name}.");
+        record.Items![6].Items!.RemoveAll(l => (l.Items![0].Number == 1 ? combos : cases) is var of && l.Items[1].Number is > 0 and var at && at <= of.Count && gone.Contains((of[(int)at - 1].Items![0].Text, l.Items[0].Number == 1)));
+        record.Items[5].Number = record.Items[6].Items!.Count;
         Changed();
     }
 
