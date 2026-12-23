@@ -163,8 +163,19 @@ public sealed partial class EdbEdits
             for (var k = 0; k < 8; k++) record.Items[at + k].Number = 0;
             SetDouble(record.Field("OffsetJ")!, 0);
         }
+        CompositeUnbraced(record, 1);
         NotProven($"end offsets of frame {frame} back to automatic");
         Changed();
+    }
+
+    /// <summary>The unbraced length ratios of a frame's composite beam design record (fields 47 to 49, kept inside its auto mesh record): the
+    /// clear part of its length, as ETABS wrote them with the end offsets (AS1a's B29: 0.8925 of 4 m with 0.21 and 0.22; 1 when automatic).
+    /// Nothing for a frame with no such record.</summary>
+    static void CompositeUnbraced(Value frame, double clear)
+    {
+        static Value? Inside(Value v) => v.Class == "c7ca06fe-8519-42d1-b95f-15cf00ffcf38" ? v : v.Items?.Select(Inside).FirstOrDefault(x => x is not null);
+        if (frame.Field("AutoMesh") is { } mesh && Inside(mesh) is { Items: { Count: > 49 } f } && f.GetRange(47, 3).All(v => v.Kind == Kind.Double))
+            foreach (var v in f.GetRange(47, 3)) SetDouble(v, clear);
     }
 
     /// <summary>An area's insertion point: -1 bottom, 0 middle, 1 top, and the stiffness transformed for it or not.</summary>

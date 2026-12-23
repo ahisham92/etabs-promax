@@ -457,8 +457,13 @@ ShellEdgeRelease@1: b Z(N(b) L(d):Springs) Y(b)
 ShellTemperatureLoad@2: b i:Shell i:LoadPattern i i i i d:T d d s:Guid
 ShellNonUniformLoad@2: b i:Shell i:LoadPattern i i d:A d:B d:C d:D i:Dir i:Restriction s:Guid
 Shell@30: s:Guid s:Name i:AreaBay i:Story i i:NumPoints L(i) L(o) b b b i:Kind i:BayList i d d b i:Opening d:Angle i M(d) L(d) d*5 i:Section i i d i i i:Diaphragm i i:Pier i i i i i b*4 d i i i:WallMesh i i b*6 L(i) b*4 L(i) L(b) L(b) i i i o:Modifiers o:Mass o:RebarRatio o:CrackedSection o:Hinge b o:WallHinge b:LoadSet b b b L(o) b L(o) L(o) b*13 i i:NumMeshPoints L(o) i:NumMeshElements L(o) o:WallReinforcement o:Legs o:LegMaterials V2001(i) L(d):LegMaterialValues i:InsertionTop i L(o) b L(o) d*6 b b b L(o):SlabDesignData b*57 g:SlabDesign
-G_62d90d52_de5c_423a_a7b1_ed30a2599826@1: i i i s:Guid W2200(s:Guid i i i s:Guid s:Guid) V2200(g)   # a frame's auto mesh record: two items of three numbers and two GUIDs (one per frame in L04-A05 CHP-0014 and Boutique WSP-0003) (Laheq models saved by ETABS 21.2, format 21.20, Ehab 2026-12-14); a steel frame of ETABS 23.2 keeps its design values in the record after it (AS1a, 2026-12-23)
-G_c7ca06fe_8519_42d1_b95f_15cf00ffcf38@3: i i s:Guid s:Guid x1024 g   # the design values of a steel frame, not split (68 frames of AS1a to AS1c, all of this length)
+# A frame's composite beam design record, kept where its auto mesh ends: a wrapper round the record of the values. ETABS makes it at
+# the first save after the beam was drawn (GP10b, ETABS 23.2, 2026-12-23: 120, 120, 360, 240 and 240, the deflection limits); without it the
+# file did not open. In models saved by ETABS 21.2 it ends after its two GUIDs (L04-A05 CHP-0014 and Boutique WSP-0003, Ehab 2026-12-14).
+G_62d90d52_de5c_423a_a7b1_ed30a2599826@1: i i i s:Guid g
+G_c7ca06fe_8519_42d1_b95f_15cf00ffcf38@3: i i s:Guid s:Guid d*7 i*4 d*3 i d*2 i*8 d*10 i d*4 i d*17 i d*3 i d*8 i*4 d*6 i*3 d*4 i d*13 i*3 d i d i*2 d*17 i d*4 i d*3 i d*4 i d i d i*2 g
+G_c7ca06fe_8519_42d1_b95f_15cf00ffcf38@2: i i s:Guid s:Guid
+G_c7ca06fe_8519_42d1_b95f_15cf00ffcf38@1: i i s:Guid s:Guid
 G_45fd7830_79d6_4613_8ba5_bbc84ba41b9b@1: i s:Guid b g
 G_19f8b16d_8238_4c68_9c16_2ab5e4ecb4e3@1: i s:Guid i i i d d d d i i b
 Shell@29: s:Guid s:Name i:AreaBay i:Story i i:NumPoints L(i) L(o) b b b i:Kind i:BayList i d d b i:Opening d:Angle i M(d) L(d) d*5 i:Section i i d i i i:Diaphragm i i:Pier i i i i i b*4 d i i i:WallMesh i i b*6 L(i) b*4 L(i) L(b) L(b) i i i o:Modifiers o:Mass o:RebarRatio o:CrackedSection o:Hinge o:WallHinge b:LoadSet b b b L(o) b L(o) L(o) b*13 i i:NumMeshPoints L(o) i:NumMeshElements L(o) o:WallReinforcement o:Legs o:LegMaterials V2001(i) L(d):LegMaterialValues i:InsertionTop i L(o) b L(o) d*6 b b b L(o):SlabDesignData b*57
