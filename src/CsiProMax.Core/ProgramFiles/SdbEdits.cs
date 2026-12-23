@@ -149,7 +149,9 @@ public sealed partial class SdbEdits
     /// field changed alone (Ahmed 2026-12-23: try what has no save): those are named as not proven. The rest of
     /// <see cref="SetField"/>'s rules stand, so a value with no single place, or one that changes anything else, is refused.</summary>
     /// <param name="was">The row as it is.</param>
-    public void ChangeRow(string table, IReadOnlyDictionary<string, string> was, IReadOnlyDictionary<string, string> to)
+    /// <param name="ownOnly">The row is of a definition just added: the file's other materials are left as they are, not written again
+    /// as SAP2000's import of the whole table does (C2i: a steel added in SAP2000 leaves Y1p's rebar and tendon alone, 2026-12-23).</param>
+    public void ChangeRow(string table, IReadOnlyDictionary<string, string> was, IReadOnlyDictionary<string, string> to, bool ownOnly = false)
     {
         Unlocked();
         var rows = CsiTables.CsiTableText.Parse(Tables().Text).GetValueOrDefault(table.ToUpperInvariant()) ?? throw Refused($"the table {table}: it is not read from the file yet");
@@ -160,12 +162,12 @@ public sealed partial class SdbEdits
         if (row < 0) throw new InvalidDataException($"{table} has no row of {name} as it was.");
         foreach (var (field, text) in to)
         {
-            PutField(table, row, field, text);
+            PutField(table, row, field, text, ownOnly);
             if (!Proven(table, field)) NotProven($"{table[..1]}{table[1..].ToLowerInvariant()}, {name}: {field} {text}");
         }
     }
 
-    string PutField(string table, int row, string field, string text)
+    string PutField(string table, int row, string field, string text, bool ownOnly = false)
     {
         var before = Tables();
         var source = before.Sources.FirstOrDefault(s => s.Table.Equals(table, StringComparison.OrdinalIgnoreCase) && s.Row == row
@@ -181,7 +183,7 @@ public sealed partial class SdbEdits
             write();
             if (Gives(before.Text, source.Table, row, field, text))
             {
-                if (source.Table.Equals("MATERIAL PROPERTIES 02 - BASIC MECHANICAL PROPERTIES", StringComparison.OrdinalIgnoreCase) && !FillingNew) UniaxialAsTableImport();
+                if (!ownOnly && source.Table.Equals("MATERIAL PROPERTIES 02 - BASIC MECHANICAL PROPERTIES", StringComparison.OrdinalIgnoreCase)) UniaxialAsTableImport();
                 return source.From;
             }
             leaf.Bytes = kept;
@@ -189,10 +191,6 @@ public sealed partial class SdbEdits
         }
         throw Refused($"{source.Table} {field} = {text}: the value is not one the file's {source.From} is known to hold");
     }
-
-    /// <summary>True while a definition just added gets the rest of its values: SAP2000 adds a material without touching the others, as no
-    /// table is imported (C2g keeps A615Gr60's and A416Gr270's second and third directions beside its new steel, 2026-12-23).</summary>
-    internal bool FillingNew { get; set; }
 
     /// <summary>SAP2000 26.3 writes back every row of Material Properties 02 when one is edited (sap-writer x014: "4 of 4
     /// records successfully read"). A rebar or tendon row has only E1 and A1, so their second and third E and A, and their
@@ -3941,11 +3939,14 @@ public sealed partial class SdbEdits
             }
         double[] d1 = [q[2][0] - q[0][0], q[2][1] - q[0][1], q[2][2] - q[0][2]], d2 = [q[3 % n][0] - q[1][0], q[3 % n][1] - q[1][1], q[3 % n][2] - q[1][2]];
         double[] nv = [d1[1] * d2[2] - d1[2] * d2[1], d1[2] * d2[0] - d1[0] * d2[2], d1[0] * d2[1] - d1[1] * d2[0]];
-        for (var it = 0; it < 6; it++)
+        // Six turns are enough for a nearly flat area; a corner far off its plane (LM2's area 1086, 2026-12-23) needs more.
+        for (var it = 0; it < 500; it++)
         {
+            var before = nv;
             double[] x = [adj[0, 0] * nv[0] + adj[0, 1] * nv[1] + adj[0, 2] * nv[2], adj[1, 0] * nv[0] + adj[1, 1] * nv[1] + adj[1, 2] * nv[2], adj[2, 0] * nv[0] + adj[2, 1] * nv[1] + adj[2, 2] * nv[2]];
             var xl = Math.Sqrt(x[0] * x[0] + x[1] * x[1] + x[2] * x[2]);
             nv = [x[0] / xl, x[1] / xl, x[2] / xl];
+            if (it >= 5 && Math.Abs(Math.Abs(nv[0] * before[0] + nv[1] * before[1] + nv[2] * before[2]) - 1) < 1e-16 && Enumerable.Range(0, 3).All(i => Math.Abs(Math.Abs(nv[i]) - Math.Abs(before[i])) < 1e-16)) break;
         }
         var len = Math.Sqrt(nv[0] * nv[0] + nv[1] * nv[1] + nv[2] * nv[2]);
         nv = [nv[0] / len, nv[1] / len, nv[2] / len];
