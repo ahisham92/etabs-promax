@@ -58,6 +58,19 @@ static partial class SdbSaves26Tests
                     if (code == 2) edit.SetShearCentreOffset(r["SectionName"], r["IncludeSCAn"] == "Yes");
                     Compare(r["SectionName"] + " (no steel to copy)", Section(seeded, r["SectionName"]), Section(sap, r["SectionName"]), "", wrong);
                 }
+                // DA's tubes from that I record too, and the pile's own STEEL PIPE made again beside it (a file with no tube or pipe, D19011).
+                foreach (var r in CsiProMax.CsiTables.CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(Path.Combine(folder, "DA.sdb"))).Text)[table].Where(r => r["SectionName"].StartsWith("DA-BX", StringComparison.Ordinal)))
+                {
+                    edit.AddShapedSection(r["SectionName"], null, 6, SdbSave.ShapedFields(6, r)!, Section(sap, r["SectionName"]).Field("Color")!.Number, r["Material"]);
+                    Compare(r["SectionName"] + " (no steel to copy)", Section(seeded, r["SectionName"]), Section(sap, r["SectionName"]), "", wrong);
+                }
+                foreach (var r in now[table].Where(r => r["Shape"] == "Pipe" && r["SectionName"].StartsWith("STEEL PIPE", StringComparison.Ordinal)).ToList())
+                {
+                    var own = Section(seeded, r["SectionName"]);
+                    edit.AddShapedSection("CPM " + r["SectionName"], null, 7, SdbSave.ShapedFields(7, r)!, own.Field("Color")!.Number, r["Material"]);
+                    foreach (var k in new[] { "Shape", "Material", "T3", "Tw", "T2", "Area", "J", "I33", "I22", "As2", "As3", "S33Top", "S22Left", "Z33", "Z22", "R33", "R22", "TimeDependent" })
+                        Compare(r["SectionName"] + " (no pipe to copy) ", Section(seeded, "CPM " + r["SectionName"]).Field(k)!, own.Field(k)!, k, wrong);
+                }
                 if (wrong.Count > 0) throw new Exception(string.Join("; ", wrong));
             });
         // Q2 (2026-12-23): 278 functions of 63 of SAP2000's function tables, each with values and list choices of its own.
@@ -131,6 +144,49 @@ static partial class SdbSaves26Tests
         yield return ("sdb saves26: a Moment M3 hinge's values changed is S14b byte for byte (CPM_SAP_SAVES26)", () =>
             Same(folder, "S14a", "S14b", e => e.SetHingeM3("H1", SdbSave.DefaultHingeM3 with { Symmetric = false, Length = 0.1,
                 Force = [-0.2, -0.2, -1.25, -1, 0, 1.1, 1.25, 0.2, 0.2], Positive = [0.01, 0.02, 0.03], Negative = [-0.01, -0.02, -0.03] }), null));
+        if (File.Exists(Path.Combine(folder, "C1b.sdb")) && File.Exists(Path.Combine(folder, "C1b.$2k")))
+        {
+            static string Rows(Dictionary<string, List<Dictionary<string, string>>> t, string table) => string.Join("\n", (t.GetValueOrDefault(table) ?? []).Select(r => string.Join(";", r.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => kv.Key + "=" + kv.Value))).Order(StringComparer.Ordinal));
+            static Dictionary<string, List<Dictionary<string, string>>> Read(byte[] sdb) => CsiProMax.CsiTables.CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(sdb)).Text);
+            const string joist = "FRAME SECTION PROPERTIES 10 - STEEL JOIST GENERAL", beam = "FRAME SECTION PROPERTIES 03 - CONCRETE BEAM", column = "FRAME SECTION PROPERTIES 02 - CONCRETE COLUMN";
+            yield return ("sdb saves26: a steel joist's material reads as C1b's .$2k has it, and a new joist keeps the material it is given (CPM_SAP_SAVES26)", () =>
+            {
+                var model = ProgramModel.Open(Path.Combine(folder, "C1b.sdb"));
+                Equal("read", Rows(CsiProMax.CsiTables.CsiTableText.Parse(File.ReadAllText(Path.Combine(folder, "C1b.$2k"))), joist), Rows(Read(File.ReadAllBytes(Path.Combine(folder, "C1b.sdb"))), joist));
+                // Any joist like JST1 is of the first steel I's material before this, whatever it was given.
+                var e = new SdbEdits(model);
+                foreach (var material in new[] { "A992Fy50", "A53GrB" }) e.AddJoistSection("J-" + material, material, 0.3, 0.01, 2e-5, [new(3, 1, 1, 1e-5)]);
+                var made = Read(model.Write())[joist];
+                foreach (var material in new[] { "A992Fy50", "A53GrB" }) Equal(material, material, made.Single(r => r["SectionName"] == "J-" + material)["Material"]);
+            });
+            yield return ("sdb saves26: a concrete beam's covers and areas read as C1b's .$2k has them, not as a column (CPM_SAP_SAVES26)", () =>
+            {
+                var (sap, mine) = (CsiProMax.CsiTables.CsiTableText.Parse(File.ReadAllText(Path.Combine(folder, "C1b.$2k"))), Read(File.ReadAllBytes(Path.Combine(folder, "C1b.sdb"))));
+                foreach (var table in new[] { beam, column }) Equal(table, Rows(sap, table), Rows(mine, table));
+            });
+            yield return ("sdb saves26: a file with a concrete beam is saved, and Hide All Grid Lines is written, not passed over (CPM_SAP_SAVES26)", () =>
+            {
+                var from = Path.Combine(folder, "C1b.sdb");
+                var now = Read(File.ReadAllBytes(from));
+                foreach (var (table, field, value) in new[] { (beam, "TopCover", "0.09"), ("GRID LINES", "AllVisible", "No") }) now[table].Find(r => r.ContainsKey(field))![field] = value;
+                var output = Path.Combine(Path.GetTempPath(), "cpm-beam-" + Guid.NewGuid().ToString("N")[..8] + ".sdb");
+                try
+                {
+                    var said = SdbSave.Save(from, now, output);
+                    if (!said.Written) throw new Exception(string.Join("; ", said.Refused) + " / " + string.Join("; ", said.Edits));
+                    var back = Read(File.ReadAllBytes(output));
+                    Equal("beam", "0.09", back[beam].Single()["TopCover"]);
+                    Equal("grid", "No", back["GRID LINES"].Find(r => r.ContainsKey("AllVisible"))!["AllVisible"]);
+                }
+                finally { File.Delete(output); }
+            });
+        }
+        yield return ("sdb saves26: a direct history's additional modal damping, in no SAP2000 save, is said to be not proven (CPM_SAP_SAVES26)", () =>
+        {
+            var e = new SdbEdits(ProgramModel.Open(Path.Combine(folder, "S06.sdb")));
+            e.SetCaseDamping("CPM-LD", new([], null, []), true, "MODAL");
+            if (!e.Unproven.Any(x => x.Contains("CPM-LD") && x.Contains("additional modal damping"))) throw new Exception("not proven: " + string.Join("; ", e.Unproven));
+        });
         if (File.Exists(Path.Combine(folder, "PP1.sdb")))
             yield return ("sdb saves26: P1's arc by radius, parabola, axial hinge and damper made by table are read as exported, and the two curves made on P01 are P1's (CPM_SAP_SAVES26)", () =>
             {
@@ -857,6 +913,93 @@ static partial class SdbSaves26Tests
                 e.SetCollapse("CPM-NLD", []);
             });
         }
+        if (File.Exists(Path.Combine(folder, "Z4.sdb"))) yield return ("sdb saves26: a nonlinear multi-step case keeps its monitored joint when an earlier joint goes (CPM_SAP_SAVES26)", () =>
+        {
+            var root = ProgramModel.Open(Path.Combine(folder, "Z4.sdb")) is var mine ? mine.Section(1) : throw new Exception();
+            var e = new SdbEdits(mine);
+            var points = root.Field("Points")!.Items!;
+            var c = root.Field("LoadCases")!.Items!.Single(x => x.Field("Name")!.Text == "MSN");
+            int Place() => BitConverter.ToInt32(c.Field("NonlinearDisp")!.Items![0].Items![0].Bytes, 4);
+            string Watched() => points[Place() - 1].Field("Name")!.Text;
+            var (joint, place) = (Watched(), Place());
+            // Frame 45 has a joint of its own before the monitored one.
+            e.DeleteFrame("45");
+            if (Place() != place - 1) throw new Exception($"the monitored place is {Place()}, not {place - 1}");
+            Equal("monitored joint", joint, Watched());
+        });
+        // Y1d's hinges on frames come after its hinge properties; Y1p is a kN, m model, whose hinges keep two stresses in kN.
+        foreach (var save in new[] { "Y1d", "Y1p" })
+            if (File.Exists(Path.Combine(folder, save + ".sdb"))) yield return ($"sdb saves26: a force controlled hinge added to {save} is SAP2000's default one with its values, and the generated hinges stay (CPM_SAP_SAVES26)", () =>
+            {
+                var model = ProgramModel.Open(Path.Combine(folder, save + ".sdb"));
+                var e = new SdbEdits(model);
+                List<Value> list = model.Section(1).Field("BR")!.Field("HingeProperties")!.Items!;
+                byte[] Of(string name) => list.Single(h => h.Field("Name")!.Text == name).Items![^1].Bytes;
+                var before = list.ToDictionary(h => h.Field("Name")!.Text, h => Convert.ToHexString(h.Items![^1].Bytes));
+                var kind = SdbEdits.HingeKinds.Single(k => k.What == "Force Controlled Moment M3");
+                e.AddHingeOfKind("KIND", kind);
+                e.PutHingeRows("ROWS", new SdbEdits.HingeRows([.. kind.Tables.Select(t => (t.Table, t.Rows.Select(SdbEdits.HingeKind.Fields).ToList()))]));
+                Equal("the new hinge", Convert.ToHexString(Of("KIND")), Convert.ToHexString(Of("ROWS")));
+                foreach (var (name, was) in before) Equal(name, was, Convert.ToHexString(Of(name)));
+            });
+        if (File.Exists(Path.Combine(folder, "Z6a.sdb"))) yield return ("sdb saves26: an auto select list and the frame on it keep their sections when a section before them goes (CPM_SAP_SAVES26)", () =>
+        {
+            var model = ProgramModel.Open(Path.Combine(folder, "Z6a.sdb"));
+            var e = new SdbEdits(model);
+            var sections = model.Section(1).Field("FrameSections")!.Items!;
+            e.AddShapedSection("GONE", "I1", 1, new Dictionary<string, double>());
+            e.AddShapedSection("I6", "I2", 1, new Dictionary<string, double>());
+            e.SetAutoSelect("AUTO2", ["I6"]);
+            e.SetAutoSelect("AUTO3", ["I1", "I6", "I5"], "I6");
+            e.SetFrameSection("B1", "AUTO3");
+            string Now() => string.Join(" ", sections.Where(s => s.Field("Shape")!.Number == 12).Select(s => s.Field("Name")!.Text + "=" + sections[BitConverter.ToInt32(s.Items![56].Bytes, 4) - 1].Field("Name")!.Text))
+                + " B1=" + sections[BitConverter.ToInt32(model.Section(1).Field("Frames")!.Items!.Single(f => f.Field("Name")!.Text == "B1").Items![9].Bytes, 0) - 1].Field("Name")!.Text;
+            Equal("before", "AUTO1=I3 AUTO2=I6 AUTO3=I6 B1=AUTO3", Now());
+            e.DeleteFrameSection("GONE");
+            Equal("after", "AUTO1=I3 AUTO2=I6 AUTO3=I6 B1=AUTO3", Now());
+        });
+        if (File.Exists(Path.Combine(folder, "Y1d.sdb"))) yield return ("sdb saves26: the hinges generated for frames go with their frame and name the later frames by their new places (CPM_SAP_SAVES26)", () =>
+        {
+            var model = ProgramModel.Open(Path.Combine(folder, "Y1d.sdb"));
+            var e = new SdbEdits(model);
+            var root = model.Section(1);
+            var frames = root.Field("Frames")!.Items!;
+            var list = root.Field("BR")!.Field("HingeProperties")!.Items!;
+            string Now() => string.Join(" ", list.Select(h => (Name: h.Field("Name")!.Text, Bytes: h.Items![^1].Bytes)).Where(h => BitConverter.ToInt32(h.Bytes, h.Bytes.Length - 15) == 2)
+                .Select(h => h.Name + "=" + frames[BitConverter.ToInt32(h.Bytes, h.Bytes.Length - 11) - 1].Field("Name")!.Text));
+            string all = string.Join(" ", Enumerable.Range(1, 9).Select(k => $"CPM-F{k}H1=CPM-F{k}"));
+            Equal("before", all, Now());
+            var plain = frames.First(f => !f.Field("Name")!.Text.StartsWith("CPM-F", StringComparison.Ordinal)).Field("Name")!.Text;
+            e.DeleteFrame(plain);
+            Equal("a frame before them gone", all, Now());
+            e.DeleteFrame("CPM-F3");
+            Equal("a frame with a hinge gone", all.Replace(" CPM-F3H1=CPM-F3", ""), Now());
+            var rows = CsiProMax.CsiTables.CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(model.Write())).Text)["FRAME HINGE ASSIGNS 02 - USER DEFINED PROPERTIES"];
+            if (rows.Exists(x => x["Frame"] == "CPM-F3") || !rows.Exists(x => x["Frame"] == "CPM-F4") || !e.Unproven.Any(u => u.Contains("CPM-F3"))) throw new Exception($"{rows.Count} hinges on frames; not proven: {string.Join("; ", e.Unproven)}");
+        });
+        if (File.Exists(Path.Combine(folder, "Y1d.sdb"))) yield return ("sdb saves26: a shear or axial hinge is not put on a frame as a Moment M3 one (CPM_SAP_SAVES26)", () =>
+        {
+            var file = ProgramModel.Open(Path.Combine(folder, "Y1d.sdb"));
+            var e = new SdbEdits(file);
+            var hinged = CsiProMax.CsiTables.CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(file.Write())).Text)["FRAME HINGE ASSIGNS 02 - USER DEFINED PROPERTIES"].Select(x => x["Frame"]).ToHashSet();
+            var bare = file.Section(1).Field("Frames")!.Items!.Select(f => f.Field("Name")!.Text).First(n => !hinged.Contains(n));
+            var v2 = SdbSave.DefaultHingeM3 with { Direction = 2 };
+            void No(string what, Action edit) { try { edit(); } catch (Exception x) when (x.Message.Contains("Shear V2")) { return; } throw new Exception(what + " was written"); }
+            e.AddHingeM3("V2", v2);
+            No("a V2 hinge on a frame", () => e.AssignUserHinge(bare, "V2", 0.1));
+            No("a V2 hinge in place of an M3 one frames have", () => e.SetHingeM3("CPM-H10", v2));
+        });
+        if (File.Exists(Path.Combine(folder, "Z4.sdb"))) yield return ("sdb saves26: what no save shows of multi-step loads, additional modal damping, typed surfaces and auto select lists is said to be not proven (CPM_SAP_SAVES26)", () =>
+        {
+            void Says(string save, string what, Action<SdbEdits> edit) { var e = new SdbEdits(ProgramModel.Open(Path.Combine(folder, save + ".sdb"))); edit(e); if (!e.Unproven.Any(u => u.Contains(what))) throw new Exception($"{what}: said {string.Join("; ", e.Unproven)}"); }
+            Says("Z4", "Repeat Range", e => e.SetMultiStepLoads("MSN", [new("DEAD", 1, Extrapolate: "Repeat Range")]));
+            Says("W1", "additional modal damping", e => e.SetCaseDamping(ProgramModelCase("W1", 7), new([], null, []), true, "MODAL"));
+            Says("Z6a", "even number", e => e.SetAutoSelect("AUTO1", ["I1", "I2"]));
+            var clean = new SdbEdits(ProgramModel.Open(Path.Combine(folder, "Z4.sdb")));
+            clean.SetMultiStepLoads("MSN", [new("DEAD", 1.2, true, 2, 7, 3)]);
+            if (clean.Unproven.Count > 0) throw new Exception("Z4's own load is said to be not proven");
+            string ProgramModelCase(string save, int type) => ProgramModel.Open(Path.Combine(folder, save + ".sdb")).Section(1).Field("LoadCases")!.Items!.First(c => c.Field("Type")!.Number == type).Field("Name")!.Text;
+        });
         // W9's two histories have no load, which the Engine gives no case for.
         yield return ("sdb saves26: W9's starts from a nonlinear case save into W5 through the Engine (CPM_SAP_SAVES26)", () => Saved(folder, "W5", "W9", ["NLD-ST", "LD-ST"], "CASE - ", "LOAD CASE DEFINITIONS"));
         yield return ("sdb saves26: a direct history starts from a nonlinear static case as in W9 (CPM_SAP_SAVES26)", () => Same(folder, "W9", "W9", e =>
@@ -892,6 +1035,34 @@ static partial class SdbSaves26Tests
             Equal("stages", before, Stages());
             try { e.DeleteFrame("214"); } catch (Exception x) when (x.Message.Contains("CPM-STG")) { return; }
             throw new Exception("frame 214, which a stage names, went");
+        });
+        // A cable, a solid and a link named by a stage (NP2, 2026-12-23): the cable by its place in the frames' list.
+        if (File.Exists(Path.Combine(folder, "NP2.sdb"))) yield return ("sdb saves26: a stage keeps its cable, solid and link when an earlier frame goes, and one it names does not go (CPM_SAP_SAVES26)", () =>
+        {
+            var mine = ProgramModel.Open(Path.Combine(folder, "NP2.sdb"));
+            var e = new SdbEdits(mine);
+            string Stages() => string.Join(";", CsiProMax.CsiTables.CsiTableText.Parse(SdbModel.S2k(mine.Section(1), mine.File.Program, mine.File.Version).Text)["CASE - STATIC 6 - NONLINEAR STAGE DATA"].Select(r => r["ObjType"] + " " + r["ObjName"]));
+            var before = Stages();
+            e.DeleteFrame(mine.Section(1).Field("Frames")!.Items![0].Field("Name")!.Text);
+            Equal("stages", before, Stages());
+            foreach (var (what, delete) in new (string, Action)[] { ("cable", () => e.DeleteFrame("C25-CAB")), ("solid", () => e.DeleteSolid("C25-SD1")), ("link", () => e.DeleteLink("C25-SO1")) })
+            {
+                try { delete(); } catch (Exception x) when (x.Message.Contains("C25-SG2")) { continue; }
+                throw new Exception($"the {what}, which a stage names, went");
+            }
+        });
+        // The last link in the list, in a group: the group would keep the place of a link that is not there.
+        if (File.Exists(Path.Combine(folder, "X4a.sdb"))) yield return ("sdb saves26: the last link is not deleted while a group holds it (CPM_SAP_SAVES26)", () =>
+        {
+            var mine = ProgramModel.Open(Path.Combine(folder, "X4a.sdb"));
+            var links = mine.Section(1).Field("Links")!.Items!;
+            var group = mine.Section(1).Field("Groups")!.Items!.First(g => g.Field("Name")!.Text != "ALL");
+            var held = group.Items![24].Items!;
+            held[0].Number = 1;
+            held[1].Items = [new Value { Kind = held[0].Kind, Number = links.Count }];
+            (held[1].Rows, held[1].Columns) = (1, 1);
+            try { new SdbEdits(mine).DeleteLink(links[^1].Items![0].Text); } catch (Exception x) when (x.Message.Contains(group.Field("Name")!.Text)) { return; }
+            throw new Exception("the link went and the group still names its place");
         });
         // Quick Start's Parabolic Tendon 1 over two spans on a tendon drawn straight between its joints (S4a): made straight, then shaped again.
         yield return ("sdb saves26: a tendon given S4a's two parabolic spans is SAP2000's own record, and saves through the Engine (CPM_SAP_SAVES26)", () =>

@@ -81,7 +81,7 @@ static class EdbSaveFormRowsTests
                             Save();
                             Check(engine.LastSave.Contains("Not proven") && engine.LastSave.Contains("fillet radius"), engine.LastSave);
                             // On two different flanges no radius is written: said by name, not dropped (2026-12-23).
-                            ctx.Call("define_frame_shape", """{"name":"CPM-W2","shape":"Steel I/Wide Flange","material":"CPM-S355","dims":{"D":0.5,"B":0.2,"TF":0.016,"TW":0.01,"BB":0.25,"TFB":0.02},"extras":{"FilletRad":"0.012"}}""");
+                            ctx.Call("define_frame_shape", """{"name":"CPM-W2","shape":"Steel I/Wide Flange","material":"CPM-S355","dims":{"D":0.5,"B":0.2,"TF":0.016,"TW":0.01,"BBOTTOM":0.25,"TFBOTTOM":0.02},"extras":{"FilletRad":"0.012"}}""");
                             var said = "saved with no word";
                             try { Save(); } catch (Exception ex) { said = ex.Message; }
                             Check(said.Contains("CPM-W2") && said.Contains("fillet radius"), said);
