@@ -56,15 +56,30 @@ public sealed partial class EdbEdits
     }
 
     /// <summary>A new frame that copies one of SAFE 22.7's own: its end offsets typed, its insertion point as the file words it
-    /// (0 in a column that has none), the stiffness transform and its stations.</summary>
-    internal void Safe227CopiedFrame(string frame, (double I, double J, double Rigid) offsets, double? cardinal, bool transform, bool bySpacing)
+    /// (0 in a column that has none) and the stiffness transform; its stations are Safe227Stations.</summary>
+    internal void Safe227CopiedFrame(string frame, (double I, double J, double Rigid) offsets, double? cardinal, bool transform)
     {
         SetEndOffsets(frame, offsets.I, offsets.J, offsets.Rigid);
         var record = FindFrame(frame);
         var point = record.Field("CardinalPoint")!;
         point.Number = (long)(cardinal ?? 10);
         record.Items![record.Items.IndexOf(point) + 1].Number = transform ? 1 : 0;
-        record.Field("StationBySpacing")!.Number = bySpacing ? 1 : 0;
+        Changed();
+    }
+
+    /// <summary>A new frame's output stations as the frame it copies has them: at a maximum spacing (a column too), or at a
+    /// least number (3 in every frame of Ahmed's models, which a new frame starts with).</summary>
+    internal void Safe227Stations(string frame, double? spacing, double? least)
+    {
+        var record = FindFrame(frame);
+        var now = record.Field("MinNumSta")!.Number;
+        if (spacing is { } s) SetNewFrameStationSpacing(frame, s);
+        else if (least is { } n && n != now)
+        {
+            if (n != Math.Floor(n)) throw Refused($"{N(n)} output stations");
+            SetMinimumStations(frame, (int)n);
+        }
+        else record.Field("StationBySpacing")!.Number = 0;
         Changed();
     }
 

@@ -2011,7 +2011,7 @@ public sealed partial class EdbEdits
         // SAFE 20.1's slab properties are of format 8 (its own save of SLAB made 9 thick, safe20-edits4/13).
         if (!Is(p, "ShellProperty", 10) && !(IsSafe20 && Is(p, "ShellProperty", 8))) throw Refused($"property {name}, which is not of the proven format");
         var fields = new[] { "MembraneThickness", "BendingThickness", "SlabThickness" };
-        // A stiff slab, mat or footing keeps its first two at 0 (AddSlabPropertyOfType).
+        // SAFE 22.7's own stiff slabs hold their thickness in all three; one the Engine wrote before 2026-12-23 may hold 0 in the first two.
         if (IsSafe227) fields = [.. fields.Where(f => p.Field(f)!.Double != 0)];
         if (fields.Select(f => p.Field(f)!.Double).Distinct().Count() != 1) throw Refused($"a new thickness for {name}, whose membrane, bending and slab thicknesses differ");
         foreach (var field in fields) SetDouble(p.Field(field)!, thickness);
@@ -3047,7 +3047,7 @@ public sealed partial class EdbEdits
         // The gradient along local 2: taken as the number after T, as a slab's is, which no save shows (Ahmed 2026-12-23).
         if (gradient != 0)
         {
-            if (!IsSafe20) throw Refused($"a temperature gradient on frame {frame}");
+            if (!IsSafe20 && !IsSafe227) throw Refused($"a temperature gradient on frame {frame}");
             SetDouble(f[f.IndexOf(load.Field("T")!) + 1], gradient);
             NotProven($"temperature gradient on frame {frame}");
         }

@@ -137,6 +137,9 @@ it makes in such a file as not proven, except those SAFE 22.7 was seen to make. 
 | --- | --- | --- |
 | New beams and columns | ETABS's new frame: automatic end offsets, insertion point 8 (beams) and 10 (columns), one station every 0.5 m | One of each drawn in SAFE 22.7 |
 | New floors, walls, openings, mats and footings, decks | ETABS's saves | One of each |
+| The first modal case; the loads of a deleted load pattern | ETABS's Modal of a new model; SAFE 20.1's delete of a used pattern | One of each |
+| A temperature with a gradient on a beam or column | ETABS's Frame temperature record: the number after the temperature | One beam with 20 at the top and 10 at the bottom |
+| Output stations of a copied frame other than three or every 0.5 m | ETABS 23.2's save of a beam with at least 5 | One beam and one column with each |
 | A concrete circle | Six circles of a real model saved by ETABS 22.7, 0.8 to 1.5 m | A circle made in SAFE 22.7 |
 | Slab rebar, tendons, punching overwrites, slab design preferences, cracking options | SAFE 20.1's own saves, at the places SAFE 22.7's record has them | The same made in SAFE 22.7 |
 | SRSS and absolute add combinations | SAFE 20.1's saves | One of each |
