@@ -3486,6 +3486,7 @@ public sealed partial class EdbEdits
     void NoReleaseOrPier(Value frame)
     {
         NoAssignmentsOfCopied(frame);
+        if (IsSafeFile) EdbSafeValues.NoOverwrites(frame);
         if (IsSafe227) Safe227NewFrame(frame);
         if (frame.Items![LabelsAt(frame)].Items is { Count: 6 } slots)
             foreach (var k in new[] { FReleaseSlot, FPierSlot }) if (slots[k].Kind == Kind.Double) slots[k].Bytes = new byte[8];
@@ -4589,6 +4590,7 @@ public sealed partial class EdbEdits
     {
         var copy = template.Clone();
         NewGuids(copy);
+        EdbSafeValues.NoDropPanel(copy); // a new section of SAFE's never takes the drop panel or design flange of the one copied
         return copy;
     }
 
