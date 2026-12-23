@@ -7,13 +7,16 @@ so ("Not proven: ..."). An item leaves this list when a save of the program show
 | What | Built from | What a save would show |
 | --- | --- | --- |
 | Section Designer: one concrete rectangle to be designed, or wider than deep | W11 (600 x 600, to be checked) and E1; ETABS opened both, read our properties and saved them unchanged (NP01) | A 300 x 500 rectangle drawn with "Reinforcement to be Designed", and one 500 wide, 300 deep |
+| Section Designer: any number of concrete rectangles, polygons, steel I sections, angles and pipes, arcs, single bars, rectangles of bars by their number, and reference points, lines and circles, in a concrete or a steel section | The records of E9, V03, V03b, SD2 and a real model. On E9's own mixed section our area, inertias and plastic moduli are ETABS's to 1 in 1,000,000, the torsion constant to 0.02%, the shear areas to 0.5% and 3%. Where shapes lie on each other the steel is counted in place of the concrete, which E9 does not show | NP04.EDB opened and saved |
 | Steel Connection Design preferences, all but Beam-Beam Partial Depth's bolt spacing (U2), the Design Code and the plate schedule's Horizontal depth (ETABS read both and kept them, NP02) | The record's own names, and the form's defaults against a file of ETABS's in inches | One changed value on each tab, OK, save (needs the steel connection licence) |
 | Steel I, angle, pipe and concrete trapezoid sizes ETABS was not seen to make: any in inches or a new one in metres; in mm very thin or small parts, or a trapezoid almost a rectangle or very wide | The rules that give ETABS's values in mm | The same sizes made in ETABS, their section properties. Shear areas can be 0.7% off (5% on a trapezoid whose bottom is a hair wider than its top), the torsion constant 1.9% |
 | A steel I fillet radius ETABS was not seen to make | 456 sizes of SWEEP16 and SWEEP17: As2 within 1.2%, As3 within 1.7%, J within 1.3% (8% at a radius of 3 mm or less) | The same size and radius made in ETABS |
 
 Still not written, because nothing we have shows where the file keeps them: the steel connection's Number of Bolt Column, Bolt Types, Hole Types, Anchor
-Rod Material, Anchor Rod Heads and Nuts, the plate schedule's Default Mode and the Combinations; and Section Designer sections
-drawn from other shapes than one concrete rectangle.
+Rod Material, Anchor Rod Heads and Nuts, the plate schedule's Default Mode and the Combinations; and these
+Section Designer shapes: concrete circle, tee, L, box, pipe, cross, straight wall and sector, steel channel, tee, tube, plate and rod,
+line, circle and arc of bars, any shape turned (ROT) or with bars of its own, and the composite column and Other design types. One
+save (SDALL.e2k opened in ETABS and saved) shows all of these.
 
 Proven since (2026-12-23, ETABS 23.2 on Ahmed's PC):
 - Angles with two thicknesses: 308 of 308 sizes are ETABS's own.
@@ -53,6 +56,19 @@ built one after another in one file by `Safe20UnprovenTests` (set `CPM_SAFE_UNPR
 | A temperature with a gradient on a beam or column | ETABS's Frame temperature record: the number after the temperature, as a floor's | One beam with 20 at the top and 10 at the bottom |
 
 Not known: SAFE's rule for a trapezoid's torsion constant.
+
+## SAP2000 26.3's files and windows
+
+Built from SAP2000's own help and its other files, read on Ahmed's PC on 2026-12-23. SAP2000 has no save or export of these to
+compare yet.
+
+| What | Built from | What a save would show |
+| --- | --- | --- |
+| Export > AutoCAD .dxf File: the order of the entities, a link's points (one at each end), the text's height and place, solids as polyface meshes, shells of more than four corners cut into 3D faces, cables and tendons left out | The help's list of entities, the DXF Export form, the layers and colours of SAP2000's own SAPDXF.DXF | One .dxf of a model with frames, shells of 4 and 5 corners, a solid, a link and a cable; one from a 2D view with labels |
+| Capture Picture's items and the order of its steps (the file first, then the region dragged, then OK) | The help | A picture of the submenu and the OK box |
+| Pipes and Plates' Straight pipe added to a model, or placed by Locate Origin | The pipe's own new model (2026-12-04), and the wall S9ug and beam S9beam added to a model: section and material by name, the grid in a new CSYS | The pipe added to a model that has objects |
+| Export > SASSI House File: solids as element type 1 with their corners bottom face then top face, areas of more than four corners as triangles, cables, tendons and links left out by name | SAS1 (SAP2000's own export of beams and shells, matched byte for byte) and the public SASSI list of element kinds, whose first is the solid | A SASSI export of a model with a solid, a five-corner area and a link |
+| Advanced Report Writer (Create Custom Report and its forms): where each control stands, the look of the report it writes. Its table formats and named reports are the Engine's own files, as SAP2000's .fmt is binary; Access .mdb files are refused by name | The help's page of every form | A picture of each form, and one .rtf report |
 
 ## SAFE forms built without a picture or a save
 

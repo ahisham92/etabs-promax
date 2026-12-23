@@ -1026,7 +1026,7 @@ static class ExtrasTests
             foreach (var part in new[] { "\"Select by Link Property\"", "\"Select by Link Unique Name\"", "et ? \"Materials\"", "dialog(\"Add Grid Lines at Selected Joints\"", "At Angle(s) From", "\"Change Plan Coordinates By\"",
                 "wall ? \"Line Type\"", "(Bottom of Wall)", "\"Named Shell Stiffness Modifiers\"", "[[\"Properties\", [\"section\"]], [\"Local Axes\", [\"angle\"]]]", "hmRun(\"assign_links\", {links: to,",
                 "Specified Proportion of Yield ${F}", "Hinge is Symmetric", "Capacity Factor Defining Lower Bound Strength", "Interaction Surface (Capacity) Data...", "IOPos: \"0.5\", LSPos: \"0.8\", CPPos: \"1\"",
-                "case \"x:dxf\": return sapDxf();", "case \"i:strudlCuts\": return sapStrudlCuts();", "[\"NL Links\", \"NLLINKS\"]", "Delete Existing Section Cuts" })
+                "case \"x:dxf\": return sapDxf();", "case \"i:strudlCuts\": return sapStrudlCuts();", "[\"NL Links\", \"NLLINKS\", \"Link\"]", "Delete Existing Section Cuts" })
                 Check(html.Contains(part, StringComparison.Ordinal), "the forms pictured 2026-12-22 lack " + part);
         });
 
