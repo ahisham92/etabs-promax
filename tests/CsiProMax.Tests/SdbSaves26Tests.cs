@@ -77,15 +77,16 @@ static partial class SdbSaves26Tests
         if (File.Exists(Path.Combine(folder, "Q2.sdb")))
             yield return ("sdb saves26: every code's spectrum and generated history reads as Q2 exports it, and the ones added to P01 are Q2's records (CPM_SAP_SAVES26)", () =>
             {
-                static Dictionary<string, string> Row(string table, Dictionary<string, string> r) => r.Where(x => x.Value.Length > 0)
+                static Dictionary<string, string> Row(string table, Dictionary<string, string> r) => r
+                    // A Chinese bridge code's direction is not in an import, so no save showed its choices.
+                    .Where(x => x.Value.Length > 0 && !(table.Contains("JTG", StringComparison.Ordinal) && x.Key == "Direction"))
                     // ASCE 7-22's Ssd in the export is Sds in the table's fields and in the Engine.
                     .ToDictionary(x => table.EndsWith("ASCE 7-22", StringComparison.Ordinal) ? x.Key.Replace("Ssd", "Sds") : x.Key, x => x.Value, StringComparer.OrdinalIgnoreCase);
                 static Dictionary<string, List<Dictionary<string, string>>> Functions(string text) => CsiProMax.CsiTables.CsiTableText.Parse(text).Where(t => SapFunctionRecords.Of(t.Key) is not null)
                     .ToDictionary(t => t.Key, t => t.Value.Select(r => Row(t.Key, r)).Where(r => r["Name"].StartsWith('Q')).ToList(), StringComparer.OrdinalIgnoreCase);
                 static string Said(string v) => double.TryParse(v, System.Globalization.CultureInfo.InvariantCulture, out var x) ? x.ToString("G10", System.Globalization.CultureInfo.InvariantCulture) : v;
                 static List<string> Lines(Dictionary<string, List<Dictionary<string, string>>> t) => [.. t.SelectMany(kv => kv.Value.Select(r => kv.Key + " " + string.Join(";", r
-                    // Not in an import, so no save showed their choices: a Chinese bridge code's direction.
-                    .Where(x => !(kv.Key.Contains("JTG", StringComparison.Ordinal) && x.Key == "Direction")).OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => x.Key + "=" + Said(x.Value))))).Order(StringComparer.Ordinal)];
+                    .OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => x.Key + "=" + Said(x.Value))))).Order(StringComparer.Ordinal)];
                 var file = ProgramFile.Read(Path.Combine(folder, "Q2.sdb"));
                 var theirs = Functions(File.ReadAllText(Path.Combine(folder, "Q2.$2k")));
                 var (a, b) = (Lines(theirs), Lines(Functions(SdbModel.S2k(file).Text)));
