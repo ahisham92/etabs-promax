@@ -48,6 +48,20 @@ public static partial class EdbSave
         return W(s, "MATERIAL") is { Length: > 0 } mat && m.Materials.Find(x => x.Name == mat) is { IsConcrete: true } ? (mat, D(s, "D")!.Value, D(s, "B")!.Value, W(h, "DESIGNCHECK") == "DESIGN") : null;
     }
 
+    /// <summary>A section designer section of the shapes the writer has a record for (EdbEdits.SdShapes.cs), or null with why not;
+    /// "" when it is no such section.</summary>
+    static (List<SdShapes.Shape> Shapes, bool Steel, bool Design)? SdDrawnShapes(StructuralModel m, FrameSection f, out string why)
+    {
+        why = "";
+        if (f.Shape != "SD Section" || SectionDesigner.Lines(m, f.Name) is not { Count: > 1 } lines) return null;
+        string W(string key) => E2kText.Value(lines[0], key) is { } v ? E2kText.Unquote(v) : "";
+        var (type, material) = (W("DESIGNTYPE"), m.Materials.Find(x => x.Name == f.Material));
+        if (W("TYPE") != "FRAME" || type is not ("CONCRETE" or "STEEL") || E2kText.TryNumber(E2kText.Value(lines[0], "ANGLE"), out var angle) && angle != 90) why = $"design type {type}, angle {W("ANGLE")}";
+        else if (material is null || (type == "STEEL" ? material.Type != "Steel" : !material.IsConcrete)) why = $"a {type.ToLowerInvariant()} section of {f.Material}";
+        if (why.Length > 0) return null;
+        return SdShapes.Read(lines.Skip(1).ToList(), ModelUnits.LengthM(m.Units.Length) ?? 1, out why) is { } shapes ? (shapes, type == "STEEL", W("DESIGNCHECK") == "DESIGN") : null;
+    }
+
     static bool SdSameWords(List<string> a, List<string> b) => a.Count == b.Count && a.Zip(b).All(p => p.First == p.Second
         || E2kText.TryNumber(p.First, out var x) && E2kText.TryNumber(p.Second, out var y) && x == y);
 }
