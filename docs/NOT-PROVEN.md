@@ -295,6 +295,7 @@ it makes in such a file as not proven, except those SAFE 22.7 was seen to make. 
 | Slab rebar, tendons, punching overwrites, slab design preferences, cracking options | SAFE 20.1's own saves, at the places SAFE 22.7's record has them | The same made in SAFE 22.7 |
 | SRSS and absolute add combinations | SAFE 20.1's saves | One of each |
 | Hyperstatic support: Springs is kept as 1, as in ETABS 23.2; SAFE 20.1 keeps Springs as 0 and Restraints as 1 | ETABS 23.2 | A hyperstatic case with each |
+| SAFE 20.1 and 22.7: a material, frame section, slab or wall property, load pattern, load case, combination, tendon section or spring property renamed while something uses it | The record's Name alone changes, its GUID and place kept, as SAFE 20.1's Group Definitions form renamed a group (group-rename-form.FDB). SAFE names each by its place in its list; no other text of the two real files names one, but for the two materials of SAFE 22.7's Autodesk exchange settings, which follow. A load case's DesignName is left as it is | One slab property, one column section and one load case renamed in SAFE's own forms, saved |
 
 ## SAFE's joint and member results shown right after a Run
 
