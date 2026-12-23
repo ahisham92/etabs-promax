@@ -1099,6 +1099,19 @@ static partial class SdbSaves26Tests
             });
         foreach (var (onto, from) in new[] { ("TQ0", "TQ1"), ("TQ1", "TQ1D"), ("TQ1", "TQ0"), ("TQ0", "TQ2"), ("TQ2", "TQ2D"), ("TQ2D", "TQ2"), ("TQ0", "TQ3"), ("TQ3", "TQ0"), ("TQ0", "TQ4"), ("TQ4", "TQ0"), ("TQ0", "TQ5"), ("TQ5", "TQ0") })
             if (File.Exists(Path.Combine(folder, onto + ".sdb")) && File.Exists(Path.Combine(folder, from + ".sdb"))) yield return ($"sdb tendon loads: {onto} becomes {from} (CPM_SAP_SAVES26)", () => BecomesThe(folder, onto, from));
+        // Displacement Inertia Loading, which SAP2000 has no table word for: DIL0's spectrum given the load pattern its form gave DIL2, and back.
+        foreach (var (onto, from) in new[] { ("DIL0", "DIL2"), ("DIL2", "DIL0") })
+            if (File.Exists(Path.Combine(folder, onto + ".sdb")) && File.Exists(Path.Combine(folder, from + ".sdb"))) yield return ($"sdb displacement inertia: {onto} becomes {from} (CPM_SAP_SAVES26)", () => BecomesThe(folder, onto, from));
+        if (File.Exists(Path.Combine(folder, "DIL2.sdb"))) yield return ("sdb displacement inertia: DIL2 reads as SAP2000's own .$2k (CPM_SAP_SAVES26)", () =>
+        {
+            const string loads = "CASE - RESPONSE SPECTRUM 2 - LOAD ASSIGNMENTS";
+            string Of(string text) => string.Join("\n", CsiProMax.CsiTables.CsiTableText.Parse(text)[loads].Select(x => string.Join(";", x.Where(f => f.Value.Length > 0).Select(f => $"{f.Key}={f.Value}").Order(StringComparer.Ordinal))).Order(StringComparer.Ordinal));
+            var text = SdbModel.S2k(ProgramFile.Read(Path.Combine(folder, "DIL2.sdb"))).Text;
+            Equal("the spectrum loads", Of(File.ReadAllText(Path.Combine(folder, "DIL2.$2k"))), Of(text));
+            var read = CsiProMax.S2k.S2kReader.Read(text);
+            var c = CsiProMax.Model.AnalysisDefs.ReadCase(read.Model.LoadCases.Find(x => x.Name == "RS-SYS") ?? throw new Exception("not read: " + string.Join("; ", read.Notes.Where(n => n.Contains("RS-")))));
+            Equal("in the Engine", "pattern Bollard UNIFRS 1", $"{c.Loads[0].Kind} {c.Loads[0].Name} {c.Loads[0].Function} {c.Loads[0].Factor}");
+        });
         yield return ("sdb followers: axes by two joints turn when one of the joints moves, and it is not deleted; axes in another system are not written as GLOBAL (CPM_SAP_SAVES26)", () =>
         {
             var m = ProgramModel.Open(Path.Combine(folder, "P01.sdb"));
@@ -1590,6 +1603,9 @@ static partial class SdbSaves26Tests
             if (from is "C2g" or "C2i") found.RemoveAll(x => x.StartsWith("/Materials/5/", StringComparison.Ordinal) || x.Contains("/Hinges/") && x.Contains(" bytes 8:6>0,48:51>0,"));
             // TQ5's temperatures were given tendons first: the same three, by the rows above, in another order.
             if (from is "TQ5") found.RemoveAll(x => x.StartsWith("/MaterialTemperatures/", StringComparison.Ordinal));
+            // DIL0 and DIL2: what the form's OK writes besides the choice (an empty modal target, names of the two cases after it, and no 60 days
+            // in the settings, which stay gone when the case goes back to accelerations).
+            if (from is "DIL0" or "DIL2") found.RemoveAll(x => x.StartsWith("/LoadCases/6/TargetForce/", StringComparison.Ordinal) || x.Contains("/Name2 ", StringComparison.Ordinal) || from == "DIL0" && x.StartsWith("/LoadCases/6/NonlinearDisp/0/5 ", StringComparison.Ordinal));
             // P1 has an HL-93K of an older form, which SAP2000 made a general vehicle when it opened the file.
             if (onto == "P1") found.RemoveAll(x => x.StartsWith("/BridgeMisc/Vehicles/", StringComparison.Ordinal));
             if (found.Count > 0) throw new Exception($"records: {found.Count} differ: " + string.Join(" | ", found.Take(12)));

@@ -347,7 +347,7 @@ TYELEMTEMP@1: b i:Object i:Kind d:Temp i:JtPattern   # Q1i: area 62, 20 degrees;
 TYSMass@1: b i:Area d:MassPerArea
 TYShMesh@1: b i:Area i:Type i:Number1 i:Number2 d:Max1 d:Max2 b:PtsFromLine b:PtsFromPt b:ExtendLines d:RotAngle d:GenMaxSize i:MeshGroup b:SubMesh d:SubMeshSize b:LocalEdge b:LocalFace b:SuppEdge b:SuppFace   # Q1m2: type 1 number of elements, 2 maximum size; 3 points on edges, 4 cookie cut lines, 5 cookie cut points, 6 general and the fields only those use follow the API's order (not proven)
 TYFMass@1: b i:Frame d:MassPerLen   # Q3a: frames 214 and 215, 0.05 and 0.06
-TYPTLoad@1: b i:Frame i:Pattern i i:Kind d:Value i:JackFrom d:Curvature d:Wobble d:LossAnchor d:LossEShort d:LossCreep d:LossShrink d:LossSRelax   # TQ3 (2026-12-23): kind 0 a force, 1 a stress; jacked from 1 I-End, 2 J-End, 3 both
+TYPTLoad@1: b i:Frame i:Pattern i i:Kind d:Value i:JackFrom d:Curvature d:Wobble d:LossAnchor d:LossEShort d:LossCreep d:LossShrink d:LossSRelax x5   # TQ3 (2026-12-23): kind 0 a force, 1 a stress; jacked from 1 I-End, 2 J-End, 3 both
 TYFSLoad@1: b i:Frame i:Pattern i:Component d:Value i:JtPattern   # component 1 Strain11 to 6 Curvature3
 TYShUFLoad@1: b i:CoordSys i:Area i:Pattern i i:Direction d:Value i:DistType i   # direction 10 Gravity, 4 X; 1 one way, 2 two way
 TYFFixity@1: b i:Frame M(d):Springs   # X1c (2026-12-22): frame 214 with springs on M2 and M3 at both ends; springs I and J of P V2 V3 T M2 M3

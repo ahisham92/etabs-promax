@@ -134,7 +134,7 @@ public static partial class SdbSave
 
     static SdbEdits.Prestress? PrestressOf(Dictionary<string, string> r)
     {
-        var jack = Array.FindIndex(SdbEdits.JackedFrom, w => w.Equals(S(r, "JackFrom"), StringComparison.OrdinalIgnoreCase));
+        var jack = Array.FindIndex(SdbEdits.JackedFrom, w => w.Equals(S(r, "JackFrom").Replace("Both Ends", "Both"), StringComparison.OrdinalIgnoreCase));
         var stress = S(r, "LoadType").Equals("Stress", StringComparison.OrdinalIgnoreCase);
         if (jack < 1 || Yes(r, "AutoBridge") || !stress && !S(r, "LoadType").Equals("Force", StringComparison.OrdinalIgnoreCase)) return null;
         double Of(string k) => S(r, k).Length > 0 ? D(r, k) : 0;
