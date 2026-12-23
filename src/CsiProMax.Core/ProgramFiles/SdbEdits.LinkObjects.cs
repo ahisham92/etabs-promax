@@ -27,7 +27,6 @@ public sealed partial class SdbEdits
         var j = Find(points, JName, jointJ, "joint", "S_POINTOBJECTS", 3);
         // A one-joint link, joined to the ground: its joint twice, no length and SAP2000's default axes for it, axis 1 along Z (Ahmed
         // 2026-12-23: try what has no save; P19a showed a link between two joints).
-        if (i == j) NotProven($"one-joint link {name} at {jointI}");
         var prop = List("LinkProperties").FindIndex(x => x.Field("Name")?.Text == property);
         if (prop < 0) throw new InvalidDataException($"The model has no link property {property}.");
         var list = List("Links", create: true);

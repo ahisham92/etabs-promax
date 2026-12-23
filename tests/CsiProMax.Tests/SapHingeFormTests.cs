@@ -43,7 +43,7 @@ static class SapHingeFormTests
                 "Cold Formed C Section", "Cold Formed Hat Section", "Cold Formed Z Section", "Angle of Lip (Gamma)", "Built Up Hybrid I-Section", "Include Top Plate", "Include Bottom Plate",
                 "Precast Concrete I / Bulb Tee Girder", "Precast Concrete U Girder", "[\"Cover Plated I\", \"Cover\"]",
                 // OK refuses by name what no SAP2000 save shows.
-                "why = sapHingeRefused(type, beh, plain);", "yet, so the Engine does not write it.",
+                "why = sapHingeRefused(type, beh, own);", "no SAP2000 save shows where it goes in a .SDB yet.",
             })
                 if (!html.Contains(w, StringComparison.Ordinal)) throw new Exception("the hinge forms lack " + w);
         });

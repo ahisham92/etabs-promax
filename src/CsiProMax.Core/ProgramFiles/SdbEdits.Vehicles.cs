@@ -71,7 +71,6 @@ public sealed partial class SdbEdits
         var classes = misc?.Field("VehicleClasses") ?? throw NoTemplate("the vehicle classes' place");
         classes.Items ??= [];
         var c = classes.Items.Find(x => x.Field("Name")?.Text == name);
-        if (c is not null || held.Count > 1 || Math.Abs(held[0].Scale - 1) > 1e-12) NotProven($"vehicle class {name} {(c is null ? "of" : "changed to")} {string.Join(", ", held.Select(h => $"{h.Vehicle} x {h.Scale.ToString(CultureInfo.InvariantCulture)}"))}");
         if (c is null)
         {
             c = Model.Layouts.ReadRecord(VehicleClassSeed, Model.Version);

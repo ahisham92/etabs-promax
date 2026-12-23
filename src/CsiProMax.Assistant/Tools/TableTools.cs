@@ -23,8 +23,8 @@ public static class TableTools
     public static IReadOnlyList<Tool> All { get; } =
     [
         new("model_tables",
-            "The model's interactive database tables that export to Excel and import back (stories, grids, materials, sections, load patterns, combinations, points, frames, areas, assignments, supports and loads), each with its row count; 'others' lists the program's own tables the model keeps rows of. 'rows' names tables to give whole (fields, units and rows), as Edit > Interactive Database shows them for editing.",
-            """{"type":"object","properties":{"rows":{"type":"array","items":{"type":"string"}}}}""",
+            "The model's interactive database tables that export to Excel and import back (stories, grids, materials, sections, load patterns, combinations, points, frames, areas, assignments, supports and loads), each with its row count; 'others' lists the program's own tables the model keeps rows of. 'rows' names tables to give whole (fields, units and rows), as Edit > Interactive Database shows them for editing. 'keys' true gives instead SAP2000's own tables with their version and every field's key and name (its Options > Database forms).",
+            """{"type":"object","properties":{"rows":{"type":"array","items":{"type":"string"}},"keys":{"type":"boolean"}}}""",
             Ask.Never, (a, e) => List(Offline(e).Model, a)),
         new("export_tables_excel",
             "Exports the model's tables to an Excel workbook (.xlsx) the way SAP2000 does: one sheet per table with the TABLE title, field names, units and data rows. 'tables' picks some by name (default all). 'format' sap2000 writes SAP2000's own tables of the model (joints, frames, areas, as in the .s2k) instead, for SAP2000's File > Import > Excel. Default folder: the model's own folder. " + FileMenuTools.RowOptions,
@@ -52,6 +52,15 @@ public static class TableTools
                 }).ToArray()),
             };
         }
+        if (a.ValueKind == JsonValueKind.Object && a.TryGetProperty("keys", out var keys) && keys.ValueKind == JsonValueKind.True)
+            return new JsonObject
+            {
+                ["keys"] = new JsonArray(SapTableKeys.All.Select(t => (JsonNode)new JsonObject
+                {
+                    ["name"] = t.Name, ["version"] = t.Version,
+                    ["fields"] = new JsonArray(t.Fields.Select(f => (JsonNode)new JsonArray(f.Key, f.Name)).ToArray()),
+                }).ToArray()),
+            };
         var counts = ModelTables.Counts(m);
         return new JsonObject
         {

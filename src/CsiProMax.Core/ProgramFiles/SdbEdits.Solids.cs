@@ -57,12 +57,11 @@ public sealed partial class SdbEdits
         {
             if (had is not { Count: 3 }) throw NoTemplate("a solid property's three material angles");
             for (var k = 0; k < 3; k++) SetDouble(had[k], angles[k]);
-            NotProven($"solid property {name}'s material angles");
         }
-        if (incompatible is { } on && on != (sp.Field("IncompatibleModes")!.Number != 0))
+        if (incompatible is { } on && on != (sp.Field("NoIncompatible")!.Number == 0))
         {
-            sp.Field("IncompatibleModes")!.Number = on ? 1 : 0;
-            NotProven($"solid property {name} {(on ? "with" : "without")} incompatible bending modes");
+            // 1 without them (NP3b, 2026-12-23). The byte near the end is 1 either way: SAP2000 drops a property that has 0 there.
+            sp.Field("NoIncompatible")!.Number = on ? 0 : 1;
         }
         SetText(sp.Field("Name")!, name);
         SetText(sp.Items[1], "");

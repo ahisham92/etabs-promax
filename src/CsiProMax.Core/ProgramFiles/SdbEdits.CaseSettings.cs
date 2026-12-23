@@ -21,34 +21,34 @@ public sealed partial class SdbEdits
     /// <summary>The fields in SAP2000's own order. In the load application block a place counts from <see cref="Disp"/>.</summary>
     internal static readonly CaseField[] CaseFields =
     [
-        // A nonlinear static case (2), and what a staged one (16) has of the same table: SAP2000 26.3's saves W5, W7 and W10 of
+        // A nonlinear static case (2), and what a staged one (16) and a nonlinear multi-step one (17, Z4 MSN) have of the same table: SAP2000 26.3's saves W5, W7 and W10 of
         // the pile P01 (2026-12-22), one setting changed in each of W10's eight cases.
         new([2], LoadApplication, "LoadApp", "SolutionControl", 141, 'i', (1, "Full Load"), (2, "Displ Ctrl")),
         new([2], LoadApplication, "DisplType", "SolutionControl", 177, 'i', (1, "Conjugate"), (2, "Monitored")),
         new([2], LoadApplication, "TargetDispl", "SolutionControl", 169, 'd'),
         new([2], LoadApplication, "MonitorDOF", "Monitor", 8, 'b', (1, "U1"), (2, "U2"), (3, "U3")),
         new([2], LoadApplication, "MonitorJt", "Monitor", 4, 'i'),
-        new([2, 16], StaticNonlinear, "GeoNonLin", "Nonlinearity", 1, 'b', (0, "None"), (1, "P-Delta"), (2, "Large Displ")),
-        new([2], StaticNonlinear, "ResultsSave", "SolutionControl", 145, 'b', (0, "Final State"), (1, "Multiple States")),
-        new([2], StaticNonlinear, "MinNumState", "SolutionControl", 146, 'i'),
-        new([2], StaticNonlinear, "MaxNumState", "SolutionControl", 150, 'i'),
-        new([2], StaticNonlinear, "PosIncOnly", "SolutionControl", 160, 'b'),
-        new([2, 16], StaticNonlinear, "MaxTotal", "SolutionControl", 76, 'i'),
-        new([2, 16], StaticNonlinear, "MaxNull", "SolutionControl", 72, 'i'),
-        new([2, 16], StaticNonlinear, "EvLumpTol", "SolutionControl", 96, 'd'),
-        new([2, 16], StaticNonlinear, "MaxEvPerStp", "SolutionControl", 233, 'i'),
-        new([2, 16], StaticNonlinear, "MaxIterCS", "SolutionControl", 112, 'i'),
-        new([2, 16], StaticNonlinear, "MaxIterNR", "SolutionControl", 116, 'i'),
-        new([2, 16], StaticNonlinear, "ItConvTol", "SolutionControl", 80, 'd'),
+        new([2, 16, 17], StaticNonlinear, "GeoNonLin", "Nonlinearity", 1, 'b', (0, "None"), (1, "P-Delta"), (2, "Large Displ")),
+        new([2, 17], StaticNonlinear, "ResultsSave", "SolutionControl", 145, 'b', (0, "Final State"), (1, "Multiple States")),
+        new([2, 17], StaticNonlinear, "MinNumState", "SolutionControl", 146, 'i'),
+        new([2, 17], StaticNonlinear, "MaxNumState", "SolutionControl", 150, 'i'),
+        new([2, 17], StaticNonlinear, "PosIncOnly", "SolutionControl", 160, 'b'),
+        new([2, 16, 17], StaticNonlinear, "MaxTotal", "SolutionControl", 76, 'i'),
+        new([2, 16, 17], StaticNonlinear, "MaxNull", "SolutionControl", 72, 'i'),
+        new([2, 16, 17], StaticNonlinear, "EvLumpTol", "SolutionControl", 96, 'd'),
+        new([2, 16, 17], StaticNonlinear, "MaxEvPerStp", "SolutionControl", 233, 'i'),
+        new([2, 16, 17], StaticNonlinear, "MaxIterCS", "SolutionControl", 112, 'i'),
+        new([2, 16, 17], StaticNonlinear, "MaxIterNR", "SolutionControl", 116, 'i'),
+        new([2, 16, 17], StaticNonlinear, "ItConvTol", "SolutionControl", 80, 'd'),
         // A staged case's results saved and time dependent materials (X5a and X5b of S08, 2026-12-22).
         new([16], StaticNonlinear, "StageSave", "SolutionControl", 221, 'b', (0, "End of Final Stage"), (1, "End of Each Stage"), (2, "Start and End of Each Stage"), (3, "Two or More Times In Each Stage")),
         new([16], StaticNonlinear, "StageMinIns", "SolutionControl", 225, 'i'),
         new([16], StaticNonlinear, "StageMinTD", "SolutionControl", 229, 'i'),
         new([16], StaticNonlinear, "TimeDepMat", "Nonlinearity", 0, 'b'),
-        new([2, 16], StaticNonlinear, "TFMaxIter", "TargetForce", 0, 'i'),
-        new([2, 16], StaticNonlinear, "TFTol", "TargetForce", 0, 'd'),
-        new([2, 16], StaticNonlinear, "TFAccelFact", "TargetForce", 0, 'd'),
-        new([2, 16], StaticNonlinear, "TFNoStop", "TargetForce", 0, 'b'),
+        new([2, 16, 17], StaticNonlinear, "TFMaxIter", "TargetForce", 0, 'i'),
+        new([2, 16, 17], StaticNonlinear, "TFTol", "TargetForce", 0, 'd'),
+        new([2, 16, 17], StaticNonlinear, "TFAccelFact", "TargetForce", 0, 'd'),
+        new([2, 16, 17], StaticNonlinear, "TFNoStop", "TargetForce", 0, 'b'),
         new([5, 6], ModalHistory + "1 - GENERAL", "HistoryType", "NonlinearDisp", 104, 'i', (1, "Transient"), (2, "Periodic")),
         new([5, 6], ModalHistory + "1 - GENERAL", "OutSteps", "SolutionControl", 44, 'i'),
         new([5, 6], ModalHistory + "1 - GENERAL", "StepSize", "SolutionControl", 48, 'd'),
@@ -63,6 +63,10 @@ public sealed partial class SdbEdits
         new([6], ModalHistory + "6 - NONLINEAR PARAMETERS", "ConvFactor", "SolutionControl", 205, 'd'),
         new([7, 8], DirectHistory + "1 - GENERAL", "OutSteps", "SolutionControl", 44, 'i'),
         new([7, 8], DirectHistory + "1 - GENERAL", "StepSize", "SolutionControl", 48, 'd'),
+        // The additional modal damping, in the places of a modal history's own (CaseDamping.Additional).
+        new([7, 8], DirectHistory + "1 - GENERAL", "MDampType", "NonlinearDisp", DampingKind + Disp, 'i', (0, "None"), (4, "Constant"), (6, "Interpolated"), (1, "Proportional"), (2, "Proportional"), (3, "Proportional")),
+        new([7, 8], DirectHistory + "1 - GENERAL", "MConstDamp", "NonlinearDisp", 92, 'd'),
+        new([7, 8], DirectHistory + "1 - GENERAL", "MaxModFreq", "NonlinearDisp", 84, 'd'),
         new([7, 8], DirectHistory + "4 - INTEGRATION PARAMETERS", "IntMethod", "Integration", 0, 'i', (1, "Newmark"), (2, "Wilson"), (3, "Collocation"), (4, "HilberHughesTaylor"), (5, "ChungHulbert")),
         new([7, 8], DirectHistory + "4 - INTEGRATION PARAMETERS", "Gamma", "Integration", 52, 'd'),
         new([7, 8], DirectHistory + "4 - INTEGRATION PARAMETERS", "Beta", "Integration", 60, 'd'),
@@ -98,7 +102,7 @@ public sealed partial class SdbEdits
     internal static readonly (int[] Types, string Table, string Field, string Value)[] CaseWords =
     [
         ([8], DirectHistory + "5 - NONLINEAR PARAMETERS", "SolScheme", "Iterative Events"),
-        ([2, 16], StaticNonlinear, "SolScheme", "Iterative Events"),
+        ([2, 16, 17], StaticNonlinear, "SolScheme", "Iterative Events"),
     ];
 
     /// <summary>The raw bytes of a case's block, null when the record has another shape.</summary>
@@ -117,8 +121,7 @@ public sealed partial class SdbEdits
     };
 
     /// <summary>Choices no save has shown, by field and SAP2000's word.</summary>
-    static readonly (string Field, string Word)[] CaseWordsNotProven = [("IntMethod", "Wilson"), ("IntMethod", "Collocation"), ("IntMethod", "ChungHulbert"),
-        ("StageSave", "Start and End of Each Stage"), ("StageSave", "Two or More Times In Each Stage")];
+    static readonly (string Field, string Word)[] CaseWordsNotProven = [];
 
     static int Place(CaseField f) => f.Block == "NonlinearDisp" ? f.At - Disp : f.At;
     static int Size(CaseField f) => f.Kind switch { 'd' => 8, 'i' => 4, _ => 1 };
@@ -139,6 +142,7 @@ public sealed partial class SdbEdits
             || f.Field is "LSPerIter" or "LSTol" or "LSStepFact" && Whole("UseLineSrch") == 0) return null;
         if (f.Block == "Integration" && f.Field != "IntMethod")
             return IntegrationPlaces.TryGetValue((Whole("IntMethod"), f.Field), out var own1) && block.Bytes.Length >= own1 + 8 ? Say(BitConverter.ToDouble(block.Bytes, own1)) : null;
+        if (f.Field is "MDampType" or "MConstDamp" or "MaxModFreq" && (Whole("MDampType") is var added && added == 0 || f.Field == "MConstDamp" && added != 4 || f.Field == "MaxModFreq" && block.Bytes[Place(f) - 1] == 0)) return null;
         if (f.Field == "ConstDamp" && loadCase.Field("NonlinearDisp")!.Items![0].Items![3].Bytes is var kind && BitConverter.ToInt32(kind, DampingKind) != 4) return null;
         if (f.Kind == 'd') return Say(BitConverter.ToDouble(block.Bytes, Place(f)));
         var n = f.Kind == 'i' ? BitConverter.ToInt32(block.Bytes, Place(f)) : block.Bytes[Place(f)];
@@ -155,7 +159,7 @@ public sealed partial class SdbEdits
         var c = List("LoadCases").Find(x => x.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no load case {name}.");
         var type = (int)c.Field("Type")!.Number;
         // A choice first: whether the numbers that go with it are in use depends on it.
-        foreach (var (table, field, value) in values.OrderBy(v => v.Field is "IntMethod" or "ModalCombo" or "DirCombo" or "UseLineSrch" or "LoadApp" or "ResultsSave" ? 0 : 1))
+        foreach (var (table, field, value) in values.OrderBy(v => v.Field is "IntMethod" or "ModalCombo" or "DirCombo" or "UseLineSrch" or "LoadApp" or "ResultsSave" or "MDampType" ? 0 : 1))
         {
             Exception No() => Refused($"load case {name} with {field} {value}");
             if (CaseWords.Any(w => w.Types.Contains(type) && w.Table.Equals(table, StringComparison.OrdinalIgnoreCase) && w.Field == field && w.Value.Equals(value, StringComparison.OrdinalIgnoreCase))) continue;
@@ -182,6 +186,8 @@ public sealed partial class SdbEdits
             if (f.Kind == 'd')
             {
                 if (!double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var d)) throw No();
+                // The byte before the highest modal frequency says whether there is one; 0 for none.
+                if (field == "MaxModFreq") { block.Bytes[Place(f) - 1] = (byte)(d > 0 ? 1 : 0); if (d <= 0) continue; }
                 BinaryPrimitives.WriteDoubleLittleEndian(at, d);
                 // The event lumping tolerance and the convergence tolerance each stand twice, side by side (V1 CPM-NLD).
                 if (field is "EvLumpTol" or "ItConvTol") BinaryPrimitives.WriteDoubleLittleEndian(at[8..], d);
@@ -198,6 +204,8 @@ public sealed partial class SdbEdits
             else if (f.Kind == 'b') n = value.ToUpperInvariant() switch { "YES" => 1, "NO" => 0, _ => throw No() };
             else if (!int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out n)) throw No();
             if (f.Kind == 'i') BinaryPrimitives.WriteInt32LittleEndian(at, n); else at[0] = (byte)n;
+            // With no additional modal damping a direct history names no modal case.
+            if (field == "MDampType" && n == 0 && c.Items![6] is { Kind: Kind.Raw, Bytes.Length: 13 } six) { six.Bytes = (byte[])six.Bytes.Clone(); BinaryPrimitives.WriteInt32LittleEndian(six.Bytes.AsSpan(4), 0); }
             // Several states saved: five bytes beside the choice go with it (W10's NC and ND, W5's NL1).
             if (field == "ResultsSave") foreach (var beside in new[] { 154, 155, 156, 158, 159 }) block.Bytes[beside] = (byte)n;
             // SAP2000 keeps an absolute direction factor of 1 for the combinations that use none (P16a, S07).
