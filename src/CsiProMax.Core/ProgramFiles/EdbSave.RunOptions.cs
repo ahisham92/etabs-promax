@@ -11,7 +11,7 @@ namespace CsiProMax.ProgramFiles;
 public static partial class EdbSave
 {
     const string SapfireTable = "Analysis Options - SAPFire Options", RecoveryTable = "Analysis Options - Design and Response Recovery Options";
-    const string FloorMeshTable = "Analysis Options - Automatic Mesh Settings for Floors", WallMeshTable = "Analysis Options - Automatic Rectangular Mesh Options for Walls";
+    const string ModelFloorMeshTable = "Analysis Options - Automatic Mesh Settings for Floors", ModelWallMeshTable = "Analysis Options - Automatic Rectangular Mesh Options for Walls";
     static readonly string[] RunTables = [SapfireTable, RecoveryTable, ToleranceTable];
     static readonly string[] Inclinations = ["MaxInclVertCol", "MaxInclHorzBmFlr"];
 
@@ -85,7 +85,7 @@ public static partial class EdbSave
     /// <summary>The floors' and walls' mesh rows on the AUTOMESHOPTIONS line: a general mesh has no localizing or merging word.</summary>
     static void MeshWords(StructuralModel m)
     {
-        var (floor, wall) = (m.DefinitionTables?.GetValueOrDefault(FloorMeshTable)?.FirstOrDefault() ?? [], m.DefinitionTables?.GetValueOrDefault(WallMeshTable)?.FirstOrDefault() ?? []);
+        var (floor, wall) = (m.DefinitionTables?.GetValueOrDefault(ModelFloorMeshTable)?.FirstOrDefault() ?? [], m.DefinitionTables?.GetValueOrDefault(ModelWallMeshTable)?.FirstOrDefault() ?? []);
         var (line, had) = MeshLine(m);
         if (line is null || floor.Count + wall.Count == 0) return;
         string? Row(Dictionary<string, string> row, string key) => row.GetValueOrDefault(key) is { Length: > 0 } v ? v : null;

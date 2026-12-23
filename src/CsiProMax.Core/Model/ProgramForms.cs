@@ -248,6 +248,7 @@ public static class ProgramForms
         // the concrete walls' code as it was (edits3 209).
         if (kind == "shear_wall" && known == CompositeWallCode)
             throw new ArgumentException($"{known} is the code of composite walls alone, which always use it: it is not a code to pick for {d.Name}. Set its values with its own table, '{d.TablePrefix}{known}'.");
+        ProgramFiles.EdbModel.OverwritesFollowCode(m, kind, known);
         m.Kept ??= new(StringComparer.OrdinalIgnoreCase);
         var rows = m.Kept.TryGetValue(CodesKept, out var have) ? have : m.Kept[CodesKept] = [];
         rows.RemoveAll(r => r.GetValueOrDefault("Kind") == kind);

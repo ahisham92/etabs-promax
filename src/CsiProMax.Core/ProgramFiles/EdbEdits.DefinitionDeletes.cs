@@ -173,6 +173,7 @@ public sealed partial class EdbEdits
             .Select(t => t.Field("Load")).Where(l => l is { Class: "S_TendonLoad" }).SelectMany(l => new[] { l!.Field("Transfer"), l.Field("Final") }).OfType<Value>().ToList();
         if (jacking.Any(v => v.Number == at)) throw Refused($"deleting load pattern {name}, which a tendon is stressed in");
         var other = list.Skip(at).Any(p => p.Field("NUserLateral")?.Number > 0);
+        LeaveTableSets(5, at, "load pattern " + name);
         RemoveLast(list, at, name, "load pattern", other ? null : () =>
         {
             foreach (var c in List(LoadsSection, LoadCaseList, "load cases"))
@@ -223,6 +224,7 @@ public sealed partial class EdbEdits
         // G4, G5: a staged construction case after it changed only by its index; NL2 starting from NL1 after it went from
         // initial case 5 to 4. Every case after it was marked 10002 where it was 0 (not run), as ETABS marks a case changed.
         var unread = list.Any(c => c.Items is { Count: > 9 } ci && c.Field("Type")?.Number is NonlinearStaticType or ResponseSpectrumType && ci[9].Number > at);
+        LeaveTableSets(3, at, "load case " + name);
         RemoveLast(list, at, name, "load case", unread ? null : () =>
         {
             foreach (var c in list)
@@ -254,6 +256,7 @@ public sealed partial class EdbEdits
                     throw Refused($"deleting combination {name}, which combination {combo.Items![0].Text} takes");
         // Before the end of the list: the combination goes, and a combination taking a later one moves its place down one
         // (D7b and F3 of 2026-12-05, ETABS 23.2 deleting C1: C3 = C2 x1 went from combination 2 to 1).
+        LeaveTableSets(4, at, "combination " + name);
         RemoveLast(list, at, name, "combination", () =>
         {
             foreach (var combo in list)
@@ -314,6 +317,21 @@ public sealed partial class EdbEdits
         var at = list.FindIndex(d => nameOf(d) == name) + 1;
         return at > 0 ? at : throw new InvalidDataException($"The model has no {kind} {name}.");
     }
+
+    /// <summary>The table sets of the Show Tables form (section 10) name their load cases (list 3), combinations (4) and load
+    /// patterns (5) by place: the one deleted goes out of them and a later one comes down one (Ehab's RC-PN, whose DB1 shows
+    /// DCON2, 2026-12-23). No save shows what the program does with a set that showed it.</summary>
+    void LeaveTableSets(int list, int at, string what)
+    {
+        foreach (var places in TableSetPlaces(list))
+        {
+            if (places.RemoveAll(v => v.Number == at) > 0) NotProvenInEtabs($"{what} deleted while a table set shows it");
+            foreach (var v in places.Where(v => v.Number > at)) v.Number--;
+        }
+    }
+
+    IEnumerable<List<Value>> TableSetPlaces(int list) => Model.SectionCount < 10 ? [] :
+        Model.Section(10).All("S_DBTableNamedSet").Select(t => t.Items!.Count > list ? t.Items[list].Items : null).OfType<List<Value>>();
 
     /// <summary>Takes the definition out of its list. One before the end is taken only where <paramref name="renumber"/>
     /// moves every later place it is named by, as ETABS's own save of such a delete showed.</summary>

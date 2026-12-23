@@ -153,11 +153,15 @@ public static partial class EdbSave
         : ModesChanged(got, meant) is { Count: > 0 } modes && AnalysisDefs.CaseType(meant).StartsWith("Modal", StringComparison.Ordinal) ? $"read back: case {meant.Name} has another {string.Join(", ", modes.Keys)}" : null;
 
     /// <summary>The joint a load case watches (LOADCONTROL ... JOINT "1" "Story2") left out when its story or its point is gone from the
-    /// model: the case then watches none, as the file has it once the joint is deleted (single changes, 2026-12-23).</summary>
+    /// model: the case then watches none (single changes, 2026-12-23). ETABS itself gives the case another joint without a word (GP10e:
+    /// the column's top at Story1 gone, joint 1 of Story2 watched), which would control a run by a joint nobody picked.</summary>
     static void WatchedJointsGone(StructuralModel m)
     {
         foreach (var c in m.LoadCases)
             c.Lines.RemoveAll(l => l.Contains("LOADCONTROL") && l.IndexOf("JOINT") is var at && at > 0 && at + 2 < l.Count
-                && (m.Point(E2kText.Unquote(l[at + 1])) is null || !m.Stories.Exists(x => x.Name == E2kText.Unquote(l[at + 2]))));
+                && (m.Point(E2kText.Unquote(l[at + 1])) is null || !m.Stories.Exists(x => x.Name == E2kText.Unquote(l[at + 2])) || Gone(E2kText.Unquote(l[at + 1]), E2kText.Unquote(l[at + 2]))));
+
+        // The plan point can still stand on another story, as the foot of a column whose top was watched (GP10e).
+        bool Gone(string point, string story) => !StandsAt(m, point, story) && !m.PointAssigns.Exists(p => p.Point == point && p.Story == story);
     }
 }
