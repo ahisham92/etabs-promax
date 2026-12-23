@@ -365,6 +365,9 @@ public static class DefineTables
         var word = !changed ? had : type.Trim().Equals("DAMPER", StringComparison.OrdinalIgnoreCase) ? "Damper - Exponential" : SapLinkTypeTables.Keys.FirstOrDefault(k => k.Equals(type.Trim(), StringComparison.OrdinalIgnoreCase)) ?? "Linear";
         if (!SapLinkTypeTables.TryGetValue(word, out var own)) return;
         general["LinkType"] = word;
+        // What a nonlinear type's stiffness and damping are taken from, SAP2000's own for a new one; a linear link has no such choice.
+        if (changed && word == "Linear") { general.Remove("StiffLOpt"); general.Remove("StiffDOpt"); }
+        else if (changed) { general.TryAdd("StiffLOpt", "Effective from Zero"); general.TryAdd("StiffDOpt", "Initial"); }
         var old = changed ? [] : (m.DefinitionTables.GetValueOrDefault(own) ?? []).Where(r => r.GetValueOrDefault("Link") == name).ToList();
         foreach (var t in SapHinges.Keys.Where(k => k.StartsWith("Link Property Definitions ", StringComparison.Ordinal) && k != SapLinkGeneral).ToList())
             if (HasRow(m, t, name)) Set(m, t, name, []);
