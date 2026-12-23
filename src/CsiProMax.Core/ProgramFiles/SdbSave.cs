@@ -1416,6 +1416,7 @@ public static partial class SdbSave
     // Story4 (divide_frames levels on D19011, cloud .SDB option run 2026-12-17).
     static readonly Dictionary<string, string[]> OnlyWhenUsed = new(StringComparer.OrdinalIgnoreCase) { ["FRAME LOADS - DISTRIBUTED"] = ["FOverLA", "FOverLB", "MOverLA", "MOverLB"], ["FRAME LOADS - POINT"] = ["Force", "Moment"], ["FRAME LOADS - STRAIN"] = ["Strain", "Curvature"], ["CONSTRAINT DEFINITIONS - DIAPHRAGM"] = ["SemiRigid"], ["FRAME LOADS - DEFORMATION"] = SdbEdits.DeformationNames, ["FRAME LOADS - TARGET FORCE"] = [.. SdbEdits.TargetForceNames, .. SdbEdits.TargetForceNames.Select(k => "RelLoc" + k)], ["LINK PROPERTY DEFINITIONS 07 - RUBBER ISOLATOR"] = ["TransK", "TransYield", "Ratio"], ["LINK PROPERTY DEFINITIONS 04 - DAMPER"] = ["TransK", "TransC", "CExp"], ["LINK LOADS - DEFORMATION"] = SdbEdits.DeformationNames, ["LINK LOADS - TARGET FORCE"] = [.. SdbEdits.TargetForceNames, .. SdbEdits.TargetForceNames.Select(k => "RelLoc" + k)], ["MASS SOURCE"] = ["LoadPat", "Multiplier"], ["FRAME SECTION PROPERTIES 01 - GENERAL"] = ["StartSection"], ["FRAME SECTION PROPERTIES 07 - BUILT UP I"] = ["FyTF", "FyW", "FyBF"], ["FRAME SECTION PROPERTIES 02 - CONCRETE COLUMN"] = ["NumBarsCirc", "NumBars3Dir", "NumBars2Dir", "NumCBars2", "NumCBars3"], ["LOAD CASE DEFINITIONS"] = ["ModalCase", "BaseCase", "Scale"], ["BRIDGE RESPONSE"] = ["Correspond"], ["LANE DEFINITION DATA"] = ["DiscSpanFac", "DiscLaneFac"], ["SECTION CUTS 1 - GENERAL"] = ["DesignType", "DesignAngle", "ElemSide", "AdvanceAxes", "GlobalX", "GlobalY", "GlobalZ", "AngleA", "AngleB", "AngleC"], ["VEHICLES 2 - GENERAL VEHICLES 1 - GENERAL"] = ["Notes"], ["VEHICLES 1 - STANDARD VEHICLES"] = ["ScaleFactor"], ["FLOOR VIBRATION EXCITATION SETS"] = ["Function"], ["VEHICLES 3 - GENERAL VEHICLES 2 - LOADS"] = ["InterAxle", "InterMinD", "InterMaxD"], ["GRID LINES"] = ["GridID", "TAngle", "AllVisible", "BubbleSize"],
         // A plane or asolid section's own fields, and the temperature of a temperature dependent material's rows (DB, 2026-12-23).
+        ["PROJECT INFORMATION"] = ["Data"], // no item of the file has a text yet (AR1, PI1)
         ["JOINT LOCAL AXES ASSIGNMENTS 1 - TYPICAL"] = ["AdvanceAxes"],
         ["FRAME HINGE ASSIGNS 09 - HINGE OVERWRITES"] = ["RelLength", "UseHngLenOW", "LimNegStiff"], // HO1, HO3 (2026-12-23)
         [SdbEdits.PanelZoneTable] = ["DoublerPl", "MajorStiff", "MinorStiff", "PZLink", "PZAxesAngle"],
@@ -1973,6 +1974,26 @@ public static partial class SdbSave
                         Do($"frame {frame}: releases", e => e.SetFrameReleases(frame, i, j));
                         break;
                 }
+            }
+        }
+
+        // File > Modify/Show Project Information: each item whose text changed (PI1, 2026-12-23).
+        {
+            const string table = "PROJECT INFORMATION";
+            var a = ByKey(was, table, "Item");
+            // The user's own rows are written as one list, when any of them changed, came or went (PI2).
+            List<Dictionary<string, string>> Own(Dictionary<string, List<Dictionary<string, string>>> t) =>
+                (t.GetValueOrDefault(table) ?? []).Where(r => !ProjectInformation.SapItems.Contains(S(r, "Item"), StringComparer.OrdinalIgnoreCase)).ToList();
+            var (ownWas, ownNow) = (Own(was), Own(now));
+            foreach (var r in ownWas.Concat(ownNow)) Handled(table, r);
+            if (now.ContainsKey(table) && !ownWas.Select(Row).SequenceEqual(ownNow.Select(Row)))
+                Do("project information rows of the user's own", e => e.SetProjectInfoOwn(ownNow.Select(r => (S(r, "Item"), S(r, "Data"))).ToList()));
+            foreach (var (item, r) in ByKey(now, table, "Item").Where(kv => !ownNow.Contains(kv.Value)))
+            {
+                var old = a.GetValueOrDefault(item);
+                Handled(table, r); if (old is not null) Handled(table, old);
+                var text = S(r, "Data");
+                if (text != (old is null ? "" : S(old, "Data"))) Do($"project information {item}", e => e.SetProjectInfo(item, text));
             }
         }
 

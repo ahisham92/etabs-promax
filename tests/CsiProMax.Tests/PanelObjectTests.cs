@@ -34,6 +34,15 @@ static class PanelObjectTests
     static string Kept(StructuralModel m) => string.Join("; ", new[] { "slab_panel", "support_line" }.SelectMany(k => PanelObjects.All(m, PanelObjects.Of(k)))
         .Select(o => $"{o.Name} {o.Story} " + string.Join(" ", o.Points.Select(p => $"{p[0]:0.###},{p[1]:0.###},{p[2]:0.###}"))));
 
+    /// <summary>A copy of a small model with slab panel SP1 as SAFE 16's record in this list of section 4: a test file, never a user's model.</summary>
+    static void TryFile(string from, string to, int list)
+    {
+        var file = ProgramModel.Open(from);
+        var m = EdbSave.Open(from);
+        new EdbEdits(file).TryPanel(m, "slab_panel", list, new PanelObjects.Item("SP1", m.Stories[1].Name, [[0, 0], [6000, 0], [6000, 4000], [0, 4000]], "", 0));
+        file.Write(to);
+    }
+
     static string Temp() => Path.Combine(Path.GetTempPath(), $"cpm-ga-{Guid.NewGuid():N}.EDB");
 
     /// <summary>GA1's two gauges and their properties, in a model in metres.</summary>
@@ -103,6 +112,14 @@ static class PanelObjectTests
             Check(PanelObjects.All(link.Model, PanelObjects.Of("quad_gauge")) is [{ } q] && q.Points.All(p => p[2] == 6.5), "the quad gauge");
             Run(link, "define_stories", """{"stories":[{"name":"L1","height":3.5,"was":"L1"}]}""");
             Check(PanelObjects.All(link.Model, PanelObjects.Of("quad_gauge")).Count == 0 && PanelObjects.All(link.Model, PanelObjects.Of("line_gauge")).Count == 1, "the story's own gauge goes with it");
+        });
+        yield return ("panel objects: a slab panel's record as SAFE 16 kept it is read field by field", () =>
+        {
+            // The first of the 16 in a SAFE 16.02 file: panel 1, a square of 1 m, with one area and two joints of the mesh in it.
+            var r = RecordLayouts.Shipped("ETABS").ReadRecord(Convert.FromHexString("010D535F50616E656C4F626A65637402000000013101000000010000000400000001040000000000000000000000000000000000F03F000000000000F03F0000000000000000010400000000000000000000000000000000000000000000000000F03F000000000000F03F0100000001010000000D00000002000000010200000008000000090000000101"));
+            string Of(string name) => string.Join(",", r.Field(name)!.Items!.Select(v => v.Kind == Kind.Double ? v.Double : v.Number));
+            Check(r.Class == "S_PanelObject" && r.Field("Name")!.Text == "1" && r.Field("Story")!.Number == 1 && r.Field("NumPoints")!.Number == 4, "its name, story and corners");
+            Check(Of("X") == "0,1,1,0" && Of("Y") == "0,0,1,1" && Of("Areas") == "13" && Of("Joints") == "8,9" && r.Field("On2")!.Number == 1, Of("X") + " / " + Of("Y") + " / " + Of("Areas") + " / " + Of("Joints"));
         });
         yield return ("panel objects: strain gauges go to the .e2k in ETABS's own words and come back", () =>
         {
@@ -261,6 +278,49 @@ static class PanelObjectTests
                 }
                 finally { Directory.Delete(folder, true); }
             });
+            yield return ("panel objects: in a file that holds a slab panel's own record, slab panels are read, drawn, changed and deleted in it; support lines stay beside it", () =>
+            {
+                var folder = Directory.CreateTempSubdirectory("cpm-panels-").FullName;
+                try
+                {
+                    var path = Path.Combine(folder, "a.EDB");
+                    TryFile(At("GA1.EDB"), path, 7);
+                    OfflineEtabs Open() { var e = new OfflineEtabs(); e.Replace((ProgramModelOpen.ReadItself(path) ?? throw new Exception("not read")).Model, ""); return e; }
+                    var link = Open();
+                    var (panel, line) = (PanelObjects.Of("slab_panel"), PanelObjects.Of("support_line"));
+                    var gauges = Said(link.Model);
+                    Check(PanelObjects.All(link.Model, panel) is [{ Name: "SP1", Points.Count: 4 } first] && first.Story == link.Model.Stories[1].Name && first.Points[2] is [6000, 4000, 3000], "read from the file: " + Kept(link.Model));
+                    Check((link.SaveIntoOpenedFile() ?? "").EndsWith("nothing to save", StringComparison.Ordinal) && Directory.GetFiles(folder).Length == 1, "an untouched save: " + link.LastSave);
+                    PanelObjects.Set(link.Model, panel, "SP1", link.Model.Stories[1].Name, [[0, 0], [3000, 0], [3000, 4000]], "", 0);
+                    PanelObjects.Set(link.Model, panel, "SP2", link.Model.Stories[2].Name, [[0, 0], [6000, 0], [6000, 2000], [0, 2000]], "", 0);
+                    PanelObjects.Set(link.Model, line, "SL1", link.Model.Stories[1].Name, [[0, 0], [6000, 0]], "", 0);
+                    var said = link.SaveIntoOpenedFile() ?? "";
+                    Check(said.Contains("Not proven") && said.Contains("SP2") && said.Contains("Not in a.EDB itself: support line SL1."), said);
+                    var beside = File.ReadAllText(PanelsKept.FileFor(path));
+                    Check(beside.Contains("SL1") && !beside.Contains("SP2"), beside);
+                    var back = Open();
+                    Check(Kept(back.Model) == Kept(link.Model) && Said(back.Model) == gauges, Kept(back.Model) + " / " + Kept(link.Model));
+                    var records = ProgramModel.Open(ProgramFile.Read(path)).Section(4).Items![7].Items!;
+                    Check(records.Select(r => r.Field("Story")!.Number).SequenceEqual([2, 1]), "stories counted from the top");
+                    // A story put in at the top, and one taken out with the panel on it.
+                    Run(back, "define_stories", """{"stories":[{"name":"Story1","height":3000,"was":"Story1"},{"name":"Story2","height":3000,"was":"Story2"},{"name":"Story3","height":3000}]}""");
+                    said = back.SaveIntoOpenedFile() ?? "";
+                    Check(Kept(Open().Model) == Kept(link.Model), "a story added: " + said + " " + Kept(Open().Model));
+                    PanelObjects.Delete(back.Model, panel, "SP1"); PanelObjects.Delete(back.Model, line, "SL1");
+                    back.SaveIntoOpenedFile();
+                    Check(Kept(Open().Model) == Kept(back.Model) && !Kept(back.Model).Contains("SP1") && !File.Exists(PanelsKept.FileFor(path)), "deleted: " + Kept(Open().Model));
+                    var whole = RecordCoverage.Check(ProgramFile.Read(path), RecordLayouts.Shipped("ETABS")).Where(r => !r.Same).ToList();
+                    Check(whole.Count == 0, "the file does not read back whole");
+                }
+                finally { Directory.Delete(folder, true); }
+            });
+            if (Environment.GetEnvironmentVariable("CPM_PANEL_TRY_OUT") is { Length: > 0 } tries)
+                yield return ("panel objects: files to try a slab panel's record in ETABS with", () =>
+                {
+                    Directory.CreateDirectory(tries);
+                    TryFile(At("GA1.EDB"), Path.Combine(tries, "GA6-list8.EDB"), 7);
+                    TryFile(At("GA1.EDB"), Path.Combine(tries, "GA6-list9.EDB"), 8);
+                });
             yield return ("panel objects: gauges on new points, a property changed and deleted, a story put in between, all read back", () =>
             {
                 var output = Temp();

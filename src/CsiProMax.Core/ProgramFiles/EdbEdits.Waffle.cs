@@ -16,7 +16,7 @@ namespace CsiProMax.ProgramFiles;
 public sealed partial class EdbEdits
 {
     /// <summary>A waffle slab's ribs: overall depth, stem widths at the top and bottom, and the rib spacing along local
-    /// axes 1 and 2 (the .e2k's SLABRIBSPACINGDIR1 and DIR2).</summary>
+    /// axes 1 and 2 (the .e2k's SLABRIBSPACING1 and SLABRIBSPACING2).</summary>
     public sealed record WaffleRibs(double OverallDepth, double WidthTop, double WidthBottom, double Spacing1, double Spacing2);
 
     const int WaffleSlab = 4;
@@ -28,7 +28,7 @@ public sealed partial class EdbEdits
     /// (FS21 of FINALSAVES) or of SAFE 20.1's (slab-waffle.FDB).</summary>
     public void AddWaffleSlabProperty(string name, string like, string modeling, double thickness, WaffleRibs ribs)
     {
-        var model = modeling switch { "ShellThin" => 1, "ShellThick" => 2, _ => throw Refused($"a waffle slab of modelling type {modeling}; the proven ones are ShellThin and ShellThick") };
+        var model = IsSafe20 && modeling == "Membrane" ? throw Refused("a waffle slab of modelling type Membrane; the proven ones are ShellThin and ShellThick") : ModelingCode(modeling);
         if (!(thickness > 0)) throw Refused($"a thickness of {N(thickness)}");
         if (!(ribs.OverallDepth > thickness) || !(ribs.WidthTop > 0) || !(ribs.WidthBottom > 0) || !(ribs.Spacing1 > ribs.WidthTop) || !(ribs.Spacing2 > ribs.WidthTop))
             throw Refused("waffle ribs that do not fit the slab");
