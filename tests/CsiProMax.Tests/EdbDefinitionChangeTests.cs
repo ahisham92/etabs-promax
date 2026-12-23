@@ -20,6 +20,8 @@ static class EdbDefinitionChangeTests
         if (Environment.GetEnvironmentVariable("CPM_LINK_CHANGES") is { Length: > 0 } saves && File.Exists(Path.Combine(saves, "LC0.EDB")))
             foreach (var save in new[] { "LC1", "LC2" })
                 yield return ($"edb definition change: links, springs and load patterns changed as ETABS saved them ({save})", () => AsEtabs(saves, save));
+        if (Environment.GetEnvironmentVariable("CPM_LINK_CHANGES") is { Length: > 0 } gaps && File.Exists(Path.Combine(gaps, "GP4.EDB")))
+            yield return ("edb definition change: links with two and three nonlinear directions from their form, as ETABS saved them (GP4)", () => FormLinks(Path.Combine(gaps, "GP4.EDB")));
         if (Environment.GetEnvironmentVariable("CPM_00_BASE") is not { Length: > 0 } file || !File.Exists(file)) yield break;
         yield return ("edb definition change: a gap's stiffness changed keeps its opening, mass, place and GUID", () => On(file, Gap));
         yield return ("edb definition change: a linear link keeps its coupled terms, and loses those of a direction taken off", () => On(file, Coupled));
@@ -60,6 +62,43 @@ static class EdbDefinitionChangeTests
                 // ETABS adds a multi-step case to a Pattern Live - Auto pattern at each table edit of the script.
                 && !(d.Section == 6 && d.Path == "/3")).ToList();
         Check(diffs.Count == 0, diffs.Count + ": " + string.Join(" | ", diffs.Take(12).Select(d => $"{d.Section} {d.Path}: {d.Ours} / {d.Theirs}")));
+    });
+
+    /// <summary>The five links script GP4 made in ETABS 23.2 (2026-12-23), made again beside them from the form's rows.</summary>
+    static void FormLinks(string file) => On(file, b =>
+    {
+        static Dictionary<string, string> Row(string name, string dof, double ke, double ce, params (string, string)[] more)
+        {
+            var r = new Dictionary<string, string> { ["Name"] = name, ["Direction"] = dof, ["Fixed"] = "No", ["TransKE"] = CsiProMax.E2k.E2kText.Number(ke), ["TransCE"] = CsiProMax.E2k.E2kText.Number(ce) };
+            foreach (var (k, v) in more) r[k] = v;
+            return r;
+        }
+        static Dictionary<string, string>[] Points(string name, string dof, double ke, double ce, params (string, string)[] more) =>
+        [
+            Row(name, dof, ke, ce, [.. more, ("TransPoint", "1"), ("Displ", "-2"), ("Force", "-100")]),
+            new() { ["Name"] = name, ["Direction"] = dof, ["TransPoint"] = "2", ["Displ"] = "0", ["Force"] = "0" },
+            new() { ["Name"] = name, ["Direction"] = dof, ["TransPoint"] = "3", ["Displ"] = "3", ["Force"] = "150" },
+        ];
+        object two = new { U1 = new { stiffness = 5000.0, damping = 20.0 }, U2 = new { stiffness = 1000.0, damping = 10.0 } };
+        object three = new { U1 = new { stiffness = 5000.0, damping = 20.0 }, U2 = new { stiffness = 1000.0, damping = 10.0 }, U3 = new { stiffness = 900.0 } };
+        b.Save(e =>
+        {
+            Rows(e, "T DAMPER", "DAMPER", "Damper - Exponential", two, Row("T DAMPER", "U1", 5000, 20, ("TransK", "6000"), ("TransC", "300"), ("TransCExp", "0.5")), Row("T DAMPER", "U2", 1000, 10, ("TransK", "1100"), ("TransC", "200"), ("TransCExp", "0.6")));
+            Rows(e, "T WEN", "PLASTIC (WEN)", "Plastic Wen", two, Row("T WEN", "U1", 5000, 20, ("TransK", "6000"), ("TransYield", "100"), ("TransRatio", "0.1"), ("TransExp", "2")), Row("T WEN", "U2", 1000, 10, ("TransK", "1100"), ("TransYield", "90"), ("TransRatio", "0.2"), ("TransExp", "3")));
+            Rows(e, "T MLE", "MULTILINEAR ELASTIC", "Multilinear - Elastic", two, [.. Points("T MLE", "U1", 5000, 20), .. Points("T MLE", "U2", 1000, 10)]);
+            Rows(e, "T MLP", "MULTILINEAR PLASTIC", "Multilinear - Plastic", two, [.. Points("T MLP", "U1", 5000, 20, ("HysType", "Kinematic")), .. Points("T MLP", "U2", 1000, 10, ("HysType", "Takeda"))]);
+            Rows(e, "T FRICTION", "FRICTION ISOLATOR", "Isolator - Friction", three, Row("T FRICTION", "U1", 5000, 20, ("TransK", "6000"), ("TransC", "5")),
+                Row("T FRICTION", "U2", 1000, 10, ("TransK", "1100"), ("Slow", "0.04"), ("Fast", "0.06"), ("Rate", "0.01"), ("Radius", "2000")), Row("T FRICTION", "U3", 900, 0, ("TransK", "950"), ("Slow", "0.05"), ("Fast", "0.07"), ("Rate", "0.02"), ("Radius", "2500")));
+        });
+        static string Say(Value v) => v.Items is { } items ? "[" + string.Join(" ", items.Select(Say)) + "]" : v.Kind == RecordLayouts.Kind.Double ? CsiProMax.E2k.E2kText.Number(v.Double) : v.Kind == RecordLayouts.Kind.Text ? v.Text : v.Number.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        foreach (var name in new[] { "DAMPER", "WEN", "MLE", "MLP", "FRICTION" })
+        {
+            var (ours, theirs) = (b.Of("Links", "T " + name).Fields, b.Of("Links", "GP " + name).Fields);
+            var off = Enumerable.Range(2, ours.Count - 2).Where(k => k != 30 && Say(ours[k]) != Say(theirs[k])
+                // A fixed length damper that is off: ETABS's own form gives its defaults (I11), its API leaves the four at 0 (GP4).
+                && !(name == "DAMPER" && k == 15 && ours[k].Items!.Select((x, i) => (x, i)).All(x => x.i is >= 12 and <= 15 || x.x.Double == theirs[k].Items![x.i].Double))).ToList();
+            Check(off.Count == 0, name + ": " + string.Join(" | ", off.Select(k => $"{k}: {Say(ours[k])} / {Say(theirs[k])}")));
+        }
     });
 
     sealed class Bench(string source, string folder)
