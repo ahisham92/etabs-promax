@@ -133,7 +133,7 @@ public static partial class EdbModel
             var a = new Dictionary<(string, string), string>();
             foreach (var x in shells4) a.TryAdd((AreaName(x), Story(x.Field("Story")!.Number)), x.Field("Name")!.Text);
             // The combinations ETABS's .e2k leaves out: its default design ones (request 13, K06).
-            var auto = Records(s6, 5).Where(c => c.Items is { Count: > 48 } ci && ci[48].Number == 1).Select(c => c.Field("Name")!.Text).ToHashSet(StringComparer.Ordinal);
+            var auto = Records(s6, 5).Where(c => c.Items is { Count: > 53 } ci && ci[ComboAuto(c)].Number == 1).Select(c => c.Field("Name")!.Text).ToHashSet(StringComparer.Ordinal);
             return new ObjectNames(j, f, a) { AutoCombos = auto, Seconds = seconds, ColumnBars = EdbSave.ColumnBarNames(s2) };
         }
 
