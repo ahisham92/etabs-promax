@@ -1026,14 +1026,14 @@ public static partial class S2kReader
         }
         // A frame temperature by element is the Modeler's own; a gradient or a joint pattern is kept as SAP2000 has it.
         var frameTemps = use("FRAME LOADS - TEMPERATURE");
-        foreach (var r in frameTemps.Where(r => !(S(r, "Type", "Temperature").Equals("Temperature", StringComparison.OrdinalIgnoreCase) && S(r, "JtPattern").Length == 0)))
+        foreach (var r in frameTemps.Where(r => !(S(r, "Type", "Temperature").Equals("Temperature", StringComparison.OrdinalIgnoreCase) && !ByPattern(r))))
             if (frameAt.TryGetValue(S(r, "Frame"), out var f)) Keep(FrameOf(f), "Frame Loads - Temperature", r, "Frame");
-        Temperatures(frameTemps.Where(r => S(r, "Type", "Temperature").Equals("Temperature", StringComparison.OrdinalIgnoreCase) && S(r, "JtPattern").Length == 0).ToList(), "Frame", frameAt, "frame_temperature", (o, s, tk) => m.LineLoads.Add(new LineLoad { Object = o, Story = s, Tokens = tk }));
+        Temperatures(frameTemps.Where(r => S(r, "Type", "Temperature").Equals("Temperature", StringComparison.OrdinalIgnoreCase) && !ByPattern(r)).ToList(), "Frame", frameAt, "frame_temperature", (o, s, tk) => m.LineLoads.Add(new LineLoad { Object = o, Story = s, Tokens = tk }));
         foreach (var r in use("FRAME LOADS - STRAIN"))
             if (frameAt.TryGetValue(S(r, "Frame"), out var f))
             {
                 var component = S(r, "Component", "Strain11");
-                if (S(r, "JtPattern").Length > 0 || !component.StartsWith("Strain", StringComparison.OrdinalIgnoreCase)) { Keep(FrameOf(f), "Frame Loads - Strain", r, "Frame"); continue; }
+                if (ByPattern(r) || !component.StartsWith("Strain", StringComparison.OrdinalIgnoreCase)) { Keep(FrameOf(f), "Frame Loads - Strain", r, "Frame"); continue; }
                 m.LineLoads.Add(new LineLoad { Object = f.Label, Story = f.Story, Tokens = AnalysisDefs.LoadTokens("frame_strain", S(r, "LoadPat"), new Dictionary<string, double> { ["strain"] = D(r, "Strain", D(r, "Value")) }, component[6..]) });
             }
 
@@ -1045,13 +1045,13 @@ public static partial class S2kReader
             m.AreaLoads.Add(new AreaLoad { Object = a.Label, Story = a.Story, Tokens = AnalysisDefs.LoadTokens("shell_uniform", S(r, "LoadPat"), new Dictionary<string, double> { ["value"] = D(r, "UnifLoad") }, Dir(S(r, "Dir", "Gravity"))) });
         }
         var areaTemps = use("AREA LOADS - TEMPERATURE");
-        bool PlainTemp(Dictionary<string, string> r) => S(r, "Type", "Temperature").Equals("Temperature", StringComparison.OrdinalIgnoreCase) && S(r, "JtPattern").Length == 0;
+        bool PlainTemp(Dictionary<string, string> r) => S(r, "Type", "Temperature").Equals("Temperature", StringComparison.OrdinalIgnoreCase) && !ByPattern(r);
         foreach (var r in areaTemps.Where(r => !PlainTemp(r)))
             if (areaAt.TryGetValue(S(r, "Area"), out var a)) Keep(AreaOf(a), "Area Loads - Temperature", r, "Area");
         Temperatures(areaTemps.Where(PlainTemp).ToList(), "Area", areaAt, "shell_temperature", (o, s, tk) => m.AreaLoads.Add(new AreaLoad { Object = o, Story = s, Tokens = tk }));
         foreach (var r in use("AREA LOADS - STRAIN"))
             if (areaAt.TryGetValue(S(r, "Area"), out var a))
-                if (S(r, "JtPattern").Length > 0 || !S(r, "Component", "Strain11").StartsWith("Strain", StringComparison.OrdinalIgnoreCase)) Keep(AreaOf(a), "Area Loads - Strain", r, "Area");
+                if (ByPattern(r) || !S(r, "Component", "Strain11").StartsWith("Strain", StringComparison.OrdinalIgnoreCase)) Keep(AreaOf(a), "Area Loads - Strain", r, "Area");
                 else m.AreaLoads.Add(new AreaLoad { Object = a.Label, Story = a.Story, Tokens = AnalysisDefs.LoadTokens("shell_strain", S(r, "LoadPat"), new Dictionary<string, double> { ["strain"] = D(r, "Strain", D(r, "Value")) }, S(r, "Component").Replace("Strain", "", StringComparison.OrdinalIgnoreCase)) });
 
         void Joint(string table, string kind, (string Sap, string Key)[] keys)
@@ -1069,6 +1069,10 @@ public static partial class S2kReader
         Joint("JOINT LOADS - FORCE", "joint_force", [("F1", "fx"), ("F2", "fy"), ("F3", "fz"), ("M1", "mx"), ("M2", "my"), ("M3", "mz")]);
         Joint("JOINT LOADS - GROUND DISPLACEMENT", "joint_displacement", [("U1", "ux"), ("U2", "uy"), ("U3", "uz"), ("R1", "rx"), ("R2", "ry"), ("R3", "rz")]);
     }
+
+    // A load given by a joint pattern. SAP2000 26.3's own rows say "None" for a load with none (C1h, 2026-12-23): such a load is the
+    // Modeler's own, and was kept as a row of SAP2000's, where the Engine could not replace or delete it.
+    private static bool ByPattern(Dictionary<string, string> r) => S(r, "JtPattern") is { Length: > 0 } p && !p.Equals("None", StringComparison.OrdinalIgnoreCase);
 
     private static void Temperatures(List<Dictionary<string, string>> rows, string field, Dictionary<string, (string Label, string Story)> at, string kind, Action<string, string, List<string>> add)
     {
