@@ -132,11 +132,13 @@ static class SafeKeptTests
                     File.Copy(real, work); File.SetAttributes(work, FileAttributes.Normal);
                     var engine = new OfflineEtabs(ProgramModelOpen.ReadItself(work)!.Model);
                     var had = SafeKept.All(engine.Model).Count(); var slab = engine.Model.ShellSections.First(s => !s.IsWall && !s.IsDeck).Name;
+                    // A slab the model keeps orthotropic already has its row (Col_Stiff of the second P0155 file).
+                    var more = SafeKept.All(engine.Model).Any(x => x.Table == SafeKept.Slabs && x.Name == slab) ? 1 : 2;
                     Run(engine, "define_spring", new { kind = "area", name = "AT", values = new { U3 = 5000.0 }, extras = new { NonlinOpt3 = "Tension Only" } });
                     Run(engine, "define_table_rows", new { table = SafeKept.Prefix + SafeKept.Slabs, name = slab, rows = new[] { new Dictionary<string, string> { ["Orthotropic?"] = "Yes", ["Effective Thickness 1"] = "0.3", ["Effective Thickness 2"] = "0.31", ["Effective Thickness 12"] = "0.32" } } });
                     var said = engine.SaveIntoOpenedFile() ?? "";
                     var back = SafeKept.All(ProgramModelOpen.ReadItself(work)!.Model).ToList();
-                    Check(!File.Exists(SafeKept.FileFor(work)) && back.Count == had + 2 && back.Any(x => x.Name == "AT" && x.Row["NonlinOpt3"] == "Tension Only") && back.Any(x => x.Name == slab && x.Row["Effective Thickness 12"] == "0.32"), $"{had} rows became {back.Count}: {said}");
+                    Check(!File.Exists(SafeKept.FileFor(work)) && back.Count == had + more && back.Any(x => x.Name == "AT" && x.Row["NonlinOpt3"] == "Tension Only") && back.Any(x => x.Name == slab && x.Row["Effective Thickness 12"] == "0.32"), $"{had} rows became {back.Count}: {said}");
                 }
                 finally { Directory.Delete(dir, true); }
             });

@@ -27,7 +27,7 @@ public sealed partial class EdbEdits
         if (property is not null && at == 0) throw new InvalidDataException($"The model has no line spring {property}.");
         if (f.Items![FLineSpring].Kind != RecordLayouts.Kind.Int32) throw NoTemplate($"frame {frame}'s line spring slot");
         f.Items[FLineSpring].Number = at;
-        NotProven($"line spring on frame {frame}");
+        NotProvenIn227($"line spring on frame {frame}");
         Changed();
     }
 }

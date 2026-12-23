@@ -21,6 +21,13 @@ public sealed partial class EdbEdits
         if ((IsSafe20 || IsSafe227) && !unproven.Contains(what)) unproven.Add(what);
     }
 
+    /// <summary>The same for a change SAFE 20.1 has read from our own file since (Ehab 2026-12-23, issue 784: 30 of the 33 changes
+    /// of safe20-not-proven.FDB came back as they were made): said on a SAFE 22.7 file only, which nobody has opened yet.</summary>
+    void NotProvenIn227(string what)
+    {
+        if (IsSafe227) NotProven(what);
+    }
+
     /// <summary>A SAFE 22.7 file (format 23.01), which takes ETABS 23.2's steps (Safe227Records).</summary>
     internal bool IsSafe227 => Safe227Records.Is(Model.File.Program, Model.Version);
 
@@ -128,6 +135,6 @@ public sealed partial class EdbEdits
         FloorShape(f, joints);
         foreach (var k in new[] { 0, 2, 3, 5, 6, 8 }) SetDouble(axes[k], 0 - axes[k].Double);
         Changed();
-        NotProven($"floor {area} reversed");
+        NotProvenIn227($"floor {area} reversed");
     }
 }

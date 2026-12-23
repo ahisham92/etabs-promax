@@ -37,7 +37,7 @@ public sealed partial class EdbEdits
     {
         if (mass < 0 || double.IsNaN(mass)) throw Refused($"an added mass of {mass}");
         var record = FrameRecord(frame);
-        NotProven($"added mass on frame {frame}");
+        NotProvenIn227($"added mass on frame {frame}");
         var field = record.Field("Mass") ?? throw NoTemplate("a frame's added mass field");
         var at = record.Items!.IndexOf(field);
         record.Items[at] = mass == 0 ? new Value { Kind = Kind.Record, Name = "Mass" }
@@ -50,7 +50,7 @@ public sealed partial class EdbEdits
     public void SetFramePartialFixity(string frame, double[,] springs)
     {
         var record = FrameRecord(frame);
-        NotProven($"partial fixity on frame {frame}");
+        NotProvenIn227($"partial fixity on frame {frame}");
         var field = record.Field("Fixity") ?? throw NoTemplate("a frame's partial fixity field");
         var at = record.Items!.IndexOf(field);
         var values = new List<Value>();
@@ -73,7 +73,7 @@ public sealed partial class EdbEdits
     public void SetFrameInsertion(string frame, bool mirror2, double zi, double zj)
     {
         var record = FrameRecord(frame);
-        NotProven($"insertion point of frame {frame}");
+        NotProvenIn227($"insertion point of frame {frame}");
         var f = record.Items!;
         if (f[MirrorAt(record)].Kind != Kind.Byte && f[MirrorAt(record)].Kind != Kind.Int32) throw NoTemplate("a frame's mirror field");
         f[MirrorAt(record)].Number = mirror2 ? 1 : 0;

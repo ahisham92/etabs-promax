@@ -96,23 +96,18 @@ built one after another in one file by `Safe20UnprovenTests` (set `CPM_SAFE_UNPR
 
 | What | Built from | What a save would show |
 | --- | --- | --- |
-| Frames: added mass, partial fixity, insertion point, end offsets, output stations, line spring | ETABS's Frame record, whose fields SAFE keeps 8 places earlier from field 127 on | One beam with each, set in SAFE |
-| A brace, a column drawn between two points, a column above another one, a beam's end moved to another joint, a sloping wall deleted | ETABS's saves (R41, M03, S02) | The same drawn in SAFE |
+| A column drawn between two points, a column on the plan point of one over several stories, a sloping wall deleted | ETABS's saves (R41, M03, S02) | The same drawn in SAFE |
 | Column sections: bar sizes | ETABS's column bar record. The bars drawn in the section follow its cover, ties, bar size and counts (bars that do not fit are left as drawn), as on every column of Ehab's saves and of the ETABS and SAFE 22.7 files | A column section with other longitudinal and tie bars |
 | A wall property's thickness or modelling type changed | The thicknesses a new wall property gets (`CPM-W8` from Wall1) and a slab's modelling type | One wall property made thicker |
-| A story added | ETABS's S01 and S02 | A second story in a SAFE model |
-| Floors: three corners, a corner moved, reversed, made an opening | Floors of 4 to 49 corners in SAFE files; ETABS's G03, E5, FS17 | A triangle, Reshape, Reverse (if SAFE has it) and Opening on one floor |
-| A second uniform load of one pattern on a floor, a temperature gradient | ETABS's load records | Both on one floor |
-| A null line and its slab line release | ETABS's R27 to R29 | One drawn in SAFE |
-| Punching: Stud Rails, the Radial pattern, Edge 2 to 4 and Corner 2 to 4 | ETABS 20.0 and 23.2 (P5, U2c), the same PunchOpenings record; the places counted on from Ehab's Edge 1 and Corner 1 | `punch-reinf-2`, `punch-edge-3`, `punch-corner-3` |
-| Slab design preferences other than phi shear, Clear Cover Top and the code; the cracking option MinCompRat | The same record's fields in the order of SAFE's table | `slab-pref-2`: Clear Cover Bottom |
-| Design strips: None, Column or Middle where the strips crossing are not all marked, another rebar material, a column beside the strip's line | Ehab's strips | A strip crossing two unmarked ones, made Column |
-| Tendons: another slab depth or place, no jacking, layer Other | `tendon-new` and `tendon-layer-b` | A tendon in a slab that is not 10 in deep |
+| Punching: Edge 2, Edge 4, Corner 2 and Corner 4 | The places counted on from Edge 1 and 3, Corner 1 and 3 | One of each |
+| Slab design preferences for post-tensioning (PTCGSTop, PTCGSBotExt, PTCGSBotInt); the cracking option MinCompRat | The same record's fields in the order of SAFE's table | One of them changed |
+| Design strips made None, or taken off, with strips crossing them | Ehab's strips | A strip crossing two others, made None |
+| Tendons: another slab depth, other spans, no jacking | `tendon-new` and `tendon-layer-b` | A tendon in a slab that is not 10 in deep |
 | A trapezoid of a size SAFE was not seen to make | The closest torsion rule found: ETABS's mesh with about 90 elements, plus the area times the square of the centroid's distance from mid-depth. It is 0.06%, 0.12% and 0.06% off SAFE's own constant on its three saves (ETABS's own rule: 1.3%, 3.9% and 1.0%) | Two more sizes |
 | Steel I, trapezoid and circle in a model that is not in inches; a steel I with very thin parts | The rules of Ehab's saves, which hold a section's proportions only: the same numbers typed in kN and m give his values | One of each in a metric SAFE model |
 | Slab rebar drawn in a model that is not in inches | Ehab's slab rebar saves, SAFE's 12 in default spacing turned into the file's unit | One drawn in a metric SAFE model |
 | A steel I with two different flanges and a fillet | `sec-steel-i-2` and `sec-steel-i-fillet` together | The same made in SAFE |
-| Hyperstatic case with a scale other than 1, a section cut turned about Z, display colours, table sets | ETABS's records | One of each |
+| Display colours, table sets | ETABS's records | One of each |
 | A design strip whose width at its end, or on its left and right, differs | ETABS's strip record: the four widths, start left and right, end left and right | A strip 1 m wide at its start and 2 m at its end |
 | The size of a point load (Load Size X, Y, for punching) | The two lengths after a joint load's moments in real SAFE 22.7 files | One load of 300 x 500, to say which of the two is X |
 | The size of a point load in the .f2k (X Dimension, Y Dimension) | ETABS 23.2's table of the same name, Joint Loads Assignments - Force | A .f2k of SAFE's with a point load that has a size |
@@ -124,7 +119,20 @@ built one after another in one file by `Safe20UnprovenTests` (set `CPM_SAFE_UNPR
 | A slab's Orthotropic option and effective thicknesses 1, 2 and 12 | The three thicknesses after the waffle ribs (8 in in every property) and the yes/no after them | A slab made orthotropic with 5, 6 and 7 in |
 | A nonlinear case's floor cracking: short or long term, tolerance, iterations, creep, shrinkage, aging | The case's own CrackSec record, which holds the form's defaults (SAFE 20.1 only) | `last-values-1`, below |
 | Advanced Modeling Options: 2D Plate | The six active degrees of freedom, as ETABS keeps a plane model | 2D Plate ticked in SAFE |
-| A temperature with a gradient on a beam or column | ETABS's Frame temperature record: the number after the temperature, as a floor's | One beam with 20 at the top and 10 at the bottom |
+| A temperature on a beam or column | Real SAFE 22.7 models, which keep a top and a bottom temperature as a floor's | One beam with 20 at the top and 10 at the bottom |
+
+SAFE 20.1 has read these from our own file as they were made (Ehab, 2026-12-23, #784 comment 7990348981: 30 of the 33 changes of
+`safe20-not-proven.FDB`, through SAFE's tables by its API, not looked at in the forms). They are off this list for SAFE 20.1 and
+stay not proven for SAFE 22.7, which nobody has opened a file of ours in yet:
+
+- Frames: a brace, added mass, partial fixity, insertion point, end offsets, line spring, the least number of output stations, a
+  beam's end moved to another joint, a column above another one; a story added.
+- Floors: three corners, a corner moved, reversed, made an opening, a second uniform load of one pattern. A null line with its slab line release.
+- Punching: Stud Rails, Radial, Edge 3 and Corner 3. Slab design preferences Phi Tension, Phi Compression and Clear Cover Bottom.
+- Strips: another rebar material, a column beside the line, made Column or Middle where not all the strips crossing are marked. A
+  tendon on layer Other. A hyperstatic case with scale 1.1. A section cut turned about Z.
+- A floor's temperature: SAFE read ours, and showed a fault with it. SAFE keeps a top and a bottom temperature, not one with a
+  gradient, so a uniform temperature written until then showed as none. Both are now written where SAFE reads them.
 
 Not known: SAFE's exact rule for a trapezoid's torsion constant. About 25,000 meshes and closed formulas were tried on 2026-12-23; none gives all
 three saves to the digit.

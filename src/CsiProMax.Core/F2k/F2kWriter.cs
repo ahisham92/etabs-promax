@@ -831,12 +831,18 @@ public static class F2kWriter
         // Temperatures on slabs, beams and columns, and their gradient through the depth, in ETABS 23.2's fields of the two
         // tables, which SAFE's other object load tables share (not proven: no .f2k of SAFE's with one is at hand).
         var temps = 0;
-        void Temperatures(IEnumerable<(string Name, string Pattern, List<string> Tokens)> on, string table, string uniform, string gradient)
+        void Temperatures(IEnumerable<(string Name, string Pattern, List<string> Tokens, ObjectLoad Own)> on, Func<ObjectLoad, double?> depth, string table, string uniform, string gradient)
         {
             var rows = new List<IReadOnlyList<(string, string)>>();
             foreach (var l in on)
             {
                 double t = Tok(l.Tokens, "T", 0), g = Tok(l.Tokens, "TEMPGRAD", 0);
+                // SAFE's own top and bottom temperatures (a model from its .FDB) are a gradient over the object's depth here.
+                if (Tok(l.Tokens, "TEMPTOP", t) - Tok(l.Tokens, "TEMPBOT", t) is var over and not 0)
+                {
+                    if (depth(l.Own) is not > 0) notes.Add($"The temperature difference of {l.Name} in {l.Pattern} between its top and bottom is left out: its section has no depth.");
+                    else g = over / depth(l.Own)!.Value;
+                }
                 temps++;
                 if (t != 0) rows.Add(Row(("UniqueName", l.Name), ("Load Pattern", l.Pattern), ("Temperature Type", "Temperature"), (uniform, N(t))));
                 if (g != 0) rows.Add(Row(("UniqueName", l.Name), ("Load Pattern", l.Pattern), ("Temperature Type", "Temperature Gradient " + gradient), ("Temperature Gradien " + gradient, N(g))));
@@ -845,8 +851,8 @@ public static class F2kWriter
         }
         bool Temp(ObjectLoad l) => string.Equals(l.Story, story, StringComparison.OrdinalIgnoreCase) && E2kText.Unquote(E2kText.Value(l.Tokens, "TYPE") ?? "") == "TEMP";
         var lineOf = lineRows.GroupBy(l => l.Source.Label + "@" + l.Source.Story, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First().Label, StringComparer.Ordinal);
-        Temperatures(m.AreaLoads.Where(l => Temp(l) && areaOf.ContainsKey(l.Object)).Select(l => (areaOf[l.Object], l.Pattern, l.Tokens)), "AREA LOAD ASSIGNMENTS - TEMPERATURE", "Temperature Change", "3-3");
-        Temperatures(m.LineLoads.Where(l => Temp(l) && lineOf.ContainsKey(l.Object + "@" + l.Story)).Select(l => (lineOf[l.Object + "@" + l.Story], l.Pattern, l.Tokens)), "FRAME LOADS ASSIGNMENTS - TEMPERATURE", "Temperature", "2-2");
+        Temperatures(m.AreaLoads.Where(l => Temp(l) && areaOf.ContainsKey(l.Object)).Select(l => (areaOf[l.Object], l.Pattern, l.Tokens, (ObjectLoad)l)), l => ProgramFiles.EdbSave.FloorDepth(m, l), "AREA LOAD ASSIGNMENTS - TEMPERATURE", "Temperature Change", "3-3");
+        Temperatures(m.LineLoads.Where(l => Temp(l) && lineOf.ContainsKey(l.Object + "@" + l.Story)).Select(l => (lineOf[l.Object + "@" + l.Story], l.Pattern, l.Tokens, (ObjectLoad)l)), l => ProgramFiles.EdbSave.FrameDepth(m, l), "FRAME LOADS ASSIGNMENTS - TEMPERATURE", "Temperature", "2-2");
         loads += temps;
         var skipped = LoadSets.Expanded(m).Count(l => string.Equals(l.Story, story, StringComparison.OrdinalIgnoreCase)) + m.LineLoads.Count(l => string.Equals(l.Story, story, StringComparison.OrdinalIgnoreCase))
             - surface.Count - lineLoads.Count - trapezoids.Count - beamPoints.Count - temps;

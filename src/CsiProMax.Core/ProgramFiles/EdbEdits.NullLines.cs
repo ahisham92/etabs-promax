@@ -83,7 +83,7 @@ public sealed partial class EdbEdits
         frames.Add(frame);
         Connect(i, FrameObject, frames.Count);
         Connect(j, FrameObject, frames.Count);
-        NotProven($"null line {name}");
+        NotProvenIn227($"null line {name}");
         Changed();
         return name;
     }
@@ -99,7 +99,7 @@ public sealed partial class EdbEdits
         if (f.Items![FAt(129)].Items is not { Count: 2 } a || f.Items[FAt(130)].Items is not { Count: 2 } b) throw NoTemplate("a frame's slab line release fields");
         a[0].Number = shearLeft ? 1 : 0; a[1].Number = shearRight ? 1 : 0;
         b[0].Number = momentLeft ? 1 : 0; b[1].Number = momentRight ? 1 : 0;
-        NotProven($"slab line release on {frame}");
+        NotProvenIn227($"slab line release on {frame}");
         Changed();
     }
 }
