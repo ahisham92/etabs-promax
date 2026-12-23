@@ -65,16 +65,17 @@ Not known: SAFE's rule for a trapezoid's torsion constant.
 
 ## SAP2000 26.3's files and windows
 
-Built from SAP2000's own help and its other files, read on Ahmed's PC on 2026-12-23. SAP2000 has no save or export of these to
-compare yet.
+Built from SAP2000's own help on 2026-12-23, then compared the same day with SAP2000's own files of one model (SF1: frames,
+shells of four and five corners, a solid, a cable). The .dxf entities, the SASSI House file (byte for byte) and the saved
+model settings (.sdbi, the whole model file) are the same, and Capture Picture has its four items. What those files do not show:
 
 | What | Built from | What a save would show |
 | --- | --- | --- |
-| Export > AutoCAD .dxf File: the order of the entities, a link's points (one at each end), the text's height and place, solids as polyface meshes, shells of more than four corners cut into 3D faces, cables and tendons left out | The help's list of entities, the DXF Export form, the layers and colours of SAP2000's own SAPDXF.DXF | One .dxf of a model with frames, shells of 4 and 5 corners, a solid, a link and a cable; one from a 2D view with labels |
-| Capture Picture's items and the order of its steps (the file first, then the region dragged, then OK) | The help | A picture of the submenu and the OK box |
+| Export > AutoCAD .dxf File: a shell of more than five corners (cut into triangles), a five-corner one that turns inwards, links (a point at each end: SAP2000's API made SF1's link without the object, so it has none), a 2D view with its labels. The file is R12; SAP2000's is R14 with a longer header | SF1.DXF, the help's list of entities | One .dxf of a model with these, and one from a 2D view with labels |
+| Export > SASSI House File: solids of two materials, so which column is the material | SF1d, whose one solid has material 1 | A SASSI export of a model with solids of two materials |
+| New Model from Saved Settings or an Existing File: a model with a link is refused by name, as no save shows one deleted, and so are grid lines in a file that has none; the first grid line each way stays; a template's "Default" section is the file's first | The New Model help: "everything except the grids, objects, and assignments" | A new model made from a file with a link, and from one with no grid |
 | Pipes and Plates' Straight pipe added to a model, or placed by Locate Origin | The pipe's own new model (2026-12-04), and the wall S9ug and beam S9beam added to a model: section and material by name, the grid in a new CSYS | The pipe added to a model that has objects |
-| Export > SASSI House File: solids as element type 1 with their corners bottom face then top face, areas of more than four corners as triangles, cables, tendons and links left out by name | SAS1 (SAP2000's own export of beams and shells, matched byte for byte) and the public SASSI list of element kinds, whose first is the solid | A SASSI export of a model with a solid, a five-corner area and a link |
-| Advanced Report Writer (Create Custom Report and its forms): where each control stands, the look of the report it writes. Its table formats and named reports are the Engine's own files, as SAP2000's .fmt is binary; Access .mdb files are refused by name | The help's page of every form | A picture of each form, and one .rtf report |
+| Advanced Report Writer (Create Custom Report and its forms): where each control stands, the look of the report it writes. Its table formats and named reports are the Engine's own files, as SAP2000's .fmt is binary; Access .mdb files are refused by name | The help's page of every form | The pictures and SF1d.rtf of 2026-12-23, not yet matched |
 
 ## SAFE forms built without a picture or a save
 

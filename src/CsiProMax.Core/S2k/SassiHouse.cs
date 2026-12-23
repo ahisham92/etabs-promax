@@ -8,8 +8,8 @@ namespace CsiProMax.S2k;
 /// <summary>
 /// SAP2000's File > Export > SASSI House File: the structure as the input of SASSI's HOUSE module, "&lt;model&gt; House.txt" beside
 /// the model, written at once with no form. The layout of frames and shells is that of the one file SAP2000 26.3 has written for us (SAS1 House.txt,
-/// Ahmed's PC, 2026-12-23: four beams and one shell in kN and m). Solids go out as HOUSE's element type 1 in the layout
-/// of the shells, not proven (docs/NOT-PROVEN.md). What HOUSE's file has no known card for is left out and said in
+/// Ahmed's PC, 2026-12-23: four beams and one shell in kN and m). Solids go out as HOUSE's element type 1, as in
+/// of SF1d House.txt (a solid, three frames, a shell and a link, 2026-12-23). What HOUSE's file has no known card for is left out and said in
 /// <see cref="Result.Notes"/> where only a value is taken from elsewhere.
 /// </summary>
 public static class SassiHouse
@@ -44,7 +44,7 @@ public static class SassiHouse
         static InvalidDataException No(string what) => new($"{what}: the one SASSI House file of SAP2000 we have (2026-12-23) does not show how it is written, so nothing was written.");
 
         var frames = T("CONNECTIVITY - FRAME");
-        var areas = T("CONNECTIVITY - AREA");
+        var areas = S2kReader.WholeAreas(T("CONNECTIVITY - AREA"));
         var solids = T("CONNECTIVITY - SOLID");
         var notes = new List<string>();
         // No card of these is known: the file goes out without them, and says so first, as it changes the structure.
@@ -54,6 +54,8 @@ public static class SassiHouse
         // A frame without a row of its own is meshed at a run, as SAP2000's new frames are.
         var mesh = T("FRAME AUTO MESH ASSIGNMENTS").GroupBy(r => S(r, "Frame")).ToDictionary(g => g.Key, g => g.First());
         if (frames.Exists(r => !mesh.TryGetValue(S(r, "Frame"), out var own) || !S(own, "AutoMesh").Equals("No", StringComparison.OrdinalIgnoreCase))) throw new InvalidDataException(AutoMesh);
+        // SAP2000 says the same of an area of more than four corners, meshed or not (SF1c, 2026-12-23).
+        if (areas.Exists(r => S(r, "Joint5").Length > 0)) throw new InvalidDataException(AutoMesh);
         if (T("AREA AUTO MESH ASSIGNMENTS").Exists(r => S(r, "MeshType") is { Length: > 0 } kind && !kind.Equals("None", StringComparison.OrdinalIgnoreCase))) throw new InvalidDataException(AutoMesh);
 
         // A joint given in cylindrical coordinates at its own place.
@@ -63,12 +65,13 @@ public static class SassiHouse
             var turn = D(r, "T") * Math.PI / 180;
             return (D(r, "XorR") * Math.Cos(turn), D(r, "XorR") * Math.Sin(turn), D(r, "Z"));
         }
-        // The last joint first, as in SAP2000's file.
+        var held = T("JOINT RESTRAINT ASSIGNMENTS").GroupBy(r => S(r, "Joint")).ToDictionary(g => g.Key, g => g.First());
+        // The last joint first, the restrained ones before the others, as in SAP2000's files (SAS1, SF1d).
         var joints = T("JOINT COORDINATES");
         joints.Reverse();
+        joints = [.. joints.OrderBy(r => held.TryGetValue(S(r, "Joint"), out var h) && h.Any(c => c.Key != "Joint" && c.Value.Equals("Yes", StringComparison.OrdinalIgnoreCase)) ? 0 : 1)];
         var node = joints.Select((r, i) => (S(r, "Joint"), i + 1)).ToDictionary(x => x.Item1, x => x.Item2, StringComparer.Ordinal);
         var at = joints.ToDictionary(r => S(r, "Joint"), Place, StringComparer.Ordinal);
-        var held = T("JOINT RESTRAINT ASSIGNMENTS").GroupBy(r => S(r, "Joint")).ToDictionary(g => g.Key, g => g.First());
         var angles = T("FRAME LOCAL AXES ASSIGNMENTS 1 - TYPICAL").GroupBy(r => S(r, "Frame")).ToDictionary(g => g.Key, g => D(g.First(), "Angle"));
 
         var materials = T("MATERIAL PROPERTIES 02 - BASIC MECHANICAL PROPERTIES");
@@ -81,10 +84,9 @@ public static class SassiHouse
         var areaSections = T("AREA SECTION PROPERTIES").ToDictionary(r => S(r, "Section"), StringComparer.Ordinal);
         var areaSection = T("AREA SECTION ASSIGNMENTS").GroupBy(r => S(r, "Area")).ToDictionary(g => g.Key, g => S(g.First(), "Section"));
 
-        // The shells, each with the nodes of its corners, its material and thickness. One of more corners than four is cut into triangles.
+        // The shells, each with the nodes of its corners, its material and thickness.
         var shells = new List<(int[] Nodes, int Material, double Thickness)>();
         var other = new List<string>();
-        var cut = 0;
         foreach (var r in areas)
         {
             var name = S(r, "Area");
@@ -94,15 +96,8 @@ public static class SassiHouse
             void Shell(int[] nodes) => shells.Add((nodes, Material(S(section, "Material")), D(section, "Thickness")));
             // The element's own order of the corners: along one edge, then along the one opposite the same way.
             if (c.Count == 4) Shell([c[0], c[1], c[3], c[2]]);
-            else if (c.Count == 3) Shell([c[0], c[1], c[2], c[2]]);
-            else
-            {
-                cut++;
-                var points = c.ToDictionary(n => { var q = at[S(joints[n - 1], "Joint")]; return new[] { q.X, q.Y, q.Z }; }, n => n);
-                foreach (var f in SapDxf.Split([.. points.Keys])) Shell([points[f[0]], points[f[1]], points[f[2]], points[f[2]]]);
-            }
+            else Shell([c[0], c[1], c[2], c[2]]);
         }
-        if (cut > 0) notes.Add($"{cut} area{(cut > 1 ? "s" : "")} of more than four corners went out as triangles.");
         if (other.Count > 0) notes.Add($"NOT IN THE FILE: area{(other.Count > 1 ? "s" : "")} {string.Join(", ", other.Take(8))}{(other.Count > 8 ? $" and {other.Count - 8} more" : "")}, no shell with a section.");
         var solidProps = T("SOLID PROPERTY DEFINITIONS").ToDictionary(r => S(r, "SolidProp"), r => S(r, "Material"), StringComparer.Ordinal);
         var solidProp = T("SOLID PROPERTY ASSIGNMENTS").GroupBy(r => S(r, "Solid")).ToDictionary(g => g.Key, g => S(g.First(), "SolidProp"));
@@ -153,22 +148,29 @@ public static class SassiHouse
         for (var i = 0; i < joints.Count; i += 16) Line(string.Concat(Enumerable.Range(i, 16).Select(k => I(k < joints.Count ? k + 1 : 0))));
         // SAP2000's default soil profile: one layer, 4 ft of 134 lb/ft3, 253 and 1290 ft/s, 17% damping.
         Line(I(1), F(1.2192 / metre), F(21.0497 / kilonewton * metre * metre * metre), F(77.1144 / metre), F(393.192 / metre), F(0.17), F(0.17));
-        void Materials()
+        void List(List<Dictionary<string, string>> materials)
         {
             for (var i = 0; i < materials.Count; i++)
             {
                 var ratio = D(damping.GetValueOrDefault(S(materials[i], "Material")), "HysStiff") / 2;
                 Line(I(i + 1), F(D(materials[i], "E1")), F(D(materials[i], "U12")), F(D(materials[i], "UnitWeight")), F(ratio), F(ratio));
             }
+        }
+        void Materials()
+        {
+            List(materials);
             Line(I(materials.Count + 1), F(1), F(0), F(0), F(0), F(0));
         }
         if (solids.Count > 0)
         {
-            // Element type 1: the eight corners round one face, then round the one opposite, and the material.
-            Line(I(1), I(solids.Count), I(materials.Count + 1), I(-1));
-            Materials();
+            // Element type 1: only the solids' own materials, then each solid's eight corners round one face and round the one
+            // opposite, a 2, its material, a 1 and a 0 (SF1d). With one material there the 1 before it and after it look the
+            // same, so which of the two is the material is not proven (docs/NOT-PROVEN.md).
+            var used = solids.Select(r => SolidMaterial(S(r, "Solid"))).Distinct().Order().ToList();
+            Line(I(1), I(solids.Count), I(used.Count), I(-1), I(0));
+            List([.. used.Select(k => materials[k - 1])]);
             for (var i = 0; i < solids.Count; i++)
-                Line(I(i + 1), string.Concat(new[] { 1, 2, 4, 3, 5, 6, 8, 7 }.Select(k => I(node[S(solids[i], "Joint" + k.ToString(CultureInfo.InvariantCulture))]))), I(SolidMaterial(S(solids[i], "Solid"))));
+                Line(I(i + 1), string.Concat(new[] { 1, 2, 4, 3, 5, 6, 8, 7 }.Select(k => I(node[S(solids[i], "Joint" + k.ToString(CultureInfo.InvariantCulture))]))), I(2), I(used.IndexOf(SolidMaterial(S(solids[i], "Solid"))) + 1), I(1), I(0));
         }
         if (frames.Count > 0)
         {
@@ -193,9 +195,8 @@ public static class SassiHouse
             for (var i = 0; i < shells.Count; i++) Line(I(i + 1), string.Concat(shells[i].Nodes.Select(n => I(n))), I(shells[i].Material, 10), I(0), F(shells[i].Thickness));
         }
         Line(I(0));
-        notes.Add("The soil is SAP2000's default layer, and every joint is an interaction node, as in the one file of SAP2000's we have.");
-        if (solids.Count > 0) notes.Add("The solids are in the shells' layout as element type 1: SAP2000's file with a solid has not been compared yet.");
-        if (held.Count > 0) notes.Add("Restraints are written as node codes: SAP2000's file with a restrained joint has not been compared yet.");
+        notes.Add("The soil is SAP2000's default layer, and every joint is an interaction node, as in the files of SAP2000's we have.");
+        if (solids.Select(r => SolidMaterial(S(r, "Solid"))).Distinct().Count() > 1) notes.Add("Solids of more than one material: SAP2000's file with them has not been compared yet.");
         if (materials.Exists(r => D(damping.GetValueOrDefault(S(r, "Material")), "HysStiff") > 0)) notes.Add("The damping ratios are half the materials' hysteretic stiffness coefficient: SAP2000's file with damped materials has not been compared yet.");
         return new(sb.ToString(), joints.Count + extra, frames.Count, shells.Count, notes, solids.Count);
     }

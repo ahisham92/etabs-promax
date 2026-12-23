@@ -36,7 +36,7 @@ public static class LiveBridge
     /// the Engine's own units and program choice stay the Engine's.</summary>
     private static readonly HashSet<string> EngineOnly = new(StringComparer.Ordinal)
     {
-        "new_model", "set_model_program", "set_display_units", "open_model_file", "save_model_as",
+        "new_model", "set_model_program", "set_display_units", "open_model_file", "save_model_as", "list_model_settings", "save_model_settings",
         "export_tables_excel", "import_tables_excel", "import_tables_file", "model_tables", "edit_model_text", "model_text",
     };
 
