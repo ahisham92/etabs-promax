@@ -752,6 +752,10 @@ public static class PropertyDefs
     public static readonly string[] LinkTypes = ["LINEAR", "DAMPER", "GAP", "HOOK", "PLASTIC (WEN)", "RUBBER ISOLATOR", "FRICTION ISOLATOR", "MULTILINEAR ELASTIC", "MULTILINEAR PLASTIC"];
     public static readonly string[] LinkDofs = ["U1", "U2", "U3", "R1", "R2", "R3"];
 
+    /// <summary>ETABS 23.2's own word for the damper in a text file (I01, I11, GP4 and LC0). The Engine wrote DAMPER, which none of
+    /// ETABS's files says, and took ETABS's word for a type it did not know (2026-12-23).</summary>
+    const string EtabsDamper = "DAMPER - EXPONENTIAL";
+
     /// <summary>A link property: its type, and per active direction its effective stiffness and damping (the linear
     /// analysis uses these; a nonlinear type's own curve goes in by Edit > Model Text).</summary>
     public sealed record LinkDef(string Name, string Type, Dictionary<string, (double Stiff, double Damp)> Dofs);
@@ -771,7 +775,7 @@ public static class PropertyDefs
             for (var i = 2; i + 1 < t.Count; i += 2)
             {
                 var k = t[i]; var v = Unquote(t[i + 1]);
-                if (k == "TYPE") list[at] = l = l with { Type = v };
+                if (k == "TYPE") list[at] = l = l with { Type = v.Equals(EtabsDamper, StringComparison.OrdinalIgnoreCase) ? "DAMPER" : v };
                 else if (k == "DOF" && LinkDofs.Contains(v)) { dof = v; if (!l.Dofs.ContainsKey(v)) l.Dofs[v] = (0, 0); }
                 // ETABS's own line for a nonlinear type's direction: DOF "U1" KE 10000 CE 2 (its effective stiffness and damping).
                 else if (k == "KE" && dof is not null && TryNumber(v, out var ke)) l.Dofs[dof] = (ke, l.Dofs.GetValueOrDefault(dof).Damp);
@@ -827,8 +831,10 @@ public static class PropertyDefs
     /// all (KE 0), and then could not build the analysis model, so the analysis never started (Engine run on Ehab's PC,
     /// 2026-12-14). A linear link keeps U1STIFF and U1DAMP, ETABS's own words for it.
     /// </summary>
-    public static List<string> LinksForEtabs(IReadOnlyList<string> lines)
+    public static List<string> LinksForEtabs(IReadOnlyList<string> given)
     {
+        var lines = given.Select(l => Tokenize(l) is { Count: 4 } d && d[0] == "LINKPROP" && d[2] == "TYPE" && Unquote(d[3]).Equals("DAMPER", StringComparison.OrdinalIgnoreCase)
+            ? "  " + Line(["LINKPROP", d[1], "TYPE", Quote(EtabsDamper)]) : l).ToList();
         var types = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var line in lines)
             if (Tokenize(line) is { Count: >= 4 } t && t[0] == "LINKPROP" && t[2] == "TYPE") types[Unquote(t[1])] = Unquote(t[3]);
