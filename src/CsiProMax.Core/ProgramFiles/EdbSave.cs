@@ -101,6 +101,7 @@ public static partial class EdbSave
         if (HoldsSlabRebar(file)) TakeSlabRebars(model, records);
         TakeSafeCodeFactors(model, records);
         if (HoldsGauges(file)) TakeGauges(model, records);
+        TakePanels(model, records);
         TakeConnection(model, records);
         // What SAFE's own forms set and its text has no line for: without it, saving a file opened here took an area spring's
         // nonlinear option and a slab's orthotropic thicknesses out of it (P0155 061520, 2026-12-23).
@@ -144,6 +145,7 @@ public static partial class EdbSave
         if (HoldsSlabRebar(file)) TakeSlabRebars(before, ProgramModel.Open(file));
         if (file.Program.StartsWith("SAFE", StringComparison.Ordinal)) TakeSafeCodeFactors(before, ProgramModel.Open(file));
         if (HoldsGauges(file)) TakeGauges(before, ProgramModel.Open(file));
+        if (HoldsPanels(file)) TakePanels(before, ProgramModel.Open(file));
         if (SaveRenamed(file, source, before, target, output, shapes) is { } renamedFirst) return renamedFirst; // EdbSave.DefinitionRenames.cs
         SlabDefs.TendonsFollowStories(target, SlabDefs.StoryLevels(before)); // a model whose stories were moved by an older Engine
         OutputStationsToText(target);
@@ -446,6 +448,7 @@ public static partial class EdbSave
         PanelEdgePlan(before, planned, file, names, plan, edits, refused);
         SlabRebarPlan(before, target, plan, edits, refused, safe20 || safe227);
         GaugePlan(before, planned, file, plan, edits, refused); // EdbSave.Gauges.cs
+        PanelPlan(before, planned, file, plan, edits); // EdbSave.Panels.cs
         NotesPlan(planned, file, plan, edits, refused);
         MaterialRowsPlan(before, planned, file, plan, edits);
         AutoSelectPlan(planned, file, plan, edits, refused);
@@ -704,6 +707,7 @@ public static partial class EdbSave
         differ = PanelEdgeDifferences(before, planned, names, bytes, differ);
         differ.AddRange(SlabRebarDifferences(target, bytes));
         differ.AddRange(GaugeDifferences(planned, bytes));
+        differ.AddRange(PanelDifferences(planned, bytes));
         if (safe20 || safe227) differ.AddRange(Safe20CrackingDifferences(before, target, bytes).Concat(Safe20FactorDifferences(before, target, bytes)));
         differ.AddRange(RunOptionDifferences(before, target, bytes));
         differ.AddRange(TargetRowDifferences(before, target, bytes));
