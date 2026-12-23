@@ -1395,6 +1395,14 @@ public static class SdbModel
             }
             var jointPatterns = List(model, "JointPatterns");
             for (var i = 0; i < jointPatterns.Count; i++) Add(Row("JOINT PATTERN DEFINITIONS"), "Pattern", jointPatterns[i].Field("Name")!.Text, $"JointPatterns[{i}].Name");
+            // Joint by joint, each with its patterns in order, as SAP2000's export has them (S9ug).
+            foreach (var (v, i) in List(model, "JointPatternValues").Select((v, i) => (v, i)).OrderBy(x => x.v.Field("Joint")!.Number).ThenBy(x => x.v.Field("Pattern")!.Number))
+            {
+                var row = Row("JOINT PATTERN ASSIGNMENTS");
+                Add(row, "Joint", Object(points, v.Field("Joint")!.Number, "Joint with a joint pattern"), $"JointPatternValues[{i}].Joint -> Points");
+                Add(row, "Pattern", Name(jointPatterns, v.Field("Pattern")!.Number, "A joint's joint pattern"), $"JointPatternValues[{i}].Pattern -> JointPatterns");
+                Add(row, "Value", N(v.Field("Value")!.Double), $"JointPatternValues[{i}].Value");
+            }
         }
 
         /// <summary>Tendon sections (big test D19011, 2026-12-05): material, area, colour, the eight modifiers. How the size is
@@ -1534,6 +1542,10 @@ public static class SdbModel
                 }).ToList();
                 if (sources.Contains(null)) { notes.Add($"Frame {frame}'s hinge names no hinge property; left out."); continue; }
                 var from = $"BR.FrameHinges[{i}]";
+                // Its hinge overwrites (table 09): every frame of a save has SAP2000's own (no division, 0.2, no load drop, 0.1), so which number
+                // is which is not known and the table is left out; other values are said.
+                if (a.Field("Overwrites")?.Items is { Count: 5 } over && !(over[0].Number == 0 && over[1].Double == 0.2 && over[2].Number == 1 && over[3].Number == 0 && over[4].Double == 0.1))
+                    notes.Add($"Frame {frame}'s hinge overwrites are not SAP2000's defaults; no save shows how they are kept, so they are not shown (the file keeps them).");
                 var r0 = Row("FRAME HINGE ASSIGNS 00 - HINGE DISTRIBUTION TYPE");
                 Add(r0, "Frame", frame, $"Frames[{i}].Name");
                 Add(r0, "HgeDistrTyp", "User Defined", from + ".DistType 5");
@@ -2841,6 +2853,19 @@ public static class SdbModel
                 Add(row, "CoordSys", LoadSystem(At(l, 1).Number, "An area load's coordinate system"), from + ".1 -> CoordSystems");
                 Add(row, "Dir", Word("Area load direction", l.Field("Direction")!.Number, Directions), from + ".Direction");
                 Add(row, "UnifLoad", N(l.Field("Value")!.Double), from + ".Value");
+            }
+            // Surface pressures, on the bottom face in the only save with any (S9ug, 2026-12-23).
+            var pressures = List(model, "AreaPressureLoads");
+            for (var i = 0; i < pressures.Count; i++)
+            {
+                var l = pressures[i];
+                var from = $"AreaPressureLoads[{i}]";
+                var row = Row("AREA LOADS - SURFACE PRESSURE");
+                Add(row, "Area", Object(areas, l.Field("Area")!.Number, "Area with a surface pressure"), from + ".Area -> Areas");
+                Add(row, "LoadPat", Name(patterns, l.Field("LoadPattern")!.Number, "A surface pressure's pattern"), from + ".LoadPattern -> LoadPatterns");
+                Add(row, "Face", Word("Surface pressure face", l.Field("Face")!.Number, (-1, "Bottom")), from + ".Face");
+                Add(row, "Pressure", N(l.Field("Pressure")!.Double), from + ".Pressure");
+                Add(row, "JtPattern", l.Field("JointPattern")!.Number is > 0 and var by ? Name(List(model, "JointPatterns"), by, "A surface pressure's joint pattern") : "None", from + ".JointPattern -> JointPatterns");
             }
         }
 
