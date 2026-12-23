@@ -100,6 +100,22 @@ static class EdbOwnDefinitionTests
             }
             finally { File.Delete(one); File.Delete(two); File.Delete(three); }
         });
+        yield return ("own definitions: a concrete the model uses is given another strength and modulus, said not proven (00-base)", () =>
+        {
+            var output = Path.Combine(Path.GetTempPath(), "cpm-own-" + Guid.NewGuid().ToString("N")[..8] + ".EDB");
+            try
+            {
+                var m = EdbSave.Open(source);
+                var c = m.Materials.First(x => x.IsConcrete);
+                foreach (var (key, value) in new[] { ("FC", c.Number("FC")!.Value * 1.1), ("E", c.Number("E")!.Value * 1.05) })
+                    foreach (var l in c.Lines) for (var i = 0; i + 1 < l.Count; i++) if (l[i] == key) l[i + 1] = E2kText.Number(value);
+                var r = EdbSave.Save(source, m, output);
+                Check(r.Written && r.Refused.Count == 0, "refused: " + string.Join(" | ", r.Refused));
+                Check(r.Edits.Contains($"material {c.Name}: values changed [not proven]"), "said: " + string.Join(" | ", r.Edits));
+                Check(EdbSave.Open(output).Materials.Find(x => x.Name == c.Name)!.Number("FC") == c.Number("FC"), "the strength read back");
+            }
+            finally { File.Delete(output); }
+        });
         yield return ("own definitions: an auto select list no member takes is deleted with its members' lines (00-base)", () =>
         {
             var output = Path.Combine(Path.GetTempPath(), "cpm-own-" + Guid.NewGuid().ToString("N")[..8] + ".EDB");

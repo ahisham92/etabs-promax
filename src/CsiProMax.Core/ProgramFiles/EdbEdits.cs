@@ -222,7 +222,11 @@ public sealed partial class EdbEdits
         int pi = (int)fi[JNumber].Number, pj = (int)fj[JNumber].Number;
         var bays = Bays();
         if (bays.Any(b => b.Items![4].Number == pj && b.Items[5].Number == pi && b.Items[6].Number == 0))
-            throw Refused("a beam drawn the other way along a bay that exists already");
+        {
+            // ETABS keeps a beam turned the other way on a line of its own (X01, X02: one new line), so one drawn that way gets one too.
+            if (IsSafe20) throw Refused("a beam drawn the other way along a bay that exists already");
+            NotProvenInEtabs($"beam {name} drawn the other way along a line another beam has");
+        }
         var bay = bays.FindIndex(b => b.Items![4].Number == pi && b.Items[5].Number == pj && b.Items[6].Number == 0) + 1;
         if (bay == 0)
         {
