@@ -189,7 +189,8 @@ do not show is written from the nearest of them, and the save names it:
 | --- | --- | --- |
 | A foundation property deleted while foundations are drawn; an object of a drawn foundation deleted | FD01 to FD04: a drawn foundation's record names its property, joints, areas and links by place | The same model before and after each delete |
 | A joint's added mass, by mass or by weight, in its own axes | x053 and Q1p: the same in GLOBAL, whose record names the system by its place; -1 is a load's own axes | Joint Added Mass with Coord Sys Local |
-| A joint deleted at or before one with an added mass, springs or a joint pattern value; a joint pattern deleted before one that joints have values of | x053, x054 and Q1s: those records name the joint and the pattern by place, as restraints do | The same model before and after each delete |
+| A joint deleted at or before one with an added mass, springs, a panel zone or a joint pattern value; a joint pattern deleted before one that joints have values of | x053, x054 and Q1s: those records name the joint and the pattern by place, as restraints do | The same model before and after each delete |
+| A joint's panel zone from the column with no doubler plate | Q3c and Q3c2: one with a plate (2 in its record) and by springs (3); 1 is CSI's API's order | The same joint with no doubler plate |
 | Advanced local axes by two joints | C2c: axes by directions and by a vector | A frame and an area with their plane by two joints |
 | A hinge on a curved frame | Y1a and C2g, straight beams (SAP2000 did not take the curve row in C2h) | One hinge on a beam drawn as an arc |
 | A Chinese 2010 wind with its three building switches not all alike, or a circular building | C1b to C1e | The Auto Wind form with one switch changed at a time |

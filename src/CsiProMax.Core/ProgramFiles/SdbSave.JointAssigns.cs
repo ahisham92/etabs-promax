@@ -22,6 +22,19 @@ public static partial class SdbSave
             }).ToList();
             if (kept.Count > 0) t[table] = kept; else t.Remove(table);
         }
+        // A panel zone by the fields its choice uses, with SAP2000's own choices where the row has none.
+        if (t.TryGetValue(SdbEdits.PanelZoneTable, out var zones))
+            t[SdbEdits.PanelZoneTable] = zones.Select(r =>
+            {
+                string Or(string k, string own) => S(r, k).Length > 0 ? S(r, k) : own;
+                var c = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+                    { ["Joint"] = S(r, "Joint"), ["PZFrom"] = Or("PZFrom", "Elastic"), ["PZConnect"] = Or("PZConnect", "Beams to Other Objects"), ["AxesFrom"] = Or("AxesFrom", "Column") };
+                if (c["PZFrom"].Equals("Elastic", StringComparison.OrdinalIgnoreCase)) { if (Of(r, "DoublerPl") is var plate and not 0) c["DoublerPl"] = N(plate); }
+                else if (c["PZFrom"].Equals("User", StringComparison.OrdinalIgnoreCase)) (c["MajorStiff"], c["MinorStiff"]) = (N(Of(r, "MajorStiff")), N(Of(r, "MinorStiff")));
+                else c["PZLink"] = S(r, "PZLink");
+                if (!c["AxesFrom"].Equals("Column", StringComparison.OrdinalIgnoreCase)) c["PZAxesAngle"] = N(Of(r, "PZAxesAngle"));
+                return c;
+            }).ToList();
         Each(SdbEdits.JointAxesTable, ["AngleA", "AngleB", "AngleC"], r => Yes(r, "AdvanceAxes"));
         Each(SdbEdits.MergeTable, ["MergeNumber"], _ => false);
         Each(SdbEdits.MassTable, SdbEdits.MassFields(false), _ => false);
@@ -67,6 +80,17 @@ public static partial class SdbSave
             var number = r is null ? 0 : D(r, "MergeNumber");
             if (number != Math.Floor(number) || Math.Abs(number) > int.MaxValue) { No($"joint {joint}: merge number {N(number)}"); continue; }
             Do($"joint {joint}: merge number {N(number)}", e => e.SetMergeNumber(joint, (int)number));
+        }
+        foreach (var (joint, r) in Changes(SdbEdits.PanelZoneTable))
+        {
+            if (r is null) { Do($"joint {joint}: panel zone taken off", e => e.DeletePanelZone(joint)); continue; }
+            bool Says(string k, string v) => S(r, k).Equals(v, StringComparison.OrdinalIgnoreCase);
+            var (springs, braces) = (Says("PZFrom", "User"), Says("PZConnect", "Braces to Other Objects"));
+            if (!springs && !Says("PZFrom", "Elastic")) { No($"joint {joint}: a panel zone from {(S(r, "PZLink").Length > 0 ? $"link property {S(r, "PZLink")}" : S(r, "PZFrom"))}"); continue; }
+            if (!Says("AxesFrom", "Column")) { No($"joint {joint}: a panel zone whose axes are from {S(r, "AxesFrom")}, at {S(r, "PZAxesAngle")} degrees"); continue; }
+            if (!braces && !Says("PZConnect", "Beams to Other Objects")) { No($"joint {joint}: a panel zone that connects {S(r, "PZConnect")}"); continue; }
+            var (plate, major, minor) = (S(r, "DoublerPl").Length > 0 ? D(r, "DoublerPl") : 0, springs ? D(r, "MajorStiff") : 0, springs ? D(r, "MinorStiff") : 0);
+            Do($"joint {joint}: panel zone {(springs ? $"of stiffness {N(major)} and {N(minor)}" : plate == 0 ? "from the column" : $"from the column and a {N(plate)} doubler plate")}", e => e.SetPanelZone(joint, springs, plate, major, minor, braces));
         }
     }
 

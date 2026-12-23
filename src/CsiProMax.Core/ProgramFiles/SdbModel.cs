@@ -1436,6 +1436,15 @@ public static class SdbModel
                 var six = List(masses[i], "Mass");
                 for (var k = 0; k < 6 && k < six.Count; k++) Add(row, keys[k], N(six[k].Double), $"{from}.Mass[{k}]");
             }
+            var zones = List(model, "JointPanelZones");
+            for (var i = 0; i < zones.Count; i++)
+            {
+                var from = $"JointPanelZones[{i}]";
+                if (SdbEdits.PanelZoneRow(zones[i]) is not { } zone) { notes.Add($"{from}: a panel zone from a link property or with axes of its own is not read yet; left out."); continue; }
+                var row = Row(SdbEdits.PanelZoneTable);
+                Add(row, "Joint", Object(points, zones[i].Field("Point")!.Number, "Joint with a panel zone"), from + ".Point -> Points");
+                foreach (var (k, v) in zone) Add(row, k, v, from);
+            }
             var values = List(model, "JointPatternValues");
             for (var i = 0; i < values.Count; i++)
             {
