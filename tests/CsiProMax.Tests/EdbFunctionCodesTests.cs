@@ -88,6 +88,17 @@ static class EdbFunctionCodesTests
             Check(unproven == 0, $"{unproven} said not proven");
         });
 
+        yield return ("edb function codes: no value of a code is said by the word that names the code, its type or its damping", () =>
+        {
+            foreach (var shape in EtabsFunctionRecords.All)
+            {
+                var row = shape.Places.ToDictionary(p => p.Column, p => p.Words?.Values.First() ?? "1");
+                foreach (var (column, other, words) in shape.LeftOut) if (words.Contains(row.GetValueOrDefault(other, ""))) row.Remove(column);
+                var keys = EtabsFunctionRecords.Words(shape, row, 0.05).Where((_, i) => i % 2 == 0).Where(k => k != "DAMPRATIO").ToList();
+                Check(keys.Count == keys.Distinct().Count(), shape.Table + ": " + string.Join(" ", keys));
+            }
+        });
+
         yield return ("edb function codes: a function of a code ETABS's .e2k has no word for goes into an .e2k file as the points of its curve", () =>
         {
             var m = new StructuralModel { Stories = [new Story { Name = "Base" }] };
@@ -119,13 +130,14 @@ static class EdbFunctionCodesTests
                 Define(engine, "KDS", "Response Spectrum - KDS 41 17 00-2019", new { Zone = "I", S = "0.22", SiteClass = "S4", TL = "5", S_Wave = "No" });
                 Define(engine, "SP14", "Response Spectrum - SP 14 13330 2014", new { Direction = "Horizontal", Seismicity = "8", SoilCat = "II", K0 = "1", K1 = "0.25", Kpsi = "1", NonlinSoil = "No" });
                 Define(engine, "IS", "Response Spectrum - IS1893 2016", new { Zone = "IV", I = "1", SoilType = "II", R = "3" });
+                Define(engine, "NTC", "Response Spectrum - Italian NTC2018", new { Source = "User Specified", PGA = "0.2", F0 = "2.5", TcStar = "0.3", SpecType = "Design Horizontal", SoilType = "B", Topography = "T1", hOverH = "1", q = "2" });
                 Define(engine, "SAW", "Time History - Sawtooth", new { Period = "1", RampTime = "0.25", NumCycles = "3", Amplitude = "2" }, "history");
                 Define(engine, "TSC", "Response Spectrum - TSC-2018", new { Ss = "0.6", S1 = "0.2", TL = "6", R = "8", D = "3", I = "1", SiteClass = "ZB", Direction = "Horizontal" });
                 var r = Save(basis, engine, one);
-                Check(r.Edits.Count(e => e.StartsWith("add function ")) == 5 && r.Edits.Single(e => e.Contains("User Defined")).StartsWith("add function TSC as User Defined points: The function's R 8"), string.Join(" | ", r.Edits));
+                Check(r.Edits.Count(e => e.StartsWith("add function ")) == 6 && r.Edits.Single(e => e.Contains("User Defined")).StartsWith("add function TSC as User Defined points: The function's R 8"), string.Join(" | ", r.Edits));
                 engine = Engine(one);
                 Check(Of(engine, "KDS", "S") == "Response Spectrum - KDS 41 17 00-2019: 0.22" && Of(engine, "SP14", "Seismicity") == "Response Spectrum - SP 14 13330 2014: 8" && Of(engine, "IS", "Zone") == "Response Spectrum - IS1893 2016: IV"
-                    && Of(engine, "SAW", "Period") == "Time History - Sawtooth: 1" && !Of(engine, "TSC", "Ss").Contains("TSC"), "opened: " + string.Join("; ", new[] { "KDS", "SP14", "IS", "SAW", "TSC" }.Select(n => Of(engine, n, "S"))));
+                    && Of(engine, "NTC", "SpecType") == "Response Spectrum - Italian NTC2018: Design Horizontal" && Of(engine, "SAW", "Period") == "Time History - Sawtooth: 1" && !Of(engine, "TSC", "Ss").Contains("TSC"), "opened: " + string.Join("; ", new[] { "KDS", "SP14", "IS", "SAW", "TSC" }.Select(n => Of(engine, n, "S"))));
                 Define(engine, "KDS", "Response Spectrum - KDS 41 17 00-2019", new { Zone = "II", S = "0.14", SiteClass = "S2", TL = "5", S_Wave = "Yes" });
                 r = Save(one, engine, two);
                 Check(r.Edits is ["set function KDS (Code48)"], string.Join(" | ", r.Edits));

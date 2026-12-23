@@ -319,9 +319,10 @@ public static class EtabsFunctionRecords
         List<string> words = [.. head, E2kText.Quote(shape.Word)];
         if (shape.E2kType.Length == 0)
         {
+            // The Italian NTC's own column SpecType may not be said as SPECTYPE, which names the code: its functions were refused by the save until 2026-12-23.
             foreach (var p in shape.Places)
                 if (row.GetValueOrDefault(p.Column) is { Length: > 0 } v && !shape.LeftOut.Any(x => x.Column == p.Column && x.Words.Contains(row.GetValueOrDefault(x.Other, ""))))
-                    words.AddRange([p.Column.ToUpperInvariant(), p.Words is null ? Number(v) : E2kText.Quote(v)]);
+                    words.AddRange([p.Column == "SpecType" ? "SPECKIND" : p.Column.ToUpperInvariant(), p.Words is null ? Number(v) : E2kText.Quote(v)]);
             return words;
         }
         foreach (var s in shape.E2k)
