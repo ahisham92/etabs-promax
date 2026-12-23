@@ -8549,10 +8549,13 @@ function etGridSystemCopy(names, done) {
 const etc = {};
 const etcUS = () => /^(in|ft)$/i.test(hmU().l);
 // Lengths are kept in inches (as the AISC forms show them) and shown in mm in a metric model.
-const etcLen = () => etcUS() ? "in" : "mm", etcToShow = v => etcUS() ? v : +(Number(v) * 25.4).toPrecision(8), etcFromShow = v => etcUS() ? Number(v) : +(Number(v) / 25.4).toPrecision(14);
+const etcLen = () => etcUS() ? "in" : "mm", etcToShow = v => etcUS() ? v : Math.round(Number(v) * 254 + 1e-6) / 10, etcFromShow = v => etcUS() ? Number(v) : +(Number(v) / 25.4).toPrecision(14);
 // ETABS's own metric defaults are 25 mm for each inch, to 0.1 (37.5, 31.3, 75; pictured in W30, 2026-12-23), M32 bolts and M25 anchor rods.
 const etcDef = r => etcUS() ? r.def : etcIsLen(r.label) ? String(etcFromShow(etcMm(r.def))) : r.label === "Bolt Size" ? "M32" : r.label === "Anchor Rod Size" ? "M25" : r.def;
 const etcMm = v => Math.round(v * 250 + 1e-6) / 10;
+// ETABS shows a length in mm to 0.1 (31.25 in the file is 31.3 in its form, W30); the value itself is kept whole, and two
+// values are one when the form shows them the same (2026-12-23).
+const etcSame = (label, a, b) => (a ?? "") === (b ?? "") || !etcUS() && etcIsLen(label) && !!a && !!b && etcToShow(a) === etcToShow(b);
 const etcYes = ["Yes", "No"], etcCols = ["1 column", "2 columns"];
 // The lists as the 23.2 form drops them down (W30, 2026-12-23; the slip-critical ones are cut off after "Cl" in the picture).
 const etcBoltTypes = ["A307", "A325-N", "A325-X", "A490-N", "A490-X", "A325-SC Class A", "A325-SC Class B", "A490-SC Class A", "A490-SC Class B"], etcBoltSizes = ["1/2", "5/8", "3/4", "7/8", "1", "1 1/8", "1 1/4", "1 3/8", "1 1/2"];
@@ -8678,7 +8681,7 @@ async function etcPrefs() {
     q(d, "#etcP").innerHTML = etcPreview(tab, type);
     q(d, "#etcB").innerHTML = rows.map((r, i) => {
       const k = grp + "|" + etcItem(r.label), v = val(grp, r), shown = etcIsLen(r.label) ? String(etcToShow(v)) : v;
-      const cls = r.grey ? "gy" : (cur[k] ?? "") !== (start[k] ?? "") ? "r" : k in cur && cur[k] !== etcDef(r) ? "k" : "b";
+      const cls = r.grey ? "gy" : (cur[k] ?? "") !== (start[k] ?? "") ? "r" : k in cur && !etcSame(r.label, cur[k], etcDef(r)) ? "k" : "b";
       const list = r.list === "mat:S" ? mats("S") : r.list === "mat:C" ? mats("C") : r.list;
       const cell = r.grey ? esc(shown) : list && [etcYes, etcCols, etcBoltTypes, etcHoles, etcAnchors, etcHeads].includes(list) ? `<select data-i="${i}">${opts(list.includes(v) ? list : [...list, v], v)}</select>` : `<input data-i="${i}" value="${esc(shown)}" ${list ? `list="etcL${i}"` : ""}>${list ? `<datalist id="etcL${i}">${list.map(x => `<option value="${esc(x)}">`).join("")}</datalist>` : ""}`;
       return `<tr data-r="${i}" class="${picked.has(k) || i === at ? "on" : ""}"><td>${i === at ? "&#9654; " : ""}${String(i + 1).padStart(2, "0")}</td><td class="${cls}">${esc(etcShowLabel(r.label))}</td><td class="${cls}">${cell}</td></tr>`;
@@ -8747,7 +8750,7 @@ function etcSchedule(cur) {
       const h = Number(q(x, "#psH").value), p = Number(q(x, "#psP").value);
       if (!isFinite(h) || !isFinite(p) || h < 0 || p < 0) { formError(x, "The depths are numbers, not negative."); return false; }
       if (p < h) { formError(x, "The partial plate depth is the horizontal plate's or more."); return false; }
-      for (const [k, now] of [["Default Mode", q(x, "#psM").value], ["Horizontal", String(etcFromShow(h))], ["Partial", String(etcFromShow(p))]]) if (now !== String(v(k))) cur["Schedule|" + k] = now;
+      for (const [k, now] of [["Default Mode", q(x, "#psM").value], ["Horizontal", String(etcFromShow(h))], ["Partial", String(etcFromShow(p))]]) if (k === "Default Mode" ? now !== String(v(k)) : String(etcToShow(now)) !== String(etcToShow(v(k)))) cur["Schedule|" + k] = now;
     }], ["Cancel"]], {width: 430});
   return d;
 }
@@ -42460,9 +42463,9 @@ async function safeDrawDone(p) {
     safeDrawXd = null;
     return hmExtras("tendons", {seed: {fresh: true, name: safeNextName((xd.tendons || []).map(t => t.name), "T"), story: st[0], section: S.tProp, layer: S.tLayer, strands: 1, points: pts.map(c => [c[0] + S.tOffX, c[1] + S.tOffY]),
       spans: [{length: 0, depth_left: 0, depth_low: 0, depth_right: 0, a: 0.1, b: 0.1, c: 0.5}]}, after: () => {
-        // ETABS jacks every tendon by a Prestress-Transfer and a Prestress-Final pattern (W07), so a save without them stops: say it now.
+        // ETABS jacks every tendon by a Prestress-Transfer and a Prestress-Final pattern (W07). Without them the tendon is saved but loads nothing.
         if (program !== "sap2000" && !((xd.prestress_transfer_patterns || []).length && (xd.prestress_final_patterns || []).length))
-          hmSay("The tendon is drawn. Define a Prestress-Transfer and a Prestress-Final load pattern before you save: the program's file keeps a jacking for every tendon.", true);
+          hmSay("The tendon is drawn. It loads nothing until the model has a Prestress-Transfer and a Prestress-Final load pattern and the tendon is given its jacking.", true);
       }});
   }
   const type = {"Column Strip": "Column", "Middle Strip": "Middle", "No Design": "No Design"}[S.sType];
