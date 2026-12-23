@@ -965,7 +965,11 @@ public sealed class ComEtabs : ICsiLink, IDisposable
         catch (Exception ex) when (ex is not OutOfMemoryException) { return None; }
     }
 
-    public void RunAnalysis() => Do("run the analysis", m => { Ok(m.Analyze.RunAnalysis(), "run the analysis (the model must be saved first)"); });
+    public void RunAnalysis() => Do("run the analysis", m =>
+    {
+        int answer = Convert.ToInt32(m.Analyze.RunAnalysis());
+        if (answer != 0) throw new EtabsException($"{Program.Name} answered {answer} to running the analysis (0 is a run that went well; a model never saved is refused).") { AnalysisAnswer = answer };
+    });
     public void Save() => Do("save the model", m => { Ok(m.File.Save(""), "save the model"); });
     /// <summary>How long a tool waits for the program to redraw. The redraw only shows the change; the change is made already.</summary>
     public TimeSpan RefreshLimit { get; set; } = TimeSpan.FromSeconds(10);
