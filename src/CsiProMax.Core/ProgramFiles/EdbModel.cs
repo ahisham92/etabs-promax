@@ -682,10 +682,17 @@ public static partial class EdbModel
                 var barred = new[] { "PointRebars1", "PointRebars2" }.Any(k => (solid.Field(k)!.Items ?? []).Any(b => b.Items is { Count: > 1 } bar && bar[1].Number > 0));
                 if (kind == SdShapes.Kind.Polygon)
                 {
-                    // A corner or a side with a bar has more lines, which no save showed beside its record.
-                    if (barred || turn != 0 || solid.Field("Y")!.Items is not { } ys || solid.Field("X")!.Items is not { } xs || ys.Count != xs.Count) return null;
-                    return [[.. words, .. type], .. xs.Select((x, k) => new List<string> { "SHAPE", n, "POLYCORNER", (k + 1).ToString(CultureInfo.InvariantCulture), "X", N(x.Double), "Y", N(ys[k].Double) })];
+                    if (turn != 0 || solid.Field("Y")!.Items is not { } ys || solid.Field("X")!.Items is not { } xs || ys.Count != xs.Count) return null;
+                    List<List<string>> points = [.. xs.Select((x, k) => new List<string> { "SHAPE", n, "POLYCORNER", (k + 1).ToString(CultureInfo.InvariantCulture), "X", N(x.Double), "Y", N(ys[k].Double) })];
+                    if (!barred) return [[.. words, .. type], .. points];
+                    return Of("Material") is { } polygonBars && Size(solid.Items![26]) is { } polygonTie
+                        && SdSides(n, solid.Items[19].Items, solid.Items[18].Items, solid.Items[20].Items, solid.Items[21].Items, solid.Items[22].Items, solid.Items[17].Items, false) is { } around
+                        ? [[.. words, "REBARMATERIAL", polygonBars, .. type], .. points, .. around, ["SHAPE", n, "TIEBARSIZE", Q(polygonTie)]] : null;
                 }
+                // Reinforced with no bars along its sides: ETABS keeps the material and the ties alone (SDBAR).
+                if (!barred && kind is SdShapes.Kind.Tee or SdShapes.Kind.Ell or SdShapes.Kind.Box or SdShapes.Kind.Cross or SdShapes.Kind.Sector && shape.Items![15].Number == 0
+                    && Of("Material") is { } alone && Size(solid.Items![26]) is { } only)
+                    return [[.. words, "REBARMATERIAL", alone, .. type, .. place], ["SHAPE", n, "TIEBARSIZE", Q(only)]];
                 if (!barred) return [[.. words, .. type, .. place]];
                 // Bars of its own: a rectangle's sides and corners, or a circle's ring (S04, S05, S07 of SDALL).
                 if (Of("Material") is not { } steelBars || Size(solid.Items![26]) is not { } tie || solid.Items[17].Items is not { } covers || solid.Items[19].Items is not { } sides) return null;
@@ -693,6 +700,9 @@ public static partial class EdbModel
                 if (kind == SdShapes.Kind.Circle && covers.Count == 1 && sides.Count == 1 && Size(sides[0]) is { } ring)
                     own.Add(["SHAPE", n, "EDGE", "1", "EDGEBARSIZE", Q(ring), "EDGEBARCOVER", N(covers[0].Double), "NBARS", solid.Items[23].Number.ToString(CultureInfo.InvariantCulture), "STARTANGLE", "0"]);
                 else if (kind == SdShapes.Kind.Rectangle && SdSides(n, sides, solid.Items[18].Items, solid.Items[20].Items, solid.Items[21].Items, solid.Items[22].Items, covers) is { } four) own.AddRange(four);
+                else if (kind == SdShapes.Kind.Wall && SdSides(n, sides, null, solid.Items[20].Items, solid.Items[21].Items, solid.Items[22].Items, covers, false) is { } around) own.AddRange(around);
+                else if (kind == SdShapes.Kind.ConcretePipe && covers.Count == 2 && sides.Count == 2 && Size(sides[0]) is { } outside && Size(sides[1]) is { } inside)
+                    own.AddRange(new[] { outside, inside }.Select((b, k) => new List<string> { "SHAPE", n, "EDGE", k == 0 ? "1" : "2", "EDGEBARSIZE", Q(b), "EDGEBARCOVER", N(covers[k].Double), "NBARS", solid.Items[23].Number.ToString(CultureInfo.InvariantCulture), "STARTANGLE", "0" }));
                 else return null;
                 own.Add(["SHAPE", n, "TIEBARSIZE", Q(tie)]);
                 return own;
@@ -735,23 +745,24 @@ public static partial class EdbModel
             };
             return sized is null ? null : [[.. words, Q(sized[0]), .. sized.Skip(1), .. place]];
 
-            // Four sides, by number or by spacing (edge 1 is the record's second side), then the corners.
-            List<List<string>>? SdSides(string n, List<Value>? bars, List<Value>? corners, List<Value>? spacings, List<Value>? by, List<Value>? counts, List<Value>? covers)
+            // The sides, by number or by spacing, then the corners (none on a wall). A rectangle's record holds edges 4, 3, 2, 1 and
+            // corners 1, 4, 3, 2 (SDBAR of 2026-12-23, each side and corner unlike).
+            List<List<string>>? SdSides(string n, List<Value>? bars, List<Value>? corners, List<Value>? spacings, List<Value>? by, List<Value>? counts, List<Value>? covers, bool back = true)
             {
-                if (bars is not { Count: 4 } || corners is not { Count: 4 } || spacings is not { Count: 4 } || by is not { Count: 4 } || counts is not { Count: 4 }) return null;
+                if (bars is not { Count: > 2 and var m } || back && m != 4 || corners is not null && corners.Count != m || spacings?.Count != m || by?.Count != m || counts?.Count != m || covers is not null && covers.Count != m) return null;
                 var o = new List<List<string>>();
-                for (var k = 0; k < 4; k++)
+                for (var k = 0; k < m; k++)
                 {
-                    var side = (k + 1) % 4;
+                    var side = back ? 3 - k : k;
                     if (Size(bars[side]) is not { } size) return null;
                     List<string> line = ["SHAPE", n, "EDGE", (k + 1).ToString(CultureInfo.InvariantCulture), "EDGEBARSIZE", Q(size)];
                     line.AddRange(by[side].Number == 1 ? ["EDGEBARSPACING", N(spacings[side].Double)] : ["EDGEBARNUMBER", counts[side].Number.ToString(CultureInfo.InvariantCulture)]);
                     if (covers is not null) line.AddRange(["EDGEBARCOVER", N(covers[side].Double)]);
                     o.Add(line);
                 }
-                for (var k = 0; k < 4; k++)
+                for (var k = 0; k < corners?.Count; k++)
                 {
-                    if (Size(corners[k]) is not { } size) return null;
+                    if (Size(corners[back ? (4 - k) % 4 : k]) is not { } size) return null;
                     o.Add(["SHAPE", n, "CORNER", (k + 1).ToString(CultureInfo.InvariantCulture), "CORNERBARSIZE", Q(size)]);
                 }
                 return o;
@@ -1803,12 +1814,12 @@ public static partial class EdbModel
 
         /// <summary>Load combinations: type 0 linear add, 1 envelope; each load a case (kind 0) or a combination (1).
         /// The design a combination is for: per design kind a combination type (1 strength, 2 deflection); kinds seen
-        /// are 2 composite, 6 concrete, 7 wall, 8 slab. In the older record (Combo@8) the first of those numbers is not a
+        /// are 2 composite, 5 steel connection (W30e), 6 concrete, 7 wall, 8 slab. In the older record (Combo@8) the first of those numbers is not a
         /// design kind.</summary>
         void Combinations()
         {
             Heading("LOAD COMBINATIONS");
-            string[] designs = ["", "", "Composite", "", "", "", "Concrete", "Wall", "Slab"];
+            string[] designs = ["", "", "Composite", "", "", "Connection", "Concrete", "Wall", "Slab"];
             string[] combos2 = ["", "Strength", "Deflection"];
             foreach (var c in Records(s6, 5))
             {
