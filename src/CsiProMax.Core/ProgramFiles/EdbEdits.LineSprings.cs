@@ -52,8 +52,9 @@ public sealed partial class EdbEdits
     /// <inheritdoc cref="RenameLineSpring"/>
     public void SetLineSpringStiffness(string name, IReadOnlyList<double> u1u2u3r1)
     {
-        var (list, at) = KeptLineSpring(name);
+        var (list, at) = KeptLineSpring(name, EtabsLineSprings);
         for (var k = 0; k < 4; k++) SetDouble(list[at - 1].Items![LineSpringU1 + k], u1u2u3r1[k]);
+        if (IsEtabsFile) NotProvenInEtabs($"line spring {name} given other stiffnesses"); // no save of ETABS's own shows it (2026-12-23)
         Changed();
     }
 
@@ -62,7 +63,7 @@ public sealed partial class EdbEdits
     /// <inheritdoc cref="RenameLineSpring"/>
     public void DeleteLineSpring(string name)
     {
-        var (list, at) = KeptLineSpring(name);
+        var (list, at) = KeptLineSpring(name, EtabsLineSprings);
         var frames = List(ObjectsSection, FrameList, "frames");
         if (frames.Any(f => f.Items is not { Count: > FLineSpring } || f.Items[FLineSpring].Kind != RecordLayouts.Kind.Int32)) throw NoTemplate("a frame's line spring slot");
         list.RemoveAt(at - 1);
@@ -71,12 +72,13 @@ public sealed partial class EdbEdits
             else if (place.Number > at) place.Number--;
         // The first line spring made the list (AddLineSpring); with none left it is none again.
         if (list.Count == 0) Model.Section(PropertiesSection).Field("Unknown8")!.Items = null;
+        if (IsEtabsFile) NotProvenInEtabs($"line spring {name} deleted"); // ETABS's own delete of a point and an area spring is RN9 (2026-12-23)
         Changed();
     }
 
-    (List<Value> List, int At) KeptLineSpring(string name)
+    (List<Value> List, int At) KeptLineSpring(string name, bool etabs = false)
     {
-        if (!IsSafe20 && !IsSafe227) throw Refused($"changing line spring {name}, which is written into SAFE's own file only");
+        if (!IsSafe20 && !IsSafe227 && !etabs) throw Refused($"changing line spring {name}, which is written into SAFE's own file only");
         var list = Model.Section(PropertiesSection).Field("Unknown8")?.Items ?? throw new InvalidDataException($"The model has no line spring {name}.");
         var at = DefinitionAt(list, d => d.Field("Name")?.Text, name, "line spring");
         return list[at - 1] is { Class: "LineSpringProperty", Format: 3 } ? (list, at) : throw Refused($"line spring {name}, whose record is of another format");

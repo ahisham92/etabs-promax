@@ -25588,13 +25588,12 @@ async function hmEtabsStories() {
   const defs = await hmDefs(), u = hmU();
   let rows = defs.stories.map(s => ({name: s.name, height: s.height, was: s.name, master: !!s.master, similar: s.similar_to || "", splice: !!s.splice, spliceH: s.splice_height || 0, color: s.color || ""})).reverse(), base = {...defs.base};
   const reps = [];   // [from story, new story] pairs to replicate after OK (Add Story > Replicate New Story > From Existing Story)
-  let keep = false;  // Delete Story > Keep Existing Structure at Story was used
+  const keep = [];   // stories deleted with Delete Story > Keep Existing Structure at Story
   const d = dialog("Story Data", `<div style="border:1px solid #888;background:#fff;height:46vh;overflow:auto"><table class="list hmgrid" id="stT" style="width:100%"></table></div>
     <div style="margin:4px 0 8px">Note:  Right Click on Grid for Options</div><div style="text-align:center"><button id="stRV" style="width:90px">Refresh View</button></div>`,
     [["OK", async d => {
-      if (keep) { formError(d, "Delete Story > Keep Existing Structure at Story is not in the Engine yet: what ETABS 23.2 does with the objects on the story is being captured. Use Delete Existing Structure at Story, or Cancel."); return false; }
       const names = new Set(defs.stories.map(s => s.name));
-      const j = await hmRun("define_stories", {base_name: base.name, base_elevation: base.elevation, stories: rows.slice().reverse().map(r => ({name: r.name.trim(), height: r.height, was: r.was && names.has(r.was) ? r.was : undefined,
+      const j = await hmRun("define_stories", {base_name: base.name, base_elevation: base.elevation, keep_structure: keep.length ? keep : undefined, stories: rows.slice().reverse().map(r => ({name: r.name.trim(), height: r.height, was: r.was && names.has(r.was) ? r.was : undefined,
         master: r.master, similar_to: r.master ? "None" : r.similar || "None", splice: r.splice, splice_height: r.splice ? +r.spliceH || 0 : 0, color: r.color || ""}))}, true);
       if (!j.ok) { formError(d, j.error); return false; }
       for (const [from, to] of reps) {
@@ -25659,13 +25658,15 @@ async function hmEtabsStories() {
         paint();
       }], ["Cancel"]], {width: 360});
   };
-  const del = structure => { if (rows.length < 2 || !rows[at]) return; if (!structure) keep = true; rows.splice(at, 1); at = Math.max(0, Math.min(at, rows.length - 1)); paint(); };
+  // Keep: the story above takes the height, so no elevation changes (ETABS 23.2's saves ST2K and ST3K, 2026-12-23). A story similar to the
+  // one that goes is similar to none.
+  const del = structure => { const r = rows[at]; if (rows.length < 2 || !r || !structure && !at) return; if (!structure) { rows[at - 1].height = +(rows[at - 1].height + r.height).toFixed(9); if (r.was) keep.push(r.was); } rows.splice(at, 1); rows.forEach(x => { if (x.similar === r.name) x.similar = ""; }); at = Math.max(0, Math.min(at, rows.length - 1)); paint(); };
   const copy = () => { const r = rows[at]; if (!r) return; clip = {...r}; try { navigator.clipboard.writeText([r.name, r.height].join("\t")); } catch (e) {} };
   const paste = () => { const r = rows[at]; if (!r || !clip) return; Object.assign(r, {height: clip.height, master: clip.master, similar: clip.master ? "" : clip.similar, splice: clip.splice, spliceH: clip.spliceH, color: clip.color}); paint(); };
   q(d, "#stT").oncontextmenu = e => {
     e.preventDefault(); const tr = e.target.closest("[data-i]"); if (tr) { at = +tr.dataset.i; paint(); }
     popMenu({getBoundingClientRect: () => ({left: e.clientX, bottom: e.clientY})}, [["Copy", copy, true, null, "Ctrl+C"], ["Paste", paste, !!clip, null, "Ctrl+V"], 0,
-      ["Add Story", [["Keep Existing Story Heights", addHeights], ["Keep Existing Story Elevations", addElevation]]], ["Delete Story", [["Delete  Existing Structure at Story", () => del(true), rows.length > 1], ["Keep  Existing Structure at Story", () => del(false), rows.length > 1]]], 0,
+      ["Add Story", [["Keep Existing Story Heights", addHeights], ["Keep Existing Story Elevations", addElevation]]], ["Delete Story", [["Delete  Existing Structure at Story", () => del(true), rows.length > 1], ["Keep  Existing Structure at Story", () => del(false), rows.length > 1 && at > 0]]], 0,
       ["Set Story Names to Default", () => { rows.slice().reverse().forEach((r, i) => r.name = "Story" + (i + 1)); paint(); }]]);
   };
   q(d, "#stRV").onclick = () => act("m:etv:refreshV");

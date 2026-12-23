@@ -202,6 +202,8 @@ public static partial class EdbSave
             foreach (var (from, to) in renamed) renamedText = renamedText.Replace(E2kText.Quote(to), E2kText.Quote("\u0001" + from));
             planned = WithTables(E2kReader.Read(renamedText.Replace("\u0001", "")), target);
         }
+        // Stories deleted with their structure kept: the file's own model is read as after them, and they go first (EdbSave.KeptStories.cs).
+        var keptStories = KeptStories(before, planned, names);
         // Pier and spandrel labels renamed in place, the same way (EdbSave.Labels.cs).
         var labelRenames = PierSpandrelRenames(before, target);
         if (labelRenames.Count > 0) planned = WithTables(E2kReader.Read(WithFileLabels(E2kWriter.Write(planned), labelRenames)), target);
@@ -507,6 +509,7 @@ public static partial class EdbSave
             plan.Add(($"label {ls.Count + ars.Count} new objects with the labels the relabel freed", e => e.RenameLabels(ls, ars)));
             edits.Add($"label {ls.Count + ars.Count} new objects with the labels the relabel freed");
         }
+        foreach (var (what, step) in Enumerable.Reverse(keptStories)) { plan.Insert(0, (what, step)); edits.Insert(0, what); }
         // SAFE's .FDB takes only the edits proven on SAFE's own files: each written into the 12 SAFE 23.01 project
         // files and SAFE 22.7's and 23.1's own saves (colleague's field test, 2026-12-05), read back as the change and
         // every section written back byte for byte (Ahmed 2026-12-06). Any other step is refused by name.
@@ -817,6 +820,16 @@ public static partial class EdbSave
         edits.Add(what);
     }
 
+    /// <summary>The joints under a deleted story that leave the file with its objects, before the story itself does (ST3D): a joint
+    /// there afterwards is another one, come down with what stood on it, and nothing is asked of the old one.</summary>
+    static HashSet<(string Point, string Story)> JointsThatGo(StructuralModel was, StructuralModel now)
+    {
+        var gone = was.Stories.Select(st => st.Name).Where(n => now.StoryIndex(n) < 0).ToHashSet(StringComparer.Ordinal);
+        if (gone.Count == 0) return [];
+        var there = now.LineAssigns.Select(a => (a.Label, a.Story)).Concat(now.AreaAssigns.Select(a => (a.Label, a.Story))).ToHashSet();
+        return StorySpans.JointsThatGo(was, gone, (label, story) => there.Contains((label, story)));
+    }
+
     static bool InMesh(PointAssign? a) => a?.Extra.Any(l => l.FindIndex(w => w.Equals("INCLUDEINANALYSISMESH", StringComparison.OrdinalIgnoreCase)) is >= 0 and var i
         && i + 1 < l.Count && E2kText.Unquote(l[i + 1]).Equals("Yes", StringComparison.OrdinalIgnoreCase)) == true;
 
@@ -1024,10 +1037,6 @@ public static partial class EdbSave
         masks is [0, 0, 0, 0, 3, 3] ? "PINNED"
             : string.Join(" ", masks.SelectMany((m, k) => new[] { (m & 1) != 0 ? ReleaseDirections[k] + "I" : "", (m & 2) != 0 ? ReleaseDirections[k] + "J" : "" }).Where(w => w.Length > 0));
 
-    /// <summary>Only the moments and the torsion at I were seen in a file (R30, R31, ETABS 20.2's Default): P, V2, V3 and the torsion at J
-    /// go by the same order, which the named release sets have too (N01), so the save says so.</summary>
-    static string ReleaseSaid(int[] masks) => masks[0] + masks[1] + masks[2] > 0 || (masks[3] & 2) != 0 ? NotProvenMark : "";
-
     static double Polygon2(IReadOnlyList<(double X, double Y)> c) => Enumerable.Range(0, c.Count).Sum(i => c[i].X * c[(i + 1) % c.Count].Y - c[(i + 1) % c.Count].X * c[i].Y);
 
     static string Normal(string line) =>
@@ -1227,6 +1236,7 @@ public static partial class EdbSave
         // its list (EdbEdits.DeleteMaterial and the rest), so nothing added in the same save may come after it first.
         var deletes = new List<(int Order, string What, Action<EdbEdits> Step)>();
         var storyDeletes = new List<(string What, Action<EdbEdits> Step)>();
+        var goneJoints = JointsThatGo(was, now);
         var afterLabels = new List<(string What, Action<EdbEdits> Step)>(); // assignments of labels defined in the same save
         void Delete(int order, string what, Action<EdbEdits> step) { deletes.Add((order, what, step)); edits.Add(what); }
         void Late(string what, Action<EdbEdits> step) => afterLabels.Add((what, step));
@@ -1269,9 +1279,10 @@ public static partial class EdbSave
             var weightChanged = Math.Abs(old.SelfWeight - p.SelfWeight) > 1e-12;
             if (!typeChanged && !weightChanged) continue;
             var nt = Array.FindIndex(PatternTypes, t => t.Equals(p.Type, StringComparison.OrdinalIgnoreCase));
-            if (typeChanged && (nt <= 0 || p.Extra.Count > 0 || old.Extra.Count > 0)) { No($"changing load pattern {p.Name} from {old.Type} to {p.Type}"); continue; }
+            var newNotional = typeChanged && nt == 12 ? Notional(p) : null;
+            if (typeChanged && (nt <= 0 || p.Extra.Count > 0 && newNotional is null || old.Extra.Count > 0 && Notional(old) is null)) { No($"changing load pattern {p.Name} from {old.Type} to {p.Type}"); continue; }
             var (pn, sw) = (p.Name, p.SelfWeight);
-            if (typeChanged) Do($"load pattern {pn}: type {p.Type} (was {old.Type})", e => e.ChangeLoadPattern(pn, nt, weightChanged ? sw : null));
+            if (typeChanged) Do($"load pattern {pn}: type {p.Type} (was {old.Type})", e => { e.ChangeLoadPattern(pn, nt, weightChanged ? sw : null); if (newNotional is { } n) e.SetNotional(pn, n.Base, n.Ratio, n.Dir); });
             else Do($"load pattern {pn}: self weight {E2kText.Number(sw)}", e => e.ChangeLoadPattern(pn, null, sw));
         }
         // A notional pattern the file has, with another base pattern, ratio or direction: its fields 12-14 (J02).
@@ -1497,7 +1508,8 @@ public static partial class EdbSave
             // ETABS: the same fields a new material of that type is given, and its curves emptied as a new one's are, for the
             // program to work out from the new strength. Changing the C 50MPa of Ahmed's run copy was refused (2026-12-23). E alone
             // (38 of series 2), Fy or Fu alone (145 to 147) and a steel's, a concrete's and a rebar's strength (RN2, 2026-12-23) are ETABS's
-            // own saves; a tendon's, and a weight, U, A or grade, are not proven.
+            // own saves, and so are a steel's and a concrete's weight, U and A (RN10, the same day); a tendon's, a rebar's weight or A, and
+            // a grade are not proven.
             foreach (var m in now.Materials)
             {
                 if (was.Materials.Find(x => x.Name == m.Name) is not { } old || old.Type != m.Type || !(m.IsConcrete || m.Type is "Steel" or "Rebar" or "Tendon")) continue;
@@ -1509,7 +1521,7 @@ public static partial class EdbSave
                 var (mn, type, concrete) = (m.Name, m.Type, m.IsConcrete);
                 var (wt, ev, uv, av, fc) = (m.Number("WEIGHTPERVOLUME"), m.Number("E"), m.Number("U"), m.Number("A"), m.Number("FC"));
                 var (fy, fu, fye, fue) = (m.Number("FY"), m.Number("FU"), m.Number("FYE"), m.Number("FUE"));
-                var seen = type != "Tendon" && grade is null && Same("WEIGHTPERVOLUME") && Same("U") && Same("A");
+                var seen = type != "Tendon" && grade is null && (type != "Rebar" || Same("WEIGHTPERVOLUME") && Same("U") && Same("A"));
                 Do($"material {mn}: values changed{(seen ? "" : NotProvenMark)}", e =>
                 {
                     if (type is "Rebar" or "Tendon") e.SetUniaxialMaterial(mn, grade, wt, ev, av, fy, fu, fye, fue);
@@ -2106,7 +2118,7 @@ public static partial class EdbSave
             var key = (a.Label, a.Story);
             if (Text(a.Extra, "RELEASE") is { } rel)
             {
-                if (ReleaseMasks(rel) is { } m) Do($"new frame {a.Label} at {a.Story}: release {rel}{ReleaseSaid(m)}", e => { if (newFrames.GetValueOrDefault(key) is { } f) e.SetFrameReleases(f, m); });
+                if (ReleaseMasks(rel) is { } m) Do($"new frame {a.Label} at {a.Story}: release {rel}", e => { if (newFrames.GetValueOrDefault(key) is { } f) e.SetFrameReleases(f, m); });
                 else No($"new frame {a.Label} at {a.Story}: release {rel}");
             }
             // A new frame's stiffness modifiers (a beam rebuilt after its joint moved keeps its own: SAFE 20.1's
@@ -2324,7 +2336,7 @@ public static partial class EdbSave
             if (relWas != relNow && !(masksWas is not null && masksNow is not null && masksWas.SequenceEqual(masksNow)))
             {
                 if ((relWas is null || masksWas is not null) && (relNow is null || masksNow is not null))
-                    Do($"{label}: release {relNow ?? "none"}{(relWas is null ? ReleaseSaid(masksNow!) : NotProvenMark)}", e => e.SetFrameReleases(unique, masksNow ?? new int[6], over: true));
+                    Do($"{label}: release {relNow ?? "none"}{(relWas is null ? "" : NotProvenMark)}", e => e.SetFrameReleases(unique, masksNow ?? new int[6], over: true));
                 else No($"{label}: release {relNow ?? "none"} (was {relWas ?? "none"})");
             }
             var (pierWas, pierNow) = (Text(old.Extra, "PIER"), Text(a.Extra, "PIER"));
@@ -2467,6 +2479,9 @@ public static partial class EdbSave
         var wasJoints = was.PointAssigns.GroupBy(a => (a.Point, a.Story)).ToDictionary(g => g.Key, g => g.First());
         foreach (var a in now.PointAssigns)
         {
+            // The joint of the file went with the deleted story's columns (ST3D): the one that comes down in its place is another, which
+            // the story delete puts there and UnderDeletedStories gives its support and mesh.
+            if (goneJoints.Contains((a.Point, a.Story))) continue;
             var old = wasJoints.GetValueOrDefault((a.Point, a.Story));
             if ((old?.Diaphragm ?? "") != (a.Diaphragm ?? "") && names.Joints.TryGetValue((a.Point, a.Story), out var dj))
             {
@@ -2787,44 +2802,61 @@ public static partial class EdbSave
             var rowLinks = RowLinks(was, now);
             var acceptLinks = AcceptLinks(was, now);
             var linearLike = PropertyDefs.Links(was).FirstOrDefault(x => x.Type == "LINEAR")?.Name;
-            foreach (var (key, lines) in nowLinks)
+            // How a link of a model is added, by its lines or its form's rows: what is said of it, the step (under a name of the
+            // caller's), and whether the rows say every value. A null step says why not in its place.
+            (string What, Action<EdbEdits, string>? Add, bool FromRows) LinkStep(StructuralModel m, string link, List<string> lines, bool rows)
             {
-                var link = key.Trim('"');
-                if (wasLinks.TryGetValue(key, out var old))
-                {
-                    if (!old.SequenceEqual(lines)) No($"changing link property {link}");
-                    // Its force acceptance criteria, given after the link was saved (EdbSave.LinkAccept.cs).
-                    else if (acceptLinks.TryGetValue(link, out var accept)) Do($"force acceptance criteria of link {link}", e => e.SetLinearLinkAcceptance(link, accept));
-                    continue;
-                }
-                var def = PropertyDefs.Links(now).Find(x => x.Name == link);
+                var def = PropertyDefs.Links(m).Find(x => x.Name == link);
                 var dofs = def?.Dofs.Select(kv => (Dof: Array.IndexOf(LinkDofNames, kv.Key), kv.Value.Stiff, kv.Value.Damp)).ToList();
-                // A gap, hook or rubber isolator the Engine holds with linear values only (no nonlinear words) is
-                // ETABS's record of that type with its nonlinear flags off (H02, H03, H06).
-                var type = def?.Type switch { "LINEAR" => 1, "GAP" => 3, "HOOK" => 4, "RUBBER ISOLATOR" => 6, "FRICTION ISOLATOR" => 7, _ => 0 };
+                // A link of any type the Engine holds with its effective values only (no nonlinear words) is ETABS's record of
+                // that type with its nonlinear flags off (H02, H03, H06).
+                var type = Array.IndexOf(PropertyDefs.LinkTypes, def?.Type) + 1;
+                var kind = def?.Type.ToLowerInvariant();
                 // A linear link the Engine holds as its Linear row (coupled terms, fixed directions, shear distance,
                 // force acceptance criteria) is written from it, as ETABS saved CPM-LLIN (batch I, I01).
                 // A SAFE file with no linear link of its own takes the program's Link1 (P0155 062530, SAFE 22.7, 2026-12-23).
-                if (rowLinks.Contains(link) && def?.Type == "LINEAR" && (linearLike is not null || now.Target == "safe") && LinearLinkFromRows(now, link, out _) is { } linear)
-                { Do($"add linear link {link} from its rows", e => e.AddLinearLinkFromRows(link, linearLike, linear)); continue; }
+                if (rows && def?.Type == "LINEAR" && (linearLike is not null || now.Target == "safe") && LinearLinkFromRows(m, link, out _) is { } linear)
+                    return ($"linear link {link} from its rows", (e, n) => e.AddLinearLinkFromRows(n, linearLike, linear), true);
                 // A nonlinear link the Engine holds as its form's rows is written from them (batch I, I01).
-                if (rowLinks.Contains(link) && def is not null && linearLike is not null && lines.All(l => LinkWords.IsMatch(l)) && LinkFromRows(now, link, out _) is { } spec)
-                { Do($"add {def.Type.ToLowerInvariant()} link {link}", e => e.AddNonlinearLink(link, linearLike, spec.Type, spec.Common, spec.Dirs)); continue; }
+                if (rows && def is not null && linearLike is not null && lines.All(l => LinkWords.IsMatch(l)) && LinkFromRows(m, link, out _) is { } spec)
+                    return ($"{kind} link {link}", (e, n) => e.AddNonlinearLink(n, linearLike, spec.Type, spec.Common, spec.Dirs), true);
                 // A link SAP2000's forms made (kept while the model was made for SAP2000, set_model_program) is the same
                 // link in ETABS's own form, field for field (SapLinkRows): written from those rows, read back as them.
-                if (def is not null && linearLike is not null && lines.All(l => LinkWords.IsMatch(l)) && SapLinkRows(now, link, out var sapWhy) is { } sapRows)
+                if (def is not null && linearLike is not null && lines.All(l => LinkWords.IsMatch(l)) && SapLinkRows(m, link, out var sapWhy) is { } sapRows)
                 {
-                    if (sapWhy is null && SapLinkFromRows(now, link, out sapWhy) is { } sap)
-                    {
-                        if (sap.Linear is { } lin) Do($"add linear link {link} from SAP2000's form", e => e.AddLinearLinkFromRows(link, linearLike, lin));
-                        else Do($"add {sapRows.Table[EtabsLinkTables.Prefix.Length..].ToLowerInvariant()} link {link} from SAP2000's form", e => e.AddNonlinearLink(link, linearLike, sap.Nonlinear!.Value.Type, sap.Nonlinear.Value.Common, sap.Nonlinear.Value.Dirs));
-                    }
-                    else No($"link property {link} ({def.Type}: {sapWhy})");
+                    if (sapWhy is null && SapLinkFromRows(m, link, out sapWhy) is { } sap)
+                        return sap.Linear is { } lin ? ($"linear link {link} from SAP2000's form", (e, n) => e.AddLinearLinkFromRows(n, linearLike, lin), true)
+                            : ($"{sapRows.Table[EtabsLinkTables.Prefix.Length..].ToLowerInvariant()} link {link} from SAP2000's form", (e, n) => e.AddNonlinearLink(n, linearLike, sap.Nonlinear!.Value.Type, sap.Nonlinear.Value.Common, sap.Nonlinear.Value.Dirs), true);
+                    return ($"link property {link} ({def.Type}: {sapWhy})", null, false);
+                }
+                if (def is null || type == 0 || linearLike is null || dofs!.Any(d => d.Dof < 0) || lines.Any(l => !LinkWords.IsMatch(l) && !FixedWords(l)))
+                    return ($"link property {link} ({def?.Type ?? "?"})", null, false);
+                return ($"{kind} link {link}", (e, n) => e.AddLinearLink(n, linearLike!, dofs!, type), false);
+            }
+            static bool FixedWords(string line) => E2kText.Tokenize(line) is { Count: 6 } t && t[2] == "DOF" && t[4] == "FIXED";
+            foreach (var (key, lines) in nowLinks)
+            {
+                var link = key.Trim('"');
+                var rows = rowLinks.Contains(link);
+                if (wasLinks.TryGetValue(key, out var old))
+                {
+                    // Its force acceptance criteria, given after the link was saved (EdbSave.LinkAccept.cs).
+                    if (old.SequenceEqual(lines) && acceptLinks.TryGetValue(link, out var accept)) { Do($"force acceptance criteria of link {link}", e => e.SetLinearLinkAcceptance(link, accept)); continue; }
+                    if (old.SequenceEqual(lines) && !rows) continue;
+                    var made = LinkStep(now, link, lines, rows);
+                    if (made.Add is null) { No("changing " + made.What); continue; }
+                    // One value of a link the file has: what its lines do not say stays as the file has it (EdbEdits.LinkChanges.cs).
+                    var sameType = PropertyDefs.Links(was).Find(x => x.Name == link)?.Type == PropertyDefs.Links(now).Find(x => x.Name == link)?.Type;
+                    var before = !made.FromRows && sameType ? LinkStep(was, link, old, false) : default;
+                    if (!made.FromRows && sameType && before.Add is null) { No("changing " + before.What); continue; }
+                    var held = lines.Where(FixedWords).Select(l => Array.IndexOf(LinkDofNames, E2kText.Unquote(E2kText.Tokenize(l)[3]))).ToHashSet();
+                    if (held.Count > 0 && lines.Where(FixedWords).Except(old).Any()) { No($"changing link property {link} (a direction made fixed by its line)"); continue; }
+                    Do($"link property {link}: {made.What[..made.What.IndexOf(" link", StringComparison.Ordinal)]}, changed", e => e.ChangeLinkProperty(link, before.Add, made.Add, made.FromRows, held));
                     continue;
                 }
-                if (def is null || type == 0 || linearLike is null || dofs!.Any(d => d.Dof < 0) || lines.Any(l => !LinkWords.IsMatch(l)))
-                { No($"link property {link} ({def?.Type ?? "?"})"); continue; }
-                Do($"add {def.Type.ToLowerInvariant()} link {link}", e => e.AddLinearLink(link, linearLike!, dofs!, type));
+                var step = LinkStep(now, link, lines, rows);
+                if (step.Add is null || lines.Any(FixedWords) && !step.FromRows) No(step.Add is null ? step.What : $"link property {link} (a fixed direction)");
+                else Do("add " + step.What, e => step.Add(e, link));
             }
             foreach (var key in wasLinks.Keys.Where(k => !nowLinks.ContainsKey(k)))
             {
@@ -2942,7 +2974,7 @@ public static partial class EdbSave
         OptionPlan(was, now, lineDiffs, takenLines, Do);
         if (names.Safe20 || names.Safe227) { Safe20SlabPreferencePlan(was, now, lineDiffs, takenLines, Do, No); Safe20CrackingPlan(was, now, Do, No); }
         if (names.Safe20) Safe20ColourPlan(was, now, Do);
-        SpringDeletePlan(now, lineDiffs, takenLines, Delete, names.Safe20 || names.Safe227); // point springs, and SAFE's line springs, taken away (EdbSave.SpringDeletes.cs)
+        SpringDeletePlan(now, lineDiffs, takenLines, Delete); // point, line and area springs taken away (EdbSave.SpringDeletes.cs)
         LlrfPlan(was, now, lineDiffs, takenLines, Do, No);
         ConnectionPlan(was, now, Do);
         CurvePlan(was, now, (l, st) => names.Frames.GetValueOrDefault((l, st)) ?? newFrames.GetValueOrDefault((l, st)), Do);
@@ -2993,12 +3025,29 @@ public static partial class EdbSave
                     var (lu1, lu2, lu3, lr1) = (Number(w, "U1") ?? 0, Number(w, "U2") ?? 0, Number(w, "U3") ?? 0, Number(w, "R1") ?? 0);
                     Do($"add line spring {name}", e => e.AddLineSpring(name, lu1, lu2, lu3, lr1)); takenLines.Add(text); break;
                 }
-                // One the file has with other stiffnesses: the same four fields (EdbEdits.LineSprings.cs), into SAFE's file only.
-                case "LINESPRING" when (names.Safe20 || names.Safe227) && FileHas("LINESPRING", w[1]) && LineSpringWords(w) is { Count: >= 4 and <= 10 } ls && ls.Count % 2 == 0 && Enumerable.Range(0, (ls.Count - 2) / 2).All(k => ls[2 + 2 * k] is "U1" or "U2" or "U3" or "R1"):
+                // One the file has with other stiffnesses: the same four fields (EdbEdits.LineSprings.cs).
+                case "LINESPRING" when FileHas("LINESPRING", w[1]) && LineSpringWords(w) is { Count: >= 4 and <= 10 } ls && ls.Count % 2 == 0 && Enumerable.Range(0, (ls.Count - 2) / 2).All(k => ls[2 + 2 * k] is "U1" or "U2" or "U3" or "R1"):
                 {
                     var stiffness = new[] { "U1", "U2", "U3", "R1" }.Select(k => Number(w, k) ?? 0).ToList();
                     Do($"line spring {name}: stiffness", e => e.SetLineSpringStiffness(name, stiffness)); takenLines.Add(text);
                     takenLines.UnionWith(lineDiffs.Where(d => d.StartsWith("only in the file: LINESPRING " + w[1] + " ", StringComparison.Ordinal)));
+                    break;
+                }
+                // An area or point spring the file has, given other stiffnesses (EdbEdits.SpringChanges.cs, 2026-12-23).
+                case "AREASPRING" when FileHas("AREASPRING", w[1]) && w.Skip(2).Where((_, k) => k % 2 == 0).All(k => k is "U1" or "U2" or "U3" or "STIFFNESSOPTION") && Uq(E2kText.Value(w, "STIFFNESSOPTION") ?? "USERDEFINED") == "USERDEFINED":
+                {
+                    var stiffness = new[] { "U1", "U2", "U3" }.Select(k => Number(w, k) ?? 0).ToList();
+                    Do($"area spring {name}: stiffness", e => e.SetAreaSpringStiffness(name, stiffness)); takenLines.Add(text);
+                    takenLines.UnionWith(lineDiffs.Where(d => d.StartsWith("only in the file: AREASPRING " + w[1] + " ", StringComparison.Ordinal)));
+                    break;
+                }
+                case "POINTSPRING" when Uq(E2kText.Value(w, "NONLINEARSPECOPTION") ?? "") == "QUICK" && FileHas("POINTSPRING", w[1])
+                    && w.Skip(2).Where((_, k) => k % 2 == 0).All(k => k is "NONLINEARSPECOPTION" or "UX" or "UY" or "UZ" or "RX" or "RY" or "RZ")
+                    && lineDiffs.Any(d => d.StartsWith("only in the file: POINTSPRING " + w[1] + " NONLINEARSPECOPTION \"QUICK\"", StringComparison.Ordinal)):
+                {
+                    var stiffness = new[] { "UX", "UY", "UZ", "RX", "RY", "RZ" }.Select(k => Number(w, k) ?? 0).ToList();
+                    Do($"point spring {name}: stiffness", e => e.SetPointSpringStiffness(name, stiffness)); takenLines.Add(text);
+                    takenLines.UnionWith(lineDiffs.Where(d => d.StartsWith("only in the file: POINTSPRING " + w[1] + " NONLINEARSPECOPTION", StringComparison.Ordinal)));
                     break;
                 }
                 case "POINTSPRING" when Uq(E2kText.Value(w, "NONLINEARSPECOPTION") ?? "") == "QUICK" && !FileHas("POINTSPRING", w[1]):
@@ -3130,7 +3179,7 @@ public static partial class EdbSave
                 else if (m[2] == "AREA" && now.AreaAssigns.Exists(a => a.Label == key.Item1 && a.Story == key.Item2) && names.Areas.TryGetValue(key, out var an)) ga.Add(an);
                 // One on a deleted story goes with the story, or comes down with its place in the group (DeleteStory); a joint gone with the
                 // story's objects was not there to take out (two stories of the run copy deleted in one save, 2026-12-23).
-                else if (m[2] == "POINT" && leftStories.Contains(key.Item2)) continue;
+                else if (m[2] == "POINT" && (leftStories.Contains(key.Item2) || goneJoints.Contains(key))) continue;
                 else if (m[2] == "POINT" && now.Point(key.Item1) is not null && names.Joints.TryGetValue(key, out var jn)) gj.Add(jn);
                 else continue;
                 taken.Add(text);
@@ -3305,7 +3354,9 @@ public static partial class EdbSave
             foreach (var d in diffs.Where(d => d.StartsWith("only in the file: GROUP ", StringComparison.Ordinal)))
             {
                 var t = E2kText.Tokenize(d["only in the file: ".Length..]);
-                if (t.Count != 5 || !storiesGone.Contains(E2kText.Unquote(t[4]))) continue;
+                if (t.Count != 5) continue;
+                // A base joint that goes with the lowest story's columns (ST3D) leaves its groups too: 566, 858 and 3351 of the run copy.
+                if (!storiesGone.Contains(E2kText.Unquote(t[4]))) { if (t[2] == "POINT" && goneJoints.Contains((E2kText.Unquote(t[3]), E2kText.Unquote(t[4])))) followed.Add(d); continue; }
                 followed.Add(d);
                 if (t[2] == "POINT" && Near(E2kText.Unquote(t[4]), -1) is { } under)
                     followed.Add("only in the Engine: " + Normal($"GROUP {t[1]} POINT {t[3]} {E2kText.Quote(under)}"));
