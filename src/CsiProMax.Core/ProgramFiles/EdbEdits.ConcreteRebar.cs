@@ -57,7 +57,7 @@ public sealed partial class EdbEdits
         // The text has one bar area for the column: its corner bars, which were the same bar, stay the same.
         if (column && c.Count > 21 && Convert.ToHexString(c[21].Bytes) == bar && Convert.ToHexString(c[20].Bytes) != bar) SetDouble(c[21], Num("LONGBARAREA"));
         if (switched) SetSafeSectionType(s, c, column); // SAFE's Section Type; ETABS's file refuses it
-        if (column && !general && s.Field("Shape")!.Number != ConcreteTeeShape && (switched || Drawn() != drawn))
+        if (column && !general && s.Field("Shape")!.Number is not (ConcreteTeeShape or ConcreteLShape) && (switched || Drawn() != drawn))
         {
             // The bar sizes by name are the ones of these areas, where the model has them (every column section of the programs' own
             // files, 2026-12-23); an area no size has leaves the name as it was.

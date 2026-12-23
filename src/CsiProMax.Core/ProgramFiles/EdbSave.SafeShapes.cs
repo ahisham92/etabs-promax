@@ -10,8 +10,8 @@ public static partial class EdbSave
 
     /// <summary>
     /// SAFE's Concrete Tee and General sections, new, or a section of the file given another shape or sizes
-    /// (EdbEdits.SafeShapes.cs, Ahmed 2026-12-23); a Concrete L and a Mirror tick go in as the General
-    /// section that stands for them (EdbEdits.SafeStandIn.cs). True when this has the section, so the other plans leave it.
+    /// (EdbEdits.SafeShapes.cs, Ahmed 2026-12-23); a mirrored one in SAFE 22.7 goes in as the General
+    /// section that stands for it (EdbEdits.SafeStandIn.cs). True when this has the section, so the other plans leave it.
     /// </summary>
     static bool SafeShapePlan(StructuralModel was, StructuralModel now, FrameSection f, Func<string, bool> outlined, Action<string, Action<EdbEdits>> Do, List<string> refused)
     {
@@ -42,12 +42,9 @@ public static partial class EdbSave
                 if (f.Number("TF") is not { } tf || f.Number("TW") is not { } tw) { No("its sizes"); return true; }
                 var tip = Typed(row, "twb") ?? tw;
                 if (EdbEdits.TeeUnknown(f.Shape, d, b, tf, tw, tip) is { } unknown) { refused.Add($"frame section {name}: {unknown}"); return true; }
-                if (StandInFor(now, f) is { } it)
-                {
-                    if (now.Materials.Find(x => x.Name == material) is not { IsConcrete: true }) { No($"its material {material} is not a concrete"); return true; }
-                    (add, size) = ((e, n) => e.AddSafeStandIn(n, like, material, it), $"{f.Shape} {N(d)} x {N(b)} x {N(tf)} x {N(tw)}");
-                }
-                else (add, size) = ((e, n) => e.AddSafeTee(n, like, material, row.GetValueOrDefault("IgnoreFlangeArea") == "Yes", d, b, tf, tw, tip, ModelUnits.LengthM(was.Units.Length) ?? 0.0254), $"tee {N(d)} x {N(b)} x {N(tf)} x {N(tw)}");
+                if (TeeOrEll(now, f) is not { } it) { No("its sizes"); return true; }
+                if (now.Materials.Find(x => x.Name == material) is not { IsConcrete: true }) { No($"its material {material} is not a concrete"); return true; }
+                (add, size) = ((e, n) => e.AddSafeTee(n, like, material, it, ModelUnits.LengthM(was.Units.Length) ?? 0.0254), $"{(f.Shape == "Concrete L" ? "L" : "tee")} {N(d)} x {N(b)} x {N(tf)} x {N(tw)}");
             }
         }
         Do(old is null ? $"add SAFE section {name}: {size} like {like}" : $"SAFE section {name} made a {size}", e =>
@@ -59,13 +56,13 @@ public static partial class EdbSave
         return true;
     }
 
-    /// <summary>What the file's General section stands for: a Concrete L, or a tee with its Mirror tick. Null for any other section.</summary>
-    static EdbEdits.StandIn? StandInFor(StructuralModel m, FrameSection f)
+    /// <summary>A Concrete Tee or L with its form's values; null for any other section.</summary>
+    static EdbEdits.StandIn? TeeOrEll(StructuralModel m, FrameSection f)
     {
         if (m.Target != ProgramOptions.Safe || f.Shape is not ("Concrete L" or "Concrete Tee")) return null;
         var row = PropertyDefs.FrameExtras(f);
         bool On(string field) => row.GetValueOrDefault(field) == "Yes";
-        if (f.Shape == "Concrete Tee" && !On("MirrorAbt3") || f.Number("D") is not { } d || f.Number("B") is not { } b || f.Number("TF") is not { } tf || f.Number("TW") is not { } tw) return null;
+        if (f.Number("D") is not { } d || f.Number("B") is not { } b || f.Number("TF") is not { } tf || f.Number("TW") is not { } tw) return null;
         return new(f.Shape, d, b, tf, tw, Typed(row, "twb") ?? tw, On("IgnoreFlangeArea"), f.Shape == "Concrete L" && On("MirrorAbt2"), On("MirrorAbt3"), DefineTables.Rebar(m, f.Name)?.GetValueOrDefault("TYPE") == "Column");
     }
 

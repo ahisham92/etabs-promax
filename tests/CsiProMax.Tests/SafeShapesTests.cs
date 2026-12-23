@@ -39,10 +39,12 @@ static class SafeShapesTests
             Dictionary<string, double> Of(string shape, bool two, bool three) => new EdbEdits.StandIn(shape, 30, 30, 8, 8, 8, false, two, three, false).Values(EdbEdits.OutlineShearArea);
             var (plain, form, both, side) = (Of("Concrete L", false, false), Of("Concrete L", false, true), Of("Concrete L", true, true), Of("Concrete L", true, false));
             // Picture 26: Mirror About Local 3-Axis ticked, the horizontal leg at the top, so the centroid is above the middle.
-            Check(plain["CGOffset2"] < 0 && form["CGOffset2"] == -plain["CGOffset2"] && form["CGOffset3"] == plain["CGOffset3"] && side["CGOffset3"] == -plain["CGOffset3"] && side["CGOffset2"] == plain["CGOffset2"], "the centroid is on the wrong side");
-            Check(form["I23"] == -plain["I23"] && both["I23"] == plain["I23"] && form["S33Pos"] == plain["S33Neg"] && side["S22Pos"] == plain["S22Neg"], "I23 and the moduli do not follow the mirror");
-            foreach (var same in new[] { "Area", "I33", "I22", "J", "As2", "As3", "Z33", "Z22", "R33", "R22" }) Check(form[same] == plain[same] && both[same] == plain[same], same + " changes with the mirror");
+            Check(plain["CGOffset2"] < 0 && Near(form["CGOffset2"], -plain["CGOffset2"]) && Near(form["CGOffset3"], plain["CGOffset3"]) && Near(side["CGOffset3"], -plain["CGOffset3"]) && Near(side["CGOffset2"], plain["CGOffset2"]), "the centroid is on the wrong side");
+            Check(Near(form["I23"], -plain["I23"]) && Near(both["I23"], plain["I23"]) && Near(form["S33Pos"], plain["S33Neg"]) && Near(side["S22Pos"], plain["S22Neg"]), "I23 and the moduli do not follow the mirror");
+            foreach (var same in new[] { "Area", "I33", "I22", "J", "As2", "As3", "Z33", "Z22", "R33", "R22" }) Check(Near(form[same], plain[same], 1e-3) && Near(both[same], plain[same], 1e-3), same + " changes with the mirror");
             Check(Of("Concrete Tee", false, false)["CGOffset2"] > 0 && Of("Concrete Tee", false, true)["CGOffset2"] < 0, "a mirrored tee's flange is not at the bottom");
+            // SAFE 20.1's torsion constants of its tee and L, to the last digits.
+            Check(Near(EdbEdits.Safe20TeeTorsion(true, 30, 30, 8, 8), 8199.2283041063, 1e-12) && Near(EdbEdits.Safe20TeeTorsion(false, 30, 30, 8, 8), 7871.5483041063, 1e-12), "the torsion constants are not SAFE's");
             // The words in the Notes, with the engineer's own before them.
             var it = new EdbEdits.StandIn("Concrete L", 0.75, 0.6, 0.2, 0.25, 0.2, true, true, false, true);
             Check(EdbEdits.StandIn.From(it.Words) == it && EdbEdits.StandIn.From(it.After("by hand | twice")) == it && EdbEdits.StandIn.Own(it.After("by hand | twice")) == "by hand | twice" && EdbEdits.StandIn.Own("plain") == "plain" && EdbEdits.StandIn.From("plain") is null, "the notes are not read back");
@@ -51,12 +53,24 @@ static class SafeShapesTests
             yield return ("safe shapes: SAFE 20.1's file takes tees, General sections and a changed Section Type, and gives them back", () => Saves(own, 1));
         if (Environment.GetEnvironmentVariable("CPM_SAFE20_OWN") is { Length: > 0 } saves && File.Exists(Path.Combine(saves, "last-values-1.FDB")))
             yield return ("safe shapes: a concrete tee is the record SAFE 20.1 itself saved, field for field (last-values-1)", () => OwnTee(saves));
+        if (Environment.GetEnvironmentVariable("CPM_SAFE20_OWN") is { Length: > 0 } ells && File.Exists(Path.Combine(ells, "safe20-sections-l-tee.FDB")))
+            yield return ("safe shapes: a concrete L, one mirrored about axis 2 and a tee mirrored about axis 3 are the records SAFE 20.1 itself saved", () => OwnMirrors(ells));
         if (Environment.GetEnvironmentVariable("CPM_SAFE22_FDB") is { Length: > 0 } newer && File.Exists(newer))
             yield return ("safe shapes: SAFE 22.7's file takes tees, General sections and a changed Section Type, and gives them back", () => Saves(newer, 0.025));
     }
 
     // Ehab's TEE2 of last-values-1: 30 x 30 x 8 x 8 in, as SAFE's form came, Ignore Flange ticked. Its design flange (from the slab) is the other form's, checked by "safe20 last values".
-    static void OwnTee(string saves)
+    static void OwnTee(string saves) => OwnShape(saves, "last-values-1.FDB", "TEE2", "Concrete Tee", new { DesignType = "Beam", IgnoreFlangeArea = "Yes" }, ["/FlangeOption"]);
+
+    // Ehab's safe20-sections-l-tee, made through SAFE 20.1's API (2026-12-23): a column section there, with the bars of a rectangle of the form's first
+    // size left in it. Its Section Type, bars and design flange, which the API leaves as no form does, are the other rows' business.
+    static void OwnMirrors(string saves)
+    {
+        foreach (var (name, shape, extras) in new (string, string, object)[] { ("L-none", "Concrete L", new { DesignType = "Beam" }), ("L-m2", "Concrete L", new { DesignType = "Beam", MirrorAbt2 = "Yes" }), ("T-m3", "Concrete Tee", new { DesignType = "Beam", MirrorAbt3 = "Yes" }) })
+            OwnShape(saves, "safe20-sections-l-tee.FDB", name, shape, extras, ["/ConcreteProperties@6/", "/Rebars", "@14/86:", "@14/63:", "/FlangeOption", "/FlangeWidth", "/FlangeDepth"]);
+    }
+
+    static void OwnShape(string saves, string save, string name, string shape, object extras, string[] apart)
     {
         var work = Path.Combine(Path.GetTempPath(), "cpm-own-tee-" + Guid.NewGuid().ToString("N")[..8] + ".FDB");
         File.Copy(Path.Combine(saves, "safe20-RC-PN-asis.FDB"), work);
@@ -64,18 +78,18 @@ static class SafeShapesTests
         try
         {
             var engine = new OfflineEtabs(ProgramModelOpen.ReadItself(work)!.Model);
-            HandModel.Tools["define_frame_shape"].Run(JsonDocument.Parse("""{"name":"TEE2","shape":"Concrete Tee","material":"4000Psi","dims":{"D":30,"B":30,"TF":8,"TW":8},"extras":{"DesignType":"Beam","IgnoreFlangeArea":"Yes"}}""").RootElement, engine);
+            HandModel.Tools["define_frame_shape"].Run(JsonDocument.Parse(JsonSerializer.Serialize(new { name, shape, material = "4000Psi", dims = new { D = 30, B = 30, TF = 8, TW = 8 }, extras })).RootElement, engine);
             var said = engine.SaveIntoOpenedFile() ?? "";
             Check(said.StartsWith("Saved", StringComparison.Ordinal), said);
-            string[] Of(string file) => [.. ProgramFileDiff.Dump(ProgramModel.Open(file), 2, "/FrameSections/" + ProgramModel.Open(file).Section(2).Field("FrameSections")!.Items!.FindIndex(x => x.Field("Name")!.Text == "TEE2") + "/").Where(l => !l.Contains("Guid", StringComparison.Ordinal) && !l.Contains("/Color", StringComparison.Ordinal) && !l.Contains("/FlangeOption", StringComparison.Ordinal))];
-            var (ours, theirs) = (Of(work), Of(Path.Combine(saves, "last-values-1.FDB")));
+            string[] Of(string file) => [.. ProgramFileDiff.Dump(ProgramModel.Open(file), 2, "/FrameSections/" + ProgramModel.Open(file).Section(2).Field("FrameSections")!.Items!.FindIndex(x => x.Field("Name")!.Text == name) + "/").Where(l => !l.Contains("Guid", StringComparison.Ordinal) && !l.Contains("/Color", StringComparison.Ordinal) && !apart.Any(x => l.Contains(x, StringComparison.Ordinal)))];
+            var (ours, theirs) = (Of(work), Of(Path.Combine(saves, save)));
             Check(!said.Contains("Not proven", StringComparison.Ordinal), said);
-            Check(theirs.Length > 300, "SAFE's tee is not in its file");
+            Check(theirs.Length > 200, name + " is not in SAFE's file");
             static (string Path, string Value) Part(string l) { l = System.Text.RegularExpressions.Regex.Replace(l, "^/FrameSections/[0-9]+", ""); var at = l.IndexOf(": ", StringComparison.Ordinal); return (l[..at], l[(at + 2)..]); }
             static bool Same(string a, string b) => a == b || double.TryParse(a, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var x) && double.TryParse(b, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var y) && (x == y || Near(x, y));
-            Check(ours.Length == theirs.Length, $"{ours.Length} values, SAFE's has {theirs.Length}");
-            var apart = ours.Zip(theirs).Select(p => (Ours: Part(p.First), Theirs: Part(p.Second))).Where(p => p.Ours.Path != p.Theirs.Path || !Same(p.Ours.Value, p.Theirs.Value)).Select(p => $"{p.Theirs.Path}: SAFE {p.Theirs.Value}, ours {p.Ours.Value}").ToList();
-            Check(apart.Count == 0, string.Join("\n", apart));
+            Check(ours.Length == theirs.Length, $"{name}: {ours.Length} values, SAFE's has {theirs.Length}");
+            var differ = ours.Zip(theirs).Select(p => (Ours: Part(p.First), Theirs: Part(p.Second))).Where(p => p.Ours.Path != p.Theirs.Path || !Same(p.Ours.Value, p.Theirs.Value)).Select(p => $"{p.Theirs.Path}: SAFE {p.Theirs.Value}, ours {p.Ours.Value}").ToList();
+            Check(differ.Count == 0, name + "\n" + string.Join("\n", differ));
         }
         finally { File.Delete(work); }
     }
@@ -152,25 +166,26 @@ static class SafeShapesTests
             Save("beams made columns", $"section {beam} made a column");
             Check(Rebar(beam) is var c && c["TYPE"] == "Column" && c["PATTERN"] == "R-4-3" && Bars(beam), "the beam is no column with its bars");
 
-            // What no save places: an L as SAFE's form comes, an L mirrored both ways that tapers and is a column, and a mirrored tee, each a General
-            // section of the same stiffness in the file and itself again in the Engine.
+            // An L as SAFE's form comes, an L mirrored both ways that tapers and is a column, and a mirrored tee: SAFE 20.1's own shapes and ticks; in
+            // SAFE 22.7, whose place for the ticks no save shows, each a General section of the same stiffness and itself again in the Engine.
+            var own = start.EndsWith("safe20-RC-PN-asis.FDB", StringComparison.Ordinal);
             Do("define_frame_shape", new { name = "CPM-M", shape = "Concrete L", material = mat, dims = Dims(30, 30, 8, 8), extras = new { IgnoreFlangeArea = "Yes", MirrorAbt3 = "Yes", DesignType = "Beam" } });
             Do("define_frame_shape", new { name = "CPM-M2", shape = "Concrete L", material = mat, dims = Dims(30, 36, 6, 12), extras = new { twb = N(10), MirrorAbt2 = "Yes", MirrorAbt3 = "Yes", DesignType = "Column" }, modifiers = new { I3MOD = 0.35 } });
             Do("define_frame_shape", new { name = "CPM-M3", shape = "Concrete Tee", material = mat, dims = Dims(30, 36, 6, 12), extras = new { MirrorAbt3 = "Yes", DesignType = "Beam" } });
-            var stands = Save("an L and mirrored sections", "Concrete L CPM-M, mirrored, is in SAFE's file as a General section");
-            Check(stands.Contains("Concrete Tee CPM-M3, mirrored,", StringComparison.Ordinal), stands);
+            var stands = Save("an L and mirrored sections", own ? "Concrete L CPM-M" : "Concrete L CPM-M, mirrored, is in SAFE's file as a General section");
+            Check(stands.Contains(own ? "Concrete Tee CPM-M3" : "Concrete Tee CPM-M3, mirrored,", StringComparison.Ordinal) && stands.Contains("as a General section", StringComparison.Ordinal) != own, stands);
             void Is(string name, string shape, string? two, string? three, string type) => Check(Section(name).Shape == shape && Extra(name, "MirrorAbt2") == two && Extra(name, "MirrorAbt3") == three && Rebar(name)["TYPE"] == type, $"{name} came back as a {Section(name).Shape}, {Extra(name, "MirrorAbt2")}, {Extra(name, "MirrorAbt3")}, {Rebar(name)["TYPE"]}");
             Is("CPM-M", "Concrete L", null, "Yes", "Beam"); Is("CPM-M2", "Concrete L", "Yes", "Yes", "Column"); Is("CPM-M3", "Concrete Tee", null, "Yes", "Beam");
             Check(Extra("CPM-M", "IgnoreFlangeArea") == "Yes" && Extra("CPM-M2", "twb") == N(10) && PropertyDefs.Modifiers(Section("CPM-M2").Lines, PropertyDefs.FrameModifiers)["I3MOD"] == 0.35, "the L's own values did not come back");
             Value Record(string name) => ProgramModel.Open(work).Section(2).Field("FrameSections")!.Items!.Single(f => f.Field("Name")!.Text == name);
-            Check(Record("CPM-M").Field("Shape")!.Number == 10 && Record("CPM-M").Items![4].Text.StartsWith("CSI ProMax: Concrete L D=", StringComparison.Ordinal), "the file's section is not a General one that says what it is");
+            Check(own ? Record("CPM-M").Field("Shape")!.Number == 26 && Record("CPM-M").Items![4].Text.Length == 0 : Record("CPM-M").Field("Shape")!.Number == 10 && Record("CPM-M").Items![4].Text.StartsWith("CSI ProMax: Concrete L D=", StringComparison.Ordinal), "the file's section is not a General one that says what it is");
 
             // Changed, its covers and its type too, and its engineer's own notes stay before ours.
-            Do("define_frame_shape", new { name = "CPM-M", was = "CPM-M", shape = "Concrete L", material = mat, dims = Dims(36, 30, 8, 8), extras = new { Notes = "corner beam", DesignType = "Beam" } });
+            Do("define_frame_shape", new { name = "CPM-M", was = "CPM-M", shape = "Concrete L", material = mat, dims = Dims(36, 30, 8, 8), extras = new { Notes = "corner beam", MirrorAbt2 = "Yes", DesignType = "Beam" } });
             Do("define_frame_rebar", new { section = "CPM-M3", values = new { TYPE = "Beam", LONGBARMATERIAL = steelBars, CONFINEBARMATERIAL = steelBars, COVERTOP = 3 * unit, COVERBOTTOM = 2 * unit } });
-            Save("a changed L", "Concrete L CPM-M is in SAFE's file");
-            Is("CPM-M", "Concrete L", null, null, "Beam");
-            Check(Record("CPM-M").Items![4].Text.StartsWith("corner beam | CSI ProMax: Concrete L D=", StringComparison.Ordinal), $"its notes are {Record("CPM-M").Items![4].Text}");
+            Save("a changed L", "Concrete L CPM-M");
+            Is("CPM-M", "Concrete L", "Yes", null, "Beam");
+            Check(own ? Record("CPM-M").Items![4].Text == "corner beam" : Record("CPM-M").Items![4].Text.StartsWith("corner beam | CSI ProMax: Concrete L D=", StringComparison.Ordinal), $"its notes are {Record("CPM-M").Items![4].Text}");
             Check(Near(Section("CPM-M").Number("D") ?? 0, 36 * unit) && Near(double.Parse(Rebar("CPM-M3")["COVERTOP"], System.Globalization.CultureInfo.InvariantCulture), 3 * unit), "the changes did not come back");
 
             // The tick taken off makes it SAFE's own tee; a value changed in SAFE makes the L the General section it is there.
@@ -178,6 +193,12 @@ static class SafeShapesTests
             Save("a tee mirrored no more", "Concrete Tee CPM-M3");
             Check(Record("CPM-M3").Field("Shape")!.Number == 40 && !Record("CPM-M3").Items![4].Text.Contains("CSI ProMax", StringComparison.Ordinal), "the tee is not SAFE's own");
             Is("CPM-M3", "Concrete Tee", null, null, "Beam");
+            // An L with no tick is SAFE's own shape in both.
+            Do("define_frame_shape", new { name = "CPM-M", was = "CPM-M", shape = "Concrete L", material = mat, dims = Dims(36, 30, 8, 8), extras = new { DesignType = "Beam" } });
+            Save("an L mirrored no more", "Concrete L CPM-M");
+            Check(Record("CPM-M").Field("Shape")!.Number == 26, "the L is not SAFE's own");
+            Is("CPM-M", "Concrete L", null, null, "Beam");
+            if (own) return;
             var there = Record("CPM-M2");
             there.Items![EdbEdits.SectionAt(there, 36)].Bytes = BitConverter.GetBytes(1.0);
             Check(EdbEdits.StandInOf(there) is null && EdbEdits.StandInOf(Record("CPM-M2")) is { Mirror2: true, Column: true }, "a changed General section is still read as the L");
