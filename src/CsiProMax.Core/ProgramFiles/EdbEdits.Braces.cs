@@ -147,7 +147,8 @@ public sealed partial class EdbEdits
         Connect(i, FrameObject, frames.Count);
         Connect(j, FrameObject, frames.Count);
         foreach (var x in single) if (x.Items![JConnected].Number == 2) for (var k = 2; k <= 9; k++) x.Items[20].Items![k].Number = 1;
-        NotProven(vertical ? $"column {name} drawn between two points" : $"brace {name}");
+        if (vertical) NotProven($"column {name} drawn between two points");
+        else NotProvenIn227($"brace {name}");
         Changed();
         return name;
     }

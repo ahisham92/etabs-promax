@@ -598,8 +598,7 @@ public static partial class EdbModel
             {
                 var (line, story) = (Q(LineName(f)), Q(Story(f.Field("Story")!.Number)));
                 foreach (var l in Children(f, "TemperatureLoad"))
-                    Line(["LINELOAD", line, story, "TYPE", Q("TEMP"), "LC", Q(Name(patterns, l.Field("LoadPattern")!.Number)), "T", N(l.Field("T")!.Double)
-                        , .. Safe20 && l.Items![l.Items.IndexOf(l.Field("T")!) + 1].Double is var grad and not 0 ? new[] { "TEMPGRAD", N(grad) } : []]); // as the slab's below
+                    Line(["LINELOAD", line, story, "TYPE", Q("TEMP"), "LC", Q(Name(patterns, l.Field("LoadPattern")!.Number)), .. TemperatureWords(l)]);
                 // Point loads (FrameConcentratedLoad): a force or moment, its direction, relative distance and value.
                 foreach (var l in Children(f, "FrameConcentratedLoad"))
                 {
@@ -638,6 +637,10 @@ public static partial class EdbModel
             }
         }
 
+        // SAFE keeps the change at the top and at the bottom (EdbSave.SafeTemperatures.cs), ETABS one temperature.
+        List<string> TemperatureWords(Value l) => (Safe20 || Safe227) && l.Format == 2
+            ? EdbSave.SafeTemperatureWords(l.Items![^3].Double, l.Items[^2].Double) : ["T", N(l.Field("T")!.Double)];
+
         void ShellLoads()
         {
             Heading("SHELL OBJECT LOADS");
@@ -647,9 +650,7 @@ public static partial class EdbModel
                 if (LoadSet(s) is var set && set > 0)
                     Line("AREALOAD", area, story, "TYPE", Q("UNIFLOADSET"), Q(Name(loadSets, set)));
                 foreach (var l in Children(s, "ShellTemperatureLoad"))
-                    Line(["AREALOAD", area, story, "TYPE", Q("TEMP"), "LC", Q(Name(patterns, l.Field("LoadPattern")!.Number)), "T", N(l.Field("T")!.Double)
-                        // SAFE 20.1: the number after T is taken as the gradient (EdbEdits.AddAreaTemperatureLoad, not proven in SAFE).
-                        , .. (Safe20 || Safe227) && l.Items![l.Items.IndexOf(l.Field("T")!) + 1].Double is var grad and not 0 ? new[] { "TEMPGRAD", N(grad) } : []]);
+                    Line(["AREALOAD", area, story, "TYPE", Q("TEMP"), "LC", Q(Name(patterns, l.Field("LoadPattern")!.Number)), .. TemperatureWords(l)]);
                 foreach (var l in Children(s, "ShellUniformLoad"))
                     if (Direction(l.Field("Dir")!.Number) is { } dir)
                         Line("AREALOAD", area, story, "TYPE", Q("UNIFF"), "DIR", Q(dir), "LC", Q(Name(patterns, l.Field("LoadPattern")!.Number)), "FVAL", N(l.Field("Load")!.Double));

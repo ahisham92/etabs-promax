@@ -255,7 +255,7 @@ public static partial class ModelUnits
             {
                 "UNIFF" or "TRAPF" => Dim.PerLen, "UNIFM" or "TRAPM" => Dim.Force, "POINTF" => Dim.Force, "POINTM" => Dim.Moment, "TEMP" or "TEMPERATURE" => Dim.Temp, _ => Dim.None,
             },
-            "T" when type.StartsWith("TEMP", StringComparison.Ordinal) => Dim.Temp,
+            "T" or "TEMPTOP" or "TEMPBOT" when type.StartsWith("TEMP", StringComparison.Ordinal) => Dim.Temp,
             "TEMPGRAD" => new Dim(0, -1, 1), // degrees over the depth
             "DIST" or "DSTART" or "DEND" or "ABSDIST" => Dim.Len,
             _ => Dim.None,
@@ -268,7 +268,7 @@ public static partial class ModelUnits
         return key.ToUpperInvariant() switch
         {
             "FVAL" => type switch { "UNIFF" or "UNIFLOADSET" => Dim.Stress, "TEMP" or "TEMPERATURE" => Dim.Temp, _ => type.StartsWith("UNIF", StringComparison.Ordinal) ? Dim.Stress : Dim.None },
-            "T" when type.StartsWith("TEMP", StringComparison.Ordinal) => Dim.Temp,
+            "T" or "TEMPTOP" or "TEMPBOT" when type.StartsWith("TEMP", StringComparison.Ordinal) => Dim.Temp,
             "TEMPGRAD" => new Dim(0, -1, 1), // degrees over the depth
             _ => Dim.None,
         };

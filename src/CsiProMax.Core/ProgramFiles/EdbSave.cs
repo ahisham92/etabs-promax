@@ -135,6 +135,7 @@ public static partial class EdbSave
         CodeFunctions(target);
         CutWords(target);
         PunchingDefaults(target); // EdbSave.Punching.cs
+        if (safe20 || safe227) SafeTemperatures(target);
         SpliceWords(target);
         OptionWords(target);
         if (file.Program.StartsWith("SAFE", StringComparison.Ordinal)) SafeTables.IntoModel(target);
@@ -275,6 +276,9 @@ public static partial class EdbSave
             if (safe20 || safe227)
                 foreach (var n in planned.Lines.Where(l => l.Kind == LineKind.Beam && l.StoriesBelowI == 0 && !relabelled.Contains(l.Label)))
                     if (before.Line(n.Label) is { Kind: LineKind.Beam, StoriesBelowI: 0 } w && w.PointI != n.PointI && w.PointJ != n.PointJ && w.PointI != n.PointJ && w.PointJ != n.PointI
+                        // Both ends on another level is another beam that has the label now (Auto Relabel All undone after a save, the
+                        // file's B37 a mezzanine beam: SAFE 22.7 command test, 2026-12-23): the file's goes and the Engine's is drawn.
+                        && before.Point(w.PointI)?.Below == planned.Point(n.PointI)?.Below && before.Point(w.PointJ)?.Below == planned.Point(n.PointJ)?.Below
                         && names.Frames.Keys.Where(k => k.Label == n.Label).Select(k => k.Story).ToList() is { Count: > 0 } stories
                         && stories.All(st => planned.LineAssigns.Any(x => x.Label == n.Label && x.Story == st)))
                     { endMoves.Add((n.Label, 0, n.PointI, stories)); endMoves.Add((n.Label, 1, n.PointJ, stories)); }
@@ -349,6 +353,14 @@ public static partial class EdbSave
                 map[to] = t;
             }
         }
+        // A beam of the Engine's under the label of a file beam that is another one, both ends on other levels (Auto Relabel All
+        // saved, then undone: the file's B37 is a mezzanine beam, SAFE 22.7 command test, 2026-12-23): the file's takes a
+        // stand-in label and goes, and the Engine's is drawn new.
+        if (safe20 || safe227)
+            foreach (var n in planned.Lines.Where(l => l.Kind == LineKind.Beam && l.StoriesBelowI == 0 && !lineLabels.ContainsKey(l.Label) && !lineLabels.ContainsValue(l.Label)))
+                if (before.Line(n.Label) is { Kind: LineKind.Beam, StoriesBelowI: 0 } w && w.PointI != n.PointI && w.PointJ != n.PointJ
+                    && before.Point(w.PointI)?.Below != planned.Point(n.PointI)?.Below && before.Point(w.PointJ)?.Below != planned.Point(n.PointJ)?.Below && !lineKeys.Contains(LineKey(before, w)))
+                    lineLabels[n.Label] = "CPM~gone~" + n.Label;
         var clash = planned.Lines.Select(l => l.Label).Where(l => !lineLabels.ContainsValue(l) && lineLabels.ContainsKey(l))
             .Concat(planned.Areas.Select(a => a.Label).Where(l => !areaLabels.ContainsValue(l) && areaLabels.ContainsKey(l))).ToList();
         // A new object under a label the relabel took away (relabel_objects then a new wall W259 where W259 became W300,
@@ -978,6 +990,8 @@ public static partial class EdbSave
     public static bool Safe20Derived(string what) => Safe20DerivedStep.IsMatch(what);
     static readonly System.Text.RegularExpressions.Regex Safe20DerivedStep = new(
         @"^add (rebar|tendon|steel) |^delete (tendon section|rebar size) |^live load reduction |^load pattern .+: (type|self weight) |^material .+: values changed$|^add (stiff|ribbed|waffle) slab property |^add rebar size |^add diaphragm |^add section cut |^add function |^mass source |^delete (shell property|material) "
+        // Read back by SAFE 20.1 as they were made (Ehab's reading of safe20-not-proven.FDB, issue 784, 2026-12-23).
+        + @"|^new brace |^move end [IJ] of plan line |^frame .+: (added mass |partial fixity |insertion point|output stations at least |line spring )|^reverse floor |^area .+: made an opening$|^(reshape|move) floor "
         + @"|^add (nonlinear static|hyperstatic) case |^convert combination |^load case .+: (do not run|run)$|^joint [^ ]+ at [^:]+$|^new area .+ at .+: wall opening in |^new null line |^slab line release on "
         + @"|^add grid line |^add story |^rename story |^joint .+: free$|^frame .+: (angle|cardinal point|end offsets|temperature) |^group .+: [0-9]+ member\(s\) (added|taken out)$|^joint .+: ground displacement in "
         // A load taken off an object: its record out of the object's own list, the exact undoing of a load SAFE 20.1 put
@@ -1070,7 +1084,7 @@ public static partial class EdbSave
     /// same record (Ahmed 2026-12-23, EdbEdits.Unproven.cs). The writer names each one, and the save tells the engineer.</summary>
     public static bool Safe20Unproven(string what) => Safe20UnprovenStep.IsMatch(what);
     static readonly System.Text.RegularExpressions.Regex Safe20UnprovenStep = new(
-        @"^new brace |^display colours: |^add linear link |^add table set |^move end [IJ] of plan line |^frame .+: (added mass |partial fixity |insertion point|output stations at least )|^new column .+ \(brace\)$|^reverse floor |^area .+: made an opening$|^frame .+: line spring |^section .+: bar sizes |^(reshape|move) floor |^strip .+: widths|^wall property .+ (thickness|modelling type) "
+        @"^display colours: |^add linear link |^add table set |^new column .+ \(brace\)$|^section .+: bar sizes |^strip .+: widths|^wall property .+ (thickness|modelling type) "
         // ETABS's own saves of the same records (E8 project information and log, E6 case order, the small sample's dimension
         // lines), which SAFE 20.1's file holds in the same shape (a new SAFE model's first save, 2026-12-23).
         + @"|^project information |^comments and log$|^load case order |^(add|delete) dimension line |^joint .+: load size |^frame section .+: (size|material) "
@@ -2366,14 +2380,14 @@ public static partial class EdbSave
                     if (kind == "frame") Do($"{label}: {N(v)} in {pattern}", e => e.AddFrameDistributedLoad(U(), pattern, v));
                     else Do($"{label}: {N(v)} in {pattern}", e => e.AddAreaGravityLoad(U(), pattern, -v)); // the writer takes the load down as positive and keeps it with its sign, as the file has it
                 }
+                else if (type == "TEMP" && now.Target == "safe" && SafeTemperature(l) is { } safeTemp)
+                    Do(safeTemp.Top == safeTemp.Bottom ? $"{label}: temperature {N(safeTemp.Top)} in {pattern}" : $"{label}: temperature {N(safeTemp.Top)} at the top, {N(safeTemp.Bottom)} at the bottom in {pattern}",
+                        e => { if (kind == "area") e.AddSafeAreaTemperature(U(), pattern, safeTemp.Top, safeTemp.Bottom); else e.AddSafeFrameTemperature(U(), pattern, safeTemp.Top, safeTemp.Bottom); });
                 else if (type == "TEMP" && Number(l.Tokens, "T") is { } t && l.Tokens.Count == 6)
                 {
                     if (kind == "frame") Do($"{label}: temperature {N(t)} in {pattern}", e => e.AddFrameTemperatureLoad(U(), pattern, t));
                     else Do($"{label}: temperature {N(t)} in {pattern}", e => e.AddAreaTemperatureLoad(U(), pattern, t));
                 }
-                // A slab's temperature with a gradient: only SAFE 20.1's file is given one, not proven there (EdbEdits.Unproven).
-                else if (type == "TEMP" && now.Target == "safe" && Number(l.Tokens, "T") is { } gt && Number(l.Tokens, "TEMPGRAD") is { } grad && l.Tokens.Count == 8)
-                    Do($"{label}: temperature {N(gt)} gradient {N(grad)} in {pattern}", e => { if (kind == "area") e.AddAreaTemperatureLoad(U(), pattern, gt, grad); else e.AddFrameTemperatureLoad(U(), pattern, gt, grad); });
                 else if (kind == "frame" && type is "UNIFF" or "UNIFM" or "TRAPF" or "TRAPM" && dir is "1" or "2" or "3" or "GRAV")
                 {
                     // Any other distributed force or moment in a local direction or gravity, over all or part of the frame.
@@ -2412,8 +2426,8 @@ public static partial class EdbSave
         static Action<EdbEdits>? LoadOff(string kind, ObjectLoad l, string holder)
         {
             var (type, dir, pattern) = (E2kText.Value(l.Tokens, "TYPE"), E2kText.Value(l.Tokens, "DIR"), l.Pattern);
-            if (type == "TEMP" && Number(l.Tokens, "T") is { } t && (l.Tokens.Count == 6 || l.Tokens.Count == 8 && Number(l.Tokens, "TEMPGRAD") is not null))
-                return kind == "frame" ? e => e.RemoveFrameTemperatureLoad(holder, pattern, t) : e => e.RemoveAreaTemperatureLoad(holder, pattern, t);
+            if (type == "TEMP" && Number(l.Tokens, "T") is { } t && (l.Tokens.Count == 6 || SafeTemperature(l) is not null))
+                return kind == "frame" ? e => e.RemoveFrameTemperatureLoad(holder, pattern, t, SafeTemperature(l)) : e => e.RemoveAreaTemperatureLoad(holder, pattern, t, SafeTemperature(l));
             long? code = dir switch { "1" => 1, "2" => 2, "3" => 3, "Y" => 5, "GRAV" => 6, _ => null };
             if (code is not { } c) return null;
             if (kind == "area") return type == "UNIFF" && Number(l.Tokens, "FVAL") is { } fv && l.Tokens.Count == 8 ? e => e.RemoveAreaUniformLoad(holder, pattern, c, fv) : null;

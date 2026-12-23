@@ -58,7 +58,7 @@ public sealed partial class EdbEdits
 
     (Value Record, int Bay, List<Value> Bays) ReconnectTarget(string frame)
     {
-        NotProven($"the end of beam {frame} moved to another joint");
+        NotProvenIn227($"the end of beam {frame} moved to another joint");
         var record = FindFrame(frame);
         var f = record.Items!;
         if (f[FKind].Number != BeamKind) throw Refused($"moving an end of frame {frame}, which is not a beam; ETABS's own save (M03) moved a level beam's end");
