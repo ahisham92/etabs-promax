@@ -131,6 +131,33 @@ public sealed partial class EdbEdits
         if (shell.Field("Mass") is { Class: "ShellMass" } mass) shell.Items![shell.Items.IndexOf(mass)] = new Value { Kind = Kind.Record, Name = "Mass" };
     }
 
+    // The same for its material overwrite and auto edge constraint, which every area of ETABS's own files has at 0 and 1
+    // unless one was assigned (a new floor beside one with an overwrite refused the save, 2026-12-23).
+    static void NoAssignmentsOfCopiedArea(Value shell)
+    {
+        ClearAreaMass(shell);
+        if (shell.Format != 30) return;
+        shell.Items![SMaterialOverwrite].Number = 0;
+        shell.Items[SEdgeConstraint].Number = 1;
+    }
+
+    // A new frame is a copy of another one too: the other's added mass, partial fixity, mirror about 2, angle and least number
+    // of mesh segments are not its own (a beam drawn beside one with a mass refused the save, 2026-12-23). Each goes back to
+    // what a frame with nothing assigned has in ETABS's own files. A column's angle is set where the column is made.
+    static void NoAssignmentsOfCopied(Value frame)
+    {
+        var f = frame.Items!;
+        foreach (var name in new[] { "Mass", "Fixity" })
+            if (frame.Field(name) is { Class: not null } field) f[f.IndexOf(field)] = new Value { Kind = field.Kind, Name = name };
+        f[MirrorAt(frame)].Number = 0;
+        if (f[FKind].Number != ColumnKind) SetDouble(f[FAngle], 0);
+        if (frame.Format == 17 && f[FAutoMesh] is { Class: "S_FrameAutoMesh", Format: 1, Items.Count: > 5 } mesh && mesh.Items[3].Number == 1)
+        {
+            mesh.Items[3].Number = 0;
+            mesh.Items[5].Number = 2;
+        }
+    }
+
     /// <summary>Assign > Shell > Additional Mass (A06): 0 takes it off.</summary>
     public void SetAreaMass(string area, double mass)
     {
