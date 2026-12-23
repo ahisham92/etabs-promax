@@ -288,6 +288,17 @@ public static class PropertyTools
             """{"type":"object","required":["shape","dims"],"properties":{"shape":{"type":"string"},"dims":""" + Numbers + "}}",
             Ask.Never, (a, e) =>
             {
+                // SAP2000's cold formed shapes go by its own size names (t3, t2, tw, t2b, Radius, LipDepth, LipAngle).
+                if (CsiProMax.ProgramFiles.SdbSave.ColdFormedCodes.ContainsKey(a.Need("shape")))
+                {
+                    var sizes = new Dictionary<string, string>(Values(a, "dims", true).ToDictionary(x => x.Key, x => CsiProMax.E2k.E2kText.Number(x.Value)), StringComparer.OrdinalIgnoreCase);
+                    var c = CsiProMax.ProgramFiles.SdbSave.ColdFormedFields(a.Need("shape"), sizes) ?? throw new ToolInputException("These dimensions do not make a section of that shape.");
+                    return new JsonObject
+                    {
+                        ["A"] = c["Area"], ["J"] = c["J"], ["I33"] = c["I33"], ["I22"] = c["I22"], ["I23"] = c.GetValueOrDefault("47"), ["As2"] = c["As2"], ["As3"] = c["As3"],
+                        ["S33Top"] = c["S33Top"], ["S33Bot"] = c["S33Bot"], ["S22Left"] = c["S22Left"], ["S22Right"] = c["S22Right"], ["Z33"] = c["Z33"], ["Z22"] = c["Z22"], ["R33"] = c["R33"], ["R22"] = c["R22"],
+                    };
+                }
                 var p = CsiProMax.S2k.S2kWriter.PropsOf(a.Need("shape"), Values(a, "dims", true)) ?? throw new ToolInputException("These dimensions do not make a section of that shape.");
                 var v = p;
                 return new JsonObject

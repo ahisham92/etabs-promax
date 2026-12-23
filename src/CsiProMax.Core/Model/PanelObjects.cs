@@ -9,8 +9,8 @@ namespace CsiProMax.Model;
 /// model as rows, one per point, and drawn in its views. The gauges' names, points, property and angle, and the slab
 /// panels' points, are the columns of ETABS 23.2's own tables (Line/Quad Gauge Object Connectivity, Assignments -
 /// Properties and - Local Axes, Slab Panel Geometry; field/table-keys, etabs-23.2-table-keys.txt). The gauges are
-/// in the .EDB (EdbEdits.Gauges.cs) and the .e2k (PanelObjectsText); where the .EDB keeps panels and support lines is not
-/// known, so a save names them (EdbSave.EngineOnlySaid) and docs/NOT-PROVEN.md lists them.
+/// in the .EDB (EdbEdits.Gauges.cs) and the .e2k (PanelObjectsText); how the .EDB keeps panels and support lines is not
+/// known, so they are kept beside it (PanelsKept), a save names them and docs/NOT-PROVEN.md lists them.
 /// </summary>
 public static class PanelObjects
 {

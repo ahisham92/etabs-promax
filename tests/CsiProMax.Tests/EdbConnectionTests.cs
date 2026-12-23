@@ -51,6 +51,23 @@ static class EdbConnectionTests
                 Check(off.Count == 0, string.Join("; ", off.Take(8)));
             });
 
+        if (File.Exists(inches))
+            yield return ("edb connection preferences: the form opens on the file's own values (needs the capture)", () =>
+            {
+                var rows = EdbEdits.ConnectionRows(ProgramModel.ReadOnly(ProgramFile.Read(inches)), 0.0254).ToDictionary(r => (r.Group, r.Item), r => r.Value);
+                foreach (var (g, i, v) in All0())
+                    Check(rows.TryGetValue((g, i), out var is0) && (is0 == v || CsiProMax.E2k.E2kText.TryNumber(is0, out var x) && CsiProMax.E2k.E2kText.TryNumber(v, out var y) && Math.Abs(x - y) < 1e-7), $"{g} {i}: {is0} for {v}");
+                const string changed = "/mnt/project-files/pc-captures/tonight/results/NP1223/W30/W30a.EDB";
+                if (!File.Exists(changed)) return;
+                var opened = EdbSave.Open(changed);
+                opened.OpenedFrom = new CsiProMax.Model.OpenedFromFile { Path = changed };
+                var link = new CsiProMax.Assistant.Etabs.OfflineEtabs(opened);
+                var said = CsiProMax.Assistant.Tools.EtabsDesignTools.All.First(t => t.Name == "design_settings").Run(System.Text.Json.JsonSerializer.SerializeToElement(new { }), link)["connection"]!.AsArray();
+                string? Of(string g, string i) => said.FirstOrDefault(r => (string?)r!["Group"] == g && (string?)r["Item"] == i)?["Value"]?.ToString();
+                Check(Of("Beam-Beam|Partial Depth", "Bolt Types") == "A490-SC Class B" && Of("Beam-Beam|Partial Depth", "Hole Types") == "OVS" && Of("Schedule", "Default Mode") == "Full Depth" && Of("Column-Footing", "Anchor Rod Heads and Nuts") == "Heavy Square"
+                    && Of("Beam-Column|Beam Column Shear Major Axis", "Number of Bolt Column, N") == "2 columns", said.ToJsonString());
+            });
+
         // W30 of 2026-12-23: ETABS's own saves, each a few more changes of the form's lists on the one before.
         const string w30 = "/mnt/project-files/pc-captures/tonight/results/NP1223/W30/W30";
         if (File.Exists(w30 + "-0.EDB"))

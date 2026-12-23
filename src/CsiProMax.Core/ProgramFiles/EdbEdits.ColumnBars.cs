@@ -32,7 +32,32 @@ public sealed partial class EdbEdits
             c[17 + k].Number = at + 1;
             c[20 + k].Bytes = (byte[])area.Bytes.Clone();
         }
+        DrawColumnBars(s);
         NotProven($"bar sizes of column section {section}");
         Changed();
+    }
+
+    /// <summary>
+    /// Draws a concrete column's bars again after its cover, bars or ties changed. The program keeps each bar of a column
+    /// section, its place, area and diameter, and they always follow the section's cover, tie, bar area and counts: so on
+    /// every column rectangle, trapezoid and circle of Ehab's SAFE 20.1 saves and of the ETABS 19.1 to 23.2 and SAFE 22.7 files
+    /// (2026-12-23). Until then the drawn bars stayed as they were before the change.
+    /// </summary>
+    void DrawColumnBars(Value section)
+    {
+        var s = section.Items!;
+        if (section.Field("Concrete")?.Items is not { Count: > 22 } c || c[3].Number != 1 || section.Field("Rebars")?.Items is not { Count: > 0 }) return;
+        double d = s[12].Double, b = s[13].Double, inset = Safe20BarInset(c);
+        if (section.Field("Shape")!.Number is 8 or TrapezoidShape)
+        {
+            var bottom = section.Field("Shape")!.Number == 8 ? b : s[IsSafe20 ? 18 : 17].Double;
+            if (c[14].Number < 2 || c[15].Number < 2 || 2 * inset >= Math.Min(d, Math.Min(b, bottom))) throw Refused($"column bars of {s[0].Text} that do not fit in it");
+            Safe20Bars(section, SideBars(c, d, b, bottom));
+        }
+        else if (section.Field("Shape")!.Number == 9)
+        {
+            if (c[13].Number < 3 || 2 * inset >= d) throw Refused($"column bars of {s[0].Text} that do not fit in it");
+            Safe20Bars(section, RingBars(c, d));
+        }
     }
 }
