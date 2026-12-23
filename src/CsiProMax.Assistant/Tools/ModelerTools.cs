@@ -25,6 +25,7 @@ public static class ModelerTools
             {"type":"object","required":["title"],"properties":{
               "title":{"type":"string"},
               "program":{"type":"string","enum":["etabs","sap2000","safe"],"description":"The CSI program the model is for (default etabs): the Modeler then offers what that program has, and saving writes its file (.e2k, .s2k or .f2k) beside the Modeler's own file (.cpme, .cpms or .cpmf)."},
+              "start_from":{"type":"string","description":"SAP2000: a .sdb model or a saved .sdbi settings file (list_model_settings) whose units and definitions the new model takes, as New Model's Initialize Model from an Existing File or from Saved Settings; its objects are left behind, and its grid lines but the first each way. With template empty, blank, grid_only or a sap_ one."},
               "template":{"type":"string","enum":["empty","concrete_frame","blank","grid_only","beam","steel_deck","staggered_truss","flat_slab","flat_slab_perimeter_beams","waffle_slab","two_way_or_ribbed_slab","single_footing","combined_footing","base_mat","sap_2d_trusses","sap_3d_trusses","sap_2d_frames","sap_3d_frames","sap_wall","sap_flat_slab","sap_shells","sap_staircases","sap_storage","sap_underground","sap_pipes_plates"],"description":"empty or concrete_frame; or one of the program's New Model Quick Templates (blank ... two_way_or_ribbed_slab), built from x_grids, y_grids, story_data and 'quick'; or one of SAP2000's New Model templates (sap_...), built in 3D from 'sap' (the model is for SAP2000)."},
               "sap":{"type":"object","description":"SAP2000 templates: {type, values, sections, restraints, gridlines, rows, origin}. origin: Locate Origin..., [X, Y, Z, about Z, about Y, about X] in m and degrees. type is one of the template form's types (2D Trusses: Sloped Truss, Vertical Truss, Pratt Truss; 3D Trusses: Roof Truss, Transmission Tower 1-4; 2D Frames: Portal, Braced (Concentric), Braced (Eccentric); 3D Frames: Open Frame Building, Perimeter Frame Building, Beam-Slab Building, Flat Plate Building; Shells: Cylinder, Barrel Shell, Multi-Bay Cylindrical Shell, Hyperbolic Paraboloid, Partial Sphere, Spherical Dome, Parabolic Dome; Staircases: Staircase 1, Staircase 2, Spiral Staircase; Storage Structures: Water Tower Type 1, Water Tower Type 2, Circular Silo; Underground Concrete: Top Slab, Bottom Slab, Riser, Top Section, Bottom Section, 3-Sided Bridge; Pipes and Plates: Straight Pipe). values: the form's boxes in m and degrees, by key (divisions, division_length, height, l1 n1 l2 n2 h1 h2 h3, bays_x bays_y span_x span_y divisions_x divisions_y, stories story_height bays bay_width gap_width bay_width_x bay_width_y, width_x width_z divisions_z middle_strip_x middle_strip_y, radius divisions_angular length divisions_axial roll_down_angle ty1 ty2 tz1 tz2 start_x end_x c, left_width stair_length right_width opening width_1 width_2 max_mesh t1 t2 inner_radius outer_radius total_height divisions_radial, max_spacing_z; Underground Concrete in kN and m: length width height spaces_x spaces_y spaces_z top_thickness bottom_thickness wall_thickness k_spring soil_unit_weight overburden ka water_table (1 or 0) water_unit_weight water_depth traffic_q surcharge_p top_structure_w haunch opening_axis_y (3-Sided Bridge: 1 for an opening along Y), trucks (Number of Trucks, 2) and per truck N truckN_x truckN_y truckN_size_x truckN_size_y truckN_load (total, kN) truckN_pattern (Load, 1: its pattern number, TRAFFIC-N) truckN_active (1 or 0, 0 by default); holes (Number of Holes, 2) and per hole N holeN_x holeN_y holeN_size_x holeN_size_y holeN_circular (1 or 0) holeN_active (1 or 0, 0 by default), on Top Slab, Bottom Slab, Top Section and Bottom Section; Pipes and Plates in m: diameter length thickness radial_meshes mesh_size). sections: chords, braces, beams, columns, areas (the model's section names). rows: [[elevation, width or diameter]] for storage structures; towers [[elevation, width, a, b]] as SAP2000's Elevation / Width / a[H] / b[W] table (a: where on the leg the panel's braces start, as a part of its height; b: where on the side above they end, as a part of the width)."},
               "x_grids":{"type":"array","items":{"type":"object","properties":{"label":{"type":"string"},"at":{"type":"number"},"visible":{"type":"boolean"},"bubble":{"type":"string"}}},"description":"Quick templates: the grid lines spaced along X (a line at x = at), in m."},
@@ -58,6 +59,15 @@ public static class ModelerTools
             "Saves the Modeler's model under a name: an ETABS text file (.e2k) that licensed ETABS imports with File > Import > ETABS .e2k text file, and the Modeler's own file beside it with the extension of the model's program (.cpme, .cpms or .cpmf). Default folder: Documents\\CSI ProMax\\Models. The model is checked first and the findings come back with the answer.",
             """{"type":"object","properties":{"name":{"type":"string","description":"File name without extension. Default: the model's title."},"folder":{"type":"string"},"file":{"type":"string","description":"The whole path instead of name and folder. Ending in the program's own model file (.EDB for ETABS, .SDB for SAP2000, .FDB for SAFE), the model is saved as that file with no program, also a model started new; the program then opens it as its own."}}}""",
             Ask.Always, SaveAs, a => $"Save the model as {(a.Text("file").Length > 0 ? Path.GetFileName(a.Text("file")) : (a.Text("name").Length > 0 ? a.Text("name") : "its title") + ".e2k")}"),
+
+        new("list_model_settings",
+            "SAP2000's saved model settings (.sdbi files, Options > Save Model Settings): their names, paths and folder. new_model's start_from takes one.",
+            """{"type":"object","properties":{}}""", Ask.Never, (_, _) => ListSettings()),
+
+        new("save_model_settings",
+            "SAP2000's Options > Save Model Settings: saves a named .sdbi file new models can start from. As SAP2000's own, it holds the whole model; a new model takes only its units and definitions. The model itself is not changed.",
+            """{"type":"object","required":["name"],"properties":{"name":{"type":"string"},"replace":{"type":"boolean","description":"true writes over settings of the same name."}}}""",
+            Ask.Always, SaveSettings, a => $"Save the model's settings as {a.Text("name")}.sdbi"),
 
         new("add_stories",
             "Adds stories on top of the model, in order from the lowest: each with a name and a height.",
@@ -115,6 +125,7 @@ public static class ModelerTools
             // The new model is for the program given, else the one of the model open now (a SAP2000 model: SAP2000's).
             var program = a.TryGetProperty("program", out _) ? Target(a.Text("program", "etabs")) : ToolPrograms.TargetOf(e);
             if (QuickTemplates.NotIn(template, program) is { } notIn) throw new ToolInputException(notIn);
+            if (a.Text("start_from").Trim().Trim('"') is { Length: > 0 } start) { StartFrom(o, a, start, title, template, program); return Summary(o); }
             if (QuickTemplates.Kinds.Contains(template)) { var quick = Quick(a, title, template); if (program == "safe") quick.Start = BlankFiles.SafeStart(title); model = QuickTemplates.Build(quick); }
             else if (SapTemplates.Kinds.Contains(template)) model = SapTemplates.Build(SapForm(a, title, template));
             else if (template == "concrete_frame")
@@ -132,6 +143,71 @@ public static class ModelerTools
         model.Target = SapTemplates.Kinds.Contains(a.Text("template", "empty")) ? "sap2000" : Target(a.Text("program", "etabs"));
         o.Replace(model, "");
         return Summary(o);
+    }
+
+    /// <summary>SAP2000's New Model started from another file's units and definitions: that model with its objects and grid
+    /// lines taken out, then the template's own put in on its sections.</summary>
+    private static void StartFrom(OfflineEtabs o, JsonElement a, string path, string title, string template, string program)
+    {
+        if (program != "sap2000") throw new ToolInputException("'start_from' is SAP2000's New Model option.");
+        if (Path.GetExtension(path).ToLowerInvariant() is not (".sdb" or ".sdbi")) throw new ToolInputException($"{Path.GetFileName(path)}: a new model starts from a SAP2000 .sdb model or a saved .sdbi settings file.");
+        if (!Path.IsPathRooted(path) || !File.Exists(path)) throw new ToolInputException($"There is no file {path}.");
+        byte[] bytes; StructuralModel m;
+        try { bytes = File.ReadAllBytes(path); m = SdbModel.Read(ProgramFile.Read(bytes), title); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException) { throw new ToolInputException($"{Path.GetFileName(path)} could not be read as a SAP2000 file: {ex.Message}"); }
+        // A new object is a copy of one the file has: a file with none (saved settings) leaves them to the program's generic file.
+        var objects = m.LineAssigns.Count > 0 || m.AreaAssigns.Count > 0;
+        m.Target = "sap2000";
+        BlankFiles.Empty(m, title);
+        BlankFiles.FirstGrids(m);
+        if (template is "blank" or "grid_only")
+        {
+            var plan = ModelUnits.Convert(QuickTemplates.Build(Quick(a, title, template)), m.Units);
+            if (plan.Grids.Count > 0) (m.Grids, m.Stories) = (plan.Grids, plan.Stories);
+        }
+        else if (SapTemplates.Kinds.Contains(template))
+        {
+            var form = SapForm(a, title, template);
+            (form.Host, form.Fresh) = (m, true);
+            var grids = form.Gridlines ? ModelUnits.Convert(SapTemplates.Build(form), m.Units).Grids : [];
+            // The template's lines are the new model's own grid, not a coordinate system beside it.
+            form.Gridlines = false;
+            SapFoundations.Take(m, SapTemplates.AddTo(m, form).Model);
+            if (grids.Count > 0) m.Grids = grids;
+        }
+        else if (template != "empty") throw new ToolInputException($"'start_from' does not go with the {template} template.");
+        m.Target = "sap2000"; m.Title = title;
+        o.Replace(m, "");
+        if (objects || BlankFiles.For("sap2000") is not null) o.StartFile = bytes;
+    }
+
+    /// <summary>Where SAP2000 keeps its saved model settings: Model Settings in the newest SAP2000's own folder (its form
+    /// names SAP2000 26's), or CPM_SAP_SETTINGS.</summary>
+    internal static string SettingsFolder()
+    {
+        if (Environment.GetEnvironmentVariable("CPM_SAP_SETTINGS") is { Length: > 0 } set) return set;
+        var csi = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Computers and Structures");
+        var own = Directory.Exists(csi) ? Directory.GetDirectories(csi, "SAP2000 *").Where(d => int.TryParse(Path.GetFileName(d)[8..], out _)).MaxBy(d => int.Parse(Path.GetFileName(d)[8..], System.Globalization.CultureInfo.InvariantCulture)) : null;
+        return Path.Combine(own ?? Path.Combine(csi, "SAP2000 26"), "Model Settings");
+    }
+
+    private static JsonNode ListSettings()
+    {
+        var folder = SettingsFolder();
+        var files = Directory.Exists(folder) ? Directory.GetFiles(folder, "*.sdbi").Order(StringComparer.OrdinalIgnoreCase) : Enumerable.Empty<string>();
+        return new JsonObject { ["folder"] = folder, ["settings"] = new JsonArray(files.Select(f => (JsonNode)new JsonObject { ["name"] = Path.GetFileNameWithoutExtension(f), ["path"] = f }).ToArray()) };
+    }
+
+    private static JsonNode SaveSettings(JsonElement a, ICsiLink e)
+    {
+        var o = Offline(e);
+        var name = a.Need("name").Trim();
+        if (o.Model.Target != "sap2000") throw new ToolInputException("Model settings (.sdbi) are SAP2000's: this model is for another program.");
+        if (name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || name.IndexOfAny(['\\', '/', ':', '*', '?', '"', '<', '>', '|']) >= 0) throw new ToolInputException($"'{name}' cannot be a file's name.");
+        var path = Path.Combine(SettingsFolder(), name + ".sdbi");
+        if (File.Exists(path) && !a.Flag("replace", false)) throw new ToolInputException($"There are settings named {name} already. Give 'replace' true to write over them.");
+        o.SaveSettings(path);
+        return new JsonObject { ["saved"] = path };
     }
 
     /// <summary>A SAP2000 template form's values from the tool's 'sap' object.</summary>

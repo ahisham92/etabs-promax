@@ -12490,9 +12490,11 @@ async function hmDelete() {
   const frames_ = hmSelected("f"), areas_ = hmSelected("a"), links_ = edxSelLinks();
   // ETABS's links (Draw > Draw Links) go through edit_links; the other objects after them.
   if (links_.length && !(await edxLinks("delete"))) return;
-  if (!frames_.length && !areas_.length) return links_.length ? undefined : hmSay("Select the objects to delete first.", true);
+  // SAP2000's cables, tendons, solids and links are deleted by Del too (found 2026-12-23: Del said to select an object first).
+  let others_ = 0; if (program === "sap2000") for (const kind of ["cable", "tendon", "solid", "link"]) { const objects = sapOtherSelected(kind); if (!objects.length) continue; const j = await hmRun("draw_sap_object", {kind, delete: true, objects}); if (!j.ok) return; others_ += objects.length; }
+  if (!frames_.length && !areas_.length) { if (others_) { sel.clear(); selChanged(); hmSay(`Deleted ${others_} objects. Edit > Undo brings them back.`); } return links_.length || others_ ? undefined : hmSay("Select the objects to delete first.", true); }
   const j = await hmRun("delete_objects", {frames: frames_, areas: areas_});
-  if (j.ok) { sel.clear(); selChanged(); hmSay(`Deleted ${frames_.length + areas_.length} objects. Edit > Undo brings them back.`); }
+  if (j.ok) { sel.clear(); selChanged(); hmSay(`Deleted ${frames_.length + areas_.length + others_} objects. Edit > Undo brings them back.`); }
 }
 
 // ---- Edit: Replicate, Move and Divide Frames, as ETABS's Edit menu has them, on the selected objects ----
@@ -16845,8 +16847,8 @@ function hmSapHingeDeform(name, type, own) {
       <div><canvas id="hPl" width="90" height="80" style="border:1px solid #999;background:#fff"></canvas><label style="display:block;margin-top:6px"><input type="checkbox" id="hSy" ${/^no/i.test(g.Symmetric || "") ? "" : "checked"}> Symmetric</label></div></div></fieldset>
     <fieldset style="margin:0 0 6px"><legend>Load Carrying Capacity Beyond Point E</legend><label style="display:block"><input type="radio" name="hBe" value="To Zero" ${/extrap/i.test(g.BeyondE || "") ? "" : "checked"}> Drops To Zero</label><label style="display:block"><input type="radio" name="hBe" value="Extrapolated" ${/extrap/i.test(g.BeyondE || "") ? "checked" : ""}> Is Extrapolated</label></fieldset>
     <fieldset style="margin:0 0 6px"><legend>Scaling for ${mom ? "Moment and Rotation" : "Force and Disp"}</legend><div style="display:grid;grid-template-columns:1fr 70px 70px 70px;gap:3px 6px;align-items:center"><span></span><span></span><span style="text-align:center">Positive</span><span style="text-align:center">Negative</span>
-      <label><input type="checkbox" id="hYF" ${/^y/i.test(g.UseYldForce || "") ? "checked" : ""}> Use Yield ${mom ? "Moment" : "Force"}</label><span>${mom ? "Moment SF" : "Force SF"}</span>${sf("hFp", g[pre + "PosForSF"] ?? g[pre + "PosMoSF"])}${sf("hFn", g[pre + "NegForSF"] ?? g[pre + "NegMoSF"])}
-      <label><input type="checkbox" id="hYD" ${/^y/i.test(g.UseYldDispl || "") ? "checked" : ""}> Use Yield ${mom ? "Rotation" : "Disp"}</label><span>${mom ? "Rotation SF" : "Disp SF"}</span>${sf("hDp", g[pre + "PosDisSF"] ?? g[pre + "PosRoSF"])}${sf("hDn", g[pre + "NegDisSF"] ?? g[pre + "NegRoSF"])}<span style="padding-left:20px">(Steel Objects Only)</span></div></fieldset>
+      <label><input type="checkbox" id="hYF" ${/^y/i.test(g.UseYldForce || "") ? "checked" : ""}> Use Yield ${mom ? "Moment" : "Force"}</label><span>${mom ? "Moment SF" : "Force SF"}</span>${sf("hFp", g[pre + "PosForSF"] ?? g[pre + "PosMoSF"] ?? g.MCPosMoSF ?? g.SSPosStrsSF)}${sf("hFn", g[pre + "NegForSF"] ?? g[pre + "NegMoSF"] ?? g.MCNegMoSF ?? g.SSNegStrsSF)}
+      <label><input type="checkbox" id="hYD" ${/^y/i.test(g.UseYldDispl || "") ? "checked" : ""}> Use Yield ${mom ? "Rotation" : "Disp"}</label><span>${mom ? "Rotation SF" : "Disp SF"}</span>${sf("hDp", g[pre + "PosDisSF"] ?? g[pre + "PosRoSF"] ?? g.MCPosCuSF ?? g.SSPosStnSF)}${sf("hDn", g[pre + "NegDisSF"] ?? g[pre + "NegRoSF"] ?? g.MCNegCuSF ?? g.SSNegStnSF)}<span style="padding-left:20px">(Steel Objects Only)</span></div></fieldset>
     <fieldset style="margin:0"><legend>Acceptance Criteria (Plastic ${mom ? "Rotation" : "Disp"}/SF)</legend><div style="display:grid;grid-template-columns:16px 1fr 80px 80px;gap:3px 6px;align-items:center"><span></span><span></span><span style="text-align:center">Positive</span><span style="text-align:center">Negative</span>
       ${[["#0e0", "Immediate Occupancy"], ["#0dd", "Life Safety"], ["#e00", "Collapse Prevention"]].map(([c, l], i) => `<span style="background:${c};height:12px"></span><span>${l}</span><input data-acp="${i}" type="number" step="any" value="${ac[i][0]}"><input data-acn="${i}" type="number" step="any" value="${ac[i][1]}">`).join("")}</div>
       <label style="display:block;margin-top:4px"><input type="checkbox" id="hSAC"> Show Acceptance Criteria on Plot</label></fieldset></div>
@@ -16857,7 +16859,9 @@ function hmSapHingeDeform(name, type, own) {
       read(); const sym = q(d, "#hSy").checked, ty = +q(d, "[name=hTy]:checked").value;
       Object.assign(g, {Symmetric: sym ? "Yes" : "No", BeyondE: q(d, "[name=hBe]:checked").value, FDType: ssVal[ty], UseYldForce: q(d, "#hYF").checked ? "Yes" : "No", UseYldDispl: q(d, "#hYD").checked ? "Yes" : "No", HysType: q(d, "#hHy").value});
       const put = (k, id) => { const v = q(d, id).value; if (v === "" || q(d, id).disabled) delete g[k]; else g[k] = String(+v); };
-      const F = mom ? ["MRPosMoSF", "MRNegMoSF", "MRPosRoSF", "MRNegRoSF"] : ["FDPosForSF", "FDNegForSF", "FDPosDisSF", "FDNegDisSF"];
+      // A hinge by curvature, or by stress and strain, has fields of its own for the same four (Y2a, 2026-12-23).
+      const sfs = [["MRPosMoSF", "MRNegMoSF", "MRPosRoSF", "MRNegRoSF"], ["MCPosMoSF", "MCNegMoSF", "MCPosCuSF", "MCNegCuSF"], ["FDPosForSF", "FDNegForSF", "FDPosDisSF", "FDNegDisSF"], ["SSPosStrsSF", "SSNegStrsSF", "SSPosStnSF", "SSNegStnSF"]];
+      const F = sfs[(mom ? 0 : 2) + ty]; sfs.flat().forEach(k => { if (!F.includes(k)) delete g[k]; });
       put(F[0], "#hFp"); put(F[1], "#hFn"); put(F[2], "#hDp"); put(F[3], "#hDn");
       if (ty === 1) { g.LengthType = q(d, "#hRel").checked ? "Relative" : "Absolute"; g[q(d, "#hRel").checked ? "SSRelLen" : "SSAbsLen"] = String(+q(d, "#hLen").value || 0); delete g[q(d, "#hRel").checked ? "SSAbsLen" : "SSRelLen"]; }
       d.querySelectorAll("[data-pv]").forEach(i => g[i.dataset.pv] = String(+i.value || 0));
@@ -18639,8 +18643,8 @@ async function hmSapMaterial(m, after, copy, preset, options) {
         <fieldset style="margin:0"><legend>Coupled Modeling Type</legend><label style="display:block"><input type="radio" name="cpT" value="1" checked> ${esc(label)}</label><label style="display:block"><input type="radio" name="cpT" value="0"> None</label></fieldset>
         <fieldset style="margin:0"><legend>Units</legend><input class="grey" readonly value="${esc(Object.values(hmU()).join(", "))}"></fieldset></div>`,
         [["OK", c => {
-          if (q(c, "input[name=cpT]:checked").value === "0") return formError(c, "SAP2000's word for None in CoupModType is not in a SAP2000 save yet: keep " + label + " for now."), false;
-          setRow(coupT, {...row(coupT), CoupModType: word});
+          // None is SAP2000's own word (EN2, EE2 and EN7, 2026-12-23).
+          setRow(coupT, {...row(coupT), CoupModType: q(c, "input[name=cpT]:checked").value === "0" ? "None" : word});
         }], ["Cancel"]], {width: 520});
       return c;
     };
@@ -25878,7 +25882,7 @@ const sapSeisForms = {
   "ASCE 7-22": {title: "ASCE 7-22 Seismic Load Pattern", ok: ["bottom", "side"],
     def: {CtAndX: "0.028ft, 0.8", MethodType: "Method 2", Sds: "1.93", Sd1: "1.45", S1: "0.869", TL: "1", SiteClass: "DEFAULT", R: "8", Omega: "3", Cd: "5.5", I: "1"},
     cols: [[sapSeisDir(), sapSeisPeriod("Approx. Period", "Ct (ft), x =", sapSeisCtFt), sapSeisElev],
-      [{g: "Method for Computing Seismic Coefficients", items: [{row: [{rad: "MethodType", v: "?Method 1", l: "Method 1"}, {rad: "MethodType", v: "Method 2", l: "Method 2"}]}]},
+      [{g: "Method for Computing Seismic Coefficients", items: [{row: [{rad: "MethodType", v: "Method 1", l: "Method 1"}, {rad: "MethodType", v: "Method 2", l: "Method 2"}]}]},
        {g: "Parameters - Method 2", items: [{num: "Sds", l: "Short-Period Design Spectral Accel, Sds"}, {num: "Sd1", l: "1 Sec Spectral Accel, Sd1"},
         {num: "S1", l: "1 Sec Design Spectral Accel for Site Class B, S1"}, {num: "TL", l: "Long-Period Transition Period"}, {sel: "SiteClass", l: "Site Class", o: [["DEFAULT", "Default"], "D"]}]},
        {g: "Factors", items: [{num: "R", l: "Response Modification, R"}, {num: "Omega", l: "System Overstrength, Omega"}, {num: "Cd", l: "Deflection Amplification, Cd"}, {num: "I", l: "Occupancy Importance, I"}]}]],
@@ -25916,8 +25920,8 @@ const sapSeisForms = {
   "ITALIAN NTC 2018": sapSeisItalian(2018), "ITALIAN NTC 2008": sapSeisItalian(2008),
   "TCVN 9386-2012": {title: "2012 TCVN 9386 Seismic Load Pattern", ok: [1, "stack"], def: {...sapSeisEc},
     cols: [[sapSeisDir(), sapSeisPeriod("Approximate", "Ct", null, "T"), sapSeisElev], [{g: "Parameters", items: sapSeisEcItems}]]},
-  "TSC-2018": {title: "TSC-2018 Seismic Load Pattern", ok: [0, "side"], def: {CtAndX: "?0.10; 0.75", Ss: "2.29", S1: "0.869", TL: "8", SiteClass: "ZB", Fs: "0.8", F1: "0.8", R: "8", D: "3", I: "1"},
-    cols: [[sapSeisDir(), sapSeisPeriod("Approx. Period", "Ct (m), x =", {l: "Ct (m), x =", k: "CtAndX", o: [["?0.10; 0.75", "0.10;  0.75"]]}), sapSeisElev],
+  "TSC-2018": {title: "TSC-2018 Seismic Load Pattern", ok: [0, "side"], def: {CtAndX: "0.10m, 0.75", Ss: "2.29", S1: "0.869", TL: "8", SiteClass: "ZB", Fs: "0.8", F1: "0.8", R: "8", D: "3", I: "1"},
+    cols: [[sapSeisDir(), sapSeisPeriod("Approx. Period", "Ct (m), x =", {l: "Ct (m), x =", k: "CtAndX", o: [["0.10m, 0.75", "0.10;  0.75"]]}), sapSeisElev],
       [{g: "Seismic Coefficients", items: [{num: "Ss", l: "0.2 Sec Spectral Accel, Ss", indent: true}, {num: "S1", l: "1 Sec Spectral Accel, S1", indent: true}, {num: "TL", l: "Long-Period Transition Period", indent: true},
         {sel: "SiteClass", l: "Site Class", o: ["ZB"]}, {out: "Fs", l: "Site Coefficient, Fs", indent: true}, {out: "F1", l: "Site Coefficient, F1", indent: true},
         {txt: "Calculated Coefficients"}, {out: "_SDS", l: "SDS = Fs * Ss", indent: true}, {out: "_SD1", l: "SD1 = F1 * S1", indent: true}]},
@@ -25928,8 +25932,8 @@ const sapSeisForms = {
       [{g: "Parameters", items: [{sel: "SeismicZone", l: "Seismic Zone", o: ["Zone 1"]}, {sel: "SiteClass", l: "Site Class", o: ["Z2"]}, {out: "A0", l: "Acceleration, Ao"},
         {num: "I", l: "Importance Factor, I"}, {num: "R", l: "R Factor"}]}]]},
   "KDS 41 17 00-2019": {title: "KDS 41 17 00-2019 Seismic Load Pattern", ok: [0, "side"],
-    def: {CtAndX: "?0.0466; 0.90", SeismicZone: "I", S: "0.22", TL: "5", SWave: "Yes", SiteClass: "S2", Fa: "1.38", Fv: "1.104", R: "8", Omega: "3", Cd: "5.5", I: "1"},
-    cols: [[sapSeisDir(), sapSeisPeriod("Approx. Period", "Ct (m), x =", {l: "Ct (m), x =", k: "CtAndX", o: [["?0.0466; 0.90", "0.0466; 0.90"]]}), sapSeisElev],
+    def: {CtAndX: "0.0466m, 0.9", SeismicZone: "I", S: "0.22", TL: "5", SWave: "Yes", SiteClass: "S2", Fa: "1.38", Fv: "1.104", R: "8", Omega: "3", Cd: "5.5", I: "1"},
+    cols: [[sapSeisDir(), sapSeisPeriod("Approx. Period", "Ct (m), x =", {l: "Ct (m), x =", k: "CtAndX", o: [["0.0466m, 0.9", "0.0466; 0.90"]]}), sapSeisElev],
       [{g: "Seismic Coefficients", items: [{sel: "SeismicZone", l: "Seismic Zone, Z", o: ["I"], indent: true}, {out: "S", l: "Effective Ground Accel, S", indent: true}, {out: "TL", l: "Long-Period Transition Period", indent: true},
         {chk: "SWave", l: "Depth to MR >20m and S-Wave Velocity >=360m/s", indent: true}, {sel: "SiteClass", l: "Site Class", o: ["S2"]},
         {out: "Fa", l: "Site Coefficient, Fa", indent: true}, {out: "Fv", l: "Site Coefficient, Fv", indent: true},
@@ -26122,7 +26126,7 @@ const sapWindForms = {
     coeffs: [swN("WindSpeed", "Regional Wind Speed, Vr (m/s)", "50."), swS("TerrainCat", "Terrain Category", "2", ["1", "2", "3", "4"]), swN("Md", "Directional Multiplier, Md", "1.", {gap: 1}), swN("Ms", "Shielding Multiplier, Ms", "1."), swN("Mt", "Topographic Multiplier, Mt", "1."), swN("Cdyn", "Dynamic Resp. Factor, Cdyn", "1."), ["c", "CycloneReg", "Cyclone Region", "No"]]},
   "BOCA96": {title: "BOCA 96", other: sapWindAO, params: [swAngle, ...swCp()],
     coeffs: [swN("WindSpeed", "Wind Speed (mph)", "70."), swS("Exposure", "Exposure Category", "B", ["A", "B", "C", "D"]), swN("I", "Importance Factor", "1."), ["t", "", "Gust Response Factor, Gh"],
-      ["r", "GhType", "", "", [["", "Per Code"], ["?", "User Defined"]], {ind: 1, down: 1}], swN("Gh", "", "", {on: v => v("GhType") === "?"})]},
+      ["r", "GhType", "", "", [["", "Per Code"], ["User defined", "User Defined"]], {ind: 1, down: 1}], swN("Gh", "", "", {on: v => v("GhType") === "User defined"})]},
   "BS6399-95": {title: "BS 6399-95", other: sapWindAO, params: [swAngle, swN("WindwardCp", "Front Coeff, Cp", "0.8"), swN("LeewardCp", "Rear Coeff, Cp", "0.5")],
     coeffs: [swN("Ve", "Effec Speed, Ve (m/sec)", "30."), swN("Ca", "Size Effect Factor, Ca", "1."), swN("Cr", "Dyn Augment Factor, Cr", "0.25", {gap: 1})]},
   // SAP2000's Chinese 2012 form fills the table it still calls Chinese 2010. Building Width is the diaphragms' extent.
@@ -26258,7 +26262,7 @@ async function sapWindFramed(p, table, row, after, S) {
   const d = dialog(S.title, `<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
     <div style="display:flex;flex-direction:column"><fieldset style="margin:0 0 8px;min-height:${S.units ? 0 : 92}px"><legend>${esc(leg[0])}</legend>${(S.first || []).map(item).join("")}<label style="display:block;margin:3px 0;${!dia.length && !diaph ? grey : ""}"><input type="radio" name="swE" value="d" ${diaph ? "checked" : ""} ${!dia.length && !diaph ? "disabled" : ""}> Exposure from Extents of Rigid Diaphragms</label>
         <label style="display:block;margin:3px 0"><input type="radio" name="swE" value="a" ${diaph ? "" : "checked"}> ${esc(S.other)}</label>
-        ${fa ? `<div id="swFA" style="padding-left:22px"><label style="display:block"><input type="checkbox" id="swFa"> Include Area Objects</label><label style="display:block"><input type="checkbox" id="swFf" ${api ? "checked" : ""}> Include Frame Objects (Open Structure)</label></div>` : ""}</fieldset>
+        ${fa ? `<div id="swFA" style="padding-left:22px"><label style="display:block"><input type="checkbox" id="swFa" ${/area/i.test(row.ExposeFrom || "") ? "checked" : ""}> Include Area Objects</label><label style="display:block"><input type="checkbox" id="swFf" ${api || /frame/i.test(row.ExposeFrom || "") ? "checked" : ""}> Include Frame Objects (Open Structure)</label></div>` : ""}</fieldset>
       <fieldset style="margin:0 0 8px;flex:1;display:flex;flex-direction:column;${S.units ? "" : "min-height:190px"}"><legend>Wind Exposure Parameters</legend><div id="swP">${S.params.map(item).join("")}</div>${api ? "" : `<div style="text-align:center;margin-top:auto;padding-top:14px"><button type="button" id="swX" style="min-width:190px">Modify/Show Exposure Widths...</button></div>`}</fieldset>
       ${S.right ? "" : height}</div>
     <div style="display:flex;flex-direction:column">${group(leg[1], S.coeffs, S.bottom ? 0 : 190)}${(S.more || []).map(g => group(g[0], g[1], 0, g[2])).join("")}${S.right ? height : ""}${S.bottom ? "" : btns(S.right)}</div></div>${S.bottom ? btns(true) : ""}`,
@@ -26273,8 +26277,11 @@ async function sapWindFramed(p, table, row, after, S) {
         if (v === "") delete out[k]; else out[k] = t === "n" ? String(parseFloat(v)) : v;
       }
       if (S.units && st.WindDist !== was.WindDist && sapWindSp20[st.WindDist]) out.WindPres = String(sapWindSp20[st.WindDist]);
-      // The exposure keeps the row's own word: SAP2000's words for the other choice are not in a save yet.
-      if ((q(d, "input[name=swE]:checked").value === "d") !== diaph || (fa && api && (q(d, "#swFa").checked || !q(d, "#swFf").checked))) return formError(d, "The exposure choice: SAP2000's word for it is not in a SAP2000 save yet, so it is kept as it was. Change it in SAP2000 itself for now."), false;
+      // What the wind is on, in the words the .SDB save knows (Y6c, 2026-12-23; the areas and both are not proven, and the save says so).
+      const onD = q(d, "input[name=swE]:checked").value === "d", onA = !fa || q(d, "#swFa").checked, onF = fa && q(d, "#swFf").checked;
+      if (!onD && !onA && !onF) return formError(d, "Tick the area objects, the frame objects or both for the exposure."), false;
+      const from = onD ? "Diaphragms" : onA && onF ? "Area and Frame Objects" : onF ? "Frame Objects" : "Area Objects";
+      if (has("ExposeFrom") || onD !== diaph || (fa && !onD)) out.ExposeFrom = from;
       const uz = q(d, "input[name=swZ]:checked").value;
       if (uz === "Yes" || has("UserZ")) out.UserZ = uz;
       if (uz === "Yes") { const mx = parseFloat(q(d, "#swMax").value), mn = parseFloat(q(d, "#swMin").value); if (!isFinite(mx) || !isFinite(mn) || mx <= mn) return formError(d, "Give the maximum and minimum global Z, the maximum above the minimum."), false; out.MaxZ = String(mx); out.MinZ = String(mn); }
@@ -33404,21 +33411,21 @@ function sapDirectDamping(row, extra, modals, save) {
   return d;
 }
 // Time Integration Parameters. Hilber-Hughes-Taylor: gamma and beta follow alpha (-0.1 gives 0.6 and 0.3025, pictured). SAP2000's
-// table words are known for Newmark and Hilber-Hughes-Taylor only (W1), so OK refuses the other three by name.
+// table words are seen for Newmark and Hilber-Hughes-Taylor (W1); the other three are the .SDB writer's, told as not proven.
 const sapCaseMethods = [["Newmark", "Newmark", ["Gamma", "Beta"]], ["Wilson", "Wilson", ["Theta"]], ["Collocation", "Collocation", ["Gamma", "Beta", "Theta"]], ["HilberHughesTaylor", "Hilber - Hughes - Taylor", ["Gamma", "Beta", "Alpha"]], ["ChungHulbert", "Chung and Hulbert", ["Gamma", "Beta", "Alpha", "AlphaM"]]];
 function sapTimeIntegration(row, save) {
   const st = {IntMethod: "HilberHughesTaylor", Gamma: "0.5", Beta: "0.25", Alpha: "0", ...row};
   const d = dialog("Time Integration Parameters", `<div>${sapCaseFs("Method", `<div style="display:grid;grid-template-columns:1fr 70px 90px;gap:6px 12px;align-items:center">${sapCaseMethods.map(([v, l, ps]) => ps.map((p, i) => `${i ? "<span></span>" : `<label><input type="radio" name="tiM" value="${v}" ${st.IntMethod === v ? "checked" : ""}> ${l}</label>`}<span data-l="${v}">${p === "AlphaM" ? "Alpha-m" : p}</span><input data-m="${v}" data-f="${p}">`).join("")).join("")}</div>`)}<div id="tiK"></div></div>`,
-    [["OK", d => sapCaseOk(d, () => { if (!["Newmark", "HilberHughesTaylor"].includes(st.IntMethod)) throw new Error(`SAP2000's word for ${sapCaseMethods.find(m => m[0] === st.IntMethod)[1]} is not in a SAP2000 save yet, so it cannot be kept. Choose it in SAP2000 itself for now.`); read(); save(st.IntMethod === "Newmark" ? {IntMethod: st.IntMethod, Gamma: st.Gamma, Beta: st.Beta} : {IntMethod: st.IntMethod, Gamma: st.Gamma, Beta: st.Beta, Alpha: st.Alpha}); })], ["Cancel"]], {width: 390});
+    [["OK", d => sapCaseOk(d, () => { read(); save({IntMethod: st.IntMethod, ...Object.fromEntries(sapCaseMethods.find(m => m[0] === st.IntMethod)[2].map(f => [f, st[f]]))}); })], ["Cancel"]], {width: 390});
   dfInto(d, "#tiK", true);
   const hht = () => { const a = +st.Alpha; st.Gamma = String(+(0.5 - a).toPrecision(12)); st.Beta = String(+((1 - a) * (1 - a) / 4).toPrecision(12)); };
-  const read = () => { if (st.IntMethod === "Newmark") ["Gamma", "Beta"].forEach(f => st[f] = sapCaseRead(d, `[data-m=Newmark][data-f=${f}]`)); else { const a = +sapCaseRead(d, "[data-m=HilberHughesTaylor][data-f=Alpha]"); if (a > 0 || a < -1 / 3) throw new Error("Alpha is from -1/3 to 0."); st.Alpha = String(a); hht(); } };
+  const read = () => { if (st.IntMethod !== "HilberHughesTaylor") sapCaseMethods.find(m => m[0] === st.IntMethod)[2].forEach(f => st[f] = sapCaseRead(d, `[data-m=${st.IntMethod}][data-f=${f}]`)); else { const a = +sapCaseRead(d, "[data-m=HilberHughesTaylor][data-f=Alpha]"); if (a > 0 || a < -1 / 3) throw new Error("Alpha is from -1/3 to 0."); st.Alpha = String(a); hht(); } };
   const paint = () => {
     if (st.IntMethod === "HilberHughesTaylor") hht();
     d.querySelectorAll("[data-m]").forEach(x => { const on = x.dataset.m === st.IntMethod, own = on && x.dataset.m === "HilberHughesTaylor" && x.dataset.f !== "Alpha"; x.disabled = !on || own; x.className = !on || own ? "grey" : ""; x.value = on ? st[x.dataset.f] ?? "" : ""; });
     d.querySelectorAll("[data-l]").forEach(x => x.className = x.dataset.l === st.IntMethod ? "" : "kv");
   };
-  d.querySelectorAll("[name=tiM]").forEach(r => r.onchange = () => { st.IntMethod = r.value; if (r.value === "Newmark") { st.Gamma = "0.5"; st.Beta = "0.25"; } paint(); });
+  d.querySelectorAll("[name=tiM]").forEach(r => r.onchange = () => { st.IntMethod = r.value; Object.assign(st, {Newmark: {Gamma: "0.5", Beta: "0.25"}, Wilson: {Theta: "1"}, Collocation: {Gamma: "0.5", Beta: "0.16666666666667", Theta: "1"}, ChungHulbert: {Gamma: "0.5", Beta: "0.25", Alpha: "0", AlphaM: "0"}}[r.value] || {Alpha: "0"}); paint(); });
   q(d, "[data-m=HilberHughesTaylor][data-f=Alpha]").onchange = e => { if (isFinite(parseFloat(e.target.value))) { st.Alpha = String(parseFloat(e.target.value)); paint(); } };
   paint();
   return d;
@@ -33600,12 +33607,12 @@ function sapAddFrequencies(name, af, modals, save) {
   paint();
   return d;
 }
-// Results Saved for Nonlinear Static Load Cases, as a staged construction case shows it. Only the first choice's word is in a
-// SAP2000 save (S08), so OK refuses the others by name.
+// Results Saved for Nonlinear Static Load Cases, as a staged construction case shows it. The first two choices are in SAP2000
+// saves (S08, Y6); the .SDB writer tells the others as not proven.
 function sapStageResults(row, save) {
   const list = ["End of Final Stage", "End of Each Stage", "Start and End of Each Stage", "Two or More Times In Each Stage"], was = row.StageSave || list[0], at = Math.max(0, list.findIndex(x => x.toLowerCase() === was.toLowerCase()));
   const d = dialog("Results Saved for Nonlinear Static Load Cases", `<div>${sapCaseFs("Results Saved", list.map((l, i) => `<label style="display:block"><input type="radio" name="srT" value="${i}" ${i === at ? "checked" : ""}> ${l}</label>`).join("") + `<div style="display:grid;grid-template-columns:1fr 70px;gap:6px;margin:4px 0 0 20px"><span class="srN">Minimum Number of Steps for Application of Instantaneous Load</span><input class="srB"><span class="srN">Minimum Number of Steps for Analysis of Time Dependent Items</span><input class="srB"></div>`)}<div id="srK"></div></div>`,
-    [["OK", d => sapCaseOk(d, () => { const i = +q(d, "[name=srT]:checked").value; if (i !== at) { if (i) throw new Error(`SAP2000's word for "${list[i]}" is not in a SAP2000 save yet, so it cannot be kept. Choose it in SAP2000 itself for now.`); row.StageSave = list[0]; } save({...row, StageSave: row.StageSave || list[0]}); })], ["Cancel"]], {width: 450});
+    [["OK", d => sapCaseOk(d, () => { const i = +q(d, "[name=srT]:checked").value; if (i !== at) { row.StageSave = list[i]; } const more = i === 3 ? Object.fromEntries([...d.querySelectorAll(".srB")].map((x, k) => [k ? "StageMinTD" : "StageMinIns", String(Math.max(1, Math.round(+x.value) || 1))])) : {}; save({...row, ...more, StageSave: row.StageSave || list[0]}); })], ["Cancel"]], {width: 450});
   dfInto(d, "#srK", true);
   const paint = () => { const on = q(d, "[name=srT]:checked").value === "3"; d.querySelectorAll(".srB").forEach((x, i) => { x.disabled = !on; x.className = "srB" + (on ? "" : " grey"); x.value = on ? row[i ? "StageMinTD" : "StageMinIns"] || "1" : ""; }); d.querySelectorAll(".srN").forEach(x => x.className = "srN" + (on ? "" : " kv")); };
   d.querySelectorAll("[name=srT]").forEach(r => r.onchange = paint); paint();
@@ -33916,15 +33923,15 @@ async function hmSapCase(c, a, xd, after, copy) {
     opGrid(s && s.ops[pickO] || {Operation: "Add Structure", ObjType: "Group", ObjName: "ALL", Age: "0"});
   };
   const opGrid = o => {
-    const s = stages[pickS], load = o.Operation === "Load Objects", age = o.Operation === "Add Structure", groups = ["ALL", ...(sd.groups || []).map(g => g.name).filter(g => !/^all$/i.test(g))];
+    const s = stages[pickS], load = /^Load Objects/.test(o.Operation), age = o.Operation === "Add Structure", groups = ["ALL", ...(sd.groups || []).map(g => g.name).filter(g => !/^all$/i.test(g))];
     const td = (on, body) => `<td>${on ? body : `<input class="grey" disabled style="width:60px">`}</td>`;
     q(d, "#cStDg").innerHTML = `<div style="${wideD ? "min-height:200px" : ""}"><table class="list hmgrid" style="width:100%"><thead><tr><th>Operation</th><th>Object Type</th><th>Object Name</th><th>Age At Add</th><th>Type</th><th>Name</th><th>Scale Factor</th></tr>
-        <tr class="edit"><td><select id="oO">${opts([...new Set(["Add Structure", "Remove Structure", "Load Objects", o.Operation])], o.Operation)}</select></td><td><select id="oT">${opts([...new Set(["Group", "Frame", o.ObjType])], o.ObjType)}</select></td><td>${o.ObjType === "Group" ? `<select id="oN">${opts([...new Set([...groups, o.ObjName || "ALL"])], o.ObjName || "ALL")}</select>` : `<input id="oN" style="width:80px" value="${esc(o.ObjName || "")}">`}</td>
+        <tr class="edit"><td><select id="oO">${opts([...new Set(["Add Structure", "Remove Structure", "Load Objects If Added", "Load Objects", o.Operation])], o.Operation)}</select></td><td><select id="oT">${opts([...new Set(["Group", "Frame", "Cable", "Tendon", "Area", "Solid", "Link", o.ObjType])], o.ObjType)}</select></td><td>${o.ObjType === "Group" ? `<select id="oN">${opts([...new Set([...groups, o.ObjName || "ALL"])], o.ObjName || "ALL")}</select>` : `<input id="oN" style="width:80px" value="${esc(o.ObjName || "")}">`}</td>
           ${td(age, `<input id="oA" style="width:50px" value="${esc(o.Age === "0" ? "0" : sapCaseNum(o.Age))}">`)}${td(load, `<select id="oL"><option>Load Pattern</option></select>`)}${td(load, `<select id="oP">${opts(defs.load_patterns.map(p => p.name), o.LoadName)}</select>`)}${td(load, `<input id="oS" style="width:60px" value="${esc(sapCaseNum(o.LoadSF ?? 1))}">`)}</tr></thead>
         <tbody>${((s && s.ops) || []).map((x, i) => `<tr data-i="${i}" class="${i === pickO ? "on" : ""}"><td>${esc(x.Operation)}</td><td>${esc(x.ObjType || "")}</td><td>${esc(x.ObjName || "")}</td><td>${sapCaseNum(x.Age)}</td><td>${x.LoadType ? esc(x.LoadType.replace(/^Load pattern$/, "Load Pattern")) : ""}</td><td>${esc(x.LoadName || "")}</td><td>${sapCaseNum(x.LoadSF ?? x.TransAccSF)}</td></tr>`).join("")}</tbody></table></div>
       <div style="display:flex;gap:10px;align-items:center;margin-top:6px"><label><input id="oW" type="checkbox" ${wideD ? "checked" : ""}> Expand Stage Data</label><span style="margin-left:14px">Stage:</span>${[["&lt;&lt;", 0], ["&lt;", Math.max(0, pickS - 1)]].map(([l, to]) => `<button data-s="${to}" ${s ? "" : "disabled"}>${l}</button>`).join("")}<input readonly style="width:34px;text-align:right" value="${pickS + 1}">${[["&gt;", Math.min(stages.length - 1, pickS + 1)], ["&gt;&gt;", stages.length - 1]].map(([l, to]) => `<button data-s="${to}" ${s ? "" : "disabled"}>${l}</button>`).join("")}<span>of ${stages.length}</span><span style="flex:1"></span>
         <button id="oAdd" ${s ? "" : "disabled"}>Add</button><button id="oMod" ${pickO < 0 ? "disabled" : ""}>Modify</button><button id="oDel" ${pickO < 0 ? "disabled" : ""}>Delete</button></div>`;
-    const read = () => { const x = {Operation: q(d, "#oO").value, ObjType: q(d, "#oT").value, ObjName: q(d, "#oN").value.trim()}; if (x.Operation === "Add Structure") x.Age = String(q(d, "#oA") ? parseFloat(q(d, "#oA").value) || 0 : 0); if (x.Operation === "Load Objects") Object.assign(x, {LoadType: "Load pattern", LoadName: q(d, "#oP") ? q(d, "#oP").value : (defs.load_patterns[0] || {}).name, LoadSF: String(q(d, "#oS") ? parseFloat(q(d, "#oS").value) || 0 : 1)}); return x; };
+    const read = () => { const x = {Operation: q(d, "#oO").value, ObjType: q(d, "#oT").value, ObjName: q(d, "#oN").value.trim()}; if (x.Operation === "Add Structure") x.Age = String(q(d, "#oA") ? parseFloat(q(d, "#oA").value) || 0 : 0); if (/^Load Objects/.test(x.Operation)) Object.assign(x, {LoadType: "Load pattern", LoadName: q(d, "#oP") ? q(d, "#oP").value : (defs.load_patterns[0] || {}).name, LoadSF: String(q(d, "#oS") ? parseFloat(q(d, "#oS").value) || 0 : 1)}); return x; };
     ["#oO", "#oT"].forEach(i => q(d, i).onchange = () => { const x = read(); if (i === "#oT") x.ObjName = x.ObjType === "Group" ? "ALL" : ""; opGrid(x); });
     const named = x => { if (x.ObjName) return true; formError(d, "Give the object's name."); return false; };
     q(d, "#oAdd").onclick = () => { const x = read(); if (named(x)) { s.ops.push(x); pickO = s.ops.length - 1; stageGrids(); } }; q(d, "#oMod").onclick = () => { const x = read(); if (named(x)) { s.ops[pickO] = x; stageGrids(); } };
@@ -34854,12 +34861,12 @@ async function nmBuild(d, plan, quick, form, use) {
   const args = {title, program, template: kind,
     x_grids: grids.x.map(g => ({label: g.id, at: +(g.at * u.l).toFixed(9), visible: g.visible, bubble: g.bubble})),
     y_grids: grids.y.map(g => ({label: g.id, at: +(g.at * u.l).toFixed(9), visible: g.visible, bubble: g.bubble})),
-    story_data: stories.map(s => ({name: s.name, height: +(s.height * u.l).toFixed(9)})), quick, use: use && Object.keys(use).length ? use : undefined};
+    story_data: stories.map(s => ({name: s.name, height: +(s.height * u.l).toFixed(9)})), quick, start_from: u.start || undefined, use: use && Object.keys(use).length ? use : undefined};
   let j = await hmRun("new_model", args, true); if (!j.ok) return err(j.error);
   // Grid System Data's Reference Points... and Reference Planes..., in m as the new model is.
   const rp = grids.refPts || [], rl = grids.refPlanes || [];
   if (rp.length || rl.length) { j = await hmRun("set_reference_geometry", {points: rp.map(r => ({x: +(r.x * u.l).toFixed(9), y: +(r.y * u.l).toFixed(9), visible: r.vis})), planes: rl.map(r => ({z: +(r.z * u.l).toFixed(9), label: r.label, visible: r.vis}))}, true); if (!j.ok) return err(j.error); }
-  j = await hmRun("set_display_units", {force: u.force, length: u.length, temperature: u.temp}, true); if (!j.ok) return err(j.error);
+  if (!u.start) j = await hmRun("set_display_units", {force: u.force, length: u.length, temperature: u.temp}, true); if (!j.ok) return err(j.error);
   const notIn = [];
   for (const [design, code] of [["steel", init.steel], ["concrete", init.conc]]) { if (!code) continue; const r = await hmRun("set_program_form", {design, code}, true); if (!r.ok) notIn.push(code); }
   try { localStorage.setItem("cpm.newModel", JSON.stringify({units: init.units, region: init.region, db: init.db, steel: init.steel, conc: init.conc})); nmSaved = null; } catch (e) {}
@@ -34903,7 +34910,7 @@ function hmNewSap(add) {
   // Laid out as pictured (File/New Model.jpg, re-taken 2026-12-14): New Model Initialization on the left with a greyed
   // list beside Initialize Model from Saved Settings, Project Information as its own frame on the right.
   const d = dialog("New Model", `<div style="display:grid;grid-template-columns:1fr 180px;gap:8px"><fieldset style="margin:0"><legend>New Model Initialization</legend>
-      <div style="display:flex;justify-content:space-between;align-items:center"><label class="dis"><input type="radio" name="si" value="saved" disabled>Initialize Model from Saved Settings</label><select disabled style="width:150px"></select></div>
+      <div style="display:flex;justify-content:space-between;align-items:center"><label class="dis"><input type="radio" name="si" value="saved" disabled>Initialize Model from Saved Settings</label><select id="siL" disabled style="width:150px"></select></div>
       <label style="display:block" class="${add ? "dis" : ""}"><input type="radio" name="si" value="file" ${add ? "disabled" : ""}>Initialize Model from an Existing File</label>
       <label style="display:block" class="${add ? "dis" : ""}"><input type="radio" name="si" value="default" checked ${add ? "disabled" : ""}>Initialize Model from Default Settings</label>
       <div class="nmf nmin"><span>Default Units</span><select id="siU">${opts([["KN, m, C", "KN, m, C"], ["Kip, ft, F", "Kip, ft, F"], ["Kip, in, F", "Kip, in, F"], ["lb, ft, F", "lb, ft, F"], ["lb, in, F", "lb, in, F"], ["N, mm, C", "N, mm, C"], ["N, m, C", "N, m, C"], ["KN, mm, C", "KN, mm, C"], ["Kgf, mm, C", "Kgf, mm, C"], ["Kgf, m, C", "Kgf, m, C"], ["Tonf, mm, C", "Tonf, mm, C"], ["Tonf, m, C", "Tonf, m, C"]], sd.units || "KN, m, C")}</select><span></span>
@@ -34915,9 +34922,15 @@ function hmNewSap(add) {
   q(d, "#siP").onclick = () => { const t = (P && P.manifest && P.manifest.model) || "Model";
     dialog("Project Information", `<div class="g2"><span>Model Name</span><input id="piN" value="${esc(t)}"></div>`, [["OK", p => { if (P && P.manifest) P.manifest.model = q(p, "#piN").value.trim() || t; }], ["Cancel"]], {width: 380}); };
   const units = () => { const [f, l, t] = q(d, "#siU").value.split(", "); return {force: f === "KN" ? "kN" : f === "Kgf" ? "kgf" : f, length: l, temp: t, l: {m: 1, mm: 0.001, ft: 0.3048, in: 0.0254}[l], L: l}; };
-  d.querySelectorAll("[data-s]").forEach(b => b.onclick = () => {
+  // Saved Settings are SAP2000's .sdbi files; Existing File asks for the model once a template is clicked, as its help says.
+  const from = () => q(d, "[name=si]:checked").value, sync = () => { q(d, "#siL").disabled = from() !== "saved"; q(d, "#siU").disabled = q(d, "#siM").disabled = from() !== "default"; };
+  d.querySelectorAll("[name=si]").forEach(x => x.onchange = sync);
+  if (!add) hmRun("list_model_settings", {}, true).then(j => { const l = j.ok ? j.result.settings : []; if (!l.length) return; q(d, "#siL").innerHTML = opts(l.map(s => [s.path, s.name])); const r = q(d, "[name=si][value=saved]"); r.disabled = false; r.parentNode.classList.remove("dis"); });
+  d.querySelectorAll("[data-s]").forEach(b => b.onclick = async () => {
+    let start = from() === "saved" ? q(d, "#siL").value : "";
+    if (from() === "file") { const p = await etiOpen("Open Model File", [["SAP2000 Model Files (*.sdb;*.sdbi)", "*.sdb;*.sdbi"]], {name: "Model"}); if (!p) return; start = p.path; }
     try { localStorage.setItem("cpm.sapNewModel", JSON.stringify(q(d, "#siSave").checked ? {units: q(d, "#siU").value, region: q(d, "#siM").value, save: true} : {...sd, save: false})); } catch (e) {}
-    const t = b.dataset.s, u = {...units(), ...(add ? {add} : {})};
+    const t = b.dataset.s, u = {...units(), ...(add ? {add} : {}), ...(start ? {start} : {})};
     if (t === "Blank" || t === "Grid Only") return sapGrid(d, t, u);
     if (t === "Beam") return sapBeam(d, u);
     if (sapTpls[t]) return sapTplForm(d, t, u);
@@ -35294,9 +35307,9 @@ function sapPipesForm(parent, tpl, u) {
         if (origin.some(x => x)) sap.origin = origin;
         // Edit > Add to Model From Template: the pipe with its own section, as the other templates are added.
         if (u.add) { const a = await hmRun("add_template", {kind: tpl.k, sap}, true); if (!a.ok) return formError(f, a.error); f.close(); parent.close(); const r = a.result || {}; return hmSay(`Straight pipe added: ${r.joints} joints, ${r.areas} areas${r.coordinate_system ? `; its grid lines are in ${r.coordinate_system}` : ""}. Not proven against a save of SAP2000's yet.`); }
-        const j = await hmRun("new_model", {title, program: "sap2000", template: tpl.k, sap}, true);
+        const j = await hmRun("new_model", {title, program: "sap2000", template: tpl.k, sap, start_from: u.start || undefined}, true);
         if (!j.ok) return formError(f, j.error);
-        await hmRun("set_display_units", {force: u.force, length: u.length, temperature: u.temp}, true); f.close(); parent.close(); hmSay("New SAP2000 model: Pipes and Plates.");
+        if (!u.start) await hmRun("set_display_units", {force: u.force, length: u.length, temperature: u.temp}, true); f.close(); parent.close(); hmSay("New SAP2000 model: Pipes and Plates.");
       })();
       return false;
     }, true], ["Cancel"]], {width: 1000});
@@ -35372,8 +35385,8 @@ async function sapTplOk(parent, f, tpl, u, origin, more) {
     return hmSay(`${sapTplWord(sap.type)} added: ${r.joints} joints, ${r.frames} frames, ${r.areas} areas${r.coordinate_system ? `; its grid lines are in ${r.coordinate_system}` : ""}.`);
   }
   const title = (P && P.manifest && P.manifest.model) || "Model";
-  let j = await hmRun("new_model", {title, program: "sap2000", template: tpl.k, sap}, true); if (!j.ok) return formError(f, j.error);
-  j = await hmRun("set_display_units", {force: u.force, length: u.length, temperature: u.temp}, true); if (!j.ok) return formError(f, j.error);
+  let j = await hmRun("new_model", {title, program: "sap2000", template: tpl.k, sap, start_from: u.start || undefined}, true); if (!j.ok) return formError(f, j.error);
+  if (!u.start) j = await hmRun("set_display_units", {force: u.force, length: u.length, temperature: u.temp}, true); if (!j.ok) return formError(f, j.error);
   f.close(); parent.close();
   hmSay(`New SAP2000 model: ${sap.type}.`);
 }
@@ -35453,7 +35466,7 @@ function sapBeam(d, u) {
       <fieldset style="margin:0"><legend>Section Properties</legend><div style="display:grid;grid-template-columns:auto 1fr auto;gap:8px;align-items:center"><span style="text-align:right;min-width:70px">Beams</span><select data-ss="beams">${u.add ? sapTplSections(u, "f") : "<option>Default</option>"}</select><button type="button" data-plus style="width:22px;padding:0">+</button></div></fieldset></div></div>
     <label style="display:block;margin-top:8px"><input type="checkbox" id="bR" checked> Restraints</label>`,
     [["OK", b => { const n = Math.max(1, parseInt(q(b, "#bN").value) || 1), L = fnum(b, "#bL"); if (!(L > 0)) return formError(b, "The span length must be above 0."), false;
-      if (u.add) { sapTplOk(d, b, {k: "sap_beam", types: {Beam: 1}}, u, null, {values: {spans: n, span_length: L * u.l}, restraints: q(b, "#bR").checked, gridlines: true}); return false; }
+      if (u.add || u.start) { sapTplOk(d, b, {k: "sap_beam", types: {Beam: 1}}, u, null, {values: {spans: n, span_length: L * u.l}, restraints: q(b, "#bR").checked, gridlines: true}); return false; }
       nmBuild(d, {init: {}, kind: "beam", grids: {x: Array.from({length: n + 1}, (_, i) => ({id: String(i + 1), at: i * L, visible: true})), y: [{id: "1", at: 0, visible: true}]}, stories: [{name: "Story1", height: 3 / u.l}], u},
         {restraints: q(b, "#bR").checked ? "pinned" : "none"}, b); return false; }, true], ["Cancel"]], {width: 600});
   sapTplLive(b, "#bC", "#bEG"); sapTplPlus(b, u);
@@ -35677,7 +35690,7 @@ function sapEditMenu(engine) {
   const ext = (engine.find(x => x && x[0] === "Extrude") || ["Extrude", []])[1];
   const kinds = new Set([...sel].map(objOf).filter(Boolean).map(o => o.other || o.kind));
   return [["Undo", "m:undo", "Ctrl+Z", !s.undo], ["Redo", "m:redo", "Ctrl+Y", !s.redo], 0,
-    ["Cut", "m:ete:cut", "Ctrl+X", !objs], ["Copy", "m:ete:copy", "Ctrl+C", !objs], ["Paste...", "m:ete:paste", "Ctrl+V"], ["Delete", "m:delete", "Delete", !objs], 0,
+    ["Cut", "m:ete:cut", "Ctrl+X", !objs], ["Copy", "m:ete:copy", "Ctrl+C", !objs], ["Paste...", "m:ete:paste", "Ctrl+V"], ["Delete", "m:delete", "Delete", !objs && !["cable", "tendon", "solid", "link"].some(k => kinds.has(k))], 0,
     ["Add to Model From Template...", "m:sapE:template"], ["Interactive Database Editing...", "m:ete:idb", "Ctrl+E"], 0,
     ["Replicate...", "m:sapE:replicate", "Ctrl+R", !any], ["Extrude", ext, "", !any], ["Move...", "m:sapE:move", "Ctrl+M", !any], 0,
     ["Edit Points", [["Add Grid at Selected Points...", "m:sapE:gridPts"], 0, ["Merge Joints...", "m:sapE:merge"], ["Align Points...", "m:sapE:align"], 0, ["Disconnect", "m:sapE:disconnect"], ["Connect", "m:sapE:connect"]], "", !selJ.size],
@@ -35921,12 +35934,21 @@ async function sapCableForm() {
   q(d, "#cNo").onclick = () => d.close();
   q(d, "#cOk").onclick = async () => {
     if (!calc()) return;
-    // The two switches as F3 saved them (2026-12-22): what that save does not show with them is said here, before anything changes.
-    const fr = q(d, "#cF").checked;
-    if (S.def && fr) return formError(d, "Use Deformed Geometry for Cable Object and Model Cable Using Straight Frame Objects: no SAP2000 26.3 save shows the two together. Pick one.");
-    if (S.def && S.pl) return formError(d, "Use Deformed Geometry for Cable Object with a projected load: no SAP2000 26.3 save shows its points.");
-    if (fr && (S.t !== 7 || S.n !== 1 || S.aw || S.pl || Math.abs(S.s0 - chord) > 1e-6 * chord)) return formError(d, "Model Cable Using Straight Frame Objects: SAP2000 26.3's save shows it for Cable - Undeformed Length, at the length between the two ends, in one segment and with no added load. Set those first.");
-    if (!q(d, "[name=cM][value='0']").checked) return formError(d, "Breaking a cable into objects is not done by the Engine yet: no SAP2000 26.3 save shows the objects it makes. Keep as Single Object works.");
+    // The two switches as F3 saved them (2026-12-22); together, or with more than that save had, the .SDB writer tells them as not proven.
+    const fr = q(d, "#cF").checked, cut = q(d, "[name=cM]:checked").value;
+    if (cut !== "0") {
+      // As SAP2000 26.3 broke S2b's and S2c's cables: straight pieces between points on the cable, equal along it or equal in
+      // plan, each a cable of its own with an undeformed length equal to its chord; the first cable goes.
+      if (S.n < 2) return formError(d, "Number of Cable Segments says how many objects to make: give 2 or more.");
+      if (cut === "2" && !(hz > 0)) return formError(d, "A vertical cable has no projected length to break equally.");
+      const c = S.def ? now : S.s0 > chord * (1 + 1e-9) ? sapCatenary(hz, e[2], S.s0, 1, 1e12) : null, all = Array.from({length: S.n + 1}, (_, i) => {
+        if (i === 0) return I; if (i === S.n) return J; if (!c) return V.add(I, e, i / S.n);
+        let s = S.s0 * i / S.n; if (cut === "2") { let a = 0, b = S.s0; for (let k = 0; k < 60; k++) { s = (a + b) / 2; c.at(s)[0] < hz * i / S.n ? a = s : b = s; } }
+        const p = c.at(s); return [I[0] + dir[0] * p[0], I[1] + dir[1] * p[0], I[2] + p[1]]; });
+      const made = []; for (let i = 0; i < S.n; i++) { const j = await hmRun("draw_sap_object", {kind: "cable", points: [all[i], all[i + 1]], property: S.sec}, true); if (!j.ok) return formError(d, j.error); made.push(j.result.drawn); }
+      const x = await hmRun("draw_sap_object", {kind: "cable", delete: true, objects: [name]}, true); if (!x.ok) return formError(d, x.error);
+      d.close(); return hmSay(`Done: cable ${name} broken into cables ${made.join(", ")}. Edit > Undo steps back, one object at a time.`);
+    }
     const v = [now.TI, now.TJ, now.TI, now.TJ, now.H, now.sag, now.low, S.s0, S.s0 / chord][S.t];
     const j = await hmRun("set_cable_tendon_shape", {kind: "cable", objects: [name], cable_type: String(S.t + 1), value: +v.toPrecision(10), segments: S.n, added_weight: S.aw, projected_load: S.pl, deformed_geometry: S.def, straight_frames: fr}, true); if (!j.ok) return formError(d, j.error);
     if (S.sec && S.sec !== secRow.CableSect) { const x = await hmRun("assign_sap_object_data", {kind: "cable", objects: [name], tables: {"Cable Section Assignments": [{...secRow, CableSect: S.sec}]}}, true); if (!x.ok) return formError(d, x.error); }
@@ -36586,8 +36608,13 @@ async function sapOptAct(a) {
           sapSet("sapAuto", {on, min: on ? min : 0}); sapAutoStart(); hmSay(on ? `The model is saved every ${min} minutes.` : "Auto save is off."); }], ["Cancel"]], {width: 340});
       const sync = () => q(d, "#saN").disabled = !q(d, "#saO").checked; q(d, "#saO").onchange = sync; sync(); return d;
     }
-    case "settings": { const d = dialog("Save Model Settings", `<fieldset><legend>Existing Model Settings</legend><select size="6" style="width:100%"></select></fieldset><fieldset><legend>Save Model Settings</legend><div class="row" style="margin:0"><span>Name:</span><input id="msN" style="flex:1"><button type="button" id="msS">Save</button><button type="button" id="msC">Cancel</button></div><p class="kv">...\\Computers and Structures\\SAP2000 26\\Model Settings\\*.sdbi</p></fieldset>`, [], {width: 420});
-      q(d, "#msC").onclick = () => d.close(); q(d, "#msS").onclick = () => formError(d, q(d, "#msN").value.trim() ? "The Engine does not write SAP2000's .sdbi settings files yet, so nothing was saved." : "Give the settings a name."); return d; }
+    case "settings": { const d = dialog("Save Model Settings", `<fieldset><legend>Existing Model Settings</legend><select id="msL" size="6" style="width:100%"></select></fieldset><fieldset><legend>Save Model Settings</legend><div class="row" style="margin:0"><span>Name:</span><input id="msN" style="flex:1"><button type="button" id="msS">Save</button><button type="button" id="msC">Cancel</button></div><p class="kv">...\\Computers and Structures\\SAP2000 26\\Model Settings\\*.sdbi</p></fieldset>`, [], {width: 420});
+      q(d, "#msC").onclick = () => d.close(); let have = [];
+      hmRun("list_model_settings", {}, true).then(j => { if (j.ok) { have = j.result.settings.map(s => s.name); q(d, "#msL").innerHTML = opts(have); } });
+      q(d, "#msL").onchange = () => { q(d, "#msN").value = q(d, "#msL").value; };
+      const save = async replace => { const j = await hmRun("save_model_settings", {name: q(d, "#msN").value.trim(), ...(replace ? {replace} : {})}, true); if (!j.ok) return formError(d, j.error); d.close(); hmSay(`Model settings saved: ${j.result.saved}.`); };
+      q(d, "#msS").onclick = () => { const n = q(d, "#msN").value.trim(); if (!n) return formError(d, "Give the settings a name."); if (!have.some(h => h.toLowerCase() === n.toLowerCase())) return save();
+        dialog("Save Model Settings", `<p>There are settings named ${esc(n)} already. Replace them?</p>`, [["Yes", () => { save(true); }], ["No"]], {width: 340}); }; return d; }
     case "keys": return sapKeys();
   }
   if (/^up[XYZ]$/.test(a)) { const p = panes[active]; if (!p) return; if (p.mode !== "3d") setMode(p, "3d"); p.cam = {...p.cam, upAx: a[2]}; p.sig = ""; p.vis = null; p.cam = fitCam(p, p.cam); syncTools(); draw(); return hmSay(`3D View Up Direction: ${a[2]}.`); }
@@ -36846,7 +36873,7 @@ function sapDivide() {
 // items SAP2000 has not got (Model for, the review pack's results, Tables from Excel .xlsx) left the menu. An item the
 // Engine has no form or writer for says so by name, never a stand-in.
 // Capture Picture's own items, in the words of SAP2000 26.3's help (read on Ahmed's PC 2026-12-23).
-const sapFilePicture = [["Entire Screen", "m:sapf:c:screen"], ["SAP2000 Main Window", "m:sapf:c:main"], ["Current Window w/ Titlebar", "m:sapf:c:win"], ["Current Window w/o Titlebar", "m:sapf:c:winNo"], ["User Region in Current Window", "m:sapf:c:region"]];
+const sapFilePicture = [["Entire Screen", "m:sapf:c:screen", "Ctrl+Shift+5"], ["SAP2000 Main Window", "m:sapf:c:main", "Ctrl+Shift+6"], ["Current Window w/ Titlebar", "m:sapf:c:win", "Ctrl+Shift+7"], ["Current Window w/o Titlebar", "m:sapf:c:winNo", "Ctrl+Shift+8"]];
 const sapFileImport = [["SAP2000 MS Access Database .mdb File...", "m:sapf:i:mdb"], ["SAP2000 MS Excel Spreadsheet .xls File...", "m:sapf:i:xls"], ["SAP2000 .s2k Text File...", "m:sapf:i:s2k"], ["SAP2000 .XML File...", "m:sapf:i:xml"], 0,
   ["CIS/2 STEP File...", "m:etf:i:cis2"], ["Steel Detailing Neutral File...", "m:etf:i:sdnf"], ["FrameWorks Plus File...", "m:sapf:i:fwp"], 0,
   ["Revit .exr File...", "m:etf:i:exr"], ["AutoCAD .dxf File...", "m:etf:i:dxf3d"], ["IFC .ifc File...", "m:etf:i:ifc"], ["IGES .igs File...", "m:etf:i:iges"], 0,
@@ -36899,7 +36926,6 @@ async function sapFileAct(a) {
     case "writer": return sapReportWriter();
     case "emf": return etfCapture("emf", "Open File for Saving Enhanced Metafile");
     case "c:screen": case "c:main": case "c:win": case "c:winNo": return etfCapture(a.slice(2), "Open File for Saving Picture");
-    case "c:region": return sapCaptureRegion();
     // No form: "<model> House.txt" is written beside the model at once (SAS1, 2026-12-23).
     case "x:sassi": {
       const file = (hm.state && hm.state.file) || ""; if (!/[\\/]/.test(file)) return hmSay("Save the model first: the SASSI House file is written beside it.", true);
@@ -36923,31 +36949,6 @@ function sapStrudlCuts() {
 }
 // The objects selected, by SAP2000's object types: a joint, a frame and an area can all be named 1 there.
 const sapSelection = () => { const S = {Joint: [...selJ].map(String), Frame: hmSelected("f").map(etsLabel), Area: hmSelected("a").map(etsLabel), Cable: sapOtherSelected("cable"), Tendon: sapOtherSelected("tendon"), Link: sapOtherSelected("link"), Solid: sapOtherSelected("solid")}; Object.keys(S).forEach(k => { if (!S[k].length) delete S[k]; }); return S; };
-// Capture Picture > User Region in Current Window, in its help's steps: the file's name, the region dragged across the
-// window, then OK in the box that comes up.
-async function sapCaptureRegion() {
-  const p = panes[active]; if (!p || !p.cv) return hmSay("There is no view window to capture.", true);
-  const path = await etfCaptureSave(["Open File for Saving Picture", ...etfCaptureBoxes.pic.slice(1)]); if (!path) return;
-  const canvas = etfPaneCanvas(false), at = p.cv.getBoundingClientRect(), k = p.cv.width / Math.max(1, at.width);
-  const cover = document.createElement("div"); cover.id = "sapRegion"; cover.style.cssText = `position:fixed;left:${at.left}px;top:${at.top}px;width:${at.width}px;height:${at.height}px;cursor:crosshair;z-index:40;touch-action:none`;
-  cover.innerHTML = `<div style="position:absolute;border:1px dashed #000;outline:1px solid #fff;display:none"></div>`; document.body.appendChild(cover);
-  hmSay("Drag across the window to select the region to capture. Esc cancels.");
-  const box = cover.firstChild; let from = null, r = null;
-  const end = () => { cover.remove(); document.removeEventListener("keydown", esc_, true); }, esc_ = e => { if (e.key === "Escape") { e.stopPropagation(); end(); hmSay("Nothing was captured."); } };
-  document.addEventListener("keydown", esc_, true);
-  const xy = e => [Math.min(at.width, Math.max(0, e.clientX - at.left)), Math.min(at.height, Math.max(0, e.clientY - at.top))];
-  cover.onpointerdown = e => { from = xy(e); try { cover.setPointerCapture(e.pointerId); } catch (x) { /* a pointer already gone */ } };
-  cover.onpointermove = e => { if (!from) return; const b = xy(e); r = [Math.min(from[0], b[0]), Math.min(from[1], b[1]), Math.abs(b[0] - from[0]), Math.abs(b[1] - from[1])]; Object.assign(box.style, {display: "block", left: r[0] + "px", top: r[1] + "px", width: r[2] + "px", height: r[3] + "px"}); };
-  cover.onpointerup = () => {
-    from = null; if (!r || r[2] < 2 || r[3] < 2) return;
-    dialog("SAP2000", "<p>Capture the selected region?</p>", [["OK", async () => {
-      end(); const c = document.createElement("canvas"); c.width = Math.max(1, Math.round(r[2] * k)); c.height = Math.max(1, Math.round(r[3] * k));
-      c.getContext("2d").drawImage(canvas, -Math.round(r[0] * k), -Math.round(r[1] * k));
-      const j = await hmRun("write_picture_file", {path, base64: etfPictureBytes(c, (path.match(/\.([^.\\/]+)$/) || [, ""])[1].toLowerCase())});
-      hmSay(j.ok ? "Saved " + ((j.result && j.result.saved) || path) : j.error || "The picture was not written.", !j.ok);
-    }], ["Cancel", end]], {width: 300}).querySelector(".dt .x").addEventListener("click", end);
-  };
-}
 // Export > AutoCAD .dxf File, in its help's order: the file, the question on layer names, then DXF Export with its Assign
 // Layers (pictured 2026-12-22, C9-export-dxf-*), where NONE leaves an object type out. The objects selected only, when any
 // are; with a 2D view active that view, flat, with the labels it shows. Written by the Engine (SapDxf in the core).
@@ -36966,7 +36967,7 @@ async function sapDxf() {
     if (flat) args.view = flat;
     const j = await hmRun("export_tables_file", args, true); if (!j.ok) { formError(d, j.error); return false; }
     const w = j.result.written || {}, words = {Joint: "joints", Frame: "frames", Link: "links", Area: "shells", Solid: "solids", Text: "texts"};
-    hmSay(`Saved ${j.result.saved}: ${Object.keys(w).map(k => w[k] + " " + words[k]).join(", ")}${flat ? ", the 2D view" : ""}${args.selection ? ", the selected objects only" : ""}. Not proven against a .dxf of SAP2000's yet. ${(j.result.notes || []).join(" ")}`);
+    hmSay(`Saved ${j.result.saved}: ${Object.keys(w).map(k => w[k] + " " + words[k]).join(", ")}${flat ? ", the 2D view" : ""}${args.selection ? ", the selected objects only" : ""}. ${(j.result.notes || []).join(" ")}`);
   };
   const form = more => {
     const names = [...new Set([...kinds.map(k => k[1]), ...more, "NONE"])];
@@ -37134,7 +37135,7 @@ function sapReportWriter() {
   const d = dialog("Create Custom Report", `<div style="display:grid;grid-template-columns:1fr 280px;gap:8px">
       ${F("Select Current Database File", `<div style="display:flex;gap:6px;flex-wrap:wrap">${B("rwFind", "Find Existing DB File...")}${B("rwXls", "Convert Excel File...")}${B("rwTxt", "Convert Text File...")}${B("rwNew", "Create New DB File...")}</div><input id="rwFile" readonly style="width:100%;box-sizing:border-box;margin-top:8px">`)}
       ${F("Report File Type", kind("rtf", "RTF", "Open report in Microsoft Word") + kind("txt", "TXT", "Open report in default text editor") + `<label style="display:block;margin-left:18px"><input type="checkbox" id="rwPr"${W.printer ? " checked" : ""}> Send data directly to printer</label>` + kind("html", "HTML", "Open report in Internet Explorer"))}</div>
-    <div style="display:grid;grid-template-columns:1fr 175px 1fr;gap:8px;margin-top:8px">
+    <div style="display:grid;grid-template-columns:1fr 205px 1fr;gap:8px;margin-top:8px">
       ${F("List of Tables in Current Database File", `<select id="rwL" multiple size="15" style="width:100%"></select>${B("rwAdd", "Add Selected DB Table(s) to Report")}`)}
       <div style="display:flex;flex-direction:column;gap:8px">${F("Add Additional Items to Report", col(B("rwSec", "Section...") + B("rwText", "Text...") + B("rwPic", "Picture...") + B("rwBr", "Page Break") + B("rwBl", "Blank Line(s)...")))}
         ${F("Insertion Point for Items", `<label style="display:block"><input type="radio" name="rwI" value="after"> After Selected Item</label><label style="display:block"><input type="radio" name="rwI" value="end" checked> At End of List</label>`)}

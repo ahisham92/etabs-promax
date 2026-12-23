@@ -186,7 +186,7 @@ public static class SapOtherObjects
         : BothFlags(table) ? [("Cable", kind == "cable" ? "Yes" : "No"), ("Tendon", kind == "tendon" ? "Yes" : "No")]
         : [(Key(kind), "Yes")];
 
-    private static string KeptKey(string table) => "sap2000|" + table.ToUpperInvariant();
+    internal static string KeptKey(string table) => "sap2000|" + table.ToUpperInvariant();
 
     /// <summary>The rows of a kept table (an empty list when the file had none).</summary>
     public static List<Dictionary<string, string>> Kept(StructuralModel m, string table) =>

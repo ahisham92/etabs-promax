@@ -66,7 +66,7 @@ static class EdbSdDrawnTests
                 }
             }
         });
-        yield return ("SD drawn: the Engine's Copy to SD Section of BM300x500 and a drawn rectangle are saved and read back, proven and not proven said apart (needs the capture)", () =>
+        yield return ("SD drawn: the Engine's Copy to SD Section of BM300x500 and a drawn rectangle are saved and read back, none said as not proven (needs the capture)", () =>
         {
             var file = Folder + "FINALSAVES2/W10/W10.EDB";
             if (!File.Exists(file)) return;
@@ -83,7 +83,7 @@ static class EdbSdDrawnTests
             }
             var r = EdbSave.Save(file, m, output);
             Check(r.Written, "not written: " + string.Join(" | ", r.Refused));
-            Check(EdbSave.NotProven(r.Edits) is [var one] && one.Contains("CPM-SD2"), "not proven: " + string.Join("; ", EdbSave.NotProven(r.Edits)));
+            Check(EdbSave.NotProven(r.Edits).Count == 0, "not proven: " + string.Join("; ", EdbSave.NotProven(r.Edits)));
             var back = EdbSave.Open(output);
             foreach (var n in new[] { "FSec2", "CPM-SD1", "CPM-SD2" })
                 Check(string.Join("\n", SectionDesigner.Lines(back, n).Select(l => string.Join(" ", l))) == Say(n), n + " read back");
