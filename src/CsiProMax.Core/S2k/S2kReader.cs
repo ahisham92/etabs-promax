@@ -789,6 +789,8 @@ public static partial class S2kReader
             PropertyDefs.Put(a.Extra, "LENGTHOFFJ", Number(D(r, F("LengthJ", "Offset2"))));
             PropertyDefs.Put(a.Extra, "RIGIDZONE", Number(D(r, F("RigidFactor", "RZ"))));
         }
+        foreach (var r in use("FRAME ADDED MASS ASSIGNMENTS"))
+            if (Of(r) is { } a && S(r, "MassPerLen").Length > 0) AssignTables.Set(a, new Dictionary<string, List<Dictionary<string, string>>> { ["Frame Assignments - Additional Mass"] = [new() { ["AddedMass"] = S(r, "MassPerLen") }] });
         foreach (var r in use("FRAME PROPERTY MODIFIERS"))
             if (Of(r) is { } a)
                 PropertyDefs.SetModifiers(a.Extra, PropertyDefs.FrameModifiers, new Dictionary<string, double>

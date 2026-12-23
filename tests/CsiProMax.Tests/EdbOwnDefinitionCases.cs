@@ -20,7 +20,7 @@ internal static class EdbOwnDefinitionCases
             "delete top story", "delete middle story", "delete lowest story", "rename middle story", "change middle story height",
             "delete grid line", "rename grid line", "move grid line",
             "rename frame section", "rename shell section", "rename wall section", "rename material",
-            "change material", "change frame section", "change slab thickness", "change wall thickness",
+            "change material", "change steel", "change rebar material", "change frame section", "change slab thickness", "change wall thickness",
             "rename load pattern", "rename load case", "rename combination", "rename group", "rename pier", "rename spandrel", "rename spring",
             "delete frame section", "delete shell section", "delete material", "delete load pattern", "delete load case", "delete combination",
             "delete group", "delete diaphragm",
@@ -89,6 +89,9 @@ internal static class EdbOwnDefinitionCases
                 return Used(m.ShellSections.Select(s => (string?)s.Material).Concat(m.FrameSections.Select(s => s.Material))).Select(n => m.Materials.Find(x => x.Name == n))
                     .Where(x => x is { IsConcrete: true } && x.Number("FC") > 0)
                     .Select(x => ("define_material", J(new { name = x!.Name, was = x.Name, fc = x.Number("FC") * 1.1, elastic_modulus = x.Number("E") * 1.05 })));
+            case "change steel": case "change rebar material":
+                return m.Materials.Where(x => x.Type == (what == "change steel" ? "Steel" : "Rebar") && x.Number("FY") > 0)
+                    .Select(x => ("define_material_data", J(new { name = x.Name, was = x.Name, type = x.Type, grade = x.Get("GRADE"), values = new Dictionary<string, double> { ["FY"] = x.Number("FY")!.Value * 1.1 } })));
             case "change frame section":
                 return Used(m.LineAssigns.Select(a => (string?)a.Section)).Select(n => m.FrameSections.Find(s => s.Name == n)).Where(s => s?.Get("SHAPE") == "Concrete Rectangular")
                     .Select(s => ("define_frame_section", J(new { name = s!.Name, was = s.Name, kind = "beam", depth = s.Number("D") * 1.1, width = s.Number("B"), material = s.Material })));
