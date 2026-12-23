@@ -67,13 +67,15 @@ public static class SourceTables
     /// The first line (what wrote the file) is <paramref name="written"/>'s.
     /// </summary>
     /// <param name="asFiled">Tables written as the file had them (kept tables): their names are the file's already.</param>
-    public static string Merge(ModelSource source, string written, IReadOnlyCollection<string>? asFiled = null)
+    /// <param name="diaphragms">The floors' diaphragms the model has now (SAP2000), by the file's names; null: not looked at.</param>
+    public static string Merge(ModelSource source, string written, IReadOnlyCollection<string>? asFiled = null, IReadOnlySet<string>? diaphragms = null)
     {
         var filed = new HashSet<string>(asFiled ?? [], StringComparer.OrdinalIgnoreCase);
         var original = Read(Unpack(source.Original));
         WholeAreas(original);
         var baseTables = Read(Unpack(source.Written));
         var now = Read(written);
+        if (diaphragms is not null) DropDiaphragms(original, baseTables, diaphragms);
 
         // Names: the writer's to the file's, by where the objects are; then the writer's own names nothing maps
         // (new objects) that the file gives to another object, made unique.
@@ -158,6 +160,21 @@ public static class SourceTables
             text.Append("\r\n");
         }
         return text.Append("END TABLE DATA\r\n").ToString();
+    }
+
+    /// <summary>A diaphragm of the file with joints that the model no longer has as its floors' one (changed in Define >
+    /// Joint Constraints into a constraint of its own, or deleted) loses the file's rows. The writer names a floor's
+    /// diaphragm by its story too (D1_Z1), so its rows never paired with the file's D1 and the old axis stayed (C1f,
+    /// 2026-12-23).</summary>
+    private static void DropDiaphragms(List<Table> original, List<Table> baseTables, IReadOnlySet<string> have)
+    {
+        const string table = "CONSTRAINT DEFINITIONS - DIAPHRAGM";
+        var joints = RowsOf(original, "JOINT CONSTRAINT ASSIGNMENTS");
+        var own = RowsOf(baseTables, table).Select(r => r.Get("Name")).ToHashSet();
+        var gone = RowsOf(original, table).Select(r => r.Get("Name")).Where(n => n is not null && !have.Contains(n) && !own.Contains(n) && joints.Exists(j => j.Get("Constraint") == n)).ToHashSet();
+        if (gone.Count == 0) return;
+        RowsOf(original, table).RemoveAll(r => gone.Contains(r.Get("Name")));
+        joints.RemoveAll(r => gone.Contains(r.Get("Constraint")));
     }
 
     /// <summary>SAP2000 writes an area of more than four joints as rows of four, the later ones with only its name: here one
