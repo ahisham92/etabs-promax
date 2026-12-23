@@ -173,7 +173,9 @@ internal static class NumericResults
             switch (args[i])
             {
                 case int n when field == "NumberResults": read.Rows = n; break;
-                case string[] s: read.Texts.Add((field, s)); break;
+                // The program leaves a name it does not have (the object of a mesh joint) null, not empty: that stopped the
+                // timed run of 2026-12-23 in its check of the combinations.
+                case string?[] s: for (var j = 0; j < s.Length; j++) s[j] ??= ""; read.Texts.Add((field, s!)); break;
                 case double[] d: read.Numbers.Add((field, d)); break;
             }
         }
