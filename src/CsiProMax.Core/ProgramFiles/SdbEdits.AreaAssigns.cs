@@ -36,9 +36,6 @@ public sealed partial class SdbEdits
     /// <summary>The kind a frame and an area have in the material temperatures' list (Q3e, Q1i).</summary>
     public const long TemperatureFrame = 2, TemperatureArea = 3;
 
-    /// <summary>The lists whose records name an area by place in a field Area.</summary>
-    static readonly string[] AreaLists = ["AreaUniformLoads", "AreaPressureLoads", "AreaModifiers", "AreaMasses", "AreaMeshes"];
-
     // S_AREAOBJECTS: how the thickness and the joint offsets are overwritten, each with its joint pattern (4) and factor (8), then the corners' values.
     const int AEdgeThick = 22, AThick = 23, AOffsetHow = 24, AOffsets = 25;
 
@@ -179,13 +176,6 @@ public sealed partial class SdbEdits
         PutOne("MaterialTemperatures", x => x.Field("Object")!.Number == place && x.Field("Kind")!.Number == kind, v);
     }
 
-    long JointPatternPlace(string name)
-    {
-        if (name is "" or "None") return 0;
-        var at = List("JointPatterns").FindIndex(x => x.Field("Name")?.Text is { } n && n.Equals(name, StringComparison.OrdinalIgnoreCase)) + 1;
-        return at > 0 ? at : throw new InvalidDataException($"The model has no joint pattern {name}.");
-    }
-
     /// <summary>One record an object: a changed one stays in its place, a new one goes to the end, none takes it off.</summary>
     void PutOne(string listName, Func<Value, bool> its, Value? put)
     {
@@ -239,9 +229,8 @@ public sealed partial class SdbEdits
     /// <summary>After an area is removed: its records go from the lists that name areas by place, and later areas' places move down one.</summary>
     void AreaGone(long place)
     {
-        foreach (var name in AreaLists) Drop(name, "Area", _ => true);
+        AreaListsAfter(place);
         TemperatureGone(TemperatureArea, place);
-        void Drop(string name, string field, Func<Value, bool> of) => DropOf(name, field, place, of);
     }
 
     void TemperatureGone(long kind, long place) => DropOf("MaterialTemperatures", "Object", place, x => x.Field("Kind")!.Number == kind);
@@ -258,7 +247,7 @@ public sealed partial class SdbEdits
     /// constraint, rebar ratio), to be put back on it under another place, as when it is reversed.</summary>
     Action<Value, long> AreaKept(Value area, long place)
     {
-        var lists = AreaLists.Select(n => (Name: n, Field: "Area", Its: (root.Field(n)?.Items ?? []).Where(x => x.Field("Area")?.Number == place).Select(Clone).ToList()))
+        var lists = AreaLists.Select(n => (Name: n.List, Field: n.Area, Its: (root.Field(n.List)?.Items ?? []).Where(x => x.Field(n.Area)?.Number == place).Select(Clone).ToList()))
             .Append((Name: "MaterialTemperatures", Field: "Object", Its: (root.Field("MaterialTemperatures")?.Items ?? []).Where(x => x.Field("Object")!.Number == place && x.Field("Kind")!.Number == TemperatureArea).Select(Clone).ToList())).ToList();
         var own = new[] { AEdgeThick, AThick, AOffsetHow, AOffsets, area.Items!.FindIndex(x => x.Name == "RebarRatio") }.Where(at => at >= 0).Select(at => (at, Clone(area.Items[at]))).ToList();
         return (put, to) =>
