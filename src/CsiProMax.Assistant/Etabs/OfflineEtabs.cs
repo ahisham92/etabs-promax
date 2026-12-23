@@ -630,8 +630,9 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
                     && saved.LineAssigns.Find(x => x.Label == n.Name && x.Story == n.Story) is { } theirs && theirs.Section == mine.Section)
                     mine.Extra = theirs.Extra.Select(x => x.ToList()).ToList();
         // A floor made an opening keeps none of the floor's own assignments in the file (its mesh, diaphragm and restraint):
-        // the model takes what the file says of it, so the next save does not read them as a change (SAFE 20.1, 2026-12-23).
-        if (own == CsiProgram.Safe && saved is not null)
+        // the model takes what the file says of it, so the next save does not read them as a change (SAFE 20.1, 2026-12-23;
+        // ETABS too: every save after assign_shell_data opening=true was refused on the run copy, every-option run 2026-12-23).
+        if (!sap && saved is not null)
             foreach (var a in Model.AreaAssigns.Where(SlabDefs.IsOpening))
                 if (saved.AreaAssigns.Find(x => x.Label == a.Label && x.Story == a.Story) is { } f && SlabDefs.IsOpening(f))
                 {

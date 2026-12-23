@@ -53,6 +53,33 @@ static class EdbDisplayUnitsSaveTests
             }
             finally { File.Delete(work); Directory.Delete(folder, true); }
         });
+        // A floor made an opening, then another change: the opening keeps none of the floor's own assignments in the file, and
+        // they are not taken for a change (every-option run on the run copy, 2026-12-23: define_frame_rebar was refused for it).
+        yield return ("edb save: the save after a floor made an opening writes only the new change", () =>
+        {
+            var work = Path.Combine(Path.GetTempPath(), "cpm-opening-" + Guid.NewGuid().ToString("N") + ".EDB");
+            var folder = Path.Combine(Path.GetTempPath(), "cpm-opening-" + Guid.NewGuid().ToString("N"));
+            File.Copy(small, work); Directory.CreateDirectory(folder);
+            try
+            {
+                var engine = new CsiProMax.Assistant.Etabs.OfflineEtabs();
+                engine.Replace(CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(work)!.Model, "");
+                var ctx = new CsiProMax.Assistant.FieldContext(CsiProMax.Assistant.Etabs.CsiProgram.Etabs, folder, engine);
+                foreach (var tools in new[] { EtabsTools.All, ModelerTools.All, ProgramTools.Modeler, HandTools.All }) ctx.Offer(tools);
+                ctx.Offer(HandModel.Tools.Values.Where(t => t.Name == "assign_shell_data"));
+                var slab = engine.Model.ShellSections.First(x => !x.IsWall && !x.IsDeck).Name;
+                var story = engine.Model.Stories[1].Name;
+                ctx.Call("add_slabs", "{\"outlines\":[[[50000,50000],[54000,50000],[54000,54000],[50000,54000]]],\"stories\":[\"" + story + "\"],\"section\":\"" + slab + "\"}");
+                var floor = engine.Model.Areas[^1].Label;
+                if (!(engine.SaveIntoOpenedFile() ?? "").StartsWith("Saved", StringComparison.Ordinal)) throw new Exception("floor not saved");
+                ctx.Call("assign_shell_data", "{\"objects\":[\"" + floor + "@" + story + "\"],\"opening\":true}");
+                if (!(engine.SaveIntoOpenedFile() ?? "").StartsWith("Saved", StringComparison.Ordinal)) throw new Exception("opening not saved");
+                ctx.Call("add_grids", """{"grids":[{"label":"CPM-GX","direction":"X","coordinate":99000}]}""");
+                var said = engine.SaveIntoOpenedFile() ?? "";
+                if (!said.StartsWith("Saved 1 change", StringComparison.Ordinal)) throw new Exception(said);
+            }
+            finally { File.Delete(work); Directory.Delete(folder, true); }
+        });
         // The mass source by a new name is written in its record's Name (0.4.113 bug 9); moving its mass is said by name.
         yield return ("edb save: the mass source renamed is written; moving its mass centroid is said", () =>
         {
