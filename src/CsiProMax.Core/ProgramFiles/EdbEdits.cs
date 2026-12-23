@@ -250,7 +250,7 @@ public sealed partial class EdbEdits
         var length = Math.Sqrt((xj - xi) * (xj - xi) + (yj - yi) * (yj - yi) + (zj - zi) * (zj - zi));
         SetDouble(f[FLength], length);
         BeamAxes(f[FAxes], (xj - xi) / length, (yj - yi) / length);
-        f[FSection].Number = sectionIndex;
+        GiveSection(f, sectionIndex);
         // The output stations of a beam: one per maximum spacing plus the two ends (the series: 6 m beams 14, the 8.49 m
         // beam 19, at 0.5 m). A frame crossing others gets more in the program; the program counts them again itself.
         // SAFE 20.1 counts whole spacings only: 177.6 at 24 gives 9, 288 gives 14 (its saves of beams, Ehab 2026-12-06).
@@ -366,7 +366,7 @@ public sealed partial class EdbEdits
             points[point - 1].Field("Selected")!.Number = 1;
         }
         var bayAt = existing is null ? 0 : columnBays.FindIndex(b => Is(b, "LineBay", 1) && b.Items![4].Number == point && b.Items[5].Number == point && b.Items[6].Number == 1) + 1;
-        if (bayAt > 0 && frames.Any(f => Is(f, "Frame", 17) && f.Items![FKind].Number == ColumnKind && f.Items[FBay].Number == bayAt && f.Items[FStory].Number == top))
+        if (bayAt > 0 && !secondOnLine && frames.Any(f => Is(f, "Frame", 17) && f.Items![FKind].Number == ColumnKind && f.Items[FBay].Number == bayAt && f.Items[FStory].Number == top))
             throw Refused($"a second column at plan point {existing!.Field("Name")!.Text} on the same story, which is there already");
         if (bayAt > 0)
         {
@@ -452,7 +452,7 @@ public sealed partial class EdbEdits
         if (curve[8].Items is not { Count: 3 } atI || curve[9].Items is not { Count: 3 } atJ) throw NoTemplate("a column curve's end flags");
         SetDouble(atI[0], 1); SetDouble(atJ[1], 1);
         SetDouble(g[FLength], zTop - zBottom);
-        g[FSection].Number = sectionIndex;
+        GiveSection(g, sectionIndex);
         if (g[FMadeByCoordinates].Items is not { Count: > 0 } made) throw NoTemplate("a column's field 127");
         made[0].Number = 1;
         for (var k = 39; k <= 46; k++) g[k].Number = 0;
@@ -527,7 +527,7 @@ public sealed partial class EdbEdits
     public void SetFrameSection(string frame, string section)
     {
         var record = FindFrame(frame);
-        record.Items![FSection].Number = SectionIndex(section);
+        GiveSection(record.Items!, SectionIndex(section));
     }
 
     /// <summary>Deletes a frame as ETABS did in the series (beam 43): the frame, its place in both joints' connected
@@ -4182,7 +4182,7 @@ public sealed partial class EdbEdits
         g[FBay].Number = columnBays.Count;
         g[FStory].Number = top;
         SetInts(g[FJoints], ends[0], ends[1]);
-        g[FSection].Number = sectionIndex;
+        GiveSection(g, sectionIndex);
         SetDouble(g[FLength], zTop - zBottom);
         SetDouble(g[14], 1);
         Zero(g[15]);

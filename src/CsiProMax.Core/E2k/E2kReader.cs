@@ -213,9 +213,13 @@ public static class E2kReader
                     model.LineAssigns.Add(assign = new LineAssign { Label = Name(0), Story = Name(1) });
                     state.LineAssigns[(Name(0), Name(1))] = assign;
                 }
-                assign.Section = Take(extra, "SECTION") ?? assign.Section;
+                // A second SECTION for the same line and story is a second frame on it, not a change of the first (ETABS 23.2's
+                // FP1); the lines after it without a section are its own.
+                var section = Take(extra, "SECTION");
+                if (section is not null && assign.Section is not null) (assign.Seconds ??= []).Add(new SecondFrame { Section = section });
+                else assign.Section = section ?? assign.Section;
                 EtabsModifiers.FromEtabs(extra, EtabsModifiers.Frame);
-                if (extra.Count > 0) assign.Extra.Add(extra);
+                if (extra.Count > 0) (assign.Seconds is { } more ? more[^1].Extra : assign.Extra).Add(extra);
                 return true;
             }
             case "AREAASSIGN" when rest.Count >= 2:

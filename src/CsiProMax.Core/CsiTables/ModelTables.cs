@@ -890,7 +890,7 @@ public static class ModelTables
             switch (kind)
             {
                 case "frame section":
-                    users = m.LineAssigns.Count(a => a.Section == name);
+                    users = m.LineAssigns.Count(a => a.Section == name) + m.LineAssigns.Sum(a => a.Seconds?.Count(b => b.Section == name) ?? 0);
                     if (users == 0)
                     {
                         m.FrameSections.RemoveAll(s => s.Name == name);

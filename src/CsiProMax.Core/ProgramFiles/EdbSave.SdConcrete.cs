@@ -27,6 +27,27 @@ public static partial class EdbSave
                 && SdSameWords(header, FrameTableShapes.SdConcreteHeader) && SdSameWords(shape, line))
             .Select(f => f.Name).ToList();
 
+    /// <summary>The concrete rectangle with column bars a new section is a copy of (FrameTableShapes.SdColumnLines), or null.</summary>
+    static string? SdColumnSource(StructuralModel m, FrameSection f)
+    {
+        if (SectionDesigner.Lines(m, f.Name) is not { Count: 12 } lines) return null;
+        var color = PropertyDefs.FrameExtras(f).GetValueOrDefault("Color");
+        return m.FrameSections.Where(c => c.Material == f.Material && FrameTableShapes.SdColumnLines(m, c) is { } own && own.Count == lines.Count && own.Zip(lines).All(p => SdSameWords(p.First, p.Second)))
+            .OrderBy(c => PropertyDefs.FrameExtras(c).GetValueOrDefault("Color") == color ? 0 : 1).FirstOrDefault()?.Name;
+    }
+
+    /// <summary>A section designer section drawn as one concrete rectangle at the origin with nothing else (W11), or null.</summary>
+    static (string Material, double D, double B, bool Design)? SdOneRectangle(StructuralModel m, FrameSection f)
+    {
+        if (f.Shape != "SD Section" || SectionDesigner.Lines(m, f.Name) is not [var h, var s]) return null;
+        string W(List<string> line, string key) => E2kText.Value(line, key) is { } v ? E2kText.Unquote(v) : "";
+        double? D(List<string> line, string key) => E2kText.TryNumber(E2kText.Value(line, key), out var v) ? v : null;
+        if (W(h, "TYPE") != "FRAME" || W(h, "DESIGNTYPE") != "CONCRETE" || W(h, "NUMSHAPES") != "1" || (D(h, "ANGLE") ?? 90) != 90 || W(h, "DESIGNCHECK") is not ("CHECK" or "DESIGN")) return null;
+        if (W(s, "SHAPETYPE") != "CONCRETE RECTANGULAR" || (D(s, "XC") ?? 0) != 0 || (D(s, "YC") ?? 0) != 0 || (D(s, "ROT") ?? 0) != 0 || D(s, "D") is not > 0 || D(s, "B") is not > 0) return null;
+        if (s.Where((_, i) => i % 2 == 0).Any(k => k is not ("SHAPE" or "MATERIAL" or "SHAPETYPE" or "D" or "B" or "XC" or "YC" or "ROT"))) return null;
+        return W(s, "MATERIAL") is { Length: > 0 } mat && m.Materials.Find(x => x.Name == mat) is { IsConcrete: true } ? (mat, D(s, "D")!.Value, D(s, "B")!.Value, W(h, "DESIGNCHECK") == "DESIGN") : null;
+    }
+
     static bool SdSameWords(List<string> a, List<string> b) => a.Count == b.Count && a.Zip(b).All(p => p.First == p.Second
         || E2kText.TryNumber(p.First, out var x) && E2kText.TryNumber(p.Second, out var y) && x == y);
 }
