@@ -2932,6 +2932,10 @@ public static partial class SdbSave
             foreach (var cs in T(now, "GRID LINES").Select(r => S(r, "CoordSys")).Distinct(StringComparer.OrdinalIgnoreCase).Where(x => !newSystems.Contains(x)))
             {
                 string? Size(Dictionary<string, List<Dictionary<string, string>>> t) => T(t, "GRID LINES").Where(r => S(r, "CoordSys").Equals(cs, StringComparison.OrdinalIgnoreCase)).Select(r => S(r, "BubbleSize")).FirstOrDefault(v => v.Length > 0);
+                // Its Hide All Grid Lines, on the same first line: a change was passed over without a word (2026-12-23).
+                Dictionary<string, string>? First(Dictionary<string, List<Dictionary<string, string>>> t) => T(t, "GRID LINES").Find(r => S(r, "CoordSys").Equals(cs, StringComparison.OrdinalIgnoreCase) && S(r, "AllVisible").Length > 0);
+                if (First(was) is { } shownBefore && First(now) is { } shownAfter && Yes(shownBefore, "AllVisible") != Yes(shownAfter, "AllVisible"))
+                    Do($"grid system {cs}: all grid lines {(Yes(shownAfter, "AllVisible") ? "shown" : "hidden")}", e => e.ChangeRow("GRID LINES", shownBefore, new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["AllVisible"] = S(shownAfter, "AllVisible") }));
                 if (Size(was) is { } before && Size(now) is { } after && Math.Abs(double.Parse(before, CultureInfo.InvariantCulture) - double.Parse(after, CultureInfo.InvariantCulture)) > 1e-9)
                 {
                     foreach (var r in T(now, "GRID LINES").Where(r => S(r, "CoordSys").Equals(cs, StringComparison.OrdinalIgnoreCase) && r.ContainsKey("BubbleSize"))) Handled("GRID LINES", r);

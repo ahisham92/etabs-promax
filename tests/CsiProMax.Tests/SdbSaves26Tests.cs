@@ -71,6 +71,22 @@ static partial class SdbSaves26Tests
                 var (sap, mine) = (CsiProMax.CsiTables.CsiTableText.Parse(File.ReadAllText(Path.Combine(folder, "C1b.$2k"))), Read(File.ReadAllBytes(Path.Combine(folder, "C1b.sdb"))));
                 foreach (var table in new[] { beam, column }) Equal(table, Rows(sap, table), Rows(mine, table));
             });
+            yield return ("sdb saves26: a file with a concrete beam is saved, and Hide All Grid Lines is written, not passed over (CPM_SAP_SAVES26)", () =>
+            {
+                var from = Path.Combine(folder, "C1b.sdb");
+                var now = Read(File.ReadAllBytes(from));
+                foreach (var (table, field, value) in new[] { (beam, "TopCover", "0.09"), ("GRID LINES", "AllVisible", "No") }) now[table].Find(r => r.ContainsKey(field))![field] = value;
+                var output = Path.Combine(Path.GetTempPath(), "cpm-beam-" + Guid.NewGuid().ToString("N")[..8] + ".sdb");
+                try
+                {
+                    var said = SdbSave.Save(from, now, output);
+                    if (!said.Written) throw new Exception(string.Join("; ", said.Refused) + " / " + string.Join("; ", said.Edits));
+                    var back = Read(File.ReadAllBytes(output));
+                    Equal("beam", "0.09", back[beam].Single()["TopCover"]);
+                    Equal("grid", "No", back["GRID LINES"].Find(r => r.ContainsKey("AllVisible"))!["AllVisible"]);
+                }
+                finally { File.Delete(output); }
+            });
         }
         if (File.Exists(Path.Combine(folder, "PP1.sdb")))
             yield return ("sdb saves26: P1's arc by radius, parabola, axial hinge and damper made by table are read as exported, and the two curves made on P01 are P1's (CPM_SAP_SAVES26)", () =>
