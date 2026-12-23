@@ -99,6 +99,9 @@ public static partial class EdbSave
         if (HoldsSlabRebar(file)) TakeSlabRebars(model, records);
         if (HoldsGauges(file)) TakeGauges(model, records);
         TakeConnection(model, records);
+        // What SAFE's own forms set and its text has no line for: without it, saving a file opened here took an area spring's
+        // nonlinear option and a slab's orthotropic thicknesses out of it (P0155 061520, 2026-12-23).
+        EdbSafeValues.Take(model, records);
         return model;
     }
 
@@ -171,7 +174,8 @@ public static partial class EdbSave
         refused.AddRange(KeptExtraRefusals(before, target)); // slab rebar, SAP2000's own objects (EdbSave.KeptExtras.cs)
         // ETABS keeps every wall with joints added where restraints are (a wall has no such switch in the file): a new
         // wall the Engine gave "No" reads back "Yes", as each of the 481 walls of Ahmed's run copy does.
-        foreach (var a in target.AreaAssigns.Where(a => !names.Areas.ContainsKey((a.Label, a.Story)) && target.Areas.Find(x => x.Label == a.Label)?.Kind == AreaKind.Wall))
+        // Also under a label the file's own wall has until a relabel in the same save (W19 of P0155 062530, SAFE 22.7, 2026-12-23).
+        foreach (var a in target.AreaAssigns.Where(a => target.Areas.Find(x => x.Label == a.Label)?.Kind == AreaKind.Wall))
             foreach (var l in a.Extra)
                 for (var i = 0; i + 1 < l.Count; i += 2)
                     if (l[i] == "ADDRESTRAINT") l[i + 1] = "\"Yes\"";

@@ -85,8 +85,9 @@ public static class ModelOps
                 a.PointNames = to;
             }
             // The plan point left behind goes when nothing else is there, as SAFE 20.1 took it out when it saved our file
-            // again (safe20-not-proven-saved.FDB, a beam's end moved onto another beam's, Ehab 2026-12-23).
-            if (m.Target == ProgramOptions.Safe) StorySpans.DropPoints(m, names.Except(to));
+            // again (safe20-not-proven-saved.FDB, a beam's end moved onto another beam's, Ehab 2026-12-23). A floor's corner takes
+            // its joint along, so nothing is left there.
+            if (m.Target == ProgramOptions.Safe && o.Line) StorySpans.DropPoints(m, names.Except(to));
             return o;
         }
         var made = CopyMapped(m, o, o.Story, false, p =>
