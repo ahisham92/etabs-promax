@@ -149,7 +149,9 @@ public sealed partial class SdbEdits
     /// field changed alone (Ahmed 2026-12-23: try what has no save): those are named as not proven. The rest of
     /// <see cref="SetField"/>'s rules stand, so a value with no single place, or one that changes anything else, is refused.</summary>
     /// <param name="was">The row as it is.</param>
-    public void ChangeRow(string table, IReadOnlyDictionary<string, string> was, IReadOnlyDictionary<string, string> to)
+    /// <param name="ownOnly">The row is of a definition just added: the file's other materials are left as they are, not written again
+    /// as SAP2000's import of the whole table does (C2i: a steel added in SAP2000 leaves Y1p's rebar and tendon alone, 2026-12-23).</param>
+    public void ChangeRow(string table, IReadOnlyDictionary<string, string> was, IReadOnlyDictionary<string, string> to, bool ownOnly = false)
     {
         Unlocked();
         var rows = CsiTables.CsiTableText.Parse(Tables().Text).GetValueOrDefault(table.ToUpperInvariant()) ?? throw Refused($"the table {table}: it is not read from the file yet");
@@ -160,12 +162,12 @@ public sealed partial class SdbEdits
         if (row < 0) throw new InvalidDataException($"{table} has no row of {name} as it was.");
         foreach (var (field, text) in to)
         {
-            PutField(table, row, field, text);
+            PutField(table, row, field, text, ownOnly);
             if (!Proven(table, field)) NotProven($"{table[..1]}{table[1..].ToLowerInvariant()}, {name}: {field} {text}");
         }
     }
 
-    string PutField(string table, int row, string field, string text)
+    string PutField(string table, int row, string field, string text, bool ownOnly = false)
     {
         var before = Tables();
         var source = before.Sources.FirstOrDefault(s => s.Table.Equals(table, StringComparison.OrdinalIgnoreCase) && s.Row == row
@@ -181,7 +183,7 @@ public sealed partial class SdbEdits
             write();
             if (Gives(before.Text, source.Table, row, field, text))
             {
-                if (source.Table.Equals("MATERIAL PROPERTIES 02 - BASIC MECHANICAL PROPERTIES", StringComparison.OrdinalIgnoreCase)) UniaxialAsTableImport();
+                if (!ownOnly && source.Table.Equals("MATERIAL PROPERTIES 02 - BASIC MECHANICAL PROPERTIES", StringComparison.OrdinalIgnoreCase)) UniaxialAsTableImport();
                 return source.From;
             }
             leaf.Bytes = kept;
