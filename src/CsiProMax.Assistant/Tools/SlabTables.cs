@@ -86,6 +86,35 @@ public static class SlabTables
         return (done, refused);
     }
 
+    /// <summary>
+    /// The model's slab panels into ETABS's own table of them, one at a time: the names that went in, and what did not. The
+    /// table is in ETABS 23.2's list; whether it takes rows is not known yet (docs/NOT-PROVEN.md), so each panel is
+    /// read back before it is said to be in. Support lines have no table and are named. An Engine run does not send either.
+    /// </summary>
+    public static (List<string> Done, List<string> Refused) PutPanels(ICsiLink link, StructuralModel m)
+    {
+        var done = new List<string>(); var refused = new List<string>();
+        if (link.Program.Key != CsiProgram.Etabs.Key) return (done, refused);
+        var panels = PanelObjects.All(m, PanelObjects.Of("slab_panel"));
+        var table = panels.Count == 0 ? null : link.Tables().FirstOrDefault(t => t.Key.Equals(PanelsKept.PanelTable, StringComparison.OrdinalIgnoreCase))?.Key;
+        if (panels.Count > 0 && table is null) refused.Add($"This {link.Program.Name} does not list its table '{PanelsKept.PanelTable}', so draw the slab panels there: {string.Join(", ", panels.Select(o => o.Name))}.");
+        foreach (var o in table is null ? [] : panels)
+        {
+            try
+            {
+                EditableTables.Put(link, table!, "SlabPanel|PointNum", PanelsKept.PanelRows(o), $"draw the slab panel {o.Name}");
+                var back = link.ReadTable(table!, null, null);
+                var at = back.Fields.ToList().FindIndex(f => f.Equals("SlabPanel", StringComparison.OrdinalIgnoreCase));
+                if (at >= 0 && back.Rows.Count(r => r[at] == o.Name) == o.Points.Count) done.Add(o.Name);
+                else refused.Add($"{link.Program.Name} answered that it took the slab panel {o.Name}, but its table does not show it: draw it there.");
+            }
+            catch (EtabsException ex) { refused.Add($"{link.Program.Name} did not take the slab panel {o.Name}: {ex.Message}"); }
+        }
+        if (PanelObjects.All(m, PanelObjects.Of("support_line")).Select(o => o.Name).ToList() is { Count: > 0 } lines)
+            refused.Add($"{link.Program.Name} has no table for support lines, so draw {(lines.Count == 1 ? "this one" : "these")} there: {string.Join(", ", lines)}.");
+        return (done, refused);
+    }
+
     /// <summary>1 mm in the model's length unit.</summary>
     private static double Tolerance(StructuralModel m) => m.Units.Length.ToUpperInvariant() switch
     {

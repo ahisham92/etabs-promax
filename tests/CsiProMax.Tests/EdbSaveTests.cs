@@ -466,7 +466,7 @@ static class EdbSaveTests
                         var wrote = !(said is not null && said.Contains("already holds") && !said.Contains(CsiProMax.Assistant.Etabs.OfflineEtabs.HeldSaid));
                         var (outcome, detail) = SaveRow(now != was, wrote, now == fileText, unsaved, said, Changed(was, now));
                         Row(name, outcome, $"{detail} ({watch.Elapsed.TotalSeconds:0.0} s)");
-                        if (wrote) { fileText = Text(); unsaved.Clear(); }
+                        if (wrote) { fileText = Text(); unsaved.Clear(); ReopenCheck.Row(name, engine.Model, work); }
                         // A save may put the Engine's words as the program's (a notional pattern's rows, EdbSave.NotionalWords):
                         // the next command's change is told from the model as saved (0.4.115 test: define_table_rows' notional
                         // and response spectrum rows read as silent drops of what the save had put in).
