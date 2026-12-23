@@ -1468,6 +1468,21 @@ public static class SdbModel
                 var six = List(masses[i], "Mass");
                 for (var k = 0; k < 6 && k < six.Count; k++) Add(row, keys[k], N(six[k].Double), $"{from}.Mass[{k}]");
             }
+            // A joint's springs (x054): the upper triangle of the 6 x 6 stiffness by columns, only the diagonal when they are uncoupled. They
+            // were written and never read back, so a model's joint springs did not show in the Engine (every-command test on D19011, 2026-12-23).
+            var springs = List(model, "JointSprings");
+            for (var i = 0; i < springs.Count; i++)
+            {
+                var from = $"JointSprings[{i}]";
+                var given = List(springs[i], "Springs");
+                if (given.Count != 21) { notes.Add($"{from}: a joint's springs of {given.Count} numbers are not read yet; left out."); continue; }
+                var coupled = Enumerable.Range(0, 21).Any(k => !SdbEdits.SpringDiagonal.Contains(k) && given[k].Double != 0);
+                var row = Row(coupled ? SdbEdits.CoupledSpringTable : SdbEdits.SpringTable);
+                Add(row, "Joint", Object(points, springs[i].Field("Point")!.Number, "Joint with springs"), from + ".Point -> Points");
+                var system = springs[i].Items![3].Number;
+                Add(row, "CoordSys", system == -1 ? "Local" : Name(List(model, "CoordSystems"), system, "A joint's springs' coordinate system"), from + ".3 -> CoordSystems");
+                foreach (var k in coupled ? Enumerable.Range(0, 21) : SdbEdits.SpringDiagonal) Add(row, SdbEdits.SpringFields[k], N(given[k].Double), $"{from}.Springs[{k}]");
+            }
             var zones = List(model, "JointPanelZones");
             for (var i = 0; i < zones.Count; i++)
             {
