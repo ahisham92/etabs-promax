@@ -669,8 +669,18 @@ public static partial class SdbSave
                 break;
             case "AREA LOADS - UNIFORM TO FRAME": Default(("CoordSys", S(c, "Dir") is "1" or "2" or "3" ? "Local" : "GLOBAL"), ("Dir", "Gravity"), ("DistType", "Two way")); break;
             default:
-                Default(("Type", "Simple"), ("SimpleType", "Tension and Compression"), ("Face", "Bottom"), ("Dir1Type", "Normal To Face"));
-                if (S(c, "Dir1Type") == "Normal To Face") Default(("NormalDir", "Inward"));
+                // SAP2000 keeps only what the spring's type and direction use.
+                Default(("Type", "Simple"), ("Face", "Bottom"), ("Dir1Type", "Normal To Face"));
+                if (S(c, "Type") == "Link Property") Default(("Axis2Angle", "0")); else Default(("Stiffness", "0"), ("SimpleType", "Tension and Compression"));
+                foreach (var k in S(c, "Type") == "Link Property" ? ["Stiffness", "SimpleType"] : new[] { "LinkProp", "Axis2Angle" }) c.Remove(k);
+                switch (S(c, "Dir1Type"))
+                {
+                    case "Normal To Face": Default(("NormalDir", "Inward")); break;
+                    case "User Vector": Default(("CoordSys", "Local"), ("VecX", "0"), ("VecY", "0"), ("VecZ", "0")); break;
+                }
+                if (S(c, "Dir1Type") != "Object Axes") c.Remove("Dir");
+                if (S(c, "Dir1Type") != "Normal To Face") c.Remove("NormalDir");
+                if (S(c, "Dir1Type") != "User Vector") foreach (var k in new[] { "CoordSys", "VecX", "VecY", "VecZ" }) c.Remove(k);
                 break;
         }
         return c;
@@ -2290,34 +2300,6 @@ public static partial class SdbSave
                     e => e.SetEdgeReleases(area, [.. rows.Select(r => ((int)D(r, "Edge"), S(r, "ReleasedDOF"), D(r, S(r, "StiffRot").Length > 0 ? "StiffRot" : "StiffTrans")))]));
             }
         }
-        // An area's gravity, temperature and uniform-to-frame loads and its springs (Q1e, Q1f, Q1g and Q1l of P01, 2026-12-23): new ones go
-        // after the last of their list; when one is changed or taken off, the area's are taken out and the ones it keeps put back.
-        foreach (var (table, list, what) in AreaRecords)
-        {
-            var (gone, added) = Diff(T(was, table), T(now, table));
-            foreach (var area in gone.Concat(added).Select(r => S(r, "Area")).Distinct(StringComparer.Ordinal))
-            {
-                var (off, on) = (gone.Where(r => S(r, "Area") == area).ToList(), added.Where(r => S(r, "Area") == area).ToList());
-                foreach (var r in off.Concat(on)) Handled(table, r);
-                if (off.Count > 0 && owned.Contains(("Area", area)) && on.Count == 0) continue;
-                var rows = off.Count > 0 ? T(now, table).Where(r => S(r, "Area") == area).ToList() : on;
-                Do($"area {area}: {(rows.Count == 0 ? $"take off its {what}s" : string.Join(", ", rows.Select(r => $"{what} {string.Join(" ", r.Where(kv => kv.Key != "Area" && kv.Value.Length > 0).Select(kv => kv.Value))}")))}", e =>
-                {
-                    if (off.Count > 0) e.ClearAreaList(area, list);
-                    foreach (var r in rows)
-                        switch (list)
-                        {
-                            case "AreaGravityLoads": e.AddAreaGravity(area, S(r, "LoadPat"), D(r, "MultiplierX"), D(r, "MultiplierY"), D(r, "MultiplierZ"), S(r, "CoordSys")); break;
-                            case "AreaTemperatureLoads":
-                                e.AddAreaTemperature(area, S(r, "LoadPat"), D(r, S(r, "Type") == "Gradient" ? "TempGrad3" : "Temp"), S(r, "Type"), S(r, "JtPattern")); break;
-                            case "AreaUniformToFrameLoads":
-                                e.AddAreaToFrame(area, S(r, "LoadPat"), D(r, "UnifLoad"), Directions.TryGetValue(S(r, "Dir"), out var dir) ? dir : throw new InvalidDataException($"area {area}: a uniform to frame load along {S(r, "Dir")}"), S(r, "DistType"), S(r, "CoordSys")); break;
-                            default: e.AddAreaSpring(area, r); break;
-                        }
-                });
-            }
-        }
-
         // Rebar sizes, user functions and mass sources the Engine added (button test, Ahmed 2026-12-05: no refusals).
         Dictionary<string, List<Dictionary<string, string>>> Groups(Dictionary<string, List<Dictionary<string, string>>> t, string table, string key) =>
             (t.GetValueOrDefault(table) ?? []).GroupBy(r => S(r, key), StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
@@ -3449,6 +3431,35 @@ public static partial class SdbSave
                 foreach (var (t, rows) in was.Where(kv => kv.Key.StartsWith("LINK PROPERTY DEFINITIONS", StringComparison.OrdinalIgnoreCase)))
                     foreach (var x in rows.Where(x => S(x, "Link") == name)) Handled(t, x);
                 Delete($"delete link property {name}", e => e.DeleteLinkProperty(name));
+            }
+        }
+
+        // An area's gravity, temperature and uniform-to-frame loads and its springs (Q1e, Q1f, Q1g and Q1l of P01, 2026-12-23): new ones go
+        // after the last of their list; when one is changed or taken off, the area's are taken out and the ones it keeps put back. After the link
+        // properties, which a spring may name.
+        foreach (var (table, list, what) in AreaRecords)
+        {
+            var (gone, added) = Diff(T(was, table), T(now, table));
+            foreach (var area in gone.Concat(added).Select(r => S(r, "Area")).Distinct(StringComparer.Ordinal))
+            {
+                var (off, on) = (gone.Where(r => S(r, "Area") == area).ToList(), added.Where(r => S(r, "Area") == area).ToList());
+                foreach (var r in off.Concat(on)) Handled(table, r);
+                if (off.Count > 0 && owned.Contains(("Area", area)) && on.Count == 0) continue;
+                var rows = off.Count > 0 ? T(now, table).Where(r => S(r, "Area") == area).ToList() : on;
+                Do($"area {area}: {(rows.Count == 0 ? $"take off its {what}s" : string.Join(", ", rows.Select(r => $"{what} {string.Join(" ", r.Where(kv => kv.Key != "Area" && kv.Value.Length > 0).Select(kv => kv.Value))}")))}", e =>
+                {
+                    if (off.Count > 0) e.ClearAreaList(area, list);
+                    foreach (var r in rows)
+                        switch (list)
+                        {
+                            case "AreaGravityLoads": e.AddAreaGravity(area, S(r, "LoadPat"), D(r, "MultiplierX"), D(r, "MultiplierY"), D(r, "MultiplierZ"), S(r, "CoordSys")); break;
+                            case "AreaTemperatureLoads":
+                                e.AddAreaTemperature(area, S(r, "LoadPat"), D(r, S(r, "Type") == "Gradient" ? "TempGrad3" : "Temp"), S(r, "Type"), S(r, "JtPattern")); break;
+                            case "AreaUniformToFrameLoads":
+                                e.AddAreaToFrame(area, S(r, "LoadPat"), D(r, "UnifLoad"), Directions.TryGetValue(S(r, "Dir"), out var dir) ? dir : throw new InvalidDataException($"area {area}: a uniform to frame load along {S(r, "Dir")}"), S(r, "DistType"), S(r, "CoordSys")); break;
+                            default: e.AddAreaSpring(area, r); break;
+                        }
+                });
             }
         }
 

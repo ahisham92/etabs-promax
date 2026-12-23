@@ -2161,12 +2161,29 @@ public static class SdbModel
                 var row = Row("AREA SPRING ASSIGNMENTS");
                 string Kind(string field, long n) => $"{field} {n.ToString(CultureInfo.InvariantCulture)}";
                 Add(row, "Area", Object(areas, r.Field("Solid")!.Number, "An area spring's area"), from + ".Solid");
-                Add(row, "Type", r.Field("Type")!.Number == 1 ? "Simple" : Kind("Type", r.Field("Type")!.Number), from + ".Type");
-                Add(row, "Stiffness", N(r.Field("Stiffness")!.Double), from + ".Stiffness");
-                Add(row, "SimpleType", r.Items![3].Number switch { 1 => "Tension and Compression", 2 => "Compression Only", 3 => "Tension Only", var n => Kind("SimpleType", n) }, from + ".3");
+                var type = r.Field("Type")!.Number;
+                Add(row, "Type", type switch { 1 => "Simple", 2 => "Link Property", _ => Kind("Type", type) }, from + ".Type");
+                if (type == 2)
+                    Add(row, "LinkProp", Object(List(model, "LinkProperties"), r.Field("LinkProp")!.Number, "An area spring's link property"), from + ".LinkProp");
+                else
+                {
+                    Add(row, "Stiffness", N(r.Field("Stiffness")!.Double), from + ".Stiffness");
+                    Add(row, "SimpleType", r.Items![3].Number switch { 1 => "Tension and Compression", 2 => "Compression Only", 3 => "Tension Only", var n => Kind("SimpleType", n) }, from + ".3");
+                }
                 Add(row, "Face", r.Field("Face")!.Number switch { -1 => "Bottom", -2 => "Top", var n => n.ToString(CultureInfo.InvariantCulture) }, from + ".Face");
-                Add(row, "Dir1Type", r.Field("LocalOneType")!.Number == 2 ? "Normal To Face" : Kind("Dir1Type", r.Field("LocalOneType")!.Number), from + ".LocalOneType");
-                Add(row, "NormalDir", r.Field("Outward")!.Number == 0 ? "Inward" : "Outward", from + ".Outward");
+                var way = r.Field("LocalOneType")!.Number;
+                Add(row, "Dir1Type", way is >= 1 and <= 3 ? SdbEdits.SpringDirections[way - 1] : Kind("Dir1Type", way), from + ".LocalOneType");
+                switch (way)
+                {
+                    case 1: Add(row, "Dir", r.Items![8].Number.ToString(CultureInfo.InvariantCulture), from + ".8"); break;
+                    case 3:
+                        var system = r.Items![SdbEdits.SpringSystem].Number;
+                        Add(row, "CoordSys", system == 0 ? "Local" : Object(List(model, "CoordSystems"), system, "An area spring's coordinate system"), from + ".5");
+                        foreach (var v in new[] { "VecX", "VecY", "VecZ" }) Add(row, v, N(r.Field(v)!.Double), $"{from}.{v}");
+                        break;
+                    default: Add(row, "NormalDir", r.Field("Outward")!.Number == 0 ? "Inward" : "Outward", from + ".Outward"); break;
+                }
+                if (type == 2) Add(row, "Axis2Angle", N(r.Field("Angle")!.Double), from + ".Angle");
             }
         }
 
