@@ -286,14 +286,21 @@ static class SapFilesWindowsTests
                         Check(made.Model.LineAssigns.Count > 0 && made.Model.LineAssigns.All(x => made.Model.FrameSections.Exists(s => s.Name == x.Section)) && made.Model.Grids.Count > 0 && ModelUnits.Same(made.Model.Units, units), $"{made.Model.LineAssigns.Count} frames, {made.Model.Grids.Count} grid lines");
                         // A file with no objects needs the program's generic one to copy a frame from: the test has none, so it stops here without CPM_BLANK_FILES.
                         if (made.StartFile is null || CsiProMax.ProgramFiles.BlankFiles.For("sap2000") is null) continue;
-                        // Grid lines in a file that had none are refused by name at the save (SF1; docs/NOT-PROVEN.md).
-                        if (back.Grids.Count == 0) continue;
                         made.SaveAsProgramFile(Path.Combine(folder.FullName, name + " new.SDB"));
                         Check(CsiProMax.ProgramFiles.SdbSave.Open(Path.Combine(folder.FullName, name + " new.SDB")).LineAssigns.Count == made.Model.LineAssigns.Count, "the new model's file lost frames");
                     }
                     catch (Exception x) { bad.Add($"{name}: {x.Message}"); }
                 }
                 Check(bad.Count == 0, string.Join("\n", bad));
+                // The first grid lines of a model made with none are SAP2000's own records, byte for byte (SF1 opened and saved as SF1-link).
+                if (File.Exists(Path.Combine(saves, "SF1.sdb")) && File.Exists(Path.Combine(saves, "SF1-link.sdb")))
+                {
+                    static byte[] Bytes(CsiProMax.ProgramFiles.ProgramModel p) { using var s = new MemoryStream(); foreach (var k in new[] { "CoordSystems", "DevelopedElevations" }) CsiProMax.ProgramFiles.RecordReader.Write(p.Section(1).Field(k)!, s); return s.ToArray(); }
+                    CsiProMax.ProgramFiles.ProgramModel Of(string n) => CsiProMax.ProgramFiles.ProgramModel.Open(Path.Combine(saves, n));
+                    var none = Of("SF1.sdb"); var edits = new CsiProMax.ProgramFiles.SdbEdits(none);
+                    edits.FirstGridLines("GLOBAL", [.. new[] { (0, 0.0), (0, 12), (1, 0), (1, 12), (2, 0), (2, 3) }.Select(l => new CsiProMax.ProgramFiles.SdbEdits.SystemLine(l.Item1, "", l.Item2, true, 8421504, true, false))]);
+                    Check(Bytes(none).AsSpan().SequenceEqual(Bytes(Of("SF1-link.sdb"))), "the first grid lines are not SAP2000's records");
+                }
             }
             finally { Environment.SetEnvironmentVariable("CPM_SAP_SETTINGS", was); folder.Delete(true); }
         });
