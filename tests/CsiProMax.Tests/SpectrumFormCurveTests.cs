@@ -73,15 +73,15 @@ static class SpectrumFormCurveTests
                 if (EtabsFunctionRecords.Completed(shape, row) is null) points.Add(one[0]["Functions - Response Spectrum - ".Length..] + ": " + one[1]);
             }
             // No save shows how ETABS keeps these, so such a function stays the User Defined points of its curve (docs/NOT-PROVEN.md). TSC-2018's form has R, D and I,
-            // which its table takes as nought. A site class F needs coefficients of its own, which the form has empty here.
+            // which its table takes as nought. A site class F needs coefficients of its own, which the form has empty here. Peru's irregular structure, NBCC 2015, SNiP's vertical and TSC-2018: ETABS's own curve of them is another (EF1).
             string[] kept =
             [
                 "ASCE7-10: SsAndS1From Lat/Long", "ASCE7-10: SsAndS1From Zip Code", "ASCE7-10: SiteClass F", "ASCE7-16: SiteClass F", "ASCE7-22: Direction Vertical",
-                .. new[] { "Bulgaria", "Denmark", "Finland", "Greece", "Ireland", "Italy", "Norway", "Portugal", "Romania", "Singapore", "Slovenia", "Sweden", "United Kingdom" }.Select(c => "Eurocode8-2004: Country " + c),
+                .. new[] { "Bulgaria", "Denmark", "Finland", "Greece", "Ireland", "Italy", "Romania", "Singapore", "Slovenia", "Sweden", "United Kingdom" }.Select(c => "Eurocode8-2004: Country " + c),
                 "Italian NTC2008: Source By Lat/Long", "Italian NTC2008: Source By Island", "Italian NTC2018: Source By Lat/Long", "Italian NTC2018: Source By Island",
                 .. new[] { "H/Building", "V/Building", "H/Bridge", "V/Bridge" }.Select(x => "Italian 3274: LevDirStr SLD/" + x),
                 "KDS 41 17 00-2019: Zone User", "KDS 41 17 00-2024: Zone User", "Mexico CFE-2008: I 0.9", "Mexico CFE-2008: I 0.7",
-                "NBCC2005: SiteClass F", "NBCC2010: SiteClass F", "NBCC2015: SiteClass F", "Peru NTE E030 2014: OccCat A1", "Peru NTE E030 2014: OccCat A2",
+                "NBCC2005: SiteClass F", "NBCC2010: SiteClass F", "NBCC2015: as it opens", .. new[] { "A", "B", "D", "E", "F" }.Select(x => "NBCC2015: SiteClass " + x), "Peru Norma E030: Config Irregular", "SNIP KR 20-02:2018: Direction Vertical", "Peru NTE E030 2014: OccCat A1", "Peru NTE E030 2014: OccCat A2",
                 "SNIP KR 20-02:2018: SoilType I", "TSC-2018: as it opens", .. new[] { "ZA", "ZC", "ZD", "ZE", "ZF" }.Select(x => "TSC-2018: SiteClass " + x), "TSC-2018: Direction Vertical",
                 "Venezuela COVENIN 1756-2 2001: CorrFactor 0.65", "Venezuela COVENIN 1756-2 2001: CorrFactor 0.85",
             ];
