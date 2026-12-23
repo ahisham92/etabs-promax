@@ -35,19 +35,24 @@ public static class SourceTables
     /// The kept file without its objects, for a new model started from it (2026-12-23). The writer's base never had the joints of
     /// cables, tendons, solids and links or of nothing at all, nor a frame's rows that only say the defaults, so taking the objects out of the model
     /// left those rows in what is written: the joints of X9a's cable stayed in the new model, which the Modeler does not show.
+    /// The writer's base goes the same way: a small file's own frames 1 to 11 stayed beside the template's, in the way of its frames
+    /// 1 to 11, and those had no section (S8truss3d, S9beam).
     /// </summary>
     public static void WithoutObjects(ModelSource source)
     {
-        var tables = Read(Unpack(source.Original));
+        source.Original = Pack(WithoutObjects(Unpack(source.Original)));
+        source.Written = Pack(WithoutObjects(Unpack(source.Written)));
+    }
+
+    static string WithoutObjects(string file)
+    {
+        var tables = Read(file);
         HashSet<string> Named(string table, string field) => RowsOf(tables, table).Select(r => r.Get(field) ?? "").ToHashSet(StringComparer.OrdinalIgnoreCase);
-        HashSet<string> Ends(params string[] kinds) => kinds.SelectMany(k => RowsOf(tables, "CONNECTIVITY - " + k)).SelectMany(r => r.Pairs.Where(p => JointField.IsMatch(p.Key)).Select(p => p.Value)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var (frames, areas) = (Named("CONNECTIVITY - FRAME", "Frame"), Named("CONNECTIVITY - AREA", "Area"));
-        // A joint a frame or area has too is in the base, and goes with it.
         var joints = Named("JOINT COORDINATES", "Joint");
-        joints.ExceptWith(Ends("FRAME", "AREA"));
         string[] definitions = ["SectionName", "Section", "Case", "Name", "Material", "MassSource"];
         bool Of(Table t, Row r) =>
-            t.Name.StartsWith("CONNECTIVITY - ", StringComparison.OrdinalIgnoreCase) ? false
+            t.Name.StartsWith("CONNECTIVITY - ", StringComparison.OrdinalIgnoreCase) ? true
             : t.Name.Equals("GROUPS 2 - ASSIGNMENTS", StringComparison.OrdinalIgnoreCase) ? (r.Get("ObjectType") ?? "").ToUpperInvariant() is "CABLE" or "TENDON" or "SOLID" or "LINK" || (r.Get("ObjectType") ?? "").Equals("Joint", StringComparison.OrdinalIgnoreCase) && joints.Contains(r.Get("ObjectLabel") ?? "")
             : !definitions.Any(d => r.Get(d) is not null) && (r.Get("Joint") is { } j && joints.Contains(j) || r.Get("Frame") is { } f && frames.Contains(f) || r.Get("Area") is { } a && areas.Contains(a));
         var text = new StringBuilder();
@@ -59,7 +64,7 @@ public static class SourceTables
             foreach (var r in t.Rows) text.Append(r.Raw ?? Line(r.Pairs)).Append("\r\n");
             text.Append("\r\n");
         }
-        source.Original = Pack(text.Append("END TABLE DATA\r\n").ToString());
+        return text.Append("END TABLE DATA\r\n").ToString();
     }
 
     /// <summary>
