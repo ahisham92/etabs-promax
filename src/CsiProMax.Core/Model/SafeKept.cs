@@ -42,10 +42,10 @@ public static class SafeKept
     public static string? Full(string table) => table.StartsWith(Prefix, StringComparison.OrdinalIgnoreCase) && Tables.Keys.FirstOrDefault(k => k.Equals(table[Prefix.Length..].Trim(), StringComparison.OrdinalIgnoreCase)) is { } k ? Prefix + k : null;
     public static bool Has(string table) => Full(table) is not null;
     /// <summary>
-    /// Tables of the model itself that go the same way: a line or area spring's nonlinear option, notes and colour (its
+    /// Tables of the model itself that go the same way: a point, line or area spring's nonlinear option, notes and colour (its
     /// stiffnesses are written with the spring). They stay in their own table.
     /// </summary>
-    static readonly string[] OwnTables = [StructureExtras.SpringTable("line"), StructureExtras.SpringTable("area")];
+    static readonly string[] OwnTables = [StructureExtras.SpringTable("point"), StructureExtras.SpringTable("line"), StructureExtras.SpringTable("area")];
     public static bool Own(string table) => OwnTables.Contains(table, StringComparer.OrdinalIgnoreCase);
     static IEnumerable<(string Table, string Name, Dictionary<string, string> Row)> OwnRows(StructuralModel m)
     {

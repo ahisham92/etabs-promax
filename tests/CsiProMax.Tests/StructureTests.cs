@@ -96,7 +96,10 @@ static class StructureTests
             Refused(link, "define_group", new { name = "G-X", color = "Puce" }, "color");
             Run(link, "assign_group_data", new { group = "G-CORE", objects = members.Take(2).ToArray(), remove = true });
             Check(GroupDefs.Groups(link.Model).Single(x => x.Name == "G-CORE").Members.Count == 3, "two taken out");
-            Refused(link, "define_group", new { name = "G-RENAMED", was = "G-CORE" }, "SC1");
+            // A group a section cut takes is renamed with it, as the programs do (2026-12-23).
+            Run(link, "define_group", new { name = "G-RENAMED", was = "G-CORE" });
+            Check(link.Model.Passthrough.SelectMany(r => r.Lines).Any(l => l.Contains("SECTIONCUT") && l.Contains("SC1") && l.Contains("G-RENAMED")), "the cut did not follow its group's new name");
+            Run(link, "define_group", new { name = "G-CORE", was = "G-RENAMED" });
             Run(link, "define_section_cut", new { name = "SC1", delete = true });
             // ETABS 23.2's Define Groups renames a group in its grid: the group keeps its objects.
             Run(link, "define_group", new { name = "G-RENAMED", was = "G-CORE", color = "Green" });

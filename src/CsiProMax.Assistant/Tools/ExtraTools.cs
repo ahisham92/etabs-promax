@@ -209,8 +209,6 @@ public static class ExtraTools
                 var point = a.Need("point"); var story = a.Need("story");
                 if (a.Flag("delete")) { SlabDefs.DeletePunching(m, point, story); return new JsonObject { ["deleted"] = point + "@" + story }; }
                 if (ToolPrograms.SafePunchingCheckRefusal(m, a.Text("check", "Program Determined")) is { } noCheck) throw new ToolInputException(noCheck);
-                // SAFE's files say neither yet: its .f2k and .FDB writers have no proven place for them (2026-12-23).
-                if (m.Target == "safe" && (Has(a, "support_size") || Has(a, "effective_depth") || Has(a, "openings"))) throw new ToolInputException("A specified support size, effective depth or opening is not written into SAFE's files yet: no save of SAFE shows where it keeps them."); // SAFE itself
                 var r = Has(a, "reinforcement") ? a.GetProperty("reinforcement") : default;
                 var p = SlabDefs.SetPunching(m, new SlabDefs.Punching(point, story, a.Text("check", "Program Determined"), a.Text("location", "Auto"),
                     Has(a, "perimeter") ? a.Items("perimeter").Select(c => c.EnumerateArray().Select(v => v.GetDouble()).ToArray()).ToList() : null,

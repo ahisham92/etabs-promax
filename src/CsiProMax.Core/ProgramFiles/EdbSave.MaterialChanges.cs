@@ -47,7 +47,7 @@ public static partial class EdbSave
                 energy.Remove("EnrgyDegFac");
                 if (energy.Count == 0) x.Tables.Remove("Hysteresis Parameters - Concrete");
             }
-            if (x.Get("SSTYPE") == "User" && (x.IsConcrete || x.Type == "Steel"))
+            if (x.Get("SSTYPE") == "User" && (x.IsConcrete || x.Type is "Steel" or "Rebar" or "Tendon"))
             {
                 foreach (var word in new[] { "STRAINATFC", "STRAINATULTIMATE", "STRAINATHARDENING", "STRAINATMAXSTRESS", "STRAINATRUPTURE", "FINALSLOPE" }) Off(word);
                 if (x.Tables?.GetValueOrDefault(UserCurveTable) is { Count: > 0 } rows && rows.All(r => E2kText.TryNumber(r.GetValueOrDefault("Strain") ?? "", out _) && E2kText.TryNumber(r.GetValueOrDefault("Stress") ?? "", out _)))
@@ -125,9 +125,11 @@ public static partial class EdbSave
                 .ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.Ordinal);
             if (type == "Other") changed.Remove("HYSTYPE"); // an Other material is Elastic: its record keeps no choice
             var (points, had) = (CurveOf(m), retyped ? [] : CurveOf(old));
-            if (changed.GetValueOrDefault("SSTYPE") == "User" && (points.Count == 0 || !concrete && type != "Steel"))
+            // The points stand in the material's own curve whatever its type: ETABS saved a concrete's (CUSER), a steel's (A992Fy50) and an
+            // Other's there, and a rebar's and a tendon's go the same way, not proven (Ahmed 2026-12-23: build them, do not wait).
+            if (changed.GetValueOrDefault("SSTYPE") == "User" && points.Count == 0)
             {
-                No($"material {mn}: a user stress-strain curve{(uniaxial ? $" on a {type.ToLowerInvariant()}, which no save shows," : ", whose points are not given (table User Stress-Strain Curves),")}");
+                No($"material {mn}: a user stress-strain curve, whose points are not given (table User Stress-Strain Curves),");
                 continue;
             }
             if (changed.Count > 0) Do($"material {mn}: {string.Join(", ", changed.Keys)}{NotProvenMark}", e => e.SetMaterialNonlinear(mn, type, changed));

@@ -133,7 +133,7 @@ public static partial class EdbModel
             var a = new Dictionary<(string, string), string>();
             foreach (var x in shells4) a.TryAdd((AreaName(x), Story(x.Field("Story")!.Number)), x.Field("Name")!.Text);
             // The combinations ETABS's .e2k leaves out: its default design ones (request 13, K06).
-            var auto = Records(s6, 5).Where(c => c.Items is { Count: > 48 } ci && ci[48].Number == 1).Select(c => c.Field("Name")!.Text).ToHashSet(StringComparer.Ordinal);
+            var auto = Records(s6, 5).Where(c => c.Items is { Count: > 53 } ci && ci[ComboAuto(c)].Number == 1).Select(c => c.Field("Name")!.Text).ToHashSet(StringComparer.Ordinal);
             return new ObjectNames(j, f, a) { AutoCombos = auto, Seconds = seconds, ColumnBars = EdbSave.ColumnBarNames(s2) };
         }
 
@@ -550,6 +550,8 @@ public static partial class EdbModel
                 // SAFE 20.1 keeps an area's spring as the 1-based place of its property in field 32 (safe20-edits4/02).
                 if ((SafeFile && s.Format == 28 || s.Format == 30) && I(s, 32) is var aspring && aspring > 0) words.AddRange(["SPRINGPROP", Q(Name(SpringNames("AreaSprings"), aspring))]);
                 if (s.Field("Pier")!.Number is var pier && pier > 0) words.AddRange(["PIER", Q(Name(piers, pier))]);
+                // A wall's spandrel label: the number after the pier's (EdbEdits.SetAreaSpandrel).
+                if (I(s, s.Items!.IndexOf(s.Field("Pier")!) + 1) is var band && band > 0 && band <= spandrels.Count) words.AddRange(["SPANDREL", Q(spandrels[(int)band - 1])]);
                 if (s.Field("Diaphragm")!.Number is var d && d > 0) words.AddRange(["DIAPH", Q(Name(diaphragms, d))]);
                 var angle = s.Field("Angle")!.Double;
                 if (angle != 0) words.AddRange(["ANG", N(angle)]);
@@ -577,6 +579,7 @@ public static partial class EdbModel
                         words.AddRange(["OBJMESHTYPE", Q("AUTOMESH")]);
                         if (I(s, 41) != 0) words.AddRange(["MESHAT", Q("BEAMS")]);
                         if (I(s, 42) != 0) words.AddRange(["MESHAT", Q("WALLS")]);
+                        if (I(s, 43) != 0) words.AddRange(["MESHAT", Q("GRIDS")]); // by its place after the walls (the form's order), ticked in SAFE's RC-PN, 2026-12-23
                         if (I(s, 44) != 0) words.AddRange(["MAXMESHSIZE", N(D(s, 45))]);
                         break;
                 }
@@ -593,7 +596,8 @@ public static partial class EdbModel
 
         // 5: global Y (T03 of the big test, 2026-12-06). 10: gravity on a frame as SAFE 20.1 keeps it (its own save of a
         // line load drawn on a beam, Ehab 2026-12-06; SAFE keeps gravity on an area as 6, as ETABS does).
-        string? Direction(long dir) => dir switch { 1 => "1", 2 => "2", 3 => "3", 5 => "Y", 6 => "GRAV", 10 when program.Trim() == "SAFE" => "GRAV", _ => null };
+        // 4: global X, by its place before Y (no file seen has one; a load the Engine writes in X is read back by it, 2026-12-23).
+        string? Direction(long dir) => dir switch { 1 => "1", 2 => "2", 3 => "3", 4 => "X", 5 => "Y", 6 => "GRAV", 10 when program.Trim() == "SAFE" => "GRAV", _ => null };
 
         void FrameLoads()
         {
