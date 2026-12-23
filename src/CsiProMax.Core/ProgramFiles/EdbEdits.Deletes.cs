@@ -88,6 +88,8 @@ public sealed partial class EdbEdits
         var shell = Find(shells, SName, name, "area", "Shell", ShellFormat);
         var number = shells.IndexOf(shell) + 1;
         var a = shell.Items!;
+        // A release the Engine cannot read is not in its model, so nothing brings it back: said, never lost without a word.
+        if (EdgesReleased(shell).Other is { Count: > 0 } lost) NoSaveShows($"area {name} deleted with a release on edge {string.Join(", ", lost)} that the Engine cannot read yet, so an undo or a new drawing leaves it out");
         foreach (var o in shells) if (!Is(o, "Shell", ShellFormat)) throw Refused($"area {o.Items![SName].Text} of format {o.Format}");
         foreach (var j in joints) if (!Is(j, "Joint", 8)) throw Refused($"joint {j.Items![JName].Text} of format {j.Format}");
         var groups = Model.Section(GroupsSection).All("Group").Where(g => g.Field("IsAll")?.Number == 0).ToList();
