@@ -157,6 +157,8 @@ public static class ModelChecks
         }
         if (restrained.Count == 0)
         {
+            // A footing or mat on soil (SAFE's templates) stands on its springs, with no restraint.
+            if (m.PointAssigns.Select(a => a.Extra).Concat(m.LineAssigns.Select(a => a.Extra)).Concat(m.AreaAssigns.Select(a => a.Extra)).Any(x => x.Any(l => l.Contains("SPRINGPROP")))) return;
             f.Add(new(Severity.Error, "supports", "The model has no supports."));
             return;
         }
@@ -182,6 +184,7 @@ public static class ModelChecks
         if (!m.LoadPatterns.Exists(p => p.SelfWeight != 0))
             f.Add(new(Severity.Warning, "loads", "No load pattern includes self weight."));
         var used = m.PointLoads.Cast<ObjectLoad>().Concat(m.LineLoads).Concat(m.AreaLoads).Select(l => l.Pattern).ToHashSet();
+        foreach (var t in SlabDefs.Tendons(m)) if (t.Jack is { } jack) { used.Add(jack.TransferPattern); used.Add(jack.FinalPattern); } // a tendon's own patterns
         foreach (var p in m.LoadPatterns.Where(p => p.SelfWeight == 0 && !used.Contains(p.Name) && p.Extra.Count == 0))
             f.Add(new(Severity.Warning, "loads", $"Load pattern '{p.Name}' has no loads.", p.Name));
     }
