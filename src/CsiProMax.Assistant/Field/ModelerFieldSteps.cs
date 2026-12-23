@@ -1157,7 +1157,7 @@ public static class ModelerFieldSteps
         ctx.Tool("model_text", "{}", a => FieldContext.Expect(a["sections"]!.AsArray().Any(s => s!["section"]!.GetValue<string>() == "LOAD CASES"), "LOAD CASES is not listed: " + a.ToJsonString()));
         var combos = "";
         ctx.Tool("model_text", """{"section":"LOAD COMBINATIONS"}""", a => combos = a["text"]?.GetValue<string>() ?? "", "tool model_text, one section");
-        var text = (combos.Length > 0 ? combos + "\n" : "") + "  COMBO \"CPM-TXT\"  TYPE \"Linear Add\"\n  COMBO \"CPM-TXT\"  LOADCASE \"Dead\"  SF 1.4";
+        var text = (combos.Length > 0 ? combos + "\n" : "") + "  COMBO \"CPM-TXT\"  TYPE \"Linear Add\"\n  COMBO \"CPM-TXT\"  LOADCASE \"" + (modeler.Model.LoadCases.Find(c => c.Name.Equals("Dead", StringComparison.OrdinalIgnoreCase)) ?? modeler.Model.LoadCases.FirstOrDefault(c => !c.Name.Equals("Modal", StringComparison.OrdinalIgnoreCase)))?.Name + "\"  SF 1.4"; // the model's own case: D19011 has no Dead
         ctx.Tool("edit_model_text", """{"section":"LOAD COMBINATIONS","text":""" + Q(text) + "}", _ =>
             FieldContext.Expect(modeler.Combos().Contains("CPM-TXT"), "the combination written as text is not in the model"), "tool edit_model_text, a combination written by hand");
         ctx.Refused("edit_model_text", """{"section":"LINE CONNECTIVITIES","text":"  LINE \"B1\" BEAM \"no such point\""}""", "Nothing was changed", "tool edit_model_text says no to text that breaks the model");

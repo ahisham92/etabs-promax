@@ -35,6 +35,20 @@ public static partial class EdbModel
         return model;
     }
 
+    /// <summary>Puts the joints that stand on their own in the file just written into the model it was saved from, as opening
+    /// it does: the two joints of a deleted design strip stay in the file, as ETABS leaves them, and the Engine had taken
+    /// their plan points out with the strip (P0155 061520, 2026-12-23).</summary>
+    /// <param name="file">The file read back with its joints on their own, in the units of <paramref name="model"/>.</param>
+    public static void TakeLoneJoints(StructuralModel model, StructuralModel file)
+    {
+        foreach (var lone in file.PointAssigns)
+        {
+            if (model.PointAssigns.Exists(a => a.Point == lone.Point && a.Story == lone.Story) || file.Points.Find(p => p.Name == lone.Point) is not { } place) continue;
+            if (!model.Points.Exists(p => p.Name == lone.Point)) model.Points.Add(place);
+            model.PointAssigns.Add(lone);
+        }
+    }
+
     static Writer MakeWriter(ProgramFile file)
     {
         var layouts = RecordLayouts.Shipped(file.Program);
@@ -497,8 +511,8 @@ public static partial class EdbModel
                 else if (SdLines(f) is not null) words.AddRange(["SHAPE", Q("SD Section")]);
                 else
                 {
-                    words.AddRange(["SHAPE", Q(ShapeName(f, MaterialType(I(f, 6))))]);
-                    words.AddRange(ShapeSizes(f, MaterialType(I(f, 6)) != 2));
+                    words.AddRange(["SHAPE", Q(Tee(f) ? "Concrete Tee" : ShapeName(f, MaterialType(I(f, 6))))]);
+                    words.AddRange(Tee(f) ? ["D", N(f.Field("T3")!.Double), "B", N(f.Field("T2")!.Double), "TF", N(D(f, 14)), "TW", N(D(f, 15))] : ShapeSizes(f, MaterialType(I(f, 6)) != 2));
                 }
                 if (f.Field("TimeDependent") is { Items: not null } td && td.Items[0].Number == 1) words.AddRange(["NOTIONALUSERVALUE", N(td.Items[1].Double)]);
                 Line([.. words]);
@@ -536,6 +550,9 @@ public static partial class EdbModel
 
         /// <summary>The type of a material by its 1-based place (1 steel, 2 concrete, ...), 0 when there is none.</summary>
         long MaterialType(long oneBased) => oneBased > 0 && oneBased <= materials.Count ? Records(s2, 0)[(int)oneBased - 1].Field("Type")!.Number : 0;
+
+        /// <summary>SAFE's concrete tee (TEE1 and TEE2 of Ehab's last-values-1, SAFE 20.1, 2026-12-23), whose Beam Design form holds its design flange.</summary>
+        bool Tee(Value f) => program.Trim() == "SAFE" && f.Field("Shape")!.Number == EdbSafeValues.TeeShape && MaterialType(I(f, 6)) == 2;
 
         static string ShapeName(Value f, long materialType)
         {
@@ -1719,14 +1736,15 @@ public static partial class EdbModel
                         }
                         break;
                     case 5:
-                        // Hyperstatic (request 12, H01): the base case's place from 1 in field 10, support in field 16, scale in field 12.
-                        // ETABS 23.2 saves "Springs" as 1. SAFE 20.1 saves Springs as 0 and Restraints as 1: its own Load Case
-                        // Definitions - Hyperstatic table reads case-hyper.FDB (0) as Springs and case-hyper-restraints.FDB (1) as
-                        // Restraints (Ehab, issue 784, 2026-12-15).
+                        // Hyperstatic (request 12, H01): the base case's place from 1 in field 10, support in field 11, scale in field 12.
+                        // Springs is 0 and Restraints 1: SAFE 20.1's own Load Case Definitions - Hyperstatic table reads
+                        // case-hyper.FDB (0) as Springs and case-hyper-restraints.FDB (1) as Restraints (Ehab, issue 784, 2026-12-15).
+                        // Field 16, read as the support before, only says the program has saved the case once: SAFE turned it to 1 on
+                        // every new case of ours, the Springs one too (safe20-not-proven-saved.FDB, Ehab 2026-12-23).
                         {
-                            var support = c.Items![16].Bytes is { Length: >= 4 } sb ? BitConverter.ToInt32(sb, 0) : -1;
-                            var word = Safe20 ? support switch { 0 => "Springs", 1 => "Restraints", _ => null } : support == 1 ? "Springs" : null;
-                            Line("LOADCASE", name, "TYPE", Q("Hyperstatic"), "HYPERSTATICCASE", Q(Name(cases, I(c, 10))), "HYPERSTATICSUPPORT", Q(word ?? "Support" + Convert.ToHexString(c.Items[16].Bytes ?? [])), "HYPERSTATICSF", N(D(c, 12)));
+                            var support = c.Items![11].Number;
+                            var word = support == 0 ? "Springs" : support == 1 && program.Trim() == "SAFE" ? "Restraints" : null;
+                            Line("LOADCASE", name, "TYPE", Q("Hyperstatic"), "HYPERSTATICCASE", Q(Name(cases, I(c, 10))), "HYPERSTATICSUPPORT", Q(word ?? "Support" + N(support)), "HYPERSTATICSF", N(D(c, 12)));
                         }
                         break;
                     case 13:
