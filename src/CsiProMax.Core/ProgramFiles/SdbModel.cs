@@ -579,7 +579,14 @@ public static class SdbModel
                 Add(row, "Item", CsiProMax.Model.ProjectInformation.SapItems[i], "fixed");
                 if (texts[i].Text.Length > 0) Add(row, "Data", texts[i].Text, "ProjectInfo." + i.ToString(System.Globalization.CultureInfo.InvariantCulture));
             }
-            if (texts.Skip(CsiProMax.Model.ProjectInformation.SapItems.Count).Any(t => t.Text.Length > 0)) notes.Add("The project information has texts beyond SAP2000's thirteen items; they are left out.");
+            // The rows added by the user follow, in the form's order (PI2).
+            if (model.Field("ProjectInfoByUser") is { } own)
+                foreach (var r in Items(own))
+                {
+                    var row = Row("PROJECT INFORMATION");
+                    Add(row, "Item", r.Items![0].Text, "ProjectInfoByUser.0");
+                    if (r.Items[1].Text.Length > 0) Add(row, "Data", r.Items[1].Text, "ProjectInfoByUser.1");
+                }
         }
 
         /// <summary>Draw > Draw/Edit General Reference Line (sap-kinds-am R01 and sap-kind-abcm S00-C1, SAP2000 26.3,

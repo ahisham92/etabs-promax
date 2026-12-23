@@ -62,10 +62,21 @@ public static class ProjectInformation
         return SapItems.ToDictionary(i => i, i => rows.Find(r => r.GetValueOrDefault("Item") == i)?.GetValueOrDefault("Data") ?? "", StringComparer.OrdinalIgnoreCase);
     }
 
+    /// <summary>The rows the user added to a SAP2000 model's list (Add Row), in their order: item and text.</summary>
+    public static List<(string Item, string Data)> SapOwn(StructuralModel m) =>
+        SapRows(m).Where(r => !SapItems.Contains(r.GetValueOrDefault("Item") ?? "", StringComparer.OrdinalIgnoreCase)).Select(r => (r.GetValueOrDefault("Item") ?? "", r.GetValueOrDefault("Data") ?? "")).ToList();
+
     /// <summary>Sets the items given of a SAP2000 model; the others keep their values. An emptied item keeps its row with no
-    /// data, as SAP2000 exports it.</summary>
-    public static void SetSap(StructuralModel m, IReadOnlyDictionary<string, string> values)
+    /// data, as SAP2000 exports it. <paramref name="own"/>, when given, replaces the rows the user added.</summary>
+    public static void SetSap(StructuralModel m, IReadOnlyDictionary<string, string> values, IReadOnlyList<(string Item, string Data)>? own = null)
     {
+        var added = own?.Select(r => (Item: r.Item.Trim(), Data: r.Data.Trim())).ToList() ?? SapOwn(m);
+        foreach (var (item, data) in added)
+        {
+            if (item.Length == 0) throw new ArgumentException("An added row needs an item name.");
+            if (SapItems.Contains(item, StringComparer.OrdinalIgnoreCase) || added.Count(x => x.Item.Equals(item, StringComparison.OrdinalIgnoreCase)) > 1) throw new ArgumentException($"The list has the item '{item}' already.");
+            if ((item + data).IndexOfAny(['\r', '\n']) >= 0) throw new ArgumentException($"{item} is one line of text.");
+        }
         var now = ReadSap(m);
         foreach (var (name, value) in values)
         {
@@ -75,9 +86,9 @@ public static class ProjectInformation
             now[item] = (value ?? "").Trim();
         }
         m.Kept ??= new();
-        m.Kept[SapOtherObjects.KeptKey(Table)] = SapItems.Select(i => now[i].Length > 0
-            ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["Item"] = i, ["Data"] = now[i] }
-            : new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["Item"] = i }).ToList();
+        m.Kept[SapOtherObjects.KeptKey(Table)] = SapItems.Select(i => (Item: i, Data: now[i])).Concat(added).Select(r => r.Data.Length > 0
+            ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["Item"] = r.Item, ["Data"] = r.Data }
+            : new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["Item"] = r.Item }).ToList();
     }
 
     /// <summary>The fields the text file's PROJECTINFO line carries, by its words, in the form's order (ETABS 23.2's
