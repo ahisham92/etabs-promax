@@ -36,9 +36,9 @@ public sealed partial class EdbEdits
         double ev = e ?? eList[0].Double, uv = u ?? uList[0].Double;
         for (var k = 0; k < 3; k++)
         {
-            SetDouble(eList[k], ev);
-            SetDouble(uList[k], uv);
-            SetDouble(gList[k], ev / (2 * (1 + uv)));
+            if (e is not null) SetDouble(eList[k], ev);
+            if (u is not null) SetDouble(uList[k], uv);
+            if (e is not null || u is not null) SetDouble(gList[k], ev / (2 * (1 + uv)));
             if (a is { } av) SetDouble(aList[k], av);
         }
         Changed();

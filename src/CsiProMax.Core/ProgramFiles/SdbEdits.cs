@@ -1532,6 +1532,8 @@ public sealed partial class SdbEdits
     /// x043: area 1, the only one, leaves no list): its joints no longer list it.</summary>
     public void DeleteArea(string name) => DeleteArea(name, keepJoints: false);
 
+    static bool NotZero(Value v) => v.Items is { } items ? items.Any(NotZero) : v.Number != 0 || v.Bytes.Any(b => b != 0);
+
     void DeleteArea(string name, bool keepJoints)
     {
         Unlocked();
@@ -4200,8 +4202,17 @@ public sealed partial class SdbEdits
         // So do its local axes when they are turned or advanced and it only goes to other joints (C2d A-AX, moved on new joints, 2026-12-23).
         var moved = corners is not null && corners.Except(joints).Any();
         var (angle, axes) = (BitConverter.ToDouble(a[AAngle].Bytes, 0), AdvancedRow("Area", record, PointName));
+        // Each edge keeps its releases: the edge between the same two joints, or the same edge when it goes to other joints.
+        List<Value>? edges = null;
+        if (a[AEdgeReleases].Items is { } had && had.Count == joints.Count && had.Any(NotZero))
+        {
+            var n = joints.Count;
+            int Was(int k) => moved ? k : Enumerable.Range(0, n).First(e => new[] { joints[e], joints[(e + 1) % n] }.ToHashSet().SetEquals([order[k], order[(k + 1) % n]]));
+            edges = [.. Enumerable.Range(0, n).Select(k => Clone(had[Was(k)]))];
+        }
         DeleteArea(name, keepJoints: true);
         AddArea(order, section, name);
+        if (edges is not null) areas[^1].Items![AEdgeReleases].Items = edges;
         if (moved && (angle != 0 || axes is not null)) SetLocalAxes("Area", name, angle, axes);
         kept(areas[^1], areas.Count);
     }
@@ -4494,6 +4505,9 @@ public sealed partial class SdbEdits
         WithoutAreaAssigns(area);
         f[ASection].Number = shellPlace;
         f[AAnalysed].Number = 0;
+        // The copied area's edge releases are not its own: all 0, as each of the 405,812 edges with none in SAP2000's saves has them.
+        static void NoRelease(Value v) { if (v.Items is { } items) items.ForEach(NoRelease); else if (v.Kind == Kind.Double) SetDouble(v, 0); else v.Number = 0; }
+        foreach (var edge in (f[AEdgeReleases].Items ?? []).Where(NotZero)) edge.Items!.ForEach(NoRelease);
         area.Field("Number2")!.Number = 0;
         NewObject(area, AFlags, AFlags2);
         if (f[ACentre].Items?.Count != 3) throw NoTemplate("an area's centre");

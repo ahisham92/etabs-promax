@@ -1308,6 +1308,7 @@ public sealed partial class EdbEdits
             g[g.IndexOf(design)] = new Value { Kind = design.Kind, Name = design.Name, Class = RecordReader.NothingObject };
         }
         ClearAreaMass(shell);
+        NoEdgeReleases(shell);
         shells.Add(shell);
         Changed();
         return name;
@@ -4239,7 +4240,9 @@ public sealed partial class EdbEdits
 
     Value FrameTemplate(List<Value> frames, int section)
     {
-        bool Plain(Value f) => Is(f, "Frame", 17) && f.Items![FKind].Number == BeamKind && f.Items[FModifier].Class is null && f.Items[FOffset].Class is null
+        // A null line has a beam's kind too, but its label is in a list of its own: a beam copied from one read back as "#23"
+        // (SAFE 22.7's B1-060001, whose every beam has a load and whose null lines have none, 2026-12-23).
+        bool Plain(Value f) => Is(f, "Frame", 17) && f.Items![FKind].Number == BeamKind && f.Field("Kind2")?.Number != NullLineKind2 && f.Items[FModifier].Class is null && f.Items[FOffset].Class is null
             && f.Items[FRebarRatio].Class is null && f.Items[FPointLoads].Items is null && f.Items[FLoads].Items is null && f.Items[FLoads2].Items is null
             && f.Items[FJoints].Items?.Count == 2 && f.Items[FCurve].Class == "CurveData";
         return frames.LastOrDefault(f => Plain(f) && f.Items![FSection].Number == section) ?? frames.LastOrDefault(Plain)
@@ -4253,7 +4256,7 @@ public sealed partial class EdbEdits
     /// without it, each of those fields as ETABS keeps it on a beam with nothing assigned.</summary>
     static Value? BareBeam(List<Value> frames)
     {
-        if (frames.LastOrDefault(f => Is(f, "Frame", 17) && f.Items![FKind].Number == BeamKind && f.Items[FJoints].Items?.Count == 2 && f.Items[FCurve].Class == "CurveData") is not { } like) return null;
+        if (frames.LastOrDefault(f => Is(f, "Frame", 17) && f.Items![FKind].Number == BeamKind && f.Field("Kind2")?.Number != NullLineKind2 && f.Items[FJoints].Items?.Count == 2 && f.Items[FCurve].Class == "CurveData") is not { } like) return null;
         var bare = like.Clone();
         foreach (var at in new[] { FModifier, FOffset, FRebarRatio, FPointLoads, FLoads, FLoads2 })
             bare.Items![at] = new Value { Kind = bare.Items[at].Kind, Name = bare.Items[at].Name };
