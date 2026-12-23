@@ -162,11 +162,37 @@ public static class ExtrasDefs
         if (!double.IsFinite(v) || v < 0 || !zero && v == 0) throw new ArgumentException($"The {what} is {(zero ? "0 or more" : "more than 0")}.");
     }
 
+    /// <summary>The joints (point@story) of a diaphragm an opened SAP2000 file has: those given it and its floors' corners.</summary>
+    public static List<string> DiaphragmJoints(StructuralModel m, string name)
+    {
+        var joints = m.PointAssigns.Where(a => a.Diaphragm == name).Select(a => a.Point + "@" + a.Story).ToList();
+        foreach (var a in m.AreaAssigns.Where(a => a.Diaphragm == name))
+            if (m.Area(a.Label) is { } area)
+                for (var i = 0; i < area.PointNames.Count; i++)
+                    if (m.StoryIndex(a.Story) - (i < area.StoriesBelow.Count ? area.StoriesBelow[i] : 0) is >= 0 and var at) joints.Add(area.PointNames[i] + "@" + m.Stories[at].Name);
+        return joints.Distinct().ToList();
+    }
+
+    /// <summary>A diaphragm of an opened SAP2000 file is held as its floors' and joints' diaphragm. Changed in Define >
+    /// Joint Constraints, or given or losing joints there, it becomes a constraint of its own with the same joints (the
+    /// form left out every diaphragm of a file, C1f's D1, form check 2026-12-23).</summary>
+    private static void OwnDiaphragm(StructuralModel m, string name)
+    {
+        if (m.Target != ProgramOptions.Sap2000 || !m.Diaphragms.Exists(d => d.Name == name) || m.Extras?.Constraints.Exists(c => c.Name == name) == true) return;
+        var joints = DiaphragmJoints(m, name);
+        m.Diaphragms.RemoveAll(d => d.Name == name);
+        foreach (var a in m.PointAssigns.Where(a => a.Diaphragm == name)) a.Diaphragm = null;
+        foreach (var a in m.AreaAssigns.Where(a => a.Diaphragm == name)) a.Diaphragm = null;
+        Of(m).Constraints.Add(new JointConstraint { Name = name, Type = "Diaphragm", Axis = "Z", Joints = joints });
+    }
+
+
     // ---- joint constraints ----
 
     public static JointConstraint SetConstraint(StructuralModel m, string name, string type, string? axis, IReadOnlyList<string>? dofs, double tolerance)
     {
         Name(name, "constraint");
+        OwnDiaphragm(m, name);
         type = Pick(ConstraintTypes, type, "constraint type");
         var c = new JointConstraint { Name = name, Type = type };
         if (HasAxis(type)) c.Axis = Pick(Axes, axis is { Length: > 0 } ? axis : type == "Diaphragm" || type == "Plate" ? "Z" : "Auto", "axis");
@@ -186,6 +212,7 @@ public static class ExtrasDefs
 
     public static void DeleteConstraint(StructuralModel m, string name)
     {
+        OwnDiaphragm(m, name);
         if (m.Extras?.Constraints.RemoveAll(c => c.Name == name) is not > 0) throw new ArgumentException($"There is no constraint '{name}'.");
         Tidy(m);
     }
@@ -202,6 +229,7 @@ public static class ExtrasDefs
         var keys = joints.Select(j => { var (p, s) = At(j, "point"); return p + "@" + m.Stories[m.StoryIndex(s)].Name; }).Distinct().ToList();
         if (constraint.Length > 0)
         {
+            OwnDiaphragm(m, constraint);
             var c = m.Extras?.Constraints.Find(o => o.Name == constraint) ?? throw new ArgumentException($"There is no constraint '{constraint}'. Define it first.");
             foreach (var k in keys) if (!c.Joints.Contains(k)) c.Joints.Add(k);
             return keys.Count;

@@ -800,6 +800,13 @@ public static partial class EdbSave
         foreach (var f in list.Where(d => d.StartsWith("only in the file: ", StringComparison.Ordinal)).ToList())
             if (list.FirstOrDefault(d => d.StartsWith("only in the Engine: ", StringComparison.Ordinal) && SameButDigits(f["only in the file: ".Length..], d["only in the Engine: ".Length..])) is { } match)
             { list.Remove(f); list.Remove(match); }
+        // A joint with SAFE's user joint mark and nothing else has no line in the file's text, so the Engine never knew the
+        // mark. The first restraint gives it a line, which then says USERJOINT "Yes" too: the mark was the file's before the
+        // save and stays (P0155 061520, joint 520 pinned, 2026-12-23).
+        foreach (var f in list.Where(d => d.StartsWith("only in the file: ", StringComparison.Ordinal)).ToList())
+            if (E2kText.Tokenize(f["only in the file: ".Length..]) is ["POINTASSIGN", _, _, _, .., "USERJOINT", "\"Yes\""] marked
+                && list.FirstOrDefault(d => d.StartsWith("only in the Engine: ", StringComparison.Ordinal) && E2kText.Tokenize(d["only in the Engine: ".Length..]).SequenceEqual(marked.Take(marked.Count - 2))) is { } plain)
+            { list.Remove(f); list.Remove(plain); }
         return list;
     }
 
@@ -2191,6 +2198,10 @@ public static partial class EdbSave
                 var transformed = E2kText.Unquote(Text(a.Extra, "TRANSFORMSTIFF") ?? "").Equals("Yes", StringComparison.OrdinalIgnoreCase);
                 if (cpWas is null && cpNow is { } cp && transformed) Do($"{label}: cardinal point {N(cp)}, stiffness transformed", e => e.SetCardinalPoint(unique, (int)cp));
                 else if (cpWas is null && cpNow is { } cp2) Do($"{label}: cardinal point {N(cp2)}", e => e.SetDrawnCardinalPoint(unique, (int)cp2));
+                // A frame that holds a point already takes the new one in the same field, its offset record and stiffness flag
+                // as they are (real SAFE 22.7 file, P0155 2026-12-23: beam B1 drawn at 8, assign_frame_data cardinal 5).
+                else if (transformed == E2kText.Unquote(Text(old.Extra, "TRANSFORMSTIFF") ?? "").Equals("Yes", StringComparison.OrdinalIgnoreCase))
+                    Do($"{label}: cardinal point {N(cpNow ?? 10)}", e => e.ChangeCardinalPoint(unique, (int)(cpNow ?? 10)));
                 else No($"{label}: cardinal point {(cpNow is { } x ? N(x) : "10")}");
             }
             // End length offsets of the user's (assign_frame_data / assign_joint_data), where the frame had none.

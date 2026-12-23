@@ -225,11 +225,19 @@ static class EngineCases
         {
             var copy = work + ".again";
             var second = CsiProMax.ProgramFiles.EdbSave.Save(work, ModelFile.FromJson(ModelFile.ToJson(model)), copy);
+            // The live load reduction form is written at every save that carries it, its OK being a save of its own in the
+            // program: the file held it already when the second file reads the same as the first.
+            var held = second.Written && second.Refused.Count == 0 && second.Edits.All(e => e.StartsWith("live load reduction ", StringComparison.Ordinal))
+                && ProgramModelOpen.ReadItself(copy) is { } twice && CsiProMax.ProgramFiles.EdbSave.Differences(again, twice.Model).Count == 0;
+            // Or the second save wrote the very same bytes (a slab's orthotropic thicknesses, which the text does not say).
+            held |= second.Written && second.Refused.Count == 0 && File.ReadAllBytes(copy).AsSpan().SequenceEqual(File.ReadAllBytes(work));
             File.Delete(copy);
-            if (second.Written || second.Refused.Count > 0) return "a second save still finds: " + string.Join("; ", second.Edits.Concat(second.Refused).Take(8));
+            if (!held && (second.Written || second.Refused.Count > 0)) return "a second save still finds: " + string.Join("; ", second.Edits.Concat(second.Refused).Take(8));
         }
         // Compared as the save compares its own read-back: the model's lines, however they are spaced or ordered.
         var apart = CsiProMax.ProgramFiles.EdbSave.Differences(again, ModelFile.FromJson(ModelFile.ToJson(model)));
+        // A lone user joint has no line in the file's text (the save itself checks that the file holds the joint).
+        apart.RemoveAll(d => d.StartsWith("only in the Engine: POINTASSIGN ", StringComparison.Ordinal) && CsiProMax.E2k.E2kText.Tokenize(d["only in the Engine: ".Length..]) is [_, _, _, "USERJOINT", "\"Yes\""]);
         return apart.Count == 0 ? null : $"{apart.Count} differences: {string.Join(" | ", apart.Take(8))}";
     }
 
