@@ -128,6 +128,7 @@ public static partial class EdbSave
         var safe227 = Safe227Records.Is(file.Program, RecordCoverage.FormatVersion(file));
         if (HoldsSlabRebar(file)) TakeSlabRebars(before, ProgramModel.Open(file));
         if (HoldsGauges(file)) TakeGauges(before, ProgramModel.Open(file));
+        if (SaveRenamed(file, source, before, text, target, output, shapes) is { } renamedFirst) return renamedFirst; // EdbSave.DefinitionRenames.cs
         SlabDefs.TendonsFollowStories(target, SlabDefs.StoryLevels(before)); // a model whose stories were moved by an older Engine
         OutputStationsToText(target);
         MomentBeamToText(target); // EdbSave.MomentBeam.cs
@@ -2955,9 +2956,18 @@ public static partial class EdbSave
                      .Where(x => x.Words.Count == 2 && !nowGroups.Contains(x.Words[1])).ToList())
         {
             var gname = Uq(gone.Words[1]);
-            Delete(0, $"delete group {gname}", e => e.DeleteGroup(gname)); // first, so a group renamed (taken off, then made again with its members) frees the last place
+            var others = GroupDefs.Groups(was);
+            var before = now.Target != "safe" && others.Count > 0 && others[^1].Name != gname; // others after it, EdbEdits.GroupDeletes.cs
+            Delete(0, $"delete group {gname}{(before ? NotProvenMark : "")}", e => e.DeleteGroup(gname)); // first, so a group renamed (taken off, then made again with its members) frees the last place
             takenLines.Add(gone.Text);
             takenLines.UnionWith(lineDiffs.Where(d => d.StartsWith("only in the file: GROUP ", StringComparison.Ordinal) && E2kText.Tokenize(d["only in the file: ".Length..]) is { Count: > 2 } t && t[1] == gone.Words[1]));
+        }
+        // A diaphragm taken off the list, with nothing on it (EdbEdits.DiaphragmDelete.cs).
+        foreach (var d in was.Diaphragms.Where(d => now.Diaphragms.All(x => x.Name != d.Name)).ToList())
+        {
+            if (lineDiffs.FirstOrDefault(x => x.StartsWith("only in the file: DIAPHRAGM ", StringComparison.Ordinal) && Uq(E2kText.Tokenize(x["only in the file: ".Length..])[1]) == d.Name) is not { } line) continue;
+            Delete(0, $"delete diaphragm {d.Name}{NotProvenMark}", e => e.DeleteDiaphragm(d.Name));
+            takenLines.Add(line);
         }
         // The points and widths of a design strip in its STRIP lines, in order: the first names its segments and its start,
         // each further one the end of a segment and, where another follows, that one's start (two points or more, Ahmed 2026-12-23).
@@ -3126,6 +3136,10 @@ public static partial class EdbSave
             if (E2kText.Tokenize(d["only in the file: ".Length..]) is { Count: > 2 } ht && (E2kText.Unquote(ht[1]), E2kText.Unquote(ht[2])) is var hinged
                 && was.LineAssigns.Exists(a => (a.Label, a.Story) == hinged) && !now.LineAssigns.Exists(a => (a.Label, a.Story) == hinged))
                 followed.Add(d);
+        // The members of an auto select list this save deletes are in its own record too (A-LatCol of 00-base, 2026-12-23).
+        foreach (var d in diffs.Where(d => d.StartsWith("only in the file: AUTOSECTION ", StringComparison.Ordinal)))
+            if (E2kText.Tokenize(d["only in the file: ".Length..]) is { Count: > 1 } lt && E2kText.Unquote(lt[1]) is var listed
+                && was.FrameSections.Exists(x => x.Name == listed) && !now.FrameSections.Exists(x => x.Name == listed)) followed.Add(d);
         foreach (var d in diffs)
         {
             var word = d.Split(": ", 2)[1].Split(' ')[0];

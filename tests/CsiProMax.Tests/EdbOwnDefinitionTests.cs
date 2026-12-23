@@ -1,0 +1,75 @@
+using CsiProMax.E2k;
+using CsiProMax.Model;
+using CsiProMax.ProgramFiles;
+
+/// <summary>What the model already uses, renamed or deleted: the tests only renamed and deleted what they had just made, so
+/// the save's refusals of a real model's own sections, materials and patterns were never seen (Ahmed 2026-12-23). The first
+/// tests read ETABS's own .e2k and run everywhere; the last ones need 00-base. Every case on the real files is in
+/// EdbOwnDefinitionCases (the every-option test).</summary>
+static class EdbOwnDefinitionTests
+{
+    static void Check(bool condition, string what) { if (!condition) throw new Exception(what); }
+
+    static string? Base() => new[] { "/mnt/project-files/pc-captures/tonight/bases/00-base.EDB", "/tmp/models/etabs-small-00-base.EDB",
+        Environment.GetEnvironmentVariable("CPM_EDB_SAMPLES") is { Length: > 0 } s ? Path.Combine(s, "edits", "00-base.EDB") : "" }.FirstOrDefault(File.Exists);
+
+    static StructuralModel Sample() => E2kReader.Read(File.ReadAllText(Path.Combine(SourceText.Root(), "tests", "CsiProMax.Tests", "samples", "etabs23-default.e2k")));
+
+    static int Named(StructuralModel m, string word, string name) => E2kWriter.Write(m).Split('\n').Select(E2kText.Tokenize)
+        .Count(t => Enumerable.Range(1, Math.Max(0, t.Count - 1)).Any(i => t[i - 1].EndsWith(word, StringComparison.Ordinal) && E2kText.Unquote(t[i]) == name));
+
+    public static IEnumerable<(string, Action)> All()
+    {
+        yield return ("own definitions: a renamed material is followed by decks, bars and every section made of it", () =>
+        {
+            var m = Sample();
+            foreach (var (was, now) in new[] { ("C30/37", "CPM-C"), ("S355", "CPM-S"), ("DefaultRebar_500", "CPM-R") })
+            {
+                var uses = Named(m, "MATERIAL", was);
+                PropertyDefs.MaterialRenamed(m, was, now);
+                m.Materials.Find(x => x.Name == was)!.Name = now;
+                Check(uses > 1 && Named(m, "MATERIAL", was) == 0 && Named(m, "MATERIAL", now) == uses, $"{was}: {uses} uses, {Named(m, "MATERIAL", was)} left, {Named(m, "MATERIAL", now)} followed");
+            }
+        });
+        yield return ("own definitions: a renamed load pattern is followed by a shell uniform load set", () =>
+        {
+            var m = Sample();
+            m.Passthrough.Add(new RawSection { Heading = LoadSets.Heading, Lines = { "  SHELLUNIFORMLOADSET \"Offices\"  LOADPAT \"Dead\"  VALUE 3.5" } });
+            PropertyDefs.PatternRenamed(m, "Dead", "CPM-D");
+            Check(LoadSets.Sets(m)["Offices"] is [("CPM-D", 3.5)], "the set's pattern: " + LoadSets.Sets(m)["Offices"][0].Pattern);
+        });
+        if (Base() is not { } source) yield break;
+        yield return ("own definitions: sections, a material and a pattern the model uses renamed in one save, said not proven (00-base)", () =>
+        {
+            var output = Path.Combine(Path.GetTempPath(), "cpm-own-" + Guid.NewGuid().ToString("N")[..8] + ".EDB");
+            try
+            {
+                var m = EdbSave.Open(source);
+                var frame = m.LineAssigns.Select(a => m.FrameSections.Find(s => s.Name == a.Section)).First(s => s is { } f && f.Get("SHAPE") == "Concrete Rectangular")!;
+                var material = frame.Material;
+                PropertyDefs.SetShape(m, "CPM-F", frame.Name, "Concrete Rectangular", material, new Dictionary<string, double> { ["D"] = frame.Number("D")!.Value, ["B"] = frame.Number("B")!.Value });
+                PropertyDefs.MaterialRenamed(m, material, "CPM-M");
+                m.Materials.Find(x => x.Name == material)!.Name = "CPM-M";
+                var r = EdbSave.Save(source, m, output);
+                Check(r.Written && r.Refused.Count == 0, "refused: " + string.Join(" | ", r.Refused));
+                Check(r.Edits.Count(e => e.StartsWith("rename ", StringComparison.Ordinal) && e.EndsWith("[not proven]", StringComparison.Ordinal)) == 2, "said: " + string.Join(" | ", r.Edits));
+                var back = EdbSave.Open(output);
+                Check(back.LineAssigns.Exists(a => a.Section == "CPM-F") && Named(back, "MATERIAL", material) == 0, "read back as the Engine's");
+            }
+            finally { File.Delete(output); }
+        });
+        yield return ("own definitions: an auto select list no member takes is deleted with its members' lines (00-base)", () =>
+        {
+            var output = Path.Combine(Path.GetTempPath(), "cpm-own-" + Guid.NewGuid().ToString("N")[..8] + ".EDB");
+            try
+            {
+                var m = EdbSave.Open(source);
+                Check(m.FrameSections.RemoveAll(x => x.Name == "A-LatCol") == 1, "00-base has A-LatCol");
+                foreach (var raw in m.Passthrough) raw.Lines.RemoveAll(l => l.Contains("AUTOSECTION", StringComparison.Ordinal) && l.Contains("\"A-LatCol\"", StringComparison.Ordinal));
+                var r = EdbSave.Save(source, m, output);
+                Check(r.Written && r.Refused.Count == 0, "refused: " + string.Join(" | ", r.Refused));
+            }
+            finally { File.Delete(output); }
+        });
+    }
+}
