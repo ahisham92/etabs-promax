@@ -1,0 +1,47 @@
+using static CsiProMax.ProgramFiles.RecordLayouts;
+
+namespace CsiProMax.ProgramFiles;
+
+public sealed partial class SdbEdits
+{
+    /// <summary>The design codes two real files hold (D19011 the older of each pair, P01 the newer, both saved by SAP2000 26.3): one
+    /// record keeps every code's settings at the same places, and only these bytes differ. AISC 360-16 has 0.95 at 458 where
+    /// 360-10 has 0.9. No save shows one file before and after its code is changed, so a change is named not proven.</summary>
+    static readonly (string Record, string Code, int Length, (int At, string Hex)[] Bytes)[] DesignCodeBytes =
+    [
+        ("SteelPreferences", "AISC 360-10", 1206, [(458, "CDCCCCCCCCCCEC"), (530, "01"), (1205, "01")]),
+        ("SteelPreferences", "AISC 360-16", 1206, [(458, "666666666666EE"), (530, "02"), (1205, "00")]),
+        ("ConcretePreferences", "ACI 318-14", 1093, [(44, "01"), (721, "000000000000F0"), (735, "F0"), (769, "0000000000000000000000000000000001"), (789, "01")]),
+        ("ConcretePreferences", "ACI 318-19", 1093, [(44, "02"), (721, "666666666666D6"), (735, "E0"), (769, "9A9999999999D93F333333333333D33F00"), (789, "00")]),
+        ("ColdFormedPreferences", "AISI-ASD96", 487, [(128, "00"), (132, "00"), (142, "0000"), (150, "0000"), (157, "000000"), (166, "0000"), (174, "0000"), (270, "0000")]),
+        ("ColdFormedPreferences", "AISI-16", 487, [(128, "01"), (132, "01"), (142, "5E40"), (150, "5E40"), (157, "807640"), (166, "6E40"), (174, "6E40"), (270, "E83F")]),
+    ];
+
+    /// <summary>Changes the code of a design (Design > ... > View/Revise Preferences > Design Code). A setting the two codes keep
+    /// alike stays as it is in the file. A code no file of ours has is refused by name.</summary>
+    /// <param name="record">SteelPreferences, ConcretePreferences or ColdFormedPreferences.</param>
+    public void SetDesignCode(string record, string code)
+    {
+        Unlocked();
+        var own = root.Field(record) ?? throw Refused($"the design code {code}: the file has no {record}");
+        var from = own.Field("Code")?.Text ?? "";
+        if (from == code) return;
+        var to = DesignCodeBytes.FirstOrDefault(c => c.Record == record && c.Code == code);
+        if (to.Bytes is null || !DesignCodeBytes.Any(c => c.Record == record && c.Code == from)) throw Refused($"the design code {from} changed to {code}: no SAP2000 file of ours has both");
+        var block = own.Items!.LastOrDefault(v => v.Kind == Kind.Raw);
+        if (block is null || block.Bytes.Length != to.Length) throw NoTemplate($"the {record} of the shape SAP2000 26.3 saved");
+        var b = (byte[])block.Bytes.Clone();
+        foreach (var (at, hex) in to.Bytes) Convert.FromHexString(hex).CopyTo(b, at);
+        block.Bytes = b;
+        SetText(own.Field("Code")!, code);
+        NotProven($"the design code {from} changed to {code}: look over that design's preferences");
+    }
+
+    /// <summary>Sets a material's grade, the text SAP2000 shows beside its type (the record's own Grade; "" is none).</summary>
+    public void SetMaterialGrade(string name, string grade)
+    {
+        Unlocked();
+        var m = List("Materials").Find(x => x.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no material {name}.");
+        SetText(m.Field("Grade") ?? throw NoTemplate("a material's grade"), grade);
+    }
+}

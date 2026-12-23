@@ -49,7 +49,7 @@ public sealed partial class EdbEdits
     public void SetSafe20DesignCode(string code)
     {
         var (slab, frame) = Safe20DesignPreferences();
-        if (EdbModel.Safe20CodeOf(code) is not { } to) throw Refused($"the slab design code {code}; where SAFE's record keeps that code's own factors is not known. The Engine writes {string.Join(", ", EdbModel.Safe20Codes.Select(c => c.Code))}");
+        if (EdbModel.Safe20CodeOf(code) is not { } to) { SetSafe20CodeName(slab, frame, code); return; }
         var editions = EdbModel.Safe20CodeOf(slab.Items![0].Text) is { } from && from.Aci && to.Aci;
         foreach (var (key, at, own) in editions ? [] : to.Factors)
         {
@@ -61,6 +61,24 @@ public sealed partial class EdbEdits
         SetText(frame.Items![0], to.InFile);
         SetSafe20FrameAsPhis(slab, frame, to);
         if (!Safe20ShownCodes.Contains(to.Code)) NotProven($"slab design code {to.Code}");
+        Changed();
+    }
+
+    /// <summary>The codes of the form's list these two versions have not got yet, by CSI's release notes (csiamerica.com, read
+    /// 2026-12-23): CSA A23.3-19 came in SAFE 20.3, ACI 318-25 in 23.0, KDS 14 20 00:2022 in 23.2. The 2023 Eurocode came in
+    /// ETABS 23.2, and SAFE's notes name none. // ETABS itself</summary>
+    static readonly string[] AfterSafe22Codes = ["ACI 318-25", "Eurocode 2-2023", "KDS 14 20 00:2022"], AfterSafe20Codes = [.. AfterSafe22Codes, "CSA A233-19"];
+
+    /// <summary>Sets a design code whose own factors' places are not known (EdbModel.Safe20Codes has the others): its name alone, in both records. SAFE 20.1's own save
+    /// of a changed code (slab-pref-code) changed the two names and no factor, as each code's own values stand beside each
+    /// other in the record, so another code of the form's list is its name too: said to be not proven (Ahmed 2026-12-23).</summary>
+    void SetSafe20CodeName(Value slab, Value frame, string code)
+    {
+        if (!CsiProMax.Model.ProgramForms.Codes(CsiProMax.Model.ProgramOptions.Safe, "slab").Contains(code)) throw Refused($"the design code {code}, which SAFE's slab design has not got");
+        if ((IsSafe20 ? AfterSafe20Codes : AfterSafe22Codes).Contains(code)) throw Refused($"the design code {code}, which is newer than SAFE {(IsSafe20 ? "20.1" : "22.7")}");
+        NotProven($"the design code {slab.Items![0].Text} changed to {code}");
+        SetText(slab.Items![0], code);
+        SetText(frame.Items![0], code);
         Changed();
     }
 

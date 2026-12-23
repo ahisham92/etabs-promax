@@ -1,0 +1,40 @@
+using static CsiProMax.ProgramFiles.RecordLayouts;
+
+namespace CsiProMax.ProgramFiles;
+
+/// <summary>
+/// A diaphragm nothing is on, deleted (define_diaphragm delete: D1 of the seventeen on Ahmed's run copy, 2026-12-23): the
+/// opposite of <see cref="AddDiaphragm"/> (24 of series 2), its record and its entry in each story's per-diaphragm lists
+/// taken out. Floors, joints and user loads name a diaphragm by its place, so a later one moves down one wherever it is
+/// named, as ETABS does for the other definitions (E1-E4 of 2026-12-05). No save of ETABS shows it: said not proven.
+/// </summary>
+public sealed partial class EdbEdits
+{
+    public void DeleteDiaphragm(string name)
+    {
+        var diaphragms = Model.Section(1).Items![DiaphragmList].Items ?? throw NoTemplate("the diaphragm list");
+        var at = DefinitionAt(diaphragms, d => d.Field("Name")?.Text, name, "diaphragm");
+        if (diaphragms.Count == 1) throw Refused($"deleting diaphragm {name}, the only one of the model");
+        var stories = Stories();
+        foreach (var story in stories)
+            for (var k = StoryDiaphragmFirst; k <= StoryDiaphragms; k++)
+                if (!Is(story, "Story", 3) || story.Items![k].Items?.Count != diaphragms.Count) throw NoTemplate($"story {story.Field("Name")?.Text}'s list {k} with one entry per diaphragm");
+        var areas = ItemsAt(ObjectsSection, ShellList).Select(a => a.Field("Diaphragm")).OfType<Value>().ToList();
+        var joints = ItemsAt(ObjectsSection, JointList).Where(j => j.Items is { Count: > JDiaphragm } && j.Items[JDiaphragm].Kind == Kind.Double).Select(j => j.Items![JDiaphragm]).ToList();
+        var loads = Model.Section(LoadsSection).All("UserLateralLoadSet").Where(r => r.Items is { Count: > 3 } && r.Items[3].Kind == Kind.List).SelectMany(r => r.Items![3].Items ?? []).ToList();
+        static int Place(Value joint) => BitConverter.ToInt32(joint.Bytes, 0);
+        if (areas.Any(d => d.Number == at) || joints.Any(j => Place(j) == at) || loads.Any(d => d.Number == at)) throw Refused($"deleting diaphragm {name}, which a floor, a joint or a user load is on");
+
+        diaphragms.RemoveAt(at - 1);
+        foreach (var story in stories)
+        {
+            for (var k = StoryDiaphragmFirst; k <= StoryDiaphragms; k++) story.Items![k].Items!.RemoveAt(at - 1);
+            foreach (var d in story.Items![StoryDiaphragms].Items!) if (Is(d, "StoryDiaphragm", 1)) { d.Items![0].Number = 0; d.Items[1].Number = 1; d.Items[2].Items = null; }
+        }
+        foreach (var d in areas) if (d.Number > at) d.Number--;
+        foreach (var d in loads) if (d.Number > at) d.Number--;
+        // The low four bytes hold the place; the high four stay as they are.
+        foreach (var j in joints) if (Place(j) > at) j.Bytes = [.. BitConverter.GetBytes(Place(j) - 1), .. j.Bytes[4..]];
+        Changed();
+    }
+}

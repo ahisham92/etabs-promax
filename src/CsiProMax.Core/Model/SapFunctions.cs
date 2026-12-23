@@ -181,10 +181,11 @@ public static class SapFunctions
         list.AddRange(rows);
     }
 
-    /// <summary>The power spectral density and steady state functions (SAP2000's only), as functions of the model.</summary>
+    /// <summary>The functions that are in SAP2000's own tables only, as functions of the model: power spectral density and steady
+    /// state, and a code's spectrum or a generated history read from a file that has its values and no curve.</summary>
     public static List<FunctionDef> Others(StructuralModel m) =>
-        (m.DefinitionTables ?? []).Where(t => IsTable(t.Key) && KindOf(t.Key) is "psd" or "steady")
-            .SelectMany(t => t.Value.Select(r => r.GetValueOrDefault("Name") ?? "").Distinct().Where(n => n.Length > 0).Select(n => new FunctionDef(n, KindOf(t.Key), Points(m, t.Key, n))))
+        (m.DefinitionTables ?? []).Where(t => IsTable(t.Key))
+            .SelectMany(t => t.Value.Select(r => r.GetValueOrDefault("Name") ?? "").Distinct().Where(n => n.Length > 0 && (KindOf(t.Key) is "psd" or "steady" || Points(m, t.Key, n).Count == 0)).Select(n => new FunctionDef(n, KindOf(t.Key), Points(m, t.Key, n))))
             .ToList();
 
     private static double Num(string? s) => double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : double.NaN;

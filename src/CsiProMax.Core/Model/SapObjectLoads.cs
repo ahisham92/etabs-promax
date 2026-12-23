@@ -42,7 +42,7 @@ public static class SapObjectLoads
         // ETABS 23.2 has no joint patterns: no Define or Assign item, no API setter and no table (checked on Ahmed's PC,
         // samples defs-L, 2026-12-05). The Engine's input is exactly ETABS's (Ahmed 2026-12-05), so an ETABS model takes none.
         if (m.Target == ProgramOptions.Etabs && option != "delete" && (table.Equals("Joint Pattern Assignments", StringComparison.OrdinalIgnoreCase)
-            || rows.Any(r => r.Any(kv => kv.Key.Equals("JtPattern", StringComparison.OrdinalIgnoreCase) && kv.Value.Length > 0))))
+            || rows.Any(r => r.Any(kv => kv.Key.Equals("JtPattern", StringComparison.OrdinalIgnoreCase) && kv.Value is not ("" or "None")))))
             throw new ArgumentException($"{StructuralModel.TargetName(ProgramOptions.Etabs)} has no joint patterns: they are SAP2000's. Make the model for SAP2000 first (set_model_program).");
         if (SapOtherObjects.IsLoad(table)) return AssignOther(m, table, objects, pattern, rows, option);
         var native = Own.ContainsKey(table);
@@ -195,12 +195,12 @@ public static class SapObjectLoads
                 return AnalysisDefs.LoadTokens("frame_point", pattern, new Dictionary<string, double> { [moment ? "moment" : "value"] = value, ["distance"] = Math.Clamp(at, 0, 1) }, etabsDir);
             }
             case "FRAME LOADS - TEMPERATURE":
-                if (!T(r, "Type", "Temperature").Equals("Temperature", StringComparison.OrdinalIgnoreCase) || T(r, "JtPattern", "").Length > 0) return null;
+                if (!T(r, "Type", "Temperature").Equals("Temperature", StringComparison.OrdinalIgnoreCase) || T(r, "JtPattern", "") is not ("" or "None")) return null;
                 return AnalysisDefs.LoadTokens("frame_temperature", pattern, new Dictionary<string, double> { ["temperature"] = N(r, "Temp") }, "");
             case "FRAME LOADS - STRAIN":
             {
                 var component = T(r, "Component", "Strain11");
-                if (T(r, "JtPattern", "").Length > 0 || !component.StartsWith("Strain", StringComparison.OrdinalIgnoreCase) || component.Length != 8) return null;
+                if (T(r, "JtPattern", "") is not ("" or "None") || !component.StartsWith("Strain", StringComparison.OrdinalIgnoreCase) || component.Length != 8) return null;
                 if (N(r, "Strain") == 0) return [];
                 return AnalysisDefs.LoadTokens("frame_strain", pattern, new Dictionary<string, double> { ["strain"] = N(r, "Strain") }, component[6..]);
             }
@@ -208,12 +208,12 @@ public static class SapObjectLoads
                 if (!plain) return null;
                 return N(r, "UnifLoad") == 0 ? [] : AnalysisDefs.LoadTokens("shell_uniform", pattern, new Dictionary<string, double> { ["value"] = N(r, "UnifLoad") }, etabsDir);
             case "AREA LOADS - TEMPERATURE":
-                if (!T(r, "Type", "Temperature").Equals("Temperature", StringComparison.OrdinalIgnoreCase) || T(r, "JtPattern", "").Length > 0) return null;
+                if (!T(r, "Type", "Temperature").Equals("Temperature", StringComparison.OrdinalIgnoreCase) || T(r, "JtPattern", "") is not ("" or "None")) return null;
                 return AnalysisDefs.LoadTokens("shell_temperature", pattern, new Dictionary<string, double> { ["temperature"] = N(r, "Temp") }, "");
             case "AREA LOADS - STRAIN":
             {
                 var component = T(r, "Component", "Strain11");
-                if (T(r, "JtPattern", "").Length > 0 || !component.StartsWith("Strain", StringComparison.OrdinalIgnoreCase) || component.Length != 8) return null;
+                if (T(r, "JtPattern", "") is not ("" or "None") || !component.StartsWith("Strain", StringComparison.OrdinalIgnoreCase) || component.Length != 8) return null;
                 if (N(r, "Strain") == 0) return [];
                 return AnalysisDefs.LoadTokens("shell_strain", pattern, new Dictionary<string, double> { ["strain"] = N(r, "Strain") }, component[6..]);
             }

@@ -1530,6 +1530,13 @@ public sealed partial class EdbEdits
 
     // ---------------------------------------------------------------- edit series 2 (ETABS 23.2, 2026-12-04 15:42-15:52 Cairo)
 
+    /// <summary>Keeps a copy of a support's record, for a model whose every support goes with the objects this save deletes (the lowest
+    /// story of 00-base, 2026-12-23).</summary>
+    public void KeepRestraintRecord() =>
+        restraintRecord = List(ObjectsSection, JointList, "joints").Select(j => j.Items?.ElementAtOrDefault(JRestraint)).FirstOrDefault(r => r is not null && Is(r, "JointRestraint", 1))?.Clone();
+
+    Value? restraintRecord;
+
     /// <summary>Sets a joint's restraint to fixed (all six) or pinned (UX UY UZ): the six flags and the code the program
     /// keeps beside them (32 fixed, 33 pinned; 11 of series 2 pinned base joint 7). Other combinations are refused until
     /// a save shows their code.</summary>
@@ -1539,7 +1546,7 @@ public sealed partial class EdbEdits
         var record = Find(joints, JName, joint, "joint", "Joint", 8);
         var restraint = record.Items![JRestraint];
         // A joint with no restraint yet gets a copy of another joint's record (the record holds only the flags and code).
-        if (restraint.Class is null && joints.Select(j => j.Items![JRestraint]).FirstOrDefault(r => Is(r, "JointRestraint", 1)) is { } other)
+        if (restraint.Class is null && (joints.Select(j => j.Items![JRestraint]).FirstOrDefault(r => Is(r, "JointRestraint", 1)) ?? restraintRecord) is { } other)
             record.Items[JRestraint] = restraint = Fresh(other);
         if (!Is(restraint, "JointRestraint", 1) || restraint.Items![2].Items is not { Count: 6 } dofs)
             throw Refused($"joint {joint}, which has no restraint record yet, in a model with no restrained joint to copy");
@@ -2135,7 +2142,8 @@ public sealed partial class EdbEdits
         if (IsSafe20 && top == bottom) { AddFrameTemperatureLoad(frame, pattern, top); return; }
         AddFrameTemperatureLoad(frame, pattern, 0);
         SafeTopAndBottom(FindFrame(frame).Field("TemperatureLoads")!.Items![^1], top, bottom);
-        if (IsSafe20) NotProven($"temperature on frame {frame}");
+        // Every frame temperature in Ahmed's SAFE 22.7 files has the two the same (22), so which one is the top is not shown.
+        if (IsSafe20 || top != bottom) NotProven($"temperature gradient on frame {frame}");
     }
 
     void SafeTopAndBottom(Value load, double top, double bottom)
@@ -3392,18 +3400,32 @@ public sealed partial class EdbEdits
         Changed();
     }
 
-    /// <summary>Releases a frame's minor (M2) and major (M3) moments at its ends, with no partial fixity: the third of
-    /// field 64's eight-byte slots holds M2 in its lower half and M3 in its upper half, each 1 for I, 2 for J, 3 for
-    /// both (ETABS 23.2's saves of beam 711, 2026-12-05: R31 M2 at I = 1, R30 M2 and M3 at both ends = 3 and 3; M3 as
-    /// series 2 and 3 proved). Other directions are not proven, so they are not written.</summary>
-    public void SetFrameReleases(string frame, int m2, int m3)
+    /// <summary>Releases a frame's minor (M2) and major (M3) moments at its ends (as <see cref="SetFrameReleases(string, int[], bool)"/>).</summary>
+    public void SetFrameReleases(string frame, int m2, int m3) => SetFrameReleases(frame, [0, 0, 0, 0, m2, m3]);
+
+    /// <summary>Releases a frame's ends, with no partial fixity: the first three of field 64's eight-byte slots hold P and V2, V3 and
+    /// T, M2 and M3, one in each half, each 1 for I, 2 for J, 3 for both (ETABS 23.2's saves of beam 711, 2026-12-05: R31 M2 at
+    /// I = 1, R30 M2 and M3 at both ends = 3 and 3; T at I in ETABS 20.2's Default file, whose 72 beams ETABS 23.2 writes as "TI M2I
+    /// M2J M3I M3J"; the named sets have the same order). All 0 with <paramref name="over"/> takes the releases away.</summary>
+    public void SetFrameReleases(string frame, int[] masks, bool over = false)
     {
-        if (m2 is < 0 or > 3 || m3 is < 0 or > 3 || m2 + m3 == 0) throw Refused($"releases M2 {m2} M3 {m3}; the saves released M2 and M3 at I, J or both");
+        if (masks.Length != 6 || masks.Any(m => m is < 0 or > 3) || !over && masks.All(m => m == 0)) throw Refused($"releases {string.Join(" ", masks)}; each is at I, J or both");
         var record = FindFrame(frame);
-        if (record.Items![LabelsAt(record)].Items is not { Count: 6 } slots || slots[FReleaseSlot].Kind != Kind.Double) throw NoTemplate("a frame's label list of six");
-        if (BitConverter.ToInt64(slots[FReleaseSlot].Bytes) != 0) throw Refused($"frame {frame}, which has releases already; the saves released a frame with none");
-        slots[FReleaseSlot].Bytes = BitConverter.GetBytes(((long)m3 << 32) | (long)m2);
+        if (record.Items![LabelsAt(record)].Items is not { Count: 6 } slots || slots.Take(3).Any(s => s.Kind != Kind.Double)) throw NoTemplate("a frame's label list of six");
+        if (slots.Take(3).Any(s => BitConverter.ToInt64(s.Bytes) != 0))
+        {
+            if (!over) throw Refused($"frame {frame}, which has releases already; the saves released a frame with none");
+            if (record.Field("Fixity")?.Class is not null) throw Refused($"frame {frame}, whose releases have partial fixity springs");
+        }
+        for (var k = 0; k < 3; k++) slots[k].Bytes = BitConverter.GetBytes(((long)masks[2 * k + 1] << 32) | (long)masks[2 * k]);
         Changed();
+    }
+
+    /// <summary>A frame's release masks of P, V2, V3, T, M2 and M3 (1 I, 2 J, 3 both), or null when it has none or the slots hold something else.</summary>
+    public static int[]? ReleasesOf(IReadOnlyList<Value> slots)
+    {
+        var masks = slots.Take(3).Select(s => BitConverter.ToInt64(s.Bytes)).SelectMany(v => new[] { v & 0xFFFFFFFF, v >> 32 }).ToArray();
+        return masks.Any(m => m is < 0 or > 3) || masks.All(m => m == 0) ? null : masks.Select(m => (int)m).ToArray();
     }
 
     const int LivePatternType = 3, NotionalPatternType = 12;
@@ -3495,7 +3517,7 @@ public sealed partial class EdbEdits
 
     const int FReleaseSlot = 2;
     /// <summary>A frame's six label slots: field 64, or 56 in SAFE 20.1's Frame@14 (safe20-edits4/07, Ehab 2026-12-06).</summary>
-    static int LabelsAt(Value frame) => frame.Format == Safe20Frame ? FLabels - 8 : FLabels;
+    static int LabelsAt(Value frame) => frame.Format <= 16 ? FLabels - 8 : FLabels;
 
     /// <summary>A new frame copied from one of the model's has no releases and no pier or spandrel label of the copy's
     /// (field 64 slots 2 and 5): the template could hold them once a truss's released verticals were saved (every-button
@@ -3503,9 +3525,10 @@ public sealed partial class EdbEdits
     void NoReleaseOrPier(Value frame)
     {
         NoAssignmentsOfCopied(frame);
+        if (IsSafeFile) EdbSafeValues.NoOverwrites(frame);
         if (IsSafe227) Safe227NewFrame(frame);
         if (frame.Items![LabelsAt(frame)].Items is { Count: 6 } slots)
-            foreach (var k in new[] { FReleaseSlot, FPierSlot }) if (slots[k].Kind == Kind.Double) slots[k].Bytes = new byte[8];
+            foreach (var k in new[] { 0, 1, FReleaseSlot, FPierSlot }) if (slots[k].Kind == Kind.Double) slots[k].Bytes = new byte[8];
     }
 
     /// <summary>Adds a time history function of the user's, time and value pairs (174 of series 3: TH1 through (0, 0),
@@ -4304,7 +4327,7 @@ public sealed partial class EdbEdits
             var f = joint.Items!;
             // A new joint's punching record holds no design yet: the base joint's, which has none, with its field 197 of
             // item 46 at 0, as SAFE 20.1 saved them (safe20-edits3/01).
-            if (story != bottom) { f[JPunch] = theirs[(int)tj[0].Number - 1].Items![JPunch].Clone(); NewGuids(f[JPunch]); }
+            if (story != bottom) { f[JPunch] = theirs[(int)tj[0].Number - 1].Items![JPunch].Clone(); NewGuids(f[JPunch]); NoSafePunching(joint); }
             if (f[JPunch].Items is { Count: 51 } fresh && fresh[46].Items is { Count: > 197 } p46 && p46[197].Kind is Kind.Byte or Kind.Int32) p46[197].Number = 0;
             SetText(f[JName], FirstFreeNumber(joints, JName));
             f[JNumber].Number = point;
@@ -4339,6 +4362,9 @@ public sealed partial class EdbEdits
         SetText(g[FName], name);
         g[FBay].Number = line == 0 ? columnBays.Count : line;
         g[FStory].Number = top;
+        // On a story added on top the copied column's first story flag is 0: SAFE 20.1 set it on the new column when it saved
+        // our file again (safe20-not-proven-saved.FDB, Ehab 2026-12-23).
+        if (top == 1 && g[FAt(127)].Items is { Count: > 0 } storyFlags) storyFlags[0].Number = 1;
         SetInts(g[FJoints], ends[0], ends[1]);
         GiveSection(g, sectionIndex);
         SetDouble(g[FLength], zTop - zBottom);
@@ -4606,6 +4632,8 @@ public sealed partial class EdbEdits
     {
         var copy = template.Clone();
         NewGuids(copy);
+        EdbSafeValues.NoDropPanel(copy); // a new section of SAFE's never takes the drop panel or design flange of the one copied
+        if (copy.Class == "Joint") NoSafePunching(copy);
         return copy;
     }
 
