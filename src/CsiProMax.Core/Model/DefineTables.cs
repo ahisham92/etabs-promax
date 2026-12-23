@@ -560,6 +560,17 @@ public static class DefineTables
         if (BarSizes(fs).Count > 0) KeepBarNames(m, fs, type, values);
     }
 
+    /// <summary>A concrete rectangle made a beam or a column: the bar materials stay, the rest is the program's own new section's of that kind.</summary>
+    public static void SetRebarType(StructuralModel m, string section, bool beam)
+    {
+        var was = Rebar(m, section);
+        m.Passthrough.Find(x => x.Heading == "CONCRETE SECTIONS")?.Lines.RemoveAll(l => E2kText.Tokenize(l) is { Count: > 1 } t && t[0] == "CONCRETESECTION" && E2kText.Unquote(t[1]) == section);
+        m.AddRebarLine(section, beam);
+        var bars = (was ?? []).Where(kv => kv.Key is "LONGBARMATERIAL" or "CONFINEBARMATERIAL").ToDictionary(kv => kv.Key, kv => kv.Value);
+        if (bars.Count > 0) SetRebar(m, section, bars);
+        if (beam && m.FrameSections.Find(x => x.Name == section) is { Tables: { } tables } s && tables.Remove(ColumnReinforcing) && tables.Count == 0) s.Tables = null;
+    }
+
     /// <summary>A column's bars by name follow an area typed for them: the size of that area, or no name when no size has
     /// it (the names are on every column of an opened file, 2026-12-23). A corner bar that was the longitudinal one
     /// stays so. A beam has none.</summary>

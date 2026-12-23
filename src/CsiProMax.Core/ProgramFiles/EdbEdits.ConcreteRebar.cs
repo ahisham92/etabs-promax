@@ -24,7 +24,9 @@ public sealed partial class EdbEdits
         {
             switch (key)
             {
-                case "TYPE": case "TRANSREINF" when value == "TIES": break;
+                case "TYPE": break;
+                // Ties or spiral beside the bar layout, as the program's own API numbers them (1, 2); every column seen has ties.
+                case "TRANSREINF" when column && value is "TIES" or "SPIRAL": c[11].Number = value == "SPIRAL" ? 2 : 1; break;
                 case "LONGBARMATERIAL": c[1].Number = Index(value); break;
                 case "CONFINEBARMATERIAL": c[2].Number = Index(value); break;
                 case "COVERTOP" when !column: SetDouble(c[4], Num(key)); break;
@@ -39,9 +41,10 @@ public sealed partial class EdbEdits
                 case "CONFINEBARSPACING" when column: SetDouble(c[23], Num(key)); break;
                 case "NUMCONFINEBARS3" when column: c[24].Number = Whole(key); break;
                 case "NUMCONFINEBARS2" when column: c[25].Number = Whole(key); break;
-                case "DESIGNCHECK" when column && value == "DESIGN": c[16].Number = 1; break;
+                case "DESIGNCHECK" when column && value is "DESIGN" or "CHECK": c[16].Number = value == "DESIGN" ? 1 : 0; break;
                 case "PATTERN" when column:
                     var p = value.Split('-');
+                    if (p[0] == "C" && s.Field("Shape")!.Number == 8) throw Refused($"a ring of bars ({value}) on section {name}, a rectangle, which the program lays out in rows");
                     if (p is ["C", var n] && long.TryParse(n, out var bars)) c[13].Number = bars;
                     else if (p is ["R", var n3, var n2] && long.TryParse(n3, out var b3) && long.TryParse(n2, out var b2)) { c[15].Number = b3; c[14].Number = b2; }
                     else throw Refused($"bar pattern {value}");

@@ -38,7 +38,7 @@ public static partial class EdbSave
         foreach (var (table, rows) in tables)
         {
             var left = rows.Select(r => rows.Count == 1
-                ? r.Where(kv => kv.Key != "Notes" && !(kind == "frame section" && kv.Key == "Color" && (kv.Value.Length == 0 || ColourNumber(kv.Value) is not null))
+                ? r.Where(kv => kv.Key != "Notes" && !(kind != "material" && kv.Key == "NotAutoFact" && E2k.E2kText.TryNumber(kv.Value, out var factor) && factor > 0) && !(kind == "frame section" && kv.Key == "Color" && (kv.Value.Length == 0 || ColourNumber(kv.Value) is not null))
                     && !(kind == "frame section" && kv.Key == "FilletRad" && E2k.E2kText.TryNumber(kv.Value, out _))).ToDictionary(kv => kv.Key, kv => kv.Value)
                 : r).Where(r => r.Count > 0).ToList();
             if (left.Count > 0) copy[table] = left;

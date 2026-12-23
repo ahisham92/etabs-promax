@@ -243,7 +243,7 @@ public static partial class EdbModel
             // (2026-12-14): E1 None, E2 User (USERUBC97), E3 Curves, E4 Stories, E5 Code (EdbEdits.Llrf).
             // 0 is a new model's code not set yet (00-base, 23.2): the program writes its default, ASCE7-10. 2 is ASCE7-05
             // (W07 of FINALSAVES2, ETABS Plus 23.2 2026-12-17: Tributary Area ASCE7-05 with All Forces/Components).
-            var code = I(llrf, 2) switch { 0 or 3 => "ASCE7-10", 2 => "ASCE7-05", 6 => "Eurocode 1991:2002", 12 => "UBC97", var m => "Method" + m };
+            var code = I(llrf, 2) switch { 0 or 3 => "ASCE7-10", 2 => "ASCE7-05", var m => EdbEdits.LlrfCodeNumbers.FirstOrDefault(c => c.Value == m).Key ?? "Method" + m };
             // Field 10 is Application to Columns, 1 All Forces/Components: COLUMNALLFORCES "YES" after the minimums (F1, 2026-12-14).
             string[] Mins() => [.. I(llrf, 11) == 1 ? ["USEDEFAULTMIN", Q("YES")] : new[] { "USEDEFAULTMIN", Q("NO"), "MINSINGLE", N(D(llrf, 5)), "MINMULTI", N(D(llrf, 6)) },
                 .. I(llrf, 10) == 1 ? new[] { "COLUMNALLFORCES", Q("YES") } : []];
@@ -392,8 +392,8 @@ public static partial class EdbModel
                     case 1: Steel(name, m.Field("Steel")!, m); break;
                     case 2: Concrete(name, m.Field("Concrete")!, m); break;
                     case 3: Other(name, m); break;
-                    case 6: Rebar(name, m.Field("Rebar")!); break;
-                    case 7: Tendon(name, m.Field("Tendon")!); break;
+                    case 6: Rebar(name, m.Field("Rebar")!, m); break;
+                    case 7: Tendon(name, m.Field("Tendon")!, m); break;
                 }
             }
         }
@@ -413,16 +413,25 @@ public static partial class EdbModel
             if (user) CurvePoints(name, m.Field("SSCurve2"));
         }
 
-        void Rebar(string name, Value s)
+        void Rebar(string name, Value s, Value m)
         {
             Line("MATERIAL", name, "FY", N(D(s, 0)), "FU", N(D(s, 1)), "FYE", N(D(s, 2)), "FUE", N(D(s, 3)));
+            ModalRatio(name, m);
             Line(["MATERIAL", name, "HYSTYPE", Q(Word(HysTypes, I(s, 5))), "SSTYPE", Q(I(s, 4) switch { 1 => "Simple", 2 => "Park", _ => "User" }),
                 "STRAINATHARDENING", N(D(s, 8)), "STRAINATULTIMATE", N(D(s, 9)), "FINALSLOPE", N(D(s, 10)), .. Acceptance(s.Field("Acceptance")!)]);
         }
 
-        void Tendon(string name, Value s)
+        // A rebar's and a tendon's modal damping ratio, on the word a steel's and a concrete's have (series 3, 149b: the same
+        // damping record on every material); without it a ratio given to one was written and not read back (2026-12-23).
+        void ModalRatio(string name, Value m)
+        {
+            if (m.Field("Damping") is { Items: not null } damping && damping.Items[0].Double != 0) Line("MATERIAL", name, "MODALRATIO", N(damping.Items[0].Double));
+        }
+
+        void Tendon(string name, Value s, Value m)
         {
             Line("MATERIAL", name, "FY", N(D(s, 0)), "FU", N(D(s, 1)));
+            ModalRatio(name, m);
             Line(["MATERIAL", name, "HYSTYPE", Q(Word(HysTypes, I(s, 3))), "SSTYPE", Q(I(s, 2) switch { 1 => "250ksi", 2 => "270ksi", _ => "User" }),
                 "FINALSLOPE", N(D(s, 5)), .. Acceptance(s.Field("Acceptance")!)]);
         }
@@ -437,7 +446,7 @@ public static partial class EdbModel
             // A user curve (type 0) has no strain at f'c, ultimate strain or final slope on that line: its points follow it
             // as STRAIN STRESS POINTID lines (CUSER in the tables-a capture, 2026-12-04).
             var user = c.Field("SSCurveType")!.Number is not (1 or 2);
-            Line(["MATERIAL", name, "HYSTYPE", Q(Word(HysTypes, hys)), .. hys == 4 ? ["ENERGYDEGFACT", N(D(c.Field("Hysteresis")!, 4))] : Array.Empty<string>(), "SSTYPE", Q(c.Field("SSCurveType")!.Number switch { 1 => "Simple", 2 => "Mander", _ => "User" }),
+            Line(["MATERIAL", name, "HYSTYPE", Q(Word(HysTypes, hys)), .. hys == 4 ? ["ENERGYDEGFACT", N(D(c.Field("Hysteresis")!, 7))] : Array.Empty<string>(), "SSTYPE", Q(c.Field("SSCurveType")!.Number switch { 1 => "Simple", 2 => "Mander", _ => "User" }),
                 .. user ? Array.Empty<string>() : ["STRAINATFC", N(D(c, 6)), "STRAINATULTIMATE", N(D(c, 7)), "FINALSLOPE", N(D(c, 8))], .. Acceptance(c.Field("Acceptance")!)]);
             if (user) CurvePoints(name, m.Field("SSCurve2"));
         }
@@ -503,7 +512,8 @@ public static partial class EdbModel
                     continue;
                 }
                 var words = new List<string> { "FRAMESECTION", name, "MATERIAL", Q(Material(I(f, 6))) };
-                if (SafeShapeWords(f) is { } safe) { Line([.. words, .. safe]); continue; }
+                string[] notional = f.Field("TimeDependent") is { Items: not null } td && td.Items[0].Number == 1 ? ["NOTIONALUSERVALUE", N(td.Items[1].Double)] : [];
+                if (SafeShapeWords(f) is { } safe) { Line([.. words, .. safe, .. notional]); continue; } // a tee's too (P0155, 2026-12-23)
                 if (Text(f.Field("FileSection")) is { } fromFile)
                 {
                     words.AddRange(["SHAPE", Q(fromFile)]);
@@ -517,7 +527,7 @@ public static partial class EdbModel
                     words.AddRange(["SHAPE", Q(Tee(f) ? "Concrete Tee" : ShapeName(f, MaterialType(I(f, 6))))]);
                     words.AddRange(Tee(f) ? ["D", N(f.Field("T3")!.Double), "B", N(f.Field("T2")!.Double), "TF", N(D(f, 14)), "TW", N(D(f, 15))] : ShapeSizes(f, MaterialType(I(f, 6)) != 2));
                 }
-                if (f.Field("TimeDependent") is { Items: not null } td && td.Items[0].Number == 1) words.AddRange(["NOTIONALUSERVALUE", N(td.Items[1].Double)]);
+                words.AddRange(notional);
                 Line([.. words]);
             }
             foreach (var f in all)
@@ -566,6 +576,7 @@ public static partial class EdbModel
                 8 => steel ? "Steel Rectangular" : "Concrete Rectangular",
                 9 => steel ? "Steel Circle" : "Concrete Circle",
                 7 when steel => "Steel Pipe", // T02 of the big test (2026-12-06)
+                2 when steel => "Steel Channel", 6 when steel => "Steel Tube", // EdbEdits.SteelProfiles.cs
                 4 when steel => "Steel Angle", // V01 of the big test (2026-12-06): D B TF TW as its .e2k export
                 62 when !steel => "Concrete Trapezoid", // I10, K04 (2026-12-05)
                 var s => "Shape" + s,
@@ -586,7 +597,7 @@ public static partial class EdbModel
                 8 => ["D", N(t3), "B", N(t2)],
                 9 => ["D", N(t3)],
                 7 => ["D", N(t3), "T", N(D(f, 15))],
-                4 when steel => ["D", N(t3), "B", N(t2), "TF", N(D(f, 14)), "TW", N(D(f, 15))],
+                2 or 4 or 6 when steel => ["D", N(t3), "B", N(t2), "TF", N(D(f, 14)), "TW", N(D(f, 15))],
                 62 => ["D", N(t3), "B", N(t2), "BB", N(D(f, bottom))],
                 _ => ["D", N(t3), "B", N(t2)],
             };
@@ -604,7 +615,7 @@ public static partial class EdbModel
                 if (I(c, 3) == 1)
                 {
                     var circle = f.Field("Shape")!.Number == 9;
-                    words.AddRange(["TYPE", Q("Column"), "PATTERN", Q(circle ? $"C-{I(c, 13)}" : $"R-{I(c, 15)}-{I(c, 14)}"), "TRANSREINF", Q("TIES"),
+                    words.AddRange(["TYPE", Q("Column"), "PATTERN", Q(circle ? $"C-{I(c, 13)}" : $"R-{I(c, 15)}-{I(c, 14)}"), "TRANSREINF", Q(I(c, 11) == 2 ? "SPIRAL" : "TIES"),
                         "DESIGNCHECK", Q(I(c, 16) == 1 ? "DESIGN" : "CHECK"), "COVER", N(D(c, 12)), "LONGBARAREA", N(D(c, 20)), "CONFINEBARAREA", N(D(c, 22)), "CONFINEBARSPACING", N(D(c, 23))]);
                     if (!circle) words.AddRange(["NUMCONFINEBARS3", I(c, 24).ToString(CultureInfo.InvariantCulture), "NUMCONFINEBARS2", I(c, 25).ToString(CultureInfo.InvariantCulture)]);
                 }
