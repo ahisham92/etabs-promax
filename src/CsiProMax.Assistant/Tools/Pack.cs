@@ -205,6 +205,9 @@ public static class Pack
         /// <summary>What the helper windows did (PackHelpers), when there were any.</summary>
         public JsonNode? Helpers { get; set; }
 
+        /// <summary>The load assignment tables taken from the model that ran, by table name (<see cref="OwnLoads"/>): the program is not asked for them.</summary>
+        public IReadOnlyDictionary<string, TableData>? Own { get; set; }
+
         /// <summary>The rows each table had as the program gave it, by table name (Missing checks the pack against them).</summary>
         public JsonObject ReadRows()
         {
@@ -223,7 +226,7 @@ public static class Pack
             catch (Exception ex) when (ex is not OutOfMemoryException) { /* only a report */ }
             var watch = System.Diagnostics.Stopwatch.StartNew();
             var rows = -1;
-            try { var data = ReadTable(e, t.Key, cases, combos); rows = data.Rows.Count; return data; }
+            try { var data = Own?.GetValueOrDefault(t.Name) ?? ReadTable(e, t.Key, cases, combos); rows = data.Rows.Count; return data; }
             finally
             {
                 lock (_tables) _tables.Add((t.Name, rows, watch.ElapsedMilliseconds));
@@ -255,7 +258,7 @@ public static class Pack
         JsonObject? checks, JsonArray? comments, int mostRows = DefaultMostRows, string by = "", bool withTables = true,
         IReadOnlyList<string>? designFiles = null, bool instabilities = false, JsonObject? auto = null, string? fileAs = null, bool zip = true, Packs.PackHelpers? helpers = null, string? modelStamp = null, bool quick = false, Func<TableName, bool>? later = null,
         bool envelopes = false, IReadOnlyList<string>? objectCombos = null, bool objectCasesOnly = false, Func<TableName, bool>? leaveOut = null,
-        IReadOnlyDictionary<string, Combos.Def>? buildCombos = null, bool onlyLater = false)
+        IReadOnlyDictionary<string, Combos.Def>? buildCombos = null, bool onlyLater = false, Model.StructuralModel? ran = null)
     {
         // Every table is listed once and read once while the pack is written (with the checks before it, when the caller
         // started the session): the program is not asked again for what it gave already.
@@ -339,6 +342,19 @@ public static class Pack
             else wanted.Add(t);
         }
         if (cases.Count == 0 && combos.Count == 0) { cases = e.LoadCases(); combos = e.Combos(); }
+        // A large Engine run: the load assignments are the engineer's input, held by the model that ran (ran), and took ETABS
+        // 10 minutes to list. Only those the program lists are taken, so none is shown that it does not have.
+        if (ran is not null)
+        {
+            TableData? Read(string name)
+            {
+                try { return known.FirstOrDefault(t => t.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) is { } t ? timing.Read(e, t, cases, combos) : null; }
+                catch (EtabsException) { return null; } // asked again in its turn, and named in the notes there
+            }
+            timing.Own = OwnLoads.Of(ran, e.Program, info.Force, info.Length, Read);
+            var taken = known.Where(t => !t.Empty && timing.Own.ContainsKey(t.Name)).Select(t => t.Name).ToList();
+            if (taken.Count > 0) notes.Add($"Taken from the model that ran, not asked of {e.Program.Name}: {string.Join(", ", taken)}.");
+        }
         var tables = new JsonObject();
         foreach (var t in wanted.DistinctBy(t => t.Key))
         {
