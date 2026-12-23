@@ -1492,7 +1492,8 @@ public static partial class EdbSave
         else
             // ETABS: the same fields a new material of that type is given, and its curves emptied as a new one's are, for the
             // program to work out from the new strength. Changing the C 50MPa of Ahmed's run copy was refused (2026-12-23). E alone
-            // (38 of series 2) and Fy or Fu alone (145 to 147) are ETABS's own saves; the rest is not proven.
+            // (38 of series 2), Fy or Fu alone (145 to 147) and a steel's, a concrete's and a rebar's strength (RN2, 2026-12-23) are ETABS's
+            // own saves; a tendon's, and a weight, U, A or grade, are not proven.
             foreach (var m in now.Materials)
             {
                 if (was.Materials.Find(x => x.Name == m.Name) is not { } old || old.Type != m.Type || !(m.IsConcrete || m.Type is "Steel" or "Rebar" or "Tendon")) continue;
@@ -1504,7 +1505,8 @@ public static partial class EdbSave
                 var (mn, type, concrete) = (m.Name, m.Type, m.IsConcrete);
                 var (wt, ev, uv, av, fc) = (m.Number("WEIGHTPERVOLUME"), m.Number("E"), m.Number("U"), m.Number("A"), m.Number("FC"));
                 var (fy, fu, fye, fue) = (m.Number("FY"), m.Number("FU"), m.Number("FYE"), m.Number("FUE"));
-                Do($"material {mn}: values changed{NotProvenMark}", e =>
+                var seen = type != "Tendon" && grade is null && Same("WEIGHTPERVOLUME") && Same("U") && Same("A");
+                Do($"material {mn}: values changed{(seen ? "" : NotProvenMark)}", e =>
                 {
                     if (type is "Rebar" or "Tendon") e.SetUniaxialMaterial(mn, grade, wt, ev, av, fy, fu, fye, fue);
                     else if (basic || grade is not null) e.SetMaterialValues(mn, grade, wt, ev, uv, av);
@@ -3139,9 +3141,7 @@ public static partial class EdbSave
                      .Where(x => x.Words.Count == 2 && !nowGroups.Contains(x.Words[1])).ToList())
         {
             var gname = Uq(gone.Words[1]);
-            var others = GroupDefs.Groups(was);
-            var before = now.Target != "safe" && others.Count > 0 && others[^1].Name != gname; // others after it, EdbEdits.GroupDeletes.cs
-            Delete(0, $"delete group {gname}{(before ? NotProvenMark : "")}", e => e.DeleteGroup(gname)); // first, so a group renamed (taken off, then made again with its members) frees the last place
+            Delete(0, $"delete group {gname}", e => e.DeleteGroup(gname)); // first, so a group renamed (taken off, then made again with its members) frees the last place
             takenLines.Add(gone.Text);
             takenLines.UnionWith(lineDiffs.Where(d => d.StartsWith("only in the file: GROUP ", StringComparison.Ordinal) && E2kText.Tokenize(d["only in the file: ".Length..]) is { Count: > 2 } t && t[1] == gone.Words[1]));
         }
@@ -3149,7 +3149,7 @@ public static partial class EdbSave
         foreach (var d in was.Diaphragms.Where(d => now.Diaphragms.All(x => x.Name != d.Name)).ToList())
         {
             if (lineDiffs.FirstOrDefault(x => x.StartsWith("only in the file: DIAPHRAGM ", StringComparison.Ordinal) && Uq(E2kText.Tokenize(x["only in the file: ".Length..])[1]) == d.Name) is not { } line) continue;
-            Delete(0, $"delete diaphragm {d.Name}{NotProvenMark}", e => e.DeleteDiaphragm(d.Name));
+            Delete(0, $"delete diaphragm {d.Name}", e => e.DeleteDiaphragm(d.Name));
             takenLines.Add(line);
         }
         // The points and widths of a design strip in its STRIP lines, in order: the first names its segments and its start,
