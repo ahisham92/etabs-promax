@@ -37696,20 +37696,30 @@ function etDxfParse(text) {
   const polys = [], marks = [], count = {}, blockLayers = new Set();
   let section = "", kind0 = "";
   const flush = () => { if (ent && ent.type === "LINE" && ent[10] != null && ent[11] != null) lines.push({layer: ent[8] || "0", x1: +ent[10], y1: +ent[20], x2: +ent[11], y2: +ent[21], z1: +(ent[30] || 0), z2: +(ent[31] || 0)});
-    if (poly && poly.pts.length > 1) { polys.push(poly); for (let i = 1; i < poly.pts.length + (poly.closed ? 1 : 0); i++) { const a = poly.pts[i - 1], b = poly.pts[i % poly.pts.length]; lines.push({layer: poly.layer, x1: a[0], y1: a[1], x2: b[0], y2: b[1], z1: poly.z, z2: poly.z, poly: true}); } }
+    if (poly && poly.old) { if (poly.pts.length > 1 && !(poly.flag & 80)) polys.push(poly); else count[poly.layer] = (count[poly.layer] || 0) + 1; }
+    else if (poly && poly.pts.length > 1) { polys.push(poly); for (let i = 1; i < poly.pts.length + (poly.closed ? 1 : 0); i++) { const a = poly.pts[i - 1], b = poly.pts[i % poly.pts.length]; lines.push({layer: poly.layer, x1: a[0], y1: a[1], x2: b[0], y2: b[1], z1: poly.z, z2: poly.z, poly: true}); } }
     if (other) { count[other.layer] = (count[other.layer] || 0) + 1; if (other.type === "POINT" || other.type === "INSERT") marks.push({type: other.type, layer: other.layer, x: other[10] || 0, y: other[20] || 0, z: other[30] || 0, turn: other[50] || 0}); }
-    ent = null; poly = null; other = null; };
-  let other = null;
+    if (face) { const at = [0, 1, 2, 3].filter(n => face[10 + n] != null).map(n => [face[10 + n], face[20 + n] || 0, face[30 + n] || 0]), pts = at.filter((c, n) => !at.slice(0, n).some(b => b.every((v, m) => v === c[m])));
+      if (pts.length > 2) polys.push({layer: face.layer, pts, closed: true, z: pts[0][2]}); }
+    ent = null; poly = null; other = null; face = null; };
+  // An older POLYLINE keeps its corners in the VERTEX entities after it (its flag 8: a 3D one, each corner at its own height; 16 and
+  // 64: a mesh, which is not read), and a 3DFACE its three or four in itself. They count as floors, not as grid lines.
+  let other = null, face = null;
   let inEnt = false;
   for (let i = 0; i + 1 < t.length; i += 2) { const c = +t[i], v = t[i + 1];
     // The layers that take part in a block: a block's own and what is drawn in it, and where one is inserted.
     if (c === 0) kind0 = v; else if (c === 2 && t[i - 1] === "SECTION") section = v; else if (c === 8 && (section === "BLOCKS" || (section === "ENTITIES" && kind0 === "INSERT"))) blockLayers.add(v);
     if (c === 0 && v === "SECTION") { flush(); continue; }
     if (c === 2 && t[i - 1] === "SECTION") inEnt = v === "ENTITIES";
-    if (c === 0) { flush(); if (!inEnt) { ent = v === "LAYER" ? {type: "LAYERDEF"} : null; continue; } if (v === "LINE") ent = {type: "LINE"}; else if (v === "LWPOLYLINE") poly = {layer: "0", pts: [], closed: false, z: 0}; else if (v !== "ENDSEC" && v !== "EOF" && v !== "SEQEND") other = {type: v, layer: "0"}; continue; }
+    if (c === 0 && inEnt && poly && poly.old && v === "VERTEX") { poly.corner = [0, 0, 0]; poly.pts.push(poly.corner); continue; }
+    if (c === 0) { flush(); if (!inEnt) { ent = v === "LAYER" ? {type: "LAYERDEF"} : null; continue; } if (v === "LINE") ent = {type: "LINE"}; else if (v === "LWPOLYLINE") poly = {layer: "0", pts: [], closed: false, z: 0}; else if (v === "POLYLINE") poly = {layer: "0", pts: [], closed: false, z: 0, old: true, flag: 0}; else if (v === "3DFACE") face = {layer: "0"}; else if (v !== "ENDSEC" && v !== "EOF" && v !== "SEQEND") other = {type: v, layer: "0"}; continue; }
     if (other) { if (c === 8) { other.layer = v; layers.add(v); } else if ([10, 20, 30, 50].includes(c)) other[c] = +v; continue; }
     if (ent && ent.type === "LAYERDEF" && c === 2) { layers.add(v); continue; }
     if (ent && ent.type === "LINE") { if (c === 8) { ent[8] = v; layers.add(v); } else if ([10, 20, 30, 11, 21, 31].includes(c)) ent[c] = +v; continue; }
+    if (face) { if (c === 8) { face.layer = v; layers.add(v); } else if (c >= 10 && c <= 33) face[c] = +v; continue; }
+    if (poly && poly.old) { const at = poly.corner;
+      if (c === 8 && !at) { poly.layer = v; layers.add(v); } else if (c === 70 && !at) { poly.flag = +v; poly.closed = (+v & 1) === 1; } else if (c === 30 && !at) poly.z = +v;
+      else if (at && (c === 10 || c === 20)) at[c / 10 - 1] = +v; else if (at && c === 30) at[2] = poly.flag & 8 ? +v : poly.z; continue; }
     if (poly) { if (c === 8) { poly.layer = v; layers.add(v); } else if (c === 38) poly.z = +v; else if (c === 70) poly.closed = (+v & 1) === 1; else if (c === 10) poly.pts.push([+v, 0]); else if (c === 20 && poly.pts.length) poly.pts[poly.pts.length - 1][1] = +v; } }
   flush();
   return {lines, polys, marks, others: count, blockLayers, layers: [...layers].sort((a, b) => a.localeCompare(b, "en", {numeric: true}))};
@@ -37814,12 +37824,13 @@ async function etDxfModel(path, kind) {
   // Level lists the stories without Base, top first; DXF File Units opens at mm and Ignore Lines Shorter Than at 1 in
   // those units; Global Up Direction has X, Y, Z, -X, -Y, -Z. The property lists are by name (A-LatBm, A-LatCol,
   // BM300x500 ... W10X100, W10X112, W10X12), Beam opening at the first beam-named section (A-LatBm), Column and Brace at
-  // the first column-named one (A-LatCol), Floor (Deck1) and Wall (Wall1) at their first.
+  // the first column-named one (A-LatCol; ETABS's lists leave out its own A-CompBm, A-GravBm and A-GravCol, which the
+  // model has: W32's picture and brace, 2026-12-23), Floor (Deck1) and Wall (Wall1) at their first.
   const byName = a => [...a].sort((x, y) => { const p = String(x).toUpperCase(), r = String(y).toUpperCase(); return p < r ? -1 : p > r ? 1 : 0; });
   const gs0 = (defs && defs.grid_systems) || [((defs && defs.grid_system) || {}).name || "G1"], systems = byName(gs0), lens = ["in", "ft", "mm", "cm", "m"], lu = (u.l || "m").toLowerCase();
   const base = (defs.base || {}), elev = new Map([[base.name || "Base", base.elevation || 0]]); let z = base.elevation || 0;
   (defs.stories || []).forEach(s => { z += Number(s.height) || 0; elev.set(s.name, z); });
-  const stories = [...elev.keys()].reverse().filter(n => n !== (base.name || "Base")), fs = byName((defs.frame_sections || []).map(x => x.name || x)), ss = defs.shell_sections || [];
+  const stories = [...elev.keys()].reverse().filter(n => n !== (base.name || "Base")), fs = byName((defs.frame_sections || []).map(x => x.name || x)).filter(n => !/^A-(CompBm|GravBm|GravCol)$/.test(n)), ss = defs.shell_sections || [];
   const sh = k => ss.filter(x => !x.kind || x.kind === k).map(x => x.name || x), slabs = byName(sh("slab").concat(sh("deck")).filter((v, i, a) => a.indexOf(v) === i)), walls = byName(sh("wall"));
   const named = (list, re) => list.find(n => re.test(n)) || list[0];
   // Each layer box opens with its first line highlighted in blue, as ETABS's list boxes do (DXF Import - Floor Plan.jpg);
@@ -37832,7 +37843,7 @@ async function etDxfModel(path, kind) {
   const bmDef = named(fs, /Bm|Beam/i), colDef = named(fs, /Col/i);
   const side = `<fieldset><div class="g2"><span>DXF File Units</span><select id="dmU">${opts(lens, "mm")}</select></div></fieldset>`;
   const up = `<fieldset><div class="g2"><span>Global Up Direction</span><select id="dmG">${opts(["X", "Y", "Z", "-X", "-Y", "-Z"], "Z")}</select></div></fieldset>`;
-  const ign = `<fieldset><div class="g2"><span>Ignore Lines Shorter Than</span><span><input id="dmM" type="number" step="any" value="1" style="width:70px"> <span id="dmMU">mm</span></span></div></fieldset>`;
+  const ign = `<fieldset><div class="g2"><span>Ignore Lines Shorter Than</span><span style="white-space:nowrap"><input id="dmM" type="number" step="any" value="1" style="width:70px"> <span id="dmMU">mm</span></span></div></fieldset>`;
   const body = plan ? `<div style="display:grid;grid-template-columns:1fr 250px;gap:8px"><div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><fieldset><div class="g2"><b>Coord System</b><select id="dmS">${opts(systems, gs0[0])}</select></div></fieldset>
         <fieldset><legend>Plan Location</legend><div class="g2"><span>Story Level</span><select id="dmL">${opts(stories, stories[0])}</select></div></fieldset></div>
@@ -37846,14 +37857,13 @@ async function etDxfModel(path, kind) {
       <fieldset><legend>Default Properties</legend><div class="g2">${prop("Beam Properties", "dmPB", fs, bmDef)}${prop("Column Properties", "dmPC", fs, colDef)}${prop("Brace Properties", "dmPR", fs, colDef)}${prop("Floor Properties", "dmPF", slabs)}${prop("Wall Properties", "dmPW", walls)}</div></fieldset>
       ${up}<span></span>${ign}</div>`;
   const d = dialog(plan ? "DXF Import - Floor Plan" : "DXF Import - 3D Model", body, [["OK", x => {
-    const ticked = id => [...x.querySelectorAll(`#${id} input:checked`)].map(i => i.value), k = (uLen[lu] || 1) / (uLen[q(x, "#dmU").value] || 1), min = (+q(x, "#dmM").value || 0) * k;
+    const ticked = id => [...x.querySelectorAll(`#${id} input:checked`)].map(i => i.value), k = (uLen[lu] || 1) / (uLen[q(x, "#dmU").value] || 1), min = (+q(x, "#dmM").value || 0) * (uLen[lu] || 1) / uLen.mm;
     // The drawing's up axis turned the short way to the model's Z; ETABS's own import was seen with Z only (docs/NOT-PROVEN.md).
     const upTo = q(x, "#dmG").value, turn = {"Z": (a, b, c) => [a, b, c], "X": (a, b, c) => [-c, b, a], "Y": (a, b, c) => [a, -c, b], "-Z": (a, b, c) => [a, -b, -c], "-X": (a, b, c) => [c, b, -a], "-Y": (a, b, c) => [a, c, -b]}[upTo];
     const at = plan ? elev.get(q(x, "#dmL").value) : null, P = (a, b, c) => { const v = turn(a * k, b * k, c * k); return [v[0], v[1], plan ? at : v[2]]; };
     const beams = plan ? ticked("dmB") : [...q(x, "#dmX").selectedOptions].map(o => o.value), areas = plan ? ticked("dmA") : beams;
-    if (plan && ticked("dmT").some(l => dx.lines.some(e => e.layer === l))) return formError(x, "Tendon Layouts: a drawing gives a tendon's plan but not its section or its vertical profile. Untick those layers and draw the tendons with Draw > Draw Tendons."), false;
     const frames = dx.lines.filter(e => !e.poly && beams.includes(e.layer)).map(e => [...P(e.x1, e.y1, e.z1), ...P(e.x2, e.y2, e.z2)]).filter(f => Math.hypot(f[3] - f[0], f[4] - f[1], f[5] - f[2]) >= min);
-    const closed = ls => dx.polys.filter(p => p.closed && p.pts.length >= 3 && ls.includes(p.layer)).map(p => p.pts.map(c => P(c[0], c[1], p.z)));
+    const closed = ls => dx.polys.filter(p => p.closed && p.pts.length >= 3 && ls.includes(p.layer)).map(p => p.pts.map(c => P(c[0], c[1], c[2] ?? p.z)));
     const faces = closed(areas), args = {kind: plan ? "plan" : "3d", frames, areas: faces, beam: q(x, "#dmPB").value, column: q(x, "#dmPC").value, brace: plan ? q(x, "#dmPC").value : q(x, "#dmPR").value, floor: q(x, "#dmPF").value};
     let more = 0;
     if (plan) {
@@ -37879,16 +37889,40 @@ async function etDxfModel(path, kind) {
         } }
       more = args.joints.length + args.columns.length + args.openings.length + args.strips.length;
     }
+    // A drawing gives a tendon's plan only: Tendon Data opens with it, and what is typed there goes on every tendon of the layers.
+    const tendons = plan ? dx.lines.filter(e => !e.poly && ticked("dmT").includes(e.layer)).map(e => [[e.x1, e.y1], [e.x2, e.y2]]).concat(dx.polys.filter(p => ticked("dmT").includes(p.layer)).map(p => p.closed ? [...p.pts, p.pts[0]] : p.pts)).map(p => p.map(c => P(c[0], c[1], 0).slice(0, 2))) : [];
+    const picked = new Set(plan ? ["dmJ", "dmB", "dmC", "dmA", "dmO", "dmSA", "dmWA", "dmSB", "dmWB", "dmT"].flatMap(ticked) : beams);
+    const left = Object.entries(dx.others).reduce((n, [l, c]) => n + (picked.has(l) ? c : 0), 0) - (plan ? args.joints.length + args.columns.length : 0);
+    if (tendons.length && !frames.length && !faces.length && !more) { x.close(); etDxfTendons(tendons, args.story); return false; }
     if (!frames.length && !faces.length && !more) return formError(x, "The layers picked have no lines, closed polylines, points or blocks to import."), false;
     if (!plan && q(x, "#dmPW").value) args.wall = q(x, "#dmPW").value;
     const unseen = [more ? "joints, columns, openings and strips" : "", upTo !== "Z" ? "Global Up Direction " + upTo : ""].filter(Boolean).join(" and ");
-    hmRun("add_dxf_model", args).then(r => r.ok ? (x.close(), hmSay(`Imported ${frames.length} lines, ${faces.length} areas${more ? ` and ${more} other items` : ""} from ${path.split(/[\\/]/).pop()}.${unseen ? ` Not proven: no save of the program's own import with ${unseen} has been compared, so check them.` : ""}`)) : formError(x, r.error));
+    hmRun("add_dxf_model", args).then(r => r.ok ? (x.close(), tendons.length && etDxfTendons(tendons, args.story), hmSay(`Imported ${frames.length} lines, ${faces.length} areas${more ? ` and ${more} other items` : ""} from ${path.split(/[\\/]/).pop()}.${left > 0 ? ` ${left} items of those layers were left out: they are not lines, polylines, 3D faces, points or blocks the form reads there.` : ""}${unseen ? ` Not proven: no save of the program's own import with ${unseen} has been compared, so check them.` : ""}`)) : formError(x, r.error));
     return false; }, true], ["Cancel"]], {width: plan ? 900 : 560});
   const paint = bx => bx.querySelectorAll("label").forEach(l => { const on = l.classList.contains("on"); Object.assign(l.querySelector("span").style, {background: on ? "#0078d7" : "", color: on ? "#fff" : ""}); });
   d.querySelectorAll(".dmBox").forEach(bx => { paint(bx); bx.addEventListener("click", e => { const l = e.target.closest("label"); if (!l) return; bx.querySelectorAll("label.on").forEach(x => x.classList.remove("on")); l.classList.add("on"); paint(bx); }); });
-  // Ignore Lines Shorter Than is in the DXF File Units picked (1 mm as pictured); OK turns it into the model's units.
-  q(d, "#dmU").onchange = () => { q(d, "#dmMU").textContent = q(d, "#dmU").value; };
+  // Ignore Lines Shorter Than stays 1 mm when DXF File Units is m (W32's picture, 2026-12-23).
   return d;
+}
+// The Tendon Layouts of a floor plan: Tendon Data for the first, then the others with its section, strands, profile, jacking and losses.
+async function etDxfTendons(plans, story) {
+  const defs = async () => { const j = await hmRun("extra_definitions", {}, true); return (j && j.ok && j.result) || {}; }, had = await defs();
+  if (!(had.tendon_sections || []).length) return hmSay(`${plans.length} tendons were not imported: define a tendon section first (Define > Section Properties > Tendon Sections), then import the Tendon Layouts again.`, true);
+  const names = (had.tendons || []).map(t => t.name), first = safeNextName(names, "T");
+  return hmExtras("tendons", {seed: {name: first, story, section: had.tendon_sections[0].name, strands: 1, points: plans[0], spans: [{length: 0, depth_left: 0, depth_low: 0, depth_right: 0, a: 0.1, b: 0.1, c: 0.5}]}, after: async () => {
+    const t = ((await defs()).tendons || []).find(t => t.name === first); if (!t) return;
+    names.push(first);
+    // Another tendon has its own length: the spans keep their share of it, and the last takes the rest.
+    const long = pts => pts.slice(1).reduce((n, c, i) => n + Math.hypot(c[0] - pts[i][0], c[1] - pts[i][1]), 0);
+    for (const points of plans.slice(1)) {
+      const k = long(points) / t.length, spans = t.spans.map((s, i) => ({...s, length: i < t.spans.length - 1 ? s.length * k : 0}));
+      const args = {name: safeNextName(names, "T"), story: t.story, points, section: t.section, strands: t.strands, bonded: t.bonded, spans};
+      if (t.layer) args.layer = t.layer; if (t.jacking) args.jacking = t.jacking; if (t.losses) args.losses = t.losses;
+      const r = await hmRun("draw_tendon", args); if (!r.ok) return hmSay(`${args.name}: ${r.error}`, true);
+      names.push(args.name);
+    }
+    hmSay(`Imported ${plans.length} tendons. Not proven: no save of the program's own import with tendons has been compared, so check them.`);
+  }});
 }
 async function etDxfGrids(path, system) {
   const j = await hmPost({tool: "read_text_file", args: {path}}).catch(e => ({ok: false, error: String(e && e.message || e)}));
