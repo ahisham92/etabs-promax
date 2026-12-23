@@ -70,9 +70,8 @@ public sealed class SolvedFrames
     private readonly record struct Piece(double A, double B, double V0, double V1, double F1, double F2, double F3, double M1);
 
     /// <summary>
-    /// One element's P, V2, V3, T, M2 and M3 at its stations (distances from joint I as the program lists them; the
-    /// last is the end of its clear length, which the program lists a little off on pieces millimetres long), and the
-    /// forces and moments it puts on its two joints, in global axes. False when the element is not one to work out.
+    /// One element's P, V2, V3, T, M2 and M3 at its stations (distances from joint I as the program lists them, up to
+    /// the end of its clear length), and the forces and moments it puts on its two joints, in global axes. False when the element is not one to work out.
     /// </summary>
     /// <param name="at">The element's place in <see cref="SolvedMembers.Frames"/>.</param>
     /// <param name="u">The joints' displacements (six each), in the file's order.</param>
@@ -152,9 +151,13 @@ public sealed class SolvedFrames
                     for (var k = 0; k < 4; k++) fw[k] -= h[k] * c.F3 * q;
                 }
 
+        // ETABS lists the stations of a frame cut by the mesh along a length a little other than the elements' own (where
+        // the mesh joins pieces millimetres long), and works them out at the same part of the element's own length.
+        var listed = stations.Length > 0 ? stations[^1] + el.OffsetJ : 0;
+        var stretch = listed > 0 ? l / listed : 1;
         for (var k = 0; k < stations.Length; k++)
         {
-            var x = k == stations.Length - 1 ? l - el.OffsetJ : stations[k];
+            var x = stations[k] * stretch;
             double p = -p0, v2 = -fv[0], v3 = -fw[0], t = -t0, m2 = -fw[1] + fw[0] * x, m3 = -fv[1] + fv[0] * x;
             if (n != 0)
             {

@@ -467,7 +467,7 @@ public static class Combos
 }
 
 /// <summary>
-/// The principal values of a shell's forces, moments and stresses, worked out from their components as the CSI
+/// The principal values of a shell's forces, moments, stresses and strains, worked out from their components as the CSI
 /// programs give them: the maximum and minimum (centre plus or minus the radius of Mohr's circle), the angle of the
 /// maximum from axis 1 in degrees, von Mises, and the largest transverse shear with its angle.
 /// </summary>
@@ -478,12 +478,14 @@ internal static class Principal
     {
         ["AreaForceShell"] = [("F11", "F22", "F12", "FMax", "FMin", "FAngle", "FVM"), ("M11", "M22", "M12", "MMax", "MMin", "MAngle", null)],
         ["AreaStressShell"] = [("S11Top", "S22Top", "S12Top", "SMaxTop", "SMinTop", "SAngleTop", "SVMTop"), ("S11Bot", "S22Bot", "S12Bot", "SMaxBot", "SMinBot", "SAngleBot", "SVMBot")],
+        ["AreaStrainShell"] = [("E11Top", "E22Top", "G12Top", "EMaxTop", "EMinTop", "EAngleTop", "EVMTop"), ("E11Bot", "E22Bot", "G12Bot", "EMaxBot", "EMinBot", "EAngleBot", "EVMBot")],
     };
 
     private static readonly Dictionary<string, (string A, string B, string Max, string Angle)[]> Shears = new(StringComparer.Ordinal)
     {
         ["AreaForceShell"] = [("V13", "V23", "VMax", "VAngle")],
         ["AreaStressShell"] = [("S13Avg", "S23Avg", "SMaxAvg", "SAngleAvg")],
+        ["AreaStrainShell"] = [("G13Avg", "G23Avg", "GMaxAvg", "GAngleAvg")],
     };
 
     public static void Work(string call, NumericResults.Read r)
@@ -493,14 +495,18 @@ internal static class Principal
         {
             if (F(s.A) is not { } a || F(s.B) is not { } b || F(s.C) is not { } c) continue;
             var max = F(s.Max); var min = F(s.Min); var angle = F(s.Angle); var vm = s.Vm is null ? null : F(s.Vm);
+            // A strain's shear is the whole angle, twice the shear of its circle; its von Mises value is the one ETABS gives,
+            // for a material that keeps its volume (ETABS 23.2, capture model m5, 2026-12-23).
+            var strain = call == "AreaStrainShell";
             for (var i = 0; i < r.Rows; i++)
             {
+                var shear = strain ? c[i] / 2 : c[i];
                 var centre = (a[i] + b[i]) / 2;
-                var radius = Math.Sqrt((a[i] - b[i]) / 2 * ((a[i] - b[i]) / 2) + c[i] * c[i]);
+                var radius = Math.Sqrt((a[i] - b[i]) / 2 * ((a[i] - b[i]) / 2) + shear * shear);
                 if (max is not null) max[i] = centre + radius;
                 if (min is not null) min[i] = centre - radius;
-                if (angle is not null) angle[i] = 0.5 * Math.Atan2(2 * c[i], a[i] - b[i]) * 180 / Math.PI;
-                if (vm is not null) vm[i] = Math.Sqrt(a[i] * a[i] - a[i] * b[i] + b[i] * b[i] + 3 * c[i] * c[i]);
+                if (angle is not null) angle[i] = 0.5 * Math.Atan2(2 * shear, a[i] - b[i]) * 180 / Math.PI;
+                if (vm is not null) vm[i] = strain ? Math.Sqrt((a[i] * a[i] + a[i] * b[i] + b[i] * b[i] + shear * shear) * 4 / 3) : Math.Sqrt(a[i] * a[i] - a[i] * b[i] + b[i] * b[i] + 3 * c[i] * c[i]);
             }
         }
         foreach (var s in Shears.GetValueOrDefault(call, []))

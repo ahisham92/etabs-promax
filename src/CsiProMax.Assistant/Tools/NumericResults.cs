@@ -227,16 +227,14 @@ internal static class NumericResults
         {
             // What an earlier run of this same analysis read is kept and not read again (Ahmed 2026-11-29: the 0.4.92 run
             // read every joint and member result of his model in about 2 hours, then could not finish for one table).
-            var keep = KeepsFor(folder, stamp, cases, analysedUtc);
-            if (!keep && Directory.Exists(folder)) Directory.Delete(folder, true);
-            Directory.CreateDirectory(folder);
-            File.WriteAllText(Path.Combine(folder, ReadingFile), new JsonObject { ["stamp"] = stamp, ["cases"] = new JsonArray(cases.Select(c => (JsonNode)c).ToArray()) }.ToJsonString());
+            var keep = Begin();
             var ordered = calls.Distinct(StringComparer.Ordinal).OrderBy(c => Array.IndexOf(Order, c) is var i && i < 0 ? 99 : i).ToList();
             _total = ordered.Count * cases.Count;
             if (cases.Count == 0) return _calls;
             var kept = 0;
             foreach (var c in ordered)
             {
+                if (Solved?.Calls.Contains(c) == true) { _calls.Add(c); continue; }
                 if (keep && Current(folder, c, 0)) { _calls.Add(c); kept++; continue; }
                 // Tried twice: a call that does not work at all is read as a table, one that failed once is not.
                 string? why = null;
@@ -244,12 +242,15 @@ internal static class NumericResults
                 if (why is null) _calls.Add(c);
                 else _failed[c] = $"{c} for {cases[0]}: {why}";
             }
-            var fromY = FromY(main, ordered.Where(_calls.Contains).ToList(), keep);
+            // With the results worked out the joints' come from the .Y files too, a load case at a time (SolvedResults).
+            var fromY = FromY(main, ordered.Where(c => _calls.Contains(c) && Solved?.Calls.Contains(c) != true).ToList(), keep);
             foreach (var c in ordered.Where(_calls.Contains))
             {
                 var todo = new List<int>();
-                for (var i = 1; i < cases.Count; i++)
-                    if (fromY.TryGetValue(c, out var taken) && taken.Contains(i)) continue;
+                var solved = Solved?.Calls.Contains(c) == true;
+                for (var i = solved ? 0 : 1; i < cases.Count; i++)
+                    if (solved && (Solved!.Has(c, cases[i]) || InFolder(folder, c, i))) Interlocked.Increment(ref _done);
+                    else if (fromY.TryGetValue(c, out var taken) && taken.Contains(i)) continue;
                     else if (keep && Current(folder, c, i)) kept++;
                     else todo.Add(i);
                 foreach (var chunk in todo.Chunk(CasesPerCall(c))) _work.Enqueue(new Job(c, chunk, 0));
@@ -258,6 +259,124 @@ internal static class NumericResults
             // The Engine shows each load case as soon as it is in the folder (Ahmed 2026-12-02: "see things fast").
             WriteIndex(complete: false);
             return _calls;
+        }
+
+        private bool? _keep;
+
+        /// <summary>The results folder made ready, once: kept when it is of this same analysis, else emptied.</summary>
+        private bool Begin()
+        {
+            if (_keep is { } had) return had;
+            var keep = KeepsFor(folder, stamp, cases, analysedUtc);
+            if (!keep && Directory.Exists(folder)) Directory.Delete(folder, true);
+            Directory.CreateDirectory(folder);
+            File.WriteAllText(Path.Combine(folder, ReadingFile), new JsonObject { ["stamp"] = stamp, ["cases"] = new JsonArray(cases.Select(c => (JsonNode)c).ToArray()) }.ToJsonString());
+            _keep = keep;
+            return keep;
+        }
+
+        /// <summary>What works out the results when they are shown, once <see cref="Fast"/> has made it; null when the model's files do not allow it.</summary>
+        public SolvedResults? Solved { get; private set; }
+
+        /// <summary>What the check against the program found, in words, for the run's report.</summary>
+        public List<string> SolvedNotes { get; } = [];
+
+        /// <summary>
+        /// The joint and member results made ready to show the moment the analysis is done (Ahmed 2026-12-23: "you click
+        /// run then it returns the results in no time"): they are worked out from the program's own displacements a load
+        /// case at a time when they are shown (<see cref="SolvedResults"/>). The joints and frames are set against one
+        /// load case of the program first (under a second each, and it gives the frames' stations); the shells, 14 s a
+        /// read on his model, are shown as not proven until <see cref="Prove"/>. The calls it serves.
+        /// </summary>
+        public IReadOnlyList<string> Fast(ICsiLink main, IEnumerable<string> calls)
+        {
+            if (YModel is null || cases.Count == 0) return [];
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            var keep = Begin();
+            string? why = null;
+            Solved = (keep ? SolvedResults.Of(folder) : null) ?? SolvedResults.Make(main, YModel, folder, cases, out why);
+            if (Solved is null) { SolvedNotes.Add($"The joint and member results are read from {main.Program.Name}: its result files could not be used ({why})."); TraceLine(SolvedNotes[^1]); return []; }
+            foreach (var c in calls.Distinct(StringComparer.Ordinal).OrderBy(c => Array.IndexOf(Order, c)))
+            {
+                if (Solved.Take(c) is { } not) { SolvedNotes.Add($"{c} is read from {main.Program.Name} ({not})."); TraceLine(SolvedNotes[^1]); continue; }
+                if (!IsShell(c)) Check(main, c, only: SolvedResults.Plain);
+            }
+            Solved.Save();
+            foreach (var c in Solved.Calls) _calls.Add(c);
+            WriteIndex(complete: false);
+            TraceLine($"worked out: {string.Join(", ", Solved.Calls)} ready after {watch.ElapsedMilliseconds} ms");
+            return Solved.Calls;
+        }
+
+        /// <summary>
+        /// Sets what is worked out against the program: a load case of each class of each call, row by row. A class that
+        /// differs is read from the program instead (<see cref="Probe"/>, which comes after); a few elements that differ
+        /// are read from it for every load case. <paramref name="first"/>: only what the Engine draws first (every call
+        /// but the shells' stresses, strains and joint forces).
+        /// </summary>
+        public void Prove(ICsiLink main, bool first)
+        {
+            if (Solved is null) return;
+            foreach (var c in Solved.Calls)
+            {
+                if (first && IsShell(c) && c != "AreaForceShell") continue;
+                Check(main, c, only: null);
+                Rest(main, c);
+                Solved.Save();
+            }
+            foreach (var c in _calls.Where(c => Solved.Calls.Contains(c) == false && !InFolder(folder, c, 0)).ToList()) _calls.Remove(c);
+            WriteIndex(complete: false);
+        }
+
+        private void Check(ICsiLink main, string call, string? only)
+        {
+            var checks = Solved!.Checks(call).Where(k => only is null || k.Class == only).ToList();
+            // the frames' and joints' rows are laid out from a plain load case: without one the call stays with the program
+            if (checks.Count == 0) { if (only == SolvedResults.Plain && !Solved.HasPlain(call)) Solved.Drop(call, "no plain load case to check it on"); return; }
+            var todo = checks.Where(k => !InFolder(folder, call, k.Case)).Select(k => k.Case).ToArray();
+            string? why = null;
+            foreach (var chunk in todo.Chunk(CasesPerCall(call))) if (!Read(main, call, chunk, out why, out _)) break;
+            foreach (var (kind, at) in checks)
+            {
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                if (!InFolder(folder, call, at)) { Solved.Drop(call, $"{main.Program.Name} did not give {cases[at]} to check it on ({why ?? _diskFull ?? "no answer"})"); break; }
+                var differs = Solved.Prove(call, kind, cases[at], Load(folder, call, at));
+                TraceLine($"{call} ({kind}, {cases[at]}) worked out against {main.Program.Name}: {differs ?? "the same"}{(Solved.Rest(call) is { Count: > 0 } rest ? $" but {string.Join(", ", rest)}" : "")} ({watch.ElapsedMilliseconds} ms)");
+                SolvedNotes.Add(differs is null ? $"{call} ({kind} load cases) worked out from the displacements is {main.Program.Name}'s own, checked on {cases[at]} row by row." : $"{call} ({kind} load cases) is read from {main.Program.Name}: what was worked out for {cases[at]} is not the same ({differs}).");
+                // ETABS gives the shell strains without names, a thousand times its own table's: the worked out rows are shown
+                if (differs is null && call == "AreaStrainShell") File.Delete(CaseFile(folder, call, at));
+            }
+        }
+
+        /// <summary>How long the elements that differ are read for, all calls together, before the rest are only named.</summary>
+        internal static TimeSpan RestTime { get; set; } = TimeSpan.FromSeconds(60);
+        private readonly System.Diagnostics.Stopwatch _rest = new();
+
+        private void Rest(ICsiLink main, string call)
+        {
+            var elements = Solved!.Rest(call);
+            if (elements.Count == 0) return;
+            _rest.Start();
+            var at = Enumerable.Range(0, cases.Count).Where(i => Solved.Has(call, cases[i])).ToList();
+            var parts = at.ToDictionary(i => i, _ => new List<(string, Read)>());
+            string? why = null;
+            foreach (var e in elements)
+            {
+                if (_rest.Elapsed > RestTime) { why = "not read in the time given"; break; }
+                try
+                {
+                    var names = at.Select(i => cases[i]).ToList();
+                    var split = Split(Call(main, call, names, [], e, 1), names);
+                    foreach (var i in at) parts[i].Add((e, split[cases[i]]));
+                }
+                catch (Exception ex) when (ex is EtabsException or InvalidOperationException or TargetInvocationException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException or System.Runtime.InteropServices.COMException)
+                { why = (ex as TargetInvocationException)?.InnerException?.Message ?? ex.Message; break; }
+            }
+            _rest.Stop();
+            if (why is null) foreach (var (i, p) in parts) Solved.KeepRest(call, i, p);
+            else Solved.Differ(call, $"elements {string.Join(", ", elements)} differ from {main.Program.Name}'s ({why})");
+            TraceLine($"{call}: elements {string.Join(", ", elements)} {(why is null ? $"read from {main.Program.Name} for {at.Count} load cases" : why)} ({_rest.ElapsedMilliseconds} ms so far)");
+            SolvedNotes.Add($"{call}: elements {string.Join(", ", elements)} {(why is null ? $"are read from {main.Program.Name}: what was worked out for them is not the same" : $"differ from {main.Program.Name}'s and could not be read from it ({why})")}.");
         }
 
         /// <summary>
@@ -548,8 +667,18 @@ internal static class NumericResults
 
     private static string KeysFile(string folder, string call, string id) => Path.Combine(folder, call, "keys-" + id + ".bin");
 
+    /// <summary>
+    /// Whether one call's results for one load case can be given: they are in the folder whole, or they are worked out
+    /// from the program's own displacements when they are shown (<see cref="SolvedResults"/>).
+    /// </summary>
+    internal static bool Have(string folder, string call, int caseIndex) => InFolder(folder, call, caseIndex) || Worked(folder, call, caseIndex) is not null;
+
+    /// <summary>What works out a call's rows for a load case, with the case's name; null when they are not worked out.</summary>
+    private static (SolvedResults From, string Case)? Worked(string folder, string call, int caseIndex) =>
+        SolvedResults.Of(folder) is { } solved && Index(folder) is { } index && caseIndex >= 0 && caseIndex < index.Cases.Count && solved.Has(call, index.Cases[caseIndex]) ? (solved, index.Cases[caseIndex]) : null;
+
     /// <summary>Whether one call's results for one load case are in the folder whole (a file is written aside and then moved in).</summary>
-    internal static bool Have(string folder, string call, int caseIndex)
+    internal static bool InFolder(string folder, string call, int caseIndex)
     {
         var f = CaseFile(folder, call, caseIndex);
         try
@@ -573,7 +702,7 @@ internal static class NumericResults
     /// </summary>
     internal static bool Current(string folder, string call, int caseIndex)
     {
-        if (!Have(folder, call, caseIndex)) return false;
+        if (!InFolder(folder, call, caseIndex)) return false;
         try
         {
             using var r = new BinaryReader(File.OpenRead(CaseFile(folder, call, caseIndex)));
@@ -660,9 +789,10 @@ internal static class NumericResults
         return Convert.ToHexString(hash.GetHashAndReset())[..16].ToLowerInvariant();
     }
 
-    /// <summary>One call's results for one load case, from the folder.</summary>
+    /// <summary>One call's results for one load case, from the folder, or worked out when they are not in it.</summary>
     internal static Read Load(string folder, string call, int caseIndex)
     {
+        if (!InFolder(folder, call, caseIndex) && Worked(folder, call, caseIndex) is { } worked) return worked.From.Rows(call, worked.Case);
         using var r = new BinaryReader(File.OpenRead(CaseFile(folder, call, caseIndex)), Encoding.UTF8);
         var first = r.ReadInt32();
         if (first >= 0) return LoadOld(r, first);
@@ -772,6 +902,7 @@ internal static class NumericResults
                         continue;
                     }
                     read = Load(folder, g.Key, at);
+                    if (!InFolder(folder, g.Key, at) && Worked(folder, g.Key, at) is { } worked && worked.From.Unproven(g.Key, c) is { } unproven) notes.Add($"{name} for {c}: {unproven}.");
                 }
                 else if (combos is not null && combos.TryGetValue(c, out var def))
                 {
