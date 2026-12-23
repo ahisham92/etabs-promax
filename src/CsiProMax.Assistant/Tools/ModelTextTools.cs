@@ -139,8 +139,11 @@ public static class ModelTextTools
         {
             var now = Find(after, s.Heading);
             if (now is null) { if (s.Lines.Count > 0) lost.Add(s.Heading + " is gone"); continue; }
-            if (!now.Lines.SequenceEqual(s.Lines)) lost.Add(s.Heading + " changed");
+            // The words of each line, not the blanks between them: the live load reduction's and the company's lines come back
+            // from the text with other blanks, and every edit was refused after them ("CONTROLS changed", run copy, 2026-12-23).
+            if (!now.Lines.Select(Words).SequenceEqual(s.Lines.Select(Words))) lost.Add(s.Heading + " changed");
         }
+        static string Words(string line) => string.Join(" ", E2kText.Tokenize(line));
         // The point loads a code's seismic or wind load makes are worked out again, so that section may change by itself.
         lost.RemoveAll(l => l.StartsWith("POINT OBJECT LOADS", StringComparison.Ordinal) && next.LoadPatterns.Any(p => p.Auto is not null));
         if (lost.Count > 0)
