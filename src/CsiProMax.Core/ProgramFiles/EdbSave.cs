@@ -294,6 +294,9 @@ public static partial class EdbSave
             }
         }
         var takenNames = TakenPointNames(before, planned, names); // EdbSave.LoneJoints.cs
+        // Line springs renamed: the file's model is read as after the rename, which goes first (EdbSave.SpringDeletes.cs).
+        var springRenames = safe20 || safe227 ? LineSpringRenames(before, planned) : [];
+        if (springRenames.Count > 0) before = WithTables(E2kReader.Read(WithLineSprings(E2kWriter.Write(before), springRenames)), before);
         // A story's joint moved with the wall corner, beams and column top on it (G02b, ETABS 23.2 Ultimate 2026-12-14).
         var storyJointMoves = new List<StoryJointMove>();
         if (safe227 || !file.Program.StartsWith("SAFE", StringComparison.Ordinal)) (before, storyJointMoves) = StoryJointMoves(before, planned, names);
@@ -388,10 +391,11 @@ public static partial class EdbSave
         SlabRebarPlan(before, target, plan, edits, refused, safe20 || safe227);
         GaugePlan(before, planned, file, plan, edits, refused); // EdbSave.Gauges.cs
         NotesPlan(planned, file, plan, edits, refused);
-        if (safe20 || safe227) foreach (var step in EdbSafeValues.Plan(target, fileModel.Value)) { plan.Add(step); edits.Add(step.What); }
+        if (safe20 || safe227) foreach (var step in EdbSafeValues.Plan(target, fileModel.Value, springRenames)) { plan.Add(step); edits.Add(step.What); }
         SpandrelMultistoryPlan(before, target, plan, edits);
         if (lineLabels.Count + areaLabels.Count > 0) { plan.Insert(0, ($"relabel {lineLabels.Count} frames and {areaLabels.Count} areas", e => e.RenameLabels(lineLabels, areaLabels))); edits.Insert(0, $"relabel {lineLabels.Count} frames and {areaLabels.Count} areas"); }
         for (var i = takenNames.Count - 1; i >= 0; i--) { plan.Insert(0, takenNames[i]); edits.Insert(0, takenNames[i].What); }
+        foreach (var (from, to) in springRenames) { plan.Insert(0, ($"rename line spring {from} to {to}", e => e.RenameLineSpring(from, to))); edits.Insert(0, $"rename line spring {from} to {to}"); }
         // The renames go last: every other step names the stories as the file still does (a story renamed and given
         // another height, a new model saved into the program's own generic file: Story1 3 m to L1 3.5 m, Ehab 2026-12-07).
         foreach (var (from, to) in renamed) { plan.Add(($"rename story {from} to {to}", e => e.RenameStory(from, to))); edits.Add($"rename story {from} to {to}"); }
@@ -549,11 +553,16 @@ public static partial class EdbSave
         // compares the file's words with the file's).
         var meant = target.LoadCases.Where(c => before.LoadCases.All(b => b.Name != c.Name) && CaseKinds.Contains(AnalysisDefs.CaseType(c))
             || AnalysisDefs.CaseType(c) == "Response Spectrum" && RowDamping(target, c.Name) is not null).ToList();
+        // A case SAFE's file has that the Engine changed: by what it means too (EdbSave.CaseChanges.cs).
+        var changed = safe20 || safe227 ? ChangedCases(before, target).Select(x => x.Now).Except(meant).ToList() : [];
+        foreach (var c in changed)
+            if (back.LoadCases.Find(b => b.Name == c.Name) is not { } got) refused.Add($"read back: case {c.Name} is not in the file");
+            else if (CaseNotWritten(got, c) is { } wrong) refused.Add(wrong);
         foreach (var c in meant)
             if (back.LoadCases.Find(b => b.Name == c.Name) is not { } got) refused.Add($"read back: case {c.Name} is not in the file");
             else if (Meaning(got) != Meaning(c, RowDamping(target, c.Name))) refused.Add($"read back: case {c.Name} is {Meaning(got)}, the Engine's {Meaning(c, RowDamping(target, c.Name))}");
         if (refused.Count > 0) return new Result(false, edits, refused);
-        bool Meant(string d) => meant.Any(c => d.Contains("LOADCASE " + E2kText.Quote(c.Name) + " ", StringComparison.Ordinal));
+        bool Meant(string d) => meant.Concat(changed).Any(c => d.Contains("LOADCASE " + E2kText.Quote(c.Name) + " ", StringComparison.Ordinal));
         var differ = Differences(back, target).Where(d => !Meant(d)).Where(d => !(d.StartsWith(fileOnly, StringComparison.Ordinal) && (added.Any(a => Own(d[fileOnly.Length..], a)) || Default(d[fileOnly.Length..])))
             // The Engine's own case for its new pattern (add_load_pattern makes one, linear static of that pattern) is
             // ETABS's own case in other words: the file's is taken (OfflineEtabs adopts the saved cases).
@@ -1068,7 +1077,9 @@ public static partial class EdbSave
         // lines), which SAFE 20.1's file holds in the same shape (a new SAFE model's first save, 2026-12-23).
         + @"|^project information |^comments and log$|^load case order |^(add|delete) dimension line |^joint .+: load size |^(add )?SAFE section |^frame section .+: (size|material) "
         // The values of SAFE's own forms whose place is found from the nearest evidence (EdbSafeValues, 2026-12-23).
-        + @"|^(line|area) spring .+: |^slab property .+: orthotropic |^load case .+: floor cracking |^active degrees of freedom ",
+        + @"|^(line|area) spring .+: |^slab property .+: orthotropic |^load case .+: floor cracking |^active degrees of freedom "
+        // A load case changed (EdbEdits.CaseChanges.cs) and a line spring renamed or deleted (EdbEdits.LineSprings.cs).
+        + @"|^load case .+: (loads |starts from |geometric nonlinearity |MAXMODES |MINMODES |EIGEN|hyperstatic of |taken off )|^(rename|delete) line spring ",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     static EdbEdits.DeckOfType DeckOf(ShellSection sp) =>
@@ -1713,6 +1724,8 @@ public static partial class EdbSave
                 Do($"load case {cn}: constant damping {E2kText.Number(rd)}", e => e.SetCaseModalDamping(cn, rd));
             }
         foreach (var c in Enumerable.Reverse(was.LoadCases).Where(c => now.LoadCases.All(w => w.Name != c.Name))) Delete(2, $"delete load case {c.Name}", e => e.DeleteLoadCase(c.Name));
+        // Cases the file has, changed, and new ones that start from a nonlinear case (EdbSave.CaseChanges.cs).
+        if (names.Safe20 || names.Safe227) CaseChangePlan(was, now, Do, Delete);
         // The cases' order (Define > Load Cases, its up and down arrows; E6 of 2026-12-14): when the cases both models
         // have come in another order, the file's case records are put in the Engine's order.
         {
@@ -2729,7 +2742,7 @@ public static partial class EdbSave
         OptionPlan(was, now, lineDiffs, takenLines, Do);
         if (names.Safe20 || names.Safe227) { Safe20SlabPreferencePlan(was, now, lineDiffs, takenLines, Do, No); Safe20CrackingPlan(was, now, Do, No); }
         if (names.Safe20) Safe20ColourPlan(was, now, Do);
-        SpringDeletePlan(now, lineDiffs, takenLines, Delete); // point springs taken away (EdbSave.SpringDeletes.cs)
+        SpringDeletePlan(now, lineDiffs, takenLines, Delete, names.Safe20 || names.Safe227); // point springs, and SAFE's line springs, taken away (EdbSave.SpringDeletes.cs)
         LlrfPlan(was, now, lineDiffs, takenLines, Do, No);
         ConnectionPlan(was, now, Do);
         CurvePlan(was, now, (l, st) => names.Frames.GetValueOrDefault((l, st)) ?? newFrames.GetValueOrDefault((l, st)), Do);
@@ -2779,6 +2792,14 @@ public static partial class EdbSave
                 {
                     var (lu1, lu2, lu3, lr1) = (Number(w, "U1") ?? 0, Number(w, "U2") ?? 0, Number(w, "U3") ?? 0, Number(w, "R1") ?? 0);
                     Do($"add line spring {name}", e => e.AddLineSpring(name, lu1, lu2, lu3, lr1)); takenLines.Add(text); break;
+                }
+                // One the file has with other stiffnesses: the same four fields (EdbEdits.LineSprings.cs), into SAFE's file only.
+                case "LINESPRING" when (names.Safe20 || names.Safe227) && FileHas("LINESPRING", w[1]) && LineSpringWords(w) is { Count: >= 4 and <= 10 } ls && ls.Count % 2 == 0 && Enumerable.Range(0, (ls.Count - 2) / 2).All(k => ls[2 + 2 * k] is "U1" or "U2" or "U3" or "R1"):
+                {
+                    var stiffness = new[] { "U1", "U2", "U3", "R1" }.Select(k => Number(w, k) ?? 0).ToList();
+                    Do($"line spring {name}: stiffness", e => e.SetLineSpringStiffness(name, stiffness)); takenLines.Add(text);
+                    takenLines.UnionWith(lineDiffs.Where(d => d.StartsWith("only in the file: LINESPRING " + w[1] + " ", StringComparison.Ordinal)));
+                    break;
                 }
                 case "POINTSPRING" when Uq(E2kText.Value(w, "NONLINEARSPECOPTION") ?? "") == "QUICK" && !FileHas("POINTSPRING", w[1]):
                 {
@@ -3209,7 +3230,7 @@ public static partial class EdbSave
         var d = AnalysisDefs.ReadCase(c);
         var name = c.Name;
         var what = $"{d.Type} case {name}";
-        if (d.Type == "Modal - Eigen" && d.InitialCase is null)
+        if (d.Type == "Modal - Eigen" && (d.InitialCase is null || now.Target == ProgramOptions.Safe)) // SAFE's start is a step of its own (CaseChangePlan)
         {
             var (max, min) = (d.MaxModes, d.MinModes);
             var preset = c.Lines.Any(l => E2kText.Value(l, "INITCOND") is "PRESET");
