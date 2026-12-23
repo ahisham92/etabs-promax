@@ -203,7 +203,13 @@ static class EdbEveryOptionTests
                 if (file.Model.Units.Length != engine.Model.Units.Length || file.Model.Units.Force != engine.Model.Units.Force) { Row(name, "REOPENED", "opens again (shown in other units, not compared)"); return; }
                 var ours = CsiProMax.E2k.E2kWriter.Write(engine.Model); var theirs = CsiProMax.E2k.E2kWriter.Write(file.Model);
                 if (ours == theirs) { Row(name, "REOPENED", "the same model"); return; }
-                Row(name, "LOST", $"only in the Engine: {Changed(theirs, ours)} ## only in the file: {Changed(ours, theirs)}");
+                // The order of the lines and the blanks at their ends say nothing about the model: the lines are counted.
+                static Dictionary<string, int> Lines(string text) => text.Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0).GroupBy(l => l).ToDictionary(g => g.Key, g => g.Count());
+                static List<string> Only(Dictionary<string, int> here, Dictionary<string, int> there) => here.Where(l => l.Value > there.GetValueOrDefault(l.Key)).Select(l => l.Key).ToList();
+                var (mine, its) = (Lines(ours), Lines(theirs));
+                var (lost, extra) = (Only(mine, its), Only(its, mine));
+                if (lost.Count + extra.Count == 0) { Row(name, "REOPENED", "the same lines, in another order"); return; }
+                Row(name, "LOST", $"{lost.Count} only in the Engine: {string.Join(" / ", lost.Take(4))} ## {extra.Count} only in the file: {string.Join(" / ", extra.Take(4))}");
             }
             catch (Exception ex) { Row(name, "LOST", "does not open again: " + ex.Message); }
         }
