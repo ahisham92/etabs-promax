@@ -73,7 +73,7 @@ so ("Not proven: ..."). An item leaves this list when a save of the program show
 | An interacting P-M3 hinge | P-M2's record with its own moment, as SAP2000's saves keep the two | One made in ETABS |
 | A force controlled hinge of the types axial, shear V2 and V3, moment M2, P-M2, P-M3 and M2-M3, and a proportion of its own on the negative side | GP9e: moment M3, torsion and P-M2-M3 by proportion and by force, equal field for field | One of each type; the negative proportion given above 0 |
 
-Still not written: layers on a SAFE 20.1 slab or wall (its file has shown no layer record), a ribbed or waffle slab of layers, and a wall's automatic rigid zone (script GP8 asks ETABS for both of the last two); a turned polygon or line of bars and the Caltrans shapes (no save shows them); and bars along the sides of a tee, an L, a box,
+Still not written: thickness overwrites by corner in SAFE 20.1 (its area record shows no place for their kind), slab rib locations, an area's Rigid Diaphragm and Mass Only mesh and a frame's Include in Mesh (AS1 did not take the first two; no save shows the third), layers on a SAFE 20.1 slab or wall (its file has shown no layer record), a ribbed or waffle slab of layers, and a wall's automatic rigid zone (script GP8 asks ETABS for both of the last two); a turned polygon or line of bars and the Caltrans shapes (no save shows them); and bars along the sides of a tee, an L, a box,
 a cross and a sector, which ETABS itself drops as it reads its own .e2k (SDBAR): the Engine says so, and to draw them as bar shapes, which it keeps.
 
 Proven since (2026-12-23, ETABS 23.2 on Ahmed's PC):
