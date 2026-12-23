@@ -1683,8 +1683,9 @@ public sealed partial class SdbEdits
 
     /// <summary>Deletes a coordinate system but GLOBAL, as CoordSys.Delete does (x060a, x060: the last one, nothing else in the file
     /// changed). Joints given in it are given in GLOBAL, where they stay. One a load, constraint, reference line or an object's axes
-    /// are in is refused by its name. One before others moves the places after it down by one everywhere they are named
-    /// (<see cref="NamedSystems"/>), which no save shows yet.</summary>
+    /// are in is refused by its name (SAP2000 refuses it for a constraint too: CU, 2026-12-23). One before others moves the places after it
+    /// down by one everywhere they are named (<see cref="NamedSystems"/>), as SAP2000's own save does (CB, CD, 2026-12-23), but for a joint
+    /// given in a later one: SAP2000 leaves its old place there and so shows it in GLOBAL; here it stays in its own system.</summary>
     public void DeleteCoordinateSystem(string name)
     {
         var systems = List("CoordSystems");
@@ -1693,7 +1694,6 @@ public sealed partial class SdbEdits
         if (place == 1) throw Refused("deleting the global system");
         var named = NamedSystems().ToList();
         if (named.Find(x => x.Place == place) is { What: not null } user) throw Refused($"deleting {name}, the system of {user.What}");
-        var last = place == systems.Count;
         // A joint defined in it is given in GLOBAL, where it stays.
         foreach (var f in List("Points").Where(p => Is(p, "S_POINTOBJECTS", 3)).Select(p => p.Items!))
         {
@@ -1707,7 +1707,6 @@ public sealed partial class SdbEdits
         foreach (var x in named) if (x.Place > place) x.Set(x.Place - 1);
         systems.RemoveAt(place - 1);
         Recount("CoordSystems");
-        if (!last) NotProven($"coordinate system {name} deleted before others, whose places move down");
     }
 
     /// <summary>Everything of the file that names a coordinate system by its place, but the joints' own coordinates: what it is, the
@@ -3374,7 +3373,9 @@ public sealed partial class SdbEdits
         if (root.Field("ConstraintJoints")?.Items is not { } joints) return;
         joints.RemoveAll(x => x.Field("Constraint")?.Number == c + 1);
         foreach (var x in joints) if (x.Field("Constraint") is { } f && f.Number > c + 1) f.Number--;
-        Recount("ConstraintJoints");
+        // With no joint left in any, SAP2000 writes no list (DGD, 2026-12-23).
+        if (joints.Count > 0) Recount("ConstraintJoints");
+        else if (root.Field("ConstraintJoints") is { } empty) { empty.Items = null; empty.Rows = empty.Columns = 0; }
     }
 
     /// <summary>Adds a joint pattern, as PatternDef.SetPattern does (x033: JP2 after Default): a copy of the first one.</summary>

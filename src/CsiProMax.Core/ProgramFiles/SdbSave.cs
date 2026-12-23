@@ -512,12 +512,12 @@ public static partial class SdbSave
         return new Result(true, edits, [], back) { NotProven = writer.Unproven };
     }
 
-    /// <summary>The coupled Von Mises table shows a material's expected yield again (a tendon's own): it follows the strength the Engine set.</summary>
+    /// <summary>The coupled Von Mises table shows a material's expected yield again (a tendon's own): it follows the strength the Engine set, each temperature's its own (DB-TD-ST).</summary>
     static void YieldStresses(Dictionary<string, List<Dictionary<string, string>>> tables)
     {
         foreach (var r in tables.GetValueOrDefault("MATERIAL PROPERTIES 03J - COUPLED NONLINEAR VON MISES DATA") ?? [])
             foreach (var (table, key) in new[] { ("MATERIAL PROPERTIES 03A - STEEL DATA", "EffFy"), ("MATERIAL PROPERTIES 03E - REBAR DATA", "EffFy"), ("MATERIAL PROPERTIES 03F - TENDON DATA", "Fy") })
-                if ((tables.GetValueOrDefault(table) ?? []).FirstOrDefault(x => S(x, "Material") == S(r, "Material")) is { } own && S(own, key).Length > 0 && r.ContainsKey("YieldStress")) r["YieldStress"] = S(own, key);
+                if ((tables.GetValueOrDefault(table) ?? []).FirstOrDefault(x => S(x, "Material") == S(r, "Material") && S(x, "Temp") == S(r, "Temp")) is { } own && S(own, key).Length > 0 && r.ContainsKey("YieldStress")) r["YieldStress"] = S(own, key);
     }
 
     /// <summary>A cable or tendon section has one size in the file, its area, and how it is given: a row by diameter gets the area
