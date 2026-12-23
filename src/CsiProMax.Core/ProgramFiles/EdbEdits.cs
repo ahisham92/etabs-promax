@@ -3194,6 +3194,7 @@ public sealed partial class EdbEdits
         // An automatic wind load keeps its top story's elevation (field 17); ETABS 23.2 moved it with the story (404 to
         // 405 of series 4: 6500 to 7000 when Story2 went from 3.5 m to 4 m).
         var moved = stories.Take(number).Select(s => s.Field("Elevation")!.Double).ToHashSet();
+        Raise(TendonAndRebarHeights(n => n <= number, moved), delta);
         var winds = Model.Section(LoadsSection).Items is { Count: > AutoWindList } loads ? loads[AutoWindList].Items ?? [] : [];
         foreach (var w in winds)
             if (w.Items is { Count: > WTopElevation } wf && wf[WTopElevation].Kind == Kind.Double && moved.Contains(wf[WTopElevation].Double))
