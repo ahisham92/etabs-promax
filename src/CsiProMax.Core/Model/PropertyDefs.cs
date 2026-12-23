@@ -436,6 +436,8 @@ public static class PropertyDefs
             }
             else line.AddRange(["SLABTYPE", Quote(type), "SLABTHICKNESS", Number(thickness)]);
         }
+        // The time dependent properties' own notional size, which the form does not ask for, stays (SAFE 22.7's models, 2026-12-23).
+        if (old?.Get("NOTIONALUSERVALUE") is { } notional) line.AddRange(["NOTIONALUSERVALUE", notional]);
         var sec = old ?? new ShellSection();
         if (old is null) m.ShellSections.Add(sec);
         var mods = old?.Lines.Where(l => l.Count > 0 && ShellModifiers.Contains(l[0])).ToList() ?? [];

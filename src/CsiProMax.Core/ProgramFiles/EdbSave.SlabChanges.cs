@@ -22,7 +22,7 @@ public static partial class EdbSave
             // modifiers as for a slab.
             if (was.ShellSections.Find(w => w.Name == sp.Name) is { } slab && slab.Get("PROPTYPE") == "Slab" && sp.Get("PROPTYPE") == "Wall"
                 && slab.Get("SLABTYPE") is "Slab" or "Drop" or "Stiff" or "Mat" or "Footing" && sp.Get("MODELINGTYPE") is "ShellThin" or "ShellThick" && sp.Number("WALLTHICKNESS") is { } wt && wt > 0
-                && WithoutKeys(sp.Lines, ["PROPTYPE", "MATERIAL", "MODELINGTYPE", "WALLTHICKNESS", .. AreaModifierKeys]).Length == 0)
+                && WithoutKeys(sp.Lines, ["PROPTYPE", "MATERIAL", "MODELINGTYPE", "WALLTHICKNESS", "NOTIONALUSERVALUE", .. AreaModifierKeys]).Length == 0 && sp.Get("NOTIONALUSERVALUE") == slab.Get("NOTIONALUSERVALUE"))
             {
                 var (wn, wm) = (sp.Name, sp.Get("MODELINGTYPE")!);
                 Do($"slab property {wn} made a wall ({wm}, {N(wt)})", e => e.SetSlabToWall(wn, wm, wt));
@@ -36,7 +36,7 @@ public static partial class EdbSave
             if (was.ShellSections.Find(w => w.Name == sp.Name) is { } wall && wall.Get("PROPTYPE") == "Wall" && sp.Get("PROPTYPE") == "Slab"
                 && wall.Get("MODELINGTYPE") is "ShellThin" or "ShellThick" && sp.Get("SLABTYPE") is "Slab" or "Drop" && sp.Get("MODELINGTYPE") is "ShellThin" or "ShellThick"
                 && sp.Number("SLABTHICKNESS") is { } st && st > 0
-                && WithoutKeys(sp.Lines, ["PROPTYPE", "MATERIAL", "MODELINGTYPE", "SLABTYPE", "SLABTHICKNESS", "ONEWAYLOADDIST", .. AreaModifierKeys]).Length == 0)
+                && WithoutKeys(sp.Lines, ["PROPTYPE", "MATERIAL", "MODELINGTYPE", "SLABTYPE", "SLABTHICKNESS", "ONEWAYLOADDIST", "NOTIONALUSERVALUE", .. AreaModifierKeys]).Length == 0 && sp.Get("NOTIONALUSERVALUE") == wall.Get("NOTIONALUSERVALUE"))
             {
                 var (sn, sm, stype) = (sp.Name, sp.Get("MODELINGTYPE")!, sp.Get("SLABTYPE")!);
                 Do($"wall property {sn} made a slab ({sm}, {N(st)})", e => e.SetWallToSlab(sn, sm, st));
