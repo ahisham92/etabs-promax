@@ -51,18 +51,19 @@ static class EdbGeoStoriesTests
             finally { File.Delete(output); }
         });
 
-        yield return ("edb save: a section cut for design at a user location is written and read back with what it has", () =>
+        yield return ("edb save: a section cut for design at a user location is written with its place and angle", () =>
         {
             var m = EdbSave.Open(q01);
             m.Passthrough.Find(x => x.Heading == EdbSectionCuts.Heading)!.Lines.Add("  SECTIONCUT \"CPM-SC2\" GROUP \"CPM-G\"");
             Check(m.Passthrough.Any(s => s.Lines.Any(l => l.Contains("CPM-SC2", StringComparison.Ordinal))), "the second cut is in the model");
             StructureExtras.Set(m, StructureExtras.CutTable, "CPM-SC2", new Dictionary<string, string> { ["ResultType"] = "Design", ["ResultLoc"] = "User", ["LocX"] = "1", ["LocY"] = "2", ["LocZ"] = "3", ["RotAboutZ"] = "30", ["RotAboutY"] = "0", ["RotAboutX"] = "0" });
             var (r, output) = SaveTo(q01, m, "cut-user");
+            // Written since ETABS 23.2's own save of one (E1 of 2026-12-14: Wall axes, a user place, angle 30); refused by name before it.
             try
             {
-                Check(r.Written, "not written: " + Joined(r.Refused));
-                var line = E2kWriter.Write(EdbSave.Open(output)).Split('\n').FirstOrDefault(l => l.Contains("SECTIONCUT \"CPM-SC2\"", StringComparison.Ordinal)) ?? "none";
-                Check(line.Contains("GROUP \"CPM-G\" CUTFOR \"Wall Design\" X 1 Y 2 Z 3 DESIGNANGLE 30", StringComparison.Ordinal), "read back: " + line.Trim());
+                Check(r.Written && r.Refused.Count == 0, "refused: " + Joined(r.Refused));
+                var line = EdbModel.E2k(ProgramFile.Read(output)).Split('\n').Single(l => l.Contains("SECTIONCUT \"CPM-SC2\"", StringComparison.Ordinal));
+                Check(string.Join(" ", line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)) == "SECTIONCUT \"CPM-SC2\" DEFINEDBY \"Group\" GROUP \"CPM-G\" CUTFOR \"Wall Design\" X 1 Y 2 Z 3 DESIGNANGLE 30 CUTSIDE \"Top\"", line);
             }
             finally { File.Delete(output); }
         });
@@ -94,7 +95,7 @@ static class EdbGeoStoriesTests
             Check(!r.Written && Joined(r.Refused).Contains("pier label P1", StringComparison.Ordinal), "P1: " + Joined(r.Refused));
         });
 
-        yield return ("edb save: a spandrel label made multistory is written; the only one deleted is named, never dropped", () =>
+        yield return ("edb save: the only spandrel label deleted is refused by name; one made multistory is written as ETABS 23.2's E1 has it", () =>
         {
             var (r, output) = SaveTo(q00, Edited(EdbSave.Open(q00), t => string.Join("\n", t.Split('\n').Where(l => !l.Contains("SPANDRELNAME", StringComparison.Ordinal)))), "spandrel-delete");
             File.Delete(output);
@@ -104,8 +105,9 @@ static class EdbGeoStoriesTests
             (r, output) = SaveTo(q00, m, "spandrel-multi");
             try
             {
-                Check(r.Written, "multistory not written: " + Joined(r.Refused));
-                Check(StructureExtras.Get(EdbSave.Open(output), StructureExtras.SpandrelTable, "S1").GetValueOrDefault("MultiStory") == "Yes", "the label read back is not multistory");
+                Check(r.Written && r.Refused.Count == 0, "multistory refused: " + Joined(r.Refused));
+                var left = ProgramFileDiff.Of(ProgramModel.Open(output), ProgramModel.Open(q00)).ToList();
+                Check(left.Count == 1 && left[0].Path.EndsWith("/3", StringComparison.Ordinal) && left[0].Ours.Contains("-1", StringComparison.Ordinal), "the label's one field: " + Joined(left.Select(d => $"{d.Section} {d.Path}: {d.Ours} | {d.Theirs}")));
             }
             finally { File.Delete(output); }
         });
