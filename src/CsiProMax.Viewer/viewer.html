@@ -496,6 +496,13 @@ footer select{font-size:11.5px}footer [hidden]{display:none!important}footer>sel
 .dlg fieldset{border-radius:0}
 /* SAP2000's Options > Colors forms. */
 .dlg .scD{display:grid;grid-template-columns:190px 190px 1fr;gap:10px}.dlg .scO{display:grid;grid-template-columns:190px 190px 222px 1fr;gap:10px}
+.sapPI .sapPIm{margin:-2px 0 6px}.sapPI .sapPIm button{border:0;background:none;padding:2px 6px;min-width:0}
+.sapPI .sapPIf{margin:0 6px}.sapPI .sapPIg{display:flex;gap:16px}.sapPI .sapPIw{width:450px;height:300px;background:#a0a0a0;border:2px solid #404040;overflow:auto;box-sizing:border-box}
+.sapPI table{border-collapse:collapse;width:100%;table-layout:fixed;background:#fff;font-size:11px}.sapPI th{text-align:left;font-weight:700;color:#000;height:20px;border:1px solid #808080;padding:0 6px}
+.sapPI td{border:1px solid #808080;height:16px;padding:0;color:#00008b}.sapPI th:nth-child(1){width:26px;padding:0}.sapPI th:nth-child(2){width:28px;padding:0}.sapPI th:nth-child(3){width:116px;padding:0 6px}
+.sapPI td.m{text-align:center;color:#404040;font-size:8px}.sapPI td.n{text-align:right;padding-right:6px}.sapPI td.i{background:#f0f0f0;padding-left:3px}.sapPI td input{width:100%;height:16px;box-sizing:border-box;border:0;border-radius:0;background:#fff;color:#00008b;padding:0 3px;font-size:11px;box-shadow:none}
+.sapPI .r{display:flex;flex-direction:column;gap:12px;padding-top:42px}.sapPI .r button,.sapPI .b button{width:78px;padding:0}.sapPI .r button{width:66px}.sapPI .b{display:flex;gap:30px;padding:12px 0 6px 78px}.sapPI .sapPIn{margin:4px 16px;font-size:11px}
+.sapPI .df{justify-content:center}
 .dlg .scD fieldset,.dlg .scO fieldset{margin-top:0}.dlg .scO>fieldset,.dlg .scD>fieldset{margin-bottom:0}
 .dlg .scL{display:grid;grid-template-columns:90px 1fr;gap:3px 12px;align-items:center}.dlg .scL button{height:18px;padding:0;white-space:nowrap}.dlg .scD fieldset{padding-bottom:6px;margin-bottom:8px}.dlg .scD .gu{row-gap:2px}.dlg .scO>div>fieldset:last-of-type{margin-bottom:8px}
 .dlg .scL i{height:21px;margin:-2px 0;background:#fff;display:flex;align-items:center;justify-content:center;font-style:normal;color:#000}
@@ -40595,6 +40602,28 @@ function etfViewDxf(p) {
 }
 
 // ==== etf block: Project Information, Comments and Log, Show Input/Output Text Files (pictures 30-35) ====
+// SAP2000 26.3's File > Modify/Show Project Information (project-information.jpg, Ahmed's PC 2026-12-23): thirteen items of
+// its own in a numbered list, Insert Row and Delete Row grey as it opens. Rows of the user's own (Add Row) and the open Edit
+// menu have no picture or save yet, so those two say so instead of guessing.
+function sapProjectInfo(fields) {
+  const rows = fields.map((f, i) => `<tr><td class="m"></td><td class="n">${i + 1}</td><td class="i">${esc(f.label)}</td><td><input data-k="${esc(f.key)}" value="${esc(f.value)}" spellcheck="false"></td></tr>`).join("");
+  const d = dialog("Project Information", `<div class="sapPIm"><button type="button" id="spiE">Edit</button></div>
+      <fieldset class="sapPIf"><legend>Project Information List</legend><div class="sapPIg"><div class="sapPIw"><table><tr><th></th><th></th><th>Item</th><th>Data</th></tr>${rows}</table></div>
+        <div class="r"><button type="button" id="spiD">Clear Data</button><button type="button" id="spiA">Clear All</button></div></div>
+        <div class="b"><button type="button" id="spiN">Add Row</button><button type="button" disabled>Insert Row</button><button type="button" disabled>Delete Row</button></div></fieldset>
+      <p class="sapPIn">* &nbsp;Item is used on Report cover page</p>`,
+    [["OK", f => {
+      const now = {}; f.querySelectorAll("[data-k]").forEach((e, i) => { if (e.value.trim() !== fields[i].value) now[e.dataset.k] = e.value; });
+      return Object.keys(now).length ? submit(f, "set_project_information", {fields: now}) : true;
+    }], ["Cancel"]], {width: 600});
+  d.classList.add("sapPI");
+  const all = [...d.querySelectorAll("[data-k]")], clear = () => all.forEach(e => e.value = ""), mark = e => d.querySelectorAll("td.m").forEach((m, i) => m.textContent = all[i] === e ? "\u25B6" : "");
+  all.forEach((e, i) => { e.addEventListener("focus", () => mark(e)); e.addEventListener("keydown", v => { const t = all[i + ({ArrowDown: 1, ArrowUp: -1}[v.key] || 0)]; if (t && t !== e) { t.focus(); v.preventDefault(); } }); });
+  mark(all[all.length - 1]);
+  q(d, "#spiD").onclick = q(d, "#spiA").onclick = clear;
+  q(d, "#spiN").onclick = () => formError(d, "Items of your own are not added by the Engine yet; add them in SAP2000. The thirteen items here are saved.");
+  q(d, "#spiE").onclick = () => formError(d, "This form's Edit menu is not in the Engine yet; Ctrl+C and Ctrl+V work in each cell.");
+}
 // File > Project Information (pictures 30-32, as pictured on Ahmed's PC, 2026-11-28): one grid of three groups,
 // Project Information, Company Information and Model Information, each row its label and its value; a star marks what
 // goes on the report's cover page ("* Item is used on Report cover page"); OK and Cancel in the middle. Company Logo
@@ -40604,6 +40633,7 @@ const etfLogoTypes = "All Graphic Files (*.bmp);(*.emf);(*.gif);(*.jpg);(*.wmf)|
 async function etfProjectInfo() {
   const j = await hmPost({tool: "project_information", args: {}}).catch(() => null);
   if (!j || !j.ok) return hmSay((j && j.error) || "The Engine is not answering.", true);
+  if (program === "sap2000") return sapProjectInfo(j.result.fields);
   const fields = j.result.fields, cell = "border:1px solid #c8c8c8;padding:1px 6px;height:17px";
   let rows = "", group = "";
   for (const f of fields) {

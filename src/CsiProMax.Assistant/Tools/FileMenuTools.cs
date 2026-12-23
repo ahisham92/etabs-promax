@@ -213,7 +213,21 @@ public static class FileMenuTools
 
     private static JsonNode ReadProjectInfo(JsonElement a, ICsiLink e)
     {
-        var m = Offline(e).Model;
+        var o = Offline(e);
+        var m = o.Model;
+        // SAP2000 has thirteen items of its own in one list, and no groups.
+        if (o.Model.Target == "sap2000")
+        {
+            var sap = ProjectInformation.ReadSap(m);
+            return new JsonObject
+            {
+                ["fields"] = new JsonArray(ProjectInformation.SapLabels.Select(l => (JsonNode)new JsonObject
+                {
+                    ["group"] = ProjectInformation.Table, ["label"] = l, ["key"] = l.TrimEnd('*'), ["value"] = sap[l.TrimEnd('*')],
+                }).ToArray()),
+                ["log"] = "",
+            };
+        }
         var values = ProjectInformation.Read(m);
         return new JsonObject
         {
@@ -232,10 +246,14 @@ public static class FileMenuTools
         var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var p in f.EnumerateObject())
         {
-            if (ProjectInformation.KeyOf(p.Name) is null) throw new ToolInputException($"'{p.Name}' is not a Project Information field. The fields: {string.Join(", ", ProjectInformation.Fields.Select(x => x.Key))}.");
+            if (o.Model.Target == "sap2000")
+            {
+                if (!ProjectInformation.SapItems.Contains(p.Name.Trim().TrimEnd('*'), StringComparer.OrdinalIgnoreCase)) throw new ToolInputException($"'{p.Name}' is not a Project Information item. The items: {string.Join(", ", ProjectInformation.SapItems)}.");
+            }
+            else if (ProjectInformation.KeyOf(p.Name) is null) throw new ToolInputException($"'{p.Name}' is not a Project Information field. The fields: {string.Join(", ", ProjectInformation.Fields.Select(x => x.Key))}.");
             values[p.Name] = p.Value.ValueKind == JsonValueKind.String ? p.Value.GetString() ?? "" : p.Value.ToString();
         }
-        o.Edit(m => { ProjectInformation.Set(m, values); return 0; });
+        o.Edit(m => { if (o.Model.Target == "sap2000") ProjectInformation.SetSap(m, values); else ProjectInformation.Set(m, values); return 0; });
         return ReadProjectInfo(a, e);
     }
 
