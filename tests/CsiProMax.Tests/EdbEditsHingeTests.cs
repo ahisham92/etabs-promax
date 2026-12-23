@@ -152,7 +152,7 @@ static class EdbEditsHingeTests
             var kin = H("J-M3-KIN"); var nl = kin.Field("Nonlinear")!;
             var curve = nl.Field("Curves")!.Items![0];
             Check(kin.Items![2].Number == 6 && Numbers(curve.Field("Displacement")!) == "-8 -6 -6 -6 -3 -0 0 0 3 6 6 6 8" && Numbers(curve.Field("Force")!) == "-0.2 -0.2 -0.7 -1.2 -1.1 -1 0 1 1.1 1.2 0.7 0.2 0.2", "M3 curve as J01: " + Numbers(curve.Field("Force")!));
-            Check(System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(nl.Items![^1].Items![0].Items![11].Bytes.AsSpan(4)) == 1, "kinematic hysteresis 1");
+            Check(System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(nl.Field("Hysteresis")!.Items![11].Bytes.AsSpan(4)) == 1, "kinematic hysteresis 1");
             var nf = H("J-M3-NOFORCE").Field("Nonlinear")!.Items!;
             Check(nf[4].Number == 0 && nf[5].Number == 1 && nf[6].Double == 1e8 && nf[8].Double == 1e8, "no yield force: its scale factor both ways");
             Check(H("J-P-BASE").Items![2].Number == 1, "axial P is degree of freedom 1");
@@ -188,7 +188,7 @@ static class EdbEditsHingeTests
                 new EdbEdits(m).AddUserHinge(name, h!);
             }
             var back = Open(m.Write());
-            List<Value> Hyst(string n) => Hinges(back)!.Single(x => x.Field("Name")!.Text == n).Field("Nonlinear")!.Items![^1].Items![0].Items!;
+            List<Value> Hyst(string n) => Hinges(back)!.Single(x => x.Field("Name")!.Text == n).Field("Nonlinear")!.Field("Hysteresis")!.Items!;
             int Type(string n) => System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(Hyst(n)[11].Bytes.AsSpan(4));
             Check(Type("K-M3-PIVOT") == 3 && Type("K-M3-CONC") == 4 && Type("K-M3-BRB") == 5 && Type("K-M3-DEG") == 6, "hysteresis numbers 3 to 6");
             Check(string.Join(" ", Hyst("K-M3-PIVOT").Skip(12).Take(5).Select(x => x.Double)) == "11 12 0.71 0.72 0.3", "pivot alphas, betas and eta in 12-16");
@@ -264,7 +264,7 @@ static class EdbEditsHingeTests
             }
             var back = Open(m.Write());
             Value H(string n) => Hinges(back)!.Single(x => x.Field("Name")!.Text == n);
-            List<Value> Hyst(string n) => H(n).Field("Nonlinear")!.Items![^1].Items![0].Items!;
+            List<Value> Hyst(string n) => H(n).Field("Nonlinear")!.Field("Hysteresis")!.Items!;
             Check(H("FC-M3").Items![2].Number == 6 && H("FC-PMM").Items![2].Number == 10, "M3 and P-M2-M3 (6 and 10)");
             Check(Hyst("FC-M3")[7].Double == 1 && Hyst("FC-M3-B")[7].Double == 1.1 && Hyst("FC-M3-B")[8].Double == 1.1 && Hyst("FC-M3-B")[10].Double == -1, "RatioPos in fields 7 and 8");
             Check(Hyst("FC-PMM")[7].Double == 1.1 && Hyst("FC-PMM")[8].Double == 1, "CapFactor in field 7");
@@ -358,7 +358,7 @@ static class EdbEditsHingeTests
             Check(curves.Count == 3 && curves.All(c => Numbers(c.Field("Force")!) == "-0.2 -0.2 -0.75 -1.3 -1.15 -1 0 1 1.15 1.3 0.75 0.2 0.2" && Numbers(c.Field("Displacement")!) == "-8 -6 -6 -6 -3 -0 0 0 3 6 6 6 8"),
                 "three PM2 curves, mirrored: " + Numbers(curves[0].Field("Force")!));
             Check(Numbers(curves[2].Field("PositiveAcceptance")!) == "2 4 6" && Numbers(curves[2].Field("NegativeAcceptance")!) == "-2 -4 -6", "acceptance each way");
-            Check(Numbers(H("I-PM2").Field("Nonlinear")!.Items![^1].Items![0].Items![2].Items![2]) == "-200000 0 150000", "PM2 axial forces in hysteresis group 2");
+            Check(Numbers(H("I-PM2").Field("Nonlinear")!.Field("Hysteresis")!.Items![2].Items![2]) == "-200000 0 150000", "PM2 axial forces in hysteresis group 2");
             var s = H("I-PMM").Field("Interaction1")!.Items!;
             Check(s[6].Items![0].Double == -1 && s[7].Items![4].Double == 0.05 && s[8].Items![54].Double == 0.011 && s[15].Double == 2 && s[16].Double == 300 && s[17].Double == 400, "user surface point by point, curves inside, and its scale factors");
             Check(EdbSave.InteractingHingeFromRows(model, "I-MM-USER", out var user) is null && user!.Contains("IntSurfType"), "a user surface on M2M3 refused: " + user);
