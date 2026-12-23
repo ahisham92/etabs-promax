@@ -63,7 +63,8 @@ static class SafeRenameTests
             double D(Definition d, string word) => double.Parse(N(d.Get(word)), System.Globalization.CultureInfo.InvariantCulture);
 
             void Slab(CsiProMax.Assistant.FieldContext c, StructuralModel e, string was, string name, double times = 1) { var s = e.ShellSections.First(x => x.Name == was); c.Call("define_shell_section", J(new { name, was, kind = "slab", thickness = D(s, "SLABTHICKNESS") * times, material = s.Material })); }
-            void Frame(CsiProMax.Assistant.FieldContext c, StructuralModel e, string was, string name, double times = 1) { var s = e.FrameSections.First(x => x.Name == was); c.Call("define_frame_section", J(new { name, was, kind = "column", depth = D(s, "D") * times, width = D(s, "B"), material = s.Material })); }
+            // The kind the file's section has: a beam's section asked for as a column's gets a column's bars, which is a change and not a rename.
+            void Frame(CsiProMax.Assistant.FieldContext c, StructuralModel e, string was, string name, double times = 1) { var s = e.FrameSections.First(x => x.Name == was); c.Call("define_frame_section", J(new { name, was, kind = DefineTables.Rebar(e, was)?.GetValueOrDefault("TYPE") == "Beam" ? "beam" : "column", depth = D(s, "D") * times, width = D(s, "B"), material = s.Material })); }
             void Case(CsiProMax.Assistant.FieldContext c, StructuralModel e, string was, string name)
             {
                 var l = e.LoadCases.First(x => x.Name == was).Lines;
