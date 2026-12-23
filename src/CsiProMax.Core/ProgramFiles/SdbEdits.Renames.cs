@@ -30,6 +30,19 @@ public sealed partial class SdbEdits
         SetText(c.Field("Name")!, newName);
     }
 
+    /// <summary>A joint, frame, area or section renamed in its place: everything else names it by place. No save shows it
+    /// (single changes test, 2026-12-23).</summary>
+    public void RenameInPlace(string kind, string list, string name, string newName)
+    {
+        Unlocked();
+        static Value? NameOf(Value v) => v.Field("Name") ?? v.Items?[0];
+        var all = List(list);
+        var one = all.Find(v => NameOf(v)?.Text == name) ?? throw new InvalidDataException($"The model has no {kind} {name}.");
+        if (all.Exists(v => NameOf(v)?.Text == newName)) throw new InvalidDataException($"The model already has a {kind} {newName}.");
+        SetText(NameOf(one)!, newName);
+        NotProven($"{kind} {name} renamed to {newName}");
+    }
+
     /// <summary>A material renamed in its place: sections, objects and tendons name it by place. No save shows it
     /// (single changes test, 2026-12-23).</summary>
     public void RenameMaterial(string name, string newName)
