@@ -113,7 +113,7 @@ public static partial class SdbSave
 
     /// <summary>The record fields of a new I, tube, pipe or General section from its row (SdbEdits.AddShapedSection): the
     /// steel shapes' properties worked out from their sizes, a General's taken as the row gives them. Null when the sizes
-    /// are not all there, or a steel shape has a fillet radius.</summary>
+    /// are not all there, or fillets do not fit between the flanges.</summary>
     public static Dictionary<string, double>? ShapedFields(long code, Dictionary<string, string> r)
     {
         double V(string k) => r.TryGetValue(k, out var v) && double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var x) ? x : 0;
@@ -126,18 +126,15 @@ public static partial class SdbSave
                 f[field] = V(k);
             return f["Area"] > 0 ? f : null;
         }
-        // A symmetric steel I with a fillet: SAP2000's chorded outline (P22g), the shear areas by the shear-flow integral with
-        // the gap named in SdbSave.FilletI.cs (Ahmed 2026-12-17). Field 18 is the fillet radius (P22g's records).
+        // A steel I with fillets: SAP2000's chorded outline and the outline's shear areas (SdbSave.FilletI.cs). Field 18 is the
+        // fillet radius, 48 and 49 the principal moments (P22g's records).
         if (V("FilletRadius") > 0)
         {
-            double fd = V("t3"), fb = V("t2"), ftf = V("tf"), ftw = V("tw"), fr = V("FilletRadius");
-            if (code != 1 || (V("t2b") > 0 && V("t2b") != fb) || (V("tfb") > 0 && V("tfb") != ftf)) return null;
-            if (SapFilletIValues(fd, fb, ftf, ftw, fr) is not { } fv || SapFilletShearAreas(fd, fb, ftf, ftw, fr) is not { } fs) return null;
-            f["T3"] = fd; f["T2"] = fb; f["Tf"] = ftf; f["Tw"] = ftw; f["T2b"] = fb; f["Tfb"] = ftf; f["18"] = fr;
+            double fd = V("t3"), fb = V("t2"), ftf = V("tf"), ftw = V("tw"), fr = V("FilletRadius"), fbb = V("t2b") > 0 ? V("t2b") : fb, ftfb = V("tfb") > 0 ? V("tfb") : ftf;
+            if (code != 1 || SapFilletI(fd, fb, ftf, ftw, fbb, ftfb, fr) is not { } fv) return null;
+            f["T3"] = fd; f["T2"] = fb; f["Tf"] = ftf; f["Tw"] = ftw; f["T2b"] = fbb; f["Tfb"] = ftfb; f["18"] = fr;
             foreach (var (k, v) in fv) f[k] = v;
-            f["As2"] = fs.As2; f["As3"] = fs.As3;
-            // The principal moments (fields 48 and 49) are I33 and I22 on a symmetric I (P22g).
-            f["48"] = fv["I33"]; f["49"] = fv["I22"];
+            f["48"] = Math.Max(fv["I33"], fv["I22"]); f["49"] = Math.Min(fv["I33"], fv["I22"]);
             return f;
         }
         double d = V("t3"), b = V("t2"), tf = V("tf"), tw = V("tw"), bb = V("t2b") > 0 ? V("t2b") : b, tfb = V("tfb") > 0 ? V("tfb") : tf;
@@ -876,7 +873,7 @@ public static partial class SdbSave
             // when set, so a cable given one is refused by name rather than written without it (every-option test 2026-12-15).
             var used = table.Equals("CABLE SHAPE DATA", StringComparison.OrdinalIgnoreCase) ? new[] { "AddedWt", "ProjLoad", "UseDefGeom", "UseFrames" } : [];
             o[table] = rows.Where(r => !r.Any(kv => gone.Contains((kv.Key, kv.Value))))
-                .Select(r => fields is null ? r : r.Where(kv => fields.Contains(kv.Key) || TrapezoidBottom(table, r, kv.Key) || used.Contains(kv.Key, StringComparer.OrdinalIgnoreCase) && Value(kv.Value) is not ("" or "0" or "No" or "NO"))
+                .Select(r => fields is null ? r : r.Where(kv => fields.Contains(kv.Key) || SectionSize(table, r, kv.Key) || used.Contains(kv.Key, StringComparer.OrdinalIgnoreCase) && Value(kv.Value) is not ("" or "0" or "No" or "NO"))
                     .ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase)).ToList();
         }
         // A new object's level shows in the Engine as a group of the level's name; a group neither the file nor the Engine
@@ -973,6 +970,7 @@ public static partial class SdbSave
             for (var i = 0; i < newSections.Count; i++)
             {
                 var r = newSections[i];
+                if (!oldShapes.ContainsKey(S(r, "SectionName")) && S(r, "FromFile") is not ("Yes" or "YES") && WorkedOut(r) is { } worked) { newSections[i] = worked; continue; }
                 if (oldShapes.ContainsKey(S(r, "SectionName")) || !S(r, "Shape").Equals("I/Wide Flange", StringComparison.OrdinalIgnoreCase) || S(r, "FromFile") is "Yes" or "YES") continue;
                 double V(string k) => S(r, k).Length > 0 ? D(r, k) : 0;
                 if (V("t3") <= 0) continue;
@@ -983,7 +981,8 @@ public static partial class SdbSave
                     var fillet = new Dictionary<string, string>(r, StringComparer.OrdinalIgnoreCase);
                     foreach (var (k, field) in new[] { ("Area", "Area"), ("TorsConst", "J"), ("I33", "I33"), ("I22", "I22"), ("AS2", "As2"), ("AS3", "As3"), ("S33Top", "S33Top"), ("S33Bot", "S33Bot"),
                         ("S22Left", "S22Left"), ("S22Right", "S22Right"), ("Z33", "Z33"), ("Z22", "Z22"), ("R33", "R33"), ("R22", "R22"), ("Cw", "Cw") }) fillet[k] = N(ff[field]);
-                    foreach (var k in new[] { "CGOffset2", "CGOffset3", "EccV2", "EccV3" }) fillet.TryAdd(k, "0");
+                    (fillet["CGOffset2"], fillet["EccV3"]) = (N(ff.GetValueOrDefault("23")), N(ff.GetValueOrDefault("25")));
+                    foreach (var k in new[] { "CGOffset3", "EccV2" }) fillet.TryAdd(k, "0");
                     fillet.TryAdd("FromFile", "No");
                     newSections[i] = fillet;
                     continue;
@@ -1181,12 +1180,18 @@ public static partial class SdbSave
     static string S(Dictionary<string, string> r, string key) => r.TryGetValue(key, out var v) ? v : "";
     static double D(Dictionary<string, string> r, string key) =>
         double.TryParse(S(r, key), NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : throw new InvalidDataException($"{key} is not a number ({S(r, key)}) in {Row(r)}");
-    /// <summary>A trapezoid's bottom width, which SAP2000's export of a file with no trapezoid has no column for: D19011's
-    /// general table has no t2b, and dropping it left a new trapezoid with none (every-command rerun 2026-12-15).</summary>
-    static bool TrapezoidBottom(string table, Dictionary<string, string> r, string key) =>
-        table.Equals("FRAME SECTION PROPERTIES 01 - GENERAL", StringComparison.OrdinalIgnoreCase) && (key.Equals("t2b", StringComparison.OrdinalIgnoreCase) && S(r, "Shape") == "Trapezoidal"
+    /// <summary>The sizes of a section whose shape the file has none of, which SAP2000's export of it has no column for: D19011's
+    /// general table has no t2b, and dropping it left a new trapezoid with none (every-command rerun 2026-12-15); an I's
+    /// fillet radius goes the same way (2026-12-23).</summary>
+    static bool SectionSize(string table, Dictionary<string, string> r, string key) =>
+        table.Equals("FRAME SECTION PROPERTIES 01 - GENERAL", StringComparison.OrdinalIgnoreCase) && S(r, "Shape") switch
+        {
+            "Trapezoidal" => key.Equals("t2b", StringComparison.OrdinalIgnoreCase),
+            "I/Wide Flange" when Num(r, "FilletRadius") > 0 => key is "t2" or "tf" or "tw" or "t2b" or "tfb" or "FilletRadius",
             // The same for a file's first steel I, tube or pipe (C2g C2-STEEL on Y1p, 2026-12-23).
-            || S(r, "Shape") is "I/Wide Flange" or "Channel" or "Tee" or "Angle" or "Box/Tube" or "Pipe" && key.ToLowerInvariant() is "tf" or "tw" or "t2b" or "tfb" or "filletradius");
+            "I/Wide Flange" or "Channel" or "Tee" or "Angle" or "Box/Tube" or "Pipe" => key.ToLowerInvariant() is "tf" or "tw" or "t2b" or "tfb" or "filletradius",
+            _ => false,
+        };
     /// <summary>A table's fields SAP2000 exports only on a row that uses them.</summary>
     // A response spectrum or modal history case names its modal case in "Load Case Definitions" (P17a CPM-RSM
     // ModalCase=CPM-MOD): a file with no such case has no ModalCase column, and dropping it lost the Engine's modal case
@@ -1235,7 +1240,7 @@ public static partial class SdbSave
         var sections = new List<(string, Action<SdbEdits>)>();
         void Do(string what, Action<SdbEdits> step) { plan.Add((what, step)); edits.Add(what); }
         void DoMaterial(string what, Action<SdbEdits> step) { materials.Add((what, step)); edits.Add(what); }
-        void DoSection(string what, Action<SdbEdits> step) { sections.Add((what, step)); edits.Add(what); }
+        void DoSection(string what, Action<SdbEdits> step, string? unproven = null) { sections.Add((what, unproven is null ? step : e => { step(e); e.SectionNotProven(unproven); })); edits.Add(what); }
         void Delete(string what, Action<SdbEdits> step) { deletes.Add((what, step)); edits.Add(what); }
         // A row of the file changed in some of its fields: written where the reader takes each from (SdbEdits.ChangeRow), refused with this name
         // when the Engine's row leaves a field out or the file has no place for one.
@@ -2339,14 +2344,14 @@ public static partial class SdbSave
             if ((like is not null || shape == "I/Wide Flange") && ShapeCode(shape) is { } code)
             {
                 var fields = ShapedFields(code, r);
-                if (fields is null) { No($"frame section {name} ({shape}: {(D(r, "FilletRadius") > 0 ? SapFilletRefusal : shape == "Angle" && D(r, "tf") != D(r, "tw") ? "an angle with legs of two thicknesses: its warping constant is not learnt yet" : "sizes not complete")})"); continue; }
+                if (fields is null) { No($"frame section {name} ({shape}: {(D(r, "FilletRadius") > 0 ? (shape == "I/Wide Flange" ? "its fillets do not fit between its flanges" : "a fillet radius, which only an I is written with") : shape == "Angle" && D(r, "tf") != D(r, "tw") ? "an angle with legs of two thicknesses: its warping constant is not learnt yet" : "sizes not complete")})"); continue; }
                 var (from2, colour2) = (like is null ? null : S(like, "SectionName"), S(r, "Color"));
-                DoSection($"add {shape} section {name} {(from2 is null ? "from SAP2000's I record" : "like " + from2)}{(material is null ? "" : " in " + material)}", e => e.AddShapedSection(name, from2, code, fields, colour2.Length > 0 ? Color(colour2) : null, material));
+                DoSection($"add {shape} section {name} {(from2 is null ? "from SAP2000's I record" : "like " + from2)}{(material is null ? "" : " in " + material)}", e => e.AddShapedSection(name, from2, code, fields, colour2.Length > 0 ? Color(colour2) : null, material), ShapeUnproven(shape, r) is { } unproven ? $"frame section {name} ({shape}): {unproven}" : null);
                 continue;
             }
             if (like is null || shape is not ("Rectangular" or "Circle" or "Trapezoidal")) { No($"frame section {name} ({shape}{(like is null ? ": the file has no section of that shape to copy" : "")})"); continue; }
             var from = S(like, "SectionName"); var colour = S(r, "Color");
-            if (shape == "Trapezoidal") { var (d, b, bb) = (D(r, "t3"), D(r, "t2"), D(r, "t2b")); DoSection($"add trapezoid section {name} {N(d)} x {N(b)} / {N(bb)} like {from}{(material is null ? "" : " in " + material)}", e => e.AddTrapezoidSection(name, from, d, b, bb, Color(colour), material)); }
+            if (shape == "Trapezoidal") { var (d, b, bb) = (D(r, "t3"), D(r, "t2"), D(r, "t2b")); DoSection($"add trapezoid section {name} {N(d)} x {N(b)} / {N(bb)} like {from}{(material is null ? "" : " in " + material)}", e => e.AddTrapezoidSection(name, from, d, b, bb, colour.Length > 0 ? Color(colour) : null, material), $"trapezoid {name}: {SapTrapezoidUnproven(d, b, bb)}"); }
             else if (shape == "Rectangular") { var (d, b) = (D(r, "t3"), D(r, "t2")); DoSection($"add frame section {name} {N(d)} x {N(b)} like {from}{(material is null ? "" : " in " + material)}", e => e.AddFrameSection(name, from, d, b, Color(colour), material)); }
             else { var d = D(r, "t3"); DoSection($"add frame section {name} diameter {N(d)} like {from}{(material is null ? "" : " in " + material)}", e => e.AddCircleSection(name, from, d, Color(colour), material)); }
         }

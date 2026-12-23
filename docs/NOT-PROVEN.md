@@ -157,6 +157,19 @@ sides ties when a spiral is asked, and reads any joist type but Standard and Env
 | A steel joist deleted | A deleted section (x021, E01, E03), and the joist's own record taken away with it | One of two joists deleted |
 | A steel joist in a file with no steel section | SAP2000's own I record (P19c) as the start instead of the file's | A joist made in a file with concrete sections only |
 
+## SAP2000 26.3's own file (.SDB): frame sections
+
+Compared with 13 fillet sections of SAP2000's save DA (2026-12-23), 14 of P22g, and its API's 40 fillet sections and 40 trapezoids.
+Area, inertias, moduli, radii, and an I's torsion and warping constants are SAP2000's own on all of them.
+
+| What | Built from | What a save would show |
+| --- | --- | --- |
+| A trapezoid's torsion constant, on sizes whose mesh cuts a corner off (27 of the 40) | ETABS's mesh rule: SAP2000's own value on the other 13, up to 0.7% off on these | How SAP2000 meshes such a corner |
+| A trapezoid's shear areas | Read off the 40 between their proportions: within 0.01%. One width under 0.14 of the other, or a top 2 to 2.4 times the bottom, is past them and the gap is not known | Trapezoids of those proportions |
+| A steel I whose fillet ends on one of the 100 lines SAP2000 slices the depth at: its shear area along 2 | ETABS's outline rule, up to 1.2% off on three of P22g; within 0.07% on every other size | Why these differ |
+| A steel I with a fillet radius and flanges of two sizes: its shear areas | The same rule, 0.31% and 0.02% off on the one saved (DA-FU) | More such sections |
+| A fillet radius in a model whose length unit is not the metre | SAP2000 draws a chord per 0.01 of arc in metres | One made in a model in mm or inches |
+
 ## SAFE forms built without a picture or a save
 
 Ahmed 2026-12-23: the last 15 of SAFE 20.1's 127 forms are built from the best evidence, so OK works in every one, and are

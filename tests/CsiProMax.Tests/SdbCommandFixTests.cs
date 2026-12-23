@@ -111,13 +111,6 @@ static class SdbCommandFixTests
         {
             var work = Path.Combine(Path.GetTempPath(), "cpm-trap-" + Guid.NewGuid().ToString("N")[..8] + ".sdb");
             File.Copy(model, work);
-            // Trapezoids are refused until J and the shear areas are SAP2000's own (Ahmed 2026-12-14); the rest of FSEC2 is
-            // still checked here with the refusal off.
-            var refusal = "";
-            try { new SdbEdits(ProgramModel.Open(work)).AddTrapezoidSection("CPM-TQ", "x", 0.5, 0.4, 0.3); }
-            catch (InvalidDataException x) { refusal = x.Message; }
-            Check(refusal.Contains("trapezoid CPM-TQ", StringComparison.Ordinal), "a trapezoid was not refused by name: " + refusal);
-            SdbEdits.TrapezoidRefused = false;
             try
             {
                 var engine = new OfflineEtabs();
@@ -140,11 +133,12 @@ static class SdbCommandFixTests
                 var trap = back["FRAME SECTION PROPERTIES 01 - GENERAL"].FirstOrDefault(r => r.GetValueOrDefault("SectionName") == "FSEC2");
                 double V(Dictionary<string, string> r, string k) => double.Parse(r[k], System.Globalization.CultureInfo.InvariantCulture);
                 static bool Near(double a, double b) => Math.Abs(a - b) <= 1e-12 * Math.Max(1, Math.Abs(b));
-                // P1.$2k's FSEC2, SAP2000 26.3's own numbers (all but J and the shear areas, whose method is not learnt).
+                // P1.$2k's FSEC2, SAP2000 26.3's own numbers ; J within 0.7% and the shear areas within 0.02% (SdbSave.SapTrapezoid).
                 Check(trap is not null && trap["Shape"] == "Trapezoidal" && trap["t3"] == "0.4572" && trap["t2"] == "0.4064" && trap["t2b"] == "0.3048"
                     && Near(V(trap, "Area"), 0.16258032) && Near(V(trap, "I33"), 0.0028127730509403424) && Near(V(trap, "I22"), 0.0017481719875200002)
                     && Near(V(trap, "S33Top"), 0.0129195612576) && Near(V(trap, "S33Bot"), 0.01174505568872727) && Near(V(trap, "Z33"), 0.018488439748568865)
-                    && Near(V(trap, "Z22"), 0.014551712832000002) && Near(V(trap, "R33"), 0.1315325861697009) && Near(V(trap, "CGOffset2"), 0.010885714285714304),
+                    && Near(V(trap, "Z22"), 0.014551712832000002) && Near(V(trap, "R33"), 0.1315325861697009) && Near(V(trap, "CGOffset2"), 0.010885714285714304)
+                    && Math.Abs(V(trap, "TorsConst") / 0.003595054158162638 - 1) < 0.007 && Math.Abs(V(trap, "AS2") / 0.14514389536013514 - 1) < 2e-4,
                     "FSEC2 read back: " + Show("FRAME SECTION PROPERTIES 01 - GENERAL", "FSEC2"));
                 Check(Show("FRAME SECTION PROPERTIES 13 - TIME DEPENDENT", "FSEC2") == "SectionName=FSEC2 TypeSize=Auto AutoSFSize=1", "FSEC2's time-dependent row: " + Show("FRAME SECTION PROPERTIES 13 - TIME DEPENDENT", "FSEC2"));
                 Check(Show("FRAME SECTION PROPERTIES 01 - GENERAL", "JST1") == "SectionName=JST1 Shape=Joist", "JST1's general row: " + Show("FRAME SECTION PROPERTIES 01 - GENERAL", "JST1"));
@@ -157,7 +151,7 @@ static class SdbCommandFixTests
                     "CPM-JENV's joist row: " + Show("FRAME SECTION PROPERTIES 10 - STEEL JOIST GENERAL", "CPM-JENV"));
                 Check(Show("FRAME SECTION PROPERTIES 11 - STEEL JOIST DATA", "CPM-JENV") == "", "an envelope joist has no capacity rows");
             }
-            finally { SdbEdits.TrapezoidRefused = true; File.Delete(work); }
+            finally { File.Delete(work); }
         });
 
         // New I, Box/Tube and Pipe sections (were refused in the .SDB; Ahmed 2026-12-14: every form button applies its change).
