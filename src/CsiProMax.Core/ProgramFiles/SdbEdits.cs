@@ -3351,7 +3351,7 @@ public sealed partial class SdbEdits
                 if (by == p + 1) throw Refused($"deleting joint pattern {name}, which a temperature load uses");
                 else BitConverter.GetBytes(by - 1).CopyTo(l.Items[6].Bytes, 0);
         foreach (var l in root.Field("FrameStrainLoads")?.Items ?? [])
-            if (l.Field("JointPattern") is { } by && by.Number > p)
+            if (l.Field("JtPattern") is { } by && by.Number > p)
                 if (by.Number == p + 1) throw Refused($"deleting joint pattern {name}, which a strain load uses");
                 else by.Number--;
         list.RemoveAt(p);
@@ -5566,8 +5566,8 @@ public sealed partial class SdbEdits
     {
         foreach (var list in ListsWithField(root, field).ToList())
         {
-            // A link's or an area's gravity load is a frame's record, with the link's or area's place in its Frame field (C2f).
-            if (field == "Frame" && list.Name is "LinkGravityLoads" or "AreaGravityLoads") continue;
+            // A link's or an area's gravity load, and an area's temperature load, are a frame's records with that object's place in their Frame field (C2f, Q1e, Q1f).
+            if (field == "Frame" && list.Name is "LinkGravityLoads" or "AreaGravityLoads" or "AreaTemperatureLoads") continue;
             var items = list.Items!;
             foreach (var r in items.Where(r => r.Field(field)!.Number == place).ToList()) { onDropped?.Invoke(r); items.Remove(r); }
             foreach (var r in items) if (r.Field(field)!.Number > place) r.Field(field)!.Number--;
