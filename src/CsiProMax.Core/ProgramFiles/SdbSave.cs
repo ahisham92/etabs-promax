@@ -653,6 +653,9 @@ public static partial class SdbSave
         return t;
     }
 
+    /// <summary>The hinge overwrites SAP2000 gives a frame with a hinge (30 saves of 2026-12-23 have this row).</summary>
+    static Dictionary<string, string> HingeOverwriteDefaults(string frame) => new(StringComparer.OrdinalIgnoreCase) { ["Frame"] = frame, ["AutoDivide"] = "No", ["NoLoadDrop"] = "No", ["LimNegStiff"] = "0.1" };
+
     /// <summary>The tables whose rows are records of an area in a list of their own, with the list.</summary>
     static readonly (string Table, string List, string What)[] AreaRecords = [("AREA LOADS - GRAVITY", "AreaGravityLoads", "gravity load"), ("AREA LOADS - TEMPERATURE", "AreaTemperatureLoads", "temperature load"),
         ("AREA LOADS - UNIFORM TO FRAME", "AreaUniformToFrameLoads", "uniform to frame load"), ("AREA SPRING ASSIGNMENTS", "AreaSprings", "spring")];
@@ -755,6 +758,25 @@ public static partial class SdbSave
             if (engine.TryGetValue(t, out var hr))
                 engine[t] = hr.Select(r => S(r, "HgeDistrTyp") != "User Defined" ? r : r.Where(kv => keep.Contains(kv.Key, StringComparer.OrdinalIgnoreCase)
                     || !(kv.Value is "" or "0" or "No" || kv.Key is "GenHinge" or "ActualRDist" or "ActualDist")).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase)).ToList();
+        // Hinge overwrites as SAP2000 exports them (HO1 to HO5): a row for each frame with a hinge, the defaults where the Engine gives none, and no
+        // value the choices do not use.
+        {
+            const string t = "FRAME HINGE ASSIGNS 09 - HINGE OVERWRITES";
+            var hinged = (engine.GetValueOrDefault("FRAME HINGE ASSIGNS 02 - USER DEFINED PROPERTIES") ?? []).Select(r => S(r, "Frame")).Distinct(StringComparer.Ordinal).ToList();
+            var given = engine.GetValueOrDefault(t) ?? [];
+            if (hinged.Count + given.Count > 0)
+            {
+                var had = given.Select(r => S(r, "Frame")).ToHashSet(StringComparer.Ordinal);
+                engine[t] = [.. given.Select(r =>
+                {
+                    var c = new Dictionary<string, string>(r.Where(kv => kv.Value.Length > 0), StringComparer.OrdinalIgnoreCase);
+                    foreach (var (k, v) in HingeOverwriteDefaults(S(r, "Frame"))) c.TryAdd(k, v);
+                    if (Yes(c, "AutoDivide")) { c.TryAdd("RelLength", "0.2"); c.TryAdd("UseHngLenOW", "Yes"); } else { c.Remove("RelLength"); c.Remove("UseHngLenOW"); }
+                    if (Yes(c, "NoLoadDrop")) c.Remove("LimNegStiff");
+                    return c;
+                }), .. hinged.Where(f => !had.Contains(f)).Select(HingeOverwriteDefaults)];
+            }
+        }
         // A design limit-state entry (AUTO COMBINATION OPTION DATA 02) of a load case the Engine no longer has goes with the
         // case, as SAP2000 drops it (SdbEdits.DeleteLoadCase): the Engine kept CPM-WIND's entries, read back from an earlier
         // save, after renaming the pattern CPM-W (P01 define_load_pattern, every-command test 2026-12-06).
@@ -1382,6 +1404,7 @@ public static partial class SdbSave
     static readonly Dictionary<string, string[]> OnlyWhenUsed = new(StringComparer.OrdinalIgnoreCase) { ["FRAME LOADS - DISTRIBUTED"] = ["FOverLA", "FOverLB", "MOverLA", "MOverLB"], ["FRAME LOADS - POINT"] = ["Force", "Moment"], ["FRAME LOADS - STRAIN"] = ["Strain", "Curvature"], ["CONSTRAINT DEFINITIONS - DIAPHRAGM"] = ["SemiRigid"], ["FRAME LOADS - DEFORMATION"] = SdbEdits.DeformationNames, ["FRAME LOADS - TARGET FORCE"] = [.. SdbEdits.TargetForceNames, .. SdbEdits.TargetForceNames.Select(k => "RelLoc" + k)], ["LINK PROPERTY DEFINITIONS 07 - RUBBER ISOLATOR"] = ["TransK", "TransYield", "Ratio"], ["LINK PROPERTY DEFINITIONS 04 - DAMPER"] = ["TransK", "TransC", "CExp"], ["LINK LOADS - DEFORMATION"] = SdbEdits.DeformationNames, ["LINK LOADS - TARGET FORCE"] = [.. SdbEdits.TargetForceNames, .. SdbEdits.TargetForceNames.Select(k => "RelLoc" + k)], ["MASS SOURCE"] = ["LoadPat", "Multiplier"], ["FRAME SECTION PROPERTIES 01 - GENERAL"] = ["StartSection"], ["FRAME SECTION PROPERTIES 07 - BUILT UP I"] = ["FyTF", "FyW", "FyBF"], ["FRAME SECTION PROPERTIES 02 - CONCRETE COLUMN"] = ["NumBarsCirc", "NumBars3Dir", "NumBars2Dir", "NumCBars2", "NumCBars3"], ["LOAD CASE DEFINITIONS"] = ["ModalCase", "BaseCase", "Scale"], ["BRIDGE RESPONSE"] = ["Correspond"], ["LANE DEFINITION DATA"] = ["DiscSpanFac", "DiscLaneFac"], ["SECTION CUTS 1 - GENERAL"] = ["DesignType", "DesignAngle", "ElemSide", "AdvanceAxes", "GlobalX", "GlobalY", "GlobalZ", "AngleA", "AngleB", "AngleC"], ["VEHICLES 2 - GENERAL VEHICLES 1 - GENERAL"] = ["Notes"], ["VEHICLES 1 - STANDARD VEHICLES"] = ["ScaleFactor"], ["FLOOR VIBRATION EXCITATION SETS"] = ["Function"], ["VEHICLES 3 - GENERAL VEHICLES 2 - LOADS"] = ["InterAxle", "InterMinD", "InterMaxD"], ["GRID LINES"] = ["GridID", "TAngle", "AllVisible", "BubbleSize"],
         // A plane or asolid section's own fields, and the temperature of a temperature dependent material's rows (DB, 2026-12-23).
         ["JOINT LOCAL AXES ASSIGNMENTS 1 - TYPICAL"] = ["AdvanceAxes"],
+        ["FRAME HINGE ASSIGNS 09 - HINGE OVERWRITES"] = ["RelLength", "UseHngLenOW", "LimNegStiff"], // HO1, HO3 (2026-12-23)
         [SdbEdits.PanelZoneTable] = ["DoublerPl", "MajorStiff", "MinorStiff", "PZLink", "PZAxesAngle"],
         [SdbEdits.MassTable] = ["AutoBridge", "BridgeObj"], [SdbEdits.MassByWeightTable] = ["AutoBridge", "BridgeObj"],
         // An area's mesh and overwrites have only the columns their own kind uses (Q1m2, Q1j, Q1k, 2026-12-23).
@@ -2117,6 +2140,22 @@ public static partial class SdbSave
                 if (S(r, "HgeDistrTyp") != "User Defined" || S(r, "DistType") != "RelDist" || !Yes(r, "SaveFibResp") || S(r, "LenOWType") is not ("None" or "")) { No($"{userHinges} {f}: {Row(r)}"); continue; }
                 var (h, d) = (S(r, "AssignProp"), D(r, "RelDist"));
                 hingeAssigns.Add(($"frame {f}: hinge {h} at relative distance {N(d)}", e => e.AssignUserHinge(f, h, d)));
+            }
+        }
+        // Hinge overwrites (HO1 to HO5, 2026-12-23), after the hinges: a frame with none has no row in SAP2000. A row taken off is SAP2000's defaults.
+        {
+            const string t = "FRAME HINGE ASSIGNS 09 - HINGE OVERWRITES";
+            var (before, after) = (ByKey(was, t, "Frame"), ByKey(now, t, "Frame"));
+            foreach (var f in before.Keys.Union(after.Keys))
+            {
+                var (a, b) = (before.GetValueOrDefault(f), after.GetValueOrDefault(f));
+                foreach (var r in new[] { a, b }) if (r is not null) Handled(t, r);
+                if (a is not null && b is not null && Row(a) == Row(b) || b is null && (owned.Contains(("Frame", f)) || !hingesNow.ContainsKey(f))) continue;
+                var x = b ?? HingeOverwriteDefaults(f);
+                bool divide = Yes(x, "AutoDivide"), noDrop = Yes(x, "NoLoadDrop");
+                double? length = divide && S(x, "RelLength").Length > 0 ? D(x, "RelLength") : null, ratio = !noDrop && S(x, "LimNegStiff").Length > 0 ? D(x, "LimNegStiff") : null;
+                bool? use = divide && S(x, "UseHngLenOW").Length > 0 ? Yes(x, "UseHngLenOW") : null;
+                hingeAssigns.Add(($"frame {f}: hinge overwrites", e => e.SetHingeOverwrites(f, divide, length, use, noDrop, ratio)));
             }
         }
         Each("FRAME OFFSET ALONG LENGTH ASSIGNMENTS", "Frame", r =>
