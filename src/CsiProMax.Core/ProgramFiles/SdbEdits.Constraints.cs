@@ -56,7 +56,7 @@ public sealed partial class SdbEdits
         BitConverter.TryWriteBytes(rest.AsSpan(ConstraintSystem), place);
         if (kind.Number == 2) rest[ConstraintMultiLevel] = (byte)(multiLevel ? 1 : 0);
         SetConstraintRest(c, rest);
-        if (kind.Number > 2) NotProven($"{kind.Name.ToLowerInvariant()} constraint {name}");
-        else if (had) NotProven($"{kind.Name.ToLowerInvariant()} constraint {name} changed");
+        // New ones of every kind here, and a diaphragm given another axis: SAP2000 opened them and saved the same records (NP4 C03 to C09, C13, 2026-12-23).
+        if (had && kind.Number != 2) NotProven($"{kind.Name.ToLowerInvariant()} constraint {name} changed");
     }
 }

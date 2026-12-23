@@ -193,15 +193,30 @@ do not show is written from the nearest of them, and the save names it:
 | A Chinese 2010 wind with its three building switches not all alike, or a circular building | C1b to C1e | The Auto Wind form with one switch changed at a time |
 | A history's ground acceleration about an axis, or in another coordinate system | C1k: the same of a response spectrum | A time history case with Accel R1 and with Coord Sys CSYS1 |
 | A history in the frequency domain, periodic, or with a padding factor other than 2 | C1j: a transient one | One of each |
-| SAP2000's own vehicles beside HL-93K (HL-93M, HL-93S, P5 to P13, H and HS loads), and any at a scale other than 1 | P2 and P17b: SAP2000 itself turned HL-93K and P5 into general vehicles with their loads. The others are written that way with the loads of AASHTO LRFD 3.6.1.2 and 3.6.1.3.1, the AASHTO Standard Specifications 3.7 and Caltrans's permit loads | Each vehicle added by its table, saved and opened again |
-| Frequencies added to a steady state or power spectral density case | V5: the same case with none added | One case with each of the three kinds |
-| Plate, Rod, Beam, Equal, Local and Line constraints, and a constraint changed (a Weld stays refused: no save shows where its tolerance is) | P1, x055 and DD1: bodies and diaphragms, in the same record, with the numbers CSI's published API gives the other kinds | One constraint of each kind |
+| SAP2000's own vehicles beside HL-93K (HL-93M, HL-93S, P5 to P13, H and HS loads), and any at a scale other than 1 | P2 and P17b: SAP2000 itself turned HL-93K and P5 into general vehicles with their loads. The others are written that way with the loads of AASHTO LRFD 3.6.1.2 and 3.6.1.3.1, the AASHTO Standard Specifications 3.7 and Caltrans's permit loads. SAP2000 opened eight of them and kept every load (NP4 A01 to A05), but was not seen to work the loads out itself | Each vehicle added by its table, saved and opened again |
+| The modes' frequencies, or fractions of them either side, added to a steady state or power spectral density case | NP4 A10: given frequencies added, which SAP2000 kept | One case with each of the two kinds |
+| A constraint other than a diaphragm changed (a Weld stays refused: no save shows where its tolerance is) | NP4 C03 to C09: a new one of each kind, and a diaphragm given another axis | A plate or an equal constraint changed |
 | A floor vibration set that is not Active | S02: an active one | The same set with Active off |
-| A combination made SRSS, Abs Add, Range Add or Linear Add while others use it | C1p: one made an Envelope | One of each |
+| A combination made Abs Add, Range Add or Linear Add while others use it | C1p and NP4 A06 and A07: ones made an Envelope and SRSS | One of each |
 
 SAP2000 26.3 takes only a linear static case as a hyperstatic case's base: its own SetBaseCase refused the nonlinear static NL1
 (C1m), so the Engine refuses it too, with that reason. Interpolated damping, soil interaction and a time step adjustment in a
 history in the frequency domain are refused by name: no save shows where the file keeps them.
+
+Proven on 2026-12-23 by SAP2000 26.3 opening 49 files the Engine wrote and saving them again (NP4, one kind a file). 37 came back with
+the same records. In ten SAP2000 only filled in or put in order what is its own: an axis of a new system that has no grid line gets one
+at 0 without a name, and the system its plan lines; a steady state case solved directly gets the first modal case; HL-93K becomes a
+general vehicle; a lane's Discretize by span, which the Engine gives a new lane as SAP2000's import does, is turned off; a reference
+line's elevation goes before the grid lines'. Two were wrong and are put right: a combination inside a combination inside a third
+(A07), and HL-93S, which is for every response (A01). So these are off the list: a distributed load taken off a frame, a vehicle class
+and a cable deleted, a gravity load in any pattern, a combination made SRSS, given frequencies in a steady state case, new constraints
+of the eight kinds and in another system, a diaphragm's axis changed, a reference line changed, hidden or in another system, a
+Cartesian system moved and turned. A number SAP2000 only keeps (a vehicle's loads, a section's torsion constant) is not proven by this.
+
+A reference line in another system (C14) was the one file SAP2000 did not open. Its elevation named a second line where there was one, and
+the new system had no plan lines. Both are now written as SAP2000's own (DD2), and SAP2000 opened the new file, with A07 and A01 written
+again, and kept every record. In a system SAP2000 has not opened and that has no X, no Y or no Z line, or is cylindrical, the line is
+refused by name.
 
 ## SAP2000's concrete rebar and steel joists (.SDB)
 
