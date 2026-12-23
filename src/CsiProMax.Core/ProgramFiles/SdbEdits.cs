@@ -4473,9 +4473,10 @@ public sealed partial class SdbEdits
         var sections = List("FrameSections");
         if (sections.Any(s => s.Field("Name")?.Text == name)) throw Refused($"a second frame section named {name}");
         // No section to copy (like null): an I/Wide Flange starts from SAP2000 26.3's own I record, CPM-W10 as
-        // PropFrame.SetISection saved it in P19c (pc-captures/sap-forms/P19, 2026-12-16), in the given material.
-        if (like is null && (shape != 1 || material is null)) throw Refused($"a new section of shape {shape} in a file with no section of that shape to copy");
-        if (like is null && sections.Any(s => s.Class == "SECTIONARRAY" && s.Format != 7)) throw Refused($"a new I section {name} in a file whose sections are not SAP2000 26.3's record (P19c's)");
+        // PropFrame.SetISection saved it in P19c (pc-captures/sap-forms/P19, 2026-12-16), in the given material, and so do a
+        // channel and an angle, as they do from a file's own I.
+        if (like is null && (shape is not (1 or 2 or 4) || material is null)) throw Refused($"a new section of shape {shape} in a file with no section of that shape to copy");
+        if (like is null && sections.Any(s => s.Class == "SECTIONARRAY" && s.Format != 7)) throw Refused($"a new steel section {name} in a file whose sections are not SAP2000 26.3's record (P19c's)");
         var sibling = like is null ? Model.Layouts.ReadRecord(ISectionSeed, Model.Version)
             : sections.FirstOrDefault(s => s.Field("Name")?.Text == like) ?? throw new InvalidDataException($"The model has no frame section {like}.");
         var open = shape is 2 or 3 or 4;
@@ -4514,6 +4515,16 @@ public sealed partial class SdbEdits
         if (color is { } c) section.Field("Color")!.Number = c;
         sections.Add(section);
         Recount("FrameSections");
+    }
+
+    /// <summary>A channel's Include Shear Center Offset in Analysis, ticked or not: the record's field 76 alone (P5's CPM-C4 beside
+    /// CPM-C2, 2026-12-14; DA's DA-CN2 beside DA-CN1, both new, 2026-12-23).</summary>
+    public void SetShearCentreOffset(string name, bool on)
+    {
+        Unlocked();
+        var section = List("FrameSections").FirstOrDefault(s => s.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no frame section {name}.");
+        if (!Is(section, "SECTIONARRAY", 7) || section.Field("Shape")!.Number != 2) throw Refused($"the shear centre offset of {name}, which is not a channel");
+        section.Items![76].Number = on ? 1 : 0;
     }
 
     /// <summary>SAP2000 26.3's record of the I CPM-W10 (0.247 x 0.202, flanges 0.011, web 0.0074) of A992Fy50, made by

@@ -16,6 +16,50 @@ static partial class SdbSaves26Tests
     public static IEnumerable<(string, Action)> All()
     {
         if (Environment.GetEnvironmentVariable("CPM_SAP_SAVES26") is not { Length: > 0 } folder) yield break;
+        // DA (2026-12-23): two channels of one size, the second with Include Shear Center Offset in Analysis off, and two angles with
+        // legs of two thicknesses, made by SAP2000's table on P01.
+        if (File.Exists(Path.Combine(folder, "DA.sdb")))
+            yield return ("sdb saves26: new channels, the shear centre offset on and off, and angles of two thicknesses are DA's records (CPM_SAP_SAVES26)", () =>
+            {
+                const string table = "FRAME SECTION PROPERTIES 01 - GENERAL";
+                static Value Section(ProgramModel m, string name) => m.Section(1).Field("FrameSections")!.Items!.Single(x => x.Field("Name")!.Text == name);
+                static bool Near(double x, double y) => x == y || Math.Abs(x - y) <= 1e-11 * Math.Max(Math.Abs(x), Math.Abs(y)) || Math.Abs(x - y) < 1e-16;
+                // Names, GUIDs and notes aside, every number must be SAP2000's; and field 17, the distance between a double section's parts,
+                // where DA has what its double channels and angles had left in the row (0.0063 of DA-DC0; 0 in P4 and P5).
+                static void Compare(string name, Value mine, Value sap, string path, List<string> wrong)
+                {
+                    if (mine.Name is "Notes" or "GUID") return;
+                    if (mine.Items is { } x && sap.Items is { } y && x.Count == y.Count) { for (var i = 0; i < x.Count; i++) if (path != "" || i is not (1 or 17)) Compare(name, x[i], y[i], path + "." + i, wrong); return; }
+                    if (mine.Kind == RecordLayouts.Kind.Double && sap.Kind == RecordLayouts.Kind.Double ? !Near(mine.Double, sap.Double) : Bytes(mine) != Bytes(sap)) wrong.Add($"{name}{path} {mine.Name}: {(mine.Kind == RecordLayouts.Kind.Double ? mine.Double : mine.Number):R}, SAP2000 {(sap.Kind == RecordLayouts.Kind.Double ? sap.Double : sap.Number):R}");
+                }
+                var sap = ProgramModel.Open(Path.Combine(folder, "DA.sdb"));
+                string[] names = ["DA-CN1", "DA-CN2", "DA-L1", "DA-L2"];
+                var rows = CsiProMax.CsiTables.CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(Path.Combine(folder, "DA.sdb"))).Text)[table].Where(r => names.Contains(r["SectionName"])).ToList();
+                var now = CsiProMax.CsiTables.CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(Path.Combine(folder, "P01.sdb"))).Text);
+                string[] given = ["SectionName", "Material", "Shape", "t3", "t2", "tf", "tw", "Color", "IncludeSCAn"];
+                now[table].AddRange(rows.Select(r => r.Where(x => given.Contains(x.Key)).ToDictionary(x => x.Key, x => x.Value, StringComparer.OrdinalIgnoreCase)));
+                var to = Path.Combine(Path.GetTempPath(), $"cpm-da-{Guid.NewGuid():N}.sdb");
+                var wrong = new List<string>();
+                try
+                {
+                    var saved = SdbSave.Save(Path.Combine(folder, "P01.sdb"), now, to);
+                    if (saved.Refused.Count > 0 || !File.Exists(to)) throw new Exception("refused: " + string.Join("; ", saved.Refused));
+                    var made = ProgramModel.Open(to);
+                    foreach (var name in names) Compare(name, Section(made, name), Section(sap, name), "", wrong);
+                }
+                finally { File.Delete(to); }
+                // The same with no steel section to copy: from SAP2000's own I record.
+                var seeded = ProgramModel.Open(Path.Combine(folder, "P01.sdb"));
+                var edit = new SdbEdits(seeded);
+                foreach (var r in rows)
+                {
+                    var code = SdbSave.ShapeCode(r["Shape"])!.Value;
+                    edit.AddShapedSection(r["SectionName"], null, code, SdbSave.ShapedFields(code, r)!, Section(sap, r["SectionName"]).Field("Color")!.Number, r["Material"]);
+                    if (code == 2) edit.SetShearCentreOffset(r["SectionName"], r["IncludeSCAn"] == "Yes");
+                    Compare(r["SectionName"] + " (no steel to copy)", Section(seeded, r["SectionName"]), Section(sap, r["SectionName"]), "", wrong);
+                }
+                if (wrong.Count > 0) throw new Exception(string.Join("; ", wrong));
+            });
         yield return ("sdb saves26: a new linear static case where the limit states list every case is S12a byte for byte (CPM_SAP_SAVES26)", () =>
             Same(folder, "P01", "S12a", e => e.AddOwnStaticCase("LS-NEW", [("Bollard", 1)]), Case));
         yield return ("sdb saves26: the model's last foundation property deleted is S12b byte for byte (CPM_SAP_SAVES26)", () =>
