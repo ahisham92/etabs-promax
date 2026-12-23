@@ -137,7 +137,10 @@ static class Safe227Tests
             var frame = EdbSave.Open(path).LineAssigns[0];
             var back = Saved(path, m => m.LineLoads.Add(new LineLoad { Object = frame.Label, Story = frame.Story,
                 Tokens = ["TYPE", "\"TEMP\"", "LC", CsiProMax.E2k.E2kText.Quote(m.LoadPatterns.First(p => !p.Name.StartsWith('~')).Name), "T", "15", "TEMPGRAD", "7"] }), "temperature gradient on frame");
-            Check(back.LineLoads.Any(l => l.Object == frame.Label && l.Tokens.Contains("TEMPGRAD") && l.Tokens[^1] == "7"), "the gradient reads otherwise");
+            // SAFE keeps a temperature at the top and one at the bottom, 15 between them and 7 per length apart.
+            double Of(LineLoad l, string word) => double.Parse(CsiProMax.E2k.E2kText.Value(l.Tokens, word) ?? "0", System.Globalization.CultureInfo.InvariantCulture);
+            var depth = back.FrameSections.First(x => x.Name == back.LineAssigns.First(a => a.Label == frame.Label && a.Story == frame.Story).Section).Number("D")!.Value;
+            Check(back.LineLoads.Any(l => l.Object == frame.Label && l.Tokens.Contains("TEMPTOP") && Math.Abs(Of(l, "T") - 15) < 1e-6 && Math.Abs((Of(l, "TEMPTOP") - Of(l, "TEMPBOT")) - 7 * depth) < 1e-6), "the gradient reads otherwise");
         });
 
         foreach (var kind in new[] { LineKind.Beam, LineKind.Column })
