@@ -1,6 +1,7 @@
 using CsiProMax.Assistant;
 using CsiProMax.Assistant.Etabs;
 using CsiProMax.Assistant.Tools;
+using System.Text.Json.Nodes;
 
 /// <summary>
 /// The review pack in minutes, not 30-60 (Ahmed, 2026-11-27): while a pack is written the program lists its tables once
@@ -90,6 +91,30 @@ static class PackSpeedTests
                 CsiProMax.Assistant.Packs.PackCopy.Start = oldStart;
                 try { Directory.Delete(dir, true); } catch (IOException) { }
             }
+        });
+        yield return ("run analysis: an answer other than 0 is decided by the program's own status of each load case (timed Run on Ahmed's PC, 2026-12-23)", () =>
+        {
+            JsonNode Run(CpmFakes.RunModel model, CsiProgram program)
+            {
+                using var link = new ComEtabs(program, () => model);
+                return CsiProMax.Assistant.Tools.EtabsTools.RunAnalysis(program == CsiProgram.Sap2000 ? new CsiProMax.Assistant.Sap2000.SapLink(link) : link);
+            }
+            string Refused(CpmFakes.RunModel model)
+            {
+                try { Run(model, CsiProgram.Etabs); }
+                catch (EtabsException ex) { return ex.Message; }
+                throw new Exception("the run was taken as done");
+            }
+            foreach (var program in new[] { CsiProgram.Etabs, CsiProgram.Sap2000 })
+            {
+                var done = Run(new() { Answer = 1, Status = [4, 4, 1], Flags = [true, true, false] }, program);
+                Check(done["answered"]!.GetValue<string>().StartsWith(program.Name + " answered 1", StringComparison.Ordinal) && done["answered"]!.GetValue<string>().Contains("all 2 load cases"), done.ToJsonString());
+                Check(Run(new() { Status = [4, 4, 4] }, program)["answered"] is null, "an answer of 0 says nothing more");
+            }
+            Check(Refused(new() { Answer = 1, Status = [4, 3, 1], Flags = [true, true, false] }).Contains("Not finished: Live (stopped)."), "a case that stopped");
+            Check(Refused(new() { Answer = 1, Status = [4, 4, 1] }).Contains("Not finished: Wind (not run)."), "a case that did not run");
+            Check(Refused(new() { Answer = 1, Status = [4, 4, 4], Locked = false }).Contains("not locked"), "no results held");
+            Check(Refused(new() { Answer = 1, Status = [] }).Contains("could not be read"), "no status");
         });
         yield return ("pack speed: in a read session the table list is asked for once, though the program refuses tables it lists", () =>
         {
@@ -351,6 +376,23 @@ namespace CpmFakes
         public int Asked;
         public int GetNameList(ref int n, ref string[] names) { Asked++; n = 1; names = ["DEAD"]; return 0; }
         public int Add(string name, int type, double selfWeight, bool addCase) => 0;
+    }
+    /// <summary>A program that answers a run with a number, and has its own status of each load case.</summary>
+    public sealed class RunModel
+    {
+        public int Answer;
+        public int[] Status = [];
+        public bool[]? Flags;
+        public bool Locked = true;
+        public RunModel Analyze => this;
+        public int RunAnalysis() => Answer;
+        public int GetCaseStatus(ref int NumberItems, ref string[] CaseName, ref int[] CaseStatus)
+        { NumberItems = Status.Length; CaseName = new[] { "Dead", "Live", "Wind" }[..Status.Length]; CaseStatus = Status; return 0; }
+        public int GetRunCaseFlag(ref int NumberItems, ref string[] CaseName, ref bool[] Run)
+        { if (Flags is null) return 1; NumberItems = Flags.Length; CaseName = ["Dead", "Live", "Wind"]; Run = Flags; return 0; }
+        public string GetModelFilename(bool path) => @"C:\x\cpm.EDB";
+        public bool GetModelIsLocked() => Locked;
+        public int GetPresentUnits() => 6;
     }
     public sealed class PackTablesModel
     {

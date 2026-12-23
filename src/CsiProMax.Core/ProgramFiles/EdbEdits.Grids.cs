@@ -304,7 +304,7 @@ public sealed partial class EdbEdits
         foreach (var j in joints) { if (j.Items![JStory].Number >= number) j.Items[JStory].Number++; if (k == 0 && j.Items[20].Items is { Count: > 0 } flags) flags[0].Number = 0; }
         foreach (var f in frames) { if (f.Items![FStory].Number >= number) f.Items[FStory].Number++; if (k == 0 && f.Items[FAt(127)].Items is { Count: > 0 } flags) flags[0].Number = 0; }
         foreach (var s in shells) { if (s.Items![SStory].Number >= number) s.Items[SStory].Number++; if (k == 0 && s.Items[64].Items is { Count: > 0 } flags) flags[0].Number = 0; }
-        foreach (var n in TendonStories()) if (n.Number >= number) n.Number++;
+        foreach (var n in TendonStories().Concat(GaugeStories())) if (n.Number >= number) n.Number++;
         foreach (var w in Model.Section(DesignSection).All("WallOverwrite")) if (w.Field("StoryNumber") is { Number: > 0 } n && n.Number >= number) n.Number++;
         foreach (var a in Model.Section(LoadsSection).All("AutoSeismicLoad")) foreach (var i in new[] { 20, 22 }) if (a.Items![i].Number >= number) a.Items[i].Number++;
         foreach (var a in Model.Section(LoadsSection).All("AutoWindLoad")) foreach (var i in new[] { 11, 13 }) if (a.Items![i].Number >= number) a.Items[i].Number++;
@@ -480,7 +480,7 @@ public sealed partial class EdbEdits
         foreach (var j in joints) { if (j.Items![JStory].Number > number) j.Items[JStory].Number--; if (k == 0 && j.Items[JStory].Number == 1 && j.Items[20].Items is { Count: > 0 } flags) flags[0].Number = 1; }
         foreach (var f in frames) { if (f.Items![FStory].Number > number) f.Items[FStory].Number--; if (k == 0 && f.Items[FStory].Number == 1 && f.Items[8].Number != 3 && f.Items[127].Items is { Count: > 0 } flags) flags[0].Number = 1; }
         foreach (var sh in shells) { if (sh.Items![SStory].Number > number) sh.Items[SStory].Number--; if (k == 0 && sh.Items[SStory].Number == 1 && sh.Items[64].Items is { Count: > 0 } flags) flags[0].Number = 1; }
-        foreach (var n in TendonStories()) if (n.Number > number) n.Number--;
+        foreach (var n in TendonStories().Concat(GaugeStories())) if (n.Number > number) n.Number--;
         foreach (var w in Model.Section(DesignSection).All("WallOverwrite")) if (w.Field("StoryNumber") is { Number: > 0 } n && n.Number > number) n.Number--;
         foreach (var a in Model.Section(LoadsSection).All("AutoSeismicLoad")) foreach (var i in new[] { 20, 22 }) if (a.Items![i].Number > number) a.Items[i].Number--;
         foreach (var a in Model.Section(LoadsSection).All("AutoWindLoad")) foreach (var i in new[] { 11, 13 }) if (a.Items![i].Number > number) a.Items[i].Number--;
@@ -638,6 +638,43 @@ public sealed partial class EdbEdits
             foreach (var line in systems[i].Items![GridSystemDrawing].All("GridLine")) if (line.Items is { Count: > 1 } f) f[1].Number = i + 1;
             foreach (var point in systems[i].Items![GridSystemDrawing].All("GridPoint")) if (point.Items is { Count: > 2 } f) f[2].Number = i + 1;
         }
+        Changed();
+    }
+
+    /// <summary>Adds a general grid line to a grid system, from X1, Y1 to X2, Y2 in the system's own axes, as E7's GG1 in G2
+    /// (ETABS 23.2, 2026-12-14; Ahmed 2026-12-23): a guide of its own list, whose block of 72 bytes has the four numbers
+    /// from byte 16 where an X or Y line has only its ordinate at byte 8. The list ETABS draws from is made again by the
+    /// program, as for an X or Y line added (series 3's 167).</summary>
+    public void AddGeneralGridLine(string? system, string id, double x1, double y1, double x2, double y2, bool bubbleAtEnd, bool visible)
+    {
+        var g = GridSystem(system);
+        if (I(g, GridSystemType) != 1) throw Refused($"a general grid line in {g.Field("Name")!.Text}, which is not cartesian");
+        if (x1 == x2 && y1 == y2) throw Refused($"general grid line {id}, whose two ends are at one place");
+        var lines = g.Items![GridSystemGeneral].Items ?? [];
+        if (lines.Any(l => l.Field("Name")?.Text == id)) throw Refused($"a second general grid line {id} in {g.Field("Name")!.Text}");
+        var template = GridSystems().SelectMany(s => new[] { GridSystemGeneral, GridXList, GridYList, GridOtherList }.SelectMany(f => s.Items![f].Items ?? [])).FirstOrDefault(IsGuide)
+            ?? throw NoTemplate($"a grid line of {g.Field("Name")!.Text}");
+        var copy = template.Clone();
+        SetText(copy.Items![0], id);
+        SetText(copy.Items[1], Guid.NewGuid().ToString("D"));
+        var block = copy.Items[2].Bytes;
+        double[] at = [0, 0, x1, y1, x2, y2];
+        for (var i = 0; i < at.Length; i++) BitConverter.GetBytes(at[i]).CopyTo(block, i * 8);
+        SetBubble(copy, bubbleAtEnd, visible);
+        lines.Add(copy);
+        g.Items[GridSystemGeneral].Items = lines;
+        g.Items[GridSystemGeneralCount].Number = lines.Count;
+        Changed();
+    }
+
+    /// <summary>Takes a general grid line out of its system and counts the rest.</summary>
+    public void DeleteGeneralGridLine(string? system, string id)
+    {
+        var g = GridSystem(system);
+        var lines = g.Items![GridSystemGeneral].Items ?? [];
+        lines.Remove(Guide(lines, id));
+        g.Items[GridSystemGeneralCount].Number = lines.Count;
+        if (lines.Count == 0) g.Items[GridSystemGeneral].Items = null;
         Changed();
     }
 

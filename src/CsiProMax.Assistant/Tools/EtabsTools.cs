@@ -173,15 +173,52 @@ public static class EtabsTools
     /// Runs the analysis and checks that the program finished it: an analysis that stops (an unstable model, a case that
     /// cannot run) leaves the model unlocked, and the program's API still answers 0 (ETABS 20 on the tester's PC, 0.4.53,
     /// 2026-11-26). Then what the program wrote in its analysis log beside the model is said.
+    ///
+    /// The other way round too: ETABS 23.2 answered other than 0 after an analysis its log ends with "ANALYSIS COMPLETE"
+    /// (timed Run of a small model on Ahmed's PC, 2026-12-23), and the Run threw the results away. The program's own
+    /// status of each load case then decides: every case set to run finished, and the model locked, is an analysis done.
     /// </summary>
     internal static JsonNode RunAnalysis(ICsiLink e)
     {
-        e.RunAnalysis();
+        var also = "";
+        try { e.RunAnalysis(); }
+        catch (EtabsException ex) when (ex.AnalysisAnswer is { } answer)
+        {
+            var (cases, open) = CasesNotFinished(e);
+            if (cases == 0 || open.Count > 0 || !e.Info().Locked)
+                throw new EtabsException(ex.Message + (cases == 0 ? " The status of its load cases could not be read." : open.Count > 0 ? $" Not finished: {string.Join(", ", open.Take(12))}{(open.Count > 12 ? $" and {open.Count - 12} more" : "")}." : " The model is not locked, so it holds no analysis."));
+            also = $"{e.Program.Name} answered {answer} to the run, but its own status says all {cases} load cases set to run finished, and the model is locked with their results.";
+        }
+        if (also.Length > 0) return new JsonObject { ["done"] = true, ["note"] = also, ["answered"] = also };
         ModelInfo info;
         try { info = e.Info(); }
         catch (EtabsException) { return new JsonObject { ["done"] = true, ["note"] = "The analysis ran. Read results with read_table." }; }
         if (info.Locked || e is MemoryEtabs or OfflineEtabs) return new JsonObject { ["done"] = true, ["note"] = "The analysis ran. Read results with read_table." };
         throw new EtabsException($"{e.Program.Name} was asked to run the analysis and answered, but did not finish it: the model is not analysed (not locked). " + AnalysisLog(info.File));
+    }
+
+    /// <summary>How many load cases the program is set to run, and those whose own status is not "finished" (4). No cases when it cannot say.</summary>
+    internal static (int Cases, List<string> NotFinished) CasesNotFinished(ICsiLink e)
+    {
+        try
+        {
+            return ((int, List<string>))e.Raw("read the status of the load cases", m =>
+            {
+                int n = 0, r = 0; string[] names = [], flagged = []; int[] status = []; bool[] run = [];
+                if (Convert.ToInt32(m.Analyze.GetCaseStatus(ref n, ref names, ref status)) != 0) return (0, new List<string>());
+                // A case set not to run is not waited for; when the program does not say which are, every case is.
+                var off = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                try
+                {
+                    if (Convert.ToInt32(m.Analyze.GetRunCaseFlag(ref r, ref flagged, ref run)) == 0)
+                        for (var i = 0; i < Math.Min(flagged?.Length ?? 0, run?.Length ?? 0); i++) if (!run![i]) off.Add(flagged![i]);
+                }
+                catch (Exception ex) when (ex is not (OutOfMemoryException or System.Runtime.InteropServices.COMException)) { off.Clear(); }
+                var set = Enumerable.Range(0, Math.Min(names?.Length ?? 0, status?.Length ?? 0)).Where(i => !off.Contains(names![i])).ToList();
+                return (set.Count, set.Where(i => status![i] != 4).Select(i => names![i] + (status![i] switch { 1 => " (not run)", 2 => " (could not start)", 3 => " (stopped)", var s => $" (status {s})" })).ToList());
+            })!;
+        }
+        catch (Exception ex) when (ex is EtabsException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException) { return (0, []); }
     }
 
     /// <summary>The lines of the program's analysis log (name.LOG or name.OUT beside the model) that say what went wrong, or where to look.</summary>

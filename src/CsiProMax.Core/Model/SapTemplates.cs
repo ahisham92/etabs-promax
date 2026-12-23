@@ -88,7 +88,6 @@ public static class SapTemplates
         {
             var pipe = kind == SapPipesPlates.Kind;
             var what = pipe ? "Pipes and Plates" : "Underground Concrete";
-            // The pipe is added to a model as SAP2000 adds its Beam (S9beam, 2026-12-23): not proven, no save of a pipe added (docs/NOT-PROVEN.md).
             if (f.Host is not null && !pipe) throw new ArgumentException($"Add to Model From Template: {what} brings materials, sections and loads of its own, and no SAP2000 save shows how it adds them to a model yet. Make it with File > New Model.");
             if (Placed(f.Origin) && !pipe) throw new ArgumentException($"Locate Origin...: {what} is built at the model's origin only for now.");
         }
@@ -251,7 +250,8 @@ public static class SapTemplates
         var now = SapFoundations.Read(m, sheet.Text(written));
         var system = "";
         var grid = template.Rows("GRID LINES").Where(r => r.GetValueOrDefault("AxisDir") is "X" or "Y" or "Z").Select(r => (r["AxisDir"], r.GetValueOrDefault("GridID") ?? "", double.TryParse(r.GetValueOrDefault("XRYZCoord"), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : 0)).ToList();
-        if (f.Gridlines && grid.Exists(l => l.Item1 != "Z"))
+        // The pipe brings no grid lines and no coordinate system to a model (SF1-pipe, 2026-12-23).
+        if (f.Gridlines && !f.Kind.Equals(SapPipesPlates.Kind, StringComparison.OrdinalIgnoreCase) && grid.Exists(l => l.Item1 != "Z"))
         {
             var names = sheet.Rows("COORDINATE SYSTEMS").Select(r => r.GetValueOrDefault("Name") ?? "").Concat((m.DefinitionTables?.GetValueOrDefault("Coordinate Systems") ?? []).Select(r => r.GetValueOrDefault("Name") ?? "")).ToHashSet(StringComparer.OrdinalIgnoreCase);
             var k = 1; while (names.Contains("CSYS" + k.ToString(CultureInfo.InvariantCulture))) k++;
