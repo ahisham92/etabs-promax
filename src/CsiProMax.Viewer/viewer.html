@@ -18696,18 +18696,21 @@ async function hmSapMaterial(m, after, copy, preset, options) {
 // temperature dependence, and Modify/Show Material Properties... for the advanced Material Property Data.
 async function hmSapMaterialOptions(st, after, done) {
   if (!st.row) { const h = await hmSapMaterial(null, after, false, null, null); return h; }
-  const uni = /Rebar|Tendon/.test(st.type), row = st.row, setRow = st.setRow; let temps = null;
+  const uni = /Rebar|Tendon/.test(st.type), row = st.row, setRow = st.setRow; let temps = sapTempsOf(st);
   const d = dialog("Material Property Options", `<div class="g2"><b>Material Name</b><input id="oN" value="${esc(st.name)}"><span>${"Material Grade"}</span><input id="oG" value="${esc(st.grade || "")}"><span>Material Notes</span><button id="oNo">Modify/Show...</button></div>
     <fieldset><legend>Options</legend><div class="g2"><span>Material Type</span><select disabled>${opts([sapMatTypeName(st.type)], sapMatTypeName(st.type))}</select>
       <span>Directional Symmetry Type</span><select id="oS">${uni ? opts(["Uniaxial"], "Uniaxial") : opts(sapSymTypes, row("General").SymType || "Isotropic")}</select>
       <span>Display Color</span><button id="oC" style="height:20px"></button></div>
-      <label class="kv"><input type="checkbox" id="oTD" ${row("General").TempDepend === "Yes" ? "checked" : ""}> Material Properties are Temperature Dependent</label><input id="mC" type="hidden" value="${esc(row("General").Color || "")}"></fieldset>
+      <label class="kv"><input type="checkbox" id="oTD" ${temps ? "checked" : ""}> Material Properties are Temperature Dependent</label><input id="mC" type="hidden" value="${esc(row("General").Color || "")}"></fieldset>
     <div style="text-align:center;margin-top:6px"><button id="oP">Modify/Show Material Properties...</button></div>`,
     [["OK", x => {
-      // Material Properties are Temperature Dependent and its forms are SAP2000's (Materials 4, recount 2026-12-15; the
-      // temperatures' form pictured 2026-12-22, C6). No save of a change of them is known yet, so it is refused by name; a
-      // material read with it (TempDepend=Yes, as P4's CPM-TD) keeps it as read.
-      if (temps && temps.changed || q(x, "#oTD").checked !== (row("General").TempDepend === "Yes")) return formError(x, "Material Properties are Temperature Dependent: the Engine does not save properties at more than one temperature yet (no SAP2000 26.3 save of the change is known), so this is not changed. Change it in SAP2000 itself for now."), false;
+      // Material Properties are Temperature Dependent (pictured 2026-12-22, C6; saves DB-TD-ST, -CO, -RB, -TN): the first
+      // temperature's properties are the material's own, the others are kept as rows of its Material Temperatures.
+      if (q(x, "#oTD").checked) {
+        temps = temps || {list: [{t: 0, values: st.values, tables: st.tables}]};
+        const first = temps.list[0]; Object.assign(st.values, first.values); if (first.tables !== st.tables) for (const t in first.tables) st.tables[t] = first.tables[t];
+        st.tables["Material Temperatures"] = temps.list.map(a => sapTempRow(st.type, a));
+      } else st.tables["Material Temperatures"] = [];
       st.name = q(x, "#oN").value.trim(); st.grade = q(x, "#oG").value.trim(); setRow("General", {...row("General"), Color: q(x, "#mC").value, SymType: symOf(x)}); return done(x);
     }], ["Cancel"]], {width: 420});
   // SAP2000 26.3 lists Isotropic, Orthotropic and Anisotropic for every type but rebar and tendon (Uniaxial) (pictured
@@ -18723,6 +18726,30 @@ async function hmSapMaterialOptions(st, after, done) {
 // Temperature Dependent Material Properties (pictured 2026-12-22, C6): the temperatures that hold a set of properties; Add
 // Properties at New Temperature, Add Copy, Modify/Show, Delete (greyed with one). Each opens Material Property Data with
 // its Property Temperature box.
+const sapTempValues = {UnitWeight: "WEIGHTPERVOLUME", E1: "E", U12: "U", A1: "A", Fc: "FC", Fy: "FY", Fu: "FU", EffFy: "FYE", EffFu: "FUE"};
+const sapTempDirs = /^(E[23]|G\d\d|U\d\d|A[23]|A\d\d)$/;
+const sapStrengthTable = type => (type === "ColdFormed" ? "Coldformed" : type) + " Data";
+// A row of Material Temperatures (SAP2000's own fields of its tables 02 and 03) as the material form's values, and back.
+function sapTempsOf(st) {
+  const rows = st.tables["Material Temperatures"] || []; if (!rows.length) return null;
+  const copy = x => JSON.parse(JSON.stringify(x)), basic = "Basic Mechanical Properties", own = sapStrengthTable(st.type);
+  return {list: rows.map((r, i) => {
+    const values = copy(st.values), tables = copy(st.tables); delete tables["Material Temperatures"];
+    if (i) { const b = {...((tables[basic] || [])[0] || {})}, s = {...((tables[own] || [])[0] || {})};
+      for (const [k, v] of Object.entries(r)) { if (k === "Temp" || k === "UnitMass") continue; if (sapTempValues[k]) values[sapTempValues[k]] = +v; else if (sapTempDirs.test(k)) { if (k in b) b[k] = v; } else s[k] = v; }
+      if (Object.keys(b).length) tables[basic] = [b]; if (Object.keys(s).length) tables[own] = [s]; }
+    return {t: +r.Temp, values, tables};
+  }), changed: false};
+}
+function sapTempRow(type, a) {
+  const o = {Temp: String(a.t)}, b = ((a.tables["Basic Mechanical Properties"] || [])[0]) || {}, s = ((a.tables[sapStrengthTable(type)] || [])[0]) || {};
+  for (const [k, v] of Object.entries(sapTempValues)) if (a.values[v] !== undefined && a.values[v] !== "") o[k] = String(a.values[v]);
+  for (const k in b) if (sapTempDirs.test(k) && k !== "U12" && b[k] !== "") o[k] = String(b[k]);
+  // The shear modulus follows E and U unless the material is Orthotropic or Anisotropic.
+  if (!/^(Ortho|Aniso)/.test((((a.tables.General || [])[0]) || {}).SymType || "")) delete o.G12;
+  for (const k in s) if (!(k in o) && !["Fye", "Fue"].includes(k) && s[k] !== "") o[k] = String(s[k]);
+  return o;
+}
 function sapMatTemperatures(st, sym, after, was, then) {
   const copy = x => JSON.parse(JSON.stringify(x)), T = was ? copy(was.list) : [{t: 0, values: copy(st.values), tables: copy(st.tables)}]; let at = 0, changed = !!(was && was.changed);
   const d = dialog("Temperature Dependent Material Properties", `<div style="display:grid;grid-template-columns:1fr 100px 100px;gap:8px"><fieldset style="margin:0"><legend>Material Name</legend><input class="grey" readonly style="width:100%;box-sizing:border-box" value="${esc(st.name)}"></fieldset><fieldset style="margin:0"><legend>Material Type</legend><input class="grey" readonly style="width:100%;box-sizing:border-box" value="${esc(sapMatTypeName(st.type))}"></fieldset><fieldset style="margin:0"><legend>Symmetry Type</legend><input class="grey" readonly style="width:100%;box-sizing:border-box" value="${esc(sym)}"></fieldset></div>
@@ -18733,7 +18760,7 @@ function sapMatTemperatures(st, sym, after, was, then) {
   const open = (from, i) => { const o = {...st, values: copy(from.values), tables: copy(from.tables), temp: from.t, temps: T.filter((x, k) => k !== i).map(x => x.t), units: q(d, "#mtU").value, keep: true, onTemp: t => { const n = {t, values: o.values, tables: o.tables}; if (i < 0) T.push(n); else T[i] = n; T.sort((a, b) => a.t - b.t); at = T.indexOf(n); changed = true; paint(); }}; hmSapMaterial(null, after, false, null, o); };
   q(d, "#mtL").onchange = () => { at = +q(d, "#mtL").value; }; q(d, "#mtA").onclick = () => open({...T[0], t: 0}, -1); q(d, "#mtC").onclick = () => open(T[at], -1); q(d, "#mtM").onclick = () => open(T[at], at);
   q(d, "#mtL").ondblclick = q(d, "#mtM").onclick; q(d, "#mtD").onclick = () => { T.splice(at, 1); at = Math.max(0, at - 1); changed = true; paint(); };
-  q(d, "#mtX").onclick = () => d.close(); q(d, "#mtO").onclick = () => { then({list: T, changed}); d.close(); };
+  q(d, "#mtX").onclick = () => d.close(); q(d, "#mtO").onclick = () => { then({list: T, changed: true}); d.close(); };
   paint(); return d;
 }
 const sapSymTypes = ["Isotropic", "Orthotropic", "Anisotropic"];
@@ -18760,7 +18787,7 @@ async function hmSapMaterials() {
 function matTableFits(t, type) {
   const own = {Concrete: ["Concrete Data", "Time Dependence", "Hysteresis Parameters - Concrete"], Steel: ["Steel Data"], Rebar: ["Rebar Data"], Tendon: ["Tendon Data"], Aluminum: ["Aluminum Data"], ColdFormed: ["Coldformed Data"], Masonry: ["Masonry Data"], Other: ["Other Data"]};
   const shared = ["General", "Basic Mechanical Properties", "Damping Parameters", "Acceptance Criteria", "User Stress-Strain Curves", "Hysteresis Parameters - Pivot", "Hysteresis Parameters - Degrading", "Hysteresis Parameters - BRB Hardening"];
-  return shared.includes(t) || (own[type] || []).some(x => t.startsWith(x));
+  return t === "Material Temperatures" || shared.includes(t) || (own[type] || []).some(x => t.startsWith(x));
 }
 // A form for one row of one of the program's tables: a label and a box per field.
 function hmTableForm(title, table, fields, row, setRow, extra, name) {
@@ -25916,7 +25943,7 @@ const sapSeisForms = {
       [{g: "Seismic Coefficients", items: [{num: "Aa", l: "Effec. Peak Accel, Aa"}, {num: "Av", l: "Effec. Peak Velocity, Av"}, {sel: "S", l: "Site Coefficient, S", o: ["1.5"]}]},
        {g: "Factors", items: [{num: "R", l: "Response Modification, R"}]}]]},
   "NBCC95": {title: "1995 NBCC Seismic Load Pattern", ok: [1, "side"], def: {StructType: "Mom Frame", Za: "4", Zv: "4", VType: "Based on Zv", I: "1", F: "1.3", R: "4"},
-    cols: [[sapSeisDir(), {g: "Structure Type", items: [{rad: "StructType", v: "Mom Frame", l: "Moment Frame"}, {row: [{rad: "StructType", v: "?Other", l: "Other"}, {txt: "Ds", on: "StructType=?Other"}, {num: "Ds", on: "StructType=?Other"}]}]},
+    cols: [[sapSeisDir(), {g: "Structure Type", items: [{rad: "StructType", v: "Mom Frame", l: "Moment Frame"}, {row: [{rad: "StructType", v: "Other", l: "Other"}, {txt: "Ds", on: "StructType=Other"}, {num: "Ds", on: "StructType=Other"}]}]},
       sapSeisPeriod("Code", null, {label0: "Program Calculated"}, "T="), sapSeisElev],
       [{g: "Seismic Coefficients", items: [{sel: "Za", l: "Accel-Related  Zone, Za", o: ["4"]}, {sel: "Zv", l: "Velocity-Related  Zone, Zv", o: ["4"]}, {txt: "Zonal Velocity Ratio, V"},
         {rad: "VType", v: "Based on Zv", l: "Based on Zv", indent: true}, {row: [{rad: "VType", v: "User", l: "User Specified"}, {num: "V", on: "VType=User"}], indent: true}]},
@@ -26008,9 +26035,15 @@ const sapSeisWord = {SiteClass: {SB: "B"}};
 const sapSeisCtSystem = {"0.028ft, 0.8": "Steel moment frame", "0.016ft, 0.9": "Concrete moment frame", "0.085m, 0.75": "Steel moment frame"};
 // SAP2000's own message when no constraint can take auto seismic user loads (picture 33, User Loads).
 const sapUserLoadsNote = "Auto seismic user load patterns only apply to rigid diaphragm constraints whose associated coordinate system is Global, and whose associated axis is Z. There are no constraints defined that fit this criteria. Therefore no auto seismic user load patterns can be defined.";
+// The rigid diaphragms about Z: the constraints made here, and those of an opened file, which the Engine holds as the
+// floors' and joints' diaphragms (C1f's D1 was missed, form check 2026-12-23).
+async function sapDiaphragmList() {
+  const get = tool => hmPost({tool, args: {}}).then(x => x && x.ok ? x.result : {}).catch(() => ({})), [x, s] = await Promise.all([get("extra_definitions"), get("structure_definitions")]);
+  const own = (x.constraints || []).filter(c => c.type === "Diaphragm" && (!c.axis || c.axis === "Z") && !c.semi_rigid);
+  return [...(s.diaphragms || []).filter(c => !c.semi_rigid && (c.at || []).length && !own.some(o => o.name === c.name)), ...own];
+}
 async function sapUserLoadsOk() {
-  const x = await hmPost({tool: "extra_definitions", args: {}}).catch(() => null), r = x && x.ok ? x.result : {};
-  if ((r.constraints || []).some(c => c.type === "Diaphragm" && (!c.axis || c.axis === "Z") && !c.semi_rigid)) return true;
+  if ((await sapDiaphragmList()).length) return true;
   sapMessage(sapUserLoadsNote); return false;
 }
 // The form's values: the picture's, then the pattern's table row, then the Engine's own code values (for its codes).
@@ -26181,6 +26214,7 @@ const sapWindForms = {
       ["r", "GhType", "", "", [["", "Per Code"], ["User defined", "User Defined"]], {ind: 1, down: 1}], swN("Gh", "", "", {on: v => v("GhType") === "User defined"})]},
   "BS6399-95": {title: "BS 6399-95", other: sapWindAO, params: [swAngle, swN("WindwardCp", "Front Coeff, Cp", "0.8"), swN("LeewardCp", "Rear Coeff, Cp", "0.5")],
     coeffs: [swN("Ve", "Effec Speed, Ve (m/sec)", "30."), swN("Ca", "Size Effect Factor, Ca", "1."), swN("Cr", "Dyn Augment Factor, Cr", "0.25", {gap: 1})]},
+  // The words of T1 Source and Phi Z Source are SAP2000 26.3's own (C1b to C1e, 2026-12-23).
   // SAP2000's Chinese 2012 form fills the table it still calls Chinese 2010. Building Width is the diaphragms' extent.
   "Chinese 2010": {title: "Chinese 2012 Wind Load Pattern", other: sapWindAO, bottom: 1, width: 640,
     params: [swAngle, swN("BldgWidth", "Building Width, B", "w"), swN("ShapeCoeff", "Shape Coefficient, \u00b5s", "0.5"), swN("BldgDepth", "Building Depth, D", "", swAcross),
@@ -26188,8 +26222,8 @@ const sapWindForms = {
     coeffs: [swN("WindSpeed", "Basic Wind Pres, kN/m^2", "0.45"), swS("GrndRough", "Ground Roughness", "B", ["A", "B", "C", "D"])],
     more: [["Across Wind", [["c", "AcrossWind", "Consider Across Wind Effect", "No"], swN("CornerRatio", "Corner Modification Ratio b/B", "0.", swAcross), ["h", "", "(+ chamfer, - concave)", "", null, swAcross], swN("LatPeriod", "Lateral Period, sec", "", swAcross)]],
       ["Torsion Wind", [["c", "TorsionWind", "Consider Torsion Wind Effect", "No"], swN("TorsPeriod", "Torsion Period, sec", "", {on: v => v("TorsionWind") === "Yes"})]],
-      ["T1 Source", [["r", "T1Source", "", "", [["", "Modal Analysis"], ["?", "User Defined, sec"]]], swN("UserT1", "", "", {on: v => v("T1Source") === "?"})]],
-      ["Phi Z Source", [["r", "PhiZSource", "", "", [["?", "Modal Analysis"], ["", "Z/H Ratio"]]]]],
+      ["T1 Source", [["r", "T1Source", "", "", [["", "Modal Analysis"], ["User", "User Defined, sec"]]], swN("UserT1", "", "", {on: v => v("T1Source") === "User"})]],
+      ["Phi Z Source", [["r", "PhiZSource", "", "", [["Modal Analysis", "Modal Analysis"], ["", "Z/H Ratio"]]]]],
       ["Other Parameters", [swN("DampRatio", "Damping Ratio", "0.05")]]]},
   "Eurocode1 2005": {title: "Eurocode1 2005 Wind Load Pattern", other: sapWindAO, params: [swAngle, ...swCp()],
     coeffs: [swN("WindSpeed", "Wind Velocity, Vb (m/s)", "35."), swS("TerrainCat", "Terrain Category", "II", ["0", "I", "II", "III", "IV"]), swN("OroFact", "Orography Factor, Co(z)", "1.", {gap: 1}), swN("TurbFact", "Turbulence Factor, k1", "1."), swN("StructFact", "Structural Factor, CsCd", "1."), swN("AirDensity", "Air Density, Rho (kg/m3)", "1.25")]},
@@ -26233,11 +26267,11 @@ for (const [k, t] of [["UBC97", "UBC 97"], ["UBC94", "UBC 94"]]) sapWindForms[k]
 // on one diaphragm (Trib Width its Y extent, Trib Depth its X extent, X and Y the middles, Trib Height the model's own
 // height) and in P1's table rows. With more than one diaphragm how SAP2000 shares the height is not known: it is left blank.
 async function sapDiaphragms(angle) {
-  const x = await hmPost({tool: "extra_definitions", args: {}}).catch(() => null), all = ((x && x.ok && x.result.constraints) || []).filter(c => c.type === "Diaphragm" && (!c.axis || c.axis === "Z") && !c.semi_rigid);
+  const all = await sapDiaphragmList();
   const a = (+angle || 0) * Math.PI / 180, u = [Math.cos(a), Math.sin(a)], span = (P, f) => { const v = P.map(f); return Math.max(...v) - Math.min(...v); }, mid = (P, i) => (Math.max(...P.map(p => p[i])) + Math.min(...P.map(p => p[i]))) / 2;
   const at = new Map(points.map(p => [etsLabel(p[0]), p])), zs = points.map(p => +p[3]);
   return all.map(c => {
-    const P = (c.joints || []).map(j => at.get(etsLabel(j))).filter(Boolean).map(p => [+p[1], +p[2], +p[3]]);
+    const P = c.at || (c.joints || []).map(j => at.get(etsLabel(j))).filter(Boolean).map(p => [+p[1], +p[2], +p[3]]);
     if (!P.length) return {name: c.name};
     return {name: c.name, z: Math.max(...P.map(p => p[2])), x: mid(P, 0), y: mid(P, 1), width: span(P, p => -p[0] * u[1] + p[1] * u[0]), depth: span(P, p => p[0] * u[0] + p[1] * u[1]), height: all.length === 1 ? Math.max(...zs) - Math.min(...zs) : null};
   });
@@ -26260,14 +26294,13 @@ async function sapExposureWidths(p, table, row, angle, after) {
     [["OK", d => {
       const pick = loads ? "u" : q(d, "input[name=ewW]:checked").value;
       if (!loads && pick === "c") { if (mode === "c") return true; after({ExpWidth: "From diaphs"}, []); return true; }
-      if (!loads && mode === "c") return formError(d, "User Defined: SAP2000's word for it is not in a SAP2000 save yet, so it cannot be kept. Choose it in SAP2000 itself for now."), false;
       const rows = [];
       for (const tr of d.querySelectorAll("tr[data-i]")) {
         const r = dia[+tr.dataset.i], own = kept.find(x => x.Diaphragm === r.name), o = own ? {...own} : {Diaphragm: r.name}; delete o.LoadPat;
         for (const c of tr.querySelectorAll("[data-c]")) { const v = parseFloat(c.value); if (!isFinite(v)) return formError(d, `Give a number in each box of ${r.name}.`), false; o[c.dataset.c] = String(v); }
         rows.push(o);
       }
-      if (!loads) { after(null, rows); return true; }
+      if (!loads) { after({ExpWidth: "User"}, rows); return true; } // SAP2000's own word (C1f, 2026-12-23)
       sapPut(table, p.name, rows).then(j => { if (!j.ok) return formError(d, j.error); d.close(); if (after) after(); });
       return false;
     }], ["Cancel"]], {width: 600});
@@ -33768,8 +33801,8 @@ function sapStageResults(row, save) {
 }
 
 // The case types the Engine keeps only as SAP2000's own rows, with SAP2000's word for each in Load Case Definitions (S08, y005).
-const sapRowCases = {StagedConst: "Staged Construction", LinMSStat: "Multi-step Static", NonMSStat: "Multi-step Static", LinSteady: "Steady-State", LinPower: "Power Spectral Density"};
-const sapRowCaseType = {"Staged Construction": "StagedConst", "Multi-step Static": "LinMSStat", "Steady State": "LinSteady", "Power Spectral Density": "LinPower"};
+const sapRowCases = {StagedConst: "Staged Construction", LinMSStat: "Multi-step Static", NonMSStat: "Multi-step Static", LinSteady: "Steady-State", LinPower: "Power Spectral Density", LinFreqHist: "Frequency Domain History"};
+const sapRowCaseType = {"Staged Construction": "StagedConst", "Multi-step Static": "LinMSStat", "Steady State": "LinSteady", "Power Spectral Density": "LinPower", "Frequency Domain History": "LinFreqHist"};
 const sapCaseTables = () => Object.keys(sapLoadFields).filter(t => t.startsWith("Case - "));
 // Every row SAP2000 keeps of a case, taken out (a case the Engine keeps as rows only, or the settings of a deleted one).
 async function sapCaseRowsOut(name, tables) {
@@ -33777,11 +33810,20 @@ async function sapCaseRowsOut(name, tables) {
   return {ok: true};
 }
 
+// The integration parameters of a history in the frequency domain: its sub-steps and padding factor, by the names of
+// SAP2000's own table (C1j, 2026-12-23). The form is not checked against a picture (docs/NOT-PROVEN.md); a time step
+// adjustment other than None is in no save, so it is shown as it is.
+function sapFrequencyIntegration(row, save) {
+  const d = dialog("Frequency Domain Integration Parameters", sapCaseFs("Integration Parameters", `<div style="display:grid;grid-template-columns:1fr 90px;gap:6px 12px;align-items:center"><span>Number of Substeps per Output Step</span><input id="fiS" value="${esc(row.SubSteps)}"><span>Padding Factor</span><input id="fiP" value="${esc(row.PadFact)}"><span>Time Step Adjustment</span><input class="grey" readonly value="${esc(row.TimeStepAdj || "None")}"></div>`),
+    [["OK", d => sapCaseOk(d, () => { const n = +q(d, "#fiS").value, p = +q(d, "#fiP").value; if (!Number.isInteger(n) || n < 1) throw new Error("The number of substeps is a whole number, 1 or more."); if (!(p >= 1)) throw new Error("The padding factor is 1 or more."); save({...row, SubSteps: String(n), PadFact: String(p)}); })], ["Cancel"]], {width: 380});
+  return d;
+}
 async function hmSapCase(c, a, xd, after, copy) {
   const defs = await hmDefs(), tables = await sapRows(), rowOnly = c && sapRowCases[c.sapType], sd = (await hmRun("structure_definitions", {}, true)).result || {};
-  let type = c ? c.type : "Linear Static", fam = !c ? "Static" : rowOnly ? Object.keys(sapRowCaseType).find(k => sapRowCaseType[k] === c.sapType.replace("NonMS", "LinMS")) : c.type === "Hyperstatic" ? "Hyperstatic" : sapCaseFamOf(c.type), solution = /Direct/.test(type) ? "D" : "M", sapOnly = null;
+  let type = c ? c.type : "Linear Static", fam = !c ? "Static" : c.sapType === "LinFreqHist" ? "Time History" : rowOnly ? Object.keys(sapRowCaseType).find(k => sapRowCaseType[k] === c.sapType.replace("NonMS", "LinMS")) : c.type === "Hyperstatic" ? "Hyperstatic" : sapCaseFamOf(c.type), solution = c && c.sapType === "LinFreqHist" ? "F" : /Direct/.test(type) ? "D" : "M";
   let loads = c ? (c.loads || []).map(l => ({...l})) : [], damping = c && c.damping != null ? c.damping : 0.05, pickL = -1, adv = false;
-  const fns = k => a.functions.filter(f => f.kind === k).map(f => f.name);
+  // RAMPTH and UNIFTH of a SAP2000 file stand for the Engine's own RampTH and UnifTH, which the file does not have.
+  const fns = k => a.functions.filter(f => f.kind === k).map(f => f.name).filter((n, i, L) => n === n.toUpperCase() || !L.includes(n.toUpperCase()));
   const others = a.load_cases.filter(x => !c || x.name !== c.name), modals = a.load_cases.filter(x => x.type.startsWith("Modal")).map(x => x.name);
   const nonlinear = others.filter(x => x.type === "Nonlinear Static" || x.type === "Nonlinear Direct History").map(x => x.name), fnas = others.filter(x => x.type === "Nonlinear Modal History (FNA)").map(x => x.name);
   const linears = a.load_cases.filter(x => x.type === "Linear Static").map(x => x.name), base = c && c.type === "Hyperstatic" ? ((xd.hyperstatic_cases || []).find(h => h.name === c.name) || {}).base_case : null;
@@ -33803,12 +33845,15 @@ async function hmSapCase(c, a, xd, after, copy) {
   const EI = "Case - Modal 2 - Load Assignments - Eigen", RZ = "Case - Modal 3 - Load Assignments - Ritz";
   const modalLoad = r => ({kind: /^acc/i.test(r.LoadType || "") ? "accel" : /^link/i.test(r.LoadType || "") ? "link" : "pattern", name: String(r.LoadName || "").replace(/^Accel /, ""), target: r.TargetPar || "99", stat: r.StatCorrect || "No", cycles: r.MaxCycles || "0"});
   const modalLoads = {E: rows(EI).map(modalLoad), R: rows(RZ).length ? rows(RZ).map(modalLoad) : c && c.type === "Modal - Ritz" ? (c.loads || []).map(l => ({kind: l.accel ? "accel" : "pattern", name: l.accel || l.pattern, target: "99", stat: "No", cycles: "0"})) : []};
+  const FH = "Case - Frequency History ", isFh = !!c && c.sapType === "LinFreqHist", fhG = row(FH + "1 - General");
+  // A linear history solved in the frequency domain (LinFreqHist): SAP2000 26.3's save C1j has its rows, 2026-12-23.
+  let fhI = {SubSteps: "1", PadFact: "2", TimeStepAdj: "None", ...row(FH + "5 - Integration Parameters")};
   const freqT = c && c.sapType === "LinPower" ? "Case - Power Spectral Density" : "Case - Steady State", fg = row(freqT + " 1 - General"), fa = row(freqT + " 3 - Added Frequencies General");
-  let hyst = {MassCoeff: "0", StiffCoeff: "0.05", ...row(freqT + " 6 - Constant Damping")}, af = {modal: defRow.ModalCase || "", freq: fa.AddMFreq === "Yes", dev: fa.AddMDev === "Yes", spec: fa.AddSpFreq === "Yes", devs: rows(freqT + " 4 - Added Frequency Deviations").map(r => [r.Deviation]), specs: rows(freqT + " 5 - Added Specified Frequencies").map(r => [r.Frequency])};
-  let hystI = rows(freqT + " 7 - Interpolated Damping");
+  let hyst = {MassCoeff: "0", StiffCoeff: "0.05", ...row(isFh ? FH + "3 - Constant Damping" : freqT + " 6 - Constant Damping")}, af = {modal: defRow.ModalCase || "", freq: fa.AddMFreq === "Yes", dev: fa.AddMDev === "Yes", spec: fa.AddSpFreq === "Yes", devs: rows(freqT + " 4 - Added Frequency Deviations").map(r => [r.Deviation]), specs: rows(freqT + " 5 - Added Specified Frequencies").map(r => [r.Frequency])};
+  let hystI = rows(isFh ? FH + "4 - Interpolated Damping" : freqT + " 7 - Interpolated Damping");
   // The loads' own fields, laid beside the Engine's loads as SAP2000's rows have them, or read from the rows alone.
   const loadRow = r => { const acc = /^acc/i.test(r.LoadType || (isRs ? "Accel" : "")); return {...(acc ? {accel: String(r.LoadName || "").replace(/^Accel /, "")} : {pattern: r.LoadName}), factor: +(acc ? r.TransAccSF ?? r.LoadSF : r.LoadSF) || 0, function: r.Function, angle: +r.Angle || 0, arrival: +r.ArrivalTime || 0, time: +(r.TimeFactor ?? 1), phase: +r.PhaseAngle || 0, cs: r.CoordSys || "GLOBAL", range: r.StepRange || "All", first: r.FirstStep || "", last: r.LastStep || "", start: r.StartStep || "1", extra: r.Extrapolate || "Last Step"}; };
-  if (rowOnly) loads = rows(/MSStat$/.test(c.sapType) ? "Case - Multistep Static 1 - Load Assignments" : freqT + " 2 - Load Assignments").map(loadRow);
+  if (rowOnly) loads = rows(/MSStat$/.test(c.sapType) ? "Case - Multistep Static 1 - Load Assignments" : isFh ? FH + "2 - Load Assignments" : freqT + " 2 - Load Assignments").map(loadRow);
   else rows((isRs ? "Case - Response Spectrum" : hist) + " 2 - Load Assignments").map(loadRow).forEach(r => { const l = loads.find(x => (x.accel || x.pattern) === (r.accel || r.pattern) && x.time == null); if (l) { l.time = r.time; l.cs = r.cs; } });
   loads.forEach(l => { l.time = l.time ?? 1; l.cs = l.cs || "GLOBAL"; l.phase = l.phase || 0; });
   // The stages of a staged construction case: each its definition and its operations.
@@ -33846,7 +33891,7 @@ async function hmSapCase(c, a, xd, after, copy) {
       <div id="cLeft2">
         ${fs("cLA", "Loads Applied", `<div id="cLAg"></div>`)}
         ${fs("cStg", "Stage Definition", `<div id="cStgg"></div>`)}
-        ${fs("cTS", "Time Step Data", `<div style="display:grid;grid-template-columns:1fr 110px;gap:4px;padding-left:16px"><span>Number of Output Time Steps</span><input id="cS" type="number" value="${c && c.steps != null ? c.steps : 100}"><span>Output Time Step Size</span><input id="cSz" type="number" step="any" value="${c && c.step_size != null ? c.step_size : 0.1}"></div>`)}
+        ${fs("cTS", "Time Step Data", `<div style="display:grid;grid-template-columns:1fr 110px;gap:4px;padding-left:16px"><span>Number of Output Time Steps</span><input id="cS" type="number" value="${esc(fhG.OutSteps ?? (c && c.steps != null ? c.steps : 100))}"><span>Output Time Step Size</span><input id="cSz" type="number" step="any" value="${esc(fhG.StepSize ?? (c && c.step_size != null ? c.step_size : 0.1))}"></div>`)}
         ${fs("cFS", "Frequency Step Data", `<div style="display:flex;gap:10px"><div style="display:grid;grid-template-columns:135px 70px;gap:4px;padding-left:12px"><span>First Frequency</span><input id="cF1" value="${esc(sapCaseNum(fg.FirstFreq ?? 0))}"><span>Last Frequency</span><input id="cF2" value="${esc(sapCaseNum(fg.LastFreq ?? 1))}"><span>Number of Increments</span><input id="cFn" value="${esc(fg.NumFreqInc ?? "1")}"></div>
           <div><button id="cAF">Set Additional Frequencies</button><div class="kv" id="cAFt"></div></div></div>`)}
         ${fs("cBk", "Other Parameters", `<div style="display:grid;grid-template-columns:1fr 110px;gap:4px"><span>Number of Buckling Modes</span><input id="cBn" type="number" value="${c && c.type === "Buckling" ? c.max_modes : 6}"><span>Eigenvalue Convergence Tolerance</span><input id="cBt" value="${b1.EigenTol ? esc(sapCaseNum(b1.EigenTol)) : "1.000E-09"}"></div>`)}
@@ -33864,10 +33909,11 @@ async function hmSapCase(c, a, xd, after, copy) {
   };
   const typeNow = () => {
     const nl = nlOn();
-    sapOnly = fam === "Time History" && solution === "F" ? ttl() : null;
     return fam === "Static" ? (nl ? "Nonlinear Static" : "Linear Static") : fam === "Modal" ? q(d, "[name=cSm]:checked").value : fam === "Response Spectrum" ? "Response Spectrum" : fam === "Buckling" ? "Buckling"
-      : fam === "Time History" ? (nl ? (solution === "D" ? "Nonlinear Direct History" : "Nonlinear Modal History (FNA)") : (solution === "D" ? "Linear Direct History" : "Linear Modal History")) : fam;
+      : fam === "Time History" ? (nl ? (solution === "D" ? "Nonlinear Direct History" : "Nonlinear Modal History (FNA)") : (solution === "D" ? "Linear Direct History" : solution === "F" ? "Frequency Domain History" : "Linear Modal History")) : fam;
   };
+  // The case type of a case kept as SAP2000's own rows only.
+  const rowType = () => type === "Frequency Domain History" ? "LinFreqHist" : fam === "Multi-step Static" && nlOn() ? "NonMSStat" : sapRowCaseType[fam];
   const num = id => { const v = parseFloat(q(d, id).value); if (!isFinite(v)) throw new Error("Give a number in every box."); return v; };
   const accelRow = l => l.accel ? {LoadType: "Accel", LoadName: "Accel " + l.accel, TransAccSF: String(l.factor), CoordSys: l.cs, Angle: String(+l.angle || 0)} : {LoadType: "Load pattern", LoadName: l.pattern, LoadSF: String(l.factor)};
   // What each table of the case holds on OK; a table left out of the answer keeps no rows of the case.
@@ -33920,7 +33966,7 @@ async function hmSapCase(c, a, xd, after, copy) {
       if (list.length) out[ritz ? RZ : EI] = list;
     }
     if (type === "Buckling" && (b1.EigenTol || num("#cBt") !== 1e-9)) one("Case - Buckling 1 - General", {EigenTol: String(num("#cBt"))});
-    const own = fam === "Multi-step Static" && nlOn() ? "NonMSStat" : sapRowCaseType[fam];
+    const own = rowType();
     if (own) {
       Object.assign(def, {Type: own, DesignType: def.DesignType || "Other", RunCase: def.RunCase || "Yes"});
       const init = q(d, "[name=cIr]:checked").value === "1" && q(d, "#cI").value || "Zero"; def.InitialCond = init; delete def.ModalCase;
@@ -33938,6 +33984,15 @@ async function hmSapCase(c, a, xd, after, copy) {
           const r = {...(was[i] && was[i].LoadName === l.pattern ? was[i] : {}), ...accelRow(l)}, set = (l.range || "All") !== "All" || +(l.start || 1) !== 1 || (l.extra || "Last Step") !== "Last Step"; ["StepRange", "FirstStep", "LastStep", "StartStep", "Extrapolate"].forEach(k => { if (set) delete r[k]; });
           return set || r.StepRange ? {...r, StepRange: l.range || "All", ...(l.range === "User" ? {FirstStep: String(l.first), LastStep: String(l.last)} : {}), StartStep: String(l.start || 1), Extrapolate: l.extra || "Last Step"} : r;
         });
+      } else if (own === "LinFreqHist") {
+        if (!loads.length) throw new Error("Add at least one load.");
+        if (hystI.length) throw new Error("Interpolated Hysteretic Damping: no SAP2000 save shows where a history in the frequency domain keeps it. Use Constant.");
+        const pick = q(d, "[name=cHt]:checked"), old = row("Load Case Definitions");
+        if (!old.DesTypeOpt) Object.assign(def, {DesTypeOpt: "Prog Det", DesignType: desAuto()[0], DesActOpt: "Prog Det", DesignAct: desAuto()[1]});
+        one(FH + "1 - General", {HistoryType: pick && pick.value === "P" ? "Periodic" : "Transient", OutSteps: String(Math.max(1, Math.round(num("#cS")))), StepSize: String(num("#cSz")), DampingType: "Constant"});
+        out[FH + "2 - Load Assignments"] = loads.map(l => ({...accelRow(l), Function: l.function || "", TimeFactor: String(l.time ?? 1), ArrivalTime: String(+l.arrival || 0)}));
+        one(FH + "3 - Constant Damping", {MassCoeff: String(hyst.MassCoeff), StiffCoeff: String(hyst.StiffCoeff)});
+        one(FH + "5 - Integration Parameters", fhI);
       } else {
         const t = own === "LinPower" ? "Case - Power Spectral Density" : "Case - Steady State";
         if (af.freq || af.dev || af.spec) { def.ModalCase = af.modal; one(t + " 3 - Added Frequencies General", {AddMFreq: af.freq ? "Yes" : "No", AddMDev: af.dev ? "Yes" : "No", AddSpFreq: af.spec ? "Yes" : "No"}); } else if (af.modal && defRow.ModalCase) def.ModalCase = af.modal;
@@ -33955,10 +34010,9 @@ async function hmSapCase(c, a, xd, after, copy) {
   const ok = async d => {
     const name = q(d, "#cN").value.trim(), was = c && !copy ? c.name : null; type = typeNow(); formError(d, "");
     let put;
-    if (sapOnly) return formError(d, `No SAP2000 save has shown a ${sapOnly} load case yet, so this case cannot be added.`);
     if (fam === "Response Spectrum" && q(d, "[name=cAcc]:checked").value === "adv") return formError(d, `SAP2000's word for "Advanced - Displacement Inertia Loading" is not in a SAP2000 save yet, so it cannot be kept. Choose it in SAP2000 itself for now.`);
     try { put = rowsNow(); } catch (e) { return formError(d, e.message); }
-    const own = sapRowCaseType[fam], fail = j => { formError(d, j.error); return false; };
+    const own = rowType(), fail = j => { formError(d, j.error); return false; };
     if (own) {
       if (!name) return formError(d, "Give the load case a name.");
       const taken = name !== was && [...a.load_cases.map(x => x.name), ...sapRowsAll(tables, "Load Case Definitions").map(r => r.Case)].includes(name);
@@ -34123,7 +34177,7 @@ async function hmSapCase(c, a, xd, after, copy) {
     q(d, "#cATb").innerHTML = fam === "Multi-step Static" ? `<div style="display:flex;gap:16px">${radio("cAL", "L", "Linear", !nlMs)}${radio("cAL", "N", "Nonlinear", nlMs)}</div>` : radio("cAL", "L", "Linear", !nl) + radio("cAL", "N", "Nonlinear", nl);
     q(d, "#cSolb").innerHTML = his ? radio("cSs", "M", "Modal", solution === "M") + radio("cSs", "D", "Direct Integration", solution === "D") + (nl ? "" : radio("cSs", "F", "Frequency Domain", solution === "F", solution === "D"))
       : `<div style="display:flex;gap:30px">${radio("cSs", "M", "Modal", false, true)}${radio("cSs", "D", "Direct", true)}</div>`;
-    const per = type === "Linear Modal History"; q(d, "#cHTb").innerHTML = radio("cHt", "T", "Transient", !(per && h1.HistoryType === "Periodic")) + radio("cHt", "P", "Periodic", per && h1.HistoryType === "Periodic", !per);
+    const fh = type === "Frequency Domain History", per = fh || type === "Linear Modal History", kept = (fh ? fhG : h1).HistoryType === "Periodic"; q(d, "#cHTb").innerHTML = radio("cHt", "T", "Transient", !(per && kept)) + radio("cHt", "P", "Periodic", per && kept, !per);
     const pickMass = nlStat || nlMs || type === "Nonlinear Direct History" || staged;
     q(d, "#cMSb").innerHTML = pickMass ? `<select id="cMSs" style="width:100%">${opts(["Previous", ...(masses.length ? masses : [ms])], defRow.MassSource || "Previous")}</select>`
       : `<input class="grey" readonly style="width:100%;box-sizing:border-box" value="${esc(fam === "Response Spectrum" || modalH ? `Previous  (${ms})` : ms)}">`;
@@ -34133,12 +34187,14 @@ async function hmSapCase(c, a, xd, after, copy) {
       : nlStat ? shown("Load Application", app, "cLap") + shown("Results Saved", saved, "cRs") + shown("Nonlinear Parameters", nlText("static", nlSt), "cNp")
       : nlMs ? shown("Results Saved", saved, "cRs") + shown("Nonlinear Parameters", nlText("static", nlSt), "cNp")
       : freq ? shown("Hysteretic Damping", hystI.length ? "Interpolated" : "Constant", "cHd")
+      : fh ? shown("Hysteretic Damping", hystI.length ? "Interpolated" : "Constant", "cHd") + shown("Time Integration", +fhI.SubSteps === 1 && +fhI.PadFact === 2 ? "Default" : "User Defined", "cFhI")
       : his ? shown("Damping", visc.SpecifyType && (visc.SpecifyType !== "Direct" || +visc.MassCoeff || +visc.StiffCoeff) ? (dirMd ? "Proportional and Modal" : "Proportional Damping") : dirMd ? "Modal Damping" : "None", "cDmpN") + shown("Time Integration", {Newmark: "Newmark"}[integ.IntMethod] || "Hilber-Hughes-Taylor", "cTi") + (nlHist ? shown("Nonlinear Parameters", nlText("direct", nlDir), "cNp") : "") : "";
     const on = (id, f) => { if (q(d, id)) q(d, id).onclick = f; };
     on("#cDmp", () => sapModalDamping({...md, damp: damping}, x => { md = x; damping = x.damp; paint(); }));
     on("#cNp", () => modalH ? sapNonlinearPar("fna", nlFna, x => { nlFna = x; paint(); }) : his ? sapNonlinearPar("direct", nlDir, x => { nlDir = x; paint(); }) : sapNonlinearPar("static", nlSt, x => { nlSt = {...x, TimeDepMat: staged && q(d, "#cTd").checked ? "Yes" : x.TimeDepMat}; if (!staged) delete nlSt.TimeDepMat; paint(); }));
     on("#cRs", () => staged ? sapStageResults({...nlSt}, x => { nlSt = x; paint(); }) : sapStaticResults(nlSt, x => { nlSt = x; paint(); }));
     on("#cLap", () => sapLoadApplication(nlApp, nlMore, [...new Map(sapRowsAll(tables, "Generalized Displacement Definitions").map(r => [r.Name, r.Type || ""]))], sapTopJoint(), (x, more) => { nlApp = x; nlMore = more; paint(); })); on("#cHd", () => sapHysteretic(hyst, hystI, (x, list) => { hyst = x; hystI = list; paint(); }));
+    on("#cFhI", () => sapFrequencyIntegration(fhI, x => { fhI = x; paint(); }));
     on("#cDmpN", () => sapDirectDamping(visc, dirMd, modals, (x, more) => { visc = x; dirMd = more; paint(); })); on("#cTi", () => sapTimeIntegration(integ, x => { integ = x; paint(); }));
     q(d, "#cAFt").innerHTML = `Modal Case:  ${esc(af.modal || "None")}<br>Add Modal Frequencies?  ${af.freq ? "Yes" : "No"}<br>Num Modal Freq Deviations:  ${af.dev ? af.devs.length : 0}<br>Num Specified Frequencies:  ${af.spec ? af.specs.length : 0}`;
     const abs = () => { const y = q(d, "[name=cDcb]:checked").value === "ABS", x = q(d, "#cSF"); x.disabled = !y; x.className = y ? "" : "grey"; q(d, "#cSFl").className = y ? "" : "kv"; x.value = y ? x.value || sapCaseNum(g1.ABSSF ?? 1) : ""; }; abs(); d.querySelectorAll("[name=cDcb]").forEach(r => r.onchange = abs);
