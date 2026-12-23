@@ -28673,7 +28673,10 @@ Object.assign(etabsAutoForms.wind, {
 // The table of a code: its form's, or ETABS's table named after it (User Loads, the codes behind More...).
 const etabsAutoTable = (kind, code) => (etabsAutoForms[kind][code] || {}).table || `Load Pattern Definitions - Auto ${kind === "wind" ? "Wind" : "Seismic"} - ${code}`;
 const etabsNotional = "Load Pattern Definitions - Auto Notional Loads";
-async function etabsLoadRows() { const j = await hmRun("definition_data", {}, true); return (j.ok && j.result && j.result.tables) || {}; }
+async function etabsLoadRows() {
+  const r = (await hmRun("definition_data", {}, true)).result || {};
+  return r.staged_cases ? {...(r.tables || {}), "Load Case Definitions - Nonlinear Staged Construction": r.staged_cases} : r.tables || {}; // SAFE's staged cases (StagedCases.cs)
+}
 // The Auto Lateral Load a pattern has: the code whose table has its rows ("" for a type without one).
 function etabsPatternCode(tables, p) {
   const kind = /^Seismic/.test(p.type) ? "seismic" : p.type === "Wind" ? "wind" : p.type === "Notional" ? "notional" : "";
@@ -30768,7 +30771,7 @@ SAP_RS["ASCE 7-22"] = {
   title: "ASCE 7-22 Function Definition",
   layout: "side",
   items: [
-    {k: "Direction", label: "Spectrum Direction", choices: ["Horizontal", "Vertical"], def: "Horizontal"},
+    {k: "Direction", label: "Spectrum Direction", choices: ["Horizontal"], def: "Horizontal"}, // SAP2000's list has no Vertical (Q9b, 2026-12-23); ETABS's has
     {k: "SpecType", label: "Spectrum Type", choices: ["Design Spectrum", "MCER Spectrum"], def: "Design Spectrum"},
     {k: "SiteClass", label: "Site Class", choices: ["A", "B", "BC", "C", "CD", "D", "DE", "E", "Default"], def: "Default"},
     {k: "Sds", label: "Short-Period Design Accel, Sds", def: "2.29"},
@@ -33446,7 +33449,7 @@ Object.assign(etabsCaseForms, (function () {
 const etabsCaseModelType = {"Linear Static": "Linear Static", "Nonlinear Static": "Nonlinear Static", "Modal - Eigen": "Modal - Eigen", "Modal - Ritz": "Modal - Ritz", "Response Spectrum": "Response Spectrum",
   "Time History - Linear Modal": "Linear Modal History", "Time History - Linear Direct Integration": "Linear Direct History", "Time History - Nonlinear Modal": "Nonlinear Modal History (FNA)",
   "Time History - Nonlinear Direct Integration": "Nonlinear Direct History", "Buckling": "Buckling"};
-const etabsFormOfModelType = t => Object.keys(etabsCaseModelType).find(k => etabsCaseModelType[k] === t) || t;
+const etabsFormOfModelType = t => t === "Nonlinear Static Staged Construction" ? "Nonlinear Staged Construction" : Object.keys(etabsCaseModelType).find(k => etabsCaseModelType[k] === t) || t;
 // The lists of a case that are lines of its type's table (the rest are kept in their sub-form's table).
 const etabsCaseMainLists = ["loads", "ecc", "deviations", "spec-freqs"];
 const etabsCaseListOf = {loads: ["LoadType", "LoadName", "Function", "LoadSF", "TransAccSF", "RotAccSF", "TimeFactor", "ArrivalTime", "Angle", "CoordSys", "GridSys", "PhaseAngle", "TargetRatio", "StatCorr", "MaxCycles"],
@@ -33635,7 +33638,9 @@ function etabsCaseBody(spec, st, ctx, sub) {
       if (it.needs) x.disabled = !(ctx.lists[it.needs] || []).length;
     });
     // A control is greyed when it, or a box it sits in, is greyed.
-    root.querySelectorAll("input,select,button,textarea").forEach(y => { if (y.closest(".df")) return; let off = false; for (let p = y; p && p !== root; p = p.parentElement) if (p.dataset && p.dataset.off === "1") { off = true; break; } const it = items[+y.dataset.ci]; if (it && it.needRow) off = off || !((st.lists[(it.grid || "")] || st.lists.loads || []).length); if (it && it.needs) off = off || !(ctx.lists[it.needs] || []).length; if (it && it.out !== undefined) { y.readOnly = true; return; } y.disabled = off; });
+    // The row a button needs: a stage in the staged form, an operation in its Stage Data, else a load. (Stage Operations... looked for a load, so it was always grey and no stage could be given an operation: 2026-12-23.)
+    const needed = it => st.form === "Nonlinear Staged Construction" ? (sub ? ((st.lists.stages || [])[st.stageAt || 0] || {}).ops : st.lists.stages) : st.lists[it.grid || ""] || st.lists.loads;
+    root.querySelectorAll("input,select,button,textarea").forEach(y => { if (y.closest(".df")) return; let off = false; for (let p = y; p && p !== root; p = p.parentElement) if (p.dataset && p.dataset.off === "1") { off = true; break; } const it = items[+y.dataset.ci]; if (it && it.needRow) off = off || !(needed(it) || []).length; if (it && it.needs) off = off || !(ctx.lists[it.needs] || []).length; if (it && it.out !== undefined) { y.readOnly = true; return; } y.disabled = off; });
     root.querySelectorAll("[data-tx]").forEach(x => x.textContent = x.dataset.tx.replace(/\{#stages\}/, (st.lists.stages || []).length));
   };
   const bind = (root, hooks) => {
@@ -33842,13 +33847,13 @@ async function hmEtabsCase(c, form, after, copy) {
       const more = safeCaseNotHeld(st); if (more.length) return formError(d, `The Engine cannot write this into SAFE's file yet: ${more.join("; ")}. Put it back, or set it in SAFE. Nothing was changed.`);
     }
     if (args) { const j = await hmRun("define_load_case", args, true); if (!j.ok) return formError(d, j.error); }
-    else if (was && was !== nm) await hmRun("define_table_rows", {table: etabsCaseForms.forms[st.form].table, name: was, rows: []}, true);
+    else if (was && was !== nm && !(program === "safe" && st.form === "Nonlinear Staged Construction")) await hmRun("define_table_rows", {table: etabsCaseForms.forms[st.form].table, name: was, rows: []}, true);
     // A case whose type changed leaves its old type's table.
     if (c && !copy && c.form !== st.form && etabsCaseForms.forms[c.form]) await hmRun("define_table_rows", {table: etabsCaseForms.forms[c.form].table, name: nm, rows: []}, true);
     for (const [table, rows0] of program === "safe" && args ? [] : Object.entries(etabsCaseRows(st))) {
       // Only the table's own fields go in (form-only choices such as Advanced have none).
       const own = new Set(((tables[table] || {}).fields || []).map(f => f[0])), rows = rows0.map(r => own.size ? Object.fromEntries(Object.entries(r).filter(([k]) => own.has(k))) : r);
-      const j = await hmRun("define_table_rows", {table, name: nm, rows}, true); if (!j.ok) return formError(d, table + ": " + j.error); }
+      const j = await hmRun("define_table_rows", {table, name: nm, rows, ...(program === "safe" && was ? {was} : {})}, true); if (!j.ok) return formError(d, program === "safe" ? j.error : table + ": " + j.error); } // SAFE's staged case is the model's own (StagedCases.cs)
     if (program === "safe" && /^Nonlinear S/.test(st.form) && (st.v._FloorCrack || hadCrack)) { const j = await safeKeptSet("Load Case Definitions - Nonlinear Static", nm, crack); if (!j.ok) return formError(d, j.error); }
     if (st.v.Notes) await hmRun("define_table_rows", {table: etabsCaseSummary, name: nm, rows: [{Notes: st.v.Notes}]}, true);
     d.close(); hmSay(`Done: load case ${nm}. Edit > Undo steps back.`); if (after) after();

@@ -567,6 +567,8 @@ public static class PropertyTools
                 // SAP2000 keeps corner 1 and runs the others the other way round.
                 area.PointNames = [area.PointNames[0], .. Enumerable.Reverse(area.PointNames.Skip(1))];
                 if (area.StoriesBelow.Count == area.PointNames.Count) area.StoriesBelow = [area.StoriesBelow[0], .. Enumerable.Reverse(area.StoriesBelow.Skip(1))];
+                // An edge keeps its release: the first is the last now.
+                foreach (var x in m.AreaAssigns.Where(x => x.Label == label)) AssignTables.RenumberEdges(x, e => area.PointNames.Count + 1 - e);
                 if (!global) continue;
                 foreach (var load in m.AreaLoads.Where(x => x.Object == label))
                 {

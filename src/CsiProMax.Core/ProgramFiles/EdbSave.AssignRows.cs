@@ -36,7 +36,7 @@ public static partial class EdbSave
         var view = new Dictionary<string, List<Dictionary<string, string>>>(StringComparer.OrdinalIgnoreCase);
         foreach (var (table, rows) in tables)
         {
-            if (!IsEtabsAssignTable(table) || EdbModel.RecordTables.Contains(table, StringComparer.OrdinalIgnoreCase) || table.Equals(AssignTables.JointForceSize, StringComparison.OrdinalIgnoreCase) || table.Equals(EdbModel.OutputStationsTable, StringComparison.OrdinalIgnoreCase)) continue;
+            if (!IsEtabsAssignTable(table) || table.Equals(AssignTables.EdgeReleases, StringComparison.OrdinalIgnoreCase) || EdbModel.RecordTables.Contains(table, StringComparer.OrdinalIgnoreCase) || table.Equals(AssignTables.JointForceSize, StringComparison.OrdinalIgnoreCase) || table.Equals(EdbModel.OutputStationsTable, StringComparison.OrdinalIgnoreCase)) continue;
             if (LlrfRows(table, rows)) continue;
             view[table] = rows;
         }
