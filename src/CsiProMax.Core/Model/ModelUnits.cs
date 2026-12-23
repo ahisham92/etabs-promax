@@ -132,6 +132,8 @@ public static partial class ModelUnits
         // A splice story's height (Story Definitions; Column Splice Overwrites' SpliceHt is a height too) and a section cut's
         // quadrilateral corners (Section Cut Definitions): every-option test of 2026-12-14, 1.5 m kept 1.5 in a model in mm.
         ["SpliceHt"] = Dim.Len, ["QuadX"] = Dim.Len, ["QuadY"] = Dim.Len, ["QuadZ"] = Dim.Len,
+        // The size of a joint's force for punching shear (Joint Loads Assignments - Force), a footing template's column (2026-12-23).
+        ["XDim"] = Dim.Len, ["YDim"] = Dim.Len,
     };
 
     /// <summary>The kind of a program table field, or none.</summary>
@@ -172,6 +174,7 @@ public static partial class ModelUnits
         double[] L(double[] p) => p.Select(v => S(v, Dim.Len)).ToArray();
         foreach (var c in m.Curves ?? []) c.Points = c.Points.Select(L).ToList();
         foreach (var u in m.UserMeshes ?? []) u.Points = u.Points.Select(L).ToList();
+        foreach (var g in m.GeneralGrids ?? []) { g.X1 = S(g.X1, Dim.Len); g.Y1 = S(g.Y1, Dim.Len); g.X2 = S(g.X2, Dim.Len); g.Y2 = S(g.Y2, Dim.Len); }
         foreach (var r in m.ReferencePoints ?? []) { r.X = S(r.X, Dim.Len); r.Y = S(r.Y, Dim.Len); }
         foreach (var r in m.ReferencePlanes ?? []) r.Z = S(r.Z, Dim.Len);
         foreach (var d in m.DimensionLines ?? [])

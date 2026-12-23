@@ -34,8 +34,10 @@ public sealed partial class EdbEdits
         return items[LinkList].Items ??= [];
     }
 
-    /// <summary>The joint numbers the links stand on, numbered as a frame's.</summary>
-    List<Value> LinkJoints() =>
+    /// <summary>The joint numbers the links and the strain gauges stand on, numbered as a frame's.</summary>
+    List<Value> LinkJoints() => [.. JointsOfLinks(), .. GaugeJoints()];
+
+    List<Value> JointsOfLinks() =>
         Model.Section(ObjectsSection).Items is { Count: > LinkList } items && items[LinkList].Items is { } links
             ? links.Where(k => k.Items is { Count: > KJoints }).SelectMany(k => k.Items![KJoints].Items ?? []).Where(v => v.Number > 0).ToList()
             : [];
@@ -133,6 +135,15 @@ public sealed partial class EdbEdits
     /// about axis 1 when it is not 0 (E2: CPM-K1 at 45 and CPM-K3 at 30, to the last digit).</summary>
     void SetAxes(List<Value> f, double x1, double y1, double z1, double angle)
     {
+        var axes = f[KAxes];
+        axes.Rows = 3; axes.Columns = 3;
+        axes.Items = LineAxes(x1, y1, z1, angle).Select(Dbl).ToList();
+        SetDouble(f[KAngle], angle);
+    }
+
+    /// <summary>The nine numbers of a line's local axes table, by rows.</summary>
+    static double[] LineAxes(double x1, double y1, double z1, double angle)
+    {
         // axis 1 x Z; an upright link's axis 2 is X and axis 3 is axis 1 x X: Y going up (F1: CPM-K6's table 0 1 0 / 0 0 1 /
         // 1 0 0), -Y going down (G08b: CPM-K8B)
         double cx = y1 * 1 - z1 * 0, cy = z1 * 0 - x1 * 1, cz = x1 * 0 - y1 * 0;
@@ -149,10 +160,7 @@ public sealed partial class EdbEdits
             (e2, e3) = (t2, t3);
         }
         double[] e1 = [x1, y1, z1];
-        var axes = f[KAxes];
-        axes.Rows = 3; axes.Columns = 3;
-        axes.Items = Enumerable.Range(0, 9).Select(k => { var v = new Value { Kind = Kind.Double }; SetDouble(v, (k % 3) switch { 0 => e1[k / 3], 1 => e2[k / 3], _ => e3[k / 3] }); return v; }).ToList();
-        SetDouble(f[KAngle], angle);
+        return Enumerable.Range(0, 9).Select(k => (k % 3) switch { 0 => e1[k / 3], 1 => e2[k / 3], _ => e3[k / 3] }).ToArray();
     }
 
     /// <summary>A link's property and angle (E2: CPM-K1 to CPM-LNK2 at 45).</summary>
