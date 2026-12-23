@@ -32957,10 +32957,22 @@ function etabsCaseModelArgs(st, name, was) {
   const loads = (st.lists.loads || []).flatMap(l => /^Accel/i.test(l.LoadType || (st.form === "Response Spectrum" ? "Acceleration" : "")) ? (accel(l.LoadName) ? [{accel: accel(l.LoadName), factor: +(l.LoadSF ?? l.TransAccSF ?? 1) || 0, function: l.Function || undefined, angle: +l.Angle || 0, arrival: +l.ArrivalTime || 0}] : [])
     : /^Load/i.test(l.LoadType || "Load Pattern") && l.LoadName ? [{pattern: l.LoadName, factor: +(l.LoadSF ?? 1) || 0}] : []);
   const dt = st.vt[etabsDampModal] || {};
-  return {name, was, type, loads, initial_case: /^Continue/i.test(v.InitialCond || "") && v.NonlinCase && v.NonlinCase !== "None" ? v.NonlinCase : undefined,
+  return {name, was, type, loads, initial_case: (/^Continue/i.test(v.InitialCond || "") || program === "safe" && v.StiffType === "Nonlinear Case") && v.NonlinCase && v.NonlinCase !== "None" ? v.NonlinCase : undefined,
     max_modes: parseInt(v.MaxModes) || undefined, min_modes: parseInt(v.MinModes) || undefined, modal_case: v.ModalCase || undefined, modal_combo: v.ModalCombo || undefined, dir_combo: v.DirCombo || undefined,
     damping: dt.ConstDamp !== undefined ? +dt.ConstDamp : undefined, eccentricity: v.EccenRatio !== undefined ? +v.EccenRatio : undefined, steps: parseInt(v.NumSteps) || undefined, step_size: v.StepSize !== undefined ? +v.StepSize : undefined,
     geometric: v.GeoNonlin === "P-Delta plus Large Displacements" ? "P-Delta and Large Displacements" : v.GeoNonlin || undefined};
+}
+
+// SAFE has none of ETABS's load case tables: what its Load Case Data sets is the case itself (define_load_case). What was
+// changed beyond that has no place in SAFE's file yet, so OK names it and changes nothing, instead of a case that no save takes.
+const safeCaseHeld = new Set(["StiffType", "InitialCond", "NonlinCase", "GeoNonlin", "ModalCase", "ModalCombo", "DirCombo", "EccenRatio", "NumSteps", "StepSize", "MaxModes", "MinModes", "Notes"]);
+function safeCaseNotHeld(st) {
+  const base = {}, labels = {}, same = (a, b) => String(a) === String(b) || String(a) !== "" && String(b) !== "" && +a === +b;
+  for (const x of Object.values(etabsCaseForms.sub)) Object.assign(base, x.def || {});
+  Object.assign(base, etabsCaseState(st.form, "\u0000", {}).v);
+  const walk = x => { if (Array.isArray(x)) x.forEach(walk); else if (x && typeof x === "object") { const k = x.num || x.sel || x.chk || x.rad || x.out || x.text; if (typeof k === "string" && x.l && !labels[k]) labels[k] = x.rad ? "" : x.l; Object.values(x).forEach(walk); } };
+  walk(safeCaseSpec(etabsCaseForms.forms[st.form]).cols); walk(Object.values(etabsCaseForms.sub));
+  return Object.entries(st.v).filter(([k, x]) => !k.startsWith("_") && !safeCaseHeld.has(k) && x !== undefined && x !== null && String(x) !== "" && !same(x, base[k] ?? "")).map(([k, x]) => (labels[k] || {DesignType: "Design Load Type", ResultsType: "Results Saved", LoadAppType: "Load Application"}[k] || k) + " " + x);
 }
 
 // The model's lists a form's drop-downs name ("@patterns", "@modal-cases", ...).
@@ -33227,7 +33239,8 @@ async function hmEtabsCase(c, form, after, copy) {
   let name = c ? (copy ? c.name + " Copy" : c.name) : (() => { let n = 1; while (a.load_cases.some(x => x.name === "LCase" + n)) n++; return "LCase" + n; })();
   const ctx = {lists: await etabsCaseLists(a, was)};
   let st = etabsCaseState(form, c ? c.name : "\u0000", tables); st.name = name;
-  if (program === "safe" && c && /^Nonlinear S/.test(form)) { const r = await safeKeptRow("Load Case Definitions - Nonlinear Static", c.name); for (const [k, f] of Object.entries(safeCrackKeys)) if (r[f]) st.v[k] = k === "_CrackLt" ? (r[f] === "From Material Properties" ? "Material" : "Specified") : r[f]; }
+  let hadCrack = false; // its floor cracking goes with a type changed and changed back in the form
+  if (program === "safe" && c && /^Nonlinear S/.test(form)) { const r = await safeKeptRow("Load Case Definitions - Nonlinear Static", c.name); hadCrack = !!r["Cracking Analysis"]; for (const [k, f] of Object.entries(safeCrackKeys)) if (r[f]) st.v[k] = k === "_CrackLt" ? (r[f] === "From Material Properties" ? "Material" : "Specified") : r[f]; }
   // A case the model has but its table does not yet: what the model holds (loads, modes, modal case...) fills the form.
   const mc = c && a.load_cases.find(x => x.name === c.name);
   if (mc && !((tables[etabsCaseForms.forms[form].table] || {}).rows || []).some(r => r.Name === c.name)) {
@@ -33235,7 +33248,7 @@ async function hmEtabsCase(c, form, after, copy) {
     const set = (k, x) => { if (x !== undefined && x !== null && x !== "") st.v[k] = String(x); };
     set("MaxModes", mc.max_modes); set("MinModes", mc.min_modes); set("ModalCase", mc.modal_case); set("ModalCombo", mc.modal_combo); set("DirCombo", mc.dir_combo); set("EccenRatio", mc.eccentricity); set("NumSteps", mc.steps); set("StepSize", mc.step_size);
     if (mc.geometric) st.v.GeoNonlin = mc.geometric === "P-Delta and Large Displacements" ? "P-Delta plus Large Displacements" : mc.geometric;
-    if (mc.initial_case) { st.v.InitialCond = "Continue from State"; st.v.NonlinCase = mc.initial_case; }
+    if (mc.initial_case) { st.v.InitialCond = "Continue from State"; st.v.NonlinCase = mc.initial_case; if (program === "safe" && "StiffType" in st.v) st.v.StiffType = "Nonlinear Case"; }
     if (mc.damping !== undefined && mc.damping !== null) st.vt[etabsDampModal] = Object.assign({DampType: "Constant", ConstDamp: String(mc.damping)}, st.vt[etabsDampModal] || {});
   }
   let d;
@@ -33264,15 +33277,20 @@ async function hmEtabsCase(c, form, after, copy) {
     const nm = (st.name || "").trim(); if (!nm) return formError(d, "Give the load case a name.");
     const crack = program === "safe" ? safeCrackRow(st) : null; if (typeof crack === "string") return formError(d, crack);
     const args = etabsCaseModelArgs(st, nm, was);
+    if (program === "safe" && args) {
+      if (st.v.StiffType === "Nonlinear Case" && !args.initial_case) return formError(d, "Pick the nonlinear case the stiffness comes from.");
+      if (/^Continue/i.test(st.v.InitialCond || "") && !args.initial_case) return formError(d, "Pick the nonlinear case to continue from.");
+      const more = safeCaseNotHeld(st); if (more.length) return formError(d, `The Engine cannot write this into SAFE's file yet: ${more.join("; ")}. Put it back, or set it in SAFE. Nothing was changed.`);
+    }
     if (args) { const j = await hmRun("define_load_case", args, true); if (!j.ok) return formError(d, j.error); }
     else if (was && was !== nm) await hmRun("define_table_rows", {table: etabsCaseForms.forms[st.form].table, name: was, rows: []}, true);
     // A case whose type changed leaves its old type's table.
     if (c && !copy && c.form !== st.form && etabsCaseForms.forms[c.form]) await hmRun("define_table_rows", {table: etabsCaseForms.forms[c.form].table, name: nm, rows: []}, true);
-    for (const [table, rows0] of Object.entries(etabsCaseRows(st))) {
+    for (const [table, rows0] of program === "safe" && args ? [] : Object.entries(etabsCaseRows(st))) {
       // Only the table's own fields go in (form-only choices such as Advanced have none).
       const own = new Set(((tables[table] || {}).fields || []).map(f => f[0])), rows = rows0.map(r => own.size ? Object.fromEntries(Object.entries(r).filter(([k]) => own.has(k))) : r);
       const j = await hmRun("define_table_rows", {table, name: nm, rows}, true); if (!j.ok) return formError(d, table + ": " + j.error); }
-    if (program === "safe" && st.v._FloorCrack) { const j = await safeKeptSet("Load Case Definitions - Nonlinear Static", nm, crack); if (!j.ok) return formError(d, j.error); }
+    if (program === "safe" && /^Nonlinear S/.test(st.form) && (st.v._FloorCrack || hadCrack)) { const j = await safeKeptSet("Load Case Definitions - Nonlinear Static", nm, crack); if (!j.ok) return formError(d, j.error); }
     if (st.v.Notes) await hmRun("define_table_rows", {table: etabsCaseSummary, name: nm, rows: [{Notes: st.v.Notes}]}, true);
     d.close(); hmSay(`Done: load case ${nm}. Edit > Undo steps back.`); if (after) after();
   };
@@ -33285,7 +33303,7 @@ function hmEtabsCaseSub(key, st, ctx, back) {
   if (spec.table && spec.def && !st.vt[spec.table]) st.vt[spec.table] = Object.fromEntries(Object.entries(spec.def).filter(([, x]) => !Array.isArray(x) && typeof x !== "object").map(([k, x]) => [k, String(x)]));
   if (spec.def) for (const [k, x] of Object.entries(spec.def)) { if (Array.isArray(x)) st.lists[k] = st.lists[k] || []; else if (!spec.table && !(k in st.v)) st.v[k] = String(x); }
   const b = etabsCaseBody(spec, st, ctx, true);
-  const d = dialog(spec.title.replace("<name>", st.name || ""), b.html, [["OK", () => { back(); }], ["Cancel", () => { const s = JSON.parse(snap); st.v = s.v; st.vt = s.vt; st.lists = s.lists; }]], {width: spec.width || 560});
+  const d = dialog(spec.title.replace("<name>", st.name || ""), b.html, [["OK", d => { const bad = key === "safe-floor-cracking" ? safeCrackRow(st) : null; if (typeof bad === "string") { formError(d, bad.replace("Floor Cracking Analysis Parameters: ", "")); return false; } back(); }], ["Cancel", () => { const s = JSON.parse(snap); st.v = s.v; st.vt = s.vt; st.lists = s.lists; }]], {width: spec.width || 560});
   b.bind(d, {type: () => {}, form: () => {}, button: it => {
     const k = it.sub || it.act;
     if (k === "defaults") { for (const [kk, x] of Object.entries(etabsCaseForms.forms[st.form].def || {})) if (!Array.isArray(x) && typeof x !== "object" && !kk.startsWith("_")) { const f = JSON.stringify(spec.cols); if (f.includes(`"${kk}"`)) st.v[kk] = String(x); } return b.sync(d); }
