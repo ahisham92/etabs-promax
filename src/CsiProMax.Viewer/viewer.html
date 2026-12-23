@@ -37097,9 +37097,8 @@ async function sapTendonForm() {
   q(d, "#tdLA").onclick = () => load(null); q(d, "#tdLS").onclick = () => load(loads.find(l => l.LoadPat === q(d, "#tdLP").value));
   q(d, "#tdNo").onclick = () => d.close();
   q(d, "#tdOk").onclick = async () => {
-    // The ends stand at the joints or square to them (Quick Start puts them 0.3048 m above: S4a).
-    const along = p => sapV.dot(sapV.sub(p, I), sapV.sub(J, I)) / (len * len), err = r => { if (!r.ok) formError(d, r.error); return !r.ok; };
-    if (Math.abs(along(rows[0].p)) > 1e-6 || Math.abs(along(rows[rows.length - 1].p) - 1) > 1e-6) return formError(d, "The tendon's first point stays level with its I-End joint along the line object and its last with its J-End joint. To move the whole tendon use Edit > Move.");
+    // The ends may stand off the joints: SAP2000 took one 2 m above and one 1.6 m past its joint (SC2b to SC2e, 2026-12-23).
+    const err = r => { if (!r.ok) formError(d, r.error); return !r.ok; };
     const geo = rows.map(r => r.t + r.p), group = q(d, "#tdG").value;
     if (JSON.stringify(geo) !== JSON.stringify(rows0.map(r => r.t + r.p)) || group !== (gen.LoadGroup || "ALL") || max !== +(gen.MaxDiscLen || 0)) if (err(await hmRun("set_cable_tendon_shape", {kind: "tendon", objects: [name], points: rows.map(r => r.p), seg_types: rows.map(r => r.t), max_disc_length: max, load_group: group}, true))) return;
     const s = q(d, "#tdSe").value, tables = {}; if (s && s !== sec0) tables["Tendon Section Assignments"] = [{TendonSect: s}]; if (angle !== a0) tables[TA] = angle ? [{Angle: String(angle), AdvanceAxes: "No"}] : [];
