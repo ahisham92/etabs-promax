@@ -1127,7 +1127,7 @@ public static class S2kWriter
                 defs.Add(Row(("Case", c.Name), ("Type", "LinRespSpec"), ("InitialCond", "Zero"), ("ModalCase", d.ModalCase), ("DesignType", "Quake"), ("RunCase", "Yes")));
                 To("CASE - RESPONSE SPECTRUM 1 - GENERAL", Row(("Case", c.Name), ("ModalCombo", d.ModalCombo == "NRC 10 Percent" ? "10 Percent" : d.ModalCombo), ("DirCombo", d.DirCombo), ("DampingType", "Constant"), ("ConstDamp", N(d.Damping)), ("EccenRatio", N(d.Eccentricity))));
                 foreach (var l in d.Loads)
-                    To("CASE - RESPONSE SPECTRUM 2 - LOAD ASSIGNMENTS", Row(("Case", c.Name), ("LoadType", "Acceleration"), ("LoadName", Dir(l.Name)), ("CoordSys", "GLOBAL"), ("Angle", N(l.Angle)), ("TransAccSF", N(l.Factor)), ("Function", l.Function ?? "")));
+                    To("CASE - RESPONSE SPECTRUM 2 - LOAD ASSIGNMENTS", l.Kind == "pattern" ? Row(("Case", c.Name), ("LoadName", l.Name), ("Function", l.Function ?? ""), ("Angle", "0"), ("LoadSF", N(l.Factor))) : Row(("Case", c.Name), ("LoadType", "Acceleration"), ("LoadName", Dir(l.Name)), ("CoordSys", "GLOBAL"), ("Angle", N(l.Angle)), ("TransAccSF", N(l.Factor)), ("Function", l.Function ?? "")));
                 return true;
             case "Linear Modal History" or "Nonlinear Modal History (FNA)" or "Linear Direct History" or "Nonlinear Direct History":
             {

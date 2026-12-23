@@ -66,7 +66,11 @@ public static partial class SdbSave
             engine[table] = rows.Select(r =>
             {
                 var c = new Dictionary<string, string>(r, StringComparer.OrdinalIgnoreCase);
-                if (spectrum) { if (S(c, "LoadType").StartsWith("Acc", StringComparison.OrdinalIgnoreCase)) c.Remove("LoadType"); }
+                if (spectrum)
+                {
+                    if (SdbEdits.IsDisplaced(c)) foreach (var none in new[] { "CoordSys", "TransAccSF", "RotAccSF" }) c.Remove(none); // a pattern has no direction (DIL2)
+                    if (SdbEdits.IsDisplaced(c) || S(c, "LoadType").StartsWith("Acc", StringComparison.OrdinalIgnoreCase)) c.Remove("LoadType");
+                }
                 else if (S(c, "LoadType").StartsWith("Acc", StringComparison.OrdinalIgnoreCase))
                 {
                     c["LoadType"] = "Accel";
@@ -177,9 +181,9 @@ public static partial class SdbSave
             static string Way(string s) => s.ToUpperInvariant().Replace("ACCEL ", "");
             double Or(Dictionary<string, string> x, string key, double none) => S(x, key).Length > 0 ? D(x, key) : none;
             var loadRows = rows.Where(x => x.Table.Equals(loadTable, StringComparison.OrdinalIgnoreCase)).Select(x => x.Row).ToList();
-            bool Accel(Dictionary<string, string> x) => type == 4 || S(x, "LoadType").StartsWith("Acc", StringComparison.OrdinalIgnoreCase);
+            bool Accel(Dictionary<string, string> x) => type == 4 ? !SdbEdits.IsDisplaced(x) : S(x, "LoadType").StartsWith("Acc", StringComparison.OrdinalIgnoreCase);
             if (loadRows.Count == 0 && type != 16) { no($"{what} with no load"); continue; }
-            if (loadRows.Find(x => (Accel(x) ? !SdbEdits.AccelWays.Contains(Way(S(x, "LoadName"))) || type is 2 or 10 : !S(x, "LoadType").Equals("Load pattern", StringComparison.OrdinalIgnoreCase))) is { } bad)
+            if (loadRows.Find(x => (Accel(x) ? !SdbEdits.AccelWays.Contains(Way(S(x, "LoadName"))) || type is 2 or 10 : type != 4 && !S(x, "LoadType").Equals("Load pattern", StringComparison.OrdinalIgnoreCase))) is { } bad)
             { no($"{what} with the load {Row(bad)} (load patterns and accelerations U1 to R3 are in SAP2000's saves)"); continue; }
             var loads = loadRows.Select(x => LoadOf(x, Accel(x))).ToList();
             string Loads() => string.Join(", ", loads.Select(l => $"{N(l.Factor)} {l.Name}{(l.Function.Length > 0 ? " " + l.Function : "")}{(l.Angle != 0 ? $" at {N(l.Angle)}" : "")}{(l.TimeFactor != 1 ? $", time x {N(l.TimeFactor)}" : "")}{(l.Arrival != 0 ? $", from {N(l.Arrival)}" : "")}"));

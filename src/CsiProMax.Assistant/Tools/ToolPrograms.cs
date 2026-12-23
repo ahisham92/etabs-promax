@@ -68,9 +68,10 @@ public static class ToolPrograms
         // The Load Cases arrows (LC 1) and their .EDB order are read from ETABS 23.2's own save (E6, 2026-12-14) only.
         ["order_load_cases"] = new([Etabs], "load case order arrows in Define > Load Cases"),
         // File > Project Information and Comments and Log as ETABS 23.2 keeps them (its .e2k's PROJECTINFO and LOG, its
-        // Project Information table; pictures 30-33, 2026-12-14). SAP2000 and SAFE keep theirs in their own tables.
-        ["project_information"] = new([Etabs], "File > Project Information in this form"),
-        ["set_project_information"] = new([Etabs], "File > Project Information in this form"),
+        // Project Information table; pictures 30-33, 2026-12-14). SAP2000's own thirteen items are read
+        // from its save PI1 (2026-12-23). SAP2000 and SAFE keep the comments and log their own way.
+        ["project_information"] = new([Etabs, Sap], "File > Project Information in this form"),
+        ["set_project_information"] = new([Etabs, Sap], "File > Project Information in this form"),
         ["set_comments_and_log"] = new([Etabs], "File > Comments and Log in this form"),
         ["wall_stack_shapes"] = new([Etabs], "Draw Wall Stacks"),
         ["add_wall_stack"] = new([Etabs], "Draw Wall Stacks"),

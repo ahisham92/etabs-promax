@@ -304,7 +304,7 @@ public sealed partial class EdbEdits
         foreach (var j in joints) { if (j.Items![JStory].Number >= number) j.Items[JStory].Number++; if (k == 0 && j.Items[20].Items is { Count: > 0 } flags) flags[0].Number = 0; }
         foreach (var f in frames) { if (f.Items![FStory].Number >= number) f.Items[FStory].Number++; if (k == 0 && f.Items[FAt(127)].Items is { Count: > 0 } flags) flags[0].Number = 0; }
         foreach (var s in shells) { if (s.Items![SStory].Number >= number) s.Items[SStory].Number++; if (k == 0 && s.Items[64].Items is { Count: > 0 } flags) flags[0].Number = 0; }
-        foreach (var n in TendonStories().Concat(GaugeStories()).Concat(StripStories())) if (n.Number >= number) n.Number++;
+        foreach (var n in TendonStories().Concat(GaugeStories()).Concat(PanelStories()).Concat(StripStories())) if (n.Number >= number) n.Number++;
         if (StripStories().Any(n => n.Number > number)) NotProvenInEtabs($"story {name} added above a design strip");
         // Slab rebar counts its story from the top as they do (EdbEdits.SlabRebar.cs, ETABS's own RB1).
         foreach (var n in SlabRebars().Select(r => r.Items![2])) if (n.Number >= number) n.Number++;
@@ -422,8 +422,7 @@ public sealed partial class EdbEdits
         if (k < 0) throw new InvalidDataException($"The model has no story {name}.");
         if (stories.Count < 3) throw Refused("deleting the only story above the base");
         // The lowest story above the base goes by the same rule as S05's: what stood on it comes down to the base, and the joint that
-        // stays takes the base joint's support. No save of ETABS's shows it (Ahmed 2026-12-23: built from the nearest evidence, and said).
-        if (k >= stories.Count - 2) NoSaveShows($"deleting {name}, the lowest story above the base");
+        // stays takes the base joint's support, while a base joint that goes with the story's columns takes its support along (ST3D).
         var number = k + 1;
         var tower = Model.Section(1).All("Tower").Single();
         var t = tower.Items!;
@@ -522,7 +521,7 @@ public sealed partial class EdbEdits
         foreach (var j in joints) { if (j.Items![JStory].Number > number) j.Items[JStory].Number--; if (k == 0 && j.Items[JStory].Number == 1 && j.Items[20].Items is { Count: > 0 } flags) flags[0].Number = 1; }
         foreach (var f in frames) { if (f.Items![FStory].Number > number) f.Items[FStory].Number--; if (k == 0 && f.Items[FStory].Number == 1 && f.Items[8].Number != 3 && f.Items[127].Items is { Count: > 0 } flags) flags[0].Number = 1; }
         foreach (var sh in shells) { if (sh.Items![SStory].Number > number) sh.Items[SStory].Number--; if (k == 0 && sh.Items[SStory].Number == 1 && sh.Items[64].Items is { Count: > 0 } flags) flags[0].Number = 1; }
-        foreach (var n in TendonStories().Concat(GaugeStories()).Concat(StripStories())) if (n.Number > number) n.Number--;
+        foreach (var n in TendonStories().Concat(GaugeStories()).Concat(PanelStories()).Concat(StripStories())) if (n.Number > number) n.Number--;
         if (StripStories().Any(n => n.Number >= number)) NotProven($"story {name} deleted above a design strip");
         foreach (var n in SlabRebars().Select(r => r.Items![2])) if (n.Number > number) n.Number--;
         foreach (var w in Model.Section(DesignSection).All("WallOverwrite")) if (w.Field("StoryNumber") is { Number: > 0 } n && n.Number > number) n.Number--;
