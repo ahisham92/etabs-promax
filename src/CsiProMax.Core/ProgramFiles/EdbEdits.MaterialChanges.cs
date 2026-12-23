@@ -1,0 +1,230 @@
+using CsiProMax.Model;
+using static CsiProMax.ProgramFiles.RecordLayouts;
+
+namespace CsiProMax.ProgramFiles;
+
+/// <summary>
+/// The rest of a material's form on a material the file has (Define > Material Properties > Modify/Show, with its Nonlinear,
+/// Damping and Time Dependent forms). Every material record holds the values of every type (a concrete has its steel, rebar,
+/// tendon and other data beside its own), so each value has a place already, whatever the type. The places are the ones
+/// EdbModel reads; the hysteresis values stand as a hinge's do (K01-hinges, 2026-12-05). SAFE's and ETABS's single-change
+/// test of 2026-12-23 refused all of them.
+/// </summary>
+public sealed partial class EdbEdits
+{
+    static readonly string[] MaterialHysteresis = ["Elastic", "Kinematic", "Takeda", "Pivot", "Concrete", "BRB Hardening", "Degrading", "Isotropic"];
+    static readonly string[] TimeDependentCodes = ["", "CEBFIP90", "CEBFIP2010", "ACI209R-92", "EUROCODE2-2004", "AS3600-2009", "GL2000", "NZS3101-2006", "USER"];
+    static readonly string[] AcceptanceWords = ["IOTENSION", "LSTENSION", "CPTENSION", "IOCOMPRESSION", "LSCOMPRESSION", "CPCOMPRESSION"];
+
+    /// <summary>The stress-strain curve types of each material type by the number its record keeps; 0 is the user's own.</summary>
+    static string[] MaterialCurveTypes(string type) => type switch { "Concrete" => ["User", "Simple", "Mander"], "Rebar" => ["User", "Simple", "Park"], "Tendon" => ["User", "250ksi", "270ksi"], _ => ["User", "Simple"] };
+
+    static int MaterialTypeNumber(string type) => type switch { "Steel" => SteelType, "Concrete" => 2, "Other" => 3, "Rebar" => RebarType, "Tendon" => TendonType, _ => -1 };
+
+    static Value? MaterialIn(ProgramModel model, string name) => model.Section(PropertiesSection).Field("Materials")?.Items?.FirstOrDefault(x => x.Field("Name")?.Text == name);
+
+    Value MaterialNamed(string name)
+    {
+        var m = MaterialIn(Model, name) ?? throw new InvalidDataException($"The model has no material {name}.");
+        return Is(m, "MaterialProperty", 3) ? m : throw NoTemplate($"material {name} of format 3");
+    }
+
+    /// <summary>A material made another type: its type and its directional symmetry (a rebar and a tendon are uniaxial, the
+    /// others isotropic). Its record has the new type's data already; the caller gives the values.</summary>
+    public void SetMaterialType(string name, string type)
+    {
+        var m = MaterialNamed(name);
+        if (MaterialTypeNumber(type) is var number && number < 0 || m.Field(type)?.Items is null) throw Refused($"material {name} made {type}");
+        m.Field("Type")!.Number = number;
+        m.Field("SymType")!.Number = type is "Rebar" or "Tendon" ? UniaxialSym : 0;
+        Changed();
+        ClearStrengthCurves(name);
+    }
+
+    /// <summary>The values of a material's nonlinear line, by the words the text file gives them, and its time dependent code.
+    /// A curve's own values changed (its type, its strains, its slope) leave the worked-out curves empty, as a strength does.</summary>
+    public void SetMaterialNonlinear(string name, string type, IReadOnlyDictionary<string, string> words)
+    {
+        var m = MaterialNamed(name);
+        var data = m.Field(type)?.Items ?? throw Refused($"the nonlinear data of material {name}");
+        var acceptance = m.Field(type)!.Field("Acceptance")?.Items;
+        var curve = false;
+        foreach (var (word, text) in words)
+        {
+            double Value() => CsiProMax.E2k.E2kText.TryNumber(text, out var v) ? v : throw Refused($"{word} of {text} on material {name}");
+            int? at = (type, word) switch
+            {
+                ("Steel", "STRAINATHARDENING") => 7, ("Steel", "STRAINATMAXSTRESS") => 8, ("Steel", "STRAINATRUPTURE") => 9, ("Steel", "FINALSLOPE") => 10,
+                ("Rebar", "STRAINATHARDENING") => 8, ("Rebar", "STRAINATULTIMATE") => 9, ("Rebar", "FINALSLOPE") => 10,
+                ("Tendon", "FINALSLOPE") => 5,
+                ("Concrete", "STRAINATFC") => 6, ("Concrete", "STRAINATULTIMATE") => 7, ("Concrete", "FINALSLOPE") => 8,
+                _ => null,
+            };
+            if (at is { } index) { SetDouble(data[index], Value()); curve = true; }
+            else if (Array.IndexOf(AcceptanceWords, word) is var k and >= 0 && acceptance is { Count: >= 6 }) SetDouble(acceptance[k], k < 3 ? Value() : -Value());
+            else if (word == "IGNORETENSIONACCEPTANCE" && acceptance is { Count: > 6 }) acceptance[6].Number = text == "Yes" ? 1 : 0;
+            else if (word == "ENERGYDEGFACT") SetDouble(MaterialHysteresisItem(m, type, 7) ?? throw NoTemplate($"the hysteresis of material {name}"), Value());
+            else if (word == "HYSTYPE" && type != "Other")
+            {
+                var h = Array.IndexOf(MaterialHysteresis, text);
+                if (h < 0) throw Refused($"material {name} with hysteresis {text}");
+                if (type == "Concrete") m.Field(type)!.Field("HysType")!.Number = h; else data[type == "Tendon" ? 3 : 5].Number = h;
+            }
+            else if (word == "SSTYPE" && type != "Other")
+            {
+                var c = Array.IndexOf(MaterialCurveTypes(type), text);
+                if (c < 0) throw Refused($"material {name} with a {text} stress-strain curve");
+                if (type == "Concrete") m.Field(type)!.Field("SSCurveType")!.Number = c; else data[type == "Tendon" ? 2 : 4].Number = c;
+                curve = true;
+            }
+            else if (word == "TIMEDEPCONCCODE" && type == "Concrete")
+            {
+                var c = Array.IndexOf(TimeDependentCodes, text);
+                if (c < 1) throw Refused($"material {name} with time dependent code {text}");
+                m.Field(type)!.Field("TimeDepType")!.Number = c;
+            }
+            else throw Refused($"{word} on {type.ToLowerInvariant()} material {name}");
+        }
+        Changed();
+        if (curve) ClearStrengthCurves(name);
+    }
+
+    /// <summary>A material's own stress-strain points, in the curve the reader takes them from; the point's letter is its
+    /// number from A, below 0 on the compression side.</summary>
+    public void SetMaterialCurve(string name, IReadOnlyList<(double Strain, double Stress, int Id)> points)
+    {
+        if (points.Count < 2 || points.Zip(points.Skip(1)).Any(p => p.First.Strain >= p.Second.Strain)) throw Refused($"a stress-strain curve on material {name} whose strains do not go up from point to point");
+        var curve = MaterialNamed(name).Field("SSCurve2");
+        if (curve?.Items is null || !Is(curve, "StressStrainCurve", 7) && !Is(curve, "StressStrainCurve", 5)) throw NoTemplate("a stress-strain curve of format 5 or 7");
+        curve.Items[2].Number = points.Count;
+        curve.Items[3].Items = [.. points.Select(p => I32(p.Id))];
+        curve.Field("Strain")!.Items = [.. points.Select(p => Dbl(p.Strain))];
+        curve.Field("Stress")!.Items = [.. points.Select(p => Dbl(p.Stress))];
+        Changed();
+    }
+
+    static Value? MaterialHysteresisItem(Value material, string type, int at) =>
+        material.Field(type)?.Items?.FirstOrDefault(v => v.Class == "MaterialPropertyHysteresisParameters") is { Items: { Count: > 11 } h } ? h[at] : null;
+
+    /// <summary>What a value of a material's form tables is in its record: a number, a Yes or No, or a colour by name.</summary>
+    internal enum MaterialValueKind { Number, YesNo, Colour }
+
+    /// <summary>The values of a material's form tables that no line of the text file holds: the table, the field, what it is,
+    /// the value a material starts with (null where it depends on the units or the material), and its place.</summary>
+    internal sealed record MaterialPlace(string Table, string Key, MaterialValueKind Kind, double? Start, Func<Value, string, Value?> At);
+
+    internal static readonly IReadOnlyList<MaterialPlace> MaterialPlaces = Places();
+
+    static List<MaterialPlace> Places()
+    {
+        var all = new List<MaterialPlace>();
+        void Add(string table, string key, double? start, Func<Value, string, Value?> at, MaterialValueKind kind = MaterialValueKind.Number) => all.Add(new(table, key, kind, start, at));
+        Add("General", "Color", null, (m, _) => m.Field("Color"), MaterialValueKind.Colour);
+        Add("Damping Parameters", "VisMass", 0, (m, _) => m.Field("Damping")?.Field("ViscousMass"));
+        Add("Damping Parameters", "VisStiff", 0, (m, _) => m.Field("Damping")?.Field("ViscousStiff"));
+        Func<Value, string, Value?> Concrete(string field) => (m, _) => m.Field("Concrete")?.Field(field);
+        Func<Value, string, Value?> ConcreteAt(int at) => (m, _) => m.Field("Concrete")?.Items is { } c && c.Count > at ? c[at] : null;
+        Add("Concrete Data", "LtWtConc", 0, Concrete("IsLightweight"), MaterialValueKind.YesNo);
+        Add("Concrete Data", "LtWtFact", 1, Concrete("LightweightFactor"));
+        Add("Concrete Data", "IsUserFr", 0, Concrete("IsUserFr"), MaterialValueKind.YesNo);
+        Add("Concrete Data", "UserFr", null, Concrete("UserFr"));
+        Add("Concrete Data", "FAngle", 0, ConcreteAt(20));
+        Add("Concrete Data", "DAngle", 0, ConcreteAt(21));
+        // The user time dependence's A, B and Ho, beside the code (1, 1 and 0.1 m, or 4 in, in every file seen).
+        void Code(string table, string field, params (string Key, int At, double? Start)[] values)
+        {
+            foreach (var (key, at, start) in values) Add("Time Dependence - " + table, key, start, (m, _) => m.Field("Concrete")?.Field(field)?.Items is { } c && c.Count > at ? c[at] : null);
+        }
+        Code("ACI 209R-92", "ACI209", ("RelHumid", 0, 50), ("ShrinkStart", 1, 0), ("A", 2, 2.3), ("Beta", 3, 0.92), ("Slump", 5, null), ("FineAgg", 6, 50), ("AirContent", 7, 6), ("CementCont", 8, 700));
+        Code("CEB-FIP 90", "CEBFIP90", ("RelHumid", 0, 50), ("ShrinkStart", 1, 0), ("BetaSC", 2, 5), ("CementCoeff", 3, 0.25));
+        Code("CEB-FIP 2010", "CEBFIP2010", ("RelHumid", 0, 50), ("ShrinkStart", 1, 0), ("LtwtDensity", 4, 2200));
+        Code("Eurocode 2-2004", "EC2", ("RelHumid", 0, 50), ("ShrinkStart", 1, 0), ("LtwtDensity", 4, 2200));
+        Code("GL2000", "GL2000", ("RelHumid", 0, 50), ("ShrinkStart", 1, 0), ("StrDevParam", 3, 0.4), ("Correction", 4, 0.75));
+        Code("NZS 3101-2006", "NZS3101", ("RelHumid", 0, 50), ("CreepCoeff", 1, 4.2), ("AggTypeFact", 2, 1), ("DryShrink", 3, 0.0008), ("DeltaF", 4, 10));
+        foreach (var (table, field) in new[] { ("AS 3600-2009", "AS3600"), ("AS 3600-2018", "AS3600b") })
+            Code(table, field, ("CreepCoeff", 0, 4.2), ("DryShrink", 2, 0.0008), ("CompFactA", 3, 2.3), ("CompFactB", 4, 0.92));
+        void Hysteresis(string table, string key, int at, double start, MaterialValueKind kind = MaterialValueKind.Number, int inner = -1) =>
+            Add("Hysteresis Parameters - " + table, key, start, (m, type) => MaterialHysteresisItem(m, type, at) is { } v ? inner < 0 ? v : v.Items is { } i && i.Count > inner ? i[inner] : null : null, kind);
+        foreach (var (key, at, start) in new[] { ("Alpha1", 0, 10.0), ("Alpha2", 1, 10), ("Beta1", 2, 0.7), ("Beta2", 3, 0.7), ("Eta", 4, 0) }) Hysteresis("Pivot", key, at, start);
+        Hysteresis("BRB Hardening", "IsSymmetric", 6, 1, MaterialValueKind.YesNo);
+        Hysteresis("Degrading", "IsSymmetric", 9, 1, MaterialValueKind.YesNo);
+        Hysteresis("Degrading", "StiffWtFac", 10, 0);
+        Hysteresis("Degrading", "LrgSmlWtFac", 11, 0);
+        string[] brb = ["TensHardFac", "TensMaxPDef", "TensAccPDef", "TensProAcc", "CompHardFac", "CompMaxPDef", "CompAccPDef", "CompProAcc"];
+        string[] degrading = ["Tensf0", "Tensf1", "Tensf2", "Tensx1", "Tensx2", "TensADWtFac", "Compf0", "Compf1", "Compf2", "Compx1", "Compx2", "CompADWtFac"];
+        double[] slowly = [1, 1, 1, 5, 10, 0];
+        for (var i = 0; i < brb.Length; i++) all.Add(new("Hysteresis Parameters - BRB Hardening", brb[i], MaterialValueKind.Number, null, InnerAt(5, i)));
+        for (var i = 0; i < degrading.Length; i++) all.Add(new("Hysteresis Parameters - Degrading", degrading[i], MaterialValueKind.Number, slowly[i % 6], InnerAt(8, i)));
+        return all;
+        static Func<Value, string, Value?> InnerAt(int at, int inner) => (m, type) => MaterialHysteresisItem(m, type, at)?.Items is { } i && i.Count > inner ? i[inner] : null;
+    }
+
+    /// <summary>The value a form's field stands for (a colour by its name, Yes as 1), or null when it is none.</summary>
+    internal static double? MaterialValueOf(MaterialPlace place, string text) => place.Kind switch
+    {
+        MaterialValueKind.Colour => EdbModel.ColourNames.Where(kv => kv.Value.Equals(text, StringComparison.OrdinalIgnoreCase)).Select(kv => (double?)kv.Key).FirstOrDefault(),
+        MaterialValueKind.YesNo => text is "Yes" ? 1 : text is "No" ? 0 : null,
+        _ => CsiProMax.E2k.E2kText.TryNumber(text, out var v) ? v : null,
+    };
+
+    /// <summary>What the file holds at that place of a material.</summary>
+    internal static double? MaterialValueAt(ProgramModel model, string name, string type, MaterialPlace place) =>
+        MaterialIn(model, name) is { } m && place.At(m, type) is { } v ? v.Kind == Kind.Double ? v.Double : v.Number : null;
+
+    internal void SetMaterialValueAt(string name, string type, MaterialPlace place, double value)
+    {
+        var at = place.At(MaterialNamed(name), type) ?? throw NoTemplate($"{place.Key} of material {name}");
+        if (at.Kind == Kind.Double) SetDouble(at, value); else at.Number = (long)value;
+        Changed();
+    }
+
+    /// <summary>A user time dependence's points (Stiffness: age and multiplier; Shrinkage: age and strain; Creep: days and
+    /// coefficient for one age at loading), in place of the ones the material has.</summary>
+    internal void SetUserTimeDependence(string name, string table, IReadOnlyList<Dictionary<string, string>> rows)
+    {
+        var user = MaterialNamed(name).Field("Concrete")?.Field("User") ?? throw NoTemplate($"the user time dependence of material {name}");
+        double? Of(Dictionary<string, string> r, string key) => r.TryGetValue(key, out var t) && t.Length > 0 ? CsiProMax.E2k.E2kText.TryNumber(t, out var v) ? v : throw Refused($"{key} of {t} on material {name}") : null;
+        void Points(Value list, Value count, IEnumerable<(double, double)> points)
+        {
+            var like = list.Items?.FirstOrDefault() ?? throw NoTemplate("a point of a user time dependence");
+            list.Items = [.. points.Select(p => { var c = like.Clone(); SetDouble(c.Field("Time")!, p.Item1); SetDouble(c.Field("Value")!, p.Item2); return c; })];
+            count.Number = list.Items.Count;
+        }
+        List<(double, double)> Pairs(IEnumerable<Dictionary<string, string>> of, string x, string y)
+        {
+            var given = of.Where(r => Of(r, x) is not null || Of(r, y) is not null).ToList();
+            if (given.Any(r => Of(r, x) is null || Of(r, y) is null)) throw Refused($"a point of {table} on material {name} with only one of {x} and {y}");
+            return [.. given.Select(r => (Of(r, x)!.Value, Of(r, y)!.Value)).OrderBy(p => p.Item1)];
+        }
+        if (table.EndsWith("Stiffness", StringComparison.Ordinal))
+        {
+            var s = user.Field("Stiffness")!.Items!;
+            if (Pairs(rows, "Age", "Multiplier") is { Count: > 0 } p) Points(s[1], s[0], p);
+        }
+        else if (table.EndsWith("Shrinkage", StringComparison.Ordinal))
+        {
+            var s = user.Field("Shrinkage")!.Items!;
+            foreach (var (key, at) in new[] { ("A", 0), ("B", 1), ("Ho", 2) }) if (rows.Select(r => Of(r, key)).FirstOrDefault(v => v is not null) is { } v) SetDouble(s[at], v);
+            if (Pairs(rows, "Age", "ShrinkStrn") is { Count: > 0 } p) Points(s[4], s[3], p);
+        }
+        else
+        {
+            // The creep's A, B and Ho stand beside the code: the concrete's three numbers before its modulus of rupture.
+            var concrete = MaterialNamed(name).Field("Concrete")!.Items!;
+            foreach (var (key, at) in new[] { ("A", 37), ("B", 38), ("Ho", 39) }) if (rows.Select(r => Of(r, key)).FirstOrDefault(v => v is not null) is { } v) SetDouble(concrete[at], v);
+            var list = user.Field("Creep")!;
+            var like = list.Items?.FirstOrDefault() ?? throw NoTemplate("a user creep curve");
+            var made = new List<Value>();
+            foreach (var g in rows.GroupBy(r => Of(r, "AgeAtLoad")).OrderBy(g => g.Key ?? 0))
+                if (Pairs(g, "Days", "CreepCoeff") is { Count: > 0 } p)
+                {
+                    var c = like.Clone();
+                    SetDouble(c.Items![0], g.Key ?? c.Items[0].Double);
+                    Points(c.Items[2], c.Items[1], p);
+                    made.Add(c);
+                }
+            if (made.Count > 0) { list.Items = made; user.Items![2].Number = made.Count; }
+        }
+        Changed();
+    }
+}

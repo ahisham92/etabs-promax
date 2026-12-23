@@ -70,7 +70,12 @@ public static class DefineTools
             var form = Core(() => FormJson(m, d.TablePrefix + code));
             // ETABS keeps every preference on its .e2k lines too, and some only there: the form reads them.
             form["e2k"] = new JsonObject(ProgramForms.E2kPreferences(m, kind).Select(x => KeyValuePair.Create(x.Key, (JsonNode?)x.Value)));
-            form["kept"] = new JsonObject(ProgramForms.PreferenceExtras(m, kind).Select(x => KeyValuePair.Create(x.Key, (JsonNode?)x.Value)));
+            // The items ETABS's table has no field for, as the file holds them, under what the engineer set.
+            var kept = ProgramForms.HeldLabels(m, kind);
+            foreach (var (item, value) in ProgramForms.PreferenceExtras(m, kind)) kept[item] = value;
+            form["kept"] = new JsonObject(kept.Select(x => KeyValuePair.Create(x.Key, (JsonNode?)x.Value)));
+            // The fields the file itself holds: the program's default set over one is a value, not a blank.
+            form["held"] = new JsonArray(ProgramForms.HeldFields(m, d.TablePrefix + code).Select(x => (JsonNode)x).ToArray());
             return form;
         }
         return new JsonObject
