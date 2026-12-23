@@ -628,10 +628,9 @@ public static class HandTools
             if (was is not null && was != name)
             {
                 material.Name = name;
-                // A SAFE material's own grade stays: a rename there changes the name alone (2026-12-23).
-                if (m.Target != "safe" || material.Get("GRADE") == was) Set(material.Lines, "GRADE", E2kText.Quote(name));
-                foreach (var s in m.FrameSections.Where(s => s.Material == was)) Set(s.Lines, "MATERIAL", E2kText.Quote(name));
-                foreach (var s in m.ShellSections.Where(s => s.Material == was)) Set(s.Lines, "MATERIAL", E2kText.Quote(name));
+                // The grade is the material's own word: only one that was the name (add_material's) follows it (Ahmed's run copy, 2026-12-23).
+                if (material.Get("GRADE") == was) Set(material.Lines, "GRADE", E2kText.Quote(name));
+                PropertyDefs.MaterialRenamed(m, was, name);
                 SafeRenameFollow.Now(m, "material", was, name);
             }
             return Done(was is null ? $"added {name}" : $"changed {name}");
@@ -747,6 +746,7 @@ public static class HandTools
                 foreach (var line in m.LoadCases.SelectMany(c => c.Lines))
                     for (var i = 0; i + 1 < line.Count; i += 2)
                         if (line[i] == "LOADPAT" && E2kText.Unquote(line[i + 1]) == was) line[i + 1] = E2kText.Quote(name);
+                PropertyDefs.PatternRenamed(m, was!, name);
                 if (m.LoadCases.Find(c => c.Name == was) is { } loadCase)
                 {
                     loadCase.Name = name;
@@ -835,15 +835,25 @@ public static class HandTools
             {
                 case "material":
                     InUse(m.FrameSections.Count(s => s.Material == name) + m.ShellSections.Count(s => s.Material == name), "sections");
+                    // A section's bars are of a material too, in its own words (LONGBARMATERIAL, REBARMATERIAL, ...): the save
+                    // refused what the form had let go (FY 550 on Ahmed's run copy, 2026-12-23).
+                    InUse(m.Passthrough.SelectMany(r => r.Lines).Select(E2kText.Tokenize).Concat(m.FrameSections.SelectMany(x => x.Lines)).Concat(m.ShellSections.SelectMany(x => x.Lines))
+                        .Count(l => Enumerable.Range(1, Math.Max(0, l.Count - 1)).Any(i => l[i - 1].EndsWith("MATERIAL", StringComparison.Ordinal) && E2kText.Unquote(l[i]) == name)), "sections, as their bars or shapes");
+                    if (CsiProMax.ProgramFiles.EdbSave.ConnectionUsesMaterial(m, name)) throw new ToolInputException($"'{name}' is used by the steel connection design, so it was not deleted.");
                     if (m.Materials.RemoveAll(x => x.Name == name) == 0) throw new ToolInputException($"There is no material named '{name}'.");
                     DropCarried(m, "MATERIAL PROPERTIES", "Material", name);
                     break;
                 case "frame_section":
                     InUse(m.LineAssigns.Count(x => x.Section == name) + m.LineAssigns.Sum(x => x.Seconds?.Count(s => s.Section == name) ?? 0), "members");
+                    // An auto select list takes sections by name (W14X500 in A-LatCol of 00-base, 2026-12-23).
+                    InUse(m.Passthrough.Where(r => r.Heading == "AUTO SELECT SECTION LISTS").SelectMany(r => r.Lines).Select(E2kText.Tokenize)
+                        .Where(l => l.Count > 2 && E2kText.Unquote(l[1]) != name && l.Skip(2).Any(t => E2kText.Unquote(t) == name)).Select(l => l[1]).Distinct().Count(), "auto select lists");
                     if (m.FrameSections.RemoveAll(x => x.Name == name) == 0) throw new ToolInputException($"There is no frame section named '{name}'.");
                     SectionDesigner.Set(m, name, []);
                     SafeKept.SectionNow(m, name, name);
                     DropCarried(m, "FRAME SECTION", "SectionName", name);
+                    // An auto select list is a frame section with lines of its own: they go with it (A-LatCol of 00-base, 2026-12-23).
+                    foreach (var r in m.Passthrough.Where(r => r.Heading == "AUTO SELECT SECTION LISTS")) r.Lines.RemoveAll(l => E2kText.Tokenize(l) is { Count: > 1 } t && E2kText.Unquote(t[1]) == name);
                     if (m.Passthrough.Find(s => s.Heading == "CONCRETE SECTIONS") is { } raw) raw.Lines.RemoveAll(l => l.Contains("CONCRETESECTION \"" + name + "\"", StringComparison.Ordinal) || l.Contains("CONCRETESECTION  \"" + name + "\"", StringComparison.Ordinal));
                     break;
                 case "shell_section":
