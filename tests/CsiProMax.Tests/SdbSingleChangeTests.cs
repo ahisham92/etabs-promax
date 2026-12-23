@@ -316,6 +316,16 @@ static class SdbSingleChangeTests
             catch (System.Reflection.TargetInvocationException e) { throw e.InnerException!; }
         }
         var work = Path.Combine(Path.GetTempPath(), $"cpm-single-{shard[0]}-{name}.sdb");
+        static bool Alike(string? x, string y) => x is not null && (x.Replace("\"", "").Equals(y.Replace("\"", ""), StringComparison.OrdinalIgnoreCase)
+            || double.TryParse(x, NumberStyles.Float, CultureInfo.InvariantCulture, out var p) && double.TryParse(y, NumberStyles.Float, CultureInfo.InvariantCulture, out var q) && Math.Abs(p - q) <= 1e-6 * Math.Max(1e-6, Math.Abs(q)));
+        bool Holds(int i, Dictionary<string, List<Dictionary<string, string>>> saved)
+        {
+            var what = cases[i].What.Split('|');
+            var field = what[^1].Split(' ')[0];
+            var key = Token.Match(lines[cases[i].Line]);
+            var (k, v) = (key.Groups[1].Value, key.Groups[2].Value.Trim('"'));
+            return (saved.GetValueOrDefault(what[0]) ?? []).Exists(r => Alike(r.GetValueOrDefault(field), cases[i].To) && (k == field || Alike(r.GetValueOrDefault(k), v)));
+        }
         var clock = Stopwatch.StartNew();
         void Say(int i, string said, double from) { var c = cases[i]; File.AppendAllText(report, $"{c.What}\t{c.Was}\t{c.To}\t{said.Replace('\n', ' ').Replace("\r", "")}\t{clock.Elapsed.TotalSeconds - from:0.0}\n"); }
         // Several at once first: when they all go in, each does. When not, halves, down to the one that is refused. Two changes of one
@@ -340,6 +350,15 @@ static class SdbSingleChangeTests
                     var hidden = which.Where(i => which.Count(j => cases[j].Line == cases[i].Line) > 1 && !s.Edits.Any(e => e.Contains(cases[i].What.Split('|')[^1].Split(' ')[0], StringComparison.OrdinalIgnoreCase))).ToList();
                     foreach (var i in hidden) Try([i]);
                     which = which.Except(hidden).ToList();
+                }
+                // The proof that nothing is dropped with no word: the value asked for stands in the file written.
+                if (s.Written)
+                {
+                    var saved = CsiProMax.CsiTables.CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(work)).Text);
+                    var lost = which.Where(i => !Holds(i, saved)).ToList();
+                    if (which.Count > 1) foreach (var i in lost) Try([i]);
+                    else if (lost.Count > 0) { Say(which[0], "LOST\t" + string.Join("; ", s.Edits.Take(4)), at); return; }
+                    which = which.Except(lost).ToList();
                 }
                 if (s.Written)
                     foreach (var i in which)

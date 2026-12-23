@@ -836,6 +836,21 @@ public static class S2kWriter
                     if (!more.TryGetValue("MATERIAL PROPERTIES 03F - TENDON DATA", out var tendons)) more["MATERIAL PROPERTIES 03F - TENDON DATA"] = tendons = [];
                     tendons.Add(Row(("Material", mat.Name), ("Fy", N(mat.Number("FY") ?? 0)), ("Fu", N(mat.Number("FU") ?? mat.Number("FY") ?? 0)), ("SSCurveOpt", "270 ksi"), ("SSHysType", "Kinematic"), ("FinalSlope", "-0.1")));
                     break;
+                case "Aluminum" or "ColdFormed" when (mat.Number("FY") ?? 0) > 0:
+                    // Their strengths, which were left out for a material made in the Engine or given others (2026-12-23). An aluminum made
+                    // there takes the alloy and the shear strength over ultimate strength of SAP2000's library 6061-T6 (24 / 38 ksi).
+                    var y = mat.Number("FY") ?? 0; var ult = mat.Number("FU") ?? y;
+                    var table03 = type == "Aluminum" ? "MATERIAL PROPERTIES 03C - ALUMINUM DATA" : "MATERIAL PROPERTIES 03D - COLD FORMED DATA";
+                    var had = Of(type == "Aluminum" ? "Aluminum Data" : "Coldformed Data");
+                    // Strengths the material's own table has and the engineer did not change stay to their last digit.
+                    string Same(string k, double v) => had?.GetValueOrDefault(k) is { Length: > 0 } t && double.TryParse(t, System.Globalization.NumberStyles.Float, CultureInfo.InvariantCulture, out var x) && Math.Abs(x - v) <= 1e-9 * Math.Abs(v) ? t : N(v);
+                    var newYield = had is null || Same("Fty", y) != had.GetValueOrDefault("Fty");
+                    if (!more.TryGetValue(table03, out var own03)) more[table03] = own03 = [];
+                    own03.Add(type == "Aluminum"
+                        ? Row(("Material", mat.Name), ("AlumType", had?.GetValueOrDefault("AlumType") ?? "Wrought"), ("Alloy", had?.GetValueOrDefault("Alloy") ?? "6061-T6"),
+                            ("Fcy", newYield ? N(y) : had!.GetValueOrDefault("Fcy") ?? N(y)), ("Fty", Same("Fty", y)), ("Ftu", Same("Ftu", ult)), ("Fsu", had?.GetValueOrDefault("Fsu") ?? N(ult * 24 / 38)), ("SSHysType", had?.GetValueOrDefault("SSHysType") ?? "Kinematic"))
+                        : Row(("Material", mat.Name), ("Fy", Same("Fy", y)), ("Fu", Same("Fu", ult)), ("SSHysType", had?.GetValueOrDefault("SSHysType") ?? "Kinematic")));
+                    break;
                 case "Other":
                     notes.Add($"Material {mat.Name} ({mat.Type}) goes across as a no-design material.");
                     break;
@@ -843,6 +858,7 @@ public static class S2kWriter
             foreach (var (table, rows) in data)
             {
                 if (table is "General" or "Basic Mechanical Properties" or "Steel Data" or "Concrete Data" or "Rebar Data") continue;
+                if (table.Equals("Aluminum Data", StringComparison.OrdinalIgnoreCase) || table.Equals("Coldformed Data", StringComparison.OrdinalIgnoreCase)) if ((mat.Number("FY") ?? 0) > 0) continue;
                 if (ProgramTables.SapMaterialTable(table) is not { } sap) { notes.Add($"Material {mat.Name}: SAP2000 has no table for its {table}; it stays in the .cpm."); continue; }
                 if (!more.TryGetValue(sap, out var list)) more[sap] = list = [];
                 list.AddRange(rows.Select(r => (IReadOnlyList<(string, string)>)ProgramTables.With(Row(("Material", mat.Name)), r.ToDictionary(kv => kv.Key, kv => ProgramTables.SapValue(table, kv.Key, kv.Value, toSap: true), StringComparer.Ordinal), ProgramTables.SapField)));
