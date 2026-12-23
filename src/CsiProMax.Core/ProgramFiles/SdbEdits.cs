@@ -1520,6 +1520,7 @@ public sealed partial class SdbEdits
         foreach (var fr in root.Field("Frames")?.Items ?? []) { skip.Add(fr.Items![FJointI]); skip.Add(fr.Items[FJointJ]); }
         foreach (var r in root.Field("Restraints")?.Items ?? []) if (r.Field("Point") is { } rp) skip.Add(rp);
         foreach (var r in root.Field("JointForceLoads")?.Items ?? []) if (r.Field("Point") is { } lp) skip.Add(lp);
+        foreach (var list in JointAssignLists) foreach (var r in root.Field(list)?.Items ?? []) if (r.Field("Point") is { } ap) skip.Add(ap);
         if (OtherReference(root, "", place, ["Point", "Joint"], skip) is { } other)
             throw Refused($"deleting joint {name}: {other} refers to a joint after it, and renumbering that reference was not in the saves");
         RemoveJoint(place);
@@ -3356,13 +3357,9 @@ public sealed partial class SdbEdits
         var p = list.FindIndex(x => x.Field("Name")?.Text == name);
         if (p < 0) throw new InvalidDataException($"The model has no joint pattern {name}.");
         if (p == 0) throw Refused($"deleting joint pattern {name}, SAP2000's own first one");
-        // Joints with a value of a pattern name it by place too (S9ug).
-        var valued = root.Field("JointPatternValues")?.Items ?? [];
-        if (valued.Exists(x => x.Field("Pattern")!.Number == p + 1)) throw Refused($"deleting joint pattern {name}, which joints have values of");
         var pressures = (root.Field("AreaPressureLoads")?.Items ?? []).Select(l => l.Field("JointPattern")!).ToList();
         if (pressures.Exists(v => v.Number == p + 1)) throw Refused($"deleting joint pattern {name}, which a surface pressure uses");
         foreach (var v in pressures) if (v.Number > p + 1) v.Number--;
-        foreach (var x in valued) if (x.Field("Pattern") is { } of && of.Number > p + 1) of.Number--;
         // A temperature load names its joint pattern by place (C1i).
         foreach (var l in root.Field("FrameTemperatureLoads")?.Items ?? [])
             if (Is(l, "TYTLoad", 1) && BitConverter.ToInt32(l.Items![6].Bytes, 0) is var by && by > p)
@@ -3372,6 +3369,7 @@ public sealed partial class SdbEdits
             if (l.Field("JtPattern") is { } by && by.Number > p)
                 if (by.Number == p + 1) throw Refused($"deleting joint pattern {name}, which a strain load uses");
                 else by.Number--;
+        PatternValuesAfter(name, p + 1);
         list.RemoveAt(p);
         Recount("JointPatterns");
     }
@@ -3678,6 +3676,7 @@ public sealed partial class SdbEdits
         f[JObjects].Items = null;
         f[JNumber].Number = 0;
         NewObject(joint, JFlags, JFlags2);
+        NoJointAssigns(joint);
         points.Add(joint);
         Recount("Points");
         return name;
@@ -4407,15 +4406,11 @@ public sealed partial class SdbEdits
             foreach (var x in constrained) Down(x.Field("Point"));
             if (constrained.Count == 0) { cl.Items = null; cl.Rows = cl.Columns = 0; } else Count(cl);
         }
-        // Its joint pattern values go with it (S9ug has them for every joint).
-        if (root.Field("JointPatternValues") is { Items: { } valued } vl)
-        {
-            valued.RemoveAll(x => x.Field("Joint")?.Number == place);
-            foreach (var x in valued) Down(x.Field("Joint"));
-            if (valued.Count == 0) { vl.Items = null; vl.Rows = vl.Columns = 0; } else Count(vl);
+
         }
         foreach (var r in root.Field("JointForceLoads")?.Items ?? []) Down(r.Field("Point"));
         foreach (var r in root.Field("JointGroundDisplacements")?.Items ?? []) Down(r.Field("Point"));
+        JointAssignsAfter(place);
         // The joint a nonlinear static case, multi-step or not, monitors is a place too (W5, W10; Z4 MSN); when it goes itself, the case monitors SAP2000's
         // own choice for a new case, the first joint at the highest Z.
         foreach (var c in root.Field("LoadCases")?.Items ?? [])

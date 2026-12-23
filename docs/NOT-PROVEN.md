@@ -189,6 +189,8 @@ do not show is written from the nearest of them, and the save names it:
 | What | Built from | What a save would show |
 | --- | --- | --- |
 | A foundation property deleted while foundations are drawn; an object of a drawn foundation deleted | FD01 to FD04: a drawn foundation's record names its property, joints, areas and links by place | The same model before and after each delete |
+| A joint's added mass, by mass or by weight, in its own axes | x053 and Q1p: the same in GLOBAL, whose record names the system by its place; -1 is a load's own axes | Joint Added Mass with Coord Sys Local |
+| A joint deleted at or before one with an added mass, springs or a joint pattern value; a joint pattern deleted before one that joints have values of | x053, x054 and Q1s: those records name the joint and the pattern by place, as restraints do | The same model before and after each delete |
 | Advanced local axes by two joints | C2c: axes by directions and by a vector | A frame and an area with their plane by two joints |
 | Axes by two joints after one of the two joints moves: worked out again by SAP2000's published rule | The axes of the same objects before the move | The same model saved after the reference joint is moved |
 | A lane's centre line after a joint of its frame moves: worked out again as the lane was made. A lane whose line does not follow that rule is refused by name | P2 and P17b: lanes on frames that did not move | The same lane saved after its frame's joint is moved |
