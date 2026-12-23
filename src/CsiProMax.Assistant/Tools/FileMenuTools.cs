@@ -57,8 +57,8 @@ public static class FileMenuTools
             """{"type":"object","properties":{}}""",
             Ask.Never, ReadProjectInfo),
         new("set_project_information",
-            "Sets fields of the model's File > Project Information: 'fields' maps a field key (ClientName, ProjectName, ProjectNum, CompanyName, CompanyLogo, Engineer, Checker, Supervisor, ModelName, ModelDesc, RevisionNum, IssueNum) or the label the form shows (\"Client Name\", \"Project Name\") to its text. Fields not given keep their values; Model GUID is the program's own and is not set.",
-            """{"type":"object","required":["fields"],"properties":{"fields":{"type":"object","additionalProperties":{"type":"string"}}}}""",
+            "Sets fields of the model's File > Project Information: 'fields' maps a field key (ClientName, ProjectName, ProjectNum, CompanyName, CompanyLogo, Engineer, Checker, Supervisor, ModelName, ModelDesc, RevisionNum, IssueNum) or the label the form shows (\"Client Name\", \"Project Name\") to its text. Fields not given keep their values; Model GUID is the program's own and is not set. A SAP2000 model has its own thirteen items (project_information lists them), and 'rows' gives the rows added below them, replacing those there.",
+            """{"type":"object","required":["fields"],"properties":{"fields":{"type":"object","additionalProperties":{"type":"string"}},"rows":{"type":"array","items":{"type":"object","properties":{"item":{"type":"string"},"data":{"type":"string"}}}}}}""",
             Ask.Changes, SetProjectInfo, a => "Change the model's project information"),
         new("set_comments_and_log",
             "Puts 'text' as the model's File > Comments and Log (one line per line; empty lines are left out). A line starting with $, or ENDCOMMENTS or END alone, is refused: the model's text file would read it as something else.",
@@ -225,6 +225,7 @@ public static class FileMenuTools
                 {
                     ["group"] = ProjectInformation.Table, ["label"] = l, ["key"] = l.TrimEnd('*'), ["value"] = sap[l.TrimEnd('*')],
                 }).ToArray()),
+                ["rows"] = new JsonArray(ProjectInformation.SapOwn(m).Select(r => (JsonNode)new JsonObject { ["item"] = r.Item, ["data"] = r.Data }).ToArray()),
                 ["log"] = "",
             };
         }
@@ -253,7 +254,15 @@ public static class FileMenuTools
             else if (ProjectInformation.KeyOf(p.Name) is null) throw new ToolInputException($"'{p.Name}' is not a Project Information field. The fields: {string.Join(", ", ProjectInformation.Fields.Select(x => x.Key))}.");
             values[p.Name] = p.Value.ValueKind == JsonValueKind.String ? p.Value.GetString() ?? "" : p.Value.ToString();
         }
-        o.Edit(m => { if (o.Model.Target == "sap2000") ProjectInformation.SetSap(m, values); else ProjectInformation.Set(m, values); return 0; });
+        List<(string, string)>? own = null;
+        if (a.TryGetProperty("rows", out var added) && added.ValueKind == JsonValueKind.Array)
+        {
+            if (o.Model.Target != "sap2000") throw new ToolInputException("'rows' (rows of the user's own) are SAP2000's; this program's list is fixed.");
+            own = added.EnumerateArray().Select(r => (r.Text("item"), r.Text("data"))).ToList();
+            try { ProjectInformation.SetSap(new StructuralModel { Target = "sap2000" }, values, own); }
+            catch (ArgumentException ex) { throw new ToolInputException(ex.Message); }
+        }
+        o.Edit(m => { if (o.Model.Target == "sap2000") ProjectInformation.SetSap(m, values, own); else ProjectInformation.Set(m, values); return 0; });
         return ReadProjectInfo(a, e);
     }
 

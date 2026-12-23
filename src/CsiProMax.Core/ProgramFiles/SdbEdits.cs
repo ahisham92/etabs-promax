@@ -1046,6 +1046,21 @@ public sealed partial class SdbEdits
         SetText(info.Items[field], text);
     }
 
+    /// <summary>Puts the rows the user added to the project information (Add Row), in their order: a record each, and their
+    /// number in the ProjectInfo record (save PI2, 2026-12-23).</summary>
+    public void SetProjectInfoOwn(IReadOnlyList<(string Item, string Data)> rows)
+    {
+        var info = root.Field("ProjectInfo");
+        if (info is null || !Is(info, "S_ProjectInfo", 1) || root.Field("ProjectInfoByUser") is not { } list) throw NoTemplate("the project information");
+        SetList(list, rows.Select(r =>
+        {
+            var v = Blank("S_ProjectInfoByUser", 1);
+            SetText(v.Items![0], r.Item); SetText(v.Items[1], r.Data);
+            return v;
+        }).ToList());
+        info.Field("UserItems")!.Number = rows.Count;
+    }
+
     // ---------------------------------------------------------------- frame and area assignments
 
     /// <summary>Releases a frame's end actions, as FrameObj.SetReleases does with no springs: each of the six actions (P V2 V3 T
