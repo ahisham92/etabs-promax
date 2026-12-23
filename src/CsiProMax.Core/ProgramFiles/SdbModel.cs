@@ -1117,7 +1117,7 @@ public static class SdbModel
                     Add(r, "RebarMatL", Name(materials, c.Field("RebarMatL")!.Number, $"Section {name}'s rebar material"), cf + ".RebarMatL -> Materials");
                     Add(r, "RebarMatC", Name(materials, c.Field("RebarMatC")!.Number, $"Section {name}'s rebar material"), cf + ".RebarMatC -> Materials");
                     Add(r, "ReinfConfig", Word($"Section {name} reinforcement", c.Field("ReinfConfig")!.Number, (1, "Rectangular"), (2, "Circular")), cf + ".ReinfConfig");
-                    Add(r, "LatReinf", Word($"Section {name} lateral reinforcement", c.Field("LateralReinf")!.Number, (1, "Ties")), cf + ".LateralReinf");
+                    Add(r, "LatReinf", Word($"Section {name} lateral reinforcement", c.Field("LateralReinf")!.Number, (1, "Ties"), (2, "Spiral")), cf + ".LateralReinf");
                     Add(r, "Cover", N(c.Field("Cover")!.Double), cf + ".Cover");
                     if (circular) Add(r, "NumBarsCirc", c.Field("NumBarsCirc")!.Number.ToString(CultureInfo.InvariantCulture), cf + ".NumBarsCirc");
                     else

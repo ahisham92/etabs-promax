@@ -372,13 +372,24 @@ public static partial class SdbSave
     {
         if (!now.TryGetValue(ConcreteColumn, out var rows)) return;
         var sizes = (now.GetValueOrDefault("REBAR SIZES") ?? []).Select(r => (Name: S(r, "RebarID"), Area: double.TryParse(S(r, "Area"), NumberStyles.Float, CultureInfo.InvariantCulture, out var a) ? a : double.NaN)).ToList();
+        // A new column's rebar goes on a row like the file's first rectangular column's, whose record the new one is a copy of
+        // (define_frame_rebar column circular wrote 3 x 3 bars with ties and said nothing, found 2026-12-23).
+        if (rows.Find(r => S(r, "ReinfConfig") == "Rectangular" && S(r, "LatReinf") == "Ties") is { } like)
+            foreach (var row in now.GetValueOrDefault("FRAME SECTION PROPERTIES 01 - GENERAL") ?? [])
+                if (S(row, "SectionName") is var made && S(row, "Shape") is "Rectangular" or "Circle" && !opened.FrameSections.Exists(x => x.Name == made) && !rows.Exists(r => S(r, "SectionName") == made)
+                    && DefineTables.Rebar(target, made) is { } given && given.GetValueOrDefault("TYPE", "Column") == "Column")
+                {
+                    var fresh = new Dictionary<string, string>(like, like.Comparer) { ["SectionName"] = made };
+                    if (S(row, "Shape") == "Circle") { fresh["ReinfConfig"] = "Circular"; fresh["NumBarsCirc"] = "8"; foreach (var side in SideBars) fresh.Remove(side); }
+                    rows.Add(fresh);
+                }
         foreach (var row in rows)
         {
             var name = S(row, "SectionName");
             if (DefineTables.Rebar(target, name) is not { } b) continue;
             // A circular concrete section opens with no rebar line in the Engine's model (S2kReader makes one only for a
             // rectangle), so the file's own row is what it had: define_frame_rebar on D19011's C1300D, 2026-12-16.
-            var a = DefineTables.Rebar(opened, name) ?? (Circular(row) ? new Dictionary<string, string>(StringComparer.Ordinal) { ["TYPE"] = "Column" } : null);
+            var a = DefineTables.Rebar(opened, name) ?? (Circular(row) || !opened.FrameSections.Exists(x => x.Name == name) ? new Dictionary<string, string>(StringComparer.Ordinal) { ["TYPE"] = "Column" } : null);
             if (a is null) continue;
             if (a.GetValueOrDefault("TYPE") != "Column" || b.GetValueOrDefault("TYPE") != "Column") continue;
             foreach (var key in b.Keys.Union(a.Keys))
@@ -391,6 +402,7 @@ public static partial class SdbSave
                 {
                     case "COVER": row["Cover"] = v; break;
                     case "CONFINEBARSPACING": row["SpacingC"] = v; break;
+                    case "NUMCONFINEBARS3" or "NUMCONFINEBARS2" when b.GetValueOrDefault("PATTERN")?.StartsWith('C') == true: break;
                     case "NUMCONFINEBARS3": row["NumCBars3"] = v; break;
                     case "NUMCONFINEBARS2": row["NumCBars2"] = v; break;
                     case "DESIGNCHECK": row["ReinfType"] = v.Equals("DESIGN", StringComparison.OrdinalIgnoreCase) ? "Design" : "Check"; break;
@@ -400,13 +412,19 @@ public static partial class SdbSave
                     case "CONFINEBARAREA" when Size() is { } c: row["BarSizeC"] = c; break;
                     case "PATTERN" when System.Text.RegularExpressions.Regex.Match(v, @"^R-(\d+)-(\d+)$") is { Success: true } m && row.ContainsKey("NumBars3Dir"):
                         row["NumBars3Dir"] = m.Groups[1].Value; row["NumBars2Dir"] = m.Groups[2].Value; break;
-                    case "PATTERN" when System.Text.RegularExpressions.Regex.Match(v, @"^C-(\d+)$") is { Success: true } m && row.ContainsKey("NumBarsCirc"):
-                        row["NumBarsCirc"] = m.Groups[1].Value; break;
+                    // A circle of bars in a rectangular column has no bars along its sides nor tie legs (SdbEdits.RebarArrangement).
+                    case "PATTERN" when System.Text.RegularExpressions.Regex.Match(v, @"^C-(\d+)$") is { Success: true } m:
+                        row["ReinfConfig"] = "Circular"; row["NumBarsCirc"] = m.Groups[1].Value;
+                        foreach (var side in SideBars) row.Remove(side);
+                        break;
+                    case "TRANSREINF": row["LatReinf"] = v.Equals("SPIRAL", StringComparison.OrdinalIgnoreCase) ? "Spiral" : "Ties"; break;
                     default: row["Engine " + key] = v; break; // no SAP2000 field: named by the comparison
                 }
             }
         }
     }
+
+    static readonly string[] SideBars = ["NumBars3Dir", "NumBars2Dir", "NumCBars2", "NumCBars3"];
 
     static bool Circular(Dictionary<string, string> row) => S(row, "ReinfConfig").Equals("Circular", StringComparison.OrdinalIgnoreCase);
 
@@ -1206,7 +1224,7 @@ public static partial class SdbSave
     // A grid line's label (GridID) is exported only when the line has one (SdbModel; SAP2000 26 sample): D19011's lines have
     // none, so dropping it wrote the Engine's new levels CPM-UP1 and CPM-UP2 as unlabelled Z lines, read back as Story3 and
     // Story4 (divide_frames levels on D19011, cloud .SDB option run 2026-12-17).
-    static readonly Dictionary<string, string[]> OnlyWhenUsed = new(StringComparer.OrdinalIgnoreCase) { ["FRAME LOADS - DISTRIBUTED"] = ["FOverLA", "FOverLB", "MOverLA", "MOverLB"], ["FRAME LOADS - POINT"] = ["Force", "Moment"], ["MASS SOURCE"] = ["LoadPat", "Multiplier"], ["FRAME SECTION PROPERTIES 01 - GENERAL"] = ["StartSection"], ["FRAME SECTION PROPERTIES 07 - BUILT UP I"] = ["FyTF", "FyW", "FyBF"], ["LOAD CASE DEFINITIONS"] = ["ModalCase", "BaseCase", "Scale"], ["BRIDGE RESPONSE"] = ["Correspond"], ["LANE DEFINITION DATA"] = ["DiscSpanFac", "DiscLaneFac"], ["SECTION CUTS 1 - GENERAL"] = ["DesignType", "DesignAngle", "ElemSide", "AdvanceAxes", "GlobalX", "GlobalY", "GlobalZ", "AngleA", "AngleB", "AngleC"], ["VEHICLES 3 - GENERAL VEHICLES 2 - LOADS"] = ["InterAxle", "InterMinD", "InterMaxD"], ["GRID LINES"] = ["GridID", "TAngle", "AllVisible", "BubbleSize"],
+    static readonly Dictionary<string, string[]> OnlyWhenUsed = new(StringComparer.OrdinalIgnoreCase) { ["FRAME LOADS - DISTRIBUTED"] = ["FOverLA", "FOverLB", "MOverLA", "MOverLB"], ["FRAME LOADS - POINT"] = ["Force", "Moment"], ["MASS SOURCE"] = ["LoadPat", "Multiplier"], ["FRAME SECTION PROPERTIES 01 - GENERAL"] = ["StartSection"], ["FRAME SECTION PROPERTIES 07 - BUILT UP I"] = ["FyTF", "FyW", "FyBF"], ["FRAME SECTION PROPERTIES 02 - CONCRETE COLUMN"] = ["NumBarsCirc", "NumBars3Dir", "NumBars2Dir", "NumCBars2", "NumCBars3"], ["LOAD CASE DEFINITIONS"] = ["ModalCase", "BaseCase", "Scale"], ["BRIDGE RESPONSE"] = ["Correspond"], ["LANE DEFINITION DATA"] = ["DiscSpanFac", "DiscLaneFac"], ["SECTION CUTS 1 - GENERAL"] = ["DesignType", "DesignAngle", "ElemSide", "AdvanceAxes", "GlobalX", "GlobalY", "GlobalZ", "AngleA", "AngleB", "AngleC"], ["VEHICLES 3 - GENERAL VEHICLES 2 - LOADS"] = ["InterAxle", "InterMinD", "InterMaxD"], ["GRID LINES"] = ["GridID", "TAngle", "AllVisible", "BubbleSize"],
         // A plane or asolid section's own fields, and the temperature of a temperature dependent material's rows (DB, 2026-12-23).
         ["AREA SECTION PROPERTIES"] = ["Arc", "InComp", "CoordSys", "Type", "DrillDOF", "BendThick", "Thickness"],
         ["MATERIAL PROPERTIES 02 - BASIC MECHANICAL PROPERTIES"] = ["Temp"], ["MATERIAL PROPERTIES 03A - STEEL DATA"] = ["Temp"], ["MATERIAL PROPERTIES 03B - CONCRETE DATA"] = ["Temp"],
@@ -3016,21 +3034,23 @@ public static partial class SdbSave
             var a = ByKey(was, ConcreteColumn, "SectionName");
             foreach (var (name, r) in ByKey(now, ConcreteColumn, "SectionName"))
             {
-                if (!a.TryGetValue(name, out var old) || Row(old) == Row(r) || r.Keys.Any(k => k.StartsWith("Engine ", StringComparison.Ordinal))) continue;
-                Handled(ConcreteColumn, old); Handled(ConcreteColumn, r);
+                if (!a.TryGetValue(name, out var old) && owned.Contains(("SectionName", name))) old = new(StringComparer.OrdinalIgnoreCase); // a new column's
+                if (old is null || Row(old) == Row(r) || r.Keys.Any(k => k.StartsWith("Engine ", StringComparison.Ordinal))) continue;
+                if (old.Count > 0) Handled(ConcreteColumn, old); Handled(ConcreteColumn, r);
                 // A circular column with ties, as PropFrame.SetRebarColumn saved it in P21b (pc-captures/sap-forms/P21,
                 // 2026-12-16): its bar count, cover, bar and tie sizes, tie spacing and the check/design switch
                 // (define_frame_rebar on D19011's C1300D, a 1.3 m circle).
-                if (S(r, "ReinfConfig").Equals("Circular", StringComparison.OrdinalIgnoreCase) && S(r, "LatReinf").Equals("Ties", StringComparison.OrdinalIgnoreCase))
+                if (S(r, "ReinfConfig").Equals("Circular", StringComparison.OrdinalIgnoreCase) && S(r, "LatReinf").ToUpperInvariant() is "TIES" or "SPIRAL")
                 {
                     // A circle has no bars along 2 and 3 nor tie legs (SdbModel reads none): a change to them is named, not lost.
-                    if (new[] { "NumBars3Dir", "NumBars2Dir", "NumCBars2", "NumCBars3" }.FirstOrDefault(r.ContainsKey) is { } rectOnly) { No($"column rebar of {name}: {rectOnly} on a circular column"); continue; }
+                    if (S(old, "ReinfConfig") == "Circular" && SideBars.FirstOrDefault(r.ContainsKey) is { } rectOnly) { No($"column rebar of {name}: {rectOnly} on a circular column"); continue; }
                     var (cl, cc, ccover, cn, csl, csc, csp, cdesign) = (S(r, "RebarMatL"), S(r, "RebarMatC"), D(r, "Cover"), (long)D(r, "NumBarsCirc"), S(r, "BarSizeL"), S(r, "BarSizeC"), D(r, "SpacingC"),
                         S(r, "ReinfType").Equals("Design", StringComparison.OrdinalIgnoreCase));
-                    Do($"section {name}: circular column rebar cover {N(ccover)}, {cn} {csl}, {csc} at {N(csp)}", e => e.SetCircularColumnRebar(name, cl, cc, ccover, cn, csl, csc, csp, cdesign));
+                    var spiral = S(r, "LatReinf").Equals("Spiral", StringComparison.OrdinalIgnoreCase);
+                    Do($"section {name}: circular column rebar{(spiral ? " with a spiral" : "")} cover {N(ccover)}, {cn} {csl}, {csc} at {N(csp)}", e => e.SetCircularColumnRebar(name, cl, cc, ccover, cn, csl, csc, csp, cdesign, spiral));
                     continue;
                 }
-                if (!S(r, "ReinfConfig").Equals("Rectangular", StringComparison.OrdinalIgnoreCase) || !S(r, "LatReinf").Equals("Ties", StringComparison.OrdinalIgnoreCase)) { No($"column rebar of {name} ({S(r, "ReinfConfig")}, {S(r, "LatReinf")})"); continue; }
+                if (!S(r, "ReinfConfig").Equals("Rectangular", StringComparison.OrdinalIgnoreCase) || !S(r, "LatReinf").Equals("Ties", StringComparison.OrdinalIgnoreCase)) { No($"column rebar of {name} ({S(r, "ReinfConfig")}, {S(r, "LatReinf")}: SAP2000 has a spiral only round a circle of bars, else ties)"); continue; }
                 var (ml, mc, cover, b3, b2, sl, sc, sp, l2, l3, design) = (S(r, "RebarMatL"), S(r, "RebarMatC"), D(r, "Cover"), (long)D(r, "NumBars3Dir"), (long)D(r, "NumBars2Dir"),
                     S(r, "BarSizeL"), S(r, "BarSizeC"), D(r, "SpacingC"), (long)D(r, "NumCBars2"), (long)D(r, "NumCBars3"), S(r, "ReinfType").Equals("Design", StringComparison.OrdinalIgnoreCase));
                 Do($"section {name}: column rebar cover {N(cover)}, {b3} x {b2} {sl}, {sc} at {N(sp)}", e => e.SetColumnRebar(name, ml, mc, cover, b3, b2, sl, sc, sp, l2, l3, design));
