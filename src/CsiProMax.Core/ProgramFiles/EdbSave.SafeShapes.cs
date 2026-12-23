@@ -12,8 +12,7 @@ public static partial class EdbSave
 
     /// <summary>
     /// SAFE's Concrete Tee and General sections, new, or a section of the file given another shape or sizes
-    /// (EdbEdits.SafeShapes.cs, Ahmed 2026-12-23); a mirrored one in SAFE 22.7 goes in as the General
-    /// section that stands for it (EdbEdits.SafeStandIn.cs). ETABS's own Concrete Tee and L are written the same way: its record is
+    /// (EdbEdits.SafeShapes.cs, Ahmed 2026-12-23). ETABS's own Concrete Tee and L are written the same way: its record is
     /// SAFE 22.7's (2026-12-23); one of the file made a tee or L there is a new one put in its place (SectionStandIns). True when this has the section, so the other plans leave it.
     /// </summary>
     static bool SafeShapePlan(StructuralModel was, StructuralModel now, FrameSection f, Func<string, bool> outlined, Action<string, Action<EdbEdits>> Do, List<string> refused, bool safe)
@@ -60,13 +59,13 @@ public static partial class EdbSave
     }
 
     /// <summary>A Concrete Tee or L with its form's values; null for any other section.</summary>
-    static EdbEdits.StandIn? TeeOrEll(StructuralModel m, FrameSection f)
+    static EdbEdits.FlangedShape? TeeOrEll(StructuralModel m, FrameSection f)
     {
         if (m.Target is not (ProgramOptions.Safe or ProgramOptions.Etabs) || f.Shape is not ("Concrete L" or "Concrete Tee")) return null;
         var row = PropertyDefs.FrameExtras(f);
         bool On(string field) => row.GetValueOrDefault(field) == "Yes";
         if (f.Number("D") is not { } d || f.Number("B") is not { } b || f.Number("TF") is not { } tf || f.Number("TW") is not { } tw) return null;
-        return new(f.Shape, d, b, tf, tw, Typed(row, "twb") ?? tw, On("IgnoreFlangeArea"), f.Shape == "Concrete L" && On("MirrorAbt2"), On("MirrorAbt3"), DefineTables.Rebar(m, f.Name)?.GetValueOrDefault("TYPE") == "Column");
+        return new(f.Shape, d, b, tf, tw, Typed(row, "twb") ?? tw, On("IgnoreFlangeArea"), f.Shape == "Concrete L" && On("MirrorAbt2"), On("MirrorAbt3"));
     }
 
     /// <summary>
@@ -104,6 +103,7 @@ public static partial class EdbSave
             void Fill(IReadOnlyDictionary<string, string>? from) { foreach (var (k, v) in from ?? new Dictionary<string, string>()) words.TryAdd(k, v); }
             Fill(mine);
             if (was?.GetValueOrDefault("TYPE") == type) Fill(was);
+            if (tee && !safe && type == "Column") words.TryAdd("PATTERN", "R-3-3"); // as ETABS makes one (TL3)
             Fill(like);
             if (type == "Beam" && (was ?? others.FirstOrDefault().Words) is { } column)
             {

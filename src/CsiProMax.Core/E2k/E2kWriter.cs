@@ -147,7 +147,7 @@ public static class E2kWriter
             case S.FrameSections:
                 foreach (var f in m.FrameSections)
                     foreach (var line in Model.FrameTableShapes.Is(f.Shape) ? Model.FrameTableShapes.E2kLines(f, m) : f.Lines)
-                        yield return Line(["FRAMESECTION", Quote(f.Name)], line);
+                        yield return Line(["FRAMESECTION", Quote(f.Name)], PropertyDefs.FlangedLine(f, line));
                 break;
             case S.SlabProperties:
                 foreach (var line in DefinitionLines("SHELLPROP", m.ShellSections.Where(s => !s.IsWall && !IsDeck(s)))) yield return line;
