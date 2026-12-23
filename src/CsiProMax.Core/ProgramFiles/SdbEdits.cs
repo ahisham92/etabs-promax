@@ -1685,6 +1685,7 @@ public sealed partial class SdbEdits
         if (systems.IndexOf(c) == 0) throw Refused("deleting the global system");
         if (c != systems[^1]) throw Refused($"deleting {name}, which is not the last system; the places after it would move, which the saves did not show");
         if ((root.Field("Constraints")?.Items ?? []).FirstOrDefault(x => ConstraintRest(x).Length > 0 && ConstraintSystemOf(x) == systems.Count) is { } user) throw Refused($"deleting {name}, the system of constraint {user.Field("Name")?.Text}");
+        if ((root.Field("AreaSprings")?.Items ?? []).Any(x => x.Field("LocalOneType")!.Number == 3 && x.Items![SpringSystem].Number == systems.Count)) throw Refused($"deleting {name}, the system of a spring on an area");
         // A joint defined in it is given in GLOBAL, where it stays.
         foreach (var f in List("Points").Where(p => Is(p, "S_POINTOBJECTS", 3) && p.Items![JSystem].Number == systems.Count).Select(p => p.Items!))
         {

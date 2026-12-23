@@ -189,6 +189,7 @@ do not show is written from the nearest of them, and the save names it:
 | --- | --- | --- |
 | An area temperature load that is a gradient, or by a joint pattern | Type 3, the API's number, and the pattern's place where a frame's load keeps it (Q1f shows the uniform one by none) | One area with each |
 | An area's edge released in-plane or direct | The first two of the record's five flags, by the form's order (Q3b, Q3b2 show the moment, the out-of-plane shear and the twisting moment as the last three) | One area with each |
+| An area spring by a link property, along an axis of the area, or along a vector | Q1l's record of a simple spring along the normal, with the API's own numbers: type 2 and the link property's place; direction 1 with the axis, 3 with the vector and its system (0 for the area's own axes) at the number after the stiffness | One area with each (script Q6, ready to run) |
 | An area gravity or uniform to frame load in another coordinate system, or along projected X, Y or Z | The numbers a uniform load has for them | One area with each |
 | A foundation property deleted while foundations are drawn; an object of a drawn foundation deleted | FD01 to FD04: a drawn foundation's record names its property, joints, areas and links by place | The same model before and after each delete |
 | Advanced local axes by two joints | C2c: axes by directions and by a vector | A frame and an area with their plane by two joints |
