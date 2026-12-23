@@ -1,0 +1,91 @@
+using System.Globalization;
+using CsiProMax.E2k;
+
+namespace CsiProMax.Model;
+
+/// <summary>
+/// What ETABS Ultimate's Draw menu draws and the Engine keeps as its own rows: line and quad strain gauges, slab
+/// panels and support lines (Ahmed 2026-12-23, "try to find solutions without saves"). Each is kept with the Engine's
+/// model as rows, one per point, and drawn in its views. The gauges' names, points, property and angle, and the slab
+/// panels' points, are the columns of ETABS 23.2's own tables (Line/Quad Gauge Object Connectivity, Assignments -
+/// Properties and - Local Axes, Slab Panel Geometry; field/table-keys, etabs-23.2-table-keys.txt). The gauges are
+/// in the .EDB (EdbEdits.Gauges.cs) and the .e2k (PanelObjectsText); where the .EDB keeps panels and support lines is not
+/// known, so a save names them (EdbSave.EngineOnlySaid) and docs/NOT-PROVEN.md lists them.
+/// </summary>
+public static class PanelObjects
+{
+    public sealed record Kind(string Key, string Kept, string Word, string Prefix, int Least, int Most, string? PropertyTable, bool Plan);
+
+    public const string LineGaugeProperties = "Line Gauge Property Definitions", QuadGaugeProperties = "Quad Gauge Property Definitions";
+
+    public static readonly IReadOnlyList<Kind> Kinds =
+    [
+        new("line_gauge", "model|LINE GAUGE", "line strain gauge", "LG", 2, 2, LineGaugeProperties, false),
+        new("quad_gauge", "model|QUAD GAUGE", "quad strain gauge", "QG", 4, 4, QuadGaugeProperties, false),
+        new("slab_panel", "model|SLAB PANEL", "slab panel", "SP", 3, 100, null, true),
+        new("support_line", "model|SUPPORT LINE", "support line", "SL", 2, 100, null, true),
+    ];
+
+    /// <summary>The two gauge property tables by ETABS 23.2's own field keys and names (table-keys file, 2026-12-14).</summary>
+    public static readonly IReadOnlyDictionary<string, (string Key, string Label)[]> Tables = new Dictionary<string, (string, string)[]>(StringComparer.OrdinalIgnoreCase)
+    {
+        [LineGaugeProperties] = [("Name", "Name"), ("Direction", "Direction"), .. Acceptance],
+        [QuadGaugeProperties] = [("Name", "Name"), ("Type", "Type"), ("Direction", "Direction"), .. Acceptance],
+    };
+
+    private static (string, string)[] Acceptance =>
+    [
+        ("Enable", "Enable Acceptance"), ("IOPos", "IO Positive"), ("LSPos", "LS Positive"), ("CPPos", "CP Positive"),
+        ("IONeg", "IO Negative"), ("LSNeg", "LS Negative"), ("CPNeg", "CP Negative"), ("Color", "Color"), ("Notes", "Notes"),
+    ];
+
+    /// <summary>One object: its corners or points in space, the gauge's property and its local axis angle.</summary>
+    public sealed record Item(string Name, string Story, IReadOnlyList<double[]> Points, string Property, double Angle);
+
+    public static Kind Of(string key) => Kinds.FirstOrDefault(k => k.Key.Equals(key, StringComparison.OrdinalIgnoreCase))
+        ?? throw new ArgumentException($"There is no object kind '{key}'. The kinds: {string.Join(", ", Kinds.Select(k => k.Key))}.");
+
+    public static List<Item> All(StructuralModel m, Kind kind) =>
+        (m.Kept?.GetValueOrDefault(kind.Kept) ?? []).GroupBy(r => r.GetValueOrDefault("Name", "")).Select(g => new Item(g.Key, g.First().GetValueOrDefault("Story", ""),
+            g.OrderBy(r => Num(r, "PointNum")).Select(r => new[] { Num(r, "GlobalX"), Num(r, "GlobalY"), Num(r, "GlobalZ") }).ToList(),
+            g.First().GetValueOrDefault("Property", ""), Num(g.First(), "Angle"))).ToList();
+
+    /// <summary>Draws one, or puts the new values on the one of that name; no name takes the kind's next free one.</summary>
+    public static Item Set(StructuralModel m, Kind kind, string name, string story, IReadOnlyList<double[]> points, string property, double angle)
+    {
+        var level = m.StoryIndex(story);
+        if (level < 0 || level == 0 && kind.Plan) throw new ArgumentException(level < 0 ? $"There is no story '{story}'." : $"A {kind.Word} is on a floor: pick its story, not the base.");
+        if (points.Count < kind.Least || points.Count > kind.Most)
+            throw new ArgumentException(kind.Least == kind.Most ? $"A {kind.Word} has {kind.Least} points." : $"A {kind.Word} has {kind.Least} points at least.");
+        var z = m.Elevation(level);
+        var at = points.Select(p => p.Length is 2 or 3 && p.All(double.IsFinite) ? new[] { p[0], p[1], p.Length == 3 && !kind.Plan ? p[2] : z } : throw new ArgumentException("A point is [x, y] or [x, y, z].")).ToList();
+        for (var i = 1; i < at.Count; i++)
+            if (Enumerable.Range(0, 3).All(k => Math.Abs(at[i][k] - at[i - 1][k]) < 1e-9)) throw new ArgumentException($"Two points of the {kind.Word} after each other are the same.");
+        if (property.Length > 0 && (kind.PropertyTable is null || m.DefinitionTables?.GetValueOrDefault(kind.PropertyTable)?.Exists(r => r.GetValueOrDefault("Name") == property) != true))
+            throw new ArgumentException(kind.PropertyTable is null ? $"A {kind.Word} has no property." : $"There is no {kind.Word} property '{property}': define it first.");
+        var rows = (m.Kept ??= new(StringComparer.Ordinal)).TryGetValue(kind.Kept, out var have) ? have : m.Kept[kind.Kept] = [];
+        if (name.Length == 0) for (var n = 1; ; n++) if (!rows.Exists(r => r.GetValueOrDefault("Name") == kind.Prefix + n)) { name = kind.Prefix + n; break; }
+        rows.RemoveAll(r => r.GetValueOrDefault("Name") == name);
+        for (var i = 0; i < at.Count; i++)
+        {
+            var row = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["Name"] = name, ["Story"] = m.Stories[level].Name, ["PointNum"] = (i + 1).ToString(CultureInfo.InvariantCulture),
+                ["GlobalX"] = E2kText.Number(at[i][0]), ["GlobalY"] = E2kText.Number(at[i][1]), ["GlobalZ"] = E2kText.Number(at[i][2]),
+            };
+            if (property.Length > 0) row["Property"] = property;
+            if (angle != 0) row["Angle"] = E2kText.Number(angle);
+            rows.Add(row);
+        }
+        return new Item(name, m.Stories[level].Name, at, property, angle);
+    }
+
+    public static void Delete(StructuralModel m, Kind kind, string name)
+    {
+        var rows = m.Kept?.GetValueOrDefault(kind.Kept);
+        if (rows is null || rows.RemoveAll(r => r.GetValueOrDefault("Name") == name) == 0) throw new ArgumentException($"There is no {kind.Word} '{name}'.");
+        if (rows.Count == 0) m.Kept!.Remove(kind.Kept);
+    }
+
+    private static double Num(Dictionary<string, string> r, string k) => E2kText.TryNumber(r.GetValueOrDefault(k), out var d) ? d : 0;
+}

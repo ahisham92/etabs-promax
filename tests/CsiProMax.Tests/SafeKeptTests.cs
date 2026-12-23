@@ -8,8 +8,8 @@ using CsiProMax.Model;
 
 /// <summary>
 /// The last SAFE forms, built without a SAFE save or picture of what they write (Ahmed 2026-12-23): the footing, mat and P/T
-/// templates of File > New Model, and the values the Engine keeps itself (Core SafeKept), which go into the .f2k and into a
-/// file beside the .FDB, are read back, and are said at each save. docs/NOT-PROVEN.md lists them.
+/// templates of File > New Model, and the values the Engine keeps itself (Core SafeKept), which go into the .f2k and into
+/// the .FDB or, where it has no known place, a file beside it, are read back, and are said at each save. docs/NOT-PROVEN.md lists them.
 /// </summary>
 static class SafeKeptTests
 {
@@ -122,8 +122,27 @@ static class SafeKeptTests
             foreach (var w in new[] { "safeTemplateRefusal", "are not captured from a SAFE save", "Tendon Layer B is not written", "is not saved yet: no SAFE 20.1 save" })
                 Check(!html.Contains(w, StringComparison.Ordinal), "a form still refuses: " + w);
         });
+        if (Environment.GetEnvironmentVariable("CPM_SAFE22_FDB") is { Length: > 0 } real && File.Exists(real))
+            yield return ("safe22 kept 12-23: a real SAFE 22.7 file takes an area spring's option, notes and an orthotropic slab", () =>
+            {
+                var dir = Directory.CreateTempSubdirectory("cpm-kept-").FullName;
+                try
+                {
+                    var work = Path.Combine(dir, "a.FDB");
+                    File.Copy(real, work); File.SetAttributes(work, FileAttributes.Normal);
+                    var engine = new OfflineEtabs(ProgramModelOpen.ReadItself(work)!.Model);
+                    var had = SafeKept.All(engine.Model).Count(); var slab = engine.Model.ShellSections.First(s => !s.IsWall && !s.IsDeck).Name;
+                    Run(engine, "define_spring", new { kind = "area", name = "AT", values = new { U3 = 5000.0 }, extras = new { NonlinOpt3 = "Tension Only" } });
+                    Run(engine, "define_table_rows", new { table = SafeKept.Prefix + SafeKept.Slabs, name = slab, rows = new[] { new Dictionary<string, string> { ["Orthotropic?"] = "Yes", ["Effective Thickness 1"] = "0.3", ["Effective Thickness 2"] = "0.31", ["Effective Thickness 12"] = "0.32" } } });
+                    var said = engine.SaveIntoOpenedFile() ?? "";
+                    var back = SafeKept.All(ProgramModelOpen.ReadItself(work)!.Model).ToList();
+                    Check(!File.Exists(SafeKept.FileFor(work)) && back.Count == had + 2 && back.Any(x => x.Name == "AT" && x.Row["NonlinOpt3"] == "Tension Only") && back.Any(x => x.Name == slab && x.Row["Effective Thickness 12"] == "0.32"), $"{had} rows became {back.Count}: {said}");
+                }
+                finally { Directory.Delete(dir, true); }
+            });
         if (Environment.GetEnvironmentVariable("CPM_SAFE20_OWN") is not { Length: > 0 } folder || !File.Exists(Path.Combine(folder, "safe20-RC-PN-asis.FDB"))) yield break;
-        yield return ("safe20 kept 12-23: a .FDB saved with only such rows is not refused, says them, and opens with them again", () =>
+        foreach (var t in InTheFile(folder)) yield return t;
+        yield return ("safe20 kept 12-23: a .FDB takes the orthotropic slab and the line spring's options, and opens with them again", () =>
         {
             var dir = Directory.CreateTempSubdirectory("cpm-kept-").FullName;
             try
@@ -134,19 +153,65 @@ static class SafeKeptTests
                 var slab = engine.Model.ShellSections.First(s => !s.IsWall && !s.IsDeck).Name;
                 Run(engine, "define_table_rows", new { table = SafeKept.Prefix + SafeKept.Slabs, name = slab, rows = new[] { new Dictionary<string, string> { ["Orthotropic?"] = "Yes", ["Effective Thickness 1"] = "7", ["Effective Thickness 2"] = "8", ["Effective Thickness 12"] = "7.5" } } });
                 var said = engine.SaveIntoOpenedFile() ?? "";
-                Check(said.Contains(slab + "'s orthotropic thicknesses", StringComparison.Ordinal), "the save does not say it: " + said);
+                Check(said.Contains("Not proven", StringComparison.Ordinal) && said.Contains($"slab property {slab}: orthotropic thicknesses", StringComparison.Ordinal) && !File.Exists(SafeKept.FileFor(work)), "it is not in the .FDB, said as not proven: " + said);
                 Check(SafeKept.Of(ProgramModelOpen.ReadItself(work)!.Model).Single().Row["Effective Thickness 2"] == "8", "the thickness is not there after opening again");
                 // What the other forms write goes into the .FDB itself: the line spring's Vertical and Rotational, a frame's gradient.
                 Run(engine, "define_spring", new { kind = "line", name = "LK", values = new { U2 = 1.0, R1 = 1.0 }, extras = new { NonlinOpt2 = "Compression Only", NonlinOpt3 = "None", Color = "Cyan" } });
                 said = engine.SaveIntoOpenedFile() ?? "";
                 Check(PropertyDefs.Springs(ProgramModelOpen.ReadItself(work)!.Model).Exists(s => s.Name == "LK" && Near(s.Values["R1"], 1)), "the line spring is not in the .FDB: " + said);
-                Check(said.Contains("spring LK's nonlinear option", StringComparison.Ordinal) && ProgramModelOpen.ReadItself(work)!.Model.DefinitionTables![StructureExtras.SpringTable("line")].Single()["NonlinOpt2"] == "Compression Only", "its nonlinear option is not kept: " + said);
+                Check(said.Contains("line spring LK: nonlinear option", StringComparison.Ordinal) && ProgramModelOpen.ReadItself(work)!.Model.DefinitionTables![StructureExtras.SpringTable("line")].Single()["NonlinOpt2"] == "Compression Only", "its nonlinear option is not in the .FDB: " + said);
                 Run(engine, "add_beams", new { lines = new[] { new[] { 100.0, 100, 300, 100 } }, stories = new[] { engine.Model.AreaAssigns[0].Story }, section = "ConcBm" });
                 engine.SaveIntoOpenedFile();
                 var frame = engine.Model.LineAssigns.First(a => engine.Model.Line(a.Label)!.Kind == LineKind.Beam);
                 Run(engine, "assign_object_loads", new { kind = "frame_temperature", pattern = engine.Model.LoadPatterns[0].Name, objects = new[] { frame.Label + "@" + frame.Story }, values = new { temperature = 15.0, gradient = 0.5 } });
                 said = engine.SaveIntoOpenedFile() ?? "";
                 Check(said.StartsWith("Saved", StringComparison.Ordinal), "a frame's temperature gradient: " + said);
+            }
+            finally { Directory.Delete(dir, true); }
+        });
+    }
+
+    /// <summary>Every value of <see cref="CsiProMax.ProgramFiles.EdbSafeValues"/> into SAFE 20.1's own file and out of it, changed and taken off again; the rest stays beside the file.</summary>
+    static IEnumerable<(string, Action)> InTheFile(string folder)
+    {
+        yield return ("safe20 kept 12-23: springs' options, notes and elasto-plastic values, floor cracking and 2D plate are in the .FDB itself; a drop panel stays beside it", () =>
+        {
+            var dir = Directory.CreateTempSubdirectory("cpm-kept-").FullName;
+            try
+            {
+                var work = Path.Combine(dir, "a.FDB");
+                File.Copy(Path.Combine(folder, "safe20-RC-PN-asis.FDB"), work); File.SetAttributes(work, FileAttributes.Normal);
+                var engine = new OfflineEtabs(ProgramModelOpen.ReadItself(work)!.Model);
+                Check(!SafeKept.All(engine.Model).Any(), "SAFE's own file is read as having such values: " + string.Join("; ", SafeKept.All(engine.Model).Select(x => x.Table + " " + x.Name)));
+                void Row(string table, string name, Dictionary<string, string>? row) => Run(engine, "define_table_rows", new { table = SafeKept.Prefix + table, name, rows = row is null ? [] : new[] { row } });
+                void Spring(string kind, string name, object extras) => Run(engine, "define_spring", new { kind, name, values = kind == "area" ? (object)new { U3 = 0.1 } : new { U2 = 1.0, R1 = 1.0 }, extras });
+                Spring("area", "AC", new { NonlinOpt3 = "Compression Only", Notes = "soil report 3" });
+                Spring("area", "AP", new Dictionary<string, string> { ["NonlinOpt3"] = "Elasto-Plastic", ["Compression Stiffness"] = "0.2", ["Compression Strength"] = "0.03", ["Tension Stiffness"] = "0.1", ["Tension Strength"] = "0.01" });
+                Spring("line", "LT", new { NonlinOpt2 = "Tension Only", NonlinOpt3 = "Compression Only", Notes = "wall below" });
+                Spring("line", "LP", new { NonlinOpt2 = "None", NonlinOpt3 = "None" });
+                Row(SafeKept.LineSprings, "LP", new() { ["Nonlinear Option for U2"] = "Elasto-Plastic", ["Compression Stiffness"] = "2", ["Compression Strength"] = "3", ["Tension Stiffness"] = "4", ["Tension Strength"] = "5" });
+                Run(engine, "define_load_case", new { name = "Cracked", type = "Nonlinear Static", loads = new[] { new { pattern = engine.Model.LoadPatterns[0].Name, scale = 1.0 } } });
+                Row(SafeKept.CrackedCase, "Cracked", new() { ["Cracking Analysis"] = "Cracked (Long Term)", ["Creep and Shrinkage Option"] = "User Specified", ["Creep Coefficient"] = "2.2", ["Shrinkage Strain"] = "0.0004", ["Aging Coefficient"] = "0.7", ["Relative Convergence Tolerance"] = "0.01", ["Maximum Iterations"] = "40" });
+                Row(SafeKept.Modeling, "", new() { ["Two Dimensional Only"] = "Yes", ["Rigid Diaphragm At Top"] = "No", ["Ignore Vertical Offsets"] = "No" });
+                var said = engine.SaveIntoOpenedFile() ?? "";
+                Check(!File.Exists(SafeKept.FileFor(work)) && !said.Contains("Not in SAFE's own file", StringComparison.Ordinal), "a value the .FDB holds is kept beside it: " + said + (File.Exists(SafeKept.FileFor(work)) ? File.ReadAllText(SafeKept.FileFor(work)) : ""));
+                foreach (var w in new[] { "area spring AC: nonlinear option and notes", "load case Cracked: floor cracking analysis" }) Check(said.Contains("Not proven", StringComparison.Ordinal), "not said as not proven: " + said);
+                var back = ProgramModelOpen.ReadItself(work)!.Model;
+                string? At(string table, string name, string field) => SafeKept.All(back).FirstOrDefault(x => x.Table == table && x.Name == name).Row?.GetValueOrDefault(field);
+                var (area, line, plastic, crack, plate) = (StructureExtras.SpringTable("area"), StructureExtras.SpringTable("line"), SafeKept.Prefix + SafeKept.LineSprings, SafeKept.Prefix + SafeKept.CrackedCase, SafeKept.Prefix + SafeKept.Modeling);
+                foreach (var (table, name, field, value) in new[] { (area, "AC", "NonlinOpt3", "Compression Only"), (area, "AC", "Notes", "soil report 3"), (area, "AP", "NonlinOpt3", "Elasto-Plastic"), (area, "AP", "Compression Strength", "0.03"), (area, "AP", "Tension Strength", "0.01"),
+                    (line, "LT", "NonlinOpt2", "Tension Only"), (line, "LT", "NonlinOpt3", "Compression Only"), (line, "LT", "Notes", "wall below"), (plastic, "LP", "Tension Stiffness", "4"), (crack, "Cracked", "Maximum Iterations", "40"),
+                    (crack, "Cracked", "Creep Coefficient", "2.2"), (crack, "Cracked", "Aging Coefficient", "0.7"), (plate, "", "Two Dimensional Only", "Yes") })
+                    Check(At(table, name, field) == value, $"{name} {field} came back as {At(table, name, field) ?? "nothing"}, not {value}");
+                // Changed, and taken off; how creep comes from the material has no known place, so that alone is kept beside.
+                Spring("area", "AC", new { NonlinOpt3 = "None", Notes = "" });
+                Row(SafeKept.LineSprings, "LP", null); Row(SafeKept.Modeling, "", null);
+                Row(SafeKept.CrackedCase, "Cracked", new() { ["Cracking Analysis"] = "Cracked (Long Term)", ["Creep and Shrinkage Option"] = "From Material Properties", ["Age"] = "3650", ["Aging Coefficient"] = "0.7", ["Relative Convergence Tolerance"] = "0.01", ["Maximum Iterations"] = "40" });
+                said = engine.SaveIntoOpenedFile() ?? "";
+                Check(said.Contains("Cracked's creep and shrinkage from the material properties", StringComparison.Ordinal), "the creep option is not said: " + said);
+                back = ProgramModelOpen.ReadItself(work)!.Model;
+                Check(At(area, "AC", "NonlinOpt3") is null && At(plastic, "LP", "Tension Stiffness") is null && At(plate, "", "Two Dimensional Only") is null, "a value taken off is still in the file");
+                Check(At(crack, "Cracked", "Age") == "3650" && At(crack, "Cracked", "Aging Coefficient") == "0.7", "the case's kept part is not put back with the file's");
             }
             finally { Directory.Delete(dir, true); }
         });

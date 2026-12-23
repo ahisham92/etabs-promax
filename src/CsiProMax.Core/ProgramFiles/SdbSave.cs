@@ -2889,6 +2889,26 @@ public static partial class SdbSave
                     var (cs, id, from, to) = (S(g, "CoordSys"), S(g, "GridID"), D(g, "XRYZCoord"), D(only.Value, "XRYZCoord"));
                     Do($"move grid line {id} Z {N(from)} to {N(to)} in {cs}", e => e.MoveZGridLine(cs, id, from, to));
                 }
+            // The first lines of the global system in a file made with none (SF1 and SF1-link, 2026-12-23).
+            if (!a.Values.Any(r => S(r, "CoordSys") == "GLOBAL") && b.Values.Where(r => S(r, "CoordSys") == "GLOBAL").ToList() is { Count: > 0 } first && first.All(r => S(r, "AxisDir") is "X" or "Y" or "Z"))
+            {
+                foreach (var r in first) { Handled("GRID LINES", r); b.Remove(Key(r)); }
+                var lines = first.Select(r => new SdbEdits.SystemLine(S(r, "AxisDir") switch { "X" => 0, "Y" => 1, _ => 2 }, S(r, "GridID"), D(r, "XRYZCoord"), S(r, "LineType") is "" or "Primary",
+                    Color(S(r, "LineColor") is { Length: > 0 } c ? c : "Gray8Dark"), S(r, "Visible") != "No", S(r, "BubbleLoc") == "Start")).ToList();
+                var size = first.Select(r => S(r, "BubbleSize")).FirstOrDefault(v => v.Length > 0);
+                Do($"the first {lines.Count} grid lines of GLOBAL", e => { if (size is not null) e.SetGridBubbleSize("GLOBAL", double.Parse(size, CultureInfo.InvariantCulture)); e.FirstGridLines("GLOBAL", lines); });
+            }
+            // A line at the same place with another label or looks: changed where it is, not deleted and added (a new model started from a
+            // file whose lines have no labels, SF1-link and SF1-pipe, 2026-12-23).
+            static string Place(Dictionary<string, string> r) => Key(r)[..(Key(r).Length - S(r, "GridID").Length)];
+            foreach (var (gk, g) in a.Where(kv => S(kv.Value, "AxisDir") is "X" or "Y" or "Z").ToList())
+            {
+                if (b.TryGetValue(gk, out var same) && Line(same) == Line(g) || a.Values.Count(o => Place(o) == Place(g)) != 1 || b.Where(n => Place(n.Value) == Place(g)).ToList() is not [var only]) continue;
+                a.Remove(gk); b.Remove(only.Key);
+                Handled("GRID LINES", g); Handled("GRID LINES", only.Value);
+                var (n, cs, axis, from, at) = (only.Value, S(g, "CoordSys"), S(g, "AxisDir"), S(g, "GridID"), D(g, "XRYZCoord"));
+                Do($"grid line {axis} {N(at)} in {cs}: {from} -> {S(n, "GridID")}", e => e.ChangeGridLine(cs, axis, from, at, S(n, "GridID"), S(n, "LineType") is "" or "Primary", Color(S(n, "LineColor") is { Length: > 0 } c ? c : "Gray8Dark"), S(n, "Visible") != "No", S(n, "BubbleLoc") == "Start"));
+            }
             foreach (var (key, r) in b)
             {
                 if (a.TryGetValue(key, out var old)) { if (Line(old) == Line(r)) { Handled("GRID LINES", r); Handled("GRID LINES", old); } continue; }
@@ -3646,8 +3666,10 @@ public static partial class SdbSave
         },
     };
 
-    /// <summary>The stage, multi-step, steady state and power spectral density tables: every field stays, to be written or refused.</summary>
-    static bool WholeCaseTable(string table) => new[] { StageTable, OperationTable, MultiStepTable, "CASE - STEADY STATE", "CASE - POWER SPECTRAL DENSITY" }.Any(t => table.StartsWith(t, StringComparison.OrdinalIgnoreCase));
+    /// <summary>The stage, multi-step, steady state, power spectral density and proportional damping tables: every field stays, to be written or refused.</summary>
+    static bool WholeCaseTable(string table) => new[] { StageTable, OperationTable, MultiStepTable, "CASE - STEADY STATE", "CASE - POWER SPECTRAL DENSITY" }.Any(t => table.StartsWith(t, StringComparison.OrdinalIgnoreCase))
+        // The columns a damping row has go by how it is given: a file with frequencies has none for periods or ratios (2026-12-23).
+        || table.StartsWith("CASE - ", StringComparison.OrdinalIgnoreCase) && table.EndsWith("PROPORTIONAL DAMPING", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Every row the tables give for a load case, by table.</summary>
     static List<(string Table, Dictionary<string, string> Row)> NonlinearRows(Dictionary<string, List<Dictionary<string, string>>> now, string name) =>

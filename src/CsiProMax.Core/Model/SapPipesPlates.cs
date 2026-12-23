@@ -10,7 +10,8 @@ namespace CsiProMax.Model;
 /// pc-captures/templates/batch3/tpl-pipesplates.s2k and the form pictures beside it). The pipe runs along X from 0 to
 /// its length; its rings are in the Y-Z plane, starting at the top (0, 0, D/2) and turning towards +Y; each ring has the
 /// radial meshes, each length the mesh size along it; one shell section T{thickness} of A992Fy50, load pattern DEAD,
-/// no supports. The other pipe types, tubes, transitions, plates and connections are refused until SAP2000's own
+/// no supports. Added to a model (SF1-pipe, 2026-12-23) it is the same joints and areas, its section Cyan, and no grid
+/// lines or coordinate system of its own. The other pipe types, tubes, transitions, plates and connections are refused until SAP2000's own
 /// output of each is captured (Ahmed 2026-12-04: no formats from memory). Lengths in m.
 /// </summary>
 public static class SapPipesPlates
@@ -80,7 +81,7 @@ public static class SapPipesPlates
             "Material=A992Fy50   Fy=344737.8944757889   Fu=448159.2628185256   EffFy=379211.6839233678   EffFu=492975.1891003782   SSCurveOpt=Simple   SSHysType=Kinematic   SHard=0.015   SMax=0.11   SRup=0.17   FinalSlope=-0.1   CoupModType=\"Von Mises\"");
         tb.Add("MATERIAL PROPERTIES 03B - CONCRETE DATA",
             "Material=4000Psi   Fc=27579.031558063114   eFc=27579.031558063114   LtWtConc=No   SSCurveOpt=Mander   SSHysType=Takeda   SFc=0.00221914   SCap=0.005   FinalSlope=-0.1   FAngle=0   DAngle=0   CoupModType=\"Modified Darwin-Pecknold\"");
-        tb.Add("AREA SECTION PROPERTIES", $"Section={section}   Material=A992Fy50   MatAngle=0   AreaType=Shell   Type=Shell-Thin   DrillDOF=Yes   Thickness={Num(t)}   BendThick={Num(t)}   Color=Blue   F11Mod=1   F22Mod=1   F12Mod=1   M11Mod=1   M22Mod=1   M12Mod=1   V13Mod=1   V23Mod=1   MMod=1   WMod=1");
+        tb.Add("AREA SECTION PROPERTIES", $"Section={section}   Material=A992Fy50   MatAngle=0   AreaType=Shell   Type=Shell-Thin   DrillDOF=Yes   Thickness={Num(t)}   BendThick={Num(t)}   Color={(f.Host is null ? "Blue" : "Cyan")}   F11Mod=1   F22Mod=1   F12Mod=1   M11Mod=1   M22Mod=1   M12Mod=1   V13Mod=1   V23Mod=1   MMod=1   WMod=1");
         tb.Add("LOAD PATTERN DEFINITIONS", "LoadPat=DEAD   DesignType=Dead   SelfWtMult=1");
         tb.Add("LOAD CASE DEFINITIONS",
             "Case=DEAD   Type=LinStatic   InitialCond=Zero   DesTypeOpt=\"Prog Det\"   DesignType=Dead   DesActOpt=\"Prog Det\"   DesignAct=Non-Composite   AutoType=None   RunCase=Yes   CaseStatus=\"Not Run\"",
