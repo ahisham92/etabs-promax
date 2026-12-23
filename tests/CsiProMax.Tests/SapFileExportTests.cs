@@ -48,6 +48,30 @@ static class SapFileExportTests
                 if (SassiHouse.Number(v) != said) throw new Exception($"{v} is written {SassiHouse.Number(v)}, not {said}");
         });
 
+        yield return ("sap2000 files: SASSI's file says which springs, masses, releases and modifiers of the model it is without", () =>
+        {
+            var plain = SassiHouse.Write(S2kReader.Read(Small).Model);
+            if (plain.Notes.Any(n => n.Contains("NOT IN THE FILE", StringComparison.Ordinal))) throw new Exception(string.Join("\n", plain.Notes));
+            var frame = System.Text.RegularExpressions.Regex.Match(Small, @"Frame=(\S+)").Groups[1].Value;
+            var joint = System.Text.RegularExpressions.Regex.Match(Small, @"Joint=(\S+)").Groups[1].Value;
+            var made = SassiHouse.Write(S2kReader.Read(Small.Replace("END TABLE DATA", "", StringComparison.Ordinal).TrimEnd() + $"""
+
+
+                TABLE:  "JOINT SPRING ASSIGNMENTS 1 - UNCOUPLED"
+                   Joint={joint}   CoordSys=Local   U1=0   U2=0   U3=5000   R1=0   R2=0   R3=0
+
+                TABLE:  "FRAME PROPERTY MODIFIERS"
+                   Frame={frame}   AMod=1   AS2Mod=1   AS3Mod=1   JMod=1   I22Mod=1   I33Mod=0.35   MassMod=1   WeightMod=1
+
+                TABLE:  "FRAME RELEASE ASSIGNMENTS 1 - GENERAL"
+                   Frame={frame}   PI=No   V2I=No   V3I=No   TI=No   M2I=No   M3I=Yes   PJ=No   V2J=No   V3J=No   TJ=No   M2J=No   M3J=No   PartialFix=No
+
+                END TABLE DATA
+                """).Model);
+            var said = made.Notes.FirstOrDefault(n => n.StartsWith("NOT IN THE FILE", StringComparison.Ordinal)) ?? "";
+            foreach (var word in new[] { "joint springs (1)", "frame property modifiers (1)", "frame releases (1)" })
+                if (!said.Contains(word, StringComparison.Ordinal)) throw new Exception($"no \"{word}\" in: {string.Join("\n", made.Notes)}");
+        });
         yield return ("sap2000 files: SASSI needs frames that are not meshed, and says SAP2000's own words when they are", () =>
         {
             var made = SassiHouse.Write(S2kReader.Read(Small).Model);

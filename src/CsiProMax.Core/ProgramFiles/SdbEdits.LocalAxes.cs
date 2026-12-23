@@ -43,6 +43,8 @@ public sealed partial class SdbEdits
     static void PutVector(Value v, AxisVector a)
     {
         if (!Is(v, "TYVectorSpecification", 1)) throw NoTemplate("an object's axis vector");
+        // Written as 1 (GLOBAL), a vector in another system would turn the object with no word.
+        if (v.Items![1].Number > 1) throw Refused("a change to advanced axes in a coordinate system other than GLOBAL");
         (v.Items![0].Number, v.Items[1].Number, v.Items[2].Number, v.Items[3].Number) = (a.Choice, 1, a.One, a.Two);
         for (var k = 0; k < 3; k++) SetDouble(v.Items[5 + k], a.Xyz[k]);
     }
@@ -77,18 +79,18 @@ public sealed partial class SdbEdits
     }
 
     /// <summary>The row SAP2000's "Local Axes Assignments 2 - Advanced" has for an object, null when its axes are not advanced.</summary>
-    internal static Dictionary<string, string>? AdvancedRow(string kind, Value record, Func<long, string> joint)
+    internal static Dictionary<string, string>? AdvancedRow(string kind, Value record, Func<long, string> joint, Func<long, string>? system = null)
     {
         var at = AxesAt(kind);
         if (record.Items![at.Angle].Bytes is not { Length: 9 } angle || angle[8] == 0) return null;
         var row = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { [kind] = record.Items[0].Text, ["LocalPlane"] = record.Items[at.Plane].Number.ToString(CultureInfo.InvariantCulture) };
         static string Way(long n) => (n < 0 ? "-" : "") + (Math.Abs(n) switch { 1 => "X", 2 => "Y", 3 => "Z", _ => "" });
         string Joint(long n) => n == 0 ? "None" : joint(n);
-        void Put(string pre, AxisVector v)
+        void Put(string pre, AxisVector v, long own)
         {
             row[pre + "Option1"] = v.Choice is >= 1 and <= 3 ? AxisChoices[v.Choice - 1] : v.Choice.ToString(CultureInfo.InvariantCulture);
             // SAP2000's export has every field, whichever its choice uses (C2c, C2e, 2026-12-23).
-            row[pre + "CoordSys"] = "GLOBAL";
+            row[pre + "CoordSys"] = own > 1 && system is not null ? system(own) : "GLOBAL";
             var d = pre == "Ax" ? DefaultAxes(kind).Axis! : DefaultAxes(kind).InPlane;
             var ways = v.Choice == 2 ? d : v;
             if (pre == "Ax") row["AxCoordDir"] = Way(ways.One);
@@ -96,8 +98,8 @@ public sealed partial class SdbEdits
             (row[pre + "VecJt1"], row[pre + "VecJt2"]) = v.Choice == 2 ? (Joint(v.One), Joint(v.Two)) : ("None", "None");
             for (var k = 0; k < 3; k++) row[pre + "Vec" + "XYZ"[k]] = N(v.Xyz[k]);
         }
-        if (at.Axis is { } axis) Put("Ax", ReadVector(record.Items[axis]));
-        Put("Pl", ReadVector(record.Items[at.InPlane]));
+        if (at.Axis is { } axis) Put("Ax", ReadVector(record.Items[axis]), record.Items[axis].Items![1].Number);
+        Put("Pl", ReadVector(record.Items[at.InPlane]), record.Items[at.InPlane].Items![1].Number);
         return row;
     }
 
