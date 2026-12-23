@@ -438,38 +438,6 @@ public sealed partial class EdbEdits
             foreach (var g in guides.Skip(at + 1).Where(g => g.Class == "Guide"))
                 BitConverter.GetBytes(BitConverter.ToDouble(g.Items![2].Bytes, GuideOrdinate) - height).CopyTo(g.Items[2].Bytes, GuideOrdinate);
         }
-        if (kept.Count > 0)
-        {
-            var groups = Model.Section(GroupsSection).All("Group").Where(g => g.Field("IsAll")?.Number == 0).ToList();
-            foreach (var g in groups) if (!Is(g, "Group", 7)) throw Refused($"group {g.Field("Name")?.Text} of format {g.Format}");
-            foreach (var j in kept)
-            {
-                var twin = joints.FirstOrDefault(x => x.Items![JStory].Number == number + 1 && x.Items[JNumber].Number == j.Items![JNumber].Number);
-                var z = twin is not null ? twin.Items![JZ].Double : j.Items![JZ].Double - height;
-                SetDouble(j.Items![JZ], z);
-                if (twin is null) continue;
-                var (from, to) = (joints.IndexOf(twin) + 1, joints.IndexOf(j) + 1);
-                var (types, numbers) = Connections(twin);
-                for (var c = 0; c < (types.Items?.Count ?? 0); c++) Connect(j, (int)types.Items![c].Number, (int)numbers.Items![c].Number);
-                foreach (var r in frames.SelectMany(o => o.Items![FJoints].Items ?? []).Concat(shells.SelectMany(a => a.Items![SJoints].Items ?? [])))
-                    if (r.Number == from) r.Number = to;
-                RemoveJoint(from, joints, frames, shells, groups);
-            }
-            DropOrphanPoints(joints);
-        }
-        if (height != 0)
-        {
-            foreach (var j in joints) if (j.Items![JStory].Number < number) SetDouble(j.Items[JZ], j.Items[JZ].Double - height);
-            foreach (var f in frames)
-                if (f.Items![FStory].Number < number && f.Field("Curve")?.Items?[6].Items is { } zs) foreach (var v in zs) SetDouble(v, v.Double - height);
-            foreach (var sh in shells)
-                if (sh.Items![SStory].Number < number && sh.Items[7].Items is { } curves)
-                    foreach (var c in curves) if (c.Items?[6].Items is { } zs) foreach (var v in zs) SetDouble(v, v.Double - height);
-            for (var i = 0; i < k; i++) SetDouble(stories[i].Field("Elevation")!, stories[i].Field("Elevation")!.Double - height);
-            var at = guides.IndexOf(guide);
-            foreach (var g in guides.Skip(at + 1).Where(g => g.Class == "Guide"))
-                BitConverter.GetBytes(BitConverter.ToDouble(g.Items![2].Bytes, GuideOrdinate) - height).CopyTo(g.Items[2].Bytes, GuideOrdinate);
-        }
         var storyList = t[10].Items ?? throw NoTemplate("the tower's stories");
         storyList.Remove(stories[k]);
         foreach (var st in storyList) if (st.Items![2].Number == number) st.Items[2].Number = 0; else if (st.Items[2].Number > number) st.Items[2].Number--;

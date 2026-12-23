@@ -177,6 +177,9 @@ public static partial class EdbSave
         {
             var (inWas, inNow) = (InMesh(wasJoints.GetValueOrDefault(key)), InMesh(now.PointAssigns.FirstOrDefault(a => a.Point == key.Point && a.Story == key.Story)));
             if (inWas == inNow) continue;
+            // A joint of a story that is deleted goes with it (S04, S05): asked of it as a step, the joint was gone and the whole save
+            // was refused (fault hunt of 2026-12-23, the run copy's own ROOF-TOC and LVL 02-TOC).
+            if (!inNow && now.Stories.All(s => s.Name != key.Story)) continue;
             var label = $"joint {key.Point} at {key.Story}";
             if (!names.Joints.TryGetValue(key, out var unique))
             {
