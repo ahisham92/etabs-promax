@@ -159,6 +159,7 @@ public static partial class EdbSave
         // read-back comparison, so a change to it is refused here rather than left out unsaid.
         // A function of a code or a generated time history goes to the file as ETABS's own (batch I): its lines first.
         CodeFunctions(target);
+        if (file.Program.StartsWith("ETABS", StringComparison.Ordinal)) GroupUsesToText(target); // EdbSave.GroupUses.cs
         CutWords(target);
         WatchedJointsGone(target);
         PunchingDefaults(target); // EdbSave.Punching.cs
@@ -3082,6 +3083,12 @@ public static partial class EdbSave
                     lineDiffs.RemoveAll(d => d.StartsWith("only in the file: GROUP ", StringComparison.Ordinal) && E2kText.Tokenize(d["only in the file: ".Length..]) is { Count: >= 2 } t && t[1] == old);
                 }
             }
+        }
+        // A group the file has, made a steel or concrete design group or no longer one.
+        foreach (var change in GroupUseChanges(was, now))
+        {
+            Do($"group {change.Name}: {(change.Steel ? "a" : "no")} steel design group, {(change.Concrete ? "a" : "no")} concrete design group", e => e.SetGroupUses(change.Name, change.Steel, change.Concrete));
+            takenLines.UnionWith(lineDiffs.Where(d => E2kText.Tokenize(d.Split(": ", 2)[1]) is { Count: 3 } t && t[0] == "GROUP" && Uq(t[1]) == change.Name && t[2] is "STEELDESIGN" or "CONCRETEDESIGN"));
         }
         // A new group: its members by the file's own names (joints and frames; areas in a group are not proven yet).
         foreach (var g in engineOnly.Where(x => x.Words.Count == 2 && x.Words[0] == "GROUP" && !FileHas("GROUP", x.Words[1])).ToList())
