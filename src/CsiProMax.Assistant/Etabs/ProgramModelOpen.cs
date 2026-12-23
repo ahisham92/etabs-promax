@@ -63,6 +63,7 @@ public static class ProgramModelOpen
             // Strain gauges: opened without them, the next save took them for deleted and took them off the file (2026-12-23).
             CsiProMax.ProgramFiles.EdbSave.TakeGauges(model, records);
             CsiProMax.ProgramFiles.EdbSave.TakeConnection(model, records);
+            CsiProMax.ProgramFiles.EdbSave.TakeJoistCode(model, records);
             var keptAside = "";
             if (program == CsiProgram.Safe) { CsiProMax.ProgramFiles.EdbSafeValues.Take(model, records); CsiProMax.ProgramFiles.EdbSave.TakeSafeCodeFactors(model, records); keptAside = SafeKept.Read(model, path); }
             var panels = PanelsKept.Read(model, path); // slab panels and support lines, kept beside the file
