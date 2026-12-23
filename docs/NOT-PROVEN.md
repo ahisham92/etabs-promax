@@ -21,6 +21,7 @@ so ("Not proven: ..."). An item leaves this list when a save of the program show
 | A line spring deleted | ETABS's own delete of a point and an area spring (RN9): the later places come down one | A line spring deleted before one a beam has |
 | A material deleted that comes before one that bars, a deck, a composite wall, a tendon or a drawn section (Section Designer) use | ETABS's own delete before a frame section's and a slab's material (RN3, RN9): the place came down one | A material deleted in ETABS from a model whose bars and deck use a later one |
 | A load pattern deleted that comes before one a tendon is stressed in | ETABS's own delete before a pattern that loads, cases and the mass source take (E3, F1, F5): the place came down one | Such a pattern deleted in ETABS from a model with a tendon |
+| A slab or wall in use changed to layers or back, and layers on a drop, stiff, mat or footing slab | A new layered slab and wall of ETABS's own (L10 to L12), put on the property that is there | The same changed in ETABS (script GP8), saved |
 | A story added above a design strip | ETABS's own delete of one (STS2): the strip counts its story from the top, as a joint, a beam and a tendon do | A story added in ETABS to a model with a design strip under it |
 | Walls and sloping floors on or past a story deleted with Keep Existing Structure at Story; auto loads, strips, gauges and design overwrites of that story, given to the story above | Columns, beams and a level floor kept so (ST2K, ST3K): new plan points below the story above, new labels | One wall over two stories and a wind load that ends on the story, the story deleted so and saved |
 | Keep Existing Structure at Story on the top story: refused, with no story above to keep it on | none | The same delete on the top story, saved |
@@ -35,6 +36,8 @@ Still not written: a punching overwrite's own openings, a perimeter corner's rad
 a cross and a sector, which ETABS itself drops as it reads its own .e2k (SDBAR): the Engine says so, and to draw them as bar shapes, which it keeps.
 
 Proven since (2026-12-23, ETABS 23.2 on Ahmed's PC):
+- A slab, deck, wall or diaphragm in use changed to another type (GP5a, GP5b): stiff, mat, footing, ribbed, waffle and membrane slabs, a
+  ribbed slab made plain, the three deck types, a wall made membrane, a diaphragm made rigid or semi-rigid. Every field is ETABS's own.
 - Define > Frame Sections opens on a file with the Engine's new steel I, angle and pipe (NP05-FIX). ETABS closed there on NP01, whose steel I and
   angle counted an outline they did not hold (Engine 0.4.113 to 0.4.119); such a file is put right at its next save.
 - A definition in use given another name: a material, a frame section, a slab (a wall section is in the same list), a load pattern, a load
