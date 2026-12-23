@@ -181,7 +181,7 @@ static class EdbEveryOptionTests
         // CPM_EVERY_OPTION_ONLY=<regex>: only the cases whose name matches (the setup case always runs), to rerun the failed ones.
         var onlyCases = Environment.GetEnvironmentVariable("CPM_EVERY_OPTION_ONLY") is { Length: > 0 } rx ? new System.Text.RegularExpressions.Regex(rx) : null;
         // The ETABS cases kept in EngineCases/etabs.txt too, which the coverage test reads (Ehab 2026-12-07).
-        foreach (var (n, st) in Cases.Concat(EngineCases.Read("etabs"))) if (onlyCases is null || onlyCases.IsMatch(n)) cases.Add((n, map.Aggregate(st, (t, kv) => t.Replace(kv.Key, kv.Value))));
+        foreach (var (n, st) in Cases.Concat(EngineCases.Read("etabs")).Concat(EdbOwnDefinitionCases.All)) if (onlyCases is null || onlyCases.IsMatch(n)) cases.Add((n, map.Aggregate(st, (t, kv) => t.Replace(kv.Key, kv.Value))));
         // CPM_EVERY_OPTION_SHARD=k/n: only every n-th case from the k-th (0-based) after the setup, so n runs side by side
         // cover them all sooner (Ahmed 2026-12-23: the whole run in parallel parts). Each case makes what it needs itself.
         if ((Environment.GetEnvironmentVariable("CPM_EVERY_OPTION_SHARD") ?? "").Split('/') is [var k0, var n0] && int.TryParse(k0, out var part) && int.TryParse(n0, out var parts0) && parts0 > 0)
@@ -229,8 +229,12 @@ static class EdbEveryOptionTests
             // A dry pass saves nothing, so the file lacks the test setup: it is put in again.
             if (dry) foreach (var (_, st) in setup) try { var bar = st.IndexOf('|'); ctx.Call(st[..bar], Fill(st[(bar + 1)..], engine.Model, [])); } catch { }
         }
+        // A case on the model's own story, grids or definitions (EdbOwnDefinitionCases) changes what the cases after it name:
+        // the file is put back as it was before the next one.
+        string? putBack = null;
         foreach (var (name, steps) in cases)
         {
+            if (putBack is not null) { File.Copy(putBack, work, true); File.Delete(putBack); putBack = null; Restore(); }
             var watch = System.Diagnostics.Stopwatch.StartNew();
             var before = Text();
             var vars = new Dictionary<string, string>();
@@ -238,7 +242,18 @@ static class EdbEveryOptionTests
             string? notIn = null;
             try
             {
-                var list = steps.StartsWith("STORIES:", StringComparison.Ordinal) ? new[] { StoriesStep(engine.Model, steps["STORIES:".Length..]) } : steps.Split(";;");
+                var own = steps.StartsWith(EdbOwnDefinitionCases.Prefix, StringComparison.Ordinal);
+                if (own)
+                {
+                    File.Copy(work, putBack = work + ".own", true);
+                    var said0 = new List<string>();
+                    var taken = false;
+                    foreach (var (tool, args) in EdbOwnDefinitionCases.Calls(engine.Model, steps[EdbOwnDefinitionCases.Prefix.Length..]))
+                        try { ctx.Call(tool, args); taken = true; break; }
+                        catch (Exception ex) { said0.Add(ex.Message); }
+                    if (!taken) { Row(name, "SKIPPED", said0.Count == 0 ? "this model has none" : $"every one is still in use or refused ({said0.Count}): {said0[0]}"); continue; }
+                }
+                var list = own ? [] : steps.StartsWith("STORIES:", StringComparison.Ordinal) ? new[] { StoriesStep(engine.Model, steps["STORIES:".Length..]) } : steps.Split(";;");
                 foreach (var raw in list)
                 {
                     var step = raw.Trim();
@@ -312,6 +327,7 @@ static class EdbEveryOptionTests
         foreach (var (c, o, d) in rows) md.Append($"| {c} | {o} | {d.Replace("|", "/").Replace('\n', ' ')} |\n");
         md.Append($"\nWritten {rows.Count(r => r.Outcome == "WRITTEN")}, failed {rows.Count(r => r.Outcome == "FAILED")}.\n");
         File.WriteAllText(Path.Combine(report, "every-option.md"), md.ToString());
+        if (putBack is not null) File.Delete(putBack);
         Directory.Delete(folder, true);
         File.Delete(work);
     }

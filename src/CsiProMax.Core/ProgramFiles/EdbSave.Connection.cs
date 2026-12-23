@@ -53,6 +53,15 @@ public static partial class EdbSave
         catch (Exception x) when (x is IOException or InvalidDataException or UnauthorizedAccessException) { return []; }
     }
 
+    /// <summary>Whether the steel connection design of the .EDB a model was opened from picks this material by its name. The
+    /// model's text does not say so, so deleting A992Fy50 on Ahmed's run copy was taken and then refused at the save (2026-12-23).</summary>
+    public static bool ConnectionUsesMaterial(StructuralModel m, string material)
+    {
+        if (m.OpenedFrom?.Path is not { } path || !path.EndsWith(".edb", StringComparison.OrdinalIgnoreCase) || !File.Exists(path)) return false;
+        try { return EdbEdits.ConnectionMaterials(ProgramModel.ReadOnly(ProgramFile.Read(path))).Any(v => v.Text == material); }
+        catch (Exception x) when (x is IOException or InvalidDataException or UnauthorizedAccessException) { return false; }
+    }
+
     /// <summary>The changed rows the file has no known place for, as the form names them.</summary>
     static List<string> ConnectionUnwritten(StructuralModel was, StructuralModel now) =>
         [.. ConnectionChanges(was, now).Where(c => !EdbEdits.ConnectionKnown(c.Group, c.Item, c.Value)).Select(c => $"{c.Group} {c.Item} \"{c.Value}\"".Trim())];
