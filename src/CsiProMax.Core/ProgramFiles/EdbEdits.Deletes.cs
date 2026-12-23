@@ -293,7 +293,7 @@ public sealed partial class EdbEdits
         foreach (var p in monitors) if (p.Number > number) p.Number--;
         // A joint a link stands on does not go; the links' joints move up with the others below (tonight's E2: CPM-K1's
         // 32 and 33 became 31 and 32 when joint 31 went).
-        if (LinkJoints().Any(v => v.Number == number)) throw Refused($"removing joint {joints[number - 1].Items![JName].Text}, which a link stands on");
+        if (LinkJoints().Any(v => v.Number == number)) throw Refused($"removing joint {joints[number - 1].Items![JName].Text}, which a link or a strain gauge stands on");
         RenumberTendonJoints(joints, number);
         orphanPoints.Add((int)joints[number - 1].Items![JNumber].Number);
         joints.RemoveAt(number - 1);

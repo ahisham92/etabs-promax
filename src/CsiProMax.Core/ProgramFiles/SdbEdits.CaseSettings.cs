@@ -107,7 +107,7 @@ public sealed partial class SdbEdits
 
     /// <summary>The raw bytes of a case's block, null when the record has another shape.</summary>
     internal static Value? CaseBlock(Value loadCase, string block) => block == "NonlinearDisp"
-        ? loadCase.Field(block)?.Items is [{ Items: [_, _, _, { Kind: Kind.Raw } disp] }] ? disp : null
+        ? loadCase.Field(block)?.Items is [{ Items: [_, _, _, _, _, { Kind: Kind.Raw } disp] }] ? disp : null
         : block == "Monitor" ? loadCase.Field("NonlinearDisp")?.Items is [{ Items: [{ Kind: Kind.Raw } monitor, ..] }] ? monitor : null
         : loadCase.Field(block)?.Items is [{ Kind: Kind.Raw } raw] ? raw : null;
 
@@ -143,7 +143,7 @@ public sealed partial class SdbEdits
         if (f.Block == "Integration" && f.Field != "IntMethod")
             return IntegrationPlaces.TryGetValue((Whole("IntMethod"), f.Field), out var own1) && block.Bytes.Length >= own1 + 8 ? Say(BitConverter.ToDouble(block.Bytes, own1)) : null;
         if (f.Field is "MDampType" or "MConstDamp" or "MaxModFreq" && (Whole("MDampType") is var added && added == 0 || f.Field == "MConstDamp" && added != 4 || f.Field == "MaxModFreq" && block.Bytes[Place(f) - 1] == 0)) return null;
-        if (f.Field == "ConstDamp" && loadCase.Field("NonlinearDisp")!.Items![0].Items![3].Bytes is var kind && BitConverter.ToInt32(kind, DampingKind) != 4) return null;
+        if (f.Field == "ConstDamp" && loadCase.Field("NonlinearDisp")!.Items![0].Items![5].Bytes is var kind && BitConverter.ToInt32(kind, DampingKind) != 4) return null;
         if (f.Kind == 'd') return Say(BitConverter.ToDouble(block.Bytes, Place(f)));
         var n = f.Kind == 'i' ? BitConverter.ToInt32(block.Bytes, Place(f)) : block.Bytes[Place(f)];
         if (f.Words.Length > 0) return f.Words.FirstOrDefault(w => w.Number == n).Word;

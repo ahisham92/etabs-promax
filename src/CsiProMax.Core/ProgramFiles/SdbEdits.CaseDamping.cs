@@ -10,17 +10,29 @@ public sealed partial class SdbEdits
 {
     /// <summary>The kind of damping in the load application block (4 constant, 6 interpolated, and
     /// proportional: 1 given directly, 2 by period, 3 by frequency), and for a direct integration history its proportional one (the same 1 to 3; W11).</summary>
-    const int DampingKind = 50, DirectDampingKind = 54;
+    /// <remarks>
+    /// Specify As Period Ratio (Ahmed 2026-12-23, "try to find solutions without saves"): SAP2000 26 added a byte and a whole number
+    /// after the damping record's 48 bytes (DDARRAY@2; its first format, in the older files, ends at the 48). They are 0 and 1 in
+    /// a case without it, and 1 and the mode in CD1's CPM-NLD and CPM-LD (SAP2000 26.3 on Ahmed's PC, 2026-12-23). The two ratios go where the two frequencies go, turned over the same way (a period ratio T/Tm is one over the
+    /// frequency ratio f/fm), and the coefficients stay what the case had, since they follow from the mode's period, which only the analysis finds.
+    /// A modal history with it is in no save: not proven (docs/NOT-PROVEN.md).
+    /// </remarks>
+    const int DampingKind = 45, DirectDampingKind = 49;
 
     /// <summary>A case's damping: by frequency, or proportional to mass and stiffness, and by mode. Neither of the first two: constant.</summary>
     public sealed record CaseDamping(IReadOnlyList<(double Frequency, double Damping)> Interpolated, CaseDamping.Proportion? Proportional, IReadOnlyList<(int Mode, double Damping)> Overrides)
     {
         /// <summary>Mass and stiffness coefficients, and the two periods and dampings they come from when given so.</summary>
-        public sealed record Proportion(double Mass, double Stiffness, double Period1 = 0, double Damping1 = 0, double Period2 = 0, double Damping2 = 0, bool ByFrequency = false)
+        public sealed record Proportion(double Mass, double Stiffness, double Period1 = 0, double Damping1 = 0, double Period2 = 0, double Damping2 = 0, bool ByFrequency = false, int RatioMode = 0)
         {
             /// <summary>The coefficients of damping <paramref name="d1"/> at period <paramref name="t1"/> and <paramref name="d2"/> at
             /// <paramref name="t2"/>, as W2's ACC-NLD has them (0.9 s 0.04, 0.2 s 0.05: 0.42432, 0.0027532).</summary>
             public static Proportion ByPeriod(double t1, double d1, double t2, double d2) => Between(1 / t1, d1, 1 / t2, d2) with { Period1 = t1, Period2 = t2, ByFrequency = false };
+
+            /// <summary>By two ratios of a mode's period, or of its frequency: <see cref="RatioMode"/> is the mode, and the two periods
+            /// are the period ratios. 0 is no ratio.</summary>
+            public static Proportion ByRatio(int mode, double r1, double d1, double r2, double d2, bool frequency) =>
+                new(0, 0, frequency ? 1 / r1 : r1, d1, frequency ? 1 / r2 : r2, d2, frequency, mode);
 
             /// <summary>The same from two frequencies (W11's CPM-NLD: 1.2 Hz 0.03, 6 Hz 0.06: 0.28274, 0.0029842). The two are kept as periods here.</summary>
             public static Proportion Between(double f1, double d1, double f2, double d2)
@@ -55,11 +67,13 @@ public sealed partial class SdbEdits
             double N(int at) => BitConverter.ToDouble(p.Bytes, at);
             if (Direct(type) ? kind is not (1 or 2 or 3) : kind is not (1 or 2 or 3 or 4 or 6)) return null;
             // By period or by frequency the record keeps the two frequencies; directly given ones of a direct history that are both 0 are none.
-            var proportion = kind is 2 or 3 ? new Proportion(N(0), N(8), 1 / N(16), N(32), 1 / N(24), N(40), kind == 3)
+            var proportion = kind is 2 or 3 ? new Proportion(N(0), N(8), 1 / N(16), N(32), 1 / N(24), N(40), kind == 3, RatioOf(c.Field(Direct(type) ? "Damping2" : "Damping1")!))
                 : kind == 1 && (!Direct(type) || N(0) != 0 || N(8) != 0) ? new Proportion(N(0), N(8)) : null;
             var at = kind == 6 && !Direct(type) ? (target.Field("Frequencies")?.Items ?? []).Select(f => (f.Field("Frequency")!.Double, f.Field("Damping")!.Double)).ToList() : [];
             return new(at, proportion, Direct(type) ? [] : (target.Field("Modes")?.Items ?? []).Select(m => ((int)m.Field("Mode")!.Number, m.Field("Damping")!.Double)).ToList());
         }
+
+        static int RatioOf(Value record) => record.Items is [_, { Number: not 0 }, var mode, ..] ? (int)mode.Number : 0;
 
         /// <summary>The rows SAP2000 exports for it, by table.</summary>
         internal IEnumerable<(string Table, List<(string, string)[]> Rows)> Rows(int type)
@@ -67,7 +81,10 @@ public sealed partial class SdbEdits
             static string S(double v) => v.ToString("R", CultureInfo.InvariantCulture);
             if (Interpolated.Count > 0) yield return (InterpolatedTable(type), Interpolated.Select(x => new[] { ("Frequency", S(x.Frequency)), ("Damping", S(x.Damping)) }).ToList());
             if (Proportional is { } p)
-                yield return (ProportionalTable(type), [p.Period1 > 0
+                yield return (ProportionalTable(type), [p.RatioMode > 0
+                    ? [("SpecifyType", p.ByFrequency ? "Frequency Ratio" : "Period Ratio"), ("Ratio1", S(p.ByFrequency ? 1 / p.Period1 : p.Period1)), ("Damping1", S(p.Damping1)),
+                        ("Ratio2", S(p.ByFrequency ? 1 / p.Period2 : p.Period2)), ("Damping2", S(p.Damping2)), ("Mode4Ratio", p.RatioMode.ToString(CultureInfo.InvariantCulture))]
+                    : p.Period1 > 0
                     ? p.ByFrequency
                     ? [("SpecifyType", "Frequency"), ("MassCoeff", S(p.Mass)), ("StiffCoeff", S(p.Stiffness)), ("Frequency1", S(1 / p.Period1)), ("Damping1", S(p.Damping1)), ("Frequency2", S(1 / p.Period2)), ("Damping2", S(p.Damping2))]
                     : [("SpecifyType", "Period"), ("MassCoeff", S(p.Mass)), ("StiffCoeff", S(p.Stiffness)), ("Period1", S(p.Period1)), ("Damping1", S(p.Damping1)), ("Period2", S(p.Period2)), ("Damping2", S(p.Damping2))]
@@ -107,10 +124,18 @@ public sealed partial class SdbEdits
         int ProportionalKind() => damping.Proportional is { Period1: > 0 } by ? by.ByFrequency ? 3 : 2 : 1;
         if (damping.Proportional is { } p)
         {
-            Put(0, p.Mass); Put(8, p.Stiffness);
+            // By ratios SAP2000 leaves the coefficients the case had (CD1, 2026-12-23), and shows none.
+            if (p.RatioMode == 0) { Put(0, p.Mass); Put(8, p.Stiffness); }
             if (p.Period1 > 0) { Put(16, 1 / p.Period1); Put(24, 1 / p.Period2); Put(32, p.Damping1); Put(40, p.Damping2); }
         }
         else { Put(0, 0); Put(8, 0); }
+        var record = c.Field(direct ? "Damping2" : "Damping1")!;
+        if (damping.Proportional is { RatioMode: > 0 } ratio)
+        {
+            if (record.Items is not [_, _, _]) throw Refused($"load case {name}'s damping as a ratio of a mode's period, which came with SAP2000 26");
+            (record.Items[1].Number, record.Items[2].Number) = (1, ratio.RatioMode);
+        }
+        else if (record.Items is [_, { Number: not 0 }, _]) (record.Items[1].Number, record.Items[2].Number) = (0, 1);
         if (direct) return;
         void Fill(string list, string count, string cls, int items, Action<Value, int> set)
         {

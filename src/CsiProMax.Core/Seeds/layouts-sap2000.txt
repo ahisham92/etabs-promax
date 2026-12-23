@@ -129,10 +129,13 @@ ANALYSISCASEARRAY@9: s:Name s:Guid s:Notes s:Name2 i:Type i x13 i i i:NumLoads L
 S_AD@1: i i:Class d:Scale i:MinLoaded i:MaxLoaded i:NumLanes L(i):Lanes i
 S_RF@1: i i d   # sap-kinds-am L01 (2026-12-06): once the model has a lane, every load case keeps one of these (0, 1, 1.0)
 LAARRAY@2: i i:LoadType i:LoadPattern d i i d d:ScaleFactor x49
-TYNLCDisp@1: x20 i:NumStages L(o):Stages x83
+TYNLCDisp@1: x20 i:NumStages L(o):Stages i:NumRemoved L(o):Removed x78
 # A staged case's stages, S08 CPM-STG of 2026-12-22: as ETABS keeps them, with a record of automatic settings more.
 TYNLStage@3: d:Duration s:Comment b:Output s:Name i:NOperations L(i):Operations L(i):ObjTypes L(i):Objects L(d):Ages L(i) L(i) L(d):Factors L(o):Auto
 TYNLStageAutoParameter@3: x25
+# Consider Collapse of a nonlinear direct history (CD2 and CD3.sdb, SAP2000 26.3 on Ahmed's PC, 2026-12-23): the objects to
+# remove, after a staged case's stages. The kinds as a stage's (group 0, frame 1, area 4) and a joint 7; the object by place from 1.
+TYNLDynStat@2: d:RemoveTime d:Duration i i:ObjType i:Object
 INTEGRATIONARRAY@1: x180
 SOLUTIONCONTROLARRAY@5: x257
 NONLINEARITYARRAY@2: x5
