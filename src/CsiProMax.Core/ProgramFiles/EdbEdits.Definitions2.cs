@@ -169,8 +169,8 @@ public sealed partial class EdbEdits
         // SAFE 20.1 keeps a stiff slab (2) with membrane and bending thickness 0 (its own slab-stiff.FDB, Ehab 2026-12-22).
         // SAFE 22.7 gives a stiff slab its full thickness in all three (Col_Stiff of Ahmed's models, 0.45 and 0.525 m, 2026-12-23).
         // A mat (5) and a footing (6) are in SAFE 20.1's saves of CPM-M30 and CPM-F24 (safe20-edits5, Ehab 2026-12-06).
-        var type = slabType switch { "Slab" => 0, "Drop" => 1, "Stiff" when IsSafe20 || IsSafe227 => 2, "Ribbed" => 3, "Mat" when IsSafe20 || IsSafe227 => 5, "Footing" when IsSafe20 || IsSafe227 => 6, _ => throw Refused($"slab type {slabType}; the proven ones are Slab, Drop and Ribbed") };
-        var model = modeling switch { "ShellThin" => 1, "ShellThick" => 2, "Membrane" when type == 0 => 3, _ => throw Refused($"modelling type {modeling}; the proven ones are ShellThin and ShellThick, and Membrane for a plain slab") };
+        var type = slabType switch { "Slab" => 0, "Drop" => 1, "Stiff" => 2, "Ribbed" => 3, "Mat" => 5, "Footing" => 6, _ => throw Refused($"slab type {slabType}; the proven ones are Slab, Drop and Ribbed") };
+        var model = modeling switch { "ShellThin" => 1, "ShellThick" => 2, "Membrane" when type == 0 || !IsSafe20 => 3, _ => throw Refused($"modelling type {modeling}; the proven ones are ShellThin and ShellThick, and Membrane for a plain slab") };
         if (thickness <= 0) throw Refused($"a thickness of {N(thickness)}");
         if ((type == 3) != (ribs is not null)) throw Refused(type == 3 ? "a ribbed slab without its ribs" : "ribs on a slab that is not ribbed");
         if (ribs is not null && (ribs.ParallelTo is not (1 or 2) || ribs.OverallDepth <= thickness || ribs.WidthTop <= 0 || ribs.WidthBottom <= 0 || ribs.Spacing <= ribs.WidthTop))
@@ -184,7 +184,8 @@ public sealed partial class EdbEdits
         d[19].Number = type;
         copy.Items[6].Number = model;
         copy.Field("Color")!.Number = NewColour; // Gray8Dark, as ETABS gave H11-H13
-        if (type == 2)
+        // ETABS 23.2's own stiff slab, mat, footing and membrane drop and ribbed slabs differ from a plain one in these fields too (GP5a).
+        if (type == 2 && (IsSafe20 || IsSafe227))
         {
             copy.Field("Color")!.Number = Safe20SlabColour;
             if (IsSafe20)
