@@ -2293,18 +2293,19 @@ public static class SdbModel
                     loadTypes = At(s, 9).Items ?? [], loadNames = At(s, 10).Items ?? [], factors = List(s, "Factors");
                 for (var j = 0; j < operations.Count; j++)
                 {
-                    var operation = operations[j].Number switch { 1 => "Add Structure", 2 => "Remove Structure", 4 => "Load Objects", _ => null };
-                    var group = j < types.Count && types[j].Number == 0;
-                    var loaded = operation == "Load Objects";
-                    if (operation is null || j >= types.Count || types[j].Number is not (0 or 1 or SdbEdits.StagedArea) || j >= objects.Count || j >= ages.Count || !group && objects[j].Number > (types[j].Number == 1 ? frames : areas).Count
+                    var operation = operations[j].Number switch { 1 => "Add Structure", 2 => "Remove Structure", 3 => SdbEdits.LoadIfAdded, 4 => "Load Objects", _ => null };
+                    var staged = j < types.Count ? SdbEdits.StagedTypes.FirstOrDefault(t => t.Number == types[j].Number) : default;
+                    var on = staged.Word is null ? [] : List(model, staged.List);
+                    var loaded = operation is "Load Objects" or SdbEdits.LoadIfAdded;
+                    if (operation is null || staged.Word is null || j >= objects.Count || j >= ages.Count || objects[j].Number > on.Count
                         || loaded && (j >= loadTypes.Count || loadTypes[j].Number != 1 || j >= loadNames.Count || j >= factors.Count))
                     { notes.Add($"Staged case {name}, stage {stage}: operation {operations[j].Number} is not learnt yet; left out."); continue; }
                     var r = Row("CASE - STATIC 6 - NONLINEAR STAGE DATA");
                     Add(r, "Case", name, from + ".Name");
                     Add(r, "Stage", stage, sf);
                     Add(r, "Operation", operation, $"{sf}.Operations[{j}]");
-                    Add(r, "ObjType", group ? "Group" : types[j].Number == 1 ? "Frame" : "Area", $"{sf}.ObjTypes[{j}]");
-                    Add(r, "ObjName", Name(group ? groups : types[j].Number == 1 ? frames : areas, objects[j].Number, $"Staged case {name}'s object"), $"{sf}.Objects[{j}]");
+                    Add(r, "ObjType", staged.Word, $"{sf}.ObjTypes[{j}]");
+                    Add(r, "ObjName", Name(on, objects[j].Number, $"Staged case {name}'s object"), $"{sf}.Objects[{j}]");
                     if (operation == "Add Structure") Add(r, "Age", N(ages[j].Double), $"{sf}.Ages[{j}]");
                     if (!loaded) continue;
                     Add(r, "LoadType", "Load pattern", $"{sf}.9[{j}] (1)");
@@ -2414,7 +2415,7 @@ public static class SdbModel
                 var row = Row("JOINT LOADS - FORCE");
                 Add(row, "Joint", Object(points, l.Field("Point")!.Number, "A joint load's joint"), from + ".Point -> Points");
                 Add(row, "LoadPat", Name(patterns, l.Field("Pattern")!.Number, "A joint load's pattern"), from + ".Pattern -> LoadPatterns");
-                Add(row, "CoordSys", Word("Joint load system", l.Field("CoordSys")!.Number, (0, "GLOBAL")), from + ".CoordSys");
+                Add(row, "CoordSys", LoadSystem(Word("Joint load system", l.Field("CoordSys")!.Number, (0, "GLOBAL")) is null ? 0 : At(l, 6).Number, "A joint load's coordinate system"), from + ".6 -> CoordSystems");
                 var values = List(l, "Values");
                 for (var k = 0; k < keys.Length && k < values.Count; k++) Add(row, keys[k], N(values[k].Double), $"{from}.Values[{k}]");
                 Add(row, "GUID", l.Field("Guid")!.Text, from + ".Guid");
@@ -2434,7 +2435,7 @@ public static class SdbModel
                 var row = Row("JOINT LOADS - GROUND DISPLACEMENT");
                 Add(row, "Joint", Object(points, l.Field("Point")!.Number, "A ground displacement's joint"), from + ".Point -> Points");
                 Add(row, "LoadPat", Name(patterns, l.Field("Pattern")!.Number, "A ground displacement's pattern"), from + ".Pattern -> LoadPatterns");
-                Add(row, "CoordSys", Word("Ground displacement system", l.Field("CoordSys")!.Number, (0, "GLOBAL")), from + ".CoordSys");
+                Add(row, "CoordSys", LoadSystem(l.Items![^1].Bytes is { Length: 8 } x ? BitConverter.ToInt32(x) : 1, "A ground displacement's coordinate system"), from + " -> CoordSystems");
                 var values = List(l, "Values");
                 for (var k = 0; k < keys.Length && k < values.Count; k++) Add(row, keys[k], N(values[k].Double), $"{from}.Values[{k}]");
             }
@@ -2446,7 +2447,7 @@ public static class SdbModel
                 var row = Row("FRAME LOADS - GRAVITY");
                 Add(row, "Frame", Object(frames, l.Field("Frame")!.Number, "A gravity load's frame"), from + ".Frame -> Frames");
                 Add(row, "LoadPat", Name(patterns, l.Field("Pattern")!.Number, "A gravity load's pattern"), from + ".Pattern -> LoadPatterns");
-                Add(row, "CoordSys", Word("Gravity load system", l.Field("CoordSys")!.Number, (1, "GLOBAL")), from + ".CoordSys");
+                Add(row, "CoordSys", LoadSystem(l.Field("CoordSys")!.Number, "A gravity load's coordinate system"), from + ".CoordSys -> CoordSystems");
                 Add(row, "MultiplierX", N(l.Field("X")!.Double), from + ".X");
                 Add(row, "MultiplierY", N(l.Field("Y")!.Double), from + ".Y");
                 Add(row, "MultiplierZ", N(l.Field("Z")!.Double), from + ".Z");
@@ -2478,7 +2479,7 @@ public static class SdbModel
             }
         }
 
-        static readonly (long, string)[] Directions = [(1, "1"), (2, "2"), (3, "3"), (4, "X"), (5, "Y"), (6, "Z"), (10, "Gravity"), (11, "Grav Proj")]; // 1, 2, 3: local axes (sap-vars v050, v051; sap-cmd2 D09); 6: big test D19011; 11: sap-cmd2 D11, as its .$2k writes it
+        static readonly (long, string)[] Directions = [(1, "1"), (2, "2"), (3, "3"), (4, "X"), (5, "Y"), (6, "Z"), (7, "X Projected"), (8, "Y Projected"), (9, "Z Projected"), (10, "Gravity"), (11, "Grav Proj")]; // 1, 2, 3: local axes (sap-vars v050, v051; sap-cmd2 D09); 6: big test D19011; 11: sap-cmd2 D11, as its .$2k writes it
 
         /// <summary>A load's coordinate system: the system's 1-based place, -1 for the object's own axes (sap-vars v050, v051).</summary>
         string? LoadSystem(long n, string what) => n == -1 ? "Local" : Name(List(model, "CoordSystems"), n, what);
@@ -2676,7 +2677,9 @@ public static class SdbModel
                 var c = all[i];
                 var from = $"SectionCuts[{i}]";
                 var name = c.Field("Name")!.Text;
-                if (c.Field("Quads") is { Items.Count: > 0 } && QuadCut(c, from, name)) continue;
+                // The 88 bytes before the vectors as one block, for a cut by a group and for one by quadrilaterals (byte 2: 0 or 1; their
+                // corners in a list of their own: P15f CPM-SC13, S11 SC-2Q).
+                var quads = c.Field("Quads")?.Items ?? [];
                 var block = SdbEdits.CutBlock(c);
                 // Bytes 32 to 55: the default location the window worked out (the import keeps zeros); the tail: zero axes
                 // from the import, unit axes from the window (Q06-Q08). Neither is exported apart from that location.
@@ -2685,30 +2688,32 @@ public static class SdbModel
                 // location, 32-55 X Y Z, 56-79 the angles; the tail the axes those give (SdbEdits.AddSectionCut).
                 var type = block.Length == SdbEdits.CutByGroup.Length ? BitConverter.ToInt32(block, 10) : 0;
                 double At8(int k) => BitConverter.ToDouble(block, k);
-                var cut = type is >= 1 and <= 4 && block[2] == 0 && block.AsSpan(0, 2).SequenceEqual(SdbEdits.CutByGroup.AsSpan(0, 2))
+                var cut = type is >= 1 and <= 4 && block[2] == (quads.Count > 0 ? 1 : 0) && block.AsSpan(0, 2).SequenceEqual(SdbEdits.CutByGroup.AsSpan(0, 2))
                     ? new SdbEdits.SdbCut(name, "", type, At8(18), block[31] == 1, At8(32), At8(40), At8(48), At8(56), At8(64), At8(72)) : null;
-                var advanced = cut is { Type: 1, DefaultLoc: true, A: 0, B: 0, C: 0 } && SdbEdits.IsCutAdvanced(c);
-                var known = cut is not null && BitConverter.ToInt32(block, 14) is 0 or 1 && (type != 1 || block[14] == 0) && block.AsSpan(26, 5).SequenceEqual(SdbEdits.CutByGroup.AsSpan(26, 5)) && (advanced || block.AsSpan(80).SequenceEqual(SdbEdits.CutByGroup.AsSpan(80)))
+                var advanced = cut is null ? null : SdbEdits.AxesRow(c, n => n == 0 ? "None" : Object(points, n, $"Section cut {name}'s axes") ?? "None");
+                var xyz = quads.Select(q => new[] { "X", "Y", "Z" }.Select(k => q.Field(k)?.Items?.Select(v => BitConverter.ToDouble(v.Bytes)).ToArray() ?? []).ToArray()).ToArray();
+                var known = cut is not null && BitConverter.ToInt32(block, 14) is 0 or 1 && (type != 1 || quads.Count > 0 || block[14] == 0) && BitConverter.ToInt32(block, 26) == quads.Count && xyz.All(q => q.All(a => a.Length == 4))
+                    && (advanced is not null || block.AsSpan(80).SequenceEqual(SdbEdits.CutByGroup.AsSpan(80)))
                     && (tail.SequenceEqual(SdbEdits.CutTail) || tail.SequenceEqual(SdbEdits.CutTailWindow) || tail.SequenceEqual(SdbEdits.CutAxes(cut)));
                 var group = known ? Name(groups, BitConverter.ToInt32(block, 6), $"Section cut {name}'s group") : null;
                 if (group is null || cut is null)
                 {
-                    notes.Add($"Section cut {name} is of a kind not learnt yet (by quadrilateral, or axes not those its angles give); left out.");
+                    notes.Add($"Section cut {name} is of a kind not learnt yet (axes not those its angles give); left out.");
                     continue;
                 }
                 var row = Row("SECTION CUTS 1 - GENERAL");
                 Add(row, "CutName", name, from + ".Name");
-                Add(row, "DefinedBy", "Group", from + ".1 byte 2");
+                Add(row, "DefinedBy", quads.Count > 0 ? "Quad" : "Group", from + ".1 byte 2");
                 Add(row, "Group", group, from + ".1 bytes 6-9 -> Groups");
                 Add(row, "ResultType", type == 1 ? "Analysis" : "Design", from + ".1 bytes 10-13");
                 Add(row, "DefaultLoc", cut.DefaultLoc ? "Yes" : "No", from + ".1 byte 31");
                 // The window keeps the default location it worked out at 32-55 (Q06-Q08): shown only for a user location.
                 if (!cut.DefaultLoc) { Add(row, "GlobalX", N(cut.X), from + ".1 bytes 32-39"); Add(row, "GlobalY", N(cut.Y), from + ".1 bytes 40-47"); Add(row, "GlobalZ", N(cut.Z), from + ".1 bytes 48-55"); }
-                if (advanced)
+                if (advanced is not null)
                 {
                     var axes = Row("SECTION CUTS 2 - ADVANCED LOCAL AXES");
                     Add(axes, "SectionCut", name, from + ".Name");
-                    foreach (var (k, v) in StructureExtras.CutAxesDefault) Add(axes, k, v, from + ".4 bytes 49-56, .Vector1 and .Vector2 (S11 SC-ADV)");
+                    foreach (var (k, v) in advanced) Add(axes, k, v, from + ".4 bytes 49-56, .Vector1 and .Vector2 (S11 SC-ADV)");
                 }
                 if (type == 1)
                 {
@@ -2720,44 +2725,18 @@ public static class SdbModel
                 {
                     Add(row, "DesignType", type switch { 2 => "Wall", 3 => "Spandrel", _ => "Slab" }, from + ".1 bytes 10-13");
                     Add(row, "DesignAngle", N(cut.DesignAngle), from + ".1 bytes 18-25");
-                    Add(row, "ElemSide", block[14] == 1 ? "Negative" : "Positive", from + ".1 bytes 14-17 (V3)");
+                }
+                if (type != 1 || quads.Count > 0) Add(row, "ElemSide", block[14] == 1 ? "Negative" : "Positive", from + ".1 bytes 14-17 (V3)");
+                for (var n = 0; n < quads.Count; n++)
+                for (var k = 0; k < 4; k++)
+                {
+                    var corner = Row("SECTION CUTS 3 - QUADRILATERAL DEFINITIONS");
+                    Add(corner, "SectionCut", name, from + ".Name");
+                    Add(corner, "X", N(xyz[n][0][k]), $"{from}.Quads[{n}].X[{k}]");
+                    Add(corner, "Y", N(xyz[n][1][k]), $"{from}.Quads[{n}].Y[{k}]");
+                    Add(corner, "Z", N(xyz[n][2][k]), $"{from}.Quads[{n}].Z[{k}]");
                 }
             }
-        }
-
-        // A cut by quadrilaterals (one in P15f, two in S11 of 2026-12-22, which also kept the default location it worked out in
-        // the 24 bytes after the first), analysis results at the default place, as SAP2000 26.3 saved and exported CPM-SC13 (P15f,
-        // 2026-12-15): DefinedBy=Quad with its group, and Section Cuts 3 rows of the four corners (SectionCut, X, Y, Z).
-        // Anything else is not learnt yet and is left out, with a note.
-        bool QuadCut(Value c, string from, string name)
-        {
-            var raw = c.Items![1].Bytes;
-            var after = c.Items[4].Bytes;
-            var quads = c.Field("Quads")!.Items!;
-            var xyz = quads.Select(q => new[] { "X", "Y", "Z" }.Select(k => q.Field(k)?.Items?.Select(v => BitConverter.ToDouble(v.Bytes)).ToArray() ?? []).ToArray()).ToArray();
-            var plain = c.Field("NumQuads")!.Number == quads.Count && raw.Length == 26 && raw[0] == 1 && raw[1] == 1 && raw[2] == 1
-                && BitConverter.ToInt32(raw, 10) == 1 && raw[14] <= 1 && raw.AsSpan(15).IndexOfAnyExcept((byte)0) < 0 && raw.AsSpan(3, 3).IndexOfAnyExcept((byte)0) < 0
-                && after.Length == 57 && after[0] == 1 && after.AsSpan(25).IndexOfAnyExcept((byte)0) < 0
-                && (c.Items[^1].Bytes.AsSpan().SequenceEqual(SdbEdits.CutTailWindow) || c.Items[^1].Bytes.AsSpan().SequenceEqual(SdbEdits.CutTail)) && xyz.All(q => q.All(a => a.Length == 4));
-            var group = plain ? Name(List(model, "Groups"), BitConverter.ToInt32(raw, 6), $"Section cut {name}'s group") : null;
-            if (group is null) { notes.Add($"Section cut {name} is by quadrilaterals of a kind not learnt yet; left out."); return true; }
-            var row = Row("SECTION CUTS 1 - GENERAL");
-            Add(row, "CutName", name, from + ".Name");
-            Add(row, "DefinedBy", "Quad", from + ".1 byte 2");
-            Add(row, "Group", group, from + ".1 bytes 6-9 -> Groups");
-            Add(row, "ResultType", "Analysis", from + ".1 bytes 10-13");
-            Add(row, "DefaultLoc", "Yes", from + ".4 byte 0");
-            Add(row, "ElemSide", raw[14] == 1 ? "Negative" : "Positive", from + ".1 bytes 14-17 (V3 SC-NEG and SC-POS)");
-            for (var n = 0; n < quads.Count; n++)
-            for (var k = 0; k < 4; k++)
-            {
-                var corner = Row("SECTION CUTS 3 - QUADRILATERAL DEFINITIONS");
-                Add(corner, "SectionCut", name, from + ".Name");
-                Add(corner, "X", N(xyz[n][0][k]), $"{from}.Quads[{n}].X[{k}]");
-                Add(corner, "Y", N(xyz[n][1][k]), $"{from}.Quads[{n}].Y[{k}]");
-                Add(corner, "Z", N(xyz[n][2][k]), $"{from}.Quads[{n}].Z[{k}]");
-            }
-            return true;
         }
 
         void Groups()

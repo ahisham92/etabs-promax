@@ -40,7 +40,9 @@ public static partial class SdbSave
                     ? [.. Is("ModalCombo", "ABS") ? new[] { "GMCf1", "GMCf2", "PerRigid" } : [], .. Is("ModalCombo", "Double Sum") ? new string[0] : ["td"], .. Is("DirCombo", "ABS") ? new string[0] : ["ABSSF"]]
                     : table.StartsWith(SdbEdits.StaticCase, StringComparison.OrdinalIgnoreCase)
                     ? [.. Is("ResultsSave", "Final State") ? new[] { "MinNumState", "MaxNumState", "PosIncOnly" } : [], .. Is("LoadApp", "Full Load") ? new[] { "DisplType", "TargetDispl" } : []]
-                    : Is("UseLineSrch", "No") ? ["LSPerIter", "LSTol", "LSStepFact"] : Is("IntMethod", "Newmark") ? ["Alpha"] : [];
+                    : Is("UseLineSrch", "No") ? ["LSPerIter", "LSTol", "LSStepFact"] : table.EndsWith("INTEGRATION PARAMETERS", StringComparison.OrdinalIgnoreCase) && S(c, "IntMethod").Length > 0
+                    ? new[] { "Gamma", "Beta", "Alpha", "AlphaM", "Theta" }.Except(S(c, "IntMethod").ToUpperInvariant() switch
+                        { "NEWMARK" => ["Gamma", "Beta"], "WILSON" => ["Theta"], "COLLOCATION" => ["Gamma", "Beta", "Theta"], "CHUNGHULBERT" => ["Gamma", "Beta", "Alpha", "AlphaM"], _ => ["Gamma", "Beta", "Alpha"] }).ToArray() : [];
                 foreach (var k in unused) c.Remove(k);
                 return c;
             }).ToList();

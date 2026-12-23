@@ -1197,6 +1197,16 @@ public static partial class SdbSave
         void DoMaterial(string what, Action<SdbEdits> step) { materials.Add((what, step)); edits.Add(what); }
         void DoSection(string what, Action<SdbEdits> step) { sections.Add((what, step)); edits.Add(what); }
         void Delete(string what, Action<SdbEdits> step) { deletes.Add((what, step)); edits.Add(what); }
+        // A row of the file changed in some of its fields: written where the reader takes each from (SdbEdits.ChangeRow), refused with this name
+        // when the Engine's row leaves a field out or the file has no place for one.
+        void Change(string table, Dictionary<string, string> old, Dictionary<string, string> r, string what)
+        {
+            var to = old.Keys.Union(r.Keys, StringComparer.OrdinalIgnoreCase).Where(k => k != "GUID" && Value(S(old, k)) != Value(S(r, k))).ToDictionary(k => k, k => S(r, k), StringComparer.OrdinalIgnoreCase);
+            if (to.Count == 0) return;
+            if (to.Values.Any(v => v.Length == 0)) { No($"{what} ({string.Join(", ", to.Select(k => $"{k.Key} {S(old, k.Key)} -> {(k.Value.Length == 0 ? "left out" : k.Value)}"))})"); return; }
+            plan.Add(($"{what}: {string.Join(", ", to.Select(k => $"{k.Key} {S(old, k.Key)} -> {k.Value}"))}", e => e.ChangeRow(table, old, to)));
+            edits.Add(plan[^1].Item1);
+        }
         void No(string what) => refused.Add(what + " is not written into the .SDB by the Engine yet");
         List<Dictionary<string, string>> T(Dictionary<string, List<Dictionary<string, string>>> t, string name) => t.GetValueOrDefault(name) ?? [];
         Dictionary<string, Dictionary<string, string>> ByKey(Dictionary<string, List<Dictionary<string, string>>> t, string name, string key)
@@ -1235,7 +1245,9 @@ public static partial class SdbSave
             {
                 // The auto seismic code is its own step below (S03 to S05); every other field of the row is the pattern's.
                 static string But(Dictionary<string, string> x) => Row(x.Where(p => p.Key != "AutoLoad").ToDictionary(p => p.Key, p => p.Value, StringComparer.OrdinalIgnoreCase));
-                if (But(old) != But(r) || S(r, "DesignType") != "Quake" && S(old, "AutoLoad") != S(r, "AutoLoad")) No($"a change to load pattern {name}");
+                if (But(old) != But(r) || S(r, "DesignType") != "Quake" && S(old, "AutoLoad") != S(r, "AutoLoad"))
+                    if (S(old, "AutoLoad") != S(r, "AutoLoad") && S(r, "DesignType") != "Quake") No($"a change to load pattern {name}");
+                    else Change("LOAD PATTERN DEFINITIONS", old.Where(p => p.Key != "AutoLoad").ToDictionary(p => p.Key, p => p.Value), r.Where(p => p.Key != "AutoLoad").ToDictionary(p => p.Key, p => p.Value), $"load pattern {name}");
                 Handled("LOAD PATTERN DEFINITIONS", r); Handled("LOAD PATTERN DEFINITIONS", old);
                 continue;
             }
@@ -1304,7 +1316,7 @@ public static partial class SdbSave
             Handled("JOINT COORDINATES", old);
             var (x0, y0, z0) = Xyz(old);
             if (x != x0 || y != y0 || z != z0) Do($"move joint {name} by ({N(x - x0)}, {N(y - y0)}, {N(z - z0)})", e => e.MoveJoint(name, x - x0, y - y0, z - z0));
-            else if (Row(old) != Row(r)) No($"a change to joint {name} ({string.Join(", ", r.Keys.Union(old.Keys).Where(k => Value(S(old, k)) != Value(S(r, k))).Select(k => $"{k} {S(old, k)} -> {S(r, k)}"))})");
+            else if (Row(old) != Row(r)) Change("JOINT COORDINATES", old, r, $"joint {name}");
         }
 
         // Frames and their sections.
@@ -1336,8 +1348,18 @@ public static partial class SdbSave
                 // does it in place (SdbEdits.ReverseFrame, D19011 N08): its groups, insertion point and loads stay.
                 var swapped = S(old, "JointI") == S(r, "JointJ") && S(old, "JointJ") == S(r, "JointI")
                     && Row(old.Where(kv => kv.Key is not ("JointI" or "JointJ")).ToDictionary()) == Row(r.Where(kv => kv.Key is not ("JointI" or "JointJ")).ToDictionary());
-                if (!swapped || section.Length == 0 || Yes(r, "IsCurved")) { No($"a change to frame {name}'s joints"); continue; }
+                if (section.Length == 0 || Yes(r, "IsCurved") || Yes(old, "IsCurved") || S(r, "JointI").Length == 0 || S(r, "JointJ").Length == 0) { No($"a change to frame {name}'s joints"); continue; }
                 var (ri, rj) = (S(r, "JointI"), S(r, "JointJ"));
+                if (!swapped)
+                {
+                    Do($"put frame {name} on joints {ri} and {rj}", e => e.SetFrameJoints(name, ri, rj));
+                    if (wasSections.TryGetValue(name, out var olds3) && s is not null)
+                    {
+                        Handled("FRAME SECTION ASSIGNMENTS", olds3);
+                        if (Row(olds3) != Row(s)) Do($"frame {name}: section {section}", e => e.SetFrameSection(name, section));
+                    }
+                    continue;
+                }
                 if (wasSections.TryGetValue(name, out var olds2)) Handled("FRAME SECTION ASSIGNMENTS", olds2);
                 Do($"reverse frame {name} (joint {ri} to {rj})", e => e.ReverseFrame(name));
                 continue;
@@ -1347,7 +1369,7 @@ public static partial class SdbSave
             {
                 // SAP2000's None row has no AutoSelect or MatProp (P1: "Frame=1011   AnalSect=None").
                 var none = section.Equals("None", StringComparison.OrdinalIgnoreCase) && !s.ContainsKey("AutoSelect") && !s.ContainsKey("MatProp") && S(olds, "MatProp") is "" or "Default";
-                if (!none && (S(olds, "AutoSelect") != S(s, "AutoSelect") || S(olds, "MatProp") != S(s, "MatProp") || section.Length == 0)) No($"frame {name}: section assignment {Row(s)}");
+                if (!none && (S(olds, "AutoSelect") != S(s, "AutoSelect") || S(olds, "MatProp") != S(s, "MatProp") || section.Length == 0)) Change("FRAME SECTION ASSIGNMENTS", olds, s, $"frame {name}: section assignment");
                 else
                 {
                     Do($"frame {name}: section {section}", e => e.SetFrameSection(name, section));
@@ -1394,15 +1416,15 @@ public static partial class SdbSave
                 var (co, cn) = (Corners(old), Corners(r));
                 var rest = Row(old.Where(kv => !kv.Key.StartsWith("Joint", StringComparison.OrdinalIgnoreCase)).ToDictionary()) == Row(r.Where(kv => !kv.Key.StartsWith("Joint", StringComparison.OrdinalIgnoreCase)).ToDictionary());
                 var reversed = rest && co.Count == cn.Count && co.Count >= 3 && Enumerable.Range(0, co.Count).Any(shift => Enumerable.Range(0, co.Count).All(i => cn[i] == co[(shift - i + co.Count) % co.Count]));
-                if (!reversed) { No($"a change to area {name}'s joints"); continue; }
+                if (!reversed && (cn.Count < 3 || cn.Any(c => c.Length == 0))) { No($"a change to area {name}'s joints"); continue; }
                 if (wasAreaSections.TryGetValue(name, out var oldsr)) Handled("AREA SECTION ASSIGNMENTS", oldsr);
-                Do($"reverse area {name}", e => e.ReverseArea(name, cn));
+                Do($"{(reversed ? "reverse" : "put on other joints")} area {name}", e => e.ReverseArea(name, cn));
                 continue;
             }
             if (wasAreaSections.TryGetValue(name, out var olds)) Handled("AREA SECTION ASSIGNMENTS", olds);
             if (olds is not null && s is not null && Row(olds) != Row(s))
             {
-                if (S(olds, "MatProp") != S(s, "MatProp") || section.Length == 0) No($"area {name}: section assignment {Row(s)}");
+                if (S(olds, "MatProp") != S(s, "MatProp") || section.Length == 0) Change("AREA SECTION ASSIGNMENTS", olds, s, $"area {name}: section assignment");
                 else Do($"area {name}: section {section}", e => e.SetAreaSection(name, section));
             }
         }
@@ -1423,16 +1445,16 @@ public static partial class SdbSave
                 && !ByKey(now, "SOLID PROPERTY DEFINITIONS", "SolidProp").ContainsKey(kv.Key)).Value;
             if (old is not null) Handled("SOLID PROPERTY DEFINITIONS", old);
             if (old is not null && Row(old) == Row(r)) continue;
-            var changed = old is null ? [] : r.Keys.Union(old.Keys).Where(k => Value(S(old, k)) != Value(S(r, k))).ToList();
             var (material, colour) = (S(r, "Material"), S(r, "Color"));
             // An angle left out is SAP2000's default 0 (the solid kind of assign_sap_object_data sends none, rerun 2026-12-15).
-            if (material.Length == 0 || new[] { "MatAngleA", "MatAngleB", "MatAngleC" }.Any(k => S(r, k).Length > 0 && D(r, k) != 0) || S(r, "InComp") is { Length: > 0 } ic && !ic.Equals("Yes", StringComparison.OrdinalIgnoreCase)
-                || changed.Any(k => k is not ("SolidProp" or "Material" or "Color" or "GUID")))
-            { No($"solid property {name} ({Row(r)})"); continue; }
+            if (material.Length == 0) { No($"solid property {name} ({Row(r)})"); continue; }
+            string[] angleKeys = ["MatAngleA", "MatAngleB", "MatAngleC"];
+            double[]? angles = angleKeys.Any(k => S(r, k).Length > 0) ? angleKeys.Select(k => S(r, k).Length > 0 ? D(r, k) : 0).ToArray() : old is null ? new double[3] : null;
+            bool? modes = S(r, "InComp") is { Length: > 0 } ic ? ic.Equals("Yes", StringComparison.OrdinalIgnoreCase) : old is null ? true : null;
             long c;
             try { c = colour.Length == 0 && old is not null ? Color(S(old, "Color")) : Color(colour.Length == 0 ? "Green" : colour); } catch (InvalidDataException) { No($"solid property {name}'s colour {colour}"); continue; }
             owned.Add(("SolidProp", name));
-            DoSection($"{(old is null ? "add" : "set")} solid property {name} of {material}", e => e.SetSolidProperty(name, material, c));
+            DoSection($"{(old is null ? "add" : "set")} solid property {name} of {material}", e => e.SetSolidProperty(name, material, c, angles, modes));
         }
         var wasSolids = ByKey(was, "CONNECTIVITY - SOLID", "Solid");
         var nowSolids = ByKey(now, "CONNECTIVITY - SOLID", "Solid");
@@ -1605,19 +1627,26 @@ public static partial class SdbSave
         foreach (var (table, kind) in new[] { ("FRAME LOADS - DISTRIBUTED", "frame"), ("AREA LOADS - UNIFORM", "area") })
         {
             var (gone, added) = Diff(T(was, table), T(now, table));
-            foreach (var r in gone) if (!owned.Contains((kind == "frame" ? "Frame" : "Area", S(r, kind == "frame" ? "Frame" : "Area")))) No($"deleting or changing a {kind} load ({Row(r)})");
+            foreach (var r in gone)
+            {
+                var on = S(r, kind == "frame" ? "Frame" : "Area");
+                if (owned.Contains((kind == "frame" ? "Frame" : "Area", on))) continue;
+                double[] had = kind == "area" ? [D(r, "UnifLoad")] : [D(r, S(r, "Type") == "Moment" ? "MOverLA" : "FOverLA"), D(r, S(r, "Type") == "Moment" ? "MOverLB" : "FOverLB"), D(r, "RelDistA"), D(r, "RelDistB")];
+                long? way = Directions.TryGetValue(S(r, "Dir"), out var w) ? w : null;
+                Do($"{kind} {on}: take off {string.Join(" to ", had.Take(2).Select(N))} {S(r, "Dir")} in {S(r, "LoadPat")}", e => e.DeleteLoad(table, on, S(r, "LoadPat"), way, had));
+            }
             foreach (var r in added)
             {
                 Handled(table, r);
                 var obj = S(r, kind == "frame" ? "Frame" : "Area");
                 var pattern = S(r, "LoadPat");
-                if (!S(r, "CoordSys").Equals("GLOBAL", StringComparison.OrdinalIgnoreCase) && S(r, "CoordSys") != "Local" || !Directions.TryGetValue(S(r, "Dir"), out var dir)) { No($"{kind} {obj}: load {Row(r)}"); continue; }
+                if (!Directions.TryGetValue(S(r, "Dir"), out var dir) || (dir <= 3) != (S(r, "CoordSys") == "Local")) { No($"{kind} {obj}: load {Row(r)}"); continue; }
                 if (kind == "frame")
                 {
                     if (S(r, "DistType") != "RelDist" || S(r, "Type") is not ("Force" or "Moment")) { No($"frame {obj}: load {Row(r)}"); continue; }
                     var (a, b, ra, rb) = (D(r, "FOverLA"), D(r, "FOverLB"), D(r, "RelDistA"), D(r, "RelDistB"));
                     var moment = S(r, "Type") == "Moment";
-                    Do($"frame {obj}: {N(a)} to {N(b)} {S(r, "Dir")} in {pattern}", e => e.AddFrameLoad(obj, pattern, a, b, ra, rb, dir, moment));
+                    Do($"frame {obj}: {N(a)} to {N(b)} {S(r, "Dir")} in {pattern}", e => e.AddFrameLoad(obj, pattern, a, b, ra, rb, dir, moment, S(r, "CoordSys") == "Local" ? "GLOBAL" : S(r, "CoordSys")));
                 }
                 else
                 {
@@ -1757,7 +1786,7 @@ public static partial class SdbSave
         foreach (var (name, r) in ByKey(now, "CONSTRAINT DEFINITIONS - DIAPHRAGM", "Name"))
         {
             Handled("CONSTRAINT DEFINITIONS - DIAPHRAGM", r);
-            if (ByKey(was, "CONSTRAINT DEFINITIONS - DIAPHRAGM", "Name").TryGetValue(name, out var old)) { Handled("CONSTRAINT DEFINITIONS - DIAPHRAGM", old); if (Row(old) != Row(r)) No($"a change to diaphragm {name}"); continue; }
+            if (ByKey(was, "CONSTRAINT DEFINITIONS - DIAPHRAGM", "Name").TryGetValue(name, out var old)) { Handled("CONSTRAINT DEFINITIONS - DIAPHRAGM", old); if (Row(old) != Row(r)) Change("CONSTRAINT DEFINITIONS - DIAPHRAGM", old, r, $"diaphragm {name}"); continue; }
             if (S(r, "Axis") != "Z" || Yes(r, "MultiLevel")) { No($"diaphragm {name} ({Row(r)})"); continue; }
             owned.Add(("Name", name));
             Do($"add diaphragm {name}", e => e.AddDiaphragm(name));
@@ -1773,7 +1802,7 @@ public static partial class SdbSave
         foreach (var (name, r) in ByKey(now, "CONSTRAINT DEFINITIONS - BODY", "Name"))
         {
             Handled("CONSTRAINT DEFINITIONS - BODY", r);
-            if (ByKey(was, "CONSTRAINT DEFINITIONS - BODY", "Name").TryGetValue(name, out var old)) { Handled("CONSTRAINT DEFINITIONS - BODY", old); if (Row(old) != Row(r)) No($"a change to body constraint {name}"); continue; }
+            if (ByKey(was, "CONSTRAINT DEFINITIONS - BODY", "Name").TryGetValue(name, out var old)) { Handled("CONSTRAINT DEFINITIONS - BODY", old); if (Row(old) != Row(r)) Change("CONSTRAINT DEFINITIONS - BODY", old, r, $"body constraint {name}"); continue; }
             if (S(r, "CoordSys") is { Length: > 0 } cs && !cs.Equals("GLOBAL", StringComparison.OrdinalIgnoreCase)) { No($"body constraint {name} in {cs} (the save had GLOBAL)"); continue; }
             var bodyDofs = new[] { "UX", "UY", "UZ", "RX", "RY", "RZ" }.Select(k => Yes(r, k)).ToArray();
             owned.Add(("Name", name));
@@ -1846,7 +1875,15 @@ public static partial class SdbSave
                     Handled(table, r); gone.Remove(r);
                     Delete($"frame {tf}: delete temperature {N(D(r, "Temp"))} in {tp}", e => e.DeleteFrameTemperature(tf, tp));
                 }
-            foreach (var r in gone) { Handled(table, r); if (!owned.Contains(("Frame", S(r, "Frame"))) && !owned.Contains(("Joint", S(r, "Joint")))) No($"deleting or changing a load ({table}: {Row(r)})"); }
+            foreach (var r in gone) { Handled(table, r); if (!owned.Contains(("Frame", S(r, "Frame"))) && !owned.Contains(("Joint", S(r, "Joint")))) TakeOff(table, r); }
+            void TakeOff(string table, Dictionary<string, string> r)
+            {
+                var on = S(r, S(r, "Frame").Length > 0 ? "Frame" : "Joint");
+                string[] fields = table switch { "FRAME LOADS - POINT" => ["RelDist", S(r, "Moment").Length > 0 ? "Moment" : "Force"], "FRAME LOADS - TEMPERATURE" => ["Temp"], "FRAME LOADS - GRAVITY" => ["MultiplierX", "MultiplierY", "MultiplierZ"],
+                    "JOINT LOADS - FORCE" => ["F1", "F2", "F3", "M1", "M2", "M3"], _ => ["U1", "U2", "U3", "R1", "R2", "R3"] };
+                long? way = Directions.TryGetValue(S(r, "Dir"), out var w) ? w : null;
+                Do($"{on}: take off a load in {S(r, "LoadPat")} ({table})", e => e.DeleteLoad(table, on, S(r, "LoadPat"), way, Values(r, fields)));
+            }
             foreach (var r in added)
             {
                 Handled(table, r);
@@ -1854,28 +1891,25 @@ public static partial class SdbSave
                 switch (table)
                 {
                     case "JOINT LOADS - FORCE":
-                        if (!S(r, "CoordSys").Equals("GLOBAL", StringComparison.OrdinalIgnoreCase)) { No($"joint load {Row(r)}"); break; }
                         var j = S(r, "Joint"); var v = Values(r, "F1", "F2", "F3", "M1", "M2", "M3");
-                        Do($"joint {j}: force {string.Join(" ", v.Select(N))} in {pattern}", e => e.AddJointForce(j, pattern, v));
+                        Do($"joint {j}: force {string.Join(" ", v.Select(N))} in {pattern}", e => e.AddJointForce(j, pattern, v, S(r, "CoordSys")));
                         break;
                     case "FRAME LOADS - POINT":
                         // A point force or moment along a global direction (a point moment: assign_sap_loads on P01 and D19011,
                         // 0.4.113 SAP2000 report bug 3, Ehab 2026-12-07; SdbEdits.AddFramePointForce says where it comes from).
-                        if (S(r, "Type") is not ("Force" or "Moment") || S(r, "DistType") != "RelDist" || !S(r, "CoordSys").Equals("GLOBAL", StringComparison.OrdinalIgnoreCase) || !Directions.TryGetValue(S(r, "Dir"), out var dir) || dir is not (4 or 5 or 6 or 10)) { No($"frame point load {Row(r)} (Assign > Frame Loads > Point: only a force or moment along global X, Y, Z or gravity at a relative distance is derived from the saves)"); break; }
+                        if (S(r, "Type") is not ("Force" or "Moment") || S(r, "DistType") != "RelDist" || !Directions.TryGetValue(S(r, "Dir"), out var dir) || (dir <= 3) != (S(r, "CoordSys") == "Local")) { No($"frame point load {Row(r)} (Assign > Frame Loads > Point: a force or moment at a relative distance)"); break; }
                         var f = S(r, "Frame"); var isMoment = S(r, "Type") == "Moment"; var (at, force) = (D(r, "RelDist"), D(r, isMoment && S(r, "Moment").Length > 0 ? "Moment" : "Force"));
-                        Do($"frame {f}: point {(isMoment ? "moment" : "force")} {N(force)} at {N(at)} in {pattern}", e => e.AddFramePointForce(f, pattern, at, force, dir, isMoment));
+                        Do($"frame {f}: point {(isMoment ? "moment" : "force")} {N(force)} at {N(at)} in {pattern}", e => e.AddFramePointForce(f, pattern, at, force, dir, isMoment, S(r, "CoordSys")));
                         break;
                     case "JOINT LOADS - GROUND DISPLACEMENT":
                         // P1 (pc-captures/tonight, 2026-12-14): PointObj.SetLoadDispl in GLOBAL (SdbEdits.AddJointGroundDisplacement).
-                        if (!S(r, "CoordSys").Equals("GLOBAL", StringComparison.OrdinalIgnoreCase)) { No($"ground displacement {Row(r)} (only the global system is in the saves)"); break; }
                         var gj = S(r, "Joint"); var gv = Values(r, "U1", "U2", "U3", "R1", "R2", "R3");
-                        Do($"joint {gj}: ground displacement {string.Join(" ", gv.Select(N))} in {pattern}", e => e.AddJointGroundDisplacement(gj, pattern, gv));
+                        Do($"joint {gj}: ground displacement {string.Join(" ", gv.Select(N))} in {pattern}", e => e.AddJointGroundDisplacement(gj, pattern, gv, S(r, "CoordSys")));
                         break;
                     case "FRAME LOADS - GRAVITY":
                         // P1: FrameObj.SetLoadGravity in GLOBAL (SdbEdits.AddFrameGravity).
-                        if (!S(r, "CoordSys").Equals("GLOBAL", StringComparison.OrdinalIgnoreCase)) { No($"frame gravity load {Row(r)} (only the global system is in the saves)"); break; }
                         var gf = S(r, "Frame"); var (mx, my, mz) = (D(r, "MultiplierX"), D(r, "MultiplierY"), D(r, "MultiplierZ"));
-                        Do($"frame {gf}: gravity {N(mx)} {N(my)} {N(mz)} in {pattern}", e => e.AddFrameGravity(gf, pattern, mx, my, mz));
+                        Do($"frame {gf}: gravity {N(mx)} {N(my)} {N(mz)} in {pattern}", e => e.AddFrameGravity(gf, pattern, mx, my, mz, S(r, "CoordSys")));
                         break;
                     default:
                         if (S(r, "Type") != "Temperature" || S(r, "JtPattern") is { Length: > 0 } jp && jp != "None") { No($"frame temperature load {Row(r)}"); break; }
@@ -1985,7 +2019,7 @@ public static partial class SdbSave
         foreach (var (name, r) in ByKey(now, "GROUPS 1 - DEFINITIONS", "GroupName"))
         {
             Handled("GROUPS 1 - DEFINITIONS", r);
-            if (wasGroups.TryGetValue(name, out var old)) { Handled("GROUPS 1 - DEFINITIONS", old); if (Row(old) != Row(r)) No($"a change to group {name}"); continue; }
+            if (wasGroups.TryGetValue(name, out var old)) { Handled("GROUPS 1 - DEFINITIONS", old); if (Row(old) != Row(r)) Change("GROUPS 1 - DEFINITIONS", old, r, $"group {name}"); continue; }
             var on = r.Where(kv => kv.Value == "Yes").Select(kv => kv.Key).ToList();
             var colour = S(r, "Color");
             owned.Add(("GroupName", name));
@@ -2038,6 +2072,7 @@ public static partial class SdbSave
             foreach (var q in corners) Handled("SECTION CUTS 3 - QUADRILATERAL DEFINITIONS", q);
             var advancedRow = Advanced(now, name);
             if (advancedRow is not null) Handled(CutAxesTable, advancedRow);
+            var again = false;
             if (wasCuts.TryGetValue(name, out var old))
             {
                 Handled("SECTION CUTS 1 - GENERAL", old);
@@ -2045,8 +2080,9 @@ public static partial class SdbSave
                 foreach (var q in oldCorners) Handled("SECTION CUTS 3 - QUADRILATERAL DEFINITIONS", q);
                 var oldAdvanced = Advanced(was, name);
                 if (oldAdvanced is not null) Handled(CutAxesTable, oldAdvanced);
-                if (Row(old) != Row(r) || CornerText(oldCorners) != CornerText(corners) || (oldAdvanced is null) != (advancedRow is null) || oldAdvanced is not null && Row(oldAdvanced) != Row(advancedRow!)) No($"a change to section cut {name}");
-                continue;
+                if (Row(old) == Row(r) && CornerText(oldCorners) == CornerText(corners) && (oldAdvanced is null ? advancedRow is null : advancedRow is not null && Row(oldAdvanced) == Row(advancedRow))) continue;
+                // A changed cut: the old one goes and the new one takes its name (P15g and P15f), at the end of the list.
+                again = true;
             }
             bool Zero(string k) => !r.ContainsKey(k) || Value(S(r, k)) == "0";
             double Num(string k) => S(r, k).Length == 0 ? 0 : D(r, k);
@@ -2058,27 +2094,15 @@ public static partial class SdbSave
             // Quadrilaterals, analysis results at the default place, not turned: as P15f saved CPM-SC13 and S11 its two-
             // quadrilateral SC-2Q (2026-12-22). Advanced local axes: SAP2000's defaults on an analysis cut by a group (S11 SC-ADV).
             var advanced = Yes(r, "AdvanceAxes") || advancedRow is not null;
-            if (advancedRow is not null && !StructureExtras.CutAxesDefault.All(kv => !advancedRow.ContainsKey(kv.Key) || S(advancedRow, kv.Key).Equals(kv.Value, StringComparison.OrdinalIgnoreCase) || Value(S(advancedRow, kv.Key)) == kv.Value))
-            { No($"section cut {name}'s advanced local axes ({Row(advancedRow)}; SAP2000 26.3 save S11 showed its defaults only)"); continue; }
             var quad = S(r, "DefinedBy").StartsWith("Quad", StringComparison.OrdinalIgnoreCase);
-            if (quad)
-            {
-                var plain = corners.Count > 0 && corners.Count % 4 == 0 && !design && !advanced && (!r.ContainsKey("DefaultLoc") || Yes(r, "DefaultLoc"))
-                    && Zero("AngleA") && Zero("AngleB") && Zero("AngleC") && (!r.ContainsKey("DesignAngle") || Zero("DesignAngle"))
-                    && S(r, "ElemSide") is "" or "Positive" or "Negative";
-                if (!plain) { No($"section cut {name} ({Row(r)}; SAP2000 26.3 saves P15f and S11 showed quadrilaterals for analysis at the default place only)"); continue; }
-                var qcut = new SdbEdits.SdbCut(name, S(r, "Group"), Quad: corners.Select(q => new[] { D(q, "X"), D(q, "Y"), D(q, "Z") }).ToList(), Negative: S(r, "ElemSide") == "Negative");
-                Do($"add section cut {name} by {(corners.Count == 4 ? "a quadrilateral" : $"{corners.Count / 4} quadrilaterals")}", e => e.AddSectionCut(qcut));
-                continue;
-            }
-            if (!S(r, "DefinedBy").Equals("Group", StringComparison.OrdinalIgnoreCase) || type == 0 || !Zero("NumQuads")
-                || S(r, "ElemSide") is { Length: > 0 } side && side != "Positive" && !(design && side == "Negative")
-                || !design && r.ContainsKey("DesignAngle") && !Zero("DesignAngle"))
-            { No($"section cut {name} ({Row(r)}; SAP2000 26.3 save P15f showed cuts by a group only, without another element side)"); continue; }
+            if (!quad && !S(r, "DefinedBy").Equals("Group", StringComparison.OrdinalIgnoreCase) || type == 0 || quad && (corners.Count == 0 || corners.Count % 4 != 0)
+                || !quad && !design && S(r, "ElemSide") == "Negative" || !design && r.ContainsKey("DesignAngle") && !Zero("DesignAngle"))
+            { No($"section cut {name} ({Row(r)}: a cut is by a group or by quadrilaterals of four corners; only a design one or one by quadrilaterals has a side)"); continue; }
             var cut = new SdbEdits.SdbCut(name, S(r, "Group"), type, design ? Num("DesignAngle") : 0, !r.ContainsKey("DefaultLoc") || Yes(r, "DefaultLoc"),
-                Num("GlobalX"), Num("GlobalY"), Num("GlobalZ"), design ? 0 : Num("AngleA"), design ? 0 : Num("AngleB"), design ? 0 : Num("AngleC"), Advanced: advanced, Negative: design && S(r, "ElemSide") == "Negative");
+                Num("GlobalX"), Num("GlobalY"), Num("GlobalZ"), design ? 0 : Num("AngleA"), design ? 0 : Num("AngleB"), design ? 0 : Num("AngleC"), Advanced: advanced, Negative: (design || quad) && S(r, "ElemSide") == "Negative",
+                Quad: quad ? corners.Select(q => new[] { D(q, "X"), D(q, "Y"), D(q, "Z") }).ToList() : null);
             if (cut.DefaultLoc && (cut.X != 0 || cut.Y != 0 || cut.Z != 0)) cut = cut with { X = 0, Y = 0, Z = 0 };
-            Do($"add section cut {name} by group {cut.Group}", e => e.AddSectionCut(cut));
+            Do($"add section cut {name} by {(quad ? corners.Count == 4 ? "a quadrilateral" : $"{corners.Count / 4} quadrilaterals" : $"group {cut.Group}")}", e => { if (again) e.DeleteSectionCut(name); e.AddSectionCut(advancedRow is null ? cut : cut with { Axes = e.OwnAxes(advancedRow) }); });
         }
         foreach (var (name, r) in wasCuts) if (!nowCuts.ContainsKey(name)) { Handled("SECTION CUTS 1 - GENERAL", r); foreach (var q in CutCorners(was, name)) Handled("SECTION CUTS 3 - QUADRILATERAL DEFINITIONS", q); if (Advanced(was, name) is { } ar) Handled(CutAxesTable, ar); Delete($"delete section cut {name}", e => e.DeleteSectionCut(name)); }
         // New frame and shell sections, like one of the same shape and material.
@@ -2265,7 +2289,6 @@ public static partial class SdbSave
         void CableShape(string name, Dictionary<string, string> r, string type, double value)
         {
             var (segments, added, projected, deformed, frames) = (S(r, "NumSegs").Length > 0 ? (int)D(r, "NumSegs") : 1, Z(r, "AddedWt"), Z(r, "ProjLoad"), Yes(r, "UseDefGeom"), Yes(r, "UseFrames"));
-            if (SdbEdits.CableSwitches(type, segments, added, projected, deformed, frames) is { } why) { No($"cable {name} {why}"); return; }
             Do($"cable {name}: shape {type} {N(value)}, {segments} segments, added weight {N(added)}, projected load {N(projected)}{(deformed ? ", deformed geometry" : "")}{(frames ? ", straight frame objects" : "")}",
                 e => e.SetCableShape(name, type, value, segments, added, projected, deformed, frames));
         }
@@ -2328,6 +2351,7 @@ public static partial class SdbSave
 
         // New lanes along frames, as the Lane Definition Data import saves them (sap-kinds-am L01/L02, 2026-12-06).
         var wasLanes = Groups(was, "LANE DEFINITION DATA", "Lane");
+        static List<(string, double, double)> LaneFrames(List<Dictionary<string, string>> rows) => rows.Select(x => (S(x, "Frame"), D(x, "Offset"), D(x, "Width"))).ToList();
         foreach (var (name, rows) in Groups(now, "LANE DEFINITION DATA", "Lane"))
         {
             rows.ForEach(x => Handled("LANE DEFINITION DATA", x));
@@ -2343,14 +2367,13 @@ public static partial class SdbSave
             {
                 had.ForEach(x => Handled("LANE DEFINITION DATA", x));
                 if (Disc(had[0]) != Disc(first) || Edges(had[0]) != edges || S(had[0], "Color") != S(first, "Color")) Data();
-                if (had.Count != rows.Count || had.Zip(rows).Any(p => S(p.First, "Frame") != S(p.Second, "Frame") || D(p.First, "Offset") != D(p.Second, "Offset") || D(p.First, "Width") != D(p.Second, "Width"))) No($"a change to lane {name}");
+                if (had.Count != rows.Count || had.Zip(rows).Any(p => S(p.First, "Frame") != S(p.Second, "Frame") || D(p.First, "Offset") != D(p.Second, "Offset") || D(p.First, "Width") != D(p.Second, "Width"))) { var frames = LaneFrames(rows); Do($"lane {name}: now on {string.Join(", ", frames.Select(f => f.Item1))}", e => e.SetLaneFrames(name, frames)); }
                 continue;
             }
-            if (rows.Any(x => S(x, "LaneFrom") is not ("" or "Frame")) || rows.Select(x => (D(x, "Offset"), D(x, "Width"))).Distinct().Count() != 1) { No($"lane {name}"); continue; }
-            var laneFrames = rows.Select(x => S(x, "Frame")).ToList();
-            var (offset, width) = (D(rows[0], "Offset"), D(rows[0], "Width"));
-            Do($"add lane {name} on {string.Join(", ", laneFrames)}", e => e.AddLane(name, laneFrames, offset, width));
-            var made = Math.Min(Groups(now, "LANE DEFINITION DATA", "Lane").Keys.ToList().IndexOf(name), SdbEdits.LaneColors.Length - 1);
+            if (rows.Any(x => S(x, "LaneFrom") is not ("" or "Frame"))) { No($"lane {name}, from {S(rows[0], "LaneFrom")}"); continue; }
+            var laneFrames = LaneFrames(rows);
+            Do($"add lane {name} on {string.Join(", ", laneFrames.Select(f => f.Item1))}", e => e.AddLane(name, laneFrames));
+            var made = Math.Max(0, Groups(now, "LANE DEFINITION DATA", "Lane").Keys.ToList().IndexOf(name)) % SdbEdits.LaneColors.Length;
             if (Disc(first) != (3, 3, true, 4, true, 10) || edges != ("Default", false, false) || Tint(first) != SdbEdits.LaneColors[made]) Data();
         }
         // A deleted lane (P16b: the model's only lane; SdbEdits.DeleteLane refuses one while others stay).
@@ -2401,19 +2424,26 @@ public static partial class SdbSave
                 }
             }
             var (goneC, addedC) = Diff(T(was, ct), T(now, ct));
-            foreach (var r in goneC) { Handled(ct, r); if (!(goneVehicles.Contains(S(r, "VehClass")) && S(r, "VehName") == S(r, "VehClass"))) No($"deleting or changing vehicle class {S(r, "VehClass")}"); }
+            var nowClasses = T(now, ct).Select(r => S(r, "VehClass")).ToHashSet(StringComparer.Ordinal);
+            var changedClasses = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var r in goneC)
+            {
+                Handled(ct, r);
+                var cn = S(r, "VehClass");
+                if (goneVehicles.Contains(cn) && S(r, "VehName") == cn) continue;
+                if (nowClasses.Contains(cn)) changedClasses.Add(cn);
+                else if (changedClasses.Add(cn)) Do($"delete vehicle class {cn}", e => e.DeleteVehicleClass(cn));
+            }
             var fileClassNames = T(was, ct).Select(r => S(r, "VehClass")).ToHashSet(StringComparer.Ordinal);
             foreach (var r in addedC.Where(r => newVehicles.Contains(S(r, "VehClass")) && S(r, "VehName") == S(r, "VehClass") && D(r, "ScaleFactor") == 1).ToList())
             { Handled(ct, r); addedC.Remove(r); }
             // A new class of one vehicle at scale 1, as the Vehicles 4 - Vehicle Classes import saved it (P17a, 2026-12-16:
             // CPM-CLASS holding CPM-HL). A class of more vehicles, another scale, or a changed class was not in the saves.
-            foreach (var g in addedC.GroupBy(r => S(r, "VehClass"), StringComparer.Ordinal))
+            foreach (var cn in addedC.Select(r => S(r, "VehClass")).Concat(changedClasses.Where(nowClasses.Contains)).Distinct(StringComparer.Ordinal).ToList())
             {
-                var rows = g.ToList();
-                rows.ForEach(x => Handled(ct, x));
-                if (fileClassNames.Contains(g.Key) || rows.Count != 1) { No($"vehicle class {g.Key}"); continue; }
-                var (cn, vn, sf) = (g.Key, S(rows[0], "VehName"), rows[0].ContainsKey("ScaleFactor") ? D(rows[0], "ScaleFactor") : 1);
-                Do($"add vehicle class {cn} ({vn})", e => e.AddVehicleClass(cn, vn, sf));
+                foreach (var x in addedC.Where(r => S(r, "VehClass") == cn)) Handled(ct, x);
+                var held = T(now, ct).Where(r => S(r, "VehClass") == cn).Select(r => (S(r, "VehName"), r.ContainsKey("ScaleFactor") ? D(r, "ScaleFactor") : 1.0)).ToList();
+                Do($"{(fileClassNames.Contains(cn) ? "change" : "add")} vehicle class {cn} ({string.Join(", ", held.Select(h => h.Item1))})", e => e.SetVehicleClass(cn, held));
             }
         }
 
@@ -2508,6 +2538,7 @@ public static partial class SdbSave
             }
             return list.Count == 0 ? null : list;
         }
+        static List<double> MultiLane(List<Dictionary<string, string>> rows) => rows.OrderBy(x => D(x, "NumberLanes")).Select(x => D(x, "ScaleFactor")).ToList();
         static bool SameRows(List<Dictionary<string, string>> a, List<Dictionary<string, string>> b)
         {
             static string Key(Dictionary<string, string> r) => string.Join("|", r.Where(kv => kv.Value.Length > 0).OrderBy(kv => kv.Key, StringComparer.Ordinal)
@@ -2524,6 +2555,13 @@ public static partial class SdbSave
             {
                 var wasAssigns = T(was, "CASE - MOVING LOAD 1 - LANE ASSIGNMENTS").Where(x => S(x, "Case") == name).ToList();
                 var wasLoaded = T(was, "CASE - MOVING LOAD 2 - LANES LOADED").Where(x => S(x, "Case") == name).ToList();
+                var wasFactors = T(was, "CASE - MOVING LOAD 3 - MULTILANE FACTORS").Where(x => S(x, "Case") == name).ToList();
+                if (factors.Count > 0 && factors.Count == wasFactors.Count && !SameRows(wasFactors, factors))
+                {
+                    wasFactors.Concat(factors).ToList().ForEach(x => Handled("CASE - MOVING LOAD 3 - MULTILANE FACTORS", x));
+                    var multi = MultiLane(factors);
+                    Do($"moving load case {name}: MultiLane scale factors {string.Join(", ", multi.Select(N))}", e => e.SetMultiLaneFactors(name, multi));
+                }
                 if (SameRows(wasAssigns, assigns) && SameRows(wasLoaded, lanes)) continue;
                 wasAssigns.ForEach(x => Handled("CASE - MOVING LOAD 1 - LANE ASSIGNMENTS", x));
                 wasLoaded.ForEach(x => Handled("CASE - MOVING LOAD 2 - LANES LOADED", x));
@@ -2538,11 +2576,10 @@ public static partial class SdbSave
             lanes.ForEach(x => Handled("CASE - MOVING LOAD 2 - LANES LOADED", x));
             factors.ForEach(x => Handled("CASE - MOVING LOAD 3 - MULTILANE FACTORS", x));
             var list = Assignments(name, assigns, lanes);
-            if (list is null || S(r, "InitialCond") is not ("" or "Zero" or "ZERO") || S(r, "DesignType") is { Length: > 0 } dt && !dt.Equals("Vehicle Live", StringComparison.OrdinalIgnoreCase)
-                || factors.Any(x => D(x, "ScaleFactor") != 1))
+            if (list is null || S(r, "InitialCond") is not ("" or "Zero" or "ZERO") || S(r, "DesignType") is { Length: > 0 } dt && !dt.Equals("Vehicle Live", StringComparison.OrdinalIgnoreCase))
             { No($"moving load case {name} ({assigns.Count} lane assignments{(factors.Any(x => D(x, "ScaleFactor") != 1) ? ", MultiLane factors other than 1" : "")}): assignments from zero, each with lanes, with SAP2000's MultiLane factors, were in the saves"); continue; }
             owned.Add(("Case", name));
-            Do($"add moving load case {name}: {Says(list)}", e => e.AddMovingCase(name, list));
+            Do($"add moving load case {name}: {Says(list)}", e => e.AddMovingCase(name, list, factors.Any(x => D(x, "ScaleFactor") != 1) ? MultiLane(factors) : null));
         }
         // A new nonlinear static case with P-Delta (Convert Combos to Nonlinear Cases, define_load_case): SdbEdits.
         // AddNonlinearStaticCase, from zero, its other nonlinear parameters SAP2000's defaults (sap-kinds-am N01). A case
@@ -3028,7 +3065,8 @@ public static partial class SdbSave
             var (ji, jj) = (S(r, "JointI"), S(r, "JointJ"));
             var modifier = assign.Count == 1 && S(assign[0], "PropMod").Length > 0 ? D(assign[0], "PropMod") : 1;
             var others = now.Where(kv => kv.Key is not ("CONNECTIVITY - LINK" or "LINK PROPERTY ASSIGNMENTS") && kv.Value.Any(x => S(x, "Link") == name)).Select(kv => kv.Key).ToList();
-            if (prop.Length == 0 || ji.Length == 0 || jj.Length == 0 || ji == jj || others.Count > 0)
+            if (jj.Length == 0) jj = ji; // a one-joint link
+            if (prop.Length == 0 || ji.Length == 0 || others.Count > 0)
             {
                 No($"new link {name} ({(ji == jj || jj.Length == 0 ? "one joint" : $"{ji} to {jj}")}{(prop.Length > 0 ? ", " + prop : ", no property")}" +
                     $"{(others.Count > 0 ? "; " + string.Join(", ", others) : "")}): only a link between two joints with a property was in the saves (P19a)");
@@ -3107,6 +3145,22 @@ public static partial class SdbSave
         {
             var (gone, added) = Diff(T(was, t), T(now, t));
             foreach (var r in gone.Concat(added)) if (Owned(r)) Handled(t, r);
+        }
+        // A row left over in the file with one of the same name in the Engine: its fields changed in place.
+        foreach (var t in was.Keys.Intersect(now.Keys, StringComparer.OrdinalIgnoreCase).Where(t => !Covered.Contains(t)).ToList())
+        {
+            var (gone, added) = Diff(T(was, t), T(now, t));
+            gone.RemoveAll(r => handled.Contains(t + "|" + Row(r)) || Plain(t, r)); added.RemoveAll(r => handled.Contains(t + "|" + Row(r)) || Plain(t, r));
+            if (gone.Count == 0 || gone.Count != added.Count || gone.Count > 60) continue;
+            foreach (var old in gone)
+            {
+                // The same first field, and among rows of it the one with the most fields alike (a function's points).
+                var id = old.Keys.FirstOrDefault(k => k != "GUID" && S(old, k).Length > 0);
+                var r = added.Where(x => gone.Count == 1 || id is not null && S(x, id) == S(old, id)).MaxBy(x => old.Count(k => S(x, k.Key) == k.Value));
+                if (r is null) continue;
+                added.Remove(r); Handled(t, old); Handled(t, r);
+                Change(t, old, r, $"{t[..1]}{t[1..].ToLowerInvariant()} {(id is null ? "" : S(old, id))}".TrimEnd());
+            }
         }
         foreach (var d in Differences(was, now))
         {

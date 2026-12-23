@@ -25,7 +25,9 @@ public sealed partial class SdbEdits
         var points = List("Points");
         var i = Find(points, JName, jointI, "joint", "S_POINTOBJECTS", 3);
         var j = Find(points, JName, jointJ, "joint", "S_POINTOBJECTS", 3);
-        if (i == j) throw Refused($"link {name} from a joint to itself (a one-joint link): P19a showed a link between two joints only");
+        // A one-joint link, joined to the ground: its joint twice, no length and SAP2000's default axes for it, axis 1 along Z (Ahmed
+        // 2026-12-23: try what has no save; P19a showed a link between two joints).
+        if (i == j) NotProven($"one-joint link {name} at {jointI}");
         var prop = List("LinkProperties").FindIndex(x => x.Field("Name")?.Text == property);
         if (prop < 0) throw new InvalidDataException($"The model has no link property {property}.");
         var list = List("Links", create: true);
@@ -41,13 +43,13 @@ public sealed partial class SdbEdits
         var (a, b) = (i.Items!, j.Items!);
         double dx = b[JX].Double - a[JX].Double, dy = b[JY].Double - a[JY].Double, dz = b[JZ].Double - a[JZ].Double;
         SetDouble(f[6], Math.Sqrt(dx * dx + dy * dy + dz * dz));
-        var axes = FrameAxes(dx, dy, dz);
+        var axes = i == j ? FrameAxes(0, 0, 1) : FrameAxes(dx, dy, dz);
         SetAxes(f[15], axes);
         SetAxes(f[16], axes);
         list.Add(link);
         Recount("Links");
         Connect(i, LinkObject, list.Count);
-        Connect(j, LinkObject, list.Count);
+        if (i != j) Connect(j, LinkObject, list.Count);
         return name;
     }
 
