@@ -70,7 +70,7 @@ static class SafeDesignCodeTests
                     Check(changed.Count == 0, code.Code + " also changed " + string.Join(", ", changed));
                 }
             }));
-            yield return ($"safe design code: {which}, a code's own factor and back to ACI; the rest refused by name", () => InFolder(dir =>
+            yield return ($"safe design code: {which}, a code's own factor and back to ACI; one newer than the file refused by name", () => InFolder(dir =>
             {
                 var (one, two) = (Path.Combine(dir, "one.FDB"), Path.Combine(dir, "two.FDB"));
                 var r = Save(start, one, m => { ProgramForms.SetCode(m, "slab", "BS 8110-97"); ProgramForms.Set(m, Table + "BS 8110-97", new Dictionary<string, string> { ["GammaConc"] = "1.4", ["GammaSteel"] = "1.15" }); });
@@ -94,10 +94,17 @@ static class SafeDesignCodeTests
                 var australian = Save(start, two, m => { ProgramForms.SetCode(m, "slab", "AS 3600-2018"); ProgramForms.Set(m, Table + "AS 3600-2018", new Dictionary<string, string> { ["PhiTen"] = "0.8" }); });
                 Check(australian.Written && Record(two, "ConcreteSlab").Items![5].Double == 0.8 && Record(two, "ConcreteSlab").Items![1].Double == 0.9 && Record(two, "Concrete").Items![30].Double == 0.8, "AS 3600's PhiTen: " + string.Join(" | ", australian.Refused));
                 File.Delete(two);
-                foreach (var code in new[] { "TS 500-2000", "Italian NTC 2008", "Eurocode 2-2023", "CSA A233-19", "ACI 318-25" })
+                foreach (var code in new[] { "Eurocode 2-2023", "KDS 14 20 00:2022", "ACI 318-25" })
                 {
                     var no = Save(start, two, m => ProgramForms.SetCode(m, "slab", code));
                     Check(!no.Written && no.Refused.Any(x => x.Contains(code, StringComparison.Ordinal)), code + " is not refused by name: " + string.Join(" | ", no.Refused));
+                }
+                // A code of the form's list whose factors' places are not known: its name alone, said to be not proven.
+                foreach (var code in new[] { "TS 500-2000", "Italian NTC 2008" })
+                {
+                    var named = Save(start, two, m => ProgramForms.SetCode(m, "slab", code));
+                    Check(named.Written && Record(two, "ConcreteSlab").Items![0].Text == code && (named.Unproven ?? []).Any(x => x.Contains(code, StringComparison.Ordinal)), code + " by name: " + string.Join(" | ", named.Refused));
+                    File.Delete(two);
                 }
                 // Two places hold Eurocode's 1.15, bars and tendons: which is which is not known.
                 var kept = Save(start, two, m => { ProgramForms.SetCode(m, "slab", "Eurocode 2-2004"); ProgramForms.Set(m, Table + "Eurocode 2-2004", new Dictionary<string, string> { ["GammaSteel"] = "1.1" }); });

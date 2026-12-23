@@ -5,6 +5,7 @@ using CsiProMax.Assistant.Tools;
 using CsiProMax.E2k;
 using CsiProMax.Model;
 using CsiProMax.ProgramFiles;
+using static CsiProMax.ProgramFiles.RecordLayouts;
 
 /// <summary>What the every-option and every-command run of 2026-12-23 still found refused, or said differently, on the
 /// small real file 00-base. Needs CPM_EDB_SAMPLES (edits/00-base.EDB).</summary>
@@ -88,6 +89,29 @@ static class EdbSmallFileRefusalsTests
             NothingLeft(file);
         });
 
+        // COL400 is ETABS's own 400 x 400 column in this file in mm: the Engine's must have the same bars drawn, bar for bar.
+        yield return ("edb save: a new 400 x 400 column in a file in mm has the bars ETABS drew in its own COL400, and 5 x 4 bars at a cover of 50 stand where they should (00-base)", () =>
+        {
+            var link = Open(baseFile, out var work);
+            Call(link, "add_section", new { name = "CPM-C400", kind = "column", depth = 400, width = 400, material = link.Model.FrameSections.Find(f => f.Name == "COL400")!.Material });
+            Save(link);
+            // ETABS holds the bar's 314.2 mm2 in single precision (314.20001220703125), so its bars are 4e-8 of ours apart.
+            List<double[]> Bars(string section) => Drawn(work, section).Select(b => b.Items!.Where(v => v.Kind != Kind.Text).Select(v => v.Kind == Kind.Double ? v.Double : v.Number).ToArray()).ToList();
+            var (ours, theirs) = (Bars("CPM-C400"), Bars("COL400"));
+            var off = ours.Zip(theirs).Where(p => p.First.Length != p.Second.Length || p.First.Zip(p.Second).Any(v => Math.Abs(v.First - v.Second) > 1e-7 * Math.Max(1, Math.Abs(v.Second)))).ToList();
+            Check(ours.Count == 12 && theirs.Count == 12 && off.Count == 0, $"{ours.Count} bars against ETABS's {theirs.Count}, {off.Count} off: " + string.Join(" | ", off.Take(3).Select(p => string.Join(" ", p.First) + " not " + string.Join(" ", p.Second))));
+            Call(link, "define_frame_rebar", new { section = "CPM-C400", values = new Dictionary<string, object> { ["COVER"] = 50, ["PATTERN"] = "R-5-4" } });
+            Save(link);
+            var bars = Drawn(work, "CPM-C400").Select(b => (X: b.Field("X")!.Double, Y: b.Field("Y")!.Double, D: b.Field("Diameter")!.Double, A: b.Field("Area")!.Double)).ToList();
+            var tie = Math.Sqrt(4 * 78.5 / Math.PI);
+            Check(bars.Count == 14, bars.Count + " bars, not 14");
+            Check(bars.All(b => Math.Abs(b.A - 314.2) < 1e-3 && Math.Abs(b.D - Math.Sqrt(4 * b.A / Math.PI)) < 1e-9), "the bars' own size");
+            var inset = 50 + tie + bars[0].D / 2;
+            Check(Math.Abs(bars.Min(b => b.X) - inset) < 1e-6 && Math.Abs(bars.Max(b => b.X) - (400 - inset)) < 1e-6 && Math.Abs(bars.Min(b => b.Y) - inset) < 1e-6 && Math.Abs(bars.Max(b => b.Y) - (400 - inset)) < 1e-6,
+                $"bars from {bars.Min(b => b.X)} to {bars.Max(b => b.X)}, not {inset} from each face");
+            NothingLeft(work);
+        });
+
         yield return ("export .e2k: a code load is said in ETABS's own SEISMIC line, saved or not (00-base)", () =>
         {
             var link = Open(baseFile, out var work);
@@ -112,6 +136,8 @@ static class EdbSmallFileRefusalsTests
         link.Replace(ProgramModelOpen.ReadItself(work)!.Model, "");
         return link;
     }
+
+    static List<Value> Drawn(string file, string section) => ProgramModel.ReadOnly(ProgramFile.Read(file)).Section(2).Field("FrameSections")!.Items!.First(f => f.Field("Name")?.Text == section).Field("Rebars")!.Items!;
 
     static LineAssign Beam(StructuralModel m) => m.LineAssigns.First(a => m.Line(a.Label)!.Kind == LineKind.Beam);
 

@@ -79,7 +79,7 @@ public sealed partial class SdbEdits
     }
 
     /// <summary>The row SAP2000's "Local Axes Assignments 2 - Advanced" has for an object, null when its axes are not advanced.</summary>
-    internal static Dictionary<string, string>? AdvancedRow(string kind, Value record, Func<long, string> joint, Func<long, string>? system = null)
+    public static Dictionary<string, string>? AdvancedRow(string kind, Value record, Func<long, string> joint, Func<long, string>? system = null)
     {
         var at = AxesAt(kind);
         if (record.Items![at.Angle].Bytes is not { Length: 9 } angle || angle[8] == 0) return null;

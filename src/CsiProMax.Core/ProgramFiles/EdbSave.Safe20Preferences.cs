@@ -20,7 +20,7 @@ public static partial class EdbSave
         var records = ProgramModel.Open(file);
         Safe20CodeWords(records, before, target);
         Safe20CodeRows(records, before, target);
-        if (target.DefinitionTables is not { } tables) return;
+        if (target.DefinitionTables is not { } tables) { SlabFactorWords(file, target); return; }
         foreach (var (full, rows) in SafeTables.Of(target).ToList())
         {
             var bare = full[SafeTables.Prefix.Length..];
@@ -44,6 +44,7 @@ public static partial class EdbSave
                 }
             if (row.Count == 0) tables.Remove(table);
         }
+        SlabFactorWords(file, target);
         if (tables.GetValueOrDefault(CrackingTable) is [var cracking] && EdbModel.OptionRows(file).GetValueOrDefault(CrackingTable) is [var inFile])
             (before.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase))[CrackingTable] = [inFile.Where(kv => cracking.ContainsKey(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value)];
     }
@@ -127,6 +128,27 @@ public static partial class EdbSave
             if (!SameValue(E2kText.Number(got[key]), value)) yield return $"{SlabPreferenceTable}{code} {key} is {E2kText.Number(got[key])} in the file, {value} in the Engine";
     }
 
+    /// <summary>The strength reduction factors' words are the ACI codes' own (EdbModel.Safe20SlabPreferences): a model changed to
+    /// another code has them no more, and one changed to an ACI code has the ones the file kept for it.</summary>
+    static void SlabFactorWords(ProgramFile file, StructuralModel target)
+    {
+        var lines = target.Passthrough.Find(x => x.Heading == SlabDefs.SlabPreferences)?.Lines;
+        var at = lines?.FindIndex(l => E2kText.Tokenize(l) is { Count: > 2 } t && t[0] == "CONCRETESLABPREFERENCE" && t[1] == "CODE") ?? -1;
+        if (at < 0) return;
+        var tokens = E2kText.Tokenize(lines![at]);
+        var factors = EdbModel.Safe20SlabPreferenceFields.Where(f => f.Word.StartsWith("PHI", StringComparison.Ordinal)).ToList();
+        var aci = E2kText.Unquote(tokens[2]).StartsWith("ACI 318", StringComparison.Ordinal);
+        if (aci == tokens.Contains(factors[0].Word)) return;
+        if (aci)
+        {
+            if (ProgramModel.Open(file).Section(8).Field("ConcreteSlab") is not { } p) return;
+            tokens.InsertRange(3, factors.SelectMany(f => new[] { f.Word, E2kText.Number(p.Items![f.Field].Double) }));
+        }
+        else foreach (var (word, _, _) in factors)
+            if (tokens.IndexOf(word) is var i and > 0) tokens.RemoveRange(i, 2);
+        lines[at] = "  " + string.Join("  ", tokens);
+    }
+
     static void Safe20SlabPreferencePlan(StructuralModel was, StructuralModel now, List<string> lineDiffs, HashSet<string> taken, Action<string, Action<EdbEdits>> Do, Action<string> No)
     {
         var (a, b) = (ProgramForms.E2kPreferences(was, "slab"), ProgramForms.E2kPreferences(now, "slab"));
@@ -134,8 +156,11 @@ public static partial class EdbSave
         {
             var (old, value) = (a.GetValueOrDefault(word), b.GetValueOrDefault(word));
             if (SameValue(old, value)) continue;
+            // The file keeps every code's factors; the ACI ones only have no words while another code is chosen (SlabFactorWords).
+            var factor = word.StartsWith("PHI", StringComparison.Ordinal);
+            if (factor && value is null) continue;
             if (word == "CODE" && value is not null) Do($"slab design code {value}", e => e.SetSafe20DesignCode(value));
-            else if (old is not null && EdbModel.Safe20SlabPreferenceFields.Any(f => f.Word == word) && E2kText.TryNumber(value, out var number))
+            else if ((old is not null || factor) && EdbModel.Safe20SlabPreferenceFields.Any(f => f.Word == word) && E2kText.TryNumber(value, out var number))
                 Do($"slab design preference {word} {E2kText.Number(number)}", e => e.SetSafe20SlabPreference(word, number));
             else No($"the slab design preference {word} {value}".TrimEnd());
         }
