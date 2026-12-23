@@ -223,7 +223,8 @@ public sealed partial class EdbEdits
         return o;
     }
 
-    static int? ThicknessAt(Value shell) => shell.Format == 30 && shell.Field("LegMaterialValues") is { } values ? shell.Items!.IndexOf(values) - 1 : null;
+    // The kind stands before the numbers in ETABS's areas and SAFE 22.7's. SAFE 20.1 keeps the numbers with no kind before them, so there it is refused.
+    static int? ThicknessAt(Value shell) => shell.Class == "Shell" && shell.Field("LegMaterialValues") is { } values ? shell.Items!.IndexOf(values) - 1 : null;
 
     /// <summary>Assign > Shell > Thickness Overwrites, by corner from 1; none takes them off (AS1c: the 0 and the zeros of an area with none).</summary>
     public void SetAreaThicknesses(string area, IReadOnlyDictionary<int, double> thickness)
