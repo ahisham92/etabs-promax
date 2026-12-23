@@ -658,7 +658,7 @@ static class ExtrasTests
             object Grids(string first, int n, double step) => Enumerable.Range(0, n).Select(i => new { label = first == "A" ? ((char)('A' + i)).ToString() : (i + 1).ToString(), at = i * step }).ToArray();
             var stories = new[] { new { name = "Story1", height = 3.5 }, new { name = "Story2", height = 3.0 }, new { name = "Story3", height = 3.0 }, new { name = "Story4", height = 3.0 } };
             var counts = new Dictionary<string, StructuralModel>();
-            foreach (var kind in QuickTemplates.Kinds)
+            foreach (var kind in QuickTemplates.Kinds.Except(QuickTemplates.SafeOnly)) // SAFE's own: SafeKeptTests
             {
                 var link = new OfflineEtabs();
                 Run(link, "new_model", new
