@@ -84,8 +84,9 @@ public static partial class EdbSave
         Do($"add layered {(wall ? "wall" : "slab")} property {n} ({layers.Count} layers)", e => { e.AddLayeredShellProperty(n, wall, material, colour, layers); if (slabType != "Slab") e.SetShellLayers(n, slabType, layers); e.SetShellPropertyModifiers(n, modifiers); });
     }
 
-    /// <summary>A layered property's layers from its lines, or null when they cannot be written, which <paramref name="No"/> says.</summary>
-    static List<EdbEdits.ShellLayer>? LayersOf(ShellSection sp, Action<string> No)
+    /// <summary>A layered property's layers from its lines, or null when they cannot be written, which <paramref name="No"/> says. One the file
+    /// has (<paramref name="changed"/>) keeps its notional size, which SectionChangePlan writes on its own.</summary>
+    static List<EdbEdits.ShellLayer>? LayersOf(ShellSection sp, Action<string> No, bool changed = false)
     {
         var layers = new List<EdbEdits.ShellLayer>();
         foreach (var line in sp.Lines.Where(LayerLine))
@@ -96,7 +97,7 @@ public static partial class EdbSave
         if (sp.Get("SLABTYPE") is "Ribbed" or "Waffle") { No($"{sp.Get("SLABTYPE")!.ToLowerInvariant()} slab {sp.Name} made of layers (its ribs already say what it is made of, and no save of ETABS shows the two together)"); return null; } // ETABS itself
         if (layers.Count == 0) { No($"layered property {sp.Name} without its layers (give it at least one)"); return null; }
         if (sp.Material.Length == 0) { No($"layered property {sp.Name} without its MATERIAL"); return null; }
-        if (sp.Lines.SelectMany(l => l.Where((_, i) => i % 2 == 0)).FirstOrDefault(k => !LayeredKeys.Contains(k)) is { } other) { No($"layered property {sp.Name} with {other}"); return null; }
+        if (sp.Lines.SelectMany(l => l.Where((_, i) => i % 2 == 0)).FirstOrDefault(k => !LayeredKeys.Contains(k) && !(changed && k == NotionalWord)) is { } other) { No($"layered property {sp.Name} with {other}"); return null; }
         return layers;
     }
 

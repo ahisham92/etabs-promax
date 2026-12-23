@@ -28,6 +28,7 @@ public static partial class EdbSave
             var row = tables.GetValueOrDefault(bare)?.FirstOrDefault() ?? [];
             foreach (var (label, value) in rows[0]) row[SafeTables.All[bare].FirstOrDefault(f => f.Label == label).Key ?? label] = value;
             tables[bare] = [row];
+            if (row.GetValueOrDefault("ReinfSource") is { } source && source.StartsWith("Quick", StringComparison.OrdinalIgnoreCase)) row["ReinfSource"] = "Quick";
             tables.Remove(full);
         }
         var held = ProgramForms.E2kPreferences(target, "slab");
@@ -40,6 +41,13 @@ public static partial class EdbSave
                 if ((code is null or { Aci: true } || !word.StartsWith("PHI", StringComparison.Ordinal)) && held.ContainsKey(word) && row.TryGetValue(key, out var text) && E2kText.TryNumber(text, out var value))
                 {
                     ProgramForms.SetPreferenceItems(target, "slab", new Dictionary<string, string> { ["e2k:" + word] = E2kText.Number(value) });
+                    row.Remove(key);
+                }
+            foreach (var (word, key) in EdbModel.Safe20SlabChoiceFields)
+                if (held.ContainsKey(word) && row.TryGetValue(key, out var chosen) && chosen.Length > 0)
+                {
+                    if (word == "INNERLAYER" && chosen.StartsWith("Layer ", StringComparison.Ordinal)) chosen = chosen["Layer ".Length..];
+                    ProgramForms.SetPreferenceItems(target, "slab", new Dictionary<string, string> { ["e2k:" + word] = chosen });
                     row.Remove(key);
                 }
             if (row.Count == 0) tables.Remove(table);
@@ -162,6 +170,7 @@ public static partial class EdbSave
             if (word == "CODE" && value is not null) Do($"slab design code {value}", e => e.SetSafe20DesignCode(value));
             else if ((old is not null || factor) && EdbModel.Safe20SlabPreferenceFields.Any(f => f.Word == word) && E2kText.TryNumber(value, out var number))
                 Do($"slab design preference {word} {E2kText.Number(number)}", e => e.SetSafe20SlabPreference(word, number));
+            else if (old is not null && value is not null && EdbModel.Safe20SlabChoiceFields.Any(f => f.Word == word)) Do($"slab design preference {word} {value}", e => e.SetSafe20SlabChoice(word, value));
             else No($"the slab design preference {word} {value}".TrimEnd());
         }
         foreach (var (code, key, value) in Safe20FactorChanges(was, now))
@@ -176,6 +185,7 @@ public static partial class EdbSave
         foreach (var (key, value) in CrackingChanges(was, now))
             if (key == "MinTenRat" && E2kText.TryNumber(value, out var ratio)) Do($"least tension rebar for cracking {E2kText.Number(ratio)}", e => e.SetAnalysisOption("cracking-min-tension", value));
             else if (key == "MinCompRat" && E2kText.TryNumber(value, out var compression)) Do($"least compression rebar for cracking {E2kText.Number(compression)}", e => e.SetAnalysisOption("cracking-min-compression", value));
+            else if (key is "ReinfSource" or "TopSpacing" or "BotSpacing") Do($"analysis option {key} {value}", e => e.SetRunOption(key, value));
             else No($"the {CrackingTable} item {key} {value}");
     }
 

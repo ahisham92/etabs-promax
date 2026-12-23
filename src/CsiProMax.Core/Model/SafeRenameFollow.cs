@@ -17,7 +17,7 @@ public static class SafeRenameFollow
         var (old, made) = (E2kText.Quote(was), E2kText.Quote(name));
         bool Names(List<string> t, int i) => t[i] == old && i > 0 && kind switch // the word before the name says what it names
         {
-            "material" => t[i - 1].EndsWith("MATERIAL", StringComparison.Ordinal),
+            "material" => t[i - 1].EndsWith("MATERIAL", StringComparison.Ordinal) || t[i - 1] == "REBARMAT", // the strips' design overwrites (Ehab's RC-PN, 2026-12-23)
             "pattern" => i == 2 && t[0] is "DBTABLESETLOADPATTERN" or "MASSSOURCELOAD" || i == 1 && t[0] is "SEISMIC" or "WIND" or "WINDEXPOSURE"
                 || t[i - 1] == "LOADPAT" || t[i - 1] == "LOADNAME" && E2kText.Value(t, "LOADTYPE") == "\"Load Pattern\"",
             "case" => i == 2 && t[0] == "DBTABLESETLOADCASE" || t[i - 1] is "INITCOND" or "MODALCASE" or "USERMODALCASE" or "HYPERSTATICCASE",

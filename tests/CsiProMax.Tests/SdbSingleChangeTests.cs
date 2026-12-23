@@ -143,6 +143,21 @@ static class SdbSingleChangeTests
             var general = m.DefinitionTables![DefineTables.SapLinkGeneral][0];
             if (general["LinkType"] != "Rubber Isolator" || general["Mass"] != "2" || DefineTables.HasRow(m, DefineTables.SapLinkLinear, "L1") || m.DefinitionTables["Link Property Definitions 07 - Rubber Isolator"] is not [var i] || i["TransKE"] != "30") throw new Exception("the type did not follow");
         });
+        yield return ("sdb single changes: an Absolute Add combination has SAP2000's own word, Abs Add, in its table", () =>
+        {
+            var m = new StructuralModel { Target = "sap2000" };
+            m.Combos.Add(new LoadCombo { Name = "C1", Lines = [["TYPE", "\"Absolute Add\""], ["LOADCASE", "\"DEAD\"", "SF", "1"]] });
+            var text = S2kWriter.Write(m, "a.s2k").Text;
+            var row = Rows(Lines(text)).Find(r => r.Table == "COMBINATION DEFINITIONS") ?? throw new Exception("the combination was left out");
+            if (row["ComboType"] != "Abs Add") throw new Exception(string.Join(" ", row.Fields));
+            if (S2kReader.Read(text, "a").Model.Combos[0].Lines[0][1].Trim('"') != "Absolute Add") throw new Exception("read back as another type");
+        });
+        yield return ("sdb single changes: a load case given another type leaves the tables of the old one", () =>
+        {
+            foreach (var (table, type, stays) in new[] { ("Case - Static 1 - Load Assignments", "LinStatic", true), ("Case - Static 4 - Nonlinear Parameters", "LinStatic", false), ("Case - Static 4 - Nonlinear Parameters", "NonStatic", true),
+                         ("Case - Modal 1 - General", "LinModal", true), ("Case - Modal History 1 - General", "LinModal", false), ("Case - Modal History 6 - Nonlinear Parameters", "LinModHist", false), ("Case - Moving Load 1 - Lane Assignments", "LinMoving", true) })
+                if (SapLoadTables.OfType(table, type) != stays) throw new Exception($"{table} for {type}");
+        });
         if (Environment.GetEnvironmentVariable("CPM_SAP_SINGLE") is not { Length: > 0 } folder) yield break;
         // CPM_SAP_SINGLE_SEED = a file to make: the model with everything the option cases add in it, so the kinds the model has none
         // of are there to be changed.

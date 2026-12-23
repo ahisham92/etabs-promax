@@ -783,7 +783,7 @@ public static class S2kWriter
             Dictionary<string, string>? Of(string table) => data.TryGetValue(table, out var r) && r.Count > 0 ? r[0] : null;
             var type = mat.Type.ToLowerInvariant() switch
             {
-                "concrete" => "Concrete", "steel" => "Steel", "rebar" => "Rebar", "tendon" => "Tendon", "aluminum" => "Aluminum", "coldformed" => "ColdFormed", _ => "NoDesign",
+                "concrete" => "Concrete", "steel" => "Steel", "rebar" => "Rebar", "tendon" => "Tendon", "aluminum" => "Aluminum", "coldformed" => "ColdFormed", _ => "Other",
             };
             var uniaxial = type is "Rebar" or "Tendon";
             // Orthotropic, from SAP2000's Material Property Options (forms recount 2026-12-14): its E2 E3, G13 G23, U13 U23
@@ -836,7 +836,7 @@ public static class S2kWriter
                     if (!more.TryGetValue("MATERIAL PROPERTIES 03F - TENDON DATA", out var tendons)) more["MATERIAL PROPERTIES 03F - TENDON DATA"] = tendons = [];
                     tendons.Add(Row(("Material", mat.Name), ("Fy", N(mat.Number("FY") ?? 0)), ("Fu", N(mat.Number("FU") ?? mat.Number("FY") ?? 0)), ("SSCurveOpt", "270 ksi"), ("SSHysType", "Kinematic"), ("FinalSlope", "-0.1")));
                     break;
-                case "NoDesign":
+                case "Other":
                     notes.Add($"Material {mat.Name} ({mat.Type}) goes across as a no-design material.");
                     break;
             }
@@ -1187,7 +1187,7 @@ public static class S2kWriter
                     : cases.TryGetValue(item, out var t) && t.StartsWith("Modal", StringComparison.OrdinalIgnoreCase) ? "Linear Modal" : "Linear Static";
                 var sf = E2kText.Unquote(E2kText.Value(l, "SF") ?? "1");
                 rows.Add(first
-                    ? Row(("ComboName", c.Name), ("ComboType", type), ("AutoDesign", "No"), ("CaseType", caseType), ("CaseName", item), ("ScaleFactor", sf),
+                    ? Row(("ComboName", c.Name), ("ComboType", type.Equals("Absolute Add", StringComparison.OrdinalIgnoreCase) ? "Abs Add" : type), ("AutoDesign", "No"), ("CaseType", caseType), ("CaseName", item), ("ScaleFactor", sf),
                         ("SteelDesign", "None"), ("ConcDesign", "None"), ("AlumDesign", "None"), ("ColdDesign", "None"))
                     : Row(("ComboName", c.Name), ("CaseType", caseType), ("CaseName", item), ("ScaleFactor", sf)));
                 first = false;

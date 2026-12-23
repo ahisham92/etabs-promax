@@ -20,7 +20,13 @@ public sealed partial class EdbEdits
     {
         // ASCE7-05 2: W07 of FINALSAVES2 (ETABS Plus 23.2, 2026-12-17), the code's field 0 -> 2 with field 10 at 1.
         ["ASCE7-05"] = 2, ["ASCE7-10"] = 3, ["Eurocode 1991:2002"] = 6, ["UBC97"] = 12,
+        // The others by the form's own list, which these four are numbered by from 1: no save shows them (2026-12-23).
+        ["ASCE7-95"] = 1, ["AS/NZS 1170.1-2002"] = 4, ["Chinese GB 50009-2012"] = 5, ["Hong Kong COP 2011"] = 7, ["Indian IS 875-1987"] = 8,
+        ["NBCC95"] = 9, ["NBCC2005"] = 10, ["NBCC2010"] = 11, ["KBC 2009"] = 13,
     };
+
+    /// <summary>The codes whose number a save shows.</summary>
+    public static bool LlrfCodeProven(int code) => code is 2 or 3 or 6 or 12;
 
     /// <summary>One method of the form with its values, in the model's length unit.</summary>
     public sealed record LlrfSpec(int Method, int Code, double Rate, double MinArea, bool DefaultMin, double Single, double Multiple,
