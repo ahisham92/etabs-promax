@@ -89,15 +89,15 @@ JOISTDATAARRAY@1: s:Name i i:JoistType d:Depth d:UnitWt d i i:Color b d:Analysis
 JOISTCAPACITYARRAY@1: d:SpanLength d:TLCap d:LLDeflCap d:I33
 SHELLSECTIONARRAY@1: s:Name s s:Notes i:Material d:MatAngle b i:Type d:Thickness d:BendThick d d i:Color d i i L(d):Modifiers b b L(d) L(d) x5 i:NumLayers L(o):Layers b:RebarOpt x3 x8 x8 x8 x8 i:RebarMaterial i:DrillDOF b o:TimeDependent
 SOLIDPROPERTYARRAY@1: s:Name s s:Notes i:NoIncompatible i:Material L(d):MaterialAngles i:Color b b L(d) L(d) W2600(d b b b) V2600(b*5)   # SAP2000 26: six of these bytes come after the list instead (written even when there is no solid property)
-NLLINKPROPARRAY@5: s:Name s:Guid s:Notes x235 L(d):Stiffness L(d):Damping x282 L(b):Dofs L(b):Fixed L(b):Nonlinear (x2068 L(b) x1) i:Color x62   # sap-writer-z z004/z005 (2026-12-05): a linear link; Stiffness and Damping are the 6x6 upper triangles by rows (U1 at 0, U2 at 2, U3 at 5, R1 at 9, R2 at 14, R3 at 20); the link list is the first byte of what was x3
+NLLINKPROPARRAY@5: s:Name s:Guid s:Notes x235 L(d):Stiffness L(d):Damping x282 L(b):Dofs L(b):Fixed L(i):Nonlinear o o o o o o i:NumPoints L(o):Points x1 i:Color x62   # sap-writer-z z004/z005 (2026-12-05): a linear link; Stiffness and Damping are the 6x6 upper triangles by rows (U1 at 0, U2 at 2, U3 at 5, R1 at 9, R2 at 14, R3 at 20); the link list is the first byte of what was x3; Fixed = the nonlinear directions, Nonlinear = each one's hysteresis, then its values and a multilinear link's points (SC1a, 2026-12-23)
+NLLINKMULTILINEARPOINTS@1: b i:Dof d:Force d:Displ
 # Frequency dependent link properties (P1, pc-captures/tonight, SAP2000 26.3, 2026-12-14: CPM-FD1 made in Define > Section
 # Properties > Frequency Dependent Links with the window's defaults): the list sits in the byte after the link properties,
 # 0 in every file before. The record keeps a list of 21 blocks (the 6x6 upper triangle by rows, as a link's stiffness), the
 # first with one point of zeros and the others empty, a list of 21 bytes (all 0), a byte, the colour and a last byte (1).
 NLLINKFDPROPARRAY@1: s:Name s:Guid s:Notes L(o):Terms L(b):Flags b i:Color b
 FDPROPARRAY@1: i L(d) L(d) L(d)
-# sap2000-objects part 3 00_base3 (SAP2000 26.3, 2026-12-04, link LIN1 of Quick Draw Link): the 2075 bytes before the colour
-# end with a list of bytes, 0 there (none) and one 0 in z004; it is grouped so the fields after it keep their places.
+# The list of points of a link that has none: empty in LIN1 of Quick Draw Link (sap2000-objects part 3, 2026-12-04), one empty record in z004.
 TYVectorSpecification@1: i i i i d d d d
 S_POINTOBJECTS@3: s:Name x38 s:Guid i d:X d:Y d:Z d d d d:R d:Theta d d d i:NumConnected i i:Restraint b b L(b) L(b) x28 i o o M(d) M(d) i d d d i x37 i:Number L(i):ConnectedTypes L(i):ConnectedObjects x8
 S_LINEOBJECTS@4: s:Name x60 s:Guid i b i i:JointI i:JointJ i:Section d d d i i b:UseMaxSpacing d:MaxStationSpacing i:MinNumStations x27 d d b b i i i b b b x30 L(i):Releases b b L(b) L(b) x9 i:Number o M(d) M(d) b i x18 i i L(o):CurvePoints L(d) x12 o:PTTendon o:Cable x49 o:Curve i i i x83 i i x68 o:RebarRatio x8   # a curved frame keeps its points after the two tables (SAP2000 26 sample); a straight one writes no points there

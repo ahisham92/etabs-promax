@@ -200,6 +200,58 @@ static class SolvedResultsTests
             Check(lines.Count == 2 && lines.All(l => l.Contains("is the same as") && l.Contains("AreaForceShell")), string.Join(" / ", lines));
         }, "s5"));
 
+        foreach (var (name, cases, calls) in new[] { ("m5", Cases, Calls.ToArray()), ("s5", new[] { "DEAD", "LIVE", "PX", "TEMP", "MODAL", "P-DELTA" }, Calls.Where(c => c != "AreaStrainShell").ToArray()) })
+            yield return ($"results worked out at once: the frames' and shells' modes of {name} are the program's own, asked last, and kept when it does not come back from them (large timed run, 2026-12-23)", () => With((folder, fake, link) =>
+            {
+                string results = Path.Combine(folder, "results"), modal = cases.First(c => c.Equals("Modal", StringComparison.OrdinalIgnoreCase));
+                NumericResults.Writer Start()
+                {
+                    var w = new NumericResults.Writer(results, "S", cases, _ => { }) { YModel = Path.Combine(folder, name == "m5" ? "m5.EDB" : "s5.sdb") };
+                    w.Fast(link, calls); w.Prove(link, true); w.Prove(link, false); w.Probe(link, calls); w.Finish(link, []);
+                    return w;
+                }
+                var members = calls.Where(c => !c.StartsWith("Joint")).ToList();
+                // the capture of m5 has the modes of its frames' forces only; SAP2000's has every mode of every call
+                var given = members.Where(c => fake.Rows(c, [modal]).Rows.Count > 0).ToList();
+                Check(given.Contains("FrameForce") && (name == "m5" || given.Count == members.Count), string.Join(", ", given));
+                var w = Start();
+                Check(!fake.Asked.Any(a => members.Contains(a.Call) && a.Cases.Contains(modal)), "the modes are not asked before the end");
+                Check(w.Missing.Count == 0, string.Join("; ", w.Missing));
+                Check(members.All(c => SolvedResults.Of(results)!.Unproven(c, modal)!.StartsWith("not proven")), "they are shown, and say they are not proven");
+                fake.Asked.Clear();
+                fake.Silent = modal;
+                var silent = w.ProveModes(link);
+                Check(fake.Asked.Count == 1 && silent.Count == members.Count && silent.All(l => l.Contains("not proven")), "a program that does not come back is asked once: " + fake.Asked.Count + "; " + string.Join("; ", silent));
+                Check(members.All(c => NumericResults.Load(results, c, Array.IndexOf(cases, modal)).Rows > 0), "and the results stay");
+                fake.Silent = null;
+                var said = w.ProveModes(link);
+                Check(said.Count == members.Count && said.Where(l => given.Contains(l.Split(' ')[0])).All(l => l.Contains("row by row")), string.Join("; ", said));
+                foreach (var call in given)
+                {
+                    Check(SolvedResults.Of(results)!.Unproven(call, modal) is null, call + " is proven");
+                    var all = NumericResults.Load(results, call, Array.IndexOf(cases, modal));
+                    var step = all.Numbers.First(n => n.Name == "StepNum").Values;
+                    var (fields, rows) = fake.Rows(call, [modal]);
+                    var first = Enumerable.Range(0, all.Rows).Where(i => name != "m5" || step[i] == 1).ToList();
+                    Check(name == "m5" ? first.Count == rows.Count && all.Rows == 12 * rows.Count : all.Rows == rows.Count, $"{call}: {all.Rows} rows of every mode, {rows.Count} of the first");
+                    foreach (var (field, v) in all.Numbers.Where(n => n.Name != "StepNum" && !n.Name.Contains("Angle") && call != "AreaStrainShell"))
+                    {
+                        var own = rows.Select(r => ETABSv1.SolvedFake.Number(r[Array.IndexOf(fields, field)])).ToList();
+                        var big = Math.Max(own.Max(Math.Abs), 1e-9);
+                        for (var i = 0; i < own.Count; i++) Check(Math.Abs(v[first[i]] - own[i]) <= 1e-6 * big, $"{call} of mode 1, row {i + 1}: {field} {v[first[i]]} for {own[i]}");
+                    }
+                }
+                // a large model's shells: as many of the first modes as fit, said beside them
+                var most = SolvedResults.MostModeRows;
+                try
+                {
+                    SolvedResults.MostModeRows = 1;
+                    Check(NumericResults.Load(results, "FrameForce", Array.IndexOf(cases, modal)).Numbers.First(n => n.Name == "StepNum").Values.All(x => x == 1), "the first mode only");
+                    Check(SolvedResults.Of(results)!.Unproven("FrameForce", modal)!.Contains("the first 1 of"), "and it is said");
+                }
+                finally { SolvedResults.MostModeRows = most; }
+            }, name));
+
         yield return ("results worked out at once: ETABS's own combinations of the small model, linear and envelope, are built the same from them (Ahmed 2026-11-29: 'must be 100% identical')", () => With((folder, fake, link) =>
         {
             var w = Writer(folder);
@@ -220,8 +272,8 @@ static class SolvedResultsTests
             Check(w.Probe(link, Calls).SetEquals(Calls), "every call is by numbers");
             w.Finish(link, []);
             var asked = fake.Asked.SelectMany(a => a.Cases.Select(c => (a.Call, c))).ToHashSet();
-            Check(asked.All(a => a.c is "P-DELTA" or "Modal"), "only the P-delta case and the modes are asked: " + string.Join(", ", asked));
-            Check(asked.Contains(("FrameForce", "Modal")) && asked.Contains(("FrameForce", "P-DELTA")) && asked.Contains(("JointDispl", "P-DELTA")) && !asked.Contains(("JointDispl", "Modal")), string.Join(", ", asked));
+            Check(asked.All(a => a.c is "P-DELTA"), "only the P-delta case is asked: " + string.Join(", ", asked));
+            Check(asked.Contains(("FrameForce", "P-DELTA")) && asked.Contains(("JointDispl", "P-DELTA")) && !asked.Contains(("JointDispl", "Modal")), string.Join(", ", asked));
             Check(w.Missing.Count == 0, "nothing is missing: " + string.Join("; ", w.Missing));
             // the Engine opened again later, with the program closed: another folder object, the same results
             var moved = folder + "-moved";
@@ -611,6 +663,8 @@ namespace ETABSv1
         public Func<string, string, double> Changed = (_, _) => 1;
         /// <summary>And what a load case's are, by the call and the case.</summary>
         public Func<string, string, double> ChangedCase = (_, _) => 1;
+        /// <summary>A load case the program does not come back from.</summary>
+        public string? Silent;
 
         /// <summary>The factor of a load case's pattern.</summary>
         public Func<string, string, double> Factor = (_, _) => 1;
@@ -672,6 +726,7 @@ namespace ETABSv1
             {
                 if (method!.Name == "get_Setup") return Of;
                 Of.Asked.Add((method.Name, [.. Of._selected], (string)args![0]!));
+                if (Of.Silent is { } silent && Of._selected.Contains(silent)) throw new System.Runtime.InteropServices.COMException("it did not come back");
                 var (fields, rows) = Of.Rows(method.Name, Of._selected, (string)args[0]!);
                 var ps = method.GetParameters();
                 args[2] = rows.Count;

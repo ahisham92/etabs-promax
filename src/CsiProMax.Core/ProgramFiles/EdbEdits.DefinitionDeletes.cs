@@ -61,10 +61,17 @@ public sealed partial class EdbEdits
         // A section designer section's own material, and that of each of its shapes and their bars (00-base with a drawn column,
         // every option on the merged code, 2026-12-23: refused until then).
         later.AddRange((Model.Section(PropertiesSection).Field("SDSections")?.Items ?? []).SelectMany(SdMaterialPlaces).Where(v => v.Number > at));
+        // The material given over the property's, on an area and on a frame (AS1a, 2026-12-23).
+        var areasOver = ItemsAt(ObjectsSection, ShellList).Where(a => a.Items is { Count: > SMaterialOverwrite }).Select(a => (Name: a.Items![SName].Text, Place: a.Items[SMaterialOverwrite])).ToList();
+        var framesOver = ItemsAt(ObjectsSection, FrameList).Where(f => FrameMaterialOf(f) >= at).ToList();
+        if (areasOver.Find(a => a.Place.Number == at) is { Name: { } area }) throw Refused($"deleting material {name}, which area {area} is overwritten with");
+        if (framesOver.Find(f => FrameMaterialOf(f) == at) is { } over) throw Refused($"deleting material {name}, which frame {over.Items![FName].Text} is overwritten with");
+        later.AddRange(areasOver.Select(a => a.Place).Where(v => v.Number > at));
         RemoveLast(list, at, name, "material", () =>
         {
+            foreach (var f in framesOver) f.Items![FMaterialOverwrite].Bytes = [.. f.Items[FMaterialOverwrite].Bytes.Take(4), .. BitConverter.GetBytes(FrameMaterialOf(f) - 1)];
             foreach (var v in seen.Where(v => v.Number > at).Concat(later)) v.Number--;
-            if (later.Count > 0) NotProvenInEtabs($"material {name} deleted before one that bars, a deck, a composite wall, a tendon or a drawn section use");
+            if (later.Count > 0) NotProvenInEtabs($"material {name} deleted before one that bars, a deck, a composite wall, a tendon, a drawn section or an area's overwrite use");
         });
     }
 
@@ -189,7 +196,7 @@ public sealed partial class EdbEdits
                     if (f.Items is { Count: > 2 } fi && fi[2].Number > at) fi[2].Number--;
             foreach (var p in list.Where(p => Is(p, "LoadPattern", 4) && p.Field("Type")!.Number == NotionalPatternType && p.Items![12].Number > at)) p.Items![12].Number--;
             foreach (var j in ItemsAt(ObjectsSection, JointList))
-                foreach (var f in j.Items is { Count: > JDisplacements } ji && ji[JDisplacements].Items is { } shifts ? shifts : new List<Value>())
+                foreach (var f in j.Items is { Count: > JDisplacements } ji ? (ji[JDisplacements].Items ?? []).Concat(ji.Count > JTemperatures ? ji[JTemperatures].Items ?? [] : []) : [])
                     if (f.Items is { Count: > 2 } fi && fi[2].Number > at) fi[2].Number--;
             foreach (var load in PatternLoads().Concat(Model.Section(LoadsSection).All("AutoSeismicLoad")).Concat(Model.Section(LoadsSection).All("AutoWindLoad"))
                 .Concat(Model.Section(LoadsSection).All("ShellUniformLoadSetLoad")))
@@ -299,7 +306,7 @@ public sealed partial class EdbEdits
         var lists = new List<Value>();
         foreach (var f in ItemsAt(ObjectsSection, FrameList)) if (f.Items is { } fi && f.Format == FrameFormat) lists.AddRange(LoadListsAt(f).Select(k => fi[k]));
         foreach (var a in ItemsAt(ObjectsSection, ShellList)) if (a.Items is { } ai) lists.AddRange(new[] { SUniformLoads, SNonUniformLoads, STemperatureLoads }.Select(k => ai[ShellField(a, k)]));
-        foreach (var j in ItemsAt(ObjectsSection, JointList)) if (j.Items is { Count: > JForces } ji) lists.Add(ji[JForces]);
+        foreach (var j in ItemsAt(ObjectsSection, JointList)) if (j.Items is { Count: > JTemperatures } ji) lists.AddRange([ji[JForces], ji[JDisplacements], ji[JTemperatures]]);
         foreach (var list in lists)
         {
             if (list.Items is not { } items) continue;

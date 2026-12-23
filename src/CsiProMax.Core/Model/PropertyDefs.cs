@@ -363,6 +363,35 @@ public static class PropertyDefs
     /// <summary>A frame section's other fields, or an empty row.</summary>
     public static IReadOnlyDictionary<string, string> FrameExtras(FrameSection s) => Extras(s, s.Shape);
 
+    // The words of ETABS 23.2's own .e2k line of a Concrete Tee or L after its sizes, and the form's field of each (TEEL's TL3 and TL4, 2026-12-23).
+    private static readonly (string Word, string Field)[] FlangedWords = [("TWB", "twb"), ("IGNOREFLANGEAREA", "IgnoreFlangeArea"), ("MIRROR2", "MirrorAbt2"), ("MIRROR3", "MirrorAbt3")];
+
+    /// <summary>A Concrete Tee's or L's line as ETABS's .e2k has it, with the web at its tip, Ignore Flange and the Mirror ticks the form's row holds.</summary>
+    public static List<string> FlangedLine(FrameSection s, List<string> line)
+    {
+        var at = line.IndexOf("TW");
+        if (at < 0 || at + 1 >= line.Count || line.Contains("TWB") || s.Shape is not ("Concrete Tee" or "Concrete L")) return line;
+        var row = FrameExtras(s);
+        var words = new List<string> { "TWB", row.GetValueOrDefault("twb") is { Length: > 0 } tip ? tip : line[at + 1], "IGNOREFLANGEAREA", Quote(row.GetValueOrDefault("IgnoreFlangeArea") == "Yes" ? "Yes" : "No") };
+        foreach (var (word, field) in FlangedWords[2..]) if (row.GetValueOrDefault(field) == "Yes") words.AddRange([word, Quote("Yes")]);
+        return [.. line[..(at + 2)], .. words, .. line[(at + 2)..]];
+    }
+
+    /// <summary>Those words of a line just read, put in the row the form and the program's own file keep them in.</summary>
+    public static void TakeFlangedWords(FrameSection s)
+    {
+        if (s.Shape is not ("Concrete Tee" or "Concrete L") || s.Lines.Find(l => l.Contains("TW")) is not { } line) return;
+        var row = new Dictionary<string, string>(FrameExtras(s), StringComparer.Ordinal);
+        foreach (var (word, field) in FlangedWords)
+        {
+            if (line.IndexOf(word) is not (>= 0 and var at) || at + 1 >= line.Count) continue;
+            var value = Unquote(line[at + 1]);
+            line.RemoveRange(at, 2);
+            if (word == "TWB" ? value != line[line.IndexOf("TW") + 1] : value.Equals("Yes", StringComparison.OrdinalIgnoreCase)) row[field] = word == "TWB" ? value : "Yes"; else row.Remove(field);
+        }
+        if (row.Count > 0) (s.Tables ??= new(StringComparer.OrdinalIgnoreCase))[s.Shape] = [row]; else s.Tables?.Remove(s.Shape);
+    }
+
     /// <summary>
     /// What ETABS 23.2's Slab and Wall Property Data forms hold beside the .e2k's line (notional size, colour, notes; a
     /// wall's automatic rigid zone), by its "Slab Property Definitions" and "Wall Property Definitions - Specified"
@@ -544,6 +573,7 @@ public static class PropertyDefs
         }
         // The time dependent properties' own notional size, which the form does not ask for, stays (SAFE 22.7's models, 2026-12-23).
         if (old?.Get("NOTIONALUSERVALUE") is { } notional) line.AddRange(["NOTIONALUSERVALUE", notional]);
+        if (wall && old?.Get("AUTORIGIDZONEAREA") == "Yes") line.AddRange(["AUTORIGIDZONEAREA", Quote("Yes")]);
         var sec = old ?? new ShellSection();
         if (old is null) m.ShellSections.Add(sec);
         var mods = old?.Lines.Where(l => l.Count > 0 && ShellModifiers.Contains(l[0])).ToList() ?? [];

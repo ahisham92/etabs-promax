@@ -41,6 +41,10 @@ public static class E2kWriter
             : new RawSection { Heading = r.Heading, After = r.After, Lines = r.Lines.Where(l => !InternalTableSetName(l)).ToList() }).ToList();
         passthrough = passthrough.Select(r => r.Heading != ProgramFiles.EdbPerformanceChecks.Heading ? r
             : new RawSection { Heading = r.Heading, After = r.After, Lines = r.Lines.Select(ProgramFiles.EdbPerformanceChecks.ForEtabs).ToList() }).ToList();
+        // A code's function that has no word in ETABS's text goes into a file as the points of its curve.
+        if (path is not null)
+            passthrough = passthrough.Select(r => r.Heading != AnalysisDefs.Functions ? r
+                : new RawSection { Heading = r.Heading, After = r.After, Lines = ProgramFiles.EtabsFunctionRecords.ForText(model, r.Lines) }).ToList();
         passthrough.InsertRange(0, PanelObjectsText.Sections(model)); // strain gauges
         EmitPassthroughAfter(text, passthrough, "");
 
@@ -143,7 +147,7 @@ public static class E2kWriter
             case S.FrameSections:
                 foreach (var f in m.FrameSections)
                     foreach (var line in Model.FrameTableShapes.Is(f.Shape) ? Model.FrameTableShapes.E2kLines(f, m) : f.Lines)
-                        yield return Line(["FRAMESECTION", Quote(f.Name)], line);
+                        yield return Line(["FRAMESECTION", Quote(f.Name)], PropertyDefs.FlangedLine(f, line));
                 break;
             case S.SlabProperties:
                 foreach (var line in DefinitionLines("SHELLPROP", m.ShellSections.Where(s => !s.IsWall && !IsDeck(s)))) yield return line;

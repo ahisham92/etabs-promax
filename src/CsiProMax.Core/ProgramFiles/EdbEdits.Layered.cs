@@ -96,6 +96,8 @@ public sealed partial class EdbEdits
             made.Field("Color")!.Number = colour;
             shells.Add(made);
             SetShellLayers(name, wall ? null : "Slab", layers);
+            SetDouble(made.Field("MembraneThickness")!, 0); // as a new one of ETABS's form (L10 to L12)
+            SetDouble(made.Field("BendingThickness")!, 0);
             return;
         }
         var copy = Fresh(sibling);

@@ -29,7 +29,7 @@ internal sealed class SolvedResults
     internal const string FileName = "worked out.json";
     internal const string Plain = "plain", Heat = "temperature", Steps = "steps", ModesOf = "modes";
     /// <summary>Raised when the way the results are worked out changes, so what an older version proved is proven again.</summary>
-    private const int Version = 2;
+    private const int Version = 3;
     private const string Waiting = "waiting", Proven = "proven";
 
     /// <summary>The most elements of a call that are read from the program because they differ; more, and the whole call is.</summary>
@@ -269,6 +269,7 @@ internal sealed class SolvedResults
             EtabsY.CaseKind.Modal when !EachCase => ModesOf,
             _ => null,
         };
+        if (c.Kind == EtabsY.CaseKind.Modal) return !EachCase && StartOf(c) is not null ? ModesOf : null;
         if (c.Kind is not (EtabsY.CaseKind.LinearStatic or EtabsY.CaseKind.LinearMultiStep) || c.Kind == EtabsY.CaseKind.LinearStatic && c.Steps != 1) return null;
         for (var s = 0; s < c.Steps; s++) if (Factors(loadCase, c, s) is null) return null;
         if (StartOf(c) is null) return null;
@@ -280,6 +281,19 @@ internal sealed class SolvedResults
         return hot.Count > 0 && Factors(loadCase, c, 0) is { } f && hot.Any(p => f[p] != 0) ? Heat : Plain;
     }
 
+    /// <summary>
+    /// Whether a load case is the modes of a frame or shell call. They are worked out from each mode's displacements, and
+    /// set against the program last of all: ETABS did not come back from them on Ahmed's large model (timed run of
+    /// 2026-12-23, FrameJointForce and AreaForceShell for Modal, 3 minutes each), and everything asked after them was lost.
+    /// </summary>
+    internal bool MemberModes(string call, string loadCase) => !IsJoint(call) && KindOf(call, loadCase) == ModesOf;
+
+    /// <summary>The most rows a call's modes are given in: a large model's shells have half a million rows a mode.</summary>
+    internal static int MostModeRows { get; set; } = 4_000_000;
+
+    /// <summary>How many of the modes a call's rows are given for: every one, or as many of the first as <see cref="MostModeRows"/> holds.</summary>
+    private int ModesShown(string call, EtabsY.YCase c) => IsJoint(call) ? c.Steps : Math.Clamp(MostModeRows / Math.Max(1, LayoutOf(call).Elm.Length), 1, c.Steps);
+
     /// <summary>Whether a call's rows for a load case are worked out here (proven, or still to be).</summary>
     internal bool Has(string call, string loadCase)
     {
@@ -289,6 +303,7 @@ internal sealed class SolvedResults
     /// <summary>What to say beside a load case's worked out rows: that they are not proven yet; null once they are.</summary>
     internal string? Unproven(string call, string loadCase)
     {
+        if (MemberModes(call, loadCase)) return UnprovenModes(call, loadCase);
         lock (_lock)
         {
             if (_calls.TryGetValue(call, out var classes) && ClassOf(call, loadCase) is { } k && classes.GetValueOrDefault(k) == Waiting)
@@ -296,6 +311,21 @@ internal sealed class SolvedResults
             if (_differ.GetValueOrDefault(call) is { } said) return said;
             return _rest.GetValueOrDefault(call) is { Count: > 0 } rest && !HasRest(call) ? $"{rest.Count} very flat element{(rest.Count == 1 ? "" : "s")} not proven yet (the run reads them from the program next)" : null;
         }
+    }
+
+    /// <summary>What to say beside the modes of a frame or shell call: whether they are proven, the flat elements, and the modes left out.</summary>
+    private string? UnprovenModes(string call, string loadCase)
+    {
+        var said = new List<string>();
+        lock (_lock)
+        {
+            if (_calls.TryGetValue(call, out var classes) && classes.GetValueOrDefault(ModesOf) == Waiting)
+                said.Add("not proven (worked out from the modes' own displacements; the run asks the program for them last, and a large model's may not come back)");
+            if (_rest.GetValueOrDefault(call) is { Count: > 0 } rest) said.Add($"{rest.Count} very flat element{(rest.Count == 1 ? "" : "s")} can differ from the program's in the last digits");
+            var c = _y.Case(loadCase)!;
+            if (ModesShown(call, c) is var shown && shown < c.Steps) said.Add($"the first {shown} of {c.Steps} modes, as the model is large");
+        }
+        return said.Count > 0 ? string.Join("; ", said) : null;
     }
 
     /// <summary>The calls served, those of a class at least.</summary>
@@ -477,7 +507,8 @@ internal sealed class SolvedResults
         var read = new NumericResults.Read();
         try
         {
-            if (c.Kind == EtabsY.CaseKind.Modal) Modes(read, call, c, l, names);
+            if (c.Kind == EtabsY.CaseKind.Modal && !IsJoint(call)) MemberModes(read, call, c, l, worked, names, byObject);
+            else if (c.Kind == EtabsY.CaseKind.Modal) Modes(read, call, c, l, names);
             else if (c.Kind == EtabsY.CaseKind.LinearMultiStep)
             {
                 double[][]? max = null, min = null;
@@ -545,6 +576,31 @@ internal sealed class SolvedResults
         Fill(read, call, laid, 2 * n, names, v, type, new double[2 * n]);
     }
 
+    /// <summary>A modal case's frame or shell rows: each frame object's or shell element's rows of the first mode, then of the next, as the steps' go.</summary>
+    private void MemberModes(NumericResults.Read read, string call, EtabsY.YCase c, Layout l, int worked, string[] names, bool byObject)
+    {
+        int n = l.Elm.Length, modes = ModesShown(call, c);
+        var from = new int[n * modes]; var type = new string[n * modes]; var num = new double[n * modes];
+        var key = byObject ? l.Obj : l.Elm;
+        for (int i = 0, r = 0; i < n;)
+        {
+            var to = i + 1;
+            while (to < n && key[to] == key[i]) to++;
+            for (var s = 0; s < modes; s++) for (var k = i; k < to; k++, r++) { from[r] = k; type[r] = "Mode"; num[r] = s + 1; }
+            i = to;
+        }
+        T[] Pick<T>(T[] a) { if (a.Length == 0) return a; var o = new T[from.Length]; for (var i = 0; i < o.Length; i++) o[i] = a[from[i]]; return o; }
+        var laid = new Layout { Obj = Pick(l.Obj), Elm = Pick(l.Elm), Point = Pick(l.Point), ObjSta = Pick(l.ObjSta), ElmSta = Pick(l.ElmSta) };
+        var v = names.Select(_ => new double[from.Length]).ToArray();
+        for (var s = 0; s < modes; s++)
+        {
+            var one = Work(call, c.Name, c, s, l, worked, names.Length);
+            Parallel.For(0, worked, k => { for (var i = 0; i < from.Length; i++) if (num[i] == s + 1) v[k][i] = one[k][from[i]]; });
+        }
+        Fill(read, call, laid, from.Length, names, v, type, num);
+        Principal.Work(call, read);
+    }
+
     /// <summary>A modal case's joint rows: each joint's modes one after the other.</summary>
     private void Modes(NumericResults.Read read, string call, EtabsY.YCase c, Layout l, string[] names)
     {
@@ -590,7 +646,8 @@ internal sealed class SolvedResults
             foreach (var (at, r, _) in l.Parts) for (var k = 0; k < 6; k++) v[k][r] = u[at][k] * scale[k];
             return v;
         }
-        var factors = Factors(loadCase, c, step) ?? throw new IOException($"the loads of {loadCase} are not known");
+        // a mode has no load on it: its forces are those of its own shape
+        var factors = c.Kind == EtabsY.CaseKind.Modal ? new double[_m.Patterns.Count] : Factors(loadCase, c, step) ?? throw new IOException($"the loads of {loadCase} are not known");
         var (frames, start) = StartOf(c) ?? throw new IOException($"the case {loadCase} starts from is not in the result files");
         var shells = new SolvedShells(_m, _way.Ties, _way.Thick);
         string? failed = null;
@@ -696,8 +753,10 @@ internal sealed class SolvedResults
         {
             if (why is null && off.Count > 0)
             {
-                var rest = _rest.GetValueOrDefault(call, []).Union(off).ToList();
-                if (IsJoint(call) || rest.Count - (IsShell(call) ? _flat.Count : 0) > MostRest) why = $"{off.Count} elements differ ({string.Join(", ", off.Take(5))}{(off.Count > 5 ? ", ..." : "")})";
+                var had = _rest.GetValueOrDefault(call, []);
+                var rest = had.Union(off).ToList();
+                // the elements that differ are read for the load cases, not for the modes: another one sends the modes back
+                if (IsJoint(call) || kind == ModesOf && rest.Count > had.Count || rest.Count - (IsShell(call) ? _flat.Count : 0) > MostRest) why = $"{off.Count} elements differ ({string.Join(", ", off.Take(5))}{(off.Count > 5 ? ", ..." : "")})";
                 else _rest[call] = rest;
             }
             // what a failed check, or one of nothing but zeros, leaves is not the size of the program's values
@@ -706,6 +765,8 @@ internal sealed class SolvedResults
             {
                 classes[ClassOf(call, loadCase)!] = why ?? Proven;
                 // no model of the program is proven: one load case that differs says the others cannot be trusted either
+                // the modes rest on the same stiffness: a frame or shell call that differs for a load case is not taken for them
+                if (why is not null && !IsJoint(call) && classes.ContainsKey(ModesOf)) classes[ModesOf] = why;
                 if (EachCase && why is not null) foreach (var k in classes.Keys.ToList()) classes[k] = why;
             }
         }
@@ -747,7 +808,7 @@ internal sealed class SolvedResults
     internal bool HasRest(string call)
     {
         lock (_lock) if (_differ.ContainsKey(call)) return true;
-        return _cases.Select((c, i) => (c, i)).FirstOrDefault(x => Has(call, x.c)) is { c: not null } first && NumericResults.InFolder(_folder, call + RestOf, first.i);
+        return _cases.Select((c, i) => (c, i)).FirstOrDefault(x => Has(call, x.c) && !MemberModes(call, x.c)) is { c: not null } first && NumericResults.InFolder(_folder, call + RestOf, first.i);
     }
 
     /// <summary>What the program's own values of a call are multiplied by against its tables: 1 until a check has shown otherwise.</summary>
