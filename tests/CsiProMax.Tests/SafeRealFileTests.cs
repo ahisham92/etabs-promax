@@ -41,7 +41,7 @@ static class SafeRealFileTests
         double Moment(StructuralModel x) => double.Parse(CsiProMax.E2k.E2kText.Value(x.LineLoads[0].Tokens, "MVAL")!, System.Globalization.CultureInfo.InvariantCulture);
         void Same(double got, double want, string what) => Check(Math.Abs(got - want) < 1e-9, $"{what}: {got}, not {want}");
         var there = ModelUnits.Convert(m, f);
-        Same(N(there, 0, "TEMP"), 36, "20 C of change in F"); // a change of temperature has no 32
+        Same(N(there, 0, "T"), 36, "20 C of change in F"); // a change of temperature has no 32
         Same(N(there, 1, "UX"), 1, "0.0254 m in inches");
         Same(N(there, 1, "RZ"), 0.01, "a rotation");
         Same(Moment(there), 1, "the moment in kip-in");

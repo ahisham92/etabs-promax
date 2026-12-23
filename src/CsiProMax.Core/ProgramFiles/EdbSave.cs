@@ -44,11 +44,12 @@ public static partial class EdbSave
         var n = t[1].Trim('"');
         if (m.PointAssigns.Any(a => a.Point == n) || m.Lines.Any(l => l.PointI == n || l.PointJ == n) || m.Areas.Any(a => a.PointNames.Contains(n))) return false;
         // A carried line names the point unless the name is only the line's own (REBARDEFINITION "25" is a rebar size, not
-        // point 25: every-command test on 00-base 2026-12-06, replace_floors refused over a lone POINT "25").
+        // point 25: every-command test on 00-base 2026-12-06, replace_floors refused over a lone POINT "25"), or a bar size (the slab
+        // preferences' BARSIZE "18" kept a strip's lone end 18 when its story was deleted, single changes 2026-12-23).
         var quoted = "\"" + n + "\"";
         return !m.Passthrough.Any(r => r.Lines.Any(l => l.Contains(quoted, StringComparison.Ordinal) && NamesPoint(E2kText.Tokenize(l), quoted)));
         static bool NamesPoint(List<string> t, string quoted) =>
-            t.Skip(2).Contains(quoted) || t.Count > 1 && t[1] == quoted && (t[0].StartsWith("POINT", StringComparison.Ordinal) || t[0].StartsWith("JOINT", StringComparison.Ordinal));
+            Enumerable.Range(2, Math.Max(0, t.Count - 2)).Any(k => t[k] == quoted && !t[k - 1].EndsWith("BARSIZE", StringComparison.Ordinal)) || t.Count > 1 && t[1] == quoted && (t[0].StartsWith("POINT", StringComparison.Ordinal) || t[0].StartsWith("JOINT", StringComparison.Ordinal));
     }
 
     /// <summary>Takes out of the Engine's model what ETABS deleted with the objects: the lines read back without them
@@ -161,6 +162,7 @@ public static partial class EdbSave
         // read-back comparison, so a change to it is refused here rather than left out unsaid.
         // A function of a code or a generated time history goes to the file as ETABS's own (batch I): its lines first.
         CodeFunctions(target);
+        if (file.Program.StartsWith("ETABS", StringComparison.Ordinal)) GroupUsesToText(target); // EdbSave.GroupUses.cs
         CutWords(target);
         WatchedJointsGone(target);
         PunchingDefaults(target); // EdbSave.Punching.cs
@@ -451,8 +453,6 @@ public static partial class EdbSave
             plan.Add((what, e => e.SetRunCase(name, run, first)));
             edits.Add(what);
         }
-        // A beam overwrite's LLRF into the frame's design record (edits3 184).
-        FrameRowPlan(planned, file, names, plan, edits);
         PanelEdgePlan(before, planned, file, names, plan, edits, refused);
         SlabRebarPlan(before, target, plan, edits, refused, safe20 || safe227);
         GaugePlan(before, planned, file, plan, edits, refused); // EdbSave.Gauges.cs
@@ -611,6 +611,7 @@ public static partial class EdbSave
         if (massGone.Count > 0) DropLoneJoints(target, massGone);
         refused.AddRange(AssignRowsReadBack(back, target));
         refused.AddRange(SafeShapesReadBack(back, target, safe20 || safe227));
+        if (file.Program.StartsWith("ETABS", StringComparison.Ordinal)) refused.AddRange(OverwritesReadBack(back, target)); // ETABS itself
         if (safe20 || safe227) refused.AddRange(EdbSafeValues.ReadBack(target, ProgramModel.Open(ProgramFile.Read(bytes))));
         // A code change shows that code's own values: every code keeps its own in the file, and ETABS 23.2 puts some of 360-16's
         // back itself (H15a: AISC 360-22 to 360-16 set SRLimit 0.95). What the Engine left as it was follows the file, as
@@ -705,7 +706,6 @@ public static partial class EdbSave
         differ.AddRange(InteractingRowDifferences(target, RowInteractingHinges(before, target), writtenHinges));
         differ.AddRange(FiberHingeRowDifferences(target, RowFiberHinges(before, target), writtenHinges));
         differ.AddRange(DesignPrefRowDifferences(before, target, bytes));
-        differ.AddRange(FrameRowDifferences(planned, names, bytes));
         differ = PanelEdgeDifferences(before, planned, names, bytes, differ);
         differ.AddRange(SlabRebarDifferences(target, bytes));
         differ.AddRange(GaugeDifferences(planned, bytes));
@@ -3031,6 +3031,8 @@ public static partial class EdbSave
         SpringDeletePlan(now, lineDiffs, takenLines, Delete); // point, line and area springs taken away (EdbSave.SpringDeletes.cs)
         LlrfPlan(was, now, lineDiffs, takenLines, Do, No);
         ConnectionPlan(was, now, Do);
+        if (!names.Safe20 && !names.Safe227)
+            OverwritePlan(was, now, (l, st) => names.Frames.GetValueOrDefault((l, st)) ?? newFrames.GetValueOrDefault((l, st)), (l, st) => names.Areas.GetValueOrDefault((l, st)) ?? newAreas.GetValueOrDefault((l, st)), Do, No); // DesignOverwrites.cs
         CurvePlan(was, now, (l, st) => names.Frames.GetValueOrDefault((l, st)) ?? newFrames.GetValueOrDefault((l, st)), Do);
         ReshapePlan(was, now, names, Do);
         AreaCurvePlan(was, now, (l, st) => names.Areas.GetValueOrDefault((l, st)) ?? newAreas.GetValueOrDefault((l, st)), Do);
@@ -3136,6 +3138,12 @@ public static partial class EdbSave
                     lineDiffs.RemoveAll(d => d.StartsWith("only in the file: GROUP ", StringComparison.Ordinal) && E2kText.Tokenize(d["only in the file: ".Length..]) is { Count: >= 2 } t && t[1] == old);
                 }
             }
+        }
+        // A group the file has, made a steel or concrete design group or no longer one.
+        foreach (var change in GroupUseChanges(was, now))
+        {
+            Do($"group {change.Name}: {(change.Steel ? "a" : "no")} steel design group, {(change.Concrete ? "a" : "no")} concrete design group", e => e.SetGroupUses(change.Name, change.Steel, change.Concrete));
+            takenLines.UnionWith(lineDiffs.Where(d => E2kText.Tokenize(d.Split(": ", 2)[1]) is { Count: 3 } t && t[0] == "GROUP" && Uq(t[1]) == change.Name && t[2] is "STEELDESIGN" or "CONCRETEDESIGN"));
         }
         // A new group: its members by the file's own names (joints and frames; areas in a group are not proven yet).
         foreach (var g in engineOnly.Where(x => x.Words.Count == 2 && x.Words[0] == "GROUP" && !FileHas("GROUP", x.Words[1])).ToList())
@@ -4165,7 +4173,7 @@ public static partial class EdbSave
         foreach (var x in m.FrameSections) Add("frame section", x.Name, WithoutAutoSelect(x, WithoutSafeType(m, x, WithoutSafeShapes(m, x, WithoutNotes("frame section", x.Tables)))));
         foreach (var x in m.ShellSections) Add("shell property", x.Name, WithoutNotes("shell property", x.Tables, x.IsDeck));
         // An object's rows as the .EDB can hold them (AssignRowsView): the ones written from the records (added mass,
-        // partial fixity, insertion, a beam's LLRF) are compared there (AssignRowSteps, FrameRowDifferences).
+        // partial fixity, insertion, a beam's LLRF) are compared there (AssignRowSteps, OverwritesReadBack).
         foreach (var a in m.PointAssigns) Add("joint", a.Point + "@" + a.Story, AssignRowsView(a.Tables));
         foreach (var a in m.LineAssigns) Add("frame", a.Label + "@" + a.Story, AssignRowsView(a.Tables));
         foreach (var a in m.AreaAssigns) Add("area", a.Label + "@" + a.Story, AssignRowsView(a.Tables));
