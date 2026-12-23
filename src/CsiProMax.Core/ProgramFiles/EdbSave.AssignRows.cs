@@ -13,7 +13,7 @@ namespace CsiProMax.ProgramFiles;
 /// - output stations are the .e2k's MINNUMSTA / MAXSTASPC words, so the row becomes those words;
 /// - an auto edge constraint of Yes is what ETABS gives every slab and wall (its table lists all 1,073 of the run copy);
 ///   No is shell field 58 = 0, and a material overwrite field 31 (request 19's A09, A11);
-/// - a beam overwrite's LLRF is written into the frame's design record (FrameRowPlan) and compared there;
+/// - a concrete frame's and a slab's design overwrites are written into their records and compared there (DesignOverwrites.cs);
 /// - rows of SAP2000's own tables (kept while the model was made for SAP2000, set_model_program; edge releases and panel
 ///   zones by SAP2000's forms) are no ETABS input, as Ahmed decided for definition tables (2026-12-05).
 /// </summary>
@@ -29,7 +29,7 @@ public static partial class EdbSave
 
 
     /// <summary>An object's rows as compared for the text file's "no place": without the tables written from records,
-    /// ETABS's default auto edge constraint, other programs' tables and the LLRF rows FrameRowPlan writes.</summary>
+    /// ETABS's default auto edge constraint, other programs' tables and the design overwrites written from the records.</summary>
     static Dictionary<string, List<Dictionary<string, string>>>? AssignRowsView(Dictionary<string, List<Dictionary<string, string>>>? tables)
     {
         if (tables is null) return null;
@@ -37,7 +37,8 @@ public static partial class EdbSave
         foreach (var (table, rows) in tables)
         {
             if (!IsEtabsAssignTable(table) || table.Equals(AssignTables.EdgeReleases, StringComparison.OrdinalIgnoreCase) || EdbModel.RecordTables.Contains(table, StringComparer.OrdinalIgnoreCase) || table.Equals(AssignTables.JointForceSize, StringComparison.OrdinalIgnoreCase) || table.Equals(EdbModel.OutputStationsTable, StringComparison.OrdinalIgnoreCase)) continue;
-            if (LlrfRows(table, rows)) continue;
+            // A design overwrite the record holds is written and read back there (DesignOverwrites.cs); any other is refused by its name.
+            if (EdbModel.OverwritesOf(table).Length > 0) { if (OverwritesNotWritten(table, rows) is { } left) view[$"{table} ({string.Join(", ", left.Keys)})"] = [left]; continue; }
             view[table] = rows;
         }
         return view.Count > 0 ? view : null;
