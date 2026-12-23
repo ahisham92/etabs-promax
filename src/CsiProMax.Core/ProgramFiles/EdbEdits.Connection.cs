@@ -173,7 +173,7 @@ public sealed partial class EdbEdits
 
     /// <summary>The rows of the form that the file holds away from the form's own defaults, as the Engine keeps them (lengths in
     /// inches): so a file saved with changed preferences opens with them in the form (2026-12-23).</summary>
-    public static List<(string Group, string Item, string Value)> ConnectionRows(ProgramModel model, double lengthM)
+    public static List<(string Group, string Item, string Value)> ConnectionPicked(ProgramModel model, double lengthM)
     {
         var rows = new List<(string, string, string)>();
         var inches = Math.Abs(lengthM - 0.0254) < 1e-9 || Math.Abs(lengthM - 0.3048) < 1e-9;

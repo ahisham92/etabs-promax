@@ -18,7 +18,7 @@ public static partial class EdbSave
     public static void TakeConnection(StructuralModel model, ProgramModel records)
     {
         if (!records.File.Program.StartsWith("ETABS", StringComparison.Ordinal) || ModelUnits.LengthM(model.Units.Length) is not { } m || !(m > 0)) return; // ETABS itself
-        var rows = EdbEdits.ConnectionRows(records, m);
+        var rows = EdbEdits.ConnectionPicked(records, m);
         if (rows.Count == 0) return;
         (model.Kept ??= new(StringComparer.OrdinalIgnoreCase))[ConnectionKept] =
             [.. rows.Select(r => new Dictionary<string, string>(StringComparer.Ordinal) { ["Group"] = r.Group, ["Item"] = r.Item, ["Value"] = r.Value })];
