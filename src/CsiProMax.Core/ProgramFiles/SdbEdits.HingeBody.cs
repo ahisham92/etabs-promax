@@ -292,8 +292,11 @@ public sealed partial class SdbEdits
             var tail = h.AfterGroups;
             if (h.Type is >= 1 and <= 6 && h.ForceControlled)
             {
-                List<(string, string)> r = [("DOFType", dof), ("Symmetric", h.Symmetric ? "Yes" : "No"), ("DropLoad", W(YesNo, tail[40])), ("MaxType", "Ratio"), ("RatioPos", N(HingeBody.Dbl(tail, 8)))];
-                if (!h.Symmetric) r.Add(("RatioNeg", N(HingeBody.Dbl(tail, 16))));
+                List<(string, string)> r = [("DOFType", dof), ("Symmetric", h.Symmetric ? "Yes" : "No"), ("DropLoad", W(YesNo, tail[40]))];
+                // The most force is a ratio of the yield force (1) or a value the engineer gives (2, FH1 of 2026-12-23: 123 and -124).
+                var (most, first) = HingeBody.Int(tail, 4) == 2 ? (h.Type >= 4 ? "Moment" : "Force", 24) : ("Ratio", 8);
+                r.Add(("MaxType", first == 24 ? "Value" : "Ratio")); r.Add((most + "Pos", N(HingeBody.Dbl(tail, first))));
+                if (!h.Symmetric) r.Add((most + "Neg", N(HingeBody.Dbl(tail, first + 8))));
                 for (var i = 0; i < 3; i++) r.Add((new[] { "IOPos", "LSPos", "CPPos" }[i], N(HingeBody.Dbl(c0, 303 + 8 * i))));
                 if (!h.Symmetric) for (var i = 0; i < 3; i++) r.Add((new[] { "IONeg", "LSNeg", "CPNeg" }[i], N(HingeBody.Dbl(c0, 332 + 8 * i))));
                 Table(T05).Add(r);
@@ -454,6 +457,15 @@ public sealed partial class SdbEdits
             tail[40] = (byte)Pick(r, "DropLoad", YesNo, tail[40]);
             Num(r, "RatioPos", tail, 8);
             if (h.Symmetric) HingeBody.Put(tail, 16, HingeBody.Dbl(tail, 8)); else Num(r, "RatioNeg", tail, 16);
+            var most = h.Type >= 4 ? "Moment" : "Force";
+            var byValue = Pick(r, "MaxType", ["", "Ratio", "Value"], HingeBody.Int(tail, 4)) == 2;
+            if (!byValue && HingeBody.Int(tail, 4) == 2) { HingeBody.Put(tail, 24, 1.0); HingeBody.Put(tail, 32, -1.0); } // what a ratio one has there
+            HingeBody.Put(tail, 4, byValue ? 2 : 1);
+            if (byValue)
+            {
+                Num(r, most + "Pos", tail, 24);
+                if (h.Symmetric) HingeBody.Put(tail, 32, -HingeBody.Dbl(tail, 24)); else Num(r, most + "Neg", tail, 32);
+            }
             for (var i = 0; i < 3; i++)
             {
                 Num(r, new[] { "IOPos", "LSPos", "CPPos" }[i], h.Curves[0], 303 + 8 * i);
