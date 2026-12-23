@@ -41,6 +41,6 @@ public sealed partial class EdbEdits
     long MaterialTypeAt(int oneBased)
     {
         var materials = Model.Section(PropertiesSection).Field("Materials")!.Items!;
-        return oneBased <= materials.Count ? materials[oneBased - 1].Field("Type")?.Number ?? 0 : 0;
+        return oneBased >= 1 && oneBased <= materials.Count ? materials[oneBased - 1].Field("Type")?.Number ?? 0 : 0;
     }
 }

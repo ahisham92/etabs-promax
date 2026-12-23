@@ -42,6 +42,8 @@ public sealed partial class EdbEdits
     /// section, its place, area and diameter, and they always follow the section's cover, tie, bar area and counts: so on
     /// every column rectangle, trapezoid and circle of Ehab's SAFE 20.1 saves and of the ETABS 19.1 to 23.2 and SAFE 22.7 files
     /// (2026-12-23). Until then the drawn bars stayed as they were before the change.
+    /// Bars that do not fit (a column of 0.6 in by 0.3 in with 40 mm cover, the option rows on Ehab's RC-PN) are left as drawn and said
+    /// at the save: the sizes are the engineer's, so the save is not refused for them.
     /// </summary>
     void DrawColumnBars(Value section)
     {
@@ -51,12 +53,12 @@ public sealed partial class EdbEdits
         if (section.Field("Shape")!.Number is 8 or TrapezoidShape)
         {
             var bottom = section.Field("Shape")!.Number == 8 ? b : s[IsSafe20 ? 18 : 17].Double;
-            if (c[14].Number < 2 || c[15].Number < 2 || 2 * inset >= Math.Min(d, Math.Min(b, bottom))) throw Refused($"column bars of {s[0].Text} that do not fit in it");
+            if (c[14].Number < 2 || c[15].Number < 2 || 2 * inset >= Math.Min(d, Math.Min(b, bottom))) { NotProven($"bars of column section {s[0].Text} that do not fit in it: drawn as before"); return; }
             Safe20Bars(section, SideBars(c, d, b, bottom));
         }
         else if (section.Field("Shape")!.Number == 9)
         {
-            if (c[13].Number < 3 || 2 * inset >= d) throw Refused($"column bars of {s[0].Text} that do not fit in it");
+            if (c[13].Number < 3 || 2 * inset >= d) { NotProven($"bars of column section {s[0].Text} that do not fit in it: drawn as before"); return; }
             Safe20Bars(section, RingBars(c, d));
         }
     }

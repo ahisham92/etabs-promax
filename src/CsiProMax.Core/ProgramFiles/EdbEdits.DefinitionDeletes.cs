@@ -27,6 +27,8 @@ public sealed partial class EdbEdits
         foreach (var s in Model.Section(PropertiesSection).Field("Shells")?.Items ?? [])
             if (s.Items is { Count: > 3 } si && si[3].Number == at || s.Field("Deck")?.Items is { Count: > 5 } deck && deck[5].Number == at)
                 throw Refused($"deleting material {name}, which slab or wall property {s.Field("Name")?.Text} uses");
+        foreach (var sd in Model.Section(PropertiesSection).Field("SDSections")?.Items ?? [])
+            if (SdMaterialPlaces(sd).Contains(at)) throw Refused($"deleting material {name}, which a shape of section designer section {sd.Field("Name")?.Text} is of");
         foreach (var t in ItemsAt(PropertiesSection, 7))
             if (t.Field("Material")?.Number == at) throw Refused($"deleting material {name}, which tendon {t.Field("Name")?.Text} uses");
         // Before the end of the list: E1 of 2026-12-05 (ETABS 23.2 deleting M1 of M1, M2) took the record out and changed
@@ -43,10 +45,16 @@ public sealed partial class EdbEdits
         foreach (var s in Model.Section(PropertiesSection).Field("Shells")?.Items ?? [])
             if (s.Items is { Count: > 3 } si && si[3].Number > at || s.Field("Deck")?.Items is { Count: > 5 } deck && deck[5].Number > at)
                 return s.Field("Name")?.Text;
+        foreach (var sd in Model.Section(PropertiesSection).Field("SDSections")?.Items ?? [])
+            if (SdMaterialPlaces(sd).Any(m => m > at)) return sd.Field("Name")?.Text;
         foreach (var t in ItemsAt(PropertiesSection, 7))
             if (t.Field("Material")?.Number > at) return t.Field("Name")?.Text;
         return null;
     }
+
+    // The materials a section designer section names by place: its own (field 2), and each shape's and its bars'.
+    static IEnumerable<long> SdMaterialPlaces(Value sd) => [sd.Items![2].Number, .. (sd.Field("Shapes")?.Items ?? [])
+        .SelectMany(s => new[] { "Material", "RebarMaterial" }.SelectMany(k => s.Field(k)?.Items ?? [])).Where(m => m.Items is { Count: > 0 }).Select(m => m.Items![0].Number)];
 
     /// <summary>Deletes a frame section no frame uses.</summary>
     public void DeleteFrameSection(string name)

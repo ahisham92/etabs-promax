@@ -384,7 +384,16 @@ static class EdbSaveTests
                 // the model, so that tool's save is its own (rerun 2026-12-16: design_settings, compare_snapshots,
                 // property_definitions and extra_definitions read the file without what a refused save had left out, and
                 // failed their checks for another tool's refusal).
-                ctx.BeforeTool = name => { if (reloadBeforeNext && !ctx.OnlyReads(name)) { reloadBeforeNext = false; Reload(); } };
+                ctx.BeforeTool = name =>
+                {
+                    if (reloadBeforeNext && !ctx.OnlyReads(name)) { reloadBeforeNext = false; Reload(); }
+                    // In a part of the run (CPM_COMMANDS_SHARD) the ETABS changes not saved yet go into the file before the field
+                    // steps make the model another program's: the .EDB is read again after those steps, and with changes unsaved it
+                    // was not, so SAP2000's cables and solids went into delete_objects' save (run copy, 2026-12-23).
+                    if (name == "set_model_program" && started && unsaved.Count > 0 && engine.Model.OpenedFrom is not null && engine.Model.Target is "etabs" or "")
+                        try { engine.SaveIntoOpenedFile(); fileText = lastText = Text(); unsaved.Clear(); }
+                        catch (Exception ex) { RowAll("before set_model_program", "FAILED", "refused: " + ex.Message.Replace('\n', ' ')); Reload(); }
+                };
                 // A step that puts the model back to a snapshot after its checks (the Draw and Edit steps, the Define items):
                 // the file read again first when a refused save left that pending, so the snapshot is the file's model, and
                 // the file as it is then put back with the model. The put-back model was saved as one change undoing all

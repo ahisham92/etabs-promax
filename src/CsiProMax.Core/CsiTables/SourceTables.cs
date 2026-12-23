@@ -24,6 +24,9 @@ namespace CsiProMax.CsiTables;
 /// </summary>
 public static class SourceTables
 {
+    /// <summary>The tables whose rows are read one after the other: a tendon's points from its start to its end.</summary>
+    private static readonly HashSet<string> InOrder = new(StringComparer.OrdinalIgnoreCase) { "TENDON LAYOUT DATA 02 - SEGMENTS" };
+
     /// <summary>The source to keep in the model: the file's text and what the writer made of the model read from it.</summary>
     public static ModelSource Capture(string program, string original, string written) =>
         new() { Program = program, Original = Pack(TablesOnly(original)), Written = Pack(written) };
@@ -80,8 +83,24 @@ public static class SourceTables
         {
             b.TryGetValue(t.Name, out var tb);
             n.TryGetValue(t.Name, out var tn);
+            // Rows that count by their order: a kept table has all the file's fields, so it is written as the model has it now. Put in
+            // row by row, a tendon's end stood in the middle of its new shape when the old one shared a point with it (2026-12-23).
+            if (InOrder.Contains(t.Name) && filed.Contains(t.Name) && tn is not null)
+            {
+                output.Add(t.Rows.Select(Sig).SequenceEqual(tn.Rows.Select(Sig)) ? t : t with { Rows = tn.Rows });
+                continue;
+            }
             if (SameRows(tb, tn)) { output.Add(t); continue; }
             var merged = MergeTable(t, tb, tn);
+            // A material no longer temperature dependent has one row without a Temp, not the file's rows at its temperatures.
+            if (t.Name.StartsWith("MATERIAL PROPERTIES 0", StringComparison.OrdinalIgnoreCase) && merged.Rows.Exists(r => r.Get("Temp") is not null) && n.TryGetValue("MATERIAL PROPERTIES 01 - GENERAL", out var materials))
+            {
+                var plain = materials.Rows.Where(r => r.Get("TempDepend") == "No").Select(r => r.Get("Material")).ToHashSet();
+                var seen = merged.Rows.Where(r => r.Get("Temp") is null).Select(r => r.Get("Material")).ToHashSet();
+                merged.Rows.RemoveAll(r => r.Get("Temp") is not null && plain.Contains(r.Get("Material")) && (t.Name.Contains(" 01T ", StringComparison.Ordinal) || !seen.Add(r.Get("Material"))));
+                for (var i = 0; i < merged.Rows.Count; i++)
+                    if (merged.Rows[i].Get("Temp") is not null && plain.Contains(merged.Rows[i].Get("Material"))) merged.Rows[i] = new Row([.. merged.Rows[i].Pairs.Where(x => x.Key != "Temp")], null);
+            }
             if (merged.Rows.Count > 0) output.Add(merged);
         }
         // Tables the file did not have: what the writer adds since the base, after the table it writes before them.

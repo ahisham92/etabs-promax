@@ -284,6 +284,17 @@ public static class F2kReader
         foreach (var r in T("AREA ASSIGNMENTS - AREA SPRINGS"))
             if (areaAssigns.TryGetValue(S(r, "UniqueName", S(r, "Unique Name")), out var a)) PropertyDefs.Put(a.Extra, "SPRINGPROP", Quote(S(r, "Spring Property")));
 
+        // The size of each point load for punching (F2kWriter's X and Y Dimension).
+        foreach (var r in T("JOINT LOADS ASSIGNMENTS - FORCE").Where(r => D(r, "X Dimension") > 0 || D(r, "Y Dimension") > 0))
+        {
+            var (joint, pattern) = (S(r, "UniqueName", S(r, "Unique Name")), S(r, "Load Pattern"));
+            if (m.PointLoads.Find(l => l.Object == joint && l.Pattern == pattern) is not { } load) continue;
+            if (m.PointAssigns.Find(x => x.Point == joint && x.Story == load.Story) is not { } at) m.PointAssigns.Add(at = new PointAssign { Point = joint, Story = load.Story });
+            at.Tables ??= new(StringComparer.OrdinalIgnoreCase);
+            if (!at.Tables.TryGetValue(AssignTables.JointForceSize, out var sizes)) at.Tables[AssignTables.JointForceSize] = sizes = [];
+            sizes.Add(new() { ["LoadPattern"] = pattern, ["XDim"] = N(D(r, "X Dimension")), ["YDim"] = N(D(r, "Y Dimension")) });
+        }
+
         // Line springs with the beams and columns on them, and temperatures with their gradient (F2kWriter's own tables).
         var lineAssigns = m.LineAssigns.GroupBy(a => a.Label).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
         void Options(string kind, string name, params (string Key, string Value)[] options)

@@ -87,5 +87,25 @@ public static class PanelObjects
         if (rows.Count == 0) m.Kept!.Remove(kind.Kept);
     }
 
+    /// <summary>The objects follow the stories, as the joints they stand on do: each point keeps its distance under its story when
+    /// the story's level changes, a story's new name is theirs, and what is on a story that is gone goes with it.
+    /// <paramref name="levels"/> are the levels before the change by the stories' new names.</summary>
+    public static void FollowStories(StructuralModel m, IReadOnlyDictionary<string, double> levels, IReadOnlyDictionary<string, string> rename, IReadOnlyCollection<string> gone)
+    {
+        foreach (var kind in Kinds)
+        {
+            if (m.Kept?.GetValueOrDefault(kind.Kept) is not { } rows) continue;
+            rows.RemoveAll(r => gone.Contains(r.GetValueOrDefault("Story", "")));
+            foreach (var r in rows)
+            {
+                if (rename.TryGetValue(r.GetValueOrDefault("Story", ""), out var name)) r["Story"] = name;
+                var z = Num(r, "GlobalZ");
+                if (levels.Where(l => l.Value >= z - ModelEdit.Tolerance).OrderBy(l => l.Value).Select(l => l.Key).FirstOrDefault() is { } story && m.StoryIndex(story) is var at and >= 0)
+                    r["GlobalZ"] = E2kText.Number(m.Elevation(at) - (levels[story] - z));
+            }
+            if (rows.Count == 0) m.Kept.Remove(kind.Kept);
+        }
+    }
+
     private static double Num(Dictionary<string, string> r, string k) => E2kText.TryNumber(r.GetValueOrDefault(k), out var d) ? d : 0;
 }

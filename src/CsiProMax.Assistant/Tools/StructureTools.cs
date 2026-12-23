@@ -348,7 +348,27 @@ public static class StructureTools
     // ---- section cuts ----
 
     public static List<(string Name, string Group)> Cuts(StructuralModel m) =>
-        Lines(m, CutHeading).Where(t => t[0] == "SECTIONCUT").Select(t => (Unquote(t[1]), Unquote(Value(t, "GROUP") ?? "\"\""))).ToList();
+        // One for each cut: a quadrilateral cut of ETABS's own has four QUADPOINT lines more, which listed it five times (2026-12-23).
+        Lines(m, CutHeading).Where(t => t[0] == "SECTIONCUT" && t.Count > 2 && t[2] != "QUADPOINT").Select(t => (Unquote(t[1]), Unquote(Value(t, "GROUP") ?? "\"\""))).ToList();
+
+    /// <summary>A cut's Section Cut Data fields: the Engine's own row or, for a cut read from ETABS's file, what its lines say
+    /// (SC1's SCut1 and SCut2, 2026-12-23), so the form shows it as it was saved.</summary>
+    public static Dictionary<string, string> CutOptions(StructuralModel m, string name)
+    {
+        var row = StructureExtras.Get(m, StructureExtras.CutTable, name);
+        if (row.Count > 0) return new(row);
+        var lines = m.Passthrough.Where(r => r.Heading == CutHeading).SelectMany(r => r.Lines).Where(l => Tokenize(l) is { Count: > 4 } t && t[0] == "SECTIONCUT" && Unquote(t[1]) == name).Select(l => l.Trim()).ToList();
+        if (lines.Count == 0 || CsiProMax.ProgramFiles.EdbSectionCuts.Parse(name, lines) is not { } c) return [];
+        var at = c.At ?? (0, 0, 0);
+        var o = new Dictionary<string, string>
+        {
+            ["ResultType"] = c.Design ? "Design" : "Analysis", ["ResultLoc"] = c.At is null ? "Default" : "User", ["LocX"] = Number(at.X), ["LocY"] = Number(at.Y), ["LocZ"] = Number(at.Z),
+            ["RotAboutZ"] = Number(c.TurnZ), ["RotAboutY"] = Number(c.TurnY), ["RotAboutX"] = Number(c.TurnX),
+        };
+        if (c.Quad is { } q) { o["DefinedBy"] = "Quadrilateral"; o["Quads"] = string.Join(";", q.Select(p => string.Join(",", p.Select(Number)))); o["ElemSide"] = c.Negative ? "Negative" : "Positive"; }
+        if (c.Design) { o["DesignType"] = c.Axes; o["DesignAngle"] = Number(c.Angle); }
+        return o;
+    }
 
     private static JsonNode DefineCut(JsonElement a, ICsiLink e)
     {
@@ -404,12 +424,23 @@ public static class StructureTools
         return done;
     }
 
+    /// <summary>Where a diaphragm's joints are: the joints given it, and the corners of the floors given it.</summary>
+    private static IEnumerable<Xyz> DiaphragmJoints(StructuralModel m, string name)
+    {
+        var points = m.Points.GroupBy(p => p.Name).ToDictionary(g => g.Key, g => g.First());
+        var floors = m.AreaAssigns.Where(a => a.Diaphragm == name).Select(a => (a.Label, a.Story)).ToHashSet();
+        return m.PointAssigns.Where(a => a.Diaphragm == name && points.ContainsKey(a.Point) && m.StoryIndex(a.Story) >= 0).Select(a => Physical.At(m, points[a.Point], m.StoryIndex(a.Story)))
+            .Concat(Physical.Areas(m).Where(a => floors.Contains((a.Label, a.Story))).SelectMany(a => a.Corners)).Distinct();
+    }
+
     private static JsonNode Definitions(StructuralModel m) => new JsonObject
     {
         ["diaphragms"] = new JsonArray(m.Diaphragms.Select(d => (JsonNode)new JsonObject
         {
             ["name"] = d.Name, ["semi_rigid"] = d.Type.Contains("SEMI", StringComparison.OrdinalIgnoreCase),
             ["floors"] = m.AreaAssigns.Count(x => x.Diaphragm == d.Name), ["joints"] = m.PointAssigns.Count(x => x.Diaphragm == d.Name),
+            // SAP2000's wind exposure widths go by where the diaphragm's joints are.
+            ["at"] = m.Target == ProgramOptions.Sap2000 ? new JsonArray(DiaphragmJoints(m, d.Name).Select(j => (JsonNode)new JsonArray(j.X, j.Y, j.Z)).ToArray()) : null,
         }).ToArray()),
         ["piers"] = new JsonArray(Labels(m).Where(l => l.Kind == "pier").Select(l => (JsonNode)new JsonObject { ["name"] = l.Name, ["used_by"] = LabelUsers(m, "pier", l.Name).Count() }).ToArray()),
         ["spandrels"] = new JsonArray(Labels(m).Where(l => l.Kind == "spandrel").Select(l => (JsonNode)new JsonObject { ["name"] = l.Name, ["used_by"] = LabelUsers(m, "spandrel", l.Name).Count(), ["multistory"] = StructureExtras.Yes(StructureExtras.Get(m, StructureExtras.SpandrelTable, l.Name), "MultiStory", false) }).ToArray()),
@@ -421,7 +452,7 @@ public static class StructureTools
         ["section_cuts"] = new JsonArray(Cuts(m).Select(c => (JsonNode)new JsonObject
         {
             ["name"] = c.Name, ["group"] = c.Group,
-            ["options"] = new JsonObject(StructureExtras.Get(m, StructureExtras.CutTable, c.Name).Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)kv.Value))),
+            ["options"] = new JsonObject(CutOptions(m, c.Name).Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)kv.Value))),
         }).ToArray()),
         ["colors"] = new JsonArray(Colors.Select(c => (JsonNode)c).ToArray()),
     };
