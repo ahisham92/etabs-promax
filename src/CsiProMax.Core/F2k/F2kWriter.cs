@@ -413,7 +413,7 @@ public static class F2kWriter
             var ells = new List<IReadOnlyList<(string, string)>>();
             foreach (var s in frameProps)
             {
-                var design = usedColumn.Contains(s.Name) || (!usedBeam.Contains(s.Name) && string.Equals(s.Get("DESIGNTYPE") ?? s.Get("CONCRETETYPE"), "Column", StringComparison.OrdinalIgnoreCase)) ? "Column" : "Beam";
+                var design = usedColumn.Contains(s.Name) || (!usedBeam.Contains(s.Name) && string.Equals(s.Get("DESIGNTYPE") ?? s.Get("CONCRETETYPE") ?? s.Tables?.GetValueOrDefault(s.Shape)?.FirstOrDefault()?.GetValueOrDefault("DesignType") ?? DefineTables.Rebar(m, s.Name)?.GetValueOrDefault("TYPE"), "Column", StringComparison.OrdinalIgnoreCase)) ? "Column" : "Beam";
                 if (s.Shape.Contains("Circle", StringComparison.OrdinalIgnoreCase))
                 {
                     shapeOf[s.Name] = "Concrete Circle";
