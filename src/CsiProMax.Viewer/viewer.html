@@ -29803,7 +29803,8 @@ function sapSave(d, kind, f, args, after) {
   // A number as the program writes it ("8." in the box is 8 in its table).
   if (args.sap_values) for (const k of Object.keys(args.sap_values)) { const x = String(args.sap_values[k]).trim(); args.sap_values[k] = /^-?\d+\.$/.test(x) ? String(+x) : x; }
   if (kind === "spectrum") { args.damping = fnum(d, "#sfD"); if (!(args.damping >= 0 && args.damping < 1)) { formError(d, "The damping ratio is from 0 to below 1."); return false; } }
-  if (!args.points || args.points.length < 2) { formError(d, "The function needs two points at least."); return false; }
+  const own = args.own_curve; delete args.own_curve;
+  if (!own && (!args.points || args.points.length < 2)) { formError(d, "The function needs two points at least."); return false; }
   return submit(d, "define_function", args, after);
 }
 function sapRowsPaint(d, pts, pick, onPick) {
@@ -29811,13 +29812,16 @@ function sapRowsPaint(d, pts, pick, onPick) {
   if (onPick) d.querySelectorAll("#sfRows tr").forEach(r => r.onclick = () => onPick(+r.dataset.i));
 }
 
+// A choice SAP2000 has and the Engine knows no curve for (Q5, 2026-12-23). Its file keeps the choice and never the curve, so the
+// function is saved exactly and SAP2000 works the curve out itself.
+const sapNoCurve = {set: {}, pts: [], own: true};
 // A function read from SAP2000's own file has the words of its table ("User", "Design", "BuildingHoriz"), which some of its forms
 // say at more length ("Ss and S1 User Specified"), and a few columns under another name (SapFunctionRecords.AsSaved is the way back).
 function sapFormWords(S, given) {
   const v = Object.assign({}, given), plain = x => String(x).replace(/[ ._]/g, "").toLowerCase();
   for (const [form, table] of [["Classification", "Category"], ["BehaviorFactor", "q"], ["hoverH", "hOverH"], ["Damping", "Xi"]])
     if (v[form] === undefined && v[table] !== undefined && S.items.some(i => i.k === form)) v[form] = v[table];
-  if (/^SL/.test(v.SpecLevel || "") && !v.SpecLevel.includes("/") && v.StructType) v.SpecLevel = [v.SpecLevel.slice(0, 3), v.Direction === "Vertical" ? "V" : "H", v.StructType].join("/");
+  if (v.SpecLevel && !v.SpecLevel.includes("/") && v.StructType) v.SpecLevel = [v.SpecLevel.split(" ")[0], v.Direction === "Vertical" ? "V" : "H", v.StructType].join("/");
   for (const i of S.items) {
     const list = (i.radio || i.choices || []).map(c => Array.isArray(c) ? c[0] : c), said = v[i.k];
     if (!list.length || said === undefined || list.includes(said)) continue;
@@ -29861,8 +29865,8 @@ async function hmSapCode(code, f, after) {
   const body = sapNameRow("spectrum", name, f ? f.damping : 0.05) + (S.layout === "top"
     ? `<div style="display:flex;gap:10px;margin-top:8px">${params}${listFs}</div><div style="margin-top:8px">${sapGraphBox(S.graphButton)}</div>`
     : `<div style="display:flex;gap:10px;margin-top:8px">${params}<div style="width:270px;display:flex;flex-direction:column;gap:8px">${listFs}${sapGraphBox(S.graphButton)}</div></div>`);
-  let pts = [];
-  const d = dialog(S.title, body, [["OK", d => sapSave(d, "spectrum", f, {from: "points", points: pts, sap_table: S.table, sap_values: values()}, after), true], ["Cancel"]], {width: S.layout === "top" ? 700 : 740});
+  let pts = [], own = false;
+  const d = dialog(S.title, body, [["OK", d => sapSave(d, "spectrum", f, {from: "points", points: pts, own_curve: own, sap_table: S.table, sap_values: values()}, after), true], ["Cancel"]], {width: S.layout === "top" ? 700 : 740});
   const read = () => { const v = {}; d.querySelectorAll("[data-k]").forEach(x => { if (x.type === "radio") { if (x.checked) v[x.dataset.k] = x.value; } else v[x.dataset.k] = x.type === "checkbox" ? (x.checked ? "Yes" : "No") : x.value; });
     for (const i of S.items) if (i.k && !(i.k in v)) v[i.k] = String(v0[i.k] ?? ""); v.FuncDamp = q(d, "#sfD").value; return v; };
   let last = {};
@@ -29876,8 +29880,8 @@ async function hmSapCode(code, f, after) {
     // SAP2000 greys the label too when the box is greyed by the state, or is a calculated box left blank.
     for (const i of S.items) if (i.k) { const l = d.querySelector(`[data-l="${CSS.escape(i.k)}"]`); if (l) l.style.color = (i.en && !i.en(v)) || (i.out && (last[i.k] === "" || last[i.k] === undefined)) ? "#8d8d8d" : ""; }
     for (const [k, x] of Object.entries(last)) { const box = d.querySelector(`[data-k="${CSS.escape(k)}"]:not([type=radio])`); if (box && box.disabled && box.tagName === "INPUT" && box.type !== "checkbox") box.value = typeof x === "number" ? sapNum(x) : x; else if (box && box.disabled && box.tagName === "SELECT") box.value = x; }
-    pts = r && r.pts ? r.pts.map(p => [+p[0], +p[1]]) : [];
-    formError(d, pts.length >= 2 ? "" : "These parameters give no spectrum: check the values.");
+    pts = r && r.pts ? r.pts.map(p => [+p[0], +p[1]]) : []; own = !!(r && r.own);
+    formError(d, pts.length >= 2 ? "" : own ? "SAP2000 works this curve out itself: the function is saved, its curve is not drawn here." : "These parameters give no spectrum: check the values.");
     sapRowsPaint(d, pts, -1); sapGraph(q(d, "#sfG"), pts, q(d, "#sfXY"));
   };
   q(d, ".dt b").style.whiteSpace = "pre"; // SAP2000's own title spacing ("Response Spectrum  IS1893:2002")
@@ -30312,19 +30316,20 @@ SAP_RS["Argentina INPRES-CIRSOC 103"] = {
   title: "Argentina INPRES-CIRSOC 103 Function Definition",
   layout: "side",
   items: [
-    {k: "Z", label: "Seismic Zone", choices: ["Zone 1", "Zone 2", "Zone 3", "Zone 4"], def: "Zone 4"},
-    {k: "SoilType", label: "Soil Type", choices: ["A", "B", "C", "D", "E"], def: "E"},
-    {k: "Category", label: "Occupation Category", choices: ["A0", "A", "B", "C"], def: "A0"},
+    {k: "Z", label: "Seismic Zone", choices: ["Zone 0", "Zone 1", "Zone 2", "Zone 3", "Zone 4"], etChoices: ["Zone 1", "Zone 2", "Zone 3", "Zone 4"], def: "Zone 4"},
+    {k: "SoilType", label: "Soil Type", choices: ["A", "B", "C", "D", "E", "F"], etChoices: ["A", "B", "C", "D", "E"], def: "E"},
+    {k: "Category", label: "Occupation Category", choices: ["A0", "A1", "B", "S4"], etChoices: ["A0", "A", "B", "C"], def: "A0"},
     {k: "R", label: "Response Modification Factor, R", def: "6."},
   ],
   calc(v) {
+    if (v.Z === "Zone 0" || v.SoilType === "F" || v.Category === "S4") return sapNoCurve;
     // INPRES-CIRSOC 103 Parte I (2013/2018) Table 3.1 (Ca, Cv with Na = 1, Nv = 1.2 in zones 3-4), Table 3.2 (T3).
     const z = +String(v.Z).replace(/\D/g, "") || 4, s = v.SoilType, R = RS.n(v.R);
     const grp = s === "D" ? 1 : s === "E" ? 2 : 0;
     const CA = {4: [0.37, 0.40, 0.36], 3: [0.29, 0.32, 0.35], 2: [0.18, 0.22, 0.30], 1: [0.09, 0.12, 0.19]};
     const CV = {4: [0.51 * 1.2, 0.59 * 1.2, 0.90 * 1.2], 3: [0.39 * 1.2, 0.47 * 1.2, 0.74 * 1.2], 2: [0.25, 0.32, 0.50], 1: [0.13, 0.18, 0.26]};
     const T3 = {4: 13, 3: 8, 2: 5, 1: 3}[z];
-    const Ca = CA[z][grp], Cv = CV[z][grp], gr = {A0: 1.5, A: 1.3, B: 1.0, C: 0.8}[v.Category] ?? 1;
+    const Ca = CA[z][grp], Cv = CV[z][grp], gr = {A0: 1.5, A: 1.3, A1: 1.3, B: 1.0, C: 0.8}[v.Category] ?? 1;
     const T2 = Cv / (2.5 * Ca), T1 = 0.2 * T2, f = gr / R;
     const sa = t => f * (t <= T1 ? Ca * (1 + 1.5 * t / T1) : t <= T2 ? 2.5 * Ca : t <= T3 ? Cv / t : Cv * T3 / (t * t));
     const grid = [...RS.range(0, 1, 0.1), 1.2, 1.5, ...RS.range(2, 4, 0.5), ...RS.range(5, 15, 1)];
@@ -30452,7 +30457,7 @@ SAP_RS["Chile Norma NCh433+DS61"] = {
   layout: "side",
   items: [
     {k: "Zone", label: "Seismic Zone", choices: ["Zone 1", "Zone 2", "Zone 3"], def: "Zone 1"},
-    {k: "SoilType", label: "Soil Type", choices: ["1", "2", "3", "4", "5"], def: "2"},
+    {k: "SoilType", label: "Soil Type", choices: ["1", "2", "3", "4"], etChoices: ["1", "2", "3", "4", "5"], def: "2"},
     {k: "Category", label: "Occupation Category", choices: ["1", "2", "3", "4"], def: "1"},
   ],
   calc(v) {
@@ -30579,11 +30584,12 @@ SAP_RS["Dominican Republic R-001"] = {
     {k: "S1", label: "Sorted Spectral Long Period, S1", def: "0.75"},
     {k: "Fa", label: "Soil Factor for Short Period, Fa", def: "1.2"},
     {k: "Fv", label: "Soil Factor for Long Period, Fv", def: "1.5"},
-    {k: "Location", label: "Location in Near Field", choices: ["FCA", "FCB", "FCC"], def: "FCC"},
-    {k: "Classification", label: "Classification by Use of Structure", choices: ["1", "2", "3", "4"], def: "4"},
+    {k: "Location", label: "Location in Near Field", choices: ["FCC", "DCC"], etChoices: ["FCA", "FCB", "FCC"], def: "FCC"},
+    {k: "Classification", label: "Classification by Use of Structure", choices: ["1", "2", "3", "4", "5"], etChoices: ["1", "2", "3", "4"], def: "4"},
     {k: "R", label: "Response Modification Factor, R", def: "5.5"},
   ],
   calc(v) {
+    if (v.Classification === "5") return sapNoCurve;
     const Ss = RS.n(v.Ss), S1 = RS.n(v.S1), Fa = RS.n(v.Fa), Fv = RS.n(v.Fv), R = RS.n(v.R);
     const I = {"1": 1.5, "2": 1.3, "3": 1.2, "4": 1.0}[v.Classification] ?? 1;
     const SDS = 2 / 3 * Fa * Ss, SD1 = 2 / 3 * Fv * S1, Ts = SD1 / SDS, T0 = 0.2 * Ts;
@@ -30664,22 +30670,24 @@ SAP_RS["EuroCode8 1994"] = {
   notes: "Picture uses the 'top' arrangement (same as Chinese 2010). ENV 1998-1-1 elastic spectrum with Table 4.1 values (S, TB, TC, TD = 1.0/0.10/0.40/3.0, 1.0/0.15/0.60/3.0, 0.9/0.20/0.80/3.0 for A/B/C); all visible rows match. Subsoil Class list A/B/C from knowledge. The damping label reads 'n' in the picture (probably the Greek eta drawn small) - kept as 'n'. Grid past 1 s (0.2 s steps to 10 s) is a guess.",
 };
 
+// A country with values of its own and ground S1 (Q5, 2026-12-23): the Engine does not know them, so S, Tb, Tc, Td and Beta are typed.
+const EC8_OWN = v => ["Norway", "Portugal", "Singapore", "Other"].includes(v.Country) || v.GroundType === "S1";
 SAP_RS["EuroCode8 2004"] = {
   table: "Function - Response Spectrum - EuroCode8 2004",
   title: "Response Spectrum EuroCode 8 - 2004 Function Definition",
   layout: "side",
   items: [
-    {k: "Country", label: "Country", choices: ["CEN Default", "Bulgaria", "Denmark", "Finland", "Greece", "Ireland", "Italy", "Norway", "Portugal", "Romania", "Singapore", "Slovenia", "Sweden", "United Kingdom"], def: "CEN Default"},
+    {k: "Country", label: "Country", choices: ["CEN Default", "Norway", "Portugal", "Singapore", "Other"], etChoices: ["CEN Default", "Bulgaria", "Denmark", "Finland", "Greece", "Ireland", "Italy", "Norway", "Portugal", "Romania", "Singapore", "Slovenia", "Sweden", "United Kingdom"], def: "CEN Default"},
     {k: "Direction", label: "Direction", choices: ["Horizontal", "Vertical"], def: "Horizontal"},
     {k: "Ag", label: "Horizontal Ground Accel.,  ag/g", def: "0.4"},
     {k: "SpecType", label: "Spectrum Type", choices: ["1", "2"], def: "1"},
-    {k: "GroundType", label: "Ground Type", choices: ["A", "B", "C", "D", "E"], def: "B"},
-    {k: "SoilFact", label: "Soil Factor, S", out: true},
+    {k: "GroundType", label: "Ground Type", choices: ["A", "B", "C", "D", "E", "S1"], etChoices: ["A", "B", "C", "D", "E"], def: "B"},
+    {k: "SoilFact", label: "Soil Factor, S", out: true, en: EC8_OWN},
     {k: "AvgOverAg", label: "Acceleration Ratio,  Avg/Ag", out: true},
-    {k: "Tb", label: "Spectrum Period, Tb", out: true},
-    {k: "Tc", label: "Spectrum Period, Tc", out: true},
-    {k: "Td", label: "Spectrum Period, Td", out: true},
-    {k: "LBFact", label: "Lower Bound Factor, Beta", out: true},
+    {k: "Tb", label: "Spectrum Period, Tb", out: true, en: EC8_OWN},
+    {k: "Tc", label: "Spectrum Period, Tc", out: true, en: EC8_OWN},
+    {k: "Td", label: "Spectrum Period, Td", out: true, en: EC8_OWN},
+    {k: "LBFact", label: "Lower Bound Factor, Beta", out: true, en: EC8_OWN},
     {k: "BehaveFact", label: "Behavior Factor, q", def: "2."},
   ],
   calc(v) {
@@ -30692,7 +30700,8 @@ SAP_RS["EuroCode8 2004"] = {
       avg = type2 ? 0.45 : 0.9;
       a = ag * avg; S = 1; TB = 0.05; TC = 0.15; TD = 1.0;
     }
-    const beta = 0.2;
+    let beta = 0.2;
+    if (EC8_OWN(v)) { [S, TB, TC, TD, beta] = ["SoilFact", "Tb", "Tc", "Td", "LBFact"].map(k => RS.n(v[k])); if (![S, TB, TC, TD, beta].every(isFinite)) return sapNoCurve; }
     const sa = T => T < TB ? a * S * (2 / 3 + T / TB * (2.5 / q - 2 / 3)) : T <= TC ? a * S * 2.5 / q : T <= TD ? Math.max(a * S * 2.5 / q * TC / T, beta * a) : Math.max(a * S * 2.5 / q * TC * TD / (T * T), beta * a);
     const grid = [0, ...RS.range(0.05, TB, 0.05), TB, TC, ...RS.range(0.25, 10, 0.25).filter(t => t > TC + 1e-9)];
     return {set: {SoilFact: S, AvgOverAg: avg, Tb: TB, Tc: TC, Td: TD, LBFact: beta}, pts: RS.curve(sa, grid)};
@@ -30707,7 +30716,7 @@ SAP_RS["GB50111-2006"] = {
   layout: "side",
   items: [
     {k: "A", label: "Max Influence Factor, AlphaMax", def: "0.1"},
-    {k: "SI", label: "Seismic Intensity, SI", choices: ["7 (0.10g)", "7 (0.15g)", "8 (0.20g)", "8 (0.30g)", "9 (0.40g)"], def: "7 (0.10g)"},
+    {k: "SI", label: "Seismic Intensity, SI", choices: ["6 (0.05g)", "7 (0.10g)", "7 (0.15g)", "8 (0.20g)", "8 (0.30g)", "9 (0.40g)"], etChoices: ["7 (0.10g)", "7 (0.15g)", "8 (0.20g)", "8 (0.30g)", "9 (0.40g)"], def: "7 (0.10g)"},
     {k: "Tg", label: "Characteristic Ground Period, Tg", def: "0.4"},
   ],
   calc(v) {
@@ -30951,7 +30960,7 @@ SAP_RS["Italian 3274"] = {
     {k: "PGA", label: "Peak Ground Acceleration", def: "0.25"},
     {k: "SoilType", label: "Soil Type", choices: ["A", "B", "C", "D", "E"], def: "C"},
     {k: "StructFact", label: "Structure Factor", def: "1."},
-    {k: "SpecLevel", label: "Spec Level/Direction/Structure", choices: ["SLU/H/Building", "SLU/V/Building", "SLD/H/Building", "SLD/V/Building", "SLU/H/Bridge", "SLU/V/Bridge", "SLD/H/Bridge", "SLD/V/Bridge"], def: "SLU/H/Building"},
+    {k: "SpecLevel", label: "Spec Level/Direction/Structure", choices: ["SLU/H/Building", "SLU/V/Building", "Elastic/H/Building", "Elastic/V/Building", "SLU/H/Bridge", "SLU/V/Bridge", "Elastic/H/Bridge", "Elastic/V/Bridge"], etChoices: ["SLU/H/Building", "SLU/V/Building", "SLD/H/Building", "SLD/V/Building", "SLU/H/Bridge", "SLU/V/Bridge", "SLD/H/Bridge", "SLD/V/Bridge"], def: "SLU/H/Building"},
     // One SAP2000 drop-down writes three table fields: Direction and StructType follow it and are not drawn.
     {k: "Direction", label: "Direction", out: true, hidden: true},
     {k: "StructType", label: "Structure Type", out: true, hidden: true},
@@ -30962,8 +30971,8 @@ SAP_RS["Italian 3274"] = {
     const soil = {A: [1.0, 0.15, 0.4, 2.0], B: [1.25, 0.15, 0.5, 2.0], C: [1.25, 0.15, 0.5, 2.0], D: [1.35, 0.2, 0.8, 2.0], E: [1.25, 0.15, 0.5, 2.0]};
     let [S, TB, TC, TD] = soil[v.SoilType] || soil.C, amp = 2.5, a0 = ag * S;
     if (dir === "V") { S = 1.0; TB = 0.05; TC = 0.15; TD = 1.0; amp = 3.0; a0 = 0.9 * ag; }
-    // SLU: design spectrum with q (floor 0.2 ag horizontal); SLD: elastic spectrum / 2.5.
-    const div = lvl === "SLD" ? 2.5 : q, plat = a0 * amp / div, start = lvl === "SLD" ? a0 / 2.5 : a0;
+    // SLU: design spectrum with q (floor 0.2 ag horizontal); SLD: elastic spectrum / 2.5; Elastic: the elastic one.
+    const div = lvl === "SLD" ? 2.5 : lvl === "Elastic" ? 1 : q, plat = a0 * amp / div, start = lvl === "SLD" ? a0 / 2.5 : a0;
     const floor = lvl === "SLU" && dir === "H" ? 0.2 * ag : 0;
     const sa = t => Math.max(t < TB ? start + (plat - start) * t / TB : t <= TC ? plat : t <= TD ? plat * TC / t : plat * TC * TD / (t * t), t < TB ? 0 : floor);
     const grid = [0, TB, TC, ...RS.range(0.1, 4, 0.1).filter(t => t >= TC + 0.1 - 1e-9), TD, ...RS.range(4.5, 10, 0.5)];
@@ -31091,17 +31100,18 @@ SAP_RS["JTG/T B02-2013"] = {
   items: [
     {k: "A", label: "Peak Acceleration, A", def: "0.1"},
     {k: "Tg", label: "Characteristic Ground Period, Tg", def: "0.4"},
-    {k: "Direction", label: "Direction", choices: ["Horizontal", "Vertical"], def: "Horizontal"},
+    {k: "Direction", label: "Direction", choices: ["Horizontal", "Vertical-Rock", "Vertical-Soil"], etChoices: ["Horizontal", "Vertical"], def: "Horizontal"},
     {k: "Ci", label: "Importance Coefficient, Ci", def: "0.43"},
     {k: "Cs", label: "Site Soil Coefficient, Cs", def: "1."},
   ],
   calc(v) {
+    if (v.Direction === "Vertical-Rock") return sapNoCurve;
     const A = RS.n(v.A), Tg = RS.n(v.Tg), xi = isFinite(RS.n(v.FuncDamp)) ? RS.n(v.FuncDamp) : 0.05;
     const Cd = Math.max(1 + (0.05 - xi) / (0.06 + 1.7 * xi), 0.55), Smax = 2.25 * RS.n(v.Ci) * RS.n(v.Cs) * Cd * A;
     const h = t => t < 0.1 ? Smax * (5.5 * t + 0.45) : t <= Tg ? Smax : Smax * Tg / t;
     // JTG/T B02-2013 5.2.5: vertical = horizontal x R (soil site): R = 1 (T<0.1), 1-2.5(T-0.1) (0.1..0.3), 0.5 (T>=0.3).
     const R = t => t < 0.1 ? 1 : t < 0.3 ? 1 - 2.5 * (t - 0.1) : 0.5;
-    const sa = v.Direction === "Vertical" ? t => h(t) * R(t) : h;
+    const sa = /^Vertical/.test(v.Direction) ? t => h(t) * R(t) : h;
     return {set: {}, pts: RS.curve(sa, [...JTG_GRID(Tg), 0.3])};
   },
   notes: "Direction list ['Horizontal','Vertical'] from knowledge (picture shows Horizontal). Vertical uses the soil-site ratio R(T) of 5.2.5 (rock site R = 0.65 not offered since the form has no site-type field) - a guess at SAP2000's rule. Cd = 1 + (0.05-xi)/(0.06+1.7xi) >= 0.55 from the Function Damping Ratio. Period grid past 1 s is a guess.",
@@ -31128,7 +31138,7 @@ function KBC_ITEMS(extra) {
     {k: "S1", label: "1 Sec Spectral Accel, S1", indent: true, def: "0.22"},
     ...extra,
     {sep: true},
-    {k: "SiteClass", label: "Site Class", choices: ["SA", "SB", "SC", "SD", "SE", "SF"], def: "SB"},
+    {k: "SiteClass", label: "Site Class", choices: ["SA", "SB", "SC", "SD", "SE"], etChoices: ["SA", "SB", "SC", "SD", "SE", "SF"], def: "SB"},
     {k: "Fa", label: "Site Coefficient, Fa", indent: true, out: true, def: "1.", en: v => v.SiteClass === "SF"},
     {k: "Fv", label: "Site Coefficient, Fv", indent: true, out: true, def: "1.", en: v => v.SiteClass === "SF"},
     {sep: true},
@@ -31165,7 +31175,7 @@ SAP_RS["KDS 41 17 00:2019"] = {
     {k: "TL", label: "Long-Period Transition Period", indent: true, out: true, def: "5."},
     {k: "SWave", check: true, label: "Depth to MR >20m and S-Wave Velocity >=360m/s", indent: true, def: "Yes"},
     {sep: true},
-    {k: "SiteClass", label: "Site Class", choices: ["S1", "S2", "S3", "S4", "S5", "S6"], def: "S2"},
+    {k: "SiteClass", label: "Site Class", choices: ["S1", "S2", "S3", "S4", "S5"], etChoices: ["S1", "S2", "S3", "S4", "S5", "S6"], def: "S2"},
     {k: "Fa", label: "Site Coefficient, Fa", indent: true, out: true, def: "1.38", en: v => v.SiteClass === "S6"},
     {k: "Fv", label: "Site Coefficient, Fv", indent: true, out: true, def: "1.104", en: v => v.SiteClass === "S6"},
     {sep: true},
@@ -31217,7 +31227,7 @@ function CFE_ITEMS(classLabel, irrLabel, irrChoices) {
     {k: "Classification", label: classLabel, choices: ["1", "2"], def: "2"},
     {k: "SoilType", label: "Soil Type, S", choices: ["I", "II", "III"], def: "II"},
     {k: "BehaviorFactor", label: "Seismic Behavior Factor, Q", choices: ["1", "1.5", "2", "3", "4"], def: "3"},
-    {k: "CorrectionFactor", label: irrLabel, choices: irrChoices, def: "0.8"},
+    {k: "CorrectionFactor", label: irrLabel, choices: ["1", "0.8"], etChoices: irrChoices, def: "0.8"},
   ];
 }
 const CFE_NOTES = "Spectrum of CFE MDOC 1993 (Tabla 3.1): a = a0 + (c-a0)T/Ta, c, c(Tb/T)^r; Q' = 1+(T/Ta)(Q-1) below Ta, multiplied by the irregularity factor; reproduces all visible rows. " +
@@ -31524,11 +31534,12 @@ SAP_RS["Peru Norma E.030"] = {
   items: [
     {k: "Zone", label: "Seismic Zone", choices: ["Zone 1", "Zone 2", "Zone 3"], def: "Zone 3"},
     {k: "Category", label: "Occupation Category", choices: ["A", "B", "C"], def: "C"},
-    {k: "SoilType", label: "Soil Type", choices: ["1", "2", "3"], def: "2"},
+    {k: "SoilType", label: "Soil Type", choices: ["1", "2", "3", "4"], etChoices: ["1", "2", "3"], def: "2"},
     {k: "Configuration", label: "Structural Configuration", choices: ["Regular", "Irregular"], def: "Regular"},
     {k: "R", label: "Response Modification Factor, R", def: "7."},
   ],
   calc(v) {
+    if (v.SoilType === "4") return sapNoCurve;
     // NTE E.030 (2003): Sa = Z U C S g / R, C = 2.5 (Tp/T) <= 2.5; irregular structures use 3/4 R (SAP2000's graph applies no C/R >= 0.125 floor).
     const Z = {"Zone 1": 0.15, "Zone 2": 0.3, "Zone 3": 0.4}[v.Zone];
     const U = {A: 1.5, B: 1.3, C: 1.0}[v.Category];
@@ -31547,8 +31558,8 @@ SAP_RS["Peru NTE E.030 2014"] = {
   title: "Peru NTE E.030 2014 Function Definition",
   layout: "side",
   items: [
-    {k: "Zone", label: "Seismic Zone", choices: ["Zone 1", "Zone 2", "Zone 3", "Zone 4"], def: "Zone 2"},
-    {k: "Category", label: "Occupation Category", choices: ["A1", "A2", "B", "C"], def: "B"},
+    {k: "Zone", label: "Seismic Zone", choices: ["Zone 1", "Zone 2", "Zone 3"], etChoices: ["Zone 1", "Zone 2", "Zone 3", "Zone 4"], def: "Zone 2"},
+    {k: "Category", label: "Occupation Category", choices: ["A", "B", "C"], etChoices: ["A1", "A2", "B", "C"], def: "B"},
     {k: "SoilType", label: "Soil Type", choices: ["S0", "S1", "S2", "S3"], def: "S1"},
     {k: "Ia", label: "Irregularity Factor, Ia", def: "1."},
     {k: "Ip", label: "Irregularity Factor, Ip", def: "1."},
@@ -31558,7 +31569,7 @@ SAP_RS["Peru NTE E.030 2014"] = {
     // E.030 2014/2016: Sa = Z U C S g / R, R = R0 Ia Ip; C = 2.5 (T<Tp), 2.5 Tp/T (Tp<T<TL), 2.5 Tp TL / T^2.
     const zi = {"Zone 1": 0, "Zone 2": 1, "Zone 3": 2, "Zone 4": 3}[v.Zone];
     const Z = [0.1, 0.25, 0.35, 0.45][zi];
-    const U = {A1: 1.5, A2: 1.5, B: 1.3, C: 1.0}[v.Category];
+    const U = {A: 1.5, A1: 1.5, A2: 1.5, B: 1.3, C: 1.0}[v.Category];
     const Stab = {S0: [0.8, 0.8, 0.8, 0.8], S1: [1, 1, 1, 1], S2: [1.6, 1.2, 1.15, 1.05], S3: [2.0, 1.4, 1.2, 1.1]};
     const S = (Stab[v.SoilType] || [])[zi];
     const [Tp, TL] = {S0: [0.3, 3], S1: [0.4, 2.5], S2: [0.6, 2], S3: [1, 1.6]}[v.SoilType] || [NaN, NaN];
@@ -31602,9 +31613,9 @@ SAP_RS["SP 14.13330.2014"] = {
   title: "SP 14.13330.2014 Function Definition",
   layout: "side",
   items: [
-    {k: "StructDir", label: "Structure Type and Direction", choices: ["Building Horiz", "Building Vert"], def: "Building Horiz"},
-    {k: "Seismicity", label: "Region Seismicity", choices: ["7", "8", "9"], def: "7"},
-    {k: "SoilCat", label: "Soil Category", choices: ["I", "II", "III"], def: "II"},
+    {k: "StructDir", label: "Structure Type and Direction", choices: ["Building Horiz", "Building Vert", "Bridge Horiz", "Bridge Vert"], etChoices: ["Building Horiz", "Building Vert"], def: "Building Horiz"},
+    {k: "Seismicity", label: "Region Seismicity", choices: ["6", "7", "8", "9"], etChoices: ["7", "8", "9"], def: "7"},
+    {k: "SoilCat", label: "Soil Category", choices: ["I", "II", "III", "IV"], etChoices: ["I", "II", "III"], def: "II"},
     {k: "K0Factor", label: "K0 Factor", def: "1."},
     {k: "K1Factor", label: "K1 Factor", def: "0.25"},
     {k: "KPsiFactor", label: "KPsi Factor", def: "1."},
@@ -31614,6 +31625,7 @@ SAP_RS["SP 14.13330.2014"] = {
       en: v => v.SoilCat === "III" && (v.Seismicity === "8" || v.Seismicity === "9") && v.NonlinSoil === "Yes"},
   ],
   calc(v) {
+    if (/^Bridge/.test(v.StructDir) || v.Seismicity === "6" || v.SoilCat === "IV") return sapNoCurve;
     // S = K0 K1 A beta Kpsi (in g), A = 1/2/4 m/s2 for 7/8/9; beta >= 0.8.
     const A = {"7": 1, "8": 2, "9": 4}[v.Seismicity] / 9.81;
     const III = v.SoilCat === "III";
@@ -31714,7 +31726,7 @@ SAP_RS["TSC-2018"] = {
     {k: "D", label: "System Overstrength, D", indent: true, def: "3."},
     {k: "I", label: "Occupancy Importance, I", indent: true, def: "1."},
     {blank: true},
-    {k: "SiteClass", label: "Site Class", choices: ["ZA", "ZB", "ZC", "ZD", "ZE", "ZF"], def: "ZB"},
+    {k: "SiteClass", label: "Site Class", choices: ["ZA", "ZB", "ZC", "ZD", "ZE"], etChoices: ["ZA", "ZB", "ZC", "ZD", "ZE", "ZF"], def: "ZB"},
     {k: "Fs", label: "Site Coefficient, Fs", indent: true, out: true, en: v => v.SiteClass === "ZF"},
     {k: "F1", label: "Site Coefficient, F1", indent: true, out: true, en: v => v.SiteClass === "ZF"},
     {k: "SpecDir", label: "Design Spectrum Direction", indent: true, choices: ["Horizontal", "Vertical"], def: "Horizontal"},
@@ -31793,11 +31805,12 @@ SAP_RS["Venezuela COVENIN 1756-2:2019"] = {
   items: [
     {k: "Zone", label: "Seismic Zone", choices: ["Zone 1", "Zone 2", "Zone 3", "Zone 4", "Zone 5", "Zone 6", "Zone 7"], def: "Zone 3"},
     {k: "Form", label: "Spectral form", choices: ["1", "2", "3", "4"], def: "2"},
-    {k: "Correction", label: "Correction Factor", choices: ["0.65", "0.70", "0.75", "0.80", "0.85", "0.90", "0.95", "1.00"], def: "0.80"},
-    {k: "Classification", label: "Classification by Use", choices: ["A", "B1", "B2"], def: "B2"},
+    {k: "Correction", label: "Correction Factor", choices: ["0.70", "0.75", "0.80", "0.90", "0.95", "1.00"], etChoices: ["0.65", "0.70", "0.75", "0.80", "0.85", "0.90", "0.95", "1.00"], def: "0.80"},
+    {k: "Classification", label: "Classification by Use", choices: ["A", "B1", "B2", "C"], etChoices: ["A", "B1", "B2"], def: "B2"},
     {k: "R", label: "Response Modification Factor, R", def: "2."},
   ],
   calc(v) {
+    if (v.Classification === "C") return sapNoCurve;
     // COVENIN 1756-2001 sec. 7.2: Ad = alpha phi beta A0 / R (T+ <= T <= T*), (T*/T)^p beyond;
     // below T+: alpha phi A0 [1 + T/T+ (beta - 1)] / [1 + (T/T+)^c (R - 1)], c = (R/beta)^(1/4).
     const A0 = {"Zone 1": 0.1, "Zone 2": 0.15, "Zone 3": 0.2, "Zone 4": 0.25, "Zone 5": 0.3, "Zone 6": 0.35, "Zone 7": 0.4}[v.Zone];
@@ -32013,6 +32026,7 @@ function etRsItems(code) {
     const s = i.s || i.k, si = sap && !i.nf ? sap.items.find(x => x.k === s) || {} : {};
     const out = {...si, ...i, s};
     for (const key of ["choices", "def", "out", "check", "hidden"]) if (i[key] === undefined && si[key] !== undefined) out[key] = si[key];
+    if (i.choices === undefined && si.etChoices) out.choices = si.etChoices; // SAP2000's lists are its own (Q5, 2026-12-23)
     if (i.en === undefined && si.en) { const f = si.en; out.en = v => f(etToSap(code, v)); }
     if (out.def === undefined) out.def = "";
     if (typeof out.def === "string" && /^-?\d+\.$/.test(out.def)) out.def = out.def.slice(0, -1);
