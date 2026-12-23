@@ -1597,10 +1597,18 @@ public static class SdbModel
                 }).ToList();
                 if (sources.Contains(null)) { notes.Add($"Frame {frame}'s hinge names no hinge property; left out."); continue; }
                 var from = $"BR.FrameHinges[{i}]";
-                // Its hinge overwrites (table 09): every frame of a save has SAP2000's own (no division, 0.2, no load drop, 0.1), so which number
-                // is which is not known and the table is left out; other values are said.
-                if (a.Field("Overwrites")?.Items is { Count: 5 } over && !(over[0].Number == 0 && over[1].Double == 0.2 && over[2].Number == 1 && over[3].Number == 0 && over[4].Double == 0.1))
-                    notes.Add($"Frame {frame}'s hinge overwrites are not SAP2000's defaults; no save shows how they are kept, so they are not shown (the file keeps them).");
+                // Its hinge overwrites as SAP2000 exports them (HO1 to HO5, 2026-12-23): the length only with the division, the stiffness ratio only
+                // where a hinge may drop load.
+                if (a.Field("Overwrites")?.Items is { Count: 5 } over)
+                {
+                    static string YesNo(Value v) => v.Number != 0 ? "Yes" : "No";
+                    var ro = Row("FRAME HINGE ASSIGNS 09 - HINGE OVERWRITES");
+                    Add(ro, "Frame", frame, $"Frames[{i}].Name");
+                    Add(ro, "AutoDivide", YesNo(over[0]), from + ".Overwrites 0");
+                    if (over[0].Number != 0) { Add(ro, "RelLength", N(over[1].Double), from + ".Overwrites 1"); Add(ro, "UseHngLenOW", YesNo(over[2]), from + ".Overwrites 2"); }
+                    Add(ro, "NoLoadDrop", YesNo(over[3]), from + ".Overwrites 3");
+                    if (over[3].Number == 0) Add(ro, "LimNegStiff", N(over[4].Double), from + ".Overwrites 4");
+                }
                 var r0 = Row("FRAME HINGE ASSIGNS 00 - HINGE DISTRIBUTION TYPE");
                 Add(r0, "Frame", frame, $"Frames[{i}].Name");
                 Add(r0, "HgeDistrTyp", "User Defined", from + ".DistType 5");
