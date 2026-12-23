@@ -165,6 +165,13 @@ public static class DefineTools
             var names = a.Texts("names") is { Count: > 0 } several ? several.ToList() : [a.Text("name")];
             return Core(() => link.Edit(m => { foreach (var n in names) SafeKept.Set(m, kept, n, set); return (JsonNode)new JsonObject { ["table"] = kept, ["name"] = a.Text("name"), ["rows"] = set.Count, ["not_proven"] = true }; }));
         }
+        // SAFE's staged construction case is one of the model's cases, not rows beside it (Ahmed 2026-12-23; StagedCases.cs).
+        if (link.Model.Target == ProgramOptions.Safe && DefineTables.FullName(table) == StagedCases.Table)
+        {
+            using var staged = JsonDocument.Parse(new JsonObject { ["tables"] = new JsonObject { [table] = JsonNode.Parse(a.GetProperty("rows").GetRawText()) } }.ToJsonString());
+            var stages = PropertyTools.AssignRows(staged.RootElement)![table];
+            return Core(() => link.Edit(m => { StagedCases.Set(m, a.Need("name").Trim(), stages, a.Text("was")); return (JsonNode)new JsonObject { ["table"] = StagedCases.Table, ["name"] = a.Need("name").Trim(), ["rows"] = stages.Count }; }));
+        }
         // A SAFE model takes none of what SAFE has not (hinges, nonlinear links, functions, auto lateral loads, response
         // spectrum or history cases, load sets): Ahmed 2026-12-17, the SAFE every-command test.
         if (ToolPrograms.SafeTableRefusal(link.Model.Target, DefineTables.FullName(table) ?? table) is { } noSafe) throw new ToolInputException(noSafe);
@@ -230,6 +237,12 @@ public static class DefineTools
                 ["fields"] = new JsonArray(DefineTables.FieldsFor(m.Target, name).Select(f => (JsonNode)new JsonArray(f.Key, f.Label)).ToArray()),
                 ["rows"] = new JsonArray((m.DefinitionTables?.GetValueOrDefault(name) ?? []).Select(x => (JsonNode)Obj(x)).ToArray()),
             };
+        // SAFE's staged construction cases, from the cases themselves: its model keeps no rows of them (StagedCases.cs).
+        var staged = m.Target != ProgramOptions.Safe ? null : new JsonObject
+        {
+            ["fields"] = new JsonArray(DefineTables.FieldsFor(m.Target, StagedCases.Table).Select(f => (JsonNode)new JsonArray(f.Key, f.Label)).ToArray()),
+            ["rows"] = new JsonArray(StagedCases.Rows(m).Select(x => (JsonNode)Obj(x)).ToArray()),
+        };
         // SAFE's own definition and option tables (the Engine's SAFE forms): every one SAFE writes, with SAFE's field names
         // (as [name, name]; the rows are kept by them), the API key of each field, the choices SAFE wrote, the rows the forms
         // set, and the rows of SAFE's own file the model was read from (file_rows: what SAFE has where a form set nothing).
@@ -265,6 +278,7 @@ public static class DefineTools
         return new JsonObject
         {
             ["program"] = m.Target,
+            ["staged_cases"] = staged,
             ["rebar_sizes"] = new JsonArray(DefineTables.RebarSizes(m).Select(x => (JsonNode)new JsonObject { ["name"] = x.Name, ["area"] = x.Area, ["diameter"] = x.Diameter }).ToArray()),
             ["section_rebar"] = sections,
             ["tables"] = tables,
