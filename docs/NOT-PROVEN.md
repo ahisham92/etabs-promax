@@ -10,6 +10,7 @@ so ("Not proven: ..."). An item leaves this list when a save of the program show
 | Steel Connection Design preferences: weights, bolt sizes, gaps, spacings, weld and plate settings on each tab | The record's own names, and the form's defaults against a file of ETABS's in inches | One changed value on each tab, OK, save (needs the steel connection licence) |
 | Steel I, angle, pipe and concrete trapezoid sizes ETABS was not seen to make: any in inches or a new one in metres; in mm very thin or small parts, or a trapezoid almost a rectangle or very wide | The rules that give ETABS's values in mm | The same sizes made in ETABS, their section properties. Shear areas can be 0.7% off (5% on a trapezoid whose bottom is a hair wider than its top), the torsion constant 1.9% |
 | A steel I fillet radius ETABS was not seen to make | 456 sizes of SWEEP16 and SWEEP17: As2 within 1.2%, As3 within 1.7%, J within 1.3% (8% at a radius of 3 mm or less) | The same size and radius made in ETABS |
+| Slab rebar (Draw > Draw Slab Rebar) in ETABS's .EDB | SAFE 20.1's own slab rebar record (Ehab's six saves); ETABS 23.2's section 4 has the same twelve lists | One slab rebar drawn in ETABS Ultimate, saved |
 
 Still not written: a turned polygon or line of bars and the Caltrans shapes (no save shows them); and bars along the sides of a tee, an L, a box,
 a cross and a sector, which ETABS itself drops as it reads its own .e2k (SDBAR): the Engine says so, and to draw them as bar shapes, which it keeps.
@@ -37,6 +38,27 @@ Proven since (2026-12-23, ETABS 23.2 on Ahmed's PC):
   record of each, which ours equals, and ETABS opened nine of our sections and saved them unchanged (NP04). Area, inertias and
   plastic moduli are ETABS's; the torsion constant is within 0.5%. The shear areas are ETABS's on one upright rectangle; on other shapes they
   are within 0.6%, but 2.4% on a round steel shape, 3% on E9's mixed section and 5% on a sector.
+
+Strain gauges are in the .EDB and the .e2k as ETABS 23.2 Plus saved them (GA1 and GA3 on Ahmed's PC, 2026-12-23): every direction
+and kind, record for record. Only a gauge with no property is not proven, and the layout of the two forms.
+
+Drawn and kept in the Engine only, while the model is open: slab panels and support lines (Ahmed 2026-12-23). The panels' columns
+are ETABS 23.2's own table's; the forms' layout is not. A save writes the rest and says these are not in the file. One save of ETABS Ultimate with one of each,
+and pictures of their Properties of Object boxes, would place them.
+
+ETABS 23.2's own file has twelve lists of drawn objects. The tenth and eleventh hold the strain gauges. The eighth and ninth
+are empty in every file we have, SAFE's too, and they are as many as these two kinds; a SAFE 16 file shows how a slab panel was kept then (its name, story, number of
+points, their X and Y, and the joints in it). Which list is which, and the names of the records, are in no file, and a wrong name
+could stop ETABS opening the model, so they are not guessed.
+
+Proportional damping by a period or frequency ratio of a mode is as SAP2000 saved it in both direct histories (CD1, 2026-12-23). A
+modal history's and the additional modal damping use the same record, and the save says they are not proven.
+
+Consider Collapse is as SAP2000 saved it for groups, joints, frames and areas (CD2, CD3). A solid or a link to remove is written by
+SAP2000's order of object kinds and said to be not proven; a cable or tendon is refused by name.
+
+Forms built without a picture of the program's own: SAP2000's Consider Collapse, and the
+tendon Quick Start's Parabolic 2 to 4 and circular shapes; ETABS's At Angle(s) grid lines (length and label).
 
 ## SAFE 20.1's own file (.FDB)
 

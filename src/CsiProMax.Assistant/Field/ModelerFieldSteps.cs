@@ -898,23 +898,18 @@ public static class ModelerFieldSteps
             ctx.Refused("set_slab_line_release", $$"""{"name":"CPM-LR3","story":{{Q(slabStory)}},"points":[[{{bi.X.ToString(System.Globalization.CultureInfo.InvariantCulture)}},{{bi.Y.ToString(System.Globalization.CultureInfo.InvariantCulture)}}],[{{bj.X.ToString(System.Globalization.CultureInfo.InvariantCulture)}},{{bj.Y.ToString(System.Globalization.CultureInfo.InvariantCulture)}}]],"shear_left":true}""", "on top of another", "tool set_slab_line_release says no to a null line on top of a beam");
         ctx.Tool("define_material_data", """{"name":"CPM-REBAR","type":"Rebar","values":{"E":200000000,"FY":420000,"FU":620000}}""", null, "tool define_material_data, a rebar material");
         var bar = CsiProMax.Model.DefineTables.RebarSizes(modeler.Model).Select(x => x.Name).FirstOrDefault() ?? "16";
-        // A model saved into ETABS's own .EDB takes no slab rebar (ExtraTools.SlabRebarRefusal): the tool says so there.
-        var rebarRefused = CsiProMax.Assistant.Tools.ExtraTools.SlabRebarRefusal(modeler.Model) is not null;
-        if (rebarRefused)
-            ctx.Refused("draw_slab_rebar", """{"name":"CPM-SR","story":""" + Q(slabStory) + ""","from":[1,1.5],"to":[5,1.5],"width_left":0.5,"width_right":0.5,"vertical_offset":0.03,"layer":"A","bar_size":""" + Q(bar) + ""","material":"CPM-REBAR","total_bars":6}""", "no save of", "tool draw_slab_rebar says no on a model saved into the .EDB");
-        else
-        {
-            ctx.Tool("draw_slab_rebar", """{"name":"CPM-SR","story":""" + Q(slabStory) + ""","from":[1,1.5],"to":[5,1.5],"width_left":0.5,"width_right":0.5,"vertical_offset":0.03,"layer":"A","bar_size":""" + Q(bar) + ""","material":"CPM-REBAR","total_bars":6}""",
+        ctx.Tool("draw_slab_rebar", """{"name":"CPM-SR","story":""" + Q(slabStory) + ""","from":[1,1.5],"to":[5,1.5],"width_left":0.5,"width_right":0.5,"vertical_offset":0.03,"layer":"A","bar_size":""" + Q(bar) + ""","material":"CPM-REBAR","total_bars":6}""",
                 a => FieldContext.Expect(((string?)a["bars"])?.StartsWith("6 x", StringComparison.Ordinal) == true, "not 6 bars: " + a.ToJsonString()), "tool draw_slab_rebar, six bars in a band");
-            ctx.Refused("draw_slab_rebar", """{"name":"CPM-SR2","story":""" + Q(slabStory) + ""","from":[1,1.5],"to":[5,1.5],"width_left":0.5,"bar_size":""" + Q(bar) + ""","material":"CPM-REBAR","total_bars":6,"max_spacing":0.2}""", "not both", "tool draw_slab_rebar says no to both a number of bars and a spacing");
-        }
+        ctx.Refused("draw_slab_rebar", """{"name":"CPM-SR2","story":""" + Q(slabStory) + ""","from":[1,1.5],"to":[5,1.5],"width_left":0.5,"bar_size":""" + Q(bar) + ""","material":"CPM-REBAR","total_bars":6,"max_spacing":0.2}""", "not both", "tool draw_slab_rebar says no to both a number of bars and a spacing");
+        ctx.Tool("draw_panel_object", """{"kind":"slab_panel","name":"CPM-SP","story":""" + Q(slabStory) + ""","points":[[0,0],[5,0],[5,4]]}""", null, "tool draw_panel_object, a slab panel");
+        ctx.Tool("draw_panel_object", """{"kind":"slab_panel","name":"CPM-SP","delete":true}""", null, "tool draw_panel_object, the slab panel deleted");
         ctx.Tool("extra_definitions", "{}", a =>
         {
             // At least the ones the steps made (a real model may hold its own as well).
             // SAP2000's constraints and vehicles and the punching overwrite are listed where the model holds them (above).
             int N(string key) => a[key]!.AsArray().Count;
             FieldContext.Expect(N("strips") >= 1 && N("tendons") >= 2 && a["tendons"]!.AsArray().Any(t => t!["shape"]!.AsArray().Count > 2)
-                && N("openings") >= 1 && N("slab_line_releases") >= 1 && (rebarRefused || N("slab_rebar") >= 1),
+                && N("openings") >= 1 && N("slab_line_releases") >= 1 && N("slab_rebar") >= 1,
                 $"not all listed: {N("strips")} strips, {N("tendons")} tendons, {N("openings")} openings, {N("slab_line_releases")} slab line releases, {N("slab_rebar")} slab rebar: " + a.ToJsonString());
         });
     }
