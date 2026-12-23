@@ -1534,6 +1534,8 @@ public sealed partial class SdbEdits
     /// x043: area 1, the only one, leaves no list): its joints no longer list it.</summary>
     public void DeleteArea(string name) => DeleteArea(name, keepJoints: false);
 
+    static bool NotZero(Value v) => v.Items is { } items ? items.Any(NotZero) : v.Number != 0 || v.Bytes.Any(b => b != 0);
+
     void DeleteArea(string name, bool keepJoints)
     {
         Unlocked();
@@ -3801,6 +3803,7 @@ public sealed partial class SdbEdits
             var corners = (a.Items![AJoints].Items ?? throw NoTemplate("an area's joints")).Select(j => Item(points, (int)j.Number, "joint")).ToList();
             var before = corners.Select(c => new[] { c.Items![JX].Double, c.Items[JY].Double, c.Items[JZ].Double }).ToArray();
             var after = corners.Select(c => c == joint ? new[] { x, y, z } : new[] { c.Items![JX].Double, c.Items[JY].Double, c.Items[JZ].Double }).ToArray();
+            if (EdgesCross(after) && !EdgesCross(before)) throw Refused($"moving joint {name} so that the edges of area {a.Items[AName].Text} cross: SAP2000 26.3 itself takes such an area off when it saves");
             var shape = AreaGeometry(after) ?? throw NoTemplate($"area {a.Items[AName].Text}'s corners");
             var level = before.All(q => q[2] == before[0][2]) && after.All(q => q[2] == after[0][2]);
             // A turned area's axes turn about its new axis 3 by its own angle (SetAreaLocalAngle); no save moved one.
@@ -3816,7 +3819,9 @@ public sealed partial class SdbEdits
                 shape = shape with { Axes = [.. Enumerable.Range(0, 9).Select(k => (k % 3) switch { 0 => c * m0[k] + s * m0[k + 1], 1 => c * m0[k] - s * m0[k - 1], _ => m0[k] })] };
                 NotProven($"joint {name} moved with turned area {a.Items[AName].Text}");
             }
-            reshaped.Add((a, level ? shape with { Axes = null } : shape));
+            // A level area keeps its axes, unless the move turned it over (AR2's ML0X).
+            var over = level && AreaGeometry(before)?.Axes is { } had && shape.Axes is { } has && had[8] * has[8] < 0;
+            reshaped.Add((a, level && !over ? shape with { Axes = null } : shape));
         }
         var moved = new List<(Value Frame, double Length, double[] Axes)>();
         var lengthOnly = new List<(Value Frame, double Length)>();
@@ -3961,8 +3966,32 @@ public sealed partial class SdbEdits
     /// <summary>A flat area's centre, perimeter, area and (sloped) axes, as SAP2000 keeps them.</summary>
     public sealed record AreaShape(double[] Centre, double Perimeter, double Area, double[]? Axes);
 
+    /// <summary>True when two edges of an area cross. SAP2000 26.3 does not keep such an area: it took 16 of AR1's 20 off when it saved the file
+    /// (every flat one), and gave the other four sizes that are not theirs (2026-12-23).</summary>
+    public static bool EdgesCross(double[][] corners)
+    {
+        var n = corners.Length;
+        if (n < 4) return false;
+        var q = OntoBestPlane(corners);
+        static double[] Sub(double[] a, double[] b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+        static double[] Cross(double[] a, double[] b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+        static double Dot(double[] a, double[] b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+        double[] up = [0, 0, 0];
+        for (var i = 1; i < n - 1; i++) if (Cross(Sub(q[i], q[0]), Sub(q[i + 1], q[0])) is var c && Dot(c, c) > Dot(up, up)) up = c;
+        var small = 1e-9 * Dot(up, up);
+        double Side(double[] a, double[] b, double[] p) => Dot(Cross(Sub(b, a), Sub(p, a)), up) is var s && Math.Abs(s) > small ? s : 0;
+        for (var i = 0; i < n; i++)
+            for (var j = i + 2; j < n; j++)
+            {
+                if (i == 0 && j == n - 1) continue;
+                var (a, b, c, d) = (q[i], q[i + 1], q[j], q[(j + 1) % n]);
+                if (Side(a, b, c) * Side(a, b, d) < 0 && Side(c, d, a) * Side(c, d, b) < 0) return true;
+            }
+        return false;
+    }
+
     /// <summary>Works out a flat area's shape from its corners: the area and centre from the triangles fanned from the
-    /// first corner, the perimeter from its sides, and axis 3 along (P1 - P0) x (P2 - P0), axis 1 = Z x 3 and axis 2 = 3 x 1
+    /// first corner, the perimeter from its sides, and axis 3 along (P1 - P0) x (P2 - P0) (see below for an inward corner), axis 1 = Z x 3 and axis 2 = 3 x 1
     /// (both scaled by the reciprocal of their length). A warped area's size and centre are taken on its least-squares plane.
     /// On every area of D19011 and the pile model these agree with SAP2000's to the 15th-16th significant digit
     /// (2026-12-05; Ahmed 2026-12-04: a 16th or 17th digit difference counts as written). Null for a nearly-but-not-exactly
@@ -3975,9 +4004,14 @@ public sealed partial class SdbEdits
         var n = q.Length;
         if (n < 3) return null;
         var normal = Cross(Sub(q[1], q[0]), Sub(q[2], q[0]));
+        // The plane is that of the first three corners, unless the area turns inwards at its second corner, where they face the other way: then
+        // it is that of the last corner and the first two (85 areas of AR1 and AR2, 2026-12-23: level, sloped, upright and warped).
+        double[] whole = [0, 0, 0];
+        for (var k = 1; k < n - 1; k++) { var c = Cross(Sub(q[k], q[0]), Sub(q[k + 1], q[0])); whole = [whole[0] + c[0], whole[1] + c[1], whole[2] + c[2]]; }
+        if (n > 3 && (Len(normal) == 0 || normal[0] * whole[0] + normal[1] * whole[1] + normal[2] * whole[2] < 0)) normal = Cross(Sub(q[1], q[0]), Sub(q[n - 1], q[0]));
         var nl = Len(normal);
         var warped = false;
-        for (var k = 3; k < n; k++)
+        for (var k = 2; k < n; k++)
         {
             var d = Sub(q[k], q[0]);
             if (Math.Abs(normal[0] * d[0] + normal[1] * d[1] + normal[2] * d[2]) / nl > 1e-9) warped = true;
@@ -4258,8 +4292,17 @@ public sealed partial class SdbEdits
         // So do its local axes when they are turned or advanced and it only goes to other joints (C2d A-AX, moved on new joints, 2026-12-23).
         var moved = corners is not null && corners.Except(joints).Any();
         var (angle, axes) = (BitConverter.ToDouble(a[AAngle].Bytes, 0), AdvancedRow("Area", record, PointName));
+        // Each edge keeps its releases: the edge between the same two joints, or the same edge when it goes to other joints.
+        List<Value>? edges = null;
+        if (a[AEdgeReleases].Items is { } had && had.Count == joints.Count && had.Any(NotZero))
+        {
+            var n = joints.Count;
+            int Was(int k) => moved ? k : Enumerable.Range(0, n).First(e => new[] { joints[e], joints[(e + 1) % n] }.ToHashSet().SetEquals([order[k], order[(k + 1) % n]]));
+            edges = [.. Enumerable.Range(0, n).Select(k => Clone(had[Was(k)]))];
+        }
         DeleteArea(name, keepJoints: true);
         AddArea(order, section, name);
+        if (edges is not null) areas[^1].Items![AEdgeReleases].Items = edges;
         if (moved && (angle != 0 || axes is not null)) SetLocalAxes("Area", name, angle, axes);
         kept(areas[^1], areas.Count);
     }
@@ -4531,6 +4574,7 @@ public sealed partial class SdbEdits
         // and axes come from AreaGeometry, which agrees with SAP2000's own on every area of D19011 and the pile model; a
         // joint with nothing connected yet starts its lists as a frame's does.
         var q = corners.Select(c => new[] { c.Items![JX].Double, c.Items[JY].Double, c.Items[JZ].Double }).ToArray();
+        if (EdgesCross(q)) throw Refused($"an area whose edges cross (joints {string.Join(", ", joints)}): SAP2000 26.3 itself takes such an area off when it saves");
         var shape = AreaGeometry(q) ?? throw NoTemplate("the area's corners");
         var shellPlace = ShellSectionPlace(section);
         name ??= NextNumber(areas, AName);
@@ -4552,13 +4596,19 @@ public sealed partial class SdbEdits
         WithoutAreaAssigns(area);
         f[ASection].Number = shellPlace;
         f[AAnalysed].Number = 0;
+        // The copied area's edge releases are not its own: all 0, as each of the 405,812 edges with none in SAP2000's saves has them.
+        static void NoRelease(Value v) { if (v.Items is { } items) items.ForEach(NoRelease); else if (v.Kind == Kind.Double) SetDouble(v, 0); else v.Number = 0; }
+        foreach (var edge in (f[AEdgeReleases].Items ?? []).Where(NotZero)) edge.Items!.ForEach(NoRelease);
         area.Field("Number2")!.Number = 0;
         NewObject(area, AFlags, AFlags2);
         if (f[ACentre].Items?.Count != 3) throw NoTemplate("an area's centre");
         for (var t = 0; t < 3; t++) SetDouble(f[ACentre].Items![t], shape.Centre[t]);
         SetDouble(f[APerimeter], shape.Perimeter);
         SetDouble(f[AArea], shape.Area);
-        if (shape.Axes is { } m && !(level && m[8] > 0))
+        // A level area facing up keeps its template's axes only when the template is one too: one facing down, or a sloped one, gave it its own
+        // (found with AR1's areas, 2026-12-23).
+        var alike = new[] { AAxes, AAxes2 }.All(at => f[at].Items is not { Count: 9 } t || t[8].Double > 1 - 1e-12 && t[0].Double > 1 - 1e-12);
+        if (shape.Axes is { } m && !(level && m[8] > 0 && alike))
             foreach (var at in new[] { AAxes, AAxes2 })
             {
                 // A level area facing up keeps its template's (SAP2000's fixed matrix, x051); any other takes its own, in a

@@ -55,8 +55,9 @@ public sealed partial class EdbEdits
         var bay = (int)f[FBay].Number;
         var shared = frames.Any(o => o != frame && ListOf(o) == bayList && o.Items![FBay].Number == bay);
         // Its ends that stay list it no more (as the last-frame delete of the series, and the area delete of R11).
-        foreach (var end in ends.Where(e => !orphans.Contains(e))) DisconnectIfListed(joints[end - 1], FrameObject, number);
+        foreach (var end in ends.Where(e => !orphans.Contains(e))) DisconnectIfListed(joints[end - 1], FrameObject, ListedNumber(frame, number));
         LeaveAlone();
+        KeepListedNumbers(frames, number);
         frames.RemoveAt(number - 1);
         RenumberInGroups(groups, "NLines", number);
         RenumberLoadOwners(frames, number);
@@ -91,6 +92,8 @@ public sealed partial class EdbEdits
         var shell = Find(shells, SName, name, "area", "Shell", ShellFormat);
         var number = shells.IndexOf(shell) + 1;
         var a = shell.Items!;
+        // A release the Engine cannot read is not in its model, so nothing brings it back: said, never lost without a word.
+        if (EdgesReleased(shell).Other is { Count: > 0 } lost) NoSaveShows($"area {name} deleted with a release on edge {string.Join(", ", lost)} that the Engine cannot read yet, so an undo or a new drawing leaves it out");
         foreach (var o in shells) if (!Is(o, "Shell", ShellFormat)) throw Refused($"area {o.Items![SName].Text} of format {o.Format}");
         foreach (var j in joints) if (!Is(j, "Joint", 8)) throw Refused($"joint {j.Items![JName].Text} of format {j.Format}");
         var groups = Model.Section(GroupsSection).All("Group").Where(g => g.Field("IsAll")?.Number == 0).ToList();
@@ -134,8 +137,9 @@ public sealed partial class EdbEdits
         var shared = shells.Any(o => o != shell && ListOf(o.Items!) == bayList && o.Items![SBay].Number == bay);
         // Unlike a beam's delete, ETABS takes the area out of its other corners' connection lists (R11: joints 920-924),
         // leaving the later area numbers there as they were.
-        foreach (var c in corners.Where(c => !orphans.Contains(c))) { DisconnectIfListed(joints[c - 1], AreaObject, number); cornersOfDeletedAreas.Add(joints[c - 1]); }
+        foreach (var c in corners.Where(c => !orphans.Contains(c))) { DisconnectIfListed(joints[c - 1], AreaObject, ListedNumber(shell, number)); cornersOfDeletedAreas.Add(joints[c - 1]); }
         LeaveAlone();
+        KeepListedNumbers(shells, number);
         shells.RemoveAt(number - 1);
         deletedAreas++;
         RenumberLoadOwners(shells, number);
@@ -162,7 +166,8 @@ public sealed partial class EdbEdits
             bays.RemoveAt(bay - 1);
             foreach (var o in shells) if (ListOf(o.Items!) == bayList && o.Items![SBay].Number > bay) o.Items[SBay].Number--;
             // SAFE 20.1 writes a bay list it emptied as no list (its own save of the wall deleted, safe20-edits3/12).
-            if (safe20 && bays.Count == 0) Model.Section(BaysSection).Items![bayList].Items = null;
+            // ETABS 23.2 keeps no floor bay list either once its last floor is gone (its own STS2, 2026-12-23).
+            if ((safe20 || bayList == FloorBayList) && bays.Count == 0) Model.Section(BaysSection).Items![bayList].Items = null;
         }
         foreach (var joint in orphans.OrderByDescending(n => n)) RemoveJoint(joint, joints, frames, shells, groups);
         DropOrphanPoints(joints);
@@ -262,6 +267,20 @@ public sealed partial class EdbEdits
             joint.Items![JConnected].Number = 0;
         }
         keptAlone.Clear();
+    }
+
+    /// <summary>The number the joints list a frame or area under, where an earlier delete of this save moved it up its own
+    /// list: the joints' lists keep the numbers from before (R10, R11). Looked for under its new number, the second column of
+    /// a deleted story was not found, and the joints below went on listing it, where ETABS 23.2 takes every one out (its own
+    /// save STS2 of a story deleted above a design strip, 2026-12-23).</summary>
+    readonly Dictionary<Value, int> listedAs = [];
+
+    int ListedNumber(Value o, int number) => listedAs.GetValueOrDefault(o, number);
+
+    /// <summary>Called before object <paramref name="number"/> leaves its list: keeps the numbers the joints list the later ones under.</summary>
+    void KeepListedNumbers(List<Value> objects, int number)
+    {
+        for (var k = number; k < objects.Count; k++) listedAs.TryAdd(objects[k], k + 1);
     }
 
     /// <summary>A real model's joints do not always list every object at them (run copy 2026-12-05: joint 899 and frame

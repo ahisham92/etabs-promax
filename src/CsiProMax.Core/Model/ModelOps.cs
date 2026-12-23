@@ -460,7 +460,12 @@ public static class ModelOps
         (double, double) F(double x, double y) { var t = ((x - x1) * dx + (y - y1) * dy) / l2; var (px, py) = (x1 + t * dx, y1 + t * dy); return (2 * px - x, 2 * py - y); }
         var made = objects.Select(o => CopyTo(m, o, F, o.Story)).ToList();
         // A slab or wall mirrored runs its corners the other way round; turn them back so its local 3 axis keeps its side.
-        foreach (var o in made.Where(o => !o.Line)) { var a = m.Area(o.Label)!; if (m.AreaAssigns.Count(x => x.Label == o.Label) == 1) { a.PointNames.Reverse(); a.StoriesBelow.Reverse(); } }
+        foreach (var o in made.Where(o => !o.Line)) { var a = m.Area(o.Label)!; if (m.AreaAssigns.Count(x => x.Label == o.Label) == 1) 
+            {
+                a.PointNames.Reverse(); a.StoriesBelow.Reverse();
+                var n = a.PointNames.Count;
+                foreach (var x in m.AreaAssigns.Where(x => x.Label == o.Label)) AssignTables.RenumberEdges(x, e => e == n ? n : n - e); // the edge keeps its release
+            } }
         return made;
     }
 

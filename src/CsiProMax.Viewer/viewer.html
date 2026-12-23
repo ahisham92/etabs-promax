@@ -600,6 +600,13 @@ input[type=checkbox]:focus-visible,input[type=radio]:focus-visible{outline:1px d
 #pobj .g2 select:not(:hover,:focus){background-image:none}
 #pobj .g2 :is(select,input):focus{background-color:var(--field);box-shadow:inset 0 0 0 1px var(--w-acc)}
 #pobj .g2 :disabled{color:var(--w-dis)}
+#pobj .dt .dd{width:18px;height:18px;border:0;background:none;padding:0;color:var(--ink);font-size:11px;line-height:18px}
+#pobj.docked{position:static;flex:0 0 22%;min-height:150px;min-width:0;border:0;border-top:1px solid var(--line);box-shadow:none;background:linear-gradient(90deg,var(--form) 22px,var(--field) 22px);overflow:auto}
+#pobj.docked[hidden]{display:none}
+#pobj.docked .dt{height:27px;padding:0 6px 0 20px;align-items:flex-end;background:var(--cap);color:var(--capink);border-bottom:1px solid var(--capline)}
+#pobj.docked .dt b{flex:none;border:1px solid var(--capline);border-bottom:0;background:var(--captab);padding:3px 26px 4px;margin-bottom:-1px;font-size:12.5px}
+#pobj.docked .dt .dd{margin-left:auto;align-self:center}
+#pobj.docked .dt .x{width:22px;align-self:center;color:var(--capink)}
 :root[data-program=sap2000] #pobj{min-width:264px}
 :root[data-program=sap2000] #pobj .g2{margin:0 1px 1px;padding:0!important;border:2px solid #6b6b6b;background:var(--field);grid-template-columns:45% 1fr}
 :root[data-program=sap2000] #pobj .g2>*,:root[data-program=sap2000] #pobj .g2 span[style*=contents]>*{border-bottom:1px solid #8c8c8c;height:19px;line-height:18px}
@@ -610,6 +617,11 @@ input[type=checkbox]:focus-visible,input[type=radio]:focus-visible{outline:1px d
    upright (ETABS User's Guide, "Select mode" and "Draw mode"). A page cannot name that one, so it is drawn here. */
 button,select,label,summary,input[type=checkbox],input[type=radio]{cursor:default}
 .pane.drawing canvas{cursor:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='13' height='24'%3E%3Cpath d='M6.5 1L12 7.6H8.5V22.5H4.5V7.6H1z' fill='%23fff' stroke='%23000'/%3E%3C/svg%3E") 6 1,crosshair}
+/* ETABS 23.2's own pointers, read on Ahmed's PC on 2026-12-23: a four-way arrow to pan (it points with its middle) and a
+   magnifying glass for the rubber band zoom (it points with its top left corner). Drawn here again, not copied; ETABS's
+   turn black or white against what is under them, these have a white edge instead. */
+.pane.panning canvas{cursor:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' fill='none'%3E%3Cpath d='M15 1L20 6.5H16.5V13.5H23.5V10L29 15L23.5 20V16.5H16.5V23.5H20L15 29L10 23.5H13.5V16.5H6.5V20L1 15L6.5 10V13.5H13.5V6.5H10z' stroke='%23fff' stroke-width='3'/%3E%3Cpath d='M15 1L20 6.5H16.5V13.5H23.5V10L29 15L23.5 20V16.5H16.5V23.5H20L15 29L10 23.5H13.5V16.5H6.5V20L1 15L6.5 10V13.5H13.5V6.5H10z' stroke='%23000' stroke-width='1.1'/%3E%3C/svg%3E") 15 15,move}
+.pane.zooming canvas{cursor:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' fill='none'%3E%3Cpath d='M23.5 14.5a10 10 0 1 1-20 0a10 10 0 1 1 20 0zM21.5 14.5a8 8 0 1 1-16 0a8 8 0 1 1 16 0zM19.6 22.6L26.6 28.8L28.6 26.8L21.8 20.4' stroke='%23fff' stroke-width='3'/%3E%3Cpath d='M23.5 14.5a10 10 0 1 1-20 0a10 10 0 1 1 20 0zM21.5 14.5a8 8 0 1 1-16 0a8 8 0 1 1 16 0zM19.6 22.6L26.6 28.8L28.6 26.8L21.8 20.4' stroke='%23000' stroke-width='1.1'/%3E%3C/svg%3E") 0 0,zoom-in}
 </style>
 </head>
 <body data-prog="etabs">
@@ -2982,7 +2994,7 @@ const bandSet = () => res.bands <= bandsDef.length ? bandsDef.slice(bandsDef.len
 function drawPane(p, n, vr, dpr, T, now) {
   const R = paneRect(p, vr, dpr), cv = p.cv, g = p.g;
   p.el.classList.toggle("act", n === active);
-  p.title.firstChild.textContent = paneTitle(p);
+  p.title.firstChild.textContent = paneTitle(p) + drawModeName();
   if (n === active) { const v = $("vname"), t = paneTitle(p).split("  ·  ")[0]; if (v.textContent !== t) v.textContent = t;
     // The left end of the status bar names the active view, as in the programs, whenever nothing is being drawn.
     const h = $("hint"); if (h.textContent === "Ready" || h.dataset.view === h.textContent) { h.dataset.view = t; if (h.textContent !== t) h.textContent = t; } }
@@ -3396,6 +3408,9 @@ function ddMenu(btn, items) {
   doc.body.appendChild(m);
   setTimeout(() => win.addEventListener("pointerdown", function off(e) { if (!m.contains(e.target)) { m.remove(); win.removeEventListener("pointerdown", off, true); } }, true));
 }
+// ETABS says on every view's tab what is being drawn: "Line Draw Mode" with Draw Beam/Column/Brace, "Area Draw Mode" with
+// Draw Floor/Wall, nothing with Draw Reference Planes (pictures of 2026-11-28 and 2026-12-23; the others have no picture).
+const drawModeName = () => program !== "etabs" ? "" : tool === "d:beam" ? "\u00a0 Line Draw Mode" : tool === "d:floor" ? "\u00a0 Area Draw Mode" : "";
 function paneTitle(p) {
   const what = res.mode === "design" && dview ? "Design: " + dview.title : res.mode === "deformed" ? (periodOf(res.case) ? `Mode Shape (${res.case} · ${periodOf(res.case)})` : `Deformed Shape (${res.case})`) : res.mode === "forces" ? `${compName()} Diagram (${res.case})` : res.mode === "shell" ? `Shell ${res.comp} (${res.case})` : res.mode === "values" && dview ? dview.title : res.mode === "loads" ? loadTitle() : res.mode === "contour" ? `Joint Displacement Contours (${res.case})` : res.mode === "reactions" ? `Joint Reactions (${res.case})` : $("colour").value === "ratio" ? "Design Ratios" : "";
   let t;
@@ -4156,6 +4171,7 @@ function syncTools() {
   for (const m of ["plan", "elev", "3d"]) on(`[data-act="v:${m}"]`, p.mode === m);
   for (const t of ["select", "zoom", "pan", "orbit", "iline"]) on(`[data-act="t:${t}"]`, tool === t);
   for (const v of panes) v.el.classList.toggle("drawing", tool.startsWith("d:") || tool.startsWith("wp:")); // Draw mode has Windows's Alternate Select pointer
+  for (const v of panes) { v.el.classList.toggle("panning", tool === "pan"); v.el.classList.toggle("zooming", tool === "zoom"); }
   document.querySelectorAll('[data-act^="d:"]').forEach(b => b.classList.toggle("on", b.dataset.act === tool));
   for (const k of Object.keys(opt)) on(`[data-act="o:${k}"]`, opt[k]);
   on('[data-act="persp"]', p.mode === "3d" && !!p.cam.persp);
@@ -28498,7 +28514,10 @@ Object.assign(etabsAutoForms.wind, {
 // The table of a code: its form's, or ETABS's table named after it (User Loads, the codes behind More...).
 const etabsAutoTable = (kind, code) => (etabsAutoForms[kind][code] || {}).table || `Load Pattern Definitions - Auto ${kind === "wind" ? "Wind" : "Seismic"} - ${code}`;
 const etabsNotional = "Load Pattern Definitions - Auto Notional Loads";
-async function etabsLoadRows() { const j = await hmRun("definition_data", {}, true); return (j.ok && j.result && j.result.tables) || {}; }
+async function etabsLoadRows() {
+  const r = (await hmRun("definition_data", {}, true)).result || {};
+  return r.staged_cases ? {...(r.tables || {}), "Load Case Definitions - Nonlinear Staged Construction": r.staged_cases} : r.tables || {}; // SAFE's staged cases (StagedCases.cs)
+}
 // The Auto Lateral Load a pattern has: the code whose table has its rows ("" for a type without one).
 function etabsPatternCode(tables, p) {
   const kind = /^Seismic/.test(p.type) ? "seismic" : p.type === "Wind" ? "wind" : p.type === "Notional" ? "notional" : "";
@@ -30593,7 +30612,7 @@ SAP_RS["ASCE 7-22"] = {
   title: "ASCE 7-22 Function Definition",
   layout: "side",
   items: [
-    {k: "Direction", label: "Spectrum Direction", choices: ["Horizontal", "Vertical"], def: "Horizontal"},
+    {k: "Direction", label: "Spectrum Direction", choices: ["Horizontal"], def: "Horizontal"}, // SAP2000's list has no Vertical (Q9b, 2026-12-23); ETABS's has
     {k: "SpecType", label: "Spectrum Type", choices: ["Design Spectrum", "MCER Spectrum"], def: "Design Spectrum"},
     {k: "SiteClass", label: "Site Class", choices: ["A", "B", "BC", "C", "CD", "D", "DE", "E", "Default"], def: "Default"},
     {k: "Sds", label: "Short-Period Design Accel, Sds", def: "2.29"},
@@ -33271,7 +33290,7 @@ Object.assign(etabsCaseForms, (function () {
 const etabsCaseModelType = {"Linear Static": "Linear Static", "Nonlinear Static": "Nonlinear Static", "Modal - Eigen": "Modal - Eigen", "Modal - Ritz": "Modal - Ritz", "Response Spectrum": "Response Spectrum",
   "Time History - Linear Modal": "Linear Modal History", "Time History - Linear Direct Integration": "Linear Direct History", "Time History - Nonlinear Modal": "Nonlinear Modal History (FNA)",
   "Time History - Nonlinear Direct Integration": "Nonlinear Direct History", "Buckling": "Buckling"};
-const etabsFormOfModelType = t => Object.keys(etabsCaseModelType).find(k => etabsCaseModelType[k] === t) || t;
+const etabsFormOfModelType = t => t === "Nonlinear Static Staged Construction" ? "Nonlinear Staged Construction" : Object.keys(etabsCaseModelType).find(k => etabsCaseModelType[k] === t) || t;
 // The lists of a case that are lines of its type's table (the rest are kept in their sub-form's table).
 const etabsCaseMainLists = ["loads", "ecc", "deviations", "spec-freqs"];
 const etabsCaseListOf = {loads: ["LoadType", "LoadName", "Function", "LoadSF", "TransAccSF", "RotAccSF", "TimeFactor", "ArrivalTime", "Angle", "CoordSys", "GridSys", "PhaseAngle", "TargetRatio", "StatCorr", "MaxCycles"],
@@ -33460,7 +33479,9 @@ function etabsCaseBody(spec, st, ctx, sub) {
       if (it.needs) x.disabled = !(ctx.lists[it.needs] || []).length;
     });
     // A control is greyed when it, or a box it sits in, is greyed.
-    root.querySelectorAll("input,select,button,textarea").forEach(y => { if (y.closest(".df")) return; let off = false; for (let p = y; p && p !== root; p = p.parentElement) if (p.dataset && p.dataset.off === "1") { off = true; break; } const it = items[+y.dataset.ci]; if (it && it.needRow) off = off || !((st.lists[(it.grid || "")] || st.lists.loads || []).length); if (it && it.needs) off = off || !(ctx.lists[it.needs] || []).length; if (it && it.out !== undefined) { y.readOnly = true; return; } y.disabled = off; });
+    // The row a button needs: a stage in the staged form, an operation in its Stage Data, else a load. (Stage Operations... looked for a load, so it was always grey and no stage could be given an operation: 2026-12-23.)
+    const needed = it => st.form === "Nonlinear Staged Construction" ? (sub ? ((st.lists.stages || [])[st.stageAt || 0] || {}).ops : st.lists.stages) : st.lists[it.grid || ""] || st.lists.loads;
+    root.querySelectorAll("input,select,button,textarea").forEach(y => { if (y.closest(".df")) return; let off = false; for (let p = y; p && p !== root; p = p.parentElement) if (p.dataset && p.dataset.off === "1") { off = true; break; } const it = items[+y.dataset.ci]; if (it && it.needRow) off = off || !(needed(it) || []).length; if (it && it.needs) off = off || !(ctx.lists[it.needs] || []).length; if (it && it.out !== undefined) { y.readOnly = true; return; } y.disabled = off; });
     root.querySelectorAll("[data-tx]").forEach(x => x.textContent = x.dataset.tx.replace(/\{#stages\}/, (st.lists.stages || []).length));
   };
   const bind = (root, hooks) => {
@@ -33667,13 +33688,13 @@ async function hmEtabsCase(c, form, after, copy) {
       const more = safeCaseNotHeld(st); if (more.length) return formError(d, `The Engine cannot write this into SAFE's file yet: ${more.join("; ")}. Put it back, or set it in SAFE. Nothing was changed.`);
     }
     if (args) { const j = await hmRun("define_load_case", args, true); if (!j.ok) return formError(d, j.error); }
-    else if (was && was !== nm) await hmRun("define_table_rows", {table: etabsCaseForms.forms[st.form].table, name: was, rows: []}, true);
+    else if (was && was !== nm && !(program === "safe" && st.form === "Nonlinear Staged Construction")) await hmRun("define_table_rows", {table: etabsCaseForms.forms[st.form].table, name: was, rows: []}, true);
     // A case whose type changed leaves its old type's table.
     if (c && !copy && c.form !== st.form && etabsCaseForms.forms[c.form]) await hmRun("define_table_rows", {table: etabsCaseForms.forms[c.form].table, name: nm, rows: []}, true);
     for (const [table, rows0] of program === "safe" && args ? [] : Object.entries(etabsCaseRows(st))) {
       // Only the table's own fields go in (form-only choices such as Advanced have none).
       const own = new Set(((tables[table] || {}).fields || []).map(f => f[0])), rows = rows0.map(r => own.size ? Object.fromEntries(Object.entries(r).filter(([k]) => own.has(k))) : r);
-      const j = await hmRun("define_table_rows", {table, name: nm, rows}, true); if (!j.ok) return formError(d, table + ": " + j.error); }
+      const j = await hmRun("define_table_rows", {table, name: nm, rows, ...(program === "safe" && was ? {was} : {})}, true); if (!j.ok) return formError(d, program === "safe" ? j.error : table + ": " + j.error); } // SAFE's staged case is the model's own (StagedCases.cs)
     if (program === "safe" && /^Nonlinear S/.test(st.form) && (st.v._FloorCrack || hadCrack)) { const j = await safeKeptSet("Load Case Definitions - Nonlinear Static", nm, crack); if (!j.ok) return formError(d, j.error); }
     if (st.v.Notes) await hmRun("define_table_rows", {table: etabsCaseSummary, name: nm, rows: [{Notes: st.v.Notes}]}, true);
     d.close(); hmSay(`Done: load case ${nm}. Edit > Undo steps back.`); if (after) after();
@@ -41542,11 +41563,19 @@ async function drawSection(kind) {
   }
   return {list, now: hm.sec[kind]};
 }
+// ETABS docks Properties of Object under the Model Explorer (pictures of 2026-11-28 and 2026-12-23). With the explorer
+// closed, or on Float in its Window Position menu, it lies on the view as before.
+function pobjPlace(box) {
+  const ex = $("explorer"), dock = program === "etabs" && !hm.pobjFloat && ex.getClientRects().length > 0, to = dock ? ex : $("views");
+  if (box.parentElement !== to) { to.appendChild(box); box.style.left = box.style.top = ""; }
+  box.classList.toggle("docked", dock);
+}
 async function showObjBox() {
   draftShow(panes[active]); // the draft helper goes with the line being drawn
   const box = $("pobj"); if (!box) return;
   if (tool !== hm.pobjTool) { hm.pobjTool = tool; hm.pobjShut = false; drawCtl.k = ""; drawCtl.keep = false; } // a draw command started again shows the box again, with no drawing lock
   if (!window.cpmLive || !drawing() || hm.pobjShut) { box.hidden = true; return; }
+  pobjPlace(box);
   if (edxKinds.includes(drawKind())) return edxBox(box);
   if (program === "sap2000" && (sapDrawKinds[drawKind()] || drawKind() === "beam")) return sapObjBox(box);
   const kind = drawKinds[drawKind()], s = await drawSection(kind);
@@ -41663,9 +41692,13 @@ async function pobjAfter(names) {
 function pobjWire(box) {
   const dt = q(box, ".dt");
   q(box, ".dt .x").onclick = () => { hm.pobjShut = true; box.hidden = true; };
+  if (program === "etabs") {
+    q(box, ".dt .x").insertAdjacentHTML("beforebegin", `<button class="dd" title="Window Position">&#9660;</button>`);
+    q(box, ".dt .dd").onclick = e => { e.stopPropagation(); ddMenu(e.currentTarget, [[box.classList.contains("docked") ? "Float" : "Dock", () => { hm.pobjFloat = !hm.pobjFloat; pobjPlace(box); }], ["Close", () => { hm.pobjShut = true; box.hidden = true; }]]); };
+  }
   dt.ondblclick = e => { if (!e.target.closest(".x")) box.style.left = box.style.top = ""; };
   dt.onpointerdown = e => {
-    if (e.target.closest(".x") || e.button !== 0) return;
+    if (e.target.closest(".x, .dd") || e.button !== 0 || box.classList.contains("docked")) return;
     const v = box.parentElement.getBoundingClientRect(), b = box.getBoundingClientRect(), dx = e.clientX - b.left, dy = e.clientY - b.top;
     dt.setPointerCapture(e.pointerId);
     dt.onpointermove = m => { box.style.left = Math.max(0, Math.min(v.width - b.width, m.clientX - v.left - dx)) + "px"; box.style.top = Math.max(0, Math.min(v.height - b.height, m.clientY - v.top - dy)) + "px"; };

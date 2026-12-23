@@ -323,9 +323,63 @@ public sealed partial class SdbEdits
     /// <summary>A frame's hinge overwrite "no load drop" (HO3 and HO5, 2026-12-23).</summary>
     static bool MayNotDrop(Value assign) => assign.Field("Overwrites")?.Items is { Count: 5 } over && over[3].Number != 0;
 
-    /// <summary>The hinge SAP2000 generates for a frame whose hinges may not drop load: points D and E keep C's force, on both sides, and the
-    /// curve goes on past E (HO3 against Y1a: the property itself stays as it is, and so do the displacements).</summary>
-    static HingeM3 WithoutDrop(HingeM3 h) => h with { Force = [h.Force[2], h.Force[2], .. h.Force[2..7], h.Force[6], h.Force[6]], Extrapolated = true };
+    /// <summary>The hinge SAP2000 generates for a frame whose hinges may not drop load: on each side points D and E are never under the point
+    /// before them, and the curve goes on past E (HO3 against Y1a, NL2b against NL1b: an E above C stays, N-HI). The property itself stays as it
+    /// is, and so do the displacements.</summary>
+    static HingeM3 WithoutDrop(HingeM3 h)
+    {
+        var f = (double[])h.Force.Clone();
+        HoldForce(f);
+        return h with { Force = f, Extrapolated = true };
+    }
+
+    static void HoldForce(double[] f)
+    {
+        f[1] = Math.Min(f[1], f[2]); f[0] = Math.Min(f[0], f[1]);
+        f[7] = Math.Max(f[7], f[6]); f[8] = Math.Max(f[8], f[7]);
+    }
+
+    /// <summary>A generated hinge of any kind made again after "no load drop" changed, from its property (NL1b to NL7, 2026-12-23): every force and
+    /// angle has its curve as in <see cref="WithoutDrop"/>, a force controlled hinge does not drop load, a parametric steel one loses no strength
+    /// (its curves are not used and stay), and a fibre hinge stays as it is.</summary>
+    byte[] DropChanged(Value property, Value generated, bool noDrop, string frame)
+    {
+        const int force = HForce - 105, extrapolated = 0, drops = 40, steelLoss = 122, concreteLoss = 121; // places in a curve, after the groups, and in the parametric records
+        if (generated.Items![^1].Bytes[0] is 11 or 12) return generated.Items[^1].Bytes;
+        if (HingeBody.Read(property.Items![^1].Bytes) is not { } from || HingeBody.Read(generated.Items[^1].Bytes) is not { } made || from.Type != made.Type)
+            throw Refused($"\"no load drop\" changed on frame {frame}, whose hinge {property.Field("Name")?.Text} is not of a kind SAP2000 was seen to save");
+        if (made.Type is 13 or 14)
+        {
+            if (made.Type == 13) { made.Concrete[concreteLoss] = noDrop ? (byte)0 : from.Concrete[concreteLoss]; NotProven($"\"no load drop\" changed on frame {frame} with the parametric concrete hinge {property.Field("Name")?.Text}"); }
+            else HingeBody.Put(made.Steel, steelLoss, noDrop ? 0 : HingeBody.Int(from.Steel, steelLoss));
+        }
+        else
+            for (var c = 0; c < made.Curves.Count; c++)
+            {
+                double[] f = [.. Enumerable.Range(0, 9).Select(i => HingeBody.Dbl(noDrop ? made.Curves[c] : from.Curves[CurveOf(from, made, c)], force + 8 * i))];
+                if (noDrop) HoldForce(f);
+                for (var i = 0; i < 9; i++) HingeBody.Put(made.Curves[c], force + 8 * i, f[i]);
+            }
+        // The property's curve that a generated hinge's came from. A symmetric interacting hinge is generated with the angles its property leaves out:
+        // 180 has 0's curve and 270 has 90's (NL6's ZI-MMU and ZI-PMM, two angles made four; ZI-PM3U, one made two).
+        int CurveOf(HingeBody p, HingeBody g, int c)
+        {
+            if (p.Curves.Count == 1) return 0;
+            if (p.Curves.Count == g.Curves.Count) return c;
+            var (has, asks) = (p.Groups[p.Group], g.Groups[g.Group]);
+            if (asks.Angles.Count > 0 && has.Axial.Count == asks.Axial.Count && has.Axial.Count * has.Angles.Count == p.Curves.Count && asks.Axial.Count * asks.Angles.Count == g.Curves.Count)
+            {
+                var angle = asks.Angles[c % asks.Angles.Count] % 180;
+                var at = has.Angles.IndexOf(angle);
+                if (at < 0 && (at = has.Angles.IndexOf(180 - angle)) >= 0) NotProven($"\"no load drop\" taken off frame {frame} with hinge {property.Field("Name")?.Text}, for its angle {180 - angle}");
+                if (at >= 0) return c / asks.Angles.Count * has.Angles.Count + at;
+            }
+            throw Refused($"\"no load drop\" taken off frame {frame}: the curves of hinge {property.Field("Name")?.Text} are not those of the hinge generated for it");
+        }
+        made.AfterGroups[extrapolated] = noDrop ? (byte)1 : from.AfterGroups[extrapolated];
+        made.AfterGroups[drops] = noDrop ? (byte)0 : from.AfterGroups[drops];
+        return made.Bytes();
+    }
 
     /// <summary>A straight steel frame's section, its material's expected yield stress and its E. SAP2000 works the same values out for every steel
     /// shape (NQ3, 2026-12-23: tube, pipe, channel, tee, angle, rectangle and circle; P12: I).</summary>
@@ -428,19 +482,15 @@ public sealed partial class SdbEdits
         if (noDrop != MayNotDrop(assign))
         {
             var list = HingeProperties();
-            var again = new List<(byte[] Bytes, HingeM3 Hinge)>();
+            var again = new List<(Value Hinge, byte[] Bytes)>();
             foreach (var b in assign.Field("Hinges")!.Items!.Select(h => h.Items![0].Bytes))
             {
                 var (property, generated) = (BinaryPrimitives.ReadInt32LittleEndian(b), BinaryPrimitives.ReadInt32LittleEndian(b.AsSpan(4)));
                 if (generated == 0) continue; // SAP2000 generated none for this frame (W14a2's concrete frames)
-                var (had, own) = (Item(list, property, "hinge property"), Item(list, generated, "generated hinge"));
-                if (ReadHingeM3(had) is not { } given || ReadGeneratedM3(own) is not { } made) throw Refused($"\"no load drop\" changed on frame {frame}, whose hinge {had.Field("Name")?.Text} is not a Moment M3 hinge of known fields");
-                again.Add((own.Items![^1].Bytes, ForFrame(given, frames[hinges.IndexOf(assign)], frame, (given, made), noDrop)));
-                // HO3's curve goes straight down from C to D, and level from D to E.
-                if (given.Displ[1] != given.Displ[2] || given.Displ[7] != given.Displ[6] || given.Force[0] != given.Force[1] || given.Force[8] != given.Force[7] || given.Symmetric || given.Extrapolated)
-                    NotProven($"\"no load drop\" changed on frame {frame} with the curve of hinge {had.Field("Name")?.Text}");
+                var own = Item(list, generated, "generated hinge");
+                again.Add((own, DropChanged(Item(list, property, "hinge property"), own, noDrop, frame)));
             }
-            foreach (var (bytes, h) in again) PutHingeM3(bytes, h);
+            foreach (var (h, bytes) in again) h.Items![^1].Bytes = bytes;
             over[3].Number = noDrop ? 1 : 0;
         }
         over[0].Number = divide ? 1 : 0;
