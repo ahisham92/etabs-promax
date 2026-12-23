@@ -305,7 +305,6 @@ static class SapFilesWindowsTests
             finally { Environment.SetEnvironmentVariable("CPM_SAP_SETTINGS", was); folder.Delete(true); }
         });
 
-        yield return ("sap2000 files and windows: Advanced Report Writer reads its tables from an exported file, and its forms are SAP2000's own as pictured", () =>
         yield return ("sap2000 files and windows: a .dxf of selected objects says a selected tendon is not in it", () =>
         {
             var m = S2kReader.Read(Small.Replace("TABLE:  \"CONNECTIVITY - FRAME\"", "TABLE:  \"CONNECTIVITY - TENDON\"\n   Tendon=T1   JointI=1   JointJ=2\n\nTABLE:  \"CONNECTIVITY - FRAME\"", StringComparison.Ordinal), "tendon").Model; m.Target = "sap2000";
@@ -347,7 +346,7 @@ static class SapFilesWindowsTests
             }
         });
 
-        yield return ("sap2000 files and windows: Advanced Report Writer reads its tables from an exported file, and its forms are those of SAP2000's help", () =>
+        yield return ("sap2000 files and windows: Advanced Report Writer reads its tables from an exported file, and its forms are SAP2000's own as pictured", () =>
         {
             var folder = Directory.CreateTempSubdirectory("cpm-saprep");
             try
