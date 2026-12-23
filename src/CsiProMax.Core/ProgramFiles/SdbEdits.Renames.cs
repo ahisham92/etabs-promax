@@ -53,7 +53,7 @@ public sealed partial class SdbEdits
     }
 
     /// <summary>Takes one load off a frame, area or joint as a temperature load goes (P16b): its record out of its list, which nothing else
-    /// refers to. No save has shown the other kinds, so each is not proven. The record is found by its object, pattern, direction and values.</summary>
+    /// refers to. No save has shown the other kinds but a frame strain (Q4e), so each is not proven. The record is found by its object, pattern, direction and values.</summary>
     public void DeleteLoad(string kind, string obj, string pattern, long? direction, IReadOnlyList<double> values)
     {
         Unlocked();
@@ -83,7 +83,8 @@ public sealed partial class SdbEdits
         holder.Items!.Remove(mine);
         if (holder.Items.Count == 0) { holder.Items = null; holder.Rows = holder.Columns = 0; } else Count(holder);
         // A distributed load taken off a frame: SAP2000 opened the file and saved the same records (NP4 M01, 2026-12-23).
-        if (kind != "FRAME LOADS - DISTRIBUTED") NotProven($"a load taken off {(kind.StartsWith("FRAME", StringComparison.Ordinal) ? "frame" : field.Replace("Point", "joint").ToLowerInvariant())} {obj} in {pattern}");
+        // A strain load taken off is as SAP2000 saved it (Q4e, 2026-12-23).
+        if (kind is not ("FRAME LOADS - DISTRIBUTED" or "FRAME LOADS - STRAIN")) NotProven($"a load taken off {(kind.StartsWith("FRAME", StringComparison.Ordinal) ? "frame" : field.Replace("Point", "joint").ToLowerInvariant())} {obj} in {pattern}");
     }
 
     /// <summary>Deletes a lane, as the Lane Definition Data import does when the lane's rows go. P16b: CPM-LANE, the model's

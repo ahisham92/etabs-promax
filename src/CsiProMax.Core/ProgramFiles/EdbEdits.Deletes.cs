@@ -115,7 +115,10 @@ public sealed partial class EdbEdits
         var safe20 = IsSafe20;
         // SAFE 20.1 keeps them one list earlier: openings 7, walls 5, floors 6 (its saves 03, 04 and 12 of safe20-edits3).
         // A sloping wall (Kind 2, R41) is in the wall bay list too: its bay number moves up with the other walls'.
-        int ListOf(List<Value> f) => (f[SOpening].Number != 0 ? OpeningBayList : f[SKind].Number == WallKind || f[SKind].Number == 2 && f[SBayList].Number == WallBayKind ? WallBayList : FloorBayList) - (safe20 ? 1 : 0);
+        // ETABS's own word for the list is field 12: a floor of no section (W13) and a cladding panel stand on a null-area bay,
+        // though their kind is a floor's and a wall's. Taken for a floor's, the bay of quick area F12 moved onto cladding A13 when
+        // a floor was deleted (00-base, every option in a row, 2026-12-23).
+        int ListOf(List<Value> f) => !safe20 && f[SBayList].Number == NullAreaBayKind ? NullAreaBayList : (f[SOpening].Number != 0 ? OpeningBayList : f[SKind].Number == WallKind || f[SKind].Number == 2 && f[SBayList].Number == WallBayKind ? WallBayList : FloorBayList) - (safe20 ? 1 : 0);
         var bayList = ListOf(a);
         // A sloping wall (kind 2 on a wall's bay) goes as ETABS's own does (R41), not proven in SAFE (Ahmed 2026-12-23).
         var sloping = safe20 && a[SOpening].Number == 0 && a[SKind].Number == 2 && a[SBayList].Number == WallBayKind;
