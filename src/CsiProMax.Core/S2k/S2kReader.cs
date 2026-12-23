@@ -841,6 +841,9 @@ public static partial class S2kReader
             {
                 var rows = g.Select(r => r.Where(kv => kv.Value.Length > 0 && fields.Contains(kv.Key, StringComparer.OrdinalIgnoreCase))
                     .ToDictionary(kv => fields.First(f => f.Equals(kv.Key, StringComparison.OrdinalIgnoreCase)), kv => kv.Value, StringComparer.Ordinal)).ToList();
+                // SAP2000 leaves the site class E of an AS 1170 spectrum out of its export, A to D are there (its own functions SA-1 to
+                // SA-5, Q9b 2026-12-23), so a row without one is E and not the form's first choice.
+                if (full.EndsWith("Response Spectrum - AS 1170 2007", StringComparison.OrdinalIgnoreCase) && rows[0].ContainsKey("ProbFact")) rows[0].TryAdd("SiteClass", "E");
                 // A From File spectrum by frequency has its points as Frequency and Accel.
                 var pts = g.Select(r => (X: r.ContainsKey(px) ? D(r, px, double.NaN) : D(r, "Frequency", double.NaN) is var fq && fq > 0 ? 1 / fq : double.NaN, Y: D(r, py, double.NaN)))
                     .Where(p => !double.IsNaN(p.X) && !double.IsNaN(p.Y)).OrderBy(p => p.X).ToList();

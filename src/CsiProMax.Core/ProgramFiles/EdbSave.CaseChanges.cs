@@ -20,6 +20,35 @@ public static partial class EdbSave
     static List<(LoadCase Was, LoadCase Now)> ChangedCases(StructuralModel was, StructuralModel now) =>
         [.. now.LoadCases.Select(c => (Was: was.LoadCases.Find(w => w.Name == c.Name)!, Now: c)).Where(x => x.Was is not null && Text(x.Was) != Text(x.Now) && Known(x.Was, x.Now))];
 
+    /// <summary>The cases of the file given another type (SAFE's Load Case Type), and staged ones given other stages, which are made anew too.</summary>
+    static List<(LoadCase Was, LoadCase Now)> RetypedCases(StructuralModel was, StructuralModel now) =>
+        [.. now.LoadCases.Select(c => (Was: was.LoadCases.Find(w => w.Name == c.Name)!, Now: c)).Where(x => x.Was is not null && AnalysisDefs.CaseType(x.Was) is var a && AnalysisDefs.CaseType(x.Now) is var b
+            && (a != b || b == StagedCases.Type && Meaning(x.Was) != Meaning(x.Now) && !Known(x.Was, x.Now)) && ChangedCaseTypes.Contains(a) && ChangedCaseTypes.Contains(b))];
+
+    /// <summary>A Modal - Ritz case's loads by what they are: the file says UX and no factor where the Engine says U1 and 1.</summary>
+    static List<(bool Accel, string Name)> RitzLoads(CaseDef d) => [.. d.Loads.Select(l => (l.Kind == "accel", l.Kind == "accel" ? l.Name.Replace('X', '1').Replace('Y', '2').Replace('Z', '3') : l.Name))];
+
+    /// <summary>The step a new case of the two types only SAFE's file takes here (EdbEdits.SafeCases.cs) is, or null with why in <paramref name="No"/>.</summary>
+    static (string What, Action<EdbEdits> Add)? SafeCaseStep(LoadCase c, string name, Action<string> No)
+    {
+        var d = AnalysisDefs.ReadCase(c);
+        if (d.Type == "Modal - Ritz")
+        {
+            if (d.Loads.Count == 0 || d.Loads.Any(l => l.Factor != 1)) { No($"Modal - Ritz case {c.Name} {(d.Loads.Count == 0 ? "with no loads" : "with a scale factor on a load, which SAFE's form has not,")}"); return null; }
+            var (ritz, max, min) = (RitzLoads(d), d.MaxModes, d.MinModes);
+            return ($"modal Ritz case {c.Name} on {string.Join(", ", ritz.Select(l => l.Name))} ({max} to {min} modes)", e => e.AddModalRitzCase(name, ritz, max, min));
+        }
+        string? Of(IEnumerable<List<string>> lines, string key) => lines.Select(l => E2kText.Value(l, key)).FirstOrDefault(v => v is not null) is { } v ? E2kText.Unquote(v) : null;
+        double Num(IEnumerable<List<string>> lines, string key, double own) => E2kText.TryNumber(Of(lines, key), out var v) ? v : own;
+        var stages = c.Lines.Where(l => l.Count >= 2 && l[0] == "STAGE").GroupBy(l => E2kText.Unquote(l[1])).Select(g => new EdbEdits.StagedStage(g.Key, Num(g, "DURATION", 0), Of(g, "PROVIDEOUTPUT") != "No", Of(g, "USERCOMMENT") ?? "",
+            [.. g.Where(l => E2kText.Value(l, "OPERATION") is not null).Select(l => (List<string>[])[l]).Select(l => new EdbEdits.StagedOperation(StagedCases.Operations.GetValueOrDefault(Of(l, "OPERATION")!), Of(l, "OBJECTTYPE") == "Story", Of(l, "OBJECTNAME") ?? "All",
+                Num(l, "AGE", 0), Of(l, "LOADNAME"), Num(l, "SF", 1)))])).ToList();
+        var saved = Array.IndexOf(["FinalStageEnd", "EachStageEnd", "StartAndEndEachStage"], Of(c.Lines, "RESULTSSAVEDSTAGED") ?? "FinalStageEnd");
+        if (saved < 0 || stages.Any(s => s.Operations.Any(o => o.Operation == 0))) { No($"staged construction case {c.Name} with {(saved < 0 ? "its results saved so" : "an operation no save shows")}"); return null; }
+        var (total, nulls, events, start) = ((int)Num(c.Lines, "MAXTOTALSTEPS", 200), (int)Num(c.Lines, "MAXNULLSTEPS", 50), (int)Num(c.Lines, "MAXEVENTSPERSTEP", 24), d.InitialCase);
+        return ($"staged construction case {c.Name} ({stages.Count} stage{(stages.Count == 1 ? "" : "s")}: {string.Join(", ", stages.Select(s => s.Name))})", e => e.AddStagedCase(name, start, stages, saved, total, nulls, events));
+    }
+
     static string Text(LoadCase c) => string.Join("\n", c.Lines.Select(l => string.Join(" ", l.Select(Norm))));
 
     static bool Known(LoadCase was, LoadCase now)
@@ -31,13 +60,37 @@ public static partial class EdbSave
         // Only a case of load patterns has its loads written: a modal case's accelerations, a stage's operations stay as they are.
         var patterns = type is "Linear Static" or "Nonlinear Static";
         static string Loads(LoadCase c, bool all) => string.Join("\n", c.Lines.Where(l => l.Count > 0 && (l[0] == "ACCEL" || l[0] == "STAGE" || all && l[0] == "LOADPAT")).Select(l => string.Join(" ", l.Select(Norm))));
-        if (type.StartsWith("Modal", StringComparison.Ordinal) ? !AnalysisDefs.ReadCase(was).Loads.SequenceEqual(AnalysisDefs.ReadCase(now).Loads) : Loads(was, !patterns) != Loads(now, !patterns)) return false;
+        if (type == "Modal - Ritz") { if (AnalysisDefs.ReadCase(now).Loads is not { Count: > 0 } ritz || ritz.Any(l => l.Factor != 1)) return false; }
+        else if (type.StartsWith("Modal", StringComparison.Ordinal) ? !AnalysisDefs.ReadCase(was).Loads.SequenceEqual(AnalysisDefs.ReadCase(now).Loads) : Loads(was, !patterns) != Loads(now, !patterns)) return false;
         var had = Pairs(was.Lines).ToHashSet();
-        return Pairs(now.Lines).All(p => ChangedCaseWords.Contains(p.Word) || patterns && p.Word == "LOADPAT" || had.Contains(p) || p.Word == "ACCEL");
+        return Pairs(now.Lines).All(p => ChangedCaseWords.Contains(p.Word) || (patterns || type == "Modal - Ritz") && p.Word == "LOADPAT" || had.Contains(p) || p.Word == "ACCEL");
     }
 
-    static void CaseChangePlan(StructuralModel was, StructuralModel now, Action<string, Action<EdbEdits>> Do, Action<int, string, Action<EdbEdits>> Delete)
+    static void CaseChangePlan(StructuralModel was, StructuralModel now, Action<string, Action<EdbEdits>> Do, Action<int, string, Action<EdbEdits>> Delete, Action<string, Action<EdbEdits>> Late, Action<string> No)
     {
+        // A staged case names groups, which are written after the cases: it comes after them, and what starts from it after it.
+        var stagedNow = now.LoadCases.Where(c => AnalysisDefs.CaseType(c) == StagedCases.Type && (was.LoadCases.Find(w => w.Name == c.Name) is not { } w || AnalysisDefs.CaseType(w) != StagedCases.Type)).Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
+        Action<string, Action<EdbEdits>> After(string? start) => start is not null && stagedNow.Contains(start) ? Late : Do;
+        foreach (var (w, c) in RetypedCases(was, now))
+        {
+            var (name, type, d) = (c.Name, AnalysisDefs.CaseType(c), AnalysisDefs.ReadCase(c));
+            // What names it must still be able to: a start is a nonlinear case, a hyperstatic case's base a linear static one.
+            if (type is not ("Nonlinear Static" or StagedCases.Type) && now.LoadCases.Find(x => AnalysisDefs.ReadCase(x).InitialCase == name) is { } starts) { No($"load case {name} made {type}: load case {starts.Name} starts from it"); continue; }
+            if (type != "Linear Static" && now.LoadCases.Find(x => AnalysisDefs.CaseType(x) == "Hyperstatic" && Hyperstatic(x).Base == name) is { } hyper) { No($"load case {name} made {type}: hyperstatic case {hyper.Name} is of it"); continue; }
+            // Made as a new case of that type at the end of the list, then put in the old one's place.
+            var made = new LoadCase { Name = "CPM~" + name, Lines = c.Lines };
+            void Made(Action<EdbEdits> add) => (type == StagedCases.Type ? Late : After(d.InitialCase))($"load case {name}: made {(AnalysisDefs.CaseType(w) == type ? "anew with other stages" : $"{type}, from {AnalysisDefs.CaseType(w)}")}", e =>
+            {
+                if (type == StagedCases.Type) e.StagesKnown(name);
+                add(e);
+                if (type is "Linear Static" or "Modal - Eigen" or "Modal - Ritz" && d.InitialCase is { } from) e.SetCaseStart(made.Name, from);
+                e.ReplaceLoadCase(name, made.Name);
+            });
+            if (type is "Modal - Ritz" or StagedCases.Type) { if (SafeCaseStep(c, made.Name, No) is { } step) Made(step.Add); }
+            else if (type != "Linear Static") CasePlan(was, now, made, (_, add) => Made(add), No);
+            else if (d.Loads.Count == 0 || d.Loads.Any(l => l.Kind != "pattern")) No($"load case {name} made linear static without load patterns");
+            else { var loads = d.Loads.Select(l => (l.Name, l.Factor)).ToList(); Made(e => e.AddLinearStaticCase(made.Name, loads)); }
+        }
         foreach (var (w, c) in ChangedCases(was, now))
         {
             var (a, b, name) = (AnalysisDefs.ReadCase(w), AnalysisDefs.ReadCase(c), c.Name);
@@ -48,6 +101,7 @@ public static partial class EdbSave
                 var loads = b.Loads.Select(l => (l.Name, l.Factor)).ToList();
                 Step("loads " + (loads.Count == 0 ? "none" : string.Join(" + ", loads.Select(l => $"{N(l.Factor)} {l.Name}"))), e => e.SetCaseLoads(name, loads));
             }
+            if (a.Type == "Modal - Ritz" && RitzLoads(b) is var ritz && !RitzLoads(a).SequenceEqual(ritz)) Step("loads " + string.Join(" + ", ritz.Select(l => l.Name)), e => e.SetRitzLoads(name, ritz));
             if (a.InitialCase != b.InitialCase) Step(b.InitialCase is { } from ? $"starts from {from}" : "starts from zero", e => e.SetCaseStart(name, b.InitialCase));
             if (a.Geometric != b.Geometric) Step($"geometric nonlinearity {b.Geometric}", e => e.SetCaseGeometric(name, b.Geometric));
             if (a.Type.StartsWith("Modal", StringComparison.Ordinal) && ModesChanged(w, c) is { Count: > 0 } modes) Step(string.Join(", ", modes.Select(m => $"{m.Key} {N(m.Value)}")), e => e.SetCaseModes(name, modes));
@@ -57,11 +111,11 @@ public static partial class EdbSave
             var goes = a.Type is "Linear Static" or "Nonlinear Static" ? a.Loads.Where(l => l.Kind == "pattern" && now.LoadPatterns.All(p => p.Name != l.Name)).Select(l => l.Name).Distinct().ToList() : [];
             var startGoes = a.InitialCase is { } start && now.LoadCases.All(x => x.Name != start);
             if (goes.Count > 0 || startGoes) Delete(1, $"load case {name}: taken off {string.Join(", ", startGoes ? goes.Append(a.InitialCase) : goes)}, deleted in this save", e => e.FreeLoadCase(name, goes, startGoes));
-            if (steps.Count > 0) Do($"load case {name}: {string.Join("; ", said)}", e => { foreach (var s in steps) s(e); });
+            if (steps.Count > 0) After(a.InitialCase != b.InitialCase ? b.InitialCase : null)($"load case {name}: {string.Join("; ", said)}", e => { foreach (var s in steps) s(e); });
         }
         // A new linear or modal case that starts from a nonlinear one: added from zero above, then started.
-        foreach (var c in now.LoadCases.Where(c => was.LoadCases.All(w => w.Name != c.Name) && AnalysisDefs.CaseType(c) is "Linear Static" or "Modal - Eigen"))
-            if (AnalysisDefs.ReadCase(c).InitialCase is { } from) { var name = c.Name; Do($"load case {name}: starts from {from}", e => e.SetCaseStart(name, from)); }
+        foreach (var c in now.LoadCases.Where(c => was.LoadCases.All(w => w.Name != c.Name) && AnalysisDefs.CaseType(c) is "Linear Static" or "Modal - Eigen" or "Modal - Ritz"))
+            if (AnalysisDefs.ReadCase(c).InitialCase is { } from) { var name = c.Name; After(from)($"load case {name}: starts from {from}", e => e.SetCaseStart(name, from)); }
     }
 
     /// <summary>A modal case's numbers that <paramref name="now"/> gives and <paramref name="other"/> has otherwise.</summary>
