@@ -448,8 +448,6 @@ public static partial class EdbSave
             plan.Add((what, e => e.SetRunCase(name, run, first)));
             edits.Add(what);
         }
-        // A beam overwrite's LLRF into the frame's design record (edits3 184).
-        FrameRowPlan(planned, file, names, plan, edits);
         PanelEdgePlan(before, planned, file, names, plan, edits, refused);
         SlabRebarPlan(before, target, plan, edits, refused, safe20 || safe227);
         GaugePlan(before, planned, file, plan, edits, refused); // EdbSave.Gauges.cs
@@ -607,6 +605,7 @@ public static partial class EdbSave
             .Select(a => $"POINTASSIGN {E2kText.Quote(a.Point)} {E2kText.Quote(a.Story)}").ToList();
         if (massGone.Count > 0) DropLoneJoints(target, massGone);
         refused.AddRange(AssignRowsReadBack(back, target));
+        if (file.Program.StartsWith("ETABS", StringComparison.Ordinal)) refused.AddRange(OverwritesReadBack(back, target)); // ETABS itself
         if (safe20 || safe227) refused.AddRange(SafeShapesReadBack(back, target));
         if (safe20 || safe227) refused.AddRange(EdbSafeValues.ReadBack(target, ProgramModel.Open(ProgramFile.Read(bytes))));
         // A code change shows that code's own values: every code keeps its own in the file, and ETABS 23.2 puts some of 360-16's
@@ -702,7 +701,6 @@ public static partial class EdbSave
         differ.AddRange(InteractingRowDifferences(target, RowInteractingHinges(before, target), writtenHinges));
         differ.AddRange(FiberHingeRowDifferences(target, RowFiberHinges(before, target), writtenHinges));
         differ.AddRange(DesignPrefRowDifferences(before, target, bytes));
-        differ.AddRange(FrameRowDifferences(planned, names, bytes));
         differ = PanelEdgeDifferences(before, planned, names, bytes, differ);
         differ.AddRange(SlabRebarDifferences(target, bytes));
         differ.AddRange(GaugeDifferences(planned, bytes));
@@ -2977,6 +2975,8 @@ public static partial class EdbSave
         SpringDeletePlan(now, lineDiffs, takenLines, Delete); // point, line and area springs taken away (EdbSave.SpringDeletes.cs)
         LlrfPlan(was, now, lineDiffs, takenLines, Do, No);
         ConnectionPlan(was, now, Do);
+        if (!names.Safe20 && !names.Safe227)
+            OverwritePlan(was, now, (l, st) => names.Frames.GetValueOrDefault((l, st)) ?? newFrames.GetValueOrDefault((l, st)), (l, st) => names.Areas.GetValueOrDefault((l, st)) ?? newAreas.GetValueOrDefault((l, st)), Do, No); // DesignOverwrites.cs
         CurvePlan(was, now, (l, st) => names.Frames.GetValueOrDefault((l, st)) ?? newFrames.GetValueOrDefault((l, st)), Do);
         ReshapePlan(was, now, names, Do);
         AreaCurvePlan(was, now, (l, st) => names.Areas.GetValueOrDefault((l, st)) ?? newAreas.GetValueOrDefault((l, st)), Do);
@@ -4103,7 +4103,7 @@ public static partial class EdbSave
         foreach (var x in m.FrameSections) Add("frame section", x.Name, WithoutAutoSelect(x, WithoutSafeType(m, x, WithoutSafeShapes(m, x, WithoutNotes("frame section", x.Tables)))));
         foreach (var x in m.ShellSections) Add("shell property", x.Name, WithoutNotes("shell property", x.Tables, x.IsDeck));
         // An object's rows as the .EDB can hold them (AssignRowsView): the ones written from the records (added mass,
-        // partial fixity, insertion, a beam's LLRF) are compared there (AssignRowSteps, FrameRowDifferences).
+        // partial fixity, insertion, a beam's LLRF) are compared there (AssignRowSteps, OverwritesReadBack).
         foreach (var a in m.PointAssigns) Add("joint", a.Point + "@" + a.Story, AssignRowsView(a.Tables));
         foreach (var a in m.LineAssigns) Add("frame", a.Label + "@" + a.Story, AssignRowsView(a.Tables));
         foreach (var a in m.AreaAssigns) Add("area", a.Label + "@" + a.Story, AssignRowsView(a.Tables));
