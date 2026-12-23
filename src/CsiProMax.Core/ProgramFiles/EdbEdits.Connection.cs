@@ -38,8 +38,10 @@ public sealed partial class EdbEdits
     {
         ["Bolt Types"] = ["A307", "A325-N", "A325-X", "A490-N", "A490-X", "A325-SC Class A", "A325-SC Class B", "A490-SC Class A", "A490-SC Class B"],
         ["Hole Types"] = ["STD", "OVS"], ["Number of Bolt Column, N"] = ["1 column", "2 columns"],
-        ["Anchor Rod Material [ASTM]"] = ["F1554 Gr36", "F1554 Gr55", "F1554 Gr105"], ["Anchor Rod Heads and Nuts"] = ["Square", "Heavy Square", "Hex", "Heavy Hex"],
+        ["Anchor Rod Material [ASTM]"] = ["F1554 Gr 36", "F1554 Gr 55", "F1554 Gr 105"], ["Anchor Rod Heads and Nuts"] = ["Square", "Heavy Square", "Hex", "Heavy Hex"],
     };
+    // "F1554 Gr36" was the Engine's own spelling before 2026-12-23.
+    static int ConnectionPick(string item, string value) => Array.FindIndex(ConnectionLists[item], x => x.Replace(" ", "") == value.Replace(" ", ""));
     static readonly Dictionary<string, string> ConnectionModes = new(StringComparer.Ordinal)
     {
         ["Auto"] = "AutoDepth", ["Horizontal"] = "Horizontal", ["Partial Depth with Top"] = "PartialDepthWithTop", ["Full Depth"] = "FullDepth", ["Partial Depth"] = "PartialDepth",
@@ -98,7 +100,7 @@ public sealed partial class EdbEdits
         return place.As switch
         {
             ConnectionAs.Word => value.Length > 0,
-            ConnectionAs.YesNo => value is "Yes" or "No", ConnectionAs.Pick => ConnectionLists[item].Contains(value),
+            ConnectionAs.YesNo => value is "Yes" or "No", ConnectionAs.Pick => ConnectionPick(item, value) >= 0,
             _ => E2kText.TryNumber(value, out var n) && n >= 0 && (n > 0 || item is "Plate Offset, b"),
         };
     }
@@ -132,11 +134,59 @@ public sealed partial class EdbEdits
         return ConnectionPlace(group, item)!.Value.As switch
         {
             ConnectionAs.Word => (value, 0),
-            ConnectionAs.YesNo => ("", value == "Yes" ? 1 : 0), ConnectionAs.Pick => ("", Array.IndexOf(ConnectionLists[item], value)),
+            ConnectionAs.YesNo => ("", value == "Yes" ? 1 : 0), ConnectionAs.Pick => ("", ConnectionPick(item, value)),
             ConnectionAs.Length => ("", Length()),
             ConnectionAs.Weld => ("", Math.Abs(lengthM - 0.0254) < 1e-9 ? number : Math.Round(number * 0.025 / lengthM, 9)),
             _ => ("", number),
         };
+    }
+
+    /// <summary>The rows of the form that the file holds away from the form's own defaults, as the Engine keeps them (lengths in
+    /// inches): so a file saved with changed preferences opens with them in the form (2026-12-23).</summary>
+    public static List<(string Group, string Item, string Value)> ConnectionRows(ProgramModel model, double lengthM)
+    {
+        var rows = new List<(string, string, string)>();
+        var inches = Math.Abs(lengthM - 0.0254) < 1e-9 || Math.Abs(lengthM - 0.3048) < 1e-9;
+        void Row(string group, string item, string standard, string? metric = null)
+        {
+            if (ConnectionField(model, group, item) is not { } field) return;
+            var place = group is "" or "Schedule" ? (ConnectionAs?)null : ConnectionPlace(group, item)!.Value.As;
+            if (!E2kText.TryNumber(standard, out var usual)) usual = double.NaN;
+            var value = group == "" ? (field.Text ?? "") is var c && c.StartsWith("AISC_360_", StringComparison.Ordinal) ? "AISC 360-" + c[9..] : ""
+                : item == "Default Mode" ? ConnectionModes.FirstOrDefault(x => x.Value == field.Text).Key ?? ""
+                : place switch
+                {
+                    ConnectionAs.Word => field.Text ?? "",
+                    ConnectionAs.YesNo => field.Number == 1 ? "Yes" : "No",
+                    ConnectionAs.Pick => ConnectionLists[item].ElementAtOrDefault((int)field.Number) ?? "",
+                    ConnectionAs.Number => E2kText.Number(field.Double),
+                    ConnectionAs.Weld => E2kText.Number(Math.Round(field.Double * lengthM / (inches ? 0.0254 : 0.025), 6)),
+                    // A default is the form's inches, or 25 mm for each of them rounded to 0.1 (31.25 -> 31.3).
+                    _ => Math.Abs(field.Double * lengthM - usual * (inches ? 0.0254 : 0.025)) < 6e-5 ? standard : E2kText.Number(Math.Round(field.Double * lengthM / 0.0254, 9)),
+                };
+            if (value.Length > 0 && value != standard && (inches || value != metric)) rows.Add((group, item, value));
+        }
+        Row("", "Design Code", "AISC 360-22");
+        Row("Schedule", "Default Mode", "Auto"); Row("Schedule", "Horizontal", "10"); Row("Schedule", "Partial", "30");
+        foreach (var group in ConnectionBlocks.Keys)
+        {
+            var (beam, footing) = (group.StartsWith("Beam-Beam|", StringComparison.Ordinal), group == "Column-Footing");
+            Row(group, "Bolt Size", "7/8", "M32"); Row(group, "Weld Material", "E70XX"); Row(group, "Weld Thickness, [1/16]D", footing ? "6" : "4"); Row(group, "Plate Material", "A992Fy50");
+            Row(group, "Plate Thickness, T", footing ? "1" : beam ? "0.375" : "0.5");
+            if (footing)
+            {
+                foreach (var (item, usual, metric) in new[] { ("Min Width, Nmin", "10", ""), ("Min Height, Bmin", "10", ""), ("Anchor Rod Size", "1", "M25"), ("Embedment Length, hef", "20", ""), ("Anchor Rod Material [ASTM]", "F1554 Gr 36", ""),
+                    ("Anchor Rod Heads and Nuts", "Square", ""), ("Pedestal Material", "4000Psi", ""), ("Width Increment, dN", "1", ""), ("Height Increment, dB", "1", ""), ("Max Width, Nmax", "100", ""), ("Max Height, Bmax", "100", ""),
+                    ("Offset, Leh", "2.5", ""), ("Offset, Lev", "2.5", ""), ("Offset, a", "2", ""), ("Offset, b", "2", ""), ("Bolts Clearance, c", "1.5", "") }) Row(group, item, usual, metric);
+                continue;
+            }
+            Row(group, "Bolt Types", "A325-N"); Row(group, "Hole Types", "STD"); Row(group, "Length, Leh", "1.5"); Row(group, "Length, Lev", "1.25"); Row(group, "Bolt Spacing, S", "3"); Row(group, "Pref. Number of Bolts, n", "4");
+            Row(group, "Length, a", beam ? "2.5" : "2");
+            if (ConnectionPlace(group, "Consider Eccentricity") is not null) Row(group, "Consider Eccentricity", "Yes");
+            if (ConnectionPlace(group, "Number of Bolt Column, N") is not null) Row(group, "Number of Bolt Column, N", "1 column");
+            if (beam) Row(group, "Plate Offset, b", "0"); else Row(group, "Bolt Column Gap, g", "3");
+        }
+        return rows;
     }
 
     /// <summary>Sets one row of the connection preferences; lengths come in inches, as the Engine's form keeps them, and

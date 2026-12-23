@@ -10,8 +10,7 @@ namespace CsiProMax.ProgramFiles;
 /// point's lines in the two models and writes the point's whole overwrite, or takes it away (all at the defaults) when
 /// the Engine deleted it. CHECK "Yes" is refused, as neither ETABS nor SAFE has
 /// it (their help and lists: Program Determined and No). What no save of ETABS 23.2 shows stays refused by name: a bare "Edge" or "Corner" (ETABS keeps Edge 1 to 4 and Corner 1 to 4, and says which), a user perimeter's
-/// rounded corner (P8's corners are all of radius 0), a specified support size or effective depth the Engine has no
-/// word for, and a point the file has no joint at.
+/// rounded corner (P8's corners are all of radius 0), and a point the file has no joint at.
 /// </summary>
 public static partial class EdbSave
 {
@@ -54,7 +53,8 @@ public static partial class EdbSave
         var pattern = Array.IndexOf(EdbModel.PunchingPatterns, p.Pattern);
         if (reinf < 0 || pattern < 0) return $"REINFTYPE \"{p.Reinforcement}\" REINFPAT \"{p.Pattern}\"";
         if (p.Perimeter is { } c && c.Any(k => k.Length > 2 && k[2] != 0)) return "a user perimeter with a rounded corner: no save of ETABS 23.2 shows where it keeps the radius";
-        edit = new EdbEdits.Punching(check, location, p.Perimeter?.Select(k => (k[0], k[1])).ToList(), reinf, pattern, p.Fy, p.Diameter, p.Spacing);
+        edit = new EdbEdits.Punching(check, location, p.Perimeter?.Select(k => (k[0], k[1])).ToList(), reinf, pattern, p.Fy, p.Diameter, p.Spacing,
+            p.Depth, p.Size is { } s ? (s[0], s[1], s[2]) : null);
         return null;
     }
 
@@ -71,8 +71,6 @@ public static partial class EdbSave
             var p = after.ContainsKey(key) ? list.Find(x => x.Point == point && x.Story == story) : null;
             var what = $"the punching shear overwrite at point {point} on {story}";
             if (after.ContainsKey(key) && p is null) { No(what + " (a perimeter without its overwrite line)"); continue; }
-            if (after.GetValueOrDefault(key) is { } text && E2kText.Tokenize(text.Split("\n")[0]) is var t && (t.Contains("USERXDIM") || t.Contains("USERDEPTH")))
-            { No(what + " (a specified support size or effective depth)"); continue; }
             if (PunchingOf(p, out var edit) is { } why) { No($"{what} ({why})"); continue; }
             if (joint(point, story) is not { } unique) { No(what + " (the file has no joint there)"); continue; }
             Do(p is null ? $"take away {what}" : $"set {what}", e => e.SetPunching(unique, edit));

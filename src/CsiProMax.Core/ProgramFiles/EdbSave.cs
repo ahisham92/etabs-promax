@@ -93,6 +93,7 @@ public static partial class EdbSave
         TakeNotRun(model, records);
         if (HoldsSlabRebar(file)) TakeSlabRebars(model, records);
         if (HoldsGauges(file)) TakeGauges(model, records);
+        TakeConnection(model, records);
         return model;
     }
 

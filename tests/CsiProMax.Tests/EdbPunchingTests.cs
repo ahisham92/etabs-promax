@@ -20,6 +20,7 @@ static class EdbPunchingTests
                 && e.Check == 0 && e.Location == 6 && e.Reinforcement == 2 && e.Pattern == 1 && e.Fy == 420 && e.Spacing == 100, "studs, Corner 1");
             Check(EdbSave.PunchingOf(new SlabDefs.Punching("1", "S", Location: "Interior", Reinforcement: "Rebar Ties", Pattern: "Orthogonal", Fy: 1, Diameter: 1, Spacing: 1), out e) is null && e.Location == 1 && e.Reinforcement == 1 && e.Pattern == 0, "ties");
             Check(EdbSave.PunchingOf(new SlabDefs.Punching("1", "S", Perimeter: [[-400, -400, 0], [400, -400, 0], [400, 400, 0]]), out e) is null && e.Perimeter!.Count == 3 && e.Perimeter[1] == (400, -400), "user perimeter");
+            Check(EdbSave.PunchingOf(new SlabDefs.Punching("1", "S", Depth: 180, Size: [600, 500, 15]), out e) is null && e.Depth == 180 && e.Size == (600, 500, 15), "user depth and support size");
             Check(EdbSave.PunchingOf(new SlabDefs.Punching("1", "S", "Yes"), out _) is { } yes && yes.Contains("CHECK \"Yes\""), "Yes refused");
             Check(EdbSave.PunchingOf(new SlabDefs.Punching("1", "S", Location: "Edge"), out _) is { } edge && edge.Contains("Edge 1 to 4"), "bare Edge refused");
             Check(EdbSave.PunchingOf(new SlabDefs.Punching("1", "S", Perimeter: [[-1, -1, 0.1], [1, -1, 0], [1, 1, 0]]), out _) is { } round && round.Contains("rounded"), "radius refused");
@@ -43,6 +44,26 @@ static class EdbPunchingTests
                 var fs26 = EdbModel.E2k(ProgramFile.Read(fs)).Split('\n').Select(Normal).ToList();
                 foreach (var loc in new[] { "Edge 2", "Corner 1", "Interior" })
                     Check(fs26.Any(l => l.StartsWith("PUNCHINGSHEAROVERWRITES", StringComparison.Ordinal) && l.Contains($"LOCTYPE \"{loc}\"")), "FS26 " + loc);
+            });
+
+        if (File.Exists(pu + "P7.EDB"))
+            yield return ("edb save punching: P0 with P7's support size reads back as ETABS's own P7 line, a user depth beside it as U1's words (needs the capture)", () =>
+            {
+                var output = Path.Combine(Path.GetTempPath(), "cpm-punch-size.EDB");
+                string Saved(SlabDefs.Punching p)
+                {
+                    var model = EdbSave.Open(pu + "P0.EDB");
+                    SlabDefs.SetPunching(model, p);
+                    var r = EdbSave.Save(pu + "P0.EDB", model, output);
+                    Check(r.Written, string.Join(" | ", r.Refused));
+                    return EdbModel.E2k(ProgramFile.Read(output)).Split('\n').Select(Normal).Single(l => l.StartsWith("PUNCHINGSHEAROVERWRITES", StringComparison.Ordinal));
+                }
+                var own = Normal(File.ReadAllLines(pu + "P7.e2k").Single(l => l.TrimStart().StartsWith("PUNCHINGSHEAROVERWRITES", StringComparison.Ordinal)));
+                var ours = Saved(new SlabDefs.Punching("5", "Story1", Size: [600, 500, 15]));
+                Check(ours == own, ours + " / " + own);
+                ours = Saved(new SlabDefs.Punching("5", "Story1", Depth: 180));
+                Check(ours.Contains("PERIMETER \"Auto\" EFFDEPTH \"User\" USERDEPTH 180 REINFTYPE \"None\""), ours);
+                File.Delete(output);
             });
 
         // On 00-base (the small model of tonight's captures), when it is on this machine: written and read back.

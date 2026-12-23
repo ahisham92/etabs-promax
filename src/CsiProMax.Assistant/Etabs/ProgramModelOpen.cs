@@ -60,6 +60,7 @@ public static class ProgramModelOpen
             // ETABS's strain gauges and their properties: left out here, an opened file showed none and its next save deleted
             // them from it (2026-12-23).
             CsiProMax.ProgramFiles.EdbSave.TakeGauges(model, records);
+            CsiProMax.ProgramFiles.EdbSave.TakeConnection(model, records);
             if (program == CsiProgram.Safe) { CsiProMax.ProgramFiles.EdbSafeValues.Take(model, records); SafeKept.Read(model, path); }
             model.OpenedFrom = new OpenedFromFile { Path = Path.GetFullPath(path), WrittenUtc = File.GetLastWriteTimeUtc(path), Stamp = ModelFile.Stamp(model) };
             say?.Invoke($"Read {Path.GetFileName(path)} itself, with no {program.Name} window");

@@ -43,7 +43,22 @@ public sealed partial class EdbEdits
     /// <summary>A point's punching overwrite as the writer can set it: check 0 Program Determined or 1 No, location 0-9,
     /// the user perimeter's corners (x, y) or null for ETABS's own, reinforcement 0-2 with its pattern (1 Radial) and
     /// size. A reinforcement of 0 leaves the pattern and size as the joint has them, as the .e2k does not say them.</summary>
-    public sealed record Punching(int Check, int Location, IReadOnlyList<(double X, double Y)>? Perimeter, int Reinforcement, int Pattern, double Fy, double Diameter, double Spacing);
+    public sealed record Punching(int Check, int Location, IReadOnlyList<(double X, double Y)>? Perimeter, int Reinforcement, int Pattern, double Fy, double Diameter, double Spacing, double? Depth = null, (double X, double Y, double Angle)? Size = null);
+
+    /// <summary>The specified support size's angle, in degrees: the PunchPerimeter's field 10 and bytes 11 to 14 are the eight
+    /// bytes of one number (P7: 15).</summary>
+    internal static double PunchAngle(List<Value> p) =>
+        BitConverter.Int64BitsToDouble((long)(((ulong)PunchWord(p, 11) << 32) | (uint)p[10].Number));
+
+    /// <summary>The user effective depth in the PunchPerimeter's bytes 16 to 23 (U1: 180, and byte 15 at 1; 250 when it is Auto).</summary>
+    internal static double PunchDepth(List<Value> p) => BitConverter.Int64BitsToDouble((long)(((ulong)PunchWord(p, 20) << 32) | PunchWord(p, 16)));
+
+    static uint PunchWord(List<Value> p, int at) => (uint)(byte)p[at].Number | (uint)(byte)p[at + 1].Number << 8 | (uint)(byte)p[at + 2].Number << 16 | (uint)(byte)p[at + 3].Number << 24;
+
+    static void SetPunchBytes(List<Value> p, int at, uint word)
+    {
+        for (var k = 0; k < 4; k++) p[at + k].Number = (byte)(word >> 8 * k);
+    }
 
     /// <summary>The joint's punching records as ETABS 23.2 (PunchResult@3) or ETABS 20.0 (PunchResult@1) keeps them, or
     /// refused by name.</summary>
@@ -80,14 +95,30 @@ public sealed partial class EdbEdits
         if (etabs20 && Punching20Refusal(p) is { } why) throw Refused($"the punching overwrite of joint {joint}: {why}");
         var at = PunchPlaces(result.Format);
         var r = result.Items!;
-        // A user depth or a specified support size the Engine has no word for stays as the file has it only when the
-        // Engine keeps the point's other overwrites; changing such a point is refused (EdbSave.Punching.cs names it).
-        if (perimeter.Items![15].Number != 0 || r[at.PerimeterType].Number > 1)
+        // A user depth and a specified support size as ETABS 23.2's U1 (180) and P7 (600 x 500 at 15 degrees) hold them (2026-12-23).
+        // No save of ETABS 20.0 shows either.
+        if (etabs20 && (perimeter.Items![15].Number != 0 || r[at.PerimeterType].Number > 1 || p.Depth is not null || p.Size is not null))
             throw Refused($"the punching overwrite of joint {joint}, which has a user effective depth or support size");
         record.Items![JPunchCheck].Number = p.Check;
         r[at.Location].Number = p.Location;
-        r[at.PerimeterType].Number = p.Perimeter is null ? 0 : 1;
+        r[at.PerimeterType].Number = p.Perimeter is not null ? 1 : p.Size is not null ? 2 : 0;
         SetPunchCorners(perimeter.Items!, p.Perimeter, etabs20);
+        var own = perimeter.Items!;
+        if (p.Size is { } size)
+        {
+            SetDouble(own[8], size.X);
+            SetDouble(own[9], size.Y);
+            var bits = (ulong)BitConverter.DoubleToInt64Bits(size.Angle);
+            own[10].Number = (int)(uint)bits;
+            SetPunchBytes(own, 11, (uint)(bits >> 32));
+        }
+        if (!etabs20) own[15].Number = p.Depth is null ? 0 : 1;
+        if (p.Depth is { } depth)
+        {
+            var bits = (ulong)BitConverter.DoubleToInt64Bits(depth);
+            SetPunchBytes(own, 16, (uint)bits);
+            SetPunchBytes(own, 20, (uint)(bits >> 32));
+        }
         SetPunchReinforcement(openings.Items!, results.Items![PunchSpacing], p);
         Changed();
     }
@@ -146,7 +177,7 @@ public sealed partial class EdbEdits
             throw Refused($"the punching overwrite of joint {joint}, whose punching record is not SAFE's");
         // SAFE 22.7's PunchResult@3 has the location and perimeter type where ETABS 23.2's has them.
         var at = PunchPlaces(result.Format);
-        if (perimeter.Items![15].Number != 0 || result.Items![at.PerimeterType].Number > 1)
+        if (perimeter.Items![15].Number != 0 || result.Items![at.PerimeterType].Number > 1 || p.Depth is not null || p.Size is not null)
             throw Refused($"the punching overwrite of joint {joint}, which has a user effective depth or support size");
         f[JPunchCheck].Number = p.Check;
         result.Items![at.Location].Number = p.Location;
