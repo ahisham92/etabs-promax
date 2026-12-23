@@ -38,6 +38,20 @@ static class EdbSecondFrameTests
             foreach (var x in new[] { b1.Extra, b1.Seconds!.Single().Extra })
                 Check(PropertyDefs.Value(x, "MAXSTASPC") == "500" && PropertyDefs.Value(x, "LENGTHOFFI") == "200", "in mm: " + string.Join(" ", x.SelectMany(l => l)));
         });
+        yield return ("second frame: cutting its beam keeps its releases and offsets at the beam's own ends, reversing turns them, and joining refuses it by name", () =>
+        {
+            var m = E2kReader.Read(TwoFrames());
+            var b1 = m.LineAssigns.Single(a => a.Label == "B1").Story;
+            string Ends(string label) => m.LineAssigns.Single(a => a.Label == label) is { Seconds: [var s] } ? $"{PropertyDefs.Value(s.Extra, "RELEASE")} {PropertyDefs.Value(s.Extra, "LENGTHOFFI")}" : "none";
+            ModelOps.Reverse(m, new ModelOps.Obj(true, "B1", b1));
+            Check(PropertyDefs.Value(m.LineAssigns.Single(a => a.Label == "B1").Seconds![0].Extra, "LENGTHOFFJ") == "0.2", "the second frame's offset is at its other end");
+            ModelOps.Reverse(m, new ModelOps.Obj(true, "B1", b1));
+            var parts = ModelOps.Divide(m, new ModelOps.Obj(true, "B1", b1), 2);
+            Check(Ends(parts[0].Label) == "M3I 0.2" && Ends(parts[1].Label) == "M3J ", $"{Ends(parts[0].Label)} and {Ends(parts[1].Label)}");
+            var why = "";
+            try { ModelOps.Join(m, parts); } catch (ArgumentException ex) { why = ex.Message; }
+            Check(why.Contains("second frame"), "joined: " + why);
+        });
         yield return ("second frame: ETABS's FP1 is read with both frames on B1 (needs the capture)", () =>
         {
             if (!File.Exists(Saved)) return;
