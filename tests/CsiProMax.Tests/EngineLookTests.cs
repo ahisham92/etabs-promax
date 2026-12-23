@@ -66,6 +66,8 @@ static class EngineLookTests
         yield return ("engine look: ETABS's pan and zoom pointers, its draw modes on the tabs, and Properties of Object under the explorer", () =>
         {
             Check(page.Contains(".pane.panning canvas{cursor:url(") && page.Contains(".pane.zooming canvas{cursor:url("), "Pan or the rubber band zoom has no pointer of its own");
+            foreach (var pointer in new[] { "panning", "zooming", "turning" })
+                Check(page.Contains(":root[data-program=sap2000] .pane." + pointer + " canvas{cursor:url("), "SAP2000's own pointer is missing: " + pointer);
             Check(page.Contains("Line Draw Mode\" : tool === \"d:floor\"") && page.Contains("Area Draw Mode"), "the view's tab does not name the draw mode");
             Check(page.Contains("program === \"etabs\" && !hm.pobjFloat"), "Properties of Object is not docked under the Model Explorer in ETABS");
         });
@@ -104,7 +106,7 @@ static class EngineLookTests
                 foreach (var item in ProjectInformation.SapItems) edits.SetProjectInfo(item, "w" + item);
                 var record = typeof(CsiProMax.ProgramFiles.SdbEdits).GetField("root", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(edits);
                 var texts = ((CsiProMax.ProgramFiles.Value)record!).Field("ProjectInfo")!.Items!.Select(x => x.Text).ToList();
-                Check(texts.Take(13).SequenceEqual(ProjectInformation.SapItems.Select(x => "w" + x)) && texts.Skip(13).All(x => x == ""), string.Join("|", texts));
+                Check(texts.Take(13).SequenceEqual(ProjectInformation.SapItems.Select(x => "w" + x)) && texts.Count == 14, string.Join("|", texts));
             }
 
             var m = new StructuralModel { Target = "sap2000" };
@@ -112,7 +114,10 @@ static class EngineLookTests
             ProjectInformation.SetSap(m, new Dictionary<string, string> { ["Client Name"] = "" });
             var rows = m.Kept!["sap2000|PROJECT INFORMATION"];
             Check(rows.Count == 13 && !rows[1].ContainsKey("Data") && rows[12]["Data"] == "ACI" && ProjectInformation.ReadSap(m)["Client Name"] == "", "the rows are not SAP2000's");
-            Check(page.Contains("sapProjectInfo(j.result.fields)"), "SAP2000's form is not opened");
+            ProjectInformation.SetSap(m, new Dictionary<string, string>(), [("My item", "x")]);
+            ProjectInformation.SetSap(m, new Dictionary<string, string> { ["Checker"] = "c" });
+            Check(rows != m.Kept["sap2000|PROJECT INFORMATION"] && m.Kept["sap2000|PROJECT INFORMATION"].Count == 14 && ProjectInformation.SapOwn(m).Single() == ("My item", "x"), "a row of the user's own is not kept after the thirteen");
+            Check(page.Contains("sapProjectInfo(j.result.fields, j.result.rows)"), "SAP2000's form is not opened");
         });
     }
 }

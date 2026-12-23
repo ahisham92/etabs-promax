@@ -128,7 +128,7 @@ static class SdbModelTests
         var items = new List<Value>
         {
             Rec("S_ProjectStartUp", 1, 2, "StartUp", (0, Int(12))),
-            Rec("S_ProjectInfo", 1, 17, "ProjectInfo", Enumerable.Range(0, 17).Select(i => (i, Txt(i == 0 ? "ACME" : ""))).ToArray()),
+            Rec("S_ProjectInfo", 1, 14, "ProjectInfo", Enumerable.Range(0, 13).Select(i => (i, Txt(i == 0 ? "ACME" : ""))).ToArray()),
             Rec("RUNARRAY", 7, 9, "RunOptions", (0, List("ActiveDOF", Int(1), Int(1), Int(1), Int(1), Int(1), Int(0)))),
             List("CoordSystems", Rec("COORDSYSTEMARRAY", 1, 35, null, (0, Txt("GLOBAL", "Name")), (1, Int(1)),
                 (5, List("XGrids", Rec("S_GUIDE", 2, 22, null, (0, Txt("A", "GridID")), (3, Dbl(0, "Coordinate")), (11, Int(2)), (12, Int(8421504, "Color")), (15, Byte(1)), (16, Int(1)), (19, Byte(0))))),
