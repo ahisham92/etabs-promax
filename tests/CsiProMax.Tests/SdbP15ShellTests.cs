@@ -29,8 +29,9 @@ static class SdbP15ShellTests
         e.AddShellSection("CPM-STHK", "SLAB 350 MM", "Shell-Thick", 0.3, 0.3, colours[2], "steel sections");
         e.AddShellSection("CPM-MEMB", "CPM-PLATE", "Membrane", 0.2, 0.2, colours[3], null);
         e.AddShellSection("CPM-STHK2", "CPM-STHK", null, 0.3, 0.27, colours[4], null);
-        try { e.AddShellSection("CPM-PT", "SLAB 350 MM", "Plate-Thin", 0.2, 0.2, 0, null); throw new Exception("a Plate-Thin section was not refused"); }
-        catch (InvalidDataException x) when (x.Message.Contains("Plate-Thin")) { }
+        // A word SAP2000 has no shell type for is refused by name (Plate-Thin was, until DB showed it, 2026-12-23).
+        try { e.AddShellSection("CPM-PT", "SLAB 350 MM", "Plate-Odd", 0.2, 0.2, 0, null); throw new Exception("a Plate-Odd section was not refused"); }
+        catch (InvalidDataException x) when (x.Message.Contains("Plate-Odd")) { }
         var mine = ProgramModel.Open(ProgramFile.Read(m.Write()));
         var a = Bytes(mine.Section(1).Field("ShellSections")!);
         var b = Bytes(sap.Section(1).Field("ShellSections")!);

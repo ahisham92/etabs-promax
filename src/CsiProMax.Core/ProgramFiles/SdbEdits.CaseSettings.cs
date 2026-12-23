@@ -41,7 +41,7 @@ public sealed partial class SdbEdits
         new([2, 16, 17], StaticNonlinear, "MaxIterNR", "SolutionControl", 116, 'i'),
         new([2, 16, 17], StaticNonlinear, "ItConvTol", "SolutionControl", 80, 'd'),
         // A staged case's results saved and time dependent materials (X5a and X5b of S08, 2026-12-22).
-        new([16], StaticNonlinear, "StageSave", "SolutionControl", 221, 'b', (0, "End of Final Stage"), (1, "End of Each Stage")),
+        new([16], StaticNonlinear, "StageSave", "SolutionControl", 221, 'b', (0, "End of Final Stage"), (1, "End of Each Stage"), (2, "Start and End of Each Stage"), (3, "Two or More Times In Each Stage")),
         new([16], StaticNonlinear, "StageMinIns", "SolutionControl", 225, 'i'),
         new([16], StaticNonlinear, "StageMinTD", "SolutionControl", 229, 'i'),
         new([16], StaticNonlinear, "TimeDepMat", "Nonlinearity", 0, 'b'),
@@ -67,10 +67,12 @@ public sealed partial class SdbEdits
         new([7, 8], DirectHistory + "1 - GENERAL", "MDampType", "NonlinearDisp", DampingKind + Disp, 'i', (0, "None"), (4, "Constant"), (6, "Interpolated"), (1, "Proportional"), (2, "Proportional"), (3, "Proportional")),
         new([7, 8], DirectHistory + "1 - GENERAL", "MConstDamp", "NonlinearDisp", 92, 'd'),
         new([7, 8], DirectHistory + "1 - GENERAL", "MaxModFreq", "NonlinearDisp", 84, 'd'),
-        new([7, 8], DirectHistory + "4 - INTEGRATION PARAMETERS", "IntMethod", "Integration", 0, 'i', (1, "Newmark"), (4, "HilberHughesTaylor")),
+        new([7, 8], DirectHistory + "4 - INTEGRATION PARAMETERS", "IntMethod", "Integration", 0, 'i', (1, "Newmark"), (2, "Wilson"), (3, "Collocation"), (4, "HilberHughesTaylor"), (5, "ChungHulbert")),
         new([7, 8], DirectHistory + "4 - INTEGRATION PARAMETERS", "Gamma", "Integration", 52, 'd'),
         new([7, 8], DirectHistory + "4 - INTEGRATION PARAMETERS", "Beta", "Integration", 60, 'd'),
         new([7, 8], DirectHistory + "4 - INTEGRATION PARAMETERS", "Alpha", "Integration", 68, 'd'),
+        new([7, 8], DirectHistory + "4 - INTEGRATION PARAMETERS", "AlphaM", "Integration", 100, 'd'),
+        new([7, 8], DirectHistory + "4 - INTEGRATION PARAMETERS", "Theta", "Integration", 20, 'd'),
         new([8], DirectHistory + "5 - NONLINEAR PARAMETERS", "GeoNonLin", "Nonlinearity", 1, 'b', (0, "None"), (1, "P-Delta"), (2, "Large Displ")),
         new([8], DirectHistory + "5 - NONLINEAR PARAMETERS", "DTMax", "SolutionControl", 56, 'd'),
         new([8], DirectHistory + "5 - NONLINEAR PARAMETERS", "DTMin", "SolutionControl", 64, 'd'),
@@ -109,6 +111,18 @@ public sealed partial class SdbEdits
         : block == "Monitor" ? loadCase.Field("NonlinearDisp")?.Items is [{ Items: [{ Kind: Kind.Raw } monitor, ..] }] ? monitor : null
         : loadCase.Field(block)?.Items is [{ Kind: Kind.Raw } raw] ? raw : null;
 
+    /// <summary>Where each time integration method keeps its own numbers: Newmark's at 4 and 12 and Hilber-Hughes-Taylor's from 52 were
+    /// changed in W1; every save has the others' defaults between and after them (theta 1; 0.5, 1/6, 1; 0.5, 0.25, 0, 0), in the order of
+    /// CSI's own list of methods, so theirs are read from that and are not proven (Ahmed 2026-12-23: try what has no save).</summary>
+    static readonly Dictionary<(int Method, string Field), int> IntegrationPlaces = new()
+    {
+        [(1, "Gamma")] = 4, [(1, "Beta")] = 12, [(2, "Theta")] = 20, [(3, "Gamma")] = 28, [(3, "Beta")] = 36, [(3, "Theta")] = 44,
+        [(4, "Gamma")] = 52, [(4, "Beta")] = 60, [(4, "Alpha")] = 68, [(5, "Gamma")] = 76, [(5, "Beta")] = 84, [(5, "Alpha")] = 92, [(5, "AlphaM")] = 100,
+    };
+
+    /// <summary>Choices no save has shown, by field and SAP2000's word.</summary>
+    static readonly (string Field, string Word)[] CaseWordsNotProven = [];
+
     static int Place(CaseField f) => f.Block == "NonlinearDisp" ? f.At - Disp : f.At;
     static int Size(CaseField f) => f.Kind switch { 'd' => 8, 'i' => 4, _ => 1 };
 
@@ -123,12 +137,11 @@ public sealed partial class SdbEdits
         if (CaseBlock(loadCase, f.Block) is not { } block || block.Bytes.Length < Place(f) + Size(f)) return null;
         int Whole(string field) => CaseFields.First(x => x.Field == field && x.Types.Contains((int)loadCase.Field("Type")!.Number)) is var o && CaseBlock(loadCase, o.Block) is { } b && b.Bytes.Length >= Place(o) + Size(o)
             ? o.Kind == 'i' ? BitConverter.ToInt32(b.Bytes, Place(o)) : b.Bytes[Place(o)] : 0;
-        var newmark = f.Block == "Integration" && f.Field != "IntMethod" && Whole("IntMethod") == 1;
         if (f.Field is "GMCf1" or "GMCf2" or "PerRigid" && Whole("ModalCombo") == 3 || f.Field == "td" && Whole("ModalCombo") != 6 || f.Field == "ABSSF" && Whole("DirCombo") != 2
             || f.Field is "DisplType" or "TargetDispl" && Whole("LoadApp") != 2 || f.Field is "MinNumState" or "MaxNumState" or "PosIncOnly" && Whole("ResultsSave") == 0
-            || newmark && f.Field == "Alpha" || f.Field is "LSPerIter" or "LSTol" or "LSStepFact" && Whole("UseLineSrch") == 0) return null;
-        // Newmark's own gamma and beta (W1: 0.6 and 0.3025); at 52 and 60 are Hilber-Hughes-Taylor's.
-        if (newmark) return Say(BitConverter.ToDouble(block.Bytes, f.Field == "Gamma" ? 4 : 12));
+            || f.Field is "LSPerIter" or "LSTol" or "LSStepFact" && Whole("UseLineSrch") == 0) return null;
+        if (f.Block == "Integration" && f.Field != "IntMethod")
+            return IntegrationPlaces.TryGetValue((Whole("IntMethod"), f.Field), out var own1) && block.Bytes.Length >= own1 + 8 ? Say(BitConverter.ToDouble(block.Bytes, own1)) : null;
         if (f.Field is "MDampType" or "MConstDamp" or "MaxModFreq" && (Whole("MDampType") is var added && added == 0 || f.Field == "MConstDamp" && added != 4 || f.Field == "MaxModFreq" && block.Bytes[Place(f) - 1] == 0)) return null;
         if (f.Field == "ConstDamp" && loadCase.Field("NonlinearDisp")!.Items![0].Items![3].Bytes is var kind && BitConverter.ToInt32(kind, DampingKind) != 4) return null;
         if (f.Kind == 'd') return Say(BitConverter.ToDouble(block.Bytes, Place(f)));
@@ -164,8 +177,10 @@ public sealed partial class SdbEdits
             var block = CaseBlock(c, f.Block);
             if (block is null || block.Bytes.Length < Place(f) + Size(f)) throw NoTemplate("a load case record of the shape SAP2000 26.3 saved");
             block.Bytes = (byte[])block.Bytes.Clone();
-            var newmark = f.Block == "Integration" && f.Field is "Gamma" or "Beta" && BitConverter.ToInt32(block.Bytes, 0) == 1;
-            var at = block.Bytes.AsSpan(newmark ? f.Field == "Gamma" ? 4 : 12 : Place(f));
+            var integration = f.Block == "Integration" && f.Field != "IntMethod";
+            if (integration && !IntegrationPlaces.ContainsKey((BitConverter.ToInt32(block.Bytes, 0), f.Field))) throw No();
+            var at = block.Bytes.AsSpan(integration ? IntegrationPlaces[(BitConverter.ToInt32(block.Bytes, 0), f.Field)] : Place(f));
+            if (CaseWordsNotProven.Any(w => w.Field == field && w.Word.Equals(value, StringComparison.OrdinalIgnoreCase))) NotProven($"load case {name}: {field} {value}");
             // SAP2000 keeps a nonlinear modal history transient whatever it is given (V1).
             if (field == "HistoryType" && type == 6 && !value.Equals("Transient", StringComparison.OrdinalIgnoreCase)) throw No();
             if (f.Kind == 'd')
