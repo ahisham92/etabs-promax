@@ -13867,7 +13867,6 @@ async function hmSapFrameHinges() {
       <p style="margin:8px 0 0;text-decoration:underline">Existing Hinge Assignments on Currently Selected Frame Objects</p><p style="margin:2px 0">Number of Selected Frame Objects:&nbsp; ${names.length}</p><p style="margin:2px 0">Total Number of Hinges on All Selected Frame Objects:&nbsp; ${count}</p>
       <div style="text-align:center"><button id="hFill" style="width:440px" ${names.length === 1 && count ? "" : "disabled"}>Fill Form with Hinges on Selected Frame Object</button></div></fieldset></div>`,
     sapOkCloseApply(async d => {
-      keep();
       const fib = q(d, "#hFib") ? (q(d, "#hFib").checked ? "Yes" : "No") : "Yes", add = q(d, "[name=hO]:checked").value === "add";
       const t0 = {HgeDistrTyp: type, IsHgeLenRel: "No", HgeLenRel: "0", HgeLenAbs: "0"};
       let list = [];
@@ -13890,9 +13889,8 @@ async function hmSapFrameHinges() {
       const keepNative = add ? (now.find(o => o.object === names[0]) || {}).hinges || [] : [];
       return sapSetEach("assign_frame_data", names, tablesOf, {hinges: add && auto.length === 0 ? undefined : [...keepNative, ...auto]});
     }), {width: 1000});
-  function keep() { if (type === "User Defined" && pick >= 0) rowFrom(pick); }
+  // The boxes over the list change a hinge only by Modify Hinge..., as SAP2000's do: OK took them for the picked one, so the hinge just added was lost (2026-12-23).
   const cell = (id, html) => `<span id="${id}">${html}</span>`;
-  function rowFrom(i) { const r = rows[i]; if (!r) return; const v = id => q(d, id) ? q(d, id).value : ""; Object.assign(r, {AssignProp: v("#uP"), DistType: v("#uL") === sapHgeLoc[0] ? "RelDist" : v("#uL") === sapHgeLoc[1] ? "AbsDistI" : "AbsDistJ"}); }
   function paint() {
     q(d, "#hPic").innerHTML = sapHgePic[type] || "";
     q(d, "#hConv").disabled = !/^(Nonlinear|Distributed|Equal)/.test(type);
@@ -13947,7 +13945,7 @@ async function hmSapFrameHinges() {
     if (q(d, "#hRel")) q(d, "#hRel").onchange = () => { const rel = q(d, "#hRel").checked; q(d, "#hLu").textContent = rel ? "" : u.l; q(d, "#hLen").value = rel ? "0.1" : "0.3"; };
     if (q(d, "[name=hS]")) { const sp = () => { const n = q(d, "[name=hS]:checked").value === "num"; q(d, "#hMax").disabled = n; q(d, "#hNum").disabled = !n; if (n && !q(d, "#hNum").value) q(d, "#hNum").value = "5"; }; d.querySelectorAll("[name=hS]").forEach(r => r.onchange = sp); sp(); }
   }
-  d.querySelectorAll("[name=hT]").forEach(r => r.onchange = () => { keep(); type = r.value; pick = -1; paint(); });
+  d.querySelectorAll("[name=hT]").forEach(r => r.onchange = () => { type = r.value; pick = -1; paint(); });
   // Convert to User Hinge: the hinges the chosen distribution places, as User Defined rows.
   q(d, "#hConv").onclick = () => {
     const av = q(d, "#hAv") ? q(d, "#hAv").value : "None", p = av === "None" ? "Auto" : av, at = [];
