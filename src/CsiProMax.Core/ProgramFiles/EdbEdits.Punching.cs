@@ -188,5 +188,23 @@ public sealed partial class EdbEdits
         Changed();
     }
 
+    /// <summary>A new joint in a SAFE file has no punching overwrite, whatever the joint it was copied from has: on P0155
+    /// 061520 (SAFE 22.7) every strip end and opening corner came in with rebar ties, and the save was refused
+    /// (every-command test, 2026-12-23). An ETABS joint keeps its punching record elsewhere and is left as it is.</summary>
+    static void NoSafePunching(Value joint)
+    {
+        var f = joint.Items!;
+        if (f.Count <= 51 || f[JPunchCheck].Kind != Kind.Byte || f[JPunch] is not { Class: "PunchResults", Format: 2, Items.Count: > Safe20PunchSpacing } results
+            || results.Items[PunchOverwrites] is not { Class: "PunchResult", Format: 1 or 3 } result
+            || results.Items[Safe20PunchPerimeter] is not { Class: "PunchPerimeter", Format: 1 } perimeter || results.Items[Safe20PunchOpenings] is not { Class: "PunchOpenings", Format: 1 } openings) return;
+        var at = PunchPlaces(result.Format);
+        f[JPunchCheck].Number = 0;
+        result.Items![at.Location].Number = 0;
+        if (result.Items[at.PerimeterType].Number == 1) SetPunchCorners(perimeter.Items!, null, etabs20: false);
+        result.Items[at.PerimeterType].Number = 0;
+        perimeter.Items![15].Number = 0;
+        openings.Items![11].Number = 0;
+    }
+
     internal const int Safe20PunchPerimeter = 37, Safe20PunchOpenings = 38, Safe20PunchSpacing = 44;
 }

@@ -63,7 +63,7 @@ public static class AnalysisResults
                     var hits = list.Items!.Select((v, i) => (v, i)).Where(x => x.v.Class is "LoadPattern" or "LoadCase" && x.v.Field("Name")?.Text == name).Select(x => x.i).ToList();
                     if (hits.Count == 0) continue;
                     // A SAFE model keeps a ~LLRF pattern of its own, and the run adds a second one at the end: only that
-                    // one goes, as SAFE 20.1 clears it (Safe20Clear). Ahmed's analysed SAFE 22.7 file 2 has its own first
+                    // one goes, as SAFE 20.1 cleared it in safe20-edits3/13 to 14. Ahmed's analysed SAFE 22.7 file 2 has its own first
                     // and the run's last; every save into it was refused for the first (Ahmed 2026-12-17).
                     var at = hits.Count > 1 && model.File.Program.StartsWith("SAFE", StringComparison.Ordinal) ? hits[^1] : hits[0];
                     // Others refer to patterns and cases by their place in the list, so only the last one is removed
@@ -91,42 +91,29 @@ public static class AnalysisResults
     /// <summary>A SAFE 20.1 file (format 19.16), whose results are cleared as SAFE 20.1 clears them.</summary>
     static bool IsSafe20(ProgramModel model) => model.File.Program.StartsWith("SAFE", StringComparison.Ordinal) && model.Version == 1916;
 
-    /// <summary>Clears the results as SAFE 20.1 did on unlocking an analysed model (safe20-edits3/13 to 14, Ehab
-    /// 2026-12-06): the second ~LLRF pattern and case the run added go; each case is marked not run, with fields 62 and 63
-    /// at 1 and field 54's value (61 at 1 on the modal case); each combination's run fields go back to 0; the plan points' flags,
-    /// the slab design runs and the window's results go. The mesh stays: SAFE 20.1 kept it, and meshes again on its run.</summary>
+    /// <summary>Clears the results as SAFE 20.1 does when an analysed file is opened and changed: each case is marked not
+    /// run, each combination's and combination item's run marks go back to 0, and the plan points' flags, the slab design
+    /// runs and the window's results go. The run's second ~LLRF pattern and its ~LLRF case stay, and so do the cases'
+    /// fields 61 to 63 and the combinations' fields 55 to 57: all 59 of SAFE 20.1's own saves that began from its analysed
+    /// safe20-RC-PN-asis.FDB (its window, API and tables, Ehab 2026-12-14 to 22) keep them. One earlier pair, unlocked
+    /// after a run (safe20-edits3/13 to 14, Ehab 2026-12-06), dropped the ~LLRF pair, set 61 to 63 and cleared 55 to 57;
+    /// nothing known in the file tells the two apart, so the saves of the many are followed (2026-12-23). The mesh
+    /// stays: SAFE 20.1 kept it, and meshes again on its run.</summary>
     static IReadOnlyList<string> Safe20Clear(ProgramModel model, List<Value> cases)
     {
         var done = new List<string>();
-        foreach (var section in Enumerable.Range(1, model.SectionCount).Select(model.Section))
-            foreach (var list in Lists(section).ToList())
-            {
-                if (list.Items is not { } items) continue;
-                var named = items.Select((v, i) => (v, i)).Where(x => x.v.Class is "LoadPattern" or "LoadCase" && x.v.Field("Name")?.Text == LiveLoadReduction).ToList();
-                // The run adds a second ~LLRF pattern after the model's own, and a ~LLRF case, each the last of its list.
-                if (named.Count == 0 || named[0].v.Class == "LoadPattern" && named.Count < 2) continue;
-                if (named[^1].i != items.Count - 1)
-                    throw new InvalidDataException($"the second {LiveLoadReduction} is not the last {named[^1].v.Class}; clearing SAFE 20.1's results here is not learnt yet, and the file was not changed.");
-                items.RemoveAt(items.Count - 1);
-                Resize(list);
-                done.Add($"the run's {LiveLoadReduction} {named[^1].v.Class} removed");
-            }
         foreach (var c in Cases(model))
         {
             if (c.Format != CaseFormat || c.Items!.Count <= 63) throw new InvalidDataException($"Clearing SAFE 20.1's results is not learnt for load cases of format {c.Format}; the file was not changed.");
             c.Field("HasResults")!.Number = 0;
             if (c.Field("RunState") is { Number: RunState } state) state.Number = RunStateCleared;
             c.Field("RunOrder")!.Number = 0;
-            // 61 is 1 on the modal case (type 6), and 63 takes the case's field 54 (12 modes on the sample's Modal).
-            if (c.Field("Type")?.Number == 6) c.Items![61].Number = 1;
-            c.Items![62].Number = 1;
-            c.Items![63].Number = c.Items[54].Number;
         }
         done.Add($"{cases.Count} load cases marked not run");
         foreach (var s in Enumerable.Range(1, model.SectionCount).Select(model.Section))
         {
             foreach (var c in s.All("ComboLoad")) Zero(c, ComboLoadRun1, ComboLoadRun2);
-            foreach (var c in s.All("Combo")) if (c.Format == 8) Zero(c, 7, 55, 56, 57);
+            foreach (var c in s.All("Combo")) if (c.Format == 8) Zero(c, 7);
         }
         foreach (var slab in Enumerable.Range(1, model.SectionCount).SelectMany(s => model.Section(s).All("SlabDesign")))
             foreach (var name in new[] { "DesignRun1", "DesignRun2", "DesignRun3", "DesignRun4" })

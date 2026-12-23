@@ -636,6 +636,7 @@ public static class HandTools
                 // The grade is the material's own word: only one that was the name (add_material's) follows it (Ahmed's run copy, 2026-12-23).
                 if (material.Get("GRADE") == was) Set(material.Lines, "GRADE", E2kText.Quote(name));
                 PropertyDefs.MaterialRenamed(m, was, name);
+                SafeRenameFollow.Now(m, "material", was, name);
             }
             return Done(was is null ? $"added {name}" : $"changed {name}");
         });
@@ -755,7 +756,9 @@ public static class HandTools
                 {
                     loadCase.Name = name;
                     RenameCase(m, was!, name);
+                    SafeRenameFollow.Now(m, "case", was, name);
                 }
+                SafeRenameFollow.Now(m, "pattern", was, name);
             }
             // The program's own pattern row the model keeps follows the change: a new type in the program's word, the new
             // self weight (a SAFE pattern changed from Prestress-Transfer to Dead kept its old row, random edits 2026-12-06).
@@ -800,7 +803,7 @@ public static class HandTools
             if (notes is not null) combo.Notes = notes.Length > 0 ? notes : null;
             // What ETABS keeps on a combination beyond its type and cases (design use, ...) stays.
             combo.Lines = lines.Concat(combo.Lines.Skip(1).Where(l => l.Count > 0 && l[0] is not ("LOADCASE" or "LOADCOMBO" or "TYPE"))).ToList();
-            if (was != name) { combo.Name = name; RenameCase(m, was!, name); SapLoadTables.Rename(m, "combo", was!, name); }
+            if (was != name) { combo.Name = name; RenameCase(m, was!, name); SapLoadTables.Rename(m, "combo", was!, name); SafeRenameFollow.Now(m, "combo", was, name); }
             return Done($"changed {name}");
         });
     }

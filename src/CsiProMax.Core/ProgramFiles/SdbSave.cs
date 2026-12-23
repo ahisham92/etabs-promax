@@ -629,10 +629,47 @@ public static partial class SdbSave
         if (t.TryGetValue("FRAME LOADS - STRAIN", out var strained))
             t["FRAME LOADS - STRAIN"] = [.. strained.Select(r => new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["Frame"] = S(r, "Frame"), ["LoadPat"] = S(r, "LoadPat"), ["Component"] = S(r, "Component"),
                 [Curved(r) ? "Curvature" : "Strain"] = S(r, Curved(r) ? "Curvature" : "Strain") is { Length: > 0 } v ? v : "0", ["JtPattern"] = S(r, "JtPattern") is { Length: > 0 } by ? by : "None" })];
+        // An area's loads and springs say every choice, the form's own where a row leaves it out.
+        foreach (var (table, _, _) in AreaRecords)
+            if (t.TryGetValue(table, out var areaRows)) t[table] = [.. areaRows.Select(r => WholeAreaRow(table, r))];
+        // An edge release says only the spring of its own kind: along the edge for a force, about it for a moment.
+        if (t.TryGetValue("AREA EDGE RELEASE ASSIGNMENTS", out var released))
+            t["AREA EDGE RELEASE ASSIGNMENTS"] = [.. released.Select(r =>
+            {
+                var known = SdbEdits.EdgeReleases.FirstOrDefault(x => x.Name.Equals(S(r, "ReleasedDOF"), StringComparison.OrdinalIgnoreCase));
+                if (known.Name is null) return r;
+                return new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["Area"] = S(r, "Area"), ["Edge"] = S(r, "Edge"), ["ReleasedDOF"] = known.Name, [known.Spring] = S(r, known.Spring).Length > 0 ? S(r, known.Spring) : "0" };
+            })];
         // A temperature load says which joint pattern multiplies it, None for none (C1h, C1i).
         if (t.TryGetValue("FRAME LOADS - TEMPERATURE", out var heated) && heated.Exists(r => S(r, "JtPattern").Length == 0))
             t["FRAME LOADS - TEMPERATURE"] = [.. heated.Select(r => S(r, "JtPattern").Length > 0 ? r : new Dictionary<string, string>(r, StringComparer.OrdinalIgnoreCase) { ["JtPattern"] = "None" })];
         return t;
+    }
+
+    /// <summary>The tables whose rows are records of an area in a list of their own, with the list.</summary>
+    static readonly (string Table, string List, string What)[] AreaRecords = [("AREA LOADS - GRAVITY", "AreaGravityLoads", "gravity load"), ("AREA LOADS - TEMPERATURE", "AreaTemperatureLoads", "temperature load"),
+        ("AREA LOADS - UNIFORM TO FRAME", "AreaUniformToFrameLoads", "uniform to frame load"), ("AREA SPRING ASSIGNMENTS", "AreaSprings", "spring")];
+
+    /// <summary>A row of one of <see cref="AreaRecords"/> with the choices it leaves out: the global system, no joint pattern, two way, a simple
+    /// spring in tension and compression, inward from the bottom face.</summary>
+    static Dictionary<string, string> WholeAreaRow(string table, Dictionary<string, string> r)
+    {
+        var c = new Dictionary<string, string>(r.Where(kv => kv.Value.Length > 0), StringComparer.OrdinalIgnoreCase);
+        void Default(params (string Key, string Value)[] fields) { foreach (var (k, v) in fields) if (!c.ContainsKey(k)) c[k] = v; }
+        switch (table)
+        {
+            case "AREA LOADS - GRAVITY": Default(("CoordSys", "GLOBAL"), ("MultiplierX", "0"), ("MultiplierY", "0"), ("MultiplierZ", "0")); break;
+            case "AREA LOADS - TEMPERATURE":
+                Default(("Type", "Temperature"), ("JtPattern", "None"));
+                c.Remove(S(c, "Type") == "Gradient" ? "Temp" : "TempGrad3");
+                break;
+            case "AREA LOADS - UNIFORM TO FRAME": Default(("CoordSys", S(c, "Dir") is "1" or "2" or "3" ? "Local" : "GLOBAL"), ("Dir", "Gravity"), ("DistType", "Two way")); break;
+            default:
+                Default(("Type", "Simple"), ("SimpleType", "Tension and Compression"), ("Face", "Bottom"), ("Dir1Type", "Normal To Face"));
+                if (S(c, "Dir1Type") == "Normal To Face") Default(("NormalDir", "Inward"));
+                break;
+        }
+        return c;
     }
 
     /// <summary>The Engine's tables as SAP2000 would export them, beside the file's: a field SAP2000's export of a table
@@ -904,7 +941,13 @@ public static partial class SdbSave
         }
         CasesAsExported(file, engine);
         WindsAsExported(engine);
+        AreaAssignsAsExported(engine);
         KeptCasesAsExported(engine);
+        CodedFunctionsAsExported(file, engine, readBack);
+        // A colour form put back to the program's default (set_program_form with an empty Darkness): SAP2000's is 0.5, in every
+        // file it saved here, for the screen and the printers alike.
+        foreach (var r in engine.GetValueOrDefault("OPTIONS - COLORS - DISPLAY") ?? [])
+            if (S(r, "Darkness").Length == 0 && r.ContainsKey("DeviceType")) r["Darkness"] = "0.5";
         var o = new Dictionary<string, List<Dictionary<string, string>>>(StringComparer.OrdinalIgnoreCase);
         foreach (var (table, rows) in engine)
         {
@@ -923,6 +966,7 @@ public static partial class SdbSave
             if (fields is not null && OnlyWhenUsed.TryGetValue(table, out var extra)) fields.UnionWith(extra);
             // A seismic code's row has a field only when its options use it (S04's S1 beside S03's row without one).
             if (fields is not null && (table.StartsWith("AUTO SEISMIC - ", StringComparison.OrdinalIgnoreCase) || table.StartsWith("AUTO WIND - ", StringComparison.OrdinalIgnoreCase))) fields.UnionWith(rows.SelectMany(r => r.Where(kv => kv.Value.Length > 0).Select(kv => kv.Key)));
+            if (fields is not null && SapFunctionRecords.Of(table) is not null) fields.UnionWith(rows.SelectMany(r => r.Keys));
             // A hinge's scale factors are in its row only when it does not use the yield values (X3a and X3b beside S14b, 2026-12-22): dropped, the change was written as 1.
             if (fields is not null && table.StartsWith("HINGES DEF ", StringComparison.OrdinalIgnoreCase)) fields.UnionWith(rows.SelectMany(r => r.Where(kv => kv.Value.Length > 0).Select(kv => kv.Key)));
             // A cable's added weight, projected load and geometry switches are not in an export whose cables have none: kept
@@ -1311,7 +1355,11 @@ public static partial class SdbSave
     static readonly Dictionary<string, string[]> OnlyWhenUsed = new(StringComparer.OrdinalIgnoreCase) { ["FRAME LOADS - DISTRIBUTED"] = ["FOverLA", "FOverLB", "MOverLA", "MOverLB"], ["FRAME LOADS - POINT"] = ["Force", "Moment"], ["FRAME LOADS - STRAIN"] = ["Strain", "Curvature"], ["FRAME LOADS - DEFORMATION"] = SdbEdits.DeformationNames, ["FRAME LOADS - TARGET FORCE"] = [.. SdbEdits.TargetForceNames, .. SdbEdits.TargetForceNames.Select(k => "RelLoc" + k)], ["LINK LOADS - DEFORMATION"] = SdbEdits.DeformationNames, ["LINK LOADS - TARGET FORCE"] = [.. SdbEdits.TargetForceNames, .. SdbEdits.TargetForceNames.Select(k => "RelLoc" + k)], ["MASS SOURCE"] = ["LoadPat", "Multiplier"], ["FRAME SECTION PROPERTIES 01 - GENERAL"] = ["StartSection"], ["FRAME SECTION PROPERTIES 07 - BUILT UP I"] = ["FyTF", "FyW", "FyBF"], ["FRAME SECTION PROPERTIES 02 - CONCRETE COLUMN"] = ["NumBarsCirc", "NumBars3Dir", "NumBars2Dir", "NumCBars2", "NumCBars3"], ["LOAD CASE DEFINITIONS"] = ["ModalCase", "BaseCase", "Scale"], ["BRIDGE RESPONSE"] = ["Correspond"], ["LANE DEFINITION DATA"] = ["DiscSpanFac", "DiscLaneFac"], ["SECTION CUTS 1 - GENERAL"] = ["DesignType", "DesignAngle", "ElemSide", "AdvanceAxes", "GlobalX", "GlobalY", "GlobalZ", "AngleA", "AngleB", "AngleC"], ["VEHICLES 2 - GENERAL VEHICLES 1 - GENERAL"] = ["Notes"], ["VEHICLES 1 - STANDARD VEHICLES"] = ["ScaleFactor"], ["FLOOR VIBRATION EXCITATION SETS"] = ["Function"], ["VEHICLES 3 - GENERAL VEHICLES 2 - LOADS"] = ["InterAxle", "InterMinD", "InterMaxD"], ["GRID LINES"] = ["GridID", "TAngle", "AllVisible", "BubbleSize"],
         // A plane or asolid section's own fields, and the temperature of a temperature dependent material's rows (DB, 2026-12-23).
         ["JOINT LOCAL AXES ASSIGNMENTS 1 - TYPICAL"] = ["AdvanceAxes"],
+        [SdbEdits.PanelZoneTable] = ["DoublerPl", "MajorStiff", "MinorStiff", "PZLink", "PZAxesAngle"],
         [SdbEdits.MassTable] = ["AutoBridge", "BridgeObj"], [SdbEdits.MassByWeightTable] = ["AutoBridge", "BridgeObj"],
+        // An area's mesh and overwrites have only the columns their own kind uses (Q1m2, Q1j, Q1k, 2026-12-23).
+        [SdbEdits.AreaMeshTable] = ["Number1", "Number2", "Max1", "Max2", "PtsFromLine", "PtsFromPt", "RotAngle", "GenMaxSize", "SubMeshSize"],
+        [SdbEdits.AreaThickTable] = ["ThickPat", "ThickPatSF", "Thick1", "Thick2", "Thick3", "Thick4"], [SdbEdits.AreaOffsetTable] = ["OffsetPat", "OffsetPatSF", "Offset1", "Offset2", "Offset3", "Offset4"],
         ["AREA SECTION PROPERTIES"] = ["Arc", "InComp", "CoordSys", "Type", "DrillDOF", "BendThick", "Thickness"],
         ["MATERIAL PROPERTIES 02 - BASIC MECHANICAL PROPERTIES"] = ["Temp"], ["MATERIAL PROPERTIES 03A - STEEL DATA"] = ["Temp"], ["MATERIAL PROPERTIES 03B - CONCRETE DATA"] = ["Temp"],
         ["MATERIAL PROPERTIES 03E - REBAR DATA"] = ["Temp"], ["MATERIAL PROPERTIES 03F - TENDON DATA"] = ["Temp"], ["MATERIAL PROPERTIES 06 - DAMPING PARAMETERS"] = ["Temp"], ["MATERIAL PROPERTIES 09 - ACCEPTANCE CRITERIA"] = ["Temp"] };
@@ -2030,6 +2078,7 @@ public static partial class SdbSave
             var a = S(r, "Area"); var v = Values(r, "f11", "f22", "f12", "m11", "m22", "m12", "v13", "v23", "MassMod", "WeightMod");
             Do($"area {a}: modifiers {string.Join(" ", v.Select(N))}", e => e.SetAreaModifiers(a, v)); return null;
         });
+        AreaAssignSteps(was, now, owned, Do, Handled);
         Each("AREA LOCAL AXES ASSIGNMENTS 1 - TYPICAL", "Area", r =>
         {
             var a = S(r, "Area"); var angle = D(r, "Angle");
@@ -2201,6 +2250,47 @@ public static partial class SdbSave
             }
         }
 
+        // An area's edge releases, all of them together (Q3b, 2026-12-23).
+        {
+            const string table = "AREA EDGE RELEASE ASSIGNMENTS";
+            var (gone, added) = Diff(T(was, table), T(now, table));
+            foreach (var r in gone.Concat(added)) Handled(table, r);
+            foreach (var area in gone.Concat(added).Select(r => S(r, "Area")).Distinct(StringComparer.Ordinal))
+            {
+                var rows = T(now, table).Where(r => S(r, "Area") == area).ToList();
+                if (rows.Count == 0 && owned.Contains(("Area", area))) continue;
+                Do($"area {area}: {(rows.Count == 0 ? "no edge releases" : string.Join(", ", rows.Select(r => $"edge {S(r, "Edge")} released {S(r, "ReleasedDOF")}")))}",
+                    e => e.SetEdgeReleases(area, [.. rows.Select(r => ((int)D(r, "Edge"), S(r, "ReleasedDOF"), D(r, S(r, "StiffRot").Length > 0 ? "StiffRot" : "StiffTrans")))]));
+            }
+        }
+        // An area's gravity, temperature and uniform-to-frame loads and its springs (Q1e, Q1f, Q1g and Q1l of P01, 2026-12-23): new ones go
+        // after the last of their list; when one is changed or taken off, the area's are taken out and the ones it keeps put back.
+        foreach (var (table, list, what) in AreaRecords)
+        {
+            var (gone, added) = Diff(T(was, table), T(now, table));
+            foreach (var area in gone.Concat(added).Select(r => S(r, "Area")).Distinct(StringComparer.Ordinal))
+            {
+                var (off, on) = (gone.Where(r => S(r, "Area") == area).ToList(), added.Where(r => S(r, "Area") == area).ToList());
+                foreach (var r in off.Concat(on)) Handled(table, r);
+                if (off.Count > 0 && owned.Contains(("Area", area)) && on.Count == 0) continue;
+                var rows = off.Count > 0 ? T(now, table).Where(r => S(r, "Area") == area).ToList() : on;
+                Do($"area {area}: {(rows.Count == 0 ? $"take off its {what}s" : string.Join(", ", rows.Select(r => $"{what} {string.Join(" ", r.Where(kv => kv.Key != "Area" && kv.Value.Length > 0).Select(kv => kv.Value))}")))}", e =>
+                {
+                    if (off.Count > 0) e.ClearAreaList(area, list);
+                    foreach (var r in rows)
+                        switch (list)
+                        {
+                            case "AreaGravityLoads": e.AddAreaGravity(area, S(r, "LoadPat"), D(r, "MultiplierX"), D(r, "MultiplierY"), D(r, "MultiplierZ"), S(r, "CoordSys")); break;
+                            case "AreaTemperatureLoads":
+                                e.AddAreaTemperature(area, S(r, "LoadPat"), D(r, S(r, "Type") == "Gradient" ? "TempGrad3" : "Temp"), S(r, "Type"), S(r, "JtPattern")); break;
+                            case "AreaUniformToFrameLoads":
+                                e.AddAreaToFrame(area, S(r, "LoadPat"), D(r, "UnifLoad"), Directions.TryGetValue(S(r, "Dir"), out var dir) ? dir : throw new InvalidDataException($"area {area}: a uniform to frame load along {S(r, "Dir")}"), S(r, "DistType"), S(r, "CoordSys")); break;
+                            default: e.AddAreaSpring(area, r); break;
+                        }
+                });
+            }
+        }
+
         // Rebar sizes, user functions and mass sources the Engine added (button test, Ahmed 2026-12-05: no refusals).
         Dictionary<string, List<Dictionary<string, string>>> Groups(Dictionary<string, List<Dictionary<string, string>>> t, string table, string key) =>
             (t.GetValueOrDefault(table) ?? []).GroupBy(r => S(r, key), StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
@@ -2224,11 +2314,48 @@ public static partial class SdbSave
             var wasFunctions = Groups(was, table, "Name");
             foreach (var (name, rows) in Groups(now, table, "Name"))
             {
-                if (wasFunctions.ContainsKey(name)) continue;
+                // One the file has in another table, a code's spectrum made a user function, is changed in its place below.
+                if (wasFunctions.ContainsKey(name) || was.Any(kv => kv.Key.StartsWith("FUNCTION - ", StringComparison.OrdinalIgnoreCase) && kv.Value.Exists(r => S(r, "Name") == name))) continue;
                 rows.ForEach(x => Handled(table, x));
                 var xs = rows.Select(x => D(x, xKey)).ToArray(); var ys = rows.Select(x => D(x, yKey)).ToArray();
                 double? damping = type == "RS" && rows[0].ContainsKey("FuncDamp") ? D(rows[0], "FuncDamp") : null;
                 Do($"add {type} function {name}", e => e.AddFunction(name, type, xs, ys, damping));
+            }
+        }
+        // A code's spectrum or a generated history (Q1t to Q1x and Q2, 2026-12-23), new or in the place of the file's function
+        // of that name, and a user function with new points.
+        {
+            static (string X, string Y) Axes(int type) => type switch { 1 => ("Period", "Accel"), 2 => ("Time", "Value"), _ => ("Frequency", "Value") };
+            var wasOf = was.Where(kv => kv.Key.StartsWith("FUNCTION - ", StringComparison.OrdinalIgnoreCase) && !kv.Key.Equals("FUNCTION - PLOT FUNCTIONS", StringComparison.OrdinalIgnoreCase))
+                .SelectMany(kv => kv.Value.GroupBy(r => S(r, "Name")).Select(g => (Table: kv.Key, Name: g.Key, Rows: g.ToList()))).GroupBy(x => x.Name).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+            foreach (var (table, all) in now.Where(kv => kv.Key.StartsWith("FUNCTION - ", StringComparison.OrdinalIgnoreCase)).ToList())
+            {
+                var shape = SapFunctionRecords.Of(table);
+                var type = shape?.Type ?? table.ToUpperInvariant() switch
+                {
+                    "FUNCTION - RESPONSE SPECTRUM - USER" => 1, "FUNCTION - TIME HISTORY - USER" => 2, "FUNCTION - POWER SPECTRAL DENSITY - USER" => 3, "FUNCTION - STEADY STATE - USER" => 4, _ => 0,
+                };
+                if (type == 0) continue;
+                foreach (var g in all.GroupBy(r => S(r, "Name")).ToList())
+                {
+                    var (name, rows) = (g.Key, g.ToList());
+                    var had = wasOf.TryGetValue(name, out var old);
+                    if (shape is null && !had) continue; // a new user function, above
+                    if (had && old.Table.Equals(table, StringComparison.OrdinalIgnoreCase) && old.Rows.Count == rows.Count && old.Rows.Zip(rows).All(p => Row(p.First) == Row(p.Second))) continue;
+                    rows.ForEach(x => Handled(table, x));
+                    if (had) old.Rows.ForEach(x => Handled(old.Table, x));
+                    var (xKey, yKey) = Axes(type);
+                    if (shape is null or { HasPoints: true } && rows.Exists(x => S(x, xKey).Length == 0)) { No($"function {name} without its points"); continue; }
+                    var curve = shape is null or { HasPoints: true };
+                    double[] xs = curve ? [.. rows.Select(x => D(x, xKey))] : [], ys = curve ? [.. rows.Select(x => D(x, yKey))] : [];
+                    double? damping = type == 1 && S(rows[0], "FuncDamp").Length > 0 ? D(rows[0], "FuncDamp") : null;
+                    var words = shape is null ? "user" : table[(table.LastIndexOf(" - ", StringComparison.Ordinal) + 3)..];
+                    Do($"{(had ? "change" : "add")} {words} function {name}", e =>
+                    {
+                        if (shape is not null) e.SetCodedFunction(name, shape, rows[0], xs, ys, damping, had);
+                        else e.ChangeFunction(name, type, xs, ys, damping);
+                    });
+                }
             }
         }
         // A deleted function of any kind goes with its points (P15g CPM-PSDU; SdbEdits.DeleteFunction: the last one only).
@@ -3509,6 +3636,7 @@ public static partial class SdbSave
         // 2026-12-16; SdbEdits.AddLink): its connectivity and its property, with no frequency dependent property and a
         // property modifier of 1. A one-joint link, or a link with rows in any other table (local axes, loads, masses...),
         // is refused by name: P19a did not show them.
+        PanelZoneSteps(was, now, Do, No, Handled);
         const string LinkAxes1 = "LINK LOCAL AXES ASSIGNMENTS 1 - TYPICAL", LinkAxes2 = "LINK LOCAL AXES ASSIGNMENTS 2 - ADVANCED";
         (double Angle, Dictionary<string, string>? Advanced) LinkAxes(Dictionary<string, List<Dictionary<string, string>>> t, string link) =>
             (T(t, LinkAxes1).FirstOrDefault(x => S(x, "Link") == link) is { } r ? D(r, "Angle") : 0, T(t, LinkAxes2).FirstOrDefault(x => S(x, "Link") == link));

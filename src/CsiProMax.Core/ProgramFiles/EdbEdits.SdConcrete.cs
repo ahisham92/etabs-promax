@@ -194,7 +194,7 @@ public sealed partial class EdbEdits
         if (section.Field("TimeDependent")?.Items is { Count: > 4 } time)
         {
             SetDouble(time[1], d * b / (d + b));
-            if (time[4].Items is { Count: > 16 } t) SetDoubles(t, (1, 0.6 / lengthM), (2, 0.6 / lengthM), (3, 0.6 / lengthM), (7, 1.2 / lengthM), (8, 1.2 / lengthM), (16, 0.3 / lengthM));
+            if (EdbSafeValues.Tail(time) is { } t) SetDoubles(t, (1, 0.6 / lengthM), (2, 0.6 / lengthM), (3, 0.6 / lengthM), (7, 1.2 / lengthM), (8, 1.2 / lengthM), (16, 0.3 / lengthM));
         }
 
         var entry = SdOneShape(name, material, 9, "Rectangle1", new double[6], d / 2, b / 2, b / 2);
