@@ -222,6 +222,7 @@ public static partial class EdbModel
             PerformanceChecks();
             TableSets();
             SteelPreference();
+            DesignCodes(); // DesignCodes.cs
             Safe20SlabPreferences(); // EdbModel.Safe20Preferences.cs
             StripOverwrites();
             PunchingOverwrites(); // EdbModel.Punching.cs
@@ -616,10 +617,10 @@ public static partial class EdbModel
             foreach (var f in Records(s2, 2))
             {
                 var c = f.Field("Concrete");
-                if (c?.Items is null || f.Field("Shape")!.Number is not (8 or 9) && !SafeTee(f)) continue;
+                if (c?.Items is null || f.Field("Shape")!.Number is not (8 or 9) && !SafeTee(f) && !SafeEll(f) && SafeStandIn(f) is null) continue;
                 var name = Q(f.Field("Name")!.Text);
                 var words = new List<string> { "CONCRETESECTION", name, "LONGBARMATERIAL", Q(Material(I(c, 1))), "CONFINEBARMATERIAL", Q(Material(I(c, 2))) };
-                if (I(c, 3) == 1)
+                if (SafeStandIn(f)?.Column ?? I(c, 3) == 1)
                 {
                     var circle = f.Field("Shape")!.Number == 9;
                     words.AddRange(["TYPE", Q("Column"), "PATTERN", Q(circle ? $"C-{I(c, 13)}" : $"R-{I(c, 15)}-{I(c, 14)}"), "TRANSREINF", Q(I(c, 11) == 2 ? "SPIRAL" : "TIES"),
@@ -1229,7 +1230,12 @@ public static partial class EdbModel
             var p = s8.All("SteelPreferences").ToList();
             if (p.Count != 1 || p[0].Format != 15) return;
             Heading("STEEL DESIGN PREFERENCES");
-            Line("STEELPREFERENCE", "CODE", Q(p[0].Field("Code")!.Text), "SRLIMIT", N(p[0].Field("SRLimit")!.Double));
+            if (!program.StartsWith("ETABS", StringComparison.Ordinal)) // ETABS itself
+            {
+                Line("STEELPREFERENCE", "CODE", Q(p[0].Field("Code")!.Text), "SRLIMIT", N(p[0].Field("SRLimit")!.Double));
+                return;
+            }
+            PreferenceLinesOf("steel", "STEELPREFERENCE", p[0].Field("Code")!.Text); // DesignPreferences.cs
         }
 
         // ---- sections 1, 6 and 7: groups, functions, load patterns, mass source, load cases, combinations ----
