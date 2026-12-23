@@ -128,6 +128,7 @@ public static partial class EdbSave
         var safe227 = Safe227Records.Is(file.Program, RecordCoverage.FormatVersion(file));
         if (HoldsSlabRebar(file)) TakeSlabRebars(before, ProgramModel.Open(file));
         if (HoldsGauges(file)) TakeGauges(before, ProgramModel.Open(file));
+        if (SaveRenamed(file, source, before, text, target, output, shapes) is { } renamedFirst) return renamedFirst; // EdbSave.DefinitionRenames.cs
         SlabDefs.TendonsFollowStories(target, SlabDefs.StoryLevels(before)); // a model whose stories were moved by an older Engine
         OutputStationsToText(target);
         MomentBeamToText(target); // EdbSave.MomentBeam.cs
@@ -1041,7 +1042,7 @@ public static partial class EdbSave
         // Read back by SAFE 20.1 as they were made (Ehab's reading of safe20-not-proven.FDB, issue 784, 2026-12-23).
         + @"|^new brace |^move end [IJ] of plan line |^frame .+: (added mass |partial fixity |insertion point|output stations at least |line spring )|^reverse floor |^area .+: made an opening$|^(reshape|move) floor "
         + @"|^add (nonlinear static|hyperstatic) case |^convert combination |^load case .+: (do not run|run)$|^joint [^ ]+ at [^:]+$|^new area .+ at .+: wall opening in |^new null line |^slab line release on "
-        + @"|^add grid line |^add story |^rename story |^joint .+: free$|^frame .+: (angle|cardinal point|end offsets|temperature) |^group .+: [0-9]+ member\(s\) (added|taken out)$|^joint .+: ground displacement in "
+        + @"|^add grid line |^add story |^rename story |^joint .+: free$|^frame .+: (angle|cardinal point|end offsets|temperature) |^group .+: [0-9]+ (new )?member\(s\) (added|taken out)$|^joint .+: ground displacement in "
         // A load taken off an object: its record out of the object's own list, the exact undoing of a load SAFE 20.1 put
         // on (EdbEdits.LoadRemoves). set_loads, assign_object_loads (delete existing) and paste_object_loads on SAFE 20.1's
         // RC-PN were refused for it (every-option test, Ehab 2026-12-14).
@@ -2946,25 +2947,33 @@ public static partial class EdbSave
             // Members this same save makes (a floor redrawn by replace floors, then relabelled; a frame or wall drawn
             // new): put in by the name the writer gives them, once they are in (every-button test 2026-12-06, Ahmed:
             // GROUP "Drop" AREA "F57" after replace floors).
-            var lateF = new List<(string, string)>(); var lateA = new List<(string, string)>();
+            var fallen = new List<(string, string)>();
+            // A joint too: a column deleted, saved and brought back by Undo has its joints made again, and they were in the
+            // group with it (delete_objects then undone on SAFE 20.1's RC-PN, 2026-12-23: GROUP "PunchingCheck" POINT "1").
+            var lateF = new List<(string, string)>(); var lateA = new List<(string, string)>(); var lateJ = new List<(string, string)>();
             foreach (var (text, m) in byGroup)
             {
                 var key = (Uq(m[3]), Uq(m[4]));
                 if (m[2] == "LINE" && planned.Contains(("frame", key.Item1, key.Item2))) lateF.Add(key);
                 else if (m[2] == "AREA" && planned.Contains(("area", key.Item1, key.Item2))) lateA.Add(key);
                 else if (m[2] == "LINE" && names.Frames.TryGetValue(key, out var fn)) gf.Add(fn);
-                // A joint of a deleted story that comes down and stays (DeleteStory) brings its groups with it: the joint that was
-                // here is gone by then (the run copy's Tunnel ROOF, 2026-12-23).
-                else if (m[2] == "POINT" && leftStories.Any(st => wasGroupPoints.Contains((gname, key.Item1, st)))) { taken.Add(text); continue; }
+                // The joint here can go for the one that comes down from a deleted story (the run copy's Tunnel ROOF) or stay itself (S05's
+                // 908), so the group takes whichever is here once the story is deleted (2026-12-23).
+                else if (m[2] == "POINT" && leftStories.Any(st => wasGroupPoints.Contains((gname, key.Item1, st)))) { fallen.Add(key); taken.Add(text); continue; }
                 else if (m[2] == "POINT" && names.Joints.TryGetValue(key, out var jn)) gj.Add(jn);
                 else if (m[2] == "AREA" && names.Areas.TryGetValue(key, out var an)) ga.Add(an);
+                else if (m[2] == "POINT" && was.Point(key.Item1) is null && now.Point(key.Item1) is not null && now.StoryIndex(key.Item2) >= 0) lateJ.Add(key);
                 else continue;
                 taken.Add(text);
             }
             if (taken.Count == 0) continue;
+            if (fallen.Count > 0)
+                storyDeletes.Add(($"group {gname}: {fallen.Count} joint(s) under the deleted story", e => e.AddToGroup(gname, [.. fallen.Select(k => now.Point(k.Item1) is { } p
+                    ? e.JointAt(p.X, p.Y, now.Elevation(now.StoryIndex(k.Item2)), p.Below) : null).OfType<string>()], [], [])));
             if (gj.Count + gf.Count + ga.Count > 0) Do($"group {gname}: {gj.Count + gf.Count + ga.Count} member(s) added", e => e.AddToGroup(gname, gj, gf, ga));
-            if (lateF.Count + lateA.Count > 0)
-                Late($"group {gname}: {lateF.Count + lateA.Count} new member(s) added", e => e.AddToGroup(gname, [],
+            if (lateF.Count + lateA.Count + lateJ.Count > 0)
+                Late($"group {gname}: {lateF.Count + lateA.Count + lateJ.Count} new member(s) added", e => e.AddToGroup(gname,
+                    lateJ.Select(k => newJoints.GetValueOrDefault(k) ?? (now.Point(k.Item1) is { } p ? e.JointAt(p.X, p.Y, now.Elevation(now.StoryIndex(k.Item2)), p.Below) : null) ?? throw new NotSupportedException($"joint {k.Item1} at {k.Item2} in group {gname}: the joint was not made")).ToList(),
                     lateF.Select(k => newFrames.GetValueOrDefault(k) ?? throw new NotSupportedException($"frame {k.Item1} at {k.Item2} in group {gname}: the frame was not made")).ToList(),
                     lateA.Select(k => newAreas.GetValueOrDefault(k) ?? throw new NotSupportedException($"area {k.Item1} at {k.Item2} in group {gname}: the area was not made")).ToList()));
             takenLines.UnionWith(taken);
@@ -2996,9 +3005,18 @@ public static partial class EdbSave
                      .Where(x => x.Words.Count == 2 && !nowGroups.Contains(x.Words[1])).ToList())
         {
             var gname = Uq(gone.Words[1]);
-            Delete(0, $"delete group {gname}", e => e.DeleteGroup(gname)); // first, so a group renamed (taken off, then made again with its members) frees the last place
+            var others = GroupDefs.Groups(was);
+            var before = now.Target != "safe" && others.Count > 0 && others[^1].Name != gname; // others after it, EdbEdits.GroupDeletes.cs
+            Delete(0, $"delete group {gname}{(before ? NotProvenMark : "")}", e => e.DeleteGroup(gname)); // first, so a group renamed (taken off, then made again with its members) frees the last place
             takenLines.Add(gone.Text);
             takenLines.UnionWith(lineDiffs.Where(d => d.StartsWith("only in the file: GROUP ", StringComparison.Ordinal) && E2kText.Tokenize(d["only in the file: ".Length..]) is { Count: > 2 } t && t[1] == gone.Words[1]));
+        }
+        // A diaphragm taken off the list, with nothing on it (EdbEdits.DiaphragmDelete.cs).
+        foreach (var d in was.Diaphragms.Where(d => now.Diaphragms.All(x => x.Name != d.Name)).ToList())
+        {
+            if (lineDiffs.FirstOrDefault(x => x.StartsWith("only in the file: DIAPHRAGM ", StringComparison.Ordinal) && Uq(E2kText.Tokenize(x["only in the file: ".Length..])[1]) == d.Name) is not { } line) continue;
+            Delete(0, $"delete diaphragm {d.Name}{NotProvenMark}", e => e.DeleteDiaphragm(d.Name));
+            takenLines.Add(line);
         }
         // The points and widths of a design strip in its STRIP lines, in order: the first names its segments and its start,
         // each further one the end of a segment and, where another follows, that one's start (two points or more, Ahmed 2026-12-23).
@@ -3167,6 +3185,10 @@ public static partial class EdbSave
             if (E2kText.Tokenize(d["only in the file: ".Length..]) is { Count: > 2 } ht && (E2kText.Unquote(ht[1]), E2kText.Unquote(ht[2])) is var hinged
                 && was.LineAssigns.Exists(a => (a.Label, a.Story) == hinged) && !now.LineAssigns.Exists(a => (a.Label, a.Story) == hinged))
                 followed.Add(d);
+        // The members of an auto select list this save deletes are in its own record too (A-LatCol of 00-base, 2026-12-23).
+        foreach (var d in diffs.Where(d => d.StartsWith("only in the file: AUTOSECTION ", StringComparison.Ordinal)))
+            if (E2kText.Tokenize(d["only in the file: ".Length..]) is { Count: > 1 } lt && E2kText.Unquote(lt[1]) is var listed
+                && was.FrameSections.Exists(x => x.Name == listed) && !now.FrameSections.Exists(x => x.Name == listed)) followed.Add(d);
         foreach (var d in diffs)
         {
             var word = d.Split(": ", 2)[1].Split(' ')[0];

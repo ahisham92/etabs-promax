@@ -62,7 +62,8 @@ public static class S2kWriter
         var force = Force(m.Units.Force);
         var length = Length(m.Units.Length);
 
-        Add(tables, "PROGRAM CONTROL", Row(("ProgramName", "SAP2000"), ("Version", ProgramVersion), ("CurrUnits", $"{force}, {length}, {(m.Units.Temperature.StartsWith('F') ? "F" : "C")}")));
+        Add(tables, "PROGRAM CONTROL", [.. Row(("ProgramName", "SAP2000"), ("Version", ProgramVersion), ("CurrUnits", $"{force}, {length}, {(m.Units.Temperature.StartsWith('F') ? "F" : "C")}")),
+            .. ProgramForms.SapCodeFields.Select(c => (c.Field, ProgramForms.Code(m, c.Kind))).Where(c => c.Item2.Length > 0)]);
         // Analyze > Set Active Degrees of Freedom (the form's row; each one on when not set).
         var activeDof = m.DefinitionTables?.GetValueOrDefault("Active Degrees of Freedom")?.FirstOrDefault();
         Add(tables, "ACTIVE DEGREES OF FREEDOM", new[] { "UX", "UY", "UZ", "RX", "RY", "RZ" }.Select(dofKey => (dofKey, activeDof?.GetValueOrDefault(dofKey) is { Length: > 0 } dofOn ? dofOn : "Yes")).ToList());
@@ -823,6 +824,12 @@ public static class S2kWriter
                     var ry = mat.Number("FY") ?? 0; var ru = mat.Number("FU") ?? 0;
                     rebar.Add(ProgramTables.With(Row(("Material", mat.Name), ("Fy", N(ry)), ("Fu", N(ru)), ("EffFy", N(mat.Number("FYE") ?? ry)), ("EffFu", N(mat.Number("FUE") ?? ru)),
                         ("SSCurveOpt", "Simple"), ("SSHysType", "Kinematic"), ("SHard", "0.01"), ("SCap", "0.09"), ("FinalSlope", "-0.1"), ("UseCTDef", "No")), Of("Rebar Data"), ProgramTables.SapField));
+                    break;
+                case "Tendon" when !data.ContainsKey("Tendon Data") && (mat.Number("FY") ?? 0) > 0:
+                    // A tendon made in the Engine: its strengths, and SAP2000 26.3's own curve for A416Gr270 (they were left out and
+                    // SAP2000's defaults took their place, 2026-12-23).
+                    if (!more.TryGetValue("MATERIAL PROPERTIES 03F - TENDON DATA", out var tendons)) more["MATERIAL PROPERTIES 03F - TENDON DATA"] = tendons = [];
+                    tendons.Add(Row(("Material", mat.Name), ("Fy", N(mat.Number("FY") ?? 0)), ("Fu", N(mat.Number("FU") ?? mat.Number("FY") ?? 0)), ("SSCurveOpt", "270 ksi"), ("SSHysType", "Kinematic"), ("FinalSlope", "-0.1")));
                     break;
                 case "NoDesign":
                     notes.Add($"Material {mat.Name} ({mat.Type}) goes across as a no-design material.");

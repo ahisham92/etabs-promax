@@ -199,6 +199,9 @@ public static class ProgramForms
     /// <summary>The design codes chosen in the Modeler, by design kind (kept in the .cpm; for ETABS and SAFE also in the file).</summary>
     public const string CodesKept = "model|DESIGN CODES";
 
+    /// <summary>The field of SAP2000's Program Control table that holds each design's code.</summary>
+    public static readonly (string Kind, string Field)[] SapCodeFields = [("steel", "SteelCode"), ("concrete", "ConcCode"), ("aluminum", "AlumCode"), ("cold_formed", "ColdCode"), ("shell", "ConcSCode")];
+
     /// <summary>The code of a design: chosen in the Modeler, else what the .e2k says, else "".</summary>
     public static string Code(StructuralModel m, string kind)
     {
