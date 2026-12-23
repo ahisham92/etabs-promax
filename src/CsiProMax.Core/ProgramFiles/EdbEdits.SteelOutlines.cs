@@ -38,7 +38,7 @@ public sealed partial class EdbEdits
                     var n = PipeSides(radius * lengthM, lengthM);
                     return [.. Enumerable.Range(0, n / 2 + 1).Select(k => (ro - radius * Math.Cos(2 * Math.PI * k / n), ro + way * radius * Math.Sin(2 * Math.PI * k / n)))];
                 }
-                return [[.. Half(ro, 1), .. Half(ri, 1).Reverse()], [.. Half(ri, -1), .. Half(ro, -1).Reverse()]];
+                return [[.. Half(ro, 1), .. Enumerable.Reverse(Half(ri, 1))], [.. Half(ri, -1), .. Enumerable.Reverse(Half(ro, -1))]];
             default: return null;
         }
     }
