@@ -429,10 +429,9 @@ public static class EtabsObjectTools
             if (frame ? !link.Model.FrameSections.Exists(s => s.Name == name) : !link.Model.ShellSections.Exists(s => s.Name == name)) throw new ToolInputException($"There is no {key} property '{name}'.");
             return name;
         }
-        // FP1 (ETABS 23.2 Ultimate, 2026-12-14): a DXF line on an existing beam became a second frame on that beam's line,
-        // with the beam's own label (two frames on one line), which the Engine's model does not hold.
-        var on = frames.Select(f => OnFrame(link.Model, P(f, 0), P(f, 3))).OfType<string>().ToList();
-        if (on.Count > 0) throw new ToolInputException($"The DXF has lines on frames already in the model ({string.Join(", ", on)}): the program puts a second frame on each, under the same label, which the Engine does not hold. Nothing was imported.");
+        // FP1 (ETABS 23.2 Ultimate, 2026-12-14): a DXF line on an existing beam is a second frame on that beam's line, with the
+        // beam's own label. A line drawn the other way along the beam, or on a column or brace, goes the same way; no save shows
+        // those, so saving says they are not proven (Ahmed 2026-12-23).
         return Core(() => link.Edit(m =>
         {
             var had = m.Points.Select(p => p.Name).ToHashSet();
@@ -444,6 +443,14 @@ public static class EtabsObjectTools
                 var level = Math.Abs(i.Z - j.Z) <= 1e-6 * Math.Max(1, Math.Abs(i.Z));
                 var (fromVertical, _) = m.Inclinations();
                 var column = !level && Math.Atan2(plan, Math.Abs(j.Z - i.Z)) * 180 / Math.PI <= fromVertical + 1e-9;
+                if (OnFrame(m, i, j) is { } under)
+                {
+                    var words = new List<List<string>> { ModelEdit.LineAssignDefaults(under.Kind, m.Units) };
+                    if (under.Kind == LineKind.Beam) CsiProMax.Model.PropertyDefs.Put(words, "CARDINALPT", "8");
+                    (under.Assign.Seconds ??= []).Add(new SecondFrame { Section = Section(under.Kind switch { LineKind.Beam => "beam", LineKind.Column => "column", _ => "brace" }, true), Extra = words, Turned = under.Turned });
+                    made.Add(under.Assign.Label + "@" + under.Assign.Story);
+                    continue;
+                }
                 var x = m.AddFrame(i, j, Section(level ? "beam" : column ? "column" : "brace", true));
                 // FP1, 3D1: a beam from the DXF is at insertion point 8 (top center); columns and braces were not in the saves.
                 if (level) CsiProMax.Model.PropertyDefs.Put(x.Extra, "CARDINALPT", "8");
@@ -463,17 +470,25 @@ public static class EtabsObjectTools
         }));
     }
 
-    // The frame already on the line from i to j at a story level, as "B1 at Story2".
-    private static string? OnFrame(StructuralModel m, Xyz i, Xyz j)
+    // The frame already on the line from i to j, and whether the line runs the other way.
+    private static (LineAssign Assign, LineKind Kind, bool Turned)? OnFrame(StructuralModel m, Xyz i, Xyz j)
     {
         static bool Near(double a, double b) => Math.Abs(a - b) <= 1e-6 * Math.Max(1, Math.Max(Math.Abs(a), Math.Abs(b)));
-        if (!Near(i.Z, j.Z)) return null;
-        var k = Enumerable.Range(0, m.Stories.Count).FirstOrDefault(n => Near(m.Elevation(n), i.Z), -1);
+        int Level(double z) => Enumerable.Range(0, m.Stories.Count).FirstOrDefault(n => Near(m.Elevation(n), z), -1);
         PlanPoint? At(Xyz v) => m.Points.Find(p => Near(p.X, v.X) && Near(p.Y, v.Y));
-        if (k < 0 || At(i) is not { } a || At(j) is not { } b) return null;
-        var story = m.Stories[k].Name;
-        var line = m.Lines.Find(l => l.StoriesBelowI == 0 && (l.PointI == a.Name && l.PointJ == b.Name || l.PointI == b.Name && l.PointJ == a.Name) && m.LineAssigns.Any(x => x.Label == l.Label && x.Story == story));
-        return line is null ? null : $"{line.Label} at {story}";
+        var (ki, kj) = (Level(i.Z), Level(j.Z));
+        if (ki < 0 || kj < 0 || At(i) is not { } a || At(j) is not { } b) return null;
+        var story = m.Stories[Math.Max(ki, kj)].Name;
+        var below = Math.Abs(ki - kj);
+        // The line's first point is the lower one when the two are on different stories.
+        var (low, high) = ki <= kj ? (a, b) : (b, a);
+        foreach (var l in m.Lines.Where(l => l.StoriesBelowI == below))
+        {
+            var same = l.PointI == low.Name && l.PointJ == high.Name;
+            if (!same && !(below == 0 && l.PointI == high.Name && l.PointJ == low.Name)) continue;
+            if (m.LineAssigns.Find(x => x.Label == l.Label && x.Story == story) is { } assign) return (assign, l.Kind, !same);
+        }
+        return null;
     }
 
     // A joint that an object at the base level uses.
