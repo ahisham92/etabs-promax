@@ -695,6 +695,13 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
                     area.Kind = AreaKind.Null;
         // The joints a delete left alone, which the program deletes with the object.
         if (dropped is { Count: > 0 }) CsiProMax.ProgramFiles.EdbSave.DropLoneJoints(Model, dropped);
+        // The joints of a design strip taken off stay in the file on their own; the Engine shows them, as it does once the file
+        // is opened again, so they can be deleted or used (P0155 061520, 2026-12-23).
+        if (written && own == CsiProgram.Safe && edits.Any(e => e.StartsWith("strip ", StringComparison.Ordinal) && e.EndsWith(" taken off", StringComparison.Ordinal)))
+        {
+            var alone = CsiProMax.ProgramFiles.EdbModel.Read(CsiProMax.ProgramFiles.ProgramFile.Read(from.Path), loneJoints: true);
+            CsiProMax.ProgramFiles.EdbModel.TakeLoneJoints(Model, ModelUnits.Same(alone.Units, Model.Units) ? alone : ModelUnits.Convert(alone, Model.Units));
+        }
         Model.OpenedFrom = new OpenedFromFile { Path = from.Path, WrittenUtc = File.GetLastWriteTimeUtc(from.Path), Stamp = ModelFile.Stamp(Model), Rest = SafeKept.RestStamp(Model) };
         Unsaved = keptLost.Length > 0; Revision++;
         var changes = edits.Count(e => !e.StartsWith("results cleared", StringComparison.Ordinal));
@@ -705,6 +712,31 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
             : panelsChanged ? $"{name} holds the rest of the model already; the slab panels and support lines are saved beside it{engineOnly}"
             : rowsHeld ? $"{name} already holds the model: the rows of {string.Join("; ", held!.Take(6))}{(held!.Count > 6 ? $" and {held.Count - 6} more" : "")} {HeldSaid}, and the file read back is the model; nothing to save{engineOnly}"
             : $"{name} already holds the model; nothing to save{engineOnly}";
+    }
+
+    /// <summary>True when the model says what the file says, only in another order or spacing: an insertion point or a slab
+    /// design code set to the value it had already. Such a save was refused as a change the file has no place for (Ahmed's
+    /// P0155 062530, SAFE every-option rerun 2026-12-23); there is nothing to save.</summary>
+    private bool SaysTheSame(string path)
+    {
+        if (ProgramModelOpen.ReadItself(path) is not { } read) return false;
+        static string Plain(StructuralModel model)
+        {
+            var m = ModelFile.FromJson(ModelFile.ToJson(model));
+            m.OpenedFrom = null;
+            if (m.DefinitionTables is { Count: 0 }) m.DefinitionTables = null;
+            if (m.Kept is { Count: 0 }) m.Kept = null;
+            // An assignment's keyword and value pairs, on one line or several.
+            static List<List<string>> Pairs(List<List<string>> lines) => lines.All(l => l.Count % 2 == 0)
+                ? lines.SelectMany(l => l.Chunk(2)).Select(p => p.ToList()).OrderBy(p => string.Join(" ", p), StringComparer.Ordinal).ToList() : lines;
+            foreach (var a in m.LineAssigns) a.Extra = Pairs(a.Extra);
+            foreach (var a in m.AreaAssigns) a.Extra = Pairs(a.Extra);
+            foreach (var a in m.PointAssigns) a.Extra = Pairs(a.Extra);
+            foreach (var p in m.Passthrough) p.Lines = p.Lines.Select(l => System.Text.RegularExpressions.Regex.Replace(l.Trim(), @"\s+", " ")).ToList();
+            m.Passthrough.RemoveAll(p => p.Lines.Count == 0);
+            return ModelFile.ToJson(m);
+        }
+        return Plain(Model) == Plain(read.Model);
     }
 
     /// <summary>Writes the Engine's file beside a .FDB. The .FDB itself is saved by then, so a failure is said, not thrown: "" when it went well.</summary>
