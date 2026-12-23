@@ -544,6 +544,7 @@ public static class PropertyDefs
         }
         // The time dependent properties' own notional size, which the form does not ask for, stays (SAFE 22.7's models, 2026-12-23).
         if (old?.Get("NOTIONALUSERVALUE") is { } notional) line.AddRange(["NOTIONALUSERVALUE", notional]);
+        if (wall && old?.Get("AUTORIGIDZONEAREA") == "Yes") line.AddRange(["AUTORIGIDZONEAREA", Quote("Yes")]);
         var sec = old ?? new ShellSection();
         if (old is null) m.ShellSections.Add(sec);
         var mods = old?.Lines.Where(l => l.Count > 0 && ShellModifiers.Contains(l[0])).ToList() ?? [];

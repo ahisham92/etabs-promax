@@ -14,6 +14,9 @@ public static partial class EdbSave
 {
     const string NotionalWord = "NOTIONALUSERVALUE";
 
+    /// <summary>A wall's automatic rigid zone in ETABS's own word (GP8, 2026-12-23): "Yes", or no word.</summary>
+    const string RigidZoneWord = "AUTORIGIDZONEAREA";
+
     /// <summary>A rectangle of ETABS made a beam or a column: its record is made anew from a section of that kind (SAFE turns its own, SetSafeSectionType).</summary>
     static bool OtherKind(StructuralModel was, StructuralModel now, string name, bool safe) =>
         !safe && DefineTables.Rebar(was, name)?.GetValueOrDefault("TYPE") is { } old && DefineTables.Rebar(now, name)?.GetValueOrDefault("TYPE") is { } made && old != made;
@@ -39,6 +42,12 @@ public static partial class EdbSave
             if (d.Lines.Count == 0 || d.Tables is null) continue;
             foreach (var row in d.Tables.Values.Where(rows => rows.Count == 1).Select(rows => rows[0]))
             {
+                if (d is ShellSection { IsWall: true } && m.Target != ProgramOptions.Safe && row.GetValueOrDefault("RigidZone") is ("Yes" or "No") and var zone)
+                {
+                    foreach (var l in d.Lines) if (l.IndexOf(RigidZoneWord) is >= 0 and var z) l.RemoveRange(z, 2);
+                    if (zone == "Yes") d.Lines[0].AddRange([RigidZoneWord, E2kText.Quote("Yes")]);
+                    row.Remove("RigidZone");
+                }
                 var type = row.GetValueOrDefault("NotSizeType");
                 if (type is not ("User" or "Auto")) continue;
                 var line = d.Lines.Find(l => l.Contains(NotionalWord)) ?? d.Lines[0];
@@ -135,6 +144,11 @@ public static partial class EdbSave
             if (old is null || SameNumber(d.Number(NotionalWord), old.Number(NotionalWord)) && !(frame && (madeAnew.Contains(d.Name) || d.Number(NotionalWord) is not null && d.Get("SHAPE") != old.Get("SHAPE")))) continue;
             var (name, value) = (d.Name, d.Number(NotionalWord));
             Do($"{(frame ? "frame section" : "shell property")} {name}: notional size {(value is { } v ? N(v) : "automatic")}{NotProvenMark}", e => e.SetNotionalSize(name, frame, value));
+        }
+        foreach (var wall in now.ShellSections.Where(x => x.IsWall))
+        {
+            var (name, on) = (wall.Name, wall.Get(RigidZoneWord) == "Yes");
+            if (on != (was.ShellSections.Find(w => w.Name == name)?.Get(RigidZoneWord) == "Yes")) Do($"wall property {name}: automatic rigid zone {(on ? "Yes" : "No")}", e => e.SetWallRigidZone(name, on));
         }
         var factors = NotionalFactors(now).ToList();
         if (factors.Count == 0) return;
