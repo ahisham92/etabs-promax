@@ -304,6 +304,43 @@ static class SafeKeptTests
             finally { Directory.Delete(dir, true); }
         });
 
+        yield return ("safe20 kept 12-23: a kept change hides no other change, and a file beside that cannot be written is said", () =>
+        {
+            var dir = Directory.CreateTempSubdirectory("cpm-kept-").FullName;
+            try
+            {
+                var work = Path.Combine(dir, "a.FDB");
+                File.Copy(Path.Combine(folder, "safe20-RC-PN-asis.FDB"), work); File.SetAttributes(work, FileAttributes.Normal);
+                var engine = new OfflineEtabs(ProgramModelOpen.ReadItself(work)!.Model);
+                var column = engine.Model.FrameSections.First(s => s.Shape == "Concrete Rectangular").Name;
+                void Drop(string size) => Run(engine, "define_table_rows", new { table = SafeKept.Prefix + SafeKept.Sections + "Concrete Rectangular", name = column, rows = new[] { new Dictionary<string, string> { ["Column Drop Panel?"] = "Yes", ["Automatic Drop Panel Column 2-Axis"] = size } } });
+                // The file beside cannot be written (a folder has its name): the save goes on, says so, and can be done again.
+                Drop("50");
+                Directory.CreateDirectory(SafeKept.FileFor(work));
+                Run(engine, "define_spring", new { kind = "line", name = "LK", values = new { U2 = 1.0, R1 = 1.0 } });
+                var said = engine.SaveIntoOpenedFile() ?? "";
+                Check(said.StartsWith("Saved", StringComparison.Ordinal) && said.Contains("was not written", StringComparison.Ordinal) && engine.Unsaved, "the file beside that was not written is not said: " + said);
+                Directory.Delete(SafeKept.FileFor(work));
+                said = engine.SaveIntoOpenedFile() ?? "";
+                Check(said.Contains("the Engine's file beside it is saved", StringComparison.Ordinal) && File.Exists(SafeKept.FileFor(work)) && !engine.Unsaved, "it is not saved the second time: " + said);
+                // A change of the .FDB alone gives the file beside its new stamp, so the rows still come back.
+                Run(engine, "define_spring", new { kind = "line", name = "LK2", values = new { U2 = 1.0, R1 = 1.0 } });
+                engine.SaveIntoOpenedFile();
+                var again = ProgramModelOpen.ReadItself(work)!;
+                Check(SafeKept.Of(again.Model).Any(x => x.Name == column) && again.Notes.Count == 1, "the rows are not back after a save of something else: " + string.Join("; ", again.Notes));
+                // A change that neither file takes, with a kept one: refused as it is alone.
+                engine.Edit(m => (m.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase))["CPM test table"] = [new() { ["Name"] = "x" }]);
+                var alone = Fails(() => engine.SaveIntoOpenedFile());
+                Drop("60");
+                var both = Fails(() => engine.SaveIntoOpenedFile());
+                Check(alone.Length > 0 && both == alone, $"the kept change hid the other: '{alone}' / '{both}'");
+                // Changed by another program since: said when it is opened.
+                using (var f = new FileStream(work, FileMode.Append)) f.WriteByte(0);
+                if (ProgramModelOpen.ReadItself(work) is { } changed) Check(changed.Notes.Count == 2 && !SafeKept.Of(changed.Model).Any(), "the open does not say that the rows were kept aside");
+            }
+            finally { Directory.Delete(dir, true); }
+        });
+
         // The forms check of 2026-12-23 on the real page (SAFE 20.1's Load Case Data, overwrites, temperature loads).
         yield return ("safe kept 12-23: a load case's floor cracking follows its new name, goes with it, and leaves with a changed type", () =>
         {
@@ -424,42 +461,6 @@ static class SafeKeptTests
             foreach (var w in new[] { "lb: \"lb\"", "if (!extras.DesignType && safeRebar.TYPE)", "if (program === \"safe\" && !colorSet) delete ex.Color;", "if (!colorSet) delete e.Color;", "async function safeBeamDesignNow(cur)",
                 "!safeDrop && safeDes, copy && cur)", "q(d, \"#dpOn\").checked) dps.selectedIndex = -1", "b.onclick = () => hmMaterials())", "return listForm(\"Define Materials\"", "{kind, name: nm, was, values, extras}" })
                 Check(html.Contains(w, StringComparison.Ordinal), "the form lacks: " + w);
-        });
-        yield return ("safe20 kept 12-23: a kept change hides no other change, and a file beside that cannot be written is said", () =>
-        {
-            var dir = Directory.CreateTempSubdirectory("cpm-kept-").FullName;
-            try
-            {
-                var work = Path.Combine(dir, "a.FDB");
-                File.Copy(Path.Combine(folder, "safe20-RC-PN-asis.FDB"), work); File.SetAttributes(work, FileAttributes.Normal);
-                var engine = new OfflineEtabs(ProgramModelOpen.ReadItself(work)!.Model);
-                var column = engine.Model.FrameSections.First(s => s.Shape == "Concrete Rectangular").Name;
-                void Drop(string size) => Run(engine, "define_table_rows", new { table = SafeKept.Prefix + SafeKept.Sections + "Concrete Rectangular", name = column, rows = new[] { new Dictionary<string, string> { ["Column Drop Panel?"] = "Yes", ["Automatic Drop Panel Column 2-Axis"] = size } } });
-                // The file beside cannot be written (a folder has its name): the save goes on, says so, and can be done again.
-                Drop("50");
-                Directory.CreateDirectory(SafeKept.FileFor(work));
-                Run(engine, "define_spring", new { kind = "line", name = "LK", values = new { U2 = 1.0, R1 = 1.0 } });
-                var said = engine.SaveIntoOpenedFile() ?? "";
-                Check(said.StartsWith("Saved", StringComparison.Ordinal) && said.Contains("was not written", StringComparison.Ordinal) && engine.Unsaved, "the file beside that was not written is not said: " + said);
-                Directory.Delete(SafeKept.FileFor(work));
-                said = engine.SaveIntoOpenedFile() ?? "";
-                Check(said.Contains("the Engine's file beside it is saved", StringComparison.Ordinal) && File.Exists(SafeKept.FileFor(work)) && !engine.Unsaved, "it is not saved the second time: " + said);
-                // A change of the .FDB alone gives the file beside its new stamp, so the rows still come back.
-                Run(engine, "define_spring", new { kind = "line", name = "LK2", values = new { U2 = 1.0, R1 = 1.0 } });
-                engine.SaveIntoOpenedFile();
-                var again = ProgramModelOpen.ReadItself(work)!;
-                Check(SafeKept.Of(again.Model).Any(x => x.Name == column) && again.Notes.Count == 1, "the rows are not back after a save of something else: " + string.Join("; ", again.Notes));
-                // A change that neither file takes, with a kept one: refused as it is alone.
-                engine.Edit(m => (m.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase))["CPM test table"] = [new() { ["Name"] = "x" }]);
-                var alone = Fails(() => engine.SaveIntoOpenedFile());
-                Drop("60");
-                var both = Fails(() => engine.SaveIntoOpenedFile());
-                Check(alone.Length > 0 && both == alone, $"the kept change hid the other: '{alone}' / '{both}'");
-                // Changed by another program since: said when it is opened.
-                using (var f = new FileStream(work, FileMode.Append)) f.WriteByte(0);
-                if (ProgramModelOpen.ReadItself(work) is { } changed) Check(changed.Notes.Count == 2 && !SafeKept.Of(changed.Model).Any(), "the open does not say that the rows were kept aside");
-            }
-            finally { Directory.Delete(dir, true); }
         });
     }
 
