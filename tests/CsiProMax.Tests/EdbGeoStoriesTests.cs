@@ -136,9 +136,8 @@ static class EdbGeoStoriesTests
             StoryGridOptions.SetSplices(m, [("Story1", true, 1500, null)]);
             var (r, output) = SaveTo(q00, m, "story-splice");
             File.Delete(output);
-            var said = Joined(r.Refused);
-            Check(!r.Written && said.Contains("story Story1: a splice story (splice height 1500)", StringComparison.Ordinal), said);
-            Check(!said.Contains("Story Definitions rows", StringComparison.Ordinal), said);
+            // Written since the splice story's own step (EdbEdits.Stories.cs); refused by name before it.
+            Check(r.Written && r.Edits.Any(x => x.Contains("story Story1: a splice story, splice height 1500", StringComparison.Ordinal)), Joined(r.Edits) + " / " + Joined(r.Refused));
             foreach (var (given, number) in new[] { ("#ff8000", 0x0080FF), ("Cyan", 16776960) })
             {
                 m = EdbSave.Open(q00);

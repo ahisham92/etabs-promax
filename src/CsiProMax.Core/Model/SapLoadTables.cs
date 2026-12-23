@@ -272,11 +272,39 @@ public static class SapLoadTables
         return live;
     }
 
+    /// <summary>Whether a load case of this type has rows in this table; true for a type not known here.</summary>
+    public static bool OfType(string table, string type)
+    {
+        bool In(params string[] starts) => starts.Any(s => table.StartsWith("Case - " + s + " ", StringComparison.OrdinalIgnoreCase));
+        return type switch
+        {
+            "LinStatic" => In("Static 1"),
+            "NonStatic" => In("Static"),
+            "LinModal" => In("Modal") && !In("Modal History"),
+            "LinRespSpec" => In("Response Spectrum"),
+            "LinModHist" => In("Modal History") && !In("Modal History 6"),
+            "NonModHist" => In("Modal History"),
+            "LinDirHist" => In("Direct History") && !In("Direct History 5", "Direct History 9"),
+            "NonDirHist" => In("Direct History"),
+            "LinBuckling" => In("Buckling"),
+            _ => true,
+        };
+    }
+
     /// <summary>The .s2k writer: lays the kept rows over the tables it made from the model, and adds the tables it did not make.</summary>
     public static void MergeInto(StructuralModel m, List<string> tables)
     {
         var live = Live(m);
         if (live.Count == 0) return;
+        // A case given another type leaves the settings of the old one behind, as SAP2000's form does (single changes test, 2026-12-23).
+        var types = tables.Where(t => t.Contains("LOAD CASE DEFINITIONS", StringComparison.OrdinalIgnoreCase)).SelectMany(t => CsiTableText.Parse(t))
+            .Where(t => t.Key.Equals("LOAD CASE DEFINITIONS", StringComparison.OrdinalIgnoreCase)).SelectMany(t => t.Value)
+            .GroupBy(r => r.GetValueOrDefault("Case") ?? "").ToDictionary(g => g.Key, g => g.First().GetValueOrDefault("Type") ?? "", StringComparer.Ordinal);
+        foreach (var table in live.Keys.Where(t => t.StartsWith("Case - ", StringComparison.OrdinalIgnoreCase)).ToList())
+        {
+            live[table] = live[table].Where(r => !types.TryGetValue(r.GetValueOrDefault("Case") ?? "", out var type) || OfType(table, type)).ToList();
+            if (live[table].Count == 0) live.Remove(table);
+        }
         for (var i = 0; i < tables.Count; i++)
         {
             var parsed = CsiTableText.Parse(tables[i]);

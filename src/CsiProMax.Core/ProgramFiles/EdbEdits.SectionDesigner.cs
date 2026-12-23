@@ -504,6 +504,13 @@ public sealed partial class EdbEdits
         Changed();
     }
 
+    /// <summary>A strip's own GUID, kept when it is drawn again under its name.</summary>
+    internal string? StripGuid(string name) => List(ObjectsSection, StripList, "strips").Find(s => s.Field("Name")?.Text == name)?.Field("Guid")?.Text;
+    internal void SetStripGuid(string name, string? guid)
+    {
+        if (guid is not null && List(ObjectsSection, StripList, "strips").Find(s => s.Field("Name")?.Text == name)?.Field("Guid") is { } own) SetText(own, guid);
+    }
+
     /// <summary>A strip's design overwrites: layer A or B (field 2 = 1 or 2), its live load reduction factor (field 37;
     /// edits3 199 set 0.8) and its rebar material (field 14, its place in the material list from 1). A layer B strip's
     /// two covers (fields 19 and 20) sit one bar below layer A's: every one of the 114 layer B strips of A36 as ETABS

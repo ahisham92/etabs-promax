@@ -58,12 +58,15 @@ public static class ProgramModelOpen
             CsiProMax.ProgramFiles.EdbSave.TakeNotRun(model, records);
             // A concrete column's bars by name, which the text it is read from has no place for (2026-12-23).
             CsiProMax.ProgramFiles.EdbSave.TakeColumnBars(model, records);
+            CsiProMax.ProgramFiles.EdbSave.TakeMaterialValues(model, records);
+            CsiProMax.ProgramFiles.EdbSave.TakeAutoSelect(model, records);
             // SAFE 20.1's slab rebar objects (Ehab's saves, issue 784, 2026-12-21).
             CsiProMax.ProgramFiles.EdbSave.TakeSlabRebars(model, records);
             // Strain gauges: opened without them, the next save took them for deleted and took them off the file (2026-12-23).
             CsiProMax.ProgramFiles.EdbSave.TakeGauges(model, records);
             CsiProMax.ProgramFiles.EdbSave.TakePanels(model, records); // slab panels the file itself holds
             CsiProMax.ProgramFiles.EdbSave.TakeConnection(model, records);
+            CsiProMax.ProgramFiles.EdbSave.TakeJoistCode(model, records);
             var keptAside = "";
             if (program == CsiProgram.Safe) { CsiProMax.ProgramFiles.EdbSafeValues.Take(model, records); CsiProMax.ProgramFiles.EdbSave.TakeSafeCodeFactors(model, records); keptAside = SafeKept.Read(model, path); }
             var panels = PanelsKept.Read(model, path, CsiProMax.ProgramFiles.EdbEdits.PanelPlaces(records)); // slab panels and support lines, kept beside the file
