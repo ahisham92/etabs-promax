@@ -32,17 +32,23 @@ public sealed partial class SdbEdits
         }
 
         static bool Direct(int type) => type is 7 or 8;
+
+        /// <summary>The type number the additional modal damping of a direct integration history goes by here: it is kept like a modal
+        /// history's (the same block and lists) and has tables of its own. Every direct history of the saves has 0, no such damping, where a
+        /// modal history has its kind, and 100, the frequency SAP2000's form starts with, beside it (W1, W2, W11). No save has it ticked:
+        /// that the same kinds count there is read from the modal ones, and is on the list to check on a PC (2026-12-23).</summary>
+        internal const int Additional = 78;
         static string Prefix(int type) => type == 4 ? Spectrum : Direct(type) ? DirectHistory : ModalHistory;
-        internal static string InterpolatedTable(int type) => Prefix(type) + "3 - INTERPOLATED DAMPING";
-        internal static string ProportionalTable(int type) => Direct(type) ? DirectHistory + "3 - VISCOUS PROPORTIONAL DAMPING" : Prefix(type) + "4 - PROPORTIONAL DAMPING";
-        internal static string OverrideTable(int type) => Prefix(type) + "5 - DAMPING OVERRIDES";
-        internal static bool IsTable(int type, string table) => type is >= 4 and <= 8 && (table.Equals(ProportionalTable(type), StringComparison.OrdinalIgnoreCase)
+        internal static string InterpolatedTable(int type) => type == Additional ? DirectHistory + "7 - MODAL INTERPOLATED DAMPING" : Prefix(type) + "3 - INTERPOLATED DAMPING";
+        internal static string ProportionalTable(int type) => type == Additional ? DirectHistory + "6 - MODAL PROPORTIONAL DAMPING" : Direct(type) ? DirectHistory + "3 - VISCOUS PROPORTIONAL DAMPING" : Prefix(type) + "4 - PROPORTIONAL DAMPING";
+        internal static string OverrideTable(int type) => type == Additional ? DirectHistory + "8 - MODAL DAMPING OVERRIDES" : Prefix(type) + "5 - DAMPING OVERRIDES";
+        internal static bool IsTable(int type, string table) => type is >= 4 and <= 8 or Additional && (table.Equals(ProportionalTable(type), StringComparison.OrdinalIgnoreCase)
             || !Direct(type) && (table.Equals(InterpolatedTable(type), StringComparison.OrdinalIgnoreCase) || table.Equals(OverrideTable(type), StringComparison.OrdinalIgnoreCase)));
 
         /// <summary>What a case of the file has; null when its record is of another shape or its kind of damping is in no save.</summary>
-        internal static CaseDamping? Of(Value c)
+        internal static CaseDamping? Of(Value c, bool additional = false)
         {
-            var type = (int)c.Field("Type")!.Number;
+            var type = additional ? Additional : (int)c.Field("Type")!.Number;
             if (CaseBlock(c, "NonlinearDisp") is not { Bytes.Length: > DirectDampingKind + 4 } disp || c.Field("TargetForce") is not { } target
                 || c.Field(Direct(type) ? "Damping2" : "Damping1")?.Items is not [{ Kind: Kind.Raw, Bytes.Length: 48 } p, ..]) return null;
             var kind = BitConverter.ToInt32(disp.Bytes, Direct(type) ? DirectDampingKind : DampingKind);
@@ -71,17 +77,28 @@ public sealed partial class SdbEdits
     }
 
     /// <summary>Sets a history's or response spectrum's damping; constant damping keeps the number the case has.</summary>
-    public void SetCaseDamping(string name, CaseDamping damping)
+    /// <param name="additional">The additional modal damping of a direct integration history, not its viscous one.</param>
+    /// <param name="modal">The modal load case the additional damping goes by.</param>
+    public void SetCaseDamping(string name, CaseDamping damping, bool additional = false, string? modal = null)
     {
         Unlocked();
         var c = List("LoadCases").Find(x => x.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no load case {name}.");
         var type = (int)c.Field("Type")!.Number;
-        var direct = type is 7 or 8;
+        if (additional && type is not (7 or 8)) throw Refused($"additional modal damping of load case {name}, which is no direct integration history");
+        var direct = type is 7 or 8 && !additional;
         if (type is < 4 or > 8) throw Refused($"damping of load case {name}, which is no history or response spectrum");
         if (damping.Interpolated.Count > 0 && damping.Proportional is not null) throw new ArgumentException($"Load case {name} has either interpolated or proportional damping.");
         if (direct && (damping.Interpolated.Count > 0 || damping.Overrides.Count > 0)) throw Refused($"load case {name} with damping by frequency or mode, a direct integration history");
         if (CaseBlock(c, "NonlinearDisp") is not { Bytes.Length: > DirectDampingKind + 4 } disp || c.Field("TargetForce") is not { } target
             || c.Field(direct ? "Damping2" : "Damping1")?.Items is not [{ Kind: Kind.Raw, Bytes.Length: 48 } block, ..]) throw NoTemplate("a load case record of the shape SAP2000 26.3 saved");
+        if (additional)
+        {
+            var place = modal is null ? 0 : List("LoadCases").FindIndex(x => x.Field("Name")?.Text == modal && x.Field("Type")!.Number == 3) + 1;
+            if (place == 0) throw new InvalidDataException($"Load case {name}'s additional modal damping names no modal load case of the model ({modal}).");
+            if (c.Items![6] is not { Kind: Kind.Raw, Bytes.Length: 13 } six) throw NoTemplate("a load case record of the shape SAP2000 26.3 saved");
+            six.Bytes = (byte[])six.Bytes.Clone();
+            BinaryPrimitives.WriteInt32LittleEndian(six.Bytes.AsSpan(4), place);
+        }
         disp.Bytes = (byte[])disp.Bytes.Clone();
         block.Bytes = (byte[])block.Bytes.Clone();
         void Put(int at, double v) => BinaryPrimitives.WriteDoubleLittleEndian(block.Bytes.AsSpan(at), v);
@@ -120,7 +137,7 @@ public sealed partial class SdbEdits
         var place = initial is null ? 0 : cases.FindIndex(x => x.Field("Name")?.Text == initial) + 1;
         if (place == 0 && initial is not null) throw new InvalidDataException($"The model has no load case {initial}.");
         if (c.Items![6] is not { Kind: Kind.Raw, Bytes.Length: 13 } six) throw NoTemplate("a load case record of the shape SAP2000 26.3 saved");
-        if (place > 0 && cases[place - 1].Field("Type")!.Number is var t && c.Field("Type")!.Number is var own && !(t == own && own is 6 or 8 || t == 2 && own is 1 or 2 or 3 or 7 or 8 or 10)) throw Refused($"load case {name} starting from {initial}, which SAP2000 26.3's saves do not have (a nonlinear static case, or a nonlinear one of its own kind)");
+        if (place > 0 && cases[place - 1].Field("Type")!.Number is var t && c.Field("Type")!.Number is var own && !(t == own && own is 6 or 8 || t == 2 && own is 1 or 2 or 3 or 7 or 8 or 10 or 13 or 17)) throw Refused($"load case {name} starting from {initial}, which SAP2000 26.3's saves do not have (a nonlinear static case, or a nonlinear one of its own kind)");
         six.Bytes = (byte[])six.Bytes.Clone();
         BinaryPrimitives.WriteInt32LittleEndian(six.Bytes, place);
     }

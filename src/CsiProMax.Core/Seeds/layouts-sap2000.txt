@@ -72,7 +72,8 @@ S_StandardsData@1: i b b
 SECTIONARRAY@7: s:Name s s:Notes s:LibraryFile s:FileSection i:Material i o:Concrete i:Shape i s d:T3 d:T2 d:Tf d:Tw d:T2b d:Tfb d*10 d:Area d:J d:I33 d:I22 d:As2 d:As3 d:Z33 d:Z22 d:R33 d:R22 d d d d d d d:S33Top d:S33Bot d:S22Left d:S22Right d*8 L(d):Modifiers d i b i:Color b b d d:Cw d*5 b b b o:Bridge o:TimeDependent i L(o):Tendons b b b b d*5   # SAP2000 26: five more numbers at the end, 0 on every sample section
 SECTIONARRAY@6: s:Name s s:Notes s:LibraryFile s:FileSection i:Material i o:Concrete i:Shape i s d:T3 d:T2 d:Tf d:Tw d:T2b d:Tfb d*10 d:Area d:J d:I33 d:I22 d:As2 d:As3 d:Z33 d:Z22 d:R33 d:R22 d d d d d d d:S33Top d:S33Bot d:S22Left d:S22Right d*8 L(d):Modifiers d i b i:Color b b d d:Cw d*5 b b b o:Bridge o:TimeDependent i L(o):Tendons b b b b
 S_CP@1: b i:RebarMatL i:RebarMatC i d d d d d d i:ReinfConfig i:LateralReinf d:Cover i:NumBarsCirc i:NumBars3Dir i:NumBars2Dir b i:BarSizeL i:BarSizeC d:SpacingC i:NumCBars2 i:NumCBars3 i
-S_SectionBridge@1: i i i i i b b b b i i
+S_SectionBridge@1: i i i i i b b:HasParts i:PartCount L(o):Parts b i   # Parts: a Built Up I's (Z3 CPM-CP1, CPM-CP2, 2026-12-23), none on every other section
+S_BuiltUpItem@1: i:Type i:Section d:FyTop d:FyWeb d:FyBottom d:Thick d:Width i:Material x26   # Z3: Type 1 the I section, 2 the top plate, 3 the bottom one
 S_SectTimeDependentParam@1: i:TypeSize d d d
 S_TendonLayoutData@4: i b b b b d*12 b d o:Pick
 S_TendonPickData@2: d d d b b b b b i L(b) b
@@ -262,11 +263,11 @@ S_CalculatorTendon@1: i L(o):Points
 S_TendonPoint@2: i d*4
 S_SASSIControl@1: x124 L(o):SoilLayers
 S_SASSISoilLayer@1: i d*6 x6
-S_AreaHingeAssign@1: i i i b o:Overwrites g
+S_AreaHingeAssign@1: i i i b o:Overwrites g x14   # the 14 bytes are the area's own: an area with no design record has them too (SAS1, 2026-12-23)
 S_HingeOverwrites@3: b d b b d
-S_HingeProp@3: s:Name x7410   # P9 (2026-12-14): SAP2000's Moment M3 hinge with the Steel defaults (CPM-H9) and the one it generated for frame 213 (213H1), the same size
+S_HingeProp@3: s:Name x@S_HingeCurveData+432   # 7410 bytes for a hinge of one curve and SAP2000's surfaces, others with their own (Z1, Z2, 2026-12-23). P9 (2026-12-14): SAP2000's Moment M3 hinge with the Steel defaults (CPM-H9) and the one it generated for frame 213 (213H1), the same size
 G_d20bcf9b_e828_4e18_b851_65ab553d76c2@1: i s:Guid b g
-G_ebe18b27_f0c9_478c_aa38_282c25d14c14@1: i s:Guid x52 g x16
+G_ebe18b27_f0c9_478c_aa38_282c25d14c14@1: i s:Guid x52 g x2
 S_FrameHingeAssign@2: i:DistType i:Generated L(o):Hinges L(o):Results o:Overwrites o:Hinge x38   # SAP2000 26: a frame's hinge, its overwrites and its property; P12 (2026-12-14): a user-defined hinge (DistType 5) is one S_Hinge in Hinges and one S_FrameHingeResult, Generated 1 once SAP2000 made its hinge (0 when it could not, concrete frames)
 S_Hinge@8: x56 o:ASCE4117 o:ASCE4113 o:FEMA356 o:Caltrans
 HingeASCE4117@1: x242

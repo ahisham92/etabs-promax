@@ -1022,6 +1022,9 @@ public static class SdbModel
                 if (shape == 12)
                 {
                     Add(row, "Shape", "Auto Select", from + ".Shape (12)");
+                    // SAP2000's tables have no starting section (Z6a and Z6b export the same): the Engine's own column, given only for a
+                    // list that starts from a section chosen with Overwrite... (field 57's first byte), whose place ends field 56.
+                    if ((At(s, 57).Number & 1) == 1 && At(s, 56).Kind == Kind.Double) Add(row, "StartSection", Name(sections, BitConverter.DoubleToInt64Bits(At(s, 56).Double) >> 32, $"Section {name}'s starting section"), from + ".56 bytes 4-7 -> FrameSections");
                     Add(row, "Color", Color($"Section {name}", s.Field("Color")!.Number), from + ".Color");
                     continue;
                 }
@@ -1035,7 +1038,7 @@ public static class SdbModel
                 }
                 Add(row, "Material", Name(materials, s.Field("Material")!.Number, $"Section {name}'s material"), from + ".Material -> Materials");
                 // 28: the Trapezoidal FSEC2 of the SAP2000 26.3 save P1 (2026-12-14).
-                Add(row, "Shape", Word($"Section {name} shape", shape, (1, "I/Wide Flange"), (2, "Channel"), (3, "Tee"), (4, "Angle"), (6, "Box/Tube"), (7, "Pipe"), (8, "Rectangular"), (9, "Circle"), (10, "General"), (28, "Trapezoidal")), from + ".Shape"); // 6: big test D19011; 2 to 4: P4 2026-12-14
+                Add(row, "Shape", Word($"Section {name} shape", shape, (1, "I/Wide Flange"), (2, "Channel"), (3, "Tee"), (4, "Angle"), (6, "Box/Tube"), (7, "Pipe"), (8, "Rectangular"), (9, "Circle"), (10, "General"), (23, "Built Up I"), (28, "Trapezoidal")), from + ".Shape"); // 6: big test D19011; 2 to 4: P4 2026-12-14
                 // The dimensions each shape's row gives, as the export writes them.
                 string[] dims = shape switch
                 {
@@ -1044,7 +1047,7 @@ public static class SdbModel
                     7 => ["T3", "Tw"],
                     8 => ["T3", "T2"],
                     9 => ["T3"],
-                    10 => ["T3", "T2"],
+                    10 or 23 => ["T3", "T2"],
                     28 => ["T3", "T2", "T2b"],
                     _ => [],
                 };
@@ -1071,6 +1074,29 @@ public static class SdbModel
                 for (var k = 0; k < modifiers.Length && k < mods.Count; k++) Add(row, modifiers[k], N(mods[k].Double), $"{from}.Modifiers[{k}]");
                 if (At(s, 1).Text is { Length: > 0 } guid) Add(row, "GUID", guid, from + ".1");
                 if (s.Field("Notes")!.Text is { Length: > 0 } note) Add(row, "Notes", note, from + ".Notes");
+
+                // A Cover Plated I's own table: its I with the overwritten yield stresses, then its plates (Z3 CPM-CP1 and
+                // CPM-CP2, SAPSAVES26, 2026-12-23).
+                if (shape == 23 && s.Field("Bridge")?.Field("Parts")?.Items is { } parts)
+                    for (var k = 0; k < parts.Count; k++)
+                    {
+                        var p = parts[k];
+                        var pf = $"{from}.Parts[{k}]";
+                        var part = Row("FRAME SECTION PROPERTIES 07 - BUILT UP I");
+                        var type = p.Field("Type")!.Number;
+                        Add(part, "SectionName", name, from + ".Name");
+                        Add(part, "ItemType", Word($"Section {name} part", type, (1, "I Section"), (2, "Top Cover Plate"), (3, "Bottom Cover Plate")), pf + ".Type");
+                        if (type == 1)
+                        {
+                            Add(part, "ISection", Name(sections, p.Field("Section")!.Number, $"Section {name}'s I"), pf + ".Section -> FrameSections");
+                            foreach (var (w, f) in new[] { ("FyTF", "FyTop"), ("FyW", "FyWeb"), ("FyBF", "FyBottom") })
+                                if (p.Field(f)!.Double is > 0 and var fy) Add(part, w, N(fy), $"{pf}.{f}");
+                            continue;
+                        }
+                        Add(part, "Material", Name(materials, p.Field("Material")!.Number, $"Section {name}'s cover plate"), pf + ".Material -> Materials");
+                        Add(part, "Width", N(p.Field("Width")!.Double), pf + ".Width");
+                        Add(part, "Thick", N(p.Field("Thick")!.Double), pf + ".Thick");
+                    }
 
                 if (s.Field("Concrete") is { Items: not null } c)
                 {
@@ -1397,7 +1423,7 @@ public static class SdbModel
                 var h = hinges[i];
                 var name = h.Field("Name")!.Text;
                 // A hinge SAP2000 generated for a frame (P12: kind 2 at byte 7395 of the record) is its own, not input.
-                if (h.Items?[^1].Bytes is { Length: 7410 } gb && BitConverter.ToInt32(gb, 7395) == 2) continue;
+                if (SdbEdits.Generated(h)) continue;
                 if (SdbEdits.KindOf(h) is { } kind)
                 {
                     // One of the window's other hinge types with SAP2000's values (S10, 2026-12-22).
@@ -1407,6 +1433,18 @@ public static class SdbModel
                             var r = Row(table);
                             Add(r, "HingeName", name, $"BR.HingeProperties[{i}].Name");
                             foreach (var (k, v) in SdbEdits.HingeKind.Fields(fields)) Add(r, k, v, $"BR.HingeProperties[{i}] as S10's {kind.What}");
+                        }
+                    continue;
+                }
+                if (SdbEdits.ReadHingeM3(h) is null && SdbEdits.ReadHingeRows(h, materials) is { } own)
+                {
+                    // Force controlled, interacting, fibre and parametric hinges with values of their own (Z1, Z2, 2026-12-23).
+                    foreach (var (table, rows) in own.Tables)
+                        foreach (var fields in rows)
+                        {
+                            var r = Row(table);
+                            Add(r, "HingeName", name, $"BR.HingeProperties[{i}].Name");
+                            foreach (var (k, v) in fields) Add(r, k, v, $"BR.HingeProperties[{i}] (Z1, Z2)");
                         }
                     continue;
                 }
@@ -1451,9 +1489,9 @@ public static class SdbModel
                 var k = BitConverter.ToInt32(x, 4);
                 if (k < 1 || k > props.Count) { notes.Add($"Frame {frame}'s hinge names no hinge property; left out."); continue; }
                 var p = props[k - 1];
-                if (p.Items?[^1].Bytes is { Length: 7410 } pb && BitConverter.ToInt32(pb, 7395) == 2)
+                if (SdbEdits.Generated(p))
                 {
-                    var src = BitConverter.ToInt32(pb, 7391);
+                    var src = SdbEdits.GeneratedFrom(p);
                     if (src < 1 || src > props.Count) { notes.Add($"Frame {frame}'s generated hinge names no hinge property; left out."); continue; }
                     p = props[src - 1];
                 }
@@ -1598,7 +1636,7 @@ public static class SdbModel
             }
         }
 
-        static readonly (long, string)[] SegmentTypes = [(1, "Start of Tendon"), (3, "Linear"), (6, "Parabola End Point"), (7, "Parabola Intermediate Point")]; // 3: sap-kinds-am T01
+        static readonly (long, string)[] SegmentTypes = [(1, "Start of Tendon"), (3, "Linear"), (6, "Parabola End Point"), (7, "Parabola Intermediate Point"), (8, "Circle End Point"), (9, "Circle Intermediate Point")]; // 8, 9: Z5 TC1, 2026-12-23; // 3: sap-kinds-am T01
 
         /// <summary>A tendon's tables (big test D19011, Ahmed's real model, 2026-12-05): its joints, its section (the
         /// frame's section number is the tendon section's place), the discretization length and its segments, the
@@ -2045,7 +2083,7 @@ public static class SdbModel
                 var type = c.Field("Type")!.Number;
                 var row = Row("LOAD CASE DEFINITIONS");
                 Add(row, "Case", name, from + ".Name");
-                Add(row, "Type", Word($"Load case {name} type", type, (1, "LinStatic"), (2, "NonStatic"), (3, "LinModal"), (4, "LinRespSpec"), (5, "LinModHist"), (6, "NonModHist"), (7, "LinDirHist"), (8, "NonDirHist"), (10, "LinBuckling"), (11, "LinSteady"), (12, "LinPower"), (16, "StagedConst"), (13, "LinMSStat"), (14, "Hyperstatic"), (9, "LinMoving")), from + ".Type"); // 13: a wave pattern's own case (sap-vars y005); 4, 7: P16a; 9: P17c
+                Add(row, "Type", Word($"Load case {name} type", type, (1, "LinStatic"), (2, "NonStatic"), (3, "LinModal"), (4, "LinRespSpec"), (5, "LinModHist"), (6, "NonModHist"), (7, "LinDirHist"), (8, "NonDirHist"), (10, "LinBuckling"), (11, "LinSteady"), (12, "LinPower"), (16, "StagedConst"), (13, "LinMSStat"), (17, "NonMSStat"), (14, "Hyperstatic"), (9, "LinMoving")), from + ".Type"); // 13: a wave pattern's own case (sap-vars y005); 4, 7: P16a; 9: P17c
                 // The initial condition: the first number of the block after the type, the case it starts from (1-based),
                 // 0 for zero (sap-vars v063: LS2 from NL1). An RS case has none in SAP2000's export but its modal case,
                 // the place at bytes 4-7 (P17a CPM-RSM on CPM-MOD); a hyperstatic case its base case at bytes 8-11 (P17a CPM-HYP).
@@ -2053,7 +2091,7 @@ public static class SdbModel
                 if (type == 4) Add(row, "ModalCase", Name(cases, BitConverter.ToInt32(At(c, 6).Bytes, 4), $"Load case {name}'s modal case"), from + ".6 bytes 4-7 -> LoadCases");
                 // A steady state or PSD case solved by modes shows its modal case in place of a start (W7).
                 else if (type is not (11 or 12) || BitConverter.ToInt32(At(c, 6).Bytes, 4) == 0) Add(row, "InitialCond", initial == 0 ? "Zero" : Name(cases, initial, $"Load case {name}'s initial case"), from + ".6 bytes 0-3 -> LoadCases");
-                if (type is 5 or 6 || type is 11 or 12 && BitConverter.ToInt32(At(c, 6).Bytes, 4) != 0) Add(row, "ModalCase", Name(cases, BitConverter.ToInt32(At(c, 6).Bytes, 4), $"Load case {name}'s modal case"), from + ".6 bytes 4-7 -> LoadCases (S06)");
+                if (type is 5 or 6 || type is 7 or 8 or 11 or 12 && BitConverter.ToInt32(At(c, 6).Bytes, 4) != 0) Add(row, "ModalCase", Name(cases, BitConverter.ToInt32(At(c, 6).Bytes, 4), $"Load case {name}'s modal case"), from + ".6 bytes 4-7 -> LoadCases (S06)");
                 if (type == 14) Add(row, "BaseCase", Name(cases, BitConverter.ToInt32(At(c, 6).Bytes, 8), $"Load case {name}'s base case"), from + ".6 bytes 8-11 -> LoadCases");
                 // Design type and action, and whether each is the program's or the user's, and whether the case is run:
                 // whole numbers in the hysteretic damping block (sap-vars v060, v061, v062; the types are the load
@@ -2067,8 +2105,9 @@ public static class SdbModel
                     Add(row, "DesActOpt", Word($"Load case {name} design action option", BitConverter.ToInt32(b, 47), (0, "Prog Det"), (1, "User")), from + ".HystereticDamping[0] bytes 47-50");
                     Add(row, "DesignAct", Word($"Load case {name} design action", BitConverter.ToInt32(b, 43), (1, "Non-Composite"), (2, "Short-Term Composite"), (3, "Long-Term Composite"), (4, "Staged"), (5, "Other")), from + ".HystereticDamping[0] bytes 43-46");
                     // Byte 92 is proven for the static, nonlinear, modal and hyperstatic (D19011), response spectrum, history, buckling, steady state and PSD (W1, W3, W7) cases only: the wave pattern's own multi-step
-                    // case has 1 there too while SAP2000 shows it not run (sap-vars y005), so its run flag is elsewhere.
-                    if (type is 1 or 2 or 3 or 14 or (>= 4 and <= 8) or 10 or 11 or 12 or 16) Add(row, "RunCase", b[92] != 0 ? "Yes" : "No", from + ".HystereticDamping[0] byte 92");
+                    // case has 1 there too while SAP2000 shows it not run (sap-vars y005), so its run flag is elsewhere; one of its own (field 5
+                    // 0) has it here (Z4 MSL and MSN, 2026-12-23).
+                    if (type is 1 or 2 or 3 or 14 or (>= 4 and <= 8) or 10 or 11 or 12 or 16 or 17 || type == 13 && At(c, 5).Number == 0) Add(row, "RunCase", b[92] != 0 ? "Yes" : "No", from + ".HystereticDamping[0] byte 92");
                 }
                 Add(row, "GUID", c.Field("Guid")!.Text, from + ".Guid");
                 if (c.Field("Notes")!.Text is { Length: > 0 } note) Add(row, "Notes", note, from + ".Notes");
@@ -2096,6 +2135,7 @@ public static class SdbModel
                 if (type == 10) { Buckling(c, from, name); continue; }
                 if (type == 16) { Settings(c, from, name, 16); Stages(c, from, name); continue; }
                 if (type is 11 or 12) { SteadyOrPower(c, from, name, type == 11 ? "STEADY STATE" : "POWER SPECTRAL DENSITY"); continue; }
+                if (type is 13 or 17) { if (type == 17) Settings(c, from, name, 17); MultiStep(c, from, name); continue; }
                 if (type is not (1 or 2)) continue; // a nonlinear static case lists its loads in the same table (SAP2000 26.3 export)
                 if (type == 2) Settings(c, from, name, 2);
                 var loads = List(c, "Loads");
@@ -2249,6 +2289,31 @@ public static class SdbModel
             }
         }
 
+        /// <summary>The loads of a multi-step static case, linear or nonlinear, with the steps each uses where they are not
+        /// SAP2000's own (Z4 MSL and MSN, 2026-12-23).</summary>
+        void MultiStep(Value c, string from, string name)
+        {
+            var loads = List(c, "Loads");
+            for (var k = 0; k < loads.Count; k++)
+            {
+                var (l, lf) = (loads[k], $"{from}.Loads[{k}]");
+                var r = Row(SdbSave.MultiStepTable);
+                Add(r, "Case", name, from + ".Name");
+                var kind = l.Field("LoadType")!.Number;
+                Add(r, "LoadType", Word($"Load case {name} load type", kind, (1, "Load pattern")), lf + ".LoadType");
+                if (kind != 1) continue;
+                var pattern = Name(patterns, l.Field("LoadPattern")!.Number, $"Load case {name}'s pattern");
+                Add(r, "LoadName", pattern, lf + ".LoadPattern -> LoadPatterns");
+                Add(r, "LoadSF", N(l.Field("ScaleFactor")!.Double), lf + ".ScaleFactor");
+                if (SdbEdits.StepsOf(l, pattern ?? "") is not { } s) { notes.Add($"Load case {name}: the steps of its load {pattern} are not learnt yet; left out."); continue; }
+                if (!s.User && s.Start == 1 && s.Extrapolate == "Last Step") continue;
+                Add(r, "StepRange", s.User ? "User" : "All", lf + ".8 byte 29");
+                if (s.User) { Add(r, "FirstStep", s.First.ToString(CultureInfo.InvariantCulture), lf + ".8 byte 33"); Add(r, "LastStep", s.Last.ToString(CultureInfo.InvariantCulture), lf + ".8 byte 37"); }
+                Add(r, "StartStep", s.Start.ToString(CultureInfo.InvariantCulture), lf + ".8 byte 41");
+                Add(r, "Extrapolate", s.Extrapolate, lf + ".8 byte 45");
+            }
+        }
+
         // Every setting of the case, by SAP2000's tables (SdbEdits.CaseFields; V1 and V2, 2026-12-22).
         void Settings(Value c, string from, string name, int type)
         {
@@ -2266,14 +2331,18 @@ public static class SdbModel
         /// tables (W2, W3 of 2026-12-22).</summary>
         void Damping(Value c, string from, string name, int type)
         {
-            if (SdbEdits.CaseDamping.Of(c) is not { } d) return;
-            foreach (var (table, rows) in d.Rows(type))
+            if (type is 7 or 8 && SdbEdits.CaseDamping.Of(c, additional: true) is { } added) Rows(added, SdbEdits.CaseDamping.Additional);
+            if (SdbEdits.CaseDamping.Of(c) is { } d) Rows(d, type);
+            void Rows(SdbEdits.CaseDamping damping, int of)
+            {
+            foreach (var (table, rows) in damping.Rows(of))
                 foreach (var fields in rows)
                 {
                     var r = Row(table);
                     Add(r, "Case", name, from + ".Name");
                     foreach (var (field, value) in fields) Add(r, field, value, from + " damping (W2, W3)");
                 }
+            }
         }
 
         // A staged construction case (type 16) as S08 and V5 saved CPM-STG: stages that add the group ALL (1), take a frame away (2)

@@ -479,7 +479,7 @@ public static class LiveBridge
     /// <summary>CSI ProMax's text file of the model, for the program it is for (the same writers as the Engine's run).</summary>
     internal static string Text(StructuralModel m) => m.Target switch
     {
-        "sap2000" => S2k.S2kWriter.Write(m, "model.s2k").Text,
+        "sap2000" => S2k.S2kWriter.ForProgram(S2k.S2kWriter.Write(m, "model.s2k").Text),
         "safe" => F2k.F2kWriter.Write(m).Text,
         _ => E2k.E2kWriter.Write(m),
     };
