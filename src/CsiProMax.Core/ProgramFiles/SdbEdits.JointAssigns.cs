@@ -88,6 +88,30 @@ public sealed partial class SdbEdits
         SetAxes(joint.Items[JAxes2], JointAxes(0, 0, 0));
     }
 
+    internal const string SpringTable = "JOINT SPRING ASSIGNMENTS 1 - UNCOUPLED", CoupledSpringTable = "JOINT SPRING ASSIGNMENTS 2 - COUPLED";
+
+    /// <summary>The columns of the coupled table, which are the record's 21 numbers in their order, and the places of the uncoupled six.</summary>
+    internal static readonly string[] SpringFields = ["U1", "U1U2", "U2", "U1U3", "U2U3", "U3", "U1R1", "U2R1", "U3R1", "R1", "U1R2", "U2R2", "U3R2", "R1R2", "R2", "U1R3", "U2R3", "U3R3", "R1R3", "R2R3", "R3"];
+    internal static readonly int[] SpringDiagonal = [0, 2, 5, 9, 14, 20];
+
+    /// <summary>Gives a joint its springs, the 21 numbers of SpringFields, in GLOBAL or its own axes; null takes them off. A joint has one record.</summary>
+    public void SetJointSprings(string joint, bool local, double[]? all)
+    {
+        Unlocked();
+        var place = PointPlace(joint);
+        var had = root.Field("JointSprings")?.Items?.Find(s => s.Field("Point")?.Number == place);
+        if (all is null)
+        {
+            TakeOut("JointSprings", had ?? throw new InvalidDataException($"Joint {joint} has no springs."));
+            return;
+        }
+        if (had is null) { AddJointSprings(joint, [.. SpringDiagonal.Select(k => all[k])]); had = root.Field("JointSprings")!.Items!.Find(s => s.Field("Point")?.Number == place)!; }
+        SetDoubles(had.Field("Springs")!, all);
+        had.Items![3].Number = local ? -1 : 1;
+        if (local) NotProven($"joint {joint}'s springs in its own axes");
+        if (Enumerable.Range(0, 21).Any(k => !SpringDiagonal.Contains(k) && all[k] != 0)) NotProven($"joint {joint}'s coupled springs");
+    }
+
     /// <summary>Gives a joint its added mass, by mass or by weight, in GLOBAL or its own axes; null takes it off. A joint has one record.</summary>
     public void SetJointMass(string joint, bool byWeight, bool local, double[]? six)
     {

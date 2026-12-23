@@ -3241,8 +3241,9 @@ public sealed partial class SdbEdits
     internal static readonly string[] DiaphragmAxes = ["X", "Y", "Z", "Auto"];
 
     /// <summary>The place of a constraint's coordinate system in the bytes after its switches (1 GLOBAL, then the systems in
-    /// their order: DD1's DXCSYS1 2, DXCSYS2 3), and of a diaphragm's "assign a different diaphragm to each level" (DMULTI).</summary>
-    internal const int ConstraintSystem = 18, ConstraintMultiLevel = 58;
+    /// their order: DD1's DXCSYS1 2, DXCSYS2 3), and of a diaphragm's "assign a different diaphragm to each level" (DMULTI)
+    /// and "semi-rigid" (Q4b, 2026-12-23: Q-D2, the only change from Q4a).</summary>
+    internal const int ConstraintSystem = 18, ConstraintMultiLevel = 58, ConstraintSemiRigid = 73;
 
     /// <summary>A constraint's coordinate system, by its place.</summary>
     internal static long ConstraintSystemOf(Value c) => BitConverter.ToInt32(ConstraintRest(c), ConstraintSystem);
@@ -3256,7 +3257,7 @@ public sealed partial class SdbEdits
 
     /// <summary>Adds a diaphragm constraint about an axis (X, Y, Z or Auto) of a coordinate system, one for each level or not,
     /// as the Constraint Definitions - Diaphragm table saved DD1's thirteen (2026-12-23).</summary>
-    public void AddDiaphragm(string name, string axis, string? system, bool multiLevel)
+    public void AddDiaphragm(string name, string axis, string? system, bool multiLevel, bool semiRigid = false)
     {
         var code = Array.FindIndex(DiaphragmAxes, a => a.Equals(axis, StringComparison.OrdinalIgnoreCase)) + 1;
         if (code == 0) throw Refused($"diaphragm {name} about axis {axis}");
@@ -3274,6 +3275,7 @@ public sealed partial class SdbEdits
         var rest = (byte[])DiaphragmZ.Clone();
         BitConverter.TryWriteBytes(rest.AsSpan(ConstraintSystem), place);
         rest[ConstraintMultiLevel] = (byte)(multiLevel ? 1 : 0);
+        rest[ConstraintSemiRigid] = (byte)(semiRigid ? 1 : 0);
         SetConstraintRest(c, rest);
         list.Add(c);
         Recount("Constraints");
@@ -3320,11 +3322,7 @@ public sealed partial class SdbEdits
         var list = List("Constraints");
         var c = list.FindIndex(x => x.Field("Name")?.Text == name);
         if (c < 0) throw new InvalidDataException($"The model has no constraint {name}.");
-        // An auto load keeps its rigid diaphragms by their constraint's place (P1's winds, S04's Q-ECC); no save shows one renumbered.
-        var used = (root.Field("AutoWindLoads")?.Items ?? []).Select(w => w.Field("Exposure")?.Field("Diaphragms")).Concat((root.Field("AutoSeismicLoads")?.Items ?? []).Select(q => q.Field("EccDiaphragms")))
-            .Concat((root.Field("AutoSeismicLoads")?.Items ?? []).Select(q => q.Field("User")?.Field("Diaphragms")))
-            .Concat((root.Field("LoadCases")?.Items ?? []).Select(x => x.Field("HystereticDamping")?.Items?.FirstOrDefault()?.Items?.Find(l => l.Name == "EccDiaphragms")));
-        if (used.Any(d => d?.Items?.Any(x => x.Number >= c + 1) == true)) throw Refused($"deleting constraint {name} while an auto wind or seismic load or a response spectrum case is on it or on a diaphragm after it");
+        ConstraintLeavesLoads(name, c + 1);
         list.RemoveAt(c);
         Recount("Constraints");
         if (root.Field("ConstraintJoints")?.Items is not { } joints) return;
@@ -4311,10 +4309,8 @@ public sealed partial class SdbEdits
         var frames = List("Frames");
         var frame = Find(frames, FName, name, "frame", "S_LINEOBJECTS", 4);
         var place = frames.IndexOf(frame) + 1;
-        // Gravity loads name their frame by place, as every other load of a frame does: they go with it or move down one (Renumbered). No save
-        // shows that for this kind, so it is named as not proven (Ahmed 2026-12-23: nothing refused for want of a save).
-        if ((root.Field("FrameGravityLoads")?.Items ?? []).Any(r => r.Field("Frame")?.Number >= place))
-            NotProven($"frame {name} deleted at or before a frame with a gravity load");
+        // Gravity loads name their frame by place, as every other load of a frame does: they go with it or move down one (Renumbered),
+        // as SAP2000 saved it: frame 215 of 214, 215 and 216, each with gravity, strain and deformation loads (Q4d, 2026-12-23).
         var hinges = HingeList();
         if (hinges.Count != frames.Count) throw NoTemplate("a hinge assignment for every frame");
         if (StagedObjects(1).FirstOrDefault(x => x.Place.Number == place) is { Place: not null } staged) throw Refused($"deleting frame {name}, which load case {staged.Case} names");
