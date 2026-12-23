@@ -6,7 +6,7 @@ so ("Not proven: ..."). An item leaves this list when a save of the program show
 
 | What | Built from | What a save would show |
 | --- | --- | --- |
-| Section Designer: a shape turned (ROT), but a rectangle by 90 degrees; a wall's or a polygon's own bars by their number; the bars of a polygon drawn counter-clockwise; bars at the ends of a line or an arc; the Other design type on a steel | SDALL and SDBAR: a turned shape's record, area, inertias and plastic moduli are ETABS's and its torsion constant is within 0.1% (3% on a steel I), but the shear areas ETABS gives a rectangle turned 15, 30 and 45 degrees are up to 26% under ours | The rule for the shear areas of a turned shape; the others drawn in ETABS and saved |
+| Section Designer: a steel shape turned (ROT); an L of another size than the seven of SDALL and SDBAR; a wall's or a polygon's own bars by their number; the bars of a polygon drawn counter-clockwise; bars at the ends of a line or an arc; the Other design type on a steel | SDALL and SDBAR: a turned steel I's record, area, inertias, plastic moduli and shear areas are ETABS's, its torsion constant is 2.6% under ETABS's. The torsion constant of one L in seven is a fifth less than the rule gives, and no reason was found | A steel I turned 15 and 45 degrees and its torsion constant, for the mesh ETABS uses there; the others drawn in ETABS and saved |
 | Steel Connection Design preferences: weights, bolt sizes, gaps, spacings, weld and plate settings on each tab | The record's own names, and the form's defaults against a file of ETABS's in inches | One changed value on each tab, OK, save (needs the steel connection licence) |
 | File > Import > .DXF File: a floor plan's Joints, Columns (blocks), Openings, Layer A and B Strips and Tendon Layouts, a Global Up Direction other than Z, floors from 3D faces and older polylines, and the unit of Ignore Lines Shorter Than in a model not in mm | The Draw menu's own objects; a drawing's axis turned the short way to Z; CSI's help for the form (3D faces and polylines are floors or openings). Of a tendon a drawing has the plan only, so Tendon Data asks for the rest once, for all of them | One floor plan with an item on each layer, and one 3D model with Y up, imported in ETABS and saved |
 | Steel I, angle, pipe and concrete trapezoid sizes ETABS was not seen to make: any in inches or a new one in metres; in mm very thin or small parts, or a trapezoid almost a rectangle or very wide | The rules that give ETABS's values in mm | The same sizes made in ETABS, their section properties. Shear areas can be 0.7% off (5% on a trapezoid whose bottom is a hair wider than its top), the torsion constant 1.9% |
@@ -37,13 +37,17 @@ Proven since (2026-12-23, ETABS 23.2 on Ahmed's PC):
 - A 3D model's .dxf lines on a column and a beam that are there, and a new brace: as ETABS's own import (W32): no second frame, the beam at insertion
   point 8, the base joint pinned.
 - An L: the torsion constants of six sizes are ETABS's. Of a seventh, 600 x 500 x 150 x 200, ETABS's is 20% under the rule.
+- An L: the torsion constants of all seven sizes are ETABS's. On one, 600 x 500 x 150 x 200, ETABS leaves the left column of its mesh out,
+  which makes it a fifth less.
+- The shear areas of a drawn section: ETABS's rule is found (SdShapes.ShearArea) and gives its own values to the last digits on every shape of
+  SDALL and SDBAR, upright, turned by any angle and several together, and on E9's mixed section; a steel pipe's are within 0.006%.
+- A concrete shape turned by any angle: ETABS's record and values; the torsion constant is within 0.1%.
 - One concrete rectangle to be designed, or wider than deep: ETABS's own two (NP-SD-DESIGN, NP-SD-WIDE) have our values.
 - Section Designer: every other shape (concrete rectangle, circle, tee, box, pipe, cross, straight wall, sector and polygon; steel I, channel,
   tee, angle, tube, pipe, plate, rod and arc; one bar, a line, rectangle, circle and arc of bars; reference points, lines and circles),
   several together, a rectangle and a circle with bars of their own, and the composite column and Other design types. SDALL holds ETABS's own
   record of each, which ours equals, and ETABS opened nine of our sections and saved them unchanged (NP04). Area, inertias and
-  plastic moduli are ETABS's; the torsion constant is within 0.5%. The shear areas are ETABS's on one upright rectangle; on other shapes they
-  are within 0.6%, but 2.4% on a round steel shape, 3% on E9's mixed section and 5% on a sector.
+  plastic moduli are ETABS's; the torsion constant is within 0.5%.
 
 Strain gauges are in the .EDB and the .e2k as ETABS 23.2 Plus saved them (GA1 and GA3 on Ahmed's PC, 2026-12-23): every direction
 and kind, record for record. Only a gauge with no property is not proven, and the layout of the two forms.
