@@ -159,6 +159,9 @@ static class SdbSingleChangeTests
                          ("Case - Modal 1 - General", "LinModal", true), ("Case - Modal History 1 - General", "LinModal", false), ("Case - Modal History 6 - Nonlinear Parameters", "LinModHist", false), ("Case - Moving Load 1 - Lane Assignments", "LinMoving", true) })
                 if (SapLoadTables.OfType(table, type) != stays) throw new Exception($"{table} for {type}");
         });
+        // CPM_SAP_PROOF = the Engine's files of changes put together (CPM_SAP_SINGLE_KEEP) | what SAP2000 saved of them | a report to write.
+        if (Environment.GetEnvironmentVariable("CPM_SAP_PROOF")?.Split('|') is [var ours, var theirs, var proof])
+            yield return ("sdb single changes: every value in the packed files is still there in what SAP2000 saved (CPM_SAP_PROOF)", () => Proof(ours, theirs, proof));
         if (Environment.GetEnvironmentVariable("CPM_SAP_SINGLE") is not { Length: > 0 } folder) yield break;
         // CPM_SAP_SINGLE_SEED = a file to make: the model with everything the option cases add in it, so the kinds the model has none
         // of are there to be changed.
@@ -210,8 +213,65 @@ static class SdbSingleChangeTests
             Console.WriteLine($"      {items.Count} items; {string.Join("; ", r.Edits)}" + (said.Count > 0 ? " NOT RUN: " + string.Join("; ", said) : "") + string.Join("; ", r.Refused));
             if (said.Count + r.Refused.Count > 0) throw new Exception(string.Join("; ", said.Concat(r.Refused)));
             if (r.Edits.FirstOrDefault(e => e.EndsWith("'s notes", StringComparison.Ordinal)) is { } gone) throw new Exception("a note went with another change: " + gone);
+            // Two changes of one thing in one save, refused until 2026-12-23: a tendon section's note and colour, a pattern's type and its case set not to run.
+            var lines = Lines(TextOf(file));
+            foreach (var x in Rows(lines))
+                foreach (var (table, key, of, field, to) in new[] { ("TENDON SECTION DEFINITIONS", "TendonSect", tendon, "Notes", "Both"), ("TENDON SECTION DEFINITIONS", "TendonSect", tendon, "Color", "Orange"),
+                             ("LOAD PATTERN DEFINITIONS", "LoadPat", load, "DesignType", "Live"), ("LOAD CASE DEFINITIONS", "Case", load, "RunCase", "No") })
+                    if (x.Table == table && of is not null && x[key] == of) lines[x.Line] = Changed(lines[x.Line], field, to);
+            var both = S2kReader.Read(string.Join('\n', lines), "both").Model;
+            both.Target = "sap2000";
+            if (SdbSave.Save(file, both, noted + ".out") is { Written: false } no) throw new Exception("two changes together: " + string.Join("; ", no.Refused));
         }
         finally { File.Delete(noted); File.Delete(noted + ".out"); }
+    }
+
+    static bool Alike(string? x, string y) => x is not null && (x.Replace("\"", "").Equals(y.Replace("\"", ""), StringComparison.OrdinalIgnoreCase)
+        || double.TryParse(x, NumberStyles.Float, CultureInfo.InvariantCulture, out var p) && double.TryParse(y, NumberStyles.Float, CultureInfo.InvariantCulture, out var q) && Math.Abs(p - q) <= 1e-6 * Math.Max(1e-6, Math.Abs(q)));
+
+    // Each changed value looked up in SAP2000's own text of the file it saved, and every row SAP2000 has otherwise than the Engine wrote it,
+    // but for those it has otherwise in the file with no change (<model>-00) too.
+    static void Proof(string ours, string theirs, string report)
+    {
+        static Dictionary<string, List<Dictionary<string, string>>> Read(string text) => CsiProMax.CsiTables.CsiTableText.Parse(text);
+        static string Say(Dictionary<string, string> r) => string.Join("   ", r.Where(f => f.Value.Length > 0 && f.Value != "~NothingString~" && f.Key != "GUID" && !(f.Key == "AutoType" && f.Value == "None")).OrderBy(f => f.Key, StringComparer.OrdinalIgnoreCase).Select(f => f.Key + "="
+            + (double.TryParse(f.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var n) ? (Math.Abs(n) < 1e-9 ? 0 : n).ToString("G6", CultureInfo.InvariantCulture) : f.Value.ToUpperInvariant())));
+        static HashSet<string> Flat(Dictionary<string, List<Dictionary<string, string>>> t, HashSet<string> tables) => t.Where(x => tables.Contains(x.Key) && x.Key != "PROGRAM CONTROL").SelectMany(x => x.Value.Select(r => x.Key + ": " + Say(r))).ToHashSet(StringComparer.Ordinal);
+        var output = new List<string>();
+        var (kept, not, missing) = (0, 0, 0);
+        foreach (var group in Directory.GetFiles(ours, "*.sdb").OrderBy(f => f, StringComparer.Ordinal).GroupBy(f => Path.GetFileNameWithoutExtension(f).Split('-')[0]))
+        {
+            var usual = new HashSet<string>(StringComparer.Ordinal);
+            var list = Path.Combine(ours, group.Key + ".changes.tsv");
+            var changes = File.Exists(list) ? File.ReadLines(list).Select(l => l.Split('\t')).Where(l => l[1] == "CHANGE").ToLookup(l => l[0]) : Array.Empty<string[]>().ToLookup(l => l[0]);
+            foreach (var file in group)
+            {
+                var name = Path.GetFileNameWithoutExtension(file);
+                var saved = Path.Combine(theirs, name, name + ".$2k");
+                if (!File.Exists(saved)) { output.Add($"{name}\tNOT SAVED BY SAP2000"); missing++; continue; }
+                var (sap, mine) = (Read(File.ReadAllText(saved)), Read(SdbModel.S2k(ProgramFile.Read(file)).Text));
+                var both = sap.Keys.Intersect(mine.Keys, StringComparer.OrdinalIgnoreCase).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                var (a, b) = (Flat(mine, both), Flat(sap, both));
+                var other = a.Except(b).Select(x => "ENGINE\t" + x).Concat(b.Except(a).Select(x => "SAP2000\t" + x)).ToList();
+                if (name.EndsWith("-00", StringComparison.Ordinal)) usual = other.ToHashSet(StringComparer.Ordinal);
+                else output.AddRange(other.Where(x => !usual.Contains(x)).Select(x => $"{name}\tROW\t{x}"));
+                foreach (var c in changes[name])
+                {
+                    var (table, field) = (c[2].Split('|')[0], c[2].Split('|')[^1].Split(' ')[0]);
+                    var key = Token.Match(c[5]);
+                    // The key itself may have another value in this file (a rename beside it), so the Engine's rows say which rows to look at.
+                    var where = (mine.GetValueOrDefault(table) ?? []).Where(r => Alike(r.GetValueOrDefault(field) ?? "", c[4])).Select(r => r.GetValueOrDefault(key.Groups[1].Value) ?? "").ToHashSet(StringComparer.OrdinalIgnoreCase);
+                    var its = key.Groups[2].Value.Trim('"');
+                    if (where.Contains(its)) where = new(StringComparer.OrdinalIgnoreCase) { its };
+                    var rows = (sap.GetValueOrDefault(table) ?? []).Where(r => where.Contains(r.GetValueOrDefault(key.Groups[1].Value) ?? "")).ToList();
+                    var ok = rows.Exists(r => Alike(r.GetValueOrDefault(field) ?? "", c[4]));
+                    if (ok) kept++; else not++;
+                    output.Add($"{name}\t{(ok ? "KEPT" : "NOT KEPT")}\t{c[2]}\t{c[3]}\t{c[4]}\t{key.Value}\t{(ok ? "" : "SAP2000 has: " + string.Join(" / ", rows.Select(r => r.GetValueOrDefault(field) ?? "(none)").Distinct().Take(4)))}");
+                }
+            }
+        }
+        File.WriteAllLines(report, output);
+        Console.WriteLine($"      {kept} values kept, {not} not, {missing} files not saved, {output.Count(o => o.Contains("\tROW\t"))} rows otherwise");
     }
 
     static void Seed(string file, string into)
@@ -426,6 +486,9 @@ static class SdbSingleChangeTests
             Try(which[..(which.Count / 2)], true);
             Try(which[(which.Count / 2)..], true);
         }
+        // CPM_SAP_SINGLE_KEEP = a folder: the changes CPM_SAP_SINGLE_GOOD lists (What, Was, To) are put together in as few files as they
+        // fit in, with a list of what each holds, for SAP2000 to open and save (coordinator 2026-12-23: prove the not proven ones).
+        if (Env("KEEP") is { } keep) { Pack(keep); return; }
         var size = int.Parse(Env("BATCH") ?? "8");
         var left = Enumerable.Range(0, cases.Count).Where(i => !held.Contains($"{cases[i].What}\t{cases[i].Was}\t{cases[i].To}")).GroupBy(i => cases[i].Line).Select(g => new Queue<int>(g)).ToList();
         if (Env("LIST") is { } listed) { File.WriteAllLines(listed, cases.Select(c => $"{c.What}\t{c.Was}\t{c.To}")); return; }
@@ -438,5 +501,81 @@ static class SdbSingleChangeTests
             if (n % shard[1] == shard[0]) Try(batch);
         }
         File.Delete(work);
+
+        void Pack(string into)
+        {
+            Directory.CreateDirectory(into);
+            var good = File.ReadLines(Env("GOOD")!).ToHashSet();
+            var list = Path.Combine(into, name + ".changes.tsv");
+            var pending = Enumerable.Range(0, cases.Count).Where(i => good.Contains($"{cases[i].What}\t{cases[i].Was}\t{cases[i].To}")).ToList();
+            Console.WriteLine($"      {pending.Count} changes to pack");
+            string Field(int i) => cases[i].What.Split('|')[^1].Split(' ')[0];
+            bool Renamed(int i) => cases[i].What.EndsWith(" renamed", StringComparison.Ordinal);
+            // An object's joints one at a time: two of them given the same other joint make no object.
+            var (made, alone, tries) = (0, pending.Where(i => cases[i].What.StartsWith("CONNECTIVITY", StringComparison.Ordinal)).ToHashSet(), new Dictionary<int, int>());
+            void Keep(List<int> which)
+            {
+                if (which.Count == 0) return;
+                string said;
+                List<int> lost = [];
+                try
+                {
+                    var s = Save(which, work);
+                    if (s.Written)
+                    {
+                        var saved = CsiProMax.CsiTables.CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(work)).Text);
+                        lost = which.Where(i => !Holds(i, saved)).ToList();
+                        if (which.Count == lost.Count) { Later(which); return; }
+                        var stem = $"{name}-{++made:00}";
+                        File.Copy(work, Path.Combine(into, stem + ".sdb"), true);
+                        File.AppendAllLines(list, which.Except(lost).Select(i => $"{stem}\tCHANGE\t{cases[i].What}\t{cases[i].Was}\t{cases[i].To}\t{Token.Match(lines[cases[i].Line]).Value}").Concat(s.NotProven.Select(x => $"{stem}\tNOT PROVEN\t{x}")));
+                        pending.RemoveAll(i => which.Contains(i) && !lost.Contains(i));
+                        Later(lost);
+                        return;
+                    }
+                    said = string.Join("; ", s.Refused);
+                }
+                catch (Exception e) { said = e.Message; }
+                Console.WriteLine($"      {which.Count} refused, {clock.Elapsed.TotalSeconds:0} s: {(said.Length > 400 ? said[..400] : said)}");
+                // Those the refusal names wait for a later file, where each is the only change of its row; the rest go on.
+                string Key(int i) => Token.Match(lines[cases[i].Line]).Groups[2].Value.Trim('"');
+                var named = which.Where(i => said.Contains(cases[i].What.Split('|')[0], StringComparison.OrdinalIgnoreCase) || Regex.IsMatch(said, @"(?<!\w)" + Regex.Escape(Key(i)) + @"(?!\w)", RegexOptions.IgnoreCase)).ToList();
+                if (which.Count == 1) { tries[which[0]] = 9; File.AppendAllText(list, $"-\tREFUSED\t{cases[which[0]].What}\t{cases[which[0]].To}\t{said.Replace('\n', ' ')}\n"); return; }
+                if (named.Count > 0 && named.Count < which.Count) { Later(named); Keep(which.Except(named).ToList()); return; }
+                Keep(which[..(which.Count / 2)]);
+                Keep(which[(which.Count / 2)..]);
+            }
+            void Later(List<int> which) { foreach (var i in which) { alone.Add(i); tries[i] = tries.GetValueOrDefault(i) + 1; } }
+            while (pending.Where(i => tries.GetValueOrDefault(i) < 4).ToList() is { Count: > 0 } left)
+            {
+                // One value a field, renames by themselves, and one that was refused or lost beside others of its row the only one of its row.
+                var renames = Renamed(left[0]);
+                var (taken, full, pick) = (new HashSet<(int, string)>(), new HashSet<int>(), new List<int>());
+                foreach (var i in left.Where(i => Renamed(i) == renames).OrderByDescending(alone.Contains))
+                {
+                    var line = cases[i].Line;
+                    if (pick.Count >= 250) break;
+                    bool Free(int at) => !full.Contains(at) && !(alone.Contains(i) && taken.Any(x => x.Item1 == at)) && !taken.Contains((at, Field(i)));
+                    // The row has another value of this field in this file: the same change on another row of its kind that has the field.
+                    if (!Free(line) && !renames && cases[i].To.Length > 0)
+                    {
+                        var (table, kind) = (cases[i].What.Split('|')[0], cases[i].What.Split('|')[1]);
+                        if (domains[table].Find(x => Free(x.Line) && x.Kind == kind && x[Field(i)] is { Length: > 0 } v && v != cases[i].To) is { } spare)
+                        {
+                            var (k, to) = (Field(i), cases[i].To);
+                            cases[i] = (cases[i].What, spare[k], to, spare.Line, l => l[spare.Line] = Changed(l[spare.Line], k, to));
+                            line = spare.Line;
+                        }
+                    }
+                    if (!Free(line)) continue;
+                    taken.Add((line, Field(i)));
+                    if (alone.Contains(i) || renames) full.Add(line);
+                    pick.Add(i);
+                }
+                Keep(pick);
+                Console.WriteLine($"      {made} files, {pending.Count} changes left, {clock.Elapsed.TotalSeconds:0} s");
+            }
+            File.AppendAllLines(list, pending.Select(i => $"-\tLEFT\t{cases[i].What}\t{cases[i].Was}\t{cases[i].To}"));
+        }
     }
 }

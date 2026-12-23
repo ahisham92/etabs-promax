@@ -1339,6 +1339,7 @@ public static class SdbModel
                 Add(row, "InComp", Yes(s.Field("NoIncompatible")!.Number == 0 ? 1 : 0), from + ".NoIncompatible (NP3b)");
                 Add(row, "Color", Color($"Solid property {name}", s.Field("Color")!.Number), from + ".Color");
                 if (At(s, 1).Text is { Length: > 0 } guid) Add(row, "GUID", guid, from + ".1");
+                if (s.Field("Notes") is { Text: { Length: > 0 } note }) Add(row, "Notes", note, from + ".Notes");
             }
         }
 

@@ -1234,6 +1234,8 @@ public static partial class SdbSave
         ("AREA SECTION PROPERTIES", "Section", "ShellSections", "area section"), ("LINK PROPERTY DEFINITIONS 01 - GENERAL", "Link", "LinkProperties", "link property"),
         ("LOAD PATTERN DEFINITIONS", "LoadPat", "LoadPatterns", "load pattern"), ("LOAD CASE DEFINITIONS", "Case", "LoadCases", "load case"),
         ("TENDON SECTION DEFINITIONS", "TendonSect", "TendonSections", "tendon section"), ("CABLE SECTION DEFINITIONS", "CableSect", "CableSections", "cable section"),
+        ("SOLID PROPERTY DEFINITIONS", "SolidProp", "SolidProperties", "solid property"),
+        ("LINK FREQUENCY DEPENDENT PROPERTIES 01 - GENERAL", "Link", "FDLinkProperties", "frequency dependent link property"),
     ];
 
     /// <summary>The notes typed on what the file has. Rows are compared without their notes (<see cref="Row"/>), so a note changed alone was left
@@ -3153,11 +3155,10 @@ public static partial class SdbSave
             {
                 if (!ByKey(was, table, key).TryGetValue(name, out var old) || Row(old) == Row(r)) continue;
                 var what = $"{(tendon ? "tendon" : "cable")} section {name}";
-                var fields = old.Keys.Union(r.Keys, StringComparer.OrdinalIgnoreCase).Where(k => k is not ("GUID" or "TorsConst" or "I" or "AS") && Value(S(old, k)) != Value(S(r, k))).ToList();
+                var fields = old.Keys.Union(r.Keys, StringComparer.OrdinalIgnoreCase).Where(k => k is not ("GUID" or "Notes" or "TorsConst" or "I" or "AS") && Value(S(old, k)) != Value(S(r, k))).ToList(); // its notes: NotesTyped
                 var area = S(r, "Specify") == "Diameter" && D(r, "Area") <= 0 ? Math.PI * D(r, "Diameter") * D(r, "Diameter") / 4 : D(r, "Area");
                 Handled(table, old);
                 Handled(table, r);
-                if (fields.Contains("Notes")) { No($"{what}'s notes"); continue; }
                 if (S(r, "Specify") is not ("" or "Area" or "Diameter") || S(r, "ModelOpt") is not ("" or "Loads" or "Elements") || S(r, "PreType") is not ("" or "Prestress" or "Post Tension") || area <= 0) { No($"{what} ({Row(r)})"); continue; }
                 string Either(string k) => S(r, k).Length > 0 ? S(r, k) : S(old, k);
                 var material = T(was, "MATERIAL PROPERTIES 01 - GENERAL").Concat(T(now, "MATERIAL PROPERTIES 01 - GENERAL")).Select(m => S(m, "Material")).FirstOrDefault(m => m.Equals(S(r, "Material"), StringComparison.OrdinalIgnoreCase)) ?? S(r, "Material");
