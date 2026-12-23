@@ -202,7 +202,7 @@ static class Safe227Tests
                 Check(d.Field("StudFu")!.Double is > 300000 and < 500000, $"a stud's Fu is {d.Field("StudFu")!.Double} kN/m2");
             });
             Deck("CPM-DU", "PROPTYPE", "\"Deck\"", "DECKTYPE", "\"Unfilled\"", "DECKMATERIAL", steel, "DECKRIBDEPTH", "0.075", "DECKRIBWIDTHTOP", "0.175", "DECKRIBWIDTHBOTTOM", "0.125", "DECKRIBSPACING", "0.3", "DECKSHEARTHICKNESS", "0.001", "DECKUNITWEIGHT", "0.11");
-            Deck("CPM-DS", "PROPTYPE", "\"Deck\"", "DECKTYPE", "\"SolidSlab\"", "CONCMATERIAL", concrete, "DECKSLABDEPTH", "0.13", "SHEARSTUDDIAM", "0.019", "SHEARSTUDHEIGHT", "0.15", "SHEARSTUDFU", "400000");
+            Deck("CPM-DS", "PROPTYPE", "\"Deck\"", "DECKTYPE", "\"Solid Slab\"", "CONCMATERIAL", concrete, "DECKSLABDEPTH", "0.13", "SHEARSTUDDIAM", "0.019", "SHEARSTUDHEIGHT", "0.15", "SHEARSTUDFU", "400000");
         });
     }
 }

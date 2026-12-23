@@ -23,7 +23,7 @@ static class EdbWaffleTests
             m.Materials.Add(new Material { Name = "C30", Lines = [["TYPE", "\"Concrete\""]] });
             var sp = PropertyDefs.SetShellType(m, "CPM-WF1", null, false, "Waffle", "ShellThin", 100, "C30", false, new PropertyDefs.Ribs(500, 160, 120, 800, 1, 900));
             Check(EdbSave.WaffleRibsOf(sp) == new EdbEdits.WaffleRibs(500, 160, 120, 800, 900) && sp.Thickness == 100, "ribs of " + string.Join(" ", sp.Lines[0]));
-            sp.Lines[0] = sp.Lines[0].Take(sp.Lines[0].IndexOf("SLABRIBSPACINGDIR2")).ToList();
+            sp.Lines[0] = sp.Lines[0].Take(sp.Lines[0].IndexOf("SLABRIBSPACING2")).ToList();
             Check(EdbSave.WaffleRibsOf(sp) is null, "a waffle slab without its spacing along axis 2");
         });
         if (File.Exists(Base) && File.Exists(Fs21))

@@ -467,7 +467,7 @@ static class PropertyTests
             Check(Run(link, "model_definitions", new { })["shell_sections"]!.AsArray().Single(x => x!["name"]!.GetValue<string>() == "Deck1")!["kind"]!.GetValue<string>() == "deck", "a deck is not a slab in the lists");
             Run(link, "define_deck", new { name = "Solid", deck_type = "Solid Slab", slab_material = mat, slab_depth = 0.15, stud_diameter = 0.019, stud_height = 0.1, stud_fu = 400000 });
             var solid = link.Model.ShellSections.Single(x => x.Name == "Solid");
-            Check(solid.Get("DECKTYPE") == "SolidSlab" && solid.Get("DECKMATERIAL") is null && solid.Thickness == 0.15, "a solid slab has no deck");
+            Check(solid.Get("DECKTYPE") == "Solid Slab" && solid.Get("DECKMATERIAL") is null && solid.Thickness == 0.15, "a solid slab has no deck");
             Run(link, "define_deck", new { name = "Bare", deck_type = "Unfilled", deck_material = mat, rib_depth = 0.075, rib_width_top = 0.175, rib_width_bottom = 0.125, rib_spacing = 0.3, shear_thickness = 0.001, unit_weight = 0.11 });
             Check(link.Model.ShellSections.Single(x => x.Name == "Bare").Get("CONCMATERIAL") is null, "an unfilled deck has no concrete");
             Run(link, "define_deck", new { name = "Deck2", was = "Deck1", deck_type = "Filled", slab_material = mat, deck_material = mat, slab_depth = 0.1, rib_depth = 0.075, rib_width_top = 0.175, rib_width_bottom = 0.125, rib_spacing = 0.3, shear_thickness = 0.001 });

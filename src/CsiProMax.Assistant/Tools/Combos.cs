@@ -384,6 +384,8 @@ public static class Combos
         // Strip forces: the strip, the station along it and the width of its cut; soil pressures: the shell joint it is at;
         // section cuts: the cut and its axes (SAP2000's DirCos fields, the same in every load case).
         "StripObject", "Strip", "Station", "CutWidth", "SpanID", "SectionCut", "AreaObject", "UniqueName", "ShellElm", "Joint", "Point",
+        // Diaphragm forces: where the joint is (added up as forces until the timed run of 2026-12-23 told them apart).
+        "X-Coor", "Y-Coor", "Z-Coor", "Unique Name",
     };
 
     /// <summary>A field the same in every load case, named by its start (SAP2000's section cut axes "DirCos1X" ...).</summary>
@@ -394,6 +396,13 @@ public static class Combos
     /// "XCentroidFX" ...). A combination built here leaves it blank, said in the notes, and the check does not compare it.
     /// </summary>
     internal static bool NotASum(string f) => f.Contains("Centroid", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// ETABS 23.2's Diaphragm Forces give a combination's maximum row the smallest value and its minimum row the largest, in
+    /// every column (the m5 capture of 2026-12-04 and the timed run of 2026-12-23): the forces are what the columns give, turned
+    /// round after the envelope. The rows built here are ETABS's.
+    /// </summary>
+    private static bool TurnedRound(string table) => ResultTools.Norm(table) == "diaphragmforces";
 
     private static readonly HashSet<string> CaseFields = new(StringComparer.OrdinalIgnoreCase) { "OutputCase", "Output Case", "CaseType", "Case Type", "StepType", "Step Type", "StepNum", "Step Num", "StepNumber", "StepLabel", "Step Label" };
 
@@ -425,6 +434,7 @@ public static class Combos
             return r;
         }
         var all = cases.Rows.ToList();
+        var turned = TurnedRound(table);
         var notBuilt = new List<string>();
         foreach (var combo in combos)
         {
@@ -437,7 +447,7 @@ public static class Combos
                 Array.Fill(row, "");
                 row[oc] = combo;
                 if (ct >= 0) row[ct] = "Combination";
-                if (st >= 0) row[st] = b.Texts.First(t => t.Name == "StepType").Values[i];
+                if (st >= 0) row[st] = b.Texts.First(t => t.Name == "StepType").Values[i] is var step && !turned ? step : step switch { "Max" => "Min", "Min" => "Max", _ => step };
                 foreach (var k in keys) row[k] = b.Texts.First(t => t.Name == f[k]).Values[i];
                 foreach (var v in values) row[v] = b.Numbers.First(n => n.Name == f[v]).Values[i].ToString("G10", CultureInfo.InvariantCulture);
                 all.Add(row);
