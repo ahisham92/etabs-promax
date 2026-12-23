@@ -904,6 +904,7 @@ public static partial class SdbSave
         }
         CasesAsExported(file, engine);
         WindsAsExported(engine);
+        AreaAssignsAsExported(engine);
         KeptCasesAsExported(engine);
         var o = new Dictionary<string, List<Dictionary<string, string>>>(StringComparer.OrdinalIgnoreCase);
         foreach (var (table, rows) in engine)
@@ -1312,6 +1313,9 @@ public static partial class SdbSave
         // A plane or asolid section's own fields, and the temperature of a temperature dependent material's rows (DB, 2026-12-23).
         ["JOINT LOCAL AXES ASSIGNMENTS 1 - TYPICAL"] = ["AdvanceAxes"],
         [SdbEdits.MassTable] = ["AutoBridge", "BridgeObj"], [SdbEdits.MassByWeightTable] = ["AutoBridge", "BridgeObj"],
+        // An area's mesh and overwrites have only the columns their own kind uses (Q1m2, Q1j, Q1k, 2026-12-23).
+        [SdbEdits.AreaMeshTable] = ["Number1", "Number2", "Max1", "Max2", "PtsFromLine", "PtsFromPt", "RotAngle", "GenMaxSize", "SubMeshSize"],
+        [SdbEdits.AreaThickTable] = ["ThickPat", "ThickPatSF", "Thick1", "Thick2", "Thick3", "Thick4"], [SdbEdits.AreaOffsetTable] = ["OffsetPat", "OffsetPatSF", "Offset1", "Offset2", "Offset3", "Offset4"],
         ["AREA SECTION PROPERTIES"] = ["Arc", "InComp", "CoordSys", "Type", "DrillDOF", "BendThick", "Thickness"],
         ["MATERIAL PROPERTIES 02 - BASIC MECHANICAL PROPERTIES"] = ["Temp"], ["MATERIAL PROPERTIES 03A - STEEL DATA"] = ["Temp"], ["MATERIAL PROPERTIES 03B - CONCRETE DATA"] = ["Temp"],
         ["MATERIAL PROPERTIES 03E - REBAR DATA"] = ["Temp"], ["MATERIAL PROPERTIES 03F - TENDON DATA"] = ["Temp"], ["MATERIAL PROPERTIES 06 - DAMPING PARAMETERS"] = ["Temp"], ["MATERIAL PROPERTIES 09 - ACCEPTANCE CRITERIA"] = ["Temp"] };
@@ -2030,6 +2034,7 @@ public static partial class SdbSave
             var a = S(r, "Area"); var v = Values(r, "f11", "f22", "f12", "m11", "m22", "m12", "v13", "v23", "MassMod", "WeightMod");
             Do($"area {a}: modifiers {string.Join(" ", v.Select(N))}", e => e.SetAreaModifiers(a, v)); return null;
         });
+        AreaAssignSteps(was, now, owned, Do, Handled);
         Each("AREA LOCAL AXES ASSIGNMENTS 1 - TYPICAL", "Area", r =>
         {
             var a = S(r, "Area"); var angle = D(r, "Angle");
