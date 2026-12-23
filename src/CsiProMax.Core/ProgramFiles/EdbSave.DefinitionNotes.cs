@@ -127,7 +127,7 @@ public static partial class EdbSave
             var text = f.Tables?.Values.Where(rows => rows.Count == 1).Select(rows => rows[0].GetValueOrDefault("FilletRad")).FirstOrDefault(v => v is not null);
             if (text is null || !E2k.E2kText.TryNumber(text, out var r)) continue;
             if (f.Number("D") is not { } d || f.Number("B") is not { } b || f.Number("TF") is not { } tf || f.Number("TW") is not { } tw) continue;
-            if (f.Number("BBOTTOM") is { } bb && bb != b || f.Number("TFBOTTOM") is { } tb && tb != tf) continue;
+            if ((f.Number("BB") ?? f.Number("BBOTTOM")) is { } bb && bb != b || (f.Number("TFB") ?? f.Number("TFBOTTOM")) is { } tb && tb != tf) continue;
             found[f.Name] = (d, b, tf, tw, r);
         }
         return found;

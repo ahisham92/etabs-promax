@@ -27,7 +27,10 @@ public static partial class EdbModel
     {
         var writer = MakeWriter(file);
         writer.Write();
+        // The slab line releases too: without them the model a save compares with had none, and each save wrote them again.
+        writer.PutSlabLineReleases(model);
         writer.PutAssignRows(model);
+        writer.PutDisplayColours(model);
     }
 
     internal sealed partial class Writer
@@ -59,7 +62,7 @@ public static partial class EdbModel
                 if (f.Items is { Count: > EdbEdits.FMirror2 } items)
                 {
                     var row = new Dictionary<string, string>();
-                    if (items[EdbEdits.FMirror2].Number == 1) row["Mirror2"] = "Yes";
+                    if (items[EdbEdits.MirrorAt(f)].Number == 1) row["Mirror2"] = "Yes";
                     if (f.Field("Offset") is { Class: "FrameOffset", Items: { Count: 9 } o } && o[8].Number == 1 && (o[6].Double != 0 || o[7].Double != 0))
                     {
                         row["OffsetCSys"] = "Global";

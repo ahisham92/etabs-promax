@@ -23,7 +23,9 @@ public sealed partial class EdbEdits
         if (frames.SelectMany(f => f.Items![FJoints].Items ?? []).Concat(shells.SelectMany(a => a.Items![SJoints].Items ?? [])).Concat(LinkJoints()).Any(v => v.Number == number))
         {
             if (drawnAgain) return;
-            throw Refused($"removing joint {unique}, which an object still stands on");
+            var on = frames.Where(f => (f.Items![FJoints].Items ?? []).Any(v => v.Number == number)).Select(f => "frame " + f.Items![FName].Text)
+                .Concat(shells.Where(a => (a.Items![SJoints].Items ?? []).Any(v => v.Number == number)).Select(a => "area " + a.Items![SName].Text)).Take(3);
+            throw Refused($"removing joint {unique}, which an object still stands on ({string.Join(", ", on)})");
         }
         var groups = Model.Section(GroupsSection).All("Group").Where(g => g.Field("IsAll")?.Number == 0).ToList();
         foreach (var g in groups) if (!Is(g, "Group", GroupFormat)) throw Refused($"group {g.Field("Name")?.Text} of format {g.Format}");

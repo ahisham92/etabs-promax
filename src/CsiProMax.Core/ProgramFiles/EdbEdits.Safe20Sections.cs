@@ -13,8 +13,8 @@ namespace CsiProMax.ProgramFiles;
 /// - a steel I's torsion constant (2 b tf^3 + (d - tf) tw^3) / 3, the same with a fillet, which has no mesh;
 /// - a fillet drawn as three chords of 30 degrees, every property from that outline;
 /// - a circle drawn with 24 sides, its torsion constant 2 I and its shear areas 0.9 of its area.
-/// A trapezoid's torsion constant follows no rule known yet, so only sizes in the proportion of the save (6 : 4 : 3) are
-/// written, theirs being the save's times the size to the fourth power. The rest is refused by name.
+/// A trapezoid's torsion constant follows no rule known yet, so sizes in the proportion of one of the three
+/// saves have the save's times the size to the fourth power, and the others ETABS's mesh value, said to be not proven.
 /// </summary>
 public sealed partial class EdbEdits
 {
@@ -25,19 +25,26 @@ public sealed partial class EdbEdits
     const int Safe20SectionColour = 16711935;
 
     /// <summary>The torsion constants of the trapezoids of the saves: sec-trapezoid.FDB's 36 x 24 / 18 and
-    /// sec-trapezoid-2.FDB's 30 x 24 / 12 (depth, top, bottom).</summary>
-    static readonly (double D, double Top, double Bottom, double J)[] Safe20Trapezoids = [(36, 24, 18, 71361.97997090341), (30, 24, 12, 37376.114679747974)];
+    /// sec-trapezoid-2.FDB's 30 x 24 / 12, and sec-trapezoid-3.FDB's 24 x 20 / 18 of 2026-12-23 (depth, top, bottom).</summary>
+    static readonly (double D, double Top, double Bottom, double J)[] Safe20Trapezoids = [(36, 24, 18, 71361.97997090341), (30, 24, 12, 37376.114679747974), (24, 20, 18, 28759.47687890103)];
 
     /// <summary>The torsion constant of a trapezoid in the proportion of one of the saves, or null.</summary>
     static double? Safe20TrapezoidTorsion(double depth, double top, double bottom) =>
         Safe20Trapezoids.Where(t => Math.Abs(top / depth - t.Top / t.D) < 1e-9 && Math.Abs(bottom / depth - t.Bottom / t.D) < 1e-9).Select(t => (double?)(t.J * Math.Pow(depth / t.D, 4))).FirstOrDefault();
 
     /// <summary>Why SAFE 20.1's file does not get a steel I of these sizes, or null (thin parts as ETABS's rules were tested).</summary>
-    public static string? Safe20SteelIUnknown(double d, double b, double tf, double tw, double lengthM) =>
+    public static string? Safe20SteelIUnknown(double d, double b, double tf, double tw, double lengthM, double? bottomWidth = null, double? bottomThickness = null) =>
         NotInches(lengthM) ? NotInchesText("a steel I")
+        : (bottomWidth ?? b) is var bb && (bottomThickness ?? tf) is var tfb && (bb != b || tfb != tf) ? Safe20UnequalUnknown(d, b, tf, tw, bb, tfb)
         : d <= 0 || b <= 0 || tf <= 0 || tw <= 0 || 2 * tf >= d || tw >= b ? $"a steel I {N(d)} x {N(b)} x {N(tf)} x {N(tw)}"
         : tf < 0.0075 * b || tw < Math.Max(d, b) / 500 || (b - tw) / 2 < 0.0075 * b ? $"{Safe20SectionRefusal} a steel I with parts this thin ({N(d)} x {N(b)} x {N(tf)} x {N(tw)})"
         : OutlineRounding(PastLines(IOutline(d, b, tf, tw, b, tf))) ? $"{Safe20SectionRefusal} a corner on one of its slice lines ({N(d)} x {N(b)} x {N(tf)} x {N(tw)})"
+        : null;
+
+    static string? Safe20UnequalUnknown(double d, double b, double tf, double tw, double bb, double tfb) =>
+        d <= 0 || Math.Min(b, bb) <= 0 || Math.Min(tf, tfb) <= 0 || tw <= 0 || tf + tfb >= d || tw >= Math.Min(b, bb) ? $"a steel I {N(d)} x {N(b)} x {N(tf)} x {N(tw)} with a bottom flange {N(bb)} x {N(tfb)}"
+        : tf < 0.0075 * b || tfb < 0.0075 * bb || tw < Math.Max(d, Math.Max(b, bb)) / 500 ? $"{Safe20SectionRefusal} a steel I with parts this thin ({N(d)} x {N(b)} x {N(tf)} x {N(tw)}, bottom flange {N(bb)} x {N(tfb)})"
+        : OutlineRounding(PastLines(Safe20UnequalClockwise(d, b, tf, tw, bb, tfb))) ? $"{Safe20SectionRefusal} a corner on one of its slice lines ({N(d)} x {N(b)} x {N(tf)} x {N(tw)}, bottom flange {N(bb)} x {N(tfb)})"
         : null;
 
     /// <summary>Why SAFE 20.1's file does not get this fillet radius, or null.</summary>
@@ -50,8 +57,6 @@ public sealed partial class EdbEdits
     public static string? Safe20TrapezoidUnknown(double depth, double top, double bottom, double lengthM) =>
         NotInches(lengthM) ? NotInchesText("a trapezoid")
         : depth <= 0 || top <= 0 || bottom <= 0 ? $"a trapezoid {N(depth)} x {N(top)} x {N(bottom)}"
-        : Safe20TrapezoidTorsion(depth, top, bottom) is null
-            ? $"{Safe20SectionRefusal} the torsion constant of a trapezoid {N(depth)} x {N(top)} x {N(bottom)} (the saves are 36 x 24 x 18 and 30 x 24 x 12; only those proportions are written)"
         : null;
 
     /// <summary>Why SAFE 20.1's file does not get a circle of this diameter, or null.</summary>
@@ -61,15 +66,20 @@ public sealed partial class EdbEdits
     static bool NotInches(double lengthM) => Math.Abs(lengthM - 0.0254) > 1e-9;
     static string NotInchesText(string what) => $"{Safe20SectionRefusal} {what} in a file whose length unit is not the inch";
 
-    /// <summary>Adds a steel I of equal flanges (sec-steel-i.FDB) to SAFE 20.1's file, on a copy of one of its concrete
-    /// column rectangles; a fillet radius comes after it (SetSafe20Fillet).</summary>
-    public void AddSafe20SteelI(string name, string like, string material, double d, double b, double tf, double tw, double lengthM)
+    /// <summary>Adds a steel I (sec-steel-i.FDB; with a bottom flange of its own, sec-steel-i-2.FDB of 2026-12-23, top 10 x 1
+    /// and bottom 14 x 1.5) to SAFE 20.1's file, on a copy of one of its concrete column rectangles; a fillet radius comes
+    /// after it (SetSafe20Fillet).</summary>
+    public void AddSafe20SteelI(string name, string like, string material, double d, double b, double tf, double tw, double lengthM, double? bottomWidth = null, double? bottomThickness = null)
     {
-        if (Safe20SteelIUnknown(d, b, tf, tw, lengthM) is { } unknown) throw Refused($"frame section {name}: {unknown}");
+        double bb = bottomWidth ?? b, tfb = bottomThickness ?? tf;
+        if (Safe20SteelIUnknown(d, b, tf, tw, lengthM, bb, tfb) is { } unknown) throw Refused($"frame section {name}: {unknown}");
         var section = Safe20Section(name, like, material, steel: true);
         var s = section.Items!;
         s[8].Number = 1;
-        foreach (var (k, v) in new[] { (12, d), (13, b), (14, tf), (15, tw), (16, tw), (17, tw), (18, b), (19, tf), (69, tf * b * b * b / 24 * (d - tf) * (d - tf)) }) SetDouble(s[k], v);
+        foreach (var (k, v) in new[] { (12, d), (13, b), (14, tf), (15, tw), (16, tw), (17, tw), (18, bb), (19, tfb) }) SetDouble(s[k], v);
+        // The warping constant: the distance between the flanges' middles squared, times their two inertias one after the other.
+        double top = tf * b * b * b / 12, bottom = tfb * bb * bb * bb / 12, between = d - (tf + tfb) / 2;
+        SetDouble(s[69], bb == b && tfb == tf ? tf * b * b * b / 24 * (d - tf) * (d - tf) : between * between * top * bottom / (top + bottom));
         // The concrete values the form gives a steel section, and no bars.
         var c = s[7].Items!;
         c[14].Number = c[15].Number = 3;
@@ -81,7 +91,8 @@ public sealed partial class EdbEdits
             SetDouble(time[1], 1);
             foreach (var (k, v) in new[] { (1, 20.0), (2, 20.0), (3, 20.0), (7, 40.0), (8, 40.0), (16, 10.0) }) SetDouble(creep[k], v);
         }
-        Safe20SteelValues(section, d, b, tf, tw, 0);
+        if (bb == b && tfb == tf) Safe20SteelValues(section, d, b, tf, tw, 0);
+        else Safe20UnequalValues(section, d, b, tf, tw, bb, tfb);
         Model.Section(PropertiesSection).Field("FrameSections")!.Items!.Add(section);
         Changed();
     }
@@ -96,6 +107,35 @@ public sealed partial class EdbEdits
         Safe20SteelValues(section, d, b, tf, tw, r);
         Changed();
     }
+
+    // The outline and properties of a steel I with two different flanges. Fields 29, 31 and 33 are the centroid, the plastic
+    // axis and the shear centre up from the middle of the depth: -2.2274, -7.6161 and -4.9760 in sec-steel-i-2.FDB.
+    void Safe20UnequalValues(Value section, double d, double b, double tf, double tw, double bb, double tfb)
+    {
+        var p = Safe20UnequalOutline(d, b, tf, tw, bb, tfb);
+        var (area, xc, yc, i33, i22, _) = OutlineProperties(p);
+        double Below(double y) => bb * Math.Min(y, tfb) + tw * Math.Clamp(y - tfb, 0, d - tf - tfb) + b * Math.Max(0, y - (d - tf));
+        var yp = PlasticAxis(Below, area, d, yc);   // by the program's own search, 2.5e-6 off the exact axis in the save
+        double top = tf * b * b * b / 12, bottom = tfb * bb * bb * bb / 12;
+        SetDouble(section.Items![21], 0);
+        SetDouble(section.Items[29], yc - d / 2);
+        SetDouble(section.Items[31], yp - d / 2);
+        SetDouble(section.Items[33], tfb / 2 + (d - (tf + tfb) / 2) * top / (top + bottom) - d / 2);
+        var clockwise = Safe20UnequalClockwise(d, b, tf, tw, bb, tfb);
+        var j = (b * tf * tf * tf + bb * tfb * tfb * tfb + (d - (tf + tfb) / 2) * tw * tw * tw) / 3;
+        Safe20Values(section, area, area, j, i33, i22, Safe20ShearArea(clockwise, false, i33), Safe20ShearArea(clockwise, true, i22),
+            d - yc, yc, Math.Max(b, bb) / 2, Plastic(p, 1, yp), Plastic(p, 0, xc), i33, i22);
+        Safe20Outline(section, p, steel: true);
+    }
+
+    // The outline from the top left on, the narrower flange in the middle of the wider one's width.
+    static (double X, double Y)[] Safe20UnequalOutline(double d, double b, double tf, double tw, double bb, double tfb)
+    {
+        double w = Math.Max(b, bb), left = (w - tw) / 2, right = (w + tw) / 2, t0 = (w - b) / 2, b0 = (w - bb) / 2;
+        return [(t0, d), (t0 + b, d), (t0 + b, d - tf), (right, d - tf), (right, tfb), (b0 + bb, tfb), (b0 + bb, 0), (b0, 0), (b0, tfb), (left, tfb), (left, d - tf), (t0, d - tf)];
+    }
+
+    static (double X, double Y)[] Safe20UnequalClockwise(double d, double b, double tf, double tw, double bb, double tfb) => IOutline(d, b, tf, tw, bb, tfb);
 
     // The fillet radius, outline and properties of a steel I.
     void Safe20SteelValues(Value section, double d, double b, double tf, double tw, double r)
@@ -130,7 +170,12 @@ public sealed partial class EdbEdits
         SetDouble(s[29], yc - d / 2);
         SetDouble(s[31], yp - d / 2);
         var outline = TrapezoidOutline(d, b, bb);
-        Safe20Values(section, area, area, Safe20TrapezoidTorsion(d, b, bb)!.Value, i33, i22, Safe20ShearArea(outline, false, i33), Safe20ShearArea(outline, true, i22),
+        // The torsion constant follows no rule found yet: the saves' own proportions have SAFE's, the others ETABS's mesh value,
+        // 1 to 4% under SAFE's on the three saves (Ahmed 2026-12-23: tried without a save, and said).
+        var known = Safe20TrapezoidTorsion(d, b, bb);
+        var torsion = known ?? TrapezoidTorsion(d, b, bb);
+        if (known is null) NotProven($"the torsion constant of trapezoid {name}, {N(torsion)} by ETABS's rule (SAFE's own is 1 to 4% more on its three saves)"); // ETABS itself
+        Safe20Values(section, area, area, torsion, i33, i22, Safe20ShearArea(outline, false, i33), Safe20ShearArea(outline, true, i22),
             d - yc, yc, w / 2, z33, d * (b * b + b * bb + bb * bb) / 12, i33, i22);
         Safe20Outline(section, outline, steel: false);
         if (section.Field("TimeDependent") is { Items: { Count: > 1 } time }) SetDouble(time[1], 1);
