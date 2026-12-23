@@ -1,0 +1,162 @@
+using System.Text.Json;
+using CsiProMax.Assistant.Etabs;
+using CsiProMax.Assistant.Tools;
+using CsiProMax.Model;
+using CsiProMax.ProgramFiles;
+
+/// <summary>
+/// A link, spring or load pattern the file has already, given another value or type (2026-12-23), checked in the record itself:
+/// what the change does not name stays, and the definition keeps its place and its GUID, which is what the objects that use it
+/// go by. EdbSingleChangeTests says that a change is written; this says that it loses nothing. Needs 00-base (CPM_00_BASE).
+/// </summary>
+static class EdbDefinitionChangeTests
+{
+    const string Table = "Link Property Definitions - ";
+    static void Check(bool condition, string what) { if (!condition) throw new Exception(what); }
+
+    public static IEnumerable<(string, Action)> All()
+    {
+        if (Environment.GetEnvironmentVariable("CPM_00_BASE") is not { Length: > 0 } file || !File.Exists(file)) yield break;
+        yield return ("edb definition change: a gap's stiffness changed keeps its opening, mass, place and GUID", () => On(file, Gap));
+        yield return ("edb definition change: a linear link keeps its coupled terms, and loses those of a direction taken off", () => On(file, Coupled));
+        yield return ("edb definition change: a gap made linear, and a linear link made a damper, keep only what is the link's own", () => On(file, OtherType));
+        yield return ("edb definition change: a link of the file given other rows in its form", () => On(file, FormRows));
+        yield return ("edb definition change: springs given other stiffnesses in place", () => On(file, Springs));
+        yield return ("edb definition change: load patterns to and from notional and prestress", () => On(file, Patterns));
+    }
+
+    sealed class Bench(string source, string folder)
+    {
+        public string File = source;
+        int saves;
+        public ProgramModel Now => ProgramModel.Open(File);
+        /// <summary>Changes the model as opened anew and saves it over nothing: the next change starts from that file.</summary>
+        public EdbSave.Result Save(Action<OfflineEtabs> change)
+        {
+            var engine = new OfflineEtabs(ProgramModelOpen.ReadItself(File)!.Model);
+            change(engine);
+            var to = Path.Combine(folder, $"s{saves++}.EDB");
+            var r = EdbSave.Save(File, engine.Model, to);
+            Check(r.Written && r.Refused.Count == 0, "refused: " + string.Join(" | ", r.Refused));
+            File = to;
+            return r;
+        }
+        public (int Place, List<Value> Fields) Of(string list, string name, int section = 2)
+        {
+            var items = Now.Section(section).Field(list)!.Items!;
+            var at = items.FindIndex(x => x.Field("Name")?.Text == name);
+            Check(at >= 0, $"{name} is not in {list}");
+            return (at, items[at].Items!);
+        }
+    }
+
+    static void On(string source, Action<Bench> test)
+    {
+        var folder = Directory.CreateTempSubdirectory("cpm-defchange-").FullName;
+        try { test(new Bench(source, folder)); } finally { Directory.Delete(folder, true); }
+    }
+
+    static void Tool(OfflineEtabs engine, string tool, object args) => HandModel.Tools[tool].Run(JsonDocument.Parse(JsonSerializer.Serialize(args)).RootElement, engine);
+    static void Link(OfflineEtabs e, string name, string type, object dofs) => Tool(e, "define_link", new { name, type, dofs });
+    static string Numbers(Value v) => string.Join(",", v.Items!.Select(x => x.Kind == RecordLayouts.Kind.Double ? x.Double : x.Number));
+
+    /// <summary>A link with the rows its form gives it: the lines the form writes, then the rows.</summary>
+    static void Rows(OfflineEtabs e, string name, string type, string table, object dofs, params Dictionary<string, string>[] rows)
+    {
+        Link(e, name, type, dofs);
+        var tables = e.Model.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase);
+        foreach (var t in tables.Keys.Where(k => k.StartsWith(Table, StringComparison.Ordinal))) tables[t].RemoveAll(r => r.GetValueOrDefault("Name") == name);
+        if (!tables.TryGetValue(Table + table, out var list)) tables[Table + table] = list = [];
+        list.AddRange(rows);
+    }
+
+    static Dictionary<string, string> GapRow(string stiffness, string opening) => new()
+    {
+        ["Name"] = "T-GAP", ["Direction"] = "U1", ["Fixed"] = "No", ["TransKE"] = stiffness, ["TransCE"] = "0", ["TransK"] = "3000", ["TransOpen"] = opening, ["Mass"] = "0.01", ["Weight"] = "200", ["Notes"] = "gap",
+    };
+
+    static void MakeGap(Bench b)
+    {
+        b.Save(e => { Rows(e, "T-GAP", "GAP", "Gap", new { U1 = new { stiffness = 1000.0 } }, GapRow("1000", "12")); Link(e, "T-LAST", "LINEAR", new { U1 = new { stiffness = 7.0 } }); });
+        Check(b.Of("Links", "T-GAP").Fields[15].Items![0].Double == 12, "the gap was made with its opening");
+    }
+
+    static void Gap(Bench b)
+    {
+        MakeGap(b);
+        var (place, was) = b.Of("Links", "T-GAP");
+        var r = b.Save(e => Link(e, "T-GAP", "GAP", new { U1 = new { stiffness = 1500.0, damping = 2.0 } }));
+        var (now, f) = b.Of("Links", "T-GAP");
+        Check(now == place && f[1].Text == was[1].Text, $"place {place} to {now}, GUID {was[1].Text} to {f[1].Text}");
+        Check(f[9].Items![0].Double == 1500 && f[10].Items![0].Double == 2, "the effective values are the new ones");
+        Check(f[11].Items![0].Double == 3000 && f[15].Items![0].Double == 12 && f[18].Items![0].Number == 1, $"nonlinear stiffness {Numbers(f[11])}, opening {Numbers(f[15])}, flags {Numbers(f[18])}");
+        Check(f[4].Double == was[4].Double && f[6].Double == was[6].Double && f[2].Text == "gap" && f[30].Number == was[30].Number, "mass, weight, notes and colour stay");
+        Check(r.Unproven?.Any(x => x.Contains("T-GAP")) == true, "it is said not proven");
+        Check(b.Of("Links", "T-LAST").Place == place + 1, "the link after it stays after it");
+    }
+
+    static void Coupled(Bench b)
+    {
+        object two = new { U1 = new { stiffness = 1000.0 }, U2 = new { stiffness = 500.0 } };
+        b.Save(e => Rows(e, "T-LIN", "LINEAR", "Linear", two, new Dictionary<string, string>
+        {
+            ["Name"] = "T-LIN", ["U1Status"] = "Active", ["U2Status"] = "Active", ["StiffU1"] = "1000", ["StiffU1U2"] = "30", ["StiffU2"] = "500", ["DJ2"] = "250",
+        }));
+        Check(b.Of("Links", "T-LIN").Fields[13].Items![1].Double == 30, "the link was made with its coupled term");
+        b.Save(e => Link(e, "T-LIN", "LINEAR", new { U1 = new { stiffness = 1200.0 }, U2 = new { stiffness = 500.0 } }));
+        var f = b.Of("Links", "T-LIN").Fields;
+        Check(f[13].Items![0].Double == 1200 && f[13].Items![1].Double == 30 && f[13].Items![2].Double == 500 && f[7].Double == 250, "matrix " + Numbers(f[13]) + ", shear distance " + f[7].Double);
+        b.Save(e => Link(e, "T-LIN", "LINEAR", new { U1 = new { stiffness = 1200.0 } }));
+        f = b.Of("Links", "T-LIN").Fields;
+        Check(f[13].Items![0].Double == 1200 && f[13].Items!.Skip(1).All(x => x.Double == 0) && Numbers(f[17]) == "1,0,0,0,0,0", "matrix " + Numbers(f[13]) + ", active " + Numbers(f[17]));
+    }
+
+    static void OtherType(Bench b)
+    {
+        MakeGap(b);
+        var guid = b.Of("Links", "T-GAP").Fields[1].Text;
+        b.Save(e => { Link(e, "T-GAP", "LINEAR", new { U1 = new { stiffness = 40.0 } }); Link(e, "T-LAST", "DAMPER", new { U1 = new { stiffness = 7.0 } }); });
+        var f = b.Of("Links", "T-GAP").Fields;
+        Check(f[1].Text == guid && f[3].Number == 1 && f[13].Items![0].Double == 40 && f[9].Items!.Concat(f[11].Items!).All(x => x.Double == 0) && f[18].Items!.All(x => x.Number == 0) && f[15].Items![0].Double == 0, "the gap's own values are gone");
+        Check(f[2].Text == "gap" && Math.Abs(f[4].Double - 0.01) < 1e-12, "its notes and mass stay");
+        f = b.Of("Links", "T-LAST").Fields;
+        Check(f[3].Number == 2 && f[9].Items![0].Double == 7 && f[13].Items!.All(x => x.Double == 0) && Numbers(f[15]).StartsWith("0,0,0,0,0,0,1,1,1,1,1,1,1,2000,200000,650,0", StringComparison.Ordinal), "the damper: " + Numbers(f[15]));
+    }
+
+    static void FormRows(Bench b)
+    {
+        MakeGap(b);
+        var (place, was) = b.Of("Links", "T-GAP");
+        b.Save(e => Rows(e, "T-GAP", "GAP", "Gap", new { U1 = new { stiffness = 1000.0 } }, GapRow("1000", "20")));
+        var (now, f) = b.Of("Links", "T-GAP");
+        Check(now == place && f[1].Text == was[1].Text && f[15].Items![0].Double == 20 && f[11].Items![0].Double == 3000 && f[34].Double == was[34].Double, "opening " + Numbers(f[15]));
+    }
+
+    static void Springs(Bench b)
+    {
+        static object Point(double v) => new { kind = "point", name = "T-PS", values = new { UX = v, UY = 2 * v, UZ = 3 * v, RX = 4 * v, RY = 5 * v, RZ = 6 * v } };
+        static object Of(string kind, string name, double v) => new { kind, name, values = new { U1 = v, U2 = 2 * v, U3 = 3 * v } };
+        b.Save(e => { Tool(e, "define_spring", Point(1)); Tool(e, "define_spring", Of("line", "T-LS", 1)); Tool(e, "define_spring", Of("area", "T-AS", 1)); });
+        var guids = new[] { ("PointSprings", "T-PS"), ("Unknown8", "T-LS"), ("AreaSprings", "T-AS") }.Select(x => b.Of(x.Item1, x.Item2)).Select(x => (x.Place, x.Fields[1].Text)).ToList();
+        b.Save(e => { Tool(e, "define_spring", Point(10)); Tool(e, "define_spring", Of("line", "T-LS", 10)); Tool(e, "define_spring", Of("area", "T-AS", 10)); });
+        var after = new[] { ("PointSprings", "T-PS"), ("Unknown8", "T-LS"), ("AreaSprings", "T-AS") }.Select(x => b.Of(x.Item1, x.Item2)).ToList();
+        Check(after.Select(x => (x.Place, x.Fields[1].Text)).SequenceEqual(guids), "places and GUIDs stay");
+        Check(Numbers(after[0].Fields[7].Items![0]) == "10,0,20,0,0,30,0,0,0,40,0,0,0,0,50,0,0,0,0,0,60", Numbers(after[0].Fields[7].Items![0]));
+        Check(after[1].Fields.Skip(8).Take(4).Select(x => x.Double).SequenceEqual([10, 20, 30, 0]) && after[2].Fields.Skip(7).Take(3).Select(x => x.Double).SequenceEqual([10, 20, 30]), "line and area");
+    }
+
+    static void Patterns(Bench b)
+    {
+        static object P(string name, string type) => new { name, was = name, type, self_weight = 0 };
+        List<Value> Pattern(string n) => b.Now.Section(6).Items[0].Items!.Single(x => x.Field("Name")?.Text == n).Items!;
+        long CaseMark(string n) => b.Now.Section(6).Items.SelectMany(x => x.Items ?? []).Single(x => x.Class == "LoadCase" && x.Field("Name")?.Text == n).Items![7].Number;
+        b.Save(e => { Tool(e, "define_load_pattern", new { name = "T-A", type = "Other", self_weight = 0 }); Tool(e, "define_load_pattern", new { name = "T-B", type = "Prestress-Final", self_weight = 0 }); });
+        var marks = (CaseMark("T-A"), CaseMark("T-B"));
+        b.Save(e => { Tool(e, "define_load_pattern", P("T-A", "Prestress-Final")); Tool(e, "define_load_pattern", P("T-B", "Notional")); });
+        Check(Pattern("T-A")[3].Number == 32 && Pattern("T-B")[3].Number == 12 && (CaseMark("T-A"), CaseMark("T-B")) == marks, "to prestress and to notional");
+        b.Save(e => { e.Model.LoadPatterns.Find(p => p.Name == "T-B")!.Extra = ["NOTIONALLOAD", "\"Dead\"", "NOTIONALFACTOR", "0.005", "NOTIONALDIR", "\"Y\""]; });
+        Check(Pattern("T-B")[12].Number > 0 && Pattern("T-B")[13].Double == 0.005 && Pattern("T-B")[14].Number == 2, "its base, ratio and direction");
+        b.Save(e => { e.Model.LoadPatterns.Find(p => p.Name == "T-B")!.Extra = []; Tool(e, "define_load_pattern", P("T-B", "Other")); });
+        Check(Pattern("T-B")[3].Number == 8 && Pattern("T-B")[12].Number == 0 && Pattern("T-B")[13].Double == 0.002 && Pattern("T-B")[14].Number == 1, "back to another type");
+    }
+}
