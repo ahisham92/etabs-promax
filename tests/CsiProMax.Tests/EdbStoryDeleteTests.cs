@@ -19,6 +19,12 @@ static class EdbStoryDeleteTests
     {
         yield return ("story delete: columns of one label that run past the deleted story get a label of their own, with their load and group", PartedInEngine);
         if (Environment.GetEnvironmentVariable("CPM_BIG_TEST") is not { Length: > 0 } folder) yield break;
+        // ETABS 23.2's own saves of the delete (script ST1, 2026-12-23): ST1 before, ST2D Story2 deleted, ST3D Story1, the lowest, deleted, each
+        // by Story Data > Delete Existing Structure at Story.
+        var saves = Path.Combine(folder, "etabs-saves", "storydel");
+        foreach (var (save, gone) in new[] { ("ST2D", "Story2"), ("ST3D", "Story1") })
+            if (File.Exists(Path.Combine(saves, save + ".EDB")))
+                yield return ($"edb story delete: {gone} under and past columns of one label, as ETABS saved it ({save})", () => AsEtabs(Path.Combine(saves, "ST1.EDB"), Path.Combine(saves, save + ".EDB"), gone));
         var small = Environment.GetEnvironmentVariable("CPM_00_BASE") is { Length: > 0 } named ? named : Path.Combine(folder, "models", "etabs-small-00-base.EDB");
         foreach (var (file, of) in new[] { (small, "00-base"), (Path.Combine(folder, "models", "run-copy.EDB"), "the run copy") })
             foreach (var which in new[] { "top", "middle", "lowest" })
@@ -48,6 +54,32 @@ static class EdbStoryDeleteTests
         Check(m.Passthrough[^1].Lines[0].Contains("\"C2\"") && m.Passthrough[^1].Lines[1].Contains("\"C1\""), string.Join(" | ", m.Passthrough[^1].Lines));
     }
 
+    static void AsEtabs(string file, string etabs, string gone)
+    {
+        var output = Path.Combine(Path.GetTempPath(), $"cpm-story-as-etabs-{Guid.NewGuid():N}.EDB");
+        var dir = Directory.CreateTempSubdirectory("cpm-story-as-etabs-").FullName;
+        try
+        {
+            var engine = new OfflineEtabs((ProgramModelOpen.ReadItself(file) ?? throw new Exception("not read")).Model);
+            var ctx = new FieldContext(CsiProgram.Etabs, dir, engine);
+            ctx.Offer(HandTools.All);
+            ctx.Tool("define_stories", JsonSerializer.Serialize(new { stories = engine.Model.Stories.Skip(1).Where(s => s.Name != gone).Select(s => new { name = s.Name, was = s.Name, height = s.Height }) }));
+            Check(ctx.Steps.All(s => s.Ok), string.Join("; ", ctx.Steps.Where(s => !s.Ok).Select(s => s.Name + ": " + s.Detail)));
+            var theirs = EdbSave.Open(etabs);
+            var said = EdbSave.Differences(engine.Model, theirs).Where(d => !d.Contains("File saved as")).ToList();
+            Check(said.Count == 0, $"the Engine's model, {said.Count} differences: " + string.Join(" | ", said.Take(40)));
+            var r = EdbSave.Save(file, engine.Model, output);
+            Check(r.Written && r.Refused.Count == 0, "refused: " + string.Join(" | ", r.Refused.Take(20)));
+            var left = EdbSave.Differences(EdbSave.Open(output), theirs).Where(d => !d.Contains("File saved as")).ToList();
+            Check(left.Count == 0, $"the file, {left.Count} differences: " + string.Join(" | ", left.Take(40)));
+        }
+        finally
+        {
+            foreach (var f in Directory.GetFiles(Path.GetTempPath(), Path.GetFileName(output) + "*")) File.Delete(f);
+            Directory.Delete(dir, true);
+        }
+    }
+
     static void Delete(string file, string which)
     {
         var work = Path.Combine(Path.GetTempPath(), $"cpm-story-delete-{Guid.NewGuid():N}.EDB");
@@ -73,7 +105,7 @@ static class EdbStoryDeleteTests
             var left = EdbSave.Differences(back, engine.Model).Where(d => !d.Contains("File saved as")).ToList();
             Check(left.Count == 0, $"{left.Count} differences: " + string.Join(" | ", left.Take(8)));
             var lost = supports.Except(back.PointAssigns.Where(p => p.Restraint is { Length: > 0 }).Select(p => $"{p.Point}@{p.Story} {p.Restraint}")).ToList();
-            Check(supports.Count > 0 && lost.Count == 0, $"{lost.Count} of {supports.Count} supports lost: " + string.Join(", ", lost.Take(5)));
+            Check((supports.Count > 0 || which == "lowest") && lost.Count == 0, $"{lost.Count} of {supports.Count} supports lost: " + string.Join(", ", lost.Take(5)));
             if (which == "lowest") Check(r.Unproven?.Any(u => u.Contains("lowest story")) == true, "the lowest story is not said to be not proven");
         }
         finally

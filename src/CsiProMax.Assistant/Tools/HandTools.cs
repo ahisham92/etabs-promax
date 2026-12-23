@@ -177,9 +177,10 @@ public static class HandTools
             if (baseName != oldBase.Name) rename[oldBase.Name] = baseName;
             // What stood on a story that is gone goes with it, as it does in ETABS.
             var bottomFirst = m.Stories.Select(s => s.Name).ToList();
+            var supports = gone.Count == 0 ? 0 : CsiProMax.Model.StorySpans.DropJoints(m, gone);
             foreach (var g in gone)
                 if (bottomFirst.Take(bottomFirst.IndexOf(g)).LastOrDefault(n => !gone.Contains(n)) is { } under)
-                    CsiProMax.Model.StorySpans.KeepJoints(m, g, under);
+                    CsiProMax.Model.StorySpans.KeepJoints(m, g, under, gone);
             var standing = CsiProMax.Model.StorySpans.PointsOn(m, gone);
             var removed = m.LineAssigns.RemoveAll(x => gone.Contains(x.Story)) + m.AreaAssigns.RemoveAll(x => gone.Contains(x.Story));
             m.PointAssigns.RemoveAll(x => gone.Contains(x.Story));
@@ -223,7 +224,8 @@ public static class HandTools
             PanelObjects.FollowStories(m, levels, rename, gone);
             CsiProMax.Model.EtabsObjects.FollowLevels(m, levels);
             StoryGridOptions.SetSplices(m, splices);
-            return Done($"{rows.Count} stories above {baseName}" + (gone.Count > 0 ? $"; {gone.Count} deleted with {removed} objects on them" : ""));
+            return Done($"{rows.Count} stories above {baseName}" + (gone.Count > 0 ? $"; {gone.Count} deleted with {removed} objects on them" : "")
+                + (supports > 0 ? $"; {supports} supports went with the objects that stood on them, as {Csi.Name} does it: assign supports to what stands there now" : ""));
         });
     }
 
