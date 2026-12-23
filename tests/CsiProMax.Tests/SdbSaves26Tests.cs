@@ -943,6 +943,34 @@ static partial class SdbSaves26Tests
             try { e.DeleteFrame("214"); } catch (Exception x) when (x.Message.Contains("CPM-STG")) { return; }
             throw new Exception("frame 214, which a stage names, went");
         });
+        // A cable, a solid and a link named by a stage (NP2, 2026-12-23): the cable by its place in the frames' list.
+        if (File.Exists(Path.Combine(folder, "NP2.sdb"))) yield return ("sdb saves26: a stage keeps its cable, solid and link when an earlier frame goes, and one it names does not go (CPM_SAP_SAVES26)", () =>
+        {
+            var mine = ProgramModel.Open(Path.Combine(folder, "NP2.sdb"));
+            var e = new SdbEdits(mine);
+            string Stages() => string.Join(";", CsiProMax.CsiTables.CsiTableText.Parse(SdbModel.S2k(mine.Section(1), mine.File.Program, mine.File.Version).Text)["CASE - STATIC 6 - NONLINEAR STAGE DATA"].Select(r => r["ObjType"] + " " + r["ObjName"]));
+            var before = Stages();
+            e.DeleteFrame(mine.Section(1).Field("Frames")!.Items![0].Field("Name")!.Text);
+            Equal("stages", before, Stages());
+            foreach (var (what, delete) in new (string, Action)[] { ("cable", () => e.DeleteFrame("C25-CAB")), ("solid", () => e.DeleteSolid("C25-SD1")), ("link", () => e.DeleteLink("C25-SO1")) })
+            {
+                try { delete(); } catch (Exception x) when (x.Message.Contains("C25-SG2")) { continue; }
+                throw new Exception($"the {what}, which a stage names, went");
+            }
+        });
+        // The last link in the list, in a group: the group would keep the place of a link that is not there.
+        if (File.Exists(Path.Combine(folder, "X4a.sdb"))) yield return ("sdb saves26: the last link is not deleted while a group holds it (CPM_SAP_SAVES26)", () =>
+        {
+            var mine = ProgramModel.Open(Path.Combine(folder, "X4a.sdb"));
+            var links = mine.Section(1).Field("Links")!.Items!;
+            var group = mine.Section(1).Field("Groups")!.Items!.First(g => g.Field("Name")!.Text != "ALL");
+            var held = group.Items![24].Items!;
+            held[0].Number = 1;
+            held[1].Items = [new Value { Kind = held[0].Kind, Number = links.Count }];
+            (held[1].Rows, held[1].Columns) = (1, 1);
+            try { new SdbEdits(mine).DeleteLink(links[^1].Items![0].Text); } catch (Exception x) when (x.Message.Contains(group.Field("Name")!.Text)) { return; }
+            throw new Exception("the link went and the group still names its place");
+        });
         // Quick Start's Parabolic Tendon 1 over two spans on a tendon drawn straight between its joints (S4a): made straight, then shaped again.
         yield return ("sdb saves26: a tendon given S4a's two parabolic spans is SAP2000's own record, and saves through the Engine (CPM_SAP_SAVES26)", () =>
         {

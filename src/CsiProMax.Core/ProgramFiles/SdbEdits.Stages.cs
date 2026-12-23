@@ -185,10 +185,11 @@ public sealed partial class SdbEdits
         c.Field("NumLoads")!.Number = items.Count;
     }
 
-    /// <summary>The numbers in the staged cases that name an object of one kind (0 group, 1 frame) by place, and in a history's objects to remove.</summary>
+    /// <summary>The numbers in the staged cases that name an object of one kind (0 group, 1 frame) by place, and in a history's objects to
+    /// remove; cables and tendons are in the frames' list, so they are named by a frame's place too.</summary>
     IEnumerable<(Value Place, string Case)> StagedObjects(int kind) => (root.Field("LoadCases")?.Items ?? []).Where(c => c.Field("Type")?.Number == 16)
         .SelectMany(c => (c.Field("NonlinearDisp")?.Items is [{ } d] ? d.Field("Stages")?.Items ?? [] : [])
-            .SelectMany(s => (s.Field("Objects")?.Items ?? []).Where((_, i) => s.Field("ObjTypes")!.Items![i].Number == kind)).Select(v => (v, c.Field("Name")!.Text)))
+            .SelectMany(s => (s.Field("Objects")?.Items ?? []).Where((_, i) => s.Field("ObjTypes")!.Items![i].Number is var type && (type == kind || kind == 1 && type is 2 or 3))).Select(v => (v, c.Field("Name")!.Text)))
         .Concat(CollapseObjects(kind));
 
     /// <summary>The numbers in the staged cases that name a load pattern by place.</summary>
@@ -196,7 +197,7 @@ public sealed partial class SdbEdits
         .SelectMany(c => (c.Field("NonlinearDisp")?.Items is [{ } d] ? d.Field("Stages")?.Items ?? [] : [])
             .SelectMany(s => s.Items is { Count: 13 } i && i[9].Items is { } types && i[10].Items is { } names ? names.Where((_, k) => types[k].Number == 1) : []));
 
-    /// <summary>Before a group, frame or area goes: refused when a staged case names it, the later ones point one lower.</summary>
+    /// <summary>Before a group, frame, area, solid or link goes: refused when a staged case names it, the later ones point one lower.</summary>
     void StagedObjectGoes(int kind, int place, string what)
     {
         var all = StagedObjects(kind).ToList();
