@@ -674,7 +674,10 @@ static partial class EdbEditsTests
             var load = List(back, 4, 2)[0].Items![79].Items![0].Items!;
             Check(load[3].Number == 2 && load[5].Number == 6 && load[6].Double == -0.002, "-0.002 by gravity in Live");
             Refused(() => new EdbEdits(back).AddJointForce("5", "Dead", 1, 0, 0, 0, 0, 0), "a second force", "a second force");
-            Refused(() => new EdbEdits(back).SetFrameAngle("1", 10), "turned already", "a beam turned twice");
+            // A beam turned again takes its axes from the angle alone, and 0 gives back the ones it had (2026-12-23).
+            new EdbEdits(back).SetFrameAngle("1", 0);
+            new EdbEdits(back).SetFrameAngle("1", 30);
+            Check(List(back, 4, 1)[0].Items![19].Items!.Select(v => v.Double).SequenceEqual(axes), "a beam turned again to 30 degrees");
         });
 
         yield return ("EDB edits (series 2): a slab property, an area given it, and a linear static case of two patterns", () =>
@@ -791,7 +794,9 @@ static partial class EdbEditsTests
             Check(Numbers(e.Field("E")!) == "26000 24855.578060051776 24855.578060051776" && e.Field("G")!.Items![0].Double == 10356.490858354908, "the first modulus changed, the shear modulus kept, as the program did");
             Refused(() => new EdbEdits(back).SetFramePier("1", "P1"), "has a pier label already", "a second pier");
             Refused(() => new EdbEdits(back).SetFramePier("2", "P9"), "no pier label P9", "a pier the model has not");
-            Refused(() => new EdbEdits(back).AddFramePointLoad("1", "Live", 0.5, 1), "a second point load", "a second point load");
+            var second = new EdbEdits(back);
+            second.AddFramePointLoad("1", "Live", 0.5, 1);
+            Check(List(back, 4, 1)[0].Field("PointLoads")!.Items is [_, { } two] && two.Field("Value")!.Double == 1 && second.Unproven.Any(u => u.Contains("second point load")), "a second point load after the first, said as not proven");
             Refused(() => new EdbEdits(back).AddFramePointLoad("2", "Live", 1.5, 1), "relative distance", "a point beyond the end");
             Refused(() => new EdbEdits(back).SetMaterialModulus("4000Psi", 30000), "not isotropic", "a material whose moduli now differ");
         });
@@ -1086,7 +1091,9 @@ static partial class EdbEditsTests
             // A wall that has a pier label takes another in the same field (R08 of the big test, 2026-12-05).
             new EdbEdits(Open(back.Write())).SetAreaPier("1", "P1");
             Refused(() => new EdbEdits(back).SetAreaOption("1", "floor-mesh", "fine"), "default or none", "a mesh option not proven");
-            Refused(() => new EdbEdits(back).AddAreaTemperatureLoad("1", "Dead", 5), "a second temperature load", "a second temperature load");
+            var second = new EdbEdits(back);
+            second.AddAreaTemperatureLoad("1", "Dead", 5);
+            Check(second.Unproven.Any(u => u.Contains("second temperature load")), "a second temperature load is said as not proven");
             Refused(() => new EdbEdits(back).SetCardinalPoint("3", 10), "has an insertion offset already", "a second offset");
             Refused(() => new EdbEdits(back).AddWallProperty("W2", "SLAB200", 200), "not a wall of one thickness", "a slab as the wall's model");
         });

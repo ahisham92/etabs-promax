@@ -1473,10 +1473,12 @@ public sealed partial class EdbEdits
     /// of it given by relative distances, from a start value to an end value. The record is the same as the gravity load
     /// above: Ahmed's run copy keeps 68 local-2 forces and 407 local-1 moments, four of them over part of the beam
     /// (0 to 0.238927 and 0.238927 to 1), in this shape. Field 7 is 1 for a load the .e2k gives as uniform (UNIFF,
-    /// UNIFM), 0 for a trapezoid (TRAPF, TRAPM). Global directions are refused until a save shows their code.</summary>
+    /// UNIFM), 0 for a trapezoid (TRAPF, TRAPM). Global X and Y are 4 and 5, between local 3 and gravity: a point load keeps
+    /// global Y as 5 (T03); no save shows a line load in either, so the save says so (coordinator's list, 2026-12-23).</summary>
     public void AddFrameDistributedLoad(string frame, string pattern, bool moment, long dir, double rdStart, double rdEnd, double start, double end, bool uniform)
     {
-        if (dir is not (1 or 2 or 3 or 6)) throw Refused($"a frame load in direction {dir}; only local 1, 2, 3 and gravity are proven");
+        if (dir is not (>= 1 and <= 6)) throw Refused($"a frame load in direction {dir}; local 1, 2, 3, global X, Y and gravity are known");
+        if (dir is 4 or 5) NoSaveShows($"a line load in global {(dir == 4 ? "X" : "Y")} on frame {frame}");
         if (rdStart is < 0 or > 1 || rdEnd is < 0 or > 1 || rdEnd < rdStart) throw Refused($"a frame load from {rdStart} to {rdEnd}; relative distances run from 0 to 1");
         var record = FindFrame(frame);
         var patterns = List(LoadsSection, LoadPatternList, "load patterns");
@@ -1561,14 +1563,22 @@ public sealed partial class EdbEdits
     }
 
     /// <summary>The restraint record's code for a set of restrained directions, as ETABS 23.2 saves them: fixed 32, pinned
-    /// 33 (series), UZ alone 35 (G07b, Ultimate 2026-12-14: a roller under a new column). Null for a set no save shows.</summary>
-    public static long? RestraintCode(IReadOnlySet<string> dofs) =>
-        dofs.SetEquals(["UX", "UY", "UZ", "RX", "RY", "RZ"]) ? 32 : dofs.SetEquals(["UX", "UY", "UZ"]) ? 33 : dofs.SetEquals(["UZ"]) ? 35 : null;
+    /// 33 (series), UZ alone 35 (G07b, Ultimate 2026-12-14: a roller under a new column), RX RY 31 (56 joints of Ahmed's run
+    /// copy). SAP2000 keeps the same numbers in the same record and its saves show the rule (SdbEdits.RestraintCode): it goes by the translations, all
+    /// three 33 unless every rotation is held too, UZ alone 35 whatever the rotations, any other mix 31, the three rotations
+    /// alone 34. Null for no direction.</summary>
+    public static long? RestraintCode(IReadOnlySet<string> dofs)
+    {
+        var (moves, turns) = (new[] { "UX", "UY", "UZ" }.Count(dofs.Contains), new[] { "RX", "RY", "RZ" }.Count(dofs.Contains));
+        return moves + turns == 0 ? null : moves == 3 ? turns == 3 ? 32 : 33 : moves == 0 && turns == 3 ? 34 : moves == 1 && dofs.Contains("UZ") ? 35 : 31;
+    }
 
     /// <summary>A joint restrained in the given directions (UX..RZ), for a set RestraintCode knows.</summary>
     public void SetRestraint(string joint, IReadOnlySet<string> dofs)
     {
-        var code = RestraintCode(dofs) ?? throw Refused($"restraint {string.Join(" ", dofs)} on joint {joint}; the saves show fixed, pinned and UZ alone");
+        var code = RestraintCode(dofs) ?? throw Refused($"a restraint in no direction on joint {joint}");
+        // The flags say the directions; the number of a set ETABS has not been seen to save comes from SAP2000's rule. // ETABS itself
+        if (!new[] { "UX UY UZ RX RY RZ", "UX UY UZ", "UZ", "RX RY" }.Any(s => dofs.SetEquals(s.Split(' ')))) NoSaveShows($"restraint {string.Join(" ", new[] { "UX", "UY", "UZ", "RX", "RY", "RZ" }.Where(dofs.Contains))} on joint {joint}");
         SetRestraint(joint, code == 33);
         var restraint = Find(List(ObjectsSection, JointList, "joints"), JName, joint, "joint", "Joint", 8).Items![JRestraint];
         string[] order = ["UX", "UY", "UZ", "RX", "RY", "RZ"];
@@ -1646,7 +1656,8 @@ public sealed partial class EdbEdits
         var record = Find(joints, JName, joint, "joint", "Joint", 8);
         var loads = record.Items![JDisplacements];
         if (loads.Kind is not (Kind.List or Kind.ListNoFlag)) throw NoTemplate("a joint's list of ground displacements");
-        if (loads.Items?.Count > 0) throw Refused($"a second ground displacement at joint {joint}; ETABS's own save added one to a joint with none");
+        // A second one goes after the first, as a joint keeps its forces of several patterns (joint 29 of the run copy has nine).
+        if (loads.Items?.Count > 0) NoSaveShows($"second ground displacement on joint {joint}");
         var load = Blank("JointGroundDisplacementLoad", 2);
         var f = load.Items!;
         f[0].Number = 1;
@@ -1656,7 +1667,7 @@ public sealed partial class EdbEdits
         f[5].Number = 1;
         f[6].Bytes = new byte[7];
         SetText(f[7], Guid.NewGuid().ToString("D"));
-        loads.Items = [load];
+        (loads.Items ??= []).Add(load);
         Changed();
     }
 
@@ -1924,7 +1935,7 @@ public sealed partial class EdbEdits
         if (modifiers.Count != 8) throw Refused($"{modifiers.Count} frame modifiers; the program keeps 8");
         var record = FindFrame(frame);
         var at = record.Format == Safe20Frame ? FModifier - 8 : FModifier; // SAFE 20.1's Frame@14 keeps it at 128 (safe20-edits4/06)
-        if (record.Items![at].Class is not null) throw Refused($"frame {frame}, which has modifiers already; the series set them on a frame with none");
+        if (OverModifiers(record.Items![at], modifiers)) { Changed(); return; }
         var modifier = Blank("FrameModifier", 2);
         var f = modifier.Items!;
         f[0].Number = 1;
@@ -1978,7 +1989,7 @@ public sealed partial class EdbEdits
             Changed();
             return;
         }
-        if (f[FAngle].Double != 0) throw Refused($"frame {frame}, turned already; the series turned a beam at 0");
+        // From the axes of a beam not turned, whatever angle it had: the run copy's column 681 went from one angle to another so (R04).
         var curve = f[FCurve];
         double x1 = curve.Items![4].Items![0].Double, x2 = curve.Items[4].Items![1].Double, y1 = curve.Items[5].Items![0].Double, y2 = curve.Items[5].Items![1].Double;
         if (curve.Items[6].Items![0].Double != curve.Items[6].Items![1].Double) throw Refused($"turning frame {frame}, which is not level");
@@ -1990,8 +2001,8 @@ public sealed partial class EdbEdits
         for (var row = 0; row < 3; row++)
         {
             double a2 = m[row * 3 + 1].Double, a3 = m[row * 3 + 2].Double;
-            SetDouble(m[row * 3 + 1], c * a2 + s * a3);
-            SetDouble(m[row * 3 + 2], c * a3 - s * a2);
+            SetDouble(m[row * 3 + 1], c * a2 + s * a3 + 0.0);
+            SetDouble(m[row * 3 + 2], c * a3 - s * a2 + 0.0);
         }
         SetDouble(f[FAngle], degrees);
         Changed();
@@ -1999,8 +2010,14 @@ public sealed partial class EdbEdits
 
     /// <summary>Adds a uniform load on an area in a load pattern, by gravity, in the file's force per area (18 of series 2:
     /// 2 kN/m2 on slab 1 in Live, kept as -0.002 N/mm2: the program keeps a gravity area load with its sign down).</summary>
-    public void AddAreaGravityLoad(string area, string pattern, double value)
+    public void AddAreaGravityLoad(string area, string pattern, double value) => AddAreaUniformLoad(area, pattern, 6, -value);
+
+    /// <summary>The same in a local direction (1, 2, 3), global X, Y (4, 5) or gravity (6), the value as the file keeps it.
+    /// The reader knows 1, 2, 3 and 5 from real files; a pressure on a wall (local 3) is the usual one that is not gravity.</summary>
+    public void AddAreaUniformLoad(string area, string pattern, long dir, double value)
     {
+        if (dir is not (>= 1 and <= 6)) throw Refused($"an area load in direction {dir}; local 1, 2, 3, global X, Y and gravity are known");
+        if (dir != 6) NoSaveShows($"a uniform load in {(dir < 4 ? $"local {dir}" : dir == 4 ? "global X" : "global Y")} on area {area}");
         var record = FindArea(area);
         var loads = record.Items![ShellField(record, SUniformLoads)];
         if (loads.Kind is not (Kind.List or Kind.ListNoFlag)) throw NoTemplate("an area's list of uniform loads");
@@ -2012,8 +2029,7 @@ public sealed partial class EdbEdits
         var others = loads.Items ?? [];
         // A second one in the same pattern goes after the first, as ETABS 23.2 keeps two loads of one pattern on a frame (E2).
         if ((IsSafe20 || IsSafe227) && others.All(l => Is(l, "ShellUniformLoad", 1))) { if (others.Any(l => l.Items![3].Number == patternIndex)) NotProvenIn227($"second uniform load of one pattern on area {area}"); }
-        else if (others.Count > 0)
-            throw Refused($"a second uniform load on area {area}; the series added one to an area with none");
+        else if (others.Count > 0) NoSaveShows($"second uniform load on area {area}");
         var load = Blank("ShellUniformLoad", 1);
         var f = load.Items!;
         f[0].Number = 1;
@@ -2022,8 +2038,8 @@ public sealed partial class EdbEdits
         // and all 22 of a SAFE 22.7 file; real-file fault hunt, 2026-12-23: a changed floor load was written with 0).
         if (IsSafe20 || IsSafe227) f[2].Number = List(ObjectsSection, ShellList, "areas").IndexOf(record) + 1;
         f[3].Number = patternIndex;
-        f[5].Number = 6;
-        SetDouble(f[6], -value);
+        f[5].Number = dir;
+        SetDouble(f[6], value);
         SetText(f[^1], Guid.NewGuid().ToString("D"));
         loads.Items = [.. others, load];
         Changed();
@@ -2116,11 +2132,7 @@ public sealed partial class EdbEdits
         if (loads.Kind is not (Kind.List or Kind.ListNoFlag)) throw NoTemplate("an area's list of temperature loads");
         // A second record after the first, as a frame's: ETABS 23.2 keeps both (AddFrameTemperatureLoad). No save shows it on
         // an area, so it is said (P0155 061520: floor F32 has a temperature load already, 2026-12-23).
-        if (loads.Items?.Count > 0)
-        {
-            if (!IsSafe20 && !IsSafe227) throw Refused($"a second temperature load on area {area}; the series added one to an area with none");
-            NotProven($"second temperature load on area {area}");
-        }
+        if (loads.Items?.Count > 0) NoSaveShows($"second temperature load on area {area}");
         var load = Blank("ShellTemperatureLoad", 2);
         load.Items![0].Number = 1;
         load.Field("LoadPattern")!.Number = PatternIndex(pattern);
@@ -2454,16 +2466,32 @@ public sealed partial class EdbEdits
         SetText(set.Field("Guid")!, Guid.NewGuid().ToString("D"));
         set.Items![1].Number = 1;
         SetText(set.Field("Name")!, name);
+        FillLoadSet(set, loads);
+        sets.Add(set);
+        Changed();
+    }
+
+    /// <summary>Other loads in a uniform load set the file has: its own record, in its place, so the areas that take it keep it.</summary>
+    public void ChangeUniformLoadSet(string name, IReadOnlyList<(string Pattern, double Value)> loads)
+    {
+        if (loads.Count == 0) throw Refused("a load set with no loads");
+        var sets = Model.Section(LoadsSection).Items is { Count: > LoadSetList } items ? items[LoadSetList].Items : null;
+        var set = sets?.FirstOrDefault(x => name.Equals(x.Field("Name")?.Text, StringComparison.OrdinalIgnoreCase)) ?? throw new InvalidDataException($"The model has no load set {name}.");
+        if (!Is(set, "ShellUniformLoadSet", 1)) throw Refused($"load set {name} of format {set.Format}; ETABS's save has format 1"); // ETABS itself
+        FillLoadSet(set, loads);
+        Changed();
+    }
+
+    void FillLoadSet(Value set, IReadOnlyList<(string Pattern, double Value)> loads)
+    {
         set.Field("NLoads")!.Number = loads.Count;
-        set.Items[4].Items = loads.Select(l =>
+        set.Items![4].Items = loads.Select(l =>
         {
             var load = Blank("ShellUniformLoadSetLoad", 1);
             load.Field("LoadPattern")!.Number = PatternIndex(l.Pattern);
             SetDouble(load.Field("Value")!, l.Value);
             return load;
         }).ToList();
-        sets.Add(set);
-        Changed();
     }
 
     const int LoadSetList = 1;
@@ -3019,7 +3047,7 @@ public sealed partial class EdbEdits
         if (modifiers.Count != 10) throw Refused($"{modifiers.Count} area modifiers; the program keeps 10");
         var record = FindArea(area);
         var field = record.Field("Modifiers") ?? throw NoTemplate("an area's modifiers in its layout");
-        if (field.Class is not null) throw Refused($"area {area}, which has modifiers already; the series set them on an area with none");
+        if (OverModifiers(field, modifiers)) { Changed(); return; }
         var modifier = Blank("ShellModifier", 1);
         SetText(modifier.Field("Guid")!, Guid.NewGuid().ToString("D"));
         modifier.Items![1].Number = 1;
@@ -3101,12 +3129,14 @@ public sealed partial class EdbEdits
     /// as ForceOrMoment 2, Dir 5, the rest as the gravity force above.</summary>
     public void AddFramePointLoad(string frame, string pattern, double relativeDistance, double value, bool moment, long dir)
     {
-        if (dir is not (1 or 2 or 3 or 5 or 6)) throw Refused($"a frame point load in direction {dir}; local 1, 2, 3, global Y and gravity are proven");
+        if (dir is not (>= 1 and <= 6)) throw Refused($"a frame point load in direction {dir}; local 1, 2, 3, global X, Y and gravity are known");
+        if (dir == 4) NoSaveShows($"a point load in global X on frame {frame}");
         if (relativeDistance is < 0 or > 1) throw Refused($"a point load at relative distance {relativeDistance}; it runs from 0 to 1");
         var record = FindFrame(frame);
         var loads = record.Items![PointLoadsAt(record)];
         if (loads.Kind is not (Kind.List or Kind.ListNoFlag)) throw NoTemplate("a frame's list of point loads");
-        if (loads.Items?.Count > 0) throw Refused($"a second point load on frame {frame}; the series added one to a frame with none");
+        // A second one goes after the first, as a frame keeps two line loads (the run copy) and two temperatures (E2).
+        if (loads.Items?.Count > 0) NoSaveShows($"second point load on frame {frame}");
         var load = Blank("FrameConcentratedLoad", 1);
         var f = load.Items!;
         f[0].Number = 1;
@@ -3117,7 +3147,7 @@ public sealed partial class EdbEdits
         SetDouble(load.Field("RelDist")!, relativeDistance);
         SetDouble(load.Field("Value")!, value);
         SetText(load.Field("Guid")!, Guid.NewGuid().ToString("D"));
-        loads.Items = [load];
+        (loads.Items ??= []).Add(load);
         Changed();
     }
 
@@ -4014,8 +4044,18 @@ public sealed partial class EdbEdits
         var record = FindFrame(frame);
         if (record.Items![FKind].Number == BeamKind) throw Refused($"frame {frame}, a beam; the program keeps this ratio for columns");
         var data = record.Field("RebarRatio");
-        if (data is null || !Is(data, "FrameRebarRatio", 2) || data.Items![22].Items is not { Count: > 0 } ratios) throw NoTemplate("a frame rebar ratio of format 2 with its ratios");
         if (ratio is <= 0 or >= 1) throw Refused($"a rebar ratio of {ratio}");
+        // A column with no ratio record yet (00-base's, whose sections are designed) gets one as the run copy's columns have it.
+        if (data is { Class: null })
+        {
+            var made = Blank("FrameRebarRatio", 2);
+            made.Items![0].Number = 1;
+            made.Items[22].Items = new[] { 0.0, 0, 0, 0, 0, 0 }.Select(DoubleValue).ToList();
+            record.Items[record.Items.IndexOf(data)] = Named(made, data.Name);
+            data = record.Field("RebarRatio");
+            NoSaveShows($"first rebar ratio record of frame {frame}");
+        }
+        if (data is null || !Is(data, "FrameRebarRatio", 2) || data.Items![22].Items is not { Count: > 0 } ratios) throw NoTemplate("a frame rebar ratio of format 2 with its ratios");
         data.Items[5].Number = 1;
         SetDouble(ratios[0], ratio);
         Changed();
