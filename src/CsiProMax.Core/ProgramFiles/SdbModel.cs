@@ -2814,6 +2814,7 @@ public static class SdbModel
                 if (!cut.DefaultLoc) { Add(row, "GlobalX", N(cut.X), from + ".1 bytes 32-39"); Add(row, "GlobalY", N(cut.Y), from + ".1 bytes 40-47"); Add(row, "GlobalZ", N(cut.Z), from + ".1 bytes 48-55"); }
                 if (advanced is not null)
                 {
+                    Add(row, "AdvanceAxes", "Yes", from + ".4 byte 49 (S11 SC-ADV)");
                     var axes = Row("SECTION CUTS 2 - ADVANCED LOCAL AXES");
                     Add(axes, "SectionCut", name, from + ".Name");
                     foreach (var (k, v) in advanced) Add(axes, k, v, from + ".4 bytes 49-56, .Vector1 and .Vector2 (S11 SC-ADV)");
