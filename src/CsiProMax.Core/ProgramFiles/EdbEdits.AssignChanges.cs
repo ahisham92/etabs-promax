@@ -42,9 +42,6 @@ public sealed partial class EdbEdits
         Changed();
     }
 
-<<<<<<< HEAD
-    /// <summary>A column's splice from the story data (1) or none (2), its height back to the one a column with none given has (AS1c).</summary>
-=======
     /// <summary>A frame just drawn is made from one of the file's own, so it had that one's longest mesh length (1.2 m on P0155) and the save
     /// was refused, as the Engine shows none for it (2026-12-23). The flag goes off and the length stays, as in SAFE 20.1's own
     /// new frames; a length the Engine gives is written after it.</summary>
@@ -54,8 +51,7 @@ public sealed partial class EdbEdits
         return frame;
     }
 
-    /// <summary>A column's splice from the story data (1) or none (2), as columns of A36-Part4 hold them.</summary>
->>>>>>> origin/claude/project-thread-wsh0j6
+    /// <summary>A column's splice from the story data (1) or none (2), its height back to the one a column with none given has (AS1c).</summary>
     public void SetColumnSpliceOption(string frame, int option)
     {
         if (option is not (1 or 2)) throw Refused($"column splice option {option}");
