@@ -154,10 +154,11 @@ public sealed partial class EdbEdits
         // The plate's material is named with its GUID beside it.
         if (item == "Plate Material" && f[f.IndexOf(field) + 1] is { Name: "Guid" } guid) SetText(guid, MaterialGuid(value));
         // The form's OK also stores the lengths it shows in mm rounded to 0.1 (31.25 -> 31.3, 9.375 -> 9.4 at the items below
-        // in U2). In a model in metres or inches the same would lose them, and no save shows it: left as they are.
+        // in U2). In a model in metres or inches the same would lose them, and no save shows it: left as they are. Only those
+        // two defaults: a plate of 7.9375 mm set in the row before came out as 7.9 (2026-12-23).
         if (Math.Abs(lengthM - 0.001) < 1e-12)
             foreach (var k in RoundedOnOk)
-                if (f[k].Kind == Kind.Double && f[k] != field) SetDouble(f[k], Math.Round(f[k].Double, 1, MidpointRounding.AwayFromZero));
+                if (f[k].Kind == Kind.Double && f[k] != field && f[k].Double is 31.25 or 9.375) SetDouble(f[k], Math.Round(f[k].Double, 1, MidpointRounding.AwayFromZero));
         Changed();
     }
 
