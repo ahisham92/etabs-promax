@@ -636,6 +636,9 @@ public static partial class SdbSave
         // An area's loads and springs say every choice, the form's own where a row leaves it out.
         foreach (var (table, _, _) in AreaRecords)
             if (t.TryGetValue(table, out var areaRows)) t[table] = [.. areaRows.Select(r => WholeAreaRow(table, r))];
+        // A joint's coupled springs say all 21 numbers, 0 where the form leaves one out.
+        if (t.TryGetValue(SdbEdits.CoupledSpringTable, out var coupled))
+            t[SdbEdits.CoupledSpringTable] = [.. coupled.Select(r => { var whole = new Dictionary<string, string>(r, StringComparer.OrdinalIgnoreCase); foreach (var k in SdbEdits.SpringFields) if (S(r, k).Length == 0) whole[k] = "0"; return whole; })];
         // An edge release says only the spring of its own kind: along the edge for a force, about it for a moment.
         if (t.TryGetValue("AREA EDGE RELEASE ASSIGNMENTS", out var released))
             t["AREA EDGE RELEASE ASSIGNMENTS"] = [.. released.Select(r =>
