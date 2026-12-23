@@ -627,8 +627,7 @@ public sealed partial class SdbEdits
         var p = list.FindIndex(l => l.Field("Name")?.Text == name);
         if (p < 0) throw new InvalidDataException($"The file has no link property {name}.");
         LinkPropertyGoes(3, p + 1, $"link property {name}");
-        list.RemoveAt(p);
-        Recount("LinkProperties");
+        TakeOut("LinkProperties", list[p]); // the last one gone, the list is as in a file that never had one (Q3c and Q4p, 2026-12-23)
     }
 
     /// <summary>A link's total mass and weight in the bytes after its notes (P1, pc-captures/tonight 2026-12-14: CPM-SLLIN

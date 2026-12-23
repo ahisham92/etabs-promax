@@ -1439,6 +1439,15 @@ public static class SdbModel
                 var six = List(masses[i], "Mass");
                 for (var k = 0; k < 6 && k < six.Count; k++) Add(row, keys[k], N(six[k].Double), $"{from}.Mass[{k}]");
             }
+            var zones = List(model, "JointPanelZones");
+            for (var i = 0; i < zones.Count; i++)
+            {
+                var from = $"JointPanelZones[{i}]";
+                if (SdbEdits.PanelZoneRow(zones[i], n => Name(List(model, "LinkProperties"), n, "A panel zone's link property")) is not { } zone) { notes.Add($"{from}: a panel zone of a kind no save has shown; left out."); continue; }
+                var row = Row(SdbEdits.PanelZoneTable);
+                Add(row, "Joint", Object(points, zones[i].Field("Point")!.Number, "Joint with a panel zone"), from + ".Point -> Points");
+                foreach (var (k, v) in zone) Add(row, k, v, from);
+            }
             var values = List(model, "JointPatternValues");
             // Joint by joint, each with its patterns in order, as SAP2000's export has them (S9ug).
             foreach (var i in Enumerable.Range(0, values.Count).OrderBy(i => values[i].Field("Point")!.Number).ThenBy(i => values[i].Field("Pattern")!.Number))

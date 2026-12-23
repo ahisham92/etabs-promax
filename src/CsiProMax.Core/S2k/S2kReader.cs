@@ -308,6 +308,13 @@ public static partial class S2kReader
             var dofs = new[] { ("U1", "UX"), ("U2", "UY"), ("U3", "UZ"), ("R1", "RX"), ("R2", "RY"), ("R3", "RZ") }.Where(d => Yes(r, d.Item1)).Select(d => d.Item2).ToList();
             if (dofs.Count > 0) PointOf(j).Restraint = string.Join(" ", dofs);
         }
+        // A panel zone is the joint's own row (Assign > Joint > Panel Zones), so changing it or taking it off does (Ahmed 2026-12-23): kept only as a
+        // table of the file, the old row stayed beside the new one.
+        const string panelZones = "Joint Panel Zone Assignments";
+        if ((t.GetValueOrDefault(panelZones.ToUpperInvariant()) ?? []).All(r => joints.ContainsKey(S(r, "Joint"))))
+            foreach (var r in Use(panelZones.ToUpperInvariant()))
+                AssignTables.Set(PointOf(S(r, "Joint")), new Dictionary<string, List<Dictionary<string, string>>>
+                    { [panelZones] = [r.Where(kv => AssignTables.Tables[panelZones].Fields.Any(f => f.Key.Equals(kv.Key, StringComparison.OrdinalIgnoreCase))).ToDictionary(kv => kv.Key, kv => kv.Value)] });
         // A special joint no frame or area uses (one put there by itself) is kept as a joint of its level, so it is not
         // lost on the way through (Ahmed 2026-12-03: every edit reaches the program and comes back).
         var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
