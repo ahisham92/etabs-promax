@@ -112,7 +112,7 @@ public sealed partial class EdbEdits
             SetDouble(concrete[7], BitConverter.Int64BitsToDouble(3));
             g[4].Number = 0;
             g[27].Number = 1;
-            g[28].Items = [new Value { Kind = Kind.Int32, Number = 1 }, new Value { Kind = Kind.Int32, Name = "Index", Number = 2 }];
+            g[28].Items = [new Value { Kind = Kind.Int32, Number = 2 }];
             var steel = g[8].Items![0];
             steel.Items![3] = Named(SdBar(bar, c[CpLongSize].Number), steel.Items[3].Name);
             var (yield, squash) = SdRectBars.Hinge(d * b, fc, fy, D(bar, "Area"), layout.Count);
