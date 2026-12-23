@@ -71,6 +71,17 @@ public sealed partial class EdbEdits
         Changed();
     }
 
+    /// <summary>A rebar's strain at hardening, ultimate strain and final slope: fields 8 to 10 of its rebar data, where the
+    /// reader has them (a new SAFE model's Engine rebar, 0.1 beside the file's 0.09, 2026-12-23).</summary>
+    public void SetRebarCurve(string name, double? hardening, double? ultimate, double? finalSlope)
+    {
+        var m = Model.Section(PropertiesSection).Field("Materials")!.Items!.First(x => x.Field("Name")?.Text == name);
+        if (m.Field("Rebar") is not { Items: { Count: > 10 } data }) throw Refused($"the stress-strain curve of material {name}");
+        foreach (var (field, value) in new[] { (8, hardening), (9, ultimate), (10, finalSlope) })
+            if (value is { } v && data[field].Double != v) SetDouble(data[field], v);
+        Changed();
+    }
+
     const int UniaxialSym = 3;
 
     /// <summary>Adds a linear link with uncoupled directions, each with its stiffness and damping, as ETABS 23.2 saved H01 of
