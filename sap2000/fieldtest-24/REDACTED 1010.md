@@ -20,3 +20,5 @@ carried run left a `.LOG`/`.OUT` (`AA 2015 AFD Ex008 (CSI ProMax run).LOG/.OUT`)
 left none in the test folder. The report has only a summary of what was put back
 ("... after putting back N row(s) of N table(s)"); the test saved no file with the full "put back what the text file
 does not carry" answers or the Engine run window's lines.
+
+Replaced copy, 2026-12-23: this PC's CSI ProMax code is now `<PC code removed>` in the .md and inside the zip. Nothing else was changed.

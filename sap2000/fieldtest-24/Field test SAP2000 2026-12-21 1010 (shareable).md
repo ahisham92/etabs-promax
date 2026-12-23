@@ -316,7 +316,7 @@ SAP2000 lists CSI ProMax: %USERPROFILE%\<OneDrive folder>\Documents\CSI ProMax\C
 ### ok: the licence on this PC
 
 ```json
-{"kind":"Licensed","pc_code":"SPM-CYPY-E8Q8-RTD6","ends":"2027-11-25"}
+{"kind":"Licensed","pc_code":"<PC code removed>","ends":"2027-11-25"}
 ```
 
 ### ok: Claude Code on this PC

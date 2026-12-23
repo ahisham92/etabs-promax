@@ -19,3 +19,5 @@ Left out:
   only their text evidence is kept (table differences, instability check, results check, progress, SAP2000's .LOG/.OUT).
   The models themselves ship with SAP2000 24.
 - Every review pack (`*.cpmx`) and Viewer page (`* viewer.html`): they held the Windows user name, and the run was --no-pack.
+
+Replaced copy, 2026-12-23: this PC's CSI ProMax code is now `<PC code removed>` in the .md and inside the zip. Nothing else was changed.
