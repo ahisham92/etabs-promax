@@ -8,8 +8,8 @@ using CsiProMax.ProgramFiles;
 /// <summary>
 /// A story deleted by the Engine's own Story Data (define_stories) and saved into the .EDB, top, middle and lowest, on Ahmed's
 /// run copy and on 00-base (Ahmed 2026-12-23): written with nothing refused, and the file read back is the model the Engine
-/// has. S04 and S05 (EdbSaveObjects2Tests) hold the top and a middle one against ETABS's own saves; no save of ETABS's shows
-/// the lowest, and the save says so. Needs the big-test folder (CPM_BIG_TEST; CPM_00_BASE names 00-base when it is elsewhere).
+/// has. S04 and S05 (EdbSaveObjects2Tests) hold the top and a middle one against ETABS's own saves; ST2D and ST3D a
+/// middle and the lowest one of a small model. Needs the big-test folder (CPM_BIG_TEST; CPM_00_BASE names 00-base when it is elsewhere).
 /// </summary>
 static class EdbStoryDeleteTests
 {
@@ -25,6 +25,22 @@ static class EdbStoryDeleteTests
         foreach (var (save, gone) in new[] { ("ST2D", "Story2"), ("ST3D", "Story1") })
             if (File.Exists(Path.Combine(saves, save + ".EDB")))
                 yield return ($"edb story delete: {gone} under and past columns of one label, as ETABS saved it ({save})", () => AsEtabs(Path.Combine(saves, "ST1.EDB"), Path.Combine(saves, save + ".EDB"), gone));
+        // The releases of ST1 (P at I, V2 at I, V3 at J, T at J on B1 to B4, by the API): taken off and given again, the records are ETABS's.
+        if (File.Exists(Path.Combine(saves, "ST1.EDB")))
+            yield return ("edb story delete: axial, shear and torsion releases as ETABS saved them (ST1)", () =>
+            {
+                var file = Path.Combine(saves, "ST1.EDB");
+                var (names, model) = (EdbModel.E2kWithNames(ProgramFile.Read(file)).Names, ProgramModel.Open(file));
+                var e = new EdbEdits(model);
+                foreach (var (label, slot, end) in new[] { ("B1", 0, 1), ("B2", 1, 1), ("B3", 2, 2), ("B4", 3, 2) })
+                {
+                    var masks = new int[6]; masks[slot] = end;
+                    e.SetFrameReleases(names.Frames[(label, "Story1")], new int[6], over: true);
+                    e.SetFrameReleases(names.Frames[(label, "Story1")], masks, over: true);
+                }
+                var diffs = ProgramFileDiff.Of(model, ProgramModel.Open(file), new HashSet<int> { 9, 10, 11 }).ToList();
+                Check(diffs.Count == 0, diffs.Count + ": " + string.Join(" | ", diffs.Take(12).Select(d => $"{d.Section} {d.Path}: {d.Ours} / {d.Theirs}")));
+            });
         var small = Environment.GetEnvironmentVariable("CPM_00_BASE") is { Length: > 0 } named ? named : Path.Combine(folder, "models", "etabs-small-00-base.EDB");
         foreach (var (file, of) in new[] { (small, "00-base"), (Path.Combine(folder, "models", "run-copy.EDB"), "the run copy") })
             foreach (var which in new[] { "top", "middle", "lowest" })
@@ -106,7 +122,6 @@ static class EdbStoryDeleteTests
             Check(left.Count == 0, $"{left.Count} differences: " + string.Join(" | ", left.Take(8)));
             var lost = supports.Except(back.PointAssigns.Where(p => p.Restraint is { Length: > 0 }).Select(p => $"{p.Point}@{p.Story} {p.Restraint}")).ToList();
             Check((supports.Count > 0 || which == "lowest") && lost.Count == 0, $"{lost.Count} of {supports.Count} supports lost: " + string.Join(", ", lost.Take(5)));
-            if (which == "lowest") Check(r.Unproven?.Any(u => u.Contains("lowest story")) == true, "the lowest story is not said to be not proven");
         }
         finally
         {
@@ -153,7 +168,7 @@ static class EdbStoryDeleteTests
 
     /// <summary>One column label over two stories on five levels of the run copy;
     /// then stories go or one comes in, past some of its columns only (Ahmed 2026-12-23). Every column keeps its foot and head, its
-    /// record in the file (name), section, group and load; no save of ETABS's shows it, and the save says so.</summary>
+    /// record in the file (name), section, group and load; past an inserted story no save of ETABS's shows it, and the save says so.</summary>
     static void Parted(string file, string[] gone, bool insert)
     {
         var work = Path.Combine(Path.GetTempPath(), $"cpm-story-parted-{Guid.NewGuid():N}.EDB");
@@ -186,7 +201,7 @@ static class EdbStoryDeleteTests
             Feet(back, "the file");
             var left = EdbSave.Differences(back, engine.Model).Where(d => !d.Contains("File saved as")).ToList();
             Check(left.Count == 0, $"{left.Count} differences: " + string.Join(" | ", left.Take(8)));
-            Check(r.Edits.Any(x => x.StartsWith("label C", StringComparison.Ordinal) && x.EndsWith(EdbSave.NotProvenMark, StringComparison.Ordinal)), "the new label is not said to be not proven: " + string.Join(" | ", r.Edits.Take(8)));
+            Check(r.Edits.Any(x => x.StartsWith("label C", StringComparison.Ordinal) && x.EndsWith(EdbSave.NotProvenMark, StringComparison.Ordinal) == insert), "the new label is said to be proven or not, wrongly: " + string.Join(" | ", r.Edits.Take(8)));
 
             void Feet(StructuralModel x, string where)
             {
