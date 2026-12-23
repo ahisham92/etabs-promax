@@ -162,6 +162,7 @@ public static partial class EdbSave
         OptionWords(target);
         if (file.Program.StartsWith("SAFE", StringComparison.Ordinal)) SafeTables.IntoModel(target);
         if (safe20 || safe227) Safe20OptionWords(file, before, target); // EdbSave.Safe20Preferences.cs
+        RunOptionWords(file, before, target); // EdbSave.RunOptions.cs
         LlrfWords(target);
         LayerLines(target);
         TrapezoidLines(before, target);
@@ -703,6 +704,7 @@ public static partial class EdbSave
         differ.AddRange(SlabRebarDifferences(target, bytes));
         differ.AddRange(GaugeDifferences(planned, bytes));
         if (safe20 || safe227) differ.AddRange(Safe20CrackingDifferences(before, target, bytes).Concat(Safe20FactorDifferences(before, target, bytes)));
+        differ.AddRange(RunOptionDifferences(before, target, bytes));
         differ.AddRange(TargetRowDifferences(before, target, bytes));
         if (Releases(back) != Releases(target)) differ.Add("slab line releases: the file reads back " + Releases(back).Replace("\n", "; ") + ", the Engine has " + Releases(target).Replace("\n", "; "));
         // A joint with nothing but USERJOINT "Yes" (add_joints) has no line in the program's own text: ETABS 23.2 writes
@@ -716,7 +718,7 @@ public static partial class EdbSave
         }
         differ.RemoveAll(d => d.StartsWith(fileOnly, StringComparison.Ordinal) && (TendonUserJoint(d[fileOnly.Length..], target) || TendonDefaultLoad(d[fileOnly.Length..], target)));
         // Nothing to write and nothing differs: the definition-table rows that changed say what the file holds (EdbSave.HeldRows.cs).
-        if (nothingPlanned && differ.Count == 0) return new Result(false, edits, [], Held: [.. HeldRows(before, target).Union((safe20 || safe227) && target.DefinitionTables?.ContainsKey(CrackingTable) == true ? [CrackingTable] : [])]);
+        if (nothingPlanned && differ.Count == 0) return new Result(false, edits, [], Held: [.. HeldRows(before, target).Union((safe20 || safe227) && target.DefinitionTables?.ContainsKey(CrackingTable) == true ? [CrackingTable] : []).Union(RunTables.Where(t => RunItems(target, t).Count > 0))]);
         if (nothingPlanned)
             return new Result(false, edits, differ.Select(d => d.Replace("only in the Engine: ", "the Engine's line ").Replace("only in the file: ", "the file's line ")
                 + " is a change the Engine has no step for, so it is not written into the .EDB yet").OrderBy(d => d.Contains("Engine's") ? 0 : 1).Take(12).ToList());
@@ -1230,6 +1232,8 @@ public static partial class EdbSave
         + @"|^project information |^comments and log$|^load case order |^(add|delete) dimension line |^joint .+: load size |^SAFE section |^frame section .+: (size|material) "
         // The values of SAFE's own forms whose place is found from the nearest evidence (EdbSafeValues, 2026-12-23).
         + @"|^(line|area) spring .+: |^slab property .+: orthotropic |^load case .+: floor cracking analysis$|^beam .+: design overwrites, cover from the preferences$|^active degrees of freedom "
+        // The run record's and the dimension record's items (EdbEdits.RunOptions.cs), rebar and tendon sizes changed, a strip moved.
+        + @"|^analysis option |^tolerance |^rebar size .+: |^tendon section .+: |^strip .+: other points"
         // A load case changed (EdbEdits.CaseChanges.cs) and a line spring renamed or deleted (EdbEdits.LineSprings.cs).
         + @"|^add (modal Ritz|staged construction) case |^load case .+: (made |loads |starts from |geometric nonlinearity |MAXMODES |MINMODES |EIGEN|hyperstatic of |taken off )|^(rename|delete) line spring ",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant);
@@ -2683,15 +2687,15 @@ public static partial class EdbSave
         {
             var t = E2kText.Tokenize(line);
             var barName = t.Count > 1 ? t[1].Trim('"') : "";
-            if (wasBars.Any(w => E2kText.Tokenize(w) is { Count: > 1 } wt && wt[1] == t[1]) || Number(t, "AREA") is not { } area || Number(t, "DIA") is not { } dia)
-            { No($"rebar size {barName}"); continue; }
+            if (Number(t, "AREA") is not { } area || Number(t, "DIA") is not { } dia) { No($"rebar size {barName}"); continue; }
+            if (wasBars.Any(w => E2kText.Tokenize(w) is { Count: > 1 } wt && wt[1] == t[1])) { Do($"rebar size {barName}: area {N(area)}, diameter {N(dia)}{NotProvenMark}", e => e.SetRebarSize(barName, area, dia)); continue; }
             Do($"add rebar size {barName}", e => e.AddRebarSize(barName, area, dia));
         }
         var nowBars = NamesOf(Lines(now).Keys, "REBARDEFINITION");
         foreach (var line in wasBars.Where(l => !Lines(now).ContainsKey(l) && !Lines(now).Keys.Any(n => n.StartsWith("REBARDEFINITION ", StringComparison.Ordinal) && SameBar(n, l))))
             if (E2kText.Tokenize(line) is { Count: > 1 } bt && !nowBars.Contains(E2kText.Unquote(bt[1])) && E2kText.Unquote(bt[1]) is var gone)
                 LastDelete(now, "rebar size", gone, ["REBARDEFINITION"], e => e.DeleteRebarSize(gone), Do, No);
-            else No($"deleting or changing rebar size ({line})");
+            else if (E2kText.Tokenize(line).Count < 2) No($"deleting or changing rebar size ({line})"); // a changed one is written above
 
         // P-Delta (Define > P-Delta Options): none, non-iterative from the mass, or iterative from patterns with a tolerance.
         var (pdWas, pdNow) = (AnalysisDefs.PDelta(was), AnalysisDefs.PDelta(now));
@@ -2738,17 +2742,19 @@ public static partial class EdbSave
         {
             var t = E2kText.Tokenize(line);
             var tendon = t.Count > 1 ? t[1].Trim('"') : "";
-            if (wasTendons.Any(w => E2kText.Tokenize(w) is { Count: > 1 } wt && wt[1] == t[1]) || tendonLike is null || Number(t, "STRANDAREA") is not { } strand
+            var changedTendon = wasTendons.Any(w => E2kText.Tokenize(w) is { Count: > 1 } wt && wt[1] == t[1]);
+            if (tendonLike is null || Number(t, "STRANDAREA") is not { } strand
                 || E2kText.Value(t, "MATERIAL") is not { } material || !(t.Count == 6 || t.Count == 8 && t[6] == "NOTES"))
             { No($"tendon section {tendon}"); continue; }
             var mat = material.Trim('"');
+            if (changedTendon) { Do($"tendon section {tendon}: strand area {N(strand)}, material {mat}{NotProvenMark}", e => e.SetTendonProperty(tendon, strand, mat, t.Count == 8 ? t[7].Trim('"') : null)); continue; }
             Do($"add tendon section {tendon}", e => e.AddTendonProperty(tendon, tendonLike, strand, mat, t.Count == 8 ? t[7].Trim('"') : null));
         }
         var nowTendons = NamesOf(nowText.Keys, "TENDONSECTION");
         foreach (var line in wasTendons.Where(l => !nowText.ContainsKey(l)))
             if (E2kText.Tokenize(line) is { Count: > 1 } tt && !nowTendons.Contains(E2kText.Unquote(tt[1])) && E2kText.Unquote(tt[1]) is var gone)
                 LastDelete(now, "tendon section", gone, ["TENDONSECTION"], e => e.DeleteTendonSection(gone), Do, No);
-            else No($"deleting or changing tendon section ({line})");
+            else if (E2kText.Tokenize(line).Count < 2) No($"deleting or changing tendon section ({line})"); // a changed one is written above
 
         // New linear links (Define > Section Properties > Link/Support Properties), uncoupled directions with stiffness and
         // damping, as ETABS 23.2 saved H01 of batch H; any other new, changed or deleted link is named.
@@ -2936,6 +2942,7 @@ public static partial class EdbSave
         LabelDeletePlan(was, now, lineDiffs, takenLines, afterLabels, No);
         // Active degrees of freedom and the merge tolerance (EdbSave.Options2.cs).
         OptionPlan(was, now, lineDiffs, takenLines, Do);
+        RunOptionPlan(was, now, lineDiffs, takenLines, Do, No);
         if (names.Safe20 || names.Safe227) { Safe20SlabPreferencePlan(was, now, lineDiffs, takenLines, Do, No); Safe20CrackingPlan(was, now, Do, No); }
         if (names.Safe20) Safe20ColourPlan(was, now, Do);
         SpringDeletePlan(now, lineDiffs, takenLines, Delete); // point, line and area springs taken away (EdbSave.SpringDeletes.cs)
@@ -3193,10 +3200,15 @@ public static partial class EdbSave
             (true, _) => $" (through {widths.Count + 1} points)", (_, true) => " (widths left and right differ)", _ => "",
         };
         // A new design strip, with the design values ETABS gives one.
-        foreach (var byStrip in engineOnly.Where(x => x.Words.Count > 2 && x.Words[0] == "STRIP" && !FileHas("STRIP", x.Words[1])).GroupBy(x => x.Words[1]).ToList())
+        foreach (var byStrip in engineOnly.Where(x => x.Words.Count > 2 && x.Words[0] == "STRIP").GroupBy(x => x.Words[1]).ToList())
         {
             var sname = Uq(byStrip.Key);
-            if (StripLines(byStrip.Select(x => x.Words)) is not var (story, points, widths)) continue;
+            if (StripLines(StripLinesOf(now, byStrip.Key)) is not var (story, points, widths)) continue;
+            // A strip of the file moved to other points or another story: taken off and drawn again under its name, with its
+            // overwrites and its own GUID (single changes, 2026-12-23). The same points are the widths below.
+            var moved = FileHas("STRIP", byStrip.Key);
+            if (moved && (StripLines(StripLinesOf(was, byStrip.Key)) is not var (oldStory, oldPoints, _) || oldStory == story && oldPoints.SequenceEqual(points))) continue;
+            var overwrites = Lines(now).Keys.Select(E2kText.Tokenize).FirstOrDefault(t => t.Count > 2 && t[0] == "SLABSTRIPDESIGNOVERWRITES" && t[1] == byStrip.Key);
             // A strip on joints this save adds (the every-button test draws it on new points, 2026-12-06): found once the
             // joints are in, by the name the save gave them or by where they are.
             string? JointOf(EdbEdits e, string point)
@@ -3210,7 +3222,22 @@ public static partial class EdbSave
                 return made;
             }
             if (points.Exists(p => !names.Joints.ContainsKey((p, story)) && now.Point(p) is null)) continue;
-            Do($"add strip {sname} on {story}{StripMark(widths)}", e => e.AddStrip(sname, points.Select(p => JointOf(e, p) ?? throw new InvalidDataException($"The model has no joint {p} at {story}.")).ToList(), widths));
+            List<string> Joints(EdbEdits e) => points.Select(p => JointOf(e, p) ?? throw new InvalidDataException($"The model has no joint {p} at {story}.")).ToList();
+            if (!moved) Do($"add strip {sname} on {story}{StripMark(widths)}", e => e.AddStrip(sname, Joints(e), widths));
+            else if (overwrites is null || StripDesign(overwrites) is not { } design || E2kText.Value(overwrites, "COVERTYPE") is not "Preferences" || E2kText.Value(overwrites, "LAYER") is not ("A" or "B")
+                || Number(overwrites, "RLLF") is not { } reduction || E2kText.Value(overwrites, "REBARMAT") is not { } bars) continue;
+            else
+            {
+                Do($"strip {sname}: other points{StripMark(widths)}{NotProvenMark}", e =>
+                {
+                    var guid = e.StripGuid(sname);
+                    e.RemoveStrip(sname);
+                    e.AddStrip(sname, Joints(e), widths);
+                    e.SetStripOverwrites(sname, E2kText.Value(overwrites, "LAYER") == "B", reduction, bars, design.Type, design.Design, design.IgnorePT);
+                    e.SetStripGuid(sname, guid);
+                });
+                foreach (var d in lineDiffs.Where(d => E2kText.Tokenize(d[(d.IndexOf(": ", StringComparison.Ordinal) + 2)..]) is ["STRIP", var n, ..] && n == byStrip.Key)) takenLines.Add(d);
+            }
             foreach (var x in byStrip) takenLines.Add(x.Text);
         }
         // A strip of the file through the same points with other widths (Ahmed 2026-12-23).
@@ -3376,7 +3403,7 @@ public static partial class EdbSave
         copy.Target = from.Target;
         // SAFE's display colours and cracking options are rows too, and name no story or label: without them a save that renamed
         // a story wrote SAFE's default colours over the file's own (2026-12-23).
-        foreach (var table in new[] { DisplayColourTable, SafeTables.Prefix + DisplayColourTable, CrackingTable })
+        foreach (var table in (string[])[ DisplayColourTable, SafeTables.Prefix + DisplayColourTable, CrackingTable, .. RunTables ])
             if (from.DefinitionTables?.GetValueOrDefault(table) is { } rows) (copy.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase))[table] = rows;
         return copy;
     }
@@ -3775,6 +3802,8 @@ public static partial class EdbSave
                 continue;
             }
             if (safe20 && table.Equals(CrackingTable, StringComparison.OrdinalIgnoreCase)) continue; // Safe20CrackingPlan says each row
+            if (table is SapfireTable or RecoveryTable) continue; // RunOptionPlan writes or names each item
+            if (table == ToleranceTable) { gone = Unmatched(NoInclination(was), NoInclination(now)); added = Unmatched(NoInclination(now), NoInclination(was)); if (gone.Count + added.Count == 0) continue; }
             fromText ??= CsiProMax.CsiTables.EtabsTableRows.Of(target);
             var said1 = fromText.FirstOrDefault(kv => kv.Key.Equals(table, StringComparison.OrdinalIgnoreCase)).Value ?? [];
             var shown = added.Where(r => !said1.Any(t => Holds(t, r)))

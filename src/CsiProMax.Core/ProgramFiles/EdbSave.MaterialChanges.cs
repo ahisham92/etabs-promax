@@ -18,6 +18,8 @@ public static partial class EdbSave
 
     /// <summary>A material's nonlinear line and time dependent code as the file words them: a user curve has no strains and
     /// no slope, its points stand on lines of their own (CUSER in tables-a), and the energy factor is the Concrete hysteresis's.</summary>
+    static List<List<string>> OtherCurve() => [["STRAIN", "-1", "STRESS", "-1"], ["STRAIN", "0", "STRESS", "0", "POINTID", E2kText.Quote("A")], ["STRAIN", "1", "STRESS", "1"]];
+
     static void MaterialFormWords(StructuralModel m)
     {
         foreach (var x in m.Materials)
@@ -32,6 +34,8 @@ public static partial class EdbSave
                 own.AddRange(["IGNORETENSIONACCEPTANCE", E2kText.Quote("No")]);
                 x.Lines.RemoveAll(l => l.Count > 0 && l[0] is "HYSTYPE" or "TIMEDEPCONCCODE" or "DESIGNTYPE");
                 x.Lines.AddRange([["DESIGNTYPE", E2kText.Quote("OTHER")], own]);
+                x.Lines.RemoveAll(l => l.Count > 0 && l[0] == "STRAIN");
+                x.Lines.AddRange(OtherCurve());
                 continue;
             }
             if (line is null) continue;
