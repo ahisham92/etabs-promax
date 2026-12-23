@@ -35,7 +35,7 @@ static class OpenFileTests
             m.AddLoadPattern("SDL", "Super Dead");
             m.AddCombo("1.2D+1.6L", ("Dead", 1.2), ("Live", 1.6));
             m.Target = "sap2000";
-            var savedAt = E2kWriter.SavedAt;
+            var savedAt = E2kWriter.SavedAt; // the whole run's fixed time, put back after
             E2kWriter.SavedAt = new DateTime(2026, 11, 26, 12, 0, 0);
             var path = Temp(".s2k");
             try
@@ -147,7 +147,7 @@ static class OpenFileTests
         {
             var m = LargeModelTests.Large();
             m.Target = "safe";
-            var savedAt = E2kWriter.SavedAt;
+            var savedAt = E2kWriter.SavedAt; // the whole run's fixed time, put back after
             E2kWriter.SavedAt = new DateTime(2026, 11, 26, 12, 0, 0);
             try
             {
@@ -240,7 +240,7 @@ static class OpenFileTests
             var before = TableTools.SheetRows;
             TableTools.SheetRows = 10;
             var path = Temp(".xlsx");
-            var savedAt = E2kWriter.SavedAt;
+            var savedAt = E2kWriter.SavedAt; // the whole run's fixed time, put back after
             E2kWriter.SavedAt = new DateTime(2026, 11, 26, 12, 0, 0);
             try
             {

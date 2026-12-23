@@ -78,7 +78,7 @@ static class LargeModelTests
             var m = Large();
             var physicalFrames = Physical.Frames(m).Count();
             Check(physicalFrames > 14000 && m.Combos.Count == Combos && m.LoadPatterns.Count == Patterns, $"the model is large: {physicalFrames} frames, {m.LoadPatterns.Count} patterns, {m.Combos.Count} combinations");
-            var savedAt = E2kWriter.SavedAt;
+            var savedAt = E2kWriter.SavedAt; // the whole run's fixed time, put back after
             E2kWriter.SavedAt = new DateTime(2026, 11, 26, 12, 0, 0);
             try
             {
