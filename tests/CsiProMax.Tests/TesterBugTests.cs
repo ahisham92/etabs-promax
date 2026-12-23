@@ -2115,7 +2115,7 @@ static class TesterBugTests
             var com = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Etabs/ComEtabs.cs"));
             Check(com.Contains("catch (OutOfMemoryException) { return ReadInPages(key, cases, combos); }", StringComparison.Ordinal), "a table read that runs out of memory is read in pages");
             Check(com.Contains("catch (OutOfMemoryException ex) { done.SetException(ex); }", StringComparison.Ordinal), "and out of memory is not wrapped on the program's thread, so the pages are tried");
-            Check(com.Contains("ReadTableNow(key, isCase ? [one] : [], isCase ? [] : [one])", StringComparison.Ordinal), "one load case or combination a page");
+            Check(com.Contains("ReadTableNow(key, isCase ? some : [], isCase ? [] : some)", StringComparison.Ordinal), "one load case or combination a page");
         });
 
         yield return ("SAFE 22.7 tester (0.4.71): '(Untitled)' after opening the .f2k builds the model; the SAFE data comes without a scratch window; own features keep off the engineer's model; run_self_test on a waiting update", () =>
