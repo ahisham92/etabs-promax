@@ -2172,7 +2172,7 @@ public static class SdbModel
                 var type = r.Field("Type")!.Number;
                 Add(row, "Type", type switch { 1 => "Simple", 2 => "Link Property", _ => Kind("Type", type) }, from + ".Type");
                 if (type == 2)
-                    Add(row, "LinkProp", Object(List(model, "LinkProperties"), r.Field("LinkProp")!.Number, "An area spring's link property"), from + ".LinkProp");
+                    Add(row, "LinkProp", Object(List(model, "LinkProperties"), r.Items![SdbEdits.SpringLink].Number, "An area spring's link property"), from + ".5");
                 else
                 {
                     Add(row, "Stiffness", N(r.Field("Stiffness")!.Double), from + ".Stiffness");
@@ -2186,7 +2186,7 @@ public static class SdbModel
                     case 1: Add(row, "Dir", r.Items![8].Number.ToString(CultureInfo.InvariantCulture), from + ".8"); break;
                     case 3:
                         var system = r.Items![SdbEdits.SpringSystem].Number;
-                        Add(row, "CoordSys", system == 0 ? "Local" : Object(List(model, "CoordSystems"), system, "An area spring's coordinate system"), from + ".5");
+                        Add(row, "CoordSys", system == -1 ? SdbEdits.SpringLocal : Object(List(model, "CoordSystems"), system, "An area spring's coordinate system"), from + ".LinkProp");
                         foreach (var v in new[] { "VecX", "VecY", "VecZ" }) Add(row, v, N(r.Field(v)!.Double), $"{from}.{v}");
                         break;
                     default: Add(row, "NormalDir", r.Field("Outward")!.Number == 0 ? "Inward" : "Outward", from + ".Outward"); break;
@@ -3164,7 +3164,7 @@ public static class SdbModel
                 var (l, from) = (shared[i], $"AreaUniformToFrameLoads[{i}]");
                 var row = Start("AREA LOADS - UNIFORM TO FRAME", l.Field("Area")!.Number, l.Field("Pattern")!.Number, from);
                 Add(row, "CoordSys", LoadSystem(l.Field("CoordSys")!.Number, "A uniform to frame load's coordinate system"), from + ".CoordSys -> CoordSystems");
-                Add(row, "Dir", Word("Area load direction", l.Field("Direction")!.Number, Directions), from + ".Direction");
+                Add(row, "Dir", Word("Area load direction", l.Field("Direction")!.Number, Directions)?.Replace(" Projected", " Proj", StringComparison.Ordinal), from + ".Direction");
                 Add(row, "UnifLoad", N(l.Field("Value")!.Double), from + ".Value");
                 Add(row, "DistType", SdbEdits.ToFrameWays.ElementAtOrDefault((int)l.Field("DistType")!.Number - 1) ?? Word("Uniform to frame distribution", l.Field("DistType")!.Number), from + ".DistType");
             }

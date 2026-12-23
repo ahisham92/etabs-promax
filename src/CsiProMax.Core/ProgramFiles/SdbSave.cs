@@ -643,6 +643,9 @@ public static partial class SdbSave
         // An area's loads and springs say every choice, the form's own where a row leaves it out.
         foreach (var (table, _, _) in AreaRecords)
             if (t.TryGetValue(table, out var areaRows)) t[table] = [.. areaRows.Select(r => WholeAreaRow(table, r))];
+        // A joint's coupled springs say all 21 numbers, 0 where the form leaves one out.
+        if (t.TryGetValue(SdbEdits.CoupledSpringTable, out var coupled))
+            t[SdbEdits.CoupledSpringTable] = [.. coupled.Select(r => { var whole = new Dictionary<string, string>(r, StringComparer.OrdinalIgnoreCase); foreach (var k in SdbEdits.SpringFields) if (S(r, k).Length == 0) whole[k] = "0"; return whole; })];
         // An edge release says only the spring of its own kind: along the edge for a force, about it for a moment.
         if (t.TryGetValue("AREA EDGE RELEASE ASSIGNMENTS", out var released))
             t["AREA EDGE RELEASE ASSIGNMENTS"] = [.. released.Select(r =>
@@ -677,7 +680,12 @@ public static partial class SdbSave
                 Default(("Type", "Temperature"), ("JtPattern", "None"));
                 c.Remove(S(c, "Type") == "Gradient" ? "Temp" : "TempGrad3");
                 break;
-            case "AREA LOADS - UNIFORM TO FRAME": Default(("CoordSys", S(c, "Dir") is "1" or "2" or "3" ? "Local" : "GLOBAL"), ("Dir", "Gravity"), ("DistType", "Two way")); break;
+            case "AREA LOADS - UNIFORM TO FRAME":
+                Default(("CoordSys", S(c, "Dir") is "1" or "2" or "3" ? "Local" : "GLOBAL"), ("Dir", "Gravity"), ("DistType", "Two way"));
+                // This table's own words: X Proj, where Area Loads - Uniform has X Projected (Q6g), and One way.
+                c["Dir"] = S(c, "Dir").Replace(" Projected", " Proj", StringComparison.OrdinalIgnoreCase).Replace("Gravity Proj", "Grav Proj", StringComparison.OrdinalIgnoreCase);
+                c["DistType"] = SdbEdits.ToFrameWays.FirstOrDefault(w => w.Equals(S(c, "DistType"), StringComparison.OrdinalIgnoreCase)) ?? S(c, "DistType");
+                break;
             default:
                 // SAP2000 keeps only what the spring's type and direction use.
                 Default(("Type", "Simple"), ("Face", "Bottom"), ("Dir1Type", "Normal To Face"));
@@ -686,7 +694,9 @@ public static partial class SdbSave
                 switch (S(c, "Dir1Type"))
                 {
                     case "Normal To Face": Default(("NormalDir", "Inward")); break;
-                    case "User Vector": Default(("CoordSys", "Local"), ("VecX", "0"), ("VecY", "0"), ("VecZ", "0")); break;
+                    case "User Vector":
+                        if (S(c, "CoordSys") == "Local") c["CoordSys"] = SdbEdits.SpringLocal;
+                        Default(("CoordSys", SdbEdits.SpringLocal), ("VecX", "0"), ("VecY", "0"), ("VecZ", "0")); break;
                 }
                 if (S(c, "Dir1Type") != "Object Axes") c.Remove("Dir");
                 if (S(c, "Dir1Type") != "Normal To Face") c.Remove("NormalDir");
@@ -1417,7 +1427,7 @@ public static partial class SdbSave
     /// <summary>SAP2000's load directions as its tables name them, and the numbers its API (and the file) keep.</summary>
     static readonly Dictionary<string, long> Directions = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["1"] = 1, ["2"] = 2, ["3"] = 3, ["X"] = 4, ["Y"] = 5, ["Z"] = 6, ["X Projected"] = 7, ["Y Projected"] = 8, ["Z Projected"] = 9, ["Gravity"] = 10, ["Gravity Projected"] = 11, ["Grav Proj"] = 11, // "Grav Proj": SAP2000's own word for 11 (sap-cmd2 D11 .$2k, 2026-12-06)
+        ["1"] = 1, ["2"] = 2, ["3"] = 3, ["X"] = 4, ["Y"] = 5, ["Z"] = 6, ["X Projected"] = 7, ["Y Projected"] = 8, ["Z Projected"] = 9, ["X Proj"] = 7, ["Y Proj"] = 8, ["Z Proj"] = 9, ["Gravity"] = 10, ["Gravity Projected"] = 11, ["Grav Proj"] = 11, // "Grav Proj": SAP2000's own word for 11 (sap-cmd2 D11 .$2k, 2026-12-06)
     };
 
     /// <summary>The tables each step reads; a difference in any other table is refused by name.</summary>
