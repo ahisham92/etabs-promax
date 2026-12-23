@@ -366,13 +366,13 @@ static class SdbCommandFixTests
             finally { File.Delete(work); }
         });
 
-        // SAP2000's Cold Formed Pipe and Box tiles (P10, 2026-12-14): their rows are SAP2000's own words; a .SDB model
-        // refuses them by name (records not learnt) and keeps the file unchanged.
-        yield return ($"sdb commands: a Cold Formed Pipe and Box row keep SAP2000's words and {Path.GetFileName(model)} refuses them by name", () =>
+        // SAP2000's Cold Formed Pipe and Box tiles (P10, 2026-12-14): their rows are SAP2000's own words, and a .SDB model
+        // is saved with them and reads them back with SAP2000's own properties (2026-12-23).
+        yield return ($"sdb commands: a Cold Formed Pipe row keeps SAP2000's words and {Path.GetFileName(model)} saves it", () =>
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
             Check(html.Contains("[\"I Section\", \"Sap Cold Formed I\"], [\"Tee Section\", \"Sap Cold Formed T\"], [\"Angle Section\", \"Sap Cold Formed L\"], [\"Box section\", \"Sap Cold Formed Box\"], [\"Pipe section\", \"Sap Cold Formed Pipe\"]") && html.Contains("\"Half Top Flange Width (B)\"") && html.Contains("\"Lip Depth (d)\"") && html.Contains("title: \"Cold Formed Pipe Section\"") && html.Contains("\"Outside Diameter (D)\""), "the Cold Formed Pipe and Box tiles are not open");
-            Check(html.Contains("if (spec.dimsOf) return formError(d, `${name} is not written"), "the Cold Formed forms write estimated properties (exact or refused)");
+            Check(html.Contains("calc: [\"Cold Formed Box\", {}]") && !html.Contains("spec.dimsOf"), "the Cold Formed forms do not use SAP2000's own properties");
             var work = Path.Combine(Path.GetTempPath(), "cpm-cf-" + Guid.NewGuid().ToString("N")[..8] + ".sdb");
             File.Copy(model, work);
             try
@@ -384,11 +384,9 @@ static class SdbCommandFixTests
                     ["Material"] = mat, ["Shape"] = "Cold Formed Pipe", ["t3"] = "0.2286", ["tw"] = "0.001524", ["Area"] = "0.001087191567151591", ["TorsConst"] = "1.4014853250301456E-05", ["I33"] = "7.007426625150728E-06", ["I22"] = "7.007426625150728E-06" } } })).RootElement, engine);
                 var text = CsiProMax.S2k.S2kWriter.Write(engine.Model).Text;
                 Check(text.Contains("SectionName=CPM-CFPIPE") && text.Contains("Shape=\"Cold Formed Pipe\""), "the .s2k has no Cold Formed Pipe row");
-                var before = File.ReadAllBytes(work);
-                string said;
-                try { said = engine.SaveIntoOpenedFile() ?? ""; } catch (Exception e) { said = e.Message; }
-                Check(!said.StartsWith("Saved", StringComparison.Ordinal) && said.Contains("CPM-CFPIPE") && said.Contains("Cold Formed Pipe"), "not refused by name: " + said);
-                Check(File.ReadAllBytes(work).SequenceEqual(before), "the .SDB changed after a refusal");
+                engine.SaveIntoOpenedFile();
+                var back = CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(work)).Text)["FRAME SECTION PROPERTIES 01 - GENERAL"].FirstOrDefault(r => r.GetValueOrDefault("SectionName") == "CPM-CFPIPE") ?? throw new Exception("the saved .SDB has no CPM-CFPIPE");
+                Check(back["Shape"] == "Cold Formed Pipe" && Math.Abs(double.Parse(back["TorsConst"], CultureInfo.InvariantCulture) / 1.4014853250301456E-05 - 1) < 1e-6, "not read back: " + back["Shape"] + " " + back["TorsConst"]);
             }
             finally { File.Delete(work); }
         });

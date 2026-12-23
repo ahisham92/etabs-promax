@@ -109,13 +109,14 @@ public static partial class SdbSave
             now.GetValueOrDefault(t)?.RemoveAll(r => curved.Contains(S(r, "Frame")));
     }
 
-    public static long? ShapeCode(string shape) => shape switch { "I/Wide Flange" => 1, "Channel" => 2, "Tee" => 3, "Angle" => 4, "Box/Tube" => 6, "Pipe" => 7, "General" => 10, _ => null };
+    public static long? ShapeCode(string shape) => shape switch { "I/Wide Flange" => 1, "Channel" => 2, "Tee" => 3, "Angle" => 4, "Box/Tube" => 6, "Pipe" => 7, "General" => 10, _ => ColdFormedCodes.TryGetValue(shape, out var cold) ? cold : null };
 
     /// <summary>The record fields of a new I, tube, pipe or General section from its row (SdbEdits.AddShapedSection): the
     /// steel shapes' properties worked out from their sizes, a General's taken as the row gives them. Null when the sizes
     /// are not all there, or fillets do not fit between the flanges.</summary>
     public static Dictionary<string, double>? ShapedFields(long code, Dictionary<string, string> r)
     {
+        if (ColdFormedCodes.FirstOrDefault(x => x.Value == code).Key is { } cold) return ColdFormedFields(cold, r);
         double V(string k) => r.TryGetValue(k, out var v) && double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var x) ? x : 0;
         var f = new Dictionary<string, double>(StringComparer.Ordinal);
         if (code == 10)
@@ -873,7 +874,7 @@ public static partial class SdbSave
             // when set, so a cable given one is refused by name rather than written without it (every-option test 2026-12-15).
             var used = table.Equals("CABLE SHAPE DATA", StringComparison.OrdinalIgnoreCase) ? new[] { "AddedWt", "ProjLoad", "UseDefGeom", "UseFrames" } : [];
             o[table] = rows.Where(r => !r.Any(kv => gone.Contains((kv.Key, kv.Value))))
-                .Select(r => fields is null ? r : r.Where(kv => fields.Contains(kv.Key) || SectionSize(table, r, kv.Key) || used.Contains(kv.Key, StringComparer.OrdinalIgnoreCase) && Value(kv.Value) is not ("" or "0" or "No" or "NO"))
+                .Select(r => fields is null ? r : r.Where(kv => fields.Contains(kv.Key) || SectionSize(table, r, kv.Key) || ColdFormedSize(table, r, kv.Key) || used.Contains(kv.Key, StringComparer.OrdinalIgnoreCase) && Value(kv.Value) is not ("" or "0" or "No" or "NO"))
                     .ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase)).ToList();
         }
         // A new object's level shows in the Engine as a group of the level's name; a group neither the file nor the Engine
@@ -970,7 +971,7 @@ public static partial class SdbSave
             for (var i = 0; i < newSections.Count; i++)
             {
                 var r = newSections[i];
-                if (!oldShapes.ContainsKey(S(r, "SectionName")) && S(r, "FromFile") is not ("Yes" or "YES") && WorkedOut(r) is { } worked) { newSections[i] = worked; continue; }
+                if (!oldShapes.ContainsKey(S(r, "SectionName")) && S(r, "FromFile") is not ("Yes" or "YES") && (WorkedOut(r) ?? ColdFormedWorkedOut(r)) is { } worked) { newSections[i] = worked; continue; }
                 if (oldShapes.ContainsKey(S(r, "SectionName")) || !S(r, "Shape").Equals("I/Wide Flange", StringComparison.OrdinalIgnoreCase) || S(r, "FromFile") is "Yes" or "YES") continue;
                 double V(string k) => S(r, k).Length > 0 ? D(r, k) : 0;
                 if (V("t3") <= 0) continue;
@@ -2331,7 +2332,7 @@ public static partial class SdbSave
             like ??= Like(false);
             // A channel, tee or angle is a copy of any steel I, tube or pipe record with its shape and fields set (the three P4
             // saved differ from the I CPM-IFIL in the shape, sizes, properties and these fields only).
-            if (like is null && shape is "Channel" or "Tee" or "Angle")
+            if (like is null && (shape is "Channel" or "Tee" or "Angle" || ColdFormedCodes.ContainsKey(shape)))
             {
                 like = wasFrameSections.Values.FirstOrDefault(o => S(o, "Shape") is "I/Wide Flange" or "Box/Tube" or "Pipe" && S(o, "Material") == S(r, "Material") && S(o, "FromFile") != "Yes");
                 material = like is null ? S(r, "Material") : null;
@@ -2340,13 +2341,22 @@ public static partial class SdbSave
             // A new channel unticked in Include Shear Center Offset in Analysis: a copied record's field 76 is not learnt for a
             // new channel (P5 learnt it on an existing one only), so it is refused by name rather than written ticked.
             if (shape == "Channel" && S(r, "IncludeSCAn") == "No") { No($"frame section {name} (a new channel with Include Shear Center Offset in Analysis unticked)"); continue; }
-            // An I in a file with no I to copy starts from SAP2000's own I record (P19c's CPM-W10, SdbEdits.ISectionSeed).
-            if ((like is not null || shape == "I/Wide Flange") && ShapeCode(shape) is { } code)
+            // An I or a cold formed shape in a file with no I to copy starts from SAP2000's own I record (P19c's CPM-W10, SdbEdits.ISectionSeed).
+            if ((like is not null || shape == "I/Wide Flange" || ColdFormedCodes.ContainsKey(shape)) && ShapeCode(shape) is { } code)
             {
                 var fields = ShapedFields(code, r);
+                if (fields is null && ColdFormedCodes.ContainsKey(shape)) { No($"frame section {name} ({shape}: its sizes are not complete, or leave no flat part between the corners)"); continue; }
                 if (fields is null) { No($"frame section {name} ({shape}: {(D(r, "FilletRadius") > 0 ? (shape == "I/Wide Flange" ? "its fillets do not fit between its flanges" : "a fillet radius, which only an I is written with") : shape == "Angle" && D(r, "tf") != D(r, "tw") ? "an angle with legs of two thicknesses: its warping constant is not learnt yet" : "sizes not complete")})"); continue; }
+                var unproven = ColdFormedUnproven(shape, r) ?? ShapeUnproven(shape, r);
+                var offset = shape is "Cold Formed C" or "Cold Formed Hat" && S(r, "IncludeSCAn") == "No"; // field 76 alone (P5)
                 var (from2, colour2) = (like is null ? null : S(like, "SectionName"), S(r, "Color"));
-                DoSection($"add {shape} section {name} {(from2 is null ? "from SAP2000's I record" : "like " + from2)}{(material is null ? "" : " in " + material)}", e => e.AddShapedSection(name, from2, code, fields, colour2.Length > 0 ? Color(colour2) : null, material), ShapeUnproven(shape, r) is { } unproven ? $"frame section {name} ({shape}): {unproven}" : null);
+                DoSection($"add {shape} section {name} {(from2 is null ? "from SAP2000's I record" : "like " + from2)}{(material is null ? "" : " in " + material)}", e =>
+                {
+                    e.AddShapedSection(name, from2, code, fields, colour2.Length > 0 ? Color(colour2) : null, material);
+                    if (offset) e.SetShearCentreOffset(name, false);
+                    if (unproven is not null) e.SectionNotProven($"frame section {name} ({shape}): {unproven}");
+                    if (offset) e.SectionNotProven($"frame section {name} ({shape}): Include Shear Center Offset in Analysis unticked, kept where a channel keeps it");
+                });
                 continue;
             }
             if (like is null || shape is not ("Rectangular" or "Circle" or "Trapezoidal")) { No($"frame section {name} ({shape}{(like is null ? ": the file has no section of that shape to copy" : "")})"); continue; }

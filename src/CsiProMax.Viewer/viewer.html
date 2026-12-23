@@ -21008,7 +21008,6 @@ async function sapFrameRow(name) { const dd = (await hmRun("definition_data", {}
 // Each shape: the form's title, its dimensions [field, label, SAP2000's starting value in metres], how its properties are
 // worked out (an Engine shape of the same geometry) and the materials its Material list offers.
 const sapColdDims = [["t3", "Outside Height (A)", 0.2286], ["t2", "Outside Width (B)", 0.0762], ["tw", "Thickness (t)", 1.524e-3], ["Radius", "Radius (R)", 6.35e-3], ["LipDepth", "Lip Depth (d)", 0.0127]];
-const sapColdOf = v => ({D: v.t3, B: v.t2, TF: v.tw, TW: v.tw});
 // The cold formed C, Hat and Z drawn as SAP2000 draws them: the C's lips turn in, the Hat's turn out, the Z's lean by Gamma.
 function sapColdSvg(kind, v) {
   const h = v.t3 / 2, b = v.t2, l = v.LipDepth || 0, g = (v.LipAngle ?? 90) * Math.PI / 180, o = kind === "Cold Formed Hat" ? -l : l, z = kind === "Cold Formed Z";
@@ -21016,35 +21015,36 @@ function sapColdSvg(kind, v) {
   const k = 110 / Math.max(2 * h + 2 * l, z ? 2 * b + 2 * l : b) || 1;
   return `<svg width="160" height="150"><path d="M${p.map(([x, y]) => `${(80 + x * k).toFixed(1)} ${(75 - y * k).toFixed(1)}`).join("L")}" fill="none" stroke="#000" stroke-width="${Math.max(2.5, v.tw * k)}" stroke-linejoin="round"/></svg>`;
 }
+// The Engine shape that draws a cold formed section's picture (its corners and lips left out), or the section's own.
+const sapRowDraw = (kind, spec, v) => ({"Cold Formed Pipe": ["Steel Pipe", {D: v.t3, TW: v.tw}], "Cold Formed Box": ["Steel Tube", {D: v.t3, B: v.t2, TF: v.tw, TW: v.tw}],
+  "Cold Formed I": ["Steel I/Wide Flange", {D: v.t3, B: 2 * v.t2, BBOTTOM: 2 * v.t2b, TF: v.tw, TFBOTTOM: v.tw, TW: 2 * v.tw}], "Cold Formed T": ["Steel Tee", {D: v.t3, B: 2 * v.t2, TF: v.tw, TW: 2 * v.tw}],
+  "Cold Formed L": ["Steel Angle", {D: v.t3, B: v.t3, TF: v.tw, TW: v.tw}]}[kind] || [spec.calc[0], Object.fromEntries(Object.entries(v).map(([k, x]) => [spec.calc[1][k], x]))]);
 const sapRowShapes = {
   "Rectangular": {title: "Rectangular Section", dims: [["t3", "Depth  ( t3 )", 0.0254], ["t2", "Width  ( t2 )", 0.3048]], calc: ["Concrete Rectangular", {t3: "D", t2: "B"}], mat: m => !/concrete/i.test(m.type) && !/rebar|tendon/i.test(m.type), color: "Blue"},
   "Pipe": {title: "Pipe Section", dims: [["t3", "Outside diameter  ( t3 )", 0.1524], ["tw", "Wall thickness  ( tw )", 6.35e-3]], calc: ["Steel Pipe", {t3: "D", tw: "TW"}], mat: m => /concrete/i.test(m.type), color: "Red"},
   "General": {title: "General Section", dims: [["t3", "Depth  ( t3 )", 0.4572], ["t2", "Width  ( t2 )", 0.254]], mat: m => !/rebar|tendon/i.test(m.type), color: "Cyan", general: true},
   // SAP2000's concrete Trapezoidal (pictured Frame Sections Concrete Trapezoidal; its row as SAP2000 26.3 saved FSEC2, P1
   // 2026-12-14: Shape=Trapezoidal t3 t2 t2b, the centroid's offset in CGOffset2), with its Concrete Reinforcement.
+  // A cold formed shape's properties come from section_properties by SAP2000's own sizes (SdbSave.ColdFormedFields, 2026-12-23).
   // SAP2000's Cold Formed Pipe and Box (pictured P10 2026-12-14, "Frame Sections Cold Formed Pipe/Box Section"; rows as
-  // SAP2000 26.3 saved CPM-CFPIPE and CPM-CFBOX: Shape "Cold Formed Pipe" t3 tw, "Cold Formed Box" t3 t2 tw Radius). The
-  // pipe's properties are the steel pipe's (CPM-CFPIPE's area to the last digit); the box's are worked out without its
-  // corner radius, and SAP2000 works them out again from the sizes when it reads the .s2k. Time Dependent is greyed, as
-  // pictured. A .SDB model refuses them by name (their records are not learnt).
-  "Cold Formed Pipe": {title: "Cold Formed Pipe Section", dims: [["t3", "Outside Diameter (D)", 0.2286], ["tw", "Thickness (t)", 1.524e-3]], calc: ["Steel Pipe", {t3: "D", tw: "TW"}], mat: m => /cold/i.test(m.type), color: "Blue", noTime: true},
+  // SAP2000 26.3 saved CPM-CFPIPE and CPM-CFBOX: Shape "Cold Formed Pipe" t3 tw, "Cold Formed Box" t3 t2 tw Radius). Time
+  // Dependent is greyed, as pictured.
+  "Cold Formed Pipe": {title: "Cold Formed Pipe Section", dims: [["t3", "Outside Diameter (D)", 0.2286], ["tw", "Thickness (t)", 1.524e-3]], calc: ["Cold Formed Pipe", {}], mat: m => /cold/i.test(m.type), color: "Blue", noTime: true},
   "Cold Formed Box": {title: "Cold Formed Box Section", dims: [["t3", "Outside Height (A)", 0.2286], ["t2", "Outside Width (B)", 0.0762], ["tw", "Thickness (t)", 1.524e-3], ["Radius", "Radius (R)", 6.35e-3]],
-    calc: ["Steel Tube", {}], dimsOf: v => ({D: v.t3, B: v.t2, TF: v.tw, TW: v.tw}), mat: m => /cold/i.test(m.type), color: "Blue", noTime: true},
+    calc: ["Cold Formed Box", {}], mat: m => /cold/i.test(m.type), color: "Blue", noTime: true},
   // SAP2000's Cold Formed I, T and L (pictured P10 2026-12-14; rows as SAP2000 26.3 saved CPM-CFI "Cold Formed I" t3 t2 tw
   // t2b Radius, CPM-CFT "Cold Formed T" t3 t2 tw Radius, CPM-CFL "Cold Formed L" t3 tw Radius LipDepth). B and C are half
-  // widths, as the form says. The Engine's properties are the nearest steel shape's without the corner radii (I: two
-  // back-to-back webs; L: no lips), within about 2% of SAP2000's, which works them out again from the sizes when it reads
-  // the .s2k; a .SDB model refuses these sections by name (their records are not learnt).
+  // widths, as the form says.
   "Cold Formed I": {title: "Cold Formed I Section", dims: [["t3", "Outside Height (A)", 0.2286], ["t2", "Half Top Flange Width (B)", 0.0762], ["t2b", "Half Bottom Flange Width (C)", 0.0762], ["tw", "Thickness (t)", 1.524e-3], ["Radius", "Radius (R)", 6.35e-3]],
-    calc: ["Steel I/Wide Flange", {}], dimsOf: v => ({D: v.t3, B: 2 * v.t2, BBOTTOM: 2 * v.t2b, TF: v.tw, TFBOTTOM: v.tw, TW: 2 * v.tw}), mat: m => /cold/i.test(m.type), color: "Blue", noTime: true},
+    calc: ["Cold Formed I", {}], mat: m => /cold/i.test(m.type), color: "Blue", noTime: true},
   "Cold Formed T": {title: "Cold Formed T Section", dims: [["t3", "Outside Height (A)", 0.2286], ["t2", "Half Flange Width (B)", 0.0762], ["tw", "Thickness (t)", 1.524e-3], ["Radius", "Radius (R)", 6.35e-3]],
-    calc: ["Steel Tee", {}], dimsOf: v => ({D: v.t3, B: 2 * v.t2, TF: v.tw, TW: 2 * v.tw}), mat: m => /cold/i.test(m.type), color: "Blue", noTime: true},
+    calc: ["Cold Formed T", {}], mat: m => /cold/i.test(m.type), color: "Blue", noTime: true},
   "Cold Formed L": {title: "Cold Formed L Section", dims: [["t3", "Outside Length (A)", 0.1016], ["tw", "Thickness (t)", 1.524e-3], ["Radius", "Radius (R)", 6.35e-3], ["LipDepth", "Lip Depth (d)", 0.0127]],
-    calc: ["Steel Angle", {}], dimsOf: v => ({D: v.t3, B: v.t3, TF: v.tw, TW: v.tw}), mat: m => /cold/i.test(m.type), color: "Blue", noTime: true},
-  // Cold Formed C, Hat and Z (pictured 2026-12-22, C3-coldformed-*.png); no save shows their rows yet, so OK refuses them.
-  "Cold Formed C": {title: "Cold Formed C Section", dims: sapColdDims, calc: ["Cold Formed C", {}], dimsOf: sapColdOf, mat: m => /cold/i.test(m.type), color: "Yellow", noTime: true, shear: true},
-  "Cold Formed Hat": {title: "Cold Formed Hat Section", dims: sapColdDims, calc: ["Cold Formed Hat", {}], dimsOf: sapColdOf, mat: m => /cold/i.test(m.type), color: "Cyan", noTime: true, shear: true},
-  "Cold Formed Z": {title: "Cold Formed Z Section", dims: [...sapColdDims, ["LipAngle", "Angle of Lip (Gamma)", 45]], calc: ["Cold Formed Z", {}], dimsOf: sapColdOf, mat: m => /cold/i.test(m.type), color: "Blue", noTime: true},
+    calc: ["Cold Formed L", {}], mat: m => /cold/i.test(m.type), color: "Blue", noTime: true},
+  // Cold Formed C, Hat and Z (pictured 2026-12-22, C3-coldformed-*.png; rows as SAP2000 saved them in P6 and P9).
+  "Cold Formed C": {title: "Cold Formed C Section", dims: sapColdDims, calc: ["Cold Formed C", {}], mat: m => /cold/i.test(m.type), color: "Yellow", noTime: true, shear: true},
+  "Cold Formed Hat": {title: "Cold Formed Hat Section", dims: sapColdDims, calc: ["Cold Formed Hat", {}], mat: m => /cold/i.test(m.type), color: "Cyan", noTime: true, shear: true},
+  "Cold Formed Z": {title: "Cold Formed Z Section", dims: [...sapColdDims, ["LipAngle", "Angle of Lip (Gamma)", 45]], calc: ["Cold Formed Z", {}], mat: m => /cold/i.test(m.type), color: "Blue", noTime: true},
   "Trapezoidal": {title: "Trapezoidal Section", dims: [["t3", "Depth  ( t3 )", 0.4572], ["t2", "Top Width  ( t2 )", 0.4064], ["t2b", "Bottom Width  ( t2b )", 0.3048]], calc: ["Concrete Trapezoid", {t3: "D", t2: "B", t2b: "t2b"}], mat: m => /concrete/i.test(m.type), color: "Yellow", rebar: true}};
 // The General section's Property Data, in SAP2000's order: [field, label, starting value]; the right column after the left.
 const sapGeneralProps = [[["Area", "Cross-section (axial) area", 1], ["I33", "Moment of Inertia about 3 axis", 1], ["I22", "Moment of Inertia about 2 axis", 1], ["I23", "Product of Inertia about 2-3", 0], ["TorsConst", "Torsional constant", 1],
@@ -21085,14 +21085,12 @@ async function hmSapRowSection(row, after, copy, kind) {
       if (!material) return formError(d, "Define a material first (the + beside Material)."), false;
       for (const [f, l] of spec.dims) if (f === "Radius" ? !(v[f] >= 0) : !(v[f] > 0)) return formError(d, l.replace(/\s+\(.*$/, "") + (f === "Radius" ? " needs a number, 0 or more." : " needs a number above 0.")), false;
       if (kind === "Pipe" && 2 * v.tw >= v.t3) return formError(d, "The pipe wall is thicker than the radius."), false;
-      // Exact or refused (Ahmed 2026-12-14): a cold formed shape's properties come from an Engine shape near it, not SAP2000's own.
-      if (spec.dimsOf) return formError(d, `${name} is not written: the Engine does not yet have SAP2000's exact properties for a ${spec.title}. Define it in SAP2000 itself for now.`), false;
       if (kind === "Trapezoidal" && Math.max(v.t2, v.t2b) / Math.min(v.t2, v.t2b) > 1e3) return formError(d, "The top and bottom widths are too far apart."), false;
       (async () => {
         const out = {Material: material, Shape: kind, ...Object.fromEntries(Object.entries(v).map(([k, x]) => [k, String(x)])), Color: color, Notes: notes};
         if (spec.general) { Object.assign(out, Object.fromEntries(Object.entries(props).map(([k, x]) => [k, String(x)]))); out.IncludeSCAn = q(d, "#sSC").checked ? "Yes" : "No"; }
         else {
-          const [shape, map] = spec.calc, j = await hmRun("section_properties", {shape, dims: spec.dimsOf ? spec.dimsOf(v) : Object.fromEntries(Object.entries(v).map(([k, x]) => [map[k], x]))}, true); if (!j.ok) return formError(d, j.error);
+          const [shape, map] = spec.calc, j = await hmRun("section_properties", {shape, dims: Object.fromEntries(Object.entries(v).map(([k, x]) => [map[k] || k, x]))}, true); if (!j.ok) return formError(d, j.error);
           const p = j.result; Object.assign(out, {Area: p.A, TorsConst: p.J, I33: p.I33, I22: p.I22, I23: p.I23, AS2: p.As2, AS3: p.As3, S33Top: p.S33Top, S33Bot: p.S33Bot, S22Left: p.S22Left, S22Right: p.S22Right, Z33: p.Z33, Z22: p.Z22, R33: p.R33, R22: p.R22});
           // The trapezoid's centroid sits above mid-depth by d(t2 - t2b) / 6(t2 + t2b) when the top is wider (FSEC2's CGOffset2).
           if (kind === "Trapezoidal") Object.assign(out, {CGOffset3: 0, CGOffset2: v.t3 * (v.t2b + 2 * v.t2) / (3 * (v.t2 + v.t2b)) - v.t3 / 2});
@@ -21109,7 +21107,7 @@ async function hmSapRowSection(row, after, copy, kind) {
     }, true], ["Cancel"]], {width: 600});
   const dimsNow = () => { const o = {}; d.querySelectorAll("#sDims [data-k]").forEach(x => { const v = parseFloat(x.value); if (isFinite(v)) o[x.dataset.k] = v; }); return o; };
   if (spec.rebar) q(d, "#sRebar").onclick = () => hmSapReinforcement("Concrete Rectangular", rebar, dd.rebar_sizes || [], allMats.filter(m => /rebar/i.test(m.type)).map(m => m.name), r => { rebar = r; });
-  const redraw = () => { const v = dimsNow(); q(d, "#sP").innerHTML = spec.general ? `<svg width="160" height="150"><ellipse cx="80" cy="75" rx="${Math.max(4, 60 * Math.min(1, (v.t2 || 1) / (v.t3 || 1)))}" ry="${Math.max(4, 60 * Math.min(1, (v.t3 || 1) / (v.t2 || 1)))}" fill="#c0c0c0" stroke="#333"/></svg>` : spec.dims === sapColdDims || kind === "Cold Formed Z" ? sapColdSvg(kind, v) : shapeSvg(spec.calc[0], spec.dimsOf ? spec.dimsOf(v) : Object.fromEntries(Object.entries(v).map(([k, x]) => [spec.calc[1][k], x]))); };
+  const redraw = () => { const v = dimsNow(); q(d, "#sP").innerHTML = spec.general ? `<svg width="160" height="150"><ellipse cx="80" cy="75" rx="${Math.max(4, 60 * Math.min(1, (v.t2 || 1) / (v.t3 || 1)))}" ry="${Math.max(4, 60 * Math.min(1, (v.t3 || 1) / (v.t2 || 1)))}" fill="#c0c0c0" stroke="#333"/></svg>` : spec.dims === sapColdDims || kind === "Cold Formed Z" ? sapColdSvg(kind, v) : shapeSvg(...sapRowDraw(kind, spec, v)); };
   const swatch = () => q(d, "#sCol").style.background = matColorCss(color);
   d.querySelectorAll("#sDims [data-k]").forEach(x => x.oninput = redraw);
   q(d, "#sCol").onclick = () => hmColor(color, c => { color = c; swatch(); });
@@ -21119,7 +21117,7 @@ async function hmSapRowSection(row, after, copy, kind) {
   q(d, "#sTime").onclick = () => { const v = dimsNow(); sapFrameTimeForm(td, kind === "Rectangular" && v.t3 > 0 && v.t2 > 0 ? v.t3 * v.t2 / (v.t3 + v.t2) : null, o => { td = o; }); };
   // A General section's properties are typed in (SAP2000's editable Property Data); the others' are worked out from the dimensions.
   q(d, "#sProps").onclick = () => {
-    if (!spec.general) { const [shape, map] = spec.calc; return hmSapSectionProps(q(d, "#sN").value, shape, spec.dimsOf ? spec.dimsOf(dimsNow()) : Object.fromEntries(Object.entries(dimsNow()).map(([k, x]) => [map[k], x]))); }
+    if (!spec.general) { const [shape, map] = spec.calc; return hmSapSectionProps(q(d, "#sN").value, shape, Object.fromEntries(Object.entries(dimsNow()).map(([k, x]) => [map[k] || k, x]))); }
     const cell = ([f, l]) => `<span>${esc(l)}</span><input data-p="${f}" style="width:80px;text-align:right" value="${esc(sapPt(props[f]))}">`;
     const [L, R] = sapGeneralProps;
     const x = dialog("Property Data", `<div class="g2" style="margin:0 0 8px 40px;grid-template-columns:120px 1fr"><span>Section Name</span><input class="grey" readonly value="${esc(q(d, "#sN").value)}"></div>
@@ -24377,7 +24375,7 @@ async function hmSapRodSections(kind, xd, dd) {
         else {
           calc(); const back = (v, lp) => String(+sapConv(v, units, u, 0, lp, 0).toPrecision(8));
           r.Specify = q(d, "[name=rS]:checked").value; r.Diameter = back(dia, 1); r.Area = back(area, 2); r.TorsConst = back(J, 4); r.I = back(I, 4); r.AS = back(As, 2);
-          if (kind === "tendon") { r.ModelOpt = q(d, "[name=rO]:checked").value; r.PreType = "Prestress"; }
+          if (kind === "tendon") { r.ModelOpt = q(d, "[name=rO]:checked").value; r.PreType = r.PreType || "Prestress"; }
           Object.entries(mods).forEach(([x, v]) => r[x.replace("MOD", "Mod").replace(/^([A-Z][0-9]?)MOD$/, "$1Mod")] = String(v));
         }
         if (kind === "tendon") { const j = await hmRun("define_tendon_section", {name: n, material: r.Material, strand_area: +r.Area}, true); if (!j.ok) { formError(d, j.error); return false; } }
