@@ -285,15 +285,23 @@ public static partial class EdbSave
         return result;
     }
 
-    /// <summary>The links a save writes from their rows: new in the Engine's model, of a nonlinear type, rows that parse.</summary>
+    /// <summary>The links a save writes from their rows: of a type the writer knows, rows that parse, and new in the Engine's
+    /// model or given other rows than the model had when it was opened (a link of the file changed in its form, 2026-12-23).
+    /// A link whose force acceptance row alone changed is not one of them (AcceptLinks).</summary>
     static HashSet<string> RowLinks(StructuralModel before, StructuralModel target)
     {
         var had = PropertyDefs.Links(before).Select(l => l.Name).ToHashSet(StringComparer.Ordinal);
+        var accept = AcceptLinks(before, target);
+        string Rows(StructuralModel m, string n) => string.Join("\n", EdbEdits.NonlinearLinkTypes.Keys.Select(t => EtabsLinkTables.Prefix + t).Append(LinearTable).Append(EtabsLinkTables.AcceptForce)
+            .SelectMany(t => (m.DefinitionTables?.GetValueOrDefault(t) ?? []).Where(r => r.GetValueOrDefault("Name") == n)
+                .Select(r => t + ": " + string.Join("|", r.Where(kv => kv.Value.Length > 0 && kv.Key != "GUID").OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => kv.Key + "=" + kv.Value)))));
+        bool Written(string n) => n.Length > 0 && (!had.Contains(n) || !accept.ContainsKey(n) && Rows(before, n) != Rows(target, n));
+        var links = PropertyDefs.Links(target);
         var names = EdbEdits.NonlinearLinkTypes.Keys.SelectMany(t => target.DefinitionTables?.GetValueOrDefault(EtabsLinkTables.Prefix + t) ?? [])
-            .Select(r => r.GetValueOrDefault("Name") ?? "").Where(n => n.Length > 0 && !had.Contains(n) && PropertyDefs.Links(target).Any(l => l.Name == n)).Distinct();
+            .Select(r => r.GetValueOrDefault("Name") ?? "").Where(n => Written(n) && links.Any(l => l.Name == n)).Distinct();
         var linear = (target.DefinitionTables?.GetValueOrDefault(LinearTable) ?? []).Select(r => r.GetValueOrDefault("Name") ?? "")
-            .Where(n => n.Length > 0 && !had.Contains(n) && PropertyDefs.Links(target).Any(l => l.Name == n && l.Type == "LINEAR")).Distinct()
-            .Where(n => LinearLinkFromRows(target, n, out _) is not null);
+            .Where(n => Written(n) && links.Any(l => l.Name == n && l.Type == "LINEAR")).Distinct()
+            .Where(n => LinearLinkFromRows(target, n, out _) is { } s && s.Status.Any(x => x != 0));
         return names.Where(n => LinkFromRows(target, n, out _) is not null).Concat(linear).ToHashSet(StringComparer.Ordinal);
     }
 
