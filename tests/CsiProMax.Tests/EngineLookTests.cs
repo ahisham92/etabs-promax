@@ -68,5 +68,29 @@ static class EngineLookTests
             Check(page.Contains("Line Draw Mode\" : tool === \"d:floor\"") && page.Contains("Area Draw Mode"), "the view's tab does not name the draw mode");
             Check(page.Contains("program === \"etabs\" && !hm.pobjFloat"), "Properties of Object is not docked under the Model Explorer in ETABS");
         });
+
+        yield return ("engine look: SAP2000's drawing boxes, Model Explorer and Options > Colors are row for row as pictured", () =>
+        {
+            Check(page.Contains("qsec: [\"sec\", \"rel\", \"ang\", \"spacing\", \"n\", \"dir\", \"first\", \"last\"]"), "Quick Draw Secondary Beams' rows are not SAP2000's");
+            var tree = Regex.Match(page, @"const sapModel = [\s\S]*?, true\);").Value;
+            var last = -1;
+            foreach (var name in new[] { "Project Information", "Design Preferences", "Tendon Sections", "Cable Sections", "Solid Properties", "Reinforcement Bar Sizes", "Link/Support Properties", "Frequency-Dependent Link Properties", "Hinge Properties", "Foundation Assemblies", "Joint Restraints", "Joint Patterns", "Named Property Sets", "Load Combos", "Floor Vibration Excitation Sets", "Generalized Displacements", "Pushover Parameter Sets", "Named Sets" })
+            {
+                var here = tree.IndexOf("\"" + name + "\"", StringComparison.Ordinal);
+                Check(here > last, name + " is missing from SAP2000's Model Explorer or out of its place");
+                last = here;
+            }
+            foreach (var name in new[] { "Area Fill Face 5", "Springs/NLLinks", "Quick Color Scheme", "Interaction Ratios", "Design/Rating Status", "Diagram Fill" })
+                Check(page.Contains(name), "SAP2000's colour forms lack " + name);
+        });
+
+        // Found 2026-12-23: only "names" was read, so Pinned, the angle and the offsets never reached a quick brace.
+        yield return ("engine look: what the Properties of Object box sets reaches what each drawing tool drew", () =>
+        {
+            var read = Regex.Match(page, @"function newNames\(r\) \{.*").Value;
+            foreach (var key in new[] { "names", "frames", "braces", "areas", "joints" })
+                Check(read.Contains("r." + key), "newNames does not read " + key);
+            Check(page.Contains("await pobjAfter(newNames(") && page.Contains("await sapPobjAfter(newNames("), "a program's box does not take the new objects from newNames");
+        });
     }
 }
