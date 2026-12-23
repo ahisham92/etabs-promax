@@ -17,9 +17,9 @@ so ("Not proven: ..."). An item leaves this list when a save of the program show
 | A story inserted past some columns or braces of one label and not past others: those it runs past get a label of their own | ETABS parts the label the same way past a deleted story (ST2D, ST3D) and relabels the columns a new story stretches (S02) | One label over two stories on several levels, a story inserted between them |
 | A frame release changed or taken away | The records of releases given (ST1, all six directions) | One release changed in Assign > Frame > Releases and one taken away, saved |
 | Slab rebar in ETABS's .EDB on layer A or B, or with a number of bars given | ETABS's own save of one on layer Other with a largest spacing (RB1); SAFE 20.1's own for the two layers and the number of bars | One of each drawn in ETABS Ultimate, saved (ETABS Plus's table refuses layers A and B) |
-| A point spring or an area spring in use given another name | ETABS's own renames of nine other kinds of definition, a line spring among them (RN1, RN5): the name alone changes | One of each renamed in a model that uses it, saved |
-| A material the model has given another weight, U, A or grade, and any new value of a tendon's | The fields a new material is given; ETABS's own saves of E and of a strength changed (38 of series 2, 145 to 147, RN2) | Each changed once in Define > Materials, saved |
-| A material deleted that comes before one that bars, a slab, a wall, a deck, a composite wall, a tendon or a drawn section (Section Designer) use | ETABS's own delete before a frame section's material (RN3): the section's place came down one | A material deleted in ETABS from a model whose slab and wall use a later one |
+| A rebar the model has given another weight or A, a material another grade, and any new value of a tendon's | The fields a new material is given; ETABS's own saves of E, of a strength and of a steel's and a concrete's weight, U and A changed (38 of series 2, 145 to 147, RN2, RN10) | Each changed once in Define > Materials, saved |
+| A line spring deleted | ETABS's own delete of a point and an area spring (RN9): the later places come down one | A line spring deleted before one a beam has |
+| A material deleted that comes before one that bars, a deck, a composite wall, a tendon or a drawn section (Section Designer) use | ETABS's own delete before a frame section's and a slab's material (RN3, RN9): the place came down one | A material deleted in ETABS from a model whose bars and deck use a later one |
 | A load pattern deleted that comes before one a tendon is stressed in | ETABS's own delete before a pattern that loads, cases and the mass source take (E3, F1, F5): the place came down one | Such a pattern deleted in ETABS from a model with a tendon |
 | A story added above a design strip | ETABS's own delete of one (STS2): the strip counts its story from the top, as a joint, a beam and a tendon do | A story added in ETABS to a model with a design strip under it |
 | Walls and sloping floors on or past a story deleted with Keep Existing Structure at Story; auto loads, strips, gauges and design overwrites of that story, given to the story above | Columns, beams and a level floor kept so (ST2K, ST3K): new plan points below the story above, new labels | One wall over two stories and a wind load that ends on the story, the story deleted so and saved |
@@ -41,6 +41,10 @@ Proven since (2026-12-23, ETABS 23.2 on Ahmed's PC):
   case, a combination, a group, a diaphragm and a line spring. ETABS changes the name in its own record and nothing else (RN1, RN5). It
   leaves the load case of a renamed pattern with its old name.
 - A concrete's, a steel's and a rebar's strength changed, and a group, a diaphragm and a material deleted before others (RN2, RN3).
+- A point spring and an area spring in use given another name (RN8), each deleted before one in use, and a material deleted before a slab's
+  (RN9). Until RN9 an area spring deleted in the Engine was refused.
+- A steel's and a concrete's weight, U and A changed (RN10). ETABS's API leaves G and the other directions' values as they were; the
+  Engine gives all of them, as ETABS does for a new material.
 - A concrete rectangle in use given another size (RN6). Its material changed is still said not proven.
 - Design strips: one past a wall's corner, which makes no station; one that starts on a floor's edge beam; four different widths; and one
   with a bend (STW1, STW2, STW3, STB1). A story deleted above a strip (STS2).
