@@ -4153,6 +4153,15 @@ public static partial class SdbSave
                 Do($"reverse link {name} (joint {S(old, "JointI")} to {S(old, "JointJ")})", e => e.ReverseLink(name, angle, row));
                 if (changed.Count == 0) continue;
             }
+            // On other joints, one or both.
+            if (changed.Contains("CONNECTIVITY - LINK", StringComparer.OrdinalIgnoreCase) && T(now, "CONNECTIVITY - LINK").Find(x => S(x, "Link") == name) is { } there && S(there, "JointI").Length > 0)
+            {
+                changed.RemoveAll(t => t.Equals("CONNECTIVITY - LINK", StringComparison.OrdinalIgnoreCase) || t.Equals(LinkAxes1, StringComparison.OrdinalIgnoreCase) || t.Equals(LinkAxes2, StringComparison.OrdinalIgnoreCase));
+                var (angle, row) = LinkAxes(now, name);
+                var (one, two) = (S(there, "JointI"), S(there, "JointJ").Length > 0 ? S(there, "JointJ") : S(there, "JointI"));
+                Do($"link {name} on joints {one} and {two}", e => e.SetLinkJoints(name, one, two, angle, row));
+                if (changed.Count == 0) continue;
+            }
             if (changed.RemoveAll(t => t.Equals(LinkAxes1, StringComparison.OrdinalIgnoreCase) || t.Equals(LinkAxes2, StringComparison.OrdinalIgnoreCase)) > 0)
             {
                 var (angle, row) = LinkAxes(now, name);
