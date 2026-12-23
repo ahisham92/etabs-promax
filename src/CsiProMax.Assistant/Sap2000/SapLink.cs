@@ -17,6 +17,8 @@ public sealed class SapLink : ICsiLink, IDisposable
 
     public CsiProgram Program => CsiProgram.Sap2000;
 
+    public string? OpenForm() => _inner.OpenForm();
+
     /// <summary>The link that makes the calls.</summary>
     internal ICsiLink Inner => _inner;
 

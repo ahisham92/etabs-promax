@@ -3,7 +3,7 @@ using static CsiProMax.ProgramFiles.RecordLayouts;
 namespace CsiProMax.ProgramFiles;
 
 /// <summary>
-/// A load case SAFE's .FDB already has, changed in place (Define > Load Cases > Modify/Show Case; Ahmed 2026-12-23: "try to
+/// A load case the file already has, SAFE's .FDB or (since 2026-12-23 in the evening) ETABS's .EDB, changed in place (Define > Load Cases > Modify/Show Case; Ahmed 2026-12-23: "try to
 /// find solutions without saves"). Every value goes into the field the writer gives a new case (EdbEdits.Cases.cs,
 /// EdbEdits.CaseStart.cs) and the reader reads: 8 the start, 10 to 12 a hyperstatic case's base, support and scale, 17 and
 /// 18 the loads, 29 the modes, 30 the geometric nonlinearity. What the change does not name stays as the program left it.
@@ -17,7 +17,6 @@ public sealed partial class EdbEdits
 
     (Value Record, List<Value> Items) KeptCase(string name)
     {
-        if (!IsSafe20 && !IsSafe227) throw Refused($"changing load case {name}, which is written into SAFE's own file only");
         var record = List(LoadsSection, LoadCaseList, "load cases").Find(c => c.Items?[0].Text == name) ?? throw new InvalidDataException($"The model has no load case {name}.");
         return Is(record, "LoadCase", 13) ? (record, record.Items!) : throw NoTemplate($"load case {name}'s record of format 13");
     }
@@ -61,7 +60,7 @@ public sealed partial class EdbEdits
             // A linear or modal case from zero holds what the file's others of its kind do: -1 in SAFE 20.1's own, 0 in SAFE 22.7's.
             var type = record.Field("Type")!.Number;
             if (c[CaseInitial].Number > 0)
-                c[CaseInitial].Number = type is NonlinearStaticType or StagedConstructionType ? 0
+                c[CaseInitial].Number = type is NonlinearStaticType or StagedConstructionType or NonlinearModalHistoryType or NonlinearDirectHistoryType ? 0
                     : cases.FirstOrDefault(o => o != record && o.Field("Type")!.Number == type && !o.Items![0].Text.StartsWith('~') && o.Items[CaseInitial].Number <= 0)?.Items![CaseInitial].Number ?? (IsSafe20 ? -1 : 0);
         }
         else
@@ -70,8 +69,13 @@ public sealed partial class EdbEdits
             if (at == 0) throw new InvalidDataException($"The model has no load case {start}.");
             for (var (k, seen) = (at, 0); k > 0; k = (int)cases[k - 1].Items![CaseInitial].Number)
                 if (cases[k - 1] == record || ++seen > cases.Count) throw Refused($"load case {name} starting from {start}, which starts from {name} itself");
-            if (cases[at - 1].Field("Type")!.Number is not (NonlinearStaticType or StagedConstructionType)) throw Refused($"load case {name} starting from {start}, which is not a nonlinear static or staged construction case");
+            // ETABS starts a case from a nonlinear time history of its own kind too, and any but an FNA case from a direct one.
+            var (from, own) = (cases[at - 1].Field("Type")!.Number, record.Field("Type")!.Number);
+            if (from is NonlinearDirectHistoryType && own != NonlinearModalHistoryType || from == NonlinearModalHistoryType && own == from) NotProvenInEtabs($"load case {name} starting from time history case {start}");
+            else if (from is not (NonlinearStaticType or StagedConstructionType)) throw Refused($"load case {name} starting from {start}, which is not a nonlinear static or staged construction case");
             c[CaseInitial].Number = at;
+            // SWEEP17 shows a linear static case started so, CPM-NLC a nonlinear one; another kind has the same field, not seen yet.
+            if (own is not (LinearStaticType or NonlinearStaticType or StagedConstructionType)) NotProvenInEtabs($"load case {name} starting from {start}");
         }
         CaseChanged(record);
     }
@@ -80,7 +84,7 @@ public sealed partial class EdbEdits
     public void SetCaseGeometric(string name, string geometric)
     {
         var (record, c) = KeptCase(name);
-        if (record.Field("Type")!.Number != NonlinearStaticType || c[CaseNonlinearity].Class != "Nonlinearity") throw Refused($"the geometric nonlinearity of load case {name}, which is not a nonlinear static case");
+        if (record.Field("Type")!.Number is not (NonlinearStaticType or NonlinearDirectHistoryType) || c[CaseNonlinearity].Class != "Nonlinearity") throw Refused($"the geometric nonlinearity of load case {name}, which is not a nonlinear static case");
         c[CaseNonlinearity].Field("Type")!.Number = geometric switch { "None" => 0, "P-Delta" => PDeltaNonlinearity, "P-Delta and Large Displacements" => LargeDisplacementNonlinearity, _ => throw Refused($"load case {name} with geometric nonlinearity {geometric}") };
         CaseChanged(record);
     }
@@ -113,6 +117,7 @@ public sealed partial class EdbEdits
         c[CaseHyperBase].Number = at;
         SetDouble(c[CaseHyperScale], scale);
         c[CaseHyperSupport].Number = support switch { "Springs" => 0, "Restraints" => 1, _ => throw Refused($"hyperstatic case {name} on {support}") };
+        if (!IsSafe20 && !IsSafe227) NotProvenInEtabs($"hyperstatic case {name} of {baseCase} changed");
         CaseChanged(cases[at - 1]);
         CaseChanged(record);
     }

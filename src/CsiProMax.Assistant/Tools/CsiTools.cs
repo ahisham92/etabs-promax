@@ -315,8 +315,11 @@ public static class CsiTools
         values.ToDictionary(v => v.Name, v => v.Value, StringComparer.OrdinalIgnoreCase);
 
     /// <summary>One API call through the link, by path and named arguments; throws when the program says no.</summary>
-    internal static JsonObject Call(ICsiLink e, string what, string path, Dictionary<string, object?>? args = null) =>
-        (JsonObject)e.Raw(what, m => ApiCall.Must((object)m, path, args, what))!;
+    internal static JsonObject Call(ICsiLink e, string what, string path, Dictionary<string, object?>? args = null)
+    {
+        if (OpenForms.OpensModel(path)) OpenForms.Check(e, what); // never behind a form the engineer left open (2026-12-23)
+        return (JsonObject)e.Raw(what, m => ApiCall.Must((object)m, path, args, what))!;
+    }
 
     /// <summary>The same, and null when this program or version has no such call or refuses it.</summary>
     internal static JsonObject? Try(ICsiLink e, string what, string path, Dictionary<string, object?>? args = null)
@@ -829,7 +832,7 @@ public static class CsiTools
 
             try { m.DatabaseTables.CancelTableEditing(); } catch { /* nothing more to undo */ }
             string restored;
-            if (saved.Length > 0 && SafeOpen(m, saved))
+            if (saved.Length > 0 && e.OpenForm() is null && SafeOpen(m, saved))
                 restored = $"The model was opened again as it was saved just before the edit ({Path.GetFileName(saved)}), so nothing of the refused edit is left in it.";
             else
                 restored = RestoreRows(m, table.Key, fields, original);
@@ -1172,6 +1175,7 @@ public static class CsiTools
     /// </summary>
     internal static void OpenFile(ICsiLink e, string what, string path)
     {
+        OpenForms.Check(e, what);
         var held = Objects(e);
         var from = held is null ? "" : e.Info().File;
         try { Call(e, what, "File.OpenFile", D(("FileName", path))); }
