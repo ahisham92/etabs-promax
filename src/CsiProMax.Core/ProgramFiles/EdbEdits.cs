@@ -4287,7 +4287,7 @@ public sealed partial class EdbEdits
             var f = joint.Items!;
             // A new joint's punching record holds no design yet: the base joint's, which has none, with its field 197 of
             // item 46 at 0, as SAFE 20.1 saved them (safe20-edits3/01).
-            if (story != bottom) { f[JPunch] = theirs[(int)tj[0].Number - 1].Items![JPunch].Clone(); NewGuids(f[JPunch]); }
+            if (story != bottom) { f[JPunch] = theirs[(int)tj[0].Number - 1].Items![JPunch].Clone(); NewGuids(f[JPunch]); NoSafePunching(joint); }
             if (f[JPunch].Items is { Count: 51 } fresh && fresh[46].Items is { Count: > 197 } p46 && p46[197].Kind is Kind.Byte or Kind.Int32) p46[197].Number = 0;
             SetText(f[JName], FirstFreeNumber(joints, JName));
             f[JNumber].Number = point;
@@ -4322,6 +4322,9 @@ public sealed partial class EdbEdits
         SetText(g[FName], name);
         g[FBay].Number = line == 0 ? columnBays.Count : line;
         g[FStory].Number = top;
+        // On a story added on top the copied column's first story flag is 0: SAFE 20.1 set it on the new column when it saved
+        // our file again (safe20-not-proven-saved.FDB, Ehab 2026-12-23).
+        if (top == 1 && g[FAt(127)].Items is { Count: > 0 } storyFlags) storyFlags[0].Number = 1;
         SetInts(g[FJoints], ends[0], ends[1]);
         GiveSection(g, sectionIndex);
         SetDouble(g[FLength], zTop - zBottom);
@@ -4589,6 +4592,7 @@ public sealed partial class EdbEdits
     {
         var copy = template.Clone();
         NewGuids(copy);
+        if (copy.Class == "Joint") NoSafePunching(copy);
         return copy;
     }
 

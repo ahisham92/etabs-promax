@@ -3293,9 +3293,9 @@ public static partial class EdbSave
         {
             // Define > Load Cases > Hyperstatic (request 12, H01): a base case the file has, scale 1, on springs.
             var (baseCase, sf, support) = Hyperstatic(c);
-            if (baseCase is null || sf != 1 && now.Target != "safe" || support is not (null or "Springs") || was.LoadCases.All(x => x.Name != baseCase) && now.LoadPatterns.All(p => p.Name != baseCase))
+            if (baseCase is null || sf != 1 && now.Target != "safe" || support is not (null or "Springs") && !(support == "Restraints" && now.Target == "safe") || was.LoadCases.All(x => x.Name != baseCase) && now.LoadPatterns.All(p => p.Name != baseCase))
             { No($"{what} (base {baseCase ?? "none"}, scale {sf}, {support})"); return; }
-            Do($"add hyperstatic case {name} of {baseCase}", e => e.AddHyperstaticCase(name, baseCase, sf));
+            Do($"add hyperstatic case {name} of {baseCase}", e => e.AddHyperstaticCase(name, baseCase, sf, support == "Restraints"));
             return;
         }
         // A nonlinear static case may start from another nonlinear static case (G5a-nl-chain, EdbEdits.CaseStart.cs).

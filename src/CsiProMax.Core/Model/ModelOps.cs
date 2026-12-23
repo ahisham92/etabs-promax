@@ -84,6 +84,9 @@ public static class ModelOps
                 if (to.Zip(a.StoriesBelow).Distinct().Count() < 3) throw new ArgumentException($"{o} would have fewer than three corners.");
                 a.PointNames = to;
             }
+            // The plan point left behind goes when nothing else is there, as SAFE 20.1 took it out when it saved our file
+            // again (safe20-not-proven-saved.FDB, a beam's end moved onto another beam's, Ehab 2026-12-23).
+            if (m.Target == ProgramOptions.Safe) StorySpans.DropPoints(m, names.Except(to));
             return o;
         }
         var made = CopyMapped(m, o, o.Story, false, p =>
