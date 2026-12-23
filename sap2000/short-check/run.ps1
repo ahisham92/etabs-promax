@@ -33,6 +33,13 @@ $examples = @('Aluminum Frame\AA 2015 AFD Ex008.sdb')
     $built = Join-Path $root 'built'
     & dotnet build (Join-Path $runner 'ShortCheck.csproj') -c Release "-p:CsiRepo=$code" -o $built -v quiet -nologo
     if ($LASTEXITCODE -ne 0) { throw 'The build failed (see above). SAP2000 was not started.' }
+    # The app starts a program only with its plug-ins beside it, and nothing of them is referenced (Ehab's first run stopped here, 2026-12-23).
+    foreach ($plugin in 'CsiProMax.Plugin', 'CsiProMax.Plugin.Safe', 'CsiProMax.Plugin.Sap') {
+        $out = Join-Path $root "plugin\$plugin"
+        & dotnet build (Join-Path $code "src/$plugin/$plugin.csproj") -c Release -o $out -v quiet -nologo
+        if ($LASTEXITCODE -ne 0) { throw "The build of $plugin failed (see above). SAP2000 was not started." }
+        Get-ChildItem -LiteralPath $out -Filter 'CsiProMax*Plugin*.dll' | Copy-Item -Destination $built -Force
+    }
 
     $results = Join-Path $root (Get-Date -Format 'MMdd-HHmm')
     & dotnet (Join-Path $built 'ShortCheck.dll') $results @models
