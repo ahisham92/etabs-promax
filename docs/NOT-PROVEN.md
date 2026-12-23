@@ -139,6 +139,12 @@ stay not proven for SAFE 22.7, which nobody has opened a file of ours in yet:
 - A floor's temperature: SAFE read ours, and showed a fault with it. SAFE keeps a top and a bottom temperature, not one with a
   gradient, and a uniform one was written elsewhere until then. Both are now written where SAFE reads them.
 
+SAFE 20.1 also saved our file again with nothing changed (`safe20-not-proven-saved.FDB`, 2026-12-23), and all 33 changes are in it as we wrote
+them. The program put four small things its own way, now written so: a point left behind by a moved beam end is taken out, a new rebar or
+tendon material gets its placeholder curve, a beam's design is concrete, and a new column on an added story is marked on that story. It also showed
+where Springs and Restraints of a hyperstatic case are. SAFE keeps the bars drawn in a column section and a trapezoid's torsion constant
+as they are in the file and does not work them out again, so that save cannot prove those two rows.
+
 Not known: SAFE's exact rule for a trapezoid's torsion constant. About 25,000 meshes and closed formulas were tried on 2026-12-23; none gives all
 three saves to the digit.
 
@@ -295,7 +301,7 @@ it makes in such a file as not proven, except those SAFE 22.7 was seen to make. 
 | A wall reversed; a wall property's thickness or modelling type changed | ETABS 23.2's G03 and E6 for the wall; the thicknesses a new wall property gets for the property | Reverse Wall Local 3 Axis on one wall, and one wall property made thicker, in SAFE 22.7 |
 | Slab rebar, tendons, punching overwrites, slab design preferences and design code, cracking options | SAFE 20.1's own saves, at the places SAFE 22.7's record has them | The same made in SAFE 22.7 |
 | SRSS and absolute add combinations | SAFE 20.1's saves | One of each |
-| Hyperstatic support: Springs is kept as 1, as in ETABS 23.2; SAFE 20.1 keeps Springs as 0 and Restraints as 1 | ETABS 23.2 | A hyperstatic case with each |
+| A hyperstatic case on Restraints, or of a scale other than 1 | SAFE 20.1's saves (Springs is as SAFE 20.1 and ETABS 23.2 keep it) | One of each |
 
 ## SAFE's joint and member results shown right after a Run
 

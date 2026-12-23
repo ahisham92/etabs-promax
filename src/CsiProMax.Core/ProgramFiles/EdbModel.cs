@@ -1719,14 +1719,15 @@ public static partial class EdbModel
                         }
                         break;
                     case 5:
-                        // Hyperstatic (request 12, H01): the base case's place from 1 in field 10, support in field 16, scale in field 12.
-                        // ETABS 23.2 saves "Springs" as 1. SAFE 20.1 saves Springs as 0 and Restraints as 1: its own Load Case
-                        // Definitions - Hyperstatic table reads case-hyper.FDB (0) as Springs and case-hyper-restraints.FDB (1) as
-                        // Restraints (Ehab, issue 784, 2026-12-15).
+                        // Hyperstatic (request 12, H01): the base case's place from 1 in field 10, support in field 11, scale in field 12.
+                        // Springs is 0 and Restraints 1: SAFE 20.1's own Load Case Definitions - Hyperstatic table reads
+                        // case-hyper.FDB (0) as Springs and case-hyper-restraints.FDB (1) as Restraints (Ehab, issue 784, 2026-12-15).
+                        // Field 16, read as the support before, only says the program has saved the case once: SAFE turned it to 1 on
+                        // every new case of ours, the Springs one too (safe20-not-proven-saved.FDB, Ehab 2026-12-23).
                         {
-                            var support = c.Items![16].Bytes is { Length: >= 4 } sb ? BitConverter.ToInt32(sb, 0) : -1;
-                            var word = Safe20 ? support switch { 0 => "Springs", 1 => "Restraints", _ => null } : support == 1 ? "Springs" : null;
-                            Line("LOADCASE", name, "TYPE", Q("Hyperstatic"), "HYPERSTATICCASE", Q(Name(cases, I(c, 10))), "HYPERSTATICSUPPORT", Q(word ?? "Support" + Convert.ToHexString(c.Items[16].Bytes ?? [])), "HYPERSTATICSF", N(D(c, 12)));
+                            var support = c.Items![11].Number;
+                            var word = support == 0 ? "Springs" : support == 1 && program.Trim() == "SAFE" ? "Restraints" : null;
+                            Line("LOADCASE", name, "TYPE", Q("Hyperstatic"), "HYPERSTATICCASE", Q(Name(cases, I(c, 10))), "HYPERSTATICSUPPORT", Q(word ?? "Support" + N(support)), "HYPERSTATICSF", N(D(c, 12)));
                         }
                         break;
                     case 13:
