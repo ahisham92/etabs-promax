@@ -234,6 +234,7 @@ public static class SdbModel
             AreaAssigns();
             LinkObjects();
             ObjectModifiers();
+            FrameMasses();
             Patterns();
             Cases();
             Combinations();
@@ -1335,6 +1336,24 @@ public static class SdbModel
 
         // ---- objects ----
 
+        bool IsCable(long place) => place >= 1 && place <= frames.Count && At(frames[(int)place - 1], 42).Number == 2;
+
+        /// <summary>The added mass along a frame (Q3a, 2026-12-23: frames 214 and 215, 0.05 and 0.06), and along a cable, which
+        /// is a frame in the file.</summary>
+        void FrameMasses()
+        {
+            var all = Nested(model, "FrameMasses")?.Items ?? [];
+            for (var i = 0; i < all.Count; i++)
+            {
+                if (all[i].Field("Frame") is not { } place || all[i].Field("MassPerLen") is not { } mass) continue;
+                var (from, key) = ($"FrameMasses[{i}]", IsCable(place.Number) ? "Cable" : "Frame");
+                var row = Row(key.ToUpperInvariant() + " ADDED MASS ASSIGNMENTS");
+                Add(row, "Frame", Object(frames, place.Number, "Added mass's frame"), from + ".Frame -> Frames");
+                if (key == "Cable") Add(row, "Cable", "Yes", "fixed: the object is a cable");
+                Add(row, "MassPerLen", N(mass.Double), from + ".MassPerLen");
+            }
+        }
+
         /// <summary>Frame and area modifiers, one record per object with its place and the list of factors, as SdbEdits
         /// SetFrameModifiers/SetAreaModifiers write them (button test on Ahmed's pile model, 2026-12-05: the Engine's area
         /// modifiers did not read back).</summary>
@@ -1352,6 +1371,16 @@ public static class SdbModel
                     var r = all[i];
                     if (r.Field(key) is not { } place || r.Field("Modifiers") is null) continue;
                     var from = $"{listName}[{i}]";
+                    // A cable is a frame in the file, and its table has three of the eight (SdbEdits.SetCableModifiers).
+                    if (key == "Frame" && IsCable(place.Number))
+                    {
+                        var cable = Row("CABLE PROPERTY MODIFIERS");
+                        Add(cable, "Frame", Object(objects, place.Number, "Cable modifiers' object"), from + ".Frame -> Frames");
+                        Add(cable, "Cable", "Yes", "fixed: the object is a cable");
+                        var eight = List(r, "Modifiers");
+                        foreach (var (name, k) in new[] { ("AMod", 0), ("MassMod", 6), ("WeightMod", 7) }) if (k < eight.Count) Add(cable, name, N(eight[k].Double), $"{from}.Modifiers[{k}]");
+                        continue;
+                    }
                     var row = Row(table);
                     Add(row, key, Object(objects, place.Number, $"{key} modifiers' object"), from + "." + key + " -> " + key + "s");
                     var mods = List(r, "Modifiers");
@@ -1438,6 +1467,21 @@ public static class SdbModel
                 var keys = SdbEdits.MassFields(kind == 1);
                 var six = List(masses[i], "Mass");
                 for (var k = 0; k < 6 && k < six.Count; k++) Add(row, keys[k], N(six[k].Double), $"{from}.Mass[{k}]");
+            }
+            // A joint's springs (x054): the upper triangle of the 6 x 6 stiffness by columns, only the diagonal when they are uncoupled. They
+            // were written and never read back, so a model's joint springs did not show in the Engine (every-command test on D19011, 2026-12-23).
+            var springs = List(model, "JointSprings");
+            for (var i = 0; i < springs.Count; i++)
+            {
+                var from = $"JointSprings[{i}]";
+                var given = List(springs[i], "Springs");
+                if (given.Count != 21) { notes.Add($"{from}: a joint's springs of {given.Count} numbers are not read yet; left out."); continue; }
+                var coupled = Enumerable.Range(0, 21).Any(k => !SdbEdits.SpringDiagonal.Contains(k) && given[k].Double != 0);
+                var row = Row(coupled ? SdbEdits.CoupledSpringTable : SdbEdits.SpringTable);
+                Add(row, "Joint", Object(points, springs[i].Field("Point")!.Number, "Joint with springs"), from + ".Point -> Points");
+                var system = springs[i].Items![3].Number;
+                Add(row, "CoordSys", system == -1 ? "Local" : Name(List(model, "CoordSystems"), system, "A joint's springs' coordinate system"), from + ".3 -> CoordSystems");
+                foreach (var k in coupled ? Enumerable.Range(0, 21) : SdbEdits.SpringDiagonal) Add(row, SdbEdits.SpringFields[k], N(given[k].Double), $"{from}.Springs[{k}]");
             }
             var zones = List(model, "JointPanelZones");
             for (var i = 0; i < zones.Count; i++)
@@ -2117,12 +2161,29 @@ public static class SdbModel
                 var row = Row("AREA SPRING ASSIGNMENTS");
                 string Kind(string field, long n) => $"{field} {n.ToString(CultureInfo.InvariantCulture)}";
                 Add(row, "Area", Object(areas, r.Field("Solid")!.Number, "An area spring's area"), from + ".Solid");
-                Add(row, "Type", r.Field("Type")!.Number == 1 ? "Simple" : Kind("Type", r.Field("Type")!.Number), from + ".Type");
-                Add(row, "Stiffness", N(r.Field("Stiffness")!.Double), from + ".Stiffness");
-                Add(row, "SimpleType", r.Items![3].Number switch { 1 => "Tension and Compression", 2 => "Compression Only", 3 => "Tension Only", var n => Kind("SimpleType", n) }, from + ".3");
+                var type = r.Field("Type")!.Number;
+                Add(row, "Type", type switch { 1 => "Simple", 2 => "Link Property", _ => Kind("Type", type) }, from + ".Type");
+                if (type == 2)
+                    Add(row, "LinkProp", Object(List(model, "LinkProperties"), r.Field("LinkProp")!.Number, "An area spring's link property"), from + ".LinkProp");
+                else
+                {
+                    Add(row, "Stiffness", N(r.Field("Stiffness")!.Double), from + ".Stiffness");
+                    Add(row, "SimpleType", r.Items![3].Number switch { 1 => "Tension and Compression", 2 => "Compression Only", 3 => "Tension Only", var n => Kind("SimpleType", n) }, from + ".3");
+                }
                 Add(row, "Face", r.Field("Face")!.Number switch { -1 => "Bottom", -2 => "Top", var n => n.ToString(CultureInfo.InvariantCulture) }, from + ".Face");
-                Add(row, "Dir1Type", r.Field("LocalOneType")!.Number == 2 ? "Normal To Face" : Kind("Dir1Type", r.Field("LocalOneType")!.Number), from + ".LocalOneType");
-                Add(row, "NormalDir", r.Field("Outward")!.Number == 0 ? "Inward" : "Outward", from + ".Outward");
+                var way = r.Field("LocalOneType")!.Number;
+                Add(row, "Dir1Type", way is >= 1 and <= 3 ? SdbEdits.SpringDirections[way - 1] : Kind("Dir1Type", way), from + ".LocalOneType");
+                switch (way)
+                {
+                    case 1: Add(row, "Dir", r.Items![8].Number.ToString(CultureInfo.InvariantCulture), from + ".8"); break;
+                    case 3:
+                        var system = r.Items![SdbEdits.SpringSystem].Number;
+                        Add(row, "CoordSys", system == 0 ? "Local" : Object(List(model, "CoordSystems"), system, "An area spring's coordinate system"), from + ".5");
+                        foreach (var v in new[] { "VecX", "VecY", "VecZ" }) Add(row, v, N(r.Field(v)!.Double), $"{from}.{v}");
+                        break;
+                    default: Add(row, "NormalDir", r.Field("Outward")!.Number == 0 ? "Inward" : "Outward", from + ".Outward"); break;
+                }
+                if (type == 2) Add(row, "Axis2Angle", N(r.Field("Angle")!.Double), from + ".Angle");
             }
         }
 
@@ -3191,7 +3252,7 @@ public static class SdbModel
                 // A diaphragm: its axis 1 to 4 (X, Y, Z, Auto), its system's place and one for each level or not (DD1, 2026-12-23);
                 // every other byte after the axis as x055 saved them.
                 var rest = SdbEdits.ConstraintRest(c);
-                if (rest.Length > 0) { Array.Clear(rest, SdbEdits.ConstraintSystem, 4); rest[SdbEdits.ConstraintMultiLevel] = 0; }
+                if (rest.Length > 0) { Array.Clear(rest, SdbEdits.ConstraintSystem, 4); rest[SdbEdits.ConstraintMultiLevel] = rest[SdbEdits.ConstraintSemiRigid] = 0; }
                 var plain = (byte[])SdbEdits.DiaphragmZ.Clone();
                 Array.Clear(plain, SdbEdits.ConstraintSystem, 4);
                 if (c.Field("Type")?.Number != 2 || c.Field("Axis")?.Number is not (>= 1 and <= 4) || !rest.AsSpan().SequenceEqual(plain))
@@ -3205,7 +3266,10 @@ public static class SdbModel
                 Add(row, "CoordSys", Name(systems, SdbEdits.ConstraintSystemOf(c), $"Constraint {name}'s coordinate system"), from + ".4 bytes 18-21 -> CoordSystems");
                 Add(row, "Axis", SdbEdits.DiaphragmAxes[c.Field("Axis")!.Number - 1], from + ".Axis");
                 Add(row, "MultiLevel", Yes(c.Items![10].Number), from + ".10");
+                // SAP2000 leaves the field out while no diaphragm is semi-rigid (Q4a, Q4b).
+                if (all.Exists(Semi)) Add(row, "SemiRigid", Yes(Semi(c) ? 1 : 0), from + ".12 byte 13 (Q4b)");
             }
+            static bool Semi(Value c) => c.Field("Type")!.Number == 2 && SdbEdits.ConstraintRest(c) is { Length: > SdbEdits.ConstraintSemiRigid } rest && rest[SdbEdits.ConstraintSemiRigid] != 0;
             var joints = List(model, "ConstraintJoints");
             for (var i = 0; i < joints.Count; i++)
             {

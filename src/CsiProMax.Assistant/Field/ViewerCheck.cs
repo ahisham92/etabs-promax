@@ -183,11 +183,13 @@ public static class ViewerCheck
           if (!d.querySelector(".pgdesc b") || d.querySelector(".pgdesc b").textContent !== row.dataset.n) return "a click on a property does not show its description underneath";
           return "";
         };
-        await step("the Model Explorer is the program's: Model, Display, Tables and Reports tabs, the Model tree in the program's order", async () => {
+        await step("the Model Explorer is the program's own tabs, the Model tree in the program's order", async () => {
           const tabs = [...document.querySelectorAll("#tree .xtabs button")].map(b => b.textContent).join(", ");
-          if (tabs !== "Model, Display, Tables, Reports") return {fail: "the explorer's tabs are " + (tabs || "missing")};
+          const sap = program === "sap2000"; // its explorer has two tabs and names of its own
+          if (tabs !== (sap ? "Model, Display" : "Model, Display, Tables, Reports")) return {fail: "the explorer's tabs are " + (tabs || "missing")};
           const top = [...document.querySelectorAll('#tree .xpage[data-x="model"] > details > details > summary')].map(s => s.firstChild.textContent.trim());
-          const want = ["Project", "Structure Layout", "Properties", "Structural Objects", "Groups", "Loads", "Named Output Items", "Named Plots"];
+          const want = sap ? ["Project", "Coordinate Systems", "Properties", "Foundations", "Other Definitions", "Structural Objects", "Groups", "Loads", "Named Output Items"]
+            : ["Project", "Structure Layout", "Properties", "Structural Objects", "Groups", "Loads", "Named Output Items", "Named Plots"];
           if (top.join("|") !== want.join("|")) return {fail: "the Model tree reads " + top.join(", ")};
           const menus = [...document.querySelectorAll("#menubar .menu:not([hidden])")].map(m => m.dataset.menu);
           for (const m of ["File", "Edit", "View", "Define", "Select", "Analyze", "Display", "Design", "Options", "Tools", "Help"]) if (!menus.includes(m)) return {fail: "the menu bar has no " + m + " menu: " + menus.join(", ")};
