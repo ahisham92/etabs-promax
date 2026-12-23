@@ -78,6 +78,7 @@ static class LargeModelTests
             var m = Large();
             var physicalFrames = Physical.Frames(m).Count();
             Check(physicalFrames > 14000 && m.Combos.Count == Combos && m.LoadPatterns.Count == Patterns, $"the model is large: {physicalFrames} frames, {m.LoadPatterns.Count} patterns, {m.Combos.Count} combinations");
+            var savedAt = E2kWriter.SavedAt; // the whole run's fixed time, put back after
             E2kWriter.SavedAt = new DateTime(2026, 11, 26, 12, 0, 0);
             try
             {
@@ -109,7 +110,7 @@ static class LargeModelTests
                 finally { File.Delete(path); }
                 Console.WriteLine($"      large model: {m.Points.Count} plan points, {physicalFrames} frames, {Physical.Areas(m).Count()} areas, {m.LoadPatterns.Count} patterns, {m.LoadCases.Count} cases, {m.Combos.Count} combinations ({Terms(m)} terms), {m.AreaLoads.Count + m.LineLoads.Count} loads; .e2k {text.Length / 1048576.0:0.0} MB {e2k}, .cpm {cpmTime}, Excel {Timed(w)}");
             }
-            finally { E2kWriter.SavedAt = null; }
+            finally { E2kWriter.SavedAt = savedAt; }
         });
 
         yield return ("large model: the .s2k for SAP2000 holds every joint, frame, area, pattern, case, combination and load", () =>
