@@ -1663,7 +1663,7 @@ public static partial class EdbSave
             var like = outlined(f.Name) ? f.Name : was.FrameSections.LastOrDefault(w => Rect(w) && outlined(w.Name) && now.FrameSections.Any(n => n.Name == w.Name))?.Name;
             if (resized && like is null) { No($"frame section {f.Name}: another size, and the file has no concrete rectangle to copy"); continue; }
             var mods = FrameModifiers(f.Lines);
-            Do($"frame section {f.Name}: {(resized ? $"size {N(d)} x {N(b)}, " : "")}material {f.Material}{(names.Safe20 ? "" : NotProvenMark)}", e =>
+            Do($"frame section {f.Name}: {(resized ? $"size {N(d)} x {N(b)}, " : "")}material {f.Material}{(names.Safe20 || f.Material == old.Material ? "" : NotProvenMark)}", e => // another size alone is as ETABS's own RN6 (2026-12-23)
             {
                 if (resized) e.ResizeFrameSection(f.Name, like!, d, b);
                 e.SetSectionMaterial(f.Name, f.Material, frame: true);
@@ -3148,10 +3148,10 @@ public static partial class EdbSave
             return (Uq(st), points.Select(p => Uq(p!)).ToList(), widths);
         }
         List<List<string>> StripLinesOf(StructuralModel m, string quoted) => Lines(m).Keys.Select(E2kText.Tokenize).Where(t => t.Count > 2 && t[0] == "STRIP" && t[1] == quoted).ToList();
-        // What of a strip no ETABS save shows; SAFE's writer names it itself. // ETABS itself
+        // ETABS's own saves show a bent strip and four widths of their own (STB1, STW3, 2026-12-23), so neither is marked not proven; SAFE's writer names both itself. // ETABS itself
         string StripMark(List<EdbEdits.StripWidths> widths) => now.Target == ProgramOptions.Safe ? "" : (widths.Count > 1, widths.Exists(w => !w.OneEachSide)) switch
         {
-            (true, _) => $" (through {widths.Count + 1} points){NotProvenMark}", (_, true) => $" (widths left and right differ){NotProvenMark}", _ => "",
+            (true, _) => $" (through {widths.Count + 1} points)", (_, true) => " (widths left and right differ)", _ => "",
         };
         // A new design strip, with the design values ETABS gives one.
         foreach (var byStrip in engineOnly.Where(x => x.Words.Count > 2 && x.Words[0] == "STRIP" && !FileHas("STRIP", x.Words[1])).GroupBy(x => x.Words[1]).ToList())
