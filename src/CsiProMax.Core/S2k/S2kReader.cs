@@ -188,7 +188,9 @@ public static partial class S2kReader
 
         Materials(m, Use, notes);
         var concreteBeams = Use("FRAME SECTION PROPERTIES 01 - GENERAL").Where(r => Yes(r, "ConcBeam")).Select(r => S(r, "SectionName")).ToHashSet(StringComparer.Ordinal);
+        concreteBeams.UnionWith(T(t, "FRAME SECTION PROPERTIES 03 - CONCRETE BEAM").Select(r => S(r, "SectionName")));
         FrameSections(m, T(t, "FRAME SECTION PROPERTIES 01 - GENERAL"), concreteBeams, notes);
+        ConcreteRebar(m, t);
 
         // Frames: what is level is a beam, upright a column, else a brace; on the level of the top end.
         var sections = Use("FRAME SECTION ASSIGNMENTS").GroupBy(r => S(r, "Frame")).ToDictionary(g => g.Key, g => S(g.First(), "AnalSect", S(g.First(), "DesignSect")), StringComparer.OrdinalIgnoreCase);
@@ -551,6 +553,41 @@ public static partial class S2kReader
             Modifiers(sec, r);
             Extras(sec, r);
         }
+    }
+
+    /// <summary>Each concrete section's own rebar (SAP2000's tables 02 and 03) into Modify/Show Rebar: the Engine showed its own
+    /// start (5 x 3 bars) whatever the file had, so a change back to those values was no change (2026-12-23).</summary>
+    private static void ConcreteRebar(StructuralModel m, Dictionary<string, List<Dictionary<string, string>>> t)
+    {
+        var areas = T(t, "REBAR SIZES").GroupBy(r => S(r, "RebarID")).ToDictionary(g => g.Key, g => D(g.First(), "Area"), StringComparer.Ordinal);
+        foreach (var (table, beam) in new[] { ("FRAME SECTION PROPERTIES 02 - CONCRETE COLUMN", false), ("FRAME SECTION PROPERTIES 03 - CONCRETE BEAM", true) })
+            foreach (var r in T(t, table))
+                if (m.FrameSections.Find(x => x.Name == S(r, "SectionName")) is { Shape: "Concrete Rectangular" or "Concrete Circle" or "Concrete Tee" } s)
+                    try { DefineTables.SetRebar(m, s.Name, RebarWords(r, beam, areas)); }
+                    catch (ArgumentException) { } // a bar material the file does not define: the start stays
+    }
+
+    /// <summary>A row of SAP2000's concrete column or beam table in the Engine's rebar words (DefineTables.Rebar).</summary>
+    internal static Dictionary<string, string> RebarWords(Dictionary<string, string> r, bool beam, IReadOnlyDictionary<string, double> areas)
+    {
+        var d = new Dictionary<string, string>(StringComparer.Ordinal) { ["TYPE"] = beam ? "Beam" : "Column" };
+        void Put(string word, string field) { if (S(r, field) is { Length: > 0 } v) d[word] = v; }
+        Put("LONGBARMATERIAL", "RebarMatL"); Put("CONFINEBARMATERIAL", "RebarMatC");
+        if (beam)
+        {
+            Put("COVERTOP", "TopCover"); Put("COVERBOTTOM", "BotCover"); Put("ATI", "TopLeftArea"); Put("ABI", "BotLeftArea"); Put("ATJ", "TopRghtArea"); Put("ABJ", "BotRghtArea");
+            return d;
+        }
+        var circular = S(r, "ReinfConfig").Equals("Circular", StringComparison.OrdinalIgnoreCase);
+        d["PATTERN"] = circular ? $"C-{D(r, "NumBarsCirc")}" : $"R-{D(r, "NumBars3Dir")}-{D(r, "NumBars2Dir")}";
+        d["TRANSREINF"] = S(r, "LatReinf").ToUpperInvariant();
+        d["DESIGNCHECK"] = S(r, "ReinfType").ToUpperInvariant();
+        Put("COVER", "Cover");
+        if (areas.TryGetValue(S(r, "BarSizeL"), out var l)) d["LONGBARAREA"] = Number(l);
+        if (areas.TryGetValue(S(r, "BarSizeC"), out var tie)) d["CONFINEBARAREA"] = Number(tie);
+        Put("CONFINEBARSPACING", "SpacingC");
+        if (!circular) { Put("NUMCONFINEBARS3", "NumCBars3"); Put("NUMCONFINEBARS2", "NumCBars2"); }
+        return d;
     }
 
     /// <summary>A frame section's colour, notes and fillet radius as SAP2000 keeps them, into the section's other fields.</summary>

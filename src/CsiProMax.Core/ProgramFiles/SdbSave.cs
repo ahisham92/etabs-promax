@@ -57,7 +57,7 @@ public static partial class SdbSave
         NoStoryGroups(was, now, target);
         KeepObjectJoints(was, now);
         OneRowPerJoint(now);
-        ColumnRebar(opened, target, now);
+        ConcreteRebar(opened, target, now);
         OffsetsWithLength(was, now);
         NoOrphanCompanions(now);
         CurvedFramesNoDesignRows(now);
@@ -359,96 +359,6 @@ public static partial class SdbSave
         if (off.Count == 0) return;
         groups.RemoveAll(r => off.Contains(S(r, "GroupName")));
         if (now.TryGetValue("GROUPS 2 - ASSIGNMENTS", out var members)) members.RemoveAll(r => off.Contains(S(r, "GroupName")));
-    }
-
-    const string ConcreteColumn = "FRAME SECTION PROPERTIES 02 - CONCRETE COLUMN";
-
-    /// <summary>A column's rebar changed in the Engine (Define > Frame Sections > Modify/Show Rebar), put on the file's own
-    /// row of SAP2000's concrete column table, which the Engine's tables only carry as the file has it: define_frame_rebar
-    /// (COVER 0.045) wrote nothing on P01 and D19011 (every-command test 2026-12-06). Only what the engineer changed from
-    /// the model as opened is put in, in SAP2000's words (SdbModel reads the same fields); a bar area becomes the model's bar
-    /// size of that area. What has no SAP2000 field here is left for the comparison to name.</summary>
-    internal static void ColumnRebar(StructuralModel opened, StructuralModel target, Dictionary<string, List<Dictionary<string, string>>> now)
-    {
-        if (!now.TryGetValue(ConcreteColumn, out var rows)) return;
-        var sizes = (now.GetValueOrDefault("REBAR SIZES") ?? []).Select(r => (Name: S(r, "RebarID"), Area: double.TryParse(S(r, "Area"), NumberStyles.Float, CultureInfo.InvariantCulture, out var a) ? a : double.NaN)).ToList();
-        // A new column's rebar goes on a row like the file's first rectangular column's, whose record the new one is a copy of
-        // (define_frame_rebar column circular wrote 3 x 3 bars with ties and said nothing, found 2026-12-23).
-        if (rows.Find(r => S(r, "ReinfConfig") == "Rectangular" && S(r, "LatReinf") == "Ties") is { } like)
-            foreach (var row in now.GetValueOrDefault("FRAME SECTION PROPERTIES 01 - GENERAL") ?? [])
-                if (S(row, "SectionName") is var made && S(row, "Shape") is "Rectangular" or "Circle" && !opened.FrameSections.Exists(x => x.Name == made) && !rows.Exists(r => S(r, "SectionName") == made)
-                    && DefineTables.Rebar(target, made) is { } given && given.GetValueOrDefault("TYPE", "Column") == "Column")
-                {
-                    var fresh = new Dictionary<string, string>(like, like.Comparer) { ["SectionName"] = made };
-                    if (S(row, "Shape") == "Circle") { fresh["ReinfConfig"] = "Circular"; fresh["NumBarsCirc"] = "8"; foreach (var side in SideBars) fresh.Remove(side); }
-                    rows.Add(fresh);
-                }
-        foreach (var row in rows)
-        {
-            var name = S(row, "SectionName");
-            if (DefineTables.Rebar(target, name) is not { } b) continue;
-            // A circular concrete section opens with no rebar line in the Engine's model (S2kReader makes one only for a
-            // rectangle), so the file's own row is what it had: define_frame_rebar on D19011's C1300D, 2026-12-16.
-            var a = DefineTables.Rebar(opened, name) ?? (Circular(row) || !opened.FrameSections.Exists(x => x.Name == name) ? new Dictionary<string, string>(StringComparer.Ordinal) { ["TYPE"] = "Column" } : null);
-            if (a is null) continue;
-            if (a.GetValueOrDefault("TYPE") != "Column" || b.GetValueOrDefault("TYPE") != "Column") continue;
-            foreach (var key in b.Keys.Union(a.Keys))
-            {
-                var v = b.GetValueOrDefault(key);
-                if (v is null || v == a.GetValueOrDefault(key)) continue;
-                double Num() => double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : double.NaN;
-                string? Size() => sizes.FirstOrDefault(z => Math.Abs(z.Area - Num()) <= 1e-9 * Math.Max(1, Math.Abs(z.Area))).Name is { Length: > 0 } n ? n : null;
-                switch (key)
-                {
-                    case "COVER": row["Cover"] = v; break;
-                    case "CONFINEBARSPACING": row["SpacingC"] = v; break;
-                    case "NUMCONFINEBARS3" or "NUMCONFINEBARS2" when b.GetValueOrDefault("PATTERN")?.StartsWith('C') == true: break;
-                    case "NUMCONFINEBARS3": row["NumCBars3"] = v; break;
-                    case "NUMCONFINEBARS2": row["NumCBars2"] = v; break;
-                    case "DESIGNCHECK": row["ReinfType"] = v.Equals("DESIGN", StringComparison.OrdinalIgnoreCase) ? "Design" : "Check"; break;
-                    case "LONGBARMATERIAL": row["RebarMatL"] = v; break;
-                    case "CONFINEBARMATERIAL": row["RebarMatC"] = v; break;
-                    case "LONGBARAREA" when Size() is { } l: row["BarSizeL"] = l; break;
-                    case "CONFINEBARAREA" when Size() is { } c: row["BarSizeC"] = c; break;
-                    case "PATTERN" when System.Text.RegularExpressions.Regex.Match(v, @"^R-(\d+)-(\d+)$") is { Success: true } m && row.ContainsKey("NumBars3Dir"):
-                        row["NumBars3Dir"] = m.Groups[1].Value; row["NumBars2Dir"] = m.Groups[2].Value; break;
-                    // A circle of bars in a rectangular column has no bars along its sides nor tie legs (SdbEdits.RebarArrangement).
-                    case "PATTERN" when System.Text.RegularExpressions.Regex.Match(v, @"^C-(\d+)$") is { Success: true } m:
-                        row["ReinfConfig"] = "Circular"; row["NumBarsCirc"] = m.Groups[1].Value;
-                        foreach (var side in SideBars) row.Remove(side);
-                        break;
-                    case "TRANSREINF": row["LatReinf"] = v.Equals("SPIRAL", StringComparison.OrdinalIgnoreCase) ? "Spiral" : "Ties"; break;
-                    default: row["Engine " + key] = v; break; // no SAP2000 field: named by the comparison
-                }
-            }
-        }
-    }
-
-    static readonly string[] SideBars = ["NumBars3Dir", "NumBars2Dir", "NumCBars2", "NumCBars3"];
-
-    static bool Circular(Dictionary<string, string> row) => S(row, "ReinfConfig").Equals("Circular", StringComparison.OrdinalIgnoreCase);
-
-    /// <summary>A section's rebar the Engine changed that has no row of SAP2000's concrete column table to go on (a beam,
-    /// or a section the file keeps no column rebar for), named instead of lost: define_frame_rebar on D19011's
-    /// B1200X800PT changed the Engine's model and the save said the file "already holds the model" (silent drop,
-    /// SAP2000 every-command rerun 2026-12-14; Ahmed: a change is written or refused by name). A new section's rebar goes
-    /// with the section's own rows and is not looked at here.</summary>
-    public static List<string> UnwrittenRebar(StructuralModel opened, StructuralModel target, Dictionary<string, List<Dictionary<string, string>>> now)
-    {
-        var columns = (now.GetValueOrDefault(ConcreteColumn) ?? []).Select(r => S(r, "SectionName")).ToHashSet(StringComparer.Ordinal);
-        var list = new List<string>();
-        foreach (var fs in target.FrameSections)
-        {
-            if (DefineTables.Rebar(target, fs.Name) is not { } b || !opened.FrameSections.Exists(x => x.Name == fs.Name)) continue;
-            var circular = (now.GetValueOrDefault(ConcreteColumn) ?? []).Find(r => S(r, "SectionName") == fs.Name) is { } crow && Circular(crow);
-            var a = DefineTables.Rebar(opened, fs.Name) ?? (circular ? new Dictionary<string, string>(StringComparer.Ordinal) { ["TYPE"] = "Column" } : null);
-            var changed = b.Keys.Where(k => b[k] != a?.GetValueOrDefault(k)).ToList();
-            if (changed.Count == 0) continue;
-            if (columns.Contains(fs.Name) && a?.GetValueOrDefault("TYPE") == "Column" && b.GetValueOrDefault("TYPE") == "Column") continue;
-            list.Add($"the rebar of frame section {fs.Name} ({string.Join(", ", changed.Select(k => k + " " + b[k]))}) is not written into the .SDB by the Engine yet: " +
-                "only a concrete column's rebar is (FRAME SECTION PROPERTIES 02 - CONCRETE COLUMN). Change it in SAP2000 (Define > Section Properties > Frame Sections, Modify/Show Property > Concrete Reinforcement)");
-        }
-        return list;
     }
 
     /// <summary>A new Engine joint at a free joint the file has (within the rounding SourceTables matches by, 1e-5) takes
@@ -2193,6 +2103,24 @@ public static partial class SdbSave
             double Fy(string k) => S(own, k).Length > 0 ? D(own, k) : 0;
             return (e, to) => e.AddCoverPlatedSection(to, S(own, "ISection"), (Fy("FyTF"), Fy("FyW"), Fy("FyBF")), Plate("Top Cover Plate"), Plate("Bottom Cover Plate"), fields, colour.Length > 0 ? Color(colour) : null);
         }
+        // A steel joist's record from its rows, or null with the reason said.
+        const string JoistGeneral = "FRAME SECTION PROPERTIES 10 - STEEL JOIST GENERAL", JoistData = "FRAME SECTION PROPERTIES 11 - STEEL JOIST DATA";
+        (string What, Action<SdbEdits, string> Add)? Joist(string name)
+        {
+            var g = T(now, JoistGeneral).FirstOrDefault(x => S(x, "SectionName") == name);
+            if (g is null) { No($"steel joist {name} (no 'Frame Section Properties 10 - Steel Joist General' row)"); return null; }
+            // SAP2000 has two types, Standard and Envelope, and reads any other word as Envelope (DJ: User, Composite, Truss, K, LH,
+            // KCS and a made-up word, all seven saved as type 2, 2026-12-23).
+            var type = S(g, "JoistType");
+            var other = type is not ("" or "Standard" or "Envelope");
+            if (other) g["JoistType"] = "Envelope";
+            var env = S(g, "JoistType") == "Envelope";
+            var caps = T(now, JoistData).Where(x => S(x, "SectionName") == name).Select(x => new SdbEdits.JoistCapacity(D(x, "SpanLength"), D(x, "TLCap"), D(x, "LLDeflCap"), D(x, "I33"))).ToList();
+            var (material, depth, weight, i33) = (S(g, "Material"), D(g, "Depth"), D(g, "UnitWt"), D(g, "AnalysisI33"));
+            (double, double, double, double)? envelope = env ? (D(g, "MomCap"), D(g, "ShearCap"), D(g, "MinSpan"), D(g, "MaxSpan")) : null;
+            var colour = S(g, "Color") is { Length: > 0 } word ? Color(word) : 16776960;
+            return ($" {N(depth)} deep of {material}{(other ? $", {type} read as Envelope, as SAP2000 does" : "")}", (e, to) => e.AddJoistSection(to, material, depth, weight, i33, caps, colour, envelope));
+        }
         // New frame and shell sections, like one of the same shape and material.
         var wasFrameSections = ByKey(was, "FRAME SECTION PROPERTIES 01 - GENERAL", "SectionName");
         var nowFrameSections = ByKey(now, "FRAME SECTION PROPERTIES 01 - GENERAL", "SectionName");
@@ -2200,19 +2128,10 @@ public static partial class SdbSave
         {
             owned.Add(("SectionName", name));
             var shape = S(r, "Shape");
-            // A Standard steel joist: its own rows 10 and 11 hold what it is (SdbEdits.AddJoistSection, P1 JST1 2026-12-14).
+            // A steel joist: its own rows 10 and 11 hold what it is (SdbEdits.AddJoistSection, P1 JST1 2026-12-14).
             if (shape == "Joist")
             {
-                var g = T(now, "FRAME SECTION PROPERTIES 10 - STEEL JOIST GENERAL").FirstOrDefault(x => S(x, "SectionName") == name);
-                if (g is null) { No($"steel joist {name} (no 'Frame Section Properties 10 - Steel Joist General' row)"); continue; }
-                var jt = S(g, "JoistType");
-                if (jt is not ("" or "Standard" or "Envelope")) { No($"steel joist {name} of type {jt}"); continue; }
-                (double, double, double, double)? env = jt == "Envelope" ? (D(g, "MomCap"), D(g, "ShearCap"), D(g, "MinSpan"), D(g, "MaxSpan")) : null;
-                var caps = T(now, "FRAME SECTION PROPERTIES 11 - STEEL JOIST DATA").Where(x => S(x, "SectionName") == name)
-                    .Select(x => new SdbEdits.JoistCapacity(D(x, "SpanLength"), D(x, "TLCap"), D(x, "LLDeflCap"), D(x, "I33"))).ToList();
-                var (jm, depth, wt, i33) = (S(g, "Material"), D(g, "Depth"), D(g, "UnitWt"), D(g, "AnalysisI33"));
-                var jc = S(g, "Color") is { Length: > 0 } jcw ? Color(jcw) : 16776960;
-                DoSection($"add steel joist {name} {N(depth)} deep of {jm}", e => e.AddJoistSection(name, jm, depth, wt, i33, caps, jc, env));
+                if (Joist(name) is { } addJoist) DoSection($"add steel joist {name}{addJoist.What}", e => addJoist.Add(e, name));
                 continue;
             }
             // An auto select list is added below, once every section it lists is there.
@@ -2282,6 +2201,15 @@ public static partial class SdbSave
                 foreach (var x in rows.Where(x => S(x, "SectionName") == name)) Handled(t, x);
             var mods = new[] { "AMod", "A2Mod", "A3Mod", "JMod", "I2Mod", "I3Mod", "MMod", "WMod" }.Select(k => S(r, k) is { Length: > 0 } ? D(r, k) : 1).ToArray();
             DoSection($"change Cover Plated I {name}", e => { add(e, "\u0001" + name); e.ReplaceFrameSection(name, "\u0001" + name, mods); });
+        }
+        // A steel joist changed (its type, sizes or capacities): written as a new one put in its own place.
+        foreach (var (name, r) in nowFrameSections.Where(kv => S(kv.Value, "Shape") == "Joist" && wasFrameSections.TryGetValue(kv.Key, out var o) && S(o, "Shape") == "Joist"))
+        {
+            string Text(Dictionary<string, List<Dictionary<string, string>>> t) => string.Join("|", new[] { JoistGeneral, JoistData }.SelectMany(x => T(t, x)).Where(x => S(x, "SectionName") == name).Select(Row));
+            if (Text(was) == Text(now) || Joist(name) is not { } change) continue;
+            foreach (var (t, rows) in new[] { was, now }.SelectMany(x => new[] { (JoistGeneral, T(x, JoistGeneral)), (JoistData, T(x, JoistData)) }))
+                foreach (var x in rows.Where(x => S(x, "SectionName") == name)) Handled(t, x);
+            DoSection($"change steel joist {name}{change.What}", e => e.ChangeJoist(name, temp => change.Add(e, temp)));
         }
         // An existing section given another steel shape (P7, pc-captures/sap-forms 2026-12-14: TRANSVERSE BEAMS, a concrete
         // rectangle, set to an I 0.5/0.2/0.016/0.01 of A992Fy50 with I3 modifier 0.9): SAP2000 keeps the place and the name,
@@ -3028,33 +2956,20 @@ public static partial class SdbSave
             }
         }
 
-        // A column's rebar (ColumnRebar above), as PropFrame.SetRebarColumn does (sap-writer x018); SdbEdits refuses what
-        // the saves did not show (not rectangular with ties).
+        // A column's or beam's rebar (SdbSave.ConcreteRebar), as PropFrame.SetRebarColumn and SetRebarBeam do.
         {
-            var a = ByKey(was, ConcreteColumn, "SectionName");
-            foreach (var (name, r) in ByKey(now, ConcreteColumn, "SectionName"))
-            {
-                if (!a.TryGetValue(name, out var old) && owned.Contains(("SectionName", name))) old = new(StringComparer.OrdinalIgnoreCase); // a new column's
-                if (old is null || Row(old) == Row(r) || r.Keys.Any(k => k.StartsWith("Engine ", StringComparison.Ordinal))) continue;
-                if (old.Count > 0) Handled(ConcreteColumn, old); Handled(ConcreteColumn, r);
-                // A circular column with ties, as PropFrame.SetRebarColumn saved it in P21b (pc-captures/sap-forms/P21,
-                // 2026-12-16): its bar count, cover, bar and tie sizes, tie spacing and the check/design switch
-                // (define_frame_rebar on D19011's C1300D, a 1.3 m circle).
-                if (S(r, "ReinfConfig").Equals("Circular", StringComparison.OrdinalIgnoreCase) && S(r, "LatReinf").ToUpperInvariant() is "TIES" or "SPIRAL")
+            var (wasColumns, wasBeams) = (ByKey(was, ConcreteColumn, "SectionName"), ByKey(was, ConcreteBeam, "SectionName"));
+            foreach (var (table, wasSame, wasOther, other) in new[] { (ConcreteColumn, wasColumns, wasBeams, ConcreteBeam), (ConcreteBeam, wasBeams, wasColumns, ConcreteColumn) })
+                foreach (var (name, r) in ByKey(now, table, "SectionName"))
                 {
-                    // A circle has no bars along 2 and 3 nor tie legs (SdbModel reads none): a change to them is named, not lost.
-                    if (S(old, "ReinfConfig") == "Circular" && SideBars.FirstOrDefault(r.ContainsKey) is { } rectOnly) { No($"column rebar of {name}: {rectOnly} on a circular column"); continue; }
-                    var (cl, cc, ccover, cn, csl, csc, csp, cdesign) = (S(r, "RebarMatL"), S(r, "RebarMatC"), D(r, "Cover"), (long)D(r, "NumBarsCirc"), S(r, "BarSizeL"), S(r, "BarSizeC"), D(r, "SpacingC"),
-                        S(r, "ReinfType").Equals("Design", StringComparison.OrdinalIgnoreCase));
-                    var spiral = S(r, "LatReinf").Equals("Spiral", StringComparison.OrdinalIgnoreCase);
-                    Do($"section {name}: circular column rebar{(spiral ? " with a spiral" : "")} cover {N(ccover)}, {cn} {csl}, {csc} at {N(csp)}", e => e.SetCircularColumnRebar(name, cl, cc, ccover, cn, csl, csc, csp, cdesign, spiral));
-                    continue;
+                    var old = wasSame.GetValueOrDefault(name);
+                    var before = wasOther.GetValueOrDefault(name); // a column made a beam, or a beam a column
+                    if (old is null && before is null && !owned.Contains(("SectionName", name)) || old is not null && Row(old) == Row(r) || r.Keys.Any(k => k.StartsWith("Engine ", StringComparison.Ordinal))) continue;
+                    if (old is not null) Handled(table, old);
+                    if (before is not null) Handled(other, before);
+                    Handled(table, r);
+                    if (table == ConcreteBeam) BeamRebarStep(name, r, Do); else ColumnRebarStep(name, r, Do);
                 }
-                if (!S(r, "ReinfConfig").Equals("Rectangular", StringComparison.OrdinalIgnoreCase) || !S(r, "LatReinf").Equals("Ties", StringComparison.OrdinalIgnoreCase)) { No($"column rebar of {name} ({S(r, "ReinfConfig")}, {S(r, "LatReinf")}: SAP2000 has a spiral only round a circle of bars, else ties)"); continue; }
-                var (ml, mc, cover, b3, b2, sl, sc, sp, l2, l3, design) = (S(r, "RebarMatL"), S(r, "RebarMatC"), D(r, "Cover"), (long)D(r, "NumBars3Dir"), (long)D(r, "NumBars2Dir"),
-                    S(r, "BarSizeL"), S(r, "BarSizeC"), D(r, "SpacingC"), (long)D(r, "NumCBars2"), (long)D(r, "NumCBars3"), S(r, "ReinfType").Equals("Design", StringComparison.OrdinalIgnoreCase));
-                Do($"section {name}: column rebar cover {N(cover)}, {b3} x {b2} {sl}, {sc} at {N(sp)}", e => e.SetColumnRebar(name, ml, mc, cover, b3, b2, sl, sc, sp, l2, l3, design));
-            }
         }
 
         // General reference lines: a new straight one, as the General Reference Line tables import saves it, and the
