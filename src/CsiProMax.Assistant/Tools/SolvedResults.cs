@@ -35,6 +35,13 @@ internal sealed class SolvedResults
     /// <summary>The most elements of a call that are read from the program because they differ; more, and the whole call is.</summary>
     internal const int MostRest = 10;
 
+    /// <summary>
+    /// A shell element with a corner flatter than this (the sine of its angle) is read from the program from the start: its
+    /// stiffness is so near to none that the last digits of the displacements show in its forces. On Ahmed's model 39 of
+    /// 120,365 elements are, and every element that differed in any of his 108 load cases is one of them (2026-12-23).
+    /// </summary>
+    internal const double Flat = 1e-4;
+
     /// <summary>The largest difference, against the column's largest value, still taken as the same number.</summary>
     internal const double Same = 1e-6;
 
@@ -71,7 +78,7 @@ internal sealed class SolvedResults
     /// <summary>What is said beside a call with elements that differ and could not be read from the program.</summary>
     private readonly Dictionary<string, string> _differ = new(StringComparer.Ordinal);
     /// <summary>The calls whose rows with steps go object by object (all of an object's largest, then its smallest), not element by element.</summary>
-    private readonly HashSet<string> _byObject = new(StringComparer.Ordinal) { "FrameForce", "FrameJointForce" };
+    private readonly HashSet<string> _byObject = new(StringComparer.Ordinal) { "FrameForce" };
     private readonly bool _heatFrames, _heatShells;
     private readonly HashSet<int> _heatFramePatterns = [], _heatShellPatterns = [];
     private readonly Dictionary<string, int> _frameAt = new(StringComparer.Ordinal);
@@ -88,7 +95,25 @@ internal sealed class SolvedResults
             foreach (var l in m.Frames[k].Frame.Loads) if (l.Kind == SolvedMembers.LoadKind.Temperature) _heatFramePatterns.Add(l.Pattern);
         }
         foreach (var s in m.Shells) foreach (var l in s.Loads) if (l.Kind == SolvedMembers.LoadKind.Temperature) _heatShellPatterns.Add(l.Pattern);
+        _flat = m.Shells.Select(s => (s.Name, Sine: Corner(m, s.Joints))).Where(s => s.Sine < Flat).OrderBy(s => s.Sine).Select(s => s.Name).ToList();
         _heatFrames = _heatFramePatterns.Count > 0; _heatShells = _heatShellPatterns.Count > 0;
+    }
+
+    /// <summary>The flattest shell elements, the flattest first.</summary>
+    private readonly List<string> _flat;
+
+    /// <summary>The sine of a shell element's flattest corner (0 or 180 degrees give 0).</summary>
+    private static double Corner(SolvedMembers m, int[] joints)
+    {
+        var least = 1.0;
+        for (int i = 0, n = joints.Length; i < n; i++)
+        {
+            double Side(int to, int axis) => m.Xyz[3 * joints[to % n] + axis] - m.Xyz[3 * joints[i] + axis];
+            double ax = Side(i + 1, 0), ay = Side(i + 1, 1), az = Side(i + 1, 2), bx = Side(i + n - 1, 0), by = Side(i + n - 1, 1), bz = Side(i + n - 1, 2);
+            double cx = ay * bz - az * by, cy = az * bx - ax * bz, cz = ax * by - ay * bx, sides = Math.Sqrt((ax * ax + ay * ay + az * az) * (bx * bx + by * by + bz * bz));
+            least = Math.Min(least, sides > 0 ? Math.Sqrt(cx * cx + cy * cy + cz * cz) / sides : 0);
+        }
+        return least;
     }
 
     // ---- made by the run, and read back by the Engine ----
@@ -224,7 +249,13 @@ internal sealed class SolvedResults
     /// <summary>What to say beside a load case's worked out rows: that they are not proven yet; null once they are.</summary>
     internal string? Unproven(string call, string loadCase)
     {
-        lock (_lock) return _calls.TryGetValue(call, out var classes) && ClassOf(call, loadCase) is { } k && classes.GetValueOrDefault(k) == Waiting ? "not proven yet (worked out from the program's own displacements; the run sets it against the program's values next)" : _differ.GetValueOrDefault(call);
+        lock (_lock)
+        {
+            if (_calls.TryGetValue(call, out var classes) && ClassOf(call, loadCase) is { } k && classes.GetValueOrDefault(k) == Waiting)
+                return "not proven yet (worked out from the program's own displacements; the run sets it against the program's values next)";
+            if (_differ.GetValueOrDefault(call) is { } said) return said;
+            return _rest.GetValueOrDefault(call) is { Count: > 0 } rest && !HasRest(call) ? $"{rest.Count} very flat element{(rest.Count == 1 ? "" : "s")} not proven yet (the run reads them from the program next)" : null;
+        }
     }
 
     /// <summary>The calls served, those of a class at least.</summary>
@@ -243,7 +274,11 @@ internal sealed class SolvedResults
         }
         var classes = _cases.Select(c => ClassOf(call, c)).OfType<string>().Distinct().ToDictionary(k => k, _ => Waiting, StringComparer.Ordinal);
         if (classes.Count == 0) return "no load case of a kind worked out here";
-        lock (_lock) _calls[call] = classes;
+        lock (_lock)
+        {
+            _calls[call] = classes;
+            if (IsShell(call) && _flat.Count > 0) _rest[call] = [.. _flat];
+        }
         return null;
     }
 
@@ -604,7 +639,7 @@ internal sealed class SolvedResults
             if (why is null && off.Count > 0)
             {
                 var rest = _rest.GetValueOrDefault(call, []).Union(off).ToList();
-                if (IsJoint(call) || rest.Count > MostRest) why = $"{off.Count} elements differ ({string.Join(", ", off.Take(5))}{(off.Count > 5 ? ", ..." : "")})";
+                if (IsJoint(call) || rest.Count - (IsShell(call) ? _flat.Count : 0) > MostRest) why = $"{off.Count} elements differ ({string.Join(", ", off.Take(5))}{(off.Count > 5 ? ", ..." : "")})";
                 else _rest[call] = rest;
             }
             _times[call] = times;
@@ -618,6 +653,13 @@ internal sealed class SolvedResults
 
     /// <summary>The elements of a call that differ, to be read from the program for every load case worked out.</summary>
     internal IReadOnlyList<string> Rest(string call) { lock (_lock) return [.. _rest.GetValueOrDefault(call, [])]; }
+
+    /// <summary>Whether the elements that differ were read from the program already (or that was given up, and is said).</summary>
+    internal bool HasRest(string call)
+    {
+        lock (_lock) if (_differ.ContainsKey(call)) return true;
+        return _cases.Select((c, i) => (c, i)).FirstOrDefault(x => Has(call, x.c)) is { c: not null } first && NumericResults.InFolder(_folder, call + RestOf, first.i);
+    }
 
     /// <summary>Keeps the program's rows of the elements that differ, for one load case.</summary>
     internal void KeepRest(string call, int at, IReadOnlyList<(string Element, NumericResults.Read Rows)> parts)
