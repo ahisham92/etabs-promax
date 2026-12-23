@@ -107,6 +107,7 @@ public sealed partial class SdbEdits
             && !(root.Field("JointForceLoads")?.Items ?? []).Any(r => r.Field("Point")?.Number == j)).ToList();
         foreach (var j in joints) Disconnect(Item(points, (int)j, "joint"), LinkObject, place);
         links.RemoveAt(place - 1);
+        FoundationsAfter(LinkObject, place);
         foreach (var p in points)
             for (var k = 0; k < (p.Items![JTypes].Items?.Count ?? 0); k++)
                 if (p.Items[JTypes].Items![k].Number == LinkObject && p.Items[JObjects].Items![k].Number > place) p.Items[JObjects].Items![k].Number--;
@@ -135,9 +136,12 @@ public sealed partial class SdbEdits
         if (f[2].Items is not [{ Number: > 0 }, { Number: > 0 }, { Number: 0 }]) return false;
         var copy = Clone(link);
         var seed = RecordReaderSeed();
-        foreach (var k in new[] { 0, 1, 2, 3, 4, 5, 6, 15, 16 }) copy.Items![k] = seed.Items![k];
+        foreach (var k in new[] { 0, 1, 2, 3, 4, 5, 6, 11, 12, 13, 14, 15, 16 }) copy.Items![k] = seed.Items![k];
         // The first of field 10's marks is 1 as drawn and 0 once SAP2000 has saved the opened file again (X4b and X4d of X4a, 2026-12-22): the same link.
         if (copy.Items![10].Items is [{ Number: 0 or 1 }, ..] marks && seed.Items![10].Items is [var mark, ..]) marks[0] = mark;
+        // The link a drawn foundation made keeps a 2 and the foundation's place at the end (sap2000-objects part 3 02-04); SAP2000's
+        // export shows it as any other link.
+        if (copy.Items[^1] is { Kind: RecordLayouts.Kind.Raw, Bytes.Length: 53 } tail && BitConverter.ToInt32(tail.Bytes, FoundationOfLink - 4) == 2) tail.Bytes.AsSpan(FoundationOfLink - 4).Clear();
         using var a = new MemoryStream();
         using var b = new MemoryStream();
         RecordReader.Write(copy, a);

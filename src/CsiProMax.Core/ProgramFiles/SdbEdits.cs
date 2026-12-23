@@ -1109,7 +1109,8 @@ public sealed partial class SdbEdits
         Unlocked();
         var f = Find(List("Frames"), FName, frame, "frame", "S_LINEOBJECTS", 4);
         var block = f.Items![FAngle];
-        if (block.Kind != Kind.Raw || block.Bytes.Length != 9 || block.Bytes[8] != 0) throw Refused($"frame {frame}'s local axes, which are advanced ones");
+        if (block.Kind != Kind.Raw || block.Bytes.Length != 9) throw NoTemplate("a frame's local axes");
+        if (block.Bytes[8] != 0) { SetLocalAxes("Frame", frame, degrees, AdvancedRow("Frame", f, PointName)); return; }
         var b = (byte[])block.Bytes.Clone();
         // One turned already turns by the difference (Ahmed 2026-12-23: try what has no save).
         var had = BinaryPrimitives.ReadDoubleLittleEndian(b);
@@ -1140,7 +1141,8 @@ public sealed partial class SdbEdits
         var areas = List("Areas");
         var a = Find(areas, AName, area, "area", "S_AREAOBJECTS", 8);
         var block = a.Items![AAngle];
-        if (block.Kind != Kind.Raw || block.Bytes.Length != 9 || block.Bytes[8] != 0) throw Refused($"area {area}'s local axes, which are advanced ones");
+        if (block.Kind != Kind.Raw || block.Bytes.Length != 9) throw NoTemplate("an area's local axes");
+        if (block.Bytes[8] != 0) { SetLocalAxes("Area", area, degrees, AdvancedRow("Area", a, PointName)); return; }
         var b = (byte[])block.Bytes.Clone();
         var had = BinaryPrimitives.ReadDoubleLittleEndian(b);
         if (had != 0) NotProven($"area {area} turned from {N(had)} to {N(degrees)} degrees");
@@ -1548,6 +1550,14 @@ public sealed partial class SdbEdits
             var (types, numbers) = (p.Items![JTypes].Items, p.Items[JObjects].Items);
             for (var k = 0; k < (types?.Count ?? 0); k++)
                 if (types![k].Number == kind && numbers![k].Number > place) numbers[k].Number--;
+        }
+        FoundationsAfter(kind, place);
+        // An area's springs name it by place as a solid's do (sap2000-objects part 3 02: 30 springs under a footing).
+        if (kind == AreaObject && root.Field("AreaSprings") is { Items: { } springs } sl)
+        {
+            springs.RemoveAll(r => r.Field("Solid")?.Number == place);
+            foreach (var r in springs) if (r.Field("Solid") is { } at && at.Number > place) at.Number--;
+            if (springs.Count == 0) { sl.Items = null; sl.Rows = sl.Columns = 0; } else Count(sl);
         }
         if (kind == FrameObject) DropAndShift("Frame", place); // loads, offsets, steel overwrites (D19011 D07)
         else if (root.Field("AreaUniformLoads") is { Items: { } loads } list)
@@ -1989,8 +1999,9 @@ public sealed partial class SdbEdits
     {
         Unlocked();
         var c = List("LoadCases").FirstOrDefault(x => x.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no load case {name}.");
-        if (!IsMovingCase(c) || c.Field("LaneFactors")?.Items is not { } factors || factors.Count != multiLane.Count) throw Refused($"{multiLane.Count} MultiLane scale factors in load case {name}");
-        for (var k = 0; k < factors.Count; k++) SetDouble(factors[k].Items![2], multiLane[k]);
+        if (!IsMovingCase(c) || c.Field("LaneFactors")?.Items is not { } factors || factors.Count < multiLane.Count) throw Refused($"{multiLane.Count} MultiLane scale factors in load case {name}");
+        // One the rows leave out is SAP2000's 1.
+        for (var k = 0; k < factors.Count; k++) SetDouble(factors[k].Items![2], k < multiLane.Count ? multiLane[k] : 1);
         NotProven($"moving load case {name} with MultiLane scale factors {string.Join(", ", multiLane.Select(N))}");
     }
 
@@ -2052,7 +2063,8 @@ public sealed partial class SdbEdits
         // Bytes 4-7 of field 6 are the modal case's place (1-based): P17a's CPM-RSM on CPM-MOD has 17 there, the RS cases
         // on MODAL 2. N01 and P15f's nonlinear cases had 2, MODAL's place on the pile: the first modal case's place.
         var modal = List("LoadCases").FindIndex(x => x.Field("Type")?.Number == 3) + 1;
-        if (modal == 0) throw Refused($"nonlinear static case {name} in a file with no modal case (every save had one)");
+        // Not proven: with no modal case in the file the place is 0, as SAP2000 writes every place that names nothing (Ahmed 2026-12-23: build what has no save).
+        if (modal == 0) NotProven($"nonlinear static case {name} in a file with no modal case");
         var joints = List("Points");
         if (joints.Count == 0) throw NoTemplate("a joint to monitor");
         var top = 0;
@@ -2241,7 +2253,9 @@ public sealed partial class SdbEdits
         var cases = List("LoadCases");
         var b = cases.FindIndex(x => x.Field("Name")?.Text == baseCase) + 1;
         if (b == 0) throw new InvalidDataException($"The model has no load case {baseCase}.");
-        if (cases[b - 1].Field("Type")?.Number != 1) throw Refused($"hyperstatic case {name} on {baseCase}, which is not a linear static case (only that was in SAP2000's save)");
+        if (cases[b - 1].Field("Type")?.Number is not (1 or 2)) throw Refused($"hyperstatic case {name} on {baseCase}, which is not a static case (SAP2000 takes a linear or nonlinear static one)");
+        // A nonlinear base case is kept by its place as a linear one is; no save shows it yet (Ahmed 2026-12-23: build what has no save).
+        if (cases[b - 1].Field("Type")!.Number == 2) NotProven($"hyperstatic case {name} on the nonlinear static case {baseCase}");
         var patterns = List("LoadPatterns");
         if (patterns.Count == 0) throw NoTemplate("a load pattern");
         var states = LimitStateLists();
@@ -2282,16 +2296,59 @@ public sealed partial class SdbEdits
         return states;
     }
 
-    /// <summary>Puts a load case in an automatic design combination limit state (design 1 steel, 2 concrete; kind 1 strength, 2 deflection):
-    /// its entry's second number becomes 2, as for every case a limit state uses (y002; W9's LS-ST).</summary>
-    public void UseInLimitState(string name, int design, int kind)
+    /// <summary>Puts a load case in an automatic design combination limit state (design 1 steel, 2 concrete, 3 aluminum, 4 cold formed;
+    /// kind 1 strength, 2 deflection), or takes it out: its entry's second number becomes 2, as for every case a limit state uses (y002;
+    /// W9's LS-ST), or 1, as y002 left the LIVE moved out. A design the file has no such options for yet gets the steel ones' record,
+    /// every case left out; the numbers of aluminum and cold formed follow the combinations table's own order. Neither is proven.</summary>
+    public void UseInLimitState(string name, int design, int kind, bool use = true)
     {
         Unlocked();
         var place = List("LoadCases").FindIndex(x => x.Field("Name")?.Text == name);
         if (place < 0) throw new InvalidDataException($"The model has no load case {name}.");
+        DesignOptions(design);
         var list = (root.Field("ComboOptions")?.Items ?? []).Where(o => o.Items![0].Number == design).SelectMany(o => o.Field("LimitStates")?.Items ?? []).FirstOrDefault(s => s.Items![0].Number == kind)?.Field("CaseSelection")?.Items;
         if (list is null || place >= list.Count) throw NoTemplate("a design limit state's case list with that case");
-        list[place].Items![1].Number = 2;
+        list[place].Items![1].Number = use ? 2 : 1;
+    }
+
+    /// <summary>The words of the automatic combinations' designs, by their number from 1.</summary>
+    internal static readonly string[] DesignWords = ["Steel", "Concrete", "Aluminum", "Cold Formed"];
+
+    /// <summary>A design's automatic combination options, made when the file has none for it.</summary>
+    void DesignOptions(int design)
+    {
+        var all = root.Field("ComboOptions") ?? throw NoTemplate("the automatic combinations' place");
+        if ((all.Items ?? []).Exists(o => o.Items![0].Number == design)) return;
+        if (design < 1 || design > DesignWords.Length) throw Refused($"the automatic combinations of design {design}");
+        var cases = List("LoadCases");
+        Value made;
+        if (all.Items?.FirstOrDefault() is { } like)
+        {
+            made = Clone(like);
+            // A modal case is not offered (0); the others are left out (1).
+            foreach (var state in made.Field("LimitStates")?.Items ?? [])
+                foreach (var entry in state.Field("CaseSelection")?.Items ?? []) if (entry.Items![1].Number == 2) entry.Items[1].Number = 1;
+        }
+        else
+        {
+            made = Blank("S_ComboOptions", 2);
+            made.Items![1].Number = 1;
+            var states = new List<Value>();
+            foreach (var kind in new[] { 1, 2 })
+            {
+                var state = Blank("S_LimitStates", 1);
+                state.Items![0].Number = kind;
+                state.Items[1].Number = 1;
+                state.Items[2].Number = cases.Count;
+                SetList(state.Field("CaseSelection")!, [.. cases.Select(c => { var e = Blank("S_ComboLoadCaseSelectionState", 1); e.Items![1].Number = c.Field("Type")?.Number == 3 ? 0 : 1; return e; })]);
+                states.Add(state);
+            }
+            made.Items[2].Number = states.Count;
+            SetList(made.Field("LimitStates")!, states);
+        }
+        made.Items![0].Number = design;
+        SetList(all, [.. (all.Items ?? []).Append(made).OrderBy(o => o.Items![0].Number)]);
+        NotProven($"automatic {DesignWords[design - 1]} design combinations in a file that had none for that design");
     }
 
     /// <summary>An RS case's entry in the first limit state is (0, 2), in the others (0, 0) (P16a, P17a: first = 2).</summary>
@@ -2362,12 +2419,8 @@ public sealed partial class SdbEdits
                 var k = cases[(int)e.Field("Case")!.Number - 1];
                 max = Math.Max(max, k == c ? CaseCodes[caseType].Type : BinaryPrimitives.ReadInt32LittleEndian(CaseBytes(k).AsSpan(CaseType)));
             }
-            if (combo.Field("Cases")!.Items!.Any(e => e.Items?[0].Number != 0))
-            {
-                if (typeChanges)
-                    throw Refused($"changing the case type of case {loadCase}, which combination {combo.Field("Name")?.Text} uses with other combinations");
-                continue;
-            }
+            // One that also takes in combinations is worked out again below, with those that take it in.
+            if (combo.Field("Cases")!.Items!.Any(e => e.Items?[0].Number != 0)) continue;
             kept.Add((combo, max));
         }
         var bytes = CaseBytes(c);
@@ -2380,7 +2433,78 @@ public sealed partial class SdbEdits
         c.Field("NumLoads")!.Number = entries.Count;
         // With the case's type unchanged SAP2000 leaves its combinations as they were (D19011 D06: 1 kept where the highest
         // type of the cases is 2).
-        if (typeChanges) foreach (var (combo, max) in kept) combo.Items![22].Number = max;
+        if (!typeChanges) return;
+        foreach (var (combo, max) in kept) combo.Items![22].Number = max;
+        foreach (var user in UsersOf([.. combos]).Where(u => !kept.Exists(k => k.Combo == u)))
+        {
+            RefreshCombination(user);
+            NotProven($"combination {user.Field("Name")?.Text} after the design type of case {loadCase} in it changed");
+        }
+    }
+
+    /// <summary>The given combinations and every one that takes one of them in, each after those it takes in.</summary>
+    List<Value> UsersOf(List<Value> changed)
+    {
+        var combos = List("Combinations");
+        var all = new List<Value>(changed);
+        for (var i = 0; i < all.Count; i++)
+        {
+            var place = combos.IndexOf(all[i]) + 1;
+            foreach (var other in combos)
+                if ((other.Field("Cases")?.Items ?? []).Any(e => e.Items![0].Number == 1 && e.Field("Case")!.Number == place) && !all.Contains(other)) all.Add(other);
+        }
+        var order = new List<Value>();
+        void Put(Value c)
+        {
+            if (order.Contains(c)) return;
+            foreach (var e in c.Field("Cases")?.Items ?? []) if (e.Items![0].Number == 1 && combos[(int)e.Field("Case")!.Number - 1] is var inner && all.Contains(inner) && inner != c) Put(inner);
+            if (!order.Contains(c)) order.Add(c);
+        }
+        foreach (var c in all) Put(c);
+        return order;
+    }
+
+    /// <summary>A combination's own entries given to it again, so what SAP2000 keeps beside them (<see cref="ComboEntries"/>) follows a
+    /// change to a case or combination in it.</summary>
+    void RefreshCombination(Value combo)
+    {
+        List<Value> combos = List("Combinations"), cases = List("LoadCases");
+        ComboEntries(combo, [.. (combo.Field("Cases")?.Items ?? []).Select(e => ((e.Items![0].Number == 1 ? combos : cases)[(int)e.Field("Case")!.Number - 1].Field("Name")!.Text, e.Items[0].Number == 1, e.Field("ScaleFactor")!.Double))]);
+    }
+
+    /// <summary>Changes a combination's type (Linear Add, Envelope, Abs Add, SRSS or Range Add): the record a new one of that type has
+    /// (<see cref="AddCombination(string, int, IReadOnlyList{ValueTuple{string, bool, double}})"/>), and every combination that takes it in is
+    /// worked out again, as those keep whether what is in them envelopes. No save changed a type yet, so it is not proven.</summary>
+    public void SetCombinationType(string name, int type)
+    {
+        Unlocked();
+        if (type < 0 || type >= ComboTypes.Length) throw Refused($"combination {name} of type {type}");
+        var c = List("Combinations").Find(x => x.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no combination {name}.");
+        if (c.Items![3].Kind != Kind.Text) throw NoTemplate("a combination record of the shape SAP2000 26.3 saved");
+        c.Field("Type")!.Number = type;
+        var users = UsersOf([c]);
+        foreach (var user in users) RefreshCombination(user);
+        c.Items[28].Number = type switch { 0 or 4 => HasSpectrum(c) ? 0 : 1, _ => 0 };
+        NotProven($"combination {name} made {ComboTypes[type]}{(users.Count > 1 ? $", used in {string.Join(", ", users.Where(u => u != c).Select(u => u.Field("Name")!.Text))}" : "")}");
+    }
+
+    /// <summary>A combination's design use, automatic design flag and notes: the flag is the second byte of field 26 (sap-vars v070); each
+    /// design's use is a pair of whole numbers, -1 and 1 (strength) or 2 (deflection), 0 and 0 for none (v071 to v075).</summary>
+    public void SetCombinationOption(string name, string field, string value)
+    {
+        Unlocked();
+        var c = List("Combinations").Find(x => x.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no combination {name}.");
+        var at = field.ToUpperInvariant() switch { "STEELDESIGN" => 8, "CONCDESIGN" => 10, "ALUMDESIGN" => 12, "COLDDESIGN" => 14, _ => 0 };
+        if (at > 0)
+        {
+            var use = value.ToUpperInvariant() switch { "" or "NONE" => 0, "STRENGTH" => 1, "DEFLECTION" => 2, _ => throw Refused($"combination {name} with {field} {value}") };
+            c.Items![at].Number = use == 0 ? 0 : -1;
+            c.Items[at + 1].Number = use;
+        }
+        else if (field.Equals("AutoDesign", StringComparison.OrdinalIgnoreCase))
+            c.Items![26].Number = (c.Items[26].Number & ~0xFF00L) + (value.Equals("Yes", StringComparison.OrdinalIgnoreCase) ? 0x100 : 0);
+        else if (field.Equals("Notes", StringComparison.OrdinalIgnoreCase)) SetText(c.Field("Notes")!, value);
+        else throw Refused($"combination {name} with {field} {value}");
     }
 
     /// <summary>Deletes a combination no other combination uses, as RespCombo.Delete does (x031: COMB1, the only one, leaves
@@ -2751,6 +2875,7 @@ public sealed partial class SdbEdits
         Recount(listName);
     }
 
+    string PointName(long place) => Item(List("Points"), (int)place, "joint").Items![JName].Text;
     int PointPlace(string joint) { var points = List("Points"); return points.IndexOf(Find(points, JName, joint, "joint", "S_POINTOBJECTS", 3)) + 1; }
     int FramePlace(string frame) { var frames = List("Frames"); return frames.IndexOf(Find(frames, FName, frame, "frame", "S_LINEOBJECTS", 4)) + 1; }
     int AreaPlace(string area) { var areas = List("Areas"); return areas.IndexOf(Find(areas, AName, area, "area", "S_AREAOBJECTS", 8)) + 1; }
@@ -2979,16 +3104,35 @@ public sealed partial class SdbEdits
 
     /// <summary>A uniform temperature change on a frame, as FrameObj.SetLoadTemperature does with no joint pattern (x059:
     /// frame 31 in DEAD, 20): the pattern, 0, type 1 and the value.</summary>
-    public void AddFrameTemperature(string frame, string pattern, double value)
+    public void AddFrameTemperature(string frame, string pattern, double value) => AddFrameTemperature(frame, pattern, value, TemperatureTypes[0], null);
+
+    /// <summary>The temperature load types by their number from 1, in SAP2000's own words, and the field that holds each one's value.</summary>
+    internal static readonly string[] TemperatureTypes = ["Temperature", "Gradient2", "Gradient3"], TemperatureFields = ["Temp", "TempGrad2", "TempGrad3"];
+
+    /// <summary><see cref="AddFrameTemperature(string, string, double)"/> for a gradient along local axis 2 or 3 (type 2 or 3, as
+    /// FrameObj.SetLoadTemperature numbers them), or for a value a joint pattern multiplies (its place in the field after the load
+    /// pattern's, 0 for none). A frame has one record for each load pattern and type. No save shows a gradient or a joint pattern yet,
+    /// so both are not proven (Ahmed 2026-12-23: build what has no save).</summary>
+    public void AddFrameTemperature(string frame, string pattern, double value, string type, string? jointPattern)
     {
         Unlocked();
+        var kind = Array.FindIndex(TemperatureTypes, t => t.Equals(type, StringComparison.OrdinalIgnoreCase)) + 1;
+        if (kind == 0) throw Refused($"a temperature load of type {type} on frame {frame}");
+        var by = 0;
+        if (jointPattern is { Length: > 0 } && !jointPattern.Equals("None", StringComparison.OrdinalIgnoreCase))
+        {
+            by = List("JointPatterns").FindIndex(x => x.Field("Name")?.Text == jointPattern) + 1;
+            if (by == 0) throw new InvalidDataException($"The model has no joint pattern {jointPattern}.");
+        }
+        if (kind > 1 || by > 0) NotProven($"frame {frame}'s {(kind > 1 ? $"temperature gradient {kind}-{kind}" : "temperature")}{(by > 0 ? $" by joint pattern {jointPattern}" : "")} in {pattern}");
         var r = Blank("TYTLoad", 1);
         var f = r.Items!;
         f[0].Number = 1;
         var place = FramePlace(frame);
         r.Field("Frame")!.Number = place;
         f[2].Number = PatternPlace1(pattern);
-        f[4].Number = 1;
+        f[3].Number = by;
+        f[4].Number = kind;
         SetDouble(f[5], value);
         Append("FrameTemperatureLoads", r, "Frame", place, "a frame temperature load");
     }
@@ -3509,9 +3653,15 @@ public sealed partial class SdbEdits
             var shape = AreaGeometry(after) ?? throw NoTemplate($"area {a.Items[AName].Text}'s corners");
             var level = before.All(q => q[2] == before[0][2]) && after.All(q => q[2] == after[0][2]);
             // A turned area's axes turn about its new axis 3 by its own angle (SetAreaLocalAngle); no save moved one.
+            if (a.Items[AAngle].Bytes[8] != 0)
+            {
+                // Advanced axes follow the area's new axis 3 and their own vector (SdbEdits.LocalAxes).
+                reshaped.Add((a, shape with { Axes = AxesAtPlaces("Area", a, after) }));
+                NotProven($"joint {name} moved with area {a.Items[AName].Text}, whose local axes are advanced");
+                continue;
+            }
             if (!level && BinaryPrimitives.ReadDoubleLittleEndian(a.Items[AAngle].Bytes) is var turn && a.Items[AAngle].Bytes.Any(b => b != 0) && shape.Axes is { Length: 9 } m0)
             {
-                if (a.Items[AAngle].Bytes[8] != 0) throw Refused($"moving joint {name}, which area {a.Items[AName].Text} with advanced local axes is on");
                 double c = Math.Cos(turn * Math.PI / 180), s = Math.Sin(turn * Math.PI / 180);
                 shape = shape with { Axes = [.. Enumerable.Range(0, 9).Select(k => (k % 3) switch { 0 => c * m0[k] + s * m0[k + 1], 1 => c * m0[k] - s * m0[k - 1], _ => m0[k] })] };
                 NotProven($"joint {name} moved with turned area {a.Items[AName].Text}");
@@ -3532,6 +3682,13 @@ public sealed partial class SdbEdits
             var (i, j) = (End(FJointI), End(FJointJ));
             double ex = j.X - i.X, ey = j.Y - i.Y, ez = j.Z - i.Z;
             var length = Math.Sqrt(ex * ex + ey * ey + ez * ez);
+            if (g[FAngle].Bytes[8] != 0 && length > 0)
+            {
+                // Advanced axes follow the frame's new axis 1 and their own vector (SdbEdits.LocalAxes).
+                moved.Add((fr, length, AxesAtPlaces("Frame", fr, [[i.X, i.Y, i.Z], [j.X, j.Y, j.Z]])));
+                NotProven($"joint {name} moved with frame {frameName}, whose local axes are advanced");
+                continue;
+            }
             if (g[FAngle].Bytes.Any(b => b != 0))
             {
                 // A turned frame that keeps its direction (a column whose top joint goes up) changes only its two lengths
@@ -3542,7 +3699,7 @@ public sealed partial class SdbEdits
                 if (length <= 0 || wl <= 0 || Math.Abs(ex / length - wx / wl) > 1e-12 || Math.Abs(ey / length - wy / wl) > 1e-12 || Math.Abs(ez / length - wz / wl) > 1e-12)
                 {
                     // It turns with its joint: its new axes, axis 2 and 3 turned about axis 1 by its own angle (SetFrameLocalAngle).
-                    if (g[FAngle].Bytes[8] != 0 || length <= 0) throw Refused($"moving joint {name}, which frame {frameName} with advanced local axes is connected to");
+                    if (length <= 0) throw Refused($"moving joint {name}, which leaves frame {frameName} with no length");
                     var turn = BinaryPrimitives.ReadDoubleLittleEndian(g[FAngle].Bytes) * Math.PI / 180;
                     var (m, c, s) = (FrameAxes(ex, ey, ez), Math.Cos(turn), Math.Sin(turn));
                     moved.Add((fr, length, [.. Enumerable.Range(0, 9).Select(k => (k % 3) switch { 1 => c * m[k] + s * m[k + 1], 2 => c * m[k] - s * m[k - 1], _ => m[k] })]));
@@ -3563,11 +3720,17 @@ public sealed partial class SdbEdits
         {
             var g = link.Items!;
             var ends = g[2].Items!.Where(j => j.Number > 0).Select(j => Item(points, (int)j.Number, "joint").Items!).ToList();
-            if (ends.Count < 2 || ends[0] == ends[1]) continue;
+            if (ends.Count < 2 || ends[0] == ends[1])
+            {
+                // A one-joint link turns only when its advanced axes point at joints.
+                if (g[11].Bytes is { Length: 9 } one && one[8] != 0) { var m = AxesAtPlaces("Link", link, PlacesOf("Link", link)); SetAxes(g[15], m); SetAxes(g[16], m); }
+                continue;
+            }
             double lx = ends[1][JX].Double - ends[0][JX].Double, ly = ends[1][JY].Double - ends[0][JY].Double, lz = ends[1][JZ].Double - ends[0][JZ].Double;
             SetDouble(g[6], Math.Sqrt(lx * lx + ly * ly + lz * lz));
-            SetAxes(g[15], FrameAxes(lx, ly, lz));
-            SetAxes(g[16], FrameAxes(lx, ly, lz));
+            var turnedLink = g[11].Bytes.Any(b => b != 0) ? AxesAtPlaces("Link", link, PlacesOf("Link", link)) : FrameAxes(lx, ly, lz);
+            SetAxes(g[15], turnedLink);
+            SetAxes(g[16], turnedLink);
             NotProven($"joint {name} moved with link {g[0].Text}");
         }
         foreach (var solid in solids)
@@ -3858,7 +4021,6 @@ public sealed partial class SdbEdits
         var f = record.Items!;
         var (i, j) = (Find(points, JName, jointI, "joint", "S_POINTOBJECTS", 3), Find(points, JName, jointJ, "joint", "S_POINTOBJECTS", 3));
         if (i == j) throw Refused($"frame {frame} from a joint to itself");
-        if (f[FAngle].Bytes.Any(b => b != 0)) throw Refused($"frame {frame} put on other joints while its local axes are turned");
         var place = frames.IndexOf(record) + 1;
         foreach (var at in new[] { FJointI, FJointJ }) Disconnect(Item(points, (int)f[at].Number, "joint"), FrameObject, place);
         (f[FJointI].Number, f[FJointJ].Number) = (points.IndexOf(i) + 1, points.IndexOf(j) + 1);
@@ -3868,7 +4030,7 @@ public sealed partial class SdbEdits
         var length = Math.Sqrt(dx * dx + dy * dy + dz * dz);
         SetDouble(f[FLength], length);
         SetDouble(f[FLength2], length);
-        var axes = FrameAxes(dx, dy, dz);
+        var axes = f[FAngle].Bytes.Any(b => b != 0) ? AxesAtPlaces("Frame", record, PlacesOf("Frame", record)) : FrameAxes(dx, dy, dz);
         SetAxes(f[FAxes], axes);
         SetAxes(f[FAxes2], axes);
         NotProven($"frame {frame} put on joints {jointI} and {jointJ}");
@@ -4088,6 +4250,7 @@ public sealed partial class SdbEdits
             throw Refused($"deleting joint {points[place - 1].Items![JName].Text}, which link {tied.Items![0].Text} is on");
         points.RemoveAt(place - 1);
         Recount("Points");
+        FoundationsAfter(JointObject, place);
         void Down(Value? v) { if (v is not null && v.Number > place) v.Number--; }
         foreach (var fr in root.Field("Frames")?.Items ?? []) { Down(fr.Items![FJointI]); Down(fr.Items[FJointJ]); }
         foreach (var l in root.Field("Links")?.Items ?? []) foreach (var j in l.Field("Joints")?.Items ?? []) Down(j);

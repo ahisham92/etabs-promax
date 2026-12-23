@@ -345,7 +345,7 @@ public static partial class SdbSave
             // A new modal case is a copy of one of the file's, with that one's start.
             if (old is null ? start is null && !(type == "LinModal" && was.Values.Any(x => S(x, "Type") == type && Start(x) is not null)) : S(r, "InitialCond").Length == 0 || start == Start(old)) continue;
             var from = start is null ? "" : now.TryGetValue(start, out var s) ? S(s, "Type") : "none";
-            if (start is not null && !(from == "NonStatic" && type is "LinStatic" or "NonStatic" or "LinMSStat" or "NonMSStat" or "LinModal" or "LinDirHist" or "NonDirHist" or "LinBuckling" || from == type && type is "NonModHist" or "NonDirHist"))
+            if (start is not null && !(from == "NonStatic" && type is "LinStatic" or "NonStatic" or "LinMSStat" or "NonMSStat" or "LinModal" or "LinDirHist" or "NonDirHist" or "LinBuckling" or "LinMoving" || from == type && type is "NonModHist" or "NonDirHist"))
                 no($"{type} load case {name} from {start} (SAP2000 26.3's saves start one from a nonlinear static case, or from another nonlinear case of its kind)");
             else step($"{type} load case {name} from {(start is null ? "zero" : "the end of " + start)}", e => e.SetInitialCase(name, start));
             if (old is not null) old["InitialCond"] = S(r, "InitialCond");
