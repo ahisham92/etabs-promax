@@ -137,18 +137,19 @@ public static partial class S2kReader
     private static void Constraints(StructuralModel m, Func<string, List<Dictionary<string, string>>> use, Dictionary<string, List<Dictionary<string, string>>> t,
         Dictionary<string, Xyz> joints, Func<string, string> jointAt, List<string> notes)
     {
-        // Diaphragms are read with the floors; every other type is a constraint of its own.
+        // A plain diaphragm about Z is read with the floors; every other constraint is one of its own.
         var typeOf = ConstraintTypeOf(use);
-        var assigned = use("JOINT CONSTRAINT ASSIGNMENTS").Where(r => !typeOf(r).Equals("Diaphragm", StringComparison.OrdinalIgnoreCase)).ToList();
-        foreach (var type in ExtrasDefs.ConstraintTypes.Where(x => x != "Diaphragm"))
+        var assigned = use("JOINT CONSTRAINT ASSIGNMENTS").ToList();
+        foreach (var type in ExtrasDefs.ConstraintTypes)
         {
-            foreach (var r in use("CONSTRAINT DEFINITIONS - " + type.ToUpperInvariant()))
+            foreach (var r in use("CONSTRAINT DEFINITIONS - " + type.ToUpperInvariant()).Where(r => type != "Diaphragm" || OwnDiaphragm(r)))
             {
                 var name = S(r, "Name");
                 var dofs = (type == "Local" ? ExtrasDefs.LocalDofs : ExtrasDefs.GlobalDofs).Where(d => Yes(r, d)).ToList();
                 try
                 {
                     ExtrasDefs.SetConstraint(m, name, type, S(r, "Axis"), ExtrasDefs.HasDofs(type) && dofs.Count == 0 ? null : dofs, type == "Weld" ? Math.Max(D(r, "Tolerance"), 1e-9) : 0);
+                    if (type == "Diaphragm" && m.Extras?.Constraints.Find(x => x.Name == name) is { } own) { own.SemiRigid = Yes(r, "SemiRigid"); own.MultiLevel = Yes(r, "MultiLevel"); }
                     var mine = assigned.Where(a => S(a, "Constraint") == name && joints.ContainsKey(S(a, "Joint"))).Select(a => jointAt(S(a, "Joint"))).ToList();
                     if (mine.Count > 0) ExtrasDefs.AssignConstraint(m, mine, name);
                 }
