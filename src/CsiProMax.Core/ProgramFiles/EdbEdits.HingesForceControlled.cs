@@ -25,7 +25,7 @@ public sealed partial class EdbEdits
         if (!(value > 0) || double.IsInfinity(value)) throw Refused("a force-controlled ratio or capacity factor that is not above 0");
         var hinge = Fresh(SeedRecord("HingeProperty@3", t.Seed));
         SetText(hinge.Field("Name")!, name);
-        var hyst = hinge.Field("Nonlinear")!.Items![^1].Items?.FirstOrDefault()?.Items ?? throw NoTemplate("a hinge's hysteresis");
+        var hyst = hinge.Field("Nonlinear")!.Field("Hysteresis")?.Items ?? throw NoTemplate("a hinge's hysteresis");
         foreach (var i in t.Fields) SetDouble(hyst[i], value);
         return hinge;
     }

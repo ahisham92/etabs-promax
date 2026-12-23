@@ -149,7 +149,7 @@ public static partial class EdbSave
                 for (var j = 0; j < 5; j++) { back[$"{c + 1}{InteractingPoints[j]}Moment"] = N(fo[at[j]].Double); back[$"{c + 1}{InteractingPoints[j]}Rotation"] = N(d[at[j]].Double); }
                 (back[$"{c + 1}IO"], back[$"{c + 1}LS"], back[$"{c + 1}CP"]) = (N(ap[0].Double), N(ap[1].Double), N(ap[2].Double));
             }
-            var forces = table.Value == 7 ? n.Items![^1].Items![0].Items![2].Items![2].Items!.Select(x => N(x.Double)).ToList() : [];
+            var forces = table.Value == 7 ? n.Field("Hysteresis")!.Items![2].Items![2].Items!.Select(x => N(x.Double)).ToList() : [];
             var s = rec.Field("Interaction1")!.Items!;
             var rows = target.DefinitionTables![table.Key].Where(r => r.GetValueOrDefault("Name") == name).ToList();
             var f = 0;

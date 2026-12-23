@@ -93,7 +93,7 @@ public sealed partial class EdbEdits
         Doubles(curve.Field("Force")!, all.Select(p => p.Item1));
         Doubles(curve.Field("PositiveAcceptance")!, h.AcceptPositive);
         Doubles(curve.Field("NegativeAcceptance")!, h.AcceptNegative);
-        var hyst = f[^1].Items?.FirstOrDefault()?.Items ?? throw NoTemplate("a hinge's hysteresis");
+        var hyst = n.Field("Hysteresis")?.Items ?? throw NoTemplate("a hinge's hysteresis");
         hyst[5].Number = h.Extrapolated ? 1 : 0;
         var raw = new byte[8];
         BinaryPrimitives.WriteInt32LittleEndian(raw.AsSpan(4), h.Hysteresis);

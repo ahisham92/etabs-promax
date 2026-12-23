@@ -287,7 +287,7 @@ public static partial class EdbSave
             var curve = n.Field("Curves")!.Items![0];
             var d = curve.Field("Displacement")!.Items!.Select(x => x.Double).ToList(); var fo = curve.Field("Force")!.Items!.Select(x => x.Double).ToList();
             var ap = curve.Field("PositiveAcceptance")!.Items!.Select(x => x.Double).ToList(); var an = curve.Field("NegativeAcceptance")!.Items!.Select(x => x.Double).ToList();
-            var hyst = f[^1].Items![0].Items!;
+            var hyst = n.Field("Hysteresis")!.Items!;
             var at = Enumerable.Range(0, 13).ToArray();
             static string N(double x) => E2kText.Number(x);
             var moment = table.Value is 4 or 5 or 6;

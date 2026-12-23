@@ -51,7 +51,7 @@ public sealed partial class EdbEdits
         }
         if (h.Type == 7)
         {
-            var forces = n.Items![^1].Items?.FirstOrDefault()?.Items?[2].Items?[2] ?? throw NoTemplate("a PM2 hinge's axial forces");
+            var forces = n.Field("Hysteresis")?.Items?[2].Items?[2] ?? throw NoTemplate("a PM2 hinge's axial forces");
             Doubles(forces, h.Forces);
         }
         if (h.SurfaceP is not null)
