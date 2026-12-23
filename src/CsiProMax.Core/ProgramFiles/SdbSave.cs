@@ -492,7 +492,9 @@ public static partial class SdbSave
         var read = Tables(back);
         var differ = Differences(Plain(WithoutAuto(Copy(read), coded)), NewAsSaved(was, Plain(WithoutAuto(Copy(read), coded)), AsExported(WithoutAuto(read, coded), now, readBack: true)), addedPatterns);
         // From SAP2000's own tables (no Engine model), the read-back is checked on SAP2000's tables too.
-        if (differ.Count > 0) { var text = Differences(WithoutAuto(CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(bytes)).Text), coded), now, addedPatterns); if (text.Count < differ.Count) differ = text; }
+        // Both sides in plain words, as in the first check: an advanced axes row says fields its choice does not use, and the same axes
+        // were refused as different where an area of five corners brings a save here (D19011, 2026-12-23).
+        if (differ.Count > 0) { var text = Differences(Plain(WithoutAuto(CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(bytes)).Text), coded)), Plain(Copy(now)), addedPatterns); if (text.Count < differ.Count) differ = text; }
         // The foundation properties, which the tables do not carry, read back as the Engine has them.
         if (foundations is not null)
         {
