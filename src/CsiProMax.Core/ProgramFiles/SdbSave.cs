@@ -1160,7 +1160,7 @@ public static partial class SdbSave
 
     static string S(Dictionary<string, string> r, string key) => r.TryGetValue(key, out var v) ? v : "";
     static double D(Dictionary<string, string> r, string key) =>
-        double.TryParse(S(r, key), NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : throw new InvalidDataException($"{key} is not a number ({S(r, key)})");
+        double.TryParse(S(r, key), NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : throw new InvalidDataException($"{key} is not a number ({S(r, key)}) in {Row(r)}");
     /// <summary>A trapezoid's bottom width, which SAP2000's export of a file with no trapezoid has no column for: D19011's
     /// general table has no t2b, and dropping it left a new trapezoid with none (every-command rerun 2026-12-15).</summary>
     static bool TrapezoidBottom(string table, Dictionary<string, string> r, string key) =>
@@ -1177,7 +1177,7 @@ public static partial class SdbSave
     // A grid line's label (GridID) is exported only when the line has one (SdbModel; SAP2000 26 sample): D19011's lines have
     // none, so dropping it wrote the Engine's new levels CPM-UP1 and CPM-UP2 as unlabelled Z lines, read back as Story3 and
     // Story4 (divide_frames levels on D19011, cloud .SDB option run 2026-12-17).
-    static readonly Dictionary<string, string[]> OnlyWhenUsed = new(StringComparer.OrdinalIgnoreCase) { ["MASS SOURCE"] = ["LoadPat", "Multiplier"], ["LOAD CASE DEFINITIONS"] = ["ModalCase", "BaseCase", "Scale"], ["BRIDGE RESPONSE"] = ["Correspond"], ["LANE DEFINITION DATA"] = ["DiscSpanFac", "DiscLaneFac"], ["SECTION CUTS 1 - GENERAL"] = ["DesignType", "DesignAngle", "ElemSide", "AdvanceAxes", "GlobalX", "GlobalY", "GlobalZ", "AngleA", "AngleB", "AngleC"], ["VEHICLES 3 - GENERAL VEHICLES 2 - LOADS"] = ["InterAxle", "InterMinD", "InterMaxD"], ["GRID LINES"] = ["GridID", "TAngle", "AllVisible", "BubbleSize"] };
+    static readonly Dictionary<string, string[]> OnlyWhenUsed = new(StringComparer.OrdinalIgnoreCase) { ["FRAME LOADS - DISTRIBUTED"] = ["FOverLA", "FOverLB", "MOverLA", "MOverLB"], ["FRAME LOADS - POINT"] = ["Force", "Moment"], ["MASS SOURCE"] = ["LoadPat", "Multiplier"], ["LOAD CASE DEFINITIONS"] = ["ModalCase", "BaseCase", "Scale"], ["BRIDGE RESPONSE"] = ["Correspond"], ["LANE DEFINITION DATA"] = ["DiscSpanFac", "DiscLaneFac"], ["SECTION CUTS 1 - GENERAL"] = ["DesignType", "DesignAngle", "ElemSide", "AdvanceAxes", "GlobalX", "GlobalY", "GlobalZ", "AngleA", "AngleB", "AngleC"], ["VEHICLES 3 - GENERAL VEHICLES 2 - LOADS"] = ["InterAxle", "InterMinD", "InterMaxD"], ["GRID LINES"] = ["GridID", "TAngle", "AllVisible", "BubbleSize"] };
 
     static bool Yes(Dictionary<string, string> r, string key) => S(r, key).Equals("Yes", StringComparison.OrdinalIgnoreCase);
     static string N(double v) => v.ToString("R", CultureInfo.InvariantCulture);
@@ -1658,8 +1658,9 @@ public static partial class SdbSave
                 if (kind == "frame")
                 {
                     if (S(r, "DistType") != "RelDist" || S(r, "Type") is not ("Force" or "Moment")) { No($"frame {obj}: load {Row(r)}"); continue; }
-                    var (a, b, ra, rb) = (D(r, "FOverLA"), D(r, "FOverLB"), D(r, "RelDistA"), D(r, "RelDistB"));
-                    var moment = S(r, "Type") == "Moment";
+                    var moment = S(r, "Type") == "Moment"; // a line moment's values are MOverLA and MOverLB (sap-vars v049)
+                    string Per(string end) => moment && S(r, "MOverL" + end).Length > 0 ? "MOverL" + end : "FOverL" + end;
+                    var (a, b, ra, rb) = (D(r, Per("A")), D(r, Per("B")), D(r, "RelDistA"), D(r, "RelDistB"));
                     Do($"frame {obj}: {N(a)} to {N(b)} {S(r, "Dir")} in {pattern}", e => e.AddFrameLoad(obj, pattern, a, b, ra, rb, dir, moment, S(r, "CoordSys") == "Local" ? "GLOBAL" : S(r, "CoordSys")));
                 }
                 else

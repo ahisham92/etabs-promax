@@ -2530,14 +2530,14 @@ public static class SdbModel
                 var n = l.Field("Frame")!.Number;
                 var row = Row("FRAME LOADS - POINT");
                 Add(row, "Frame", Object(frames, n, "Loaded frame"), from + ".Frame -> Frames");
-                Add(row, "LoadPat", Name(patterns, f[1].Number, "A frame point load's pattern"), from + ".1 -> LoadPatterns");
-                Add(row, "CoordSys", LoadSystem(f[6].Number, "A frame point load's coordinate system"), from + ".6 -> CoordSystems");
-                Add(row, "Type", Word("Frame point load type", f[4].Number, (1, "Force"), (2, "Moment")), from + ".4");
+                Add(row, "LoadPat", Name(patterns, f[4].Number, "A frame point load's pattern"), from + ".4 -> LoadPatterns");
+                Add(row, "CoordSys", LoadSystem(f[1].Number, "A frame point load's coordinate system"), from + ".1 -> CoordSystems");
+                Add(row, "Type", Word("Frame point load type", f[6].Number, (1, "Force"), (2, "Moment")), from + ".6");
                 Add(row, "Dir", Word("Frame point load direction", f[7].Number, Directions), from + ".7");
                 Add(row, "DistType", "RelDist", "fixed (sap-vars v049)");
                 Add(row, "RelDist", N(rel.Double), from + ".RelDist");
                 if (Length(n) is { } length) Add(row, "AbsDist", N(rel.Double * length), from + ".RelDist x length");
-                Add(row, f[4].Number == 2 ? "Moment" : "Force", N(value.Double), from + ".Value");
+                Add(row, f[6].Number == 2 ? "Moment" : "Force", N(value.Double), from + ".Value");
                 if (l.Field("Guid") is { } g) Add(row, "GUID", g.Text, from + ".Guid");
             }
             var temps = List(model, "FrameTemperatureLoads");

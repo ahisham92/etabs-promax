@@ -64,8 +64,8 @@ public sealed partial class SdbEdits
         };
         var pat = PatternPlace1(pattern);
         var holder = root.Field(list) ?? throw NoTemplate($"the place of {kind}");
-        long Pattern(Value l) => (l.Field("LoadPattern") ?? l.Field("Pattern") ?? l.Items![kind == "FRAME LOADS - POINT" ? 1 : 2]).Number;
-        long? Way(Value l) => (l.Field("Direction") ?? (kind == "FRAME LOADS - POINT" ? l.Items![7] : null))?.Number;
+        long Pattern(Value l) => (l.Field("LoadPattern") ?? l.Field("Pattern") ?? l.Items![2]).Number;
+        long? Way(Value l) => l.Field("Direction")?.Number;
         static IEnumerable<double> Doubles(Value v) => v.Kind == Kind.Double ? [v.Double] : v.Items is null ? [] : v.Items.SelectMany(Doubles);
         static bool Near(double a, double b) => Math.Abs(a - b) <= 1e-9 * Math.Max(1e-9, Math.Max(Math.Abs(a), Math.Abs(b)));
         var mine = (holder.Items ?? []).FirstOrDefault(l => l.Field(field)?.Number == place && Pattern(l) == pat && (direction is null || Way(l) is not { } w || w == direction)
