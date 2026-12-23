@@ -18669,11 +18669,15 @@ async function hmDefineTable(spec) {
   // as ETABS's table has them; nothing picked is Program Determined (Ahmed 2026-12-23).
   const wallOver = program === "etabs" && /^Shear Wall (Pier|Spandrel) Design Overwrites/.exec(spec);
   const labels = wallOver ? ((((await hmRun("structure_definitions", {}, true)) || {}).result || {})[wallOver[1] === "Pier" ? "piers" : "spandrels"] || []).map(x => x.name) : [];
+  // A pier's section type, bars and Design or Check, and a ductility grade, are picked from the table's own lists.
+  const wallBars = wallOver ? ["", ...((dd.rebar_sizes || []).map(b => String(b.name)))] : [];
+  const wallPicks = {PierSecType: ["", "General Reinforcing Section", "Simplified C and T", "Uniform Reinforcing Section", "NEHRP Wall Section"], DesignCheck: ["Program Determined", "Design", "Check"],
+    SDGrade: ["Program Determined", "Super I", "Grade I", "Grade II", "Grade III", "Grade IV", "Non Seismic"], EndBar: wallBars, EdgeBar: wallBars};
   const names = [...new Set([...tables.flatMap(t => dd.tables[t].rows.map(r => r[key(t)])), ...labels])];
   let name = names[0] || "", rows = {};
   const load = n => { rows = Object.fromEntries(tables.map(t => [t, dd.tables[t].rows.filter(r => r[key(t)] === n).map(r => ({...r}))])); for (const t of tables) if (!rows[t].length) rows[t] = [{}]; };
   load(name);
-  const cell = (k, v) => wallOver && /^(DoDesign|Seismic|ConsiderVc|IgnorePu)$/.test(k) ? `<select data-k="${k}">${opts(["Program Determined", "Yes", "No"], v || "Program Determined")}</select>`
+  const cell = (k, v) => wallOver && wallPicks[k] ? `<select data-k="${k}">${opts(wallPicks[k].includes(v || wallPicks[k][0]) ? wallPicks[k] : [...wallPicks[k], v], v || wallPicks[k][0])}</select>` : wallOver && /^(DoDesign|Seismic|ConsiderVc|IgnorePu)$/.test(k) ? `<select data-k="${k}">${opts(["Program Determined", "Yes", "No"], v || "Program Determined")}</select>`
     : wallOver && k === "CheckCompBlock" ? `<select data-k="${k}">${opts(["No", "Yes"], v || "No")}</select>` : wallOver && k === "Story" ? `<select data-k="Story">${opts([["", ""], ...stories.slice(1).map(s => [s.name, s.name])], v || "")}</select>` : asgYesNo.test(k) || /\?$/.test(k) ? `<input data-k="${k}" type="checkbox" ${v === "Yes" ? "checked" : ""}>` : `<input data-k="${k}" value="${esc(v ?? "")}">`;
   const d = dialog(/^Hinges Def/.test(tables[0]) ? "Hinge Property Data" : tables[0].replace(/ Definitions?$/, ""), `<div class="g2"><span>Name</span><span><select id="dtN">${opts(names, name)}</select> <input id="dtNew" placeholder="new name" style="width:120px"> <button id="dtGo">New</button></span></div>
     <div id="dtB"></div><p class="kv">The fields are as the program's own table holds them, in the model's units. Leave a row empty to drop it.</p>`,

@@ -79,10 +79,18 @@ public sealed partial class EdbEdits
         var w = list.Find(x => x.Field("StoryNumber")!.Number == s && x.Field(pier ? "PierNumber" : "SpandrelNumber")!.Number == p)
             ?? throw Refused($"a {what} design overwrite of {label} at {story}, where the {what} has no wall");
         if (pier) ApplyPierOverwrites(list); else ApplySpandrelOverwrite(w);
-        foreach (var (key, value) in values)
+        var type = pier ? Array.Find(EdbModel.WallOverwritesOf(true), x => x.Key == "PierSecType")!.Of(w)! : null;
+        // The section type first: whether the bars and Design are the user's hangs on it. A bar given to a pier left to the program
+        // makes it the user's Uniform one, as A36-Part4's are.
+        foreach (var (key, value) in values.OrderBy(x => x.Key == "PierSecType" ? 0 : 1))
         {
             var item = Array.Find(EdbModel.WallOverwritesOf(pier), x => x.Key == key) ?? throw Refused($"the {what} design overwrite {key} (no save of ETABS's own shows its place)");
             var v = item.Of(w) ?? throw NoTemplate($"a {what} design overwrite of the shape ETABS 23.2 saved");
+            if (item.Type is OverwriteType.Choice or OverwriteType.Bar || EdbModel.GoesWithPierType(key))
+            {
+                SetWallPick(what, label, story, item, v, value, type);
+                continue;
+            }
             if (value is null)
             {
                 // Yes and No with no user's value: 0, as J05's records after the table was applied; Check Compression Block's is No.
@@ -98,9 +106,49 @@ public sealed partial class EdbEdits
             {
                 if (!double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) || d < 0 || key == "LLRF" && d > 1) throw Refused($"the {what} design overwrite {key} {value}");
                 SetDouble(v, -d);
+                if (!item.Proven) NoSaveShows($"the {what} design overwrite {key}");
             }
         }
         Changed();
+    }
+
+    /// <summary>An overwrite picked from a list (a ductility grade, a pier's section type, a bar size, Design or Check), or one that goes
+    /// with a pier's section type: its place in the list with the sign turned, as every user's value (A36-Part4).</summary>
+    void SetWallPick(string what, string label, string story, DesignOverwrite item, Value v, string? value, Value? type)
+    {
+        var key = item.Key;
+        if (key == "SDGrade")
+        {
+            // Under ACI 318-19 ETABS's own table took Grade I and gave Program Determined back (OW03, OW04).
+            var code = Model.Section(DesignSection).All("WallPreferences").FirstOrDefault()?.Field("Code")?.Text ?? "";
+            if (value is not null && !code.Contains("Chinese", StringComparison.OrdinalIgnoreCase)) throw Refused($"the {what} design overwrite {key} {value} under {code}, where ETABS leaves it Program Determined"); // ETABS itself
+        }
+        if (value is null)
+        {
+            if (key == "PierSecType") v.Number = 3;
+            else if (key == "DesignCheck") v.Number = type!.Number < 0 ? 0 : -1;
+            else if (key == "SDGrade") v.Number = 0;
+            // Every pier has bars, a spacing and a cover: with the section type gone back to the program they are its own again.
+            else if (type!.Number < 0) throw Refused($"{what} {label} at {story} without {key}, which every pier with a section type of its own has");
+            NotProvenInEtabs($"{what} {label} at {story}: {key} back to the program's own");
+            return;
+        }
+        if (item.Type == OverwriteType.Number)
+        {
+            if (!double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) || d < 0) throw Refused($"the {what} design overwrite {key} {value}");
+            SetDouble(v, -d);
+        }
+        else
+        {
+            var list = item.Type == OverwriteType.Bar ? (Model.Section(PropertiesSection).Field("Rebars")?.Items ?? []).Select(b => b.Field("Name")?.Text ?? "").ToList() : item.List.ToList();
+            var at = list.IndexOf(value) + 1;
+            if (at == 0) throw Refused($"the {what} design overwrite {key} {value}, which is not in the list");
+            // A general section needs its two pier sections, and no save shows where a pier keeps them.
+            if (key == "PierSecType" && value == EdbModel.GeneralPier && Math.Abs(v.Number) != 1) throw Refused($"the {what} design overwrite {key} {value} (no save shows where the pier's bottom and top sections are kept)");
+            v.Number = -at;
+            if (!item.Proven || key == "PierSecType" && value is not (EdbModel.UniformPier or EdbModel.GeneralPier) || key == "DesignCheck" && value == "Check") NoSaveShows($"the {what} design overwrite {key} {value}");
+        }
+        if (type is { Number: > 0 } && EdbModel.GoesWithPierType(key)) type.Number = -type.Number;
     }
 
     /// <summary>Every pier overwrite record as ETABS leaves it after its table is applied, unless all of them are already.</summary>
@@ -110,7 +158,8 @@ public sealed partial class EdbEdits
         foreach (var w in list.Where(w => w.Items![PierOverwriteIsApplied] is var applied && (applied.Kind == Kind.Int32 ? applied.Number : applied.Double) != 1))
         {
             SetText(w.Field("Name")!, Guid.NewGuid().ToString("D"));
-            foreach (var (at, value) in PierOverwriteApplied)
+            // A user's value in a file whose table was never applied stays (A36-Part4), and so does what a general section's pier has at 91 (OW03).
+            foreach (var (at, value) in PierOverwriteApplied.Where(x => !(x.At == 91 && Math.Abs(w.Items![24].Number) == 1) && !EdbModel.IsUsersPierValue(w, x.At)))
                 if (w.Items![at].Kind == Kind.Int32) w.Items[at].Number = (long)value; else SetDouble(w.Items[at], value);
             if (w.Items![PierOverwriteLlrf].Double >= 0) SetDouble(w.Items[PierOverwriteLlrf], -0.0);
         }

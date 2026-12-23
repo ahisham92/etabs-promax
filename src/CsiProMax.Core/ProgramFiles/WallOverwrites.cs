@@ -12,11 +12,33 @@ namespace CsiProMax.ProgramFiles;
 // to the program is 0 or positive. The tables of every code ETABS lists show the same values, so one place serves them all.
 public static partial class EdbModel
 {
-    static readonly DesignOverwrite[] PierItems = [new("DoDesign", 15, OverwriteType.YesNo), new("LLRF", 16), new("Seismic", 18, OverwriteType.YesNo), new("CheckCompBlock", 86, OverwriteType.YesNo)];
+    // Before the items, which are made of them.
+    internal const string GeneralPier = "General Reinforcing Section", UniformPier = "Uniform Reinforcing Section";
+    static readonly string[] PierSectionTypes = [GeneralPier, "Simplified C and T", UniformPier, "NEHRP Wall Section"], DuctilityGrades = ["Super I", "Grade I", "Grade II", "Grade III", "Grade IV", "Non Seismic"];
+
+    /// <summary>A pier's items. The section type, the bars, their spacing and cover and Design come from A36-Part4 (2026-12-23), whose
+    /// .EDB, .e2k and tables ETABS wrote together: 34 piers with bars 20 and 14 at 0.15 have -8, -5 and -0.15 (the bar's place in the size
+    /// list) and -3 for Uniform, and the 3 with Design have -1. Not seen with a user's value: the sizes, which are where the
+    /// program keeps the ones it works out itself (thickness and length, bottom then top), in the table's own order; the two
+    /// tension and compression limits, which hold 0.06 and 0.04 there; and the ductility grade, after Seismic as in a spandrel.</summary>
+    static readonly DesignOverwrite[] PierItems =
+    [
+        new("DoDesign", 15, OverwriteType.YesNo), new("SDGrade", 19, OverwriteType.Choice, false) { List = DuctilityGrades }, new("LLRF", 16), new("Seismic", 18, OverwriteType.YesNo),
+        new("PierSecType", 24, OverwriteType.Choice) { List = PierSectionTypes }, new("EndBar", 69, OverwriteType.Bar), new("EdgeBar", 70, OverwriteType.Bar), new("EdgeBarSpc", 71), new("ClearCover", 72),
+        .. new[] { "ThkBot", "LenBot", "DB1LBot", "DB2LBot", "DB1RBot", "DB2RBot", "ThkTop", "LenTop", "DB1LTop", "DB2LTop", "DB1RTop", "DB2RTop" }.Select((k, i) => new DesignOverwrite(k, 54 + i, Proven: false)),
+        new("DesignCheck", 27, OverwriteType.Choice) { List = ["Design", "Check"] }, new("CheckCompBlock", 86, OverwriteType.YesNo), new("PTMax", 67, Proven: false), new("PCMax", 68, Proven: false),
+    ];
+
+    internal static bool IsUsersPierValue(Value record, int at) => Array.Exists(PierItems, x => x.At == at) && record.Items![at] is var v && (v.Kind == Kind.Int32 ? v.Number < 0 : v.Double < 0);
+
+
+    /// <summary>What every pier has of its own accord (Uniform with a bar size, its spacing and cover, and Design): the user's
+    /// only when the section type is.</summary>
+    internal static bool GoesWithPierType(string key) => key is "EndBar" or "EdgeBar" or "EdgeBarSpc" or "ClearCover" or "DesignCheck";
 
     static readonly DesignOverwrite[] SpandrelItems =
-        new[] { "DoDesign", "LLRF", "Seismic", "Length", "ThkLeft", "DepthLeft", "CovBotLeft", "CovTopLeft", "SlabWidthLeft", "SlabDepthLeft", "ThkRight", "DepthRight", "CovBotRight", "CovTopRight", "SlabWidthRight", "SlabDepthRight", "ConsiderVc", "IgnorePu" }
-            .Select(k => new DesignOverwrite(k, -1, k is "DoDesign" or "Seismic" or "ConsiderVc" or "IgnorePu" ? OverwriteType.YesNo : OverwriteType.Number) { Field = k }).ToArray();
+        new[] { "DoDesign", "SDGrade", "LLRF", "Seismic", "Length", "ThkLeft", "DepthLeft", "CovBotLeft", "CovTopLeft", "SlabWidthLeft", "SlabDepthLeft", "ThkRight", "DepthRight", "CovBotRight", "CovTopRight", "SlabWidthRight", "SlabDepthRight", "ConsiderVc", "IgnorePu" }
+            .Select(k => new DesignOverwrite(k, -1, k is "DoDesign" or "Seismic" or "ConsiderVc" or "IgnorePu" ? OverwriteType.YesNo : k == "SDGrade" ? OverwriteType.Choice : OverwriteType.Number, k != "SDGrade") { Field = k, List = k == "SDGrade" ? DuctilityGrades : [] }).ToArray();
 
     internal static DesignOverwrite[] WallOverwritesOf(bool pier) => pier ? PierItems : SpandrelItems;
 
@@ -27,13 +49,19 @@ public static partial class EdbModel
     internal static bool WallItemIn(string table, string key) => ProgramForms.WallOverwriteCatalog().TryGetValue(table, out var fields) && fields.Any(f => f.Key == key);
 
     /// <summary>The user's own overwrites of a pier or spandrel record, under the table's names.</summary>
-    static Dictionary<string, string> WallOverwriteValues(bool pier, string table, Value record)
+    static Dictionary<string, string> WallOverwriteValues(bool pier, string table, Value record, List<string> bars)
     {
         var row = new Dictionary<string, string>();
+        var typed = pier && Array.Find(PierItems, x => x.Key == "PierSecType")!.Of(record) is { Kind: Kind.Int32, Number: < 0 };
         foreach (var item in WallOverwritesOf(pier))
         {
-            if (!WallItemIn(table, item.Key) || item.Of(record) is not { } v) continue;
-            if (item.Type == OverwriteType.YesNo) { if (v is { Kind: Kind.Int32, Number: -2 or -1 } && !(item.Key == "CheckCompBlock" && v.Number == -1)) row[item.Key] = v.Number == -2 ? "Yes" : "No"; }
+            if (!WallItemIn(table, item.Key) || item.Of(record) is not { } v || pier && !typed && GoesWithPierType(item.Key)) continue;
+            if (item.Type is OverwriteType.Choice or OverwriteType.Bar)
+            {
+                var list = item.Type == OverwriteType.Bar ? (IList<string>)bars : item.List;
+                if (v is { Kind: Kind.Int32, Number: < 0 } && -v.Number <= list.Count) row[item.Key] = list[(int)-v.Number - 1];
+            }
+            else if (item.Type == OverwriteType.YesNo) { if (v is { Kind: Kind.Int32, Number: -2 or -1 } && !(item.Key == "CheckCompBlock" && v.Number == -1)) row[item.Key] = v.Number == -2 ? "Yes" : "No"; }
             else if (v is { Kind: Kind.Double, Double: < 0 }) row[item.Key] = (-v.Double).ToString("G15", CultureInfo.InvariantCulture);
         }
         // Every pier of a file whose table was never applied has Design at Yes too (J05-resave, 137 of 137), where ETABS's own
@@ -56,6 +84,7 @@ public static partial class EdbModel
         internal void PutWallOverwriteRows(StructuralModel model)
         {
             if (program.Trim() != "ETABS" || s8.Items is not { Count: > 12 } design) return;
+            var bars = Records(s2, 1).Select(b => b.Field("Name")!.Text).ToList();
             var code = design.FirstOrDefault(v => v.Kind == Kind.Record && v.Class == "WallPreferences")?.Field("Code")?.Text ?? "";
             foreach (var pier in new[] { true, false })
             {
@@ -66,7 +95,7 @@ public static partial class EdbModel
                 {
                     var at = (int)(w.Field(pier ? "PierNumber" : "SpandrelNumber")?.Number ?? 0);
                     var on = w.Field("StoryNumber")?.Number ?? 0;
-                    if (at < 1 || at > labels.Count || on < 1 || on > stories.Count || WallOverwriteValues(pier, table, w) is not { Count: > 0 } values) continue;
+                    if (at < 1 || at > labels.Count || on < 1 || on > stories.Count || WallOverwriteValues(pier, table, w, bars) is not { Count: > 0 } values) continue;
                     rows.Add(new Dictionary<string, string> { [pier ? "Pier" : "Spandrel"] = labels[at - 1].Field("Name")!.Text, ["Story"] = Story(on) }.Concat(values).ToDictionary());
                 }
                 if (rows.Count > 0) (model.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase))[table] = rows;
