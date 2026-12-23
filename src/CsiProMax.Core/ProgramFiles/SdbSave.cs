@@ -51,7 +51,12 @@ public static partial class SdbSave
     {
         var file = ProgramFile.Read(source);
         var opened = Open(file, Path.GetFileNameWithoutExtension(source));
-        var was = Tables(opened);
+        return Save(file, opened, Tables(opened), source, target, output, shapes);
+    }
+
+    /// <summary>The same from the file read and its tables, for many saves of one file (the single changes test).</summary>
+    static Result Save(ProgramFile file, StructuralModel opened, Dictionary<string, List<Dictionary<string, string>>> was, string source, StructuralModel target, string output, byte[]? shapes)
+    {
         var now = Tables(target);
         if (HingeDefaults(was, now, target)) now = Tables(target);
         NoStoryGroups(was, now, target);
@@ -554,6 +559,7 @@ public static partial class SdbSave
 
     static IEnumerable<string> RenameNames(Dictionary<string, List<Dictionary<string, string>>> t, string kind) => kind == "function"
         ? t.Where(kv => kv.Key.StartsWith("FUNCTION - ", StringComparison.OrdinalIgnoreCase)).SelectMany(kv => kv.Value).Select(r => S(r, "Name")).Where(n => n.Length > 0).Distinct(StringComparer.Ordinal)
+        : kind == "pattern" ? (t.GetValueOrDefault("LOAD PATTERN DEFINITIONS") ?? []).Select(r => S(r, "LoadPat")).Where(n => n.Length > 0).Distinct(StringComparer.Ordinal)
         : (t.GetValueOrDefault("LOAD CASE DEFINITIONS") ?? []).Select(r => S(r, "Case")).Where(n => n.Length > 0).Distinct(StringComparer.Ordinal);
 
     /// <summary>Whether a field of a row names a function (kind "function") or a load case: never a load pattern's own
@@ -562,6 +568,8 @@ public static partial class SdbSave
     {
         if (kind == "function")
             return table.StartsWith("FUNCTION - ", StringComparison.OrdinalIgnoreCase) ? key.Equals("Name", StringComparison.OrdinalIgnoreCase) : key.Equals("Function", StringComparison.OrdinalIgnoreCase);
+        if (kind == "pattern")
+            return key.Equals("LoadPat", StringComparison.OrdinalIgnoreCase) || key.Equals("LoadName", StringComparison.OrdinalIgnoreCase) && S(r, "LoadType").Equals("Load pattern", StringComparison.OrdinalIgnoreCase);
         if (table.Equals("LOAD PATTERN DEFINITIONS", StringComparison.OrdinalIgnoreCase) || key.Equals("LoadPat", StringComparison.OrdinalIgnoreCase)) return false;
         if (key.Equals("LoadName", StringComparison.OrdinalIgnoreCase)) return S(r, "LoadType").Equals("Load case", StringComparison.OrdinalIgnoreCase);
         return !key.Equals("GUID", StringComparison.OrdinalIgnoreCase);
@@ -581,7 +589,7 @@ public static partial class SdbSave
     static List<(string Kind, string Old, string New)> Renames(Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> now)
     {
         var found = new List<(string, string, string)>();
-        foreach (var kind in new[] { "function", "case" })
+        foreach (var kind in new[] { "function", "case", "pattern" })
         {
             var a = RenameNames(was, kind).ToHashSet(StringComparer.Ordinal);
             var b = RenameNames(now, kind).ToHashSet(StringComparer.Ordinal);
@@ -863,8 +871,10 @@ public static partial class SdbSave
             foreach (var r in engine.GetValueOrDefault(table) ?? [])
             {
                 if (S(r, "Dir").ToUpperInvariant() is "GRAVITY PROJECTED" or "GRAVITY PROJ") r["Dir"] = "Grav Proj";
+                else if (table.StartsWith("FRAME", StringComparison.Ordinal) && S(r, "Dir") is [_, .. " Proj"] projected) r["Dir"] = projected[..1] + " Projected";
                 static string Bare(Dictionary<string, string> x) => string.Join(";", x.Where(kv => kv.Value.Length > 0 && kv.Key != "GUID" && !kv.Key.StartsWith("AbsDist", StringComparison.OrdinalIgnoreCase)).OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase).Select(kv => kv.Key.ToUpperInvariant() + "=" + Value(kv.Value).ToUpperInvariant()));
-                if (table.StartsWith("FRAME", StringComparison.Ordinal) && !r.Keys.Any(k => k.StartsWith("AbsDist", StringComparison.OrdinalIgnoreCase)) && file.GetValueOrDefault(table)?.Where(x => S(x, "Frame") == S(r, "Frame") && S(x, "LoadPat") == S(r, "LoadPat")).FirstOrDefault(x => Bare(x) == Bare(r)) is { } same)
+                // The distances a load by relative ones shows in length are worked out from those.
+                if (table.StartsWith("FRAME", StringComparison.Ordinal) && (S(r, "DistType").StartsWith("Rel", StringComparison.OrdinalIgnoreCase) || !r.Keys.Any(k => k.StartsWith("AbsDist", StringComparison.OrdinalIgnoreCase))) && file.GetValueOrDefault(table)?.Where(x => S(x, "Frame") == S(r, "Frame") && S(x, "LoadPat") == S(r, "LoadPat")).FirstOrDefault(x => Bare(x) == Bare(r)) is { } same)
                     foreach (var (k, v) in same.Where(kv => kv.Key.StartsWith("AbsDist", StringComparison.OrdinalIgnoreCase)).ToList()) r[k] = v;
             }
         // A design section cut as SAP2000 exports it (P15f): its design angle and element side Positive, no analysis angles;
@@ -881,6 +891,8 @@ public static partial class SdbSave
                 // Nought angles and the place of a cut at its default one are what the file leaves out.
                 foreach (var k in new[] { "AngleA", "AngleB", "AngleC" }) if (Value(S(c, k)) is "0" or "") c.Remove(k);
                 if (!c.ContainsKey("DefaultLoc") || Yes(c, "DefaultLoc")) foreach (var k in new[] { "GlobalX", "GlobalY", "GlobalZ" }) c.Remove(k);
+                // A user location with a coordinate left out is at 0 there.
+                else foreach (var k in new[] { "GlobalX", "GlobalY", "GlobalZ" }) if (S(c, k).Length == 0) c[k] = "0";
                 // SAP2000 26.3 has no such column here: advanced axes are the cut's row in Section Cuts 2 (S11 SC-ADV).
                 c.Remove("AdvanceAxes");
                 // The side of a design cut and of one by quadrilaterals, in the program's words (V3: Top is Positive, Bottom Negative).
@@ -1132,6 +1144,34 @@ public static partial class SdbSave
                 foreach (var (t, rows) in o.Where(kv => kv.Key.StartsWith("FRAME SECTION PROPERTIES", StringComparison.OrdinalIgnoreCase) && !kv.Key.Equals(generalTable, StringComparison.OrdinalIgnoreCase)))
                     rows.RemoveAll(x => S(x, "SectionName") == name);
             }
+        // A steel I given fillets, or others, has SAP2000's outline values from then on, as a new one with them has.
+        foreach (var r in o.GetValueOrDefault(generalTable) ?? [])
+            if (S(r, "Shape") == "I/Wide Flange" && oldShapes.GetValueOrDefault(S(r, "SectionName")) == "I/Wide Flange"
+                && (was[generalTable].Find(x => S(x, "SectionName") == S(r, "SectionName")) is { } plain) && Value(S(plain, "FilletRadius")) != Value(S(r, "FilletRadius")) && S(r, "FilletRadius").Length > 0)
+            { oldShapes.Remove(S(r, "SectionName")); known.Remove("SectionName=" + S(r, "SectionName")); }
+        // A material or an area section given another type is SAP2000's new one of that type in the old one's place: its other rows and
+        // fields are the file's, as a new one's are (single changes test, 2026-12-23).
+        foreach (var (table, key, kinds) in new[] { ("MATERIAL PROPERTIES 01 - GENERAL", "Material", new[] { "Type" }), ("AREA SECTION PROPERTIES", "Section", ["Type", "AreaType"]) })
+            foreach (var r in o.GetValueOrDefault(table) ?? [])
+                if ((was.GetValueOrDefault(table) ?? []).Find(x => S(x, key) == S(r, key)) is { } before && kinds.Any(k => S(before, k) != S(r, k)))
+                {
+                    known.Remove(key + "=" + S(r, key));
+                    // The rows only its old type had (a steel's yield data once it is a concrete) are gone.
+                    if (key == "Material")
+                        foreach (var (t, rows) in o.Where(kv => kv.Key.StartsWith("MATERIAL PROPERTIES 03", StringComparison.OrdinalIgnoreCase)))
+                            if (!(back.GetValueOrDefault(t) ?? []).Exists(x => S(x, key) == S(r, key))) rows.RemoveAll(x => S(x, key) == S(r, key));
+                }
+        // Steel, aluminum or cold formed design changed between ASD and LRFD: the factors of the other provision are the program's.
+        foreach (var (table, rows) in o.Where(kv => kv.Key.StartsWith("PREFERENCES - ", StringComparison.OrdinalIgnoreCase)))
+            if (rows is [var pref] && (was.GetValueOrDefault(table) ?? []) is [var had] && S(had, "Provision") != S(pref, "Provision") && (back.GetValueOrDefault(table) ?? []) is [var saved])
+                foreach (var (k, v) in saved) if (k.StartsWith("Omega", StringComparison.Ordinal) || k.StartsWith("Phi", StringComparison.Ordinal)) pref.TryAdd(k, v);
+        // The rebar diagram's negative fill is the positive one's number (SdbModel, sap-vars v222): a new positive colour changes both.
+        const string outputColours = "OPTIONS - COLORS - OUTPUT";
+        foreach (var r in o.GetValueOrDefault(outputColours) ?? [])
+        {
+            static Dictionary<string, string>? Device(Dictionary<string, List<Dictionary<string, string>>> t, string device) => (t.GetValueOrDefault(outputColours) ?? []).Find(x => S(x, "DeviceType") == device);
+            if (Device(was, S(r, "DeviceType")) is { } b && S(b, "DFillRPos") != S(r, "DFillRPos") && S(b, "DFillRNeg") == S(r, "DFillRNeg") && Device(back, S(r, "DeviceType")) is { } f && S(f, "DFillRPos") == S(r, "DFillRPos")) r["DFillRNeg"] = S(f, "DFillRNeg");
+        }
         // A new steel I's torsion constant is SAP2000's own, worked out from its plates (SdbEdits.SapITorsion, as written):
         // the Engine's model keeps the textbook value (define_frame_shape was, every-option test 2026-12-15).
         if (o.TryGetValue(generalTable, out var newSections))
@@ -1511,6 +1551,7 @@ public static partial class SdbSave
         {
             was = WithName(was, kind, old, name);
             if (kind == "function") Do($"rename function {old} to {name}", e => e.RenameFunction(old, name));
+            else if (kind == "pattern") Do($"rename load pattern {old} to {name}", e => e.RenameLoadPattern(old, name));
             else Do($"rename load case {old} to {name}", e => e.RenameLoadCase(old, name));
         }
 
@@ -2087,7 +2128,8 @@ public static partial class SdbSave
                 else if (Plain(table, r)) continue;
                 if (step(r) is { } why) No($"{table} {name}: {why}");
             }
-            foreach (var (name, old) in a.Where(kv => !ByKey(now, table, key).ContainsKey(kv.Key)))
+            var kept = ByKey(now, table, key);
+            foreach (var (name, old) in a.Where(kv => !kept.ContainsKey(kv.Key)))
             {
                 Handled(table, old);
                 if (owned.Contains((key, name)) || Plain(table, old)) continue;
@@ -2613,10 +2655,35 @@ public static partial class SdbSave
         // New frame and shell sections, like one of the same shape and material.
         var wasFrameSections = ByKey(was, "FRAME SECTION PROPERTIES 01 - GENERAL", "SectionName");
         var nowFrameSections = ByKey(now, "FRAME SECTION PROPERTIES 01 - GENERAL", "SectionName");
-        foreach (var (name, r) in nowFrameSections.Where(kv => !wasFrameSections.ContainsKey(kv.Key)))
+        // A section given another shape, or a steel I given another fillet radius, is written as a new one of that shape and put in the
+        // old one's place, as P7 shows for an I (below; the other shapes have no save of a change, so they are named not proven):
+        // single changes test, 2026-12-23. The shapes the loop below makes from the file's own section of that shape stay there.
+        bool Reshaped(string name, Dictionary<string, string> r)
         {
+            if (!wasFrameSections.TryGetValue(name, out var o) || S(o, "FromFile") == "Yes") return false;
+            var shape = S(r, "Shape");
+            if (shape == S(o, "Shape")) return shape == "I/Wide Flange" && Num(r, "FilletRadius") > 0 && Num(o, "FilletRadius") != Num(r, "FilletRadius");
+            if (shape is "Joist" or "Auto Select" or "Built Up I" || S(o, "Shape") is "Auto Select" or "Joist" or "Built Up I") return false;
+            return !(ShapeCode(shape) is 1 or 6 or 7 && ShapedFields(ShapeCode(shape)!.Value, r) is not null && wasFrameSections.Values.Any(x => S(x, "Shape") == shape && S(x, "FromFile") != "Yes"));
+        }
+        foreach (var (name, r) in nowFrameSections.Where(kv => !wasFrameSections.ContainsKey(kv.Key) || Reshaped(kv.Key, kv.Value)))
+        {
+            var changed = wasFrameSections.ContainsKey(name);
+            var key = changed ? "\u0001" + name : name; // the new record's name until it is in the old one's place
             owned.Add(("SectionName", name));
             var shape = S(r, "Shape");
+            void InPlace()
+            {
+                if (!changed) return;
+                foreach (var (t, rows) in was.Concat(now).Where(kv => kv.Key.StartsWith("FRAME SECTION PROPERTIES", StringComparison.OrdinalIgnoreCase)).ToList())
+                    foreach (var x in rows.Where(x => S(x, "SectionName") == name)) Handled(t, x);
+                var mods = new[] { "AMod", "A2Mod", "A3Mod", "JMod", "I2Mod", "I3Mod", "MMod", "WMod" }.Select(k => S(r, k).Length > 0 ? D(r, k) : 1).ToArray();
+                DoSection($"put it in the place of {name}", e =>
+                {
+                    e.ReplaceFrameSection(name, key, mods);
+                    e.SectionNotProven($"frame section {name} changed to {shape}{(S(wasFrameSections[name], "Shape") == shape ? $" with a fillet radius of {S(r, "FilletRadius")}" : "")}");
+                });
+            }
             // A steel joist: its own rows 10 and 11 hold what it is (SdbEdits.AddJoistSection, P1 JST1 2026-12-14).
             if (shape == "Joist")
             {
@@ -2642,14 +2709,14 @@ public static partial class SdbSave
             like ??= Like(false);
             // A channel, tee or angle is a copy of any steel I, tube or pipe record with its shape and fields set (the three P4
             // saved differ from the I CPM-IFIL in the shape, sizes, properties and these fields only).
-            if (like is null && (shape is "Channel" or "Tee" or "Angle" || ColdFormedCodes.ContainsKey(shape)))
+            if (like is null && (shape is "Channel" or "Tee" or "Angle" or "General" || ColdFormedCodes.ContainsKey(shape)))
             {
                 like = wasFrameSections.Values.FirstOrDefault(o => S(o, "Shape") is "I/Wide Flange" or "Box/Tube" or "Pipe" && S(o, "Material") == S(r, "Material") && S(o, "FromFile") != "Yes");
                 material = like is null ? S(r, "Material") : null;
                 like ??= wasFrameSections.Values.FirstOrDefault(o => S(o, "Shape") is "I/Wide Flange" or "Box/Tube" or "Pipe" && S(o, "FromFile") != "Yes");
             }
             // An I, a channel, a tee, an angle, a tube, a pipe or a cold formed shape in a file with no steel shape to copy starts from SAP2000's own I record (P19c's CPM-W10, SdbEdits.ISectionSeed).
-            if ((like is not null || shape is "I/Wide Flange" or "Channel" or "Tee" or "Angle" or "Box/Tube" or "Pipe" || ColdFormedCodes.ContainsKey(shape)) && ShapeCode(shape) is { } code)
+            if ((like is not null || shape is "I/Wide Flange" or "Channel" or "Tee" or "Angle" or "Box/Tube" or "Pipe" or "General" || ColdFormedCodes.ContainsKey(shape)) && ShapeCode(shape) is { } code)
             {
                 var fields = ShapedFields(code, r);
                 if (fields is null && ColdFormedCodes.ContainsKey(shape)) { No($"frame section {name} ({shape}: its sizes are not complete, or leave no flat part between the corners)"); continue; }
@@ -2659,20 +2726,22 @@ public static partial class SdbSave
                 var (from2, colour2) = (like is null ? null : S(like, "SectionName"), S(r, "Color"));
                 DoSection($"add {shape} section {name} {(from2 is null ? "from SAP2000's I record" : "like " + from2)}{(material is null ? "" : " in " + material)}", e =>
                 {
-                    e.AddShapedSection(name, from2, code, fields, colour2.Length > 0 ? Color(colour2) : null, material);
-                    if (offset) e.SetShearCentreOffset(name, false);
-                    if (shape == "Channel") e.SetShearCentreOffset(name, S(r, "IncludeSCAn") != "No");
-                    FillNew(e, now, name, "SectionName", t => t.Equals("FRAME SECTION PROPERTIES 01 - GENERAL", StringComparison.OrdinalIgnoreCase), k => k.EndsWith("Mod", StringComparison.Ordinal));
+                    e.AddShapedSection(key, from2, code, fields, colour2.Length > 0 ? Color(colour2) : null, material);
+                    if (offset) e.SetShearCentreOffset(key, false);
+                    if (shape == "Channel") e.SetShearCentreOffset(key, S(r, "IncludeSCAn") != "No");
+                    if (!changed) FillNew(e, now, name, "SectionName", t => t.Equals("FRAME SECTION PROPERTIES 01 - GENERAL", StringComparison.OrdinalIgnoreCase), k => k.EndsWith("Mod", StringComparison.Ordinal));
                     if (unproven is not null) e.SectionNotProven($"frame section {name} ({shape}): {unproven}");
                     if (offset) e.SectionNotProven($"frame section {name} ({shape}): Include Shear Center Offset in Analysis unticked, kept where a channel keeps it");
                 });
+                InPlace();
                 continue;
             }
             if (like is null || shape is not ("Rectangular" or "Circle" or "Trapezoidal")) { No($"frame section {name} ({shape}{(like is null ? ": the file has no section of that shape to copy" : "")})"); continue; }
             var from = S(like, "SectionName"); var colour = S(r, "Color");
-            if (shape == "Trapezoidal") { var (d, b, bb) = (D(r, "t3"), D(r, "t2"), D(r, "t2b")); DoSection($"add trapezoid section {name} {N(d)} x {N(b)} / {N(bb)} like {from}{(material is null ? "" : " in " + material)}", e => e.AddTrapezoidSection(name, from, d, b, bb, colour.Length > 0 ? Color(colour) : null, material), $"trapezoid {name}: {SapTrapezoidUnproven(d, b, bb)}"); }
-            else if (shape == "Rectangular") { var (d, b) = (D(r, "t3"), D(r, "t2")); DoSection($"add frame section {name} {N(d)} x {N(b)} like {from}{(material is null ? "" : " in " + material)}", e => e.AddFrameSection(name, from, d, b, Color(colour), material)); }
-            else { var d = D(r, "t3"); DoSection($"add frame section {name} diameter {N(d)} like {from}{(material is null ? "" : " in " + material)}", e => e.AddCircleSection(name, from, d, Color(colour), material)); }
+            if (shape == "Trapezoidal") { var (d, b, bb) = (D(r, "t3"), D(r, "t2"), D(r, "t2b")); DoSection($"add trapezoid section {name} {N(d)} x {N(b)} / {N(bb)} like {from}{(material is null ? "" : " in " + material)}", e => e.AddTrapezoidSection(key, from, d, b, bb, colour.Length > 0 ? Color(colour) : null, material), $"trapezoid {name}: {SapTrapezoidUnproven(d, b, bb)}"); }
+            else if (shape == "Rectangular") { var (d, b) = (D(r, "t3"), D(r, "t2")); DoSection($"add frame section {name} {N(d)} x {N(b)} like {from}{(material is null ? "" : " in " + material)}", e => e.AddFrameSection(key, from, d, b, Color(colour), material)); }
+            else { var d = D(r, "t3"); DoSection($"add frame section {name} diameter {N(d)} like {from}{(material is null ? "" : " in " + material)}", e => e.AddCircleSection(key, from, d, Color(colour), material)); }
+            InPlace();
         }
         // Auto select lists, new or changed (their sections, their starting section, their colour; Z6a and Z6b AUTO1, 2026-12-23).
         const string AutoTable = "FRAME SECTION PROPERTIES 04 - AUTO SELECT";
@@ -2715,7 +2784,7 @@ public static partial class SdbSave
         foreach (var (name, r) in nowFrameSections.Where(kv => wasFrameSections.TryGetValue(kv.Key, out var o) && S(o, "Shape") != S(kv.Value, "Shape") && S(o, "FromFile") != "Yes"))
         {
             var shape = S(r, "Shape");
-            if (ShapeCode(shape) is not ({ } code and (1 or 6 or 7))) continue;
+            if (ShapeCode(shape) is not ({ } code and (1 or 6 or 7)) || Reshaped(name, r)) continue;
             var like = wasFrameSections.Values.FirstOrDefault(o => S(o, "Shape") == shape && S(o, "Material") == S(r, "Material") && S(o, "FromFile") != "Yes");
             var material = like is null ? S(r, "Material") : null;
             like ??= wasFrameSections.Values.FirstOrDefault(o => S(o, "Shape") == shape && S(o, "FromFile") != "Yes");
@@ -2778,6 +2847,28 @@ public static partial class SdbSave
             {
                 e.AddShellSection(name, from, type, t, bend, colour.Length > 0 ? Color(colour) : null, material, drill);
                 AreaMods(e, name, r);
+            });
+        }
+        // An area section given another type: its Type and the drilling freedom that goes with it, each where DB's and P15a's new sections
+        // have it; no save shows one changed, so it is named not proven (single changes test, 2026-12-23).
+        foreach (var (name, r) in ByKey(now, "AREA SECTION PROPERTIES", "Section"))
+        {
+            if (!wasShells.TryGetValue(name, out var o) || S(o, "Type") == S(r, "Type") && S(o, "AreaType") == S(r, "AreaType")) continue;
+            var (type, plane) = (S(r, "Type"), S(r, "AreaType") is "Plane" or "Asolid");
+            if (!plane && !SdbEdits.ShellTypes.ContainsKey(type) || plane && S(r, "CoordSys") is not ("" or "GLOBAL")) continue;
+            // A plate, a layered shell, a plane and an asolid have no drilling freedom in SAP2000's tables.
+            if (type.StartsWith("Plate", StringComparison.Ordinal) || type == "Shell-Layered" || plane) r.Remove("DrillDOF");
+            Handled("AREA SECTION PROPERTIES", o); Handled("AREA SECTION PROPERTIES", r);
+            double Or(string k, double other) => S(r, k).Length > 0 ? D(r, k) : other;
+            DoSection($"area section {name} changed to {(S(r, "AreaType") == "Asolid" ? "Asolid" : type)}", e =>
+            {
+                var temp = "\u0001" + name;
+                long? colour = S(r, "Color") is { Length: > 0 } word ? Color(word) : null;
+                if (plane) e.AddPlaneSection(temp, name, S(r, "AreaType") == "Asolid" ? "Asolid" : type, S(r, "AreaType") == "Asolid" ? D(r, "Arc") : D(r, "Thickness"), Or("MatAngle", 0), S(r, "InComp") != "No", colour, S(r, "Material"));
+                else e.AddShellSection(temp, name, type, D(r, "Thickness"), Or("BendThick", D(r, "Thickness")), colour, S(r, "Material"), S(r, "DrillDOF") is { Length: > 0 } dof ? dof == "Yes" : null);
+                e.ReplaceAreaSection(name, temp, S(r, "Notes"), plane ? null : Or("MatAngle", 0));
+                AreaMods(e, name, r);
+                e.SectionNotProven($"area section {name} changed to {(S(r, "AreaType") == "Asolid" ? "Asolid" : type)}");
             });
         }
         foreach (var name in wasShells.Keys.Where(n => !ByKey(now, "AREA SECTION PROPERTIES", "Section").ContainsKey(n))) { owned.Add(("Section", name)); Delete($"delete area section {name}", e => e.DeleteShellSection(name)); }
@@ -3053,21 +3144,29 @@ public static partial class SdbSave
         // New materials: SAP2000's own defaults for the type (PropMaterial.SetMaterial), then the Engine's values where
         // they differ from those defaults.
         var wasMaterials = ByKey(was, "MATERIAL PROPERTIES 01 - GENERAL", "Material");
-        foreach (var (name, r) in ByKey(now, "MATERIAL PROPERTIES 01 - GENERAL", "Material").Where(kv => !wasMaterials.ContainsKey(kv.Key)))
+        // One of the file given another type is made as a new one of that type, in the old one's place (single changes test, 2026-12-23).
+        bool Retyped(string name, Dictionary<string, string> r) => wasMaterials.TryGetValue(name, out var o) && S(o, "Type") != S(r, "Type");
+        foreach (var (name, r) in ByKey(now, "MATERIAL PROPERTIES 01 - GENERAL", "Material").Where(kv => !wasMaterials.ContainsKey(kv.Key) || Retyped(kv.Key, kv.Value)))
         {
-            var type = S(r, "Type") switch { "Steel" => 1, "Concrete" => 2, "Rebar" => 6, "Tendon" => 7, _ => 0 };
+            var again = wasMaterials.ContainsKey(name);
+            if (again)
+                foreach (var tables in new[] { was, now })
+                    foreach (var (t, rows) in tables.Where(kv => kv.Key.StartsWith("MATERIAL PROPERTIES", StringComparison.OrdinalIgnoreCase)))
+                        foreach (var x in rows.Where(x => S(x, "Material") == name)) Handled(t, x);
+            var type = S(r, "Type") switch { "Steel" => 1, "Concrete" => 2, "Other" => 3, "Rebar" => 6, "Tendon" => 7, _ => 0 };
             if (type == 0 || S(r, "SymType") is { Length: > 0 } sym && sym != "Isotropic" && sym != "Uniaxial") { No($"material {name} ({S(r, "Type")})"); continue; }
-            owned.Add(("Material", name));
+            if (!again) owned.Add(("Material", name));
             var colour = S(r, "Color");
             Dictionary<string, string>? Want(string table) => ByKey(now, table, "Material").GetValueOrDefault(name);
-            DoMaterial($"add material {name} ({S(r, "Type")})", e =>
+            DoMaterial(again ? $"material {name} changed to {S(r, "Type")}" : $"add material {name} ({S(r, "Type")})", e =>
             {
+                if (again) e.SetMaterialAside(name);
                 e.AddUserMaterial(name, type, Color(colour));
                 var got = CsiTableText.Parse(SdbModel.S2k(e.Model.Section(1), e.Model.File.Program, e.Model.File.Version).Text);
                 Dictionary<string, string>? Got(string table) => (got.GetValueOrDefault(table) ?? []).FirstOrDefault(x => S(x, "Material") == name);
                 bool Differs(string table, params string[] keys) => Want(table) is { } w && Got(table) is { } g && keys.Any(k => S(w, k) != S(g, k) && !(double.TryParse(S(w, k), NumberStyles.Float, CultureInfo.InvariantCulture, out var a) && double.TryParse(S(g, k), NumberStyles.Float, CultureInfo.InvariantCulture, out var b) && a == b));
                 const string basic = "MATERIAL PROPERTIES 02 - BASIC MECHANICAL PROPERTIES";
-                if (type is 1 or 2 && Differs(basic, "E1", "U12", "A1")) e.SetMaterialIsotropic(name, D(Want(basic)!, "E1"), D(Want(basic)!, "U12"), D(Want(basic)!, "A1"));
+                if (type is 1 or 2 or 3 && Differs(basic, "E1", "U12", "A1")) e.SetMaterialIsotropic(name, D(Want(basic)!, "E1"), D(Want(basic)!, "U12"), D(Want(basic)!, "A1"));
                 if (type is 6 or 7 && Differs(basic, "E1", "A1")) e.SetMaterialUniaxial(name, D(Want(basic)!, "E1"), D(Want(basic)!, "A1"));
                 if (Differs(basic, "UnitWeight")) e.SetMaterialWeightAndMass(name, 1, D(Want(basic)!, "UnitWeight"));
                 const string steel = "MATERIAL PROPERTIES 03A - STEEL DATA", concrete = "MATERIAL PROPERTIES 03B - CONCRETE DATA", rebar = "MATERIAL PROPERTIES 03E - REBAR DATA", tendon = "MATERIAL PROPERTIES 03F - TENDON DATA";
@@ -3080,6 +3179,7 @@ public static partial class SdbSave
                 // The rest the Engine gives, over SAP2000's defaults: strain hardening, damping, acceptance strains, notes (CPM-S355
                 // of the every-command run lost them on P01, 2026-12-23).
                 else FillNew(e, now, name, "Material", t => t.StartsWith("MATERIAL PROPERTIES 0", StringComparison.OrdinalIgnoreCase), k => k is not ("Material" or "Type" or "TempDepend" or "Color" or "GUID"));
+                if (again) e.PutMaterialInPlace(name);
             });
         }
         // A material of the file given another grade or other strengths. The coupled model's yield stress is the same number shown
@@ -3087,6 +3187,7 @@ public static partial class SdbSave
         foreach (var (name, r) in ByKey(now, "MATERIAL PROPERTIES 01 - GENERAL", "Material").Where(kv => wasMaterials.ContainsKey(kv.Key)))
         {
             var had = wasMaterials[name];
+            if (Retyped(name, r)) continue;
             if (Yes(r, "TempDepend") || Yes(had, "TempDepend")) continue;
             const string generalOf = "MATERIAL PROPERTIES 01 - GENERAL", coupledOf = "MATERIAL PROPERTIES 03J - COUPLED NONLINEAR VON MISES DATA";
             if (S(had, "Grade") != S(r, "Grade") && S(had, "Type") == S(r, "Type"))
@@ -3137,6 +3238,7 @@ public static partial class SdbSave
         foreach (var (name, r) in ByKey(now, "MATERIAL PROPERTIES 01 - GENERAL", "Material").Where(kv => wasMaterials.ContainsKey(kv.Key)))
         {
             var old = wasMaterials[name];
+            if (Retyped(name, r)) continue;
             if (!Yes(r, "TempDepend") && !Yes(old, "TempDepend")) continue;
             var both = new[] { was, now }.Select(t => t.Where(kv => kv.Key.StartsWith("MATERIAL PROPERTIES 0", StringComparison.OrdinalIgnoreCase) && !kv.Key.StartsWith("MATERIAL PROPERTIES 01 -", StringComparison.OrdinalIgnoreCase))
                 .SelectMany(kv => kv.Value.Where(x => S(x, "Material") == name).Select(x => (Table: kv.Key, Row: x))).ToList()).ToList();
@@ -3923,6 +4025,19 @@ public static partial class SdbSave
         {
             var (gone, added) = Diff(T(was, t), T(now, t));
             foreach (var r in gone.Concat(added)) if (Owned(r)) Handled(t, r);
+        }
+        // Concrete design overwrites changed: a row left to the program altogether says nothing, so each frame's is set by its own step.
+        {
+            const string overwrites = "OVERWRITES - CONCRETE DESIGN - ACI 318-19";
+            var had = ByKey(was, overwrites, "Frame");
+            foreach (var (frame, r) in ByKey(now, overwrites, "Frame"))
+            {
+                var old = had.GetValueOrDefault(frame);
+                if (old is not null && Row(old) == Row(r) || old is null && (Plain(overwrites, r) || Owned(r))) continue;
+                Handled(overwrites, r); if (old is not null) Handled(overwrites, old);
+                var set = r.Where(kv => kv.Key is not ("Frame" or "GUID") && (old is null || Value(S(old, kv.Key)) != Value(kv.Value))).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase);
+                Do($"frame {frame}'s concrete design overwrites: {string.Join(", ", set.Select(kv => $"{kv.Key} {kv.Value}"))}", e => e.SetConcreteOverwrites(frame, set));
+            }
         }
         // A row left over in the file with one of the same name in the Engine: its fields changed in place.
         foreach (var t in was.Keys.Intersect(now.Keys, StringComparer.OrdinalIgnoreCase).Where(t => !Covered.Contains(t)).ToList())

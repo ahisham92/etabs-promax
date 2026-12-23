@@ -110,7 +110,8 @@ public static partial class SdbSave
             if (old is not null && All(rows) == All(rowsWas) && (type is not (7 or 8) || modalOf == S(old, "ModalCase"))) continue;
             foreach (var (t, x) in rows.Concat(rowsWas)) handled(t, x);
             var prefix = type switch { 4 => SdbEdits.Spectrum, 5 or 6 => SdbEdits.ModalHistory, 7 or 8 => SdbEdits.DirectHistory, 2 or 16 => SdbEdits.StaticCase, _ => SdbEdits.BucklingCase };
-            var loadTable = prefix + "2 - LOAD ASSIGNMENTS";
+            // A static case has its loads in its first table, every other kind in its second (geometric nonlinearity of one there already, 2026-12-23).
+            var loadTable = prefix + (type is 2 or 16 ? "1" : "2") + " - LOAD ASSIGNMENTS";
             var what = $"{S(r, "Type")} load case {name}";
             if (old is null)
             {

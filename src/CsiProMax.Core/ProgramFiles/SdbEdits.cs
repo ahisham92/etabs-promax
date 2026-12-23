@@ -128,6 +128,10 @@ public sealed partial class SdbEdits
     /// <summary>The table text the file gives now (<see cref="SdbModel"/>), with where each value is kept.</summary>
     SdbModel.Result Tables() => SdbModel.S2k(root, Model.File.Program, Model.File.Version);
 
+    /// <summary>The same as rows of (field, value, place), with no text made.</summary>
+    Dictionary<string, List<List<(string Key, string Value, string From)>>> TableRows() => TableRows(out _);
+    Dictionary<string, List<List<(string Key, string Value, string From)>>> TableRows(out Func<string, IReadOnlyList<(long Code, string Word)>?> words) => SdbModel.Rows(root, Model.File.Program, Model.File.Version, out words);
+
     /// <summary>Sets one value of SAP2000's table text in the file, as SAP2000's own Interactive Database Editing does for
     /// one field of one row (Ahmed 2026-12-04: the writer toward every table of SAP2000's export). The place of the value is
     /// the one the reader takes it from (<see cref="SdbModel.Result.Sources"/>), so the writer knows exactly what the reader
@@ -140,7 +144,7 @@ public sealed partial class SdbEdits
     public string SetField(string table, int row, string field, string text)
     {
         if (!Proven(table, field)) throw Refused($"{table} {field}: no SAP2000 save has shown this field changed alone yet");
-        return PutField(table, row, field, text);
+        return PutField(table, row, field, text).Place;
     }
 
     static bool Proven(string table, string field) => ProvenFields.TryGetValue(table, out var proven) && proven.Contains(field, StringComparer.OrdinalIgnoreCase);
@@ -154,7 +158,9 @@ public sealed partial class SdbEdits
     public void ChangeRow(string table, IReadOnlyDictionary<string, string> was, IReadOnlyDictionary<string, string> to, bool ownOnly = false)
     {
         Unlocked();
-        var rows = CsiTables.CsiTableText.Parse(Tables().Text).GetValueOrDefault(table.ToUpperInvariant()) ?? throw Refused($"the table {table}: it is not read from the file yet");
+        var held = TableRows(out var words);
+        var rows = held.GetValueOrDefault(table)?.Select(r => { var d = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase); foreach (var (k, v, _) in r) d[k] = v; return d; }).ToList()
+            ?? throw Refused($"the table {table}: it is not read from the file yet");
         var keys = was.Where(k => k.Key != "GUID" && k.Value.Length > 0).ToList();
         var name = keys.Count > 0 ? $"{keys[0].Key} {keys[0].Value}" : "its row";
         // The row with every field of the old one; else the only one of its first field, the name of what the row is for.
@@ -162,29 +168,43 @@ public sealed partial class SdbEdits
         if (row < 0) throw new InvalidDataException($"{table} has no row of {name} as it was.");
         foreach (var (field, text) in to)
         {
-            PutField(table, row, field, text, ownOnly);
+            held = PutField(table, row, field, text, ownOnly, held, words).Rows;
             if (!Proven(table, field)) NotProven($"{table[..1]}{table[1..].ToLowerInvariant()}, {name}: {field} {text}");
         }
     }
 
-    string PutField(string table, int row, string field, string text, bool ownOnly = false)
+    /// <summary>The place written and the file's rows after it; <paramref name="before"/> are its rows now, when the caller has them.</summary>
+    (string Place, Dictionary<string, List<List<(string Key, string Value, string From)>>> Rows) PutField(string table, int row, string field, string text, bool ownOnly = false,
+        Dictionary<string, List<List<(string Key, string Value, string From)>>>? before = null, Func<string, IReadOnlyList<(long Code, string Word)>?>? words = null)
     {
-        var before = Tables();
-        var source = before.Sources.FirstOrDefault(s => s.Table.Equals(table, StringComparison.OrdinalIgnoreCase) && s.Row == row
-            && s.Field.Equals(field, StringComparison.OrdinalIgnoreCase))
-            ?? throw Refused($"{table} row {row + 1} {field}: its place in the file is not read yet");
-        var wanted = CsiTables.CsiTableText.Parse(before.Text)[source.Table];
-        var place = Locate(source.From) ?? throw Refused($"{source.Table} {field}: it is read from \"{source.From}\", not from one place");
+        if (before is null || words is null) before = TableRows(out words);
+        table = before.Keys.FirstOrDefault(k => k.Equals(table, StringComparison.OrdinalIgnoreCase)) ?? table;
+        var read = before.GetValueOrDefault(table) is { } had && row < had.Count ? had[row].FirstOrDefault(c => c.Key.Equals(field, StringComparison.OrdinalIgnoreCase)).From : null;
+        var source = (Table: table, From: read ?? throw Refused($"{table} row {row + 1} {field}: its place in the file is not read yet"));
+        // Spring links' colour, which SAP2000 keeps in two places beside each other with the same number (sap-vars w001): both are written.
+        var twice = System.Text.RegularExpressions.Regex.Match(source.From, @"^(\S+ bytes (\d+)-\d+) \(or (\d+) as well: SAP2000 keeps the colour in both");
+        // A place followed by the save that showed it is that place; so is the likelier of two that held the same number in every save (named not
+        // proven when written).
+        var cited = System.Text.RegularExpressions.Regex.Match(source.From, @"^(\S+(?: bytes? [\d-]+)?) \((?:sap-vars [vw]\d+|or [\d-]+: the same in the file compared)\)$");
+        var place = Locate(twice.Success ? twice.Groups[1].Value : cited.Success ? cited.Groups[1].Value : source.From) ?? throw Refused($"{source.Table} {field}: it is read from \"{source.From}\", not from one place");
         var (leaf, from, length, shift, list) = place;
         var kept = leaf.Bytes;
         var keptNumber = leaf.Number;
-        foreach (var write in shift > 0 ? Shifted(leaf, shift, text) : Candidates(leaf, from, length, list, text))
+        // The place's own list of words, where the reader has one: the word's code alone is tried, not each small code in turn.
+        var codes = list is null && words(source.From) is { } known && !long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out _) ? known.Where(w => w.Word.Equals(text, StringComparison.OrdinalIgnoreCase)).Select(w => w.Code).ToList() : null;
+        foreach (var write in codes is not null && shift == 0 ? codes.Select(n => SetCode(leaf, from, length, n)) : shift > 0 ? Shifted(leaf, shift, text) : Candidates(leaf, from, length, list, text))
         {
             write();
-            if (Gives(before.Text, source.Table, row, field, text))
+            if (twice.Success)
+            {
+                var b = (byte[])leaf.Bytes.Clone();
+                b.AsSpan(from, length).CopyTo(b.AsSpan(4 * int.Parse(twice.Groups[3].Value, CultureInfo.InvariantCulture)));
+                leaf.Bytes = b;
+            }
+            if (Gives(before, source.Table, row, field, text) is { } after)
             {
                 if (!ownOnly && source.Table.Equals("MATERIAL PROPERTIES 02 - BASIC MECHANICAL PROPERTIES", StringComparison.OrdinalIgnoreCase)) UniaxialAsTableImport();
-                return source.From;
+                return (source.From, after);
             }
             leaf.Bytes = kept;
             leaf.Number = keptNumber;
@@ -262,27 +282,28 @@ public sealed partial class SdbEdits
         throw new InvalidDataException($"{table} has no row with {key} = {value}.");
     }
 
-    /// <summary>True when the file now reads as before with only the one value (and values of the same row worked out from
-    /// it) different.</summary>
-    bool Gives(string before, string table, int row, string field, string text)
+    /// <summary>The file's rows, when it now reads as before with only the one value (and values of the same row worked out from
+    /// it) different; else null.</summary>
+    Dictionary<string, List<List<(string Key, string Value, string From)>>>? Gives(Dictionary<string, List<List<(string Key, string Value, string From)>>> was, string table, int row, string field, string text)
     {
-        var now = CsiTables.CsiTableText.Parse(Tables().Text);
-        var was = CsiTables.CsiTableText.Parse(before);
-        if (now.Count != was.Count) return false;
+        var now = TableRows();
+        if (now.Count != was.Count) return null;
         foreach (var (name, rows) in was)
         {
-            if (!now.TryGetValue(name, out var got) || got.Count != rows.Count) return false;
+            if (!now.TryGetValue(name, out var got) || got.Count != rows.Count) return null;
             for (var i = 0; i < rows.Count; i++)
             {
                 if (name == table && i == row)
                 {
-                    if (!got[i].TryGetValue(field, out var value) || !Same(value, text)) return false;
+                    if (got[i].FindIndex(c => c.Key.Equals(field, StringComparison.OrdinalIgnoreCase)) is var at && (at < 0 || !Same(got[i][at].Value, text))) return null;
                     continue;
                 }
-                if (got[i].Count != rows[i].Count || got[i].Any(c => !rows[i].TryGetValue(c.Key, out var v) || v != c.Value)) return false;
+                if (got[i].Count != rows[i].Count) return null;
+                for (var k = 0; k < rows[i].Count; k++)
+                    if (got[i][k].Key != rows[i][k].Key || got[i][k].Value != rows[i][k].Value) return null;
             }
         }
-        return true;
+        return now;
     }
 
     /// <summary>The same value: the same text, or the same number however it is written (0.15 and 1.5E-01).</summary>
@@ -766,7 +787,9 @@ public sealed partial class SdbEdits
     public void AddUserMaterial(string name, int type, long color)
     {
         Unlocked();
-        if (!UserMaterials.TryGetValue(type, out var d)) throw Refused($"a material of type {type}; the saves had steel (1), concrete (2), rebar (6) and tendon (7)");
+        // Of type Other no save shows SAP2000's own defaults: steel's elastic values, which the engineer's then replace (2026-12-23).
+        if (type == 3) NotProven($"material {name} of type Other");
+        if (!UserMaterials.TryGetValue(type == 3 ? 1 : type, out var d)) throw Refused($"a material of type {type}; the saves had steel (1), concrete (2), rebar (6) and tendon (7)");
         var units = root.Field("StartUp")?.Items?[0].Number; // 6 in every save, all made in kN and m
         // big-test pile P09 (Tonf, m: units 12): a new steel has the kN values divided by the gravity SAP2000 uses
         // (9.80665019960652, the gravity SetWeightAndMass uses), with G worked out again as E / (2 (1 + U)) and the
@@ -778,8 +801,10 @@ public sealed partial class SdbEdits
         if (materials.Any(m => m.Field("Name")?.Text.Equals(name, StringComparison.OrdinalIgnoreCase) == true)) throw new InvalidDataException($"The model already has a material {name}.");
         var template = materials.LastOrDefault(m => Is(m, "S_Material", 2) && m.Field("Type")?.Number == type)
             ?? (shapes?.Section(1).Field("Materials")?.Items ?? []).LastOrDefault(m => Is(m, "S_Material", 2) && m.Field("Type")?.Number == type)
+            ?? (type == 3 ? materials.LastOrDefault(m => Is(m, "S_Material", 2) && m.Field("Type")?.Number == 1) : null)
             ?? throw NoTemplate($"a material of type {type} (give a file that has one)");
         var mat = Clone(template);
+        mat.Field("Type")!.Number = type;
         SetText(mat.Field("Name")!, name);
         SetText(mat.Field("Guid")!, "");
         SetText(mat.Field("Notes")!, "");
@@ -812,6 +837,25 @@ public sealed partial class SdbEdits
         Recount("Materials");
     }
 
+    /// <summary>A material about to be given another type steps aside: the new one takes its name, then its place
+    /// (<see cref="PutMaterialInPlace"/>).</summary>
+    public void SetMaterialAside(string name) => SetText((List("Materials").Find(m => m.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no material {name}.")).Field("Name")!, "\u0001" + name);
+
+    /// <summary>The new material, last in the list, in the place of the one set aside, with its GUID: sections and objects name a material by
+    /// place, so they stay on it. No save shows a material's type changed, so it is named not proven (2026-12-23).</summary>
+    public void PutMaterialInPlace(string name)
+    {
+        var materials = List("Materials");
+        var at = materials.FindIndex(m => m.Field("Name")?.Text == "\u0001" + name);
+        var made = materials[^1];
+        if (at < 0 || made.Field("Name")?.Text != name) throw new InvalidDataException($"The model has no material {name} to change.");
+        SetText(made.Field("Guid")!, materials[at].Field("Guid")!.Text);
+        materials.RemoveAt(materials.Count - 1);
+        materials[at] = made;
+        Recount("Materials");
+        NotProven($"material {name} given another type");
+    }
+
     // ---------------------------------------------------------------- the engineer's own material values
     // pc-captures/sap-materials-2 (2026-12-04, SAP2000 26.3, a kN and m model): each call after SetMaterial (n001 to n009)
     // and on the model's own library material (n010 to n013) changes only the values below. The note, GUID, colour,
@@ -839,7 +883,7 @@ public sealed partial class SdbEdits
     public void SetMaterialIsotropic(string name, double e, double u, double a)
     {
         var m = MaterialNamed(name);
-        if (m.Field("Type")?.Number is not (1 or 2)) throw Refused($"SetMPIsotropic on a material of type {m.Field("Type")?.Number}; the saves had steel and concrete");
+        if (m.Field("Type")?.Number is not (1 or 2 or 3)) throw Refused($"SetMPIsotropic on a material of type {m.Field("Type")?.Number}; the saves had steel and concrete");
         var t0 = MaterialTemperature(m);
         // A new ratio: tonight's P1 save (2026-12-14) made CPM-C40 with SetMPIsotropic E 3100000, U 0.25 and SAP2000 kept
         // G12 1240000, E / (2 (1 + U)) exactly; so U and G are written together.
@@ -3154,6 +3198,13 @@ public sealed partial class SdbEdits
         var r = Blank("TYShModifier", 1);
         r.Items![0].Number = 1;
         var place = AreaPlace(area);
+        // An area that has modifiers already keeps its record, with the new values, as a frame does (single changes test, 2026-12-23: a second
+        // record was added beside the first).
+        if (root.Field("AreaModifiers")?.Items?.FirstOrDefault(x => Is(x, "TYShModifier", 1) && x.Field("Area")?.Number == place) is { } had)
+        {
+            SetDoubles(had.Field("Modifiers")!, modifiers);
+            return;
+        }
         r.Field("Area")!.Number = place;
         SetDoubles(r.Field("Modifiers")!, modifiers);
         Append("AreaModifiers", r, "Area", place, "area modifiers");
@@ -4863,11 +4914,11 @@ public sealed partial class SdbEdits
         // No section to copy (like null): an I/Wide Flange, a channel, a tee, an angle, a tube, a pipe or a cold formed shape starts from SAP2000 26.3's own I record, CPM-W10 as
         // PropFrame.SetISection saved it in P19c (pc-captures/sap-forms/P19, 2026-12-16), in the given material. DA's eight
         // tubes made so are SAP2000's records field for field, and so are the pile's five pipes in their sizes and values (2026-12-23).
-        if (like is null && (material is null || shape is not (1 or 2 or 3 or 4 or 6 or 7) && !cold)) throw Refused($"a new section of shape {shape} in a file with no section of that shape to copy");
+        if (like is null && (material is null || shape is not (1 or 2 or 3 or 4 or 6 or 7 or 10) && !cold)) throw Refused($"a new section of shape {shape} in a file with no section of that shape to copy");
         if (like is null && sections.Any(s => s.Class == "SECTIONARRAY" && s.Format != 7)) throw Refused($"a new steel section {name} in a file whose sections are not SAP2000 26.3's record (P19c's)");
         var sibling = like is null ? Model.Layouts.ReadRecord(ISectionSeed, Model.Version)
             : sections.FirstOrDefault(s => s.Field("Name")?.Text == like) ?? throw new InvalidDataException($"The model has no frame section {like}.");
-        var open = shape is 2 or 3 or 4 || cold || like is null && shape is (6 or 7) && sibling.Field("Shape")!.Number != shape;
+        var open = shape is 2 or 3 or 4 || cold || (like is null && shape is (6 or 7) || shape == 10) && sibling.Field("Shape")!.Number != shape;
         if (!Is(sibling, "SECTIONARRAY", 7) || (open ? sibling.Field("Concrete")?.Class is not null || sibling.Field("Shape")!.Number is not (1 or 6 or 7) : sibling.Field("Shape")!.Number != shape)
             || !open && shape is not (1 or 6 or 7 or 10))
             throw Refused($"a section like {like} of shape {shape}");
@@ -4885,6 +4936,8 @@ public sealed partial class SdbEdits
         if (open)
         {
             section.Field("Shape")!.Number = shape;
+            // A General section from a steel shape's record, in a file with none (single changes test, 2026-12-23).
+            if (shape == 10) NotProven($"frame section {name.TrimStart('\u0001')} (General) in a file with no General section");
             foreach (var at in Enumerable.Range(11, 16).Concat(Enumerable.Range(37, 18)).Append(62).Append(63)) if (f[at].Kind == Kind.Double) SetDouble(f[at], 0);
         }
         foreach (var (field, value) in fields)
@@ -4943,6 +4996,77 @@ public sealed partial class SdbEdits
         for (var i = 0; i < m.Count && i < modifiers.Length; i++) SetDouble(m[i], modifiers[i]);
         sections[at] = section;
         Recount("FrameSections");
+    }
+
+    /// <summary>Puts the area section just added in the place of another, under its name, id and notes, so the areas keep it
+    /// (as <see cref="ReplaceFrameSection"/> does). <paramref name="shellAngle"/>: a shell's material angle; null for a plane or asolid.</summary>
+    public void ReplaceAreaSection(string name, string added, string notes, double? shellAngle)
+    {
+        Unlocked();
+        var shells = List("ShellSections");
+        var at = shells.FindIndex(s => s.Field("Name")?.Text == name);
+        if (at < 0 || shells[^1].Field("Name")?.Text != added) throw new InvalidDataException($"The model has no area section {name} to change.");
+        var section = shells[^1];
+        shells.RemoveAt(shells.Count - 1);
+        SetText(section.Field("Name")!, name);
+        SetText(section.Items![1], shells[at].Items![1].Text);
+        SetText(section.Field("Notes")!, notes);
+        if (shellAngle is { } angle)
+        {
+            // A plane or asolid turned into a shell: its kind, arc and own angle go.
+            section.Items[12].Bytes = new byte[section.Items[12].Bytes.Length];
+            SetDouble(section.Items[9], 0); SetDouble(section.Items[10], 0);
+            SetDouble(section.Field("MatAngle")!, angle);
+        }
+        shells[at] = section;
+        Recount("ShellSections");
+    }
+
+    /// <summary>Sets some of a frame's concrete design overwrites (ACI 318-19) in its 830-byte record: each number, the design section's place and
+    /// the frame type is kept as minus itself when set, and as the program's own positive number when not (SdbModel.ConcreteOverwrites,
+    /// w006 to w008). A frame with no record gets one, as a new frame of D19011 does (N01 to N04).</summary>
+    public void SetConcreteOverwrites(string frame, IReadOnlyDictionary<string, string> set)
+    {
+        Unlocked();
+        string[] numbers = ["RLLF", "XLMajor", "XLMinor", "XKMajor", "XKMinor", "CmMajor", "CmMinor", "DnsMajor", "DnsMinor", "DsMajor", "DsMinor"];
+        var frames = List("Frames");
+        var place = frames.FindIndex(x => x.Items![0].Text == frame) + 1;
+        if (place == 0) throw new InvalidDataException($"The model has no frame {frame}.");
+        if (Nested(root, "ConcreteOverwrites") is not { Items: { } list } holder) throw NoTemplate("the concrete design overwrites");
+        static byte[] Block(Value o) => o is { Format: 12, Items: [{ Kind: Kind.Raw, Bytes.Length: 830 } raw] } ? raw.Bytes : throw NoTemplate("a concrete design overwrite of the shape SAP2000 26.3 saved");
+        var f = frames[place - 1].Items!;
+        var own = list.Find(o => BinaryPrimitives.ReadInt32LittleEndian(Block(o)) == place);
+        if (own is null)
+        {
+            if (list.Count == 0) throw NoTemplate("a concrete design overwrite");
+            own = Clone(list[^1]);
+            var made = (byte[])NewConcreteOverwrite.Clone();
+            BinaryPrimitives.WriteInt32LittleEndian(made, place);
+            BinaryPrimitives.WriteInt32LittleEndian(made.AsSpan(4), (int)f[FSection].Number);
+            own.Items![0].Bytes = made;
+            list.Add(own);
+            Count(holder);
+            (f[FOverwrite].Number, f[FMesh].Number) = (2, list.Count);
+        }
+        var b = (byte[])Block(own).Clone();
+        foreach (var (field, text) in set)
+        {
+            var free = text.StartsWith("Prog", StringComparison.OrdinalIgnoreCase);
+            if (field.Equals("DesignSect", StringComparison.OrdinalIgnoreCase))
+            {
+                var section = free ? (int)f[FSection].Number : -(List("FrameSections").FindIndex(s => s.Field("Name")?.Text == text) + 1);
+                if (section == 0) throw new InvalidDataException($"The model has no frame section {text}.");
+                BinaryPrimitives.WriteInt32LittleEndian(b.AsSpan(4), section);
+            }
+            else if (field.Equals("FrameType", StringComparison.OrdinalIgnoreCase))
+                BinaryPrimitives.WriteInt32LittleEndian(b.AsSpan(8), free ? BinaryPrimitives.ReadInt32LittleEndian(NewConcreteOverwrite.AsSpan(8)) : text.Equals("Sway Special", StringComparison.OrdinalIgnoreCase) ? -1
+                    : throw Refused($"frame {frame}'s frame type {text} (Design > Concrete Frame Design > View/Revise Overwrites: only Sway Special is in SAP2000 26.3's saves)"));
+            else if (Array.FindIndex(numbers, n => n.Equals(field, StringComparison.OrdinalIgnoreCase)) is >= 0 and var k && double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && v >= 0)
+                BinaryPrimitives.WriteDoubleLittleEndian(b.AsSpan(24 + 8 * k), v > 0 ? -v : Math.Abs(BinaryPrimitives.ReadDoubleLittleEndian(NewConcreteOverwrite.AsSpan(24 + 8 * k))));
+            else throw Refused($"frame {frame}'s concrete design overwrite {field} {text}");
+            NotProven($"concrete design overwrite {field}");
+        }
+        own.Items![0].Bytes = b;
     }
 
     /// <summary>An I section's torsion constant as SAP2000 keeps it: each plate L t³ (1/3 - 0.21 t/L), the web between the
