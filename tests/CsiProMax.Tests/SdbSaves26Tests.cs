@@ -849,6 +849,17 @@ static partial class SdbSaves26Tests
             No("a V2 hinge on a frame", () => e.AssignUserHinge("1", "V2", 0.1));
             No("a V2 hinge in place of an M3 one frames have", () => e.SetHingeM3("CPM-H10", v2));
         });
+        if (File.Exists(Path.Combine(folder, "Z4.sdb"))) yield return ("sdb saves26: what no save shows of multi-step loads, additional modal damping, typed surfaces and auto select lists is said to be not proven (CPM_SAP_SAVES26)", () =>
+        {
+            void Says(string save, string what, Action<SdbEdits> edit) { var e = new SdbEdits(ProgramModel.Open(Path.Combine(folder, save + ".sdb"))); edit(e); if (!e.Unproven.Any(u => u.Contains(what))) throw new Exception($"{what}: said {string.Join("; ", e.Unproven)}"); }
+            Says("Z4", "Repeat Range", e => e.SetMultiStepLoads("MSN", [new("DEAD", 1, Extrapolate: "Repeat Range")]));
+            Says("W1", "additional modal damping", e => e.SetCaseDamping(ProgramModelCase("W1", 7), new([], null, []), true, "MODAL"));
+            Says("Z6a", "even number", e => e.SetAutoSelect("AUTO1", ["I1", "I2"]));
+            var clean = new SdbEdits(ProgramModel.Open(Path.Combine(folder, "Z4.sdb")));
+            clean.SetMultiStepLoads("MSN", [new("DEAD", 1.2, true, 2, 7, 3)]);
+            if (clean.Unproven.Count > 0) throw new Exception("Z4's own load is said to be not proven");
+            string ProgramModelCase(string save, int type) => ProgramModel.Open(Path.Combine(folder, save + ".sdb")).Section(1).Field("LoadCases")!.Items!.First(c => c.Field("Type")!.Number == type).Field("Name")!.Text;
+        });
         // W9's two histories have no load, which the Engine gives no case for.
         yield return ("sdb saves26: W9's starts from a nonlinear case save into W5 through the Engine (CPM_SAP_SAVES26)", () => Saved(folder, "W5", "W9", ["NLD-ST", "LD-ST"], "CASE - ", "LOAD CASE DEFINITIONS"));
         yield return ("sdb saves26: a direct history starts from a nonlinear static case as in W9 (CPM_SAP_SAVES26)", () => Same(folder, "W9", "W9", e =>

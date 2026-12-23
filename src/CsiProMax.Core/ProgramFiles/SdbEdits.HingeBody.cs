@@ -623,6 +623,8 @@ public sealed partial class SdbEdits
         // A new one stands before the hinges generated for frames, not last (Y1d).
         if (p < 0) { AddDefaultHingeM3(name); p = list.FindIndex(h => h.Field("Name")?.Text == name); }
         list[p].Items![^1].Bytes = hinge.Bytes();
+        if (hinge.Type is 7 or 10 && rows.Tables.Any(t => t.Table.StartsWith(T12, StringComparison.OrdinalIgnoreCase) && t.Rows.Count > 0))
+            NotProven($"hinge property {name} with a typed {HingeTypes[hinge.Type]} surface: only P-M3 and M2-M3 ones were in a save");
     }
 
     /// <summary>All of a hinge's rows with the ones given in them, SAP2000's defaults in the rest; null when no save shows them.</summary>
