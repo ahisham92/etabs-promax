@@ -64,6 +64,8 @@ public static class ProgramModelOpen
             CsiProMax.ProgramFiles.EdbSave.TakeSlabRebars(model, records);
             // Strain gauges: opened without them, the next save took them for deleted and took them off the file (2026-12-23).
             CsiProMax.ProgramFiles.EdbSave.TakeGauges(model, records);
+            // A code's spectrum opens in its own form with its inputs, and stays that code's function when it is changed.
+            CsiProMax.ProgramFiles.EtabsFunctionRecords.IntoModel(model, records);
             CsiProMax.ProgramFiles.EdbSave.TakePanels(model, records); // slab panels the file itself holds
             CsiProMax.ProgramFiles.EdbSave.TakeConnection(model, records);
             CsiProMax.ProgramFiles.EdbSave.TakeJoistCode(model, records);

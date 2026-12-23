@@ -22,6 +22,8 @@
     <!-- SAP2000's own tables and fields, from its XML file of table and field keys (SapTableKeys). -->
     <EmbeddedResource Include="Seeds/tables-sap2000.txt" LogicalName="tables-sap2000.txt" />
     <EmbeddedResource Include="Seeds/functions-sap2000.txt" LogicalName="functions-sap2000.txt" />
+    <!-- Where ETABS keeps the values of its codes' and generated functions (EtabsFunctionRecords). -->
+    <EmbeddedResource Include="Seeds/functions-etabs.txt" LogicalName="functions-etabs.txt" />
     <!-- The record layouts of the programs' own model files (.edb ...), learnt from files saved by the programs. -->
     <EmbeddedResource Include="Seeds/layouts-etabs.txt" LogicalName="layouts-etabs.txt" />
     <!-- Layout lines kept in files of their own, read with layouts-etabs.txt (RecordLayouts.Shipped). -->

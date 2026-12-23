@@ -60,14 +60,13 @@ public sealed partial class EdbEdits
     }
 
     /// <summary>Gives a slab or wall property layers: modelling type 6, no membrane or bending thickness, and the layer records
-    /// (L10 to L12). <paramref name="slabType"/> is null for a wall.</summary>
+    /// (L10 to L12). One that is there keeps its type, ribs, membrane and bending thickness, as ETABS's own table left them on eight slabs and a wall (GP8). <paramref name="slabType"/> is null for a wall.</summary>
     public void SetShellLayers(string name, string? slabType, IReadOnlyList<ShellLayer> layers)
     {
         var p = SlabRecord(name);
         if (IsSafe20 || !Is(p, "ShellProperty", 10)) throw Refused($"layers on {name}: no save of {(IsSafe20 ? "SAFE 20.1" : "this format")} shows how it keeps them");
         if (p.Items![4].Number != (slabType is null ? 3 : 1)) throw Refused($"layers on {name}, which is another kind of property");
         if (layers.Count == 0) throw Refused($"layered property {name} without layers");
-        if (slabType is "Ribbed" or "Waffle") throw Refused($"layers on the {slabType.ToLowerInvariant()} slab {name}: its ribs already say what it is made of");
         var records = LayerRecords(layers);
         if (slabType is not null)
         {
@@ -75,11 +74,9 @@ public sealed partial class EdbEdits
             p.Items[5].Number = 0;
         }
         p.Items[6].Number = LayeredModel;
-        SetDouble(p.Field("MembraneThickness")!, 0);
-        SetDouble(p.Field("BendingThickness")!, 0);
         p.Field("LayerCount")!.Number = layers.Count;
         p.Field("Layers")!.Items = records;
-        NotProvenInEtabs($"layers of {(slabType is null ? "wall" : "slab")} property {name} changed");
+        NotProvenIn227($"layers of {(slabType is null ? "wall" : "slab")} property {name} changed");
         Changed();
     }
 
@@ -99,6 +96,18 @@ public sealed partial class EdbEdits
         var d = Model.Section(1).Items![DiaphragmList].Items?.FirstOrDefault(x => x.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no diaphragm {name}.");
         if (!Is(d, "Diaphragm", 1)) throw NoTemplate("a diaphragm of format 1");
         d.Field("SemiRigid")!.Number = semiRigid ? 1 : 0;
+        Changed();
+    }
+
+    /// <summary>The thickness between the ribs a slab's record holds, or half the overall depth where that is not less than the depth.</summary>
+    internal double PlateUnderLayers(string name, double depth) => SlabRecord(name).Items![28].Double is var t && t > 0 && t < depth ? t : depth / 2;
+
+    /// <summary>A wall's automatic rigid zone: the last value of its time dependent record (C RZN and C RZY of GP8).</summary>
+    public void SetWallRigidZone(string name, bool on)
+    {
+        var p = SlabRecord(name);
+        if (p.Items![4].Number != 3 || p.Field("TimeDependent")?.Items is not { Count: 5 } t) throw NoTemplate($"the automatic rigid zone of {name}");
+        t[4].Number = on ? 1 : 0;
         Changed();
     }
 
