@@ -912,7 +912,7 @@ public static class SdbModel
             {
                 var l = links[i];
                 var name = l.Field("Name")!.Text;
-                if (SdbEdits.FdPoints(l) is not { } points) { notes.Add($"Frequency dependent link property {name} has frequency points between two directions; they are not learnt yet, so it is left out."); continue; }
+                if (SdbEdits.FdPoints(l) is not { } points) { notes.Add($"Frequency dependent link property {name} has a record of a form no save shows, so it is left out."); continue; }
                 var from = $"FDLinkProperties[{i}]";
                 var g = Row("LINK FREQUENCY DEPENDENT PROPERTIES 01 - GENERAL");
                 Add(g, "Link", name, from + ".Name");
@@ -925,11 +925,11 @@ public static class SdbModel
                     var d = Row("LINK FREQUENCY DEPENDENT PROPERTIES 02 - DETAILS");
                     Add(d, "Link", name, from + ".Name");
                     var term = from + $".Terms[{Array.IndexOf(SdbEdits.FdDofs, p.Dof)}]";
-                    var turn = p.Dof[0] == 'R'; // V4: a rotation's are RotK and RotC
+                    var kind = SdbEdits.FdField(p.Dof); // V4: a rotation's are RotK and RotC; Y3b: U1R2's TransRotK and TransRotC
                     Add(d, "DOF", p.Dof, term);
                     Add(d, "Frequency", N(p.Frequency), term + ".1");
-                    Add(d, turn ? "RotK" : "TransK", N(p.K), term + ".2");
-                    Add(d, turn ? "RotC" : "TransC", N(p.C), term + ".3");
+                    Add(d, kind + "K", N(p.K), term + ".2");
+                    Add(d, kind + "C", N(p.C), term + ".3");
                 }
             }
         }
@@ -1423,7 +1423,7 @@ public static class SdbModel
         }
 
         // Frames with a user-defined hinge (P12, 2026-12-14): Assign > Frame > Hinges' rows, the property assigned being the
-        // one the generated hinge came from (its record's whole number at byte 7391, 1-based) or the hinge itself.
+        // one at the first place of its record (Y1c, 2026-12-23: 2 became 1 when the property before it went), the generated hinge at the second.
         void FrameHinges()
         {
             var br = model.Field("BR");
@@ -1446,17 +1446,11 @@ public static class SdbModel
                 if (a.Field("DistType") is not { } dt || dt.Number is 0 or 1) continue; // 1 none, 0 a new frame of an analysed model (B01)
                 var frame = frames[i].Field("Name")!.Text;
                 var held = a.Field("Hinges")?.Items ?? [];
-                if (dt.Number != 5 || held.Count != 1 || held[0].Items?[0].Bytes is not { Length: 56 } x || BitConverter.ToInt32(x, 8) != 6)
+                if (dt.Number != 5 || held.Count != 1 || held[0].Items?[0].Bytes is not { Length: 56 } x || BitConverter.ToInt32(x, 8) is not (6 or 0))
                 { notes.Add($"Frame {frame}'s hinges are not one user-defined Moment M3 hinge; they are not learnt yet, so they are left out."); continue; }
-                var k = BitConverter.ToInt32(x, 4);
+                var k = BitConverter.ToInt32(x, 0);
                 if (k < 1 || k > props.Count) { notes.Add($"Frame {frame}'s hinge names no hinge property; left out."); continue; }
                 var p = props[k - 1];
-                if (p.Items?[^1].Bytes is { Length: 7410 } pb && BitConverter.ToInt32(pb, 7395) == 2)
-                {
-                    var src = BitConverter.ToInt32(pb, 7391);
-                    if (src < 1 || src > props.Count) { notes.Add($"Frame {frame}'s generated hinge names no hinge property; left out."); continue; }
-                    p = props[src - 1];
-                }
                 var from = $"BR.FrameHinges[{i}]";
                 var r0 = Row("FRAME HINGE ASSIGNS 00 - HINGE DISTRIBUTION TYPE");
                 Add(r0, "Frame", frame, $"Frames[{i}].Name");
@@ -1464,7 +1458,7 @@ public static class SdbModel
                 var r = Row("FRAME HINGE ASSIGNS 02 - USER DEFINED PROPERTIES");
                 Add(r, "Frame", frame, $"Frames[{i}].Name");
                 Add(r, "HgeDistrTyp", "User Defined", from + ".DistType 5");
-                Add(r, "AssignProp", p.Field("Name")!.Text, from + ".Hinges[0] byte 4 (the hinge property's place)");
+                Add(r, "AssignProp", p.Field("Name")!.Text, from + ".Hinges[0] byte 0 (the hinge property's place)");
                 Add(r, "SaveFibResp", "Yes", "P12");
                 Add(r, "DistType", "RelDist", "P12");
                 Add(r, "RelDist", N(BitConverter.ToDouble(x, 16)), from + ".Hinges[0] byte 16");
@@ -1480,13 +1474,16 @@ public static class SdbModel
             var (cuts, level) = (br.Field("SectionCuts")!.Number, br.Field("RefinementLevel")!.Number);
             var (group, frames, reduce) = (br.Field("DisplacementGroup")?.Number ?? 1, br.Field("FrameCorrespondence")?.Number ?? 0, br.Field("Reduce")!.Number);
             var kept = br.Items![1].Bytes is { Length: 31 } b ? SdbEdits.MovingResultPlaces.ToDictionary(p => p.Field, p => (long)BitConverter.ToInt32(b, p.At)) : [];
-            if (cuts == 0 && level == 0 && group == 1 && frames == 0 && reduce == 0 && kept.Values.All(k => k == 1)) return;
+            var with = SdbEdits.MovingResultCorrespondence.Where(p => br.Items![p.Block].Bytes is { } x && x.Length > p.At && x[p.At] == 1).Select(p => p.Field).ToList();
+            if (cuts == 0 && level == 0 && group == 1 && frames == 0 && reduce == 0 && with.Count == 0 && kept.Values.All(k => k == 1)) return;
             var row = Row("BRIDGE RESPONSE");
             foreach (var f in SdbEdits.MovingResultGroups)
-                if (f == "Displs") Add(row, f, Name(List(model, "Groups"), group, "Moving Load Case Results Saved's displacement group"), "BR.DisplacementGroup -> Groups (W8)");
-                else if (kept.TryGetValue(f, out var place) && place != 1) Add(row, f, Name(List(model, "Groups"), place, $"Moving Load Case Results Saved's group for {f}"), "BR.1 -> Groups (X10a, X10b)");
+                if ((f == "Displs" ? group : kept.GetValueOrDefault(f, 1)) == 0) Add(row, f, "None", "0, not proven");
+                else if (f == "Displs") Add(row, f, Name(List(model, "Groups"), group, "Moving Load Case Results Saved's displacement group"), "BR.DisplacementGroup -> Groups (W8)");
+                else if (kept.TryGetValue(f, out var place) && place != 1) Add(row, f, Name(List(model, "Groups"), place, $"Moving Load Case Results Saved's group for {f}"), "BR.1 -> Groups (X10a, X10b, Y7a to Y7e)");
                 else Add(row, f, "ALL", "ALL in every save");
             if (frames != 0) Add(row, "Correspond", "Yes", "BR.FrameCorrespondence (W8)");
+            foreach (var f in with) Add(row, f, "Yes", "not proven");
             Add(row, "SectCut", Yes(cuts), "BR.SectionCuts");
             Add(row, "CalcMethod", level == 0 ? "Exact" : N(level), "BR.RefinementLevel");
             Add(row, "NegLoadsOK", Yes(reduce), "BR.Reduce (W8)");
@@ -1946,7 +1943,7 @@ public static class SdbModel
                 Add(p, "Link", name, from + ".Name");
                 Add(p, "LinkProp", Name(props, l.Field("Property")!.Number, $"Link {name}'s property"), from + ".Property -> LinkProperties");
                 Add(p, "LinkFDProp", l.Items![4].Number == 0 ? "None" : Name(List(model, "FDLinkProperties"), l.Items[4].Number, $"Link {name}'s frequency dependent property"), from + ".4 -> FDLinkProperties (P19a: 0; X4c: 1)");
-                Add(p, "PropMod", "1", from + " (P19a: 1)");
+                Add(p, "PropMod", N(l.Items[5].Double), from + ".5 (P19a: 1; Y3c: 2)");
             }
         }
 

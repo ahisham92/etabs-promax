@@ -1471,10 +1471,11 @@ public static class EngineRun
         if (program != CsiProgram.Etabs && program != CsiProgram.Sap2000 && !(program == CsiProgram.Safe && CsiProMax.ProgramFiles.EdbEdits.SafeProven)) return (null, []);
         try
         {
-            var r = program == CsiProgram.Sap2000
-                ? Same(CsiProMax.ProgramFiles.SdbSave.Save(source, model, copy))
+            var sap = program == CsiProgram.Sap2000 ? CsiProMax.ProgramFiles.SdbSave.Save(source, model, copy) : null;
+            var r = sap is not null
+                ? Same(sap)
                 : Same(CsiProMax.ProgramFiles.EdbSave.Save(source, model, copy));
-            if (r.Written) return (copy, [$"The Engine wrote {r.Edits.Count} change(s) into a copy of {Path.GetFileName(source)} itself: {string.Join("; ", r.Edits.Take(8))}{(r.Edits.Count > 8 ? " ..." : "")}"]);
+            if (r.Written) return (copy, [$"The Engine wrote {r.Edits.Count} change(s) into a copy of {Path.GetFileName(source)} itself: {string.Join("; ", r.Edits.Take(8))}{(r.Edits.Count > 8 ? " ..." : "")}{OfflineEtabs.UnprovenSaid(sap?.NotProven, program.Name)}"]);
             return (null, r.Refused.Count == 0 ? [] : [$"The Engine could not write every change into {Path.GetFileName(source)} itself ({string.Join("; ", r.Refused.Take(4))}{(r.Refused.Count > 4 ? " ..." : "")}), so the model goes in as its text file."]);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException or InvalidOperationException or ArgumentException or KeyNotFoundException)

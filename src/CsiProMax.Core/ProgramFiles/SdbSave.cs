@@ -17,7 +17,11 @@ public static partial class SdbSave
 {
     /// <summary><paramref name="Saved"/> is the written file's model, read back: what the Engine holds from then on (what
     /// SAP2000 adds of itself with a change, such as the load case of a new pattern, is in it).</summary>
-    public sealed record Result(bool Written, IReadOnlyList<string> Edits, IReadOnlyList<string> Refused, StructuralModel? Saved = null);
+    public sealed record Result(bool Written, IReadOnlyList<string> Edits, IReadOnlyList<string> Refused, StructuralModel? Saved = null)
+    {
+        /// <summary>The changes written as the nearest SAP2000 save has them, no save showing their own (SdbEdits.Unproven).</summary>
+        public IReadOnlyList<string> NotProven { get; init; } = [];
+    }
 
     /// <summary>The file's model, read without the program, as the Engine opens it.</summary>
     public static StructuralModel Open(string path) => Open(ProgramFile.Read(path), Path.GetFileNameWithoutExtension(path));
@@ -521,7 +525,7 @@ public static partial class SdbSave
         // The solver's files of the old results go, as SAP2000 deletes them when it unlocks a model.
         if (edits.Any(e => e.StartsWith("results cleared", StringComparison.Ordinal)))
             try { SdbEdits.DeleteResultFiles(output); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-        return new Result(true, edits, [], back);
+        return new Result(true, edits, [], back) { NotProven = writer.Unproven };
     }
 
     /// <summary>Rows whose only difference is the GUID SAP2000 gives a new row are the same row. Notes is free text with
@@ -1498,6 +1502,16 @@ public static partial class SdbSave
             if (wasEdges.TryGetValue(name, out var olde)) Handled("SOLID EDGE CONSTRAINT ASSIGNMENTS", olde);
             owned.Add(("Solid", name));
             Delete($"delete solid {name}", e => e.DeleteSolid(name));
+        }
+        // Links before the joints they join (Y3a, 2026-12-23: L1 of X4a, with another link after it).
+        var linksLeft = ByKey(now, "CONNECTIVITY - LINK", "Link");
+        var goneLinks = ByKey(was, "CONNECTIVITY - LINK", "Link").Keys.Where(n => n.Length > 0 && !linksLeft.ContainsKey(n)).ToHashSet(StringComparer.Ordinal);
+        foreach (var name in goneLinks)
+        {
+            owned.Add(("Link", name));
+            foreach (var t in new[] { "CONNECTIVITY - LINK", "LINK PROPERTY ASSIGNMENTS" })
+                foreach (var x in T(was, t).Where(x => S(x, "Link") == name)) Handled(t, x);
+            Delete($"delete link {name}", e => e.DeleteLink(name));
         }
         // Cables before the joints: a cable takes the joints made with it, as a frame does.
         var wasCablesDrawn = ByKey(was, "CONNECTIVITY - CABLE", "Cable");
@@ -2878,7 +2892,7 @@ public static partial class SdbSave
             }
             // A new frequency dependent link with the window's defaults (its "01 - General" row only: colour, GUID, notes),
             // or the deletion of one, is written (P1 CPM-FD1, pc-captures/tonight 2026-12-14), and so are frequency points of
-            // U1 to R3 ("02 - Details", S14c FD1 and V4's three, 2026-12-22). Points between two directions have no save and stay refused by name.
+            // every direction and between two ("02 - Details", S14c FD1 and V4's three, 2026-12-22, and Y3b's U1R2, 2026-12-23).
             if (what.StartsWith("frequency dependent link property ", StringComparison.Ordinal))
             {
                 var fd = what["frequency dependent link property ".Length..].Split(" (")[0];
@@ -2888,7 +2902,7 @@ public static partial class SdbSave
                 var (had, has) = (Of(was), Of(now));
                 var general = has.Where(x => x.Table.Equals("LINK FREQUENCY DEPENDENT PROPERTIES 01 - GENERAL", StringComparison.OrdinalIgnoreCase)).Select(x => x.Row).ToList();
                 var details = has.Where(x => x.Table.Equals("LINK FREQUENCY DEPENDENT PROPERTIES 02 - DETAILS", StringComparison.OrdinalIgnoreCase)).Select(x => x.Row).ToList();
-                static string Of2(Dictionary<string, string> d, string what) => (S(d, "DOF").StartsWith("R", StringComparison.OrdinalIgnoreCase) ? "Rot" : "Trans") + what;
+                static string Of2(Dictionary<string, string> d, string what) => SdbEdits.FdField(S(d, "DOF").ToUpperInvariant()) + what;
                 bool Nought(string v) => v.Length == 0 || Value(v) == "0";
                 if (general.Count == 1 && general.Count + details.Count == has.Count && S(general[0], "Color").Length > 0
                     && general[0].All(kv => kv.Value.Length == 0 || kv.Key is "Link" or "Color" or "GUID" or "Notes")
@@ -3012,22 +3026,22 @@ public static partial class SdbSave
             var assign = T(now, "LINK PROPERTY ASSIGNMENTS").Where(x => S(x, "Link") == name).ToList();
             var prop = assign.Count == 1 ? S(assign[0], "LinkProp") : "";
             var (ji, jj) = (S(r, "JointI"), S(r, "JointJ"));
+            var modifier = assign.Count == 1 && S(assign[0], "PropMod").Length > 0 ? D(assign[0], "PropMod") : 1;
             var others = now.Where(kv => kv.Key is not ("CONNECTIVITY - LINK" or "LINK PROPERTY ASSIGNMENTS") && kv.Value.Any(x => S(x, "Link") == name)).Select(kv => kv.Key).ToList();
-            if (prop.Length == 0 || ji.Length == 0 || jj.Length == 0 || ji == jj || others.Count > 0
-                || S(assign[0], "PropMod").Length > 0 && D(assign[0], "PropMod") != 1)
+            if (prop.Length == 0 || ji.Length == 0 || jj.Length == 0 || ji == jj || others.Count > 0)
             {
                 No($"new link {name} ({(ji == jj || jj.Length == 0 ? "one joint" : $"{ji} to {jj}")}{(prop.Length > 0 ? ", " + prop : ", no property")}" +
-                    $"{(others.Count > 0 ? "; " + string.Join(", ", others) : "")}): only a link between two joints with a property and modifier 1 was in the saves (P19a)");
+                    $"{(others.Count > 0 ? "; " + string.Join(", ", others) : "")}): only a link between two joints with a property was in the saves (P19a)");
                 continue;
             }
             var fd = S(assign[0], "LinkFDProp") is { Length: > 0 } given && given != "None" ? given : null;
-            Do($"add link {name} from {ji} to {jj} ({prop}{(fd is null ? "" : ", " + fd)})", e => { e.AddLink(name, ji, jj, prop); if (fd is not null) e.SetLinkFdProperty(name, fd); });
+            Do($"add link {name} from {ji} to {jj} ({prop}{(fd is null ? "" : ", " + fd)})", e => { e.AddLink(name, ji, jj, prop); if (fd is not null) e.SetLinkFdProperty(name, fd); if (modifier != 1) e.SetLinkModifier(name, modifier); });
         }
         // A link the file has, given another link property (LinkObj.SetProperty), is written as SAP2000 26.3 saved it in P20a
         // (pc-captures/sap-forms/P20, 2026-12-16; SdbEdits.SetLinkProperty) when that is all that changed: its frequency
-        // dependent property None and modifier 1 before and after. Any other change of a link the file has (its joints,
+        // dependent property (X4c) and its modifier (Y3c, 2026-12-23) go the same way. Any other change of a link the file has (its joints,
         // local axes, loads, masses...) has no save yet, so it is refused by name with what changed.
-        foreach (var (name, old) in wasLinkObjects.Where(kv => kv.Key.Length > 0))
+        foreach (var (name, old) in wasLinkObjects.Where(kv => kv.Key.Length > 0 && !goneLinks.Contains(kv.Key)))
         {
             var changed = was.Keys.Union(now.Keys, StringComparer.OrdinalIgnoreCase).Where(t => t.StartsWith("LINK", StringComparison.OrdinalIgnoreCase) && !t.StartsWith("LINK PROPERTY DEFINITIONS", StringComparison.OrdinalIgnoreCase)
                     && !t.StartsWith("LINK FREQUENCY", StringComparison.OrdinalIgnoreCase) || t.Equals("CONNECTIVITY - LINK", StringComparison.OrdinalIgnoreCase))
@@ -3040,15 +3054,16 @@ public static partial class SdbSave
                 foreach (var x in T(now, t).Where(x => S(x, "Link") == name)) Handled(t, x);
             }
             var (pw, pn) = (T(was, "LINK PROPERTY ASSIGNMENTS").FirstOrDefault(x => S(x, "Link") == name), T(now, "LINK PROPERTY ASSIGNMENTS").FirstOrDefault(x => S(x, "Link") == name));
-            static bool Plain(Dictionary<string, string> a) => S(a, "PropMod").Length == 0 || D(a, "PropMod") == 1;
+            static double Mod(Dictionary<string, string> a) => S(a, "PropMod").Length == 0 ? 1 : D(a, "PropMod");
             static string Fd(Dictionary<string, string> a) => S(a, "LinkFDProp") is { Length: > 0 } f ? f : "None";
-            if (changed is ["LINK PROPERTY ASSIGNMENTS"] && pw is not null && pn is not null && S(pn, "LinkProp").Length > 0 && (S(pw, "LinkProp") != S(pn, "LinkProp") || Fd(pw) != Fd(pn))
-                && Plain(pw) && Plain(pn) && T(was, "LINK PROPERTY ASSIGNMENTS").Count(x => S(x, "Link") == name) == 1 && T(now, "LINK PROPERTY ASSIGNMENTS").Count(x => S(x, "Link") == name) == 1)
+            if (changed is ["LINK PROPERTY ASSIGNMENTS"] && pw is not null && pn is not null && S(pn, "LinkProp").Length > 0 && (S(pw, "LinkProp") != S(pn, "LinkProp") || Fd(pw) != Fd(pn) || Mod(pw) != Mod(pn))
+                && T(was, "LINK PROPERTY ASSIGNMENTS").Count(x => S(x, "Link") == name) == 1 && T(now, "LINK PROPERTY ASSIGNMENTS").Count(x => S(x, "Link") == name) == 1)
             {
                 var (from, to) = (S(pw, "LinkProp"), S(pn, "LinkProp"));
                 if (from != to) Do($"link {name}'s property {from} -> {to}", e => e.SetLinkProperty(name, to));
                 // Its frequency dependent property (X4c, 2026-12-22).
                 if (Fd(pw) != Fd(pn)) Do($"link {name}'s frequency dependent property {Fd(pw)} -> {Fd(pn)}", e => e.SetLinkFdProperty(name, Fd(pn) == "None" ? null : Fd(pn)));
+                if (Mod(pw) != Mod(pn)) Do($"link {name}'s property modifier {Mod(pw).ToString(CultureInfo.InvariantCulture)} -> {Mod(pn).ToString(CultureInfo.InvariantCulture)}", e => e.SetLinkModifier(name, Mod(pn)));
                 continue;
             }
             var what = pw is not null && pn is not null && S(pw, "LinkProp") != S(pn, "LinkProp") ? $"its property {S(pw, "LinkProp")} to {S(pn, "LinkProp")}, with {string.Join(", ", changed)}" : string.Join(", ", changed);
@@ -3077,11 +3092,8 @@ public static partial class SdbSave
                 if (hasR is not null) Handled(rt, hasR);
                 var r = hasR ?? [];
                 var level = S(r, "CalcMethod") is "" or "Exact" ? 0 : D(r, "CalcMethod");
-                if (SdbEdits.MovingResultGroups.Any(f => f != "Displs" && !SdbEdits.MovingResultPlaces.Any(p => p.Field == f) && S(r, f).ToUpperInvariant() is not ("" or "ALL")) || r.Any(kv => kv.Value == "Yes" && kv.Key is not ("SectCut" or "Correspond" or "NegLoadsOK")))
-                    No("Moving Load Case Results Saved with a group for anything but displacements, reactions and frame forces, or corresponding values of anything but frame forces (S02, W8, X10a and X10b have the rest)");
-                else if (level != Math.Floor(level) || level < 0) No($"a moving load refinement level of {S(r, "CalcMethod")}");
-                else Do("Moving Load Case Results Saved", e => e.SetMovingResultsSaved(S(r, "SectCut") == "Yes", (int)level, S(r, "Displs") is { Length: > 0 } g ? g : "ALL", S(r, "Correspond") == "Yes", S(r, "NegLoadsOK") == "Yes",
-                    S(r, "Reactions") is { Length: > 0 } gr ? gr : "ALL", S(r, "Frames") is { Length: > 0 } gf ? gf : "ALL"));
+                if (level != Math.Floor(level) || level < 0) No($"a moving load refinement level of {S(r, "CalcMethod")}");
+                else Do("Moving Load Case Results Saved", e => e.SetMovingResultsSaved(S(r, "SectCut") == "Yes", (int)level, S(r, "Displs") is { Length: > 0 } g ? g : "ALL", S(r, "Correspond") == "Yes", S(r, "NegLoadsOK") == "Yes", r));
             }
         }
 
@@ -3133,7 +3145,7 @@ public static partial class SdbSave
         static string N(double v) => E2k.E2kText.Number(v + 0.0);
         List<(string, string)> general = [("DOFType", "Moment M3"), ("Symmetric", h.Symmetric ? "Yes" : "No"), ("BeyondE", h.Extrapolated ? "Extrapolated" : "To Zero"), ("FDType", h.Curvature ? "Moment-Curve" : "Moment-Rot"),
             ("UseYldForce", h.YieldForce ? "Yes" : "No"), ("UseYldDispl", h.YieldDispl ? "Yes" : "No")];
-        if (!h.YieldForce) { general.Add(("MRPosMoSF", N(h.ForceSF))); general.Add(("MRNegMoSF", N(h.NegForceSF ?? h.ForceSF))); }
+        if (!h.YieldForce) { var mo = h.Curvature ? "MC" : "MR"; general.Add((mo + "PosMoSF", N(h.ForceSF))); general.Add((mo + "NegMoSF", N(h.NegForceSF ?? h.ForceSF))); }
         // A curvature's scale factor has a word of its own (X3b, 2026-12-22).
         var turn = h.Curvature ? "MC" : "MR";
         var by = h.Curvature ? "CuSF" : "RoSF";
@@ -3225,16 +3237,16 @@ public static partial class SdbSave
                 case "HINGES DEF 02":
                 {
                     var r = rows[0];
-                    if (rows.Count != 1 || !Only(r, "Symmetric", "BeyondE", "FDType", "UseYldForce", "UseYldDispl", "MRPosMoSF", "MRNegMoSF", "MRPosRoSF", "MRNegRoSF", "MCPosCuSF", "MCNegCuSF", "LengthType", "SSAbsLen", "SSRelLen", "HysType")
+                    if (rows.Count != 1 || !Only(r, "Symmetric", "BeyondE", "FDType", "UseYldForce", "UseYldDispl", "MRPosMoSF", "MRNegMoSF", "MRPosRoSF", "MRNegRoSF", "MCPosMoSF", "MCNegMoSF", "MCPosCuSF", "MCNegCuSF", "LengthType", "SSAbsLen", "SSRelLen", "HysType")
                         || !Word(r, "BeyondE", "To Zero") && !Word(r, "BeyondE", "Extrapolated") || !Word(r, "FDType", "Moment-Rot") && !Word(r, "FDType", "Moment-Curve")
                         || !Word(r, "HysType", "Isotropic") && !Word(r, "HysType", "Kinematic") || S(r, "LengthType") is not ("" or "Absolute" or "Relative")) return null;
                     double mp = 1, mn = 1, rp = 1, rn = 1;
                     var relative = S(r, "LengthType") == "Relative";
                     var length = relative ? 0.1 : 1.0;
                     var curved = S(r, "FDType") == "Moment-Curve";
-                    if (!Num(r, "MRPosMoSF", ref mp) || !Num(r, "MRNegMoSF", ref mn) || !Num(r, curved ? "MCPosCuSF" : "MRPosRoSF", ref rp) || !Num(r, curved ? "MCNegCuSF" : "MRNegRoSF", ref rn) || !Num(r, relative ? "SSRelLen" : "SSAbsLen", ref length)) return null;
+                    if (!Num(r, curved ? "MCPosMoSF" : "MRPosMoSF", ref mp) || !Num(r, curved ? "MCNegMoSF" : "MRNegMoSF", ref mn) || !Num(r, curved ? "MCPosCuSF" : "MRPosRoSF", ref rp) || !Num(r, curved ? "MCNegCuSF" : "MRNegRoSF", ref rn) || !Num(r, relative ? "SSRelLen" : "SSAbsLen", ref length)) return null;
                     var (yf, yd) = (Flag(r, "UseYldForce", true), Flag(r, "UseYldDispl", true));
-                    if (curved && !yf || Flag(r, "Symmetric", true) && (!yf && mp != mn || !yd && rp != rn)) return null;
+                    if (Flag(r, "Symmetric", true) && (!yf && mp != mn || !yd && rp != rn)) return null;
                     h = h with { Symmetric = Flag(r, "Symmetric", true), YieldForce = yf, YieldDispl = yd, ForceSF = yf ? 1 : mp, DisplSF = yd ? 1 : rp, Relative = relative, Length = length,
                         Extrapolated = S(r, "BeyondE") == "Extrapolated", Kinematic = S(r, "HysType") == "Kinematic", Curvature = curved,
                         NegForceSF = yf || mp == mn ? null : mn, NegDisplSF = yd || rp == rn ? null : rn };

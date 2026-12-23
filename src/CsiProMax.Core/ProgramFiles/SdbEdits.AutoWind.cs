@@ -25,25 +25,40 @@ static class SdbWind
 
     /// <summary>Where a field sits: the block (G general, E exposure past its ten diaphragm lists, B bridge values past the angles),
     /// the byte, and its words by number (none for a decimal number).</summary>
-    internal sealed record Place(string Field, char Block, int At, params (int Number, string Word)[] Words);
+    internal sealed record Place(string Field, char Block, int At, params (int Number, string Word)[] Words)
+    {
+        /// <summary>Words no save has shown, numbered by their place in the form's list (Ahmed 2026-12-23: build what has no save from the
+        /// nearest ones). They are written, and the save says that they are not proven.</summary>
+        public string[] Guessed { get; init; } = [];
+    }
 
     const string Start = "ExposeFrom=Diaphragms   Angle=0   WindwardCp=0.8   LeewardCp=0.5   ", End = "   ExpWidth=\"From diaphs\"";
     const string StartCq = "ExposeFrom=Diaphragms   Angle=0   WindwardCq=0.8   LeewardCq=0.5   ";
-    static readonly Place[] Common = [new("Angle", 'G', 10), new("WindwardCp", 'G', 47), new("LeewardCp", 'G', 55)];
-    static readonly Place[] CommonCq = [new("Angle", 'G', 10), new("WindwardCq", 'G', 47), new("LeewardCq", 'G', 55)];
+    // What the wind is on: 1 the diaphragms (every other save), 3 the frames of an open structure (Y6c, 2026-12-23), 2 the areas and 4 both, by CSI's own
+    // API help. No export shows the words for the last three, so they are the Engine's own.
+    static readonly Place From = new("ExposeFrom", 'G', 43, (1, "Diaphragms"), (2, "Area Objects"), (3, "Frame Objects"), (4, "Area and Frame Objects")) { Guessed = ["Area Objects", "Area and Frame Objects"] };
+    static readonly Place[] Common = [From, new("Angle", 'G', 10), new("WindwardCp", 'G', 47), new("LeewardCp", 'G', 55)];
+    static readonly Place[] CommonCq = [From, new("Angle", 'G', 10), new("WindwardCq", 'G', 47), new("LeewardCq", 'G', 55)];
 
     // The ASCE codes share their places. The exposure is numbered from A in the codes that had one (7-88, 7-95 and 7-02), from B after.
     static readonly Place Speed = new("WindSpeed", 'E', 141), Imp = new("I", 'E', 153), Kzt = new("Kzt", 'E', 169), Kd = new("Kd", 'E', 177), Gust = new("GustFactor", 'E', 185);
     static readonly Place ExposureA = new("Exposure", 'E', 149, (1, "A"), (2, "B"), (3, "C"), (4, "D")), Exposure = new("Exposure", 'E', 149, (1, "B"), (2, "C"), (3, "D"));
     static readonly Place Case = new("ASCECase", 'E', 201, (1, "1"), (2, "2"), (3, "3"), (4, "4"), (5, "5")), E1 = new("E1", 'E', 205), E2 = new("E2", 'E', 213);
+    // ASCE 7-22's cases in the order of its form's list: Create All Cases (P14), 2x(+e1) (P14b), 2y(+e1) (Y6b) and 1x (Y6c, 2026-12-23) are at 13, 3, 5
+    // and 1; the others are numbered by that order.
+    static readonly string[] Cases22 = ["1x", "1y", "2x(+e1)", "2x(-e1)", "2y(+e1)", "2y(-e1)", "3x", "3y", "4x(+e1, +e2)", "4x(-e1, -e2)", "4y(+e1, +e2)", "4y(-e1, -e2)", "Create All Cases"];
+    static readonly Place Case22 = new("ASCECase", 'E', 201, [.. Cases22.Select((w, i) => (i + 1, w))]) { Guessed = [.. Cases22.Where(w => w is not ("1x" or "2x(+e1)" or "2y(+e1)" or "Create All Cases"))] };
+    // Canada's cases: a and b of NBCC 2020 (Y6b, Y6c), 1 and 2 of NBCC 2015; the later ones by the form's order, as the ASCE codes' are.
+    static readonly Place Case2020 = new("ASCECase", 'E', 201, (1, "a"), (2, "b"), (3, "c"), (4, "d"), (5, "Create All Cases")) { Guessed = ["c", "d", "Create All Cases"] };
+    static readonly Place Case2015 = new("ASCECase", 'E', 201, (1, "1"), (2, "2"), (3, "3"), (4, "4"), (5, "5")) { Guessed = ["3", "4", "5"] };
     static readonly Place[] Asce = [.. Common, Case, E1, E2, Speed, Exposure, Imp, Kzt, Gust, Kd];
     const string AsceRow = Start + "ASCECase=5   E1=0.15   E2=0.15   UserZ=No   WindSpeed=70   Exposure=B   I=1   Kzt=1   GustFactor=0.85   Kd=0.85" + End;
     static readonly Place[] As1170 = [.. Common, new("Ka", 'E', 523), new("Kc", 'E', 531), new("Kl", 'E', 539), new("Kp", 'E', 547), new("WindSpeed", 'E', 471),
         new("TerrainCat", 'E', 487, (1, "1"), (2, "2"), (3, "3"), (4, "4")), new("Md", 'E', 479), new("Ms", 'E', 499), new("Mt", 'E', 507), new("Cdyn", 'E', 515)];
     static readonly Place[] Is875 = [.. Common, new("WindSpeed", 'E', 363), new("TerrainCat", 'E', 379, (1, "1"), (2, "2"), (3, "3"), (4, "4")), new("k1", 'E', 371), new("k3", 'E', 395)];
-    static readonly Place[] Ntc = [.. Common, new("WindSpeed", 'E', 435), new("ExposureCat", 'E', 443, (0, "I"), (1, "II"), (2, "III"), (3, "IV")), new("TopoFact", 'E', 447), new("DynCoeff", 'E', 455)];
-    static readonly Place Terrain = new("Terrain", 'E', 64, (1, "Open"), (2, "Rough"), (3, "User")), Q = new("VelPressure", 'E', 48), Cg = new("Cg", 'E', 56), Ct = new("Ct", 'E', 12), Iw = new("Iw", 'E', 40);
-    static readonly Place[] Aashto = [new("LimitState", 'E', 634, (1, "Strength III"), (2, "Strength V")), new("GrndElev", 'E', 662), new("WindSpeed", 'B', 1), new("ExpCat", 'B', 18, (1, "B"), (2, "C")),
+    static readonly Place[] Ntc = [.. Common, new("WindSpeed", 'E', 435), new("ExposureCat", 'E', 443, (0, "I"), (1, "II"), (2, "III"), (3, "IV"), (4, "V")) { Guessed = ["V"] }, new("TopoFact", 'E', 447), new("DynCoeff", 'E', 455)];
+    static readonly Place Terrain = new("Terrain", 'E', 64, (1, "Open"), (2, "Rough"), (3, "User"), (4, "Open(Dynamic)"), (5, "Rough(Dynamic)")) { Guessed = ["Open(Dynamic)"] }, Q = new("VelPressure", 'E', 48), Cg = new("Cg", 'E', 56), Ct = new("Ct", 'E', 12), Iw = new("Iw", 'E', 40);
+    static readonly Place[] Aashto = [new("LimitState", 'E', 634, (1, "Strength III"), (2, "Strength V"), (3, "Service I"), (4, "Service IV")) { Guessed = ["Service I", "Service IV"] }, new("GrndElev", 'E', 662), new("WindSpeed", 'B', 1), new("ExpCat", 'B', 18, (1, "B"), (2, "C"), (3, "D")) { Guessed = ["D"] },
         new("G", 'B', 22), new("CdSuper", 'B', 30), new("CdSub", 'B', 38)];
     // SP 20.13330.2016's wind districts in its table 11.1's order, with their pressures in kPa: SAP2000 numbers them from Ia, and its
     // saves have Ia, II (P14), III and VII (X12a, X12b) at the table's own pressures.
@@ -62,8 +77,8 @@ static class SdbWind
         new("ASCE7-10", 19, "ASCE7-10", AsceRow, Asce),
         new("ASCE 7-16", 27, "ASCE 7-16", AsceRow, Asce),
         new("ASCE 7-22", 36, "ASCE 7-22", "ExposeFrom=Diaphragms   Angle=0   WindwardCpAlongWind=0.8   LeewardCpAlongWind=0.5   WindwardCpAcrossWind=0.8   LeewardCpAcrossWind=0.5   ASCECase=\"Create All Cases\"   E1=0.15   E2=0.15   UserZ=No   WindSpeed=70   Exposure=B   Ke=1   Kzt=1   GustFactor=0.85   Kd=0.85" + End,
-            new("Angle", 'G', 10), new("WindwardCpAlongWind", 'G', 63), new("LeewardCpAlongWind", 'G', 71), new("WindwardCpAcrossWind", 'G', 79), new("LeewardCpAcrossWind", 'G', 87),
-            new("ASCECase", 'E', 201, (13, "Create All Cases"), (3, "2x(+e1)")), E1, E2, Speed, new("Exposure", 'E', 149, (1, "B"), (2, "C")), new("Ke", 'E', 153), Kzt, Gust, Kd),
+            From, new("Angle", 'G', 10), new("WindwardCpAlongWind", 'G', 63), new("LeewardCpAlongWind", 'G', 71), new("WindwardCpAcrossWind", 'G', 79), new("LeewardCpAcrossWind", 'G', 87),
+            Case22, E1, E2, Speed, new("Exposure", 'E', 149, (1, "B"), (2, "C"), (3, "D")) { Guessed = ["D"] }, new("Ke", 'E', 153), Kzt, Gust, Kd),
         new("AS-NZS 1170 2 2002", 18, "AS/NZS 1170.2:2002", Start + "Ka=1   Kc=1   Kl=1   Kp=1   UserZ=No   WindSpeed=50   TerrainCat=2   CycloneReg=No   Md=1   Ms=1   Mt=1   Cdyn=1" + End, As1170),
         new("AS-NZS 1170 2 2011", 21, "AS/NZS 1170.2:2011", Start + "Ka=1   Kc=1   Kl=1   Kp=1   ASCECase=\"No Torsion\"   UserZ=No   WindSpeed=50   TerrainCat=2   Md=1   Ms=1   Mt=1   Cdyn=1" + End, As1170),
         new("BOCA96", 3, "BOCA96", Start + "UserZ=No   WindSpeed=70   Exposure=B   I=1   GhType=\"Per code\"" + End, [.. Common, new("WindSpeed", 'E', 84), new("Exposure", 'E', 92, (1, "A"), (2, "B"), (3, "C"), (4, "D")), new("I", 'E', 96)]),
@@ -76,22 +91,22 @@ static class SdbWind
             new("GrndElev", 'E', 662), new("vb", 'E', 435), new("G", 'B', 22), new("CDSuper", 'B', 30), new("CDSub", 'B', 38), new("CL", 'B', 79)),
         new("IS875-1987", 13, "IS875 1987", Start + "UserZ=No   WindSpeed=50   TerrainCat=2   k1=1   k3=1" + End, Is875),
         // The importance factor by its place in SAP2000's list (1.00, 1.15, 1.30): 2 in P12, 3 for 1.30 in P14b.
-        new("IS 875-2015", 26, "IS 875-2015", Start + "UserZ=No   WindSpeed=50   TerrainCat=2   ImportanceFac=1.15   k1=1   k3=1" + End, [.. Is875, new("ImportanceFac", 'E', 383, (2, "1.15"), (3, "1.3"))]),
+        new("IS 875-2015", 26, "IS 875-2015", Start + "UserZ=No   WindSpeed=50   TerrainCat=2   ImportanceFac=1.15   k1=1   k3=1" + End, [.. Is875, new("ImportanceFac", 'E', 383, (1, "1"), (2, "1.15"), (3, "1.3")) { Guessed = ["1"] }]),
         new("ITALIAN NTC 2018", 29, "ITALIAN NTC 2018", Start + "UserZ=No   WindSpeed=35   ExposureCat=III   TopoFact=1   DynCoeff=1" + End, Ntc),
         new("ITALIAN NTC 2008", 22, "ITALIAN NTC 2008", Start + "UserZ=No   WindSpeed=35   ExposureCat=III   TopoFact=1   DynCoeff=1" + End, Ntc),
         // P14b moved the two middle factors to one number, so they take Eurocode's places, whose names SAP2000's export gives them.
         new("KBC 2016", 28, "KBC 2016", Start + "UserZ=No   WindSpeed=35   TerrainCat=C   OroFact=1   TurbFact=1   StructFact=1" + End,
-            [.. Common, new("WindSpeed", 'E', 435), new("TerrainCat", 'E', 443, (1, "B"), (2, "C")), new("OroFact", 'E', 447), new("TurbFact", 'E', 455), new("StructFact", 'E', 463)]),
+            [.. Common, new("WindSpeed", 'E', 435), new("TerrainCat", 'E', 443, (0, "A"), (1, "B"), (2, "C"), (3, "D")) { Guessed = ["A", "D"] }, new("OroFact", 'E', 447), new("TurbFact", 'E', 455), new("StructFact", 'E', 463)]),
         // SAP2000's own export leaves the angle and the Cps out; its form and its table have them.
         new("MEXICAN", 9, "Mexican", "ExposeFrom=Diaphragms   Angle=0   WindwardCp=0.8   LeewardCp=0.4   UserZ=No   WindVel=35" + End, [.. Common, new("WindVel", 'E', 245)]),
-        new("NBCC 2020", 35, "NBCC2020", "ExposeFrom=Diaphragms   Angle=0   Terrain=Open   WindwardCp=0.8   LeewardCp=0.5   ASCECase=a   E1=0.15   E2=0.15   UserZ=No   VelPressure=0.7   Cg=2   Ct=1   Iw=1" + End, [.. Common, Terrain, E1, E2, Q, Cg, Ct, Iw]),
-        new("NBCC 2015", 25, "NBCC2015", "ExposeFrom=Diaphragms   Angle=0   Terrain=Open   WindwardCp=0.8   LeewardCp=0.5   ASCECase=1   E1=0.15   E2=0.15   UserZ=No   VelPressure=0.7   Cg=2   Ct=1   Iw=1" + End, [.. Common, Terrain, new("ASCECase", 'E', 201, (1, "1"), (2, "2")), E1, E2, Q, Cg, Ct, Iw]),
+        new("NBCC 2020", 35, "NBCC2020", "ExposeFrom=Diaphragms   Angle=0   Terrain=Open   WindwardCp=0.8   LeewardCp=0.5   ASCECase=a   E1=0.15   E2=0.15   UserZ=No   VelPressure=0.7   Cg=2   Ct=1   Iw=1" + End, [.. Common, Terrain, Case2020, E1, E2, Q, Cg, Ct, Iw]),
+        new("NBCC 2015", 25, "NBCC2015", "ExposeFrom=Diaphragms   Angle=0   Terrain=Open   WindwardCp=0.8   LeewardCp=0.5   ASCECase=1   E1=0.15   E2=0.15   UserZ=No   VelPressure=0.7   Cg=2   Ct=1   Iw=1" + End, [.. Common, Terrain, Case2015, E1, E2, Q, Cg, Ct, Iw]),
         new("NBCC 2010", 20, "NBCC2010", "ExposeFrom=Diaphragms   Angle=0   Terrain=Open   WindwardCp=0.8   LeewardCp=0.5   UserZ=No   VelPressure=0.7   Cg=2   Iw=1" + End, [.. Common, Terrain, Q, Cg, Iw]),
         new("NBCC 2005", 15, "NBCC2005", Start + "UserZ=No   VelPressure=0.7   Cg=2   Iw=1" + End, [.. Common, Q, Cg, Iw]),
         new("NBCC95", 5, "NBCC95", Start + "UserZ=No   VelPressure=0.7   Cg=2" + End, [.. Common, Q, Cg]),
         // The pressure goes with the district (0.17 in Ia, 0.3 in II; SAP2000 keeps it in the model's units).
         new("SP 20.13330.2016", 32, "SP 20.13330.2016", "LoadType=Static   ExposeFrom=Diaphragms   Angle=0   WindwardCp=0.8   UserZ=No   WindDist=Ia   WindPres=0.17   Terrain=A",
-            new("Angle", 'G', 10), new("WindDist", 'E', 564, [.. SpDistricts.Select((x, i) => (i, x.Word))]), new("Terrain", 'E', 568, (1, "A"), (2, "B"), (3, "C"))),
+            From, new("Angle", 'G', 10), new("WindDist", 'E', 564, [.. SpDistricts.Select((x, i) => (i, x.Word))]), new("Terrain", 'E', 568, (1, "A"), (2, "B"), (3, "C"))),
         // P14b, saved from the form, put the speed in two places; SAP2000's export reads this one.
         new("TS 498-97", 23, "TS 498-97", Start + "UserZ=No   WindSpeed=30   CoeffDyn=1" + End, [.. Common, new("WindSpeed", 'E', 221), new("CoeffDyn", 'E', 229)]),
         new("UBC94", 1, "UBC94", StartCq + "UserZ=No   WindSpeed=70   Exposure=B   I=1" + End, [.. CommonCq, new("WindSpeed", 'E', 0), new("Exposure", 'E', 8, (1, "B"), (2, "C"), (3, "D")), new("I", 'E', 12)]),
@@ -195,19 +210,15 @@ static class SdbWind
             else { row[p.Field] = N(BitConverter.ToDouble(now, p.At)); Know(p.Block, p.At, 8); }
         }
         if (code.Table == "SP 20.13330.2016") row["WindPres"] = N(SpPressure(row["WindDist"]));
-        // A BOCA gust factor given by the user is behind its byte (X12a), and Canada's user terrain keeps Cew and Cel behind its
-        // number, which is which not shown: only the same for both is read (X12b).
+        // A BOCA gust factor given by the user is behind its byte (X12a), and Canada's user terrain keeps Cew and then Cel behind its
+        // number (Y6a, 2026-12-23: 1.1 and 1.2).
         if (code.Table == "BOCA96")
         {
             if (e[104] > 1) return null;
             row["GhType"] = e[104] == 1 ? "User defined" : "Per code";
             Know('E', 104, 9);
         }
-        if (code.Places.Contains(Terrain))
-        {
-            if (BitConverter.ToDouble(e, 68) != BitConverter.ToDouble(e, 76)) return null;
-            Know('E', 68, 16);
-        }
+        if (code.Places.Contains(Terrain)) Know('E', 68, 16);
         foreach (var (now, was, known) in blocks.Values)
             for (var i = 0; i < was.Length; i++) if (now[i] != was[i] && !known.Contains(i)) return null;
         if (g[26] is not (0 or 1)) return null;
@@ -244,7 +255,7 @@ static class SdbWind
     }
 
     /// <summary>The three blocks of a row, from the code's defaults; each value no save has a place for is named in <paramref name="why"/>.</summary>
-    internal static (byte[] G, byte[] E, byte[] B) Write(Code code, IReadOnlyDictionary<string, string> given, List<string> why)
+    internal static (byte[] G, byte[] E, byte[] B) Write(Code code, IReadOnlyDictionary<string, string> given, List<string> why, List<string>? guessed = null)
     {
         var (g, e, b) = Template(code);
         var row = given.Where(p => p.Key != "LoadPat" && p.Value.Trim().Length > 0).ToDictionary(p => p.Key, p => p.Value.Trim(), StringComparer.OrdinalIgnoreCase);
@@ -254,12 +265,12 @@ static class SdbWind
         if (code.Table == "KBC 2016")
         {
             Also("ExposureCat", "TerrainCat"); Also("Importance", "StructFact");
-            // P14b gave both 1.1: which is which is not shown, so they are taken together only.
+            // P14b gave both 1.1. Apart, the topographic factor goes where Eurocode's orography is and the gust factor where its turbulence is, not proven.
             if (row.ContainsKey("GustFactor") || row.ContainsKey("Topographic"))
             {
                 var (gust, topo) = (row.GetValueOrDefault("GustFactor") ?? "1", row.GetValueOrDefault("Topographic") ?? "1");
-                if (!SdbSeismic.Same(gust, topo)) why.Add($"GustFactor {gust} and Topographic {topo} apart (the saves had them alike)");
-                row.Remove("GustFactor"); row.Remove("Topographic"); row["OroFact"] = row["TurbFact"] = gust;
+                if (!SdbSeismic.Same(gust, topo)) guessed?.Add($"GustFactor {gust} and Topographic {topo} apart");
+                row.Remove("GustFactor"); row.Remove("Topographic"); (row["OroFact"], row["TurbFact"]) = (topo, gust);
             }
         }
         string Get(string key) => row.GetValueOrDefault(key) ?? code.Defaults.GetValueOrDefault(key) ?? "";
@@ -274,7 +285,12 @@ static class SdbWind
             if (p.Words.Length > 0)
             {
                 var word = p.Words.FirstOrDefault(w => SdbSeismic.Same(w.Word, v));
-                if (word.Word is null) why.Add($"{p.Field} {v} (the saves had {string.Join(" and ", p.Words.Select(w => w.Word))})"); else BinaryPrimitives.WriteInt32LittleEndian(block.AsSpan(p.At), word.Number);
+                if (word.Word is null) why.Add($"{p.Field} {v} (the saves had {string.Join(" and ", p.Words.Select(w => w.Word))})"); 
+                else
+                {
+                    BinaryPrimitives.WriteInt32LittleEndian(block.AsSpan(p.At), word.Number);
+                    if (p.Guessed.Contains(word.Word)) guessed?.Add($"{p.Field} {word.Word}");
+                }
             }
             else if (Num(p.Field) is { } d) Double(block, p.At, d);
             else why.Add($"{p.Field} {v} (not a number)");
@@ -284,8 +300,8 @@ static class SdbWind
         if (code.Places.Contains(Case) || code.Table == "ASCE 7-22")
         {
             var @case = Get("ASCECase");
-            if (@case is "1" or "3" && !row.ContainsKey("E1")) Double(e, E1.At, 0);
-            if (@case is "1" or "2" or "3" or "2x(+e1)" && !row.ContainsKey("E2")) Double(e, E2.At, 0);
+            if (@case is "1" or "3" or "1x" or "1y" or "3x" or "3y" && !row.ContainsKey("E1")) Double(e, E1.At, 0);
+            if (@case is "1" or "2" or "3" or "1x" or "1y" or "3x" or "3y" or ['2', ..] && !row.ContainsKey("E2")) Double(e, E2.At, 0);
         }
         if (code.Table == "BOCA96")
         {
@@ -301,7 +317,7 @@ static class SdbWind
             if (Get("Terrain").Equals("User", StringComparison.OrdinalIgnoreCase))
             {
                 double? cew = row.ContainsKey("Cew") ? Num("Cew") : 1, cel = row.ContainsKey("Cel") ? Num("Cel") : 1;
-                if (cew is not { } c || cew != cel) why.Add($"Cew {Get("Cew")} and Cel {Get("Cel")} apart (the save had them alike)"); else { Double(e, 68, c); Double(e, 76, c); }
+                if (cew is not { } c || cel is not { } l) why.Add($"Cew {Get("Cew")} and Cel {Get("Cel")} (not numbers)"); else { Double(e, 68, c); Double(e, 76, l); }
             }
             else if (row.ContainsKey("Cew") || row.ContainsKey("Cel")) why.Add("Cew and Cel (the User terrain's only)");
         }
@@ -369,8 +385,10 @@ public sealed partial class SdbEdits
         var units = root.Field("StartUp")?.Items?[0].Number;
         var pressure = units switch { 6 => 1.0, 12 => 1 / MaterialGravity, _ => throw Refused($"an auto wind load in a model whose units are {units}; kN, m (6) and Tonf, m (12) were in the saves") };
         var why = new List<string>();
-        var (g, e, b) = SdbWind.Write(c, row, why);
+        var guessed = new List<string>();
+        var (g, e, b) = SdbWind.Write(c, row, why, guessed);
         if (why.Count > 0) throw Refused($"the {c.Word} auto wind load on {pattern} with {string.Join(", ", why)}");
+        foreach (var what in guessed) NotProven($"the {c.Word} auto wind load on {pattern}: {what}");
         var points = List("Points");
         if (points.Count == 0) throw NoTemplate("the model's top and bottom (it has no joints)");
         var zs = points.Select(j => (j.Field("Z") ?? throw NoTemplate("a joint's Z")).Double).ToList();

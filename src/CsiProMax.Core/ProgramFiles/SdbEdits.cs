@@ -44,6 +44,12 @@ public sealed partial class SdbEdits
     readonly ProgramModel? shapes;
     readonly Value root;
 
+    /// <summary>What was written the way the nearest SAP2000 save does it, with no save of its own (Ahmed 2026-12-23: do not wait for every
+    /// save). The Engine names these when it saves, and a list of them is not counted as proven.</summary>
+    public IReadOnlyList<string> Unproven => unproven;
+    readonly List<string> unproven = [];
+    void NotProven(string what) { if (!unproven.Contains(what)) unproven.Add(what); }
+
     /// <summary>The file format these rules were learnt on: SAP2000 26.3 writes "26.22".</summary>
     public const int ProvenVersion = 2622;
 
@@ -383,12 +389,12 @@ public sealed partial class SdbEdits
     /// own underground section templates with holes and trucks: 96 rollers and 12 of the two others in three saves). The other
     /// mixes are its saves X1a to X1a6 of P1 (2026-12-22), and the code goes by the translations: all three with every rotation
     /// 32, all three otherwise 33 (111101, 111001), U3 alone 35 with rotations too (001110), one or two that hold U1 or U2 31
-    /// (100000, 010000, 110000). Rotations with no translation were not in a save.</summary>
+    /// (100000, 010000, 110000). Rotations alone (Y5a to Y5c, 2026-12-23): all three 34, one or two 31.</summary>
     static long? RestraintCode(bool[] r) => (r[0], r[1], r[2]) switch
     {
         (true, true, true) => r[3] && r[4] && r[5] ? 32 : 33,
         (false, false, true) => 35,
-        (false, false, false) => null,
+        (false, false, false) => r[3] && r[4] && r[5] ? 34 : r[3] || r[4] || r[5] ? 31 : null,
         _ => 31,
     };
 
@@ -411,7 +417,7 @@ public sealed partial class SdbEdits
                 // big-test D03 (D19011 joint 76, fixed to pinned): the joint's record keeps its place, with the new switches
                 // and code.
                 var had = list[(int)place - 1];
-                var code2 = RestraintCode(restrained) ?? throw Refused("a restraint of rotations only; the code SAP2000 keeps for it is not in a save");
+                var code2 = RestraintCode(restrained) ?? throw Refused("a restraint that holds nothing");
                 var sw = had.Field("Restrained")!.Items ?? throw NoTemplate("a restraint's six switches");
                 for (var i = 0; i < 6; i++) sw[i].Number = restrained[i] ? 1 : 0;
                 had.Items![3].Number = code2;
@@ -425,7 +431,7 @@ public sealed partial class SdbEdits
             return;
         }
         if (!restrained.Any(x => x)) return;
-        var code = RestraintCode(restrained) ?? throw Refused("a restraint of rotations only; the code SAP2000 keeps for it is not in a save");
+        var code = RestraintCode(restrained) ?? throw Refused("a restraint that holds nothing");
         var template = list.LastOrDefault(r => Is(r, "TYRestraint", 1)) ?? Shapes("Restraints").LastOrDefault(r => Is(r, "TYRestraint", 1)) ?? throw NoTemplate("a restraint");
         var record = Clone(template);
         record.Field("Point")!.Number = points.IndexOf(p) + 1;
