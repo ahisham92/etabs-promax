@@ -916,6 +916,9 @@ public sealed partial class SdbEdits
         for (var i = 0; i < sections.Count; i++)
         {
             Field($"FrameSections[{i}].Material", sections[i].Field("Material"));
+            // A Cover Plated I's plates keep a material each (Z3 CPM-CP1, 2026-12-23).
+            if (sections[i].Field("Bridge")?.Field("Parts")?.Items is { } parts)
+                for (var k = 0; k < parts.Count; k++) if (parts[k].Field("Material") is { Number: > 0 } pm) Field($"FrameSections[{i}].Parts[{k}].Material", pm);
             if (sections[i].Field("Concrete") is { Items: not null } c)
             {
                 Field($"FrameSections[{i}].Concrete.RebarMatL", c.Field("RebarMatL"));
@@ -2267,7 +2270,7 @@ public sealed partial class SdbEdits
         Unlocked();
         var cases = List("LoadCases");
         var c = cases.FirstOrDefault(x => x.Field("Name")?.Text == loadCase) ?? throw new InvalidDataException($"The model has no load case {loadCase}.");
-        if (!Is(c, "ANALYSISCASEARRAY", 9) || c.Field("Type")?.Number is not (1 or 10)) throw Refused($"the loads of case {loadCase}, which is not a linear static or buckling case");
+        if (!Is(c, "ANALYSISCASEARRAY", 9) || c.Field("Type")?.Number is not (1 or 10 or 13 or 17)) throw Refused($"the loads of case {loadCase}, which is not a linear static or buckling case");
         var list = c.Field("Loads")!;
         if (list.Items is not { Count: > 0 } old || old.Any(l => !Is(l, "LAARRAY", 2) || l.Field("LoadType")?.Number != 1 || l.Items![8].Kind != Kind.Raw))
             throw Refused($"the loads of case {loadCase}, which hold entries other than load patterns");
@@ -3739,7 +3742,70 @@ public sealed partial class SdbEdits
             record.Items[53].Number = 0;
             return;
         }
-        record.Items![FSection].Number = SectionPlace(section);
+        var place = SectionPlace(section);
+        // An auto select list (Z6a and Z6b B1, AUTO1 of I1 to I5, 2026-12-23): the list's place is in the first bytes of field 9 and the
+        // frame's section is the list's Median, also where the list starts from another; any other section clears field 9.
+        var list = List("FrameSections")[(int)place - 1];
+        if (record.Items![9] is { Kind: Kind.Double } nine)
+        {
+            var auto = list.Field("Shape")!.Number == 12;
+            SetDouble(nine, BitConverter.Int64BitsToDouble(auto ? place : 0));
+            if (auto) place = MedianOf((int)place) + 1;
+        }
+        else if (list.Field("Shape")!.Number == 12) throw NoTemplate("a frame's auto select list");
+        record.Items![FSection].Number = place;
+    }
+
+    /// <summary>The place, from 0, of the section an auto select list starts at when nothing else is chosen: the middle one by
+    /// area (<paramref name="list"/>: the list's own place, from 1).</summary>
+    int MedianOf(int list)
+    {
+        var sections = List("FrameSections");
+        var listed = (root.Field("AutoSelectLists")?.Items ?? []).Where(x => x.Field("AutoSection")!.Number == list).Select(x => (int)x.Field("Section")!.Number - 1).ToList();
+        if (listed.Count == 0) throw Refused($"auto select list {sections[list - 1].Field("Name")?.Text}, which has no sections");
+        return listed.OrderBy(k => sections[k].Field("Area")!.Double).ElementAt((listed.Count - 1) / 2);
+    }
+
+    /// <summary>Adds an auto select list, or gives an existing one other sections or another starting section, as SAP2000 26.3 saved
+    /// AUTO1 in Z6a (Median) and Z6b (Overwrite... to I5) (SAPSAVES26, Ahmed's PC 2026-12-23): the Median section's own record under
+    /// the list's name with shape 12; the last four bytes of field 56 hold the starting section's place (from 1), and field 57 is
+    /// 256 for Median and 257 for a section chosen; one AUTOARRAY entry for each section.</summary>
+    public void SetAutoSelect(string name, IReadOnlyList<string> sectionsOf, string? start = null, long? color = null)
+    {
+        Unlocked();
+        var sections = List("FrameSections");
+        if (sectionsOf.Count == 0) throw Refused($"auto select list {name} with no sections");
+        var places = sectionsOf.Select(n => sections.FindIndex(s => s.Field("Name")?.Text == n) is >= 0 and var k ? k : throw new InvalidDataException($"The model has no frame section {n}.")).ToList();
+        if (sectionsOf.FirstOrDefault(n => sections[places[sectionsOf.ToList().IndexOf(n)]].Field("Shape")!.Number == 12) is { } nested) throw Refused($"auto select list {name} holding the list {nested}");
+        if (start is not null && !sectionsOf.Contains(start)) throw Refused($"auto select list {name} starting from {start}, which is not in it");
+        if (Model.Layouts.Of("AUTOARRAY", 1, Model.Version) is null || root.Field("AutoSelectLists") is not { } lists) throw NoTemplate("an auto select list");
+        var median = places.OrderBy(k => sections[k].Field("Area")!.Double).ElementAt((places.Count - 1) / 2);
+        var section = Clone(sections[median]);
+        var f = section.Items!;
+        if (!Is(section, "SECTIONARRAY", 7) || f[56] is not { Kind: Kind.Double } first || f[57].Items is not null) throw NoTemplate("a frame section record of the shape SAP2000 26.3 saved");
+        SetText(section.Field("Name")!, name);
+        SetText(f[1], "");
+        foreach (var k in new[] { "Notes", "LibraryFile", "FileSection" }) SetText(section.Field(k)!, "");
+        section.Field("Shape")!.Number = 12;
+        SetDouble(first, BitConverter.Int64BitsToDouble((long)((start is null ? median : places[sectionsOf.ToList().IndexOf(start)]) + 1) << 32));
+        f[57].Number = start is null ? 256 : 257;
+        foreach (var m in section.Field("Modifiers")?.Items ?? []) if (m.Kind == Kind.Double) SetDouble(m, 1);
+        var at = sections.FindIndex(s => s.Field("Name")?.Text == name);
+        if (at >= 0 && sections[at].Field("Shape")!.Number != 12) throw Refused($"frame section {name} turned into an auto select list");
+        section.Field("Color")!.Number = color ?? (at >= 0 ? sections[at] : section).Field("Color")!.Number;
+        if (at >= 0) sections[at] = section; else { at = sections.Count; sections.Add(section); }
+        Recount("FrameSections");
+        lists.Items ??= [];
+        lists.Items.RemoveAll(x => x.Field("AutoSection")!.Number == at + 1);
+        foreach (var k in places)
+        {
+            var entry = Blank("AUTOARRAY", 1);
+            entry.Field("AutoSection")!.Number = at + 1;
+            entry.Field("Section")!.Number = k + 1;
+            lists.Items.Add(entry);
+        }
+        lists.Rows = lists.Items.Count;
+        Recount("AutoSelectLists");
     }
 
     /// <summary>Deletes a frame as SAP2000 did in the series (frame 43): the frame, its hinge assignment, and its place in
@@ -4256,6 +4322,68 @@ public sealed partial class SdbEdits
         // 2.0285419523733333E-07; the form l t³ (1/3 - 0.21 t/l) is 5 ulp under there) to the last bit.
         static double Plate(double l, double t) => l * t * t * t / 3 - 0.21 * t * t * t * t;
         return Plate(b, tf) + Plate(bb, tfb) + Plate(b == bb && tf == tfb ? d - 2 * tf : d - tf - tfb, tw);
+    }
+
+    /// <summary>One cover plate of a Cover Plated I: its width, thickness and material.</summary>
+    public sealed record CoverPlate(double Width, double Thick, string Material);
+
+    /// <summary>Adds a Cover Plated I (shape 23, "Built Up I"), as SAP2000 26.3 saved CPM-CP1 (both plates) and CPM-CP2 (the
+    /// top one alone) in Z3 (pc-captures/tonight SAPSAVES26, 2026-12-23): the section record in the I's material with its own
+    /// sizes 0 but the total depth and width, and its parts in the record's list: the I (type 1, its place and three yield
+    /// stresses, 0 for the material's own), the top plate (2) and the bottom plate (3). The steel I <paramref name="like"/>
+    /// itself is the record copied. The properties are the row's.</summary>
+    public void AddCoverPlatedSection(string name, string like, (double Top, double Web, double Bottom) fy, CoverPlate? top, CoverPlate? bottom, IReadOnlyDictionary<string, double> fields, long? color = null)
+    {
+        Unlocked();
+        var sections = List("FrameSections");
+        if (sections.Any(s => s.Field("Name")?.Text == name)) throw Refused($"a second frame section named {name}");
+        if (top is null && bottom is null) throw Refused($"Cover Plated I {name} with no cover plate");
+        var place = sections.FindIndex(s => s.Field("Name")?.Text == like);
+        if (place < 0) throw new InvalidDataException($"The model has no frame section {like}.");
+        var sibling = sections[place];
+        if (!Is(sibling, "SECTIONARRAY", 7) || sibling.Field("Shape")!.Number != 1 || sibling.Field("Concrete")?.Class is not null) throw Refused($"Cover Plated I {name} on {like}, which is not a steel I section");
+        if (Model.Layouts.Of("S_BuiltUpItem", 1, Model.Version) is null) throw NoTemplate("a Cover Plated I's part");
+        var section = Clone(sibling);
+        var f = section.Items!;
+        SetText(section.Field("Name")!, name);
+        SetText(f[1], "");
+        SetText(section.Field("Notes")!, "");
+        SetText(section.Field("LibraryFile")!, "");
+        SetText(section.Field("FileSection")!, "");
+        section.Field("Shape")!.Number = 23;
+        foreach (var at in Enumerable.Range(11, 16).Concat(Enumerable.Range(27, 28)).Append(62).Append(63)) if (f[at].Kind == Kind.Double) SetDouble(f[at], 0);
+        for (var at = 77; at <= 79 && at < f.Count; at++) if (f[at].Kind is Kind.Int32 or Kind.Int16 or Kind.Byte) f[at].Number = 0;
+        foreach (var (field, value) in fields)
+            SetDouble(int.TryParse(field, NumberStyles.Integer, CultureInfo.InvariantCulture, out var at) ? f[at] : section.Field(field) ?? throw NoTemplate($"a section's {field}"), value);
+        foreach (var m in section.Field("Modifiers")?.Items ?? []) if (m.Kind == Kind.Double) SetDouble(m, 1);
+        if (section.Field("TimeDependent") is { Items: { Count: 4 } time } && time[1].Kind == Kind.Double) { time[0].Number = 0; SetDouble(time[1], 0.25); SetDouble(time[2], 1); SetDouble(time[3], 1); }
+        Value Part(int type)
+        {
+            var part = Blank("S_BuiltUpItem", 1);
+            part.Field("Type")!.Number = type;
+            return part;
+        }
+        long Material(string material) => sections.Count >= 0 && List("Materials").FindIndex(m => m.Field("Name")?.Text == material) is >= 0 and var m ? m + 1 : throw new InvalidDataException($"The model has no material {material}.");
+        var items = new List<Value> { Part(1) };
+        items[0].Field("Section")!.Number = place + 1;
+        SetDouble(items[0].Field("FyTop")!, fy.Top); SetDouble(items[0].Field("FyWeb")!, fy.Web); SetDouble(items[0].Field("FyBottom")!, fy.Bottom);
+        foreach (var (type, plate) in new[] { (2, top), (3, bottom) })
+            if (plate is not null)
+            {
+                if (plate.Width <= 0 || plate.Thick <= 0) throw Refused($"a cover plate {N(plate.Width)} x {N(plate.Thick)}");
+                var part = Part(type);
+                SetDouble(part.Field("Thick")!, plate.Thick); SetDouble(part.Field("Width")!, plate.Width);
+                part.Field("Material")!.Number = Material(plate.Material);
+                items.Add(part);
+            }
+        var bridge = section.Field("Bridge") ?? throw NoTemplate("a section's list of parts");
+        bridge.Field("HasParts")!.Number = 1;
+        bridge.Field("PartCount")!.Number = items.Count;
+        var list = bridge.Field("Parts")!;
+        list.Rows = items.Count; list.Items = items;
+        if (color is { } c) section.Field("Color")!.Number = c;
+        sections.Add(section);
+        Recount("FrameSections");
     }
 
     /// <summary>A doubly symmetric I's I22, Z22 and Z33 in SAP2000's own arithmetic, to the last bit on FSEC1 (pile, 26.3)

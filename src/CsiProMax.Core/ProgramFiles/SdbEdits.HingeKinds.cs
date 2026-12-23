@@ -15,6 +15,13 @@ public sealed partial class SdbEdits
     public sealed record HingeM3(bool Symmetric, bool YieldForce, bool YieldDispl, double ForceSF, double DisplSF, bool Relative, double Length,
         double[] Force, double[] Displ, double[] Positive, double[] Negative)
     {
+        /// <summary>Its direction, 1 to 6: axial P, shear V2 and V3, torsion T, moment M2 and M3. The same fields for each (Z1's
+        /// ZH-V2, ZH-V3, ZH-T and ZH-M2 against S10's FH7, 2026-12-23).</summary>
+        public int Direction { get; init; } = 6;
+        /// <summary>Force and displacement in place of moment and rotation.</summary>
+        public bool ByForce => Direction <= 3;
+        /// <summary>The direction in SAP2000's words.</summary>
+        public string DofType => HingeTypes[Direction];
         /// <summary>Past point E the hinge keeps its last slope (Extrapolated) in place of dropping to zero (V4b's CPM-HG2).</summary>
         public bool Extrapolated { get; init; }
         /// <summary>Kinematic hysteresis in place of isotropic (V4b's CPM-HG5).</summary>
@@ -39,9 +46,9 @@ public sealed partial class SdbEdits
         if (h.Items?[^1].Bytes is not { Length: 7410 } b) return null;
         double At(int k) => BinaryPrimitives.ReadDoubleLittleEndian(b.AsSpan(k));
         double[] Some(int k, int n) => [.. Enumerable.Range(0, n).Select(i => At(k + 8 * i) + 0.0)]; // + 0.0: SAP2000 keeps -0 at -B
-        if (b[HYieldForce] > 1 || b[HYieldDispl] > 1 || b[HRelative] > 1 || b[HSymmetric] > 1 || b[HExtrapolated] > 1 || b[HKinematic] > 1 || b[HCurve] is not (1 or 2)) return null;
+        if (b[0] is not (>= 1 and <= 6) || b[HYieldForce] > 1 || b[HYieldDispl] > 1 || b[HRelative] > 1 || b[HSymmetric] > 1 || b[HExtrapolated] > 1 || b[HKinematic] > 1 || b[HCurve] is not (1 or 2)) return null;
         var hinge = new HingeM3(b[HSymmetric] == 1, b[HYieldForce] == 1, b[HYieldDispl] == 1, At(HScale), At(HScale + 8), b[HRelative] == 1, At(HLength),
-            Some(HForce, 9), Some(HDispl, 9), Some(HPositive, 3), Some(HNegative, 3)) { Extrapolated = b[HExtrapolated] == 1, Kinematic = b[HKinematic] == 1, Curvature = b[HCurve] == 2,
+            Some(HForce, 9), Some(HDispl, 9), Some(HPositive, 3), Some(HNegative, 3)) { Direction = b[0], Extrapolated = b[HExtrapolated] == 1, Kinematic = b[HKinematic] == 1, Curvature = b[HCurve] == 2,
             NegForceSF = At(HScale) == At(HScale + 16) ? null : At(HScale + 16), NegDisplSF = At(HScale + 8) == At(HScale + 24) ? null : At(HScale + 24) };
         var mine = (byte[])b.Clone();
         foreach (var k in HingeMadeBy) if (mine[k] is 3 or 4) mine[k] = 2;
@@ -58,6 +65,7 @@ public sealed partial class SdbEdits
         void Some(int k, double[] v) { for (var i = 0; i < v.Length; i++) At(k + 8 * i, v[i]); }
         b[HYieldForce] = (byte)(h.YieldForce ? 1 : 0); b[HYieldDispl] = (byte)(h.YieldDispl ? 1 : 0);
         Some(HScale, [h.ForceSF, h.DisplSF, h.NegForceSF ?? h.ForceSF, h.NegDisplSF ?? h.DisplSF]);
+        b[0] = (byte)h.Direction;
         At(HLength, h.Length); b[HRelative] = (byte)(h.Relative ? 1 : 0);
         Some(HDispl, h.Displ); Some(HForce, h.Force); Some(HPositive, h.Positive); Some(HNegative, h.Negative);
         if (h.Displ[3] == 0) At(HDispl + 24, -0.0);
@@ -69,6 +77,7 @@ public sealed partial class SdbEdits
     {
         if (h.Force.Length != 9 || h.Displ.Length != 9 || h.Positive.Length != 3 || h.Negative.Length != 3) throw Refused($"hinge property {name} without its nine points and three acceptance values a side");
         // X3b (2026-12-22) has a curvature's scale factor, the yield moment used; no save shows the word for the moment's with a curvature.
+        if (h.Curvature && h.Direction != 6) throw Refused($"hinge property {name} of {h.DofType} by curvature");
         if (h.Curvature && !h.YieldForce) throw Refused($"hinge property {name} by curvature with a scale factor of its own for the moment");
         if (h.Symmetric && (h.NegForceSF is not null || h.NegDisplSF is not null)) throw Refused($"symmetric hinge property {name} with other scale factors on its negative side");
         if (h.Symmetric && (Enumerable.Range(0, 4).Any(i => h.Force[i] != -h.Force[8 - i] || h.Displ[i] != -h.Displ[8 - i]) || Enumerable.Range(0, 3).Any(i => h.Negative[i] != -h.Positive[i])))
@@ -94,7 +103,7 @@ public sealed partial class SdbEdits
         var p = list.FindIndex(h => h.Field("Name")?.Text == name);
         if (p < 0) throw new InvalidDataException($"The file has no hinge property {name}.");
         if (ReadHingeM3(list[p]) is null) throw Refused($"a change to hinge property {name}, which is not a Moment M3 hinge of known fields");
-        if (list.Any(h => h.Items?[^1].Bytes is { Length: 7410 } g && BinaryPrimitives.ReadInt32LittleEndian(g.AsSpan(7395)) == 2 && BinaryPrimitives.ReadInt32LittleEndian(g.AsSpan(7391)) == p + 1))
+        if (list.Any(h => Generated(h) && GeneratedFrom(h) == p + 1))
             throw Refused($"a change to hinge property {name}, which frames have; no save shows their generated hinges changed");
         PutHingeM3(list[p].Items![^1].Bytes, hinge);
     }
