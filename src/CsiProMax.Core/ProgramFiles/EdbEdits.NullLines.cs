@@ -69,7 +69,7 @@ public sealed partial class EdbEdits
         SetDouble(f[FLength], length);
         SetDouble(f[FAngle], 0);
         BeamAxes(f[FAxes], (xj - xi) / length, (yj - yi) / length);
-        f[FSection].Number = 0;
+        f[FSection].Number = 0; SetDouble(f[FAutoList], 0);
         frame.Field("Kind2")!.Number = NullLineKind2;
         // R26: field 11 is 7, no insertion offsets (fields 31-46, the bytes of the I and J offsets), cardinal point 10.
         f[11].Number = 7;

@@ -80,7 +80,7 @@ public static class HandTools
 
     public static JsonObject Definitions(StructuralModel m)
     {
-        var used = m.LineAssigns.Select(a => a.Section).Concat(m.AreaAssigns.Select(a => a.Section)).Where(s => s is not null).GroupBy(s => s!).ToDictionary(g => g.Key, g => g.Count());
+        var used = m.LineAssigns.Select(a => a.Section).Concat(m.LineAssigns.SelectMany(a => a.Seconds ?? []).Select(b => b.Section)).Concat(m.AreaAssigns.Select(a => a.Section)).Where(s => s is not null).GroupBy(s => s!).ToDictionary(g => g.Key, g => g.Count());
         var concrete = m.Passthrough.Find(s => s.Heading == "CONCRETE SECTIONS")?.Lines ?? [];
         bool IsBeam(string name) => concrete.Any(l => l.Contains("\"" + name + "\"", StringComparison.Ordinal) && l.Contains("\"Beam\"", StringComparison.Ordinal));
         return new JsonObject
@@ -631,6 +631,7 @@ public static class HandTools
             {
                 section.Name = name;
                 foreach (var x in m.LineAssigns.Where(x => x.Section == was)) x.Section = name;
+                foreach (var x in m.LineAssigns.SelectMany(x => x.Seconds ?? []).Where(x => x.Section == was)) x.Section = name;
                 RenameIn(m, "CONCRETE SECTIONS", was!, name);
             }
             return Done($"changed {name}");
@@ -800,7 +801,7 @@ public static class HandTools
                     DropCarried(m, "MATERIAL PROPERTIES", "Material", name);
                     break;
                 case "frame_section":
-                    InUse(m.LineAssigns.Count(x => x.Section == name), "members");
+                    InUse(m.LineAssigns.Count(x => x.Section == name) + m.LineAssigns.Sum(x => x.Seconds?.Count(s => s.Section == name) ?? 0), "members");
                     if (m.FrameSections.RemoveAll(x => x.Name == name) == 0) throw new ToolInputException($"There is no frame section named '{name}'.");
                     SectionDesigner.Set(m, name, []);
                     DropCarried(m, "FRAME SECTION", "SectionName", name);
