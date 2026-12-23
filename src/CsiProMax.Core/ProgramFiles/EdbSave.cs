@@ -1018,7 +1018,7 @@ public static partial class EdbSave
         // Read back by SAFE 20.1 as they were made (Ehab's reading of safe20-not-proven.FDB, issue 784, 2026-12-23).
         + @"|^new brace |^move end [IJ] of plan line |^frame .+: (added mass |partial fixity |insertion point|output stations at least |line spring )|^reverse floor |^area .+: made an opening$|^(reshape|move) floor "
         + @"|^add (nonlinear static|hyperstatic) case |^convert combination |^load case .+: (do not run|run)$|^joint [^ ]+ at [^:]+$|^new area .+ at .+: wall opening in |^new null line |^slab line release on "
-        + @"|^add grid line |^add story |^rename story |^joint .+: free$|^frame .+: (angle|cardinal point|end offsets|temperature) |^group .+: [0-9]+ member\(s\) (added|taken out)$|^joint .+: ground displacement in "
+        + @"|^add grid line |^add story |^rename story |^joint .+: free$|^frame .+: (angle|cardinal point|end offsets|temperature) |^group .+: [0-9]+ (new )?member\(s\) (added|taken out)$|^joint .+: ground displacement in "
         // A load taken off an object: its record out of the object's own list, the exact undoing of a load SAFE 20.1 put
         // on (EdbEdits.LoadRemoves). set_loads, assign_object_loads (delete existing) and paste_object_loads on SAFE 20.1's
         // RC-PN were refused for it (every-option test, Ehab 2026-12-14).
@@ -2919,7 +2919,9 @@ public static partial class EdbSave
             // Members this same save makes (a floor redrawn by replace floors, then relabelled; a frame or wall drawn
             // new): put in by the name the writer gives them, once they are in (every-button test 2026-12-06, Ahmed:
             // GROUP "Drop" AREA "F57" after replace floors).
-            var lateF = new List<(string, string)>(); var lateA = new List<(string, string)>();
+            // A joint too: a column deleted, saved and brought back by Undo has its joints made again, and they were in the
+            // group with it (delete_objects then undone on SAFE 20.1's RC-PN, 2026-12-23: GROUP "PunchingCheck" POINT "1").
+            var lateF = new List<(string, string)>(); var lateA = new List<(string, string)>(); var lateJ = new List<(string, string)>();
             foreach (var (text, m) in byGroup)
             {
                 var key = (Uq(m[3]), Uq(m[4]));
@@ -2928,13 +2930,15 @@ public static partial class EdbSave
                 else if (m[2] == "LINE" && names.Frames.TryGetValue(key, out var fn)) gf.Add(fn);
                 else if (m[2] == "POINT" && names.Joints.TryGetValue(key, out var jn)) gj.Add(jn);
                 else if (m[2] == "AREA" && names.Areas.TryGetValue(key, out var an)) ga.Add(an);
+                else if (m[2] == "POINT" && was.Point(key.Item1) is null && now.Point(key.Item1) is not null && now.StoryIndex(key.Item2) >= 0) lateJ.Add(key);
                 else continue;
                 taken.Add(text);
             }
             if (taken.Count == 0) continue;
             if (gj.Count + gf.Count + ga.Count > 0) Do($"group {gname}: {gj.Count + gf.Count + ga.Count} member(s) added", e => e.AddToGroup(gname, gj, gf, ga));
-            if (lateF.Count + lateA.Count > 0)
-                Late($"group {gname}: {lateF.Count + lateA.Count} new member(s) added", e => e.AddToGroup(gname, [],
+            if (lateF.Count + lateA.Count + lateJ.Count > 0)
+                Late($"group {gname}: {lateF.Count + lateA.Count + lateJ.Count} new member(s) added", e => e.AddToGroup(gname,
+                    lateJ.Select(k => newJoints.GetValueOrDefault(k) ?? (now.Point(k.Item1) is { } p ? e.JointAt(p.X, p.Y, now.Elevation(now.StoryIndex(k.Item2)), p.Below) : null) ?? throw new NotSupportedException($"joint {k.Item1} at {k.Item2} in group {gname}: the joint was not made")).ToList(),
                     lateF.Select(k => newFrames.GetValueOrDefault(k) ?? throw new NotSupportedException($"frame {k.Item1} at {k.Item2} in group {gname}: the frame was not made")).ToList(),
                     lateA.Select(k => newAreas.GetValueOrDefault(k) ?? throw new NotSupportedException($"area {k.Item1} at {k.Item2} in group {gname}: the area was not made")).ToList()));
             takenLines.UnionWith(taken);
