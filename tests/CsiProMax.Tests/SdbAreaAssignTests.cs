@@ -42,5 +42,22 @@ static class SdbAreaAssignTests
                 Check(Of(was) == start, $"{after}: {table} taken off is not the file before");
             }
         });
+        yield return ("sdb frame assigns: a frame's material temperature and creep rebar ratio are the bytes of SAP2000's own (Q3e, Q3f; on Q1o, CPM_SAP_Q1)", () =>
+        {
+            // Frames 214 and 215 (places 2 and 3): 23.5 and 24.5 degrees, the second by joint pattern Default; ratio 0.0137.
+            const string Q3e = "010A5459454C454D54454D50010000000102000000020000000000000000803740000000000" + "10A5459454C454D54454D50010000000103000000020000000000000000803840" + "01000000",
+                Q3f = "010F4672616D655265626172526174696F01000000010000000001000000000000000000000000000000000106000000E63FA4DFBE0E8C3F";
+            var m = ProgramModel.Open(At("Q1o.sdb"));
+            var (e, frame) = (new SdbEdits(m), m.Section(1).Field("Frames")!.Items![1]);
+            var (list, was) = (m.Section(1).Field("MaterialTemperatures")!, Bytes(frame));
+            var before = Bytes(list);
+            e.SetFrameAssign(SdbEdits.FrameTemperatureTable, "214", new() { ["Temp"] = "23.5" });
+            e.SetFrameAssign(SdbEdits.FrameTemperatureTable, "215", new() { ["Temp"] = "24.5", ["JtPattern"] = "Default" });
+            Check(Bytes(list).EndsWith(Q3e, StringComparison.Ordinal), Bytes(list));
+            e.SetFrameAssign(SdbEdits.FrameCreepTable, "214", new() { ["IsUser"] = "Yes", ["UserRatio"] = "0.0137" });
+            Check(Bytes(frame).Contains(Q3f + new string('0', 80), StringComparison.Ordinal), "the creep record");
+            foreach (var f in new[] { "214", "215" }) foreach (var (table, _) in SdbEdits.FrameAssignTables) e.SetFrameAssign(table, f, null);
+            Check(Bytes(list) == before && Bytes(frame) == was, "taken off is not the file before");
+        });
     }
 }

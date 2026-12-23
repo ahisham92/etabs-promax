@@ -2064,12 +2064,21 @@ public static class SdbModel
             for (var i = 0; i < temperatures.Count; i++)
             {
                 var (t, from) = (temperatures[i], $"MaterialTemperatures[{i}]");
-                if (Word("A material temperature's object", t.Field("Kind")!.Number, (SdbEdits.TemperatureArea, "Area")) is null) continue;
-                var row = Row(SdbEdits.AreaTemperatureTable);
-                Add(row, "Area", Object(objects, t.Field("Object")!.Number, "A material temperature's area"), from + ".Object");
+                if (Word("A material temperature's object", t.Field("Kind")!.Number, (SdbEdits.TemperatureFrame, "Frame"), (SdbEdits.TemperatureArea, "Area")) is not { } kind) continue;
+                var row = Row(kind == "Frame" ? SdbEdits.FrameTemperatureTable : SdbEdits.AreaTemperatureTable);
+                Add(row, kind, Object(kind == "Frame" ? List(model, "Frames") : objects, t.Field("Object")!.Number, "A material temperature's object"), from + ".Object");
                 Add(row, "Temp", N(t.Field("Temp")!.Double), from + ".Temp");
                 Add(row, "JtPattern", Pattern(t.Field("JtPattern")!.Number), from + ".JtPattern");
             }
+            var frames = List(model, "Frames");
+            for (var i = 0; i < frames.Count; i++)
+                if (frames[i].Field("RebarRatio")?.Items is [_, { Items: [{ } ratio, ..] }, ..])
+                {
+                    var row = Row(SdbEdits.FrameCreepTable);
+                    Add(row, "Frame", frames[i].Field("Name")!.Text, $"Frames[{i}].Name");
+                    Add(row, "IsUser", "Yes", $"Frames[{i}].RebarRatio");
+                    Add(row, "UserRatio", N(ratio.Double), $"Frames[{i}].RebarRatio.UserRatio");
+                }
             var meshes = Nested(model, "AreaMeshes")?.Items ?? [];
             for (var i = 0; i < meshes.Count; i++)
             {

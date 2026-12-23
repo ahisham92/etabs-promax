@@ -205,17 +205,26 @@ history in the frequency domain are refused by name: no save shows where the fil
 
 ## SAP2000's concrete rebar and steel joists (.SDB)
 
-Proven on 2026-12-23 by SAP2000 26.3's own saves (DC, DC2, DJ, P1), byte for byte: a column's bars along the sides or in a circle,
-with ties or a spiral, on a rectangle, a circle and a trapezoid; a beam's covers and four areas on a rectangle; the two joist types.
+Proven on 2026-12-23 by SAP2000 26.3's own saves (DC, DC2, DJ, P1, J1, J1b, J2), byte for byte: a column's bars along the sides or in a circle,
+with ties or a spiral, on a rectangle, a circle and a trapezoid; a beam's covers and four areas on a rectangle,
+a circle and a trapezoid; the two joist types, a joist changed and one deleted.
 SAP2000 itself refuses a column's rebar on a tube, a pipe and a tee, and bars along the sides of a round column; it gives bars along the
 sides ties when a spiral is asked, and reads any joist type but Standard and Envelope as Envelope. The Engine does the same.
 
 | What | Built from | What a save would show |
 | --- | --- | --- |
-| A beam's rebar on a circle or a trapezoid | P1's rectangle, DC-T1's tee | PropFrame.SetRebarBeam on each: whether SAP2000 takes it |
-| A steel joist changed | A new one (P1, P4, DJ) put in the old one's place | One joist's Depth and type changed in its form |
-| A steel joist deleted | A deleted section (x021, E01, E03), and the joist's own record taken away with it | One of two joists deleted |
 | A steel joist in a file with no steel section | SAP2000's own I record (P19c) as the start instead of the file's | A joist made in a file with concrete sections only |
+
+## SAP2000's small area and frame assigns (.SDB)
+
+Proven on 2026-12-23 by SAP2000 26.3's own saves (Q1h to Q1o, Q3e, Q3f), byte for byte: an area's added mass, material temperature, thickness and
+joint offsets corner by corner, automatic mesh by number or by size, edge constraint and creep rebar ratio; a frame's material temperature and
+creep rebar ratio.
+
+| What | Built from | What a save would show |
+| --- | --- | --- |
+| An area meshed by points on edges, cookie cut lines, cookie cut points or general divide | The mesh record of Q1m2, its unused fields taken in the API's order | One area of each type, with a group other than ALL, a rotation and a general size |
+| Thickness or joint offsets by joint pattern | The 12 bytes after the "by object" word of Q1j and Q1k: pattern, then factor | One area of each by pattern Default times 0.3 |
 
 ## SAP2000 26.3's own file (.SDB): frame sections
 

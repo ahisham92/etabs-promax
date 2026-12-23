@@ -1207,7 +1207,6 @@ public sealed partial class SdbEdits
     {
         Unlocked();
         var c = ConcreteData(section);
-        if (List("FrameSections").First(s => s.Field("Name")?.Text == section).Field("Shape")!.Number is not (8 or 3)) NotProven($"beam rebar of {section}, a circle or a trapezoid");
         c.Field("RebarMatL")!.Number = MaterialPlace(longitudinal);
         c.Field("RebarMatC")!.Number = MaterialPlace(confinement);
         c.Items![3].Number = 2;
@@ -1570,7 +1569,7 @@ public sealed partial class SdbEdits
             foreach (var r in springs) if (r.Field("Solid") is { } at && at.Number > place) at.Number--;
             if (springs.Count == 0) { sl.Items = null; sl.Rows = sl.Columns = 0; } else Count(sl);
         }
-        if (kind == FrameObject) DropAndShift("Frame", place); // loads, offsets, steel overwrites (D19011 D07)
+        if (kind == FrameObject) { DropAndShift("Frame", place); TemperatureGone(TemperatureFrame, place); } // loads, offsets, steel overwrites (D19011 D07)
         else if (kind == AreaObject) AreaGone(place);
         foreach (var g in root.Field("Groups")?.Items ?? [])
             if (g.Items?[GroupObjects(kind)].Items is [var n, { Items: { } l } holder])
@@ -1779,7 +1778,7 @@ public sealed partial class SdbEdits
             joists.RemoveAt(gone);
             Recount("Joists");
             foreach (var left in sections.Where(v => v.Field("Shape")!.Number == 15 && v.Items![6].Number > gone + 1)) left.Items![6].Number--;
-            NotProven($"steel joist {name} deleted");
+            // J1b (2026-12-23): the joist's own record goes with it, and the later ones' places move down.
         }
         foreach (var f in frames) if (f.Items?[FSection] is { } at && at.Number > place) at.Number--;
         foreach (var v in others) Lower(v, place, "Section", "AutoSection", "AnalSect", "DesignSect");
@@ -4030,6 +4029,7 @@ public sealed partial class SdbEdits
 
         var length = Math.Sqrt(dx * dx + dy * dy + dz * dz);
         var frame = Fresh(template);
+        if (frame.Field("RebarRatio")?.Items is not null) SetCreepRatio(frame, null); // the other frame's own
         var f = frame.Items!;
         SetText(f[FName], name);
         f[FJointI].Number = points.IndexOf(i) + 1;
@@ -5007,7 +5007,6 @@ public sealed partial class SdbEdits
         SetText(joist.Field("Name")!, name);
         joists[at] = joist;
         Recount("Joists");
-        NotProven($"steel joist {name} changed");
     }
 
     /// <summary>A solid circle's properties as SAP2000 keeps them (x019): shear areas are 0.9 of the area.</summary>

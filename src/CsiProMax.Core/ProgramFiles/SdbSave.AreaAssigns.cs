@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace CsiProMax.ProgramFiles;
 
 public static partial class SdbSave
@@ -8,20 +10,67 @@ public static partial class SdbSave
     static void AreaAssignSteps(Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> now, HashSet<(string Key, string Name)> owned,
         Action<string, Action<SdbEdits>> step, Action<string, Dictionary<string, string>> handled)
     {
-        foreach (var (table, what) in SdbEdits.AreaAssignTables)
+        foreach (var (table, what, key) in SdbEdits.AreaAssignTables.Select(x => (x.Table, x.What, "Area")).Concat(SdbEdits.FrameAssignTables.Select(x => (x.Table, x.What, "Frame"))))
         {
             Dictionary<string, List<Dictionary<string, string>>> By(Dictionary<string, List<Dictionary<string, string>>> t)
             {
                 var rows = t.GetValueOrDefault(table) ?? [];
                 foreach (var r in rows) handled(table, r);
-                return rows.GroupBy(r => S(r, "Area"), StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
+                return rows.GroupBy(r => S(r, key), StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
             }
+            void Set(SdbEdits e, string name, List<Dictionary<string, string>> rows) { if (key == "Area") e.SetAreaAssign(table, name, rows); else e.SetFrameAssign(table, name, rows.FirstOrDefault()); }
             var (had, has) = (By(was), By(now));
             foreach (var (area, rows) in has)
                 if (!had.TryGetValue(area, out var old) || !old.Select(Row).SequenceEqual(rows.Select(Row)))
-                    step($"area {area}: {what} {string.Join(", ", rows.SelectMany(r => r).Where(kv => !kv.Key.Equals("Area", StringComparison.OrdinalIgnoreCase) && kv.Value.Length > 0).Select(kv => kv.Key + " " + kv.Value))}", e => e.SetAreaAssign(table, area, rows));
-            foreach (var area in had.Keys.Where(a => !has.ContainsKey(a) && !owned.Contains(("Area", a))))
-                step($"area {area}: {what} taken off", e => e.SetAreaAssign(table, area, []));
+                    step($"{key.ToLowerInvariant()} {area}: {what} {string.Join(", ", rows.SelectMany(r => r).Where(kv => !kv.Key.Equals(key, StringComparison.OrdinalIgnoreCase) && kv.Value.Length > 0).Select(kv => kv.Key + " " + kv.Value))}", e => Set(e, area, rows));
+            foreach (var area in had.Keys.Where(a => !has.ContainsKey(a) && !owned.Contains((key, a))))
+                step($"{key.ToLowerInvariant()} {area}: {what} taken off", e => Set(e, area, []));
         }
+    }
+
+    /// <summary>The Engine's rows of those tables as SAP2000 26.3 exports them (Q1h to Q1o): the columns a row leaves out filled with
+    /// what the record gets for them, those its kind does not use left out, and a row that says only "none" gone.</summary>
+    static void AreaAssignsAsExported(Dictionary<string, List<Dictionary<string, string>>> engine)
+    {
+        Dictionary<string, int>? corners = null;
+        int Corners(string area) => (corners ??= (engine.GetValueOrDefault("CONNECTIVITY - AREA") ?? []).GroupBy(r => S(r, "Area"), StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.Sum(r => r.Count(kv => kv.Key.StartsWith("Joint", StringComparison.OrdinalIgnoreCase) && kv.Value.Length > 0)), StringComparer.Ordinal)).GetValueOrDefault(area, 4);
+        void Each(string table, Func<Dictionary<string, string>, bool> says, Action<Dictionary<string, string>> fill)
+        {
+            if (!engine.TryGetValue(table, out var rows)) return;
+            engine[table] = rows.Where(says).Select(r => { var x = new Dictionary<string, string>(r, StringComparer.OrdinalIgnoreCase); fill(x); return x; }).ToList();
+        }
+        static void Fill(Dictionary<string, string> r, string key, string value) { if (S(r, key).Length == 0) r[key] = value; }
+        static bool Zero(string v) => v.Length == 0 || double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) && d == 0;
+        Each(SdbEdits.AreaMassTable, r => !Zero(S(r, "MassPerArea")), _ => { });
+        Each(SdbEdits.AreaTemperatureTable, _ => true, r => { Fill(r, "Temp", "0"); Fill(r, "JtPattern", "None"); });
+        Each(SdbEdits.FrameTemperatureTable, _ => true, r => { Fill(r, "Temp", "0"); Fill(r, "JtPattern", "None"); r.Remove("Cable"); r.Remove("Tendon"); });
+        Each(SdbEdits.FrameCreepTable, r => !S(r, "IsUser").Equals("No", StringComparison.OrdinalIgnoreCase), r => Fill(r, "IsUser", "Yes"));
+        Each(SdbEdits.AreaEdgeTable, r => Yes(r, "Constrained"), r => r.Remove("Edge"));
+        foreach (var (table, field) in new[] { (SdbEdits.AreaThickTable, "Thick"), (SdbEdits.AreaOffsetTable, "Offset") })
+        {
+            // An area of more than four corners goes on in rows of its own, as its joints do.
+            var row = new Dictionary<string, int>(StringComparer.Ordinal);
+            Each(table, r => S(r, field + "Over") is not ("" or "None"), r =>
+            {
+                var had = row.GetValueOrDefault(S(r, "Area"));
+                row[S(r, "Area")] = had + 1;
+                var pattern = S(r, field + "Over").Equals("Pattern", StringComparison.OrdinalIgnoreCase);
+                if (pattern) Fill(r, field + "PatSF", "0"); else { r.Remove(field + "Pat"); r.Remove(field + "PatSF"); }
+                for (var k = 1; k <= 4; k++)
+                    if (!pattern && had * 4 + k <= Corners(S(r, "Area"))) Fill(r, field + k.ToString(CultureInfo.InvariantCulture), "0"); else r.Remove(field + k.ToString(CultureInfo.InvariantCulture));
+            });
+        }
+        Each(SdbEdits.AreaMeshTable, r => S(r, "MeshType") is not ("" or "None"), r =>
+        {
+            // SAP2000 24 read "Number" as "Number of Elements" (Ehab, issue 802, 2026-12-15).
+            if (S(r, "MeshType").Equals("Number", StringComparison.OrdinalIgnoreCase)) r["MeshType"] = SdbEdits.MeshTypes[0];
+            Fill(r, "MeshGroup", "ALL");
+            var type = Array.FindIndex(SdbEdits.MeshTypes, t => t.Equals(S(r, "MeshType"), StringComparison.OrdinalIgnoreCase)) + 1;
+            foreach (var (of, keys, value) in new[] { (1, new[] { "Number1", "Number2" }, "2"), (2, ["Max1", "Max2"], ""), (3, ["PtsFromLine", "PtsFromPt"], "Yes"), (5, ["RotAngle"], "0"), (6, ["GenMaxSize"], "") })
+                foreach (var k in keys) if (type != of) r.Remove(k); else if (value.Length > 0) Fill(r, k, value);
+            foreach (var k in new[] { "LocalEdge", "LocalFace", "SuppEdge", "SuppFace", "SubMesh" }) Fill(r, k, "No");
+            if (!Yes(r, "SubMesh")) r.Remove("SubMeshSize");
+        });
     }
 }
