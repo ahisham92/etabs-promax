@@ -474,16 +474,18 @@ static partial class SdbSaves26Tests
         // P1 to P3 of 2026-12-12 and 14 (copied as PP1 to PP3): auto winds on a rigid diaphragm, and a foundation property whose
         // record names two things. The reader refused both files whole until 2026-12-22.
         foreach (var save in new[] { "PP1", "PP2", "PP3" }.Where(x => File.Exists(Path.Combine(folder, x + ".sdb"))))
-            yield return ($"sdb saves26: {save}'s winds on a diaphragm are read, and its constraint is not deleted from under them (CPM_SAP_SAVES26)", () =>
+            yield return ($"sdb saves26: {save}'s winds on a diaphragm are read, and its constraint deleted goes out of them (CPM_SAP_SAVES26)", () =>
             {
                 var file = ProgramFile.Read(Path.Combine(folder, save + ".sdb"));
                 var model = ProgramModel.Open(file);
                 var winds = model.Section(1).Field("AutoWindLoads")!.Items!.Where(w => w.Field("Exposure")?.Field("Diaphragms")?.Items is { Count: 1 }).ToList();
                 if (winds.Count == 0) throw new Exception("no wind on a diaphragm");
                 if (Math.Abs(winds[0].Field("Exposure")!.Field("Y")!.Items![0].Double - 28.755) > 1e-9 || Math.Abs(winds[0].Field("Exposure")!.Field("TribHeight")!.Items![0].Double - 45) > 1e-9) throw new Exception("the diaphragm's place is not the export's");
-                var refused = false;
-                try { new SdbEdits(model).DeleteConstraint("D1"); } catch (Exception ex) when (ex.Message.Contains("auto wind", StringComparison.Ordinal)) { refused = true; }
-                if (!refused) throw new Exception("D1 was deleted from under its winds");
+                // Said as not proven (it was refused until 2026-12-23); the file still reads after it.
+                var e = new SdbEdits(model);
+                e.DeleteConstraint("D1");
+                if (winds.Any(w => w.Field("Exposure")!.Field("Diaphragms")!.Items is { Count: > 0 }) || !e.Unproven.Any(x => x.Contains("D1", StringComparison.Ordinal))) throw new Exception("D1 deleted is still in its winds, or nothing said so");
+                if (SdbModel.S2k(ProgramFile.Read(model.Write())).Text.Length == 0) throw new Exception("no text after the delete");
                 if (SdbModel.S2k(file).Text.Length == 0) throw new Exception("no text");
             });
         yield return ("sdb saves26: a frequency dependent link with a point of U1 is S14c's (CPM_SAP_SAVES26)", () =>
