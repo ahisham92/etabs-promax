@@ -359,7 +359,16 @@ static class EdbSdShapesTests
                     throw new Exception(what + " is not refused by name");
                 }
                 Named("deleting a shape's material", x => x.DeleteMaterial("CY"), "CPM-ONE");
-                Named("deleting a material before a shape's", x => x.DeleteMaterial("CX"), "before the end of the list");
+                // Written since 2026-12-23: every shape and bar keeps its own material, whose place comes down one.
+                var fewer = ProgramModel.Open(ProgramFile.Read(output));
+                static string Shapes(ProgramModel x)
+                {
+                    var read = EdbModel.Read(ProgramFile.Read(x.Write()));
+                    return string.Join("\n", new[] { "CPM-ONE", "CPM-BAR" }.SelectMany(n => SectionDesigner.Lines(read, n)).Select(l => string.Join(" ", l)));
+                }
+                var drawn = Shapes(fewer);
+                new EdbEdits(fewer).DeleteMaterial("CX");
+                Check(drawn.Contains("\"CY\"", StringComparison.Ordinal) && Shapes(fewer) == drawn, "a shape has another material once one before it is deleted: " + Shapes(fewer));
                 Named("deleting a shape's bar", x => x.DeleteRebarSize("B99"), "CPM-BAR");
                 foreach (var f in new[] { start, output }) File.Delete(f);
             });

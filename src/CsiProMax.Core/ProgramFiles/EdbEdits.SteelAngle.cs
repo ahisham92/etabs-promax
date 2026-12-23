@@ -22,7 +22,7 @@ namespace CsiProMax.ProgramFiles;
 ///   other axis; equal to ETABS on AN01-AN20 and V01-V06 to the last bit or one.
 /// Unequal legs and thicknesses (every-button test 2026-12-06, request V2, README-21-V2.txt): field 12 is the vertical
 /// leg d, 13 the horizontal leg b, 14 and 18 tf (the horizontal leg's thickness), 15 and 16 tw (the vertical leg's).
-/// Like AddSteelSection, the outline and bars are left for ETABS to draw again.
+/// Like AddSteelSection, it has its outline (EdbEdits.SteelOutlines.cs) and no bars.
 /// Written again since Ahmed 2026-12-22 ("it should be matched"); refused by name from 2026-12-14 until then. Sizes
 /// outside what ETABS was seen to follow are written by the same rules and said to be not proven (AngleUnknown, Ahmed 2026-12-23); an angle ETABS wrote is kept unchanged.
 /// </summary>
@@ -109,7 +109,7 @@ public sealed partial class EdbEdits
         foreach (var (index, value) in values) if (s[index].Kind == Kind.Double) SetDouble(s[index], value);
         var own = lengthM == 1 ? MetreSize("L", d, b, tf, tw) : ByRule(lengthM) ? AngleInMm(d, b, tf, tw) : null;
         foreach (var (index, value) in own ?? []) SetDouble(s[index], value);
-        if (section.Field("Polygons") is { } polygons) polygons.Items = null;
+        DrawSteelOutline(section, lengthM); // EdbEdits.SteelOutlines.cs
         if (section.Field("Rebars") is { } rebars) { rebars.Items = null; s[90].Number = 0; }
         section.Field("Color")!.Number = NewColour;
         sections.Add(section);

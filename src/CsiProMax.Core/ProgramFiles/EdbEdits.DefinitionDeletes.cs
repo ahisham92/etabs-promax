@@ -28,7 +28,7 @@ public sealed partial class EdbEdits
             if (s.Items is { Count: > 3 } si && si[3].Number == at || s.Field("Deck")?.Items is { Count: > 5 } deck && deck[5].Number == at)
                 throw Refused($"deleting material {name}, which slab or wall property {s.Field("Name")?.Text} uses");
         foreach (var sd in Model.Section(PropertiesSection).Field("SDSections")?.Items ?? [])
-            if (SdMaterialPlaces(sd).Contains(at)) throw Refused($"deleting material {name}, which a shape of section designer section {sd.Field("Name")?.Text} is of");
+            if (SdMaterialPlaces(sd).Any(v => v.Number == at)) throw Refused($"deleting material {name}, which a shape of section designer section {sd.Field("Name")?.Text} is of");
         foreach (var t in ItemsAt(PropertiesSection, 7))
             if (t.Field("Material")?.Number == at) throw Refused($"deleting material {name}, which tendon {t.Field("Name")?.Text} uses");
         if (ConnectionMaterials(Model).Any(p => p.Text == name)) throw Refused($"deleting material {name}, which the steel connection design uses");
@@ -57,12 +57,14 @@ public sealed partial class EdbEdits
             if (s.Field("Deck")?.Items is { Count: > 5 } deck && deck[5].Number > at) later.Add(deck[5]);
         }
         later.AddRange(ItemsAt(PropertiesSection, 7).Select(t => t.Field("Material")).OfType<Value>().Where(v => v.Number > at));
-        var drawn = DrawnSectionAfter(at);
-        RemoveLast(list, at, name, "material", drawn is null ? () =>
+        // A section designer section's own material, and that of each of its shapes and their bars (00-base with a drawn column,
+        // every option on the merged code, 2026-12-23: refused until then).
+        later.AddRange((Model.Section(PropertiesSection).Field("SDSections")?.Items ?? []).SelectMany(SdMaterialPlaces).Where(v => v.Number > at));
+        RemoveLast(list, at, name, "material", () =>
         {
             foreach (var v in seen.Where(v => v.Number > at).Concat(later)) v.Number--;
-            if (later.Count > 0) NotProvenInEtabs($"material {name} deleted before one that bars, a slab, a wall, a deck or a tendon use");
-        } : null);
+            if (later.Count > 0) NotProvenInEtabs($"material {name} deleted before one that bars, a slab, a wall, a deck, a tendon or a drawn section use");
+        });
     }
 
     /// <summary>The materials the steel connection design picks, each by its name: its concrete and its plates' steel (C 50MPa
@@ -70,14 +72,9 @@ public sealed partial class EdbEdits
     internal static IEnumerable<Value> ConnectionMaterials(ProgramModel model) => (model.SectionCount >= 10 ? model.Section(10).All("AutoDeskModel") : [])
         .SelectMany(r => new[] { r.Field("Concrete"), r.Field("Material") }).OfType<Value>().Where(v => v.Text is { Length: > 0 });
 
-    /// <summary>The first section designer section that names a material after place <paramref name="at"/>: its shapes and bars
-    /// name theirs in more places than one, so a delete before one is refused.</summary>
-    string? DrawnSectionAfter(int at) =>
-        (Model.Section(PropertiesSection).Field("SDSections")?.Items ?? []).Find(sd => SdMaterialPlaces(sd).Any(m => m > at))?.Field("Name")?.Text;
-
     // The materials a section designer section names by place: its own (field 2), and each shape's and its bars'.
-    static IEnumerable<long> SdMaterialPlaces(Value sd) => [sd.Items![2].Number, .. (sd.Field("Shapes")?.Items ?? [])
-        .SelectMany(s => new[] { "Material", "RebarMaterial" }.SelectMany(k => s.Field(k)?.Items ?? [])).Where(m => m.Items is { Count: > 0 }).Select(m => m.Items![0].Number)];
+    static IEnumerable<Value> SdMaterialPlaces(Value sd) => [sd.Items![2], .. (sd.Field("Shapes")?.Items ?? [])
+        .SelectMany(s => new[] { "Material", "RebarMaterial" }.SelectMany(k => s.Field(k)?.Items ?? [])).Where(m => m.Items is { Count: > 0 }).Select(m => m.Items![0])];
 
     /// <summary>Deletes a frame section no frame uses.</summary>
     public void DeleteFrameSection(string name)
@@ -169,6 +166,11 @@ public sealed partial class EdbEdits
         // user lateral load (G3) is not in the layouts the Engine reads yet, so a file with one is not opened at all.
         foreach (var load in Model.Section(LoadsSection).All("ShellUniformLoadSetLoad"))
             if (load.Field("LoadPattern")?.Number == at) throw Refused($"deleting load pattern {name}, which a shell uniform load set takes");
+        // A tendon's jacking names its transfer and final pattern by place too: a later one comes down with the rest (00-base
+        // with tendons, every option on the merged code, 2026-12-23: refused by the read back until then; no ETABS save shows it).
+        var jacking = (Model.Section(ObjectsSection).Items is { Count: > EdbModel.TendonList } s4 ? s4[EdbModel.TendonList].Items ?? [] : [])
+            .Select(t => t.Field("Load")).Where(l => l is { Class: "S_TendonLoad" }).SelectMany(l => new[] { l!.Field("Transfer"), l.Field("Final") }).OfType<Value>().ToList();
+        if (jacking.Any(v => v.Number == at)) throw Refused($"deleting load pattern {name}, which a tendon is stressed in");
         var other = list.Skip(at).Any(p => p.Field("NUserLateral")?.Number > 0);
         RemoveLast(list, at, name, "load pattern", other ? null : () =>
         {
@@ -188,6 +190,8 @@ public sealed partial class EdbEdits
             foreach (var m in Model.Section(1).All("S_MassSource"))
                 foreach (var v in m.Items is { Count: > 6 } mi && mi[6].Items is { } patterns ? patterns : new List<Value>())
                     if (v.Number > at) v.Number--;
+            foreach (var v in jacking.Where(v => v.Number > at)) v.Number--;
+            if (jacking.Exists(v => v.Number >= at)) NotProvenInEtabs($"load pattern {name} deleted before one a tendon is stressed in");
         });
     }
 
