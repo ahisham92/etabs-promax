@@ -1,0 +1,452 @@
+namespace CsiProMax.ProgramFiles;
+
+/// <summary>
+/// Slab and wall forces from the joint displacements ETABS solved for (Ahmed 2026-12-23), at each corner of each shell
+/// element in its own axes: F11, F22, F12, M11, M22, M12, V13 and V23. The element is ETABS's thin shell, as Structa's
+/// author worked it out (structa engine/src/shell.rs, used with his permission, see src/EtabsY.Reader/NOTICE.md): a
+/// membrane with drilling rotations and a plate without shear deformation, both with mid-side points tied to the
+/// corners; forces at the inner points carried out to the corners; shears from the slope of the moments.
+///
+/// Set against ETABS 23.2 on Ahmed's model, 467,854 rows a load case, dead, ceiling, steel, wind (12 steps) and
+/// temperature: every value within about 1e-6 of the load case's largest, except one sliver of 120,365 elements.
+/// </summary>
+public sealed class SolvedShells(SolvedMembers members)
+{
+    private const double G2 = 0.5773502691896258;
+    private static readonly double[] CornerX = [-1, 1, 1, -1], CornerY = [-1, -1, 1, 1];
+    private static readonly double[] QuadX = [-G2, -G2, G2, G2], QuadY = [-G2, G2, -G2, G2];
+    private static readonly double[] TriX = [0.5, 0.5, 0], TriY = [0, 0.5, 0.5];
+    private static readonly double[] TriCornerX = [0, 1, 0], TriCornerY = [0, 0, 1];
+
+    /// <summary>The slopes, in the element's own coordinates, of the straight shapes (corners) and the curved ones (corners, then mid-sides).</summary>
+    private static void Slopes(int n, double x, double y, Span<double> lx, Span<double> ly, Span<double> qx, Span<double> qy)
+    {
+        if (n == 4)
+        {
+            for (var k = 0; k < 4; k++)
+            {
+                double a = CornerX[k], b = CornerY[k];
+                lx[k] = 0.25 * a * (1 + b * y); ly[k] = 0.25 * b * (1 + a * x);
+                qx[k] = lx[k] * (2 * a * x + b * y); qy[k] = ly[k] * (a * x + 2 * b * y);
+            }
+            qx[4] = -x * (1 - y); qy[4] = -0.5 * (1 - x * x);
+            qx[5] = 0.5 * (1 - y * y); qy[5] = -y * (1 + x);
+            qx[6] = -x * (1 + y); qy[6] = 0.5 * (1 - x * x);
+            qx[7] = -0.5 * (1 - y * y); qy[7] = -y * (1 - x);
+            return;
+        }
+        ReadOnlySpan<double> f = [1 - x - y, x, y];
+        lx[0] = -1; lx[1] = 1; lx[2] = 0; ly[0] = -1; ly[1] = 0; ly[2] = 1;
+        for (var k = 0; k < 3; k++)
+        {
+            var j = (k + 1) % 3;
+            qx[k] = (4 * f[k] - 1) * lx[k]; qy[k] = (4 * f[k] - 1) * ly[k];
+            qx[3 + k] = 4 * (lx[k] * f[j] + f[k] * lx[j]); qy[3 + k] = 4 * (ly[k] * f[j] + f[k] * ly[j]);
+        }
+    }
+
+    /// <summary>How much of each inner point's value a place takes, with its slopes.</summary>
+    private static void Spread(int n, double x, double y, Span<double> v, Span<double> dx, Span<double> dy)
+    {
+        if (n == 4)
+        {
+            for (var k = 0; k < 4; k++)
+            {
+                double sx = Math.Sign(QuadX[k]) / G2, sy = Math.Sign(QuadY[k]) / G2, a = 1 + sx * x, b = 1 + sy * y;
+                v[k] = 0.25 * a * b; dx[k] = 0.25 * sx * b; dy[k] = 0.25 * a * sy;
+            }
+            return;
+        }
+        v[0] = 1 - 2 * y; dx[0] = 0; dy[0] = -2;
+        v[1] = -1 + 2 * x + 2 * y; dx[1] = 2; dy[1] = 2;
+        v[2] = 1 - 2 * x; dx[2] = -2; dy[2] = 0;
+    }
+
+    /// <summary>A 2 x 2 tensor (11, 22, 12) turned into other axes.</summary>
+    private static void Turn(ReadOnlySpan<double> q, double a, double b, double c, double sign, Span<double> o)
+    {
+        o[0] = sign * (q[0] * q[0] * a + 2 * q[0] * q[1] * c + q[1] * q[1] * b);
+        o[1] = sign * (q[2] * q[2] * a + 2 * q[2] * q[3] * c + q[3] * q[3] * b);
+        o[2] = sign * (q[0] * q[2] * a + (q[0] * q[3] + q[1] * q[2]) * c + q[1] * q[3] * b);
+    }
+
+    /// <summary>The element's own plane (axes 1, 2 and 3 as rows) and its corners in it; false when it has no area.</summary>
+    private bool Plane(SolvedMembers.Shell el, Span<double> r, Span<double> xy)
+    {
+        var n = el.Joints.Length;
+        var xyz = members.Xyz;
+        Span<double> p = stackalloc double[12];
+        for (var k = 0; k < n; k++) for (var a = 0; a < 3; a++) p[3 * k + a] = xyz[3 * el.Joints[k] + a];
+        Span<double> e1 = stackalloc double[3], d1 = stackalloc double[3], d2 = stackalloc double[3];
+        for (var a = 0; a < 3; a++)
+        {
+            e1[a] = n == 4 ? (p[3 + a] + p[6 + a] - p[a] - p[9 + a]) / 2 : p[3 + a] - p[a];
+            d1[a] = n == 4 ? p[6 + a] - p[a] : e1[a];
+            d2[a] = n == 4 ? p[9 + a] - p[3 + a] : p[6 + a] - p[a];
+        }
+        double n1 = d1[1] * d2[2] - d1[2] * d2[1], n2 = d1[2] * d2[0] - d1[0] * d2[2], n3 = d1[0] * d2[1] - d1[1] * d2[0];
+        var len = Math.Sqrt(n1 * n1 + n2 * n2 + n3 * n3);
+        if (!(len > 0)) return false;
+        r[6] = n1 / len; r[7] = n2 / len; r[8] = n3 / len;
+        var dot = e1[0] * r[6] + e1[1] * r[7] + e1[2] * r[8];
+        for (var a = 0; a < 3; a++) e1[a] -= r[6 + a] * dot;
+        len = Math.Sqrt(e1[0] * e1[0] + e1[1] * e1[1] + e1[2] * e1[2]);
+        if (!(len > 0)) return false;
+        for (var a = 0; a < 3; a++) r[a] = e1[a] / len;
+        r[3] = r[7] * r[2] - r[8] * r[1]; r[4] = r[8] * r[0] - r[6] * r[2]; r[5] = r[6] * r[1] - r[7] * r[0];
+        Span<double> c = stackalloc double[3];
+        for (var a = 0; a < 3; a++) { for (var k = 0; k < n; k++) c[a] += p[3 * k + a]; c[a] /= n; }
+        for (var k = 0; k < n; k++)
+            for (var i = 0; i < 2; i++)
+                xy[2 * k + i] = r[3 * i] * (p[3 * k] - c[0]) + r[3 * i + 1] * (p[3 * k + 1] - c[1]) + r[3 * i + 2] * (p[3 * k + 2] - c[2]);
+        return true;
+    }
+
+    /// <summary>
+    /// The corners' movements in the element's plane (u, v and the rotation about its normal; w and the two slopes) and
+    /// those of the curved shapes' points: in the plane, the part of it the rotation about the normal gives, and the
+    /// rotations that bend the element.
+    /// </summary>
+    private static bool Points(SolvedMembers.Shell el, double[][] u, ReadOnlySpan<double> r, ReadOnlySpan<double> xy, Span<double> um, Span<double> ub, Span<double> qm, Span<double> qd, Span<double> qb)
+    {
+        var n = el.Joints.Length;
+        for (var k = 0; k < n; k++)
+        {
+            var j = u[el.Joints[k]];
+            um[3 * k] = r[0] * j[0] + r[1] * j[1] + r[2] * j[2];
+            um[3 * k + 1] = r[3] * j[0] + r[4] * j[1] + r[5] * j[2];
+            um[3 * k + 2] = r[6] * j[3] + r[7] * j[4] + r[8] * j[5];
+            ub[3 * k] = r[6] * j[0] + r[7] * j[1] + r[8] * j[2];
+            ub[3 * k + 1] = -(r[3] * j[3] + r[4] * j[4] + r[5] * j[5]);
+            ub[3 * k + 2] = r[0] * j[3] + r[1] * j[4] + r[2] * j[5];
+            qm[2 * k] = um[3 * k]; qm[2 * k + 1] = um[3 * k + 1];
+            qb[2 * k] = ub[3 * k + 1]; qb[2 * k + 1] = ub[3 * k + 2];
+        }
+        for (var k = 0; k < n; k++)
+        {
+            int j = (k + 1) % n, m = 2 * (n + k);
+            double dx = xy[2 * j] - xy[2 * k], dy = xy[2 * j + 1] - xy[2 * k + 1], turn = (um[3 * j + 2] - um[3 * k + 2]) / 8;
+            qd[m] = dy * turn; qd[m + 1] = -dx * turn;
+            qm[m] = (um[3 * k] + um[3 * j]) / 2 + qd[m]; qm[m + 1] = (um[3 * k + 1] + um[3 * j + 1]) / 2 + qd[m + 1];
+            var l = Math.Sqrt(dx * dx + dy * dy);
+            if (!(l > 0)) return false;
+            double sx = dx / l, sy = dy / l, slope = (ub[3 * j] - ub[3 * k]) * 1.5 / l;
+            double along = -0.25 * (sx * (ub[3 * k + 1] + ub[3 * j + 1]) + sy * (ub[3 * k + 2] + ub[3 * j + 2]));
+            double across = 0.5 * (sy * (ub[3 * k + 1] + ub[3 * j + 1]) - sx * (ub[3 * k + 2] + ub[3 * j + 2]));
+            qb[m] = sx * (slope + along) + sy * across; qb[m + 1] = sy * (slope + along) - sx * across;
+        }
+        return true;
+    }
+
+    /// <summary>ETABS's stiffness of the corners' mean rotation about the normal against the plate's own turn at its centre, as a part of G t A.</summary>
+    private const double Drill = 0.4;
+    /// <summary>And of the corners turning against each other (1, -1, 1, -1).</summary>
+    private const double Hourglass = 5e-5;
+
+    /// <summary>
+    /// The forces and moments an element's corners take from their joints, in global axes, six for each corner: its
+    /// stiffness times its movements, less its own loads, shared by the area each corner holds. The stiffness has what
+    /// ETABS adds to the strains' own: an inner bubble in the plane, the two ties of the rotation about the normal, the
+    /// membrane force of the P-delta case the load case starts from (<paramref name="start"/>, that case's
+    /// displacements), and a tie at each corner of a wall where a frame ends. Set against ETABS 23.2 on the capture
+    /// model m5 (2026-12-23), dead, live and sideways: 600 rows, within 4e-13 of the largest.
+    /// </summary>
+    public bool Joints(int at, double[][] u, double[][]? start, double[] factors, Span<double> rows)
+    {
+        var el = members.Shells[at];
+        if (el.Why is not null) return false;
+        var n = el.Joints.Length;
+        var sec = members.ShellSections[el.Section];
+        var mat = members.Materials[sec.Material];
+        Span<double> r = stackalloc double[9], xy = stackalloc double[8];
+        Span<double> qm = stackalloc double[16], qd = stackalloc double[16], qb = stackalloc double[16], um = stackalloc double[12], ub = stackalloc double[12];
+        Span<double> sm = stackalloc double[16], sd = stackalloc double[16], sb = stackalloc double[16], tm = stackalloc double[12], tb = stackalloc double[12];
+        if (!Plane(el, r, xy) || !Points(el, u, r, xy, um, ub, qm, qd, qb)) return false;
+        if (start is not null && !Points(el, start, r, xy, tm, tb, sm, sd, sb)) return false;
+
+        double hot = 0, face = 0;
+        foreach (var t in el.Loads)
+        {
+            var z = factors[t.Pattern];
+            if (z == 0) continue;
+            if (t.Kind == SolvedMembers.LoadKind.Unknown) return false;
+            if (t.Kind == SolvedMembers.LoadKind.Temperature) hot += z * t.Values[0];
+            else face += z * t.Values[0] * (t.Kind == SolvedMembers.LoadKind.SelfWeight ? sec.WeightPerArea : 1);
+        }
+        hot *= mat.Alpha;
+
+        double ef = mat.E / (1 - mat.Nu * mat.Nu), em = ef * sec.Thickness, eb = ef * sec.BendingThickness * sec.BendingThickness * sec.BendingThickness / 12;
+        Span<double> dx = stackalloc double[32], dy = stackalloc double[32], lx = stackalloc double[16], ly = stackalloc double[16], w = stackalloc double[4], bx = stackalloc double[4], by = stackalloc double[4];
+        Span<double> em3 = stackalloc double[12], es3 = stackalloc double[12], ed3 = stackalloc double[12], eb3 = stackalloc double[12], mean = stackalloc double[3], meanStart = stackalloc double[3], share = stackalloc double[4];
+        Span<double> tx = stackalloc double[4], ty = stackalloc double[4], cx = stackalloc double[8], cy = stackalloc double[8], jac = stackalloc double[5];
+        double area = 0;
+        for (var g = 0; g < n; g++)
+        {
+            double x = n == 4 ? QuadX[g] : TriX[g], y = n == 4 ? QuadY[g] : TriY[g];
+            Slopes(n, x, y, tx, ty, cx, cy);
+            Jacobian(n, xy, tx, ty, jac);
+            w[g] = jac[4] * (n == 4 ? 1 : 1.0 / 6);
+            for (var k = 0; k < 2 * n; k++) (dx[8 * g + k], dy[8 * g + k]) = ToPlane(jac, cx[k], cy[k]);
+            for (var k = 0; k < n; k++)
+            {
+                (lx[4 * g + k], ly[4 * g + k]) = ToPlane(jac, tx[k], ty[k]);
+                share[k] += w[g] * (n == 4 ? 0.25 * (1 + CornerX[k] * x) * (1 + CornerY[k] * y) : k == 0 ? 1 - x - y : k == 1 ? x : y);
+            }
+            (bx[g], by[g]) = n == 4 ? ToPlane(jac, -2 * x * (1 - y * y), -2 * y * (1 - x * x)) : ToPlane(jac, 27 * y * (1 - 2 * x - y), 27 * x * (1 - x - 2 * y));
+            Sum(n, dx[(8 * g)..], dy[(8 * g)..], qm, em3[(3 * g)..]);
+            Sum(n, dx[(8 * g)..], dy[(8 * g)..], qb, eb3[(3 * g)..]);
+            Sum(n, dx[(8 * g)..], dy[(8 * g)..], qd, ed3[(3 * g)..]);
+            for (var a = 0; a < 3; a++) mean[a] += w[g] * ed3[3 * g + a];
+            if (start is not null)
+            {
+                Sum(n, dx[(8 * g)..], dy[(8 * g)..], sm, es3[(3 * g)..]);
+                Sum(n, dx[(8 * g)..], dy[(8 * g)..], sd, ed3[(3 * g)..]);
+                for (var a = 0; a < 3; a++) meanStart[a] += w[g] * ed3[3 * g + a];
+            }
+            area += w[g];
+        }
+        // the bubble's two movements: what leaves no force on them
+        Span<double> s3 = stackalloc double[12], b3 = stackalloc double[3], o3 = stackalloc double[3];
+        double k11 = 0, k12 = 0, k22 = 0, f1 = 0, f2 = 0;
+        for (var g = 0; g < n; g++)
+        {
+            double a = em3[3 * g] - mean[0] / area - hot, b = em3[3 * g + 1] - mean[1] / area - hot, c = em3[3 * g + 2] - mean[2] / area;
+            em3[3 * g] = a; em3[3 * g + 1] = b; em3[3 * g + 2] = c;
+            Stiff(em, mat.Nu, sec.Modifiers, 0, a, b, c, o3);
+            f1 += w[g] * (bx[g] * o3[0] + by[g] * o3[2]); f2 += w[g] * (by[g] * o3[1] + bx[g] * o3[2]);
+            Stiff(em, mat.Nu, sec.Modifiers, 0, bx[g], 0, by[g], o3);
+            k11 += w[g] * (bx[g] * o3[0] + by[g] * o3[2]); k12 += w[g] * (by[g] * o3[1] + bx[g] * o3[2]);
+            Stiff(em, mat.Nu, sec.Modifiers, 0, 0, by[g], bx[g], o3);
+            k22 += w[g] * (by[g] * o3[1] + bx[g] * o3[2]);
+        }
+        var det = k11 * k22 - k12 * k12;
+        double q1 = det > 0 ? -(k22 * f1 - k12 * f2) / det : 0, q2 = det > 0 ? -(k11 * f2 - k12 * f1) / det : 0;
+        for (var g = 0; g < n; g++)
+        {
+            Stiff(em, mat.Nu, sec.Modifiers, 0, em3[3 * g] + bx[g] * q1, em3[3 * g + 1] + by[g] * q2, em3[3 * g + 2] + by[g] * q1 + bx[g] * q2, s3[(3 * g)..]);
+            for (var a = 0; a < 3; a++) b3[a] += w[g] * s3[3 * g + a] / area;
+        }
+        // the forces on the curved shapes' points, then on the corners (in the plane: u, v, turn; across it: w and slopes)
+        Span<double> pm = stackalloc double[16], pd = stackalloc double[16], pb = stackalloc double[16], fm = stackalloc double[12], fb = stackalloc double[12];
+        for (var g = 0; g < n; g++)
+        {
+            Stiff(eb, mat.Nu, sec.Modifiers, 3, eb3[3 * g], eb3[3 * g + 1], eb3[3 * g + 2], o3);
+            for (var k = 0; k < 2 * n; k++)
+            {
+                double x = w[g] * dx[8 * g + k], y = w[g] * dy[8 * g + k];
+                pm[2 * k] += x * s3[3 * g] + y * s3[3 * g + 2]; pm[2 * k + 1] += y * s3[3 * g + 1] + x * s3[3 * g + 2];
+                pd[2 * k] += x * (s3[3 * g] - b3[0]) + y * (s3[3 * g + 2] - b3[2]); pd[2 * k + 1] += y * (s3[3 * g + 1] - b3[1]) + x * (s3[3 * g + 2] - b3[2]);
+                pb[2 * k] += x * o3[0] + y * o3[2]; pb[2 * k + 1] += y * o3[1] + x * o3[2];
+            }
+        }
+        // the turn about the normal, tied to the plate's own at its centre
+        {
+            var g = em * (1 - mat.Nu) / 2 * sec.Modifiers[2] * area;
+            double x = n == 4 ? 0 : 1.0 / 3, turn = 0;
+            Slopes(n, x, x, tx, ty, cx, cy);
+            Jacobian(n, xy, tx, ty, jac);
+            for (var k = 0; k < 2 * n; k++)
+            {
+                (cx[k], cy[k]) = ToPlane(jac, cx[k], cy[k]);
+                turn += (cx[k] * qm[2 * k + 1] - cy[k] * qm[2 * k]) / 2;
+            }
+            double sway = 0;
+            for (var k = 0; k < n; k++) { turn -= um[3 * k + 2] / n; if (k < 2 || n == 4) sway += (k % 2 == 0 ? 1 : -1) * um[3 * k + 2]; }
+            turn *= Drill * g; sway *= Hourglass * g;
+            for (var k = 0; k < 2 * n; k++)
+            {
+                double a = -cy[k] * turn / 2, b = cx[k] * turn / 2;
+                pm[2 * k] += a; pm[2 * k + 1] += b; pd[2 * k] += a; pd[2 * k + 1] += b;
+            }
+            for (var k = 0; k < n; k++) { fm[3 * k + 2] -= turn / n; if (k < 2 || n == 4) fm[3 * k + 2] += (k % 2 == 0 ? 1 : -1) * sway; }
+        }
+        for (var k = 0; k < n; k++)
+        {
+            fm[3 * k] += pm[2 * k]; fm[3 * k + 1] += pm[2 * k + 1];
+            fb[3 * k + 1] += pb[2 * k]; fb[3 * k + 2] += pb[2 * k + 1];
+            int j = (k + 1) % n, m = 2 * (n + k);
+            double sx = xy[2 * j] - xy[2 * k], sy = xy[2 * j + 1] - xy[2 * k + 1], l = Math.Sqrt(sx * sx + sy * sy), turn = (sy * pd[m] - sx * pd[m + 1]) / 8;
+            fm[3 * j + 2] += turn; fm[3 * k + 2] -= turn;
+            sx /= l; sy /= l;
+            double along = sx * pb[m] + sy * pb[m + 1], across = sy * pb[m] - sx * pb[m + 1];
+            fb[3 * j] += 1.5 / l * along; fb[3 * k] -= 1.5 / l * along;
+            foreach (var c in (ReadOnlySpan<int>)[k, j])
+            {
+                fm[3 * c] += pm[m] / 2; fm[3 * c + 1] += pm[m + 1] / 2;
+                fb[3 * c + 1] += -0.25 * sx * along + 0.5 * sy * across; fb[3 * c + 2] += -0.25 * sy * along - 0.5 * sx * across;
+            }
+        }
+        for (var k = 0; k < n; k++)
+            for (var a = 0; a < 3; a++)
+            {
+                rows[6 * k + a] = r[a] * fm[3 * k] + r[3 + a] * fm[3 * k + 1] + r[6 + a] * fb[3 * k];
+                rows[6 * k + 3 + a] = r[a] * fb[3 * k + 2] - r[3 + a] * fb[3 * k + 1] + r[6 + a] * fm[3 * k + 2];
+            }
+        for (var k = 0; k < n; k++) rows[6 * k + 2] -= face * share[k];
+        // the membrane force of the case it starts from
+        if (start is not null)
+            for (var g = 0; g < n; g++)
+            {
+                Stiff(em, mat.Nu, sec.Modifiers, 0, es3[3 * g] - meanStart[0] / area, es3[3 * g + 1] - meanStart[1] / area, es3[3 * g + 2] - meanStart[2] / area, o3);
+                for (var a = 0; a < 3; a++)
+                {
+                    double x = 0, y = 0;
+                    for (var k = 0; k < n; k++) { var d = u[el.Joints[k]][a]; x += lx[4 * g + k] * d; y += ly[4 * g + k] * d; }
+                    double fx = w[g] * (o3[0] * x + o3[2] * y), fy = w[g] * (o3[2] * x + o3[1] * y);
+                    for (var k = 0; k < n; k++) rows[6 * k + a] += lx[4 * g + k] * fx + ly[4 * g + k] * fy;
+                }
+            }
+        if (n == 4 && Math.Abs(r[8]) <= 0.999) Ties(el, u, r, xy, mat.E * sec.Thickness * sec.Modifiers[1], rows);
+        return true;
+    }
+
+    /// <summary>
+    /// The tie ETABS adds to a wall element at a corner a frame ends at: the corner's rotation about the wall's normal
+    /// held to the turn of the element's side nearest the level, as a beam along that side half the element deep.
+    /// </summary>
+    private void Ties(SolvedMembers.Shell el, double[][] u, ReadOnlySpan<double> r, ReadOnlySpan<double> xy, double et, Span<double> rows)
+    {
+        Span<double> length = stackalloc double[4], climb = stackalloc double[4]; // of the side from each corner to the next
+        for (var k = 0; k < 4; k++)
+        {
+            double dx = xy[2 * ((k + 1) % 4)] - xy[2 * k], dy = xy[2 * ((k + 1) % 4) + 1] - xy[2 * k + 1];
+            length[k] = Math.Sqrt(dx * dx + dy * dy);
+            climb[k] = Math.Abs(r[2] * dx + r[5] * dy) / length[k];
+        }
+        Span<double> pn = stackalloc double[3];
+        for (var c = 0; c < 4; c++)
+        {
+            if (!members.Framed[el.Joints[c]]) continue;
+            int next = (c + 1) % 4, prev = (c + 3) % 4;
+            var back = climb[prev] < climb[c];
+            int p = back ? prev : next, side = back ? prev : c;
+            double s = length[side], d = 0.5 * (length[back ? c : prev] + length[back ? (prev + 3) % 4 : next]), k = et * d * d * d / (32 * s);
+            double ex = xy[2 * p] - xy[2 * c], ey = xy[2 * p + 1] - xy[2 * c + 1], turn = 0;
+            double[] uc = u[el.Joints[c]], up = u[el.Joints[p]];
+            for (var a = 0; a < 3; a++)
+            {
+                pn[a] = (r[3 + a] * ex - r[a] * ey) / (s * s);
+                turn += r[6 + a] * uc[3 + a] + pn[a] * (uc[a] - up[a]);
+            }
+            turn *= k;
+            for (var a = 0; a < 3; a++) { rows[6 * c + 3 + a] += r[6 + a] * turn; rows[6 * c + a] += pn[a] * turn; rows[6 * p + a] -= pn[a] * turn; }
+        }
+    }
+
+    private static void Jacobian(int n, ReadOnlySpan<double> xy, ReadOnlySpan<double> lx, ReadOnlySpan<double> ly, Span<double> j)
+    {
+        double xx = 0, yx = 0, xe = 0, ye = 0;
+        for (var k = 0; k < n; k++) { xx += xy[2 * k] * lx[k]; yx += xy[2 * k + 1] * lx[k]; xe += xy[2 * k] * ly[k]; ye += xy[2 * k + 1] * ly[k]; }
+        j[0] = xx; j[1] = yx; j[2] = xe; j[3] = ye; j[4] = xx * ye - yx * xe;
+    }
+
+    private static (double X, double Y) ToPlane(ReadOnlySpan<double> j, double fx, double fy) => ((j[3] * fx - j[1] * fy) / j[4], (-j[2] * fx + j[0] * fy) / j[4]);
+
+    private static void Sum(int n, ReadOnlySpan<double> dx, ReadOnlySpan<double> dy, ReadOnlySpan<double> d, Span<double> s)
+    {
+        double a = 0, b = 0, c = 0;
+        for (var k = 0; k < 2 * n; k++) { a += dx[k] * d[2 * k]; b += dy[k] * d[2 * k + 1]; c += dy[k] * d[2 * k] + dx[k] * d[2 * k + 1]; }
+        s[0] = a; s[1] = b; s[2] = c;
+    }
+
+    /// <summary>One element's eight forces at each corner, in the order of its joints; false when it is not one to work out.</summary>
+    /// <param name="u">The joints' displacements (six each), in the file's order.</param>
+    /// <param name="factors">The load case's scale factor for each load pattern (for temperature).</param>
+    public bool Work(int at, double[][] u, double[] factors, Span<double> rows)
+    {
+        var el = members.Shells[at];
+        if (el.Why is not null) return false;
+        var n = el.Joints.Length;
+        var sec = members.ShellSections[el.Section];
+        var mat = members.Materials[sec.Material];
+
+        Span<double> r = stackalloc double[9], xy = stackalloc double[8];
+        if (!Plane(el, r, xy)) return false;
+
+        Span<double> qm = stackalloc double[16], qd = stackalloc double[16], qb = stackalloc double[16], um = stackalloc double[12], ub = stackalloc double[12];
+        if (!Points(el, u, r, xy, um, ub, qm, qd, qb)) return false;
+
+        // strains at the inner points; the drilling rotation's part adds nothing on average over the element
+        Span<double> lx = stackalloc double[4], ly = stackalloc double[4], qx = stackalloc double[8], qy = stackalloc double[8];
+        Span<double> jac = stackalloc double[20], sm = stackalloc double[12], sb = stackalloc double[12], mean = stackalloc double[3], one = stackalloc double[3];
+        double area = 0;
+        for (var g = 0; g < n; g++)
+        {
+            double x = n == 4 ? QuadX[g] : TriX[g], y = n == 4 ? QuadY[g] : TriY[g];
+            Slopes(n, x, y, lx, ly, qx, qy);
+            double xx = 0, yx = 0, xe = 0, ye = 0;
+            for (var k = 0; k < n; k++) { xx += xy[2 * k] * lx[k]; yx += xy[2 * k + 1] * lx[k]; xe += xy[2 * k] * ly[k]; ye += xy[2 * k + 1] * ly[k]; }
+            var det = xx * ye - yx * xe;
+            jac[5 * g] = xx; jac[5 * g + 1] = yx; jac[5 * g + 2] = xe; jac[5 * g + 3] = ye; jac[5 * g + 4] = det;
+            Strain(n, jac.Slice(5 * g, 5), qx, qy, qm, sm.Slice(3 * g, 3));
+            Strain(n, jac.Slice(5 * g, 5), qx, qy, qb, sb.Slice(3 * g, 3));
+            Strain(n, jac.Slice(5 * g, 5), qx, qy, qd, one);
+            for (var a = 0; a < 3; a++) mean[a] += det * one[a];
+            area += det;
+        }
+        double hot = 0;
+        foreach (var t in el.Loads) if (t.Kind == SolvedMembers.LoadKind.Temperature) hot += factors[t.Pattern] * t.Values[0];
+        hot *= mat.Alpha;
+
+        double ef = mat.E / (1 - mat.Nu * mat.Nu), em = ef * sec.Thickness, eb = ef * sec.BendingThickness * sec.BendingThickness * sec.BendingThickness / 12;
+        Span<double> f = stackalloc double[32]; // eight forces at each inner point
+        for (var g = 0; g < n; g++)
+        {
+            double a = sm[3 * g] - mean[0] / area - hot, b = sm[3 * g + 1] - mean[1] / area - hot, s = sm[3 * g + 2] - mean[2] / area;
+            Stiff(em, mat.Nu, sec.Modifiers, 0, a, b, s, f.Slice(8 * g, 3));
+            Stiff(eb, mat.Nu, sec.Modifiers, 3, sb[3 * g], sb[3 * g + 1], sb[3 * g + 2], f.Slice(8 * g + 3, 3));
+        }
+        // shears from the slope of the moments
+        Span<double> v = stackalloc double[4], vx = stackalloc double[4], vy = stackalloc double[4];
+        for (var g = 0; g < n; g++)
+        {
+            Spread(n, n == 4 ? QuadX[g] : TriX[g], n == 4 ? QuadY[g] : TriY[g], v, vx, vy);
+            double xx = jac[5 * g], yx = jac[5 * g + 1], xe = jac[5 * g + 2], ye = jac[5 * g + 3], det = jac[5 * g + 4];
+            double q1 = 0, q2 = 0;
+            for (var k = 0; k < n; k++)
+            {
+                double dx = (ye * vx[k] - yx * vy[k]) / det, dy = (-xe * vx[k] + xx * vy[k]) / det;
+                q1 -= dx * f[8 * k + 3] + dy * f[8 * k + 5];
+                q2 -= dx * f[8 * k + 5] + dy * f[8 * k + 4];
+            }
+            f[8 * g + 6] = q1; f[8 * g + 7] = q2;
+        }
+
+        // to the corners, then into the element's own axes
+        ReadOnlySpan<double> ax = el.Axes ?? Global;
+        Span<double> q = stackalloc double[4], at8 = stackalloc double[8];
+        for (var i = 0; i < 2; i++) for (var j = 0; j < 2; j++) q[2 * i + j] = ax[3 * i] * r[3 * j] + ax[3 * i + 1] * r[3 * j + 1] + ax[3 * i + 2] * r[3 * j + 2];
+        var side = Math.Sign(ax[6] * r[6] + ax[7] * r[7] + ax[8] * r[8]);
+        for (var k = 0; k < n; k++)
+        {
+            Spread(n, n == 4 ? CornerX[k] : TriCornerX[k], n == 4 ? CornerY[k] : TriCornerY[k], v, vx, vy);
+            at8.Clear();
+            for (var g = 0; g < n; g++) for (var a = 0; a < 8; a++) at8[a] += v[g] * f[8 * g + a];
+            var o = rows.Slice(8 * k, 8);
+            Turn(q, at8[0], at8[1], at8[2], 1, o);
+            Turn(q, at8[3], at8[4], at8[5], side, o[3..]);
+            o[6] = side * (q[0] * at8[6] + q[1] * at8[7]);
+            o[7] = side * (q[2] * at8[6] + q[3] * at8[7]);
+        }
+        return true;
+    }
+
+    private static readonly double[] Global = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+
+    private static void Strain(int n, ReadOnlySpan<double> j, ReadOnlySpan<double> qx, ReadOnlySpan<double> qy, ReadOnlySpan<double> d, Span<double> s)
+    {
+        double a = 0, b = 0, c = 0;
+        for (var k = 0; k < 2 * n; k++)
+        {
+            double dx = (j[3] * qx[k] - j[1] * qy[k]) / j[4], dy = (-j[2] * qx[k] + j[0] * qy[k]) / j[4];
+            a += dx * d[2 * k]; b += dy * d[2 * k + 1]; c += dy * d[2 * k] + dx * d[2 * k + 1];
+        }
+        s[0] = a; s[1] = b; s[2] = c;
+    }
+
+    private static void Stiff(double c, double nu, double[] mods, int from, double a, double b, double s, Span<double> o)
+    {
+        double m1 = mods[from], m2 = mods[from + 1], m12 = nu * Math.Sqrt(m1 * m2);
+        o[0] = c * (m1 * a + m12 * b); o[1] = c * (m12 * a + m2 * b); o[2] = c * (1 - nu) / 2 * mods[from + 2] * s;
+    }
+}
