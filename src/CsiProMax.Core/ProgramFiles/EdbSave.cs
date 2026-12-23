@@ -552,6 +552,13 @@ public static partial class EdbSave
 
         // The proof: the written file, read back, is the Engine's model.
         var back = EdbModel.Read(ProgramFile.Read(bytes));
+        var ends = DeletedEnds(before, target);
+        var joints = new Lazy<Dictionary<(string Point, string Story), string>>(() => EdbModel.E2kWithNames(ProgramFile.Read(bytes)).Names.Joints);
+        // A joint's added mass is a row, not a line of the text, so it is looked for by itself: the joint went with the column,
+        // and the mass left in the Engine refused the save (SAFE 20.1's joint-mass.FDB, real-file fault hunt, 2026-12-23).
+        var massGone = ends.Count == 0 ? [] : target.PointAssigns.Where(a => ends.Contains(a.Point) && EdbModel.MeaningOf(a, EdbModel.JointMassTable).Count > 0 && !joints.Value.ContainsKey((a.Point, a.Story)))
+            .Select(a => $"POINTASSIGN {E2kText.Quote(a.Point)} {E2kText.Quote(a.Story)}").ToList();
+        if (massGone.Count > 0) DropLoneJoints(target, massGone);
         refused.AddRange(AssignRowsReadBack(back, target));
         if (safe20 || safe227) refused.AddRange(EdbSafeValues.ReadBack(target, ProgramModel.Open(ProgramFile.Read(bytes))));
         // A steel code change puts back that code's own demand/capacity limit, as ETABS 23.2 did in H15a (AISC 360-22 to
@@ -604,8 +611,6 @@ public static partial class EdbSave
         // A deleted object's ends that nothing else holds go with it in ETABS, with their assignments, loads and group
         // places (R10-R12): read back without them is right, and the Engine drops them the same way.
         const string engineOnly = "only in the Engine: ";
-        var ends = DeletedEnds(before, target);
-        var joints = new Lazy<Dictionary<(string Point, string Story), string>>(() => EdbModel.E2kWithNames(ProgramFile.Read(bytes)).Names.Joints);
         var dropped = differ.Where(d => d.StartsWith(engineOnly, StringComparison.Ordinal) && LoneEnd(d[engineOnly.Length..], ends, (p, s) => joints.Value.ContainsKey((p, s)))).Select(d => d[engineOnly.Length..]).ToList();
         if (dropped.Count > 0)
         {
@@ -679,7 +684,7 @@ public static partial class EdbSave
         File.WriteAllBytes(temp, bytes);
         File.Move(temp, output, overwrite: true);
         TakeColumnBars(target, columnBars);
-        return new Result(true, edits, [], back, dropped, Unproven: writer.Unproven);
+        return new Result(true, edits, [], back, [.. dropped, .. massGone], Unproven: writer.Unproven);
     }
 
     /// <summary>The file's lines of a pattern's code load hold every word the Engine's give, with the same value (ETABS
