@@ -88,7 +88,6 @@ static class SdbSolidTests
             var m = ProgramModel.Open(ProgramFile.Read(SdbEditsTests.Model()));
             var sp = SdbEditsTests.Rec("SOLIDPROPERTYARRAY", 1);
             SdbEditsTests.Txt(sp.Field("Name")!, "SOLID1");
-            sp.Field("IncompatibleModes")!.Number = 1;
             sp.Field("Material")!.Number = 1;
             m.Section(1).Field("SolidProperties")!.Items = [sp];
             m.Section(1).Field("SolidProperties")!.Columns = 1;

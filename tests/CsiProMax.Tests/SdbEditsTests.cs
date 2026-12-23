@@ -1176,7 +1176,7 @@ static class SdbEditsTests
                             string N(long k) => pats[(int)k - 1].Field("Name")!.Text!;
                             var names = new List<string>();
                             foreach (var l in r.Field("JointForceLoads")?.Items ?? []) names.Add(N(l.Field("Pattern")!.Number));
-                            foreach (var l in r.Field("FramePointLoads")?.Items ?? []) names.Add(N(l.Items![1].Number));
+                            foreach (var l in r.Field("FramePointLoads")?.Items ?? []) names.Add(N(l.Field("LoadPattern")!.Number));
                             foreach (var l in r.Field("FrameTemperatureLoads")?.Items ?? []) names.Add(N(l.Items![2].Number));
                             return names;
                         }

@@ -6,17 +6,14 @@ so ("Not proven: ..."). An item leaves this list when a save of the program show
 
 | What | Built from | What a save would show |
 | --- | --- | --- |
-| Section Designer: one concrete rectangle to be designed, or wider than deep | W11 (600 x 600, to be checked) and E1; ETABS opened both, read our properties and saved them unchanged (NP01) | A 300 x 500 rectangle drawn with "Reinforcement to be Designed", and one 500 wide, 300 deep |
-| Section Designer: any number of concrete rectangles, polygons, steel I sections, angles and pipes, arcs, single bars, rectangles of bars by their number, and reference points, lines and circles, in a concrete or a steel section | The records of E9, V03, V03b, SD2 and a real model. On E9's own mixed section our area, inertias and plastic moduli are ETABS's to 1 in 1,000,000, the torsion constant to 0.02%, the shear areas to 0.5% and 3%. Where shapes lie on each other the steel is counted in place of the concrete, which E9 does not show | NP04.EDB opened and saved |
+| Section Designer: an L; any shape turned (ROT); a rectangle's own bars by their number, or with sides unlike each other; bars at the ends of a line or an arc; the Other design type on a steel | SDALL, which holds each shape once: ETABS's torsion constant of its L (600 x 500 x 150 x 200) is 20% under ours, and its shear areas of a rectangle turned 30 degrees are 3% and 26% under ours; the others are in no save | The same drawn in ETABS and saved; more Ls and turned shapes for the two rules |
 | Steel Connection Design preferences, all but Beam-Beam Partial Depth's bolt spacing (U2), the Design Code and the plate schedule's Horizontal depth (ETABS read both and kept them, NP02) | The record's own names, and the form's defaults against a file of ETABS's in inches | One changed value on each tab, OK, save (needs the steel connection licence) |
 | Steel I, angle, pipe and concrete trapezoid sizes ETABS was not seen to make: any in inches or a new one in metres; in mm very thin or small parts, or a trapezoid almost a rectangle or very wide | The rules that give ETABS's values in mm | The same sizes made in ETABS, their section properties. Shear areas can be 0.7% off (5% on a trapezoid whose bottom is a hair wider than its top), the torsion constant 1.9% |
 | A steel I fillet radius ETABS was not seen to make | 456 sizes of SWEEP16 and SWEEP17: As2 within 1.2%, As3 within 1.7%, J within 1.3% (8% at a radius of 3 mm or less) | The same size and radius made in ETABS |
 
 Still not written, because nothing we have shows where the file keeps them: the steel connection's Number of Bolt Column, Bolt Types, Hole Types, Anchor
-Rod Material, Anchor Rod Heads and Nuts, the plate schedule's Default Mode and the Combinations; and these
-Section Designer shapes: concrete circle, tee, L, box, pipe, cross, straight wall and sector, steel channel, tee, tube, plate and rod,
-line, circle and arc of bars, any shape turned (ROT) or with bars of its own, and the composite column and Other design types. One
-save (SDALL.e2k opened in ETABS and saved) shows all of these.
+Rod Material, Anchor Rod Heads and Nuts, the plate schedule's Default Mode and the Combinations; and these Section Designer shapes:
+a tee, an L, a box, a pipe, a cross, a wall, a sector and a polygon with bars of their own, a turned polygon or line of bars, and the Caltrans shapes.
 
 Proven since (2026-12-23, ETABS 23.2 on Ahmed's PC):
 - Angles with two thicknesses: 308 of 308 sizes are ETABS's own.
@@ -27,6 +24,15 @@ Proven since (2026-12-23, ETABS 23.2 on Ahmed's PC):
 - A second frame on a column, a brace or a reversed beam: ETABS opens the file (NP01). It drops a second frame on one line when it
   opens and saves the file again, also in FP1, a file it wrote itself, so the save says that.
 - The connection's Design Code and the plate schedule's Horizontal depth: ETABS read ours and kept them.
+- The other connection preferences: ETABS opened 19 changed values and saved them unchanged (NP03). They stay in the list above until its
+  form is seen to show each in its own box.
+- One concrete rectangle to be designed, or wider than deep: ETABS's own two (NP-SD-DESIGN, NP-SD-WIDE) have our values.
+- Section Designer: every other shape (concrete rectangle, circle, tee, box, pipe, cross, straight wall, sector and polygon; steel I, channel,
+  tee, angle, tube, pipe, plate, rod and arc; one bar, a line, rectangle, circle and arc of bars; reference points, lines and circles),
+  several together, a rectangle and a circle with bars of their own, and the composite column and Other design types. SDALL holds ETABS's own
+  record of each, which ours equals, and ETABS opened nine of our sections and saved them unchanged (NP04). Area, inertias and
+  plastic moduli are ETABS's; the torsion constant is within 0.5%. The shear areas are ETABS's on one upright rectangle; on other shapes they
+  are within 0.6%, but 2.4% on a round steel shape, 3% on E9's mixed section and 5% on a sector.
 
 ## SAFE 20.1's own file (.FDB)
 
@@ -84,16 +90,17 @@ A strip drawn through three points or more is not written into the .FDB either: 
 
 ## SAP2000 26.3's files and windows
 
-Built from SAP2000's own help and its other files, read on Ahmed's PC on 2026-12-23. SAP2000 has no save or export of these to
-compare yet.
+Built from SAP2000's own help on 2026-12-23, then compared the same day with SAP2000's own files of one model (SF1: frames,
+shells of four and five corners, a solid, a cable). The .dxf entities, the SASSI House file (byte for byte) and the saved
+model settings (.sdbi, the whole model file) are the same, and Capture Picture has its four items. What those files do not show:
 
 | What | Built from | What a save would show |
 | --- | --- | --- |
-| Export > AutoCAD .dxf File: the order of the entities, a link's points (one at each end), the text's height and place, solids as polyface meshes, shells of more than four corners cut into 3D faces, cables and tendons left out | The help's list of entities, the DXF Export form, the layers and colours of SAP2000's own SAPDXF.DXF | One .dxf of a model with frames, shells of 4 and 5 corners, a solid, a link and a cable; one from a 2D view with labels |
-| Capture Picture's items and the order of its steps (the file first, then the region dragged, then OK) | The help | A picture of the submenu and the OK box |
+| Export > AutoCAD .dxf File: a shell of more than five corners (cut into triangles), a five-corner one that turns inwards, links (a point at each end: SAP2000's API made SF1's link without the object, so it has none), a 2D view with its labels. The file is R12; SAP2000's is R14 with a longer header | SF1.DXF, the help's list of entities | One .dxf of a model with these, and one from a 2D view with labels |
+| Export > SASSI House File: solids of two materials, so which column is the material | SF1d, whose one solid has material 1 | A SASSI export of a model with solids of two materials |
+| New Model from Saved Settings or an Existing File: a model with a link is refused by name, as no save shows one deleted, and so are grid lines in a file that has none; the first grid line each way stays; a template's "Default" section is the file's first | The New Model help: "everything except the grids, objects, and assignments" | A new model made from a file with a link, and from one with no grid |
 | Pipes and Plates' Straight pipe added to a model, or placed by Locate Origin | The pipe's own new model (2026-12-04), and the wall S9ug and beam S9beam added to a model: section and material by name, the grid in a new CSYS | The pipe added to a model that has objects |
-| Export > SASSI House File: solids as element type 1 with their corners bottom face then top face, areas of more than four corners as triangles, cables, tendons and links left out by name | SAS1 (SAP2000's own export of beams and shells, matched byte for byte) and the public SASSI list of element kinds, whose first is the solid | A SASSI export of a model with a solid, a five-corner area and a link |
-| Advanced Report Writer (Create Custom Report and its forms): where each control stands, the look of the report it writes. Its table formats and named reports are the Engine's own files, as SAP2000's .fmt is binary; Access .mdb files are refused by name | The help's page of every form | A picture of each form, and one .rtf report |
+| Advanced Report Writer (Create Custom Report and its forms): where each control stands, the look of the report it writes. Its table formats and named reports are the Engine's own files, as SAP2000's .fmt is binary; Access .mdb files are refused by name | The help's page of every form | The pictures and SF1d.rtf of 2026-12-23, not yet matched |
 
 ## SAFE forms built without a picture or a save
 

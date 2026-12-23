@@ -37,6 +37,7 @@ public static class SourceTables
     {
         var filed = new HashSet<string>(asFiled ?? [], StringComparer.OrdinalIgnoreCase);
         var original = Read(Unpack(source.Original));
+        WholeAreas(original);
         var baseTables = Read(Unpack(source.Written));
         var now = Read(written);
 
@@ -107,6 +108,21 @@ public static class SourceTables
             text.Append("\r\n");
         }
         return text.Append("END TABLE DATA\r\n").ToString();
+    }
+
+    /// <summary>SAP2000 writes an area of more than four joints as rows of four, the later ones with only its name: here one
+    /// row of all its joints, still with the file's own lines, so a delete or change takes them all (SF1, 2026-12-23).</summary>
+    private static void WholeAreas(List<Table> tables)
+    {
+        var rows = RowsOf(tables, "CONNECTIVITY - AREA");
+        foreach (var parts in rows.GroupBy(r => r.Get("Area") ?? "", StringComparer.Ordinal).Where(g => g.Key.Length > 0 && g.Count() > 1).Select(g => g.ToList()).ToList())
+        {
+            var joints = parts.SelectMany(r => r.Pairs.Where(p => JointField.IsMatch(p.Key)).Select(p => p.Value)).ToList();
+            var pairs = parts[0].Pairs.Where(p => !JointField.IsMatch(p.Key) && !p.Key.Equals("NumJoints", StringComparison.OrdinalIgnoreCase)).ToList();
+            pairs.InsertRange(1, joints.Select((j, k) => ("Joint" + (k + 1).ToString(CultureInfo.InvariantCulture), j)).Prepend(("NumJoints", joints.Count.ToString(CultureInfo.InvariantCulture))));
+            rows[rows.IndexOf(parts[0])] = new Row(pairs, parts.TrueForAll(r => r.Raw is not null) ? string.Join("\r\n", parts.Select(r => r.Raw)) : null);
+            rows.RemoveAll(r => parts.Skip(1).Contains(r));
+        }
     }
 
     // ---- tables as read, rows in order with their own lines --------------------------------------------------------

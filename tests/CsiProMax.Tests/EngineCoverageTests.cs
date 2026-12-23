@@ -389,7 +389,7 @@ static class EngineCoverageTests
         var started = false;
         var reloadBeforeNext = false;
         var away = false;
-        string[] exports = ["export_e2k", "export_tables_file", "export_tables_excel", "write_export_file", "write_report_file", "write_picture_file", "export_pack", "save_model_s2k", "save_safe_file"];
+        string[] exports = ["export_e2k", "export_tables_file", "export_tables_excel", "write_export_file", "write_report_file", "write_picture_file", "export_pack", "save_model_s2k", "save_safe_file", "save_model_settings"];
         ctx.BeforeTool = _ => { if (reloadBeforeNext) { reloadBeforeNext = false; Reload(); } };
         ctx.AfterTool = (name, tool) =>
         {

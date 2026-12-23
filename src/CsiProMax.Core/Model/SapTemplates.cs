@@ -56,7 +56,9 @@ public static class SapTemplates
         /// about global Z, Y, X in degrees); nothing for the model's own origin.</summary>
         public double[]? Origin { get; set; }
         /// <summary>The model the template is added to (Edit > Add to Model From Template): its sections are the ones picked.</summary>
-        internal StructuralModel? Host { get; set; }
+        public StructuralModel? Host { get; set; }
+        /// <summary>The host is a new model started from another file's definitions: "Default" is then its first section.</summary>
+        public bool Fresh { get; set; }
 
         internal double N(string key, double fallback) => Values.TryGetValue(key, out var v) && double.IsFinite(v) ? v : fallback;
         internal int Count(string key, int fallback, int least = 1)
@@ -101,6 +103,9 @@ public static class SapTemplates
             if (f.Host is { } host)
             {
                 var pick = f.Sections.TryGetValue(key, out var p) ? p.Trim() : "";
+                if (f.Fresh && (pick.Length == 0 || pick.Equals("Default", StringComparison.OrdinalIgnoreCase)))
+                    pick = (shell ? host.ShellSections.Select(x => x.Name) : host.FrameSections.Select(x => x.Name)).FirstOrDefault(n => n != "None")
+                        ?? throw new ArgumentException($"The model it starts from has no {(shell ? "area" : "frame")} section for the {key}: define one there first.");
                 if (pick.Length == 0) throw new ArgumentException($"Pick a section for the {key}.");
                 if (shell && host.ShellSections.Find(x => x.Name == pick) is { } hs) { if (!m.ShellSections.Exists(x => x.Name == pick)) m.ShellSections.Add(hs); }
                 else if (!shell && host.FrameSections.Find(x => x.Name == pick) is { } hf) { if (!m.FrameSections.Exists(x => x.Name == pick)) m.FrameSections.Add(hf); }

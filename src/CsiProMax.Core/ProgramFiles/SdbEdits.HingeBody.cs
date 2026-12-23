@@ -615,7 +615,7 @@ public sealed partial class SdbEdits
         Unlocked();
         var list = HingeProperties();
         var p = list.FindIndex(h => h.Field("Name")?.Text == name);
-        if (p >= 0 && list.Any(h => Generated(h) && GeneratedFrom(h) == p + 1)) throw Refused($"a change to hinge property {name}, which frames have; no save shows their generated hinges changed");
+        if (p >= 0 && HingesOnFrames().Any(b => System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(b) == p + 1)) throw Refused($"a change to hinge property {name}, which frames have; no save shows their generated hinges changed");
         var (hinge, why) = HingeOf(rows, p >= 0 ? HingeBody.Read(list[p].Items![^1].Bytes) : null, HingeMaterialPlace, MaterialName);
         if (hinge is null) throw Refused($"hinge property {name} {why}");
         if (p < 0) { AddDefaultHingeM3(name); p = list.Count - 1; }

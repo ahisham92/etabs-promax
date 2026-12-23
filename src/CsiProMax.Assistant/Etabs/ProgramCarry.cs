@@ -40,6 +40,7 @@ public static class ProgramCarry
             {
                 EditableTables.Put(e, table, carried.Keys.GetValueOrDefault(table) ?? "", rows.Select(r => (IReadOnlyDictionary<string, string>)r).ToList(),
                     $"put back what the text file does not carry of '{table}'");
+                if (Sap2000.SapAfterTables.AutoCombinations(e, table, rows) is { } not) refused.Add($"{table}: {not}");
                 done.Add($"{table}: {rows.Count} row{(rows.Count == 1 ? "" : "s")}");
             }
             catch (EtabsException ex) { refused.Add($"{table}: {ex.Message}"); }
