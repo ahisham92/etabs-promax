@@ -53,8 +53,8 @@ public static partial class EdbSave
         renames.Select(r => ($"rename {r.Kind} label {r.From} to {r.To}", (Action<EdbEdits>)(r.Kind == "pier" ? e => e.RenamePierLabel(r.From, r.To) : e => e.RenameSpandrelLabel(r.From, r.To))));
 
     /// <summary>Labels the file has and the Engine took away (the plan sees renames under the file's names already):
-    /// a pier label is deleted at the end of the plan (DeletePierLabel names one in use or not last); a spandrel label is
-    /// named. Each line handled goes into <paramref name="taken"/>.</summary>
+    /// a pier label is deleted at the end of the plan (DeletePierLabel names one in use or not last), and so is a
+    /// spandrel label (DeleteSpandrelLabel). Each line handled goes into <paramref name="taken"/>.</summary>
     static void LabelDeletePlan(StructuralModel was, StructuralModel now, List<string> lineDiffs, HashSet<string> taken, List<(string What, Action<EdbEdits> Step)> late, Action<string> No)
     {
         var (a, b) = (LabelLists(was), LabelLists(now));
@@ -66,7 +66,8 @@ public static partial class EdbSave
         }
         foreach (var gone in a.Spandrels.Where(p => !b.Spandrels.Contains(p)))
         {
-            No($"deleting spandrel label {gone} (a wall's spandrel label is kept in a field no save of the program's own shows, SP1 and R33 label beams only, so a wall could be left with no label)");
+            var name = gone;
+            late.Add(($"delete spandrel label {name}", e => e.DeleteSpandrelLabel(name)));
             taken.UnionWith(lineDiffs.Where(d => d.StartsWith("only in the file: SPANDRELNAME ", StringComparison.Ordinal) && E2kText.Tokenize(d["only in the file: ".Length..]) is { Count: 2 } t && E2kText.Unquote(t[1]) == gone));
         }
     }

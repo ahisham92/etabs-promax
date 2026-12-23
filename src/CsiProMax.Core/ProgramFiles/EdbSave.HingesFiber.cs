@@ -76,7 +76,7 @@ public static partial class EdbSave
     static HashSet<string> RowFiberHinges(StructuralModel before, StructuralModel target)
     {
         var had = FiberHingeNames(before).ToHashSet(StringComparer.Ordinal);
-        return FiberHingeNames(target).Where(n => !had.Contains(n)).Distinct().Where(n => FiberHingeFromRows(target, n, out _) is not null).ToHashSet(StringComparer.Ordinal);
+        return FiberHingeNames(target).Where(n => !had.Contains(n) || HingeChanged(before, target, FiberHingeTables.Keys, n)).Distinct().Where(n => FiberHingeFromRows(target, n, out _) is not null).ToHashSet(StringComparer.Ordinal);
     }
 
     static void FiberHingePlan(StructuralModel was, StructuralModel now, Action<string, Action<EdbEdits>> Do)
@@ -84,7 +84,7 @@ public static partial class EdbSave
         foreach (var name in RowFiberHinges(was, now).Order(StringComparer.Ordinal))
         {
             var h = FiberHingeFromRows(now, name, out _)!;
-            Do($"add fiber hinge definition {name}", e => e.AddFiberHinge(name, h));
+            HingeStep(was, FiberHingeTables.Keys, name, "fiber hinge definition", Do, (e, name) => e.AddFiberHinge(name, h));
         }
     }
 

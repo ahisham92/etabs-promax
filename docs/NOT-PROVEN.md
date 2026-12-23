@@ -35,6 +35,10 @@ so ("Not proven: ..."). An item leaves this list when a save of the program show
 | SAFE 22.7: the old results cleared when a model that was run is changed (cases and combinations marked not run, the run's own ~LLRF pattern and case taken off) | ETABS 23.2's two pairs of one model run and then unlocked; two unlocked SAFE 22.7 files keep ~LLRF and the marks | One SAFE 22.7 model saved after its run, then unlocked and saved again |
 | SAFE 22.7: an edge release given or taken off | ETABS's E1 and SAFE 20.1's area-edge-release.FDB, the same record | Edge 1 of one slab released for moment in SAFE 22.7, saved |
 | A diaphragm added to a model ETABS has deleted one from | ETABS's own added diaphragm (24 of series 2); the base keeps a deleted one's entries (RN3), which the new one takes | A diaphragm deleted and another added in ETABS, saved |
+| A section cut by a group turned about Z, or turned at the default place; a Spandrel or Slab design cut at a place or an angle of its own | The turns side by side in the record (FS10, FS11, SC1) and the Wall design cut's place, angle and turned axes (E1) | GP10a: one of each by ETABS's own table |
+| A spandrel label deleted, and the wall or beam that has it left with none | ETABS's own delete of a group before another (RN3): every place after it goes down one | GP10b: labels on walls and a beam, the first two deleted |
+| A story added under a column that stands on a support | ETABS's own story added under columns (S02), whose loads stay on the joint below; the support stays there too | GP10c: a story above the base |
+| A joint that a load case watches deleted: the case then watches none | A case that never had one (0) | GP10e: such a joint deleted |
 | A group deleted before one a section cut, a performance check or a stage takes | ETABS's own delete of a group before another (RN3), with nothing taking either | Such a group deleted, saved |
 
 Still not written: a punching overwrite's own openings, a perimeter corner's radius and a null segment; a turned polygon or line of bars and the Caltrans shapes (no save shows them); and bars along the sides of a tee, an L, a box,
