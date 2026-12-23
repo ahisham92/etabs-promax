@@ -4174,6 +4174,7 @@ public static partial class EdbSave
         var (a, b) = (ObjectTables(before), ObjectTables(target));
         Dictionary<string, List<Dictionary<string, string>>>? fromText = null;
         var lost = new SortedDictionary<(string Kind, string Table), List<string>>();
+        var rigid = new HashSet<(string Kind, string Table)>();
         foreach (var key in a.Keys.Union(b.Keys))
         {
             if (a.GetValueOrDefault(key) == b.GetValueOrDefault(key)) continue;
@@ -4196,8 +4197,10 @@ public static partial class EdbSave
                 && rows.All(r => r.All(kv => kv.Key is "Name" or "Material" || kv is { Key: "DesignType", Value: "Concrete Column" }))) continue;
             if (!lost.TryGetValue((kind, table), out var names)) lost[(kind, table)] = names = [];
             names.Add(name);
+            if (rows.Any(row => row.GetValueOrDefault("RigidZone") == "Yes")) rigid.Add((kind, table));
         }
-        return lost.Select(kv => $"a change to the {kv.Key.Table} rows of {kv.Key.Kind} {string.Join(", ", kv.Value.Take(3))}{(kv.Value.Count > 3 ? $" and {kv.Value.Count - 3} more" : "")} is not written into the .EDB by the Engine yet").ToList();
+        // A rigid zone turned on stays refused, with why (Ahmed 2026-12-23): every section and wall of every file seen has it off.
+        return lost.Select(kv => $"a change to the {kv.Key.Table} rows of {kv.Key.Kind} {string.Join(", ", kv.Value.Take(3))}{(kv.Value.Count > 3 ? $" and {kv.Value.Count - 3} more" : "")} is not written into the .EDB by the Engine yet{(rigid.Contains(kv.Key) ? ": no save shows where the file keeps a rigid zone turned on, and a wrong place would change something else of it" : "")}").ToList();
     }
 
     // The text model's row says every value the Engine's row gives (numbers by value).
