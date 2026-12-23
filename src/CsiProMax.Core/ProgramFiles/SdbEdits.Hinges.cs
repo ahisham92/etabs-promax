@@ -241,6 +241,8 @@ public sealed partial class SdbEdits
     /// values, those the hinge has already (<paramref name="had"/>, Y1d) or the ones SAP2000 works out of a steel I section (P12).</summary>
     HingeM3 ForFrame(HingeM3 given, Value record, string frame, (HingeM3 Property, HingeM3 Generated)? had)
     {
+        // The frame's own record of its hinge is P12's, of a moment M3: one of another direction would be written as M3.
+        if (given.Direction != 6) throw Refused($"a {given.DofType} hinge on frame {frame}: only Moment M3 hinges were assigned in a save (P12, Y1a)");
         if (!given.YieldForce && !given.YieldDispl) return given;
         if (had is { } h && h.Property.YieldForce == given.YieldForce && h.Property.YieldDispl == given.YieldDispl && h.Property.Curvature == given.Curvature)
             return given with { YieldForce = false, YieldDispl = false, ForceSF = given.YieldForce ? h.Generated.ForceSF : given.ForceSF, NegForceSF = given.YieldForce ? h.Generated.NegForceSF : given.NegForceSF,
