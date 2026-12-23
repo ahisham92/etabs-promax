@@ -51,7 +51,10 @@ public static partial class EdbSave
             // and combinations have an order the engineer sets, so there only a new name counts.
             var misplaced = b.Count < a.Count ? [] : Enumerable.Range(0, a.Count).Where(i => a[i].Name != b[i].Name).ToList();
             var ordered = kind is "load pattern" or "load case" or "combination";
-            if (misplaced.Count > 0 && misplaced.All(i => !old.Contains(b[i].Name) || !ordered && a[i].Holds == b[i].Holds))
+            // A definition that still holds the same under its own name was not renamed: another one was put in before it
+            // (a new tendon section above Tendon1 was saved as Tendon1 renamed and changed, 2026-12-23).
+            bool Kept(int i) => a[i].Holds != b[i].Holds && b.Exists(x => x == a[i]);
+            if (misplaced.Count > 0 && !misplaced.Exists(Kept) && misplaced.All(i => !old.Contains(b[i].Name) || !ordered && a[i].Holds == b[i].Holds))
             { found.AddRange(misplaced.Select(i => new SafeRename(kind, a[i].Name, b[i].Name))); continue; }
             var (gone, come) = (a.Where(x => !made.Contains(x.Name)).ToList(), b.Where(x => !old.Contains(x.Name)).ToList());
             if (gone.Count == 1 && come.Count == 1) { found.Add(new(kind, gone[0].Name, come[0].Name)); continue; }
