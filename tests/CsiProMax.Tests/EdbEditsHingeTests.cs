@@ -260,7 +260,7 @@ static class EdbEditsHingeTests
             {
                 var h = EdbSave.ForceControlledFromRows(model, name, out var why);
                 Check(h is not null, name + ": " + why);
-                new EdbEdits(m).AddForceControlledHinge(h!.Value.Table, name, h.Value.Value);
+                new EdbEdits(m).AddForceControlledHinge(name, h!);
             }
             var back = Open(m.Write());
             Value H(string n) => Hinges(back)!.Single(x => x.Field("Name")!.Text == n);
@@ -269,9 +269,9 @@ static class EdbEditsHingeTests
             Check(Hyst("FC-M3")[7].Double == 1 && Hyst("FC-M3-B")[7].Double == 1.1 && Hyst("FC-M3-B")[8].Double == 1.1 && Hyst("FC-M3-B")[10].Double == -1, "RatioPos in fields 7 and 8");
             Check(Hyst("FC-PMM")[7].Double == 1.1 && Hyst("FC-PMM")[8].Double == 1, "CapFactor in field 7");
             Check(H("FC-M3").Field("Guid")!.Text != H("FC-M3-B").Field("Guid")!.Text, "a GUID of its own");
-            Check(EdbSave.ForceControlledFromRows(model, "FC-M3-DROP", out var drop) is null && drop!.Contains("DropLoad"), "DropLoad Yes refused: " + drop);
+            Check(EdbSave.ForceControlledFromRows(model, "FC-M3-DROP", out var drop) is { DropsLoad: true }, "a hinge that drops its load (GP9e): " + drop);
             Check(EdbSave.ForceControlledFromRows(model, "FC-M3-FORCE", out var force) is null && force!.Contains("MaxType"), "MaxType Force refused: " + force);
-            Check(EdbSave.ForceControlledFromRows(model, "FC-PMM-USER", out var user) is null && user!.Contains("IntSurfType"), "a user surface refused: " + user);
+            Check(EdbSave.ForceControlledFromRows(model, "FC-PMM-USER", out var user) is null && user!.Contains("IntSurfType"), "a word for the surface that ETABS does not have refused: " + user);
         });
 
         yield return ("EDB hinges: fiber P-M3 and P-M2-M3 hinges written as ETABS 23.2 saved K02 (batch K), a fiber's own curve refused", () =>
@@ -306,7 +306,7 @@ static class EdbEditsHingeTests
             Check(Fibers("K-F23-B") == "1 400 -200 -100; 1 400 200 100; 1 300 0 50" && H("K-F23-B").Field("FiberHinge")!.Field("NFibers")!.Number == 3, "P-M2-M3 fibers: " + Fibers("K-F23-B"));
             Check(H("K-F23-B").Field("Nonlinear")!.Items![10].Double == 0.11 && H("K-F3-B").Field("Nonlinear")!.Items![10].Double == 1, "relative length in nonlinear field 10 (P-M3 keeps 1)");
             Check(EdbSave.FiberHingeFromRows(model, "K-F3-C", out var ss) is null && ss!.Contains("SSCurve"), "a fiber's own curve refused: " + ss);
-            Check(EdbSave.FiberHingeFromRows(model, "K-F23-ABS", out var abs) is null && abs!.Contains("relative"), "an absolute length refused: " + abs);
+            Check(EdbSave.FiberHingeFromRows(model, "K-F23-ABS", out var abs) is { LengthAbsolute: true, Length: > 0 }, "an absolute length (GP9f): " + abs);
         });
 
         yield return ("EDB hinges: interacting M2M3, PM2 and PM2M3 hinges from the form's rows, as ETABS 23.2 saved K02 of batch K", () =>
@@ -338,7 +338,7 @@ static class EdbEditsHingeTests
             for (var c = 1; c <= 5; c++)
                 for (var p = 1; p <= 11; p++)
                     pmm.Add(new() { ["Name"] = "I-PMM", ["Point"] = p.ToString(), ["Curve"] = c.ToString(), ["POverSF"] = ((p - 6) / 5.0).ToString("R", System.Globalization.CultureInfo.InvariantCulture),
-                        ["M2OverSF"] = (c * 0.01).ToString("R", System.Globalization.CultureInfo.InvariantCulture), ["M3OverSF"] = (p * 0.001).ToString("R", System.Globalization.CultureInfo.InvariantCulture) });
+                        ["M2OverSF"] = (p is 1 or 11 ? 0 : c * 0.01).ToString("R", System.Globalization.CultureInfo.InvariantCulture), ["M3OverSF"] = (p is 1 or 11 ? 0 : p * 0.001).ToString("R", System.Globalization.CultureInfo.InvariantCulture) });
             var bad = Curve("I-MM-USER", 1, Head("I-MM-USER", ("IntSurfType", "User Definition")));
             var two = Enumerable.Range(1, 2).SelectMany(c => Curve("I-PM2-TWO", c, c == 1 ? Head("I-PM2-TWO", [.. pm2Head.Where(h => h.Item1 != "NumForces"), ("NumForces", "2")]) : new() { ["Name"] = "I-PM2-TWO" })).ToList();
             model.DefinitionTables = new(StringComparer.OrdinalIgnoreCase)
@@ -360,8 +360,8 @@ static class EdbEditsHingeTests
             Check(Numbers(curves[2].Field("PositiveAcceptance")!) == "2 4 6" && Numbers(curves[2].Field("NegativeAcceptance")!) == "-2 -4 -6", "acceptance each way");
             Check(Numbers(H("I-PM2").Field("Nonlinear")!.Field("Hysteresis")!.Items![2].Items![2]) == "-200000 0 150000", "PM2 axial forces in hysteresis group 2");
             var s = H("I-PMM").Field("Interaction1")!.Items!;
-            Check(s[6].Items![0].Double == -1 && s[7].Items![4].Double == 0.05 && s[8].Items![54].Double == 0.011 && s[15].Double == 2 && s[16].Double == 300 && s[17].Double == 400, "user surface point by point, curves inside, and its scale factors");
-            Check(EdbSave.InteractingHingeFromRows(model, "I-MM-USER", out var user) is null && user!.Contains("IntSurfType"), "a user surface on M2M3 refused: " + user);
+            Check(s[6].Items![0].Double == -1 && s[7].Items![9].Double == 0.05 && s[8].Items![49].Double == 0.01 && s[15].Double == 2 && s[16].Double == 300 && s[17].Double == 400, "user surface point by point, curves inside, and its scale factors");
+            Check(EdbSave.InteractingHingeFromRows(model, "I-MM-USER", out var user) is null && user!.Contains("without its points"), "a user surface on M2M3 without points refused: " + user);
             Check(EdbSave.InteractingHingeFromRows(model, "I-PM2-TWO", out var t2) is null && t2!.Contains("NumForces"), "two PM2 forces refused: " + t2);
         });
 

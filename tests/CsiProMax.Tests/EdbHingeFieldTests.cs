@@ -32,6 +32,8 @@ static class EdbHingeFieldTests
             if (key.StartsWith("MCDSF", StringComparison.Ordinal)) return Times(bend ? 1e-3 : 1e3);
             return Times(key is "PU" or "PL" or "VU" or "VL" or "SSAbsLen" ? 1e3 : 1);
         }
+        if (value.Length == 0) return value;
+        if (value == "{mat}") return "4000Psi"; // the material the script put there
         if (table.Contains("Interacting"))
             return Times(key switch { "MRForce" or "CurveForce" or "AxialForce" or "PSF" or "SSAbsLen" => 1e3, "M2SF" or "M3SF" => 1e6, "UserSFCur" => 1e-3, _ => 1 });
         var turns = !(table.EndsWith("Axial P") || table.Contains("Shear"));
@@ -41,7 +43,9 @@ static class EdbHingeFieldTests
             "FDPosDispSF" or "FDNegDispSF" => turns ? 1 : 1e3,
             "SSPosDispSF" or "SSNegDispSF" => turns ? 1e-3 : 1,
             "SSPosForSF" or "SSNegForSF" => 1e-3,
-            "SSAbsLen" => 1e3,
+            "ForcePos" or "ForceNeg" => turns ? 1e6 : 1e3,
+            "SSAbsLen" or "Coord2" or "Coord3" => 1e3,
+            "Area" => 1e6,
             _ => 1,
         };
         return Times(by);
@@ -56,14 +60,20 @@ static class EdbHingeFieldTests
 
     /// <summary>What ETABS keeps of an interacting hinge's value it was given: the moment at B is always 1, and the ends of a
     /// surface with symmetry have no moment. The Engine refuses another value there in words, so it never writes a lost one.</summary>
-    static string Kept(string table, Dictionary<string, string> row, string key, string value) => !table.Contains("Interacting") ? value
-        : key == "Moment" && row.GetValueOrDefault("MRPoint") == "B" ? "1" : key is "M2OvSFFirst" or "M2OvSFLast" or "M3OvSFFirst" or "M3OvSFLast" ? "0" : value;
+    static string Kept((string Table, List<Dictionary<string, string>> Rows) given, Dictionary<string, string> row, string key, string value)
+    {
+        if (!given.Table.Contains("Interacting")) return value;
+        if (key == "Moment" && row.GetValueOrDefault("MRPoint") == "B") return "1";
+        if (key is "M2OvSFFirst" or "M2OvSFLast" or "M3OvSFFirst" or "M3OvSFLast") return "0";
+        var end = row.GetValueOrDefault("Point") is { } p && (p == "1" || p == given.Rows[0].GetValueOrDefault("NumPoints"));
+        return end && key is "POverSF" or "M2OverSF" or "M3OverSF" && end ? "" : value;
+    }
 
     static StructuralModel Model(string name, (string Table, List<Dictionary<string, string>> Rows) given) => new()
     {
         DefinitionTables = new(StringComparer.OrdinalIgnoreCase)
         {
-            [given.Table] = given.Rows.Select(r => r.Where(kv => Applies(given.Rows, r, kv.Key)).ToDictionary(kv => kv.Key, kv => InFile(given.Table, kv.Key, Kept(given.Table, r, kv.Key, kv.Value)))).Select(r => { r["Name"] = name; return r; }).ToList(),
+            [given.Table] = given.Rows.Select(r => r.Where(kv => Applies(given.Rows, r, kv.Key)).ToDictionary(kv => kv.Key, kv => InFile(given.Table, kv.Key, Kept(given, r, kv.Key, kv.Value)))).Select(r => { r["Name"] = name; return r; }).ToList(),
         },
     };
 
@@ -137,5 +147,13 @@ static class EdbHingeFieldTests
             if (Save(save).Length > 0)
                 yield return ($"edb hinge fields: interacting {what} hinges, each option and value of the form, are ETABS's own ({save})", () =>
                     Compare(save, leftOut, (m, name) => EdbSave.InteractingHingeFromRows(m, name, out var why) is { } h ? e => e.AddInteractingHinge(name, h) : throw new Exception(why)));
+        if (Save("GP9e").Length > 0)
+            yield return ("edb hinge fields: force controlled hinges, each option and value of the form, are ETABS's own (GP9e)", () =>
+                Compare("GP9e", new Dictionary<string, string> { ["FI CIRC"] = skipped },
+                    (m, name) => EdbSave.ForceControlledFromRows(m, name, out var why) is { } h ? e => e.AddForceControlledHinge(name, h) : throw new Exception(why)));
+        if (Save("GP9f").Length > 0)
+            yield return ("edb hinge fields: fiber hinges with a relative and an absolute length and with the section's own fibers are ETABS's own (GP9f)", () =>
+                Compare("GP9f", new Dictionary<string, string>(),
+                    (m, name) => EdbSave.FiberHingeFromRows(m, name, out var why) is { } h ? e => e.AddFiberHinge(name, h) : throw new Exception(why)));
     }
 }
