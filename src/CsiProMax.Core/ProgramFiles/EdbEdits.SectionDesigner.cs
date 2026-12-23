@@ -290,7 +290,7 @@ public sealed partial class EdbEdits
 
     /// <summary>
     /// The segments of a strip from joint to joint, each with its place, widths and stations. A strip through more than two
-    /// points is written as strips CSB1 and CSB2 of a real SAFE 22.7 raft hold two segments (Ahmed 2026-12-23: from the
+    /// points is written as two strips of a real SAFE 22.7 raft hold their two segments (Ahmed 2026-12-23: from the
     /// nearest evidence): one segment after the other, both with a station at the joint between them; a station's distance
     /// (field 0) and its support numbers (fields 4 to 6) run on along the whole strip, its two cuts' distances start again
     /// in each segment. Returns the station spacing.
