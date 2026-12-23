@@ -146,6 +146,7 @@ public static partial class SdbSave
         if (CsiProMax.S2k.S2kWriter.PropsOf(word, dims) is not { } p) return null;
         f["T3"] = d;
         if (code != 7) { f["T2"] = b; f["Tf"] = tf; }
+        else f["T2"] = d; // a pipe's width is its diameter in every one SAP2000 saved (eleven, 2026-12-23)
         f["Tw"] = tw;
         if (code == 1) { f["T2b"] = bb; f["Tfb"] = tfb; }
         var (top, bot, left, right) = (p.S33Top > 0 ? p.S33Top : p.S33, p.S33Bot > 0 ? p.S33Bot : p.S33, p.S22Left > 0 ? p.S22Left : p.S22, p.S22Right > 0 ? p.S22Right : p.S22);
@@ -158,6 +159,10 @@ public static partial class SdbSave
         if (code == 7) { double ro = d / 2, ri = ro - tw; f["As2"] = f["As3"] = p.I33 * 2 * tw / (2.0 / 3 * (ro * ro * ro - ri * ri * ri)); }
         // An I's notional size: twice the area over 2 d + the two flange widths - 2 tw, as SAP2000 has it (C2g C2-STEEL, X12a's three, P01's FSEC1).
         if (code == 1) f["Notional"] = 2 * f["Area"] / (2 * d + b + bb - 2 * tw);
+        // A tube's and a pipe's: twice the area over the outside and the inside perimeters together, so a pipe's is its wall (DA's
+        // eight tubes; STEEL PIPE and its four sizes in P13, 2026-12-23).
+        if (code == 6) f["Notional"] = 2 * f["Area"] / (4 * (d + b) - 4 * (tf + tw));
+        if (code == 7) f["Notional"] = 2 * f["Area"] / (Math.PI * (2 * d - 2 * tw));
         // An I section's warping constant: h² (tf b³)(tfb bb³) / 12 (tf b³ + tfb bb³), h between the flanges' middles (FSEC1:
         // tf b³ h² / 24, SAP2000's 7.176e-8).
         if (code == 1) { double top3 = tf * b * b * b, bot3 = tfb * bb * bb * bb, h = d - (tf + tfb) / 2; f["Cw"] = h * h * top3 * bot3 / (12 * (top3 + bot3));
@@ -2373,8 +2378,8 @@ public static partial class SdbSave
                 material = like is null ? S(r, "Material") : null;
                 like ??= wasFrameSections.Values.FirstOrDefault(o => S(o, "Shape") is "I/Wide Flange" or "Box/Tube" or "Pipe" && S(o, "FromFile") != "Yes");
             }
-            // An I, a channel, an angle or a cold formed shape in a file with no steel shape to copy starts from SAP2000's own I record (P19c's CPM-W10, SdbEdits.ISectionSeed).
-            if ((like is not null || shape is "I/Wide Flange" or "Channel" or "Angle" || ColdFormedCodes.ContainsKey(shape)) && ShapeCode(shape) is { } code)
+            // An I, a channel, a tee, an angle, a tube, a pipe or a cold formed shape in a file with no steel shape to copy starts from SAP2000's own I record (P19c's CPM-W10, SdbEdits.ISectionSeed).
+            if ((like is not null || shape is "I/Wide Flange" or "Channel" or "Tee" or "Angle" or "Box/Tube" or "Pipe" || ColdFormedCodes.ContainsKey(shape)) && ShapeCode(shape) is { } code)
             {
                 var fields = ShapedFields(code, r);
                 if (fields is null && ColdFormedCodes.ContainsKey(shape)) { No($"frame section {name} ({shape}: its sizes are not complete, or leave no flat part between the corners)"); continue; }
