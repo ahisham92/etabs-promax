@@ -970,6 +970,16 @@ public static partial class SdbSave
         return (now.GetValueOrDefault(table) ?? []).Select(r => S(r, "Name")).Except((was.GetValueOrDefault(table) ?? []).Select(r => S(r, "Name"))).ToHashSet(StringComparer.Ordinal);
     }
 
+    /// <summary>The Engine's row of a new pipe, tube, channel, tee or angle with the properties its record is written with
+    /// (<see cref="ShapedFields"/>, SAP2000's own); the Engine's model keeps the textbook values.</summary>
+    static Dictionary<string, string>? SteelWorkedOut(Dictionary<string, string> r)
+    {
+        if (S(r, "Shape") is not ("Pipe" or "Box/Tube" or "Channel" or "Tee" or "Angle") || ShapeCode(S(r, "Shape")) is not { } code || ShapedFields(code, r) is not { } f) return null;
+        var row = new Dictionary<string, string>(r, StringComparer.OrdinalIgnoreCase);
+        foreach (var (k, field) in ColdFormedValues) if (row.ContainsKey(k) && f.TryGetValue(field, out var v)) row[k] = N(v);
+        return row;
+    }
+
     static Dictionary<string, List<Dictionary<string, string>>> NewAsSaved(Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> back, Dictionary<string, List<Dictionary<string, string>>> engine)
     {
         // A new frame or area gets SAP2000's own default rows too (design procedure, auto mesh, load transfer: button test
@@ -1010,7 +1020,7 @@ public static partial class SdbSave
             for (var i = 0; i < newSections.Count; i++)
             {
                 var r = newSections[i];
-                if (!oldShapes.ContainsKey(S(r, "SectionName")) && S(r, "FromFile") is not ("Yes" or "YES") && (WorkedOut(r) ?? ColdFormedWorkedOut(r)) is { } worked) { newSections[i] = worked; continue; }
+                if (!oldShapes.ContainsKey(S(r, "SectionName")) && S(r, "FromFile") is not ("Yes" or "YES") && (WorkedOut(r) ?? ColdFormedWorkedOut(r) ?? SteelWorkedOut(r)) is { } worked) { newSections[i] = worked; continue; }
                 if (oldShapes.ContainsKey(S(r, "SectionName")) || !S(r, "Shape").Equals("I/Wide Flange", StringComparison.OrdinalIgnoreCase) || S(r, "FromFile") is "Yes" or "YES") continue;
                 double V(string k) => S(r, k).Length > 0 ? D(r, k) : 0;
                 if (V("t3") <= 0) continue;
