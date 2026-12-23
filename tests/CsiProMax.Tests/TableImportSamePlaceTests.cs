@@ -28,8 +28,9 @@ static class TableImportSamePlaceTests
 
     static string E2k(StructuralModel m)
     {
+        var savedAt = E2kWriter.SavedAt; // the whole run's fixed time, put back after
         E2kWriter.SavedAt = new DateTime(2026, 12, 15, 12, 0, 0);
-        try { return E2kWriter.Write(m); } finally { E2kWriter.SavedAt = null; }
+        try { return E2kWriter.Write(m); } finally { E2kWriter.SavedAt = savedAt; }
     }
 
     public static IEnumerable<(string Name, Action Body)> All()

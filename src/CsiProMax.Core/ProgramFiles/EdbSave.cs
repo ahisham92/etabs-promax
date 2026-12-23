@@ -562,6 +562,10 @@ public static partial class EdbSave
             }
         }
         if (refused.Count > 0) return new Result(false, edits, refused);
+        // A steel section an Engine from 0.4.113 to 0.4.119 saved closes ETABS at Define > Frame Sections (EdbEdits.SteelOutlines.cs).
+        var mended = writer.MendOutlines(ModelUnits.LengthM(before.Units.Length) ?? 1);
+        edits.AddRange(mended.Select(name => $"outline of frame section {name} put right"));
+        nothingPlanned &= mended.Count == 0;
         if (!safe20) writer.AutoNotional([.. NewDefinitionKeys(before, target).Where(d => !d.Value.Contains("NOTIONALUSERVALUE")).Select(d => d.Key),
             // A SAFE section made another shape is a copy of the file's section of that shape, whose own notional size came with it (2026-12-23).
             .. target.FrameSections.Where(f => safe227 && f.Get("NOTIONALUSERVALUE") is null && before.FrameSections.Find(w => w.Name == f.Name) is { } was && was.Shape != f.Shape).Select(f => "FRAMESECTION " + E2kText.Quote(f.Name))], safe227);
