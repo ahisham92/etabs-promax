@@ -2856,6 +2856,10 @@ public static class SdbModel
                 var from = $"Functions[{i}]";
                 var name = f.Field("Name")!.Text;
                 var type = f.Field("Type")!.Number;
+                // A code's spectrum or a generated history has the code's number after its type (Q1t to Q1x, Q2, 2026-12-23).
+                var code = f.Items![3].Number;
+                var shape = SapFunctionRecords.Of(type, code);
+                if (shape is null && code != 1) notes.Add($"Function {name} is of a code or kind not learnt yet (type {type}, number {code}); read as a user function.");
                 (string Table, string X, string Y)? kind = type switch
                 {
                     1 => ("FUNCTION - RESPONSE SPECTRUM - USER", "Period", "Accel"),
@@ -2865,6 +2869,7 @@ public static class SdbModel
                     _ => null,
                 };
                 if (kind is not { } k) { notes.Add($"Function {name} is of type {type}, which the export has no table for; left out."); continue; }
+                if (shape is not null) k = (shape.Table.ToUpperInvariant(), k.X, k.Y);
                 var first = true;
                 for (var v = 0; v < values.Count; v++)
                 {
@@ -2875,7 +2880,16 @@ public static class SdbModel
                     Add(row, k.X, N(values[v].Field("X")!.Double), vf + ".X");
                     Add(row, k.Y, N(values[v].Field("Value")!.Double), vf + ".Value");
                     if (first && type == 1) Add(row, "FuncDamp", N(f.Field("DampingRatio")!.Double), from + ".DampingRatio");
+                    if (first && shape is not null) foreach (var (column, value) in SapFunctionRecords.Read(f, shape)) Add(row, column, value, from + " (Q2)");
                     first = false;
+                }
+                // SAP2000 works out a code's curve from its values and saves no points of it: its export is one row (Q2).
+                if (first && shape is not null)
+                {
+                    var row = Row(k.Table);
+                    Add(row, "Name", name, from + ".Name");
+                    if (type == 1) Add(row, "FuncDamp", N(f.Field("DampingRatio")!.Double), from + ".DampingRatio");
+                    foreach (var (column, value) in SapFunctionRecords.Read(f, shape)) Add(row, column, value, from + " (Q2)");
                 }
             }
         }
