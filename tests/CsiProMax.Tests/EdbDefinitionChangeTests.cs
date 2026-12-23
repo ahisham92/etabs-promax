@@ -153,7 +153,8 @@ static class EdbDefinitionChangeTests
 
     static void MakeGap(Bench b)
     {
-        b.Save(e => { Rows(e, "T-GAP", "GAP", "Gap", new { U1 = new { stiffness = 1000.0 } }, GapRow("1000", "12")); Link(e, "T-LAST", "LINEAR", new { U1 = new { stiffness = 7.0 } }); });
+        b.Save(e => { Rows(e, "T-GAP", "GAP", "Gap", new { U1 = new { stiffness = 1000.0 } }, GapRow("1000", "12")); Link(e, "T-LAST", "LINEAR", new { U1 = new { stiffness = 7.0 } }); Link(e, "T-FRI", "FRICTION ISOLATOR", new { U1 = new { stiffness = 9.0 }, U2 = new { stiffness = 3.0 } }); });
+        Check(b.Of("Links", "T-FRI").Fields is var fr && fr[11].Items![0].Double == 9 && Numbers(fr[18]) == "1,1,0,0,0,0", "a friction isolator's U1 is nonlinear, or ETABS cannot build its analysis model");
         Check(b.Of("Links", "T-GAP").Fields[15].Items![0].Double == 12, "the gap was made with its opening");
     }
 

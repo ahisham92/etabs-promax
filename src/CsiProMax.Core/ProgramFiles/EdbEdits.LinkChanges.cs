@@ -58,6 +58,18 @@ public sealed partial class EdbEdits
         PutInPlaceOf(list, name, "link property");
     }
 
+    /// <summary>A friction isolator given by its effective stiffness only: U1 is made nonlinear with that stiffness, because with U1
+    /// linear ETABS could not build the analysis model (probe on Ehab's PC, 2026-12-14; PropertyDefs.LinksForEtabs says the same in
+    /// the .e2k).</summary>
+    public void SetFrictionAxial(string name)
+    {
+        var f = PropertyList("Links", "the link property list").First(l => l.Field("Name")?.Text == name).Items!;
+        if (f[3].Number != 7 || f[17].Items![0].Number == 0) return;
+        f[18].Items![0].Number = 1;
+        SetDouble(f[11].Items![0], f[9].Items![0].Double);
+        Changed();
+    }
+
     /// <summary>The file's value where the change does not touch it, the new one where it does, list item by list item.</summary>
     static Value Kept(Value old, Value was, Value now)
     {
