@@ -415,7 +415,7 @@ static partial class SdbSaves26Tests
                     }
                     finally { File.Delete(output); }
                 });
-            yield return ("sdb saves26: F7's spectrum case with a diaphragm eccentricity of its own opens, is read, and is written into V2 as SAP2000 saved it; its diaphragm is not deleted from under it (CPM_SAP_SAVES26)", () =>
+            yield return ("sdb saves26: F7's spectrum case with a diaphragm eccentricity of its own opens, is read, and is written into V2 as SAP2000 saved it; its diaphragm deleted takes the eccentricity off the case (CPM_SAP_SAVES26)", () =>
             {
                 string[] spectra = [SdbEdits.SpectrumOverrides, "CASE - RESPONSE SPECTRUM 1 - GENERAL", "CONSTRAINT DEFINITIONS - DIAPHRAGM"];
                 Equal("read", Rows(Sap("F7"), spectra), Rows(Read(Path.Combine(folder, "F7.sdb")), spectra));
@@ -425,11 +425,14 @@ static partial class SdbSaves26Tests
                 var sap = ProgramModel.Open(Path.Combine(folder, "F7.sdb"));
                 var before = Case(sap);
                 var e = new SdbEdits(sap);
-                var refused = false;
-                try { e.DeleteConstraint("CPM-DIA"); } catch (Exception x) when (x.Message.Contains("response spectrum case", StringComparison.Ordinal)) { refused = true; }
-                if (!refused) throw new Exception("the diaphragm of a case's eccentricity was deleted");
                 e.SetSpectrumOverrides("RS-NRC", []);
                 if (Case(sap) == before) throw new Exception("the override was not taken off");
+                // The diaphragm deleted takes the case's override with it, and the save names it as not proven (2026-12-23; it was refused before).
+                var gone = ProgramModel.Open(Path.Combine(folder, "F7.sdb"));
+                var d = new SdbEdits(gone);
+                d.DeleteConstraint("CPM-DIA");
+                Equal("RS-NRC without its diaphragm", Case(sap), Case(gone));
+                if (!d.Unproven.Any(x => x.Contains("CPM-DIA", StringComparison.Ordinal))) throw new Exception("the delete is not named as not proven");
                 e.SetSpectrumOverrides("RS-NRC", [("CPM-DIA", 0.5)]);
                 Equal("RS-NRC", before, Case(sap));
             });
