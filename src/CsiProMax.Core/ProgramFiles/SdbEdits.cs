@@ -1261,17 +1261,18 @@ public sealed partial class SdbEdits
 
     /// <summary>SAP2000's code of each shell type in a SHELLSECTIONARRAY@1 record (its Type field) and its DrillDOF
     /// (field 28), from SAP2000's P15a (pc-captures/sap-forms/P15, 2026-12-15: CPM-PLATE, CPM-STHK, CPM-MEMB, CPM-STHK2 made
-    /// by PropArea.SetShell_1 beside P01's Shell-Thin SLAB 350 MM). Plate-Thin is in no save, so it is left out.</summary>
+    /// by PropArea.SetShell_1 beside P01's Shell-Thin SLAB 350 MM). Plate-Thin is DB-S3Y and DB-S3N's; Shell-Thin, Shell-Thick and
+    /// Membrane without the drilling freedom are DB-S1N, DB-S2N and DB-S5N's, with 0 there (2026-12-23).</summary>
     public static readonly IReadOnlyDictionary<string, (int Code, int Drill)> ShellTypes = new Dictionary<string, (int, int)>
     {
-        ["Shell-Thin"] = (4, 1), ["Shell-Thick"] = (1, 1), ["Membrane"] = (2, 1), ["Plate-Thick"] = (3, 0), ["Shell-Layered"] = (7, 0), // its layers: SetShellLayers (S09)
+        ["Shell-Thin"] = (4, 1), ["Shell-Thick"] = (1, 1), ["Membrane"] = (2, 1), ["Plate-Thin"] = (6, 0), ["Plate-Thick"] = (3, 0), ["Shell-Layered"] = (7, 0), // its layers: SetShellLayers (S09)
     };
 
     /// <summary>Adds a shell section after the last one, a copy of another of any learnt shell type given the new type
     /// (null: the copy's own), membrane and bending thicknesses, colour and material, as PropArea.SetShell_1 does (P15a:
     /// only Name, GUID and notes cleared, Material, Type, the two thicknesses, Color and DrillDOF differ from the copy). No
     /// colour keeps the copy's.</summary>
-    public void AddShellSection(string name, string like, string? type, double thickness, double bendThick, long? color, string? material = null)
+    public void AddShellSection(string name, string like, string? type, double thickness, double bendThick, long? color, string? material = null, bool? drill = null)
     {
         var shells = List("ShellSections");
         if (shells.Any(x => x.Field("Name")?.Text == name)) throw new InvalidDataException($"The model already has an area section {name}.");
@@ -1283,13 +1284,14 @@ public sealed partial class SdbEdits
         SetDouble(copy.Field("BendThick")!, bendThick);
         if (type is not null)
         {
-            var (code, drill) = ShellTypes.TryGetValue(type, out var t) ? t : throw Refused($"a {type} shell section (no SAP2000 26.3 save shows one made)");
-            if (code != template.Field("Type")!.Number && !ShellTypes.Values.Any(x => x.Code == template.Field("Type")!.Number && x.Drill == template.Field("DrillDOF")!.Number))
+            var (code, drilling) = ShellTypes.TryGetValue(type, out var t) ? t : throw Refused($"a {type} shell section (no SAP2000 26.3 save shows one made)");
+            if (code != template.Field("Type")!.Number && !ShellTypes.Values.Any(x => x.Code == template.Field("Type")!.Number && x.Drill >= template.Field("DrillDOF")!.Number))
                 throw Refused($"a {type} shell section like {like}, whose shell type code {template.Field("Type")!.Number} is not learnt");
             copy.Field("Type")!.Number = code;
-            copy.Field("DrillDOF")!.Number = drill;
+            copy.Field("DrillDOF")!.Number = drilling;
             if (code != 7 && copy.Field("Layers") is { Items: not null } layers) { layers.Items = null; layers.Rows = layers.Columns = 0; copy.Field("NumLayers")!.Number = 0; }
         }
+        if (drill is { } on && copy.Field("Type")!.Number is 4 or 1 or 2) copy.Field("DrillDOF")!.Number = on ? 1 : 0;
         SetMaterialOf(copy, material);
         SetText(copy.Items![1], ""); // PropArea.SetShell_1 gives no GUID (D19011 Q11)
         SetText(copy.Field("Notes")!, ""); // nor notes (P15a)
@@ -4303,8 +4305,9 @@ public sealed partial class SdbEdits
     /// <summary>Adds a tendon section, as PropTendon.SetProp(name, material, 1, area) does (sdb-buttons-2 Q12 on the pile
     /// model, 2026-12-05: "BTN TENDON", A416Gr270, modelled as loads, 0.0001): no GUID or note, the material's place, the
     /// area, fields 5 to 7 1, 1, 2, eight modifiers of 1, the colour (Gray8Dark 8421504 by default), then 1, 0, 0. The list
-    /// is made when the model has none.</summary>
-    public void AddTendonSection(string name, string material, double area, long color = 8421504)
+    /// is made when the model has none. Fields 5 to 7 are Specify (1 area, 0 diameter), the model option (1 loads, 2 elements) and the
+    /// prestress type (1 prestress, 2 post tension), told apart by DB-T1 to DB-T4 (2026-12-23), as are the modifiers.</summary>
+    public void AddTendonSection(string name, string material, double area, long color = 8421504, bool elements = false, bool postTension = true, bool byDiameter = false, IReadOnlyList<double>? modifiers = null)
     {
         Unlocked();
         if (area <= 0) throw new ArgumentException("A tendon's area is more than 0.");
@@ -4327,10 +4330,10 @@ public sealed partial class SdbEdits
         SetText(t.Field("Notes")!, "");
         t.Field("Material")!.Number = mat + 1;
         SetDouble(t.Field("Area")!, area);
-        f[5].Number = 1;
-        f[6].Number = 1;
-        f[7].Number = 2;
-        SetDoubles(f[8], [1, 1, 1, 1, 1, 1, 1, 1]);
+        f[5].Number = byDiameter ? 0 : 1;
+        f[6].Number = elements ? 2 : 1;
+        f[7].Number = postTension ? 2 : 1;
+        SetDoubles(f[8], EightModifiers(modifiers));
         t.Field("Color")!.Number = color;
         f[11].Number = 1;
         list.Items.Add(t);

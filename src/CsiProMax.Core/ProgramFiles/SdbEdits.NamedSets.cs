@@ -59,12 +59,12 @@ public sealed partial class SdbEdits
     }
 
     /// <summary>One layer of a layered shell, in SAP2000's own words.</summary>
-    public sealed record ShellLayer(string Name, double Distance, double Thickness, string Type, int Points, string Material, double Angle, string S11, string S22, string S12);
+    public sealed record ShellLayer(string Name, double Distance, double Thickness, string Type, int Points, string Material, double Angle, string S11, string S22, string S12, bool Coupled = false);
 
     internal static readonly string[] LayerTypes = ["Shell", "Membrane", "Plate"], LayerOptions = ["Inactive", "Linear", "Nonlinear"];
 
     /// <summary>Gives a layered shell section its layers, top of the list first, as PropArea.SetShellLayer_2 saved S09's LAY1
-    /// and LAY2. The material's behaviour is Directional, the only one saved.</summary>
+    /// and LAY2. The material's behaviour is Directional, or Coupled (1, DB-S6Y's layer A, 2026-12-23).</summary>
     public void SetShellLayers(string section, IReadOnlyList<ShellLayer> layers)
     {
         Unlocked();
@@ -82,6 +82,7 @@ public sealed partial class SdbEdits
             v.Field("Material")!.Number = place > 0 ? place : throw new InvalidDataException($"The model has no material {l.Material}.");
             SetDouble(v.Field("MatAngle")!, l.Angle);
             v.Field("Type")!.Number = Code(LayerTypes, l.Type, "type") + 1;
+            v.Field("Behavior")!.Number = l.Coupled ? 1 : 0;
             v.Field("S11")!.Number = Code(LayerOptions, l.S11, "S11 option");
             v.Field("S22")!.Number = Code(LayerOptions, l.S22, "S22 option");
             v.Field("S12")!.Number = Code(LayerOptions, l.S12, "S12 option");
