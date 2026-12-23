@@ -840,6 +840,15 @@ static partial class SdbSaves26Tests
             var rows = CsiProMax.CsiTables.CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(model.Write())).Text)["FRAME HINGE ASSIGNS 02 - USER DEFINED PROPERTIES"];
             if (rows.Count != 8 || !e.Unproven.Any(u => u.Contains("CPM-F3"))) throw new Exception($"{rows.Count} hinges on frames; not proven: {string.Join("; ", e.Unproven)}");
         });
+        if (File.Exists(Path.Combine(folder, "Y1d.sdb"))) yield return ("sdb saves26: a shear or axial hinge is not put on a frame as a Moment M3 one (CPM_SAP_SAVES26)", () =>
+        {
+            var e = new SdbEdits(ProgramModel.Open(Path.Combine(folder, "Y1d.sdb")));
+            var v2 = SdbSave.DefaultHingeM3 with { Direction = 2 };
+            void No(string what, Action edit) { try { edit(); } catch (Exception x) when (x.Message.Contains("Shear V2")) { return; } throw new Exception(what + " was written"); }
+            e.AddHingeM3("V2", v2);
+            No("a V2 hinge on a frame", () => e.AssignUserHinge("1", "V2", 0.1));
+            No("a V2 hinge in place of an M3 one frames have", () => e.SetHingeM3("CPM-H10", v2));
+        });
         // W9's two histories have no load, which the Engine gives no case for.
         yield return ("sdb saves26: W9's starts from a nonlinear case save into W5 through the Engine (CPM_SAP_SAVES26)", () => Saved(folder, "W5", "W9", ["NLD-ST", "LD-ST"], "CASE - ", "LOAD CASE DEFINITIONS"));
         yield return ("sdb saves26: a direct history starts from a nonlinear static case as in W9 (CPM_SAP_SAVES26)", () => Same(folder, "W9", "W9", e =>
