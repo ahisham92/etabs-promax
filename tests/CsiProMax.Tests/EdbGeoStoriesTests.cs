@@ -61,9 +61,8 @@ static class EdbGeoStoriesTests
             try
             {
                 Check(r.Written, "not written: " + Joined(r.Refused));
-                var cut = StructureExtras.Get(EdbSave.Open(output), StructureExtras.CutTable, "CPM-SC2");
-                foreach (var (field, value) in new[] { ("ResultType", "Design"), ("ResultLoc", "User"), ("LocX", "1"), ("LocY", "2"), ("LocZ", "3"), ("RotAboutZ", "30") })
-                    Check(cut.GetValueOrDefault(field) == value, $"{field} read back as {cut.GetValueOrDefault(field)}, not {value}");
+                var line = E2kWriter.Write(EdbSave.Open(output)).Split('\n').FirstOrDefault(l => l.Contains("SECTIONCUT \"CPM-SC2\"", StringComparison.Ordinal)) ?? "none";
+                Check(line.Contains("GROUP \"CPM-G\" CUTFOR \"Wall Design\" X 1 Y 2 Z 3 DESIGNANGLE 30", StringComparison.Ordinal), "read back: " + line.Trim());
             }
             finally { File.Delete(output); }
         });
@@ -95,7 +94,7 @@ static class EdbGeoStoriesTests
             Check(!r.Written && Joined(r.Refused).Contains("pier label P1", StringComparison.Ordinal), "P1: " + Joined(r.Refused));
         });
 
-        yield return ("edb save: a spandrel label deleted or made multistory is named, never dropped", () =>
+        yield return ("edb save: a spandrel label made multistory is written; the only one deleted is named, never dropped", () =>
         {
             var (r, output) = SaveTo(q00, Edited(EdbSave.Open(q00), t => string.Join("\n", t.Split('\n').Where(l => !l.Contains("SPANDRELNAME", StringComparison.Ordinal)))), "spandrel-delete");
             File.Delete(output);
@@ -103,8 +102,12 @@ static class EdbGeoStoriesTests
             var m = EdbSave.Open(q00);
             StructureExtras.Set(m, StructureExtras.SpandrelTable, "S1", new Dictionary<string, string> { ["MultiStory"] = "Yes" });
             (r, output) = SaveTo(q00, m, "spandrel-multi");
-            File.Delete(output);
-            Check(!r.Written && Joined(r.Refused).Contains("spandrel label S1 made multistory is not written", StringComparison.Ordinal), Joined(r.Refused));
+            try
+            {
+                Check(r.Written, "multistory not written: " + Joined(r.Refused));
+                Check(StructureExtras.Get(EdbSave.Open(output), StructureExtras.SpandrelTable, "S1").GetValueOrDefault("MultiStory") == "Yes", "the label read back is not multistory");
+            }
+            finally { File.Delete(output); }
         });
 
         yield return ("edb save: master and similar stories written into the fields ETABS 23.2's 00-base holds them in", () =>
