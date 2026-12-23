@@ -291,6 +291,16 @@ public static partial class EdbModel
         return items.Where(p => p.Key.Length > 0 && words.ContainsKey(p.Word)).ToDictionary(p => p.Key, p => TableText(p, words[p.Word]));
     }
 
+    /// <summary>A form's row as the words of the design's own line, those the line has.</summary>
+    internal static (string Kind, Dictionary<string, string> Items) HeldWords(StructuralModel m, string table, IReadOnlyDictionary<string, string> row)
+    {
+        if (m.Target != ProgramOptions.Etabs) return ("", []);
+        var (kind, items) = PreferencesOf(m, table);
+        if (items.Length == 0 || !HasLines(kind)) return ("", []);
+        var line = ProgramForms.E2kPreferences(m, kind);
+        return (kind, items.Where(p => p.Key.Length > 0 && line.ContainsKey(p.Word) && row.TryGetValue(p.Key, out var text) && WordText(p, text) is not null).ToDictionary(p => "e2k:" + p.Word, p => WordText(p, row[p.Key])!));
+    }
+
     /// <summary>The same for the items ETABS's table has no field for, by the form's names.</summary>
     internal static Dictionary<string, string> HeldLabels(StructuralModel m, string kind) => m.Target != ProgramOptions.Etabs || !Preferences.TryGetValue(kind, out var items) ? []
         : WordsOf(m, kind) is var words ? items.Where(p => p.Label is not null && words.ContainsKey(p.Word)).ToDictionary(p => p.Label!, p => words[p.Word]) : [];
