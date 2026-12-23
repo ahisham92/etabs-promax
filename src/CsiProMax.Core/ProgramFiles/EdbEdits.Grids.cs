@@ -422,8 +422,7 @@ public sealed partial class EdbEdits
         if (k < 0) throw new InvalidDataException($"The model has no story {name}.");
         if (stories.Count < 3) throw Refused("deleting the only story above the base");
         // The lowest story above the base goes by the same rule as S05's: what stood on it comes down to the base, and the joint that
-        // stays takes the base joint's support. No save of ETABS's shows it (Ahmed 2026-12-23: built from the nearest evidence, and said).
-        if (k >= stories.Count - 2) NoSaveShows($"deleting {name}, the lowest story above the base");
+        // stays takes the base joint's support, while a base joint that goes with the story's columns takes its support along (ST3D).
         var number = k + 1;
         var tower = Model.Section(1).All("Tower").Single();
         var t = tower.Items!;
