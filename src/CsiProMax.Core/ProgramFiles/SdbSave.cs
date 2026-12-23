@@ -462,7 +462,8 @@ public static partial class SdbSave
             edits.AddRange(writer.ClearResults().Select(line => "results cleared: " + line));
         }
         catch (Exception e) when (e is InvalidDataException or NotSupportedException) { return new Result(false, edits, [e.Message]); }
-        foreach (var (what, step) in plan)
+        var follow = writer.Followers();
+        foreach (var (what, step) in plan.Append(("what follows the moved joints", _ => follow())))
         {
             try { step(writer); }
             catch (Exception e) when (e is InvalidDataException or InvalidOperationException or ArgumentException or NotSupportedException or KeyNotFoundException)
