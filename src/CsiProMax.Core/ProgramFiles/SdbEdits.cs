@@ -1777,6 +1777,7 @@ public sealed partial class SdbEdits
         foreach (var (c, block) in cuts)
             if (BinaryPrimitives.ReadInt32LittleEndian(block.AsSpan(6)) is var at && at > place) { BinaryPrimitives.WriteInt32LittleEndian(block.AsSpan(6), at - 1); SetCutBlock(c, block); }
         StagedObjectGoes(0, place, $"group {name}");
+        TendonGroupGone(place);
         // An area's automatic mesh names its group by place (Q1m2: ALL is 1).
         foreach (var mesh in root.Field("AreaMeshes")?.Items ?? [])
             if (mesh.Field("MeshGroup")!.Number is var by && by == place) throw Refused($"deleting group {name}, which the automatic mesh of area {List("Areas")[(int)mesh.Field("Area")!.Number - 1].Items![AName].Text} uses");
@@ -5173,7 +5174,7 @@ public sealed partial class SdbEdits
             }
         }
         foreach (var list in new[] { "LoadCases", "FrameDistributedLoads", "FramePointLoads", "AreaUniformLoads", "AreaPressureLoads" }) if (root.Field(list) is { } l) Collect(l);
-        foreach (var l in new[] { "JointForceLoads", "JointGroundDisplacements", "FrameGravityLoads", "AreaGravityLoads", "AreaUniformToFrameLoads", "LinkGravityLoads", "LinkDeformationLoads", "LinkTargetForceLoads", "FrameStrainLoads", "FrameDeformationLoads", "FrameTargetForceLoads" }.SelectMany(n => root.Field(n)?.Items ?? []))
+        foreach (var l in new[] { "JointForceLoads", "JointGroundDisplacements", "FrameGravityLoads", "AreaGravityLoads", "AreaUniformToFrameLoads", "LinkGravityLoads", "LinkDeformationLoads", "LinkTargetForceLoads", "FrameStrainLoads", "FrameDeformationLoads", "FrameTargetForceLoads", "TendonForceLoads" }.SelectMany(n => root.Field(n)?.Items ?? []))
             if (l.Field("Pattern") is { Kind: Kind.Int32 } f) places.Add(f);
         foreach (var (list, at) in new[] { ("FrameTemperatureLoads", 2), ("AreaTemperatureLoads", 2) })
             foreach (var l in root.Field(list)?.Items ?? [])
@@ -5257,7 +5258,7 @@ public sealed partial class SdbEdits
         }
         foreach (var list in new[] { "LoadCases", "FrameDistributedLoads", "FramePointLoads", "AreaUniformLoads", "AreaPressureLoads" }) if (root.Field(list) is { } l) Renumber(l);
         // Joint forces name their pattern in "Pattern"; temperature loads in their 3rd field.
-        foreach (var l in new[] { "JointForceLoads", "JointGroundDisplacements", "FrameGravityLoads", "AreaGravityLoads", "AreaUniformToFrameLoads", "LinkGravityLoads", "LinkDeformationLoads", "LinkTargetForceLoads", "FrameStrainLoads", "FrameDeformationLoads", "FrameTargetForceLoads" }.SelectMany(n => root.Field(n)?.Items ?? []))
+        foreach (var l in new[] { "JointForceLoads", "JointGroundDisplacements", "FrameGravityLoads", "AreaGravityLoads", "AreaUniformToFrameLoads", "LinkGravityLoads", "LinkDeformationLoads", "LinkTargetForceLoads", "FrameStrainLoads", "FrameDeformationLoads", "FrameTargetForceLoads", "TendonForceLoads" }.SelectMany(n => root.Field(n)?.Items ?? []))
             if (l.Field("Pattern") is { Kind: Kind.Int32 } f && f.Number >= 2) f.Number++;
         foreach (var (list, at) in new[] { ("FrameTemperatureLoads", 2), ("AreaTemperatureLoads", 2) })
             foreach (var l in root.Field(list)?.Items ?? [])
