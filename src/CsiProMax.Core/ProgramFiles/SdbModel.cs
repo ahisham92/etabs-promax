@@ -2230,6 +2230,7 @@ public static class SdbModel
             var loads = List(c, "Loads");
             Settings(c, from, name, (int)type);
             Damping(c, from, name, (int)type);
+            if (type == 8) Collapse(c, from, name);
             if (type == 4)
             {
                 for (var k = 0; k < loads.Count; k++)
@@ -2285,8 +2286,8 @@ public static class SdbModel
             var steps = At(c, 24).Bytes;
             var g = Row($"CASE - {kind} 1 - GENERAL");
             Add(g, "Case", name, from + ".Name");
-            if (SdbEdits.CaseBlock(c, "NonlinearDisp") is { Bytes.Length: >= 79 } solve)
-                Add(g, "SolType", Word($"Load case {name} solution type", BitConverter.ToInt32(solve.Bytes, 75), (1, "Modal"), (2, "Direct")), from + ".NonlinearDisp bytes 75-78 (W7)");
+            if (SdbEdits.CaseBlock(c, "NonlinearDisp") is { Bytes.Length: >= 74 } solve)
+                Add(g, "SolType", Word($"Load case {name} solution type", BitConverter.ToInt32(solve.Bytes, 70), (1, "Modal"), (2, "Direct")), from + ".NonlinearDisp bytes 75-78 (W7)");
             Add(g, "FirstFreq", N(BitConverter.ToDouble(steps, 0)), from + ".24 bytes 0-7");
             Add(g, "LastFreq", N(BitConverter.ToDouble(steps, 8)), from + ".24 bytes 8-15");
             Add(g, "NumFreqInc", BitConverter.ToInt32(steps, 16).ToString(CultureInfo.InvariantCulture), from + ".24 bytes 16-19");
@@ -2370,6 +2371,24 @@ public static class SdbModel
                     Add(r, "Case", name, from + ".Name");
                     foreach (var (field, value) in fields) Add(r, field, value, from + " damping (W2, W3)");
                 }
+            }
+        }
+
+        /// <summary>The objects a nonlinear direct history removes, Consider Collapse on its first row as SAP2000 exports it (CD2, CD3 of
+        /// 2026-12-23). SAP2000 also says No for the cases without once one case has it; that row holds nothing and is not given.</summary>
+        void Collapse(Value c, string from, string name)
+        {
+            var first = true;
+            foreach (var o in SdbEdits.Collapse(model, c, odd => notes.Add($"Load case {name} removes {odd}, which is not learnt yet; left out.")))
+            {
+                var r = Row(SdbEdits.CollapseTable);
+                Add(r, "Case", name, from + ".Name");
+                if (first) Add(r, "IsCollapse", "Yes", from + ".NonlinearDisp.NumRemoved");
+                first = false;
+                Add(r, "ObjectType", o.ObjectType, from + ".NonlinearDisp.Removed (CD3)");
+                Add(r, "ObjectName", o.ObjectName, from + ".NonlinearDisp.Removed");
+                Add(r, "RemoveTime", N(o.RemoveTime), from + ".NonlinearDisp.Removed");
+                Add(r, "Duration", N(o.Duration), from + ".NonlinearDisp.Removed");
             }
         }
 

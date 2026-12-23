@@ -186,6 +186,8 @@ public static class DefineTables
         foreach (var (t, fields) in EtabsLinkTables.Tables) etabs[t] = fields;
         // ETABS's shear wall pier and spandrel overwrites, by label (Ahmed 2026-11-27, every form).
         foreach (var (t, fields) in ProgramForms.WallOverwriteCatalog()) etabs[t] = fields.Select(f => (f.Key, f.Label)).ToArray();
+        // ETABS Ultimate's strain gauge properties (PanelObjects, Ahmed 2026-12-23).
+        foreach (var (t, fields) in PanelObjects.Tables) etabs[t] = fields;
         // ETABS's own load pattern (auto seismic, wind, notional) and load case tables (Ahmed 2026-11-27, every form).
         foreach (var (t, fields) in EtabsLoadTables.Fields) etabs[t] = fields;
         // ETABS's Detailing > Drawing Management forms, kept by the Engine only (EtabsDetailingTables).
