@@ -117,7 +117,7 @@ static class SafeUndoTests
             }));
     }
 
-    static HashSet<string> Text(StructuralModel m) => [.. CsiProMax.E2k.E2kWriter.Write(m).Split('\n').Select(l => Regex.Replace(l.Trim(), @"\s+", " "))];
+    static HashSet<string> Text(StructuralModel m) => [.. CsiProMax.E2k.E2kWriter.Write(m).Split('\n').Where(l => !l.StartsWith("$ File ", StringComparison.Ordinal)).Select(l => Regex.Replace(l.Trim(), @"\s+", " "))];
 
     static string Said(List<ProgramFileDiff.Difference> d) => $"{d.Count}: " + string.Join(" | ", d.Take(6).Select(x => $"section {x.Section} {x.Path}: {x.Ours} -> {x.Theirs}"));
 
