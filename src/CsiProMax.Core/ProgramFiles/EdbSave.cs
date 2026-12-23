@@ -593,8 +593,8 @@ public static partial class EdbSave
         edits.AddRange(mended.Select(name => $"outline of frame section {name} put right"));
         nothingPlanned &= mended.Count == 0;
         if (!safe20) writer.AutoNotional([.. NewDefinitionKeys(before, target).Where(d => !d.Value.Contains("NOTIONALUSERVALUE")).Select(d => d.Key),
-            // A SAFE section made another shape is a copy of the file's section of that shape, whose own notional size came with it (2026-12-23).
-            .. target.FrameSections.Where(f => safe227 && f.Get("NOTIONALUSERVALUE") is null && before.FrameSections.Find(w => w.Name == f.Name) is { } was && was.Shape != f.Shape).Select(f => "FRAMESECTION " + E2kText.Quote(f.Name))], safe227);
+            // A SAFE section made another shape, or a mirrored tee or L given other sizes, is a copy of the file's section of that shape, whose own notional size came with it (2026-12-23).
+            .. target.FrameSections.Where(f => safe227 && f.Get("NOTIONALUSERVALUE") is null && before.FrameSections.Find(w => w.Name == f.Name) is { } was && (was.Shape != f.Shape || SafeShape(f.Shape))).Select(f => "FRAMESECTION " + E2kText.Quote(f.Name))], safe227);
         if (safe20 || safe227) StripEndsAlone(before, target, names, writer); // EdbSave.LoneJoints.cs
         RenameReusedPoints(before, target, writer);
         WallReverseLabels(wallReverses, target);
@@ -1263,7 +1263,7 @@ public static partial class EdbSave
         + @"|^frame .+: (auto mesh |column splice |rebar ratio for creep |output stations every |(UNIFF|TRAPF|UNIFM|TRAPM) [XY] in )|^area .+: (local axis angle |insertion point |material overwrite |floor mesh |wall mesh |rebar ratio for creep |[^ ]+ in direction )"
         + @"|^joint .+: (UX|UY|UZ|RX|RY|RZ)( (UX|UY|UZ|RX|RY|RZ))*$|^joint .+: ground displacement off in "
         // The kinds ETABS's AS1a to AS1c showed the same day (EdbEdits.AssignKinds.cs, EdbEdits.EdgeRelease.cs).
-        + @"|^frame .+: (tension limit |material overwrite |considered for floor cracking |insertion point .*offsets |stiffness (not )?transformed |end offsets back to automatic)"
+        + @"|^frame .+: (tension limit |material overwrite |considered for floor cracking |insertion point .*(mirror [23]|local offsets)|stiffness (not )?transformed |end offsets back to automatic)"
         + @"|^area .+: (considered for floor cracking |thickness overwrites |joint offsets |edge release )|^joint .+: temperature ",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
