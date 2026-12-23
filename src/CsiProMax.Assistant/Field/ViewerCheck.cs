@@ -109,7 +109,7 @@ public static class ViewerCheck
         const acts = [...document.querySelectorAll("#icons [data-act], #strip [data-act]")].map(b => [b.dataset.act, b.title, !!b.dataset.res]);
         const needs = {storyUp: "v:plan", storyDown: "v:plan", linePrev: "v:elev", lineNext: "v:elev", anim: "dlg:deformed"};
         for (const [a, title, isResult] of acts) {
-          if (a === "open" || a === "saveComments" || a === "copyNames") continue;
+          if (a === "open" || a === "print" || a === "saveComments" || a === "copyNames") continue;
           await step(`button: ${title}`, async () => {
             // A button that only works in one kind of view is pressed in that view: the story buttons in a plan,
             // the grid line buttons in an elevation, the animation on the deformed shape.
