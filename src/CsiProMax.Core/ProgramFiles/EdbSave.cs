@@ -92,6 +92,7 @@ public static partial class EdbSave
         var records = ProgramModel.Open(file);
         TakeNotRun(model, records);
         if (HoldsSlabRebar(file)) TakeSlabRebars(model, records);
+        TakeSafeCodeFactors(model, records);
         if (HoldsGauges(file)) TakeGauges(model, records);
         return model;
     }
@@ -120,6 +121,7 @@ public static partial class EdbSave
         var safe20 = file.Program.StartsWith("SAFE", StringComparison.Ordinal) && file.Version.Trim() == "19.16";
         var safe227 = Safe227Records.Is(file.Program, RecordCoverage.FormatVersion(file));
         if (HoldsSlabRebar(file)) TakeSlabRebars(before, ProgramModel.Open(file));
+        if (file.Program.StartsWith("SAFE", StringComparison.Ordinal)) TakeSafeCodeFactors(before, ProgramModel.Open(file));
         if (HoldsGauges(file)) TakeGauges(before, ProgramModel.Open(file));
         OutputStationsToText(target);
         MomentBeamToText(target); // EdbSave.MomentBeam.cs
@@ -605,7 +607,7 @@ public static partial class EdbSave
         differ = PanelEdgeDifferences(before, planned, names, bytes, differ);
         differ.AddRange(SlabRebarDifferences(target, bytes));
         differ.AddRange(GaugeDifferences(planned, bytes));
-        if (safe20 || safe227) differ.AddRange(Safe20CrackingDifferences(before, target, bytes));
+        if (safe20 || safe227) differ.AddRange(Safe20CrackingDifferences(before, target, bytes).Concat(Safe20FactorDifferences(before, target, bytes)));
         differ.AddRange(TargetRowDifferences(before, target, bytes));
         if (Releases(back) != Releases(target)) differ.Add("slab line releases: the file reads back " + Releases(back).Replace("\n", "; ") + ", the Engine has " + Releases(target).Replace("\n", "; "));
         // A joint with nothing but USERJOINT "Yes" (add_joints) has no line in the program's own text: ETABS 23.2 writes
@@ -3470,8 +3472,11 @@ public static partial class EdbSave
             if (gone.Count == 0 && added.Count == 0) continue;
             // Steel preferences and pier overwrites are written from their rows (DesignPrefPlan) and read back field by field.
             if (DesignPrefTable(table) && b.ContainsKey(table)) continue;
-            if (safe20 && table.StartsWith(SlabPreferenceTable, StringComparison.OrdinalIgnoreCase) && now is [var items])
+            if (safe20 && table.StartsWith(SlabPreferenceTable, StringComparison.OrdinalIgnoreCase) && now is [var all])
             {
+                var written = Safe20FactorChanges(before, target).Select(c => SlabPreferenceTable + c.Code + c.Key).ToHashSet();
+                var items = all.Where(kv => !written.Contains(table + kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value);
+                if (items.Count == 0) continue;
                 said.Add($"the {table} item{(items.Count > 1 ? "s" : "")} {string.Join(", ", items.Select(kv => kv.Key + " " + kv.Value))}, which no save of SAFE 20.1 shows, {(items.Count > 1 ? "are" : "is")} not written into the .FDB by the Engine yet");
                 continue;
             }

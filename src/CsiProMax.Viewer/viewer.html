@@ -7592,9 +7592,18 @@ etgSpecs["slab|ACI 318-19"] = {tabs: [
     ["Top Fiber Tensile Stress / f'ci^(1/2)", "~", "", 3, null, etgPtOff], ["Bottom Fiber Tensile Stress / f'ci^(1/2)", "~", "", 3, null, etgPtOff], ["Extreme Fiber Compressive Stress / f'ci", "~", "", 0.6, null, etgPtOff], etgHead("Final Stresses:"),
     ["Top Fiber Tensile Stress / f'c^(1/2)", "~", "", 6, null, etgPtOff], ["Bottom Fiber Tensile Stress / f'c^(1/2)", "~", "", 6, null, etgPtOff], ["Extreme Fiber Compressive Stress / f'c", "~", "", 0.6, null, etgPtOff], etgHead("Sustained Stresses:"),
     ["Sustained Extreme Fiber Compressive Stress / f'c", "~", "", 0.45, null, {...etgPtOff, label: "Extreme Fiber Compressive Stress / f'c"}], ["Fraction of Live Load Considered", "LLFraction", "", 0.5]]]]};
+// The concrete a new slab, wall or deck starts with. SAFE 20.1's new slab and new concrete sections start with CONC (Define/
+// Slab Property Data, 1-12; Frame Section Property Data, 1-29), not with a name of its own choice: SAFE's is the first concrete
+// in the model's order, which is also the order of its Define Materials list. ETABS's stays 4000Psi where the model has it.
+const firstConcrete = list => program !== "safe" && list.includes("4000Psi") ? "4000Psi" : list[0];
 // SAFE 20.1's Design Code list starts ACI 318-19, 318-14, 318-11, 318-08, AS 3600-2018, AS 3600-09, BS 8110-97 (the
 // open list in picture 5); the rest follow from SAFE's own tables until the whole list is pictured.
 const etgSafeSlabCodes = ["ACI 318-19", "ACI 318-14", "ACI 318-11", "ACI 318-08", "AS 3600-2018", "AS 3600-09", "BS 8110-97"];
+// The factors a code's preferences start with in SAFE, each code's and edition's own (clauses: EdbModel.Safe20DesignCodes.cs).
+const safeCodeFactors = {"ACI 318": {PhiTen: 0.9, PhiComp: 0.65, PhiShear: 0.75}, "AS 3600-2018": {PhiTen: 0.85, PhiComp: 0.65, PhiShear: 0.75}, "AS 3600-09": {PhiTen: 0.8, PhiComp: 0.6, PhiShear: 0.7},
+  "BS 8110-97": {GammaSteel: 1.15, GammaConc: 1.5, GammaShear: 1.25}, "CSA A233-14": {PhiSteel: 0.85, PhiConc: 0.65}, "Eurocode 2-2004": {Theta: 0.005, GammaSteel: 1.15, GammaConc: 1.5, AlphaCC: 1, AlphaCT: 1, AlphaCCLW: 0.85, AlphaCTLW: 0.85},
+  "Hong Kong CP 2013": {GammaSteel: 1.15, GammaConc: 1.5, GammaShear: 1.25}, "IS 456-2000": {GammaSteel: 1.15, GammaConc: 1.5}, "NZS 3101-2006": {PhiBend: 0.85, PhiShear: 0.75}, "Singapore CP 65-99": {GammaSteel: 1.15, GammaConc: 1.5, GammaShear: 1.25}};
+const safeFactorsOf = code => { const k = Object.keys(safeCodeFactors).find(c => etgNorm(c) === etgNorm(code)); return safeCodeFactors[k || /^ACI 318-(08|11|14)$/.test(code) && "ACI 318"] || {}; };
 // The Design Code lists, in ETABS 23.2's order (13, 22, 37, 42, 51, 62, 64, 67).
 const etgCodes = {
   steel: ["AISC 360-22", "AISC 360-16", "AISC 360-10", "AISC 360-05", "AISC LRFD 93", "AISC ASD 89", "AS 4100:2020", "AS 4100-1998", "BS 5950-2000", "CSA S16-24", "CSA S16-19", "CSA S16-14", "EN 1993-1-1:2022", "EN 1993-1-1:2005/A1:2014", "IS 800:2007", "Italian NTC 2018", "Italian NTC 2008", "KDS 14 31 00 : 2022", "KBC 2016", "KBC 2009", "NZS 3404:1997", "SP 16.13330.2017"],
@@ -7631,7 +7640,8 @@ function etgItems(kind, code, table) {
   const s = etgSpecs[kind + "|" + code];
   if (s) return s.tabs ? s.tabs : [["", s.items]];
   const named = {}; Object.keys(etgSpecs).filter(k => k.startsWith(kind + "|")).forEach(k => { const sp = etgSpecs[k]; (sp.tabs ? sp.tabs.flatMap(t => t[1]) : sp.items).forEach(it => { if (it[1] && it[1] !== "~" && !named[it[1]]) named[it[1]] = it[0]; }); });
-  const list = (table || []).map(f => [named[f.field] || f.name, f.field, "", null, /\?$/.test(f.name) ? YN : null]);
+  const own = program === "safe" && kind === "slab" ? safeFactorsOf(code) : {};
+  const list = (table || []).map(f => [named[f.field] || f.name, f.field, "", own[f.field] ?? null, /\?$/.test(f.name) ? YN : null]);
   return [["", kind === "joist" ? list.map(x => x[1] === "DesProv" ? [...x.slice(0, 4), ["LRFD", "ASD"]] : x) : kind === "composite" ? list : [...(kind === "joist" ? [] : []), ...list]]];
 }
 async function etgPrefs(kind, code, tab) {
@@ -7649,6 +7659,10 @@ async function etgPrefs(kind, code, tab) {
   const sameCode = etgNorm(code) === etgNorm(now);
   // The items with their values now (table, else the .e2k for the design's own code, else kept, else default).
   const all = [];
+  // SAFE's form shows what the file holds: the words its code's line is read with (EdbModel.Safe20SlabPreferenceFields).
+  const held = new Set();
+  if (safeSlab && sameCode) for (const [f, w] of [["PhiTen", "PHITENACI"], ["PhiComp", "PHICOMPACI"], ["PhiShear", "PHISHEARACI"], ["CoverTop", "COVERTOP"], ["CoverBot", "COVERBOT"], ["PTCGSTop", "PTCGSTOP"], ["PTCGSBotExt", "PTCGSBOTEXT"], ["PTCGSBotInt", "PTCGSBOTINT"]])
+    if ((row[f] === undefined || row[f] === "") && e2k[w] !== undefined) { row[f] = String(e2k[w]); held.add(f); }
   tabs.forEach(([t, items], ti) => items.forEach(it => {
     const [label, f, e, , ch] = it, choices = ch === "rebar" ? rebars : ch === "stories" ? stories : ch === "bars" ? [...new Set([String(etgDefault(it)), ...bars])] : ch;
     let v = f && f !== "~" && row[f] !== undefined && row[f] !== "" ? row[f] : e && sameCode && e2k[e] !== undefined ? etgFromE2k(e2k[e], choices) : kept[label] !== undefined ? kept[label] : null;
@@ -7719,7 +7733,7 @@ async function etgPrefs(kind, code, tab) {
     const values = {}, items = {};
     all.forEach(x => {
       if (x.v === x.was && sameCode) return;
-      if (x.f && x.f !== "~") values[x.f] = etgSame(x.v, x.def) && x.def !== null ? "" : x.v;
+      if (x.f && x.f !== "~") values[x.f] = etgSame(x.v, x.def) && x.def !== null && !held.has(x.f) ? "" : x.v; // the default is a value where the file holds another
       if (x.e && sameCode || x.e && !x.f) { const w = etgToE2k(x.v, x.choices); if (w !== null && !x.more.u) items["e2k:" + x.e] = w; }
       if (x.f === "~" || (!x.f && !x.e)) items["kept:" + x.label] = etgSame(x.v, x.def) ? "" : x.v;
     });
@@ -22478,7 +22492,7 @@ function hmDeck(s, pd, after, copy) {
   const paint = () => {
     const t = q(d, "#dkT").value, concrete = t !== "Unfilled", deck = t !== "Solid Slab";
     const sv = q(d, "#dkS") ? q(d, "#dkS").value : k.slab_material, dv = q(d, "#dkD") ? q(d, "#dkD").value : k.deck_material;
-    q(d, "#dkSW").innerHTML = concrete ? `<select id="dkS" style="width:100%">${opts(conc(), sv && conc().includes(sv) ? sv : conc().includes("4000Psi") ? "4000Psi" : conc()[0])}</select>` : na;
+    q(d, "#dkSW").innerHTML = concrete ? `<select id="dkS" style="width:100%">${opts(conc(), sv && conc().includes(sv) ? sv : firstConcrete(conc()))}</select>` : na;
     q(d, "#dkDW").innerHTML = deck ? `<select id="dkD" style="width:100%">${opts(steel(), dv && steel().includes(dv) ? dv : steel().includes("A992Fy50") ? "A992Fy50" : steel()[0])}</select>` : na;
     d.querySelectorAll("[data-k=c]").forEach(e => e.hidden = !concrete); d.querySelectorAll("[data-k=d]").forEach(e => e.hidden = !deck);
     q(d, "#dkI").title = ""; q(d, "#dkI").dataset.t = t;
@@ -22566,7 +22580,7 @@ async function hmEtabsShellSection(s, after, copy, newKind) {
   // greyed, and Property Data's Modify/Show Composite Wall Data... (its Composite Shear Wall Data with Lw greyed).
   const cc = cur && cur.composite || {};
   let csw = {Usage: cc.spandrel ? "Beam" : "Wall", ConcMat: cc.concrete || "", SteelMat: cc.steel || "", Lw: cc.length ?? "", tsc: cc.total_thick ?? "", tpw: cc.plate_thick ?? "", tpf: cc.flange_thick ?? "", dtie: cc.tie_diameter ?? "", TieSpacing: cc.tie_spacing ?? "", EAMod: cc.in_plane ?? "", EIMod: cc.out_of_plane ?? ""};
-  const matNow = cur && cur.material || (concs().includes("4000Psi") ? "4000Psi" : concs()[0]);
+  const matNow = cur && cur.material || firstConcrete(concs());
   const isAuto = wall && autoRows.length > 0;
   const d = dialog(wall ? "Wall Property Data" : "Slab Property Data", `<fieldset><legend>General Data</legend><div class="ex shg">
       <span>Property Name</span><input id="aN" value="${esc(n0)}"><span></span>
