@@ -25,7 +25,7 @@ public static class SapFunctionRecords
         public bool HasPoints => Table.EndsWith("User Periodic", StringComparison.OrdinalIgnoreCase);
     }
 
-    public static readonly IReadOnlyList<Shape> All = Load();
+    public static readonly IReadOnlyList<Shape> All = Load("functions-sap2000.txt");
 
     public static Shape? Of(string table) => All.FirstOrDefault(s => s.Table.Equals(table, StringComparison.OrdinalIgnoreCase));
 
@@ -34,9 +34,9 @@ public static class SapFunctionRecords
     static int I(string s) => int.Parse(s, CultureInfo.InvariantCulture);
 
     /// <summary>Reads the seed; its own first lines say how a line is made.</summary>
-    static List<Shape> Load()
+    internal static List<Shape> Load(string seed)
     {
-        using var stream = typeof(SapFunctionRecords).Assembly.GetManifestResourceStream("functions-sap2000.txt") ?? throw new InvalidOperationException("functions-sap2000.txt is missing.");
+        using var stream = typeof(SapFunctionRecords).Assembly.GetManifestResourceStream(seed) ?? throw new InvalidOperationException(seed + " is missing.");
         using var reader = new StreamReader(stream);
         var shapes = new List<Shape>();
         while (reader.ReadLine() is { } line)
@@ -92,10 +92,11 @@ public static class SapFunctionRecords
             ?? (double.TryParse(said, NumberStyles.Float, CultureInfo.InvariantCulture, out var x) ? list.Find(w => double.TryParse(w, NumberStyles.Float, CultureInfo.InvariantCulture, out var y) && x == y) : null) ?? said;
     }
 
-    /// <summary>The record's fixed fields from field 3 on, each with its bytes, the fields inside the codes' blocks too.</summary>
+    /// <summary>The record's fixed fields from field 3 on, each with its bytes, the fields inside the codes' blocks too. ETABS's
+    /// function record (EtabsFunctionRecords) ends with its points, which are not among them.</summary>
     static IEnumerable<Value> Fields(Value record)
     {
-        foreach (var v in record.Items!.Skip(3)) foreach (var f in Inside(v)) yield return f;
+        foreach (var v in record.Items!.Skip(3).TakeWhile(v => v.Name != "NPoints")) foreach (var f in Inside(v)) yield return f;
         static IEnumerable<Value> Inside(Value v) => v.Items is { } items ? items.SelectMany(Inside) : [v];
     }
 
@@ -105,6 +106,8 @@ public static class SapFunctionRecords
     {
         Kind.Raw or Kind.Double => v.Bytes,
         Kind.Int32 => BitConverter.GetBytes((int)v.Number),
+        Kind.Int16 => BitConverter.GetBytes((short)v.Number),
+        Kind.Int64 => BitConverter.GetBytes(v.Number),
         Kind.Byte => [(byte)v.Number],
         Kind.Text => [], // a zip code or an island, which has a length of its own
         _ => throw new InvalidDataException($"A function's field is a {v.Kind}, which no save showed."),
@@ -120,6 +123,8 @@ public static class SapFunctionRecords
             var part = run[at..(at += Bytes(v).Length)];
             if (v.Kind is Kind.Raw or Kind.Double) v.Bytes = part;
             else if (v.Kind == Kind.Int32) v.Number = BitConverter.ToInt32(part);
+            else if (v.Kind == Kind.Int16) v.Number = BitConverter.ToInt16(part);
+            else if (v.Kind == Kind.Int64) v.Number = BitConverter.ToInt64(part);
             else if (v.Kind == Kind.Byte) v.Number = part[0];
         }
     }
