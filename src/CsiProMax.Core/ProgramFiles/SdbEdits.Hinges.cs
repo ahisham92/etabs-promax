@@ -256,6 +256,14 @@ public sealed partial class SdbEdits
         return (moment, moment * length / (6 * (e * i33)));
     }
 
+    /// <summary>True for a frame, by its place from 1, whose section's material is a concrete.</summary>
+    bool OnConcrete(int place)
+    {
+        var sections = List("FrameSections"); var materials = List("Materials");
+        return List("Frames")[place - 1].Items![FSection].Number is >= 1 and var s && s <= sections.Count && sections[(int)s - 1].Field("Material")?.Number is >= 1 and var m && m <= materials.Count
+            && materials[(int)m - 1].Field("Concrete")?.Items is not null;
+    }
+
     void PlaceUserHinge(Value assign, Value generated, int property, int place, double relativeDistance, bool yield)
     {
         var props = HingeProperties();
@@ -276,6 +284,8 @@ public sealed partial class SdbEdits
         // Y1a's hinge of given values has 0 and 1 where P12's of yield values have 6 and 0.3.
         if (!yield) { BinaryPrimitives.WriteInt32LittleEndian(x.AsSpan(8), 0); BinaryPrimitives.WriteDoubleLittleEndian(x.AsSpan(48), 1); }
         BinaryPrimitives.WriteDoubleLittleEndian(x.AsSpan(16), relativeDistance);
+        // The kind of the section's material: 1 on P12's steel frames, 2 on Y1a's concrete one.
+        if (OnConcrete(place) && item.Field("ASCE4113")?.Items?[0].Bytes is { Length: 162 } asce) asce[113] = 2;
         assign.Field("DistType")!.Number = 5;
         assign.Field("Generated")!.Number = 1;
         SetList(assign.Field("Hinges")!, [item]);
