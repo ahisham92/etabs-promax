@@ -524,5 +524,27 @@ public static class DefineTables
         var s = Section(m, "CONCRETE SECTIONS", "FRAME SECTIONS");
         s.Lines.RemoveAll(l => E2kText.Tokenize(l) is { Count: > 1 } t && t[0] == "CONCRETESECTION" && E2kText.Unquote(t[1]) == section);
         s.Lines.Add(E2kText.Line(["CONCRETESECTION", E2kText.Quote(section)], tokens));
+        if (BarSizes(fs).Count > 0) KeepBarNames(m, fs, type, values);
+    }
+
+    /// <summary>A column's bars by name follow an area typed for them: the size of that area, or no name when no size has
+    /// it (the names are on every column of an opened file, 2026-12-23). A corner bar that was the longitudinal one
+    /// stays so. A beam has none.</summary>
+    private static void KeepBarNames(StructuralModel m, FrameSection fs, string type, IReadOnlyDictionary<string, string> values)
+    {
+        var row = new Dictionary<string, string>(BarSizes(fs), StringComparer.Ordinal);
+        if (type == "Beam") row.Clear();
+        foreach (var (field, word) in new[] { ("BarSizeLong", "LONGBARAREA"), ("BarSizeConf", "CONFINEBARAREA") })
+        {
+            if (row.GetValueOrDefault(field) is not { } bar || values.FirstOrDefault(kv => kv.Key.Equals(word, StringComparison.OrdinalIgnoreCase)).Value is not { } typed) continue;
+            bool Same(double area) => Math.Abs(area - Num(typed)) <= 1e-9 * Math.Abs(area);
+            if (RebarArea(m, bar) is { } own && Same(Num(own))) continue;
+            var now = RebarSizes(m).FirstOrDefault(x => Same(x.Area)).Name;
+            foreach (var f in field == "BarSizeLong" && row.GetValueOrDefault("BarSizeCorn") == bar ? new[] { field, "BarSizeCorn" } : [field])
+                if (now is null) row.Remove(f); else row[f] = now;
+        }
+        if (row.Count > 0) { fs.Tables![ColumnReinforcing] = [row]; return; }
+        fs.Tables!.Remove(ColumnReinforcing);
+        if (fs.Tables.Count == 0) fs.Tables = null;
     }
 }

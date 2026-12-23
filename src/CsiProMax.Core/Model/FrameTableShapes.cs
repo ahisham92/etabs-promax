@@ -183,8 +183,9 @@ public static class FrameTableShapes
     }
 
     /// <summary>A section as ETABS wrote it in its own .e2k (its SHAPE line, no table rows given here): it goes back
-    /// as read, since ETABS reads what it wrote, and nothing is put over it through the shape's table.</summary>
-    public static bool AsRead(FrameSection s) => s.Tables is null && s.Lines.Any(l => l.Contains("SHAPE", StringComparer.OrdinalIgnoreCase));
+    /// as read, since ETABS reads what it wrote, and nothing is put over it through the shape's table. A column's bars by
+    /// name (on every column of an opened file, 2026-12-23) go in a table of their own.</summary>
+    public static bool AsRead(FrameSection s) => s.Tables?.Keys.Any(k => k != DefineTables.ColumnReinforcing) != true && s.Lines.Any(l => l.Contains("SHAPE", StringComparer.OrdinalIgnoreCase));
 
     /// <summary>
     /// The .e2k lines for a section of one of these shapes: an auto select list as ETABS writes it; any other shape as a
@@ -333,7 +334,7 @@ public static class FrameTableShapes
     {
         if (s.Shape != "Concrete Rectangular" || s.Material.Length == 0 || s.Lines.FirstOrDefault(l => l.Contains("SHAPE")) is not { } line) return null;
         if (m.Materials.Find(x => x.Name == s.Material) is not { IsConcrete: true }) return null;
-        if (s.Tables?.Keys.Any(k => !k.Equals(s.Shape, StringComparison.OrdinalIgnoreCase)) == true) return null;
+        if (s.Tables?.Keys.Any(k => k != DefineTables.ColumnReinforcing && !k.Equals(s.Shape, StringComparison.OrdinalIgnoreCase)) == true) return null;
         if (DefineTables.Rebar(m, s.Name) is not { } bars || bars.GetValueOrDefault("TYPE") != "Beam") return null;
         if (Value(line, "D") is not { } dv || !TryNumber(dv, out var d) || Value(line, "B") is not { } bv || !TryNumber(bv, out var b) || !(d > 0) || !(b > 0) || b > d) return null;
         return ["SHAPE", "1", "MATERIAL", Quote(s.Material), "SHAPETYPE", Quote("CONCRETE RECTANGULAR"), "D", Number(d), "B", Number(b), "XC", "0", "YC", "0"];
@@ -348,7 +349,7 @@ public static class FrameTableShapes
     {
         if (s.Shape != "Concrete Rectangular" || s.Material.Length == 0 || s.Lines.FirstOrDefault(l => l.Contains("SHAPE")) is not { } line) return null;
         if (m.Materials.Find(x => x.Name == s.Material) is not { IsConcrete: true }) return null;
-        if (s.Tables?.Keys.Any(k => !k.Equals(s.Shape, StringComparison.OrdinalIgnoreCase)) == true) return null;
+        if (s.Tables?.Keys.Any(k => k != DefineTables.ColumnReinforcing && !k.Equals(s.Shape, StringComparison.OrdinalIgnoreCase)) == true) return null;
         if (DefineTables.Rebar(m, s.Name) is not { } bars || bars.GetValueOrDefault("TYPE") != "Column") return null;
         if (Value(line, "D") is not { } dv || !TryNumber(dv, out var d) || Value(line, "B") is not { } bv || !TryNumber(bv, out var b)) return null;
         if ((bars.GetValueOrDefault("PATTERN") ?? "").Split('-') is not ["R", var t2, var t3] || !int.TryParse(t2, out var along2) || !int.TryParse(t3, out var along3) || along2 < 2 || along3 < 2) return null;
@@ -389,7 +390,7 @@ public static class FrameTableShapes
         var extras = PropertyDefs.FrameExtras(s);
         if (extras.TryGetValue("FilletRad", out var fillet) && !(TryNumber(fillet, out var r) && r == 0)) return null;
         if (extras.Any(kv => kv.Key.StartsWith("Mirror", StringComparison.Ordinal) && !kv.Value.Equals("No", StringComparison.OrdinalIgnoreCase))) return null;
-        if (s.Tables?.Keys.Any(k => !k.Equals(s.Shape, StringComparison.OrdinalIgnoreCase)) == true) return null;
+        if (s.Tables?.Keys.Any(k => k != DefineTables.ColumnReinforcing && !k.Equals(s.Shape, StringComparison.OrdinalIgnoreCase)) == true) return null;
         string? V(string key) => Value(line, key) is { } v && TryNumber(v, out var d) && d > 0 ? Number(d) : null;
         List<string> Shape(string type, params string[] keys)
         {

@@ -56,6 +56,8 @@ public static class ProgramModelOpen
             // 22.7 file 2 has Case-1 to Case-3 set not to run, and every save into it was refused for "load case Case-1:
             // run" (SAFE every-command test on main, Ahmed 2026-12-17).
             CsiProMax.ProgramFiles.EdbSave.TakeNotRun(model, records);
+            // A concrete column's bars by name, which the text it is read from has no place for (2026-12-23).
+            CsiProMax.ProgramFiles.EdbSave.TakeColumnBars(model, records);
             // SAFE 20.1's slab rebar objects (Ehab's saves, issue 784, 2026-12-21).
             CsiProMax.ProgramFiles.EdbSave.TakeSlabRebars(model, records);
             // Strain gauges: opened without them, the next save took them for deleted and took them off the file (2026-12-23).
