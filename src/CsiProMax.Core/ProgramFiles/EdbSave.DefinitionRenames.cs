@@ -96,7 +96,7 @@ public static partial class EdbSave
             foreach (var r in renames)
             {
                 writer.RenameDefinition(r.Kind, r.From, r.To, r.Grade);
-                edits.Add($"rename {r.Kind} {r.From} to {r.To}{(r.Kind is "point spring" or "area spring" ? NotProvenMark : "")}");
+                edits.Add($"rename {r.Kind} {r.From} to {r.To}");
             }
             return (model.Write(), edits, null);
         }
