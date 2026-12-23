@@ -515,9 +515,16 @@ public static partial class SdbSave
     /// <summary>The coupled Von Mises table shows a material's expected yield again (a tendon's own): it follows the strength the Engine set.</summary>
     static void YieldStresses(Dictionary<string, List<Dictionary<string, string>>> tables)
     {
-        foreach (var r in tables.GetValueOrDefault("MATERIAL PROPERTIES 03J - COUPLED NONLINEAR VON MISES DATA") ?? [])
+        // A material given at several temperatures has a row for each here and in its strengths, in the same order: each row
+        // follows its own temperature's strength, not the first one's (DB-TD-ST: 33000 at 300 degrees became 38668.8, 2026-12-23).
+        foreach (var rows in (tables.GetValueOrDefault("MATERIAL PROPERTIES 03J - COUPLED NONLINEAR VON MISES DATA") ?? []).GroupBy(r => S(r, "Material")))
             foreach (var (table, key) in new[] { ("MATERIAL PROPERTIES 03A - STEEL DATA", "EffFy"), ("MATERIAL PROPERTIES 03E - REBAR DATA", "EffFy"), ("MATERIAL PROPERTIES 03F - TENDON DATA", "Fy") })
-                if ((tables.GetValueOrDefault(table) ?? []).FirstOrDefault(x => S(x, "Material") == S(r, "Material")) is { } own && S(own, key).Length > 0 && r.ContainsKey("YieldStress")) r["YieldStress"] = S(own, key);
+            {
+                var own = (tables.GetValueOrDefault(table) ?? []).Where(x => S(x, "Material") == rows.Key).ToList();
+                if (own.Count != rows.Count()) continue;
+                foreach (var (r, strength) in rows.Zip(own))
+                    if (S(strength, key).Length > 0 && r.ContainsKey("YieldStress")) r["YieldStress"] = S(strength, key);
+            }
     }
 
     /// <summary>A cable or tendon section has one size in the file, its area, and how it is given: a row by diameter gets the area
