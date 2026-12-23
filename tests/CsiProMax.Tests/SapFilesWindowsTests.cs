@@ -207,6 +207,53 @@ static class SapFilesWindowsTests
             Check(pipe["JOINT COORDINATES"].All(x => V(x, "Z") > 2.8 && V(x, "Z") < 3.2) && fresh.Model.DefinitionTables!["Coordinate Systems"].Exists(x => x["Name"] == "CSYS1"), "the new pipe stands at Z 3, its grid in CSYS1");
         });
 
+        yield return ("sap2000 files and windows: Save Model Settings keeps the definitions without the objects, and a new model starts and saves from them", () =>
+        {
+            var saves = Environment.GetEnvironmentVariable("CPM_SAP_SAVES26");
+            if (string.IsNullOrEmpty(saves)) return; // needs SAP2000's own files, which are not in the repo
+            var folder = Directory.CreateTempSubdirectory("cpm-sdbi");
+            var was = Environment.GetEnvironmentVariable("CPM_SAP_SETTINGS");
+            Environment.SetEnvironmentVariable("CPM_SAP_SETTINGS", folder.FullName);
+            var bad = new List<string>();
+            try
+            {
+                // The large ones take most of a minute each: the small ones show the same.
+                foreach (var file in Directory.GetFiles(saves, "*.sdb").Where(f => new FileInfo(f).Length < 500_000))
+                {
+                    var name = Path.GetFileNameWithoutExtension(file);
+                    try
+                    {
+                        var copy = Path.Combine(folder.FullName, name + ".sdb"); File.Copy(file, copy);
+                        var link = new OfflineEtabs(CsiProMax.ProgramFiles.SdbSave.Open(copy));
+                        link.Model.OpenedFrom = new OpenedFromFile { Path = copy, WrittenUtc = File.GetLastWriteTimeUtc(copy), Stamp = "" };
+                        var (sections, units) = (string.Join("|", link.Model.FrameSections.Select(x => x.Name)), link.Model.Units);
+                        var saved = (string)Run(ModelerTools.All, "save_model_settings", link, new { name })["saved"]!;
+                        var back = CsiProMax.ProgramFiles.SdbSave.Open(saved);
+                        Check(back.Points.Count + back.LineAssigns.Count + back.AreaAssigns.Count == 0 && back.Grids.GroupBy(g => (g.System, g.Direction)).All(g => g.Count() == 1), $"{back.Points.Count} joints, {back.LineAssigns.Count} frames, {back.AreaAssigns.Count} areas, {back.Grids.Count} grid lines left; " + string.Join("; ", CsiProMax.ProgramFiles.SdbSave.Tables(back).Where(t => t.Key.Contains("CONNECTIVITY") || t.Key.StartsWith("JOINT")).Select(t => t.Key + " " + t.Value.Count)));
+                        if (sections.Split('|').All(x => x is "" or "None"))
+                        {
+                            var none = new OfflineEtabs(ModelEdit.New("x")); string? why = null;
+                            try { Run(ModelerTools.All, "new_model", none, new { title = "New", program = "sap2000", template = "sap_beam", start_from = saved }); } catch (ToolInputException x) { why = x.Message; }
+                            Check(why?.Contains("has no frame section") == true, $"a beam with no frame section in the settings ({why})");
+                            continue;
+                        }
+                        Check(string.Join("|", back.FrameSections.Select(x => x.Name)) == sections && ModelUnits.Same(back.Units, units), "the sections or units changed");
+                        Check(Run(ModelerTools.All, "list_model_settings", link, new { })["settings"]!.AsArray().Any(x => (string)x!["name"]! == name), "not listed");
+                        var made = new OfflineEtabs(ModelEdit.New("x"));
+                        Run(ModelerTools.All, "new_model", made, new { title = "New", program = "sap2000", template = "sap_3d_frames", start_from = saved, sap = new { type = "Open Frame Building" } });
+                        Check(made.Model.LineAssigns.Count > 0 && made.Model.LineAssigns.All(x => made.Model.FrameSections.Exists(s => s.Name == x.Section)) && made.Model.Grids.Count > 0 && ModelUnits.Same(made.Model.Units, units), $"{made.Model.LineAssigns.Count} frames, {made.Model.Grids.Count} grid lines");
+                        // A file with no objects needs the program's generic one to copy a frame from: the test has none, so SAS1 stops here.
+                        if (made.StartFile is null) continue;
+                        made.SaveAsProgramFile(Path.Combine(folder.FullName, name + " new.SDB"));
+                        Check(CsiProMax.ProgramFiles.SdbSave.Open(Path.Combine(folder.FullName, name + " new.SDB")).LineAssigns.Count == made.Model.LineAssigns.Count, "the new model's file lost frames");
+                    }
+                    catch (Exception x) { bad.Add($"{name}: {x.Message}"); }
+                }
+                Check(bad.Count == 0, string.Join("\n", bad));
+            }
+            finally { Environment.SetEnvironmentVariable("CPM_SAP_SETTINGS", was); folder.Delete(true); }
+        });
+
         yield return ("sap2000 files and windows: Advanced Report Writer reads its tables from an exported file, and its forms are those of SAP2000's help", () =>
         {
             var folder = Directory.CreateTempSubdirectory("cpm-saprep");

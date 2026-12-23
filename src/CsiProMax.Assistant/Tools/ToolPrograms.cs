@@ -56,6 +56,8 @@ public static class ToolPrograms
         ["define_grid_system"] = new([Etabs], "grid systems with an origin, rotation and story range", new Dictionary<string, string> { [Sap] = "its grids belong to a coordinate system (define_grids)", [Safe] = "use define_grids" }),
         // A general reference line is SAP2000's (Draw > Draw/Edit General Reference Line): ETABS 23.2's tables have no
         // General Reference Line table (run copy dump), so an ETABS model takes none (0.4.113 run bug 4, Ehab 2026-12-07).
+        // Options > Save Model Settings (.sdbi) is SAP2000's.
+        ["save_model_settings"] = new([Sap], "Save Model Settings"),
         ["general_reference_line"] = new([Sap], "general reference lines", new Dictionary<string, string> { [Etabs] = "use set_reference_geometry for ETABS's reference points and planes, or grids", [Safe] = "use grids" }), // ETABS itself
         ["set_developed_elevation"] = new([Etabs], "developed elevations"),
         // ETABS's own Draw items (etabs_objects) and curved objects: SAFE has no curved beams, walls or floor edges and no
@@ -253,6 +255,7 @@ public static class ToolPrograms
         new("add_template", "kind", "sap_staircases", [Sap]),
         new("add_template", "kind", "sap_storage", [Sap]),
         new("new_model", "template", "steel_deck", [Etabs, Safe]),
+        new("new_model", "start_from", null, [Sap]),
         new("assign_frame_data", "spring", null, [Etabs, Safe]),
         new("assign_frame_data", "hinge_lines", null, [Etabs]),
         new("assign_shell_data", "spring", null, [Etabs, Safe]),
