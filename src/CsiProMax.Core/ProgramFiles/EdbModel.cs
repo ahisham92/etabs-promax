@@ -416,8 +416,11 @@ public static partial class EdbModel
         {
             Line("MATERIAL", name, "FY", N(D(s, 0)), "FU", N(D(s, 1)), "FYE", N(D(s, 2)), "FUE", N(D(s, 3)));
             ModalRatio(name, m);
+            // A user curve as a steel's and a concrete's: no strains on the line, its points after it (not proven on a rebar, 2026-12-23).
+            var user = I(s, 4) is not (1 or 2);
             Line(["MATERIAL", name, "HYSTYPE", Q(Word(HysTypes, I(s, 5))), "SSTYPE", Q(I(s, 4) switch { 1 => "Simple", 2 => "Park", _ => "User" }),
-                "STRAINATHARDENING", N(D(s, 8)), "STRAINATULTIMATE", N(D(s, 9)), "FINALSLOPE", N(D(s, 10)), .. Acceptance(s.Field("Acceptance")!)]);
+                .. user ? Array.Empty<string>() : ["STRAINATHARDENING", N(D(s, 8)), "STRAINATULTIMATE", N(D(s, 9)), "FINALSLOPE", N(D(s, 10))], .. Acceptance(s.Field("Acceptance")!)]);
+            if (user) CurvePoints(name, m.Field("SSCurve2"));
         }
 
         // A rebar's and a tendon's modal damping ratio, on the word a steel's and a concrete's have (series 3, 149b: the same
@@ -431,8 +434,10 @@ public static partial class EdbModel
         {
             Line("MATERIAL", name, "FY", N(D(s, 0)), "FU", N(D(s, 1)));
             ModalRatio(name, m);
+            var user = I(s, 2) is not (1 or 2); // as a rebar's
             Line(["MATERIAL", name, "HYSTYPE", Q(Word(HysTypes, I(s, 3))), "SSTYPE", Q(I(s, 2) switch { 1 => "250ksi", 2 => "270ksi", _ => "User" }),
-                "FINALSLOPE", N(D(s, 5)), .. Acceptance(s.Field("Acceptance")!)]);
+                .. user ? Array.Empty<string>() : ["FINALSLOPE", N(D(s, 5))], .. Acceptance(s.Field("Acceptance")!)]);
+            if (user) CurvePoints(name, m.Field("SSCurve2"));
         }
 
         void Concrete(string name, Value c, Value m)

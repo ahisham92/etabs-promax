@@ -51,18 +51,21 @@ static class EdbGeoStoriesTests
             finally { File.Delete(output); }
         });
 
-        yield return ("edb save: a section cut for design at a user location is named with what it has", () =>
+        yield return ("edb save: a section cut for design at a user location is written and read back with what it has", () =>
         {
             var m = EdbSave.Open(q01);
             m.Passthrough.Find(x => x.Heading == EdbSectionCuts.Heading)!.Lines.Add("  SECTIONCUT \"CPM-SC2\" GROUP \"CPM-G\"");
             Check(m.Passthrough.Any(s => s.Lines.Any(l => l.Contains("CPM-SC2", StringComparison.Ordinal))), "the second cut is in the model");
             StructureExtras.Set(m, StructureExtras.CutTable, "CPM-SC2", new Dictionary<string, string> { ["ResultType"] = "Design", ["ResultLoc"] = "User", ["LocX"] = "1", ["LocY"] = "2", ["LocZ"] = "3", ["RotAboutZ"] = "30", ["RotAboutY"] = "0", ["RotAboutX"] = "0" });
             var (r, output) = SaveTo(q01, m, "cut-user");
-            File.Delete(output);
-            Check(!r.Written, "written");
-            var said = Joined(r.Refused);
-            Check(said.Contains("section cut CPM-SC2 (group CPM-G, result type Design, forces at a user location x 1 y 2 z 3, rotated 30 about Z", StringComparison.Ordinal), said);
-            Check(!said.Contains("Section Cut Definitions rows", StringComparison.Ordinal), "the rows said twice: " + said);
+            try
+            {
+                Check(r.Written, "not written: " + Joined(r.Refused));
+                var cut = StructureExtras.Get(EdbSave.Open(output), StructureExtras.CutTable, "CPM-SC2");
+                foreach (var (field, value) in new[] { ("ResultType", "Design"), ("ResultLoc", "User"), ("LocX", "1"), ("LocY", "2"), ("LocZ", "3"), ("RotAboutZ", "30") })
+                    Check(cut.GetValueOrDefault(field) == value, $"{field} read back as {cut.GetValueOrDefault(field)}, not {value}");
+            }
+            finally { File.Delete(output); }
         });
 
         yield return ("edb save: a pier label renamed in place and the last one deleted, against ETABS 23.2's 162 and 163", () =>
@@ -96,7 +99,7 @@ static class EdbGeoStoriesTests
         {
             var (r, output) = SaveTo(q00, Edited(EdbSave.Open(q00), t => string.Join("\n", t.Split('\n').Where(l => !l.Contains("SPANDRELNAME", StringComparison.Ordinal)))), "spandrel-delete");
             File.Delete(output);
-            Check(!r.Written && Joined(r.Refused).Contains("deleting spandrel label S1 (", StringComparison.Ordinal), Joined(r.Refused));
+            Check(!r.Written && Joined(r.Refused).Contains("deleting spandrel label S1, the model's only spandrel label", StringComparison.Ordinal), Joined(r.Refused));
             var m = EdbSave.Open(q00);
             StructureExtras.Set(m, StructureExtras.SpandrelTable, "S1", new Dictionary<string, string> { ["MultiStory"] = "Yes" });
             (r, output) = SaveTo(q00, m, "spandrel-multi");

@@ -20,6 +20,9 @@ static class EdbSmallSampleTests
     static string Brace(Value f) => string.Join("|", f.Items!.Select((v, i) => i == 19 ? Near(v) : Dump(v)));
     static string Dump(Value v) => v.Name is "Guid" ? "" : $"{v.Kind}:{v.Number}:{Convert.ToHexString(v.Bytes)}[{string.Join(",", (v.Items ?? []).Select(Dump))}]";
 
+    /// <summary>One of a grid system's three story range fields, where both files say "all stories" (its first byte).</summary>
+    static bool AllStories(Value ours, Value theirs, int field) => field is >= 34 and <= 36 && (ours.Items![34].Number & 255) == 1 && (theirs.Items![34].Number & 255) == 1;
+
     public static IEnumerable<(string, Action)> All()
     {
         if (Environment.GetEnvironmentVariable("CPM_EDB_SAMPLES") is not { Length: > 0 } samples || !File.Exists(Path.Combine(samples, "edits3", "153-beam-rebar-cover-BM300x500.EDB"))) yield break;
@@ -50,10 +53,12 @@ static class EdbSmallSampleTests
             var theirs = new RecordReader(f4.Data, RecordLayouts.Shipped("ETABS"), RecordCoverage.FormatVersion(f4)).ReadSection(1, (int)f4.Sections![0], (int)f4.Sections[1]).Items![35].Items!;
             static string D(Value v) => v.Name is "Guid" || v.Kind == Kind.Text && Guid.TryParse(v.Text, out _) ? "" : $"{v.Kind}:{v.Number}:{Convert.ToHexString(v.Bytes)}[{string.Join(",", (v.Items ?? []).Select(D))}]";
             Check(ours.Count == 3, "three systems");
-            // Fields 23, 24 and 33 are what ETABS draws, rebuilt by it (left as they were for a moved line, series 3's 166).
+            // Fields 23, 24 and 33 are what ETABS draws, rebuilt by it (left as they were for a moved line, series 3's 166). A system on all
+            // stories has the flag alone, as ETABS's own form saves one (G5, SetStoryRange): the first and last story E4 and E7 have
+            // beside the flag made ETABS drop the system.
             for (var s = 0; s < 3; s++)
                 for (var i = 0; i < theirs[s].Items!.Count; i++)
-                    if (i is not (23 or 24 or 33)) Check(D(ours[s].Items![i]) == D(theirs[s].Items![i]), $"G{s + 1} field {i} differs from ETABS's E4");
+                    if (i is not (23 or 24 or 33) && !AllStories(ours[s], theirs[s], i)) Check(D(ours[s].Items![i]) == D(theirs[s].Items![i]), $"G{s + 1} field {i} differs from ETABS's E4: {D(ours[s].Items![i])} | {D(theirs[s].Items![i])}");
             var lines = EdbModel.E2k(back).Split('\n').Select(l => string.Join(" ", l.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))).ToList();
             foreach (var want in File.ReadAllLines(Path.Combine(samples, "grid-systems", "E4.e2k")).SkipWhile(l => !l.StartsWith("$ GRIDS")).Skip(1).TakeWhile(l => l.Trim().Length > 0))
                 Check(lines.Contains(string.Join(" ", want.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))), "not read back as ETABS wrote it: " + want.Trim());
@@ -71,7 +76,7 @@ static class EdbSmallSampleTests
             var theirs = new RecordReader(f7.Data, RecordLayouts.Shipped("ETABS"), RecordCoverage.FormatVersion(f7)).ReadSection(1, (int)f7.Sections![0], (int)f7.Sections[1]).Items![35].Items!.Single(g => g.Field("Name")!.Text == "G4");
             static string D(Value v) => v.Name is "Guid" || v.Kind == Kind.Text && Guid.TryParse(v.Text, out _) ? "" : $"{v.Kind}:{v.Number}:{Convert.ToHexString(v.Bytes)}[{string.Join(",", (v.Items ?? []).Select(D))}]";
             for (var i = 0; i < theirs.Items!.Count; i++)
-                if (i is not (23 or 24 or 33)) Check(D(ours.Items![i]) == D(theirs.Items![i]), $"G4 field {i} differs from ETABS's E7");
+                if (i is not (23 or 24 or 33) && !AllStories(ours, theirs, i)) Check(D(ours.Items![i]) == D(theirs.Items![i]), $"G4 field {i} differs from ETABS's E7: {D(ours.Items![i])} | {D(theirs.Items![i])}");
             var lines = EdbModel.E2k(back).Split('\n').Select(l => string.Join(" ", l.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))).ToList();
             foreach (var want in File.ReadAllLines(Path.Combine(samples, "grid-systems", "E7.e2k")).Where(l => l.Contains("\"G4\"")))
                 Check(lines.Contains(string.Join(" ", want.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))), "not read back as ETABS wrote it: " + want.Trim());

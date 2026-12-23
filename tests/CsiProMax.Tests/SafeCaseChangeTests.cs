@@ -152,7 +152,7 @@ static class SafeCaseChangeTests
         // A modal case: another number of modes, from the nonlinear case.
         if (m.LoadCases.Find(c => AnalysisDefs.CaseType(c) == "Modal - Eigen")?.Name is not { } modal) { modal = "CC-M"; w.Run("define_load_case", new { name = modal, type = "Modal - Eigen", max_modes = 12, min_modes = 1 }); w.Save(); }
         w.Run("define_load_case", new { name = modal, type = "Modal - Eigen", max_modes = 8, min_modes = 2, initial_case = "CC-NL" });
-        w.Save($"load case {modal}: starts from CC-NL; MAXMODES 8, MINMODES 2");
+        w.Save($"load case {modal} starting from CC-NL"); // the start is what no save shows; the modes are checked just below
         Check(w.Case(modal) is { MaxModes: 8, MinModes: 2, InitialCase: "CC-NL" }, "the modal case reads back otherwise");
     }
 
