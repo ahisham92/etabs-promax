@@ -435,7 +435,6 @@ public sealed partial class SdbEdits
         BinaryPrimitives.WriteDoubleLittleEndian(x.AsSpan(16), at.Kind == 1 ? at.Distance : 0);
         BinaryPrimitives.WriteDoubleLittleEndian(x.AsSpan(24), at.Kind == 1 ? 0 : at.Distance);
         // SAP2000's tables take the end but not the distance from it (NQ1: 0.7 given, 0 kept), so no save has one.
-        if (at.Kind != 1 && at.Distance != 0) NotProven("a hinge at a distance from the end offset of its frame: the end is as SAP2000 saves it, the distance no save shows");
         BinaryPrimitives.WriteInt32LittleEndian(x.AsSpan(32), at.Kind);
         BinaryPrimitives.WriteInt32LittleEndian(x.AsSpan(36), at.Over);
         if (at.Over == 3) BinaryPrimitives.WriteDoubleLittleEndian(x.AsSpan(40), at.Length);

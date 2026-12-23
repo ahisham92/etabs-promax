@@ -1170,6 +1170,26 @@ static partial class SdbSaves26Tests
             });
         foreach (var (onto, from) in new[] { ("TQ0", "TQ1"), ("TQ1", "TQ1D"), ("TQ1", "TQ0"), ("TQ0", "TQ2"), ("TQ2", "TQ2D"), ("TQ2D", "TQ2"), ("TQ0", "TQ3"), ("TQ3", "TQ0"), ("TQ0", "TQ4"), ("TQ4", "TQ0"), ("TQ0", "TQ5"), ("TQ5", "TQ0") })
             if (File.Exists(Path.Combine(folder, onto + ".sdb")) && File.Exists(Path.Combine(folder, from + ".sdb"))) yield return ($"sdb tendon loads: {onto} becomes {from} (CPM_SAP_SAVES26)", () => BecomesThe(folder, onto, from));
+        // A tendon drawn in one go with its loads, prestress, limits and temperatures: TQ1 and TQ2 taken off, and drawn again from SAP2000's own rows.
+        foreach (var save in new[] { "TQ1", "TQ2", "TQ3", "TQ4", "TQ5" })
+            if (File.Exists(Path.Combine(folder, save + ".sdb"))) yield return ($"sdb tendon loads: {save}'s tendons drawn again with all they carry (CPM_SAP_SAVES26)", () =>
+            {
+                string own = Path.Combine(folder, save + ".sdb"), temp = Path.Combine(Path.GetTempPath(), "cpm-tq-" + Guid.NewGuid().ToString("N")[..8]), without = temp + "a.sdb", output = temp + "b.sdb";
+                try
+                {
+                    Dictionary<string, List<Dictionary<string, string>>> Read(string sdb) => CsiProMax.CsiTables.CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(sdb)).Text);
+                    var less = Read(own);
+                    foreach (var rows in less.Values) rows.RemoveAll(x => x.GetValueOrDefault("Tendon") is "TQ1" or "TQ2");
+                    foreach (var (to, rows) in new[] { (without, less), (output, Read(own)) })
+                    {
+                        var r = SdbSave.Save(to == without ? own : without, rows, to);
+                        if (!r.Written || r.Refused.Count > 0) throw new Exception("refused: " + string.Join("; ", r.Refused.Take(4)));
+                    }
+                    static string Tendons(Dictionary<string, List<Dictionary<string, string>>> t) => XRows(t.Where(x => x.Key.Contains("TENDON", StringComparison.Ordinal)), (_, f) => f == "GUID");
+                    Equal("drawn again", Tendons(Read(own)), Tendons(Read(output)));
+                }
+                finally { File.Delete(without); File.Delete(output); }
+            });
         // Displacement Inertia Loading, which SAP2000 has no table word for: DIL0's spectrum given the load pattern its form gave DIL2, and back.
         foreach (var (onto, from) in new[] { ("DIL0", "DIL2"), ("DIL2", "DIL0") })
             if (File.Exists(Path.Combine(folder, onto + ".sdb")) && File.Exists(Path.Combine(folder, from + ".sdb"))) yield return ($"sdb displacement inertia: {onto} becomes {from} (CPM_SAP_SAVES26)", () => BecomesThe(folder, onto, from));
@@ -1182,6 +1202,22 @@ static partial class SdbSaves26Tests
             var read = CsiProMax.S2k.S2kReader.Read(text);
             var c = CsiProMax.Model.AnalysisDefs.ReadCase(read.Model.LoadCases.Find(x => x.Name == "RS-SYS") ?? throw new Exception("not read: " + string.Join("; ", read.Notes.Where(n => n.Contains("RS-")))));
             Equal("in the Engine", "pattern Bollard UNIFRS 1", $"{c.Loads[0].Kind} {c.Loads[0].Name} {c.Loads[0].Function} {c.Loads[0].Factor}");
+        });
+        if (File.Exists(Path.Combine(folder, "DIL2.sdb"))) yield return ("sdb displacement inertia: the spectrum keeps its load pattern when another pattern goes in before it (CPM_SAP_SAVES26)", () =>
+        {
+            const string loads = "CASE - RESPONSE SPECTRUM 2 - LOAD ASSIGNMENTS", patterns = "LOAD PATTERN DEFINITIONS";
+            var output = Path.Combine(Path.GetTempPath(), "cpm-dil-" + Guid.NewGuid().ToString("N")[..8] + ".sdb");
+            try
+            {
+                Dictionary<string, List<Dictionary<string, string>>> Read(string sdb) => CsiProMax.CsiTables.CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(sdb)).Text);
+                var own = Path.Combine(folder, "DIL2.sdb");
+                var rows = Read(own);
+                rows[patterns].Add(new(StringComparer.OrdinalIgnoreCase) { ["LoadPat"] = "CPM-NEW", ["DesignType"] = "Live", ["SelfWtMult"] = "0" });
+                var r = SdbSave.Save(own, rows, output);
+                if (!r.Written || r.Refused.Count > 0) throw new Exception("refused: " + string.Join("; ", r.Refused.Take(4)));
+                Equal("the load", "Bollard", Read(output)[loads].First(x => x["Case"] == "RS-SYS")["LoadName"]);
+            }
+            finally { File.Delete(output); }
         });
         yield return ("sdb followers: axes by two joints turn when one of the joints moves, and it is not deleted; axes in another system are not written as GLOBAL (CPM_SAP_SAVES26)", () =>
         {

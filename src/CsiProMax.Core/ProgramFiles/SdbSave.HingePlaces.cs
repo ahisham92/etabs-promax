@@ -8,6 +8,7 @@ public static partial class SdbSave
     {
         var r = new Dictionary<string, string>(row, StringComparer.OrdinalIgnoreCase);
         if (S(r, "DistType") is "AbsDistI" or "AbsDistJ") r["DistType"] = r["DistType"][^1] + "EndOffset";
+        if (S(r, "HgeDistrTyp") == "") r["HgeDistrTyp"] = "User Defined"; // SAP2000's own export has no such field in this table
         if (S(r, "DistType") == "") r["DistType"] = "RelDist";
         if (S(r, "LenOWType") is "Relative" or "Absolute") r["LenOWType"] = r["LenOWType"][..3] + "Len";
         if (S(r, "LenOWType") == "") r["LenOWType"] = "None";
