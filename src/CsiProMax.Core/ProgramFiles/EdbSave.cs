@@ -618,10 +618,10 @@ public static partial class EdbSave
         // A new case of a kind beyond linear static is said in ETABS's own words in the file (MASSSOURCE, LOADCONTROL,
         // CONSTDAMP...): its lines are compared by what they mean (OfflineEtabs adopts the saved cases, so the next save
         // compares the file's words with the file's).
-        var meant = target.LoadCases.Where(c => before.LoadCases.All(b => b.Name != c.Name) && CaseKinds.Contains(AnalysisDefs.CaseType(c))
+        var meant = target.LoadCases.Where(c => before.LoadCases.All(b => b.Name != c.Name) && (CaseKinds.Contains(AnalysisDefs.CaseType(c)) || (safe20 || safe227) && AnalysisDefs.CaseType(c) is "Modal - Ritz" or StagedCases.Type)
             || AnalysisDefs.CaseType(c) == "Response Spectrum" && RowDamping(target, c.Name) is not null).ToList();
         // A case SAFE's file has that the Engine changed: by what it means too (EdbSave.CaseChanges.cs).
-        var changed = safe20 || safe227 ? ChangedCases(before, target).Select(x => x.Now).Except(meant).ToList() : [];
+        var changed = safe20 || safe227 ? ChangedCases(before, target).Concat(RetypedCases(before, target)).Select(x => x.Now).Except(meant).ToList() : [];
         foreach (var c in changed)
             if (back.LoadCases.Find(b => b.Name == c.Name) is not { } got) refused.Add($"read back: case {c.Name} is not in the file");
             else if (CaseNotWritten(got, c) is { } wrong) refused.Add(wrong);
@@ -1205,7 +1205,7 @@ public static partial class EdbSave
         // The values of SAFE's own forms whose place is found from the nearest evidence (EdbSafeValues, 2026-12-23).
         + @"|^(line|area) spring .+: |^slab property .+: orthotropic |^load case .+: floor cracking analysis$|^beam .+: design overwrites, cover from the preferences$|^active degrees of freedom "
         // A load case changed (EdbEdits.CaseChanges.cs) and a line spring renamed or deleted (EdbEdits.LineSprings.cs).
-        + @"|^load case .+: (loads |starts from |geometric nonlinearity |MAXMODES |MINMODES |EIGEN|hyperstatic of |taken off )|^(rename|delete) line spring ",
+        + @"|^add (modal Ritz|staged construction) case |^load case .+: (made |loads |starts from |geometric nonlinearity |MAXMODES |MINMODES |EIGEN|hyperstatic of |taken off )|^(rename|delete) line spring ",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     static EdbEdits.DeckOfType DeckOf(ShellSection sp) =>
@@ -1358,6 +1358,9 @@ public static partial class EdbSave
         // design ones (Is Auto), as ETABS 23.2 saved each (request 13, K01-K06). A default design combination is not in
         // the text file (ETABS's .e2k leaves it out), so the file's are known by name (names.AutoCombos).
         var combos = was.Combos.Select(c => c.Name).Concat(names.AutoCombos).ToHashSet(StringComparer.Ordinal);
+        // One of a load case this save makes too (or of another such combination) is written after the cases (2026-12-23).
+        var newCases = now.LoadCases.Select(c => c.Name).Where(n => was.LoadCases.All(w => w.Name != n) && now.LoadPatterns.All(p => p.Name != n)).ToHashSet(StringComparer.Ordinal);
+        var lateCombos = new HashSet<string>(StringComparer.Ordinal);
         foreach (var c in now.Combos.Where(c => !combos.Contains(c.Name)))
         {
             var loads = new List<(string, bool, double)>();
@@ -1385,7 +1388,9 @@ public static partial class EdbSave
                 && AnalysisDefs.ReadCase(nl).Type == "Nonlinear Static" && NotesOf(c) is null && !c.Auto) continue;
             var (cn, notes, auto, ct) = (c.Name, NotesOf(c), c.Auto, kind);
             var word = ct switch { EdbEdits.EnvelopeCombo => "envelope", EdbEdits.AbsoluteAddCombo => "absolute add", EdbEdits.SrssCombo => "SRSS", _ => "linear add" };
-            Do($"add {word} combination {cn}{(auto ? " (default design)" : "")}", e =>
+            if (loads.Any(l => l.Item2 ? lateCombos.Contains(l.Item1) : newCases.Contains(l.Item1))) lateCombos.Add(cn);
+            Action<string, Action<EdbEdits>> add = lateCombos.Contains(cn) ? Late : Do;
+            add($"add {word} combination {cn}{(auto ? " (default design)" : "")}", e =>
             {
                 e.AddCombination(cn, loads, ct);
                 if (notes is not null) e.SetCombinationNotes(cn, notes);
@@ -1397,7 +1402,8 @@ public static partial class EdbSave
             if (ConnectionDesign(c) is var picked && picked != (was.Combos.Find(w => w.Name == c.Name) is { } old && ConnectionDesign(old)))
             {
                 var cn = c.Name;
-                Do($"combination {cn}: {(picked ? "in" : "out of")} the steel connection design", e => e.SetCombinationConnection(cn, picked));
+                Action<string, Action<EdbEdits>> pick = lateCombos.Contains(cn) ? Late : Do;
+                pick($"combination {cn}: {(picked ? "in" : "out of")} the steel connection design", e => e.SetCombinationConnection(cn, picked));
             }
         // Notes given to, or taken from, a combination the file has.
         foreach (var c in now.Combos.Where(c => was.Combos.Any(w => w.Name == c.Name)))
@@ -1863,6 +1869,7 @@ public static partial class EdbSave
         FunctionPlan(was, now, Do, No);
 
         // Linear static load cases.
+        var stagedCases = 0;
         foreach (var c in now.LoadCases.Where(c => was.LoadCases.All(w => w.Name != c.Name) && now.LoadPatterns.All(p => p.Name != c.Name)))
         {
             var loads = new List<(string, double)>();
@@ -1871,6 +1878,13 @@ public static partial class EdbSave
             {
                 if (E2kText.Value(l, "TYPE") is { } type) { ok &= type == "Linear Static"; continue; }
                 if (E2kText.Value(l, "LOADPAT") is { } pat && Number(l, "SF") is { } sf) loads.Add((pat, sf));
+            }
+            if (!ok && (names.Safe20 || names.Safe227) && AnalysisDefs.CaseType(c) is "Modal - Ritz" or StagedCases.Type)
+            {
+                // A staged case goes before the late combinations that add it, and after the groups its stages name.
+                if (SafeCaseStep(c, c.Name, No) is not { } own) continue;
+                if (own.What.StartsWith("staged", StringComparison.Ordinal)) afterLabels.Insert(stagedCases++, ("add " + own.What, own.Add)); else Do("add " + own.What, own.Add);
+                continue;
             }
             if (!ok) { CasePlan(was, now, c, Do, No); continue; }
             if (loads.Count == 0) { No($"load case {c.Name}"); continue; }
@@ -1885,7 +1899,7 @@ public static partial class EdbSave
             }
         foreach (var c in Enumerable.Reverse(was.LoadCases).Where(c => now.LoadCases.All(w => w.Name != c.Name))) Delete(2, $"delete load case {c.Name}", e => e.DeleteLoadCase(c.Name));
         // Cases the file has, changed, and new ones that start from a nonlinear case (EdbSave.CaseChanges.cs).
-        if (names.Safe20 || names.Safe227) CaseChangePlan(was, now, Do, Delete);
+        if (names.Safe20 || names.Safe227) CaseChangePlan(was, now, Do, Delete, Late, No);
         // The cases' order (Define > Load Cases, its up and down arrows; E6 of 2026-12-14): when the cases both models
         // have come in another order, the file's case records are put in the Engine's order.
         {
@@ -3546,6 +3560,14 @@ public static partial class EdbSave
     {
         if (AnalysisDefs.CaseType(c) == "Hyperstatic") { var (b, sf, support) = Hyperstatic(c); return $"Hyperstatic of {b} x {E2kText.Number(sf)} on {support ?? "Springs"}"; }
         var d = AnalysisDefs.ReadCase(c);
+        if (d.Type == "Modal - Ritz") return $"Modal - Ritz from {d.InitialCase ?? "zero"}: {string.Join(", ", RitzLoads(d).Select(l => l.Name))}; {d.MaxModes} to {d.MinModes} modes";
+        if (d.Type == StagedCases.Type)
+        {
+            // A step limit the lines do not give is the program's own.
+            string Limit(string key, int own) => c.Lines.Select(l => E2kText.Value(l, key)).FirstOrDefault(v => v is not null) is { } v ? Norm(v) : E2kText.Number(own);
+            return $"{d.Type} from {d.InitialCase ?? "zero"}: " + string.Join("; ", c.Lines.Where(l => l.Count > 0 && l[0] is "STAGE" or "RESULTSSAVEDSTAGED").Select(l => string.Join(" ", l.Select(t => t.Equals("\"All\"", StringComparison.OrdinalIgnoreCase) ? "\"All\"" : Norm(t))))) // SAFE 22.7 names the group ALL
+                + $"; {Limit("MAXTOTALSTEPS", 200)}, {Limit("MAXNULLSTEPS", 50)}, {Limit("MAXEVENTSPERSTEP", 24)}";
+        }
         if (damping is { } dd) d = d with { Damping = dd };
         var loads = string.Join(", ", d.Loads.Select(l => $"{l.Kind} {l.Name} {l.Function} {E2kText.Number(l.Factor)} {E2kText.Number(l.Angle)} {E2kText.Number(l.Arrival)}"));
         var more = d.Type switch
