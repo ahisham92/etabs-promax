@@ -143,6 +143,20 @@ SAP2000 26.3 takes only a linear static case as a hyperstatic case's base: its o
 (C1m), so the Engine refuses it too, with that reason. Interpolated damping, soil interaction and a time step adjustment in a
 history in the frequency domain are refused by name: no save shows where the file keeps them.
 
+## SAP2000's concrete rebar and steel joists (.SDB)
+
+Proven on 2026-12-23 by SAP2000 26.3's own saves (DC, DC2, DJ, P1), byte for byte: a column's bars along the sides or in a circle,
+with ties or a spiral, on a rectangle, a circle and a trapezoid; a beam's covers and four areas on a rectangle; the two joist types.
+SAP2000 itself refuses a column's rebar on a tube, a pipe and a tee, and bars along the sides of a round column; it gives bars along the
+sides ties when a spiral is asked, and reads any joist type but Standard and Envelope as Envelope. The Engine does the same.
+
+| What | Built from | What a save would show |
+| --- | --- | --- |
+| A beam's rebar on a circle or a trapezoid | P1's rectangle, DC-T1's tee | PropFrame.SetRebarBeam on each: whether SAP2000 takes it |
+| A steel joist changed | A new one (P1, P4, DJ) put in the old one's place | One joist's Depth and type changed in its form |
+| A steel joist deleted | A deleted section (x021, E01, E03), and the joist's own record taken away with it | One of two joists deleted |
+| A steel joist in a file with no steel section | SAP2000's own I record (P19c) as the start instead of the file's | A joist made in a file with concrete sections only |
+
 ## SAFE forms built without a picture or a save
 
 Ahmed 2026-12-23: the last 15 of SAFE 20.1's 127 forms are built from the best evidence, so OK works in every one, and are

@@ -1192,19 +1192,22 @@ public sealed partial class SdbEdits
         return place >= 0 ? place + 1 : throw new InvalidDataException($"The model has no material {name}.");
     }
 
-    /// <summary>Makes a concrete section a beam with its top and bottom covers, as PropFrame.SetRebarBeam does with no
-    /// rebar areas given (sap-writer x017: BM300x700, 0.04 and 0.04): the design type field becomes 2 (a beam) and the
+    /// <summary>Makes a concrete section a beam with its top and bottom covers and its rebar areas, as PropFrame.SetRebarBeam does
+    /// (sap-writer x017: BM300x700, 0.04 and 0.04, no areas; P1 LONGITUDAL BEAMS, 0.071 and 0.083 with four areas, 2026-12-14):
+    /// the design type field becomes 2 (a beam), the areas go top and bottom at the left end, then at the right one, and the
     /// column data the section had stays.</summary>
-    public void SetBeamRebar(string section, string longitudinal, string confinement, double coverTop, double coverBottom)
+    public void SetBeamRebar(string section, string longitudinal, string confinement, double coverTop, double coverBottom, (double TopLeft, double BottomLeft, double TopRight, double BottomRight) areas = default)
     {
         Unlocked();
         var c = ConcreteData(section);
+        if (List("FrameSections").First(s => s.Field("Name")?.Text == section).Field("Shape")!.Number is not (8 or 3)) NotProven($"beam rebar of {section}, a circle or a trapezoid");
         c.Field("RebarMatL")!.Number = MaterialPlace(longitudinal);
         c.Field("RebarMatC")!.Number = MaterialPlace(confinement);
         c.Items![3].Number = 2;
         SetDouble(c.Items[4], coverTop);
         SetDouble(c.Items[5], coverBottom);
-        for (var i = 6; i <= 9; i++) SetDouble(c.Items[i], 0);
+        SetDouble(c.Items[6], areas.TopLeft); SetDouble(c.Items[7], areas.BottomLeft);
+        SetDouble(c.Items[8], areas.TopRight); SetDouble(c.Items[9], areas.BottomRight);
     }
 
     /// <summary>Gives a concrete column rectangular rebar with ties, as PropFrame.SetRebarColumn does (x018: COL600, cover
@@ -1217,8 +1220,7 @@ public sealed partial class SdbEdits
         var c = ConcreteData(section);
         c.Field("RebarMatL")!.Number = MaterialPlace(longitudinal);
         c.Field("RebarMatC")!.Number = MaterialPlace(confinement);
-        if (c.Field("ReinfConfig")!.Number != 1 || c.Field("LateralReinf")!.Number != 1)
-            throw Refused($"column rebar for {section}, which is not rectangular with ties; only that was in the saves");
+        RebarArrangement(section, c, circular: false, spiral: false);
         c.Items![3].Number = 1;
         SetDouble(c.Field("Cover")!, cover);
         c.Field("NumBars3Dir")!.Number = bars3;
@@ -1235,12 +1237,11 @@ public sealed partial class SdbEdits
     /// pc-captures/sap-forms/P21 2026-12-16: CPM-CC, a 1.3 m circle, cover 0.05, 16 bars of #9, #4 ties at 0.2, to be
     /// checked): the design type field becomes 1 (a column), the last switch 1 to be designed and 0 to be checked.</summary>
     public void SetCircularColumnRebar(string section, string longitudinal, string confinement, double cover, long bars,
-        string barSize, string tieSize, double tieSpacing, bool toBeDesigned)
+        string barSize, string tieSize, double tieSpacing, bool toBeDesigned, bool spiral = false)
     {
         Unlocked();
         var c = ConcreteData(section);
-        if (c.Field("ReinfConfig")!.Number != 2 || c.Field("LateralReinf")!.Number != 1)
-            throw Refused($"circular column rebar for {section}, which is not circular with ties; only that was in the saves");
+        RebarArrangement(section, c, circular: true, spiral);
         c.Field("RebarMatL")!.Number = MaterialPlace(longitudinal);
         c.Field("RebarMatC")!.Number = MaterialPlace(confinement);
         c.Items![3].Number = 1;
@@ -1766,6 +1767,8 @@ public sealed partial class SdbEdits
         if (others.Any(v => References(v, place, "Section", "AutoSection", "AnalSect", "DesignSect"))) throw Refused($"deleting section {name}, which something refers to");
         sections.Remove(s);
         Recount("FrameSections");
+        // A steel joist's own record goes with it.
+        if (root.Field("Joists") is { Items: { } joists } && joists.RemoveAll(j => j.Field("Name")?.Text == name) > 0) { Recount("Joists"); NotProven($"steel joist {name} deleted"); }
         foreach (var f in frames) if (f.Items?[FSection] is { } at && at.Number > place) at.Number--;
         foreach (var v in others) Lower(v, place, "Section", "AutoSection", "AnalSect", "DesignSect");
     }
@@ -4874,8 +4877,10 @@ public sealed partial class SdbEdits
         if (mat < 0) throw new InvalidDataException($"The model has no material {material}.");
         if (Model.Layouts.Of("JOISTDATAARRAY", 1, Model.Version) is null || Model.Layouts.Of("JOISTCAPACITYARRAY", 1, Model.Version) is null)
             throw NoTemplate("a steel joist record");
-        var sibling = sections.FirstOrDefault(s => Is(s, "SECTIONARRAY", 7) && s.Field("Concrete")?.Class is null && s.Field("Shape")!.Number is 1 or 6 or 7)
-            ?? throw Refused($"steel joist {name} in a model with no steel I, tube or pipe section to copy the section record from (no SAP2000 26.3 save shows a joist made otherwise)");
+        // Like any steel section, or SAP2000's own I record in a file with none.
+        if (sections.Any(s => s.Class == "SECTIONARRAY" && s.Format != 7)) throw Refused($"a new steel joist {name} in a file whose sections are not SAP2000 26.3's record");
+        var sibling = sections.FirstOrDefault(s => Is(s, "SECTIONARRAY", 7) && s.Field("Concrete")?.Class is null && s.Field("Shape")!.Number is 1 or 6 or 7);
+        if (sibling is null) { sibling = Model.Layouts.ReadRecord(ISectionSeed, Model.Version); SetMaterialOf(sibling, material); NotProven($"steel joist {name} in a file with no steel section"); }
         var section = Clone(sibling);
         var f = section.Items!;
         SetText(section.Field("Name")!, name);
@@ -4946,6 +4951,30 @@ public sealed partial class SdbEdits
         Recount("FrameSections");
         List("Joists", create: true).Add(joist);
         Recount("Joists");
+    }
+
+    /// <summary>Changes a steel joist: <paramref name="add"/> makes it anew under another name, and both its records take the old
+    /// ones' places (frames name a section by its place), with the old one's GUID, notes and modifiers.</summary>
+    public void ChangeJoist(string name, Action<string> add)
+    {
+        Unlocked();
+        var (sections, joists) = (List("FrameSections"), List("Joists"));
+        var (old, at) = (sections.FirstOrDefault(s => s.Field("Name")?.Text == name), joists.FindIndex(j => j.Field("Name")?.Text == name));
+        if (old is null || at < 0) throw new InvalidDataException($"The model has no steel joist {name}.");
+        var (guid, notes) = (old.Items![1].Text, old.Field("Notes")!.Text);
+        var modifiers = old.Field("Modifiers")!.Items!.Select(v => v.Double).ToArray();
+        var temp = "\u0001" + name;
+        add(temp);
+        ReplaceFrameSection(name, temp, modifiers);
+        var made = sections.First(s => s.Field("Name")?.Text == name);
+        SetText(made.Items![1], guid);
+        SetText(made.Field("Notes")!, notes);
+        var joist = joists[^1];
+        joists.RemoveAt(joists.Count - 1);
+        SetText(joist.Field("Name")!, name);
+        joists[at] = joist;
+        Recount("Joists");
+        NotProven($"steel joist {name} changed");
     }
 
     /// <summary>A solid circle's properties as SAP2000 keeps them (x019): shear areas are 0.9 of the area.</summary>
