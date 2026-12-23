@@ -92,7 +92,7 @@ public static partial class EdbSave
     }
 
     /// <summary>The writer's steps for the rows the records hold, where the Engine's differ from the file's by meaning.</summary>
-    static void AssignRowSteps(StructuralModel before, StructuralModel now, EdbModel.ObjectNames names, List<(string What, Action<EdbEdits> Step)> plan, List<string> edits, List<string> refused)
+    static void AssignRowSteps(StructuralModel before, StructuralModel now, EdbModel.ObjectNames names, MadeInSave made, List<(string What, Action<EdbEdits> Step)> plan, List<string> edits, List<string> refused)
     {
         void Do(string what, Action<EdbEdits> step) { plan.Add((what, step)); edits.Add(what); }
         void No(string what) => refused.Add(what + " is not written into the .EDB by the Engine yet");
@@ -104,7 +104,8 @@ public static partial class EdbSave
             var label = $"frame {a.Label} at {a.Story}";
             var changed = EdbModel.RecordTables.Where(t => !EdbModel.AreaRecordTables.Contains(t) && t != EdbModel.JointMassTable && !EdbModel.SameMeaning(M(old, t), M(a, t))).ToList();
             if (changed.Count == 0) continue;
-            if (!names.Frames.TryGetValue((a.Label, a.Story), out var unique)) { No($"{label}: {string.Join(", ", changed)} (a frame the file has not got yet)"); continue; }
+            // A frame drawn in the same save has its name once its own step has run.
+            string U() => names.Frames.GetValueOrDefault((a.Label, a.Story)) ?? made.Frames.GetValueOrDefault((a.Label, a.Story)) ?? throw new NotSupportedException($"{label}: the frame was not made in this save");
             foreach (var table in changed)
             {
                 var row = M(a, table);
@@ -112,7 +113,7 @@ public static partial class EdbSave
                 {
                     if (row.Keys.Any(k => k != "AddedMass")) { No($"{label}: added mass {string.Join(" ", row)}"); continue; }
                     Value(row, "AddedMass", out var mass); // 0 when it is taken off
-                    Do($"{label}: added mass {EdbModel.N(mass)}", e => e.SetFrameMass(unique, mass));
+                    Do($"{label}: added mass {EdbModel.N(mass)}", e => e.SetFrameMass(U(), mass));
                 }
                 else if (table == AssignTables.PartialFixity)
                 {
@@ -127,13 +128,13 @@ public static partial class EdbSave
                         springs[dof, end == 'I' ? 0 : 1] = stiff;
                     }
                     if (bad.Count > 0) { No($"{label}: partial fixity {string.Join(", ", bad)} (a spring needs its release)"); continue; }
-                    Do($"{label}: partial fixity {string.Join(" ", row.Select(kv => kv.Key + " " + kv.Value))}", e => e.SetFramePartialFixity(unique, springs));
+                    Do($"{label}: partial fixity {string.Join(" ", row.Select(kv => kv.Key + " " + kv.Value))}", e => e.SetFramePartialFixity(U(), springs));
                 }
                 else if (table == EdbModel.FrameMeshTable)
                 {
                     var (joints, crossings) = (!row.ContainsKey("AtIntJoints"), !row.ContainsKey("AtIntersect"));
                     double? longest = Value(row, "SegLength", out var length) ? length : null;
-                    Do($"{label}: auto mesh at joints {(joints ? "Yes" : "No")}, at crossings {(crossings ? "Yes" : "No")}, {(longest is { } l ? $"no longer than {EdbModel.N(l)}" : "any length")}", e => e.SetFrameMeshAt(unique, joints, crossings, longest));
+                    Do($"{label}: auto mesh at joints {(joints ? "Yes" : "No")}, at crossings {(crossings ? "Yes" : "No")}, {(longest is { } l ? $"no longer than {EdbModel.N(l)}" : "any length")}", e => e.SetFrameMeshAt(U(), joints, crossings, longest));
                 }
                 else if (table == AssignTables.Insertion)
                 {
@@ -142,7 +143,7 @@ public static partial class EdbSave
                     { No($"{label}: insertion point {string.Join(" ", row)} (ETABS's save A02 showed mirror about 2 and Global Z offsets)"); continue; }
                     var mirror = row.ContainsKey("Mirror2");
                     Value(row, "ZI", out var zi); Value(row, "ZJ", out var zj);
-                    Do($"{label}: insertion point{(mirror ? " mirror 2" : "")} Z offsets {EdbModel.N(zi)} {EdbModel.N(zj)}", e => e.SetFrameInsertion(unique, mirror, zi, zj));
+                    Do($"{label}: insertion point{(mirror ? " mirror 2" : "")} Z offsets {EdbModel.N(zi)} {EdbModel.N(zj)}", e => e.SetFrameInsertion(U(), mirror, zi, zj));
                 }
             }
         }
@@ -153,7 +154,7 @@ public static partial class EdbSave
             var changed = EdbModel.AreaRecordTables.Where(t => !EdbModel.SameMeaning(M(old, t), M(a, t))).ToList();
             if (changed.Count == 0) continue;
             var label = $"area {a.Label} at {a.Story}";
-            if (!names.Areas.TryGetValue((a.Label, a.Story), out var unique)) { No($"{label}: {string.Join(", ", changed)} (an area the file has not got yet)"); continue; }
+            string U() => names.Areas.GetValueOrDefault((a.Label, a.Story)) ?? made.Areas.GetValueOrDefault((a.Label, a.Story)) ?? throw new NotSupportedException($"{label}: the area was not made in this save");
             foreach (var table in changed)
             {
                 var row = M(a, table);
@@ -161,18 +162,18 @@ public static partial class EdbSave
                 {
                     if (row.Keys.Any(k => k != "AddedMass")) { No($"{label}: added mass {string.Join(" ", row)}"); continue; }
                     Value(row, "AddedMass", out var mass);
-                    Do($"{label}: added mass {EdbModel.N(mass)}", e => e.SetAreaMass(unique, mass));
+                    Do($"{label}: added mass {EdbModel.N(mass)}", e => e.SetAreaMass(U(), mass));
                 }
                 else if (table == EdbModel.AreaMaterialTable)
                 {
                     var material = row.GetValueOrDefault("Material");
                     if (material is not null && !now.Materials.Any(m => m.Name == material)) { No($"{label}: material overwrite {material} (no such material)"); continue; }
-                    Do($"{label}: material overwrite {material ?? "None"}", e => e.SetAreaMaterialOverwrite(unique, material));
+                    Do($"{label}: material overwrite {material ?? "None"}", e => e.SetAreaMaterialOverwrite(U(), material));
                 }
                 else if (table == EdbModel.AutoEdgeTable)
                 {
                     var on = !row.ContainsKey("Constraint");
-                    Do($"{label}: auto edge constraint {(on ? "Yes" : "No")}", e => e.SetAreaEdgeConstraint(unique, on));
+                    Do($"{label}: auto edge constraint {(on ? "Yes" : "No")}", e => e.SetAreaEdgeConstraint(U(), on));
                 }
             }
         }
@@ -219,19 +220,25 @@ public static partial class EdbSave
             var (was, row) = (M(wasJoints.GetValueOrDefault((a.Point, a.Story)), EdbModel.JointMassTable), M(a, EdbModel.JointMassTable));
             if (EdbModel.SameMeaning(was, row)) continue;
             var label = $"joint {a.Point} at {a.Story}";
-            if (!names.Joints.TryGetValue((a.Point, a.Story), out var unique)) { No($"{label}: added mass (a joint the file has not got yet)"); continue; }
+            var known = names.Joints.GetValueOrDefault((a.Point, a.Story));
             var masses = new double[6];
             var keys = new[] { "MassXY", "MassXY", "MassZ", "MMIX", "MMIY", "MMIZ" };
             if (row.Keys.Except(keys).Any()) { No($"{label}: added mass {string.Join(" ", row)}"); continue; }
             for (var k = 0; k < 6; k++) Value(row, keys[k], out masses[k]);
-            Do($"{label}: added mass {string.Join(" ", masses.Select(EdbModel.N))}", e => e.SetJointMass(unique, masses));
+            Do($"{label}: added mass {string.Join(" ", masses.Select(EdbModel.N))}", e => e.SetJointMass(known ?? DrawnJoint(e, now, a.Point, a.Story, "added mass"), masses));
         }
     }
 
+    /// <summary>The frames and areas this save draws, by label and story: each has the name the writer gave it once its step has run.</summary>
+    sealed class MadeInSave
+    {
+        public readonly Dictionary<(string, string), string> Frames = [], Areas = [];
+    }
+
     /// <summary>The joint this save has drawn at a point and story, by where it is.</summary>
-    static string DrawnJoint(EdbEdits e, StructuralModel now, string point, string story) =>
+    static string DrawnJoint(EdbEdits e, StructuralModel now, string point, string story, string what = "load size") =>
         now.Point(point) is { } at && now.StoryIndex(story) is >= 0 and var index && e.JointAt(at.X, at.Y, now.Elevation(index), at.Below) is { } joint ? joint
-            : throw new InvalidDataException($"Not changed without the program: the load size of joint {point} at {story}, a joint the save did not draw");
+            : throw new InvalidDataException($"Not changed without the program: the {what} of joint {point} at {story}, a joint the save did not draw");
 
     static bool Value(Dictionary<string, string> row, string key, out double value)
     {
