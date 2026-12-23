@@ -1440,7 +1440,7 @@ public static class SdbModel
             for (var i = 0; i < zones.Count; i++)
             {
                 var from = $"JointPanelZones[{i}]";
-                if (SdbEdits.PanelZoneRow(zones[i]) is not { } zone) { notes.Add($"{from}: a panel zone from a link property or with axes of its own is not read yet; left out."); continue; }
+                if (SdbEdits.PanelZoneRow(zones[i], n => Name(List(model, "LinkProperties"), n, "A panel zone's link property")) is not { } zone) { notes.Add($"{from}: a panel zone of a kind no save has shown; left out."); continue; }
                 var row = Row(SdbEdits.PanelZoneTable);
                 Add(row, "Joint", Object(points, zones[i].Field("Point")!.Number, "Joint with a panel zone"), from + ".Point -> Points");
                 foreach (var (k, v) in zone) Add(row, k, v, from);
@@ -2077,7 +2077,7 @@ public static class SdbModel
         /// <summary>The "Local Axes Assignments 2 - Advanced" row of a frame, area or link whose axes are advanced (SdbEdits.LocalAxes).</summary>
         void AdvancedAxes(string kind, Value record, string from)
         {
-            if (SdbEdits.AdvancedRow(kind, record, n => Object(points, n, $"{kind} {record.Items![0].Text}'s advanced axes") ?? "None") is not { } axes) return;
+            if (SdbEdits.AdvancedRow(kind, record, n => Object(points, n, $"{kind} {record.Items![0].Text}'s advanced axes") ?? "None", n => Name(List(model, "CoordSystems"), n, "The advanced axes' coordinate system") ?? "") is not { } axes) return;
             var row = Row($"{kind.ToUpperInvariant()} LOCAL AXES ASSIGNMENTS 2 - ADVANCED");
             foreach (var (k, v) in axes) Add(row, k, v, from);
         }

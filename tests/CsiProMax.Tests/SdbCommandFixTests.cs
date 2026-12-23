@@ -271,7 +271,9 @@ static class SdbCommandFixTests
             };
             // P5's unequal angle and second tee, torsion constants SAP2000's own; a channel and an angle with two leg thicknesses
             // are refused until their warping constants are learnt.
-            foreach (var (shape, d, b, tf, tw, j) in new[] { ("Angle", 0.15, 0.09, 0.01, 0.01, 7.421666666666667e-08), ("Tee", 0.25, 0.2, 0.015, 0.01, 2.9671458333333326e-07), ("Tee", 0.1, 0.1, 0.008, 0.006, 2.315522666666667e-08) })
+            foreach (var (shape, d, b, tf, tw, j) in new[] { ("Angle", 0.15, 0.09, 0.01, 0.01, 7.421666666666667e-08), ("Tee", 0.25, 0.2, 0.015, 0.01, 2.9671458333333326e-07), ("Tee", 0.1, 0.1, 0.008, 0.006, 2.315522666666667e-08),
+                // A web thicker than the flange: the API's CPM-ZT0 and ZT12, and DC-T1 (2026-12-23).
+                ("Tee", 0.3499, 0.2652, 0.0162, 0.0189, 1.1153452223835E-06), ("Tee", 0.2928, 0.1627, 0.0085, 0.0092, 1.0624411343366668E-07), ("Tee", 0.8, 0.6, 0.2, 0.3, 0.0066235) })
             {
                 var x = SdbSave.ShapedFields(SdbSave.ShapeCode(shape)!.Value, new() { ["t3"] = d.ToString("R", CultureInfo.InvariantCulture), ["t2"] = b.ToString("R", CultureInfo.InvariantCulture), ["tf"] = tf.ToString("R", CultureInfo.InvariantCulture), ["tw"] = tw.ToString("R", CultureInfo.InvariantCulture) })!;
                 Check(Math.Abs(x["J"] - j) <= 1e-12 * j, $"{shape} {d}x{b}: J SAP2000 {j:R}, made {x["J"]:R}");

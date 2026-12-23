@@ -338,7 +338,11 @@ public static class ExtraTools
             ["constraints"] = new JsonArray(x.Constraints.Select(c => (JsonNode)new JsonObject
             {
                 ["name"] = c.Name, ["type"] = c.Type, ["axis"] = c.Axis, ["dofs"] = Strings(c.Dofs), ["tolerance"] = c.Tolerance, ["coord_sys"] = c.CoordSys.Length > 0 ? c.CoordSys : "GLOBAL", ["semi_rigid"] = c.SemiRigid, ["multi_level"] = c.MultiLevel, ["joints"] = Strings(c.Joints),
-            }).ToArray()),
+            }).Concat(m.Target != ProgramOptions.Sap2000 ? [] : m.Diaphragms.Where(d => !x.Constraints.Exists(c => c.Name == d.Name)).Select(d => (JsonNode)new JsonObject
+            {
+                // An opened file's diaphragms, which the Engine holds as its floors' and joints' (ExtrasDefs.OwnDiaphragm).
+                ["name"] = d.Name, ["type"] = "Diaphragm", ["axis"] = "Z", ["dofs"] = new JsonArray(), ["tolerance"] = 0, ["semi_rigid"] = d.Type.Contains("SEMI", StringComparison.OrdinalIgnoreCase), ["multi_level"] = false, ["joints"] = Strings(ExtrasDefs.DiaphragmJoints(m, d.Name)),
+            })).ToArray()),
             ["lanes"] = new JsonArray(x.Lanes.Select(l => (JsonNode)new JsonObject { ["name"] = l.Name, ["frames"] = Strings(l.Frames), ["offset"] = l.Offset, ["width"] = l.Width, ["data"] = new JsonObject(l.Data.Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)kv.Value))) }).ToArray()),
             ["vehicles"] = new JsonArray(x.Vehicles.Select(v => (JsonNode)new JsonObject
             {

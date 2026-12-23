@@ -146,6 +146,7 @@ public static partial class SdbSave
         if (CsiProMax.S2k.S2kWriter.PropsOf(word, dims) is not { } p) return null;
         f["T3"] = d;
         if (code != 7) { f["T2"] = b; f["Tf"] = tf; }
+        else f["T2"] = d; // a pipe's width is its diameter in every one SAP2000 saved (eleven, 2026-12-23)
         f["Tw"] = tw;
         if (code == 1) { f["T2b"] = bb; f["Tfb"] = tfb; }
         var (top, bot, left, right) = (p.S33Top > 0 ? p.S33Top : p.S33, p.S33Bot > 0 ? p.S33Bot : p.S33, p.S22Left > 0 ? p.S22Left : p.S22, p.S22Right > 0 ? p.S22Right : p.S22);
@@ -158,6 +159,10 @@ public static partial class SdbSave
         if (code == 7) { double ro = d / 2, ri = ro - tw; f["As2"] = f["As3"] = p.I33 * 2 * tw / (2.0 / 3 * (ro * ro * ro - ri * ri * ri)); }
         // An I's notional size: twice the area over 2 d + the two flange widths - 2 tw, as SAP2000 has it (C2g C2-STEEL, X12a's three, P01's FSEC1).
         if (code == 1) f["Notional"] = 2 * f["Area"] / (2 * d + b + bb - 2 * tw);
+        // A tube's and a pipe's: twice the area over the outside and the inside perimeters together, so a pipe's is its wall (DA's
+        // eight tubes; STEEL PIPE and its four sizes in P13, 2026-12-23).
+        if (code == 6) f["Notional"] = 2 * f["Area"] / (4 * (d + b) - 4 * (tf + tw));
+        if (code == 7) f["Notional"] = 2 * f["Area"] / (Math.PI * (2 * d - 2 * tw));
         // An I section's warping constant: h² (tf b³)(tfb bb³) / 12 (tf b³ + tfb bb³), h between the flanges' middles (FSEC1:
         // tf b³ h² / 24, SAP2000's 7.176e-8).
         if (code == 1) { double top3 = tf * b * b * b, bot3 = tfb * bb * bb * bb, h = d - (tf + tfb) / 2; f["Cw"] = h * h * top3 * bot3 / (12 * (top3 + bot3));
@@ -233,9 +238,9 @@ public static partial class SdbSave
             // Flange on top (full width), web below it; y from the top.
             double af = b * tf, aw = (d - tf) * tw, a = af + aw, yt = (af * tf / 2 + aw * (tf + (d - tf) / 2)) / a;
             double i1 = tf * b * b * b / 12, i2 = (d - tf) * tw * tw * tw / 12, ysc = (i1 * tf / 2 + i2 * (tf + (d - tf) / 2)) / (i1 + i2);
-            // Roark's T: flange b tf³ (1/3 - 0.21 tf/b), stem (d - tf) tw³ (1/3 - 0.105 tw/(d - tf)), and 0.15 (tw/tf) tf⁴ for the
-            // joint (CPM-TEE, T2, T3 of P4/P5 to the last digits).
-            f["J"] = Plate(b, tf, 0.21) + Plate(d - tf, tw, 0.105) + 0.15 * tw / tf * Math.Pow(tf, 4);
+            // Roark's T: flange b tf³ (1/3 - 0.21 tf/b), stem (d - tf) tw³ (1/3 - 0.105 tw/(d - tf)), and 0.15 (tmin/tmax) tmax⁴ for the
+            // joint (CPM-TEE, T2, T3 of P4/P5, and the 30 of SAP2000's API with DC-T1, whose web may be the thicker, 2026-12-23).
+            f["J"] = Plate(b, tf, 0.21) + Plate(d - tf, tw, 0.105) + 0.15 * Math.Min(tf, tw) * Math.Pow(Math.Max(tf, tw), 3);
             f["As3"] = b * tf * 5 / 6;
             f["23"] = d / 2 - yt; f["25"] = yt - ysc; f["40"] = yt;
             f["Cw"] = Math.Pow(b * tf, 3) / 144 + Math.Pow((d - tf / 2) * tw, 3) / 36;
@@ -2375,8 +2380,8 @@ public static partial class SdbSave
                 material = like is null ? S(r, "Material") : null;
                 like ??= wasFrameSections.Values.FirstOrDefault(o => S(o, "Shape") is "I/Wide Flange" or "Box/Tube" or "Pipe" && S(o, "FromFile") != "Yes");
             }
-            // An I, a channel, an angle or a cold formed shape in a file with no steel shape to copy starts from SAP2000's own I record (P19c's CPM-W10, SdbEdits.ISectionSeed).
-            if ((like is not null || shape is "I/Wide Flange" or "Channel" or "Angle" || ColdFormedCodes.ContainsKey(shape)) && ShapeCode(shape) is { } code)
+            // An I, a channel, a tee, an angle, a tube, a pipe or a cold formed shape in a file with no steel shape to copy starts from SAP2000's own I record (P19c's CPM-W10, SdbEdits.ISectionSeed).
+            if ((like is not null || shape is "I/Wide Flange" or "Channel" or "Tee" or "Angle" or "Box/Tube" or "Pipe" || ColdFormedCodes.ContainsKey(shape)) && ShapeCode(shape) is { } code)
             {
                 var fields = ShapedFields(code, r);
                 if (fields is null && ColdFormedCodes.ContainsKey(shape)) { No($"frame section {name} ({shape}: its sizes are not complete, or leave no flat part between the corners)"); continue; }
@@ -2608,8 +2613,8 @@ public static partial class SdbSave
                 {
                     Handled("CABLE SECTION ASSIGNMENTS", sectWas);
                     Handled("CABLE SECTION ASSIGNMENTS", sectNow);
-                    if (S(sectWas, "MatProp") != S(sectNow, "MatProp")) No($"cable {name}'s material overwrite {S(sectNow, "MatProp")}");
-                    else Do($"cable {name}: section {S(sectNow, "CableSect")}", e => e.SetCableSection(name, S(sectNow, "CableSect")));
+                    if (S(sectWas, "MatProp") != S(sectNow, "MatProp")) Do($"cable {name}: material overwrite {S(sectNow, "MatProp")}", e => { e.SetCableMaterial(name, S(sectNow, "MatProp")); e.SectionNotProven($"cable {name}: the material overwrite, kept where a frame keeps it"); });
+                    if (S(sectWas, "CableSect") != S(sectNow, "CableSect")) Do($"cable {name}: section {S(sectNow, "CableSect")}", e => e.SetCableSection(name, S(sectNow, "CableSect")));
                 }
                 // A new shape on a cable already there, as CableObj.SetCableData writes it (CableShapeChanged).
                 var before = T(was, "CABLE SHAPE DATA").FirstOrDefault(x => S(x, "Cable") == name);
@@ -3068,6 +3073,10 @@ public static partial class SdbSave
             foreach (var cs in T(now, "GRID LINES").Select(r => S(r, "CoordSys")).Distinct(StringComparer.OrdinalIgnoreCase).Where(x => !newSystems.Contains(x)))
             {
                 string? Size(Dictionary<string, List<Dictionary<string, string>>> t) => T(t, "GRID LINES").Where(r => S(r, "CoordSys").Equals(cs, StringComparison.OrdinalIgnoreCase)).Select(r => S(r, "BubbleSize")).FirstOrDefault(v => v.Length > 0);
+                // Its Hide All Grid Lines, on the same first line: a change was passed over without a word (2026-12-23).
+                Dictionary<string, string>? First(Dictionary<string, List<Dictionary<string, string>>> t) => T(t, "GRID LINES").Find(r => S(r, "CoordSys").Equals(cs, StringComparison.OrdinalIgnoreCase) && S(r, "AllVisible").Length > 0);
+                if (First(was) is { } shownBefore && First(now) is { } shownAfter && Yes(shownBefore, "AllVisible") != Yes(shownAfter, "AllVisible"))
+                    Do($"grid system {cs}: all grid lines {(Yes(shownAfter, "AllVisible") ? "shown" : "hidden")}", e => e.ChangeRow("GRID LINES", shownBefore, new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["AllVisible"] = S(shownAfter, "AllVisible") }));
                 if (Size(was) is { } before && Size(now) is { } after && Math.Abs(double.Parse(before, CultureInfo.InvariantCulture) - double.Parse(after, CultureInfo.InvariantCulture)) > 1e-9)
                 {
                     foreach (var r in T(now, "GRID LINES").Where(r => S(r, "CoordSys").Equals(cs, StringComparison.OrdinalIgnoreCase) && r.ContainsKey("BubbleSize"))) Handled("GRID LINES", r);
@@ -3398,6 +3407,7 @@ public static partial class SdbSave
         // 2026-12-16; SdbEdits.AddLink): its connectivity and its property, with no frequency dependent property and a
         // property modifier of 1. A one-joint link, or a link with rows in any other table (local axes, loads, masses...),
         // is refused by name: P19a did not show them.
+        PanelZoneSteps(was, now, Do, No, Handled);
         const string LinkAxes1 = "LINK LOCAL AXES ASSIGNMENTS 1 - TYPICAL", LinkAxes2 = "LINK LOCAL AXES ASSIGNMENTS 2 - ADVANCED";
         (double Angle, Dictionary<string, string>? Advanced) LinkAxes(Dictionary<string, List<Dictionary<string, string>>> t, string link) =>
             (T(t, LinkAxes1).FirstOrDefault(x => S(x, "Link") == link) is { } r ? D(r, "Angle") : 0, T(t, LinkAxes2).FirstOrDefault(x => S(x, "Link") == link));

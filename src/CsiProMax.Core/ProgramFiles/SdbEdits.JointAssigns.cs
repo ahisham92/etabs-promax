@@ -137,41 +137,58 @@ public sealed partial class SdbEdits
         SetDouble(had.Field("Value")!, given);
     }
 
-    /// <summary>A panel zone's own fields as SAP2000 exports them: elastic from the column, with a doubler plate or without, or by its two stiffnesses
-    /// (Q3c joint 52, Q3c2 joints 59 and 61). Null for one from a link property or turned, which no save shows yet.</summary>
-    internal static List<(string Field, string Value)>? PanelZoneRow(Value zone)
+    /// <summary>A panel zone's own fields as SAP2000 exports them (Q3c, Q3c2 and Q4p, joints 52 to 61): elastic from the column, with a doubler plate or
+    /// without, by its two stiffnesses, or from a link property. Null for a kind no save shows.</summary>
+    internal static List<(string Field, string Value)>? PanelZoneRow(Value zone, Func<long, string?> link)
     {
-        if (!Is(zone, "TYPanelZone", 1) || zone.Items![3].Number != 1 || zone.Items[4].Bytes.Any(b => b != 0) || zone.Items[9].Number != 0) return null;
-        if (zone.Field("Source")!.Number is not (1 or 2 or 3) || zone.Field("Connect")!.Number is not (1 or 2)) return null;
-        var source = zone.Field("Source")!.Number;
-        List<(string, string)> row = [("PZFrom", source == 3 ? "User" : "Elastic")];
+        if (!Is(zone, "TYPanelZone", 1) || zone.Items![5].Bytes.Any(b => b != 0)) return null;
+        var (source, connect, axes) = (zone.Field("Source")!.Number, zone.Field("Connect")!.Number, zone.Field("AxesFrom")!.Number);
+        if (source is not (1 or 2 or 3 or 4) || connect is not (1 or 2) || axes is not (1 or 2)) return null;
+        List<(string, string)> row = [("PZFrom", source switch { 3 => "User", 4 => "Link", _ => "Elastic" })];
         if (source == 2) row.Add(("DoublerPl", N(zone.Field("Doubler")!.Double)));
         if (source == 3) row.AddRange([("MajorStiff", N(zone.Field("Major")!.Double)), ("MinorStiff", N(zone.Field("Minor")!.Double))]);
-        row.AddRange([("PZConnect", zone.Field("Connect")!.Number == 2 ? "Braces to Other Objects" : "Beams to Other Objects"), ("AxesFrom", "Column")]);
+        if (source == 4) row.Add(("PZLink", link(zone.Field("LinkProperty")!.Number) ?? ""));
+        row.AddRange([("PZConnect", connect == 2 ? "Braces to Other Objects" : "Beams to Other Objects"), ("AxesFrom", axes == 2 ? "User" : "Column")]);
+        if (axes == 2) row.Add(("PZAxesAngle", N(zone.Field("Angle")!.Double)));
         return row;
     }
 
-    /// <summary>Gives a joint its panel zone, its axes from the column: elastic with a doubler plate of this thickness (0 none), or, by
-    /// springs, of these stiffnesses.</summary>
-    public void SetPanelZone(string joint, bool springs, double doubler, double major, double minor, bool braces)
+    /// <summary>A panel zone as its form gives it: a link property, or two stiffnesses, or else the column with a doubler plate (0 none); what it connects;
+    /// the angle of its own axes, null for the column's.</summary>
+    public sealed record PanelZone(string? Link, (double Major, double Minor)? Springs, double Doubler, bool Braces, double? Angle);
+
+    /// <summary>Gives a joint its panel zone.</summary>
+    public void SetPanelZone(string joint, PanelZone zone)
     {
         Unlocked();
         var place = PointPlace(joint);
-        var list = List("JointPanelZones", create: true);
-        var had = list.Find(z => z.Field("Point")?.Number == place);
-        if (had is not null && PanelZoneRow(had) is null) throw Refused($"joint {joint}'s panel zone, which is from a link property or has axes of its own");
+        var property = zone.Link is null ? 0 : List("LinkProperties").FindIndex(l => l.Field("Name")?.Text.Equals(zone.Link, StringComparison.OrdinalIgnoreCase) == true) + 1;
+        if (zone.Link is not null && property == 0) throw Refused($"joint {joint}'s panel zone from link property {zone.Link}, which the model has not");
+        var had = List("JointPanelZones", create: true).Find(z => z.Field("Point")?.Number == place);
         if (had is null)
         {
             had = Blank("TYPanelZone", 1);
-            (had.Items![0].Number, had.Items[3].Number, had.Field("Point")!.Number) = (1, 1, place);
+            (had.Items![0].Number, had.Field("Point")!.Number) = (1, place);
             Append("JointPanelZones", had, "Point", place, "a panel zone");
         }
-        had.Field("Connect")!.Number = braces ? 2 : 1;
-        had.Field("Source")!.Number = springs ? 3 : doubler == 0 ? 1 : 2;
-        SetDouble(had.Field("Doubler")!, springs ? 0 : doubler);
-        SetDouble(had.Field("Major")!, springs ? major : 0);
-        SetDouble(had.Field("Minor")!, springs ? minor : 0);
-        if (!springs && doubler == 0) NotProven($"joint {joint}'s panel zone from the column with no doubler plate");
+        had.Field("Connect")!.Number = zone.Braces ? 2 : 1;
+        had.Field("AxesFrom")!.Number = zone.Angle is null ? 1 : 2;
+        SetDouble(had.Field("Angle")!, zone.Angle ?? 0);
+        had.Field("Source")!.Number = property > 0 ? 4 : zone.Springs is not null ? 3 : zone.Doubler == 0 ? 1 : 2;
+        SetDouble(had.Field("Doubler")!, property > 0 || zone.Springs is not null ? 0 : zone.Doubler);
+        SetDouble(had.Field("Major")!, property > 0 ? 0 : zone.Springs?.Major ?? 0);
+        SetDouble(had.Field("Minor")!, property > 0 ? 0 : zone.Springs?.Minor ?? 0);
+        had.Field("LinkProperty")!.Number = property;
+        if (zone.Angle is not null && property == 0) NotProven($"joint {joint}'s panel zone with axes of its own and no link property");
+    }
+
+    /// <summary>After a link property went: panel zones name later ones one place down. One a panel zone uses is refused.</summary>
+    void PanelZonesAfterLink(int place, string what)
+    {
+        var zones = (root.Field("JointPanelZones")?.Items ?? []).Where(z => z.Field("LinkProperty")?.Number >= place).ToList();
+        if (zones.Find(z => z.Field("LinkProperty")!.Number == place) is { } used) throw Refused($"deleting {what}, which joint {PointName(used.Field("Point")!.Number)}'s panel zone uses");
+        if (zones.Count > 0) NotProven($"{what} deleted before one that a panel zone uses");
+        foreach (var z in zones) z.Field("LinkProperty")!.Number--;
     }
 
     /// <summary>Takes a joint's panel zone off.</summary>
