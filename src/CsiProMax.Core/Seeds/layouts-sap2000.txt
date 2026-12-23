@@ -25,7 +25,7 @@ DISPLAYARRAY@2: x61 L(d) L(d) L(d) L(d) L(d) d L(d) x132 o
 # it, and the points it draws. Shown: ten display flags per point, 0 in R01 and the first 1 in S00-C1 (a session's
 # window state, like the joints' and frames' display flags SAP2000 rewrites on opening).
 S_GenRefLine@1: b s:Name i i i:NumPlan L(o):PlanPoints i:NumElevation L(o):ElevationPoints i:NumPlanDisc L(o):PlanDisc i:NumElevationDisc L(o):ElevationDisc i:NumDrawing L(o):DrawingPoints d:DiscLength d:DiscAngle d:Length b i:Color b:Visible
-S_GenRefLineDefinePoint@1: d:X d:Y d:Z d:S d*7 L(b):Shown
+S_GenRefLineDefinePoint@1: d:X d:Y d:Z d:S i:CurveType d:CurveLength d:Radius d d d d i L(b):Shown
 S_GenRefLineDiscPoint@1: d:X d:Y d:Z d:S
 S_GenRefLineDrawingPoint@1: d:X d:Y d:Z d:S d L(b):Shown
 S_LoadPatternObjectAssignData@2: x163

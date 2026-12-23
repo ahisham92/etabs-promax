@@ -60,6 +60,30 @@ static class SdbDefinitionsLeftTests
         }
     }
 
+    /// <summary>Every record of a list is SAP2000's: each number within 1e-12 of its size, everything else the same bytes.</summary>
+    static void Near(string list, ProgramModel mine, ProgramModel sap, Func<Value, bool>? skip = null)
+    {
+        var (a, b) = (mine.Section(1).Field(list)!.Items ?? [], sap.Section(1).Field(list)!.Items ?? []);
+        if (a.Count != b.Count) throw new Exception($"{list}: {a.Count} records, SAP2000 {b.Count}");
+        static string? Differ(Value x, Value y, string at)
+        {
+            if (x.Items is { } xi && y.Items is { } yi)
+            {
+                if (xi.Count != yi.Count) return $"{at}: {xi.Count} parts, SAP2000 {yi.Count}";
+                for (var k = 0; k < xi.Count; k++) if (Differ(xi[k], yi[k], $"{at}/{xi[k].Name ?? k.ToString()}") is { } d) return d;
+                return null;
+            }
+            if (x.Kind == RecordLayouts.Kind.Double && y.Kind == RecordLayouts.Kind.Double)
+                return Math.Abs(x.Double - y.Double) <= 1e-12 * Math.Max(1, Math.Abs(y.Double)) ? null : $"{at}: {x.Double:R}, SAP2000 {y.Double:R}";
+            return Bytes(x) == Bytes(y) ? null : $"{at} is not SAP2000's";
+        }
+        for (var i = 0; i < a.Count; i++)
+        {
+            if (skip?.Invoke(b[i]) == true) continue;
+            if (Differ(a[i], b[i], $"{list} {b[i].Field("Name")?.Text}") is { } d) throw new Exception(d);
+        }
+    }
+
     public static IEnumerable<(string, Action)> All()
     {
         if (Has("P9")) yield return ("sap definitions: P9, with a precast girder's section, reads whole and is written back byte for byte (CPM_SAP_SAVES26)", () =>
@@ -94,5 +118,36 @@ static class SdbDefinitionsLeftTests
             yield return ("sap definitions: DD1's constraints written into S09b are SAP2000's records byte for byte (CPM_SAP_SAVES26)", () =>
                 Records("Constraints", Written("S09b", "DD1", Constraints, notProven: []), ProgramModel.Open(File_("DD1"))));
         }
+        static bool Lines(string t) => t.StartsWith("GENERAL REFERENCE LINE", StringComparison.Ordinal);
+        static bool Grids(string t) => t is "COORDINATE SYSTEMS" or "GRID LINES" or "GENERAL GRIDS";
+        foreach (var save in new[] { "DD2", "DD3", "DD4", "DD5", "DD6", "DD7", "DE1", "DE2" })
+            if (Has(save)) yield return ($"sap definitions: {save}'s reference lines, systems and grid lines read as SAP2000's tables (CPM_SAP_SAVES26)", () =>
+                Equal("read", Rows(Sap(save), t => Lines(t) || Grids(t)), Rows(Read(save), t => Lines(t) || Grids(t))));
+        // GR30's Highway Curve is left out: SAP2000 saved the table's row with points that are not on the line (its first drawing point is not a number).
+        static bool Odd(Value v) => v.Field("Name")?.Text == "GR30";
+        if (Has("DD1", "DD2")) yield return ("sap definitions: DD2's 29 reference lines (another system, elevation points apart from the plan ones, a Circular Curve) written into DD1 are SAP2000's records to 1e-12 (CPM_SAP_SAVES26)", () =>
+        {
+            var (mine, sap) = (Written("DD1", "DD2", Lines), ProgramModel.Open(File_("DD2")));
+            Near("GeneralReferenceLines", mine, sap, Odd);
+            Near("DevelopedElevations", mine, sap, Odd);
+        });
+        if (Has("DD2", "DD3")) yield return ("sap definitions: DD3's changed reference line written into DD2 is SAP2000's record to 1e-12 (CPM_SAP_SAVES26)", () =>
+        {
+            var (mine, sap) = (Written("DD2", "DD3", Lines), ProgramModel.Open(File_("DD3")));
+            Near("GeneralReferenceLines", mine, sap, Odd);
+            Near("DevelopedElevations", mine, sap, Odd);
+        });
+        if (Has("DD3", "DD4")) yield return ("sap definitions: DD4's first reference line deleted from DD3 leaves SAP2000's records (CPM_SAP_SAVES26)", () =>
+        {
+            // GR2 is left out with GR30: SAP2000 called it illegal on this import (its last elevation point given twice by SAP2000 itself
+            // in DD3) and made another line of it, with a length on its added plan point that no other line has.
+            var (mine, sap) = (Written("DD3", "DD4", Lines), ProgramModel.Open(File_("DD4")));
+            static bool Repaired(Value v) => Odd(v) || v.Field("Name")?.Text == "GR2";
+            Near("GeneralReferenceLines", mine, sap, Repaired);
+            Near("DevelopedElevations", mine, sap, Repaired);
+        });
+        foreach (var (from, to, what) in new[] { ("DD4", "DD5", "an R and a T line added to"), ("DD5", "DD6", "an R line deleted from"), ("DD6", "DD7", "the move and turn of") })
+            if (Has(from, to)) yield return ($"sap definitions: {to}'s rows, {what} a cylindrical system, written into {from} are SAP2000's records byte for byte (CPM_SAP_SAVES26)", () =>
+                Records("CoordSystems", Written(from, to, Grids, notProven: []), ProgramModel.Open(File_(to))));
     }
 }
