@@ -128,7 +128,11 @@ public sealed class ComEtabs : ICsiLink, IDisposable
         catch (Exception ex) when (ex is not OutOfMemoryException) { return ""; }
     }
 
+    // The field test's own "start" of a scratch window is long too: SAP2000 24's ApplicationStart came back after
+    // 192 s on Ehab's PC, so the 3-minute call limit gave up on it before ScratchProgram.StartTimeout did and every
+    // SAP2000 step failed at "start" (field test 2026-12-15).
     internal static bool IsLong(string what) =>
+        what.Equals("start", StringComparison.OrdinalIgnoreCase) ||
         new[] { "run ", "start ", "open ", "save ", "import " }.Any(w => what.StartsWith(w, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
@@ -627,6 +631,15 @@ public sealed class ComEtabs : ICsiLink, IDisposable
         // "Story Definitions" on in the 0.4.59 full test, although it reads it).
         n = keys.Length == names.Length ? keys.Length : Math.Min(n, Math.Min(keys.Length, names.Length));
         var list = Enumerable.Range(0, n).Select(i => new TableName(keys[i], names[i], i < empty.Length && empty[i], i < import.Length ? import[i] : -1)).ToList();
+        // SAP2000 24 called every table but the design preferences empty after rows went in through its tables, the load cases and patterns
+        // of the model it had just analysed among them, and the run brought no result back (Ehab's field test, issue #802, 2026-12-21: four
+        // Verification models). No analysed model is without a load case and a pattern: then the word "empty" is not taken for any table but
+        // a design one's (one for each code there is), and each table asked for says itself whether it has rows.
+        static bool Is(TableName t, string name) => name.Equals(t.Name, StringComparison.OrdinalIgnoreCase) || name.Equals(t.Key, StringComparison.OrdinalIgnoreCase);
+        if (list.Exists(t => t.Empty && Is(t, "Load Case Definitions")) && list.Exists(t => t.Empty && Is(t, "Load Pattern Definitions")))
+            list = list.Select(t => t.Empty && !DesignOnly(t.Name) ? t with { Empty = false } : t).ToList();
+        static bool DesignOnly(string name) => name.StartsWith("Preferences", StringComparison.OrdinalIgnoreCase) || name.StartsWith("Overwrites", StringComparison.OrdinalIgnoreCase)
+            || name.Contains("Design", StringComparison.OrdinalIgnoreCase);
         // ETABS 23's GetAllTables left out every "Story ..." table (Story Definitions, Story Drifts) that it reads and
         // GetAvailableTables lists (0.4.59 and 0.4.60 full tests): the tables with data are added from there.
         if (all == 0)
@@ -895,10 +908,22 @@ public sealed class ComEtabs : ICsiLink, IDisposable
         string[] ask = None, fields = None, data = None; int version = 0, records = 0;
         LastRead = $"{Program.Name}'s '{key}' (being read)";
         int ret = Convert.ToInt32(m.DatabaseTables.GetTableForDisplayArray(key, ref ask, "", ref version, ref fields, ref records, ref data));
-        LastRead = $"{Program.Name}'s '{key}', {records:N0} rows of {fields?.Length ?? 0} fields";
+        // The answer is named when it is not 0: a table the program lists and then refuses is given as an empty one below,
+        // and the field test says so when its field names came back blank (Ehab's SAP2000 24, issue #802, 2026-12-15).
+        LastRead = $"{Program.Name}'s '{key}', {records:N0} rows of {fields?.Length ?? 0} fields" + (ret != 0 ? $" (GetTableForDisplayArray answered {ret})" : "");
         fields ??= None; data ??= None;
         // ETABS 23 can give an empty table's field list with empty entries: a null field name broke a check (0.4.57).
         fields = fields.Select(f => f ?? "").ToArray();
+        if (EditableTables.PatternsNotShown is { Length: > 0 } notShown) LastRead += "; " + notShown;
+        if (ret == 0 && fields.Length > 0 && fields.All(string.IsNullOrWhiteSpace))
+        {
+            // Every field key blank: the rows are not this table's. SAP2000 24 answered 0 for tables with no rows to show
+            // and gave 13 blank keys with one row of Program Control's values (SAP2000, 24.0.0, Ultimate, the licence...):
+            // 22 form checks of Ehab's field test (issue #802, 2026-12-15) took that row as the table's and failed on it.
+            // The table is given empty, with the program's own field keys for it, and the read says what came back.
+            LastRead += $"; its {fields.Length} field keys came back blank with {records:N0} rows, which are not this table's (read as an empty table)";
+            return new TableData((string[])OwnFields(m, key), new List<string[]>());
+        }
         if (ret != 0 && Program.Key == CsiProgram.Etabs.Key && string.Equals(key, StoryTable, StringComparison.OrdinalIgnoreCase))
             // ETABS 23.2 refused "Story Definitions" and left it out of its table list on the scratch model before the
             // analysis (0.4.59 to 0.4.61 full tests), while it read it after: the same table from the Story API.
@@ -928,7 +953,23 @@ public sealed class ComEtabs : ICsiLink, IDisposable
         return new TableData(fields, rows);
     });
 
-    public void RunAnalysis() => Do("run the analysis", m => { Ok(m.Analyze.RunAnalysis(), "run the analysis (the model must be saved first)"); });
+    /// <summary>The program's own field keys of a table (GetAllFieldsInTable), or none when it cannot say.</summary>
+    private static string[] OwnFields(dynamic m, string key)
+    {
+        try
+        {
+            int version = 0, count = 0; string[] keys = None, names = None, about = None, units = None; bool[] importable = [];
+            if (Convert.ToInt32(m.DatabaseTables.GetAllFieldsInTable(key, ref version, ref count, ref keys, ref names, ref about, ref units, ref importable)) != 0) return None;
+            return (keys ?? None).Where(k => !string.IsNullOrWhiteSpace(k)).ToArray();
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { return None; }
+    }
+
+    public void RunAnalysis() => Do("run the analysis", m =>
+    {
+        int answer = Convert.ToInt32(m.Analyze.RunAnalysis());
+        if (answer != 0) throw new EtabsException($"{Program.Name} answered {answer} to running the analysis (0 is a run that went well; a model never saved is refused).") { AnalysisAnswer = answer };
+    });
     public void Save() => Do("save the model", m => { Ok(m.File.Save(""), "save the model"); });
     /// <summary>How long a tool waits for the program to redraw. The redraw only shows the change; the change is made already.</summary>
     public TimeSpan RefreshLimit { get; set; } = TimeSpan.FromSeconds(10);

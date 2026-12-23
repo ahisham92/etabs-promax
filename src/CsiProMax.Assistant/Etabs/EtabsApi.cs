@@ -121,12 +121,22 @@ namespace CsiProMax.Assistant.Etabs
                 var helperType = api.GetType(ns + ".cHelper", true);
                 // Older APIs (SAP2000 before 23, say) have no GetObjectProcess: then the active instance is the one.
                 var byProcess = pid == null ? null : helperType.GetMethod("GetObjectProcess");
+                // Which of several windows is the active one cannot be told: never another window's model (Ahmed 2026-12-22,
+                // two windows of one program, each with its own CSI ProMax). The plug-in's pipe reaches the right one.
+                if (pid != null && byProcess == null && SeveralOpen(program)) return null;
                 var app = byProcess == null
                     ? helperType.GetMethod("GetObject").Invoke(helper, new object[] { progId })
                     : byProcess.Invoke(helper, new object[] { progId, pid.Value });
                 return app == null ? null : new EtabsApi(app, type);
             }
             catch (Exception ex) when (ex is TargetInvocationException || ex is MissingMethodException || ex is COMException || ex is NullReferenceException) { return null; }
+        }
+
+        private static bool SeveralOpen(CsiProgram program)
+        {
+            var open = Process.GetProcessesByName(program.ProcessName);
+            foreach (var process in open) process.Dispose();
+            return open.Length > 1;
         }
 
         /// <summary>

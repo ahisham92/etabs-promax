@@ -10,7 +10,8 @@ namespace CsiProMax.Model;
 /// pc-captures/templates/batch3/tpl-pipesplates.s2k and the form pictures beside it). The pipe runs along X from 0 to
 /// its length; its rings are in the Y-Z plane, starting at the top (0, 0, D/2) and turning towards +Y; each ring has the
 /// radial meshes, each length the mesh size along it; one shell section T{thickness} of A992Fy50, load pattern DEAD,
-/// no supports. The other pipe types, tubes, transitions, plates and connections are refused until SAP2000's own
+/// no supports. Added to a model (SF1-pipe, 2026-12-23) it is the same joints and areas, its section Cyan, and no grid
+/// lines or coordinate system of its own. The other pipe types, tubes, transitions, plates and connections are refused until SAP2000's own
 /// output of each is captured (Ahmed 2026-12-04: no formats from memory). Lengths in m.
 /// </summary>
 public static class SapPipesPlates
@@ -39,6 +40,8 @@ public static class SapPipesPlates
             return j.N;
         }
         (double Y, double Z) Ring(int k) { var a = 2 * Math.PI * (k % radial) / radial; return (r * Math.Sin(a), r * Math.Cos(a)); }
+        // Locate Origin...: the joints where it puts them; the grid lines stay the pipe's own, in a system there.
+        var place = SapTemplates.Placed(f.Origin) && f.Host is null ? SapTemplates.At(f.Origin!) : p => p;
         double X(int i) => i == n ? length : i * (length / n);
         // Each area as SAP2000 orders its corners: along the pipe, then round the ring.
         var areas = new List<int[]>();
@@ -50,18 +53,22 @@ public static class SapPipesPlates
                 areas.Add([J(X(i), y0, z0), J(X(i + 1), y0, z0), J(X(i + 1), y1, z1), J(X(i), y1, z1)]);
             }
 
-        var section = "T" + Num(t);
+        // The section's name is its thickness in the units the form shows; a model it is added to has its own.
+        var section = "T" + Num(f.Host is { } host ? Math.Round(host.FromMetres(t), 9) : t);
         var tb = new Tables();
         tb.Add("PROGRAM CONTROL", "ProgramName=SAP2000   Version=26.3.0   CurrUnits=\"KN, m, C\"");
         tb.Add("ACTIVE DEGREES OF FREEDOM", "UX=Yes   UY=Yes   UZ=Yes   RX=Yes   RY=Yes   RZ=Yes");
         tb.Add("COORDINATE SYSTEMS", "Name=GLOBAL   Type=Cartesian   X=0   Y=0   Z=0   AboutZ=0   AboutY=0   AboutX=0");
+        var located = SapTemplates.Placed(f.Origin) && f.Host is null;
+        if (located) tb.Add("COORDINATE SYSTEMS", $"Name=CSYS1   Type=Cartesian   X={Num(f.Origin![0])}   Y={Num(f.Origin[1])}   Z={Num(f.Origin[2])}   AboutZ={Num(f.Origin[3])}   AboutY={Num(f.Origin[4])}   AboutX={Num(f.Origin[5])}");
         if (f.Gridlines)
         {
+            var system = located ? "CSYS1" : "GLOBAL";
             // Its grid: X at both ends, Y and Z at -r, 0 and r, without grid IDs (as the export has them).
             var g = new List<string>();
-            foreach (var x in new[] { 0, length }) g.Add($"CoordSys=GLOBAL   AxisDir=X   XRYZCoord={Num(x)}   LineType=Primary   LineColor=Gray8Dark   Visible=Yes   BubbleLoc=End");
+            foreach (var x in new[] { 0, length }) g.Add($"CoordSys={system}   AxisDir=X   XRYZCoord={Num(x)}   LineType=Primary   LineColor=Gray8Dark   Visible=Yes   BubbleLoc=End");
             foreach (var axis in new[] { "Y", "Z" })
-                foreach (var v in new[] { -r, 0, r }) g.Add($"CoordSys=GLOBAL   AxisDir={axis}   XRYZCoord={Num(v)}   LineType=Primary   LineColor=Gray8Dark   Visible=Yes   BubbleLoc=End");
+                foreach (var v in new[] { -r, 0, r }) g.Add($"CoordSys={system}   AxisDir={axis}   XRYZCoord={Num(v)}   LineType=Primary   LineColor=Gray8Dark   Visible=Yes   BubbleLoc=End");
             tb.Add("GRID LINES", [.. g]);
         }
         tb.Add("MATERIAL PROPERTIES 01 - GENERAL",
@@ -74,7 +81,7 @@ public static class SapPipesPlates
             "Material=A992Fy50   Fy=344737.8944757889   Fu=448159.2628185256   EffFy=379211.6839233678   EffFu=492975.1891003782   SSCurveOpt=Simple   SSHysType=Kinematic   SHard=0.015   SMax=0.11   SRup=0.17   FinalSlope=-0.1   CoupModType=\"Von Mises\"");
         tb.Add("MATERIAL PROPERTIES 03B - CONCRETE DATA",
             "Material=4000Psi   Fc=27579.031558063114   eFc=27579.031558063114   LtWtConc=No   SSCurveOpt=Mander   SSHysType=Takeda   SFc=0.00221914   SCap=0.005   FinalSlope=-0.1   FAngle=0   DAngle=0   CoupModType=\"Modified Darwin-Pecknold\"");
-        tb.Add("AREA SECTION PROPERTIES", $"Section={section}   Material=A992Fy50   MatAngle=0   AreaType=Shell   Type=Shell-Thin   DrillDOF=Yes   Thickness={Num(t)}   BendThick={Num(t)}   Color=Blue   F11Mod=1   F22Mod=1   F12Mod=1   M11Mod=1   M22Mod=1   M12Mod=1   V13Mod=1   V23Mod=1   MMod=1   WMod=1");
+        tb.Add("AREA SECTION PROPERTIES", $"Section={section}   Material=A992Fy50   MatAngle=0   AreaType=Shell   Type=Shell-Thin   DrillDOF=Yes   Thickness={Num(t)}   BendThick={Num(t)}   Color={(f.Host is null ? "Blue" : "Cyan")}   F11Mod=1   F22Mod=1   F12Mod=1   M11Mod=1   M22Mod=1   M12Mod=1   V13Mod=1   V23Mod=1   MMod=1   WMod=1");
         tb.Add("LOAD PATTERN DEFINITIONS", "LoadPat=DEAD   DesignType=Dead   SelfWtMult=1");
         tb.Add("LOAD CASE DEFINITIONS",
             "Case=DEAD   Type=LinStatic   InitialCond=Zero   DesTypeOpt=\"Prog Det\"   DesignType=Dead   DesActOpt=\"Prog Det\"   DesignAct=Non-Composite   AutoType=None   RunCase=Yes   CaseStatus=\"Not Run\"",
@@ -84,7 +91,7 @@ public static class SapPipesPlates
         tb.Add("GROUPS 1 - DEFINITIONS", "GroupName=ALL   Selection=Yes   SectionCut=Yes   Steel=Yes   Concrete=Yes   Aluminum=Yes   ColdFormed=Yes   Stage=Yes   Bridge=Yes   AutoSeismic=No   AutoWind=No   SelDesSteel=No   SelDesAlum=No   SelDesCold=No   MassWeight=Yes   Color=Red");
         tb.Add("MASS SOURCE", "MassSource=MSSSRC1   Elements=Yes   Masses=Yes   Loads=No   IsDefault=Yes");
         tb.Add("JOINT PATTERN DEFINITIONS", "Pattern=Default");
-        tb.Add("JOINT COORDINATES", [.. joints.Values.OrderBy(j => j.N).Select(j => $"Joint={j.N}   CoordSys=GLOBAL   CoordType=Cartesian   XorR={Num(j.X)}   Y={Num(j.Y)}   Z={Num(j.Z)}   SpecialJt=No   GlobalX={Num(j.X)}   GlobalY={Num(j.Y)}   GlobalZ={Num(j.Z)}")]);
+        tb.Add("JOINT COORDINATES", [.. joints.Values.OrderBy(j => j.N).Select(j => { var (x, y, z) = place((j.X, j.Y, j.Z)); return (j.N, X: x, Y: y, Z: z); }).Select(j => $"Joint={j.N}   CoordSys=GLOBAL   CoordType=Cartesian   XorR={Num(j.X)}   Y={Num(j.Y)}   Z={Num(j.Z)}   SpecialJt=No   GlobalX={Num(j.X)}   GlobalY={Num(j.Y)}   GlobalZ={Num(j.Z)}")]);
         tb.Add("CONNECTIVITY - AREA", [.. areas.Select((c, i) => $"Area={i + 1}   NumJoints=4   " + string.Join("   ", c.Select((j, k) => $"Joint{k + 1}={j}")))]);
         tb.Add("AREA SECTION ASSIGNMENTS", [.. areas.Select((_, i) => $"Area={i + 1}   Section={section}   MatProp=Default")]);
 

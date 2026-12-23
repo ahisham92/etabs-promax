@@ -58,10 +58,10 @@ public static class Drawing
         var others = Try(() => e is OfflineEtabs oo ? CsiProMax.Model.SapOtherObjects.List(oo.Model) : null);
         if (others is { Count: > 0 })
             model["sap_objects"] = new JsonArray(others.Select(x => (JsonNode)new JsonArray(x.Kind, x.Name, new JsonArray(x.Points.Select(p => (JsonNode)new JsonArray(R(p[0]), R(p[1]), R(p[2]))).ToArray()))).ToArray());
-        var strips = Try(() => e is OfflineEtabs o ? o.Model is var mm ? CsiProMax.Model.SlabDefs.Strips(mm).Select(s => (s.Name, s.Layer, s.WidthLeft, s.WidthRight, Z: StripZ(mm, s.Story), s.Plan)).ToList() : null : null);
+        var strips = Try(() => e is OfflineEtabs o ? o.Model is var mm ? CsiProMax.Model.SlabDefs.Strips(mm).Select(s => (s.Name, s.Layer, s.WidthLeft, s.WidthRight, Z: StripZ(mm, s.Story), s.Plan, s.AtEndLeft, s.AtEndRight)).ToList() : null : null);
         if (strips is { Count: > 0 })
             model["strips"] = new JsonArray(strips.Select(s => (JsonNode)new JsonArray(s.Name, s.Layer, R(s.WidthLeft), R(s.WidthRight),
-                new JsonArray(s.Plan.Select(p => (JsonNode)new JsonArray(R(p[0]), R(p[1]), R(s.Z))).ToArray()))).ToArray());
+                new JsonArray(s.Plan.Select(p => (JsonNode)new JsonArray(R(p[0]), R(p[1]), R(s.Z))).ToArray()), R(s.AtEndLeft), R(s.AtEndRight))).ToArray());
         var openings = Try(() => e is OfflineEtabs o ? o.Model is var mm ? CsiProMax.Model.SlabDefs.Openings(mm).Select(x => (x.Name, Z: StripZ(mm, x.Story), x.Plan)).ToList() : null : null);
         if (openings is { Count: > 0 })
             model["openings"] = new JsonArray(openings.Select(x => (JsonNode)new JsonArray(x.Name, new JsonArray(x.Plan.Select(p => (JsonNode)new JsonArray(R(p[0]), R(p[1]), R(x.Z))).ToArray()))).ToArray());
@@ -85,6 +85,23 @@ public static class Drawing
             if (mo.Curves is { Count: > 0 } curves)
                 model["curves"] = new JsonArray(curves.Select(c => (JsonNode)new JsonArray(c.Label + "@" + c.Story, c.Kind, c.Edge, c.Type,
                     new JsonArray(CsiProMax.Model.EtabsObjects.Polyline(c).Select(P3).ToArray()))).ToArray());
+            // Grid lines at an angle [label, x1, y1, x2, y2, bubble at the end, shown], in the model's axes: each system's
+            // own origin and rotation taken in (Ahmed 2026-12-23).
+            if (mo.GeneralGrids is { Count: > 0 } gg)
+                model["general_grids"] = new JsonArray(gg.Select(g =>
+                {
+                    var words = g.System == mo.GridSystem ? mo.GridSystemExtra : mo.MoreGridSystems.Find(s => s.Name == g.System)?.Extra ?? [];
+                    double Word(string key) => CsiProMax.E2k.E2kText.TryNumber(CsiProMax.Model.StoryGridOptions.Get(words, key), out var v) ? v : 0;
+                    var (sin, cos) = Math.SinCos(Word("RZ") * Math.PI / 180);
+                    double X(double x, double y) => R(Word("UX") + x * cos - y * sin);
+                    double Y(double x, double y) => R(Word("UY") + x * sin + y * cos);
+                    return (JsonNode)new JsonArray(g.Label, X(g.X1, g.Y1), Y(g.X1, g.Y1), X(g.X2, g.Y2), Y(g.X2, g.Y2), g.BubbleAtEnd, g.Visible);
+                }).ToArray());
+            // Strain gauges, slab panels, support lines and slab rebar [kind, name, story, points] (Ahmed 2026-12-23).
+            var panels = CsiProMax.Model.PanelObjects.Kinds.SelectMany(k => CsiProMax.Model.PanelObjects.All(mo, k).Select(o => (JsonNode)new JsonArray(k.Key, o.Name, o.Story, new JsonArray(o.Points.Select(P3).ToArray()))))
+                .Concat(CsiProMax.Model.SlabDefs.SlabRebars(mo).Where(b => mo.StoryIndex(b.Story) > 0).Select(b => (JsonNode)new JsonArray("slab_rebar", b.Name, b.Story,
+                    new JsonArray(P3([b.From[0], b.From[1], mo.Elevation(mo.StoryIndex(b.Story))]), P3([b.To[0], b.To[1], mo.Elevation(mo.StoryIndex(b.Story))]))))).ToArray();
+            if (panels.Length > 0) model["panel_objects"] = new JsonArray(panels);
             if (mo.ReferencePoints is { Count: > 0 } rp)
                 model["ref_points"] = new JsonArray(rp.Select(r => (JsonNode)new JsonArray(R(r.X), R(r.Y), r.Visible)).ToArray());
             if (mo.ReferencePlanes is { Count: > 0 } rq)

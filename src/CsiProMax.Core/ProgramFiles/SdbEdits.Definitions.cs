@@ -68,13 +68,16 @@ public sealed partial class SdbEdits
     public void AddGridLine(string system, string axis, string id, double coordinate, bool primary, long color, bool visible, bool? bubbleAtStart)
     {
         var cs = GridSystem(system);
-        var a = axis.ToUpperInvariant() switch { "X" => 0, "Y" => 1, "Z" => 2, _ => throw Refused($"a {axis} grid line; only X, Y and Z lines were in the saves") };
+        if (axis.ToUpperInvariant() is "R" or "T") { AddCylindricalLine(cs, system, axis.ToUpperInvariant() == "R" ? 0 : 1, id, coordinate, primary, color, visible, bubbleAtStart); return; }
+        var a = axis.ToUpperInvariant() switch { "X" => 0, "Y" => 1, "Z" => 2, _ => throw Refused($"a {axis} grid line; only X, Y, Z, R and T lines were in the saves") };
         if (a == 2) { AddZGridLine(cs, system, id, coordinate, primary, color, visible, bubbleAtStart); return; }
         var holders = new[] { cs.Field("XGrids")!, cs.Field("YGrids")! };
         List<Value> Lines(int k) => (holders[k].Items ?? []).Where(g => g.Class is not null).ToList();
         if (Lines(0).Count == 0 || Lines(1).Count == 0) throw NoTemplate($"grid lines in both X and Y of {system}");
         if (Lines(a).Any(g => g.Field("Coordinate")!.Double == coordinate)) throw new InvalidDataException($"{system} already has a {axis} grid line at {N(coordinate)}.");
-        var auto = CheckPlanLines(cs, system);
+        // Lines added by SAP2000's table have no plan line or elevation until its Grids form is used (X8a of P01, 2026-12-22): one more goes in as they did.
+        var tableMade = TableLines(cs).Count > 0;
+        var auto = tableMade ? 0 : CheckPlanLines(cs, system);
 
         // The line.
         var lines = holders[a].Items!;
@@ -95,7 +98,89 @@ public sealed partial class SdbEdits
         if (place >= 0) lines.Insert(place, g); else lines.Add(g);
         Count(holders[a]);
         cs.Items![2 + a].Number = Lines(a).Count;
-        RebuildPlanLines(cs, auto);
+        if (!tableMade) RebuildPlanLines(cs, auto);
+    }
+
+    /// <summary>A grid line, and the developed elevation of a Z line, as SAP2000 26.3 made them in a model with none (SF1-link, below).</summary>
+    const string GridLineSf1 = "0107535F475549444502000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001000000010000008080800000FC87F4DBD781034000020000000000000001000000010001",
+        ZElevationSf1 = "010C444556454C455641525241590100000001045A3E3E31010000000000000000000000000000010000000300000000000000000000000103000000000000000000000000000000000000000000000000000000010A00000001010101010101010101010C444953504C4159415252415902000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000103000000000000000000000000000000000000000000000000000000010300000000000000000000000000000000000000000000000000000001030000000000000000000000000000000000000000000000000000000103000000000000000000000000000000000000000000000000000000010300000000000000000000000000000000000000000000000000000000000000000000000103000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000011D535F4C6F61645061747465726E4F626A65637441737369676E446174610200000000000000FEFFFFFF0100000001000000000001000000000100000000010000000001000000000000010000000000010000000100000000010000000000000100000000010000000000000100010000000A00000000010000000A00000003000000000001000000FEFFFFFF0001000000000100000000010000000001000000000001000000010000000000010000000100000000010000000001000000000100000000";
+
+    /// <summary>Gives a system with no grid lines its first ones. SAP2000 26.3 did it to SF1, a model made with no grid, when
+    /// it was opened on the screen (SF1 and SF1-link, Ahmed's PC, 2026-12-23: X 0 and 12, Y 0 and 12, Z 0 and 3): the lines in their three lists
+    /// with their counts, fields 18 to 20 of the system at 1, a plan line for each X and Y line with the number of Z lines in its
+    /// field 17, and a developed elevation for every line, the Z ones last.</summary>
+    public void FirstGridLines(string system, IReadOnlyList<SystemLine> gridLines)
+    {
+        var cs = GridSystem(system);
+        var f = cs.Items!;
+        if (List("CoordSystems").IndexOf(cs) != 0 || f[1].Number != 1 || Enumerable.Range(0, 3).Any(k => GridLines(cs, k).Count > 0)) throw Refused($"the first grid lines of {system}: the save showed the global system with none");
+        if (Enumerable.Range(0, 2).Any(k => !gridLines.Any(l => l.Axis == k))) throw Refused($"the first grid lines of {system} without both X and Y lines");
+        if (gridLines.GroupBy(l => (l.Axis, l.At)).Any(g => g.Count() > 1)) throw new InvalidDataException($"{system} is given two grid lines at one place.");
+        var elevations = List("DevelopedElevations", create: true);
+        if (elevations.Count > 0) throw Refused($"the first grid lines of {system} in a model that has developed elevations");
+        Value Seed(string hex) => Model.Layouts.ReadRecord(Convert.FromHexString(hex), Model.Version);
+        var like = Seed(GridLineSf1);
+        SetDouble(like.Items![14], cs.Field("BubbleSize")!.Double);
+        for (var axis = 0; axis < 3; axis++)
+        {
+            var mine = gridLines.Where(l => l.Axis == axis).OrderBy(l => l.At).ToList();
+            f[2 + axis].Number = mine.Count;
+            if (mine.Count == 0) continue;
+            var holder = cs.Field(axis switch { 0 => "XGrids", 1 => "YGrids", _ => "ZGrids" })!;
+            holder.Items = [.. mine.Select(l =>
+            {
+                var g = Clone(like);
+                SetText(g.Field("GridID")!, l.Id);
+                SetDouble(g.Field("Coordinate")!, l.At);
+                g.Field("Color")!.Number = l.Color;
+                foreach (var (k, v) in new[] { (11, l.Primary ? 1 : 2), (15, l.BubbleAtStart ? 1 : 0), (19, l.Visible ? 1 : 0) }) g.Items![k].Number = v;
+                return g;
+            })];
+            Count(holder);
+        }
+        foreach (var i in new[] { 18, 19, 20 }) SetDouble(f[i], 1);
+        // One plan line each way and one Z elevation to build the rest from.
+        var general = cs.Field("GeneralGrids")!;
+        general.Items = [.. new[] { 1, 2 }.Select(k => { var p = Clone(like); p.Items![2].Number = k; p.Items[17].Number = f[4].Number; return p; })];
+        var zs = GridLines(cs, 2);
+        elevations.AddRange(Enumerable.Range(0, Math.Max(zs.Count, 1)).Select(k =>
+        {
+            var e = Seed(ZElevationSf1);
+            SetText(e.Field("Name")!, "Z>>" + (k + 1).ToString(CultureInfo.InvariantCulture));
+            if (k < zs.Count) SetDouble(e.Field("Coordinate")!, zs[k].Field("Coordinate")!.Double);
+            return e;
+        }));
+        RebuildPlanLines(cs, 0);
+        if (zs.Count > 0) return;
+        elevations.RemoveAt(elevations.Count - 1);
+        var list = root.Field("DevelopedElevations")!;
+        if (elevations.Count == 0) { list.Items = null; list.Rows = list.Columns = 0; } else Recount("DevelopedElevations");
+    }
+
+    /// <summary>Gives an X, Y or Z line another label, type, colour, visibility or bubble end: the fields <see cref="AddGridLine"/>
+    /// sets on a new line. Its plan line is named by its place and takes only the bubble end, as when SAP2000 builds it.</summary>
+    public void ChangeGridLine(string system, string axis, string from, double coordinate, string id, bool primary, long color, bool visible, bool bubbleAtStart)
+    {
+        var cs = GridSystem(system);
+        var a = axis.ToUpperInvariant() switch { "X" => 0, "Y" => 1, _ => 2 };
+        var g = GridLines(cs, a).Where(l => l.Field("Coordinate")!.Double == coordinate && l.Field("GridID")!.Text == from).ToList() is [var only] ? only
+            : throw new InvalidDataException($"{system} has no single {axis} grid line {from} at {N(coordinate)}.");
+        SetText(g.Field("GridID")!, id);
+        g.Items![11].Number = primary ? 1 : 2;
+        g.Field("Color")!.Number = color;
+        g.Items[19].Number = visible ? 1 : 0;
+        g.Items[15].Number = bubbleAtStart ? 1 : 0;
+        if (a == 2) return;
+        var label = (a == 0 ? "X=" : "Y=") + Label(coordinate);
+        foreach (var p in (cs.Field("GeneralGrids")?.Items ?? []).Where(p => p.Field("GridID")!.Text == label)) p.Items![15].Number = g.Items[15].Number;
+    }
+
+    /// <summary>Sets a grid system's bubble size, the BubbleSize field of its record that the Grid Lines table gives on the
+    /// system's first line (sap-vars v131: 3.25); nothing else in the system depends on it.</summary>
+    public void SetGridBubbleSize(string system, double size)
+    {
+        if (!double.IsFinite(size) || size <= 0) throw new InvalidDataException($"A grid bubble size is a number above 0, not {N(size)}.");
+        SetDouble(GridSystem(system).Field("BubbleSize")!, size);
     }
 
     /// <summary>Deletes an X or Y grid line, as SAP2000 26.3's Grids form does (sap-cmd C06, 2026-12-06: X line A at 0,
@@ -106,17 +191,96 @@ public sealed partial class SdbEdits
     public void DeleteGridLine(string system, string axis, string id, double coordinate)
     {
         var cs = GridSystem(system);
+        if (axis.ToUpperInvariant() is "R" or "T") { DeleteCylindricalLine(cs, system, axis.ToUpperInvariant() == "R" ? 0 : 1, id, coordinate); return; }
         var a = axis.ToUpperInvariant() switch { "X" => 0, "Y" => 1, _ => throw Refused($"deleting a {axis} grid line; only an X line deleted was in the saves") };
         var holder = cs.Field(a == 0 ? "XGrids" : "YGrids")!;
         var lines = holder.Items ?? [];
         var g = lines.FirstOrDefault(l => l.Class is not null && l.Field("Coordinate")!.Double == coordinate && l.Field("GridID")!.Text == id)
             ?? throw new InvalidDataException($"{system} has no {axis} grid line {id} at {N(coordinate)}.");
         if (lines.Count(l => l.Class is not null) < 2) throw Refused($"deleting the last {axis} grid line of {system}, which the saves did not show");
-        var auto = CheckPlanLines(cs, system);
+        // A line SAP2000's table added has no plan line: it goes alone (X8i of X8a, 2026-12-22).
+        var alone = TableLines(cs).Contains(g);
+        var auto = alone ? 0 : CheckPlanLines(cs, system);
         lines.Remove(g);
         Count(holder);
         cs.Items![2 + a].Number = lines.Count(l => l.Class is not null);
-        RebuildPlanLines(cs, auto);
+        if (!alone) RebuildPlanLines(cs, auto);
+    }
+
+    /// <summary>Adds an R or T line (axis 0 or 1; T at an angle in degrees) to a cylindrical system the file has, as SAP2000 26.3's
+    /// Grid Lines table did on S09b's CSYS2 (DD5, Ahmed's PC 2026-12-23: RNEW at 31 and TNEW at 100): a copy of the axis' last
+    /// line with its label, place and looks, put in order, and the count of that axis one more. The plan lines the system
+    /// has (its arcs "R=6 - 1" and rays "T=30") stay as they are: the table gives a new line none.</summary>
+    void AddCylindricalLine(Value cs, string system, int a, string id, double at, bool primary, long color, bool visible, bool? bubbleAtStart)
+    {
+        if (cs.Items![1].Number != 2) throw new InvalidDataException($"{system} is not a cylindrical system: it has no {(a == 0 ? "R" : "T")} lines.");
+        var holder = cs.Field(a == 0 ? "XGrids" : "YGrids")!;
+        var lines = holder.Items ?? [];
+        var last = lines.LastOrDefault(l => l.Class is not null) ?? throw NoTemplate($"{(a == 0 ? "an R" : "a T")} grid line in {system}");
+        if (lines.Any(l => l.Class is not null && l.Field("Coordinate")!.Double == at)) throw new InvalidDataException($"{system} already has {(a == 0 ? "an R" : "a T")} grid line at {N(at)}.");
+        var g = Clone(last);
+        SetText(g.Field("GridID")!, id);
+        SetDouble(g.Field("Coordinate")!, at);
+        g.Items![11].Number = primary ? 1 : 2;
+        g.Field("Color")!.Number = color;
+        g.Items[19].Number = visible ? 1 : 0;
+        // The bubble's end is kept twice (DD5: TNEW at Start has 1 in fields 15 and 16, RNEW at End 0 and 2).
+        if (bubbleAtStart is { } start) { g.Items[15].Number = start ? 1 : 0; g.Items[16].Number = start ? 1 : 2; }
+        var place = lines.FindIndex(l => l.Class is not null && l.Field("Coordinate")!.Double > at);
+        if (place >= 0) lines.Insert(place, g); else lines.Add(g);
+        Count(holder);
+        cs.Items[2 + a].Number = lines.Count(l => l.Class is not null);
+    }
+
+    /// <summary>Deletes an R or T line of a cylindrical system, as SAP2000 26.3's table did (DD6 of DD5, 2026-12-23: RNEW gone):
+    /// the line goes and its axis' count goes down. That line had no plan line; one with plan lines takes them with it
+    /// (its arcs "R=6 - n" or its ray "T=30"), which no save shows yet, so the save says not proven.</summary>
+    void DeleteCylindricalLine(Value cs, string system, int a, string id, double at)
+    {
+        if (cs.Items![1].Number != 2) throw new InvalidDataException($"{system} is not a cylindrical system: it has no {(a == 0 ? "R" : "T")} lines.");
+        var holder = cs.Field(a == 0 ? "XGrids" : "YGrids")!;
+        var lines = holder.Items ?? [];
+        var g = lines.FirstOrDefault(l => l.Class is not null && l.Field("Coordinate")!.Double == at && l.Field("GridID")!.Text == id)
+            ?? throw new InvalidDataException($"{system} has no {(a == 0 ? "R" : "T")} grid line {id} at {N(at)}.");
+        if (lines.Count(l => l.Class is not null) < 2) throw Refused($"deleting the last {(a == 0 ? "R" : "T")} grid line of {system}, which the saves did not show");
+        lines.Remove(g);
+        Count(holder);
+        cs.Items[2 + a].Number = lines.Count(l => l.Class is not null);
+        var plan = cs.Field("GeneralGrids")?.Items;
+        var label = (a == 0 ? "R=" : "T=") + Label(at);
+        if (plan is null || plan.RemoveAll(p => p.Class is not null && (a == 0 ? p.Field("GridID")!.Text.StartsWith(label + " - ", StringComparison.Ordinal) : p.Field("GridID")!.Text == label)) == 0) return;
+        cs.Items[30].Number = plan.Count(p => p.Class is not null);
+        NotProven($"deleting {(a == 0 ? "R" : "T")} grid line {id} of {system}, which has plan lines: only a line without one was in the saves");
+    }
+
+    /// <summary>Moves or turns a system the file has, as SAP2000 26.3's Coordinate Systems table did with S09b's cylindrical
+    /// CSYS2 (DD7, Ahmed's PC 2026-12-23: origin 2, 3, 0 and 30 degrees about Z): its origin, its three angles and its turn
+    /// matrix; its lines are kept in its own axes and the joints in global ones, so nothing else in the file changed. A
+    /// Cartesian or general system keeps the same record, but none was moved in a save, so the save says not proven.</summary>
+    public void PlaceCoordinateSystem(string name, double x, double y, double z, double aboutZ, double aboutY, double aboutX)
+    {
+        var systems = List("CoordSystems");
+        var c = GridSystem(name);
+        if (systems.IndexOf(c) == 0) throw Refused("moving or turning the global system");
+        var f = c.Items!;
+        if (f[1].Number != 2) NotProven($"{(f[1].Number == 3 ? "general" : "Cartesian")} system {name} moved or turned: only a cylindrical one was in the saves");
+        SetDouble(c.Field("X")!, x);
+        SetDouble(c.Field("Y")!, y);
+        SetDouble(c.Field("Z")!, z);
+        SetDouble(f[11], aboutX);
+        SetDouble(f[12], aboutY);
+        SetDouble(f[13], aboutZ);
+        var m = Turn(aboutZ, aboutY, aboutX);
+        var table = f[29].Items ?? throw Refused("a coordinate system with no turn matrix");
+        for (var i = 0; i < 9; i++) SetDouble(table[i], m[i] + 0.0);
+    }
+
+    /// <summary>The X and Y lines of a system without a plan line of their own, when every plan line there is belongs to another line.</summary>
+    static List<Value> TableLines(Value cs)
+    {
+        var plan = (cs.Field("GeneralGrids")?.Items ?? []).Select(g => g.Field("GridID")!.Text).ToHashSet(StringComparer.Ordinal);
+        var lines = GridLines(cs, 0).Select(l => (Line: l, Id: "X=" + Label(l.Field("Coordinate")!.Double))).Concat(GridLines(cs, 1).Select(l => (Line: l, Id: "Y=" + Label(l.Field("Coordinate")!.Double)))).ToList();
+        return plan.Count > 0 && plan.All(p => lines.Exists(l => l.Id == p)) ? lines.Where(l => !plan.Contains(l.Id)).Select(l => l.Line).ToList() : [];
     }
 
     /// <summary>Moves a Z grid line to a new ordinate, as SAP2000 26.3's Grids form does with Glue to Grid Lines off
@@ -289,14 +453,24 @@ public sealed partial class SdbEdits
     /// last linear link, or SAP2000's own z004 record when the model has none, with the name, the 6x6 stiffness and damping
     /// upper triangles (by rows: U1 at 0, U2 at 2, U3 at 5, R1 at 9, R2 at 14, R3 at 20), the DOFs used and the colour
     /// set. Fixed DOFs were not in the saves and are refused by name.</summary>
-    public void AddLinearLink(string name, bool[] dofs, bool[] fixedDofs, double[] stiffness, double[] damping, long color)
+    public void AddLinearLink(string name, bool[] dofs, bool[] fixedDofs, double[] stiffness, double[] damping, long color, byte type = 1, double mass = 0, double weight = 0,
+        (int Dof, double K, double Yield, double Ratio)[]? rubberNonlinear = null,
+        (int Dof, double K, double C, double Exp)[]? damperNonlinear = null, bool fluidDamper = false, double[]? pDelta = null)
     {
+        if (damperNonlinear is { Length: > 0 } && (type != 2 || damperNonlinear.Any(n => n.Dof is not (0 or 1 or 2))))
+            throw Refused($"link property {name}'s nonlinear DOFs; only a Damper - Exponential's U1 and U2 were in the saves (P7, P9)");
+        if (rubberNonlinear is { Length: > 0 } && (type != 6 || rubberNonlinear.Any(n => n.Dof is not (1 or 2))))
+            throw Refused($"link property {name}'s nonlinear DOFs; only a Rubber Isolator's U2 and U3 were in the saves (P7)");
         if (fixedDofs.Any(f => f)) throw Refused($"link property {name} with a fixed DOF; only DOFs with stiffness were in the saves");
         Unlocked();
         var list = List("LinkProperties", create: true);
         if (list.Any(l => l.Field("Name")?.Text.Equals(name, StringComparison.OrdinalIgnoreCase) == true))
             throw new InvalidDataException($"The model already has a link property {name}.");
-        var template = list.LastOrDefault(l => Is(l, "NLLINKPROPARRAY", 5) && l.Field("Nonlinear")!.Items!.All(n => n.Number == 0)) ?? LinkTemplate();
+        // The template is a plain linear link: type byte 1 and no nonlinear flag (the layout's "Fixed" list). A damper or
+        // rubber isolator keeps its nonlinear stiffness and list of 30 there, which a copy would carry over (P15a: CPM-SLDMP's
+        // 50000 and 300 came into a linear CPM-SLLIN built after it).
+        var template = list.LastOrDefault(l => Is(l, "NLLINKPROPARRAY", 5) && l.Field("Nonlinear")!.Items!.All(n => n.Number == 0)
+            && l.Field("Fixed")!.Items!.All(n => n.Number == 0) && Written(l.Items![3]) is { Length: > 0 } t0 && t0[0] == 1) ?? LinkTemplate();
         var link = Clone(template);
         SetText(link.Field("Name")!, name);
         SetText(link.Field("Guid")!, "");
@@ -306,25 +480,228 @@ public sealed partial class SdbEdits
         foreach (var v in k.Concat(c)) SetDouble(v, 0);
         for (var i = 0; i < 6; i++)
         {
-            SetDouble(k[diagonal[i]], dofs[i] ? stiffness[i] : 0);
-            SetDouble(c[diagonal[i]], dofs[i] ? damping[i] : 0);
+            // A nonlinear type keeps its effective stiffness and damping in its own two lists after the notes, not here (P1).
+            SetDouble(k[diagonal[i]], dofs[i] && type == 1 ? stiffness[i] : 0);
+            SetDouble(c[diagonal[i]], dofs[i] && type == 1 ? damping[i] : 0);
             link.Field("Dofs")!.Items![i].Number = dofs[i] ? 1 : 0;
             link.Field("Fixed")!.Items![i].Number = 0;
             link.Field("Nonlinear")!.Items![i].Number = 0;
         }
         link.Field("Color")!.Number = color;
+        // The link type is the first byte after the notes: 1 Linear, 2 Damper - Exponential, 6 Rubber Isolator (P1,
+        // pc-captures/tonight 2026-12-14: CPM-SLLIN, CPM-SLDMP, CPM-SLRUB differ there and in their values only).
+        if (type != 1 || mass != 0 || weight != 0)
+        {
+            var raw = Written(link.Items![3]).ToArray();
+            raw[0] = type;
+            BitConverter.TryWriteBytes(raw.AsSpan(LinkMassAt), mass);
+            BitConverter.TryWriteBytes(raw.AsSpan(LinkWeightAt), weight);
+            if (type != 1)
+                for (var i = 0; i < 6; i++)
+                {
+                    BitConverter.TryWriteBytes(raw.AsSpan(LinkEffectiveKAt + 8 * i), dofs[i] ? stiffness[i] : 0);
+                    BitConverter.TryWriteBytes(raw.AsSpan(LinkEffectiveCAt + 8 * i), dofs[i] ? damping[i] : 0);
+                }
+            link.Items[3].Bytes = raw;
+        }
+        // A Rubber Isolator's nonlinear U2 or U3 (P7, pc-captures/sap-forms 2026-12-14: CPM-SLRUB2 U2 and CPM-SLRUB3 U3):
+        // the DOF's flag in the list after the DOFs used, its stiffness in the third list after the notes (bytes 176 on,
+        // U1 to R3), and its yield strength and post yield stiffness ratio in the list of 30 after the damping, at
+        // [U2 yield, U3 yield, U2 ratio, U3 ratio].
+        foreach (var (dof, nk, yield, ratio) in rubberNonlinear ?? [])
+        {
+            link.Field("Fixed")!.Items![dof].Number = 1;
+            var a = Written(link.Items![3]).ToArray();
+            BitConverter.TryWriteBytes(a.AsSpan(LinkNonlinearKAt + 8 * dof), nk);
+            link.Items[3].Bytes = a;
+            var b = Written(link.Items![6]).ToArray();
+            BitConverter.TryWriteBytes(b.AsSpan(LinkB30At + 8 * (dof - 1)), yield);
+            BitConverter.TryWriteBytes(b.AsSpan(LinkB30At + 8 * (dof + 1)), ratio);
+            link.Items[6].Bytes = b;
+        }
+        // A Damper - Exponential's nonlinear U1 or U2 (P7 CPM-SLDMP2, P9 CPM-DMP8 U1 and CPM-DMP9 U2, pc-captures/sap-forms
+        // 2026-12-14): the flag as a rubber's, TransK in the third list after the notes, TransC at [dof] and CExp at [6 + dof]
+        // of the list of 30 (1 for a DOF that has none). [12] is 1 without a fluid damper (P9) and 2 with one, whose length,
+        // modulus and area are [13] to [15] (P7: 2, 20394323.84, 0.00065, kept as they were).
+        foreach (var (dof, nk, dc, exp) in damperNonlinear ?? [])
+        {
+            link.Field("Fixed")!.Items![dof].Number = 1;
+            var a = Written(link.Items![3]).ToArray();
+            BitConverter.TryWriteBytes(a.AsSpan(LinkNonlinearKAt + 8 * dof), nk);
+            link.Items[3].Bytes = a;
+            var b = Written(link.Items![6]).ToArray();
+            BitConverter.TryWriteBytes(b.AsSpan(LinkB30At + 8 * dof), dc);
+            BitConverter.TryWriteBytes(b.AsSpan(LinkB30At + 8 * (6 + dof)), exp);
+            link.Items[6].Bytes = b;
+        }
+        if (type == 2)
+        {
+            var b = Written(link.Items![6]).ToArray();
+            foreach (var (at, v) in new[] { (12, fluidDamper ? 2.0 : 1.0), (13, 2.0), (14, 20394323.84444841), (15, 0.00065) })
+                BitConverter.TryWriteBytes(b.AsSpan(LinkB30At + 8 * at), v);
+            link.Items[6].Bytes = b;
+        }
+        // P-delta parameters PDM2I, PDM2J, PDM3I, PDM3J: the list of four at byte 245 of the same part (P7 CPM-SLDMP2 0.5, P9 0.3).
+        if (pDelta is { Length: 4 })
+        {
+            var b = Written(link.Items![6]).ToArray();
+            for (var i = 0; i < 4; i++) BitConverter.TryWriteBytes(b.AsSpan(LinkPDeltaAt + 8 * i), pDelta[i]);
+            link.Items[6].Bytes = b;
+        }
         list.Add(link);
         Recount("LinkProperties");
     }
 
-    /// <summary>True for a link record whose bytes other than name, stiffness, damping, DOFs used and colour are those of
-    /// SAP2000's own new linear link (z004), with no fixed or nonlinear DOF and no coupling.</summary>
+    /// <summary>Changes a link property in place, as the Link/Support Property Data form does (P15a to P15b, pile P01,
+    /// 2026-12-15: CPM-SLLIN U1 stiffness 1000 to 2000 and mass 0.5 to 0.7, CPM-SLRUB U1 100000 to 150000, CPM-SLDMP U1
+    /// damping 300 to 400): only the bytes of the values changed move, and the link keeps its place, name, GUID, notes
+    /// and colour. The record is built twice the way <see cref="AddLinearLink"/> builds a new one, from the old values and
+    /// the new; the bytes in which the two builds differ are the change, and only those are written over the file's
+    /// record, as P15b shows.</summary>
+    /// <summary>A link record, or its part, with the 7 bytes a table-made link has 73 bytes from its end (01 01 00000000 00)
+    /// in the 00 00 that SAP2000 writes there once the link changes (P15a to P15b, 2026-12-15); any other bytes as they are.</summary>
+    static byte[] Changed(byte[] b)
+    {
+        ReadOnlySpan<byte> made = [1, 1, 0, 0, 0, 0, 0];
+        var at = b.Length - 73;
+        if (at < 0 || !b.AsSpan(at, 7).SequenceEqual(made)) at = b.Length - 7; // the part that ends with them
+        if (at < 0 || !b.AsSpan(at, 7).SequenceEqual(made)) return b;
+        return [.. b.AsSpan(0, at), 0, 0, .. b.AsSpan(at + 7)];
+    }
+
+    public void ChangeLinkProperty(string name, Action<SdbEdits, string> asWas, Action<SdbEdits, string> asNow)
+    {
+        Unlocked();
+        var list = List("LinkProperties");
+        var place = list.FindIndex(l => l.Field("Name")?.Text == name);
+        if (place < 0) throw new InvalidDataException($"The file has no link property {name}.");
+        var old = list[place];
+        const string was = "\u0001was", now = "\u0001now";
+        asWas(this, was);
+        asNow(this, now);
+        var built = list.First(l => l.Field("Name")?.Text == was);
+        var fresh = list.First(l => l.Field("Name")?.Text == now);
+        list.Remove(built);
+        list.Remove(fresh);
+        Recount("LinkProperties");
+        foreach (var v in new[] { built, fresh })
+        {
+            SetText(v.Field("Name")!, name);
+            SetText(v.Field("Guid")!, old.Field("Guid")!.Text);
+            SetText(v.Field("Notes")!, old.Field("Notes")!.Text);
+            v.Field("Color")!.Number = old.Field("Color")!.Number;
+        }
+        static byte[] Bytes(Value v) { using var ms = new MemoryStream(); RecordReader.Write(v, ms); return ms.ToArray(); }
+        // A link property made by table import has 01 01 00000000 00 73 bytes from its end; once SAP2000 changes
+        // it, those 7 bytes are 00 00 (P15a to P15b, all three links, 2026-12-15). Every changed record takes the short form.
+        var (bw, bn, bo) = (Changed(Bytes(built)), Changed(Bytes(fresh)), Changed(Bytes(old)));
+        if (bw.Length != bo.Length || bn.Length != bo.Length)
+            throw Refused($"a change to link property {name}: its record is not of the length the writer builds ({bo.Length} bytes, built {bw.Length})");
+        // Only the bytes the change moves are written over the file's record; every other byte stays the file's (P15b:
+        // a damper made through the tables keeps 0 where one made in the window has 1 in its list of 30).
+        var patched = (byte[])bo.Clone();
+        for (var i = 0; i < bo.Length; i++) if (bw[i] != bn[i]) patched[i] = bn[i];
+        var changed = Model.Layouts.ReadRecord(patched, Model.Version);
+        // A damper made by table import with FLDamper=Yes keeps 0 at [12] of its list of 30 (P15a shows it as Yes); once
+        // SAP2000 changes it, [12] is 2 like a damper made in the window (P15b CPM-SLDMP, 2026-12-15).
+        if (Written(changed.Items![3])[0] == 2 && BitConverter.ToDouble(Written(changed.Items[6]), LinkB30At + 8 * 12) == 0)
+        {
+            var b = Written(changed.Items[6]).ToArray();
+            BitConverter.TryWriteBytes(b.AsSpan(LinkB30At + 8 * 12), 2.0);
+            changed.Items[6].Bytes = b;
+        }
+        list[place] = changed;
+    }
+
+    /// <summary>Takes a link property out of the file's list. Link objects name theirs by place: a later
+    /// one's place moves down one (X4b of X4a, 2026-12-22: LP1 deleted, L1 and L2 on LP2). A property a link has is refused, as
+    /// SAP2000 keeps it.</summary>
+    public void DeleteLinkProperty(string name)
+    {
+        Unlocked();
+        var list = List("LinkProperties");
+        var p = list.FindIndex(l => l.Field("Name")?.Text == name);
+        if (p < 0) throw new InvalidDataException($"The file has no link property {name}.");
+        LinkPropertyGoes(3, p + 1, $"link property {name}");
+        list.RemoveAt(p);
+        Recount("LinkProperties");
+    }
+
+    /// <summary>A link's total mass and weight in the bytes after its notes (P1, pc-captures/tonight 2026-12-14: CPM-SLLIN
+    /// Mass 0.5 and Weight 4.9, in the model's units, at bytes 4 and 41).</summary>
+    const int LinkMassAt = 4, LinkWeightAt = 41;
+
+    public static (double Mass, double Weight) LinkMassWeight(Value link) => Written(link.Items![3]) is { Length: >= LinkWeightAt + 8 } b
+        ? (BitConverter.ToDouble(b, LinkMassAt), BitConverter.ToDouble(b, LinkWeightAt)) : (0, 0);
+
+    /// <summary>A nonlinear type's effective stiffness and damping, U1 to R3, in the bytes after the notes (P1: CPM-SLRUB
+    /// 1111, 222, 223 and 0, 0.011, 0.012; CPM-SLDMP 777 and 5.5), each a list of six (01 06000000) starting 5 bytes before.</summary>
+    internal const int LinkEffectiveKAt = 70, LinkEffectiveCAt = 123, LinkNonlinearKAt = 176, LinkB30At = 5, LinkPDeltaAt = 250;
+
+    /// <summary>A Damper - Exponential's nonlinear DOF (P7, P9): null when the DOF is linear.</summary>
+    public static (double K, double C, double Exp)? DamperNonlinear(Value link, int dof)
+    {
+        if (dof is not (0 or 1 or 2) || LinkTypeByte(link) != 2 || link.Field("Fixed")!.Items![dof].Number == 0) return null;
+        var a = Written(link.Items![3]); var b = Written(link.Items![6]);
+        return (BitConverter.ToDouble(a, LinkNonlinearKAt + 8 * dof), BitConverter.ToDouble(b, LinkB30At + 8 * dof), BitConverter.ToDouble(b, LinkB30At + 8 * (6 + dof)));
+    }
+
+    /// <summary>A damper's fluid damper flag (P7, P9: [12] of the list of 30 is 2 with one, 1 without; P1's CPM-SLDMP, made by table, 0 and exported as Yes).</summary>
+    public static bool FluidDamper(Value link) => BitConverter.ToDouble(Written(link.Items![6]), LinkB30At + 8 * 12) is 2 or 0;
+
+    /// <summary>True when a damper holds P7's fluid damper length, modulus and area, false when it holds none (P1).</summary>
+    public static bool FluidValues(Value link) => BitConverter.ToDouble(Written(link.Items![6]), LinkB30At + 8 * 13) != 0;
+
+    /// <summary>PDM2I, PDM2J, PDM3I, PDM3J (P7, P9).</summary>
+    public static double[] LinkPDelta(Value link) => Written(link.Items![6]) is var b ? [.. Enumerable.Range(0, 4).Select(i => BitConverter.ToDouble(b, LinkPDeltaAt + 8 * i))] : [];
+
+    /// <summary>A Rubber Isolator's nonlinear U2 or U3 (P7: CPM-SLRUB2, CPM-SLRUB3): null when the DOF is linear.</summary>
+    public static (double K, double Yield, double Ratio)? RubberNonlinear(Value link, int dof)
+    {
+        if (dof is not (1 or 2) || LinkTypeByte(link) != 6 || link.Field("Fixed")!.Items![dof].Number == 0) return null;
+        var a = Written(link.Items![3]); var b = Written(link.Items![6]);
+        return (BitConverter.ToDouble(a, LinkNonlinearKAt + 8 * dof), BitConverter.ToDouble(b, LinkB30At + 8 * (dof - 1)), BitConverter.ToDouble(b, LinkB30At + 8 * (dof + 1)));
+    }
+
+    public static (double K, double C) LinkEffective(Value link, int dof) => Written(link.Items![3]) is { Length: > LinkEffectiveCAt + 48 } b
+        ? (BitConverter.ToDouble(b, LinkEffectiveKAt + 8 * dof), BitConverter.ToDouble(b, LinkEffectiveCAt + 8 * dof)) : (0, 0);
+
+    /// <summary>A plain link's type byte: 1 Linear, 6 Rubber Isolator with only linear DOFs (P1).</summary>
+    public static int LinkTypeByte(Value link) => Written(link.Items![3]) is { Length: > 0 } b ? b[0] : 0;
+
     public static bool IsPlainLinearLink(Value link)
     {
         if (!Is(link, "NLLINKPROPARRAY", 5)) return false;
         var t = LinkTemplate();
-        foreach (var f in new[] { 3, 6, 10, 12 }) if (!Written(link.Items![f]).AsSpan().SequenceEqual(Written(t.Items![f]))) return false;
-        if (link.Field("Fixed")!.Items!.Any(v => v.Number != 0) || link.Field("Nonlinear")!.Items!.Any(v => v.Number != 0)) return false;
+        foreach (var f in new[] { 3, 6, 10, 12 })
+        {
+            var mine = Written(link.Items![f]).ToArray();
+            if (f == 3 && mine.Length > LinkEffectiveCAt + 48 && mine[0] is 2 or 6)
+            {
+                // A Rubber Isolator with linear DOFs only (P1): its type and its effective stiffness and damping lists.
+                mine[0] = Written(t.Items![f])[0];
+                Array.Clear(mine, LinkEffectiveKAt, 48);
+                Array.Clear(mine, LinkEffectiveCAt, 48);
+                Array.Clear(mine, LinkNonlinearKAt, 48);
+            }
+            if (f == 6 && LinkTypeByte(link) == 6 && mine.Length >= LinkB30At + 32) Array.Clear(mine, LinkB30At, 32); // nonlinear U2/U3 yield and ratio (P7)
+            if (f == 6 && mine.Length >= LinkPDeltaAt + 32) Array.Clear(mine, LinkPDeltaAt, 32); // P-delta, read on its own (P7, P9)
+            if (f == 6 && LinkTypeByte(link) == 2 && mine.Length >= LinkB30At + 128)
+            {
+                // A damper's TransC, CExp and fluid damper values (P7, P9), read on their own; only P7's fluid damper values pass, or none (P1).
+                var tb = Written(t.Items![6]);
+                var fluid = mine.AsSpan(LinkB30At + 8 * 13, 24).ToArray();
+                var proven = new byte[24];
+                BitConverter.TryWriteBytes(proven.AsSpan(0), 2.0); BitConverter.TryWriteBytes(proven.AsSpan(8), 20394323.84444841); BitConverter.TryWriteBytes(proven.AsSpan(16), 0.00065);
+                if (!fluid.AsSpan().SequenceEqual(proven) && fluid.Any(x => x != 0)) return false;
+                tb.AsSpan(LinkB30At, 128).CopyTo(mine.AsSpan(LinkB30At));
+            }
+            if (f == 3 && mine.Length >= LinkWeightAt + 8) { Array.Clear(mine, LinkMassAt, 8); Array.Clear(mine, LinkWeightAt, 8); } // mass and weight are read on their own
+            if (!Changed(mine).AsSpan().SequenceEqual(Changed(Written(t.Items![f]).ToArray()))) return false;
+        }
+        // The list after the DOFs used is a Rubber Isolator's nonlinear U2/U3 and a damper's U1 to U3 flags (P7, P9); any other one is not learnt.
+        var rubber = LinkTypeByte(link) == 6;
+        if (link.Field("Fixed")!.Items!.Select((v, i) => (v, i)).Any(x => x.v.Number != 0 && !(rubber && x.i is 1 or 2) && !(LinkTypeByte(link) == 2 && x.i is 0 or 1 or 2)) || link.Field("Nonlinear")!.Items!.Any(v => v.Number != 0)) return false;
         int[] diagonal = [0, 2, 5, 9, 14, 20];
         for (var i = 0; i < 21; i++)
             if (!diagonal.Contains(i) && (link.Field("Stiffness")!.Items![i].Double != 0 || link.Field("Damping")!.Items![i].Double != 0)) return false;

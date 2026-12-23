@@ -215,8 +215,10 @@ public sealed partial class EdbEdits
         var frames = List(ObjectsSection, FrameList, "frames");
         var shells = List(ObjectsSection, ShellList, "areas");
         foreach (var j in joints) if (!Is(j, "Joint", 8)) throw Refused($"joint {j.Items![JName].Text} of format {j.Format}");
-        foreach (var f in frames) if (!Is(f, "Frame", 17)) throw Refused($"frame {f.Items![FName].Text} of format {f.Format}");
-        foreach (var s in shells) if (!Is(s, "Shell", 30)) throw Refused($"area {s.Items![SName].Text} of format {s.Format}");
+        // SAFE 20.1's Frame@14 and Shell@28 keep the fields a new story touches where ETABS's do (the ones SetStoryHeight moves
+        // there); no save of SAFE's own shows a story added (Ahmed 2026-12-23).
+        foreach (var f in frames) if (!Is(f, "Frame", FrameFormat)) throw Refused($"frame {f.Items![FName].Text} of format {f.Format}");
+        foreach (var s in shells) if (!Is(s, "Shell", ShellFormat)) throw Refused($"area {s.Items![SName].Text} of format {s.Format}");
         foreach (var a in Model.Section(LoadsSection).All("AutoSeismicLoad")) if (a.Format != 10) throw Refused($"an auto seismic load of format {a.Format}");
         foreach (var a in Model.Section(LoadsSection).All("AutoWindLoad")) if (a.Format != 11) throw Refused($"an auto wind load of format {a.Format}");
 
@@ -300,8 +302,9 @@ public sealed partial class EdbEdits
 
         foreach (var bay in spans) bay.Items![6].Number++;
         foreach (var j in joints) { if (j.Items![JStory].Number >= number) j.Items[JStory].Number++; if (k == 0 && j.Items[20].Items is { Count: > 0 } flags) flags[0].Number = 0; }
-        foreach (var f in frames) { if (f.Items![FStory].Number >= number) f.Items[FStory].Number++; if (k == 0 && f.Items[127].Items is { Count: > 0 } flags) flags[0].Number = 0; }
+        foreach (var f in frames) { if (f.Items![FStory].Number >= number) f.Items[FStory].Number++; if (k == 0 && f.Items[FAt(127)].Items is { Count: > 0 } flags) flags[0].Number = 0; }
         foreach (var s in shells) { if (s.Items![SStory].Number >= number) s.Items[SStory].Number++; if (k == 0 && s.Items[64].Items is { Count: > 0 } flags) flags[0].Number = 0; }
+        foreach (var n in TendonStories().Concat(GaugeStories())) if (n.Number >= number) n.Number++;
         foreach (var w in Model.Section(DesignSection).All("WallOverwrite")) if (w.Field("StoryNumber") is { Number: > 0 } n && n.Number >= number) n.Number++;
         foreach (var a in Model.Section(LoadsSection).All("AutoSeismicLoad")) foreach (var i in new[] { 20, 22 }) if (a.Items![i].Number >= number) a.Items[i].Number++;
         foreach (var a in Model.Section(LoadsSection).All("AutoWindLoad")) foreach (var i in new[] { 11, 13 }) if (a.Items![i].Number >= number) a.Items[i].Number++;
@@ -347,8 +350,15 @@ public sealed partial class EdbEdits
         }
         SetDouble(story.Field("Elevation")!, underElevation + height);
         BitConverter.GetBytes(underElevation + height).CopyTo(guide.Items![2].Bytes, GuideOrdinate);
+        NotProven($"story {name} added");
         Changed();
     }
+
+    /// <summary>The story number each tendon keeps, counted from the top as a joint's: it moves with a story added or deleted
+    /// above it (a tendon on Story1 read as on no story once a story was put on top, 2026-12-23).</summary>
+    IEnumerable<Value> TendonStories() => (Model.Section(ObjectsSection).Items is { Count: > EdbModel.TendonList } all ? all[EdbModel.TendonList].Items ?? [] : [])
+        .Select(t => t.Field("Story")).OfType<Value>();
+
     /// <summary>Deletes the top story once the objects on it are gone, as ETABS 23.2 saved S04 of Ahmed's run copy (Edit
     /// Stories > Delete Story > Delete Existing Structure at Story, ROOF-TOC): the story record and its level guide go, the
     /// tower's counts drop by one, every story number below goes one up, and what is on the new top story is on the top
@@ -470,6 +480,7 @@ public sealed partial class EdbEdits
         foreach (var j in joints) { if (j.Items![JStory].Number > number) j.Items[JStory].Number--; if (k == 0 && j.Items[JStory].Number == 1 && j.Items[20].Items is { Count: > 0 } flags) flags[0].Number = 1; }
         foreach (var f in frames) { if (f.Items![FStory].Number > number) f.Items[FStory].Number--; if (k == 0 && f.Items[FStory].Number == 1 && f.Items[8].Number != 3 && f.Items[127].Items is { Count: > 0 } flags) flags[0].Number = 1; }
         foreach (var sh in shells) { if (sh.Items![SStory].Number > number) sh.Items[SStory].Number--; if (k == 0 && sh.Items[SStory].Number == 1 && sh.Items[64].Items is { Count: > 0 } flags) flags[0].Number = 1; }
+        foreach (var n in TendonStories().Concat(GaugeStories())) if (n.Number > number) n.Number--;
         foreach (var w in Model.Section(DesignSection).All("WallOverwrite")) if (w.Field("StoryNumber") is { Number: > 0 } n && n.Number > number) n.Number--;
         foreach (var a in Model.Section(LoadsSection).All("AutoSeismicLoad")) foreach (var i in new[] { 20, 22 }) if (a.Items![i].Number > number) a.Items[i].Number--;
         foreach (var a in Model.Section(LoadsSection).All("AutoWindLoad")) foreach (var i in new[] { 11, 13 }) if (a.Items![i].Number > number) a.Items[i].Number--;
@@ -544,7 +555,17 @@ public sealed partial class EdbEdits
             SetStoryRange(copy, null, null);
         }
         systems.Add(copy);
+        SetGridSystemCount(systems.Count);
         Changed();
+    }
+
+    /// <summary>Section 1 field 34 is the count of grid systems, before their list in 35: ETABS 23.2 Ultimate's own second
+    /// system (G5 of 2026-12-14, verify/etabs-forms/v2) has 2 there, and a file with 1 and two systems showed only G1.</summary>
+    void SetGridSystemCount(int count)
+    {
+        var s1 = Model.Section(1).Items!;
+        if (s1[GridSystemList - 1].Kind is not (Kind.Int32 or Kind.Int16 or Kind.Byte or Kind.Int64)) throw Refused($"the grid system count, whose field {GridSystemList - 1} is a {s1[GridSystemList - 1].Kind}");
+        s1[GridSystemList - 1].Number = count;
     }
 
     static long I(Value g, int field) => g.Items![field].Number;
@@ -587,8 +608,10 @@ public sealed partial class EdbEdits
         var stories = Stories();
         int Place(string name) => stories.FindIndex(s => s.Field("Name")!.Text == name) + 1 is var n and > 0 ? n : throw new InvalidDataException($"The model has no story {name}.");
         var all = top is null && bottom is null;
-        int t = all ? 1 : Place(top ?? stories[0].Field("Name")!.Text), b = all ? stories.Count : Place(bottom ?? stories[^1].Field("Name")!.Text);
-        if (t > b) throw Refused($"a grid system shown from {top} down to {bottom}, which is above it");
+        // All stories is the flag with no top or bottom: ETABS 23.2 Ultimate's own new system (G5 of 2026-12-14,
+        // verify/etabs-forms/v2) has 1 and zeros, and a range of 1 to the story count there made ETABS drop the system.
+        int t = all ? 0 : Place(top ?? stories[0].Field("Name")!.Text), b = all ? 0 : Place(bottom ?? stories[^1].Field("Name")!.Text);
+        if (!all && t > b) throw Refused($"a grid system shown from {top} down to {bottom}, which is above it");
         var tail = new byte[9];
         tail[0] = (byte)(all ? 1 : 0);
         BitConverter.GetBytes(t).CopyTo(tail, 1);
@@ -608,12 +631,50 @@ public sealed partial class EdbEdits
         if (g == systems[0]) throw Refused($"deleting grid system {system}, the model's first");
         var at = systems.IndexOf(g);
         systems.RemoveAt(at);
+        SetGridSystemCount(systems.Count);
         // The later systems move up one: their own number in what ETABS draws.
         for (var i = at; i < systems.Count; i++)
         {
             foreach (var line in systems[i].Items![GridSystemDrawing].All("GridLine")) if (line.Items is { Count: > 1 } f) f[1].Number = i + 1;
             foreach (var point in systems[i].Items![GridSystemDrawing].All("GridPoint")) if (point.Items is { Count: > 2 } f) f[2].Number = i + 1;
         }
+        Changed();
+    }
+
+    /// <summary>Adds a general grid line to a grid system, from X1, Y1 to X2, Y2 in the system's own axes, as E7's GG1 in G2
+    /// (ETABS 23.2, 2026-12-14; Ahmed 2026-12-23): a guide of its own list, whose block of 72 bytes has the four numbers
+    /// from byte 16 where an X or Y line has only its ordinate at byte 8. The list ETABS draws from is made again by the
+    /// program, as for an X or Y line added (series 3's 167).</summary>
+    public void AddGeneralGridLine(string? system, string id, double x1, double y1, double x2, double y2, bool bubbleAtEnd, bool visible)
+    {
+        var g = GridSystem(system);
+        if (I(g, GridSystemType) != 1) throw Refused($"a general grid line in {g.Field("Name")!.Text}, which is not cartesian");
+        if (x1 == x2 && y1 == y2) throw Refused($"general grid line {id}, whose two ends are at one place");
+        var lines = g.Items![GridSystemGeneral].Items ?? [];
+        if (lines.Any(l => l.Field("Name")?.Text == id)) throw Refused($"a second general grid line {id} in {g.Field("Name")!.Text}");
+        var template = GridSystems().SelectMany(s => new[] { GridSystemGeneral, GridXList, GridYList, GridOtherList }.SelectMany(f => s.Items![f].Items ?? [])).FirstOrDefault(IsGuide)
+            ?? throw NoTemplate($"a grid line of {g.Field("Name")!.Text}");
+        var copy = template.Clone();
+        SetText(copy.Items![0], id);
+        SetText(copy.Items[1], Guid.NewGuid().ToString("D"));
+        var block = copy.Items[2].Bytes;
+        double[] at = [0, 0, x1, y1, x2, y2];
+        for (var i = 0; i < at.Length; i++) BitConverter.GetBytes(at[i]).CopyTo(block, i * 8);
+        SetBubble(copy, bubbleAtEnd, visible);
+        lines.Add(copy);
+        g.Items[GridSystemGeneral].Items = lines;
+        g.Items[GridSystemGeneralCount].Number = lines.Count;
+        Changed();
+    }
+
+    /// <summary>Takes a general grid line out of its system and counts the rest.</summary>
+    public void DeleteGeneralGridLine(string? system, string id)
+    {
+        var g = GridSystem(system);
+        var lines = g.Items![GridSystemGeneral].Items ?? [];
+        lines.Remove(Guide(lines, id));
+        g.Items[GridSystemGeneralCount].Number = lines.Count;
+        if (lines.Count == 0) g.Items[GridSystemGeneral].Items = null;
         Changed();
     }
 
@@ -672,6 +733,44 @@ public sealed partial class EdbEdits
         l.Remove(r);
         g.Field(count)!.Number = l.Count;
         if (l.Count == 0) g.Field(list)!.Items = null;
+        Changed();
+    }
+
+    /// <summary>Takes a floor's user mesh off (Edit > Edit Shells > Remove User Mesh From Shell Object): field 96 back to
+    /// 0 and no mesh points or quads, the floor as it was before SetUserMesh gave it the mesh G04 shows, and as a floor of
+    /// the run copy is when ETABS drops its analysis mesh (R00 to R10, field 96 from 2 to 0).</summary>
+    public void RemoveUserMesh(string area)
+    {
+        var shell = Find(List(ObjectsSection, ShellList, "areas"), SName, area, "area", "Shell", ShellFormat).Items!;
+        var count = shell.FindIndex(v => v.Name == "NumMeshPoints");
+        if (count < 1 || shell[count - 1].Kind != Kind.Int32 || shell[count + 2].Name != "NumMeshElements") throw NoTemplate("an area's user mesh fields");
+        if (shell[count - 1].Number != 1) throw Refused($"taking a user mesh off area {area}, which has none");
+        shell[count - 1].Number = 0;
+        shell[count].Number = 0;
+        shell[count + 2].Number = 0;
+        foreach (var list in new[] { shell[count + 1], shell[count + 3] }) { list.Items = null; list.Rows = list.Columns = 0; }
+        Changed();
+    }
+
+    /// <summary>A floor's user mesh (Edit > Edit Shells > Merge Shells to Create User Mesh), as ETABS 23.2 Ultimate saved
+    /// G04 (2026-12-14: four pieces of a 2 x 2 divide merged into one floor of 8 corners): field 96 = 1, the mesh points
+    /// (Internal Mesh Point x, y, z) and its quads (Internal Mesh, four 1-based point numbers) after their counts.</summary>
+    public void SetUserMesh(string area, IReadOnlyList<double[]> points, IReadOnlyList<int[]> quads)
+    {
+        var shell = Find(List(ObjectsSection, ShellList, "areas"), SName, area, "area", "Shell", ShellFormat).Items!;
+        var count = shell.FindIndex(v => v.Name == "NumMeshPoints");
+        if (count < 1 || shell[count - 1].Kind != Kind.Int32 || shell[count + 2].Name != "NumMeshElements") throw NoTemplate("an area's user mesh fields");
+        if (quads.Any(q => q.Length != 4 || q.Any(n => n < 1 || n > points.Count))) throw Refused("a user mesh element that is not four of its points");
+        shell[count - 1].Number = 1;
+        shell[count].Number = points.Count;
+        shell[count + 1].Items = points.Select(p => new Value { Kind = Kind.Record, Class = "Internal Mesh Point", Format = 1, Items =
+            [
+                new() { Kind = Kind.Double, Name = "X", Bytes = BitConverter.GetBytes(p[0]) },
+                new() { Kind = Kind.Double, Name = "Y", Bytes = BitConverter.GetBytes(p[1]) },
+                new() { Kind = Kind.Double, Name = "Z", Bytes = BitConverter.GetBytes(p[2]) },
+            ] }).ToList();
+        shell[count + 2].Number = quads.Count;
+        shell[count + 3].Items = quads.Select(q => new Value { Kind = Kind.Record, Class = "Internal Mesh", Format = 1, Items = q.Select(n => new Value { Kind = Kind.Int32, Number = n }).ToList() }).ToList();
         Changed();
     }
 }

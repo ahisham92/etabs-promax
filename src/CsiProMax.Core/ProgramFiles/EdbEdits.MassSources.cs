@@ -14,6 +14,8 @@ public sealed partial class EdbEdits
 {
     List<Value> MassSources()
     {
+        // SAFE 20.1 (file format 19.16) keeps its mass sources after their count as ETABS does: Ehab's mass-source.FDB, SAFE
+        // 20.1's own Define > Mass Source > Add New, holds MsSrc1 and MsSrc2 there (issue 784, 2026-12-17).
         var item = Model.Section(1).Items is { Count: > 5 } s1 ? s1[5] : null;
         if (item is not { Kind: Kind.List or Kind.ListNoFlag }) throw NoTemplate("section 1's list of mass sources");
         return item.Items ??= [];
@@ -33,8 +35,13 @@ public sealed partial class EdbEdits
         f[5].Number = loads.Count;
         f[6].Items = loads.Count == 0 ? null : loads.Select(l => new Value { Kind = Kind.Int32, Number = PatternIndex(l.Pattern) }).ToList();
         f[7].Items = loads.Count == 0 ? null : loads.Select(l => DoubleValue(l.Scale)).ToList();
-        SetDouble(f[13], move ? moveX : 0);
-        SetDouble(f[14], move ? moveY : 0);
+        // SAFE 20.1 keeps its ratios with the centroid not moved (MsSrc1 and its own new MsSrc2: 0.05 and 0.05), so they stay
+        // as the file has them.
+        if (move || !IsSafe20)
+        {
+            SetDouble(f[13], move ? moveX : 0);
+            SetDouble(f[14], move ? moveY : 0);
+        }
         if (isDefault) foreach (var s in sources) s.Items![11].Number = s == source ? 1 : 0;
         else f[11].Number = 0;
         Changed();

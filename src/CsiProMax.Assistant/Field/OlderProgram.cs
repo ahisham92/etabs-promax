@@ -19,6 +19,14 @@ public static class OlderProgram
     /// <summary>The ETABS version the Engine's forms were copied from, field by field.</summary>
     public static readonly Version FormsFrom = new(23, 2);
 
+    /// <summary>The SAP2000 version the Engine's SAP2000 forms were copied from (pictures and saves of SAP2000 26.3 on
+    /// Ahmed's PC). Measured against ETABS's 23.2, SAP2000 24 was never older, so what it has not (AssignHinge, Frame Hinge
+    /// Assigns 00, SSAbsLen kept at 0.1) failed instead of being named (Ehab's SAP2000 24 probes, issue #802, 2026-12-17).</summary>
+    public static readonly Version Sap2000FormsFrom = new(26, 3);
+
+    /// <summary>The version a program's forms were copied from: SAP2000 26.3, the others ETABS 23.2 as before.</summary>
+    public static Version FormsFromOf(CsiProgram program) => program.Key == CsiProgram.Sap2000.Key ? Sap2000FormsFrom : FormsFrom;
+
     /// <summary>The program's version as its link gives it ("" when it gives none).</summary>
     public static string VersionOf(ICsiLink link)
     {
@@ -27,17 +35,19 @@ public static class OlderProgram
     }
 
     /// <summary>True when the link's program is older than the version its forms were copied from (an unknown version is not older).</summary>
-    public static bool IsOlder(ICsiLink link) => IsOlder(VersionOf(link));
+    public static bool IsOlder(ICsiLink link) => IsOlder(VersionOf(link), FormsFromOf(link.Program));
 
-    public static bool IsOlder(string version)
+    public static bool IsOlder(string version) => IsOlder(version, FormsFrom);
+
+    public static bool IsOlder(string version, Version formsFrom)
     {
         var digits = new string(version.TakeWhile(c => char.IsDigit(c) || c == '.').ToArray()).Trim('.');
-        return Version.TryParse(digits.Contains('.') ? digits : digits + ".0", out var v) && v < FormsFrom;
+        return Version.TryParse(digits.Contains('.') ? digits : digits + ".0", out var v) && v < formsFrom;
     }
 
     /// <summary>The reason for something the program's version does not have, as the report lists it.</summary>
     public static string Why(ICsiLink link, string what) =>
-        $"{what}: {Marker} {link.Program.Name} ({VersionOf(link)}), by its own table and field list; the Engine's forms are {link.Program.Name} {FormsFrom}'s";
+        $"{what}: {Marker} {link.Program.Name} ({VersionOf(link)}), by its own table and field list; the Engine's forms are {link.Program.Name} {FormsFromOf(link.Program)}'s";
 
     /// <summary>
     /// The words an older ETABS writes in its tables for a choice the 23.2 form names in full, each as ETABS 20.0.0's own
@@ -58,6 +68,8 @@ public static class OlderProgram
         ("Independent", "Independent of P and V"),          // Hinge Definitions - Parametric, DefOption
         // ETABS 20.0.0's own tables in the 0.4.114 rerun (Ehab's PC, 2026-12-13, docs/test-reports/0.4.114/RERUN-2026-12-13.md):
         ("Independent", "Independent of P"),                // Hinge Definitions - Parametric - Steel PM2M3, DefOption
+        ("Z Projected", "Z Proj"),                          // SAP2000 24.0.0's Area Loads - Uniform, Dir (issue #802, 2026-12-21)
+        ("+X", "X"), ("+Y", "Y"),                           // SAP2000 24.0.0's Frame Local Axes Assignments 2 - Advanced, CoordDir1 and CoordDir2 (the same)
         ("Create All Sets", "Create All"),                  // Load Pattern Definitions - Auto Wind - ASCE 7-16, ASCECase
         // ETABS 20.0.0 shows a fiber's default stress-strain curve blank in Hinge Definitions - Fiber PM3 / PM2M3, and SSC1
         // in the same table read for editing (0.4.114 rerun on Ehab's PC, 2026-12-13, edits 80 and 81).

@@ -10,7 +10,7 @@ namespace CsiProMax.ProgramFiles;
 /// (fields 6-9, N12 the start's left 1.2); and its design overwrites line. Before this a strip the Engine wrote did not
 /// read back (every-button test 2026-12-06: CPM-STRIP). Only what the captures showed is read: a strip of one segment,
 /// and the overwrites line only for the design values every capture held (Column, RLLF, design Yes, PT ignored No, cover
-/// from the preferences, layer A, no auto widen; tonight's E2 added Middle Strip and Design No), which are the ones the writer gives a new strip (EdbEdits.AddStrip).
+/// from the preferences, layer A, no auto widen; tonight's E2 added Middle Strip and Design No, S1 No Design and Ignore PT Yes), which are the ones the writer gives a new strip (EdbEdits.AddStrip).
 /// </summary>
 public static partial class EdbModel
 {
@@ -57,12 +57,22 @@ public static partial class EdbModel
                 // Field 2 is the layer, 1 A or 2 B (A36's 114 layer B strips as ETABS 23.2 saved them).
                 // Field 3 is the design type (1 Column, 2 Middle: tonight's E2 CPM-ST2) and field 35 the design (0 No: E2
                 // CPM-ST3, whose line has no IGNOREPT word).
-                if (new[] { 4, 7, 9, 10, 11, 12, 31 }.Any(k => f[k].Number != 1) || f[3].Number is not (1 or 2) || f[35].Number is not (0 or 1) || f[2].Number is not (1 or 2) || f[8].Number != 0) continue;
+                // Field 3 at 0 is No Design, saved with field 35 at 0 and written with no DESIGNTYPE word; field 36 is Ignore PT
+                // (1 Yes), written only on a designed strip (S1, 2026-12-14: CPM-SA No Design, CPM-SB IGNOREPT "Yes").
+                // SAFE 20.1's strip (39 fields) keeps Design, Ignore PT and the LLRF in fields 29, 30 and 31 (Ehab's own
+                // table saves strip-ov-design, -ignorept and -llrf of CSA5 on SAFE 20's RC-PN, 2026-12-14: 1 to 0, 0 to 1,
+                // 1 to 0.5, nothing else of the record changed); ETABS's in 35, 36 and 37 with field 31 at 1.
+                var safe20 = program.Trim() == "SAFE" && f.Count <= 42;
+                var (doDesign, ignorePT, llrf) = safe20 ? (29, 30, 31) : (35, 36, 37);
+                if (new[] { 4, 7, 9, 10, 11, 12 }.Concat(safe20 ? [] : new[] { 31 }).Any(k => f[k].Number != 1) || f[3].Number is not (0 or 1 or 2) || f[doDesign].Number is not (0 or 1) || f[2].Number is not (1 or 2) || f[8].Number != 0) continue;
+                var design = f[doDesign].Number == 1;
+                // SAFE 20.1 keeps Design at 1 on a strip made None (Ehab's strip-nocross-nodesign, 2026-12-14): its line has no
+                // DESIGNTYPE word and DESIGN "Yes".
+                if ((f[3].Number == 0 && design && !safe20) || (design && f[ignorePT].Number is not (0 or 1))) continue;
                 var bar = f[14].Number;
                 if (bar < 1 || bar > materials.Count) continue;
-                var design = f[35].Number == 1;
-                lines.Add(["SLABSTRIPDESIGNOVERWRITES", Q(strip.Name), Q(strip.Story), "LAYER", Q(f[2].Number == 2 ? "B" : "A"), "DESIGNTYPE", Q(f[3].Number == 2 ? "Middle" : "Column"), "RLLF", N(D(s, 37)),
-                    "DESIGN", Q(design ? "Yes" : "No"), .. design ? new[] { "IGNOREPT", Q("No") } : [], "REBARMAT", Q(materials[(int)bar - 1]), "COVERTYPE", Q("Preferences")]);
+                lines.Add(["SLABSTRIPDESIGNOVERWRITES", Q(strip.Name), Q(strip.Story), "LAYER", Q(f[2].Number == 2 ? "B" : "A"), .. f[3].Number == 0 ? [] : new[] { "DESIGNTYPE", Q(f[3].Number == 2 ? "Middle" : "Column") }, "RLLF", N(D(s, llrf)),
+                    "DESIGN", Q(design ? "Yes" : "No"), .. design ? new[] { "IGNOREPT", Q(f[ignorePT].Number == 1 ? "Yes" : "No") } : [], "REBARMAT", Q(materials[(int)bar - 1]), "COVERTYPE", Q("Preferences")]);
             }
             if (lines.Count == 0) return;
             Heading("CONCRETE SLAB DESIGN OVERWRITES - STRIP BASED");

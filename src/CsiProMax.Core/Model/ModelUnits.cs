@@ -132,6 +132,8 @@ public static partial class ModelUnits
         // A splice story's height (Story Definitions; Column Splice Overwrites' SpliceHt is a height too) and a section cut's
         // quadrilateral corners (Section Cut Definitions): every-option test of 2026-12-14, 1.5 m kept 1.5 in a model in mm.
         ["SpliceHt"] = Dim.Len, ["QuadX"] = Dim.Len, ["QuadY"] = Dim.Len, ["QuadZ"] = Dim.Len,
+        // The size of a joint's force for punching shear (Joint Loads Assignments - Force), a footing template's column (2026-12-23).
+        ["XDim"] = Dim.Len, ["YDim"] = Dim.Len,
     };
 
     /// <summary>The kind of a program table field, or none.</summary>
@@ -172,6 +174,7 @@ public static partial class ModelUnits
         double[] L(double[] p) => p.Select(v => S(v, Dim.Len)).ToArray();
         foreach (var c in m.Curves ?? []) c.Points = c.Points.Select(L).ToList();
         foreach (var u in m.UserMeshes ?? []) u.Points = u.Points.Select(L).ToList();
+        foreach (var g in m.GeneralGrids ?? []) { g.X1 = S(g.X1, Dim.Len); g.Y1 = S(g.Y1, Dim.Len); g.X2 = S(g.X2, Dim.Len); g.Y2 = S(g.Y2, Dim.Len); }
         foreach (var r in m.ReferencePoints ?? []) { r.X = S(r.X, Dim.Len); r.Y = S(r.Y, Dim.Len); }
         foreach (var r in m.ReferencePlanes ?? []) r.Z = S(r.Z, Dim.Len);
         foreach (var d in m.DimensionLines ?? [])
@@ -215,11 +218,11 @@ public static partial class ModelUnits
         if (m.Extras is { } x)
         {
             foreach (var c in x.Constraints) c.Tolerance = S(c.Tolerance, Dim.Len);
-            foreach (var lane in x.Lanes) { lane.Offset = S(lane.Offset, Dim.Len); lane.Width = S(lane.Width, Dim.Len); }
+            foreach (var lane in x.Lanes) { lane.Offset = S(lane.Offset, Dim.Len); lane.Width = S(lane.Width, Dim.Len); foreach (var k in new[] { "DiscAlong", "DiscAcross" }) if (lane.Data.TryGetValue(k, out var t) && double.TryParse(t, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var d)) lane.Data[k] = S(d, Dim.Len).ToString("R", System.Globalization.CultureInfo.InvariantCulture); }
             foreach (var v in x.Vehicles)
             {
                 v.Uniform = S(v.Uniform, Dim.PerLen);
-                foreach (var axle in v.Axles) { axle.Load = S(axle.Load, Dim.Force); axle.Spacing = S(axle.Spacing, Dim.Len); }
+                foreach (var axle in v.Axles) { axle.Load = S(axle.Load, Dim.Force); axle.Spacing = S(axle.Spacing, Dim.Len); axle.Max = S(axle.Max, Dim.Len); axle.Uniform = S(axle.Uniform, Dim.PerLen); }
             }
             foreach (var s in x.Strips)
             {
@@ -285,6 +288,10 @@ public static partial class ModelUnits
     // A line of a section kept word for word: the numbers after the keywords this file knows, in place.
     private static string RawLine(string line, string heading, Func<Dim, double> k)
     {
+        // An area's connectivity line holds no value with units: AREA "x" AREA 4 ... is an opening's corner count, not an
+        // area (draw_opening on 00-base in mm, shown in m: the count became 4000000 and the save refused the opening,
+        // every-option test 2026-12-16).
+        if (heading == "AREA CONNECTIVITIES") return line;
         // The rebar sizes' names are numbers too ("REBARDEFINITION "12" AREA ..."): only a keyword's own number changes.
         return KeyNumber().Replace(line, mt =>
         {
@@ -292,11 +299,18 @@ public static partial class ModelUnits
             // A Section Designer shape line is a section's own line too: its D, B and T, and where the shape sits (XC, YC),
             // are lengths (a Copy to SD Section's lines, every-button test 2026-12-06).
             var sd = heading == SectionDesigner.Heading && mt.Groups[2].Value is "D" or "B" or "T" or "XC" or "YC";
-            var d = sd ? Dim.Len : mt.Groups[2].Value.Length < 2 ? Dim.None : KeywordDim(mt.Groups[2].Value);
+            // A tendon's lines (TENDON, TENDONHL, TENDONSP, TENDONVP): its plan points, support points, span lengths and
+            // heights, datum offset and least radius are lengths (every-option test of 2026-12-15: draw_tendon in m on a
+            // model in mm kept GLOBALZ 6 on a story at 6000).
+            var tendon = heading.StartsWith("TENDON ", StringComparison.Ordinal) && TendonLengths.Contains(mt.Groups[2].Value);
+            var d = sd || tendon ? Dim.Len : mt.Groups[2].Value.Length < 2 ? Dim.None : KeywordDim(mt.Groups[2].Value);
             if (d.IsNone || !double.TryParse(mt.Groups[4].Value, NumberStyles.Float, Inv, out var v)) return mt.Value;
             return mt.Groups[1].Value + mt.Groups[2].Value + mt.Groups[3].Value + Text(v * k(d));
         });
     }
+
+    // The tendon lines' lengths, as ETABS 23 writes them (samples/etabs-PT-SL-v23-edited.e2k).
+    private static readonly HashSet<string> TendonLengths = new(StringComparer.Ordinal) { "GLOBALX", "GLOBALY", "GLOBALZ", "L", "ZL", "ZC", "ZR", "DATUMOFFSET", "MINCRADIUS" };
 
     [GeneratedRegex(@"(^|\s)([A-Z][A-Z0-9%]*)(\s+)(-?(?:\d+\.?\d*|\.\d+)(?:[Ee][+-]?\d+)?)(?=\s|$)")]
     private static partial Regex KeyNumber();
@@ -315,7 +329,7 @@ public static partial class ModelUnits
                             double.TryParse(x, NumberStyles.Float, Inv, out var n) ? Text(n * k(Dim.Len)) : x))))));
                         continue;
                     }
-                    var d = EtabsLoadTables.FieldDim(table, key) ?? FrameTableShapes.FieldDim(key, row) ?? FieldDim(key);
+                    var d = SafeKept.Has(table) ? SafeKept.DimOf(key) : EtabsLoadTables.FieldDim(table, key) ?? FrameTableShapes.FieldDim(key, row) ?? FieldDim(key);
                     if (d.IsNone || !double.TryParse(row[key], NumberStyles.Float, Inv, out var v)) continue;
                     row[key] = Text(v * k(d));
                 }

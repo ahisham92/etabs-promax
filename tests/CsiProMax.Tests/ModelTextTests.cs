@@ -44,6 +44,7 @@ static class ModelTextTests
             var list = Run(link, "model_text", new { })["sections"]!.AsArray().Select(s => s!["section"]!.GetValue<string>()).ToList();
             foreach (var h in new[] { "STORIES - IN SEQUENCE FROM TOP", "POINT COORDINATES", "LINE CONNECTIVITIES", "LOAD PATTERNS", "LOAD CASES" })
                 Check(list.Contains(h), h + " is listed: " + string.Join(", ", list));
+            var was = E2kWriter.SavedAt;
             E2kWriter.SavedAt = new DateTime(2026, 1, 1);
             var before = E2kWriter.Write(link.Model);
             foreach (var h in list.Where(h => h != "PROGRAM INFORMATION"))
@@ -54,7 +55,7 @@ static class ModelTextTests
                 Check(a["changes"]!.AsObject().Count == 0, h + " written back as it is changed: " + a.ToJsonString());
             }
             var now = E2kWriter.Write(link.Model);
-            E2kWriter.SavedAt = null;
+            E2kWriter.SavedAt = was;
             Check(now == before, "the model text is the same after writing every section back: " + string.Join(" | ", now.Split('\n').Except(before.Split('\n')).Take(4)) + " <> " + string.Join(" | ", before.Split('\n').Except(now.Split('\n')).Take(4)));
         });
 

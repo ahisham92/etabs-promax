@@ -31,8 +31,10 @@ public static class TableCarry
     /// <summary>One table as the program gives it: field names and rows of values in that order.</summary>
     public sealed record Table(IReadOnlyList<string> Fields, IReadOnlyList<string[]> Rows);
 
-    /// <summary>Fields that only number or tag an object for the program's own bookkeeping: never carried, never keys.</summary>
-    private static readonly HashSet<string> Bookkeeping = new(StringComparer.OrdinalIgnoreCase) { "GUID", "ObjGUID", "UniqueName", "UniqueNameI", "UniqueNameJ" };
+    /// <summary>Fields that only number or tag an object for the program's own bookkeeping: never carried, never keys. CaseStatus is
+    /// a load case's run state ("Not Run", then "Finished"): it alone put every row of SAP2000's Load Case Definitions back in each of
+    /// Ehab's SAP2000 24 runs (issue #802, 2026-12-23).</summary>
+    private static readonly HashSet<string> Bookkeeping = new(StringComparer.OrdinalIgnoreCase) { "GUID", "ObjGUID", "UniqueName", "UniqueNameI", "UniqueNameJ", "CaseStatus" };
 
     /// <summary>
     /// Tables never carried. Program Control holds the program's current units (the units it shows, not the model's) and
@@ -79,6 +81,13 @@ public static class TableCarry
 
     private static bool Unique(Table t, List<string> keys) => t.Rows.Select(r => RowKey(t, r, keys)).Distinct().Count() == t.Rows.Count;
 
+    /// <summary>The library file a SAP2000 frame section came from: SAP2000 points it to its own install folder on every import, and the
+    /// section's own values are in the row. Putting "Frame Section Properties 01 - General" back for it alone made SAP2000 24 answer 1 with
+    /// no log and lose every result table until it was started again (Ehab's probe on SAP2000 24.0.0, issue #802, 2026-12-23).</summary>
+    private static bool LibraryPath(string program, string table, string field) =>
+        program.Equals("sap2000", StringComparison.OrdinalIgnoreCase) && field.Equals("FileName", StringComparison.OrdinalIgnoreCase)
+        && table.StartsWith("Frame Section Properties 01", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>
     /// What of <paramref name="before"/> (the program's tables of its own model) is missing from or different in
     /// <paramref name="after"/> (the same tables once the program opened CSI ProMax's text file of the model).
@@ -114,7 +123,7 @@ public static class TableCarry
                 {
                     if (!byKey.TryGetValue(RowKey(a, r, keys), out var q) || q.Count == 0) { rows.Add(Whole(r)); continue; }
                     var other = q.Dequeue();
-                    var changed = fields.Where(f => !keys.Contains(f, StringComparer.OrdinalIgnoreCase) && (IndexOf(b.Fields, f) < 0 || !Same(Value(a, r, f), Value(b, other, f), scale[f]))).ToList();
+                    var changed = fields.Where(f => !keys.Contains(f, StringComparer.OrdinalIgnoreCase) && !LibraryPath(program, key, f) && (IndexOf(b.Fields, f) < 0 || !Same(Value(a, r, f), Value(b, other, f), scale[f]))).ToList();
                     if (changed.Count == 0) continue;
                     var row = keys.ToDictionary(k => k, k => Value(a, r, k), StringComparer.OrdinalIgnoreCase);
                     foreach (var f in changed) row[f] = Value(a, r, f);

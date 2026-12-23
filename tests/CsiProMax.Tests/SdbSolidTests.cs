@@ -1,3 +1,5 @@
+using CsiProMax.Assistant;
+using CsiProMax.Assistant.Tools;
 using System.Buffers.Binary;
 using System.Globalization;
 using System.Text.RegularExpressions;
@@ -50,6 +52,25 @@ static class SdbSolidTests
 
     public static IEnumerable<(string Name, Action Body)> All()
     {
+        // Every-command rerun 2026-12-15: assign_sap_object_data kind=solid gives a solid property with no material angles,
+        // which SAP2000 takes as 0; the save stopped at "MatAngleA is not a number ()".
+        if (Environment.GetEnvironmentVariable("CPM_SAP_P01") is { Length: > 0 } p01a && File.Exists(p01a))
+            yield return ("SDB solids: a solid property with its material angles left out is written as 0 (CPM_SAP_P01)", () =>
+            {
+                var work = Path.Combine(Path.GetTempPath(), "cpm-solidprop-" + Guid.NewGuid().ToString("N")[..8] + ".sdb");
+                File.Copy(p01a, work);
+                try
+                {
+                    var engine = new CsiProMax.Assistant.Etabs.OfflineEtabs((CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(work) ?? throw new Exception("not read")).Model);
+                    var material = engine.Model.Materials.First(m => m.IsConcrete).Name;
+                    CsiProMax.Assistant.Tools.HandModel.Tools["define_table_rows"].Invoke(System.Text.Json.JsonDocument.Parse(System.Text.Json.JsonSerializer.Serialize(new { table = "Solid Property Definitions", name = "CPM-SOLID", rows = new[] { new Dictionary<string, string> { ["Material"] = material } } })).RootElement, engine);
+                    var r = SdbSave.Save(work, engine.Model, work);
+                    if (!r.Written) throw new Exception("not written: " + string.Join("; ", r.Refused));
+                    var back = CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(work)).Text)["SOLID PROPERTY DEFINITIONS"].Single(x => x.GetValueOrDefault("SolidProp") == "CPM-SOLID");
+                    if (back.GetValueOrDefault("Material") != material || back.GetValueOrDefault("MatAngleA") != "0") throw new Exception("read back: " + string.Join(" ", back.Select(kv => kv.Key + "=" + kv.Value)));
+                }
+                finally { File.Delete(work); }
+            });
         yield return ("SDB solids: joint volumes and centre of a brick, in either corner order; a flat one is refused", () =>
         {
             double[][] box = [[100, 100, 0], [101, 100, 0], [100, 101, 0], [101, 101, 0], [100, 100, 1], [101, 100, 1], [100, 101, 1], [101, 101, 1]];
@@ -67,7 +88,6 @@ static class SdbSolidTests
             var m = ProgramModel.Open(ProgramFile.Read(SdbEditsTests.Model()));
             var sp = SdbEditsTests.Rec("SOLIDPROPERTYARRAY", 1);
             SdbEditsTests.Txt(sp.Field("Name")!, "SOLID1");
-            sp.Field("IncompatibleModes")!.Number = 1;
             sp.Field("Material")!.Number = 1;
             m.Section(1).Field("SolidProperties")!.Items = [sp];
             m.Section(1).Field("SolidProperties")!.Columns = 1;
@@ -139,5 +159,101 @@ static class SdbSolidTests
             if (d.Length > 0) failures.Add("S02 by the writer's calls: " + d);
             if (failures.Count > 0) throw new Exception(string.Join("\n", failures));
         });
+
+        // P19b (pc-captures/sap-forms/P19, SAP2000 26.3, 2026-12-16): P15b plus PropSolid.SetProp("CPM-SOL", A992Fy50, 0, 0, 0,
+        // True) and SolidObj.AddByCoord of solid CPM-S1, a 1 m cube at (900, 0, 0), saved. The Engine's save of P19b's own
+        // tables onto P15b must give P19b's records (the row "sdb option: assign_sap_object_data kind=solid", 2026-12-16).
+        if (Environment.GetEnvironmentVariable("CPM_SAP_P19") is { Length: > 0 } p19 && File.Exists(Path.Combine(p19, "P19b", "P19b.sdb"))
+            && Environment.GetEnvironmentVariable("CPM_SAP_P15") is { Length: > 0 } p15 && File.Exists(Path.Combine(p15, "P15b", "P15b.sdb")))
+            yield return ("SDB command saves: solid property CPM-SOL and solid CPM-S1 on P15b give P19b's records (CPM_SAP_P19, CPM_SAP_P15)", () =>
+            {
+                var from = Path.Combine(p15, "P15b", "P15b.sdb");
+                var sap = Path.Combine(p19, "P19b", "P19b.sdb");
+                var output = Path.Combine(Path.GetTempPath(), "cpm-sapsolid-P19b-" + Guid.NewGuid().ToString("N")[..8] + ".sdb");
+                try
+                {
+                    var r = SdbSave.Save(from, CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(sap)).Text), output);
+                    if (!r.Written) throw new Exception("refused: " + string.Join(" | ", r.Refused.Take(4)));
+                    var made = r.Edits.Where(e => e.Contains("solid", StringComparison.Ordinal)).ToList();
+                    Check(made.Count == 2 && made[0] == "add solid property CPM-SOL of A992Fy50" && made[1].StartsWith("add solid CPM-S1 on joints ", StringComparison.Ordinal) && made[1].EndsWith(", CPM-SOL", StringComparison.Ordinal),
+                        "edits " + string.Join("; ", made));
+                    var before = ProgramModel.Open(ProgramFile.Read(from)).Section(1);
+                    var diff = Compare(File.ReadAllBytes(sap), File.ReadAllBytes(output), before.Field("Solids")?.Items?.Count ?? 0, before.Field("Points")!.Items!.Count);
+                    if (diff.Length > 0) throw new Exception(diff);
+                    var back = CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(output)).Text);
+                    Check(back["SOLID PROPERTY DEFINITIONS"].Any(x => x["SolidProp"] == "CPM-SOL" && x["Material"] == "A992Fy50"), "CPM-SOL of A992Fy50 reads back");
+                    Check(back["SOLID PROPERTY ASSIGNMENTS"].Any(x => x["Solid"] == "CPM-S1" && x["SolidProp"] == "CPM-SOL"), "CPM-S1 of CPM-SOL reads back");
+                }
+                finally { File.Delete(output); }
+            });
+
+        // P20b (pc-captures/sap-forms/P20, SAP2000 26.3, 2026-12-16): P19b plus PropSolid.SetProp("CPM-SOL2", A992Fy50, ...,
+        // True) and SolidObj.SetProperty("CPM-S1", "CPM-SOL2"), saved. The Engine's save of P20b's own tables onto P19b must give
+        // P20b's records (the row "sdb option: assign_sap_object_data kind=solid" changes an existing solid's property).
+        if (Environment.GetEnvironmentVariable("CPM_SAP_P20") is { Length: > 0 } p20 && File.Exists(Path.Combine(p20, "P20b", "P20b.sdb"))
+            && Environment.GetEnvironmentVariable("CPM_SAP_P19") is { Length: > 0 } p19b && File.Exists(Path.Combine(p19b, "P19b", "P19b.sdb")))
+            yield return ("SDB command saves: solid CPM-S1 given new property CPM-SOL2 on P19b gives P20b's records (CPM_SAP_P20, CPM_SAP_P19)", () =>
+            {
+                var from = Path.Combine(p19b, "P19b", "P19b.sdb");
+                var sap = Path.Combine(p20, "P20b", "P20b.sdb");
+                var output = Path.Combine(Path.GetTempPath(), "cpm-sapsolid-P20b-" + Guid.NewGuid().ToString("N")[..8] + ".sdb");
+                try
+                {
+                    var r = SdbSave.Save(from, CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(sap)).Text), output);
+                    if (!r.Written) throw new Exception("refused: " + string.Join(" | ", r.Refused.Take(4)));
+                    var made = r.Edits.Where(e => e.Contains("solid", StringComparison.Ordinal)).ToList();
+                    Check(made.Count == 2 && made[0] == "add solid property CPM-SOL2 of A992Fy50" && made[1] == "solid CPM-S1: property CPM-SOL2",
+                        "edits " + string.Join("; ", made));
+                    var before = ProgramModel.Open(ProgramFile.Read(from)).Section(1);
+                    var diff = Compare(File.ReadAllBytes(sap), File.ReadAllBytes(output), before.Field("Solids")?.Items?.Count ?? 0, before.Field("Points")!.Items!.Count);
+                    if (diff.Length > 0) throw new Exception(diff);
+                    var back = CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(output)).Text);
+                    Check(back["SOLID PROPERTY ASSIGNMENTS"].Any(x => x["Solid"] == "CPM-S1" && x["SolidProp"] == "CPM-SOL2"), "CPM-S1 of CPM-SOL2 reads back");
+                }
+                finally { File.Delete(output); }
+            });
+
+        // P22b to P22d (pc-captures/sap-forms/P22, SAP2000 26.3, 2026-12-17): P19b with a surface spring on face 1 of solid
+        // CPM-S1 (P22b), then faces 1 and 3 switched with the springs moved (P22c) and not moved (P22d). P22b to P22d were
+        // saved from SAP2000's window, whose own window records the Engine does not read, so the Engine's saves on P19b are
+        // checked by the spring record and the solid's joints, byte for byte against SAP2000's.
+        if (Environment.GetEnvironmentVariable("CPM_SAP_P22") is { Length: > 0 } p22 && File.Exists(Path.Combine(p22, "P22c", "P22c.sdb"))
+            && Environment.GetEnvironmentVariable("CPM_SAP_P19") is { Length: > 0 } p19c && File.Exists(Path.Combine(p19c, "P19b", "P19b.sdb")))
+            yield return ("SDB command saves: a surface spring on solid CPM-S1 and faces 1 and 3 switched, moved and not, give P22b, P22c and P22d's records (CPM_SAP_P22, CPM_SAP_P19)", () =>
+            {
+                var from = Path.Combine(p19c, "P19b", "P19b.sdb");
+                static byte[] Data(string path) => ProgramFile.Read(path).Data;
+                static string Hex(byte[] b) => Convert.ToHexString(b);
+                static string Spring(byte[] data) { var h = Hex(data); var i = h.IndexOf("0109545953537072696E67", StringComparison.Ordinal); return i < 0 ? "" : h.Substring(i, 178); }
+                static string Joints(byte[] data) { var h = Hex(data); var i = h.IndexOf(Convert.ToHexString("\u0006CPM-S1"u8.ToArray()), StringComparison.Ordinal); return i < 0 ? "" : h.Substring(i + 14 + 74 + 10, 64); }
+                var tables = CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(from)).Text);
+                tables["SOLID SPRING ASSIGNMENTS"] = [new(StringComparer.Ordinal) { ["Solid"] = "CPM-S1", ["Type"] = "Simple", ["Stiffness"] = "1000", ["SimpleType"] = "Tension and Compression", ["Face"] = "1", ["Dir1Type"] = "Normal To Face", ["NormalDir"] = "Outward" }];
+                var outB = Path.Combine(Path.GetTempPath(), "cpm-P22b-" + Guid.NewGuid().ToString("N")[..8] + ".sdb");
+                var outC = outB.Replace("P22b", "P22c"); var outD = outB.Replace("P22b", "P22d");
+                try
+                {
+                    var r = SdbSave.Save(from, tables, outB);
+                    if (!r.Written) throw new Exception("P22b refused: " + string.Join(" | ", r.Refused.Take(4)));
+                    Check(r.Edits.SequenceEqual(new[] { "solid CPM-S1: 1 surface spring face 1 1000" }), "edits " + string.Join("; ", r.Edits));
+                    Check(Spring(Data(outB)) == Spring(Data(Path.Combine(p22, "P22b", "P22b.sdb"))) && Spring(Data(outB)).Length > 0, "the spring record is P22b's: " + Spring(Data(outB)));
+                    var back = CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(outB)).Text);
+                    Check(back["SOLID SPRING ASSIGNMENTS"].Single()["Face"] == "1", "the spring reads back");
+                    foreach (var (out_, face, sap) in new[] { (outC, "1", "P22c"), (outD, "3", "P22d") })
+                    {
+                        var t = CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(outB)).Text);
+                        var c = t["CONNECTIVITY - SOLID"].Single(x => x["Solid"] == "CPM-S1");
+                        var j = Enumerable.Range(1, 8).Select(k => c["Joint" + k]).ToArray();
+                        int[] turn = [3, 2, 1, 0, 7, 6, 5, 4];
+                        for (var k = 0; k < 8; k++) c["Joint" + (k + 1)] = j[turn[k]];
+                        t["SOLID SPRING ASSIGNMENTS"].Single()["Face"] = face;
+                        var rr = SdbSave.Save(outB, t, out_);
+                        if (!rr.Written) throw new Exception(sap + " refused: " + string.Join(" | ", rr.Refused.Take(4)));
+                        var sapData = Data(Path.Combine(p22, sap, sap + ".sdb"));
+                        Check(Joints(Data(out_)) == Joints(sapData) && Joints(sapData).Length == 64, $"{sap}: the solid's joints are SAP2000's: {Joints(Data(out_))} vs {Joints(sapData)}");
+                        Check(Spring(Data(out_)) == Spring(sapData), $"{sap}: the spring record is SAP2000's: {Spring(Data(out_))}");
+                    }
+                }
+                finally { File.Delete(outB); File.Delete(outC); File.Delete(outD); }
+            });
     }
 }

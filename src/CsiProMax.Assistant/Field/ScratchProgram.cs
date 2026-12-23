@@ -594,8 +594,9 @@ public static class ScratchDialogs
 /// </summary>
 public sealed class ScratchProgram : IScratchWindow
 {
-    /// <summary>How long the program may take to start before the test gives up on it (a licence message may be waiting).</summary>
-    public static TimeSpan StartTimeout { get; set; } = TimeSpan.FromMinutes(4);
+    /// <summary>How long the program may take to start before the test gives up on it (a licence message may be waiting).
+    /// Six minutes: SAP2000 24 took 192 s to come back from ApplicationStart on Ehab's PC (2026-12-15).</summary>
+    public static TimeSpan StartTimeout { get; set; } = TimeSpan.FromMinutes(6);
 
     /// <summary>How long closing the scratch window may take before the test gives up on it.</summary>
     public static TimeSpan CloseTimeout { get; set; } = TimeSpan.FromMinutes(3);
@@ -859,6 +860,22 @@ public sealed class ScratchProgram : IScratchWindow
     public static bool OpensTextInOwnProcess(CsiProgram program, string file) =>
         program.Key == CsiProgram.Sap2000.Key && Path.GetExtension(file).ToLowerInvariant() is ".s2k" or ".$2k";
 
+    /// <summary>
+    /// What is said when the program answers non-zero to File.OpenFile: the file by its name, and for the program's own
+    /// model file (.sdb, .edb, .fdb) the version its header names. Every refusal used to say "the file the Modeler wrote",
+    /// also for an engineer's own .SDB opened as it is, so Ehab's SAP2000 24 report (issue #802, 2026-12-15: FLAT SLAB.SDB,
+    /// Elevated Tank.SDB, Flat Slab Mahmoud Elazab.sdb, "it answered 1") could not tell which file was refused, or why.
+    /// </summary>
+    internal static string OpenRefused(CsiProgram program, string modelFile, int answer)
+    {
+        var file = Path.GetFileName(modelFile);
+        var own = string.Equals(Path.GetExtension(modelFile), ModelExtension(program), StringComparison.OrdinalIgnoreCase);
+        var saved = own ? RealModelField.SavedBy(modelFile) : null;
+        return own
+            ? $"{program.Name} could not open {file} (it answered {answer}); its header says {(saved is null ? "no version" : $"{program.Name} {saved}")} saved it."
+            : $"{program.Name} could not open the file the Modeler wrote, {file} (it answered {answer}).";
+    }
+
     /// <summary>Said after the names of the steps of the window that only turns a text file into a model file.</summary>
     private string _pass = "";
 
@@ -1038,7 +1055,7 @@ public sealed class ScratchProgram : IScratchWindow
                 throw new EtabsException($"{name} answered that it opened {Path.GetFileName(modelFile)}, but it holds '{Path.GetFileName(OpenFileName())}' (3 more tries).");
             }
             if (answer != 0 || refused.Length > 0)
-                throw new EtabsException($"{name} could not open the file the Modeler wrote (it answered {answer})." + (refused.Length > 0 ? $" It said: {string.Join(" | ", refused)}; the test pressed OK." : ""));
+                throw new EtabsException(OpenRefused(_program, modelFile, answer) + (refused.Length > 0 ? $" It said: {string.Join(" | ", refused)}; the test pressed OK." : ""));
             Ask(FileTimeout, "use the model's own units", m => { CsiProMax.Assistant.Etabs.EditableTables.PresentAsDatabase(m); return 0; }, $"{name} did not answer within {FileTimeout.TotalMinutes:0} minutes.");
             // ETABS 23.2 answered 0 to an .e2k it rejected ("Error importing from file. May not be a valid ETABS 23.2.0 text
             // file") and held its blank default model; the Engine then saved and ran that (Ahmed's real model, 2026-11-27).

@@ -85,6 +85,10 @@ public static class FlashWatch {
                         if (known.Add(id))
                             try { using (var p = Process.GetProcessById(id)) lock (windows) started.Add(p.ProcessName + " " + id); }
                             catch (ArgumentException) { lock (windows) started.Add("(ended) " + id); }
+                            // It can also end between being found and its name being read; on this thread that would end the whole test run with no
+                            // FAIL line (PR 1083 and PR 1091, 2026-12-22, exit code 5).
+                            catch (InvalidOperationException) { lock (windows) started.Add("(ended) " + id); }
+                            catch (System.ComponentModel.Win32Exception) { lock (windows) started.Add("(ended) " + id); }
                 Thread.Sleep(2);
             }
         });

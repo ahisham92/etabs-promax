@@ -35,7 +35,9 @@ public sealed partial class SdbEdits
     /// <summary>Adds a solid property or, when the model has one of the same name in another case, sets that one, as
     /// PropSolid.SetProp(name, material, 0, 0, 0, True) does (S01: Solid1 became SOLID1 of 35/45, its GUID empty and the
     /// colour given). A new one is a copy of the model's first solid property.</summary>
-    public void SetSolidProperty(string name, string material, long color)
+    /// <param name="angles">Its three material angles, null to leave them; no save shows them or the modes changed (Ahmed 2026-12-23: try what has no save).</param>
+    /// <param name="incompatible">Whether it has incompatible bending modes, null to leave it.</param>
+    public void SetSolidProperty(string name, string material, long color, double[]? angles = null, bool? incompatible = null)
     {
         Unlocked();
         var list = List("SolidProperties");
@@ -51,8 +53,16 @@ public sealed partial class SdbEdits
             Recount("SolidProperties");
         }
         if (!Is(sp, "SOLIDPROPERTYARRAY", 1) || sp.Items![1].Kind != Kind.Text) throw Refused("a solid property record of a shape not seen");
-        if (sp.Field("MaterialAngles")?.Items is { } angles && angles.Any(a => a.Double != 0)) throw Refused($"solid property {name}, which has material angles");
-        if (sp.Field("IncompatibleModes")!.Number == 0) throw Refused($"solid property {name} without incompatible modes");
+        if (angles is not null && sp.Field("MaterialAngles")?.Items is var had && !Enumerable.Range(0, 3).All(k => (had is { Count: 3 } ? had[k].Double : 0) == angles[k]))
+        {
+            if (had is not { Count: 3 }) throw NoTemplate("a solid property's three material angles");
+            for (var k = 0; k < 3; k++) SetDouble(had[k], angles[k]);
+        }
+        if (incompatible is { } on && on != (sp.Field("NoIncompatible")!.Number == 0))
+        {
+            // 1 without them (NP3b, 2026-12-23). The byte near the end is 1 either way: SAP2000 drops a property that has 0 there.
+            sp.Field("NoIncompatible")!.Number = on ? 0 : 1;
+        }
         SetText(sp.Field("Name")!, name);
         SetText(sp.Items[1], "");
         sp.Field("Material")!.Number = mat + 1;
@@ -131,6 +141,17 @@ public sealed partial class SdbEdits
         return (w, centre);
     }
 
+    /// <summary>Gives a solid the model has another solid property, as SolidObj.SetProperty does (P20b, SAP2000 26.3,
+    /// 2026-12-16: P19b with solid CPM-S1 set from CPM-SOL to CPM-SOL2; only the solid's property number changed).</summary>
+    public void SetSolidPropertyOf(string solid, string property)
+    {
+        Unlocked();
+        var s = Find(List("Solids"), 0, solid, "solid", "S_SOLIDOBJECTS", 3);
+        var prop = List("SolidProperties").FindIndex(x => x.Field("Name")?.Text == property);
+        if (prop < 0) throw new InvalidDataException($"The model has no solid property {property}.");
+        s.Field("Property")!.Number = prop + 1;
+    }
+
     /// <summary>Turns a solid's edge constraint on or off, as SolidObj.SetEdgeConstraint does (S05: -1 on).</summary>
     public void SetSolidEdgeConstraint(string solid, bool on)
     {
@@ -139,26 +160,88 @@ public sealed partial class SdbEdits
         s.Field("EdgeConstraint")!.Number = on ? -1 : 0;
     }
 
-    /// <summary>Deletes the last solid, as SolidObj.Delete does (S06): its joints no longer list it, and a joint made with
-    /// it and left with nothing connected goes too.</summary>
+    /// <summary>Deletes a solid, as SolidObj.Delete does (S06, the last; X8d, 2026-12-22: the second of three): its joints no longer
+    /// list it, a joint made with it and left with nothing connected goes too, and the later solids' places in their joints and
+    /// springs move down one.</summary>
     public void DeleteSolid(string name)
     {
         Unlocked();
         var points = List("Points");
         var solids = List("Solids");
         var s = Find(solids, 0, name, "solid", "S_SOLIDOBJECTS", 3);
-        if (s != solids[^1]) throw Refused($"deleting solid {name}, which is not the last one; the places of the solids after it would move, which the saves did not show");
-        var place = solids.Count;
+        var place = solids.IndexOf(s) + 1;
+        // A group keeps its solids by place in a list no save has shown.
+        if (place < solids.Count && (root.Field("Groups")?.Items ?? []).Where(g => g.Items is { Count: > 28 }).FirstOrDefault(g => g.Items!.Skip(22).Take(7).Any(k => k.Items is [_, { Items.Count: > 0 }])) is { } group)
+            throw Refused($"deleting solid {name}, before others, while group {group.Field("Name")?.Text} has objects of a kind no save shows in a group");
+        if ((root.Field("SolidSprings")?.Items ?? []).Any(r => r.Field("Solid")?.Number == place)) SetSolidSprings(name, []);
         var joints = (s.Field("Joints")!.Items ?? throw NoTemplate("a solid's joints")).Select(j => j.Number).Distinct().ToList();
         var orphans = joints.Where(j => Item(points, (int)j, "joint").Items![JTypes].Items?.Count == 1
             && Item(points, (int)j, "joint").Items![JFree].Number == 0
             && !(root.Field("JointForceLoads")?.Items ?? []).Any(r => r.Field("Point")?.Number == j)).ToList();
         foreach (var j in joints) Disconnect(Item(points, (int)j, "joint"), SolidObject, place);
         solids.RemoveAt(place - 1);
+        foreach (var p in points)
+            for (var k = 0; k < (p.Items![JTypes].Items?.Count ?? 0); k++)
+                if (p.Items[JTypes].Items![k].Number == SolidObject && p.Items[JObjects].Items![k].Number > place) p.Items[JObjects].Items![k].Number--;
+        foreach (var r in root.Field("SolidSprings")?.Items ?? []) if (r.Field("Solid") is { } at && at.Number > place) at.Number--;
         var list = root.Field("Solids")!;
         if (solids.Count == 0) { list.Items = null; list.Rows = list.Columns = 0; }
         else Recount("Solids");
         foreach (var j in orphans.OrderDescending()) RemoveJoint((int)j);
+    }
+
+    /// <summary>A solid's corners given in another order, as Assign > Solid > Switch Faces leaves them (P22c and P22d,
+    /// pc-captures/sap-forms/P22, SAP2000 26.3, 2026-12-17: faces 1 and 3 of CPM-S1 switched, its joints 7293 to 7300
+    /// became 7296 7295 7294 7293 7300 7299 7298 7297; only the joint list changed). P24b (2026-12-17, all 15 face pairs)
+    /// shows the joints' volume weights and the centre kept byte for byte as they were, in their old places, so they are
+    /// not touched. Other joints than the solid's own are refused: no save showed that.</summary>
+    public void SetSolidJoints(string solid, IReadOnlyList<string> joints)
+    {
+        Unlocked();
+        if (joints.Count != 8) throw new ArgumentException("A solid has eight joints.");
+        var s = Find(List("Solids"), 0, solid, "solid", "S_SOLIDOBJECTS", 3);
+        var points = List("Points");
+        var corners = joints.Select(n => Find(points, JName, n, "joint", "S_POINTOBJECTS", 3)).ToList();
+        var places = corners.Select(c => (long)(points.IndexOf(c) + 1)).ToArray();
+        var had = (s.Field("Joints")!.Items ?? throw NoTemplate("a solid's joints")).Select(j => j.Number).Order().ToList();
+        if (!places.Order().SequenceEqual(had)) throw Refused($"solid {solid} moved onto other joints; only its own corners in another order (Switch Faces) was in the saves");
+        SetIntList(s.Field("Joints")!, places);
+        // P24b (2026-12-17): after Switch Faces SAP2000 saves the first entry of the solid's last flag list as 0 (1 on a
+        // solid just made by the API or a table, as in P24a).
+        if (s.Items![16].Items is { Count: > 0 } flags && flags[0].Kind is Kind.Int32 or Kind.Int16 or Kind.Byte) flags[0].Number = 0;
+    }
+
+    /// <summary>P22b's surface spring record byte for byte (pc-captures/sap-forms/P22, SAP2000 26.3, 2026-12-17): solid 1,
+    /// simple, 1000, face 1, normal to face, outward.</summary>
+    const string SolidSpringP22b = "0109545953537072696E6701000000010100000001000000010000000000000000408F400300000001000000020000000100000001FFFFFFFF000000000000F03F000000000000000000000000000000000000000000000000";
+
+    /// <summary>Sets a solid's surface springs, as Assign > Solid > Surface Springs does (P22b, SAP2000 26.3, 2026-12-17:
+    /// one TYSSpring record per spring in the list after the area modifiers, by the solid's place). Only what P22b shows
+    /// is written: a simple spring, tension and compression, normal to its face, outward, with its stiffness and face;
+    /// the save layer refuses any other kind. An empty list takes the solid's springs off.</summary>
+    public void SetSolidSprings(string solid, IReadOnlyList<(double Stiffness, int Face)> springs)
+    {
+        Unlocked();
+        var solids = List("Solids");
+        var s = Find(solids, 0, solid, "solid", "S_SOLIDOBJECTS", 3);
+        var place = solids.IndexOf(s) + 1;
+        if (springs.Any(x => x.Face is < 1 or > 6)) throw new ArgumentException("A solid has faces 1 to 6.");
+        var list = List("SolidSprings", create: true);
+        list.RemoveAll(r => r.Field("Solid")?.Number == place);
+        var at = list.FindIndex(r => r.Field("Solid")?.Number > place);
+        if (at < 0) at = list.Count;
+        foreach (var (stiffness, face) in springs)
+        {
+            var r = Model.Layouts.ReadRecord(Convert.FromHexString(SolidSpringP22b), Model.Version);
+            if (!Is(r, "TYSSpring", 1)) throw NoTemplate("a solid spring");
+            r.Field("Solid")!.Number = place;
+            SetDouble(r.Field("Stiffness")!, stiffness);
+            r.Field("Face")!.Number = face;
+            list.Insert(at++, r);
+        }
+        var field = root.Field("SolidSprings")!;
+        if (list.Count == 0) { field.Items = null; field.Rows = field.Columns = 0; }
+        else Recount("SolidSprings");
     }
 
     /// <summary>The solids' names in the model, in their places.</summary>

@@ -1,0 +1,150 @@
+namespace CsiProMax.ProgramFiles;
+
+/// <summary>A link object drawn between two joints (Draw > Draw 2 Joint Link), written as SAP2000 26.3 saved it in P19a
+/// (pc-captures/sap-forms/P19, 2026-12-16): P15b with LinkObj.AddByPoint CPM-L1 from joint 52 to joint 932, the two
+/// joints of frame 213, property CPM-SLLIN. The only differences from P15b were the new record at the end of the link
+/// list (0 before), and the link (kind 7, its 1-based place) added to each joint's list of connected objects. No group
+/// changed: a new link is in no group of its own.</summary>
+public sealed partial class SdbEdits
+{
+    // A joint's connected object kind for a link (P19a: field 35 holds 7).
+    const int LinkObject = 7;
+
+    /// <summary>CPM-L1 of P19a byte for byte (SAP2000 26.3): its name, GUID, joints (I, J and a 0), property place, length
+    /// and two local axes tables are set for each new link; the rest (a 1.0 before the length, the display flags, the
+    /// default axis vectors, the 12 every frame of the file keeps too) stays as SAP2000 wrote it.</summary>
+    const string LinkRecordP19a = "010F535F4E4C4C494E4B4F424A45435453030000000643504D2D4C312462663936663539332D366537632D343332642D396130662D61333030313465636436383001030000001500000085030000000000000100000000000000000000000000F03F40030E92239ADE3F0100010A00000001010101010101010101010A000000010101010101010101010000000000000000000C00000001155459566563746F7253706563696669636174696F6E0100000001000000010000000300000001000000000000000000000000000000000000000000000000000000000000000000F03F01155459566563746F7253706563696669636174696F6E01000000010000000100000003000000010000000000000000000000000000000000F03F0000000000000000000000000000000001030000000300000000000000000000000000000000000000000000000000F0BF000000000000F0BF5EEFE5A01ABB003D00000000000000005EEFE5A01ABB003D000000000000F03F000000000000000001030000000300000000000000000000000000000000000000000000000000F0BF000000000000F0BF5EEFE5A01ABB003D00000000000000005EEFE5A01ABB003D000000000000F03F00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000";
+
+    /// <summary>Adds a link between two joints the model has, with a link property by name, as LinkObj.AddByPoint does (P19a).
+    /// Its length is the distance from joint I to joint J, and its local axes are a frame's (axis 1 from I to J, axis 2 up),
+    /// which gave SAP2000's two tables to the bit on P19a, the 7.43e-15 of a joint's Z included.</summary>
+    /// <returns>The link's name.</returns>
+    public string AddLink(string name, string jointI, string jointJ, string property)
+    {
+        Unlocked();
+        var points = List("Points");
+        var i = Find(points, JName, jointI, "joint", "S_POINTOBJECTS", 3);
+        var j = Find(points, JName, jointJ, "joint", "S_POINTOBJECTS", 3);
+        // A one-joint link, joined to the ground: its joint twice, no length and SAP2000's default axes for it, axis 1 along Z (Ahmed
+        // 2026-12-23: try what has no save; P19a showed a link between two joints).
+        var prop = List("LinkProperties").FindIndex(x => x.Field("Name")?.Text == property);
+        if (prop < 0) throw new InvalidDataException($"The model has no link property {property}.");
+        var list = List("Links", create: true);
+        Unique(list, 0, name, "link");
+        if (list.Any(l => !Is(l, "S_NLLINKOBJECTS", 3))) throw Refused($"link {name} in a model whose links are of a record not seen");
+        var link = Model.Layouts.ReadRecord(Convert.FromHexString(LinkRecordP19a), Model.Version);
+        if (!Is(link, "S_NLLINKOBJECTS", 3)) throw NoTemplate("a link");
+        var f = link.Items!;
+        SetText(f[0], name);
+        SetText(f[1], Guid.NewGuid().ToString("D"));
+        SetIntList(f[2], [points.IndexOf(i) + 1, points.IndexOf(j) + 1, 0]);
+        f[3].Number = prop + 1;
+        var (a, b) = (i.Items!, j.Items!);
+        double dx = b[JX].Double - a[JX].Double, dy = b[JY].Double - a[JY].Double, dz = b[JZ].Double - a[JZ].Double;
+        SetDouble(f[6], Math.Sqrt(dx * dx + dy * dy + dz * dz));
+        var axes = i == j ? FrameAxes(0, 0, 1) : FrameAxes(dx, dy, dz);
+        SetAxes(f[15], axes);
+        SetAxes(f[16], axes);
+        list.Add(link);
+        Recount("Links");
+        Connect(i, LinkObject, list.Count);
+        if (i != j) Connect(j, LinkObject, list.Count);
+        return name;
+    }
+
+    /// <summary>Gives a link the model has another link property by name, as LinkObj.SetProperty does. SAP2000 26.3 saved it
+    /// in P20a (pc-captures/sap-forms/P20, 2026-12-16: P19a with CPM-L1 CPM-SLLIN -> CPM-SLRUB): the link's property place
+    /// (1-based in the link property list) was the only change of the model; the link's length, axes, joints and groups
+    /// stayed as they were. P20a also has the per-frame flag at 0 where P19a had 1, the open-and-save state P18a showed
+    /// (see DeleteLoadCase), which is not the change's.</summary>
+    public void SetLinkProperty(string name, string property)
+    {
+        Unlocked();
+        var link = List("Links").FirstOrDefault(l => l.Items is { Count: > 0 } f && f[0].Text == name) ?? throw new InvalidDataException($"The model has no link {name}.");
+        if (!Is(link, "S_NLLINKOBJECTS", 3)) throw Refused($"link {name}'s property, a {link.Class} of format {link.Format}: P20a showed format 3 only");
+        var prop = List("LinkProperties").FindIndex(x => x.Field("Name")?.Text == property);
+        if (prop < 0) throw new InvalidDataException($"The model has no link property {property}.");
+        link.Items![3].Number = prop + 1;
+    }
+
+    /// <summary>Gives a link a frequency dependent property by name, or none (null): its 1-based place in that list in field 4,
+    /// 0 for none (X4c of X4a, 2026-12-22: FD1 given to L1, nothing else changed).</summary>
+    public void SetLinkFdProperty(string name, string? property)
+    {
+        Unlocked();
+        var link = List("Links").FirstOrDefault(l => l.Items is { Count: > 0 } f && f[0].Text == name) ?? throw new InvalidDataException($"The model has no link {name}.");
+        if (!Is(link, "S_NLLINKOBJECTS", 3)) throw Refused($"link {name}'s frequency dependent property, a {link.Class} of format {link.Format}: X4c showed format 3 only");
+        var place = 0;
+        if (property is not null && (place = (root.Field("FDLinkProperties")?.Items ?? []).FindIndex(x => x.Field("Name")?.Text == property) + 1) == 0) throw new InvalidDataException($"The model has no frequency dependent link property {property}.");
+        link.Items![4].Number = place;
+    }
+
+    /// <summary>Gives a link's property a stiffness modifier of its own, the number in field 5 (Y3c of X4a, 2026-12-23: 2 on L1).</summary>
+    public void SetLinkModifier(string name, double modifier)
+    {
+        Unlocked();
+        var link = List("Links").FirstOrDefault(l => l.Items is { Count: > 0 } f && f[0].Text == name) ?? throw new InvalidDataException($"The model has no link {name}.");
+        if (!Is(link, "S_NLLINKOBJECTS", 3)) throw Refused($"link {name}'s property modifier, a {link.Class} of format {link.Format}: Y3c showed format 3 only");
+        SetDouble(link.Items![5], modifier);
+    }
+
+    /// <summary>Deletes a link between two joints, as LinkObj.Delete does (Y3a of X4a, 2026-12-23: L1, the first of two): its joints
+    /// no longer list it, a joint made with it and left with nothing connected goes too, as with a solid (X8d), and the later links' places
+    /// in their joints move down one.</summary>
+    public void DeleteLink(string name)
+    {
+        Unlocked();
+        var points = List("Points");
+        var links = List("Links");
+        var l = Find(links, 0, name, "link", "S_NLLINKOBJECTS", 3);
+        var place = links.IndexOf(l) + 1;
+        // A group keeps its links by place in a list no save has shown.
+        if (place < links.Count && (root.Field("Groups")?.Items ?? []).Where(g => g.Items is { Count: > 28 }).FirstOrDefault(g => g.Items!.Skip(22).Take(7).Any(k => k.Items is [_, { Items.Count: > 0 }])) is { } group)
+            throw Refused($"deleting link {name}, before others, while group {group.Field("Name")?.Text} has objects of a kind no save shows in a group");
+        var joints = l.Items![2].Items!.Select(j => j.Number).Where(j => j > 0).Distinct().ToList();
+        var orphans = joints.Where(j => Item(points, (int)j, "joint").Items![JTypes].Items?.Count == 1
+            && Item(points, (int)j, "joint").Items![JFree].Number == 0
+            && !(root.Field("JointForceLoads")?.Items ?? []).Any(r => r.Field("Point")?.Number == j)).ToList();
+        foreach (var j in joints) Disconnect(Item(points, (int)j, "joint"), LinkObject, place);
+        links.RemoveAt(place - 1);
+        foreach (var p in points)
+            for (var k = 0; k < (p.Items![JTypes].Items?.Count ?? 0); k++)
+                if (p.Items[JTypes].Items![k].Number == LinkObject && p.Items[JObjects].Items![k].Number > place) p.Items[JObjects].Items![k].Number--;
+        var list = root.Field("Links")!;
+        if (links.Count == 0) { list.Items = null; list.Rows = list.Columns = 0; }
+        else Recount("Links");
+        foreach (var j in orphans.OrderDescending()) RemoveJoint((int)j);
+    }
+
+    /// <summary>A property at a 1-based place is going: the links' later places (field 3 the property, 4 the frequency
+    /// dependent one) move down one, and one that has it is refused.</summary>
+    void LinkPropertyGoes(int field, int place, string what)
+    {
+        var links = root.Field("Links")?.Items ?? [];
+        if (links.Any(l => !Is(l, "S_NLLINKOBJECTS", 3))) throw Refused($"deleting {what} in a model whose links are of a record not seen");
+        if (links.FirstOrDefault(l => l.Items![field].Number == place) is { } user) throw Refused($"deleting {what}, which link {user.Items![0].Text} has");
+        foreach (var l in links) if (l.Items![field].Number > place) l.Items[field].Number--;
+    }
+
+    /// <summary>True for a link that is, but for its name, GUID, two joints, properties, modifier, length and local axes, P19a's CPM-L1:
+    /// a link between two joints with SAP2000's defaults, the one kind the .SDB writer adds (AddLink) and SdbModel reads
+    /// as table rows.</summary>
+    public static bool IsPlainLink(Value link)
+    {
+        if (link.Class != "S_NLLINKOBJECTS" || link.Format != 3 || link.Items is not { Count: > 16 } f) return false;
+        if (f[2].Items is not [{ Number: > 0 }, { Number: > 0 }, { Number: 0 }]) return false;
+        var copy = Clone(link);
+        var seed = RecordReaderSeed();
+        foreach (var k in new[] { 0, 1, 2, 3, 4, 5, 6, 15, 16 }) copy.Items![k] = seed.Items![k];
+        // The first of field 10's marks is 1 as drawn and 0 once SAP2000 has saved the opened file again (X4b and X4d of X4a, 2026-12-22): the same link.
+        if (copy.Items![10].Items is [{ Number: 0 or 1 }, ..] marks && seed.Items![10].Items is [var mark, ..]) marks[0] = mark;
+        using var a = new MemoryStream();
+        using var b = new MemoryStream();
+        RecordReader.Write(copy, a);
+        RecordReader.Write(seed, b);
+        return a.ToArray().AsSpan().SequenceEqual(b.ToArray());
+    }
+
+    static Value RecordReaderSeed() => (seedLayouts ??= RecordLayouts.Shipped("SAP2000")).ReadRecord(Convert.FromHexString(LinkRecordP19a), ProvenVersion);
+    static RecordLayouts? seedLayouts;
+}

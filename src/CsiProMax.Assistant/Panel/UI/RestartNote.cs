@@ -12,7 +12,7 @@ internal static class RestartNote
 
     /// <summary>The note, or null when this is the newest version on this PC.</summary>
     public static string? Text => Updater.Staged is { } staged
-        ? $"This window runs CSI ProMax {Updater.CurrentText}. {staged} is downloaded: the window switches to it by itself as soon as no work is running ({Csi.Name} stays open)."
+        ? $"This window runs CSI ProMax {Updater.CurrentText}. {staged} is downloaded: click Switch at the top of the window to move to it ({Csi.Name} stays open)."
         : null;
 
     /// <summary>An update was just downloaded (or the check found nothing new): show or clear the note.</summary>

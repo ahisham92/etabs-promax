@@ -64,8 +64,135 @@ static class DesktopMcpTests
         public JsonNode Answer(int id) => Wait(m => m["id"]?.GetValueKind() == JsonValueKind.Number && (int)m["id"]! == id, "id " + id);
     }
 
+    /// <summary>
+    /// A connected window that stands in: its session file, and a pipe that answers as BridgeServer does (its own Activate).
+    /// The file's version is blank, as every window's was: it is written before the program has answered.
+    /// </summary>
+    static void Window(string folder, int pid, string program, string version, Func<string> title, List<string> calls, CancellationToken ct)
+    {
+        var pipe = "cpm-test-" + Guid.NewGuid().ToString("N");
+        File.WriteAllText(Path.Combine(folder, pid + ".json"), JsonSerializer.Serialize(new { pid, pipe, etabsVersion = "", program }));
+        System.IO.Pipes.NamedPipeServerStream Server() => new(pipe, System.IO.Pipes.PipeDirection.InOut, 8, System.IO.Pipes.PipeTransmissionMode.Byte, System.IO.Pipes.PipeOptions.Asynchronous);
+        async Task Serve(System.IO.Pipes.NamedPipeServerStream server)
+        {
+            using (server)
+            {
+                var ask = JsonNode.Parse((await new StreamReader(server, new UTF8Encoding(false), false, 4096, leaveOpen: true).ReadLineAsync(ct))!)!;
+                string answer;
+                switch ((string)ask["method"]!)
+                {
+                    case "ping": answer = JsonSerializer.Serialize(new { ok = true, pid, etabsVersion = version, documents = new[] { new { title = title(), path = "", active = true } } }); break;
+                    case "activate_document": answer = BridgeServer.Activate((string)ask["title"]!, title()); break;
+                    default: lock (calls) calls.Add(pid + ":" + (string)ask["name"]!); answer = JsonSerializer.Serialize(new { text = "ran in " + pid, isError = false }); break;
+                }
+                await server.WriteAsync(Encoding.UTF8.GetBytes(answer + "\n"), ct);
+                await server.FlushAsync(ct);
+                // Kept until the caller has read it and closed its end.
+                try { _ = await server.ReadAsync(new byte[1], ct); } catch (IOException) { }
+            }
+        }
+        var next = Server();
+        Task.Run(async () =>
+        {
+            while (true)
+            {
+                var server = next;
+                await server.WaitForConnectionAsync(ct);
+                next = Server(); // the next one listens before this one is answered, so the pipe is always there
+                _ = Serve(server);
+            }
+        }, ct);
+    }
+
     public static IEnumerable<(string, Action)> All()
     {
+        yield return ("several windows from outside: a chosen model's calls run in its own window, two SAP2000 windows with one title told apart by number", () =>
+        {
+            var folder = Temp();
+            using var stop = new CancellationTokenSource();
+            try
+            {
+                ETABSTargets.SessionsOverride = folder;
+                // Live process ids for the session files: this one and two others of the PC's.
+                var me = Environment.ProcessId;
+                var pids = System.Diagnostics.Process.GetProcesses().Select(p => p.Id).Where(id => id != me && id > 0 && Alive(id)).Take(2).Append(me).ToList();
+                Equal(3, pids.Count, "running processes to stand in");
+                var (sapA, sapB, etabs) = (pids[0], pids[1], pids[2]);
+                var calls = new List<string>();
+                var titleA = "Untitled";
+                Window(folder, sapA, "sap2000", "26.3.0", () => titleA, calls, stop.Token);
+                Window(folder, sapB, "sap2000", "26.3.0", () => "Untitled", calls, stop.Token);
+                Window(folder, etabs, "etabs", "23.2.0", () => "Tower", calls, stop.Token);
+                var outside = new ETABSTargets(new ConnectorCaller(FromChat: false, Job: null, PreferredPid: null, Claude: null, Model: null));
+                ConnectorResult Call(string name, object args) => outside.CallAsync(name, JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(JsonSerializer.Serialize(args)), CancellationToken.None).GetAwaiter().GetResult();
+
+                var list = Call("list_etabs_models", new { }).Text;
+                Check(list.Contains($"SAP2000 26.3.0 (window {sapA})") && list.Contains($"SAP2000 26.3.0 (window {sapB})") && list.Contains($"ETABS 23.2.0 (window {etabs})"), "the list names each window's version and number: " + list);
+
+                // The fault of 0.4.118: every call after a model was chosen failed, also on the model that is open.
+                Check(!Call("use_etabs_model", new { model = "Tower" }).IsError, "the only model of that name is not chosen");
+                var ran = Call("get_model_context", new { });
+                Check(!ran.IsError && ran.Text == "ran in " + etabs, "a call after choosing the open model: " + ran.Text);
+
+                // Two windows of one program, both with a blank model.
+                var both = Call("use_etabs_model", new { model = "Untitled" });
+                Check(both.IsError && both.Text.Contains("window " + sapA) && both.Text.Contains("window " + sapB), "one of two windows was taken without asking: " + both.Text);
+                foreach (var pid in new[] { sapB, sapA })
+                {
+                    Check(!Call("use_etabs_model", new { model = "Untitled", window = pid }).IsError, "a window is not chosen by its number");
+                    Equal("ran in " + pid, Call("get_model_context", new { }).Text, "the call in the chosen window");
+                }
+                Check(!Call("use_etabs_model", new { window = sapB }).IsError, "a window is not chosen by its number alone");
+                Equal("ran in " + sapB, Call("get_model_context", new { }).Text, "the call in the window chosen by number alone");
+                Check(Call("use_etabs_model", new { window = 1999999999 }).IsError, "a number no window has");
+
+                // Another model is open there now: nothing runs on the wrong one, and the answer names the one that is open.
+                Call("use_etabs_model", new { model = "Untitled", window = sapA });
+                titleA = "Sibline";
+                var before = calls.Count;
+                var wrong = Call("delete_objects", new { });
+                Check(wrong.IsError && wrong.Text.Contains("'Sibline' is") && calls.Count == before, "a call ran on another model than the chosen one: " + wrong.Text);
+            }
+            finally
+            {
+                stop.Cancel();
+                ETABSTargets.SessionsOverride = null;
+                Directory.Delete(folder, true);
+            }
+            static bool Alive(int id) { try { using var p = System.Diagnostics.Process.GetProcessById(id); return !p.HasExited; } catch (Exception) { return false; } }
+        });
+
+        yield return ("several windows from outside: the window's version and title are read from the program again, not kept from before it answered", () =>
+        {
+            // The wiring, read in the source: the version is asked for at each answer, and "work on this model" looks at the open one.
+            string Source(string file) => File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Panel", file));
+            var (bridgeText, appText) = (Source("Bridge/BridgeServer.cs"), Source("Host/App.cs"));
+            Equal(3, bridgeText.Split("etabsVersion = _etabsVersion()").Length, "the window's file and its ping say the version as it is now");
+            Check(appText.Contains("new BridgeServer(registry, Dispatcher, () => ETABSYear)") && appText.Contains("ETABSYear => Host.ModelWatch.Version"), "the bridge keeps the version from before the program answered");
+            Check(bridgeText.Contains("return Activate(wanted, await Host.ModelWatch.TitleNow(wanted, ct)"), "choosing a model does not look at the one that is open");
+            // The bridge itself, where the PC has the window types it is built with (not the build server's Linux).
+            try { System.Reflection.Assembly.Load("WindowsBase, Version=8.0.0.0, Culture=neutral, PublicKeyToken=31bf3856ad364e35"); }
+            catch (Exception ex) when (ex is FileNotFoundException or FileLoadException) { return; }
+            CsiProMax.Host.ModelWatch.Start(new CsiProMax.Assistant.Etabs.MemoryEtabs());
+            try
+            {
+                var version = CsiProMax.Host.ModelWatch.Version;
+                Check(version.Length > 0, "the version is not read with the model");
+                Equal(version, CsiProMax.App.ETABSYear, "the version the window says");
+                var title = CsiProMax.Host.ModelWatch.Current!.Title;
+                Equal<string?>(title, CsiProMax.Host.ModelWatch.TitleNow(title.ToUpperInvariant(), CancellationToken.None).GetAwaiter().GetResult(), "the open model's title");
+                var said = "";
+                var bridge = new BridgeServer(CsiProMax.Tools.ToolRegistry.CreateDefault(), new CsiProMax.ETABS.EtabsDispatcher(), () => said);
+                said = "26.3.0";
+                Equal("26.3.0", (string?)JsonNode.Parse(bridge.Handle("""{"method":"ping"}""", CancellationToken.None).GetAwaiter().GetResult())!["etabsVersion"], "a version learned after the bridge was made");
+                var ok = JsonNode.Parse(bridge.Handle(JsonSerializer.Serialize(new { method = "activate_document", title }), CancellationToken.None).GetAwaiter().GetResult())!;
+                Check((bool?)ok["ok"] == true && ok["isError"] is null, "the open model is refused: " + ok.ToJsonString());
+                var no = JsonNode.Parse(bridge.Handle("""{"method":"activate_document","title":"another"}""", CancellationToken.None).GetAwaiter().GetResult())!;
+                Check((bool?)no["isError"] == true, "a model that is not open is taken");
+            }
+            finally { CsiProMax.Host.ModelWatch.Stop(); }
+        });
+
         yield return ("claude desktop: the server answers initialize, lists every program's tools once, calls through and keeps stdout to JSON", () =>
         {
             var folder = Temp();

@@ -18,7 +18,7 @@ public static partial class S2kReader
         MassSourceOf(m, use("MASS SOURCE"));
         RebarSizes(m, use("REBAR SIZES"), notes);
         Groups(m, use("GROUPS 1 - DEFINITIONS"), use("GROUPS 2 - ASSIGNMENTS"), joints, jointAt, frameAt, areaAt, stories);
-        Cuts(m, use("SECTION CUTS 1 - GENERAL"), use("SECTION CUTS 3 - QUADRILATERAL DEFINITIONS"));
+        Cuts(m, use("SECTION CUTS 1 - GENERAL"), use("SECTION CUTS 2 - ADVANCED LOCAL AXES"), use("SECTION CUTS 3 - QUADRILATERAL DEFINITIONS"));
         Constraints(m, use, t, joints, jointAt, notes);
         Springs(m, use("JOINT SPRING ASSIGNMENTS 1 - UNCOUPLED"), joints, jointAt, notes);
         Links(m, use, t, notes);
@@ -32,7 +32,7 @@ public static partial class S2kReader
     /// location and axes of its Section Cut Data form, and its quadrilaterals. Before, a SAP2000 file's section cuts were
     /// not read, so a model opened from SAP2000 lost them (Ahmed 2026-12-04: no modelling gap in and out).
     /// </summary>
-    private static void Cuts(StructuralModel m, List<Dictionary<string, string>> rows, List<Dictionary<string, string>> quads)
+    private static void Cuts(StructuralModel m, List<Dictionary<string, string>> rows, List<Dictionary<string, string>> axes, List<Dictionary<string, string>> quads)
     {
         foreach (var r in rows.Where(r => S(r, "CutName").Length > 0))
         {
@@ -51,10 +51,15 @@ public static partial class S2kReader
             if (S(r, "DefinedBy").StartsWith("Quad", StringComparison.OrdinalIgnoreCase))
             {
                 values["DefinedBy"] = "Quadrilateral";
-                values["Quads"] = string.Join("|", quads.Where(q => S(q, "SectionCut") == name).GroupBy(q => S(q, "QuadNum"))
-                    .Select(g => string.Join(";", g.OrderBy(q => D(q, "PointNum", 0)).Select(q => $"{S(q, "X", "0")},{S(q, "Y", "0")},{S(q, "Z", "0")}"))));
+                // Four rows a quadrilateral, in order, as SAP2000 26.3 exports them (P15f); an older file's QuadNum/PointNum still group them.
+                var mine = quads.Where(q => S(q, "SectionCut") == name).ToList();
+                var byQuad = mine.Any(q => S(q, "QuadNum").Length > 0)
+                    ? mine.GroupBy(q => S(q, "QuadNum")).Select(g => g.OrderBy(q => D(q, "PointNum", 0)).ToList())
+                    : mine.Chunk(4).Select(g => g.ToList());
+                values["Quads"] = string.Join("|", byQuad.Select(g => string.Join(";", g.Select(q => $"{S(q, "X", "0")},{S(q, "Y", "0")},{S(q, "Z", "0")}"))));
             }
-            if (S(r, "AdvanceAxes").Equals("Yes", StringComparison.OrdinalIgnoreCase)) values["AdvanceAxes"] = "Yes";
+            // SAP2000 26.3 says it with a row in Section Cuts 2, not with a field of Section Cuts 1 (S11 SC-ADV, 2026-12-22).
+            if (S(r, "AdvanceAxes").Equals("Yes", StringComparison.OrdinalIgnoreCase) || axes.Any(q => S(q, "SectionCut") == name)) values["AdvanceAxes"] = "Yes";
             foreach (var k in new[] { "DesignType", "DesignAngle", "ElemSide" }) if (S(r, k).Length > 0) values[k] = S(r, k);
             StructureExtras.Set(m, StructureExtras.CutTable, name, values);
         }
@@ -234,13 +239,21 @@ public static partial class S2kReader
         {
             var frames = lane.Where(r => frameAt.ContainsKey(S(r, "Frame"))).Select(r => frameAt[S(r, "Frame")]).Select(f => f.Label + "@" + f.Story).ToList();
             var first = lane.First();
-            if (frames.Count > 0) Try("Lane " + lane.Key, () => ExtrasDefs.SetLane(m, lane.Key, frames, D(first, "Offset"), D(first, "Width")));
+            if (frames.Count > 0) Try("Lane " + lane.Key, () => ExtrasDefs.SetLane(m, lane.Key, frames, D(first, "Offset"), D(first, "Width"),
+                S2kWriter.LaneFields.Where(k => S(first, k).Length > 0).ToDictionary(k => k, k => S(first, k))));
         }
         foreach (var r in use("VEHICLES 1 - STANDARD VEHICLES"))
             Try("Vehicle " + S(r, "VehName"), () => ExtrasDefs.SetVehicle(m, S(r, "VehName"), S(r, "Type"), D(r, "ScaleFactor", 1), [], 0));
-        use("VEHICLES 2 - GENERAL VEHICLES 1 - GENERAL");
+        var stays = use("VEHICLES 2 - GENERAL VEHICLES 1 - GENERAL").Where(r => S(r, "StayInLane").Equals("Yes", StringComparison.OrdinalIgnoreCase)).Select(r => S(r, "VehName")).ToHashSet(StringComparer.Ordinal);
         foreach (var v in use("VEHICLES 3 - GENERAL VEHICLES 2 - LOADS").GroupBy(r => S(r, "VehName")))
         {
+            // Rows as SAP2000 exports them (S02 of 2026-12-22, P2, P17b) keep each load's own length type; only an .s2k from
+            // here gives its empty trailing load an axle.
+            if (!v.Any(r => S(r, "LoadType").StartsWith("Trailing", StringComparison.OrdinalIgnoreCase) && S(r, "InterAxle").Length > 0))
+            {
+                Try("Vehicle " + v.Key, () => ExtrasDefs.SetVehicle(m, v.Key, "", 1, v.Select(r => new Axle { Type = S(r, "LoadType"), Load = D(r, "InterAxle"), Spacing = D(r, "InterMinD"), Max = D(r, "InterMaxD"), Uniform = D(r, "InterUnif") }).ToList(), 0, stays.Contains(v.Key)));
+                continue;
+            }
             var axles = new List<Axle>();
             var uniform = 0.0;
             foreach (var r in v)
@@ -250,7 +263,7 @@ public static partial class S2kReader
                 else if (kind.StartsWith("Trailing", StringComparison.OrdinalIgnoreCase)) continue;
                 else { axles.Add(new Axle { Load = D(r, "InterAxle"), Spacing = D(r, "InterMinD", D(r, "InterMaxD")) }); uniform = Math.Max(uniform, D(r, "InterUnif")); }
             }
-            Try("Vehicle " + v.Key, () => ExtrasDefs.SetVehicle(m, v.Key, "", 1, axles, uniform));
+            Try("Vehicle " + v.Key, () => ExtrasDefs.SetVehicle(m, v.Key, "", 1, axles, uniform, stays.Contains(v.Key)));
         }
         foreach (var c in use("VEHICLES 4 - VEHICLE CLASSES").GroupBy(r => S(r, "VehClass")))
             Try("Vehicle class " + c.Key, () => ExtrasDefs.SetVehicleClass(m, c.Key, c.Select(r => new ClassVehicle { Vehicle = S(r, "VehName"), Scale = D(r, "ScaleFactor", 1) }).ToList()));

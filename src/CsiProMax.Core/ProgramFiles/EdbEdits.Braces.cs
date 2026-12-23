@@ -50,19 +50,23 @@ public sealed partial class EdbEdits
         name ??= NextNumber(frames, FName);
         Unique(frames, FName, name, "frame");
 
-        bool Plain(Value f) => Is(f, "Frame", 17) && f.Items![FKind].Number == BraceKind && f.Items[FModifier].Class is null && f.Items[FOffset].Class is null
-            && f.Items[FPointLoads].Items is null && f.Items[FLoads].Items is null && f.Items[FLoads2].Items is null
+        bool Plain(Value f) => Is(f, "Frame", FrameFormat) && f.Items![FKind].Number == BraceKind && f.Items[FAt(FModifier)].Class is null && f.Items[FAt(FOffset)].Class is null
+            && f.Items[FAt(FPointLoads)].Items is null && f.Items[FAt(FLoads)].Items is null && f.Items[FAt(FLoads2)].Items is null
             && f.Items[FJoints].Items?.Count == 2 && f.Items[FCurve].Class == "CurveData";
-        bool Loose(Value f) => Is(f, "Frame", 17) && f.Items![FKind].Number == BraceKind && f.Items[FJoints].Items?.Count == 2 && f.Items[FCurve].Class == "CurveData";
+        bool Loose(Value f) => Is(f, "Frame", FrameFormat) && f.Items![FKind].Number == BraceKind && f.Items[FJoints].Items?.Count == 2 && f.Items[FCurve].Class == "CurveData";
         // A model with no brace yet (00-base, every-command test 2026-12-06): a plain column is copied, as ETABS 23.2's own
         // first brace there is column C1's record but for the kinds, local axes, length, ends and curve (B01, B02 of
         // braces-first), and field 127's first flag on a brace to the top story (B01: 1; B02: 0, as the column).
-        bool PlainColumn(Value f) => Is(f, "Frame", 17) && f.Items![FKind].Number == ColumnKind && f.Items[FModifier].Class is null && f.Items[FOffset].Class is null
-            && f.Items[FPointLoads].Items is null && f.Items[FLoads].Items is null && f.Items[FLoads2].Items is null
-            && f.Items[FJoints].Items?.Count == 2 && f.Items[FCurve].Class == "CurveData" && f.Items[127].Items is { Count: > 0 };
+        bool PlainColumn(Value f) => Is(f, "Frame", FrameFormat) && f.Items![FKind].Number == ColumnKind && f.Items[FAt(FModifier)].Class is null && f.Items[FAt(FOffset)].Class is null
+            && f.Items[FAt(FPointLoads)].Items is null && f.Items[FAt(FLoads)].Items is null && f.Items[FAt(FLoads2)].Items is null
+            && f.Items[FJoints].Items?.Count == 2 && f.Items[FCurve].Class == "CurveData" && f.Items[FAt(127)].Items is { Count: > 0 };
         var template = frames.LastOrDefault(f => Plain(f) && f.Items![FSection].Number == sectionIndex) ?? frames.LastOrDefault(Plain) ?? frames.LastOrDefault(Loose);
         var fromColumn = template is null && !vertical;
-        if (fromColumn) template = frames.FirstOrDefault(PlainColumn);
+        // SAFE 22.7's model may have a load on every column: the copy's loads are taken off below.
+        bool Column(Value f) => Is(f, "Frame", FrameFormat) && f.Items![FKind].Number == ColumnKind && f.Items[FJoints].Items?.Count == 2 && f.Items[FCurve].Class == "CurveData" && f.Items[FAt(127)].Items is { Count: > 0 };
+        if (fromColumn) template = frames.FirstOrDefault(PlainColumn) ?? (IsSafe227 ? frames.FirstOrDefault(Column) : null);
+        // A column over several levels in a SAFE file with no brace: a plain column of the file's own is copied.
+        if ((IsSafe20 || IsSafe227) && vertical) template ??= frames.FirstOrDefault(PlainColumn) ?? (IsSafe227 ? frames.FirstOrDefault(Column) : null);
         if (template is null) throw NoTemplate("a brace");
         // The first brace bay of a model with none: ETABS's D1 (B01, B02) is a column bay with its label, its J point and
         // left selected, which the lines below set.
@@ -90,8 +94,8 @@ public sealed partial class EdbEdits
         var f = frame.Items!;
         // A new brace has no creep/rebar ratio record, 0 in field 128 and no frame numbering yet, as ETABS saved R23
         // (FrameObj.AddByCoord on Ahmed's run copy, 2026-12-05).
-        foreach (var k in new[] { FModifier, FOffset, FRebarRatio }) if (f[k].Class is not null) f[k] = new Value { Kind = f[k].Kind, Name = f[k].Name };
-        foreach (var k in new[] { FPointLoads, FLoads, FLoads2 }) f[k].Items = null;
+        foreach (var k in new[] { FAt(FModifier), FAt(FOffset), FAt(FRebarRatio) }) if (f[k].Class is not null) f[k] = new Value { Kind = f[k].Kind, Name = f[k].Name };
+        foreach (var k in new[] { FAt(FPointLoads), FAt(FLoads), FAt(FLoads2) }) f[k].Items = null;
         SetText(f[FName], name);
         f[FBay].Number = bay;
         f[FStory].Number = fj[JStory].Number;
@@ -107,24 +111,24 @@ public sealed partial class EdbEdits
         var c = new[] { a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0] };
         // + 0.0 keeps a zero positive, as ETABS writes it (R23).
         for (var r = 0; r < 3; r++) { SetDouble(ax[3 * r], a[r] + 0.0); SetDouble(ax[3 * r + 1], b[r] + 0.0); SetDouble(ax[3 * r + 2], c[r] + 0.0); }
-        if (f[128].Kind is Kind.Byte or Kind.Int16 or Kind.Int32 or Kind.Int64) f[128].Number = 0;
+        if (f[FAt(128)].Kind is Kind.Byte or Kind.Int16 or Kind.Int32 or Kind.Int64) f[FAt(128)].Number = 0;
         frame.Field("One")!.Number = 0;
         frame.Field("Number")!.Number = 0;
         if (fromColumn)
         {
             f[FKind].Number = BraceKind;
             frame.Field("Kind2")!.Number = 3;
-            f[127].Items![0].Number = fj[JStory].Number == 1 ? 1 : 0;
+            f[FAt(127)].Items![0].Number = fj[JStory].Number == 1 ? 1 : 0;
         }
-        f[FSection].Number = sectionIndex;
-        if (f[FAutoMesh].Items?[11].Items?.ElementAtOrDefault(3)?.Field("Section") is { } meshSection) meshSection.Number = sectionIndex;
+        GiveSection(f, sectionIndex);
+        if (f[FAt(FAutoMesh)].Items?.ElementAtOrDefault(11)?.Items?.ElementAtOrDefault(3)?.Field("Section") is { } meshSection) meshSection.Number = sectionIndex;
         if (f[FStationsByLength].Number == 1)
-            f[FStations].Number = Math.Max((long)Math.Ceiling(length / f[FMaxStation].Double) + 2, f[FMinStations].Number);
+            f[FStations].Number = NewStations(length, f);
         if (vertical)
         {
             f[FKind].Number = ColumnKind;
             frame.Field("Kind2")!.Number = 1;
-            if (f[127].Items is { Count: > 1 } ends) { ends[0].Number = 1; ends[1].Number = 1; } else throw NoTemplate("a frame's curve end flags");
+            if (f[FAt(127)].Items is { Count: > 1 } ends) { ends[0].Number = 1; ends[1].Number = 1; } else throw NoTemplate("a frame's curve end flags");
             if (fj[20].Items is { Count: > 0 } mark) mark[0].Number = 1; else throw NoTemplate("a joint's column mark");
         }
         // A brace ETABS draws onto the top story (story 1) gets the top story's flags: field 127's first, and the first of
@@ -132,7 +136,7 @@ public sealed partial class EdbEdits
         // the base joint keeps 0; R23, a brace on a story below the top, has neither).
         else if (fj[JStory].Number == 1)
         {
-            if (f[127].Items is { Count: > 0 } ends) ends[0].Number = 1; else throw NoTemplate("a frame's curve end flags");
+            if (f[FAt(127)].Items is { Count: > 0 } ends) ends[0].Number = 1; else throw NoTemplate("a frame's curve end flags");
             if (fresh.Contains(j)) { if (fj[20].Items is { Count: > 0 } mark) mark[0].Number = 1; else throw NoTemplate("a joint's flags"); }
         }
         frames.Add(frame);
@@ -143,6 +147,7 @@ public sealed partial class EdbEdits
         Connect(i, FrameObject, frames.Count);
         Connect(j, FrameObject, frames.Count);
         foreach (var x in single) if (x.Items![JConnected].Number == 2) for (var k = 2; k <= 9; k++) x.Items[20].Items![k].Number = 1;
+        NotProven(vertical ? $"column {name} drawn between two points" : $"brace {name}");
         Changed();
         return name;
     }

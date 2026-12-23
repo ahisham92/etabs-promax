@@ -47,7 +47,7 @@ Tower@1: s:Guid s:Name b i:Colour b L(b) i i L(o) i L(o)
 Story@2: s:Guid s:Name i d:Height d:Elevation b i i L(i) L(i) L(d)*11 L(o) x10
 
 # Section 2: materials, rebar, frame sections, section designer and pier sections, tendons, shells, links, springs, panel zones; sections 5 to 7: constraints, loads, cases, combinations, functions, hinges, groups
-Section@2: L(o):Materials L(o):Rebars L(o):FrameSections L(o):NonprismaticSegments L(o):SDSections L(o):PierSections L(o):Unknown4 L(o):Tendons L(o):Shells L(o):Links L(o):PointSprings L(o):Unknown8 L(o):AreaSprings L(o):PanelZones i T(L(o):NamedFModifiers L(o):NamedFReleases L(o):NamedShModifiers)
+Section@2: L(o):Materials L(o):Rebars L(o):FrameSections L(o):NonprismaticSegments L(o):SDSections L(o):PierSections L(o):Unknown4 L(o):Tendons L(o):Shells L(o):Links L(o):PointSprings L(o):Unknown8 L(o):AreaSprings L(o):PanelZones b b L(o):LineGauges L(o):QuadGauges T(L(o):NamedFModifiers L(o):NamedFReleases L(o):NamedShModifiers)
 MaterialProperty@3: b s:Name s:Guid s:Notes i:Color i:Type s:Grade i:SymType b b d:MassPerVolume d:WeightPerVolume i L(o):Temperatures o:Steel o:Concrete o:Aluminum o:ColdFormed o:Rebar o:Tendon o:Masonry o:Other L(o):SSCurves o:SSCurve2 o:Damping o:HeatTransfer o:Standards b b
 MaterialTemperature@4: d:Temperature L(d):E L(d):G L(d):U L(d):A
 MaterialPropertySteel@4: d:Fy d:Fu d:Fye d:Fue i i o:Hysteresis d d d d o:Acceptance g g g g
@@ -159,6 +159,7 @@ LinkProperty@8: s:Name s:Guid s:Notes i d L(d) d d d L(d) L(d) L(d) L(b) L(d) L(
 NLLinkAcceptanceCriteria@1: d*6
 LinkMultiLinearPoint@1: b i d:Force d:Displ   # I01 of batch I: CPM-LMLE's five points (force, then deformation)
 AreaSpringProperty@7: s:Name s:Guid b i:Color b i b d:U1 d:U2 d:U3 i i i d d d d d d
+LineSpringProperty@3: s:Name s:Guid s:Notes i:Color b i b i d:U1 d:U2 d:U3 d:R1 i i d d i d d d d i   # ETABS 23.2's own CPM-LS9 (FINALSAVES FS20, 2026-12-16): the same fields as SAFE's
 PanelZoneProperty@7: b s:Name i i i d i b i i d d d i b s:Guid g i i d*6 b i d N(d o) N(d o)
 G_E0A70D20_360D_4391_8756_F84FC0C1076E@2: i i s:Guid i g g g g
 G_702F2BE7_E157_4099_9E09_3EC88D7942C2@1: i i s:Guid d d b i b d d b d d d d d d d d d
@@ -170,7 +171,7 @@ HingeNonlinearProperty.19.14@5: b b i:NPoints i b:IsSymmetric b d d d d d b i:Cu
 HingeSSCurve@2: L(d):Displacement L(d):Force L(d) L(i) L(d):PositiveAcceptance L(d):NegativeAcceptance L(d) L(d) N(b (i i L(d) L(d))*4 i i d*10 o:BRB b:BRBIsSymmetric d o:Degrading b:DegradingIsSymmetric d:StiffnessWeighting d:LargerSmallerWeighting)
 HingeSSCurve<HingeNonlinearProperty@2: L(d):Displacement L(d):Force L(d) L(i) L(d):PositiveAcceptance L(d):NegativeAcceptance L(d) L(d)   # inside a nonlinear property the hysteresis is the property's (I02)
 S_SDSection@5: s:Name b i i i:NumShapes L(o):Shapes d d b i b b i L(d) d d i i i i b*3 d d o:Properties b L(o):InteractionCurves b*9 o:FiberLayout o:FiberHinge L(o):RebarEuro2004 i
-S_SDSectionObject@2: b s:Name h:ShapeType i i:Color i i i L(o):Material L(o):RebarMaterial i i i d:X d:Y b i:ZOrder i i o:Caltrans o:StructSteel o:RebarObject o:Solid o:PieArc o:Ref o:Properties b i Z(i i:Index) b
+S_SDSectionObject@2: b s:Name h:ShapeType i i:Color i i i L(o):Material L(o):RebarMaterial i i i d:X d:Y b i:ZOrder i i o:Caltrans o:StructSteel o:RebarObject o:Solid o:PieArc o:Ref o:Properties b i:NumParts L(i):Parts b
 S_SDMaterialModel@1: i i:Color i o:Rebar1 d*5 i o:Rebar2 d*3
 S_SDRebar@2: i i:BarSize d:Area d:Diameter d*5 b*7
 S_SDCaltransObject@1: d*7 i i i L(o):Regions L(d) i i i   # regions and rings: edits3/162 (a Caltrans section made with a hinge, Ahmed 2026-12-04)
@@ -180,7 +181,7 @@ S_SDStructSteelObject@2: d*11 b L(o) L(o) Z(i d) i   # the lists and Z hold its 
 S_SDRebarObject@3: d d i L(d):X L(d):Y b L(o):Bars1 L(o):Bars2 L(d) L(i) L(i) i:NumBars b*8 o:Rebar
 S_SDSolidObject@6: d:Width d:Depth d*8 i:NumPoints L(d):X L(d):Y L(d) d d d L(d) L(o):PointRebars1 L(o):PointRebars2 L(d) L(i) L(i) i i i o o o o i
 S_SDPiePieArcObject@1: d*3
-S_SDRefObject@1: d d b*6
+S_SDRefObject@1: d d i:NumPoints L(d):X L(d):Y   # a reference line holds its two points (E9 of tonight, 2026-12-14)
 S_SDProperties@3: d*34
 S_SDFiberLayout@1: i i d b b L(d) L(d)
 S_SDFiberHinge@1: d*3 b b d d d*4 d i d d d d
@@ -316,7 +317,10 @@ FloorVibrationExcitationData@2: s:Name s:ExcitationJoint s:ResponseJoint s:Funct
 S_ConcreteShellPreferences@1: s:Code i i i i d:PatternLLF d:UFLimit o:Eurocode2
 S_ConcreteShellPreferencesEurocode2@1: i:Country i:CombosFrom i:ReliabilityClass d:GammaC d:GammaS d:AlphaCC d:AlphaCT i:CrackCondition i:ShearDesignMethod d:CotTheta i i b*6
 Section@8: o:Steel o:SteelJoist o:Concrete W2001(L(o:ConcreteOverwrite) L(o:ConcreteEnvelope)) o:RebarRules o:Composite o:CompositeColumn b b b L(o:WallPier) L(o:WallSpandrel) o:WallPreferences W2001(b b Z(L(o:WallSection)) L(o:WallOverwrite) b b) V2301(o:MasonryWallPreferences o:SteelWallPreferences b b b L(o:WallSection) Z(N(o:WallOverwrite) L(o:SpandrelOverwrite)) b) o:ChineseSpecial o:ChineseStoryModify o:ConcreteSlab o:SelectedStories V2305(L(o):FloorVibrationSets o:ConcreteShell)   # the floor vibration excitation sets: none is one 0 (Q02 of batch Q, 2026-12-06)
-Section@9: i:WindowCount L(o) i L(o:DevelopedElevation) (s:TypeGuid i i s:Name i i i s:Guid b i i i b i b)*6 L(g) L(g):Reports b   # the reports a model first made in ETABS 2016 keeps (Example01 saved by 23.2); the first list is empty in every sample
+# Performance checks (PERF1, ETABS 23.2, 2026-12-23): their list stands just before the developed elevations. The first and the last b of a check are 1 in both.
+PerformanceCheckNew@5: b s:Name s:Guid i:Group i:SetCount L(o):Sets i:Method d:Multiplier b:FrameHinges b b b b:Links b b
+PerformanceCheckDemandSet@1: s:Name i:CaseCount L(i):Cases L(i):Steps i:Method
+Section@9: i:WindowCount L(o) x3 L(o):PerformanceChecks L(o:DevelopedElevation) (s:TypeGuid i i s:Name i i i s:Guid b i i i b i b)*6 L(g) L(g):Reports b   # the reports a model first made in ETABS 2016 keeps (Example01 saved by 23.2); the first list is empty in every sample
 G_9E2E7529_254B_420F_A4A4_9B596B08BB1B@16: i s:Guid b i s:Name b b b b g:Contents   # a report definition (Example01, first made in ETABS 2016, saved by 23.2)
 G_1896236C_06D1_4544_9578_BAE198EB6404@3: i s:Guid i b*4 i L(s) L(s) L(s) i b b i i i i i L(i i b b) x216 L(s)*6   # a report's contents; x216 not split yet, one sample only
 WindowState@10: s:Guid i i i:ShowsResults o:Display o:Limits o:Show o:StaticShape o:ModeShape o:MemberForce o:DiaphragmForce o:CrackWidth o:MaxMin o:Energy o:WallDesign o:CompositeDesign o:SteelJoistDesign o:PerformanceCheck o:BeamRebar o:SlabDesign o:DXSettings
@@ -403,6 +407,7 @@ Section@4: L(o) L(o) L(o) L(o) L(o) L(o) L(o) L(o) L(o) L(o) L(o) L(o)
 # elevations. Request W2 (W04-W11, 2026-12-06): Bonding 1 bonded, 2 unbonded (W04, W10); Section is the tendon section's place
 # (W01-W10 all CPM-T15 = 2); NumPoints the joints (W09: 3); one CurveData a straight plan segment (W09); a middle support
 # of type 5 (W08, ETABS's "ColumnStripSpine"); 20 drawing steps a span (W08: 41 points for two spans).
+SlabRebar@3: b s:Name i i i L(d):X L(d):Y L(d):Z i i i i d d d d d:VertOffset b b L(b) L(b) s:Guid i   # as SAFE 20.1 writes it (layouts-safe.txt); not proven in an ETABS save, 2026-12-23
 S_TendonObject@4: s:Name b i:Story i b L(b) L(b) b d:Length i:Section i:Strands i:Bonding i:NumPoints L(i):Joints L(o):Curves b i:NumSupports L(o):Supports L(o):Spans i:NumDrawing L(o):Drawing o:Load i b d:MinRadius L(o) L(o)
 S_TendonSupport@1: i:Type d:RD
 S_TendonSpan@2: i:Type d:L d:A d:B d:C d d:ZL d:ZC d d:ZR d d d d
@@ -471,6 +476,12 @@ ShellRebarRatio@2: s:Guid b b*29 L(d) L(d)
 ShellUniformLoad@1: b i i:Shell i:LoadPattern i i:Dir d:Load b*25 s:Guid
 Internal Mesh Point@1: d:X d:Y d:Z
 Internal Mesh@1: i i i i
+# Strain gauges (Draw > Draw Line / Quad Strain Gauge): GA1.EDB, saved by ETABS 23.2 Plus on Ahmed's PC (2026-12-23) with one
+# of each. Section 2 keeps their two property lists after the panel zones, section 4 the objects in its 10th and 11th lists;
+# ETABS spells the line gauge's class LineStrinGauge.
+Gauge@1: b s:Name i:Type i:Direction i:Colour s:Guid s:Notes b:Enable L(d):Positive L(d):Negative
+LineStrinGauge@5: s:Guid s:Name i i:Story i L(i):Joints i:Property d:Angle i:Kind i:Kind2 x10 M(d):Axes d:Length b b L(b) L(b)
+QuadStrainGauge@4: s:Guid s:Name i i:Story i i:NumPoints L(i):Joints i:Property i:Kind i:Kind2 i x16 M(d):Axes L(d) d:Area d:Perimeter d:X d:Y d:Inertia b b b L(i) L(b) L(b)
 DimensionLine@2: i s:Guid b b L(b) L(b) i i d:X1 d:Y1 d:X2 d:Y2 d d d d d:Z
 TemperatureLoad@1: b i:Frame i:LoadPattern i b i d:T b*4 s:Guid
 S_FrameAutoMesh.19.04@1: b b b b b i d i d d b
@@ -509,7 +520,8 @@ S_SDSection@4: s:Name b i i i:NumShapes L(o):Shapes d d b i b b i L(d) d d i i i
 S_FrameAutoMesh.19.14@1: b b b b b i d i d d b
 S_TendonObject.19.14@3: s:Name b i:Story i b L(b) L(b) b d:Length i:Section i:Strands i:Bonding i:NumPoints L(i):Joints L(o):Curves b i:NumSupports L(o):Supports L(o):Spans i:NumDrawing L(o):Drawing o:Load i b d:MinRadius   # format 4 without its last two lists
 Link@2: s:Name i i s:Guid L(i):Joints i i d b b L(b) L(b) x13 o:Vector1 o:Vector2 L(i) x109   # a link object (the field test's K1, two joints)
-Frame.19.14@14: s:Guid s:Name i:LineBay i:Story i L(i) o:Curve i:Kind i:Kind2 b b i d d d d b d:Angle i M(d) d:Length i:Section d d d i i b:StationBySpacing d:MaxStaSpacing i:MinNumSta b:AutoOffset b*8 d:OffsetJ b*12 i:CardinalPoint b b b L(d) b*59 b b L(b) L(b) i L(b) L(b) i i:One i:Number i:ColumnSplice d:ColumnSpliceHeight o:Modifier o:Offset o:Mass o:Fixity o:RebarRatio b b b o:Hinge L(o):PointLoads L(o):DistributedLoads L(o):TemperatureLoads o:Wind o:CoreBraceBRB o:AutoMesh   # 20.0 writes the three load lists in format 14
+Frame.19.14@14: s:Guid s:Name i:LineBay i:Story i L(i) o:Curve i:Kind i:Kind2 b b i d d d d b d:Angle i M(d) d:Length i:Section d d d i i b:StationBySpacing d:MaxStaSpacing i:MinNumSta b:AutoOffset b*8 d:OffsetJ b*12 i:CardinalPoint b b b L(d) b*59 b b L(b) L(b) i L(b) L(b) i i:One i:Number i:ColumnSplice d:ColumnSpliceHeight o:Modifier o:Offset o:Mass o:Fixity o:RebarRatio b o:MomentBeam b o:Hinge L(o):PointLoads L(o):DistributedLoads L(o):TemperatureLoads o:Wind o:CoreBraceBRB o:AutoMesh   # 20.0 writes the three load lists in format 14
+FrameMomentBeam.19.14@5: i b i i d d d i b b i   # Moment Frame Beam Connection Type on a beam, ETABS 20.0 (Ehab's U1a, B1: Reduced Beam Section, I-End Only, Program Default; 0.625, 0.75, 0.2 in the doubles), between the two bytes after the rebar ratio
 FrameHingeAssign.19.14@1: s:Guid i L(o):Hinges o:Overwrite   # the hinges on the frame, then the overwrite; no byte after it
 HingeProperty@7: x884   # a hinge on a frame (its ASCE 41-17, 41-13, Caltrans, BRB and degrading parts): 903 bytes apart in every one of the 245 saves with hinges
 Shell.19.14@28: s:Guid s:Name i:AreaBay i:Story i i:NumPoints L(i) L(o) b b b i:Kind i:BayList i d d b i:Opening d:Angle i M(d) L(d) d*5 i:Section i i d i i i:Diaphragm i i:Pier i i i i i b*4 d i i i:WallMesh i i b*6 L(i) b*4 L(i) L(b) L(b) i i i o:Modifiers o:Mass o:RebarRatio b o:Hinge b o:WallHinge b:LoadSet b b b L(o) b L(o) L(o) b*13 i i:NumMeshPoints L(o) i:NumMeshElements L(o) o:WallReinforcement o:Legs o:LegMaterials V2001(i) L(d):LegMaterialValues i:InsertionTop i L(o) b L(o) d*6 b b b L(o):SlabDesignData b*57   # a byte between the hinges, as format 30 has; before the wall reinforcement the area keeps its own mesh (points, then elements), empty unless the area was meshed and saved (Ehab 2026-12-14)

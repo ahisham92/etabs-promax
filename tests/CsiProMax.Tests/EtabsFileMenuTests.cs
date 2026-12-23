@@ -152,7 +152,10 @@ static class EtabsFileMenuTests
                 "\"3D Image .obj File...\"", "\"Export Web Graphics...\"", "\"Perform3D Text File...\"", "\"Perform3D Structure File...\"", "\"Create Video...\"", "\"Print Graphics...\", \"m:etf:print\", \"Ctrl+P\"",
                 "[\"Create Report\"", "\"Show Project Report\"", "\"Show Summary Report\"", "\"Add New User Report...\"", "[\"Advanced\"", "\"Add New From XML Contents File...\"",
                 "[\"Capture Picture\"", "\"Entire Screen...\", \"m:etf:c:screen\", \"Shift+Ctrl+5\"", "\"Current Window as PDF...\"",
-                "\"Project Information...\"", "\"Comments and Log...\", \"m:etf:log\", \"Shift+Ctrl+C\"", "\"Show Input/Output Text Files...\", \"m:etf:io\", \"Shift+Ctrl+F\"", "\"Exit\", \"m:etf:exit\"", "\"Engine Extras\"" };
+                "\"Project Information...\"", "\"Comments and Log...\", \"m:etf:log\", \"Shift+Ctrl+C\"", "\"Show Input/Output Text Files...\", \"m:etf:io\", \"Shift+Ctrl+F\"", "\"Exit\", \"m:etf:exit\"" };
+            // ETABS has no Engine Extras: the Engine's own file items are in Engine Commands (Ctrl+Alt+E; Ahmed 2026-12-15).
+            Check(!menu.Contains("Engine Extras", StringComparison.Ordinal) && menu.Contains("etnStash(\"File\", [[\"Model for ETABS (change)...\", \"m:program\"], [\"Results from a Review Pack (.cpmx)...\", \"eng:import\"], [\"SAP2000 .s2k Text File...\", \"m:s2k\"]]);", StringComparison.Ordinal),
+                "the File menu still has Engine Extras, or its items left the Engine");
             var last = -1;
             foreach (var item in order)
             {
@@ -219,6 +222,26 @@ static class EtabsFileMenuTests
                 var doc = System.Xml.Linq.XDocument.Load(xml);
                 Check(doc.Root!.Elements("Table").Count() == r["tables"]!.AsArray().Count, "the XML does not hold every table");
                 Check(doc.Root.Elements("Table").Sum(t => t.Elements("Row").Count()) == r["tables"]!.AsArray().Sum(t => t!["rows"]!.GetValue<int>()), "the XML does not hold every row");
+            }
+            finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
+        });
+
+        // SAP2000 26.3's File > Export > SAP2000 .s2k Text File (pictured 2026-12-17): its Choose Tables form writes the
+        // tables picked as an .s2k, in the same CSI table text, and they read back row for row.
+        yield return ("SAP2000 File > Export > .s2k Text File: the tables picked are written to an .s2k and read back", () =>
+        {
+            var folder = Folder();
+            try
+            {
+                var link = new OfflineEtabs(Templates.ConcreteFrame("Frame", [6], [4], 1, 3));
+                var all = Run(link, "export_tables_file", new { path = Path.Combine(folder, "all.s2k"), format = "s2k" });
+                var two = all["tables"]!.AsArray().Take(2).Select(t => t!["name"]!.GetValue<string>()).ToArray();
+                var path = Path.Combine(folder, "picked.s2k");
+                var r = Run(link, "export_tables_file", new { path, format = "s2k", tables = two });
+                Check(r["saved"]!.GetValue<string>() == path && File.Exists(path), "the .s2k was not written where picked: " + r["saved"]);
+                var back = CsiProMax.CsiTables.CsiTableText.Parse(File.ReadAllText(path));
+                Check(back.Keys.SequenceEqual(two, StringComparer.OrdinalIgnoreCase), "the .s2k holds " + string.Join(", ", back.Keys) + ", not " + string.Join(", ", two));
+                Check(back.Values.Sum(t => t.Count) == r["tables"]!.AsArray().Sum(t => t!["rows"]!.GetValue<int>()), "the .s2k does not hold every row of the tables picked");
             }
             finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
         });

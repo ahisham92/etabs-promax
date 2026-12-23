@@ -19,8 +19,9 @@ public sealed partial class EdbEdits
         var ok = kind switch
         {
             "material" => Is(rec, "MaterialProperty", 3),
-            "frame section" => Is(rec, "FrameSection", 19),
-            _ => Is(rec, "ShellProperty", 10),
+            "frame section" => Is(rec, "FrameSection", 19) || IsSafe20 && Is(rec, "FrameSection", 14),
+            // SAFE 20.1's slab, wall and deck properties are of format 8, Notes the same field 2 (its RC-PN file).
+            _ => Is(rec, "ShellProperty", 10) || IsSafe20 && Is(rec, "ShellProperty", 8) && rec.Items![2].Name == "Notes",
         };
         if (!ok) throw Refused($"the notes of {kind} {name}, a {rec.Class} of format {rec.Format} (proven on ETABS 23.2's own, request 17)");
         return rec;
@@ -39,19 +40,25 @@ public sealed partial class EdbEdits
     {
         if (notes.Length > 255 || notes.Any(char.IsControl)) throw Refused($"notes of {kind} {name} longer than 255 characters or with a line break");
         SetText(NotesField(DefinitionRecord(kind, name), kind), notes);
+        // SAFE 20.1's FrameSection@14 starts with ETABS's own fields (name, import name, two texts and a GUID): field 4 is "" in all its saves.
         Changed();
     }
 
     /// <summary>A frame section's colour number (null when the file has no such section of the proven format).</summary>
     public static int? FrameColourOf(ProgramModel model, string name)
     {
-        try { return (int)new EdbEdits(model).DefinitionRecord("frame section", name).Field("Color")!.Number; }
+        try { return (int)new EdbEdits(model).ColouredSection(name).Field("Color")!.Number; }
         catch (InvalidDataException) { return null; }
     }
 
     public void SetFrameSectionColour(string name, int colour)
     {
-        DefinitionRecord("frame section", name).Field("Color")!.Number = colour;
+        ColouredSection(name).Field("Color")!.Number = colour;
         Changed();
     }
+
+    // SAFE 20.1's sections are of format 14, their Color the same number by name (RC-PN's COL red, ConcBm yellow, and
+    // magenta on each section Ehab added on 2026-12-22).
+    Value ColouredSection(string name) =>
+        IsSafe20 && FrameSectionRecord(name) is var own && Is(own, "FrameSection", 14) ? own : DefinitionRecord("frame section", name);
 }

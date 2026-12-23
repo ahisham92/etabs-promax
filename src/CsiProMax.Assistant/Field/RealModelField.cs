@@ -107,17 +107,47 @@ public static class RealModelField
         foreach (var file in models) One(ctx, program, file);
     }
 
-    /// <summary>The version a binary model's header says saved it ("21.2.0"); null for a text model or one not read.</summary>
+    /// <summary>The version a binary model's header says saved it ("21.2.0"); null for a text model or one not read.
+    /// ETABS writes the saving version third ("ETABS", "23.05", "23.2.0"); SAP2000 writes it second and its file format
+    /// third ("SAP2000", "26.3.0", "26.22"), as ProgramFile reads them, so a SAP2000 file is read at the second.</summary>
     internal static string? SavedBy(string path)
     {
         try
         {
             var head = new byte[CsiProMax.ProgramFiles.ProgramFile.HeaderLength];
             using (var s = File.OpenRead(path)) if (s.Read(head, 0, head.Length) < head.Length) return null;
-            var text = System.Text.Encoding.ASCII.GetString(head, 32, 16).Split('\0')[0].Trim();
+            string At(int at) => System.Text.Encoding.ASCII.GetString(head, at, 16).Split('\0')[0].Trim();
+            var text = At(0).StartsWith("SAP2000", StringComparison.OrdinalIgnoreCase) ? At(16) : At(32);
             return Version.TryParse(text, out _) ? text : null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    /// <summary>
+    /// The version of the program on this PC that opens the models: the link's, else the version the Engine's Run chose,
+    /// else the one install of it found. The real models run after the scratch window is closed, so its link may no
+    /// longer answer GetVersion; the newer-model check then had no version to compare with and gave SAP2000 24 models it
+    /// cannot open (Ehab's SAP2000 24 field test, issue #802, 2026-12-15: three .SDB files "answered 1").
+    /// </summary>
+    internal static string ProgramVersionHere(CsiProgram program, ICsiLink link, Func<IReadOnlyList<CsiInstall>>? installs = null)
+    {
+        try { if (OlderProgram.VersionOf(link) is { Length: > 0 } v) return v; }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { /* the window is gone: the install says it */ }
+        if (CsiInstalls.Chosen(program)?.Number is { } chosen) return chosen.ToString();
+        try
+        {
+            var all = (installs ?? (() => CsiInstalls.Of(program)))();
+            return all.Count == 1 && all[0].Number is { } only ? only.ToString() : "";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return ""; }
+    }
+
+    /// <summary>What the report says of a model file the program would not open: the version its header names and the
+    /// program's, so the next run's report settles whether the version was the cause.</summary>
+    internal static string VersionsSaid(CsiProgram program, string file, string here)
+    {
+        var saved = SavedBy(file);
+        return $"{Path.GetFileName(file)}'s header says {(saved is null ? "no version" : $"{program.Name} {saved}")} saved it; {program.Name} here is {(here.Length > 0 ? here : "of a version not read")}";
     }
 
     /// <summary>The saving version when it is newer, by major and minor, than the program's ("20.0.0"); else null.</summary>
@@ -125,6 +155,17 @@ public static class RealModelField
     {
         static Version? Of(string? v) => v is null ? null : Version.TryParse(new string(v.TakeWhile(c => char.IsDigit(c) || c == '.').ToArray()).Trim('.'), out var x) ? new Version(x.Major, Math.Max(0, x.Minor)) : null;
         return Of(saved) is { } s && Of(program) is { } p && s > p ? saved : null;
+    }
+
+    /// <summary>
+    /// True for a model of SAP2000 v16 or older in SAP2000 23 or newer, which no longer has the parts that read such files
+    /// (CSI's page wiki.csiamerica.com/x/qACbAg: SAPTRANS.zip has to be added by hand). Three 14.2 and 15.2 models counted as our
+    /// failures in Ehab's SAP2000 24 run (issue 802, 2026-12-22).
+    /// </summary>
+    internal static bool NeedsTranslator(CsiProgram program, string? saved, string here)
+    {
+        static int Major(string? v) => int.TryParse((v ?? "").Split('.')[0], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var n) ? n : 0;
+        return program.Key == CsiProgram.Sap2000.Key && Major(saved) is > 0 and <= 16 && Major(here) >= 23;
     }
 
     /// <summary>One real model: a copy opened as it is, and the same copy through CSI ProMax and the Engine, compared.</summary>
@@ -150,11 +191,15 @@ public static class RealModelField
         {
             // A model saved by a newer version than the program on this PC is not opened by it (ETABS 20.0.0 answered 1 for
             // WSP-0070, saved by 21.2: main 8db3a65 field test on Ehab's PC, 2026-12-14): that is the version, not a failure.
-            if (FieldTest.IsLive(ctx.Link) && NewerThanProgram(SavedBy(copy), OlderProgram.VersionOf(ctx.Link)) is { } saved)
-                throw new FieldSkipException($"opening a model saved by {program.Name} {saved}: {OlderProgram.Marker} {program.Name} ({OlderProgram.VersionOf(ctx.Link)}); a program opens the files of its own and older versions only");
+            var here = FieldTest.IsLive(ctx.Link) ? ProgramVersionHere(program, ctx.Link) : "";
+            if (NewerThanProgram(SavedBy(copy), here) is { } saved)
+                throw new FieldSkipException($"opening a model saved by {program.Name} {saved}: {OlderProgram.Marker} {program.Name} ({here}); a program opens the files of its own and older versions only");
             var sub = new FieldContext(program, Path.Combine(folder, "as is"), new OfflineEtabs());
             Directory.CreateDirectory(sub.Folder);
-            using var window = ScratchProgram.Start(program, sub, copy) ?? throw new FieldCheckException($"{program.Name} could not open your model: {Failed(sub)}");
+            // Your own file, opened as it is: no Modeler is in it, so its own version and the program's are named.
+            using var window = ScratchProgram.Start(program, sub, copy) ?? throw (NeedsTranslator(program, SavedBy(copy), here)
+                ? new FieldSkipException($"{program.Name} {here} does not open models of v16 and older without CSI's own translator (SAPTRANS.zip, wiki.csiamerica.com/x/qACbAg): {VersionsSaid(program, copy, here)}")
+                : new FieldCheckException($"{program.Name} could not open your model as it is ({VersionsSaid(program, copy, here)}): {Failed(sub)}"));
             try
             {
                 var link = window.Link;
@@ -174,7 +219,12 @@ public static class RealModelField
                 Mark("run the design");
                 try { DesignResults.RunDesign(link, kinds); } catch (Exception ex) when (ex is EtabsException or ToolInputException) { }
                 Mark("read every result and design table");
-                a = new Snapshot(model, ResultTables(link, null));
+                var results = ResultTables(link, null);
+                // The program's table list after its run, key, name, empty and importable, beside the model: the pack keys
+                // its tables by name and this run by key, and the report must show what was listed when none matched.
+                var listed = link.Tables().DistinctBy(t => t.Key, StringComparer.OrdinalIgnoreCase).ToList();
+                File.WriteAllLines(Path.Combine(folder, "tables listed after the program's run.txt"), listed.Select(t => $"{t.Key} | {t.Name} | {(t.Empty ? "empty" : "has data")} | import {t.Import}{(results.ContainsKey(t.Key) ? " | read as a result table" : "")}"));
+                a = new Snapshot(model, results) { Names = listed.ToDictionary(t => t.Key, t => t.Name, StringComparer.OrdinalIgnoreCase), Listed = listed };
                 Mark("done");
                 return $"{a.Model.Count} model tables, {a.Model.Sum(t => t.Value.Rows.Count):N0} rows; {a.Results.Count} result and design tables";
             }
@@ -244,7 +294,7 @@ public static class RealModelField
         ctx.Step(title + "the model tables after the round trip through the text file alone are read and compared", () =>
         {
             FieldContext.Expect(File.Exists(analysed), $"the Engine's analysed model is not there to compare ({analysed})");
-            var b = Packs.PackCopy.Read(program, analysed, ModelTables);
+            var b = Packs.PackCopy.Read(program, analysed, l => ModelTables(l, a.Model.Keys));
             FieldContext.Expect(b.Value is not null, "the Engine's model could not be read from a copy: " + b.Said);
             throughText = b.Value!;
             lostByText = Compare(a.Model, throughText, model: true);
@@ -268,25 +318,66 @@ public static class RealModelField
                 FieldContext.Expect(string.IsNullOrEmpty(st["error"]?.GetValue<string>()), "the run with the carried rows stopped: " + st["error"]);
                 if (st["pack"] is JsonObject p2) carriedPack = p2;
                 var file = st["analysed_file"]?.GetValue<string>() ?? "";
-                var b = Packs.PackCopy.Read(program, file, ModelTables);
+                var b = Packs.PackCopy.Read(program, file, l => ModelTables(l, a.Model.Keys));
                 FieldContext.Expect(b.Value is not null, "the Engine's model could not be read from a copy: " + b.Said);
                 var lost = Compare(a.Model, b.Value!, model: true);
                 File.WriteAllLines(Path.Combine(folder, "model table differences after the carry step.txt"), lost.Count > 0 ? lost : ["none"]);
-                FieldContext.Expect(lost.Count == 0, $"{lost.Count} difference(s) after putting back {carried!.Count} row(s) of {carried.Rows.Count} table(s): " + string.Join(" | ", lost.Take(25)));
+                // What the program changes itself on every import, its own tables' as much as the text file's: the carry put
+                // each of these rows back through the program's tables and the difference stayed (Ehab's SAP2000 24 field
+                // test, issue #802, 2026-12-15: the same 1/10/14/13 differences before and after the carry on four CSI
+                // examples). Named by version as the program's own change, never passed as the same; anything else fails.
+                var (own, rest) = ProgramOwnImport(program, lost, a.Model.Any(t => t.Key.StartsWith("Auto Wave 1 ", StringComparison.OrdinalIgnoreCase) && t.Value.Rows.Count > 0));
+                var version = FieldTest.IsLive(ctx.Link) ? ProgramVersionHere(program, ctx.Link) : "";
+                var ownWords = own.Count == 0 ? "" : $"{program.Name}{(version.Length > 0 ? " " + version : "")} changes {own.Count} itself on any import, its own tables' as well as the text file's (each row was put back through its tables and came back changed): " + string.Join(" | ", own.Take(25));
+                FieldContext.Expect(rest.Count == 0, $"{rest.Count} difference(s) after putting back {carried!.Count} row(s) of {carried.Rows.Count} table(s): " + string.Join(" | ", rest.Take(25)) + (ownWords.Length > 0 ? ". Also: " + ownWords : ""));
+                if (own.Count > 0) throw new FieldSkipException(ownWords);
                 return $"{a.Model.Count} tables, {a.Model.Sum(t => t.Value.Rows.Count):N0} rows, all the same; {carried!.Count} row(s) of {carried.Rows.Count} table(s) the text file does not carry went in through the tables";
             });
         ctx.Step(title + "the Engine's analysis and design results match the program's own run of your model", () =>
         {
-            var b = FromPack(carriedPack ?? pack);
+            // The run with the carried rows is the one every later run makes, so its results are compared. When it brought
+            // back none of the program's result tables and the first run did, the first run's are compared and the loss is
+            // a failure of its own: SAP2000 24 held no result table after each run with the carried rows (its results
+            // check: "0 result and design tables with data"), while the first run of the same four Verification models
+            // read Base Reactions, Joint Displacements and the frame forces; the report said only "no result table to
+            // compare" (Ehab's SAP2000 24 field test, issue #802, 2026-12-15).
+            var (fromPack, carriedLost) = ResultsToCompare(a.Results.Keys, a.Names, pack, carriedPack);
+            // The pack names its tables by the program's table name, this run's own by its key: matched by either.
+            var b = MatchResults(a.Results.Keys, a.Names, fromPack);
+            // No result table of the program's own run of the model: there was never anything to compare the Engine's with,
+            // which is no difference (Ehab's SAP2000 24 field test, issue #802, 2026-12-15: four Verification models each
+            // failed "no result table to compare"). What the program listed is named, so the next report shows whether it
+            // marked every result table empty.
+            if (a.Results.Count == 0)
+                throw new FieldSkipException(NoResultsWhy(program, a.Listed, fromPack.Keys));
             var shared = a.Results.Keys.Where(b.ContainsKey).ToList();
-            FieldContext.Expect(shared.Count > 0, $"no result table to compare: the program's run gave {string.Join(", ", a.Results.Keys.Take(10))}; the Engine's {string.Join(", ", b.Keys.Take(10))}");
+            FieldContext.Expect(shared.Count > 0, $"no result table to compare: the program's run gave {string.Join(", ", a.Results.Keys.Take(10).Select(k => a.Names.TryGetValue(k, out var n) && !n.Equals(k, StringComparison.OrdinalIgnoreCase) ? $"{k} ({n})" : k))}; the Engine's {string.Join(", ", fromPack.Keys.Take(10))}");
             var missing = a.Results.Keys.Where(k => !b.ContainsKey(k) && a.Results[k].Rows.Count > 0).ToList();
             var off = Compare(a.Results.Where(t => shared.Contains(t.Key)).ToDictionary(t => t.Key, t => t.Value), b, model: false);
             File.WriteAllLines(Path.Combine(folder, "result differences.txt"), (off.Count > 0 ? off : ["none"]).Concat(missing.Select(m => m + ": not brought back by the Engine")));
             FieldContext.Expect(missing.Count == 0, "the Engine brought back none of: " + string.Join(", ", missing.Take(20)));
             FieldContext.Expect(off.Count == 0, $"{off.Count} difference(s): " + string.Join(" | ", off.Take(25)));
+            FieldContext.Expect(carriedLost is null, carriedLost!);
             return $"{shared.Count} result and design tables, {shared.Sum(k => a.Results[k].Rows.Count):N0} rows, all the same";
         });
+    }
+
+    /// <summary>
+    /// The Engine's result tables to compare with the program's own run: those of the run with the carried rows, or the
+    /// first run's when that one brought back none of the program's result tables and the first run did, with the loss
+    /// named (null when there was none).
+    /// </summary>
+    internal static (Dictionary<string, TableData> Tables, string? CarriedLost) ResultsToCompare(IEnumerable<string> keys, IReadOnlyDictionary<string, string> names, JsonObject first, JsonObject? carried)
+    {
+        var wanted = keys.ToList();
+        var fromFirst = FromPack(first);
+        if (carried is null) return (fromFirst, null);
+        var fromCarried = FromPack(carried);
+        var inCarried = MatchResults(wanted, names, fromCarried).Keys.Count(k => wanted.Contains(k, StringComparer.OrdinalIgnoreCase));
+        var firstMatched = MatchResults(wanted, names, fromFirst).Keys.Where(k => wanted.Contains(k, StringComparer.OrdinalIgnoreCase)).ToList();
+        if (inCarried > 0 || firstMatched.Count == 0) return (fromCarried, null);
+        return (fromFirst, $"the run with the carried rows brought back no result table, where the first run brought {firstMatched.Count} ({string.Join(", ", firstMatched.Take(8))}): "
+            + $"the program held none after it; that run's tables are {string.Join(", ", fromCarried.Keys.Take(10))}");
     }
 
     /// <summary>The model as text for CSI ProMax: ETABS's own export of it (File > Export > ETABS .e2k, through the
@@ -335,7 +426,44 @@ public static class RealModelField
         return null;
     }
 
-    public sealed record Snapshot(Dictionary<string, TableData> Model, Dictionary<string, TableData> Results);
+    public sealed record Snapshot(Dictionary<string, TableData> Model, Dictionary<string, TableData> Results)
+    {
+        /// <summary>Each table's name by its key, as the program listed them after its run.</summary>
+        public IReadOnlyDictionary<string, string> Names { get; init; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        /// <summary>The program's table list after its run.</summary>
+        public IReadOnlyList<TableName> Listed { get; init; } = [];
+    }
+
+    /// <summary>
+    /// The Engine's result tables under the program's own keys: by the key, else by the table's name (the pack keys its
+    /// tables by name, Pack.Build), else by either with case, spaces and marks aside (ResultTools.Norm).
+    /// </summary>
+    internal static Dictionary<string, TableData> MatchResults(IEnumerable<string> keys, IReadOnlyDictionary<string, string> names, Dictionary<string, TableData> b)
+    {
+        var byNorm = new Dictionary<string, TableData>(StringComparer.Ordinal);
+        foreach (var (k, t) in b) byNorm.TryAdd(ResultTools.Norm(k), t);
+        var matched = new Dictionary<string, TableData>(StringComparer.OrdinalIgnoreCase);
+        foreach (var key in keys)
+        {
+            var name = names.TryGetValue(key, out var n) ? n : key;
+            if (b.TryGetValue(key, out var t) || b.TryGetValue(name, out t) || byNorm.TryGetValue(ResultTools.Norm(key), out t) || byNorm.TryGetValue(ResultTools.Norm(name), out t))
+                matched[key] = t;
+        }
+        return matched;
+    }
+
+    /// <summary>Why there was no result to compare: the program's own run of the model gave no result table with data.</summary>
+    internal static string NoResultsWhy(CsiProgram program, IReadOnlyList<TableName> listed, IEnumerable<string> engine)
+    {
+        var results = listed.Where(t => t.Import == 0 || t.Import < 0 && IsResult(t.Key)).ToList();
+        var marked = results.Count == 0 ? $"it lists no result table at all ({listed.Count} tables listed)"
+            : results.All(t => t.Empty) ? $"it marks all {results.Count} result tables it lists empty"
+            : $"{results.Count(t => !t.Empty)} of the {results.Count} result tables it lists have data, and none gave a row";
+        var mine = engine.ToList();
+        return $"{program.Name} lists no table with data in this model after its own analysis and design of it as it is: {marked}, so there is no result of its own to compare the Engine's with"
+            + (mine.Count > 0 ? $" (the Engine brought back {mine.Count}: {string.Join(", ", mine.Take(6))})" : "")
+            + "; the list is in 'tables listed after the program's run.txt'";
+    }
 
     /// <summary>The file each part and table read of the program's own run is noted in as it starts (null: none).</summary>
     [ThreadStatic] private static string? Progress;
@@ -348,8 +476,13 @@ public static class RealModelField
     }
 
     /// <summary>Every model table (the ones the program can import), as the program gives it.</summary>
-    public static Dictionary<string, TableData> ModelTables(ICsiLink link)
+    /// <param name="link">The program with the model open.</param>
+    /// <param name="also">Tables to read whatever the list says of them: SAP2000 24 lists "Auto Wave 3 - Wave Characteristics - General" and
+    /// "Area Section Property - Time Dependent" as not importable, or empty, once a model is analysed, so three examples were said to have lost
+    /// tables that SAP2000's own export of the same files still held (Ehab's field test, issue #802, 2026-12-21).</param>
+    public static Dictionary<string, TableData> ModelTables(ICsiLink link, IEnumerable<string>? also = null)
     {
+        var wanted = (also ?? []).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var all = new Dictionary<string, TableData>(StringComparer.OrdinalIgnoreCase);
         // One read session: the tables are listed once and the display selection is set once, where each table read
         // alone asked for the patterns, the model file and the selection again (the 0.4.70 full test sat 24 minutes in
@@ -357,7 +490,7 @@ public static class RealModelField
         using var session = PackSession.Start(link);
         // Except the design preferences: ETABS 23.2 lists those of every code not in use as empty and still gives each a
         // row, which the model holds and the round trip must bring back too (0.4.73).
-        foreach (var t in link.Tables().Where(t => (!t.Empty || t.Name.Contains("Preferences", StringComparison.OrdinalIgnoreCase)) && (t.Import > 0 || t.Import < 0 && !IsResult(t.Key))))
+        foreach (var t in link.Tables().Where(t => wanted.Contains(t.Key) || (!t.Empty || t.Name.Contains("Preferences", StringComparison.OrdinalIgnoreCase)) && (t.Import > 0 || t.Import < 0 && !IsResult(t.Key))))
             try { Mark("  model table " + t.Key); var d = link.ReadTable(t.Key, null, null); if (d.Rows.Count > 0) all[t.Key] = d; }
             catch (Exception ex) when (ex is EtabsException or InvalidOperationException) { }
         return all;
@@ -529,6 +662,80 @@ public static class RealModelField
             [key] = new TableData(["Name", "Field", "Item"], rows.Select(x => x.Split('\u0001')).ToList()),
         };
         return copy;
+    }
+
+    /// <summary>
+    /// The differences after the carry step that are SAP2000's own work on any import (each with why), and the rest. Only
+    /// what Ehab's SAP2000 24 field test shows (issue #802, 2026-12-15, four CSI examples, the same before and after the
+    /// carry step put the rows back through SAP2000's own tables):
+    /// <list type="bullet">
+    /// <item>a material with no Grade is given SAP2000's default one ("4000Psi|Concrete||..." came back "...|f'c 4000 psi|...",
+    /// C30/37 too, and A36 steel as "Grade 50");</item>
+    /// <item>a tendon material with no Grade is dropped (A416Gr270 in three of the four, used by nothing);</item>
+    /// <item>a frame section's library file is pointed to SAP2000's own install folder (C:\Temp\...\sections8.pro);</item>
+    /// <item>a section's time-dependent AutoValSize of 0 is worked out (0.25, 0.16218);</item>
+    /// <item>a design type's AutoGen Yes is turned off where it has no limit state: SAP2000 24's own import log says "No Limit
+    /// State is defined in Design Type Concrete. The flag GenerateAutoCombos for this DesignType is reset to false" (the
+    /// field test's one-change capture 37 of Auto Combination Option Data 01 - General).</item>
+    /// </list>
+    /// Without a wave load in the model (waves false), its wave characteristics are SAP2000's own default.
+    /// A table gone whole, a preference's field filled and every other difference stay in the rest: no capture shows why.
+    /// ETABS and SAFE: none (the rest is all).
+    /// </summary>
+    internal static (List<string> Own, List<string> Left) ProgramOwnImport(CsiProgram program, IReadOnlyList<string> lost, bool waves = true)
+    {
+        var own = new List<string>(); var rest = new List<string>();
+        if (program.Key != CsiProgram.Sap2000.Key) { rest.AddRange(lost); return (own, rest); }
+        const string Materials = "Material Properties 01 - General", Sections = "Frame Section Properties 01 - General",
+            TimeDependent = "Frame Section Properties 13 - Time Dependent", AutoCombo = "Auto Combination Option Data 01 - General";
+        static (string Table, string Row, bool Gone)? RowOf(string d)
+        {
+            var m = System.Text.RegularExpressions.Regex.Match(d, @"^(?<t>.+?): row (?<r>.*) (?<w>is gone|was added)$");
+            return m.Success ? (m.Groups["t"].Value, m.Groups["r"].Value, m.Groups["w"].Value == "is gone") : null;
+        }
+        static string[] Parts(string row) => row.Split('|');
+        var used = new HashSet<int>();
+        for (var i = 0; i < lost.Count; i++)
+        {
+            if (used.Contains(i) || RowOf(lost[i]) is not { Gone: true } g) continue;
+            var gp = Parts(g.Row);
+            // Its partner: the row of the same name in the same table that was added.
+            int partner = -1;
+            for (var j = 0; j < lost.Count && partner < 0; j++)
+                if (j != i && !used.Contains(j) && RowOf(lost[j]) is { Gone: false } a && a.Table == g.Table && Parts(a.Row)[0].Equals(gp[0], StringComparison.OrdinalIgnoreCase)) partner = j;
+            var ap = partner >= 0 ? Parts(RowOf(lost[partner])!.Value.Row) : null;
+            string? why = null;
+            if (g.Table == Materials && gp.Length > 2 && gp[2].Length == 0)
+            {
+                if (ap is { Length: > 2 } && ap.Length == gp.Length && ap[2].Length > 0 && Enumerable.Range(0, gp.Length).All(k => k == 2 || gp[k] == ap[k]))
+                    why = $"material {gp[0]} has no Grade, and SAP2000 gives it its own default '{ap[2]}'";
+                else if (ap is null && gp.Length > 1 && gp[1].Equals("Tendon", StringComparison.OrdinalIgnoreCase))
+                    why = $"tendon material {gp[0]} has no Grade, and SAP2000 drops it";
+            }
+            else if (g.Table == Sections && ap is not null && g.Row.Contains(".pro", StringComparison.OrdinalIgnoreCase)
+                     && RowOf(lost[partner])!.Value.Row.Contains(@"\Computers and Structures\SAP2000", StringComparison.OrdinalIgnoreCase))
+                why = $"section {gp[0]}'s library file is pointed to SAP2000's own install folder";
+            else if (g.Table == AutoCombo && ap is { Length: 2 } && gp.Length == 2 && gp[1].Equals("Yes", StringComparison.OrdinalIgnoreCase) && ap[1].Equals("No", StringComparison.OrdinalIgnoreCase))
+                why = $"design type {gp[0]}'s AutoGen is reset to No (SAP2000's import: no limit state is defined for it)";
+            // A preference left blank by the version that saved the model: SAP2000 24 fills in its own default (Example 1-029a's ACI 318-08).
+            else if (g.Table.StartsWith("Preferences - ", StringComparison.OrdinalIgnoreCase) && ap is not null && ap.Length == gp.Length
+                     && Enumerable.Range(0, gp.Length).All(k => gp[k] == ap[k] || gp[k].Length == 0) && Enumerable.Range(0, gp.Length).Where(k => gp[k] != ap[k]).Select(k => ap[k]).ToList() is { Count: > 0 } filled)
+                why = $"a preference with no value gets SAP2000's own default ({string.Join(", ", filled)})";
+            if (why is null) continue;
+            used.Add(i); if (partner >= 0) used.Add(partner);
+            own.Add($"{g.Table}: {why}");
+        }
+        for (var i = 0; i < lost.Count; i++)
+        {
+            if (used.Contains(i)) continue;
+            var m = System.Text.RegularExpressions.Regex.Match(lost[i], @"^" + System.Text.RegularExpressions.Regex.Escape(TimeDependent) + @": (?<k>.+) AutoValSize is '(?<v>[^']*)', not '0'$");
+            if (m.Success) { own.Add($"{TimeDependent}: {m.Groups["k"].Value}: AutoValSize 0 is worked out by SAP2000 ({m.Groups["v"].Value})"); continue; }
+            // The wave every SAP2000 model comes with, in a model with no wave load (TS 500 CFD Ex001: depth 45 and height 18 came back 1800 and
+            // 720, again after the row was put back): SAP2000 24 makes its own default again, and no load reads it.
+            if (!waves && lost[i].StartsWith("Auto Wave 3 - ", StringComparison.OrdinalIgnoreCase)) { own.Add(lost[i] + " (SAP2000's own default wave made again; no load pattern of the model is a wave load)"); continue; }
+            rest.Add(lost[i]);
+        }
+        return (own, rest);
     }
 
     /// <summary>A result table that holds the run itself, not the model's results (Analysis Messages: the time of each

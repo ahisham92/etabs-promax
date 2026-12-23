@@ -194,7 +194,7 @@ public static class ModelTables
                 break;
             case Grids:
                 foreach (var g in m.Grids)
-                    rows.Add([m.GridSystem, g.Direction == "Y" ? "Y (Cartesian)" : "X (Cartesian)", g.Label, N(g.Coordinate),
+                    rows.Add([g.System ?? m.GridSystem, g.Direction == "Y" ? "Y (Cartesian)" : "X (Cartesian)", g.Label, N(g.Coordinate),
                         E2kText.Unquote(E2kText.Value(g.Extra, "BUBBLELOC") ?? (g.Direction == "Y" ? "\"Start\"" : "\"End\"")), E2kText.Unquote(E2kText.Value(g.Extra, "VISIBLE") ?? "\"Yes\"")]);
                 break;
             case Concrete:
@@ -489,15 +489,22 @@ public static class ModelTables
                 {
                     var type = r.Need(x.Row, x.Text, "LineType").ToUpperInvariant();
                     var dir = type.StartsWith('X') ? "X" : type.StartsWith('Y') ? "Y" : throw new ArgumentException($"{r.Name}, row {x.Row}: LineType is X (Cartesian) or Y (Cartesian).");
-                    return (x.Row, Dir: dir, Id: r.Need(x.Row, x.Text, "ID"), At: r.NeedNumber(x.Row, x.Number, "Ordinate"), Bubble: x.Text("BubbleLoc"), Visible: x.Text("Visible"));
+                    // The grid system of the line (Name): a model with a second grid system has a line "A" in each (every-option
+                    // recount 2026-12-21 on 00-base, define_grid_system add then import_tables_excel). Empty or the first
+                    // system's name is the first system.
+                    var sys = x.Text("Name");
+                    string? system = sys.Length == 0 || sys == m.GridSystem ? null : sys;
+                    if (system is not null && !m.MoreGridSystems.Exists(s => s.Name == system))
+                        throw new ArgumentException($"{r.Name}, row {x.Row}: there is no grid system '{sys}'.");
+                    return (x.Row, Dir: dir, Id: r.Need(x.Row, x.Text, "ID"), At: r.NeedNumber(x.Row, x.Number, "Ordinate"), Bubble: x.Text("BubbleLoc"), Visible: x.Text("Visible"), System: system);
                 }).ToList();
-                Unique(r.Name, list.Select(x => (x.Row, x.Id)), "the grid line");
+                Unique(r.Name, list.Select(x => (x.Row, x.System is null ? x.Id : x.System + "/" + x.Id)), "the grid line");
                 var grids = new List<GridLine>();
                 foreach (var g in list)
                 {
-                    var line = m.Grids.Find(x => x.Label == g.Id) ?? new GridLine
+                    var line = m.Grids.Find(x => x.Label == g.Id && x.System == g.System) ?? new GridLine
                     {
-                        Label = g.Id, Extra = ["VISIBLE", "\"Yes\"", "BUBBLELOC", g.Dir == "X" ? "\"End\"" : "\"Start\""],
+                        Label = g.Id, System = g.System, Extra = ["VISIBLE", "\"Yes\"", "BUBBLELOC", g.Dir == "X" ? "\"End\"" : "\"Start\""],
                     };
                     line.Direction = g.Dir; line.Coordinate = g.At;
                     void Put(string key, string value)
@@ -765,7 +772,9 @@ public static class ModelTables
                 {
                     var area = m.Area(x.Label) ?? keptAreas.Find(k => k.Area.Label == x.Label).Area
                         ?? throw new ArgumentException($"{r.Name}, row {x.Row}: there is no area '{x.Label}' in {Areas}.");
-                    if (x.Section.Length > 0 && !m.ShellSections.Exists(s => s.Name == x.Section)) throw new ArgumentException($"{r.Name}, row {x.Row}: there is no slab or wall section '{x.Section}'.");
+                    // "None" is the program's own section of a null area or opening, as the export writes it back (every-option
+                    // recount on Ahmed's run copy, 2026-12-21: row 1436 refused the whole import).
+                    if (x.Section.Length > 0 && x.Section != "None" && !m.ShellSections.Exists(s => s.Name == x.Section)) throw new ArgumentException($"{r.Name}, row {x.Row}: there is no slab or wall section '{x.Section}'.");
                     if (m.StoryIndex(x.Story) < area.StoriesBelow.DefaultIfEmpty(0).Max()) throw new ArgumentException($"{r.Name}, row {x.Row}: {x.Label} reaches below the base from {x.Story}.");
                     var a = m.AreaAssigns.Find(y => y.Label == x.Label && y.Story == x.Story) ?? new AreaAssign { Label = x.Label, Story = x.Story, Extra = [ModelEdit.AreaAssignDefaults(area.Kind)] };
                     a.Section = x.Section.Length > 0 ? x.Section : null;
@@ -881,7 +890,7 @@ public static class ModelTables
             switch (kind)
             {
                 case "frame section":
-                    users = m.LineAssigns.Count(a => a.Section == name);
+                    users = m.LineAssigns.Count(a => a.Section == name) + m.LineAssigns.Sum(a => a.Seconds?.Count(b => b.Section == name) ?? 0);
                     if (users == 0)
                     {
                         m.FrameSections.RemoveAll(s => s.Name == name);

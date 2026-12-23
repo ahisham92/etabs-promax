@@ -28,6 +28,7 @@ public static partial class EdbModel
         var model = E2kReader.Read(writer.Write());
         writer.PutSlabLineReleases(model);
         writer.PutAssignRows(model);
+        writer.PutDisplayColours(model);
         return model;
     }
 
@@ -40,7 +41,7 @@ public static partial class EdbModel
             if (file.Sections is null || n > file.Sections.Length) throw new InvalidDataException($"The file has no section {n}.");
             var start = (int)file.Sections[n - 1];
             var end = n < file.Sections.Length ? (int)file.Sections[n] : file.Data.Length;
-            return reader.ReadSection(n, start, end);
+            return Safe227Records.Of(file, n, reader.ReadSection(n, start, end));
         }
         return new Writer(file.Program, file.Version2, Section(1), Section(2), Section(5), Section(6), Section(7), Section(8), Section(3), Section(4)) { S9 = Section(9), S10 = Section(10), S11 = Section(11) };
     }
@@ -55,7 +56,7 @@ public static partial class EdbModel
             if (file.Sections is null || n > file.Sections.Length) throw new InvalidDataException($"The file has no section {n}.");
             var start = (int)file.Sections[n - 1];
             var end = n < file.Sections.Length ? (int)file.Sections[n] : file.Data.Length;
-            return reader.ReadSection(n, start, end);
+            return Safe227Records.Of(file, n, reader.ReadSection(n, start, end));
         }
         return new Writer(file.Program, file.Version2, Section(1), Section(2), Section(5), Section(6), Section(7), Section(8), Section(3), Section(4)) { S9 = Section(9), S10 = Section(10), S11 = Section(11) }.Write();
     }
@@ -67,6 +68,15 @@ public static partial class EdbModel
     {
         /// <summary>The file's default design combinations (Is Auto, field 48), which ETABS's .e2k leaves out (K06).</summary>
         public HashSet<string> AutoCombos { get; init; } = [];
+        /// <summary>The further frames on a line that has one already, in the file's order (LineAssign.Seconds).</summary>
+        public Dictionary<(string Label, string Story), List<string>> Seconds { get; init; } = [];
+        /// <summary>Each concrete column section's longitudinal, corner and confinement bar by name (EdbEdits.ColumnBars.cs):
+        /// the text has only their areas, so a save would write the same bars again each time.</summary>
+        public Dictionary<string, string?[]> ColumnBars { get; init; } = [];
+        /// <summary>The file is SAFE 20.1's own (format 19.16): steps proven on its saves only, such as a group renamed in place.</summary>
+        public bool Safe20 { get; init; }
+        /// <summary>The file is SAFE 22.7's own (format 23.01), written with ETABS 23.2's steps (Safe227Records).</summary>
+        public bool Safe227 { get; init; }
     }
 
     /// <summary>The text file of the file's model, with the unique names of its objects.</summary>
@@ -79,7 +89,7 @@ public static partial class EdbModel
             if (file.Sections is null || n > file.Sections.Length) throw new InvalidDataException($"The file has no section {n}.");
             var start = (int)file.Sections[n - 1];
             var end = n < file.Sections.Length ? (int)file.Sections[n] : file.Data.Length;
-            return reader.ReadSection(n, start, end);
+            return Safe227Records.Of(file, n, reader.ReadSection(n, start, end));
         }
         var writer = new Writer(file.Program, file.Version2, Section(1), Section(2), Section(5), Section(6), Section(7), Section(8), Section(3), Section(4)) { S9 = Section(9), S10 = Section(10), S11 = Section(11) };
         var text = writer.Write();
@@ -112,6 +122,8 @@ public static partial class EdbModel
     {
         readonly string program, version;
         readonly Value s1, s2, s5, s6, s7, s8;
+        /// <summary>SAFE 20.1's own file (its third header text 20.x): a few records keep their values in another code.</summary>
+        bool Safe20 => program.Trim() == "SAFE" && version.Trim().StartsWith("20.", StringComparison.Ordinal);
         readonly StringBuilder text = new();
         List<string> materials = [], frameSections = [], shells = [], links = [], stories = [], patterns = [],
             cases = [], combos = [], functions = [], rebars = [], diaphragms = [];
@@ -166,8 +178,10 @@ public static partial class EdbModel
             SectionCuts();
             PointAssigns();
             LineAssigns();
+            LineCurves();
             FrameHinges();
             AreaAssigns();
+            AreaCurves();
             LinkAssigns();
             TendonAssigns();
             Functions();
@@ -184,9 +198,12 @@ public static partial class EdbModel
             AutoConstruction();
             WalkingVibrations();
             FloorVibrationSets();
+            PerformanceChecks();
             TableSets();
             SteelPreference();
+            Safe20SlabPreferences(); // EdbModel.Safe20Preferences.cs
             StripOverwrites();
+            PunchingOverwrites(); // EdbModel.Punching.cs
             Tail();
             return text.ToString();
         }
@@ -205,9 +222,12 @@ public static partial class EdbModel
             var llrf = Record(s1, 31);
             // Field 1 is the method and each method has its own words, as ETABS 23.2's .e2k of tonight's E1-E5 shows them
             // (2026-12-14): E1 None, E2 User (USERUBC97), E3 Curves, E4 Stories, E5 Code (EdbEdits.Llrf).
-            // 0 is a new model's code not set yet (00-base, 23.2): the program writes its default, ASCE7-10.
-            var code = I(llrf, 2) switch { 0 or 3 => "ASCE7-10", 6 => "Eurocode 1991:2002", 12 => "UBC97", var m => "Method" + m };
-            string[] Mins() => I(llrf, 11) == 1 ? ["USEDEFAULTMIN", Q("YES")] : ["USEDEFAULTMIN", Q("NO"), "MINSINGLE", N(D(llrf, 5)), "MINMULTI", N(D(llrf, 6))];
+            // 0 is a new model's code not set yet (00-base, 23.2): the program writes its default, ASCE7-10. 2 is ASCE7-05
+            // (W07 of FINALSAVES2, ETABS Plus 23.2 2026-12-17: Tributary Area ASCE7-05 with All Forces/Components).
+            var code = I(llrf, 2) switch { 0 or 3 => "ASCE7-10", 2 => "ASCE7-05", 6 => "Eurocode 1991:2002", 12 => "UBC97", var m => "Method" + m };
+            // Field 10 is Application to Columns, 1 All Forces/Components: COLUMNALLFORCES "YES" after the minimums (F1, 2026-12-14).
+            string[] Mins() => [.. I(llrf, 11) == 1 ? ["USEDEFAULTMIN", Q("YES")] : new[] { "USEDEFAULTMIN", Q("NO"), "MINSINGLE", N(D(llrf, 5)), "MINMULTI", N(D(llrf, 6)) },
+                .. I(llrf, 10) == 1 ? new[] { "COLUMNALLFORCES", Q("YES") } : []];
             switch (I(llrf, 1))
             {
                 case 0: Line("RLLF", "METHOD", Q("NONE")); break;
@@ -227,7 +247,8 @@ public static partial class EdbModel
                     }
                     break;
                 case 4:
-                    Line("RLLF", "METHOD", Q("USERSTORIES"));
+                    // COLUMNALLFORCES "YES" with no minimums before it (X05 of FINALSAVES3, 2026-12-22).
+                    Line(["RLLF", "METHOD", Q("USERSTORIES"), .. Mins().SkipWhile(w => w != "COLUMNALLFORCES")]);
                     if (llrf.Items![16].Items is [var counts, var reductions])
                         for (var r = 0; r < Math.Min(I(llrf, 15), Math.Min(counts.Items?.Count ?? 0, reductions.Items?.Count ?? 0)); r++)
                             Line("RLLF", "NUMSTORY", counts.Items![r].Number.ToString(CultureInfo.InvariantCulture), "REDFACTOR", N(reductions.Items![r].Double));
@@ -531,16 +552,19 @@ public static partial class EdbModel
         static IEnumerable<string> ShapeSizes(Value f, bool steel)
         {
             var t3 = f.Field("T3")!.Double; var t2 = f.Field("T2")!.Double;
+            // The bottom flange is one place later in SAFE 20.1's format 14, which has the web twice (Ehab's sec-steel-i and
+            // sec-trapezoid, 2026-12-22).
+            var bottom = f.Format == 14 ? 18 : 17;
             return f.Field("Shape")!.Number switch
             {
                 // I: depth, top width, top flange, web; the bottom flange (fields 17 and 18) only when it differs.
-                1 when D(f, 17) == t2 && D(f, 18) == D(f, 14) => ["D", N(t3), "B", N(t2), "TF", N(D(f, 14)), "TW", N(D(f, 15))],
-                1 => ["D", N(t3), "B", N(t2), "TF", N(D(f, 14)), "TW", N(D(f, 15)), "BB", N(D(f, 17)), "TFB", N(D(f, 18))],
+                1 when D(f, bottom) == t2 && D(f, bottom + 1) == D(f, 14) => ["D", N(t3), "B", N(t2), "TF", N(D(f, 14)), "TW", N(D(f, 15))],
+                1 => ["D", N(t3), "B", N(t2), "TF", N(D(f, 14)), "TW", N(D(f, 15)), "BB", N(D(f, bottom)), "TFB", N(D(f, bottom + 1))],
                 8 => ["D", N(t3), "B", N(t2)],
                 9 => ["D", N(t3)],
                 7 => ["D", N(t3), "T", N(D(f, 15))],
                 4 when steel => ["D", N(t3), "B", N(t2), "TF", N(D(f, 14)), "TW", N(D(f, 15))],
-                62 => ["D", N(t3), "B", N(t2), "BB", N(D(f, 17))],
+                62 => ["D", N(t3), "B", N(t2), "BB", N(D(f, bottom))],
                 _ => ["D", N(t3), "B", N(t2)],
             };
         }
@@ -588,14 +612,14 @@ public static partial class EdbModel
         }
 
         // S_SDSection@5 and S_SDSectionObject@2 fields (V03, V03b of the big test, 2026-12-06).
-        const int SdFrame = 1, SdDesign = 3, SdAngle = 6, SdSteel = 1, SdConcrete = 2, SdSolidRectangle = 9;
+        const int SdFrame = 1, SdDesign = 3, SdAngle = 6, SdSteel = 1, SdConcrete = 2, SdOther = 7, SdCompositeColumn = 13;
 
         /// <summary>
         /// The SDSECTION lines of a concrete section designer section of solid rectangles, as ETABS 23.2's .e2k wrote FSec1
         /// (E1 of tonight's captures, 2026-12-14: Copy to SD Section of ConcBm): TYPE "FRAME" DESIGNTYPE "CONCRETE"
         /// DESIGNCHECK (the frame record's concrete field 16, as its CONCRETESECTION line) NUMSHAPES n ANGLE a, then each
         /// rectangle: its material (the shape's second material list, which holds the concrete), D (the solid's width
-        /// field) and B (its depth field) and place. Null for a section with any other shape (E2's rebar shape).
+        /// field) and B (its depth field) and place. The others by SdOtherLines. Null for a section with a shape no save showed.
         /// </summary>
         List<List<string>>? SdConcreteLines(Value f, Value sd, List<Value> shapes)
         {
@@ -604,15 +628,145 @@ public static partial class EdbModel
                 "NUMSHAPES", shapes.Count.ToString(CultureInfo.InvariantCulture), "ANGLE", N(D(sd, SdAngle)) } };
             for (var i = 0; i < shapes.Count; i++)
             {
-                var shape = shapes[i];
-                if (shape is not { Class: "S_SDSectionObject", Format: 2 } || shape.Field("ShapeType")!.Number != SdSolidRectangle || shape.Field("Solid") is not { Class: "S_SDSolidObject" } solid) return null;
-                if ((shape.Field("RebarMaterial")!.Items ?? []) is not [{ Class: "S_SDMaterialModel" } mm]) return null;
-                var mat = Material(I(mm, 0));
-                if (mat.Length == 0) return null;
-                o.Add(["SHAPE", (i + 1).ToString(CultureInfo.InvariantCulture), "MATERIAL", Q(mat), "SHAPETYPE", Q("CONCRETE RECTANGULAR"),
-                    "D", N(solid.Field("Width")!.Double), "B", N(solid.Field("Depth")!.Double), "XC", N(shape.Field("X")!.Double), "YC", N(shape.Field("Y")!.Double)]);
+                if (shapes[i] is not { Class: "S_SDSectionObject", Format: 2 } || SdOtherLines(shapes[i], i + 1) is not { } shape) return null;
+                o.AddRange(shape);
             }
             return o;
+        }
+
+        /// <summary>The lines of one shape, in the words ETABS 23.2's .e2k gives them (V03 and V03b; E9 of 2026-12-14; SDALL of
+        /// 2026-12-23, one section for each shape; cpm-forms-scratch-sd2.e2k), or null for one no save showed.</summary>
+        List<List<string>>? SdOtherLines(Value shape, int number)
+        {
+            var kind = (SdShapes.Kind)shape.Field("ShapeType")!.Number;
+            var n = number.ToString(CultureInfo.InvariantCulture);
+            var sizes = Records(s2, 1);
+            string? Of(string list) => (shape.Field(list)!.Items ?? []) is [{ Class: "S_SDMaterialModel" } mm] && Material(I(mm, 0)) is { Length: > 0 } mat ? Q(mat) : null;
+            string? Size(Value? bar) => bar?.Items is { Count: > 1 } b && b[1].Number is >= 1 and var at && at <= sizes.Count ? sizes[(int)at - 1].Field("Name")?.Text : null;
+            var words = new List<string> { "SHAPE", n };
+            List<string> place = ["XC", N(shape.Field("X")!.Double), "YC", N(shape.Field("Y")!.Double)];
+            // The turn is a double over two whole numbers (S02 of SDALL).
+            var turn = BitConverter.Int64BitsToDouble((shape.Items![12].Number << 32) | (shape.Items[11].Number & 0xFFFFFFFFL));
+            if (turn != 0) place.AddRange(["ROT", N(turn)]);
+            if (kind is SdShapes.Kind.RefPoint or SdShapes.Kind.RefLine or SdShapes.Kind.RefCircle)
+            {
+                if (shape.Field("Ref") is not { Class: "S_SDRefObject" } r) return null;
+                words.Add("SHAPETYPE");
+                if (kind == SdShapes.Kind.RefPoint) words.AddRange([Q("REF POINT"), .. place]);
+                else if (kind == SdShapes.Kind.RefCircle) words.AddRange([Q("REF CIRCLE"), "D", N(D(r, 0)), .. place]);
+                else if (r.Field("X")!.Items is [{ } x1, { } x2] && r.Field("Y")!.Items is [{ } y1, { } y2]) words.AddRange([Q("REF LINE"), "X1", N(x1.Double), "Y1", N(y1.Double), "X2", N(x2.Double), "Y2", N(y2.Double)]);
+                else return null;
+                return [words];
+            }
+            var concrete = kind is SdShapes.Kind.Rectangle or SdShapes.Kind.Circle or SdShapes.Kind.Sector or SdShapes.Kind.Polygon or SdShapes.Kind.Wall or SdShapes.Kind.Tee or SdShapes.Kind.Ell or SdShapes.Kind.Box or SdShapes.Kind.ConcretePipe or SdShapes.Kind.Cross;
+            if (Of(concrete ? "RebarMaterial" : "Material") is not { } material) return null;
+            words.AddRange(["MATERIAL", material]);
+            if (concrete)
+            {
+                if (shape.Field("Solid") is not { Class: "S_SDSolidObject" } solid) return null;
+                double S(int k) => D(solid, k);
+                string[]? name = kind switch
+                {
+                    SdShapes.Kind.Rectangle => ["CONCRETE RECTANGULAR", "D", N(S(0)), "B", N(S(1))],
+                    SdShapes.Kind.Circle => ["CONCRETE CIRCLE", "D", N(S(0))],
+                    SdShapes.Kind.Tee or SdShapes.Kind.Ell or SdShapes.Kind.Box => [kind == SdShapes.Kind.Tee ? "CONC TEE" : kind == SdShapes.Kind.Ell ? "CONC L" : "CONC BOX", "D", N(S(0)), "B", N(S(1)), "TF", N(S(2)), "TW", N(S(3))],
+                    SdShapes.Kind.Cross => ["CONC CROSS", "D", N(S(0)), "B", N(S(1)), "TW", N(S(3)), "TF", N(S(2))],
+                    SdShapes.Kind.ConcretePipe when S(2) == S(3) => ["CONC PIPE", "D", N(S(0)), "T", N(S(2))],
+                    SdShapes.Kind.Wall => ["WALL STRAIGHT", "B", N(S(0)), "T", N(S(1))],
+                    SdShapes.Kind.Sector when shape.Field("PieArc") is { Class: "S_SDPiePieArcObject" } pie => ["SECTOR", "R", N(D(pie, 0) / 2), "SA", N(D(pie, 1)), "ROTN", N(D(pie, 2))],
+                    SdShapes.Kind.Polygon when solid.Field("X")!.Items is { Count: > 0 } corners => ["POLYGON", "NUMCORNERPTS", corners.Count.ToString(CultureInfo.InvariantCulture)],
+                    _ => null,
+                };
+                if (name is null) return null;
+                List<string> type = ["SHAPETYPE", Q(name[0]), .. name.Skip(1)];
+                var barred = new[] { "PointRebars1", "PointRebars2" }.Any(k => (solid.Field(k)!.Items ?? []).Any(b => b.Items is { Count: > 1 } bar && bar[1].Number > 0));
+                if (kind == SdShapes.Kind.Polygon)
+                {
+                    if (turn != 0 || solid.Field("Y")!.Items is not { } ys || solid.Field("X")!.Items is not { } xs || ys.Count != xs.Count) return null;
+                    List<List<string>> points = [.. xs.Select((x, k) => new List<string> { "SHAPE", n, "POLYCORNER", (k + 1).ToString(CultureInfo.InvariantCulture), "X", N(x.Double), "Y", N(ys[k].Double) })];
+                    if (!barred) return [[.. words, .. type], .. points];
+                    return Of("Material") is { } polygonBars && Size(solid.Items![26]) is { } polygonTie
+                        && SdSides(n, solid.Items[19].Items, solid.Items[18].Items, solid.Items[20].Items, solid.Items[21].Items, solid.Items[22].Items, solid.Items[17].Items, false) is { } around
+                        ? [[.. words, "REBARMATERIAL", polygonBars, .. type], .. points, .. around, ["SHAPE", n, "TIEBARSIZE", Q(polygonTie)]] : null;
+                }
+                // Reinforced with no bars along its sides: ETABS keeps the material and the ties alone (SDBAR).
+                if (!barred && kind is SdShapes.Kind.Tee or SdShapes.Kind.Ell or SdShapes.Kind.Box or SdShapes.Kind.Cross or SdShapes.Kind.Sector && shape.Items![15].Number == 0
+                    && Of("Material") is { } alone && Size(solid.Items![26]) is { } only)
+                    return [[.. words, "REBARMATERIAL", alone, .. type, .. place], ["SHAPE", n, "TIEBARSIZE", Q(only)]];
+                if (!barred) return [[.. words, .. type, .. place]];
+                // Bars of its own: a rectangle's sides and corners, or a circle's ring (S04, S05, S07 of SDALL).
+                if (Of("Material") is not { } steelBars || Size(solid.Items![26]) is not { } tie || solid.Items[17].Items is not { } covers || solid.Items[19].Items is not { } sides) return null;
+                var own = new List<List<string>> { new([.. words, "REBARMATERIAL", steelBars, .. type, .. place]) };
+                if (kind == SdShapes.Kind.Circle && covers.Count == 1 && sides.Count == 1 && Size(sides[0]) is { } ring)
+                    own.Add(["SHAPE", n, "EDGE", "1", "EDGEBARSIZE", Q(ring), "EDGEBARCOVER", N(covers[0].Double), "NBARS", solid.Items[23].Number.ToString(CultureInfo.InvariantCulture), "STARTANGLE", "0"]);
+                else if (kind == SdShapes.Kind.Rectangle && SdSides(n, sides, solid.Items[18].Items, solid.Items[20].Items, solid.Items[21].Items, solid.Items[22].Items, covers) is { } four) own.AddRange(four);
+                else if (kind == SdShapes.Kind.Wall && SdSides(n, sides, null, solid.Items[20].Items, solid.Items[21].Items, solid.Items[22].Items, covers, false) is { } around) own.AddRange(around);
+                else if (kind == SdShapes.Kind.ConcretePipe && covers.Count == 2 && sides.Count == 2 && Size(sides[0]) is { } outside && Size(sides[1]) is { } inside)
+                    own.AddRange(new[] { outside, inside }.Select((b, k) => new List<string> { "SHAPE", n, "EDGE", k == 0 ? "1" : "2", "EDGEBARSIZE", Q(b), "EDGEBARCOVER", N(covers[k].Double), "NBARS", solid.Items[23].Number.ToString(CultureInfo.InvariantCulture), "STARTANGLE", "0" }));
+                else return null;
+                own.Add(["SHAPE", n, "TIEBARSIZE", Q(tie)]);
+                return own;
+            }
+            words.Add("SHAPETYPE");
+            if (kind is SdShapes.Kind.Bar or SdShapes.Kind.BarLine or SdShapes.Kind.BarRectangle or SdShapes.Kind.BarCircle or SdShapes.Kind.BarArc)
+            {
+                if (shape.Field("RebarObject") is not { Class: "S_SDRebarObject", Items: { Count: > 11 } r }) return null;
+                string? first = Size((r[kind == SdShapes.Kind.Bar ? 6 : 7].Items ?? []).FirstOrDefault()), ends = r[5].Number == 1 ? "NO" : "YES";
+                if (first is null) return null;
+                switch (kind)
+                {
+                    case SdShapes.Kind.Bar: return [[.. words, Q("REBAR"), "BARSIZE", Q(first), .. place]];
+                    case SdShapes.Kind.BarLine when r[3].Items is [{ } x1, { } x2] && r[4].Items is [{ } y1, { } y2] && r[8].Items is [{ } every]:
+                        return [[.. words, Q("LINE REBAR"), "BARSIZE", Q(first), "SPACING", N(every.Double), "ENDBAR", Q(ends), "X1", N(x1.Double), "Y1", N(y1.Double), "X2", N(x2.Double), "Y2", N(y2.Double)]];
+                    case SdShapes.Kind.BarArc when r[8].Items is [{ } every] && shape.Field("PieArc") is { Class: "S_SDPiePieArcObject" } arc:
+                        return [[.. words, Q("CIRCULAR ARC REBAR"), "R", N(D(arc, 0) / 2), "SA", N(D(arc, 1)), "ROTN", N(D(arc, 2)), "BARSIZE", Q(first), "SPACING", N(every.Double), "ENDBAR", Q(ends), .. place]];
+                    case SdShapes.Kind.BarCircle when Size(r[^1]) is { } ties:
+                        return [[.. words, Q("CIRCULAR REBAR"), "D", N(r[0].Double), .. place], ["SHAPE", n, "EDGE", "1", "EDGEBARSIZE", Q(first), "NBARS", r[11].Number.ToString(CultureInfo.InvariantCulture), "STARTANGLE", "0"], ["SHAPE", n, "TIEBARSIZE", Q(ties)]];
+                    case SdShapes.Kind.BarRectangle when Size(r[^1]) is { } ties && SdSides(n, r[7].Items, r[6].Items, r[8].Items, r[9].Items, r[10].Items, null) is { } four:
+                        return [[.. words, Q("RECT REBAR"), "D", N(r[0].Double), "B", N(r[1].Double), .. place], .. four, ["SHAPE", n, "TIEBARSIZE", Q(ties)]];
+                    default: return null;
+                }
+            }
+            if (shape.Field("StructSteel") is not { Class: "S_SDStructSteelObject" } steel) return null;
+            double Z(int k) => D(steel, k);
+            string[]? sized = kind switch
+            {
+                // Depth, width, flange, web; an I's and a tube's bottom flange (4, 5) as its top, as V03b's and SDALL's were.
+                SdShapes.Kind.Angle => ["STEEL ANGLE", "D", N(Z(0)), "B", N(Z(1)), "TF", N(Z(2)), "TW", N(Z(3))],
+                SdShapes.Kind.Channel => ["STEEL CHANNEL", "D", N(Z(0)), "B", N(Z(1)), "TF", N(Z(2)), "TW", N(Z(3))],
+                SdShapes.Kind.SteelTee => ["STEEL TEE", "D", N(Z(0)), "B", N(Z(1)), "TF", N(Z(2)), "TW", N(Z(3))],
+                SdShapes.Kind.SteelI or SdShapes.Kind.Tube when Z(4) == Z(1) && Z(5) == Z(2) => [kind == SdShapes.Kind.Tube ? "STEEL TUBE" : "STEEL I/WIDE FLANGE", "D", N(Z(0)), "B", N(Z(1)), "TF", N(Z(2)), "TW", N(Z(3))],
+                // A pipe: the diameter twice (0, 1) and the wall twice (2, 3) on a copied one (V03b), once each on a drawn one (S21).
+                SdShapes.Kind.Pipe when Z(1) == Z(0) && Z(3) == Z(2) || Z(1) == 0 && Z(2) == 0 => ["STEEL PIPE", "D", N(Z(0)), "T", N(Z(3))],
+                SdShapes.Kind.Plate when Z(0) == Z(2) => ["PLATE", "B", N(Z(1)), "T", N(Z(0))],
+                SdShapes.Kind.Rod => ["STEEL ROD", "D", N(Z(0))],
+                SdShapes.Kind.Arc when shape.Field("PieArc") is { Class: "S_SDPiePieArcObject" } arc => ["ARC", "R", N(Z(9)), "T", N(Z(8)), "SA", N(Z(10)), "ROTN", N(D(arc, 2))],
+                _ => null,
+            };
+            return sized is null ? null : [[.. words, Q(sized[0]), .. sized.Skip(1), .. place]];
+
+            // The sides, by number or by spacing, then the corners (none on a wall). A rectangle's record holds edges 4, 3, 2, 1 and
+            // corners 1, 4, 3, 2 (SDBAR of 2026-12-23, each side and corner unlike).
+            List<List<string>>? SdSides(string n, List<Value>? bars, List<Value>? corners, List<Value>? spacings, List<Value>? by, List<Value>? counts, List<Value>? covers, bool back = true)
+            {
+                if (bars is not { Count: > 2 and var m } || back && m != 4 || corners is not null && corners.Count != m || spacings?.Count != m || by?.Count != m || counts?.Count != m || covers is not null && covers.Count != m) return null;
+                var o = new List<List<string>>();
+                for (var k = 0; k < m; k++)
+                {
+                    var side = back ? 3 - k : k;
+                    if (Size(bars[side]) is not { } size) return null;
+                    List<string> line = ["SHAPE", n, "EDGE", (k + 1).ToString(CultureInfo.InvariantCulture), "EDGEBARSIZE", Q(size)];
+                    line.AddRange(by[side].Number == 1 ? ["EDGEBARSPACING", N(spacings[side].Double)] : ["EDGEBARNUMBER", counts[side].Number.ToString(CultureInfo.InvariantCulture)]);
+                    if (covers is not null) line.AddRange(["EDGEBARCOVER", N(covers[side].Double)]);
+                    o.Add(line);
+                }
+                for (var k = 0; k < corners?.Count; k++)
+                {
+                    if (Size(corners[back ? (4 - k) % 4 : k]) is not { } size) return null;
+                    o.Add(["SHAPE", n, "CORNER", (k + 1).ToString(CultureInfo.InvariantCulture), "CORNERBARSIZE", Q(size)]);
+                }
+                return o;
+            }
         }
 
         /// <summary>
@@ -630,35 +784,21 @@ public static partial class EdbModel
             var shapes = sd.Field("Shapes")!.Items ?? [];
             if (shapes.Count == 0 || shapes.Count != sd.Field("NumShapes")!.Number) return null;
             if (I(sd, SdDesign) == SdConcrete) return SdConcreteLines(f, sd, shapes);
-            if (I(sd, SdDesign) != SdSteel) return null;
-            var o = new List<List<string>> { new() { "TYPE", Q("FRAME"), "DESIGNTYPE", Q("STEEL"), "NUMSHAPES", shapes.Count.ToString(CultureInfo.InvariantCulture), "ANGLE", N(D(sd, SdAngle)) } };
+            var type = I(sd, SdDesign) switch { SdSteel => "STEEL", SdOther => "OTHER", SdCompositeColumn => "COMPOSITECOLUMN", _ => "" };
+            if (type.Length == 0) return null;
+            var o = new List<List<string>> { new() { "TYPE", Q("FRAME"), "DESIGNTYPE", Q(type), "NUMSHAPES", shapes.Count.ToString(CultureInfo.InvariantCulture), "ANGLE", N(D(sd, SdAngle)) } };
             for (var i = 0; i < shapes.Count; i++)
             {
                 var shape = shapes[i];
-                if (shape is not { Class: "S_SDSectionObject", Format: 2 } || shape.Field("StructSteel") is not { Class: "S_SDStructSteelObject" } steel) return null;
-                if ((shape.Field("Material")!.Items ?? []) is not [{ Class: "S_SDMaterialModel" } mm]) return null;
-                var mat = Material(I(mm, 0));
-                if (mat.Length == 0) return null;
-                double S(int k) => D(steel, k);
-                var words = new List<string> { "SHAPE", (i + 1).ToString(CultureInfo.InvariantCulture), "MATERIAL", Q(mat), "SHAPETYPE" };
-                switch (shape.Field("ShapeType")!.Number)
-                {
-                    // An angle and an I: depth, width, flange, web; the I's bottom flange (4, 5) as its top, as V03b's was.
-                    case 4: words.AddRange([Q("STEEL ANGLE"), "D", N(S(0)), "B", N(S(1)), "TF", N(S(2)), "TW", N(S(3))]); break;
-                    case 1 when S(4) == S(1) && S(5) == S(2): words.AddRange([Q("STEEL I/WIDE FLANGE"), "D", N(S(0)), "B", N(S(1)), "TF", N(S(2)), "TW", N(S(3))]); break;
-                    // A pipe: the diameter twice (0, 1) and the wall twice (2, 3), as V03b's FSec3.
-                    case 7 when S(1) == S(0) && S(3) == S(2): words.AddRange([Q("STEEL PIPE"), "D", N(S(0)), "T", N(S(2))]); break;
-                    default: return null;
-                }
-                words.AddRange(["XC", N(shape.Field("X")!.Double), "YC", N(shape.Field("Y")!.Double)]);
-                o.Add(words);
+                if (shape is not { Class: "S_SDSectionObject", Format: 2 } || SdOtherLines(shape, i + 1) is not { } lines) return null;
+                o.AddRange(lines);
             }
             return o;
         }
 
         static readonly string[] ShellModifiers = ["F11MOD", "F22MOD", "F12MOD", "M11MOD", "M22MOD", "M12MOD", "V13MOD", "V23MOD", "MMOD", "WMOD"];
         static readonly string[] SlabTypes = ["Slab", "Drop", "Stiff", "Ribbed", "Waffle", "Mat", "Footing"];
-        const int RibbedSlab = 3;
+        const int RibbedSlab = 3, WaffleSlab = 4;
         static readonly string[] ModelingTypes = ["", "ShellThin", "ShellThick", "Membrane", "Layered"];
 
         void Shells()
@@ -689,14 +829,19 @@ public static partial class EdbModel
                     var wallThickness = s.Format >= 10 ? D(s, 41) : s.Format == 8 && program.Trim() == "SAFE" ? D(s, 39) : D(s, 40);
                     if (kind == 2)
                     {
-                        // The deck's own record: its type (1 unfilled, 2 filled, 3 solid slab), deck material, slab depth,
-                        // sheet thickness, rib depth, rib widths and spacing, unit weight; a solid slab's depth is the shell's.
-                        var deckType = I(deck, 4);
-                        words.AddRange(["DECKTYPE", Q(deckType switch { 1 => "Unfilled", 2 => "Filled", _ => "Solid Slab" }), "CONCMATERIAL", Q(Material(I(s, 3)))]);
-                        if (deckType == 3) words.AddRange(["DECKSLABDEPTH", N(D(s, 8))]);
-                        else words.AddRange(["DECKMATERIAL", Q(Material(I(deck, 5))), "DECKSLABDEPTH", N(D(deck, 6)), "DECKRIBDEPTH", N(D(deck, 8)), "DECKRIBWIDTHTOP", N(D(deck, 9)),
+                        // The deck's own record: its type in field 1 (1 filled, 2 unfilled, 3 solid slab: ETABS 23.2's saves
+                        // FS07-FS09 of FINALSAVES, 2026-12-16), deck material, slab depth, sheet thickness, rib depth, rib widths
+                        // and spacing, unit weight. Each type writes only its own values, in the order PropertyDefs.SetDeck
+                        // writes them: an unfilled deck has no slab or studs, a solid slab no sheet.
+                        var deckType = I(deck, 1);
+                        bool slab = deckType != 2, sheet = deckType != 3;
+                        words.AddRange(["DECKTYPE", Q(deckType switch { 2 => "Unfilled", 3 => "SolidSlab", _ => "Filled" })]);
+                        if (slab) words.AddRange(["CONCMATERIAL", Q(Material(I(s, 3)))]);
+                        if (sheet) words.AddRange(["DECKMATERIAL", Q(Material(I(deck, 5)))]);
+                        if (slab) words.AddRange(["DECKSLABDEPTH", N(D(deck, 6))]);
+                        if (sheet) words.AddRange(["DECKRIBDEPTH", N(D(deck, 8)), "DECKRIBWIDTHTOP", N(D(deck, 9)),
                             "DECKRIBWIDTHBOTTOM", N(D(deck, 10)), "DECKRIBSPACING", N(D(deck, 11)), "DECKSHEARTHICKNESS", N(D(deck, 7)), "DECKUNITWEIGHT", N(D(deck, 18))]);
-                        words.AddRange(["SHEARSTUDDIAM", N(deck.Field("StudDiameter")!.Double), "SHEARSTUDHEIGHT", N(deck.Field("StudHeight")!.Double), "SHEARSTUDFU", N(deck.Field("StudFu")!.Double)]);
+                        if (slab) words.AddRange(["SHEARSTUDDIAM", N(deck.Field("StudDiameter")!.Double), "SHEARSTUDHEIGHT", N(deck.Field("StudHeight")!.Double), "SHEARSTUDFU", N(deck.Field("StudFu")!.Double)]);
                     }
                     else if (I(s, 6) == 6 && s.Field("Layers") is { } layerList)
                     {
@@ -708,6 +853,15 @@ public static partial class EdbModel
                             Line(["SHELLPROP", name, .. EdbEdits.LayerWords(new EdbEdits.ShellLayer(l.Field("Name")!.Text, Material(l.Field("Material")!.Number + 1),
                                 l.Field("Distance")!.Double, l.Field("Thickness")!.Double, (int)l.Field("ModelType")!.Number, (int)l.Field("IntegrationPoints")!.Number,
                                 l.Field("MaterialAngle")!.Double, (int)l.Field("Behavior")!.Number, (int)l.Field("S11")!.Number, (int)l.Field("S22")!.Number, (int)l.Field("S12")!.Number))]);
+                        words.Clear();
+                    }
+                    else if (I(s, 6) == 7 && kind == 3 && s.Field("CompositeWall") is { Class: "CompositeWallData", Items.Count: 11 } composite)
+                    {
+                        // A composite wall (W01 of FINALSAVES2, EdbEdits.CompositeWall.cs): its line with the total thickness
+                        // as WALLTHICKNESS, as ETABS's own .e2k gives it, then the Composite Shear Wall Data.
+                        words.AddRange(["MATERIAL", Q(Material(I(s, 3))), "MODELINGTYPE", Q("Composite"), "WALLTHICKNESS", N(composite.Items![2].Double)]);
+                        Line([.. words]);
+                        Line(["SHELLPROP", name, .. EdbEdits.CompositeWallWords(composite, Material)]);
                         words.Clear();
                     }
                     else
@@ -722,6 +876,12 @@ public static partial class EdbModel
                         if (kind == 1 && I(deck, 19) == RibbedSlab)
                             words.AddRange(["SLABTYPE", Q("Ribbed"), "OVERALLDEPTH", N(s.Field("SlabThickness")!.Double), "SLABTHICKNESS", N(D(s, 28)), "SLABRIBWIDTHTOP", N(D(s, 31)),
                                 "SLABRIBWIDTHBOTTOM", N(D(s, 32)), "SLABRIBSPACING", N(D(s, 29)), "SLABRIBPARALLELTOAXIS", I(s, 33).ToString(CultureInfo.InvariantCulture)]);
+                        // A waffle slab: its ribs both ways (fields 28-32, FS21 of FINALSAVES, EdbEdits.Waffle.cs), in the
+                        // Engine's words for them (PropertyDefs.SetShellType). The formats FS21 (10) and SAFE 20.1's own
+                        // slab-waffle.FDB (8, Ehab 2026-12-22) show, with the same fields.
+                        else if (kind == 1 && I(deck, 19) == WaffleSlab && s.Format is 8 or >= 10)
+                            words.AddRange(["SLABTYPE", Q("Waffle"), "OVERALLDEPTH", N(s.Field("SlabThickness")!.Double), "SLABTHICKNESS", N(D(s, 28)), "SLABRIBWIDTHTOP", N(D(s, 31)),
+                                "SLABRIBWIDTHBOTTOM", N(D(s, 32)), "SLABRIBSPACINGDIR1", N(D(s, 29)), "SLABRIBSPACINGDIR2", N(D(s, 30))]);
                         else if (kind == 1) words.AddRange(["SLABTYPE", Q(Word(SlabTypes, I(deck, 19))), "SLABTHICKNESS", N(s.Field("SlabThickness")!.Double)]);
                         else words.AddRange(["WALLTHICKNESS", N(wallThickness)]);
                         if (s.Field("TimeDependent") is { Items: not null } td && td.Items[0].Number == 1) words.AddRange(["NOTIONALUSERVALUE", N(td.Items[1].Double)]);
@@ -814,18 +974,31 @@ public static partial class EdbModel
             }
         }
 
+<<<<<<< HEAD
         /// <summary>Line spring properties (section 2's eighth list) with a U3 stiffness alone, as SAFE 20.1 saved its own
         /// CPM-LS1 (U3 in field 10, Ehab's line-spring.FDB, 2026-12-14). A record whose other stiffness fields are set is
         /// left out as before: which of them is U1, U2 or R1 no save shows yet.</summary>
         void LineSprings()
         {
             var all = Records(s2, 11).Where(r => r.Class == "LineSpringProperty" && r.Format == 3 && D(r, 7) == 0 && D(r, 9) == 0 && D(r, 11) == 0).ToList();
+=======
+        /// <summary>Line spring properties (section 2's eighth list): U1, U2, U3 and R1 other than 0, as SAFE 20.1 saved its
+        /// own CPM-LS1 and CPM-LS2 (fields 8 to 11, Ehab's line-spring.FDB and line-spring2.FDB, 2026-12-14).</summary>
+        void LineSprings()
+        {
+            var all = Records(s2, 11).Where(r => r.Class == "LineSpringProperty" && r.Format == 3).ToList();
+>>>>>>> origin/main
             if (all.Count == 0) return;
             Heading("LINE SPRING PROPERTIES");
             foreach (var r in all)
             {
                 var words = new List<string> { "LINESPRING", Q(r.Field("Name")!.Text) };
+<<<<<<< HEAD
                 if (D(r, 10) != 0) words.AddRange(["U3", N(D(r, 10))]);
+=======
+                foreach (var u in new[] { "U1", "U2", "U3", "R1" })
+                    if (r.Field(u)!.Double != 0) words.AddRange([u, N(r.Field(u)!.Double)]);
+>>>>>>> origin/main
                 Line([.. words]);
             }
         }
@@ -937,6 +1110,30 @@ public static partial class EdbModel
                 Line([.. words]);
                 var (x, y) = (List(w, 8), List(w, 9));
                 for (var k = 0; k < x.Count && k < y.Count; k++) Line("WALKINGVIBRATIONPOINT", name, N(x[k].Double), N(y[k].Double));
+            }
+        }
+
+        /// <summary>Performance checks (section 9), from PERF1: cases and groups by their place from 1.</summary>
+        void PerformanceChecks()
+        {
+            if (S9?.Field("PerformanceChecks")?.Items is not { Count: > 0 } all) return;
+            var groups = Records(s7, 0);
+            var cases = Records(s6, 3);
+            static string At(List<Value> list, long place) => place > 0 && place <= list.Count ? list[(int)place - 1].Field("Name")?.Text ?? "" : "";
+            Heading(EdbPerformanceChecks.Heading);
+            foreach (var c in all)
+            {
+                var name = Q(c.Field("Name")!.Text);
+                var words = new List<string> { EdbPerformanceChecks.Key, name, "GROUP", Q(At(groups, c.Field("Group")!.Number)), "DEMANDCOMBOMETHOD", Q(c.Field("Method")!.Number == 1 ? "Mean" : "Maximum") };
+                if (c.Field("Method")!.Number == 1) words.AddRange(["STDDEV", N(c.Field("Multiplier")!.Double)]);
+                var first = c.Items!.IndexOf(c.Field("FrameHinges")!);
+                for (var k = 0; k < 6; k++) if (c.Items[first + k].Number == 0) words.AddRange([EdbPerformanceChecks.Includes[k], Q("No")]);
+                Line([.. words]);
+                var sets = c.Field("Sets")!.Items ?? [];
+                foreach (var s in sets) Line(EdbPerformanceChecks.SetKey, name, Q(s.Field("Name")!.Text), Q(EdbPerformanceChecks.SetMethods.ElementAtOrDefault((int)s.Field("Method")!.Number - 1) ?? ""));
+                foreach (var s in sets)
+                    foreach (var (place, step) in (s.Field("Cases")!.Items ?? []).Zip(s.Field("Steps")!.Items ?? []))
+                        Line(EdbPerformanceChecks.LoadKey, name, Q(s.Field("Name")!.Text), Q(At(cases, place.Number)), N(step.Number));
             }
         }
 
@@ -1502,8 +1699,10 @@ public static partial class EdbModel
                         break;
                     case 8:
                         Line("LOADCASE", name, "TYPE", Q("Response Spectrum"), "MODALCASE", Q(Name(cases, I(c, 9))));
+                        // The angle: a double from byte 3 of field 13 to the end of field 17, ANGLE after SF when not 0 (FS04's CPM-RSA, 30).
                         foreach (var l in loads.Where(l => l.Field("LoadType")!.Number == 2))
-                            Line("LOADCASE", name, "ACCEL", Q(Word(["", "U1", "U2", "U3"], l.Field("LoadName")!.Number)), "FUNC", Q(Name(functions, I(l, 5))), "SF", N(D(l, 18)));
+                            Line([.. new[] { "LOADCASE", name, "ACCEL", Q(Word(["", "U1", "U2", "U3"], l.Field("LoadName")!.Number)), "FUNC", Q(Name(functions, I(l, 5))), "SF", N(D(l, 18)) },
+                                .. SpectrumAngle(l) is var angle && angle != 0 ? new[] { "ANGLE", N(angle) } : []]);
                         // The constant modal damping is field 25 (RSX of edits3/179: 0.03 there, the hysteretic record's 0.05 apart).
                         Line("LOADCASE", name, "MODALDAMPTYPE", Q("Constant"), "CONSTDAMP", N(D(c, 25)));
                         Line("LOADCASE", name, "ECCENRATIOTYPICAL", N(BitConverter.ToDouble(Bytes(c.Items![47], c.Items![48]), 4)));
@@ -1516,7 +1715,7 @@ public static partial class EdbModel
                             "MASSSOURCE", Q(MassSourceName(Text(c.Field("MassSourceGuid"))) ?? "Previous")]);
                         foreach (var l in loads.Where(l => l.Field("LoadType")!.Number == 1))
                             Line("LOADCASE", name, "LOADPAT", Q(Name(patterns, l.Field("LoadName")!.Number)), "SF", N(D(l, 18)));
-                        if (c.Items![30] is { Class: "Nonlinearity" } nl && nl.Field("Type")!.Number == 256) Line("LOADCASE", name, "NLGEOMTYPE", Q("PDelta"));
+                        if (c.Items![30] is { Class: "Nonlinearity" } nl && nl.Field("Type")!.Number is 256 or 512) Line("LOADCASE", name, "NLGEOMTYPE", Q(nl.Field("Type")!.Number == 512 ? "LargeDispl" : "PDelta"));
                         if (Records(c, 20).FirstOrDefault(v => v.Class == "ControlDisplacement") is { } monitor && monitor.Field("Point")!.Number is var at && at > 0 && at <= joints.Count)
                         {
                             var (mp, ms) = Where(joints[(int)at - 1]);
@@ -1530,8 +1729,15 @@ public static partial class EdbModel
                         }
                         break;
                     case 5:
-                        // Hyperstatic (request 12, H01): the base case's place from 1 in field 10, support 1 "Springs", scale in field 12.
-                        Line("LOADCASE", name, "TYPE", Q("Hyperstatic"), "HYPERSTATICCASE", Q(Name(cases, I(c, 10))), "HYPERSTATICSUPPORT", Q(c.Items![16].Bytes is { Length: >= 4 } sb && BitConverter.ToInt32(sb, 0) == 1 ? "Springs" : "Support" + Convert.ToHexString(c.Items[16].Bytes ?? [])), "HYPERSTATICSF", N(D(c, 12)));
+                        // Hyperstatic (request 12, H01): the base case's place from 1 in field 10, support in field 16, scale in field 12.
+                        // ETABS 23.2 saves "Springs" as 1. SAFE 20.1 saves Springs as 0 and Restraints as 1: its own Load Case
+                        // Definitions - Hyperstatic table reads case-hyper.FDB (0) as Springs and case-hyper-restraints.FDB (1) as
+                        // Restraints (Ehab, issue 784, 2026-12-15).
+                        {
+                            var support = c.Items![16].Bytes is { Length: >= 4 } sb ? BitConverter.ToInt32(sb, 0) : -1;
+                            var word = Safe20 ? support switch { 0 => "Springs", 1 => "Restraints", _ => null } : support == 1 ? "Springs" : null;
+                            Line("LOADCASE", name, "TYPE", Q("Hyperstatic"), "HYPERSTATICCASE", Q(Name(cases, I(c, 10))), "HYPERSTATICSUPPORT", Q(word ?? "Support" + Convert.ToHexString(c.Items[16].Bytes ?? [])), "HYPERSTATICSF", N(D(c, 12)));
+                        }
                         break;
                     case 13:
                         // Buckling (request 10, C02).
@@ -1554,6 +1760,17 @@ public static partial class EdbModel
                                 Line("LOADCASE", name, "MODALDAMPTYPE", Q("Constant"), "CONSTDAMP", N(hd.Field("DampingRatio")!.Double));
                             Line(steps);
                         }
+                        break;
+                    case 11:
+                        // Linear direct integration history (W05, EdbEdits.DirectHistory.cs): as a modal history, with each load's arrival time.
+                        Line("LOADCASE", name, "TYPE", Q("Linear Direct History"), "INITCOND", init);
+                        foreach (var l in loads.Where(l => l.Field("LoadType")!.Number == 2))
+                            Line([.. new[] { "LOADCASE", name, "ACCEL", Q(Word(["", "U1", "U2", "U3"], l.Field("LoadName")!.Number)), "FUNC", Q(Name(functions, I(l, 5))), "SF", N(D(l, 18)) },
+                                .. D(l, 19) != 0 ? new[] { "ARRIVALTIME", N(D(l, 19)) } : []]);
+                        if (c.Items!.FirstOrDefault(v => v.Class == "SolutionControl") is { } direct)
+                            Line("LOADCASE", name, "NUMBEROUTPUTSTEPS", N(I(direct, 8)), "OUTPUTSTEPSIZE", N(D(direct, 9)));
+                        if (c.Items!.FirstOrDefault(v => v.Class == "HystereticDamping") is { } dd)
+                            Line("LOADCASE", name, "CONSTDAMP", N(dd.Field("DampingRatio")!.Double));
                         break;
                     case 3:
                         Line("LOADCASE", name, "TYPE", Q("Nonlinear Static Staged Construction"), "INITCOND", I(c, 8) > 0 ? init : Q("NONE"),
@@ -1610,12 +1827,12 @@ public static partial class EdbModel
 
         /// <summary>Load combinations: type 0 linear add, 1 envelope; each load a case (kind 0) or a combination (1).
         /// The design a combination is for: per design kind a combination type (1 strength, 2 deflection); kinds seen
-        /// are 2 composite, 6 concrete, 7 wall, 8 slab. In the older record (Combo@8) the first of those numbers is not a
+        /// are 2 composite, 5 steel connection (W30e), 6 concrete, 7 wall, 8 slab. In the older record (Combo@8) the first of those numbers is not a
         /// design kind.</summary>
         void Combinations()
         {
             Heading("LOAD COMBINATIONS");
-            string[] designs = ["", "", "Composite", "", "", "", "Concrete", "Wall", "Slab"];
+            string[] designs = ["", "", "Composite", "", "", "Connection", "Concrete", "Wall", "Slab"];
             string[] combos2 = ["", "Strength", "Deflection"];
             foreach (var c in Records(s6, 5))
             {

@@ -11,7 +11,8 @@ namespace CsiProMax.ProgramFiles;
 /// sections, patterns, cases, preferences), so nothing of them has to be made from nothing (Ehab 2026-12-07).
 /// The file is the program's own save, never written from memory. None is shipped in the repo: every program save at hand
 /// is a test save made on an engineer's PC (with that PC's folders in its log of saves), and a shipped one must hold no
-/// client data (Ehab 2026-12-07). So the file is taken from <see cref="Folder"/> (blank-etabs.EDB, blank-sap2000.SDB,
+/// client data (Ehab 2026-12-07). SAFE's is the one exception, SAFE 20.1's save of SAFE's own verification example with its
+/// log, title and PC name taken out (2026-12-23). So the file is taken from <see cref="Folder"/> (blank-etabs.EDB, blank-sap2000.SDB,
 /// blank-safe.FDB): a small generic model the program saved there, such as the field test's 00-base sample (a 6 m grid,
 /// two 3 m stories, built through the API on a new grid-only or blank model). With none there, a new model's Save As
 /// .EDB/.SDB/.FDB is refused by name and the model saves as the program's text file.
@@ -32,19 +33,23 @@ public static class BlankFiles
     /// <summary>The program's own generic save a new model is written from, or null when CSI ProMax has none.</summary>
     public static byte[]? For(string target)
     {
-        var name = target switch { "sap2000" => "blank-sap2000.sdb", "safe" => "blank-safe.fdb", _ => "blank-etabs.edb" };
-        using (var stream = typeof(BlankFiles).Assembly.GetManifestResourceStream(name))
-            if (stream is not null)
-            {
-                using var copy = new MemoryStream();
-                stream.CopyTo(copy);
-                return copy.ToArray();
-            }
         // The file's name in any case (Windows does not tell them apart; Linux does).
         var file = Directory.Exists(Folder)
             ? Directory.EnumerateFiles(Folder).FirstOrDefault(f => Path.GetFileName(f).Equals(FileName(target), StringComparison.OrdinalIgnoreCase))
             : null;
-        if (file is null) return null;
+        if (file is null)
+        {
+            // SAFE's ships with the Engine (Seeds/blank-safe.fdb, 2026-12-23; how it was made: SafeBlankTests.Make).
+            var name = target switch { "sap2000" => "blank-sap2000.sdb", "safe" => "blank-safe.fdb", _ => "blank-etabs.edb" };
+            using (var stream = typeof(BlankFiles).Assembly.GetManifestResourceStream(name))
+                if (stream is not null)
+                {
+                    using var copy = new MemoryStream();
+                    stream.CopyTo(copy);
+                    return copy.ToArray();
+                }
+            return null;
+        }
         try
         {
             var bytes = File.ReadAllBytes(file);
@@ -73,6 +78,22 @@ public static class BlankFiles
         return m;
     }
 
+    /// <summary>
+    /// What a new SAFE model starts from (Ahmed 2026-12-23: a new SAFE model saves as .FDB): the definitions of the file it
+    /// saves into, in the Engine's kN and m, with the Engine's own default materials beside them, which the templates and
+    /// tools use. No story, grid or object. Null when there is no such file.
+    /// </summary>
+    public static StructuralModel? SafeStart(string title, double baseElevation = 0)
+    {
+        if (NewModel("safe", title) is not { } file) return null;
+        var own = ModelEdit.New(title, baseElevation);
+        var m = ModelUnits.Convert(file, own.Units);
+        m.Target = "safe";
+        m.Stories = own.Stories; m.Grids.Clear();
+        m.Materials.AddRange(own.Materials.Where(x => !m.Materials.Exists(y => y.Name == x.Name)));
+        return m;
+    }
+
     /// <summary>Takes every object, load on an object, story above the base and grid line out of a model (SAFE's: its
     /// objects only), keeping its definitions.</summary>
     public static void Empty(StructuralModel m, string title)
@@ -90,6 +111,10 @@ public static class BlankFiles
         }
         NoObjects(m);
     }
+
+    /// <summary>Leaves the first X and the first Y grid line of each system: no SAP2000 save shows the last one deleted, so a
+    /// file started from another keeps those two (2026-12-23, docs/NOT-PROVEN.md).</summary>
+    public static void FirstGrids(StructuralModel m) => m.Grids = [.. m.Grids.GroupBy(g => (g.System, g.Direction)).Select(g => g.First())];
 
     /// <summary>
     /// The first of the two writes of a new model's save: the program's generic file's own model (<paramref name="file"/>)
@@ -145,6 +170,11 @@ public static class BlankFiles
     {
         var (frames, areas, joints) = (m.Lines.Select(x => x.Label).ToHashSet(StringComparer.Ordinal), m.Areas.Select(x => x.Label).ToHashSet(StringComparer.Ordinal), m.Points.Select(x => x.Name).ToHashSet(StringComparer.Ordinal));
         var links = (m.Links ?? []).Select(x => x.Label).ToHashSet(StringComparer.Ordinal);
+        // SAP2000's cables, tendons, solids and links are rows of its own tables.
+        if (m.Target == "sap2000")
+            foreach (var kind in SapOtherObjects.Kinds)
+                if (m.Kept?.GetValueOrDefault(SapOtherObjects.KeptKey(SapOtherObjects.Connectivity(kind))) is { Count: > 0 } drawn)
+                    SapOtherObjects.Delete(m, kind, drawn.Select(r => r.GetValueOrDefault(char.ToUpperInvariant(kind[0]) + kind[1..]) ?? "").ToHashSet(StringComparer.Ordinal));
         m.Points.Clear(); m.Lines.Clear(); m.Areas.Clear();
         m.PointAssigns.Clear(); m.LineAssigns.Clear(); m.AreaAssigns.Clear();
         m.PointLoads.Clear(); m.LineLoads.Clear(); m.AreaLoads.Clear();

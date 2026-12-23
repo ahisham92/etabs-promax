@@ -34,10 +34,13 @@ public static partial class EdbSave
     static HashSet<string> GridSystemPlan(StructuralModel was, StructuralModel now, Action<string, Action<EdbEdits>> Do, Action<string> No)
     {
         var handled = new HashSet<string>(StringComparer.Ordinal);
-        var (a, b) = (Systems(was), Systems(now));
-        if (a[0].Name != b[0].Name) { No($"renaming the first grid system {a[0].Name} to {b[0].Name}"); return handled; }
+        List<(string Name, List<string> Extra)>? a = Systems(was);
+        var b = Systems(now);
+        if (a[0].Name != b[0].Name) a = RenamedFirstSystem(a, b, Do, No); // EdbSave.GridRename.cs
+        if (a is null) return handled;
         // New systems first, so a copy is of the system as the file has it, before this save changes that one.
         var olds = new Dictionary<string, List<string>>();
+        var copies = new Dictionary<string, string>();
         foreach (var (name, extra) in b)
         {
             var unknown = extra.Where((t, i) => i % 2 == 0 && !GridSystemWords.Contains(t.ToUpperInvariant())).ToList();
@@ -51,7 +54,7 @@ public static partial class EdbSave
                 // A copy: the same lines as a system the file has (ETABS's Add Copy, G3 of E4).
                 var lines = GridLinesKey(now, name, false);
                 var like = a.Select((x, i) => (x.Name, i)).FirstOrDefault(x => lines.Length > 0 && GridLinesKey(was, x.Name, x.i == 0) == lines).Name;
-                if (like is not null) { Do($"add grid system {name} as a copy of {like}", e => e.AddGridSystem(name, like)); handled.Add(name); }
+                if (like is not null) { Do($"add grid system {name} as a copy of {like}", e => e.AddGridSystem(name, like)); handled.Add(name); copies[name] = like; }
                 else Do($"add {type.ToLowerInvariant()} grid system {name}", e => e.AddGridSystem(name, null, type == "CYLINDRICAL"));
                 old = (name, like is null ? [] : a.First(x => x.Name == like).Extra);
             }
@@ -69,6 +72,24 @@ public static partial class EdbSave
             if (top != Word(old.Extra, "TOPSTORY") || bottom != Word(old.Extra, "BOTTOMSTORY"))
                 Do($"grid system {name}: stories {top ?? "all"}{(bottom is null ? "" : " to " + bottom)}", e => e.SetGridSystemStories(name, top, bottom));
         }
+        // General grid lines (GENGRID, E7's GG1; Ahmed 2026-12-23): one changed is deleted and added again. A copy written
+        // above came with its system's lines; the first system renamed keeps its own.
+        static string General(GeneralGridLine g) => string.Join(" ", new[] { g.X1, g.Y1, g.X2, g.Y2 }.Select(E2kText.Number)) + $" {g.Visible} {g.BubbleAtEnd} {string.Join(" ", g.Extra)}";
+        foreach (var (name, _) in b.Where(x => olds.ContainsKey(x.Name)))
+        {
+            var from = name == now.GridSystem ? was.GridSystem : copies.GetValueOrDefault(name) ?? name;
+            var had = (was.GeneralGrids ?? []).Where(g => g.System == from).ToList();
+            var has = (now.GeneralGrids ?? []).Where(g => g.System == name).ToList();
+            if (has.GroupBy(g => g.Label).FirstOrDefault(g => g.Count() > 1) is { } twice) { No($"a second general grid line {twice.Key} of {name}"); continue; }
+            foreach (var g in had.Where(g => has.All(h => h.Label != g.Label || General(h) != General(g))))
+                Do($"delete general grid line {g.Label} of {name}", e => e.DeleteGeneralGridLine(name, g.Label));
+            foreach (var g in has.Where(g => had.All(h => h.Label != g.Label || General(h) != General(g))))
+            {
+                if (g.Extra.Count > 0) { No($"general grid line words {string.Join(" ", g.Extra)}"); continue; }
+                Do($"add general grid line {g.Label} of {name}", e => e.AddGeneralGridLine(name, g.Label, g.X1, g.Y1, g.X2, g.Y2, g.BubbleAtEnd, g.Visible));
+            }
+        }
+        foreach (var g in (now.GeneralGrids ?? []).Where(g => b.All(x => x.Name != g.System))) No($"general grid line {g.Label} of {g.System}, a grid system the model does not have");
         foreach (var (name, _) in a.Skip(1).Where(x => b.All(y => y.Name != x.Name)))
         {
             Do($"delete grid system {name}", e => e.DeleteGridSystem(name));

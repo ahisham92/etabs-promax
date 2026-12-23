@@ -11,8 +11,34 @@ static class EdbSaveTests
 {
     static void Check(bool condition, string what) { if (!condition) throw new Exception(what); }
 
+    /// <summary>
+    /// The every-command test's row for one save. A command that puts back a change of an earlier command which this shard
+    /// left unsaved (define_grids deleting the CPM-G it added, order_load_cases putting the cases back, set_supports
+    /// freeing the point it pinned, define_grid_system deleting CPM-GS) brings the Engine model back to what the .EDB
+    /// holds: nothing is left to write, and the shard that saved the first command writes this one with its next save.
+    /// The rerun of 2026-12-15 on the run copy (two shards) read those four as silent drops; run in one shard, each wrote
+    /// its own change. Only a change the .EDB does not hold and the save left out is a silent drop.
+    /// </summary>
+    internal static (string Outcome, string Detail) SaveRow(bool changed, bool wrote, bool backToFile, IReadOnlyCollection<string> unsaved, string? said, string changedLines)
+    {
+        if (!changed) return ("FAILED", "not tested: the test's input changed nothing in the Engine model");
+        if (wrote) return ("WRITTEN", said ?? "");
+        if (backToFile && unsaved.Count > 0) return ("WRITTEN", $"the .EDB already holds the model: this command put back the change of {string.Join(", ", unsaved.Distinct())}, which this shard did not save (the shard that saved it writes this one with its next save)");
+        return ("FAILED", $"silent drop: the Engine model changed but nothing was written into the .EDB: {changedLines}");
+    }
+
     public static IEnumerable<(string, Action)> All()
     {
+        // Every-command rerun 2026-12-15 on the run copy: define_grids, define_grid_system, order_load_cases and
+        // set_supports undo their own earlier step; in a shard that left that step unsaved, nothing is left to write.
+        yield return ("edb save: a command that puts back a change its shard left unsaved is no silent drop", () =>
+        {
+            Check(SaveRow(true, false, true, ["define_grids"], "already holds", "").Outcome == "WRITTEN", "a put-back read as a failure");
+            Check(SaveRow(true, false, false, ["define_grids"], "already holds", "x").Detail.StartsWith("silent drop", StringComparison.Ordinal), "a change left out not read as a silent drop");
+            Check(SaveRow(true, false, true, [], "already holds", "x").Detail.StartsWith("silent drop", StringComparison.Ordinal), "with nothing left unsaved, the model back as the file is still a silent drop");
+            Check(SaveRow(false, true, false, [], "Saved 1", "").Outcome == "FAILED", "a command that changed nothing passed");
+            Check(SaveRow(true, true, false, [], "Saved 1 change(s)", "").Detail == "Saved 1 change(s)", "a save written lost its words");
+        });
         // Every-command test 2026-12-05: a step taken back after the Engine saved into the file then refused the next
         // save as "changed by someone else"; the file the Engine wrote itself stays the one it knows.
         yield return ("edb save: taking a step back keeps the write time of the Engine's own last save", () =>
@@ -69,6 +95,38 @@ static class EdbSaveTests
 
         // Link properties written from their form rows, then a second save with nothing changed (every-button test 2026-12-06:
         // Gap, Hook, Rubber and Wen were refused on the save after the one that wrote them): the model takes the file's rows.
+        yield return ("edb save: a beam's added mass row stays the model's after the save writes it (every-command test, 00-base 2026-12-14)", () =>
+        {
+            var work = Out("mass-row"); File.Copy(copy, work, overwrite: true);
+            var engine = new CsiProMax.Assistant.Etabs.OfflineEtabs();
+            engine.Replace((CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(work) ?? throw new Exception("not read")).Model, "");
+            var ctx = new CsiProMax.Assistant.FieldContext(CsiProMax.Assistant.Etabs.CsiProgram.Etabs, Path.GetTempPath(), engine);
+            ctx.Offer(CsiProMax.Assistant.Tools.PropertyTools.All);
+            var m = engine.Model;
+            var beam = m.LineAssigns.First(x => m.Line(x.Label)?.Kind == CsiProMax.Model.LineKind.Beam);
+            ctx.Call("assign_frame_data", "{\"objects\":[\"" + beam.Label + "@" + beam.Story + "\"],\"tables\":{\"Frame Assignments - Additional Mass\":[{\"AddedMass\":\"0.05\"}]}}");
+            string Mass() => CsiProMax.Model.AssignTables.Row(engine.Model.LineAssigns.First(x => x.Label == beam.Label && x.Story == beam.Story), "Frame Assignments - Additional Mass").GetValueOrDefault("AddedMass") ?? "none";
+            Check(Mass() == "0.05", "before the save: " + Mass());
+            var said = engine.SaveIntoOpenedFile() ?? "";
+            Check(Mass() == "0.05", "after the save (" + said + "): " + Mass());
+        });
+        yield return ("edb save: a beam's hinges stay the model's after the save writes them (every-command test, 00-base 2026-12-14)", () =>
+        {
+            var work = Out("hinges"); File.Copy(copy, work, overwrite: true);
+            var engine = new CsiProMax.Assistant.Etabs.OfflineEtabs();
+            engine.Replace((CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(work) ?? throw new Exception("not read")).Model, "");
+            var ctx = new CsiProMax.Assistant.FieldContext(CsiProMax.Assistant.Etabs.CsiProgram.Etabs, Path.GetTempPath(), engine);
+            ctx.Offer(CsiProMax.Assistant.Tools.PropertyTools.All);
+            var m = engine.Model;
+            var beam = m.LineAssigns.First(x => m.Line(x.Label)?.Kind == CsiProMax.Model.LineKind.Beam);
+            var obj = "\"" + beam.Label + "@" + beam.Story + "\"";
+            ctx.Call("assign_frame_data", "{\"objects\":[" + obj + "],\"hinges\":[{\"at\":0.05,\"dof\":\"M3\"},{\"at\":0.95,\"dof\":\"M3\"},{\"at\":0.5,\"dof\":\"M3\"}]}");
+            int Hinges() => ctx.Call("property_definitions", "{\"objects\":[" + obj + "]}")["objects"]![0]!["hinges"]!.AsArray().Count;
+            Check(Hinges() == 3, "before the save: " + Hinges());
+            var hl = string.Join(" / ", CsiProMax.E2k.E2kWriter.Write(engine.Model).Split('\n').Where(l => l.Contains("HINGEASSIGN")));
+            var said = engine.SaveIntoOpenedFile() ?? "";
+            Check(Hinges() == 3, "after the save (" + said + "): " + Hinges() + " " + hl);
+        });
         yield return ("edb save: links written from their form rows are not taken for a change by the next save", () =>
         {
             var work = Out("link-rows"); File.Copy(copy, work, overwrite: true);
@@ -265,6 +323,11 @@ static class EdbSaveTests
                 // like) are skipped (Ahmed 2026-12-06).
                 var skipped = CsiProMax.Assistant.Tools.DetailingTools.All.Select(t => t.Name).ToHashSet();
                 string? lastText = null;
+                // The Engine model's text as the .EDB holds it (after the reload or the last save written), and the changing
+                // commands since then that this shard left for another shard to save: a command that puts back such a change
+                // leaves nothing to write, which is no silent drop (SaveRow).
+                string? fileText = null;
+                var unsaved = new List<string>();
                 // The whole Engine model, as the Engine saves it (every table it holds), detailing rules aside; what only the
                 // Modeler or another program holds (work planes, the target program, SAP2000/SAFE extras, the file it came
                 // from) is compared apart (Other), as it has no place in an .EDB.
@@ -293,7 +356,7 @@ static class EdbSaveTests
                         p.SetValue(into, p.GetValue(read));
                     // The path is kept: a snapshot is filed under the model's file name, and a reload after a refused save filed the next
                     // ones elsewhere (0.4.115 test on 00-base: compare_snapshots found no cpm-before).
-                    engine.Replace(into, engine.Path); lastText = Text(); lastOther = Other();
+                    engine.Replace(into, engine.Path); lastText = Text(); lastOther = Other(); fileText = lastText; unsaved.Clear();
                 }
                 var folderRun = Path.Combine(Path.GetTempPath(), "cpm-commands-" + Guid.NewGuid().ToString("N"));
                 Directory.CreateDirectory(folderRun);
@@ -302,7 +365,10 @@ static class EdbSaveTests
                 var started = false;
                 var live = Path.Combine(reportFolder, $"engine-commands-live-{shard[0]}of{shard[1]}.txt");
                 File.WriteAllText(live, "");
-                void Row(string t, string o, string d) { rows.Add((t, o, d)); File.AppendAllText(live, $"{t}\t{o}\t{d}\n"); }
+                void RowAll(string t, string o, string d) { rows.Add((t, o, d)); File.AppendAllText(live, $"{t}\t{o}\t{d}\n"); }
+                var quiet = false; // set by each changing command: CPM_COMMANDS_ONLY leaves it without a row
+                string? otherSince = null; // the model made for another program since a command: the model's text then if the .EDB held it all, else ""
+                void Row(string t, string o, string d) { if (!quiet) RowAll(t, o, d); }
                 // Each command's own check in the field steps counts too: a check that fails is a FAILED row; only reinforcement
                 // detailing (curtailment, bar bending schedules) is skipped (Ahmed 2026-12-06). Exports are tested (Ahmed 2026-12-06):
                 // their checks give their rows, and the .e2k export is read back and must give the same model.
@@ -311,24 +377,55 @@ static class EdbSaveTests
                 // are their test, each a row (WRITTEN when its check held).
                 static bool Output(string tool) => tool.StartsWith("export_", StringComparison.Ordinal) || tool.StartsWith("save_", StringComparison.Ordinal) || tool.StartsWith("open_", StringComparison.Ordinal) || tool.StartsWith("import_", StringComparison.Ordinal) || tool is "write_export_file" or "write_picture_file" or "write_report_file";
                 static bool IsExport(string step) => step.StartsWith("tool ", StringComparison.Ordinal) && step.Split(' ', 3) is [_, var t, ..] && Output(t.TrimEnd(',')) ;
-                ctx.Failed = step => { if (started && shard[0] == 0 && !Skip(step.Name)) Row(step.Name, "FAILED", "check: " + step.Detail.Replace('\n', ' ')); };
+                ctx.Failed = step => { if (started && shard[0] == 0 && !Skip(step.Name)) RowAll(step.Name, "FAILED", "check: " + step.Detail.Replace('\n', ' ')); };
                 var reloadBeforeNext = false;
-                ctx.BeforeTool = _ => { if (reloadBeforeNext) { reloadBeforeNext = false; Reload(); } };
+                // A tool that only reads (Ask.Never) reads the model as the Engine holds it, the refused change still in it, as
+                // the engineer's Engine does after a refused save; the file is read again before the next tool that changes
+                // the model, so that tool's save is its own (rerun 2026-12-16: design_settings, compare_snapshots,
+                // property_definitions and extra_definitions read the file without what a refused save had left out, and
+                // failed their checks for another tool's refusal).
+                ctx.BeforeTool = name => { if (reloadBeforeNext && !ctx.OnlyReads(name)) { reloadBeforeNext = false; Reload(); } };
+                // A step that puts the model back to a snapshot after its checks (the Draw and Edit steps, the Define items):
+                // the file read again first when a refused save left that pending, so the snapshot is the file's model, and
+                // the file as it is then put back with the model. The put-back model was saved as one change undoing all
+                // the steps had written (relabels, areas, joints), which the writer refused on the next command's save
+                // (define_rebar_size on 00-base and the run copy, rerun 2026-12-15).
+                var snapshots = new Stack<(string Copy, string? FileText, List<string> Unsaved, string Stamp)?>();
+                ctx.Snapshotting = () =>
+                {
+                    if (!started || engine.Model.OpenedFrom is null) { snapshots.Push(null); return; }
+                    if (reloadBeforeNext) { reloadBeforeNext = false; Reload(); }
+                    var copy = work + ".snapshot" + snapshots.Count;
+                    File.Copy(work, copy, true);
+                    snapshots.Push((copy, fileText, [.. unsaved], engine.Model.OpenedFrom.Stamp));
+                };
+                ctx.PutBack = () =>
+                {
+                    if (snapshots.Count == 0 || snapshots.Pop() is not { } s) return;
+                    File.Copy(s.Copy, work, true);
+                    File.Delete(s.Copy);
+                    if (engine.Model.OpenedFrom is { } o && string.Equals(o.Path, Path.GetFullPath(work), StringComparison.OrdinalIgnoreCase)) { o.WrittenUtc = File.GetLastWriteTimeUtc(work); o.Stamp = s.Stamp; }
+                    reloadBeforeNext = false;
+                    fileText = s.FileText; unsaved.Clear(); unsaved.AddRange(s.Unsaved);
+                    lastText = Text(); lastOther = Other();
+                };
                 ctx.AfterTool = (name, tool) =>
                 {
-                    if (name == "new_model" && !started) { started = true; Reload(); Row(name, "run copy", "the run copy read in place of a new model"); return; }
+                    if (name == "new_model" && !started) { started = true; Reload(); RowAll(name, "run copy", "the run copy read in place of a new model"); return; }
                     if (started && name == "export_e2k" && shard[0] == 0)
                         try
                         {
                             var text = CsiProMax.E2k.E2kWriter.Write(engine.Model);
                             var back = CsiProMax.E2k.E2kWriter.Write(CsiProMax.E2k.E2kReader.Read(text));
-                            Row("export_e2k (read back)", text == back ? "WRITTEN" : "FAILED", text == back ? "the model's .e2k read back gives the same .e2k" : "the .e2k read back differs: " + Changed(text, back));
+                            RowAll("export_e2k (read back)", text == back ? "WRITTEN" : "FAILED", text == back ? "the model's .e2k read back gives the same .e2k" : "the .e2k read back differs: " + Changed(text, back));
                         }
-                        catch (Exception ex) { Row("export_e2k (read back)", "FAILED", "refused: " + ex.Message.Replace('\n', ' ')); }
+                        catch (Exception ex) { RowAll("export_e2k (read back)", "FAILED", "refused: " + ex.Message.Replace('\n', ' ')); }
                     if (!started || tool.Ask == CsiProMax.Assistant.Tools.Ask.Never || skipped.Contains(name)) return;
-                    // CPM_COMMANDS_ONLY=<file of tool names>: save only after those tools (the ones refused last time);
-                    // the others' changes go in with the next save (Ahmed 2026-12-06: rerun only what failed).
-                    if (only is not null && !only.Contains(name)) return;
+                    // CPM_COMMANDS_ONLY=<file of tool names>: rows only for those tools (the ones refused last time; Ahmed
+                    // 2026-12-06: rerun only what failed). The other tools still save, without a row, as in the whole run:
+                    // their changes piled into the listed tool's save made it refuse what the whole run had written
+                    // (relabel_objects and delete_objects on 00-base, rerun 2026-12-15).
+                    quiet = only is not null && !only.Contains(name);
                     // A command that put another model in place (open_model_file, open_template, an import) has its own check
                     // still to run on the model it opened (the .e2k read back holds CPM-C35, CPM-C400...): the run copy is read
                     // again only before the next command, never under that check (field test on the run copy 2026-12-06: the
@@ -339,12 +436,25 @@ static class EdbSaveTests
                     var now = Text();
                     lastText = now;
                     var otherWas = lastOther; lastOther = Other();
+                    // While the field steps hold the model made for another program (ModelerFieldSteps.ForProgram: SAP2000's or
+                    // SAFE's own forms), the Engine saves nothing into the .EDB (SaveIntoOpenedFile says nothing): those commands
+                    // were rows WRITTEN with nothing written, and their changes went into the next ETABS command's save, which
+                    // refused them by name (delete_objects on 00-base, rerun 2026-12-15: SAP2000's cables, links and solids).
+                    // They are that program's, tested in its run; the .EDB is read again once the model is ETABS's again, when
+                    // they changed it and nothing of ETABS's was left unsaved before.
+                    if (engine.Model.Target is { Length: > 0 } target && target != "etabs")
+                    {
+                        otherSince ??= fileText == was ? was : "";
+                        Row(name, "OTHER PROGRAM", $"the model is made for {CsiProMax.Model.StructuralModel.TargetName(target)} here (the field steps' forms of that program): the Engine saves it into that program's file, not the .EDB; tested in that program's run");
+                        return;
+                    }
+                    if (otherSince is { } since) { otherSince = null; if (since.Length > 0 && since != now) { reloadBeforeNext = true; Row(name, "OTHER PROGRAM", "the model is ETABS's again: the .EDB is read again, without the other program's changes"); return; } }
                     if (now == was && (otherWas is not null && lastOther != otherWas || name is "set_model_program" or "define_work_plane")) { Row(name, "OTHER PROGRAM", "changes only what the Modeler or SAP2000/SAFE hold (work planes, target program, SAP2000/SAFE extras), not ETABS data: tested in that program's run"); return; }
                     // A SAP2000 step of the field steps (foundations, extrude along a path) works on the Modeler's own SAP2000
                     // model from its .s2k, not on this ETABS model: it is SAP2000's, tested in SAP2000's run (0.4.115 test:
                     // three "changed nothing" rows per model; Ahmed 2026-12-14 "Make Test for everything").
                     if (now == was && ctx.Link is CsiProMax.Assistant.Etabs.OfflineEtabs { Model.Target: "sap2000" }) { Row(name, "OTHER PROGRAM", "SAP2000's own (foundations, extrude along a path): the field steps run it on the Modeler's SAP2000 model, not on the ETABS model; tested in SAP2000's run"); return; }
-                    if (++counter % shard[1] != shard[0]) return;
+                    if (++counter % shard[1] != shard[0]) { if (now != was) unsaved.Add(name); return; }
                     // CPM_COMMANDS_NOSAVE=1: the steps and their checks only, no save (minutes, not hours): what the
                     // test itself gets wrong on the run copy, before a run that saves.
                     if (Environment.GetEnvironmentVariable("CPM_COMMANDS_NOSAVE") == "1") { if (now == was) Row(name, "FAILED", "not tested: the test's input changed nothing in the Engine model"); else Row(name, "CHANGED", ""); return; }
@@ -352,10 +462,11 @@ static class EdbSaveTests
                     try
                     {
                         var said = engine.SaveIntoOpenedFile();
-                        var wrote = !(said is not null && said.Contains("already holds"));
-                        if (now == was) Row(name, "FAILED", $"not tested: the test's input changed nothing in the Engine model ({watch.Elapsed.TotalSeconds:0.0} s)");
-                        else if (!wrote) Row(name, "FAILED", $"silent drop: the Engine model changed but nothing was written into the .EDB: {Changed(was, now)} ({watch.Elapsed.TotalSeconds:0.0} s)");
-                        else Row(name, "WRITTEN", $"{said} ({watch.Elapsed.TotalSeconds:0.0} s)");
+                        // Rows the file already holds as its own records (a load case's form rows equal to its case) are its: no drop (2026-12-17).
+                        var wrote = !(said is not null && said.Contains("already holds") && !said.Contains(CsiProMax.Assistant.Etabs.OfflineEtabs.HeldSaid));
+                        var (outcome, detail) = SaveRow(now != was, wrote, now == fileText, unsaved, said, Changed(was, now));
+                        Row(name, outcome, $"{detail} ({watch.Elapsed.TotalSeconds:0.0} s)");
+                        if (wrote) { fileText = Text(); unsaved.Clear(); }
                         // A save may put the Engine's words as the program's (a notional pattern's rows, EdbSave.NotionalWords):
                         // the next command's change is told from the model as saved (0.4.115 test: define_table_rows' notional
                         // and response spectrum rows read as silent drops of what the save had put in).
@@ -385,10 +496,10 @@ static class EdbSaveTests
                     CsiProMax.Assistant.ModelerFieldSteps.Run(ctx, engine);
                     if (shard[0] == 0)
                         foreach (var step in ctx.Steps.Where(st => st.Ok && !st.Skipped && IsExport(st.Name) && !Skip(st.Name)).ToList())
-                            Row(step.Name, "WRITTEN", "export checked: " + step.Detail.Replace('\n', ' '));
+                            RowAll(step.Name, "WRITTEN", "export checked: " + step.Detail.Replace('\n', ' '));
                     if (Environment.GetEnvironmentVariable("CPM_COMMANDS_FINAL") == "1" && engine.Model.OpenedFrom is not null)
-                        try { Row("FINAL", "WRITTEN", engine.SaveIntoOpenedFile() ?? ""); }
-                        catch (Exception ex) { Row("FINAL", "FAILED", "refused: " + ex.Message.Replace('\n', ' ')); }
+                        try { RowAll("FINAL", "WRITTEN", engine.SaveIntoOpenedFile() ?? ""); }
+                        catch (Exception ex) { RowAll("FINAL", "FAILED", "refused: " + ex.Message.Replace('\n', ' ')); }
                 }
                 finally
                 {

@@ -25,7 +25,9 @@ public sealed partial class EdbEdits
         for (var i = 0; i < curves.Count; i++)
         {
             var curve = curves[i];
-            if (!Is(curve, "StressStrainCurve", 7)) throw NoTemplate("a stress-strain curve of format 7");
+            // SAFE 20.1 keeps its curves in format 5, format 7 without its last three fields, as for a new concrete
+            // (EdbEdits.AddConcreteMaterial; SAFE every-command test on Ehab's RC-PN, Ahmed 2026-12-17).
+            if (!Is(curve, "StressStrainCurve", 7) && !(IsSafe20 && Is(curve, "StressStrainCurve", 5))) throw NoTemplate("a stress-strain curve of format 7");
             SetText(curve.Items![1], "SSC" + (i + 1).ToString(CultureInfo.InvariantCulture));
             curve.Items[2].Number = 0;
             curve.Items[3].Items = null;
@@ -50,8 +52,8 @@ public sealed partial class EdbEdits
         {
             if (w < 0) throw Refused($"a weight of {N(w)}");
             var (mass, was) = (m.Field("MassPerVolume")!, m.Field("WeightPerVolume")!);
-            if (was.Double <= 0 && w > 0) throw Refused($"a weight on material {name}, whose weight is 0");
-            SetDouble(mass, was.Double > 0 ? mass.Double / was.Double * w : 0);
+            var ratio = w == 0 ? 0 : was.Double > 0 ? mass.Double / was.Double : MassPerWeight(materials) ?? throw Refused($"a weight on material {name}, in a file whose materials all weigh 0");
+            SetDouble(mass, ratio * w);
             SetDouble(was, w);
         }
         var temperatures = m.Field("Temperatures")?.Items;
@@ -66,6 +68,17 @@ public sealed partial class EdbEdits
                 if (v <= 0) throw Refused($"{field} of {N(v)}");
                 SetDouble(data.Field(field)!, v);
             }
+        Changed();
+    }
+
+    /// <summary>A rebar's strain at hardening, ultimate strain and final slope: fields 8 to 10 of its rebar data, where the
+    /// reader has them (a new SAFE model's Engine rebar, 0.1 beside the file's 0.09, 2026-12-23).</summary>
+    public void SetRebarCurve(string name, double? hardening, double? ultimate, double? finalSlope)
+    {
+        var m = Model.Section(PropertiesSection).Field("Materials")!.Items!.First(x => x.Field("Name")?.Text == name);
+        if (m.Field("Rebar") is not { Items: { Count: > 10 } data }) throw Refused($"the stress-strain curve of material {name}");
+        foreach (var (field, value) in new[] { (8, hardening), (9, ultimate), (10, finalSlope) })
+            if (value is { } v && data[field].Double != v) SetDouble(data[field], v);
         Changed();
     }
 
@@ -118,12 +131,14 @@ public sealed partial class EdbEdits
     /// <summary>Adds a slab property of a slab type and modelling type as ETABS 23.2 saved them from a plain slab (batch H,
     /// 2026-12-05): a drop panel (H12: slab type 1 in the deck record's field 19, every thickness the drop's), a plate
     /// (H13: modelling type ShellThick, field 6 = 2) and a ribbed slab (H11: slab type 3, membrane and bending thickness
-    /// 0, the overall depth in SlabThickness and the slab thickness, spacing, rib widths and rib axis in fields 28-33).</summary>
+    /// 0, the overall depth in SlabThickness and the slab thickness, spacing, rib widths and rib axis in fields 28-33).
+    /// A membrane slab is modelling type 3, as 00-base's own Plank1 (SetSlabModeling).</summary>
     public void AddSlabPropertyOfType(string name, string like, string slabType, string modeling, double thickness, Ribs? ribs)
     {
+        // SAFE 20.1 keeps a stiff slab (2) with membrane and bending thickness 0 (its own slab-stiff.FDB, Ehab 2026-12-22).
         // SAFE 20.1 also keeps a mat (5) and a footing (6) so (its saves of CPM-M30 and CPM-F24, safe20-edits5, Ehab 2026-12-06).
-        var type = slabType switch { "Slab" => 0, "Drop" => 1, "Ribbed" => 3, "Mat" when IsSafe20 => 5, "Footing" when IsSafe20 => 6, _ => throw Refused($"slab type {slabType}; the proven ones are Slab, Drop and Ribbed") };
-        var model = modeling switch { "ShellThin" => 1, "ShellThick" => 2, _ => throw Refused($"modelling type {modeling}; the proven ones are ShellThin and ShellThick") };
+        var type = slabType switch { "Slab" => 0, "Drop" => 1, "Stiff" when IsSafe20 || IsSafe227 => 2, "Ribbed" => 3, "Mat" when IsSafe20 || IsSafe227 => 5, "Footing" when IsSafe20 || IsSafe227 => 6, _ => throw Refused($"slab type {slabType}; the proven ones are Slab, Drop and Ribbed") };
+        var model = modeling switch { "ShellThin" => 1, "ShellThick" => 2, "Membrane" when type == 0 => 3, _ => throw Refused($"modelling type {modeling}; the proven ones are ShellThin and ShellThick, and Membrane for a plain slab") };
         if (thickness <= 0) throw Refused($"a thickness of {N(thickness)}");
         if ((type == 3) != (ribs is not null)) throw Refused(type == 3 ? "a ribbed slab without its ribs" : "ribs on a slab that is not ribbed");
         if (ribs is not null && (ribs.ParallelTo is not (1 or 2) || ribs.OverallDepth <= thickness || ribs.WidthTop <= 0 || ribs.WidthBottom <= 0 || ribs.Spacing <= ribs.WidthTop))
@@ -137,6 +152,12 @@ public sealed partial class EdbEdits
         d[19].Number = type;
         copy.Items[6].Number = model;
         copy.Field("Color")!.Number = NewColour; // Gray8Dark, as ETABS gave H11-H13
+        if (type == 2)
+        {
+            copy.Field("Color")!.Number = Safe20SlabColour;
+            SetDouble(copy.Field("MembraneThickness")!, 0);
+            SetDouble(copy.Field("BendingThickness")!, 0);
+        }
         if (ribs is not null)
         {
             SetDouble(copy.Field("MembraneThickness")!, 0);

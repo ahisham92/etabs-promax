@@ -1,4 +1,6 @@
+using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using CsiProMax.Assistant;
 using CsiProMax.Assistant.Etabs;
 using CsiProMax.Assistant.Tools;
@@ -109,6 +111,13 @@ static class SdbCommandFixTests
         {
             var work = Path.Combine(Path.GetTempPath(), "cpm-trap-" + Guid.NewGuid().ToString("N")[..8] + ".sdb");
             File.Copy(model, work);
+            // Trapezoids are refused until J and the shear areas are SAP2000's own (Ahmed 2026-12-14); the rest of FSEC2 is
+            // still checked here with the refusal off.
+            var refusal = "";
+            try { new SdbEdits(ProgramModel.Open(work)).AddTrapezoidSection("CPM-TQ", "x", 0.5, 0.4, 0.3); }
+            catch (InvalidDataException x) { refusal = x.Message; }
+            Check(refusal.Contains("trapezoid CPM-TQ", StringComparison.Ordinal), "a trapezoid was not refused by name: " + refusal);
+            SdbEdits.TrapezoidRefused = false;
             try
             {
                 var engine = new OfflineEtabs();
@@ -148,7 +157,7 @@ static class SdbCommandFixTests
                     "CPM-JENV's joist row: " + Show("FRAME SECTION PROPERTIES 10 - STEEL JOIST GENERAL", "CPM-JENV"));
                 Check(Show("FRAME SECTION PROPERTIES 11 - STEEL JOIST DATA", "CPM-JENV") == "", "an envelope joist has no capacity rows");
             }
-            finally { File.Delete(work); }
+            finally { SdbEdits.TrapezoidRefused = true; File.Delete(work); }
         });
 
         // New I, Box/Tube and Pipe sections (were refused in the .SDB; Ahmed 2026-12-14: every form button applies its change).
@@ -191,6 +200,257 @@ static class SdbCommandFixTests
                 Check(said.StartsWith("Saved", StringComparison.Ordinal), said);
                 var back = CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(work)).Text)["FRAME SECTION PROPERTIES 01 - GENERAL"].FirstOrDefault(r => r["SectionName"] == "CPM-I400");
                 Check(back is not null && back["Shape"] == "I/Wide Flange" && back["t3"] == "0.4" && back["tw"] == "0.0086", "CPM-I400 read back: " + (back is null ? "none" : string.Join(" ", back.Select(kv => kv.Key + "=" + kv.Value))));
+            }
+            finally { File.Delete(work); }
+        });
+
+        // The first foundation property of a model with none, as SAP2000 26.3 saved CPM-FOOT in P7 (pc-captures/sap-forms
+        // 2026-12-14: Isolated Footing Lx 2, Ly 2, T 0.6 on P01, Tonf, m; material 35/45, Ks 1835.46 and 3670.92).
+        yield return ($"sdb commands: the first foundation property of a model is P7's CPM-FOOT on {Path.GetFileName(model)}", () =>
+        {
+            var file = ProgramFile.Read(model);
+            if (SapFoundations.Properties(SdbModel.Read(file)) is { Count: > 0 }) return;
+            var target = SdbSave.Open(model);
+            // P7's 35/45 where the model has it, else its first concrete (D19011: 4000Psi, its 35th material; P22a showed a
+            // footing on any material differs by the material's GUID alone).
+            var concrete = target.Materials.Any(q => q.Name == "35/45") ? "35/45" : target.Materials.First(q => q.Type.Equals("Concrete", StringComparison.OrdinalIgnoreCase)).Name;
+            ((target.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase))[SapFoundations.PropertyTable] = []).Add(new Dictionary<string, string>(StringComparer.Ordinal) { ["Name"] = "CPM-FOOT", ["Type"] = "Isolated Footing", ["Material"] = concrete,
+                ["Lx"] = "2", ["Ly"] = "2", ["T"] = "0.6", ["MeshSize"] = "1", ["SoilCover"] = "1", ["Layers"] = "2,1835.46,0.1;2,3670.92,0.1" });
+            var output = Path.Combine(Path.GetTempPath(), "cpm-firstfoot-" + Guid.NewGuid().ToString("N")[..8] + ".sdb");
+            try
+            {
+                var r = SdbSave.Save(model, target, output);
+                Check(r.Written, "refused: " + string.Join(" | ", r.Refused.Take(4)));
+                var back = SapFoundations.Properties(SdbModel.Read(ProgramFile.Read(output)));
+                Check(back.Count == 1 && back[0]["Name"] == "CPM-FOOT" && back[0]["Lx"] == "2" && back[0]["Ly"] == "2" && back[0]["T"] == "0.6" && back[0]["Material"] == concrete,
+                    "read back: " + string.Join(" / ", back.Select(b => string.Join(", ", b))));
+            }
+            finally { File.Delete(output); }
+        });
+
+        // An existing concrete rectangle given an I shape keeps its place and name, as SAP2000 26.3 saved TRANSVERSE BEAMS
+        // in P7 (pc-captures/sap-forms 2026-12-14: I 0.5/0.2/0.016/0.01 of A992Fy50, I3 modifier 0.9; area 0.01108,
+        // I33 0.00046036549333333335, J 6.725082133333335E-07).
+        yield return ($"sdb commands: a rectangle section changed to an I keeps its place, as P7 saved TRANSVERSE BEAMS, on {Path.GetFileName(model)}", () =>
+        {
+            var rows = CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(model)).Text)["FRAME SECTION PROPERTIES 01 - GENERAL"];
+            var steel = rows.FirstOrDefault(r => r.GetValueOrDefault("Shape") == "I/Wide Flange" && r.GetValueOrDefault("FromFile") != "Yes");
+            var rect = rows.FirstOrDefault(r => r.GetValueOrDefault("Shape") == "Rectangular" && r.GetValueOrDefault("FromFile") != "Yes");
+            if (steel is null || rect is null) return;
+            var name = rect["SectionName"];
+            var place = rows.FindIndex(r => r["SectionName"] == name);
+            var work = Path.Combine(Path.GetTempPath(), "cpm-ishape-" + Guid.NewGuid().ToString("N")[..8] + ".sdb");
+            File.Copy(model, work);
+            try
+            {
+                var engine = new OfflineEtabs();
+                engine.Replace((ProgramModelOpen.ReadItself(work) ?? throw new Exception("not read")).Model, "");
+                HandModel.Tools["define_table_rows"].Invoke(JsonDocument.Parse(JsonSerializer.Serialize(new { table = DefineTables.SapFrameGeneral, name, rows = new[] { new Dictionary<string, object> {
+                    ["Material"] = steel["Material"], ["Shape"] = "I/Wide Flange", ["t3"] = "0.5", ["t2"] = "0.2", ["tf"] = "0.016", ["tw"] = "0.01", ["t2b"] = "0.2", ["tfb"] = "0.016", ["FilletRadius"] = "0", ["I3Mod"] = "0.9" } } })).RootElement, engine);
+                var said = engine.SaveIntoOpenedFile() ?? "";
+                Check(said.StartsWith("Saved", StringComparison.Ordinal), said);
+                var after = CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(work)).Text)["FRAME SECTION PROPERTIES 01 - GENERAL"];
+                var back = after.FirstOrDefault(r => r["SectionName"] == name);
+                Check(back is not null && back["Shape"] == "I/Wide Flange" && after.FindIndex(r => r["SectionName"] == name) == place && after.Count == rows.Count, $"{name} read back: " + (back is null ? "none" : string.Join(" ", back.Select(kv => kv.Key + "=" + kv.Value))));
+                static bool Near(string v, double w) => Math.Abs(double.Parse(v, System.Globalization.CultureInfo.InvariantCulture) - w) <= 1e-12 * Math.Abs(w);
+                Check(back is not null && Near(back["Area"], 0.01108) && Near(back["I33"], 0.00046036549333333335) && Near(back["TorsConst"], 6.725082133333335E-07) && Near(back["I3Mod"], 0.9), $"{name}'s properties are P7's: " + (back is null ? "" : string.Join(" ", back.Select(kv => kv.Key + "=" + kv.Value))));
+            }
+            finally { File.Delete(work); }
+        });
+
+        // A steel channel, tee and angle written into the .SDB as SAP2000 26.3 saved CPM-CHN, CPM-TEE and CPM-ANG (P4,
+        // 2026-12-14): every number field of those records, the known gaps (Ahmed's card, 2026-12-14) within their size.
+        yield return ($"sdb commands: a tee and angle made from their rows are SAP2000's own P4 records, a channel the API's, on {Path.GetFileName(model)}, and one from the form is saved and read back", () =>
+        {
+            var p4 = new (string Name, string Shape, double D, double B, double Tf, double Tw, (int At, double Value, double Gap)[] Want, double Notional)[]
+            {
+                ("CPM-ANG", "Angle", 0.1, 0.1, 0.01, 0.01, [(22, 0.021315789473684215, 0), (23, -0.02131578947368421, 0), (24, 0.02316366258111031, 0), (25, -0.023163662581110314, 0),
+                    (27, 0.0019000000000000002, 0), (28, 6.088333333333335E-08, 0), (29, 1.800043859649123E-06, 0), (30, 1.8000438596491232E-06, 0), (31, 0.001, 0), (32, 0.001, 0),
+                    (33, 4.547500000000001E-05, 0), (34, 4.547500000000001E-05, 0), (35, 0.03077972555235809, 0), (36, 0.030779725552358094, 0), (39, 0.028684210526315788, 0), (40, 0.02868421052631579, 0),
+                    (43, 2.5240467404674046E-05, 0), (44, 6.275382262996942E-05, 0), (45, 6.275382262996943E-05, 0), (46, 2.524046740467405E-05, 0),
+                    (47, 1.0657894736842106E-06, 0), (48, 2.865833333333334E-06, 0), (49, 7.342543859649127E-07, 0), (54, 2.356194490192345, 0), (62, 0, 0), (63, 4.763194444444446E-11, 0)], 0.0095),
+                ("CPM-TEE", "Tee", 0.2, 0.15, 0.012, 0.008, [(22, 0, 0), (23, 0.048479418886198555, 0), (24, 0, 0), (25, 0.045283475504850706, 0),
+                    (27, 0.003304, 0), (28, 1.1577429333333333E-07, 0), (29, 1.2645085933817598E-05, 0), (30, 3.3830213333333327E-06, 0), (31, 0.0016, 0), (32, 0.0014999999999999998, 0),
+                    (33, 0.00015202997333333337, 1e-6), (34, 7.0508E-05, 0), (35, 0.061864409685861745, 0), (36, 0.03199870104304692, 0), (39, 0, 0), (40, 0.05152058111380145, 0),
+                    (43, 0.0002454375641820974, 0), (44, 8.516389698096388E-05, 0), (45, 4.5106951111111105E-05, 0), (46, 4.5106951111111105E-05, 0),
+                    (47, 0, 0), (54, 0, 0), (62, 0, 0), (63, 1.4434190577777776E-10, 0)], 0.00944),
+            };
+            // P5's unequal angle and second tee, torsion constants SAP2000's own; a channel and an angle with two leg thicknesses
+            // are refused until their warping constants are learnt.
+            foreach (var (shape, d, b, tf, tw, j) in new[] { ("Angle", 0.15, 0.09, 0.01, 0.01, 7.421666666666667e-08), ("Tee", 0.25, 0.2, 0.015, 0.01, 2.9671458333333326e-07), ("Tee", 0.1, 0.1, 0.008, 0.006, 2.315522666666667e-08) })
+            {
+                var x = SdbSave.ShapedFields(SdbSave.ShapeCode(shape)!.Value, new() { ["t3"] = d.ToString("R", CultureInfo.InvariantCulture), ["t2"] = b.ToString("R", CultureInfo.InvariantCulture), ["tf"] = tf.ToString("R", CultureInfo.InvariantCulture), ["tw"] = tw.ToString("R", CultureInfo.InvariantCulture) })!;
+                Check(Math.Abs(x["J"] - j) <= 1e-12 * j, $"{shape} {d}x{b}: J SAP2000 {j:R}, made {x["J"]:R}");
+            }
+            // Channels and angles of two thicknesses as SAP2000 26.3's API gave them (pc-captures/tonight/sap-sectprops.csv,
+            // 2026-12-14): a channel's area, I33, torsion and warping constants to the last digits; an angle's torsion constant
+            // with two thicknesses is learnt, its warping constant is not, so it stays refused.
+            foreach (var (name, d, b, tf, tw, area, i33, j, cw) in new[] {
+                ("CPM-ZC0", 0.215, 0.1097, 0.0149, 0.0046, 0.004120980000000001, 3.521878228659998E-05, 2.2713504118199998E-07, 3.9141805133761195E-08),
+                ("CPM-ZC1", 0.3415, 0.0668, 0.018, 0.0043, 0.00371845, 7.31988025427083E-05, 2.2365314801233328E-07, 3.19065420854035E-08),
+                ("CPM-ZC10", 0.3802, 0.0768, 0.018, 0.0145, 0.0077557, 0.00014002654996433323, 5.950043252083334E-07, 7.417057423360451E-08),
+                ("CPM-ZC11", 0.224, 0.1085, 0.0087, 0.0134, 0.00465634, 3.173711912753335E-05, 2.0415513251533336E-07, 3.6512010813996756E-08),
+                ("CPM-ZC12", 0.3876, 0.0659, 0.0121, 0.0072, 0.00421126, 8.502981878113331E-05, 1.1347593035533331E-07, 3.652642767904804E-08) })
+            {
+                var x = SdbSave.ShapedFields(2, new() { ["t3"] = d.ToString("R", CultureInfo.InvariantCulture), ["t2"] = b.ToString("R", CultureInfo.InvariantCulture), ["tf"] = tf.ToString("R", CultureInfo.InvariantCulture), ["tw"] = tw.ToString("R", CultureInfo.InvariantCulture) });
+                Check(x is not null, name + " is refused");
+                foreach (var (k, want) in new[] { ("Area", area), ("I33", i33), ("J", j), ("Cw", cw) })
+                    Check(x is not null && Math.Abs(x[k] - want) <= 1e-12 * want, $"{name} {k}: SAP2000 {want:R}, made {(x is null ? double.NaN : x[k]):R}");
+            }
+            foreach (var (d, b, tf, tw, j) in new[] { (0.1233, 0.1852, 0.0049, 0.024, 5.226341561123334E-07), (0.1994, 0.1631, 0.0077, 0.014, 1.968688995723333E-07), (0.0812, 0.1491, 0.0175, 0.012, 2.8568102937500004E-07) })
+            {
+                Check(Math.Abs(SdbSave.AngleTorsion(d, b, tf, tw) - j) <= 1e-12 * j, $"angle {d}x{b} tf {tf} tw {tw}: J SAP2000 {j:R}, made {SdbSave.AngleTorsion(d, b, tf, tw):R}");
+                Check(SdbSave.ShapedFields(4, new() { ["t3"] = d.ToString("R", CultureInfo.InvariantCulture), ["t2"] = b.ToString("R", CultureInfo.InvariantCulture), ["tf"] = tf.ToString("R", CultureInfo.InvariantCulture), ["tw"] = tw.ToString("R", CultureInfo.InvariantCulture) }) is null, $"an angle of two thicknesses {d}x{b} is written");
+            }
+            var file = ProgramFile.Read(model);
+            var rows = CsiTableText.Parse(SdbModel.S2k(file).Text)["FRAME SECTION PROPERTIES 01 - GENERAL"];
+            var steel = rows.FirstOrDefault(r => r.GetValueOrDefault("Shape") is "I/Wide Flange" or "Box/Tube" or "Pipe" && r.GetValueOrDefault("FromFile") != "Yes");
+            if (steel is null) return;
+            foreach (var (name, shape, d, b, tf, tw, want, notional) in p4)
+            {
+                var row = new Dictionary<string, string> { ["t3"] = d.ToString("R", CultureInfo.InvariantCulture), ["t2"] = b.ToString("R", CultureInfo.InvariantCulture),
+                    ["tf"] = tf.ToString("R", CultureInfo.InvariantCulture), ["tw"] = tw.ToString("R", CultureInfo.InvariantCulture), ["FilletRadius"] = "0" };
+                var code = SdbSave.ShapeCode(shape) ?? throw new Exception(shape + ": no shape code");
+                var fields = SdbSave.ShapedFields(code, row) ?? throw new Exception(name + ": no fields");
+                var m = ProgramModel.Open(file);
+                new SdbEdits(m).AddShapedSection(name, steel["SectionName"], code, fields);
+                var rec = ProgramModel.Open(ProgramFile.Read(m.Write())).Section(1).Field("FrameSections")!.Items!.First(x => x.Field("Name")!.Text == name);
+                Check(rec.Field("Shape")!.Number == code, $"{name} shape {rec.Field("Shape")!.Number}");
+                Check(rec.Items![18].Double == 0 && rec.Items[15].Double == 0 && rec.Items[16].Double == 0, $"{name}: fillet, T2b or Tfb kept from the copy");
+                foreach (var (at, value, gap) in want)
+                {
+                    var got = rec.Items[at].Double;
+                    Check(Math.Abs(got - value) <= Math.Max(gap, 1e-9) * Math.Abs(value) + 1e-15, $"{name} field {at}: SAP2000 {value:R}, made {got:R}");
+                }
+                var td = rec.Field("TimeDependent")!.Items![1].Double;
+                Check(Math.Abs(td - notional) <= 1e-12, $"{name} notional size: SAP2000 {notional}, made {td}");
+                var read = CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(m.Write())).Text)["FRAME SECTION PROPERTIES 01 - GENERAL"].First(r => r["SectionName"] == name);
+                Check(read["Shape"] == shape && read["t3"] == row["t3"] && read["tw"] == row["tw"] && read["FilletRadius"] == "0", $"{name} read: " + string.Join(" ", read.Select(kv => kv.Key + "=" + kv.Value)));
+            }
+            var work = Path.Combine(Path.GetTempPath(), "cpm-open-" + Guid.NewGuid().ToString("N")[..8] + ".sdb");
+            File.Copy(model, work);
+            try
+            {
+                var engine = new OfflineEtabs();
+                engine.Replace((ProgramModelOpen.ReadItself(work) ?? throw new Exception("not read")).Model, "");
+                HandModel.Tools["define_table_rows"].Invoke(JsonDocument.Parse(JsonSerializer.Serialize(new { table = DefineTables.SapFrameGeneral, name = "CPM-L100", rows = new[] { new Dictionary<string, object> {
+                    ["Material"] = steel["Material"], ["Shape"] = "Angle", ["t3"] = "0.1", ["t2"] = "0.1", ["tf"] = "0.01", ["tw"] = "0.01", ["FilletRadius"] = "0" } } })).RootElement, engine);
+                var said = engine.SaveIntoOpenedFile() ?? "";
+                Check(said.StartsWith("Saved", StringComparison.Ordinal), said);
+                var back = CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(work)).Text)["FRAME SECTION PROPERTIES 01 - GENERAL"].FirstOrDefault(r => r["SectionName"] == "CPM-L100");
+                Check(back is not null && back["Shape"] == "Angle" && back["t3"] == "0.1" && back["tw"] == "0.01", "CPM-L100 read back: " + (back is null ? "none" : string.Join(" ", back.Select(kv => kv.Key + "=" + kv.Value))));
+            }
+            finally { File.Delete(work); }
+        });
+
+        // Aluminum's tiles and the concrete Tube open the steel shape's form with that family's materials, and the section is
+        // the steel shape's record in that material, as SAP2000 26.3 saved CPM-ALI and CPM-CTUBE (P10, 2026-12-14).
+        yield return ($"sdb commands: a concrete Tube from its tile is written into {Path.GetFileName(model)} as SAP2000's Box/Tube record of that material, and the Aluminum and concrete Tube tiles are open", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            Check(html.Contains("\"Aluminum\": [[\"I Section\", \"Steel I/Wide Flange\"], [\"Channel\", \"Steel Channel\"], [\"Tee\", \"Steel Tee\"], [\"Angle\", \"Steel Angle\"], [\"Pipe\", \"Steel Pipe\"], [\"Tube\", \"Steel Tube\"]]")
+                && html.Contains("[\"Tube\", \"Steel Tube\"], [\"Trapezoidal\"") && html.Contains("family === \"Concrete\""), "the Aluminum and concrete Tube tiles are not open");
+            var rows = CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(model)).Text);
+            var conc = rows["MATERIAL PROPERTIES 01 - GENERAL"].FirstOrDefault(r => r.GetValueOrDefault("Type") == "Concrete")?["Material"];
+            if (conc is null || !rows["FRAME SECTION PROPERTIES 01 - GENERAL"].Any(r => r.GetValueOrDefault("Shape") == "Box/Tube" && r.GetValueOrDefault("FromFile") != "Yes")) return;
+            var work = Path.Combine(Path.GetTempPath(), "cpm-ctube-" + Guid.NewGuid().ToString("N")[..8] + ".sdb");
+            File.Copy(model, work);
+            try
+            {
+                var engine = new OfflineEtabs();
+                engine.Replace((ProgramModelOpen.ReadItself(work) ?? throw new Exception("not read")).Model, "");
+                var j = HandModel.Tools["define_frame_shape"].Invoke(JsonDocument.Parse(JsonSerializer.Serialize(new { name = "CPM-CTUBE", shape = "Steel Tube", material = conc,
+                    dims = new Dictionary<string, double> { ["D"] = 0.1524, ["B"] = 0.1016, ["TF"] = 0.00635, ["TW"] = 0.00635 } })).RootElement, engine);
+                var said = engine.SaveIntoOpenedFile() ?? "";
+                Check(said.StartsWith("Saved", StringComparison.Ordinal), said);
+                var back = CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(work)).Text)["FRAME SECTION PROPERTIES 01 - GENERAL"].FirstOrDefault(r => r["SectionName"] == "CPM-CTUBE");
+                Check(back is not null && back["Shape"] == "Box/Tube" && back["Material"] == conc && back["t3"] == "0.1524" && back["tf"] == "0.00635", "CPM-CTUBE read back: " + (back is null ? "none" : string.Join(" ", back.Select(kv => kv.Key + "=" + kv.Value))));
+                // SAP2000's own numbers for this tube (P10 CPM-CTUBE).
+                foreach (var (k, v) in new[] { ("Area", 0.0030645100000000003), ("TorsConst", 1.0185432860205594E-05), ("I33", 9.770599141558331E-06), ("I22", 5.140024531758334E-06), ("AS2", 0.00193548), ("AS3", 0.00129032) })
+                    Check(Math.Abs(double.Parse(back![k], CultureInfo.InvariantCulture) - v) <= 1e-9 * v, $"CPM-CTUBE {k}: SAP2000 {v:R}, written {back[k]}");
+            }
+            finally { File.Delete(work); }
+        });
+
+        // SAP2000's Cold Formed Pipe and Box tiles (P10, 2026-12-14): their rows are SAP2000's own words; a .SDB model
+        // refuses them by name (records not learnt) and keeps the file unchanged.
+        yield return ($"sdb commands: a Cold Formed Pipe and Box row keep SAP2000's words and {Path.GetFileName(model)} refuses them by name", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            Check(html.Contains("[\"I Section\", \"Sap Cold Formed I\"], [\"Tee Section\", \"Sap Cold Formed T\"], [\"Angle Section\", \"Sap Cold Formed L\"], [\"Box section\", \"Sap Cold Formed Box\"], [\"Pipe section\", \"Sap Cold Formed Pipe\"]") && html.Contains("\"Half Top Flange Width (B)\"") && html.Contains("\"Lip Depth (d)\"") && html.Contains("title: \"Cold Formed Pipe Section\"") && html.Contains("\"Outside Diameter (D)\""), "the Cold Formed Pipe and Box tiles are not open");
+            Check(html.Contains("if (spec.dimsOf) return formError(d, `${name} is not written"), "the Cold Formed forms write estimated properties (exact or refused)");
+            var work = Path.Combine(Path.GetTempPath(), "cpm-cf-" + Guid.NewGuid().ToString("N")[..8] + ".sdb");
+            File.Copy(model, work);
+            try
+            {
+                var engine = new OfflineEtabs();
+                engine.Replace((ProgramModelOpen.ReadItself(work) ?? throw new Exception("not read")).Model, "");
+                var mat = engine.Model.Materials.First(m => !m.IsConcrete).Name;
+                HandModel.Tools["define_table_rows"].Invoke(JsonDocument.Parse(JsonSerializer.Serialize(new { table = DefineTables.SapFrameGeneral, name = "CPM-CFPIPE", rows = new[] { new Dictionary<string, object> {
+                    ["Material"] = mat, ["Shape"] = "Cold Formed Pipe", ["t3"] = "0.2286", ["tw"] = "0.001524", ["Area"] = "0.001087191567151591", ["TorsConst"] = "1.4014853250301456E-05", ["I33"] = "7.007426625150728E-06", ["I22"] = "7.007426625150728E-06" } } })).RootElement, engine);
+                var text = CsiProMax.S2k.S2kWriter.Write(engine.Model).Text;
+                Check(text.Contains("SectionName=CPM-CFPIPE") && text.Contains("Shape=\"Cold Formed Pipe\""), "the .s2k has no Cold Formed Pipe row");
+                var before = File.ReadAllBytes(work);
+                string said;
+                try { said = engine.SaveIntoOpenedFile() ?? ""; } catch (Exception e) { said = e.Message; }
+                Check(!said.StartsWith("Saved", StringComparison.Ordinal) && said.Contains("CPM-CFPIPE") && said.Contains("Cold Formed Pipe"), "not refused by name: " + said);
+                Check(File.ReadAllBytes(work).SequenceEqual(before), "the .SDB changed after a refusal");
+            }
+            finally { File.Delete(work); }
+        });
+
+        // SAP2000's girder tiles (P10 2026-12-14 pictures): Hybrid U, Precast Super-T and Precast Box keep their own rows
+        // ("12 - Hybrid Steel U Section", "17 - PCC Super-T", "18 - PCC Box Girder") beside the General row, in SAP2000's words.
+        yield return ($"sdb commands: the Hybrid U, Super-T and Box girder rows keep SAP2000's words and {Path.GetFileName(model)} refuses them by name", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            Check(html.Contains("[\"Hybrid U\", \"Sap Hybrid U Girder\"]") && html.Contains("[\"Precast Super-T\", \"Sap PC Conc Super-T Girder\"], [\"Precast Box\", \"Sap PC Conc Box Girder\"]")
+                && html.Contains("\"Web Spacing at Top (CL to CL)\"") && html.Contains("\"Lip (Web CL to Flange Edge)\"") && html.Contains("\"Right Web Thickness (twr)\"") && html.Contains("Define BLmax and BRmax"), "the girder tiles are not open");
+            Check(html.Contains("const sapGirderRefused = true;") && html.Contains("if (sapGirderRefused) return formError(d, `${name} is not written"), "the girder forms write estimated properties (exact or refused)");
+            var work = Path.Combine(Path.GetTempPath(), "cpm-gird-" + Guid.NewGuid().ToString("N")[..8] + ".sdb");
+            File.Copy(model, work);
+            try
+            {
+                var engine = new OfflineEtabs();
+                engine.Replace((ProgramModelOpen.ReadItself(work) ?? throw new Exception("not read")).Model, "");
+                var steel = engine.Model.Materials.First(m => !m.IsConcrete).Name;
+                void Rows(string table, string name, Dictionary<string, object> row) =>
+                    HandModel.Tools["define_table_rows"].Invoke(JsonDocument.Parse(JsonSerializer.Serialize(new { table, name, rows = new[] { row } })).RootElement, engine);
+                Rows(DefineTables.SapFrameGeneral, "CPM-HYU", new() { ["Material"] = steel, ["Shape"] = "Hybrid U Girder", ["t3"] = "1.3208", ["t2"] = "2.0066", ["Area"] = "0.16378170336684744", ["TorsConst"] = "9.793597065137193E-05", ["I33"] = "0.047096928927525344", ["I22"] = "0.06427039463950059" });
+                Rows("Frame Section Properties 12 - Hybrid Steel U Section", "CPM-HYU", new() { ["WebMat"] = steel, ["TFMat"] = steel, ["BFMat"] = steel, ["D1"] = "1.2192", ["B1"] = "1.6256", ["B2"] = "1.2192", ["B3"] = "0.381", ["B4"] = "0.0381", ["tw"] = "0.0254", ["tf"] = "0.0508", ["tfb"] = "0.0508" });
+                var text = CsiProMax.S2k.S2kWriter.Write(engine.Model).Text;
+                Check(text.Contains("Shape=\"Hybrid U Girder\"") && text.Contains("SectionName=CPM-HYU   WebMat=" + steel), "the .s2k has no Hybrid U rows");
+                var before = File.ReadAllBytes(work);
+                string said;
+                try { said = engine.SaveIntoOpenedFile() ?? ""; } catch (Exception e) { said = e.Message; }
+                Check(!said.StartsWith("Saved", StringComparison.Ordinal) && said.Contains("CPM-HYU"), "not refused by name: " + said);
+                Check(File.ReadAllBytes(work).SequenceEqual(before), "the .SDB changed after a refusal");
+            }
+            finally { File.Delete(work); }
+        });
+
+        // SAP2000's Assign > Paste Assigns submenu and Frame Assigns Paste Options (pictured 2026-12-14): a ticked box pastes
+        // the copied frame's own table rows (here P-Delta Force) onto the selected frames, as the form sends them.
+        yield return ($"sdb commands: Paste Assigns > Frame/Cable/Tendon pastes the copied frame's P-Delta Force rows on {Path.GetFileName(model)}", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            Check(html.Contains("it(\"Frame/Cable/Tendon...\", \"pasteF\")") && html.Contains("Frame Assigns Paste Options (Copied From Frame ") && html.Contains("[\"Veh Resp Comp\",") && html.Contains("<legend>Selected Load Patterns</legend>")
+                && html.Contains("pasteF: () => hmSapPasteFrame()"), "the Paste Assigns submenu or its frame form is missing");
+            var work = Path.Combine(Path.GetTempPath(), "cpm-paste-" + Guid.NewGuid().ToString("N")[..8] + ".sdb");
+            File.Copy(model, work);
+            try
+            {
+                var engine = new OfflineEtabs();
+                engine.Replace((ProgramModelOpen.ReadItself(work) ?? throw new Exception("not read")).Model, "");
+                var frames = engine.Frames().Select(f => f.Name).Take(2).ToArray();
+                const string T = "Frame P-Delta Force Assignments";
+                var row = new Dictionary<string, object> { ["CoordSys"] = "GLOBAL", ["Direction"] = "X", ["Force"] = "12.5" };
+                HandModel.Tools["assign_frame_data"].Invoke(JsonDocument.Parse(JsonSerializer.Serialize(new { objects = new[] { frames[0] }, tables = new Dictionary<string, object> { [T] = new[] { row } } })).RootElement, engine);
+                JsonNode? Of(string n) => ((JsonObject)PropertyTools.All.Single(x => x.Name == "property_definitions").Invoke(JsonDocument.Parse(JsonSerializer.Serialize(new { objects = new[] { n } })).RootElement, engine))["objects"]?[0];
+                var copied = Of(frames[0])?["tables"]?[T] ?? throw new Exception("the copied frame has no P-Delta Force rows");
+                HandModel.Tools["assign_frame_data"].Invoke(JsonDocument.Parse(new JsonObject { ["objects"] = new JsonArray(frames[1]), ["tables"] = new JsonObject { [T] = copied.DeepClone() } }.ToJsonString()).RootElement, engine);
+                var pasted = Of(frames[1])?["tables"]?[T]?.ToJsonString() ?? "";
+                Check(pasted.Contains("12.5") && pasted.Contains("GLOBAL"), "not pasted: " + pasted);
             }
             finally { File.Delete(work); }
         });

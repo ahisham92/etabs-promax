@@ -87,6 +87,20 @@ public static class ModelerCheck
         "eng:import": engineImportCheck,
         // SAP2000 26.3 shows no form for Draw Developed Elevation Definition... and defines nothing (part 3 C, Ahmed's PC
         // 2026-12-04); the Engine says so instead of opening a form.
+        // SAP2000's Edit items whose forms are not pictured yet (Edit menu.jpg, 2026-12-17): no form, said by name.
+        ...Object.fromEntries((typeof sapEditNotYet === "object" ? Object.keys(sapEditNotYet) : []).map(k => ["m:sapE:" + k, async it => {
+          const before = dialogsOpen(); await act(it.act); await wait(400);
+          const said = document.getElementById("hint").textContent;
+          return dialogsOpen() === before && said.includes(it.label) && /not pictured yet/.test(said) ? {ok: "no form yet, said by name: " + said.slice(0, 120)} : {fail: "a form opened, or the Engine did not say why there is none: " + said};
+        }])),
+        // SAP2000's Display items with no picture yet (2026-12-22): no form, said by name.
+        ...Object.fromEntries(["sdl:e-cable", "sdl:e-tendon", "sdl:e-link", "sdl:l-cable", "sdl:l-tendon", "sdl:l-link"].map(k => [k, async it => {
+          const before = dialogsOpen(); await act(it.act); await wait(400);
+          const said = document.getElementById("hint").textContent;
+          return dialogsOpen() === before && /not pictured yet/.test(said) ? {ok: "no form yet, said by name: " + said.slice(0, 120)} : {fail: "a form opened, or the Engine did not say why there is none: " + said};
+        }])),
+        // Edit Format File opens Windows' own Open box for a .fmt file.
+        "sox:editfmt": async it => { await act(it.act); await wait(300); const said = document.getElementById("hint").textContent; return /\.fmt/.test(said) ? {ok: "Windows' Open box"} : {fail: said}; },
         "m:sapDevel": async () => {
           const before = dialogsOpen(); await act("m:sapDevel"); await wait(500);
           const said = document.getElementById("hint").textContent;
@@ -170,6 +184,13 @@ public static class ModelerCheck
           if (!/has changed\./.test(words) || !/Save current changes\?/.test(words) || buttons !== "Yes, No, Cancel") return {fail: "the box reads " + words.slice(0, 120) + " with " + buttons};
           return frames.length === count ? {ok: "asks '<model> has changed. Save current changes?' Yes/No/Cancel; Cancel keeps the model"} : {fail: "Cancel did not keep the model"};
         },
+        // SAP2000's File items the Engine has no form or writer for yet (File menu.jpg 2026-12-16, its Import and Export
+        // submenus 2026-12-17): no form, said by name.
+        ...Object.fromEntries((typeof sapFileNotYet === "object" ? Object.keys(sapFileNotYet) : []).map(k => ["m:sapf:" + k, async it => {
+          const before = dialogsOpen(); await act(it.act); await wait(400);
+          const said = document.getElementById("hint").textContent;
+          return dialogsOpen() === before && said.includes(it.label) && /has no form or writer for it yet/.test(said) ? {ok: "no form yet, said by name: " + said.slice(0, 120)} : {fail: "a form opened, or the Engine did not say why there is none: " + said};
+        }])),
         "m:etf:exit": async () => {
           const real = window.close; let closed = 0; window.close = () => { closed++; };
           try {
@@ -298,7 +319,9 @@ public static class ModelerCheck
       // Whether an item is greyed out now (the menus are made again each time they open).
       function offNow(a) {
         const all = []; const m = (typeof forProgram === "function" ? forProgram : x => x)(modelerMenus(viewerMenus()));
-        for (const k of Object.keys(m)) (function walk(list) { for (const it of list || []) { if (!it) continue; if (Array.isArray(it[1])) walk(it[1]); else all.push(it); } })(m[k]);
+        // With the program's Engine Commands (Ctrl+Alt+E), which the menu builders just made again (etnStash).
+        const ec = (typeof etnStash === "function" && etnStash.items) || {};
+        for (const list of [...Object.values(m), ...Object.values(ec)]) (function walk(list) { for (let it of list || []) { if (!it) continue; if (it.only) it = it.item; if (Array.isArray(it[1])) walk(it[1]); else all.push(it); } })(list);
         const hit = all.find(it => it[1] === a);
         return !hit || !!hit[3];
       }
@@ -717,7 +740,10 @@ public static class ModelerCheck
         const pick = () => { try { sel.clear(); const b = frames.findIndex(f => f.kind === "beam"); if (b >= 0) sel.add(b + 1); if (areas.length) sel.add(frames.length + 1); selChanged(); } catch (e) { } };
         const programMenus = () => (typeof forProgram === "function" ? forProgram : x => x)(modelerMenus(viewerMenus()));
         // Design and Options too, their Modeler forms (preferences, overwrites, program options; Ahmed 2026-11-27: every form).
-        const listNow = () => { const m = programMenus(), out = []; for (const name of ["File", "Assign", "Define", "Draw", "Edit", "Analyze"]) flat(m[name], name, out); for (const name of ["Design", "Options", "Tools"]) out.push(...flat(m[name], name, []).filter(it => typeof it.act === "string" && it.act.startsWith("m:"))); return out; };
+        const listNow = () => { const m = programMenus(), out = []; for (const name of ["File", "Assign", "Define", "Draw", "Edit", "Analyze"]) flat(m[name], name, out); for (const name of ["Design", "Options", "Tools"]) out.push(...flat(m[name], name, []).filter(it => typeof it.act === "string" && it.act.startsWith("m:")));
+          // The Engine's own items that left the program's menus for Engine Commands (Ctrl+Alt+E; Ahmed 2026-12-15), walked as their menus were.
+          const ec = {}, kept = (typeof etnStash === "function" && etnStash.items) || {}; for (const k of Object.keys(kept)) ec[k] = (typeof forProgram === "function" ? forProgram({x: kept[k] || []}).x : kept[k]); if (program === "etabs") { for (const name of ["File", "Define", "Draw", "Analyze"]) flat(ec[name], "Engine Commands > " + name, out); for (const name of ["Design", "Options", "Tools"]) out.push(...flat(ec[name], "Engine Commands > " + name, []).filter(it => typeof it.act === "string" && it.act.startsWith("m:"))); }
+          return out; };
         const list = listNow();
         // The menus follow the program the model is for (Ahmed 2026-11-26): the items only SAP2000 or SAFE has are run
         // with the model made for that program, after the first program's.
@@ -809,10 +835,10 @@ public static class ModelerCheck
           const m = programMenus(), words = l => (l || []).filter(Boolean).map(x => x[0]);
           const an = words(m.Analyze), dr = words(m.Draw), sub = (l, n) => words(((l || []).find(x => x && x[0] === n) || [])[1]);
           const want = {Analyze: ["Check Model...", "Set Active Degrees of Freedom...", "Set Load Cases To Run...", "Advanced SAPFire Options...", "Advanced Design and Response Recovery Options...", "Automatic Mesh Settings for Floors...", "Automatic Rectangular Mesh Settings for Walls...", "Analysis Model for Nonlinear Hinges...", "Cracking Analysis Options...", "Run Analysis", "Model Alive", "Merge Analysis Results", "Modify Undeformed Geometry...", "Show Analysis Messages...", "Last Analysis Run Log...", engine.res || hm.userLock ? "Unlock Model" : "Lock Model"],
-            Draw: ["Select Object", "Reshape Object", "Draw Joint Objects", "Draw Beam/Column/Brace Objects", "Draw Floor/Wall Objects", "Draw Links", "Draw Grids", "Draw Dimension Lines", "Draw Reference Points", "Draw Reference Planes", "Draw Section Cut...", "Draw Developed Elevation Definition...", "Draw Wall Stacks (Plan, Elev, 3D)...", "Auto Draw Cladding...", "Snap Options...", "Draw Using Snap Only", "Working Planes..."],
+            Draw: ["Select Object", "Reshape Object", "Draw Joint Objects", "Draw Beam/Column/Brace Objects", "Draw Floor/Wall Objects", "Draw Links", "Draw Tendons", "Draw Slab Rebar", "Draw Slab Panels", "Draw Support Lines", "Draw Design Strips", "Draw Grids", "Draw Dimension Lines", "Draw Reference Points", "Draw Reference Planes", "Draw Section Cut...", "Draw Developed Elevation Definition...", "Draw Wall Stacks (Plan, Elev, 3D)...", "Auto Draw Cladding...", "Draw Line Strain Gauge", "Draw Quad Strain Gauge", "Snap Options...", "Draw Using Snap Only", "Working Planes..."],
             "Draw Beam/Column/Brace Objects": ["Draw Beam/Column/Brace (Plan, Elev, 3D)", "Quick Draw Beams/Columns (Plan, Elev, 3D)", "Quick Draw Columns (Plan, 3D)", "Quick Draw Secondary Beams (Plan, 3D)", "Quick Draw Braces (Plan, Elev, 3D)"],
-            "Draw Floor/Wall Objects": ["Draw Floor/Wall (Plan, Elev, 3D)", "Draw Rectangular Floor/Wall (Plan, Elev)", "Quick Draw Floor/Wall (Plan, Elev, 3D)", "Quick Draw Area Around Point (Plan)", "Draw Walls (Plan)", "Quick Draw Walls (Plan)", "Draw Wall Openings (Plan, Elev, 3D)"]};
-          const got = {Analyze: an.filter(x => x !== "Engine Extras"), Draw: dr.filter(x => x !== "Engine Extras"), "Draw Beam/Column/Brace Objects": sub(m.Draw, "Draw Beam/Column/Brace Objects"), "Draw Floor/Wall Objects": sub(m.Draw, "Draw Floor/Wall Objects")};
+            "Draw Floor/Wall Objects": ["Draw Floor/Wall (Plan, Elev, 3D)", "Draw Rectangular Floor/Wall (Plan, Elev)", "Quick Draw Floor/Wall (Plan, Elev, 3D)", "Quick Draw Area Around Point (Plan)", "Import User Mesh as Shell Object...", "Draw Walls (Plan)", "Quick Draw Walls (Plan)", "Draw Wall Openings (Plan, Elev, 3D)"]};
+          const got = {Analyze: an, Draw: dr, "Draw Beam/Column/Brace Objects": sub(m.Draw, "Draw Beam/Column/Brace Objects"), "Draw Floor/Wall Objects": sub(m.Draw, "Draw Floor/Wall Objects")};
           const off = Object.keys(want).filter(k => JSON.stringify(got[k]) !== JSON.stringify(want[k]));
           return off.length ? {fail: off.map(k => `${k}: ${got[k].join(" | ")}`).join("; ")} : {ok: `Analyze ${an.length} items, Draw ${dr.length} items, in the program's order and words`};
         });
@@ -821,10 +847,10 @@ public static class ModelerCheck
         await step("Design and Tools menus, as the program has them (23.2 pictures)", async () => {
           if (program !== "etabs") { await hmRun("set_model_program", {program: "etabs"}, true); for (let i = 0; i < 30 && program !== "etabs"; i++) { if (window.cpmPull) await window.cpmPull(); await wait(200); } }
           const m = programMenus(), words = l => (l || []).filter(Boolean).map(x => x[0]), sub = (l, n) => words(((l || []).find(x => x && x[0] === n) || [])[1]);
-          const want = {Design: ["Steel Frame Design", "Concrete Frame Design", "Composite Beam Design", "Composite Column Design", "Steel Joist Design", "Overwrite Frame Design Procedure...", "Shear Wall Design", "Steel Connection Design", "Live Load Reduction Factors...", "Set Lateral Displacement Targets...", "Set Time Period Targets..."],
+          const want = {Design: ["Steel Frame Design", "Concrete Frame Design", "Composite Beam Design", "Composite Column Design", "Steel Joist Design", "Overwrite Frame Design Procedure...", "Shear Wall Design", "Concrete Slab Design", "Steel Connection Design", "Live Load Reduction Factors...", "Set Lateral Displacement Targets...", "Set Time Period Targets..."],
             "Steel Frame Design": ["View/Revise Preferences...", "View/Revise Overwrites...", "Lateral Bracing...", "Select Design Groups...", "Select Design Combinations...", "Start Design/Check", "Interactive Design", "Display Design Info...", "Make Auto Select Section Null...", "Change Design Section...", "Reset Design Section To Last Analysis", "Verify Analysis vs Design Section...", "Verify All Members Passed...", "Reset All Overwrites...", "Delete Design Results..."],
             "Shear Wall Design": ["View/Revise Preferences...", "Define General Pier Sections...", "Assign Pier Sections...", "View/Revise Pier Overwrites...", "View/Revise Spandrel Overwrites...", "Select Design Combinations...", "Start Design/Check", "Interactive Design", "Display Design Info...", "Make Auto Select Section Null...", "Verify Analysis vs Design Section...", "Reset All Overwrites...", "Delete Design Results..."]};
-          const got = {Design: words(m.Design).filter(x => x !== "Engine Extras"), "Steel Frame Design": sub(m.Design, "Steel Frame Design"), "Shear Wall Design": sub(m.Design, "Shear Wall Design")};
+          const got = {Design: words(m.Design), "Steel Frame Design": sub(m.Design, "Steel Frame Design"), "Shear Wall Design": sub(m.Design, "Shear Wall Design")};
           const off = Object.keys(want).filter(k => JSON.stringify(got[k]) !== JSON.stringify(want[k]));
           if (off.length) return {fail: off.map(k => `${k}: ${got[k].join(" | ")}`).join("; ")};
           const tools = words(m.Tools);
@@ -858,7 +884,7 @@ public static class ModelerCheck
             "Concrete Detailing": ["Run/Update Beam Detailing/Check", "Run/Update Slab/Mat/Footing Detailing/Check", "Run/Update Column Stack Detailing/Check", "Run/Update Wall Stack Detailing/Check", "Show/Edit Beam Detailing...", "Show/Edit Slab/Mat/Footing Detailing...", "Show/Edit Column Stack Detailing...", "Show/Edit Wall Stack Detailing...", "Clear Beam Detailing...", "Clear Slab/Mat/Footing Detailing...", "Clear Column Stack Detailing...", "Clear Wall Stack Detailing..."],
             "Steel Detailing": ["Run/Update Beam Detailing/Check", "Run/Update Column Stack Detailing/Check", "Show/Edit Beam Detailing...", "Show/Edit Column Stack Detailing...", "Clear Beam Detailing...", "Clear Column Stack Detailing..."],
             "Drawing Management": ["Drawing Sheet Setup...", "Drawing Format Properties...", "Open Drawing Manager...", "Clear Drawing Manager..."]};
-          const got = {top: words(m.Detailing).filter(x => x !== "Engine Extras")}; for (const k of Object.keys(want)) if (k !== "top") got[k] = words(sub(k));
+          const got = {top: words(m.Detailing)}; for (const k of Object.keys(want)) if (k !== "top") got[k] = words(sub(k));
           const off = Object.keys(want).filter(k => JSON.stringify(got[k]) !== JSON.stringify(want[k]));
           if (off.length) return {fail: off.map(k => `${k}: ${got[k].join(" | ")}`).join("; ")};
           const top = () => { const f = document.querySelectorAll(".dlg"); return f[f.length - 1]; }, title = () => (top() && top().querySelector(".dt b") || {}).textContent || "";
@@ -998,7 +1024,7 @@ public static class ModelerCheck
         // The Options menu in the program's order and words (pictures in field/reference-forms/<program>/Options), and
         // Set Tolerances read back from the model after OK.
         await step("Options menu, as the program has it (23.2 pictures), and Set Tolerances reaches the model", async () => {
-          const m = programMenus(), words = (m.Options || []).filter(Boolean).map(x => x[0]).filter(x => x !== "Engine Extras");
+          const m = programMenus(), words = (m.Options || []).filter(Boolean).map(x => x[0]);
           const want = ["Display Units...", "Database", "Tolerances...", "Arrange Windows...", "Graphics Preferences...", "Architectural Plan Options...", "Graphics Colors", "Graphics Mode", "Allow Multiple Towers", "Show Start Page at Startup", "Show Value at Cursor for Assign/Design", "Show Frame Information in Local Plane", "Show Bounding Plane", "Architectural Dimensioning", "Moment Diagrams on Tension Side", "Animation Sound", "Auto Save Model...", "Save User Default Settings", "Reset User Default Settings", "Customize Toolbars", "Reset Default Toolbars", "Show Crosshairs", "Show Model Explorer"];
           if (JSON.stringify(words) !== JSON.stringify(want)) return {fail: "Options: " + words.join(" | ")};
           await act("m:eto:tolerances"); await wait(700);
@@ -1014,13 +1040,17 @@ public static class ModelerCheck
             if (it.target && program !== it.target) { await hmRun("set_model_program", {program: it.target}, true); for (let i = 0; i < 30 && program !== it.target; i++) { if (window.cpmPull) await window.cpmPull(); await wait(200); } }
             pick();
             if (it.act === "m:redo" && offNow(it.act)) { await hmRun("define_load_pattern", {name: "CPM-CHKREDO", type: "Other", self_weight: 0}, true); await hmRun("undo"); await wait(400); }
-            // Items the program itself greys in this state (SAP2000 26.3 pictures: Assign > Frame > Path... with no path defined, Update All Generated Hinge Properties with no generated hinges, Paste Assigns before Copy Assigns; Draw Isolated and Strip Foundation until a foundation property of that type is defined, part 1 02a; the 23.2 Assign menu greys its Paste Assigns items the same way; 23.2 greys Define > Performance Checks... on a model without them).
-            if (offNow(it.act) && ["m:sapa:fPath", "m:sapa:updateHinges", "m:sapa:paste", "m:etn:geometry", "m:etn:messages", "m:etn:log", "m:eto:archPlan", "m:etc:start", "m:etc:interactive", "m:etc:info", "m:etc:verify", "m:etc:resetOw", "m:etc:delete", "m:eta:pasteJ", "m:eta:pasteF", "m:eta:pasteA", "m:eta:pasteL", "m:etf:p3dTxt", "m:etf:p3dStr", "m:ete:beamsToSlab", "m:ete:convertMesh", "m:ete:divLinks", "m:ete:revLinks", "m:ete:removeJoints", "m:ete:reverseWall", "m:ete:wallOpenings", "m:ete:wallCurve", "m:etdPerf", "d:sfoundI", "d:sfoundS", "m:etg:pierSections:shear_wall", "m:etg:pierOver:shear_wall", "m:etg:spandrelOver:shear_wall", "m:etg:combos:shear_wall", "m:etg:resetOver:shear_wall"].includes(it.act)) return {ok: "greyed out, as the program greys it"};
+            // Items the program itself greys in this state (SAP2000 26.3 pictures: Assign > Frame > Path... with no path defined, Update All Generated Hinge Properties with no generated hinges, Paste Assigns before Copy Assigns; Draw Isolated and Strip Foundation until a foundation property of that type is defined, part 1 02a; the 23.2 Assign menu greys its Paste Assigns items the same way; 23.2 greys Define > Performance Checks... on a model without load combinations and Edit > Paste... while nothing is copied).
+            // The program (23.2) greys Draw > Draw Section Cut... until results are shown (pictures of 2026-12-22).
+            if (offNow(it.act) && it.act === "d:cut" && program === "etabs" && !engine.res) return {ok: "greyed out until results are shown, as the program greys it"};
+            if (offNow(it.act) && ["m:sapa:fPath", "m:sapa:updateHinges", "m:sapa:paste", "m:sapa:pasteJ", "m:sapa:pasteF", "m:sapa:pasteA", "m:sapa:pasteS", "m:sapa:pasteL", "m:etn:geometry", "m:etn:messages", "m:etn:log", "m:eto:archPlan", "m:etc:start", "m:etc:interactive", "m:etc:info", "m:etc:verify", "m:etc:resetOw", "m:etc:delete", "m:eta:pasteJ", "m:eta:pasteF", "m:eta:pasteA", "m:eta:pasteL", "m:etf:p3dTxt", "m:etf:p3dStr", "m:ete:beamsToSlab", "m:ete:convertMesh", "m:ete:divLinks", "m:ete:revLinks", "m:etn:slabPanels", "m:etn:supportLines", "m:etn:lineGauge", "m:etn:quadGauge", "m:ete:removeJoints", "m:ete:reverseWall", "m:ete:wallOpenings", "m:ete:wallCurve", "m:etdPerf", "m:ete:paste", "d:sfoundI", "d:sfoundS", "m:etg:pierSections:shear_wall", "m:etg:pierOver:shear_wall", "m:etg:spandrelOver:shear_wall", "m:etg:combos:shear_wall", "m:etg:resetOver:shear_wall", "m:sapE:cable", "m:sapE:tendon", "m:sapE:edgePoint"].includes(it.act)) return {ok: "greyed out, as the program greys it"};
             // The program (23.2) greys a design's result items until that design has run, and Start Design/Check until the model is analysed (Design/01-07 pictures).
             if (offNow(it.act) && (/^m:etg:(interactive|info|beam|null|change|reset|verify|passed|delete|copy|paste):/.test(it.act) || /^m:etc:(interactive|info|passed|delete)/.test(it.act) || (it.act === "eng:design" && program === "etabs" && !engine.res))) return {ok: "greyed out until the design has run, as the program greys it"};
             // SAFE's slab design overwrites (only checked under SAFE: the 23.2 Design menu pictured for the other program has no slab design) wait for the SAFE forms thread: the Engine keeps no SAFE assignment table rows yet.
             if (it.act === "m:over:slab" && program === "safe") return {ok: "SAFE's slab design overwrites form comes with the SAFE forms"};
             if (/^m:etc:/.test(it.act) && typeof etcAct !== "function") return {ok: "steel connection design forms come with their own update"};
+            // The program (23.2 Ultimate) greys View/Revise Punching Check Overwrites until a joint is selected (Design/menu-concrete-slab-design, 2026-12-14).
+            if (offNow(it.act) && it.act === "m:etg:punching:slab") return {ok: "greyed out until a joint is selected, as the program greys it"};
             if (offNow(it.act) && it.act !== "eng:clear") return {fail: "greyed out, although the check selected a beam and a floor for it first"};
             if (OTHER_WAY[it.act]) return await OTHER_WAY[it.act](it);
             const before = dialogsOpen();

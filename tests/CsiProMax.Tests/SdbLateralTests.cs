@@ -27,6 +27,41 @@ static class SdbLateralTests
             yield return ("sdb lateral: ASCE 7-16 seismic R, Omega, Cd, I, TL and eccentricity round trip, nothing else moves (CPM_SAP_CMD2)", () => D04Derived(cmd2));
             yield return ("sdb lateral: two ASCE 7-16 winds at D05's first two give SAP2000's own two records, numbered (CPM_SAP_CMD2)", () => D05Two(cmd2));
         }
+        // P12 (2026-12-14): SAP2000 26.3's table import of each wind code at its defaults on a fresh P01, one pattern each.
+        // CPM_SAP_P12 = P12.sdb, CPM_SAP_P01 = its start. SAP2000 numbered its records from 8 (bytes 2 to 5 of field 2).
+        if (Environment.GetEnvironmentVariable("CPM_SAP_P12") is { Length: > 0 } p12 && File.Exists(p12)
+            && Environment.GetEnvironmentVariable("CPM_SAP_P01") is { Length: > 0 } p01 && File.Exists(p01))
+            foreach (var (code, word) in new[] { ("ASCE 7-05", "ASCE7-05"), ("ASCE 7-10", "ASCE7-10"), ("ASCE 7-16", "ASCE 7-16") })
+                yield return ($"sdb lateral: {code} wind at SAP2000's defaults is P12's record (CPM_SAP_P12)", () => P12Wind(p01, p12, code, word));
+        // P14 (2026-12-14): P12 with each code's own values moved (Tonf, m). The Engine has no Eurocode turbulence factor
+        // (SAP2000's 1 is written; P14 has 0.95): its 8 bytes are not compared.
+        if (Environment.GetEnvironmentVariable("CPM_SAP_P14") is { Length: > 0 } p14 && File.Exists(p14)
+            && Environment.GetEnvironmentVariable("CPM_SAP_P01") is { Length: > 0 } p01b && File.Exists(p01b))
+        {
+            yield return ("sdb lateral: Eurocode 1 2005 wind at P14's values is P14's record but its turbulence (CPM_SAP_P14)", () => P12Wind(p01b, p14, "Eurocode 1 2005", "EUROCODE1 2005",
+                """{"Angle":"30","Cpw":"0.9","Cpl":"0.6","Speed":"40","SpeedUnit":"m/s","Terrain":"III","Co":"1.1","CsCd":"0.95","Rho":"1.2"}""", 114 + 18 + 469 - 18));
+            // P14b: the window's ASCE 7-22 (2x(+e1)) and IS 875-2015 importance 1.30. The Engine has no across-wind Cps (P14b's
+            // 0.7 and 0.4, general block bytes 79 to 94) and the window, not the table, cleared byte 191 of an IS record.
+            if (Environment.GetEnvironmentVariable("CPM_SAP_P14B") is { Length: > 0 } p14b && File.Exists(p14b))
+            {
+                yield return ("sdb lateral: ASCE 7-22 wind at P14b's values is P14b's record but its across-wind Cps (CPM_SAP_P14B)", () => P12Wind(p01b, p14b, "ASCE 7-22", "ASCE 7-22",
+                    """{"Angle":"0","Cpw":"0.9","Cpl":"0.6","Speed":"120","SpeedUnit":"mph","Exposure":"C","Ke":"0.95","Kzt":"1.1","G":"0.9","Kd":"0.9","ASCECase":"2","ASCEe1":"0.2","ASCEe2":"0.15"}""", 79, 16));
+                yield return ("sdb lateral: IS 875:2015 wind with importance 1.30 is P14b's record but byte 191 the window cleared (CPM_SAP_P14B)", () => P12Wind(p01b, p14b, "IS 875:2015", "IS 875-2015",
+                    """{"Angle":"30","Cpw":"0.9","Cpl":"0.6","Speed":"44","SpeedUnit":"m/s","Category":"3","k1":"1.07","k3":"1.1","k4":"1.3"}""", 96 + 18 + 191));
+            }
+            foreach (var (code, word) in new[] { ("IS 875:1987", "IS875 1987"), ("IS 875:2015", "IS 875-2015") })
+                yield return ($"sdb lateral: {code} wind at P14's values is P14's record (CPM_SAP_P14)", () => P12Wind(p01b, p14, code, word,
+                    """{"Angle":"30","Cpw":"0.9","Cpl":"0.6","Speed":"44","SpeedUnit":"m/s","Category":"3","k1":"1.07","k3":"1.1"}"""));
+        }
+        // Every-command rerun 2026-12-15: a code changed on a pattern that has one, a second auto load, seismic beside wind.
+        // SAP2000 26.3's P1 (2026-12-14) keeps 17 auto seismic and 8 auto wind loads side by side, each pattern's place in its
+        // own list in field 5 (seismic the first whole number, wind the second) and one running number for both lists.
+        if (Environment.GetEnvironmentVariable("CPM_SAP_P01") is { Length: > 0 } p01c && File.Exists(p01c))
+            yield return ("sdb lateral: a changed code takes the old load's place, a second seismic and a wind sit beside it, as in P1 (CPM_SAP_P01)", () => Places(p01c));
+        // P1's CPM-W-USER: User Loads wind with no loads.
+        if (Environment.GetEnvironmentVariable("CPM_SAP_P1") is { Length: > 0 } p1 && File.Exists(p1)
+            && Environment.GetEnvironmentVariable("CPM_SAP_P01") is { Length: > 0 } p01d && File.Exists(p01d))
+            yield return ("sdb lateral: User Loads wind with no loads is P1's CPM-W-USER record (CPM_SAP_P1)", () => P12Wind(p01d, p1, "User Loads", "USER", "{}", diaphragm: 116));
         if (Environment.GetEnvironmentVariable("CPM_SAP_VARS") is { Length: > 0 } vars && Directory.Exists(vars)
             && Environment.GetEnvironmentVariable("CPM_SAP_BASE") is { Length: > 0 } sapBase && File.Exists(sapBase))
         {
@@ -72,7 +107,8 @@ static class SdbLateralTests
         try
         {
             var name = code.Kind == LateralCodes.Wind ? "CPM-W" : "CPM-EQ";
-            var values = code.Name == "ASCE 7-22" && code.Kind == LateralCodes.Seismic ? ""","values":{"SDS":"1.0","SD1":"0.6"}""" : "";
+            // ASCE 7-22 needs SDS and SD1 for the Engine's own forces: SAP2000's defaults, the values P18b's record keeps (2026-12-16).
+            var values = code.Name == "ASCE 7-22" && code.Kind == LateralCodes.Seismic ? ""","values":{"SDS":"1.93","SD1":"1.45"}""" : "";
             var result = Call(engine, "set_lateral_load", $$"""{"name":"{{name}}","kind":"{{code.Kind.ToLowerInvariant()}}","code":"{{code.Name}}"{{values}}}""");
             Check(!result.IsError, $"the tool failed: {result.Text[..Math.Min(300, result.Text.Length)]}");
             var r = SdbSave.Save(work, engine.Model, work);
@@ -246,7 +282,76 @@ static class SdbLateralTests
         finally { File.Delete(work); }
     }
 
-    static byte[] Bytes(Value v) => v.Items is { } items ? items.SelectMany(Bytes).ToArray() : v.Bytes;
+    static void P12Wind(string p01, string p12, string code, string word, string values = """{"Speed":"70","SpeedUnit":"mph","Exposure":"B","ASCECase":"5"}""", int skip = -1, int skipLength = 8, int diaphragm = 0)
+    {
+        var engine = Fresh(p01, out var work);
+        try
+        {
+            var result = Call(engine, "set_lateral_load", $$$"""{"name":"CPM-W","kind":"wind","code":"{{{code}}}","values":{{{values}}}}""");
+            Check(!result.IsError, result.Text);
+            var r = SdbSave.Save(work, engine.Model, work);
+            Check(r.Written, "not written: " + string.Join("; ", r.Refused));
+            var mine = ProgramModel.Open(work).Section(1).Field("AutoWindLoads")!.Items!.Single().Items!;
+            // P12 as a whole is not read here (it was made before its AASHTO records had a layout), so the record
+            // is found in its bytes: 08 "AutoWind", format 14, the code's number and word, then the rest of the record.
+            var data = CsiProMax.ProgramFiles.ProgramFile.Read(p12).Data;
+            var head = new List<byte> { 8 }; head.AddRange(System.Text.Encoding.ASCII.GetBytes("AutoWind")); head.AddRange(BitConverter.GetBytes(14));
+            head.AddRange(BitConverter.GetBytes((int)mine[0].Number)); head.Add((byte)word.Length); head.AddRange(System.Text.Encoding.ASCII.GetBytes(word));
+            var at = data.AsSpan().IndexOf(head.ToArray());
+            Check(at >= 0, $"P12 has no {word} record");
+            // The general block, then each record's header (01, its class's length and name, its format) and its bytes.
+            var x = new List<byte>(Bytes(mine[2]));
+            foreach (var r2 in mine.Skip(3)) { x.Add(1); x.Add((byte)r2.Class!.Length); x.AddRange(System.Text.Encoding.ASCII.GetBytes(r2.Class)); x.AddRange(BitConverter.GetBytes((int)r2.Format)); x.AddRange(Bytes(r2)); }
+            var y = data.AsSpan(at + head.Count, x.Count + diaphragm).ToArray();
+            // P1's model has the diaphragm D1, whose own values the exposure block lists first, in lists that are empty on P01:
+            // past them (the speed at 155 on P01, 155 + 116 on P1) every byte is compared; the lists themselves are not.
+            if (diaphragm > 0) y = [.. y.AsSpan(0, 114 + 150), .. y.AsSpan(114 + 150 + diaphragm)];
+            for (var i = 0; i < x.Count; i++)
+                if (x[i] != y[i] && i is not (>= 2 and <= 5) && !(diaphragm > 0 && i is >= 114 and < 114 + 150) && !(i == 22 && code == "ASCE 7-16") && !(skip >= 0 && i >= skip && i < skip + skipLength))
+                    throw new Exception($"byte {i} after the word: {x[i]:X2} (P12 had {y[i]:X2})");
+        }
+        finally { File.Delete(work); }
+    }
+
+    static void Places(string p01)
+    {
+        var engine = Fresh(p01, out var work);
+        try
+        {
+            void Set(string json)
+            {
+                var result = Call(engine, "set_lateral_load", json);
+                Check(!result.IsError, result.Text);
+                var r = SdbSave.Save(work, engine.Model, work);
+                Check(r.Written, "not written: " + string.Join("; ", r.Refused));
+                // The Engine reads the saved file again before the next command, as after every save.
+                engine = new OfflineEtabs((ProgramModelOpen.ReadItself(work) ?? throw new Exception("not read")).Model);
+            }
+            Set("""{"name":"CPM-EQ","kind":"seismic","code":"ASCE 7-16"}""");
+            Set("""{"name":"CPM-EQ","kind":"seismic","code":"UBC 97"}""");
+            Set("""{"name":"CPM-W","kind":"wind","code":"ASCE 7-16"}""");
+            Set("""{"name":"CPM-EQ2","kind":"seismic","code":"IBC 2012"}""");
+            var root = ProgramModel.Open(work).Section(1);
+            var seismic = root.Field("AutoSeismicLoads")!.Items!;
+            var wind = root.Field("AutoWindLoads")!.Items!;
+            Check(seismic.Select(x => x.Items![1].Text).SequenceEqual(["UBC97", "IBC2012"]), "seismic loads: " + string.Join(", ", seismic.Select(x => x.Items![1].Text)));
+            Check(wind.Select(x => x.Items![1].Text).SequenceEqual(["ASCE 7-16"]), "wind loads: " + string.Join(", ", wind.Select(x => x.Items![1].Text)));
+            int Number(Value x) => BitConverter.ToInt32(x.Items![2].Bytes, 2);
+            // Each names its pattern by place, and a new pattern goes second: CPM-EQ2, CPM-W, CPM-EQ (SAP2000 drops the loads otherwise, EN4 2026-12-22).
+            Check(Number(seismic[0]) == 4 && Number(wind[0]) == 3 && Number(seismic[1]) == 2, $"numbers {Number(seismic[0])} {Number(wind[0])} {Number(seismic[1])} (4, 3, 2: the patterns' own places)");
+            long Place(string name) => BitConverter.ToInt64(root.Field("LoadPatterns")!.Items!.Single(x => x.Field("Name")?.Text == name).Items![5].Bytes);
+            Check(Place("CPM-EQ") == 1 && Place("CPM-EQ2") == 2 && Place("CPM-W") == 1L << 32, $"places {Place("CPM-EQ")} {Place("CPM-EQ2")} {Place("CPM-W")}");
+        }
+        finally { File.Delete(work); }
+    }
+
+    static byte[] Bytes(Value v)
+    {
+        // As the file has them, a list with its count too: the record's own fields one after another.
+        using var ms = new MemoryStream();
+        foreach (var x in v.Items ?? [v]) RecordReader.Write(x, ms);
+        return ms.ToArray();
+    }
 
     static string Hex(Value v) => v.Items is { } items ? string.Join("|", items.Select(Hex)) : v.Kind == RecordLayouts.Kind.Text ? v.Text
         : v.Kind == RecordLayouts.Kind.Int32 ? v.Number.ToString(System.Globalization.CultureInfo.InvariantCulture) : Convert.ToHexString(v.Bytes);

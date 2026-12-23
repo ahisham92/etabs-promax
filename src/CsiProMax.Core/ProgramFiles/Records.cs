@@ -156,6 +156,35 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
             case Kind.Single: Need(at, 4, end); output.Add(new Value { Kind = f.Kind, Name = f.Name, Bytes = data[at..(at + 4)] }); return at + 4;
             case Kind.Double: Need(at, 8, end); output.Add(new Value { Kind = f.Kind, Name = f.Name, Bytes = data[at..(at + 8)] }); return at + 8;
             case Kind.Raw: Need(at, f.Size, end); output.Add(new Value { Kind = f.Kind, Name = f.Name, Bytes = data[at..(at + f.Size)] }); return at + f.Size;
+            case Kind.RawWithLists:
+            {
+                // One block of bytes, each list in it as its 0 byte; the lists that are there are kept beside, with their place.
+                var parts = new List<Value>();
+                foreach (var inner in f.Items!) at = Read(inner, at, parts, end);
+                using var block = new MemoryStream();
+                List<Value>? lists = null;
+                foreach (var part in parts)
+                {
+                    if (part.Kind != Kind.List || part.Items is null) { Write(part, block); continue; }
+                    part.Number = block.Length;
+                    (lists ??= []).Add(part);
+                    block.WriteByte(0);
+                }
+                output.Add(new Value { Kind = Kind.Raw, Name = f.Name, Bytes = block.ToArray(), Items = lists });
+                return at;
+            }
+            case Kind.RawPastRecord:
+            {
+                var mark = new byte[f.Name!.Length + 2];
+                (mark[0], mark[1]) = (1, (byte)f.Name.Length);
+                System.Text.Encoding.ASCII.GetBytes(f.Name).CopyTo(mark, 2);
+                var found = data.AsSpan(at, end - at).IndexOf(mark);
+                if (found < 0) throw new InvalidDataException($"No {f.Name} where one was expected.");
+                var size = found + mark.Length + f.Size;
+                Need(at, size, end);
+                output.Add(new Value { Kind = Kind.Raw, Bytes = data[at..(at + size)] });
+                return at + size;
+            }
             case Kind.RawToRecord:
             {
                 var stop = NextKnownRecord(at, end);
@@ -184,6 +213,44 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 at = after + length + 4;
                 foreach (var inner in layout) at = Read(inner, at, fields, end);
                 output.Add(new Value { Kind = f.Kind, Name = f.Name, Class = guid, Format = format, Items = fields });
+                return at;
+            }
+            case Kind.FirstOfList:
+            {
+                var flag = Flag(at, end, "list");
+                if (flag == 0) { output.Add(new Value { Kind = f.Kind, Name = f.Name }); return at + 1; }
+                Need(at + 1, 4, end);
+                var count = Int(at + 1);
+                at += 5;
+                if (count < 0 || count > Math.Min(MaxCount, end - at))
+                    throw new InvalidDataException($"A list at byte {at:N0} says it holds {count} items; its layout is not right.");
+                var items = new List<Value>();
+                if (count > 0)
+                {
+                    if (Single(f.Items!)) at = Read(f.Items![0], at, items, end);
+                    else
+                    {
+                        var group = new List<Value>();
+                        foreach (var inner in f.Items!) at = Read(inner, at, group, end);
+                        items.Add(new Value { Kind = Kind.Group, Items = group });
+                    }
+                }
+                output.Add(new Value { Kind = f.Kind, Name = f.Name, Items = items, Rows = 1, Columns = count });
+                return at;
+            }
+            case Kind.RestOfList:
+            {
+                // The rest of the F(...) list read last in this record: its count less the one item read there.
+                var first = output.LastOrDefault(v => v.Kind == Kind.FirstOfList) ?? throw new InvalidDataException("An E(...) with no F(...) before it in its record.");
+                var rest = first.Items is null ? 0 : Math.Max(0, first.Columns - 1);
+                var items = new List<Value>(rest);
+                for (var k = 0; k < rest; k++)
+                {
+                    var group = new List<Value>();
+                    foreach (var inner in f.Items!) at = Read(inner, at, group, end);
+                    items.Add(new Value { Kind = Kind.Group, Items = group });
+                }
+                output.Add(new Value { Kind = f.Kind, Name = f.Name, Items = items });
                 return at;
             }
             case Kind.Tail:
@@ -250,7 +317,7 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 if (f.Kind == Kind.Table) { Need(at, 8, end); rows = Int(at); columns = Int(at + 4); at += 8; }
                 else { Need(at, 4, end); columns = Int(at); at += 4; }
                 if (rows < 0 || columns < 0 || (long)rows * columns > Math.Min(MaxCount, end - at))
-                    throw new InvalidDataException($"A list at byte {at:N0} says it holds {rows} x {columns} items; its layout is not right.");
+                    throw new InvalidDataException($"A list at byte {at:N0} ({f.Name}) says it holds {rows} x {columns} items; its layout is not right.");
                 var items = new List<Value>(rows * columns);
                 for (var k = 0; k < rows * columns; k++)
                 {
@@ -374,6 +441,19 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
             case Kind.Int16: BinaryPrimitives.WriteInt16LittleEndian(buffer, (short)value.Number); output.Write(buffer[..2]); return;
             case Kind.Int32: BinaryPrimitives.WriteInt32LittleEndian(buffer, (int)value.Number); output.Write(buffer[..4]); return;
             case Kind.Int64: BinaryPrimitives.WriteInt64LittleEndian(buffer, value.Number); output.Write(buffer); return;
+            case Kind.Raw when value.Items is { Count: > 0 } lists:
+            {
+                // An R(...) block: each list in the place of its 0 byte.
+                var from = 0;
+                foreach (var list in lists.OrderBy(l => l.Number))
+                {
+                    output.Write(value.Bytes.AsSpan(from, (int)list.Number - from));
+                    Write(list, output);
+                    from = (int)list.Number + 1;
+                }
+                output.Write(value.Bytes.AsSpan(from));
+                return;
+            }
             case Kind.Single or Kind.Double or Kind.Raw: output.Write(value.Bytes); return;
             case Kind.Text: WriteLength(value.Bytes.Length, output); output.Write(value.Bytes); return;
             case Kind.GuidRecord:
@@ -385,6 +465,16 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 foreach (var v in value.Items!) Write(v, output);
                 return;
             }
+            case Kind.FirstOfList:
+                if (value.Items is null) { output.WriteByte(0); return; }
+                if (value.Items.Count != (value.Columns > 0 ? 1 : 0)) throw new InvalidDataException($"A list of {value.Columns} written with its first item only holds {value.Items.Count}.");
+                output.WriteByte(1);
+                BinaryPrimitives.WriteInt32LittleEndian(buffer, value.Columns); output.Write(buffer[..4]);
+                foreach (var v in value.Items) Write(v, output);
+                return;
+            case Kind.RestOfList:
+                foreach (var v in value.Items!) Write(v, output);
+                return;
             case Kind.Tail:
                 if (value.Items is not null) foreach (var v in value.Items) Write(v, output);
                 return;

@@ -75,8 +75,8 @@ public static class EtabsObjectTools
             "{\"type\":\"object\",\"required\":[\"links\",\"action\"],\"properties\":{" + Links + ",\"action\":{\"type\":\"string\",\"enum\":[\"reverse\",\"divide\",\"delete\"]},\"parts\":{\"type\":\"integer\"}}}",
             Ask.Changes, EditLinks, a => $"{a.Text("action")} {a.Texts("links").Count} links"),
         new("set_curve",
-            "Draw Beam (Line Drawing Type), Assign > Frame > Modify/Show Frame Type, Assign > Shell > Modify/Show Slab Edge Type: makes a beam ('object' label@story), a wall (Wall Object Curve Data: its plan line, top and bottom) or a floor's edge ('edge' n, from corner n to n + 1) curved, as ETABS: 'type' Straight Line, Circular Curve (one 'through' point on the arc), Multilinear Curve, Spline Curve or Bezier Curve ('through' points in order from I to J), in plan at the level. On a SAP2000 model (Edit > Edit Lines > Edit Curved Frame Geometry): any frame, 'type' Circular Arc - 3rd Point Coords, one 'through' point [x, y, z] in global coordinates, 'segments' straight segments (10, SAP2000's default).", // ETABS itself
-            """{"type":"object","required":["object","type"],"properties":{"object":{"type":"string"},"edge":{"type":"integer"},"type":{"type":"string","enum":["Straight Line","Circular Curve","Multilinear Curve","Spline Curve","Bezier Curve","Circular Arc - 3rd Point Coords","Circular Arc - Planar Point & Radius","Parabolic Arc - 3rd Point Coords"]},"through":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"tension":{"type":"number"},"segments":{"type":"integer","description":"SAP2000 only: the curve's straight segments."}}}""",
+            "Draw Beam (Line Drawing Type), Assign > Frame > Modify/Show Frame Type, Assign > Shell > Modify/Show Slab Edge Type: makes a beam ('object' label@story), a wall (Wall Object Curve Data: its plan line, top and bottom) or a floor's edge ('edge' n, from corner n to n + 1) curved, as ETABS: 'type' Straight Line, Circular Curve (one 'through' point on the arc), Multilinear Curve, Spline Curve or Bezier Curve ('through' points in order from I to J), in plan at the level. On a SAP2000 model (Edit > Edit Lines > Edit Curved Frame Geometry): any frame, 'type' Circular Arc - 3rd Point Coords or Parabolic Arc - 3rd Point Coords through one 'through' point [x, y, z] in global coordinates, or Circular Arc - Planar Point & Radius with 'radius' and a 'through' point in the arc's plane on the side of its centre, 'segments' straight segments (10, SAP2000's default); Straight Frame, with nothing else, makes a curved one straight again.", // ETABS itself
+            """{"type":"object","required":["object","type"],"properties":{"object":{"type":"string"},"edge":{"type":"integer"},"type":{"type":"string","enum":["Straight Line","Straight Frame","Circular Curve","Multilinear Curve","Spline Curve","Bezier Curve","Circular Arc - 3rd Point Coords","Circular Arc - Planar Point & Radius","Parabolic Arc - 3rd Point Coords"]},"through":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"tension":{"type":"number"},"radius":{"type":"number","description":"SAP2000's Circular Arc - Planar Point & Radius only."},"segments":{"type":"integer","description":"SAP2000 only: the curve's straight segments."}}}""",
             Ask.Changes, SetCurve, a => $"Make {a.Text("object")} a {a.Text("type")}"),
         new("set_reference_geometry",
             "Draw > Draw Reference Points and Draw Reference Planes, and their Modify/Show forms: the model's whole list of reference 'points' ({x, y, visible}) and/or 'planes' ({z, label, visible}). A list given replaces the one there.",
@@ -94,9 +94,17 @@ public static class EtabsObjectTools
             "Draw > Draw Developed Elevation Definition: the developed elevation 'name' along the plan points 'points' ([x, y] in order); with 'delete', takes it away.",
             """{"type":"object","required":["name"],"properties":{"name":{"type":"string"},"points":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"delete":{"type":"boolean"}}}""",
             Ask.Changes, SetElevation, a => $"Developed elevation {a.Text("name")}"),
+        new("add_dxf_model",
+            "File > Import > .DXF File of Floor Plan ('plan') or of 3D Model ('3d'), as ETABS 23.2 Ultimate imports them (FP1 and 3D1 saves, 2026-12-14): frames [[x1, y1, z1, x2, y2, z2], ...] in the model's length " +
+            "become beams (beam section, insertion point 8, top center), columns (column section) or braces (brace section) by their slope (a line on a frame already there is refused: FP1 put a second frame on B1 under its label); " +
+            "areas [[[x, y, z], ...], ...] become floors of the floor section at the top insertion point and on no diaphragm, or walls of the wall section. On '3d', new joints at the base are restrained UX UY UZ.",
+            """{"type":"object","required":["kind"],"properties":{"kind":{"type":"string","enum":["plan","3d"]},"frames":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"areas":{"type":"array","items":{"type":"array","items":{"type":"array","items":{"type":"number"}}}},""" +
+            """ "beam":{"type":"string"},"column":{"type":"string"},"brace":{"type":"string"},"floor":{"type":"string"},"wall":{"type":"string"}}}""",
+            Ask.Changes, ImportDxfModel, a => $"Import the DXF's {a.Items("frames").Count()} lines and {a.Items("areas").Count()} areas"),
         new("user_mesh",
-            "Edit > Edit Shells: 'merge' (Merge Shells to Create User Mesh: the floors named, on one story and sharing edges, become one floor whose user mesh is those floors), 'explode' (Explode User Mesh to Shells: each element of the floor's user mesh becomes a floor) or 'remove' (Remove User Mesh From Shell Object).",
-            "{\"type\":\"object\",\"required\":[\"action\",\"objects\"],\"properties\":{\"action\":{\"type\":\"string\",\"enum\":[\"merge\",\"explode\",\"remove\"]},\"objects\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"description\":\"Floors as label@story.\"}}}",
+            "Edit > Edit Shells: 'merge' (Merge Shells to Create User Mesh: the floors named, on one story and sharing edges, become one floor whose user mesh is those floors), 'explode' (Explode User Mesh to Shells: each element of the floor's user mesh becomes a floor) or 'remove' (Remove User Mesh From Shell Object). " +
+            "'import' is Draw > Import User Mesh as Shell Object: faces (each [[x, y, z], ...] of 3 or 4 corners, on one story level, sharing edges) become one floor of the section whose user mesh they are, at the top insertion point and on no diaphragm.",
+            "{\"type\":\"object\",\"required\":[\"action\"],\"properties\":{\"action\":{\"type\":\"string\",\"enum\":[\"merge\",\"explode\",\"remove\",\"import\"]},\"objects\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"description\":\"Floors as label@story.\"},\"faces\":{\"type\":\"array\",\"items\":{\"type\":\"array\",\"items\":{\"type\":\"array\",\"items\":{\"type\":\"number\"}}}},\"section\":{\"type\":\"string\"}}}",
             Ask.Changes, UserMeshTool, a => $"{a.Text("action")} user mesh of {a.Texts("objects").Count} floors"),
         new("wall_stack_shapes",
             "Draw > Draw Wall Stacks: the New Wall Stack form's shapes (key, number, Name) with their Layout Data fields (symbol, label, default, unit: m, mm, a count or yes/no), and each shape's walls in its own axes ([x1, y1, x2, y2] in m from the stack's origin, the thickness in mm, and for a panel over an opening the opening's height in m). With 'shape' and 'fields', the walls of that shape so dimensioned.",
@@ -111,8 +119,8 @@ public static class EtabsObjectTools
             """{"type":"object","properties":{"use":{"type":"string","enum":["floors","beams","columns"]},"selected":{"type":"array","items":{"type":"string"}}}}""",
             Ask.Changes, AutoCladding, a => $"Auto draw cladding using {a.Text("use", "floors")}"),
         new("quick_area_around_point",
-            "Draw > Draw Floor/Wall Objects > Quick Draw Area Around Point (Plan): a rectangular floor 'x' by 'y' centred on 'at' [x, y] on each story given, of the slab 'section' (or None). As ETABS 23.2 does it, the rectangle stays square to the global axes; 'angle' (Local Axis) only turns the floor's local axes (ANG on its assignment).",
-            """{"type":"object","required":["at","x","y","stories","section"],"properties":{"at":{"type":"array","items":{"type":"number"}},"x":{"type":"number"},"y":{"type":"number"},"angle":{"type":"number"},"stories":{"type":"array","items":{"type":"string"}},"section":{"type":"string"}}}""",
+            "Draw > Draw Floor/Wall Objects > Quick Draw Area Around Point (Plan): a rectangular floor 'x' by 'y' centred on 'at' [x, y] on each story given, of the slab 'section' (or None). As ETABS 23.2 does it, the rectangle stays square to the global axes; 'angle' (Local Axis) only turns the floor's local axes (ANG on its assignment). With 'trim' (Trim at Slab Edges?, Yes by default in the form), on a story where 'at' is inside a floor the rectangle is cut back to that floor's edges; where it is on no floor the whole rectangle is drawn.",
+            """{"type":"object","required":["at","x","y","stories","section"],"properties":{"at":{"type":"array","items":{"type":"number"}},"x":{"type":"number"},"y":{"type":"number"},"angle":{"type":"number"},"stories":{"type":"array","items":{"type":"string"}},"section":{"type":"string"},"trim":{"type":"boolean"}}}""",
             Ask.Changes, QuickArea, a => "Quick draw an area around a point"),
     ];
 
@@ -252,9 +260,8 @@ public static class EtabsObjectTools
         return at > 0 ? (name[..at], name[(at + 1)..]) : throw new ToolInputException($"'{name}' is not label@story.");
     }
 
-    /// <summary>set_curve on a SAP2000 model: a frame made a Circular Arc - 3rd Point Coords curve through one point in
-    /// space, the one curve type a SAP2000 26.3 save shows (sap-kinds-am V01, Ahmed's PC 2026-12-06), so the .SDB save
-    /// writes it. SAP2000's two other types are refused until a save shows them; ETABS's types, floor edges and spline
+    /// <summary>set_curve on a SAP2000 model: a frame made one of SAP2000 26.3's three curve types by one point in
+    /// space (sap-kinds-am V01, Ahmed's PC 2026-12-06, and P1, 2026-12-12), so the .SDB save writes it. ETABS's types, floor edges and spline
     /// tension are refused in SAP2000's words.</summary>
     private static JsonNode SetSapCurve(JsonElement a, OfflineEtabs link)
     {
@@ -262,12 +269,25 @@ public static class EtabsObjectTools
         var type = a.Need("type").Trim();
         if (a.TryGetProperty("edge", out _)) throw new ToolInputException($"{sap} has no floor edge curves ('edge'): it curves frames (Edit > Edit Lines > Edit Curved Frame Geometry).");
         if (a.TryGetProperty("tension", out _)) throw new ToolInputException($"{sap} has no spline tension: its curved frames are circular or parabolic arcs.");
-        if (SapCurve.NotSaved.FirstOrDefault(t => t.Equals(type, StringComparison.OrdinalIgnoreCase)) is { } notSaved)
-            throw new ToolInputException($"{sap}'s {notSaved} curve is not made by the Engine yet: no {sap} 26.3 save shows its records. Use {SapCurve.CircularArc3rdPoint}, or draw it in {sap}.");
-        if (!type.Equals(SapCurve.CircularArc3rdPoint, StringComparison.OrdinalIgnoreCase))
-            throw new ToolInputException($"{sap} has no '{type}' curve type: its curved frames (Edit > Edit Lines > Edit Curved Frame Geometry) are {SapCurve.CircularArc3rdPoint}, {string.Join(" and ", SapCurve.NotSaved)}.");
+        // SAP2000's own word for a curve taken off (its form's Line Object Type; F1b, 2026-12-22).
+        if (type.Equals(SapCurve.Straight, StringComparison.OrdinalIgnoreCase))
+        {
+            if (a.TryGetProperty("through", out _) || a.TryGetProperty("radius", out _) || a.TryGetProperty("segments", out _)) throw new ToolInputException($"A {SapCurve.Straight} takes no 'through' point, radius or segments.");
+            var (l, s) = LabelAt(a.Need("object"));
+            return Core(() => link.Edit(m =>
+            {
+                if ((m.Curves?.RemoveAll(x => x.Kind == "line" && x.Label == l && x.Story == s) ?? 0) == 0) throw new ArgumentException($"There is no curved frame {l}@{s}.");
+                if (m.Curves!.Count == 0) m.Curves = null;
+                return (JsonNode)new JsonObject { ["object"] = l + "@" + s, ["type"] = SapCurve.Straight };
+            }));
+        }
+        type = SapCurve.Type(type)
+            ?? throw new ToolInputException($"{sap} has no '{type}' curve type: its curved frames (Edit > Edit Lines > Edit Curved Frame Geometry) are {string.Join(", ", SapCurve.Types.Select(t => t.Name))}.");
+        var radius = 0.0;
+        if (a.TryGetProperty("radius", out var rv) != (type == SapCurve.PlanarRadius) || type == SapCurve.PlanarRadius && (rv.ValueKind != JsonValueKind.Number || !(radius = rv.GetDouble()).Equals(Math.Abs(radius)) || radius == 0))
+            throw new ToolInputException($"A 'radius' above 0 goes with a {SapCurve.PlanarRadius} curve, and with no other.");
         var through = (a.TryGetProperty("through", out _) ? a.Items("through") : []).Select(Nums).ToList();
-        if (through.Count != 1 || through[0].Length != 3 || !Finite(through)) throw new ToolInputException($"A {SapCurve.CircularArc3rdPoint} curve takes one 'through' point [x, y, z], in global coordinates.");
+        if (through.Count != 1 || through[0].Length != 3 || !Finite(through)) throw new ToolInputException($"A {type} curve takes one 'through' point [x, y, z], in global coordinates.");
         var segments = Int(a, "segments", SapCurve.DefaultSegments);
         if (segments < 1 || a.TryGetProperty("segments", out var sg) && (sg.ValueKind != JsonValueKind.Number || !sg.TryGetInt32(out _))) throw new ToolInputException("'segments' is a whole number of 1 or more.");
         var (label, story) = LabelAt(a.Need("object"));
@@ -275,8 +295,9 @@ public static class EtabsObjectTools
         {
             var f = Physical.Frames(m).FirstOrDefault(x => x.Label == label && x.Story == story) ?? throw new ArgumentException($"There is no frame {label}@{story}.");
             double[] i = [f.I.X, f.I.Y, f.I.Z], j = [f.J.X, f.J.Y, f.J.Z];
-            var points = SapCurve.Points(i, through[0], j, segments);
-            var c = new CurveData { Kind = "line", Label = label, Story = story, Type = SapCurve.CircularArc3rdPoint, Points = [i, j, through[0]], Extra = ["NUMSEGS", segments.ToString(System.Globalization.CultureInfo.InvariantCulture)] };
+            var points = SapCurve.Points(type, i, through[0], j, segments, radius);
+            var c = new CurveData { Kind = "line", Label = label, Story = story, Type = type, Points = [i, j, through[0]], Extra = ["NUMSEGS", segments.ToString(System.Globalization.CultureInfo.InvariantCulture)] };
+            if (radius > 0) c.Extra.AddRange(["RADIUS", radius.ToString("R", System.Globalization.CultureInfo.InvariantCulture)]);
             m.Curves?.RemoveAll(x => x.Kind == "line" && x.Label == label && x.Story == story);
             (m.Curves ??= []).Add(c);
             return (JsonNode)new JsonObject { ["object"] = label + "@" + story, ["type"] = c.Type, ["segments"] = segments, ["length"] = Math.Round(SapCurve.Length(points), 6) };
@@ -288,7 +309,7 @@ public static class EtabsObjectTools
         var link = Offline(e, "set_curve");
         if (link.Model.Target == ProgramOptions.Sap2000) return SetSapCurve(a, link);
         // SAP2000's own curve types and its segment count are not this program's (its types start with the same word).
-        if (a.Need("type").Trim() is var sapType && (sapType.Equals(SapCurve.CircularArc3rdPoint, StringComparison.OrdinalIgnoreCase) || SapCurve.NotSaved.Contains(sapType, StringComparer.OrdinalIgnoreCase)))
+        if (a.Need("type").Trim() is var sapType && SapCurve.Type(sapType) is not null)
             throw new ToolInputException($"'{sapType}' is a {StructuralModel.TargetName(ProgramOptions.Sap2000)} curve type; this model's are Straight Line, {string.Join(", ", CurveData.Types)}.");
         if (a.TryGetProperty("segments", out _)) throw new ToolInputException($"'segments' is a {StructuralModel.TargetName(ProgramOptions.Sap2000)} curved frame's; this model's circular curves take only their 'through' point.");
         var (label, story) = LabelAt(a.Need("object"));
@@ -393,12 +414,107 @@ public static class EtabsObjectTools
 
     // ---- user mesh ----
 
+    private static JsonNode ImportDxfModel(JsonElement a, ICsiLink e)
+    {
+        var link = Offline(e);
+        var threeD = a.Need("kind") == "3d";
+        static Xyz P(double[] v, int at) => new(v[at], v[at + 1], v[at + 2]);
+        var frames = a.Items("frames").Select(f => f.EnumerateArray().Select(v => v.GetDouble()).ToArray()).ToList();
+        if (frames.Any(f => f.Length != 6)) throw new ToolInputException("Each frame is [x1, y1, z1, x2, y2, z2].");
+        var areas = a.Items("areas").Select(x => x.EnumerateArray().Select(c => c.GetArrayLength() == 3 ? new Xyz(c[0].GetDouble(), c[1].GetDouble(), c[2].GetDouble()) : throw new ToolInputException("Each corner is [x, y, z].")).ToList()).ToList();
+        string Section(string key, bool frame)
+        {
+            var name = a.Text(key);
+            if (name.Length == 0) throw new ToolInputException($"Give the {key} property.");
+            if (frame ? !link.Model.FrameSections.Exists(s => s.Name == name) : !link.Model.ShellSections.Exists(s => s.Name == name)) throw new ToolInputException($"There is no {key} property '{name}'.");
+            return name;
+        }
+        // FP1 (ETABS 23.2 Ultimate, 2026-12-14): a DXF line on an existing beam is a second frame on that beam's line, with the
+        // beam's own label. A line drawn the other way along the beam, or on a column or brace, goes the same way; no save shows
+        // those, so saving says they are not proven (Ahmed 2026-12-23).
+        return Core(() => link.Edit(m =>
+        {
+            var had = m.Points.Select(p => p.Name).ToHashSet();
+            var made = new JsonArray();
+            foreach (var f in frames)
+            {
+                var (i, j) = (P(f, 0), P(f, 3));
+                var plan = Math.Sqrt((i.X - j.X) * (i.X - j.X) + (i.Y - j.Y) * (i.Y - j.Y));
+                var level = Math.Abs(i.Z - j.Z) <= 1e-6 * Math.Max(1, Math.Abs(i.Z));
+                var (fromVertical, _) = m.Inclinations();
+                var column = !level && Math.Atan2(plan, Math.Abs(j.Z - i.Z)) * 180 / Math.PI <= fromVertical + 1e-9;
+                if (OnFrame(m, i, j) is { } under)
+                {
+                    var words = new List<List<string>> { ModelEdit.LineAssignDefaults(under.Kind, m.Units) };
+                    if (under.Kind == LineKind.Beam) CsiProMax.Model.PropertyDefs.Put(words, "CARDINALPT", "8");
+                    (under.Assign.Seconds ??= []).Add(new SecondFrame { Section = Section(under.Kind switch { LineKind.Beam => "beam", LineKind.Column => "column", _ => "brace" }, true), Extra = words, Turned = under.Turned });
+                    made.Add(under.Assign.Label + "@" + under.Assign.Story);
+                    continue;
+                }
+                var x = m.AddFrame(i, j, Section(level ? "beam" : column ? "column" : "brace", true));
+                // FP1, 3D1: a beam from the DXF is at insertion point 8 (top center); columns and braces were not in the saves.
+                if (level) CsiProMax.Model.PropertyDefs.Put(x.Extra, "CARDINALPT", "8");
+                made.Add(x.Label + "@" + x.Story);
+            }
+            foreach (var c in areas)
+            {
+                var x = m.AddArea(c, Section("floor", false), null, a.Text("wall") is { Length: > 0 } ? Section("wall", false) : null);
+                if (m.Area(x.Label)?.Kind == AreaKind.Floor && CsiProMax.Model.PropertyDefs.Value(x.Extra, "CARDINALPOINT") is not null) CsiProMax.Model.PropertyDefs.Put(x.Extra, "CARDINALPOINT", "\"TOP\"");
+                made.Add(x.Label + "@" + x.Story);
+            }
+            // 3D1: the new joints at the base were restrained UX UY UZ, as the others there.
+            if (threeD && m.Stories.Count > 0)
+                foreach (var p in m.Points.Where(p => !had.Contains(p.Name)).ToList())
+                    if (m.LineAssigns.Concat<Assign>(m.AreaAssigns).Any(x => x.Story == m.Stories[0].Name) && UsedAtBase(m, p.Name)) m.AddSupport(p.X, p.Y, m.Stories[0].Name, false);
+            return (JsonNode)new JsonObject { ["objects"] = made };
+        }));
+    }
+
+    // The frame already on the line from i to j, and whether the line runs the other way.
+    private static (LineAssign Assign, LineKind Kind, bool Turned)? OnFrame(StructuralModel m, Xyz i, Xyz j)
+    {
+        static bool Near(double a, double b) => Math.Abs(a - b) <= 1e-6 * Math.Max(1, Math.Max(Math.Abs(a), Math.Abs(b)));
+        int Level(double z) => Enumerable.Range(0, m.Stories.Count).FirstOrDefault(n => Near(m.Elevation(n), z), -1);
+        PlanPoint? At(Xyz v) => m.Points.Find(p => Near(p.X, v.X) && Near(p.Y, v.Y));
+        var (ki, kj) = (Level(i.Z), Level(j.Z));
+        if (ki < 0 || kj < 0 || At(i) is not { } a || At(j) is not { } b) return null;
+        var story = m.Stories[Math.Max(ki, kj)].Name;
+        var below = Math.Abs(ki - kj);
+        // The line's first point is the lower one when the two are on different stories.
+        var (low, high) = ki <= kj ? (a, b) : (b, a);
+        foreach (var l in m.Lines.Where(l => l.StoriesBelowI == below))
+        {
+            var same = l.PointI == low.Name && l.PointJ == high.Name;
+            if (!same && !(below == 0 && l.PointI == high.Name && l.PointJ == low.Name)) continue;
+            if (m.LineAssigns.Find(x => x.Label == l.Label && x.Story == story) is { } assign) return (assign, l.Kind, !same);
+        }
+        return null;
+    }
+
+    // A joint that an object at the base level uses.
+    private static bool UsedAtBase(StructuralModel m, string point)
+    {
+        var b = m.Stories[0].Name;
+        return m.LineAssigns.Any(x => x.Story == b && m.Lines.Find(l => l.Label == x.Label) is { } l && (l.PointI == point || l.PointJ == point))
+            || m.AreaAssigns.Any(x => x.Story == b && m.Area(x.Label) is { } ar && ar.PointNames.Contains(point));
+    }
+
     private static JsonNode UserMeshTool(JsonElement a, ICsiLink e)
     {
         var link = Offline(e);
+        var action = a.Need("action");
+        if (action == "import")
+        {
+            // ETABS 23.2 Ultimate's UM1 (2026-12-14): the DXF's faces became one floor F2 of the chosen slab, TOP, no diaphragm,
+            // with AREAUSERMESH points and quads.
+            var section = a.Need("section");
+            if (!link.Model.ShellSections.Exists(s => s.Name == section)) throw new ToolInputException($"There is no slab section '{section}'.");
+            var faces = a.Items("faces").Select(f => f.EnumerateArray().Select(c => c.GetArrayLength() == 3 ? new Xyz(c[0].GetDouble(), c[1].GetDouble(), c[2].GetDouble()) : throw new ToolInputException("Each corner is [x, y, z].")).ToList()).ToList();
+            if (faces.Count == 0 || faces.Any(f => f.Count is < 3 or > 4)) throw new ToolInputException("Give faces of three or four corners.");
+            return Core(() => link.Edit(m => (JsonNode)new JsonObject { ["floor"] = UserMeshes.Merge(m, faces.Select(f => { var x = m.AddArea(f, section, null); return (x.Label, x.Story); }).ToList(), one: true) }));
+        }
         var objects = a.Texts("objects").Select(LabelAt).ToList();
         if (objects.Count == 0) throw new ToolInputException("Select floors first.");
-        var action = a.Need("action");
         return Core(() => link.Edit(m => action switch
         {
             "merge" => (JsonNode)new JsonObject { ["floor"] = UserMeshes.Merge(m, objects) },
@@ -485,13 +601,15 @@ public static class EtabsObjectTools
         var stories = a.Texts("stories");
         if (stories.Count == 0) throw new ToolInputException("Give the stories.");
         var section = a.Need("section");
+        var trim = a.TryGetProperty("trim", out var tv) && tv.ValueKind == JsonValueKind.True;
         return Core(() => link.Edit(m =>
         {
             if (section != "None" && !m.ShellSections.Any(s => s.Name == section)) throw new ArgumentException($"There is no slab section '{section}'.");
             var made = new List<string>();
+            List<(double X, double Y)> rect = [(at[0] - x / 2, at[1] - y / 2), (at[0] + x / 2, at[1] - y / 2), (at[0] + x / 2, at[1] + y / 2), (at[0] - x / 2, at[1] + y / 2)];
             foreach (var story in stories)
             {
-                var floor = m.AddSlab([(at[0] - x / 2, at[1] - y / 2), (at[0] + x / 2, at[1] - y / 2), (at[0] + x / 2, at[1] + y / 2), (at[0] - x / 2, at[1] + y / 2)], story, section);
+                var floor = m.AddSlab(trim ? TrimToFloor(m, story, at[0], at[1], rect) : rect, story, section);
                 if (Math.Abs(angle % 360) > 1e-12)
                 {
                     PropertyDefs.Put(floor.Extra, "ANG", null);
@@ -502,6 +620,55 @@ public static class EtabsObjectTools
             }
             return (JsonNode)new JsonObject { ["floors"] = new JsonArray(made.Select(n => (JsonNode)n).ToArray()) };
         }));
+    }
+
+    /// <summary>
+    /// Trim at Slab Edges? Yes (ETABS 23.2's default, picture Draw/Properties of Object/Quick Draw Area Around Point,
+    /// Ahmed's PC 2026-11-27): the rectangle cut back to the edges of the floor on the story that the point is in. The
+    /// floor's outline is clipped by the rectangle (the rectangle is convex, so Sutherland-Hodgman holds for any floor
+    /// shape). With no floor under the point, or nothing left, the whole rectangle.
+    /// </summary>
+    internal static List<(double X, double Y)> TrimToFloor(StructuralModel m, string story, double px, double py, List<(double X, double Y)> rect)
+    {
+        var points = m.Points.GroupBy(p => p.Name).ToDictionary(g => g.Key, g => g.First());
+        foreach (var asg in m.AreaAssigns.Where(x => x.Story == story))
+        {
+            var area = m.Areas.FirstOrDefault(x => x.Label == asg.Label);
+            if (area is null || area.Kind != AreaKind.Floor || area.StoriesBelow.Any(b => b != 0) || !area.PointNames.All(points.ContainsKey)) continue;
+            var poly = area.PointNames.Select(n => (points[n].X, points[n].Y)).ToList();
+            if (poly.Count < 3 || !Inside(poly, px, py)) continue;
+            var cut = poly;
+            for (var k = 0; k < rect.Count && cut.Count > 0; k++)
+            {
+                var (a0, a1) = (rect[k], rect[(k + 1) % rect.Count]);
+                double Side((double X, double Y) p) => (a1.X - a0.X) * (p.Y - a0.Y) - (a1.Y - a0.Y) * (p.X - a0.X);
+                var next = new List<(double X, double Y)>();
+                for (var i = 0; i < cut.Count; i++)
+                {
+                    var (p, q) = (cut[i], cut[(i + 1) % cut.Count]);
+                    double sp = Side(p), sq = Side(q);
+                    if (sp >= 0) next.Add(p);
+                    if ((sp >= 0) != (sq >= 0)) { var t = sp / (sp - sq); next.Add((p.X + (q.X - p.X) * t, p.Y + (q.Y - p.Y) * t)); }
+                }
+                cut = next;
+            }
+            // Corners that fall on one another (a floor edge on the rectangle's) are kept once.
+            var tol = 1e-9 * Math.Max(1, rect.Max(r => Math.Max(Math.Abs(r.X), Math.Abs(r.Y))));
+            var clean = new List<(double X, double Y)>();
+            foreach (var c in cut)
+                if (clean.Count == 0 || Math.Abs(clean[^1].X - c.X) > tol || Math.Abs(clean[^1].Y - c.Y) > tol) clean.Add((Math.Round(c.X, 9), Math.Round(c.Y, 9)));
+            while (clean.Count > 1 && Math.Abs(clean[0].X - clean[^1].X) <= tol && Math.Abs(clean[0].Y - clean[^1].Y) <= tol) clean.RemoveAt(clean.Count - 1);
+            return clean.Count >= 3 ? clean : rect;
+        }
+        return rect;
+
+        static bool Inside(List<(double X, double Y)> poly, double x, double y)
+        {
+            var inside = false;
+            for (int i = 0, j = poly.Count - 1; i < poly.Count; j = i++)
+                if ((poly[i].Y > y) != (poly[j].Y > y) && x < (poly[j].X - poly[i].X) * (y - poly[i].Y) / (poly[j].Y - poly[i].Y) + poly[i].X) inside = !inside;
+            return inside;
+        }
     }
 
     private static JsonNode AutoCladding(JsonElement a, ICsiLink e)

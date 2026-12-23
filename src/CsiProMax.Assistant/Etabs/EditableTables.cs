@@ -111,17 +111,38 @@ public static class EditableTables
     /// through the API was not in "Load Pattern Definitions": edit_table found no rows (0.4.18 and 0.4.20 field tests;
     /// tried on a scratch SAP2000 26: 1 row before, 2 after selecting both patterns). Writing such a table back could
     /// leave the hidden patterns out. Best effort: a program without the call reads as before.
+    /// <para>The selection is read back afterwards: what did not take is kept in <see cref="PatternsNotShown"/> (empty
+    /// when every pattern shows), and the table read names it. Ehab's SAP2000 24 field test (issue #802, 2026-12-15) read
+    /// none of the field test's pattern CPM-ASGL's loads back from the load tables its .s2k carried them in (Area Loads
+    /// - Uniform came back with its other rows only), so whether the selection took is now said, not assumed.</para>
     /// </summary>
-    public static void ShowEveryPattern(dynamic m)
+    public static string ShowEveryPattern(dynamic m)
     {
+        string note;
         try
         {
             int n = 0; string[] names = [];
-            if (Convert.ToInt32(m.LoadPatterns.GetNameList(ref n, ref names)) != 0 || names is not { Length: > 0 }) return;
-            m.DatabaseTables.SetLoadPatternsSelectedForDisplay(ref names);
+            if (Convert.ToInt32(m.LoadPatterns.GetNameList(ref n, ref names)) != 0 || names is not { Length: > 0 }) return PatternsNotShown = "";
+            var answer = Convert.ToInt32(m.DatabaseTables.SetLoadPatternsSelectedForDisplay(ref names));
+            note = answer != 0 ? $"SetLoadPatternsSelectedForDisplay answered {answer} for {names.Length} patterns" : "";
+            try
+            {
+                int k = 0; string[] shown = [];
+                if (Convert.ToInt32(m.DatabaseTables.GetLoadPatternsSelectedForDisplay(ref k, ref shown)) == 0)
+                {
+                    var missing = names.Where(x => !(shown ?? []).Contains(x, StringComparer.OrdinalIgnoreCase)).ToList();
+                    if (missing.Count > 0)
+                        note = (note.Length > 0 ? note + "; " : "") + $"{(shown ?? []).Length} of {names.Length} patterns selected for display, not {string.Join(", ", missing.Take(8))}" + (missing.Count > 8 ? ", ..." : "");
+                }
+            }
+            catch (Exception) { /* a program without the read: the selection is taken as made */ }
         }
-        catch (Exception) { /* the table is read as the program shows it */ }
+        catch (Exception ex) { note = "the load patterns could not be selected for display (" + ex.GetType().Name + ")"; }
+        return PatternsNotShown = note;
     }
+
+    /// <summary>What the last <see cref="ShowEveryPattern"/> could not select for display: empty when every pattern shows.</summary>
+    public static string PatternsNotShown { get; private set; } = "";
 
     /// <summary>Renames each given field that is not one of <paramref name="keys"/> but is one of the names the program shows
     /// (<paramref name="names"/>, matched without case, spaces or punctuation) to that field's key.</summary>
@@ -341,7 +362,7 @@ public static class EditableTables
                     Refused($"ApplyEditedTables answered {applied} ({fatal} fatal, {errors} errors, {warnings} warnings)", log, [(key, fields, kept)]);
                     try { m.DatabaseTables.CancelTableEditing(); } catch { /* nothing more to undo */ }
                     string restored = Tools.CsiTools.RestoreRows(m, key, readFields, readRows);
-                    throw new EtabsException($"{program} did not apply '{key}' ({fatal} fatal, {errors} errors), so it cannot {what}. {restored} Its import log: {LogCut(log)}" + About(m, key, rows));
+                    throw new EtabsException($"{program} did not apply '{key}' ({fatal} fatal, {errors} errors), so it cannot {what}. {restored} Its import log: {LogCut(log)}" + (applied == 1 && log.Trim().Length == 0 && program == CsiProgram.Sap2000.Name ? " " + NoResultsUntilRestart : "") + About(m, key, rows));
                 }
                 return leftOut.Count == 0 ? log : $"{LeftOutWords} ({program} {version}): {string.Join(", ", leftOut)}. " + log;
             }
@@ -619,6 +640,10 @@ public static class EditableTables
     /// </summary>
     public const string NoImportAfterText = "SAP2000 26 does this in a session that has opened an .s2k text file (File > Open or File > Import): it then refuses every table import until it is restarted. " +
         "Save the model as an .sdb, close SAP2000, open the .sdb in a new SAP2000 and try again.";
+
+    /// <summary>What follows an answer of 1 with no log: SAP2000 24 lists no result table after it, in any model, until it is started again, though
+    /// the analysis itself is complete (Ehab's probe on 24.0.0, issue #802, 2026-12-23).</summary>
+    internal const string NoResultsUntilRestart = "After such an answer SAP2000 may show no results until it is restarted: save the model, close SAP2000 and open the model in a new one.";
 
     /// <summary>True when the table <paramref name="key"/> has a row whose LoadPat is <paramref name="pattern"/>.</summary>
     private static bool HasRow(dynamic m, string key, string pattern)

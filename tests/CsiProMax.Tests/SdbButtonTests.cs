@@ -81,6 +81,19 @@ static class SdbButtonTests
         var (x, y) = (pt.X, pt.Y);
         var z = m.Stories[0].Elevation + m.Stories.Skip(1).Sum(q => q.Height);
         string P(double a, double b, double c) => $"[{N(a)},{N(b)},{N(c)}]";
+        // SAP2000 26.3's Edit > Replicate (Radial about a line Parallel to Z, Mirror about a plane Parallel to Z) and Edit >
+        // Edit Lines > Divide Frames (Break at Intersections) as its forms send them (pictured 2026-12-17, Edit/*.jpg).
+        var rb = m.LineAssigns.FirstOrDefault(q => q.Section is not null && m.Lines.FirstOrDefault(l => l.Label == q.Label) is { } ln && ln.Kind != CsiProMax.Model.LineKind.Column) ?? m.LineAssigns.First(q => q.Section is not null);
+        var rbName = $"\"{rb.Label}@{rb.Story}\"";
+        // The centre and the mirror line stand clear of the model, so neither copy lands on a frame P01 already has
+        // (about a point of the model the mirror fell on frame 213@Z2 itself, cloud run 2026-12-17).
+        var (outX, outY) = (m.Points.Max(q => q.X) + 10, m.Points.Max(q => q.Y) + 10);
+        yield return ("Edit > Replicate Radial (Parallel to Z) and Mirror (Parallel to Z) of a frame", [
+            ("replicate_objects", $$"""{"objects":[{{rbName}}],"mode":"radial","cx":{{N(outX)}},"cy":{{N(outY)}},"angle":90,"number":1}"""),
+            ("replicate_objects", $$"""{"objects":[{{rbName}}],"mode":"mirror","x1":{{N(outX)}},"y1":{{N(outY)}},"x2":{{N(outX)}},"y2":{{N(outY + 1)}}}""")]);
+        if (m.Lines.FirstOrDefault(l => l.Label == rb.Label) is { } rl && m.Points.FirstOrDefault(q => q.Name == rl.PointI) is { } ra && m.Points.FirstOrDefault(q => q.Name == rl.PointJ) is { } re)
+            yield return ("Edit > Edit Lines > Divide Frames, broken at a point between its ends", [
+                ("divide_frames", $$"""{"objects":[{{rbName}}],"points":[[{{N((ra.X + re.X) / 2)}},{{N((ra.Y + re.Y) / 2)}}]]}""")]);
         yield return ("a dimension line drawn, then deleted", [
             ("add_dimension_lines", $$"""{"lines":[[{{N(x)}},{{N(y)}},{{N(x + 3)}},{{N(y)}}]]}"""),
             ("delete_dimension_lines", """{"numbers":[1]}""")]);
@@ -105,7 +118,8 @@ static class SdbButtonTests
             ("set_cable_tendon_shape", $$"""{"kind":"tendon","objects":["BTN TEN"],"points":[{{P(x, y, z)}},{{P(x + 1.5, y, z - 0.2)}},{{P(x + 3, y, z)}}],"seg_types":["Start of Tendon","Parabola Intermediate Point","Parabola End Point"]}""")]);
         yield return ("a solid drawn, then two faces switched", [
             ("draw_sap_object", $$"""{"kind":"solid","name":"BTN S1","points":[{{P(x, y, z)}},{{P(x + 1, y, z)}},{{P(x, y + 1, z)}},{{P(x + 1, y + 1, z)}},{{P(x, y, z + 1)}},{{P(x + 1, y, z + 1)}},{{P(x, y + 1, z + 1)}},{{P(x + 1, y + 1, z + 1)}}]}"""),
-            ("switch_solid_faces", """{"objects":["BTN S1"],"face":1,"with":2}""")]);
+            // Faces 1 and 3: the pair SAP2000's own saves showed (P22c, 2026-12-17); others are refused, not guessed.
+            ("switch_solid_faces", """{"objects":["BTN S1"],"face":1,"with":3}""")]);
         yield return ("two floors side by side merged to one with a user mesh", [
             ("add_slabs", $$"""{"outlines":[[[{{N(x)}},{{N(y)}}],[{{N(x + 1)}},{{N(y)}}],[{{N(x + 1)}},{{N(y + 1)}}],[{{N(x)}},{{N(y + 1)}}]],[[{{N(x + 1)}},{{N(y)}}],[{{N(x + 2)}},{{N(y)}}],[{{N(x + 2)}},{{N(y + 1)}}],[{{N(x + 1)}},{{N(y + 1)}}]]],"stories":["{{top}}"],"section":"{{m.ShellSections.FirstOrDefault()?.Name}}"}"""),
             ("user_mesh", """{"action":"merge","objects":["__NEW_FLOORS__"]}""")]);
@@ -150,8 +164,9 @@ static class SdbButtonTests
         }
     }
 
-    /// <summary>The steps whose new object the .SDB save refuses by name, with what the refusal says.</summary>
-    static readonly (string Tool, string Says)[] RefusedByName = [("reverse_objects", "new link BTN L1 is not written")];
+    /// <summary>The steps whose new object the .SDB save refuses by name, with what the refusal says. None now: a new link
+    /// (reverse_objects draws BTN L1 first) is written since P19a showed its records (2026-12-16).</summary>
+    static readonly (string Tool, string Says)[] RefusedByName = [];
 
     static void Sequence(string model, (string Tool, string Args)[] steps)
     {
@@ -164,6 +179,10 @@ static class SdbButtonTests
                 // The floors an earlier step of the sequence drew, by the labels the Engine gave them.
                 var args = given.Replace("\"__NEW_FLOORS__\"", string.Join(",", engine.Model.AreaAssigns.Select(x => x.Label + "@" + x.Story).Where(n => !before.Contains(n)).Select(n => $"\"{n}\"")));
                 var result = new CsiProMax.Tools.ModelTool(CsiProMax.Assistant.Tools.HandModel.Tools[tool]).Execute(new CsiProMax.ETABS.EtabsApp(engine), new CsiProMax.Tools.ToolArgs(JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(args)!));
+                // Dimension lines, user meshes and wall openings are ETABS's own: on a SAP2000 model the tool says so and the
+                // item is hidden, which is the pass (the rerun of 2026-12-15 counted the refusal as a failure).
+                if (result.IsError && (tool is "add_dimension_lines" or "user_mesh" && result.Text.Contains("it is ETABS's own", StringComparison.Ordinal)
+                    || tool == "add_wall_openings" && result.Text.Contains("SAP2000 has no wall openings", StringComparison.Ordinal))) return;
                 if (result.IsError) throw new Exception($"{tool} failed: " + result.Text[..Math.Min(300, result.Text.Length)]);
             }
             // A sequence whose new object no SAP2000 save shows must be refused by that object's name, not written or dropped
@@ -306,7 +325,7 @@ static class SdbButtonTests
         if (bad.Count > 0) throw new Exception($"{bad.Count} of {rows.Count} commands refused: " + string.Join("; ", bad.Take(8).Select(r => r.Tool + ": " + r.Detail)));
     }
 
-    static readonly string[] Exports = ["export_e2k", "export_tables_file", "export_tables_excel", "write_export_file", "write_picture_file", "write_report_file", "export_pack", "save_model_s2k", "save_safe_file"];
+    static readonly string[] Exports = ["export_e2k", "export_tables_file", "export_tables_excel", "write_export_file", "write_picture_file", "write_report_file", "export_pack", "save_model_s2k", "save_safe_file", "save_model_settings"];
 
     static readonly Dictionary<string, (OfflineEtabs Engine, string Work)> Opened = new();
 
@@ -531,13 +550,22 @@ static class SdbButtonTests
         if (m.Stories.Count > 1)
             calls.Add(("define_stories", "{\"stories\":[" + string.Join(",", m.Stories.Skip(1).Select((q, i) =>
                 $$"""{"name":{{Q(q.Name)}},"was":{{Q(q.Name)}},"height":{{N(i == m.Stories.Count - 2 ? q.Height + 0.5 : q.Height)}}}""")) + "]}"));
-        calls.Add(("align_joints", $$$"""{"mode":"y","joints":[[{{{N(x)}}},{{{N(y)}}},{{{Q(story)}}}]],"value":{{{N(y + 0.25)}}}}"""));
+        // A joint at its story level: the Engine moves no point set below its story (P01's frame 1 starts at one, 849,
+        // cloud run 2026-12-17), so the joint is the end of a frame whose point has none.
+        bool Level(CsiProMax.Model.PlanPoint p) => p.Below == 0 && m.Points.All(o => o == p || Math.Abs(o.X - p.X) + Math.Abs(o.Y - p.Y) > 1e-6)
+            && m.Lines.Where(l => l.PointI == p.Name || l.PointJ == p.Name).All(l => m.Point(l.PointI) is { Below: 0 } && m.Point(l.PointJ) is { Below: 0 });
+        var level = m.LineAssigns.Select(q => (q, l: m.Lines.FirstOrDefault(l => l.Label == q.Label)))
+            .Select(t => (t.q, p: t.l is null ? null : m.Point(t.l.PointI))).FirstOrDefault(t => t.p is { } p && Level(p));
+        if (level.p is { } lp)
+            calls.Add(("align_joints", $$$"""{"mode":"y","joints":[[{{{N(lp.X)}}},{{{N(lp.Y)}}},{{{Q(level.q.Story)}}}]],"value":{{{N(lp.Y + 0.25)}}}}"""));
         var beamLine = m.Lines.FirstOrDefault(l => l.Label == beamAssign.Label);
         if (beamLine is not null && m.Points.FirstOrDefault(p => p.Name == beamLine.PointI) is { } bi)
             calls.Add(("reshape_object", $$$"""{"object":{{{beam}}},"from":[{{{N(bi.X)}}},{{{N(bi.Y)}}}],"to":[{{{N(bi.X)}}},{{{N(bi.Y + 0.25)}}}]}"""));
         // The joint nearest to the first one in plan, merged with a tolerance just over their distance.
-        if (m.Points.Where(p => p.Name != pt.Name).OrderBy(p => Math.Pow(p.X - x, 2) + Math.Pow(p.Y - y, 2)).FirstOrDefault() is { } near)
-            calls.Add(("merge_joints", $$$"""{"joints":[{{{Q(pt.Name)}}},{{{Q(near.Name)}}}],"tolerance":{{{N(Math.Sqrt(Math.Pow(near.X - x, 2) + Math.Pow(near.Y - y, 2)) + 0.001)}}}}"""));
+        // Both at their story level, as Merge Joints leaves a point set below its story alone (P01 merged none, 2026-12-17).
+        if (m.Points.FirstOrDefault(p => p.Below == 0) is { } m1
+            && m.Points.Where(p => p.Name != m1.Name && p.Below == 0).OrderBy(p => Math.Pow(p.X - m1.X, 2) + Math.Pow(p.Y - m1.Y, 2)).FirstOrDefault() is { } near)
+            calls.Add(("merge_joints", $$$"""{"joints":[{{{Q(m1.Name)}}},{{{Q(near.Name)}}}],"tolerance":{{{N(Math.Sqrt(Math.Pow(near.X - m1.X, 2) + Math.Pow(near.Y - m1.Y, 2)) + 0.001)}}}}"""));
         calls.Add(("frame_section_to_sd", $$$"""{"name":{{{Q(frame.Section!)}}},"convert":true}"""));
         calls.Add(("define_pier_spandrel", """{"kind":"spandrel","name":"BTN S1","multistory":true}"""));
         calls.Add(("define_lane", $$$"""{"name":"BTN LANE","frames":[{{{beam}}}],"offset":1,"width":2.5}"""));

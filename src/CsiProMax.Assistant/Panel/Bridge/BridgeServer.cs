@@ -72,9 +72,10 @@ public sealed class BridgeServer
     public string Target => CsiProMax.Assistant.Tools.ToolPrograms.TargetOf(_dispatcher.Link);
     private readonly EtabsDispatcher _dispatcher;
     private readonly CancellationTokenSource _cts = new();
-    private readonly string _etabsVersion;
+    /// <summary>The program's version, asked each time: the program has not answered yet when the bridge is made, so a value kept then stayed blank.</summary>
+    private readonly Func<string> _etabsVersion;
 
-    public BridgeServer(ToolRegistry registry, EtabsDispatcher dispatcher, string etabsVersion)
+    public BridgeServer(ToolRegistry registry, EtabsDispatcher dispatcher, Func<string> etabsVersion)
     {
         _registry = registry;
         _dispatcher = dispatcher;
@@ -111,7 +112,7 @@ public sealed class BridgeServer
                 Directory.CreateDirectory(Path.GetDirectoryName(SessionFile)!);
                 File.WriteAllText(SessionFile, JsonSerializer.Serialize(new
                 {
-                    pid = SessionId, pipe = PipeName, etabsVersion = _etabsVersion, started, program = Csi.Program.Key,
+                    pid = SessionId, pipe = PipeName, etabsVersion = _etabsVersion(), started, program = Csi.Program.Key,
                 }));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
@@ -262,6 +263,15 @@ public sealed class BridgeServer
     // The open models as of the last time ETABS answered, for pings that arrive while ETABS is busy.
     private volatile object _lastDocuments = Array.Empty<object>();
 
+    /// <summary>
+    /// The answer to "work on this model": a CSI program window holds one model, so it is ok when that one is open, and
+    /// otherwise says which one is (0.4.118 refused also the open model, so every call after use_etabs_model failed).
+    /// </summary>
+    internal static string Activate(string wanted, string? open) =>
+        Host.ModelWatch.Same(open, wanted) ? JsonSerializer.Serialize(new { ok = true })
+            : Error($"'{wanted}' is not the model open in this {Csi.Name} window now" + (open is null ? "" : $" ('{open}' is)") + ", so nothing was run. " +
+                    $"Call list_etabs_models and choose again with use_etabs_model, or open the model with {ConnectorTools.OpenTool}.");
+
     internal async Task<string> Handle(string line, CancellationToken ct)
     {
         try
@@ -285,10 +295,13 @@ public sealed class BridgeServer
                     if (answered) _lastDocuments = await lookup.ConfigureAwait(false);
                     // Not answered and nothing of ours running: say what holds ETABS (a dialog, a long operation, an edit mode).
                     var blocked = answered || busy ? null : Blocked(_dispatcher.Blocker());
-                    return JsonSerializer.Serialize(new { ok = true, pid = SessionId, etabsVersion = _etabsVersion, busy, blocked, documents = _lastDocuments });
+                    return JsonSerializer.Serialize(new { ok = true, pid = SessionId, etabsVersion = _etabsVersion(), busy, blocked, documents = _lastDocuments });
 
                 case "activate_document":
-                    return Error($"CSI ProMax works on the model open in the {Csi.Name} window it was started from. Ask the user to open the other model in {Csi.Name}, or open it with {ConnectorTools.OpenTool}.");
+                {
+                    var wanted = root.TryGetProperty("title", out var wt) && wt.ValueKind == JsonValueKind.String ? wt.GetString() ?? "" : "";
+                    return Activate(wanted, await Host.ModelWatch.TitleNow(wanted, ct).ConfigureAwait(false));
+                }
 
                 case "open_document":
                 {
@@ -298,7 +311,10 @@ public sealed class BridgeServer
                     var input = new Dictionary<string, JsonElement> { ["path"] = JsonSerializer.SerializeToElement(file) };
                     var opened = await CallTool("open_model", input, chatOpens, ct).ConfigureAwait(false);
                     if (opened.IsError) return JsonSerializer.Serialize(new { text = opened.Text, isError = true });
-                    return JsonSerializer.Serialize(new { ok = true, title = Path.GetFileNameWithoutExtension(file), text = opened.Text });
+                    // Named only when the program shows it under that name: a text model comes in as an untitled one.
+                    var title = Path.GetFileNameWithoutExtension(file);
+                    if (!Host.ModelWatch.Same(await Host.ModelWatch.TitleNow(title, ct).ConfigureAwait(false), title)) title = null;
+                    return JsonSerializer.Serialize(new { ok = true, title, text = opened.Text });
                 }
 
                 case "call_tool":

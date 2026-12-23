@@ -1,3 +1,4 @@
+using System.Globalization;
 using static CsiProMax.ProgramFiles.RecordLayouts;
 
 namespace CsiProMax.ProgramFiles;
@@ -14,9 +15,17 @@ public sealed partial class SdbEdits
     /// and no save shows them in another unit, so a model in other units is refused.</summary>
     const long VehicleUnits = 12;
 
-    /// <summary>Whether a vehicle record's bytes after its name and type are P1's HL-93K at scale 1 (the seed's header,
-    /// name and type take its first 31 bytes).</summary>
-    internal static bool IsSeedVehicle(Value v) => v.Field("Type")?.Text == "HL-93K" && v.Items?[^1].Bytes is { } b && b.AsSpan().SequenceEqual(VehicleSeed.AsSpan(31));
+    /// <summary>Whether a vehicle record's bytes after its name are P1's HL-93K at scale 1 (the seed's header and name
+    /// take its first 24 bytes).</summary>
+    internal static bool IsSeedVehicle(Value v)
+    {
+        if (v.Field("Type")?.Text != "HL-93K" || v.Field("Name")?.Text is not { } name) return false;
+        using var ms = new MemoryStream();
+        RecordReader.Write(v, ms);
+        var b = ms.ToArray();
+        var at = 15 + 1 + System.Text.Encoding.UTF8.GetByteCount(name);
+        return b.Length > at && b.AsSpan(at).SequenceEqual(VehicleSeed.AsSpan(24));
+    }
 
     /// <summary>Adds standard vehicle HL-93K at scale 1 and SAP2000's class of the same name holding it (P1).</summary>
     public void AddStandardVehicle(string name, string type, double scale)
@@ -42,24 +51,86 @@ public sealed partial class SdbEdits
         Count(classes);
     }
 
-    /// <summary>Deletes a vehicle with the class of its name that holds only it (as AddStandardVehicle made them). Classes
-    /// and moving cases name them by place, and no save shows those renumbered, so only the last vehicle and the last
-    /// class are taken out; any other is refused.</summary>
+    /// <summary>Adds a vehicle class of one vehicle at scale 1, as the Vehicles 4 - Vehicle Classes import does (P17a,
+    /// 2026-12-16: CPM-CLASS holding CPM-HL, after the class SAP2000 made of the vehicle's own name): P1's class record
+    /// with the class's name and the vehicle's place. A class of more vehicles or another scale was not in the saves.</summary>
+    public void AddVehicleClass(string name, string vehicle, double scale)
+    {
+        Unlocked();
+        SetVehicleClass(name, [(vehicle, scale)]);
+    }
+
+    /// <summary>Adds a vehicle class, or gives one the model has other vehicles: one record of <see cref="VehicleClassSeed"/> for each vehicle, with
+    /// its place and scale. The saves show one vehicle at scale 1 (P17a); more, other scales and a changed class are not proven.</summary>
+    public void SetVehicleClass(string name, IReadOnlyList<(string Vehicle, double Scale)> held)
+    {
+        Unlocked();
+        if (held.Count == 0) throw new ArgumentException("A vehicle class holds a vehicle.");
+        var misc = root.Field("BridgeMisc");
+        var vehicles = misc?.Field("Vehicles")?.Items ?? [];
+        var classes = misc?.Field("VehicleClasses") ?? throw NoTemplate("the vehicle classes' place");
+        classes.Items ??= [];
+        var c = classes.Items.Find(x => x.Field("Name")?.Text == name);
+        if (c is null)
+        {
+            c = Model.Layouts.ReadRecord(VehicleClassSeed, Model.Version);
+            SetText(c.Field("Name")!, name);
+            classes.Items.Add(c);
+            Count(classes);
+        }
+        var list = c.Field("Vehicles")!;
+        var seed = Model.Layouts.ReadRecord(VehicleClassSeed, Model.Version).Field("Vehicles")!.Items![0];
+        list.Items = held.Select(h =>
+        {
+            var place = vehicles.FindIndex(v => v.Field("Name")?.Text == h.Vehicle);
+            if (place < 0) throw new InvalidDataException($"The model has no vehicle {h.Vehicle}.");
+            var x = Clone(seed);
+            x.Field("Vehicle")!.Number = place + 1;
+            SetDouble(x.Items!.First(i => i.Kind == Kind.Double), h.Scale);
+            return x;
+        }).ToList();
+        Count(list);
+        if (c.Items!.FirstOrDefault(x => x.Name?.StartsWith("Num", StringComparison.Ordinal) == true) is { } count) count.Number = held.Count;
+    }
+
+    /// <summary>Deletes a vehicle class no moving load case uses; the cases' places after it move down one, as <see cref="DeleteVehicle"/>
+    /// moves them. No save shows a class deleted on its own.</summary>
+    public void DeleteVehicleClass(string name)
+    {
+        Unlocked();
+        var holder = root.Field("BridgeMisc")?.Field("VehicleClasses");
+        var at = holder?.Items?.FindIndex(x => x.Field("Name")?.Text == name) ?? -1;
+        if (at < 0) throw new InvalidDataException($"The model has no vehicle class {name}.");
+        var assigned = (root.Field("LoadCases")?.Items ?? []).SelectMany(x => x.Field("MovingAssignments")?.Items ?? []).Select(a => a.Field("Class")).OfType<Value>().ToList();
+        if (assigned.Exists(a => a.Number == at + 1)) throw Refused($"deleting vehicle class {name}, which a moving load case uses");
+        foreach (var a in assigned) if (a.Number > at + 1) a.Number--;
+        holder!.Items!.RemoveAt(at);
+        if (holder.Items.Count == 0) { holder.Items = null; holder.Rows = holder.Columns = 0; } else Count(holder);
+        NotProven($"vehicle class {name} deleted");
+    }
+
+    /// <summary>Deletes a vehicle with the class of its name that holds only it (as AddStandardVehicle made them). Classes name
+    /// vehicles by place and moving cases classes: the later places move down one (X8e2 of X8e1, 2026-12-22: the second of three;
+    /// the cases' places by analogy, as every other place in the file). One another class or a moving case uses is refused.</summary>
     public void DeleteVehicle(string name)
     {
         Unlocked();
         var misc = root.Field("BridgeMisc");
         var vehicles = misc?.Field("Vehicles")?.Items ?? throw new InvalidDataException($"The file has no vehicle {name}.");
         var classes = misc!.Field("VehicleClasses")?.Items ?? [];
-        if (vehicles.Count == 0 || vehicles[^1].Field("Name")?.Text != name) throw Refused($"deleting vehicle {name}, which is not the last vehicle; no save shows the classes' vehicle places renumbered");
-        if (classes.Count == 0 || classes[^1].Field("Name")?.Text != name || classes[^1].Field("Vehicles")?.Items is not { Count: 1 }
-            || classes.Take(classes.Count - 1).Any(c => (c.Field("Vehicles")?.Items ?? []).Any(v => v.Field("Vehicle")?.Number == vehicles.Count)))
+        var v = vehicles.FindIndex(x => x.Field("Name")?.Text == name) + 1;
+        if (v == 0) throw new InvalidDataException($"The file has no vehicle {name}.");
+        var c = classes.FindIndex(x => x.Field("Name")?.Text == name) + 1;
+        IEnumerable<Value> Held(Value cls) => (cls.Field("Vehicles")?.Items ?? []).Select(x => x.Field("Vehicle")).OfType<Value>();
+        if (c == 0 || Held(classes[c - 1]).Count() != 1 || Held(classes[c - 1]).First().Number != v || classes.Where((_, i) => i != c - 1).Any(x => Held(x).Any(n => n.Number == v)))
             throw Refused($"deleting vehicle {name}, which another vehicle class holds");
-        if ((root.Field("LoadCases")?.Items ?? []).Count > 0 && References(root.Field("LoadCases")!, classes.Count, "VehicleClass"))
-            throw Refused($"deleting vehicle {name}, whose class a moving load case uses");
-        vehicles.RemoveAt(vehicles.Count - 1);
+        var assigned = (root.Field("LoadCases")?.Items ?? []).SelectMany(x => x.Field("MovingAssignments")?.Items ?? []).Select(a => a.Field("Class")).OfType<Value>().ToList();
+        if (assigned.Exists(a => a.Number == c)) throw Refused($"deleting vehicle {name}, whose class a moving load case uses");
+        foreach (var a in assigned) if (a.Number > c) a.Number--;
+        vehicles.RemoveAt(v - 1);
         Count(misc.Field("Vehicles")!);
-        classes.RemoveAt(classes.Count - 1);
+        classes.RemoveAt(c - 1);
         Count(misc.Field("VehicleClasses")!);
+        foreach (var n in classes.SelectMany(Held)) if (n.Number > v) n.Number--;
     }
 }

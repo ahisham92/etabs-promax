@@ -156,11 +156,27 @@ public static class DefineTools
     {
         var link = Offline(e);
         var table = a.Need("table");
+        // What SAFE's forms set that no save of SAFE shows a place for (Ahmed 2026-12-23): kept by the Engine, said at each save.
+        if (SafeKept.Full(table) is { } kept)
+        {
+            if (link.Model.Target != ProgramOptions.Safe) throw new ToolInputException($"'{kept}' is for a {StructuralModel.TargetName(ProgramOptions.Safe)} model only.");
+            using var given = JsonDocument.Parse(new JsonObject { ["tables"] = new JsonObject { [table] = JsonNode.Parse(a.GetProperty("rows").GetRawText()) } }.ToJsonString());
+            var set = PropertyTools.AssignRows(given.RootElement)![table];
+            return Core(() => link.Edit(m => { SafeKept.Set(m, kept, a.Text("name"), set); return (JsonNode)new JsonObject { ["table"] = kept, ["name"] = a.Text("name"), ["rows"] = set.Count, ["not_proven"] = true }; }));
+        }
+        // A SAFE model takes none of what SAFE has not (hinges, nonlinear links, functions, auto lateral loads, response
+        // spectrum or history cases, load sets): Ahmed 2026-12-17, the SAFE every-command test.
+        if (ToolPrograms.SafeTableRefusal(link.Model.Target, DefineTables.FullName(table) ?? table) is { } noSafe) throw new ToolInputException(noSafe);
         // A one-row options table of SAFE's (preferences, analysis options) has no definition name.
         var name = SafeTables.Full(table) is { } safe && SafeTables.KeyField(safe) is null ? a.Text("name").Trim() : a.Need("name").Trim();
         if (!a.TryGetProperty("rows", out var r) || r.ValueKind != JsonValueKind.Array) throw new ToolInputException("rows is a list of {field: value}.");
         using var wrap = JsonDocument.Parse(new JsonObject { ["tables"] = new JsonObject { [table] = JsonNode.Parse(r.GetRawText()) } }.ToJsonString());
         var rows = PropertyTools.AssignRows(wrap.RootElement)![table];
+        // SAP2000's link form starts with a General row that names the link's type: on a SAFE model only a Linear one is
+        // taken (SAFE's links are linear; the damper and rubber isolator steps failed on Ehab's SAFE 20.1 file, Ahmed 2026-12-17).
+        if (DefineTables.FullName(table) == DefineTables.SapLinkGeneral && rows.FirstOrDefault(x => x.GetValueOrDefault("LinkType") is { } t && !t.Equals("Linear", StringComparison.OrdinalIgnoreCase)) is { } nonlinear
+            && ToolPrograms.SafeTableRefusal(link.Model.Target, "Link Property Definitions 99 - " + nonlinear["LinkType"]) is { } noLink)
+            throw new ToolInputException(noLink);
         // An ETABS model takes only ETABS's own tables (Ahmed 2026-12-05 "exactly the ETABS input as is"): SAP2000's and
         // SAFE's own tables (cable, solid, area sections, joint patterns, "Hinges Def", "SAFE | ...") are refused on it.
         if (DefineTables.FullName(table) is { } own && link.Model.Target is ProgramOptions.Etabs or "" && !ProgramOptions.HasDefinitionTable(ProgramOptions.Etabs, own))
@@ -169,6 +185,12 @@ public static class DefineTools
         // was kept only in the Engine and never reached the .SDB (every-command test on P01 and D19011, 2026-12-06).
         if (DefineTables.FullName(table) is { } sapOwn && link.Model.Target == ProgramOptions.Sap2000 && !ProgramOptions.HasDefinitionTable(ProgramOptions.Sap2000, sapOwn))
             throw new ToolInputException($"{StructuralModel.TargetName(ProgramOptions.Sap2000)} has no table '{sapOwn}': it is another program's. Make the model for that program first (set_model_program).");
+        // SAFE's linear static case starts unstressed or from a nonlinear case ("Initial Condition" in its own Load Case
+        // Definitions - Linear Static table, SAFE 20.1 and 22.7 exports): it has no Preset P-Delta stiffness, which a SAFE
+        // model kept only in the Engine (silent drop, SAFE every-command test on Ehab's SAFE 20.1 file, Ahmed 2026-12-17).
+        if (link.Model.Target == ProgramOptions.Safe && DefineTables.FullName(table) is { } ls && ls.Equals("Load Case Definitions - Linear Static", StringComparison.OrdinalIgnoreCase)
+            && rows.Any(x => x.GetValueOrDefault("StiffType") is { } st && st.Contains("P-Delta", StringComparison.OrdinalIgnoreCase)))
+            throw new ToolInputException($"{StructuralModel.TargetName(ProgramOptions.Safe)} has no Preset P-Delta stiffness: its linear static case starts unstressed or from a nonlinear case. Leave StiffType out on a {StructuralModel.TargetName(ProgramOptions.Safe)} model.");
         // A SAP2000 link's direction rows (02 - Linear, 04 - Damper ...) belong to a link its 01 - General row names, as the
         // Link/Support Property Data form gives the type first: rows for a link with no such row were kept in the Engine
         // and never written (define_table_rows CPM-SLLIN on P01 and D19011, 0.4.113 SAP2000 report bug 2, Ehab 2026-12-07).
@@ -201,10 +223,10 @@ public static class DefineTools
         var tables = new JsonObject();
         // The shear wall overwrites only for the code the shear wall design has now (each code has its own table).
         var walls = ProgramForms.Designs(m.Target).Any(d => d.Kind == "shear_wall") ? ProgramForms.OverwriteTables(m.Target, "shear_wall", ProgramForms.Code(m, "shear_wall") is { Length: > 0 } wc ? wc : ProgramForms.Codes(m.Target, "shear_wall").FirstOrDefault() ?? "") : [];
-        foreach (var (name, fields) in DefineTables.Tables.Where(t => ProgramOptions.HasDefinitionTable(m.Target, t.Key) && (!ProgramForms.IsWallOverwrite(t.Key) || walls.Contains(t.Key))))
+        foreach (var name in DefineTables.Tables.Keys.Where(t => ProgramOptions.HasDefinitionTable(m.Target, t) && (!ProgramForms.IsWallOverwrite(t) || walls.Contains(t))))
             tables[name] = new JsonObject
             {
-                ["fields"] = new JsonArray(fields.Select(f => (JsonNode)new JsonArray(f.Key, f.Label)).ToArray()),
+                ["fields"] = new JsonArray(DefineTables.FieldsFor(m.Target, name).Select(f => (JsonNode)new JsonArray(f.Key, f.Label)).ToArray()),
                 ["rows"] = new JsonArray((m.DefinitionTables?.GetValueOrDefault(name) ?? []).Select(x => (JsonNode)Obj(x)).ToArray()),
             };
         // SAFE's own definition and option tables (the Engine's SAFE forms): every one SAFE writes, with SAFE's field names
@@ -224,6 +246,13 @@ public static class DefineTools
                     ["file_rows"] = new JsonArray((m.Kept?.GetValueOrDefault("model|SAFE SOURCE|" + t.ToUpperInvariant()) ?? []).Select(x => (JsonNode)Obj(x)).ToArray()),
                 };
             }
+        if (m.Target == ProgramOptions.Safe)
+            foreach (var (t, fields) in SafeKept.Tables)
+                tables[SafeKept.Prefix + t] = new JsonObject
+                {
+                    ["fields"] = new JsonArray(fields.Where(x => x.Length > 0).Select(x => (JsonNode)new JsonArray(x, x)).ToArray()),
+                    ["rows"] = new JsonArray((m.DefinitionTables?.GetValueOrDefault(SafeKept.Prefix + t) ?? []).Select(x => (JsonNode)Obj(x)).ToArray()),
+                };
         // SAP2000's own load tables (Define > Load Patterns, Load Cases, Load Combinations) the model has rows of.
         if (m.Target == ProgramOptions.Sap2000)
             foreach (var (name, rows) in (m.DefinitionTables ?? []).Where(t => SapLoadTables.Has(t.Key)))

@@ -83,7 +83,11 @@ public sealed partial class EdbEdits
         if (loads.Count == 0) throw Refused("a nonlinear static case with no loads");
         var (_, c) = NewCase(name, NonlinearStaticType, loads.Select(l => (1, PatternIndex(l.Pattern), 0, l.Scale)).ToList());
         c[CaseInitial].Number = 0;
-        c[CaseModal].Number = ModalCaseIndex();
+        // SAFE's own nonlinear static cases on a model with no modal case hold 0 there (Case-1 to Case-3 of Ahmed's SAFE 22.7
+        // project files, pc-captures/safe-samples/fdb-v23.01): a SAFE file takes the same (Ahmed 2026-12-17).
+        c[CaseModal].Number = Model.File.Program.StartsWith("SAFE", StringComparison.Ordinal)
+            ? List(LoadsSection, LoadCaseList, "load cases").FindIndex(x => x.Field("Type")!.Number is EigenType or RitzType) + 1
+            : ModalCaseIndex();
         var joints = List(ObjectsSection, JointList, "joints");
         if (joints.Count == 0) throw NoTemplate("a joint to monitor");
         var highest = 0;
@@ -122,15 +126,23 @@ public sealed partial class EdbEdits
     /// </summary>
     public void AddModalEigenCase(string name, int maxModes, int minModes, bool preset = false)
     {
-        if (!IsSafe20) throw Refused($"a Modal - Eigen case in {Model.File.Program.Trim()}'s own file (learnt for SAFE 20.1 only)");
+        // ETABS 23.2's own file: as its FS02 save (EdbEdits.CaseKinds.cs).
+        if (!IsSafe20) { AddEtabsModalEigenCase(name, maxModes, minModes, preset); return; }
+        if (maxModes < 1 || minModes < 1 || minModes > maxModes) throw Refused($"a Modal - Eigen case of {maxModes} to {minModes} modes");
         var cases = List(LoadsSection, LoadCaseList, "load cases");
         Unique(cases, 0, name, "load case");
         var template = cases.FirstOrDefault(c => Is(c, "LoadCase", 13) && c.Field("Type")!.Number == 6) ?? throw NoTemplate("a Modal - Eigen case");
-        var control = template.Items!.FirstOrDefault(v => v.Class == "SolutionControl");
-        if (control?.Items is not { Count: > 1 } modes || modes[0].Number != maxModes || modes[1].Number != minModes)
-            throw Refused($"a Modal - Eigen case of {maxModes} to {minModes} modes; the file's own has {control?.Items?[0].Number} to {control?.Items?[1].Number}");
+        if (template.Items!.FirstOrDefault(v => v.Class == "SolutionControl")?.Items is not { Count: > 1 })
+            throw NoTemplate("a Modal - Eigen case's number of modes");
         var loadCase = template.Clone();
         var c = loadCase.Items!;
+        // The modes: the maximum and minimum number in the first two fields of its solution control, where SAFE 20.1's own
+        // case keeps its 12 and 1 and the reader takes them (MAXMODES, MINMODES). Another number is written there, derived
+        // from that record and proven by the read-back of the whole file (min_modes refused on Ehab's RC-PN, every-option
+        // test, Ahmed 2026-12-17).
+        var modes = c.First(v => v.Class == "SolutionControl").Items!;
+        modes[0].Number = maxModes;
+        modes[1].Number = minModes;
         SetText(c[0], name);
         SetText(c[1], Guid.NewGuid().ToString("D"));
         // Initial conditions: 0 (NONE) as SAFE 20.1's API case, -1 (PRESET) as the file's own Modal case keeps it.
@@ -179,15 +191,22 @@ public sealed partial class EdbEdits
         }).ToList();
         if (combos[^1].Format == 8)
         {
-            // SAFE 20.1's format 8: only a linear add of load cases is learnt (its own CPM-C1, 2026-12-06), which the
-            // record above already holds; an envelope or a combination of combinations is not.
-            if (loads.Any(l => l.Combo)) throw Refused($"a combination of combinations in {Model.File.Program.Trim()} 20.1's own file");
+            // SAFE 20.1's format 8: its own saves of each type (RespCombo.Add 0 to 3) differ from its linear add (CPM-C1,
+            // 2026-12-06) in the type only. A combination in it is a load of kind 1 (1, place, -1, 1, -1) as both SAFE
+            // 23.01's own files (TEMP, an envelope of 4 combinations, P0155 OF00-B1 061530) and ETABS 23.2's K03/K04 keep it;
+            // no SAFE 20.1 save shows one, so it is derived (Ehab 2026-12-07) and the save reads the file back whole.
             if (type is < LinearAddCombo or > SrssCombo) throw Refused($"a combination of type {type} in {Model.File.Program.Trim()} 20.1's own file");
             f[4].Number = type;
             Changed();
             return;
         }
-        if (type is AbsoluteAddCombo or SrssCombo) throw Refused($"an {(type == SrssCombo ? "SRSS" : "absolute add")} combination in {Model.File.Program.Trim()}'s own file (learnt for SAFE 20.1 only)");
+        if (type is AbsoluteAddCombo or SrssCombo && IsSafe227)
+        {
+            // The type is the number SAFE 20.1 and SAFE 22.7 both keep; the flags after it stay as a linear add's.
+            f[4].Number = type;
+            NotProven($"{(type == SrssCombo ? "SRSS" : "absolute add")} combination {name}");
+        }
+        else if (type is AbsoluteAddCombo or SrssCombo) throw Refused($"an {(type == SrssCombo ? "SRSS" : "absolute add")} combination in {Model.File.Program.Trim()}'s own file (learnt for SAFE 20.1 only)");
         f[36].Number = envelope ? 0 : 1;
         f[40].Number = envelope ? 1 : 0;
         f[42].Number = loads.Any(l => l.Combo) || envelope ? 0 : 1;
@@ -234,7 +253,7 @@ public sealed partial class EdbEdits
     }
 
     /// <summary>Adds a hyperstatic case of a linear static case, as ETABS 23.2 saved CPM-PTF-HP on CPM-PTF (request 12, H01).</summary>
-    public void AddHyperstaticCase(string name, string baseCase)
+    public void AddHyperstaticCase(string name, string baseCase, double scale = 1)
     {
         var cases = List(LoadsSection, LoadCaseList, "load cases");
         var at = cases.FindIndex(c => c.Items![0].Text == baseCase);
@@ -245,8 +264,19 @@ public sealed partial class EdbEdits
         c[18].Items = null;
         c[CaseInitial].Number = 0;
         c[10].Number = at + 1;
+        // Field 12 holds 1 in every hyperstatic case saved, each of scale 1: taken as the scale, which no save shows changed.
+        if (scale != 1)
+        {
+            if (!IsSafe20 && !IsSafe227) throw Refused($"a hyperstatic case of scale {N(scale)}; ETABS's saves show 1"); // ETABS itself
+            SetDouble(c[12], scale);
+            NotProven($"hyperstatic case {name} with scale {N(scale)}");
+        }
         c[46].Field("CaseKind")!.Number = HyperstaticCaseKind;
-        cases[at].Field("RunState")!.Number = 10002;
+        // SAFE 20.1 keeps Springs as 0 in field 16 (ETABS 23.2: 1): its API save case-hyper.FDB, read by its own Load Case
+        // Definitions - Hyperstatic table as Springs (Ehab, issue 784, 2026-12-15).
+        // SAFE 20.1 left its base case's RunState at 0 there.
+        if (IsSafe20) c[16].Bytes = new byte[8];
+        else cases[at].Field("RunState")!.Number = 10002;
         Changed();
     }
 

@@ -34,7 +34,7 @@ public sealed partial class EdbEdits
         name ??= NextNumber(frames, FName);
         Unique(frames, FName, name, "frame");
 
-        var template = frames.LastOrDefault(f => Is(f, "Frame", 17) && f.Field("Kind2")!.Number == NullLineKind2) ?? FrameTemplate(frames, 0);
+        var template = frames.LastOrDefault(f => Is(f, "Frame", FrameFormat) && f.Field("Kind2")!.Number == NullLineKind2) ?? FrameTemplate(frames, 0);
         int pi = (int)fi[JNumber].Number, pj = (int)fj[JNumber].Number;
         // R00 has no null line yet: its list is empty (no items), so it starts here.
         var lists = Model.Section(BaysSection).Items;
@@ -43,7 +43,7 @@ public sealed partial class EdbEdits
         var bay = bays.FindIndex(b => b.Items![4].Number == pi && b.Items[5].Number == pj && b.Items[6].Number == 0) + 1;
         if (bay == 0)
         {
-            var bayTemplate = bays.LastOrDefault(b => Is(b, "LineBay", 1)) ?? Bays().LastOrDefault(b => Is(b, "LineBay", 1) && b.Items![6].Number == 0) ?? throw NoTemplate("a beam bay");
+            var bayTemplate = bays.LastOrDefault(b => Is(b, "LineBay", 1)) ?? Bays().LastOrDefault(b => Is(b, "LineBay", 1) && b.Items![6].Number == 0) ?? Safe20BeamBay() ?? throw NoTemplate("a beam bay");
             var newBay = Fresh(bayTemplate);
             SetText(newBay.Items![1], BayLabel(bays, "L"));
             newBay.Items[4].Number = pi;
@@ -57,8 +57,8 @@ public sealed partial class EdbEdits
         var frame = Fresh(template);
         NoReleaseOrPier(frame);
         var f = frame.Items!;
-        foreach (var k in new[] { FModifier, FOffset, FRebarRatio }) if (f[k].Class is not null) f[k] = new Value { Kind = f[k].Kind, Name = f[k].Name };
-        foreach (var k in new[] { FPointLoads, FLoads, FLoads2 }) f[k].Items = null;
+        foreach (var k in new[] { FAt(FModifier), FAt(FOffset), FAt(FRebarRatio) }) if (f[k].Class is not null) f[k] = new Value { Kind = f[k].Kind, Name = f[k].Name };
+        foreach (var k in new[] { FAt(FPointLoads), FAt(FLoads), FAt(FLoads2) }) f[k].Items = null;
         SetText(f[FName], name);
         f[FBay].Number = bay;
         f[FStory].Number = fi[JStory].Number;
@@ -69,20 +69,21 @@ public sealed partial class EdbEdits
         SetDouble(f[FLength], length);
         SetDouble(f[FAngle], 0);
         BeamAxes(f[FAxes], (xj - xi) / length, (yj - yi) / length);
-        f[FSection].Number = 0;
+        f[FSection].Number = 0; SetDouble(f[FAutoList], 0);
         frame.Field("Kind2")!.Number = NullLineKind2;
         // R26: field 11 is 7, no insertion offsets (fields 31-46, the bytes of the I and J offsets), cardinal point 10.
         f[11].Number = 7;
         for (var k = 31; k <= 46; k++) f[k].Number = 0;
         frame.Field("CardinalPoint")!.Number = 10;
-        if (f[FAutoMesh].Items?[11].Items?.ElementAtOrDefault(3)?.Field("Section") is { } meshSection) meshSection.Number = 0;
+        if (f[FAt(FAutoMesh)].Items?.ElementAtOrDefault(11)?.Items?.ElementAtOrDefault(3)?.Field("Section") is { } meshSection) meshSection.Number = 0;
         if (f[FStationsByLength].Number == 1)
-            f[FStations].Number = Math.Max((long)Math.Ceiling(length / f[FMaxStation].Double) + 2, f[FMinStations].Number);
-        foreach (var k in new[] { 15, 128 }) Zero(f[k]);
+            f[FStations].Number = NewStations(length, f);
+        foreach (var k in new[] { 15, FAt(128) }) Zero(f[k]);
         foreach (var n in new[] { "One", "Number" }) if (frame.Field(n) is { } v) Zero(v);
         frames.Add(frame);
         Connect(i, FrameObject, frames.Count);
         Connect(j, FrameObject, frames.Count);
+        NotProven($"null line {name}");
         Changed();
         return name;
     }
@@ -93,11 +94,12 @@ public sealed partial class EdbEdits
     public void SetSlabLineRelease(string frame, bool shearLeft, bool momentLeft, bool shearRight, bool momentRight)
     {
         var frames = List(ObjectsSection, FrameList, "frames");
-        var f = Find(frames, FName, frame, "frame", "Frame", 17);
+        var f = Find(frames, FName, frame, "frame", "Frame", FrameFormat);
         if (f.Field("Kind2")!.Number != NullLineKind2) throw Refused($"a slab line release on frame {frame}, which is not a null line (R27 proved one on a null line)");
-        if (f.Items![129].Items is not { Count: 2 } a || f.Items[130].Items is not { Count: 2 } b) throw NoTemplate("a frame's slab line release fields");
+        if (f.Items![FAt(129)].Items is not { Count: 2 } a || f.Items[FAt(130)].Items is not { Count: 2 } b) throw NoTemplate("a frame's slab line release fields");
         a[0].Number = shearLeft ? 1 : 0; a[1].Number = shearRight ? 1 : 0;
         b[0].Number = momentLeft ? 1 : 0; b[1].Number = momentRight ? 1 : 0;
+        NotProven($"slab line release on {frame}");
         Changed();
     }
 }

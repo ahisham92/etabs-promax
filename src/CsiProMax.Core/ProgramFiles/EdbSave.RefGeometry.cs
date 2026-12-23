@@ -54,7 +54,8 @@ public static partial class EdbSave
         foreach (var d in Dims(was).Where(d => !dimNow.Remove(Key(d))))
             Do($"delete dimension line {Key(d)}", x => x.DeleteDimensionLine(d));
         foreach (var o in Odd(now).Where(o => !Odd(was).Contains(o))) No($"dimension line words {o} (a line is DIMLINE GX1 .. GY1 .. GX2 .. GY2 .. PX1 .. PY1 .. PX2 .. PY2 ..)");
-        if (!Defaults(was).SequenceEqual(Defaults(now))) No("the dimension lines' grid system (DIMLINE DEFAULTSYSTEM): no save shows the field that picks another; a save of a model with two grid systems, the second made the default, would teach it");
+        // The first grid system renamed renames its default lines too, as the reader writes them (FS19, EdbSave.GridRename.cs).
+        if (!Defaults(was).Select(x => x == was.GridSystem ? now.GridSystem : x).SequenceEqual(Defaults(now))) No("the dimension lines' grid system (DIMLINE DEFAULTSYSTEM): no save shows the field that picks another; a save of a model with two grid systems, the second made the default, would teach it");
 
         // Reference points and planes (E4 of 2026-12-14: G1's plane CPM-PL at Z 5000 and point 1000,2000), each in its grid
         // system; one changed is deleted and added again. Those of a grid system this save deletes go with it.
@@ -81,8 +82,8 @@ public static partial class EdbSave
         }
 
         // Link objects, written as tonight's E1-E3 saves showed them (2026-12-14, EdbEdits.LinkObjects): a two-joint link
-        // added, its property and angle changed, the last one deleted. What no save shows stays named: a link moved or
-        // reversed, a one-joint link, words the writer does not know, a link deleted before others.
+        // added, its property and angle changed, the last one deleted, reversed (F2), an end moved in plan (G08a). What no
+        // save shows stays named: a link moved to other stories, a one-joint link, words the writer does not know, a link deleted before others.
         static string Link(LinkObject k) =>
             $"{k.Label} from {k.PointI} at {k.StoryI} to {k.PointJ} at {k.StoryJ}, property {k.Property ?? "none"}, angle {E2k.E2kText.Number(k.Angle)}"
             + string.Concat(k.Extra.Concat(k.AssignExtra.SelectMany(x => x)).Select(x => " " + x));
@@ -104,7 +105,22 @@ public static partial class EdbSave
             if (OddLink(k) || k.Property is null) { No($"link {Link(k)} ({linkWhy})"); continue; }
             if (old is not null)
             {
-                if ((old.PointI, old.StoryI, old.PointJ, old.StoryJ) != (k.PointI, k.StoryI, k.PointJ, k.StoryJ) || OddLink(old)) { No($"moving or reversing link {Link(old)} to {Link(k)} ({linkWhy})"); continue; }
+                // Reversed (reverse_objects kind link): its ends swapped, as F2 (EdbEdits.ReverseLink).
+                var reversed = (old.PointI, old.StoryI, old.PointJ, old.StoryJ) == (k.PointJ, k.StoryJ, k.PointI, k.StoryI) && (k.PointI, k.StoryI) != (k.PointJ, k.StoryJ) && !OddLink(old);
+                // One or both ends moved in plan on their stories (G08a: CPM-K5's J joint moved, EdbEdits.MoveLinkEnd).
+                var moved = !reversed && !OddLink(old) && (old.StoryI, old.StoryJ) == (k.StoryI, k.StoryJ) && (old.PointI != k.PointI || old.PointJ != k.PointJ)
+                    && new[] { (old.PointI, k.PointI), (old.PointJ, k.PointJ) }.All(e => e.Item1 == e.Item2 || now.Point(e.Item2) is { Below: 0 });
+                if (!reversed && !moved && ((old.PointI, old.StoryI, old.PointJ, old.StoryJ) != (k.PointI, k.StoryI, k.PointJ, k.StoryJ) || OddLink(old))) { No($"moving link {Link(old)} to {Link(k)} ({linkWhy})"); continue; }
+                if (moved)
+                    foreach (var (end, from, to) in new[] { (0, old.PointI, k.PointI), (1, old.PointJ, k.PointJ) }.Where(e => e.Item2 != e.Item3))
+                    {
+                        var p = now.Point(to)!;
+                        var named = was.Point(to) is null ? to : null;
+                        Do($"move link {l}'s {(end == 0 ? "I" : "J")} end from point {from} to {to}", x => { x.NewPointName = named; x.MoveLinkEnd(l, end, p.X, p.Y); x.NewPointName = null; });
+                    }
+                if (moved && old.Property == k.Property && old.Angle == k.Angle) continue;
+                if (reversed) Do($"reverse link {l}", x => x.ReverseLink(l));
+                if (reversed && old.Property == k.Property && old.Angle == k.Angle) continue;
                 var (prop, ang) = (k.Property, k.Angle);
                 Do($"link {l}: property {prop}, angle {E2k.E2kText.Number(ang)}", x => x.SetLinkAssign(l, prop, ang));
                 continue;

@@ -50,6 +50,12 @@ static class EdbEveryOptionTests
         ("define_lane refused on an ETABS model", """REFUSED|define_lane|{"name":"CPM-LANE","frames":["{BEAM:LVL 03-TOC}"],"offset":0,"width":3}|SAP2000's"""),
         ("define_mass_source vertical, not lumped", """define_mass_source|{"name":"CPM-MS1","vertical":true,"lump":false}"""),
         ("define_mass_source from loads, no elements", """define_mass_source|{"name":"CPM-MS2","elements":false,"added_mass":false,"loads":[{"pattern":"Dead","factor":1}]}"""),
+        ("define_mass_source add a second source, made default", """define_mass_source|{"name":"CPM-MS4","add":true,"default":true,"vertical":true}"""),
+        ("define_grid_system add", """define_grid_system|{"name":"CPM-GS","origin_x":10,"origin_y":5,"rotation":30,"grids":[{"label":"A","direction":"X","coordinate":0},{"label":"1","direction":"Y","coordinate":0}]}"""),
+        // File > Import > .DXF File of Floor Plan / 3D Model, as FP1 and 3D1 (ETABS 23.2 Ultimate, 2026-12-14, on VD02): cpm-test.dxf's
+        // y = 0 line and its closed 6 x 5 polyline, at Story2 (6 m in the Engine's model) and at the base.
+        ("add_dxf_model plan", """add_dxf_model|{"kind":"plan","frames":[[0,0,{DXFZ},6,0,{DXFZ}]],"areas":[[[0,0,{DXFZ}],[6,0,{DXFZ}],[6,5,{DXFZ}],[0,5,{DXFZ}]]],"beam":"A-LatBm","column":"A-LatCol","brace":"A-LatCol","floor":"Deck1"}"""),
+        ("add_dxf_model 3d", """add_dxf_model|{"kind":"3d","frames":[[0,0,{BASEZ},6,0,{BASEZ}]],"areas":[[[0,0,{BASEZ}],[6,0,{BASEZ}],[6,5,{BASEZ}],[0,5,{BASEZ}]]],"beam":"A-LatBm","column":"A-LatCol","brace":"A-LatCol","floor":"Deck1","wall":"Wall1"}"""),
         ("define_mass_source moved centroid", """define_mass_source|{"name":"CPM-MS3","move":true,"move_x":0.05,"move_y":0.05}"""),
         // From another method first, so "none" changes the model whatever the model had (the small sample has none already).
         ("define_pdelta none", """define_pdelta|{"method":"non-iterative"};;SAVE;;define_pdelta|{"method":"none"}"""),
@@ -118,14 +124,17 @@ static class EdbEveryOptionTests
         ("user_mesh merge", """add_slabs|{"outlines":[[[1480,1480],[1484,1480],[1484,1484],[1480,1484]],[[1484,1480],[1488,1480],[1488,1484],[1484,1484]]],"stories":["LVL 03-TOC"],"section":"S250"}=>U;;SAVE;;user_mesh|{"action":"merge","objects":["{U}","{U2}"]}"""),
         ("user_mesh explode", """add_slabs|{"outlines":[[[1490,1490],[1494,1490],[1494,1494],[1490,1494]],[[1494,1490],[1498,1490],[1498,1494],[1494,1494]]],"stories":["LVL 03-TOC"],"section":"S250"}=>U;;user_mesh|{"action":"merge","objects":["{U}","{U2}"]}=>V;;SAVE;;user_mesh|{"action":"explode","objects":["{V}"]}"""),
         ("user_mesh remove", """add_slabs|{"outlines":[[[1500,1500],[1504,1500],[1504,1504],[1500,1504]],[[1504,1500],[1508,1500],[1508,1504],[1504,1504]]],"stories":["LVL 03-TOC"],"section":"S250"}=>U;;user_mesh|{"action":"merge","objects":["{U}","{U2}"]}=>V;;SAVE;;user_mesh|{"action":"remove","objects":["{V}"]}"""),
-        ("reverse_objects area, global", """reverse_objects|{"kind":"area","objects":["{FLOOR2:LVL 04-TOC}"]}"""),
-        ("reverse_objects area, local", """reverse_objects|{"kind":"area","objects":["{FLOOR2:LVL 05-TOC}"],"keep":"local"}"""),
+        // ETABS 23.2 has no floor reverse (F1, 2026-12-14): the floor cases are the other program's; a wall is reversed in
+        // ETABS's own way (Reverse Wall Local 3 Axis, G03).
+        ("reverse_objects area, global", """NOTIN|reverse_objects|{"kind":"area","objects":["{FLOOR2:LVL 04-TOC}"]}|ETABS has no floor reverse|reverse_objects on a floor is SAP2000's Assign > Area > Reverse Local 3; ETABS 23.2 reverses walls only (Reverse Wall Local 3 Axis, greyed for a floor: F1, 2026-12-14)"""),
+        ("reverse_objects area, local", """NOTIN|reverse_objects|{"kind":"area","objects":["{FLOOR2:LVL 05-TOC}"],"keep":"local"}|ETABS has no floor reverse|reverse_objects on a floor is SAP2000's Assign > Area > Reverse Local 3; ETABS 23.2 reverses walls only (Reverse Wall Local 3 Axis, greyed for a floor: F1, 2026-12-14)"""),
         ("convert_combo_to_nonlinear existing combination", """convert_combo_to_nonlinear|{"name":"1.2DL+0.5LL"}"""),
         ("define_e2k_item", """define_e2k_item|{"section":"NAMED FRAME RELEASES","name":"CPM-FREL","lines":["NAMEDFRELEASE  \"CPM-FREL\"  RELEASE \"M3J\"","NAMEDFRELEASE  \"CPM-FREL\""]}"""),
         ("set_live_load_reduction None", """set_live_load_reduction|{"method":"None"}"""),
         ("set_live_load_reduction Code", """set_live_load_reduction|{"method":"Code","code":"ASCE7-10"}"""),
         ("set_live_load_reduction User", """set_live_load_reduction|{"method":"User","rate":0.0086,"min_area":14,"default_min":false,"single":0.5,"multiple":0.4,"all_forces":true}"""),
         ("set_live_load_reduction Stories", """set_live_load_reduction|{"method":"Stories","stories":[[1,1],[2,0.9],[3,0.8]]}"""),
+        ("set_live_load_reduction Stories all_forces", """set_live_load_reduction|{"method":"Stories","all_forces":true,"stories":[[1,1],[2,0.8]]}"""),
         ("set_live_load_reduction Curves", """set_live_load_reduction|{"method":"Curves","curves":[{"dl_ll":1,"points":[[0,1],[100,0.6]]}]}"""),
         ("set_connection_preferences code", """set_connection_preferences|{"code":"AISC 360-16"}"""),
     ];
@@ -246,7 +255,16 @@ static class EdbEveryOptionTests
                 // temperature=F read as a silent drop). As EngineCases answers such a case.
                 if (EngineCases.ReadsOnly(steps)) { if (said.Contains("already holds")) Row(name, "WRITTEN", $"shown only: the file keeps its own units and took nothing ({watch.Elapsed.TotalSeconds:0.0} s)"); else Row(name, "FAILED", "a command that only reads wrote into the .EDB: " + said); continue; }
                 if (said.Contains("already holds")) Row(name, "FAILED", $"silent drop: the Engine model changed but nothing was written into the .EDB: {Changed(before, now)} ({watch.Elapsed.TotalSeconds:0.0} s)");
-                else Row(name, "WRITTEN", $"{said} ({watch.Elapsed.TotalSeconds:0.0} s)");
+                else
+                {
+                    Row(name, "WRITTEN", $"{said} ({watch.Elapsed.TotalSeconds:0.0} s)");
+                    // CPM_EVERY_OPTION_KEEP=<folder>: a copy of the .EDB each written case made, for opening in the program itself.
+                    if (Environment.GetEnvironmentVariable("CPM_EVERY_OPTION_KEEP") is { Length: > 0 } keepDir)
+                    {
+                        Directory.CreateDirectory(keepDir);
+                        File.Copy(work, Path.Combine(keepDir, string.Concat(name.Take(80).Select(c => char.IsLetterOrDigit(c) ? c : '-')) + ".EDB"), true);
+                    }
+                }
             }
             catch (Exception ex)
             {
@@ -377,6 +395,11 @@ static class EdbEveryOptionTests
             new("\"D900\"", Q(beamSec)), new("\"S250\"", Q(slabSec)), new("\"W300\"", Q(wallSec)), new("\"C 50MPa\"", Q(concrete)),
             new("\"Link1\"", Q(link)), new("\"1.2DL+0.5LL\"", Q(combo)), new("\"Inaccessible Roof\"", Q(set)), new("\"Dead\"", Q(dead)),
         };
+        // The .dxf rows name 00-base's own steel sections; a model without them (the run copy) takes its own beam, column, slab and wall.
+        if (!m.FrameSections.Exists(f => f.Name == "A-LatBm")) map.Add(new("\"A-LatBm\"", Q(beamSec)));
+        if (!m.FrameSections.Exists(f => f.Name == "A-LatCol")) map.Add(new("\"A-LatCol\"", Q(colSec)));
+        if (!m.ShellSections.Exists(f => f.Name == "Deck1")) map.Add(new("\"Deck1\"", Q(slabSec)));
+        if (!m.ShellSections.Exists(f => f.Name == "Wall1")) map.Add(new("\"Wall1\"", Q(wallSec)));
         return (setup, map);
     }
 
@@ -412,6 +435,9 @@ static class EdbEveryOptionTests
                 "LOADEDBEAM" => Q(m.LineLoads.First(l => l.Tokens.Any(t => t.Contains("UNIFF"))).Object + "@" + m.LineLoads.First(l => l.Tokens.Any(t => t.Contains("UNIFF"))).Story),
                 "LOADEDFLOOR" => Q(m.AreaLoads.First(l => l.Tokens.Any(t => t.Contains("UNIFF"))).Object + "@" + m.AreaLoads.First(l => l.Tokens.Any(t => t.Contains("UNIFF"))).Story),
                 "LOADEDJOINT" => Q(m.PointLoads.First().Object + "@" + m.PointLoads.First().Story),
+                // The .dxf rows' levels: 6 m where the model has a level there (00-base's Story2), else its second level; and the base.
+                "DXFZ" => (m.Stories.Exists(s => Math.Abs(Z(s.Name) - 6) < 1e-6) ? 6 : Z(m.Stories[Math.Min(2, m.Stories.Count - 1)].Name)).ToString(System.Globalization.CultureInfo.InvariantCulture),
+                "BASEZ" => m.Stories[0].Elevation.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 "Z" => Z(story).ToString(System.Globalization.CultureInfo.InvariantCulture),
                 // {ZP:story:offset}: that story's level plus the offset (a point between two levels, as a wall opening's corner).
                 "ZP" => (Z(story.Split(':')[0]) + double.Parse(story.Split(':')[1], System.Globalization.CultureInfo.InvariantCulture)).ToString(System.Globalization.CultureInfo.InvariantCulture),

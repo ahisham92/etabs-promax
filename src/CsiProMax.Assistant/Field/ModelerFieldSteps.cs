@@ -29,6 +29,10 @@ public static class ModelerFieldSteps
         finally { ctx.Tool("set_model_program", $$"""{"program":{{Q(was)}}}""", step: "tool set_model_program, the model's own program back"); }
     }
 
+    /// <summary>True on a model made for SAFE, whose Define menu has no hinges, nonlinear links, functions, auto lateral
+    /// loads or response spectrum, time history and buckling cases (ToolPrograms.SafeTableRefusal, Ahmed 2026-12-17).</summary>
+    internal static bool IsSafe(OfflineEtabs modeler) => modeler.Model.Target == CsiProMax.Model.ProgramOptions.Safe;
+
     /// <summary>The scratch model's name: its files, in every program, start with this.</summary>
     public const string ModelName = "cpm-field-test";
 
@@ -123,7 +127,8 @@ public static class ModelerFieldSteps
                 FieldContext.Expect(a[key] is not null, $"the answer has no '{key}'");
         });
         if (context is null && modeler.Stories().Count == 0) { ctx.Fail("the Modeler's model", "the model could not be started, so the Modeler's other tools were not run"); ctx.Coverage("every Modeler tool was run"); return; }
-        var beamSection = modeler.Frames().First(f => f.Kind == "beam").Section;
+        // A model with no beams (SAFE 20.1's flat-plate example RC-PN, Ehab 2026-12-14) draws its test beams with the column section the steps define.
+        var beamSection = modeler.Frames().FirstOrDefault(f => f.Kind == "beam")?.Section ?? "CPM-C400";
         // The instabilities the model has before the steps (none on a new model).
         var instabilityBefore = (ctx.Call(StabilityTools.Name, "{}")["findings"]?.AsArray() ?? []).Where(f => f!["level"]?.GetValue<string>() == "error").Select(f => f!["message"]!.GetValue<string>()).ToHashSet();
         var cases = modeler.LoadCases();
@@ -415,11 +420,19 @@ public static class ModelerFieldSteps
         ctx.Tool("define_load_pattern", """{"name":"CPM-W","was":"CPM-WIND","type":"Wind","self_weight":0}""", a => FieldContext.Expect(modeler.LoadPatterns().Any(p => p.Name == "CPM-W") && modeler.LoadCases().Contains("CPM-W"), "CPM-WIND and its case were not renamed"), "tool define_load_pattern renames it");
         ctx.Tool("define_combination", """{"name":"CPM-SLS","type":"Linear Add","cases":[{"case":"Dead","factor":1},{"case":"CPM-W","factor":0.6}]}""", a => FieldContext.Expect(modeler.Combos().Contains("CPM-SLS"), "CPM-SLS was not added"), "tool define_combination adds a combination");
         ctx.Tool("define_combination", """{"name":"CPM-ENV","type":"Envelope","cases":[{"case":"CPM-ULS","factor":1},{"case":"CPM-SLS","factor":1}]}""", a => FieldContext.Expect(modeler.Model.Combos.Find(c => c.Name == "CPM-ENV")?.Lines.Count(l => l[0] == "LOADCOMBO") == 2, "CPM-ENV does not hold the two combinations"), "tool define_combination makes an envelope of combinations");
-        ctx.Tool("define_work_plane", """{"name":"CPM-WP1","points":[[0,0,0],[6,0,0],[0,6,3]]}""", a => FieldContext.Expect(modeler.Model.WorkPlanes?.Exists(w => w.Name == "CPM-WP1") == true, "CPM-WP1 was not added: " + a.ToJsonString()), "tool define_work_plane adds a work plane by three points");
-        ctx.Tool("define_work_plane", """{"name":"CPM-WP","was":"CPM-WP1"}""", a => FieldContext.Expect(modeler.Model.WorkPlanes?.Exists(w => w.Name == "CPM-WP") == true, "CPM-WP1 was not renamed"), "tool define_work_plane renames it");
-        ctx.Refused("define_work_plane", """{"name":"CPM-WP2","points":[[0,0,0],[3,0,0],[6,0,0]]}""", "one line", "tool define_work_plane refuses three points on one line");
+        // A model saved into a program's own .EDB or .SDB keeps no work plane (HandTools.WorkPlaneRefusal): the tool says so
+        // there, and there is no plane to rename or delete (every-option rerun 2026-12-15).
+        var planesRefused = CsiProMax.Assistant.Tools.HandTools.WorkPlaneRefusal(modeler.Model) is not null;
+        if (planesRefused)
+            ctx.Refused("define_work_plane", """{"name":"CPM-WP1","points":[[0,0,0],[6,0,0],[0,6,3]]}""", "has no work planes", "tool define_work_plane says no on a model saved into the program's own file");
+        else
+        {
+            ctx.Tool("define_work_plane", """{"name":"CPM-WP1","points":[[0,0,0],[6,0,0],[0,6,3]]}""", a => FieldContext.Expect(modeler.Model.WorkPlanes?.Exists(w => w.Name == "CPM-WP1") == true, "CPM-WP1 was not added: " + a.ToJsonString()), "tool define_work_plane adds a work plane by three points");
+            ctx.Tool("define_work_plane", """{"name":"CPM-WP","was":"CPM-WP1"}""", a => FieldContext.Expect(modeler.Model.WorkPlanes?.Exists(w => w.Name == "CPM-WP") == true, "CPM-WP1 was not renamed"), "tool define_work_plane renames it");
+            ctx.Refused("define_work_plane", """{"name":"CPM-WP2","points":[[0,0,0],[3,0,0],[6,0,0]]}""", "one line", "tool define_work_plane refuses three points on one line");
+        }
         ctx.Refused("delete_definition", """{"kind":"frame_section","name":"CPM-C400"}""", "used by", "tool delete_definition keeps a section in use");
-        foreach (var (kind, name) in new[] { ("combination", "CPM-ENV"), ("combination", "CPM-SLS"), ("load_pattern", "CPM-W"), ("frame_section", "CPM-B350"), ("shell_section", "CPM-S170"), ("material", "CPM-C45"), ("work_plane", "CPM-WP") })
+        foreach (var (kind, name) in new[] { ("combination", "CPM-ENV"), ("combination", "CPM-SLS"), ("load_pattern", "CPM-W"), ("frame_section", "CPM-B350"), ("shell_section", "CPM-S170"), ("material", "CPM-C45"), ("work_plane", "CPM-WP") }.Where(d => !planesRefused || d.Item1 != "work_plane"))
             ctx.Tool("delete_definition", $$"""{"kind":"{{kind}}","name":"{{name}}"}""", a => FieldContext.Expect(Done(a).StartsWith("deleted", StringComparison.Ordinal), $"{name} was not deleted: " + a.ToJsonString()), $"tool delete_definition deletes {name}");
 
         // The window's own path: a hand edit and its undo, through HandModel as the window sends them.
@@ -459,6 +472,7 @@ public static class ModelerFieldSteps
                 a => FieldContext.Expect(CsiProMax.Model.DefineTables.Rebar(m, concrete.Name)!["COVER"] == "0.045", "the cover did not change: " + a.ToJsonString()), "tool define_frame_rebar, Frame Section > Modify/Show Rebar");
             ctx.Refused("define_frame_rebar", $$$"""{"section":{{{Q(concrete.Name)}}},"values":{"PATTERN":"many"}}""", "PATTERN", "tool define_frame_rebar says no to a wrong bar pattern");
         }
+        ctx.Snapshotting?.Invoke();
         var before = CsiProMax.Model.ModelFile.ToJson(m);
         var unsaved = modeler.Unsaved;
         try
@@ -466,14 +480,18 @@ public static class ModelerFieldSteps
             // A whole hinge, as the form writes one (EtabsHingeRoundTrip's M3 rows): a row with only IsSymmetric is no hinge
             // the program's form makes, and the Engine cannot write it into an .EDB without knowing what the program fills
             // in for the rest (every-button test on Ahmed's run copy, Ahmed 2026-12-06).
+            // A hinge definition only where the program has hinges (SAFE has none: Ahmed 2026-12-17).
+            if (!IsSafe(modeler))
+            {
             var m3 = CsiProMax.Assistant.Etabs.EtabsHingeRoundTrip.All().First(h => h.Table == "Hinge Definitions - Moment M3");
             var h1 = new System.Text.Json.Nodes.JsonObject { ["table"] = m3.Table, ["name"] = "CPM-H1", ["rows"] = new System.Text.Json.Nodes.JsonArray(m3.Rows.Select(r => (System.Text.Json.Nodes.JsonNode)new System.Text.Json.Nodes.JsonObject(r.Select(kv => KeyValuePair.Create(kv.Key, (System.Text.Json.Nodes.JsonNode?)kv.Value)))).ToArray()) };
             ctx.Tool("define_table_rows", h1.ToJsonString(),
                 a => FieldContext.Expect(m.DefinitionTables?.GetValueOrDefault("Hinge Definitions - Moment M3")?.Exists(r => r["Name"] == "CPM-H1") == true, "no hinge row: " + a.ToJsonString()), "tool define_table_rows, a hinge definition kept as the program's table rows");
             ctx.Refused("define_table_rows", """{"table":"Hinge Definitions - Moment M3","name":"CPM-H2","rows":[{"Nope":1}]}""", "no field", "tool define_table_rows says no to a field the table does not have");
+            }
             ctx.Tool("definition_data", "{}", a => FieldContext.Expect(a["rebar_sizes"]!.AsArray().Count > 0 && a["tables"]!.AsObject().Count > 0, "definition_data is empty: " + a.ToJsonString()), "tool definition_data reads the Define items");
         }
-        finally { modeler.Rollback(CsiProMax.Model.ModelFile.FromJson(before), unsaved); }
+        finally { modeler.Rollback(CsiProMax.Model.ModelFile.FromJson(before), unsaved); ctx.PutBack?.Invoke(); }
     }
 
     /// <summary>Whether the model is the one in the JSON snapshot, the file it was read from aside: a save into that file
@@ -490,6 +508,7 @@ public static class ModelerFieldSteps
 
     private static void Editing(FieldContext ctx, OfflineEtabs modeler)
     {
+        ctx.Snapshotting?.Invoke();
         var before = CsiProMax.Model.ModelFile.ToJson(modeler.Model);
         var unsaved = modeler.Unsaved;
         try
@@ -576,8 +595,15 @@ public static class ModelerFieldSteps
                     a => FieldContext.Expect(a["made"]!.AsArray().Count == 1, "one mirrored copy was expected: " + a.ToJsonString()),
                     "tool replicate_objects, Edit > Replicate mirror, with Replicate Assigns options");
             {
-                var p1 = m.PointAt(maxX + 40, maxY + 40); var p2 = m.PointAt(maxX + 40.00001, maxY + 40);
-                ctx.Tool("merge_joints", $$"""{"joints":[{{Q(p1.Name)}},{{Q(p2.Name)}}],"tolerance":0.001}""",
+                // Two joints of their own on a story, drawn as ETABS draws them (Draw > Draw Joints), merged as in tonight's E2
+                // (CPM-P2 into CPM-P1 at Story2). Two bare plan points with no joint on a story are no part of an ETABS model:
+                // merged, the .EDB had nothing to take, and the every-command rerun on 00-base read it as a silent drop
+                // (point 28 at 12040, 12040; 2026-12-15).
+                ctx.Tool("add_joints", $$"""{"points":[[{{N(maxX + 40)}},{{N(maxY + 40)}}],[{{N(maxX + 40.001)}},{{N(maxY + 40)}}]],"stories":[{{Q(top)}}]}""",
+                    a => FieldContext.Expect(a["joints"]!.AsArray().Count == 2, "two joints were expected: " + a.ToJsonString()),
+                    "tool add_joints, two joints for Merge Joints");
+                var p1 = m.PointAt(maxX + 40, maxY + 40); var p2 = m.PointAt(maxX + 40.001, maxY + 40);
+                ctx.Tool("merge_joints", $$"""{"joints":[{{Q(p1.Name)}},{{Q(p2.Name)}}],"tolerance":0.01}""",
                     a => FieldContext.Expect(a["merged"]!.GetValue<int>() == 1 && m.Point(p2.Name) is null, "the two joints were not merged: " + a.ToJsonString()),
                     "tool merge_joints, Edit > Merge Joints");
             }
@@ -647,6 +673,7 @@ public static class ModelerFieldSteps
         finally
         {
             modeler.Rollback(CsiProMax.Model.ModelFile.FromJson(before), unsaved);
+            ctx.PutBack?.Invoke();
             ctx.Step("the Modeler's model is as it was after the Draw and Edit checks", () => FieldContext.Expect(SameBesidesFile(modeler.Model, before), "the model was not put back"));
         }
     }
@@ -689,22 +716,31 @@ public static class ModelerFieldSteps
     /// programs open, so their scratch parts show whether each program reads them.</summary>
     private static void Analysis(FieldContext ctx, OfflineEtabs modeler)
     {
+        // SAFE has no functions and no response spectrum, time history or buckling case (ToolPrograms.SafeCaseTypes): on a
+        // SAFE model only its own cases are made (Ahmed 2026-12-17: hide what SAFE has not; the SAFE every-command test).
+        var safe = IsSafe(modeler);
+        if (!safe)
+        {
         ctx.Tool("define_function", """{"name":"CPM-RS","kind":"spectrum","from":"code","code":"ASCE 7-16","values":{"Ss":"1.0","S1":"0.4","SiteClass":"D"}}""", a => FieldContext.Expect(Int(a["points"]) > 50, "the spectrum has few points: " + a.ToJsonString()), "tool define_function, the ASCE 7-16 spectrum");
         ctx.Tool("define_function", """{"name":"CPM-TH","kind":"history","from":"sine","period":0.5,"cycles":4,"amplitude":0.2}""", a => FieldContext.Expect(Int(a["points"]) == 65, "4 cycles of 16 steps: " + a.ToJsonString()), "tool define_function, a sine history");
         ctx.Refused("define_function", """{"name":"CPM-BAD","kind":"spectrum","points":[[1,1],[0.5,1]]}""", "must go up", "tool define_function says no to periods that go back");
         // ETABS's own function forms' tables, read back by ETABS's scratch part (EtabsFunctionRoundTrip.Check).
         EtabsFunctionRoundTrip.Define(ctx);
+        }
         if (!modeler.Model.LoadCases.Exists(c => c.Name == "Modal"))
             ctx.Tool("define_load_case", """{"name":"Modal","type":"Modal - Eigen","max_modes":12}""", null, "tool define_load_case, the modal case");
-        ctx.Tool("define_load_case", """{"name":"CPM-RSX","type":"Response Spectrum","modal_case":"Modal","modal_combo":"CQC","dir_combo":"SRSS","damping":0.05,"eccentricity":0.05,"loads":[{"accel":"U1","factor":9.80665,"function":"CPM-RS"}]}""", null, "tool define_load_case, a response spectrum case");
-        ctx.Tool("define_load_case", """{"name":"CPM-THX","type":"Linear Modal History","modal_case":"Modal","steps":100,"step_size":0.02,"loads":[{"accel":"U1","factor":9.80665,"function":"CPM-TH"}]}""", null, "tool define_load_case, a linear modal history");
+        if (!safe) ctx.Tool("define_load_case", """{"name":"CPM-RSX","type":"Response Spectrum","modal_case":"Modal","modal_combo":"CQC","dir_combo":"SRSS","damping":0.05,"eccentricity":0.05,"loads":[{"accel":"U1","factor":9.80665,"function":"CPM-RS"}]}""", null, "tool define_load_case, a response spectrum case");
+        if (!safe) ctx.Tool("define_load_case", """{"name":"CPM-THX","type":"Linear Modal History","modal_case":"Modal","steps":100,"step_size":0.02,"loads":[{"accel":"U1","factor":9.80665,"function":"CPM-TH"}]}""", null, "tool define_load_case, a linear modal history");
         ctx.Tool("define_load_case", """{"name":"CPM-NLS","type":"Nonlinear Static","geometric":"P-Delta","loads":[{"pattern":"Dead","factor":1.2},{"pattern":"Live","factor":0.5}]}""", null, "tool define_load_case, a nonlinear static case with P-Delta");
-        ctx.Tool("define_load_case", """{"name":"CPM-BUCK","type":"Buckling","max_modes":3,"loads":[{"pattern":"Dead","factor":1}]}""", null, "tool define_load_case, a buckling case");
-        ctx.Refused("define_load_case", """{"name":"CPM-BAD","type":"Response Spectrum","loads":[{"accel":"U1","factor":1,"function":"CPM-TH"}]}""", "spectrum function", "tool define_load_case says no to a history in a spectrum case");
+        if (!safe) ctx.Tool("define_load_case", """{"name":"CPM-BUCK","type":"Buckling","max_modes":3,"loads":[{"pattern":"Dead","factor":1}]}""", null, "tool define_load_case, a buckling case");
+        if (safe) ctx.Refused("define_load_case", """{"name":"CPM-BAD","type":"Response Spectrum","loads":[{"accel":"U1","factor":1,"function":"CPM-TH"}]}""", "has no Response Spectrum load case", "tool define_load_case says SAFE has no response spectrum case");
+        else ctx.Refused("define_load_case", """{"name":"CPM-BAD","type":"Response Spectrum","loads":[{"accel":"U1","factor":1,"function":"CPM-TH"}]}""", "spectrum function", "tool define_load_case says no to a history in a spectrum case");
         ctx.Tool("define_mass_source", """{"elements":true,"loads":[{"pattern":"Live","factor":0.25}]}""", _ => FieldContext.Expect(CsiProMax.Lateral.MassSource.Of(modeler.Model).Loads.Count == 1, "the mass source has no Live"), "tool define_mass_source, the elements and a quarter of the live load");
         ctx.Tool("define_pdelta", """{"method":"non-iterative"}""", _ => FieldContext.Expect(CsiProMax.Model.AnalysisDefs.PDelta(modeler.Model).Method == "non-iterative", "P-Delta was not set"), "tool define_pdelta, non-iterative from the mass");
         // Analyze > Set Load Cases to Run: the buckling case left out, then every case runs again.
-        ctx.Tool("set_load_cases_to_run", """{"not_run":["CPM-BUCK"]}""", _ => FieldContext.Expect(!CsiProMax.Model.RunCases.Runs(modeler.Model, "CPM-BUCK") && CsiProMax.Model.RunCases.NotRun(modeler.Model).Count == 1, "CPM-BUCK is still set to run"), "tool set_load_cases_to_run leaves the buckling case out");
+        // On a SAFE model (no buckling case) the nonlinear static case is left out instead.
+        var leftOut = safe ? "CPM-NLS" : "CPM-BUCK";
+        ctx.Tool("set_load_cases_to_run", $$"""{"not_run":["{{leftOut}}"]}""", _ => FieldContext.Expect(!CsiProMax.Model.RunCases.Runs(modeler.Model, leftOut) && CsiProMax.Model.RunCases.NotRun(modeler.Model).Count == 1, $"{leftOut} is still set to run"), safe ? "tool set_load_cases_to_run leaves the nonlinear static case out" : "tool set_load_cases_to_run leaves the buckling case out");
         ctx.Tool("set_load_cases_to_run", """{"all":true}""", _ => FieldContext.Expect(CsiProMax.Model.RunCases.NotRun(modeler.Model).Count == 0, "a case is still set not to run"), "tool set_load_cases_to_run runs every case again");
         // Define > Load Cases' arrows: CPM-BUCK to the top and back to the end (the order ETABS 23.2's E6 save keeps).
         {
@@ -736,7 +772,7 @@ public static class ModelerFieldSteps
         {
             // A model with no load set on any slab (a new model, a small one) first gets one (Define > Shell Uniform Load
             // Sets) on that slab, so None takes off a set that is there and the step changes the model.
-            if (!modeler.Model.AreaLoads.Exists(l => l.Tokens.Contains("\"UNIFLOADSET\"")))
+            if (!modeler.Model.AreaLoads.Exists(l => l.Tokens.Contains("\"UNIFLOADSET\"")) && !IsSafe(modeler))
             {
                 // Steps of their own, so a refusal is a failed step and the rest of the run goes on.
                 var deadPattern = modeler.Model.LoadPatterns.FirstOrDefault(x => x.Name == "Dead")?.Name ?? modeler.Model.LoadPatterns.FirstOrDefault(x => x.Type.Equals("Dead", StringComparison.OrdinalIgnoreCase))?.Name ?? "Dead";
@@ -748,8 +784,8 @@ public static class ModelerFieldSteps
         ctx.Tool("analysis_definitions", "{}", a =>
         {
             var cases = a["load_cases"]!.AsArray().Select(c => c!["name"]!.GetValue<string>()).ToHashSet();
-            FieldContext.Expect(Cases.All(cases.Contains), "the cases are not all listed: " + string.Join(", ", cases));
-            FieldContext.Expect(a["functions"]!.AsArray().Any(f => f!["name"]!.GetValue<string>() == "CPM-RS"), "CPM-RS is not listed");
+            FieldContext.Expect((IsSafe(modeler) ? ["CPM-NLS"] : Cases).All(cases.Contains), "the cases are not all listed: " + string.Join(", ", cases));
+            FieldContext.Expect(IsSafe(modeler) || a["functions"]!.AsArray().Any(f => f!["name"]!.GetValue<string>() == "CPM-RS"), "CPM-RS is not listed");
         });
         ModelText(ctx, modeler);
         Properties(ctx, modeler);
@@ -806,6 +842,15 @@ public static class ModelerFieldSteps
                 ctx.Tool("define_moving_case", """{"name":"CPM-MOVE","assignments":[{"class":"CPM-CLASS","lanes":["CPM-LANE"]}]}""", null, "tool define_moving_case");
                 ctx.Refused("define_vehicle_class", """{"name":"CPM-CLASS","delete":true}""", "CPM-MOVE", "tool define_vehicle_class says no to deleting a class a case uses");
             }
+            // Listed while the model is made for SAP2000, which holds them: an ETABS model takes none, so a model read from an
+            // .EDB is read again without them once it is ETABS's again, and the one check at the end asked for them there
+            // (every-command test on 00-base and the run copy, 2026-12-16).
+            ctx.Tool("extra_definitions", "{}", a =>
+            {
+                FieldContext.Expect(a["constraints"]!.AsArray().Count >= 2 && a["vehicles"]!.AsArray().Count >= 2,
+                    $"not all listed: {a["constraints"]!.AsArray().Count} constraints, {a["vehicles"]!.AsArray().Count} vehicles: " + a.ToJsonString());
+                if (joints.Count == 2) FieldContext.Expect(a["constraints"]!.AsArray().FirstOrDefault(c => (string?)c!["name"] == "CPM-BODY")?["joints"]?.AsArray().Count == 2, "CPM-BODY's joints are not listed");
+            }, "tool extra_definitions lists SAP2000's constraints and vehicles");
         });
         ctx.Tool("define_strip", """{"name":"CPM-STRIP","layer":"A","points":[[0,2.5],[12,2.5]],"width_left":1,"width_right":1}""", null, "tool define_strip, a hand-drawn strip for SAFE");
         ctx.Refused("define_strip", """{"name":"CPM-BAD","points":[[0,0]],"width_left":1}""", "two points", "tool define_strip says no to a strip of one point");
@@ -828,9 +873,13 @@ public static class ModelerFieldSteps
             a => FieldContext.Expect(((string?)a["losses"])?.StartsWith("Detailed", StringComparison.Ordinal) == true, "not detailed losses: " + a.ToJsonString()), "tool draw_tendon, a parabola with detailed losses");
         var slabStory = CsiProMax.Model.SlabDefs.Tendons(modeler.Model).Find(t => t.Name == "CPM-TEN")?.Story ?? "";
         var at = modeler.Model.Points.Find(p => p.Below == 0 && Math.Abs(p.X) < 1e-6 && Math.Abs(p.Y - 2.5) < 1e-6)?.Name ?? "";
-        ctx.Tool("set_punching_overwrite", """{"point":""" + Q(at) + ""","story":""" + Q(slabStory) + ""","location":"Edge","perimeter":[[-0.3,-0.3],[0.3,-0.3],[0.3,0.3],[-0.3,0.3]],""" +
+        ctx.Tool("set_punching_overwrite", """{"point":""" + Q(at) + ""","story":""" + Q(slabStory) + ""","location":"Edge 1","perimeter":[[-0.3,-0.3],[0.3,-0.3],[0.3,0.3],[-0.3,0.3]],""" +
             """ "reinforcement":{"type":"Stud Rails","pattern":"Radial","fy":420000,"diameter":0.01,"spacing":0.08}}""",
             a => FieldContext.Expect((string?)a["perimeter"] == "4 corners", "not the user perimeter: " + a.ToJsonString()), "tool set_punching_overwrite, a user perimeter with stud rails");
+        // Listed right after it is set: a save into ETABS's .EDB refuses the overwrite by name (its own row says so) and the
+        // model is read again before the next change, so the check at the end no longer found it (every-command test, 2026-12-16).
+        ctx.Tool("extra_definitions", "{}", a => FieldContext.Expect(a["punching_overwrites"]!.AsArray().Count >= 1, "the punching overwrite is not listed: " + a.ToJsonString()),
+            "tool extra_definitions lists the punching overwrite");
         ctx.Refused("set_punching_overwrite", """{"point":""" + Q(at) + ""","story":""" + Q(slabStory) + ""","reinforcement":{"type":"Stud Rails"}}""", "yield stress", "tool set_punching_overwrite says no to studs with no size");
         ctx.Tool("draw_opening", """{"name":"CPM-OPEN","story":""" + Q(slabStory) + ""","points":[[4,1],[5,1],[5,2],[4,2]]}""", null, "tool draw_opening");
         ctx.Refused("draw_opening", """{"name":"CPM-BADO","story":""" + Q(slabStory) + ""","points":[[4,1],[5,1]]}""", "3 corners", "tool draw_opening says no to two corners");
@@ -840,18 +889,28 @@ public static class ModelerFieldSteps
             a => FieldContext.Expect((string?)a["released"] == "shear left, moment left", "not the release asked for: " + a.ToJsonString()), "tool set_slab_line_release, on a null line it draws");
         ctx.Refused("set_slab_line_release", """{"name":"CPM-LR"}""", "at least one", "tool set_slab_line_release says no to a release of nothing");
         // 0.4.58 full field test: a null line drawn on the beam at x = 6 made ETABS stop opening the .e2k on its "Log".
-        ctx.Refused("set_slab_line_release", """{"name":"CPM-LR3","story":""" + Q(slabStory) + ""","points":[[6,0],[6,5]],"shear_left":true}""", "on top of another", "tool set_slab_line_release says no to a null line on top of a beam");
+        // On a beam the model has at that story: the scratch model's beam at x = 6, or the real model's own (every-command
+        // test on 00-base, 2026-12-14: nothing was at x = 6 there, so the line went through).
+        var beamUnder = modeler.Model.LineAssigns.Where(x => x.Story == slabStory).Select(x => modeler.Model.Lines.Find(l => l.Label == x.Label))
+            .Select(l => l is null ? ((CsiProMax.Model.PlanPoint? I, CsiProMax.Model.PlanPoint? J)?)null : (modeler.Model.Point(l.PointI), modeler.Model.Point(l.PointJ)))
+            .FirstOrDefault(e => e is { I: { Below: 0 } pi, J: { Below: 0 } pj } && (Math.Abs(pi.X - pj.X) + Math.Abs(pi.Y - pj.Y)) > 1e-6);
+        if (beamUnder is { I: { } bi, J: { } bj })
+            ctx.Refused("set_slab_line_release", $$"""{"name":"CPM-LR3","story":{{Q(slabStory)}},"points":[[{{bi.X.ToString(System.Globalization.CultureInfo.InvariantCulture)}},{{bi.Y.ToString(System.Globalization.CultureInfo.InvariantCulture)}}],[{{bj.X.ToString(System.Globalization.CultureInfo.InvariantCulture)}},{{bj.Y.ToString(System.Globalization.CultureInfo.InvariantCulture)}}]],"shear_left":true}""", "on top of another", "tool set_slab_line_release says no to a null line on top of a beam");
         ctx.Tool("define_material_data", """{"name":"CPM-REBAR","type":"Rebar","values":{"E":200000000,"FY":420000,"FU":620000}}""", null, "tool define_material_data, a rebar material");
         var bar = CsiProMax.Model.DefineTables.RebarSizes(modeler.Model).Select(x => x.Name).FirstOrDefault() ?? "16";
         ctx.Tool("draw_slab_rebar", """{"name":"CPM-SR","story":""" + Q(slabStory) + ""","from":[1,1.5],"to":[5,1.5],"width_left":0.5,"width_right":0.5,"vertical_offset":0.03,"layer":"A","bar_size":""" + Q(bar) + ""","material":"CPM-REBAR","total_bars":6}""",
-            a => FieldContext.Expect(((string?)a["bars"])?.StartsWith("6 x", StringComparison.Ordinal) == true, "not 6 bars: " + a.ToJsonString()), "tool draw_slab_rebar, six bars in a band");
+                a => FieldContext.Expect(((string?)a["bars"])?.StartsWith("6 x", StringComparison.Ordinal) == true, "not 6 bars: " + a.ToJsonString()), "tool draw_slab_rebar, six bars in a band");
         ctx.Refused("draw_slab_rebar", """{"name":"CPM-SR2","story":""" + Q(slabStory) + ""","from":[1,1.5],"to":[5,1.5],"width_left":0.5,"bar_size":""" + Q(bar) + ""","material":"CPM-REBAR","total_bars":6,"max_spacing":0.2}""", "not both", "tool draw_slab_rebar says no to both a number of bars and a spacing");
+        ctx.Tool("draw_panel_object", """{"kind":"slab_panel","name":"CPM-SP","story":""" + Q(slabStory) + ""","points":[[0,0],[5,0],[5,4]]}""", null, "tool draw_panel_object, a slab panel");
+        ctx.Tool("draw_panel_object", """{"kind":"slab_panel","name":"CPM-SP","delete":true}""", null, "tool draw_panel_object, the slab panel deleted");
         ctx.Tool("extra_definitions", "{}", a =>
         {
             // At least the ones the steps made (a real model may hold its own as well).
-            FieldContext.Expect(a["constraints"]!.AsArray().Count >= 2 && a["vehicles"]!.AsArray().Count >= 2 && a["strips"]!.AsArray().Count >= 1 && a["tendons"]!.AsArray().Count >= 2 && a["tendons"]!.AsArray().Any(t => t!["shape"]!.AsArray().Count > 2)
-                && a["punching_overwrites"]!.AsArray().Count >= 1 && a["openings"]!.AsArray().Count >= 1 && a["slab_line_releases"]!.AsArray().Count >= 1 && a["slab_rebar"]!.AsArray().Count >= 1, "not all listed: " + a.ToJsonString());
-            if (joints.Count == 2) FieldContext.Expect(a["constraints"]![0]!["joints"]!.AsArray().Count == 2, "CPM-BODY's joints are not listed");
+            // SAP2000's constraints and vehicles and the punching overwrite are listed where the model holds them (above).
+            int N(string key) => a[key]!.AsArray().Count;
+            FieldContext.Expect(N("strips") >= 1 && N("tendons") >= 2 && a["tendons"]!.AsArray().Any(t => t!["shape"]!.AsArray().Count > 2)
+                && N("openings") >= 1 && N("slab_line_releases") >= 1 && N("slab_rebar") >= 1,
+                $"not all listed: {N("strips")} strips, {N("tendons")} tendons, {N("openings")} openings, {N("slab_line_releases")} slab line releases, {N("slab_rebar")} slab rebar: " + a.ToJsonString());
         });
     }
 
@@ -887,6 +946,27 @@ public static class ModelerFieldSteps
     /// beam, and a spring under a base joint. Their names start with CPM- so the program checks can find them.</summary>
     public static readonly string[] Shapes = ["CPM-W", "CPM-PIPE", "CPM-ANGLE"];
 
+    /// <summary>The steel shapes the steps make on a program's model: SAFE has no pipe or angle (ToolPrograms.SafeFrameShapes).</summary>
+    public static string[] ShapesOf(string target) => target == CsiProMax.Model.ProgramOptions.Safe ? ["CPM-W"] : Shapes;
+
+    /// <summary>define_frame_shape's arguments for the steel pipe and angle above, by name: SAP2000's Auto Selection Sections
+    /// form lists them too (SapFormRoundTrip.Define).</summary>
+    internal static readonly Dictionary<string, string> SteelShape = new(StringComparer.Ordinal)
+    {
+        ["CPM-PIPE"] = """{"name":"CPM-PIPE","shape":"Steel Pipe","material":"CPM-S355","dims":{"D":0.3,"TW":0.01}}""",
+        ["CPM-ANGLE"] = """{"name":"CPM-ANGLE","shape":"Steel Angle","material":"CPM-S355","dims":{"D":0.1,"B":0.1,"TF":0.01,"TW":0.01}}""",
+    };
+
+    /// <summary>The segments of a nonprismatic section: its table's rows as the Engine keeps them, or its NONPRISMATICSECTION
+    /// lines as ETABS's .e2k says them, which a save into the .EDB turns the rows into (EdbSave.NonprismaticLines) and an
+    /// .EDB read gives (every-command test on 00-base, 2026-12-16: the check counted the one placeholder row after the save).</summary>
+    internal static int NonprismaticSegments(CsiProMax.Model.StructuralModel m, string name)
+    {
+        if (m.FrameSections.Find(s => s.Name == name) is not { } section) return 0;
+        if (section.Tables is not null) return CsiProMax.Model.FrameTableShapes.Rows(section).Count;
+        return m.Passthrough.SelectMany(p => p.Lines).Count(l => CsiProMax.E2k.E2kText.Tokenize(l) is { Count: > 1 } t && t[0] == "NONPRISMATICSECTION" && CsiProMax.E2k.E2kText.Unquote(t[1]) == name);
+    }
+
     private static void Properties(FieldContext ctx, OfflineEtabs modeler)
     {
         // The whole Material Property Data form (Ahmed 2026-11-26): nonlinear data by the .e2k's keywords, and damping and
@@ -894,23 +974,46 @@ public static class ModelerFieldSteps
         ctx.Tool("define_material_data", """{"name":"CPM-S355","type":"Steel","grade":"S355","values":{"WEIGHTPERVOLUME":77,"E":210000000,"U":0.3,"FY":355000,"FU":510000,"STRAINATHARDENING":0.02,"CPTENSION":0.06},"texts":{"HYSTYPE":"Kinematic","SSTYPE":"Simple"},"tables":{"Damping Parameters":[{"ModalRatio":"0.02"}],"General":[{"Notes":"CPM field test steel"}]}}""",
             _ => FieldContext.Expect(modeler.Model.Materials.Exists(m => m.Name == "CPM-S355" && m.Type == "Steel" && m.Tables is not null), "CPM-S355 is not a steel with its table rows in the model"));
         ctx.Refused("define_material_data", """{"name":"CPM-BAD","type":"Steel","values":{"E":200000000,"FY":355000,"FU":100}}""", "Fu at least Fy", "tool define_material_data says no to Fu below Fy");
-        ctx.Tool("define_frame_shape", """{"name":"CPM-W","shape":"Steel I/Wide Flange","material":"CPM-S355","dims":{"D":0.5,"B":0.2,"TF":0.016,"TW":0.01},"modifiers":{"I3MOD":0.9},"extras":{"Color":"Cyan","Notes":"field check","FilletRad":"0.012"}}""", null, "tool define_frame_shape, a steel I with a modifier, colour, notes and fillet radius");
+        // The sizes in the model's own length unit: in 00-base, a model in millimetres, 0.5 made a steel I half a millimetre
+        // deep, refused for its size (every-command rerun, 2026-12-22).
+        string InModelUnits(string json)
+        {
+            var part = JsonNode.Parse(json)!;
+            var perMetre = 1 / (CsiProMax.Model.ModelUnits.LengthM(modeler.Model.Units.Length) ?? 1);
+            foreach (var (key, size) in part["dims"]!.AsObject().ToList()) part["dims"]![key] = Math.Round(size!.GetValue<double>() * perMetre, 9);
+            if (part["extras"]?["FilletRad"] is { } radius) part["extras"]!["FilletRad"] = CsiProMax.E2k.E2kText.Number(Math.Round(double.Parse(radius.GetValue<string>(), System.Globalization.CultureInfo.InvariantCulture) * perMetre, 9));
+            return part.ToJsonString();
+        }
+        ctx.Tool("define_frame_shape", InModelUnits("""{"name":"CPM-W","shape":"Steel I/Wide Flange","material":"CPM-S355","dims":{"D":0.5,"B":0.2,"TF":0.016,"TW":0.01},"modifiers":{"I3MOD":0.9},"extras":{"Color":"Cyan","Notes":"field check","FilletRad":"0.012"}}"""), null, "tool define_frame_shape, a steel I with a modifier, colour, notes and fillet radius");
         ctx.Tool("section_properties", """{"shape":"Steel I/Wide Flange","dims":{"D":0.5,"B":0.2,"TF":0.016,"TW":0.01}}""", a =>
             FieldContext.Expect(Math.Abs(a["A"]!.GetValue<double>() - (2 * 0.2 * 0.016 + 0.468 * 0.01)) < 1e-9, "the area of a 500x200 I is not 2*200*16 + 468*10 mm2: " + a.ToJsonString()), "tool section_properties, a steel I's area");
-        ctx.Tool("define_frame_shape", """{"name":"CPM-PIPE","shape":"Steel Pipe","material":"CPM-S355","dims":{"D":0.3,"TW":0.01}}""", null, "tool define_frame_shape, a pipe");
-        ctx.Tool("define_frame_shape", """{"name":"CPM-ANGLE","shape":"Steel Angle","material":"CPM-S355","dims":{"D":0.1,"B":0.1,"TF":0.01,"TW":0.01}}""", null, "tool define_frame_shape, an angle");
-        ctx.Refused("define_frame_shape", """{"name":"CPM-BAD","shape":"Steel Pipe","material":"CPM-S355","dims":{"D":0.3}}""", "needs TW", "tool define_frame_shape says no to a missing dimension");
+        // SAFE has no pipe, angle or nonprismatic section (ToolPrograms.SafeFrameShapes; Ehab's SAFE 20.1 picture, 2026-12-21),
+        // so a SAFE model leaves these steps out.
+        if (!IsSafe(modeler))
+        {
+            ctx.Tool("define_frame_shape", InModelUnits(SteelShape["CPM-PIPE"]), null, "tool define_frame_shape, a pipe");
+            ctx.Tool("define_frame_shape", InModelUnits(SteelShape["CPM-ANGLE"]), null, "tool define_frame_shape, an angle");
+            ctx.Refused("define_frame_shape", """{"name":"CPM-BAD","shape":"Steel Pipe","material":"CPM-S355","dims":{"D":0.3}}""", "needs TW", "tool define_frame_shape says no to a missing dimension");
+        }
         // The shapes the .e2k has no line for, kept by their ETABS table fields (FrameTableShapes); the ETABS part reads them back.
         var concTrap = modeler.Model.Materials.FirstOrDefault(m => m.IsConcrete)?.Name ?? "";
         ctx.Tool("define_frame_shape", """{"name":"CPM-TRAP","shape":"Concrete Trapezoid","material":""" + Q(concTrap) + ""","extras":{"t3":"0.6","t2":"0.4","t2b":"0.3","Color":"Red"}}""",
             _ => FieldContext.Expect(modeler.Model.FrameSections.Find(s => s.Name == "CPM-TRAP")?.Shape == "Concrete Trapezoid", "CPM-TRAP is not a trapezoid in the model"), "tool define_frame_shape, a concrete trapezoid by its table fields");
-        ctx.Tool("define_frame_shape", """{"name":"CPM-NP","shape":"Nonprismatic","rows":[{"StartSect":"CPM-W","EndSect":"CPM-W","LengthType":"Proportional","Length":"1","EI33Var":"Parabolic","EI22Var":"Linear"},{"StartSect":"CPM-W","EndSect":"CPM-PIPE","LengthType":"Proportional","Length":"1","EI33Var":"Linear","EI22Var":"Linear"}]}""",
-            _ => FieldContext.Expect(CsiProMax.Model.FrameTableShapes.Rows(modeler.Model.FrameSections.Find(s => s.Name == "CPM-NP")!).Count == 2, "CPM-NP does not have its 2 segments"), "tool define_frame_shape, a nonprismatic section of 2 segments");
-        ctx.Tool("frame_section_to_sd", """{"name":"CPM-ANGLE","convert":false}""",
+        // The segments are the concrete beam and column sections the steps made first (CPM-B250x500, CPM-C400), not the steel
+        // shapes above: a save into ETABS's .EDB refuses CPM-W and CPM-PIPE by name (their shear areas and outline are not
+        // known exactly), and the nonprismatic section on them then failed for their refusal, not its own (every-command
+        // test on 00-base and the run copy, 2026-12-16).
+        if (!IsSafe(modeler))
+            ctx.Tool("define_frame_shape", """{"name":"CPM-NP","shape":"Nonprismatic","rows":[{"StartSect":"CPM-B250x500","EndSect":"CPM-B250x500","LengthType":"Proportional","Length":"1","EI33Var":"Parabolic","EI22Var":"Linear"},{"StartSect":"CPM-B250x500","EndSect":"CPM-C400","LengthType":"Proportional","Length":"1","EI33Var":"Linear","EI22Var":"Linear"}]}""",
+                _ => FieldContext.Expect(NonprismaticSegments(modeler.Model, "CPM-NP") == 2, "CPM-NP does not have its 2 segments"), "tool define_frame_shape, a nonprismatic section of 2 segments");
+        // Copy to SD Section of the concrete beam section the steps made first (CPM-B250x500, a rectangle with beam rebar, as
+        // ETABS 23.2 copied ConcBm in tonight's E1), not of CPM-ANGLE: a save into the .EDB refuses the angle by name (its
+        // shear areas are not known exactly), and the copy then failed for that, not its own (every-command test, 2026-12-16).
+        ctx.Tool("frame_section_to_sd", """{"name":"CPM-B250x500","convert":false}""",
             // ETABS 23.2 names the copy FSec1 (the first free FSec<n>), not SD + its name (V03 of the big test, 2026-12-06).
             a => FieldContext.Expect(a["name"]?.GetValue<string>() is { } made && made.StartsWith("FSec", StringComparison.Ordinal)
                 && modeler.Model.FrameSections.Find(s => s.Name == made)?.Shape == "SD Section"
-                && CsiProMax.Model.SectionDesigner.Lines(modeler.Model, made).Count == 2, "Copy to SD Section made no FSec<n> holding CPM-ANGLE's shape: " + a.ToJsonString()), "tool frame_section_to_sd, Copy to SD Section");
+                && CsiProMax.Model.SectionDesigner.Lines(modeler.Model, made).Count == 2, "Copy to SD Section made no FSec<n> holding CPM-B250x500's shape: " + a.ToJsonString()), "tool frame_section_to_sd, Copy to SD Section");
         // ETABS's Define > Load Patterns (every auto seismic and wind code) and Define > Load Cases forms, as the forms set them;
         // the ETABS part reads every value back (EtabsFormRoundTrip.Check).
         EtabsFormRoundTrip.Define(ctx, modeler);
@@ -942,13 +1045,13 @@ public static class ModelerFieldSteps
         // Analyze and Design forms with the program's own items (Ahmed 2026-11-27): a design code's preferences and
         // Set Active Degrees of Freedom, as rows of the program's tables, put into the program with the model.
         ctx.Tool("program_forms", "{}", null, "tool program_forms, the Analyze and Design menu forms");
-        var (fDesign, fCode, fTable) = modeler.Model.Target switch
+        var (fDesign, fCode, fTable, fValues) = modeler.Model.Target switch
         {
-            "sap2000" => ("steel", "AISC 360-16", "Preferences - Steel Design - AISC 360-16"),
-            "safe" => ("slab", "ACI 318-19", "Concrete Slab Design Preferences - ACI 318-19"),
-            _ => ("steel", "AISC 360-16", "Steel Frame Design Preferences - AISC 360-16"),
+            "sap2000" => ("steel", "AISC 360-16", "Preferences - Steel Design - AISC 360-16", """{"PatLLF":"0.7"}"""),
+            "safe" => ("slab", "ACI 318-19", "Concrete Slab Design Preferences - ACI 318-19", """{"PhiShear":"0.7"}"""), // SAFE has no PatLLF in this table
+            _ => ("steel", "AISC 360-16", "Steel Frame Design Preferences - AISC 360-16", """{"PatLLF":"0.7"}"""),
         };
-        ctx.Tool("set_program_form", $$$"""{"design":{{{Q(fDesign)}}},"code":{{{Q(fCode)}}},"table":{{{Q(fTable)}}},"values":{"PatLLF":"0.7"}}""", null, "tool set_program_form, a design code and one of its preferences");
+        ctx.Tool("set_program_form", $$$"""{"design":{{{Q(fDesign)}}},"code":{{{Q(fCode)}}},"table":{{{Q(fTable)}}},"values":{{{fValues}}}}""", null, "tool set_program_form, a design code and one of its preferences");
         var dofTable = CsiProMax.Model.ProgramForms.AnalysisForms(modeler.Model.Target).Select(f => f.Table).FirstOrDefault(t => t.Contains("Degrees of Freedom", StringComparison.Ordinal));
         if (dofTable is not null)
             ctx.Tool("set_program_form", $$$"""{"table":{{{Q(dofTable)}}},"values":{"UX":"Yes","UY":"Yes","UZ":"Yes","RX":"Yes","RY":"Yes","RZ":"No"}}""", null, "tool set_program_form, Set Active Degrees of Freedom");
@@ -993,13 +1096,19 @@ public static class ModelerFieldSteps
                 && CsiProMax.Model.ProgramForms.OverwriteTables("etabs", "shear_wall", wCode).FirstOrDefault() is { } pierTable
                 && PierOnWall(modeler.Model) is var (pierName, pierStory) && !string.IsNullOrEmpty(pierName))
                 ctx.Tool("define_table_rows", """{"table":""" + Q(pierTable) + ""","name":""" + Q(pierName) + ""","rows":[{"Story":""" + Q(pierStory) + ""","LLRF":"0.9"}]}""", null, "tool define_table_rows, a pier's shear wall design overwrite (View/Revise Pier Overwrites)");
-            ctx.Tool("assign_frame_data", """{"objects":[""" + obj + """],"hinges":[{"at":0.05,"dof":"M3"},{"at":0.95,"dof":"M3"},{"at":0.5,"dof":"V2"}]}""", null, "tool assign_frame_data, auto hinges at both ends and a shear hinge");
+// SAFE has no nonlinear hinges (Ahmed 2026-12-17: hidden on a SAFE model).
+            if (!IsSafe(modeler))
+            {
+                        ctx.Tool("assign_frame_data", """{"objects":[""" + obj + """],"hinges":[{"at":0.05,"dof":"M3"},{"at":0.95,"dof":"M3"},{"at":0.5,"dof":""" + Q(modeler.Model.Target is "sap2000" or "safe" ? "V2" : "M3") + """}]}""", null, "tool assign_frame_data, auto hinges at both ends and a third at midspan (M3 in ETABS, whose ASCE 41-17 beam table has no V2)"); // ETABS itself
             ctx.Refused("assign_frame_data", """{"objects":[""" + obj + """],"hinges":[{"at":1.5,"dof":"M3"}]}""", "0 to 1", "tool assign_frame_data says no to a hinge beyond the member");
             ctx.Tool("property_definitions", """{"objects":[""" + obj + """]}""", a =>
                 FieldContext.Expect(a["objects"]![0]!["hinges"]!.AsArray().Count == 3, "the beam does not show its 3 hinges: " + a["objects"]!.ToJsonString()), "tool property_definitions, the beam's hinges");
+            }
             // Assign > Frame items the .e2k has no keyword for, as rows of ETABS's own tables (Ahmed 2026-11-26: every button).
             ctx.Tool("assign_frame_data", """{"objects":[""" + obj + """],"tables":{"Frame Assignments - Additional Mass":[{"AddedMass":"0.05"}],"Frame Assignments - Output Stations":[{"StationOpt":"Min Stations","MinStations":"7"}]}}""",
-                _ => FieldContext.Expect(CsiProMax.Model.AssignTables.Row(beam, "Frame Assignments - Additional Mass").GetValueOrDefault("AddedMass") == "0.05", "the beam's added mass is not kept"),
+                // The beam as the model holds it now: a save into the program's own file takes the file's assignments in place of
+                // the ones the step began with (every-command test on 00-base, 2026-12-14).
+                _ => FieldContext.Expect(CsiProMax.Model.AssignTables.Row(modeler.Model.LineAssigns.Find(x => x.Label == beam.Label && x.Story == beam.Story) ?? beam, "Frame Assignments - Additional Mass").GetValueOrDefault("AddedMass") == "0.05", "the beam's added mass is not kept"),
                 "tool assign_frame_data, added mass and output stations by the program's assignment tables");
             ctx.Refused("assign_frame_data", """{"objects":[""" + obj + """],"tables":{"Frame Assignments - Additional Mass":[{"Mass":"1"}]}}""", "no field", "tool assign_frame_data says no to a field the table does not have");
         }
@@ -1019,16 +1128,25 @@ public static class ModelerFieldSteps
         {
             ctx.Tool("assign_joint_data", """{"objects":[""" + Q(support.Point + "@" + support.Story) + """],"spring":"CPM-PS"}""", null, "tool assign_joint_data, a spring under a support");
             ctx.Tool("assign_joint_data", """{"objects":[""" + Q(support.Point + "@" + support.Story) + """],"tables":{"Joint Assignments - Additional Mass":[{"MassXY":"1.5","MassZ":"0"}]}}""", null, "tool assign_joint_data, added mass by the program's assignment table");
-            // SAP2000's joint panel zone (its own table, PR 207), at the top of the support's column.
+            // SAP2000's joint panel zone (its own table, PR 207), at the top of the support's column. SAFE has no panel zones
+            // (assign_joint_data refuses one there, Ahmed 2026-12-21), so a SAFE model leaves the step out.
             var above = modeler.Stories().Count > 1 ? modeler.Stories()[1].Name : support.Story;
-            ctx.Tool("assign_joint_data", """{"objects":[""" + Q(support.Point + "@" + above) + """],"tables":{"Joint Panel Zone Assignments":[{"PZFrom":"Elastic","DoublerPl":"0","PZConnect":"Beams to Other Objects","AxesFrom":"Column"}]}}""",
+            if (modeler.Model.Target != CsiProMax.Model.ProgramOptions.Safe)
+                ctx.Tool("assign_joint_data", """{"objects":[""" + Q(support.Point + "@" + above) + """],"tables":{"Joint Panel Zone Assignments":[{"PZFrom":"Elastic","DoublerPl":"0","PZConnect":"Beams to Other Objects","AxesFrom":"Column"}]}}""",
                 null, "tool assign_joint_data, a joint panel zone");
         }
         ctx.Tool("define_link", """{"name":"CPM-LINK","type":"RUBBER ISOLATOR","dofs":{"U1":{"stiffness":500000},"U2":{"stiffness":1000,"damping":20},"U3":{"stiffness":1000,"damping":20}}}""", null, "tool define_link, a rubber isolator");
         ctx.Refused("define_link", """{"name":"CPM-BAD","type":"SPRINGY","dofs":{"U1":{"stiffness":1}}}""", "link type", "tool define_link says no to a type the programs do not have");
         ctx.Tool("property_definitions", "{}", a =>
         {
-            FieldContext.Expect(a["frame_sections"]!.AsArray().Count(s => Shapes.Contains(s!["name"]!.GetValue<string>())) == Shapes.Length, "the new sections are not all listed");
+            // Every frame section the model holds, the steel shapes above among them. On a model saved into ETABS's .EDB after
+            // each change the shapes are not there when that save refused them by name (their own rows say so), and the
+            // check asked for them all the same, failing for their refusal (every-command test, 2026-12-16).
+            var shapes = ShapesOf(modeler.Model.Target);
+            var listed = a["frame_sections"]!.AsArray().Select(s => s!["name"]!.GetValue<string>()).ToHashSet(StringComparer.Ordinal);
+            var held = modeler.Model.FrameSections.Select(s => s.Name).ToList();
+            FieldContext.Expect(held.All(listed.Contains) && shapes.Where(held.Contains).All(listed.Contains) && (modeler.Model.OpenedFrom is not null || shapes.All(held.Contains)),
+                "the new sections are not all listed: missing " + string.Join(", ", held.Concat(shapes).Distinct().Where(x => !listed.Contains(x))));
             FieldContext.Expect(a["springs"]!.AsArray().Count >= 2, "the springs are not listed");
         });
     }
@@ -1188,6 +1306,9 @@ public static class ModelerFieldSteps
                 Same(ctx, a, "the old .cpm");
                 FieldContext.Expect(modeler.Model.Target == "sap2000", $"the old .cpm of a SAP2000 model opened for {modeler.Model.Target}");
             }, "tool open_model_file opens an old .cpm, for the program it holds");
+            // SAP2000's saved model settings (.sdbi): the list as it is on this PC, and nothing written to its folder.
+            ctx.Tool("list_model_settings", "{}", a => FieldContext.Expect(a["settings"] is System.Text.Json.Nodes.JsonArray && a["folder"] is not null, "no list of settings: " + a.ToJsonString()));
+            ctx.Refused("save_model_settings", """{"name":"a/b"}""", "cannot be a file's name", "tool save_model_settings says no to a name no file can have");
             ctx.Tool("save_model", "{}", _ =>
             {
                 var now = Path.ChangeExtension(old, CsiProMax.Model.ModelFile.Sap2000);

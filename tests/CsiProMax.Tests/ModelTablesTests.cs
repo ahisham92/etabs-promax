@@ -100,6 +100,7 @@ static class ModelTablesTests
                 var back = ModelEdit.New("Tables");
                 var result = ModelTables.Import(back, TableTools.Read(path));
                 Equal(ModelTables.Names.Length, result.Read.Count, "every table was read");
+                var was = E2kWriter.SavedAt;
                 E2kWriter.SavedAt = new DateTime(2026, 11, 25, 12, 0, 0);
                 try
                 {
@@ -108,7 +109,7 @@ static class ModelTablesTests
                     var diff = a.Zip(b).Select((p, i) => (p, i)).FirstOrDefault(x => x.p.First != x.p.Second);
                     Check(a.Length == b.Length && diff.p.First is null, $"the .e2k is the same (line {diff.i + 1}: '{diff.p.First?.Trim()}' vs '{diff.p.Second?.Trim()}'; {a.Length} vs {b.Length} lines)");
                 }
-                finally { E2kWriter.SavedAt = null; }
+                finally { E2kWriter.SavedAt = was; }
             }
             finally { File.Delete(path); }
         });
@@ -258,8 +259,10 @@ static class ModelerWindowTests
                 // greyed out where the check reaches it is a failure.
                 var skipped = seen.Items.Where(i => i.Skipped).Select(i => i.Name).ToList();
                 Check(skipped.Count == 0, "items left out: " + string.Join(", ", skipped));
-                foreach (var must in new[] { "File > Open...", "Tables from Excel (.xlsx)...", "Print the active window..." })
+                foreach (var must in new[] { "File > Open...", "Tables from Excel (.xlsx)..." })
                     Check(seen.Items.Any(i => i.Ok && !i.Skipped && i.Name.Contains(must, StringComparison.Ordinal)), must + " was not run");
+                // Print is SAP2000's "Print Graphics" (File menu.jpg, 2026-12-16) or SAFE's "Print the active window...", whichever the check reaches first.
+                Check(seen.Items.Any(i => i.Ok && !i.Skipped && (i.Name.Contains("Print the active window...", StringComparison.Ordinal) || i.Name.Contains("File > Print Graphics (", StringComparison.Ordinal))), "Print was not run");
             });
     }
 }

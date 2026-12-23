@@ -102,8 +102,10 @@ public sealed partial class EdbEdits
             if (IsSafe20 && j[JUserJoint].Number == 1) { keptAlone.Add(joints[c - 1]); continue; }
             // SAFE 20.1 deletes a wall's pinned base corners with it (its own save of the wall deleted, safe20-edits3/12, Ehab
             // 2026-12-06: the four joints and two plan points gone).
-            if (j[JRestraint].Class is not null && !IsSafe20)
-                throw Refused($"deleting area {name}, whose corner joint {j[JName].Text} would be left alone with a restraint; ETABS's own delete of such a joint is not proven");
+            // A restrained corner goes with its restraint, as a free one does: ETABS's delete takes an object's lone joints
+            // (R38: AreaObj.Delete of F57 took its lone points 923-926), a restrained one too (R39: column C350 deleted, its
+            // base joint 442 with restraint 111111 gone). The area's was refused as not proven (Engine command test on
+            // 00-base, rerun 2026-12-15: wall W1's corner joint 35).
             orphans.Add(c);
         }
 
@@ -114,8 +116,11 @@ public sealed partial class EdbEdits
         // A sloping wall (Kind 2, R41) is in the wall bay list too: its bay number moves up with the other walls'.
         int ListOf(List<Value> f) => (f[SOpening].Number != 0 ? OpeningBayList : f[SKind].Number == WallKind || f[SKind].Number == 2 && f[SBayList].Number == WallBayKind ? WallBayList : FloorBayList) - (safe20 ? 1 : 0);
         var bayList = ListOf(a);
-        if (safe20 && a[SOpening].Number == 0 && a[SKind].Number is not (FloorKind or WallKind)) throw Refused($"deleting area {name} of kind {a[SKind].Number} in {Model.File.Program.Trim()} 20.1's own file; its floors, walls and openings are proven");
-        if (bayList == FloorBayList && a[SKind].Number != FloorKind) throw Refused($"deleting area {name} of kind {a[SKind].Number}; floors, walls and openings are proven");
+        // A sloping wall (kind 2 on a wall's bay) goes as ETABS's own does (R41), not proven in SAFE (Ahmed 2026-12-23).
+        var sloping = safe20 && a[SOpening].Number == 0 && a[SKind].Number == 2 && a[SBayList].Number == WallBayKind;
+        if (sloping) NotProven($"sloping wall {name} deleted");
+        if (safe20 && !sloping && a[SOpening].Number == 0 && a[SKind].Number is not (FloorKind or WallKind)) throw Refused($"deleting area {name} of kind {a[SKind].Number} in {Model.File.Program.Trim()} 20.1's own file; its floors, walls and openings are proven");
+        if (bayList == FloorBayList - (safe20 ? 1 : 0) && a[SOpening].Number == 0 && a[SKind].Number != FloorKind) throw Refused($"deleting area {name} of kind {a[SKind].Number}; floors, walls and openings are proven");
         var bays = Model.Section(BaysSection).Items![bayList].Items
             ?? throw Refused($"deleting area {name}, whose bay list {bayList} is empty");
         var bay = (int)a[SBay].Number;
@@ -276,7 +281,7 @@ public sealed partial class EdbEdits
     /// <summary>Takes joint <paramref name="number"/> out and renumbers every joint number after it, as R10 shows.</summary>
     void RemoveJoint(int number, List<Value> joints, List<Value> frames, List<Value> shells, List<Value> groups)
     {
-        RefuseWithTargets("removing a joint");
+        RefuseWithTargetJoints($"removing joint {joints[number - 1].Items![JName].Text}", number);
         if (StripJoints().Any(v => v.Number == number))
             throw Refused($"removing joint {joints[number - 1].Items![JName].Text}, which a design strip stands on");
         // A load case's monitored joint (field 20) keeps pointing at the same joint: later numbers go down one (R39,
@@ -288,7 +293,8 @@ public sealed partial class EdbEdits
         foreach (var p in monitors) if (p.Number > number) p.Number--;
         // A joint a link stands on does not go; the links' joints move up with the others below (tonight's E2: CPM-K1's
         // 32 and 33 became 31 and 32 when joint 31 went).
-        if (LinkJoints().Any(v => v.Number == number)) throw Refused($"removing joint {joints[number - 1].Items![JName].Text}, which a link stands on");
+        if (LinkJoints().Any(v => v.Number == number)) throw Refused($"removing joint {joints[number - 1].Items![JName].Text}, which a link or a strain gauge stands on");
+        RenumberTendonJoints(joints, number);
         orphanPoints.Add((int)joints[number - 1].Items![JNumber].Number);
         joints.RemoveAt(number - 1);
         // A link's joints are numbered as a frame's (tonight's E3, 2026-12-14: joints after CPM-K4's went down two, and

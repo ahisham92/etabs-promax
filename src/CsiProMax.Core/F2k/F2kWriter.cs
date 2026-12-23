@@ -424,7 +424,7 @@ public static class F2kWriter
                     shapeOf[s.Name] = "Steel I/Wide Flange";
                     double b = s.Number("B") ?? 0, tf = s.Number("TF") ?? 0;
                     steel.Add([.. Row(("Name", s.Name), ("Material", s.Material), ("From File?", "No"), ("Total Depth", N(s.Number("D") ?? 0)), ("Top Flange Width", N(b)), ("Top Flange Thickness", N(tf)),
-                        ("Web Thickness", N(s.Number("TW") ?? 0)), ("Bottom Flange Width", N(s.Number("BBOTTOM") ?? b)), ("Bottom Flange Thickness", N(s.Number("TFBOTTOM") ?? tf))), .. FrameMods(s)]);
+                        ("Web Thickness", N(s.Number("TW") ?? 0)), ("Bottom Flange Width", N(s.Number("BBOTTOM") ?? s.Number("BB") ?? b)), ("Bottom Flange Thickness", N(s.Number("TFBOTTOM") ?? s.Number("TFB") ?? tf))), .. FrameMods(s)]);
                 }
                 else if (s.Shape is "Concrete Tee" or "Concrete L")
                 {
@@ -503,7 +503,8 @@ public static class F2kWriter
         var soilOf = new Dictionary<string, string>(StringComparer.Ordinal);
         var soils = new List<IReadOnlyList<(string, string)>>();
         var nonlinear = options.CompressionOnly ? "Compression Only" : "Linear";
-        IReadOnlyList<(string, string)> Soil(string name, double k) => Row(("Name", name), ("Stiffness Option", "User Specified"), ("Stiffnes U1", "0"), ("Stiffnes U2", "0"), ("Stiffnes U3", N(k)), ("Nonlinear Option for U3", nonlinear));
+        string? Option(string kind, string name, string key) => m.DefinitionTables?.GetValueOrDefault(StructureExtras.SpringTable(kind))?.Find(r => r.GetValueOrDefault("Name") == name)?.GetValueOrDefault(key) is { Length: > 0 } o ? o == "None" ? "Linear" : o : null;
+        IReadOnlyList<(string, string)> Soil(string name, double k) => Row(("Name", name), ("Stiffness Option", "User Specified"), ("Stiffnes U1", "0"), ("Stiffnes U2", "0"), ("Stiffnes U3", N(k)), ("Nonlinear Option for U3", options.CompressionOnly ? nonlinear : Option("area", name, "NonlinOpt3") ?? nonlinear));
         if (options.Subgrade is { } subgrade)
         {
             soils.Add(Soil("SOIL1", subgrade));
@@ -525,6 +526,12 @@ public static class F2kWriter
             }
         }
         if (soils.Count > 0) tables.Add(CsiTableText.Table("SPRING PROPERTY DEFINITIONS - AREA SPRINGS", soils));
+        // Line springs, in the area spring table's own words (not proven: no .f2k of SAFE's with one is at hand; docs/NOT-PROVEN.md).
+        var lineSprings = PropertyDefs.Springs(m).Where(d => d.Kind == "line").ToList();
+        if (lineSprings.Count > 0)
+            tables.Add(CsiTableText.Table("SPRING PROPERTY DEFINITIONS - LINE SPRINGS", lineSprings.Select(d => (IReadOnlyList<(string, string)>)Row(("Name", d.Name), ("Stiffness Option", "User Specified"),
+                ("Stiffnes U1", N(d.Values.GetValueOrDefault("U1"))), ("Stiffnes U2", N(d.Values.GetValueOrDefault("U2"))), ("Stiffnes U3", N(d.Values.GetValueOrDefault("U3"))), ("Stiffnes R1", N(d.Values.GetValueOrDefault("R1"))),
+                ("Nonlinear Option for U2", Option("line", d.Name, "NonlinOpt2") ?? "Linear"), ("Nonlinear Option for U3", Option("line", d.Name, "NonlinOpt3") ?? "Linear")))));
 
         // Loads: patterns, their cases (linear static and hyperstatic) and the combinations.
         var patternNames = m.LoadPatterns.Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
@@ -663,11 +670,11 @@ public static class F2kWriter
                 var rows = new List<IReadOnlyList<(string, string)>>
                 {
                     Row(("Name", st.Name), ("Number Segments", I(pts.Count - 1)), ("Strip Start Point", pts[0]), ("Segment End Point", pts[1]),
-                        ("Start Width Left", N(st.WidthLeft)), ("Start Width Right", N(st.WidthRight)), ("End Width Left", N(st.WidthLeft)), ("End Width Right", N(st.WidthRight)), ("Auto Widen", "No"), ("Layer", st.Layer)),
+                        ("Start Width Left", N(st.WidthLeft)), ("Start Width Right", N(st.WidthRight)), ("End Width Left", N(st.WidthAt(1).Left)), ("End Width Right", N(st.WidthAt(1).Right)), ("Auto Widen", "No"), ("Layer", st.Layer)),
                 };
                 // A strip of more segments: a row for each further segment end, with its widths.
                 for (var n = 2; n < pts.Count; n++)
-                    rows.Add(Row(("Name", st.Name), ("Segment End Point", pts[n]), ("End Width Left", N(st.WidthLeft)), ("End Width Right", N(st.WidthRight))));
+                    rows.Add(Row(("Name", st.Name), ("Segment End Point", pts[n]), ("End Width Left", N(st.WidthAt(n).Left)), ("End Width Right", N(st.WidthAt(n).Right))));
                 return rows;
             })));
 
@@ -706,6 +713,9 @@ public static class F2kWriter
                 .Concat(openings.Select(o => (IReadOnlyList<(string, string)>)Row(("UniqueName", o.Label), ("Section Property", "Opening"), ("Property Type", "Opening"))))));
         if (soilOf.Count > 0)
             tables.Add(CsiTableText.Table("AREA ASSIGNMENTS - AREA SPRINGS", areaRows.Where(a => soilOf.ContainsKey(a.Label)).Select(a => (IReadOnlyList<(string, string)>)Row(("UniqueName", a.Label), ("Spring Property", soilOf[a.Label])))));
+        var sprung = lineRows.Select(l => (l.Label, Spring: m.LineAssigns.Find(x => x.Label == l.Source.Label && x.Story == l.Source.Story) is { } la ? PropertyDefs.Value(la.Extra, "SPRINGPROP") : null)).Where(l => l.Spring is not null).ToList();
+        if (sprung.Count > 0)
+            tables.Add(CsiTableText.Table("FRAME ASSIGNMENTS - LINE SPRINGS", sprung.Select(l => (IReadOnlyList<(string, string)>)Row(("UniqueName", l.Label), ("Spring Property", E2kText.Unquote(l.Spring!))))));
         // Property modifiers of each slab, beam and column (Assign > Shell/Frame > Property Modifiers), in SAFE's tables
         // with ETABS 23.2's field names, which SAFE shares. Before, they never reached SAFE (Ahmed 2026-12-04: no modelling gap).
         var slabMods = areaRows.Select(a => (a.Label, Mods: m.AreaAssigns.Find(x => x.Label == a.Source.Label && string.Equals(x.Story, a.Source.Story, StringComparison.OrdinalIgnoreCase)) is { } aa
@@ -812,8 +822,28 @@ public static class F2kWriter
             tables.Add(CsiTableText.Table("JOINT LOADS ASSIGNMENTS - FORCE", pointLoads.Select(l => (IReadOnlyList<(string, string)>)Row(("UniqueName", l.Point), ("Load Pattern", l.Pattern),
                 ("FX", N(l.Values[0])), ("FY", N(l.Values[1])), ("FZ", N(l.Values[2])), ("MX", N(l.Values[3])), ("MY", N(l.Values[4])), ("MZ", N(l.Values[5]))))));
         loads += pointLoads.Count;
+        // Temperatures on slabs, beams and columns, and their gradient through the depth, in ETABS 23.2's fields of the two
+        // tables, which SAFE's other object load tables share (not proven: no .f2k of SAFE's with one is at hand).
+        var temps = 0;
+        void Temperatures(IEnumerable<(string Name, string Pattern, List<string> Tokens)> on, string table, string uniform, string gradient)
+        {
+            var rows = new List<IReadOnlyList<(string, string)>>();
+            foreach (var l in on)
+            {
+                double t = Tok(l.Tokens, "T", 0), g = Tok(l.Tokens, "TEMPGRAD", 0);
+                temps++;
+                if (t != 0) rows.Add(Row(("UniqueName", l.Name), ("Load Pattern", l.Pattern), ("Temperature Type", "Temperature"), (uniform, N(t))));
+                if (g != 0) rows.Add(Row(("UniqueName", l.Name), ("Load Pattern", l.Pattern), ("Temperature Type", "Temperature Gradient " + gradient), ("Temperature Gradien " + gradient, N(g))));
+            }
+            if (rows.Count > 0) tables.Add(CsiTableText.Table(table, rows));
+        }
+        bool Temp(ObjectLoad l) => string.Equals(l.Story, story, StringComparison.OrdinalIgnoreCase) && E2kText.Unquote(E2kText.Value(l.Tokens, "TYPE") ?? "") == "TEMP";
+        var lineOf = lineRows.GroupBy(l => l.Source.Label + "@" + l.Source.Story, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First().Label, StringComparer.Ordinal);
+        Temperatures(m.AreaLoads.Where(l => Temp(l) && areaOf.ContainsKey(l.Object)).Select(l => (areaOf[l.Object], l.Pattern, l.Tokens)), "AREA LOAD ASSIGNMENTS - TEMPERATURE", "Temperature Change", "3-3");
+        Temperatures(m.LineLoads.Where(l => Temp(l) && lineOf.ContainsKey(l.Object + "@" + l.Story)).Select(l => (lineOf[l.Object + "@" + l.Story], l.Pattern, l.Tokens)), "FRAME LOADS ASSIGNMENTS - TEMPERATURE", "Temperature", "2-2");
+        loads += temps;
         var skipped = LoadSets.Expanded(m).Count(l => string.Equals(l.Story, story, StringComparison.OrdinalIgnoreCase)) + m.LineLoads.Count(l => string.Equals(l.Story, story, StringComparison.OrdinalIgnoreCase))
-            - surface.Count - lineLoads.Count - trapezoids.Count - beamPoints.Count;
+            - surface.Count - lineLoads.Count - trapezoids.Count - beamPoints.Count - temps;
         if (skipped > 0) notes.Add($"{skipped} load(s) on {story} are not uniform gravity loads on slabs or beams and were left out; add them in SAFE.");
 
         // Strip design overwrites, for the strips drawn by hand.
@@ -902,6 +932,7 @@ public static class F2kWriter
                 lineRows.GroupBy(l => l.Label).ToDictionary(g => g.Key, g => (g.First().Source.Label, g.First().Source.Story ?? "", g.First().Type), StringComparer.OrdinalIgnoreCase));
         // What the Engine's SAFE forms set (SAFE's own definition and option tables, SafeTables): their fields over the written ones.
         SafeTables.WriteInto(m, tables);
+        SafeKept.WriteInto(m, tables, name => lineRows.Find(l => l.Source.Label + "@" + l.Source.Story == name).Label);
         // A model read from SAFE's own file: what did not change goes back exactly as SAFE wrote it, field for field.
         tables = F2kSource.Merge(m, story, tables);
 
@@ -926,7 +957,7 @@ public static class F2kWriter
             ("Number Control Points", "2"), ("Curve Point Number", "1"), ("Global X", N(t.Plan[0][0])), ("Global Y", N(t.Plan[0][1])),
             ("Number Vertical Spans", I(t.Spans.Count)), ("Datum Offset", "0"), ("First Support Type", "None"), ("Span Number", "1"));
         if (t.Spans.Count > 0) first.AddRange(Span(t.Spans[0]));
-        first.Add(("Layer", "Other"));
+        first.Add(("Layer", t.Layer));
         yield return first;
         for (var i = 1; i < pts.Count; i++)
         {

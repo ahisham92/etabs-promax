@@ -10,8 +10,9 @@ namespace CsiProMax.ProgramFiles;
 public sealed partial class EdbEdits
 {
     /// <summary>Takes out the joint of this unique name, which no frame, area, link or strip may use, and its plan point
-    /// when no other joint or bay uses it.</summary>
-    public void RemoveLoneJoint(string unique)
+    /// when no other joint or bay uses it. <paramref name="drawnAgain"/>: an object of this save was drawn at its place,
+    /// so a joint that object now stands on stays, as its own.</summary>
+    public void RemoveLoneJoint(string unique, bool drawnAgain = false)
     {
         var joints = List(ObjectsSection, JointList, "joints");
         var frames = List(ObjectsSection, FrameList, "frames");
@@ -20,7 +21,12 @@ public sealed partial class EdbEdits
         foreach (var j in joints) if (!Is(j, "Joint", 8)) throw Refused($"joint {j.Items![JName].Text} of format {j.Format}");
         var number = joints.IndexOf(joint) + 1;
         if (frames.SelectMany(f => f.Items![FJoints].Items ?? []).Concat(shells.SelectMany(a => a.Items![SJoints].Items ?? [])).Concat(LinkJoints()).Any(v => v.Number == number))
-            throw Refused($"removing joint {unique}, which an object still stands on");
+        {
+            if (drawnAgain) return;
+            var on = frames.Where(f => (f.Items![FJoints].Items ?? []).Any(v => v.Number == number)).Select(f => "frame " + f.Items![FName].Text)
+                .Concat(shells.Where(a => (a.Items![SJoints].Items ?? []).Any(v => v.Number == number)).Select(a => "area " + a.Items![SName].Text)).Take(3);
+            throw Refused($"removing joint {unique}, which an object still stands on ({string.Join(", ", on)})");
+        }
         var groups = Model.Section(GroupsSection).All("Group").Where(g => g.Field("IsAll")?.Number == 0).ToList();
         foreach (var g in groups) if (!Is(g, "Group", GroupFormat)) throw Refused($"group {g.Field("Name")?.Text} of format {g.Format}");
         RemoveJoint(number, joints, frames, shells, groups);

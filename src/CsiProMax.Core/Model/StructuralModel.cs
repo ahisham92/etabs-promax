@@ -42,6 +42,8 @@ public sealed class StructuralModel
     public List<UserMesh>? UserMeshes { get; set; }
     /// <summary>Reference points and planes (REFERENCEPOINT, REFERENCEPLANE in $ GRIDS); null when there are none.</summary>
     public List<ReferencePoint>? ReferencePoints { get; set; }
+    /// <summary>Grid lines at an angle (GENGRID in $ GRIDS); null when there are none.</summary>
+    public List<GeneralGridLine>? GeneralGrids { get; set; }
     public List<ReferencePlane>? ReferencePlanes { get; set; }
     /// <summary>$ DIMENSION LINES: ETABS's default line per grid system and the lines drawn by the user; null when there are none.</summary>
     public List<DimensionLine>? DimensionLines { get; set; }
@@ -274,6 +276,19 @@ public sealed class LineAssign : Assign
 {
     public string Label { get; set; } = "";
     public string? Section { get; set; }
+    /// <summary>The other frames on the same line of the same story, in the program's order: a DXF line imported over a
+    /// beam is a second frame under the beam's own label (ETABS 23.2's FP1, 2026-12-14; Ahmed 2026-12-23). They go
+    /// where this frame goes: copied, renamed and deleted with it. Null when it is alone, as nearly always.</summary>
+    public List<SecondFrame>? Seconds { get; set; }
+}
+
+/// <summary>A further frame on a line that has one already: its own section and assignments (<see cref="LineAssign.Seconds"/>).</summary>
+public sealed class SecondFrame
+{
+    /// <summary>Drawn from the line's other end: no save of the program shows that one (it is put on the line as it runs).</summary>
+    public bool Turned { get; set; }
+    public string? Section { get; set; }
+    public List<List<string>> Extra { get; set; } = [];
 }
 
 public sealed class AreaAssign : Assign

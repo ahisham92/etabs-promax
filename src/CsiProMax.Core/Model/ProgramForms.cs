@@ -133,7 +133,10 @@ public static class ProgramForms
     public static IReadOnlyList<(string Item, string Table)> AnalysisForms(string target) => target switch
     {
         ProgramOptions.Sap2000 => [("Set Analysis Options...", "Analysis Options"), ("Set Active Degrees of Freedom...", "Active Degrees of Freedom")],
-        ProgramOptions.Safe => [("Automatic Mesh Settings for Floors...", "Analysis Options - Automatic Mesh Settings for Floors"), ("Cracking Analysis Options...", "Analysis Options - Cracking Analysis Options"), ("Advanced SAPFire Options...", "Analysis Options - SAPFire Options")],
+        // SAFE 20.1's (Ehab's pictures 2026-12-15, Analyze): the walls' mesh and the design and response recovery forms
+        // too, tables SAFE keeps (tables-safe.txt) with ETABS's fields.
+        ProgramOptions.Safe => [("Automatic Mesh Settings for Floors...", "Analysis Options - Automatic Mesh Settings for Floors"), ("Cracking Analysis Options...", "Analysis Options - Cracking Analysis Options"), ("Advanced SAPFire Options...", "Analysis Options - SAPFire Options"),
+            ("Automatic Rectangular Mesh Settings for Walls...", "Analysis Options - Automatic Rectangular Mesh Options for Walls"), ("Advanced Design and Response Recovery Options...", "Analysis Options - Design and Response Recovery Options")],
         _ =>
         [
             ("Set Active Degrees of Freedom...", "Analysis Options - Active Degrees of Freedom"),
@@ -238,7 +241,10 @@ public static class ProgramForms
     }
 
     public static List<FormField> Fields(string target, string table) =>
-        IsForm(table) && Catalog(target).TryGetValue(table, out var fields) ? fields
+        IsForm(table) && Catalog(target).TryGetValue(table, out var fields)
+            // SAFE's slab preferences have fewer items than ETABS's: SAFE's own table lists them (no pattern live load factor).
+            ? target == ProgramOptions.Safe && table.StartsWith("Concrete Slab Design Preferences - ", StringComparison.OrdinalIgnoreCase) && SafeTables.All.TryGetValue(table, out var own)
+                ? fields.Where(f => own.Any(o => o.Key.Equals(f.Key, StringComparison.OrdinalIgnoreCase))).ToList() : fields
             : throw new ArgumentException($"{(target == ProgramOptions.Sap2000 ? "SAP2000" : target == ProgramOptions.Safe ? "SAFE" : "ETABS")} has no form '{table}'.");
 
     /// <summary>

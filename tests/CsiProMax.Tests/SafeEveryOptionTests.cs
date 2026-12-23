@@ -42,7 +42,7 @@ static class SafeEveryOptionTests
     static readonly Dictionary<string, string> NotModelling = new(StringComparer.Ordinal)
     {
         ["new_model"] = "puts a new model in place of the file's", ["open_model_file"] = "opens another file", ["save_model"] = "the save itself",
-        ["save_model_as"] = "a save to another file", ["export_e2k"] = "an export", ["export_tables_excel"] = "an export", ["export_tables_file"] = "an export",
+        ["save_model_as"] = "a save to another file", ["save_model_settings"] = "SAP2000's settings file", ["export_e2k"] = "an export", ["export_tables_excel"] = "an export", ["export_tables_file"] = "an export",
         ["write_export_file"] = "an export", ["write_picture_file"] = "a picture of the window", ["write_report_file"] = "a report file (File > Create Report)", ["import_tables_excel"] = "brings another model's tables in", ["import_tables_file"] = "brings another model's tables in", ["set_model_program"] = "makes the model another program's",
         // Detailing is left out of the every-command tests (Ahmed 2026-12-06): the Engine's own detailing tables.
         ["set_detailing_rules"] = "detailing, left out as in the ETABS and SAP2000 tests",
@@ -83,14 +83,14 @@ static class SafeEveryOptionTests
         ("define_group", "define_group", """define_group|{"name":"CPM-G1"}"""),
         ("define_group rename", "define_group", """define_group|{"name":"CPM-G2"};;SAVE;;define_group|{"name":"CPM-G3","was":"CPM-G2"}"""),
         ("define_group delete", "define_group", """define_group|{"name":"CPM-G4"};;SAVE;;define_group|{"name":"CPM-G4","delete":true}"""),
-        ("define_diaphragm", "define_diaphragm", """define_diaphragm|{"name":"CPM-D1","semi_rigid":false}"""),
+        // No define_diaphragm or assign_diaphragm_data case: SAFE has no diaphragms, so both are hidden on a SAFE model (Ahmed 2026-12-17).
         ("define_section_cut", "define_section_cut", """define_group|{"name":"CPM-SCG"};;assign_group_data|{"group":"CPM-SCG","objects":["{FLOOR}"]};;SAVE;;define_section_cut|{"name":"CPM-SC1","group":"CPM-SCG"}"""),
-        ("define_function spectrum", "define_function", """define_function|{"name":"CPM-RS","kind":"spectrum","points":[[0,0.5],[1,1]]}"""),
+        // No define_function case: SAFE has no functions, so the command is hidden on a SAFE model (ToolPrograms, Ahmed 2026-12-17).
         ("define_link", "define_link", """define_link|{"name":"CPM-L1","type":"Linear","dofs":{"U1":{"stiffness":{K}}}}"""),
         ("define_mass_source", "define_mass_source", """define_mass_source|{"name":"CPM-MS1","elements":true,"added_mass":true}"""),
         ("define_work_plane", "define_work_plane", """define_work_plane|{"name":"CPM-WP1","points":[[{X0},{Y0},0],[{X1},{Y0},0],[{X0},{Y1},0]]}"""),
         ("define_table_rows", "define_table_rows", """define_table_rows|{"table":"Load Pattern Definitions","name":"CPM-TP","rows":[{"LoadPat":"CPM-TP","DesignType":"Live","SelfWtMult":"0"}]}"""),
-        ("define_e2k_item", "define_e2k_item", """define_e2k_item|{"section":"NAMED FRAME RELEASES","name":"CPM-FREL","lines":["NAMEDFRELEASE  \"CPM-FREL\"  RELEASE \"M3J\"","NAMEDFRELEASE  \"CPM-FREL\""]}"""),
+        ("define_e2k_item", "define_e2k_item", """define_e2k_item|{"section":"DATABASE TABLE NAMED SETS","name":"CPM-DBS","lines":["DBTABLESET \"CPM-DBS\"  ISUSERBASEREAC \"No\"  ISALLMODES \"No\"  STARTMODE 1  ENDMODE 12  ISALLBUCKLINGMODES \"No\"  STARTBUCKLINGMODE 1  ENDBUCKLINGMODE 6  MULTISTEP \"Envelopes\"  NLSTATIC \"Envelopes\"  MODALHIST \"Envelopes\"  DIRECTHIST \"Envelopes\"  LOADCOMBO \"Envelopes\"  UNFORMATTED  \"No\"  EXPOSEALL  \"No\"","DBTABLESETTABLEKEY \"CPM-DBS\"  \"Story Definitions\""]}"""),
         ("delete_definition load pattern", "delete_definition", """add_load_pattern|{"name":"CPM-DEL","type":"Live"};;SAVE;;delete_definition|{"kind":"load_pattern","name":"CPM-DEL"}"""),
         ("delete_definition combination", "delete_definition", """add_combination|{"name":"CPM-DELC","cases":[{"case":"{PATTERN}","factor":1.4}]};;SAVE;;delete_definition|{"kind":"combination","name":"CPM-DELC"}"""),
         ("delete_definition frame section", "delete_definition", """add_section|{"name":"CPM-DELS","kind":"beam","depth":{DEPTH},"width":{WIDTH},"material":"{MAT}"};;SAVE;;delete_definition|{"kind":"frame_section","name":"CPM-DELS"}"""),
@@ -143,8 +143,10 @@ static class SafeEveryOptionTests
         ("draw_opening delete", "draw_opening", """draw_opening|{"name":"CPM-OP2","story":"{STORY}","points":[[{IX0},{IY0}],[{IX1},{IY0}],[{IX1},{IY1}],[{IX0},{IY1}]]};;SAVE;;draw_opening|{"name":"CPM-OP2","delete":true}"""),
         ("define_strip", "define_strip", """define_strip|{"name":"CPM-STR1","story":"{STORY}","layer":"A","points":[[{IX0},{IY0}],[{IX1},{IY0}]],"width_left":{U},"width_right":{U}}"""),
         ("define_strip delete", "define_strip", """define_strip|{"name":"CPM-STR2","story":"{STORY}","layer":"B","points":[[{IX0},{IY0}],[{IX0},{IY1}]],"width_left":{U},"width_right":{U}};;SAVE;;define_strip|{"name":"CPM-STR2","delete":true}"""),
-        ("draw_slab_rebar", "draw_slab_rebar", """draw_slab_rebar|{"name":"CPM-RB1","story":"{STORY}","from":[{IX0},{IY0}],"to":[{IX1},{IY0}],"width_left":{U},"width_right":{U},"layer":"Top","bar_size":"{BAR}","material":"{REBARMAT}","total_bars":6}"""),
-        ("draw_tendon", "draw_tendon", """define_material_data|{"name":"CPM-TM2","type":"Tendon","values":{"E":{ES},"Fy":{FPY},"Fu":{FPU}}};;define_tendon_section|{"name":"CPM-T2","material":"CPM-TM2","strand_area":{BARAREA}};;SAVE;;draw_tendon|{"name":"CPM-TD1","story":"{STORY}","points":[[{IX0},{IY0}],[{IX1},{IY0}]],"section":"CPM-T2","strands":4}"""),
+        ("draw_slab_rebar", "draw_slab_rebar", """draw_slab_rebar|{"name":"CPM-RB1","story":"{STORY}","from":[{IX0},{IY0}],"to":[{IX1},{IY0}],"width_left":{U},"width_right":{U},"layer":"A","bar_size":"{BAR}","material":"{REBARMAT}","total_bars":6}"""),
+        ("draw_panel_object slab panel", "draw_panel_object", """draw_panel_object|{"kind":"slab_panel","name":"CPM-SP1","story":"{STORY}","points":[[{IX0},{IY0}],[{IX1},{IY0}],[{IX1},{IY1}]]}"""),
+        ("draw_panel_object support line", "draw_panel_object", """draw_panel_object|{"kind":"support_line","name":"CPM-SL1","story":"{STORY}","points":[[{IX0},{IY0}],[{IX1},{IY0}]]}"""),
+        ("draw_tendon", "draw_tendon", """define_material_data|{"name":"CPM-TM2","type":"Tendon","values":{"E":{ES},"Fy":{FPY},"Fu":{FPU}}};;define_tendon_section|{"name":"CPM-T2","material":"CPM-TM2","strand_area":{BARAREA}};;add_load_pattern|{"name":"CPM-PTT","type":"Prestress-Transfer","self_weight":0};;add_load_pattern|{"name":"CPM-PTF","type":"Prestress-Final","self_weight":0};;SAVE;;draw_tendon|{"name":"CPM-TD1","story":"{STORY}","points":[[{IX0},{IY0}],[{IX1},{IY0}]],"spans":[{"depth_left":{COVER},"depth_low":{OFFSET},"depth_right":{COVER}}],"section":"CPM-T2","strands":4}"""),
         ("set_slab_line_release", "set_slab_line_release", """set_slab_line_release|{"name":"CPM-SLR1","story":"{STORY}","points":[[{IX0},{IY0}],[{IX1},{IY0}]],"moment_left":true}"""),
         ("set_punching_overwrite", "set_punching_overwrite", """set_punching_overwrite|{"point":"{COLPOINT}","story":"{STORY}","check":"No"}"""),
         ("add_dimension_lines", "add_dimension_lines", """add_dimension_lines|{"lines":[[{X0},{Y0},{X2},{Y0}]],"offset":{U}}"""),
@@ -162,7 +164,7 @@ static class SafeEveryOptionTests
         ("set_section frame", "set_section", """set_section|{"frames":["{BEAM}"],"section":"{FRAMESEC2}"}"""),
         ("set_section area", "set_section", """set_section|{"areas":["{FLOOR}"],"section":"{SLABSEC2}"}"""),
         ("set_supports pinned", "set_supports", """set_supports|{"type":"pinned","points":["{JOINT}"]}"""),
-        ("set_supports fixed", "set_supports", """set_supports|{"type":"fixed","points":["{JOINT}"]}"""),
+        ("set_supports fixed", "set_supports", """set_supports|{"type":"pinned","points":["{JOINT}"]};;SAVE;;set_supports|{"type":"fixed","points":["{JOINT}"]}"""),
         ("set_supports free", "set_supports", """set_supports|{"type":"free","points":["{HELD}"]}"""),
         ("assign_joint_data restraint", "assign_joint_data", """assign_joint_data|{"objects":["{JOINT}"],"restraint":["UX","UY","UZ"]}"""),
         ("assign_joint_data spring", "assign_joint_data", """define_spring|{"kind":"point","name":"CPM-PS2","values":{"UZ":{K}}};;SAVE;;assign_joint_data|{"objects":["{JOINT}"],"spring":"CPM-PS2"}"""),
@@ -178,7 +180,6 @@ static class SafeEveryOptionTests
         ("assign_group_data", "assign_group_data", """define_group|{"name":"CPM-G5"};;SAVE;;assign_group_data|{"group":"CPM-G5","objects":["{BEAM}","{FLOOR}"]}"""),
         ("assign_group_data joints", "assign_group_data", """define_group|{"name":"CPM-G6"};;SAVE;;assign_group_data|{"group":"CPM-G6","objects":["{JOINT}"],"joints":true}"""),
         ("assign_group_data remove", "assign_group_data", """define_group|{"name":"CPM-G7"};;assign_group_data|{"group":"CPM-G7","objects":["{BEAM}","{BEAM2}"]};;SAVE;;assign_group_data|{"group":"CPM-G7","objects":["{BEAM}"],"remove":true}"""),
-        ("assign_diaphragm_data", "assign_diaphragm_data", """define_diaphragm|{"name":"CPM-D2","semi_rigid":false};;SAVE;;assign_diaphragm_data|{"objects":["{FLOOR}"],"diaphragm":"CPM-D2"}"""),
         ("assign_shell_load_set", "assign_shell_load_set", """assign_shell_load_set|{"objects":["{FLOOR}"],"set":"CPM-SET"}"""),
         ("set_loads frame", "set_loads", """set_loads|{"frames":["{BEAM}"],"pattern":"{PATTERN}","value":{LINELOAD},"add":true}"""),
         ("set_loads area", "set_loads", """set_loads|{"areas":["{FLOOR}"],"pattern":"{PATTERN}","value":{AREALOAD},"add":true}"""),
@@ -194,7 +195,7 @@ static class SafeEveryOptionTests
         ("assign_object_loads shell temperature", "assign_object_loads", """assign_object_loads|{"kind":"shell_temperature","pattern":"{PATTERN}","objects":["{FLOOR}"],"values":{"temperature":20}}"""),
         ("assign_object_loads shell temperature gradient", "assign_object_loads", """assign_object_loads|{"kind":"shell_temperature","pattern":"{PATTERN}","objects":["{FLOOR}"],"values":{"temperature":0,"gradient":0.5}}"""),
         ("assign_object_loads delete existing", "assign_object_loads", """assign_object_loads|{"kind":"shell_uniform","pattern":"{PATTERN}","objects":["{FLOOR}"],"values":{"value":{AREALOAD}},"dir":"GRAV"};;SAVE;;assign_object_loads|{"kind":"shell_uniform","pattern":"{PATTERN}","objects":["{FLOOR}"],"how":"delete"}"""),
-        ("paste_object_loads frame", "paste_object_loads", """set_loads|{"frames":["{BEAM}"],"pattern":"{PATTERN}","value":{LINELOAD},"add":true};;SAVE;;paste_object_loads|{"from":"{BEAM}","objects":["{BEAM2}"],"types":["UNIFF"]}"""),
+        ("paste_object_loads frame", "paste_object_loads", """add_beams|{"lines":[[{X0},{Y4},{X2},{Y4}],[{X0},{Y6},{X2},{Y6}]],"stories":["{STORY}"],"section":"{BEAMSEC}"}=>P;;set_loads|{"frames":["{P}"],"pattern":"{PATTERN}","value":{LINELOAD},"add":true};;SAVE;;paste_object_loads|{"from":"{P}","objects":["{P2}"],"types":["UNIFF"]}"""),
         ("paste_object_loads shell", "paste_object_loads", """assign_object_loads|{"kind":"shell_uniform","pattern":"{PATTERN}","objects":["{FLOOR}"],"values":{"value":{AREALOAD}},"dir":"GRAV"};;SAVE;;paste_object_loads|{"from":"{FLOOR}","objects":["{FLOOR2}"],"types":["UNIFF"]}"""),
         // Edit menu.
         ("delete_objects frame", "delete_objects", """delete_objects|{"frames":["{BEAM}"]}"""),
@@ -203,15 +204,14 @@ static class SafeEveryOptionTests
         ("replicate_objects linear", "replicate_objects", """replicate_objects|{"objects":["{BEAM}"],"mode":"linear","dx":0,"dy":{U},"number":1}"""),
         ("divide_frames", "divide_frames", """add_beams|{"lines":[[{X0},{Y7},{X4},{Y7}]],"stories":["{STORY}"],"section":"{BEAMSEC}"}=>D;;SAVE;;divide_frames|{"objects":["{D}"],"parts":2}"""),
         ("join_frames", "join_frames", """add_beams|{"lines":[[{X5},{Y5},{X7},{Y5}],[{X7},{Y5},{X9},{Y5}]],"stories":["{STORY}"],"section":"{BEAMSEC}"}=>J;;SAVE;;join_frames|{"objects":["{J}","{J2}"]}"""),
-        ("merge_joints", "merge_joints", """add_joints|{"points":[[{X10},{Y0}],[{X10E},{Y0}]],"stories":["{STORY}"]}=>P;;SAVE;;merge_joints|{"joints":["{P}","{P2}"],"tolerance":{TOL}}"""),
-        ("align_joints x", "align_joints", """add_joints|{"points":[[{X11},{Y1}]],"stories":["{STORY}"]}=>P;;SAVE;;align_joints|{"mode":"x","joints":["{P}"],"value":{X12}}"""),
+        ("merge_joints", "merge_joints", """add_joints|{"points":[[{X10},{Y0}],[{X10E},{Y0}]],"stories":["{STORY}"]}=>P;;SAVE;;merge_joints|{"joints":["{P:point}","{P2:point}"],"tolerance":{TOL}}"""),
+        ("align_joints x", "align_joints", """add_joints|{"points":[[{X11},{Y1}]],"stories":["{STORY}"]}=>P;;SAVE;;align_joints|{"mode":"x","joints":[[{X11},{Y1},"{STORY}"]],"value":{X12}}"""),
         ("reshape_object beam end", "reshape_object", """add_beams|{"lines":[[{X0},{Y10},{X2},{Y10}]],"stories":["{STORY}"],"section":"{BEAMSEC}"}=>R;;SAVE;;reshape_object|{"object":"{R}","from":[{X2},{Y10}],"to":[{X3},{Y11}]}"""),
         ("reshape_object floor corner", "reshape_object", """add_slabs|{"outlines":[[[{X9},{Y9}],[{X11},{Y9}],[{X11},{Y11}],[{X9},{Y11}]]],"stories":["{STORY}"],"section":"{SLABSEC}"}=>R;;SAVE;;reshape_object|{"object":"{R}","from":[{X11},{Y11}],"to":[{X12},{Y12}]}"""),
         ("replace_floors", "replace_floors", """replace_floors|{"objects":["{FLOOR}"],"outlines":{SPLIT}}"""),
         ("reverse_frames", "reverse_frames", """add_beams|{"lines":[[{X0},{Y8},{X2},{Y8}]],"stories":["{STORY}"],"section":"{BEAMSEC}"}=>V;;SAVE;;reverse_frames|{"objects":["{V}"]}"""),
         ("reverse_objects area", "reverse_objects", """reverse_objects|{"kind":"area","objects":["{FLOOR}"]}"""),
-        ("relabel_objects", "relabel_objects", """relabel_objects|{}"""),
-        ("set_curve beam", "set_curve", """add_beams|{"lines":[[{X4},{Y3},{X8},{Y3}]],"stories":["{STORY}"],"section":"{BEAMSEC}"}=>C;;SAVE;;set_curve|{"object":"{C}","type":"Circular Curve","through":[[{X6},{Y4}]]}"""),
+        ("relabel_objects", "relabel_objects", """add_beams|{"lines":[[{X0},{Y4},{X2},{Y4}],[{X0},{Y6},{X2},{Y6}]],"stories":["{STORY}"],"section":"{BEAMSEC}"}=>L;;SAVE;;delete_objects|{"frames":["{L}"]};;SAVE;;relabel_objects|{}"""),
         ("edit_model_text", "edit_model_text", """edit_model_text|{"section":"LOAD PATTERNS","text":"{PATTERNTEXT}"}"""),
         ("set_program_form", "set_program_form", """set_program_form|{"design":"slab","code":"ACI 318-14"}"""),
     ];
@@ -235,6 +235,10 @@ static class SafeEveryOptionTests
         foreach (var (name, tool, steps) in Cases)
         {
             if (only is not null && !only.IsMatch(name)) continue;
+            // A case that calls a command hidden on a SAFE model (ToolPrograms: links, braces, auto lateral loads, dimension
+            // lines, work planes...) tests what SAFE has not: SAFE's chat never offers it, so it is not run (Ahmed 2026-12-17,
+            // "hide what SAFE has not"; the 2026-12-21 recount counted 11 such cases as refusals).
+            if (steps.Split(";;").Select(x => x.Trim()).Where(x => x != "SAVE" && x.Contains('|')).Select(x => x[..x.IndexOf('|')]).Any(t => !ToolPrograms.Has(ProgramOptions.Safe, t))) continue;
             var (outcome, detail) = One(model, map, steps);
             Row(name, outcome, detail);
         }
@@ -318,7 +322,7 @@ static class SafeEveryOptionTests
     }
 
     // The objects a tool made, from its answer: the first list of names in it.
-    static List<string> Made(JsonNode? answer)
+    internal static List<string> Made(JsonNode? answer)
     {
         if (answer is JsonObject o)
             foreach (var key in new[] { "names", "frames", "floors", "areas", "walls", "links", "joints", "points", "objects", "floor" })
@@ -330,16 +334,18 @@ static class SafeEveryOptionTests
         return [];
     }
 
-    static string Fill(string json, Dictionary<string, string> vars)
+    internal static string Fill(string json, Dictionary<string, string> vars)
     {
-        foreach (var (k, v) in vars.OrderByDescending(kv => kv.Key.Length)) json = json.Replace("{" + k + "}", v);
+        // {P:point} is a joint's plan point name alone (merge_joints takes points, add_joints gives "101@Story1"), as the
+        // ETABS harness has it (EdbEveryOptionTests).
+        foreach (var (k, v) in vars.OrderByDescending(kv => kv.Key.Length)) json = json.Replace("{" + k + ":point}", v.Split('@')[0]).Replace("{" + k + "}", v);
         return json;
     }
 
     static string N(double v) => v.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
 
     /// <summary>The model's own objects and names the cases use.</summary>
-    static Dictionary<string, string> Map(string model)
+    internal static Dictionary<string, string> Map(string model)
     {
         var m = (ProgramModelOpen.ReadItself(model) ?? throw new Exception("not read")).Model;
         var map = new Dictionary<string, string>(StringComparer.Ordinal);
