@@ -40,6 +40,18 @@ static class SafeKeptTests
 
     public static IEnumerable<(string, Action)> All()
     {
+        yield return ("safe kept 12-23: a renamed load pattern is followed by every case that loads it, and a deleted frame section goes from the .f2k though a slab has its name", () =>
+        {
+            var link = new OfflineEtabs(OfflineEtabs.Load(Path.Combine(AppContext.BaseDirectory, "samples", "safe-RC-PN-v23.f2k")));
+            link.Model.Target = "safe";
+            void Do(string tool, string json) => HandModel.Tools[tool].Invoke(JsonDocument.Parse(json).RootElement, link);
+            Do("define_load_pattern", """{"name":"LX","was":"LIVE","type":"Live","self_weight":0}""");
+            Do("delete_definition", """{"kind":"frame_section","name":"COL"}""");
+            var back = CsiProMax.F2k.F2kReader.Read(CsiProMax.F2k.F2kWriter.Write(link.Model).Text, "S").Model;
+            if (AnalysisDefs.ReadCase(back.LoadCases.Single(c => c.Name == "Live")).Loads.Single().Name != "LX") throw new Exception("case Live does not load the renamed pattern");
+            if (back.FrameSections.Exists(s => s.Name == "COL")) throw new Exception("the deleted frame section COL is back");
+            if (!back.ShellSections.Exists(s => s.Name == "COL")) throw new Exception("the slab COL is gone");
+        });
         yield return ("safe kept 12-23: the footing and mat templates make one slab on soil springs with their loads, and are SAFE's only", () =>
         {
             var soil = new { footing_thickness = 0.6, subgrade = 27000.0, load_size = 0.5, dead_p = 900.0, dead_mx = 20.0, live_p = 400.0 };
