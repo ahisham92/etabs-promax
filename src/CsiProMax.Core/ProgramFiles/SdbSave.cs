@@ -515,9 +515,16 @@ public static partial class SdbSave
     /// <summary>The coupled Von Mises table shows a material's expected yield again (a tendon's own): it follows the strength the Engine set.</summary>
     static void YieldStresses(Dictionary<string, List<Dictionary<string, string>>> tables)
     {
-        foreach (var r in tables.GetValueOrDefault("MATERIAL PROPERTIES 03J - COUPLED NONLINEAR VON MISES DATA") ?? [])
+        // A material given at several temperatures has a row for each here and in its strengths, in the same order: each row
+        // follows its own temperature's strength, not the first one's (DB-TD-ST: 33000 at 300 degrees became 38668.8, 2026-12-23).
+        foreach (var rows in (tables.GetValueOrDefault("MATERIAL PROPERTIES 03J - COUPLED NONLINEAR VON MISES DATA") ?? []).GroupBy(r => S(r, "Material")))
             foreach (var (table, key) in new[] { ("MATERIAL PROPERTIES 03A - STEEL DATA", "EffFy"), ("MATERIAL PROPERTIES 03E - REBAR DATA", "EffFy"), ("MATERIAL PROPERTIES 03F - TENDON DATA", "Fy") })
-                if ((tables.GetValueOrDefault(table) ?? []).FirstOrDefault(x => S(x, "Material") == S(r, "Material")) is { } own && S(own, key).Length > 0 && r.ContainsKey("YieldStress")) r["YieldStress"] = S(own, key);
+            {
+                var own = (tables.GetValueOrDefault(table) ?? []).Where(x => S(x, "Material") == rows.Key).ToList();
+                if (own.Count != rows.Count()) continue;
+                foreach (var (r, strength) in rows.Zip(own))
+                    if (S(strength, key).Length > 0 && r.ContainsKey("YieldStress")) r["YieldStress"] = S(strength, key);
+            }
     }
 
     /// <summary>A cable or tendon section has one size in the file, its area, and how it is given: a row by diameter gets the area
@@ -636,6 +643,9 @@ public static partial class SdbSave
         // An area's loads and springs say every choice, the form's own where a row leaves it out.
         foreach (var (table, _, _) in AreaRecords)
             if (t.TryGetValue(table, out var areaRows)) t[table] = [.. areaRows.Select(r => WholeAreaRow(table, r))];
+        // A joint's coupled springs say all 21 numbers, 0 where the form leaves one out.
+        if (t.TryGetValue(SdbEdits.CoupledSpringTable, out var coupled))
+            t[SdbEdits.CoupledSpringTable] = [.. coupled.Select(r => { var whole = new Dictionary<string, string>(r, StringComparer.OrdinalIgnoreCase); foreach (var k in SdbEdits.SpringFields) if (S(r, k).Length == 0) whole[k] = "0"; return whole; })];
         // An edge release says only the spring of its own kind: along the edge for a force, about it for a moment.
         if (t.TryGetValue("AREA EDGE RELEASE ASSIGNMENTS", out var released))
             t["AREA EDGE RELEASE ASSIGNMENTS"] = [.. released.Select(r =>
@@ -649,6 +659,9 @@ public static partial class SdbSave
             t["FRAME LOADS - TEMPERATURE"] = [.. heated.Select(r => S(r, "JtPattern").Length > 0 ? r : new Dictionary<string, string>(r, StringComparer.OrdinalIgnoreCase) { ["JtPattern"] = "None" })];
         return t;
     }
+
+    /// <summary>The hinge overwrites SAP2000 gives a frame with a hinge (30 saves of 2026-12-23 have this row).</summary>
+    static Dictionary<string, string> HingeOverwriteDefaults(string frame) => new(StringComparer.OrdinalIgnoreCase) { ["Frame"] = frame, ["AutoDivide"] = "No", ["NoLoadDrop"] = "No", ["LimNegStiff"] = "0.1" };
 
     /// <summary>The tables whose rows are records of an area in a list of their own, with the list.</summary>
     static readonly (string Table, string List, string What)[] AreaRecords = [("AREA LOADS - GRAVITY", "AreaGravityLoads", "gravity load"), ("AREA LOADS - TEMPERATURE", "AreaTemperatureLoads", "temperature load"),
@@ -667,7 +680,12 @@ public static partial class SdbSave
                 Default(("Type", "Temperature"), ("JtPattern", "None"));
                 c.Remove(S(c, "Type") == "Gradient" ? "Temp" : "TempGrad3");
                 break;
-            case "AREA LOADS - UNIFORM TO FRAME": Default(("CoordSys", S(c, "Dir") is "1" or "2" or "3" ? "Local" : "GLOBAL"), ("Dir", "Gravity"), ("DistType", "Two way")); break;
+            case "AREA LOADS - UNIFORM TO FRAME":
+                Default(("CoordSys", S(c, "Dir") is "1" or "2" or "3" ? "Local" : "GLOBAL"), ("Dir", "Gravity"), ("DistType", "Two way"));
+                // This table's own words: X Proj, where Area Loads - Uniform has X Projected (Q6g), and One way.
+                c["Dir"] = S(c, "Dir").Replace(" Projected", " Proj", StringComparison.OrdinalIgnoreCase).Replace("Gravity Proj", "Grav Proj", StringComparison.OrdinalIgnoreCase);
+                c["DistType"] = SdbEdits.ToFrameWays.FirstOrDefault(w => w.Equals(S(c, "DistType"), StringComparison.OrdinalIgnoreCase)) ?? S(c, "DistType");
+                break;
             default:
                 // SAP2000 keeps only what the spring's type and direction use.
                 Default(("Type", "Simple"), ("Face", "Bottom"), ("Dir1Type", "Normal To Face"));
@@ -676,7 +694,9 @@ public static partial class SdbSave
                 switch (S(c, "Dir1Type"))
                 {
                     case "Normal To Face": Default(("NormalDir", "Inward")); break;
-                    case "User Vector": Default(("CoordSys", "Local"), ("VecX", "0"), ("VecY", "0"), ("VecZ", "0")); break;
+                    case "User Vector":
+                        if (S(c, "CoordSys") == "Local") c["CoordSys"] = SdbEdits.SpringLocal;
+                        Default(("CoordSys", SdbEdits.SpringLocal), ("VecX", "0"), ("VecY", "0"), ("VecZ", "0")); break;
                 }
                 if (S(c, "Dir1Type") != "Object Axes") c.Remove("Dir");
                 if (S(c, "Dir1Type") != "Normal To Face") c.Remove("NormalDir");
@@ -745,6 +765,25 @@ public static partial class SdbSave
             if (engine.TryGetValue(t, out var hr))
                 engine[t] = hr.Select(r => S(r, "HgeDistrTyp") != "User Defined" ? r : r.Where(kv => keep.Contains(kv.Key, StringComparer.OrdinalIgnoreCase)
                     || !(kv.Value is "" or "0" or "No" || kv.Key is "GenHinge" or "ActualRDist" or "ActualDist")).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase)).ToList();
+        // Hinge overwrites as SAP2000 exports them (HO1 to HO5): a row for each frame with a hinge, the defaults where the Engine gives none, and no
+        // value the choices do not use.
+        {
+            const string t = "FRAME HINGE ASSIGNS 09 - HINGE OVERWRITES";
+            var hinged = (engine.GetValueOrDefault("FRAME HINGE ASSIGNS 02 - USER DEFINED PROPERTIES") ?? []).Select(r => S(r, "Frame")).Distinct(StringComparer.Ordinal).ToList();
+            var given = engine.GetValueOrDefault(t) ?? [];
+            if (hinged.Count + given.Count > 0)
+            {
+                var had = given.Select(r => S(r, "Frame")).ToHashSet(StringComparer.Ordinal);
+                engine[t] = [.. given.Select(r =>
+                {
+                    var c = new Dictionary<string, string>(r.Where(kv => kv.Value.Length > 0), StringComparer.OrdinalIgnoreCase);
+                    foreach (var (k, v) in HingeOverwriteDefaults(S(r, "Frame"))) c.TryAdd(k, v);
+                    if (Yes(c, "AutoDivide")) { c.TryAdd("RelLength", "0.2"); c.TryAdd("UseHngLenOW", "Yes"); } else { c.Remove("RelLength"); c.Remove("UseHngLenOW"); }
+                    if (Yes(c, "NoLoadDrop")) c.Remove("LimNegStiff");
+                    return c;
+                }), .. hinged.Where(f => !had.Contains(f)).Select(HingeOverwriteDefaults)];
+            }
+        }
         // A design limit-state entry (AUTO COMBINATION OPTION DATA 02) of a load case the Engine no longer has goes with the
         // case, as SAP2000 drops it (SdbEdits.DeleteLoadCase): the Engine kept CPM-WIND's entries, read back from an earlier
         // save, after renaming the pattern CPM-W (P01 define_load_pattern, every-command test 2026-12-06).
@@ -1372,6 +1411,7 @@ public static partial class SdbSave
     static readonly Dictionary<string, string[]> OnlyWhenUsed = new(StringComparer.OrdinalIgnoreCase) { ["FRAME LOADS - DISTRIBUTED"] = ["FOverLA", "FOverLB", "MOverLA", "MOverLB"], ["FRAME LOADS - POINT"] = ["Force", "Moment"], ["FRAME LOADS - STRAIN"] = ["Strain", "Curvature"], ["CONSTRAINT DEFINITIONS - DIAPHRAGM"] = ["SemiRigid"], ["FRAME LOADS - DEFORMATION"] = SdbEdits.DeformationNames, ["FRAME LOADS - TARGET FORCE"] = [.. SdbEdits.TargetForceNames, .. SdbEdits.TargetForceNames.Select(k => "RelLoc" + k)], ["LINK PROPERTY DEFINITIONS 07 - RUBBER ISOLATOR"] = ["TransK", "TransYield", "Ratio"], ["LINK PROPERTY DEFINITIONS 04 - DAMPER"] = ["TransK", "TransC", "CExp"], ["LINK LOADS - DEFORMATION"] = SdbEdits.DeformationNames, ["LINK LOADS - TARGET FORCE"] = [.. SdbEdits.TargetForceNames, .. SdbEdits.TargetForceNames.Select(k => "RelLoc" + k)], ["MASS SOURCE"] = ["LoadPat", "Multiplier"], ["FRAME SECTION PROPERTIES 01 - GENERAL"] = ["StartSection"], ["FRAME SECTION PROPERTIES 07 - BUILT UP I"] = ["FyTF", "FyW", "FyBF"], ["FRAME SECTION PROPERTIES 02 - CONCRETE COLUMN"] = ["NumBarsCirc", "NumBars3Dir", "NumBars2Dir", "NumCBars2", "NumCBars3"], ["LOAD CASE DEFINITIONS"] = ["ModalCase", "BaseCase", "Scale"], ["BRIDGE RESPONSE"] = ["Correspond"], ["LANE DEFINITION DATA"] = ["DiscSpanFac", "DiscLaneFac"], ["SECTION CUTS 1 - GENERAL"] = ["DesignType", "DesignAngle", "ElemSide", "AdvanceAxes", "GlobalX", "GlobalY", "GlobalZ", "AngleA", "AngleB", "AngleC"], ["VEHICLES 2 - GENERAL VEHICLES 1 - GENERAL"] = ["Notes"], ["VEHICLES 1 - STANDARD VEHICLES"] = ["ScaleFactor"], ["FLOOR VIBRATION EXCITATION SETS"] = ["Function"], ["VEHICLES 3 - GENERAL VEHICLES 2 - LOADS"] = ["InterAxle", "InterMinD", "InterMaxD"], ["GRID LINES"] = ["GridID", "TAngle", "AllVisible", "BubbleSize"],
         // A plane or asolid section's own fields, and the temperature of a temperature dependent material's rows (DB, 2026-12-23).
         ["JOINT LOCAL AXES ASSIGNMENTS 1 - TYPICAL"] = ["AdvanceAxes"],
+        ["FRAME HINGE ASSIGNS 09 - HINGE OVERWRITES"] = ["RelLength", "UseHngLenOW", "LimNegStiff"], // HO1, HO3 (2026-12-23)
         [SdbEdits.PanelZoneTable] = ["DoublerPl", "MajorStiff", "MinorStiff", "PZLink", "PZAxesAngle"],
         [SdbEdits.MassTable] = ["AutoBridge", "BridgeObj"], [SdbEdits.MassByWeightTable] = ["AutoBridge", "BridgeObj"],
         // An area's mesh and overwrites have only the columns their own kind uses (Q1m2, Q1j, Q1k, 2026-12-23).
@@ -1387,7 +1427,7 @@ public static partial class SdbSave
     /// <summary>SAP2000's load directions as its tables name them, and the numbers its API (and the file) keep.</summary>
     static readonly Dictionary<string, long> Directions = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["1"] = 1, ["2"] = 2, ["3"] = 3, ["X"] = 4, ["Y"] = 5, ["Z"] = 6, ["X Projected"] = 7, ["Y Projected"] = 8, ["Z Projected"] = 9, ["Gravity"] = 10, ["Gravity Projected"] = 11, ["Grav Proj"] = 11, // "Grav Proj": SAP2000's own word for 11 (sap-cmd2 D11 .$2k, 2026-12-06)
+        ["1"] = 1, ["2"] = 2, ["3"] = 3, ["X"] = 4, ["Y"] = 5, ["Z"] = 6, ["X Projected"] = 7, ["Y Projected"] = 8, ["Z Projected"] = 9, ["X Proj"] = 7, ["Y Proj"] = 8, ["Z Proj"] = 9, ["Gravity"] = 10, ["Gravity Projected"] = 11, ["Grav Proj"] = 11, // "Grav Proj": SAP2000's own word for 11 (sap-cmd2 D11 .$2k, 2026-12-06)
     };
 
     /// <summary>The tables each step reads; a difference in any other table is refused by name.</summary>
@@ -2107,6 +2147,22 @@ public static partial class SdbSave
                 if (S(r, "HgeDistrTyp") != "User Defined" || S(r, "DistType") != "RelDist" || !Yes(r, "SaveFibResp") || S(r, "LenOWType") is not ("None" or "")) { No($"{userHinges} {f}: {Row(r)}"); continue; }
                 var (h, d) = (S(r, "AssignProp"), D(r, "RelDist"));
                 hingeAssigns.Add(($"frame {f}: hinge {h} at relative distance {N(d)}", e => e.AssignUserHinge(f, h, d)));
+            }
+        }
+        // Hinge overwrites (HO1 to HO5, 2026-12-23), after the hinges: a frame with none has no row in SAP2000. A row taken off is SAP2000's defaults.
+        {
+            const string t = "FRAME HINGE ASSIGNS 09 - HINGE OVERWRITES";
+            var (before, after) = (ByKey(was, t, "Frame"), ByKey(now, t, "Frame"));
+            foreach (var f in before.Keys.Union(after.Keys))
+            {
+                var (a, b) = (before.GetValueOrDefault(f), after.GetValueOrDefault(f));
+                foreach (var r in new[] { a, b }) if (r is not null) Handled(t, r);
+                if (a is not null && b is not null && Row(a) == Row(b) || b is null && (owned.Contains(("Frame", f)) || !hingesNow.ContainsKey(f))) continue;
+                var x = b ?? HingeOverwriteDefaults(f);
+                bool divide = Yes(x, "AutoDivide"), noDrop = Yes(x, "NoLoadDrop");
+                double? length = divide && S(x, "RelLength").Length > 0 ? D(x, "RelLength") : null, ratio = !noDrop && S(x, "LimNegStiff").Length > 0 ? D(x, "LimNegStiff") : null;
+                bool? use = divide && S(x, "UseHngLenOW").Length > 0 ? Yes(x, "UseHngLenOW") : null;
+                hingeAssigns.Add(($"frame {f}: hinge overwrites", e => e.SetHingeOverwrites(f, divide, length, use, noDrop, ratio)));
             }
         }
         Each("FRAME OFFSET ALONG LENGTH ASSIGNMENTS", "Frame", r =>

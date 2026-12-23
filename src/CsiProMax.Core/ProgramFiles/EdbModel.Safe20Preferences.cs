@@ -39,7 +39,8 @@ public static partial class EdbModel
             Heading("CONCRETE SLAB DESIGN PREFERENCES");
             // The factor's word is the ACI codes' own; another code keeps other factors there.
             var known = Safe20SlabPreferenceFields.Where(f => !f.Word.StartsWith("PHI", StringComparison.Ordinal) || code.Text.StartsWith("ACI 318", StringComparison.Ordinal));
-            Line(["CONCRETESLABPREFERENCE", "CODE", Q(code.Text), .. known.SelectMany(f => new[] { f.Word, N(D(p, SlabPreferencePlace(p, f.Field))) })]);
+            // The code by the name of its table, the Engine's (IS 456-2000 for the file's IS 456:2000).
+            Line(["CONCRETESLABPREFERENCE", "CODE", Q(Safe20CodeOf(code.Text)?.Code ?? code.Text), .. known.SelectMany(f => new[] { f.Word, N(D(p, SlabPreferencePlace(p, f.Field))) })]);
         }
     }
 }
