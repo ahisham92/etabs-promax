@@ -165,8 +165,8 @@ public static partial class SdbSave
                 var gone = rowsWas.Where(w => CaseSettingTables.Contains(w.Table)).SelectMany(w => w.Row.Where(kv => kv.Value.Length > 0 && !rows.Any(x => x.Table.Equals(w.Table, StringComparison.OrdinalIgnoreCase))).Select(_ => w.Table)).Distinct().ToList();
                 if (gone.Count > 0) { no($"{what} without its {string.Join(" and ", gone)}"); continue; }
                 static string Damp(IEnumerable<(string Table, Dictionary<string, string> Row)> x, int type) => string.Join("\n", x.Where(y => SdbEdits.CaseDamping.IsTable(type, y.Table)).Select(y => y.Table.ToUpperInvariant() + Row(y.Row)));
-                if (Damp(rows, type) != Damp(rowsWas, type)) step($"{what}: damping", e => e.SetCaseDamping(name, damping));
-                if (hasAdded && (Damp(rows, additional) != Damp(rowsWas, additional) || modalOf != S(old, "ModalCase") || changed.Exists(x => x.Field == "MDampType"))) step($"{what}: additional modal damping by {modalOf}", e => e.SetCaseDamping(name, added, true, modalOf));
+                if (Damp(rows, type) != Damp(rowsWas, type)) step($"{what}: damping{Unproven(damping)}", e => e.SetCaseDamping(name, damping));
+                if (hasAdded && (Damp(rows, additional) != Damp(rowsWas, additional) || modalOf != S(old, "ModalCase") || changed.Exists(x => x.Field == "MDampType"))) step($"{what}: additional modal damping by {modalOf}{Unproven(added)}", e => e.SetCaseDamping(name, added, true, modalOf));
                 if (type is 7 or 8) { if (modalOf.Length > 0) old["ModalCase"] = modalOf; else old.Remove("ModalCase"); }
                 if (changed.Count > 0) step($"{what}: {Said(changed)}", e => e.SetCaseSettings(name, changed));
                 static string Timed(IEnumerable<(string Table, Dictionary<string, string> Row)> x, string t) => string.Join("\n", x.Where(y => y.Table.Equals(t, StringComparison.OrdinalIgnoreCase)).Select(y => Row(y.Row)));
@@ -179,7 +179,7 @@ public static partial class SdbSave
             if (general.Count == 0) { no($"{what} with no general row"); continue; }
             var modal = S(r, "ModalCase");
             if (type is 4 or 5 or 6 && (!nowCases.TryGetValue(modal, out var mc) || S(mc, "Type") != "LinModal")) { no($"{what} ({(modal.Length == 0 ? "the Engine's row names no modal case" : modal + " is not a modal case")})"); continue; }
-            step($"add {what}{(type is 4 or 5 or 6 ? " on " + modal : "")}: {Loads()}; {Said(settings)}{(eccen.Count > 0 ? "; " + Eccentricities() : "")}", e =>
+            step($"add {what}{(type is 4 or 5 or 6 ? " on " + modal : "")}: {Loads()}; {Said(settings)}{(eccen.Count > 0 ? "; " + Eccentricities() : "")}{(Unproven(damping) is { Length: > 0 } u1 ? "; damping" + u1 : Unproven(added) is { Length: > 0 } u2 ? "; additional modal damping" + u2 : "")}", e =>
             {
                 if (type == 4)
                     e.AddResponseSpectrumCase(name, modal, general.GetValueOrDefault("DirCombo", "SRSS"), Or(general, "ABSSF", 0), Or(general, "ConstDamp", 0.05), Or(general, "EccenRatio", 0),
@@ -350,6 +350,9 @@ public static partial class SdbSave
         }
     }
 
+    /// <summary>Damping as a ratio of a mode's period is in no save (SdbEdits.CaseDamping.cs, 2026-12-23).</summary>
+    static string Unproven(SdbEdits.CaseDamping d) => d.Proportional is { RatioMode: > 0 } ? $" as a ratio of a mode's period{EdbSave.NotProvenMark}" : "";
+
     /// <summary>A case's damping from its rows in SAP2000's damping tables (W2, W3); a period in place of a frequency is turned into one.</summary>
     static SdbEdits.CaseDamping DampingOf(List<(string Table, Dictionary<string, string> Row)> rows, int type, out string? strange)
     {
@@ -362,14 +365,17 @@ public static partial class SdbSave
             double Or0(string key) => S(r, key).Length > 0 ? D(r, key) : 0;
             if (table.EndsWith("INTERPOLATED DAMPING", StringComparison.OrdinalIgnoreCase)) at.Add((Or0("Frequency") > 0 ? Or0("Frequency") : Or0("Period") > 0 ? 1 / Or0("Period") : 0, Or0("Damping")));
             else if (table.EndsWith("OVERRIDES", StringComparison.OrdinalIgnoreCase)) modes.Add(((int)Or0("Mode"), Or0("Damping")));
-            else switch (S(r, "SpecifyType").ToUpperInvariant())
+            // SAP2000's words are Period Ratio and Frequency Ratio; a row with a mode for the ratio is one too, as its form ticks it.
+            else switch (S(r, "SpecifyType").ToUpperInvariant() is var by && Or0("Mode4Ratio") > 0 && by is "PERIOD" or "FREQUENCY" ? by + " RATIO" : by)
             {
+                case ("PERIOD RATIO" or "FREQUENCY RATIO") and var kind when Or0("Ratio1") > 0 && Or0("Ratio2") > 0 && Or0("Ratio1") != Or0("Ratio2"):
+                    proportion = SdbEdits.CaseDamping.Proportion.ByRatio(Math.Max(1, (int)Or0("Mode4Ratio")), Or0("Ratio1"), Or0("Damping1"), Or0("Ratio2"), Or0("Damping2"), kind[0] == 'F'); break;
                 case "" or "DIRECT": proportion = new(Or0("MassCoeff"), Or0("StiffCoeff")); break;
                 case "PERIOD" when Or0("Period1") > 0 && Or0("Period2") > 0 && Or0("Period1") != Or0("Period2"):
                     proportion = SdbEdits.CaseDamping.Proportion.ByPeriod(Or0("Period1"), Or0("Damping1"), Or0("Period2"), Or0("Damping2")); break;
                 case "FREQUENCY" when Or0("Frequency1") > 0 && Or0("Frequency2") > 0 && Or0("Frequency1") != Or0("Frequency2"):
                     proportion = SdbEdits.CaseDamping.Proportion.Between(Or0("Frequency1"), Or0("Damping1"), Or0("Frequency2"), Or0("Damping2")); break;
-                default: strange = $"the damping {Row(r)} (proportional damping is given directly, or by two different periods or frequencies)"; break;
+                default: strange = $"the damping {Row(r)} (proportional damping is given directly, or by two different periods, frequencies or ratios of a mode's)"; break;
             }
         }
         return new(at, proportion, modes);

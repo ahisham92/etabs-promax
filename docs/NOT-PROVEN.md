@@ -22,8 +22,16 @@ support lines (Ahmed 2026-12-23). Their columns are ETABS 23.2's own tables'; th
 forms' layout, are not. A save writes the rest and says these are not in the file. One save of ETABS Ultimate with one of each,
 and pictures of their Properties of Object boxes, would place them.
 
-Forms built without a picture of the program's own: SAP2000's Consider Collapse and a direct history's damping Specify As Period
-Ratio (both go into the .s2k; where the .SDB keeps them is not known, so that save refuses them by name), and the
+ETABS 23.2's own file has twelve lists of drawn objects. The eighth to the eleventh are empty in every file we have, SAFE's
+too, and they are as many as these four kinds; a SAFE 16 file shows how a slab panel was kept then (its name, story, number of
+points, their X and Y, and the joints in it). Which list is which, and the names of the records, are in no file, and a wrong name
+could stop ETABS opening the model, so they are not guessed.
+
+Proportional damping by a period or frequency ratio of a mode goes into SAP2000's own .SDB, and the save says it is not proven:
+SAP2000 26 added a tick and a mode number to the damping record, never used in a save. One case saved with it would show it.
+
+Forms built without a picture of the program's own: SAP2000's Consider Collapse (it goes into the .s2k; where the .SDB keeps it
+is not known, so that save refuses it by name), and the
 tendon Quick Start's Parabolic 2 to 4 and circular shapes; ETABS's At Angle(s) grid lines (length and label).
 
 ## SAFE 20.1's own file (.FDB)

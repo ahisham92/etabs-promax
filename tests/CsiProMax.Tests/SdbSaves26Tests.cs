@@ -701,6 +701,40 @@ static partial class SdbSaves26Tests
             if (mine.Section(1).Field("Points")!.Items!.Count == joints) throw new Exception("no joint went with a frame");
             Equal("monitored joints", before, Watched());
         });
+        // Damping by ratios of a mode's period: SAP2000 26's own words in the row, in the place no save has used (Ahmed 2026-12-23).
+        foreach (var (words, unit) in new[] { ("Period Ratio", "Period"), ("Frequency Ratio", "Frequency") })
+            yield return ($"sdb saves26: damping as a {words.ToLowerInvariant()} is written, said to be not proven, reads back and goes again (CPM_SAP_SAVES26)", () =>
+            {
+                var output = Path.Combine(Path.GetTempPath(), "cpm-s26-" + Guid.NewGuid().ToString("N")[..8] + ".sdb");
+                try
+                {
+                    File.Copy(Path.Combine(folder, "W11.sdb"), output);
+                    const string Table = "CASE - DIRECT HISTORY 3 - VISCOUS PROPORTIONAL DAMPING";
+                    string Row() => string.Join(";", CsiProMax.CsiTables.CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(output)).Text)[Table].Single(r => r["Case"] == "CPM-NLD").OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => x.Key + "=" + x.Value));
+                    IReadOnlyList<string> Set(params (string, string)[] values)
+                    {
+                        var m = ProgramModelOpen.ReadItself(output)!.Model;
+                        var row = m.Kept.Concat(m.DefinitionTables).Where(k => k.Key.EndsWith(Table, StringComparison.OrdinalIgnoreCase)).SelectMany(k => k.Value).Single(r => r["Case"] == "CPM-NLD");
+                        row.Clear();
+                        row["Case"] = "CPM-NLD";
+                        foreach (var (k, v) in values) row[k] = v;
+                        var r = SdbSave.Save(output, m, output);
+                        if (r.Refused.Count > 0 || !r.Written) throw new Exception("refused: " + string.Join("; ", r.Refused.Take(4)));
+                        return r.Edits;
+                    }
+                    var was = Row();
+                    var edits = Set(("SpecifyType", words), ("Ratio1", "1"), ("Damping1", "0.03"), ("Ratio2", "0.125"), ("Damping2", "0.06"), ("Mode4Ratio", "2"));
+                    if (!edits.Any(x => x.EndsWith(EdbSave.NotProvenMark, StringComparison.Ordinal))) throw new Exception("not said: " + string.Join("; ", edits));
+                    Equal("by ratio", $"Case=CPM-NLD;Damping1=0.03;Damping2=0.06;Mode4Ratio=2;Ratio1=1;Ratio2=0.125;SpecifyType={words}", Row());
+                    // And back to what SAP2000 saved: the tick and the mode go too.
+                    edits = Set([.. was.Split(';').Select(x => x.Split('=')).Where(x => x[0] != "Case").Select(x => (x[0], x[1]))]);
+                    if (edits.Any(x => x.EndsWith(EdbSave.NotProvenMark, StringComparison.Ordinal))) throw new Exception("said not proven without a ratio");
+                    Equal("as it was", was, Row());
+                    var end = ProgramModel.Open(output).Section(1).Field("LoadCases")!.Items!.Single(c => c.Field("Name")?.Text == "CPM-NLD").Field("Damping2")!.Items!;
+                    if (end[1].Number != 0 || end[2].Number != 1) throw new Exception("the tick stays");
+                }
+                finally { File.Delete(output); }
+            });
         // W9's two histories have no load, which the Engine gives no case for.
         yield return ("sdb saves26: W9's starts from a nonlinear case save into W5 through the Engine (CPM_SAP_SAVES26)", () => Saved(folder, "W5", "W9", ["NLD-ST", "LD-ST"], "CASE - ", "LOAD CASE DEFINITIONS"));
         yield return ("sdb saves26: a direct history starts from a nonlinear static case as in W9 (CPM_SAP_SAVES26)", () => Same(folder, "W9", "W9", e =>

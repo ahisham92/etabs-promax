@@ -33292,7 +33292,8 @@ function sapRayleigh(f1, x1, f2, x2) {
 function sapModalProportional(at, had, warn) {
   const st = {SpecifyType: "Direct", MassCoeff: "0", StiffCoeff: "0", Period1: "1", Period2: "0.1", Damping1: "0", Damping2: "0", ...had};
   const w = [["Direct", "Direct Specification"], ["Period", "Specify Modal Damping by Period"], ["Frequency", "Specify Modal Damping by Frequency"]];
-  let ratio = +st.Mode4Ratio > 0;
+  // SAP2000's own words for a ratio are Period Ratio and Frequency Ratio (its table's field note), a tick box on its form.
+  let ratio = +st.Mode4Ratio > 0; st.SpecifyType = st.SpecifyType.replace(/ Ratio$/, "");
   for (const i of [1, 2]) { if (!had["Period" + i] && +st["Frequency" + i] > 0) st["Period" + i] = String(1 / st["Frequency" + i]); if (!(+st["Frequency" + i] > 0)) st["Frequency" + i] = String(1 / st["Period" + i]); if (!st["Ratio" + i]) st["Ratio" + i] = i === 1 ? "1" : "0.1"; }
   const box = id => `<input id="${id}" style="width:78px">`;
   at.innerHTML = sapCaseFs("Mass and Stiffness Proportional Modal Damping by Coefficients", `<div style="display:grid;grid-template-columns:1fr 90px 90px;gap:6px 12px;align-items:center"><span></span><span style="text-align:center">Mass<br>Proportional<br>Coefficient</span><span style="text-align:center">Stiffness<br>Proportional<br>Coefficient</span>
@@ -33303,12 +33304,12 @@ function sapModalProportional(at, had, warn) {
   const put = (id, on, v) => { const x = q(at, id); x.value = v; x.readOnly = !on; x.disabled = !on; x.className = on ? "" : "grey"; };
   const col = () => ratio ? "Ratio" : st.SpecifyType;
   const paint = () => {
-    const t = st.SpecifyType, by = t !== "Direct"; if (t !== "Period") ratio = false;
+    const t = st.SpecifyType, by = t !== "Direct"; if (!by) ratio = false;
     w.forEach(([v]) => [["M", "MassCoeff"], ["K", "StiffCoeff"]].forEach(([c, k]) => { put(`#mp${c}${v}`, v === "Direct" && t === v, v === t && !ratio ? sapCaseNum(st[k]) : ""); }));
-    [1, 2].forEach(i => { put("#mpP" + i, t === "Period", t === "Period" ? sapCaseNum(st[col() + i]) : ""); put("#mpF" + i, t === "Frequency", t === "Frequency" ? sapCaseNum(st["Frequency" + i]) : ""); put("#mpD" + i, by, by ? sapCaseNum(st["Damping" + i]) : ""); });
-    [["#mpHp", t === "Period"], ["#mpHf", t === "Frequency"], ["#mpHd", by], ["#mpQL", t === "Period"]].forEach(([i, on]) => q(at, i).className = on ? "" : "kv");
-    q(at, "#mpQL span").textContent = by ? "Specify as Period Ratio, T/T_mode, for This Mode" : "Specify as Ratio for This Mode";
-    q(at, "#mpQ").disabled = t !== "Period"; q(at, "#mpQ").checked = ratio; put("#mpQm", ratio, ratio ? st.Mode4Ratio || "1" : ""); q(at, "#mpR").disabled = !by || ratio;
+    [1, 2].forEach(i => { put("#mpP" + i, t === "Period", t === "Period" ? sapCaseNum(st[col() + i]) : ""); put("#mpF" + i, t === "Frequency", t === "Frequency" ? sapCaseNum(st[col() + i]) : ""); put("#mpD" + i, by, by ? sapCaseNum(st["Damping" + i]) : ""); });
+    [["#mpHp", t === "Period"], ["#mpHf", t === "Frequency"], ["#mpHd", by], ["#mpQL", by]].forEach(([i, on]) => q(at, i).className = on ? "" : "kv");
+    q(at, "#mpQL span").textContent = t === "Frequency" ? "Specify as Frequency Ratio, f/f_mode, for This Mode" : by ? "Specify as Period Ratio, T/T_mode, for This Mode" : "Specify as Ratio for This Mode";
+    q(at, "#mpQ").disabled = !by; q(at, "#mpQ").checked = ratio; put("#mpQm", ratio, ratio ? st.Mode4Ratio || "1" : ""); q(at, "#mpR").disabled = !by || ratio;
   };
   const read = () => {
     const t = st.SpecifyType;
@@ -33322,7 +33323,7 @@ function sapModalProportional(at, had, warn) {
     });
     const of = k => ({[k + "1"]: st[k + "1"], Damping1: st.Damping1, [k + "2"]: st[k + "2"], Damping2: st.Damping2});
     // By ratio the coefficients follow from the mode's own period, which the analysis finds.
-    if (ratio) { const m = Math.round(+sapCaseRead(at, "#mpQm")); if (!(m >= 1)) throw new Error("Give the mode of the period ratio, 1 or above."); st.Mode4Ratio = String(m); return {SpecifyType: t, ...of("Ratio"), Mode4Ratio: String(m)}; }
+    if (ratio) { const m = Math.round(+sapCaseRead(at, "#mpQm")); if (!(m >= 1)) throw new Error("Give the mode of the ratio, 1 or above."); st.Mode4Ratio = String(m); return {SpecifyType: t + " Ratio", ...of("Ratio"), Mode4Ratio: String(m)}; }
     const f = i => t === "Period" ? 1 / st["Period" + i] : +st["Frequency" + i];
     [st.MassCoeff, st.StiffCoeff] = sapRayleigh(f(1), +st.Damping1, f(2), +st.Damping2).map(String);
     [1, 2].forEach(i => st[(t === "Period" ? "Frequency" : "Period") + i] = String(1 / st[t + i]));
@@ -33392,25 +33393,25 @@ function sapDirectDamping(row, extra, modals, save) {
   const st = {SpecifyType: "Direct", MassCoeff: "0", StiffCoeff: "0", ...(row.Period1 || row.Frequency1 ? {} : {Period1: "1", Period2: "0.1", Damping1: "0", Damping2: "0"}), ...row}, w = [["Direct", "Direct Specification"], ["Period", "Specify Damping by Period"], ["Frequency", "Specify Damping by Frequency"]];
   // Specify As Period Ratio: the first and second as ratios of a mode's period, which the analysis finds (SAP2000's columns
   // Ratio1, Ratio2 and Mode4Ratio), as the modal form above has it. Not checked against SAP2000 (docs/NOT-PROVEN.md).
-  let ratio = +st.Mode4Ratio > 0; [1, 2].forEach(i => { if (!st["Ratio" + i]) st["Ratio" + i] = i === 1 ? "1" : "0.1"; if (!st["Damping" + i]) st["Damping" + i] = "0"; });
+  let ratio = +st.Mode4Ratio > 0; st.SpecifyType = st.SpecifyType.replace(/ Ratio$/, ""); [1, 2].forEach(i => { if (!st["Ratio" + i]) st["Ratio" + i] = i === 1 ? "1" : "0.1"; if (!st["Damping" + i]) st["Damping" + i] = "0"; });
   if (st.SpecifyType === "Period") [1, 2].forEach(i => { if (+st["Period" + i] > 0) st["Frequency" + i] = String(1 / st["Period" + i]); });
   if (st.SpecifyType === "Frequency") [1, 2].forEach(i => { if (+st["Frequency" + i] > 0) st["Period" + i] = String(1 / st["Frequency" + i]); });
   const box = (id, unit) => `<span style="white-space:nowrap"><input id="${id}" style="width:86px"> ${unit || ""}</span>`;
   const d = dialog("Direct Integration Damping", `<div>${sapCaseFs("Viscous Proportional Damping", `<div style="display:grid;grid-template-columns:1fr 130px 130px;gap:6px 14px;align-items:center"><span></span><span style="text-align:center">Mass Proportional<br>Coefficient</span><span style="text-align:center">Stiffness Proportional<br>Coefficient</span>
       ${w.map(([v, l]) => `<label><input type="radio" name="ddT" value="${v}" ${st.SpecifyType === v ? "checked" : ""}> ${l}</label>${box("ddM" + v, v === "Direct" ? "1/sec" : "")}${box("ddK" + v, v === "Direct" ? "sec" : "")}`).join("")}
-      <label id="ddQL" class="kv" style="grid-column:1 / span 2;margin-left:16px"><input id="ddQ" type="checkbox" disabled> Specify As Period Ratio, T / T_mode, for This Mode</label><input id="ddQm" class="grey" disabled style="width:86px"></div>
+      <label id="ddQL" class="kv" style="grid-column:1 / span 2;margin-left:16px"><input id="ddQ" type="checkbox" disabled> <span>Specify As Period Ratio, T / T_mode, for This Mode</span></label><input id="ddQm" class="grey" disabled style="width:86px"></div>
     <div style="display:grid;grid-template-columns:60px 1fr 1fr 90px 100px;gap:6px 10px;align-items:center;margin-top:10px"><span></span><span>Period</span><span>Frequency</span><span>Damping</span><span></span>
       ${[1, 2].map(i => `<span>${i === 1 ? "First" : "Second"}</span>${box("ddP" + i, "sec")}${box("ddF" + i, "cyc/sec")}${box("ddD" + i)}${i === 1 ? `<button id="ddR" style="grid-row:2 / span 2;grid-column:5">Recalculate<br>Coefficients</button>` : ""}`).join("")}</div>`)}
     ${sapCaseFs("Additional Modal Damping", `<label><input id="ddA" type="checkbox" ${add ? "checked" : ""}> Include Additional Modal Damping</label><div id="ddX" style="display:grid;grid-template-columns:1fr 200px;gap:6px;margin:6px 0 0 24px;align-items:center"><span>Modal Load Case</span><select id="ddC">${opts(modals, add && add.modal || modals[0])}</select><label style="margin-left:6px"><input id="ddU" type="checkbox"> Maximum Considered Modal Frequency</label><span><input id="ddW" style="width:90px"> 1/sec</span></div><div style="text-align:center;margin-top:10px"><button id="ddP">Modify/Show Modal Damping Parameters...</button></div>`)}<div id="ddK"></div></div>`,
-    [["OK", d => sapCaseOk(d, () => { read(); const t = st.SpecifyType, r = ratio ? {SpecifyType: t, Ratio1: st.Ratio1, Damping1: st.Damping1, Ratio2: st.Ratio2, Damping2: st.Damping2, Mode4Ratio: st.Mode4Ratio} : {SpecifyType: t, MassCoeff: st.MassCoeff, StiffCoeff: st.StiffCoeff}; if (t !== "Direct" && !ratio) [1, 2].forEach(i => { r[t + i] = st[t + i]; r["Damping" + i] = st["Damping" + i]; });
+    [["OK", d => sapCaseOk(d, () => { read(); const t = st.SpecifyType, r = ratio ? {SpecifyType: t + " Ratio", Ratio1: st.Ratio1, Damping1: st.Damping1, Ratio2: st.Ratio2, Damping2: st.Damping2, Mode4Ratio: st.Mode4Ratio} : {SpecifyType: t, MassCoeff: st.MassCoeff, StiffCoeff: st.StiffCoeff}; if (t !== "Direct" && !ratio) [1, 2].forEach(i => { r[t + i] = st[t + i]; r["Damping" + i] = st["Damping" + i]; });
       if (add) { add.modal = q(d, "#ddC").value; add.max = q(d, "#ddU").checked ? sapCaseRead(d, "#ddW") : ""; if (add.max && !(+add.max > 0)) throw new Error("Give a maximum considered modal frequency above 0."); }
       save(r, add); })], ["Cancel"]], {width: 590});
   dfInto(d, "#ddK", true);
   const paint = () => {
-    const t = st.SpecifyType; if (t !== "Period") ratio = false;
+    const t = st.SpecifyType; if (t === "Direct") ratio = false;
     w.forEach(([v]) => [["M", "MassCoeff"], ["K", "StiffCoeff"]].forEach(([c, k]) => { const x = q(d, `#dd${c}${v}`); x.value = v === t && !ratio ? (v === "Direct" ? String(+(+st[k]).toPrecision(8)) : sapCaseNum(st[k])) : ""; x.disabled = v !== t; x.readOnly = v !== "Direct"; x.className = v === "Direct" && v === t ? "" : "grey"; }));
-    [1, 2].forEach(i => [["P", "Period"], ["F", "Frequency"], ["D", "Damping"]].forEach(([c, k]) => { const x = q(d, `#dd${c}${i}`), on = t !== "Direct" && (k === "Damping" || k === t); x.disabled = t === "Direct"; x.readOnly = !on; x.className = on ? "" : "grey"; x.value = t === "Direct" || ratio && k === "Frequency" ? "" : sapCaseNum(st[(ratio && k === "Period" ? "Ratio" : k) + i]); }));
-    q(d, "#ddR").disabled = t === "Direct" || ratio; q(d, "#ddQ").disabled = t !== "Period"; q(d, "#ddQL").className = t === "Period" ? "" : "kv"; q(d, "#ddQ").checked = ratio;
+    [1, 2].forEach(i => [["P", "Period"], ["F", "Frequency"], ["D", "Damping"]].forEach(([c, k]) => { const x = q(d, `#dd${c}${i}`), on = t !== "Direct" && (k === "Damping" || k === t); x.disabled = t === "Direct"; x.readOnly = !on; x.className = on ? "" : "grey"; x.value = t === "Direct" || ratio && k !== t && k !== "Damping" ? "" : sapCaseNum(st[(ratio && k === t ? "Ratio" : k) + i]); }));
+    q(d, "#ddR").disabled = t === "Direct" || ratio; q(d, "#ddQ").disabled = t === "Direct"; q(d, "#ddQL").className = t === "Direct" ? "kv" : ""; q(d, "#ddQL span").textContent = t === "Frequency" ? "Specify As Frequency Ratio, f / f_mode, for This Mode" : "Specify As Period Ratio, T / T_mode, for This Mode"; q(d, "#ddQ").checked = ratio;
     const m = q(d, "#ddQm"); m.disabled = !ratio; m.className = ratio ? "" : "grey"; m.value = ratio ? st.Mode4Ratio || "1" : "";
   };
   const read = () => {
@@ -33424,7 +33425,7 @@ function sapDirectDamping(row, extra, modals, save) {
       if (ratio) return;
       st[(t === "Period" ? "Frequency" : "Period") + i] = String(1 / st[t + i]);
     });
-    if (ratio) { const m = +sapCaseRead(d, "#ddQm"); if (!(m >= 1) || m !== Math.round(m)) throw new Error("Give the mode of the period ratio, a whole number from 1."); if (+st.Ratio1 === +st.Ratio2) throw new Error("The two ratios must differ."); st.Mode4Ratio = String(m); return; }
+    if (ratio) { const m = +sapCaseRead(d, "#ddQm"); if (!(m >= 1) || m !== Math.round(m)) throw new Error("Give the mode of the ratio, a whole number from 1."); if (+st.Ratio1 === +st.Ratio2) throw new Error("The two ratios must differ."); st.Mode4Ratio = String(m); return; }
     const [w1, w2] = [1, 2].map(i => 2 * Math.PI * st["Frequency" + i]), [x1, x2] = [+st.Damping1, +st.Damping2], den = w2 * w2 - w1 * w1;
     if (Math.abs(den) < 1e-12) throw new Error(`The two ${t === "Period" ? "periods" : "frequencies"} must differ.`);
     st.MassCoeff = String(2 * w1 * w2 * (x1 * w2 - x2 * w1) / den); st.StiffCoeff = String(2 * (x2 * w2 - x1 * w1) / den);
