@@ -18,7 +18,11 @@ public static partial class EdbModel
         AutoEdgeTable = "Area Assignments - Auto Edge Constraints", AreaMaterialTable = "Area Assignments - Material Overwrites";
 
     /// <summary>The tables the file's records hold and the Engine writes: the rows are compared by what they mean.</summary>
-    public static readonly string[] RecordTables = [FrameMassTable, AreaMassTable, JointMassTable, AssignTables.PartialFixity, AssignTables.Insertion, AreaMaterialTable, AutoEdgeTable];
+    public static readonly string[] RecordTables = [FrameMassTable, AreaMassTable, JointMassTable, AssignTables.PartialFixity, AssignTables.Insertion, AreaMaterialTable, AutoEdgeTable, FrameMeshTable];
+
+    /// <summary>A frame's auto mesh: the .e2k's words say on or off and the least number of segments, its record the rest (meshed at
+    /// joints or not, at crossings or not, a longest length).</summary>
+    public const string FrameMeshTable = "Frame Assignments - Frame Auto Mesh Options";
 
     /// <summary>The area tables of <see cref="RecordTables"/>.</summary>
     public static readonly string[] AreaRecordTables = [AreaMassTable, AreaMaterialTable, AutoEdgeTable];
@@ -52,6 +56,7 @@ public static partial class EdbModel
                 if (f.Class != "Frame") continue;
                 var a = lines.GetValueOrDefault((LineName(f), Story(f.Field("Story")!.Number)));
                 if (a is null) continue;
+                PutFrameOverwrites(model, a, f); // DesignOverwrites.cs
                 if (f.Field("Mass") is { Class: "FrameMass", Items: { Count: 3 } m }) Put(a, FrameMassTable, new() { ["AddedMass"] = N(m[2].Double) });
                 if (f.Field("Fixity") is { Class: "FrameFixity", Items: { Count: 3 } fx } && fx[2].Items is { Count: 12 } springs)
                 {
@@ -60,6 +65,15 @@ public static partial class EdbModel
                         for (var e = 0; e < 2; e++)
                             if (springs[2 * d + e].Double != 0) row[EdbEdits.FixityDofs[d] + (e == 0 ? "I" : "J") + "Spring"] = N(springs[2 * d + e].Double);
                     Put(a, AssignTables.PartialFixity, row);
+                }
+                // The auto mesh record: 1 at joints, 2 at crossings, 4 a longest length given at 6.
+                if (Child(f, "S_FrameAutoMesh") is { Items: { Count: > 6 } mesh } && mesh[0].Number != 0)
+                {
+                    var row = new Dictionary<string, string>();
+                    if (mesh[1].Number == 0) row["AtIntJoints"] = "No";
+                    if (mesh[2].Number == 0) row["AtIntersect"] = "No";
+                    if (mesh[4].Number == 1) { row["MaxLength"] = "Yes"; row["SegLength"] = N(mesh[6].Double); }
+                    if (row.Count > 0) { row["AutoMesh"] = "Yes"; Put(a, FrameMeshTable, row); }
                 }
                 if (f.Items is { Count: > EdbEdits.FMirror2 } items)
                 {
@@ -78,6 +92,7 @@ public static partial class EdbModel
             foreach (var s in shells4)
             {
                 var area = areas.GetValueOrDefault((AreaName(s), Story(s.Field("Story")!.Number)));
+                if (area is not null) PutSlabOverwrites(area, s);
                 if (s.Field("Mass") is { Class: "ShellMass", Items: { Count: 4 } m })
                     Put(area, AreaMassTable, new() { ["AddedMass"] = N(m[3].Double) });
                 // Edges released for moment (E1), in the table of ETABS's and SAFE's own form. Without them a floor deleted and put
@@ -107,9 +122,14 @@ public static partial class EdbModel
                     AssignTables.Set(held, new Dictionary<string, List<Dictionary<string, string>>> { [AssignTables.JointForceSize] = sizes });
                 }
                 if (j.Field("Mass") is not { Class: "JointMass", Items: { Count: 5 } m } || m[2].Items is not { Count: 6 } v) continue;
-                // A joint the text says nothing of has no assignment to hold the row: both sides of a save read it the
-                // same way, so it is never taken for a change.
-                Put(points.GetValueOrDefault(Where(j)), JointMassTable, JointMassRow(v.Select(x => x.Double).ToList()));
+                // A joint the text says nothing of gets an assignment to hold the row, as for the force sizes: without it a mass
+                // written on such a joint read back as none, and the save was refused (single changes on 00-base, 2026-12-23).
+                if (!points.TryGetValue(Where(j), out var massed))
+                {
+                    var (point, story) = Where(j);
+                    model.PointAssigns.Add(points[(point, story)] = massed = new PointAssign { Point = point, Story = story });
+                }
+                Put(massed, JointMassTable, JointMassRow(v.Select(x => x.Double).ToList()));
             }
         }
     }
@@ -156,6 +176,15 @@ public static partial class EdbModel
     {
         var o = new Dictionary<string, string>(StringComparer.Ordinal);
         if (row is null) return o;
+        // A frame's mesh: only what its words leave out, at joints and at crossings both Yes unless the row says No.
+        if (table.Equals(FrameMeshTable, StringComparison.OrdinalIgnoreCase))
+        {
+            string V(string k) => (row.GetValueOrDefault(k) ?? "").Trim();
+            if (V("AutoMesh").Equals("No", StringComparison.OrdinalIgnoreCase)) return o;
+            foreach (var k in new[] { "AtIntJoints", "AtIntersect" }) if (V(k).Equals("No", StringComparison.OrdinalIgnoreCase)) o[k] = "No";
+            if (V("MaxLength").Equals("Yes", StringComparison.OrdinalIgnoreCase) && Num(V("SegLength"), out var longest) && longest > 0) o["SegLength"] = N(longest);
+            return o;
+        }
         // Auto edge constraint: Yes is every area's default, so only No means something (A11).
         if (table.Equals(AutoEdgeTable, StringComparison.OrdinalIgnoreCase))
         {

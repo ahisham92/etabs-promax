@@ -158,7 +158,7 @@ static class SafeUndoTests
                     var said = t.To(full);
                     Check(said.Any(e => e.StartsWith("group CPM-G: ", StringComparison.Ordinal) && e.Contains("added", StringComparison.Ordinal)), $"{one}: not put into its group again: {string.Join("; ", said)}");
                     var (was, now) = (Text(full), Text(t.Model()));
-                    Check(was.SetEquals(now), $"{one}: the model is not as before the delete: {string.Join(" | ", was.Except(now).Select(l => "- " + l).Concat(now.Except(was).Select(l => "+ " + l)).Take(6))}");
+                    Check(was.SetEquals(now), $"{one}: the model is not as before the delete: {string.Join(" | ", was.Except(now).Select(l => "- " + l).Take(4).Concat(now.Except(was).Select(l => "+ " + l).Take(4)))}");
                 }
             }));
         }

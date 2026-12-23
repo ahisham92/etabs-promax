@@ -75,7 +75,7 @@ public sealed partial class EdbEdits
             else if (from is not (NonlinearStaticType or StagedConstructionType)) throw Refused($"load case {name} starting from {start}, which is not a nonlinear static or staged construction case");
             c[CaseInitial].Number = at;
             // SWEEP17 shows a linear static case started so, CPM-NLC a nonlinear one; another kind has the same field, not seen yet.
-            if (own is not (LinearStaticType or NonlinearStaticType or StagedConstructionType)) NotProvenInEtabs($"load case {name} starting from {start}");
+            if (IsEtabsFile && own is not (LinearStaticType or NonlinearStaticType or StagedConstructionType)) NotProvenInEtabs($"load case {name} starting from {start}");
         }
         CaseChanged(record);
     }
