@@ -1974,6 +1974,7 @@ public static partial class SdbSave
             var a = S(r, "Area"); var v = Values(r, "f11", "f22", "f12", "m11", "m22", "m12", "v13", "v23", "MassMod", "WeightMod");
             Do($"area {a}: modifiers {string.Join(" ", v.Select(N))}", e => e.SetAreaModifiers(a, v)); return null;
         });
+        AreaAssignSteps(was, now, owned, Do, Handled);
         Each("AREA LOCAL AXES ASSIGNMENTS 1 - TYPICAL", "Area", r =>
         {
             var a = S(r, "Area"); var angle = D(r, "Angle");
