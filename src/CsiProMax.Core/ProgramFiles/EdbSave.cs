@@ -2817,6 +2817,7 @@ public static partial class EdbSave
         CutPlan(was, now, Do, No);
         TendonPlan(was, now, Joint, Do, No, names.Safe20);
         FloorVibrationPlan(was, now, Joint, Do, No);
+        PerformanceCheckPlan(was, now, Do);
         HingeDefinitionPlan(was, now, Do);
         ParametricHingePlan(was, now, Do);
         ForceControlledPlan(was, now, Do);
@@ -2827,8 +2828,8 @@ public static partial class EdbSave
         ColumnBarPlan(was, now, Do); // a concrete column's bar sizes by name (EdbSave.ColumnBars.cs)
 
         // Everything else the two models hold, compared as text: any other difference is named.
-        var covered = new HashSet<string>(StringComparer.Ordinal) { "FUNCTION", "SECTIONCUT", "FLOORVIBRATIONEXCITATIONSET", "STEELPREFERENCE", "WALKINGVIBRATION", "WALKINGVIBRATIONPOINT", "DBTABLESET", "DBTABLESETTABLEKEY", "DBTABLESETLOADPATTERN", "DBTABLESETLOADCASE", "DBTABLESETCOMBO", "AUTOCONSTRUCTIONCASE", "REBARDEFINITION", "TENDONSECTION", "TENDON", "TENDONHL", "TENDONSP", "TENDONVP", "TENDONASSIGN", "TENDONLOAD", "LINKPROP", "LOADPATTERN", "COMBO", "LINEASSIGN", "AREAASSIGN", "POINTASSIGN", "LINELOAD", "SHELLUNIFORMLOAD", "SHELLUNIFORMLOADSET", "AREALOAD", "POINTLOAD",
-            "MATERIAL", "FRAMESECTION", "CONCRETESECTION", "SHELLPROP", "STORY", "LOADCASE", "LINE", "AREA", "POINT", "GRID", "GRIDSYSTEM", "PDELTA", "MASSSOURCE", "MASSSOURCELOAD" };
+        var covered = new HashSet<string>(StringComparer.Ordinal) { "FUNCTION", "SECTIONCUT", "FLOORVIBRATIONEXCITATIONSET", "PERFORMANCECHECKNEW", "PERFORMANCECHECKNEWDEMANDSET", "PERFORMANCECHECKNEWDEMANDSETLOAD", "STEELPREFERENCE", "WALKINGVIBRATION", "WALKINGVIBRATIONPOINT", "DBTABLESET", "DBTABLESETTABLEKEY", "DBTABLESETLOADPATTERN", "DBTABLESETLOADCASE", "DBTABLESETCOMBO", "AUTOCONSTRUCTIONCASE", "REBARDEFINITION", "TENDONSECTION", "TENDON", "TENDONHL", "TENDONSP", "TENDONVP", "TENDONASSIGN", "TENDONLOAD", "LINKPROP", "LOADPATTERN", "COMBO", "LINEASSIGN", "AREAASSIGN", "POINTASSIGN", "LINELOAD", "SHELLUNIFORMLOAD", "SHELLUNIFORMLOADSET", "AREALOAD", "POINTLOAD",
+            "MATERIAL", "FRAMESECTION", "CONCRETESECTION", "SHELLPROP", "STORY", "LOADCASE", "LINE", "AREA", "POINT", "GRID", "GENGRID", "GRIDSYSTEM", "PDELTA", "MASSSOURCE", "MASSSOURCELOAD" };
         // Developed elevations, dimension lines, reference geometry and link objects: written or named by their plan (Ehab 2026-12-07).
         // A link's ends: joints the file has, or ones this save adds, as a strip's (tonight's E2, 2026-12-14).
         RefGeometryPlan(was, now, Do, No, (e, point, story) =>

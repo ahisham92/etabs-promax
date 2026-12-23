@@ -192,6 +192,7 @@ public static partial class EdbModel
             AutoConstruction();
             WalkingVibrations();
             FloorVibrationSets();
+            PerformanceChecks();
             TableSets();
             SteelPreference();
             Safe20SlabPreferences(); // EdbModel.Safe20Preferences.cs
@@ -1004,6 +1005,30 @@ public static partial class EdbModel
                 Line([.. words]);
                 var (x, y) = (List(w, 8), List(w, 9));
                 for (var k = 0; k < x.Count && k < y.Count; k++) Line("WALKINGVIBRATIONPOINT", name, N(x[k].Double), N(y[k].Double));
+            }
+        }
+
+        /// <summary>Performance checks (section 9), from PERF1: cases and groups by their place from 1.</summary>
+        void PerformanceChecks()
+        {
+            if (S9?.Field("PerformanceChecks")?.Items is not { Count: > 0 } all) return;
+            var groups = Records(s7, 0);
+            var cases = Records(s6, 3);
+            static string At(List<Value> list, long place) => place > 0 && place <= list.Count ? list[(int)place - 1].Field("Name")?.Text ?? "" : "";
+            Heading(EdbPerformanceChecks.Heading);
+            foreach (var c in all)
+            {
+                var name = Q(c.Field("Name")!.Text);
+                var words = new List<string> { EdbPerformanceChecks.Key, name, "GROUP", Q(At(groups, c.Field("Group")!.Number)), "DEMANDCOMBOMETHOD", Q(c.Field("Method")!.Number == 1 ? "Mean" : "Maximum") };
+                if (c.Field("Method")!.Number == 1) words.AddRange(["STDDEV", N(c.Field("Multiplier")!.Double)]);
+                var first = c.Items!.IndexOf(c.Field("FrameHinges")!);
+                for (var k = 0; k < 6; k++) if (c.Items[first + k].Number == 0) words.AddRange([EdbPerformanceChecks.Includes[k], Q("No")]);
+                Line([.. words]);
+                var sets = c.Field("Sets")!.Items ?? [];
+                foreach (var s in sets) Line(EdbPerformanceChecks.SetKey, name, Q(s.Field("Name")!.Text), Q(EdbPerformanceChecks.SetMethods.ElementAtOrDefault((int)s.Field("Method")!.Number - 1) ?? ""));
+                foreach (var s in sets)
+                    foreach (var (place, step) in (s.Field("Cases")!.Items ?? []).Zip(s.Field("Steps")!.Items ?? []))
+                        Line(EdbPerformanceChecks.LoadKey, name, Q(s.Field("Name")!.Text), Q(At(cases, place.Number)), N(step.Number));
             }
         }
 

@@ -27,6 +27,7 @@ public static class EtabsDefineTools
         ["AUTO CONSTRUCTION SEQUENCE CASE"] = ["LOAD CASES"],
         ["WALKING VIBRATIONS"] = ["LOAD COMBINATIONS", "AUTO CONSTRUCTION SEQUENCE CASE", "LOAD CASES"],
         ["FLOOR VIBRATION EXCITATION SET"] = ["WALKING VIBRATIONS", "LOAD COMBINATIONS", "AUTO CONSTRUCTION SEQUENCE CASE", "LOAD CASES"],
+        ["PERFORMANCE CHECKS NEW"] = ["FLOOR VIBRATION EXCITATION SET", "WALKING VIBRATIONS", "LOAD COMBINATIONS", "AUTO CONSTRUCTION SEQUENCE CASE", "LOAD CASES"],
         ["DATABASE TABLE NAMED SETS"] = ["TABLE SETS", "DIMENSION LINES", "SECTION CUTS"],
     };
 
@@ -42,7 +43,7 @@ public static class EtabsDefineTools
     public static IReadOnlyList<Tool> All { get; } =
     [
         new("e2k_items",
-            "The lines of one of ETABS's .e2k sections the Engine's Define forms keep (AUTO CONSTRUCTION SEQUENCE CASE, WALKING VIBRATIONS, FLOOR VIBRATION EXCITATION SET, DATABASE TABLE NAMED SETS, NAMED FRAME MODIFIERS, NAMED SHELL MODIFIERS, NAMED FRAME RELEASES), each line as its words; and the rows the Engine's table form kept for it before.", // ETABS itself
+            "The lines of one of ETABS's .e2k sections the Engine's Define forms keep (AUTO CONSTRUCTION SEQUENCE CASE, WALKING VIBRATIONS, FLOOR VIBRATION EXCITATION SET, PERFORMANCE CHECKS NEW, DATABASE TABLE NAMED SETS, NAMED FRAME MODIFIERS, NAMED SHELL MODIFIERS, NAMED FRAME RELEASES), each line as its words; and the rows the Engine's table form kept for it before.", // ETABS itself
             """{"type":"object","required":["section"],"properties":{"section":{"type":"string"}}}""",
             Ask.Never, (a, e) => Items(Offline(e).Model, a.Need("section"))),
         new("define_e2k_item",

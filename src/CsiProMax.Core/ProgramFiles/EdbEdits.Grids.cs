@@ -630,6 +630,43 @@ public sealed partial class EdbEdits
         Changed();
     }
 
+    /// <summary>Adds a general grid line to a grid system, from X1, Y1 to X2, Y2 in the system's own axes, as E7's GG1 in G2
+    /// (ETABS 23.2, 2026-12-14; Ahmed 2026-12-23): a guide of its own list, whose block of 72 bytes has the four numbers
+    /// from byte 16 where an X or Y line has only its ordinate at byte 8. The list ETABS draws from is made again by the
+    /// program, as for an X or Y line added (series 3's 167).</summary>
+    public void AddGeneralGridLine(string? system, string id, double x1, double y1, double x2, double y2, bool bubbleAtEnd, bool visible)
+    {
+        var g = GridSystem(system);
+        if (I(g, GridSystemType) != 1) throw Refused($"a general grid line in {g.Field("Name")!.Text}, which is not cartesian");
+        if (x1 == x2 && y1 == y2) throw Refused($"general grid line {id}, whose two ends are at one place");
+        var lines = g.Items![GridSystemGeneral].Items ?? [];
+        if (lines.Any(l => l.Field("Name")?.Text == id)) throw Refused($"a second general grid line {id} in {g.Field("Name")!.Text}");
+        var template = GridSystems().SelectMany(s => new[] { GridSystemGeneral, GridXList, GridYList, GridOtherList }.SelectMany(f => s.Items![f].Items ?? [])).FirstOrDefault(IsGuide)
+            ?? throw NoTemplate($"a grid line of {g.Field("Name")!.Text}");
+        var copy = template.Clone();
+        SetText(copy.Items![0], id);
+        SetText(copy.Items[1], Guid.NewGuid().ToString("D"));
+        var block = copy.Items[2].Bytes;
+        double[] at = [0, 0, x1, y1, x2, y2];
+        for (var i = 0; i < at.Length; i++) BitConverter.GetBytes(at[i]).CopyTo(block, i * 8);
+        SetBubble(copy, bubbleAtEnd, visible);
+        lines.Add(copy);
+        g.Items[GridSystemGeneral].Items = lines;
+        g.Items[GridSystemGeneralCount].Number = lines.Count;
+        Changed();
+    }
+
+    /// <summary>Takes a general grid line out of its system and counts the rest.</summary>
+    public void DeleteGeneralGridLine(string? system, string id)
+    {
+        var g = GridSystem(system);
+        var lines = g.Items![GridSystemGeneral].Items ?? [];
+        lines.Remove(Guide(lines, id));
+        g.Items[GridSystemGeneralCount].Number = lines.Count;
+        if (lines.Count == 0) g.Items[GridSystemGeneral].Items = null;
+        Changed();
+    }
+
     /// <summary>Adds a reference plane to a grid system at a level (E4: G1's CPM-PL at Z 5000, shown).</summary>
     public void AddReferencePlane(string? system, double z, string label, bool visible)
     {

@@ -54,6 +54,7 @@ public sealed partial class EdbEdits
         foreach (var combo in ItemsAt(LoadsSection, ComboList))
             foreach (var load in combo.Items is { Count: > 6 } ci && ci[6].Items is { } loads ? loads : new List<Value>())
                 if (load.Field("Kind")?.Number == 0 && load.Field("Case") is { } place) place.Number = Place(place.Number);
+        foreach (var (_, place) in PerformanceCheckCases()) place.Number = Place(place.Number);
         list.Clear();
         list.AddRange(now);
         Changed();

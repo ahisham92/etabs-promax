@@ -168,6 +168,8 @@ public sealed partial class EdbEdits
         foreach (var combo in ItemsAt(LoadsSection, ComboList))
             if (combo.Items is { Count: > 6 } ci && ci[6].Items is { } loads && loads.Any(l => l.Field("Kind")?.Number == 0 && l.Field("Case")?.Number == at))
                 throw Refused($"deleting load case {name}, which combination {ci[0].Text} takes");
+        if (PerformanceCheckCases().Where(x => x.Case.Number == at).Select(x => x.Check).FirstOrDefault() is { } check)
+            throw Refused($"deleting load case {name}, which performance check {check} takes");
         if (list[at - 1].Field("CaseIndex") is { } index && index.Number != at - 1) throw NoTemplate("a load case whose index is its place in the list");
         // A case names another as its initial conditions (field 8) or its modal case (field 9 of a nonlinear static case,
         // type 2, as NL1 of F4 names Modal 3, or of a response spectrum case, type 8): one that names this case uses it.
@@ -193,6 +195,7 @@ public sealed partial class EdbEdits
             foreach (var combo in ItemsAt(LoadsSection, ComboList))
                 foreach (var load in combo.Items is { Count: > 6 } ci && ci[6].Items is { } loads ? loads : new List<Value>())
                     if (load.Field("Kind")?.Number == 0 && load.Field("Case") is { } place && place.Number > at) place.Number--;
+            foreach (var (_, place) in PerformanceCheckCases()) if (place.Number > at) place.Number--;
         });
     }
 

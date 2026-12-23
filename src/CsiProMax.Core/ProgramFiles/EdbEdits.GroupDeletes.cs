@@ -71,6 +71,7 @@ public sealed partial class EdbEdits
         if (at != groups.Count) throw Refused($"deleting group {name}, which has groups after it (their places would move, and no save shows that)");
         foreach (var cut in Model.Section(GroupsSection).Field("SectionCuts")?.Items ?? [])
             if (cut.Items is { Count: > 5 } c && c[5].Number == at) throw Refused($"deleting group {name}, which section cut {c[1].Text} is made of");
+        if (PerformanceChecks().Find(c => c.Field("Group")?.Number == at) is { } check) throw Refused($"deleting group {name}, which performance check {check.Field("Name")!.Text} takes");
         groups.Remove(group);
         Changed();
     }

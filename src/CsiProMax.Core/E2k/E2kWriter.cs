@@ -39,6 +39,8 @@ public static class E2kWriter
         // on every open (Verification example KBC 2009 Ex002, 0.4.70 full test). They name nothing the model defines.
         passthrough = passthrough.Select(r => !r.Lines.Any(InternalTableSetName) ? r
             : new RawSection { Heading = r.Heading, After = r.After, Lines = r.Lines.Where(l => !InternalTableSetName(l)).ToList() }).ToList();
+        passthrough = passthrough.Select(r => r.Heading != ProgramFiles.EdbPerformanceChecks.Heading ? r
+            : new RawSection { Heading = r.Heading, After = r.After, Lines = r.Lines.Select(ProgramFiles.EdbPerformanceChecks.ForEtabs).ToList() }).ToList();
         EmitPassthroughAfter(text, passthrough, "");
 
         var anchors = new List<string>();
@@ -120,6 +122,9 @@ public static class E2kWriter
                 foreach (var system in m.MoreGridSystems) yield return Line(["GRIDSYSTEM", Quote(system.Name)], system.Extra);
                 foreach (var g in m.Grids.Where(g => !IsOther(m, g)).Concat(m.MoreGridSystems.SelectMany(sy => m.Grids.Where(g => g.System == sy.Name))))
                     yield return Line(["GRID", Quote(IsOther(m, g) ? g.System! : m.GridSystem), "LABEL", Quote(g.Label), "DIR", Quote(g.Direction), "COORD", Number(g.Coordinate)], g.Extra);
+                foreach (var g in m.GeneralGrids ?? [])
+                    yield return Line(["GENGRID", Quote(g.System), "LABEL", Quote(g.Label), "X1", Number(g.X1), "Y1", Number(g.Y1), "X2", Number(g.X2), "Y2", Number(g.Y2),
+                        "VISIBLE", Quote(g.Visible ? "Yes" : "No"), "BUBBLELOC", Quote(g.BubbleAtEnd ? "End" : "Start")], g.Extra);
                 // Reference planes, then reference points, after the grid lines as ETABS 23.2 writes them.
                 foreach (var r in m.ReferencePlanes ?? [])
                     yield return Line(["REFERENCEPLANE", Quote(r.System), "Z", Number(r.Z), "VISIBLE", Quote(r.Visible ? "Yes" : "No"), "LABEL", Quote(r.Label)], r.Extra);

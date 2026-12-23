@@ -246,6 +246,18 @@ public static class E2kReader
                 });
                 return true;
             }
+            case "GENGRID" when rest.Count >= 1:
+            {
+                var extra = rest.Skip(1).ToList();
+                double At(string key) => Take(extra, key) is { } v ? ToNumber(v, line) : 0;
+                var label = Take(extra, "LABEL"); var vis = Take(extra, "VISIBLE"); var bubble = Take(extra, "BUBBLELOC");
+                (model.GeneralGrids ??= []).Add(new GeneralGridLine
+                {
+                    System = Name(0), Label = label ?? "", X1 = At("X1"), Y1 = At("Y1"), X2 = At("X2"), Y2 = At("Y2"),
+                    Visible = vis is null || Yes(vis), BubbleAtEnd = !string.Equals(bubble, "Start", StringComparison.OrdinalIgnoreCase), Extra = extra,
+                });
+                return true;
+            }
             case "REFERENCEPOINT" when rest.Count >= 1:
             {
                 var extra = rest.Skip(1).ToList();
