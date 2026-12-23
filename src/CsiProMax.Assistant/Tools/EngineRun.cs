@@ -506,6 +506,7 @@ public static class EngineRun
                     return;
                 }
                 tail.Read(mon);
+                if (ran["answered"] is { } answered) lock (Gate) Lines.Add(answered.GetValue<string>());
                 if (copyName is not null && stamp is not null && !_cancel) KeepAnalysedStamp(folder, copyName, stamp);
                 var trouble = RunLog.Trouble(mon.LogLines);
                 mon.End("analysis", trouble.Any(t => t?["level"]?.GetValue<string>() is "error" or "warning") ? "warning" : "done",
