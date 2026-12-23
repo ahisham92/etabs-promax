@@ -68,14 +68,15 @@ Not known: SAFE's rule for a trapezoid's torsion constant.
 Built from SAP2000's own help on 2026-12-23, then compared the same day with SAP2000's own files of one model (SF1: frames,
 shells of four and five corners, a solid, a cable). The .dxf entities, the SASSI House file (byte for byte) and the saved
 model settings (.sdbi, the whole model file) are the same, Capture Picture has its four items, and Advanced Report Writer's forms are
-built from their pictures, with its .rtf of SF1d the same line for line but for SAP2000's licence line. What those files do not show:
+built from their pictures, with its .rtf of SF1d the same line for line but for SAP2000's licence line. The Straight pipe added to a model at the
+origin has SAP2000's joints, areas and section. What those files do not show:
 
 | What | Built from | What a save would show |
 | --- | --- | --- |
 | Export > AutoCAD .dxf File: a shell of more than five corners (cut into triangles), a five-corner one that turns inwards, links (a point at each end: SAP2000's API made SF1's link without the object, so it has none), a 2D view with its labels. The file is R12; SAP2000's is R14 with a longer header | SF1.DXF, the help's list of entities | One .dxf of a model with these, and one from a 2D view with labels |
 | Export > SASSI House File: solids of two materials, so which column is the material | SF1d, whose one solid has material 1 | A SASSI export of a model with solids of two materials |
 | New Model from Saved Settings or an Existing File: a model with a link is refused by name, as no save shows one deleted, and so are grid lines in a file that has none; the first grid line each way stays; a template's "Default" section is the file's first | The New Model help: "everything except the grids, objects, and assignments" | A new model made from a file with a link, and from one with no grid |
-| Pipes and Plates' Straight pipe added to a model, or placed by Locate Origin | The pipe's own new model (2026-12-04), and the wall S9ug and beam S9beam added to a model: section and material by name, the grid in a new CSYS | The pipe added to a model that has objects |
+| Pipes and Plates' Straight pipe placed by Locate, in a new model or an existing one | SF1-pipe, the pipe added at the origin: the same joints, areas and section, and no grid lines of its own | The pipe added with a place and a turn |
 | Advanced Report Writer: how sections, texts, pictures, a cover page and a contents list stand in the .rtf, the .txt and .html reports, the list's words for items other than tables, the column widths of other tables, and the lengths and middles SAP2000 adds to tables other than frames and joints (left out). Its table formats and named reports are the Engine's own files, as SAP2000's .fmt is binary; Access .mdb files are refused by name | SF1d.rtf's own styles, the pictures of the forms | One .rtf with each kind of item, and the same report as .txt and .html |
 
 ## SAFE forms built without a picture or a save

@@ -35305,7 +35305,7 @@ function sapPipesForm(parent, tpl, u) {
         const sap = {type: "Straight Pipe", gridlines: true, values: {diameter: g("Diameter, D (m)"), length: g("Length, L (m)"), thickness: g("Pipe Thickness (m)"), radial_meshes: g("Number of Radial Meshes"), mesh_size: g("Mesh Size Along Length (m)")}};
         if (origin.some(x => x)) sap.origin = origin;
         // Edit > Add to Model From Template: the pipe with its own section, as the other templates are added.
-        if (u.add) { const a = await hmRun("add_template", {kind: tpl.k, sap}, true); if (!a.ok) return formError(f, a.error); f.close(); parent.close(); const r = a.result || {}; return hmSay(`Straight pipe added: ${r.joints} joints, ${r.areas} areas${r.coordinate_system ? `; its grid lines are in ${r.coordinate_system}` : ""}. Not proven against a save of SAP2000's yet.`); }
+        if (u.add) { const a = await hmRun("add_template", {kind: tpl.k, sap}, true); if (!a.ok) return formError(f, a.error); f.close(); parent.close(); const r = a.result || {}; return hmSay(`Straight pipe added: ${r.joints} joints, ${r.areas} areas.`); }
         const j = await hmRun("new_model", {title, program: "sap2000", template: tpl.k, sap, start_from: u.start || undefined}, true);
         if (!j.ok) return formError(f, j.error);
         if (!u.start) await hmRun("set_display_units", {force: u.force, length: u.length, temperature: u.temp}, true); f.close(); parent.close(); hmSay("New SAP2000 model: Pipes and Plates.");

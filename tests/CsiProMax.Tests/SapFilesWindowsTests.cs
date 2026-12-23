@@ -197,7 +197,7 @@ static class SapFilesWindowsTests
             Check(live[ModelTables.Patterns].Count == 1 && live[ModelTables.FrameLoads].Count == 1 && live[ModelTables.Frames].Count == 2, "the LIVE rows only");
         });
 
-        yield return ("sap2000 files and windows: Pipes and Plates' Straight pipe is added to a model, in its units, with its section and grid", () =>
+        yield return ("sap2000 files and windows: Pipes and Plates' Straight pipe is added to a model, in its units, with its section and no grid, as SF1-pipe has it", () =>
         {
             foreach (var mm in new[] { false, true })
             {
@@ -206,7 +206,7 @@ static class SapFilesWindowsTests
                 var link = new OfflineEtabs(m); var k = mm ? 1000.0 : 1.0;
                 int joints = SapObjects(m, "JOINT COORDINATES"), shells = m.ShellSections.Count;
                 var r = Run(EditTools.All, "add_template", link, new { kind = "sap_pipes_plates", sap = new { type = "Straight Pipe", origin = new[] { 10.0, 5, 1, 90, 0, 0 } } });
-                Check((int)r["joints"]! == 264 && (int)r["areas"]! == 240 && (string)r["coordinate_system"]! == "CSYS1", $"264 joints, 240 areas, CSYS1 ({r.ToJsonString()})");
+                Check((int)r["joints"]! == 264 && (int)r["areas"]! == 240 && (string)r["coordinate_system"]! == "", $"264 joints, 240 areas, no system of its own ({r.ToJsonString()})");
                 var t = CsiTableText.Parse(S2kWriter.WriteOwn(link.Model).Text);
                 var made = t["JOINT COORDINATES"].Skip(joints).Select(x => (X: V(x, "XorR"), Y: V(x, "Y"), Z: V(x, "Z"))).ToList();
                 Check(made.Count == 264 && made.All(p => Math.Abs(Math.Sqrt((p.X / k - 10) * (p.X / k - 10) + (p.Z / k - 1) * (p.Z / k - 1)) - 0.15) < 1e-6 && p.Y / k > 5 - 1e-6 && p.Y / k < 5.6 + 1e-6), $"the pipe runs along Y from 5 to 5.6 about X 10, Z 1 ({made.Count}, {made[0]})");
@@ -215,7 +215,26 @@ static class SapFilesWindowsTests
                 Check(t["AREA SECTION ASSIGNMENTS"].Count(x => x["Section"] == section) == 240, "every area of the pipe has it");
                 // A second pipe uses the section that is there now.
                 r = Run(EditTools.All, "add_template", link, new { kind = "sap_pipes_plates", sap = new { origin = new[] { 20.0, 5, 1, 0, 0, 0 } } });
-                Check((string)r["coordinate_system"]! == "CSYS2" && link.Model.ShellSections.Count == shells + 1, "a second pipe on the same section");
+                Check(link.Model.ShellSections.Count == shells + 1, "a second pipe on the same section");
+            }
+            // SAP2000's own file of the pipe added to SF1 (not in the repo): the same joints, areas and section, in the same order.
+            if (Environment.GetEnvironmentVariable("CPM_SAP_SAVES26") is { Length: > 0 } saves && File.Exists(Path.Combine(saves, "SF1-pipe.sdb")) && File.Exists(Path.Combine(saves, "SF1.sdb")))
+            {
+                var ours = new OfflineEtabs(CsiProMax.ProgramFiles.SdbSave.Open(Path.Combine(saves, "SF1.sdb")));
+                Run(EditTools.All, "add_template", ours, new { kind = "sap_pipes_plates", sap = new { type = "Straight Pipe" } });
+                Dictionary<string, List<Dictionary<string, string>>> Text(StructuralModel x) => new(CsiProMax.ProgramFiles.SdbSave.Tables(x).ToDictionary(t => t.Key, t => t.Value.Select(r => new Dictionary<string, string>(r)).ToList()), StringComparer.OrdinalIgnoreCase);
+                var (a, b) = (Text(ours.Model), Text(CsiProMax.ProgramFiles.SdbSave.Open(Path.Combine(saves, "SF1-pipe.sdb"))));
+                string N(string v) => double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? (Math.Round(d, 7) + 0.0).ToString(CultureInfo.InvariantCulture) : v;
+                foreach (var name in new[] { "JOINT COORDINATES", "CONNECTIVITY - AREA", "AREA SECTION PROPERTIES", "AREA SECTION ASSIGNMENTS", "COORDINATE SYSTEMS" })
+                {
+                    List<string> Lines(Dictionary<string, List<Dictionary<string, string>>> t) => t[name].Select(x => string.Join(" ", x.Where(c => c.Key is not ("GUID" or "Notes" or "NumJoints")).OrderBy(c => c.Key, StringComparer.Ordinal).Select(c => $"{c.Key}={N(c.Value)}"))).ToList();
+                    var (x, y) = (Lines(a), Lines(b));
+                    Check(x.SequenceEqual(y), $"{name}: {x.Count} and {y.Count} rows, first other: {x.Except(y).FirstOrDefault()} / {y.Except(x).FirstOrDefault()}");
+                }
+                // And it goes into SF1.sdb itself.
+                var file = Path.Combine(Path.GetTempPath(), $"cpm-pipe-{Guid.NewGuid():N}.sdb");
+                try { CsiProMax.ProgramFiles.SdbSave.Save(Path.Combine(saves, "SF1.sdb"), ours.Model, file); Check(CsiProMax.ProgramFiles.SdbSave.Open(file).DefinitionTables is not null && Text(CsiProMax.ProgramFiles.SdbSave.Open(file))["CONNECTIVITY - AREA"].Count == 242, "the pipe is in the saved .sdb"); }
+                finally { File.Delete(file); }
             }
             // Another template on a model in mm stands where it was told to, too.
             var beam = ModelUnits.Convert(Link().Model, new CsiProMax.Model.Units { Force = "KN", Length = "mm", Temperature = "C" }); beam.Target = "sap2000";
