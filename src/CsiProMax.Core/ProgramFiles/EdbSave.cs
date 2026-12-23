@@ -1210,6 +1210,7 @@ public static partial class EdbSave
                     ok &= kind >= 0 && (l.Count == 2 || l.Count == 4 && l[2] == "NOTES");
                     continue;
                 }
+                if (E2kText.Value(l, "DESIGN") is { } design && E2kText.Unquote(design) == "Connection") continue; // below
                 var combo = E2kText.Value(l, "LOADCOMBO");
                 if ((E2kText.Value(l, "LOADCASE") ?? combo) is { } name && E2kText.Value(l, "SF") is { } sf && E2kText.TryNumber(sf, out var scale) && l.Count == 4) loads.Add((name, combo is not null, scale));
                 else ok = false;
@@ -1228,6 +1229,13 @@ public static partial class EdbSave
                 if (auto) e.SetCombinationAuto(cn, true);
             });
         }
+        // Picked for the steel connection design, or taken out of it (W30e, 2026-12-23).
+        foreach (var c in now.Combos)
+            if (ConnectionDesign(c) is var picked && picked != (was.Combos.Find(w => w.Name == c.Name) is { } old && ConnectionDesign(old)))
+            {
+                var cn = c.Name;
+                Do($"combination {cn}: {(picked ? "in" : "out of")} the steel connection design", e => e.SetCombinationConnection(cn, picked));
+            }
         // Notes given to, or taken from, a combination the file has.
         foreach (var c in now.Combos.Where(c => was.Combos.Any(w => w.Name == c.Name)))
             if (NotesOf(c) != NotesOf(was.Combos.First(w => w.Name == c.Name)))
