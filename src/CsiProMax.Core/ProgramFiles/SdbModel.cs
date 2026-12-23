@@ -238,6 +238,7 @@ public static class SdbModel
             Combinations();
             ComboOptions();
             LinkLoads();
+            FrameStrainLoads();
             MassSource();
             JointLoads();
             GroundDisplacementsAndGravity();
@@ -1395,6 +1396,57 @@ public static class SdbModel
             }
             var jointPatterns = List(model, "JointPatterns");
             for (var i = 0; i < jointPatterns.Count; i++) Add(Row("JOINT PATTERN DEFINITIONS"), "Pattern", jointPatterns[i].Field("Name")!.Text, $"JointPatterns[{i}].Name");
+            JointAssigns(jointPatterns);
+        }
+
+        /// <summary>A joint's local axes, merge number, added mass and joint pattern values (SdbEdits.JointAssigns; Q1p to Q1s, 2026-12-23).
+        /// SAP2000's export has a row only for a joint that has one.</summary>
+        void JointAssigns(List<Value> jointPatterns)
+        {
+            for (var i = 0; i < points.Count; i++)
+            {
+                if (!SdbEdits.IsJoint(points[i])) continue;
+                var (from, name) = ($"Points[{i}]", points[i].Field("Name")!.Text);
+                var (a, b, c, advanced) = SdbEdits.JointAngles(points[i]);
+                if (a != 0 || b != 0 || c != 0 || advanced)
+                {
+                    var axes = Row("JOINT LOCAL AXES ASSIGNMENTS 1 - TYPICAL");
+                    Add(axes, "Joint", name, from + ".Name");
+                    Add(axes, "AngleA", N(a), from + ".22 bytes 0-7");
+                    Add(axes, "AngleB", N(b), from + ".22 bytes 8-15");
+                    Add(axes, "AngleC", N(c), from + ".22 bytes 16-23");
+                    if (advanced) Add(axes, "AdvanceAxes", "Yes", from + ".22 bytes 24-27");
+                }
+                if (SdbEdits.MergeNumber(points[i]) is var merge and not 0)
+                {
+                    var row = Row("JOINT MERGE NUMBER ASSIGNMENTS");
+                    Add(row, "Joint", name, from + ".Name");
+                    Add(row, "MergeNumber", merge.ToString(CultureInfo.InvariantCulture), from + ".33 bytes 33-36");
+                }
+            }
+            var masses = List(model, "JointMasses");
+            for (var i = 0; i < masses.Count; i++)
+            {
+                var from = $"JointMasses[{i}]";
+                var (system, kind) = SdbEdits.MassKind(masses[i]);
+                if (kind is not (0 or 1)) { notes.Add($"{from}: a joint's added mass of kind {kind} is not read yet; left out."); continue; }
+                var row = Row(kind == 1 ? SdbEdits.MassByWeightTable : SdbEdits.MassTable);
+                Add(row, "Joint", Object(points, masses[i].Field("Point")!.Number, "Joint with added mass"), from + ".Point -> Points");
+                Add(row, "CoordSys", system == -1 ? "Local" : Name(List(model, "CoordSystems"), system, "A joint's added mass's coordinate system"), from + ".3 bytes 0-3 -> CoordSystems");
+                var keys = SdbEdits.MassFields(kind == 1);
+                var six = List(masses[i], "Mass");
+                for (var k = 0; k < 6 && k < six.Count; k++) Add(row, keys[k], N(six[k].Double), $"{from}.Mass[{k}]");
+            }
+            var values = List(model, "JointPatternValues");
+            // Joint by joint, each with its patterns in order, as SAP2000's export has them (S9ug).
+            foreach (var i in Enumerable.Range(0, values.Count).OrderBy(i => values[i].Field("Point")!.Number).ThenBy(i => values[i].Field("Pattern")!.Number))
+            {
+                var from = $"JointPatternValues[{i}]";
+                var row = Row(SdbEdits.PatternValueTable);
+                Add(row, "Joint", Object(points, values[i].Field("Point")!.Number, "Joint with a joint pattern value"), from + ".Point -> Points");
+                Add(row, "Pattern", Name(jointPatterns, values[i].Field("Pattern")!.Number, "A joint's joint pattern"), from + ".Pattern -> JointPatterns");
+                Add(row, "Value", N(values[i].Field("Value")!.Double), from + ".Value");
+            }
         }
 
         /// <summary>Tendon sections (big test D19011, 2026-12-05): material, area, colour, the eight modifiers. How the size is
@@ -1534,6 +1586,10 @@ public static class SdbModel
                 }).ToList();
                 if (sources.Contains(null)) { notes.Add($"Frame {frame}'s hinge names no hinge property; left out."); continue; }
                 var from = $"BR.FrameHinges[{i}]";
+                // Its hinge overwrites (table 09): every frame of a save has SAP2000's own (no division, 0.2, no load drop, 0.1), so which number
+                // is which is not known and the table is left out; other values are said.
+                if (a.Field("Overwrites")?.Items is { Count: 5 } over && !(over[0].Number == 0 && over[1].Double == 0.2 && over[2].Number == 1 && over[3].Number == 0 && over[4].Double == 0.1))
+                    notes.Add($"Frame {frame}'s hinge overwrites are not SAP2000's defaults; no save shows how they are kept, so they are not shown (the file keeps them).");
                 var r0 = Row("FRAME HINGE ASSIGNS 00 - HINGE DISTRIBUTION TYPE");
                 Add(r0, "Frame", frame, $"Frames[{i}].Name");
                 Add(r0, "HgeDistrTyp", "User Defined", from + ".DistType 5");
@@ -2697,19 +2753,49 @@ public static class SdbModel
                 Add(row, "CoordSys", LoadSystem(l.Field("CoordSys")!.Number, "A link gravity load's coordinate system"), from + ".CoordSys -> CoordSystems");
                 foreach (var way in "XYZ") Add(row, "Multiplier" + way, N(l.Field(way.ToString())!.Double), $"{from}.{way}");
             }
-            foreach (var (list, table, names) in new[] { ("LinkDeformationLoads", "LINK LOADS - DEFORMATION", new[] { "U1", "U2", "U3", "R1", "R2", "R3" }), ("LinkTargetForceLoads", "LINK LOADS - TARGET FORCE", ["P", "V2", "V3", "T", "M2", "M3"]) })
+            SixPartLoads("LinkDeformationLoads", "LINK LOADS - DEFORMATION", SdbEdits.DeformationNames, Start);
+            SixPartLoads("LinkTargetForceLoads", "LINK LOADS - TARGET FORCE", SdbEdits.TargetForceNames, Start);
+        }
+
+        /// <summary>The deformations or target forces of links or frames: which of the six a load has, each one's value and, for a force, where it is.</summary>
+        void SixPartLoads(string list, string table, string[] names, Func<string, Value, string, string, List<(string Key, string Value, string From)>> start)
+        {
+            var loads = model.Field(list)?.Items ?? [];
+            for (var i = 0; i < loads.Count; i++)
             {
-                var loads = model.Field(list)?.Items ?? [];
-                for (var i = 0; i < loads.Count; i++)
-                {
-                    var (l, from) = (loads[i], $"{list}[{i}]");
-                    var row = Start(table, l, "Link", from);
-                    var (on, values, places) = (List(l, "Include"), List(l, "Values"), l.Field("RelLoc")?.Items ?? []);
-                    for (var k = 0; k < 6; k++) Add(row, "Include" + names[k], on[k].Number != 0 ? "Yes" : "No", $"{from}.Include[{k}]");
-                    for (var k = 0; k < 6; k++) if (on[k].Number != 0) Add(row, names[k], N(values[k].Double), $"{from}.Values[{k}]");
-                    for (var k = 0; k < places.Count; k++) if (on[k].Number != 0) Add(row, "RelLoc" + names[k], N(places[k].Double), $"{from}.RelLoc[{k}]");
-                }
+                var (l, from) = (loads[i], $"{list}[{i}]");
+                var row = start(table, l, "Link", from);
+                var (on, values, places) = (List(l, "Include"), List(l, "Values"), l.Field("RelLoc")?.Items ?? []);
+                for (var k = 0; k < 6; k++) Add(row, "Include" + names[k], on[k].Number != 0 ? "Yes" : "No", $"{from}.Include[{k}]");
+                for (var k = 0; k < 6; k++) if (on[k].Number != 0) Add(row, names[k], N(values[k].Double), $"{from}.Values[{k}]");
+                for (var k = 0; k < places.Count; k++) if (on[k].Number != 0) Add(row, "RelLoc" + names[k], N(places[k].Double), $"{from}.RelLoc[{k}]");
             }
+        }
+
+        /// <summary>The strain, deformation and target force loads of frames (Q1b to Q1d, 2026-12-23).</summary>
+        void FrameStrainLoads()
+        {
+            List<(string Key, string Value, string From)> Start(string table, Value l, string field, string from)
+            {
+                var row = Row(table);
+                Add(row, "Frame", Object(frames, l.Field(field)!.Number, "A frame load's frame"), $"{from}.{field} -> Frames");
+                Add(row, "LoadPat", Name(patterns, l.Field("Pattern")!.Number, "A frame load's pattern"), from + ".Pattern -> LoadPatterns");
+                return row;
+            }
+            var strains = model.Field("FrameStrainLoads")?.Items ?? [];
+            for (var i = 0; i < strains.Count; i++)
+            {
+                var (l, from) = (strains[i], $"FrameStrainLoads[{i}]");
+                var row = Start("FRAME LOADS - STRAIN", l, "Frame", from);
+                var kind = (int)l.Field("Component")!.Number;
+                var known = kind >= 1 && kind <= SdbEdits.StrainComponents.Length;
+                Add(row, "Component", known ? SdbEdits.StrainComponents[kind - 1] : Word("Frame strain load component", kind), from + ".Component");
+                Add(row, kind > 3 ? "Curvature" : "Strain", N(l.Field("Value")!.Double), from + ".Value");
+                var by = l.Field("JtPattern")!.Number;
+                Add(row, "JtPattern", by > 0 ? Name(List(model, "JointPatterns"), by, "A frame strain load's joint pattern") : "None", from + ".JtPattern -> JointPatterns");
+            }
+            SixPartLoads("FrameDeformationLoads", "FRAME LOADS - DEFORMATION", SdbEdits.DeformationNames, Start);
+            SixPartLoads("FrameTargetForceLoads", "FRAME LOADS - TARGET FORCE", SdbEdits.TargetForceNames, Start);
         }
 
         void MassSource()
@@ -2842,6 +2928,19 @@ public static class SdbModel
                 Add(row, "Dir", Word("Area load direction", l.Field("Direction")!.Number, Directions), from + ".Direction");
                 Add(row, "UnifLoad", N(l.Field("Value")!.Double), from + ".Value");
             }
+            // Surface pressures, on the bottom face in the only save with any (S9ug, 2026-12-23).
+            var pressures = List(model, "AreaPressureLoads");
+            for (var i = 0; i < pressures.Count; i++)
+            {
+                var l = pressures[i];
+                var from = $"AreaPressureLoads[{i}]";
+                var row = Row("AREA LOADS - SURFACE PRESSURE");
+                Add(row, "Area", Object(areas, l.Field("Area")!.Number, "Area with a surface pressure"), from + ".Area -> Areas");
+                Add(row, "LoadPat", Name(patterns, l.Field("LoadPattern")!.Number, "A surface pressure's pattern"), from + ".LoadPattern -> LoadPatterns");
+                Add(row, "Face", Word("Surface pressure face", l.Field("Face")!.Number, (-1, "Bottom")), from + ".Face");
+                Add(row, "Pressure", N(l.Field("Pressure")!.Double), from + ".Pressure");
+                Add(row, "JtPattern", l.Field("JointPattern")!.Number is > 0 and var by ? Name(List(model, "JointPatterns"), by, "A surface pressure's joint pattern") : "None", from + ".JointPattern -> JointPatterns");
+            }
         }
 
         // ---- functions, groups, waves ----
@@ -2904,7 +3003,7 @@ public static class SdbModel
                     for (var k = 0; k < 6; k++) Add(body, keys[k], dofs[k] ? "Yes" : "No", from + ".3-4 (P1)");
                     continue;
                 }
-                // A plate, rod, beam, equal, local or line constraint, in the same places (SdbEdits.Constraints.cs, 2026-12-23).
+                // A plate, rod, beam, equal, local, weld or line constraint, in the same places (SdbEdits.Constraints.cs, 2026-12-23).
                 if (SdbEdits.OtherConstraint(c) is { } other)
                 {
                     known.Add(i + 1);
@@ -2914,6 +3013,7 @@ public static class SdbModel
                     if (other.Axis.Length > 0) Add(of, "Axis", other.Axis, from + ".Axis");
                     var keys = Array.Find(SdbEdits.ConstraintKinds, k => k.Name == other.Kind).Dofs;
                     for (var k = 0; k < keys.Length; k++) Add(of, keys[k], Yes(other.Dofs[k] ? 1 : 0), from + ".3-4");
+                    if (other.Kind == "Weld") Add(of, "Tolerance", N(other.Tolerance), from + ".4 bytes 22-29");
                     continue;
                 }
                 // A diaphragm: its axis 1 to 4 (X, Y, Z, Auto), its system's place and one for each level or not (DD1, 2026-12-23);
@@ -2924,7 +3024,7 @@ public static class SdbModel
                 Array.Clear(plain, SdbEdits.ConstraintSystem, 4);
                 if (c.Field("Type")?.Number != 2 || c.Field("Axis")?.Number is not (>= 1 and <= 4) || !rest.AsSpan().SequenceEqual(plain))
                 {
-                    notes.Add($"Constraint {name} is of a kind not learnt yet (a weld, or a record of another shape); left out.");
+                    notes.Add($"Constraint {name} is of a kind not learnt yet (a record of another shape); left out.");
                     continue;
                 }
                 known.Add(i + 1);
