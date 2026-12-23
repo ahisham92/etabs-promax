@@ -400,10 +400,14 @@ static class SafeKeptTests
                 var work = Path.Combine(dir, "a.FDB");
                 File.Copy(Path.Combine(folder, "safe20-RC-PN-asis.FDB"), work); File.SetAttributes(work, FileAttributes.Normal);
                 var engine = new OfflineEtabs(ProgramModelOpen.ReadItself(work)!.Model);
-                // A line spring's colour by a word the program does not have: the one thing left of these that the .FDB cannot hold.
-                void Colour(string colour) => Run(engine, "define_spring", new { kind = "line", name = "KC", values = new { U2 = 1.0, R1 = 1.0 }, extras = new { Color = colour } });
+                // A field of a line spring that the .FDB has no place for (its colour, used here before, is written since 2026-12-23).
+                void Extra(string value)
+                {
+                    if (value == "A") Run(engine, "define_spring", new { kind = "line", name = "KC", values = new { U2 = 1.0, R1 = 1.0 }, extras = new { Color = "Cyan" } });
+                    engine.Edit(m => m.DefinitionTables![StructureExtras.SpringTable("line")].Single(r => r["Name"] == "KC")["CPM test field"] = value);
+                }
                 // The file beside cannot be written (a folder has its name): the save goes on, says so, and can be done again.
-                Colour("Sea");
+                Extra("A");
                 Directory.CreateDirectory(SafeKept.FileFor(work));
                 Run(engine, "define_spring", new { kind = "line", name = "LK", values = new { U2 = 1.0, R1 = 1.0 } });
                 var said = engine.SaveIntoOpenedFile() ?? "";
@@ -415,11 +419,11 @@ static class SafeKeptTests
                 Run(engine, "define_spring", new { kind = "line", name = "LK2", values = new { U2 = 1.0, R1 = 1.0 } });
                 engine.SaveIntoOpenedFile();
                 var again = ProgramModelOpen.ReadItself(work)!;
-                Check(SafeKept.All(again.Model).Any(x => x.Name == "KC" && x.Row["Color"] == "Sea") && again.Notes.Count == 1, "the rows are not back after a save of something else: " + string.Join("; ", again.Notes));
+                Check(SafeKept.All(again.Model).Any(x => x.Name == "KC" && x.Row.GetValueOrDefault("CPM test field") == "A") && again.Notes.Count == 1, "the rows are not back after a save of something else: " + string.Join("; ", again.Notes));
                 // A change that neither file takes, with a kept one: refused as it is alone.
                 engine.Edit(m => (m.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase))["CPM test table"] = [new() { ["Name"] = "x" }]);
                 var alone = Fails(() => engine.SaveIntoOpenedFile());
-                Colour("Brick");
+                Extra("B");
                 var both = Fails(() => engine.SaveIntoOpenedFile());
                 Check(alone.Length > 0 && both == alone, $"the kept change hid the other: '{alone}' / '{both}'");
                 // Changed by another program since: said when it is opened.
