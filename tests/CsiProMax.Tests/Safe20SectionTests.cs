@@ -13,13 +13,12 @@ static class Safe20SectionTests
 
     public static IEnumerable<(string, Action)> All()
     {
-        yield return ("safe20 sections: sizes no save shows are refused by name", () =>
+        yield return ("safe20 sections: only sizes that make no section are refused; the ones no save shows are said to be not proven", () =>
         {
-            const double inch = 0.0254;
-            Check(EdbEdits.Safe20SteelIUnknown(18, 10, 1, 0.5, inch) is null && EdbEdits.Safe20SteelIUnknown(21.1, 8.3, 0.7, 0.43, inch) is null, "a steel I of other sizes");
-            Check(EdbEdits.Safe20SteelIUnknown(450, 250, 25, 12, 0.001)?.Contains("not the inch") == true, "a steel I in mm");
+            Check(EdbEdits.Safe20SteelIUnknown(18, 10, 1, 0.5) is null && EdbEdits.Safe20SteelIUnknown(450, 250, 25, 12) is null && EdbEdits.Safe20SteelIUnknown(18, 10, 10, 0.5) is not null, "a steel I's sizes");
             Check(EdbEdits.Safe20FilletUnknown(18, 10, 1, 0.5, 0.5) is null && EdbEdits.Safe20FilletUnknown(18, 10, 1, 0.5, 6) is not null, "a fillet wider than the flange");
-            Check(EdbEdits.Safe20TrapezoidUnknown(18, 12, 9, inch) is null && EdbEdits.Safe20TrapezoidUnknown(30, 24, 18, inch) is null && EdbEdits.Safe20TrapezoidUnknown(30, 24, 18, 0.001) is not null, "a trapezoid of another proportion, or in mm");
+            Check(EdbEdits.Safe20TrapezoidUnknown(450, 300, 200) is null && EdbEdits.Safe20TrapezoidUnknown(450, 300, 0) is not null && EdbEdits.Safe20CircleUnknown(0) is not null, "a trapezoid's and a circle's sizes");
+            Check(EdbEdits.Safe20SectionDoubt(0.0254) is null && EdbEdits.Safe20SectionDoubt(0.001)?.Contains("not the inch") == true, "a file in mm");
         });
         if (Environment.GetEnvironmentVariable("CPM_SAFE20_OWN") is not { Length: > 0 } folder) yield break;
         var start = Path.Combine(folder, "safe20-RC-PN-asis.FDB");
@@ -79,5 +78,69 @@ static class Safe20SectionTests
                 finally { File.Delete(output); }
             });
         }
+        // A file in metric units: SAFE keeps a section's values in the file's own units and the rules hold proportions only, so
+        // RC-PN with its unit words changed and the same numbers typed gets the values of Ehab's saves, said to be not proven.
+        foreach (var (save, define) in saves.Where(x => x.Save.StartsWith("sec-", StringComparison.Ordinal)))
+        {
+            var theirs = Path.Combine(folder, save + ".FDB");
+            if (!File.Exists(theirs)) continue;
+            yield return ($"safe20 sections: {save}'s sizes typed in a file in kN and m", () =>
+            {
+                var (metric, output) = (Path.Combine(Path.GetTempPath(), $"cpm-safe20-m-{save}.FDB"), Path.Combine(Path.GetTempPath(), $"cpm-safe20-m-{save}-out.FDB"));
+                try
+                {
+                    Metric(start, metric);
+                    var model = EdbSave.Open(metric);
+                    Check(model.Units is { Force: "KN", Length: "M" }, $"the file's units read {model.Units.Force}, {model.Units.Length}");
+                    define(model);
+                    var r = EdbSave.Save(metric, model, output);
+                    Check(r.Written, "not written: " + string.Join(" | ", r.Refused));
+                    Check((r.Unproven ?? []).Any(u => u.Contains("not the inch", StringComparison.Ordinal)), "not said to be not proven: " + string.Join(" | ", r.Unproven ?? []));
+                    var (ours, own) = (Values(output), Values(theirs));
+                    // Field 53, the principal angle, is the sign of SAFE's own rounding on some of them (above).
+                    var off = ours.Zip(own).Select((v, k) => (Field: k, Ours: v.First, Own: v.Second)).Where(v => v.Field != 53 && Math.Abs(v.Ours - v.Own) > 1e-7 * Math.Max(1, Math.Abs(v.Own))).ToList();
+                    Check(ours.Count == own.Count && off.Count == 0, string.Join(" | ", off.Select(v => $"field {v.Field}: {v.Ours} / {v.Own}")));
+                }
+                finally { File.Delete(metric); File.Delete(output); }
+            });
+        }
+        yield return ("safe20 sections: a steel I with two different flanges and a fillet is written by the rules of the two saves, and said to be not proven", () =>
+        {
+            var output = Path.Combine(Path.GetTempPath(), "cpm-safe20-unequal-fillet.FDB");
+            List<double> Made(double bottom, double thick, double r, bool doubt)
+            {
+                var model = EdbSave.Open(start);
+                PropertyDefs.SetShape(model, "FSec1", null, "Steel I/Wide Flange", "A992Fy50", new Dictionary<string, double>(steel) { ["BBOTTOM"] = bottom, ["TFBOTTOM"] = thick });
+                PropertyDefs.SetFrameExtras(model.FrameSections.Find(x => x.Name == "FSec1")!, new Dictionary<string, string> { ["FilletRad"] = r.ToString(System.Globalization.CultureInfo.InvariantCulture) });
+                var saved = EdbSave.Save(start, model, output);
+                Check(saved.Written, "not written: " + string.Join(" | ", saved.Refused));
+                Check((saved.Unproven ?? []).Any(u => u.Contains("two different flanges", StringComparison.Ordinal)) == doubt, "not proven: " + string.Join(" | ", saved.Unproven ?? []));
+                return Values(output);
+            }
+            try
+            {
+                var (plain, round) = (Made(14, 1.5, 0, false), Made(14, 1.5, 0.5, true));
+                // Each fillet of three 30 degree chords adds a quarter of the radius squared.
+                Check(Math.Abs(round[34] - plain[34] - 0.25) < 1e-9, $"the area grew by {round[34] - plain[34]}");
+                Check(round[21] == 0.5 && round[36] == plain[36] && round[37] > plain[37] && round[69] == plain[69], "the radius, J, I33 and the warping constant");
+                // Flanges a hair apart give the equal section's own values, so the two ways to work them out agree.
+                var (near, equal) = (Made(10 + 1e-7, 1, 0.5, true), Made(10, 1, 0.5, false));
+                foreach (var k in new[] { 34, 36, 37, 38, 42, 43, 44, 46, 47, 48, 49 }) Check(Math.Abs(near[k] - equal[k]) < 1e-4 * equal[k], $"field {k}: {near[k]} / {equal[k]}");
+            }
+            finally { File.Delete(output); }
+        });
+    }
+
+    /// <summary>The numbers of FSec1's record in a file, 0 for a field that is no number.</summary>
+    static List<double> Values(string file) => ProgramModel.Open(file).Section(2).Field("FrameSections")!.Items!.Single(x => x.Field("Name")?.Text == "FSec1").Items!
+        .Select(v => v.Kind == RecordLayouts.Kind.Double ? v.Double : 0).ToList();
+
+    /// <summary>A copy of a SAFE file with its unit words made kN and m, its numbers as they are.</summary>
+    static void Metric(string from, string to)
+    {
+        var model = ProgramModel.Open(from);
+        var units = model.Section(1).Items![1].Items!;
+        (units[1].Number, units[2].Number) = (6, 4); // M and KN of EdbModel.LengthUnits and ForceUnits
+        File.WriteAllBytes(to, model.Write());
     }
 }
