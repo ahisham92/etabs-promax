@@ -1210,10 +1210,28 @@ public sealed partial class EdbEdits
         var safe20 = IsSafe20;
         var template = shells.LastOrDefault(s => Is(s, "Shell", ShellFormat) && s.Items![SKind].Number == FloorKind && s.Items[SNumPoints].Number == 4 && s.Items[SOpening].Number == 0)
             ?? throw NoTemplate("a four-joint floor");
+        bool Free(Value j, int st) => Is(j, "Joint", 8) && j.Items![JStory].Number == st && j.Items[JRestraint].Class is null && j.Items[JForces].Items is null;
+        bool One(Value j, int st) => Free(j, st) && j.Items![JConnected].Number == 1 && Connections(j).Types.Items?.Count == 1;
+        // A story whose joints all carry more than one object, or a load, has none to copy (an opening on a story drawn in the
+        // same save, 00-base, 2026-12-23): the joint is copied from another level, or a joint with more on it is made one of
+        // an object alone as AddColumn makes it (series 2, 29).
+        bool Several(Value j, int st) => Free(j, st) && Connections(j) is ({ Items.Count: > 0 } types, { } numbers) && types.Items.Count == numbers.Items?.Count && j.Items![20].Items is { Count: >= 10 };
+        Value? MadeOne(Value? several)
+        {
+            if (several is null) return null;
+            var one = Fresh(several);
+            one.Items![JConnected].Number = 1;
+            for (var k = 2; k <= 9; k++) one.Items[20].Items![k].Number = 0;
+            var (types, numbers) = Connections(one);
+            types.Items!.RemoveRange(1, types.Items.Count - 1);
+            numbers.Items!.RemoveRange(1, numbers.Items.Count - 1);
+            return one;
+        }
         var jointTemplate = jointPattern is { } given && Is(given, "Joint", 8) && given.Items![JRestraint].Class is null && given.Items[JForces].Items is null && given.Items[JConnected].Number == 1
             && Connections(given).Types.Items?.Count == 1 ? given
-            : OnStoryOrNear(joints, story, (j, st) => Is(j, "Joint", 8) && j.Items![JStory].Number == st && j.Items[JRestraint].Class is null && j.Items[JForces].Items is null
-            && j.Items[JConnected].Number == 1 && Connections(j).Types.Items?.Count == 1) ?? throw NoTemplate($"a joint with one object connected at z = {N(z)}");
+            : OnStoryOrNear(joints, story, One) ?? OnStoryOrNear(joints, story, One, evenIfJointsThere: true)
+                ?? MadeOne(OnStoryOrNear(joints, story, Several) ?? OnStoryOrNear(joints, story, Several, evenIfJointsThere: true))
+                ?? throw NoTemplate($"a joint with one object connected at z = {N(z)}");
 
         var planPoints = new List<long>();
         var corner = new List<Value>();
