@@ -147,6 +147,9 @@ do not show is written from the nearest of them, and the save names it:
 | A Chinese 2010 wind with its three building switches not all alike, or a circular building | C1b to C1e | The Auto Wind form with one switch changed at a time |
 | A history's ground acceleration about an axis, or in another coordinate system | C1k: the same of a response spectrum | A time history case with Accel R1 and with Coord Sys CSYS1 |
 | A history in the frequency domain, periodic, or with a padding factor other than 2 | C1j: a transient one | One of each |
+| SAP2000's own vehicles beside HL-93K (HL-93M, HL-93S, P5 to P13, H and HS loads), and any at a scale other than 1 | P2 and P17b: SAP2000 itself turned HL-93K and P5 into general vehicles with their loads. The others are written that way with the loads of AASHTO LRFD 3.6.1.2 and 3.6.1.3.1, the AASHTO Standard Specifications 3.7 and Caltrans's permit loads | Each vehicle added by its table, saved and opened again |
+| Frequencies added to a steady state or power spectral density case | V5: the same case with none added | One case with each of the three kinds |
+| A floor vibration set that is not Active | S02: an active one | The same set with Active off |
 | A combination made SRSS, Abs Add, Range Add or Linear Add while others use it | C1p: one made an Envelope | One of each |
 
 SAP2000 26.3 takes only a linear static case as a hyperstatic case's base: its own SetBaseCase refused the nonlinear static NL1
