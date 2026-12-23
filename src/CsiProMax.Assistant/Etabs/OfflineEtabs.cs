@@ -136,7 +136,8 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
         Changed();
     }
 
-    private void Changed() { Revision++; Unsaved = true; }
+    // A deleted beam or load case takes the values SAFE's forms kept for it with it (SafeKept.Prune).
+    private void Changed() { SafeKept.Prune(Model); Revision++; Unsaved = true; }
 
     /// <summary>Puts back the model as it was before a tool that failed part way (ToolCall.Invoke): a refused call never
     /// leaves half an edit behind. The view redraws; the file's saved state is as it was.</summary>
@@ -164,7 +165,6 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
         var result = Try(() => work(Model));
         // A seismic or wind load by a code follows the model: its story forces are worked out again.
         CsiProMax.Lateral.LateralLoads.Refresh(Model);
-        CsiProMax.Model.SafeKept.Prune(Model);
         Changed();
         return result;
     }

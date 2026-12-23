@@ -32,7 +32,7 @@ static class SafeFormsRound2Tests
         yield return ("safe forms 12-21: Beam Design Overwrites and the results Choose Tables are SAFE's", () =>
         {
             var html = Html();
-            foreach (var w in new[] { "if (all.length && all.every(o => o.type === \"f\")) return safeBeamOverwrites(all);", "dialog(\"Beam Design Overwrites\"", " Specified to Center of Steel</label>",
+            foreach (var w in new[] { "if (all.length && all.every(o => o.type === \"f\")) { const beams = all.filter(o => o.kind === \"beam\");", "dialog(\"Beam Design Overwrites\"", " Specified to Center of Steel</label>",
                 "<legend>Live Load Reduction</legend>", " Ignore PT When Designing This Beam</label>", "if (y && y[1] === \"m:over:slab\") y[3] = !hmSelected(\"a\").length && !hmSelected(\"f\").length;",
                 "q(d, \".dt b\").textContent = \"Choose Tables\";", "<button id=\"ctK\">Select Combos...</button>", "<button id=\"ctO\">Modify/Show Options...</button>", "<legend>Output Type</legend>" })
                 Check(html.Contains(w, StringComparison.Ordinal), "a SAFE design or table form is not as pictured: " + w);
