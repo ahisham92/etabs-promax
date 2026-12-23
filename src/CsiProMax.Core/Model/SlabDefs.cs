@@ -578,7 +578,27 @@ public static class SlabDefs
     // ---- design strips ----
 
     public sealed record Strip(string Name, string Story, string Layer, List<double[]> Plan, double WidthLeft, double WidthRight,
-        string DesignType = "Column", bool Design = true, bool IgnorePT = false, string RebarMaterial = "", double Llrf = 1);
+        string DesignType = "Column", bool Design = true, bool IgnorePT = false, string RebarMaterial = "", double Llrf = 1)
+    {
+        /// <summary>The widths at the strip's end, where they are not the start's (SAFE's End Width Left and Right, the
+        /// Strip Object Connectivity table's too).</summary>
+        public double? EndLeft { get; init; }
+        public double? EndRight { get; init; }
+        public double AtEndLeft => EndLeft ?? WidthLeft;
+        public double AtEndRight => EndRight ?? WidthRight;
+
+        /// <summary>The widths at one of its points: from the start's to the end's evenly along its length.</summary>
+        public (double Left, double Right) WidthAt(int point) => Widths(Plan, WidthLeft, WidthRight, AtEndLeft, AtEndRight, point);
+    }
+
+    static (double Left, double Right) Widths(IReadOnlyList<double[]> plan, double left, double right, double endLeft, double endRight, int point)
+    {
+        if (point <= 0) return (left, right);
+        if (point >= plan.Count - 1) return (endLeft, endRight);
+        double To(int n) { var sum = 0.0; for (var i = 1; i <= n; i++) sum += Math.Sqrt(Math.Pow(plan[i][0] - plan[i - 1][0], 2) + Math.Pow(plan[i][1] - plan[i - 1][1], 2)); return sum; }
+        var t = To(plan.Count - 1) is > 0 and var whole ? To(point) / whole : 0;
+        return (left + t * (endLeft - left), right + t * (endRight - right));
+    }
 
     /// <summary>The model's design strips: those in its e2k sections and, from Modeler files made before 0.4.54, the hand-drawn ones kept apart.</summary>
     public static List<Strip> Strips(StructuralModel m)
@@ -589,12 +609,13 @@ public static class SlabDefs
         {
             var mine = rows.Where(r => Unquote(r[1]) == key.Name && (Value(r, "STORY") ?? "") == key.Story).ToList();
             var plan = new List<double[]>();
-            double wl = 0, wr = 0;
+            double wl = 0, wr = 0; double? el = null, er = null;
             foreach (var r in mine)
             {
                 var pn = Value(r, "POINT");
                 if (pn is not null && m.Point(pn) is { } p) plan.Add([p.X, p.Y]);
                 if (Value(r, "WALEFT") is not null && wl == 0) { wl = D(r, "WALEFT"); wr = D(r, "WARIGHT"); }
+                if (Value(r, "WBLEFT") is not null) { el = D(r, "WBLEFT"); er = D(r, "WBRIGHT"); }
             }
             var ow = Rows(m, StripOverwrites, "SLABSTRIPDESIGNOVERWRITES").FirstOrDefault(o => Is(o, key.Name, key.Story));
             var layer = ow is null ? Guess(key.Name) : Value(ow, "LAYER") ?? Guess(key.Name);
@@ -603,7 +624,8 @@ public static class SlabDefs
                 ow is null ? "Column" : Value(ow, "DESIGNTYPE") ?? (string.Equals(Value(ow, "DESIGN"), "No", StringComparison.OrdinalIgnoreCase) ? "No Design" : "Column"),
                 ow is null || !string.Equals(Value(ow, "DESIGN"), "No", StringComparison.OrdinalIgnoreCase),
                 ow is not null && string.Equals(Value(ow, "IGNOREPT"), "Yes", StringComparison.OrdinalIgnoreCase),
-                ow is null ? "" : Value(ow, "REBARMAT") ?? "", ow is null ? 1 : D(ow, "RLLF", 1)));
+                ow is null ? "" : Value(ow, "REBARMAT") ?? "", ow is null ? 1 : D(ow, "RLLF", 1))
+            { EndLeft = el == wl ? null : el, EndRight = er == wr ? null : er });
         }
         foreach (var s in m.Extras?.Strips ?? [])
             if (!list.Exists(x => x.Name == s.Name)) list.Add(new Strip(s.Name, "", s.Layer, s.Points, s.WidthLeft, s.WidthRight));
@@ -615,9 +637,10 @@ public static class SlabDefs
     /// <summary>Adds or replaces a design strip on a story (ETABS and SAFE: Draw > Draw Design Strips), with its strip
     /// design overwrites (Design > Concrete Slab Design > Strip Overwrites).</summary>
     public static Strip SetStrip(StructuralModel m, string name, string story, string layer, IReadOnlyList<double[]> points, double left, double right,
-        string designType = "Column", bool design = true, bool ignorePT = false, string rebarMaterial = "", double llrf = 1)
+        string designType = "Column", bool design = true, bool ignorePT = false, string rebarMaterial = "", double llrf = 1, double? endLeft = null, double? endRight = null)
     {
         Named(name, "strip");
+        var (el, er) = (endLeft ?? left, endRight ?? right);
         layer = layer.Trim().ToUpperInvariant() is "A" or "B" ? layer.Trim().ToUpperInvariant() : throw new ArgumentException("The strip layer is A or B.");
         var si = m.StoryIndex(story);
         if (si < 0) throw new ArgumentException($"There is no story '{story}'.");
@@ -627,7 +650,8 @@ public static class SlabDefs
         for (var i = 1; i < points.Count; i++)
             if (Math.Abs(points[i][0] - points[i - 1][0]) + Math.Abs(points[i][1] - points[i - 1][1]) < 1e-9) throw new ArgumentException("Two strip points in a row are the same point.");
         if (!double.IsFinite(left) || !double.IsFinite(right) || left < 0 || right < 0) throw new ArgumentException("The strip's widths to the left and right are 0 or more.");
-        if (left + right <= 0) throw new ArgumentException("A strip has a width.");
+        if (!double.IsFinite(el) || !double.IsFinite(er) || el < 0 || er < 0) throw new ArgumentException("The strip's widths at its end are 0 or more.");
+        if (left + right <= 0 || el + er <= 0) throw new ArgumentException("A strip has a width.");
         designType = StripDesignTypes.FirstOrDefault(t => t.Equals(designType.Replace(" Strip", "", StringComparison.OrdinalIgnoreCase), StringComparison.OrdinalIgnoreCase))
             ?? throw new ArgumentException($"The strip design type is one of {string.Join(", ", StripDesignTypes)}.");
         if (rebarMaterial.Length > 0 && m.Materials.Find(x => x.Name == rebarMaterial) is null) throw new ArgumentException($"There is no material '{rebarMaterial}'.");
@@ -645,8 +669,9 @@ public static class SlabDefs
         for (var i = 1; i < names.Count; i++)
         {
             // The end of a segment; where another segment starts there too, its start widths follow (the same widths).
-            var row = new List<string> { "STRIP", Quote(name), "STORY", Quote(story), "POINT", Quote(names[i]), "WBLEFT", N(left), "WBRIGHT", N(right) };
-            if (i < names.Count - 1) row.AddRange(["WALEFT", N(left), "WARIGHT", N(right)]);
+            var (l, r) = Widths(points, left, right, el, er, i);
+            var row = new List<string> { "STRIP", Quote(name), "STORY", Quote(story), "POINT", Quote(names[i]), "WBLEFT", N(l), "WBRIGHT", N(r) };
+            if (i < names.Count - 1) row.AddRange(["WALEFT", N(l), "WARIGHT", N(r)]);
             rows.Add(Line(row));
         }
         g.InsertRange(gAt >= 0 && gAt <= g.Count ? gAt : g.Count, rows);

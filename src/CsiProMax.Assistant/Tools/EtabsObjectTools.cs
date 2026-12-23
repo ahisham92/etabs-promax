@@ -96,10 +96,12 @@ public static class EtabsObjectTools
             Ask.Changes, SetElevation, a => $"Developed elevation {a.Text("name")}"),
         new("add_dxf_model",
             "File > Import > .DXF File of Floor Plan ('plan') or of 3D Model ('3d'), as ETABS 23.2 Ultimate imports them (FP1 and 3D1 saves, 2026-12-14): frames [[x1, y1, z1, x2, y2, z2], ...] in the model's length " +
-            "become beams (beam section, insertion point 8, top center), columns (column section) or braces (brace section) by their slope (a line on a frame already there is refused: FP1 put a second frame on B1 under its label); " +
-            "areas [[[x, y, z], ...], ...] become floors of the floor section at the top insertion point and on no diaphragm, or walls of the wall section. On '3d', new joints at the base are restrained UX UY UZ.",
+            "become beams (beam section, insertion point 8, top center), columns (column section) or braces (brace section) by their slope (a line on a frame already there: a floor plan's makes a second frame on it, FP1; a 3D model's keeps the frame and its section, a beam then at insertion point 8, W32); " +
+            "areas [[[x, y, z], ...], ...] become floors of the floor section at the top insertion point and on no diaphragm, or walls of the wall section. On '3d', the joints of the lines at the base are restrained UX UY UZ, fixed ones too (W32). " +
+            "On 'plan', at 'story': joints [[x, y], ...]; columns [[x, y, turn], ...] (blocks, from the story below, turn in degrees); openings [[[x, y], ...], ...]; strips [{layer: A or B, points, left, right}] (no save shows these four yet).",
             """{"type":"object","required":["kind"],"properties":{"kind":{"type":"string","enum":["plan","3d"]},"frames":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"areas":{"type":"array","items":{"type":"array","items":{"type":"array","items":{"type":"number"}}}},""" +
-            """ "beam":{"type":"string"},"column":{"type":"string"},"brace":{"type":"string"},"floor":{"type":"string"},"wall":{"type":"string"}}}""",
+            """ "beam":{"type":"string"},"column":{"type":"string"},"brace":{"type":"string"},"floor":{"type":"string"},"wall":{"type":"string"},"story":{"type":"string"},"joints":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"columns":{"type":"array","items":{"type":"array","items":{"type":"number"}}},""" +
+            """ "openings":{"type":"array","items":{"type":"array","items":{"type":"array","items":{"type":"number"}}}},"strips":{"type":"array","items":{"type":"object","properties":{"layer":{"type":"string","enum":["A","B"]},"points":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"left":{"type":"number"},"right":{"type":"number"}}}}}}""",
             Ask.Changes, ImportDxfModel, a => $"Import the DXF's {a.Items("frames").Count()} lines and {a.Items("areas").Count()} areas"),
         new("user_mesh",
             "Edit > Edit Shells: 'merge' (Merge Shells to Create User Mesh: the floors named, on one story and sharing edges, become one floor whose user mesh is those floors), 'explode' (Explode User Mesh to Shells: each element of the floor's user mesh becomes a floor) or 'remove' (Remove User Mesh From Shell Object). " +
@@ -436,6 +438,7 @@ public static class EtabsObjectTools
         {
             var had = m.Points.Select(p => p.Name).ToHashSet();
             var made = new JsonArray();
+            var atBase = new List<Xyz>();
             foreach (var f in frames)
             {
                 var (i, j) = (P(f, 0), P(f, 3));
@@ -443,8 +446,17 @@ public static class EtabsObjectTools
                 var level = Math.Abs(i.Z - j.Z) <= 1e-6 * Math.Max(1, Math.Abs(i.Z));
                 var (fromVertical, _) = m.Inclinations();
                 var column = !level && Math.Atan2(plan, Math.Abs(j.Z - i.Z)) * 180 / Math.PI <= fromVertical + 1e-9;
+                if (threeD) foreach (var end in new[] { i, j }) if (m.Stories.Count > 0 && Math.Abs(end.Z - m.Elevation(0)) <= 1e-6 * Math.Max(1, Math.Abs(end.Z))) atBase.Add(end);
                 if (OnFrame(m, i, j) is { } under)
                 {
+                    // W32 (ETABS 23.2, 2026-12-23): a 3D model's line on a frame that is there makes no second one. The frame keeps its
+                    // section, and a beam goes to insertion point 8.
+                    if (threeD)
+                    {
+                        if (under.Kind == LineKind.Beam) CsiProMax.Model.PropertyDefs.Put(under.Assign.Extra, "CARDINALPT", "8");
+                        made.Add(under.Assign.Label + "@" + under.Assign.Story);
+                        continue;
+                    }
                     var words = new List<List<string>> { ModelEdit.LineAssignDefaults(under.Kind, m.Units) };
                     if (under.Kind == LineKind.Beam) CsiProMax.Model.PropertyDefs.Put(words, "CARDINALPT", "8");
                     (under.Assign.Seconds ??= []).Add(new SecondFrame { Section = Section(under.Kind switch { LineKind.Beam => "beam", LineKind.Column => "column", _ => "brace" }, true), Extra = words, Turned = under.Turned });
@@ -462,12 +474,56 @@ public static class EtabsObjectTools
                 if (m.Area(x.Label)?.Kind == AreaKind.Floor && CsiProMax.Model.PropertyDefs.Value(x.Extra, "CARDINALPOINT") is not null) CsiProMax.Model.PropertyDefs.Put(x.Extra, "CARDINALPOINT", "\"TOP\"");
                 made.Add(x.Label + "@" + x.Story);
             }
+            PlanItems(m, made);
             // 3D1: the new joints at the base were restrained UX UY UZ, as the others there.
             if (threeD && m.Stories.Count > 0)
                 foreach (var p in m.Points.Where(p => !had.Contains(p.Name)).ToList())
                     if (m.LineAssigns.Concat<Assign>(m.AreaAssigns).Any(x => x.Story == m.Stories[0].Name) && UsedAtBase(m, p.Name)) m.AddSupport(p.X, p.Y, m.Stories[0].Name, false);
+            // W32: so was a joint there before, at the foot of a line of the DXF, that had been fixed.
+            foreach (var p in atBase) m.AddSupport(p.X, p.Y, m.Stories[0].Name, false);
             return (JsonNode)new JsonObject { ["objects"] = made };
         }));
+
+        // The floor plan's other layers (Ahmed 2026-12-23: nothing left as "can't do"). No save of ETABS's shows them: joints, columns up to
+        // the story from the one below, openings and strips are made as the Draw menu makes them (docs/NOT-PROVEN.md).
+        void PlanItems(StructuralModel m, JsonArray made)
+        {
+            double[][] Rows(JsonElement list, int least) => [.. list.EnumerateArray().Select(r => r.EnumerateArray().Select(v => v.GetDouble()).ToArray() is var n && n.Length >= least ? n : throw new ToolInputException("Each point is [x, y]."))];
+            List<JsonElement> Listed(string key) => a.TryGetProperty(key, out var list) && list.ValueKind == JsonValueKind.Array ? [.. list.EnumerateArray()] : [];
+            double[][] Of(string key, int least) => a.TryGetProperty(key, out var list) && list.ValueKind == JsonValueKind.Array ? Rows(list, least) : [];
+            var (joints, columns, openings, strips) = (Of("joints", 2), Of("columns", 2), Listed("openings").Select(o => Rows(o, 2)).ToList(), Listed("strips"));
+            if (joints.Length + columns.Length + openings.Count + strips.Count == 0) return;
+            var story = a.Need("story");
+            var at = m.Stories.FindIndex(x => x.Name == story);
+            if (at < 1) throw new ToolInputException($"There is no story '{story}' above the base.");
+            foreach (var p in joints)
+            {
+                var point = m.PointAt(p[0], p[1]);
+                if (!m.PointAssigns.Exists(x => x.Point == point.Name && x.Story == story)) m.PointAssigns.Add(new PointAssign { Point = point.Name, Story = story });
+                made.Add(point.Name + "@" + story);
+            }
+            foreach (var p in columns)
+            {
+                var (low, high) = (new Xyz(p[0], p[1], m.Elevation(at - 1)), new Xyz(p[0], p[1], m.Elevation(at)));
+                if (OnFrame(m, low, high) is { } there) { made.Add(there.Assign.Label + "@" + there.Assign.Story); continue; }
+                var x = m.AddFrame(low, high, Section("column", true));
+                if (p.Length > 2 && p[2] % 360 != 0) CsiProMax.Model.PropertyDefs.Put(x.Extra, "ANG", CsiProMax.E2k.E2kText.Number(p[2]));
+                made.Add(x.Label + "@" + x.Story);
+            }
+            foreach (var o in openings)
+            {
+                var taken = m.Areas.Select(x => x.Label).Concat(SlabDefs.OpeningLineLabels(m)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                made.Add(SlabDefs.SetOpening(m, Enumerable.Range(1, 1000000).Select(n => $"A{n}").First(n => !taken.Contains(n)), story, [.. o]).Name + "@" + story);
+            }
+            foreach (var g in strips)
+            {
+                var layer = g.Text("layer", "A") == "B" ? "B" : "A";
+                var names = SlabDefs.Strips(m).Select(x => x.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                var name = Enumerable.Range(1, 100000).Select(n => $"CS{layer}{n}").First(n => !names.Contains(n));
+                SlabDefs.SetStrip(m, name, story, layer, [.. g.Items("points").Select(q => { var (x, y) = q.Point(); return new[] { x, y }; })], g.Number("left", 0), g.Number("right", 0), "Column", true, false, "", 1);
+                made.Add(name);
+            }
+        }
     }
 
     // The frame already on the line from i to j, and whether the line runs the other way.

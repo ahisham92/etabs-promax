@@ -351,13 +351,20 @@ public static partial class SdbSave
             if (codeNow.Length == 0 && codeWas.Length == 0 && rowsNow is [var only]) codeNow = SdbWind.Find(only.Table)?.Table ?? "";
             static string All(IEnumerable<(string, Dictionary<string, string>)> rows) => string.Join("\n", rows.Select(x => Row(x.Item2)).Order(StringComparer.Ordinal));
             var own = rowsNow.Where(x => codeNow.Length > 0 && SdbWind.Find(x.Table)?.Table == codeNow).Select(x => x.Row).ToList();
-            if (codeWas == codeNow && All(rowsWas) == All(rowsNow)) continue;
+            // The widths, depths and places by diaphragm are the Engine's to give only where the wind says they are the user's (C1f, 2026-12-23).
+            List<Dictionary<string, string>> Exposure(Dictionary<string, List<Dictionary<string, string>>> t) => [.. (t.GetValueOrDefault(SdbWind.ExposureTable) ?? []).Where(x => S(x, "LoadPat") == name)];
+            var userWidth = own.Exists(x => S(x, "ExpWidth").Equals("User", StringComparison.OrdinalIgnoreCase));
+            var exposure = userWidth ? Exposure(now) : [];
+            if (codeWas == codeNow && All(rowsWas) == All(rowsNow) && (!userWidth || All(Exposure(was).Select(x => ("", x))) == All(exposure.Select(x => ("", x))))) continue;
+            if (userWidth) foreach (var x in Exposure(was).Concat(exposure)) handled(SdbWind.ExposureTable, x);
             foreach (var (table, x) in rowsWas.Concat(rowsNow)) handled(table, x);
             if (codeNow.Length == 0) { no($"taking the auto wind load {codeWas} off load pattern {name} (no SAP2000 26.3 save shows one taken off)"); continue; }
             if (SdbWind.Find(codeNow) is not { } code) { no($"load pattern {name}: the auto wind load {codeNow}"); continue; }
             var forces = code.User ? own.Where(o => S(o, "Diaphragm").Length > 0).Select(o => new SdbUserWind(S(o, "Diaphragm"), D(o, "FX"), D(o, "FY"), D(o, "MZ"), D(o, "X"), D(o, "Y"))).ToList() : [];
             var values = code.User ? [] : own.FirstOrDefault() ?? [];
-            step($"load pattern {name}: the {code.Word} auto wind load", e => e.SetAutoWindRow(name, code.Table, values, forces));
+            static double? Given(Dictionary<string, string> x, string key) => S(x, key).Length > 0 ? D(x, key) : null;
+            var widths = exposure.Where(x => S(x, "Diaphragm").Length > 0).Select(x => new SdbWindWidth(S(x, "Diaphragm"), Given(x, "X"), Given(x, "Y"), Given(x, "TribWidth"), Given(x, "TribDepth"), Given(x, "TribHeight"))).ToList();
+            step($"load pattern {name}: the {code.Word} auto wind load", e => e.SetAutoWindRow(name, code.Table, values, forces, widths));
         }
     }
 }

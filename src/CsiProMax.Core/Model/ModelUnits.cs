@@ -132,6 +132,8 @@ public static partial class ModelUnits
         // A splice story's height (Story Definitions; Column Splice Overwrites' SpliceHt is a height too) and a section cut's
         // quadrilateral corners (Section Cut Definitions): every-option test of 2026-12-14, 1.5 m kept 1.5 in a model in mm.
         ["SpliceHt"] = Dim.Len, ["QuadX"] = Dim.Len, ["QuadY"] = Dim.Len, ["QuadZ"] = Dim.Len,
+        // The size of a joint's force for punching shear (Joint Loads Assignments - Force), a footing template's column (2026-12-23).
+        ["XDim"] = Dim.Len, ["YDim"] = Dim.Len,
     };
 
     /// <summary>The kind of a program table field, or none.</summary>
